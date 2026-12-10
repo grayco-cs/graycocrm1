@@ -116,20 +116,21 @@ try {
   ok('D3 PM (non-admin) phone still shows on the won job (J1)', t.some(x => /901-555-0200/.test(x)), t);
   await openJob('School Roof Demo');
   let b3 = await S.evaluate(() => ({ btn: document.querySelectorAll('[data-msg-us]').length, tels: [...document.querySelectorAll('a[href^="tel:"]')].map(x => x.textContent.trim()), txt: document.body.innerText }));
-  ok('M1 bid job with an admin estimator: no phone, "💬 Message us on the portal" instead', b3.btn === 1 && /Message us on the portal/.test(b3.txt) && b3.tels.length === 0, { btn: b3.btn, tels: b3.tels });
-  await S.click('[data-msg-us]'); await new Promise(r => setTimeout(r, 900));
-  const foc = await S.evaluate(() => ({ focused: document.activeElement && document.activeElement.getAttribute('data-msg'), top: Math.round(document.getElementById('job-messages').getBoundingClientRect().top) }));
-  ok('M2 the button opens the job\'s message thread (scrolled into view, the message box focused)', foc.focused === 'draft' && foc.top >= -5 && foc.top < 700, foc);
+  /* patch SUBPLANS (owner 12/10: "I just had a sub call me about plans … He should call the estimator"): an Owner / Admin / Executive is no
+     longer shown at all (was: the name with "💬 Message us on the portal") — no estimator left → the office's main line */
+  const BOSSN = /Ava Demo|Demo Owner|Rex Demo/, offOnly = l => l.length > 0 && l.every(x => /901-585-0944/.test(x));
+  ok('M1 bid job with an admin estimator: the admin is not shown at all — the office\'s main line instead (SUBPLANS)', b3.btn === 0 && offOnly(b3.tels) && !BOSSN.test(b3.txt), { btn: b3.btn, tels: b3.tels, boss: (b3.txt.match(BOSSN) || [])[0] });
+  await S.evaluate(() => document.getElementById('job-messages').scrollIntoView({ block: 'start' })); await new Promise(r => setTimeout(r, 400));
+  ok('M2 the job\'s 💬 message thread is still on the page', !!(await S.$('#job-messages [data-msg="draft"]')) || !!(await S.$('[data-msg="draft"]')));
   await S.fill('[data-msg="draft"]', 'Question about the roof deck (demo)'); await S.click('[data-msg="send"]');
   ok('M3 … and a message sent from there is saved on the job\'s thread', await (async () => { for (let i = 0; i < 40; i++) { if (W.rowsOf('messages').some(r => r.data && r.data.jobId === 'J3' && /roof deck \(demo\)/.test(r.data.body || ''))) return true; await new Promise(r => setTimeout(r, 250)); } return false; })());
   await openJob('Office Reroof Demo');
-  b3 = await S.evaluate(() => ({ btn: document.querySelectorAll('[data-msg-us]').length, tels: [...document.querySelectorAll('a[href^="tel:"]')].map(x => x.textContent.trim()) }));
-  ok('M4 won job, PM = the owner, estimator = an executive: two message buttons, no phone', b3.btn === 2 && b3.tels.length === 0, b3);
-  const blk2 = await S.evaluateHandle(() => document.querySelector('[data-msg-us]').closest('div[style*="margin-bottom: 16px"]') || document.querySelector('[data-msg-us]').parentElement.parentElement.parentElement);
-  if (SHOTS) await blk2.asElement().screenshot({ path: path.join(SHOTS, 'contactphone2_1.png') }).catch(e => errs.push('shot ' + e.message));
+  b3 = await S.evaluate(() => ({ btn: document.querySelectorAll('[data-msg-us]').length, tels: [...document.querySelectorAll('a[href^="tel:"]')].map(x => x.textContent.trim()), txt: document.body.innerText }));
+  ok('M4 won job, PM = the owner, estimator = an executive: neither is shown (SUBPLANS) — the office line, no admin phone', !BOSSN.test(b3.txt) && offOnly(b3.tels), { tels: b3.tels, boss: (b3.txt.match(BOSSN) || [])[0] });
+  if (SHOTS) await S.screenshot({ path: path.join(SHOTS, 'contactphone2_1.png') }).catch(e => errs.push('shot ' + e.message));
   await openJob('Garage Roof Demo');
   b3 = await S.evaluate(() => ({ btn: document.querySelectorAll('[data-msg-us]').length, tels: [...document.querySelectorAll('a[href^="tel:"]')].map(x => x.textContent.trim()), txt: document.body.innerText }));
-  ok('M5 "PM & Estimator" single person (the owner): a message button, no phone', b3.btn === 1 && b3.tels.length === 0, b3);
+  ok('M5 "PM & Estimator" single person (the owner): not shown (SUBPLANS) — the office line, no phone of theirs', !BOSSN.test(b3.txt) && offOnly(b3.tels), { tels: b3.tels, boss: (b3.txt.match(BOSSN) || [])[0] });
   await S.click('button:has-text("Back")'); await new Promise(r => setTimeout(r, 600));
   const all = await S.content();
   ok('M6 the job list / cards: no admin phone in the page', leaks(all).length === 0 && leaks(b3.txt).length === 0, leaks(all));

@@ -135,7 +135,7 @@ await t('BIDCONTACT: a sub\'s plan request answer ("sent to") names no PM while 
   put('jobs', { id: 'j_pm', title: 'Sample PM Job', status: 'open', visibility: 'public', bidDueDate: day(3), pmEmail: 'pplanner@grayco-cs.com', pmName: 'Pat Planner' });
   const r = await HUB.requestPlans(whoSub(SUB), { jobId: 'j_pm', needs: ['specs'] }, {});
   yes(r.ok && !JSON.stringify(r.to).includes('Pat Planner') && !JSON.stringify(r.to).includes('PM'), JSON.stringify(r.to));
-  eq((row('planreqs/j_pm__u_cam').to || []).map(x => x.name), ['Pat Planner'], 'staff still get it');
+  eq((row('planreqs/j_pm__u_cam').to || []).map(x => x.name), ['Office'], 'staff still get it — patch SUBPLANS: the estimator, none on this job → the office (never the PM)');
 });
 await t('SUBAPPR: a pending / denied sign-up in the CRM Subs is never offered to invite (bid-hub ?subs list, the invite picker); approved and office-added subs are', async () => {
   KV.subs = [
@@ -194,7 +194,7 @@ await t('bid site: the built bundle is the current one and says "📐 Plans comi
   const stub = fs.readFileSync(path.join(ROOT, 'subportal/assets/index-DM_5UcaO.js'), 'utf8'); yes(/OLD bundle name/.test(stub) && stub.length < 4000, 'old bundle → stub');
   const src = fs.readFileSync(path.join(ROOT, 'subportal-app/src/App.jsx'), 'utf8');
   yes(/useState\(\(\) => \(\{ plans: false, specs: false, sitewalk: false, other: false \}\)\)/.test(src), 'nothing pre-ticked: asking is optional');
-  yes(/data-plans-soon="1"/.test(src) && /variant="ghost" size="sm" data-planreq-open="big"/.test(src), 'coming soon first, the request button secondary');
+  yes(/data-plans-soon="1"/.test(src) && /variant="ghost" size="sm" data-spreq="btn"/.test(src), 'coming soon first, the request button secondary');
 });
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

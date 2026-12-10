@@ -68,8 +68,8 @@ var L = {
 /* patch SUBPORTAL3 */
 Object.assign(L.en, { invAttach: '📎 Attach your invoice PDF', invAttachHow: 'Attach your own invoice (PDF, or a photo of it — up to 15 MB) and enter the amount. GrayCo gets the file with the invoice.', tooBig15: 'That file is too big (15 MB at most).' });
 Object.assign(L.es, { invAttach: '📎 Adjuntar su factura en PDF', invAttachHow: 'Adjunte su propia factura (PDF, o una foto — hasta 15 MB) y escriba el monto. GrayCo recibe el archivo con la factura.', tooBig15: 'El archivo es muy grande (15 MB como máximo).' });
-Object.assign(L.en, { phCount: '{n} photos of this job', noDate: 'No date', jobDocs: 'Plans & documents', noDocs: 'No plans or documents shared with you yet. Ask your PM in Messages.' });
-Object.assign(L.es, { phCount: '{n} fotos de este trabajo', noDate: 'Sin fecha', jobDocs: 'Planos y documentos', noDocs: 'Todavía no hay planos ni documentos para usted. Pregúntele a su PM en Mensajes.' });
+Object.assign(L.en, { phCount: '{n} photos of this job', noDate: 'No date', jobDocs: 'Plans & documents', noDocs: 'No plans or documents shared with you yet. Tap 📄 Request plans — the estimator adds them here.' });
+Object.assign(L.es, { phCount: '{n} fotos de este trabajo', noDate: 'Sin fecha', jobDocs: 'Planos y documentos', noDocs: 'Todavía no hay planos ni documentos para usted. Toque 📄 Pedir planos — el estimador los pone aquí.' });
 /* patch X10 */
 Object.assign(L.en, { avail: 'My schedule & days off', availBtn: 'Open my calendar', availNote: 'Tap a day to mark it busy (you can’t work that day); tap again to clear it. Your PM sees it when scheduling.',
   busy: 'Busy', free: 'Open', scheduled: 'Scheduled', availSaved: 'Saved — your PM will see it', availLoad: 'Loading your calendar…', codes: 'Access codes', codesBtn: 'Show access codes',
@@ -422,6 +422,19 @@ Object.assign(L.es, { prBtn: '📩 Pedir planos / más información', prSmall: '
   prSend: 'Enviar pedido', prPickOne: 'Marque lo que necesita.', prOtherNote: 'Escriba lo que necesita.', prSent: 'Pedido enviado — el gerente / estimador del trabajo le responderá.', prOpen: 'Pedido enviado {d}',
   prWaiting: 'GrayCo lo tiene — le responderán aquí y por correo.', prPosted: 'Los planos ya están publicados.', prAnswered: 'GrayCo contestó', prSentNote: 'GrayCo le envió lo que pidió', prAgain: '📩 Pedir otra cosa', prTag: '📩 Pedido' });
 var PR_KEYS = ['plans', 'specs', 'sitewalk', 'other'];
+/* patch SUBPLANS (owner 12/10: "I just had a sub call me about plans … He should call the estimator, or he can request plans if there are no
+   plans."): who to ask about plans / bid / scope (the estimator, else the office line — never an Owner / Admin) and a one-tap 📄 Request plans
+   on a job with none (a bid job here; an awarded job under Plans & documents). The request → the estimator's 🔔 + To-Do + the job's messages. */
+Object.assign(L.en, { spPlanQ: 'Plans & scope questions', spEst: 'Estimator', spReqBtn: '📄 Request plans', spReqd: 'Requested — the estimator will add plans here', spNoPlans: 'No plans on this job yet.',
+  prNoPlans: 'No plans posted yet. Tap 📄 Request plans — the estimator gets it right away.' });
+Object.assign(L.es, { spPlanQ: 'Preguntas de planos y alcance', spEst: 'Estimador', spReqBtn: '📄 Pedir planos', spReqd: 'Pedido — el estimador pondrá los planos aquí', spNoPlans: 'Todavía no hay planos en este trabajo.',
+  prNoPlans: 'Todavía no hay planos. Toque 📄 Pedir planos — el estimador lo recibe al instante.' });
+function planLine(c){   /* "Plans & scope questions: Estimator Name · 📞 phone" (or the GrayCo office) */
+  if (!c) return null;
+  var who = c.role === 'office' ? t('office') : t('spEst') + ' ' + (c.name || '');
+  return h('div', { class: 'muted', 'data-plancontact': c.role === 'office' ? 'office' : 'estimator' }, [t('spPlanQ') + ': ', h('b', { text: who }),
+    c.phone ? h('span', null, [' · ', h('a', { href: telOf(c.phone), text: '📞 ' + c.phone })]) : null, c.email ? h('span', null, [' · ', h('a', { href: 'mailto:' + c.email, text: c.email })]) : null]);
+}
 /* patch PLANREQ-T (owner 11/12: "need to put what trades we are bidding on some places"): "✓ Your trade: Drywall" when the job wants it */
 Object.assign(L.en, { yourTrade: 'Your trade', dTitle: 'Bid details', dWalk: 'Site walk / pre-bid', dQs: 'Questions due by', dStart: 'Start / duration', dReq: 'Requirements', dAlt: 'Alternates', dUnit: 'Unit prices requested', dContacts: 'Contacts', dHow: 'How to bid', dOwner: 'Bidding to', dLines: 'Price each line GrayCo asks for', dClosed: 'Bidding is closed — GrayCo is not taking new bids or changes.' });
 Object.assign(L.es, { yourTrade: 'Su oficio', dTitle: 'Detalles de la oferta', dWalk: 'Visita / reunión previa', dQs: 'Preguntas hasta el', dStart: 'Inicio / duración', dReq: 'Requisitos', dAlt: 'Alternativas', dUnit: 'Precios unitarios', dContacts: 'Contactos', dHow: 'Cómo ofertar', dOwner: 'Ofertamos a', dLines: 'Ponga precio a cada línea que pide GrayCo', dClosed: 'Las ofertas están cerradas — GrayCo no recibe ofertas ni cambios nuevos.' });
@@ -450,7 +463,8 @@ function prIsOpen(q){ return !!q && q.status !== 'closed' && !q.closedAt && !q.n
 function planReqBox(j){
   var q = j.request, open = prIsOpen(q), has = (j.plansLinks || []).length || (j.plans || []).length, me = (BIDS && BIDS.me) || {};
   var kids = [], st = null;
-  if (q && open) st = h('div', { 'data-prstatus': 'open' }, [h('b', { text: '✓ ' + t('prOpen', { d: dt(q.at) }) + ': ' + (q.needs || ['plans']).map(prLbl).join(', ') }), h('div', { class: 'muted', text: t('prWaiting') })]);
+  if (q && open && !has && (q.needs || ['plans']).indexOf('plans') > -1) st = h('div', { 'data-prstatus': 'open', 'data-spreq': 'open' }, [h('b', { text: '✓ ' + t('spReqd') })]);   /* patch SUBPLANS */
+  else if (q && open) st = h('div', { 'data-prstatus': 'open' }, [h('b', { text: '✓ ' + t('prOpen', { d: dt(q.at) }) + ': ' + (q.needs || ['plans']).map(prLbl).join(', ') }), h('div', { class: 'muted', text: t('prWaiting') })]);
   else if (q && q.closedHow === 'answered') st = h('div', { 'data-prstatus': 'answered' }, [h('b', { text: '💬 ' + t('prAnswered') + ':' }), h('p', { class: 'pre', text: q.reply || '' })]);
   else if (q && q.closedHow === 'sent') st = h('div', { 'data-prstatus': 'sent', text: '✅ ' + t('prSentNote') + (q.sentNote ? ': ' + q.sentNote : '.') });
   else if (q && has) st = h('div', { 'data-prstatus': 'plans', text: '✅ ' + t('prPosted') });
@@ -477,8 +491,17 @@ function planReqBox(j){
     openBtn = h('button', { type: 'button', class: has ? 'linkbtn' : 'btn gold', 'data-propen': has ? 'small' : 'big', text: q ? t('prAgain') : has ? t('prSmall') : t('prBtn') });
     openBtn.addEventListener('click', function(){ form.style.display = 'flex'; openBtn.style.display = 'none'; try { note.focus(); } catch (e) {} });
     if (!has && !q) kids.push(h('div', { class: 'muted', text: t('prNoPlans') }));
+    if (!has) {   /* patch SUBPLANS: no plans → ONE tap asks for the plans (📩 more info stays a small link) */
+      var one = h('button', { type: 'button', class: 'btn gold', 'data-spreq': 'btn', text: t('spReqBtn') });
+      one.addEventListener('click', function(){ busy(one, true);
+        api('p-bid-request', { jobId: j.id, needs: ['plans'], note: '' }).then(function(r){ j.request = r.request || { status: 'open', needs: ['plans'], at: new Date().toISOString() }; toast(t('spReqd')); var nb = planReqBox(j); box.parentNode.replaceChild(nb, box); loadBids(true).then(paintBids); },
+          function(e){ busy(one, false); toast(e.message, true); }); });
+      openBtn.className = 'linkbtn'; openBtn.setAttribute('data-propen', 'small'); openBtn.textContent = t('prSmall');
+      kids.push(one);
+    }
     kids.push(openBtn, form);
   }
+  var pl = planLine(j.plan); if (pl) kids.push(pl);   /* patch SUBPLANS */
   if (!kids.length) return null;
   var box = h('div', { class: has ? 'prsmall' : 'box prbig', 'data-planreq': j.id }, kids);
   return box;
@@ -633,7 +656,7 @@ function bidSheet(j){
   if (b && b.award) {   /* patch BIDSCOPE: 🏆 Awarded — the PM to call, the next step, what to confirm */
     var aw = b.award, pmL = [aw.pm && aw.pm.name, aw.pm && aw.pm.phone, aw.pm && aw.pm.email].filter(Boolean).join(' · ');
     sec.push(h('div', { class: 'box', 'data-bidaward': '1' }, [h('b', { text: t('bidAccepted') }),
-      pmL ? h('p', { class: 'muted', text: t('bidAwardPm') + ': ' + pmL }) : null,
+      pmL ? h('p', { class: 'muted', text: (aw.pm && aw.pm.name === 'GrayCo office' ? t('office') + ': ' + [aw.pm.phone, aw.pm.email].filter(Boolean).join(' · ') : t('bidAwardPm') + ': ' + pmL) }) : null,   /* patch SUBPLANS: an Owner / Admin PM → the office line */
       aw.pm && aw.pm.phone ? h('a', { class: 'btn', href: 'tel:' + String(aw.pm.phone).replace(/[^\d+]/g, ''), text: '📞 ' + aw.pm.phone }) : null,
       aw.po ? h('div', { class: 'box', 'data-bidpo': '1' }, [h('b', { text: t('bidPo') + ': ' + aw.po }), h('div', { class: 'muted', text: t('bidPoHow') })]) : null,   /* patch BIDMULTI */
       h('p', { text: t('bidAwardNext') }),
@@ -1037,7 +1060,7 @@ function makeInvoiceSheet(pid0){
    ⚡ Quick invoice ("$300, this job" → a real sub invoice in the CRM, waiting for approval, + its PDF) · ✍️ Make an invoice.
    Bids: the bid itself is a PDF (required) AND the typed price (required); GrayCo's reader reads the PDF. ── */
 Object.assign(L.en, { ssSched: 'Schedule', ssBids: 'Bids', ssMyJobs: '🏠 My jobs', ssToSign: '✍ To sign', ssSignCo: 'Change order', ssSignScope: 'Sub agreement', ssSignBtn: 'Review & sign ›', ssSignQ: 'you asked a question',
-  ssPmL: 'Your PM', ssScopeL: 'Your scope', ssSigned: 'Signed ✓', ssNotSigned: 'To sign', ssDocsL: 'Plans & documents', ssDocsNone: 'No plans posted yet — ask your PM.', ssDocsLoading: 'Loading plans…',
+  ssPmL: 'Your PM', ssScopeL: 'Your scope', ssSigned: 'Signed ✓', ssNotSigned: 'To sign', ssDocsL: 'Plans & documents', ssDocsNone: 'No plans posted yet — tap 📄 Request plans on the job.', ssDocsLoading: 'Loading plans…',
   ssOpenJob: '📂 Everything on this job', ssMsgs: '💬 Messages', ssInvBtn: '💵 Invoice this job', ssBidBtn: '🔨 Jobs open for bids', ssBidHide: 'Hide jobs to bid', ssBidJoin: '🔨 Bid on GrayCo jobs',
   ssHowPaid: '💵 How to get paid', ssStep1: 'Pick your job.', ssStep2: 'Upload your invoice (PDF or a photo) — or tap ⚡ Quick invoice and just type the amount.', ssStep3: 'Invoices in by Wednesday are paid the following Friday.', ssStep4: 'Watch it here: Submitted → Approved → Scheduled → Paid.',
   ssOrEmail: 'Or e-mail it to', ssUpload: '📄 Upload an invoice', ssUploadHint: 'Have an invoice already? Send the PDF or a photo of it.', ssQuick: '⚡ Quick invoice', ssQuickHint: 'No invoice? Type the amount (e.g. $300 for this job) — we make the invoice for you.',
@@ -1047,7 +1070,7 @@ Object.assign(L.en, { ssSched: 'Schedule', ssBids: 'Bids', ssMyJobs: '🏠 My jo
   ssBidPdf: 'Your bid — PDF (required)', ssBidPdfHint: 'Attach your bid as a PDF. We read it and compare it with the price you typed.', ssBidPdfHave: 'Your PDF bid is on file. Attach a new PDF if you change it.',
   ssBidPdfNeed: 'Attach your bid as a PDF — GrayCo needs a real bid, not just a number.', ssBidPdfOnly: 'Only PDF files — save your bid as a PDF and attach it.', ssBidPdfEmpty: 'That PDF is empty. Attach your real bid.', ssBidsTitle: '🔨 Jobs open for bids' });
 Object.assign(L.es, { ssSched: 'Horario', ssBids: 'Ofertas', ssMyJobs: '🏠 Mis trabajos', ssToSign: '✍ Para firmar', ssSignCo: 'Orden de cambio', ssSignScope: 'Acuerdo de subcontrato', ssSignBtn: 'Revisar y firmar ›', ssSignQ: 'usted hizo una pregunta',
-  ssPmL: 'Su gerente', ssScopeL: 'Su alcance', ssSigned: 'Firmado ✓', ssNotSigned: 'Para firmar', ssDocsL: 'Planos y documentos', ssDocsNone: 'Todavía no hay planos — pregunte a su gerente.', ssDocsLoading: 'Cargando planos…',
+  ssPmL: 'Su gerente', ssScopeL: 'Su alcance', ssSigned: 'Firmado ✓', ssNotSigned: 'Para firmar', ssDocsL: 'Planos y documentos', ssDocsNone: 'Todavía no hay planos — toque 📄 Pedir planos en el trabajo.', ssDocsLoading: 'Cargando planos…',
   ssOpenJob: '📂 Todo de este trabajo', ssMsgs: '💬 Mensajes', ssInvBtn: '💵 Facturar este trabajo', ssBidBtn: '🔨 Trabajos para ofertar', ssBidHide: 'Ocultar trabajos para ofertar', ssBidJoin: '🔨 Ofertar en trabajos GrayCo',
   ssHowPaid: '💵 Cómo cobrar', ssStep1: 'Escoja su trabajo.', ssStep2: 'Suba su factura (PDF o una foto) — o toque ⚡ Factura rápida y solo escriba el monto.', ssStep3: 'Las facturas recibidas hasta el miércoles se pagan el viernes siguiente.', ssStep4: 'Sígala aquí: Enviada → Aprobada → Programada → Pagada.',
   ssOrEmail: 'O envíela a', ssUpload: '📄 Subir una factura', ssUploadHint: '¿Ya tiene factura? Envíe el PDF o una foto.', ssQuick: '⚡ Factura rápida', ssQuickHint: '¿No tiene factura? Escriba el monto (ej. $300 por este trabajo) — nosotros hacemos la factura.',
@@ -1468,7 +1491,8 @@ function jobHead(wide){
     h('dl', { class: 'kv' }, [h('dt', { text: t('address') }), h('dd', null, [j.address || t('none'), j.maps ? h('span', null, [' · ', h('a', { href: j.maps, target: '_blank', rel: 'noopener', class: 'lnk', text: '📍 ' + t('maps') })]) : null]),
       h('dt', { text: t('po') }), h('dd', null, [j.po ? poRow(j.po) : t('none')]),
       h('dt', { text: t('dates') }), h('dd', { text: (when || t('ssNoDates')) + ' · ' + (j.pct || 0) + '% ' + t('done') }),
-      h('dt', { text: t('ssPmL') }), h('dd', null, [pm.name || t('office'), ' ', h('a', { href: telOf(pm.phone || OFFICE), 'data-pmcall': j.id, text: '📞 ' + (pm.phone || OFFICE) })])])]);
+      h('dt', { text: pm.office ? t('office') : t('ssPmL') }), h('dd', null, [pm.office ? '' : (pm.name || t('office')), ' ', h('a', { href: telOf(pm.phone || OFFICE), 'data-pmcall': j.id, text: '📞 ' + (pm.phone || OFFICE) })])].concat(JOB.plan ? [   /* patch SUBPLANS */
+      h('dt', { text: t('spPlanQ') }), h('dd', { 'data-plancontact': JOB.plan.role }, [JOB.plan.role === 'office' ? t('office') : JOB.plan.name, ' ', h('a', { href: telOf(JOB.plan.phone || OFFICE), text: '📞 ' + (JOB.plan.phone || OFFICE) })])] : []))]);
 }
 function jobNote(k){
   var R = JOB.photoRule;
@@ -1490,13 +1514,22 @@ function jobDetails(){
   var rows = [['gate', s.gate], ['parking', s.parking], ['hours', s.hours], ['dumpster', s.dumpster], ['power', s.power], ['water', s.water], ['notes', s.notes]].filter(function(x){ return x[1]; });
   out.push(card(t('site'), rows.length ? [h('dl', { class: 'info' }, [].concat.apply([], rows.map(function(x){ return [h('dt', { text: t(x[0]) }), h('dd', { text: x[1] })]; })))] : [h('div', { class: 'empty', text: t('none') })]));
   if (j.customer && (j.customer.name || j.customer.phone || j.customer.email)) out.push(card(t('customer'), [h('div', { class: 'sel' }, [h('b', { text: j.customer.name }), j.customer.phone ? h('div', null, [h('a', { href: telOf(j.customer.phone), text: j.customer.phone })]) : null, j.customer.email ? h('div', null, [h('a', { href: 'mailto:' + j.customer.email, text: j.customer.email })]) : null])]));
-  out.push(contactCard(t('pm'), pm.name, pm.phone, pm.email));
+  out.push(contactCard(pm.office ? t('office') : t('pm'), pm.name, pm.phone, pm.email));   /* patch SUBPLANS: an Owner / Admin PM → the office line */
+  var pc = JOB.plan; if (pc && !(pc.role === 'office' && pm.office)) out.push(contactCard(t('spPlanQ') + (pc.role === 'office' ? '' : ' — ' + t('spEst')), pc.role === 'office' ? t('office') : pc.name, pc.phone || OFFICE, pc.email));   /* patch SUBPLANS */
   return out.filter(Boolean);
 }
 /* patch SUBPORTAL3: the job's plans / drawings / specs and files shared with subs (opened in the portal) + 📐 Measure */
 function docsCard(){
   var docs = JOB.docs || [], pid = JOB.job.id;
-  return h('section', { class: 'card', 'data-subdocs': '1' }, [h('h2', { text: t('jobDocs') })].concat(docs.length ? docs.map(function(f){ return h('div', { class: 'doc' }, [h('span', { text: /pdf/.test(f.type) ? '📄' : /image/.test(f.type) ? '🖼️' : '📎' }), h('span', { class: 'grow', text: f.name }), h('button', { type: 'button', class: 'btn', 'data-subdoc': f.name, text: t('open'), on: { click: function(){ viewer(f); } } }), measureBtn(pid, f)]); }) : [h('div', { class: 'empty', text: t('noDocs') })]));
+  return h('section', { class: 'card', 'data-subdocs': '1' }, [h('h2', { text: t('jobDocs') })].concat(docs.length ? docs.map(function(f){ return h('div', { class: 'doc' }, [h('span', { text: /pdf/.test(f.type) ? '📄' : /image/.test(f.type) ? '🖼️' : '📎' }), h('span', { class: 'grow', text: f.name }), h('button', { type: 'button', class: 'btn', 'data-subdoc': f.name, text: t('open'), on: { click: function(){ viewer(f); } } }), measureBtn(pid, f)]); }) : [h('div', { class: 'empty', text: t('spNoPlans') }), jobPlanReq()]));   /* patch SUBPLANS: 📄 Request plans */
+}
+function jobPlanReq(){
+  var q = JOB.planReq, pid = JOB.job.id;
+  if (q && q.status === 'open') return h('div', { class: 'how', 'data-spreq': 'open', text: '✓ ' + t('spReqd') });
+  var b = h('button', { type: 'button', class: 'btn gold', 'data-spreq': 'btn', text: t('spReqBtn') });
+  b.addEventListener('click', function(){ busy(b, true);
+    api('p-plan-request', { projectId: pid }).then(function(r){ JOB.planReq = (r && r.request) || { status: 'open' }; toast(t('spReqd')); drawJob(); }, function(e){ busy(b, false); toast(e.message, true); }); });
+  return h('div', { class: 'btns' }, [b, planLine(JOB.plan)]);
 }
 /* Scope tab: the scope(s) → the change orders (a section under it, with their sign buttons) → plans & documents (→ on the phone, 📂 everything else on the job) */
 /* patch SUBSCOPE (owner 12/9): what GrayCo assigned this sub on the job — Entire job, or their lines grouped by trade (words, qty, unit;

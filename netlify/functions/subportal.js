@@ -585,7 +585,7 @@ async function phoneGateJobs(list, ctx){
     if (s(o.pmPhone) && [o.pmEmail, v.pmEmail, ids[s(v.pmId)]].some(hidden)) delete o.pmPhone;
     if (s(o.estPhone) && [o.estEmail, v.estimatorEmail, ids[s(v.estimatorId)]].some(hidden)) delete o.estPhone;
     return Object.assign({}, v, { contacts: o });
-  });
+  }).reduce(function(p, v){ return p.then(function(out){ return subPlanGate(v, ctx).then(function(g){ out.push(g); return out; }); }); }, Promise.resolve([]));   /* patch SUBPLANS */
 }
 async function staffByEmail(email){
   const list = await staffList();
@@ -2269,6 +2269,16 @@ async function planReqContacts(job){
   });
   return out;
 }
+async function planAskContacts(job){
+  /* patch SUBPLANS (owner 12/10): a plans request goes to the job's ESTIMATOR only (else the bid's / CRM lead's estimator) — never the PM,
+     never the poster, never a person whose role is Owner / Admin / Executive; nobody → the office (its To-Do + 🔔 post; no e-mail) */
+  const c = await subPlanContact(job, {});
+  const em = c.role === 'office' ? low(process.env.SUBPORTAL_NOTIFY) || OFFICE : low(c.email);
+  if (!okEmail(em)) return [];
+  let users = []; try { users = arr((await kvRead(['users'])).users).filter(function(u){ return u && u.active !== false; }); } catch (e) { users = []; }
+  const u = users.find(function(x){ return low(x.email) === em; }) || null;
+  return [{ email: em, name: (s(c.role === 'office' ? 'Office' : c.name) || s(u && u.name) || em.split('@')[0]).replace(/\s+/g, ' ').trim(), roles: [c.role === 'office' ? 'Office' : 'Estimator'], crmId: s(u && u.id) }];
+}
 /* the CRM side of a new request: a 💬 Job Messages post naming them (→ 🔔 For you) and their To-Do */
 async function planReqCrm(job, rec, contacts){
   const pid = s(job.crmProjectId) || s(job.crmLeadId) || ('bidjob:' + s(job.id));
@@ -2328,7 +2338,7 @@ async function requestPlans(who, body, ctx){
     trade: s(body.trade).slice(0, 80) || arr([]).concat(Array.isArray(p.trades) ? p.trades : []).join(', ').slice(0, 80), needs: needs, note: note, lang: p.lang === 'es' ? 'es' : 'en',
     at: at, notifiedAt: '', status: 'open', plansAtAsk: plansCount(job, await plansOf(jobId)), via: body.via === 'portal' ? 'portal' : 'bidsite',
     history: old ? arr(old.data.history).concat([pick(old.data, ['at', 'needs', 'note', 'closedAt', 'closedHow', 'reply'])]).slice(-5) : [] };
-  const contacts = await planReqContacts(job);
+  const contacts = await planAskContacts(job);   /* patch SUBPLANS: the estimator only (was the PM + estimator) */
   rec.to = contacts.map(function(c){ return { email: c.email, name: c.name, roles: c.roles }; });
   await upsertRows([{ collection: 'planreqs', id: id, job_id: jobId, user_id: p.id, email: rec.email, data: rec }], who.email);
   const title = '📩 ' + rec.company + ' asked for ' + prAsk(rec) + ' — ' + s(job.title);
@@ -2341,10 +2351,60 @@ async function requestPlans(who, body, ctx){
     rec.mailed = to.length ? !!(await sendMail(to, title, mailHtml(title.replace(/^📩 /, ''), lines.filter(Boolean), { href: crmUrl(), label: 'Open the CRM' }))) : false; } catch (e) { rec.mailed = false; }
   const crm = await planReqCrm(job, rec, contacts).catch(function(){ return {}; });
   /* patch SUBFLOW: the push + staff text go through the job-message rules (🌙 staff quiet hours, 🏖 Away) — was a raw push at any hour */
-  try { rec.ping = !!(await sfPing(s(crm.pid) || sfPid(job), s(crm.msgId) || ('planreq_' + rec.id), contacts, rec.company + ' (' + (rec.via === 'portal' ? 'sub portal' : 'bid site') + ') on ' + s(job.title), '📩 ' + rec.company + ' asked for ' + prWhat(rec).toLowerCase() + (rec.note ? ': ' + rec.note : ''))).ok; } catch (e) {}
+  if (!contacts.some(function(c){ return c.roles.indexOf('Office') > -1; })) try { rec.ping = !!(await sfPing(s(crm.pid) || sfPid(job), s(crm.msgId) || ('planreq_' + rec.id), contacts, rec.company + ' (' + (rec.via === 'portal' ? 'sub portal' : 'bid site') + ') on ' + s(job.title), '📩 ' + rec.company + ' asked for ' + prWhat(rec).toLowerCase() + (rec.note ? ': ' + rec.note : ''))).ok; } catch (e) {}
   Object.assign(rec, { msgId: s(crm.msgId), todoId: s(crm.todoId), threadPid: s(crm.pid) });
   await upsertRows([{ collection: 'planreqs', id: id, job_id: jobId, user_id: p.id, email: rec.email, data: rec }], who.email);
   return { ok: true, request: subReqView(rec), to: (pmShown(job) ? contacts : contacts.filter(function(c){ return !(c.roles.length === 1 && c.roles[0] === 'PM'); })).map(function(c){ return { name: c.name, roles: pmShown(job) ? c.roles : c.roles.filter(function(r){ return r !== 'PM'; }) }; }) };   /* patch BIDCONTACT */
+}
+/* ── patch SUBPLANS: 📄 Request plans on an AWARDED job in the sub portal (portal.grayco-cs.com → the job → Plans & documents, when GrayCo
+   shared none). o = { subId, company, name, phone, email, pid, job, crmLeadId, estimator, lang }. ONE open request per sub per job
+   (planreqs/crm_<pid>__<subId>; open until the job has plans for them, or its To-Do is done). Who hears: the estimator only (the job's, else
+   the bid's / lead's; never an Owner / Admin / Executive by role) — else the office. What they get: a 💬 Job Messages post naming them
+   (→ 🔔 For you), a To-Do, and a phone push (staffpush: 🌙 staff quiet hours by tier — employees 6 PM, Owners 9 PM, to 7 AM).
+   No text and no e-mail to anyone; nothing to a customer. */
+function jobReqId(pid, subId){ return 'crm_' + s(pid).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) + '__' + s(subId).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60); }
+async function jobPlanReqState(subId, pid, hasDocs){
+  const id = jobReqId(pid, subId); let r = null; try { r = await getRow('planreqs', id); } catch (e) { r = null; }
+  if (!r || !r.data) return null;
+  let q = r.data;
+  if (prOpen(q)) {
+    let done = false; try { const l = arr((await kvRead(['gc_office_tasks'])).gc_office_tasks); const t = l.find(function(x){ return x && s(x.id) === 'planreq_' + id; }); done = !!(t && t.done); } catch (e) {}
+    if (hasDocs || done) { try { const out = await planReqClose([r], hasDocs ? 'plans' : 'sent', 'sub portal', hasDocs ? { notifiedAt: new Date().toISOString() } : {}); q = (out[0] && out[0].data) || q; } catch (e) {} }   /* read-time: plans shared → closed (its To-Do done) */
+  }
+  return subReqView(q);
+}
+async function requestJobPlans(o){
+  o = o || {};
+  const pid = s(o.pid), subId = s(o.subId); if (!pid || !subId) throw Fail(400, 'Pick a job.');
+  const id = jobReqId(pid, subId), old = await getRow('planreqs', id);
+  if (old && prOpen(old.data)) { const st = await jobPlanReqState(subId, pid, false); if (st && st.status === 'open') return { ok: true, already: true, request: st }; }   /* one open request per sub per job */
+  const job = { id: 'crm:' + pid, crmProjectId: pid, crmLeadId: s(o.crmLeadId), title: s(o.job), contacts: {} };
+  const contacts = await planAskContacts(job);
+  const at = new Date().toISOString();
+  const rec = { id: id, jobId: 'crm:' + pid, pid: pid, userId: 'sub:' + subId, email: low(o.email), name: s(o.name), company: s(o.company) || s(o.name) || 'A sub', phone: s(o.phone),
+    needs: ['plans'], note: '', lang: o.lang === 'es' ? 'es' : 'en', at: at, notifiedAt: '', status: 'open', via: 'portal-job', to: contacts.map(function(c){ return { email: c.email, name: c.name, roles: c.roles }; }),
+    history: old ? arr(old.data.history).concat([pick(old.data, ['at', 'needs', 'closedAt', 'closedHow'])]).slice(-5) : [] };
+  await upsertRows([{ collection: 'planreqs', id: id, job_id: rec.jobId, user_id: rec.userId, email: rec.email, data: rec }], 'sub portal');
+  const contact = [rec.name, rec.phone, rec.email].filter(Boolean).join(' · ');
+  const mid = 'M_SP_' + crypto.createHash('sha256').update(id + '|' + at).digest('hex').slice(0, 14);
+  const notify = contacts.map(function(c){ return { id: c.crmId, e: c.email, n: c.name, why: 'mention' }; });
+  const msg = { id: mid, pid: pid, authorId: 'sub:' + subId, authorName: '🧰 ' + rec.company + ' (sub portal)', at: at, source: 'subportal', planReqId: id,
+    text: '📄 ' + contacts.map(function(c){ return '@' + c.name; }).join(' ') + ' — ' + rec.company + (contact ? ' (' + contact + ')' : '') + ' asked for the plans on "' + s(o.job) + '". Share them with the subs on this job (📎 Files → share with subs) — the request clears itself.',
+    tags: contacts.map(function(c){ return c.crmId || c.email; }), mentions: notify.map(function(x){ return { id: x.id, e: x.e, n: x.n }; }), notify: notify };
+  const hasM = function(l){ return l.some(function(m){ return m && s(m.id) === mid; }); };
+  let r1 = { ok: false }; try { r1 = await kvListUpd('gc_job_messages', function(l){ return hasM(l) ? null : { list: l.concat([msg]), check: hasM }; }); } catch (e) {}
+  const tid = 'planreq_' + id;
+  const task = { id: tid, kind: 'planreq', label: '📄 ' + rec.company + ' asked for plans — ' + s(o.job).slice(0, 90), note: 'From the sub portal' + (contact ? ' · ' + contact : '') + ' · Share the plans with the subs on this job (it clears itself), or tick this done.',
+    pid: pid, planReqId: id, assignees: contacts.map(function(c){ return c.email; }), assignee: contacts.map(function(c){ return c.name; }).join(', '), personal: contacts.length === 1, shared: contacts.length > 1,
+    prio: 'high', due: at.slice(0, 10), addedBy: 'Sub portal', addedAt: at, updatedAt: at, done: false };
+  const hasT = function(l){ return l.some(function(t){ return t && s(t.id) === tid; }); };
+  let r2 = { ok: false }; try { r2 = await kvListUpd('gc_office_tasks', function(l){ return hasT(l) ? null : { list: l.concat([task]), check: hasT }; }); } catch (e) {}
+  let pushed = false;
+  const pushTo = contacts.filter(function(c){ return c.roles.indexOf('Office') < 0; }).map(function(c){ return c.email; });
+  if (pushTo.length) { try { const pr = await require('./_lib/staffpush.js').send(pushTo, { title: '📄 ' + rec.company + ' asked for plans', body: s(o.job).slice(0, 120), url: crmUrl() + '?jobmsg=' + encodeURIComponent(pid), tag: tid }); pushed = !!(pr && (pr.sent || (pr.held && pr.held.length))); } catch (e) {} }   /* staff push only — staffpush holds it inside the 🌙 quiet hours */
+  Object.assign(rec, { msgId: r1.ok ? mid : '', todoId: r2.ok ? tid : '', pushed: pushed });
+  await upsertRows([{ collection: 'planreqs', id: id, job_id: rec.jobId, user_id: rec.userId, email: rec.email, data: rec }], 'sub portal');
+  return { ok: true, request: subReqView(rec), to: contacts.map(function(c){ return { role: c.roles[0] === 'Office' ? 'office' : 'estimator' }; }) };
 }
 /* GrayCo answers a request (CRM 📂 Manage → 💬 Q&A; bid-hub op planreq checks who may): ↩ reply / ✅ mark sent */
 async function planReqAct(who, body){
@@ -2408,7 +2468,7 @@ async function notifyPlanRequests(jobId){
 async function sweepPlanRequests(){
   try {
     const open = (await listRows([eq('collection', 'planreqs')])).filter(function(r){ return prOpen(r.data) || (s(r.data.closedHow) === 'plans' && !s(r.data.notifiedAt)); });   /* patch PLANREQ */
-    const jobs = Array.from(new Set(open.map(function(r){ return r.job_id; })));
+    const jobs = Array.from(new Set(open.map(function(r){ return r.job_id; }).filter(function(j){ return !/^crm:/.test(s(j)); })));   /* patch SUBPLANS: an awarded job's request closes on the sub's own view */
     for (const j of jobs.slice(0, 20)) await notifyPlanRequests(j);
   } catch (e) { console.warn('[subportal] plans sweep', e.message); }
 }
@@ -3027,18 +3087,54 @@ function crmSubList(data){
 function crmSubApproved(r){ const st = low(r && r.portal && r.portal.status); return !st || st === 'approved'; }
 /* patch BIDCONTACT: who a sub calls / e-mails about a job while it is bid — its estimator (the job's contacts, else the estimator's staff
    profile + CRM people list phone), else GrayCo's office; never the PM. null once the job is won (the PM is the contact then). */
-async function bidContactFor(job){
+async function bidContactFor(job, ctx){
   if (!job || pmShown(job)) return null;
-  const c = job.contacts || {};
-  let hid = function(){ return false; }; try { hid = await phoneHidden(null); } catch (e) {}   /* patch CONTACTPHONE2: never an admin's phone */
-  if (s(c.estName)) return { name: s(c.estName), phone: hid(c.estEmail) || hid(job.estimatorEmail) ? '' : s(c.estPhone), email: low(c.estEmail), role: 'estimator' };
-  let em = low(job.estimatorEmail), name = '';
-  if (!okEmail(em) && s(job.estimatorId)) { try { const st = (await staffList()).find(function(x){ return staffId(x.email) === s(job.estimatorId); }); if (st) { em = low(st.email); name = s(st.name); } } catch (e) {} }
-  if (okEmail(em)) {
-    let u = null; try { u = arr((await kvRead(['users'])).users).find(function(x){ return x && low(x.email) === em; }) || null; } catch (e) {}
-    return { name: name || s(u && u.name) || em.split('@')[0], phone: hid(em) ? '' : crmPhone(u), email: em, role: 'estimator' };   /* STAFFPHONE */
-  }
-  return { name: 'GrayCo office', phone: OFFICE_PHONE, email: OFFICE, role: 'office' };
+  return subPlanContact(job, ctx || {});   /* patch SUBPLANS: the whole person by ROLE (was the phone only) — an Owner / Admin estimator → the office line */
+}
+/* ── patch SUBPLANS (owner 12/10: "I just had a sub call me about plans. I don't want that to happen as the admin even if I'm PM. He should
+   call the estimator, or he can request plans if there are no plans.") — _lib/subplans.js. What a sub sees as the contact for plans / bid /
+   scope: the job's estimator, else the bid's (the CRM lead's) estimator; never a person whose ROLE is Owner / Admin / Executive (as the
+   estimator, as the PM — even when that admin IS the job's PM — or as the poster); nobody left → the office's main line. */
+function SPL(){ return require('./_lib/subplans.js'); }
+const SP_OFFICE = { role: 'office', name: 'GrayCo office', phone: OFFICE_PHONE, email: OFFICE };
+async function spCtx(ctx){
+  ctx = ctx || {};
+  if (ctx.sp) return ctx.sp;
+  const [st, crm] = await Promise.all([staffList().catch(function(){ return []; }), kvRead(['users', 'leads', 'projects']).catch(function(){ return {}; })]);
+  let hid = function(){ return false; }; try { hid = await phoneHidden(ctx); } catch (e) {}
+  const users = arr(crm.users), offi = Object.keys(KNOWN_STAFF).concat([OFFICE, low(process.env.SUBPORTAL_NOTIFY)]).filter(Boolean);
+  const bt = SPL().bossTest({ staff: st, users: users, owners: (process.env.OWNER_EMAILS || '').split(','), officeEmails: offi });
+  if (!ctx.spIds && ctx.staffIdEmail) ctx.spIds = ctx.staffIdEmail;
+  if (!ctx.spIds) { const m = {}; try { (await listRows([eq('collection', 'users')])).forEach(function(r){ if (r && r.data && r.data.role === 'admin') m[s(r.data.id || r.id)] = low(r.data.email || r.email); }); } catch (e) {}
+    st.forEach(function(x){ if (!m[staffId(x.email)]) m[staffId(x.email)] = x.email; }); ctx.spIds = m; }
+  const ids = ctx.spIds;
+  ctx.sp = { users: users, leads: arr(crm.leads), projects: arr(crm.projects), officeEmails: offi, idEmail: function(id){ return s(ids[s(id)]); },
+    isBoss: function(p){ p = p && typeof p === 'object' ? p : { email: p }; return bt(p) || (!!low(p.email) && hid(low(p.email))); } };
+  return ctx.sp;
+}
+async function subPlanContact(job, ctx){
+  job = job || {};
+  const sp = await spCtx(ctx);
+  const lead = s(job.crmLeadId) ? sp.leads.find(function(l){ return l && s(l.id) === s(job.crmLeadId); }) || null : null;
+  const project = s(job.crmProjectId) ? sp.projects.find(function(p){ return p && s(p.id) === s(job.crmProjectId); }) || null : null;
+  return SPL().pick(SPL().estimatorCands({ job: job, lead: lead, project: project, idEmail: sp.idEmail }), { users: sp.users, isBoss: sp.isBoss, phoneOf: crmPhone, officeEmails: sp.officeEmails, office: SP_OFFICE });
+}
+/* a sub's view of a job's PM / estimator: an Owner / Admin / Executive (by role) is taken off entirely — name, e-mail, phone, id — and the
+   view gets planContact (who to ask about plans / bid / scope); the office line → contactOffice */
+async function subPlanGate(v, ctx){
+  if (!v || typeof v !== 'object') return v;
+  const sp = await spCtx(ctx), o = Object.assign({}, v), c = (o.contacts && typeof o.contacts === 'object') ? Object.assign({}, o.contacts) : null;
+  const pmB = [o.pmEmail, c && c.pmEmail, sp.idEmail(o.pmId)].some(function(e){ return okEmail(low(e)) && sp.isBoss({ email: low(e) }); }) || [o.pmName, c && c.pmName].some(function(n){ return !!s(n) && sp.isBoss({ name: s(n) }); });
+  const plan = await subPlanContact(v, ctx);
+  if (pmB) { delete o.pmId; delete o.pmEmail; delete o.pmName; delete o.pmPending; delete o._pmName; if (c) { delete c.pmName; delete c.pmEmail; delete c.pmPhone; } }
+  const esB = [o.estimatorEmail, c && c.estEmail, sp.idEmail(o.estimatorId)].some(function(e){ return okEmail(low(e)) && sp.isBoss({ email: low(e) }); }) || (!!c && !!s(c.estName) && sp.isBoss({ name: s(c.estName) }));
+  if (esB) { delete o.estimatorId; delete o.estimatorEmail; delete o.estimatorName; delete o._estAuto; if (c) { delete c.estName; delete c.estEmail; delete c.estPhone; } }
+  [['postedBy', 'postedByName'], ['createdBy', 'createdByName'], ['publishedBy', ''], ['openedBy', ''], ['personOpenedBy', ''], ['madePublicBy', '']].forEach(function(k){   /* who posted it: not an Owner / Admin either */
+    if ((okEmail(low(o[k[0]])) && sp.isBoss({ email: low(o[k[0]]) })) || (k[1] && s(o[k[1]]) && sp.isBoss({ name: s(o[k[1]]) }))) { delete o[k[0]]; if (k[1]) delete o[k[1]]; } });
+  if (c) o.contacts = c;
+  o.planContact = plan;
+  if (plan.role === 'office') o.contactOffice = true;
+  return o;
 }
 function bidContactLine(c, es){
   if (!c) return '';
@@ -3084,9 +3180,11 @@ async function myWork(profile){
   const projects = arr(data.projects).filter(function(p){ return !gone('projects', p.id); });
   const projById = {}; projects.forEach(function(p){ projById[s(p.id)] = p; });
   const crmUsers = arr(data.users);
+  let spc = null; try { spc = await spCtx({}); } catch (e) { spc = null; }   /* patch SUBPLANS */
   const pmOf = function(p){
     const n = s(p.pm || p.projectManager);
     const u = crmUsers.find(function(x){ return n && low(x.name) === low(n); }) || {};
+    if (n && (!spc || spc.isBoss({ email: low(u.email), name: n }))) return Object.assign({}, SP_OFFICE);   /* patch SUBPLANS: an Owner / Admin PM (by role) → the office line */
     return { name: n, phone: crmPhone(u), email: low(u.email) };   /* STAFFPHONE */
   };
 
@@ -4355,7 +4453,7 @@ async function bidesJobs(who, ids, ctx){
 }
 exports._hub = { phoneGateJobs: phoneGateJobs,   /* patch CONTACTPHONE2: portal-access gates its sub job views the same way */
   appTip: appTip, autoOpened: autoOpened, crmPapersOf: function(){ return crmPapersOf.apply(null, arguments); }, mergeCrm: mergeCrm, kvListUpd, matReqsOpen, matReqDecide, inviteSend, withSupplierMaterials, noPrices, crmSiteWalkPush, poSync, poData, poView, poLink, poCands, poCacheClear: function(){ poCache = null; kvCache = null; }, kvRead, listRows, eq, inList, getRow, upsertRows, rowFor, crmSubs, crmData, crmSubList, sendMail, mailHtml, esc, okEmail, PORTAL_ORIGIN, saveCollection, isGone, subJobView, subPlans, plansOf, subScope, signAll, isDraft, papersMissing, plansImport, plansGuess, bidLines,
-  requestPlans, planReqAct, planReqsFor, notifyPlanRequests, subReqView, planReqContacts, prOpen, plansCount, pmShown };   /* patch PLANREQ */   /* patch SYS2: + the Q&A save, the sub view, plans · patch SUBBIDS: + subScope / signAll / isDraft (the sub portal's 📋 Jobs to bid) */
+  requestPlans, planReqAct, planReqsFor, notifyPlanRequests, subReqView, planReqContacts, planAskContacts, subPlanContact, subPlanGate, requestJobPlans, jobPlanReqState, subBoss: async function(ctx){ return (await spCtx(ctx || {})).isBoss; }, SP_OFFICE, prOpen, plansCount, pmShown };   /* patch PLANREQ */   /* patch SYS2: + the Q&A save, the sub view, plans · patch SUBBIDS: + subScope / signAll / isDraft (the sub portal's 📋 Jobs to bid) */
 exports._hub.bidmanual = { bmRole, bmAccount, bmCustomer, bidParts, bidManual, bidInvite, bmInviteSend, bmLinkSignup, bmQuotePo, bidManualEdit, bidManualWithdraw, bidManualGone, bmGone };   /* patch BIDMANUAL */
 exports._hub.tradeFit = tradeFit; exports._hub.jobTrades = jobTrades;   /* patch TRADEVIS */
 Object.assign(exports._hub, { sfEmails, embRecords, embItems });   /* patch BIDNOTE */
