@@ -1,7 +1,7 @@
 // test_FEATSEARCH.mjs [build-dir] — patch FEATSEARCH (owner 12/10: "I want to be able to search different features up here. I can't find
 // team roles." · "just make the entire bubble a button, and no Open button on the right. Just click it and it opens." · "The ones with
 // multiple buttons can still have them."). Offline harness (made-up people, nothing leaves the machine), 1440×900:
-//   • the top search box: "team roles" → a "Features & settings" group with 👥 Team roles & Senior PM first (not "No results for");
+//   • the top search box: "team roles" → a "Features & settings" group with 👥 Team roles first (not "No results for");
 //     picking it opens ⚙ Admin → Admin settings → 👥 Team roles (👑 Owner 1 / Owner 2, 🦺 Safety Coordinator in it);
 //   • "phones" → 📱 Text alerts to cell phones (opens that section); "on call" → 📟 On call (opens its window); "tv" → 📺 TVs;
 //     "archive" → 🗄 Year-end archive; Enter on the highlighted result opens it too;
@@ -65,7 +65,7 @@ await A.ev(() => window._setView('dashboard')); await sleep(1500);
 
 let r = await type(A, 'team roles');
 ok(r.groups[0] === 'Features & settings' && r.feats.length && /^Team roles/.test(r.feats[0].label) && r.feats[0].sec === 'pmg' && !/No results for/.test(r.text),
-  '"team roles": Features & settings, 👥 Team roles & Senior PM first (no "No results for")', r);
+  '"team roles": Features & settings, 👥 Team roles first (no "No results for")', r);
 ok(r.feats.some(f => /Owner 1 \/ Owner 2/.test(f.label)) && r.feats.some(f => /Safety Coordinator/.test(f.label)), '… with 👑 Owner 1 / Owner 2 seats and 🦺 Safety Coordinator seat', r.feats);
 if (SHOTS) { await A.page().screenshot({ path: path.join(SHOTS, 'featsearch_team_roles.png') }); console.log('    screenshot → ' + path.join(SHOTS, 'featsearch_team_roles.png')); }
 await clickHit(A, r.feats[0].label);

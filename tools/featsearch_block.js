@@ -3,7 +3,7 @@
    bubble a button, and no Open button on the right. Just click it and it opens." · "The ones with multiple buttons can still have them."
    1. The top search box (#_masterSearch) gets a "Features & settings" group: every ⚙ Admin settings section and row, every Admin card
       (📟 On call, 📺 TVs, 🗄 Year-end archive …), every tab on this person's left menu and every item on this person's 💎 menu — matched
-      by its title, its description and a few added words ("team roles" → 👥 Team roles & Senior PM / 👑 Owner 1 / Owner 2 / 🦺 Safety
+      by its title, its description and a few added words ("team roles" → 👥 Team roles / 👑 Owner 1 / Owner 2 / 🦺 Safety
       Coordinator; "phones" → 📱 Text alerts to cell phones …). Picking one opens it: its tab or page, then the card / row itself.
       Built at run time from what this person's screens show (the Admin settings list, the Admin cards once drawn, the left menu, the 💎
       menu), so a new card is found without touching this list. Gated by role like the screens themselves: the Admin settings and cards
