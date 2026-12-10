@@ -244,7 +244,7 @@ async function inbound(p, opt){
     if (!body) return null;
     /* files they texted in the last 10 minutes still waiting → this text may name their place */
     /* (patch PMTEXT: items held for a PO wait 48 hours) */
-    const waiting = (await listOf()).filter(x => x && x.status === 'unfiled' && low(x.by && x.by.email) === who.email && Date.parse(x.at || 0) >= _D.now() - (x.held && !x.held.done ? HOLD_MS : WINDOW_MS) && !arr(x.files).every(f => !f.ref));
+    const waiting = (await listOf()).filter(x => x && x.status === 'unfiled' && low(x.by && x.by.email) === who.email && Date.parse(x.at || 0) >= _D.now() - (x.held && !x.held.done ? HOLD_MS : WINDOW_MS) && (x.words || arr0(x.heldWords).length || !arr(x.files).every(f => !f.ref)));   /* PMTEXT3: + held words */
     await ctxAdd(who.email, { at, body: clip(body, 500), sid });
     if (!waiting.length) return null;
     const ctx = await placesCtx();
@@ -256,7 +256,7 @@ async function inbound(p, opt){
       if (job) {
         const target = jobT(job.p, job.why), all = []; let noted = false;
         for (let i = 0; i < waiting.length; i++) { const r = await pmFile(waiting[i], target, { by: who, how: 'their next text', extra: body, noNote: noted }); if (r && r.ok) { all.push.apply(all, r.items); if (r.note) noted = true; } }
-        if (all.length) {
+        if (all.length || noted) {
           const reply = PT().reply(target.po || target.title, all, { note: noted, title: target.title });
           const sent = await answer(ph, reply, p.To, who, at);
           return { handled: true, kind: 'po answer', staff: who.email, filed: waiting.length, target, items: all, reply, sent };
@@ -470,7 +470,9 @@ async function pmFile(rec, t, o){
   }
   /* the words → the job's notes (the same store as a "PO note" text, JOBNOTE: the CRM adds it to the job's notes, dated and signed) */
   let note = '';
-  const nt = PT().noteText(o.extra != null && o.noteFrom === 'extra' ? o.extra : said, po);
+  /* PMTEXT3: held words are the note as they were texted (+ any words with the PO answer) */
+  const hw = arr0(rec.heldWords), ex = hw.length && o.extra ? PT().noteText(o.extra, po) || (PT().justPo(o.extra) ? '' : s(o.extra).replace(/\bp\.?\s?o\.?\s*(?:#|no\.?|number)?\s*[:#]?\s*[a-z]{0,2}-?\d{3,6}\b/gi, ' ').replace(new RegExp('#?\\b' + s(po).replace(/[^A-Za-z0-9]/g, '').split('').join('-?') + '\\b', 'gi'), ' ').replace(/^[\s:,.;\-–—]+/, '').trim()) : '';
+  const nt = hw.length ? hw.concat(ex ? [ex] : []).join('\n').slice(0, 1000) : PT().noteText(o.extra != null && o.noteFrom === 'extra' ? o.extra : said, po);
   if (nt && !o.noNote) { const row = { id: 'TN_' + (po || target.id) + '_' + hash(rec.id + '|note'), pid: target.id, po: po || '', text: nt, by: name, byEmail: email, at, via: '📱 text', textin: rec.id };
     try { if (await _D.textNote(row)) note = nt; } catch (e) {} }
   /* ❓ Check type: ONE quiet To-Do for the sender (nobody else) */
@@ -501,17 +503,21 @@ async function pmHoldIt(rec, who, unsure){
   await patch(rec.id, x => { x.held = Object.assign({}, x.held || {}, { asked: asked ? '' : at }); });
   const lines = files.map(f => '• ' + itemNoun(f) + (f.cls ? ' (reads as ' + PT().slotOf(f.cls).label + ')' : ''));
   await msgUpsert({ id: 'PT_' + rec.id, pid: '', authorId: who.email, authorName: '📱 ' + name + ' (texted in)', authorEmail: who.email,
-    text: '📥 Waiting for the PO — ' + name + ' texted ' + PT().noun(files) + (rec.text ? ': "' + clip(rec.text, 300) + '"' : '') + (unsure && arr(unsure.cands).length ? ' (names ' + unsure.cands.map(c => c.title).join(' / ') + ')' : '') + '. Held until they text the PO — or attach it in 📱 Texted in.\n' + lines.join('\n'),
+    text: rec.words ? holdText(rec, name) : '📥 Waiting for the PO — ' + name + ' texted ' + PT().noun(files) + (rec.text ? ': "' + clip(rec.text, 300) + '"' : '') + (unsure && arr(unsure.cands).length ? ' (names ' + unsure.cands.map(c => c.title).join(' / ') + ')' : '') + '. Held until they text the PO — or attach it in 📱 Texted in.\n' + lines.join('\n'),
     tags: [], at: rec.at, source: 'pmtext', textin: rec.id, held: true, filed: [] });
-  await todoAdd({ id: 'pmtext_hold_' + rec.id, label: '📥 ' + PT().noun(files) + ' you texted are waiting for a PO', note: 'Text the job\'s PO to the GrayCo number (just the PO) and they are filed — or CRM → 📱 Texted in (' + site() + '/?textin=1) → Attach to job.',
+  await todoAdd({ id: 'pmtext_hold_' + rec.id, label: rec.words ? '📥 Your texted note is waiting for a PO' : '📥 ' + PT().noun(files) + ' you texted are waiting for a PO', note: 'Text the job\'s PO to the GrayCo number (just the PO) and they are filed — or CRM → 📱 Texted in (' + site() + '/?textin=1) → Attach to job.',
     assignees: [who.email], assignee: name, forUser: who.email, personal: true, shared: false, office: false, prio: 'low', quiet: true, kind: 'textin', textinId: rec.id, due: ymdC(at), addedBy: '📱 Texted in', addedAt: at, createdAt: at, updatedAt: at, done: false });
   return { ask: !asked };
 }
-/* patch PMTEXT2 (owner 12/10): a words-only staff text (no PO, no file) from a filing role (admin / office / PM / APM / super /
-   estimator — never crew, customers or subs) whose sender has exactly ONE open job → that job's notes + Job Messages + one line back.
-   missed-call.js asks this LAST among the staff paths (PO-first job note, estimate drafts, appointments, alert answers, clock-out
-   all come first). 0 or several open jobs, a PO in the words, a one-word "ok" → null (today's behaviour; never "Which PO?"). */
-const ACK = /^\s*(?:(?:ok(?:ay)?|k|thanks?|thank you|thx|ty|yes|yep|yeah|no|nope|got it|will do|on it|sounds good|cool|great|perfect|👍|👌|✅)[\s,.!]*)+$/i;
+/* patch PMTEXT3 (owner 12/10, replaces PMTEXT2's "only open job"): a words-only staff text (no PO, no file) from a filing role (admin /
+   office / PM / APM / super / estimator — never crew, customers or subs) is NEVER put on a job by itself. It is held in 📥 Unsorted (the
+   same "Which PO?" hold as texted files) and they are asked "Which PO?" ONCE; more words while a hold of theirs is open are added to it
+   (no second ask). Their next text with the PO (alone or with words) files the held words to that job's notes + Job Messages + one
+   answer (textin inbound, the held-items path). missed-call.js asks this LAST among the staff paths (PO-first job note, estimate
+   drafts, appointments, alert answers, clock-out). A PO in the words, a one-word / "ok thanks" / 👍 → null (as before). STOP: held,
+   never texted. */
+const ACK = /^\s*(?:(?:ok(?:ay)?|k|thanks?|thank you|thx|ty|yes|yep|yeah|no|nope|got it|will do|on it|sounds good|cool|great|perfect|👍|👌|✅|🙏)[\s,.!]*)+$/i;
+function openHolds(l, email){ return arr(l).filter(x => x.held && !x.held.done && x.status === 'unfiled' && low(x.by && x.by.email) === email && Date.parse(x.at || 0) >= _D.now() - HOLD_MS); }
 async function wordsOnly(p){
   const ph = phone10(p && p.From), body = s(p && p.Body), sid = s(p && (p.MessageSid || p.SmsSid));
   if (ph.length !== 10 || !body || (parseInt(p.NumMedia, 10) || 0) > 0) return null;
@@ -520,21 +526,34 @@ async function wordsOnly(p){
   if (!who || !who.pm) return null;
   const ctx = await placesCtx();
   if (PT().poJobs(body, ctx.jobs).length) return null;
-  const job = PT().onlyJob(who, ctx.jobs); if (!job) return null;
-  const at = new Date(_D.now()).toISOString(), po = jobPO(job), id = 'TW_' + (sid || hash(ph + '|' + body + '|' + at.slice(0, 16)));
-  if ((await listOf()).some(x => x && x.id === 'PT_' + id)) return { handled: true, staff: who.email, skipped: 'already handled' };
-  const jm = await _D.listRead('gc_job_messages').catch(() => []);
-  if (arr(jm).some(m => m && m.id === 'PT_' + id)) return { handled: true, staff: who.email, skipped: 'already handled' };
-  const note = clip(body, 1000), row = { id: 'TN_' + (po || s(job.id)) + '_' + hash(id + '|note'), pid: s(job.id), po: po || '', text: note, by: who.name, byEmail: who.email, at, via: '📱 text (their only open job)' };
-  let ok = false; try { ok = !!(await _D.textNote(row)); } catch (e) { ok = false; }
-  if (!ok) return null;   /* not kept: today's path takes it */
-  const data = ctx.data, tell = await tellFor(data, job, { by: { email: who.email } });
-  await msgUpsert({ id: 'PT_' + id, pid: s(job.id), authorId: who.email, authorName: '📱 ' + who.name + ' (text)', authorEmail: who.email,
-    text: '📝 Note by text (their only open job): ' + note, tags: tell.map(x => x.id), mentions: tell.map(x => ({ id: x.id, e: x.e, n: x.n })), notify: tell, at, source: 'pmtext', po, note, filed: [], held: false });
-  try { await _D.comms(s(job.id), { id: 'textnote_' + id, kind: 'note', dir: 'in', at, from: who.email, fromName: who.name, subject: '📱 Note by text', text: note }); } catch (e) {}
-  const reply = 'GrayCo: Got it — ' + (po || jobTitle(job)) + ': note → Notes.';
-  const sent = await answer(ph, reply, p.To, who, at);
-  return { handled: true, kind: 'words only', staff: who.email, pid: s(job.id), po, reply, sent };
+  const at = new Date(_D.now()).toISOString(), key = sid || hash(ph + '|' + body + '|' + at.slice(0, 16)), name = s(who.name) || who.email;
+  const all = await listOf();
+  if (all.some(x => x && (x.id === 'TW_' + key || arr0(x.wordSids).indexOf(key) >= 0))) return { handled: true, staff: who.email, skipped: 'already handled' };
+  const open = openHolds(all, who.email).sort((x, y) => s(y.at).localeCompare(s(x.at)));
+  if (open.length) {
+    /* a hold of theirs is open: the words join the newest one — no second "Which PO?" */
+    const h = open[0];
+    const y = await patch(h.id, x => { x.heldWords = arr0(x.heldWords).concat([clip(body, 1000)]).slice(-20); x.wordSids = arr0(x.wordSids).concat([key]).slice(-40); });
+    if (!y) return null;
+    await msgUpsert({ id: 'PT_' + h.id, pid: '', authorId: who.email, authorName: '📱 ' + name + ' (texted in)', authorEmail: who.email, text: holdText(y, name), tags: [], at: y.at, source: 'pmtext', textin: y.id, held: true, filed: [] });
+    return { handled: true, kind: 'words held', staff: who.email, id: h.id, added: true, held: true, reply: '', sent: { ok: false, skipped: 'asked already' } };
+  }
+  const rec = { id: 'TW_' + key, at, by: { email: who.email, name }, text: clip(body, 1500), ctx: [], files: [], skipped: [], status: 'unfiled', target: null, cands: [], words: true,
+    heldWords: [clip(body, 1000)], wordSids: [key], held: { at, why: 'no PO named' } };
+  const saved = await save(rec);
+  if (!saved) return null;
+  if (saved === 'dup') return { handled: true, staff: who.email, skipped: 'already handled' };
+  const r = await pmHoldIt(rec, who, null);
+  const reply = r.ask ? 'GrayCo: Which PO? Text just the job\'s PO (like Z3797) and I\'ll put your note on it (held in 📥 Unsorted).' : '';
+  const sent = reply ? await answer(ph, reply, p.To, who, at) : { ok: false, skipped: 'asked already' };
+  return { handled: true, kind: 'words held', staff: who.email, id: rec.id, held: true, reply, sent };
+}
+function arr0(v){ return Array.isArray(v) ? v.filter(x => x != null && x !== '') : []; }
+function holdText(rec, name){
+  const files = arr(rec.files).filter(f => f.ref), words = arr0(rec.heldWords);
+  const head = '📥 Waiting for the PO — ' + name + ' texted ' + (files.length ? PT().noun(files) + (rec.text && !rec.words ? ': "' + clip(rec.text, 300) + '"' : '') : 'a note');
+  const lines = files.map(f => '• ' + itemNoun(f) + (f.cls ? ' (reads as ' + PT().slotOf(f.cls).label + ')' : '')).concat(words.map(w => '• "' + clip(w, 300) + '"'));
+  return head + '. Held until they text the PO' + (files.length ? ' — or attach it in 📱 Texted in.' : '.') + (lines.length ? '\n' + lines.join('\n') : '');
 }
 /* who on the job hears (🔔 For you): its PM / estimator through the owner's routing (route.js 'portal_message'); never the sender */
 async function tellFor(data, p, rec){
