@@ -764,7 +764,7 @@ async function handleReply(ph, body, at, hooks){
 }
 
 /* ── staff: the customer's welcome state, a manual send, the admin setting ── */
-function canSend(who){ who = obj(who); if (who.admin || who.office) return true; return /project\s*manager|(^|[^a-z])pm([^a-z]|$)/i.test(s(who.role)) || /^office/i.test(s(who.role)); }
+function canSend(who){ who = obj(who); if (who.admin || who.office) return true; return /project\s*manager|(^|[^a-z])pm([^a-z]|$)/i.test(require('./apmrole.js').gateText(s(who.role))) || /^office/i.test(s(who.role)); }   /* APMROLE */
 async function status(q){
   q = obj(q); const st = (await readState()).st;
   const e = custFind(st, q);

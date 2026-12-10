@@ -3727,7 +3727,7 @@ async function bmRole(who, job){
   try { const r = await fetch(sbUrl() + '/rest/v1/gc_staff?select=profile,role&email=eq.' + encodeURIComponent(who.email), { headers: H() });
     if (r.ok) { const row = arr(await r.json()).find(function(x){ return !x.email || low(x.email) === who.email; }); if (row) txt += ' ' + low(row.profile) + ' ' + low(row.role); } } catch (e) {}
   try { const u = (await crmUsers()).find(function(x){ return x && low(x.email) === who.email && x.active !== false; }); if (u) txt += ' ' + low(u.role) + ' ' + low(u.profile) + ' ' + low(u.title); } catch (e) {}
-  const role = /\b(admin|owner)\b/.test(txt) ? 'admin' : /estimat/.test(txt) ? 'estimator' : /office/.test(txt) ? 'office' : /\bpm\b|project manager/.test(txt) ? 'pm' : 'staff';
+  const role = /\b(admin|owner)\b/.test(txt) ? 'admin' : /estimat/.test(txt) ? 'estimator' : /office/.test(txt) ? 'office' : /\bpm\b|project manager/.test(require('./_lib/apmrole.js').gateText(txt)) ? 'pm' : 'staff';   /* APMROLE */
   if (role === 'admin' || role === 'estimator' || role === 'office') return { can: true, role: role };
   const me = s(who.profile && who.profile.id);
   if (job && me && (s(job.pmId) === me || low(job.pmEmail) === who.email)) return { can: true, role: 'pm' };

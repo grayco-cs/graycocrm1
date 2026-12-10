@@ -68,8 +68,8 @@ function people(src, opts){
     const roles = {
       admin: /\badmin|owner/.test(r) || owners.indexOf(p.email) >= 0,
       pm: pr === 'pm' || /project manager|\bpm\b/.test(r) && !/assistant|apm/.test(r),
-      apm: pr === 'apm' || /assistant pm|assistant project|\bapm\b/.test(r),
-      super: pr === 'super' || /superintendent|^super\b/.test(r),
+      apm: pr === 'apm' || /assistant pm|assistant project|\bapm\b/.test(r) || require('./apmrole.js').isApmRole(r),
+      super: pr === 'super' || pr === 'apm' || /superintendent|^super\b/.test(r) || require('./apmrole.js').isApmRole(r),   /* APMROLE: an APM is also the super (the super's jobs, the safety sign-in) */
       estimator: pr === 'estimator' || /estimat/.test(r),
       insurance: pr === 'insurance' || /insurance|claims?/.test(r),
       mitigation: pr === 'mitigation' || /mitigation/.test(r),
