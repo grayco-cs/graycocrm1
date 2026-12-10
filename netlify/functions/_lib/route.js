@@ -50,7 +50,8 @@ const TARGETS = {
   keep: 'Emergency routing (unchanged)',
   estimators: 'Estimators (else the admins) — in the CRM only',   /* patch PLANSCAN */
   assignee: 'The person assigned — 🔔 in the CRM + a text in work hours',   /* patch ASSIGNNOTE */
-  estimator: "The job's estimator (none: nobody — open to all) — 🔔 in the CRM + a text in work hours"   /* patch ADMINPOST */
+  estimator: "The job's estimator (none: nobody — open to all) — 🔔 in the CRM + a text in work hours",   /* patch ADMINPOST */
+  team: "Admins + the job's estimator / PM — 🔔 in the CRM + a text in work hours (mandatory only)"   /* patch PREBID */
 };
 /* the table: id, label, group, def (default target), opts (the targets an Owner may pick), pref (the person's own 🔔 e-mail switch,
    notifyprefs.js filterMail — '' = none), fixed (shown, not changeable) */
@@ -87,6 +88,11 @@ const KINDS = [
      every time and a text only in work hours (staffquiet.js); never e-mail, never a sub or a customer (_lib/adminpost.js).
      "In the CRM only" = the 🔔 notice, no text. */
   { id: 'admin_post', group: 'Team', label: 'An Owner / admin put a job on the bid portal (priority 10) — its estimator (🔔 in the CRM every time; a text only in work hours; never e-mail)', def: 'estimator', opts: ['estimator', 'crm'], area: 'Bids', crmOnly: true },
+  /* patch PREBID (owner: "if there's mandatory pre bid meetings make sure that's an alert we see — admins, estimator or PM on the job"): a
+     pre-bid / site walk meeting found on a lead / bid job — the admins (by role) + its estimator / PM get 🔔 For you; a MANDATORY one also a
+     text in work hours (staffquiet.js) and reminders the work day before (8 AM) and 7 AM that day; never e-mail, never a sub or a customer
+     (_lib/prebid.js). "In the CRM only" = the 🔔 notices (and the To-Do), no texts. */
+  { id: 'prebid', group: 'Team', label: 'Pre-bid meeting on a bid — admins + its estimator / PM (🔔 in the CRM; a MANDATORY one also a text in work hours + reminders the work day before and 7 AM that day; never e-mail)', def: 'team', opts: ['team', 'crm'], area: 'Bids', crmOnly: true },
   { id: 'big_money', group: 'Owners', label: 'Big money: sub / supplier invoice, change order or payment at or above the amount below', def: 'owners', opts: ['owners', 'owner1', 'owner2', 'office', 'crm'], area: 'Billing' }
 ];
 const BY_ID = {}; KINDS.forEach(k => { BY_ID[k.id] = k; });
@@ -135,6 +141,7 @@ function route(kind, ctx){
   else if (target === 'keep') list = arr(ctx.keep).map(low).filter(okEmail);
   else if (target === 'estimators') { list = arr(ctx.estimators).map(low).filter(okEmail); if (!list.length) { list = arr(ctx.admins).map(low).filter(okEmail); via = 'admins'; why = 'no estimator — the admins'; } }   /* patch PLANSCAN */
   else if (target === 'assignee') list = arr(ctx.assignee).map(low).filter(okEmail);   /* patch ASSIGNNOTE: the person assigned (in the CRM + their text — never e-mail) */
+  else if (target === 'team') list = arr(ctx.admins).concat(arr(ctx.estimator), arr(ctx.pm)).map(low).filter(okEmail);   /* patch PREBID: admins + the job's estimator / PM */
   else if (target === 'estimator') { list = arr(ctx.estimator).map(low).filter(okEmail); if (!list.length) why = 'no estimator on the job — nobody (open to all)'; }   /* patch ADMINPOST */
   else list = [];   /* crm / digest: nobody now */
   const to = target === 'keep' ? collapse(list, ctx, { readers: {} }, dropped) : collapse(list, ctx, set, dropped);   /* emergencies: as today */

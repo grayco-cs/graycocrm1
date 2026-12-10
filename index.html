@@ -140030,7 +140030,7 @@ function fromItem(it, prev){
     if (pm && id !== pd && !newer) { l.bidDue = pd; l.bidDueWas = s(prev.bidDueWas); return; }   /* the person's date stays (and its own stamp) */
     l.bidDue = id; l.bidDueWas = s(it.bidDueWas);
     if (pm && id !== pd) { l.bidDueAt = s(it.bidDueAt); l.bidDueBy = s(it.bidDueBy) || 'Lead Inbox'; if (Number(it.bidDueAddendum) > 0 && !it.bidDueManual) l.bidDueVia = 'addendum'; else delete l.bidDueVia; }   /* stamped as the inbox's change, never with the old person's time */
-  })(); l.preBid = s(it.preBid); l.bidNumber = s(it.bidNumber);
+  })(); if (!(prev && (s(prev.preBidBy) || prev.preBidCleared === true))) { l.preBid = s(it.preBid); if (s(it.preBidSource)) l.preBidSource = s(it.preBidSource).slice(0, 300); if (s(it.preBidFoundAt)) l.preBidFoundAt = s(it.preBidFoundAt); if (s(it.preBid) && typeof it.preBidMandatory === 'boolean' && s(prev && prev.preBid) !== s(it.preBid)) { l.preBidMandatory = it.preBidMandatory; if (s(it.preBidLocation)) l.preBidLocation = s(it.preBidLocation); } }   /* patch PREBID: a person's pre-bid stays */ l.bidNumber = s(it.bidNumber);
   ['dueToCompany', 'dueToContact', 'dueToEmail', 'dueToPhone', 'submitMethod', 'submitWhere'].forEach(function(f){ if (!s(l[f]) && s(it[f])) l[f] = s(it[f]); });   /* LA: who it is due to */
   if (s(it.dueSnippet) && !(prev && prev.bidDueManual)) l.dueSnippet = s(it.dueSnippet).slice(0, 300);   /* patch DUESEEN: the e-mail's words for the due date */
   if (it.estimator) { l.estimator = s(it.estimator); l.estimatorEmail = s(it.estimatorEmail); }
@@ -188331,16 +188331,17 @@ function chipPass(l, now){
   if (UI.d7) { var t2 = dueMs(l); if (!isFinite(t2) || t2 < now || t2 - now > 7 * 864e5) return false; }
   if (UI.nc && (contacted(l) || closed(l) || !ncNeeds(l))) return false;   /* patch NCFIX: the box's own set */
   if (UI.mi) { var d = distOf(l); if (d == null || d > UI.mi) return false; }
+  if (UI.pb && !(W._gcPreBid && W._gcPreBid.upcoming(l))) return false;   /* patch PREBID */
   return true;
 }
-function anyFilter(){ return !!(UI.k || UI.un || UI.wk || UI.d7 || UI.nc || UI.mi || s(UI.q) || UI.who || UI.src || chPick() || UI.type || UI.stage || UI.due || UI.prio || UI.role || UI.exp || UI.closed || UI.imp || UI.arch); }
-function clearFilters(){ ['k', 'q', 'who', 'src', 'type', 'stage', 'due', 'prio', 'role', 'ch'].forEach(function(k){ UI[k] = ''; }); chSave(); ['un', 'wk', 'd7', 'nc', 'exp', 'closed', 'imp', 'arch'].forEach(function(k){ UI[k] = false; }); UI.mi = 0; MORE.ulist = 0; }
+function anyFilter(){ return !!(UI.pb /* patch PREBID */ || UI.k || UI.un || UI.wk || UI.d7 || UI.nc || UI.mi || s(UI.q) || UI.who || UI.src || chPick() || UI.type || UI.stage || UI.due || UI.prio || UI.role || UI.exp || UI.closed || UI.imp || UI.arch); }
+function clearFilters(){ ['k', 'q', 'who', 'src', 'type', 'stage', 'due', 'prio', 'role', 'ch'].forEach(function(k){ UI[k] = ''; }); chSave(); ['un', 'wk', 'd7', 'nc', 'exp', 'closed', 'imp', 'arch', 'pb'].forEach(function(k){ UI[k] = false; }); UI.mi = 0; MORE.ulist = 0; }
 
 /* ── one model per (lead list, filters, distances): rows, counts, Bid-to groups ── */
 var MD = { key: '', v: null };
 function model(){
   var r = rawLeads(), sc = myScope();
-  var key = [refId(r), OVL_V, sc.kind, sc.why, appKeyS() /* APPLEADS */, myName(), (function(){ try { return W._gcCo ? (W._gcCo.leadView ? W._gcCo.leadView() : W._gcCo.filter()) : ''; } catch (e) { return ''; } })(), JSON.stringify([UI.k, UI.un, UI.wk, UI.d7, UI.nc, UI.mi, UI.q, UI.who, UI.src, chPick(), UI.type, UI.stage, UI.due, UI.prio, UI.role, UI.exp, UI.closed, UI.imp, UI.arch, UI.preset, UI.lsort, UI.ldir]), GEO.ver, GEO.from, Object.keys(LC_GONE).length, s(inboxRaw()).length, Math.floor(Date.now() / 6e5), W._gcBidGcs ? W._gcBidGcs.ver() : 0].join('|');
+  var key = [refId(r), OVL_V, sc.kind, sc.why, appKeyS() /* APPLEADS */, myName(), (function(){ try { return W._gcCo ? (W._gcCo.leadView ? W._gcCo.leadView() : W._gcCo.filter()) : ''; } catch (e) { return ''; } })(), JSON.stringify([UI.pb, UI.k, UI.un, UI.wk, UI.d7, UI.nc, UI.mi, UI.q, UI.who, UI.src, chPick(), UI.type, UI.stage, UI.due, UI.prio, UI.role, UI.exp, UI.closed, UI.imp, UI.arch, UI.preset, UI.lsort, UI.ldir]), GEO.ver, GEO.from, Object.keys(LC_GONE).length, s(inboxRaw()).length, Math.floor(Date.now() / 6e5), W._gcBidGcs ? W._gcBidGcs.ver() : 0].join('|');
   key += '|nc' + (W._gcLeadWatchCore ? 1 : 0);   /* patch NCFIX */
   if (MD.key === key && MD.v) return MD.v;
   var list = filtered().filter(function(l){ return !LC_GONE[s(l.id)]; }), now = Date.now();
@@ -188461,7 +188462,7 @@ function lcRowHtml(l, r, bc, del, now){
     + '<button type="button" class="gclu-nb" data-gclu-note="' + id + '" title="Add a quick note" aria-label="Add a quick note">📝</button>'
     + (function(){ try { return W._gcSendPm ? W._gcSendPm.rowBtn(l) : ''; } catch (e) { return ''; } })()   /* patch SENDPM: 📤 Send to PM / estimator (the office / admins) */
     + (function(){ try { return W._gcBidPost && W._gcBidPost.canPost({ leadId: l.id }) ? '<button type="button" class="gclu-nb" data-gclu-bp="' + id + '" title="📢 Put on bid portal" aria-label="Put on bid portal">📢</button>' : ''; } catch (e) { return ''; } })()   /* patch LEADBP */
-    + '<b>' + r.ic + ' ' + r.name + '</b> ' + roleChip(l) + (W._gcBidMerge ? W._gcBidMerge.chip(l) : '') /* patch BIDMERGE */ + (W._gcCo && W._gcCo.bothChip ? W._gcCo.bothChip(l) : '') /* patch LEADBOTH */ + (W._gcBidCoi ? W._gcBidCoi.chip(l, bc) : '') /* patch BIDCOI */ + ' <span class="gcl-srcin">' + chanBadge(l) + '</span>' /* patch LEADFIT: Source on the Lead line under 1200 px */ + (r.addr ? '<div class="gcl-addr" title="' + r.addr + '">' + r.addr + (r.d != null ? ' <span class="gclu-mi">· ' + miTxt(r.d) + '</span>' : '') + '</div>' : '')
+    + '<b>' + r.ic + ' ' + r.name + '</b> ' + roleChip(l) + (W._gcBidMerge ? W._gcBidMerge.chip(l) : '') /* patch BIDMERGE */ + (W._gcCo && W._gcCo.bothChip ? W._gcCo.bothChip(l) : '') /* patch LEADBOTH */ + (W._gcBidCoi ? W._gcBidCoi.chip(l, bc) : '') /* patch BIDCOI */ + (W._gcPreBid ? W._gcPreBid.chip(l) : '') /* patch PREBID */ + ' <span class="gcl-srcin">' + chanBadge(l) + '</span>' /* patch LEADFIT: Source on the Lead line under 1200 px */ + (r.addr ? '<div class="gcl-addr" title="' + r.addr + '">' + r.addr + (r.d != null ? ' <span class="gclu-mi">· ' + miTxt(r.d) + '</span>' : '') + '</div>' : '')
     + (r.note ? '<div class="gclu-np" title="' + r.note.tip + '">📝 ' + r.note.t + '</div>' : '') + '</td>'
     + '<td class="c-due">' + lcDue(l, r, now) + '</td>'
     + '<td class="c-prio">' + lcPrio(l) + '</td>'
@@ -188670,6 +188671,7 @@ function hubHtml(){
           return '<select class="gclu-chip' + (cur ? ' on' : '') + '" data-gcl-f="ch" aria-label="How the lead came in" title="How the lead came in (remembered for you)"><option value="">📡 Any source</option>' + CHANS.filter(function(c){ return n[c[0]] || c[0] === cur; }).map(function(c){ return '<option value="' + c[0] + '"' + (c[0] === cur ? ' selected' : '') + '>' + c[1] + ' ' + esc(c[2]) + ' (' + (n[c[0]] || 0) + ')</option>'; }).join('') + '</select>'; })()
       + chipB('un', '👤 Unassigned', UI.un)
       + chipB('wk', '⏰ Due this week', UI.wk, 'Bid due from today through Sunday')
+      + chipB('pb', '🚶 Pre-bid', !!UI.pb, 'Leads with a pre-bid / site walk meeting still to come (⚠ = mandatory)')   /* patch PREBID */
       + '<label class="gclu-within' + (UI.mi ? ' on' : '') + '">📍 Within <select data-gclu-mi aria-label="Distance">' + mi.map(function(n){ return '<option value="' + n + '"' + ((+UI.mi || 0) === n ? ' selected' : '') + '>' + (n ? n + ' mi' : 'any') + '</option>'; }).join('') + '</select></label>'
       + '<button type="button" class="gclu-chip gclu-from' + (GEO.from === 'me' ? ' on' : '') + '" data-gclu-from aria-pressed="' + (GEO.from === 'me') + '" title="Distances from ' + esc(GEO.from === 'me' ? 'my location' : 'the office: ' + officeAddr()) + ' — tap to switch">' + (GEO.from === 'me' ? '📡 from my location' : '🏢 from the office') + '</button>'
       + (anyFilter() ? '<button type="button" class="gclu-clear" data-gclu-clear>✕ Clear</button>' : '')
@@ -188715,7 +188717,7 @@ D.addEventListener('click', function(ev){
   if (b.hasAttribute('data-gcl-v')) return setView(b.getAttribute('data-gcl-v'));
   if (b.hasAttribute('data-gclu-more')) { LU.more = !LU.more; return redraw(); }
   if (b.hasAttribute('data-gclu-chip')) { var k = b.getAttribute('data-gclu-chip');
-    if (k === 'all') clearFilters(); else if (k === 'rprime' || k === 'rsub') { var rv = k === 'rprime' ? 'prime' : 'sub'; UI.role = UI.role === rv ? '' : rv; }   /* patch PRIMESORT */ else if (k === 'un' || k === 'wk') UI[k] = !UI[k]; else UI.k = UI.k === k ? '' : k;
+    if (k === 'all') clearFilters(); else if (k === 'rprime' || k === 'rsub') { var rv = k === 'rprime' ? 'prime' : 'sub'; UI.role = UI.role === rv ? '' : rv; }   /* patch PRIMESORT */ else if (k === 'un' || k === 'wk' || k === 'pb') UI[k] = !UI[k]; else UI.k = UI.k === k ? '' : k;
     MORE.ulist = 0; return redraw(); }
   if (b.hasAttribute('data-gclu-cnt')) { var c = b.getAttribute('data-gclu-cnt'); UI[c] = !UI[c]; MORE.ulist = 0; if (UI.v === 'outreach') setView('list'); return redraw(); }
   if (b.hasAttribute('data-gclu-clear')) { clearFilters(); return redraw(); }
@@ -279131,7 +279133,7 @@ function applyLead(l, pr, byPerson){
   var own = function(k, v, label){ var cur = l[k]; if (JSON.stringify(cur == null ? '' : cur) === JSON.stringify(v == null ? '' : v)) return; if (!byPerson && s(cur) !== '' && JSON.stringify(set[k]) !== JSON.stringify(cur)) return; l[k] = v; set[k] = v; ch.push(label); };
   l.leadExtra = Object.assign({}, l.leadExtra || {}, { planRoom: keepChecks(pr, prOf(l)) });
   var pb = pbOf(F);
-  if (pb) { own('preBid', pb, 'pre-bid ' + fmt(pb)); if (s(F.preBid.place)) own('preBidLocation', s(F.preBid.place).slice(0, 240), 'pre-bid place'); if (typeof F.preBid.mandatory === 'boolean') own('preBidMandatory', F.preBid.mandatory, F.preBid.mandatory ? 'MANDATORY pre-bid' : 'pre-bid not mandatory'); }
+  if (pb && (byPerson || !(s(l.preBidBy) || l.preBidCleared === true))) { own('preBid', pb, 'pre-bid ' + fmt(pb)); if (s(F.preBid.place)) own('preBidLocation', s(F.preBid.place).slice(0, 240), 'pre-bid place'); if (typeof F.preBid.mandatory === 'boolean') own('preBidMandatory', F.preBid.mandatory, F.preBid.mandatory ? 'MANDATORY pre-bid' : 'pre-bid not mandatory'); }
   var bd = s(F.bidDue);
   if (/^\d{4}-\d{2}-\d{2}/.test(bd) && !(l.bidDueManual && !byPerson)) {
     if (s(l.bidDue).length === 10 && s(l.bidDue) === bd.slice(0, 10) && bd.length > 10) { l.bidDue = bd; set.bidDue = bd; ch.push('bid due time'); }
@@ -279422,8 +279424,8 @@ W._gcPlanRoom = {
     if (!l || !it) return;
     var cur = prOf(prev || l), pr = it.planRoom;
     if (pr && !(cur && s(cur.editedAt) && s(cur.editedAt) > s(pr.editedAt) && s(cur.editedAt) > s(pr.fetchedAt))) l.leadExtra = Object.assign({}, l.leadExtra || {}, { planRoom: keepChecks(pr, cur) });
-    if (!s(l.preBidLocation) && s(it.preBidLocation)) l.preBidLocation = s(it.preBidLocation);
-    if (l.preBidMandatory == null && typeof it.preBidMandatory === 'boolean') l.preBidMandatory = it.preBidMandatory;
+    if (!s(l.preBidLocation) && s(it.preBidLocation) && !s(l.preBidBy) && l.preBidCleared !== true) l.preBidLocation = s(it.preBidLocation);   /* + patch PREBID */
+    if (l.preBidMandatory == null && typeof it.preBidMandatory === 'boolean' && !s(l.preBidBy) && l.preBidCleared !== true) l.preBidMandatory = it.preBidMandatory;   /* + patch PREBID */
     if (!s(l.questionsDue) && s(it.questionsDue)) l.questionsDue = s(it.questionsDue);
   },
   read: function(o){ o = o || {}; var c = o.jobId ? jobCtx() : leadCtx(); if (!c && o.leadId) { var l = lead(o.leadId); if (l) c = { key: 'lead:' + l.id, leadId: l.id, inboxId: s(l.inboxId), jobIds: jobIdsFor(l), url: s(o.url) || bestLink(l), pr: prOf(l), what: 'lead' }; } if (!c) return Promise.resolve(null); if (o.url) c.url = o.url; return read(c); },
@@ -310452,5 +310454,171 @@ wrapLists(); later(wrapLists, 1500);
 W._gcDocEdit = { canEdit: canEdit, why: why, open: open, money: moneyOf, rowBtn: rowBtn, openSource: openSource, decorateShare: decorateShare, current: current, currentDocs: currentDocs, swapItem: swapItem, kindOf: function(it){ return kindOf(srcOf(it, '')); },
   ctx: function(){ return S.last; }, toUser: toUser, state: function(){ return { opens: S.opens, saves: S.saves.slice(-20), errs: S.errs.slice(-10), refused: S.refused.slice(-10), push: S.push || null, render: S.render, can: canEdit(), role: role() }; } };
 try { console.log('[GC] ✏️ Edit before sending: papers, PDFs, Word files — a new version, the original kept, nothing sent (patch DOCEDIT) — _gcDocEdit.state()'); } catch (e) {}
+})(window);
+</script>
+<script src="prebid-core.js"></script>   <!-- patch PREBID: the pre-bid meeting reader (the server's alerts use the same file) -->
+<script id="gc-patch-prebid">
+/* ============================================================================
+   GrayCo — PRE-BID MEETINGS ON THE LEAD AND THE BID JOB (patch PREBID).
+   Owner: "if there's mandatory pre bid meetings make sure that's an alert we see — admins, estimator or PM on the job".
+   The banner (red = mandatory), ✏️ Edit / ✕ Clear / ＋ Add on the lead, the bid job's banner, the Leads chip + filter.
+   The alerts (🔔 notices, work-hours texts, reminders, To-Do) are sent by the server (_lib/prebid.js) — nothing is sent from here.
+   No new timer: the existing heartbeat (__GC_BEAT) + a MutationObserver on the panel.
+   Console: _gcPreBid.state()  _gcPreBid.of(lead)
+   ========================================================================== */
+(function(W){
+'use strict';
+if (W.__GC_PATCH_PREBID__) return; W.__GC_PATCH_PREBID__ = true;
+var D = W.document, P = function(){ return W._gcPreBidCore || null; };
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function nowIso(){ return new Date().toISOString(); }
+function warn(e){ try { console.warn('[GC PREBID]', e && e.message || e); } catch (x) {} }
+function toast(m, bad){ try { if (W._gcSys && W._gcSys.toast) return W._gcSys.toast(m, bad); if (W._gcToast) W._gcToast(m); } catch (e) {} }
+function crm(){ return W._crm || {}; }
+function myEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
+function myName(){ try { var m = W._gcMeNow; if (m && m.name) return s(m.name); } catch (e) {} var u = arr(crm().users).filter(function(x){ return x && low(x.email) === myEmail(); })[0]; return s(u && u.name) || myEmail() || 'Staff'; }
+function allLeads(){ var a = arr(crm().leads); try { var k = W._gcLeadsHubKit && W._gcLeadsHubKit.all && W._gcLeadsHubKit.all(); if (arr(k).length) a = arr(k).concat(a); } catch (e) {} return a; }
+function lead(id){ id = s(id); return id ? allLeads().filter(function(l){ return l && s(l.id) === id; })[0] || null : null; }
+function setLead(id, mut){
+  var K = W._gcLeadsHubKit;
+  var apply = function(list){ list = arr(list).slice(); var i = -1; list.forEach(function(l, k){ if (l && s(l.id) === s(id)) i = k; }); if (i < 0) return null;
+    var l = Object.assign({}, list[i]); if (mut(l) === false) return null; l.updatedAt = nowIso(); list[i] = l;
+    try { var cl = W._crm && W._crm.leads; if (Array.isArray(cl)) W._crm.leads = cl.map(function(x){ return x && x.id === id ? l : x; }); } catch (e) {}
+    return list; };
+  try { if (K && K.setLeads) return Promise.resolve(K.setLeads(apply)).then(function(){ return true; }, function(e){ warn(e); return false; }); } catch (e) { warn(e); }
+  try { if (typeof W._setLeads === 'function') { W._setLeads(function(list){ return apply(list) || list; }); return Promise.resolve(true); } } catch (e) { warn(e); }
+  return Promise.resolve(false);
+}
+function openLeadId(){ try { var u = W._gcLeadsHub && W._gcLeadsHub.ui && W._gcLeadsHub.ui(); return s(u && u.open); } catch (e) { return ''; } }
+function isBid(l){ try { if (W._gcLeadsHub && W._gcLeadsHub.isBid && W._gcLeadsHub.isBid(l)) return true; } catch (e) {} return !!(l && (s(l.inboxId) || s(l.bidDue) || /commercial|government|industrial/i.test(s(l.leadKind) + ' ' + s(l.type)))); }
+
+/* ── the meeting ── */
+function of(l){ var C = P(); if (!C || !l) return null; try { return C.of(l); } catch (e) { warn(e); return null; } }
+function ofJob(j){ var C = P(); if (!C || !j) return null; var m = null; try { m = C.of(j, { job: true, parse: false }); } catch (e) {} if (!m && s(j.crmLeadId)) { var l = lead(j.crmLeadId) || lead(/^LI-/.test(s(j.crmLeadId)) ? 'LEADIN-' + s(j.crmLeadId).slice(3) : ''); if (l) m = of(l); } return m; }
+function upcoming(l){ var m = of(l), C = P(); return !!(m && C && !C.passed(m, Date.now())); }
+function chip(l){
+  var m = of(l), C = P(); if (!m || !C || C.passed(m, Date.now())) return '';
+  var d = /^(\d{4})-(\d{2})-(\d{2})/.exec(m.at);
+  return '<span class="gcpb-chip' + (m.mandatory ? ' m' : '') + '" title="' + esc(C.banner(m)) + '">' + (m.mandatory ? '⚠ Pre-bid ' : '🚶 Pre-bid ') + (d ? (+d[2]) + '/' + (+d[3]) : '') + '</span>';
+}
+
+/* ── words / look ── */
+var CSS = '.gcpb{margin:8px 0 10px;border-radius:10px;padding:10px 12px;font:14px Arial,sans-serif;border:2px solid #dc2626;background:#fef2f2;color:#7f1d1d}'
+  + '.gcpb.nm{border-color:#f59e0b;background:#fffbeb;color:#78350f}.gcpb.old{border:1px solid #d1d5db;background:#f9fafb;color:#4b5563}.gcpb.none{border:1px dashed #d1d5db;background:#fff;color:#4b5563;padding:6px 10px}'
+  + '.gcpb .t{font-weight:800;font-size:15px;line-height:1.3}.gcpb .src{font-size:12px;opacity:.85;margin-top:4px;overflow-wrap:anywhere}.gcpb .who{font-size:11px;opacity:.75;margin-top:2px}'
+  + '.gcpb .bt{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.gcpb button{border:1px solid currentColor;background:#fff;color:inherit;border-radius:8px;padding:5px 10px;font:700 12px Arial;cursor:pointer;min-height:30px}'
+  + '.gcpb .ed{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}.gcpb .ed label{font-size:12px;font-weight:700;display:flex;flex-direction:column;gap:3px}.gcpb .ed .w{grid-column:1/-1}'
+  + '.gcpb .ed input[type=date],.gcpb .ed input[type=time],.gcpb .ed input[type=text]{border:1px solid #d1d5db;border-radius:6px;padding:6px;font:14px Arial;color:#111827;background:#fff;min-width:0}'
+  + '.gcpb .ed .mk{flex-direction:row;align-items:center;gap:6px;grid-column:1/-1}.gcpb .err{color:#b91c1c;font-size:12px;font-weight:700;margin-top:6px}'
+  + '.gcpb-chip{display:inline-block;margin-left:4px;padding:1px 7px;border-radius:999px;font:700 11px Arial;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;white-space:nowrap;vertical-align:middle}'
+  + '.gcpb-chip.m{background:#fee2e2;color:#991b1b;border-color:#dc2626}'
+  + '@media (max-width:640px){.gcpb .ed{grid-template-columns:1fr}.gcpb .t{font-size:14px}}';
+function css(){ if (D.getElementById('gcpb-css')) return; var st = D.createElement('style'); st.id = 'gcpb-css'; st.setAttribute('data-gc-keep', '1'); st.textContent = CSS; (D.head || D.documentElement).appendChild(st); }
+var UI = { edit: '', err: '', busy: false, auto: {} };
+function bannerHtml(m, ctx){
+  var C = P(), edit = ctx.lead && UI.edit === ctx.key, h = '';
+  if (edit) {
+    var at = s(m && m.at), d = at.slice(0, 10), t = at.length > 10 ? at.slice(11, 16) : '';
+    return '<div class="gcpb nm" data-gcpb-k="' + esc(ctx.key) + '"><div class="t">🚶 Pre-bid meeting — ' + (m ? 'fix it' : 'add it') + '</div><div class="ed">'
+      + '<label>Date<input type="date" data-gcpb-f="date" value="' + esc(d) + '"></label><label>Time (Central)<input type="time" data-gcpb-f="time" value="' + esc(t) + '"></label>'
+      + '<label class="w">Where<input type="text" data-gcpb-f="where" maxlength="240" value="' + esc(m && m.where) + '" placeholder="Address / room"></label>'
+      + '<label class="mk"><input type="checkbox" data-gcpb-f="mandatory"' + (m && m.mandatory ? ' checked' : '') + '> Mandatory — attendance is required</label></div>'
+      + (UI.err ? '<div class="err">' + esc(UI.err) + '</div>' : '')
+      + '<div class="bt"><button type="button" data-gcpb="save"' + (UI.busy ? ' disabled' : '') + '>💾 Save</button><button type="button" data-gcpb="cancel">Cancel</button></div></div>';
+  }
+  if (!m) return ctx.lead && ctx.bid ? '<div class="gcpb none" data-gcpb-k="' + esc(ctx.key) + '">🚶 No pre-bid meeting on file <button type="button" data-gcpb="add" style="margin-left:6px">＋ Add</button></div>' : '';
+  var old = C.passed(m, Date.now());
+  h = '<div class="gcpb' + (old ? ' old' : m.mandatory ? '' : ' nm') + '" role="' + (old ? 'note' : 'alert') + '" data-gcpb-k="' + esc(ctx.key) + '" data-gcpb-m="' + (m.mandatory ? '1' : '0') + '">'
+    + '<div class="t">' + esc(old ? '🚶 Pre-bid was ' + C.fmt(m.at) + (m.where ? ' — ' + m.where : '') + ' (passed)' : C.banner(m)) + '</div>'
+    + (s(m.source) && !old ? '<div class="src">From: “' + esc(s(m.source).slice(0, 260)) + '”</div>' : '')
+    + (s(m.by) ? '<div class="who">Set by ' + esc(m.by) + '</div>' : ctx.job && ctx.viaLead ? '<div class="who">From the linked lead — fix it there</div>' : '')
+    + (ctx.lead ? '<div class="bt"><button type="button" data-gcpb="edit">✏️ Edit</button><button type="button" data-gcpb="clear">✕ Clear</button></div>' : '')
+    + '</div>';
+  return h;
+}
+
+/* ── a person's edit on the lead: it wins over every later reading ── */
+function saveEdit(id, box){
+  var v = function(k){ var el = box.querySelector('[data-gcpb-f="' + k + '"]'); return el ? (el.type === 'checkbox' ? !!el.checked : s(el.value)) : ''; };
+  var d = v('date'), t = v('time'), where = v('where'), mand = v('mandatory');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { UI.err = 'Pick the meeting date.'; return paint(true); }
+  if (t && !/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) { UI.err = 'The time looks wrong.'; return paint(true); }
+  UI.busy = true; UI.err = '';
+  var who = myName(), at = nowIso();
+  return setLead(id, function(l){
+    l.preBid = d + (t ? 'T' + t : ''); l.preBidLocation = where.slice(0, 240); l.preBidMandatory = mand === true;
+    l.preBidSource = 'Entered by ' + who; l.preBidBy = who; l.preBidSetAt = at; l.preBidFoundAt = l.preBidFoundAt || at; l.preBidCleared = false;   /* false, not deleted: the CRM's sync never lets a missing / blank field beat a filled one */
+    var a = arr(l.activity).slice(); a.push({ type: 'note', text: ('🚶 Pre-bid meeting set: ' + (mand ? 'MANDATORY ' : '') + P().fmt(l.preBid) + (where ? ' — ' + where : '')).slice(0, 500), at: at, by: who }); l.activity = a.slice(-200);
+  }).then(function(ok){ UI.busy = false; if (ok) { UI.edit = ''; toast('🚶 Pre-bid meeting saved'); } else UI.err = 'Could not save — try again.'; paint(true); });
+}
+function clearIt(id){
+  var who = myName(), at = nowIso();
+  return setLead(id, function(l){
+    /* preBidCleared: true is what counts (every reader skips a cleared meeting); the blanks are for the older readers — an older copy
+       elsewhere may fill a blank back in (a blank never beats a value in the sync), the flag is never blank */
+    l.preBid = ''; l.preBidLocation = ''; l.preBidMandatory = false; l.preBidSource = ''; l.preBidCleared = true; l.preBidBy = who; l.preBidSetAt = at;
+    var a = arr(l.activity).slice(); a.push({ type: 'note', text: '🚶 Pre-bid meeting cleared', at: at, by: who }); l.activity = a.slice(-200);
+  }).then(function(ok){ toast(ok ? '🚶 Pre-bid meeting cleared' : 'Could not clear — try again.', !ok); paint(true); });
+}
+/* a meeting read from the lead's own words (no stored one yet) is stored on it once — the source and when it was found */
+function storeFound(l, m){
+  if (!l || !m || UI.auto[l.id] || s(l.preBid) || s(l.preBidBy) || l.preBidCleared === true || m.from !== 'text') return;
+  UI.auto[l.id] = 1;
+  setLead(l.id, function(x){ if (s(x.preBid) || s(x.preBidBy) || x.preBidCleared === true) return false; x.preBid = m.at; x.preBidLocation = s(m.where).slice(0, 240); x.preBidMandatory = m.mandatory === true; x.preBidSource = s(m.source).slice(0, 300); x.preBidFoundAt = nowIso(); });
+}
+
+/* ── painting (the heartbeat + the panel's own changes) ── */
+var SIG = { lead: '', job: '' };
+function paintLead(force){
+  var d = D.getElementById('gcl-drawer'), old = D.getElementById('gcpb-lead');
+  var on = d && d.isConnected && getComputedStyle(d).display !== 'none', id = on ? openLeadId() : '', l = id ? lead(id) : null;
+  if (!l) { if (old) old.remove(); SIG.lead = ''; return; }
+  var m = of(l), ctx = { key: 'lead:' + id, lead: true, bid: isBid(l), id: id };
+  if (m && m.from === 'text') storeFound(l, m);
+  if (UI.edit === ctx.key && old && d.contains(old) && !force && old.querySelector('.ed')) return;   /* typing: leave it */
+  var h = bannerHtml(m, ctx);
+  if (!h) { if (old) old.remove(); return; }
+  if (old && old.__h === h && d.contains(old) && !force) return;
+  css();
+  if (!old) { old = D.createElement('div'); old.id = 'gcpb-lead'; old.setAttribute('data-gc-keep', '1');
+    old.addEventListener('click', function(ev){ var t = ev.target.closest ? ev.target.closest('[data-gcpb]') : null; if (!t) return; ev.preventDefault(); ev.stopPropagation(); act(t.getAttribute('data-gcpb'), old); });
+    old.addEventListener('input', function(ev){ ev.stopPropagation(); }); }
+  old.__h = h; old.innerHTML = h;
+  if (!d.contains(old)) {
+    var body = d.querySelector('.gcl-body, [data-gcl-body]') || d, hd = body.querySelector('.hd');
+    if (hd && hd.parentNode === body) body.insertBefore(old, hd.nextSibling); else body.insertBefore(old, body.firstChild);
+  }
+}
+function act(k, box){
+  var id = openLeadId(), key = 'lead:' + id; if (!id) return;
+  if (k === 'edit' || k === 'add') { UI.edit = key; UI.err = ''; return paint(true); }
+  if (k === 'cancel') { UI.edit = ''; UI.err = ''; return paint(true); }
+  if (k === 'save') return saveEdit(id, box);
+  if (k === 'clear') return clearIt(id);
+}
+function paintJob(){
+  var host = D.querySelector('#gcsys2 [data-details]'), old = D.getElementById('gcpb-job');
+  var j = null; try { var st = W._gcSys2 && W._gcSys2.state && W._gcSys2.state(); j = st && st.jobId && W._gcSys2.job ? W._gcSys2.job() : null; if (j && s(j.id) !== s(st.jobId)) j = null; } catch (e) { j = null; }
+  if (!host || !j) { if (old) old.remove(); return; }
+  var own = null; try { own = P() ? P().of(j, { job: true, parse: false }) : null; } catch (e) {}
+  var m = ofJob(j), h = m ? bannerHtml(m, { key: 'job:' + j.id, job: true, viaLead: !own }) : '';
+  if (!h) { if (old) old.remove(); return; }
+  if (old && old.__h === h && host.contains(old)) return;
+  css();
+  if (!old) { old = D.createElement('div'); old.id = 'gcpb-job'; old.setAttribute('data-gc-keep', '1'); }
+  old.__h = h; old.innerHTML = h;
+  if (!host.contains(old) || host.firstElementChild !== old) host.insertBefore(old, host.firstChild);
+}
+function paint(force){ if (!P()) return; try { paintLead(force === true); } catch (e) { warn(e); } try { paintJob(); } catch (e) { warn(e); } }
+function watch(){ var d = D.getElementById('gcl-drawer'), g = D.getElementById('gcsys2'); [d, g].forEach(function(x){ if (x && !x.__gcpbMo && typeof MutationObserver === 'function') { x.__gcpbMo = 1; try { new MutationObserver(function(ms){ if (ms.every(function(r){ return r.target && r.target.closest && r.target.closest('#gcpb-lead,#gcpb-job'); })) return; paint(); }).observe(x, { childList: true, subtree: true }); } catch (e) {} } }); }
+function beat(){ if (D.hidden) return; watch(); paint(); }
+try { if (typeof W.__GC_BEAT === 'function') W.__GC_BEAT('pre-bid banner (PREBID)', beat); } catch (e) { warn(e); }
+
+W._gcPreBid = { of: of, ofJob: ofJob, upcoming: upcoming, chip: chip, paint: function(){ watch(); paint(true); }, edit: function(id){ UI.edit = 'lead:' + s(id); paint(true); },
+  state: function(){ var l = lead(openLeadId()); return { core: !!P(), lead: openLeadId(), meeting: l ? of(l) : null, banner: !!D.getElementById('gcpb-lead'), job: !!D.getElementById('gcpb-job'), edit: UI.edit }; } };
+try { console.log('[GC] 🚶 Pre-bid meetings: the banner on the lead / bid job, ✏️ Edit, the Leads chip (patch PREBID) — _gcPreBid.state()'); } catch (e) {}
 })(window);
 </script>

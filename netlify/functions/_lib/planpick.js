@@ -384,6 +384,17 @@ async function listOpen(site, deps){
   return out;
 }
 
+/* patch PREBID: a picked-up spec / addendum / bid form PDF (a text PDF up to 8 MB — never a drawing set) is read for a pre-bid / site walk
+   meeting (/prebid-core.js, plain rules — nothing goes to an AI): { at, where, mandatory, source } on the file record; bid-inbox puts it on
+   the lead's item (_lib/prebid.js fillItem — never over a person's edit) */
+function preBidOf(buf, type, name, rec, deps){
+  try {
+    if (!buf || buf.length > 8 * 1024 * 1024 || !(/pdf/i.test(s(type)) || /\.pdf$/i.test(s(name))) || rec.kind === 'plans') return null;
+    const tx = require('./pdftext.js').text(buf, { maxChars: 120000 }); if (!tx || !/pre|site|walk/i.test(tx)) return null;
+    const m = require('../../../prebid-core.js').parse(tx, { ref: deps && deps.now ? deps.now() : Date.now() });
+    return m ? { at: m.at, where: m.where, mandatory: m.mandatory === true, source: ('Plan file “' + s(name).slice(0, 80) + '”: ' + s(m.source)).slice(0, 300), addendum: rec.addendum || 0 } : null;
+  } catch (e) { return null; }
+}
 /* ── downloading one file ──────────────────────────────────────────────────── */
 function remoteKey(site, row){ return row.id ? site.key + ':' + s(row.project) + ':' + row.id : site.key + ':' + s(row.url).replace(/[#?].*$/, ''); }
 function haveIt(have, rec){ return arr(have).some(f => f && ((rec.remote && f.remote === rec.remote) || (rec.hash && f.hash === rec.hash) || (rec.name && low(f.name) === low(rec.name) && s(rec.sizeText) && s(f.sizeText) === s(rec.sizeText) && s(f.section) === s(rec.section)))); }
@@ -407,6 +418,7 @@ async function fetchOne(S, row, cls, have, deps, extra){
   let name = rec.name; if (!/\.[a-z0-9]{2,4}$/i.test(name)) name += /pdf/.test(r.type) ? '.pdf' : /zip/.test(r.type) ? '.zip' : '';
   const st = await deps.storeFile(r.buf, r.type || 'application/pdf', name);
   if (!st || !st.stored) return { stop: 'error', msg: 'Could not store ' + name + ' in the CRM (' + s(st && st.why) + ') — stopped.' };
+  const pb = preBidOf(r.buf, r.type, name, rec, deps); if (pb) rec.preBid = pb;   /* patch PREBID */
   return { file: Object.assign(rec, { name, ref: st.ref, type: r.type || 'application/pdf', id: 'pp' + rec.hash.slice(0, 14), label: labelOf(Object.assign({}, rec, { name })) }) };
 }
 
@@ -532,4 +544,4 @@ function canSeeStaff(who, item){
 }
 function visibleFiles(files, who, item){ const ok = canSeeStaff(who, item); return arr(files).filter(f => ok || !isStaffOnly(f)); }
 
-module.exports = { listOpen, parseProjects, listUrl, sites, siteFor, status, credsOf, srcOf, fixHint, needs, classify, labelOf, robotsAll, pickup, login, listProject, parseRows, parseLinks, mailLinks, isPlanMail, refOf, matchLead, fromMail, canSeeStaff, visibleFiles, isStaffOnly, scrub, LIM, _t: { session, req, loginBody, passwordForm, sheetOf, addendumOf, fetchOne, normT } };
+module.exports = { listOpen, parseProjects, listUrl, sites, siteFor, status, credsOf, srcOf, fixHint, needs, classify, labelOf, robotsAll, pickup, login, listProject, parseRows, parseLinks, mailLinks, isPlanMail, refOf, matchLead, fromMail, canSeeStaff, visibleFiles, isStaffOnly, scrub, LIM, _t: { session, req, loginBody, passwordForm, sheetOf, addendumOf, fetchOne, normT, preBidOf } };   /* + patch PREBID */

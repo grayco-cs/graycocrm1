@@ -1,0 +1,240 @@
+/* ============================================================================
+   GrayCo — MANDATORY PRE-BID MEETING ALERTS (patch PREBID).   netlify/functions/_lib/prebid.js
+
+   Owner: "if there's mandatory pre bid meetings make sure that's an alert we see — admins, estimator or PM on the job".
+
+   FOUND (the words: /prebid-core.js parse — plain rules, no AI): a bid e-mail / plan-room digest (bid-inbox recordsFrom), an addendum
+   (bid-inbox merge: a NEW addendum's meeting replaces one the reading set, never one a person set), a plan-room project page
+   (planroom.js — its pre-bid fields, unchanged), a picked-up plan file / spec / addendum PDF (planpick.js fetchOne → item), the
+   bid portal job's site walk, and the lead's / item's own words (notes, scope, the e-mail snippets) when nothing is stored yet.
+   Kept in the CRM's existing fields (prebid-core.js of(): preBid / preBidLocation / preBidMandatory + preBidSource / preBidFoundAt;
+   the bid job's siteWalk). A person's edit on the lead (preBidBy / preBidCleared) wins over anything read later.
+
+   ALERTS (sweep — the 10-minute bid-alerts.js run; no browser timer):
+     who     the admins / owners (by role: smsalert staffList — gc_staff admin, role Admin, pay type owner, Owner 1 / 2) + the lead's /
+             the job's Estimator and PM. Active GrayCo staff only — never a customer, never a sub. A lead with no estimator still
+             alerts the admins (a safety alert, not an estimating invite).
+     every meeting (mandatory or not): ONE 🔔 For you notice per person —
+             "⚠ MANDATORY pre-bid meeting — <job> — <date time> @ <where>"   /   "🚶 Pre-bid meeting — <job> — <date time> @ <where>"
+     MANDATORY only:
+       · a TEXT in work hours (staffquiet.js — the person's own window; outside it nothing is sent and the next run in work hours
+         sends it); ⚙ 🔔 Who gets alerts → "prebid" (route.js, group Team): "team" (default) or "In the CRM only" (no texts);
+       · reminders — the WORK day before (Mon–Fri, 8:00 AM Central) and 7:00 AM Central on the meeting day: a 🔔 notice + a work-hours
+         text each, once; a meeting found late gets only the step it is in (no burst); the To-Do ticked done stops them;
+       · a ✅ To-Do for the estimator (no estimator → the admins), due the meeting day.
+     never   the same alert twice to the same person for the same meeting (gc_kv "gc_prebid_state": <group>|<at>|<email>|<step>),
+             anything for a meeting that has passed, an e-mail.
+   A meeting moved to another date / time (an addendum, a person's fix) is a new meeting: it is announced again.
+   Tests: tools/tests/test_PREBID_fn.mjs
+   ========================================================================== */
+'use strict';
+const crypto = require('crypto');
+const PB = require('../../../prebid-core.js');
+const KEY = 'gc_prebid_state', MSGS = 'gc_job_messages', MAX = 300;
+const CLOSED = /^(won|lost|dead|closed|declined|no[- ]?bid|not bidding|archived|deleted|converted|dismissed|merged|submitted|cancell?ed)$/i;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } } if (v && !Array.isArray(v) && Array.isArray(v.v)) v = v.v; return Array.isArray(v) ? v : []; }
+function obj(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+function clip(v, n){ v = s(v).replace(/\s+/g, ' '); return v.length > n ? v.slice(0, Math.max(0, n - 1)) + '…' : v; }
+function site(){ return (s(process.env.CRM_URL) || 'https://crm.grayco-cs.com').replace(/\/$/, ''); }
+function bare(u){ return s(u).replace(/^https?:\/\//, ''); }
+function SA(){ return require('./smsalert.js'); }
+function JA(){ return require('./jobassign.js'); }
+function SP(){ return require('../subportal.js')._hub; }
+
+const _D = {
+  now: () => Date.now(),
+  kvCas: (k, f) => SA()._D.kvCas(k, f),
+  people: () => SA()._D.people(),
+  index: () => JA().index(),
+  post: msg => JA()._D.post(msg),
+  quiet: (e, ms) => require('./staffquiet.js').isQuietFor(e, ms),
+  textsOn: () => JA()._D.textsOn(),
+  target: async () => { const R = require('./route.js'); return R.targetOf('prebid', await R.settings()); },
+  /* one staff text now (the caller checked work hours): the person's own cell, the alerts number, tagged 'staff', in the text log */
+  text: async (email, body, link) => {
+    const S = SA(); let set = {}; try { set = await S.load(); } catch (e) { set = {}; }
+    const row = obj(set.people)[email]; if (row && row.on === false) return { sent: 0, why: 'their texts are switched off' };
+    const ph = await S.cellOf(email); if (!ph) return { sent: 0, why: 'no cell on their CRM record' };
+    let opt = {}; try { opt = await S._D.optouts(); } catch (e) { opt = {}; } if (opt[ph]) return { sent: 0, why: 'texted STOP' };
+    const r = await S.staffDirect(ph, body, { email, link, ctx: { type: 'prebid' } });
+    return r && r.ok && !r.held ? { sent: 1 } : { sent: 0, why: r && r.held ? 'quiet hours' : s(r && (r.why || r.error)) || 'not sent' };
+  },
+  tasks: async () => { try { return arr((await SP().kvRead(['gc_office_tasks'])).gc_office_tasks); } catch (e) { return []; } },
+  todo: async (task) => {
+    const r = await SP().kvListUpd('gc_office_tasks', l => { const i = l.findIndex(y => y && s(y.id) === task.id);
+      if (i >= 0) { if (l[i].done) return null; l[i] = Object.assign({}, l[i], task, { addedAt: l[i].addedAt || task.updatedAt }); } else l.push(Object.assign({ addedAt: task.updatedAt }, task));
+      return { list: l, check: ll => ll.some(y => y && s(y.id) === task.id) }; });
+    return !!(r && r.ok);
+  }
+};
+
+/* ── the Lead Inbox item: a meeting read from words / a file onto the item (a blank, or a value the reading set itself) ── */
+function fillItem(it, m, opt){
+  opt = opt || {}; if (!it || !m || !s(m.at)) return false;
+  if (s(it.preBidBy) || it.preBidCleared === true) return false;   /* a person's edit wins */
+  const cur = s(it.preBid), auto = s(it.preBidAuto);
+  const mine = !cur || (!!opt.addendum && (!auto || auto === cur || cur !== s(m.at)));   /* an addendum moves the meeting; any other reading fills a blank */
+  if (!mine) {
+    /* the same day, the reading only adds what is missing: the time, the place, mandatory */
+    if (cur.slice(0, 10) !== s(m.at).slice(0, 10)) return false;
+    let ch = false;
+    if (cur.length === 10 && s(m.at).length > 10) { it.preBid = s(m.at); it.preBidAuto = s(m.at); ch = true; }
+    if (!s(it.preBidLocation) && s(m.where)) { it.preBidLocation = clip(m.where, 240); ch = true; }
+    if (m.mandatory === true && it.preBidMandatory !== true) { it.preBidMandatory = true; ch = true; }
+    if (ch && !s(it.preBidSource)) it.preBidSource = clip(opt.source || m.source, 300);
+    return ch;
+  }
+  if (cur === s(m.at) && s(it.preBidLocation) === clip(m.where, 240) && (it.preBidMandatory === true) === (m.mandatory === true)) return false;
+  it.preBid = s(m.at); it.preBidAuto = s(m.at); it.preBidLocation = clip(m.where, 240); it.preBidMandatory = m.mandatory === true;
+  it.preBidSource = clip(opt.source || m.source, 300); it.preBidFoundAt = new Date(_D.now()).toISOString();
+  return true;
+}
+/* bid-inbox merge: what a new e-mail / addendum says about the meeting → the item. → true when it changed */
+function mergeItem(hit, rec, t){
+  if (!hit || !rec || !s(rec.preBid)) return false;
+  const m = { at: s(rec.preBid), where: s(rec.preBidLocation), mandatory: rec.preBidMandatory === true, source: s(rec.preBidSource) };
+  const before = [s(hit.preBid), s(hit.preBidLocation), hit.preBidMandatory === true].join('|');
+  const ch = fillItem(hit, m, { addendum: !!rec.addendum && s(hit.preBid) !== m.at, source: m.source });
+  if (ch && rec.addendum && before.split('|')[0] && before.split('|')[0] !== s(hit.preBid))
+    hit.history = arr(hit.history).concat([{ at: t || new Date(_D.now()).toISOString(), type: 'prebid', text: ('🚶 Pre-bid ' + PB.fmt(before.split('|')[0]) + ' → ' + PB.fmt(hit.preBid) + ' (Addendum #' + rec.addendum + ')').slice(0, 300) }]).slice(-40);
+  return ch;
+}
+/* the e-mail's own words → the meeting for one record (several projects in one digest: only the words around this project's name) */
+function fromMail(allText, title, many, ref){
+  let t = s(allText);
+  if (many) { const i = low(t).indexOf(low(title).slice(0, 60)); if (!title || i < 0) return null; t = t.slice(i, i + 1600); }
+  return PB.parse(t, { ref });
+}
+
+/* ── who: active GrayCo staff only ── */
+function linkFor(g){ if (g.leadId) return site() + '/#leads&lead=' + encodeURIComponent(g.leadId); let o = 'https://bids.grayco-cs.com'; try { o = SP().PORTAL_ORIGIN; } catch (e) {} return o + '/?open=' + encodeURIComponent(g.jobId); }
+function leadKey(id){ id = s(id); return /^LI-/.test(id) ? 'LEADIN-' + id.slice(3) : id; }
+function closedRec(x){ return !x || x.deleted === true || x._deleted || x.converted || x.notBidding || x.noBid || x.archived === true || s(x.mergedInto) || [x.stage, x.status, x.bidStatus, x.inboxState].some(v => CLOSED.test(s(v))); }
+function liveJob(j){ if (!j || typeof j !== 'object' || !s(j.id)) return false; if (/^(archived|deleted|closed|awarded|cancell?ed)$/i.test(s(j.status)) || s(j.archivedAt) || j.deleted === true) return false; return true; }
+
+/* the groups: one per bid (a CRM lead, a Lead Inbox item not in the CRM yet, a bid job — a job linked to a lead joins its lead) */
+function groupsOf(src, ix){
+  const W = JA().who, out = [], by = {}, haveLead = {}, haveInbox = {};
+  const add = (gk, g) => { if (by[gk]) return by[gk]; by[gk] = g; out.push(g); return g; };
+  arr(src.leads).forEach(l => { if (l && l.id) { haveLead[s(l.id)] = 1; if (l.inboxId) haveInbox[s(l.inboxId)] = 1; } });
+  arr(src.leads).forEach(l => { if (!l || !s(l.id) || closedRec(l)) return;
+    add('lead:' + s(l.id), { gk: 'lead:' + s(l.id), leadId: s(l.id), title: s(l.name || l.title), m: PB.of(l, { ref: l.inboxAt || l.createdAt }), est: W(ix, l.estimatorEmail) || W(ix, l.estimator), pm: W(ix, l.pmEmail) || W(ix, l.pm), jobIds: [] }); });
+  arr(src.items).forEach(it => { if (!it || it.stub || !s(it.id) || haveInbox[s(it.id)] || closedRec(it) || /^(dismissed|merged)$/i.test(s(it.status))) return; const lid = leadKey(it.id); if (haveLead[lid]) return;
+    add('lead:' + lid, { gk: 'lead:' + lid, leadId: lid, title: s(it.title), m: PB.of(it, { ref: it.receivedAt }), est: W(ix, it.estimatorEmail) || W(ix, it.estimator), pm: W(ix, it.pmEmail) || W(ix, it.pm), jobIds: [] }); });
+  arr(src.jobs).forEach(j => { if (!liveJob(j)) return;
+    const lid = s(j.crmLeadId) ? leadKey(j.crmLeadId) : '', gk = lid && by['lead:' + lid] ? 'lead:' + lid : 'bid:' + s(j.id);
+    let pm = '', est = ''; try { const c = obj(j.contacts); pm = W(ix, j.pmEmail) || W(ix, j.pmId) || W(ix, c.pmEmail) || W(ix, c.pmName); est = W(ix, j.estimatorId) || W(ix, c.estEmail) || W(ix, c.estName); } catch (e) {}
+    const g = by[gk];
+    if (g) { g.jobIds.push(s(j.id)); g.jobPm = g.jobPm || pm; g.jobEst = g.jobEst || est; if (!g.m) { g.m = PB.of(j, { job: true, parse: false }); } return; }
+    add(gk, { gk, leadId: '', jobId: s(j.id), title: s(j.title), m: PB.of(j, { job: true, parse: false }), est, pm, jobIds: [s(j.id)] });
+  });
+  return out;
+}
+
+/* ── when: the reminder steps (Central) ── */
+function prevWorkDay(day){ const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(day); let d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12)); do { d = new Date(d.getTime() - 864e5); } while (d.getUTCDay() === 0 || d.getUTCDay() === 6); return d.toISOString().slice(0, 10); }
+function wall(day, hm){ const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(day), h = /^(\d{2}):(\d{2})$/.exec(hm); return PB.wallIn(+m[1], +m[2], +m[3], +h[1], +h[2], PB.TZ); }
+/* the reminder steps reached at t: [] | ['d1'] | ['d1', 'day'] */
+function stepsAt(m, t){
+  const day = s(m.at).slice(0, 10), out = [];
+  const d1 = wall(prevWorkDay(day), '08:00'), d0 = wall(day, '07:00');
+  if (t >= d1) out.push('d1'); if (t >= d0 && (s(m.at).length === 10 || d0 < PB.epochOf(m.at))) out.push('day');
+  return out;
+}
+function whenLabel(m, step){
+  if (step === 'day') return 'TODAY';
+  const day = s(m.at).slice(0, 10), x = /^(\d{4})-(\d{2})-(\d{2})/.exec(day), prev = new Date(Date.UTC(+x[1], +x[2] - 1, +x[3] - 1, 12)).toISOString().slice(0, 10);
+  return prevWorkDay(day) === prev ? 'TOMORROW' : ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'][new Date(Date.UTC(+x[1], +x[2] - 1, +x[3], 12)).getUTCDay()];
+}
+/* ── words ── */
+function noticeOf(g, step){
+  const base = PB.notice(g.m, g.title);
+  return (step === 'found' ? '' : '⏰ ' + whenLabel(g.m, step) + ': ') + base + '. Open: ' + linkFor(g);
+}
+function textOf(g, step){
+  const head = step === 'found' ? 'GrayCo: ' : 'GrayCo ⏰ ' + whenLabel(g.m, step) + ': ', tail = ' — open: ' + bare(linkFor(g));
+  let body = head + PB.notice(g.m, g.title) + tail;
+  if (body.length > MAX) { const room = MAX - head.length - tail.length - (PB.notice(g.m, '').length); body = head + PB.notice(g.m, clip(g.title, Math.max(20, room))) + tail; }
+  return body.length > MAX ? body.slice(0, MAX - 1) + '…' : body;
+}
+function todoId(g){ return 'prebid_' + g.gk.replace(/[^A-Za-z0-9_-]+/g, '_'); }
+
+/* ── one run (bid-alerts.js, every 10 minutes). src = { leads, items, jobs } ── */
+async function sweep(src, opts){
+  src = src || {}; opts = opts || {};
+  const t = _D.now(), at = new Date(t).toISOString(), out = { meetings: 0, told: 0, texted: 0, todos: 0, list: [] };
+  const ix = opts.ix || await _D.index();
+  let pp = {}; try { pp = await _D.people(); } catch (e) { pp = {}; }
+  try { await SA().loadOwners(pp); } catch (e) {}
+  const admins = SA().staffList(pp).filter(x => x.admin).map(x => low(x.email)).filter(e => ix.byEmail[e]);
+  const groups = groupsOf(src, ix).filter(g => g.m && s(g.m.at) && !PB.passed(g.m, t));
+  out.meetings = groups.length; if (!groups.length) return out;
+  let target = 'team'; try { target = (await _D.target()) || 'team'; } catch (e) {}
+  const textsOn = target !== 'crm' && await _D.textsOn();
+  let tasks = []; try { tasks = await _D.tasks(); } catch (e) { tasks = []; }
+  const done = {}; arr(tasks).forEach(x => { if (x && /^prebid_/.test(s(x.id)) && x.done === true) done[s(x.id)] = s(x.due); });
+  /* what each person is owed now */
+  const plan = [], qm = {};
+  for (const g of groups) {
+    const mk = g.gk + '|' + s(g.m.at), people = [g.est, g.pm, g.jobEst, g.jobPm].concat(admins).map(low).filter((e, i, a) => e && a.indexOf(e) === i && ix.byEmail[e]);
+    const steps = g.m.mandatory ? stepsAt(g.m, t) : [], tdDone = done[todoId(g)] === s(g.m.at).slice(0, 10);
+    for (const e of people) {
+      if (g.m.mandatory && textsOn && !(e in qm)) qm[e] = !!(await _D.quiet(e, t));
+      const q = g.m.mandatory && textsOn ? qm[e] : true;
+      plan.push({ g, mk, e, steps: tdDone ? [] : steps, quiet: q, role: e === g.est || e === g.jobEst ? 'est' : e === g.pm || e === g.jobPm ? 'pm' : 'admin' });
+    }
+  }
+  /* claim them in the ledger (a second computer / a second run never sends the same one again) */
+  let mine = [];
+  await _D.kvCas(KEY, v => {
+    const st = obj(v); st.told = obj(st.told); st.tx = obj(st.tx); st.todo = obj(st.todo); st.seen = obj(st.seen); mine = [];
+    for (const x of plan) {
+      const k = x.mk + '|' + x.e, first = !st.told[k + '|found'];
+      const r = { x, notice: '', text: '', todo: false };
+      if (first) { r.notice = 'found'; st.told[k + '|found'] = at; x.steps.forEach(sp => { st.told[k + '|' + sp] = at; }); }
+      else { const due = x.steps.filter(sp => !st.told[k + '|' + sp]); if (due.length) { r.notice = due[due.length - 1]; due.forEach(sp => { st.told[k + '|' + sp] = at; }); } }
+      if (x.g.m.mandatory && textsOn && !x.quiet) {
+        const owed = ['found'].concat(x.steps).filter(sp => !st.tx[k + '|' + sp]);
+        if (owed.length) { r.text = owed[owed.length - 1]; owed.forEach(sp => { st.tx[k + '|' + sp] = at; }); }
+      }
+      if (!st.seen[x.mk]) st.seen[x.mk] = at;
+      if (r.notice || r.text) mine.push(r);
+    }
+    for (const g of groups) { const mk = g.gk + '|' + s(g.m.at); if (g.m.mandatory && !st.todo[mk]) { st.todo[mk] = at; mine.push({ todoFor: g }); } }
+    /* 60 days, at most 6000 of each */
+    const cut = new Date(t - 60 * 864e5).toISOString();
+    ['told', 'tx', 'todo', 'seen'].forEach(f => { const o = st[f]; Object.keys(o).forEach(k => { if (s(o[k]) < cut) delete o[k]; }); const ks = Object.keys(o); if (ks.length > 6000) ks.sort((a, b) => s(o[a]).localeCompare(s(o[b]))).slice(0, ks.length - 6000).forEach(k => { delete o[k]; }); });
+    return mine.length ? st : undefined;
+  });
+  for (const r of mine) {
+    if (r.todoFor) {   /* ✅ To-Do: the estimator, else the admins */
+      const g = r.todoFor, to = (g.est || g.jobEst) ? [g.est || g.jobEst] : admins;
+      const names = to.map(e => s(ix.byEmail[e] && ix.byEmail[e].name) || e);
+      const task = { id: todoId(g), kind: 'prebid', label: (g.m.mandatory ? '⚠ Attend the MANDATORY pre-bid' : '🚶 Pre-bid') + ' — ' + clip(g.title || 'bid', 70) + ' — ' + PB.fmt(g.m.at), note: (s(g.m.where) ? 'Where: ' + clip(g.m.where, 160) + '. ' : '') + (s(g.m.source) ? 'From: “' + clip(g.m.source, 200) + '”. ' : '') + 'Tick this when it is handled — its reminders stop.',
+        leadId: g.leadId || '', bidJobId: g.jobId || (g.jobIds[0] || ''), assignees: to, assignee: names.join(', '), shared: to.length > 1, prio: 'high', due: s(g.m.at).slice(0, 10), addedBy: 'Pre-bid alerts', updatedAt: at, done: false, link: linkFor(g) };
+      let ok = false; try { ok = await _D.todo(task); } catch (e) { ok = false; }
+      if (ok) out.todos++;
+      out.list.push({ gk: g.gk, todo: ok, to });
+      continue;
+    }
+    const x = r.x, g = x.g, e = x.e, p = ix.byEmail[e], uid = s(ix.uid[e]), rec = { gk: g.gk, at: g.m.at, mandatory: !!g.m.mandatory, email: e, role: x.role };
+    if (r.notice) {
+      const msg = { id: 'M_PREBID_' + crypto.createHash('sha256').update(x.mk + '|' + e + '|' + r.notice).digest('hex').slice(0, 14), pid: g.leadId || ('bidjob:' + g.jobId), authorId: 'prebid', authorName: 'Pre-bid meetings',
+        text: noticeOf(g, r.notice), tags: [uid || e], mentions: [{ id: uid, e, n: p.name }], notify: [{ id: uid, e, n: p.name, why: 'mention' }], at, source: 'prebid', link: linkFor(g), step: r.notice, mandatory: !!g.m.mandatory, preBidAt: s(g.m.at) };
+      if (g.jobId || g.jobIds.length) msg.bidJobId = g.jobId || g.jobIds[0];
+      try { rec.notice = await _D.post(msg) ? r.notice : false; } catch (er) { rec.notice = false; }
+      if (rec.notice) out.told++;
+    }
+    if (r.text) { let res = null; try { res = await _D.text(e, textOf(g, r.text), linkFor(g)); } catch (er) { res = { sent: 0, why: s(er && er.message) }; } rec.text = res && res.sent ? r.text : (res && res.why) || 'not sent'; if (res && res.sent) out.texted++; }
+    else if (g.m.mandatory) rec.text = target === 'crm' ? 'in the CRM only (⚙ 🔔 Who gets alerts)' : !textsOn ? 'staff texts are off' : x.quiet ? 'outside work hours — waits for work hours' : 'already texted';
+    out.list.push(rec);
+  }
+  return out;
+}
+
+/* the CRM's view of one record (the page's banner uses prebid-core.js itself; this is for the server's answers / tests) */
+function view(rec, opt){ const m = PB.of(rec, opt); return m ? Object.assign({}, m, { banner: PB.banner(m), passed: PB.passed(m, _D.now()) }) : null; }
+
+module.exports = { KEY, PB, fillItem, mergeItem, fromMail, groupsOf, stepsAt, prevWorkDay, whenLabel, noticeOf, textOf, todoId, sweep, view, _D };

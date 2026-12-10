@@ -58,7 +58,8 @@ function fmt(due){ try { return BD().fmtDue(due); } catch (e) { return due; } }
 /* ── what a bid needs: the requirement items with their due (Central wall time) ── */
 function itemsOf(b){
   const pr = obj(b.planRoom), F = obj(pr.fields), ck = arr(pr.checklist), bidDue = day10(b.bidDue || F.bidDue), out = [];
-  const pb = obj(F.preBid), pbDue = /^\d{4}-\d{2}-\d{2}$/.test(s(pb.date || b.preBidDate)) ? s(pb.date || b.preBidDate) + (/^\d{2}:\d{2}$/.test(s(pb.time)) ? 'T' + s(pb.time) : '') : day10(b.preBid);
+  const pb = b.preBidCleared === true ? {} : obj(F.preBid),   /* patch PREBID: a cleared meeting is no meeting */
+    pbDue = /^\d{4}-\d{2}-\d{2}$/.test(s(pb.date || b.preBidDate)) ? s(pb.date || b.preBidDate) + (/^\d{2}:\d{2}$/.test(s(pb.time)) ? 'T' + s(pb.time) : '') : day10(b.preBid);
   const mand = pb.mandatory === true || b.preBidMandatory === true, place = s(pb.place || b.preBidLocation);
   const ckDone = kind => { const l = ck.filter(x => x && x.kind === kind); return l.length > 0 && l.every(x => x.done === true); };
   const bonds = arr(F.bonds), bondTxt = s(F.bidBond) ? s(F.bidBond) + ' of the bid' : (bonds.find(x => /bid (bond|security)/i.test(x)) || '');
@@ -93,10 +94,12 @@ function bidsOf(leads, items){
   arr(leads).forEach(l => { if (l && l.id) { have[l.id] = 1; if (l.inboxId) haveInbox[l.inboxId] = 1; } });
   const closed = x => !x || x.deleted || x._deleted || x.converted || x.notBidding || x.noBid || [x.stage, x.status, x.bidStatus, x.inboxState].some(v => CLOSED.test(s(v)));
   arr(leads).forEach(l => { if (closed(l)) return; const pr = obj(obj(l.leadExtra).planRoom || l.planRoom); if (!Object.keys(pr).length) return;
-    out.push({ key: s(l.id), title: s(l.name || l.title), bidDue: s(l.bidDue), preBid: s(l.preBid), preBidLocation: s(l.preBidLocation), preBidMandatory: l.preBidMandatory, questionsDue: s(l.questionsDue),
+    out.push({ key: s(l.id), title: s(l.name || l.title), bidDue: s(l.bidDue), preBid: l.preBidCleared === true ? '' : s(l.preBid), preBidCleared: l.preBidCleared === true,   /* patch PREBID: a person cleared it */
+      preBidLocation: s(l.preBidLocation), preBidMandatory: l.preBidMandatory, questionsDue: s(l.questionsDue),
       dueToCompany: s(l.dueToCompany || l.gc), submitMethod: s(l.submitMethod), submitWhere: s(l.submitWhere), priority: prioOf(l), planRoom: pr, estimator: s(l.estimator || l.pm), estimatorEmail: low(l.estimatorEmail || l.pmEmail), bidRole: low(l.bidRole) }); });
   arr(items).forEach(it => { if (!it || it.stub || haveInbox[it.id] || closed(it) || !it.planRoom) return; const lid = 'LEADIN-' + s(it.id).replace(/^LI-/, ''); if (have[lid]) return;
-    out.push({ key: lid, title: s(it.title), bidDue: s(it.bidDue), preBid: s(it.preBid), preBidLocation: s(it.preBidLocation), preBidMandatory: it.preBidMandatory, questionsDue: s(it.questionsDue),
+    out.push({ key: lid, title: s(it.title), bidDue: s(it.bidDue), preBid: it.preBidCleared === true ? '' : s(it.preBid), preBidCleared: it.preBidCleared === true,   /* patch PREBID: a person cleared it */
+      preBidLocation: s(it.preBidLocation), preBidMandatory: it.preBidMandatory, questionsDue: s(it.questionsDue),
       dueToCompany: s(it.dueToCompany || it.gc), submitMethod: s(it.submitMethod), submitWhere: s(it.submitWhere), priority: prioOf(it), planRoom: it.planRoom, estimator: s(it.estimator || it.pm), estimatorEmail: low(it.estimatorEmail || it.pmEmail), bidRole: low(it.bidRole) }); });
   return out;
 }
@@ -115,6 +118,7 @@ async function run(src, deps){
   bidsOf(src.leads, src.items).forEach(b => itemsOf(b).forEach(it => {
     const key = b.key + '|' + it.kind, tid = 'bidreq_' + key.replace(/[^A-Za-z0-9_-]+/g, '_');
     if (it.done || taskDone[tid]) return;
+    if (src.skipMandatoryPreBid && it.kind === 'prebid' && it.mandatory) return;   /* patch PREBID: _lib/prebid.js reminds about a MANDATORY pre-bid (texts, To-Do) — never twice */
     const st = stepNow(it.due, t); if (!st) return;
     want.push({ b, it, key, tid, st, sk: key + '|' + it.due + '|' + st.k, txt: textOk(b) });
   }));

@@ -54,7 +54,7 @@ const reset = () => { SET = null; delete TOLD.v; R._reset(); PREFS_OFF = []; MAI
     sub_signup: [EM.off], supplier_signup: [EM.off], sub_bid: [EM.pm, EM.est], sub_question: [EM.pm, EM.est], sub_message: [EM.pm, EM.est], plan_pickup: [EM.pm, EM.est],
     warranty: [EM.pm, EM.est], portal_message: [EM.pm, EM.est], selection: [EM.pm, EM.est], signature: [EM.pm, EM.est], planroom: [EM.off], hiring_resume: [EM.o2],
     report_owner_weekly: [EM.o1], report_scheduled: [EM.o1], report_health: [EM.o1], report_price_index: [EM.o1], report_marketing: [EM.o1],
-    emergency: [], approval_owner: [], planning_scan: [], job_assigned: [], admin_post: [], big_money: [EM.o2]
+    emergency: [], approval_owner: [], planning_scan: [], job_assigned: [], admin_post: [], prebid: [], big_money: [EM.o2]
   };
   const table = {};
   R.KINDS.forEach(k => { const r = R.route(k.id, Object.assign({}, ctx, { amount: 9000 })); table[k.id] = r.label + ' → ' + r.to.join(','); ok(JSON.stringify(r.to) === JSON.stringify(exp[k.id]), k.id + ' → ' + r.label + (r.to.length ? '' : ' (nobody by e-mail now)'), r); });
@@ -71,6 +71,11 @@ const reset = () => { SET = null; delete TOLD.v; R._reset(); PREFS_OFF = []; MAI
       'admin_post (Team): the job\'s estimator — 🔔 in the CRM, never e-mail / push', a1);
     ok(a2.via === 'estimator' && !a2.crm.length && !a2.to.length && !a2.push.length && /no estimator/.test(a2.why) && /open to all/.test(a2.why), 'admin_post: no estimator on the job → nobody (open to all), never every estimator', a2);
     ok(R.targetOf('admin_post', { targets: { admin_post: 'crm' } }) === 'crm' && R.targetOf('admin_post', { targets: { admin_post: 'office' } }) === 'estimator', 'admin_post: an Owner may pick "In the CRM only" (no text); nothing else'); }
+  /* patch PREBID: prebid (group Team, default "team") — admins + the job's estimator / PM in the CRM (never e-mail / push); "In the CRM only" = no text */
+  { const k = R.kindOf('prebid'), p1 = R.route('prebid', Object.assign({}, ctx, { admins: [EM.o2, EM.off], estimator: [EM.est], pm: [EM.pm, EM.o2] }));
+    ok(k && k.group === 'Team' && k.crmOnly && p1.via === 'team' && JSON.stringify(p1.crm) === JSON.stringify([EM.o2, EM.off, EM.est, EM.pm]) && !p1.to.length && !p1.push.length,
+      'prebid (Team): admins + the estimator + the PM — 🔔 in the CRM, once each, never e-mail / push', p1);
+    ok(R.targetOf('prebid', { targets: { prebid: 'crm' } }) === 'crm' && R.targetOf('prebid', { targets: { prebid: 'office' } }) === 'team', 'prebid: an Owner may pick "In the CRM only" (no texts); nothing else'); }
   const src = fs.readFileSync(path.join(SRC, '_lib/route.js'), 'utf8');
   ok(!/wjohnson|ngray|wesley|nick/i.test(src), 'route.js names nobody (roles / slots only)');
 

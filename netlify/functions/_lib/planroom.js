@@ -544,7 +544,9 @@ function applyToItem(it, pr, opt){
   it.planRoom = opt.byPerson ? pr : mergeFields(pr, it.planRoom);
   const F = it.planRoom.fields || {}, by = !!opt.byPerson;
   const pb = preBidOf(F);
+  const pbN = ch.length; if (pb && (s(it.preBidBy) || it.preBidCleared === true) && !by) { /* patch PREBID: a person's pre-bid on the lead wins */ } else
   if (pb) { setOwned(it, 'preBid', pb, ch, 'preBid', by); if (s(F.preBid.place)) setOwned(it, 'preBidLocation', s(F.preBid.place).slice(0, 240), ch, 'preBidLocation', by); if (typeof F.preBid.mandatory === 'boolean') { if (it.preBidMandatory == null || by || (it.planRoomSet && it.planRoomSet.preBidMandatory === it.preBidMandatory)) { if (it.preBidMandatory !== F.preBid.mandatory) { it.preBidMandatory = F.preBid.mandatory; it.planRoomSet = Object.assign({}, it.planRoomSet || {}, { preBidMandatory: F.preBid.mandatory }); ch.push('preBidMandatory'); } } } }
+  if (ch.length > pbN) { const sn = it.planRoom.sourceSnippets && it.planRoom.sourceSnippets.preBid; it.preBidSource = s((sn && sn.text) || (F.preBid && F.preBid.text) || '📐 Plan room page').slice(0, 300); it.preBidFoundAt = new Date().toISOString(); }   /* patch PREBID */
   const bd = s(F.bidDue);
   if (/^\d{4}-\d{2}-\d{2}/.test(bd) && !it.bidDueManual) {
     if (s(it.bidDue).length === 10 && bd.slice(0, 10) === s(it.bidDue) && bd.length > 10) { it.bidDue = bd; it.planRoomSet = Object.assign({}, it.planRoomSet || {}, { bidDue: bd }); ch.push('bidDue time'); }
