@@ -2805,6 +2805,14 @@ exports.handler = async function(event){
       x.rev = (x.rev || 1) + 1; x.updatedAt = at; return list; }); } catch (e) {} }
     try { const r = await alertsApi().notifyAssigned(lead, { by: who.email, byName: who.name, manual }); return J(200, Object.assign({ ok: true }, r), C); } catch (e) { return J(503, { error: s(e && e.message) }, C); }
   }
+  /* patch PORTALSTAGE: 👤 an estimator invite (🔔 + a work-hours text) and 🙋 a lead picked up (🔔 to the admins) — _lib/jobassign.js */
+  if (qs.estinvite || qs.estpickup) {
+    const who = await staffAuth(event); if (!who.ok) return J(who.code, { error: who.error }, C);
+    let b; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
+    const lead = b && b.lead; if (!lead || !s(lead.id)) return J(400, { error: 'No lead.' }, C);
+    const JA = require('./_lib/jobassign.js'), actor = { email: who.email, name: who.name };
+    try { const r = qs.estinvite ? await JA.leadInvite(lead, s(b.email), actor) : await JA.leadPickup(lead, actor); return J(200, Object.assign({ ok: true }, r), C); } catch (e) { return J(503, { error: s(e && e.message) }, C); }
+  }
   if (qs.act || qs.settings || qs.watch || qs.boards || qs.testread) {
     const who = await staffAuth(event); if (!who.ok) return J(who.code, { error: who.error }, C);
     let b; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
