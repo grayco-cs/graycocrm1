@@ -4058,6 +4058,7 @@ Object.assign(exports._core, { cpreviewRow: cpreviewRow,   /* patch PORTALFIX2 *
   gcStaffAuth: gcStaffAuth, signRefs: signRefs, tokenRow: tokenRow, sessionRow: sessionRow, ccPhotos: ccPhotos, ccHidden: ccHidden, ccCustomerPhotos: ccCustomerPhotos, grayCoRecords: grayCoRecords, withJob: withJob, jobTag: jobTag, pushTo: pushTo, ipOf: ipOf, limited: limited, noteBad: noteBad, gcCors: gcCors, gcHeader: gcHeader, adminEmails: adminEmails, officeEmails: officeEmails, listOf: listOf, TOKEN_RE: TOKEN_RE, OFFICE_PHONE: OFFICE_PHONE, MIN_FAIL_MS: MIN_FAIL_MS, SIGN_SECS: SIGN_SECS });
 /* patch INSP */
 Object.assign(exports._core, { esc: esc, isOffice: isOffice, kvListUpdate: kvListUpdate, queueApproval: queueApproval, AQ_KEY: AQ_KEY, approvalAction: approvalAction });   /* patch SUBCONTACT */
+exports._core.photoRecAdd = photoRecAdd;   /* patch PMTEXT: a photo a PM texted in → GrayCo Photos (gc_photos), the same read-add-check as a portal photo */
 Object.assign(exports._core, { sendMail: sendMail, reachSend: reachSend, sendLink: sendLink });   /* patch CUSTREACH (sendLink: tests) */
 Object.assign(exports._core, { autoApproveDue: autoApproveDue, autoRemind: autoRemind, autoCfgState: autoCfgState });   /* patch AUTOAPPROVE */
 Object.assign(exports._core, { COMMON_CARRIERS: COMMON_CARRIERS });

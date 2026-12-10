@@ -12,10 +12,10 @@ exports.handler = async function(event){
   let evt = {}; try { evt = JSON.parse(raw || '{}'); } catch (e) { return { statusCode: 400, body: 'Not JSON.' }; }
   if (!evt || evt.type !== 'textin' || !evt.p) return { statusCode: 400, body: 'Nothing to do.' };
   try {
-    const p = evt.p, who = TI.staffOf((await TI._D.people()).users, p.From);
+    const p = evt.p, who = await TI.whoIs(p.From);   /* patch PMTEXT: + every number on the record and the 🔔 cell */
     if (!who) return { statusCode: 202, body: '' };
     const r = await TI.processMms(p, who);
-    console.log('[textin] ' + JSON.stringify({ files: r.files || 0, skipped: r.skipped || 0, target: r.target ? r.target.kind : (r.unsure ? 'texted-in inbox' : ''), sent: !!(r.sent && r.sent.ok) }));
+    console.log('[textin] ' + JSON.stringify({ files: r.files || 0, skipped: r.skipped || 0, target: r.target ? r.target.kind : (r.held ? 'held for a PO' : r.unsure ? 'texted-in inbox' : ''), items: r.items || undefined, sent: !!(r.sent && r.sent.ok) }));
   } catch (e) { console.error('[textin] ' + String(e && e.message).slice(0, 160)); }
   return { statusCode: 202, body: '' };
 };
