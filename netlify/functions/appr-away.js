@@ -91,7 +91,7 @@ async function act(body, who){
   if (op === 'week') { if (!admin) return { status: 403, out: { ok: false, error: 'Admins only.' } }; return { status: 200, out: await PG().week() }; }
   if (op === 'history') {   /* APPRHIST: 📜 All approvals history — who sees ✅ Approvals (admins, PMs, the office), by role */
     let ok = admin || /office/i.test(s(who.role));
-    if (!ok) { try { const d = await portal._core.crmData(true); const u = arr(d.users).filter(function(x){ return x && low(x.email) === low(who.email) && x.active !== false; })[0]; ok = !!(u && /office|project manager|^admin$/i.test(require('./_lib/apmrole.js').gateText(s(u.role)))); }   /* APMROLE */ catch (e) {} }   /* the CRM role */
+    if (!ok) { try { const d = await portal._core.crmData(true); const u = arr(d.users).filter(function(x){ return x && low(x.email) === low(who.email) && x.active !== false; })[0]; ok = !!(u && /office|project manager|^admin$/i.test(require('./_lib/apmrole.js').gateText(require('./_lib/roles.js').gateText(u.role, d)))); }   /* + patch ROLEADMIN */   /* APMROLE */ catch (e) {} }   /* the CRM role */
     if (!ok) return { status: 403, out: { ok: false, error: 'Approvals history is for admins, project managers and the office.' } };
     return { status: 200, out: await PG().history({ before: body.before, limit: body.limit }) };
   }

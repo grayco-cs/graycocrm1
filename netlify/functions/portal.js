@@ -129,6 +129,7 @@ const KV_KEYS = ['projects', 'invs', 'invoices', 'cos', 'changeOrders', 'estimat
                  'gc_portal_auto_posts',   /* patch AUTAI: approved weekly updates / voice posts */
                  'gc_doc_categories',   /* patch PORTALFIX3: the company's own document categories (customer-visible ones are portal sections) */
                  'gc_senior_pm', 'gc_team_settings',   /* patch PMG: the Senior PM, "APMs may approve" (Admin → Employees) */
+                 'gc_roles',   /* patch ROLEADMIN: created roles → their base role (_lib/roles.js) for the role gates */
                  'gc_claim_help',   /* patch CLAIMHELP: "🛡 Your insurance claim" — the published steps + Q&A (_lib/claimhelp.js) */
                  'schedule'];   /* patch SCHEDPICK: the plan steps the customer sees must be on the real schedule (no suggestions) */
 const KV_TTL = 30e3, PHOTO_TTL = 5 * 60e3, SIGN_SECS = 3600, MIN_FAIL_MS = 250;
@@ -207,7 +208,8 @@ async function kvRead(keys){
       } catch (e) {}
     }
     out[k] = (typeof val === 'string') ? (function(){ try { return JSON.parse(val); } catch (e) { return val; } })() : val;
-    if (k === 'schedule') out[k] = SCHEDVIS.visible(out[k]);   /* patch SCHEDPICK: suggestions (template drafts) and hidden duplicate bookends are not the schedule */
+    if (k === 'schedule') out[k] = SCHEDVIS.visible(out[k]);
+    if (k === 'gc_roles') { try { require('./_lib/roles.js').remember(out[k]); } catch (e) {} }   /* patch ROLEADMIN */   /* patch SCHEDPICK: suggestions (template drafts) and hidden duplicate bookends are not the schedule */
   }
   return out;
 }
