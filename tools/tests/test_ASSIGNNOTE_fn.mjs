@@ -32,6 +32,9 @@ AUTO._t.setStore({ get: async k => k === AUTO.KEY ? Object.assign(AUTO.defaults(
 const SA = require(path.join(FN, '_lib/smsalert.js')), SQ = require(path.join(FN, '_lib/staffquiet.js')), JA = require(path.join(FN, '_lib/jobassign.js')), RT = require(path.join(FN, '_lib/route.js'));
 let T = Date.parse('2026-12-10T10:00:00-06:00');   /* a Thursday, 10 AM Central */
 const clock = () => T; SA._D.now = clock; SQ.D.now = clock; JA._D.now = clock;
+/* patch ADMINPOST: an Owner's 📢 post also tells the estimator(s) (test_ADMINPOST_fn.mjs covers that) — its texts are off here so the counts
+   below stay about assignments only (its 🔔 notices have their own source, 'admin-post') */
+{ const AP = require(path.join(FN, '_lib/adminpost.js')); AP._D.now = clock; AP._D.textsOn = async () => false; }
 const CT = (d, hm) => Date.parse('2026-12-' + d + 'T' + hm + ':00-06:00');
 const tokOf = e => { const t = 'tk-' + crypto.randomBytes(4).toString('hex'); TOK[t] = e; return t; };
 const sp = async (tok, body) => { const r = await F.sp.handler({ httpMethod: 'POST', headers: { origin: 'https://bids.test', authorization: 'Bearer ' + tok, 'x-nf-client-connection-ip': '10.4.' + (R.length % 200) + '.1' }, body: JSON.stringify(body) }); let j = {}; try { j = JSON.parse(r.body); } catch (e) {} return { code: r.statusCode, j }; };

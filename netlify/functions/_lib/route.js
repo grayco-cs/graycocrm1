@@ -49,7 +49,8 @@ const TARGETS = {
   digest: 'Owners — one 7 AM digest',
   keep: 'Emergency routing (unchanged)',
   estimators: 'Estimators (else the admins) — in the CRM only',   /* patch PLANSCAN */
-  assignee: 'The person assigned — 🔔 in the CRM + a text in work hours'   /* patch ASSIGNNOTE */
+  assignee: 'The person assigned — 🔔 in the CRM + a text in work hours',   /* patch ASSIGNNOTE */
+  estimator: "The job's estimator (else every estimator) — 🔔 in the CRM + a text in work hours"   /* patch ADMINPOST */
 };
 /* the table: id, label, group, def (default target), opts (the targets an Owner may pick), pref (the person's own 🔔 e-mail switch,
    notifyprefs.js filterMail — '' = none), fixed (shown, not changeable) */
@@ -81,6 +82,11 @@ const KINDS = [
      PM / estimator of a bid portal job, a CRM job or a lead — 🔔 For you every time; a text only in work hours (staffquiet.js: employees
      6 PM–7 AM, Owners 9 PM–7 AM, weekends), never held; never e-mail (_lib/jobassign.js). "In the CRM only" = the 🔔 notice, no text. */
   { id: 'job_assigned', group: 'Team', label: 'You were assigned as PM / estimator on a job (🔔 in the CRM every time; a text only in work hours; never e-mail)', def: 'assignee', opts: ['assignee', 'crm'], area: 'Bids', crmOnly: true },
+  /* patch ADMINPOST (owner 12/10: "if admin post a job in portal it is auto priority 10 and notified to estimator"): an Owner / admin /
+     executive (by role) put a job on the bid portal — the job's estimator (none on it: every active estimator, by role) gets 🔔 For you
+     every time and a text only in work hours (staffquiet.js); never e-mail, never a sub or a customer (_lib/adminpost.js).
+     "In the CRM only" = the 🔔 notice, no text. */
+  { id: 'admin_post', group: 'Team', label: 'An Owner / admin put a job on the bid portal (priority 10) — its estimator (🔔 in the CRM every time; a text only in work hours; never e-mail)', def: 'estimator', opts: ['estimator', 'crm'], area: 'Bids', crmOnly: true },
   { id: 'big_money', group: 'Owners', label: 'Big money: sub / supplier invoice, change order or payment at or above the amount below', def: 'owners', opts: ['owners', 'owner1', 'owner2', 'office', 'crm'], area: 'Billing' }
 ];
 const BY_ID = {}; KINDS.forEach(k => { BY_ID[k.id] = k; });
@@ -129,11 +135,12 @@ function route(kind, ctx){
   else if (target === 'keep') list = arr(ctx.keep).map(low).filter(okEmail);
   else if (target === 'estimators') { list = arr(ctx.estimators).map(low).filter(okEmail); if (!list.length) { list = arr(ctx.admins).map(low).filter(okEmail); via = 'admins'; why = 'no estimator — the admins'; } }   /* patch PLANSCAN */
   else if (target === 'assignee') list = arr(ctx.assignee).map(low).filter(okEmail);   /* patch ASSIGNNOTE: the person assigned (in the CRM + their text — never e-mail) */
+  else if (target === 'estimator') { list = arr(ctx.estimator).map(low).filter(okEmail); if (!list.length) { list = arr(ctx.estimators).map(low).filter(okEmail); via = 'estimators'; why = 'no estimator on the job — the estimators'; } }   /* patch ADMINPOST */
   else list = [];   /* crm / digest: nobody now */
   const to = target === 'keep' ? collapse(list, ctx, { readers: {} }, dropped) : collapse(list, ctx, set, dropped);   /* emergencies: as today */
   /* a push goes to the person's own devices (a mailbox read on someone's phone is not their push): everyone routed, once each */
   const push = collapse(list, ctx, { readers: {} }, []);
-  if (k && k.crmOnly) return { kind: s(kind), target, via, label: via === 'admins' ? 'Admins — in the CRM only' : (TARGETS[via] || via), to: [], push: [], crm: to, why, dropped, bigMoney: set.bigMoney };   /* patch PLANSCAN: never e-mail / push — who sees it in 🔔 For you */
+  if (k && k.crmOnly) return { kind: s(kind), target, via, label: via === 'admins' ? 'Admins — in the CRM only' : via === 'estimators' && target === 'estimator' ? 'Every estimator (nobody on the job)' : (TARGETS[via] || via), to: [], push: [], crm: to, why, dropped, bigMoney: set.bigMoney };   /* patch PLANSCAN: never e-mail / push — who sees it in 🔔 For you */
   return { kind: s(kind), target, via, label: TARGETS[via] || via, to, push, why, dropped, bigMoney: set.bigMoney };
 }
 /* one copy per mailbox: aliases / +tags / in. copies collapse; the reader of a mailbox on the same alert is dropped (decision 5) */

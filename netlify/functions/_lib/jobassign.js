@@ -105,6 +105,7 @@ async function announce(items, opts){
       return st; }); } catch (er) { claim = false; rec.why = 'the ledger could not be written'; }
     if (!claim) { rec.why = rec.why || 'already told'; out.list.push(rec); continue; }
     if (self) { rec.why = 'assigned themselves'; out.list.push(rec); continue; }
+    if (opts.skip && opts.skip[e]) { rec.why = 'in the same save\'s admin-post notice'; out.list.push(rec); continue; }   /* patch ADMINPOST: one combined notice */
     const p = ix.byEmail[e], name = p.name, uid = s(ix.uid[e]);   /* the CRM people id (the 🔔 For you list matches it, else the e-mail) */
     const msg = { id: 'M_ASG_' + require('crypto').createHash('sha256').update(it.key + '|' + it.role + '|' + e + '|' + at).digest('hex').slice(0, 14),
       pid: s(it.pid) || it.key, authorId: 'job-assign', authorName: 'Job assignments', text: noticeText(it, name), tags: [uid || e],
@@ -155,7 +156,7 @@ async function bidJob(old, job, actor, opts){
   const base = { key: threadOf(job), title: s(job.title), where: 'the bid portal job', due, link, pid: s(job.crmProjectId) || s(job.crmLeadId) || ('bidjob:' + s(job.id)),
     by: low(actor && actor.email), byName: s(actor && (actor.name || actor.email)), bidJobId: s(job.id) };
   const items = ['pm', 'est'].filter(r => ch[r]).map(r => Object.assign({}, base, { role: r, email: ch[r] }));
-  return announce(items, { ix });
+  return announce(items, { ix, skip: opts.skip });   /* patch ADMINPOST: opts.skip = { email: true } — told in the admin-post notice */
 }
 
 /* ── a CRM lead (bid-alerts.js notifyAssigned, after its claim): the 🔔 notice only — ASGTEXT texts it ── */
@@ -190,4 +191,4 @@ async function sweepCrm(projects, opts){
   return Object.assign({ changed: changed.length }, r);
 }
 
-module.exports = { KEY, ROLE, announce, bidJob, bidChanges, leadNotice, sweepCrm, index, fmtDue, textBody, noticeText, threadOf, staffId, _D };
+module.exports = { KEY, ROLE, announce, bidJob, bidChanges, leadNotice, sweepCrm, index, who, fmtDue, textBody, noticeText, threadOf, staffId, _D };

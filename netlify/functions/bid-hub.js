@@ -385,16 +385,23 @@ async function postjob(who, b){
   /* patch BIDPO: the bid job's PO is its CRM job's (matched / assigned the CRM's way when it has none) */
   try { const pd = await SP.poData(); if (arr(pd.projects).length) { const all = (await SP.listRows([SP.eq('collection', 'jobs')])).map(r => r.data || {}).filter(x => x.id !== job.id);
     const pr = require('./_lib/bidpo.js').apply(job, pd, { jobs: all, by: who.email }); job = pr.job; } } catch (e) {}
+  /* patch ADMINPOST (owner 12/10: "if admin post a job in portal it is auto priority 10 and notified to estimator"): an Owner / admin /
+     executive (by role) puts it ON the portal (first post, or back after it was taken off) → priority 10 + its estimator told (_lib/adminpost.js) */
+  let apPoster = null; if (!APOST().onPortal(asgBefore) && APOST().onPortal(job)) { try { apPoster = await APOST().posterOf(who, { admin: who.admin === true, exec: who.exec === true }); } catch (e) { apPoster = null; } }
+  else APOST().keep(asgBefore, job);
+  const apAt = apPoster ? APOST().stamp(asgBefore, job, apPoster, at) : '';
   const rows = [SP.rowFor('jobs', job)];
   if (copied.length) rows.push({ collection: 'plans', id: job.id, job_id: job.id, data: { items: pl0.concat(copied) } });
   await SP.upsertRows(rows, who.email);
   if (copied.length || arr(job.plansLinks).length) { try { await SP.notifyPlanRequests(job.id); } catch (e) {} }   /* patch PLANREQ */
-  try { await JASG().bidJob(asgBefore, job, who, JASG_OPTS); } catch (e) {}   /* patch ASSIGNNOTE: the PM / estimator put on it here → their 🔔 notice (+ a work-hours text), once */
+  let apR = null; if (apAt) { try { apR = await APOST().after(asgBefore, job, apPoster, JASG_OPTS); } catch (e) { apR = null; } }   /* patch ADMINPOST */
+  try { await JASG().bidJob(asgBefore, job, who, Object.assign({}, JASG_OPTS, apR && apR.skip ? { skip: apR.skip } : {})); } catch (e) {}   /* patch ASSIGNNOTE: the PM / estimator put on it here → their 🔔 notice (+ a work-hours text), once (ADMINPOST: not twice) */
   /* patch PORTFORM: the details the one "put on the portal" form also takes (the same op 📂 Manage → 📝 Details saves) — only what changed */
   let det = null; if (b.details && typeof b.details === 'object') { const d = { jobId: job.id };
     PF_KEYS.forEach(k => { if (b.details[k] !== undefined) d[k] = b.details[k]; });
     if (Object.keys(d).length > 1) { try { det = await details(who, d); } catch (e) { det = { code: 500, error: s(e && e.message) }; } } }
-  return Object.assign({ ok: true, jobId: job.id, created: isNew, linkedExisting: !!adopted, visibility: vis, files: copied.length, notCopied: failed, role, trades: isBI ? trades : undefined }, det ? (det.code ? { detailsError: s(det.error) } : { details: arr(det.changed), notice: det.notice }) : {});
+  return Object.assign({ ok: true, jobId: job.id, created: isNew, linkedExisting: !!adopted, visibility: vis, files: copied.length, notCopied: failed, role, trades: isBI ? trades : undefined },
+    apAt ? { adminPost: { priority: APOST().PRIO, at: apAt, leadId: s(job.crmLeadId), leadPrio: !!(apR && apR.lead && apR.lead.ok), told: apR ? apR.told : 0 } } : {}, det ? (det.code ? { detailsError: s(det.error) } : { details: arr(det.changed), notice: det.notice }) : {});
 }
 /* ── patch BSPMAPPR (owner 12/8: "show PM approvals from bid site in CRM approvals too"): a PM picked on the bid site by someone who is not
    an Owner (patch BSFILL: job.pmPending) is a card on the CRM's ✅ Approvals. Owners only (by role, 403 otherwise).
@@ -407,6 +414,7 @@ async function postjob(who, b){
 function BSPM(){ return require('./_lib/bspmappr.js'); }
 /* patch ASSIGNNOTE (owner 12/10: "when we get assigned to jobs we get notified in crm and text if during work hours") — _lib/jobassign.js */
 function JASG(){ return require('./_lib/jobassign.js'); }
+function APOST(){ return require('./_lib/adminpost.js'); }   /* patch ADMINPOST */
 const JASG_OPTS = { rowEmail: async id => { const r = await SP.getRow('users', id); return r ? low(r.email || (r.data && r.data.email)) : ''; } };
 async function pmPeople(){ let staff = [], users = []; try { staff = await SP.staffList(); } catch (e) {} try { users = arr((await crmLists()).users); } catch (e) {} return { staff, users }; }
 async function pmPicks(who){
