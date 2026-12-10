@@ -6,7 +6,8 @@
 //   A. PO found ("Z3797 signed contract" + PDF) → Documents → Contracts (signed), Job Messages with the filed links, ONE answer
 //   B. each item type: a PDF of each kind read by its words, photos, a receipt, a bill (→ the invoices@ intake, never paid), keywords win,
 //      an unclear paper → ❓ Check type + a quiet To-Do for the sender only; words → job notes
-//   C. no PO, the sender has exactly one open job (their number only in the 🔔 alerts cell — STAFFPHONE) → that job
+//   C. no PO, the sender has exactly one open job (their number only in the 🔔 alerts cell — STAFFPHONE) → still "Which PO?" and
+//      📥 Unsorted (PMTEXT4: no "only open job" rule); their "T601" answer files it
 //   D. no PO, many jobs → "Which PO?" once, held in 📥 Unsorted (labeled); a 2nd text is not asked again; "PO 3797" files both
 //   E. a customer / unknown number / crew → not this path (TEXTIN as before, nothing new texted)
 //   F. a staff phone that texted STOP → items filed, no answer
@@ -168,12 +169,20 @@ keep('Z3797 + words + photo', r);
 ok(NOTES.length === 1 && NOTES[0].pid === 'p1' && NOTES[0].po === 'Z3797' && NOTES[0].text === 'customer wants gutters added on the north side next week', 'the words → the job\'s notes (gc_text_notes, as a "PO note" text)', NOTES);
 ok(/; note → Notes\.$/.test(lastSms().body), 'the answer says the note went to Notes', lastSms().body);
 
-/* ── C. no PO, exactly one open job ── */
-section('C. no PO — the sender\'s only open job (their number only in the 🔔 alerts cell)');
+/* ── C. no PO, exactly one open job → still asked (PMTEXT4) ── */
+section('C. no PO, the sender has only one open job → still "Which PO?" (their number only in the 🔔 alerts cell)');
+n0 = SMS.length;
 r = await TI.inbound(mms(ERIN, '', [P('proposal')]), { inline: true });
 keep('no PO, estimator with one open job', r);
-ok(r && r.target && r.target.id === 'p3' && r.items[0].kind === 'estimate', 'Erin\'s only open job (Z the completed one does not count) → the estimate on T601', r && r.target);
-ok(lastSms().to === ERIN && lastSms().body === 'GrayCo: Got it — T601: PDF → Estimate.', 'answer to the 🔔 cell', lastSms());
+ok(r && r.held && !r.target, 'held — never filed to their only open job (PMTEXT4)', r && { held: r.held, target: r.target });
+ok(SMS.length === n0 + 1 && lastSms().to === ERIN && /^GrayCo: Which PO\? /.test(lastSms().body), 'asks "Which PO?" once, to the 🔔 cell', lastSms().body);
+m = msgOf(r.id);
+ok(m && m.pid === '' && m.held === true, 'waits in 📥 Unsorted', m && { pid: m.pid, held: m.held });
+ok(docsFor(r.id).length === 0, 'nothing filed yet');
+NOW += 2 * 60e3;
+const cA = await TI.inbound(mms(ERIN, 'T601'), { inline: true });
+ok(cA && cA.kind === 'po answer' && cA.target.id === 'p3' && docsFor(r.id).length === 1 && docsFor(r.id)[0].cat === 'Estimates', 'their "T601" answer files the estimate on T601', cA && { kind: cA.kind, target: cA.target && cA.target.id });
+ok(SMS.length === n0 + 2 && lastSms().body === 'GrayCo: Got it — T601: PDF → Estimate.', 'ONE confirmation', lastSms().body);
 
 /* ── D. no PO, many jobs → Which PO? ── */
 section('D. no PO, many jobs → "Which PO?" once, 📥 Unsorted, then the PO files them');
