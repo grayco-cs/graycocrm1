@@ -1028,7 +1028,7 @@ async function loadKey(who, key, ctx){
       const all = await listRows([eq('collection', 'users')]);
       const staff = new Set((await staffList()).map(function(x){ return x.email; }));
       return phoneGateUsers(await staffFill(all.filter(function(r){ return r.id === sc.me || (r.data.role === 'admin' && staff.has(low(r.email))); })
-        .map(function(r){ return r.id === sc.me ? r.data : pick(r.data, STAFF_PUBLIC_FIELDS); })), await phoneHidden(ctx));   /* patch CONTACTPHONE2: no admin's phone */   /* patch CONTACTPHONE: a staff member's work phone / title from the CRM people list */
+        .map(function(r){ return r.id === sc.me ? require('./_lib/signupdeny.js').subView(r.data) /* patch DENYREASON */ : pick(r.data, STAFF_PUBLIC_FIELDS); })), await phoneHidden(ctx));   /* patch CONTACTPHONE2: no admin's phone */   /* patch CONTACTPHONE: a staff member's work phone / title from the CRM people list */
     }
     if (key === 'mquotes') return sc.supplier ? sc.myQuotes.filter(function(r){ return !bmGone(r.data); }).map(function(r){ return BPT().subView(r.data, 'mquotes'); }) : [];   /* patch BIDMANUAL: which lines were accepted, no GrayCo names */   /* patch SUPPLIER: their own quotes only */
     if (key === 'jobs' && sc.supplier) {   /* patch SUPPLIER */
@@ -2529,6 +2529,18 @@ async function notify(n){
         u.trades && u.trades.length ? 'Trades: ' + esc(u.trades.join(', ')) : '',
         u.role === 'supplier' ? 'A <b>supplier</b> (materials) account — approved automatically (supplier sign-ups need no approval). Link it to the CRM vendor under <b>Suppliers</b> on the bid site (bids.grayco-cs.com).' : u.approved ? 'They came from a job invite, so they already see that job. Please check them: <b>✅ Approvals → 🏗 Bid portal</b> (✅ Approve, or ✕ Deny to take their access away).' : 'They are signed in and waiting for your approval — they see no jobs until you approve them. In the CRM: <b>✅ Approvals → 🏗 Bid portal</b> (⚡ Approve, or 📋 Review first).'
       ].filter(Boolean), u.role === 'supplier' ? { href: portalLink(), label: 'Open the bid site' } : { href: crmUrl(), label: 'Open ✅ Approvals' }));
+  }
+  if (n.kind === 'resubmitted') {   /* patch DENYREASON: a sign-up GrayCo sent back to fix is back → the office (the same route as a new sign-up; once per resubmit) */
+    const u = n.user, R = require('./_lib/route.js');
+    if (!(await R.once('resubmit:' + s(u.id) + ':' + s(u.resubmittedAt)))) return false;
+    const rt = await R.routeNow('sub_signup', { office: [process.env.SUBPORTAL_NOTIFY || OFFICE] });
+    if (!rt.to.length) return false;
+    const why = (Array.isArray(u.resubmitAfter && u.resubmitAfter.reasonLabels) ? u.resubmitAfter.reasonLabels : []).map(s).filter(Boolean).join(', ');
+    try { await pushTo(rt.push, '🔨 Sub sign-up resubmitted', s(u.company) + (why ? ' — after: ' + why : '') + ' · open ✅ Approvals'); } catch (e) {}
+    return sendMail(rt.to, '🔨 Resubmitted — approve new sub — ' + s(u.company), mailHtml('Sub sign-up resubmitted', [
+      '<b>' + esc(u.company) + '</b>', esc(u.name) + ' · ' + esc(u.email) + (u.phone ? ' · ' + esc(u.phone) : ''),
+      why ? 'Resubmitted after: ' + esc(why) : '', 'It is back on <b>✅ Approvals → 🏗 Bid portal</b>.'
+    ].filter(Boolean), { href: crmUrl(), label: 'Open ✅ Approvals' }));
   }
   if (n.kind === 'approved') {
     /* patch SIGNUPNOTE: the 'you are approved' e-mail answers their own sign-up — it goes in ⏸ data-entry mode too */
@@ -4054,9 +4066,18 @@ exports.handler = async function (event) {
          tier (_lib/exec.js — gc_staff role admin, not an Executive; by role, never a name). Subs / suppliers are never Owners. */
       let bidOwner = false;
       if (who.isAdmin) { try { bidOwner = !!(await require('./_lib/exec.js').isOwner(who)); } catch (e) { bidOwner = false; } }
-      return J(200, { user: who.profile, role: who.isAdmin ? 'admin' : (who.isSupplier ? 'supplier' : 'sub'), owner: bidOwner, team: who.member ? { member: who.member.name, email: who.member.email } : undefined, finish: fin.length ? { missing: fin } : undefined });   /* patch PORTALTEAM · SUBTRADES · BIDUPD */
+      return J(200, { user: who.isAdmin ? who.profile : require('./_lib/signupdeny.js').subView(who.profile) /* patch DENYREASON: no staff names */, role: who.isAdmin ? 'admin' : (who.isSupplier ? 'supplier' : 'sub'), owner: bidOwner, team: who.member ? { member: who.member.name, email: who.member.email } : undefined, finish: fin.length ? { missing: fin } : undefined });   /* patch PORTALTEAM · SUBTRADES · BIDUPD */
     }
     needSub(who, false);
+    if (action === 'signup-resubmit') {   /* patch DENYREASON: "Send it back to GrayCo" after a "wrong / missing info" denial — the sub's own sign-up only */
+      if (who.isAdmin || !who.profile) return J(403, { error: 'Subcontractors only.' });
+      const cur = await getRow('users', s(who.profile.id)); if (!cur || !cur.data) return J(404, { error: 'Your account was not found. Call GrayCo ' + OFFICE_PHONE + '.' });
+      const nx = require('./_lib/signupdeny.js').resubmit(cur.data);
+      await upsertRows([rowFor('users', nx)], low(who.email));
+      try { await PSUBS().mark('profile'); } catch (e) {}
+      try { await notify({ kind: 'resubmitted', user: nx }); } catch (e) { console.warn('[subportal] resubmit notice', e.message); }
+      return J(200, { ok: true, user: require('./_lib/signupdeny.js').subView(nx) });
+    }
     if (action === 'subprice-hist') {   /* patch SUBPRICE: the archived (changed / removed) prices — the sub's own; staff by role (Owners / executives / office / estimators / PMs) */
       const id = who.isAdmin ? s(body.id) : s(who.profile && who.profile.id);
       if (who.isAdmin && !(await spMay(who, ctx))) return J(403, { error: 'Sub prices are for Owners, executives, the office, estimators and PMs.' });

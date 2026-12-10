@@ -47,6 +47,8 @@ ok('📋 Review: the company, contact, trades and the 📎 papers line (W-9 ☑ 
 if (SHOTS) await A.page().screenshot({ path: SHOTS + '/bpappr_review_sheet.png' });
 A.acceptConfirm = true; A.page().on('dialog', d => d.accept().catch(() => {}));
 await A.ev(() => document.querySelector('#gcbpa-sheet [data-bpa="no"]').click());
+await wait(A, () => !!document.getElementById('gcdr-panel'), null, 8000);   /* patch DENYREASON: the in-page Deny panel — Just deny */
+await A.ev(() => document.querySelector('#gcdr-panel [data-gcdr="go"]').click());
 await wait(A, () => !document.getElementById('gcbpa-sheet'), null, 8000);
 ok('✕ Deny in the sheet → s-bids-approve approve:false', CALLS.some(c => c.action === 's-bids-approve' && c.id === 'u_new2' && c.approve === false), CALLS.filter(c => c.action === 's-bids-approve'));
 await A.ev(() => [...document.querySelectorAll('.apx-row[data-k="bp:su:u_new1"] button')].find(b => /Approve/.test(b.textContent)).click()); await sleep(1500);

@@ -177,6 +177,8 @@ const sh = await H.waitFor(A, () => { const m = document.getElementById('gcbpa-s
 ok('10a. 📋 Open: the sheet says they joined from a job invite and what Approve / Deny do', !!sh && /Joined from a job invite/.test(sh) && /Deny = they lose access/.test(sh), sh);
 await A.ev(() => { const m = document.getElementById('gcbpa-sheet'); if (m) m.remove(); });
 await A.ev(() => [...document.querySelectorAll('.apx-row[data-k="bp:su:u_brow1"] button')].find(b => /Deny sign-up/.test(b.textContent)).click());
+await H.waitFor(A, () => !!document.getElementById('gcdr-panel'), null, 8000);   /* patch DENYREASON: the in-page Deny panel — Just deny */
+await A.ev(() => document.querySelector('#gcdr-panel [data-gcdr="go"]').click());
 await H.waitFor(A, () => !document.querySelector('.apx-row[data-k="bp:su:u_brow1"]'), null, 15000);
 ok('10b. ✕ Deny sign-up → s-bids-approve approve:false (the server took the access away)', CALLS.some(c => c.id === 'u_brow1' && c.approve === false) && profOf('b1@sample-gutter.test').bidsRevoked === true, CALLS);
 /* the office */
