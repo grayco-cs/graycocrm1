@@ -251597,7 +251597,7 @@ function draw(){
           + (ie ? '<button type="button" class="b" data-be="remove" data-k="' + esc(k) + '"' + (busy ? ' disabled' : '') + '>➖ Take off estimate</button>' : '<button type="button" class="b" data-be="add" data-k="' + esc(k) + '"' + (busy ? ' disabled' : '') + '>➕ Add to estimate</button>');
         return '<tr data-be-bid="' + esc(k) + '" data-amount="' + (b.amount == null ? '' : esc(b.amount)) + '"' + (b.isLow ? ' class="low"' : '') + '>'
           + '<td><b>' + esc(b.company || b.sub || b.email || 'Sub') + '</b>' + (b.sub && b.company ? '<div class="mut">' + esc(b.sub) + '</div>' : '') + (b.email ? '<div class="mut">' + esc(b.email) + '</div>' : '') + '</td>'
-          + '<td class="num">' + (b.amount == null && b.quote ? '' : money(b.amount)) + (W._gcMqCell && b.source === 'email' ? W._gcMqCell(b) : '') /* patch MAILQUOTE */ + (b.partial ? '<div class="mut" data-be-part="' + esc(k) + '">✂ accepted part of ' + money(b.bidAmount) + '</div>' : '') + (b.isLow ? '<span class="lowtag" data-be-low>⬇ Lowest</span>' : '') + readCell(b) + '</td>'   /* patch BIDMANUAL */
+          + '<td class="num">' + (b.amount == null && b.source !== 'email' && W._gcBidAmt ? W._gcBidAmt.cell(b) /*BIDPDF3*/ : b.amount == null && b.quote ? '' : money(b.amount)) + (b.amountBy && W._gcBidAmt ? W._gcBidAmt.by(b) : '') + (W._gcMqCell && b.source === 'email' ? W._gcMqCell(b) : '') /* patch MAILQUOTE */ + (b.partial ? '<div class="mut" data-be-part="' + esc(k) + '">✂ accepted part of ' + money(b.bidAmount) + '</div>' : '') + (b.isLow ? '<span class="lowtag" data-be-low>⬇ Lowest</span>' : '') + readCell(b) + '</td>'   /* patch BIDMANUAL */
           + (function(){ var P = scopeOf(b), raw = [s(b.scope), s(b.notes)].filter(Boolean).join(' · '); return '<td class="sc" title="' + esc(raw) + '"><div class="scn" data-be-scn="' + P.inc.length + '/' + P.exc.length + '"><span class="i">✅ ' + P.inc.length + ' included</span> · <span class="x">⛔ ' + P.exc.length + ' excluded</span></div>' + (function(){ var hs = scopeHits(b, b.trade); return hs.length ? '<div class="red" data-be-red="' + esc(hs.map(function(h){ return h.label; }).join('|')) + '">🚩 Excludes part of our scope: ' + esc(hs.map(function(h){ return h.label; }).join(', ')) + '</div>' : ''; })() + (raw ? esc(short(raw, 140)) : '<span class="mut">—</span>') + '</td>'; })()
           + '<td>' + (arr(b.files).length ? arr(b.files).map(function(f){ return (f.ref || f.url) ? '<button type="button" class="fl" data-be="file" data-ref="' + esc(f.ref || '') + '" data-url="' + esc(f.url || '') + '" data-name="' + esc(f.name) + '">📄 ' + esc(f.name) + '</button>' : '<span>📄 ' + esc(f.name) + '</span>'; }).join('') : '<span class="mut">—</span>') + '</td>'
           + '<td class="mut">' + src[0] + ' ' + esc(src[1]) + (b.at ? '<br>' + esc(when(b.at)) : '') + (b.source === 'manual' ? '<div data-be-manual="' + esc(k) + '">' + (b.enteredBy ? 'by ' + esc(b.enteredBy) : '') + (b.receivedVia ? ' · got by ' + esc(b.receivedVia) : '') + (b.edited ? ' · ✎ edited ' + esc(b.edited) + '×' : '') + '</div>' : '') /* patch MANUALBID */ + (b.late ? '<div data-be-late="' + esc(k) + '" style="color:#b45309;font-weight:800">⏰ Late bid</div>' : '') + '</td>'   /* patch LATEBID */
@@ -251608,7 +251608,8 @@ function draw(){
   });
   box.innerHTML = h;
   try { if (W._gcBidNote && UI.bids) W._gcBidNote.decorateBe(box, UI.bids, UI.jobId, keyOf); } catch (e) {}
-  try { if (W._gcBidHeld && UI.bids) W._gcBidHeld.paint(box, UI.held, UI.jobId); } catch (e) {}   /* patch BIDPDF2: ⏳ Needs estimator OK */   /* patch BIDNOTE: 💬 comment / ask the sub under each bid */
+  try { if (W._gcBidHeld && UI.bids) W._gcBidHeld.paint(box, UI.held, UI.jobId); } catch (e) {}
+  try { if (W._gcBidAmt && UI.bids) W._gcBidAmt.wire(box, UI.bids, UI.jobId); } catch (e) {}   /* patch BIDPDF3: 📎 See PDF / ✎ Enter amount */   /* patch BIDPDF2: ⏳ Needs estimator OK */   /* patch BIDNOTE: 💬 comment / ask the sub under each bid */
 }
 /* 📋 the scope side by side: every item × every bid, differences on top */
 function scopeTable(g){
@@ -312721,5 +312722,77 @@ function paint(box, held, jobId){
   });
 }
 W._gcBidHeld = { paint: paint, canDecide: canDecide };
+})(window);
+</script>
+
+<script id="gc-patch-bidpdf3">
+/* patch BIDPDF3 (owner 12/10: "If they put their PDF in they don't have to type in the prices, exclusions etc. It's only required if no
+   PDF.") — 🏗 Bid portal → 📊 All bids: a bid sent with its PDF and no typed amount shows "📎 See PDF" in the Amount column (one tap opens
+   the PDF) and, for an estimator, the office or an admin (by role; bid-hub op bidamount checks again), "✎ Enter amount" so it can be
+   compared. The amount is only ever what a person types — never read or guessed from the PDF. Until then it is "no amount yet": listed
+   after the priced bids, not the low bid; 🏆 Award still works. No timers here. */
+(function(W){
+'use strict';
+if (W._gcBidAmt) return;
+var D = W.document;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function sys(){ return W._gcSys || null; }
+function toast(m, bad){ try { var S = sys(); if (S && S.toast) return S.toast(m, bad); } catch (e) {} }
+function fn(path, body){
+  var S = sys(); if (S && S.fn) return S.fn(path, body);
+  return W.fetch('/.netlify/functions/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' })
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if (!r.ok) throw new Error(j.error || ('The server answered ' + r.status)); return j; }); });
+}
+function can(){ try { return !!(W._gcBidHeld && W._gcBidHeld.canDecide()); } catch (e) { return false; } }
+function isPdf(f){ return /\.pdf$/i.test(s(f && f.name)); }
+function pdfOf(b){ var l = arr(b && b.files); return l.filter(isPdf)[0] || (b && b.hasPdf ? l[0] : null) || null; }
+var BUSY = {};
+function css(){
+  if (D.getElementById('gc-bidamt-css')) return;
+  var st = D.createElement('style'); st.id = 'gc-bidamt-css';
+  st.textContent = '.gcba{display:flex;flex-direction:column;gap:4px;align-items:stretch}.gcba .sp{border:1px solid #1d4ed8;background:#eff6ff;color:#1d4ed8;border-radius:8px;padding:5px 8px;font-weight:800;font-size:12.5px;cursor:pointer;text-align:center}'
+    + '.gcba .na{font-size:11px;color:#6b7280}.gcba .ea{display:flex;flex-wrap:wrap;gap:4px}.gcba input{min-width:0;width:100%;box-sizing:border-box;flex:1 1 100%;padding:4px 6px;border:1px solid #d1d5db;border-radius:6px;font-size:12.5px}'
+    + '.gcba .sv{flex:1 1 100%;border:none;background:#16a34a;color:#fff;border-radius:6px;padding:5px 8px;font-weight:700;font-size:12px;cursor:pointer}.gcbaby{font-size:11px;color:#6b7280;margin-top:2px}';
+  D.head.appendChild(st);
+}
+/* the Amount cell of a bid with no typed amount */
+function cell(b){
+  css();
+  var f = pdfOf(b), id = esc(b.id);
+  if (!f) return '—';
+  return '<div class="gcba" data-bidamt-cell="' + id + '"><button type="button" class="sp" data-bidamt="pdf" data-id="' + id + '" title="Open ' + esc(f.name) + '">📎 See PDF</button>'
+    + '<span class="na">No amount typed — it is in the PDF</span>'
+    + (can() ? '<div class="ea"><input type="text" inputmode="decimal" placeholder="Enter amount" aria-label="Enter amount" data-bidamt-in="' + id + '"><button type="button" class="sv" data-bidamt="save" data-id="' + id + '"' + (BUSY[b.id] ? ' disabled' : '') + '>Save</button></div>' : '')
+    + '</div>';
+}
+function by(b){ css(); return '<div class="gcbaby" data-bidamt-by="' + esc(b.id) + '">✎ entered by ' + esc(b.amountBy) + ' from the PDF</div>'; }
+function open(f){
+  try { if (f.ref && W._gcOpenRef) return W._gcOpenRef(f.ref, f.name); if (f.ref && W._gcDownloadRef) return W._gcDownloadRef(f.ref, f.name); if (f.url) return W.open(f.url, '_blank', 'noopener'); } catch (e) {}
+  toast('⚠ The PDF could not be opened.', true);
+}
+function wire(box, bids, jobId){
+  if (!box) return;
+  box.__gcBidAmt = { bids: arr(bids), jobId: s(jobId) };
+  if (box.__gcBidAmtWired) return; box.__gcBidAmtWired = 1;
+  box.addEventListener('click', function(ev){
+    var bt = ev.target.closest && ev.target.closest('[data-bidamt]'); if (!bt) return;
+    ev.stopPropagation();
+    var st = box.__gcBidAmt || {}, id = s(bt.getAttribute('data-id')), b = arr(st.bids).filter(function(x){ return x && s(x.id) === id && x.source !== 'email'; })[0];
+    if (!b) return;
+    if (bt.getAttribute('data-bidamt') === 'pdf') { var f = pdfOf(b); if (f) open(f); return; }
+    if (BUSY[id]) return;
+    var inp = box.querySelector('[data-bidamt-in="' + (W.CSS && CSS.escape ? CSS.escape(id) : id) + '"]'), v = s(inp && inp.value);
+    if (!(parseFloat(v.replace(/[$,\s]/g, '')) > 0)) { if (inp) { inp.style.borderColor = '#dc2626'; inp.focus(); } toast('Type the amount from the PDF — numbers only, like 48,250.', true); return; }
+    BUSY[id] = 1; bt.disabled = true;
+    fn('bid-hub', { op: 'bidamount', jobId: st.jobId, id: id, amount: v }).then(function(){
+      delete BUSY[id]; toast('✎ Amount saved — the bid is compared with it now.');
+      try { if (W._gcBidEst && W._gcBidEst.load) W._gcBidEst.load(); } catch (e) {}
+    }, function(e){ delete BUSY[id]; bt.disabled = false; toast('⚠ ' + s(e && e.message || 'Not saved — try again.'), true); });
+  });
+  box.addEventListener('keydown', function(ev){ var t = ev.target; if (ev.key === 'Enter' && t && t.getAttribute && t.getAttribute('data-bidamt-in')) { ev.preventDefault(); var b2 = t.parentNode && t.parentNode.querySelector('[data-bidamt="save"]'); if (b2) b2.click(); } });
+}
+W._gcBidAmt = { cell: cell, by: by, wire: wire, pdfOf: pdfOf };
 })(window);
 </script>

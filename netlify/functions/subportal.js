@@ -1115,11 +1115,11 @@ async function bidsWithResults(sc){
     const job = sc.jobs[b.jobId] && sc.jobs[b.jobId].data;
     if (!job || !job.bidResultsSharing || job.bidResultsSharing === 'private') return;
     const sorted = all.filter(function(r){ return r.job_id === b.jobId && !bmGone(r.data) && (!BRV().held(r.data) || r.data.id === b.id); })   /* patch BIDPDF2: a bid waiting on the estimator (or not included) is not counted */.map(function(r){ return r.data; })   /* patch MANUALBID */
-      .sort(function(x, y){ return num(x.amount) - num(y.amount); });
+      .sort(function(x, y){ const px = BRV().priced(x), py = BRV().priced(y); return (py - px) || num(x.amount) - num(y.amount); });   /* patch BIDPDF3: "no amount yet" (a PDF bid) after the priced bids */
     b._rank = sorted.findIndex(function(x){ return x.id === b.id; }) + 1;
     b._total = sorted.length;
     if (job.bidResultsSharing === 'full') {
-      b._amounts = sorted.map(function(x){ return { amount: num(x.amount), accepted: !!x.accepted, mine: x.id === b.id }; });
+      b._amounts = sorted.map(function(x){ return { amount: BRV().priced(x) && !x.amountStaff ? num(x.amount) : null, accepted: !!x.accepted, mine: x.id === b.id }; });
     }
   });
   return mine;
@@ -1306,7 +1306,7 @@ async function saveCollection(who, key, upsert, del, ctx){
           const old = existing[rec.id] && existing[rec.id].data;
           if (old && old.awardMailedAt && !rec.awardMailedAt) rec.awardMailedAt = old.awardMailedAt;
           /* patch BIDMANUAL: which parts were accepted is the server's (Accept → bid-parts); the old one-button yes / no makes every part follow */
-          if (old) { ['partState', 'acceptLog', 'accept', 'acceptedAmount', 'crmAwardedAt', 'crmAwardedBy', 'autoAward', 'appliedToJob', /* patch AWARDSUB: GrayCo's award / the CRM job link are the server's */ 'partial', 'fileAmounts', 'source', 'manual', 'enteredBy', 'enteredAt', 'invite', 'inviteLog', 'acceptMails', 'linkedAt', 'linkedVia', 'pdfReview', 'pdfReviewLog', 'archivedAt', 'archivedBy', 'archivedWhy' /* patch BIDPDF2: the estimator's decision is the server's */].concat(MB_KEEP).forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });
+          if (old) { ['partState', 'acceptLog', 'accept', 'acceptedAmount', 'crmAwardedAt', 'crmAwardedBy', 'autoAward', 'appliedToJob', /* patch AWARDSUB: GrayCo's award / the CRM job link are the server's */ 'partial', 'fileAmounts', 'source', 'manual', 'enteredBy', 'enteredAt', 'invite', 'inviteLog', 'acceptMails', 'linkedAt', 'linkedVia', 'pdfReview', 'pdfReviewLog', 'amountStaff', 'amountLog', 'archivedAt', 'archivedBy', 'archivedWhy' /* patch BIDPDF2: the estimator's decision is the server's */].concat(MB_KEEP).forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });
             const yes = rec.accepted === true, no = rec.rejected === true;
             if (yes && !(old.accepted === true) && BRV().held(old)) throw Fail(409, BRV().pending(old) ? 'This bid has no PDF — it needs the estimator\'s OK (✅ Approvals) before it can be accepted.' : 'This bid was not included (no PDF).');   /* patch BIDPDF2 */
             if (yes !== (old.accepted === true) || no !== (old.rejected === true)) { const keep = { acceptedAt: rec.acceptedAt, acceptedBy: rec.acceptedBy, rejectedAt: rec.rejectedAt, rejectedBy: rec.rejectedBy };
@@ -1379,12 +1379,18 @@ async function saveCollection(who, key, upsert, del, ctx){
         if (prev && prev.manual) throw Fail(409, 'GrayCo entered this bid from the one you sent them — send a new bid here, or message GrayCo to change it.');   /* patch BIDMANUAL */
         if (prev && BRV().excluded(prev)) throw Fail(409, 'GrayCo did not include this bid. Message GrayCo if you want to send a new one.');   /* patch BIDPDF2: "Not included" is decided (kept, archived) */
         if (!sc.biddable[jobId]) throw Fail(403, 'This job is not open for bids.');
+        /* patch BIDPDF3 (owner 12/10: "If they put their PDF in they don't have to type in the prices, exclusions etc. It's only required if
+           no PDF."): no PDF → Bid Amount, Scope Included and Exclusions are required (the words come back to the form); a PDF → all optional.
+           After the papers / open-for-bids checks, so those are said first. */
+        { const m = BRV().needs(Object.assign({}, prev || {}, { amount: BRV().subAmount(prev, x).amount, scope: s(x.scope), docs: arr(x.docs) }, x.exclusions !== undefined ? { exclusions: s(x.exclusions) } : {}));
+          if (m.length) throw Fail(400, BRV().needSay(m)); }
         checkRefs(x, prev, me);
         const b = Object.assign({}, prev || {}, {
           id: x.id, jobId: jobId, userId: me, userName: p.name, userCompany: p.company, userEmail: p.email, userPhone: p.phone || '',
-          amount: num(x.amount), scope: s(x.scope).slice(0, 20000), notes: s(x.notes).slice(0, 20000),
+          amount: BRV().subAmount(prev, x).amount, scope: s(x.scope).slice(0, 20000), notes: s(x.notes).slice(0, 20000),   /* patch BIDPDF3: blank with a PDF → null ("📎 See PDF"), never 0 */
           docs: arr(x.docs), submittedAt: x.submittedAt || new Date().toISOString(), updatedAt: new Date().toISOString()
         });
+        if (!BRV().subAmount(prev, x).staff) { delete b.amountStaff; }   /* patch BIDPDF3: their own number replaces GrayCo's ✎ Enter amount (the log stays) */
         if (pwNotes[jobId] && pwNotes[jobId].length) b.papersCheck = pwNotes[jobId].slice(0, 6); else delete b.papersCheck;   /* patch BIDBLOCK: let through — for GrayCo to check */
         if (x.wcExempt === true) b.wcExempt = true;
         ['trade', 'inclusions', 'exclusions', 'notesOwn'].forEach(function(k){ if (x[k] !== undefined) b[k] = s(x[k]).slice(0, k === 'trade' ? 80 : 4000); });   /* patch BIDMULTI: the sub portal's bid form (the bid site's own page leaves them as they are) */
@@ -2697,7 +2703,7 @@ async function notify(n){
     return sendMail(rtB.to.filter(function(e){ return !estQ || low(e) !== estQ; }), (lt ? '⏰ Late bid — ' : 'New bid — ') + s(n.job.title) + ' — ' + b.userCompany,
       mailHtml((lt ? '⏰ Late bid on ' : 'New bid on ') + s(n.job.title), [
         lt ? '<b>' + esc(lt) + '</b> (due ' + esc(s(n.job.bidDueDate) + (s(n.job.bidDueTime) ? ' ' + s(n.job.bidDueTime) : '')) + ').' : '',
-        '<b>' + esc(b.userCompany) + '</b> (' + esc(b.userName) + ') bid <b>$' + num(b.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '</b>.',
+        '<b>' + esc(b.userCompany) + '</b> (' + esc(b.userName) + ') bid ' + (BRV().priced(b) ? '<b>$' + num(b.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '</b>.' : '— <b>the amount is in their PDF</b> (📎 See PDF).'),   /* patch BIDPDF3 */
         b.scope ? 'Scope: ' + esc(b.scope.slice(0, 600)) : ''
       ].filter(Boolean), { href: portalLink(), label: 'Review the bid' }));
   }
@@ -4478,4 +4484,5 @@ Object.assign(exports._hub, { staffList, staffId, crmUsers, crmSubApproved, bidC
 function ctYear(ms){ try { return +new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric' }).format(new Date(ms == null ? Date.now() : ms)); } catch (e) { return new Date(ms == null ? Date.now() : ms).getUTCFullYear(); } }   /* patch YEARROLL */
 exports._notifyroute = { notify: function(n){ return notify(n); }, nrJob: nrJob, nrContacts: nrContacts };   /* patch NOTIFYROUTE: tests */
 Object.assign(exports._hub, { bdAttach });   /* patch BIDPDF */
+Object.assign(exports._hub, { signAll });   /* patch BIDPDF3: 📊 All bids opens a bid-site bid PDF (a signed link, staff only) */
 Object.assign(exports._hub, { subBlockApply, subBlockUndo, subBlockAct, sbkWho });   /* patch SUBBLOCK */

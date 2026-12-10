@@ -8,7 +8,11 @@
      (kind bid_review, nothing sent) + To-Do for the job's estimator (never an Owner / Admin by role; nobody → the office)
    · ✅ Include → counted like a normal bid; ✖ Don't include → archived as excluded (kept, never purged), optional reason
    · the sub's page: "Under review" / "Included" / "Not included"; no e-mail, no text to the sub
-   · the automatic approvals (Feb 1 2027) never send this kind by itself */
+   · the automatic approvals (Feb 1 2027) never send this kind by itself
+   patch BIDPDF3 (owner 12/10 follow-up: "If they put their PDF in they don't have to type in the prices, exclusions etc. It's only required
+   if no PDF."): a PDF bid with every box empty goes and counts; no PDF → Bid Amount, Scope Included, Exclusions required (inline, no popup);
+   no PDF + filled → the review; a PDF bid with no amount: "📎 See PDF" + ✎ Enter amount (estimator / office / admin) in 📊 All bids,
+   after the priced bids, 🏆 Award still works */
 import { createRequire } from 'module'; import path from 'path'; import fs from 'fs'; import crypto from 'crypto'; import os from 'os'; import { fileURLToPath, pathToFileURL } from 'url'; import { execFileSync } from 'child_process';
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -68,6 +72,7 @@ async function sbFetch(url, init){
   }
   if (u.pathname === '/rest/v1/gc_staff') return res(200, STAFF);
   if (u.pathname === '/auth/v1/user') { const a = String((init.headers || {}).Authorization || (init.headers || {}).authorization || '').replace(/^Bearer\s+/i, ''); return TOK[a] ? res(200, { id: ACC[TOK[a]].id, email: TOK[a] }) : res(401, {}); }
+  if (u.pathname.startsWith('/storage/v1/object/sign/') && m === 'POST') { let b = {}; try { b = JSON.parse(init.body || '{}'); } catch (e) {} if (Array.isArray(b.paths)) return res(200, b.paths.map(p => ({ path: p, signedURL: '/object/sign/bids/' + p + '?token=t' }))); }   /* patch BIDPDF3: a batch sign */
   if (u.pathname.startsWith('/storage/v1/')) return res(200, { url: '/object/upload/sign/x?token=t', signedURL: '/object/sign/x?token=t' });
   return res(200, []);
 }
@@ -97,6 +102,7 @@ put('jobs', JOB); put('plans', { id: 'j_clinic', items: [] });
 /* the estimator IS an admin → the office */
 put('jobs', { id: 'j_adminest', title: 'Sample Admin-Estimated Job', status: 'open', visibility: 'public', draft: false, bidDueDate: day(8), postedAt: now, tradesSought: 'Drywall', estimatorEmail: WES, postedBy: WES, contacts: { estName: 'Wesley Johnson', estEmail: WES } });
 put('plans', { id: 'j_adminest', items: [] });
+put('jobs', Object.assign({}, JOB, { id: 'j_lev', title: 'Sample Leveling Job' })); put('plans', { id: 'j_lev', items: [] });   /* patch BIDPDF3 */
 const whoSub = u => ({ email: u.email, isAdmin: false, isSub: true, approved: true, profile: u });
 const pdf = (u, n) => ({ id: 'a_' + n, name: n + '.pdf', size: 1200, type: 'application/pdf', fileRef: 'u/' + u.id + '/' + n + '.pdf' });
 const bid = (u, id, amount, docs, jobId) => ({ id, jobId: jobId || 'j_clinic', userId: u.id, amount, scope: 'Hang and finish 2nd floor', inclusions: 'Board, tape, mud', exclusions: 'Paint', notes: '', docs: docs || [], submittedAt: now });
@@ -133,6 +139,58 @@ await t('saved, no review, counted in the leveling (bid-hub ?subbids) with its P
   const l = await BH.subBids('j_clinic'); const r = l.find(x => x.id === 'b_pdf');
   yes(r && r.amount === 9800 && r.hasPdf === true && r.files.some(f => f.name === 'paint-bid.pdf'), JSON.stringify(r).slice(0, 300));
   eq((await BH.heldBids('j_clinic')).length, 0); yes(!kvList('gc_approval_queue').some(x => x.meta && x.meta.bidId === 'b_pdf'), 'no card');
+});
+
+console.log('BIDPDF3 — the boxes are only required with no PDF');
+const blank = (u, id, docs, jobId) => ({ id, jobId: jobId || 'j_lev', userId: u.id, amount: '', scope: '', inclusions: '', exclusions: '', notes: '', docs: docs || [], submittedAt: now });
+await t('the rule: a PDF → nothing required; no PDF → Bid Amount, Scope Included and Exclusions (Inclusions never was); 0 / blank is "no amount"', async () => {
+  eq(BRV.needs({ docs: [{ name: 'b.pdf' }] }), []); eq(BRV.needs({ docs: [] }), ['amount', 'scope', 'exclusions']);
+  eq(BRV.needs({ docs: [], amount: 5, scope: 'x', exclusions: 'y' }), []); eq(BRV.needs({ docs: [], amount: 0, scope: 'x', exclusions: 'y' }), ['amount']);
+  eq(BRV.needSay(['amount', 'scope', 'exclusions']), 'No PDF attached — fill in Bid Amount, Scope Included and Exclusions (or attach your bid PDF).');
+  eq([BRV.amountIn(''), BRV.amountIn('0'), BRV.amountIn('$48,250.50'), BRV.amountIn(-3)], [null, null, 48250.5, null]);
+});
+await t('a PDF with every box empty → accepted, a normal bid (no review), counted with amount null — never 0, never read from the PDF', async () => {
+  MAIL.length = 0;
+  await save(SUB, blank(SUB, 'b_lev_pdf', [pdf(SUB, 'lev-bid')]));
+  const d = row('bids/b_lev_pdf'); yes(d && d.amount === null && !d.pdfReview, JSON.stringify(d).slice(0, 300));
+  yes(!kvList('gc_approval_queue').some(x => x.meta && x.meta.bidId === 'b_lev_pdf'), 'no card');
+  const l = await BH.subBids('j_lev'); const r = l.find(x => x.id === 'b_lev_pdf'); yes(r && r.amount === null && r.hasPdf, JSON.stringify(r).slice(0, 300));
+  eq((await BH.heldBids('j_lev')).length, 0);
+  const nb = MAIL.find(m => /New bid/.test(m.subject || '')); yes(!nb || (/amount is in their PDF/.test(nb.html) && !/\$0\.00/.test(nb.html)), nb && nb.html.slice(0, 400));
+});
+await t('no PDF with the boxes empty → refused (400) with the words, nothing saved, no card; one box at a time names only what is missing', async () => {
+  let e = null; try { await save(SUB2, blank(SUB2, 'b_lev_none', [])); } catch (x) { e = x; }
+  yes(e && (e.status === 400 || e.statusCode === 400) && e.message === 'No PDF attached — fill in Bid Amount, Scope Included and Exclusions (or attach your bid PDF).', e && e.message);
+  yes(!row('bids/b_lev_none'), 'not saved'); yes(!kvList('gc_approval_queue').some(x => x.meta && x.meta.bidId === 'b_lev_none'), 'no card');
+  e = null; try { await save(SUB2, Object.assign(blank(SUB2, 'b_lev_none', []), { amount: 4100, scope: 'Tape and finish' })); } catch (x) { e = x; }
+  yes(e && /fill in Exclusions \(or attach/.test(e.message), e && e.message);
+});
+await t('no PDF with Bid Amount, Scope and Exclusions filled → saved and sent to the estimator\'s review (as built)', async () => {
+  await save(SUB2, Object.assign(blank(SUB2, 'b_lev_none', []), { amount: 4100, scope: 'Tape and finish', exclusions: 'Paint' }));
+  eq(row('bids/b_lev_none').pdfReview.state, 'pending_review'); yes(kvList('gc_approval_queue').some(x => x.kind === 'bid_review' && x.meta.bidId === 'b_lev_none'), 'card');
+  await BH.bidReview(ESTWHO, { jobId: 'j_lev', id: 'b_lev_none', include: true });   /* counted from here on: 4100 is the priced bid in the leveling */
+});
+await t('leveling: the no-amount PDF bid sorts after the priced bids (never the low bid; the sub ranking too); 🏆 Award still works on it', async () => {
+  const l = (await BH.subBids('j_lev')).map(x => [x.id, x.amount]); eq(l, [['b_lev_none', 4100], ['b_lev_pdf', null]]);
+  put('jobs', Object.assign({}, row('jobs/j_lev'), { bidResultsSharing: 'full' }));
+  const me = (await subLoad(SUB.email)).data.bids.find(x => x.id === 'b_lev_pdf'); eq([me._rank, me._total, me._amounts.map(a => a.amount)], [2, 2, [4100, null]]);
+  put('jobs', Object.assign({}, row('jobs/j_lev'), { bidResultsSharing: 'private' }));
+  const a = await BH.award({ email: EST, name: 'Demo Estimator', canPublic: true, admin: false }, { jobId: 'j_lev', id: 'b_lev_pdf', source: 'site', on: true, mail: false });
+  yes(a && !a.code, JSON.stringify(a).slice(0, 300)); yes((await BH.subBids('j_lev')).find(x => x.id === 'b_lev_pdf').awarded, 'awarded');
+  await BH.award({ email: EST, name: 'Demo Estimator', canPublic: true }, { jobId: 'j_lev', id: 'b_lev_pdf', source: 'site', on: false, mail: false });
+});
+await t('✎ Enter amount: by role (a PM 403); numbers only; logged; the sub\'s own typed amount is never overwritten; the sub does not see it as theirs', async () => {
+  const pmr = await BH.bidAmount({ email: PM, name: 'Demo PM', admin: false, estimator: false, office: false }, { jobId: 'j_lev', id: 'b_lev_pdf', amount: '3,000' }); eq(pmr.code, 403);
+  eq((await BH.bidAmount(ESTWHO, { jobId: 'j_lev', id: 'b_lev_pdf', amount: 'abc' })).code, 400);
+  const r = await BH.bidAmount(ESTWHO, { jobId: 'j_lev', id: 'b_lev_pdf', amount: '3,950' }); yes(r.ok && r.amount === 3950, JSON.stringify(r));
+  const d = row('bids/b_lev_pdf'); yes(d.amount === 3950 && d.amountStaff.by === EST && d.amountLog.length === 1 && d.amountLog[0].from === null, JSON.stringify(d.amountLog));
+  const l = await BH.subBids('j_lev'); eq(l.map(x => [x.id, x.amount, x.amountBy || '']), [['b_lev_pdf', 3950, 'Demo Estimator'], ['b_lev_none', 4100, '']]);
+  eq((await BH.bidAmount(ESTWHO, { jobId: 'j_lev', id: 'b_lev_none', amount: '1' })).code, 409, 'a no-PDF bid keeps the sub\'s number');
+  const mine = (await subLoad(SUB.email)).data.bids.find(x => x.id === 'b_lev_pdf'); yes(mine.amount === null && !mine.amountStaff && !mine.amountLog, JSON.stringify(mine).slice(0, 300));
+  await save(SUB, blank(SUB, 'b_lev_pdf', [pdf(SUB, 'lev-bid')])); eq(row('bids/b_lev_pdf').amount, 3950, 'the sub re-saving blank keeps GrayCo\'s amount');
+  await save(SUB, Object.assign(blank(SUB, 'b_lev_pdf', [pdf(SUB, 'lev-bid')]), { amount: '3,800' })); const d2 = row('bids/b_lev_pdf');
+  yes(d2.amount === 3800 && !d2.amountStaff && d2.amountLog.length === 1, 'their own number wins: ' + JSON.stringify([d2.amount, d2.amountStaff]));
+  await save(SUB, blank(SUB, 'b_lev_pdf', [pdf(SUB, 'lev-bid')])); eq(row('bids/b_lev_pdf').amount, null, 'back to "no amount" for the UI part');
 });
 
 console.log('BIDPDF2 — a bid with NO PDF');
@@ -277,22 +335,37 @@ else {
     const v = await p.evaluate(() => { const w = document.querySelector('[data-bid-pdf]'); return { label: w.innerText, accept: w.querySelector('input[type=file]').getAttribute('accept'), note: (document.querySelector('[data-bid-nopdf]') || {}).innerText || '', w: document.documentElement.scrollWidth }; });
     yes(/YOUR BID \(PDF\)|Your bid \(PDF\)/i.test(v.label) && /\*/.test(v.label) && /pdf/.test(v.accept), JSON.stringify(v));
     eq(v.note.trim(), 'No PDF attached — the estimator will review before your bid is counted.'); yes(v.w <= 391, 'no sideways scroll ' + v.w);
+    /* patch BIDPDF3: the PDF comes first; with no PDF, Bid Amount / Scope Included / Exclusions carry the * */
+    const st = await p.evaluate(() => { const lab = sel => { const f = document.querySelector(sel); const l = f && f.closest('div').querySelector('label'); return l ? l.innerText : ''; };
+      const all = [...document.querySelectorAll('[data-bid-pdf],[data-bid-amount]')]; return { first: all[0] && all[0].hasAttribute('data-bid-pdf'), amt: lab('[data-bid-amount]'), sc: lab('[data-bid-scope]'), ex: lab('[data-bid-exclusions]'), inc: lab('[data-bid-inclusions]') }; });
+    yes(st.first && /\*/.test(st.amt) && /\*/.test(st.sc) && /\*/.test(st.ex) && !/\*/.test(st.inc), JSON.stringify(st));
+    if (SHOTS) { await p.evaluate(() => document.querySelector('[data-bid-form]').scrollIntoView({ block: 'start' })); await p.screenshot({ path: path.join(SHOTS, 'bidpdf2_1_form_pdf_field.png') }); }
+  });
+  await t('UI (BIDPDF3): no PDF + the boxes empty → Submit is refused in the form (which boxes, marked red) — no popup, nothing saved', async () => {
+    await p.click('[data-bid-submit]');
+    await p.waitForSelector('[data-bid-err]', { timeout: 5000 });
+    const v = await p.evaluate(() => ({ err: document.querySelector('[data-bid-err]').innerText, miss: [...document.querySelectorAll('[data-miss="1"]')].map(e => Object.keys(e.dataset).filter(k => /^bid/.test(k))[0]) }));
+    yes(/No PDF attached — fill in Bid Amount, Scope Included and Exclusions/.test(v.err), v.err); eq(v.miss.sort(), ['bidAmount', 'bidExclusions', 'bidScope']);
+    eq([...SP.values()].filter(r => r.collection === 'bids' && r.job_id === 'j_ui').length, 0, 'nothing saved'); eq(dialogs, [], 'no popup');
+    if (SHOTS) { await p.evaluate(() => document.querySelector('[data-bid-pdf]').scrollIntoView({ block: 'start' })); await p.evaluate(() => window.scrollBy(0, -70)); await p.screenshot({ path: path.join(SHOTS, 'bidpdf2_2_no_pdf_note.png') }); }
     await p.fill('[data-bid-amount]', '12,400'); await p.fill('[data-bid-scope]', 'Hang and finish the addition');
-    if (SHOTS) { await p.evaluate(() => document.querySelector('[data-bid-form]').scrollIntoView({ block: 'start' })); await p.screenshot({ path: path.join(SHOTS, 'bidpdf2_1_form_pdf_field.png') });
-      await p.evaluate(() => document.querySelector('[data-bid-pdf]').scrollIntoView({ block: 'center' })); await p.screenshot({ path: path.join(SHOTS, 'bidpdf2_2_no_pdf_note.png') }); }
+    yes(!(await p.$('[data-bid-amount][data-miss="1"]')) && !!(await p.$('[data-bid-exclusions][data-miss="1"]')), 'a box filled loses its red');
   });
   await t('UI: picking a PDF lists it and the note goes; a non-PDF is refused (toast, no popup); removed again → the note is back', async () => {
     const inp = await p.$('[data-bid-pdf] input[type=file]');
     await inp.setInputFiles({ name: 'daycare-bid.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%made-up\n') });
     await p.waitForFunction(() => /daycare-bid\.pdf/.test(document.querySelector('[data-bid-pdf]').innerText), null, { timeout: 10000 });
     yes(!(await p.$('[data-bid-nopdf]')), 'note gone with a PDF');
-    if (SHOTS) { await p.evaluate(() => document.querySelector('[data-bid-pdf]').scrollIntoView({ block: 'center' })); await p.screenshot({ path: path.join(SHOTS, 'bidpdf2_3_pdf_attached.png') }); }
+    const cov = await p.evaluate(() => { const lab = sel => document.querySelector(sel).closest('div').querySelector('label').innerText; return { miss: document.querySelectorAll('[data-miss="1"]').length, err: !!document.querySelector('[data-bid-err]'), hint: (document.querySelector('[data-bid-pdfcovers]') || {}).innerText || '', amt: lab('[data-bid-amount]'), sc: lab('[data-bid-scope]'), ex: lab('[data-bid-exclusions]') }; });
+    yes(cov.miss === 0 && !cov.err && cov.hint.trim() === 'Your PDF covers it — typing these is optional.' && !/\*/.test(cov.amt + cov.sc + cov.ex), JSON.stringify(cov));   /* patch BIDPDF3 */
+    if (SHOTS) { await p.waitForTimeout(400); await p.evaluate(() => document.querySelector('[data-bid-pdf]').scrollIntoView({ block: 'center' })); await p.screenshot({ path: path.join(SHOTS, 'bidpdf2_3_pdf_attached.png') }); }
     await inp.setInputFiles({ name: 'photo.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('xx') });
     await p.waitForTimeout(400); yes(!/photo\.jpg/.test(await p.innerText('[data-bid-pdf]')), 'a JPG is not taken as the bid PDF');
     await p.click('[data-bid-pdf] button[title=Remove]');
     await p.waitForSelector('[data-bid-nopdf]', { timeout: 5000 });
   });
-  await t('UI: Submit with no PDF → it goes ("⏳ Under review"), the estimator\'s card is made; no popup', async () => {
+  await t('UI: Submit with no PDF (Amount, Scope, Exclusions filled) → it goes ("⏳ Under review"), the estimator\'s card is made; no popup', async () => {
+    await p.fill('[data-bid-exclusions]', 'Paint, insulation');
     await p.click('[data-bid-submit]');
     await p.waitForSelector('[data-bid-review="under_review"]', { timeout: 20000 });
     yes(/Under review/.test(await p.innerText('[data-bid-review]')));
@@ -350,7 +423,31 @@ else {
       if (SHOTS) { const el = await C.page().$('#bh-test'); await el.scrollIntoViewIfNeeded(); await el.screenshot({ path: path.join(SHOTS, 'bidpdf2_7_bidhub_held.png') }); }
       await C.ev(() => document.getElementById('bh-test').remove());
     });
-    await t('CRM: no popups, no page errors from this patch', async () => { eq(C.dialogs, []); yes(!C.errs.some(e => /bidheld|BIDPDF2|_ap2Why|bid_review/.test(e)), JSON.stringify(C.errs)); });
+    await t('CRM (BIDPDF3): 📊 All bids — the PDF bid with no amount: "📎 See PDF" (one tap opens it), after the priced bid, not the low bid; 🏆 Award there', async () => {
+      const BHC = []; HN.onFn('bid-hub', async ({ body, query }) => {
+        if (body && body.op === 'bidamount') { BHC.push(body); const r = await BH.bidAmount(ESTWHO, body); return r.code ? { status: r.code, body: { error: r.error } } : r; }
+        if (query && query.subbids) return { ok: true, jobId: query.subbids, bids: await BH.subBids(query.subbids), held: await BH.heldBids(query.subbids) };
+        return { ok: true };
+      });
+      await C.ev(() => { [...document.querySelectorAll('body > div')].filter(ov => ov.style && ov.style.position === 'fixed' && /My Approvals/.test((ov.textContent || '').slice(0, 300))).forEach(ov => ov.remove()); window._gcBidEst.open('j_lev'); });   /* the ✅ Approvals window from the tests above is closed first */
+      const ok = await HN.waitFor(C, () => !!document.querySelector('[data-bidamt-cell="b_lev_pdf"]'), null, 30000); yes(ok, 'the See PDF cell');
+      const v = await C.ev(() => { const rows = [...document.querySelectorAll('tr[data-be-bid]')]; const c = document.querySelector('[data-bidamt-cell="b_lev_pdf"]'); const tr = c.closest('tr');
+        return { order: rows.map(r => r.getAttribute('data-be-bid')), see: c.querySelector('[data-bidamt="pdf"]').innerText, enter: !!c.querySelector('[data-bidamt-in]'), low: tr.classList.contains('low'), award: !!tr.querySelector('[data-be="award"]'), noLow: !!document.querySelector('tr[data-be-bid="portal:b_lev_none"] [data-be-low], tr[data-be-bid="subportal:b_lev_none"] [data-be-low]') }; });
+      yes(/b_lev_none$/.test(v.order[0]) && /b_lev_pdf$/.test(v.order[1]) && /See PDF/.test(v.see) && v.enter && !v.low && v.award, JSON.stringify(v));
+      const opened = await C.ev(() => { const was = window._gcOpenRef, was2 = window._gcDownloadRef, was3 = window.open; let got = null; window._gcOpenRef = (r, n) => { got = n; }; window._gcDownloadRef = (r, n) => { got = got || n; }; window.open = u => { got = got || u; };
+        document.querySelector('[data-bidamt="pdf"][data-id="b_lev_pdf"]').click(); window._gcOpenRef = was; window._gcDownloadRef = was2; window.open = was3; return got; });
+      yes(opened && /lev-bid\.pdf|^https?:/.test(String(opened)), 'one tap opens the PDF: ' + opened);
+      if (SHOTS) { await C.ev(() => document.querySelector('[data-bidamt-cell="b_lev_pdf"]').scrollIntoView({ block: 'center' })); await C.page().screenshot({ path: path.join(SHOTS, 'bidpdf2_8_leveling_see_pdf.png') }); }
+      await C.ev(() => { const i = document.querySelector('[data-bidamt-in="b_lev_pdf"]'); i.value = 'abc'; document.querySelector('[data-bidamt="save"][data-id="b_lev_pdf"]').click(); });
+      eq(BHC.length, 0, 'not a number → not sent');
+      await C.ev(() => { const i = document.querySelector('[data-bidamt-in="b_lev_pdf"]'); i.value = '3,950'; document.querySelector('[data-bidamt="save"][data-id="b_lev_pdf"]').click(); });
+      const by = await HN.waitFor(C, () => { const e = document.querySelector('[data-bidamt-by="b_lev_pdf"]'); return e ? e.innerText : null; }, null, 20000);
+      yes(by && /entered by Demo Estimator from the PDF/.test(by), String(by)); eq(BHC.map(b => [b.op, b.id, b.amount]), [['bidamount', 'b_lev_pdf', '3,950']]);
+      const v2 = await C.ev(() => { const rows = [...document.querySelectorAll('tr[data-be-bid]')]; return { order: rows.map(r => r.getAttribute('data-be-bid')), low: rows[0].classList.contains('low'), amt: rows[0].getAttribute('data-amount') }; });
+      yes(/b_lev_pdf$/.test(v2.order[0]) && v2.low && v2.amt === '3950', 'now compared — the low bid: ' + JSON.stringify(v2));
+      eq(row('bids/b_lev_pdf').amount, 3950);
+    });
+    await t('CRM: no popups, no page errors from this patch', async () => { eq(C.dialogs, []); yes(!C.errs.some(e => /bidheld|bidamt|BIDPDF|_ap2Why|bid_review/.test(e)), JSON.stringify(C.errs)); });
   } catch (e) { fail++; console.log('  ✗ CRM part', e && e.message); }
   try { if (C) await C.close(); } catch (e) {}
 }

@@ -226,9 +226,10 @@ try {
   await P.click('[data-bn-reply="' + rk + '"]');
   ok('F7 Rita replies on the bid site (phone) → on her e-mailed bid', !!(await until(() => (byFrom('rita@demoroof.test').comments || []).some(n => n.from === 'sub' && /Tear-off is included/.test(n.text)))));
   await P.click('[data-bn-update="' + rk + '"]');
-  const amt = await P.$('[data-bid-form="1"] input');
+  const amt = await P.$('[data-bid-form="1"] input[data-bid-amount]');   /* patch BIDPDF3: "📎 Your bid (PDF)" is the form's first box now */
   ok('F8 "Update my bid" takes her to her bid form with her e-mailed amount', !!amt && /22,?400/.test(await amt.inputValue()), amt ? await amt.inputValue() : null);
   await amt.fill('23,100');
+  await P.fill('[data-bid-scope]', 'Tear-off and re-roof').catch(() => {}); await P.fill('[data-bid-exclusions]', 'Decking').catch(() => {});   /* patch BIDPDF3: no PDF → Scope Included + Exclusions are required */
   await P.click('[data-bid-form="1"] button:has-text("Update")').catch(async () => { await P.click('[data-bid-form="1"] button:has-text("Submit")'); });
   const rv = await until(() => rowData('bids/b_rv_' + er.id));
   ok('F9 her update is a new bid-site bid ($23,100) that says it replaces the e-mailed one; the e-mail is kept as it came (history)', !!rv && rv.amount === 23100 && rv.revisesEmail === rk && rv.userId === 'u_rita' && byFrom('rita@demoroof.test').amount == null && /22,400/.test(byFrom('rita@demoroof.test').text), rv);

@@ -54,6 +54,7 @@ function subState(b){
 function subView(b){
   if (!b || typeof b !== 'object') return b;
   const st = subState(b); delete b.pdfReview; delete b.pdfReviewLog; delete b.archivedBy; delete b.archivedWhy;
+  if (b.amountStaff) { b.amount = null; delete b.amountStaff; delete b.amountLog; }   /* patch BIDPDF3: GrayCo's ✎ Enter amount stays staff-side */
   if (st) b.reviewState = st; else delete b.reviewState;
   return b;
 }
@@ -155,4 +156,47 @@ async function pdfAdded(b, by){ return closeOut(b, '📎 PDF added — counts as
 /* who may decide from the bid hub: by role (an admin, an estimator, the office) — never a name */
 function mayDecide(who){ return !!(who && (who.admin || who.estimator || who.office)); }
 
-module.exports = { KIND, ST, MAX_PDF, isPdf, hasPdf, stateOf, pending, excluded, held, onSave, subState, subView, staffView, ids, queue, decide, onApproved, onRejected, pdfAdded, closeOut, mayDecide };
+/* ── patch BIDPDF3 (owner 12/10 follow-up: "If they put their PDF in they don't have to type in the prices, exclusions etc. It's only
+   required if no PDF.") ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+     • WITH a bid PDF: Bid Amount, Scope Included, Inclusions and Exclusions are optional — the bid goes as a normal bid (no review).
+     • NO PDF: Bid Amount, Scope Included and Exclusions are required (the server refuses it, 400, saying which) — then the review above.
+     • A PDF bid with no typed amount: "📎 See PDF" in the leveling; the estimator / office / an admin may ✎ Enter amount (staffAmount —
+       logged who / when; never read or guessed from the PDF). Sorted as "no amount yet" (after the priced bids); 🏆 Award still works. */
+function priced(b){ if (!b || b.amount == null || b.amount === '') return false; const n = Number(b.amount); return isFinite(n) && n > 0; }
+const NEED = { amount: 'Bid Amount', scope: 'Scope Included', exclusions: 'Exclusions' };
+function needs(b){
+  if (!b || hasPdf(b.docs)) return [];
+  const m = []; if (!priced(b)) m.push('amount'); if (!s(b.scope)) m.push('scope'); if (!s(b.exclusions)) m.push('exclusions');
+  return m;
+}
+function needSay(m){
+  const l = arr(m).map(function(k){ return NEED[k] || k; });
+  const list = l.length > 1 ? l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1] : l.join('');
+  return 'No PDF attached — fill in ' + list + ' (or attach your bid PDF).';
+}
+/* the amount a sub typed (0 / blank → null; never 0 as a price) */
+function amountIn(v){
+  if (v == null || v === '') return null;
+  const n = typeof v === 'number' ? v : parseFloat(String(v).replace(/[$,\s]/g, ''));
+  return isFinite(n) && n > 0 && n < 1e10 ? Math.round(n * 100) / 100 : null;
+}
+/* the sub's save: what goes in b.amount. Their own number wins; blank keeps an amount GrayCo staff entered from their PDF */
+function subAmount(prev, x){
+  const a = amountIn(x && x.amount);
+  if (a != null) return { amount: a, staff: false };
+  if (prev && prev.amountStaff && priced(prev)) return { amount: Number(prev.amount), staff: true };
+  return { amount: null, staff: false };
+}
+/* ✎ Enter amount (staff, from the PDF). Only on a PDF bid whose amount the sub left blank (or one staff entered before). */
+function staffAmount(b, v, by, nowIso){
+  const a = amountIn(v);
+  if (a == null) return { code: 400, error: 'Type the amount from the PDF — numbers only, like 48,250.' };
+  if (!hasPdf(b.docs)) return { code: 409, error: 'This bid has no PDF — its amount is the one the sub typed.' };
+  if (priced(b) && !b.amountStaff) return { code: 409, error: 'The sub typed this amount — it stays theirs.' };
+  const at = s(nowIso) || new Date().toISOString(), from = priced(b) ? Number(b.amount) : null;
+  b.amount = a; b.amountStaff = { by: s(by && by.email), name: s(by && (by.name || by.email)), at: at };
+  b.amountLog = arr(b.amountLog).concat([{ at: at, by: s(by && by.email), from: from, to: a, what: 'entered from the PDF' }]).slice(-20);
+  return { ok: true, amount: a };
+}
+
+module.exports = { priced, needs, needSay, amountIn, subAmount, staffAmount, KIND, ST, MAX_PDF, isPdf, hasPdf, stateOf, pending, excluded, held, onSave, subState, subView, staffView, ids, queue, decide, onApproved, onRejected, pdfAdded, closeOut, mayDecide };
