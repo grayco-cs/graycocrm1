@@ -2229,6 +2229,9 @@ function LangToggle({ lang, setLang }) {
 function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
   // An invite link (?invite=…&job=…): invited subs are approved right away and pre-linked to the job
   const [inviteInfo, setInviteInfo] = useState(null);
+  /* patch INVITEMODE: the person picked Log In / Request Access / Forgot password here — the invite's answer (it comes back late on a slow
+     phone, and again after every Log Out while ?invite= is in the address) never switches the form back to Request Access under them */
+  const modePicked = useRef(false);
   /* patch LATECODE: after a sign-up that must confirm — the e-mail link, or the 6-digit code GrayCo texted to the cell they typed */
   const [svWait, setSvWait] = useState(null);   // { email, cell }
   const [svCode, setSvCode] = useState('');
@@ -2262,7 +2265,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
       if (!info || !info.ok) return;
       setInviteInfo({ invite: { email: info.email }, job: { title: info.jobTitle } });
       if (info.email) setForm(f => ({ ...f, email: f.email || info.email }));
-      setMode('register');
+      if (!modePicked.current) setMode('register');   /* patch INVITEMODE */
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -2550,13 +2553,13 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
             </div>
           )}
           <div style={{ display: 'flex', gap: 8, marginBottom: 24, borderBottom: `1px solid ${styles.border}` }}>
-            <button type="button" role="tab" aria-selected={mode === 'login'} onClick={() => { setMode('login'); setError(''); }} style={{
+            <button type="button" role="tab" aria-selected={mode === 'login'} onClick={() => { modePicked.current = true; setMode('login'); setError(''); }} style={{
               flex: 1, padding: '12px 0', background: 'transparent', border: 'none', cursor: 'pointer',
               fontWeight: 700, fontSize: 14, color: mode === 'login' ? styles.accent : styles.text2,
               borderBottom: `3px solid ${mode === 'login' ? styles.accent : 'transparent'}`,
               marginBottom: -1, fontFamily: styles.fontBody,
             }}>{t.login}</button>
-            <button type="button" role="tab" aria-selected={mode === 'register'} onClick={() => { setMode('register'); setError(''); }} style={{
+            <button type="button" role="tab" aria-selected={mode === 'register'} onClick={() => { modePicked.current = true; setMode('register'); setError(''); }} style={{
               flex: 1, padding: '12px 0', background: 'transparent', border: 'none', cursor: 'pointer',
               fontWeight: 700, fontSize: 14, color: mode === 'register' ? styles.accent : styles.text2,
               borderBottom: `3px solid ${mode === 'register' ? styles.accent : 'transparent'}`,
@@ -2698,7 +2701,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
           </Btn>
           {mode !== 'register' && (
             <div style={{ textAlign: 'center', marginTop: 14 }}>
-              <button type="button" onClick={() => { setError(''); setMode(mode === 'forgot' ? 'login' : 'forgot'); }} style={{
+              <button type="button" onClick={() => { modePicked.current = true; setError(''); setMode(mode === 'forgot' ? 'login' : 'forgot'); }} style={{
                 background: 'transparent', border: 'none', color: styles.accentDk, cursor: 'pointer',
                 fontSize: 13, fontWeight: 600, padding: 4,
               }}>{mode === 'forgot' ? '← ' + t.login : t.forgotPassword}</button>
