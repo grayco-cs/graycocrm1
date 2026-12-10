@@ -12995,7 +12995,7 @@ return"Other"},[Gs,__i0]=ce.useState([]),_i=(v)=>__i0(p=>{const r=typeof v==="fu
       return;
     }
   }catch(_e){}
-  du.add(k);x.current[k](_vv);setTimeout(function(){du.delete(k)},1000)}}}catch(e){}},[]),ce.useEffect(()=>{if(!(!c||!f)){if(!window.supabase){console.warn("Supabase JS not loaded");return}m("connecting");try{const{createClient:g}=window.supabase;ol=g(c,f,{realtime:{params:{eventsPerSecond:10}}}),ol.from("app_data").select("key",{count:"exact",head:!0}).then(({error:H,count:_})=>{if(H){window._cloudOK=!1;m("error"),console.error("Supabase connection error:",H);return}window._cloudOK=!0;m("connected"),_===0?(console.log("Cloud empty — pushing local data..."),Gx.forEach(async Q=>{const y=await sl(Q,null);y!==null&&(Array.isArray(y)?y.length>0:Object.keys(y).length>0)&&Kx(Q,y)})):ol.from("app_data").select("key,value").then(({data:Q})=>{Q&&Q.length>0&&Q.forEach(({key:y,value:T})=>{if(window._isDirty&&window._isDirty(y)){Gx.has(y)&&sl(y,null).then(function(lv){(lv!=null&&(!Array.isArray(lv)||lv.length>0))&&Kx(y,lv)});return;}if((Array.isArray(T)&&T.length===0)||(T&&typeof T==="object"&&!Array.isArray(T)&&Object.keys(T).length===0))return;x.current[y]&&(du.add(y),x.current[y](window._syncVal?window._syncVal(y,T):T),td(y,window._syncVal?window._syncVal(y,T):T)),(y==="priceEdits"||y==="customProducts")&&sl("priceEdits",{}).then(L=>{sl("customProducts",[]).then(Y=>{const We=y==="priceEdits"?T:L,B=y==="customProducts"?T:Y,U=ll.map(Z=>We[Z.id]!==void 0?{...Z,cost:We[Z.id]}:Z);Ia([...U,...B])})})})})});const te=ol.channel("grayco-sync").on("postgres_changes",{event:"*",schema:"public",table:"app_data"},H=>{try{if(H.eventType==="DELETE")return;const{key:_,value:Q}=H.new;if(window._isDirty&&window._isDirty(_))return;if((Array.isArray(Q)&&Q.length===0)||(Q&&typeof Q==="object"&&!Array.isArray(Q)&&Object.keys(Q).length===0))return;if(window._gcSyncSafe&&!window._gcSyncSafe(_,Q))return;try{window.__gcRTLast=window.__gcRTLast||{};var __rtj=JSON.stringify(Q);if(window.__gcRTLast[_]===__rtj)return;window.__gcRTLast[_]=__rtj;}catch(__e){}du.add(_),(function(){try{if(window._gcApplyTombstoneFilter)Q=window._gcApplyTombstoneFilter(_,Q);}catch(__tf){}})(),x.current[_]&&(((window._gcHoldAnyRerender&&window._gcHoldAnyRerender())||((_==="projects"||_==="invs"||_==="schedule")&&window._gcHoldProjectsRerender&&window._gcHoldProjectsRerender()))?window._gcDeferApply(_,Q,function(v){x.current[_]&&(x.current[_](v),td(_,v));}):(x.current[_](Q),td(_,Q))),(_==="priceEdits"||_==="customProducts")&&sl("priceEdits",{}).then(y=>{sl("customProducts",[]).then(T=>{const L=_==="priceEdits"?Q:y,Y=_==="customProducts"?Q:T,We=ll.map(B=>L[B.id]!==void 0?{...B,cost:L[B.id]}:B);Ia([...We,...Y])})})}catch(_err){}}).subscribe();return()=>{te.unsubscribe(),ol=null}}catch(g){m("error"),console.error("Supabase init error:",g)}}},[c,f]);const se=ce.useCallback(g=>{Fe(g),setTimeout(()=>Fe(null),3e3)},[]),mu=g=>{var te;return n&&((te=Ux[window._gcRoleOf?window._gcRoleOf(n):n.role])==null?void 0:te.includes(g))},sr=n,yi=(n==null?void 0:(window._gcRoleOf?window._gcRoleOf(n):n.role))==="Admin"&&s?An.find(g=>g.id===s&&g.role!=="Admin"):null,vo=(window._gcVAApp=yi||null,yi||n)/* patch COACCESS */,Xi=g=>{document.activeElement&&document.activeElement.blur&&document.activeElement.blur();D(g),Ae(null),Pe(null),Et("")},yo=g=>{const te=Wt.find(H=>H.id===g);return(te==null?void 0:te.autoPO)||""},ec=()=>Wt.map(g=>({v:g.id,l:`${g.name}${g.autoPO?" ("+g.autoPO+")":""}`})),ko=g=>[{v:"",l:g||"Select..."},...ec()],or=({pid:g,big:te})=>{const H=yo(g);return H?e.jsxs("span",{onClick:/* patch JOBLINK */_=>{window._gcJobLink?window._gcJobLink(g,_):(_.stopPropagation(),navigator.clipboard.writeText(H).then(()=>se("PO "+H+" copied")).catch(()=>{}))},onContextMenu:_=>{_.preventDefault(),_.stopPropagation();try{navigator.clipboard.writeText(H).then(()=>se("PO "+H+" copied")).catch(()=>{})}catch(_c){}},role:"link",className:"gc-jobpo","data-gc-joblink":g,title:"Open the job \u00b7 right-click (or press and hold) to copy PO "+H,style:{fontFamily:"monospace",padding:te?"4px 10px":"2px 7px",borderRadius:4,background:"#2563eb15",color:"#2563eb",fontSize:te?13:10,fontWeight:800,whiteSpace:"nowrap",border:"1px solid #2563eb30",cursor:"pointer"},children:["PO: ",H]}):null},xr={k:"po",l:"PO#",r:g=>{const te=g.po||yo(g.pid);return te?e.jsx("b",{onClick:()=>{navigator.clipboard.writeText(te).then(()=>se("PO "+te+" copied")).catch(()=>{})},title:"Click to copy "+te,style:{fontFamily:"monospace",color:"#2563eb",fontSize:12,background:"#2563eb10",padding:"2px 6px",borderRadius:3,border:"1px solid #2563eb25",cursor:"pointer"},children:te}):e.jsx("span",{style:{color:u.tx3},children:"—"})}},Dr={k:"proj",l:"Project",r:g=>{const te=Wt.find(H=>H.id===g.pid);return te?e.jsxs("span",{children:[/* patch JOBLINK */e.jsx("span",{className:"gc-joblink",role:"link",title:"Open the job","data-gc-joblink":g.pid,onClick:function(_jl){window._gcJobLink&&window._gcJobLink(g.pid,_jl)},children:te.name})," ",e.jsx(__gcStable("or",or),{pid:g.pid})]}):"—"}},Wi=ce.useMemo(()=>{const g=new Map;return Ot.forEach(te=>{te.name&&g.set(te.name.toLowerCase(),{...te,source:"db"})}),Wt.forEach(te=>{if(!te.client)return;const H=te.client.toLowerCase();if(!g.has(H))g.set(H,{id:$t("CUS"),name:te.client,phone:te.clientPhone||"",email:te.clientEmail||"",address:te.address||"",company:"",type:"homeowner",gcInfo:{pm:"",pmPhone:"",pmEmail:"",billingContact:"",billingEmail:"",billingPhone:"",billingAddress:"",payTerms:""},notes:"",created:te.created||Lt(),by:te.pm||"",source:"project"});else{const _=g.get(H);!_.phone&&te.clientPhone&&(_.phone=te.clientPhone),!_.email&&te.clientEmail&&(_.email=te.clientEmail),!_.address&&te.address&&(_.address=te.address)}}),rr.forEach(te=>{if(!te.client)return;const H=te.client.toLowerCase();g.has(H)||g.set(H,{id:$t("CUS"),name:te.client,phone:te.phone||"",email:te.email||"",address:te.address||"",company:"",type:"homeowner",gcInfo:{pm:"",pmPhone:"",pmEmail:"",billingContact:"",billingEmail:"",billingPhone:"",billingAddress:"",payTerms:""},notes:"",created:te.created||Lt(),by:"",source:"lead"})}),Array.from(g.values()).sort((te,H)=>te.name.localeCompare(H.name))},[Ot,Wt,rr]),So=g=>{Jt(te=>{const H=te.findIndex(_=>_.id===g.id||_.name.toLowerCase()===g.name.toLowerCase());if(H>=0){const _=[...te];return _[H]={..._[H],...g},_}return[...te,{...g,id:g.id||$t("CUS"),created:g.created||Lt()}]})},os="cl-gccust",Nf=g=>Wi.find(te=>te.name.toLowerCase()===(g==null?void 0:g.toLowerCase())),Po=(g,te,H,_)=>e.jsxs("div",{style:{position:"relative"},children:[e.jsx("input",{list:os,style:{...R,width:"100%"},value:g||"",placeholder:_||"Type or select customer",onChange:Q=>{te(Q.target.value);const y=Nf(Q.target.value);y&&H&&H(y)}}),e.jsx("datalist",{id:os,children:Wi.map(Q=>e.jsxs("option",{value:Q.name,children:[Q.name,Q.phone?" — "+Q.phone:"",Q.company?" ("+Q.company+")":""]},"n:"+String(Q.name||"").toLowerCase()/* patch JSDL: a stable key (derived customers get a new random id on every recompute) */))})]}),bo=Bf,[Hf,fl]=ce.useState(!1),[Ds,tc]=ce.useState(null),Ks={"Residential Reno":{label:"Residential Renovation",inclusions:["All materials, labor & subcontractor work as described in scope","Project management from start to finish by your dedicated PM","All required building permits & inspections","Daily job site cleanup & final professional cleaning","Dumpster rental & debris haul-off","Photo documentation throughout the project via CompanyCam","1-year workmanship warranty on all labor (manufacturer warranties on materials are separate)","Manufacturer warranties on all materials (see warranty page)"],exclusions:["Structural modifications beyond scope described","Appliance purchases (unless specified in scope)","Unforeseen conditions behind walls/floors (addressed via Change Order)","Landscaping, exterior work, or HVAC modifications (unless specified)"],commPromise:["Daily photo updates in your GrayCo customer portal — view your project anytime","Same-day response to all calls, texts, and emails","Immediate notification of any schedule changes or issues","Pre-construction meeting before Day 1 to review everything"],schedNotes:["Schedule is weather-dependent — rain days may extend timeline.","Customer selections must be finalized before rough-in to avoid delays.","Daily work hours: Monday–Friday, 8:00 AM – 5:00 PM.","Daily progress photos in your GrayCo customer portal at any time."],payNotes:["This proposal is valid for 30 days from the date above.","Payment terms: Net 30 from invoice date unless otherwise agreed in writing.","Unpaid balances accrue a late charge of 1.5% per month (18% annual percentage rate) on the past-due balance, or the maximum rate allowed by law, whichever is less.","Changes to scope documented via written Change Order — approved before work begins.","Unforeseen conditions (rot, mold, structural) communicated immediately with options.","We accept check, ACH, Zelle, or credit card (3% CC processing fee applies).","Final walkthrough with PM before final payment is due."],contract:`CONSTRUCTION AGREEMENT
+  du.add(k);x.current[k](_vv);setTimeout(function(){du.delete(k)},1000)}}}catch(e){}},[]),ce.useEffect(()=>{if(!(!c||!f)){if(!window.supabase){console.warn("Supabase JS not loaded");return}m("connecting");try{const{createClient:g}=window.supabase;ol=g(c,f,{realtime:{params:{eventsPerSecond:10}}}),ol.from("app_data").select("key",{count:"exact",head:!0}).then(({error:H,count:_})=>{if(H){window._cloudOK=!1;m("error"),console.error("Supabase connection error:",H);return}window._cloudOK=!0;m("connected"),_===0?(console.log("Cloud empty — pushing local data..."),Gx.forEach(async Q=>{const y=await sl(Q,null);y!==null&&(Array.isArray(y)?y.length>0:Object.keys(y).length>0)&&Kx(Q,y)})):ol.from("app_data").select("key,value").then(({data:Q})=>{Q&&Q.length>0&&Q.forEach(({key:y,value:T})=>{if(window._isDirty&&window._isDirty(y)){Gx.has(y)&&sl(y,null).then(function(lv){(lv!=null&&(!Array.isArray(lv)||lv.length>0))&&Kx(y,lv)});return;}if((Array.isArray(T)&&T.length===0)||(T&&typeof T==="object"&&!Array.isArray(T)&&Object.keys(T).length===0))return;x.current[y]&&(du.add(y),x.current[y](window._syncVal?window._syncVal(y,T):T),td(y,window._syncVal?window._syncVal(y,T):T)),(y==="priceEdits"||y==="customProducts")&&sl("priceEdits",{}).then(L=>{sl("customProducts",[]).then(Y=>{const We=y==="priceEdits"?T:L,B=y==="customProducts"?T:Y,U=ll.map(Z=>We[Z.id]!==void 0?{...Z,cost:We[Z.id]}:Z);Ia([...U,...B])})})})})});const te=ol.channel("grayco-sync").on("postgres_changes",{event:"*",schema:"public",table:"app_data"},H=>{try{if(H.eventType==="DELETE")return;const{key:_,value:Q}=H.new;if(window._isDirty&&window._isDirty(_))return;if((Array.isArray(Q)&&Q.length===0)||(Q&&typeof Q==="object"&&!Array.isArray(Q)&&Object.keys(Q).length===0))return;if(window._gcSyncSafe&&!window._gcSyncSafe(_,Q))return;try{window.__gcRTLast=window.__gcRTLast||{};var __rtj=JSON.stringify(Q);if(window.__gcRTLast[_]===__rtj)return;window.__gcRTLast[_]=__rtj;}catch(__e){}du.add(_),(function(){try{if(window._gcApplyTombstoneFilter)Q=window._gcApplyTombstoneFilter(_,Q);}catch(__tf){}})(),x.current[_]&&(((window._gcHoldAnyRerender&&window._gcHoldAnyRerender())||((_==="projects"||_==="invs"||_==="schedule")&&window._gcHoldProjectsRerender&&window._gcHoldProjectsRerender()))?window._gcDeferApply(_,Q,function(v){x.current[_]&&(x.current[_](v),td(_,v));}):(x.current[_](Q),td(_,Q))),(_==="priceEdits"||_==="customProducts")&&sl("priceEdits",{}).then(y=>{sl("customProducts",[]).then(T=>{const L=_==="priceEdits"?Q:y,Y=_==="customProducts"?Q:T,We=ll.map(B=>L[B.id]!==void 0?{...B,cost:L[B.id]}:B);Ia([...We,...Y])})})}catch(_err){}}).subscribe();return()=>{te.unsubscribe(),ol=null}}catch(g){m("error"),console.error("Supabase init error:",g)}}},[c,f]);const se=ce.useCallback(g=>{Fe(g),setTimeout(()=>Fe(null),3e3)},[]),mu=g=>{var te;return n&&((te=Ux[window._gcRoleOf?window._gcRoleOf(n):n.role])==null?void 0:te.includes(g))},sr=n,yi=(n==null?void 0:(window._gcRoleOf?window._gcRoleOf(n):n.role))==="Admin"&&s?An.find(g=>g.id===s&&g.role!=="Admin"):null,vo=(window._gcVAApp=yi||null,yi||n)/* patch COACCESS */,Xi=g=>{document.activeElement&&document.activeElement.blur&&document.activeElement.blur();D(g),Ae(null),Pe(null),Et("")},yo=g=>{const te=Wt.find(H=>H.id===g);return(te==null?void 0:te.autoPO)||""},ec=()=>Wt.map(g=>({v:g.id,l:`${g.name}${g.autoPO?" ("+g.autoPO+")":""}`})),ko=g=>[{v:"",l:g||"Select..."},...ec()],or=({pid:g,big:te})=>{const H=yo(g);return H?e.jsxs("span",{onClick:/* patch JOBLINK */_=>{window._gcJobLink?window._gcJobLink(g,_):(_.stopPropagation(),navigator.clipboard.writeText(H).then(()=>se("PO "+H+" copied")).catch(()=>{}))},onContextMenu:_=>{_.preventDefault(),_.stopPropagation();try{navigator.clipboard.writeText(H).then(()=>se("PO "+H+" copied")).catch(()=>{})}catch(_c){}},role:"link",className:"gc-jobpo","data-gc-joblink":g,title:"Open the job \u00b7 right-click (or press and hold) to copy PO "+H,style:{fontFamily:"monospace",padding:te?"4px 10px":"2px 7px",borderRadius:4,background:"#2563eb15",color:"#2563eb",fontSize:te?13:10,fontWeight:800,whiteSpace:"nowrap",border:"1px solid #2563eb30",cursor:"pointer"},children:["PO: ",H]}):null},xr={k:"po",l:"PO#",r:g=>{const te=g.po||yo(g.pid);return te?e.jsx("b",{onClick:()=>{navigator.clipboard.writeText(te).then(()=>se("PO "+te+" copied")).catch(()=>{})},title:"Click to copy "+te,style:{fontFamily:"monospace",color:"#2563eb",fontSize:12,background:"#2563eb10",padding:"2px 6px",borderRadius:3,border:"1px solid #2563eb25",cursor:"pointer"},children:te}):e.jsx("span",{style:{color:u.tx3},children:"—"})}},Dr={k:"proj",l:"Project",r:g=>{const te=Wt.find(H=>H.id===g.pid);return te?e.jsxs("span",{children:[/* patch JOBLINK */e.jsx("span",{className:"gc-joblink",role:"link",title:"Open the job","data-gc-joblink":g.pid,onClick:function(_jl){window._gcJobLink&&window._gcJobLink(g.pid,_jl)},children:te.name})," ",e.jsx(__gcStable("or",or),{pid:g.pid})]}):"—"}},Wi=ce.useMemo(()=>{const g=new Map;return Ot.forEach(te=>{te.name&&!(te.archived===true&&te.mergedInto)&&g.set(te.name.toLowerCase(),{...te,source:"db"})}),Wt.forEach(te=>{if(!te.client)return;const H=te.client.toLowerCase();if(!g.has(H))g.set(H,{id:$t("CUS"),name:te.client,phone:te.clientPhone||"",email:te.clientEmail||"",address:te.address||"",company:"",type:"homeowner",gcInfo:{pm:"",pmPhone:"",pmEmail:"",billingContact:"",billingEmail:"",billingPhone:"",billingAddress:"",payTerms:""},notes:"",created:te.created||Lt(),by:te.pm||"",source:"project"});else{const _=g.get(H);!_.phone&&te.clientPhone&&(_.phone=te.clientPhone),!_.email&&te.clientEmail&&(_.email=te.clientEmail),!_.address&&te.address&&(_.address=te.address)}}),rr.forEach(te=>{if(!te.client)return;const H=te.client.toLowerCase();g.has(H)||g.set(H,{id:$t("CUS"),name:te.client,phone:te.phone||"",email:te.email||"",address:te.address||"",company:"",type:"homeowner",gcInfo:{pm:"",pmPhone:"",pmEmail:"",billingContact:"",billingEmail:"",billingPhone:"",billingAddress:"",payTerms:""},notes:"",created:te.created||Lt(),by:"",source:"lead"})}),Array.from(g.values()).sort((te,H)=>te.name.localeCompare(H.name))},[Ot,Wt,rr]),So=g=>{Jt(te=>{const H=te.findIndex(_=>_.id===g.id||_.name.toLowerCase()===g.name.toLowerCase());if(H>=0){const _=[...te];return _[H]={..._[H],...g},_}return[...te,{...g,id:g.id||$t("CUS"),created:g.created||Lt()}]})},os="cl-gccust",Nf=g=>Wi.find(te=>te.name.toLowerCase()===(g==null?void 0:g.toLowerCase())),Po=(g,te,H,_)=>e.jsxs("div",{style:{position:"relative"},children:[e.jsx("input",{list:os,style:{...R,width:"100%"},value:g||"",placeholder:_||"Type or select customer",onChange:Q=>{te(Q.target.value);const y=Nf(Q.target.value);y&&H&&H(y)}}),e.jsx("datalist",{id:os,children:Wi.map(Q=>e.jsxs("option",{value:Q.name,children:[Q.name,Q.phone?" — "+Q.phone:"",Q.company?" ("+Q.company+")":""]},"n:"+String(Q.name||"").toLowerCase()/* patch JSDL: a stable key (derived customers get a new random id on every recompute) */))})]}),bo=Bf,[Hf,fl]=ce.useState(!1),[Ds,tc]=ce.useState(null),Ks={"Residential Reno":{label:"Residential Renovation",inclusions:["All materials, labor & subcontractor work as described in scope","Project management from start to finish by your dedicated PM","All required building permits & inspections","Daily job site cleanup & final professional cleaning","Dumpster rental & debris haul-off","Photo documentation throughout the project via CompanyCam","1-year workmanship warranty on all labor (manufacturer warranties on materials are separate)","Manufacturer warranties on all materials (see warranty page)"],exclusions:["Structural modifications beyond scope described","Appliance purchases (unless specified in scope)","Unforeseen conditions behind walls/floors (addressed via Change Order)","Landscaping, exterior work, or HVAC modifications (unless specified)"],commPromise:["Daily photo updates in your GrayCo customer portal — view your project anytime","Same-day response to all calls, texts, and emails","Immediate notification of any schedule changes or issues","Pre-construction meeting before Day 1 to review everything"],schedNotes:["Schedule is weather-dependent — rain days may extend timeline.","Customer selections must be finalized before rough-in to avoid delays.","Daily work hours: Monday–Friday, 8:00 AM – 5:00 PM.","Daily progress photos in your GrayCo customer portal at any time."],payNotes:["This proposal is valid for 30 days from the date above.","Payment terms: Net 30 from invoice date unless otherwise agreed in writing.","Unpaid balances accrue a late charge of 1.5% per month (18% annual percentage rate) on the past-due balance, or the maximum rate allowed by law, whichever is less.","Changes to scope documented via written Change Order — approved before work begins.","Unforeseen conditions (rot, mold, structural) communicated immediately with options.","We accept check, ACH, Zelle, or credit card (3% CC processing fee applies).","Final walkthrough with PM before final payment is due."],contract:`CONSTRUCTION AGREEMENT
 
 This Agreement is entered into on the date signed below between GrayCo Construction Services, LLC ("GrayCo" or "Contractor") and the Client(s) identified above ("Owner") for the construction work described in the Scope of Work at the Project Address above.
 
@@ -175210,48 +175210,202 @@ function mergeWindow(ref){
       var others = people.filter(function(c){ return c !== keep; });
       if (!confirm('Keep “' + (keep.name || keep.id) + '” and merge ' + others.length + ' other record' + (others.length === 1 ? '' : 's') + ' into it?')) return;
       ov.remove();
-      mergeCustomers(keep, others, list).then(function(r){ toast(r.removed ? 'Merged — ' + r.removed + ' duplicate removed' + (r.moved ? ', ' + r.moved + ' records moved to “' + (keep.name || '') + '”' : '') + '.' : 'Nothing was merged — try again.'); });
+      mergeCustomers(keep, others, list).then(function(r){ toast(r.removed ? 'Merged — ' + r.removed + ' duplicate archived (🗑 Archive has Undo)' + (r.moved ? ', ' + r.moved + ' records moved to “' + (keep.name || '') + '”' : '') + '.' : 'Nothing was merged — try again.'); });
     };
   });
 }
 /* keep one record: fill its missing contact details from the others, move jobs / invoices / leads that use the
    other names (or point at the other ids) to it, remove the others (+ tombstones). Works on the live lists only. */
-function mergeCustomers(keep, others, list){
+/* patch DUPGROUP — customers (owner 12/10, the "Possible duplicate customers (4)" list, each pair "same phone · same name and address":
+   "clearly all these are same merge auto if its clear").
+   · ONE merge for duplicate customers (the Merge… button and the auto-merge): the kept record keeps every field it has; what it is
+     missing is filled from the other (any plain field; contacts / tags / properties added; the other's notes added under it); jobs,
+     invoices and leads that name or point at the other record are pointed at the kept one. The other record is ARCHIVED, never purged
+     (archived + mergedInto + what the merge moved), and is listed in 🗑 Archive (the data check list) with ↩ Undo (admins).
+   · AUTO-MERGE: only when the name, the phone AND the address are exactly the same after normalizing (case, spaces, punctuation; the
+     phone's 10 digits), neither record is a sub / supplier / GC account or a staff member, and they do not point at different jobs /
+     POs. Anything less keeps the card and the Merge… button. Run on this computer when an Owner / Admin opens the CRM (once per page
+     load, after the lists arrive — the sync's own "gc-sync-updated", or the list being opened), never on a timer. Nobody is contacted.
+     Each one is logged on the kept customer's timeline: "Auto-merged duplicate: <name>".
+   API: window._gcCustDup = { exact(list), auto(why), undo(id), archived(), state() } */
+var CD_SKIP = { id: 1, archived: 1, archivedAt: 1, archivedBy: 1, archivedWhy: 1, mergedInto: 1, mergedIntoName: 1, mergedAt: 1, mergedBy: 1, mergedAuto: 1, mergedWas: 1, mergeUndo: 1,
+  mergedFrom: 1, noAutoMerge: 1, log: 1, updatedAt: 1, savedAt: 1, updatedBy: 1, createdAt: 1, created: 1, by: 1, deleted: 1, _deleted: 1 };
+function cdBorn(c){ var t = Date.parse(s(c && (c.createdAt || c.created || c.date))); return isFinite(t) ? t : 9e15; }
+function cdLeads(){ var l = W.__gcLeadsLive; if (Array.isArray(l) && l.length) return l; return arr(crm().leads); }
+function cdWrite(next, put){
+  try { if (W._gcManualNow) W._gcManualNow('customer merge'); } catch (e) {}
+  try { if (W._setCustomers) W._setCustomers(function(prev){ var base = Array.isArray(prev) && prev.length ? prev : next; return base.map(put); }); } catch (e) {}
+  try { if (W._gcApplySync) W._gcApplySync('customers', next); } catch (e) {}
+  try { if (W.idbSet) W.idbSet('customers', next); } catch (e) {}
+  try { if (W._crm && Array.isArray(W._crm.customers) && W._crm.customers.length) W._crm.customers = next; } catch (e) {}
+  try { if (Array.isArray(W._graycoCustomers)) W._graycoCustomers = next; } catch (e) {}   /* patch REL: the live copy too */
+}
+/* keep one record: fill what it is missing from the others, point jobs / invoices / leads that use the other names (or ids) at it,
+   ARCHIVE the others (kept whole, with what moved, for ↩ Undo). opt.auto: the auto-merge. Works on the live lists only. */
+function mergeCustomers(keep, others, list, opt){
+  opt = opt || {};
   return Promise.resolve(list || loadCust()).then(function(all){
     all = arr(all);
-    if (!all.length) return { removed: 0, moved: 0 };
-    var fields = ['email', 'phone', 'cell', 'address', 'city', 'state', 'zip', 'company', 'contactEmail', 'notes'];
-    var filled = Object.assign({}, keep);
-    others.forEach(function(o){ fields.forEach(function(k){ if (!s(filled[k]) && s(o[k])) filled[k] = o[k]; }); });
-    filled.updatedAt = nowIso(); filled.savedAt = filled.updatedAt;
-    filled.mergedFrom = arr(keep.mergedFrom).concat(others.map(function(o){ return { id: o.id, name: o.name, at: nowIso(), by: me() }; }));
-    var oid = {}, oname = {}; others.forEach(function(o){ oid[s(o.id)] = 1; if (s(o.name) && norm(o.name) !== norm(keep.name)) oname[norm(o.name)] = 1; });
-    var moved = 0, kn = s(keep.name);
-    var repoint = function(r, fieldsN){
+    if (!all.length || !keep) return { removed: 0, archived: 0, moved: 0, next: all };
+    var at = nowIso(), by = opt.auto ? 'auto: the same customer' : me(), kn = s(keep.name);
+    var filled = Object.assign({}, keep), fillBy = {}, noteBy = {};
+    others.forEach(function(o){
+      var fo = fillBy[s(o.id)] = {};
+      Object.keys(o).forEach(function(k){ var v = o[k]; if (CD_SKIP[k] || v == null || typeof v === 'object' || !s(v)) return; if (filled[k] == null || (typeof filled[k] !== 'object' && !s(filled[k]))) { filled[k] = v; fo[k] = v; } });
+      ['contacts', 'tags', 'properties', 'altContacts'].forEach(function(k){
+        if (!Array.isArray(o[k]) || !o[k].length) return;
+        var a = Array.isArray(filled[k]) ? filled[k].slice() : [], seen = {}; a.forEach(function(x){ seen[JSON.stringify(x)] = 1; });
+        o[k].forEach(function(x){ var j = JSON.stringify(x); if (!seen[j]) { seen[j] = 1; a.push(x); } }); filled[k] = a;
+      });
+      if (s(o.notes) && !fo.notes && s(filled.notes).indexOf(s(o.notes)) < 0) { var add = '\n\n🔗 From ' + (s(o.name) || s(o.id)) + ' (merged ' + at.slice(0, 10) + '):\n' + s(o.notes); filled.notes = s(filled.notes) + add; noteBy[s(o.id)] = add; }
+    });
+    filled.updatedAt = at; filled.savedAt = at;
+    filled.mergedFrom = arr(keep.mergedFrom).concat(others.map(function(o){ return { id: o.id, name: o.name, at: at, by: by, auto: !!opt.auto }; }));
+    filled.log = arr(keep.log).concat(others.map(function(o){ return { kind: 'merge', at: at, by: by, text: (opt.auto ? 'Auto-merged duplicate: ' : 'Merged duplicate: ') + (s(o.name || o.company) || s(o.id)) }; }));
+    var oid = {}, oname = {}; others.forEach(function(o){ oid[s(o.id)] = s(o.id); if (s(o.name) && norm(o.name) !== norm(keep.name)) oname[norm(o.name)] = s(o.id); });
+    /* what moves (worked out once from the lists as they are; the same rule runs in the list setters) */
+    /* what moves: recorded per other record (for ↩ Undo) — from the lists as they are now and again in the list setters (the same rule) */
+    var MV = {}, MK = {}, moved = 0;
+    var note = function(o, m){ var k = m.list + '|' + m.id + '|' + m.f; if (MK[k]) return; MK[k] = 1; (MV[o] = MV[o] || []).push(m); moved++; };
+    var repoint = function(listName){ return function(r, fieldsN){
       if (!r) return r; var ch = null;
-      fieldsN.forEach(function(f){ if (s(r[f]) && oname[norm(r[f])] && kn) { ch = ch || Object.assign({}, r); ch[f] = kn; } });
-      if (oid[s(r.customerId)]) { ch = ch || Object.assign({}, r); ch.customerId = keep.id; }
-      if (ch) { moved++; ch.updatedAt = nowIso(); ch.savedAt = ch.updatedAt; return ch; }
+      fieldsN.forEach(function(f){ var o = s(r[f]) && oname[norm(r[f])]; if (o && kn) { note(o, { list: listName, id: s(r.id), f: f, was: r[f], to: kn }); ch = ch || Object.assign({}, r); ch[f] = kn; } });
+      var oc = oid[s(r.customerId)]; if (oc) { note(oc, { list: listName, id: s(r.id), f: 'customerId', was: r.customerId, to: keep.id }); ch = ch || Object.assign({}, r); ch.customerId = keep.id; }
+      if (ch) { ch.updatedAt = nowIso(); ch.savedAt = ch.updatedAt; return ch; }
       return r;
-    };
-    try { if (W._setProjects) W._setProjects(function(l){ return (l || []).map(function(p){ return repoint(p, ['client', 'customer']); }); }); } catch (e) {}
-    try { if (W._setInvoices) W._setInvoices(function(l){ return (l || []).map(function(iv){ return repoint(iv, ['client', 'customer']); }); }); } catch (e) {}
-    try { if (W._setLeads) W._setLeads(function(l){ return Array.isArray(l) ? l.map(function(x){ return repoint(x, ['customer', 'client', 'contactName']); }) : l; }); } catch (e) {}
-    var removed = 0;
-    var next = all.filter(function(c){ if (c && oid[s(c.id)]) { removed++; return false; } return true; }).map(function(c){ return c && s(c.id) === s(keep.id) ? filled : c; });
-    others.forEach(function(o){ try { if (W._gcTombstone) W._gcTombstone('customers', o.id); } catch (e) {} });
-    try { if (W._setCustomers) W._setCustomers(function(prev){ var base = Array.isArray(prev) && prev.length ? prev : next; return base.filter(function(c){ return !(c && oid[s(c.id)]); }).map(function(c){ return c && s(c.id) === s(keep.id) ? filled : c; }); }); } catch (e) {}
-    try { if (W._gcApplySync) W._gcApplySync('customers', next); } catch (e) {}
-    try { if (W.idbSet) W.idbSet('customers', next); } catch (e) {}
-    try { if (W._crm && Array.isArray(W._crm.customers) && W._crm.customers.length) W._crm.customers = next; } catch (e) {}
-    try { if (Array.isArray(W._graycoCustomers)) W._graycoCustomers = next; } catch (e) {}   /* patch REL: the live copy too */
-    return { removed: removed, moved: moved };
+    }; };
+    arr(crm().projects).forEach(function(r){ repoint('projects')(r, ['client', 'customer']); }); arr(crm().invoices || crm().invs).forEach(function(r){ repoint('invoices')(r, ['client', 'customer']); });
+    arr(cdLeads()).forEach(function(r){ repoint('leads')(r, ['customer', 'client', 'contactName']); });
+    try { if (W._setProjects) W._setProjects(function(l){ return (l || []).map(function(p){ return repoint('projects')(p, ['client', 'customer']); }); }); } catch (e) {}
+    try { if (W._setInvoices) W._setInvoices(function(l){ return (l || []).map(function(iv){ return repoint('invoices')(iv, ['client', 'customer']); }); }); } catch (e) {}
+    try { if (W._setLeads) W._setLeads(function(l){ return Array.isArray(l) ? l.map(function(x){ return repoint('leads')(x, ['customer', 'client', 'contactName']); }) : l; }); } catch (e) {}
+    var arch = {};
+    others.forEach(function(o){
+      arch[s(o.id)] = Object.assign({}, o, { archived: true, archivedAt: at, archivedBy: by, archivedWhy: 'merged into ' + (kn || s(keep.id)), mergedInto: s(keep.id), mergedIntoName: kn, mergedAt: at, mergedBy: by,
+        mergedAuto: !!opt.auto, mergedWas: { archived: o.archived === true }, mergeUndo: { keep: s(keep.id), moved: (MV[s(o.id)] = MV[s(o.id)] || []), filled: fillBy[s(o.id)] || {}, note: noteBy[s(o.id)] || '' }, updatedAt: at, savedAt: at });
+    });
+    var put = function(c){ if (!c) return c; if (s(c.id) === s(keep.id)) return filled; return arch[s(c.id)] || c; };
+    var next = all.map(put);
+    cdWrite(next, put);
+    return { removed: others.length, archived: others.length, moved: moved, next: next };
   });
 }
+/* ↩ Undo (🗑 Archive): the record back as it was, what moved moved back (only where nobody changed it since), the kept one's filled-in
+   fields and added notes taken off again; a line on the kept customer's timeline */
+function unmergeCustomer(id){
+  if (!isAdmin()) return Promise.resolve({ ok: false, error: 'Only an Admin / Owner can undo a merge.' });
+  return loadCust().then(function(all){
+    all = arr(all); var o = custById(id, all); if (!o || !s(o.mergedInto)) return { ok: false, error: 'It was not merged.' };
+    var at = nowIso(), u = o.mergeUndo || {}, kid = s(o.mergedInto), keep = custById(kid, all);
+    var back = Object.assign({}, o, { archived: !!(o.mergedWas && o.mergedWas.archived), unmergedAt: at, unmergedBy: me(), updatedAt: at, savedAt: at });
+    ['archivedAt', 'archivedBy', 'archivedWhy', 'mergedInto', 'mergedIntoName', 'mergedAt', 'mergedBy', 'mergedAuto', 'mergedWas', 'mergeUndo'].forEach(function(k){ delete back[k]; });
+    if (!back.archived) delete back.archived;
+    var nam = function(r, other){ var l = Array.isArray(r.noAutoMerge) ? r.noAutoMerge.slice() : []; if (l.indexOf(s(other)) < 0) l.push(s(other)); r.noAutoMerge = l; };
+    nam(back, kid);   /* undone: never merged by itself again (the Merge… button still can) */
+    var k2 = null;
+    if (keep) {
+      k2 = Object.assign({}, keep);
+      k2.mergedFrom = arr(k2.mergedFrom).filter(function(x){ return s(x.id) !== s(id); });
+      Object.keys(u.filled || {}).forEach(function(f){ if (k2[f] === u.filled[f]) delete k2[f]; });
+      if (u.note && s(k2.notes).indexOf(u.note) >= 0) k2.notes = s(k2.notes).replace(u.note, '');
+      k2.log = arr(k2.log).concat([{ kind: 'merge', at: at, by: me(), text: 'Merge undone: ' + (s(o.name) || s(o.id)) }]);
+      nam(k2, id); k2.updatedAt = at; k2.savedAt = at;
+    }
+    var mv = arr(u.moved), by = {}; mv.forEach(function(m){ (by[m.list] = by[m.list] || []).push(m); });
+    var undo = function(L){ return function(l){ return Array.isArray(l) ? l.map(function(r){ var ch = null; (by[L] || []).forEach(function(m){ if (r && s(r.id) === m.id && s(r[m.f]) === s(m.to)) { ch = ch || Object.assign({}, r); ch[m.f] = m.was; } }); if (ch) { ch.updatedAt = at; ch.savedAt = at; } return ch || r; }) : l; }; };
+    try { if (by.projects && W._setProjects) W._setProjects(undo('projects')); } catch (e) {}
+    try { if (by.invoices && W._setInvoices) W._setInvoices(undo('invoices')); } catch (e) {}
+    try { if (by.leads && W._setLeads) W._setLeads(undo('leads')); } catch (e) {}
+    var put = function(c){ if (!c) return c; if (s(c.id) === s(id)) return back; if (k2 && s(c.id) === kid) return k2; return c; };
+    cdWrite(all.map(put), put);
+    return { ok: true, id: s(id), keep: kid };
+  });
+}
+/* exact: the same name, phone and address after normalizing — and safe to merge by itself */
+function cdName(c){ return low(c && (c.name || c.company)).replace(/[^a-z0-9]/g, ''); }
+function cdPhone(c){ var d = s(c && (c.phone || c.cell || c.mobile)).replace(/\D/g, ''); if (d.length === 11 && d[0] === '1') d = d.slice(1); return d.length === 10 ? d : ''; }
+function cdAddr(c){ return low(c && c.address).replace(/[^a-z0-9]/g, ''); }
+function cdPlace(a, b){ return ['city', 'state', 'zip'].every(function(f){ var x = low(a[f]).replace(/[^a-z0-9]/g, ''), y = low(b[f]).replace(/[^a-z0-9]/g, ''); return !x || !y || x === y; }); }
+var CD_JOBF = ['pid', 'projectId', 'jobId', 'po', 'autoPO', 'jobPO', 'jobNumber'];
+function cdConflict(a, b){
+  var no = function(x, y){ return Array.isArray(x.noAutoMerge) && x.noAutoMerge.map(s).indexOf(s(y.id)) >= 0; };   /* a merge undone: never again by itself */
+  return no(a, b) || no(b, a) || CD_JOBF.some(function(f){ return s(a[f]) && s(b[f]) && s(a[f]).toUpperCase() !== s(b[f]).toUpperCase(); });
+}
+function cdSubOrStaff(c){
+  if (!c) return true;
+  if (c.isSub || c.isVendor || c.isSupplier || c.isStaff || /^(gc|sub|subcontractor|vendor|supplier|staff|employee)$/i.test(s(c.type))) return true;
+  var n = cdName(c), p = cdPhone(c), e = low(c.email);
+  var same = function(x){ return !!x && ((n && cdName(x) === n) || (p && cdPhone(x) === p) || (e && low(x.email) === e)); };
+  return arr(crm().subs).concat(arr(crm().vendors)).some(same) || arr(crm().users).some(same);
+}
+function exactGroups(list){
+  var G = {}, order = [];
+  arr(list).forEach(function(c){
+    if (!c.id || c.deleted === true || c._deleted || c.archived === true || s(c.mergedInto)) return;
+    var n = cdName(c), p = cdPhone(c), a = cdAddr(c); if (!n || !p || !a) return;
+    var k = n + '|' + p + '|' + a; if (!G[k]) { G[k] = []; order.push(k); } G[k].push(c);
+  });
+  var out = [];
+  order.forEach(function(k){
+    var g = G[k]; if (g.length < 2) return;
+    var ok = !g.some(cdSubOrStaff) && !g.some(function(a, i){ return g.some(function(b, j){ return j > i && (cdConflict(a, b) || !cdPlace(a, b)); }); });
+    if (!ok) return;
+    g = g.slice().sort(function(a, b){ return (cdBorn(a) - cdBorn(b)) || (s(a.id) < s(b.id) ? -1 : 1); });
+    out.push({ keep: g[0], others: g.slice(1) });
+  });
+  return out;
+}
+var CDA = { ran: false, busy: false, last: null };
+function autoMergeCustomers(why){
+  if (CDA.ran || CDA.busy || !isAdmin()) return Promise.resolve(CDA.last);
+  CDA.busy = true;
+  return loadCust().then(function(list){
+    if (!arr(list).length || !arr(crm().projects).length) return null;   /* the lists are not here yet: the next "lists arrived" runs it */
+    CDA.ran = true;
+    var groups = exactGroups(list), done = [], cur = list, p = Promise.resolve();
+    groups.forEach(function(g){ p = p.then(function(){ return mergeCustomers(g.keep, g.others, cur, { auto: true }).then(function(r){ if (r && r.archived) { cur = r.next; done.push({ keep: s(g.keep.id), others: g.others.map(function(o){ return s(o.id); }) }); } }); }); });
+    return p.then(function(){ CDA.last = { at: nowIso(), why: s(why), merged: done }; if (done.length) { try { console.log('[GC] DUPGROUP: ' + done.length + ' exact duplicate customer(s) merged by themselves (archived — 🗑 Archive has Undo)'); } catch (e) {} } return CDA.last; });
+  }).then(function(r){ CDA.busy = false; return r; }, function(){ CDA.busy = false; return null; });
+}
+function archivedCustomers(){ return arr(custNow()).filter(function(c){ return c.archived === true && s(c.mergedInto); }); }
+/* a data-check card is still a duplicate only while two of its records are on the list (not archived / merged) */
+function liveRef(r){
+  if (!r || r.kind !== 'dup-customer') return true;
+  var all = custNow(); if (!arr(all).length) return true;
+  return (Array.isArray(r.ids) ? r.ids : []).filter(function(id){ var c = custById(id, all); return c && c.deleted !== true && c.archived !== true && !s(c.mergedInto); }).length >= 2;
+}
+function archiveHtml(){
+  var A = archivedCustomers(); if (!A.length) return '';
+  return '<div class="gc-a6-h" data-a6-arch="1" style="color:#334155">🗑 Archive — merged customers (' + A.length + ')</div>' + A.slice().sort(function(a, b){ return s(b.mergedAt) < s(a.mergedAt) ? -1 : 1; }).slice(0, 60).map(function(c){
+    var k = custById(c.mergedInto);
+    return '<div class="gc-a6-row"><div><div class="t">' + esc(s(c.name || c.company) || s(c.id)) + '</div><div class="w" style="color:#475569">' + (c.mergedAuto ? 'Merged by itself (exact duplicate)' : 'Merged by ' + esc(s(c.mergedBy))) + ' into ' + esc(s(k && k.name) || s(c.mergedIntoName) || s(c.mergedInto)) + ' · ' + esc(s(c.mergedAt).slice(0, 10)) + '</div></div>'
+      + (isAdmin() ? '<div><button class="gc-a6-btn alt" data-a6-undo="' + esc(c.id) + '">↩ Undo</button></div>' : '') + '</div>';
+  }).join('');
+}
+/* a job / invoice / lead the merge pointed at the kept record, drawn again from an older copy (a list that arrived after the merge):
+   pointed at the kept record again — on the same "lists arrived" event, never on a timer; only for records this merge archived */
+function healLinks(){
+  try {
+    var map = {}, n = 0; arr(custNow()).forEach(function(c){ if (c.archived === true && s(c.mergedInto) && c.mergeUndo) { map[s(c.id)] = s(c.mergedInto); n++; } });
+    if (!n) return 0;
+    var bad = function(l){ return arr(l).some(function(r){ return map[s(r.customerId)]; }); };
+    var fix = function(l){ return Array.isArray(l) ? l.map(function(r){ if (!r || !map[s(r.customerId)]) return r; var q = Object.assign({}, r, { customerId: map[s(r.customerId)] }); q.updatedAt = q.savedAt = nowIso(); return q; }) : l; };
+    var k = 0;
+    if (bad(crm().projects) && W._setProjects) { W._setProjects(fix); k++; }
+    if (bad(crm().invoices || crm().invs) && W._setInvoices) { W._setInvoices(fix); k++; }
+    if (bad(cdLeads()) && W._setLeads) { W._setLeads(fix); k++; }
+    if (k) { try { if (W._gcManualNow) W._gcManualNow('customer merge'); } catch (e) {} }
+    return k;
+  } catch (e) { return 0; }
+}
+try { W.addEventListener('gc-sync-updated', function(){ if (CDA.ran && !CDA.busy) healLinks(); autoMergeCustomers('the lists arrived'); }); } catch (e) {}
+try { W.addEventListener('load', function(){ if (W.__gcPulledOkAt) autoMergeCustomers('page load'); }); } catch (e) {}   /* only once the cloud's lists are here */
+W._gcCustDup = { exact: exactGroups, heal: healLinks, auto: autoMergeCustomers, undo: unmergeCustomer, archived: archivedCustomers, liveRef: liveRef, state: function(){ return { ran: CDA.ran, busy: CDA.busy, last: CDA.last }; } };
 W._gcOpenDataCheck = function(){
-  var it = dcItem(), refs = it && !it.done ? arr(it.refs) : [];
+  var it = dcItem(), refs = it && !it.done ? arr(it.refs).filter(liveRef) : [];   /* patch DUPGROUP: a pair already merged is not shown */
+  if (!CDA.ran && isAdmin()) autoMergeCustomers('the list was opened').then(function(r){ try { var o = D.querySelector('.gc-a6-ov [data-a6-dc]'); if (r && r.merged && r.merged.length && o) { o.closest('.gc-a6-ov').remove(); W._gcOpenDataCheck(); } } catch (e) {} });
   /* patch ADMDISMISS */ var dfb = dfOn();   /* the 🧾 Missing job data board has the jobs and leads (by each job's stage): this list keeps the duplicate customers */
-  if (dfb) { refs = refs.filter(function(r){ return r.kind === 'dup-customer'; }); if (!refs.length) { try { W._gcDataFull.open(); } catch (e) {} return null; } }
+  if (dfb) { refs = refs.filter(function(r){ return r.kind === 'dup-customer'; }); if (!refs.length && !archivedCustomers().length) { try { W._gcDataFull.open(); } catch (e) {} return null; } }   /* patch DUPGROUP: 🗑 Archive stays reachable */
   var groups = [['dup-customer', '👥 Possible duplicate customers'], ['job', '🏗 Jobs missing information'], ['lead', '🎯 Leads missing a due date or an assignee']];
   var body = refs.length ? groups.map(function(g){
     var list = refs.filter(function(r){ return r.kind === g[0]; }); if (!list.length) return '';
@@ -175262,9 +175416,10 @@ W._gcOpenDataCheck = function(){
       return '<div class="gc-a6-row"><div><div class="t">' + esc(r.label) + '</div><div class="w">' + esc(strs(r.why).join(' · ')) + '</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">' + btns + '</div></div>';
     }).join('');
   }).join('') : '<p class="gc-a6-sub">Nothing to fix from last night’s check. 🎉</p>';
-  var ov = modal('<h3>🧹 Nightly data check</h3><p class="gc-a6-sub">' + (it ? 'Checked ' + esc(s(it.checkedAt).slice(0, 16).replace('T', ' ')) + ' UTC. ' : '') + 'Nothing here is changed by itself — open each record and fix it; duplicates can be merged by an admin.</p>'
+  var ov = modal('<h3>🧹 Nightly data check</h3><p class="gc-a6-sub">' + (it ? 'Checked ' + esc(s(it.checkedAt).slice(0, 16).replace('T', ' ')) + ' UTC. ' : '') + 'Open each record and fix it; duplicates can be merged by an admin (the other record is archived — 🗑 Archive, ↩ Undo). Exact duplicates (the same name, phone and address) are merged by themselves.<span data-a6-dc="1"></span></p>'
     + (dfb ? '<p class="gc-a6-sub">🏗 Jobs and 🎯 leads missing info are on the board: <button class="gc-a6-btn" id="gc-a6-df">🧾 Open the Missing job data board</button></p>' : '')   /* patch ADMDISMISS */
-    + body + '<div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="gc-a6-btn alt" id="gc-a6-x">Close</button></div>');
+    + body + archiveHtml() + '<div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="gc-a6-btn alt" id="gc-a6-x">Close</button></div>');   /* patch DUPGROUP: 🗑 Archive */
+  Array.prototype.forEach.call(ov.querySelectorAll('[data-a6-undo]'), function(b){ b.onclick = function(){ b.disabled = true; unmergeCustomer(b.getAttribute('data-a6-undo')).then(function(r){ toast(r && r.ok ? 'Merge undone — both records are back.' : (r && r.error) || 'Could not undo.'); ov.remove(); W._gcOpenDataCheck(); }); }; });
   var dfx = ov.querySelector('#gc-a6-df'); if (dfx) dfx.onclick = function(){ ov.remove(); try { W._gcDataFull.open(); } catch (e) {} };
   ov.querySelector('#gc-a6-x').onclick = function(){ ov.remove(); };
   Array.prototype.forEach.call(ov.querySelectorAll('[data-a6-open]'), function(b){ b.onclick = function(){ var k = b.getAttribute('data-a6-open'), id = b.getAttribute('data-a6-id'); ov.remove(); openRef(k, id); }; });
@@ -175320,7 +175475,7 @@ W._gcAdmExtraWarnings.push(function(){
       fixes: [{ label: 'Open approvals', run: function(){ call('_gcOpenPmApprovals'); } }] });
   } catch (e) {}
   try {
-    var it = dcItem(), drefs = it && !it.done ? arr(it.refs) : [], n = drefs.length;
+    var it = dcItem(), drefs = it && !it.done ? arr(it.refs).filter(liveRef) : [], n = drefs.length;   /* patch DUPGROUP */
     /* patch ADMDISMISS */ /* the 🧾 Missing job data banner (DATAFULL) has the jobs and leads, counted by each job's stage: the old card would
        say the same with other numbers. Only possible duplicate customers (not on the board) stay here. */
     if (n && dfOn()) {
@@ -186205,7 +186360,7 @@ function dupesOf(c){
   if (!c.id) return [];
   var em = low(c.email), ph = digits(c.phone), nm = norm(c.name), ad = norm(s(c.address).split(',')[0]);
   return customers().filter(function(x){
-    if (!x || String(x.id) === String(c.id)) return false;
+    if (!x || String(x.id) === String(c.id) || (x.archived === true && x.mergedInto)) return false;   /* patch DUPGROUP */
     return (em && low(x.email) === em) || (ph.length === 10 && digits(x.phone) === ph) || (nm && norm(x.name) === nm && (!ad || norm(s(x.address).split(',')[0]) === ad));
   });
 }
@@ -300951,7 +301106,8 @@ try { console.log('[GC] 👷 PM and lead credit tracking (patch PMTRACK) — _gc
      · 🏷 Lead source to confirm (the office role and admins): active jobs / leads this month whose PM is a PM and whose source is unknown,
        waiting, disputed or not what the rule says — 🏢 GrayCo lead / 👤 <PM>'s own lead, saved like an admin's choice (who / when / note),
        logged. The office's "GrayCo" is final; the office's "own lead" still waits for an Admin / Owner's Confirm (PMTRACK).
-     · 🔗 Possible duplicates: pairs already in the CRM (never merged by themselves) — one tap Merge (the earliest is kept).
+     · 🔗 Possible duplicates: already in the CRM (never merged by themselves) — ONE card per cluster (patch DUPGROUP): the job is kept
+       (else the earliest), a tick per record, Merge selected, Not the same per record, None are the same.
      · A count line at the bottom left for the office / admins ("🏷 3 lead sources to confirm · 🔗 1 possible duplicate"), never a pop-up.
    No cloud timers: saves go through the CRM's own lists; the count line repaints from the page's lists only.
    Console: window._gcLeadSrc2 */
@@ -301004,6 +301160,7 @@ function save(kind, id, fn, meta){
    (one-shot, this page's lists only; the cloud is written only when the disk copy was older). A newer copy (a person's edit) always wins. */
 var KEEP = {};
 function stampOf(p){ return s(p && (p.updatedAt || p.savedAt)); }
+var DISKQ = Promise.resolve();   /* patch DUPGROUP: the disk writes below, one after another */
 function toDisk(key, rec){
   var k = key + ':' + s(rec.id); KEEP[k] = rec;
   keepNow(key, s(rec.id), true);
@@ -301026,15 +301183,18 @@ function keepNow(key, id, first){
   }
   /* the disk (and from there the cloud) */
   try {
-    var rd = key === 'projects' && typeof W._gcProjectsRaw === 'function' ? W._gcProjectsRaw() : (typeof W.idbGet === 'function' ? W.idbGet(key) : null);
-    if (!rd || typeof W.idbSet !== 'function') return;
-    Promise.resolve(rd).then(function(all){
+    if (typeof W.idbSet !== 'function') return;
+    /* patch DUPGROUP: one disk write at a time — several records saved together (a card's Merge selected) each read the list and
+       wrote it back, and the last write dropped the others' change */
+    DISKQ = DISKQ.then(function(){ var rd = key === 'projects' && typeof W._gcProjectsRaw === 'function' ? W._gcProjectsRaw() : (typeof W.idbGet === 'function' ? W.idbGet(key) : null);
+    if (!rd) return;
+    return Promise.resolve(rd).then(function(all){
       if (!Array.isArray(all)) return;
       var hit = all.some(function(p){ return p && s(p.id) === id; });
       if (hit && !all.some(older)) return;
       var next = hit ? fix(all) : all.concat([rec]);   /* not on disk yet: made on the screen a moment ago */
       return Promise.resolve(W.idbSet(key, next)).then(function(){ try { if (W._supaUpsert) W._supaUpsert(key, next); } catch (e) {} });
-    }).catch(function(){});
+    }); }).catch(function(){});
   } catch (e) {}
 }
 
@@ -301266,6 +301426,127 @@ function notDup(ak, aid, bk, bid){
   save(ak, aid, function(q){ q.notDup = arr(q.notDup).concat([s(bid)]); return q; }, { by: m.name, why: 'Not the same job' });
   return { ok: true };
 }
+/* ══ 5b. patch DUPGROUP (owner 12/10, "Why so many notifs?" — twelve pair cards for ONE house): one card per cluster ══
+   The pairs above (the same address / phone / e-mail / name rules) are grouped with union-find. ONE card per cluster: the keeper (a
+   job before a lead, then the earliest) and the others, each ticked, each with "Not the same" (remembered for that pair, as before);
+   "Merge selected" merges each ticked one into the keeper with merge() — archived "merged into", never purged, the history kept; one
+   that fails never stops the others and the card says which. "None are the same" remembers every pair on the card. The count is the
+   number of clusters. The count line names the duplicates only when a cluster is new to this person (kept on this computer): one
+   quiet line, never one per pair, never again for a cluster already shown or dismissed. */
+function dgId(x){ return x.kind + ':' + s(x.rec.id); }
+function dgBorn(x){ return PT.bornAt(x.rec) || ms(x.rec.createdAt) || 9e15; }
+function dgRank(a, b){ return ((a.kind === 'job' ? 0 : 1) - (b.kind === 'job' ? 0 : 1)) || (dgBorn(a) - dgBorn(b)) || (s(a.rec.id) < s(b.rec.id) ? -1 : 1); }
+function dgNot(a, b){ return arr(a.notDup).indexOf(s(b.id)) >= 0 || arr(b.notDup).indexOf(s(a.id)) >= 0; }
+function dupClusters(){
+  var pairs = dupPairs(), node = {}, par = {}, E = {}, out = [];
+  function root(k){ while (par[k] !== k) { par[k] = par[par[k]]; k = par[k]; } return k; }
+  pairs.forEach(function(p){
+    var a = dgId(p.keep), b = dgId(p.other);
+    if (!node[a]) { node[a] = p.keep; par[a] = a; } if (!node[b]) { node[b] = p.other; par[b] = b; }
+    E[a + '>' + b] = E[b + '>' + a] = 1;
+    var ra = root(a), rb = root(b); if (ra !== rb) par[rb] = ra;
+  });
+  function comps(list){
+    var by = {}, seen = {}, res = []; list.forEach(function(x){ by[dgId(x)] = x; });
+    list.forEach(function(x){
+      var k0 = dgId(x); if (seen[k0]) return; seen[k0] = 1; var c = [], st = [k0];
+      while (st.length) { var k = st.pop(); c.push(by[k]); Object.keys(by).forEach(function(j){ if (!seen[j] && E[k + '>' + j]) { seen[j] = 1; st.push(j); } }); }
+      res.push(c);
+    });
+    return res;
+  }
+  /* the keeper, then everyone reachable through the ones already in — never one said "not the same" as any of them; the rest
+     (e.g. another unit at that address) is grouped again on its own */
+  function split(list){
+    if (list.length < 2) return;
+    list = list.slice().sort(dgRank);
+    var keep = list[0], inC = {}, items = [], grew = true; inC[dgId(keep)] = 1;
+    while (grew) {
+      grew = false;
+      list.forEach(function(x){
+        var k = dgId(x); if (inC[k]) return;
+        if (!Object.keys(inC).some(function(c){ return E[c + '>' + k]; })) return;
+        if ([keep].concat(items).some(function(y){ return dgNot(x.rec, y.rec); })) return;
+        inC[k] = 1; items.push(x); grew = true;
+      });
+    }
+    if (items.length) out.push({ keep: keep, items: items.sort(function(a, b){ return dgBorn(a) - dgBorn(b); }), key: 'dupg:' + dgId(keep) });
+    comps(list.filter(function(x){ return !inC[dgId(x)]; })).forEach(split);
+  }
+  var G = {}; Object.keys(node).forEach(function(k){ var r = root(k); (G[r] = G[r] || []).push(node[k]); });
+  Object.keys(G).forEach(function(r){ split(G[r]); });
+  return out.sort(function(a, b){ return dgBorn(a.keep) - dgBorn(b.keep); });
+}
+function dgName(x){ return s(x.rec.client || x.rec.contactName || x.rec.name) || s(x.rec.id); }
+function dgLabel(x){ return title(x) + ' ' + (ymd(dgBorn(x)) || ''); }
+/* merge the ticked ones (ids) into the keeper, the earliest first; each one on its own (a failure never stops the others);
+   one already merged into the keeper counts as done (a second tap changes nothing) */
+function mergeCluster(c, ids){
+  var m = me(); if (!m.priv) return { ok: false, error: 'Only the office or an admin merges records.' };
+  if (!c || !c.keep) return { ok: false, error: 'Nothing to merge.' };
+  var want = {}; arr(ids).forEach(function(id){ want[s(id)] = 1; });
+  var K = c.keep, kid = s(K.rec.id), keeper = find(K.kind, kid) || K.rec, res = [];
+  if (gone(keeper)) return { ok: false, error: 'The record to keep is no longer open.' };
+  c.items.filter(function(x){ return want[s(x.rec.id)]; }).sort(function(a, b){ return dgBorn(a) - dgBorn(b); }).forEach(function(x){
+    var id = s(x.rec.id), r;
+    try {
+      var cur = find(x.kind, id);
+      if (!cur) r = { ok: false, error: 'not found' };
+      else if (s(cur.mergedInto) === kid) r = { ok: true, already: true };
+      else if (s(cur.mergedInto)) r = { ok: false, error: 'already merged into ' + s(cur.mergedIntoPO || cur.mergedInto) };
+      else if (cur.deleted === true) r = { ok: false, error: 'deleted' };
+      else r = merge(cur, x.kind, keeper, K.kind, { how: 'same job (one card, ' + c.items.length + ' with it)' });
+    } catch (e) { r = { ok: false, error: s(e && e.message) || 'could not merge' }; }
+    res.push({ id: id, kind: x.kind, label: dgLabel(x), ok: !!(r && r.ok), error: r && !r.ok ? s(r.error) : '' });
+  });
+  var bad = res.filter(function(z){ return !z.ok; });
+  return { ok: !bad.length, merged: res.length - bad.length, failed: bad, results: res, error: bad.map(function(z){ return z.label + ' — ' + z.error; }).join(' · ') };
+}
+/* "None are the same": every pair on the card remembered (on each record, the way "Not the same job" is) */
+function noneSame(c){
+  var m = me(); if (!m.priv) return { ok: false, error: 'Office / admins only.' };
+  var all = [c.keep].concat(c.items);
+  all.forEach(function(x){
+    var others = all.filter(function(y){ return y !== x; }).map(function(y){ return s(y.rec.id); });
+    save(x.kind, x.rec.id, function(q){ var nd = arr(q.notDup).slice(), n0 = nd.length; others.forEach(function(id){ if (nd.indexOf(id) < 0) nd.push(id); }); if (nd.length === n0) return false; q.notDup = nd; return q; }, { by: m.name, why: 'None are the same job' });
+  });
+  dgMarkSeen([c.key]);
+  return { ok: true };
+}
+/* the clusters this person was already told about (this computer) */
+function dgSeenKey(){ return 'gc_dupgroup_seen__' + low(me().name || 'me').replace(/[^a-z0-9]+/g, '_'); }
+function dgSeen(){ try { var o = JSON.parse(localStorage.getItem(dgSeenKey()) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
+function dgMarkSeen(keys){
+  try {
+    var o = dgSeen(), t = Date.now(), n = 0; arr(keys).forEach(function(k){ if (k && !o[k]) { o[k] = t; n++; } }); if (!n) return;
+    var ks = Object.keys(o); if (ks.length > 400) ks.sort(function(a, b){ return o[a] - o[b]; }).slice(0, ks.length - 400).forEach(function(k){ delete o[k]; });
+    localStorage.setItem(dgSeenKey(), JSON.stringify(o));
+  } catch (e) {}
+}
+var DGLINE = false, DGFAIL = {};
+function dgSummary(c){
+  var kinds = {}, names = [], by = {};
+  c.items.forEach(function(x){ kinds[x.kind] = (kinds[x.kind] || 0) + 1; var n = dgName(x); if (!by[n]) { by[n] = []; names.push(n); } by[n].push(ymd(dgBorn(x)) || '—'); });
+  return { what: ['job', 'lead'].filter(function(k){ return kinds[k]; }).map(function(k){ return kinds[k] + ' ' + k + (kinds[k] === 1 ? '' : 's'); }).join(' and '),
+    list: names.map(function(n){ return n + ' ' + by[n].join(', '); }).join('; ') };
+}
+function dgCard(c, i){
+  var sm = dgSummary(c), early = c.items.every(function(x){ return dgBorn(c.keep) <= dgBorn(x); }), ka = s(c.keep.rec.address || c.keep.rec.jobAddress);
+  return '<div class="gcls2-row" data-d="' + i + '" data-dg="' + esc(c.key) + '">Keep <b>' + esc(title(c.keep)) + '</b> <span class="gcls2-mut">(' + (early ? 'earliest' : 'the job') + ')</span> — merge ' + esc(sm.what) + ' into it: ' + esc(sm.list) +
+    '<div class="gcls2-mut">' + esc(ka) + (ka ? ' · ' : '') + 'made ' + esc(ymd(dgBorn(c.keep)) || '—') + ' by ' + esc(who(c.keep.rec) || '—') + '</div>' +
+    c.items.map(function(x, j){ var xa = s(x.rec.address || x.rec.jobAddress);
+      return '<div class="gcls2-it" data-dg-it="' + j + '"><label><input type="checkbox" data-dg-i="' + j + '" checked> <b>' + esc(title(x)) + '</b> <span class="gcls2-mut">' + esc(ymd(dgBorn(x)) || '—') + ' · ' + esc(who(x.rec) || '—') + (xa && xa !== ka ? ' · ' + esc(xa) : '') + '</span></label>' +
+        '<button type="button" class="gcls2-b sm" data-a="notsame" data-i="' + j + '">Not the same</button></div>'; }).join('') +
+    (DGFAIL[c.key] ? '<div data-dg-fail style="color:#b91c1c;font-weight:700;margin-top:4px">' + esc(DGFAIL[c.key]) + '</div>' : '') +
+    '<button type="button" class="gcls2-b go" data-a="merge">Merge selected</button><button type="button" class="gcls2-b" data-a="none">None are the same</button></div>';
+}
+/* a card that went away with a failure still on it (the others merged, the failed one is no longer a duplicate): said once */
+function dgOrphans(P){
+  var have = {}; P.forEach(function(c){ have[c.key] = 1; });
+  var h = Object.keys(DGFAIL).filter(function(k){ return !have[k]; }).map(function(k){ return '<div class="gcls2-row" data-dg-fail style="color:#b91c1c;font-weight:700">' + esc(DGFAIL[k]) + '</div>'; }).join('');
+  Object.keys(DGFAIL).forEach(function(k){ if (!have[k]) delete DGFAIL[k]; });
+  return h;
+}
 function mergedLately(){
   var cut = Date.now() - 30 * 864e5;
   return projects().map(function(j){ return { kind: 'job', rec: j }; }).concat(leadsNow().map(function(l){ return { kind: 'lead', rec: l }; }))
@@ -301326,27 +301607,26 @@ function css(){
     '.gcls2-b{padding:7px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-weight:700;cursor:pointer;min-height:36px;margin:6px 6px 0 0}.gcls2-b.go{background:#0f766e;border-color:#0f766e;color:#fff}' +
     '.gcls2-x{float:right;border:none;background:#e2e8f0;border-radius:8px;padding:8px 12px;font-weight:800;cursor:pointer;min-height:36px}' +
     '#gc-ls2-bar{position:fixed;left:12px;bottom:70px;z-index:100200;background:#fff;color:#0f172a;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,.15);padding:6px 10px;font:13px Arial,sans-serif;display:flex;gap:8px;align-items:center;max-width:calc(100vw - 24px);flex-wrap:wrap}' +
-    '#gc-ls2-bar button{border:1px solid #cbd5e1;background:#fff;border-radius:7px;padding:5px 10px;font-weight:700;cursor:pointer;min-height:32px}';
+    '#gc-ls2-bar button{border:1px solid #cbd5e1;background:#fff;border-radius:7px;padding:5px 10px;font-weight:700;cursor:pointer;min-height:32px}' +
+    '.gcls2-it{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px solid #f1f5f9;margin-top:6px;padding-top:4px}.gcls2-it label{cursor:pointer;flex:1 1 220px;min-width:0}' +
+    '.gcls2-it input{width:18px;height:18px;vertical-align:middle}.gcls2-b.sm{min-height:32px;padding:5px 10px;margin:0}';   /* patch DUPGROUP */
   D.head.appendChild(st);
 }
 function rowName(x){ return '<b>' + esc(x.name || x.id) + '</b>' + (x.po ? ' <span class="gcls2-mut">PO ' + esc(x.po) + '</span>' : '') + ' <span class="gcls2-mut">· ' + esc(x.kind) + (x.pm ? ' · PM ' + esc(x.pm) : '') + '</span>'; }
 function openPanel(){
   var m = me(); if (!m.priv) return null;
-  css(); var old = D.getElementById('gc-ls2-panel'); if (old) old.remove();
+  css(); var old = D.getElementById('gc-ls2-panel'); if (old) old.remove(); DGFAIL = {};   /* patch DUPGROUP */
   var p = D.createElement('aside'); p.id = 'gc-ls2-panel'; p.setAttribute('aria-label', 'Lead source to confirm');
   var C = [], P = [], ML = [];
   function paint(){
-    C = confirmItems(); P = dupPairs(); ML = me().admin ? mergedLately() : [];
+    C = confirmItems(); P = dupClusters(); ML = me().admin ? mergedLately() : []; dgMarkSeen(P.map(function(c){ return c.key; }));   /* patch DUPGROUP: one card per cluster; shown = seen */
     p.innerHTML = '<button type="button" class="gcls2-x" data-a="close" aria-label="Close">✕</button><h2>🏷 Lead source to confirm</h2>' +
       '<div class="gcls2-mut">Active jobs and leads this month run by a PM where we do not know — or the records disagree — whose lead it is. Each tap is saved on the job with your name (🕘 Assignment history) and logged.' + (m.admin ? '' : ' “Own lead” still waits for an Admin / Owner to confirm; “GrayCo lead” is final.') + '</div>' +
       '<h3 data-h="confirm">🏷 Lead source to confirm (' + C.length + ')</h3>' + (C.map(function(x, i){
         return '<div class="gcls2-row" data-c="' + i + '">' + rowName(x) + '<div class="gcls2-mut">Now: ' + esc(x.stored === 'self' ? 'own lead' : x.stored === 'company' ? 'GrayCo lead' : 'nothing set') + ' · ' + esc(x.what) + '</div>' + (x.why ? '<div class="gcls2-mut">' + esc(x.why) + '</div>' : '') +
           '<button type="button" class="gcls2-b go" data-a="company">🏢 GrayCo lead</button><button type="button" class="gcls2-b" data-a="self">👤 ' + esc(x.pm) + '’s own lead</button></div>';
       }).join('') || '<div class="gcls2-mut">None.</div>') +
-      '<h3 data-h="dups">🔗 Possible duplicates (' + P.length + ')</h3>' + (P.map(function(x, i){
-        return '<div class="gcls2-row" data-d="' + i + '">Keep <b>' + esc(title(x.keep)) + '</b> <span class="gcls2-mut">(' + esc(who(x.keep.rec) || '—') + ', ' + esc(ymd(x.keep.rec.createdAt || x.keep.rec.created)) + ', earliest)</span><br>and add <b>' + esc(title(x.other)) + '</b> <span class="gcls2-mut">(' + esc(who(x.other.rec) || '—') + ', ' + esc(ymd(x.other.rec.createdAt || x.other.rec.created)) + ')</span> to it' +
-          '<div class="gcls2-mut">' + esc(s(x.keep.rec.address)) + ' · ' + esc(s(x.other.rec.address)) + '</div><button type="button" class="gcls2-b go" data-a="merge">Merge</button><button type="button" class="gcls2-b" data-a="notdup">Not the same job</button></div>';
-      }).join('') || '<div class="gcls2-mut">None.</div>') +
+      '<h3 data-h="dups">🔗 Possible duplicates (' + P.length + ')</h3>' + dgOrphans(P) + (P.map(dgCard).join('') || '<div class="gcls2-mut">None.</div>') +   /* patch DUPGROUP */
       (m.admin ? '<h3 data-h="merged">Merged in the last 30 days (' + ML.length + ')</h3>' + (ML.map(function(x, i){ return '<div class="gcls2-row" data-u="' + i + '">' + esc(title(x)) + ' → ' + esc(s(x.rec.mergedIntoPO || x.rec.mergedInto || x.rec.linkedByMerge)) + ' <span class="gcls2-mut">' + esc(s(x.rec.mergedBy)) + '</span><br><button type="button" class="gcls2-b" data-a="undo">Undo</button></div>'; }).join('') || '<div class="gcls2-mut">None.</div>') : '');
   }
   p.addEventListener('click', function(ev){
@@ -301354,7 +301634,14 @@ function openPanel(){
     var a = b.getAttribute('data-a'); if (a === 'close') { p.remove(); return; }
     var row = b.closest('.gcls2-row'); if (!row) return; var r = null;
     if (row.hasAttribute('data-c')) { var x = C[+row.getAttribute('data-c')]; if (x) r = choose(x.kind, x.id, a === 'self' ? 'self' : 'company'); }
-    else if (row.hasAttribute('data-d')) { var y = P[+row.getAttribute('data-d')]; if (y) r = a === 'merge' ? merge(y.other.rec, y.other.kind, y.keep.rec, y.keep.kind, { how: 'same job (one tap)' }) : notDup(y.keep.kind, y.keep.rec.id, y.other.kind, y.other.rec.id); }
+    else if (row.hasAttribute('data-d')) { var y = P[+row.getAttribute('data-d')]; if (y) {   /* patch DUPGROUP: the cluster's card */
+      if (a === 'merge') {
+        var ids = Array.prototype.map.call(row.querySelectorAll('input[data-dg-i]:checked'), function(cb){ var it = y.items[+cb.getAttribute('data-dg-i')]; return it ? s(it.rec.id) : ''; }).filter(Boolean);
+        if (!ids.length) r = { ok: false, error: 'Tick at least one to merge.' };
+        else { var mr = mergeCluster(y, ids); if (mr.results) { if (mr.failed.length) DGFAIL[y.key] = (mr.merged ? mr.merged + ' merged · ' : '') + 'not merged: ' + mr.error; else delete DGFAIL[y.key]; r = { ok: true }; } else r = mr; }
+      } else if (a === 'notsame') { var it2 = y.items[+b.getAttribute('data-i')]; if (it2) r = notDup(y.keep.kind, y.keep.rec.id, it2.kind, it2.rec.id); }
+      else if (a === 'none') r = noneSame(y);
+    } }
     else if (row.hasAttribute('data-u')) { var z = ML[+row.getAttribute('data-u')]; if (z) r = unmerge(z.kind, z.rec.id); }
     if (r && !r.ok) { row.insertAdjacentHTML('beforeend', '<div style="color:#b91c1c;font-weight:700;margin-top:4px">' + esc(r.error) + '</div>'); return; }
     ST.call(W, function(){ paint(); bar(); }, 80);
@@ -301362,15 +301649,18 @@ function openPanel(){
   paint(); D.body.appendChild(p); return p;
 }
 var LATER = false;
-function counts(){ return { confirm: confirmItems().length, dups: dupPairs().length }; }
+function counts(){ var cl = dupClusters(); return { confirm: confirmItems().length, dups: cl.length, dupKeys: cl.map(function(c){ return c.key; }) }; }   /* patch DUPGROUP: clusters, not pairs */
 function bar(){
   try {
     var m = me(), el = D.getElementById('gc-ls2-bar');
     if (!m.priv || LATER || D.hidden) { if (el) el.remove(); return; }
     var ph = false; try { ph = D.documentElement.classList.contains('gc-fs-ph') || (W.matchMedia && W.matchMedia('(max-width: 760px)').matches); } catch (e) {}
     if (ph) { if (el) el.remove(); return; }   /* PHONECLEAN: not on a phone (owner 12/7) */
-    var c = counts(); if (!c.confirm && !c.dups) { if (el) el.remove(); return; }
-    var txt = [c.confirm ? '🏷 ' + c.confirm + ' lead source' + (c.confirm === 1 ? '' : 's') + ' to confirm' : '', c.dups ? '🔗 ' + c.dups + ' possible duplicate' + (c.dups === 1 ? '' : 's') : ''].filter(Boolean).join(' · ');
+    var c = counts(), sn = dgSeen(), fresh = c.dupKeys.filter(function(k){ return !sn[k]; });   /* patch DUPGROUP: duplicates only when a cluster is new to this person */
+    if (fresh.length) { DGLINE = true; dgMarkSeen(fresh); }
+    var showDup = DGLINE && c.dups ? c.dups : 0;
+    if (!c.confirm && !showDup) { if (el) el.remove(); return; }
+    var txt = [c.confirm ? '🏷 ' + c.confirm + ' lead source' + (c.confirm === 1 ? '' : 's') + ' to confirm' : '', showDup ? '🔗 ' + showDup + ' possible duplicate' + (showDup === 1 ? '' : 's') : ''].filter(Boolean).join(' · ');
     if (el && el.__t === txt) return;
     css(); if (!el) { el = D.createElement('div'); el.id = 'gc-ls2-bar'; el.setAttribute('role', 'status'); D.body.appendChild(el);
       el.addEventListener('click', function(ev){ var b = ev.target && ev.target.closest && ev.target.closest('[data-a]'); if (!b) return; if (b.getAttribute('data-a') === 'open') openPanel(); else { LATER = true; el.remove(); } }); }
@@ -301382,7 +301672,7 @@ W._gcAdmExtraWarnings.push(function(){
   if (!me().admin) return [];
   var c = counts(), out = [];
   if (c.confirm) out.push({ id: 'leadsrc2-confirm', level: 'amber', key: 'leadsrc2', title: '🏷 Lead sources to confirm (' + c.confirm + ')', text: 'Active jobs / leads this month run by a PM where the lead source is unknown or disputed.', fixes: [{ label: 'Open', run: openPanel }] });
-  if (c.dups) out.push({ id: 'leadsrc2-dups', level: 'amber', key: 'leadsrc2', title: '🔗 Possible duplicates (' + c.dups + ')', text: 'The same job in the CRM twice (same house and street, same name or contact). Merge keeps the earliest.', fixes: [{ label: 'Open', run: openPanel }] });
+  if (c.dups) out.push({ id: 'leadsrc2-dups', level: 'amber', key: 'leadsrc2', title: '🔗 Possible duplicates (' + c.dups + ')', text: 'The same job in the CRM more than once (same house and street, same name or contact) — one card per house. Merge keeps the job, else the earliest.', items: c.dupKeys, fixes: [{ label: 'Open', run: openPanel }] });   /* patch DUPGROUP: the ✕ content is the clusters */
   return out;
 });
 SI.call(W, bar, 15000);   /* the page's own lists only — nothing here reaches the cloud */
@@ -301390,7 +301680,7 @@ SI.call(W, scanFresh, 5000);   /* the same: the page's lists; a save happens onl
 ST.call(W, bar, 6000);
 
 W._gcLeadSrc2 = { atCreate: atCreate, handOut: handOut, matchesFor: matchesFor, merge: merge, mergePair: mergePair, unmerge: unmerge, onNew: onNew, confirmItems: confirmItems, choose: choose,
-  dupPairs: dupPairs, scanFresh: scanFresh, notDup: notDup, mergedLately: mergedLately, tagOf: tagOf, tagHtml: tagHtml, paintDrawer: paintDrawer, open: openPanel, bar: bar, counts: counts, archivedLeads: archivedLeads, me: me };
+  dupPairs: dupPairs, dupClusters: dupClusters, mergeCluster: mergeCluster, noneSame: noneSame, dupSeen: dgSeen, scanFresh: scanFresh, notDup: notDup, mergedLately: mergedLately, tagOf: tagOf, tagHtml: tagHtml, paintDrawer: paintDrawer, open: openPanel, bar: bar, counts: counts, archivedLeads: archivedLeads, me: me };
 try { console.log('[GC] 🏷 Lead source when it is made · same job never twice · 🏷 Lead source to confirm (patch LEADSRC2) — _gcLeadSrc2'); } catch (e) {}
 })();
 </script>
