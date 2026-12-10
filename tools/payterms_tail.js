@@ -1,0 +1,330 @@
+/* __GC_PATCH_PAYTERMS__ — patch PAYTERMS (owner 12/9): the payment schedule on every proposal flows to the job, its invoices, the portal and
+   the cash forecast. "Proposal template all require 100 deposit / 50/50 as default pay. PMs can change the proposals for that and that should
+   transfer to the CRM in other places and how we invoice etc." · residential: $100 deposit at signing, 50% at an agreed halfway mark, 50% at
+   final · commercial: 10% deposit at signing, 40% at 50% complete, 40% at substantial completion (before the punch list), the final 10% due
+   Net 30 after completion.
+   • The math: window._gcPayTermsCore (netlify/functions/_lib/payterms.js — the portal's server uses the same file).
+   • 📐 Estimate Builder (📋 Terms on this proposal) and the phone's ⚡ Quick estimate: the schedule prefilled from the template, editable (add /
+     remove rows, % or $, milestone names, the deposit), the $ of each row shown; Save is blocked until it adds up to 100% of the contract.
+   • The job (made from the estimate): the rows are its billing milestones. Once the job is won (a contract, out of the pipeline), the deposit
+     invoice is made as a DRAFT (✅ Approvals / Send as always — the owner's 🤖 auto-draw switch and ⏸ data-entry mode respected). Staff
+     "✓ Mark reached" a milestone → its invoice draft. A change order moves the REMAINING rows proportionally (shown on the card); invoices
+     already made never change. A contract with pay applications (G702) or retainage wins: the proposal's schedule is shown for reference only.
+   • Nothing is sent to a customer by this patch. */
+(function(){
+'use strict';
+if (window.__GC_PATCH_PAYTERMS__) return; window.__GC_PATCH_PAYTERMS__ = true;
+var W = window, D = document, K = W._gcPayTermsCore;
+if (!K) return;
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout;
+function later(f, ms){ return ST.call(W, f, ms || 0); }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x != null; }) : []; }
+function num(v){ var n = parseFloat(s(v).replace(/[$,\s%]/g, '')); return isFinite(n) ? n : 0; }
+function r2(v){ return Math.round((+v || 0) * 100) / 100; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function money(n){ return K.money(n); }
+function warn(e){ try { console.warn('[GC PAYTERMS]', e && e.message || e); } catch (x) {} }
+function C(){ return W._crm || {}; }
+function P(){ return W._gcPropTerms || null; }
+function nowIso(){ return new Date().toISOString(); }
+function ymd(d){ return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function clone(o){ try { return JSON.parse(JSON.stringify(o)); } catch (e) { return null; } }
+function proj(pid){ pid = s(pid); return pid ? arr(C().projects).filter(function(p){ return p && s(p.id) === pid; })[0] || null : null; }
+function paused(){ try { var st = W._gcPause && W._gcPause.state ? W._gcPause.state() : null; return !!(st && (st.paused || (st.flag && st.flag.on))); } catch (e) { return false; } }
+function meEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
+function meUser(){ var m = meEmail(); return m ? arr(C().users).filter(function(x){ return x && low(x.email) === m; })[0] || null : null; }
+function myName(){ var u = meUser(); return u ? s(u.name) : meEmail(); }
+function isAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+/* who may change a schedule / mark a milestone: by role, never by name */
+function canEdit(){ if (isAdmin()) return true; var r = ''; try { r = W._gcEstTpl && W._gcEstTpl.roleOf ? W._gcEstTpl.roleOf(meUser() || {}) : ''; } catch (e) {} return ['owner', 'admin', 'estimator', 'office', 'pm'].indexOf(r) >= 0; }
+
+/* ── the rows ── */
+var MS = { signing: 'signing', mark: 'mark', final: 'finished', punch: 'punch' };
+function tplRec(key){ try { var T = W._gcEstTpl; return key && T && T.get ? T.get(key) : null; } catch (e) { return null; } }
+/* the template's default: an admin-saved template may carry its own paySched; otherwise the job type's default (owner 12/9) */
+function defaultRows(key, tplKey){
+  var fam = K.familyOf(key); if (!fam) return null;
+  var t = tplRec(tplKey); if (t && Array.isArray(t.paySched) && t.paySched.length && K.familyOf(t.paySchedKey || key) === fam) return K.clean(t.paySched);
+  var dep = 100; try { dep = P() && P().drawCfg ? P().drawCfg().deposit : 100; } catch (e) {}
+  return K.defaults(fam, dep);
+}
+function invsOf(pid){ var dead = []; try { dead = W._gcInvTombstones ? W._gcInvTombstones() : []; } catch (e) {} return arr(C().invoices).filter(function(iv){ return iv && s(iv.pid) === s(pid) && low(iv.type) === 'client' && dead.indexOf(iv.id) < 0 && !iv.deleted && !/void|cancel|deleted/i.test(s(iv.status)); }); }
+function invoicedMap(pid){
+  var o = {}; invsOf(pid).forEach(function(iv){ var ids = arr(iv.drawIds); if (!ids.length) return; var dl = arr(iv.drawLines);
+    ids.forEach(function(id){ var l = dl.filter(function(x){ return x && x.id === id; })[0]; o[id] = r2((o[id] || 0) + (l ? num(l.amt) : ids.length === 1 ? num(iv.amt) : 0)); }); });
+  return o;
+}
+function invOfDraw(pid, id){ return invsOf(pid).filter(function(iv){ return arr(iv.drawIds).indexOf(id) >= 0; })[0] || null; }
+/* change orders: approved, not billed on their own change-order invoice → the remaining payments carry them */
+function coNet(p){
+  if (!p || !p.id) return 0;
+  var ap = 0; try { ap = W._gcApprovedCOs ? num(W._gcApprovedCOs(p.id)) : 0; } catch (e) { ap = 0; }
+  if (!W._gcApprovedCOs) arr(C().changeOrders).forEach(function(c){ if (c && s(c.pid) === s(p.id) && c.deleted !== true && low(c.status) === 'approved') ap += num(c.amt != null ? c.amt : c.amount); });
+  var billed = invsOf(p.id).filter(function(iv){ return s(iv.drawType) === 'change_order'; }).reduce(function(a, iv){ return a + num(iv.amt); }, 0);
+  return r2(ap - billed);
+}
+function contractWins(p){
+  if (!p) return false;
+  if (arr(p.payApps).some(function(a){ return a && !a.removed; }) || arr(p.sov).length) return 'pay applications (G702 / schedule of values)';
+  if ((p.retainagePct != null && s(p.retainagePct) !== '' && num(p.retainagePct) > 0) || (p.retainage != null && s(p.retainage) !== '' && num(p.retainage) > 0)) return 'retainage';
+  if (/pay ?app|g70[23]|aia/i.test(s(p.billingMethod || p.billing))) return 'pay applications';
+  return false;
+}
+/* the draws of a schedule (propterms' drawsOf calls this for the row plans) — a job's remaining rows follow its change orders */
+function draws(rows, total, p){
+  var c = K.calc(rows, total), L = c.rows, adj = null;
+  if (p && p.id && proj(p.id)) { var co = coNet(p); if (Math.abs(co) > 0.004) { adj = K.adjust(c, invoicedMap(p.id), r2(c.total + co)); L = adj.rows; } }
+  return L.map(function(r){ var d = { id: r.id, amount: r.amount, ms: MS[r.when] || 'mark', label: K.rowText(r, false), row: true, name: r.name, when: r.when, type: r.type, v: r.v, base: r.base, less: r.less, into: r.into, credit: !!r.credit, net: r.net || 0, dep: !!r.dep };
+    if (r.type === 'pct') d.pct = r.v; if (r.atPct) d.atPct = r.atPct; if (r.was != null) d.was = r.was; if (adj && adj.moved) d.coMoved = true; return d; });
+}
+function line(d){ return K.rowText(d, d.amount != null); }
+function short(d){ return K.rowText(d, false); }
+
+/* ── the editor (builder panel, quick form, job card) ── */
+var HOSTS = {};
+function host(name, h){ if (h) HOSTS[name] = h; return HOSTS[name] || (/^job:/.test(name) ? jobHost(name.slice(4)) : null); }
+function css(){
+  if (D.getElementById('gcps-css')) return;
+  var x = D.createElement('style'); x.id = 'gcps-css';
+  x.textContent = '.gcps{box-sizing:border-box;max-width:100%;margin:8px 0;padding:8px 10px;border:1px solid #e5e7eb;border-radius:10px;background:#fafaf9;color:#111827;font:13px Inter,-apple-system,Arial,sans-serif}' +
+    '.gcps *{box-sizing:border-box}.gcps .gh{font-weight:800;font-size:13.5px;margin:0 0 4px}.gcps .gm{font-size:11.5px;color:#57534e}' +
+    '.gcps .psr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;padding:7px 0;border-top:1px solid #e7e5e4}' +
+    '.gcps .psr .psf{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}.gcps .psr .psf>*{min-width:0}' +
+    '.gcps input[type=text],.gcps input[inputmode],.gcps select{height:40px!important;min-height:40px!important;margin:0!important;border:1px solid #d1d5db!important;border-radius:8px!important;padding:6px 8px!important;font:14px/1.2 Inter,Arial,sans-serif!important;color:#111827!important;background:#fff!important;max-width:100%!important;box-shadow:none!important}' +
+    '.gcps input[data-ps-f=name]{flex:1 1 100%!important;width:100%!important}.gcps input[data-ps-f=v]{width:84px!important;flex:0 0 84px!important}.gcps select[data-ps-f=type]{width:62px!important;flex:0 0 62px!important}.gcps select[data-ps-f=when]{flex:1 1 150px!important;width:auto!important;min-width:0!important}' +
+    '.gcps input[type=checkbox]{-webkit-appearance:checkbox!important;appearance:auto!important;width:18px!important;height:18px!important;min-height:0!important;padding:0!important;margin:0!important;flex:0 0 18px!important;accent-color:#b45309}' +
+    '.gcps .psamt{font-weight:800;white-space:nowrap;text-align:right}.gcps .psck{display:flex!important;gap:6px;align-items:center;font-size:12px;color:#44403c;margin:0!important;font-weight:500!important;flex:1 1 100%}.gcps .psck input{width:18px!important;min-height:18px!important;flex:0 0 18px}' +
+    '.gcps .bt{min-height:44px;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:#111827;font:700 12.5px Inter,Arial,sans-serif;padding:4px 10px;cursor:pointer}.gcps .psx{min-width:44px}' +
+    '.gcps .psacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.gcps .pssum{margin-top:6px;padding:6px 8px;border-radius:8px;font-weight:700;font-size:12.5px}.gcps .pssum.ok{background:#f0fdf4;color:#166534;border:1px solid #bbf7d0}.gcps .pssum.bad{background:#fef2f2;color:#991b1b;border:1px solid #fecaca}' +
+    '.gcps .pstx{margin-top:6px;font-size:12px;color:#44403c;overflow-wrap:anywhere}.gcps .lock{font-size:12px;color:#57534e}';
+  (D.head || D.documentElement).appendChild(x);
+}
+function opt(v, t, cur){ return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(t) + '</option>'; }
+function sumHtml(c){ return c.ok ? (c.total > 0 ? '✓ Adds up to 100% of ' + money(c.total) : '✓ Adds up to 100%') : '⚠ ' + c.why; }
+/* plan: { key, rows, total, label } · locked: { id: true } (rows already invoiced on a job) */
+function editorHtml(name, plan, locked){
+  css(); locked = locked || {};
+  var rows = K.clean(plan && plan.rows), c = K.calc(rows, plan && plan.total), def = defaultRows(plan && plan.key, plan && plan.tplKey);
+  var h = '<div class="gcps" data-ps-host="' + esc(name) + '" data-ps-key="' + esc(plan && plan.key) + '"><div class="gh">💵 Payment schedule</div>' +
+    '<div class="gm">' + (def && K.same(rows, def) ? 'The template’s default — change it for this proposal if you agreed something else.' : 'Changed for this proposal.') + ' Amounts come from the contract total.</div>';
+  c.rows.forEach(function(r, i){
+    var lk = !!locked[r.id];
+    h += '<div class="psr" data-ps-row="' + i + '"><div class="psf">' + (lk ? '<span class="lock">🔒 ' + esc(K.rowText(r, false)) + ' — invoiced, not changed here</span>' :
+      '<input type="text" data-ps-f="name" data-i="' + i + '" aria-label="Milestone ' + (i + 1) + '" placeholder="milestone, e.g. drywall hung" value="' + esc(r.name) + '">' +
+      '<select data-ps-f="when" data-i="' + i + '" aria-label="When payment ' + (i + 1) + ' is due">' + Object.keys(K.WHEN).map(function(k){ return opt(k, K.WHEN[k], r.when); }).join('') + '</select>' +
+      '<input data-ps-f="v" data-i="' + i + '" inputmode="decimal" aria-label="Amount of payment ' + (i + 1) + '" value="' + esc(r.v) + '">' +
+      '<select data-ps-f="type" data-i="' + i + '" aria-label="Percent or dollars">' + opt('pct', '%', r.type) + opt('amt', '$', r.type) + '</select>' +
+      (r.type === 'amt' && r.when === 'signing' ? '<label class="psck"><input type="checkbox" data-ps-f="credit" data-i="' + i + '"' + (r.credit ? ' checked' : '') + '> deposit — credited toward the next % payment</label>' : '') +
+      (r.net ? '<span class="gm">due Net ' + r.net + ' after it</span>' : '')) +
+      '</div><div style="display:flex;gap:6px;align-items:center"><span class="psamt" data-ps-amt="' + i + '">' + (c.total > 0 ? money(r.amount) : '') + '</span>' + (lk ? '' : '<button type="button" class="bt psx" data-ps-a="del" data-i="' + i + '" aria-label="Remove payment ' + (i + 1) + '">✕</button>') + '</div></div>';
+  });
+  h += '<div class="psacts"><button type="button" class="bt" data-ps-a="add">＋ Add payment</button>' + (def ? '<button type="button" class="bt" data-ps-a="reset">↺ Template default</button>' : '') + '</div>' +
+    '<div class="pssum ' + (c.ok ? 'ok' : 'bad') + '" data-ps-sum role="status">' + esc(sumHtml(c)) + '</div>' +
+    '<div class="pstx" data-ps-text>Prints: ' + esc(K.text(c)) + '</div></div>';
+  return h;
+}
+function hostEl(t){ return t && t.closest ? t.closest('[data-ps-host]') : null; }
+function refresh(el, H){
+  var p = H.plan(), c = K.calc(p.rows, p.total);
+  c.rows.forEach(function(r, i){ var a = el.querySelector('[data-ps-amt="' + i + '"]'); if (a) a.textContent = c.total > 0 ? money(r.amount) : ''; });
+  var sm = el.querySelector('[data-ps-sum]'); if (sm) { sm.className = 'pssum ' + (c.ok ? 'ok' : 'bad'); sm.textContent = sumHtml(c); }
+  var tx = el.querySelector('[data-ps-text]'); if (tx) tx.textContent = 'Prints: ' + K.text(c);
+}
+function editRow(H, i, f, v){
+  var rows = K.clean(H.plan().rows), r = rows[i]; if (!r) return rows;
+  if (f === 'name') r.name = s(v).slice(0, 120);
+  else if (f === 'v') r.v = r2(Math.max(0, num(v)));
+  else if (f === 'type') { r.type = v === 'amt' ? 'amt' : 'pct'; if (r.type === 'pct') delete r.credit; }
+  else if (f === 'when') { r.when = K.WHEN[v] ? v : 'mark'; if (r.when !== 'signing') delete r.credit; }
+  else if (f === 'credit') { if (v) r.credit = true; else delete r.credit; }
+  return rows;
+}
+D.addEventListener('input', function(ev){
+  var t = ev.target, el = hostEl(t); if (!el || !t.hasAttribute('data-ps-f')) return;
+  var f = t.getAttribute('data-ps-f'); if (f !== 'name' && f !== 'v') return;
+  var H = host(el.getAttribute('data-ps-host')); if (!H) return;
+  H.set(editRow(H, +t.getAttribute('data-i'), f, t.value), true); refresh(el, H);
+}, true);
+D.addEventListener('change', function(ev){
+  var t = ev.target, el = hostEl(t); if (!el || !t.hasAttribute('data-ps-f')) return;
+  ev.stopPropagation();
+  var H = host(el.getAttribute('data-ps-host')); if (!H) return;
+  var f = t.getAttribute('data-ps-f');
+  H.set(editRow(H, +t.getAttribute('data-i'), f, f === 'credit' ? t.checked : t.value), f === 'name' || f === 'v');
+  if (f === 'name' || f === 'v') refresh(el, H); else H.repaint();
+}, true);
+D.addEventListener('click', function(ev){
+  var b = ev.target && ev.target.closest ? ev.target.closest('[data-ps-a]') : null, el = hostEl(b); if (!b || !el) return;
+  ev.preventDefault(); ev.stopPropagation();
+  var H = host(el.getAttribute('data-ps-host')); if (!H) return;
+  var a = b.getAttribute('data-ps-a'), p = H.plan(), rows = K.clean(p.rows);
+  if (a === 'add') { var lastFinal = rows.length && /final|punch/.test(rows[rows.length - 1].when) ? rows.length - 1 : rows.length; rows.splice(lastFinal, 0, { id: '', name: '', when: 'mark', type: 'pct', v: 0 }); rows = K.clean(rows); }
+  else if (a === 'del') rows.splice(+b.getAttribute('data-i'), 1);
+  else if (a === 'reset') rows = defaultRows(p.key, p.tplKey) || rows;
+  else return;
+  H.set(rows, false); H.repaint();
+}, true);
+
+/* the builder's host (📋 Terms on this proposal) */
+host('builder', {
+  plan: function(){ var X = P(), e = X.builderEst(), st = X.state(e); return { key: st.plan.key, rows: st.plan.rows, total: st.plan.total, tplKey: st.key }; },
+  set: function(rows){ var X = P(), st = X.slotState(); if (!st) return; var k = X.state(X.builderEst()).plan.key; st.draw = { key: k, rows: K.clean(rows), _fe: true, by: 'person', at: nowIso() }; },
+  repaint: function(){ var b = D.getElementById('ej-pt'); if (b) b.__h = ''; try { P().paint(); } catch (e) { warn(e); } }
+});
+/* Save in the builder: blocked (inline) until the schedule adds up */
+function builderBlock(){
+  try {
+    var X = P(); if (!X || !X.slotState || !X.slotState()) return false;
+    var pl = X.state(X.builderEst()).plan; if (!pl.rows) return false;
+    var c = K.calc(pl.rows, pl.total); if (c.ok) return false;
+    var b = D.getElementById('ej-pt'); if (b) { b.__h = ''; X.paint(); var sm = b.querySelector('[data-ps-sum]'); if (sm) { sm.textContent = '⚠ Not saved — ' + c.why; try { sm.scrollIntoView({ block: 'center' }); } catch (e) {} } }
+    try { if (typeof W.toast === 'function') W.toast('⚠ Not saved — the payment schedule must add up to 100% of the contract.', '#b42318'); } catch (e) {}
+    return true;
+  } catch (e) { warn(e); return false; }
+}
+
+/* ── the job: billing milestones ── */
+function baseOf(p){ return num(p.contract) || num(p.contractAmt) || num(p.bidAmount) || num(p.drawPlan && p.drawPlan.total); }
+function setProj(pid, fn){
+  var f = function(l){ return (Array.isArray(l) ? l : []).map(function(p){ return p && s(p.id) === s(pid) ? fn(Object.assign({}, p)) : p; }); };
+  var L = f(arr(C().projects));
+  if (typeof W._setProjects === 'function') W._setProjects(f);
+  try { if (W._gcApplySync) W._gcApplySync('projects', L); } catch (e) {}
+  try { if (W._crm) W._crm.projects = L; } catch (e) {}
+}
+function jobDraws(p){ try { return p && p.drawPlan && P() ? arr(P().drawsOf(p.drawPlan.key, baseOf(p), p)) : []; } catch (e) { warn(e); return []; } }
+function won(p){ var pipe = false; try { pipe = W._gcIsPipelineJob ? !!W._gcIsPipelineJob(p) : /estimat|bid|lead|pipeline|negotiat/i.test(s(p.status)); } catch (e) {} return !pipe && (num(p.contract) > 0 || !!p.contractSignedAt) && !/cancel|lost|dead/i.test(s(p.status)); }
+function oldJob(p){ try { if (W._gcInvLink && W._gcInvLink.isPastJob && W._gcInvLink.isPastJob(p)) return true; } catch (e) {} return !!(p.importedHistory || p.dataEntry || s(p.createdVia) === 'invoice-entry'); }
+/* the deposit draft: once, when a job made from a proposal with a schedule is won (never sent — ✅ Approvals; held by ⏸ / the 🤖 switch) */
+function scanDeposits(){
+  if (paused() || !P() || !P().makeDrawInvoice) return 0;
+  var n = 0;
+  arr(C().projects).forEach(function(p){
+    if (!p || !p.drawPlan || !Array.isArray(p.drawPlan.rows) || p.drawMode !== 'plan' || p.drawPlan.depAt || !won(p) || oldJob(p) || contractWins(p) || !(baseOf(p) > 0)) return;
+    var first = jobDraws(p).filter(function(d){ return d.ms === 'signing' && d.amount > 0; }); if (!first.length) return;
+    if (first.every(function(d){ return invOfDraw(p.id, d.id); })) { setProj(p.id, function(x){ x.drawPlan = Object.assign({}, x.drawPlan, { depAt: nowIso(), depBy: 'already invoiced' }); return x; }); return; }
+    var iv = P().makeDrawInvoice(Object.assign({}, p, { pct: num(p.pct) }), num(p.pct), 'signing');
+    if (iv) { n++; setProj(p.id, function(x){ x.drawPlan = Object.assign({}, x.drawPlan, { depAt: nowIso(), depInv: iv.id }); return x; }); }
+  });
+  return n;
+}
+/* staff: a milestone reached → its invoice draft (one draft; ✅ Approvals / Send as always) */
+function markReached(pid, id){
+  var p = proj(pid); if (!p || !p.drawPlan) return { ok: false, why: 'No payment schedule on this job.' };
+  if (!canEdit()) return { ok: false, why: 'Only a PM, the office, an estimator or an admin can mark a payment milestone.' };
+  var cw = contractWins(p); if (cw) return { ok: false, why: 'This job is billed by its contract (' + cw + ') — use its pay application.' };
+  var d = jobDraws(p).filter(function(x){ return x.id === id; })[0]; if (!d) return { ok: false, why: 'Not on the schedule.' };
+  if (invOfDraw(pid, id)) return { ok: false, why: 'Already invoiced.' };
+  setProj(pid, function(x){ var rc = Object.assign({}, x.drawPlan.reached || {}); rc[id] = { at: nowIso(), by: myName() }; x.drawPlan = Object.assign({}, x.drawPlan, { reached: rc }); return x; });
+  if (d.when === 'final' || d.when === 'punch') setProj(pid, function(x){ if (!s(x.completedAt) && !s(x.completionDate)) { x.completionDate = ymd(new Date()); x.completionDateBy = 'payment milestone'; } return x; });
+  var q = proj(pid), iv = P().makeDrawInvoice(Object.assign({}, q, { pct: num(q.pct) }), num(q.pct), 'milestone');
+  if (!iv) { var pd = P().pastDue && P().pastDue(q); return { ok: true, inv: null, why: pd ? 'Marked reached. Its invoice waits: an earlier draw is past due (⛔ stop work rule).' : 'Marked reached.' }; }
+  return { ok: true, inv: iv, why: 'Marked reached — invoice draft ' + money(iv.amt) + ' made; it waits on ✅ Approvals (nothing is sent until someone sends it).' };
+}
+/* staff: change the remaining (not invoiced) rows of a job — the old rows are archived on the job (never purged) */
+var JOBEDIT = {};
+function jobHost(pid){
+  return { plan: function(){ var p = proj(pid) || {}; var e = JOBEDIT[pid]; return { key: p.drawPlan && p.drawPlan.key, rows: e ? e.rows : rowsOfJob(p), total: baseOf(p) + coNet(p), tplKey: '' }; },
+    set: function(rows){ JOBEDIT[pid] = { rows: K.clean(rows) }; }, repaint: function(){ JOB.sig = ''; paintJob(); } };
+}
+function rowsOfJob(p){ var dp = p && p.drawPlan; if (!dp) return []; if (Array.isArray(dp.rows) && dp.rows.length) return K.clean(dp.rows); var d = defaultRows(dp.key); return d || []; }
+function saveJobRows(pid){
+  var p = proj(pid), e = JOBEDIT[pid]; if (!p || !e) return { ok: false, why: 'Nothing changed.' };
+  if (!canEdit()) return { ok: false, why: 'Only a PM, the office, an estimator or an admin can change the schedule.' };
+  var inv = invoicedMap(pid), old = rowsOfJob(p);
+  var missing = old.filter(function(r){ return inv[r.id] != null && !e.rows.some(function(x){ return x.id === r.id; }); });
+  if (missing.length) return { ok: false, why: 'An invoiced payment cannot be removed.' };
+  var c = K.calc(e.rows, baseOf(p)); if (!c.ok) return { ok: false, why: c.why };
+  setProj(pid, function(x){ var dp = x.drawPlan || {}; x.drawPlan = Object.assign({}, dp, { rows: K.clean(e.rows), _jobFe: true, editedBy: myName(), editedAt: nowIso(),
+    hist: arr(dp.hist).concat([{ rows: clone(dp.rows || old), key: dp.key, at: nowIso(), by: myName() }]) }); x.drawMode = x.drawMode === 'insurance' ? x.drawMode : 'plan'; return x; });
+  delete JOBEDIT[pid]; return { ok: true };
+}
+function stateOf(p, d){
+  var iv = invOfDraw(p.id, d.id), rc = p.drawPlan && p.drawPlan.reached && p.drawPlan.reached[d.id];
+  if (iv) { var st = low(iv.status); if (/paid/.test(st) && !/unpaid|partial/.test(st)) return ['paid', 'Paid']; if (/^(draft|pm_review|pending|held)$/.test(st)) return ['draft', 'Invoice draft — waits on ✅ Approvals']; return ['inv', 'Invoiced' + (iv.due ? ' · due ' + s(iv.due) : '')]; }
+  if (rc) return ['reached', 'Reached ' + s(rc.at).slice(0, 10)];
+  return ['later', d.when === 'signing' ? 'Due at signing' : 'Not reached yet'];
+}
+function nextOf(p){ var L = jobDraws(p).filter(function(d){ return d.amount > 0; }); for (var i = 0; i < L.length; i++) { var st = stateOf(p, L[i])[0]; if (st !== 'paid') return { d: L[i], st: st }; } return null; }
+function cardHtml(p){
+  var L = jobDraws(p), cw = contractWins(p), co = coNet(p), ed = JOBEDIT[p.id], can = canEdit();
+  var lbl = ''; try { lbl = (P().PLANS || {})[p.drawPlan.key] || ''; } catch (e) {}
+  var h = '<div class="gcpj-h"><b>💵 Payment schedule</b> <span class="gm">' + esc(Array.isArray(p.drawPlan.rows) ? (p.drawPlan._jobFe ? 'from the signed proposal, changed for this job' : 'from the signed proposal') : lbl) + ' · ' + money(baseOf(p)) + (co ? ' + change orders ' + money(co) : '') + '</span></div>';
+  if (cw) h += '<div class="gcpj-n" data-pj-contract>📑 This job is billed by its contract (' + esc(cw) + ') — the contract wins. The proposal’s schedule below is for reference only; no milestone invoices are made from it.</div>';
+  if (co && L.some(function(d){ return d.was != null; })) h += '<div class="gcpj-n" data-pj-co>Change orders ' + (co > 0 ? '+' : '') + money(co) + ' (approved, not billed on their own invoice) → the remaining payments moved proportionally: ' + L.filter(function(d){ return d.was != null; }).map(function(d){ return esc(short(d)) + ' ' + money(d.was) + ' → ' + money(d.amount); }).join(' · ') + '. Invoices already made are not changed.</div>';
+  if (ed) {
+    var locked = {}; var inv = invoicedMap(p.id); Object.keys(inv).forEach(function(k){ locked[k] = true; });
+    return h + editorHtml('job:' + p.id, { key: p.drawPlan.key, rows: ed.rows, total: baseOf(p) }, locked) + '<div class="acts"><button type="button" class="bt pri" data-pj-a="save">Save schedule</button><button type="button" class="bt" data-pj-a="cancel">Cancel</button><span class="gm" data-pj-msg></span></div>';
+  }
+  h += '<div class="gcpj-l">' + L.map(function(d){
+    var st = stateOf(p, d), btn = can && !cw && st[0] === 'later' && d.when !== 'signing' && d.amount > 0;
+    var dep = can && !cw && st[0] === 'later' && d.when === 'signing' && d.amount > 0 && won(p);
+    return '<div class="gcpj-r" data-pj-draw="' + esc(d.id) + '" data-pj-st="' + st[0] + '"><span class="t">' + esc(short(d)) + (d.was != null ? ' <s>' + money(d.was) + '</s>' : '') + '<br><span class="gm">' + esc(st[1]) + (d.less > 0 ? ' · ' + money(d.base) + ' less the ' + money(d.less) + ' deposit' : '') + (d.net ? ' · due Net ' + d.net + ' after completion' : '') + '</span></span><b>' + money(d.amount) + '</b>' +
+      (btn ? '<button type="button" class="bt" data-pj-a="reach" data-id="' + esc(d.id) + '">✓ Mark reached</button>' : dep ? '<button type="button" class="bt" data-pj-a="reach" data-id="' + esc(d.id) + '">Make deposit invoice draft</button>' : '') + '</div>';
+  }).join('') + '</div>';
+  if (can && !cw) h += '<div class="acts"><button type="button" class="bt" data-pj-a="edit">✏ Change remaining payments</button><span class="gm" data-pj-msg>' + esc(JOB.msg[p.id] || '') + '</span></div>';
+  return h;
+}
+var JOB = { pid: '', sig: '', msg: {} };
+function jcss(){
+  if (D.getElementById('gcpj-css')) return; css();
+  var x = D.createElement('style'); x.id = 'gcpj-css';
+  x.textContent = '#gc-payterms-job{box-sizing:border-box;max-width:100%;background:#fff;color:#111827;border:1px solid #e5e7eb;border-left:4px solid #b45309;border-radius:10px;padding:10px 12px;margin:0 0 12px;font:13px/1.4 Inter,-apple-system,Arial,sans-serif;overflow-wrap:anywhere}' +
+    '#gc-payterms-job .gm{color:#57534e;font-size:12px}#gc-payterms-job .gcpj-n{margin:6px 0;padding:6px 8px;border-radius:8px;background:#fffbeb;border:1px solid #fde68a;color:#78350f;font-size:12.5px}' +
+    '#gc-payterms-job .gcpj-r{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 0;border-top:1px solid #f3f4f6}#gc-payterms-job .gcpj-r .t{flex:1 1 220px;min-width:0}#gc-payterms-job .gcpj-r[data-pj-st=paid] b{color:#166534}' +
+    '#gc-payterms-job .bt{min-height:34px;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:#111827;font:700 12.5px Inter,Arial,sans-serif;padding:4px 10px;cursor:pointer}#gc-payterms-job .bt.pri{background:#16a34a;border-color:#16a34a;color:#fff}#gc-payterms-job .acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}';
+  (D.head || D.documentElement).appendChild(x);
+}
+function showable(p){ try { return !!(p && p.drawPlan && P() && (P().PLANS || {})[p.drawPlan.key] && p.drawPlan.key !== 'ins'); } catch (e) { return false; } }
+function paintJob(){
+  try {
+    var el = D.getElementById('gc-payterms-job'), p = proj(JOB.pid);
+    var back = null; Array.prototype.forEach.call(D.querySelectorAll('main button'), function(b){ if (!back && /^\s*←\s*All Projects\s*$/.test(b.textContent || '')) back = b; });
+    if (!back || !showable(p)) { if (el) el.remove(); return; }
+    var jbox = typeof W._gcJobBox === 'function' ? W._gcJobBox(back) : null; if (!jbox) return;
+    jcss();
+    if (!el) { el = D.createElement('div'); el.id = 'gc-payterms-job'; el.setAttribute('data-gc-keep', '1'); el.setAttribute('role', 'region'); el.setAttribute('aria-label', 'Payment schedule'); el.addEventListener('click', onJobClick); }
+    if (el.parentNode !== jbox) jbox.insertBefore(el, jbox.firstChild);
+    if (el.contains(D.activeElement) && D.activeElement && /INPUT|SELECT/.test(D.activeElement.tagName)) return;
+    var h = cardHtml(p), k = s(p.id) + '|' + h; if (JOB.sig === k) return;
+    JOB.sig = k; el.setAttribute('data-pid', s(p.id)); el.innerHTML = h;
+  } catch (e) { warn(e); }
+}
+function onJobClick(ev){
+  var b = ev.target && ev.target.closest ? ev.target.closest('[data-pj-a]') : null; if (!b) return;
+  var el = D.getElementById('gc-payterms-job'), pid = el && el.getAttribute('data-pid'), a = b.getAttribute('data-pj-a'); if (!pid) return;
+  ev.preventDefault();
+  if (a === 'reach') { var r = markReached(pid, b.getAttribute('data-id')); JOB.msg[pid] = r.why || ''; JOB.sig = ''; paintJob(); return; }
+  if (a === 'edit') { var p = proj(pid); JOBEDIT[pid] = { rows: rowsOfJob(p) }; JOB.sig = ''; paintJob(); return; }
+  if (a === 'cancel') { delete JOBEDIT[pid]; JOB.sig = ''; paintJob(); return; }
+  if (a === 'save') { var sv = saveJobRows(pid); if (!sv.ok) { var m = el.querySelector('[data-pj-msg]'); if (m) { m.textContent = sv.why; m.style.color = '#b42318'; } return; } JOB.msg[pid] = '✓ Saved — the old schedule is kept in the job’s history.'; JOB.sig = ''; paintJob(); }
+}
+/* the money tiles: "Next payment" (the job page tells us which job is open) */
+function wrapTiles(){
+  var f = W._gcJobMoneyTiles; if (typeof f !== 'function' || f.__ps) return;
+  var w = function(j){
+    var t = f.apply(this, arguments);
+    try { if (j && j.id) { JOB.pid = s(j.id); later(paintJob, 0); var p = proj(j.id);
+      if (showable(p) && Array.isArray(t) && !contractWins(p) && !t.some(function(x){ return x && x.l === 'Next payment'; })) { var nx = nextOf(p); if (nx) t.push({ l: 'Next payment', v: money(nx.d.amount), h: short(nx.d) + (nx.st === 'draft' ? ' · draft' : nx.st === 'inv' ? ' · invoiced' : '') }); } } } catch (e) { warn(e); }
+    return t;
+  };
+  for (var k in f) { if (k.slice(0, 2) === '__') w[k] = f[k]; } w.__ps = true; W._gcJobMoneyTiles = w;
+}
+/* the cash forecast (🏦 Cash: "Draws not billed yet"): a job's unbilled schedule rows with their names */
+function forecast(p){
+  if (!showable(p) || contractWins(p) || p.drawMode !== 'plan') return null;
+  var inv = invoicedMap(p.id), L = jobDraws(p).filter(function(d){ return d.amount > 0 && inv[d.id] == null && !(d.credit && inv[d.into] != null); });
+  var amt = r2(L.reduce(function(a, d){ return a + d.amount; }, 0));
+  return { amt: amt, n: L.length, text: 'Payment schedule · ' + L.map(function(d){ return short(d) + ' ' + money(d.amount); }).join(' · ') };
+}
+/* ride the CRM's render (no timers of our own that reach the cloud) */
+var SQ = 0;
+(function(){ var prev = W.__gcCrmBox; W.__gcCrmBox = function(o){ var r = typeof prev === 'function' ? prev(o) : o; try { wrapTiles(); if (!SQ) SQ = later(function(){ SQ = 0; try { scanDeposits(); } catch (x) { warn(x); } paintJob(); }, 900); } catch (e) {} return r; }; })();
+later(wrapTiles, 1500);
+W._gcPayTerms = Object.assign({}, K, { core: K, draws: draws, line: line, short: short, defaultRows: defaultRows, contractWins: contractWins, coNet: coNet, invoicedMap: invoicedMap,
+  editorHtml: editorHtml, host: host, builderBlock: builderBlock, markReached: markReached, saveJobRows: saveJobRows, jobEdit: JOBEDIT, scanDeposits: scanDeposits, paintJob: paintJob, cardHtml: cardHtml,
+  nextOf: nextOf, forecast: forecast, won: won, canEdit: canEdit, open: function(pid){ JOB.pid = s(pid); JOB.sig = ''; paintJob(); } });
+try { console.log('[GC] 💵 Payment schedule on every proposal → job milestones, invoices, portal, cash forecast (patch PAYTERMS) — _gcPayTerms'); } catch (e) {}
+})();

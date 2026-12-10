@@ -109,7 +109,7 @@ try {
   console.log('4. prices, terms → 💾 Save');
   await pg.fill('#gc-qe [data-qe-price="0"]', '15200'); await pg.fill('#gc-qe [data-qe-price="1"]', '2900');
   await pg.fill('#gc-qe [data-qe-f="exc"]', 'Rotten fascia beyond the decking line is extra.');
-  await pg.selectOption('#gc-qe-pay', 'receipt'); await pg.locator('#gc-qe [data-qe-f="final"]').check(); await pg.fill('#gc-qe-dep', '250');
+  await pg.selectOption('#gc-qe-pay', 'receipt'); await pg.locator('#gc-qe [data-qe-f="final"]').check(); await pg.fill('#gc-qe [data-ps-f="v"][data-i="0"]', '250'); /* PAYTERMS: the deposit is the schedule's first row */
   await pg.locator('#gc-qe [data-qe="save"]').tap();
   const saved = await H.waitFor(M, () => { const b = document.querySelector('#gc-qe [data-qe-st]'); return b && /Saved ✓/.test(b.textContent) ? b.textContent : null; }, null, 8000);
   ok(/^Saved ✓/.test(saved || ''), 'Save → "Saved ✓"', saved);
@@ -130,7 +130,7 @@ try {
   ok(pv && pv.trades.length === 2 && /^Roofing - \$15,200\.00 :: Tear off and haul away 27 squares of existing roofing \(2 layers\)\./.test(pv.trades[0]) && /Install 30 squares of architectural shingles/.test(pv.trades[0]) && /Replace 3 sheets of rotten decking/.test(pv.trades[0]) && /^Painting \/ drywall - \$2,900\.00 :: Paint 520 SF of ceilings/.test(pv.trades[1]), 'scope: the numbered trades with their lines and the typed prices', pv && pv.trades);
   ok(/The total amount of this Proposal is: \$18,100\.00/.test(T), 'the total', (T.match(/The total amount[^\n]*/) || [])[0]);
   ok(/Project Exclusions[\s\S]*Rotten fascia beyond the decking line is extra\./i.test(T), 'Project Exclusions (typed)');
-  ok(/Deposit due at signing: \$250\.00\./.test(T) && /payment terms are: due on receipt\. Final payment is due on completion\./.test(T), 'the deposit and the payment terms', (T.match(/payment terms are[^\n]*/) || [])[0]);
+  ok(/Deposit at signing: \$250 · 50% [^·]*\(\$9,050 less the \$250 deposit\)/.test(T) && /payment terms are: due on receipt\. Final payment is due on completion\./.test(T), 'the deposit and the payment terms', (T.match(/payment terms are[^\n]*/) || [])[0]);
   ok(/Customer print:/.test(T) && /Customer Signature:/.test(T), 'the signature lines');
   ok(pv && pv.btns.some(b => /Print \/ Save as PDF/.test(b)) && pv.btns.some(b => /Word/.test(b)), 'Print / Save as PDF and ⬇ Word (.doc)', pv && pv.btns);
   if (SHOTS) await pg.screenshot({ path: path.join(SHOTS, 'quickest_pdf.png') });

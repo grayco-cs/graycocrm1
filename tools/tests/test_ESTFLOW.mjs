@@ -139,7 +139,7 @@ try {
     return o; });
   ok(sts.EV1.key === RES && sts.EV3.key === MIT && sts.EV4.key === INS && sts.EV5.key === ENV && sts.EV6.key === NEW, 'residential / mitigation / insurance / environmental / new construction → their own templates', sts);
   ok(sts.EV2.key === COM && sts.EV2.plan === 'c1040' && sts.EV2.pay === 'net30' && sts.EV2.sub === true, 'a GC\'s job → "Commercial — GrayCo as subcontractor": 10/40/40/10, Net 30, the dumpster / equipment exclusion ticked', sts.EV2);
-  ok(sts.EV7.key === COMGC && sts.EV7.plan === 'g25254010' && sts.EV7.pay === 'net30' && sts.EV7.sub !== true && JSON.stringify(sts.EV7.draws) === JSON.stringify([2615, 2615, 4184, 1046]), 'a direct owner → "Commercial — GrayCo as GC": 25/25/40/10, Net 30, no dumpster exclusion', sts.EV7);
+  ok(sts.EV7.key === COMGC && sts.EV7.plan === 'c1040' && sts.EV7.pay === 'net30' && sts.EV7.sub !== true && JSON.stringify(sts.EV7.draws) === JSON.stringify([1046, 4184, 4184, 1046]), 'a direct owner → "Commercial — GrayCo as GC": 10/40/40/10 (PAYTERMS, owner: the commercial default), Net 30, no dumpster exclusion', sts.EV7);
   ok(sts.dump.on === false && /Dumpster rental/.test(sts.dump.why || ''), 'a dumpster line on a sub job → the exclusion unticked (told why)', sts.dump);
   ok(['EV1', 'EV3', 'EV4', 'EV5', 'EV6'].every(k => sts[k].pay === 'net30'), 'every other type: the GrayCo default — Net 30 (PROPFIX, owner 12/4: was Net 15; an admin can set Net 15 in ⚙ Rules)');
   ok(/x_sub_equip/.test(h2) || /does not supply dumpsters or equipment/.test(h2), 'the sub\'s exclusion prints: "GrayCo does not supply dumpsters or equipment unless specified in this proposal."');
@@ -152,7 +152,7 @@ try {
   console.log('5. draws');
   const dr = await A.ev(() => { const P = window._gcPropTerms; return { r60: P.planAuto('residential', 'homeowner', 60000, 'grayco-resi-portal'), r60d: P.drawsOf('r203050', 60000, null).map(d => d.amount), r10: P.planAuto('residential', 'homeowner', 10460, 'grayco-resi-portal'), r10d: P.drawsOf('dep5050', 10460, null).map(d => d.amount),
     ins: P.drawsOf('ins', 10460, { deductible: 1000 }).map(d => [d.id, d.amount]), c: P.drawsOf('c1040', 10000, null).map(d => d.amount) }; });
-  ok(dr.r60 === 'r203050' && JSON.stringify(dr.r60d) === '[12000,18000,30000]', 'residential $60,000 → 20 / 30 / 50', dr);
+  ok(dr.r60 === 'dep5050' && JSON.stringify(dr.r60d) === '[12000,18000,30000]', 'residential $60,000 → $100 deposit + 50 / 50 by default (PAYTERMS, owner); 20 / 30 / 50 still selectable', dr);
   ok(dr.r10 === 'dep5050' && JSON.stringify(dr.r10d) === '[100,5180,5180]', 'residential $10,460 → $100 deposit + 50 / 50', dr);
   ok(JSON.stringify(dr.ins[0]) === '["ded",1000]', 'insurance: the deductible from the claim, then the carrier\'s payments', dr.ins);
   ok(JSON.stringify(dr.c) === '[1000,4000,4000,1000]', 'commercial 10 / 40 / 40 / 10', dr.c);
@@ -168,7 +168,7 @@ try {
   ok(JSON.stringify(mit.c) === '[["d1",100,false],["d2",7000,false]]', 'a PM\'s Draw 2 ($7,000) is kept when the approved amount changes', mit.c);
   ok(mit.inv && mit.inv.st === 'draft' && mit.inv.ids.includes('d2') && mit.n === 1, 'mitigation complete → one DRAFT draw card (✅ Approvals, never sent by itself)', mit.inv);
   /* new construction */
-  ok(/20% deposit due before work begins\. Remaining payments are due as each inspection is passed:/.test(await paper(A, 'EV6')), 'new construction: "20% deposit due before work begins. Remaining payments are due as each inspection is passed:"');
+  ok(/10% deposit at signing: \$[\d,]+ · 40% at 50% complete: \$[\d,]+ · 40% at substantial completion \(before the punch list\): \$[\d,]+ · 10% due Net 30 after completion/.test(await paper(A, 'EV6')), 'new construction: the commercial default 10 / 40 / 40 / 10 (PAYTERMS, owner); 20% + inspections still selectable');
   const g6 = await A.ev(() => window._gcJobGate.gates(window._crm.projects.find(x => x.id === 'P6')).map(g => ({ id: g.id, b: g.blocked, t: g.text, f: g.field })));
   ok(g6.some(g => g.id === 'deposit' && g.b && /Deposit not paid — don't start/.test(g.t) && /Do not start — deposit not paid/.test(g.f)), 'deposit not paid → "⛔ Deposit not paid — don\'t start" (the field: "Do not start — deposit not paid")', g6);
   const g6b = await A.ev(() => { const L = (window._crm.invoices || []).map(iv => iv.id === 'INVDEP6' ? Object.assign({}, iv, { status: 'Paid' }) : iv); if (typeof window._setInvoices === 'function') window._setInvoices(() => L); window._crm.invoices = L; return window._gcJobGate.blocked(window._crm.projects.find(x => x.id === 'P6')).length; });
