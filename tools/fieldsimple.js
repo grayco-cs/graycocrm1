@@ -490,7 +490,7 @@ function filesSheet(pid, kind){
   var p = proj(pid); if (!p) return null;
   var docs = kind !== 'photos';
   var canAdd = docs && !!(W._gcPostDoc && (!W._gcPostDoc.canPost || W._gcPostDoc.canPost()));
-  var top = docs ? (canAdd ? '<button type="button" class="pri" data-fs-d="add">＋ Add documents</button>' : '') + '<button type="button" data-fs-d="zip">⬇️ Download all</button>'
+  var top = docs ? (canAdd ? '<button type="button" class="pri" data-fs-d="add">＋ Add documents</button>' : '') + '<button type="button" data-fs-d="zip">⬇️ Download all</button>' + (W._gcCloseout ? '<button type="button" data-gccl-open="' + esc(pid) + '">📦 Closeout</button>' : '')   /* CLOSEOUT */
     : '<button type="button" class="pri" data-fs-d="cam">📷 Take photos</button><button type="button" data-fs-d="zip">⬇️ Download all</button>';
   var o = sheet((docs ? '📄 Documents — ' : '📸 Photos — ') + s(p.name), '<div class="dacts">' + top + '</div><div class="st" data-fs-st role="status"></div><div data-fs-docs><div class="m">' + (docs ? 'Loading every paper on this job…' : 'Loading the job\'s photos…') + '</div></div><div data-fs-log></div>',
     '<span class="selbar" data-fs-selbar hidden><b data-fs-seln>0</b><button type="button" data-fs-d="sdl">⬇️</button><button type="button" data-fs-d="spr">🖨</button><button type="button" data-fs-d="smail">✉️</button><button type="button" data-fs-d="stext">💬</button></span>');

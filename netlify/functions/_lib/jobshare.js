@@ -85,15 +85,37 @@ function audienceOf(data, p, to, declared){
   if (sub) return 'sub';
   return declared === 'customer' ? 'customer' : 'other';
 }
-/* the files asked for → found on the job and allowed for this audience */
-function check(data, pid, items, aud){
+/* patch CLOSEOUT (owner 12/9: "GC gets sub waivers"): a sub's / supplier's LIEN WAIVER (only that — never a W-9, a sub invoice,
+   bill, quote or price) may go in a 📦 closeout package to the job's GC side, when a person ticked it. The GC side = an e-mail on the
+   job's GC contacts / GC e-mail / the customer's GC billing contact, or — on a GC job — the job's own owner / customer contact.
+   A homeowner (a job that is not a GC job) never gets one. */
+const SUBWAIVER_BAD = /\bw-?9\b|\binvoice|\bbill(s|ing)?\b|\bquote|\bbid\b|\bprice|\bpricing|\bcost|\bstatement|\bpayroll|\bprofit|\bmargin|\bagreement|\bcontract\b|\bpay\s*app/i;
+function subWaiver(f){
+  if (!f || ['doc', 'jfile', 'jdoc'].indexOf(f.k) < 0 || f.subCost) return false;   /* sub invoices / receipts are subCost by kind */
+  const m = f.meta || {}, t = textOf(m);
+  if (m.type === 'sub' || s(m.subInvId) || /sub[-_ ]?(inv|bill|pdf)/i.test(s(m.source))) return false;
+  return /\blien\b/i.test(t) && /\bwaiver|\brelease/i.test(t) && !SUBWAIVER_BAD.test(t);
+}
+function gcJob(p){ return !!p && (p.gcJob === true || arr(p.gcContacts).length > 0 || !!s(p.gcName || p.generalContractor || p.gcEmail)); }
+function gcSide(data, p, to){
+  const em = low(to); if (!em || !p) return false;
+  const cust = arr(data.customers).find(function(c){ return s(c.id) && s(c.id) === s(p.customerId); }) || null, gi = (cust && cust.gcInfo) || {};
+  if (arr(p.gcContacts).some(function(c){ return c.active !== false && low(c.email) === em; })) return true;
+  if ([p.gcEmail, gi.billingEmail].some(function(v){ return low(v) === em; })) return true;
+  if (gcJob(p) && [p.clientEmail, p.customerEmail, p.email, p.ownerEmail, cust && cust.email].some(function(v){ return low(v) === em; })) return true;
+  return false;
+}
+/* the files asked for → found on the job and allowed for this audience (opts.gcWaivers: the closeout package to the GC side) */
+function check(data, pid, items, aud, opts){
+  opts = opts || {};
   const all = jobFiles(data, pid), docs = [], blocked = [];
   arr(items).slice(0, 40).forEach(function(it){
     const k = s(it.k), id = s(it.id), ref = s(it.ref);
     let f = all.find(function(x){ return k && id && x.k === k && x.id === id; }) || (ref ? all.find(function(x){ return x.ref && x.ref === ref; }) : null);
     if (!f) { blocked.push({ name: s(it.name) || id || ref, why: 'not one of this job\'s files' }); return; }
     if (f.k === 'coi' && !f.onJob && aud !== 'sub') { /* a COI of a sub not on this job: still a job file only when the person picked it on this job */ }
-    const w = why(aud, f);
+    let w = why(aud, f);
+    if (w && opts.gcWaivers && subWaiver(f) && classify(f).custOk) w = '';   /* patch CLOSEOUT: a ticked sub lien waiver → the GC side */
     if (w) { blocked.push({ name: s(f.meta.name) || s(it.name), why: w }); return; }
     docs.push(f);
   });
@@ -129,4 +151,4 @@ async function log(core, entry){
   try { const has = function(l){ return l.some(function(x){ return x && x.id === entry.id; }); };
     return await core.kvListUpdate('gc_job_shares', function(l){ return has(l) ? null : { list: l.concat([entry]), check: has }; }); } catch (e) { return { ok: false }; }
 }
-module.exports = { KEYS, SUBCOST, CUSTPRICE, SUBFACING, DOC_PHOTO, jobFiles, classify, why, audienceOf, check, portalLink, signLinks, fileName, log, photoCust, photoSubs, photoIsDoc };
+module.exports = { subWaiver, gcSide, gcJob, KEYS, SUBCOST, CUSTPRICE, SUBFACING, DOC_PHOTO, jobFiles, classify, why, audienceOf, check, portalLink, signLinks, fileName, log, photoCust, photoSubs, photoIsDoc };

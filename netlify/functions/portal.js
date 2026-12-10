@@ -1656,12 +1656,18 @@ function warrantyOf(p, stage){
   const t = low([p.type, p.name, p.scope, p.scopeOfWork, p.jobType].filter(function(x){ return typeof x === 'string'; }).join(' '));
   const roof = /roof|shingle|re-?roof/.test(t);
   const ins = p.isInsurance === true || /insurance|restoration|fire damage|water damage|storm|claim|mitigation|rebuild/.test(t);
-  const years = roof || ins ? 5 : 1;
-  const kind = roof ? 'Roof' : (ins ? 'Insurance / restoration' : 'Workmanship');
+  /* patch WARRANTY (owner 12/9): the job's own warranty term first (the contract's, read or typed — job.warrantyTerm); else 5 years
+     on roofing / insurance restoration on GrayCo's own contract (not mitigation-only / environmental work, not a GC's subcontract);
+     else 1 year. The same rule as the CRM's warranty paper (window._gcWarranty). */
+  const wt = p.warrantyTerm && typeof p.warrantyTerm === 'object' && +p.warrantyTerm.months > 0 && +p.warrantyTerm.months <= 240 ? Math.round(+p.warrantyTerm.months) : 0;
+  const co = low(p.companyId), mitOnly = co === 'mitigation' || co === 'environmental' || (/mitigation|environmental|asbestos|abatement|mold/.test(t) && !/restoration|rebuild|repair/.test(t));
+  const gcSub = p.gcJob === true || (Array.isArray(p.gcContacts) && p.gcContacts.length > 0) || !!s(p.gcName);
+  const months = wt || ((roof || ins) && !mitOnly && !gcSub ? 60 : 12), years = Math.round(months / 12 * 10) / 10;
+  const kind = wt ? 'Workmanship' : roof && !gcSub ? 'Roof' : (ins && !mitOnly && !gcSub ? 'Insurance / restoration' : 'Workmanship');
   const start = ymd(p.completionDate || p.completedAt) || (stage >= 8 ? ymd(p.endDate) : '');
   let end = '';
-  if (start) { const d = new Date(start + 'T12:00:00Z'); d.setUTCFullYear(d.getUTCFullYear() + years); end = d.toISOString().slice(0, 10); }
-  return { years: years, title: kind + ' warranty — ' + years + ' year' + (years > 1 ? 's' : ''), start: start, end: end };
+  if (start) { const d = new Date(start + 'T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + months); end = d.toISOString().slice(0, 10); }
+  return { years: years, months: months, title: kind + ' warranty — ' + (months % 12 ? months + ' months' : (months / 12) + ' year' + (months > 12 ? 's' : '')), start: start, end: end };
 }
 
 /* ── the link table ────────────────────────────────────────────────────────── */
@@ -1904,7 +1910,7 @@ function invoiceDoc(data, p, r){
   return { number: invNumber(r), date: ymd(r.date || r.sentDate || r.created || r.savedAt), due: ymd(r.dueDate || r.due), terms: s(r.terms),
     status: invCustStatus(r, bal), client: clip(clientName || cust.name, 80), greet: GN().greet(data, p), address: clip(p.address || p.jobAddress || cust.address, 160),
     email: clip(p.clientEmail || p.customerEmail || p.email || cust.email, 120), job: clip(p.name, 90), jobAddress: clip(p.address || p.jobAddress, 160),
-    po: clip(p.autoPO || r.po || p.po, 20), lines: lines, total: total, paid: money(Math.max(0, total - bal)), balance: bal, isFinal: invFinal(r),
+    po: clip(p.autoPO || r.po || p.po, 20), theirPo: clip(p.customerPO || p.customerPo || p.clientPO || p.clientPo || p.custPO || p.gcPO, 60), theirJob: clip(p.customerJobNo, 60), lines: lines,   /* patch THEIRPO: the GC's / owner's PO (blank when unknown) */ total: total, paid: money(Math.max(0, total - bal)), balance: bal, isFinal: invFinal(r),
     pm: clip(pmName, 60), pmPhone: clip(pmUser.phone || pmUser.cell || pmUser.mobile || '', 40) };
 }
 /* patch CUSTPORTAL (owner 11/02: "I want 1 invoice"): the ONE invoice look — the CRM's own (_lib/invoice-view.js) — for the
@@ -1936,7 +1942,7 @@ function invoiceMailHtml(doc, pmPhone){
     '<div style="background:#fff;border:1px solid #E2DCCD;border-top:none;padding:20px;border-radius:0 0 12px 12px">' +
     '<p style="font-size:15px">Hi ' + esc(doc.greet || 'there') + ',</p>' +
     '<p style="font-size:15px;line-height:1.5">Your ' + (doc.isFinal ? 'final ' : '') + 'invoice from GrayCo is attached \u2014 open it in any browser on your phone or computer; its \u2b07\ufe0f Download PDF button saves it as a PDF.</p>' +   /* patch CUSTPORTAL: the attachment is the CRM's own invoice */
-    '<p style="font-size:15px;line-height:1.5"><b>Invoice #' + esc(doc.number) + ' \u2014 ' + usd(doc.total) + '</b>' + (doc.balance !== doc.total ? ' (balance due ' + usd(doc.balance) + ')' : '') + (doc.due ? '<br>Due ' + esc(doc.due) : '') + '</p>' +
+    '<p style="font-size:15px;line-height:1.5"><b>Invoice #' + esc(doc.number) + ' \u2014 ' + usd(doc.total) + '</b>' + (doc.balance !== doc.total ? ' (balance due ' + usd(doc.balance) + ')' : '') + (doc.due ? '<br>Due ' + esc(doc.due) : '') + (doc.theirPo ? '<br>Our PO: ' + esc(doc.po) + ' \u00b7 Your PO: ' + esc(doc.theirPo) + (doc.theirJob ? ' \u00b7 Your job #: ' + esc(doc.theirJob) : '') : '') + '</p>' +   /* patch THEIRPO */
     '<p style="font-size:15px;line-height:1.5">How to pay: a <b>check</b> made out to GrayCo Construction Services, or <b>cash</b> \u2014 hand it to ' + esc(doc.pm || 'your Project Manager') + '. Or <b>direct deposit</b> — call (901) 585-0944 or e-mail billing@grayco-cs.com for our bank details. Every way to pay (and card payments, once GrayCo takes them) is on the Payments tab of your portal.</p>' +
     '<p style="text-align:center;margin:22px 0"><a href="' + LINK_PH + '" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:13px 22px;border-radius:10px;display:inline-block">View your invoice in my GrayCo Portal</a></p>' +
     '<p style="font-size:13px;color:#55626F">Questions? Call us at ' + OFFICE_PHONE + (pmPhone ? ' or ' + esc(doc.pm) + ' at ' + esc(pmPhone) : '') + '.</p>' +
@@ -4050,3 +4056,4 @@ Object.assign(exports._core, { tokenRow: tokenRow, sessionRow: sessionRow, withJ
   pushTo: pushTo, adminEmails: adminEmails, officeEmails: officeEmails, REVIEW_URL: REVIEW_URL });
 exports._estin = { estinEstHidden: estinEstHidden, estinDocHidden: estinDocHidden, proposalShown: proposalShown, docShown: docShown, insDocShown: insDocShown };   /* patch ESTIN: tests */
 exports._sched = { portalSteps: portalSteps, custSteps: custSteps, custTimeline: custTimeline, custStepsAll: custStepsAll, rowTitle: rowTitle, rowShown: rowShown };   /* patch SCHEDSYNC: + custTimeline */   /* patch PORTALSCHED: + custSteps */   /* patch VOICESCHED: tests */
+exports._warrantyTest = { warrantyOf: warrantyOf, invoiceMailHtml: invoiceMailHtml };   /* patch WARRANTY / THEIRPO (tests) */
