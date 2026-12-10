@@ -192721,7 +192721,7 @@ function drawInvite(){
         + '<span style="flex:1"><b>' + (x.flag === 'preferred' ? '⭐ ' : '') + esc(x.company || x.name || x.email) + '</b> <span class="mut">' + esc([x.name !== x.company ? x.name : '', x.email, tradesOf(x).join(', ')].filter(Boolean).join(' · ')) + '</span></span>'
         + (x.lang === 'es' ? '<span class="pill draft" title="Gets the e-mail in Spanish">ES</span>' : '') + (x.grade ? '<span class="pill draft">' + esc(x.grade) + '</span>' : '')
         + (W._gcBpSubs && W._gcBpSubs.chips ? W._gcBpSubs.chips(x) : '')   /* patch SUBSYNC: the same 🏗 bid site / 📨 invited / 📎 papers as 👷 Subs */
-        + (x.invited ? '<span class="pill priv">Invited</span>' : '') + '</label>';
+        + (x.invited ? '<span class="pill priv">Invited</span>' : '') + (W._gcInvHold ? W._gcInvHold.chip(x, INV.jobId) : '') + '</label>';   /* patch INVITEHOLD */
     }).join('') : '<div class="mut" style="padding:10px">No subs in these trades.</div>') + '</div>'
     + '<div style="margin:10px 0 4px"><b>Subs not listed yet?</b> <span class="mut">Paste their e-mails (one per line, or separated by commas). Each gets their own invite; the link makes their bid-site sign-in (their e-mail + a password they pick) already approved for this job.</span>'
     + '<textarea data-sys-paste rows="3" style="width:100%;box-sizing:border-box;margin-top:4px;font:inherit;padding:6px;border:1px solid #cbd5e1;border-radius:8px" placeholder="sub1@company.com, sub2@gmail.com">' + esc(INV.paste || '') + '</textarea></div>'
@@ -192746,7 +192746,7 @@ function sendInvite(body){
   var bt = D.querySelectorAll('#gcsys-modal [data-sys^=send]'); Array.prototype.forEach.call(bt, function(x){ x.disabled = true; });
   return fn('bid-hub', Object.assign({ op: 'invite', jobId: INV.jobId }, body)).then(function(r){
     INV.busy = false;
-    var m = r.invited ? '✉️ ' + (r.mailOff ? r.invited + ' sub' + (r.invited === 1 ? '' : 's') + ' invited — invite e-mails are switched off (Admin → 📧 Bid site e-mails)' : (+r.mailed || 0) + ' sub' + (+r.mailed === 1 ? '' : 's') + ' e-mailed' + (r.spanish ? ' (' + r.spanish + ' in Spanish)' : '') + (+r.mailed < +r.invited ? ' · ' + r.invited + ' invited' : '')) : 'Nobody new to invite — ' + (r.skipped || 'everyone picked is already invited');
+    var m = r.invited ? '✉️ ' + (r.mailOff ? r.invited + ' sub' + (r.invited === 1 ? '' : 's') + ' invited — invite e-mails are switched off (Admin → 📧 Bid site e-mails)' : (+r.mailed || 0) + ' sub' + (+r.mailed === 1 ? '' : 's') + ' e-mailed' + (r.spanish ? ' (' + r.spanish + ' in Spanish)' : '') + (+r.mailed < +r.invited ? ' · ' + r.invited + ' invited' : '') + (+r.queued ? ' · ⏰ ' + r.queued + ' go at 7:00 AM (invites made after 6 PM wait for the morning)' : '')) : 'Nobody new to invite — ' + (r.skipped || 'everyone picked is already invited');
     if (r.invited) { INV.pick = {}; INV.paste = ''; }
     invSay(m, !r.invited); toast(m, !r.invited);
     loadJobs(true);
@@ -195194,7 +195194,7 @@ function paint(box, msg, bad){
     }).join('');
   });
   html += '<h4>Always sent</h4><div class="gcsq-meta">Password reset, sign-up and sign-in codes, "you are approved", a coworker\'s join link — the person just asked for them.</div>' +
-    '<h4>Quiet hours and the daily limit</h4><div class="gcsq-bar">No texts (and no morning digest) from <select data-gcsq-f="quietFrom"' + dis + '>' + hours(v.quietFrom) + '</select> to <select data-gcsq-f="quietTo"' + dis + '>' + hours(v.quietTo) + '</select> (Central) · at most ' +
+    '<h4>Quiet hours and the daily limit</h4><div class="gcsq-bar">No texts (and no morning digest; bid-site invites and notices — e-mail too — wait for the morning) from <select data-gcsq-f="quietFrom"' + dis + '>' + hours(v.quietFrom) + '</select> to <select data-gcsq-f="quietTo"' + dis + '>' + hours(v.quietTo) + '</select> (Central) · at most ' +
     '<select data-gcsq-f="cap"' + dis + '>' + [1, 2, 3].map(function(n){ return '<option value="' + n + '"' + (n === v.cap ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select> e-mail a day per sub</div>' +
     '<label class="gcsq-sw" style="font-weight:600"><input type="checkbox" data-gcsq-f="noPortalMail"' + (v.noPortalMail ? ' checked' : '') + dis + '> Someone with no portal account at all still gets the e-mail (the portal cannot reach them)</label>' +
     (adm ? '<div class="gcsq-bar"><button type="button" class="gcsq-save" data-gcsq-save="1">Save</button><span class="gcsq-st" data-gcsq-st style="color:' + (bad ? '#b91c1c' : '#166534') + '">' + esc(msg || '') + '</span></div>' : '') +
@@ -249978,6 +249978,47 @@ W._gcSubAcct = { open: open, render: render, load: load, api: api, openSheet: op
 try { console.log('[GC] patch SUBACCT: Admin → 🔐 Sub portal accounts — _gcSubAcct.state()'); } catch (e) {}
 })(window, document);
 </script>
+<script id="gc-patch-invitehold">
+/* __GC_PATCH_INVITEHOLD__ — owner 12/10: "when i invite people after 6pm on bid site send that invite 7 am the next day not at 10 pm lol"
+   (tools/patch_INVITEHOLD.py). An invite made 6 PM – 7 AM Central waits for 7:00 AM (the server: netlify/functions/_lib/subnotify.js, the
+   hourly sub-notify-scheduled run at :02). The ✉️ Invite subs picker shows it on the sub's row — "⏰ Sends 7:00 AM" — with "Send now"
+   (bid-hub op invitenow; the server checks who may invite and sends it once). Inline, no popups, no timers. Console: _gcInvHold */
+(function(W, D){
+'use strict';
+if (W.__GC_PATCH_INVITEHOLD__) return; W.__GC_PATCH_INVITEHOLD__ = true;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function toast(t, bad){ try { if (W._gcSys && W._gcSys.toast) return W._gcSys.toast(t, bad); } catch (e) {} }
+/* "7:00 AM" (Central) while it waits; '' once it went (the server clears sendsAt) or when the stamp is hours old */
+function when(iso){
+  var t = Date.parse(s(iso)); if (!isFinite(t) || t < Date.now() - 3 * 3600e3) return '';
+  try { return new Date(t).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' }); } catch (e) { return '7:00 AM'; }
+}
+function chip(x, jobId){
+  var w = when(x && x.sendsAt); if (!w) return '';
+  return '<span data-invhold="' + esc(x.email) + '" title="Invites made after 6 PM go at 7:00 AM Central" style="display:inline-flex;align-items:center;gap:4px;margin-left:4px;padding:2px 8px;border-radius:999px;background:#fef3c7;color:#92400e;font-size:12px;font-weight:700;white-space:nowrap">⏰ Sends ' + esc(w)
+    + ' <button type="button" data-invhold-now="' + esc(x.email) + '" data-invhold-job="' + esc(jobId) + '" style="border:0;border-radius:999px;background:#15803d;color:#fff;font-weight:700;font-size:11.5px;padding:2px 8px;cursor:pointer">Send now</button></span>';
+}
+function sendNow(btn){
+  var email = btn.getAttribute('data-invhold-now'), jobId = btn.getAttribute('data-invhold-job'), box = btn.parentNode;
+  btn.disabled = true; btn.textContent = '…';
+  return W.fetch('/.netlify/functions/bid-hub', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'invitenow', jobId: jobId, email: email }) })
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if (!r.ok || !j || j.error) throw new Error((j && j.error) || 'It did not go out.'); return j; }); })
+    .then(function(j){
+      var m = j.mailed || j.texted ? '✉ Sent now' : (j.already ? '✉ Already sent' : '✉ Sent');
+      if (box) { box.textContent = m; box.style.background = '#dcfce7'; box.style.color = '#166534'; }
+      toast(m + ' — ' + email);
+      return j;
+    }, function(e){ btn.disabled = false; btn.textContent = 'Send now'; if (box && !box.querySelector('[data-invhold-err]')) box.insertAdjacentHTML('beforeend', '<span data-invhold-err style="color:#b91c1c;font-weight:600"> ' + esc(e.message) + '</span>'); toast(e.message, true); });
+}
+/* the button sits inside the row's <label>: stop it ticking the checkbox */
+D.addEventListener('click', function(ev){
+  var b = ev.target && ev.target.closest && ev.target.closest('[data-invhold-now]'); if (!b) return;
+  ev.preventDefault(); ev.stopPropagation(); if (!b.disabled) sendNow(b);
+}, true);
+W._gcInvHold = { chip: chip, when: when, sendNow: sendNow };
+})(window, document);
+</script>
 <script id="gc-patch-bidinvite">
 /* __GC_PATCH_BIDINVITE__ — 📨 SEND SIGN-UP LINK (owner 11/20: "I need to be able to send links right now to subs to sign up for the portal,
    with data entry still on"; tools/patch_BIDINVITE.py). For a sub who is not on a bid job yet: Admin → Admin settings → 🔐 Sub portal
@@ -250023,8 +250064,8 @@ function send(m, btn){
     if (!j || !j.ok) { msg.style.color = '#b91c1c'; msg.textContent = (j && j.error) || 'Not sent — try again.'; return j; }
     if (j.already) { msg.style.color = '#b45309'; msg.textContent = j.note; return j; }
     var got = [j.mailed ? '✉ e-mailed' : '', j.texted ? '💬 texted' : ''].filter(Boolean).join(' + '), why = [j.mailWhy, j.textWhy].filter(Boolean).join(' · ');
-    msg.style.color = got ? '#15803d' : '#b91c1c';
-    msg.innerHTML = (got ? '✓ Sign-up link ' + got : 'Not sent') + (why ? ' — ' + esc(why) : '') + '<div style="font-weight:400;font-size:12px;margin-top:4px;word-break:break-all">Link: <a href="' + esc(j.link) + '" target="_blank" rel="noopener" data-sul-link>' + esc(j.link) + '</a></div>';
+    msg.style.color = got ? '#15803d' : (j.queued || j.textQueued ? '#b45309' : '#b91c1c');   /* patch INVITEHOLD */
+    msg.innerHTML = (got ? '✓ Sign-up link ' + got : (j.queued || j.textQueued ? '⏰ Sign-up link waits for 7:00 AM' : 'Not sent')) + (why ? ' — ' + esc(why) : '') + '<div style="font-weight:400;font-size:12px;margin-top:4px;word-break:break-all">Link: <a href="' + esc(j.link) + '" target="_blank" rel="noopener" data-sul-link>' + esc(j.link) + '</a></div>';
     if (got) toast('📨 Sign-up link ' + got);
     return j;
   }, function(){ btn.disabled = false; msg.style.color = '#b91c1c'; msg.textContent = 'No connection — try again.'; });

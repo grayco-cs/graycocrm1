@@ -1145,7 +1145,8 @@ async function saveCollection(who, key, upsert, del, ctx){
         }
         if (key === 'messages' && !existing[rec.id] && rec.senderRole !== 'sub' && rec.recipientSubId) notes.push({ kind: 'message-to-sub', msg: rec });
         if (key === 'invites') { const old = existing[rec.id] && existing[rec.id].data;   /* patch BIDINVITE2: a stale page never un-archives a removed invite */
-          if (old && old.archivedAt) ['archivedAt', 'archivedBy', 'archivedWhy', 'token'].forEach(function(k){ rec[k] = old[k]; }); }
+          if (old && old.archivedAt) ['archivedAt', 'archivedBy', 'archivedWhy', 'token'].forEach(function(k){ rec[k] = old[k]; });
+          if (old) ['sendsAt', 'mailQueuedAt', 'mailCancelled', 'mailedHow', 'mailedAt', 'textedAt'].forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; }); }   /* patch INVITEHOLD: the 7 AM hold is the server's */
         if (key === 'bids') {   /* patch BIDSITE3 C: an admin accepts a sub's bid on the bid site → "Your bid was accepted" (once; the CRM's 🏆 Award stamps the same) */
           const old = existing[rec.id] && existing[rec.id].data;
           if (old && old.awardMailedAt && !rec.awardMailedAt) rec.awardMailedAt = old.awardMailedAt;
@@ -3030,23 +3031,23 @@ async function inviteSend(who, body){
   const have = {}; (await listRows([eq('collection', 'invites'), eq('job_id', jobId)])).forEach(function(r){ have[low(r.email)] = r.data; });
   const accts = {}; (await listRows([eq('collection', 'users')])).forEach(function(r){ const d = r.data || {}; if (d.role === 'sub' || d.role === 'supplier') accts[low(r.email)] = d; });
   const at = new Date().toISOString(), rows = [], out = [];
-  let mailed = 0;
+  let mailed = 0, queued = 0, sendsAt = '';
   for (const e of emails) {
     const acct = accts[e], sup = acct ? acct.role === 'supplier' : asSup;
     const inv = Object.assign({}, have[e] || { id: 'i_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex'), jobId: jobId, email: e, token: crypto.randomBytes(16).toString('hex'), createdAt: at, createdBy: who.email, via: 'bidsite' }, { as: sup ? 'supplier' : 'sub' }, coName ? { company: coName } : {});
     if (sw.invite) {
       const link = acct ? PORTAL_ORIGIN + '/' : PORTAL_ORIGIN + '/?invite=' + inv.token + '&job=' + encodeURIComponent(jobId) + (sup ? '&as=supplier' : '');
       const m = BM.inviteMail(jr.data, link, !!(acct && acct.lang === 'es'), sup, !!acct, bidContactLine(await bidContactFor(jr.data), !!(acct && acct.lang === 'es')));   /* patch BIDCONTACT */
-      let ok = false; try { ok = !!(await require('./_lib/bidinvite.js').sendMail(e, m, { jobId: jobId, lang: acct && acct.lang === 'es' ? 'es' : 'en' })); } catch (x) { ok = false; }   /* patch SUBQUIET: a sub we picked → urgent (the gate) */
-      if (ok) { mailed++; inv.mailedAt = at; inv.mailedBy = who.email; }
+      let ok = false; try { ok = !!(await require('./_lib/bidinvite.js').sendMail(e, m, { jobId: jobId, lang: acct && acct.lang === 'es' ? 'es' : 'en', inv: inv, link: link })); } catch (x) { ok = false; }   /* patch SUBQUIET: a sub we picked → urgent (the gate) · patch INVITEHOLD: 6 PM – 7 AM → inv.sendsAt (goes 7:00 AM) */
+      if (ok) { mailed++; inv.mailedAt = at; inv.mailedBy = who.email; } else if (inv.sendsAt) { queued++; sendsAt = inv.sendsAt; }
     }
-    rows.push(rowFor('invites', inv)); out.push(pick(inv, ['id', 'jobId', 'email', 'company', 'token', 'createdAt', 'createdBy', 'as', 'mailedAt', 'usedAt', 'usedBy']));
+    rows.push(rowFor('invites', inv)); out.push(pick(inv, ['id', 'jobId', 'email', 'company', 'token', 'createdAt', 'createdBy', 'as', 'mailedAt', 'usedAt', 'usedBy', 'sendsAt']));
   }
   if (isDraft(jr.data) || autoOpened(jr.data)) {   /* an invite opens a draft as PRIVATE (the CRM's invite does the same): only invited accounts see it (patch BIDAUTO: + a job the old automatic way opened — a person puts it on now) */
     await upsertRows([rowFor('jobs', Object.assign({}, jr.data, { draft: false, visibility: 'private', status: isDraft(jr.data) ? 'open' : jr.data.status, openedPrivateAt: jr.data.openedPrivateAt || at, openedBy: who.email, autoPrivate: false, personOpenedAt: jr.data.personOpenedAt || at, personOpenedBy: who.email, updatedAt: at }))], who.email);
   }
   await upsertRows(rows, who.email);
-  return { ok: true, invites: out, mailed: mailed, mailOff: !sw.invite, skippedDnu: skippedDnu, skippedBlocked: skippedBlocked };
+  return { ok: true, invites: out, mailed: mailed, queued: queued, sendsAt: sendsAt, mailOff: !sw.invite, skippedDnu: skippedDnu, skippedBlocked: skippedBlocked };
 }
 /* ═══ patch BIDINVITE2 (owner 12/4: a town permit office, two dumpster-rental companies and a drywall sub were invited to an HVAC / plumbing
    job — "none of these should be here"):
@@ -3079,6 +3080,16 @@ async function inviteArchive(who, body){
   const inv = Object.assign({}, r.data);
   if (!inv.archivedAt) { Object.assign(inv, { archivedAt: new Date().toISOString(), archivedBy: who.email, archivedWhy: s(body.why).slice(0, 120) || 'removed' }); await upsertRows([rowFor('invites', inv)], who.email); }
   return { ok: true, invite: pick(inv, ['id', 'jobId', 'email', 'company', 'createdAt', 'as', 'mailedAt', 'usedAt', 'archivedAt', 'archivedBy', 'archivedWhy']) };
+}
+/* patch INVITEHOLD: ⏰ "Send now" on an invite waiting for 7:00 AM (6 PM – 7 AM Central the invite e-mail waits — _lib/subnotify.js) */
+async function inviteSendNow(who, body){
+  if (!who.isAdmin) throw Fail(403, 'GrayCo staff only.');
+  const id = s(body.id), r = okId(id) ? await getRow('invites', id) : null;
+  if (!r || !r.data || r.data.archivedAt) throw Fail(404, 'No such invite.');
+  const x = await require('./_lib/subnotify.js').sendNow({ inviteId: id });
+  if (!x.ok && !x.none) throw Fail(409, x.error || 'It did not go out.');
+  const now = await getRow('invites', id), inv = (now && now.data) || r.data;
+  return { ok: true, sent: !!(x.mailed || x.texted), already: !!x.none, invite: pick(inv, ['id', 'jobId', 'email', 'company', 'createdAt', 'as', 'mailedAt', 'usedAt', 'sendsAt', 'mailCancelled']) };
 }
 async function inviteClean(who, body){
   if (!who.isAdmin) throw Fail(403, 'GrayCo staff only.');
@@ -3496,10 +3507,11 @@ async function bmInviteSend(who, kind, rec, job){
   const BMl = require('./_lib/bidmail.js'); let sw = {}; try { sw = await BMl.cfg(); } catch (e) { sw = { invite: true }; }
   let sent = false, why = '';
   if (sw.invite === false) why = 'switched off (Admin → 📧 Bid site e-mails → Invitation to bid)';
-  else { const m = BMl.inviteMail(job, BI.link(inv, false, supplier), false, supplier, false, bidContactLine(await bidContactFor(job), false)); try { sent = !!(await BI.sendMail(email, m, { jobId: s(job.id) })); } catch (e) { sent = false; } if (!sent) why = 'the e-mail could not be sent'; }
+  else { const m = BMl.inviteMail(job, BI.link(inv, false, supplier), false, supplier, false, bidContactLine(await bidContactFor(job), false)); try { sent = !!(await BI.sendMail(email, m, { jobId: s(job.id), inv: inv, link: BI.link(inv, false, supplier) })); } catch (e) { sent = false; } if (!sent && !inv.sendsAt) why = 'the e-mail could not be sent'; }
   if (sent) { inv.mailedAt = at; inv.mailedBy = who.email; delete inv.heldAt; }
-  inv.sends = arr(inv.sends).concat([{ at: at, by: who.email, email: sent }]).slice(-20);
+  inv.sends = arr(inv.sends).concat([{ at: at, by: who.email, email: sent, sendsAt: !sent && inv.sendsAt ? inv.sendsAt : undefined }]).slice(-20);
   await upsertRows([rowFor('invites', inv)], who.email);
+  if (!sent && inv.sendsAt) return done({ state: 'queued', inviteId: inv.id, to: email, sendsAt: inv.sendsAt, why: BI.sendsWord(inv.sendsAt) + ' (after 6 PM — invites go 7 AM – 6 PM Central)' });   /* patch INVITEHOLD */
   return done(sent ? { state: 'sent', inviteId: inv.id, to: email } : { state: 'not-sent', inviteId: inv.id, why: why });
 }
 async function bidInvite(who, b){
@@ -4008,7 +4020,8 @@ exports.handler = async function (event) {
     if (action === 'paper-notes' || action === 'paper-typed') return J(200, await require('./_lib/denynote.js').bidSite(who, body, action, Object.assign({ getRow: getRow }, who.profile && !who.isAdmin ? pwDeps(who.profile.id, who.profile) : {})));   /* patch DENYNOTE: ⚠ a COI / W-9 GrayCo denied + ✍ Enter it by hand (the signed-in sub's own company only) */
     if (action === 'takeoffs') return J(200, await takeoffsAct(who, body));   /* patch MEASURE */
     if (action === 'invite-send') return J(200, await inviteSend(who, body));
-    if (action === 'invite-archive') return J(200, await inviteArchive(who, body));   /* patch BIDINVITE2: ✕ on an invite row — archived, the link stops working */
+    if (action === 'invite-archive') return J(200, await inviteArchive(who, body));
+    if (action === 'invite-sendnow') return J(200, await inviteSendNow(who, body));   /* patch INVITEHOLD: ⏰ Send now on a held invite (admin) */   /* patch BIDINVITE2: ✕ on an invite row — archived, the link stops working */
     if (action === 'invite-clean') return J(200, await inviteClean(who, body));       /* patch BIDINVITE2: 🧹 remove the invites that don't fit the job's trades */
     if (action === 'bid-perm' || action === 'bid-parts' || action === 'bid-manual' || action === 'bid-invite' || action === 'bid-acct' || action === 'bid-manual-edit' || action === 'bid-manual-withdraw' || action === 'bid-manual-gone' || action === 'email-bid-quote' || action === 'email-bid-move') {   /* patch BIDMANUAL */   /* patch MAILQUOTE2: + email-bid-move */   /* patch MAILQUOTE: + email-bid-quote */
       if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });

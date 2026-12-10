@@ -557,6 +557,7 @@ async function subsList(jobId){
   const deleted = id => !!s(id) && !!(tomb['vendors:' + s(id)] || tomb['subs:' + s(id)] || delL[s(id)]);
   const invited = {}, invN = {};
   inv.forEach(r => { const e = low(r.email || (r.data && r.data.email)); if (!e) return; invN[e] = (invN[e] || 0) + 1; if (jobId && s(r.job_id || (r.data && r.data.jobId)) === s(jobId)) invited[e] = 1; });
+  const heldOf = {}; inv.forEach(r => { const d = r.data || {}, e = low(d.email); if (e && jobId && s(d.jobId) === s(jobId) && !d.archivedAt && invHeld(d)) heldOf[e] = { sendsAt: s(d.sendsAt), inviteId: s(d.id) }; });   /* patch INVITEHOLD */
   /* patch SUBSYNC (owner: "subs … we already have in the CRM — make sure we don't duplicate if they use the same phone number, name, email
      etc. — make it merge"): each approved bid-site account is matched to the CRM's Subs / Vendors with the shared matcher (sub-match.js:
      link → e-mail → phone → company name; a similar name or two candidates = "🔗 Same sub?" for an owner, never merged on its own) */
@@ -601,7 +602,21 @@ async function subsList(jobId){
       contact: s(u.name), license: s(u.licenseNumbers), dba: s(u.dbaName), website: s(u.website), approvedAt: s(u.bidsApprovedAt), pp: papersSum(c, u.papersCrm),   /* BIDSUBS: what the CRM needs to add them */
       matchedBy: c ? (m.kind === 'strong' ? m.why : 'linked') : '', dupOf, sameSub: !c && m.kind === 'weak' ? m.cands.map(x => ({ id: s(x.rec.id), name: s(x.rec.name || x.rec.company), why: x.why })) : undefined });
   });
+  out.forEach(x => { const h = heldOf[x.email]; if (h) Object.assign(x, h); });   /* patch INVITEHOLD: ⏰ Sends 7:00 AM + Send now on the row */
   return out;
+}
+/* patch INVITEHOLD: an invite whose e-mail waits for 7:00 AM (stamped by _lib/bidinvite.js; cleared when it goes / is dropped; never shown hours late) */
+function invHeld(d){ const t = Date.parse(s(d && d.sendsAt)); return isFinite(t) && t > Date.now() - 3 * 3600e3; }
+/* patch INVITEHOLD: ⏰ "Send now" on a held invite (who may invite may send it now) — { jobId, email } | { inviteId } */
+async function inviteNow(who, b){
+  let id = s(b.inviteId);
+  if (!id) { const r = (await SP.listRows([SP.eq('collection', 'invites'), SP.eq('job_id', s(b.jobId))]).catch(() => [])).find(x => low(x.email || (x.data && x.data.email)) === low(b.email) && !(x.data && x.data.archivedAt)); id = s(r && r.data && r.data.id); }
+  if (!id) return { code: 404, error: 'No such invite.' };
+  const r = await require('./_lib/subnotify.js').sendNow({ inviteId: id });
+  if (!r.ok && !r.none) return { code: 409, error: r.error || 'It did not go out.' };
+  const job = await jobRow(s(b.jobId)).catch(() => null);
+  if (job && r.ok) { logTo(job, who, '⏰ Invite sent now (was waiting for 7:00 AM): ' + low(b.email || id)); await saveJob(job, who).catch(() => {}); }
+  return Object.assign({ ok: true, inviteId: id }, r, { already: !!r.none });
 }
 
 /* patch BIDINVITE2 (owner 12/4: an HVAC / plumbing job's "invite all" reached every sub, a permit office and dumpster vendors): no trades
@@ -656,7 +671,7 @@ async function invite(who, b){
     sent.push({ t, inv });
   }
   if (rows.length) await SP.upsertRows(rows, who.email);
-  let mailed = 0, es = 0;
+  let mailed = 0, es = 0, queued = 0, sendsAt = '';
   const BM = require('./_lib/bidmail.js'), sw = await BM.cfg();   /* patch BIDSITE3: Admin → 📧 Bid site e-mails → Invite e-mail */
   for (const x of sent) {   /* one e-mail per sub: nobody sees who else was invited */
     if (!sw.invite) break;
@@ -666,10 +681,10 @@ async function invite(who, b){
     const m = inviteMail(job, link, isEs, cl);
     m.subject = ((isEs ? 'GrayCo le invitó a ofertar: ' : 'GrayCo invited you to bid: ') + (s(job.title) || 'GrayCo project')).slice(0, 240);   /* patch BIDINVITE: the owner's subject */
     /* patch BIDINVITE: a sub e-mail, not a customer send — tagged 'trade', so ⏸ data-entry mode lets it go (and it is logged with every send) */
-    try { if (await require('./_lib/bidinvite.js').sendMail(x.t.email, m, { jobId: jobId, lang: isEs ? 'es' : 'en' })) { mailed++; x.inv.mailedAt = nowIso(); } } catch (e) {}   /* patch SUBQUIET: a sub we picked → urgent */
+    try { if (await require('./_lib/bidinvite.js').sendMail(x.t.email, m, { jobId: jobId, lang: isEs ? 'es' : 'en', inv: x.inv, link })) { mailed++; x.inv.mailedAt = nowIso(); } else if (x.inv.sendsAt) { queued++; sendsAt = x.inv.sendsAt; } } catch (e) {}   /* patch INVITEHOLD: 6 PM – 7 AM → 7:00 AM */   /* patch SUBQUIET: a sub we picked → urgent */
   }
-  try { const st = sent.filter(x => x.inv.mailedAt).map(x => SP.rowFor('invites', x.inv)); if (st.length) await SP.upsertRows(st, who.email); } catch (e) {}
-  return { ok: true, invited: rows.length, mailed, spanish: es, to: sent.length, visibility: job.draft ? 'draft' : (job.visibility || 'public'), mailOff: !sw.invite };
+  try { const st = sent.filter(x => x.inv.mailedAt || x.inv.sendsAt).map(x => SP.rowFor('invites', x.inv)); if (st.length) await SP.upsertRows(st, who.email); } catch (e) {}
+  return { ok: true, invited: rows.length, mailed, queued, sendsAt, spanish: es, to: sent.length, visibility: job.draft ? 'draft' : (job.visibility || 'public'), mailOff: !sw.invite };
 }
 
 async function visibility(who, b){
@@ -1514,6 +1529,7 @@ exports.handler = async function(event){
     else if (b.op === 'scopeask') r = await scopeAsk(who, b);
     else if (b.op === 'scopereview') r = await scopeReview(who, b);
     else if (b.op === 'matreq') { try { r = await SP.matReqDecide({ email: who.email, name: who.name, admin: !!who.admin }, b); } catch (e) { r = { code: e.status || 500, error: e.message }; } }   /* patch BIDSITE3 F: approve → the PO draft / decline with a note */
+    else if (b.op === 'invitenow') r = who.canInvite ? await inviteNow(who, b) : { code: 403, error: 'Only an admin, an estimator or the office invites subs.' };   /* patch INVITEHOLD */
     else if (b.op === 'signuplink') r = who.canInvite ? await require('./_lib/bidinvite.js').signupLink(Object.assign({}, b, { by: who.email })) : { code: 403, error: 'Only an admin, an estimator or the office sends sign-up links.' };   /* patch BIDINVITE: 📨 Send sign-up link */
     else if (b.op === 'sweep') r = await sweep(who);
     else if (b.op === 'link') r = await link(who, b);   /* patch BIDEST */

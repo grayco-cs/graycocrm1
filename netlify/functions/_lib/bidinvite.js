@@ -50,10 +50,27 @@ function link(inv, hasAccount, supplier){
 async function accounts(){ const out = {}; (await SP().listRows([SP().eq('collection', 'users')])).forEach(r => { const d = r.data || {}; if (d.role === 'sub' || d.role === 'supplier') out[low(r.email)] = d; }); return out; }
 function newInvite(jobId, email, by, via){ return { id: 'i_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex'), jobId, email: low(email), token: crypto.randomBytes(16).toString('hex'), createdAt: new Date().toISOString(), createdBy: s(by), via: via }; }
 /* patch SUBQUIET: through the sub-notice gate — an invite to a sub GrayCo picked is urgent (e-mail + the portal); o = { jobId, kind, ctx } */
+/* patch INVITEHOLD (owner 12/10: "when i invite people after 6pm on bid site send that invite 7 am the next day"): o.inv = the invite row —
+   6 PM – 7 AM Central the e-mail waits for 7:00 AM (the gate's queue): the row gets sendsAt (staff see "⏰ Sends 7:00 AM" + Send now) and,
+   when it goes, mailedAt. o.link = the invite link (kept for the morning e-mail). → true only when it went out NOW (the old answer). */
 async function sendMail(to, m, o){
-  o = o || {}; let ok = false;
-  try { ok = await require('./subnotify.js').mail(o.kind || 'bid_invite', to, m.subject, m.html, { jobId: s(o.jobId), ctx: Object.assign({ picked: true }, o.ctx || {}), lang: o.lang, send: function(t2, sj, h){ return trade(() => SP().sendMail(t2, sj, h)); } }); } catch (e) { ok = false; }
+  o = o || {}; let ok = false, r = null; const inv = o.inv && typeof o.inv === 'object' ? o.inv : null;
+  try {
+    r = await require('./subnotify.js').send({ kind: o.kind || 'bid_invite', to: to, subject: m.subject, html: m.html, jobId: s(o.jobId), ctx: Object.assign({ picked: true }, o.ctx || {}), lang: o.lang,
+      inviteId: inv ? s(inv.id) : '', ref: inv ? 'inv|' + s(inv.id) : '', link: s(o.link) || (/href="(https:\/\/[^"]+)"/.exec(s(m.html)) || [])[1] || '',
+      send: function(t2, sj, h){ return trade(() => SP().sendMail(t2, sj, h)); } });
+    ok = !!r && r.mail === 'sent';
+  } catch (e) { ok = false; }
+  if (inv && r && r.mail === 'queued' && r.sendsAt) { inv.sendsAt = r.sendsAt; inv.mailQueuedAt = new Date().toISOString(); delete inv.mailCancelled; }
+  else if (inv && ok) delete inv.sendsAt;
+  if (o.result && typeof o.result === 'object') Object.assign(o.result, { mail: r ? r.mail : 'failed', sendsAt: r && r.mail === 'queued' ? s(r.sendsAt) : '' });
   return ok;
+}
+/* the words for a held invite ("⏰ Sends 7:00 AM") — Central time */
+function sendsWord(iso){
+  const t = Date.parse(s(iso)); if (!isFinite(t)) return '';
+  let tm = ''; try { tm = new Date(t).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' }); } catch (e) { tm = '7:00 AM'; }
+  return '⏰ Sends ' + tm;
 }
 
 /* 📨 Send sign-up link — one sub, by e-mail and / or text. o = { email, phone, name, lang, as, via: ['email','sms'], by } */
@@ -70,14 +87,17 @@ async function signupLink(o, deps){
   const have = (await SP().listRows([SP().eq('collection', 'invites'), SP().eq('job_id', SIGNUP)])).find(r => low(r.email) === key && !(r.data && r.data.usedAt));
   const inv = Object.assign({}, have ? have.data : newInvite(SIGNUP, key, o.by, 'signup-link'), { name: s(o.name).slice(0, 120), phone: ph, as: s(o.as) === 'supplier' ? 'supplier' : 'sub' });
   const es = s(o.lang) === 'es', url = link(inv, false, inv.as === 'supplier'), out = { ok: true, link: url, mailed: false, texted: false };
-  if (wantMail) { const m = signupMail(url, es, o.name); out.mailed = await sendMail(email, m); if (out.mailed) inv.mailedAt = new Date().toISOString(); else out.mailWhy = 'the e-mail could not be sent (e-mail off, or the provider refused)'; }
+  if (wantMail) { const m = signupMail(url, es, o.name), mr = {}; out.mailed = await sendMail(email, m, { inv: inv, link: url, lang: es ? 'es' : 'en', result: mr }); if (out.mailed) inv.mailedAt = new Date().toISOString();
+    else if (mr.mail === 'queued') { out.queued = true; out.sendsAt = mr.sendsAt; out.mailWhy = 'after 6 PM — it goes at 7:00 AM (' + sendsWord(mr.sendsAt).replace(/^⏰ /, '') + ')'; }   /* patch INVITEHOLD */
+    else out.mailWhy = 'the e-mail could not be sent (e-mail off, or the provider refused)'; }
   if (wantText) {
     const SA = require('./smsalert.js');
     let opt = {}; try { opt = await (deps.optouts ? deps.optouts() : SA._D.optouts()); } catch (e) { opt = {}; }
     if (opt[ph]) out.textWhy = 'that number texted STOP — no text';
     else {
       const body = (es ? 'GrayCo: le invitamos al sitio de licitaciones de GrayCo. Cree su cuenta (queda aprobada): ' : 'GrayCo: you are invited to the GrayCo bid site. Make your account (it is approved): ') + url + (es ? ' Responda STOP para no recibir más.' : ' Reply STOP to opt out.');
-      let r = null, g = null; try { g = await require('./subnotify.js').send({ kind: 'bid_invite', phone: ph, text: body, ctx: { picked: true }, portalDone: true, sendText: function(p2, b2){ return deps.sendText ? deps.sendText(p2, b2) : SA.sendC(p2, b2, 'trade', { who: s(o.name) || key, kind: 'signup-link' }); } }); r = { ok: g.text === 'sent', why: g.text === 'queued' ? 'quiet hours / one text a day — it goes in the morning' : '' }; } catch (e) { r = { ok: false, error: s(e && e.message) }; }   /* patch SUBQUIET */
+      let r = null, g = null; try { g = await require('./subnotify.js').send({ kind: 'bid_invite', phone: ph, text: body, ctx: { picked: true }, portalDone: true, inviteId: s(inv.id), sendText: function(p2, b2){ return deps.sendText ? deps.sendText(p2, b2) : SA.sendC(p2, b2, 'trade', { who: s(o.name) || key, kind: 'signup-link' }); } }); r = { ok: g.text === 'sent', why: g.text === 'queued' ? 'quiet hours / one text a day — it goes in the morning' : '' }; } catch (e) { r = { ok: false, error: s(e && e.message) }; }   /* patch SUBQUIET */
+      if (g && g.text === 'queued' && g.sendsAt) { inv.sendsAt = inv.sendsAt || g.sendsAt; out.textQueued = true; out.sendsAt = out.sendsAt || g.sendsAt; }   /* patch INVITEHOLD */
       out.texted = !!(r && r.ok); if (out.texted) inv.textedAt = new Date().toISOString(); else out.textWhy = s(r && (r.error || r.why)) || 'the text could not be sent';
     }
   }
@@ -85,4 +105,4 @@ async function signupLink(o, deps){
   await SP().upsertRows([SP().rowFor('invites', inv)], s(o.by) || 'signup-link');
   return out;
 }
-module.exports = { SIGNUP, inviteMail, signupMail, link, accounts, newInvite, sendMail, signupLink, trade };
+module.exports = { SIGNUP, inviteMail, signupMail, link, accounts, newInvite, sendMail, signupLink, trade, sendsWord };

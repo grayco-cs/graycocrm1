@@ -7879,13 +7879,13 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
     for (const [k, part] of parts) {
       try {
         const r = await api('invite-send', { jobId: job.id, emails: part.map(x => x.email), as: k, skipDnu: true });
-        (r.invites || []).forEach(g => got.push(g)); st.mailed += r.mailed || 0; st.skipped += (r.skippedDnu || 0) + (r.skippedBlocked || 0);
+        (r.invites || []).forEach(g => got.push(g)); st.mailed += r.mailed || 0; st.queued = (st.queued || 0) + (r.queued || 0); st.skipped += (r.skippedDnu || 0) + (r.skippedBlocked || 0);
       } catch (e) { st.failed += part.length; showToast(e.message || Ls('Could not send some invites.', 'No se pudieron enviar algunas invitaciones.'), 'error'); }
       st.done += part.length; setProg({ ...st });
     }
     if (got.length) setInvites(prev => { const next = [...prev.filter(i => !got.some(g => g.id === i.id)), ...got]; try { rememberLoaded(['invites'], { invites: next }); } catch (e) {} return next; });
     st.end = true; setProg({ ...st }); setSel({}); setNote('');
-    showToast('✉️ ' + got.length + ' ' + (t.igInvited || 'invited') + (st.mailed ? ' · ' + st.mailed + ' ' + (t.mailedL || 'e-mailed') : ''));
+    showToast('✉️ ' + got.length + ' ' + (t.igInvited || 'invited') + (st.mailed ? ' · ' + st.mailed + ' ' + (t.mailedL || 'e-mailed') : '') + invQueuedNote(st.queued));
   }
   const who = kind === 'supplier' ? (t.igSuppliers || 'suppliers') : (t.igSubs || 'subs');
   const pill = (on, extra) => ({ border: `1px solid ${on ? styles.accent : styles.border}`, background: on ? '#FFFBEB' : '#fff', borderRadius: 999, padding: '5px 10px', cursor: 'pointer', fontWeight: 700, fontSize: 12, ...(extra || {}) });
@@ -7988,6 +7988,13 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
   );
 }
 
+/* patch INVITEHOLD: " · ⏰ 2 go at 7:00 AM" — invites made 6 PM – 7 AM Central wait for the morning */
+function invQueuedNote(n) { return n ? ' · ⏰ ' + n + ' ' + Ls('go at 7:00 AM (after 6 PM)', 'salen a las 7:00 AM (después de las 6 PM)') : ''; }
+/* patch INVITEHOLD: "7:00 AM" when this invite's e-mail waits for the morning (the server clears sendsAt when it goes) */
+function invHeldAt(inv) {
+  const at = Date.parse((inv && inv.sendsAt) || ''); if (!isFinite(at) || at < Date.now() - 3 * 3600e3) return '';
+  try { return new Date(at).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' }); } catch (e) { return '7:00 AM'; }
+}
 function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users }) {
   const [email, setEmail] = useState('');
   /* patch INVCO (owner 11/23 "make sure i can enter the companies name on this invite subs spot"): a company-name box — type part of a
@@ -8027,7 +8034,7 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
       const got = r.invites || [];
       setInvites(prev => { const next = [...prev.filter(i => !got.some(g => g.id === i.id)), ...got]; try { rememberLoaded(['invites'], { invites: next }); } catch (e) {} return next; });
       setEmail(''); setCompany('');
-      showToast(r.mailed ? t.inviteMailed + ' (' + r.mailed + ')' : t.inviteNotMailed);
+      showToast(r.mailed ? t.inviteMailed + ' (' + r.mailed + ')' + invQueuedNote(r.queued) : (r.queued ? '✉️' + invQueuedNote(r.queued) : t.inviteNotMailed));   /* patch INVITEHOLD */
     } catch (e) { showToast(e.message || Ls('Could not send the invite.', 'No se pudo enviar la invitación.'), 'error'); }
     setBusy(false);
   }
@@ -8048,6 +8055,15 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
   /* patch BIDINVITE2 (owner 12/4): ✕ asks inline; Yes ARCHIVES the invite on the server (the link and the sub's view of the job stop; the
      record is kept, never purged) */
   function archivedHere(list) { const m = {}; (list || []).forEach(x => { if (x && x.id) m[x.id] = x; }); setInvites(prev => { const next = prev.map(i => m[i.id] ? { ...i, ...m[i.id] } : i); try { rememberLoaded(['invites'], { invites: next }); } catch (e) {} return next; }); }
+  /* patch INVITEHOLD (owner 12/10: "when i invite people after 6pm on bid site send that invite 7 am the next day not at 10 pm"): an invite
+     made 6 PM – 7 AM Central waits for 7:00 AM — the row says ⏰ Sends 7:00 AM, with Send now (admins; the server sends it once) */
+  const [nowBusy, setNowBusy] = useState('');
+  async function sendInviteNow(id) {
+    setNowBusy(id);
+    try { const r = await api('invite-sendnow', { id }); archivedHere([{ ...(r.invite || { id }), sendsAt: (r.invite && r.invite.sendsAt) || '' }]); showToast(r.sent ? Ls('✉ Invite sent now.', '✉ Invitación enviada ahora.') : (r.already ? Ls('Nothing was waiting — it already went.', 'No había nada pendiente — ya se envió.') : Ls('Not sent.', 'No se envió.'))); }
+    catch (e) { showToast(e.message || Ls('Could not send it.', 'No se pudo enviar.'), 'error'); }
+    setNowBusy('');
+  }
   async function removeInvite(id) {
     setRmBusy(id);
     try { const r = await api('invite-archive', { id, why: Ls('removed on the bid site', 'eliminada en el sitio de licitaciones') }); archivedHere([r.invite]); setRmAsk(''); showToast(t.invRemoved || 'Invite removed — the link no longer works.'); }
@@ -8117,6 +8133,10 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
               <div data-invite-row={inv.email} style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {inv.company ? <><strong>{inv.company}</strong> · </> : null}<strong>{inv.email}</strong>{inv.as === 'supplier' ? ' · 🧱' : ''}{inv.mailedAt ? <span style={{ color: styles.green }}> · ✉ {t.mailedL}</span> : ''}{inv.usedAt ? ' · ✓' : ''}
               </div>
+              {invHeldAt(inv) ? <span data-invite-held={inv.email} title={Ls('Invites made after 6 PM go at 7:00 AM Central', 'Las invitaciones después de las 6 PM salen a las 7:00 AM (hora central)')} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 700, color: styles.accentDk, background: styles.accentSoft, borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' }}>
+                ⏰ {Ls('Sends', 'Sale')} {invHeldAt(inv)}
+                <button type="button" data-invite-now={inv.email} disabled={nowBusy === inv.id} onClick={() => sendInviteNow(inv.id)} style={{ background: styles.green, color: '#fff', border: 'none', borderRadius: 999, padding: '2px 8px', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>{nowBusy === inv.id ? '…' : Ls('Send now', 'Enviar ahora')}</button>
+              </span> : null}
               <button onClick={() => copyLink(inv)} title="Copy invite link" style={{
                 background: styles.navy, color: '#fff', border: 'none', cursor: 'pointer',
                 padding: '5px 10px', borderRadius: 4, fontSize: 11, fontWeight: 600,
@@ -8255,9 +8275,9 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
     const skip = list.filter(x => invitedHere[x.email] || onJob.has(x.email)), go = list.filter(x => !skip.includes(x));
     if (!go.length) { setMsg(skip.map(x => x.email).join(', ') + ' — ' + (t.ipAlready || 'already invited / bid in on this job')); return; }
     setBusy(true); setMsg('');
-    const got = []; let mailed = 0, failed = 0, err = '';
+    const got = []; let mailed = 0, failed = 0, err = '', queued = 0;
     for (const x of go) {
-      try { const r = await api('invite-send', { jobId: job.id, emails: [x.email], as: x.kind === 'supplier' ? 'supplier' : 'sub', company: String(x.company || '').trim().slice(0, 120) }); (r.invites || []).forEach(g => got.push(g)); mailed += r.mailed || 0; }
+      try { const r = await api('invite-send', { jobId: job.id, emails: [x.email], as: x.kind === 'supplier' ? 'supplier' : 'sub', company: String(x.company || '').trim().slice(0, 120) }); (r.invites || []).forEach(g => got.push(g)); mailed += r.mailed || 0; queued += r.queued || 0; }
       catch (e) { failed++; err = e.message || Ls('Could not send the invite.', 'No se pudo enviar la invitación.'); }
     }
     if (got.length) setInvites(prev => { const next = [...prev.filter(i => !got.some(g => g.id === i.id)), ...got]; try { rememberLoaded(['invites'], { invites: next }); } catch (e) {} return next; });
@@ -8265,7 +8285,7 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
     setTray(tr => tr.filter(x => !done.has(x.email)));
     if (typed.length && typed.every(e => done.has(e) || invitedHere[e] || onJob.has(e))) setQ('');
     setMsg([got.length ? '✉ ' + got.length + ' ' + (t.igInvited || 'invited') : '', skip.length ? skip.length + ' ' + (t.ipSkipped || 'already invited — not sent again') : '', failed ? '⚠ ' + failed + ' ' + (t.ipFailed || 'not sent') + ' — ' + err : ''].filter(Boolean).join(' · '));
-    if (failed) showToast(err, 'error'); else showToast(mailed ? t.inviteMailed + ' (' + mailed + ')' : t.inviteNotMailed);
+    if (failed) showToast(err, 'error'); else showToast(mailed ? t.inviteMailed + ' (' + mailed + ')' + invQueuedNote(queued) : (queued ? '✉️' + invQueuedNote(queued) : t.inviteNotMailed));   /* patch INVITEHOLD */
     setBusy(false);
   }
   const jobTrades = mbJobTrades(job);
