@@ -82,7 +82,7 @@ const ALIAS = {
   /* patch SITETRADES */ metals: 'steel', ironwork: 'steel', blacktop: 'paving', clearing: 'clearing', tree: 'clearing', trees: 'clearing', stump: 'clearing', civil: 'civil', sewer: 'civil'
 };
 function tradeKeys(t){
-  const out = new Set(), w = low(t).replace(/heating\s*(?:and|&)\s*air|heat\s*(?:and|&)\s*air/g, ' hvac ').replace(/\ba\s*\/\s*c\b/g, ' hvac ').replace(/[^a-z0-9]+/g, ' ').split(' ').filter(Boolean);
+  const out = new Set(), w = low(t).replace(/heating\s*(?:and|&)\s*air|heat\s*(?:and|&)\s*air/g, ' hvac ').replace(/\ba\s*\/\s*c\b/g, ' hvac ').replace(/\bnew\s+construction\b/g, ' ')   /* patch TRADELIC: "Plumbing — new construction" is plumbing, not a "construction" trade */.replace(/[^a-z0-9]+/g, ' ').split(' ').filter(Boolean);
   w.forEach(x => { if (STOP.has(x)) return; if (ALIAS[x]) out.add(ALIAS[x]); else if (x.length >= 4 && !/^\d+$/.test(x)) out.add(x.replace(/s$/, '')); });
   return out;
 }

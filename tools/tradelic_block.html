@@ -1,0 +1,47 @@
+<script id="gc-patch-tradelic">
+/* patch TRADELIC (owner 12/10): Electrical, HVAC and "Plumbing — new construction" need the sub's state contractor license on file (the
+   license file + its number; an expired one counts as missing). "Plumbing — general (service & repair)" needs none; an old plain "Plumbing"
+   reads as the general one. The rule is in /trades-core.js (licNeed / licMissing — the same file the server and the bid site use).
+   Here, on the CRM (read only — nothing is e-mailed or texted to anyone):
+     · each row of the Subs list and a sub's page: "⚠ License needed: Electrical" when they have a licensed trade and no valid license file;
+     · ✉️ Invite subs (bid job): the same chip on each row; "Invite all subs in these trades" skips them for those trades (the server,
+       bid-hub.js) and says who; a sub ticked by hand is still invited, with a warning;
+     · ✕ Deny sign-up → "wrong / missing info": the License reason says when the sign-up's trades need one and none was uploaded.
+   window._gcTradeLic = { missing(rec), rowChip(rec), detailHtml(rec), denyHint(signup) } */
+(function(W){
+'use strict';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function TC(){ return W._gcTrades || null; }
+function V(){ return W._gcTradesVocab || null; }
+function tradesOf(r){ var T = TC(); if (!T) return []; return T.split(arr(r && r.trades).concat([s(r && r.trade)]).filter(Boolean)); }
+function missing(r){
+  try { var T = TC(); if (!T || !T.licMissing || !r || r.isCustomer === true) return [];
+    if (/supplier|material/i.test(s(r.cat) + ' ' + s(r.type)) && !/sub/i.test(s(r.cat))) return [];
+    return T.licMissing(tradesOf(r), r, undefined, V()); } catch (e) { return []; }
+}
+var CHIP = 'display:inline-block;margin:3px 4px 0 0;padding:1px 8px;border-radius:999px;font:700 11px Inter,Arial,sans-serif;color:#92400E;background:#FEF3C7;border:1px solid #FCD34D;white-space:nowrap';
+function rowChip(r){
+  var m = missing(r); if (!m.length) return '';
+  var names = TC().licLabel(m, 'en', V());
+  return '<span data-gctl-chip="' + esc(s(r.id)) + '" style="' + CHIP + '" title="No license on file for ' + esc(names) + ' — not auto-invited to those trades until one is on file (you can still invite them by hand).">⚠ License needed: ' + esc(names) + '</span>';
+}
+function detailHtml(r){
+  var m = missing(r); if (!m.length) return '';
+  var names = TC().licLabel(m, 'en', V());
+  return '<div data-gctl-detail="1" style="margin:8px 0;padding:8px 12px;border:1px solid #FCD34D;background:#FFFBEB;border-radius:8px;font:13px Inter,Arial,sans-serif;color:#1f2937">'
+    + '<b style="color:#92400E">⚠ License needed: ' + esc(names) + '</b><br>No valid state contractor license on file for ' + esc(names) + ' (the license file + its number; an expired one counts as missing). '
+    + 'This sub is <b>not auto-invited</b> to those trades until a license is on file — you can still invite them by hand (you will see a warning). Add the license to their Files (kind: License) or ask them to upload it on the bid site (My Documents → License). Nothing is sent to them automatically.</div>';
+}
+/* the ✕ Deny panel's License reason: the sign-up's trades need one and none was uploaded */
+function denyHint(b){
+  try { var T = TC(); if (!T || !b) return '';
+    var items = arr(b.docs).filter(function(d){ return d && d.type === 'license'; }).map(function(d){ var l = d.lic || {}; return { type: 'license', fileRef: s(d.name) || 'file', licNumber: s(l.number), licType: s(l.type), licTrades: arr(l.trades), expirationDate: s(d.exp) }; });
+    var m = T.licMissing(arr(b.trades), { items: items }, undefined, V()); if (!m.length) return '';
+    return ' <span data-gctl-deny="1" style="' + CHIP + '">⚠ needed for ' + esc(T.licLabel(m, 'en', V())) + ' — none on file</span>';
+  } catch (e) { return ''; }
+}
+W._gcTradeLic = { missing: missing, rowChip: rowChip, detailHtml: detailHtml, denyHint: denyHint };
+})(window);
+</script>

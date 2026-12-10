@@ -24,7 +24,7 @@ const SIX = ['site', 'structure', 'exterior', 'interior', 'mep', 'specialty'];
 ok('A1 six groups in order (Site & civil · Structure · Exterior · Interior · MEP · Specialty & restoration) + Suppliers last', G.map(g => g.id).join() === SIX.concat(['supply']).join() && G[0].en === 'Site & civil' && G[5].en === 'Specialty & restoration', G.map(g => g.id));
 const want = { site: ['Clearing & tree removal', 'Sitework & earthwork', 'Erosion control', 'Civil & underground utilities', 'Paving & asphalt', 'Fencing & decks', 'Landscaping', 'Demolition'],
   structure: ['Concrete', 'Structural steel & misc. metals', 'Framing (wood)'], exterior: ['Windows & doors', 'Glass & storefronts', 'Shingle roofing'],
-  interior: ['Finish carpentry & millwork', 'Doors & hardware', 'Drywall', 'Paint'], mep: ['Electrical', 'Plumbing', 'HVAC', 'Fire protection', 'Low voltage & data', 'Elevators'],
+  interior: ['Finish carpentry & millwork', 'Doors & hardware', 'Drywall', 'Paint'], mep: ['Electrical', 'Plumbing — general (service & repair)', 'Plumbing — new construction', 'HVAC',   /* patch TRADELIC: Plumbing split */ 'Fire protection', 'Low voltage & data', 'Elevators'],
   specialty: ['Specialties (toilet accessories & signage)', 'Mitigation', 'Abatement', 'Cleaning'] };
 const miss = []; Object.keys(want).forEach(id => { const g = G.find(x => x.id === id) || { trades: [] }; want[id].forEach(n => { if (!g.trades.some(t => t.en === n)) miss.push(id + ':' + n); }); });
 ok('A2 the commercial / site trades are on the list in their group (Sitework, Clearing, Civil, Paving, Fencing, Steel, Millwork, Glass, Doors & hardware, Specialties, Low voltage, Elevators, Fire protection)', !miss.length, miss);

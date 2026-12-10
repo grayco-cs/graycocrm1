@@ -71,7 +71,8 @@ const GROUPS = [
     ['cabinets', 'Cabinets', 'Gabinetes'], ['millwork', 'Finish carpentry & millwork', 'Carpintería de acabados y ebanistería'],
     ['doors-hardware', 'Doors & hardware', 'Puertas y herrajes'] ] },
   { id: 'mep', en: 'MEP', es: 'MEP (instalaciones)', trades: [
-    ['electrical', 'Electrical', 'Electricidad'], ['plumbing', 'Plumbing', 'Plomería'], ['hvac', 'HVAC', 'HVAC (climatización)'],
+    ['electrical', 'Electrical', 'Electricidad'], ['plumbing', 'Plumbing — general (service & repair)', 'Plomería — general (servicio y reparación)'],
+    ['plumbing-new', 'Plumbing — new construction', 'Plomería — construcción nueva'], ['hvac', 'HVAC', 'HVAC (climatización)'],   /* patch TRADELIC: Plumbing split (general needs no license; new construction does) */
     ['fire-protection', 'Fire protection', 'Protección contra incendios'], ['low-voltage', 'Low voltage & data', 'Bajo voltaje y datos'],
     ['elevators', 'Elevators', 'Elevadores'] ] },
   { id: 'specialty', en: 'Specialty & restoration', es: 'Especialidades y restauración', trades: [
@@ -151,6 +152,11 @@ const ALIASES = {
   'fire protection': 'fire-protection', 'fire sprinklers': 'fire-protection', 'fire sprinkler': 'fire-protection', 'fire suppression': 'fire-protection', 'fire alarm': ['fire-protection', 'low-voltage'], 'sprinkler fitters': 'fire-protection',
   'elevator': 'elevators', 'elevators': 'elevators', 'elevator installation': 'elevators', 'conveying': 'elevators', 'escalators': 'elevators', 'wheelchair lifts': 'elevators',
   'plumbing': 'plumbing', 'plumber': 'plumbing',
+  /* patch TRADELIC: the old plain "Plumbing" = the general one (no data lost); new construction said any way → its own trade */
+  'plumbing general service and repair': 'plumbing', 'plumbing general': 'plumbing', 'general plumbing': 'plumbing', 'plumbing service': 'plumbing', 'service plumbing': 'plumbing',
+  'plumbing service and repair': 'plumbing', 'plumbing repair': 'plumbing', 'plumbing repairs': 'plumbing', 'service and repair plumbing': 'plumbing',
+  'plumbing new construction': 'plumbing-new', 'new construction plumbing': 'plumbing-new', 'plumbing new': 'plumbing-new', 'new plumbing': 'plumbing-new', 'plumbing rough in': 'plumbing-new', 'rough in plumbing': 'plumbing-new',
+  'plomeria': 'plumbing', 'plomeria general': 'plumbing', 'plomeria construccion nueva': 'plumbing-new',
   'hvac': 'hvac', 'mechanical': 'hvac', 'heating and air': 'hvac', 'heat and air': 'hvac', 'ac': 'hvac', 'ductwork': 'hvac',
   /* interior */
   'insulation': 'insulation', 'spray foam': 'insulation', 'drywall': 'drywall', 'sheetrock': 'drywall', 'gypsum': 'drywall', 'drywall and finish': 'drywall',
@@ -293,7 +299,59 @@ function groups(vocab, kind){
   return kind === 'supplier' ? [sup].concat(list) : kind === 'sub' ? list : list.concat([sup]);
 }
 function chips(vocab, kind){ const out = []; groups(vocab, kind).forEach(g => g.trades.forEach(t => out.push(t.en))); return out; }
-function same(a, b, vocab){ const x = canon(a, vocab).ids; if (!x.length) return false; const y = canon(b, vocab).ids; return x.some(id => y.indexOf(id) > -1); }
+/* patch TRADELIC: the two plumbing trades are one family for matching (a "Plumbing" job finds both; the license rule decides invites) */
+const FAMILY = { 'plumbing-new': 'plumbing' };
+const fam = ids => ids.map(id => FAMILY[id] || id);
+function same(a, b, vocab){ const x = fam(canon(a, vocab).ids); if (!x.length) return false; const y = fam(canon(b, vocab).ids); return x.some(id => y.indexOf(id) > -1); }
+/* ── patch TRADELIC (owner 12/10): Electrical, HVAC and new-construction Plumbing need the sub's state contractor license on file
+   (the license number + the license file, PDF or image; an expired one counts as missing). ONE rule for the bid-site sign-up /
+   My Profile (server-enforced in subportal.js), the staff "⚠ License needed" chip and "Invite all" (bid-hub.js), the CRM page.
+     LIC_TRADES                       the trade ids that need it
+     licNeed(trades, vocab)           → the ids of those trades the list holds (a word that means several trades — "Low voltage" —
+                                        never makes a license needed; only a trade itself or a one-trade alias)
+     licItems(rec)                    → every license on a record, normalised { trades: [ids], number, exp, file, rejected }:
+                                        bid-site papers (subdocs items type 'license'), a CRM sub's files (kind / sub 'license'),
+                                        the papers copied to the CRM (papersCrm kind 'license'); the record's own licenseExp is the date
+                                        of a CRM license file that has none
+     licValid(item, today)            → a file, a number (or a CRM file — the office filed it), not expired, not denied
+     licMissing(trades, rec, today, vocab) → the needed ids with no valid license covering them (a license naming no trade covers
+                                        every one — old papers; a license naming trades covers those; a plumbing license covers both
+                                        plumbing trades)
+     licLabel(ids, lang, vocab)       → "Electrical, HVAC" ── */
+const LIC_TRADES = ['electrical', 'hvac', 'plumbing-new'];
+function today10(){ const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function ymd10(v){ const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s(v)); return m ? m[0] : ''; }
+function licNeed(list, vocab){
+  const out = [];
+  split(list).forEach(v => { const c = canonOne(v, vocab); if (c.status === 'unknown' || c.status === 'ignored' || c.status === 'nontrade') return;
+    if (c.ids.length !== 1 && c.status !== 'master') return;
+    c.ids.forEach(id => { if (LIC_TRADES.indexOf(id) > -1 && out.indexOf(id) < 0) out.push(id); }); });
+  return LIC_TRADES.filter(id => out.indexOf(id) > -1);
+}
+function licTradesOf(x, vocab){
+  const t = arr(x && (x.licTrades || x.trades)).map(s).filter(Boolean);
+  if (t.length) { const o = []; t.forEach(v => { const id = byId(v, vocab) ? v : (canonOne(v, vocab).ids[0] || ''); if (LIC_TRADES.indexOf(id) > -1 && o.indexOf(id) < 0) o.push(id); if (id === 'plumbing' && o.indexOf('plumbing-new') < 0) o.push('plumbing-new'); }); return o; }
+  /* an old license paper: its type words ("Electrical", "Plumbing", "Mechanical") say what it covers; none → every trade */
+  const w = norm([x && x.licType, x && x.label, x && x.licClass].filter(Boolean).join(' '));
+  const o = []; if (/\belectric/.test(w)) o.push('electrical'); if (/\b(hvac|mechanical|heating|air conditioning|refrigeration)\b/.test(w)) o.push('hvac'); if (/\bplumb/.test(w)) o.push('plumbing-new');
+  return o;
+}
+function licItems(rec, vocab){
+  const r = rec && typeof rec === 'object' ? rec : {}, out = [];
+  arr(r.items).concat(Array.isArray(rec) ? rec : []).forEach(d => { if (d && d.type === 'license') out.push({ src: 'bid', trades: licTradesOf(d, vocab), number: s(d.licNumber), exp: ymd10(d.expirationDate), file: !!s(d.fileRef || d.dataUrl), rejected: !!(d.rejected || d.archivedAt) }); });
+  arr(r.files).forEach(f => { if (!f || typeof f !== 'object') return; const k = s(f.kind) + ' ' + s(f.sub);
+    if (!/\blicense\b/i.test(k) && !(/^license/i.test(s(f.label)))) return;
+    out.push({ src: 'crm', trades: licTradesOf(f, vocab), number: s(f.licNumber) || s(r.license || r.licenseNumbers), exp: ymd10(f.exp) || ymd10(r.licenseExp || r.licExpiration), file: !!s(f.ref || f.url || f.path || f.name), crm: true, rejected: !!(f.rejected || f.archived || f.deleted) }); });
+  arr(r.papersCrm).concat(arr(r.papers)).forEach(p => { if (p && p.kind === 'license') out.push({ src: 'crm', trades: licTradesOf(p, vocab), number: s(p.licNumber), exp: ymd10(p.exp), file: !!s(p.ref), crm: true, rejected: false }); });
+  return out;
+}
+function licValid(it, today){ if (!it || it.rejected || !it.file) return false; if (!it.crm && !s(it.number)) return false; return !(it.exp && it.exp < (today || today10())); }
+function licMissing(list, rec, today, vocab){
+  const need = licNeed(list, vocab); if (!need.length) return [];
+  const ok = licItems(rec, vocab).filter(it => licValid(it, today));
+  return need.filter(id => !ok.some(it => !it.trades.length || it.trades.indexOf(id) > -1));
+}
+function licLabel(ids, lang, vocab){ return arr(ids).map(id => label(id, lang, vocab)).filter(Boolean).join(', '); }
 /* the areas a typed text means: { ids, known (labels), unknown (typed pieces), travel: { miles, from } | null } */
 function areaById(id, vocab){ if (AREA_BY[id]) return AREA_BY[id]; const a = arr(vocabOf(vocab).areas).filter(x => x && typeof x === 'object' && s(x.id) === s(id))[0]; return a ? { id: s(a.id), en: s(a.en), es: s(a.es) || s(a.en), state: s(a.state) || 'added', places: placesOf(norm(a.places || a.en)) } : null; }
 function areaLabel(id, lang, vocab){ if (id === '*') return lang === 'es' ? 'Cualquier lugar' : 'Anywhere'; const a = areaById(id, vocab); return a ? (lang === 'es' ? a.es : a.en) : ''; }
@@ -367,7 +425,7 @@ function reportRows(){
   Object.keys(NON_TRADES).forEach(k => { const n = NON_TRADES[k]; rows.push({ typed: k, to: arr(n.ids).map(id => BY[id].en), services: arr(n.services), areas: arr(n.areas), where: 'not a trade', unsure: !!n.review, note: s(n.note) }); });
   return rows;
 }
-const API = { GROUPS, SUPPLY, RETIRED, GROUP_ALIAS, ALIASES, NON_TRADES, SERVICES, AREAS, AREA_GROUPS, AREA_ALIASES, AREA_LIST, areaById, areaLabel, areaCanon, areaGroups, profileAreas, hasArea, jobPlace, areaFit, TRADES, norm, split, canonOne, canon, label, es, groups, chips, same, areaCheck, serviceCheck, reportRows, byId, vocabOf };
+const API = { LIC_TRADES, licNeed, licItems, licValid, licMissing, licLabel, licTradesOf, GROUPS, SUPPLY, RETIRED, GROUP_ALIAS, ALIASES, NON_TRADES, SERVICES, AREAS, AREA_GROUPS, AREA_ALIASES, AREA_LIST, areaById, areaLabel, areaCanon, areaGroups, profileAreas, hasArea, jobPlace, areaFit, TRADES, norm, split, canonOne, canon, label, es, groups, chips, same, areaCheck, serviceCheck, reportRows, byId, vocabOf };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 if (root) root._gcTrades = API;
 })(typeof window !== 'undefined' ? window : null);

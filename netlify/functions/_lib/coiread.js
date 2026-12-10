@@ -5,7 +5,8 @@
    Access" said "Add the expiration date for: GL"): "What's that mean, shouldn't it read his pdf. Workman's comp takes workman's comp
    exemption papers too if that's what it is."
 
-   read({ buf, mime, name, want }) — want: 'gl' | 'wc' | 'wcx' (the row the file was picked on) → {
+   read({ buf, mime, name, want }) — want: 'gl' | 'wc' | 'wcx' | 'lic' (the row the file was picked on; patch TRADELIC: 'lic' = a
+     state contractor license — its number, classification, state and expiration date) → {
      kind: 'coi' | 'wc_exempt' | 'other' | 'unreadable', via: 'text' | 'ai' | '',
      insuredName, policies: [{ kind: 'gl'|'wc'|'auto'|'umbrella'|'other', insurer, policyNumber, effective, expires,
                                eachOcc, aggregate, wcEach, csl }],
@@ -133,10 +134,24 @@ function exemptOf(t){
     effective: labelled(t, /\b(?:effective|issued?|issue)\s*(?:date|on)?\s*:?/), expires: labelled(t, /\b(?:expiration|expiry|expires|exp\.|valid (?:through|until|thru))\s*(?:date|on)?\s*:?/) };
 }
 
+/* ── patch TRADELIC: a state contractor license (electrical / mechanical / plumbing / contractor board card or certificate), from its words ── */
+function isLicense(t){
+  return !isAcord(t) && !isExemption(t) && /\blicen[cs]e/i.test(t) && /(contractor|licensing board|board for licensing|electric|plumb|mechanical|hvac|heating|state board|commerce and insurance|department of|commission)/i.test(t);
+}
+function licenseOf(t){
+  const st = [['TN', /tennessee/i, /\bTN\b/], ['AR', /arkansas/i, /\bAR\b/], ['MS', /mississippi/i, /\bMS\b/], ['AL', /alabama/i, /\bAL\b/], ['KY', /kentucky/i, /\bKY\b/], ['MO', /missouri/i, /\bMO\b/]].find(function(x){ return x[1].test(t) || x[2].test(t); });
+  const state = st ? st[0] : '';
+  const nm = /(?:license|licence|lic\.?|certificate|registration)\s*(?:no\.?|number|num\.?|#)\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{2,24})/i.exec(t);
+  const cls = []; if (/electric/i.test(t)) cls.push('electrical'); if (/mechanical|hvac|heating|air condition|refrigeration/i.test(t)) cls.push('hvac'); if (/plumb/i.test(t)) cls.push('plumbing');
+  const hm = /(?:licensee|issued to|name of licensee|business name|company name)\s*:\s*([^\n]+)/i.exec(t);
+  return { state: state, number: nm ? clip(nm[1], 40) : '', classes: cls, holder: hm ? clip(hm[1], 120) : '',
+    effective: labelled(t, /\b(?:effective|issued?|issue)\s*(?:date|on)?\s*:?/), expires: labelled(t, /\b(?:expiration|expiry|expires|exp\.|valid (?:through|until|thru)|good through)\s*(?:date|on)?\s*:?/) };
+}
+
 /* ── the AI reader (scans, photos, words the text reader could not place) ── */
 const TOOL = { name: 'read_insurance_paper', description: 'The fields of a subcontractor\'s certificate of insurance (ACORD 25) or a state workers\' compensation exemption certificate.',
   input_schema: { type: 'object', properties: {
-    doc_type: { type: 'string', enum: ['coi', 'wc_exemption', 'other'] },
+    doc_type: { type: 'string', enum: ['coi', 'wc_exemption', 'license', 'other'] },
     insured_name: { type: 'string' },
     policies: { type: 'array', items: { type: 'object', properties: {
       kind: { type: 'string', enum: ['general_liability', 'workers_comp', 'auto', 'umbrella', 'other'] },
@@ -145,12 +160,17 @@ const TOOL = { name: 'read_insurance_paper', description: 'The fields of a subco
       required: ['kind'] } },
     exemption: { type: 'object', properties: {
       kind: { type: 'string', enum: ['tn_csp', 'sole_prop', 'non_coverage', 'exempt'] }, state: { type: 'string', description: 'two-letter state' },
-      number: { type: 'string' }, holder: { type: 'string' }, effective: { type: 'string', description: 'YYYY-MM-DD as printed, else empty' }, expires: { type: 'string', description: 'YYYY-MM-DD as printed, else empty' } } } },
+      number: { type: 'string' }, holder: { type: 'string' }, effective: { type: 'string', description: 'YYYY-MM-DD as printed, else empty' }, expires: { type: 'string', description: 'YYYY-MM-DD as printed, else empty' } } },
+    license: { type: 'object', properties: {   /* patch TRADELIC */
+      state: { type: 'string', description: 'two-letter state' }, number: { type: 'string' }, holder: { type: 'string' },
+      classes: { type: 'array', items: { type: 'string', enum: ['electrical', 'hvac', 'plumbing', 'general', 'other'] } },
+      effective: { type: 'string', description: 'YYYY-MM-DD as printed, else empty' }, expires: { type: 'string', description: 'YYYY-MM-DD as printed, else empty' } } } },
     required: ['doc_type'] } };
 const PROMPT = 'This file is a paper a subcontractor uploaded when signing up with a construction company: a certificate of liability insurance (usually ACORD 25), or a state workers\' compensation exemption (for example a Tennessee Construction Services Provider exemption, an Arkansas certificate of non-coverage, a Mississippi or sole-proprietor exemption). ' +
   'Call the read_insurance_paper tool once with exactly what is printed. NEVER guess: leave a field empty (or null) when it is not printed or you cannot read it — above all the dates. Dates as YYYY-MM-DD. Limits as plain numbers. ' +
   'For a certificate list every coverage line (general liability, automobile, umbrella / excess, workers compensation) with its insurer (from the INSURER A/B/C letters), policy number, effective and expiration dates and limits. ' +
-  'For an exemption give its kind, state, exemption / registration number, the person or company it is issued to, and its effective and expiration dates.';
+  'For an exemption give its kind, state, exemption / registration number, the person or company it is issued to, and its effective and expiration dates. ' +
+  'For a state contractor license (doc_type license) give its state, license number, the classifications printed (electrical, HVAC / mechanical, plumbing …), the licensee and its effective and expiration dates.';
 const AIK = { general_liability: 'gl', workers_comp: 'wc', auto: 'auto', umbrella: 'umbrella', other: 'other' };
 function fromAi(out){
   out = out && typeof out === 'object' ? out : {};
@@ -161,7 +181,9 @@ function fromAi(out){
   });
   const x = out.exemption && typeof out.exemption === 'object' ? out.exemption : null;
   const ex = t === 'wc_exemption' && x ? { kind: ['tn_csp', 'sole_prop', 'non_coverage', 'exempt'].indexOf(s(x.kind)) > -1 ? s(x.kind) : 'exempt', state: clip(x.state, 2).toUpperCase(), number: clip(x.number, 40), holder: clip(x.holder, 120), effective: okYmd(x.effective), expires: okYmd(x.expires) } : null;
-  return { kind: t === 'coi' ? 'coi' : t === 'wc_exemption' ? 'wc_exempt' : 'other', insuredName: clip(out.insured_name, 120), policies: t === 'coi' ? pol : [], exempt: ex };
+  const l = out.license && typeof out.license === 'object' ? out.license : null;   /* patch TRADELIC */
+  const lic = t === 'license' && l ? cleanLicense({ state: l.state, number: l.number, holder: l.holder, classes: l.classes, effective: l.effective, expires: l.expires }) : null;
+  return { kind: t === 'coi' ? 'coi' : t === 'wc_exemption' ? 'wc_exempt' : t === 'license' ? 'license' : 'other', insuredName: clip(out.insured_name, 120), policies: t === 'coi' ? pol : [], exempt: ex, license: lic };
 }
 /* a PDF with words: every date the AI gives must be printed in them */
 function guard(r, text){
@@ -170,9 +192,11 @@ function guard(r, text){
   const chk = function(o, k, what){ if (o[k] && printed.indexOf(o[k]) < 0) { r.dropped.push(what + ' ' + o[k]); o[k] = ''; } };
   r.policies.forEach(function(p){ chk(p, 'effective', p.kind + ' effective'); chk(p, 'expires', p.kind + ' expires'); });
   if (r.exempt) { chk(r.exempt, 'effective', 'exemption effective'); chk(r.exempt, 'expires', 'exemption expires'); }
+  if (r.license) { chk(r.license, 'effective', 'license effective'); chk(r.license, 'expires', 'license expires'); }   /* patch TRADELIC */
   return r;
 }
 function hasWanted(r, want){
+  if (want === 'lic') return !!(r.license && r.license.number && r.license.expires);   /* patch TRADELIC */
   if (want === 'wcx') return !!(r.exempt && (r.exempt.expires || r.exempt.number));
   const p = r.policies.find(function(x){ return x.kind === (want === 'wc' ? 'wc' : 'gl'); });
   if (p && p.expires) return true;
@@ -181,7 +205,7 @@ function hasWanted(r, want){
 const MEDIA = { 'application/pdf': 'document', 'image/jpeg': 'image', 'image/png': 'image', 'image/webp': 'image', 'image/gif': 'image' };
 
 async function read(o){
-  o = o || {}; const buf = o.buf, want = ['gl', 'wc', 'wcx'].indexOf(s(o.want)) > -1 ? s(o.want) : 'gl';
+  o = o || {}; const buf = o.buf, want = ['gl', 'wc', 'wcx', 'lic'].indexOf(s(o.want)) > -1 ? s(o.want) : 'gl';
   const isPdf = !!buf && buf.length > 8 && buf.slice(0, 1024).toString('latin1').indexOf('%PDF') > -1;
   const mime = isPdf ? 'application/pdf' : (MEDIA[s(o.mime)] ? s(o.mime) : '');
   let r = { kind: 'unreadable', via: '', insuredName: '', policies: [], exempt: null, dropped: [], why: '' };
@@ -190,12 +214,13 @@ async function read(o){
   if (text) {
     if (isAcord(text)) r = { kind: 'coi', via: 'text', insuredName: insuredOf(text), policies: acordPolicies(text), exempt: null, dropped: [], why: '' };
     else if (isExemption(text)) r = { kind: 'wc_exempt', via: 'text', insuredName: '', policies: [], exempt: exemptOf(text), dropped: [], why: '' };
+    else if (isLicense(text)) { const L = licenseOf(text); r = { kind: 'license', via: 'text', insuredName: L.holder, policies: [], exempt: null, license: cleanLicense(L), dropped: [], why: '' }; }   /* patch TRADELIC */
     if (r.via && hasWanted(r, want)) return r;
   }
   if (!mime) { r.why = r.via ? 'some details not found' : 'this kind of file cannot be read'; return r; }
   if (!AI().ready()) { r.why = r.via ? 'some details not found' : (text ? 'not a certificate we know' : 'the scan reader is not set up'); return r; }
   const a = await AI().ask({ tool: TOOL, maxTokens: 2000, effort: 'medium', timeoutMs: 22000, content: [{ type: MEDIA[mime], source: { type: 'base64', media_type: mime, data: buf.toString('base64') } },
-    { type: 'text', text: PROMPT + ' (The sub picked it as their ' + (want === 'gl' ? 'general liability certificate' : want === 'wc' ? 'workers\' comp certificate' : 'workers\' comp exemption') + '.)' }] });
+    { type: 'text', text: PROMPT + ' (The sub picked it as their ' + (want === 'gl' ? 'general liability certificate' : want === 'wc' ? 'workers\' comp certificate' : want === 'lic' ? 'state contractor license' : 'workers\' comp exemption') + '.)' }] });
   if (!a || !a.ok) { r.why = r.via ? 'some details not found' : 'could not read it (' + s(a && a.why) + ')'; return r; }
   const ar = guard(Object.assign({ via: 'ai', dropped: [], why: '' }, fromAi(a.out)), text);
   if (r.via) {   /* the text reader's own values win; the AI fills what it left empty (dates only when printed — guard) */
@@ -203,6 +228,7 @@ async function read(o){
       if (!q) { r.policies.push(p); return; } Object.keys(p).forEach(function(k){ if ((q[k] == null || q[k] === '') && p[k] != null && p[k] !== '') q[k] = p[k]; }); });
     if (!r.insuredName) r.insuredName = ar.insuredName;
     if (ar.exempt && !r.exempt) r.exempt = ar.exempt;
+    if (ar.license) { if (!r.license) r.license = ar.license; else Object.keys(ar.license).forEach(function(k){ const v = ar.license[k]; if ((r.license[k] == null || r.license[k] === '' || (Array.isArray(r.license[k]) && !r.license[k].length)) && v != null && v !== '') r.license[k] = v; }); }   /* patch TRADELIC */
     r.dropped = ar.dropped; r.via = 'text+ai';
     return r;
   }
@@ -212,9 +238,12 @@ async function read(o){
 /* ── the seal: "read automatically" vs "typed by the sub" ── */
 function secret(){ return 'coiread|' + (s(process.env.SUPABASE_SERVICE_KEY) || s(process.env.SUPABASE_SERVICE_ROLE_KEY) || 'dev'); }
 function canon(r){
-  return JSON.stringify({ kind: s(r.kind), via: s(r.via), insuredName: s(r.insuredName), at: s(r.at), name: s(r.file && r.file.name), size: Number(r.file && r.file.size) || 0,
+  const o = { kind: s(r.kind), via: s(r.via), insuredName: s(r.insuredName), at: s(r.at), name: s(r.file && r.file.name), size: Number(r.file && r.file.size) || 0,
     policies: arr(r.policies).map(function(p){ return [s(p.kind), s(p.insurer), s(p.policyNumber), s(p.effective), s(p.expires), p.eachOcc || null, p.aggregate || null, p.wcEach || null, p.csl || null]; }),
-    exempt: r.exempt ? [s(r.exempt.kind), s(r.exempt.state), s(r.exempt.number), s(r.exempt.holder), s(r.exempt.effective), s(r.exempt.expires)] : null });
+    exempt: r.exempt ? [s(r.exempt.kind), s(r.exempt.state), s(r.exempt.number), s(r.exempt.holder), s(r.exempt.effective), s(r.exempt.expires)] : null };
+  /* patch TRADELIC: a license read is sealed too (the key only when there is one — every older seal stays valid) */
+  if (r.license) o.license = [s(r.license.state), s(r.license.number), s(r.license.holder), arr(r.license.classes).join(','), s(r.license.effective), s(r.license.expires)];
+  return JSON.stringify(o);
 }
 function sign(r){ return crypto.createHmac('sha256', secret()).update(canon(r)).digest('hex').slice(0, 40); }
 function verify(r){ if (!r || !s(r.sig)) return false; const a = Buffer.from(sign(r)), b = Buffer.from(s(r.sig)); return a.length === b.length && crypto.timingSafeEqual(a, b); }
@@ -230,11 +259,14 @@ async function readUpload(body){
   const r = await read({ buf: buf, mime: s(body.mime), name: s(body.name), want: s(body.want) });
   const out = { v: 1, kind: r.kind, via: r.via, at: new Date().toISOString(), file: { name: clip(body.name, 160), size: Number(body.size) || buf.length },
     insuredName: r.insuredName, policies: r.policies.map(cleanPolicy), exempt: r.exempt ? cleanExempt(r.exempt) : null };
+  if (r.license) out.license = cleanLicense(r.license);   /* patch TRADELIC */
   out.sig = sign(out);
   return { ok: true, read: out, why: r.why || '', dropped: r.dropped && r.dropped.length ? r.dropped.length : 0 };
 }
 function cleanPolicy(p){ p = p || {}; return { kind: ['gl', 'wc', 'auto', 'umbrella', 'other'].indexOf(s(p.kind)) > -1 ? s(p.kind) : 'other', insurer: clip(p.insurer, 100), policyNumber: clip(p.policyNumber, 60),
   effective: okYmd(p.effective), expires: okYmd(p.expires), eachOcc: num(p.eachOcc), aggregate: num(p.aggregate), wcEach: num(p.wcEach), csl: num(p.csl) }; }
+function cleanLicense(x){ x = x || {}; const cl = arr(x.classes).map(s).filter(function(c){ return ['electrical', 'hvac', 'plumbing', 'general', 'other'].indexOf(c) > -1; });   /* patch TRADELIC */
+  return { state: clip(x.state, 2).toUpperCase(), number: clip(x.number, 40), holder: clip(x.holder, 120), classes: cl.filter(function(c, i){ return cl.indexOf(c) === i; }), effective: okYmd(x.effective), expires: okYmd(x.expires) }; }
 function cleanExempt(x){ x = x || {}; return { kind: ['tn_csp', 'sole_prop', 'non_coverage', 'exempt'].indexOf(s(x.kind)) > -1 ? s(x.kind) : 'exempt', state: clip(x.state, 2).toUpperCase(), number: clip(x.number, 40), holder: clip(x.holder, 120), effective: okYmd(x.effective), expires: okYmd(x.expires) }; }
 
 /* what the read says for this paper (by its type) */
@@ -250,9 +282,10 @@ function stamp(item){
   const r = item.docRead && typeof item.docRead === 'object' ? item.docRead : null;
   const exp = okYmd(s(item.expirationDate).slice(0, 10));
   if (!r) { if (exp && /^insurance_/.test(s(item.type)) && item.atSignup) item.expFrom = 'typed'; return item; }
-  const keep = { v: 1, kind: ['coi', 'wc_exempt', 'other', 'unreadable'].indexOf(s(r.kind)) > -1 ? s(r.kind) : 'other', via: clip(r.via, 12), at: clip(r.at, 30),
+  const keep = { v: 1, kind: ['coi', 'wc_exempt', 'license', 'other', 'unreadable'].indexOf(s(r.kind)) > -1 ? s(r.kind) : 'other', via: clip(r.via, 12), at: clip(r.at, 30),
     file: { name: clip(r.file && r.file.name, 160), size: Number(r.file && r.file.size) || 0 }, insuredName: clip(r.insuredName, 120),
     policies: arr(r.policies).slice(0, 8).map(cleanPolicy), exempt: r.exempt ? cleanExempt(r.exempt) : null, sig: clip(r.sig, 40) };
+  if (r.license) keep.license = cleanLicense(r.license);   /* patch TRADELIC */
   keep.auto = !!keep.sig && verify(keep);
   const m = mainOf(keep, s(item.type), item.wcExempt === true);
   const typed = arr(r.typed).map(function(x){ return clip(x, 20); }).filter(Boolean).slice(0, 10);
@@ -272,4 +305,4 @@ function forCrm(item){
     also: arr(r.policies).filter(function(p){ return p !== m && p.kind !== (item.type === 'insurance_general' ? 'gl' : 'wc'); }).map(function(p){ return { kind: p.kind, insurer: p.insurer, policy: p.policyNumber, exp: p.expires }; }).slice(0, 4) };
 }
 
-module.exports = { read, readUpload, sign, verify, stamp, forCrm, mainOf, datesIn, acordPolicies, exemptOf, isAcord, isExemption, insuredOf, fromAi, guard, TOOL, _MAX_READ: MAX_READ };
+module.exports = { isLicense, licenseOf, cleanLicense, read, readUpload, sign, verify, stamp, forCrm, mainOf, datesIn, acordPolicies, exemptOf, isAcord, isExemption, insuredOf, fromAi, guard, TOOL, _MAX_READ: MAX_READ };
