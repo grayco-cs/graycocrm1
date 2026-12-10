@@ -78,6 +78,12 @@ ok('A1 admins get the same filled phone', a.code === 200 && a.b.data.users.find(
 ok('A2 GrayCo staff still see every phone (the owner\'s, Ava\'s, the saved ones) and no msgOnly', a.b.data.users.find(u => u.id === 'st_owner').phone === '901-555-0100' && a.b.data.users.find(u => u.id === 'st_ademo').phone === '901-555-0400'
   && !a.b.data.users.some(u => u.msgOnly) && a.b.data.jobs.find(j => j.id === 'J4').contacts.pmPhone === '901-555-0199', a.b.data.users.map(u => [u.id, u.phone]));
 
+/* portal.grayco-cs.com (portal-access p-bid-jobs) builds its sub job views with subJobView + the same gate */
+{ const hub = F.sp._hub, pv = await hub.phoneGateJobs(['J1', 'J3', 'J4', 'J5'].map(id => hub.subJobView(rowData('jobs/' + id), [])), {});
+  const PA = fs.readFileSync(path.join(BUILD, 'netlify/functions/portal-access.js'), 'utf8');
+  ok('G1 portal-access: its sub job views go through phoneGateJobs (no admin phone in the job contacts; a non-admin\'s stays)', /HUB\(\)\.phoneGateJobs\(ids\.map/.test(PA)
+    && leaks(JSON.stringify(pv)).length === 0 && pv[0].contacts.estPhone === '901-555-0300' && pv[0].contacts.pmPhone === '901-555-0299', { leaks: leaks(JSON.stringify(pv)), c: pv.map(v => v.contacts) }); }
+
 /* ═══ the bid site ═══ */
 const { chromium } = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
 const browser = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
