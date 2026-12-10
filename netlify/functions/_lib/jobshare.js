@@ -12,6 +12,7 @@
    carries file links that run out (the file store's signed links, 72 h), never a public address. Every send is logged on the job
    (gc_kv "gc_job_shares", never purged). */
 'use strict';
+const MP = require('./moneypaper.js');   /* patch DOCEDIT2: estimates / invoices / change orders / pay apps — never a hand-edited copy */
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
@@ -58,6 +59,24 @@ function jobFiles(data, pid){
   const SD = data.gc_sub_docs && typeof data.gc_sub_docs === 'object' && !Array.isArray(data.gc_sub_docs) ? data.gc_sub_docs : {};
   Object.keys(SD).forEach(function(id){ const c = SD[id] && SD[id].coi; if (!c || typeof c !== 'object') return; const sb = SUBS.find(function(z){ return s(z.id) === id; });
     add('coi', id, c.ref, c.data, Object.assign({}, c, { name: 'COI — ' + s(sb && (sb.company || sb.name) || id), cat: 'certificate of insurance' }), { subFacing: true, onJob: !!subIds[id] }); });
+  /* patch DOCEDIT: an edited version (✏️ Edit before sending — projectDocs.editOf = "<k>:<id>" of the paper it was made from) is
+     the same paper: it keeps every block its original has (a sub-cost paper stays one whatever it is called now, a photo kept from
+     the customer stays kept) — the original's file is looked up in this same job's list, along the whole chain of edits */
+  const byKey = {}; out.forEach(function(f){ byKey[f.k + ':' + f.id] = f; });
+  out.forEach(function(f){
+    if (f.k !== 'doc') return;
+    let o = f, seen = {};
+    /* patch DOCEDIT2: an edited copy of an estimate / invoice / change order / pay app is never sent (their numbers live in the CRM) */
+    if (s(f.meta && f.meta.editOf) && MP.moneyPaper(f.meta)) f.editBlocked = MP.why(f.meta);
+    while (o && s(o.meta && o.meta.editOf) && !seen[o.k + ':' + o.id]) { seen[o.k + ':' + o.id] = 1; o = byKey[s(o.meta.editOf)] || null;
+      if (!o) break;
+      if (!f.editBlocked && MP.moneyPaper(o.meta)) f.editBlocked = MP.why(o.meta);
+      const c = classify(o);
+      if (c.subCost) f.subCost = true;
+      if (c.price) f.price = true;
+      if (o.photo) { f.photo = true; f.custOk = f.custOk !== false && c.custOk; f.subOk = f.subOk !== false && c.subOk; }
+    }
+  });
   return out;
 }
 function classify(f){
@@ -72,9 +91,10 @@ function why(aud, f){
   const c = classify(f);
   const cust = function(){ if (c.subCost) return 'a sub-cost paper never goes to a customer'; if (!c.custOk) return 'this photo is kept from the customer'; return ''; };
   const sub = function(){ if (c.price && !c.subFacing) return 'the customer\'s price goes to a sub only on a sub-facing paper'; if (!c.subOk) return 'this photo is hidden from subs'; return ''; };
-  if (aud === 'customer') return cust();
-  if (aud === 'sub') return sub();
-  return cust() || sub();
+  const eb = s(f && f.editBlocked);   /* patch DOCEDIT2: after the audience blocks (a sub paper says so first) */
+  if (aud === 'customer') return cust() || eb;
+  if (aud === 'sub') return sub() || eb;
+  return cust() || sub() || eb;
 }
 /* who it is going to: the job's customer, a sub, or someone else */
 function audienceOf(data, p, to, declared){
