@@ -119,7 +119,7 @@ ok(op.ok && op.first === 'Demo' && op.mode === 'set' && !op.es && !('email' in o
 AUTO_ON.welcome_profile = false; AUTO._t.setStore({ get: async k => k === AUTO.KEY ? AUTO_ON : null, put: async () => true });
 const offTxt = (await tx(EM.own, { email: EM.pm, preview: true })).text;
 ok(offTxt === "GrayCo: Welcome to GrayCo texts, Demo! You'll get your lead and job alerts here. Reply STOP to turn them off.", 'switch 👋 New-hire welcome link OFF (the default): the welcome text is exactly as before', offTxt);
-ok(AUTO.defaults().welcome_profile === false, 'the switch is OFF by default (opt-in)', AUTO.defaults().welcome_profile);
+ok(AUTO.defaults().welcome_profile === true, 'the switch is ON by default (owner 12/10: send it now)', AUTO.defaults().welcome_profile);
 AUTO_ON.welcome_profile = true; AUTO._t.setStore({ get: async k => k === AUTO.KEY ? AUTO_ON : null, put: async () => true });
 
 console.log('N2. Resend kills the old link; expiry; single use');
