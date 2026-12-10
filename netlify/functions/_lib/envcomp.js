@@ -162,6 +162,22 @@ async function medOp(who, body, deps){
     const L = []; Object.keys(store.people).forEach(function(e){ arr(store.people[e].removals).forEach(function(r){ if (r && !r.deleted && ymd(r.start)) L.push(Object.assign({ email: e, name: s(store.people[e].name) }, r)); }); });
     return { code: 200, out: { ok: true, removals: L, rules: R.removal } };
   }
+  /* patch SAFETYTRAIN: incident / near-miss reports. Any staff member reports one (the PM / super on the job); the OSHA 300 / 301 details stay
+     here (the private store), read only by admins and the Office Manager; kept 5 years+ — never deleted (archive only). A serious one
+     (death 8 h; hospital admission, amputation, eye 24 h) alerts the Safety Coordinator + the owners (_lib/safetyalert.js, quiet hours kept). */
+  if (op === 'incident') {
+    const r0 = obj(body.rec), id = uid('IC');
+    const rec = { id, refId: clip(r0.refId, 60), pid: clip(body.pid, 80), job: clip(body.job, 160), email: low(body.email), name: clip(body.name, 120), type: clip(r0.type, 40), date: ymd(r0.date) || t, time: clip(r0.time, 10), what: clip(r0.what, 2000), body: clip(r0.body, 300), treat: clip(r0.treat, 300), where: clip(r0.where, 200),
+      outcome: obj(r0.outcome), severe: obj(r0.severe), privacy: !!r0.privacy, by: clip(who.name || me, 120), byEmail: me, at: nowIso() };
+    if (!rec.what) return { code: 400, out: { ok: false, error: 'Describe what happened.' } };
+    store.incidents = arr(store.incidents).concat([rec]); await save();
+    let alert = null; try { alert = await (deps.safetyAlert || require('./safetyalert.js').severe)(rec, { name: who.name || me, email: me }); } catch (e) { alert = { error: String(e && e.message || e) }; }
+    return { code: 200, out: { ok: true, id, alerted: alert ? alert.told || 0 : 0 } };
+  }
+  if (op === 'incidents') {
+    if (!priv) return { code: 403, out: { ok: false, error: 'Admins and the Office Manager only.' } };
+    return { code: 200, out: { ok: true, cases: arr(store.incidents).filter(function(x){ return x && !x.archived; }) } };
+  }
   if (op === 'add') {
     const email = low(body.email || me), cat = s(body.cat), rec0 = obj(body.rec);
     if (!okEmail(email) && email.indexOf('@') < 0) return { code: 400, out: { ok: false, error: 'Which worker? (their e-mail)' } };
@@ -302,6 +318,12 @@ async function run(data, deps){
   });
   if (jobLines.length) { let off = []; try { off = users.filter(function(u){ return u && u.active !== false && /office/i.test(s(u.role)) && okEmail(u.email); }).map(function(u){ return low(u.email); }); } catch (e) {}
     deps.__q = (deps.__q || []).concat([{ to: Array.from(new Set(priv.concat(off, pms))), subject: '🛡 Environmental compliance: ' + jobLines.length + ' item' + (jobLines.length === 1 ? '' : 's') + ' need attention', html: '<ul>' + jobLines.map(function(l){ return '<li>' + l + '</li>'; }).join('') + '</ul><p>Open the job → 🛡 Compliance (each is a checklist item to confirm with the state program).</p>' }]); }
+  /* d. patch SAFETYTRAIN: the commercial safety-papers check in this nightly sweep (owner 12/10) — stamps the day each job-level paper went
+     missing (gc_kv gc_safety_miss); sends nothing (the CRM shows the chip / one To-Do line; > 2 work days → the Safety Coordinator's To-Do) */
+  try { const SC = require('../../../safety-core.js'); const prevM = obj(obj(await kv(deps, 'gc_safety_miss')).jobs), cfgS = obj(await kv(deps, 'gc_safety_cfg'));
+    const jobsM = SC.sweep(arr(data.projects).filter(function(p){ return p && !/lost|cancel|dead|archiv|complete|closed/i.test(s(p.status)); }), cfgS, prevM, t);
+    if (JSON.stringify(jobsM) !== JSON.stringify(prevM)) await deps.kvCas('gc_safety_miss', function(){ return { at: nowIso(), jobs: jobsM }; });
+    out.safety = Object.keys(jobsM).length; } catch (e) { out.safetyError = String(e && e.message || e); }
   for (const m of arr(deps.__q)) { const r = await deps.mail(m.to, m.subject, m.html).catch(function(){ return { ok: false }; }); if (r && r.ok) out.mailed++; }
   for (const it of arr(deps.__todos)) await deps.todo(it).catch(function(){});
   deps.__q = []; deps.__todos = [];
