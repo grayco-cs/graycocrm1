@@ -4467,4 +4467,5 @@ Object.assign(exports._hub, { staffList, staffId, crmUsers, crmSubApproved, bidC
 function ctYear(ms){ try { return +new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric' }).format(new Date(ms == null ? Date.now() : ms)); } catch (e) { return new Date(ms == null ? Date.now() : ms).getUTCFullYear(); } }   /* patch YEARROLL */
 exports._notifyroute = { notify: function(n){ return notify(n); }, nrJob: nrJob, nrContacts: nrContacts };   /* patch NOTIFYROUTE: tests */
 Object.assign(exports._hub, { bdAttach });   /* patch BIDPDF */
+Object.assign(exports._hub, { schedKvUpd });   /* patch PREBID: the pre-bid meeting on the people's schedules (_lib/prebid.js) writes the CRM schedule the same way */
 Object.assign(exports._hub, { subBlockApply, subBlockUndo, subBlockAct, sbkWho });   /* patch SUBBLOCK */

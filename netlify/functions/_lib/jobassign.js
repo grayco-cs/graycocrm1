@@ -156,7 +156,9 @@ async function bidJob(old, job, actor, opts){
   const base = { key: threadOf(job), title: s(job.title), where: 'the bid portal job', due, link, pid: s(job.crmProjectId) || s(job.crmLeadId) || ('bidjob:' + s(job.id)),
     by: low(actor && actor.email), byName: s(actor && (actor.name || actor.email)), bidJobId: s(job.id) };
   const items = ['pm', 'est'].filter(r => ch[r]).map(r => Object.assign({}, base, { role: r, email: ch[r] }));
-  return announce(items, { ix, skip: opts.skip });   /* patch ADMINPOST: opts.skip = { email: true } — told in the admin-post notice */
+  const res = await announce(items, { ix, skip: opts.skip });   /* patch ADMINPOST: opts.skip = { email: true } — told in the admin-post notice */
+  if (items.length) { try { res.preBidSchedule = await require('./prebid.js').scheduleJob(job, { ix }); } catch (e) {} }   /* patch PREBID (owner 12/10): its pre-bid meeting → the assignee's + Owner 2's schedule (no message) */
+  return res;
 }
 
 /* ── a CRM lead (bid-alerts.js notifyAssigned, after its claim): the 🔔 notice only — ASGTEXT texts it ── */
@@ -164,8 +166,10 @@ async function leadNotice(lead, assigneeEmail, o){
   lead = obj(lead); o = o || {}; const id = s(lead.id); if (!id || !s(assigneeEmail)) return { told: 0 };
   const est = !!s(lead.estimator) && (low(lead.estimatorEmail) === low(assigneeEmail) || !s(lead.pm) || o.est === true);
   const link = site() + '/#leads&lead=' + encodeURIComponent(/^LI-/.test(id) ? 'LEADIN-' + id.slice(3) : id);
-  return announce([{ key: 'lead:' + id, role: est ? 'est' : 'pm', email: low(assigneeEmail), title: s(lead.name || lead.title), where: 'the lead', due: dueOf(lead.bidDue || lead.bidDueDate),
+  const res = await announce([{ key: 'lead:' + id, role: est ? 'est' : 'pm', email: low(assigneeEmail), title: s(lead.name || lead.title), where: 'the lead', due: dueOf(lead.bidDue || lead.bidDueDate),
     link, pid: id, by: low(o.by), byName: s(o.byName || lead.assignedBy), noText: true, said: (() => { try { return require('./leadinfo.js').short(lead, 240); } catch (e) { return ''; } })() }]);   /* LEADINFO */
+  try { res.preBidSchedule = await require('./prebid.js').scheduleLead(lead); } catch (e) {}   /* patch PREBID (owner 12/10): its pre-bid meeting → the assignee's + Owner 2's schedule (no message) */
+  return res;
 }
 
 /* ── CRM jobs (gc_kv "projects"): the 10-minute alerts run compares each job's PM / estimator with what it saw last time ──
