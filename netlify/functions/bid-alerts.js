@@ -22,6 +22,7 @@
         and the admins at 24 h (_lib/bid-alerts.js speedToLead; quiet 9 PM – 7 AM Central).
      7. patch PREBID: pre-bid meetings (_lib/prebid.js sweep) — 🔔 notices to the admins + the estimator / PM; a MANDATORY one also a
         work-hours text, reminders the work day before (8 AM) and 7 AM that day, and the estimator's To-Do.
+        + the meeting on the assignee's (PM, else estimator) and Owner 2's 📅 schedule (one row each, by role; nothing sent).
    New leads from bids@, the bid watchers and the website are e-mailed the moment they arrive, by
    bid-inbox.js / bid-watch.js / lead-intake.js — not here. Nothing due → nothing sent.
    A scheduled function cannot be called by its URL in production.
@@ -68,8 +69,12 @@ async function run(){
   /* patch PREBID (owner: "if there's mandatory pre bid meetings make sure that's an alert we see — admins, estimator or PM on the job"): the
      pre-bid meetings on open leads, Lead Inbox items and bid portal jobs — 🔔 notices, the MANDATORY ones' work-hours texts, the work-day-before
      and 7 AM reminders and the estimator's To-Do (_lib/prebid.js). Off with the staff alerts. */
-  if (staffOn) { try { const crm = crm0 || await crmLeads(), items = await L.kvGet(L.KV); let jobs = []; try { const SP = require('./subportal.js')._hub; jobs = (await SP.listRows([SP.eq('collection', 'jobs')])).map(r => r && r.data).filter(Boolean); } catch (e) { jobs = []; }
-    out.preBid = crm.why ? { skipped: crm.why } : await require('./_lib/prebid.js').sweep({ leads: crm.leads, items: Array.isArray(items) ? items : [], jobs }); } catch (e) { out.preBid = { error: L.s(e && e.message) }; } }
+  /* + patch PREBID (owner 12/10: "put that in Owner 2's and the PM's schedule"): the meeting on the assignee's and Owner 2's 📅 schedule —
+     every run, whatever the staff alerts switch says (it sends nothing; _lib/prebid.js schedule) */
+  { let crm = null, items = [], jobs = [];
+    try { crm = crm0 || await crmLeads(); items = await L.kvGet(L.KV); try { const SP = require('./subportal.js')._hub; jobs = (await SP.listRows([SP.eq('collection', 'jobs')])).map(r => r && r.data).filter(Boolean); } catch (e) { jobs = []; } } catch (e) { crm = { why: L.s(e && e.message) || 'unreadable' }; }
+    if (staffOn) { try { out.preBid = crm.why ? { skipped: crm.why } : await require('./_lib/prebid.js').sweep({ leads: crm.leads, items: Array.isArray(items) ? items : [], jobs }); } catch (e) { out.preBid = { error: L.s(e && e.message) }; } }
+    try { out.preBidSchedule = crm.why ? { skipped: crm.why } : await require('./_lib/prebid.js').schedule({ leads: crm.leads, items: Array.isArray(items) ? items : [], jobs, tombs: crm.tombs }); } catch (e) { out.preBidSchedule = { error: L.s(e && e.message) }; } }
   /* patch BIDREMIND2: "Bid due in 3 days" / "Bid due today" to the subs / suppliers who said they are bidding or opened the job (the bid site's
      📧 Bid site e-mails → dueSoon, ON). The runs from 8 to 11:59 AM Central: the first one sends; the later ones find each reminder already
      recorded (one per step / person / job / due date), so a missed 8 AM run is made up the same morning. */
