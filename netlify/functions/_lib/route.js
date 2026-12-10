@@ -48,7 +48,8 @@ const TARGETS = {
   crm: 'In the CRM only (no e-mail / push)',
   digest: 'Owners — one 7 AM digest',
   keep: 'Emergency routing (unchanged)',
-  estimators: 'Estimators (else the admins) — in the CRM only'   /* patch PLANSCAN */
+  estimators: 'Estimators (else the admins) — in the CRM only',   /* patch PLANSCAN */
+  assignee: 'The person assigned — 🔔 in the CRM + a text in work hours'   /* patch ASSIGNNOTE */
 };
 /* the table: id, label, group, def (default target), opts (the targets an Owner may pick), pref (the person's own 🔔 e-mail switch,
    notifyprefs.js filterMail — '' = none), fixed (shown, not changeable) */
@@ -76,6 +77,10 @@ const KINDS = [
   { id: 'approval_owner', group: 'Owners', label: 'Approvals waiting on an Owner', def: 'digest', opts: ['digest', 'crm'], pref: 'approvals', area: 'Approvals' },
   /* patch PLANSCAN: the weekly 🏛 planning-commission scan — ONE notice per run, in the CRM only (🔔 For you), never e-mail / text */
   { id: 'planning_scan', group: 'Leads', label: 'Weekly planning-commission scan: new projects (🔔 in the CRM only)', def: 'estimators', opts: ['estimators', 'office', 'crm'], area: 'Leads', crmOnly: true },
+  /* patch ASSIGNNOTE (owner 12/10: "when we get assigned to jobs we get notified in crm and text if during work hours"): the person made the
+     PM / estimator of a bid portal job, a CRM job or a lead — 🔔 For you every time; a text only in work hours (staffquiet.js: employees
+     6 PM–7 AM, Owners 9 PM–7 AM, weekends), never held; never e-mail (_lib/jobassign.js). "In the CRM only" = the 🔔 notice, no text. */
+  { id: 'job_assigned', group: 'Team', label: 'You were assigned as PM / estimator on a job (🔔 in the CRM every time; a text only in work hours; never e-mail)', def: 'assignee', opts: ['assignee', 'crm'], area: 'Bids', crmOnly: true },
   { id: 'big_money', group: 'Owners', label: 'Big money: sub / supplier invoice, change order or payment at or above the amount below', def: 'owners', opts: ['owners', 'owner1', 'owner2', 'office', 'crm'], area: 'Billing' }
 ];
 const BY_ID = {}; KINDS.forEach(k => { BY_ID[k.id] = k; });
@@ -123,6 +128,7 @@ function route(kind, ctx){
   else if (target === 'owners') { list = [o1, o2].filter(Boolean); if (!list.length) { list = officeOf(ctx); via = 'office'; why = 'Owner 1 / Owner 2 are not set — the office'; } }
   else if (target === 'keep') list = arr(ctx.keep).map(low).filter(okEmail);
   else if (target === 'estimators') { list = arr(ctx.estimators).map(low).filter(okEmail); if (!list.length) { list = arr(ctx.admins).map(low).filter(okEmail); via = 'admins'; why = 'no estimator — the admins'; } }   /* patch PLANSCAN */
+  else if (target === 'assignee') list = arr(ctx.assignee).map(low).filter(okEmail);   /* patch ASSIGNNOTE: the person assigned (in the CRM + their text — never e-mail) */
   else list = [];   /* crm / digest: nobody now */
   const to = target === 'keep' ? collapse(list, ctx, { readers: {} }, dropped) : collapse(list, ctx, set, dropped);   /* emergencies: as today */
   /* a push goes to the person's own devices (a mailbox read on someone's phone is not their push): everyone routed, once each */

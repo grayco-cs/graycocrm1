@@ -222,7 +222,8 @@ async function fileUrl(who, body, ctx){
   const one = { name: s(f.name), type: s(f.type), fileRef: ref };
   await signAll(one);
   if (!/^https:\/\//.test(s(one.dataUrl))) throw Fail(404, 'No such file.');
-  return { ok: true, file: { name: one.name, type: one.type, url: one.dataUrl } };
+  /* patch PDFOPEN: url opens (the file store shows a PDF inline); downloadUrl is the same signed link served as an attachment */
+  return { ok: true, file: { name: one.name, type: one.type, url: one.dataUrl, downloadUrl: one.dataUrl + (/\?/.test(one.dataUrl) ? '&' : '?') + 'download=' + encodeURIComponent(one.name.replace(/[\r\n"]+/g, ' ') || 'file') } };
 }
 // What a subcontractor may change on their own profile. Never role, approval, e-mail or the CRM link.
 const SUB_PROFILE_FIELDS = ['name', 'phone', 'contactTitle', 'company', 'dbaName', 'businessAddress', 'businessCity',
@@ -515,6 +516,19 @@ async function staffList(){
 async function crmUsers(){ try { const d = await kvRead(['users']); return arr(d.users); } catch (e) { return []; } }
 function fromCrm(list, email){ const u = list.find(function(x){ return low(x.email) === low(email); }); return u ? { name: s(u.name), phone: s(u.phone || u.cell || u.mobile), title: s(u.title || u.role) } : {}; }
 async function knownStaff(email){ return KNOWN_STAFF[email] || fromCrm(await crmUsers(), email); }
+/* patch CONTACTPHONE (owner 12/10: "phone numbers should be here"): a GrayCo person's bid-site profile keeps the phone it had when it was
+   made — a work phone / title added later on the CRM's people list is filled in at read time (nothing rewritten). Only the public staff
+   fields (name / title / work phone / work e-mail); never anything else from the people list. */
+async function staffFill(list){
+  if (!list.some(function(u){ return u && u.role === 'admin' && (!s(u.phone) || !s(u.title)); })) return list;
+  const crm = await crmUsers();
+  return list.map(function(u){
+    if (!u || u.role !== 'admin' || (s(u.phone) && s(u.title))) return u;
+    const k = KNOWN_STAFF[low(u.email)] || fromCrm(crm, u.email);
+    if (!k.phone && !k.title) return u;
+    return Object.assign({}, u, { phone: s(u.phone) || s(k.phone), title: s(u.title) || s(k.title) });
+  });
+}
 async function staffByEmail(email){
   const list = await staffList();
   return list.find(function(x){ return x.email === email; }) || null;
@@ -802,11 +816,11 @@ async function staffUsers(){
   });
   if (add.length) { await upsertRows(add.map(function(u){ return rowFor('users', u); }), 'subportal'); }
   const active = new Set(staff.map(function(x){ return x.email; }));
-  return rows.map(function(r){ return r.data; }).filter(function(u){ return !svUnconfirmed(u); }).concat(add).map(function(u){   /* SIGNUPVERIFY: an unconfirmed sign-up is no one's card yet */
+  return staffFill(rows.map(function(r){ return r.data; }).filter(function(u){ return !svUnconfirmed(u); }).concat(add).map(function(u){   /* SIGNUPVERIFY: an unconfirmed sign-up is no one's card yet */
     // someone taken off the staff list stops showing as a GrayCo contact
     if (u.role === 'admin' && !active.has(low(u.email))) return Object.assign({}, u, { role: 'former' });
     return u;
-  });
+  }));   /* patch CONTACTPHONE */
 }
 
 /* patch BIDEST (owner 11/19: "Estimator on bid portal should always default to [the Senior Estimator] when they are commercial bids, so his number is next
@@ -887,8 +901,8 @@ async function loadKey(who, key, ctx){
     if (key === 'users') {
       const all = await listRows([eq('collection', 'users')]);
       const staff = new Set((await staffList()).map(function(x){ return x.email; }));
-      return all.filter(function(r){ return r.id === sc.me || (r.data.role === 'admin' && staff.has(low(r.email))); })
-        .map(function(r){ return r.id === sc.me ? r.data : pick(r.data, STAFF_PUBLIC_FIELDS); });
+      return staffFill(all.filter(function(r){ return r.id === sc.me || (r.data.role === 'admin' && staff.has(low(r.email))); })
+        .map(function(r){ return r.id === sc.me ? r.data : pick(r.data, STAFF_PUBLIC_FIELDS); }));   /* patch CONTACTPHONE: a staff member's work phone / title from the CRM people list */
     }
     if (key === 'mquotes') return sc.supplier ? sc.myQuotes.filter(function(r){ return !bmGone(r.data); }).map(function(r){ return BPT().subView(r.data, 'mquotes'); }) : [];   /* patch BIDMANUAL: which lines were accepted, no GrayCo names */   /* patch SUPPLIER: their own quotes only */
     if (key === 'jobs' && sc.supplier) {   /* patch SUPPLIER */
@@ -1125,6 +1139,9 @@ async function saveCollection(who, key, upsert, del, ctx){
           if (old && (s(old.bidDueDate).slice(0, 10) !== s(rec.bidDueDate).slice(0, 10) || s(old.bidDueTime) !== s(rec.bidDueTime))) { delete rec.dueSetVia; if (!isDraft(old)) delete rec.dueNotify; }   /* patch BIDDUE: a person's own change here (the subs are told just below) */
           if (old && !isDraft(old) && (s(old.bidDueDate).slice(0, 10) !== s(rec.bidDueDate).slice(0, 10) || s(old.bidDueTime) !== s(rec.bidDueTime)))   /* patch PLANREQ-D: the bid due date changed on the bid site */
             notes.push({ kind: 'due-changed', jobId: rec.id, from: s(old.bidDueDate).slice(0, 10) ? s(old.bidDueDate).slice(0, 10) + (s(old.bidDueTime) ? ' ' + s(old.bidDueTime) : '') : 'no due date', who: { email: who.email, name: s(who.profile && who.profile.name) || who.email } });   /* patch PLANREQ: a 🔗 plan link added on the bid site → whoever asked hears */
+          /* patch ASSIGNNOTE (owner 12/10): the PM / estimator picked here → that person's 🔔 notice (+ a text in work hours), once — _lib/jobassign.js */
+          if (!isDraft(rec) && !isGone(rec) && (!old || s(old.pmId) !== s(rec.pmId) || low(old.pmEmail) !== low(rec.pmEmail) || s(old.estimatorId) !== s(rec.estimatorId) || JSON.stringify(old.contacts || null) !== JSON.stringify(rec.contacts || null)))
+            notes.push({ kind: 'job-assigned', old: old ? Object.assign({}, old, { contacts: Object.assign({}, old.contacts || {}) }) : null, job: rec, who: { email: who.email, name: s(who.profile && who.profile.name) || who.email } });
         }
         if (key === 'messages' && !existing[rec.id] && rec.senderRole !== 'sub' && rec.recipientSubId) notes.push({ kind: 'message-to-sub', msg: rec });
         if (key === 'invites') { const old = existing[rec.id] && existing[rec.id].data;   /* patch BIDINVITE2: a stale page never un-archives a removed invite */
@@ -2352,6 +2369,7 @@ async function notify(n){
   if (n.kind === 'plans-added') return notifyPlanRequests(n.jobId);   /* patch PLANREQ */
   if (n.kind === 'sf-done') return sfDone(n.what, n.id, n.by);   /* patch SUBFLOW */
   if (n.kind === 'crm-sitewalk') return crmSiteWalkPush(n.jobId, n.by);
+  if (n.kind === 'job-assigned') return require('./_lib/jobassign.js').bidJob(n.old, n.job, n.who, { rowEmail: async function(id){ const r = await getRow('users', id); return r ? low(r.email || (r.data && r.data.email)) : ''; } });   /* patch ASSIGNNOTE */
   if (n.kind === 'details-changed') {   /* patch BIDPO: ✎ Edit Job Details changed the site walk / questions deadline → the same update as 📂 Manage → Details */
     const r = await getRow('jobs', n.jobId); if (!r) return;
     const H = require('./bid-hub.js')._test, job = Object.assign({}, r.data);

@@ -786,6 +786,7 @@ function make(d){
       return st; });
     if (!claim) { let nc = false; try { nc = !(await require('./smsalert.js').cellOf(x.assigneeEmail)); } catch (e) {} return { sent: 0, already: true, noCell: nc || undefined, noCellName: nc ? x.assignee : undefined }; }   /* NOTIFYPROF: the page still says "no cell" */
     let cell = null; try { cell = await require('./smsalert.js').assigned(x, lead, { coBid, manual }); } catch (e) {}
+    try { await require('./jobassign.js').leadNotice(lead, x.assigneeEmail, { by: o.by, byName: o.byName || x.assignedBy }); } catch (e) {}   /* patch ASSIGNNOTE: the 🔔 For you notice too (every assignment; the text stays ASGTEXT's above) */
     /* ASGTEXT: what the text did (sent / held to 7 AM / not) — a manual assignment that could not text (no cell) may be tried again */
     { const texted = !!(cell && (cell.sent > 0 || (cell.skipped && arr(cell.skipped.held).length) || cell.already || cell.held));
       if (texted !== manual) await kvCas(KA, v => { const st = loadState(v); const r0 = st.asgText && st.asgText[ak]; if (!r0 || r0.e !== x.assigneeEmail) return undefined; r0.texted = texted; return st; }).catch(() => {}); }   /* patch SMSALERT */   /* LEADWATCH: + the lead, for the PM's GrayCo lead text */   /* TEXTFIRST: the text first — texted → no e-mail too */

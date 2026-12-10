@@ -320,6 +320,7 @@ async function postjob(who, b){
   if (isBI) { const had = job && job.bidItemsPosted ? tradeSplit(job.tradesSought) : []; bidItems.forEach(x => { if (!trades.some(t => low(t) === low(x.trade))) trades.push(x.trade); });
     had.forEach(t => { if (!trades.some(x => low(x) === low(t))) trades.push(t); }); trades = trades.slice(0, 30); }
   const at = nowIso(), isNew = !job;
+  const asgBefore = job ? Object.assign({}, job, { contacts: Object.assign({}, job.contacts || {}) }) : null;   /* patch ASSIGNNOTE: who was on it before this post */
   if (!job) job = { id: 'j_' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), createdBy: 'crm-post', createdByName: s(who.name) || who.email, createdAt: at,
     tradeScopes: [], scopeDocs: [], specDocs: [], bidResultsSharing: 'private', grayCoRole: 'gc', poNumber: s(b.po).slice(0, 40), pmId: '', estimatorId: '' };
   if (!isNew && s(job.title) !== title) { job.titleSetAt = at; job.titleSetBy = who.email; delete job.titleSetVia; }   /* patch BIDDUE: a person renamed it (the CRM job follows) */
@@ -373,6 +374,7 @@ async function postjob(who, b){
   if (copied.length) rows.push({ collection: 'plans', id: job.id, job_id: job.id, data: { items: pl0.concat(copied) } });
   await SP.upsertRows(rows, who.email);
   if (copied.length || arr(job.plansLinks).length) { try { await SP.notifyPlanRequests(job.id); } catch (e) {} }   /* patch PLANREQ */
+  try { await JASG().bidJob(asgBefore, job, who, JASG_OPTS); } catch (e) {}   /* patch ASSIGNNOTE: the PM / estimator put on it here → their 🔔 notice (+ a work-hours text), once */
   /* patch PORTFORM: the details the one "put on the portal" form also takes (the same op 📂 Manage → 📝 Details saves) — only what changed */
   let det = null; if (b.details && typeof b.details === 'object') { const d = { jobId: job.id };
     PF_KEYS.forEach(k => { if (b.details[k] !== undefined) d[k] = b.details[k]; });
@@ -388,6 +390,9 @@ async function postjob(who, b){
                                                            names the linked CRM lead / job — the CRM page then assigns it through the
                                                            Leads page's normal assign (the one ASGTEXT text, quiet hours) and logs it there */
 function BSPM(){ return require('./_lib/bspmappr.js'); }
+/* patch ASSIGNNOTE (owner 12/10: "when we get assigned to jobs we get notified in crm and text if during work hours") — _lib/jobassign.js */
+function JASG(){ return require('./_lib/jobassign.js'); }
+const JASG_OPTS = { rowEmail: async id => { const r = await SP.getRow('users', id); return r ? low(r.email || (r.data && r.data.email)) : ''; } };
 async function pmPeople(){ let staff = [], users = []; try { staff = await SP.staffList(); } catch (e) {} try { users = arr((await crmLists()).users); } catch (e) {} return { staff, users }; }
 async function pmPicks(who){
   if (!who.admin) return { code: 403, error: 'Only an Owner approves the PM.' };
@@ -397,13 +402,14 @@ async function pmPicks(who){
 async function pmPick(who, b){
   if (!who.admin) return { code: 403, error: 'Only an Owner approves, changes or declines the PM.' };
   const job = await jobRow(b.jobId); if (!job) return { code: 404, error: 'No such bid job.' };
-  const act = s(b.act), pp = await pmPeople();
+  const act = s(b.act), pp = await pmPeople(), asgBefore = Object.assign({}, job, { contacts: Object.assign({}, job.contacts || {}) });   /* patch ASSIGNNOTE */
   if (act === 'other' && !(b.pm && (s(b.pm.email) || s(b.pm.name)))) return { code: 400, error: 'Pick the PM.' };
   const r = BSPM().decide(job, act, { who: { email: who.email, name: s(who.name) }, pm: b.pm && typeof b.pm === 'object' ? { name: s(b.pm.name).slice(0, 120), email: low(b.pm.email).slice(0, 160) } : null,
     pendingAt: s(b.pendingAt), staff: pp.staff, users: pp.users, at: nowIso(), via: 'crm' });
   if (r.code) return Object.assign({ code: r.code, error: r.error }, r.already ? { already: true } : {});
   await SP.upsertRows([SP.rowFor('jobs', r.job)], who.email);
   const j = r.job;
+  try { await JASG().bidJob(asgBefore, j, who, JASG_OPTS); } catch (e) {}   /* patch ASSIGNNOTE: the PM an Owner approved / picked → their 🔔 notice (+ a work-hours text) */
   return { ok: true, act, jobId: s(j.id), job: { id: s(j.id), title: s(j.title), crmLeadId: s(j.crmLeadId), crmProjectId: s(j.crmProjectId), crmEstId: s(j.crmEstId) }, pm: r.pm, picker: r.picker, pending: { name: r.pending.pm.name, email: r.pending.pm.email, at: s(r.pending.at) }, decided: j.pmDecided };
 }
 const PF_KEYS = ['projectType', 'ownerGc', 'showOwnerGc', 'questionsDue', 'startDate', 'duration', 'bidInstructions', 'siteWalk', 'requirements', 'alternates', 'unitPrices', 'bidForm', 'contacts', 'internalNotes'];
@@ -1277,6 +1283,7 @@ async function dueChanged(who, job, from){   /* the bid site's own due-date save
 }
 async function details(who, b){
   const job = await jobRow(b.jobId); if (!job || GONE.test(s(job.status))) return { code: 404, error: 'No such bid job.' };
+  const asgBefore = Object.assign({}, job, { contacts: Object.assign({}, job.contacts || {}) });   /* patch ASSIGNNOTE */
   if (!who.canInvite && !(await posterRole(who, {}, job))) return { code: 403, error: 'Only an admin, an estimator, the office or the job\'s PM changes a bid job.' };
   const out = { ok: true, jobId: job.id }, log = [], subs = [];
   const set = (k, v, label, forSubs, show) => { const was = JSON.stringify(job[k] === undefined ? '' : job[k]); if (was === JSON.stringify(v)) return; job[k] = v; log.push(label); if (forSubs) subs.push(show || label); };
@@ -1326,6 +1333,7 @@ async function details(who, b){
   if (log.length) logTo(job, who, '📝 Details changed: ' + log.join(' · '));
   if (subs.length) out.notice = await subNotice(who, job, 'GrayCo updated this bid job:\n• ' + subs.join('\n• '));
   await saveJob(job, who);
+  if (b.contacts !== undefined) { try { await JASG().bidJob(asgBefore, job, who, JASG_OPTS); } catch (e) {} }   /* patch ASSIGNNOTE: the PM / estimator named in the contacts */
   out.changed = log;
   return out;
 }
