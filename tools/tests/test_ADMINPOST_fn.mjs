@@ -56,7 +56,7 @@ DB.gc_staff.push({ email: OWN, name: 'Demo Owner', role: 'admin', active: true }
 const T0 = '2026-12-01T15:00:00.000Z';
 const LEADS = [
   { id: 'L1', name: 'Demo Aspen Clinic', address: '10 Demo Aspen Way', estimator: 'Demo Estimator', estimatorEmail: EST, priority: 3, prioritySetAt: T0, prioritySetBy: 'Demo Owner', bidDue: '2026-12-18' },
-  { id: 'L2', name: 'Demo Birch Depot', address: '20 Demo Birch Rd', pm: 'Demo PM', pmEmail: PM, estimator: 'Demo Estimator', estimatorEmail: EST, bidDue: '2026-12-19' },
+  { id: 'L2', name: 'Demo Birch Depot', address: '20 Demo Birch Rd', pm: 'Demo PM', pmEmail: PM, estimator: 'Demo Estimator', estimatorEmail: EST, bidDue: '2026-12-19', priority: 10, prioritySetAt: T0, prioritySetBy: 'Demo Estimator' },   /* PRIO10: a PM posts only a priority-10 lead */
   { id: 'L3', name: 'Demo Cedar Annex', address: '30 Demo Cedar Ln', bidDue: '2026-12-20' },
   { id: 'L4', name: 'Demo Dogwood Hall', address: '40 Demo Dogwood St', estimator: 'Demo Owner', estimatorEmail: OWN },
   { id: 'L5', name: 'Demo Elm Shop', address: '50 Demo Elm Ave', estimator: 'Demo Estimator Two', estimatorEmail: EST2 },

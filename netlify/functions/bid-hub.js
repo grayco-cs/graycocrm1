@@ -286,7 +286,8 @@ async function postedView(who, jobId){
     bidInstructions: s(job.bidInstructions), siteWalk: job.siteWalk || null, requirements: job.requirements || null, alternates: arr(job.alternates), unitPrices: arr(job.unitPrices), bidForm: arr(job.bidForm),
     contacts: job.contacts || null, internalNotes: s(job.internalNotes) } };
 }
-async function postjob(who, b){
+async function postjob(who, b, internal){
+  internal = internal || {};   /* patch PRIO10: { auto: true } only from op prio10 (never from a request body) */
   const pid = s(b.pid).slice(0, 120), leadId = s(b.leadId).slice(0, 120), estId = s(b.estId).slice(0, 120);
   let job = s(b.jobId) ? await jobRow(b.jobId) : null;
   if (s(b.jobId) && !job) return { code: 404, error: 'No such bid job.' };
@@ -312,6 +313,9 @@ async function postjob(who, b){
   const role = (await posterRole(who, { pid, leadId }, job)) || (isBI ? await bidItemRole(who) : '');
   if (!role) return { code: 403, error: isBI ? 'Owners, executives, the office, estimators and project managers post bid items.' : 'Only an Owner, the office, an estimator, or the PM of this job puts it on the bid portal.' };
   const title = (isBI && job && s(job.title)) ? s(job.title) : s(b.title).slice(0, 200); if (!title) return { code: 400, error: 'Give the job a title.' };   /* ESTTYPES: bid items never rename a posted job */
+  /* patch PRIO10 (owner 12/10: "only priority 10 jobs go on the portal"): a lead below priority 10 (or none) is not put ON the portal —
+     an Owner / admin / executive may (ADMINPOST makes it 10); a job already on the portal stays and can be edited (_lib/prio10.js) */
+  { const pg = await P10().gate(who, { leadId: leadId || s(job && job.crmLeadId), pid: pid || s(job && job.crmProjectId), job, inboxItem: s(b.inboxItem) }); if (pg) return pg; }
   const keep = (k, v) => b[k] === undefined && job ? v : undefined;   /* a field not sent keeps what the job has */
   let vis = (isBI && job && b.visibility === undefined) ? (s(job.visibility) === 'public' ? 'public' : 'private') : s(b.visibility) === 'public' ? 'public' : 'private', due = b.due === undefined && job ? validDay(job.bidDueDate) : validDay(b.due);
   if (s(b.due) && !due) return { code: 400, error: 'The bid due date is not a date.' };
@@ -387,21 +391,23 @@ async function postjob(who, b){
     const pr = require('./_lib/bidpo.js').apply(job, pd, { jobs: all, by: who.email }); job = pr.job; } } catch (e) {}
   /* patch ADMINPOST (owner 12/10: "if admin post a job in portal it is auto priority 10 and notified to estimator"): an Owner / admin /
      executive (by role) puts it ON the portal (first post, or back after it was taken off) → priority 10 + its estimator told (_lib/adminpost.js) */
-  let apPoster = null; if (!APOST().onPortal(asgBefore) && APOST().onPortal(job)) { try { apPoster = await APOST().posterOf(who, { admin: who.admin === true, exec: who.exec === true }); } catch (e) { apPoster = null; } }
+  let apPoster = null; if (!internal.auto && !APOST().onPortal(asgBefore) && APOST().onPortal(job)) { try { apPoster = await APOST().posterOf(who, { admin: who.admin === true, exec: who.exec === true }); } catch (e) { apPoster = null; } }
   else APOST().keep(asgBefore, job);
   const apAt = apPoster ? APOST().stamp(asgBefore, job, apPoster, at) : '';
+  const p10At = internal.auto ? P10().stamp(asgBefore, job, who, at, s(b.autoAt)) : '';   /* patch PRIO10: a person set the lead to 10 → posted automatically */
   const rows = [SP.rowFor('jobs', job)];
   if (copied.length) rows.push({ collection: 'plans', id: job.id, job_id: job.id, data: { items: pl0.concat(copied) } });
   await SP.upsertRows(rows, who.email);
   if (copied.length || arr(job.plansLinks).length) { try { await SP.notifyPlanRequests(job.id); } catch (e) {} }   /* patch PLANREQ */
   let apR = null; if (apAt) { try { apR = await APOST().after(asgBefore, job, apPoster, JASG_OPTS); } catch (e) { apR = null; } }   /* patch ADMINPOST */
+  if (p10At) { try { apR = await P10().after(asgBefore, job, who, JASG_OPTS); } catch (e) { apR = null; } }   /* patch PRIO10: the estimator only (none → nobody) */
   try { await JASG().bidJob(asgBefore, job, who, Object.assign({}, JASG_OPTS, apR && apR.skip ? { skip: apR.skip } : {})); } catch (e) {}   /* patch ASSIGNNOTE: the PM / estimator put on it here → their 🔔 notice (+ a work-hours text), once (ADMINPOST: not twice) */
   /* patch PORTFORM: the details the one "put on the portal" form also takes (the same op 📂 Manage → 📝 Details saves) — only what changed */
   let det = null; if (b.details && typeof b.details === 'object') { const d = { jobId: job.id };
     PF_KEYS.forEach(k => { if (b.details[k] !== undefined) d[k] = b.details[k]; });
     if (Object.keys(d).length > 1) { try { det = await details(who, d); } catch (e) { det = { code: 500, error: s(e && e.message) }; } } }
   return Object.assign({ ok: true, jobId: job.id, created: isNew, linkedExisting: !!adopted, visibility: vis, files: copied.length, notCopied: failed, role, trades: isBI ? trades : undefined },
-    apAt ? { adminPost: { priority: APOST().PRIO, at: apAt, leadId: s(job.crmLeadId), leadPrio: !!(apR && apR.lead && apR.lead.ok), told: apR ? apR.told : 0 } } : {}, det ? (det.code ? { detailsError: s(det.error) } : { details: arr(det.changed), notice: det.notice }) : {});
+    p10At ? { prio10: { at: p10At, told: apR ? apR.told : 0, noEstimator: !!(apR && apR.noEstimator) } } : {}, apAt ? { adminPost: { priority: APOST().PRIO, at: apAt, leadId: s(job.crmLeadId), leadPrio: !!(apR && apR.lead && apR.lead.ok), told: apR ? apR.told : 0 } } : {}, det ? (det.code ? { detailsError: s(det.error) } : { details: arr(det.changed), notice: det.notice }) : {});
 }
 /* ── patch BSPMAPPR (owner 12/8: "show PM approvals from bid site in CRM approvals too"): a PM picked on the bid site by someone who is not
    an Owner (patch BSFILL: job.pmPending) is a card on the CRM's ✅ Approvals. Owners only (by role, 403 otherwise).
@@ -415,6 +421,11 @@ function BSPM(){ return require('./_lib/bspmappr.js'); }
 /* patch ASSIGNNOTE (owner 12/10: "when we get assigned to jobs we get notified in crm and text if during work hours") — _lib/jobassign.js */
 function JASG(){ return require('./_lib/jobassign.js'); }
 function APOST(){ return require('./_lib/adminpost.js'); }   /* patch ADMINPOST */
+function P10(){ return require('./_lib/prio10.js'); }   /* patch PRIO10 */
+/* patch PRIO10 B: a person just set a lead to priority 10 (the Leads page) → on the bid portal through postjob, when it is not there yet */
+async function prio10(who, b){
+  return P10().auto(who, b, { jobs: async () => (await SP.listRows([SP.eq('collection', 'jobs')])).map(r => r.data || {}), postjob: (w, body) => postjob(w, body, { auto: true }) });
+}
 const JASG_OPTS = { rowEmail: async id => { const r = await SP.getRow('users', id); return r ? low(r.email || (r.data && r.data.email)) : ''; } };
 async function pmPeople(){ let staff = [], users = []; try { staff = await SP.staffList(); } catch (e) {} try { users = arr((await crmLists()).users); } catch (e) {} return { staff, users }; }
 async function pmPicks(who){
@@ -442,6 +453,7 @@ async function unpost(who, b){
   if (GONE.test(s(job.status))) return { ok: true, jobId: job.id, already: true };
   job.archivedFrom = { status: s(job.status), visibility: s(job.visibility), draft: job.draft === true };
   Object.assign(job, { status: 'archived', archivedAt: nowIso(), archivedBy: who.email, archivedReason: 'taken off' });
+  job.personOff = { at: job.archivedAt, by: who.email, how: 'taken off' };   /* patch PRIO10: a person took it off — never put back automatically */
   logTo(job, who, '📢 Taken off the bid portal (🗄 Archived — put it back any time)'); await saveJob(job, who);
   return { ok: true, jobId: job.id };
 }
@@ -1036,6 +1048,7 @@ async function archive(who, b){
       if (!job || GONE.test(s(job.status))) return;
       job.archivedFrom = { status: s(job.status), visibility: s(job.visibility), draft: job.draft === true };
       Object.assign(job, { status: 'archived', archivedAt: at, archivedBy: who.email });
+      job.personOff = { at, by: who.email, how: 'deleted' };   /* patch PRIO10 */
       logTo(job, who, '🗑 Deleted from the bid portal' + (b.markLead ? ' (lead marked not bidding)' : ''));
       job.updatedAt = at; save.push(job); done.push(ids[i + k]);
       if (job.leadInbox && s(job.leadInbox.id)) leads.push(s(job.leadInbox.id));
@@ -1645,6 +1658,7 @@ exports.handler = async function(event){
     else if (b.op === 'sweep') r = await sweep(who);
     else if (b.op === 'link') r = await link(who, b);   /* patch BIDEST */
     else if (b.op === 'postjob') r = await postjob(who, b);
+    else if (b.op === 'prio10') r = await prio10(who, b);   /* patch PRIO10 */
     else if (b.op === 'pmpick') r = await pmPick(who, b);   /* patch BSPMAPPR: ✅ Approve / 👤 Pick another / ✕ Decline a bid-site PM pick (Owners) */
     else if (b.op === 'filevis') r = await fileVis(who, b);   /* patch BIDFORM: 🔒 staff only / 👁 show to subs on one file */   /* patch BIDPOST: 📢 Put on bid portal */
     else if (b.op === 'unpost') r = await unpost(who, b);
@@ -1668,7 +1682,7 @@ exports.handler = async function(event){
     else if (b.op === 'resort') r = await resort(who, b);   /* patch PLANREQ-I */   /* patch PLANREQ-E: ⏸ Close bidding / ▶ Reopen */
     else if (b.op === 'duplicate') r = await duplicate(who, b);   /* patch PLANREQ-E: 📋 Duplicate */
     else return J(400, { error: 'Unknown action.' }, C);
-    return r.code ? J(r.code, Object.assign({ error: r.error }, r.subBlocked ? { subBlocked: r.subBlocked } : {}, r.duplicate ? { duplicate: true, existingId: r.existingId, existingTitle: r.existingTitle } : {}, r.already ? { already: true } : {}), C) : J(200, r, C);   /* patch BSFILL: + the job it duplicates · patch BSPMAPPR: + already decided */
+    return r.code ? J(r.code, Object.assign({ error: r.error }, r.subBlocked ? { subBlocked: r.subBlocked } : {}, r.duplicate ? { duplicate: true, existingId: r.existingId, existingTitle: r.existingTitle } : {}, r.already ? { already: true } : {}, r.prio10 ? { prio10: r.prio10 } : {}), C) : J(200, r, C);   /* patch BSFILL: + the job it duplicates · patch BSPMAPPR: + already decided */
   } catch (e) {
     return J(e.status || 502, { error: e.status ? e.message : 'The bid portal could not be reached: ' + s(e && e.message) }, C);
   }
@@ -1677,4 +1691,4 @@ exports._test = { licFree, licWarnText, subBlock, subUnblock, bidItemRole, clean
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}
-exports._ops = { postjob, addendum };   /* patch PPLOGIN: 📢 Ready to post (bid-inbox) posts through the same postjob / addendum */
+exports._ops = { postjob, addendum, prio10 };   /* patch PPLOGIN: 📢 Ready to post (bid-inbox) posts through the same postjob / addendum */

@@ -396,6 +396,7 @@ ok('C21 a sign-in page that is not https on a public host is refused', bad.code 
   ok('P3 a re-run (Addendum 1 came) updates the same draft — still one, no second alert', arr(est.drafts).filter(d => d.id === 'LI-rdy1').length === 1 && est.drafts.find(d => d.id === 'LI-rdy1').counts.addenda === 1 && rdyPosts().length === 1, est.drafts);
   const o2 = await readyAs('office'), e2 = await readyAs('est2');
   ok('P4 the office sees an assigned bid’s draft and may post it (owner 12/9); another estimator sees nothing', arr(o2.drafts).some(d => d.id === 'LI-rdy1' && d.canPost) && !arr(e2.drafts).some(d => d.id === 'LI-rdy1'), [o2.drafts, e2.drafts]);
+  put('gc_kv', 'gc_lead_keep', JSON.stringify({ recs: [{ k: ['id:L-LI-rdy1'], f: { prio: { v: 10, at: '2026-12-06T10:00:00.000Z', by: 'Estimator A' } } }] }));   /* patch PRIO10: only a priority-10 lead goes on the bid portal */
   const pr = await call('est', 'POST', {}, { op: 'ready.post', id: 'LI-rdy1' });
   const jobs1 = Object.values(SP).filter(r => r.collection === 'jobs');
   const job1 = jobs1[0] && jobs1[0].data, plans1 = arr((Object.values(SP).find(r => r.collection === 'plans') || {}).data && Object.values(SP).find(r => r.collection === 'plans').data.items);

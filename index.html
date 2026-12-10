@@ -187767,7 +187767,7 @@ function setPriority(id, p){
   if (prioOf(l0) === p) return Promise.resolve(true);
   var at = nowIso();
   return patchLead(id, function(l){ var was = prioOf(l); if (was === p) return; /* PRIODUP: the same number again → no line */ l.priority = p; l.prioritySetAt = at; l.prioritySetBy = myName() || myEmail(); logAct(l, 'priority', 'Priority ' + (was ? was + ' → ' : '') + p); })
-    .then(function(ok){ toast(ok ? '⭐ Priority ' + p : 'Could not save — try again'); if (ok) { HUB_SIG = ''; redraw(); try { var pushed = LEADS_NOW; later(function(){ if (typeof W._supaUpsertNow === 'function' && Array.isArray(pushed)) W._supaUpsertNow('leads', pushed); }, 300); } catch (e) {} } return ok; });   /* patch HOT2c: a priority is one click — to the cloud now, not when the drawer closes */
+    .then(function(ok){ toast(ok ? '⭐ Priority ' + p : 'Could not save — try again'); if (ok && p === 10 && W._gcPrio10) { try { W._gcPrio10.auto(id, at); } catch (e) {} }   /* patch PRIO10 B */ if (ok) { HUB_SIG = ''; redraw(); try { var pushed = LEADS_NOW; later(function(){ if (typeof W._supaUpsertNow === 'function' && Array.isArray(pushed)) W._supaUpsertNow('leads', pushed); }, 300); } catch (e) {} } return ok; });   /* patch HOT2c: a priority is one click — to the cloud now, not when the drawer closes */
 }
 function dueSort(l){ var t = dueMs(l); return isFinite(t) ? t : 9e15; }
 /* "Most important first": priority 10 → 1 (none last), the same priority by bid due date (soonest first, none last), then the newest */
@@ -253647,6 +253647,7 @@ function draw(pj, jl){
     + '<div class="err" data-bp-err></div>'
     + '<div class="bar"><button type="button" class="b pri" data-bp="post">' + (on ? '💾 Save changes' : '📢 Put on bid portal') + '</button>' + (on ? '<button type="button" class="b red" data-bp="unpost">Take off bid portal</button>' : '') + '<button type="button" class="b" data-bp="close">Cancel</button></div>';
   if (UI.pf) UI.pf.bind(box);   /* PORTFORM */
+  try { p10Banner(box, c, on ? J : null); } catch (e) { warn(e); }   /* patch PRIO10 */
   box.querySelectorAll('input[name="gcbp-vis"]').forEach(function(r){ r.addEventListener('change', function(){ UI.vis = r.value; if (UI.inv) UI.inv.refresh(); box.querySelectorAll('[data-bp-vis] label').forEach(function(x){ x.classList.toggle('on', x.contains(r) ? r.checked : false); }); }); });
   /* patch BIDSITE3 J: the picker and drag-and-drop */
   var fi = box.querySelector('[data-bp-upfile]'); if (fi) fi.addEventListener('change', function(){ var l = fi.files; upload(l).then(function(){ try { fi.value = ''; } catch (e) {} }); });
@@ -253660,6 +253661,7 @@ function draw(pj, jl){
 function val(id){ var e = D.getElementById(id); return e ? s(e.value) : ''; }
 function post(){
   var m = D.getElementById('gcbp-modal'); if (!m) return; var c = UI.c, err = m.querySelector('[data-bp-err]'), go = m.querySelector('[data-bp="post"]');
+  if (p10Blocked({ leadId: c.leadId, pid: c.pid, l: c.l, job: UI.job && !UI.job.archived ? UI.job : null })) { err.textContent = P10.MSG; return; }   /* patch PRIO10 */
   var trades = Object.keys(UI.trades).filter(function(t){ return UI.trades[t]; });
   var body = { op: 'postjob', jobId: UI.job && UI.job.id || '', pid: c.pid, leadId: c.leadId, estId: c.estId, title: val('gcbp-title'), address: val('gcbp-addr'), visibility: UI.vis, trades: trades,
     due: val('gcbp-due'), dueTime: val('gcbp-duet'), baseDue: typeof UI.baseDue === 'string' ? UI.baseDue : undefined, ourDue: s(UI.our && UI.our.date), ourDueTime: s(UI.our && UI.our.time), scope: val('gcbp-scope'), specs: val('gcbp-specs'), projectName: c.p ? [s(c.p.autoPO), s(c.p.name)].filter(Boolean).join(' · ') : '', po: s(c.p && c.p.autoPO) };
@@ -253935,16 +253937,70 @@ function bulkPost(ids){
   ids = arr(ids).map(s).filter(Boolean); var ok = ids.filter(function(id){ return canPost(ctxOf({ leadId: id })); }), skip = 0;
   if (!ok.length) return toast('You can put only your own leads on the bid portal (admins and estimators: any lead).', true);
   if (!W.confirm('📢 Put ' + ok.length + ' lead' + (ok.length === 1 ? '' : 's') + ' on the bid portal?\n\nEach goes on 🔒 private (only subs you invite see it), with the sub due date one day before our due date. Pick its trades and add plans on 🏗 Bid portal → 📂 Manage.')) return;
-  var done = 0, fail = [];
+  var done = 0, fail = [], low10 = 0;   /* patch PRIO10 */
   return ok.reduce(function(pr, id){ return pr.then(function(){
     var c = ctxOf({ leadId: id }), l = c.l || {}, j = postedFor(c); if (j && !j.deleted) { skip++; return; }
+    if (p10Blocked({ leadId: id, pid: '', l: c.l, job: null })) { low10++; return; }   /* patch PRIO10 */
     var our = ourDueOf(l), pmN = s(l.pm || l.estimator), pmU = arr(crm().users).filter(function(u){ return u && pmN && low(u.name) === low(pmN); })[0];
     var body = { op: 'postjob', leadId: id, title: s(l.name || l.title) || 'Bid job', address: [s(l.address), s(l.city), s(l.state)].filter(Boolean).join(', '), visibility: 'private', trades: [],
       due: subDue(our.date), dueTime: our.time, ourDue: our.date, ourDueTime: our.time, scope: scopeText(c), specs: '', pmName: pmN, pmEmail: low(pmU && pmU.email), files: [], links: [] };
     return fn('bid-hub', body).then(function(){ done++; }, function(e){ fail.push(s(l.name || id) + ': ' + e.message); });
-  }); }, Promise.resolve()).then(function(){ toast('📢 ' + done + ' on the bid portal (🔒 private)' + (skip ? ' · ' + skip + ' already there' : '') + (fail.length ? ' · not posted: ' + fail.slice(0, 2).join('; ') : ''), !!fail.length && !done); jobs(true); });
+  }); }, Promise.resolve()).then(function(){ toast('📢 ' + done + ' on the bid portal (🔒 private)' + (skip ? ' · ' + skip + ' already there' : '') + (low10 ? ' · ' + low10 + ' not posted: ' + P10.MSG : '') + (fail.length ? ' · not posted: ' + fail.slice(0, 2).join('; ') : ''), (!!fail.length || !!low10) && !done); jobs(true); });
 }
 D.addEventListener('click', function(ev){ var b = ev.target && ev.target.closest && ev.target.closest('[data-gclu-bp]'); if (!b) return; ev.preventDefault(); ev.stopPropagation(); if (ev.stopImmediatePropagation) ev.stopImmediatePropagation(); open({ leadId: b.getAttribute('data-gclu-bp') }); }, true);
+/* patch PRIO10 v1 */ /* ── patch PRIO10: only priority 10 leads go on the bid portal (A) · a person's priority 10 puts it there (B) ── */
+var P10 = { MSG: 'Only priority 10 leads go on the bid portal — set it to 10 first', busy: {} };
+function p10Admin(){   /* by role, as the server (_lib/adminpost.js posterOf): admin / owner / executive */
+  if (isAdmin()) return true;
+  try { if (W._gcIsExecEmail && W._gcIsExecEmail(myEmail())) return true; } catch (e) {}
+  return /owner|exec|admin/i.test(role());
+}
+function p10Prio(l){   /* the newest of the lead's own stamp and the pages' person-set record (LEADKEEP) */
+  if (!l) return 0; var n = function(v){ v = +v; return v >= 1 && v <= 10 && Math.round(v) === v ? v : 0; };
+  var own = n(l.priority), at = Date.parse(s(l.prioritySetAt)) || 0;
+  try { var r = W._gcLeadKeep && W._gcLeadKeep.find ? W._gcLeadKeep.find(l) : null, x = r && r.f && r.f.prio; if (x && n(x.v) && (Date.parse(s(x.at)) || 0) > at) return n(x.v); } catch (e) {}
+  return own;
+}
+function p10On(j){ return !!(j && !j.archived && !j.deleted && !j.draft && !/^(archived|deleted|draft)$/i.test(s(j.status))); }
+/* is this post refused? c = { leadId, pid, l, job (the bid job on the portal, if any) } */
+function p10Blocked(c){
+  c = c || {}; if (!s(c.leadId) || s(c.pid)) return false;
+  if (p10On(c.job)) return false;
+  if (p10Admin()) return false;
+  return p10Prio(c.l || lead(c.leadId)) < 10;
+}
+function p10Banner(box, c, job){
+  if (!box || !p10Blocked({ leadId: c.leadId, pid: c.pid, l: c.l, job: job })) return;
+  var n = D.createElement('div'); n.setAttribute('data-bp-prio10', '1'); n.setAttribute('role', 'status');
+  n.style.cssText = 'margin:8px 0 0;padding:8px 10px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-weight:600;font-size:13px';
+  var pr = p10Prio(c.l); n.textContent = '⭐ ' + P10.MSG + (pr ? ' (this lead is priority ' + pr + ').' : ' (this lead has no priority yet).');
+  var head = box.firstElementChild; box.insertBefore(n, head ? head.nextSibling : box.firstChild);
+}
+/* the lead's history (the pages own the lead list): one line each, never twice for the same bid job */
+function p10Log(leadId, lines, jobId){
+  lines = arr(lines).filter(Boolean); if (!leadId || !lines.length || typeof W._setLeads !== 'function') return;
+  var at = new Date().toISOString(), by = myName() || myEmail();
+  try { W._setLeads(function(list){ return arr(list).map(function(l){ if (!l || s(l.id) !== s(leadId)) return l;
+    var a = arr(l.activity).slice(); lines.forEach(function(t){ if (a.some(function(x){ return x && x.type === 'portal' && x.text === t && s(x.jobId) === s(jobId); })) return; a.push({ type: 'portal', text: t, at: at, by: by, jobId: s(jobId) }); });
+    return Object.assign({}, l, { activity: a.slice(-200), subPortal: jobId ? Object.assign({}, l.subPortal || {}, { jobId: jobId, visibility: 'private', state: 'private', at: at, by: myEmail(), auto: 'prio10' }) : l.subPortal, updatedAt: at }); }); });
+    later(function(){ try { if (W._supaUpsertNow && Array.isArray(crm().leads)) W._supaUpsertNow('leads', crm().leads); } catch (e) {} }, 700); } catch (e) { warn(e); }
+}
+/* B: a person just set the lead to 10 (one call per click — never a timer) */
+function p10Auto(leadId, at){
+  leadId = s(leadId); if (!leadId || P10.busy[leadId]) return Promise.resolve(null);
+  var l = lead(leadId); if (l && p10On(postedFor({ leadId: leadId }))) return Promise.resolve(null);
+  P10.busy[leadId] = 1;
+  return fn('bid-hub', { op: 'prio10', leadId: leadId, at: s(at) }).then(function(r){ delete P10.busy[leadId];
+    if (r && r.posted) {
+      p10Log(leadId, r.log, r.jobId);
+      toast('📢 Priority 10 — on the bid portal (🔒 private · invite subs from 📂 Manage)' + (r.files ? ' · ' + r.files + ' file(s) shared' : '') + (r.noEstimator ? ' · No estimator — open to all' : ''));
+      JOBS.at = 0; jobs(true).then(paint);
+      try { if (W._gcSys && W._gcSys.bp) W._gcSys.bp.load(true); } catch (e) {}
+    }
+    return r;
+  }, function(e){ delete P10.busy[leadId]; warn(e); toast('Priority 10 saved — it could not go on the bid portal by itself (' + s(e && e.message) + '). Use 📢 Put on bid portal.', true); return null; });
+}
+W._gcPrio10 = { MSG: P10.MSG, blocked: p10Blocked, prio: p10Prio, admin: p10Admin, auto: p10Auto, log: p10Log, banner: p10Banner };
 W._gcBidPost = { ctx: ctxOf, upload: upload, filesUI: function(){ return UI.files.slice(); }, bulk: bulkPost, canBulk: function(){ return isAdmin() || isEst() || /office/i.test(role()); }, open: open, close: close, canPost: function(c){ return canPost(ctxOf(c)); }, jobs: jobs, paint: paint, todo: function(){ QA.at = 0; return todoItems(); }, trades: tradeList, tradeGroups: tradeGroups, tradeChips: tradeChips,   /* patch SITETRADES */
   state: function(){ return { jobs: JOBS.list ? JOBS.list.length : null, at: JOBS.at, admin: isAdmin(), est: isEst(), me: myEmail(), name: myName(), ticks: TICK }; } };
 try { console.log('[GC] patch BIDPOST: 📢 Put on bid portal (estimate / job / lead; admin, estimator, the job\'s PM) — nothing goes on by itself — _gcBidPost.state()'); } catch (e) {}
@@ -279909,6 +279965,7 @@ function rdyLoad(force){
 }
 function rdyAct(op, d){
   if (RDY.busy[d.id]) return RDY.busy[d.id];
+  if (op === 'ready.post' && d.mode !== 'addendum' && W._gcPrio10 && W._gcPrio10.blocked({ leadId: d.leadId })) { toast(W._gcPrio10.MSG, true); return Promise.resolve({ error: W._gcPrio10.MSG }); }   /* patch PRIO10 */
   toast(op === 'ready.post' ? '⏳ Putting “' + d.leadTitle + '” on the bid portal…' : '⏳ Saving…');
   return (RDY.busy[d.id] = api('', { op: op, id: d.id }).then(function(j){ delete RDY.busy[d.id];
     if (j.error) { toast(j.error, true); return j; }
@@ -279932,7 +279989,7 @@ function rdyRows(){
     var review = { l: '✏️ Review', f: function(){ rdyReview(d); } };
     return { key: 'bp:ready:' + d.id, id: d.id, src: 'bp', group: 'bp', kind: 'bid_ready', kindL: d.mode === 'addendum' ? 'New for the bid portal' : 'Ready to post', icon: '📢', title: d.title,
       pid: '', job: s(d.jobTitle || d.leadTitle), pm: '', step: 'admin', waits: 'an Owner, the office or the bid’s estimator', since: Date.parse(d.updatedAt || d.createdAt) || 0, clock: '', amount: 0, mine: true, escalated: false,
-      chain: (d.mode === 'addendum' ? 'already on the bid portal — the new files go up as an addendum' : 'plans pulled from the plan room · bid forms stay staff only') + (d.bidDue ? ' · our bid due ' + s(d.bidDue).slice(0, 10) : ''),
+      chain: (d.mode !== 'addendum' && W._gcPrio10 && W._gcPrio10.blocked({ leadId: d.leadId }) ? '⭐ ' + W._gcPrio10.MSG + ' · ' : '') + (d.mode === 'addendum' ? 'already on the bid portal — the new files go up as an addendum' : 'plans pulled from the plan room · bid forms stay staff only') + (d.bidDue ? ' · our bid due ' + s(d.bidDue).slice(0, 10) : ''),
       approve: d.canPost ? { l: d.mode === 'addendum' ? '📢 Post addendum' : '📢 Post', f: function(){ return rdyAct('ready.post', d); } } : review,
       edit: d.canPost && d.mode !== 'addendum' ? review : null, open: null, doc: { l: '✕ Not for portal', f: function(){ return rdyAct('ready.dismiss', d); } } };
   });

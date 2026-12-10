@@ -120,7 +120,7 @@ async function post(id, R, ctx){
     if (r && r.code) return r;
     r = Object.assign({ jobId: d.jobId, addendum: r && r.num, notCopied: left }, r || {});
   } else {
-    const b = Object.assign({}, obj(d.body), { jobId: s(d.jobId), files: arr(d.files).map(f => ({ ref: f.ref, name: f.name, type: f.type, size: f.size, category: f.kind === 'specs' ? 'Specs' : 'Plans' })) });
+    const b = Object.assign({}, obj(d.body), { jobId: s(d.jobId), inboxItem: s(d.itemId || d.id) /* patch PRIO10: the gate finds the lead by its inbox item too */, files: arr(d.files).map(f => ({ ref: f.ref, name: f.name, type: f.type, size: f.size, category: f.kind === 'specs' ? 'Specs' : 'Plans' })) });
     r = await ctx.postjob(who, b);
     if (r && r.code) return r;
   }

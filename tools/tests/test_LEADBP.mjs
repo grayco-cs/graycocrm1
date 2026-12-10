@@ -20,8 +20,8 @@ resetCloud();
 cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', payType: 'owner', active: true },
   { id: 'u2', name: 'Glenn Sample', email: 'sbiffle@grayco-cs.com', role: 'Estimator', payType: 'revenue_pct', active: true, title: 'Commercial Estimator' },
   { id: 'u3', name: 'Pat Sample', email: 'office@grayco-cs.com', role: 'Project Manager', active: true }]);
-cset('leads', [{ id: 'L1', name: 'Sample Church Reroof', type: 'Commercial', stage: 'New Lead', address: '5 Sample Rd', city: 'Memphis', state: 'TN', pm: 'Pat Sample', bidDue: due + 'T14:00', createdAt: at, updatedAt: at },
-  { id: 'LEADIN-ab12', name: 'Sample Clinic — Bid Invite', type: 'Commercial', stage: 'New Lead', gc: 'Sample Builders Inc.', bidDue: due + 'T10:00', inboxId: 'LI-ab12', source: 'bid board', address: '9 Sample Pkwy', createdAt: at, updatedAt: at },
+cset('leads', [{ id: 'L1', name: 'Sample Church Reroof', type: 'Commercial', stage: 'New Lead', address: '5 Sample Rd', city: 'Memphis', state: 'TN', pm: 'Pat Sample', bidDue: due + 'T14:00', createdAt: at, updatedAt: at , priority: 10, prioritySetAt: at, prioritySetBy: 'Wesley Johnson' /* PRIO10: only priority 10 leads go on the bid portal */ },
+  { id: 'LEADIN-ab12', name: 'Sample Clinic — Bid Invite', type: 'Commercial', stage: 'New Lead', gc: 'Sample Builders Inc.', bidDue: due + 'T10:00', inboxId: 'LI-ab12', source: 'bid board', address: '9 Sample Pkwy', createdAt: at, updatedAt: at , priority: 10, prioritySetAt: at, prioritySetBy: 'Wesley Johnson' /* PRIO10: only priority 10 leads go on the bid portal */ },
   { id: 'L3', name: 'Other PM Lead', type: 'Residential', stage: 'New Lead', pm: 'Wesley Johnson', createdAt: at, updatedAt: at }]);
 cset('estimates', [{ id: 'E1', name: 'Church reroof — base', leadId: 'L1', estimator: 'Glenn Sample', status: 'Draft', lines: [{ id: 'x', desc: 'Shingles', cost: 1, qty: 1 }], updatedAt: at, savedAt: at, date: at.slice(0, 10) }]);   /* patch PLANREQ-J */
 const POSTS = [];
