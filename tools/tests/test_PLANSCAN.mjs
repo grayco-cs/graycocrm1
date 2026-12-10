@@ -195,6 +195,55 @@ ok('H1 the notice kind is in the CRM only, estimators by default', kd && kd.crmO
 const rr = RT.route('planning_scan', { settings: {}, estimators: ['e@example.com'], admins: ['a@example.com'], office: ['o@example.com'] }), rr0 = RT.route('planning_scan', { settings: {}, estimators: [], admins: ['a@example.com'], office: ['o@example.com'] });
 ok('H2 estimators get it; nobody with the role → the admins; never e-mail or push', rr.crm.join() === 'e@example.com' && rr.to.length === 0 && rr.push.length === 0 && rr0.crm.join() === 'a@example.com', [rr, rr0]);
 
+/* ── J. PLANSCAN2: the State Building Commission, STREAM, Mississippi PPRB; Memphis-area MS / AR first ── */
+const ST = L('_lib/planscan-state.js');
+const SBC_TEXT = ['State Building Commission – January 14, 2027 Page 2 of 9', 'CONSENT AGENDA', '1. Agency: University of Memphis', 'Project Title: Sample Hall Renovation', 'SBC Project No: 367/999-01-2027',
+  'Requested Action: Approval of a project and proceeding with the process to select a designer', '', 'DEPARTMENT OF GENERAL SERVICES', '', 'Sample Park, Jackson, Madison County, Tennessee', '',
+  'Requested Action: Approval of a project and proceeding with the process to select a designer', '', 'Project Title: Region 1 New Sample Lake Concession Building', '',
+  'Project Description: Demolition of the existing concession building and construction of a new one.', '', 'SBC Number: 220/999-01-2026', '', 'Total Project Budget: $1,250,000.00', '',
+  'Previous Action:', 'Date Meeting Action', '08/13/2026 SBC Approved project and to select a designer', '', 'DEPARTMENT OF GENERAL SERVICES', '', '100 Example Street, Knoxville, Knox County, Tennessee', '',
+  'Requested Action: Approval of a project and proceeding with the process to select a designer', '', 'Project Title: Knoxville Sample Office', '', 'SBC Number: 529/999-02-2026', '',
+  'DEPARTMENT OF GENERAL SERVICES', '', 'Sample Plaza, Memphis, Shelby County, Tennessee', '', 'Requested Action: Approval of a lease', '', 'Project Title: Sample Office Lease', '', 'SBC Number: 529/999-03-2026'].join('\n');
+const si = ST.sbcItems(SBC_TEXT), sp2 = ST.sbcProjects(si, { kind: 'agenda', body: 'State Building Commission', date: '2027-01-14', url: 'https://x.example/sbc.pdf', title: 'SBC' });
+ok('J1 SBC agenda: consent line + full write-up read; Knoxville (outside 150 mi) and a lease dropped', si.length === 4 && sp2.length === 2 && sp2.some(p => p.name === 'Sample Hall Renovation' && p.placeName === 'Memphis' && p.owner === 'University of Memphis')
+  && sp2.some(p => p.caseNos[0] === '220/999-01-2026' && p.placeName === 'Jackson' && p.budget === 1250000 && p.step.step === 'Project approved – designer to be selected' && /2026-08-13 SBC Approved project/.test(p.desc)), sp2.map(p => [p.name, p.placeName, p.step.step]));
+const SB_HTML = '<div class="accordion-item"><h2><button class="accordion-button">220/999-01-2026 - Region 1 New Sample Lake Concession Building</button></h2><div>Project: Region 1 New Sample Lake Concession Building Region 1 - West Jackson, Madison County, Tennessee SBC Project No. 220/999-01-2026 Designer: Example Design Group, Inc. Contact: Pat Sample Phone: (555) 555-0100 E-Mail: pat@example.com Description: New concession building. Pre-Bid: At the site Thursday, January 7, 2027 10:00 AM CT Bid Opening: Thursday, January 28, 2027 11:00 AM CT</div></div>';
+const sb = ST.streamProjects(require(path.join(build, 'netlify/functions/bid-watch.js'))._test.parseAccordion(SB_HTML, ST.STREAM_PAGE, {}));
+ok('J2 STREAM bid ad → "Out for bid", bids due, the designer; no contact name / phone / e-mail kept', sb.length === 1 && sb[0].step.step === 'Out for bid' && sb[0].nextHearing === '2027-01-28' && sb[0].architect === 'Example Design Group, Inc.' && !/Pat Sample|555|@/.test(JSON.stringify(sb[0])), sb);
+const one2 = PS.merge(PS.merge([], sp2, '2027-01-15T09:00:00Z').list, sb, '2027-01-22T09:00:00Z');
+const lake = one2.list.filter(p => /Sample Lake/.test(p.name));
+ok('J3 the SBC approval and the later STREAM bid are ONE record (same SBC number): approved → out for bid', lake.length === 1 && lake[0].steps.length === 2 && lake[0].steps[1].step === 'Out for bid' && one2.updated.length === 1, lake.map(p => p.steps));
+const PPRB = ['VI. DFA Bureau of Building, Grounds and Real Property Management (BOB/RPM)', 'A. Consideration of Contracts for Project Professionals', '1. Using Agency: University of Mississippi', 'Project Number: GS# 107- 999',
+  'Title: Sample Science Building', 'Location: Oxford, Mississippi', 'Budget: $22,000,000.00', 'Professional: Example Architects, P.A.', 'Scope: New 60,000 square feet science building.', 'Staff Recommendation: BOB recommends PPRB approval.'].join('\n');
+const ms = ST.msProjects(ST.msItems(PPRB), { body: 'Mississippi Public Procurement Review Board', date: '2026-12-02', url: 'https://x.example/pprb.pdf', title: 'PPRB' });
+ok('J4 Mississippi PPRB: the Bureau of Building designer contract (GS#, town, budget, professional, size)', ms.length === 1 && ms[0].placeName === 'Oxford' && ms[0].budget === 22000000 && ms[0].architect === 'Example Architects, P.A.' && ms[0].size.sqft === 60000 && PS.keysOf(ms[0]).indexOf('msgs:107-999') >= 0, ms);
+ok('J5 SBC / ESC agenda page → its PDFs (other commissions skipped)', ST.sbcDocs('<a href="/content/dam/tn/statearchitect/agenda-minutes/JanSBC27_Agenda.pdf">January 14, 2027-SBC</a><a href="/content/dam/tn/statearchitect/scc/Agenda.pdf">September 15, 2026-SCC</a>', ST.AGENDA_PAGE, 'agenda').map(d => d.date + ' ' + d.body).join() === '2027-01-14 State Building Commission');
+const KV_SAVED = new Map(KV), NOW_SAVED = NOW;   /* section I shows the F/G data */
+KV.clear(); posts.length = 0; told.clear(); NOW = Date.parse('2027-01-18T09:00:00Z');
+const realFetch = D.fetch; FETCHED.length = 0;
+D.fetch = async (u, o) => {
+  if (u === ST.AGENDA_PAGE) return resp(200, '<a href="/content/dam/tn/statearchitect/agenda-minutes/JanSBC27_Agenda.pdf">January 14, 2027-SBC</a>', 'text/html');
+  if (/JanSBC27_Agenda\.pdf/.test(u)) return resp(200, pdf(SBC_TEXT.split('\n').filter(Boolean)), 'application/pdf');
+  if (u === ST.MINUTES_PAGE) return resp(200, '<p>none yet</p>', 'text/html');
+  if (u === ST.MS_PPRB_PAGE) return resp(200, '<a href="/sites/default/files/PPRB%20Home/Agendas/2027/January%20Agenda%202027-01-06.pdf">January 2027</a>', 'text/html');
+  if (/PPRB.*January/.test(decodeURIComponent(u))) return resp(200, pdf(PPRB.split('\n')), 'application/pdf');
+  if (u === ST.STREAM_PAGE) return resp(200, SB_HTML, 'text/html');
+  if (/robots\.txt$/.test(u)) return resp(404, '');
+  return realFetch(u, o);
+};
+const rs = await FN.run({ only: [], state: true, gapMs: 0, budgetMs: 600000 });
+const prs = KV.get(PS.K.PROJECTS) || [], sts = KV.get(PS.K.STATUS) || {};
+const lk = prs.find(p => /Sample Lake/.test(p.name));
+ok('J6 run(): the state pass reads the SBC agenda, the PPRB agenda and STREAM; the lake project has both steps', rs.ok && sts.state && sts.state.ok !== false && sts.stateWeek && !!lk && lk.steps.length === 2 && prs.some(p => /Sample Science Building/.test(p.name)) && prs.some(p => /Sample Hall/.test(p.name)), { rs: Object.assign({}, rs, { stats: 0 }), state: sts.state, names: prs.map(p => p.name), lake: lk && lk.steps });
+D.fetch = realFetch;
+const prioCov = PS.coverage({}), prioIds = PS.PRIORITY.filter(id => prioCov.some(p => p.id === id));
+ok('J7 the Memphis-area MS / AR list: every id is a real place in the radius', prioIds.length === PS.PRIORITY.length, PS.PRIORITY.filter(id => prioIds.indexOf(id) < 0));
+KV.clear(); FETCHED.length = 0;
+await FN.run({ gapMs: 0, budgetMs: 1, fresh: true });   /* no time: nothing read, the week's queue is just written */
+const q = (KV.get(PS.K.STATUS) || {}).queue || [], firstBig = q.indexOf('tn-nashville');
+ok('J8 the weekly queue starts with the covered MS / AR places next to Memphis (before Nashville)', q.length > 50 && PS.PRIORITY.filter(id => prioCov.find(p => p.id === id && p.covered)).every(id => q.indexOf(id) >= 0 && q.indexOf(id) < firstBig) && q[0] === 'ms-co-desoto-county', q.slice(0, 8));
+KV.clear(); KV_SAVED.forEach((v, k) => KV.set(k, v)); NOW = NOW_SAVED;
+
 /* ── source hygiene ── */
 const ui = fs.readFileSync(path.join(build, 'tools/planscan_block.html'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 ok('S1 the UI: no alert / confirm, no navy, no polling timer', !/\balert\(|\bconfirm\(|#0b1f3a|#1e3a8a|navy|setInterval/i.test(ui));

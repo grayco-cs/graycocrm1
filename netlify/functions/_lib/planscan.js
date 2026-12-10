@@ -245,6 +245,7 @@ function normAddr(a){
 function normName(n){ return low(n).replace(/\b(the|a|an|phase \d+[a-z]?|section \d+|pud|subdivision|development|project|llc|inc)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim(); }
 function keysOf(p){
   const at = s(p.place) || low(p.city) + '-' + low(p.st), out = [];
+  arr(p.caseNos).forEach(c => { const m = /^(?:SBC\s*)?(\d{3}\/\d{3}-\d{2}-\d{4})$/i.exec(s(c).trim()); if (m) out.push('sbc:' + m[1]); const g = /^GS#?\s*(\d{3})-\s*(\d{3})$/i.exec(s(c).trim()); if (g) out.push('msgs:' + g[1] + '-' + g[2]); });   /* PLANSCAN2: a State Building Commission number is one project statewide (agenda town ≠ bid-ad town) */
   arr(p.caseNos).forEach(c => { const k = low(c).replace(/^((?:19|20)\d{2}[a-z]{1,4}-\d{2,4}[a-z]{0,3}|\d{2,4}-\d{2,3}[a-z]{1,3})-\d{3}$/, '$1').replace(/[^a-z0-9]/g, ''); if (k.length >= 5) out.push('case:' + at + ':' + k); });   /* 2026SP-016-001 and -002 are one project */
   if (s(p.parcel)) out.push('parcel:' + at + ':' + low(p.parcel).replace(/[^a-z0-9]/g, ''));
   if (s(p.address) && !/unnumbered/i.test(p.address) && /^\d/.test(s(p.address))) out.push('addr:' + at + ':' + normAddr(p.address));
@@ -263,7 +264,7 @@ function merge(stored, found, nowIso){
     if (!ex) {
       const n = { key: 'pl_' + sha(ks[0]).slice(0, 16), keys: ks, name: f.name, address: f.address, parcel: f.parcel, caseNos: arr(f.caseNos), place: f.place, placeName: f.placeName, county: s(f.county), st: f.st, metro: f.metro, mi: f.mi,
         lat: f.lat, lon: f.lon, type: f.type || '', size: obj(f.size), applicant: s(f.applicant), owner: s(f.owner), developer: s(f.developer), engineer: s(f.engineer), architect: s(f.architect), desc: s(f.desc),
-        steps: [step], nextHearing: s(f.nextHearing), links: s(f.url) ? [{ url: s(f.url), label: clip((s(f.body) || 'Agenda') + ' ' + s(f.date).slice(0, 10), 80) }] : [], state: 'new', firstSeen: nowIso, updatedAt: nowIso, src: 'planscan' };
+        steps: [step], nextHearing: s(f.nextHearing), budget: +f.budget > 0 ? +f.budget : 0, origin: s(f.src), links: s(f.url) ? [{ url: s(f.url), label: clip((s(f.body) || 'Agenda') + ' ' + s(f.date).slice(0, 10), 80) }] : [], state: 'new', firstSeen: nowIso, updatedAt: nowIso, src: 'planscan' };
       lastStep(n); list.push(n); ks.forEach(k => { idx[k] = n; }); added.push(n.key); return;
     }
     let changed = false;
@@ -271,6 +272,7 @@ function merge(stored, found, nowIso){
     ['name', 'address', 'parcel', 'applicant', 'owner', 'developer', 'engineer', 'architect', 'type', 'county'].forEach(k => { if (!s(ex[k]) && s(f[k])) { ex[k] = f[k]; changed = true; } });
     if (/^(commercial|multifamily|industrial|institutional|subdivision|renovation) (development|project)|^(rezoning|site plan|review)\b/i.test(s(ex.name)) && s(f.name) && !/^(commercial|multifamily|industrial|institutional|subdivision|renovation) (development|project)|^(rezoning|site plan|review)\b/i.test(s(f.name))) { ex.name = f.name; changed = true; }
     arr(f.caseNos).forEach(c => { if (ex.caseNos.indexOf(c) < 0) { ex.caseNos.push(c); changed = true; } });
+    if (+f.budget > 0 && +f.budget !== +ex.budget) { ex.budget = +f.budget; changed = true; }   /* PLANSCAN2: the latest approved budget */
     Object.keys(obj(f.size)).forEach(k => { if (ex.size[k] == null) { ex.size[k] = f.size[k]; changed = true; } });
     if (s(f.url) && !arr(ex.links).some(l => l.url === f.url)) { ex.links = arr(ex.links).concat([{ url: f.url, label: clip((s(f.body) || 'Agenda') + ' ' + s(f.date).slice(0, 10), 80) }]).slice(-20); changed = true; }
     if (s(f.nextHearing) && s(f.nextHearing) !== s(ex.nextHearing)) { ex.nextHearing = f.nextHearing; changed = true; }
@@ -299,6 +301,10 @@ function trim(list){
 function sizeLine(z){ z = obj(z); return [z.sqft ? Math.round(z.sqft).toLocaleString('en-US') + ' sq ft' : '', z.units ? z.units + ' units' : '', z.lots ? z.lots + ' lots' : '', z.acres ? z.acres + ' acres' : '', z.stories ? z.stories + ' stories' : ''].filter(Boolean).join(' · '); }
 function weekId(ms){ const d = new Date(ms); const day = (d.getUTCDay() + 6) % 7; d.setUTCDate(d.getUTCDate() - day); return d.toISOString().slice(0, 10); }
 
-module.exports = { casesOf, K, KEEP, CACHE_KEEP, RADIUS, PLATFORMS, READ, places, builtInSources, miles, nearestMetro, coverage, bodyRelevant, candidate, isRoutine, heuristic, splitItems, sizeOf, typeOf, stepName, statusOf,
+/* PLANSCAN2 (owner 12/10): Mississippi and Arkansas next to Memphis are read first every week, in this order */
+const PRIORITY = ['ms-co-desoto-county', 'ms-southaven', 'ms-olive-branch', 'ms-horn-lake', 'ms-hernando', 'ms-walls', 'ms-co-tunica-county', 'ms-tunica', 'ms-co-marshall-county', 'ms-holly-springs',
+  'ms-co-tate-county', 'ms-senatobia', 'ms-co-panola-county', 'ms-batesville', 'ms-oxford', 'ms-co-lafayette-county', 'ms-tupelo', 'ar-west-memphis', 'ar-marion', 'ar-co-crittenden-county', 'ar-earle',
+  'ar-forrest-city', 'ar-co-st-francis-county', 'ar-wynne', 'ar-jonesboro', 'ar-co-craighead-county', 'ar-blytheville', 'ar-co-mississippi-county', 'ar-osceola', 'ar-paragould', 'ar-helena-west-helena'];
+module.exports = { PRIORITY, casesOf, K, KEEP, CACHE_KEEP, RADIUS, PLATFORMS, READ, places, builtInSources, miles, nearestMetro, coverage, bodyRelevant, candidate, isRoutine, heuristic, splitItems, sizeOf, typeOf, stepName, statusOf,
   addrOf, AI_TOOL, AI_SYSTEM, aiPrompt, fromAi, verifyFields, keysOf, normAddr, merge, trim, lastStep, sizeLine, weekId, sha, s, low, arr, obj, clip,
   _reset(){ PLACES = null; SRC = null; } };

@@ -21,6 +21,7 @@ require('./_lib/pause').install();   /* patch PAUSE */
 const crypto = require('crypto');
 const PS = require('./_lib/planscan.js');
 const AD = require('./_lib/planscan-adapters.js');
+const ST = require('./_lib/planscan-state.js');   /* PLANSCAN2: the State Building Commission + STREAM */
 const { K, s, low, arr, obj, clip } = PS;
 const UA = 'Mozilla/5.0 (compatible; agenda-reader/1.0; read-only)';
 const GC_DEFAULT_ORIGINS = 'https://graycocrm1.netlify.app,https://crm.grayco-cs.com';
@@ -126,14 +127,19 @@ async function run(opts){
   const overrides = obj(await D.kvGet(K.SOURCES));
   const cov = PS.coverage(overrides), byId = {}; cov.forEach(p => { byId[p.id] = p; });
   let queue = st0.week === week && Array.isArray(st0.queue) ? st0.queue.filter(id => byId[id] && byId[id].covered) : null;
-  if (!queue || opts.fresh) queue = cov.filter(p => p.covered).sort((a, b) => b.pop - a.pop).map(p => p.id);
+  const prio = id => { const i = PS.PRIORITY.indexOf(id); return i < 0 ? 1e6 : i; };   /* PLANSCAN2: Mississippi / Arkansas next to Memphis first, every week */
+  if (!queue || opts.fresh) queue = cov.filter(p => p.covered).sort((a, b) => (prio(a.id) - prio(b.id)) || (b.pop - a.pop)).map(p => p.id);
   if (opts.only) queue = arr(opts.only).filter(id => byId[id] && byId[id].covered);
   const prevPlaces = obj(st0.places), cache = obj(await D.kvGet(K.CACHE));
   const weekAiUsed = st0.week === week ? (+st0.weekAi || 0) : 0;
   const budget = { ai: Math.max(0, Math.min(capN('PLANSCAN_MAX_AI', 40), capN('PLANSCAN_WEEK_AI', 150) - weekAiUsed)), aiUsed: 0, docs: capN('PLANSCAN_MAX_DOCS', 160) };
   const ctx = newCtx({ gapMs: opts.gapMs });
   const found = [], placeOut = {}, cacheNew = {}, maxPlaces = capN('PLANSCAN_MAX_PLACES', 90);
-  let n = 0, docsRead = 0;
+  let n = 0, docsRead = 0, stateOut = null;
+  if (!opts.only && (st0.stateWeek !== week || opts.fresh) || opts.state === true) {
+    try { stateOut = await stateScan(ctx, cache, cacheNew, budget, found, { t0, first: !st0.stateWeek, deadline, reread: opts.reread === true }); docsRead += stateOut.read; }
+    catch (e) { stateOut = { at: nowIso(), ok: false, error: clip(e && e.message || e, 160), docs: 0, read: 0, projects: 0 }; }
+  }
   while (queue.length && n < maxPlaces && budget.docs > 0 && D.now() < deadline - 20000) {
     const id = queue.shift(), p = byId[id]; n++;
     const first = !prevPlaces[id] || !prevPlaces[id].at;
@@ -185,7 +191,8 @@ async function run(opts){
     await D.kvCas(K.STATUS, v => {
       v = obj(v);
       if (v.week !== week) { v.week = week; v.weekAi = 0; v.weekAdded = []; v.weekUpdated = 0; }
-      v.queue = queue; v.places = Object.assign(obj(v.places), placeOut); v.weekAi = (+v.weekAi || 0) + budget.aiUsed;
+      v.queue = queue; v.places = Object.assign(obj(v.places), placeOut);
+      if (stateOut) { v.state = stateOut; if (stateOut.ok !== false) v.stateWeek = week; }   /* PLANSCAN2 */ v.weekAi = (+v.weekAi || 0) + budget.aiUsed;
       v.weekAdded = arr(v.weekAdded).concat(added).slice(-500); v.weekUpdated = (+v.weekUpdated || 0) + updated.length;
       const runRec = { at: nowIso(), by: s(opts.by) || 'schedule', places: Object.keys(placeOut).length, docs: docsRead, requests: ctx.stats.requests, mb: Math.round(ctx.stats.bytes / 1048576 * 10) / 10, ai: budget.aiUsed, added: added.length, updated: updated.length, errors: Object.keys(placeOut).filter(k => placeOut[k].error).length, left: queue.length, ms: D.now() - t0 };
       if (extra.error) runRec.error = extra.error;
@@ -195,6 +202,40 @@ async function run(opts){
     if (notice && (notice.sent || notice.dup)) { try { await D.kvCas(K.STATUS, v => { v = obj(v); v.noticeWeek = week; return v; }); } catch (e) {} }
     return { ok: !extra.error, error: extra.error || '', places: Object.keys(placeOut).length, docs: docsRead, ai: budget.aiUsed, added: added.length, updated: updated.length, left: queue.length, notice, stats: ctx.stats };
   }
+}
+
+/* ── PLANSCAN2: the State Building Commission's agendas + minutes, and the STREAM bid list (one record per SBC number) ── */
+async function stateScan(ctx, cache, cacheNew, budget, found, o){
+  const out = { at: nowIso(), ok: true, docs: 0, read: 0, projects: 0, error: '', sources: [] };
+  const from = day(o.t0 - (o.first ? 120 : 45) * 864e5), docs = [];
+  for (const [page, kind] of [[ST.AGENDA_PAGE, 'agenda'], [ST.MINUTES_PAGE, 'minutes']]) {
+    const r = await ctx.get(page);
+    if (r.status !== 200 || !r.text) { out.error = 'the State Architect\'s ' + kind + ' page answered ' + (r.status || r.why || 'nothing'); out.sources.push({ url: page, ok: false }); continue; }
+    out.sources.push({ url: page, ok: true });
+    ST.sbcDocs(r.text, page, kind).filter(d => d.date >= from).forEach(d => docs.push(d));
+  }
+  { const r = await ctx.get(ST.MS_PPRB_PAGE);   /* Mississippi: the PPRB agenda's Bureau of Building designer contracts */
+    if (r.status !== 200 || !r.text) { out.sources.push({ url: ST.MS_PPRB_PAGE, ok: false }); out.error = out.error || 'the Mississippi PPRB agenda page answered ' + (r.status || r.why || 'nothing'); }
+    else { out.sources.push({ url: ST.MS_PPRB_PAGE, ok: true }); ST.msDocs(r.text, ST.MS_PPRB_PAGE).filter(d => d.date >= from).slice(0, 3).forEach(d => { d.ms = true; docs.push(d); }); } }
+  docs.sort((a, b) => b.date.localeCompare(a.date)); out.docs = docs.length;
+  for (const d of docs.slice(0, 10)) {
+    if (budget.docs <= 0 || D.now() > o.deadline - 20000) { out.partial = true; break; }
+    const c0 = obj(cache[d.fetch]); if (c0.h && (c0.final || d.ms) && !o.reread) continue;   /* a PPRB agenda PDF does not change */
+    const r = await ctx.get(d.fetch, { bin: true }); budget.docs--;
+    if (r.status !== 200 || !r.buf) { out.error = 'a State Building Commission PDF answered ' + (r.status || r.why || 'nothing'); continue; }
+    const h = PS.sha(r.buf);
+    if (c0.h === h && !o.reread) { cacheNew[d.fetch] = Object.assign({}, c0, { seen: nowIso() }); continue; }
+    const text = textOf(r); out.read++;
+    const ps = d.ms ? ST.msProjects(ST.msItems(text), d) : ST.sbcProjects(ST.sbcItems(text), d); ps.forEach(p => found.push(p)); out.projects += ps.length;
+    cacheNew[d.fetch] = { h, at: nowIso(), n: ps.length, final: d.kind === 'minutes' };
+  }
+  /* the STREAM bid list: the same page bid-watch reads every day for the bid inbox; here only its SBC numbers' "out for bid" step */
+  try {
+    const r = await ctx.get(ST.STREAM_PAGE);
+    if (r.status === 200 && r.text) { const bids = require('./bid-watch.js')._test.parseAccordion(r.text, ST.STREAM_PAGE, {}); const ps = ST.streamProjects(bids); ps.forEach(p => found.push(p)); out.projects += ps.length; out.stream = { bids: bids.length, kept: ps.length }; out.sources.push({ url: ST.STREAM_PAGE, ok: true }); }
+    else { out.sources.push({ url: ST.STREAM_PAGE, ok: false }); out.error = out.error || 'the STREAM bid list answered ' + (r.status || r.why || 'nothing'); }
+  } catch (e) { out.error = out.error || 'STREAM: ' + clip(e && e.message, 100); }
+  return out;
 }
 
 /* ── the one in-CRM notice per week (🔔 For you; never e-mail / text) ── */
@@ -276,7 +317,7 @@ async function staffAction(body, who, headers){
     const all = arr(items), counts = { new: 0, lead: 0, archived: 0 }; all.forEach(x => { counts[x.state] = (counts[x.state] || 0) + 1; });
     const S = obj(st);
     return reply(200, headers, { ok: true, items: all, counts, canEdit, role, metros: PS.places().metros.map(m => ({ key: m.key, name: m.name })),
-      status: { week: S.week, lastRun: S.lastRun, running: !!S.running, left: arr(S.queue).length, runs: arr(S.runs).slice(-6), weekAdded: arr(S.weekAdded).length, weekUpdated: +S.weekUpdated || 0 }, aiReady: D.aiReady() });
+      status: { week: S.week, lastRun: S.lastRun, running: !!S.running, left: arr(S.queue).length, runs: arr(S.runs).slice(-6), weekAdded: arr(S.weekAdded).length, weekUpdated: +S.weekUpdated || 0, state: S.state || null }, aiReady: D.aiReady() });
   }
   if (action === 'coverage') {
     const [st, ov] = await Promise.all([D.kvGet(K.STATUS), D.kvGet(K.SOURCES)]);
