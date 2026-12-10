@@ -368,7 +368,8 @@ async function withPapers(list){
   const by = {}; rows.forEach(function(r){ by[s(r.id)] = arr(r.data && r.data.items); });
   const paths = []; Object.keys(by).forEach(function(k){ by[k].forEach(function(d){ if (d && d.fileRef) paths.push(s(d.fileRef)); }); });
   const signed = await spSign(paths);
-  return list.map(function(x){ return Object.assign({}, x, { papers: spPapersOf(by[x.id] || [], signed, x.claimed) }); });
+  return list.map(function(x){ return Object.assign({}, x, { papers: spPapersOf(by[x.id] || [], signed, x.claimed),
+    docs: require('./_lib/signupdeny.js').docsOf(by[x.id] || [], signed, require('./_lib/coiread.js')) }); });   /* patch DENYREASON: every paper they uploaded + what the COI reader found (staff only — s-sync) */
 }
 /* on approval: each paper is copied into the CRM's own files (crm-files) — the CRM's Subs record gets them (patch BIDSUBS files them) */
 async function papersToCrm(userId, onlyIds){
@@ -2388,7 +2389,8 @@ async function staffAction(action, body, who){
          (Request Access, or from the sub portal) and is not approved or denied yet */
       .filter(function(u){ return u.role === 'sub' && u.bidsRevoked !== true && (u.approved !== true || vetDue(u)) && !SVF().svUnconfirmed(u); })   /* SIGNUPVERIFY: no card before the e-mail is confirmed */   /* SUBSIGNUP: + joined from an invite, not checked yet */
       .map(function(u){ return { id: s(u.id), company: s(u.company), name: s(u.name), email: low(u.email), crmSubId: s(u.crmSubId), at: s(u.bidsRequestedAt || u.createdAt), phone: s(u.phone), trades: (Array.isArray(u.trades) ? u.trades : []).map(s).filter(Boolean).slice(0, 6) /* SUBSIGNUP: arr() keeps objects only — the trades (text) were always dropped */, selfSignup: u.bidsRequested !== true, claimed: u.papersClaimed || null, city: s(u.businessCity), state: s(u.businessState), area: s(u.serviceArea), crew: u.numEmployees || null, vet: u.approved === true, invited: !!s(u.invitedJobId),
-        finishMissing: (function(){ const m = []; if (!s(u.description)) m.push('description'); if (!require('./_lib/trades.js').hasArea(u)) m.push('serviceArea'); return m; })() /* patch SUBTRADES: the approval card's "Will be asked to finish" line */ }; }); } catch (e) {}
+        finishMissing: (function(){ const m = []; if (!s(u.description)) m.push('description'); if (!require('./_lib/trades.js').hasArea(u)) m.push('serviceArea'); return m; })() /* patch SUBTRADES: the approval card's "Will be asked to finish" line */,
+        ...require('./_lib/signupdeny.js').cardInfo(u) /* patch DENYREASON: "Resubmitted after: …" */ }; }); } catch (e) {}
     try { bidsReq = await withPapers(bidsReq); } catch (e) {}   /* patch SIGNUPPAPERS: 📎 Papers + ⚡ Ready for quick approval */
     return { ok: true, events: events, unread: unread, links: links, waiting: waiting, bids: bidsReq, codes: relays, text: textReady(), admin: isAdmin(who), me: me, at: new Date().toISOString() };
   }
@@ -2539,6 +2541,18 @@ async function staffAction(action, body, who){
     const r = rows[0]; if (!r || (r.data || {}).role !== 'sub') throw Fail(404, 'That request is gone.');
     if (body.approve !== false && SVF().svUnconfirmed(r.data)) throw Fail(409, 'This sign-up has not confirmed its e-mail yet — it can be approved once they tap the link (🔐 Sub portal accounts → Resend).');   /* SIGNUPVERIFY */
     const ok = body.approve !== false, now = new Date().toISOString();
+    if (!ok && body.deny && typeof body.deny === 'object') {   /* patch DENYREASON: ✕ Deny with a reason (Just deny · wrong / missing info · not a fit), the e-mail in their language, logged on the sign-up */
+      const SD = require('./_lib/signupdeny.js'), dn = SD.clean(body.deny), pf0 = r.data || {}, lg = lang(pf0.lang);
+      const w = SD.words(pf0, dn, { lang: lg, bidsBase: bidsBase(), phone: OFFICE_PHONE }), html = SD.html(mailHtml, w);
+      if (body.preview === true) return { ok: true, preview: { to: okEmail(low(pf0.email)) ? low(pf0.email) : '', subject: w.subject, html: html, lang: lg, email: dn.email } };   /* nothing is written or sent */
+      let mail = { ok: false, skipped: 'staff chose not to e-mail' };
+      if (dn.email && !okEmail(low(pf0.email))) mail = { ok: false, skipped: 'no e-mail on the sign-up' };
+      else if (dn.email) { const res = await require('./_lib/custquiet.js').run('reply', () => sendMail(pf0.email, w.subject, html)); mail = Object.assign({}, res || { ok: false }); }   /* the same sender as the approval e-mail; it answers their own sign-up */
+      mail.lang = lg;
+      const prof = SD.record(pf0, dn, me, who.email, mail, now);
+      await dbPost('sp_rows?on_conflict=key', [{ key: r.key, collection: 'users', id: r.id, user_id: r.id, email: low(prof.email), data: prof, updated_at: now, updated_by: who.email }], 'resolution=merge-duplicates,return=minimal');
+      return { ok: true, approved: false, denied: dn.mode, emailed: !!mail.ok, emailWhy: mail.ok ? '' : s(mail.skipped || mail.why || '') };
+    }
     const already = (r.data || {}).approved === true && (r.data || {}).bidsRevoked !== true;   /* SUBSIGNUP: joined from an invite — already in; this is GrayCo's check */
     const prof = Object.assign({}, r.data, ok ? { approved: true, bidsRevoked: false, bidsApprovedAt: now, bidsApprovedBy: me, vetPending: false, vettedAt: now, vettedBy: me, mustFinish: (r.data || {}).mustFinish === true || !already, mustFinishAt: (r.data || {}).mustFinishAt || now } : { approved: false, bidsRevoked: true, bidsRevokedAt: now, bidsRevokedBy: me, vetPending: false });
     await dbPost('sp_rows?on_conflict=key', [{ key: r.key, collection: 'users', id: r.id, user_id: r.id, email: low(prof.email), data: prof, updated_at: now, updated_by: who.email }], 'resolution=merge-duplicates,return=minimal');

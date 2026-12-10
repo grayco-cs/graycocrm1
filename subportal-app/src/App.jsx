@@ -17,7 +17,8 @@ import { EMBEDDED, COMPANY as CFG_COMPANY, PORTAL_URL } from './config.js';
 import logoUrl from './grayco-logo.png';
 import MeasureTool, { MeasureFromPortal, canMeasure } from './Measure.jsx';   // patch MEASURE
 import { BnStaff, BnBadge, BnSubBanner, BnBell } from './BidNotes.jsx';   // patch BIDNOTE
-import { CrmMatches, CrmExtras, applyFill, staffIdOf } from './BsFill.jsx';   // patch BSFILL: the new-job form fills from the CRM, never a second job
+import { CrmMatches, CrmExtras, applyFill, staffIdOf } from './BsFill.jsx';
+import { SignupFix, sfShows } from './SignupFix.jsx';   // patch DENYREASON: what to fix after a denied sign-up + Send it back   // patch BSFILL: the new-job form fills from the CRM, never a second job
 import { setCurLang, curLang, dloc, fmtDate, fmtDateTime, Tx, txOf, tradeName, tradeDict, projectTypeName, useTxStore, useStaticLang, statusName } from './i18n.jsx';   // patch BIDES: Spanish dates, lists and GrayCo's typed words
 import { TradeChips as StTradeChips, AreaPicker, areaHas, areaOut, areaFrom, tradesPickedFrom, tradesOut, FinishProfile, finishMissing, AreaFlag, TC as stTC } from './SubTrades.jsx';   // patch SUBTRADES: the master trade list, the service-area picker, "Finish your profile"
 import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEstimateRefs, spFilter, spSignupErr, spRowsOut, spTermsOut, spBlankRow } from './SubPrice.jsx';   // patch SUBPRICE: what a sub does + their prices
@@ -1939,7 +1940,9 @@ function BidApp() {
           </div>
         )}
 
-        {pendingApproval && (
+        {sfShows(user) && !impersonatedFrom && <SignupFix user={user} showToast={showToast} goDoc={ty => rcGo('doc', ty)} goProfile={() => rcGo('profile')}
+          onDone={u => setUser(prev => (prev ? { ...prev, ...u } : prev))} />}
+        {pendingApproval && !(sfShows(user) && !impersonatedFrom) && (
           <div id="bids-waiting" style={{
             background: styles.accentSoft, color: styles.navy, padding: '12px 28px', fontSize: 13,
             fontWeight: 600, borderBottom: `1px solid ${styles.border}`, lineHeight: 1.5,
