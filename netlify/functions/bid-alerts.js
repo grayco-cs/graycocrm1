@@ -57,6 +57,8 @@ async function run(){
   if (staffOn) {
     try { out.roofscout = await A.sweepRoofScout(); } catch (e) { out.roofscout = { error: L.s(e && e.message) }; }
     try { out.retry = await A.retry(); } catch (e) { out.retry = { error: L.s(e && e.message) }; }
+    /* patch ASSIGNNOTE (owner 12/10): a CRM job's PM / estimator changed (any screen) → that person's 🔔 notice + a work-hours text, once */
+    try { out.jobAssign = await require('./_lib/jobassign.js').sweepCrm(); } catch (e) { out.jobAssign = { error: L.s(e && e.message) }; }
   }
   out.portalQueue = (await AUTO.gate('bid_portal_drafts')) || await L.flushPortal();
   /* patch BIDSITE3 I: the bid requirement reminders (bond, pre-bid, sealed delivery, prequal, questions, bid due) — 7 / 3 / 1 days, the morning-of */
