@@ -529,6 +529,55 @@ async function staffFill(list){
     return Object.assign({}, u, { phone: s(u.phone) || s(k.phone), title: s(u.title) || s(k.title) });
   });
 }
+/* patch CONTACTPHONE2 (owner 12/10: "i dont want a bunch of subs calling me all the time … at least dont call admin, they can call other
+   PMs and estimators"): a sub never gets the phone of a GrayCo person whose role is admin / owner / executive — not on the staff list, not
+   in a job's saved contacts, not in a bid-contact line. By ROLE (gc_staff role, the CRM people list's role / title / pay type, the Owner
+   e-mails), never by name. The sub sees "💬 Message us on the portal" for them instead (msgOnly). PMs and estimators keep their work
+   phone; the office line (KNOWN_STAFF) is the office's, never hidden. GrayCo staff on the bid site still see everything.
+   → ctx-cached fn(email) — true: that person's phone stays off a sub's screen. */
+async function phoneHidden(ctx){
+  if (ctx && ctx.phoneHidden) return ctx.phoneHidden;
+  const [st, crm] = await Promise.all([staffList().catch(function(){ return []; }), crmUsers()]);
+  const owners = (process.env.OWNER_EMAILS || '').split(',').map(low).filter(Boolean), memo = {};
+  const fn = function(email){
+    const e = low(email);
+    if (!e || KNOWN_STAFF[e]) return false;
+    if (e in memo) return memo[e];
+    const g = st.find(function(x){ return x && x.email === e; }) || null, u = crm.find(function(x){ return x && low(x.email) === e; }) || null;
+    let hide = owners.indexOf(e) > -1;
+    if (!hide && (g || u)) {
+      let np = 'other'; try { np = require('./_lib/notifyprefs.js').roleOf(u || {}, s(g && g.role), false); } catch (er) {}
+      let r = {}; try { r = BFL().rolesOf(s(g && g.role), u || {}); } catch (er) {}
+      hide = np === 'owner' || np === 'admin' || !!r.admin || !!r.exec;
+    }
+    return (memo[e] = hide);
+  };
+  if (ctx) ctx.phoneHidden = fn;
+  return fn;
+}
+/* a sub's staff list: an admin's phone off, msgOnly on */
+function phoneGateUsers(list, hidden){
+  return arr(list).map(function(u){
+    if (!u || u.role !== 'admin' || !hidden(u.email)) return u;
+    const o = Object.assign({}, u, { msgOnly: true }); delete o.phone; delete o.cell; delete o.mobile; return o;
+  });
+}
+/* a sub's job views: the PM / estimator phone saved on the job is dropped when that person is an admin (by the saved e-mail, the job's
+   PM / estimator e-mail, or the staff profile its id names) */
+async function phoneGateJobs(list, ctx){
+  const hidden = await phoneHidden(ctx);
+  if (!ctx.staffIdEmail) { const m = {}; (await listRows([eq('collection', 'users')]).catch(function(){ return []; })).forEach(function(r){ if (r && r.data && r.data.role === 'admin') m[s(r.data.id || r.id)] = low(r.data.email); });
+    (await staffList().catch(function(){ return []; })).forEach(function(x){ if (!m[staffId(x.email)]) m[staffId(x.email)] = x.email; }); ctx.staffIdEmail = m; }
+  const ids = ctx.staffIdEmail;
+  return arr(list).map(function(v){
+    const c = v && v.contacts;
+    if (!c || typeof c !== 'object' || (!s(c.pmPhone) && !s(c.estPhone))) return v;
+    const o = Object.assign({}, c);
+    if (s(o.pmPhone) && [o.pmEmail, v.pmEmail, ids[s(v.pmId)]].some(hidden)) delete o.pmPhone;
+    if (s(o.estPhone) && [o.estEmail, v.estimatorEmail, ids[s(v.estimatorId)]].some(hidden)) delete o.estPhone;
+    return Object.assign({}, v, { contacts: o });
+  });
+}
 async function staffByEmail(email){
   const list = await staffList();
   return list.find(function(x){ return x.email === email; }) || null;
@@ -901,26 +950,26 @@ async function loadKey(who, key, ctx){
     if (key === 'users') {
       const all = await listRows([eq('collection', 'users')]);
       const staff = new Set((await staffList()).map(function(x){ return x.email; }));
-      return staffFill(all.filter(function(r){ return r.id === sc.me || (r.data.role === 'admin' && staff.has(low(r.email))); })
-        .map(function(r){ return r.id === sc.me ? r.data : pick(r.data, STAFF_PUBLIC_FIELDS); }));   /* patch CONTACTPHONE: a staff member's work phone / title from the CRM people list */
+      return phoneGateUsers(await staffFill(all.filter(function(r){ return r.id === sc.me || (r.data.role === 'admin' && staff.has(low(r.email))); })
+        .map(function(r){ return r.id === sc.me ? r.data : pick(r.data, STAFF_PUBLIC_FIELDS); })), await phoneHidden(ctx));   /* patch CONTACTPHONE2: no admin's phone */   /* patch CONTACTPHONE: a staff member's work phone / title from the CRM people list */
     }
     if (key === 'mquotes') return sc.supplier ? sc.myQuotes.filter(function(r){ return !bmGone(r.data); }).map(function(r){ return BPT().subView(r.data, 'mquotes'); }) : [];   /* patch BIDMANUAL: which lines were accepted, no GrayCo names */   /* patch SUPPLIER: their own quotes only */
     if (key === 'jobs' && sc.supplier) {   /* patch SUPPLIER */
       const ps = await poSync(Object.keys(sc.jobs).map(function(id){ return sc.jobs[id].data; }), { noAssign: true, by: 'bidpo-sync' });
       const pi = await planItemsFor(Object.keys(sc.jobs));   /* patch BIDFORM */
-      return (await estFill(ps.jobs, ctx)).map(function(j){ const v = supplierJobView(j, pi[j.id]); v.quotable = !!sc.quotable[j.id]; return v; });
+      return phoneGateJobs((await estFill(ps.jobs, ctx)).map(function(j){ const v = supplierJobView(j, pi[j.id]); v.quotable = !!sc.quotable[j.id]; return v; }), ctx);   /* patch CONTACTPHONE2 */
     }
     if (key === 'bids' && sc.supplier) return [];
     if (key === 'jobs') { const tr = who.profile && Array.isArray(who.profile.trades) ? who.profile.trades : [];   /* patch SYS2 */
       const ps = await poSync(Object.keys(sc.jobs).map(function(id){ return sc.jobs[id].data; }), { noAssign: true, by: 'bidpo-sync' });   /* patch BIDPO: the CRM's PO (never a new one from a sub's load) */
       const pi = await planItemsFor(Object.keys(sc.jobs));   /* patch BIDFORM: the plan list's own 🔒 marks */
-      return withSupplierMaterials((await estFill(ps.jobs, ctx)).map(function(j){   /* patch BIDEST: the Senior Estimator next to the PM · patch BIDSITE3: + supplier materials */
+      return phoneGateJobs(await withSupplierMaterials((await estFill(ps.jobs, ctx)).map(function(j){   /* patch CONTACTPHONE2: no admin's phone */   /* patch BIDEST: the Senior Estimator next to the PM · patch BIDSITE3: + supplier materials */
         const v = subJobView(j, tr, pi[j.id]);
         try { const af = TRC().areaFit(j, who.profile, TRV()._vc()); if (af !== 'unknown') v.areaFit = af; } catch (e) {}   /* patch SUBTRADES: 📍 in / outside their service area (ranked, never hidden) */
         if (dueOver(j)) { v.pastDue = true; if (sc.late && sc.late[j.id]) v.lateBid = true; else v.biddingClosed = true; }   /* patch SUBFLOW · LATEBID: past due → a ⏰ late bid when it is on their list, else "Bidding is closed" (the server refuses it too) */
         if (ps.data && !(v.siteWalk && v.siteWalk.date)) { try { const w = BPO().crmSiteWalk(j, ps.data); if (w) v.siteWalk = { date: w.date, time: w.time, location: w.location, mandatory: w.mandatory }; } catch (e) {} }   /* the CRM's site walk when the bid site has none */
         return v;
-      })); }
+      })), ctx); }
     if (key === 'acks') return (await listRows([eq('collection', 'acks'), eq('user_id', sc.me)])).map(function(r){ return r.data; });
     if (key === 'bids') return require('./_lib/bidnote.js').forSub(who, sc, await bidsWithResults(sc));   /* patch BIDNOTE: GrayCo's notes as the sub sees them + their own e-mailed bids */
     if (key === 'messages') {
@@ -2846,12 +2895,13 @@ function crmSubApproved(r){ const st = low(r && r.portal && r.portal.status); re
 async function bidContactFor(job){
   if (!job || pmShown(job)) return null;
   const c = job.contacts || {};
-  if (s(c.estName)) return { name: s(c.estName), phone: s(c.estPhone), email: low(c.estEmail), role: 'estimator' };
+  let hid = function(){ return false; }; try { hid = await phoneHidden(null); } catch (e) {}   /* patch CONTACTPHONE2: never an admin's phone */
+  if (s(c.estName)) return { name: s(c.estName), phone: hid(c.estEmail) || hid(job.estimatorEmail) ? '' : s(c.estPhone), email: low(c.estEmail), role: 'estimator' };
   let em = low(job.estimatorEmail), name = '';
   if (!okEmail(em) && s(job.estimatorId)) { try { const st = (await staffList()).find(function(x){ return staffId(x.email) === s(job.estimatorId); }); if (st) { em = low(st.email); name = s(st.name); } } catch (e) {} }
   if (okEmail(em)) {
     let u = null; try { u = arr((await kvRead(['users'])).users).find(function(x){ return x && low(x.email) === em; }) || null; } catch (e) {}
-    return { name: name || s(u && u.name) || em.split('@')[0], phone: s(u && (u.phone || u.cell || u.mobile)), email: em, role: 'estimator' };
+    return { name: name || s(u && u.name) || em.split('@')[0], phone: hid(em) ? '' : s(u && (u.phone || u.cell || u.mobile)), email: em, role: 'estimator' };
   }
   return { name: 'GrayCo office', phone: OFFICE_PHONE, email: OFFICE, role: 'office' };
 }
