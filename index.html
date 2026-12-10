@@ -248587,7 +248587,10 @@ function papersOnto(v, papers){
   var have = {}; arr(v.files).forEach(function(f){ if (f && f.id) have[f.id] = 1; }); var n = 0;
   arr(papers).forEach(function(p){
     if (!p || !p.id || have[p.id] || !/^sb:crm-files\//.test(s(p.ref))) return;
-    v.files = arr(v.files).concat([{ id: p.id, ref: p.ref, name: s(p.name) || 'paper.pdf', type: s(p.type), kind: p.kind === 'wc' ? 'coi' : p.kind, sub: p.kind, exp: s(p.exp), date: s(p.at).slice(0, 10), source: 'bid portal sign-up',
+    var rd = p.read && typeof p.read === 'object' ? p.read : null;   /* patch COIREAD __GC_PATCH_COIREAD__: what was read on the paper */
+    if (rd && p.kind === 'coi') { if (!s(v.insCarrier) && s(rd.insurer)) v.insCarrier = s(rd.insurer); if (!s(v.insPolicy) && s(rd.policy)) v.insPolicy = s(rd.policy); }
+    if (rd && p.kind === 'wc' && !p.exempt) { if (!s(v.wcCarrier) && s(rd.insurer)) v.wcCarrier = s(rd.insurer); if (!s(v.wcPolicy) && s(rd.policy)) v.wcPolicy = s(rd.policy); }
+    v.files = arr(v.files).concat([{ id: p.id, ref: p.ref, name: s(p.name) || 'paper.pdf', type: s(p.type), kind: p.kind === 'wc' ? 'coi' : p.kind, sub: p.kind, exp: s(p.exp), date: s(p.at).slice(0, 10), source: 'bid portal sign-up', read: rd || undefined, expUnknown: p.expUnknown === true || undefined,
       label: p.kind === 'w9' ? 'W-9' : p.kind === 'coi' ? 'General liability COI' : p.kind === 'wc' ? (p.exempt ? 'Workers\' comp exemption' : 'Workers\' comp COI') : 'License ' + [p.licState, p.licType, p.licNumber].filter(Boolean).join(' ') }]);
     if (p.kind === 'w9') v.w9 = true;
     if (p.kind === 'coi') { v.coi = true; if (p.exp) { v.insExp = p.exp; v.glExp = p.exp; v.coiExp = p.exp; } }
@@ -248823,6 +248826,27 @@ var CSS = '.gcsm-box{border:1px solid #cbd5e1;border-left:4px solid #0d9488;bord
 function css(){ if (D.getElementById('gc-submerge-css')) return; var st = D.createElement('style'); st.id = 'gc-submerge-css'; st.textContent = CSS; (D.head || D.documentElement).appendChild(st); }
 css();
 var KN = { w9: 'W-9', coi: 'General liability COI', gl: 'General liability COI', wc: 'Workers\' comp', license: 'License', other: 'Paper' };
+/* patch COIREAD: what was read on a paper (bid-site sign-up) — "read automatically" vs "typed by sub" */
+function money0(n){ n = Number(n); return n > 0 ? '$' + n.toLocaleString('en-US') : ''; }
+var EXK = { tn_csp: 'Construction Services Provider exemption', sole_prop: 'sole-proprietor exemption', non_coverage: 'certificate of non-coverage', exempt: 'exemption' };
+function readHtml(p){
+  var r = p && p.read && typeof p.read === 'object' ? p.read : null, out = [];
+  if (r && (r.insurer || r.policy || r.exp || r.state || r.insured)) {
+    var bits = [];
+    if (r.exemptKind || r.state) bits.push(esc([r.state, EXK[r.exemptKind] || 'exemption'].filter(Boolean).join(' ')) + (r.policy ? ' #' + esc(r.policy) : ''));
+    else { if (r.insurer) bits.push(esc(r.insurer)); if (r.policy) bits.push('policy ' + esc(r.policy)); }
+    if (r.eff || r.exp) bits.push(esc([r.eff ? day(r.eff) : '', r.exp ? day(r.exp) : ''].filter(Boolean).join(' → ')));
+    [['each occurrence', r.eachOcc], ['aggregate', r.aggregate], ['E.L. each accident', r.wcEach]].forEach(function(x){ if (x[1]) bits.push(x[0] + ' ' + money0(x[1])); });
+    if (r.insured) bits.push('insured: ' + esc(r.insured));
+    out.push('<div class="gcsm-m" data-gcsm-read="1">' + (r.auto ? '📄 Read automatically' : '📄 Read from the file (not sealed — check it)') + ': ' + bits.join(' · ') + '</div>');
+    arr(r.also).forEach(function(a){ if (a && (a.policy || a.exp)) out.push('<div class="gcsm-m">Also on it: ' + esc({ gl: 'General liability', wc: 'Workers\' comp', auto: 'Auto', umbrella: 'Umbrella' }[a.kind] || 'Other') + (a.insurer ? ' · ' + esc(a.insurer) : '') + (a.policy ? ' · ' + esc(a.policy) : '') + (a.exp ? ' · expires ' + esc(day(a.exp)) : '') + '</div>'); });
+  }
+  var from = r ? s(r.expFrom) : '';
+  if (p.exp && from === 'read') out.push('<div class="gcsm-m" data-gcsm-expfrom="read"><span class="gcsm-c v">expiration read automatically</span></div>');
+  else if (p.exp && from === 'typed') out.push('<div class="gcsm-m" data-gcsm-expfrom="typed"><span class="gcsm-c n">expiration typed by sub</span></div>');
+  if (!p.exp && (p.expUnknown || (r && !r.exp && (p.kind === 'coi' || (p.kind === 'wc' && !r.exemptKind))))) out.push('<div class="gcsm-m" data-gcsm-expfrom="none" style="color:#92400e">⚠ Expiration not found on the paper — check it</div>');
+  return out.join('');
+}
 function papersHtml(w){
   var M = SM(); if (!M) return '';
   var L = M.papersOf(w); if (!L.length) return '<div style="margin-top:8px"><b>📂 Papers</b> <span class="gcsm-m">— the same list the sub sees in My Documents on their portal.</span><div class="gcsm-m">None yet.</div></div>';
@@ -248833,7 +248857,7 @@ function papersHtml(w){
       var from = p.src === 'portal' ? 'uploaded in their portal' : p.src === 'both' ? 'from their portal · on file here' : 'added in the CRM';
       var vis = p.staffOnly ? '<span class="gcsm-c s">🔒 staff only</span>' : '<span class="gcsm-c v">👁 sub sees it</span>';
       var tog = st && p.src === 'crm' ? ' <button type="button" class="gcsm-b n" data-gcsm-vis="' + esc(p.key.slice(2)) + '" data-gcsm-rec="' + esc(w.id) + '">' + (p.staffOnly ? 'Show to sub' : 'Staff only') + '</button>' : '';
-      return '<tr data-gcsm-paper="' + esc(p.key) + '"><td>' + esc(p.label || KN[p.kind] || p.kind) + (p.rejected ? ' <span class="gcsm-c s">denied</span>' : '') + '<div class="gcsm-m">' + esc(from) + (p.at ? ' · ' + esc(day(p.at)) : '') + '</div></td><td>' + esc(p.name || '—') + '</td><td>' + (p.exp ? esc(day(p.exp)) : '<span class="gcsm-m">—</span>') + '</td><td>' + vis + tog + '</td></tr>';
+      return '<tr data-gcsm-paper="' + esc(p.key) + '"><td>' + esc(p.label || KN[p.kind] || p.kind) + (p.rejected ? ' <span class="gcsm-c s">denied</span>' : '') + '<div class="gcsm-m">' + esc(from) + (p.at ? ' · ' + esc(day(p.at)) : '') + '</div>' + readHtml(p) + '</td><td>' + esc(p.name || '—') + '</td><td>' + (p.exp ? esc(day(p.exp)) : '<span class="gcsm-m">—</span>') + '</td><td>' + vis + tog + '</td></tr>';
     }).join('') + '</tbody></table></div>';
 }
 function fval(v){ v = s(v); return v ? esc(v.length > 80 ? v.slice(0, 80) + '…' : v) : '<i>blank</i>'; }
