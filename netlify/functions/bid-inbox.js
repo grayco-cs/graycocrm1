@@ -285,13 +285,13 @@ function liteItem(x){
   ['id', 'status', 'rev', 'title', 'source', 'sourceKind', 'type', 'origin', 'websiteLead', 'websiteForm', 'address', 'city', 'state', 'zip', 'bidDue', 'bidDueWas', 'preBid', 'preBidLocation', 'preBidMandatory',
    'bidNumber', 'gc', 'owner', 'scope', 'estValue', 'contact', 'pm', 'pmEmail', 'estimator', 'estimatorEmail', 'pid', 'leadId', 'hold', 'flag', 'addendumCount', 'needsReview', 'rawRef', 'portal',
    'bidRole', 'bidRoleWhy', 'dueToCompany', 'dueToContact', 'dueToEmail', 'dueToPhone', 'submitMethod', 'submitWhere', 'dueSnippet', 'receivedAt', 'updatedAt', 'importedAt', 'assignedBy', 'assignedAt',
-   'autoAssignedAt', 'leadExtra', 'alsoOn', 'questionsDue', 'planRoom', 'planPick', 'bidDueAt', 'bidDueBy', 'bidDueManual', 'bidDueAddendum', 'preBidSource', 'preBidFoundAt', 'preBidAuto'].forEach(k =>   /* + patch DUEFIX: who set the date, when */ { if (x[k] !== undefined && x[k] !== null && x[k] !== '') o[k] = x[k]; });
+   'autoAssignedAt', 'leadExtra', 'alsoOn', 'questionsDue', 'planRoom', 'planPick', 'bidFull', 'geoLat', 'geoLng', 'notFit', 'bidDueAt', 'bidDueBy', 'bidDueManual', 'bidDueAddendum', 'preBidSource', 'preBidFoundAt', 'preBidAuto'].forEach(k =>   /* + patch DUEFIX: who set the date, when */ { if (x[k] !== undefined && x[k] !== null && x[k] !== '') o[k] = x[k]; });
   o.trades = arr(x.trades).slice(0, 40); o.notes = arr(x.notes).slice(-8);   /* patch BIDMERGE: 40 trades (was 12) */
   if (arr(x.gcs).length) o.gcs = arr(x.gcs).slice(0, 40);   /* patch BIDMERGE: every GC on the project */
   if (arr(x.history).length) o.history = arr(x.history).slice(-20);   /* patch BIDMERGE: the quiet "+1 GC" lines */
   o.plansLinks = arr(x.plansLinks).slice(0, 25).map(l => ({ url: l.url, label: l.label, board: l.board }));
   o.files = arr(x.files).filter(f => f && f.ref).slice(0, 40).map(f => ({ ref: f.ref, name: f.name, type: f.type, size: f.size, hash: f.hash, kind: f.kind, addendum: f.addendum }));
-  o.emails = arr(x.emails).slice(-10).map(e => ({ subject: e.subject, from: e.from, fromName: e.fromName, date: e.date, rawRef: e.rawRef }));
+  o.emails = arr(x.emails).slice(-10).map(e => ({ subject: e.subject, from: e.from, fromName: e.fromName, date: e.date, rawRef: e.rawRef, redRef: e.redRef }));   /* + patch BIDFULL: the copy without plan-site links */
   o.sources = arr(x.sources).slice(0, 12).map(z => ({ name: z && z.name }));
   return o;
 }
@@ -1482,6 +1482,107 @@ async function radiusGate(leads, settings){
   if (cache.__new) { delete cache.__new; try { if (dbReady()) await kvPut(KV_GEO, cache); } catch (e) {} }
   return { leads: keep, dropped: dropped };
 }
+/* ── patch BIDFULL: everything the invitation gives (_lib/bidfull.js), the 🎯 fit score (_lib/bidfit.js) ── */
+function BFL(){ return require('./_lib/bidfull.js'); }
+function BFT(){ return require('./_lib/bidfit.js'); }
+const KV_BFA = 'gc_bidfull_archive_';
+function bfAdmin(who){ return !!(who && who.ok !== false && require('./_lib/staff-role.js').isAdminRole(who.role)); }   /* the Admin ROLE — never a name or an e-mail list */
+function bfRole(items, who){ const a = bfAdmin(who); return a ? items : arr(items).map(x => BFL().forRole(x, false)); }
+async function bfCensus(addr){
+  if (exports._geocode) return exports._geocode(addr);
+  const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 8000);
+  try { const r = await fetch('https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?benchmark=Public_AR_Current&format=json&address=' + encodeURIComponent(addr), { headers: { Accept: 'application/json' }, signal: ac.signal });
+    const j = r.ok ? await r.json() : null, m = j && j.result && arr(j.result.addressMatches)[0];
+    return m && m.coordinates ? { lat: +m.coordinates.y, lng: +m.coordinates.x, matched: s(m.matchedAddress) } : null; } catch (e) { return null; } finally { clearTimeout(tm); }
+}
+let BF_OFFICE = null;
+async function bfOffice(){ if (BF_OFFICE && BF_OFFICE.at > Date.now() - 864e5) return BF_OFFICE.p; let a = ''; try { a = require('./_lib/brand.js').companyAddress(); } catch (e) {} const p = a ? await bfCensus(a) : null; BF_OFFICE = { at: Date.now(), p }; return p; }
+async function bfCtx(){
+  if (exports._bfCtx) return exports._bfCtx();
+  let d = {}; try { d = await require('./portal.js')._core.kvRead(['leads', 'invoices', 'companyCompliance', BFT().KEY]); } catch (e) { d = {}; }
+  return BFT().ctxFrom({ leads: d.leads, invoices: d.invoices, compliance: d.companyCompliance, profile: d[BFT().KEY], now: exports._now ? exports._now() : Date.now() });
+}
+async function bfDeps(stored){
+  let ctx = null; const fitCtx = async () => ctx || (ctx = await bfCtx());
+  let E = null; try { E = await ppEnv(false); } catch (e) { E = null; }
+  const planRoom = u => { try { const st = E ? PPL().siteFor(u, E) : null; return st ? { key: st.key, name: st.name, saved: !!PPL().srcOf(st, E), linkOnly: PPL().isLinkOnly(st) } : null; } catch (e) { return null; } };   /* the ⚙ 📐 Plan rooms entry + whether a login is saved (never the login) */
+  return { fetch: exports._fetch || fetch, storeFile: exports._storeFile || storeFile, geocode: bfCensus, office: bfOffice, now: exports._now, stored, fitCtx, dlMs: exports._bfDlMs, planRoom };
+}
+/* after a plan-room login is saved / removed: each bid's sign-in links → their ⚙ 📐 Plan rooms entry again (written only when it changed) */
+async function bfRooms(E){
+  try { await kvCas(KV, v => { const list = arr(v); let n = 0;
+    list.forEach(x => { if (!x || !x.bidFull || !arr(x.bidFull.login).length) return; x.bidFull.login.forEach(l => { const st = PPL().siteFor(s(l && l.url), E); const rm = st ? { key: st.key, name: st.name, saved: !!PPL().srcOf(st, E), linkOnly: PPL().isLinkOnly(st) } : undefined;
+      if (JSON.stringify(rm || null) !== JSON.stringify(l.room || null)) { l.room = rm; n++; } }); });
+    return n ? list : undefined; }); } catch (e) {}
+}
+/* preMatch (the same project by platform id / project # / name + agency) → upsert → the later e-mail's changes kept as history;
+   a BuildingConnected invite under the fit profile's minimum → archived "Not a fit" (no alert) */
+function bfUpsert(items, r){
+  let pm = null; try { pm = r && r.bidFull ? BFL().preMatch(items, r) : null; } catch (e) { pm = null; }
+  if (pm && pm.item) { r.bfMatchedBy = pm.how; r.id = pm.item.id; }
+  const o = upsert(items, r);
+  try { const a = BFL().afterUpsert(o.items, o, r, { now: exports._now }); if (a.changed) { const h = o.items.find(x => x && x.id === o.id); if (h && o.action === 'same') { h.rev = (h.rev || 1) + 1; h.updatedAt = nowIso(); o.action = 'merged'; } if (a.dueMove && !o.dueMove) o.dueMove = a.dueMove; } } catch (e) {}
+  try { const rt = r.bidFull && r.bidFull.route; if (o.action === 'added' && rt && rt.show === false) { const h = o.items.find(x => x && x.id === o.id);
+    if (h) { h.status = 'dismissed'; h.reason = rt.why; h.by = 'Bid fit rule'; h.dismissedBy = 'Bid fit rule'; h.dismissedAt = nowIso(); h.notFit = { why: rt.why, at: nowIso() }; o.action = 'notfit'; } } } catch (e) {}
+  return o;
+}
+async function bfAfter(recs, results, items){
+  for (let i = 0; i < recs.length; i++) {
+    const r = recs[i], res = results[i]; if (!r || !res || !res.id) continue;
+    if (arr(r._bfDocs).length && res.action !== 'dismissed-repeat') { try { await ppSave(res.id, { state: 'ok', files: r._bfDocs, listed: [] }, 'Bid info (e-mail)', { title: s(r.title), via: 'e-mail' }); } catch (e) {} }
+    if (res.action === 'notfit') { const it = arr(items).find(x => x && x.id === res.id); if (it) { try { await kvPut(KV_BFA + res.id, it); } catch (e) {} } }   /* archived, never purged: the whole item, for ↩ Restore */
+  }
+  /* the bid's documents behind a plan site with a login saved in ⚙ 📐 Plan rooms → the server's plan pickup signs in and fetches them
+     (a new lead whose plan links already map there is picked up by planRoomAuto; this takes the rest and every addendum / update) */
+  try {
+    const E = await ppEnv(false), ids = [];
+    for (let i = 0; i < recs.length; i++) {
+      const res = results[i]; if (!res || !res.id || !/^(added|merged|addendum)$/.test(s(res.action))) continue;
+      const it = arr(items).find(x => x && x.id === res.id); if (!it || it.status === 'dismissed' || !it.bidFull) continue;
+      const so = PPL().siteOfLinks(arr(it.bidFull.login).map(l => s(l && l.url)), E); if (!so || PPL().isLinkOnly(so.site) || !PPL().srcOf(so.site, E)) continue;
+      if (res.action === 'added') { const pl = ppSiteOf(Object.assign({}, it, { bidFull: null }), E); if (pl && pl.key === so.site.key && PPL().srcOf(pl, E)) continue; }
+      ids.push(it.id);
+    }
+    if (ids.length) {
+      const by = 'Bid info (saved plan-room login)';
+      if (exports._bfPick) await exports._bfPick(ids, { by });
+      else if (!(await handOff(JSON.stringify({ type: 'planpick.run', ids: ids.slice(0, 40), by })))) await planPickRun(ids.slice(0, 3), { by, budgetMs: 20000 });
+    }
+  } catch (e) {}
+}
+/* GET ?bidfull=1&id=… (Admins: the plan-site links + the full e-mail) · GET ?bidfull=1&notfit=1 (the archived "Not a fit" list)
+   POST ?bidfull=1 { op: 'restore', id } (any staff) · { op: 'rescore' } (Admins, after the 🎯 profile is saved) */
+async function bfApi(event, qs, who, C){
+  if (!dbReady()) return J(500, { error: 'Supabase is not configured on Netlify.' }, C);
+  if (event.httpMethod === 'GET' && qs.notfit) {
+    const items = arr(await kvGet(KV)).filter(x => x && x.notFit && x.status === 'dismissed');
+    return J(200, { ok: true, items: items.slice(-300).reverse().map(x => BFL().forRole({ id: x.id, title: x.title, source: x.source, city: x.city, state: x.state, bidDue: x.bidDue, gc: x.gc, owner: x.owner, estValue: x.estValue, why: x.notFit.why, at: x.notFit.at, stub: !!x.stub, fit: x.bidFull && x.bidFull.fit ? { score: x.bidFull.fit.score, label: x.bidFull.fit.label } : null }, bfAdmin(who))) }, C);
+  }
+  if (event.httpMethod === 'GET' && qs.id) {
+    if (!bfAdmin(who)) return J(403, { error: 'Only an Admin opens plan-site links from the CRM — ask an admin.' }, C);
+    const it = arr(await kvGet(KV)).find(x => x && x.id === s(qs.id)) || await kvGet(KV_BFA + s(qs.id));
+    if (!it) return J(404, { error: 'No such bid lead.' }, C);
+    const bf = it.bidFull || {};
+    return J(200, { ok: true, id: it.id, login: arr(bf.login), submitLink: s(bf.f && bf.f.submitLink && bf.f.submitLink.v), rawRef: s(it.rawRef), plansLinks: arr(it.plansLinks) }, C);
+  }
+  if (event.httpMethod !== 'POST') return J(405, { error: 'GET or POST.' }, C);
+  let b = {}; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
+  if (b.op === 'restore') {
+    const id = s(b.id); let ok = false; const arch = await kvGet(KV_BFA + id).catch(() => null);
+    await kvCas(KV, v => { const list = arr(v), i = list.findIndex(x => x && x.id === id); if (i < 0 || !list[i].notFit) return undefined;
+      const it = list[i].stub && arch ? Object.assign({}, arch) : list[i];
+      it.status = it.leadId ? 'imported' : 'new'; it.reason = ''; it.restoredBy = who.email; it.restoredAt = nowIso(); it.notFitWas = it.notFit; delete it.notFit; delete it.dismissedBy; delete it.stub;
+      it.rev = (it.rev || 1) + 1; it.updatedAt = nowIso(); list[i] = it; ok = true; return list; });
+    return J(ok ? 200 : 404, ok ? { ok: true, id } : { error: 'Not on the "Not a fit" list.' }, C);
+  }
+  if (b.op === 'rescore') {
+    if (!bfAdmin(who)) return J(403, { error: 'Only an Admin changes the 🎯 Bid fit profile.' }, C);
+    const ctx = await bfCtx(); let n = 0;
+    await kvCas(KV, v => { const list = arr(v); n = 0; list.forEach(x => { if (x && x.bidFull && !x.stub && (x.status === 'new' || x.status === 'imported')) { try { x.bidFull.fit = BFT().score(BFL().fitInput(x, x.bidFull), ctx); n++; } catch (e) {} } }); return n ? list : undefined; });
+    return J(200, { ok: true, rescored: n }, C);
+  }
+  return J(400, { error: 'Unknown action.' }, C);
+}
 /*LEADPASTE*/ async function bidPath(mail, opts){
   opts = opts || {};
   const links = linksOf(mail), hint = sourceHint(mail, links);
@@ -1500,10 +1601,12 @@ async function radiusGate(leads, settings){
   let pj = []; try { pj = await DL().projectLinks(mail, { fetch: exports._fetch || fetch, budgetMs: opts.inline ? 5000 : 15000 }); } catch (e) { pj = []; }   /* patch LEADSRCPR */
   const raw = await storeFile(Buffer.from(rawText(mail, pj), 'utf8'), 'text/plain', 'email.txt');
   const recs = recordsFrom(mail, ai, links, hint, stored, raw.ref, pj);
+  try { await BFL().build(mail, recs, await bfDeps(stored)); } catch (e) {}   /* patch BIDFULL: everything the invitation gives → rec.bidFull */
   const results = []; let stored2 = [];
   try {
-    await kvCas(KV, v => { let items = arr(v); results.length = 0; recs.forEach(r => { const o = upsert(items, r); items = o.items; results.push({ action: o.action, id: o.id, title: r.title, sooner: o.sooner, prNew: o.prNew, dueMove: o.dueMove }); });   /* patch BIDMERGE: + sooner · DUEFIX: + dueMove */ stored2 = items; return items; });
+    await kvCas(KV, v => { let items = arr(v); results.length = 0; recs.forEach(r => { const o = bfUpsert(items, r); items = o.items; results.push({ action: o.action, id: o.id, title: r.title, sooner: o.sooner, prNew: o.prNew, dueMove: o.dueMove }); });   /* patch BIDMERGE: + sooner · DUEFIX: + dueMove */ stored2 = items; return items; });
   } catch (e) { return { status: 503, body: { ok: false, error: 'GrayCo could not store this yet (' + (e && e.message) + ') — retry.' } }; }
+  try { await bfAfter(recs, results, stored2); } catch (e) {}   /* patch BIDFULL */
   const after = await afterStore(results, stored2, { group: true });   /* one e-mail → one alert, listing every new lead it brought */
   let plans = null; try { plans = await planPickMail(mail, results); } catch (e) { plans = { error: s(e && e.message).slice(0, 160) }; }   /* patch PLANPICK: a plan-room e-mail's plan links → the lead */
   return { status: 200, body: { ok: true, leads: results, read: ai.ok, files: stored.length, skipped: mail.skipped, portal: after.portal, alerts: after.alerts, sooner: after.sooner, plans: plans || undefined } };   /* patch BIDMERGE: + sooner */
@@ -1919,7 +2022,7 @@ function PPA(){ return require('./_lib/ppalert.js'); }
 async function ppEnv(decrypt){ const E = k => env(k); try { const L = await PPLG().load(); if (L.ok) E.rooms = PPLG().rooms(L.rec, { decrypt: !!decrypt, check: !decrypt }); else E.roomsWhy = L.why; } catch (e) { E.roomsWhy = 'Could not read the plan-room logins.'; } return E; }
 /* the plan-pickup alerts for one lead's result (never stops the pickup) */
 async function ppAlerts(it, r, prev, sender){ const out = []; try { for (const ev of PPA().eventsOf(it, r, prev)) { try { out.push(await PPA().notify(ev, sender)); } catch (e) {} } } catch (e) {} return out; }
-function ppSiteOf(it, E){ const so = PPL().siteOfLinks(arr(it && it.plansLinks).map(l => s(l && l.url)).concat(arr(it && it.gcs).map(g => s(g && g.link)), [s(it && it.planRoom && it.planRoom.url)]), E); return so ? so.site : null; }   /* patch PLANFIX2: + the 📐 plan room read's page; a sign-in plan room before a link-only one (PlanHub, BuildingConnected) */
+function ppSiteOf(it, E){ const so = PPL().siteOfLinks(arr(it && it.plansLinks).map(l => s(l && l.url)).concat(arr(it && it.gcs).map(g => s(g && g.link)), [s(it && it.planRoom && it.planRoom.url)], arr(it && it.bidFull && it.bidFull.login).map(l => s(l && l.url))), E);   /* patch BIDFULL: + the bid's sign-in document links */ return so ? so.site : null; }   /* patch PLANFIX2: + the 📐 plan room read's page; a sign-in plan room before a link-only one (PlanHub, BuildingConnected) */
 /* patch PLANFIX2: a status for a lead the pickup did not open (no login yet / link only) — written only when it changes, no alert */
 async function ppMark(itemId, st){
   itemId = s(itemId); if (!itemId || !st) return false; let ch = false;
@@ -2213,7 +2316,7 @@ async function planPickApi(event, qs, C){
     if (qs.ready) { if (!(R.owner || R.exec || R.office || R.estimator)) return J(403, { error: 'Owners, executives, the office and estimators only.' }, C);   /* patch PPLOGIN: 📢 Ready to post */
       try { return J(200, { ok: true, drafts: await PPR().list(Object.assign({}, R, { email: who.email, name: who.name }), ppReadyCtx()) }, C); } catch (e) { return J(500, { error: 'Could not read the drafts.' }, C); } }
     if (qs.admin) {
-      if (!(who.admin || who.office || who.estimator || R.pm)) return J(403, { error: 'Owners, executives, the office, PMs and estimators only.' }, C);
+      if (!R.adm) return J(403, { error: 'Only an Admin opens the 📐 plan rooms — ask an admin.', askAdmin: true }, C);   /* patch BIDFULL: the plan-room list (sign-in pages, logins' state) — the Admin role only */
       let log = []; if (can.change) { try { const L = await PPLG().load(); if (L.ok) log = PPLG().logOf(L.rec); } catch (e) {} }
       return J(200, { ok: true, sites: ppSitesView(P.status(E)), can, roomsWhy: s(E.roomsWhy), log, notes: who.admin ? arr(pp.notes).filter(n => n.state === 'open') : [], questions: arr(pp.questions).filter(q => q.state === 'open'), leads: Object.keys(pp.leads || {}).slice(0, 200).map(k => Object.assign({ id: k }, pp.leads[k])) }, C);
     }
@@ -2221,9 +2324,11 @@ async function planPickApi(event, qs, C){
     const it = arr(await kvGet(KV)).find(x => x && x.id === id) || null, st = await ppStore(id);
     const so = it ? ppSiteOf(it, E) : (s(qs.url) ? P.siteFor(s(qs.url), E) : null);
     const src = so ? P.srcOf(so, E) : '';
+    if (!R.adm) { const strip = x => { if (!x || typeof x !== 'object') return x; const y = Object.assign({}, x); delete y.page; delete y.url; delete y.login; return y; };   /* patch BIDFULL: no plan-site / plan-room address for anyone but an Admin (downloaded files stay) */
+      st.files = arr(st.files).map(strip); st.listed = arr(st.listed).map(strip); if (pp.leads && pp.leads[id]) pp.leads = Object.assign({}, pp.leads, { [id]: strip(pp.leads[id]) }); }
     return J(200, { ok: true, id, files: P.visibleFiles(st.files, who, it), hidden: arr(st.files).length - P.visibleFiles(st.files, who, it).length, listed: arr(st.listed).slice(0, 200), status: (pp.leads || {})[id] || null,
       site: so ? { key: so.key, name: so.name, userVar: so.userVar, passVar: so.passVar, set: !!src, src, kind: so.kind, blocked: s(so.blocked) } : null, canCheck: ppMayCheck(who, it) && !(so && P.isLinkOnly(so)), notes: who.admin ? arr(pp.notes).filter(n => n.state === 'open' && n.itemId === id) : [],
-      can, addRoom: !src && !(so && P.isLinkOnly(so)) ? ppSuggest(it, s(qs.url), so) : null, pdfOpen: pdfOpenOf(R),
+      can, addRoom: R.adm && !src && !(so && P.isLinkOnly(so)) ? ppSuggest(it, s(qs.url), so) : null, askAdmin: !R.adm && !src && !!so, pdfOpen: pdfOpenOf(R),
       nextRun: PP_NEXT, open: !!(it && /^(new|imported)$/.test(s(it.status))), mails: it ? ppRawRefs(it).length : 0, canReread: !!it && ppMayReread(who, R) }, C);   /* patch PLANFIX2 */
   }
   let b; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
@@ -2276,15 +2381,18 @@ async function planPickApi(event, qs, C){
    PMs; CHANGE or REMOVE a saved login — Owners and executives; an estimator ASKS (a To-Do for the office / Owners). The password goes to
    _lib/pplogin.js (encrypted, server-only) and never comes back: answers carry set / not set, where from, a masked login, "saved <date> by
    <title>". A new plan room / login → a pickup right away for that lead and the open leads on the same plan room. */
+/* patch BIDFULL (owner 12/11: "only admins can get into the plan sites from the CRM"): adding / changing a login, Test sign-in, the open-site
+   links and the 📐 Plan rooms list are now the Admin ROLE only; Office / PMs / estimators ask an admin. Plan files already downloaded stay visible. */
 async function ppRole(who){
   const r = { owner: !!who.admin && !who.exec, exec: !!who.admin && !!who.exec, office: !!who.office, pm: /^(pm|project ?manager|apm|senior ?pm)/i.test(s(who.role)), estimator: !!who.estimator, title: '' };
   let u = null; try { u = arr((await (exports._test.ppUsers || (async () => arr((await require('./portal.js')._core.kvRead(['users'])).users)))())).find(x => x && low(x.email) === low(who.email)) || null; } catch (e) { u = null; }
   if (u && !r.pm) { try { const PE = require('./_lib/people.js'); r.pm = PE.isPm(u) || PE.isApm(u); } catch (e) {} }
   if (u && !r.estimator) r.estimator = /estimat/i.test([u.role, u.profile, u.title].map(s).join(' '));
   r.title = s(u && (u.title || u.jobTitle)).replace(/\s+/g, ' ').slice(0, 60) || (r.owner ? 'Owner' : r.exec ? 'Executive' : r.office ? 'Office' : r.pm ? 'Project Manager' : r.estimator ? 'Estimator' : 'Staff');
+  r.adm = bfAdmin(who);   /* patch BIDFULL: the Admin ROLE (never a name or an e-mail list) */
   return r;
 }
-function ppCan(R){ const add = R.owner || R.exec || R.office || R.pm; return { add, test: add, change: R.owner || R.exec, request: !add }; }
+function ppCan(R){ const add = !!R.adm; return { add, test: add, change: add, open: add, request: !add }; }   /* patch BIDFULL (owner 12/11: only Admins get into the plan sites from the CRM): add / change / Test sign-in / open — the Admin ROLE; everyone else asks an admin */
 /* the page's view of the plan rooms: no variable values, no login, no password */
 function ppSitesView(list){ return arr(list).map(x => ({ key: x.key, name: x.name, kind: x.kind, blocked: s(x.blocked), login: x.login, custom: !!x.custom, set: !!x.set, src: x.src, envSet: !!x.envSet, saved: !!x.saved, unreadable: !!x.unreadable, userMask: x.userMask, savedAt: x.savedAt, savedBy: x.savedBy, test: x.test ? { state: s(x.test.state), msg: s(x.test.msg), at: s(x.test.at) } : null, userVar: x.userVar, passVar: x.passVar, urlVar: x.urlVar, userSet: !!x.userSet, passSet: !!x.passSet })); }
 function ppHostOk(h){ return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h) && !/^(localhost|.*\.local|.*\.internal|.*\.localdomain)$/.test(h) && !/^\d+\.\d+\.\d+\.\d+$/.test(h) && !/(^|\.)grayco-cs\.com$|(^|\.)supabase\.co$|(^|\.)netlify\.app$/.test(h); }
@@ -2316,10 +2424,11 @@ async function ppLoginApi(op, b, who, R, can, C){
     const r = await PPA().notify({ kind: 'request', item, siteKey: s(b.key).toUpperCase() || (x ? low(x.hostname) : siteName), siteName, url: x ? x.href : '', byTitle: R.title }, who);
     return J(200, { ok: true, asked: !!r.sent || !!r.dup, dup: !!r.dup }, C);
   }
+  if (/^login\./.test(op) && !can.add) return J(403, { error: 'Only an Admin adds, changes, removes or tests a plan-room login — 📐 ask an admin.' }, C);   /* patch BIDFULL: the Admin role only */
   const E = await ppEnv(false); if (E.roomsWhy && op !== 'login.test') return J(503, { error: E.roomsWhy }, C);
   const all = P.sites(E);
   if (op === 'login.save') {
-    if (!can.add) return J(403, { error: can.request ? 'Estimators ask for a plan room (📐 Ask the office to add it); Owners, executives, the office and PMs add them.' : 'Not allowed.' }, C);
+    if (!can.add) return J(403, { error: 'Only an Admin adds a plan-room login — 📐 ask an admin.' }, C);
     const user = s(b.user), pass = typeof b.pass === 'string' ? b.pass : '';
     if (!user || !pass) return J(400, { error: 'Enter the login and the password.' }, C);
     let site = s(b.key) ? all.find(x => x.key === s(b.key).toUpperCase()) : null, custom = null;
@@ -2333,11 +2442,11 @@ async function ppLoginApi(op, b, who, R, can, C){
     }
     if (P.isLinkOnly(site)) return J(400, { error: site.name + ' is link only: ' + s(site.blocked) + ' No login is kept for it.' }, C);   /* patch PLANFIX2 */
     const src = site.userVar ? P.srcOf(site, E) : '';
-    if (src && !can.change) return J(403, { error: 'A login is already saved for ' + site.name + '. Owners and executives change or remove it.' }, C);
+    if (src && !can.change) return J(403, { error: 'A login is already saved for ' + site.name + '. Only an Admin changes or removes it.' }, C);
     const sv = await L.save(site.key, custom, user, pass, me);
     if (!sv.ok) return J(sv.code || (/SQL/.test(sv.why) ? 503 : 400), { error: sv.why }, C);
     /* the plans: this lead and every open lead on the same plan room, right away (alerts as usual) */
-    const E2 = await ppEnv(false), id = s(b.id).slice(0, 100), ids = await ppLeadsOn(site.key, E2, id);
+    const E2 = await ppEnv(false), id = s(b.id).slice(0, 100); await bfRooms(E2); const ids = await ppLeadsOn(site.key, E2, id);   /* patch BIDFULL: the bids' "🔐 Docs need site login" → "📐 saved login" */
     let started = 0, pseudo = null;
     if (!ids.length && s(b.leadId) && ppUrlOk(b.leadUrl)) { const pid = 'crm:' + s(b.leadId).slice(0, 80); pseudo = { [pid]: { id: pid, leadId: s(b.leadId).slice(0, 80), title: s(b.title).slice(0, 200), plansLinks: [{ url: ppUrlOk(b.leadUrl).href }] } }; }
     if (ids.length && await handOff(JSON.stringify({ type: 'planpick.run', ids, by: s(who.name) || who.email }))) started = ids.length;
@@ -2346,14 +2455,14 @@ async function ppLoginApi(op, b, who, R, can, C){
     return J(200, { ok: true, key: site.key, was: sv.was, site: row, pickup: { leads: ids.length || (pseudo ? 1 : 0), started } }, C);
   }
   if (op === 'login.remove') {
-    if (!can.change) return J(403, { error: 'Owners and executives remove a saved login.' }, C);
+    if (!can.change) return J(403, { error: 'Only an Admin removes a saved login.' }, C);
     const key = s(b.key).toUpperCase(); if (!/^[A-Z0-9]{1,20}$/.test(key)) return J(400, { error: 'Which plan room?' }, C);
     const rm = await L.remove(key, me); if (!rm.ok) return J(rm.code || 400, { error: rm.why }, C);
-    const E2 = await ppEnv(false), row = ppSitesView(P.status(E2)).find(x => x.key === key) || null;
+    const E2 = await ppEnv(false), row = ppSitesView(P.status(E2)).find(x => x.key === key) || null; await bfRooms(E2);   /* patch BIDFULL */
     return J(200, { ok: true, key, site: row, envStill: !!(row && row.envSet) }, C);
   }
   if (op === 'login.test') {
-    if (!can.test) return J(403, { error: 'Owners, executives, the office and PMs test a plan-room sign-in.' }, C);
+    if (!can.test) return J(403, { error: 'Only an Admin tests a plan-room sign-in.' }, C);
     const key = s(b.key).toUpperCase(), E3 = await ppEnv(true), site = P.sites(E3).find(x => x.key === key);
     if (!site) return J(404, { error: 'No such plan room.' }, C);
     if (P.isLinkOnly(site)) return J(200, { ok: true, key, state: 'linkonly', msg: P.linkOnlyMsg(site) }, C);   /* patch PLANFIX2: never signed in to */
@@ -2761,6 +2870,7 @@ exports.handler = async function(event){
     try { const r = await IM.decide(s(b.id), b.op === 'yes', who, { moneyDeps: deps }); return J(r.ok ? 200 : (r.code || 400), r, C); }
     catch (e) { return J(503, { error: 'Could not save that yet (' + s(e && e.message).slice(0, 120) + ') — try again.' }, C); }
   }
+  if (qs.bidfull) { const who = await staffAuth(event); if (!who.ok) return J(who.code, { error: who.error }, C); return bfApi(event, qs, who, C); }   /* patch BIDFULL */
   /* patch LEADSEE: the small list the CRM's import reads (open items only) — every signed-in staff member */
   if (event.httpMethod === 'GET' && qs.leads) {
     const who = await staffAuth(event); if (!who.ok) return J(who.code, { error: who.error }, C);
@@ -2768,7 +2878,7 @@ exports.handler = async function(event){
     try {
       const [items, settings] = [await kvRead(KV), await kvGet(KV_SET)];
       if (items.exists === false && !items.v) { /* nothing yet */ }
-      const l = liteList(items.v);
+      const l = liteList(items.v); l.items = bfRole(l.items, who);   /* patch BIDFULL: plan-site links for Admins only */
       return J(200, { ok: true, lite: true, items: l.items, open: l.open, screened: liteScreened(items.v) /* patch SPAM2 */, sig: leadSigOf(items.v), settings: Object.assign({}, DEFAULT_SETTINGS, settings || {}), me: { email: who.email, admin: who.admin }, at: nowIso() }, C);
     } catch (e) { return J(502, { error: 'Could not read the lead inbox: ' + s(e && e.message) }, C); }
   }
@@ -2778,7 +2888,7 @@ exports.handler = async function(event){
     if (!dbReady()) return J(500, { error: 'Supabase is not configured on Netlify.' }, C);
     try {
       const [items, settings, notices, watch] = [await kvGet(KV), await kvGet(KV_SET), await kvGet(KV_NOTE), await kvGet('gc_bid_watch_status')];
-      const out = { items: arr(items), settings: Object.assign({}, DEFAULT_SETTINGS, settings || {}), notices: who.admin ? arr(notices) : [], watch: watch || null, me: { email: who.email, admin: who.admin }, at: nowIso() };
+      const out = { items: bfRole(arr(items), who), settings: Object.assign({}, DEFAULT_SETTINGS, settings || {}), notices: who.admin ? arr(notices) : [], watch: watch || null, me: { email: who.email, admin: who.admin }, at: nowIso() };
       try { const st = await portalApi().status(); out.portal = { ready: !!st.ready, why: st.why || '', queued: arr(await kvGet(require('./_lib/bid-portal.js').KQ)).length }; } catch (e) { out.portal = { ready: false, why: 'unknown' }; }
       if (who.admin) { try { out.alerts = await alertsApi().state(); } catch (e) {} }
       try { out.estimator = await estimatorOf(out.settings); } catch (e) {}
@@ -3064,7 +3174,7 @@ exports.backgroundHandler = async function(event){
 /* shared with bid-watch.js, and the test harness */
 exports._lib = { planRoomSource, leadSigOf, liteList, KV_SIG, routeLead, releaseHolds, defaultAssign, holdPick, env, s, low, arr, nowIso, sha256, sb, sbUrl, svcH, kvRead, kvGet, kvCas, kvPut, upsert, afterStore, flushPortal, portalApi, alertsApi, findMatch, normTitle, normCity, normNum, itemId, isoDay, hhmm, dueOf, guessType, boardOf,
   decodeEntities, htmlToText, DEFAULT_SETTINGS, KV, KV_SET, dbReady, sbKey, estimatorOf, isCommercial };
-exports._test = { rawText, bidDocsFromEmail, KV_BIDDOCS, radiusGate, miles, bidPath, noticeGate, cleanupPick, CLEANUP_REASON, BF, bidsKind, knownSubs, repliesApi, unsortedBidsMail, fetchPlans, leadItem, isCommercial, estimatorOf, subBidFromEmail, portalJobs, KV_SUBBIDS, svixOk, verified, forBids, forLeads, leadAddrs, forOrders, orderAddrs, otherInbox, ownOrAuto, linksOf, sourceHint, recordsFrom, extract, readMail, processEvent, applyAct, upsert, findMatch, trim, handoffSig, staffAuth, cleanSettings, LEAD_TOOL, afterStore, flushPortal, kvTable, resetKvTable: () => { KVT = null; } };
+exports._test = { bfUpsert, bfApi, bfRole, bfAdmin, rawText, bidDocsFromEmail, KV_BIDDOCS, radiusGate, miles, bidPath, noticeGate, cleanupPick, CLEANUP_REASON, BF, bidsKind, knownSubs, repliesApi, unsortedBidsMail, fetchPlans, leadItem, isCommercial, estimatorOf, subBidFromEmail, portalJobs, KV_SUBBIDS, svixOk, verified, forBids, forLeads, leadAddrs, forOrders, orderAddrs, otherInbox, ownOrAuto, linksOf, sourceHint, recordsFrom, extract, readMail, processEvent, applyAct, upsert, findMatch, trim, handoffSig, staffAuth, cleanSettings, LEAD_TOOL, afterStore, flushPortal, kvTable, resetKvTable: () => { KVT = null; } };
 /* patch WEB: website-intake.js keeps an applicant's résumé in crm-files the same way */
 exports._lib.storeFile = storeFile;
 exports._lib.handOffJson = function(obj){ return handOff(JSON.stringify(obj)); };   /* patch SUBINV: mail-all-sync → the office@ mailbox reader in the background */
