@@ -84,9 +84,10 @@ export function prefillFor(record, surface, roomName) {
     const items = ((record.trades || {})[trade] || {}).items || [];
     for (const it of items) {
       if (!(it.rooms || []).some(r => norm(r) === rn)) continue;
+      if (surface === 'wall' && trade === 'flooring' && !/\bwall/i.test(it.item)) continue;   /* a floor tile line is not the walls' finish */
       const lg = (it.finishCodes || []).map(c => legend.find(f => f.code === c)).filter(Boolean);
-      for (const f of lg) { const o = optionFromType(f.type, [f.label, f.desc, f.product].join(' ')); if (o && o.surface === surface) return { option: o.option, variant: o.variant, label: f.label || f.code, conf: 'blue', from: 'finish key ' + f.code + (f.sheet ? ' (' + f.sheet + ')' : '') }; }
-      if (it.type) { const o = optionFromType(it.type, [it.finishLabel, it.item].join(' ')); if (o && o.surface === surface) return { option: o.option, variant: o.variant, label: it.finishLabel || it.item, conf: 'blue', from: 'finish schedule' + (it.ref ? ' (' + it.ref + ')' : '') }; }
+      for (const f of lg) { const o = optionFromType(f.type, [f.label, f.desc, f.product].join(' ')); if (o && o.surface === surface) return { option: o.option, variant: o.variant, label: f.label || f.code, conf: 'blue', from: 'finish key ' + f.code + (f.sheet ? ' (' + f.sheet + ')' : ''), brand: f.mfr || '', model: f.product || '' }; }
+      if (it.type) { const o = optionFromType(it.type, [it.finishLabel, it.item].join(' ')); if (o && o.surface === surface) return { option: o.option, variant: o.variant, label: it.finishLabel || it.item, conf: 'blue', from: 'finish schedule' + (it.ref ? ' (' + it.ref + ')' : ''), brand: it.brand || '', model: '' }; }
       if (trade === 'paint' && surface === 'wall' && /paint/i.test(it.item)) { const o = optionFromText('wall', it.finishLabel || it.item); if (o) return { option: o.option, variant: o.variant, label: it.finishLabel || it.item, conf: 'yellow', from: 'the finish words on the plans' + (it.ref ? ' (' + it.ref + ')' : '') }; }
       const o = optionFromText(surface, [it.finishLabel, it.finish, it.item.replace(/^.*? — /, '')].join(' '));
       if (o && trade !== 'paint') return { option: o.option, variant: o.variant, label: it.finishLabel || it.item, conf: 'yellow', from: 'the finish words on the plans' + (it.ref ? ' (' + it.ref + ')' : '') };

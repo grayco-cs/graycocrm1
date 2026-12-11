@@ -379,7 +379,7 @@ export class Markups {
     const stateFor = (surface, wallOnly) => {
       const ex = room ? this._findFinish(room.id, surface, wallOnly && wall ? wall.id : '') : null, pf = room ? prefillFor(this.v.record, surface, room.name) : null;
       const f = ex ? ex.finish : null;
-      return { surface, wallOnly, mark: ex, option: f ? f.option : (pf ? pf.option : ''), variant: f ? f.variant : (pf ? pf.variant || '' : ''), height: f ? f.height : null, brand: f ? f.brand : '', model: f ? f.model : '', color: f ? f.color : '', where: f ? f.where || [] : [], note: f ? f.note : '',
+      return { surface, wallOnly, mark: ex, option: f ? f.option : (pf ? pf.option : ''), variant: f ? f.variant : (pf ? pf.variant || '' : ''), height: f ? f.height : null, brand: f ? f.brand : (pf && pf.brand) || '', model: f ? f.model : (pf && pf.model) || '', color: f ? f.color : '', where: f ? f.where || [] : [], note: f ? f.note : '',
         prefill: pf, roomName: room ? (room.name || 'Room') + (L ? ' · ' + L.name : '') : '', wallAvail: !!wall && surface !== 'floor' && surface !== 'ceiling', byName: ex && ex.finish.source === 'staff' ? (ex.byName || 'GrayCo staff') : me };
     };
     let st = mark ? Object.assign(stateFor(mark.finish.surface, !!mark.target.wall), {}) : stateFor(ctx.surface || 'wall', false);

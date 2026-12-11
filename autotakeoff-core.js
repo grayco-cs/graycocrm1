@@ -280,6 +280,7 @@ function marksToManual(marks){
 function finishPricing(marks){
   var out = [], seen = {};
   arr(marks).forEach(function(m){ if (!m || m.archived || m.kind !== 'finish' || !m.finish) return; var f = m.finish, tg = m.target || {};
+    if (f.source === 'plans' && !f.where.length && !f.note) return;   /* confirmed as the plans say: the plans' own line covers it */
     var what = (f.label || f.option) + (f.variant ? ' — ' + f.variant : '') + (f.height ? ' (' + f.height + ' ft high)' : ''), where = (tg.roomName || 'room') + (tg.wall ? ' · one wall' : '') + (tg.levelName ? ' · ' + tg.levelName : '');
     var item = FINISH_NAME[f.surface] + ' finish — ' + what + ' — ' + where; if (seen[item]) return; seen[item] = 1;
     out.push({ item: item.slice(0, 200), trade: FINISH_TRADE[f.surface], specSection: '', brand: f.brand || 'brand not specified — basis of design needed', model: f.model, basisOfDesign: f.brand ? [f.brand, f.model].filter(Boolean).join(' ') : '', orEqual: false,
