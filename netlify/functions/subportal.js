@@ -230,6 +230,7 @@ async function atShared(who, body, action, t){   /* t: tests only — { scope, d
   const invited = arr(sc.invites).some(function(r){ return r.job_id === jobId; }) || arr(sc.myBids).some(function(r){ return r.job_id === jobId; });
   const r = await AT.subModel(td, who, crm, invited);
   if (!r.ok) throw no(r.code || 403, r.error || 'Not shared with you.');
+  if (body && body.probe === true) return { ok: true, shared: true };   /* patch AUTOTAKEOFF: the bid app's "🧊 3D model" button asks first, without the model */
   return r;
 }
 

@@ -3686,6 +3686,10 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
   const [notesEdit, setNotesEdit] = useState(null);   /* patch NOTESCLEAN */
   const isSupplier = user.role === 'supplier';   /* patch SUPPLIER */
   const myBid = bids.find(b => b.jobId === job.id && b.userId === user.id);
+  /* patch AUTOTAKEOFF: "🧊 3D model" — only when GrayCo shared the job's model with this sub (the server decides; a probe sends no model) */
+  const [has3d, setHas3d] = useState(false);
+  useEffect(() => { let live = true; setHas3d(false); if (isAdmin || isSupplier || user.role !== 'sub' || !user.approved) return undefined;
+    api('shared-model3d', { jobId: job.id, probe: true }).then(r => { if (live && r && r.ok && r.shared) setHas3d(true); }).catch(() => {}); return () => { live = false; }; }, [job.id, isAdmin, isSupplier, user.role, user.approved]);
   /* patch BIDSHOW: the same bid posted twice (same lead / exact PO — the server names the twins, staff only) → one list of its bids */
   const jobBids = bids.filter(b => onBidJob(b, job));
   const dueI = dueInfo(job.bidDueDate, t);
@@ -4719,6 +4723,10 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
           {/* PLANS */}
           <Card style={{ marginBottom: 16 }}>
             <h3 style={sectionTitleStyle}><FileText size={18} /> {t.plans}</h3>
+            {has3d && <div data-model3d="1" style={{ margin: '0 0 10px', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <Btn size="sm" onClick={() => { window.open('model3d.html?job=' + encodeURIComponent(job.id), '_blank', 'noopener'); }}>🧊 {Ls('3D model', 'Modelo 3D')}</Btn>
+              <span style={{ fontSize: 12, color: styles.text2 }}>{Ls('Model for reference — bid from the plans and specs.', 'Modelo de referencia — cotice con los planos y especificaciones.')}</span>
+            </div>}
             {/* patch SUBFLOW: every plan file in one ZIP (the server builds it) — a phone opened only the first of several files */}
             {(job.plans || []).length > 1 && (
               <div style={{ margin: '0 0 10px' }}>

@@ -290,6 +290,8 @@ await LIB.act(D1, EST, { action: 'share-subs3d', jobId: 'J1', mode: 'all' });
 const scope = { jobs: { B9: { data: { crmLeadId: 'J1' } } }, invites: [{ job_id: 'B9' }], myBids: [] };
 const e1 = await SP.atShared(SUP, { jobId: 'B9', ack: true }, 'shared-takeoff', { scope, deps: D1 }); eq(walk(e1, 'shared-takeoff'), [], 'subportal shared-takeoff: allow-listed');
 const e2 = await SP.atShared(SUBA, { jobId: 'B9' }, 'shared-model3d', { scope, deps: D1 }); eq(walk(e2, 'shared-model3d').filter(k => !/\.note$/.test(k)), [], 'subportal shared-model3d: allow-listed');
+{ const pr = await SP.atShared(SUBA, { jobId: 'B9', probe: true }, 'shared-model3d', { scope, deps: D1 }); eq(pr, { ok: true, shared: true }, 'the bid app’s 3D probe answers yes without the model'); }
+{ const app = fs.readFileSync(ROOT + '/subportal-app/src/App.jsx', 'utf8'); ok(app.includes("api('shared-model3d', { jobId: job.id, probe: true })") && app.includes("'model3d.html?job='"), 'the bid app shows 🧊 3D model only after the probe says shared'); }
 let threw = 0; try { await SP.atShared(SUBA, { jobId: 'B9' }, 'shared-takeoff', { scope, deps: D1 }); } catch (e) { threw = e.status; } ok(threw === 403, 'a sub asking for the takeoff → 403');
 threw = 0; try { await SP.atShared(SUBA, { jobId: 'NOPE' }, 'shared-model3d', { scope, deps: D1 }); } catch (e) { threw = e.status; } ok(threw === 404, 'a job not visible → 404');
 ok(JSON.stringify(e1).indexOf('"offer') < 0 && JSON.stringify(e2).indexOf('"offer') < 0, 'my endpoints never return an offer amount');
