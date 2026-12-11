@@ -66,7 +66,7 @@ function world(pmRole, title){
   H.cset('estimates', [{ id: 'EVOLD1', pid: 'R1', name: 'Kitchen (saved 12/9)', client: 'Demo Homeowner', status: 'Draft', lines: L, totalCharge: 12000, firstSavedAt: '2026-12-09T15:00:00Z', savedAt: '2026-12-09T15:00:00Z', drawPlan: { key: 'dep5050', _fe: false, by: 'default', rows: OLD } },
     { id: 'EVOLD2', pid: 'R1', name: 'Kitchen (saved, no schedule rows)', client: 'Demo Homeowner', status: 'Draft', lines: L, totalCharge: 12000, firstSavedAt: '2026-12-01T15:00:00Z', savedAt: '2026-12-01T15:00:00Z' }]);
   for (const k of ['projectDocs', 'leads', 'cos', 'invs', 'schedule', 'subs', 'changeOrders', 'invoices']) H.cset(k, []);
-  H.cset('invoices', [{ id: 'INVJ2D1', pid: 'J2', type: 'client', drawIds: ['d1'], amt: 2000, status: 'paid', paidAt: now, date: now.slice(0, 10) }, { id: 'INVJ2D2', pid: 'J2', type: 'client', drawIds: ['d2'], amt: 8000, status: 'draft', date: now.slice(0, 10) }]);
+  H.cset('invs', [{ id: 'INVJ2D1', pid: 'J2', type: 'client', drawIds: ['d1'], amt: 2000, status: 'paid', paidAt: now, date: now.slice(0, 10) }, { id: 'INVJ2D2', pid: 'J2', type: 'client', drawIds: ['d2'], amt: 8000, status: 'draft', date: now.slice(0, 10) }]);
   H.cset('customers', [{ id: 'CU1', name: 'Demo Builders LLC', type: 'GC', gcInfo: { payTerms: 'Net 15' }, updatedAt: now }, { id: 'CU2', name: 'Demo GC Two', type: 'GC', gcInfo: {}, updatedAt: now }]);
 }
 H.onFn('automations', () => ({ ok: true, settings: true, row: { progress_autodraw: true }, log: [], admin: true, held: {} }));
@@ -306,6 +306,8 @@ try {
   const wk = await Q.ev(async () => { const p = window._crm.projects.find(x => x.id === 'J1'), n = window._gcPayTerms.walkNote(p); let sheet = null; try { if (window._gcA8 && window._gcA8.wt && window._gcA8.wt.open) { window._gcA8.wt.open('J1'); await new Promise(r => setTimeout(r, 900)); const w = document.querySelector('[data-ps-walk]'); sheet = w ? w.textContent : ''; } } catch (e) { sheet = 'ERR ' + e.message; } return { n: n.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '), sheet }; });
   const mid = async () => { await Q.ev(() => { document.querySelectorAll('#_gcJobDash,#gc-qe,#gc-qe-pv,.gc-a8-ov').forEach(o => o.remove()); window._gcJobDashboard('J2'); }); await H.waitFor(Q, () => !!document.getElementById('_gcJobDash'), null, 15000); await sleep(1500); return Q.ev(() => { const e = document.querySelector('#_gcJobDash [data-ps-mid]'); return e ? { t: e.textContent, vis: e.getClientRects().length > 0 } : null; }); };
   const m1 = await mid();
+  const j2inv = await Q.ev(() => (window._crm.invoices || []).filter(i => i && i.pid === 'J2').map(i => i.id + ':' + (i.drawIds || []).join('+') + ':' + i.amt));
+  ok(j2inv.join() === 'INVJ2D1:d1:2000,INVJ2D2:d2:8000', 'draw #1 already invoiced → draw #2 has its own invoice ($8,000, no catch-up bundle)', j2inv);
   ok(m1 && m1.vis && /^💵 Mid-job walkthrough: ask for draw #2 — \$8,000 \(due within 15 days\)/.test(m1.t) && /nothing is sent to the customer/.test(m1.t), 'a home of $10,000+: the 40% draw\'s invoice exists, not paid → the PM\'s job page: "Mid-job walkthrough: ask for draw #2 — $8,000 (due within 15 days)"', m1);
   await Q.ev(() => document.querySelector('#_gcJobDash [data-ps-mid]').scrollIntoView({ block: 'center' })); await sleep(300);
   await qp.screenshot({ path: path.join(SHOTS, 'estpayfix_mid_draw_pm_iphone.png') });
