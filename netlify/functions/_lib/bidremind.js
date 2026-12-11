@@ -120,7 +120,11 @@ async function run(src, deps){
     if (it.done || taskDone[tid]) return;
     if (src.skipMandatoryPreBid && it.kind === 'prebid' && it.mandatory) return;   /* patch PREBID: _lib/prebid.js reminds about a MANDATORY pre-bid (texts, To-Do) — never twice */
     const st = stepNow(it.due, t); if (!st) return;
-    want.push({ b, it, key, tid, st, sk: key + '|' + it.due + '|' + st.k, txt: textOk(b) });
+    /* TEXTRULES 4 (owner 12/11): the TEXT only for the morning-of step on the day the Priority 10 bid itself is due (7 AM on) and only when
+       someone is assigned on it; every other step / requirement → a 🔔 (and the To-Do as before) */
+    const bd10 = day10(b.bidDue || obj(obj(b.planRoom).fields).bidDue).slice(0, 10);
+    const txt = textOk(b) && !!bd10 && s(it.due).slice(0, 10) === bd10 && !!(b.estimatorEmail || b.estimator) && require('./textrules.js').bidDayText({ prio: prioOf(b), due: bd10, step: st.k, now: t });
+    want.push({ b, it, key, tid, st, sk: key + '|' + it.due + '|' + st.k, txt });
   }));
   let mine = [];
   if (want.length) await kvCas(KEY, v => {
@@ -139,12 +143,14 @@ async function run(src, deps){
     const est = x.b.estimatorEmail || emailOf(x.b.estimator, pp && pp.users);
     x.to = Array.from(new Set([est].concat(arr(owners).map(o => low(o && o.email))).filter(e => /@(in\.)?grayco-cs\.com$/.test(e))));
     if (!x.txt) continue;
-    const gk = x.b.key + '|' + x.to.slice().sort().join(',');
+    x.textTo = [est].filter(e => /@(in\.)?grayco-cs\.com$/.test(e));   /* TEXTRULES 4: the text to the person assigned on it (an Owner only when it is theirs) */
+    if (!x.textTo.length) { x.txt = false; continue; }
+    const gk = x.b.key + '|' + x.textTo.slice().sort().join(',');
     if (gi[gk] == null) { gi[gk] = groups.length; groups.push([]); }
     groups[gi[gk]].push(x);
   }
   for (const g of groups) {
-    const x = g[0], to = x.to, bidDay = day10(x.b.bidDue || obj(obj(x.b.planRoom).fields).bidDue);
+    const x = g[0], to = x.textTo, bidDay = day10(x.b.bidDue || obj(obj(x.b.planRoom).fields).bidDue);
     const one = y => y.st.l + ': ' + y.it.text;
     const key = g.map(y => y.key).join('~~');
     const text = g.length === 1
@@ -153,10 +159,10 @@ async function run(src, deps){
         + g.map(y => '• ' + one(y) + (y.it.due !== bidDay ? ' (' + (y.it.kind === 'prebid' ? 'pre-bid ' : 'due ') + fmt(y.it.due) + ')' : '')).join('\n')
         + '\n✓ Done: ' + doneLink(key);
     const items = g.map(y => ({ key: y.key, step: y.st.k }));
-    let r = {}; try { r = deps.notify ? await deps.notify({ only: to, text, key: x.key, step: x.st.k, items }) : await SA().notify({ type: 'bidreq', text, body: () => text, link: '', only: to, thread: 'bidreq:' + g.map(y => y.sk).join('~~'), hold: true, sqOnly: true }); } catch (e) { r = { error: s(e && e.message) }; }
+    let r = {}; try { r = deps.notify ? await deps.notify({ only: to, text, key: x.key, step: x.st.k, items }) : await SA().notify({ type: 'bidreq', stKind: 'a_bidreq', bidDay: true, stKey: 'biddue:' + x.b.key + ':' + bidDay.slice(0, 10), text, body: () => text, link: '', only: to, thread: 'bidreq:' + g.map(y => y.sk).join('~~'), hold: true, sqOnly: true });   /* TEXTRULES 4: one text a bid a day (the guard) */ } catch (e) { r = { error: s(e && e.message) }; }
     const sentOk = !!(r && (r.sent || (r.skipped && r.skipped.held)));
     for (const y of g) {
-      let td = false; if (y.todoOk) { try { td = deps.todo ? await deps.todo(y, to) : await todoUpsert(y, to, pp); } catch (e) { td = false; } }
+      let td = false; if (y.todoOk) { try { td = deps.todo ? await deps.todo(y, y.to) : await todoUpsert(y, y.to, pp); } catch (e) { td = false; } }   /* TEXTRULES: the To-Do still for everyone on it */
       if (td) out.todos++;
       if (sentOk) out.sent++;
       out.list.push({ key: y.key, step: y.st.k, to, text, sent: r && r.sent, held: !!(r && r.skipped && r.skipped.held), texts: 1, grouped: g.length });
@@ -164,9 +170,12 @@ async function run(src, deps){
   }
   /* BIDTEXTP10: not Priority 10 → no text; the CRM To-Do as before */
   for (const y of mine.filter(z => !z.txt)) {
-    let td = false; try { td = deps.todo ? await deps.todo(y, y.to) : await todoUpsert(y, y.to, pp); } catch (e) { td = false; }
+    let td = false; if (y.todoOk) { try { td = deps.todo ? await deps.todo(y, y.to) : await todoUpsert(y, y.to, pp); } catch (e) { td = false; } }
+    /* TEXTRULES 4: every other bid reminder → one 🔔 per person + step */
+    try { const bl = { kind: 'a_bidreq', key: 'bidreq:' + y.sk, title: '⏰ ' + y.st.l + ': ' + y.it.text + ' — ' + clip(y.b.title || 'bid', 70), body: (y.it.kind === 'prebid' ? 'pre-bid ' : 'due ') + fmt(y.it.due), link: '#leads' };
+      if (deps.bell) await deps.bell(y.to, bl); else await require('./stafftext.js').bell(y.to, bl); out.belled = (out.belled || 0) + 1; } catch (e) {}
     if (td) out.todos++;
-    out.list.push({ key: y.key, step: y.st.k, to: y.to, text: '', sent: 0, noText: 'priority ' + (prioOf(y.b) || 'not set') + ' (texts: Priority 10 only)', texts: 0 });
+    out.list.push({ key: y.key, step: y.st.k, to: y.to, text: '', sent: 0, noText: textOk(y.b) ? 'bid reminders: a text only the morning a Priority 10 bid is due' : 'priority ' + (prioOf(y.b) || 'not set') + ' (texts: Priority 10 only)', texts: 0 });
   }
   return out;
 }
