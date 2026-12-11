@@ -57,6 +57,8 @@ function world(pmRole, title){
     { id: 'P4', po: 'PO-4', autoPO: 'PO-4', name: 'Demo Warehouse TI', client: 'Demo GC Two', address: '4 Demo Pkwy, Memphis TN', type: 'Commercial TI', isCommercial: true, pm: 'Demo PM', status: 'bidding', updatedAt: now, createdAt: now },
     { id: 'J2', po: 'PO-J2', autoPO: 'PO-J2', name: 'Demo Homeowner — Addition', client: 'Demo Homeowner', address: '14 Demo St, Memphis TN', type: 'Residential Reno', pm: 'Demo PM', status: 'In Progress', pct: 50, contract: 20000, contractSignedAt: now, drawMode: 'plan',
       drawPlan: { key: 'dep5050', v: 2, rows: [{ id: 'd1', name: 'signing', when: 'signing', type: 'pct', v: 10, dep: true }, { id: 'd2', name: '50% complete', when: 'mark', atPct: 50, type: 'pct', v: 40, inv: 15, walk: 'mid' }, { id: 'd3', name: 'completion', when: 'final', type: 'pct', v: 50 }], total: 20000, from: 'EVJ2', at: now } },
+    ...['H1', 'H2', 'H3'].map(id => ({ id, po: 'PO-' + id, autoPO: 'PO-' + id, name: 'Demo Home ' + id, client: 'Demo Homeowner ' + id, address: '20 Demo St, Memphis TN', type: 'Residential Reno', pm: 'Demo PM', status: 'In Progress', pct: 0, contract: 20000, drawMode: 'plan',
+      drawPlan: { key: 'dep5050', v: 2, rows: [{ id: 'd1', name: 'signing', when: 'signing', type: 'pct', v: 10, dep: true }, { id: 'd2', name: '50% complete', when: 'mark', atPct: 50, type: 'pct', v: 40, inv: 15, walk: 'mid' }, { id: 'd3', name: 'completion', when: 'final', type: 'pct', v: 50 }], total: 20000, from: 'EV' + id, at: now } })),
     { id: 'I1', po: 'PO-I1', autoPO: 'PO-I1', name: 'Demo Claim — Roof', client: 'Demo Insured A', address: '11 Demo St, Memphis TN', type: 'Insurance Claim', claimNumber: 'CLM-DEMO-1', insCarrier: 'Demo Mutual', deductible: 1000, pm: 'Demo PM', status: 'bidding', updatedAt: now, createdAt: now },
     { id: 'I2', po: 'PO-I2', autoPO: 'PO-I2', name: 'Demo Claim — Water', client: 'Demo Insured B', address: '12 Demo St, Memphis TN', type: 'Insurance Claim', claimNumber: 'CLM-DEMO-2', insCarrier: 'Demo Mutual', pm: 'Demo PM', status: 'bidding', updatedAt: now, createdAt: now },
     { id: 'J1', po: 'PO-J1', autoPO: 'PO-J1', name: 'Demo Homeowner — Deck', client: 'Demo Homeowner', address: '13 Demo St, Memphis TN', type: 'Residential Reno', pm: 'Demo PM', status: 'In Progress', pct: 5, contract: 9999, contractSignedAt: now, drawMode: 'plan',
@@ -73,8 +75,13 @@ H.onFn('automations', () => ({ ok: true, settings: true, row: { progress_autodra
 const IPHONE = () => { try { Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' }); Object.defineProperty(navigator, 'platform', { get: () => 'iPhone' }); Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 5 }); } catch (e) {} };
 async function phone(name, email){
   const A = await H.computer(name, { build, mobile: true, init: IPHONE, viewport: { width: 390, height: 844 } });
+  let lastNav = Date.now(); A.page().on('framenavigated', f => { if (f === A.page().mainFrame()) lastNav = Date.now(); });
   await H.signIn(A, email, 9000);
-  await H.waitFor(A, () => !!(window._gcQuickEst && window._gcPayTerms && window._gcPropTerms && window._gcFieldMore && (window._crm && window._crm.projects || []).length >= 2), null, 60000);
+  const ready = () => H.waitFor(A, () => !!(window._gcQuickEst && window._gcPayTerms && window._gcPropTerms && window._gcFieldMore && window._gcJobDashboard && (window._crm && window._crm.projects || []).length >= 2), null, 60000);
+  await ready();
+  /* the page may reload itself once or twice after a sign-in (the app's own version / sign-in reloads): wait until it has been quiet 15 s */
+  for (const t0 = Date.now(); Date.now() - t0 < 90000 && Date.now() - lastNav < 15000;) await sleep(1000);
+  await ready();
   await sleep(3000);
   return A;
 }
@@ -319,6 +326,26 @@ try {
   ok(!m2, 'paid → the reminder is gone', m2 && await Q.ev(() => ({ inv: (window._crm.invoices || []).filter(i => i && i.pid === 'J2').map(i => i.id + ':' + i.status + ':' + (i.drawIds || []).join('+')), note: window._gcPayTerms.midNote(window._crm.projects.find(x => x.id === 'J2')).slice(0, 60) })));
   const m3 = await Q.ev(() => { window._crm.invoices = (window._crm.invoices || []).map(i => i && i.id === 'INVJ2D2' ? Object.assign({}, i, { status: 'draft', paidAt: '' }) : i); const p = Object.assign({}, window._crm.projects.find(x => x.id === 'J2'), { pm: 'Someone Else' }); return window._gcPayTerms.midNote(p); });
   ok(m3 === '', 'only the job\'s own PM sees it', m3);
+  /* owner 12/10: one progress change → ONE invoice for every draw it makes due; a later change joins the unsent draft */
+  const drag = (pid, v) => Q.ev(([pid, v]) => { window._gcSetProjectPct(pid, v); }, [pid, v]).then(() => sleep(1200));
+  const invs = pid => Q.ev(pid => (window._crm.invoices || []).filter(i => i && i.pid === pid && (i.drawIds || []).length).map(i => ({ id: i.id, ids: i.drawIds.join('+'), amt: i.amt, lines: (i.drawLines || []).map(l => l.desc + ' = ' + l.amt), st: i.status })), pid);
+  await drag('H1', 100);
+  const h1 = await invs('H1');
+  ok(h1.length === 1 && h1[0].ids === 'd1+d2+d3' && h1[0].amt === 20000 && h1[0].lines.length === 3 && h1[0].lines.every(l => /\S+ = \d/.test(l)), 'drag 0 → 100 on a $20,000 home: ONE invoice, 3 labelled lines, $20,000', h1);
+  await drag('H2', 60);
+  const h2a = await invs('H2');
+  ok(h2a.length === 1 && h2a[0].ids === 'd1+d2' && h2a[0].amt === 10000, 'drag 0 → 60: one invoice (deposit + draw #2), $10,000', h2a);
+  const mn = await Q.ev(() => window._gcPayTerms.midNote(window._crm.projects.find(x => x.id === 'H2')).replace(/<[^>]+>/g, ' '));
+  ok(/ask for draw #2 — \$8,000/.test(mn), '… the draw #2 reminder follows the invoice that holds draw #2', mn.slice(0, 120));
+  await drag('H2', 100);
+  const h2b = await invs('H2');
+  ok(h2b.length === 1 && h2b[0].id === h2a[0].id && h2b[0].ids === 'd1+d2+d3' && h2b[0].amt === 20000 && h2b[0].lines.length === 3, '… then 60 → 100 with that invoice still an unsent draft: still ONE invoice, the final draw added ($20,000)', h2b);
+  await drag('H3', 60);
+  await Q.ev(() => { const f = l => (l || []).map(i => i && i.pid === 'H3' && (i.drawIds || []).length ? Object.assign({}, i, { status: 'sent', sentAt: new Date().toISOString() }) : i); window._crm.invoices = f(window._crm.invoices); if (window._setInvoices) window._setInvoices(f); });
+  await sleep(600);
+  await drag('H3', 100);
+  const h3 = await invs('H3');
+  ok(h3.length === 2 && h3.some(i => i.ids === 'd1+d2' && i.st === 'sent' && i.amt === 10000) && h3.some(i => i.ids === 'd3' && i.amt === 10000 && i.st === 'draft'), 'the same with the first invoice SENT: it is left alone; the final draw is a second invoice', h3);
   const old = await Q.ev(() => { const E = id => (window._gcEstimatesState || window._crm.estimates).find(e => e.id === id), P = window._gcPropTerms; return [P.state(E('EVOLD1')).plan, P.state(E('EVOLD2')).plan].map(pl => window._gcPayTerms.text(window._gcPayTerms.calc(pl.rows, pl.total))); });
   ok(/^Deposit at signing: \$100 · 50% at the agreed halfway mark: \$5,900 \(\$6,000 less the \$100 deposit\) · 50% at final completion: \$6,000$/.test(old[0]) && /^Deposit at signing: \$100 · 50%/.test(old[1]), 'estimates saved before keep their schedules (saved rows; one saved without rows keeps the old default)', old);
   ok(!Q.errs.length, 'no page errors', Q.errs.slice(0, 3));
