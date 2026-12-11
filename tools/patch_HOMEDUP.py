@@ -71,6 +71,70 @@ rep(".gcsys-toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%)
     ".gcsys-toast{position:fixed;bottom:calc(96px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:#fff;color:#111827;border:1px solid #e5e7eb;padding:10px 16px;border-radius:10px;z-index:2147483300;font:600 14px system-ui;box-shadow:0 8px 24px rgba(0,0,0,.18);max-width:calc(100vw - 32px)}.gcsys-toast.bad{background:#fef2f2;color:#991b1b;border-color:#fca5a5}" + "/" + "*HOMEDUP toast*" + "/",
     "/*HOMEDUP toast*/")
 
+# ════ v2 (owner 12/11): personal first for admins, the company schedule = the jobs' work only, anyone's schedule, PM key dates,
+#      the APM / super run the day-to-day of their jobs ════
+M2 = '/*HOMEDUP2*/'
+home = open(os.path.join(HERE, 'homedup_home.js'), encoding='utf-8').read().rstrip('\n')
+assert '</script' not in home.lower()
+A, B = '/*HOMEDUP-HOME{*/', '/*}HOMEDUP-HOME*/'
+if A in src:
+    a = src.index(A); b = src.index(B, a) + len(B)
+    if src[a:b] != home:
+        src = src[:a] + home + src[b:]
+else:
+    rep("function dashHtml(a, h0){", home + "\nfunction dashHtml(a, h0){", A)
+# Home (admin): one card — 👤 My schedule first, 🏢 Company / 👤 Me ▾ / 👥 Everyone
+rep("  if (adm) { two(t, all); h += secHtml('mine') + secHtml('co'); }",
+    "  if (adm) { if (W._gcHomeDup) { hdTwo(t, all); h += hdCard(); } else { two(t, all); h += secHtml('mine') + secHtml('co'); } }   " + M2,
+    "if (W._gcHomeDup) { hdTwo(t, all); h += hdCard(); }")
+rep("TW.ex.co, !!W._gcHomeDup" + M + "];", "TW.ex.co, !!W._gcHomeDup" + M + ", HDV.v" + M2 + "];", "HDV.v" + M2)
+# the field Home of an APM / super: today's work on their jobs leads, + ＋ Add to schedule
+rep("  try { if (all && T.length && " + G + ") T = " + G + ".fold(T); } catch (e) { warn(e); }   " + M + "\n",
+    "  try { if (all && T.length && " + G + ") T = " + G + ".fold(T); } catch (e) { warn(e); }   " + M + "\n"
+    "  try { if (!adm && " + G + ") T = " + G + ".crewToday(T, t); } catch (e) { warn(e); }   /* HOMEDUP v2: an APM / super leads with today's work on their jobs */\n",
+    ".crewToday(T, t)")
+rep("  else h += '<div class=\"fh-sec\"><span>📅 Today' + (all ? ' on the schedule' : '') + ' (' + T.length + ')</span><button type=\"button\" data-pmf-a=\"sched\">My Schedule ›</button></div>';",
+    "  else h += '<div class=\"fh-sec\"><span>📅 Today' + (all ? ' on the schedule' : '') + ' (' + T.length + ')</span><button type=\"button\" data-pmf-a=\"sched\">My Schedule ›</button></div>' + hdAddBtns();   " + M2,
+    "</div>' + hdAddBtns();")
+# edit rights: the job's APM / super on that job's schedule (Home rows, the job's 📅 Schedule page, the desk Schedule page)
+rep("  if (byMe(x) || forMe(x)) return !s(x.pid) || !!myJobIds()[s(x.pid)] || !proj(x.pid);\n  return !!s(x.pid) && !!myJobIds()[s(x.pid)];\n}",
+    "  if (byMe(x) || forMe(x)) return !s(x.pid) || !!myJobIds()[s(x.pid)] || !proj(x.pid);\n"
+    "  try { if (s(x.pid) && W._gcHomeDup && W._gcHomeDup.crewOnJob(x.pid)) return true; } catch (e) {}   /* HOMEDUP v2: the job's APM / super run its day-to-day */\n"
+    "  return !!s(x.pid) && !!myJobIds()[s(x.pid)];\n}",
+    "W._gcHomeDup.crewOnJob(x.pid)) return true;")
+rep("function canEdit(p){ return !!p && (seesAll() || (pmRole() && ownJob(p))); }",
+    "function canEdit(p){ return !!p && (seesAll() || (pmRole() && ownJob(p)) || (function(){ try { return !!(W._gcHomeDup && W._gcHomeDup.crewOnJob(p)); } catch (e) { return false; } })()); }   /* HOMEDUP v2: the APM / super of this job */",
+    "W._gcHomeDup.crewOnJob(p)); } catch (e) { return false; }")
+rep('Ee=F=>!(F&&F._gcDerived)&&(ke||F.by===n.name||F.assignee===n.name||F.scope==="personal"&&F.by===n.name)/*PREBIDSCHED*/;',
+    'Ee=F=>!(F&&F._gcDerived)&&(ke||F.by===n.name||F.assignee===n.name||F.scope==="personal"&&F.by===n.name||!!(F&&F.pid&&window._gcHomeDup&&window._gcHomeDup.crewOnJob(F.pid)))/*PREBIDSCHED*/' + M2 + ';',
+    'window._gcHomeDup.crewOnJob(F.pid)))')
+# the crew Home (GrayCo Field: superintendent / crew): "🛠 Today on my jobs" leads the strip for the job's APM / super
+rep("  return '<button type=\"button\" class=\"hd\" data-to-a=\"mine\"><b>📅 My schedule</b><small>' + esc(line) + '</small><span aria-hidden=\"true\">›</span></button>' + btnsHtml() + (st ? '<div class=\"st\">' + esc(st) + '</div>' : '');",
+    "  return (function(){ try { return W._gcHomeDup ? W._gcHomeDup.crewHtml() : ''; } catch (e) { return ''; } })() + '<button type=\"button\" class=\"hd\" data-to-a=\"mine\"><b>📅 My schedule</b><small>' + esc(line) + '</small><span aria-hidden=\"true\">›</span></button>' + btnsHtml() + (st ? '<div class=\"st\">' + esc(st) + '</div>' : '');   " + M2,
+    "W._gcHomeDup.crewHtml()")
+# the desk Schedule page: 👁 View As gets 👥 Everyone (→ 👁 Everything)
+rep('value:w,onChange:F=>E(F.target.value),children:[e.jsxs("option",{value:"",children:["Myself (",n.name,")"]}),',
+    'value:w,onChange:F=>{if(F.target.value==="__all"){E("");Z("all");return}E(F.target.value)}' + M2 + ',children:[e.jsxs("option",{value:"",children:["Myself (",n.name,")"]}),e.jsx("option",{value:"__all",children:"👥 Everyone"}),',
+    'F.target.value==="__all"')
+# the Desk 📅 card: an admin opens on their own schedule; 🏢 Company schedule › opens the Schedule page on 🏢 Active Company
+rep("try{if(" + G + ")_sc=" + G + ".fold(_sc);}catch(_hd){}" + M,
+    "try{if(_isAdm&&" + G + ")_sc=" + G + ".deskList(la,vo,_days);}catch(_hd2){}" + M2 + "try{if(" + G + ")_sc=" + G + ".fold(_sc);}catch(_hd){}" + M,
+    ".deskList(la,vo,_days)")
+rep('e.jsx("b",{style:{fontSize:14},children:_isAdm?"📅 Company Schedule":"📅 My Schedule"})',
+    'e.jsx("b",{style:{fontSize:14},children:"📅 My Schedule"}),_isAdm&&window._gcHomeDup&&e.jsx("button",{"data-gc-hd-desk":"co",onClick:function(){window._gcHomeDup.deskCompany(D)},style:{marginLeft:8,background:"#fff",border:"1px solid #d1d5db",color:"#111827",borderRadius:999,padding:"3px 10px",cursor:"pointer",fontSize:11,fontWeight:700},children:"🏢 Company schedule ›"})' + M2,
+    '"data-gc-hd-desk":"co"')
+
+# the 🏠 Dashboard 📅 card (DASHSCHED) on the Company Dashboard: an admin opens on 👤 My schedule; 🏢 Company = the jobs' work only
+rep("function items(sc, from, to){\n  var P = projMap(), me = low(sc.name), out = [], seen = {};",
+    "function items(sc, from, to){ var HD = W._gcHomeDup; if (HD && HD.dashItems && sc.all) { try { var r = HD.dashItems(items0, sc, from, to); if (r) return r; } catch (e) { warn(e); } } return items0(sc, from, to); }   " + M2 + "\nfunction items0(sc, from, to){\n  var P = projMap(), me = low(sc.name), out = [], seen = {};",
+    "HD.dashItems(items0, sc, from, to)")
+rep("var head = '<div class=\"gc-ds-hd\"><b>📅 ' + (sc.all ? 'Schedule' :",
+    "var head = '<div class=\"gc-ds-hd\"><b>📅 ' + (sc.all ? (W._gcHomeDup ? W._gcHomeDup.dashTitle() : 'Schedule') :",
+    "W._gcHomeDup.dashTitle()")
+rep("'My schedule')) + '</b>'\n    + '<span class=\"gc-ds-sub\">",
+    "'My schedule')) + '</b>' + (sc.all && W._gcHomeDup ? W._gcHomeDup.dashTg() : '')" + " /* HOMEDUP2 */" + "\n    + '<span class=\"gc-ds-sub\">",
+    "W._gcHomeDup.dashTg()")
+
 # 6. the page code, after the PREBIDGO script
 TAG = '<script id="gc-patch-homedup">\n'
 if TAG in src:
