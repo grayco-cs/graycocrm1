@@ -208,6 +208,31 @@ function keepStaffJobFiles(rec, old){
 }
 function planItemsNoStaff(items, job){ const meta = arr(job && job.plans); return arr(items).filter(function(f){ const m = meta.find(function(x){ return s(x.name) === s(f && f.name); }); return f && !BFL().staffOnly(Object.assign({}, f, { category: s(f.category) || s(m && m.category), vis: s(f.vis) || s(m && m.vis) }), 'plan'); }); }
 /* patch BIDFORM: a direct "give me this file's link" — only a file the person may open; anything else (a bid form to a sub) is 404 */
+/* patch AUTOTAKEOFF: what GrayCo chose to share from a job's auto takeoff — each answer is BUILT from an allow-list in
+   _lib/autotakeoff.js / autotakeoff-core.js (never an internal object with fields taken out):
+     shared-takeoff  (supplier) → an APPROVED material list GrayCo shared, quantities / items / units / sheet refs + the notice
+     shared-model3d  (sub)      → the view-only 3D model, when "Show 3D model to subs" lets this sub see it (invited / bidding) */
+async function atShared(who, body, action){
+  const AT = require('./_lib/autotakeoff.js'), jobId = s(body && body.jobId);
+  const no = function(code, msg){ const e = new Error(msg); e.status = code; return e; };
+  if (who.isAdmin || !who.isSub || !okId(jobId)) throw no(403, 'Not shared with you.');
+  const sc = await subScope(who), row = sc.jobs[jobId];
+  if (!row) throw no(404, 'Not shared with you.');
+  const job = row.data || {}, crm = s(job.crmLeadId) || s(job.crmProjectId);
+  if (!crm) throw no(404, 'Not shared with you.');
+  if (action === 'shared-takeoff') {
+    if (!who.isSupplier) throw no(403, 'Takeoffs are shared with suppliers only.');
+    const r = await AT.supplierTakeoff(null, who, crm, body.ack === true);
+    if (!r.ok) throw no(r.code || 404, r.error || 'Not shared.');
+    return r;
+  }
+  if (who.isSupplier) throw no(403, 'Not shared with you.');
+  const invited = arr(sc.invites).some(function(r){ return r.job_id === jobId; }) || arr(sc.myBids).some(function(r){ return r.job_id === jobId; });
+  const r = await AT.subModel(null, who, crm, invited);
+  if (!r.ok) throw no(r.code || 403, r.error || 'Not shared with you.');
+  return r;
+}
+
 async function fileUrl(who, body, ctx){
   const jobId = s(body.jobId), ref = s(body.fileRef);
   if (!okId(jobId) || !ref || /\.\./.test(ref)) throw Fail(404, 'No such file.');
@@ -2994,7 +3019,9 @@ async function aiPlans(fileRef){
 const CRM_KEYS = ['vendors', 'subs', 'projects', 'invs', 'invoices', 'scopes', 'users',
                   'gc_tombstones', 'gc_deleted_subs', 'gc_deleted_vendors', 'gc_deleted_projects', 'gc_deleted_invs'];
 let kvCache = null;
+function ATC(){ return require('../../autotakeoff-core.js'); }
 async function kvRead(keys){
+  keys = keys.filter(function(k){ return !ATC().isInternalKey(k); });   /* patch AUTOTAKEOFF: auto takeoffs / internal material lists are never read here */
   const want = [];
   keys.forEach(function(k){ want.push(k, k + '__manifest'); });
   const r = await fetch(sbUrl() + '/rest/v1/gc_kv?select=key,value,updated_at&key=in.(' + want.map(function(k){ return '"' + k + '"'; }).join(',') + ')', { headers: H() });
@@ -3021,7 +3048,8 @@ async function kvRead(keys){
       } catch (e) {}
     }
     out[k] = (typeof val === 'string') ? (function(){ try { return JSON.parse(val); } catch (e) { return val; } })() : val;
-    if (k === 'schedule') out[k] = require('./_lib/schedvis.js').visible(out[k]);   /* patch SCHEDPICK: template suggestions are not the schedule (no sub sees them) */
+    if (k === 'schedule') out[k] = require('./_lib/schedvis.js').visible(out[k]);
+    out[k] = ATC().stripInternal(out[k]);   /* patch AUTOTAKEOFF: internal-only fields never leave the CRM */   /* patch SCHEDPICK: template suggestions are not the schedule (no sub sees them) */
   }
   return out;
 }
@@ -4619,6 +4647,7 @@ async function spHandler(event) {
     }
     if (action === 'paper-notes' || action === 'paper-typed') return J(200, await require('./_lib/denynote.js').bidSite(who, body, action, Object.assign({ getRow: getRow }, who.profile && !who.isAdmin ? pwDeps(who.profile.id, who.profile) : {})));   /* patch DENYNOTE: ⚠ a COI / W-9 GrayCo denied + ✍ Enter it by hand (the signed-in sub's own company only) */
     if (action === 'takeoffs') return J(200, await takeoffsAct(who, body));   /* patch MEASURE */
+    if (action === 'shared-takeoff' || action === 'shared-model3d') return J(200, await atShared(who, body, action));   /* patch AUTOTAKEOFF: supplier takeoff / sub 3D (allow-listed) */
     if (action === 'invite-send') return J(200, await inviteSend(who, body));
     if (action === 'invite-suggest') return J(200, await inviteSuggest(who, body));
     if (action === 'sub-star') return J(200, await subStar(who, body));   /* patch SUGGESTINV: ⭐ favorite */
@@ -4726,3 +4755,4 @@ Object.assign(exports._hub, { schedKvUpd });   /* patch PREBID: the pre-bid meet
 Object.assign(exports._hub, { signAll });   /* patch BIDPDF3: 📊 All bids opens a bid-site bid PDF (a signed link, staff only) */
 Object.assign(exports._hub, { subBlockApply, subBlockUndo, subBlockAct, sbkWho });   /* patch SUBBLOCK */
 exports._pick = { pickPeople, pickMark, pickCheck, pickLoad, pickWants, staffUsers };   /* patch PICKROLES (tests) */
+exports._atGate = { kvRead: kvRead };   /* patch AUTOTAKEOFF: tests (the internal-only gate) */

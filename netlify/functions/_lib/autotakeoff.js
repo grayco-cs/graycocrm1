@@ -1,0 +1,491 @@
+/* patch AUTOTAKEOFF — the server side of ⚡ Auto takeoff (the reading itself runs in the staff member's browser:
+   planbuilder/js/autotakeoff-run.js → PlanBuilder's own plan-set reader; nothing here reads a PDF or calls a paid service).
+
+   ONE record per job in gc_kv "gc_autotakeoff_<jobId>" (class 'staff': gc_kv_class's default — the CRM's staff only; the sub
+   portal, the customer portal and the bid site never read it: autotakeoff-core.js isInternalKey, and they strip the fields).
+     { v, at, by, jobId, planFiles: [ids], trades: { <trade>: { items: [{ id, trade, item, qty, unit, ref, method, confidence }],
+       materials: [{ item, qty, unit, unitPrice|null, priceSource|null, basis }], laborHours: null|{ hours, from },
+       total: null|number, approved: { by, at, sig }|null, flags: [{ kind, text }] } }, flags, questions, source, accuracy }
+   confidence: 'blue' (read from a schedule / table / stated) · 'yellow' (measured from the vector drawing) · 'manual' · null (blank).
+
+     model3d: { ref: 'gc_autotakeoff3d_<jobId>', at, levels, rooms, openings, blankMarked, flags } | absent — PlanBuilder's 3D model
+       of the job built from the same plan set (a PlanBuilder project, in the gc_pb_plans record shape, staff-only key).
+   Phase 1 (estimate draft / bid review) reads it with:
+     const { autotakeoffFor } = require('./_lib/autotakeoff.js');
+     const r = await autotakeoffFor(jobId)   → { ok, jobId, record|null }   record.trades[t].approvedForEstimate === true only
+                                               when an Admin / estimator approved THESE numbers (signed by the server; any edit
+                                               after the approval, or an approval written by anything but this server, = not approved).
+     const m = await model3dFor(jobId)     → { ok, model3d|null, url }  url = '/planbuilder/?autotakeoff=<jobId>&view=3d' — open it
+                                               (window.open / an iframe) for "🧊 View 3D"; on the CRM page window._gcAutoTakeoff.view3d(jobId).
+
+   act(deps, who, body) — netlify/functions/autotakeoff.js:
+     get · save (a fresh auto run; manual edits win, approvals stay only when the list did not change) · manual (a person's edits,
+     method 'manual') · approve / unapprove (Admin or estimator) · rules-get / rules-save (the Assembly rules) · accuracy.
+   Roles only, never names. Never sends anything. Never logs plan data. */
+'use strict';
+const crypto = require('crypto');
+const C = require('../../../autotakeoff-core.js');
+function s(v){ return v == null ? '' : String(v).trim(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function num(v){ const n = Number(v); return isFinite(n) ? n : null; }
+function clip(v, k){ return s(v).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, k); }
+function parse(v){ if (typeof v === 'string') { try { return JSON.parse(v); } catch (e) { return null; } } return v; }
+
+const SB_DEFAULT = 'https://ieeonhpfahmwwecizdut.supabase.co';
+function sbUrl(){ return (process.env.SUPABASE_URL || SB_DEFAULT).replace(/\/$/, ''); }
+function svc(){ return process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || ''; }
+function H(extra){ const k = svc(); return Object.assign({ apikey: k, Authorization: 'Bearer ' + k, 'Content-Type': 'application/json' }, extra || {}); }
+
+/* ── storage (service key; the page never writes these keys itself) ── */
+function realDeps(){
+  const f = globalThis.fetch;
+  async function kvGet(key){
+    const r = await f(sbUrl() + '/rest/v1/gc_kv?select=value,updated_at&key=eq.' + encodeURIComponent(key), { headers: H() });
+    if (!r.ok) throw new Error('read ' + r.status);
+    const rows = await r.json(); return rows && rows[0] ? { value: parse(rows[0].value), at: s(rows[0].updated_at) } : null;
+  }
+  async function kvList(key){   /* a CRM list, single row or <key>__manifest + __chunkN (the CRM's own format) */
+    const r = await f(sbUrl() + '/rest/v1/gc_kv?select=key,value,updated_at&key=in.(' + ['"' + key + '"', '"' + key + '__manifest"'].join(',') + ')', { headers: H() });
+    if (!r.ok) return [];
+    const rows = arr(await r.json()), one = rows.find(x => x.key === key), man = rows.find(x => x.key === key + '__manifest');
+    const mv = man && parse(man.value);
+    if (mv && mv.chunked && mv.count > 0 && (!one || s(man.updated_at) >= s(one.updated_at))) {
+      const names = []; for (let i = 0; i < Math.min(mv.count, 60); i++) names.push('"' + key + '__chunk' + i + '"');
+      const rr = await f(sbUrl() + '/rest/v1/gc_kv?select=key,value&key=in.(' + names.join(',') + ')', { headers: H() });
+      if (rr.ok) { const by = {}; arr(await rr.json()).forEach(x => { by[x.key] = parse(x.value); }); let all = []; for (let i = 0; i < mv.count; i++) all = all.concat(arr(by[key + '__chunk' + i])); return all; }
+    }
+    return arr(one && parse(one.value));
+  }
+  async function kvPut(key, value, prevAt){
+    const now = new Date().toISOString();
+    const r = prevAt
+      ? await f(sbUrl() + '/rest/v1/gc_kv?key=eq.' + encodeURIComponent(key) + '&updated_at=eq.' + encodeURIComponent(prevAt), { method: 'PATCH', headers: H({ Prefer: 'return=representation' }), body: JSON.stringify({ value: value, updated_at: now }) })
+      : await f(sbUrl() + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: H({ Prefer: 'resolution=ignore-duplicates,return=representation' }), body: JSON.stringify({ key: key, value: value, updated_at: now }) });
+    if (!r.ok) return false;
+    const rows = await r.json().catch(() => []); return arr(rows).length > 0;
+  }
+  return { kvGet, kvList, kvPut, now: () => new Date().toISOString(), secret: () => process.env.AUTOTAKEOFF_SECRET || svc() };
+}
+
+/* ── the approval is signed for THESE numbers (an approval the page wrote, or any edit after it, does not verify) ── */
+function sigOf(secret, jobId, trade, by, at, mats){
+  if (!secret) return '';
+  return crypto.createHmac('sha256', 'autotakeoff|' + secret).update([C.cleanId(jobId), trade, s(by).toLowerCase(), s(at), C.matSig(mats)].join('\n')).digest('hex').slice(0, 40);
+}
+function verified(secret, jobId, trade, tr){
+  const a = tr && tr.approved; if (!a || !a.sig || !a.by || !a.at) return false;
+  const want = sigOf(secret, jobId, trade, a.by, a.at, tr.materials);
+  return !!want && want.length === s(a.sig).length && crypto.timingSafeEqual(Buffer.from(want), Buffer.from(s(a.sig)));
+}
+
+/* ── cleaning what a browser sends ── */
+const CONF = ['blue', 'yellow', 'manual'];
+function cleanItem(i, trade){
+  if (!i || typeof i !== 'object') return null;
+  const q = i.qty == null || i.qty === '' ? null : num(i.qty);
+  const o = { id: clip(i.id, 90), trade: trade, item: clip(i.item, 200), qty: q, unit: clip(i.unit, 12), ref: clip(i.ref, 160), method: clip(i.method, 200), confidence: q == null ? null : (CONF.indexOf(i.confidence) > -1 ? i.confidence : null) };
+  if (o.confidence == null) o.qty = null;   /* unknown stays blank */
+  if (Array.isArray(i.alt)) o.alt = i.alt.slice(0, 8).map(a => ({ method: clip(a && (a.method || a.room), 120), qty: a && a.qty != null ? num(a.qty) : null }));
+  ['mark', 'size', 'finish', 'note'].forEach(k => { if (i[k] != null) o[k] = clip(i[k], 120); });
+  if (Array.isArray(i.rooms)) o.rooms = i.rooms.slice(0, 200).map(r => clip(r, 60));
+  if (i.thicknessIn != null) o.thicknessIn = num(i.thicknessIn);
+  if (i.found != null) o.found = num(i.found);
+  if (i.question) o.question = true;
+  if (i.method === 'manual') { o.method = 'manual'; o.manual = { by: clip(i.manual && i.manual.by, 120), at: clip(i.manual && i.manual.at, 30) }; if (i.manual && i.manual.note) o.manual.note = clip(i.manual.note, 300); if (i.auto) o.auto = { qty: num(i.auto.qty), method: clip(i.auto.method, 200), confidence: CONF.indexOf(i.auto.confidence) > -1 ? i.auto.confidence : null }; }
+  return o;
+}
+function cleanTrade(t, trade){
+  t = t && typeof t === 'object' ? t : {};
+  const materials = arr(t.materials).slice(0, 300).map(m => ({ item: clip(m && m.item, 200), qty: num(m && m.qty), unit: clip(m && m.unit, 12), unitPrice: m && m.unitPrice != null && num(m.unitPrice) > 0 ? num(m.unitPrice) : null, priceSource: m && m.unitPrice != null && num(m.unitPrice) > 0 ? clip(m.priceSource, 160) || null : null, basis: clip(m && m.basis, 300) })).filter(m => m.item && m.qty != null);
+  const need = materials.filter(m => m.unitPrice == null).length;
+  const lh = t.laborHours && num(t.laborHours.hours) > 0 && /rate book/i.test(s(t.laborHours.from)) ? { hours: num(t.laborHours.hours), from: clip(t.laborHours.from, 160), per: clip(t.laborHours.per, 12) } : null;   /* labor only from the Rate Book */
+  return { items: arr(t.items).slice(0, 400).map(i => cleanItem(i, trade)).filter(Boolean), materials: materials,
+    laborHours: lh, total: materials.length && !need ? Math.round(materials.reduce((a, m) => a + m.qty * m.unitPrice, 0) * 100) / 100 : null,
+    approved: null, flags: arr(t.flags).slice(0, 60).map(f => ({ kind: clip(f && f.kind, 30), text: clip(f && f.text, 600) })) };
+}
+const KEEP = ['accuracy', 'model3d', 'targetEstimate', 'supplierShare', 'subShare', 'approvals', 'targetLog', 'shareLog'];
+const ARCH = 'gc_autotakeoff_arch_';
+const TRADE_IDS = ['framing', 'drywall', 'insulation', 'paint', 'flooring', 'trim', 'doors', 'windows', 'ceilings', 'concrete', 'plumbing', 'hvac', 'electrical', 'fire', 'site'];
+function cleanRecord(r, jobId){
+  r = r && typeof r === 'object' ? r : {};
+  const trades = {};
+  Object.keys(r.trades || {}).forEach(k => { if (TRADE_IDS.indexOf(k) > -1) trades[k] = cleanTrade(r.trades[k], k); });
+  return { v: 1, at: clip(r.at, 30), by: '', jobId: C.cleanId(jobId), planFiles: arr(r.planFiles).slice(0, 20).map(x => clip(x, 80)), trades: trades,
+    flags: arr(r.flags).slice(0, 40).map(f => ({ kind: clip(f && f.kind, 30), text: clip(f && f.text, 600) })),
+    questions: arr(r.questions).slice(0, 200).map(q => ({ id: clip(q && q.id, 40), kind: clip(q && q.kind, 30), sheet: clip(q && q.sheet, 60), text: clip(q && q.text, 400) })),
+    source: r.source && typeof r.source === 'object' ? { sheets: num(r.source.sheets), levels: num(r.source.levels), rooms: num(r.source.rooms), ms: num(r.source.ms) } : null,
+    rulesUsed: r.rulesUsed && typeof r.rulesUsed === 'object' ? cleanRules(r.rulesUsed) : null };
+}
+const RULE_KEYS = { drywall: ['sheetSF', 'wastePct', 'screwsPerSheet', 'screwsPerBox', 'sfPerMudBox', 'sfPerTapeRoll'], framing: ['spacingIn', 'wastePct', 'studsPerOpening', 'cornerPct', 'platesPerLF'],
+  paint: ['sfPerGal', 'coats', 'primerCoats', 'wastePct'], flooring: ['wastePct', 'carpetWastePct', 'tileWastePct'], trim: ['stickFt', 'wastePct', 'casingSides'], ceilings: ['tileSF', 'wastePct'],
+  insulation: ['sfPerBag', 'wastePct'], concrete: ['wastePct'] };
+function cleanRules(x){
+  const out = {}; x = x && typeof x === 'object' ? x : {};
+  Object.keys(RULE_KEYS).forEach(t => { const src = x[t]; if (!src || typeof src !== 'object') return; RULE_KEYS[t].forEach(k => { const v = num(src[k]); if (v != null && v >= 0 && v <= 100000 && src[k] !== '') (out[t] = out[t] || {})[k] = v; }); });
+  return out;
+}
+
+/* ── the reader for phase 1 (and the panel) ── */
+function view(rec, secret, jobId){
+  if (!rec || typeof rec !== 'object') return null;
+  const out = JSON.parse(JSON.stringify(rec)); out.trades = out.trades || {};
+  Object.keys(out.trades).forEach(k => {
+    const tr = out.trades[k]; const ok = verified(secret, jobId, k, tr);
+    if (tr.approved && !ok) { tr.flags = arr(tr.flags).concat([{ kind: 'approval', text: 'The approval does not match this list (changed after it was approved, or not approved through the CRM) — approve it again.' }]); tr.approved = null; }
+    if (tr.approved) delete tr.approved.sig;
+    tr.approvedForEstimate = !!tr.approved;
+    tr.priceNeeded = arr(tr.materials).filter(m => m.unitPrice == null).length;
+    tr.blank = arr(tr.items).filter(i => i.qty == null).length;
+  });
+  return out;
+}
+async function autotakeoffFor(jobId, deps){
+  deps = deps || realDeps();
+  const key = C.key(jobId); if (!key) return { ok: false, error: 'no job id' };
+  let row = null; try { row = await deps.kvGet(key); } catch (e) { return { ok: false, error: 'The auto takeoff could not be read.' }; }
+  return { ok: true, jobId: C.cleanId(jobId), record: row ? view(row.value, deps.secret(), jobId) : null };
+}
+/* the 3D model for the bid review: { ok, jobId, model3d: { ref, at, levels, flags, blankMarked } | null, url } — url opens
+   PlanBuilder's 3D view of it (staff sign-in; the model itself is read through netlify/functions/autotakeoff.js 'model-get') */
+async function model3dFor(jobId, deps){
+  const r = await autotakeoffFor(jobId, deps); if (!r.ok) return r;
+  const m = r.record && r.record.model3d;
+  return { ok: true, jobId: r.jobId, model3d: m && m.ref ? m : null, url: m && m.ref ? C.viewUrl(jobId, '3d') : '' };
+}
+
+/* ── actions ── */
+function deny(why){ return { ok: false, code: 403, error: why }; }
+async function write(deps, key, fn){
+  for (let i = 0; i < 4; i++) {
+    const row = await deps.kvGet(key); const next = fn(row ? row.value : null);
+    if (!next) return { ok: false, error: 'nothing to save' };
+    if (await deps.kvPut(key, next, row ? row.at : '')) return { ok: true, value: next };
+  }
+  return { ok: false, code: 409, error: 'Someone saved this at the same moment — try again.' };
+}
+async function act(deps, who, body){
+  body = body || {}; const a = s(body.action);
+  if (!C.canRead(who)) return deny('The auto takeoff and material lists are for GrayCo admins, estimators, PMs and the office.');
+  const secret = deps.secret(), now = deps.now(), me = s(who.email).toLowerCase();
+  const can = { run: C.canRun(who), approve: C.canApprove(who), rules: C.canEditRules(who) };
+  if (a === 'rules-get' || a === 'rules-save') {
+    if (a === 'rules-save') {
+      if (!can.rules) return deny('Assembly rules are changed by an Admin or an estimator.');
+      const r = await write(deps, C.RULES_KEY, () => ({ rules: cleanRules(body.rules), by: me, at: now }));
+      return r.ok ? { ok: true, rules: r.value.rules, by: me, at: now } : r;
+    }
+    const row = await deps.kvGet(C.RULES_KEY).catch(() => null);
+    return { ok: true, rules: (row && row.value && row.value.rules) || {}, by: row && row.value && row.value.by || '', at: row && row.value && row.value.at || '', can: can };
+  }
+  if (a === 'library-list') { const row = await deps.kvGet(C.LIBRARY_KEY).catch(() => null); return { ok: true, items: arr(row && row.value && row.value.items).filter(x => !x.archived) }; }
+  if (a === 'library-save' || a === 'library-archive') {
+    if (!can.run) return deny('The model library is for admins, estimators, PMs and the office.');
+    const it = body.item && typeof body.item === 'object' ? body.item : {};
+    const r = await write(deps, C.LIBRARY_KEY, prev => {
+      const items = arr(prev && prev.items).map(x => Object.assign({}, x));
+      if (a === 'library-archive') { items.forEach(x => { if (x.id === s(body.id) && !x.archived) x.archived = { by: me, at: now }; }); return { items, at: now }; }
+      const m = C.cleanMark(Object.assign({ kind: 'object' }, it.mark || it), who, now); if (!m) return null;
+      items.push({ id: 'lib_' + now.replace(/[^0-9]/g, '').slice(0, 14) + '_' + items.length, name: clip(it.name, 80) || clip(m.link && m.link.item, 80) || 'Object', mark: m, by: me, at: now });
+      return { items: items.slice(-2000), at: now };
+    });
+    return r.ok ? { ok: true, items: r.value.items.filter(x => !x.archived) } : r;
+  }
+  if (a === 'queue-claim' || a === 'queue-done') {   /* the page's background runner: take the next queued plan set / report back */
+    if (!can.run) return deny('Not allowed.');
+    let got = null;
+    const r = await write(deps, C.QUEUE_KEY, prev => {
+      const list = arr(prev && prev.list).map(x => Object.assign({}, x));
+      if (a === 'queue-claim') { const n = C.nextQueued(list, now); if (!n) return null; const x = list.find(y => y.id === n.id); x.state = 'reading'; x.claimedAt = now; x.claimedBy = me; x.tries = (x.tries || 0) + 1; got = x; }
+      else { const x = list.find(y => y.id === s(body.id)); if (!x) return null; x.state = body.failed ? 'failed' : 'done'; x.doneAt = now; x.why = clip(body.why, 300); got = x; }
+      return { list: list.filter(y => y.state === 'queued' || y.state === 'reading' || Date.parse(now) - Date.parse(y.doneAt || y.at || now) < 30 * 864e5).slice(-500), at: now };
+    });
+    return { ok: true, item: r.ok ? got : null };
+  }
+  if (a === 'sandbox') return { ok: true, jobId: C.sandboxId(me), note: 'Your Test plans sandbox — never a project, never on a portal.' };
+  const jobId = C.cleanId(body.jobId), key = C.key(jobId);
+  if (!key) return { ok: false, code: 400, error: 'Which job?' };
+  if (C.isSandbox(jobId) && jobId !== C.sandboxId(me)) return deny('That test-plans sandbox belongs to someone else.');
+  if (a === 'sandbox') return { ok: true, jobId: C.sandboxId(me) };
+  if (a === 'get') {
+    const r = await autotakeoffFor(jobId, deps);
+    const acc = await deps.kvGet(C.ACC_KEY).catch(() => null);
+    return Object.assign(r, { can: can, score: (acc && acc.value && acc.value.score) || {} });
+  }
+  if (a === 'save') {
+    if (!can.run) return deny('Running the auto takeoff is for admins, estimators, PMs and the office.');
+    const inc = cleanRecord(body.record, jobId); inc.by = me; inc.at = now; let prevForArchive = null;
+    const r = await write(deps, key, prev => {
+      const out = C.keepManual(prev, inc);
+      Object.keys(out.trades).forEach(k => { const o = prev && prev.trades && prev.trades[k], n = out.trades[k]; if (o && o.approved && verified(secret, jobId, k, o) && C.matSig(o.materials) === C.matSig(n.materials)) n.approved = o.approved; else n.approved = null; });
+      KEEP.forEach(f => { if (prev && prev[f] != null) out[f] = prev[f]; });
+      out.runs = arr(prev && prev.runs).concat([{ at: now, by: me, planFiles: inc.planFiles, source: s(body.source).slice(0, 40) || 'page' }]).slice(-20);
+      out.status = { state: 'ready', at: now };
+      const t3 = C.estimate3d(out); if (out.targetEstimate && !out.targetEstimate.superseded && t3.total !== out.targetEstimate.total) out.targetEstimate.stale = { at: now, newTotal: t3.total };
+      prevForArchive = prev;
+      return out;
+    });
+    if (r.ok && prevForArchive && prevForArchive.trades && Object.keys(prevForArchive.trades).length && s(arr(prevForArchive.planFiles).join(',')) !== s(arr(r.value.planFiles).join(','))) {
+      /* a newer plan set / addendum: the old run is kept (archived), never purged */
+      await write(deps, ARCH + jobId, a0 => ({ runs: arr(a0 && a0.runs).concat([{ archivedAt: now, by: me, record: prevForArchive }]).slice(-12) })).catch(() => null);
+    }
+    return r.ok ? { ok: true, record: view(r.value, secret, jobId) } : r;
+  }
+  if (a === 'manual') {
+    if (!can.run) return deny('Changing the takeoff is for admins, estimators, PMs and the office.');
+    const trade = s(body.trade); if (TRADE_IDS.indexOf(trade) < 0) return { ok: false, code: 400, error: 'Which trade?' };
+    const inc = cleanTrade(body.tradeRecord, trade);
+    const r = await write(deps, key, prev => {
+      const out = prev && typeof prev === 'object' ? JSON.parse(JSON.stringify(prev)) : { v: 1, at: now, jobId: jobId, planFiles: [], trades: {} };
+      const old = (out.trades || {})[trade] || { items: [] };
+      inc.items.forEach(i => {   /* the server stamps who changed what — a page cannot write someone else's name */
+        if (i.method !== 'manual') return;
+        const was = arr(old.items).find(x => x.id === i.id);
+        if (!was || was.method !== 'manual' || was.qty !== i.qty || s(was.unit) !== s(i.unit)) i.manual = Object.assign({}, i.manual, { by: me, at: now });
+        else i.manual = was.manual;
+        if (i.qty != null) i.confidence = 'manual';
+      });
+      inc.approved = null; inc.editedAt = now; inc.editedBy = me;
+      out.trades = out.trades || {}; out.trades[trade] = inc;
+      return out;
+    });
+    return r.ok ? { ok: true, record: view(r.value, secret, jobId) } : r;
+  }
+  if (a === 'approve' || a === 'unapprove') {
+    if (!can.approve) return deny('A material list is approved by an Admin or an estimator.');
+    const trade = s(body.trade);
+    let why = '';
+    const r = await write(deps, key, prev => {
+      const tr = prev && prev.trades && prev.trades[trade];
+      if (!tr) { why = 'No list for that trade yet.'; return null; }
+      if (a === 'approve' && !arr(tr.materials).length) { why = 'The list is empty — nothing to approve.'; return null; }
+      if (a === 'approve' && body.sig && s(body.sig) !== C.matSig(tr.materials)) { why = 'The list changed since you opened it — look again, then approve.'; return null; }
+      const out = JSON.parse(JSON.stringify(prev));
+      if (a === 'approve') out.trades[trade].approved = { by: me, at: now, sig: sigOf(secret, jobId, trade, me, now, tr.materials), priceNeeded: arr(tr.materials).filter(m => m.unitPrice == null).length, blank: arr(tr.items).filter(i => i.qty == null).length };
+      else out.trades[trade].approved = null;
+      out.approvals = arr(prev.approvals).concat([{ trade: trade, what: a, by: me, at: now }]).slice(-100);
+      return out;
+    });
+    if (!r.ok) return why ? { ok: false, code: 409, error: why } : r;
+    return { ok: true, record: view(r.value, secret, jobId) };
+  }
+  if (a === 'model-save') {
+    if (!can.run) return deny('Saving the auto 3D model is for admins, estimators, PMs and the office.');
+    const P = body.project;
+    if (!P || typeof P !== 'object' || !Array.isArray(P.levels) || !P.levels.length) return { ok: false, code: 400, error: 'No model to save.' };
+    const text = JSON.stringify(P); if (text.length > 6e6) return { ok: false, code: 413, error: 'The model is too big to keep (' + Math.round(text.length / 1e6) + ' MB).' };
+    const k3 = C.key3d(jobId), sum = body.model3d && typeof body.model3d === 'object' ? body.model3d : {};
+    /* the same record shape as a PlanBuilder plan in the cloud (gc_pb_plans) — in its own staff-only key, so the CRM's plan
+       sync and the Estimate Builder are never touched; saving it from PlanBuilder makes it an ordinary plan of the job */
+    const w1 = await write(deps, k3, () => ({ id: s(P.id) || 'auto_' + jobId, name: clip(P.name, 120), pid: jobId, kind: 'job', auto: true, updatedAt: now, by: me, data: P }));
+    if (!w1.ok) return w1;
+    const m3 = { ref: k3, at: now, levels: P.levels.length, rooms: num(sum.rooms), openings: num(sum.openings), blankMarked: num(sum.blankMarked) || 0, flags: arr(sum.flags).slice(0, 20).map(f => clip(f, 300)) };
+    const r = await write(deps, key, prev => Object.assign({}, prev || { v: 1, at: now, jobId: jobId, planFiles: [], trades: {} }, { model3d: m3 }));
+    return r.ok ? { ok: true, model3d: m3, url: C.viewUrl(jobId, '3d') } : r;
+  }
+  if (a === 'model-get') {
+    const row = await deps.kvGet(C.key3d(jobId)).catch(() => null);
+    return row && row.value ? { ok: true, plan: row.value } : { ok: false, code: 404, error: 'No 3D model for this job yet — run ⚡ Auto takeoff on its plan set.' };
+  }
+  if (a === 'accuracy') {
+    const row = await deps.kvGet(key); if (!row) return { ok: true, accuracy: {}, missing: ['no auto takeoff for this job yet'] };
+    const pos = await deps.kvList('gc_supplier_pos'), exp = await deps.kvList('expenses');
+    const P = C.purchasesOf(jobId, pos, exp), acc = C.accuracyFor(row.value, P.lines);
+    const missing = [];
+    if (!P.lines.length) missing.push('no sent / received supplier PO or itemized receipt on this job yet');
+    if (P.amountOnly) missing.push(P.amountOnly + ' material expense' + (P.amountOnly > 1 ? 's carry' : ' carries') + ' a dollar amount only (no quantities) — not compared');
+    Object.keys(acc).forEach(k => { if (acc[k].errPct == null) missing.push((C.TRADE_NAME[k] || k) + ': ' + acc[k].why); });
+    if (P.lines.length && can.run) {
+      await write(deps, key, prev => Object.assign({}, prev, { accuracy: { at: now, trades: acc, missing: missing } }));
+      await write(deps, C.ACC_KEY, prev => { const v = prev && typeof prev === 'object' ? JSON.parse(JSON.stringify(prev)) : { jobs: {} }; v.jobs = v.jobs || {}; v.jobs[jobId] = acc; v.score = C.accuracyScore(v.jobs); v.at = now; return v; });
+    }
+    const all = await deps.kvGet(C.ACC_KEY).catch(() => null);
+    return { ok: true, accuracy: acc, missing: missing, score: (all && all.value && all.value.score) || {}, lines: P.lines.length };
+  }
+
+  if (a === 'status') {   /* "Reading plans…" while a run is on (the page or the background reader sets it) */
+    if (!can.run) return deny('Running the auto takeoff is for admins, estimators, PMs and the office.');
+    const st = ['reading', 'ready', 'failed', 'queued'].indexOf(s(body.state)) > -1 ? s(body.state) : 'reading';
+    const r = await write(deps, key, prev => Object.assign({}, prev || { v: 1, at: now, jobId: jobId, planFiles: [], trades: {} }, { status: { state: st, at: now, by: me, why: clip(body.why, 300) } }));
+    return r.ok ? { ok: true, status: r.value.status } : r;
+  }
+  if (a === 'estimate3d') {   /* the 🧊 3D estimate: priced material lines (pricing.js order only), "price needed" never filled in */
+    const row = await deps.kvGet(key); if (!row || !row.value) return { ok: false, code: 404, error: 'No auto takeoff for this job yet.' };
+    return { ok: true, estimate: C.estimate3d(row.value), target: row.value.targetEstimate || null, approved: C.targetOk(row.value.targetEstimate), can: can };
+  }
+  if (a === 'target-approve') {   /* "Approve as tentative target" — Admin / estimator; the number = the priced lines only */
+    if (!can.approve) return deny('The tentative estimate target is approved by an Admin or an estimator.');
+    let why = '';
+    const r = await write(deps, key, prev => {
+      if (!prev || !prev.trades) { why = 'No auto takeoff for this job yet.'; return null; }
+      const e = C.estimate3d(prev);
+      if (!(e.total > 0)) { why = 'Nothing is priced yet — every line is "price needed". Add prices (Rate Book / Products / catalog), then approve.'; return null; }
+      if (body.total != null && Math.abs(num(body.total) - e.total) > 0.005) { why = 'The 3D estimate changed since you opened it — look again, then approve.'; return null; }
+      const out = JSON.parse(JSON.stringify(prev));
+      if (out.targetEstimate && !out.targetEstimate.superseded) out.targetLog = arr(out.targetLog).concat([Object.assign({ replacedAt: now }, out.targetEstimate)]).slice(-30);
+      out.targetEstimate = { total: e.total, approvedBy: me, at: now, source: '3d', priced: e.priced, priceNeeded: e.priceNeeded };
+      return out;
+    });
+    if (!r.ok) return why ? { ok: false, code: 409, error: why } : r;
+    return { ok: true, targetEstimate: r.value.targetEstimate };
+  }
+  if (a === 'target-withdraw' || a === 'target-supersede') {   /* withdraw (Admin / estimator) · superseded when the real estimate is adopted */
+    if (!can.approve && a === 'target-withdraw') return deny('The tentative estimate target is changed by an Admin or an estimator.');
+    if (!can.run) return deny('Not allowed.');
+    const r = await write(deps, key, prev => {
+      if (!prev || !prev.targetEstimate || prev.targetEstimate.superseded) return null;
+      const out = JSON.parse(JSON.stringify(prev));
+      out.targetEstimate.superseded = { by: me, at: now, why: a === 'target-withdraw' ? 'withdrawn' : clip(body.why, 200) || 'the real estimate was adopted' };
+      out.targetLog = arr(out.targetLog).concat([Object.assign({}, out.targetEstimate)]).slice(-30);
+      return out;
+    });
+    return r.ok ? { ok: true, targetEstimate: r.value.targetEstimate } : { ok: true, targetEstimate: null, note: 'no active target' };
+  }
+  if (a === 'share-suppliers' || a === 'unshare-suppliers') {   /* per trade; only an APPROVED list; staff who may approve */
+    if (!can.approve) return deny('Sharing a takeoff with suppliers is for an Admin or an estimator.');
+    const trade = s(body.trade); let why = '';
+    const r = await write(deps, key, prev => {
+      const tr = prev && prev.trades && prev.trades[trade];
+      if (!tr) { why = 'No list for that trade.'; return null; }
+      if (a === 'share-suppliers' && !verified(secret, jobId, trade, tr)) { why = 'Approve the list first — only an approved list can be shared with suppliers.'; return null; }
+      const out = JSON.parse(JSON.stringify(prev)); const sh = out.supplierShare = out.supplierShare || { trades: {} }; sh.trades = sh.trades || {};
+      if (a === 'share-suppliers') sh.trades[trade] = { by: me, at: now, sig: C.matSig(tr.materials) };
+      else if (sh.trades[trade]) sh.trades[trade].revoked = { by: me, at: now };
+      out.shareLog = arr(out.shareLog).concat([{ to: 'suppliers', trade: trade, what: a, by: me, at: now }]).slice(-200);
+      return out;
+    });
+    if (!r.ok) return why ? { ok: false, code: 409, error: why } : r;
+    return { ok: true, supplierShare: r.value.supplierShare };
+  }
+  if (a === 'share-subs3d') {   /* "Show 3D model to subs": off (default) · selected · all; revoke = archive (kept in the log) */
+    if (!can.approve) return deny('Showing the 3D model to subs is for an Admin or an estimator.');
+    const mode = ['off', 'selected', 'all'].indexOf(s(body.mode)) > -1 ? s(body.mode) : 'off';
+    const r = await write(deps, key, prev => {
+      const out = JSON.parse(JSON.stringify(prev || { v: 1, at: now, jobId: jobId, planFiles: [], trades: {} }));
+      const sh = C.subShareOf(out); sh.subs = arr(sh.subs); sh.log = arr(sh.log);
+      sh.mode = mode;
+      arr(body.add).slice(0, 50).forEach(x => { const id = clip(x && x.id, 80), em = clip(x && x.email, 160).toLowerCase(); if (!id && !em) return; if (sh.subs.some(y => !y.revoked && ((id && y.id === id) || (em && y.email === em)))) return; sh.subs.push({ id: id, email: em, name: clip(x && x.name, 120), by: me, at: now }); sh.log.push({ what: 'grant', id: id, email: em, by: me, at: now }); });
+      arr(body.revoke).slice(0, 50).forEach(x => { const id = clip(x && x.id, 80), em = clip(x && x.email, 160).toLowerCase(); sh.subs.forEach(y => { if (!y.revoked && ((id && y.id === id) || (em && y.email === em))) { y.revoked = { by: me, at: now }; sh.log.push({ what: 'revoke', id: y.id, email: y.email, by: me, at: now }); } }); });
+      sh.log.push({ what: 'mode', mode: mode, by: me, at: now }); sh.log = sh.log.slice(-300);
+      out.subShare = sh; return out;
+    });
+    return r.ok ? { ok: true, subShare: r.value.subShare } : r;
+  }
+  if (a === 'marks-list') {
+    const row = await deps.kvGet(C.keyMarks(jobId)).catch(() => null), all = arr(row && row.value && row.value.marks);
+    return { ok: true, marks: body.archived ? all : all.filter(m => !m.archived) };
+  }
+  if (a === 'marks-save' || a === 'marks-archive') {   /* one mark or several; archive on delete, never purge */
+    if (!can.run) return deny('Markups are for admins, estimators, PMs and the office.');
+    const inc = (Array.isArray(body.marks) ? body.marks : [body.mark]).slice(0, 200).map(m => C.cleanMark(m, who, now)).filter(Boolean);
+    const ids = new Set(arr(body.ids).map(x => s(x)));
+    const r = await write(deps, C.keyMarks(jobId), prev => {
+      const list = arr(prev && prev.marks).map(m => Object.assign({}, m));
+      if (a === 'marks-archive') list.forEach(m => { if (ids.has(m.id) && !m.archived) m.archived = { by: me, at: now }; });
+      else inc.forEach(m => { const i = list.findIndex(x => x.id === m.id); if (i > -1) { if (list[i].archived && !body.restore) return; m.by = list[i].by; m.at = list[i].at; m.editedBy = me; m.editedAt = now; if (body.restore) delete m.archived; list[i] = m; } else { m.by = me; m.at = now; list.push(m); } });
+      return { marks: list.slice(-5000), at: now };
+    });
+    if (!r.ok) return r;
+    /* drawn objects with trade + item + qty → the takeoff, method 'manual' (manual wins) */
+    const man = C.marksToManual(r.value.marks);
+    const w = await write(deps, key, prev => {
+      const out = JSON.parse(JSON.stringify(prev || { v: 1, at: now, jobId: jobId, planFiles: [], trades: {} })); out.trades = out.trades || {};
+      let changed = false;
+      Object.keys(out.trades).concat(Object.keys(man)).forEach(t => {
+        if (TRADE_IDS.indexOf(t) < 0) return;
+        const tr = out.trades[t] = out.trades[t] || { items: [], materials: [], laborHours: null, total: null, approved: null, flags: [] };
+        const keep = arr(tr.items).filter(i => !/^mk_/.test(s(i.id))), add = arr(man[t]).map(i => Object.assign({ trade: t }, i));
+        const before = JSON.stringify(arr(tr.items).filter(i => /^mk_/.test(s(i.id))).map(i => [i.id, i.qty, i.unit, i.item]));
+        const after = JSON.stringify(add.map(i => [i.id, i.qty, i.unit, i.item]));
+        if (before !== after) { tr.items = keep.concat(add); tr.approved = null; changed = true; tr.flags = arr(tr.flags).filter(f => f.kind !== 'marks').concat(add.length ? [{ kind: 'marks', text: add.length + ' item' + (add.length > 1 ? 's' : '') + ' drawn in 3D (manual) — re-check the material list, then approve again.' }] : []); }
+      });
+      return changed ? out : null;
+    });
+    return { ok: true, marks: r.value.marks.filter(m => !m.archived), takeoffChanged: !!(w && w.ok) };
+  }
+  return { ok: false, code: 400, error: 'Unknown action' };
+}
+
+
+/* ── plans arrived for a job / lead (any route: 📐 plan-set upload, zip import, e-mail pickup, bid-site plans / addendum, a job
+   posted to the bid site) → queue the automatic run IF the owner's rule says so: a PRIME bid or Priority 8–10 (C.autoRunWanted).
+   Everything else is left for "⚡ Auto takeoff" by hand. Prime first in the queue. Never throws into the caller (fire and forget). ── */
+function roleFnServer(){
+  let BR = null; try { BR = require('./bid-role.js'); } catch (e) { BR = null; }
+  return function(l){
+    const st = s(l && l.bidRole).toLowerCase();
+    let c = {}; try { c = BR && typeof BR.roleOf === 'function' ? (BR.roleOf(l) || {}) : {}; } catch (e) { c = {}; }
+    if (!l.bidRoleManual && (st === 'prime' || st === 'sub')) return /not a bid/.test(s(c.why)) ? '' : st;
+    return s(c.role);
+  };
+}
+async function leadOf(deps, id){
+  const want = s(id); if (!want) return null;
+  for (const k of ['leads', 'projects']) { const L = await deps.kvList(k).catch(() => []); const hit = arr(L).find(x => x && s(x.id) === want); if (hit) return hit; }
+  return null;
+}
+async function onPlansArrived(deps, o, opts){
+  try {
+    deps = deps || realDeps(); o = o || {}; opts = opts || {};
+    const jobId = C.cleanId(o.jobId); if (!jobId) return { ok: false, why: 'no job' };
+    const lead = o.lead || await leadOf(deps, jobId);
+    const want = C.autoRunWanted(lead, opts.roleFn || roleFnServer());
+    if (o.forcePrime) { want.run = true; want.first = true; want.rank = 0; want.why = 'prime bid posted on the bid site'; }
+    if (!want.run) return { ok: true, queued: false, why: want.why };
+    const files = arr(o.planFiles).map(s).filter(Boolean);
+    let row = null;
+    const r = await write(deps, C.QUEUE_KEY, prev => { const q = C.enqueue(prev && prev.list, { jobId, planFiles: files, reason: want.why, source: s(o.source), rank: want.rank, first: !!want.first, at: deps.now(), by: s(o.by) }); row = q.row; return q.added ? { list: q.list, at: deps.now() } : null; });
+    if (r.ok) await write(deps, C.key(jobId), prev => Object.assign({}, prev || { v: 1, at: deps.now(), jobId, planFiles: [], trades: {} }, { status: { state: 'queued', at: deps.now(), why: want.why + ' · plans from ' + (s(o.source) || 'upload') } })).catch(() => null);
+    return { ok: true, queued: !!r.ok, row: row, why: want.why };
+  } catch (e) { return { ok: false, why: 'queue error' }; }
+}
+/* the bid site: a job posted with plans, or plans / an addendum added to a posted job. A PRIME bid is forced to the front;
+   a sub bid is not forced by this hook (it still runs if its lead is Priority 8+). */
+async function onBidJob(deps, job, op, opts){
+  try {
+    if (!job || typeof job !== 'object') return { ok: false, why: 'no job' };
+    const crm = s(job.crmLeadId) || s(job.crmProjectId); if (!crm) return { ok: true, queued: false, why: 'not linked to a CRM lead / job' };
+    const plans = arr(job.files).filter(f => f && !f.deleted && (/plan|drawing|addend/i.test(s(f.kind || f.type || f.cat || f.category)) || /\.pdf$/i.test(s(f.name)))).map(f => s(f.id || f.path || f.name));
+    const links = arr(job.plansLinks).map(l => s(l && (l.id || l.url)));
+    if (!plans.length && !links.length) return { ok: true, queued: false, why: 'no plans on the bid job yet' };
+    deps = deps || realDeps(); opts = opts || {};
+    const lead = await leadOf(deps, crm);
+    const roleFn = opts.roleFn || roleFnServer();
+    const prime = (lead && C.autoRunWanted(lead, roleFn).first) || /^prime$/i.test(s(job.bidRole || job.primeSub));
+    return await onPlansArrived(deps, { jobId: crm, lead, planFiles: plans.concat(links), source: 'bid-site ' + s(op), forcePrime: !!prime }, { roleFn });
+  } catch (e) { return { ok: false, why: 'hook error' }; }
+}
+
+/* ── the bid portal's readers (subportal.js) — every answer built from an explicit allow-list (autotakeoff-core.js) ── */
+/* a SUPPLIER: approved + shared trades only, quantities / items / units / sheet refs, the notice, and the "I'll verify" tick */
+async function supplierTakeoff(deps, who, crmJobId, ack){
+  deps = deps || realDeps();
+  if (!who || !who.isSupplier || who.isAdmin || !who.approved) return { ok: false, code: 403, error: 'Takeoffs are shared with approved supplier accounts only.' };
+  const jobId = C.cleanId(crmJobId); if (!jobId) return { ok: false, code: 404, error: 'Not shared.' };
+  const row = await deps.kvGet(C.key(jobId)).catch(() => null), rec = row && row.value;
+  const secret = deps.secret();
+  if (!rec || !rec.supplierShare) return { ok: false, code: 404, error: 'No takeoff has been shared for this job.' };
+  /* only lists whose approval still verifies and whose shared signature equals the list now */
+  const live = { trades: {} };
+  Object.keys(rec.supplierShare.trades || {}).forEach(t => { const x = rec.supplierShare.trades[t], tr = rec.trades && rec.trades[t]; if (x && !x.revoked && tr && verified(secret, jobId, t, tr) && x.sig === C.matSig(tr.materials)) live.trades[t] = { at: x.at }; });
+  const v = C.supplierView(rec, live);
+  if (!v.trades.length) return { ok: false, code: 404, error: 'No takeoff has been shared for this job.' };
+  const out = { ok: true, notice: v.notice, ack: v.ack, ackRequired: true, trades: v.trades.map(t => ({ trade: t.trade, name: t.name, items: t.items, materials: t.materials })) };
+  out.download = ack === true ? { allowed: true } : { allowed: false, why: 'Tick "' + v.ack + '" first.' };
+  return out;
+}
+/* a SUB: the view-only 3D model, only when GrayCo turned it on for this sub (or all subs bidding) and the sub is invited / bidding */
+async function subModel(deps, who, crmJobId, invitedOrBidding){
+  deps = deps || realDeps();
+  if (!who || !who.isSub || who.isSupplier || who.isAdmin || !who.approved) return { ok: false, code: 403, error: 'Not shared with you.' };
+  const jobId = C.cleanId(crmJobId); if (!jobId) return { ok: false, code: 403, error: 'Not shared with you.' };
+  const row = await deps.kvGet(C.key(jobId)).catch(() => null), rec = row && row.value;
+  const sub = { id: s(who.profile && who.profile.id), email: s(who.email || (who.profile && who.profile.email)) };
+  if (!rec || !C.subMay(rec, sub, !!invitedOrBidding)) return { ok: false, code: 403, error: 'Not shared with you.' };
+  const m = await deps.kvGet(C.key3d(jobId)).catch(() => null), plan = m && m.value;
+  if (!plan || !plan.data) return { ok: false, code: 404, error: 'No 3D model for this job yet.' };
+  const mk = await deps.kvGet(C.keyMarks(jobId)).catch(() => null);
+  const v = C.subModelView(plan.data, plan.data.autoDetails || null, mk && mk.value && mk.value.marks);
+  return { ok: true, note: v.note, viewOnly: true, project: v.project, details: v.details, marks: v.marks };
+}
+
+module.exports = { onPlansArrived, onBidJob, supplierTakeoff, subModel, leadOf, autotakeoffFor, model3dFor, act, realDeps, view, verified, sigOf, cleanRecord, cleanTrade, cleanRules, KEY: C.key, stripInternal: C.stripInternal, isInternalKey: C.isInternalKey };

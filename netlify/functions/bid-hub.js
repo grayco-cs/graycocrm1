@@ -1784,6 +1784,9 @@ async function bhHandler(event){
     else if (b.op === 'resort') r = await resort(who, b);   /* patch PLANREQ-I */   /* patch PLANREQ-E: ⏸ Close bidding / ▶ Reopen */
     else if (b.op === 'duplicate') r = await duplicate(who, b);   /* patch PLANREQ-E: 📋 Duplicate */
     else return J(400, { error: 'Unknown action.' }, C);
+    if (!r.code && /^(postjob|plans|addendum|post)$/.test(s(b.op))) {   /* patch AUTOTAKEOFF: plans on a posted bid job → the automatic takeoff (prime bids first) */
+      try { const jb = await jobRow(s(b.jobId) || s(r.jobId) || s(r.id) || s(r.job && r.job.id)); if (jb) await require('./_lib/autotakeoff.js').onBidJob(null, jb, b.op); } catch (e) { /* never blocks the bid site */ }
+    }
     return r.code ? J(r.code, Object.assign({ error: r.error }, r.subBlocked ? { subBlocked: r.subBlocked } : {}, r.duplicate ? { duplicate: true, existingId: r.existingId, existingTitle: r.existingTitle } : {}, r.already ? { already: true } : {}, r.prio10 ? { prio10: r.prio10 } : {}), C) : J(200, r, C);   /* patch BSFILL: + the job it duplicates · patch BSPMAPPR: + already decided */
   } catch (e) {
     try { event.__gcSrvErr = e; } catch (x) {}   /* patch ERRDIGEST: for the wrapper's log only */

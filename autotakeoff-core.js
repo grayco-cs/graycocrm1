@@ -1,0 +1,234 @@
+/* patch AUTOTAKEOFF — the rules the CRM page, the server (netlify/functions/_lib/autotakeoff.js) and the tests share:
+   the record's key, what is internal (never sent to the bid site, a sub or a customer), who may run / approve, the
+   "manual wins" merge, and the accuracy score (material list vs. what was bought).
+   window.GCAutoTakeoffCore on the page · module.exports on the server. No DOM, no network. */
+(function(root, f){ var M = f(); if (typeof module === 'object' && module.exports) module.exports = M; else root.GCAutoTakeoffCore = M; })(typeof self !== 'undefined' ? self : this, function(){
+'use strict';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function r1(v){ return Math.round(v * 10) / 10; }
+
+/* ── the record ── */
+var PREFIX = 'gc_autotakeoff_';
+var ACC_KEY = 'gc_autotakeoff_accuracy';     /* per trade, every job: the panel's "drywall within 4 %" */
+var RULES_KEY = 'gc_assembly_rules';         /* the company's assembly rules (what the calculators don't keep) */
+function cleanId(id){ return s(id).replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 80); }
+function key(jobId){ var j = cleanId(jobId); return j ? PREFIX + j : ''; }
+/* internal-only keys and fields: the portals never read the keys, and strip the fields from anything they send */
+var MODEL_PREFIX = 'gc_autotakeoff3d_';     /* the 3D model PlanBuilder built from the same plan set (a PlanBuilder project) */
+function key3d(jobId){ var j = cleanId(jobId); return j ? MODEL_PREFIX + j : ''; }
+var MARKS_PREFIX = 'gc_model_marks_', LIBRARY_KEY = 'gc_model_library', QUEUE_KEY = 'gc_autotakeoff_queue';
+function keyMarks(jobId){ var j = cleanId(jobId); return j ? MARKS_PREFIX + j : ''; }
+function isInternalKey(k){ k = s(k).replace(/__(chunk[0-9]+|manifest)$/, ''); return k.indexOf('gc_autotakeoff') === 0 || k.indexOf(MARKS_PREFIX) === 0 || k === LIBRARY_KEY || k === RULES_KEY; }
+/* PlanBuilder's page entry for the job's auto 3D model (the bid review's "🧊 View 3D") */
+function viewUrl(jobId, view){ var j = cleanId(jobId); return j ? '/planbuilder/?autotakeoff=' + encodeURIComponent(j) + '&view=' + (view || '3d') : ''; }
+var FIELDS = ['autotakeoff', 'autoTakeoff', '_autotakeoff', 'materialList', 'internalMaterials', 'takeoffMaterials'];
+function stripInternal(v, depth){
+  depth = depth || 0; if (depth > 8 || v == null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map(function(x){ return stripInternal(x, depth + 1); });
+  var o = {}; Object.keys(v).forEach(function(k){ if (FIELDS.indexOf(k) > -1) return; o[k] = stripInternal(v[k], depth + 1); }); return o;
+}
+
+/* ── who (roles, never names) ── */
+function roleText(who){ return low(who && who.role) + ' ' + low(who && who.profile); }
+function isMarketing(who){ return !!who && (who.marketing === true || /^marketing/.test(low(who.role)) || low(who.profile) === 'marketing'); }
+function staffOk(who){ return !!who && who.ok !== false && who.active !== false && !isMarketing(who); }
+function isEstimator(who){ return /estimat/.test(roleText(who)) || who && who.estimator === true; }
+function isAdmin(who){ return !!who && (who.admin === true || /^(admin|administrator|owner)(\b|$)/.test(low(who.role))); }
+/* sees the auto takeoff + internal material lists: GrayCo staff with estimate work (never a sub, a customer, marketing) */
+function canRead(who){ return staffOk(who) && (isAdmin(who) || isEstimator(who) || who.office === true || /office|manager|\bpm\b|project|estimat|sales|superintend/.test(roleText(who))); }
+function canRun(who){ return canRead(who); }
+/* approves a material list for the estimate: Admin or estimator only */
+function canApprove(who){ return staffOk(who) && (isAdmin(who) || isEstimator(who)); }
+function canEditRules(who){ return canApprove(who); }
+
+/* ── a list's numbers (approval is for these exact numbers) ── */
+function matSig(L){ return JSON.stringify(arr(L).map(function(m){ return [s(m.item), m.qty, s(m.unit), m.unitPrice == null ? null : +m.unitPrice]; })); }
+
+/* ── manual wins: a save never loses a person's edit ── */
+function keepManual(stored, incoming){
+  var out = JSON.parse(JSON.stringify(incoming || {})); out.trades = out.trades || {};
+  Object.keys((stored && stored.trades) || {}).forEach(function(k){
+    var old = stored.trades[k] || {}, man = arr(old.items).filter(function(i){ return i && i.method === 'manual'; });
+    if (!man.length) return;
+    var tr = out.trades[k] = out.trades[k] || { items: [], materials: [], laborHours: null, total: null, approved: null, flags: [] };
+    tr.items = arr(tr.items);
+    man.forEach(function(m){
+      var i = tr.items.findIndex(function(x){ return x && (x.id === m.id || (x.item === m.item && x.unit === m.unit)); });
+      var cur = i > -1 ? tr.items[i] : null;
+      if (cur && cur.method === 'manual' && cur.manual && m.manual && s(cur.manual.at) > s(m.manual.at)) return;   /* a newer edit wins */
+      if (i > -1) tr.items[i] = m; else tr.items.push(m);
+    });
+  });
+  return out;
+}
+
+/* ── accuracy: listed vs. bought ── */
+var TRADE_WORDS = [['drywall', /drywall|sheetrock|gyp|joint compound|\bmud\b|drywall tape|corner bead/i], ['framing', /\bstuds?\b|track|plate|2\s*x\s*[46]|lumber|framing/i], ['insulation', /insulat|batt/i],
+  ['paint', /paint|primer|eggshell|semi.?gloss/i], ['flooring', /\blvp\b|\blvt\b|carpet|floor|porcelain|ceramic tile|\bvct\b/i], ['trim', /base(board)?\b|casing|\btrim\b|mould|\bcove\b/i], ['doors', /\bdoors?\b/i], ['windows', /window/i],
+  ['ceilings', /ceiling tile|\bact\b|ceiling grid|main tee|cross tee|wall angle/i], ['concrete', /concrete|ready.?mix|rebar/i]];
+var TRADE_NAME = { framing: 'Framing', drywall: 'Drywall', insulation: 'Insulation', paint: 'Paint', flooring: 'Flooring', trim: 'Base & trim', doors: 'Doors', windows: 'Windows', ceilings: 'ACT ceilings', concrete: 'Concrete' };
+function tradeOfLine(desc){ var d = s(desc); for (var i = 0; i < TRADE_WORDS.length; i++) if (TRADE_WORDS[i][1].test(d)) return TRADE_WORDS[i][0]; return null; }
+function unit(u){ var x = low(u).replace(/^per\s+/, '').replace(/\.$/, ''); var M = { sf: 'SF', 'sq ft': 'SF', sqft: 'SF', lf: 'LF', ft: 'LF', 'lin ft': 'LF', sheet: 'SHEET', sheets: 'SHEET', sht: 'SHEET', sh: 'SHEET', gal: 'GAL', gallon: 'GAL', gallons: 'GAL', ea: 'EA', each: 'EA', pc: 'EA', pcs: 'EA', piece: 'EA', pieces: 'EA', box: 'BOX', boxes: 'BOX', roll: 'ROLL', rolls: 'ROLL', bag: 'BAG', bags: 'BAG', sy: 'SY', cy: 'CY', yd: 'CY' }; return M[x] || x.toUpperCase(); }
+/* the job's purchases from what the CRM keeps: supplier POs (gc_supplier_pos: sent / received, not drafts or cancelled) and
+   receipts / expenses that carry line items [{desc, qty, unit}] (amount-only expenses have no quantities: listed as missing) */
+function purchasesOf(jobId, pos, receipts){
+  var j = s(jobId), out = [], noQty = 0;
+  arr(pos).forEach(function(po){ if (!po || s(po.pid) !== j || /^(draft|cancel)/i.test(s(po.status))) return; arr(po.items).forEach(function(it){ if (+it.qty > 0) out.push({ desc: s(it.desc), qty: +it.qty, unit: s(it.unit), cost: it.cost, source: 'PO ' + s(po.poNo || po.id) }); }); });
+  arr(receipts).forEach(function(r){ if (!r || (s(r.pid) !== j && s(r.jobId) !== j)) return; var L = arr(r.items || r.lines); if (!L.length) { if (/material/i.test(s(r.category) + ' ' + s(r.type))) noQty++; return; } L.forEach(function(it){ if (+it.qty > 0) out.push({ desc: s(it.desc || it.name), qty: +it.qty, unit: s(it.unit), cost: it.cost, source: 'receipt ' + s(r.id) }); }); });
+  return { lines: out, amountOnly: noQty };
+}
+function accuracyFor(record, purchases){
+  var out = {};
+  Object.keys((record && record.trades) || {}).forEach(function(k){
+    var mats = arr(record.trades[k].materials); if (!mats.length) return;
+    var lines = arr(purchases).filter(function(p){ return tradeOfLine(p.desc) === k && +p.qty > 0; });
+    if (!lines.length) { out[k] = { errPct: null, why: 'no purchase lines for this trade yet' }; return; }
+    var byUnit = {}; lines.forEach(function(l){ var u = unit(l.unit); byUnit[u] = (byUnit[u] || 0) + +l.qty; });
+    var best = null;
+    mats.forEach(function(m){ var u = unit(m.unit); if (byUnit[u] == null) return; var listed = mats.filter(function(x){ return unit(x.unit) === u; }).reduce(function(a, x){ return a + (+x.qty || 0); }, 0); if (!best || byUnit[u] > best.bought) best = { unit: u, listed: listed, bought: byUnit[u] }; });
+    if (!best || !(best.listed > 0)) { out[k] = { errPct: null, why: 'bought in units the list does not use (' + Object.keys(byUnit).join(', ') + ')' }; return; }
+    var err = Math.abs(best.bought - best.listed) / best.listed * 100;
+    out[k] = { listed: r1(best.listed), bought: r1(best.bought), unit: best.unit, errPct: r1(err), within: Math.ceil(err - 1e-9), basis: 'purchase lines matched by trade words and unit', lines: lines.length };
+  });
+  return out;
+}
+/* per job → per trade { jobs, meanErrPct, within, say } */
+function accuracyScore(byJob){
+  var by = {};
+  Object.keys(byJob || {}).forEach(function(j){ var a = byJob[j] || {}; Object.keys(a).forEach(function(k){ var v = a[k]; if (v && v.errPct != null) (by[k] = by[k] || []).push(v.errPct); }); });
+  var out = {};
+  Object.keys(by).forEach(function(k){ var L = by[k], mean = L.reduce(function(a, b){ return a + b; }, 0) / L.length; out[k] = { jobs: L.length, meanErrPct: r1(mean), within: Math.ceil(mean - 1e-9), say: (TRADE_NAME[k] || k) + ' within ' + Math.ceil(mean - 1e-9) + '%' }; });
+  return out;
+}
+
+/* ── who gets the AUTOMATIC run (owner rule): a PRIME bid, or a lead / job at Priority 8, 9 or 10. Everything else: by hand only.
+   roleFn(lead) → 'prime' | 'sub' | '' (window._gcPrimeSub.of on the page; bid-role.js + the stored bidRole on the server). ── */
+function priorityOf(l){ var p = Math.round(+(l && l.priority)); return p >= 1 && p <= 10 ? p : 0; }
+function autoRunWanted(lead, roleFn){
+  if (!lead || typeof lead !== 'object') return { run: false, why: 'no lead / job record' };
+  if (lead.deleted || lead._deleted) return { run: false, why: 'deleted' };
+  var role = ''; try { role = s(roleFn ? roleFn(lead) : lead.bidRole); } catch (e) { role = s(lead.bidRole); }
+  if (low(role) === 'prime') return { run: true, why: 'prime bid', first: true, rank: 0 };
+  var p = priorityOf(lead); if (p >= 8) return { run: true, why: 'Priority ' + p, rank: 11 - p };
+  return { run: false, why: (role ? low(role) + ' bid' : 'not a prime bid') + (p ? ', Priority ' + p : ', no priority') + ' — run it by hand (⚡ Auto takeoff)' };
+}
+/* the queue: one row per job; a newer plan set re-queues it (the old run is archived when the new one saves). Prime first, then by priority. */
+function enqueue(list, row){
+  list = arr(list).slice(); var j = cleanId(row && row.jobId); if (!j) return { list: list, row: null, added: false };
+  var sig = arr(row.planFiles).map(s).sort().join(','), old = list.find(function(x){ return x.jobId === j && x.state !== 'done' && x.state !== 'failed'; });
+  if (old && old.sig === sig && old.state !== 'failed') return { list: list, row: old, added: false };
+  var r = { id: 'atq_' + j + '_' + (row.at || '').replace(/[^0-9]/g, '').slice(0, 14), jobId: j, sig: sig, planFiles: arr(row.planFiles).map(s).filter(Boolean).slice(0, 50), reason: s(row.reason).slice(0, 120), source: s(row.source).slice(0, 40),
+    rank: +row.rank || 0, first: !!row.first, at: s(row.at), by: s(row.by) || 'system', state: 'queued', tries: 0 };
+  if (old) { old.state = 'replaced'; old.replacedAt = r.at; }
+  list.push(r);
+  return { list: list, row: r, added: true };
+}
+function nextQueued(list, now, staleMs){
+  var t = +new Date(now || Date.now()), st = staleMs || 20 * 60e3;
+  return arr(list).filter(function(x){ return x.state === 'queued' || (x.state === 'reading' && t - +new Date(x.claimedAt || 0) > st && (x.tries || 0) < 3); })
+    .sort(function(a, b){ return (b.first - a.first) || (a.rank - b.rank) || s(a.at).localeCompare(s(b.at)); })[0] || null;
+}
+
+/* ── 🧊 3D estimate → the job's TENTATIVE ESTIMATE TARGET. Prices only from the takeoff's material lines (the pricing.js order:
+   typed → Rate Book → Products → catalog → price list); a line with no price stays "price needed" and is NOT in the total. ── */
+function estimate3d(record){
+  var lines = [], total = 0, priced = 0, needed = 0;
+  Object.keys((record && record.trades) || {}).forEach(function(t){
+    arr(record.trades[t].materials).forEach(function(m){
+      var up = m.unitPrice == null || m.unitPrice === '' || !isFinite(+m.unitPrice) ? null : +m.unitPrice, q = +m.qty;
+      var amt = up == null || !isFinite(q) ? null : Math.round(up * q * 100) / 100;
+      lines.push({ trade: t, item: s(m.item), qty: m.qty, unit: s(m.unit), unitPrice: up, priceSource: up == null ? null : s(m.priceSource), amount: amt, need: amt == null ? 'price needed' : '' });
+      if (amt == null) needed++; else { priced++; total += amt; }
+    });
+  });
+  return { lines: lines, total: priced ? Math.round(total * 100) / 100 : null, priced: priced, priceNeeded: needed, labor: null };
+}
+/* approved (a number anyone may use) only with approvedBy, a total > 0 and not superseded — phase 1 reads it the same way */
+function targetOk(t){ return !!(t && typeof t === 'object' && s(t.approvedBy) && +t.total > 0 && !t.superseded); }
+
+/* ── supplier sharing (owner rule): an APPROVED list, per job / trade, only after staff click "Share with suppliers". Built from an
+   explicit allow-list: items / qty / unit / sheet ref only — never a price, total, labor, rate book or the 3D estimate. ── */
+var SUPPLIER_NOTICE = 'For reference only — please do your own takeoff from the plans to confirm quantities. GrayCo is not responsible for quantities on this list.';
+var SUPPLIER_ACK = "I'll verify with my own takeoff";
+function num(v){ return v == null || v === '' || !isFinite(+v) ? null : +v; }
+function supplierView(record, share){
+  var out = { notice: SUPPLIER_NOTICE, ack: SUPPLIER_ACK, ackRequired: true, trades: [] };
+  var sh = (share && share.trades) || {};
+  Object.keys((record && record.trades) || {}).forEach(function(t){
+    var tr = record.trades[t], x = sh[t];
+    if (!x || x.revoked || !tr || !tr.approved || !s(tr.approved.by)) return;
+    out.trades.push({ trade: t, name: TRADE_NAME[t] || t,
+      items: arr(tr.items).filter(function(i){ return num(i.qty) != null; }).map(function(i){ return { item: s(i.item).slice(0, 160), qty: num(i.qty), unit: s(i.unit).slice(0, 12), ref: s(i.ref).slice(0, 80) }; }),
+      materials: arr(tr.materials).map(function(m){ return { item: s(m.item).slice(0, 160), qty: num(m.qty), unit: s(m.unit).slice(0, 12) }; }) });
+  });
+  return out;
+}
+
+/* ── "Show 3D model to subs" (default OFF): off | selected (named subs) | all (every sub invited / bidding this job). Revoke = archive. ── */
+function subShareOf(rec){ var x = rec && rec.subShare; return x && typeof x === 'object' ? x : { mode: 'off', subs: [], log: [] }; }
+function subMay(rec, sub, invitedOrBidding){
+  var sh = subShareOf(rec), id = s(sub && (sub.id || sub.subId)), em = low(sub && sub.email);
+  if (!sub || sub.isCustomer || sub.customer) return false;
+  if (!invitedOrBidding) return false;
+  if (sh.mode === 'all') return true;
+  if (sh.mode !== 'selected') return false;
+  return arr(sh.subs).some(function(x){ return !x.revoked && ((id && s(x.id) === id) || (em && low(x.email) === em)); });
+}
+var SUB_NOTE = 'Model for reference — bid from the plans and specs.';
+function pt(p){ return p && typeof p === 'object' ? { x: num(p.x), y: num(p.y) } : null; }
+/* the sub's view-only model: geometry + layers + detail pins, from an allow-list (nothing is copied whole from the internal project) */
+function subModelView(project, details, marks){
+  var P = project && typeof project === 'object' ? project : {};
+  var levels = arr(P.levels).slice(0, 60).map(function(L){ return { id: s(L.id), name: s(L.name).slice(0, 60), elevation: num(L.elevation) || 0, height: num(L.height) || 9,
+    walls: arr(L.walls).slice(0, 5000).map(function(w){ return { id: s(w.id), a: pt(w.a), b: pt(w.b), thickness: num(w.thickness), exterior: !!w.exterior }; }),
+    openings: arr(L.openings).slice(0, 5000).map(function(o){ return { id: s(o.id), wallId: s(o.wallId), t: num(o.t), width: num(o.width), height: num(o.height), sill: num(o.sill), type: o.type === 'window' ? 'window' : 'door', cased: !!o.cased }; }),
+    rooms: arr(L.rooms).slice(0, 5000).map(function(r){ return { id: s(r.id), name: s(r.name).slice(0, 60), height: num(r.height), points: arr(r.points).slice(0, 400).map(pt) }; }) }; });
+  var roofs = arr(P.roofs).slice(0, 40).map(function(r){ return { levelId: s(r.levelId), style: s(r.style).slice(0, 20), x: num(r.x), y: num(r.y), w: num(r.w), d: num(r.d), pitch: num(r.pitch), overhang: num(r.overhang), ridge: s(r.ridge).slice(0, 4) }; });
+  var PL = {}; Object.keys((P.planLayers && typeof P.planLayers === 'object') ? P.planLayers : {}).forEach(function(d){
+    if (!/^(S|M|P|E|FP|C|L)$/.test(d)) return; var src = P.planLayers[d]; if (!src || !Array.isArray(src.items)) return;
+    PL[d] = { items: src.items.slice(0, 20000).map(function(it){ return { type: s(it.type).slice(0, 20), x: num(it.x), y: num(it.y), w: num(it.w), h: num(it.h), r: num(it.r), a: pt(it.a), b: pt(it.b), level: it.level === 'roof' ? 'roof' : num(it.level),
+      pts: Array.isArray(it.pts) ? it.pts.slice(0, 200).map(function(q){ return [num(q && q[0]), num(q && q[1])]; }) : undefined, tag: s(it.tag).slice(0, 24) }; }) };
+  });
+  if (P.planLayers && P.planLayers.levelMap && typeof P.planLayers.levelMap === 'object') { PL.levelMap = {}; Object.keys(P.planLayers.levelMap).slice(0, 60).forEach(function(k){ PL.levelMap[k] = s(P.planLayers.levelMap[k]); }); }
+  var callouts = arr(details && details.callouts).filter(function(c){ return c && c.placed && c.detail; }).slice(0, 2000).map(function(c){ return { id: s(c.id), num: s(c.num).slice(0, 4), target: s(c.target).slice(0, 12), kind: s(c.kind).slice(0, 12), sheet: s(c.sheet).slice(0, 12),
+    detail: { num: s(c.detail.num).slice(0, 4), title: s(c.detail.title).slice(0, 90), sheet: s(c.detail.sheet).slice(0, 12) }, placed: { levelId: s(c.placed.levelId), levelIndex: num(c.placed.levelIndex), level: s(c.placed.level).slice(0, 40), x: num(c.placed.x), y: num(c.placed.y) } }; });
+  var mk = arr(marks).filter(function(m){ return m && m.visibleToSubs === true && !m.archived; }).slice(0, 500).map(function(m){ return { id: s(m.id), kind: s(m.kind).slice(0, 10), layer: s(m.layer).slice(0, 20), text: s(m.text).slice(0, 500), geom: cleanGeom(m.geom) }; });
+  return { note: SUB_NOTE, viewOnly: true, project: { id: 'sub', name: s(P.name).slice(0, 80), levels: levels, roofs: roofs, planLayers: PL }, details: { callouts: callouts, details: [] }, marks: mk };
+}
+
+/* ── markups (staff-only, gc_model_marks_<job>): archived on delete, never purged ── */
+var MARK_KINDS = ['note', 'draw', 'object', 'repair'];
+function cleanGeom(g){
+  if (g == null) return null; var depth = 0;
+  function walk(v){ if (++depth > 20000) return null; if (typeof v === 'number') return isFinite(v) ? Math.round(v * 1000) / 1000 : null; if (Array.isArray(v)) return v.slice(0, 4000).map(walk);
+    if (v && typeof v === 'object') { var o = {}; Object.keys(v).slice(0, 30).forEach(function(k){ if (/^[a-zA-Z0-9_]{1,24}$/.test(k)) o[k] = walk(v[k]); }); return o; } if (typeof v === 'string') return v.slice(0, 40); if (typeof v === 'boolean') return v; return null; }
+  return walk(g);
+}
+function cleanMark(m, who, now){
+  if (!m || typeof m !== 'object') return null; var kind = MARK_KINDS.indexOf(m.kind) > -1 ? m.kind : null; if (!kind) return null;
+  var o = { id: s(m.id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) || ('mk_' + Date.now().toString(36)), kind: kind, by: s(m.by) || s(who && who.email), at: s(m.at) || s(now), layer: s(m.layer).slice(0, 24) || ({ note: 'notes', draw: 'drawings', object: 'objects', repair: 'repairs' })[kind],
+    geom: cleanGeom(m.geom), text: s(m.text).slice(0, 2000), color: /^#[0-9a-fA-F]{3,8}$/.test(s(m.color)) ? s(m.color) : '', width: num(m.width), visibleToSubs: m.visibleToSubs === true };
+  if (m.link && typeof m.link === 'object') o.link = { trade: s(m.link.trade).slice(0, 24), item: s(m.link.item).slice(0, 160), qty: num(m.link.qty), unit: s(m.link.unit).slice(0, 12), elementId: s(m.link.elementId).slice(0, 80) };
+  if (kind === 'repair') { var r = m.repair || {}; o.repair = { type: s(r.type).slice(0, 60), severity: /^(low|medium|high|urgent)$/.test(s(r.severity)) ? s(r.severity) : 'medium', photos: arr(r.photos).slice(0, 12).map(function(p){ return s(p).slice(0, 400); }).filter(function(p){ return /^(https:\/\/|data:image\/(png|jpeg|webp);base64,|photo:|cc:)/.test(p) && p.length < 400; }) }; }
+  if (m.archived && typeof m.archived === 'object') o.archived = { by: s(m.archived.by), at: s(m.archived.at) };
+  return o;
+}
+/* drawn objects with a trade + item + qty feed the takeoff as method 'manual' (manual wins) */
+function marksToManual(marks){
+  var by = {};
+  arr(marks).forEach(function(m){ if (!m || m.archived || m.kind !== 'object' || !m.link || !s(m.link.trade) || num(m.link.qty) == null) return;
+    (by[m.link.trade] = by[m.link.trade] || []).push({ id: 'mk_' + s(m.id), item: s(m.link.item) || 'Drawn object', qty: num(m.link.qty), unit: s(m.link.unit) || 'EA', method: 'manual', confidence: 'manual', ref: '3D markup', source: '3D object', manual: { by: s(m.by), at: s(m.at) } }); });
+  return by;
+}
+/* the "Test plans" sandbox: one per person, never a project, never on a portal */
+function sandboxId(email){ var h = 5381, t = low(email); for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return 'sandbox_' + (h >>> 0).toString(36); }
+function isSandbox(jobId){ return /^sandbox_[a-z0-9]+$/.test(s(jobId)); }
+return { PREFIX: PREFIX, MARKS_PREFIX: MARKS_PREFIX, LIBRARY_KEY: LIBRARY_KEY, QUEUE_KEY: QUEUE_KEY, keyMarks: keyMarks, priorityOf: priorityOf, autoRunWanted: autoRunWanted, enqueue: enqueue, nextQueued: nextQueued,
+  estimate3d: estimate3d, targetOk: targetOk, SUPPLIER_NOTICE: SUPPLIER_NOTICE, SUPPLIER_ACK: SUPPLIER_ACK, supplierView: supplierView, subShareOf: subShareOf, subMay: subMay, SUB_NOTE: SUB_NOTE, subModelView: subModelView,
+  MARK_KINDS: MARK_KINDS, cleanMark: cleanMark, cleanGeom: cleanGeom, marksToManual: marksToManual, sandboxId: sandboxId, isSandbox: isSandbox,
+   MODEL_PREFIX: MODEL_PREFIX, key3d: key3d, viewUrl: viewUrl, ACC_KEY: ACC_KEY, RULES_KEY: RULES_KEY, FIELDS: FIELDS, key: key, cleanId: cleanId, isInternalKey: isInternalKey, stripInternal: stripInternal,
+  canRead: canRead, canRun: canRun, canApprove: canApprove, canEditRules: canEditRules, isEstimator: isEstimator, matSig: matSig, keepManual: keepManual,
+  tradeOfLine: tradeOfLine, unit: unit, purchasesOf: purchasesOf, accuracyFor: accuracyFor, accuracyScore: accuracyScore, TRADE_NAME: TRADE_NAME };
+});

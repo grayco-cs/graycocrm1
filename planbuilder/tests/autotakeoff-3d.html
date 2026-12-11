@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Auto takeoff 3D fixture</title>
+<!-- patch AUTOTAKEOFF: a fixture page (no sign-in, no CRM data): a synthetic plan set (tests/plangen.mjs) → ⚡ Auto takeoff →
+     PlanBuilder model → 🧊 Trade 3D. ?set=house|commercial | ?pdf=<same-origin url>  &preset=mep|structure|…  &only=<trade>  &theme=light  -->
+<script type="importmap">{ "imports": { "three": "../vendor/three.module.min.js", "three/addons/": "../vendor/addons/" } }</script>
+<style>html,body{margin:0;height:100%;background:#0e0f12}#v{position:fixed;inset:0}#st{position:fixed;left:50%;top:45%;transform:translateX(-50%);color:#aaa;font:14px system-ui}</style>
+</head><body><div id="v" class="t3d"></div><div id="st">Reading plans…</div>
+<script type="module">
+import * as G from './plangen.mjs';
+import * as lib from '../vendor/pdfjs/pdf.min.mjs';
+import { runAutoTakeoff } from '../js/autotakeoff-run.js';
+import { projectFromSet } from '../js/automodel.js';
+import { Trade3D, tradePanel, T3D_CSS } from '../js/trade3d.js';
+import { detailsOf } from '../js/plandetails.js';
+import { DEFAULT_CATALOG } from '../js/catalog.js';
+lib.GlobalWorkerOptions.workerSrc = '../vendor/pdfjs/pdf.worker.min.mjs';
+const q = new URLSearchParams(location.search);
+const st = document.createElement('style'); st.textContent = T3D_CSS; document.head.append(st);
+const bytes = q.get('pdf') ? new Uint8Array(await (await fetch(q.get('pdf'))).arrayBuffer()) : q.get('set') === 'commercial' ? G.commercialSet().bytes : G.houseOne().bytes;
+const t0 = performance.now();
+const { record, set } = await runAutoTakeoff({ lib, data: bytes.slice(0), worker: true, meta: { jobId: 'FIX1' }, onPage: (ph, i, n) => { document.getElementById('st').textContent = 'Reading plans… ' + (ph === 1 ? 'text' : 'drawings') + ' ' + i + ' / ' + n; } });
+const { project, model3d } = projectFromSet(set, record, { jobId: 'FIX1', name: 'Fixture' });
+const details = detailsOf(set, project);
+document.getElementById('st').remove();
+const pdfDoc = await lib.getDocument({ data: bytes.slice(0), verbosity: 0 }).promise;
+async function renderDetail(d) {   // crop the detail's region from its sheet (pdf.js), 2× for a sharp zoom
+  const page = await pdfDoc.getPage(d.page), k = 2.2, vp = page.getViewport({ scale: k });
+  const [x0, y0, x1, y1] = d.box, c = document.createElement('canvas'); c.width = Math.round((x1 - x0) * k); c.height = Math.round((y1 - y0) * k);
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.translate(-x0 * k, -y0 * k);
+  await page.render({ canvasContext: g, viewport: vp }).promise; return c;
+}
+const v = new Trade3D(document.getElementById('v'), project, record, { catalog: DEFAULT_CATALOG, capture: true, sheets: set.sheets, details, renderDetail, theme: q.get('theme') || 'dark', onOpenSheet: i => { document.title = 'open ' + i.ref; } });
+tradePanel(v, document.getElementById('v'));
+if (q.get('preset')) { v.preset(q.get('preset')); document.querySelectorAll('[data-pre]').forEach(b => b.classList.toggle('on', b.dataset.pre === q.get('preset'))); document.querySelectorAll('[data-t]').forEach(c => { c.checked = !!v.on[c.dataset.t]; }); }
+if (q.get('only')) { v.only(q.get('only')); document.querySelectorAll('[data-pre]').forEach(b => b.classList.remove('on')); document.querySelectorAll('[data-t]').forEach(c => { c.checked = !!v.on[c.dataset.t]; }); }
+if (q.get('peel')) v.setPeel(+q.get('peel'));
+window.__t3d = { v, record, project, model3d, details, set: { sheets: set.sheets.map(x => ({ number: x.number, title: x.title, kind: x.kind, disc: x.disc })) }, ms: performance.now() - t0 };
+v.renderNow();
+window.__ready = true;
+</script></body></html>

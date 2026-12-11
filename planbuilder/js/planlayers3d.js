@@ -20,6 +20,10 @@ export function planLayers3D(P) {
     Object.keys(PL).filter(d => PL[d] && PL[d].items && d !== 'A').forEach(d => {
       if (!layerOn(P, d)) return;
       PL[d].items.forEach(it => {
+        const n0 = g.children.length;   // (patch AUTOTAKEOFF: each object knows what it is — the trade layers sort by it)
+        try { draw(it); } finally { for (let i = n0; i < g.children.length; i++) { g.children[i].userData.kind = it.type; g.children[i].userData.tag = it.tag || it.label || it.mark || it.size || ''; g.children[i].userData.level = it.level; } }
+      });
+      function draw(it) {
         const L = levelOf(it.level), E = L ? L.elevation || 0 : 0, H = L ? L.height || 9 : 9;
         if (it.type === 'column') box(d, it.x, it.y, 0, Math.max(0.6, it.w || 0.6), Math.max(0.6, it.h || 0.6), top);
         else if (it.type === 'beam') { const len = Math.hypot(it.b.x - it.a.x, it.b.y - it.a.y), z = it.level === 'roof' ? top - 1.3 : E - 1.3; box(d, (it.a.x + it.b.x) / 2, (it.a.y + it.b.y) / 2, z, len, 0.5, 1.2, Math.atan2(it.b.y - it.a.y, it.b.x - it.a.x)); }
@@ -34,8 +38,8 @@ export function planLayers3D(P) {
         else if (it.type === 'fixture') box(d, it.x, it.y, E, 1.5, 2, 1.4);
         else if (it.type === 'panel') box(d, it.x, it.y, E + 3.5, 1.4, 0.5, 2.4);
         else if (it.type === 'head') box(d, it.x, it.y, E + Math.min(H, 10) - 0.1, 0.3, 0.3, 0.3);
-        else if (it.type === 'tree') { const m = new THREE.Mesh(new THREE.SphereGeometry(Math.max(2, (it.r || 6) * 0.05), 10, 8), mat(d)); m.position.set(it.x, 6, it.y); g.add(m); }
-      });
+        else if (it.type === 'tree') { const m = new THREE.Mesh(new THREE.SphereGeometry(Math.max(2, (it.r || 6) * 0.05), 10, 8), mat(d)); m.position.set(it.x, 6, it.y); m.userData.layer = d; g.add(m); }
+      }
     });
   }
   // "?" over what is not verified

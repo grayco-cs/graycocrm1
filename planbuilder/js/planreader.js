@@ -43,8 +43,9 @@ export function useIndex(sheets) {
 export function needsGeometry(s) { return s.disc !== 'G' && GEOM_KINDS.has(s.kind) && s.kind !== 'roof'; }
 
 // ---------------------------------------------------------------- pass 2: one sheet's drawing
-export function sheetGeometry(s, fnArray, argsArray, OPS, vt) {
-  const geom = geometryFromOps(fnArray, argsArray, OPS, vt);
+export function sheetGeometry(s, fnArray, argsArray, OPS, vt) { return sheetFromGeom(s, geometryFromOps(fnArray, argsArray, OPS, vt)); }
+/** The same read from geometry already taken off the page (a sheet split into its views reads each view's part). */
+export function sheetFromGeom(s, geom) {
   s.scan = isScan(geom, s.W, s.H);
   // the scale: the note nearest the heavy drawing
   const heavy = geom.segs.filter(g => g.w >= 1); const near = heavy.length ? { x: heavy.reduce((a, g) => a + g.x1, 0) / heavy.length, y: heavy.reduce((a, g) => a + g.y1, 0) / heavy.length } : null;
@@ -156,7 +157,7 @@ export function buildSet(sheets, answers = {}, opts = {}) {
       L.alignBy = by;
     });
     // heights: sections / elevations, then notes; never a silent default
-    const marks = live.filter(s => ['section', 'elevation'].includes(s.kind) && s.disc === 'A').flatMap(s => s.marks.map(m => ({ ...m, sheet: s.number })));
+    const marks = live.filter(s => s.disc === 'A' && (['section', 'elevation'].includes(s.kind) || (s.kind === 'other' && s.marks.filter(m => m.elev >= 10).length >= 2)) /* + AUTOTAKEOFF: an elevations sheet whose title block was misread */).flatMap(s => s.marks.map(m => ({ ...m, sheet: s.number })));
     const hs = levelHeights(marks);
     // marks that disagree between sheets
     const byName = new Map(); marks.forEach(m => { const k = m.name.toUpperCase(); (byName.get(k) || byName.set(k, []).get(k)).push(m); });

@@ -418,7 +418,11 @@ async function settingsSet(D, who, b){
 async function act(D, who, b, origin){
   const a = s(b.action);
   if (a === 'list') return list(D, who, b);
-  if (a === 'register') return register(D, who, b);
+  if (a === 'register') {   /* patch AUTOTAKEOFF: a plan set landed → the automatic takeoff + 3D model, if the job is a prime bid or Priority 8+ */
+    const r = await register(D, who, b);
+    try { if (r && r.ok !== false && s(b.pid) && /\.pdf$/i.test(s(b.name || (r.file && r.file.name)))) await require('./autotakeoff.js').onPlansArrived(null, { jobId: s(b.pid), planFiles: [s((r.file && r.file.id) || b.id)], source: 'plan-set upload', by: who && who.email }); } catch (e) { /* never blocks the upload */ }
+    return r;
+  }
   if (a === 'sign') return signFile(D, who, b);
   if (a === 'pb-used') return pbUsed(D, who, b);
   if (a === 'keep') return keep(D, who, b);

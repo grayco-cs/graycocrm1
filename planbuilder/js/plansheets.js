@@ -25,13 +25,14 @@ const KINDS = [
   ['landscape', /LANDSCAPE|PLANTING|IRRIGATION/],
   ['roof', /ROOF\s+PLAN/],
   ['enlarged', /ENLARGED|PARTIAL\s+PLAN|\bDETAIL(ED)?\s+PLAN/],
+  ['finishplan', /FINISH\s+PLAN|FURNITURE|SIGNAGE|EQUIPMENT\s+PLAN|FLOOR\s+PATTERN/],   // (AUTOTAKEOFF: interiors' finish / furniture plans are not the floor plan)
   ['schedule', /SCHEDULES?\b/],
   ['elevation', /ELEVATIONS?\b/],
   ['section', /SECTIONS?\b/],
   ['detail', /DETAILS?\b/],
   ['cover', /COVER|TITLE\s+SHEET|SHEET\s+INDEX|DRAWING\s+INDEX/],
   ['notes', /NOTES|LEGEND|CODE|ABBREVIATION|SPECIFICATION|LIFE\s+SAFETY|ACCESSIBILITY|RISER|DIAGRAM|PHOTOS?\b/],
-  ['plan', /PLAN\b/],
+  ['plan', /PLANS?\b/],
 ];
 
 /** Level number from words: FIRST / 1ST / GROUND / MAIN / LEVEL 2 / SECOND / BASEMENT / MEZZANINE … (null if none). */
