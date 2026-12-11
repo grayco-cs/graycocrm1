@@ -17,6 +17,8 @@
 // key and strips the fields: netlify/functions/_lib/autotakeoff.js). Labor is never made up (laborHours stays null
 // unless the owner's Rate Book gives hours); a price is never made up (unpriced → unitPrice null, "price needed").
 
+import { applyCommercial, finishResolver, needsPricing, finishLegend, gapsOf } from './commercial.js';
+
 export const VERSION = 1;
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100, hyp = Math.hypot;
 const s = v => (v == null ? '' : String(v)).trim();
@@ -26,7 +28,8 @@ const normName = v => low(v).replace(/\broom\b/g, ' ').replace(/[^a-z0-9]+/g, ' 
 export const TRADES = [
   ['framing', 'Framing'], ['drywall', 'Drywall'], ['insulation', 'Insulation'], ['paint', 'Paint'], ['flooring', 'Flooring'],
   ['trim', 'Base & trim'], ['doors', 'Doors'], ['windows', 'Windows'], ['ceilings', 'ACT ceilings'], ['concrete', 'Concrete'],
-  ['plumbing', 'Plumbing'], ['hvac', 'HVAC'], ['electrical', 'Electrical'], ['fire', 'Fire protection'], ['site', 'Site / civil']
+  ['plumbing', 'Plumbing'], ['hvac', 'HVAC'], ['electrical', 'Electrical'], ['fire', 'Fire protection'], ['site', 'Site / civil'],
+  ['specialties', 'Specialties'], ['casework', 'Casework & tops']
 ];
 export const TRADE_NAME = Object.fromEntries(TRADES);
 
@@ -110,6 +113,7 @@ const flag = (kind, text, extra) => Object.assign({ kind, text }, extra || {});
  */
 export function tradesFromSet(set, opts = {}) {
   const T = {}; TRADES.forEach(([k]) => { T[k] = { items: [], flags: [] }; });
+  const xt = opts.types || [], fk = finishResolver(set, xt);
   const top = [];
   const add = it => { T[it.trade].items.push(it); return it; };
   const fl = (trade, f) => { (trade ? T[trade].flags : top).push(f); return f; };
@@ -272,7 +276,7 @@ export function tradesFromSet(set, opts = {}) {
   };
   finishTrade('flooring', 'floor', 'SF', 'Floor', r => areaOf(r), null, 'room areas measured on the plan × the finish schedule');
   finishTrade('trim', 'base', 'LF', 'Base', r => ({ v: Math.max(0, r.perim - r.doorW), c: 'yellow' }), null, 'room perimeters measured on the plan − door widths');
-  finishTrade('paint', 'wall', 'SF', 'Wall paint', r => (r.H ? { v: Math.max(0, r.perim * r.H - r.openArea), c: 'yellow' } : { v: null, alt: [{ method: 'no wall height on the plans', qty: null }] }), t => /paint|eggshell|semi|satin|flat|gloss|epoxy/i.test(t), 'room perimeter × stated height − openings');
+  finishTrade('paint', 'wall', 'SF', 'Wall paint', r => (r.H ? { v: Math.max(0, r.perim * r.H - r.openArea), c: 'yellow' } : { v: null, alt: [{ method: 'no wall height on the plans', qty: null }] }), t => /paint|eggshell|semi|satin|flat|gloss|epoxy/i.test(t) || (fk(t).length > 0 && fk(t).every(ty => ty && ty.id === 'fin-paint')), 'room perimeter × stated height − openings');
   // ceilings: the RCP (room.ceiling) first, else the schedule
   if (levels.length) {
     const gyp = new Map(), act = new Map(), none = [];
@@ -316,6 +320,7 @@ export function tradesFromSet(set, opts = {}) {
   const paving = cnt('C', 'paving'); if (paving.length) add(item('site', 'Paving', paving.reduce((a, p) => a + (p.area || 0), 0), 'SF', refs('C'), 'measured: paving outlines on the site plan', 'yellow'));
   if (Lr.C && Lr.C.counts && Lr.C.counts.parking) add(item('site', 'Parking spaces', Lr.C.counts.parking, 'EA', refs('C'), 'stated count on the site plan', 'blue'));
 
+  try { applyCommercial(T, set, xt); } catch (e) { top.push(flag('commercial', 'The commercial schedules could not be merged: ' + s(e && e.message))); }
   // question ids for blank items (PlanBuilder shows them under ❓ Questions)
   TRADES.forEach(([k]) => T[k].items.forEach((it, i) => { it.id = k + ':' + i + ':' + low(it.item).replace(/[^a-z0-9]+/g, '-').slice(0, 40); if (it.qty == null) it.question = true; }));
   return { trades: T, flags: top, questions: (set.questions || []).filter(q => q.answer == null).map(q => ({ id: q.id, kind: q.kind, sheet: q.sheet, text: q.text })), rooms: allRooms.length, levels: levels.length };
@@ -435,9 +440,12 @@ export function buildRecord(set, meta = {}, rules = DEFAULT_RULES, prices = {}) 
   const T = tradesFromSet(set, meta);
   const trades = {};
   TRADES.forEach(([k]) => { const p = T.trades[k]; if (p.items.length || p.flags.length) trades[k] = tradeRecord(k, p, rules, prices); });
-  return { v: VERSION, at: meta.at || new Date().toISOString(), jobId: s(meta.jobId), planFiles: (meta.planFiles || []).map(String), by: s(meta.by), trades, flags: T.flags, questions: T.questions,
+  const xt = meta.types || [];
+  const rec = { v: VERSION, at: meta.at || new Date().toISOString(), jobId: s(meta.jobId), planFiles: (meta.planFiles || []).map(String), by: s(meta.by), trades, flags: T.flags, questions: T.questions,
     source: { sheets: (set.sheets || []).length, levels: T.levels, rooms: T.rooms, ms: meta.ms || null, scale: (set.levels || []).map(L => ({ sheet: L.sheet, label: L.scale && L.scale.label, source: L.scale && L.scale.source })) },
     rulesUsed: mergeRules(rules) };
+  try { rec.finishLegend = finishLegend(set, xt); rec.gaps = gapsOf(set, meta, xt); rec.needsPricing = needsPricing(rec, set, xt); } catch (e) { rec.flags.push(flag('commercial', 'Finish legend / gaps / pricing review not built: ' + s(e && e.message))); }
+  return rec;
 }
 /** recompute a trade's materials after its items changed (manual edits): approvals drop (the numbers changed). */
 export function repriceTrade(trade, tr, rules, prices) {

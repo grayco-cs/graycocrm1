@@ -112,6 +112,31 @@ function noiseTexture(base, spread, lines) {   // asphalt / grass: a fine grain 
   if (lines) { g.strokeStyle = 'rgba(245,245,240,.85)'; g.lineWidth = 2; for (let x = 4; x < 128; x += 32) { g.beginPath(); g.moveTo(x, 6); g.lineTo(x, 60); g.stroke(); } }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
 }
+/* finishes as distinct materials (commercial.js TYPES look keys): tile grid, carpet grain, LVT planks, VCT checker,
+   wallpaper pattern, FRP pebble sheen, sealed concrete, epoxy gloss, plastic laminate, solid surface */
+const LOOKS = {
+  carpet: { c: '#7d7871', r: 1, tex: 'carpet' }, tile: { c: '#e2ddd3', r: 0.35, tex: 'tile' }, lvt: { c: '#b98e5f', r: 0.5, tex: 'plank' }, vct: { c: '#d9d3c6', r: 0.45, tex: 'checker' },
+  concretefloor: { c: '#b8b5ad', r: 0.7, tex: 'grain' }, epoxy: { c: '#9aa3a6', r: 0.12, tex: '' }, rubber: { c: '#3f4246', r: 0.9, tex: 'grain' }, wood: { c: '#a8774a', r: 0.5, tex: 'plank' },
+  wallpaper: { c: '#d8cdb8', r: 0.8, tex: 'paper' }, frp: { c: '#f1efe8', r: 0.25, tex: 'pebble' }, plam: { c: '#8a5a3c', r: 0.4, tex: '' }, solidsurface: { c: '#f2f1ec', r: 0.2, tex: '' },
+  paint: { c: '#f2e6cf', r: 0.85, tex: '' }, act: { c: '#ffffff', r: 0.95, tex: 'tile' }, rubberbase: { c: '#4a4d52', r: 0.8, tex: '' },
+  storefront: { c: '#b9bec4', r: 0.3, m: 0.75, tex: '' }, hmdoor: { c: '#7d858c', r: 0.38, m: 0.55, tex: '' }, wooddoor: { c: '#c9a274', r: 0.55, tex: 'veneer' }, coiling: { c: '#9aa1a8', r: 0.35, m: 0.6, tex: 'ribs' }, sectional: { c: '#e7e6e2', r: 0.5, tex: 'panels' }, glassdoor: { c: '#a9dcf2', r: 0.05, tex: '' }
+};
+function finishTexture(kind, base) {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.fillStyle = base; g.fillRect(0, 0, 128, 128);
+  let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const grain = (n, a) => { for (let i = 0; i < n; i++) { const v = (rnd() - 0.5) * a; g.fillStyle = v > 0 ? `rgba(255,255,255,${v})` : `rgba(0,0,0,${-v})`; g.fillRect(rnd() * 128, rnd() * 128, 1.2, 1.2); } };
+  if (kind === 'carpet') grain(5000, 0.35);
+  if (kind === 'grain') grain(1600, 0.18);
+  if (kind === 'tile') { g.strokeStyle = 'rgba(110,105,98,.55)'; g.lineWidth = 2; for (let x = 0; x <= 128; x += 32) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 128); g.moveTo(0, x); g.lineTo(128, x); g.stroke(); } grain(600, 0.08); }
+  if (kind === 'plank' || kind === 'veneer') { for (let y = 0; y < 128; y += 16) { g.fillStyle = `rgba(${rnd() > 0.5 ? '255,255,255' : '0,0,0'},${0.04 + rnd() * 0.08})`; g.fillRect(0, y, 128, 16); g.strokeStyle = 'rgba(60,40,25,.35)'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, y); g.lineTo(128, y); g.stroke(); if (kind === 'plank') { const x = rnd() * 128; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + 16); g.stroke(); } } for (let i = 0; i < 40; i++) { g.strokeStyle = 'rgba(80,50,30,.12)'; g.beginPath(); const y = rnd() * 128; g.moveTo(0, y); g.bezierCurveTo(40, y + 3, 80, y - 3, 128, y + 1); g.stroke(); } }
+  if (kind === 'checker') { g.fillStyle = 'rgba(0,0,0,.07)'; for (let x = 0; x < 128; x += 32) for (let y = 0; y < 128; y += 32) if (((x + y) / 32) % 2) g.fillRect(x, y, 32, 32); grain(800, 0.1); }
+  if (kind === 'paper') { g.strokeStyle = 'rgba(120,100,70,.22)'; g.lineWidth = 3; for (let x = 0; x < 128; x += 16) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 128); g.stroke(); } grain(900, 0.1); }
+  if (kind === 'pebble') { for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(255,255,255,${0.15 + rnd() * 0.3})`; g.beginPath(); g.arc(rnd() * 128, rnd() * 128, 0.9 + rnd(), 0, 7); g.fill(); } }
+  if (kind === 'ribs') { for (let y = 0; y < 128; y += 8) { g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(0, y, 128, 2); g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(0, y + 2, 128, 1); } }
+  if (kind === 'panels') { g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = 3; for (let y = 0; y <= 128; y += 32) { g.beginPath(); g.moveTo(0, y); g.lineTo(128, y); g.stroke(); } g.strokeStyle = 'rgba(0,0,0,.1)'; for (let x = 0; x < 128; x += 32) for (let y = 0; y < 128; y += 32) g.strokeRect(x + 5, y + 6, 22, 20); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(kind === 'tile' ? 0.5 : kind === 'carpet' ? 0.25 : 0.33, kind === 'tile' ? 0.5 : kind === 'carpet' ? 0.25 : 0.33); return t;
+}
+export function lookColor(look) { return (LOOKS[look] || {}).c || ''; }
 function glowTexture(dark) {
   const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
   const r = g.createRadialGradient(128, 128, 10, 128, 128, 128);
@@ -260,6 +285,8 @@ export class Trade3D {
       door: this._mat('#a8754a', { roughness: 0.6 }), frame: this._mat('#6b6f73', { metalness: 0.4, roughness: 0.45 }), glass: new THREE.MeshPhysicalMaterial({ color: '#a9dcf2', roughness: 0.04, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.6, transparent: true, opacity: 0.36, depthWrite: false }),
       trim: this._mat('#8c6a4f'), act: this._mat('#ffffff', { map: gridTexture('#f7f7f3'), roughness: 0.95 }), slab: this._mat('#b3b0a8', { roughness: 0.95 }), roof: this._mat('#6f7a83', { roughness: 0.7, side: THREE.DoubleSide })
     };
+    const lookMat = {}; const lm = look => { const L = LOOKS[look]; if (!L) return null; return lookMat[look] || (lookMat[look] = look === 'glassdoor' ? M.glass : this._mat(L.c, Object.assign({ roughness: L.r, metalness: L.m || 0.02 }, L.tex ? { map: finishTexture(L.tex, L.c) } : {}))); };
+    this._finishMeshes = [];
     const floorMat = {}; const fm = t => { const c = (FLOOR_COLORS.find(([re]) => re.test(t)) || [0, '#c6bba9'])[1]; return floorMat[c] || (floorMat[c] = this._mat(c, { roughness: /carpet/i.test(t) ? 1 : 0.6 })); };
     const boxAlong = (a, b, u0, u1, z0, z1, off, th) => {   // a box on a wall line: u along a→b, off across (+ = left normal), thickness th
       const L = Math.hypot(b.x - a.x, b.y - a.y) || 1, d = { x: (b.x - a.x) / L, y: (b.y - a.y) / L }, n = { x: -d.y, y: d.x };
@@ -291,10 +318,16 @@ export class Trade3D {
       L.openings.forEach(o => {
         const w = L.walls.find(x => x.id === o.wallId); if (!w) return;
         const Lw = wallLength(w), c = o.t * Lw, u0 = c - o.width / 2, u1 = c + o.width / 2, sill = o.type === 'window' ? (o.sill || 3) : 0, top = Math.min(H, sill + (o.height || (o.type === 'window' ? 4 : 6.67))), t = w.thickness || 0.4;
-        const trade = o.type === 'window' ? 'windows' : 'doors', it = ix.opening(trade, o.planMark), blank = un(o) || !it || it.qty == null;
+        const typed = o.type !== 'window' && o.planMark ? ((this.record.trades.doors && this.record.trades.doors.items) || []).find(i => (i.marks || []).includes(o.planMark)) : null;   /* the opening schedule's typed group (HM / wood / storefront / coiling …) */
+        const trade = o.type === 'window' ? 'windows' : 'doors', it = typed || ix.opening(trade, o.planMark), blank = un(o) || !it || it.qty == null;
         const info = infoOf(trade, it, { level: L.name, blank, item: o.planMark ? (trade === 'doors' ? 'Door ' : 'Window ') + o.planMark : undefined, where: { level: L.id, kind: 'opening', id: o.id } });
         if (o.type === 'window') { put(trade, info, M.glass, boxAlong(w.a, w.b, u0 + 0.12, u1 - 0.12, E + sill + 0.12, E + top - 0.12, 0, 0.06)); put(trade, info, M.frame, boxAlong(w.a, w.b, u0, u1, E + sill, E + sill + 0.12, 0, t * 0.7)); put(trade, info, M.frame, boxAlong(w.a, w.b, u0, u1, E + top - 0.12, E + top, 0, t * 0.7)); }
-        else if (!o.cased || un(o)) put(trade, info, M.door, boxAlong(w.a, w.b, u0 + 0.05, u1 - 0.05, E, E + top, 0, 0.15));
+        else if (!o.cased || un(o)) {
+          if (typed) { info.typeId = typed.type; info.fire = typed.fire; info.size = typed.size; info.item = 'Door ' + o.planMark + ' — ' + typed.item; }
+          const dl = typed && lm(typed.look);
+          if (typed && typed.look === 'storefront') { put(trade, info, M.glass, boxAlong(w.a, w.b, u0 + 0.18, u1 - 0.18, E + 0.3, E + top - 0.2, 0, 0.05)); put(trade, info, dl, boxAlong(w.a, w.b, u0, u1, E + top - 0.2, E + top, 0, 0.3)); put(trade, info, dl, boxAlong(w.a, w.b, u0, u0 + 0.18, E, E + top, 0, 0.3)); put(trade, info, dl, boxAlong(w.a, w.b, u1 - 0.18, u1, E, E + top, 0, 0.3)); put(trade, info, dl, boxAlong(w.a, w.b, u0, u1, E, E + 0.3, 0, 0.3)); }
+          else { put(trade, info, dl || M.door, boxAlong(w.a, w.b, u0 + 0.05, u1 - 0.05, E, E + top, 0, 0.15)); if (typed && /hm|wood/.test(typed.look)) put(trade, info, M.frame, boxAlong(w.a, w.b, u0 - 0.12, u0 + 0.05, E, E + top + 0.1, 0, t + 0.06)), put(trade, info, M.frame, boxAlong(w.a, w.b, u1 - 0.05, u1 + 0.12, E, E + top + 0.1, 0, t + 0.06)), put(trade, info, M.frame, boxAlong(w.a, w.b, u0 - 0.12, u1 + 0.12, E + top, E + top + 0.12, 0, t + 0.06)); }
+        }
       });
       // rooms: floor finish, base, ceilings
       L.rooms.forEach(r => {
@@ -302,7 +335,7 @@ export class Trade3D {
         const shape = new THREE.Shape(r.points.map(p => new THREE.Vector2(p.x, -p.y)));
         const fl = ix.room('flooring', r.name), flBlank = un(r) || !fl || fl.qty == null;
         const g = new THREE.ExtrudeGeometry(shape, { depth: 0.05, bevelEnabled: false }); g.rotateX(-Math.PI / 2); g.translate(0, E + 0.005, 0);
-        put('flooring', infoOf('flooring', fl, { level: L.name, item: 'Floor — ' + (r.name || 'room'), blank: flBlank, blankIfNone: true, where: { level: L.id, kind: 'room', id: r.id } }), fm(fl ? fl.finish || fl.item : ''), g);
+        { const inf = infoOf('flooring', fl, { level: L.name, item: 'Floor — ' + (r.name || 'room'), blank: flBlank, blankIfNone: true, where: { level: L.id, kind: 'room', id: r.id } }); if (fl && fl.finishCodes) { inf.finishCodes = fl.finishCodes; inf.finishLabel = fl.finishLabel; inf.typeId = fl.type; inf.brand = fl.brand; } put('flooring', inf, (fl && lm(fl.look)) || fm(fl ? fl.finish || fl.item : ''), g); }
         const bs = ix.room('trim', r.name), bsBlank = un(r) || !bs || bs.qty == null;
         r.points.forEach((p, i) => { const q = r.points[(i + 1) % r.points.length]; const Lr = Math.hypot(q.x - p.x, q.y - p.y); if (Lr < 0.3) return; put('trim', infoOf('trim', bs, { level: L.name, item: 'Base — ' + (r.name || 'room'), blank: bsBlank, blankIfNone: true }), M.trim, boxAlong(p, q, 0, Lr, E + 0.05, E + 0.35, (pipSide(p, q, r.points)) * 0.24, 0.05)); });
         const act = ix.room('ceilings', r.name), dwc = (this.record.trades.drywall && this.record.trades.drywall.items || []).find(i => /^ceiling/i.test(i.item) && (i.rooms || []).some(x => norm(x) === norm(r.name)));
@@ -327,7 +360,7 @@ export class Trade3D {
       const merged = mergeGeometries(geos.map(g => { const k = new THREE.BufferGeometry(); ['position', 'normal', 'uv'].forEach(a => k.setAttribute(a, g.attributes[a])); return k; }), false);
       if (!merged) continue;
       const mesh = new THREE.Mesh(merged, b.mat); mesh.castShadow = !low && b.trade !== 'paint' && b.trade !== 'windows'; mesh.receiveShadow = !low;
-      mesh.userData.trade = b.trade; mesh.userData.info = b.info;
+      mesh.userData.trade = b.trade; mesh.userData.info = b.info; if (b.info && b.info.finishCodes) this._finishMeshes.push(mesh);
       this._add(b.trade, mesh);
       if (!b.blank && !low && ['siding', 'drywall', 'doors', 'roofing', 'concrete', 'trim'].includes(b.trade) && merged.attributes.position.count < 400000) { const e = new THREE.LineSegments(new THREE.EdgesGeometry(merged, 35), this._edgeMat || (this._edgeMat = new THREE.LineBasicMaterial({ color: '#5b5650', transparent: true, opacity: 0.28 }))); e.userData.trade = b.trade; e.userData.edge = true; e.raycast = () => {}; this._add(b.trade, e); }
       if (b.blank) { const e = new THREE.LineSegments(new THREE.EdgesGeometry(merged, 30), new THREE.LineBasicMaterial({ color: '#d63fc4' })); e.userData.trade = b.trade; e.raycast = () => {}; this._add(b.trade, e); }
@@ -376,6 +409,8 @@ export class Trade3D {
   // ---------------------------------------------------------------- showing
   set(trade, on) { this.on[trade] = !!on; this.apply(); }
   only(trade) { TRADE_LAYERS.forEach(t => { this.on[t.id] = t.id === trade; }); this.apply(); }
+  /** Finish legend: show / hide every surface carrying a finish code */
+  toggleFinish(code, on) { (this.finishOff = this.finishOff || new Set())[on ? 'delete' : 'add'](code); (this._finishMeshes || []).forEach(m => { m.visible = !(m.userData.info.finishCodes || []).some(c => this.finishOff.has(c)); }); this.render && this.render(); }
   preset(name) { const L = PRESETS[name] || PRESETS.all; TRADE_LAYERS.forEach(t => { this.on[t.id] = L.includes(t.id) || (t.id === 'details' && name === 'all'); }); this.apply(); }
   setPeel(n) { this.peel = Math.max(0, n | 0); this.apply(); }
   setCut(levelIndex) {   // null: whole building · i: cut just above that level's ceiling (the levels above are cut away)
@@ -460,6 +495,7 @@ export class Trade3D {
       ${!sub && info.alt ? `<div class="alt">${info.alt.map(a => esc((a.method || a.room || '') + ': ' + (a.qty == null ? '?' : a.qty))).join('<br>')}</div>` : ''}
       ${flags.length ? `<ul class="fl">${flags.map(f => `<li>⚑ ${esc(f.text)}</li>`).join('')}</ul>` : ''}
       <div class="ref">📄 ${esc(info.ref || 'no sheet reference')}${info.level ? ' · ' + esc(info.level) : ''}</div>
+      ${!sub && (info.finishLabel || info.typeId) ? `<div class="alt">${info.finishLabel ? '🎨 ' + esc(info.finishLabel) : ''}${info.typeId ? '<br>Type: ' + esc(info.typeId.replace(/^(fin|door|win|sp|mep|hw)-/, '').replace(/-/g, ' ')) : ''}${info.fire ? ' · ' + esc(info.fire) + ' min rated' : ''}${info.size ? ' · ' + esc(info.size) : ''}${info.brand ? '<br>' + esc(info.brand) : ''}</div>` : ''}
       ${dets.length ? `<div class="dets"><div class="dh">📐 Details for this</div>${dets.map(d => `<button class="det" data-cl="${esc(d.id)}">${esc(d.num + ' / ' + d.target)} <span>${esc(d.detail.title)}</span></button>`).join('')}</div>` : ''}
       ${info.ref && this.opts.onOpenSheet ? '<button class="open">Open sheet</button>' : ''}`;
     const W = this.el.clientWidth, H = this.el.clientHeight, cw = Math.min(310, W - 24);
@@ -567,8 +603,10 @@ export function tradePanel(v, host) {
   const bySheet = {}; D.forEach(d => { (bySheet[d.sheet] = bySheet[d.sheet] || []).push(d); });
   const dl = Object.keys(bySheet).sort().map(sh => `<div class="ds">${esc(sh)}</div>${bySheet[sh].sort((a, b) => (parseInt(a.num) || 0) - (parseInt(b.num) || 0)).map(d => { const cl = C.find(c => c.target === d.sheet && c.num === d.num && c.placed); return `<button data-det="${esc(d.id)}"><b>${esc(d.num)}</b>${esc(d.title)}<em>${cl ? 'placed' : 'not placed'}</em></button>`; }).join('')}`).join('');
   const notFound = C.filter(c => !c.detail);
+  const FL = (v.record && v.record.finishLegend) || [];
+  const fl = FL.map(f => `<label class="row" style="display:flex;gap:8px;align-items:center;padding:4px 2px"><input type="checkbox" checked data-fin="${esc(f.code)}"><i style="width:14px;height:14px;border-radius:4px;flex:none;background:${lookColor(f.look) || 'repeating-linear-gradient(45deg,#e0b4d8 0 3px,#f1e8ef 3px 6px)'};border:1px solid var(--bd)"></i><span style="flex:1;min-width:0"><b>${esc(f.code)}</b> ${esc(f.desc)}<br><span style="color:var(--tx3);font-size:11px">${esc([f.mfr, f.product].filter(Boolean).join(' — ') || 'brand not specified')} · ${esc(f.sheet)}${f.type ? '' : ' · not a PlanBuilder type yet'}</span></span></label>`).join('');
   box.innerHTML = `<h3><span>Trade layers <span style="font-weight:500;color:var(--tx3);font-size:11px">${drawn.length}</span></span><button class="ch" data-theme title="Dark / light">${v.theme === 'dark' ? '☀ Light' : '☾ Dark'}</button></h3>
-    <div class="tabs"><button class="on" data-tab="layers">Layers</button><button data-tab="details">📐 Details <span style="opacity:.7">${D.length}</span></button></div>
+    <div class="tabs"><button class="on" data-tab="layers">Layers</button><button data-tab="details">📐 Details <span style="opacity:.7">${D.length}</span></button>${FL.length ? `<button data-tab="finishes">🎨 Finishes <span style="opacity:.7">${FL.length}</span></button>` : ''}</div>
     <div data-pane="layers">
       <div class="pre">${[['all', 'All'], ['site', 'Site'], ['structure', 'Structure'], ['envelope', 'Envelope'], ['mep', 'MEP'], ['finishes', 'Finishes']].map(([k, l]) => `<button class="ch ${k === 'all' ? 'on' : ''}" data-pre="${k}">${l}</button>`).join('')}</div>
       <div class="rows">${groups}</div>
@@ -577,12 +615,14 @@ export function tradePanel(v, host) {
         <div class="views"><button class="ch" data-view="iso">3D</button><button class="ch" data-view="top">Top</button><button class="ch" data-view="front">Front</button></div>
         <div class="t3d-legend"><i></i> hatched = blank in the takeoff (a question)</div></div>
     </div>
+    <div data-pane="finishes" hidden><div class="dl">${fl}<div class="t3d-legend">From the finish key on the plans. Untick a code to hide those surfaces.</div></div></div>
     <div data-pane="details" hidden><div class="dl">${dl || '<div class="t3d-legend">No detail callouts were read on this set.</div>'}${notFound.length ? `<div class="ds">NOT FOUND (${notFound.length})</div>${notFound.slice(0, 30).map(c => `<button data-cl="${esc(c.id)}"><b>${esc(c.num)}</b>${esc(c.num + ' / ' + c.target)} on ${esc(c.sheet)}<em>not found</em></button>`).join('')}` : ''}</div></div>`;
   const sync = () => box.querySelectorAll('[data-t]').forEach(c => { c.checked = !!v.on[c.dataset.t]; });
   box.addEventListener('change', e => {
     const t = e.target;
     if (t.dataset.t) { v.set(t.dataset.t, t.checked); box.querySelectorAll('[data-pre]').forEach(b => b.classList.remove('on')); }
     if (t.dataset.cut !== undefined) v.setCut(t.value === '' ? null : +t.value);
+    if (t.dataset.fin) v.toggleFinish(t.dataset.fin, t.checked);
   });
   box.addEventListener('input', e => { if (e.target.dataset.peel !== undefined) v.setPeel(+e.target.value); });
   box.addEventListener('click', e => {

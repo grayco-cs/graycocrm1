@@ -86,7 +86,11 @@ function cleanItem(i, trade){
   const o = { id: clip(i.id, 90), trade: trade, item: clip(i.item, 200), qty: q, unit: clip(i.unit, 12), ref: clip(i.ref, 160), method: clip(i.method, 200), confidence: q == null ? null : (CONF.indexOf(i.confidence) > -1 ? i.confidence : null) };
   if (o.confidence == null) o.qty = null;   /* unknown stays blank */
   if (Array.isArray(i.alt)) o.alt = i.alt.slice(0, 8).map(a => ({ method: clip(a && (a.method || a.room), 120), qty: a && a.qty != null ? num(a.qty) : null }));
-  ['mark', 'size', 'finish', 'note'].forEach(k => { if (i[k] != null) o[k] = clip(i[k], 120); });
+  ['mark', 'size', 'finish', 'note', 'type', 'look', 'tag', 'schedule', 'brand', 'finishLabel'].forEach(k => { if (i[k] != null && i[k] !== '') o[k] = clip(i[k], 160); });
+  if (Array.isArray(i.finishCodes)) o.finishCodes = i.finishCodes.slice(0, 12).map(c => clip(c, 16));
+  if (Array.isArray(i.marks)) o.marks = i.marks.slice(0, 300).map(c => clip(c, 16));
+  if (i.fire != null && num(i.fire) > 0) o.fire = num(i.fire);
+  if (i.commercial) o.commercial = true;
   if (Array.isArray(i.rooms)) o.rooms = i.rooms.slice(0, 200).map(r => clip(r, 60));
   if (i.thicknessIn != null) o.thicknessIn = num(i.thicknessIn);
   if (i.found != null) o.found = num(i.found);
@@ -105,7 +109,7 @@ function cleanTrade(t, trade){
 }
 const KEEP = ['accuracy', 'model3d', 'targetEstimate', 'supplierShare', 'subShare', 'approvals', 'targetLog', 'shareLog'];
 const ARCH = 'gc_autotakeoff_arch_';
-const TRADE_IDS = ['framing', 'drywall', 'insulation', 'paint', 'flooring', 'trim', 'doors', 'windows', 'ceilings', 'concrete', 'plumbing', 'hvac', 'electrical', 'fire', 'site'];
+const TRADE_IDS = ['framing', 'drywall', 'insulation', 'paint', 'flooring', 'trim', 'doors', 'windows', 'ceilings', 'concrete', 'plumbing', 'hvac', 'electrical', 'fire', 'site', 'specialties', 'casework'];
 function cleanRecord(r, jobId){
   r = r && typeof r === 'object' ? r : {};
   const trades = {};
@@ -114,7 +118,25 @@ function cleanRecord(r, jobId){
     flags: arr(r.flags).slice(0, 40).map(f => ({ kind: clip(f && f.kind, 30), text: clip(f && f.text, 600) })),
     questions: arr(r.questions).slice(0, 200).map(q => ({ id: clip(q && q.id, 40), kind: clip(q && q.kind, 30), sheet: clip(q && q.sheet, 60), text: clip(q && q.text, 400) })),
     source: r.source && typeof r.source === 'object' ? { sheets: num(r.source.sheets), levels: num(r.source.levels), rooms: num(r.source.rooms), ms: num(r.source.ms) } : null,
-    rulesUsed: r.rulesUsed && typeof r.rulesUsed === 'object' ? cleanRules(r.rulesUsed) : null };
+    rulesUsed: r.rulesUsed && typeof r.rulesUsed === 'object' ? cleanRules(r.rulesUsed) : null,
+    finishLegend: arr(r.finishLegend).slice(0, 200).map(f => ({ code: clip(f && f.code, 16), label: clip(f && f.label, 200), desc: clip(f && f.desc, 120), mfr: clip(f && f.mfr, 80), product: clip(f && f.product, 160), type: clip(f && f.type, 40), look: clip(f && f.look, 30), field: clip(f && f.field, 16), sheet: clip(f && f.sheet, 20) })),
+    gaps: arr(r.gaps).slice(0, 300).map(cleanGap).filter(Boolean),
+    needsPricing: arr(r.needsPricing).slice(0, 600).map(cleanNP).filter(Boolean) };
+}
+const NP_STATUS = ['new', 'requested', 'priced'];
+const WTF_TYPES = ['supplier', 'manufacturer rep', 'distributor', 'sub who installs it'], WTF_SRC = ['our suppliers list', 'spec', 'manufacturer site', 'past jobs'];
+function cleanNP(n){
+  if (!n || typeof n !== 'object' || !s(n.item)) return null;
+  const brand = clip(n.brand, 120) || 'brand not specified — basis of design needed';
+  return { item: clip(n.item, 200), trade: clip(n.trade, 30), specSection: clip(n.specSection, 40), brand: brand, model: clip(n.model, 160), basisOfDesign: clip(n.basisOfDesign, 200), orEqual: !!n.orEqual, alternates: arr(n.alternates).slice(0, 8).map(x => clip(x, 120)),
+    description: clip(n.description, 300), qty: n.qty == null ? null : num(n.qty), unit: clip(n.unit, 12), refs: clip(n.refs, 160),
+    whereToFind: arr(n.whereToFind).slice(0, 12).map(w => ({ type: WTF_TYPES.indexOf(w && w.type) > -1 ? w.type : 'supplier', name: clip(w && w.name, 120), source: WTF_SRC.indexOf(w && w.source) > -1 ? w.source : 'our suppliers list', id: clip(w && w.id, 60) })).filter(w => w.name),
+    status: NP_STATUS.indexOf(n.status) > -1 ? n.status : 'new', assignedTo: clip(n.assignedTo, 80), rateRef: clip(n.rateRef, 160), stated: !!n.stated };
+}
+function cleanGap(g){
+  if (!g || typeof g !== 'object' || !s(g.key)) return null;
+  const ob = g.object && typeof g.object === 'object' ? { shape: 'box', w: num(g.object.w), h: num(g.object.h), d: num(g.object.d), conf: g.object.conf && typeof g.object.conf === 'object' ? { w: clip(g.object.conf.w, 8), h: clip(g.object.conf.h, 8), d: clip(g.object.conf.d, 8) } : null, unit: clip(g.object.unit, 8), trade: clip(g.object.trade, 30), label: clip(g.object.label, 160), size: clip(g.object.size, 60) } : null;
+  return { key: clip(g.key, 120), what: clip(g.what, 200), kind: clip(g.kind, 20), trade: clip(g.trade, 30), sheets: arr(g.sheets).slice(0, 40).map(x => clip(x, 60)), text: clip(g.text, 300), unit: clip(g.unit, 8), status: clip(g.status, 20), needs: clip(g.needs, 200), object: ob && ob.w > 0 && ob.h > 0 && ob.d > 0 ? ob : null, n: num(g.n) };
 }
 const RULE_KEYS = { drywall: ['sheetSF', 'wastePct', 'screwsPerSheet', 'screwsPerBox', 'sfPerMudBox', 'sfPerTapeRoll'], framing: ['spacingIn', 'wastePct', 'studsPerOpening', 'cornerPct', 'platesPerLF'],
   paint: ['sfPerGal', 'coats', 'primerCoats', 'wastePct'], flooring: ['wastePct', 'carpetWastePct', 'tileWastePct'], trim: ['stickFt', 'wastePct', 'casingSides'], ceilings: ['tileSF', 'wastePct'],
@@ -201,11 +223,44 @@ async function act(deps, who, body){
     });
     return { ok: true, item: r.ok ? got : null };
   }
+  if (a === 'gaps-list') { const row = await deps.kvGet(C.GAPS_KEY).catch(() => null); const pr = await deps.kvGet(C.PROMOTED_KEY).catch(() => null); return { ok: true, list: arr(row && row.value && row.value.list), types: arr(pr && pr.value && pr.value.types), can: can }; }
+  if (a === 'gaps-merge') {   /* one job's gaps into the shared "Missing from PlanBuilder" list (a job counts once) */
+    if (!can.run) return deny('Not allowed.');
+    const jid = C.cleanId(body.jobId); if (!jid) return { ok: false, code: 400, error: 'Which job?' };
+    if (C.isSandbox(jid) && jid !== C.sandboxId(me)) return deny('That test-plans sandbox belongs to someone else.');
+    const gaps = arr(body.gaps).slice(0, 300).map(cleanGap).filter(Boolean);
+    const r = await write(deps, C.GAPS_KEY, prev => ({ list: C.mergeGaps(arr(prev && prev.list), gaps, jid, now, clip(body.where, 60)).slice(-3000), at: now }));
+    return r.ok ? { ok: true, list: r.value.list } : r;
+  }
+  if (a === 'gaps-promote' || a === 'gaps-status') {   /* staff review → a first-class type (no price: "price needed" until the Rate Book / catalog has one) */
+    if (!can.approve) return deny('Promoting to the catalog is for an Admin or an estimator.');
+    let type = null;
+    const r = await write(deps, C.GAPS_KEY, prev => {
+      const list = arr(prev && prev.list);
+      if (!list.some(x => x.key === s(body.key))) return null;
+      if (a === 'gaps-status') { const st = s(body.status); if (['new', 'auto-built', 'needs build', 'built'].indexOf(st) < 0) return null; return { list: list.map(x => (x.key === s(body.key) ? Object.assign({}, x, { status: st, statusBy: me, statusAt: now }) : x)), at: now }; }
+      const p = C.promote(list, s(body.key), me, now, body.patch && typeof body.patch === 'object' ? { label: clip(body.patch.label, 120), trade: clip(body.patch.trade, 30), unit: clip(body.patch.unit, 8), look: clip(body.patch.look, 30), match: clip(body.patch.match, 120) } : {});
+      type = p.type; return { list: p.list, at: now };
+    });
+    if (!r.ok) return r.error ? r : { ok: false, code: 404, error: 'That item is not on the list.' };
+    if (type) { const r2 = await write(deps, C.PROMOTED_KEY, prev => ({ types: arr(prev && prev.types).filter(t => t.id !== type.id).concat([type]).slice(-1000), at: now })); if (!r2.ok) return r2; }
+    return { ok: true, list: r.value.list, type: type };
+  }
   if (a === 'sandbox') return { ok: true, jobId: C.sandboxId(me), note: 'Your Test plans sandbox — never a project, never on a portal.' };
   const jobId = C.cleanId(body.jobId), key = C.key(jobId);
   if (!key) return { ok: false, code: 400, error: 'Which job?' };
   if (C.isSandbox(jobId) && jobId !== C.sandboxId(me)) return deny('That test-plans sandbox belongs to someone else.');
   if (a === 'sandbox') return { ok: true, jobId: C.sandboxId(me) };
+  if (a === 'np-status') {   /* 🔎 Needs pricing: requested / priced (link to the Rate Book line) / assigned — never a price here */
+    if (!can.run) return deny('Not allowed.');
+    const idx = num(body.index), st = s(body.status);
+    const r = await write(deps, key, prev => {
+      if (!prev || !Array.isArray(prev.needsPricing) || !(idx >= 0 && idx < prev.needsPricing.length)) return null;
+      const next = Object.assign({}, prev, { needsPricing: prev.needsPricing.map((n, i) => (i === idx ? Object.assign({}, n, NP_STATUS.indexOf(st) > -1 ? { status: st } : {}, body.assignedTo != null ? { assignedTo: clip(body.assignedTo, 80) } : {}, body.rateRef != null ? { rateRef: clip(body.rateRef, 160) } : {}, body.whereToFind ? { whereToFind: cleanNP({ item: 'x', whereToFind: body.whereToFind }).whereToFind } : {}, { by: me, at: now }) : n)) });
+      return next;
+    });
+    return r.ok ? { ok: true, item: r.value.needsPricing[idx] } : (r.error ? r : { ok: false, code: 404, error: 'No such line.' });
+  }
   if (a === 'get') {
     const r = await autotakeoffFor(jobId, deps);
     const acc = await deps.kvGet(C.ACC_KEY).catch(() => null);
@@ -218,6 +273,7 @@ async function act(deps, who, body){
       const out = C.keepManual(prev, inc);
       Object.keys(out.trades).forEach(k => { const o = prev && prev.trades && prev.trades[k], n = out.trades[k]; if (o && o.approved && verified(secret, jobId, k, o) && C.matSig(o.materials) === C.matSig(n.materials)) n.approved = o.approved; else n.approved = null; });
       KEEP.forEach(f => { if (prev && prev[f] != null) out[f] = prev[f]; });
+      if (prev && Array.isArray(prev.needsPricing) && Array.isArray(out.needsPricing)) out.needsPricing = out.needsPricing.map(n => { const o = prev.needsPricing.find(x => x.trade === n.trade && x.item === n.item); return o ? Object.assign({}, n, { status: o.status, assignedTo: o.assignedTo, rateRef: o.rateRef || '' }) : n; });   /* a re-run keeps the review's statuses */
       out.runs = arr(prev && prev.runs).concat([{ at: now, by: me, planFiles: inc.planFiles, source: s(body.source).slice(0, 40) || 'page' }]).slice(-20);
       out.status = { state: 'ready', at: now };
       const t3 = C.estimate3d(out); if (out.targetEstimate && !out.targetEstimate.superseded && t3.total !== out.targetEstimate.total) out.targetEstimate.stale = { at: now, newTotal: t3.total };
@@ -469,7 +525,7 @@ async function supplierTakeoff(deps, who, crmJobId, ack){
   Object.keys(rec.supplierShare.trades || {}).forEach(t => { const x = rec.supplierShare.trades[t], tr = rec.trades && rec.trades[t]; if (x && !x.revoked && tr && verified(secret, jobId, t, tr) && x.sig === C.matSig(tr.materials)) live.trades[t] = { at: x.at }; });
   const v = C.supplierView(rec, live);
   if (!v.trades.length) return { ok: false, code: 404, error: 'No takeoff has been shared for this job.' };
-  const out = { ok: true, notice: v.notice, ack: v.ack, ackRequired: true, trades: v.trades.map(t => ({ trade: t.trade, name: t.name, items: t.items, materials: t.materials })) };
+  const out = { ok: true, notice: v.notice, ack: v.ack, ackRequired: true, trades: v.trades.map(t => ({ trade: t.trade, name: t.name, items: t.items, materials: t.materials, needsPricing: t.needsPricing })) };
   out.download = ack === true ? { allowed: true } : { allowed: false, why: 'Tick "' + v.ack + '" first.' };
   return out;
 }

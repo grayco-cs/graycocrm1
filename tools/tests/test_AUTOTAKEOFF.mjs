@@ -1,0 +1,252 @@
+// Auto takeoff (patch AUTOTAKEOFF): node tools/tests/test_AUTOTAKEOFF.mjs
+// The pure takeoff (🔵 / 🟡 / blank, cross-checks, materials, "price needed"), the commercial schedules (opening schedule,
+// room finish schedule with codes, finish key, … SCHEDULE), gaps ("Missing from PlanBuilder") + auto-build + promote, 🔎 Needs
+// pricing, the server actions (approve, manual wins, marks, library, target, supplier / sub gates, sandbox), the auto-run
+// policy (prime / Priority 8+), and an allow-list walk over every sub / supplier endpoint this patch touched.
+// Writes docs/PLANBUILDER-GAPS.md from the plan sets it reads (+ the real sets' gaps when a local run left them).
+import { createRequire } from 'module';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+const require = createRequire(import.meta.url);
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const PB = ROOT + '/planbuilder/js/';
+let pass = 0, fail = 0;
+const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL', m); } };
+const eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), m + ' — got ' + JSON.stringify(a) + ', want ' + JSON.stringify(b));
+
+const C = require(ROOT + '/autotakeoff-core.js');
+const AT = await import(PB + 'autotakeoff.js');
+const CM = await import(PB + 'commercial.js');
+const LIB = require(ROOT + '/netlify/functions/_lib/autotakeoff.js');
+
+// ---------------------------------------------------------------- 1. the pure takeoff on a small set
+const sq = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+const lib = await import(ROOT + '/planbuilder/vendor/pdfjs/pdf.min.mjs'); lib.GlobalWorkerOptions.workerSrc = ROOT + '/planbuilder/vendor/pdfjs/pdf.worker.min.mjs';
+const G = await import(ROOT + '/planbuilder/tests/plangen.mjs');
+const { runAutoTakeoff } = await import(PB + 'autotakeoff-run.js');
+const t0 = Date.now();
+const H1 = await runAutoTakeoff({ lib, data: G.houseOne().bytes, meta: { jobId: 'J1', planFiles: ['f1'] } });
+const CS = await runAutoTakeoff({ lib, data: G.commercialSet().bytes, meta: { jobId: 'JC', planFiles: ['c1'] } });
+ok(Date.now() - t0 < 60000, 'two fixture sets read in under a minute (' + (Date.now() - t0) + ' ms)');
+const rec = H1.record, set1 = H1.set;
+const all1 = Object.values(rec.trades).flatMap(t => t.items), allC = Object.values(CS.record.trades).flatMap(t => t.items);
+ok(all1.some(i => i.confidence === 'yellow') && allC.some(i => i.confidence === 'blue') && all1.some(i => i.qty == null && i.confidence == null), '🔵 / 🟡 / blank all present');
+ok(all1.filter(i => i.qty == null).every(i => i.question), 'every blank is a question');
+const lvp = rec.trades.flooring.items.find(i => /LVP/.test(i.item));
+ok(lvp && lvp.qty > 0 && lvp.confidence === 'yellow' && /measured/.test(lvp.method), 'floor area measured on the plan → 🟡');
+ok(Object.values(rec.trades).every(t => t.materials.every(m => m.unitPrice == null)), 'no price source → no price is made up');
+ok(rec.trades.flooring.flags.some(f => f.kind === 'price'), '"price needed" flagged');
+ok(Object.values(rec.trades).every(t => t.laborHours == null), 'no labor without a Rate Book labor line');
+const priced = AT.buildRecord(set1, { jobId: 'J1' }, AT.DEFAULT_RULES, { rateBook: [{ desc: 'LVP luxury vinyl plank', cost: 3.1, unit: 'SF', type: 'material' }] });
+const pm = priced.trades.flooring.materials.find(m => /LVP/.test(m.item));
+ok(pm && pm.unitPrice === 3.1 && /Rate Book/.test(pm.priceSource), 'Rate Book price used through the pricing order');
+// cross-check: a stated room SF that disagrees with the measured area → blank + flag, not picked
+const mm = JSON.parse(JSON.stringify(set1)); mm.spec.rooms[0].sf = '5';
+const mrec = AT.buildRecord(mm, { jobId: 'J2' });
+ok(mrec.trades.flooring.items.some(i => i.qty == null && Array.isArray(i.alt) && i.alt.length) && mrec.trades.flooring.flags.some(f => f.kind === 'mismatch'), 'two methods disagree → blank + mismatch flag');
+const dw = rec.trades.drywall.materials.find(m => /sheet/i.test(m.item)), board = rec.trades.drywall.items.filter(i => /board/i.test(i.item) && i.qty != null && i.confidence).reduce((a, i) => a + i.qty, 0);
+ok(dw && dw.qty === Math.ceil(board * 1.05 / 48 - 1e-9), 'drywall sheets = SF × 1.05 ÷ 48 (' + (dw && dw.qty) + ')');
+const man = AT.applyManual(JSON.parse(JSON.stringify(rec)), 'flooring', [{ id: lvp.id, qty: 640 }], 'est@x', '2026-01-01');
+const mo = man.trades.flooring.items.find(i => i.id === lvp.id);
+ok(mo && mo.qty === 640 && mo.method === 'manual', 'manual edit → method manual');
+const merged = AT.mergeRun(man, AT.buildRecord(set1, { jobId: 'J1' }));
+ok(merged.trades.flooring.items.find(i => i.id === lvp.id).qty === 640, 'a re-run keeps the manual quantity (manual wins)');
+const { projectFromSet } = await import(PB + 'automodel.js');
+const pf = projectFromSet(set1, rec, { jobId: 'J1', name: 'House' });
+ok(pf.project && pf.project.levels.length === 1 && pf.model3d.walls > 0 && C.viewUrl('J1', '3d').startsWith('/planbuilder/'), 'the 3D model record is made and its url opens PlanBuilder');
+ok(CS.record.trades.doors.items.some(i => /STOREFRONT/i.test(i.item)), 'commercial fixture: storefront doors from its schedule');
+
+// ---------------------------------------------------------------- 2. commercial schedules (text in page points)
+const T = (x, y, text, w) => ({ x, y, text, w: w || text.length * 5, h: 9 });
+const opening = [T(1434, 56, 'OPENING LEGEND'), T(2157, 56, 'OPENING SCHEDULE - 1ST FLOOR'), T(1434, 86, '1.'), T(1465, 86, 'PROVIDE MOP / KICK PLATE'), T(1434, 152, '7.'), T(1465, 152, 'ADA DOOR OPENER W/ WIRELESS PUSHBUTTON'),
+  T(2015, 79, 'DOOR'), T(2327, 79, 'FRAME'), T(1845, 97, 'SINGLE'), T(2527, 97, 'FIRE RATING'),
+  T(1788, 113, 'OPENING'), T(1849, 113, '/ PAIR'), T(1906, 113, 'W', 8), T(1952, 113, 'H', 8), T(1993, 113, 'THK'), T(2039, 113, 'MTL'), T(2080, 113, 'TYPE'), T(2121, 113, 'GLAZING'), T(2177, 113, 'TYPE'), T(2220, 113, 'MTL'), T(2254, 113, 'GLAZING'), T(2545, 113, '/ STC'), T(2607, 113, 'CONTROL'), T(2676, 113, 'REMARKS'),
+  ...['100A|P|6\' - 0"|7\' - 0"|AL|3|GL-2|AL|GL-2||AC|7', '102A|S|3\' - 0"|7\' - 0"|WD|2|GL-1|HM|---|60 MIN||1', '103A|S|3\' - 0"|7\' - 0"|HM|1|---|HM|---|||', '104A|S|10\' - 0"|10\' - 0"|OH COILING|5|---|STL|---|||'].flatMap((r, k) => {
+    const [mk, p, w, h, mt, ty, gl, fm, fg, fire, ac, rem] = r.split('|'); const y = 130 + k * 13;
+    return [T(1803, y, mk), T(1862, y, p, 6), T(1901, y, w), T(1946, y, h), T(2044, y, mt), T(2091, y, ty, 6), T(2135, y, gl), T(2224, y, fm), T(2268, y, fg), fire ? T(2546, y, fire) : null, ac ? T(2627, y, ac) : null, rem ? T(2700, y, rem) : null].filter(Boolean);
+  })];
+const finish = [T(1075, 88, 'ROOM FINISH SCHEDULE - 1ST FLOOR'), T(1146, 109, 'WALL'), T(1517, 109, 'CEILING'), T(717, 126, 'ROOM'),
+  T(724, 141, 'NO.'), T(775, 141, 'ROOM NAME'), T(867, 141, 'FLOOR FINISH'), T(959, 141, 'BASE'), T(1025, 141, 'NORTH'), T(1114, 141, 'SOUTH'), T(1200, 141, 'EAST'), T(1271, 141, 'WEST'), T(1475, 141, 'MATERIAL'), T(1622, 141, 'REMARKS'),
+  ...[['100', 'VESTIBULE', 'CPT-3', 'RB-1', 'PT-1', 'PT-1', 'PT-1', 'PT-1', 'ACT-1'], ['103', 'RESTROOM', 'PORC-1', 'TB-1', 'PORC-2; PT-1', 'PORC-2; PT-1', 'PT-1', 'PT-1', 'GYP'], ['105', 'OFFICE', 'CPT-1', 'RB-1', 'PT-1', 'PT-1', 'PT-1', 'PT-1', 'ACT-1'], ['106', 'MECH', 'XYZ-9', 'RB-1', 'PT-1', 'PT-1', 'PT-1', 'PT-1', 'GYP']].flatMap((r, k) => { const y = 154 + k * 13; return [T(716, y, r[0]), T(755, y, r[1]), T(864, y, r[2]), T(948, y, r[3]), T(1002, y, r[4]), T(1089, y, r[5]), T(1180, y, r[6]), T(1252, y, r[7]), T(1468, y, r[8])]; }),
+  T(288, 900, 'FINISH KEY'),
+  ...[['CPT-1', 'CARPET TILE', 'MOHAWK', 'FRACTAL FLUENCY'], ['CPT-3', 'WALK OFF CARPET TILE', 'MOHAWK', 'TUFF STRIDE'], ['PORC-1', 'PORCELAIN FLOOR TILE', 'AMERICAN OLEAN', 'STONE THEORY'], ['PORC-2', 'WALL TILE - RESTROOM', 'AMERICAN OLEAN', 'NOTION'], ['RB-1', 'RUBBER BASE', 'TARKETT', '4" COVE'], ['TB-1', 'PORCELAIN TILE BASE', 'AMERICAN OLEAN', 'ST BASE'], ['PT-1', 'PAINT - FIELD', 'SHERWIN WILLIAMS', 'SW9165'], ['ACT-1', 'ACOUSTICAL CEILING TILE', 'ARMSTRONG', 'ULTIMA'], ['MB-1', 'MARKERBOARD', 'CLARIDGE', 'LCS']].flatMap((r, k) => { const y = 960 + k * 13; return [T(716, y, r[0]), T(812, y, r[1]), T(1041, y, r[2]), T(1187, y, r[3])]; })];
+const acc = [T(2334, 102, 'TOILET ACCESSORY SCHEDULE'), T(2331, 127, 'SYMBOL'), T(2434, 127, 'ACCESSORY'), T(2615, 127, 'MOUNTING HEIGHT'), T(2700, 127, 'QTY'),
+  T(2345, 151, 'A', 6), T(2375, 151, '36" GRAB BAR (REAR OF WC)'), T(2705, 151, '4', 6), T(2345, 173, 'F', 6), T(2375, 173, 'MIRROR A'), T(2422, 173, '18" x 36"'), T(2345, 196, 'K', 6), T(2375, 196, 'HAND DRYER'), T(2420, 196, '12" x 10" x 7"'), T(2345, 218, 'L', 6), T(2375, 218, 'PROJECTOR SCREEN')];
+const c1 = CM.readCommercial(opening), c2 = CM.readCommercial(finish), c3 = CM.readCommercial(acc);
+eq(c1.doors.map(d => d.mark), ['100A', '102A', '103A', '104A'], 'opening schedule marks');
+ok(c1.doors[0].pair === 'P' && c1.doors[0].material === 'AL' && c1.doors[0].frameMaterial === 'AL' && c1.doors[1].fire === '60 MIN', 'door / frame groups, pair, fire rating read');
+ok(c1.remarks['7'] && /ADA DOOR OPENER/.test(c1.remarks['7']), 'numbered remarks read');
+eq(c2.rooms.map(r => r.no + ' ' + r.name), ['100 VESTIBULE', '103 RESTROOM', '105 OFFICE', '106 MECH'], 'room finish schedule rows (N/S/E/W walls)');
+ok(c2.rooms[1].wall === 'PORC-2, PT-1' && c2.rooms[0].ceiling === 'ACT-1', 'wall codes merged from N/S/E/W; ceiling column');
+eq(c2.finishKey.map(k => k.code).slice(0, 3), ['CPT-1', 'CPT-3', 'PORC-1'], 'finish key codes');
+eq(CM.codesIn('LVT-1,2,4; CPT-1'), ['LVT-1', 'LVT-2', 'LVT-4', 'CPT-1'], 'codes "LVT-1,2,4; CPT-1"');
+eq(CM.codesIn('PLAM-1-3'), ['PLAM-1', 'PLAM-2', 'PLAM-3'], 'code range "PLAM-1-3"');
+ok(c3.schedules.length === 1 && c3.schedules[0].entries.length === 4, 'toilet accessory schedule entries');
+const set2 = { sheets: [{ number: 'A600', commercial: c1 }, { number: 'I600', commercial: c2 }, { number: 'A101', commercial: c3 }], levels: [], layers: {} };
+const ct = CM.commercialTrades(set2);
+const sf = ct.trades.doors.items.find(i => i.type === 'door-storefront'), hm = ct.trades.doors.items.find(i => i.type === 'door-hm'), coil = ct.trades.doors.items.find(i => i.type === 'door-coiling'), wd = ct.trades.doors.items.find(i => i.type === 'door-wood');
+ok(sf && sf.qty === 1 && sf.confidence === 'blue' && /pair/.test(sf.item), 'storefront pair → 🔵 typed');
+ok(hm && hm.qty === 1 && coil && coil.qty === 1 && wd && wd.fire === 60, 'HM / overhead coiling / 60-min wood typed');
+ok(ct.trades.doors.items.some(i => i.type === 'hw-ada' && i.qty === 1), 'ADA operator from the remarks');
+ok(ct.trades.doors.items.some(i => /leaves — total/.test(i.item) && i.qty === 5), 'leaves total: a pair counts 2');
+const grab = ct.trades.specialties.items.find(i => i.type === 'sp-grabbar');
+ok(grab && grab.qty === 4 && grab.confidence === 'blue', 'schedule QTY → 🔵 count');
+const mirror = ct.trades.specialties.items.find(i => i.type === 'sp-mirror');
+ok(mirror && mirror.qty == null, 'no QTY column value → blank (single-letter symbols are never counted)');
+const fl = CM.finishNames(set2);
+ok(/Carpet Tile — Mohawk/.test(fl['CPT-1'].label) && fl['CPT-1'].type.id === 'fin-carpet-tile', 'finish code → name + type');
+ok(CM.typeOf('WALL COVERING TYPE II', 'finish').id === 'fin-wallcovering' && CM.typeOf('FRP', 'finish').id === 'fin-frp' && CM.typeOf('2X4 LED TROFFER', 'item').id === 'mep-troffer', 'typed objects: wallcovering / FRP / troffer');
+
+// ---------------------------------------------------------------- 3. gaps + auto-build + promote
+const gaps = CM.gapsOf(set2, { jobId: 'J1' });
+const gMB = gaps.find(g => /MB-1/.test(g.what)), gX = gaps.find(g => /XYZ-9/.test(g.what)), gDry = gaps.find(g => /Hand Dryer/i.test(g.what)), gScreen = gaps.find(g => /Projector Screen/i.test(g.what));
+ok(gMB && gMB.status === 'needs build' && gMB.kind === 'finish', 'unknown finish (markerboard) → gap, needs build');
+ok(gX && gX.kind === 'finish-code', 'a code not in the finish key → gap');
+ok(gDry && gDry.status === 'auto-built' && gDry.object && Math.abs(gDry.object.w - 1) < 1e-6 && Math.abs(gDry.object.h - 10 / 12) < 1e-3 && Math.abs(gDry.object.d - 7 / 12) < 1e-3 && gDry.object.unit === 'EA', 'schedule dims 12"×10"×7" → auto-built box, EA');
+ok(gDry.object.conf.w === 'blue' && gDry.object.conf.d === 'blue', 'stated dims → 🔵');
+ok(gScreen && gScreen.status === 'needs build' && !gScreen.object && /dimensions/.test(gScreen.needs), 'no dims → needs build (placeholder)');
+let L = C.mergeGaps([], gaps, 'J1', '2026-01-01T00:00:00Z');
+L = C.mergeGaps(L, gaps, 'J1', '2026-01-02T00:00:00Z');
+ok(L.filter(g => g.key === gMB.key).length === 1 && L.find(g => g.key === gMB.key).count === 1, 'same job twice → recorded once, count 1');
+L = C.mergeGaps(L, CM.gapsOf(set2, { jobId: 'J2' }), 'J2', '2026-01-03T00:00:00Z');
+ok(L.find(g => g.key === gMB.key).count === 2, 'a second job → count 2');
+const P = C.promote(L, gMB.key, 'est@x', '2026-01-04T00:00:00Z');
+ok(P.type && P.type.price === null && P.list.find(g => g.key === gMB.key).status === 'built', 'promote → built, a type with no price');
+const set3 = JSON.parse(JSON.stringify(set2));
+ok(!CM.gapsOf(set3, {}, [P.type]).some(g => g.key === gMB.key), 'the promoted type is in the catalog: no longer a gap');
+ok(CM.typeOf('MARKERBOARD', 'finish', [P.type]) && CM.typeOf('MARKERBOARD', 'finish', [P.type]).id === P.type.id, 'typeOf finds the promoted type');
+
+// ---------------------------------------------------------------- 4. 🔎 Needs pricing
+const recC = { trades: {} };
+Object.entries(ct.trades).forEach(([k, t]) => { recC.trades[k] = { items: t.items, materials: [] }; });
+recC.trades.flooring = { items: [{ item: 'Floor — CPT-1 · Carpet Tile', qty: 300, unit: 'SF', finishCodes: ['CPT-1'], ref: 'I600' }], materials: [{ item: 'Floor — CPT-1 (SY)', qty: 35, unit: 'SY', unitPrice: null }] };
+const np = CM.needsPricing(recC, set2);
+const npC = np.find(n => /CPT-1/.test(n.item) && n.trade === 'flooring');
+ok(npC && npC.brand === 'MOHAWK' && /FRACTAL/.test(npC.model) && npC.whereToFind.some(w => w.source === 'spec' && w.name === 'MOHAWK'), 'brand + model from the finish key, the manufacturer as a "spec" source');
+const npG = np.find(n => /Grab Bar/i.test(n.item));
+ok(npG && npG.brand === CM.NO_BRAND, 'no brand on the plans → "brand not specified — basis of design needed"');
+ok(np.every(n => !('unitPrice' in n) && !('amount' in n)), 'the review carries no price');
+
+// ---------------------------------------------------------------- 5. server: a fake gc_kv
+function fakeDeps(seed = {}) {
+  const kv = new Map(Object.entries(seed).map(([k, v]) => [k, { value: JSON.parse(JSON.stringify(v)), at: 't0' }])); let n = 0;
+  return { kv, secret: () => 'test-secret', now: () => new Date(Date.UTC(2026, 0, 1, 0, 0, n++)).toISOString(),
+    kvGet: async k => (kv.has(k) ? JSON.parse(JSON.stringify(kv.get(k))) : null),
+    kvPut: async (k, v, prevAt) => { const cur = kv.get(k); if (cur && prevAt && cur.at !== prevAt) return false; kv.set(k, { value: JSON.parse(JSON.stringify(v)), at: 't' + (++n) }); return true; },
+    kvList: async () => [] };
+}
+const EST = { email: 'est@grayco.test', role: 'Estimator' }, PM = { email: 'pm@grayco.test', role: 'Project manager' }, MKT = { email: 'm@grayco.test', role: 'marketing' };
+const D1 = fakeDeps();
+let r = await LIB.act(D1, MKT, { action: 'get', jobId: 'J1' }); ok(!r.ok && (r.code === 403 || /admins/.test(r.error)), 'marketing refused');
+const recSave = JSON.parse(JSON.stringify(priced));
+recSave.needsPricing = CM.needsPricing(recSave, null); recSave.gaps = gaps;
+r = await LIB.act(D1, PM, { action: 'save', jobId: 'J1', record: recSave }); ok(r.ok, 'PM saves a run');
+r = await LIB.act(D1, PM, { action: 'approve', jobId: 'J1', trade: 'flooring' }); ok(!r.ok, 'a PM cannot approve');
+r = await LIB.act(D1, EST, { action: 'approve', jobId: 'J1', trade: 'flooring' }); ok(r.ok, 'an estimator approves');
+r = await LIB.act(D1, EST, { action: 'get', jobId: 'J1' }); ok(r.ok && r.record.trades.flooring.approved && r.record.trades.flooring.approved.by, 'approval stored + verified');
+ok(Array.isArray(r.record.needsPricing) && r.record.needsPricing.length > 0, 'needsPricing stored on the record');
+r = await LIB.act(D1, PM, { action: 'np-status', jobId: 'J1', index: 0, status: 'requested', assignedTo: 'pm@grayco.test' }); ok(r.ok && r.item.status === 'requested', 'np-status → requested');
+r = await LIB.act(D1, PM, { action: 'save', jobId: 'J1', record: recSave }); r = await LIB.act(D1, EST, { action: 'get', jobId: 'J1' });
+ok(r.record.needsPricing[0].status === 'requested', 'a re-run keeps the pricing review status');
+// gaps on the server
+r = await LIB.act(D1, PM, { action: 'gaps-merge', jobId: 'J1', gaps }); ok(r.ok && r.list.length === gaps.length, 'gaps-merge');
+r = await LIB.act(D1, PM, { action: 'gaps-merge', jobId: 'J2', gaps }); ok(r.list.find(g => g.key === gMB.key).count === 2, 'gaps counted across two jobs');
+r = await LIB.act(D1, PM, { action: 'gaps-promote', key: gMB.key }); ok(!r.ok, 'a PM cannot promote');
+r = await LIB.act(D1, EST, { action: 'gaps-promote', key: gMB.key }); ok(r.ok && r.type && r.type.price === null, 'estimator promotes → a type, price null');
+r = await LIB.act(D1, PM, { action: 'gaps-list' }); ok(r.types.some(t => t.id === r.types[0].id) && r.list.find(g => g.key === gMB.key).status === 'built', 'promoted type listed for the next run');
+ok(C.isInternalKey('gc_pb_gaps') && C.isInternalKey('gc_pb_catalog_promoted') && C.isInternalKey('gc_autotakeoff_J1'), 'gaps / promoted / records are internal keys');
+// marks + library + object → manual
+r = await LIB.act(D1, PM, { action: 'marks-save', jobId: 'J1', mark: { kind: 'note', text: 'Check this beam', layer: 'notes', geom: { at: { x: 1, y: 2, z: 3 } } } }); ok(r.ok, 'note saved');
+r = await LIB.act(D1, PM, { action: 'marks-save', jobId: 'J1', mark: { kind: 'object', text: 'Bollard', layer: 'objects', geom: { at: { x: 0, y: 0, z: 0 } }, link: { trade: 'site', item: 'Bollard', qty: 4, unit: 'EA' } } }); ok(r.ok, 'object saved');
+r = await LIB.act(D1, PM, { action: 'marks-save', jobId: 'J1', mark: { kind: 'repair', text: 'Cracked slab', layer: 'repairs', geom: { at: { x: 2, y: 0, z: 2 } }, repair: { type: 'concrete', severity: 'high' } } }); ok(r.ok, 'repair saved');
+r = await LIB.act(D1, PM, { action: 'marks-list', jobId: 'J1' }); ok(r.ok && r.marks.length === 3, 'marks reload');
+const noteId = r.marks.find(m => m.kind === 'note').id;
+r = await LIB.act(D1, PM, { action: 'marks-archive', jobId: 'J1', id: noteId }); r = await LIB.act(D1, PM, { action: 'marks-list', jobId: 'J1', archived: true });
+ok((r.marks || []).some(m => m.id === noteId), 'archive never purges');
+r = await LIB.act(D1, EST, { action: 'get', jobId: 'J1' }); ok(r.record.trades.site && r.record.trades.site.items.some(i => i.method === 'manual' && i.qty === 4), 'a drawn object feeds the takeoff as manual');
+r = await LIB.act(D1, PM, { action: 'library-save', item: { name: 'Bollard 6"', mark: { kind: 'object', text: 'Bollard', geom: { at: { x: 0, y: 0, z: 0 } } } } }); r = await LIB.act(D1, PM, { action: 'library-list' });
+ok(r.ok && r.items.some(i => i.name === 'Bollard 6"'), 'save to library + reuse');
+// target estimate
+const D2 = fakeDeps(); const recP = JSON.parse(JSON.stringify(priced));
+await LIB.act(D2, PM, { action: 'save', jobId: 'J3', record: recP });
+r = await LIB.act(D2, EST, { action: 'estimate3d', jobId: 'J3' });
+const tot = r.estimate && r.estimate.total;
+r = await LIB.act(D2, PM, { action: 'target-approve', jobId: 'J3' }); ok(!r.ok, 'a PM cannot approve a target');
+r = await LIB.act(D2, EST, { action: 'target-approve', jobId: 'J3', total: tot });
+if (tot > 0) { ok(r.ok, 'estimator approves a tentative target'); const v = await LIB.autotakeoffFor('J3', D2); ok(C.targetOk(v.record.targetEstimate) && v.record.targetEstimate.source === '3d', 'targetEstimate exposed via autotakeoffFor'); await LIB.act(D2, EST, { action: 'target-supersede', jobId: 'J3', why: 'estimate adopted' }); const v2 = await LIB.autotakeoffFor('J3', D2); ok(!C.targetOk(v2.record.targetEstimate) && v2.record.targetEstimate.superseded, 'superseded when the real estimate is adopted'); }
+else ok(!r.ok, 'no priced total → no target');
+// sandbox ownership
+const sb = C.sandboxId(PM.email);
+r = await LIB.act(D1, EST, { action: 'get', jobId: sb }); ok(!r.ok, 'another person\'s sandbox is refused');
+r = await LIB.act(D1, PM, { action: 'get', jobId: sb }); ok(r.ok, 'my own sandbox opens');
+
+// ---------------------------------------------------------------- 6. auto-run policy
+const role = l => l.bidRole;
+ok(C.autoRunWanted({ bidRole: 'prime' }, role).run, 'prime → runs');
+ok(C.autoRunWanted({ bidRole: 'sub', priority: 8 }, role).run, 'priority 8 sub → runs');
+ok(!C.autoRunWanted({ bidRole: 'sub', priority: 7 }, role).run, 'priority 7 sub → no auto run');
+const D3 = fakeDeps();
+let q = await LIB.onPlansArrived(D3, { jobId: 'P7', planFiles: ['f'], source: 'test', lead: { id: 'P7', bidRole: 'sub', priority: 7 } }, { roleFn: role });
+ok(!(q && q.queued), 'priority 7: not queued');
+r = await LIB.act(D3, PM, { action: 'save', jobId: 'P7', record: recSave }); ok(r.ok, '…but the manual run works');
+q = await LIB.onPlansArrived(D3, { jobId: 'P8', planFiles: ['f'], source: 'test', lead: { id: 'P8', bidRole: 'sub', priority: 8 } }, { roleFn: role }); ok(q && q.queued, 'priority 8: queued');
+q = await LIB.onBidJob(D3, { id: 'B1', crmLeadId: 'PR1', bidRole: 'prime', files: [{ name: 'set.pdf', id: 'p1' }] }, 'post', { roleFn: () => 'prime', lead: { id: 'PR1', bidRole: 'prime' } }); ok(q && q.queued, 'prime posted with plans → queued');
+const queue = (await D3.kvGet(C.QUEUE_KEY)).value.list; ok(C.nextQueued(queue, '2026-01-01T00:00:00Z').jobId === 'PR1', 'prime first in the queue');
+q = await LIB.onBidJob(D3, { id: 'B2', crmLeadId: 'SB1', bidRole: 'sub', files: [{ name: 'set.pdf', id: 'p2' }] }, 'post', { roleFn: () => 'sub', lead: { id: 'SB1', bidRole: 'sub', priority: 3 } }); ok(!(q && q.queued), 'a sub is not forced by the bid-portal hook');
+
+// ---------------------------------------------------------------- 7. supplier + sub gates, allow-list walk
+const SUP = { email: 's@sup.test', isSupplier: true, isSub: true, approved: true, profile: { id: 'sup1', email: 's@sup.test' } };
+const SUBA = { email: 'a@sub.test', isSub: true, approved: true, profile: { id: 'subA', email: 'a@sub.test' } }, SUBB = { email: 'b@sub.test', isSub: true, approved: true, profile: { id: 'subB', email: 'b@sub.test' } };
+const CUST = { email: 'c@cust.test', customer: true };
+r = await LIB.supplierTakeoff(D1, SUBA, 'J1', true); ok(!r.ok, 'a sub is refused the takeoff');
+r = await LIB.supplierTakeoff(D1, CUST, 'J1', true); ok(!r.ok, 'a customer is refused the takeoff');
+r = await LIB.supplierTakeoff(D1, SUP, 'J1', true); ok(!r.ok, 'supplier, not shared → refused');
+r = await LIB.act(D1, EST, { action: 'share-suppliers', jobId: 'J1', trade: 'flooring' }); ok(r.ok, 'share the approved list with suppliers');
+const tk = await LIB.supplierTakeoff(D1, SUP, 'J1', false);
+ok(tk.ok && tk.notice === C.SUPPLIER_NOTICE && /do your own takeoff/.test(tk.notice) && tk.download.allowed === false, 'supplier sees it + the notice; download needs the tick');
+ok((await LIB.supplierTakeoff(D1, SUP, 'J1', true)).download.allowed === true, 'ticked → download allowed');
+const MONEY = /price|cost|amount|total|labor|rate|margin|markup|unitPrice|estimate|target|bid|offer|confidence|method|alt|approved|sig|secret/i;
+function walk(o, where, bad = []) { if (o && typeof o === 'object') Object.keys(o).forEach(k => { if (MONEY.test(k) && !/^(notice|ack|ackRequired)$/.test(k)) bad.push(where + '.' + k); walk(o[k], where + '.' + k, bad); }); return bad; }
+eq(walk(tk, 'supplier'), [], 'supplier payload: no money / internal keys');
+r = await LIB.act(D1, EST, { action: 'unshare-suppliers', jobId: 'J1', trade: 'flooring' }); ok(!(await LIB.supplierTakeoff(D1, SUP, 'J1', true)).ok, 'revoked → refused');
+// sub 3D
+await LIB.act(D1, PM, { action: 'model-save', jobId: 'J1', project: { id: 'P', name: 'X', levels: [{ id: 'L1', name: 'First', walls: [{ id: 'w', a: { x: 0, y: 0 }, b: { x: 1, y: 0 }, cost: 99, price: 5 }], openings: [], rooms: [{ id: 'r', name: 'Office', points: sq(0, 0, 1, 1), estimate: 7 }] }], estimate: { total: 1 } }, model3d: { levels: 1 } });
+r = await LIB.subModel(D1, SUBA, 'J1', true); ok(!r.ok, 'default off → refused');
+await LIB.act(D1, EST, { action: 'share-subs3d', jobId: 'J1', mode: 'selected', add: [{ email: 'a@sub.test', id: 'subA' }] });
+r = await LIB.subModel(D1, SUBA, 'J1', true); ok(r.ok && r.note === C.SUB_NOTE, 'sub A allowed + the note');
+ok(!(await LIB.subModel(D1, SUBB, 'J1', true)).ok, 'sub B refused');
+eq(walk(r, 'sub3d').filter(k => !/\.note$/.test(k)), [], 'sub 3D payload: no money / internal keys');
+await LIB.act(D1, EST, { action: 'share-subs3d', jobId: 'J1', mode: 'all' });
+ok((await LIB.subModel(D1, SUBB, 'J1', true)).ok && !(await LIB.subModel(D1, SUBB, 'J1', false)).ok, 'all subs bidding: bidding allowed, not invited refused');
+ok(!(await LIB.subModel(D1, SUP, 'J1', true)).ok, 'a supplier is not shown the sub 3D');
+await LIB.act(D1, EST, { action: 'share-subs3d', jobId: 'J1', mode: 'selected', revoke: [{ email: 'a@sub.test', id: 'subA' }] });
+ok(!(await LIB.subModel(D1, SUBA, 'J1', true)).ok, 'revoke works');
+// the subportal endpoint itself (allow-list walk over what it returns)
+const SP = require(ROOT + '/netlify/functions/subportal.js')._atGate;
+await LIB.act(D1, EST, { action: 'share-suppliers', jobId: 'J1', trade: 'flooring' });
+await LIB.act(D1, EST, { action: 'share-subs3d', jobId: 'J1', mode: 'all' });
+const scope = { jobs: { B9: { data: { crmLeadId: 'J1' } } }, invites: [{ job_id: 'B9' }], myBids: [] };
+const e1 = await SP.atShared(SUP, { jobId: 'B9', ack: true }, 'shared-takeoff', { scope, deps: D1 }); eq(walk(e1, 'shared-takeoff'), [], 'subportal shared-takeoff: allow-listed');
+const e2 = await SP.atShared(SUBA, { jobId: 'B9' }, 'shared-model3d', { scope, deps: D1 }); eq(walk(e2, 'shared-model3d').filter(k => !/\.note$/.test(k)), [], 'subportal shared-model3d: allow-listed');
+let threw = 0; try { await SP.atShared(SUBA, { jobId: 'B9' }, 'shared-takeoff', { scope, deps: D1 }); } catch (e) { threw = e.status; } ok(threw === 403, 'a sub asking for the takeoff → 403');
+threw = 0; try { await SP.atShared(SUBA, { jobId: 'NOPE' }, 'shared-model3d', { scope, deps: D1 }); } catch (e) { threw = e.status; } ok(threw === 404, 'a job not visible → 404');
+ok(JSON.stringify(e1).indexOf('"offer') < 0 && JSON.stringify(e2).indexOf('"offer') < 0, 'my endpoints never return an offer amount');
+// the portals' gc_kv reads never ask for internal keys
+const realFetch = globalThis.fetch; let asked = '';
+globalThis.fetch = async (u) => { asked = String(u); return { ok: true, json: async () => [] }; };
+process.env.SUPABASE_URL = process.env.SUPABASE_URL || 'https://example.invalid'; process.env.SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || 'x';
+for (const f of ['portal.js', 'subportal.js']) { asked = ''; try { await require(ROOT + '/netlify/functions/' + f)._atGate.kvRead(['projects', 'gc_autotakeoff_J1', 'gc_model_marks_J1', 'gc_pb_gaps']); } catch (e) {} ok(asked.indexOf('gc_autotakeoff') < 0 && asked.indexOf('gc_model_marks') < 0 && asked.indexOf('gc_pb_gaps') < 0, f + ' kvRead never reads internal keys'); }
+globalThis.fetch = realFetch;
+
+// ---------------------------------------------------------------- 8. docs/PLANBUILDER-GAPS.md
+let all = C.mergeGaps([], gaps, 'fixture-commercial', new Date().toISOString(), 'fixture');
+const SCR = process.env.AUTOTAKEOFF_REAL_GAPS || '';
+for (const f of SCR.split(',').filter(Boolean)) { try { const g = JSON.parse(fs.readFileSync(f, 'utf8')); all = C.mergeGaps(all, g, path.basename(f).replace(/^gaps_|\.json$/g, ''), new Date().toISOString()); } catch (e) {} }
+const real = path.join(ROOT, 'docs', 'PLANBUILDER-GAPS.real.json');
+if (fs.existsSync(real)) { try { JSON.parse(fs.readFileSync(real, 'utf8')).forEach(x => { all = C.mergeGaps(all, x.gaps, x.job, new Date().toISOString(), x.job); }); } catch (e) {} }
+fs.writeFileSync(path.join(ROOT, 'docs', 'PLANBUILDER-GAPS.md'), C.gapsMarkdown(all));
+ok(fs.readFileSync(path.join(ROOT, 'docs', 'PLANBUILDER-GAPS.md'), 'utf8').includes('Missing from PlanBuilder'), 'docs/PLANBUILDER-GAPS.md written');
+
+console.log(fail ? `AUTOTAKEOFF: ${fail} failed, ${pass} passed` : `AUTOTAKEOFF: all ${pass} passed`);
+process.exit(fail ? 1 : 0);

@@ -13,6 +13,7 @@ import { sheetScale, scaleLabel, parseDim } from './planscale.js';
 import { sheetIdentity, sheetIndex, levelMarks, levelHeights, ceilingTags, levelName, DISC_NAME } from './plansheets.js';
 import { readFloorPlan, readDisciplineSheet, findGrid, alignByGrid, alignByOutline, xf, titleCase } from './vectorplan.js';
 import { readPlanText, matchProduct } from './planspec.js';
+import { readCommercial } from './commercial.js';   /* + AUTOTAKEOFF: commercial schedules (opening / finish key / … SCHEDULE) */
 import { normalizePlan, findRooms } from './planimport.js';
 
 const hyp = Math.hypot;
@@ -25,7 +26,8 @@ export function sheetFromText(i, items, vt, W, H) {
   const texts = textRuns(items, vt);
   const id = sheetIdentity(texts, W, H);
   const spec = readPlanText(texts.filter(t => !t.rot).map(t => ({ x: t.x, y: t.y, text: t.text })), 3);
-  return { i, W, H, texts, ...id, idSure: !!id.number, spec, marks: levelMarks(texts), index: sheetIndex(texts), hash: hashText(texts.map(t => t.text).join('|')), words: texts.length };
+  let commercial = null; try { commercial = readCommercial(texts); } catch (e) { commercial = null; }   /* + AUTOTAKEOFF */
+  return { i, W, H, texts, ...id, idSure: !!id.number, spec, commercial, marks: levelMarks(texts), index: sheetIndex(texts), hash: hashText(texts.map(t => t.text).join('|')), words: texts.length };
 }
 /** After pass 1: titles from the cover's sheet index win (the title block may say less), and kinds follow. */
 export function useIndex(sheets) {
@@ -261,6 +263,9 @@ function mergeSpecs(sheets) {
     sp.rooms.forEach(r => all.rooms.push({ ...r, sheet: s.number }));
     sp.doors.forEach(r => all.doors.push({ ...r, sheet: s.number }));
     sp.windows.forEach(r => all.windows.push({ ...r, sheet: s.number }));
+    const cm = s.commercial;   /* + AUTOTAKEOFF: a commercial schedule fills what the residential reader did not */
+    if (cm && !sp.rooms.length) cm.rooms.forEach(r => all.rooms.push({ ...r, sheet: s.number }));
+    if (cm && !sp.doors.length) cm.doors.forEach(r => all.doors.push({ ...r, sheet: s.number }));
     Object.entries(sp.notes).forEach(([k, v]) => { if (!all.notes[k]) { all.notes[k] = v; all.from[k] = s.number; } });
   });
   return all;

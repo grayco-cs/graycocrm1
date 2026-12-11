@@ -19,8 +19,9 @@ function key(jobId){ var j = cleanId(jobId); return j ? PREFIX + j : ''; }
 var MODEL_PREFIX = 'gc_autotakeoff3d_';     /* the 3D model PlanBuilder built from the same plan set (a PlanBuilder project) */
 function key3d(jobId){ var j = cleanId(jobId); return j ? MODEL_PREFIX + j : ''; }
 var MARKS_PREFIX = 'gc_model_marks_', LIBRARY_KEY = 'gc_model_library', QUEUE_KEY = 'gc_autotakeoff_queue';
+var GAPS_KEY = 'gc_pb_gaps', PROMOTED_KEY = 'gc_pb_catalog_promoted';   /* "Missing from PlanBuilder" (staff) · promoted types */
 function keyMarks(jobId){ var j = cleanId(jobId); return j ? MARKS_PREFIX + j : ''; }
-function isInternalKey(k){ k = s(k).replace(/__(chunk[0-9]+|manifest)$/, ''); return k.indexOf('gc_autotakeoff') === 0 || k.indexOf(MARKS_PREFIX) === 0 || k === LIBRARY_KEY || k === RULES_KEY; }
+function isInternalKey(k){ k = s(k).replace(/__(chunk[0-9]+|manifest)$/, ''); return k.indexOf('gc_autotakeoff') === 0 || k.indexOf(MARKS_PREFIX) === 0 || k === LIBRARY_KEY || k === RULES_KEY || k === GAPS_KEY || k === PROMOTED_KEY; }
 /* PlanBuilder's page entry for the job's auto 3D model (the bid review's "🧊 View 3D") */
 function viewUrl(jobId, view){ var j = cleanId(jobId); return j ? '/planbuilder/?autotakeoff=' + encodeURIComponent(j) + '&view=' + (view || '3d') : ''; }
 var FIELDS = ['autotakeoff', 'autoTakeoff', '_autotakeoff', 'materialList', 'internalMaterials', 'takeoffMaterials'];
@@ -161,9 +162,50 @@ function supplierView(record, share){
     if (!x || x.revoked || !tr || !tr.approved || !s(tr.approved.by)) return;
     out.trades.push({ trade: t, name: TRADE_NAME[t] || t,
       items: arr(tr.items).filter(function(i){ return num(i.qty) != null; }).map(function(i){ return { item: s(i.item).slice(0, 160), qty: num(i.qty), unit: s(i.unit).slice(0, 12), ref: s(i.ref).slice(0, 80) }; }),
-      materials: arr(tr.materials).map(function(m){ return { item: s(m.item).slice(0, 160), qty: num(m.qty), unit: s(m.unit).slice(0, 12) }; }) });
+      materials: arr(tr.materials).map(function(m){ return { item: s(m.item).slice(0, 160), qty: num(m.qty), unit: s(m.unit).slice(0, 12) }; }),
+      /* 🔎 the items that need a price, for a supplier to quote: what it is + brand / model AS THE PLANS STATE THEM — never a price */
+      needsPricing: arr(record.needsPricing).filter(function(n){ return n && n.trade === t && n.status !== 'priced'; }).slice(0, 200).map(function(n){ return { item: s(n.item).slice(0, 160), brand: s(n.brand).slice(0, 120), model: s(n.model).slice(0, 160), description: s(n.description).slice(0, 200), qty: num(n.qty), unit: s(n.unit).slice(0, 12), refs: s(n.refs).slice(0, 120) }; }) });
   });
   return out;
+}
+
+/* ── "Missing from PlanBuilder" (gc_kv gc_pb_gaps): things a plan set had that PlanBuilder has no type for ── */
+function gNorm(v){ return low(v).replace(/[^a-z0-9]+/g, ' ').trim(); }
+/** fold one job's gaps (planbuilder/js/commercial.js gapsOf) into the shared list: dedupe by key, a job counts once */
+function mergeGaps(list, gaps, jobId, now, where){
+  now = now || new Date().toISOString();
+  var L = arr(list).map(function(x){ return Object.assign({}, x, { jobs: arr(x.jobs).slice(), sheets: arr(x.sheets).slice() }); });
+  arr(gaps).forEach(function(g){
+    if (!g || !g.key) return;
+    var o = L.filter(function(x){ return x.key === g.key; })[0];
+    if (!o) { o = { key: g.key, what: g.what, kind: g.kind, trade: g.trade, sheets: [], text: g.text, unit: g.unit, jobs: [], count: 0, first: now, last: now, status: g.object ? 'auto-built' : 'new', needs: g.needs || '', object: g.object || null, autoFrom: g.object ? s((where || jobId) + ' ' + (arr(g.sheets)[0] || '')) : '' }; L.push(o); }
+    if (jobId && o.jobs.indexOf(jobId) < 0) { o.jobs.push(jobId); o.count = o.jobs.length; o.last = now; }
+    arr(g.sheets).forEach(function(sh){ var ref = (jobId ? jobId + ':' : '') + sh; if (o.sheets.indexOf(ref) < 0 && o.sheets.length < 40) o.sheets.push(ref); });
+    if (!o.object && g.object) { o.object = g.object; o.autoFrom = s((where || jobId) + ' ' + (arr(g.sheets)[0] || '')); if (o.status === 'new' || o.status === 'needs build') o.status = 'auto-built'; }
+    if (o.status === 'new' && !g.object) { o.status = 'needs build'; o.needs = o.needs || g.needs || ''; }
+  });
+  return L;
+}
+/** staff "Promote to catalog": a first-class type, no price ("price needed" until the Rate Book / catalog has one) */
+function promote(list, key, by, now, patch){
+  patch = patch || {}; now = now || new Date().toISOString();
+  var L = arr(list).map(function(x){ return Object.assign({}, x); }), o = L.filter(function(x){ return x.key === key; })[0];
+  if (!o) return { list: L, type: null };
+  o.status = 'built'; o.promotedBy = by; o.promotedAt = now;
+  var words = s(patch.match || o.what).replace(/^(Door type|Frame|Finish code)\s+/i, '').replace(/^[A-Z]{1,6}-[0-9]{1,3}[A-Z]?\s+/i, '').replace(/\s*\(.*\)\s*$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  var type = { id: 'gap-' + gNorm(o.what).replace(/\s+/g, '-').slice(0, 40), kind: o.kind === 'finish-code' ? 'finish' : o.kind, trade: patch.trade || o.trade, label: s(patch.label) || o.what, unit: patch.unit || o.unit || 'EA', look: patch.look || (o.object ? 'box' : ''), re: words, object: o.object || null, from: o.autoFrom || arr(o.sheets)[0] || '', promotedBy: by, at: now, price: null };
+  return { list: L, type: type };
+}
+/** the list as Markdown (docs/PLANBUILDER-GAPS.md): most jobs first */
+function gapsMarkdown(list, at){
+  at = at || new Date().toISOString();
+  var L = arr(list).slice().sort(function(a, b){ return (b.count || 0) - (a.count || 0) || ((a.status === 'needs build') === (b.status === 'needs build') ? s(a.what).localeCompare(s(b.what)) : (a.status === 'needs build' ? -1 : 1)); });
+  var cell = function(v){ return s(v).replace(/\|/g, '/').replace(/\n/g, ' ') || '—'; };
+  return '# Missing from PlanBuilder — build plan\n\nWritten ' + at.slice(0, 10) + ' by tools/tests/test_AUTOTAKEOFF.mjs from the plan sets it read (fixtures + the real sets when present).\n' +
+    'Status: **new** → **auto-built** (the plans sized it: a parametric object was made) → **needs build** (not enough drawing) → **built** (promoted to the catalog by staff).\n' +
+    'Prices are never set here: a promoted type stays "price needed" until the Rate Book / catalog has one.\n\n' +
+    '| Jobs | What | Kind | Trade | Status | Auto-built | Needs | Seen on |\n|---:|---|---|---|---|---|---|---|\n' +
+    L.map(function(g){ return '| ' + (g.count || 0) + ' | ' + cell(g.what) + ' | ' + cell(g.kind) + ' | ' + cell(g.trade) + ' | ' + cell(g.status) + ' | ' + (g.object ? cell(g.object.size + ' (' + g.object.unit + ')') : '—') + ' | ' + cell(g.needs) + ' | ' + cell(arr(g.sheets).slice(0, 4).join(', ')) + ' |'; }).join('\n') + '\n';
 }
 
 /* ── "Show 3D model to subs" (default OFF): off | selected (named subs) | all (every sub invited / bidding this job). Revoke = archive. ── */
@@ -206,9 +248,10 @@ function cleanGeom(g){
     if (v && typeof v === 'object') { var o = {}; Object.keys(v).slice(0, 30).forEach(function(k){ if (/^[a-zA-Z0-9_]{1,24}$/.test(k)) o[k] = walk(v[k]); }); return o; } if (typeof v === 'string') return v.slice(0, 40); if (typeof v === 'boolean') return v; return null; }
   return walk(g);
 }
+var MK_SEQ = 0;
 function cleanMark(m, who, now){
   if (!m || typeof m !== 'object') return null; var kind = MARK_KINDS.indexOf(m.kind) > -1 ? m.kind : null; if (!kind) return null;
-  var o = { id: s(m.id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) || ('mk_' + Date.now().toString(36)), kind: kind, by: s(m.by) || s(who && who.email), at: s(m.at) || s(now), layer: s(m.layer).slice(0, 24) || ({ note: 'notes', draw: 'drawings', object: 'objects', repair: 'repairs' })[kind],
+  var o = { id: s(m.id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) || ('mk_' + Date.now().toString(36) + (MK_SEQ = (MK_SEQ + 1) % 1296).toString(36)), kind: kind, by: s(m.by) || s(who && who.email), at: s(m.at) || s(now), layer: s(m.layer).slice(0, 24) || ({ note: 'notes', draw: 'drawings', object: 'objects', repair: 'repairs' })[kind],
     geom: cleanGeom(m.geom), text: s(m.text).slice(0, 2000), color: /^#[0-9a-fA-F]{3,8}$/.test(s(m.color)) ? s(m.color) : '', width: num(m.width), visibleToSubs: m.visibleToSubs === true };
   if (m.link && typeof m.link === 'object') o.link = { trade: s(m.link.trade).slice(0, 24), item: s(m.link.item).slice(0, 160), qty: num(m.link.qty), unit: s(m.link.unit).slice(0, 12), elementId: s(m.link.elementId).slice(0, 80) };
   if (kind === 'repair') { var r = m.repair || {}; o.repair = { type: s(r.type).slice(0, 60), severity: /^(low|medium|high|urgent)$/.test(s(r.severity)) ? s(r.severity) : 'medium', photos: arr(r.photos).slice(0, 12).map(function(p){ return s(p).slice(0, 400); }).filter(function(p){ return /^(https:\/\/|data:image\/(png|jpeg|webp);base64,|photo:|cc:)/.test(p) && p.length < 400; }) }; }
@@ -225,7 +268,7 @@ function marksToManual(marks){
 /* the "Test plans" sandbox: one per person, never a project, never on a portal */
 function sandboxId(email){ var h = 5381, t = low(email); for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return 'sandbox_' + (h >>> 0).toString(36); }
 function isSandbox(jobId){ return /^sandbox_[a-z0-9]+$/.test(s(jobId)); }
-return { PREFIX: PREFIX, MARKS_PREFIX: MARKS_PREFIX, LIBRARY_KEY: LIBRARY_KEY, QUEUE_KEY: QUEUE_KEY, keyMarks: keyMarks, priorityOf: priorityOf, autoRunWanted: autoRunWanted, enqueue: enqueue, nextQueued: nextQueued,
+return { GAPS_KEY: GAPS_KEY, PROMOTED_KEY: PROMOTED_KEY, mergeGaps: mergeGaps, promote: promote, gapsMarkdown: gapsMarkdown, PREFIX: PREFIX, MARKS_PREFIX: MARKS_PREFIX, LIBRARY_KEY: LIBRARY_KEY, QUEUE_KEY: QUEUE_KEY, keyMarks: keyMarks, priorityOf: priorityOf, autoRunWanted: autoRunWanted, enqueue: enqueue, nextQueued: nextQueued,
   estimate3d: estimate3d, targetOk: targetOk, SUPPLIER_NOTICE: SUPPLIER_NOTICE, SUPPLIER_ACK: SUPPLIER_ACK, supplierView: supplierView, subShareOf: subShareOf, subMay: subMay, SUB_NOTE: SUB_NOTE, subModelView: subModelView,
   MARK_KINDS: MARK_KINDS, cleanMark: cleanMark, cleanGeom: cleanGeom, marksToManual: marksToManual, sandboxId: sandboxId, isSandbox: isSandbox,
    MODEL_PREFIX: MODEL_PREFIX, key3d: key3d, viewUrl: viewUrl, ACC_KEY: ACC_KEY, RULES_KEY: RULES_KEY, FIELDS: FIELDS, key: key, cleanId: cleanId, isInternalKey: isInternalKey, stripInternal: stripInternal,

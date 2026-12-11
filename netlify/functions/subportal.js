@@ -212,23 +212,23 @@ function planItemsNoStaff(items, job){ const meta = arr(job && job.plans); retur
    _lib/autotakeoff.js / autotakeoff-core.js (never an internal object with fields taken out):
      shared-takeoff  (supplier) → an APPROVED material list GrayCo shared, quantities / items / units / sheet refs + the notice
      shared-model3d  (sub)      → the view-only 3D model, when "Show 3D model to subs" lets this sub see it (invited / bidding) */
-async function atShared(who, body, action){
-  const AT = require('./_lib/autotakeoff.js'), jobId = s(body && body.jobId);
+async function atShared(who, body, action, t){   /* t: tests only — { scope, deps } */
+  const AT = require('./_lib/autotakeoff.js'), jobId = s(body && body.jobId), td = (t && t.deps) || null;
   const no = function(code, msg){ const e = new Error(msg); e.status = code; return e; };
   if (who.isAdmin || !who.isSub || !okId(jobId)) throw no(403, 'Not shared with you.');
-  const sc = await subScope(who), row = sc.jobs[jobId];
+  const sc = t && t.scope ? t.scope : await subScope(who), row = sc.jobs[jobId];
   if (!row) throw no(404, 'Not shared with you.');
   const job = row.data || {}, crm = s(job.crmLeadId) || s(job.crmProjectId);
   if (!crm) throw no(404, 'Not shared with you.');
   if (action === 'shared-takeoff') {
     if (!who.isSupplier) throw no(403, 'Takeoffs are shared with suppliers only.');
-    const r = await AT.supplierTakeoff(null, who, crm, body.ack === true);
+    const r = await AT.supplierTakeoff(td, who, crm, body.ack === true);
     if (!r.ok) throw no(r.code || 404, r.error || 'Not shared.');
     return r;
   }
   if (who.isSupplier) throw no(403, 'Not shared with you.');
   const invited = arr(sc.invites).some(function(r){ return r.job_id === jobId; }) || arr(sc.myBids).some(function(r){ return r.job_id === jobId; });
-  const r = await AT.subModel(null, who, crm, invited);
+  const r = await AT.subModel(td, who, crm, invited);
   if (!r.ok) throw no(r.code || 403, r.error || 'Not shared with you.');
   return r;
 }
@@ -4755,4 +4755,4 @@ Object.assign(exports._hub, { schedKvUpd });   /* patch PREBID: the pre-bid meet
 Object.assign(exports._hub, { signAll });   /* patch BIDPDF3: 📊 All bids opens a bid-site bid PDF (a signed link, staff only) */
 Object.assign(exports._hub, { subBlockApply, subBlockUndo, subBlockAct, sbkWho });   /* patch SUBBLOCK */
 exports._pick = { pickPeople, pickMark, pickCheck, pickLoad, pickWants, staffUsers };   /* patch PICKROLES (tests) */
-exports._atGate = { kvRead: kvRead };   /* patch AUTOTAKEOFF: tests (the internal-only gate) */
+exports._atGate = { kvRead: kvRead, atShared: atShared };   /* patch AUTOTAKEOFF: tests (the internal-only gate) */

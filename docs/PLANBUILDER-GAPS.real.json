@@ -1,0 +1,166 @@
+[
+ {
+  "job": "real-cabin",
+  "gaps": [
+   {
+    "key": "symbols:e sheet symbols on the plans none read",
+    "what": "E sheet symbols (on the plans — none read)",
+    "kind": "symbols",
+    "trade": "electrical",
+    "sheets": [
+     "A1.3, A1.3"
+    ],
+    "text": "2 E sheets: devices / fixtures drawn as symbols this reader does not recognize",
+    "unit": "EA",
+    "status": "needs build",
+    "needs": "a symbol legend we can read",
+    "object": null
+   }
+  ]
+ },
+ {
+  "job": "real-dorm",
+  "gaps": [
+   {
+    "key": "finish:rbl 1 rubber landing flooring",
+    "what": "RBL-1 Rubber Landing Flooring",
+    "kind": "finish",
+    "trade": "finishes",
+    "sheets": [
+     "I600"
+    ],
+    "text": "RUBBER LANDING FLOORING — TARKETT — COLORSPLASH - OAK ALLEY",
+    "unit": "SF",
+    "status": "needs build",
+    "needs": "a material type (what it is) — the finish key text did not name one we know",
+    "object": null
+   },
+   {
+    "key": "finish:mb 1 markerboard",
+    "what": "MB-1 Markerboard",
+    "kind": "finish",
+    "trade": "finishes",
+    "sheets": [
+     "I600"
+    ],
+    "text": "MARKERBOARD — CLARIDGE — LCS ELITE - WHITE 48\"x72\"",
+    "unit": "SF",
+    "status": "needs build",
+    "needs": "a material type (what it is) — the finish key text did not name one we know",
+    "object": null
+   },
+   {
+    "key": "item:stainless stl backsplash",
+    "what": "Stainless Stl Backsplash",
+    "kind": "item",
+    "trade": "specialties",
+    "sheets": [
+     "A400"
+    ],
+    "text": "TOILET ACCESSORY SCHEDULE M: STAINLESS STL BACKSPLASH",
+    "unit": "EA",
+    "status": "needs build",
+    "needs": "dimensions (a schedule size, or a detail / elevation with dimensions)",
+    "object": null
+   },
+   {
+    "key": "item:fire department",
+    "what": "Fire Department",
+    "kind": "item",
+    "trade": "specialties",
+    "sheets": [
+     "P401"
+    ],
+    "text": "SITE UTILITIES CONNECTION SCHEDULE FDC: FIRE DEPARTMENT",
+    "unit": "EA",
+    "status": "needs build",
+    "needs": "dimensions (a schedule size, or a detail / elevation with dimensions)",
+    "object": null
+   },
+   {
+    "key": "item:connection",
+    "what": "Connection",
+    "kind": "item",
+    "trade": "specialties",
+    "sheets": [
+     "P401"
+    ],
+    "text": "SITE UTILITIES CONNECTION SCHEDULE 1: CONNECTION",
+    "unit": "EA",
+    "status": "needs build",
+    "needs": "dimensions (a schedule size, or a detail / elevation with dimensions)",
+    "object": null
+   },
+   {
+    "key": "symbols:c sheet symbols on the plans none read",
+    "what": "C sheet symbols (on the plans — none read)",
+    "kind": "symbols",
+    "trade": "specialties",
+    "sheets": [
+     "A001, E100, E101"
+    ],
+    "text": "3 C sheets: devices / fixtures drawn as symbols this reader does not recognize",
+    "unit": "EA",
+    "status": "needs build",
+    "needs": "a symbol legend we can read",
+    "object": null
+   },
+   {
+    "key": "symbols:fp sheet symbols on the plans none read",
+    "what": "FP sheet symbols (on the plans — none read)",
+    "kind": "symbols",
+    "trade": "fire",
+    "sheets": [
+     "FP101, FP102, FP103"
+    ],
+    "text": "3 FP sheets: devices / fixtures drawn as symbols this reader does not recognize",
+    "unit": "EA",
+    "status": "needs build",
+    "needs": "a symbol legend we can read",
+    "object": null
+   },
+   {
+    "key": "symbols:m sheet symbols on the plans none read",
+    "what": "M sheet symbols (on the plans — none read)",
+    "kind": "symbols",
+    "trade": "hvac",
+    "sheets": [
+     "M101, M102, M103, M104, M201, M202, M203"
+    ],
+    "text": "7 M sheets: devices / fixtures drawn as symbols this reader does not recognize",
+    "unit": "EA",
+    "status": "needs build",
+    "needs": "a symbol legend we can read",
+    "object": null
+   },
+   {
+    "key": "symbols:p sheet symbols on the plans none read",
+    "what": "P sheet symbols (on the plans — none read)",
+    "kind": "symbols",
+    "trade": "plumbing",
+    "sheets": [
+     "P101, P102, P103, P104, P105, P106, P107, P108, P109"
+    ],
+    "text": "9 P sheets: devices / fixtures drawn as symbols this reader does not recognize",
+    "unit": "EA",
+    "status": "needs build",
+    "needs": "a symbol legend we can read",
+    "object": null
+   },
+   {
+    "key": "symbols:e sheet symbols on the plans none read",
+    "what": "E sheet symbols (on the plans — none read)",
+    "kind": "symbols",
+    "trade": "electrical",
+    "sheets": [
+     "E200, E201, E202, E300, E301, E302, E400"
+    ],
+    "text": "7 E sheets: devices / fixtures drawn as symbols this reader does not recognize",
+    "unit": "EA",
+    "status": "needs build",
+    "needs": "a symbol legend we can read",
+    "object": null
+   }
+  ]
+ }
+]
