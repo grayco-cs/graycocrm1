@@ -1174,7 +1174,7 @@ function recvKind(evt){
   const d = (evt && (evt.data || evt)) || {};
   const to = list(d.to).concat(list(d.cc)).map(x => x.email);
   const hit = (name) => to.some(e => e === name + '@in.grayco-cs.com' || e === name + '@grayco-cs.com');
-  return ['invoices', 'receipts', 'leads', 'bids'].filter(hit)[0] || '';
+  return ['invoices', 'receipts', 'leads', 'bids', 'crm'].filter(hit)[0] || '';   /* patch CRMINBOX: + crm@ */
 }
 function outcomeOf(r){
   const b = (r && r.body) || {}, st = r ? r.status : 0;
@@ -1191,6 +1191,13 @@ function outcomeOf(r){
     return { stored: true, what: 'waiting to match: ' + (s(b.why) || s(b.route) || 'pick the job') + ' (✅ Approvals → 🧾 Match this invoice)' };
   }
   if (b.inbox === 'mailbox-copy') return b.kept ? { stored: true, what: b.invmail === 'maybe' ? 'waiting: possible invoice (📥 Possible invoices from e-mail)' : 'saved: ' + (b.invmail === 'receipt' ? 'receipt' : 'invoice') + ' from ' + (arr(b.boxes).join(', ') || 'a watched mailbox') + (b.already ? ' (already in the CRM)' : '') } : { stored: false, what: 'not an invoice' };   /* patch INVMAIL */
+  if (b.inbox === 'crm') {   /* patch CRMINBOX */
+    if (b.ignored) return { stored: false, what: 'ignored: ' + s(b.ignored).slice(0, 140) };
+    if (b.notice) return { stored: true, what: 'saved: Google group notice' };
+    if (b.already) return { stored: true, what: 'already in 📥 Sent to CRM (' + s(b.id) + ')' };
+    if (b.status === 'dup') return { stored: true, what: 'kept once: ' + s(b.dupOf && b.dupOf.why).slice(0, 120) };
+    return { stored: true, what: 'waiting for review: ✅ Approvals → 📥 Sent to CRM (crm@) — looks like ' + s(b.cat) };
+  }
   if (b.inbox === 'leads') return { stored: true, what: 'saved: lead' };
   if (b.inbox) return { stored: true, what: 'saved: ' + s(b.inbox) };
   if (b.results) return { stored: true, what: 'saved: bid results answer' };
@@ -1250,6 +1257,24 @@ async function processEventCore(evt, opts){
       const mk0 = require('./_lib/money-mail.js').kindOf(recipients(mail, data).filter(x => !IM.copyAddrs().includes(x)), {});   /* also sent to invoices@ / receipts@: exactly that inbox's way */
       try { return { status: 200, body: Object.assign({ inbox: 'mailbox-copy' }, await invmailTake(mail, IM.watchedIn(mail, recipients(mail, data)), 'copy', opts, mk0)) }; }
       catch (e) { return { status: 503, body: { ok: false, inbox: 'mailbox-copy', error: 'GrayCo could not read this mailbox copy for invoices yet (' + s(e && e.message).slice(0, 120) + ') — retry.' } }; }
+    } }
+  /* patch CRMINBOX: crm@grayco-cs.com (a Google Group → crm@in.grayco-cs.com) — anything a GrayCo person sends or forwards into the CRM.
+     NOTHING is filed by itself: the forward is unwrapped, the CRM's own detectors suggest what it is (invoice, receipt, lead / bid,
+     claim, order, estimate, résumé, a customer / sub message, other) and it waits in ✅ Approvals → 📥 Sent to CRM (crm@) for an admin
+     or the office (_lib/crminbox.js). The same e-mail / attachment is kept once. */
+  { const CI = require('./_lib/crminbox.js');
+    if (CI.forCrm(data, mail.headers)) {
+      const own = ownOrAuto(mail); if (own) return { status: 200, body: { ok: true, inbox: 'crm', ignored: own } };
+      if (!dbReady()) return { status: 503, body: { ok: false, error: 'database not configured' } };
+      if (/^(forwarding-noreply|groups-noreply|noreply-.*groups)@google\.com$/.test(mail.from.email) || /@googlegroups\.com$/.test(mail.from.email)) {
+        await kvCas(KV_NOTE, v => arr(v).filter(x => x && x.id !== mail.id).concat([{ id: mail.id || itemId(mail.subject + mail.date), at: nowIso(), from: mail.from.email, subject: mail.subject, text: mail.text.slice(0, 3000) }]).slice(-20));
+        return { status: 200, body: { ok: true, inbox: 'crm', notice: true } };
+      }
+      const bh = await blockedSender(mail);   /* patch SUBBLOCK: a ⛔ blocked sub's mail stays in the quiet log, as everywhere */
+      if (bh) { try { return { status: 200, body: Object.assign({ inbox: 'blocked-sub', blockedSub: true }, await blockedSubMail(mail, 'crm@', bh)) }; } catch (e) { return { status: 503, body: { ok: false, error: 'GrayCo could not keep this e-mail yet (' + s(e && e.message).slice(0, 120) + ') — retry.' } }; } }
+      if (!mail.files.length && !s(mail.text)) return { status: 200, body: { ok: true, inbox: 'crm', ignored: 'empty e-mail' } };
+      try { return { status: 200, body: Object.assign({ inbox: 'crm' }, await CI.take(mail, { storeFile, recipients: recipients(mail, data), eid: s(data.email_id || data.id) })) }; }
+      catch (e) { return { status: 503, body: { ok: false, inbox: 'crm', error: 'GrayCo could not keep this crm@ e-mail yet (' + s(e && e.message).slice(0, 120) + ') — retry.' } }; }
     } }
   /* patch AUTO8: a GC's answer to the estimator's "Bid results?" e-mail (its Reply-To has results+<lead id>@in.grayco-cs.com):
      kept for the CRM (gc_kv gc_bid_results — the lead shows it, the estimator's dashboard counts it); never a new lead */
@@ -1607,7 +1632,7 @@ async function bfApi(event, qs, who, C){
     await kvCas(KV, v => { let items = arr(v); results.length = 0; recs.forEach(r => { const o = bfUpsert(items, r); items = o.items; results.push({ action: o.action, id: o.id, title: r.title, sooner: o.sooner, prNew: o.prNew, dueMove: o.dueMove }); });   /* patch BIDMERGE: + sooner · DUEFIX: + dueMove */ stored2 = items; return items; });
   } catch (e) { return { status: 503, body: { ok: false, error: 'GrayCo could not store this yet (' + (e && e.message) + ') — retry.' } }; }
   try { await bfAfter(recs, results, stored2); } catch (e) {}   /* patch BIDFULL */
-  const after = await afterStore(results, stored2, { group: true });   /* one e-mail → one alert, listing every new lead it brought */
+  const after = await afterStore(results, stored2, { group: true, quiet: !!(opts && opts.quiet) });   /* patch CRMINBOX: quiet = filed from crm@ */   /* one e-mail → one alert, listing every new lead it brought */
   let plans = null; try { plans = await planPickMail(mail, results); } catch (e) { plans = { error: s(e && e.message).slice(0, 160) }; }   /* patch PLANPICK: a plan-room e-mail's plan links → the lead */
   return { status: 200, body: { ok: true, leads: results, read: ai.ok, files: stored.length, skipped: mail.skipped, portal: after.portal, alerts: after.alerts, sooner: after.sooner, plans: plans || undefined } };   /* patch BIDMERGE: + sooner */
 }
@@ -1691,7 +1716,7 @@ async function afterStore(results, items, opt){
   /* patch BIDAUTO (owner 11/23: "all these jobs shouldn't be on bid portal only if we put them on there"): the old patch SYS step that
      opened every estimator lead's draft as a PRIVATE bid job by itself is gone for good (whatever BID_PORTAL_AUTO says). A draft (when
      BID_PORTAL_AUTO=1 makes one) stays a hidden draft — never shown to subs, never "On bid portal" — until a person puts it on. */
-  try { out.alerts = await alertsApi().notifyNew(added, { group: !!(opt && opt.group) }); } catch (e) { out.alerts = { error: s(e && e.message) }; }
+  try { out.alerts = opt && opt.quiet ? { skipped: 'filed from crm@' } : await alertsApi().notifyNew(added, { group: !!(opt && opt.group) }); } catch (e) { out.alerts = { error: s(e && e.message) }; }
   /* patch BIDMERGE: another trade / GC for a project we have is quiet; only an earlier bid due than the project had sends one short note */
   const soon = arr(results).filter(r => r && r.sooner && r.action !== 'added' && byId[r.id] && byId[r.id].status !== 'dismissed');
   if (soon.length) { try { out.sooner = await alertsApi().notifySooner(soon.map(r => Object.assign({}, byId[r.id], { dueWas: r.sooner.from }))); } catch (e) { out.sooner = { error: s(e && e.message) }; } }
@@ -2729,7 +2754,8 @@ exports.handler = async function(event){
         /* patch GCINVFIX: a PM's own GrayCo invoice kept before patch PMINV → looked at again (the stored record, never the mail again) */
         let list = arr(a.v), pmFixed = 0;
         try { const r = await MMK.pmRecheck(list, dn, { crmData: function(){ return core.kvRead(['projects', 'invs', 'invoices', 'gc_deleted_projects']); }, kvListUpdate: function(k, f){ return core.kvListUpdate(k, f); } }); list = arr(r.list); pmFixed = r.fixed.length; } catch (e) {}
-        return J(200, { ok: true, list: list, done: dn, at: nowIso(), pmFixed: pmFixed || undefined }, C); }
+        let crm; if (who.admin || who.office || /^office/i.test(s(who.role))) { try { crm = await require('./_lib/crminbox.js').summary(); } catch (e) { crm = undefined; } }   /* patch CRMINBOX: the ✅ Approvals count rides on this read (no new poll) */
+        return J(200, { ok: true, list: list, done: dn, at: nowIso(), pmFixed: pmFixed || undefined, crm: crm }, C); }
       catch (e) { return J(502, { error: 'Could not read the e-mailed invoices.' }, C); }
     }
     let b = {}; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
@@ -2837,6 +2863,19 @@ exports.handler = async function(event){
     const t0 = Date.now(), r = await processEvent(evt, { inline: true, rerun: true });
     console.log(logLine(evt, r, Date.now() - t0));
     return J(200, { ok: r.status < 500, status: r.status, outcome: outcomeOf(r).what }, C);
+  }
+  /* patch CRMINBOX: 📥 Sent to CRM (crm@) — GET → the cards waiting · POST { op: 'file' (cat) | 'attach' (pid) | 'archive' | 'reopen', id }.
+     Admins and the office only (by role — never by name). */
+  if (qs.crminbox && (event.httpMethod === 'GET' || event.httpMethod === 'POST')) {
+    const who = await staffAuth(event); if (!who.ok) return J(who.code, { error: who.error }, C);
+    if (!(who.admin || who.office || /^office/i.test(s(who.role)))) return J(403, { error: 'Only an admin or the office sees what was sent to crm@.' }, C);
+    if (!dbReady()) return J(500, { error: 'Supabase is not configured on Netlify.' }, C);
+    const CI = require('./_lib/crminbox.js');
+    if (event.httpMethod === 'GET') { try { return J(200, Object.assign({ ok: true }, await CI.summary()), C); } catch (e) { return J(502, { error: 'Could not read the crm@ list.' }, C); } }
+    let b = {}; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
+    if (!/^(file|attach|archive|reopen)$/.test(s(b.op)) || !s(b.id)) return J(400, { error: 'Say what to do with one card.' }, C);
+    try { const r = await CI.act(b, { email: who.email, name: who.name }, { storeFile }); let sm = null; try { sm = await CI.summary(); } catch (e) {} return J(r.ok ? 200 : (r.code || 400), Object.assign({}, r, sm ? { crm: sm } : {}), C); }
+    catch (e) { return J(503, { error: 'Could not save that yet (' + s(e && e.message).slice(0, 120) + ') — try again.' }, C); }
   }
   /* patch INVMAIL: 📥 Possible invoices from e-mail (Owner 1 / Owner 2 / office@ mail the CRM was not sure about) + whether those mailboxes
      are connected (📭) + the invoices lately caught from them. GET → { items, seen, boxes, gmailReading, caught } ·

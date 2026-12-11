@@ -282,7 +282,7 @@ async function flag(items, deps){
   });
   /* tell them (outside the store write; whatever was sent is noted on the alert) */
   const notes = {};
-  for (const a of made) { try { notes[a.id] = await notify(deps, a, a.dgN); } catch (e) { notes[a.id] = { err: s(e && e.message) }; } }
+  for (const a of made) { try { notes[a.id] = deps.quiet ? { skipped: 'filed from crm@' } : await notify(deps, a, a.dgN);   /* patch CRMINBOX: filed by a person from crm@ */ } catch (e) { notes[a.id] = { err: s(e && e.message) }; } }
   if (made.length) await deps.kv.kvCas(KEY, function(v){
     const st = stateOf(v); let ch = false;
     made.forEach(function(a){ const x = st.list[a.id]; if (x && notes[a.id]) { x.notified = Object.assign({ at: at }, notes[a.id]); ch = true; } });

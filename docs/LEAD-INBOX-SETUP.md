@@ -26,10 +26,12 @@
 | **office@grayco-cs.com** | The main office mailbox. | Brittany reads it. |
 | **orders@grayco-cs.com** | Supplier order confirmations. | Linked to the job: delivery, schedule, Materials arriving. |
 | **estimates@grayco-cs.com** | Estimators e-mail a takeoff or estimate (Word, PDF, Excel) to the CRM. | Stored for the office to build the estimate. |
+| **crm@grayco-cs.com** | Anything for the CRM: forward invoices, receipts, leads, bid invitations, insurance mail, orders, takeoffs, résumés, customer or sub e-mails. Use it when you are not sure which address. | Nothing is filed by itself. It waits in ✅ Approvals → 📥 Sent to CRM (crm@) for an admin or the office, with what the CRM thinks it is. One tap files it the same way as the specific address. Setup: docs/CRM-INBOX-SETUP.md. |
 | **replies@ · portal@ · news@** | Send-only. The CRM sends from them (portal links, newsletters); replies@ is the Reply-To of automatic e-mails. | Nothing reads them by machine; people answer replies@. |
 
 - Never sign up for bid sites with bids@ or your personal e-mail. Use leads@grayco-cs.com. Company service accounts (Twilio, Netlify, Resend, Supabase, Google Cloud, Meta, CompanyCam) are signed up with accounts@grayco-cs.com; replies@ is only the Reply-To of the CRM's e-mails.
 - Forward any invoice you get to invoices@grayco-cs.com.
+- Not sure where something goes? Forward it to crm@grayco-cs.com: the admins and the office file it from ✅ Approvals.
 - Forward receipts (photo or PDF) to receipts@grayco-cs.com.
 - Insurance correspondence: copy claims@grayco-cs.com.
 - Tell subcontractors: invoices and pay requests go to invoices@, their prices for our bids go to bids@.

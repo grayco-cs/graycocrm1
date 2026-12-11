@@ -326,6 +326,39 @@ async function drain(opts){
   return out;
 }
 
+/* ── patch CRMINBOX: a résumé the office filed from 📥 Sent to CRM (crm@) → the SAME applications list as a sure e-mailed one (status
+   'new': an admin's CRM puts it on Admin → Hiring at Applied; the same person already there → 'duplicate', archived, never twice).
+   mail = the e-mail as read (files with buf); o = { box, storeFile, apps?, candidates?, by }. Nothing is sent to the applicant. */
+async function fromMail(mail, o){
+  o = o || {};
+  const apps = o.apps || APPS, storeFile = o.storeFile || L().storeFile;
+  let candidates = []; try { candidates = arr(o.candidates ? await o.candidates() : (await core().kvRead(['candidates'])).candidates); } catch (e) {}
+  const j = judge(mail, { positions: POSITIONS_BASE.concat(candidates.map(c => s(c && c.position)).filter(Boolean)) });
+  const box = s(o.box) || 'crm@grayco-cs.com', mid = s(mail.messageId), id = appIdOf(box, { id: s(mail.id) }, mid);
+  let file = j.file;
+  if (!file) file = arr(mail.files).find(f => f && f.buf && DOC_EXT.test(s(f.name))) || null;   /* the office said it is a résumé: its document */
+  let resume = null;
+  if (file) {
+    const type = typeOfFile(file), name = s(file.name).slice(0, 120) || 'resume';
+    if (file.buf.length > MAX_FILE) resume = { name, why: 'larger than 4 MB — open the e-mail' };
+    else { const st = await storeFile(file.buf, type, name); if (!(st && st.stored && st.ref)) throw new Error('could not keep the résumé file'); resume = { ref: st.ref, hash: st.hash, name, type, size: file.buf.length }; }
+  }
+  const at = s(mail.date) && !isNaN(Date.parse(mail.date)) ? new Date(mail.date).toISOString() : nowIso();
+  const app = { id, at, status: 'new', via: 'email', source: j.source || 'E-mail', name: j.name || s(mail.from && mail.from.name), email: low(j.email || (mail.from && !staff(mail.from.email) ? mail.from.email : '')),
+    phone: j.phone, position: j.position, experience: '', availability: '', address: '', message: s(mail.text).slice(0, 1500), resume, mailbox: box, mid: mid.slice(0, 300),
+    subject: s(mail.subject).slice(0, 200), why: 'filed from crm@ by ' + (s(o.by) || 'the office'), reviewedBy: low(o.by), reviewedAt: nowIso(), createdAt: nowIso() };
+  let added = null, already = null;
+  await apps.cas(list => {
+    added = null; already = null;
+    const ex = list.find(x => x && (x.id === id || (mid && low(x.mid) === low(mid)))); if (ex) { already = ex; return undefined; }
+    const dup = sameAs(app, candidates, list);
+    const a = dup ? Object.assign({}, app, { status: 'duplicate', dupOf: dup, archivedAt: nowIso() }) : app;
+    added = a; list.push(a); return list.slice(-APPS_KEEP);
+  });
+  if (already) return { ok: true, already: true, id: s(already.id), status: s(already.status) };
+  return { ok: true, id: added.id, status: added.status, name: added.name, position: added.position, dupOf: added.dupOf || null };
+}
+
 /* ── 6. the Hiring board's "Maybe résumés — review" (website-intake ?resumes=maybe, POST ?act=resume) ── */
 function maybeRow(a){
   return { id: a.id, at: a.at, name: a.name || '', email: a.email || '', phone: a.phone || '', position: a.position || '', source: a.source || '', subject: a.subject || '', why: a.why || '',
@@ -346,4 +379,4 @@ async function decide(id, act, who, store){
   return r;
 }
 
-module.exports = { QKEY, BOARDS, POSITIONS_BASE, rowLooks, queue, judge, drain, notify, whoFor, noticeText, sameAs, appIdOf, maybeList, decide, maybeRow, boardOf, fromBoardSubject, isPersonName, resumeScore, matchPosition, gmailLink, APPS };
+module.exports = { fromMail, QKEY, BOARDS, POSITIONS_BASE, rowLooks, queue, judge, drain, notify, whoFor, noticeText, sameAs, appIdOf, maybeList, decide, maybeRow, boardOf, fromBoardSubject, isPersonName, resumeScore, matchPosition, gmailLink, APPS };
