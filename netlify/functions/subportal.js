@@ -4173,30 +4173,61 @@ function ceUa(ua){
   return dev + ' ' + br;
 }
 function ceWho(id){ return id ? crypto.createHash('sha256').update('gc-bidsite-errlog|' + s(id)).digest('hex').slice(0, 12) : ''; }
-async function ceRead(){
-  const r = await fetch(sbUrl() + '/rest/v1/gc_kv?select=value,updated_at&key=eq.' + CE_KEY, { headers: H() });
+async function ceRead(key){
+  const r = await fetch(sbUrl() + '/rest/v1/gc_kv?select=value,updated_at&key=eq.' + (key || CE_KEY), { headers: H() });
   if (!r.ok) return null;
   const rows = await r.json().catch(function(){ return null; }); if (!Array.isArray(rows)) return null;
   let v = rows[0] ? rows[0].value : null; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
-  return { rows: arr(v && v.rows), at: s(rows[0] && rows[0].updated_at), exists: !!rows[0] };
+  return { rows: arr(v && v.rows), value: v, at: s(rows[0] && rows[0].updated_at), exists: !!rows[0] };
+}
+/* patch ERRDIGEST: read → change → write only if nobody wrote in between (updated_at), 4 tries — for the log and the digest alike */
+async function ceCas(key, change){
+  for (let i = 0; i < 4; i++) {
+    const cur = await ceRead(key); if (!cur) return { ok: false };
+    const next = change(cur); if (next === undefined) return { ok: true };
+    const now = new Date().toISOString();
+    const w = cur.exists
+      ? await fetch(sbUrl() + '/rest/v1/gc_kv?key=eq.' + key + '&updated_at=eq.' + encodeURIComponent(cur.at), { method: 'PATCH', headers: H({ Prefer: 'return=representation' }), body: JSON.stringify({ value: next, updated_at: now }) })
+      : await fetch(sbUrl() + '/rest/v1/gc_kv', { method: 'POST', headers: H({ Prefer: 'return=representation' }), body: JSON.stringify({ key: key, value: next, updated_at: now }) });
+    if (w.ok) { const back = await w.json().catch(function(){ return []; }); if (!cur.exists || (Array.isArray(back) && back.length)) return { ok: true }; }
+  }
+  return { ok: false };
+}
+async function ceLog(row){
+  const sig = [row.kind, row.msg, row.call, row.status, row.build, row.where].join('|');
+  const r = await ceCas(CE_KEY, function(cur){
+    const list = cur.rows.slice(), have = list.find(function(x){ return x && [x.kind, x.msg, x.call, x.status, x.build, x.where].join('|') === sig; });
+    if (have) { have.n = (Number(have.n) || 1) + 1; have.last = row.at; if (row.who && have.who !== row.who) have.others = Math.min(999, (Number(have.others) || 0) + 1); }
+    else list.push(row);
+    return { v: 1, rows: list.slice(-CE_MAX) };
+  });
+  /* patch ERRDIGEST: the PII-free digest (gc_kv gc_bidsite_errdigest, class 'staff' — read like 'projects' / 'leads'; see _lib/errdigest.js).
+     Only kind / call / status / route name / a re-scrubbed message go in — never who, the browser, the build or the full where. */
+  if (r.ok) { try { const ED = require('./_lib/errdigest.js'); await ceCas(ED.KEY, function(cur){ return ED.fold(cur.value, { kind: row.kind, call: row.call, status: row.status, where: row.where, msg: row.msg }); }); } catch (e) {} }
+  return r;
 }
 async function clientError(body, event, whoId){
   const row = { who: ceWho(whoId), kind: s(body.kind) === 'call' ? 'call' : 'error', msg: ceClean(body.message, 300), where: ceClean(body.where, 160), call: s(body.call).replace(/[^\w:-]/g, '').slice(0, 40),
     status: Math.max(0, Math.min(999, parseInt(body.status, 10) || 0)), build: s(body.build).replace(/[^\w.-]/g, '').slice(0, 60), ua: ceUa(gcHeader(event, 'user-agent')), at: new Date().toISOString(), n: 1 };
   if (!row.msg && !row.call) return { ok: true, skipped: true };
-  const sig = [row.kind, row.msg, row.call, row.status, row.build, row.where].join('|');
-  for (let i = 0; i < 4; i++) {
-    const cur = await ceRead(); if (!cur) return { ok: false };
-    const list = cur.rows.slice(), have = list.find(function(x){ return x && [x.kind, x.msg, x.call, x.status, x.build, x.where].join('|') === sig; });
-    if (have) { have.n = (Number(have.n) || 1) + 1; have.last = row.at; if (row.who && have.who !== row.who) have.others = Math.min(999, (Number(have.others) || 0) + 1); }
-    else list.push(row);
-    const next = { v: 1, rows: list.slice(-CE_MAX) }, now = new Date().toISOString();
-    const w = cur.exists
-      ? await fetch(sbUrl() + '/rest/v1/gc_kv?key=eq.' + CE_KEY + '&updated_at=eq.' + encodeURIComponent(cur.at), { method: 'PATCH', headers: H({ Prefer: 'return=representation' }), body: JSON.stringify({ value: next, updated_at: now }) })
-      : await fetch(sbUrl() + '/rest/v1/gc_kv', { method: 'POST', headers: H({ Prefer: 'return=representation' }), body: JSON.stringify({ key: CE_KEY, value: next, updated_at: now }) });
-    if (w.ok) { const back = await w.json().catch(function(){ return []; }); if (!cur.exists || (Array.isArray(back) && back.length)) return { ok: true }; }
-  }
-  return { ok: false };
+  return ceLog(row);
+}
+/* patch ERRDIGEST: a SERVER-side failure of the bid site's main actions (subportal.js / bid-hub.js: a 5xx answer or a throw) → the same
+   log + digest, kind 'server': the action name, the status and the error's class + short message (scrubbed like the digest). Called by the
+   top-level handler wrappers only after the answer is made — the answer never changes; a failure here is swallowed (2.5 s at most). */
+const SE_SKIP = /^(client-error|client-errors)$/;
+async function serverError(where, action, status, err){
+  try {
+    action = s(action).replace(/[^\w:-]/g, '').slice(0, 40); if (SE_SKIP.test(action)) return { ok: true, skipped: true };
+    const ED = require('./_lib/errdigest.js');
+    const cls = err && err.name ? s(err.name).replace(/[^\w]/g, '').slice(0, 40) : '';
+    const msg = ED.scrub(ceClean((cls ? cls + ': ' : '') + s(err && err.message ? err.message : err || ('HTTP ' + status)), 300), 300);
+    const row = { who: '', kind: 'server', msg: msg, where: ED.whereOf(where), call: action, status: Math.max(0, Math.min(999, parseInt(status, 10) || 0)), build: 'server', ua: 'server', at: new Date().toISOString(), n: 1 };
+    let to = null;
+    const r = await Promise.race([ceLog(row), new Promise(function(res){ to = setTimeout(function(){ res({ ok: false, timeout: true }); }, 2500); })]);
+    if (to) clearTimeout(to);
+    return r;
+  } catch (e) { return { ok: false }; }
 }
 
 /* ═══ patch MANUALBID (owner 12/3) — "needed to be able to add manual bids here so i can estimate better, make sure it works together"
@@ -4306,7 +4337,7 @@ async function bmLinkSignup(profile, inviteData){
   return rows.length;
 }
 
-exports.handler = async function (event) {
+async function spHandler(event) {
   const headers = gcCors(event);
   const J = function(code, body){ return { statusCode: code, headers: headers, body: JSON.stringify(body) }; };
   if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers: headers, body: '' };
@@ -4573,10 +4604,23 @@ exports.handler = async function (event) {
   } catch (e) {
     if (e.status) return J(e.status, Object.assign({ error: e.message }, e.extra && typeof e.extra === 'object' ? e.extra : {}));   /* patch BSFILL: + existingId on a duplicate */
     console.error('[subportal]', action, e);
+    try { if (event && typeof event === 'object') event.__gcSrvErr = e; } catch (x) {}   /* patch ERRDIGEST: for the wrapper's log only */
     return J(500, { error: 'Something went wrong. Try again, or call GrayCo ' + OFFICE_PHONE + '.' });
   }
+}
+/* patch ERRDIGEST: the top-level wrapper — a 5xx or a throw is logged (serverError, kind 'server'); the answer is passed on unchanged */
+exports.handler = async function (event) {
+  let res;
+  try { res = await spHandler(event); }
+  catch (e) { let a = ''; try { a = s(JSON.parse((event && event.body) || '{}').action); } catch (x) {} await serverError('subportal', a, 500, e); throw e; }
+  if (res && res.statusCode >= 500) {
+    let a = ''; try { a = s(JSON.parse((event && event.body) || '{}').action); } catch (x) {}
+    await serverError('subportal', a, res.statusCode, (event && event.__gcSrvErr) || (function(){ try { return { message: s(JSON.parse(res.body).error) }; } catch (x) { return null; } })());
+  }
+  return res;
 };
 /* patch SYS: the CRM's 🏗 Bid portal tab (bid-hub.js) works on the same rows with the same helpers — one copy of each */
+exports._errlog = { serverError, clientError, ceLog };   /* patch ERRDIGEST: bid-hub.js logs its own 5xx through the same path */
 exports._docver = { myWork: function(pr){ return myWork(pr); } };   /* patch PORTALDOCS: tests */
 exports._sv = { svUnconfirmed, svConfirm, svResend, SV_MSG, svConfirmCode, svUrl };   /* patch SUBREACCT: + svUrl */   /* + patch LATECODE */   /* SIGNUPVERIFY: portal-access / sub-accounts / tests */
 exports._subprice = { spMay, spStrip, SP_FIELDS };   /* patch SUBPRICE: tests */
