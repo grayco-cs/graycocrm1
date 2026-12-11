@@ -177190,8 +177190,10 @@ function applyWt(){
       note = 'final pay app to-do';
     } else {
       var contract = num(p.contract || p.contractValue || p.contractAmount), billed = typeof W._gcClientInvoiced === 'function' ? num(W._gcClientInvoiced(p.id)) : 0;
-      var amt = r2(contract - billed);
-      if (contract > 0 && amt > 0.01) {
+      var amt = r2(contract - billed), dpIv = null, isPlan = !!(p.drawMode === 'plan' && p.drawPlan && W._gcPropTerms && W._gcPropTerms.makeDrawInvoice);   /* patch ESTPAYFIX: a draw-plan job — the plan's remaining draws, on one invoice */
+      if (isPlan) { try { dpIv = W._gcPropTerms.makeDrawInvoice(Object.assign({}, p, { pct: 100 }), 100, 'milestone'); } catch (e) {} }
+      if (dpIv) { invId = s(dpIv.id); note = 'the draw invoice ' + money(num(dpIv.amt)); }
+      else if (contract > 0 && amt > 0.01 && !isPlan) {
         var d = today(); invId = 'INV_WT_' + p.id + '_' + s(w.id);
         var inv = { id: invId, pid: p.id, type: 'client', drawType: billed > 0 ? 'Final' : 'Final (100%)', client: s(p.client), customer: s(p.client), po: s(p.autoPO || p.po), autoPO: s(p.autoPO || p.po), project: s(p.name),
           desc: 'Final invoice — walkthrough signed by ' + s(r.name) + ' — ' + s(p.name) + (billed > 0 ? ' (balance due)' : ''), amt: amt, date: d, due: addDays(d, 30), status: 'draft', createdBy: 'final walkthrough signed', isFinal: true, created: d, createdAt: nowIso() };
@@ -297566,6 +297568,17 @@ function makeDrawInvoice(p, pct, why){
       var nr = due.filter(function(d){ return d.row && d.net > 0; })[0]; if (nr) return plus(s(p.completionDate || p.completedAt || p.completedDate || today).slice(0, 10), nr.net);   /* patch PAYTERMS: commercial's final 10% — Net 30 after completion */
       if (fin) return ret ? s(p._punchClearedAt || today).slice(0, 10) : today;
       return ret ? plus(s(p._punchClearedAt || today).slice(0, 10), 30) : plus(today, n); })(), payTerms: ret ? 'net30' : s(p.payTerms), termsStamp: 'draw-plan', status: 'draft', createdBy: 'draw-plan', why: why || 'pct' };
+  var open = invsOf(p.id).filter(function(iv){ return iv && iv.createdBy === 'draw-plan' && arr(iv.drawIds).length && /^draft$/i.test(s(iv.status)) && !s(iv.sentAt) && !s(iv.emailedAt) && !s(iv.sent) && !s(iv.qboId) && iv.deleted !== true; })[0];   /* patch ESTPAYFIX: one invoice */
+  if (open) {
+    var ids0 = arr(open.drawIds), addL = inv.drawLines.filter(function(l){ return ids0.indexOf(l.id) < 0; }); if (!addL.length) return open;
+    var lines = arr(open.drawLines).concat(addL), tot = r2(lines.reduce(function(a, l){ return a + num(l.amt); }, 0));
+    var mg = Object.assign({}, open, { drawIds: ids0.concat(addL.map(function(l){ return l.id; })), drawLines: lines, amt: tot, desc: 'Draw ready — job at ' + Math.round(pct) + '%: ' + money(tot) + ' (' + lines.map(function(l){ return s(l.desc); }).join(' + ') + ')', due: inv.due, why: inv.why, updatedAt: new Date().toISOString() });
+    var swap = function(l){ return (Array.isArray(l) ? l : []).map(function(x){ return x && s(x.id) === s(open.id) ? mg : x; }); };
+    if (typeof W._setInvoices === 'function') W._setInvoices(swap); else if (W._gcApplySync) W._gcApplySync('invoices', swap(C().invoices));
+    try { if (W._crm && Array.isArray(W._crm.invoices)) W._crm.invoices = swap(W._crm.invoices); } catch (x) {}
+    try { var aq = JSON.parse(localStorage.getItem('gc_invoice_approvals') || '[]'), ch = false; aq.forEach(function(a){ if (a && a.invId === mg.id && a.status === 'pending') { a.amt = mg.amt; a.desc = mg.desc; ch = true; } }); if (ch) localStorage.setItem('gc_invoice_approvals', JSON.stringify(aq)); } catch (x) {}   /* the ✅ Approvals card shows the new total */
+    return mg;
+  }
   if (typeof W._setInvoices === 'function') W._setInvoices(function(l){ return (Array.isArray(l) ? l : []).concat([inv]); });
   else if (W._gcApplySync) W._gcApplySync('invoices', arr(C().invoices).concat([inv]));
   try { if (W._crm && Array.isArray(W._crm.invoices) && W._crm.invoices.indexOf(inv) < 0) W._crm.invoices = W._crm.invoices.concat([inv]); } catch (x) {}

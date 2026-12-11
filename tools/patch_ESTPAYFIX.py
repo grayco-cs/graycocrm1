@@ -290,6 +290,29 @@ once("set: function(rows){ if (S.cur) { S.cur.sched = rows; touch(); } }",
      "set: function(rows){ if (S.cur) { S.cur.sched = rows; touch(); if (S.msg && /^Payment schedule:/.test(S.msg[0])) unstatus(); } }")
 once("reset: function(){ if (S.cur) { S.cur.sched = null; touch(); } }",
      "reset: function(){ if (S.cur) { S.cur.sched = null; touch(); if (S.msg && /^Payment schedule:/.test(S.msg[0])) unstatus(); } }")
+# 14. owner 12/10: "If jobs are dragged from 0-100 then only the one draw comes … don't make multiple invoices for each draw, just group all
+#     together." makeDrawInvoice already puts every draw a progress change makes due on ONE invoice (a labelled line each). Now a later
+#     change adds its draws to this job's draw invoice that is still an unsent draft, instead of a second invoice; a sent one is never
+#     touched (the new draws get their own invoice). The 🏁 Final walkthrough's signature on a draw-plan job goes the same way (the
+#     plan's remaining draws, merged), not a separate lump "Final" invoice the plan would bill again.
+once("  if (typeof W._setInvoices === 'function') W._setInvoices(function(l){ return (Array.isArray(l) ? l : []).concat([inv]); });\n  else if (W._gcApplySync) W._gcApplySync('invoices', arr(C().invoices).concat([inv]));",
+     "  var open = invsOf(p.id).filter(function(iv){ return iv && iv.createdBy === 'draw-plan' && arr(iv.drawIds).length && /^draft$/i.test(s(iv.status)) && !s(iv.sentAt) && !s(iv.emailedAt) && !s(iv.sent) && !s(iv.qboId) && iv.deleted !== true; })[0];   /* patch ESTPAYFIX: one invoice */\n"
+     "  if (open) {\n"
+     "    var ids0 = arr(open.drawIds), addL = inv.drawLines.filter(function(l){ return ids0.indexOf(l.id) < 0; }); if (!addL.length) return open;\n"
+     "    var lines = arr(open.drawLines).concat(addL), tot = r2(lines.reduce(function(a, l){ return a + num(l.amt); }, 0));\n"
+     "    var mg = Object.assign({}, open, { drawIds: ids0.concat(addL.map(function(l){ return l.id; })), drawLines: lines, amt: tot, desc: 'Draw ready — job at ' + Math.round(pct) + '%: ' + money(tot) + ' (' + lines.map(function(l){ return s(l.desc); }).join(' + ') + ')', due: inv.due, why: inv.why, updatedAt: new Date().toISOString() });\n"
+     "    var swap = function(l){ return (Array.isArray(l) ? l : []).map(function(x){ return x && s(x.id) === s(open.id) ? mg : x; }); };\n"
+     "    if (typeof W._setInvoices === 'function') W._setInvoices(swap); else if (W._gcApplySync) W._gcApplySync('invoices', swap(C().invoices));\n"
+     "    try { if (W._crm && Array.isArray(W._crm.invoices)) W._crm.invoices = swap(W._crm.invoices); } catch (x) {}\n"
+     "    try { var aq = JSON.parse(localStorage.getItem('gc_invoice_approvals') || '[]'), ch = false; aq.forEach(function(a){ if (a && a.invId === mg.id && a.status === 'pending') { a.amt = mg.amt; a.desc = mg.desc; ch = true; } }); if (ch) localStorage.setItem('gc_invoice_approvals', JSON.stringify(aq)); } catch (x) {}   /* the ✅ Approvals card shows the new total */\n"
+     "    return mg;\n"
+     "  }\n"
+     "  if (typeof W._setInvoices === 'function') W._setInvoices(function(l){ return (Array.isArray(l) ? l : []).concat([inv]); });\n  else if (W._gcApplySync) W._gcApplySync('invoices', arr(C().invoices).concat([inv]));")
+once("      var amt = r2(contract - billed);\n",
+     "      var amt = r2(contract - billed), dpIv = null, isPlan = !!(p.drawMode === 'plan' && p.drawPlan && W._gcPropTerms && W._gcPropTerms.makeDrawInvoice);   /* patch ESTPAYFIX: a draw-plan job — the plan's remaining draws, on one invoice */\n"
+     "      if (isPlan) { try { dpIv = W._gcPropTerms.makeDrawInvoice(Object.assign({}, p, { pct: 100 }), 100, 'milestone'); } catch (e) {} }\n")
+once("      if (contract > 0 && amt > 0.01) {\n        var d = today(); invId = 'INV_WT_'",
+     "      if (dpIv) { invId = s(dpIv.id); note = 'the draw invoice ' + money(num(dpIv.amt)); }\n      else if (contract > 0 && amt > 0.01 && !isPlan) {\n        var d = today(); invId = 'INV_WT_'")
 # 8b. the quick form's state() reports the payment choice (the switch, the person's own schedule) for tests / support
 once("cur: S.cur && { id: S.cur.id, pid: S.cur.pid, leadId: S.cur.leadId, starter: S.cur.starter, paper: S.cur.paper, sections: clone(S.cur.sections) },",
      "cur: S.cur && { id: S.cur.id, pid: S.cur.pid, leadId: S.cur.leadId, starter: S.cur.starter, paper: S.cur.paper, sections: clone(S.cur.sections), pay: S.cur.pay ? clone(S.cur.pay) : null, sched: !!S.cur.sched },   /* patch ESTPAYFIX */")
