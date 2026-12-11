@@ -1429,6 +1429,73 @@ function dsPaint(){
 }
 /*DOCSUPER-END*/
 
+/*DOCSHARE*/
+/* ── patch DOCSHARE: who sees each file — 🔒 CRM only / 👁 Show on portal / 📣 Portal + let the customer know (window._gcDocShare).
+   A file the rules allow starts 👁 (the owner: "most will be on portal"); a blocked one is 🔒 only, with the reason; a file that reads
+   as sub / internal paperwork starts 🔒 (a person may still pick 👁 — the old "⚠ you turned it on"). Never 📣 by default.
+   📣: on Import, for each job ONE message listing its files (✉️ / 📱 as picked at the foot) goes to ✅ Approvals. ── */
+function DSH(){ return W._gcDocShare || null; }
+function dshRow(r){
+  var X = DSH(); r.shareWhy = X ? X.block({ name: r.name, path: r.path, cat: r.cat, portalRule: r.portalRule, subMoney: r.subMoney }) : '';
+  r.share = r.shareWhy || (r.portalWhy && !r.certPay) ? 'crm' : 'portal';
+  r.portal = r.share !== 'crm';
+}
+function dshTw(r){ var X = DSH(); return X ? X.tellWhy(r.pid) : 'not ready'; }
+function dshPick(r){ var X = DSH(); if (!X) return 'Show in the customer’s portal'; if (!r.share) r.share = r.portal ? 'portal' : 'crm'; if (r.share !== 'crm' && !r.portal) r.share = 'crm'; if (r.share === 'crm' && r.portal) r.share = 'portal'; if (r.share === 'tell' && dshTw(r)) r.share = 'portal'; return X.pickHtml(r.id, r.share, r.shareWhy || '', dshTw(r), !!(r.portalWhy || r.subMoney || r.portalNote)); }   /* the dialog's own reason line already says why */
+function dshTellPids(){ var o = {}; S.rows.forEach(function(r){ if (r.share === 'tell' && r.portal && r.pid && !/^__/.test(r.pid)) o[r.pid] = 1; }); return Object.keys(o); }
+function dshAllHtml(){ var X = DSH(); if (!X) return ''; if (S.dshAll == null) S.dshAll = X.lastAll(); return X.allHtml(S.dshAll); }
+function dshSetAll(v){
+  S.dshAll = v; var X = DSH(); if (X) X.remember(v);
+  S.rows.forEach(function(r){ if (r.status === 'big' || r.pid === '__co' || r.pid === '__skip') return; if (r.shareWhy) { r.share = 'crm'; r.portal = false; return; } r.share = v === 'tell' && dshTw(r) ? 'portal' : v; r.portal = r.share !== 'crm'; });
+}
+function dshFoot(F){
+  var X = DSH(), pids = dshTellPids(), foot = F.querySelector('.foot'); if (!X || !foot || !pids.length) return;
+  if (!S.dshHow) S.dshHow = X.howDefault(pids);
+  var n = S.rows.filter(function(r){ return r.share === 'tell' && r.portal && r.pid && !/^__/.test(r.pid); }).length;
+  var w = D.createElement('div'); w.style.cssText = 'flex:1 1 100%'; w.innerHTML = X.howHtml(S.dshHow, pids).replace('<b>📣 Let the customer know by:</b>', '<b>📣 ' + n + ' file' + (n === 1 ? '' : 's') + ' — let the customer know by:</b>');
+  foot.insertBefore(w, foot.firstChild);
+  w.addEventListener('change', function(e){ if (e.target.matches && e.target.matches('[data-gcsh-hw]')) { S.dshHow = X.readHow(w, S.dshHow); X.rememberHow(S.dshHow); } });
+}
+function dshWire(L){
+  if (L.__dsh) return; L.__dsh = true;
+  L.addEventListener('click', function(e){
+    if (!S || S.busy) return;
+    var a = e.target.closest && e.target.closest('[data-gcsh-allv]'); if (a) { dshSetAll(a.getAttribute('data-gcsh-allv')); paint(); return; }
+    var b = e.target.closest && e.target.closest('[data-gcsh-v]'); if (!b || b.disabled) return;
+    var pk = b.closest('[data-gcsh-pick]'), r = pk && rowById(pk.getAttribute('data-gcsh-pick')); if (!r) return;
+    e.preventDefault();
+    r.share = b.getAttribute('data-gcsh-v'); r.portal = r.share !== 'crm'; paint();
+  });
+}
+var DSH_T = null;
+function dshStamp(rec, r, by){
+  rec.docShare = rec.portalShare === true ? (r.share === 'tell' ? 'tell' : 'portal') : 'crm'; rec.docShareAt = rec.uploadedAt; rec.docShareBy = by;
+  if (rec.docShare === 'tell') { DSH_T = DSH_T || {}; (DSH_T[rec.pid] = DSH_T[rec.pid] || []).push(rec.id); }
+}
+async function dshSend(bid, prog){
+  var X = DSH(), T = DSH_T, out = []; DSH_T = null; if (!X || !T) return out;
+  var all = await docsNow(), by = {}; all.forEach(function(d){ if (d && d.id) by[d.id] = d; });
+  for (var pid in T) {
+    var files = T[pid].map(function(id){ return by[id]; }).filter(function(d){ return d && d.portalShare === true && d.docArchived !== true; }).map(function(d){ return { id: d.id, name: d.name }; });
+    if (!files.length) continue;
+    var h = X.howFor(pid, S.dshHow || X.lastHow());
+    if (!h.email && !h.text) { out.push({ pid: pid, n: files.length, r: { ok: false, error: (S.dshHow && S.dshHow.text && !S.dshHow.email ? 'no cell on file' : S.dshHow && S.dshHow.email && !S.dshHow.text ? 'no e-mail on file' : 'no e-mail or cell picked / on file') + '.' } }); continue; }
+    if (prog) prog.textContent = '📣 Asking ✅ Approvals to tell the customer of ' + (proj(pid) ? s(proj(pid).name) : 'the job') + '…';
+    var r = await X.notify(pid, files, h, bid + '_' + String(pid).replace(/[^A-Za-z0-9]/g, '').slice(0, 14));
+    out.push({ pid: pid, n: files.length, r: r });
+  }
+  return out;
+}
+function dshDone(out){ var X = DSH(); if (!X || !out || !out.length) return ''; return '<div class="sum" data-gcsh-done>' + out.map(function(o){ return esc(X.sayResult(o.pid, o.r, o.n)); }).join('<br>') + '</div>'; }
+/* the job's Files & Docs "📎 Upload Files": this dialog, on that job, the file picker open */
+function dshOpenFor(pid, pick){
+  open(); if (!S) return;
+  var sel = D.querySelector('#gczi-ov [data-zi="mode"]');
+  if (sel && proj(pid)) { sel.value = String(pid); S.mode = String(pid); applyMode(); }
+  if (pick) { var inp = D.querySelector('#gczi-ov [data-zi-in="files"]'); if (inp) { try { inp.click(); } catch (e) {} } }
+}
+/*DOCSHARE-END*/
+
 /* ── the sheet ── */
 var S = null;   /* { rows: [...], mode, zips, busy, done } */
 function css(){
@@ -1502,6 +1569,7 @@ function addRow(o){
     cat: isPhoto(o.name, o.type) ? 'Other' : guessCat(o.path, o.type), portal: !why && custOk(o.path), portalWhy: why, portalNote: (!why && !custOk(o.path)) ? 'not clearly customer paperwork — tick to share it' : '', auto: null, pid: '', status: '' };   /* PORTALSTRICT */
   applyFolder(r);   /* patch PORTALFIX: the folder's instruction */
   dsRowMoney(r, dsM);   /* patch DOCSUPER (after the folder: "not for any portal" still wins) */
+  dshRow(r);   /* patch DOCSHARE: 🔒 / 👁 (never 📣 by default) */
   if (r.size > MAX_FILE) r.status = 'big';
   S.rows.push(r);
 }
@@ -1657,6 +1725,7 @@ function paint(){
   var groups = [], gi = {};
   S.rows.forEach(function(r){ var k = (r.zipName ? r.zipName + ' › ' : '') + r.folder; if (!(k in gi)) { gi[k] = groups.length; groups.push({ k: k, rows: [] }); } groups[gi[k]].rows.push(r); });
   var h = ''; try { h = dsHtml(); } catch (e) { warn(e); }   /* patch DOCSUPER: the version groups first */
+  try { h = dshAllHtml() + h; } catch (e) { warn(e); }   /* patch DOCSHARE: Set all files */
   groups.forEach(function(g, x){
     var same = g.rows.every(function(r){ return r.pid === g.rows[0].pid; }), gsel = same ? g.rows[0].pid : '__mixed';
     h += '<div class="grp" data-zi-grp="' + x + '"><div class="gh"><b>📁 ' + esc(g.k) + ' <span class="mut">(' + g.rows.length + ' file' + (g.rows.length > 1 ? 's' : '') + ')</span></b>' +
@@ -1665,7 +1734,8 @@ function paint(){
       h += '<div class="row" data-zi-row="' + r.id + '"><div class="fn">' + esc(r.name) + '<small>' + (r.size ? kb(r.size) + ' · ' : '') + rowHow(r) + bsTag(r) + dsTag(r) + '</small></div>' +
         '<select class="rj" data-zi-job="' + r.id + '" aria-label="Job">' + rowOpts(r.pid) + '</select>' +
         '<select class="rc" data-zi-cat="' + r.id + '" aria-label="Category">' + CATS.map(function(c){ return '<option' + (c === r.cat ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>' +
-        '<label class="pt"><input type="checkbox" data-zi-portal="' + r.id + '"' + (r.portal ? ' checked' : '') + (r.portalRule === 'never' || r.portalRule === 'readme' || r.subMoney ? ' disabled' : '') + '><span>Show in the customer’s portal' + (!r.portalWhy && r.portalNote && !r.portal ? '<br><span class="why">Off: ' + esc(r.portalNote) + '</span>' : '') + (r.subMoney ? '<br><span class="why" data-ds-money="sub">Sub money paperwork — never shown to customers</span>' : r.certPay && r.portal ? '<br><span class="why cp" data-ds-money="cert">Certified payroll — OK for the customer’s portal</span>' : r.portalWhy ? '<br><span class="why">' + (r.portal ? '⚠ looks like ' : 'Off: looks like ') + esc(r.portalWhy) + ' — never shown to customers' + (r.portal ? ' (you turned it on)' : '') + '</span>' : '') + '</span></label></div>' + schedHtml(r);
+        '<label class="pt"><input type="checkbox" data-zi-portal="' + r.id + '"' + (r.portal ? ' checked' : '') + (r.portalRule === 'never' || r.portalRule === 'readme' || r.subMoney ? ' disabled' : '') + ' hidden><span>' + dshPick(r) +   /* patch DOCSHARE: the three choices (the box stays, hidden, in step) */
+         (!r.portalWhy && r.portalNote && !r.portal ? '<br><span class="why">Off: ' + esc(r.portalNote) + '</span>' : '') + (r.subMoney ? '<br><span class="why" data-ds-money="sub">Sub money paperwork — never shown to customers</span>' : r.certPay && r.portal ? '<br><span class="why cp" data-ds-money="cert">Certified payroll — OK for the customer’s portal</span>' : r.portalWhy ? '<br><span class="why">' + (r.portal ? '⚠ looks like ' : 'Off: looks like ') + esc(r.portalWhy) + ' — never shown to customers' + (r.portal ? ' (you turned it on)' : '') + '</span>' : '') + '</span></label></div>' + schedHtml(r);
     });
     h += '</div>';
   });
@@ -1677,11 +1747,12 @@ function paint(){
     '<div class="bar" data-zi="bar" style="flex:1 1 100%;display:none"><i></i></div><div class="mut" data-zi="prog" style="flex:1 1 100%"></div></div>';
   L.querySelectorAll('[data-zi-job]').forEach(function(sel){ sel.onchange = function(){ var r = rowById(sel.getAttribute('data-zi-job')); if (r) { r.pid = sel.value; paint(); } }; });
   L.querySelectorAll('[data-zi-cat]').forEach(function(sel){ sel.onchange = function(){ var r = rowById(sel.getAttribute('data-zi-cat')); if (r) { r.cat = sel.value; r.catHand = true; } }; });
-  L.querySelectorAll('[data-zi-portal]').forEach(function(cb){ cb.onchange = function(){ var r = rowById(cb.getAttribute('data-zi-portal')); if (r) { r.portal = cb.checked; paint(); } }; });
+  L.querySelectorAll('[data-zi-portal]').forEach(function(cb){ cb.onchange = function(){ var r = rowById(cb.getAttribute('data-zi-portal')); if (r) { r.portal = cb.checked; r.share = cb.checked ? (r.share === 'tell' ? 'tell' : 'portal') : 'crm'; paint(); }   /* patch DOCSHARE: in step */ }; });
   L.querySelectorAll('[data-zi-fold]').forEach(function(sel){ sel.onchange = function(){ if (sel.value === '__mixed') return; var g = groups[+sel.getAttribute('data-zi-fold')]; g.rows.forEach(function(r){ if (r.status !== 'big') r.pid = sel.value; }); paint(); }; });
   schedWire(L);
   bsFoot(F);   /* patch BULKSIGN: the summary before anything is saved */
   try { dsWire(L); dsFoot(F); } catch (e) { warn(e); }   /* patch DOCSUPER */
+  try { dshWire(L); dshFoot(F); } catch (e) { warn(e); }   /* patch DOCSHARE */
   F.querySelector('[data-zi="go"]').onclick = run;
 }
 /* patch ZIPSCHED: under a schedule file — the rows found, the job's Schedule, Tentative */
@@ -1716,6 +1787,7 @@ async function run(){
   var bsAll = await docsNow(), dups = docIndex(bsAll), waiting = waitingIndex(), bsH = bsHashIndex(bsAll), bsCt = {};   /* patch BULKSIGN */
   var bsItems = S.rows.filter(function(r){ return r.pid === '__skip'; }).map(function(){ return { left: true }; });
   var dsRun = null; try { dsRun = dsPrep(bsAll, dups); } catch (e) { warn(e); }   /* patch DOCSUPER */
+  DSH_T = null;   /* patch DOCSHARE */
   var coN = 0, coHave = {};   /* patch CODOCS */
   if (S.rows.some(function(r){ return r.pid === '__co'; }) && coLib()) { try { coHave = await coLib().names(); } catch (e) { warn(e); } }
   var todo = S.rows.filter(function(r){ return r.pid !== '__skip'; }), done = 0, placed = 0, queued = 0, skipped = 0, failed = 0, recs = [], perJob = {};
@@ -1741,7 +1813,7 @@ async function run(){
       var ent = { id: 'f' + i, name: r.name, path: r.path, size: r.size, type: meta.type || r.type || '', ref: meta.ref, hash: meta.hash || '', storedSize: meta.size || r.size,
         cat: r.cat, portal: !!r.portal, portalWhy: r.portalWhy || '', how: r.pid ? (S.mode === 'auto' ? (r.auto && r.auto.pid === r.pid ? r.auto.how : 'picked in the preview') : 'one job picked') : '', updatedAt: nowIso() }; ent.bs = bsLog(r.bs);   /* patch BULKSIGN */
       if (r.pid) {
-        var rec = docRec(r.pid, ent, meta, bid, by); bsStampF(rec, r.bs); dsStamp(rec, r, ent, dsRun);   /* patch DOCSUPER */ recs.push(rec); dups[key] = 1; if (meta.hash) bsH[String(r.pid) + '|' + meta.hash] = 1;   /* patch BULKSIGN */
+        var rec = docRec(r.pid, ent, meta, bid, by); bsStampF(rec, r.bs); dsStamp(rec, r, ent, dsRun); dshStamp(rec, r, by);   /* patch DOCSUPER · DOCSHARE */ recs.push(rec); dups[key] = 1; if (meta.hash) bsH[String(r.pid) + '|' + meta.hash] = 1;   /* patch BULKSIGN */
         bsItems.push({ pid: String(r.pid), bs: r.bs }); if (bsBaseSigned(r.bs)) bsCt[String(r.pid)] = 1;
         ent.pid = String(r.pid); ent.docId = rec.id; ent.placedAt = rec.uploadedAt; ent.placedBy = by; placed++;
         perJob[r.pid] = (perJob[r.pid] || 0) + 1;
@@ -1757,6 +1829,7 @@ async function run(){
   }
   if (recs.length) await addDocs(recs.splice(0));
   var dsOut = { archived: 0, back: 0, log: [] }; try { dsOut = await dsFinish(dsRun); } catch (e) { warn(e); }   /* patch DOCSUPER: the job's own older versions */
+  var dshOut = []; try { dshOut = await dshSend(bid, prog); } catch (e) { warn(e); }   /* patch DOCSHARE: 📣 ONE message per job → ✅ Approvals (after the versions: an archived file is not listed) */
   var bsCtOut = []; try { bsCtOut = await bsContracts(bsCt, prog); } catch (e) { warn(e); }   /* patch BULKSIGN: a signed contract → its amount now */
   var sAdded = 0; try { sAdded = await addSched(sRecs); } catch (e) { warn(e); }   /* patch ZIPSCHED */
   /* patch CONTRACTREAD: the contract price — one read per file; a file that went to several jobs sets none; the best read per job */
@@ -1776,10 +1849,11 @@ async function run(){
   batch.jobs = Object.keys(perJob).map(function(pid){ var p = proj(pid); return { pid: pid, name: p ? s(p.name) : pid, n: perJob[pid] }; });
   var bsO = bsCount(bsItems); batch.summary = bsLine(bsO); batch.contractsNow = bsCtOut;   /* patch BULKSIGN */
   batch.versions = dsOut.log;   /* patch DOCSUPER */
+  batch.told = dshOut.map(function(o){ return { pid: o.pid, files: o.n, ok: !!(o.r && o.r.ok), id: s(o.r && o.r.id), via: s(o.r && o.r.via), error: o.r && !o.r.ok ? s(o.r.error) : '' }; });   /* patch DOCSHARE */
   prog.textContent = 'Saving the import log…';
   await saveBatch(batch);
   S.busy = false;
-  var h = bsDone(bsO, bsCtOut) + dsDone(dsOut) + '<div class="sum"><b>✓ Import finished.</b><br>' + placed + ' file' + (placed === 1 ? '' : 's') + ' put on ' + batch.jobs.length + ' job' + (batch.jobs.length === 1 ? '' : 's') +
+  var h = bsDone(bsO, bsCtOut) + dsDone(dsOut) + dshDone(dshOut) + '<div class="sum"><b>✓ Import finished.</b><br>' + placed + ' file' + (placed === 1 ? '' : 's') + ' put on ' + batch.jobs.length + ' job' + (batch.jobs.length === 1 ? '' : 's') +
     (coN ? '<br>🏢 ' + coN + ' file' + (coN === 1 ? '' : 's') + ' filed in <b>Company documents</b> — staff only, not on any job, never in a portal. <button type="button" class="btn" data-zi="codocs">🏢 Open Company documents</button>' : '') +
     (queued ? '<br>❓ ' + queued + ' file' + (queued === 1 ? '' : 's') + ' need a job — sent to the office and admins (✅ Approvals → “📦 Files from a ZIP need a job”).' : '') +
     (sFound ? '<br>📅 ' + sAdded + ' schedule item' + (sAdded === 1 ? '' : 's') + ' added to ' + Object.keys(sJobs).length + ' job schedule' + (Object.keys(sJobs).length === 1 ? '' : 's') + (sRecs.length > sAdded ? ' (' + (sRecs.length - sAdded) + ' already there)' : '') + '.' : '') +
@@ -2029,6 +2103,7 @@ function watch(){
   pdPaint();   /* patch PORTALFIX3 */
   dsPaint();   /* patch DOCSUPER: 🗄 Show archived */
   rcPaint();   /* patch PORTALFIX */
+  try { if (W._gcDocShare) W._gcDocShare.paintDocs(); } catch (e) { warn(e); }   /* patch DOCSHARE: who sees each document */
   wrapSet();
   try { var n = items().map(function(x){ return x.id + ':' + waitingFiles(x.b).length; }).join('|'); if (n !== sig) { sig = n; fresh(); } } catch (e) { warn(e); }
 }
@@ -2110,13 +2185,13 @@ W._gcApxExtra = arr(W._gcApxExtra); W._gcApxExtra.push(rows);
 
 W._gcDocRead = { run: drRun, open: drOpen, tier: ctTier, isSched: isSchedDoc, record: drRec, paint: drPaint,
   state: function(){ return { busy: DR.busy, runs: DR.runs, lastRun: DR.lastRun, errs: DR.errs, last: DR.last.slice() }; } };   /* patch CONTRACTREAD2 */
-W._gcZipImport = { open: open, ds: function(){ return S ? S.ds || [] : []; }, dsRestore: dsRestore, dsPaint: dsPaint, openPlace: openPlace, match: match, placeByPath: placeByPath, bsLine: bsLine, bsCount: bsCount, bsConsensus: function(){ return S ? bsConsensus() : 0; }, words: function(t){ return zmWords(t, true); }, pdfMatch: function(t, c){ return zmText(t, c || null); }, internalWhy: internalWhy, guessCat: guessCat,
+W._gcZipImport = { open: open, openFor: dshOpenFor, ds: function(){ return S ? S.ds || [] : []; }, dsRestore: dsRestore, dsPaint: dsPaint, openPlace: openPlace, match: match, placeByPath: placeByPath, bsLine: bsLine, bsCount: bsCount, bsConsensus: function(){ return S ? bsConsensus() : 0; }, words: function(t){ return zmWords(t, true); }, pdfMatch: function(t, c){ return zmText(t, c || null); }, internalWhy: internalWhy, guessCat: guessCat,
   folderRule: folderRule, docRec: docRec, recheck: { plan: rcPlan, apply: rcApply, undo: rcUndo, open: rcOpen, paint: rcPaint, last: function(){ return RC.last; } },   /* patch PORTALFIX */
   portalDocs: { paint: pdPaint, fetch: pdFetch, state: function(){ return PD; }, setSection: pdSetSection, material: pdMat, addMaterial: pdMatAdd },   /* patch PORTALFIX3 */
   contractFromText: contractFromText, contractFromRows: contractFromRows, ctPaint: ctPaint,
   schedFromText: schedFromText, rowsToItems: rowsToItems, ymd: ymd,
   refresh: function(){ return refresh(true); }, list: cache, items: items, canImport: canImport,
-  state: function(){ return S ? { rows: S.rows.map(function(r){ return { path: r.path, name: r.name, size: r.size, pid: r.pid, auto: r.auto, cat: r.cat, coCat: r.coCat || '', portal: r.portal, portalWhy: r.portalWhy, portalRule: r.portalRule || '', bs: r.bs || null, certPay: !!r.certPay, subMoney: !!r.subMoney, ds: S.dsIx && S.dsIx['row:' + r.id] ? S.dsIx['row:' + r.id].m.status : '', subs: !!r.subs, sched: r.sched ? { on: r.sched.on, tent: r.sched.tent, n: r.sched.items.length, items: r.sched.items } : null }; }), mode: S.mode, busy: S.busy, done: !!S.done } : null; } };
+  state: function(){ return S ? { rows: S.rows.map(function(r){ return { path: r.path, name: r.name, size: r.size, pid: r.pid, auto: r.auto, cat: r.cat, coCat: r.coCat || '', portal: r.portal, portalWhy: r.portalWhy, portalRule: r.portalRule || '', bs: r.bs || null, certPay: !!r.certPay, subMoney: !!r.subMoney, share: r.share || '', shareWhy: r.shareWhy || '', ds: S.dsIx && S.dsIx['row:' + r.id] ? S.dsIx['row:' + r.id].m.status : '', subs: !!r.subs, sched: r.sched ? { on: r.sched.on, tent: r.sched.tent, n: r.sched.items.length, items: r.sched.items } : null }; }), mode: S.mode, busy: S.busy, done: !!S.done } : null; } };
 try { console.log('[GC] 📦 Import ZIP of job files (💎 menu) — _gcZipImport'); } catch (e) {}
 /* patch CODOCS: company library API */
 })();
