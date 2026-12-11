@@ -321607,6 +321607,9 @@ function handEdited(r){
   return isFinite(c) && isFinite(u) && u - c > 60000;
 }
 var MACHINE = /^(zip-import|job-doc|sched-doc)$/;
+/* an archived entry's wording differs from the live one: the CRM's duplicate sweep merges schedule rows with the same wording + day +
+   job, and would otherwise fold a new version's entry (same name, same date) into the archived old one — and it would vanish */
+function arcDesc(r, why){ return '(archived · ' + why + ') ' + s(r.title); }
 function writeSched(fn){
   try { var fg = W.__gcFG; if (fg && fg.dirty) fg.dirty.schedule = Date.now(); } catch (e) {}
   try { W.__GC_MANUAL_SAVE__ = true; if (W._gcManualNow) W._gcManualNow('schedule read from files'); } catch (e) {}
@@ -321621,7 +321624,7 @@ function apply(pid, cur, R, fam, famDocs){
   var p = proj(pid) || {}, at = nowIso(), by = myName(), d = cur.d, file = docName(d) || 'job notes', docKey = s(d.id) || hash(file);
   var draft = isDraftName(file) || R.draft, seenN = {}, recs = R.items.map(function(it){
     var k = low(it.t); seenN[k] = (seenN[k] || 0) + 1;
-    return { id: idOf(pid, docKey, it.t, seenN[k]), pid: String(pid), title: it.t, date: it.s, endDateSch: it.e || '', time: '', endTime: '', assignee: pmOf(p), crew: it.who || '', trade: it.trade || '', vendor: '',
+    return { id: idOf(pid, docKey, it.t, seenN[k]), pid: String(pid), title: it.t, desc: it.t + ' — 📄 ' + file, date: it.s, endDateSch: it.e || '', time: '', endTime: '', assignee: pmOf(p), crew: it.who || '', trade: it.trade || '', vendor: '',
       type: it.key ? 'milestone' : 'work', keyDate: !!it.key, address: s(p.address), notes: '📄 From ' + file + (it.who ? ' · Who: ' + it.who : '') + (draft ? ' · draft / tentative paper' : ''),
       scope: 'tentative', tentative: true, tentShow: false, customerVisible: false, notify: false, source: 'schedread', fromFile: file, fromDocId: s(d.id), srFamily: fam, srKey: String(pid) + '|' + k, srDraft: !!draft,
       srSnap: { t: it.t, d: it.s, e: it.e || '' }, by: by, createdBy: by, createdAt: at, updatedAt: at };
@@ -321640,14 +321643,14 @@ function apply(pid, cur, R, fam, famDocs){
       if (mine && s(r.fromDocId) === s(d.id) && want[r.id]) {   /* the same paper: move its dates (a person's change is kept) */
         var n = want[r.id]; if (handEdited(r)) { R2.kept.push(r.title); return r; }
         if (s(r.date) === n.date && s(r.endDateSch) === n.endDateSch && s(r.title) === n.title) { R2.had++; return r; }
-        R2.moved++; return Object.assign({}, r, { title: n.title, date: n.date, endDateSch: n.endDateSch, crew: n.crew || r.crew, srSnap: n.srSnap, movedAt: at, movedBy: by, moveWhy: 'read again from ' + file, updatedAt: at });
+        R2.moved++; return Object.assign({}, r, { desc: n.desc, title: n.title, date: n.date, endDateSch: n.endDateSch, crew: n.crew || r.crew, srSnap: n.srSnap, movedAt: at, movedBy: by, moveWhy: 'read again from ' + file, updatedAt: at });
       }
       if (handEdited(r)) { R2.kept.push(r.title); return r; }
       var same = other && ((s(r.fromDocId) && s(r.fromDocId) === s(d.id)) || low(r.fromFile) === low(file));
-      if (same) { R2.swapped++; return Object.assign({}, r, { archived: true, deleted: true, archivedAt: at, archivedBy: by, replacedBy: s(d.id) || file, archiveWhy: 'Read again by the schedule reader (📄 ' + file + ') · ' + at.slice(0, 10), updatedAt: at }); }
+      if (same) { R2.swapped++; return Object.assign({}, r, { desc: arcDesc(r, 'read again by the schedule reader'), archived: true, deleted: true, archivedAt: at, archivedBy: by, replacedBy: s(d.id) || file, archiveWhy: 'Read again by the schedule reader (📄 ' + file + ') · ' + at.slice(0, 10), updatedAt: at }); }
       var newer = !(mine && s(r.fromDocId) === s(d.id));
       if (newer) { R2.replaced++; R2.replacedFiles[s(r.fromFile) || 'the earlier schedule'] = 1; } else R2.gone++;
-      return Object.assign({}, r, { archived: true, deleted: true, archivedAt: at, archivedBy: by, replacedBy: s(d.id) || file,
+      return Object.assign({}, r, { desc: arcDesc(r, newer ? 'replaced by ' + file : 'no longer in ' + file), archived: true, deleted: true, archivedAt: at, archivedBy: by, replacedBy: s(d.id) || file,
         archiveWhy: newer ? 'Replaced by ' + file + ' · ' + at.slice(0, 10) : 'No longer in ' + file + ' · ' + at.slice(0, 10), updatedAt: at });
     });
     recs.forEach(function(n){
@@ -321667,7 +321670,7 @@ function setRows(ids, patchFn){
   return n;
 }
 function confirmIds(ids){ if (!canUse()) return 0; var by = myName(), at = nowIso(); return setRows(ids, function(){ return { scope: 'company', tentative: false, confirmedBy: by, confirmedAt: at }; }); }
-function dismissIds(ids){ if (!canUse()) return 0; var by = myName(), at = nowIso(); return setRows(ids, function(){ return { archived: true, deleted: true, archivedBy: by, archivedAt: at, dismissedBy: by, archiveWhy: 'Dismissed by ' + by + ' · ' + at.slice(0, 10) }; }); }
+function dismissIds(ids){ if (!canUse()) return 0; var by = myName(), at = nowIso(); return setRows(ids, function(r){ return { desc: arcDesc(r, 'dismissed'), archived: true, deleted: true, archivedBy: by, archivedAt: at, dismissedBy: by, archiveWhy: 'Dismissed by ' + by + ' · ' + at.slice(0, 10) }; }); }
 
 /* ═════ 5. read a job ═════ */
 var LS = 'gc_schedread_v1', ST8 = { busy: {}, runs: 0, last: {}, errs: [] };
@@ -321861,14 +321864,15 @@ function ownText(td){ return s([].slice.call(td.childNodes).filter(function(n){ 
 function paintFrom(){
   if (!canUse() || !onSchedulePage()) return;
   var map = {}, any = false;
-  sched().forEach(function(r){ if (r && r.source === 'schedread' && live(r)) { var p = proj(pidOf(r)); map[low(r.title) + '|' + low(p && p.name)] = s(r.fromFile); any = true; } });
+  sched().forEach(function(r){ if (r && r.source === 'schedread' && live(r)) { var p = proj(pidOf(r)), k = low(r.title); (map[k] = map[k] || []).push({ job: low(p && p.name), f: s(r.fromFile) }); any = true; } });
   if (!any) return;
   [].slice.call(D.querySelectorAll('main table, #root table')).forEach(function(tb){
     var hd = [].slice.call((tb.querySelector('thead tr') || tb.querySelector('tr') || { children: [] }).children).map(function(c){ return low(c.textContent); });
     var ti = hd.indexOf('title'), pi = hd.indexOf('project'); if (ti < 0 || pi < 0) return;
     [].slice.call(tb.querySelectorAll('tbody tr')).forEach(function(tr){
       var td = tr.children[ti], pj = tr.children[pi]; if (!td || !pj) return;
-      var f = map[low(ownText(td)) + '|' + low(pj.textContent)], el = td.querySelector('.gc-sr-from');
+      var pt = low(pj.textContent), hit = (map[low(ownText(td))] || []).filter(function(x){ return x.job && pt.indexOf(x.job) === 0; })[0];   /* the project cell also carries PO / 💬 / 📸 chips */
+      var f = hit ? hit.f : '', el = td.querySelector('.gc-sr-from');
       if (!f) { if (el) el.remove(); return; }
       if (el && el.__f === f) return;
       if (!el) { el = D.createElement('div'); el.className = 'gc-sr-from'; el.style.cssText = 'font-size:10.5px;font-weight:400;color:#64748b;margin-top:1px'; td.appendChild(el); }
@@ -321913,6 +321917,28 @@ function srHidden(r){ return !!r && (r.archived === true || r.deleted === true) 
     return res;
   };
   Object.keys(V).forEach(function(k){ V2[k] = V[k]; }); V2.__sr = 1; W._gcSchedVisible = V2;
+})();
+/* the "📋 Tentative (N)" tab count: the Schedule counted only bid jobs' items there, while the tab lists every tentative item too
+   (these read from papers, the 📦 import's, the Tentative schedules a person typed) — "(0)" next to a full list. The count goes
+   through PREBIDSCHED's hook (_gcPrebidSched.extra, added to the tab's own count); this adds the tentative items the tab shows that
+   the native count left out, with the same job / person filters. */
+function bidJob(pid, js){ return !!pid && js.some(function(j){ return j && String(j.id) === String(pid) && j.status === 'bidding'; }); }
+function tentExtra(sched, pidF){
+  var js = projects(), jf = W._gcSchedJobFilter, pf = Array.isArray(W._gcSchedPersonFilter) ? W._gcSchedPersonFilter : [];
+  return arr(sched).filter(function(r){
+    if (pidF && r.pid !== pidF) return false;
+    if (jf && r.pid !== jf) return false;
+    if (pf.length && !pf.some(function(nm){ return r.assignee === nm || r.by === nm || r.schedFor === nm; })) return false;
+    return r.scope === 'tentative' && !bidJob(r.pid, js);
+  }).length;
+}
+(function wrapCount(n){
+  var P = W._gcPrebidSched;
+  if (!P || typeof P.extra !== 'function') { if ((n || 0) < 60) later(function(){ wrapCount((n || 0) + 1); }, 500); return; }
+  if (P.extra.__sr) return;
+  var E = P.extra;
+  var E2 = function(U, who, sched, pidF){ var x = 0; try { x = +E.apply(this, arguments) || 0; } catch (e) { warn(e); } if (U !== 'tentative') return x; try { return x + tentExtra(sched, pidF); } catch (e) { warn(e); return x; } };
+  E2.__sr = 1; P.extra = E2;
 })();
 function tick(){ if (D.hidden) return; try { paintButton(); } catch (e) { warn(e); } try { paintStrip(); } catch (e) { warn(e); } try { paintFrom(); } catch (e) { warn(e); } try { watchImport(); } catch (e) { warn(e); } }
 SI.call(W, tick, 1500);   /* the page only — no cloud call */

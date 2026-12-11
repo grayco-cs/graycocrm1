@@ -164,6 +164,11 @@ try {
   ok(U1 && !U1.archived && U1.date === '2026-12-15', 'the person\'s own entry is never touched', U1);
   const vis = await a.ev(() => (window._gcSchedVisible ? window._gcSchedVisible(window._crm.schedule) : window._crm.schedule).filter(r => r && r.source === 'schedread' && r.fromDocId === 'D1' && r.deleted !== true).length);
   ok(vis === 0, 'the old version\'s entries are off every Schedule tab (archived + deleted flag, records kept)', vis);
+  await sleep(800);
+  await a.ev(() => window._gcSweepEverything && window._gcSweepEverything(true));
+  await sleep(800);
+  const sw = await a.ev(() => (window._crm.schedule || []).filter(r => r.pid === 'P1' && r.title === 'Notice to Proceed').map(r => r.id + (r.deleted ? ':archived' : ':live')));
+  ok(sw.length === 2 && sw.filter(x => /:live$/.test(x)).length === 1, 'the CRM\'s duplicate sweep keeps the new version\'s entry with the same name and date (not folded into the archived old one)', sw);
   await page.screenshot({ path: SHOTS + '/schedread_review_card_newer.png' });
   await a.ev(() => document.querySelector('#gc-schedread-card [data-sr-close]').click());
 
@@ -186,7 +191,9 @@ try {
   const listTxt = await a.ev(() => (document.querySelector('main') || document.body).innerText);
   ok(/Mobilization/.test(listTxt) && (listTxt.match(/Mobilization/g) || []).length === 1, 'the read dates are listed on the Tentative tab — the replaced version\'s are not', listTxt.slice(0, 900));
   const from = await H.waitFor(a, () => [...document.querySelectorAll('.gc-sr-from')].map(x => x.textContent).join(' | ') || null, null, 5000);
-  ok(/📄 From 03 NEW - Key Dates Schedule - Supers and Subs - Dec 1 2026\.pdf/.test(from || ''), 'each read entry on the list says "📄 From <file>"', from);
+  ok(/📄 From 03 NEW - Key Dates Schedule - Supers and Subs - Dec 1 2026\.pdf/.test(from || ''), 'each read entry on the list says "📄 From <file>"', from || await a.ev(() => [...document.querySelectorAll('main table, #root table')].map(tb => [...(tb.querySelector('thead tr') || tb.querySelector('tr') || { children: [] }).children].map(c => c.textContent).join(',') + ' / ' + [...tb.querySelectorAll('tbody tr')].slice(0, 3).map(tr => tr.innerText.replace(/\s+/g, ' ')).join(' ; '))));
+  const tc = await a.ev(() => { const b = [...document.querySelectorAll('button')].find(x => /^📋 Tentative/.test(x.textContent.trim())); const m = /\((\d+)\)/.exec(b ? b.textContent : ''); const sh = (window._gcSchedCache && window._gcSchedCache.val || []).filter(r => r.scope === 'tentative' && (!window._gcSchedJobFilter || r.pid === window._gcSchedJobFilter)); return { n: m ? +m[1] : -1, txt: b && b.textContent, rows: (window._crm.schedule || []).filter(r => r.scope === 'tentative' && r.deleted !== true).length }; });
+  ok(tc.n > 0 && tc.n >= 5, 'the "📋 Tentative (N)" tab count includes the tentative items it lists (not "(0)")', tc);
   await a.ev(() => window.scrollTo(0, 0));
   await page.screenshot({ path: SHOTS + '/schedread_tentative_tab.png' });
   await a.ev(() => document.querySelector('#gc-sr-strip [data-sr-open="P2"]').click());
@@ -215,7 +222,7 @@ try {
 
   /* cloud, quiet */
   const t0 = Date.now(); let cl = []; while (Date.now() - t0 < 30000) { cl = (H.cget('schedule') || []).filter(r => r && r.source === 'schedread'); if (cl.length >= 18) break; await sleep(500); }
-  ok(cl.length >= 18, 'the rows reached the cloud schedule (old ones kept, archived)', cl.length);
+  ok(cl.length >= 18, 'the rows reached the cloud schedule (old ones kept, archived)', { n: cl.length, by: cl.map(r => r.pid + ':' + r.title + (r.archived ? ':arch' : '')) });
   const sent = a.fn.filter(f => /text|sms|mail|notify|push|twilio|comms|sched-req/i.test(f.name + ' ' + JSON.stringify(f.body || '')) && f.method !== 'GET' && f.name !== 'doc-post' && !(f.body && f.body.op === 'list'));   /* SCHEDSYNC reads the job's change requests when its page opens */
   ok(!sent.length, 'no text / e-mail / notice was sent (only the app\'s own status reads)', sent.map(f => [f.name, f.method]));
   ok(a.errs.length === e0 && a.errs.length === 0, 'no page errors', a.errs.slice(0, 3));
