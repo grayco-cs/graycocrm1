@@ -471,20 +471,7 @@ const BOARDS = [
 function boardOf(host){ host = low(host); for (const b of BOARDS) if (b[0].test(host)) return b[1]; if (/\.gov$|\.k12\.|\.us$/.test(host)) return 'Government'; return ''; }
 const FILE_HOSTS = /(^|\.)(dropbox\.com|box\.com|drive\.google\.com|docs\.google\.com|sharefile\.com|egnyte\.com|onedrive\.live\.com|1drv\.ms|sharepoint\.com|wetransfer\.com|we\.tl|hightail\.com)$/;
 const JUNK_LINK = /unsubscribe|optout|opt-out|preferences|privacy|terms|facebook\.com|twitter\.com|x\.com\/|linkedin\.com|instagram\.com|youtube\.com|apple\.com\/app|play\.google\.com|mailto:|tel:|\.(png|jpg|gif)(\?|$)|tracking|\/o\/[A-Za-z0-9]{20,}|list-manage|sendgrid\.net\/wf\/open|google\.com\/maps/i;
-/* patch ACCTMAIL: a bid site's account e-mail (not a bid) — and its confirm / verify / reset links for the office To-Do */
-/* patch ACCTMAIL2 (owner 11/23: "my sign up email is leads@, it should send this confirmation to office"): "Activate your Central Bidding
-   account", "Confirm your PlanHub account", "Welcome to BidNet Direct — confirm" were dropped because the subject said "bid". ACCT_NOT is
-   now only the words of a real invitation / notice; ACCT_MAIL knows more account phrasings, and a generic subject ("Action required",
-   "Welcome") is read in the body. */
-const ACCT_MAIL = /\b(verify (your )?(e-?mail|account|address|identity)|verification (code|link|e-?mail)|confirm (your )?([\w&'.-]+ ){0,3}(e-?mail|account|registration|subscription|address|sign[- ]?up)|confirm(ation)? (of )?(your )?(e-?mail|registration|account)|activat(e|ion)\b|reset (your )?password|password reset|(verification|security|sign[- ]?in|login|access|one[- ]time) (code|passcode|password|pin)|complete (your )?([\w&'.-]+ ){0,2}(registration|sign[- ]?up|profile|account)|registration (confirmation|received|approved|complete)|thanks? (you )?for (registering|signing up|joining)|welcome to\b|account (activation|created|approved|registration|confirmation|verification|set ?up)|your account (is|has been) (ready|created|approved|activated))/i;
-const ACCT_NOT = /\b(invitations?( (to|for) bids?)?|invited to bid|invite to bid|itb|ifb|rfps?|rfqs?|addend(um|a)|pre-?bid|bids? (are )?due|bid due date|bid date|solicitation)\b/i;
-const ACCT_GENERIC = /^\s*((re|fwd?):\s*)*(action (is )?required|welcome\b|important\b|please (confirm|verify|activate)|confirm\b|verify\b|activate\b|your account\b|account\b|one more step|almost done|you're almost|get started|finish (setting|signing)|complete (your )?(registration|sign[- ]?up))/i;
-function acctMail(mail){
-  const subj = s(mail.subject), body = s(mail.text).slice(0, 3000);
-  if (ACCT_NOT.test(subj)) return false;
-  if (ACCT_MAIL.test(subj)) return true;
-  return ACCT_GENERIC.test(subj) && ACCT_MAIL.test(body) && !/\b(invit(ed|ation) to bid|bids? (are )?due|addend(um|a))\b/i.test(body);
-}
+/* patch ACCTMAIL / ACCTMAIL2's account-mail test lives in _lib/leadacct.js now (patch LEADACCT) */
 /* patch ACCTMAIL2 (owner 11/23: "I NEED LEADS@ EMAIL FOR EVERYTHING THAT'S NOT A new lead to go into the office email, like this confirmation
    email to sign up for A2H … I don't want those bid invites to clog up the office email"): mail to leads@ / bids@ that is NOT a lead, a bid
    invitation, an addendum or a bid notice (an account confirmation, a code, a password reset, a welcome, a plan room / vendor-registration
@@ -498,6 +485,7 @@ const KV_FWD = 'gc_leads_fwd';
 function fwdTo(){ return (env('LEADS_FWD_TO') || 'office@grayco-cs.com').split(',').map(low).filter(x => /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(x)); }
 async function leadsFwd(mail, box, why, opts){
   opts = opts || {};
+  if (mail && mail._acctFwd) return { forwarded: false, why: 'already forwarded as an account e-mail (patch LEADACCT)' };
   const key = env('RESEND_API_KEY'); if (!key) return { forwarded: false, why: 'RESEND_API_KEY is not set' };
   const from = low(mail.from && mail.from.email), to = fwdTo();
   if (!to.length || !from) return { forwarded: false, why: 'no address' };
@@ -535,31 +523,6 @@ async function fwdDropped(mail, box, r){
   if (!r || r.status !== 200 || !b || !FWD_DROPS.test(s(b.ignored))) return r;
   let f = null; try { f = await leadsFwd(mail, box, s(b.ignored)); } catch (e) { f = { forwarded: false, why: s(e && e.message).slice(0, 80) }; }
   return Object.assign({}, r, { body: Object.assign({}, b, { officeFwd: f }) });
-}
-/* 🔔 For you: the owners and the office see an account e-mail (a post naming them; no job) */
-async function acctForYou(mail, box, links, tid){
-  let users = [], staff = [];
-  try { users = arr((await require('./portal.js')._core.kvRead(['users'])).users); } catch (e) {}
-  try { const r = await sb('gc_staff?select=email,name,role,active'); if (r && r.ok) staff = arr(await r.json()); } catch (e) {}
-  const want = require('./_lib/owners.js').emailsNow(users, staff).map(low).filter(Boolean);   /* NONAMES: OWNER_EMAILS, else Owner 1 / Owner 2 by role */
-  staff.forEach(x => { const e = low(x && x.email); if (e && x.active !== false && /office/i.test(s(x.role)) && want.indexOf(e) < 0) want.push(e); });
-  users.forEach(u => { const e = low(u && u.email); if (e && u.active !== false && /office/i.test(s(u.role)) && /@grayco-cs\.com$/.test(e) && want.indexOf(e) < 0) want.push(e); });
-  const ppl = want.map(e => { const u = users.find(x => low(x && x.email) === e) || {}, st = staff.find(x => low(x && x.email) === e) || {}; return { id: s(u.id), e, n: s(u.name) || s(st.name) || e.split('@')[0] }; });
-  if (!ppl.length) return false;
-  const at = nowIso(), mid = 'M_ACCT_' + itemId(s(mail.messageId) || (mail.from.email + '|' + mail.subject));
-  const text = '🔑 ' + ppl.map(p => '@' + p.n).join(' ') + ' — a sign-up / account e-mail came to ' + box + ' from ' + (s(mail.from.name) || mail.from.email) + ': “' + s(mail.subject).slice(0, 160) + '”. It was forwarded to the office e-mail — open it there and finish it (confirm / code / password).' + (links.length ? ' Link: ' + links[0] : '');
-  const msg = { id: mid, pid: 'office:accounts', authorId: 'leads-inbox', authorName: box + ' (account e-mail)', text, tags: ppl.map(p => p.id || p.e), mentions: ppl.map(p => ({ id: p.id, e: p.e, n: p.n })),
-    notify: ppl.map(p => ({ id: p.id, e: p.e, n: p.n, why: 'mention' })), at, source: 'leads-inbox', todoId: tid };
-  const has = l => l.some(m => m && s(m.id) === mid);
-  try { const w = await require('./portal.js')._core.kvListUpdate('gc_job_messages', l => has(l) ? null : { list: l.concat([msg]), check: has }); return !!(w && w.ok); } catch (e) { return false; }
-}
-function acctLinks(mail){
-  const out = [];
-  String(mail.html || '').replace(/href\s*=\s*["'](https?:\/\/[^"']+)["']/gi, (m, u) => { out.push(decodeEntities(u)); return m; });
-  String(mail.text || '').replace(/https?:\/\/[^\s<>"')\]]+/g, (u) => { out.push(u); return u; });
-  const uniq = Array.from(new Set(out.map(u => u.replace(/[).,;]+$/, '')))).filter(u => u.length < 600 && !/unsubscribe|privacy|facebook|twitter|linkedin|instagram|\.(png|jpe?g|gif)(\?|$)/i.test(u));
-  const key = uniq.filter(u => /confirm|verif|activat|token|reset|password|register|signup|sign-up|login|code/i.test(u));
-  return (key.length ? key : uniq).slice(0, 3);
 }
 function linksOf(mail){
   const out = [], seen = {};
@@ -1365,21 +1328,17 @@ async function processEventCore(evt, opts){
     let f0 = null; if (toLeads || toBids) { try { f0 = await leadsFwd(mail, toLeads ? 'leads@' : 'bids@', 'a Google group / forwarding notice', { account: true }); } catch (e) {} }   /* patch ACCTMAIL2: a forwarding code is an account e-mail too */
     return { status: 200, body: { ok: true, notice: true, officeFwd: f0 } };
   }
-  /* patch ACCTMAIL (owner 11/23: "I signed up for leads@ email, does that go to office when people send confirmation emails etc"):
-     a plan room / bid site's account e-mail to leads@ or bids@ (confirm your e-mail, activate, verification code, password reset,
-     welcome / registration approved) was read as "not a bid" and dropped. Now: kept under Lead Inbox → Messages, and on the office
-     To-Do with the sender, the subject, the confirm links and the start of the text. Never a lead; nothing is sent anywhere. */
-  if ((toLeads || toBids) && acctMail(mail)) {   /* (a plan room's own domain reads as a bid board, so the subject decides — patch ACCTMAIL2: or the body under a generic subject) */
-    const id = mail.id || itemId(mail.subject + mail.date), box = toLeads ? 'leads@' : 'bids@';
-    try { await kvCas(KV_NOTE, v => arr(v).filter(x => x && x.id !== id).concat([{ id: id, at: nowIso(), from: mail.from.email, subject: mail.subject, text: mail.text.slice(0, 3000) }]).slice(-20)); } catch (e) {}
-    const links = acctLinks(mail), who = s(mail.from.name) || mail.from.email;
-    let fw = null; try { fw = await leadsFwd(mail, box, 'an account e-mail', { account: true }); } catch (e) { fw = { forwarded: false, why: s(e && e.message).slice(0, 80) }; }   /* patch ACCTMAIL2: the real e-mail, so a person can click its link */
-    const tid = 'acctmail_' + itemId(mail.from.email + '|' + mail.subject);
-    try { await require('./portal.js')._core.officeTodo(tid, '🔑 Account e-mail to ' + box + ' — finish the sign-up · ' + s(who).slice(0, 60) + ': ' + s(mail.subject).slice(0, 120),
-      'A bid site / plan room sent a sign-up confirmation, code or password e-mail to ' + box + ' (from ' + mail.from.email + '). ' + (fw && fw.forwarded ? 'It is in the office e-mail now, subject "[' + box + '] ' + s(mail.subject).slice(0, 120) + '" — open it there and click its link / type its code.' : 'Open the link below to finish it.') + ' Finish it so their bid alerts keep coming.' + (links.length ? '\nLinks:\n' + links.join('\n') : '') + '\n\n' + s(mail.text).replace(/\s+\n/g, '\n').slice(0, 900)); } catch (e) {}
-    let fy = false; try { fy = await acctForYou(mail, box, links, tid); } catch (e) {}   /* patch ACCTMAIL2: 🔔 For you — the owners and the office */
-    return { status: 200, body: { ok: true, notice: true, account: true, officeFwd: fw, forYou: fy } };
-  }
+  /* patch LEADACCT (owner 12/11, replaces ACCTMAIL / ACCTMAIL2's account branch): a bid site's ACCOUNT e-mail to leads@ / bids@ (sign-up,
+     verify, reset, code, login alert, registration / billing notice) is forwarded at once to office@ AND the owner (by role) and logged
+     with no subject, body, link or code (🔑 Bid site accounts) — never a lead. Account words AND a bid / lead in it → both: forwarded,
+     then read as a lead / bid below. _lib/leadacct.js. */
+  if (toLeads || toBids) { const LA = require('./_lib/leadacct.js'), la = LA.classify(mail);
+    if (la.kind !== 'none') {
+      data.subject = LA.safeSubject(data.subject);   /* the mail logs (📬 Mail received, the Email Center) never keep a code */
+      let fa; try { fa = await LA.handle(mail, toLeads ? 'leads@' : 'bids@', la, { kvCas, kvGet }); } catch (e) { fa = { forwarded: false, retry: true, why: s(e && e.message).slice(0, 80) }; }
+      if (la.kind === 'account') return fa.retry ? { status: 503, body: { ok: false, error: 'the account e-mail could not be forwarded yet (' + s(fa.why) + ') — retry' } } : { status: 200, body: { ok: true, inbox: 'leads-account', account: true, kind: la.sub, site: la.site, officeFwd: fa } };
+      mail._acctFwd = true;   /* both: forwarded once — leadsFwd never sends it again as "not a lead" */
+    } }
   if (!mail.files.length && !mail.text) return { status: 200, body: { ok: true, ignored: 'empty e-mail' } };
   let bidDocsOut = null;   /* patch BIDPDF */
   if (toBids && !viaLeads) {   /* patch BIDSEND (+ LEADROUTE) */
@@ -2749,6 +2708,13 @@ exports.handler = async function(event){
     try { const r = await IM.decide(s(b.id), b.op === 'yes', who, { moneyDeps: deps }); return J(r.ok ? 200 : (r.code || 400), r, C); }
     catch (e) { return J(503, { error: 'Could not save that yet (' + s(e && e.message).slice(0, 120) + ') — try again.' }, C); }
   }
+  /* patch LEADACCT: 🔑 Bid site accounts — the log (site, kind, date, forwarded to); Admin and Office only */
+  if (event.httpMethod === 'GET' && qs.leadacct) {
+    const who = await staffAuth(event); if (!who.ok) return J(who.code, { error: who.error }, C);
+    if (!dbReady()) return J(500, { error: 'Supabase is not configured on Netlify.' }, C);
+    try { const r = await require('./_lib/leadacct.js').view(who, { kvGet }, { all: qs.all === '1' }); return J(r.code, r.body, C); }
+    catch (e) { return J(502, { error: 'Could not read the bid site accounts log.' }, C); }
+  }
   /* patch LEADSEE: the small list the CRM's import reads (open items only) — every signed-in staff member */
   if (event.httpMethod === 'GET' && qs.leads) {
     const who = await staffAuth(event); if (!who.ok) return J(who.code, { error: who.error }, C);
@@ -2766,7 +2732,7 @@ exports.handler = async function(event){
     if (!dbReady()) return J(500, { error: 'Supabase is not configured on Netlify.' }, C);
     try {
       const [items, settings, notices, watch] = [await kvGet(KV), await kvGet(KV_SET), await kvGet(KV_NOTE), await kvGet('gc_bid_watch_status')];
-      const out = { items: arr(items), settings: Object.assign({}, DEFAULT_SETTINGS, settings || {}), notices: who.admin ? arr(notices) : [], watch: watch || null, me: { email: who.email, admin: who.admin }, at: nowIso() };
+      const out = { items: arr(items), settings: Object.assign({}, DEFAULT_SETTINGS, settings || {}), notices: who.admin ? arr(notices).filter(n => n && /(^|[.@])(google\.com|googlegroups\.com)$/i.test(s(n.from))) : [] /* patch LEADACCT: Google's notices only — never an account e-mail's body */, watch: watch || null, me: { email: who.email, admin: who.admin }, at: nowIso() };
       try { const st = await portalApi().status(); out.portal = { ready: !!st.ready, why: st.why || '', queued: arr(await kvGet(require('./_lib/bid-portal.js').KQ)).length }; } catch (e) { out.portal = { ready: false, why: 'unknown' }; }
       if (who.admin) { try { out.alerts = await alertsApi().state(); } catch (e) {} }
       try { out.estimator = await estimatorOf(out.settings); } catch (e) {}
