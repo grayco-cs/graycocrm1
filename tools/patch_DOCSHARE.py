@@ -20,6 +20,27 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', 'index.html')
 src = open(path, encoding='utf-8').read()
 MARK = '/*DOCSHARE*/'
+
+# 0. (runs on its own, also on an already patched page) DOCSUPER's sub-money rule blocks only the CUSTOMER portal: a paper in a
+#    "Show in Sub Portal" folder (e.g. "Drywall scope.pdf") still goes to the subs — shareSubs, hidden from the customer, not internal.
+SUBFIX = [
+    ("  else if (k === 'submoney') { r.subMoney = true; r.portal = false; r.portalWhy = r.portalWhy || 'sub money paperwork'; r.portalNote = ''; }",
+     "  else if (k === 'submoney' && r.portalRule === 'subs') { r.subSideMoney = true; r.portal = false; }   /* patch DOCSHARE: a sub-folder paper still goes to the subs — only the customer is blocked */\n"
+     "  else if (k === 'submoney') { r.subMoney = true; r.portal = false; r.portalWhy = r.portalWhy || 'sub money paperwork'; r.portalNote = ''; }"),
+    ("  if (r.subMoney) { rec.subMoney = true;",
+     "  if (r.subSideMoney && !r.subMoney) { rec.subSideMoney = true; rec.portalShare = false; rec.portalLive = false; rec.hideFromCustomer = true; rec.portalOffWhy = 'Sub money paperwork — sub portal only, never shown to customers'; delete rec.portalLiveAt; delete rec.portalLiveBy; }   /* patch DOCSHARE */\n"
+     "  if (r.subMoney) { rec.subMoney = true;"),
+]
+_sub0 = src
+for _o, _n in SUBFIX:
+    if _n in src:
+        continue
+    assert src.count(_o) == 1, 'sub fix anchor: ' + _o[:60]
+    src = src.replace(_o, _n)
+if src != _sub0:
+    open(path, 'w', encoding='utf-8').write(src)
+    print('DOCSHARE sub-portal fix ok')
+
 if MARK in src or 'id="gc-patch-docsharepick"' in src:
     print('already patched')
     sys.exit(0)

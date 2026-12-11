@@ -19,6 +19,7 @@ if (CATS.indexOf('Certified Payroll') < 0) CATS.splice(Math.max(0, CATS.indexOf(
 function dsMoney(o){ var C = DSC(); return C ? C.moneyClass(o.name, o.path, '') : ''; }
 function dsRowMoney(r, k){
   if (k === 'certpay') { r.certPay = true; r.cat = pick('Certified Payroll'); if (r.portalRule !== 'never' && r.portalRule !== 'readme' && r.portalRule !== 'subs') { r.portal = true; r.portalWhy = ''; r.portalNote = ''; } }
+  else if (k === 'submoney' && r.portalRule === 'subs') { r.subSideMoney = true; r.portal = false; }   /* patch DOCSHARE: a sub-folder paper still goes to the subs — only the customer is blocked */
   else if (k === 'submoney') { r.subMoney = true; r.portal = false; r.portalWhy = r.portalWhy || 'sub money paperwork'; r.portalNote = ''; }
 }
 function dsAfter(){ if (!S) return; S.rows.forEach(function(r){ if (r.certPay && !r.catHand) r.cat = pick('Certified Payroll'); }); }
@@ -81,6 +82,7 @@ function dsWinDoc(run, gr){ if (!gr.win) return ''; if (/^d:/.test(gr.win)) retu
 function dsStamp(rec, r, ent, run){
   var C = DSC(); if (!rec) return rec;
   if (r.certPay) rec.certPayroll = true;
+  if (r.subSideMoney && !r.subMoney) { rec.subSideMoney = true; rec.portalShare = false; rec.portalLive = false; rec.hideFromCustomer = true; rec.portalOffWhy = 'Sub money paperwork — sub portal only, never shown to customers'; delete rec.portalLiveAt; delete rec.portalLiveBy; }   /* patch DOCSHARE */
   if (r.subMoney) { rec.subMoney = true; rec.portalShare = false; rec.portalLive = false; rec.internal = true; rec.portalNever = true; rec.portalOffWhy = 'Sub money paperwork — never shown to customers'; delete rec.portalLiveAt; delete rec.portalLiveBy; }
   if (r.dsId) { rec.id = r.dsId; if (run) run.saved[r.dsId] = 1; }
   var st = r.dsSt;
