@@ -306,7 +306,7 @@ export class Markups {
     body += `<label>${m.kind === 'note' ? 'Note' : 'Notes'}</label><textarea data-f="text"${ro}>${esc(m.text || '')}</textarea>
       <div class="row"><div><label>Color</label><input type="color" data-f="color" value="${esc(m.color || ({ note: '#f2c94c', draw: '#ff5a36', object: '#4aa3df', repair: '#d9a036' })[m.kind])}"${ro}></div>
       <div><label style="display:flex;gap:6px;align-items:center;margin-top:26px"><input type="checkbox" data-f="visibleToSubs" style="width:auto;min-height:0"${m.visibleToSubs ? ' checked' : ''}${ro}> Show to subs</label></div></div>
-      <div class="hint">By ${esc(m.by || 'you')}${m.at ? ' · ' + esc(String(m.at).slice(0, 16).replace('T', ' ')) : ''}</div>`;
+      <div class="hint">By ${esc(m.byName || (m.by ? 'GrayCo staff' : 'you'))}${m.at ? ' · ' + esc(String(m.at).slice(0, 16).replace('T', ' ')) : ''}</div>`;
     c.innerHTML = `<button class="x" aria-label="Close">✕</button><h3>${title}</h3>${body}
       ${this.canEdit ? `<div class="acts">${m.kind === 'object' ? '<button class="pri" data-a="lib">📚 Save to library</button>' : ''}<button class="del" data-a="del">🗄 Archive</button></div>` : ''}`;
     this.v.el.append(c);
@@ -360,7 +360,7 @@ export class Markups {
   _libList() {
     const c = this.libEl; if (!c) return;
     c.innerHTML = `<b>📚 Library</b><div class="hint">${this.lib.length ? 'Pick one, then tap the model to place it.' : 'Nothing saved yet — draw an 📦 Object and press “Save to library”.'}</div>` +
-      this.lib.slice(-60).reverse().map(it => { const g = (it.mark && it.mark.geom) || {}; return `<button class="it${this.libPick === it.id ? ' on' : ''}" data-lib="${esc(it.id)}">📦 ${esc(it.name)}<br><small>${esc(g.w)} × ${esc(g.d)} × ${esc(g.h)} ft · ${esc(it.by || '')}</small></button>`; }).join('');
+      this.lib.slice(-60).reverse().map(it => { const g = (it.mark && it.mark.geom) || {}; return `<button class="it${this.libPick === it.id ? ' on' : ''}" data-lib="${esc(it.id)}">📦 ${esc(it.name)}<br><small>${esc(g.w)} × ${esc(g.d)} × ${esc(g.h)} ft · ${esc(it.byName || 'GrayCo staff')}</small></button>`; }).join('');
     c.querySelectorAll('[data-lib]').forEach(b => { b.onclick = () => { this.libPick = b.dataset.lib; this.setTool('object'); this.libPick = b.dataset.lib; this._libList(); this.toast('Tap the model where it goes.'); }; });
   }
   _placeLib(p) {

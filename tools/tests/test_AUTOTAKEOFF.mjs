@@ -167,6 +167,20 @@ ok((r.marks || []).some(m => m.id === noteId), 'archive never purges');
 r = await LIB.act(D1, EST, { action: 'get', jobId: 'J1' }); ok(r.record.trades.site && r.record.trades.site.items.some(i => i.method === 'manual' && i.qty === 4), 'a drawn object feeds the takeoff as manual');
 r = await LIB.act(D1, PM, { action: 'library-save', item: { name: 'Bollard 6"', mark: { kind: 'object', text: 'Bollard', geom: { at: { x: 0, y: 0, z: 0 } } } } }); r = await LIB.act(D1, PM, { action: 'library-list' });
 ok(r.ok && r.items.some(i => i.name === 'Bollard 6"'), 'save to library + reuse');
+// 14. marks + library show the person's name from the staff list — never the e-mail
+{ const DN = fakeDeps(); DN.staffNames = async emails => Object.fromEntries(emails.filter(e => e === 'pm@grayco.test').map(e => [e, 'Pat Manager']));
+  const PMN = Object.assign({}, PM, { name: 'Pat Manager' });
+  let q = await LIB.act(DN, PMN, { action: 'marks-save', jobId: 'J9', mark: { kind: 'note', text: 'x', geom: { p: [0, 0, 0] } } });
+  ok(q.ok && q.marks[0].byName === 'Pat Manager', 'a new mark is signed with the staff-list name');
+  q = await LIB.act(DN, EST, { action: 'marks-save', jobId: 'J9', mark: Object.assign({}, q.marks[0], { text: 'y', byName: 'Someone Else' }) });
+  ok(q.marks[0].byName === 'Pat Manager', 'an edit keeps the author’s name');
+  await DN.kvPut(C.keyMarks('J10'), { marks: [{ id: 'old1', kind: 'note', by: 'pm@grayco.test', geom: null }, { id: 'old2', kind: 'note', by: 'gone@grayco.test', geom: null }] }, '');
+  q = await LIB.act(DN, EST, { action: 'marks-list', jobId: 'J10' });
+  eq(q.marks.map(m => m.byName), ['Pat Manager', 'GrayCo staff'], 'older marks named from the staff list (unknown → “GrayCo staff”, not the e-mail)');
+  q = await LIB.act(DN, PMN, { action: 'library-save', item: { name: 'Bench', mark: { kind: 'object', geom: { p: [0, 0, 0], w: 1, d: 1, h: 1 } } } });
+  ok(q.ok && q.items.every(i => i.byName && !/@/.test(i.byName)), 'library items carry a name, never an e-mail');
+  const ui = fs.readFileSync(PB + 'marks3d.js', 'utf8'); ok(!/esc\((m|it)\.by\b/.test(ui), 'the markup page never prints the by e-mail');
+}
 // 12. door swings drawn as polylines (cabin + dorm export arcs as short straight pieces) + a swing on a wall with no gap
 { const VP = await import(PB + 'vectorplan.js');
   const poly = (cx, cy, r, a0, a1, n) => { const out = []; for (let i = 0; i < n; i++) { const t0 = a0 + (a1 - a0) * i / n, t1 = a0 + (a1 - a0) * (i + 1) / n; out.push({ x1: cx + r * Math.cos(t0), y1: cy + r * Math.sin(t0), x2: cx + r * Math.cos(t1), y2: cy + r * Math.sin(t1), w: 0.5 }); } return out; };

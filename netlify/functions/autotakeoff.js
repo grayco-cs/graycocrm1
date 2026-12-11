@@ -11,10 +11,11 @@ function s(v){ return v == null ? '' : String(v).trim(); }
 const ORIGINS = ['https://crm.grayco-cs.com', 'https://graycocrm1.netlify.app'];
 function cors(event){ const h = (event && event.headers) || {}, o = s(h.origin || h.Origin).replace(/\/$/, '');
   return { 'Access-Control-Allow-Origin': ORIGINS.indexOf(o) > -1 ? o : ORIGINS[0], Vary: 'Origin', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'POST, OPTIONS' }; }
+const staffNameOf = {};   /* + AUTOTAKEOFF round 3: the person's name from the staff list (marks / library show it, never the e-mail) */
 async function profileOf(email){
   const key = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '', base = (process.env.SUPABASE_URL || 'https://ieeonhpfahmwwecizdut.supabase.co').replace(/\/$/, '');
   if (!key || !email) return '';
-  try { const r = await fetch(base + '/rest/v1/gc_staff?select=profile&email=eq.' + encodeURIComponent(s(email).toLowerCase()), { headers: { apikey: key, Authorization: 'Bearer ' + key } }); const rows = r.ok ? await r.json() : []; return s(rows && rows[0] && rows[0].profile); } catch (e) { return ''; }
+  try { const r = await fetch(base + '/rest/v1/gc_staff?select=profile,name&email=eq.' + encodeURIComponent(s(email).toLowerCase()), { headers: { apikey: key, Authorization: 'Bearer ' + key } }); const rows = r.ok ? await r.json() : []; staffNameOf[s(email).toLowerCase()] = s(rows && rows[0] && rows[0].name); return s(rows && rows[0] && rows[0].profile); } catch (e) { return ''; }
 }
 exports.handler = async function(event){
   event = event || {};
@@ -25,6 +26,7 @@ exports.handler = async function(event){
   const who = await (exports._auth || require('./bid-inbox.js')._test.staffAuth)(event);
   if (!who.ok) return { statusCode: who.code || 401, headers, body: JSON.stringify({ ok: false, error: who.error || 'Sign in to the CRM.' }) };
   if (!exports._auth) who.profile = await profileOf(who.email);   /* an estimator may be one by profile (gc_staff.profile), not only by role */
+  if (!exports._auth) who.name = staffNameOf[s(who.email).toLowerCase()] || s(who.name);
   if (!(process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY) && !exports._deps) return { statusCode: 500, headers, body: JSON.stringify({ ok: false, error: 'SUPABASE_SERVICE_KEY not set.' }) };
   try {
     const out = await L.act(exports._deps || L.realDeps(), who, body);

@@ -64,7 +64,12 @@ function realDeps(){
     if (!r.ok) return false;
     const rows = await r.json().catch(() => []); return arr(rows).length > 0;
   }
-  return { kvGet, kvList, kvPut, now: () => new Date().toISOString(), secret: () => process.env.AUTOTAKEOFF_SECRET || svc() };
+  async function staffNames(emails){   /* + AUTOTAKEOFF round 3: e-mail → the person's name on the staff list */
+    const list = [...new Set(arr(emails).map(e => s(e).toLowerCase()).filter(e => /^[^\s"(),]+@[^\s"(),]+$/.test(e)))].slice(0, 100); if (!list.length) return {};
+    const r = await f(sbUrl() + '/rest/v1/gc_staff?select=email,name&email=in.(' + list.map(e => '"' + e + '"').join(',') + ')', { headers: H() }).catch(() => null);
+    const out = {}; if (r && r.ok) arr(await r.json().catch(() => [])).forEach(x => { if (s(x.name)) out[s(x.email).toLowerCase()] = s(x.name); }); return out;
+  }
+  return { kvGet, kvList, kvPut, staffNames, now: () => new Date().toISOString(), secret: () => process.env.AUTOTAKEOFF_SECRET || svc() };
 }
 
 /* ── the approval is signed for THESE numbers (an approval the page wrote, or any edit after it, does not verify) ── */
@@ -185,6 +190,12 @@ async function write(deps, key, fn){
   }
   return { ok: false, code: 409, error: 'Someone saved this at the same moment — try again.' };
 }
+/* marks / library items carry byName (the staff list's name, never shown as an e-mail); older ones are named here */
+async function withNames(deps, items){
+  const need = arr(items).filter(x => x && !s(x.byName) && s(x.by)).map(x => x.by);
+  const names = need.length && deps.staffNames ? await deps.staffNames(need).catch(() => ({})) : {};
+  return arr(items).map(x => Object.assign({}, x, { byName: s(x.byName) || names[s(x.by).toLowerCase()] || 'GrayCo staff' }));
+}
 async function act(deps, who, body){
   body = body || {}; const a = s(body.action);
   if (!C.canRead(who)) return deny('The auto takeoff and material lists are for GrayCo admins, estimators, PMs and the office.');
@@ -199,7 +210,7 @@ async function act(deps, who, body){
     const row = await deps.kvGet(C.RULES_KEY).catch(() => null);
     return { ok: true, rules: (row && row.value && row.value.rules) || {}, by: row && row.value && row.value.by || '', at: row && row.value && row.value.at || '', can: can };
   }
-  if (a === 'library-list') { const row = await deps.kvGet(C.LIBRARY_KEY).catch(() => null); return { ok: true, items: arr(row && row.value && row.value.items).filter(x => !x.archived) }; }
+  if (a === 'library-list') { const row = await deps.kvGet(C.LIBRARY_KEY).catch(() => null); return { ok: true, items: await withNames(deps, arr(row && row.value && row.value.items).filter(x => !x.archived)) }; }
   if (a === 'library-save' || a === 'library-archive') {
     if (!can.run) return deny('The model library is for admins, estimators, PMs and the office.');
     const it = body.item && typeof body.item === 'object' ? body.item : {};
@@ -207,10 +218,10 @@ async function act(deps, who, body){
       const items = arr(prev && prev.items).map(x => Object.assign({}, x));
       if (a === 'library-archive') { items.forEach(x => { if (x.id === s(body.id) && !x.archived) x.archived = { by: me, at: now }; }); return { items, at: now }; }
       const m = C.cleanMark(Object.assign({ kind: 'object' }, it.mark || it), who, now); if (!m) return null;
-      items.push({ id: 'lib_' + now.replace(/[^0-9]/g, '').slice(0, 14) + '_' + items.length, name: clip(it.name, 80) || clip(m.link && m.link.item, 80) || 'Object', mark: m, by: me, at: now });
+      items.push({ id: 'lib_' + now.replace(/[^0-9]/g, '').slice(0, 14) + '_' + items.length, name: clip(it.name, 80) || clip(m.link && m.link.item, 80) || 'Object', mark: m, by: me, byName: clip(who.name, 80), at: now });
       return { items: items.slice(-2000), at: now };
     });
-    return r.ok ? { ok: true, items: r.value.items.filter(x => !x.archived) } : r;
+    return r.ok ? { ok: true, items: await withNames(deps, r.value.items.filter(x => !x.archived)) } : r;
   }
   if (a === 'queue-claim' || a === 'queue-done') {   /* the page's background runner: take the next queued plan set / report back */
     if (!can.run) return deny('Not allowed.');
@@ -440,7 +451,7 @@ async function act(deps, who, body){
   }
   if (a === 'marks-list') {
     const row = await deps.kvGet(C.keyMarks(jobId)).catch(() => null), all = arr(row && row.value && row.value.marks);
-    return { ok: true, marks: body.archived ? all : all.filter(m => !m.archived) };
+    return { ok: true, marks: await withNames(deps, body.archived ? all : all.filter(m => !m.archived)) };
   }
   if (a === 'marks-save' || a === 'marks-archive') {   /* one mark or several; archive on delete, never purge */
     if (!can.run) return deny('Markups are for admins, estimators, PMs and the office.');
@@ -449,7 +460,7 @@ async function act(deps, who, body){
     const r = await write(deps, C.keyMarks(jobId), prev => {
       const list = arr(prev && prev.marks).map(m => Object.assign({}, m));
       if (a === 'marks-archive') list.forEach(m => { if (ids.has(m.id) && !m.archived) m.archived = { by: me, at: now }; });
-      else inc.forEach(m => { const i = list.findIndex(x => x.id === m.id); if (i > -1) { if (list[i].archived && !body.restore) return; m.by = list[i].by; m.at = list[i].at; m.editedBy = me; m.editedAt = now; if (body.restore) delete m.archived; list[i] = m; } else { m.by = me; m.at = now; list.push(m); } });
+      else inc.forEach(m => { const i = list.findIndex(x => x.id === m.id); if (i > -1) { if (list[i].archived && !body.restore) return; m.by = list[i].by; m.byName = list[i].byName || m.byName; m.at = list[i].at; m.editedBy = me; m.editedAt = now; if (body.restore) delete m.archived; list[i] = m; } else { m.by = me; m.at = now; list.push(m); } });
       return { marks: list.slice(-5000), at: now };
     });
     if (!r.ok) return r;
@@ -468,7 +479,7 @@ async function act(deps, who, body){
       });
       return changed ? out : null;
     });
-    return { ok: true, marks: r.value.marks.filter(m => !m.archived), takeoffChanged: !!(w && w.ok) };
+    return { ok: true, marks: await withNames(deps, r.value.marks.filter(m => !m.archived)), takeoffChanged: !!(w && w.ok) };
   }
   return { ok: false, code: 400, error: 'Unknown action' };
 }

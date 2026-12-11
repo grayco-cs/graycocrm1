@@ -25,7 +25,11 @@ export function planLayers3D(P) {
       });
       function draw(it) {
         const L = levelOf(it.level), E = L ? L.elevation || 0 : 0, H = L ? L.height || 9 : 9;
-        if (it.type === 'column') box(d, it.x, it.y, 0, Math.max(0.6, it.w || 0.6), Math.max(0.6, it.h || 0.6), top);
+        if (it.type === 'column') {   /* + AUTOTAKEOFF: one floor tall — its level's floor to the floor above (top floor: to its wall top); roof-plan posts sit on the top */
+          const above = L ? P.levels.map(l => l.elevation || 0).filter(e => e > E + 0.5).sort((a, b) => a - b)[0] : null;
+          const z0 = it.level === 'roof' ? top : it.level == null ? 0 : E, z1 = it.level === 'roof' ? top + 3 : it.level == null ? top : (above != null ? above : E + H);
+          box(d, it.x, it.y, z0, Math.max(0.6, it.w || 0.6), Math.max(0.6, it.h || 0.6), Math.max(0.5, z1 - z0));
+        }
         else if (it.type === 'beam') { const len = Math.hypot(it.b.x - it.a.x, it.b.y - it.a.y), z = it.level === 'roof' ? top - 1.3 : E - 1.3; box(d, (it.a.x + it.b.x) / 2, (it.a.y + it.b.y) / 2, z, len, 0.5, 1.2, Math.atan2(it.b.y - it.a.y, it.b.x - it.a.x)); }
         else if (it.type === 'footing') { const s = it.size || [4, 4, 1.5]; box(d, it.x, it.y, -1 - s[2], s[0], s[1], s[2]); }
         else if (it.type === 'duct') { const len = Math.hypot(it.b.x - it.a.x, it.b.y - it.a.y); box(d, (it.a.x + it.b.x) / 2, (it.a.y + it.b.y) / 2, E + H - 1.6, len, Math.max(0.5, it.w), 0.8, Math.atan2(it.b.y - it.a.y, it.b.x - it.a.x)); }
