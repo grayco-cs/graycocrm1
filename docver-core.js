@@ -27,6 +27,8 @@
 (function(root, factory){ var m = factory(); if (typeof module === 'object' && module.exports) module.exports = m; else root.GCDocVer = m; })(typeof self !== 'undefined' ? self : this, function(){
 'use strict';
 var RULE_SINCE = '2026-12-02';
+/* patch DOCSUPER (12/11): a record with docArchived (an older version archived on import, docsuper-core.js) is "replaced" here — hidden on
+   every portal — unless it is signed (a paper the customer signed always stays on their portal). */
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
@@ -118,6 +120,11 @@ function resolve(list, opts){
   var groups = {}, byId = {};
   arr(list).forEach(function(r, i){
     if (r.deleted === true) return;
+    if (r.docArchived === true && !signFn(r, reqs).signed) {   /* patch DOCSUPER: an archived older version (🗄 Superseded) — off every portal, outside every chain; a signed paper never */
+      byId[s(r.id)] = { id: s(r.id), key: '', kind: '', label: 'Document', version: 1, total: 1, state: 'replaced', archived: true, signed: { signed: false, partial: false, at: '' }, postedAt: postedAt(r), rec: r,
+        replacedBy: s(r.supersededBy), replacedAt: day(r.archivedAt), replacedByVersion: 0, isNew: false, prevId: '', versioned: true };
+      return;
+    }
     var sl = slotFn(r); if (!sl) return;
     (groups[sl.key] = groups[sl.key] || []).push({ r: r, sl: sl, i: i, at: postedAt(r) });
   });
@@ -172,6 +179,7 @@ function portalTitle(base, inf){
 /* staff: the chain line on the job's documents list */
 function chainLine(inf){
   if (!inf || !inf.versioned) return '';
+  if (inf.archived) return '🗄 ' + (s(inf.rec.supersededByName) ? 'Superseded by ' + s(inf.rec.supersededByName) : 'Archived') + (inf.replacedAt ? ' · ' + fmt(inf.replacedAt) : '') + ' · off the portal';   /* patch DOCSUPER */
   var L = inf.label + ' v' + inf.version;
   if (inf.state === 'replaced') return L + ' · Replaced by v' + (inf.replacedByVersion || '?') + (inf.replacedAt ? ' on ' + fmt(inf.replacedAt) : '') + ' · archived, not on the portal';
   if (inf.state === 'kept') return L + ' · Signed' + (inf.signed.at ? ' ' + fmt(inf.signed.at) : '') + (inf.signed.partial ? ' (partly signed)' : '') + ' · kept on the portal';
