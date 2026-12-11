@@ -291,6 +291,12 @@ async function postedView(who, jobId){
     bidInstructions: s(job.bidInstructions), siteWalk: job.siteWalk || null, requirements: job.requirements || null, alternates: arr(job.alternates), unitPrices: arr(job.unitPrices), bidForm: arr(job.bidForm),
     contacts: job.contacts || null, internalNotes: s(job.internalNotes) } };
 }
+/* patch WONPOST (owner 12/11: "post on our bid portal when a job is won and we are taking bids"): a bid job the bid site marked WON
+   (GrayCo won it) stayed closed on a re-post, so subs could not bid. A person's 📢 post for a WON CRM job (the CRM sends takeBids) opens it
+   for sub bids again; the job stays known as won (wonAt: the PM is still the subs' contact, supplier materials stay shown). Closed (⏸),
+   lost and awarded jobs are unchanged. */
+function takesSubBids(job, b){ return !!job && !!b && b.takeBids === true && /^won$/i.test(s(job.status)); }
+function postStatus(job, b){ return takesSubBids(job, b) ? 'open' : /^(closed|won|lost|awarded)$/i.test(s(job && job.status)) ? job.status : 'open'; }
 async function postjob(who, b){
   const pid = s(b.pid).slice(0, 120), leadId = s(b.leadId).slice(0, 120), estId = s(b.estId).slice(0, 120);
   let job = s(b.jobId) ? await jobRow(b.jobId) : null;
@@ -343,6 +349,7 @@ async function postjob(who, b){
   if (!job) job = { id: 'j_' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), createdBy: 'crm-post', createdByName: s(who.name) || who.email, createdAt: at,
     tradeScopes: [], scopeDocs: [], specDocs: [], bidResultsSharing: 'private', grayCoRole: 'gc', poNumber: s(b.po).slice(0, 40), pmId: '', estimatorId: '' };
   if (!isNew && s(job.title) !== title) { job.titleSetAt = at; job.titleSetBy = who.email; delete job.titleSetVia; }   /* patch BIDDUE: a person renamed it (the CRM job follows) */
+  const reopenWon = takesSubBids(job, b);   /* patch WONPOST */
   const wasGone = GONE.test(s(job.status));
   if (wasGone) { delete job.archivedAt; delete job.archivedBy; delete job.archivedReason; delete job.archivedFrom; }
   const keepTs = {}; arr(job.tradeScopes).forEach(x => { if (x && s(x.trade)) keepTs[low(x.trade)] = x; });
@@ -350,9 +357,10 @@ async function postjob(who, b){
   Object.assign(job, { title, address: addr0 !== undefined ? s(addr0) : s(b.address).slice(0, 240), bidDueDate: due, bidDueTime: /^\d{2}:\d{2}$/.test(s(b.dueTime)) ? s(b.dueTime) : s(job.bidDueTime),
     scope: scope0 !== undefined ? s(scope0) : s(b.scope).slice(0, 20000), specifications: specs0 !== undefined ? s(specs0) : s(b.specs).slice(0, 20000),
     tradesSought: trades.join(', '), tradeScopes: trades.map(tr => keepTs[low(tr)] || { trade: tr, scope: '' }), visibility: vis, draft: false,
-    status: /^(closed|won|lost|awarded)$/i.test(s(job.status)) ? job.status : 'open', postedAt: job.postedAt || at, postedBy: job.postedBy || who.email, postedByName: job.postedByName || s(who.name) || who.email,
+    status: postStatus(job, b), postedAt: job.postedAt || at, postedBy: job.postedBy || who.email, postedByName: job.postedByName || s(who.name) || who.email,
     lastPostedAt: at, lastPostedBy: who.email, crmProjectId: pid || s(job.crmProjectId), crmProjectName: s(b.projectName).slice(0, 200) || s(job.crmProjectName), crmLeadId: leadId || s(job.crmLeadId), crmEstId: estId || s(job.crmEstId),
     pmEmail: low(b.pmEmail).slice(0, 160) || s(job.pmEmail), pmName: s(b.pmName).slice(0, 120) || s(job.pmName), plansLinks: links0 !== undefined ? arr(links0) : cleanLinks(b.links), autoPrivate: false, updatedAt: at });
+  if (reopenWon) { job.wonAt = job.wonAt || at; if (job.showSupplierMaterials === undefined) job.showSupplierMaterials = true; job.takingSubBidsAt = at; logTo(job, who, '📢 Won job — taking sub bids (put on the bid portal from the CRM)'); }   /* patch WONPOST */
   /* patch DUEFIX: a date a person picked on the 📢 sheet is a person's date (stamped — a Lead Inbox update or the CRM's older lead date never
      puts an older one back); a stale sheet's date was not taken (dueKeep) — logged */
   if (!isNew && dueFrom !== validDay(job.bidDueDate) + '|' + s(job.bidDueTime)) { job.dueSetAt = at; job.dueSetBy = who.email; delete job.dueSetVia; logTo(job, who, '⏰ Bid due ' + (dueFrom.replace('|', ' ').trim() || 'none') + ' → ' + (s(job.bidDueDate) + ' ' + s(job.bidDueTime)).trim() + ' (📢 bid portal sheet)'); }
@@ -1780,5 +1788,6 @@ exports._test = { bidAmount, heldBids, bidReview, suggestFor, subStar, licFree, 
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}
-exports._test.pickNoPm = pickNoPm;   /* patch PICKROLES (tests) */
+exports._test.pickNoPm = pickNoPm;
+exports._test.postStatus = postStatus; exports._test.takesSubBids = takesSubBids;   /* patch WONPOST (tests) */   /* patch PICKROLES (tests) */
 exports._ops = { postjob, addendum };   /* patch PPLOGIN: 📢 Ready to post (bid-inbox) posts through the same postjob / addendum */

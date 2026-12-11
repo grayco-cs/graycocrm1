@@ -470,8 +470,9 @@ function topRow(pid){
   if (canArchive()) { if (!ar) { ar = D.createElement('button'); ar.type = 'button'; ar.id = 'gc-bp-arcbtn'; ar.className = 'gc-bp-topbtn'; ar.setAttribute('data-gc-keep', '1'); ar.setAttribute('data-bp-arcopen', ''); ar.textContent = '📦 Archive job'; ar.onclick = function(){ openArc(); }; } }
   else if (ar) { ar.remove(); ar = null; }
   /* after ✏️ Edit Project — 📢 Put on bid portal (patch BPHEAD) keeps its place just before it, so the two never trade places */
-  if (up.parentNode !== row || ed.nextSibling !== up) row.insertBefore(up, ed.nextSibling);
-  if (ar && (ar.parentNode !== row || up.nextSibling !== ar)) row.insertBefore(ar, up.nextSibling);
+  if (W._gcTopSlots) W._gcTopSlots(ed, up, ar);   /* patch WONPOST: one placer, fixed order (it was a tug of war with 📢 Bid items) */
+  else { if (up.parentNode !== row || ed.nextSibling !== up) row.insertBefore(up, ed.nextSibling);
+  if (ar && (ar.parentNode !== row || up.nextSibling !== ar)) row.insertBefore(ar, up.nextSibling); }
 }
 function fileById(pid, id){ return arr((S.data[pid] || {}).files).filter(function(f){ return f.id === id; })[0]; }
 function wire(el, pid){
