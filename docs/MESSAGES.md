@@ -1,0 +1,168 @@
+# Every automated message: texts, e-mails, push and bell (patch QUIETTEXT)
+
+Owner 12/11: "I don't want to over-text and over-email subs, customers or employees — what isn't needed, what can I cool down,
+what is needed and can't change."
+
+Made from the list in netlify/functions/_lib/msgcatalog.js plus the staff-text kinds in _lib/stafftext.js (tools/build_messages_doc.js).
+Switches: ⚙ Admin → Admin settings → 📱 Texts & e-mails (Owners / admins). Every row has one of three buckets:
+**1 REQUIRED**: locked, cannot be turned off (legal, money, safety or security; the reason is given).
+**2 USEFUL**: keep it, but cooled down (a digest, once only, or bell instead of a text).
+**3 NOT NEEDED**: default Off.
+"Wired" = the switch and the limits are enforced in the send path today. "Listed" = inventory only; its own ⚡ Automations switch
+or settings card decides today.
+
+## Limits (server-side, required kinds never count)
+
+| Audience | Limit (default) | Over the limit | Where |
+|---|---|---|---|
+| Employees | 6 automated texts / person / day; the same text once in 24 h | 🔔 bell | _lib/smsalert.js notify / staffDirect |
+| Subs | 2 automated e-mails + texts / sub / day (what a person sends — invites, messages — does not count) | their portal only | _lib/subnotify.js send |
+| Customers | 1 a day and 3 a week | a portal post | _lib/custreach.js deliver |
+
+Quiet hours stay: employees 6 PM – 7 AM, Owners until 9 PM, weekends quiet (staff); subs 6 PM – 7 AM; customers 7 PM – 7 AM.
+**Staff daily digest** (off by default): the notice kinds marked "digest" go into ONE summary text or e-mail a day (default 4 PM)
+instead of one text each.
+
+**Data-entry mode**: every customer send is held until **2027-01-01** (_lib/pause.js), except a reply the customer asked for
+(sign-in code / reset, STOP / HELP), an emergency reply and the first-appointment welcome. On 2027-01-01 a customer kind starts
+only if its ⚡ Automations switch is ON. ON by default today, so these start then: lead texts (qualify / "a PM will reach out"),
+missed-call text-back, the 7 AM release of held items and approved scheduled posts. Everything else listed below for customers is OFF
+in ⚡ Automations and stays off until someone turns it on.
+
+## Employees
+
+| Message | Channel | Trigger | How often | Who approves | Today | Bucket | Recommendation | Setting now | Wired |
+|---|---|---|---|---|---|---|---|---|---|
+| Job won / is active / no sub picked yet | Text (push first) | A job is won or made active and a trade has no sub | Was: on every device that saw the job (repeats) | Nobody (automatic) | Bell only (since 12/11) | 2 USEFUL (keep, cool down) | Bell only — the PM knows the job is won; one bell per job. | Bell only | yes |
+| Job notices (bid wins over the estimate pick, subs taken off a lost job, order materials) | Text (push first) | Award / revert / materials on a job | A few a week per PM | Nobody (automatic) | Text | 2 USEFUL (keep, cool down) | Bell only or the daily digest. | Text | yes |
+| Inspections (failed / partial, the day before) | Text (push first) | An inspection result or the day before | Per inspection | Nobody (automatic) | Text | 2 USEFUL (keep, cool down) | Keep the text for a failed inspection / the day before. | Text | yes |
+| Job paperwork to-dos (push only, weekdays) | Text (push first) | A document is due | Push only — never a text | Nobody (automatic) | Text | 2 USEFUL (keep, cool down) | Push only (as today). | Text | yes |
+| Team job messages (💬 Job Messages, marketing manager messages) | Text (push first) | Someone messages them | Per message | Nobody (automatic) | Text | 2 USEFUL (keep, cool down) | Keep — a person wrote it. | Text | yes |
+| A lead / job assigned to you (PM, estimator, pre-bid, signed contract) | Text (push first) | Assigned | Per assignment | Nobody (automatic) | Text | 2 USEFUL (keep, cool down) | Keep — one per assignment. | Text | yes |
+| Lead notices from the CRM (new lead assigned, PM on a won bid, pick denied) | Text (push first) | A person assigns / decides | Per lead | Nobody (automatic) | Text | 2 USEFUL (keep, cool down) | Keep — one per lead. | Text | yes |
+| New leads (Owners: every new lead; Google LSA) | Text (push first) | A new lead | Every lead (7 AM bundle overnight) | Nobody (automatic) | Text | 2 USEFUL (keep, cool down) | Keep for the Owners (asked for every lead); 7 AM bundle overnight. | Text | yes |
+| Bid reminders (sub bids still missing) | Text (push first) | Before a bid is due | Per bid step | Nobody (automatic) | Text | 2 USEFUL (keep, cool down) | Daily digest — once per bid step. | Text | yes |
+| Approvals waiting on you (bundled) and tax deadlines | Text (push first) | A new approval (checked every 5 min) | Up to several a day | Nobody (automatic) | Text | 2 USEFUL (keep, cool down) | Daily digest (7 AM approvals e-mail covers it). | Text | yes |
+| Approval notices (sent back to you, price changes) | Text (push first) | An approval is sent back / a price changes | Per approval | Nobody (automatic) | Text | 2 USEFUL (keep, cool down) | Keep — "sent back to you" needs the person. | Text | yes |
+| Customer texts to the GrayCo number | Text (push first) | A customer texts | Per text | Nobody (automatic) | Text | 2 USEFUL (keep, cool down) | Keep — a customer is waiting. | Text | yes |
+| Sub texts | Text (push first) | A sub texts | Per text | Nobody (automatic) | Text | 2 USEFUL (keep, cool down) | Keep — a sub is waiting. | Text | yes |
+| Missed calls (screened callers) | Text (push first) | A missed call | Per call | Nobody (automatic) | Text | 2 USEFUL (keep, cool down) | Keep — call back. | Text | yes |
+| Answers / welcome texts to one staff cell (appointment replies, job assigned by the bid portal) | Text (push first) | A customer answers / an assignment | Per event | Nobody (automatic) | Text | 2 USEFUL (keep, cool down) | Keep — one per event. | Text | yes |
+| Problem reports (fixed / answered) | Text (push first) | An admin answers | Rare | Nobody (automatic) | Text | 2 USEFUL (keep, cool down) | Bell only. | Text | yes |
+| Info notices (other CRM screens) | Text (push first) | Varies | Rare | Nobody (automatic) | Text | 2 USEFUL (keep, cool down) | Bell only. | Text | yes |
+| Owner updates (stuck items, the Friday update) | Text (push first) | Daily stuck check / Friday | Once a day at most | Nobody (automatic) | Text | 2 USEFUL (keep, cool down) | Keep — once a day at most. | Text | yes |
+| Admin / system alerts (backup / health failures, executive notes, problem reports) | Text (push first) | Something failed | Rare | Nobody (automatic) | Text | 2 USEFUL (keep, cool down) | E-mail to admins instead of a text. | Text | yes |
+| Other automated staff texts | Text (push first) | Varies | Rare | Nobody (automatic) | Text | 2 USEFUL (keep, cool down) | Bell only. | Text | yes |
+| Emergencies and call-outs (water / fire / storm, sick / late) | Text (push first) | At once, any hour | Rare | Nobody (automatic) | Text | 1 REQUIRED (locked) | Locked: Safety — an emergency or a call-out must reach people at once, any hour. | Locked | yes |
+| Staff sign-in codes / password resets | E-mail / text | The person asks | On request | Nobody (automatic) | Always | 1 REQUIRED (locked) | Locked: Security — the person asked for it; without it they cannot sign in. | Locked | listed |
+| Serious safety incident alert (injury / death) | Text + e-mail | A serious incident is reported | Rare | Nobody (automatic) | Always | 1 REQUIRED (locked) | Locked: Safety / OSHA reporting clock (8 / 24 hours). | Locked | listed |
+| 7 AM field dispatch (today's jobs) | E-mail + push | 7 AM weekdays | Daily per superintendent | Nobody (automatic) | On | 2 USEFUL (keep, cool down) | Keep — one a day. Fold into the staff daily digest when it is on. | - | listed |
+| Approvals digest, owner scorecard, noon "not opened" push | E-mail + push | 7 AM / noon | Daily | Nobody (automatic) | On | 2 USEFUL (keep, cool down) | Keep the 7 AM digest; drop the noon push (bell only). | - | listed |
+| Today's plan 6 AM e-mail (opt-in) | E-mail | 6 AM | Daily (opted-in people) | Nobody (automatic) | Opt-in | 2 USEFUL (keep, cool down) | Keep opt-in only. | - | listed |
+| Bid-due / speed-to-lead e-mails ("bid due in 1 h / today / tomorrow", "reach out") | E-mail | Bid due, lead not contacted | Several a day | Nobody (automatic) | On | 2 USEFUL (keep, cool down) | Cool down: "due today" + "due in 1 h" only; drop "tomorrow" (bell). | - | listed |
+| Estimator e-mails (batched) | E-mail | Estimate events | Batched | Nobody (automatic) | On | 2 USEFUL (keep, cool down) | Keep batched. | - | listed |
+| Estimate price watch (material prices up 5 %+) | E-mail | Price change on an open estimate | Weekly-ish | Nobody (automatic) | On | 3 NOT NEEDED (Off) | Not needed by e-mail — bell / To-Do only. | - | listed |
+| Company documents expiring (our COI / W-9 / license) | E-mail + To-Do | A company paper nears expiry | Rare | Nobody (automatic) | On | 2 USEFUL (keep, cool down) | Keep (admins only). | - | listed |
+| Nightly data check 7 AM alert | E-mail + To-Do | 7 AM | Daily | Nobody (automatic) | On | 2 USEFUL (keep, cool down) | To-Do only; e-mail weekly. | - | listed |
+| Tax deadline alerts | Text / e-mail | 7 days before, the day, overdue | Few a month | Nobody (automatic) | On | 2 USEFUL (keep, cool down) | Keep — money deadlines (penalties). | - | listed |
+| Thursday payroll check | E-mail | Thursday | Weekly | Nobody (automatic) | On | 2 USEFUL (keep, cool down) | Keep — weekly. | - | listed |
+| CRM health e-mail (1st of the month) + equipment reminders | E-mail + To-Do | Monthly / daily | Monthly | Nobody (automatic) | On | 2 USEFUL (keep, cool down) | Keep monthly. | - | listed |
+| "My data" monthly e-mails | E-mail | Monthly | Monthly per person | Nobody (automatic) | On | 3 NOT NEEDED (Off) | Not needed — the numbers are in the CRM. Off. | - | listed |
+| Marketing rank + monthly report (staff) | E-mail | Monday / monthly | Weekly | Nobody (automatic) | On | 2 USEFUL (keep, cool down) | Monthly only (drop the Monday rank e-mail). | - | listed |
+| Vehicle reminders (oil, registration, insurance) | E-mail | Due dates | Rare | Nobody (automatic) | On | 2 USEFUL (keep, cool down) | Keep — once per due item. | - | listed |
+| Mortgage-check / warranty-ticket nudges | E-mail | Stuck 48 h | Rare | Nobody (automatic) | On | 2 USEFUL (keep, cool down) | Bell / To-Do; e-mail once. | - | listed |
+| "Sub hasn't confirmed tomorrow" to the PM | Push / text | Evening before a start | Per start | Nobody (automatic) | On | 2 USEFUL (keep, cool down) | Keep — one per start. | - | listed |
+
+## Subs
+
+| Message | Channel | Trigger | How often | Who approves | Today | Bucket | Recommendation | Setting now | Wired |
+|---|---|---|---|---|---|---|---|---|---|
+| Password reset link | E-mail | The sub asks | On request | Nobody (automatic) | Always | 1 REQUIRED (locked) | Locked: Security — the person asked for it. | Locked | yes |
+| Sign-in / sign-up code | E-mail / text | The sub asks | On request | Nobody (automatic) | Always | 1 REQUIRED (locked) | Locked: Security — the person asked for it. | Locked | yes |
+| "You are approved" / coworker join link | E-mail | GrayCo approves the account | Once | Nobody (automatic) | Always | 1 REQUIRED (locked) | Locked: Account access — they cannot start without it (once). | Locked | yes |
+| Bid invite (a sub we picked) | E-mail (+ portal) | Staff invites to a bid | Per invite; held 6 PM–7 AM | Nobody (automatic) | Urgent → e-mail | 2 USEFUL (keep, cool down) | Keep — once per job; held to 7 AM. | As today | yes |
+| New public bid posted | Portal | A public bid job | Many | Nobody (automatic) | Portal only | 3 NOT NEEDED (Off) | Not needed — the 📋 Jobs to bid list shows them. Off. | Off | yes |
+| Plans / bid items posted | Portal | Plans added | Per job | Nobody (automatic) | Portal only | 3 NOT NEEDED (Off) | Not needed — they see the plans on the job. Off. | Off | yes |
+| Bid due reminder (within 24 h, said "I'm bidding") | E-mail (+ portal) | 24 h before due | Once per bid | Nobody (automatic) | Urgent | 2 USEFUL (keep, cool down) | Keep — once. | As today | yes |
+| Addendum / due date changed (bidders only) | E-mail (+ portal) | Scope / due date change | Per change | Nobody (automatic) | Urgent | 2 USEFUL (keep, cool down) | Keep — only when scope or due date changes. | As today | yes |
+| Bid job update (details, open / closed) | Portal | Job edited | Many | Nobody (automatic) | Portal only | 3 NOT NEEDED (Off) | Not needed. Off. | Off | yes |
+| Question answered | Portal | GrayCo answers | Per answer | Nobody (automatic) | Portal only | 2 USEFUL (keep, cool down) | Portal only (bell). | As today | yes |
+| Note / question on their bid | Portal | GrayCo comments | Per note | Nobody (automatic) | Portal only | 2 USEFUL (keep, cool down) | Portal only (bell). | As today | yes |
+| Award — you got the job | E-mail (+ portal) | Bid accepted | Once | Nobody (automatic) | Urgent | 2 USEFUL (keep, cool down) | Keep — once. | As today | yes |
+| Not awarded / job lost | Portal | Another bid used | Once | Nobody (automatic) | Portal only | 2 USEFUL (keep, cool down) | Portal only (bell). | As today | yes |
+| Schedule change (work within 72 h) | E-mail / text | Start moved | Per change | Nobody (automatic) | Urgent | 2 USEFUL (keep, cool down) | Keep — within 72 h only. | As today | yes |
+| Schedule reminder (evening before / first day) | Portal (text if on) | 6 PM day before / 1 h before | Per start | Nobody (automatic) | Portal only | 2 USEFUL (keep, cool down) | One reminder the day before (not also 1 h before). | As today | yes |
+| Message / site note from GrayCo | Portal | Staff posts in their thread | Per message | Nobody (automatic) | Portal only | 2 USEFUL (keep, cool down) | Portal; one bundled e-mail a day at most. | As today | yes |
+| Scope / PO / change order to review | Portal | Posted for them | Per paper | Nobody (automatic) | Portal only | 2 USEFUL (keep, cool down) | Portal only. | As today | yes |
+| Paper to sign | Portal | ✍️ Needs signature | Per paper | Nobody (automatic) | Portal only | 2 USEFUL (keep, cool down) | Portal; one e-mail if unsigned after 3 days. | As today | yes |
+| Materials request / answer | Portal | Request posted | Per request | Nobody (automatic) | Portal only | 2 USEFUL (keep, cool down) | Portal only. | As today | yes |
+| Paper expired (COI / WC / license / W-9) | E-mail (+ portal) | It ran out | Once | Nobody (automatic) | Urgent | 1 REQUIRED (locked) | Locked: Legal / insurance — an uninsured or unlicensed sub cannot be scheduled or paid (once). | Locked | yes |
+| Paper expiring soon (30 / 14 / 7 / 3 days) | Portal banner | Before expiry | Up to 4 times | Nobody (automatic) | Portal only | 2 USEFUL (keep, cool down) | Cool down: one notice at 30 days + the banner. | As today | yes |
+| Paper not accepted | E-mail | GrayCo denies an upload | Per upload | Nobody (automatic) | Goes (passes data-entry mode) | 2 USEFUL (keep, cool down) | Keep — once per upload. | As today | yes |
+| W-9 / COI request | Portal | A bid waits on papers | Per request | Nobody (automatic) | Portal only | 2 USEFUL (keep, cool down) | Portal; once. | As today | yes |
+| Payment problem (invoice sent back, check problem) | E-mail | Something stops their pay | Rare | Nobody (automatic) | Urgent | 1 REQUIRED (locked) | Locked: Money — they are owed and something blocks the payment. | Locked | yes |
+| Lien waiver to sign (needed to get paid) | E-mail | A payment needs a waiver | Per payment | Nobody (automatic) | Urgent | 1 REQUIRED (locked) | Locked: Legal / money — lien law; no waiver, no payment. | Locked | yes |
+| STOP / HELP answers | Text | They text STOP / HELP | On request | Nobody (automatic) | Always | 1 REQUIRED (locked) | Locked: Carrier / TCPA rules — an opt-out must be confirmed. | Locked | listed |
+
+## Suppliers
+
+| Message | Channel | Trigger | How often | Who approves | Today | Bucket | Recommendation | Setting now | Wired |
+|---|---|---|---|---|---|---|---|---|---|
+| Purchase order e-mail | E-mail | A person approves the PO on ✅ Approvals | Per order | PM / office (✅ Approvals) | Approval-gated | 2 USEFUL (keep, cool down) | Keep — a person approves each one. | - | listed |
+| Supplier paper expired (COI / W-9) | E-mail | It ran out | Once | Nobody (automatic) | On | 2 USEFUL (keep, cool down) | Keep — once. | - | listed |
+
+## Customers
+
+| Message | Channel | Trigger | How often | Who approves | Today | Bucket | Recommendation | Setting now | Wired |
+|---|---|---|---|---|---|---|---|---|---|
+| Portal sign-in code / password reset | Text / e-mail | The customer asks | On request | Nobody (automatic) | Always (passes data-entry mode) | 1 REQUIRED (locked) | Locked: Security — the person asked for it. | Locked | listed |
+| E-signed contract copy | E-mail | The customer signs | Once per paper | Nobody (automatic) | Always | 1 REQUIRED (locked) | Locked: Legal — e-sign law (ESIGN / UETA) says the signer gets a copy. | Locked | listed |
+| Right-to-cancel notice (3-day) | E-mail / paper | A home contract is signed | Once | Nobody (automatic) | With the contract | 1 REQUIRED (locked) | Locked: Legal — the cooling-off notice must be given. | Locked | listed |
+| Payment receipt | E-mail | A payment is made | Per payment | Nobody (automatic) | Always | 1 REQUIRED (locked) | Locked: Money — proof of payment. | Locked | listed |
+| Lien / pre-lien notices (deadlines) | Mail / e-mail | State deadline | Per job when needed | Office | Office sends | 1 REQUIRED (locked) | Locked: Legal — lien rights are lost if the notice deadline passes. | Locked | listed |
+| Emergency / water-loss replies and dispatch | Text / call | Emergency words, press 1 | Per emergency | Nobody (automatic) | Always (any hour) | 1 REQUIRED (locked) | Locked: Safety — an active water / fire / storm loss. | Locked | listed |
+| STOP / HELP answers | Text | They text STOP / HELP | On request | Nobody (automatic) | Always | 1 REQUIRED (locked) | Locked: Carrier / TCPA rules — an opt-out must be confirmed. | Locked | listed |
+| Past-due FINAL notice (day 30, commercial day 90) | Text / e-mail (their setting) | Last past-due step | Once | Office (✅ Approvals) | By their setting (waits for 2027-01-01) | 1 REQUIRED (locked) | Locked: Money / legal — the last notice before collections or a lien. | Locked | yes |
+| Missed-call text-back | Text | A missed call | Once per call | Nobody (automatic) | On (held by data-entry mode except emergencies) (waits for 2027-01-01) | 2 USEFUL (keep, cool down) | Keep — once per caller per day. | - | listed |
+| Lead texts: thanks / what you need, then "a PM will reach out" | Text | New lead / marked GOOD | Twice per lead | Nobody (automatic) | On after 1/1/2027 (waits for 2027-01-01) | 2 USEFUL (keep, cool down) | Keep — once each. | - | listed |
+| 👋 Welcome text + e-mail (new customer) | Text + e-mail | First appointment / job | Once | Nobody (automatic) | On (allowed in data-entry mode) | 2 USEFUL (keep, cool down) | Keep — once. E-mail only when no cell. | - | listed |
+| Appointment confirmation + 4 PM day-before reminder | Text | Schedule change / day before | Per appointment | Nobody (automatic) | Off (waits for 2027-01-01) | 2 USEFUL (keep, cool down) | Keep — one confirmation + one reminder. | - | listed |
+| Text auto-answers (rules / hours) | Text | A customer texts | Per text | Nobody (automatic) | Off (waits for 2027-01-01) | 3 NOT NEEDED (Off) | Not needed — a person answers. Off (STOP / HELP still answer). | - | listed |
+| Invoice | Portal; e-mail if not active | Invoice approved | Per invoice | Office (✅ Approvals) | Approval-gated (waits for 2027-01-01) | 2 USEFUL (keep, cool down) | Keep — portal first, e-mail only when not active. | As today | yes |
+| Final invoice + reminders every 15 days | Portal / e-mail | Job complete, unpaid | Every 15 days | Nobody (automatic) | Off (waits for 2027-01-01) | 2 USEFUL (keep, cool down) | Cool down: reminders every 30 days, max 2. | As today | yes |
+| Past-due reminders (before the final notice) | Portal / e-mail / text | Invoice late | Weekly steps | Office (✅ Approvals) | Off (waits for 2027-01-01) | 2 USEFUL (keep, cool down) | Cool down: 2 reminders, then the final notice. | As today | yes |
+| Monthly statement (balance) | E-mail | 1st of the month | Monthly | Office (✅ Approvals) | Off (waits for 2027-01-01) | 2 USEFUL (keep, cool down) | Keep monthly, approved. | - | listed |
+| Estimate follow-up texts (day 3 and day 7) | Text | Estimate sent, not signed | 2 per estimate | Nobody (automatic) | Off (waits for 2027-01-01) | 2 USEFUL (keep, cool down) | Cool down: one follow-up (day 5). | As today | yes |
+| "We need from you" (insurance papers) reminder | Portal / text | Day 3 | Once | Office (✅ Approvals) | Off (waits for 2027-01-01) | 2 USEFUL (keep, cool down) | Keep — once. | As today | yes |
+| Job-complete thank-you + Google review link | Text | Fully paid | Once | A person (✅ Approvals) | Off (waits for 2027-01-01) | 2 USEFUL (keep, cool down) | Keep — once, approved. | As today | yes |
+| Portal invite / link (until they sign in) | E-mail / text | New job | Once | Nobody (automatic) | Off (waits for 2027-01-01) | 2 USEFUL (keep, cool down) | Keep — once. | As today | yes |
+| Weekly update (portal post) | Portal | Friday, approved | Weekly | PM (✅ Approvals) | Off (waits for 2027-01-01) | 2 USEFUL (keep, cool down) | Portal only (bell). | Bell only | yes |
+| Customer app pushes | Push | Portal news | Per item | Nobody (automatic) | Off (waits for 2027-01-01) | 2 USEFUL (keep, cool down) | Keep — held overnight. | As today | yes |
+| "Something new in your portal" e-mails | E-mail | New papers | Per paper | Nobody (automatic) | Off (waits for 2027-01-01) | 3 NOT NEEDED (Off) | Not needed — the app push covers it. Off. | - | listed |
+| One-year note | E-mail | 1 year after completion | Once | Nobody (automatic) | Off (waits for 2027-01-01) | 3 NOT NEEDED (Off) | Not needed. Off. | - | listed |
+| Lost-lead win-back | E-mail / text | 6 / 12 months after lost | Twice | A person (✅ Approvals) | Off (waits for 2027-01-01) | 3 NOT NEEDED (Off) | Not needed. Off. | - | listed |
+| Roof inspection / warranty check-up offers, event reminders, newsletter | E-mail | Seasonal / monthly | Monthly | A person (✅ Approvals) | Off (waits for 2027-01-01) | 3 NOT NEEDED (Off) | Not needed — Off (marketing, opt-in only). | - | listed |
+| Adjuster closeout follow-ups (every 7 days) | E-mail | Packet approved | Weekly | Nobody (automatic) | Off (waits for 2027-01-01) | 2 USEFUL (keep, cool down) | Cool down: every 14 days, max 3. | - | listed |
+| Bid-result e-mail to the GC (7 days after due) | E-mail | 7 days after a bid | Once | Nobody (automatic) | Off (waits for 2027-01-01) | 2 USEFUL (keep, cool down) | Keep — once. | - | listed |
+
+## Bucket lists (short)
+
+### 1 REQUIRED (locked)
+
+- **Employees:** Emergencies and call-outs (water / fire / storm, sick / late); Staff sign-in codes / password resets; Serious safety incident alert (injury / death)
+- **Subs:** Password reset link; Sign-in / sign-up code; "You are approved" / coworker join link; Paper expired (COI / WC / license / W-9); Payment problem (invoice sent back, check problem); Lien waiver to sign (needed to get paid); STOP / HELP answers
+- **Customers:** Portal sign-in code / password reset; E-signed contract copy; Right-to-cancel notice (3-day); Payment receipt; Lien / pre-lien notices (deadlines); Emergency / water-loss replies and dispatch; STOP / HELP answers; Past-due FINAL notice (day 30, commercial day 90)
+
+### 2 USEFUL (keep, cool down)
+
+- **Employees:** Job won / is active / no sub picked yet (Bell only — the PM knows the job is won; one bell per job); Job notices (bid wins over the estimate pick, subs taken off a lost job, order materials) (Bell only or the daily digest); Inspections (failed / partial, the day before) (Keep the text for a failed inspection / the day before); Job paperwork to-dos (push only, weekdays) (Push only (as today)); Team job messages (💬 Job Messages, marketing manager messages) (Keep — a person wrote it); A lead / job assigned to you (PM, estimator, pre-bid, signed contract) (Keep — one per assignment); Lead notices from the CRM (new lead assigned, PM on a won bid, pick denied) (Keep — one per lead); New leads (Owners: every new lead; Google LSA) (Keep for the Owners (asked for every lead); 7 AM bundle overnight); Bid reminders (sub bids still missing) (Daily digest — once per bid step); Approvals waiting on you (bundled) and tax deadlines (Daily digest (7 AM approvals e-mail covers it)); Approval notices (sent back to you, price changes) (Keep — "sent back to you" needs the person); Customer texts to the GrayCo number (Keep — a customer is waiting); Sub texts (Keep — a sub is waiting); Missed calls (screened callers) (Keep — call back); Answers / welcome texts to one staff cell (appointment replies, job assigned by the bid portal) (Keep — one per event); Problem reports (fixed / answered) (Bell only); Info notices (other CRM screens) (Bell only); Owner updates (stuck items, the Friday update) (Keep — once a day at most); Admin / system alerts (backup / health failures, executive notes, problem reports) (E-mail to admins instead of a text); Other automated staff texts (Bell only); 7 AM field dispatch (today's jobs) (Keep — one a day. Fold into the staff daily digest when it is on); Approvals digest, owner scorecard, noon "not opened" push (Keep the 7 AM digest; drop the noon push (bell only)); Today's plan 6 AM e-mail (opt-in) (Keep opt-in only); Bid-due / speed-to-lead e-mails ("bid due in 1 h / today / tomorrow", "reach out") (Cool down: "due today" + "due in 1 h" only; drop "tomorrow" (bell)); Estimator e-mails (batched) (Keep batched); Company documents expiring (our COI / W-9 / license) (Keep (admins only)); Nightly data check 7 AM alert (To-Do only; e-mail weekly); Tax deadline alerts (Keep — money deadlines (penalties)); Thursday payroll check (Keep — weekly); CRM health e-mail (1st of the month) + equipment reminders (Keep monthly); Marketing rank + monthly report (staff) (Monthly only (drop the Monday rank e-mail)); Vehicle reminders (oil, registration, insurance) (Keep — once per due item); Mortgage-check / warranty-ticket nudges (Bell / To-Do; e-mail once); "Sub hasn't confirmed tomorrow" to the PM (Keep — one per start)
+- **Subs:** Bid invite (a sub we picked) (Keep — once per job; held to 7 AM); Bid due reminder (within 24 h, said "I'm bidding") (Keep — once); Addendum / due date changed (bidders only) (Keep — only when scope or due date changes); Question answered (Portal only (bell)); Note / question on their bid (Portal only (bell)); Award — you got the job (Keep — once); Not awarded / job lost (Portal only (bell)); Schedule change (work within 72 h) (Keep — within 72 h only); Schedule reminder (evening before / first day) (One reminder the day before (not also 1 h before)); Message / site note from GrayCo (Portal; one bundled e-mail a day at most); Scope / PO / change order to review (Portal only); Paper to sign (Portal; one e-mail if unsigned after 3 days); Materials request / answer (Portal only); Paper expiring soon (30 / 14 / 7 / 3 days) (Cool down: one notice at 30 days + the banner); Paper not accepted (Keep — once per upload); W-9 / COI request (Portal; once)
+- **Suppliers:** Purchase order e-mail (Keep — a person approves each one); Supplier paper expired (COI / W-9) (Keep — once)
+- **Customers:** Missed-call text-back (Keep — once per caller per day); Lead texts: thanks / what you need, then "a PM will reach out" (Keep — once each); 👋 Welcome text + e-mail (new customer) (Keep — once. E-mail only when no cell); Appointment confirmation + 4 PM day-before reminder (Keep — one confirmation + one reminder); Invoice (Keep — portal first, e-mail only when not active); Final invoice + reminders every 15 days (Cool down: reminders every 30 days, max 2); Past-due reminders (before the final notice) (Cool down: 2 reminders, then the final notice); Monthly statement (balance) (Keep monthly, approved); Estimate follow-up texts (day 3 and day 7) (Cool down: one follow-up (day 5)); "We need from you" (insurance papers) reminder (Keep — once); Job-complete thank-you + Google review link (Keep — once, approved); Portal invite / link (until they sign in) (Keep — once); Weekly update (portal post) (Portal only (bell)); Customer app pushes (Keep — held overnight); Adjuster closeout follow-ups (every 7 days) (Cool down: every 14 days, max 3); Bid-result e-mail to the GC (7 days after due) (Keep — once)
+
+### 3 NOT NEEDED (Off)
+
+- **Employees:** Estimate price watch (material prices up 5 %+); "My data" monthly e-mails
+- **Subs:** New public bid posted; Plans / bid items posted; Bid job update (details, open / closed)
+- **Customers:** Text auto-answers (rules / hours); "Something new in your portal" e-mails; One-year note; Lost-lead win-back; Roof inspection / warranty check-up offers, event reminders, newsletter
+

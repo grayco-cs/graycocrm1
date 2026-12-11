@@ -133,6 +133,8 @@ async function act(body, who){
     const ST = require('./_lib/stafftext.js'), stKid = ST.classifyNotice({ kind: kind, title: title, body: text }), stKey = ST.noticeKey({ key: body.key, title: title, kind: kind }, stKid);
     const stMode = emergency ? 'text' : await ST.mode(stKid);
     if (stMode === 'off') return { status: 200, out: { ok: true, to: want, off: true, kind: stKid } };
+    if (stMode === 'email') { const ss = await ST.settings(); const sent = await require('./_lib/smsalert.js')._stEmail(want, stKid, { text: title + (text ? ': ' + text : ''), link: url, stKey: stKey }, ss); return { status: 200, out: { ok: true, to: want, emailed: sent, kind: stKid } }; }   /* step B */
+    if (stMode === 'text' && !emergency && ST.digestable(await ST.settings(), stKid)) { await ST.digestAdd(want, { kind: stKid, text: title + (text ? ': ' + text : ''), link: url }); return { status: 200, out: { ok: true, to: want, digest: true, kind: stKid } }; }   /* step B: the daily digest */
     if (stMode === 'bell' || body.bell === true) { const b = await ST.bell(want, { kind: stKid, key: stKey, title: title, body: text, link: link }); return { status: 200, out: { ok: true, to: want, bell: true, added: b.added, kind: stKid } }; }
     const p = await SP().send(want, { title: title, body: text, url: url, tag: 'gc-' + (kind || 'notice') }, { emergency: emergency });
     let texted = [];
@@ -143,10 +145,11 @@ async function act(body, who){
   if (op === 'stafftexts') {   /* QUIETTEXT: ⚙ Admin settings → 📱 Staff texts (admins only) — get, or save { modes: { kind: text | bell | off }, cap } */
     if (!admin) return { status: 403, out: { ok: false, error: 'Only an Owner or an admin can change staff texts.' } };
     const ST = require('./_lib/stafftext.js');
-    const set = body.save === true ? await ST.save({ modes: body.modes, cap: body.cap }, who.email) : await ST.settings(true);
+    const set = body.save === true ? await ST.save({ modes: body.modes, cap: body.cap, caps: body.caps, digest: body.digest }, who.email) : await ST.settings(true);
     let held = [];
     try { const SA = require('./_lib/smsalert.js'), v = await SA._D.kvGet(SA.SKEY), g = (v && typeof v === 'object' && v.guard) || {};
-      const day = ST.centralDay(now); held = arr(g.log).filter(function(x){ return x && ST.centralDay(Date.parse(x.at || 0)) === day; }).slice(-30).map(function(x){ return { at: s(x.at), kind: s(x.kind), why: s(x.why) }; }); } catch (e) {}
+      const day = ST.centralDay(now); try { const cv = await ST._D.kvGet(ST.CAPKEY); held = arr(cv && cv.log).filter(function(x){ return x && ST.centralDay(Date.parse(x.at || 0)) === day; }).map(function(x){ return { at: s(x.at), kind: s(x.aud), why: s(x.why) }; }); } catch (e) {}
+      held = held.concat(arr(g.log).filter(function(x){ return x && ST.centralDay(Date.parse(x.at || 0)) === day; }).slice(-30).map(function(x){ return { at: s(x.at), kind: s(x.kind), why: s(x.why) }; })); } catch (e) {}
     return { status: 200, out: Object.assign(ST.view(set), { heldToday: held }) };
   }
   if (op === 'quiet') {

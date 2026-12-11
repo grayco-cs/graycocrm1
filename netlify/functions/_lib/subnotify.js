@@ -210,6 +210,13 @@ async function send(n){
   const subject = clip(n.subject, 240), html = s(n.html);
   const title = clip(n.title || n.subject, 200), body = clip(n.body || plain(html), 600);
   const out = { kind: kind, urgent: urgent(kind, ctx, set, t), transactional: trans, portal: !!n.portalDone, mail: 'none', text: 'none', why: why(kind, ctx, set, t), to: emails.length };
+  /* QUIETTEXT step B: ⚙ Admin → 📱 Texts & e-mails — this kind's mode (auto = as above · email · text · bell = portal only · off);
+     a required kind (sign-in / reset, lien waiver, payment problem, paper expired) is locked on auto; the sub cap (2 a day) below */
+  let pm = 'auto', ST = null, sset = null;
+  if (!trans) { try { ST = require('./stafftext.js'); sset = await ST.settings(); pm = ST.subMode(sset, kind); } catch (e) { pm = 'auto'; ST = null; } }
+  const capOn = !!(ST && !ST.noCap(ST.subRow(kind)) && !n.now);   /* a person's own send (an invite, a message, Send now) is never capped */
+  out.mode = pm;
+  if (pm === 'off') { out.why = 'off in 📱 Texts & e-mails — no e-mail / text (their portal list still shows it)'; pm = 'bell'; out.mode = 'off'; }   /* a sub's portal is their own inbox, not outreach */
   /* patch INVITEHOLD: what a held item carries (the invite / bid job it is for — checked again before it goes) */
   const held = {}; if (s(n.jobId)) held.jobId = s(n.jobId); if (s(n.inviteId)) held.inviteId = s(n.inviteId);
   const bidHold = !trans && bidKind(kind) && quiet(t, set) && s(process.env.SUB_BID_HOLD_OFF) !== '1';   /* SUB_BID_HOLD_OFF=1 (Netlify): the bid-site e-mail hold is off — e-mails go at once, as before */
@@ -227,6 +234,7 @@ async function send(n){
   }
   /* 2. the e-mail */
   let mailWant = out.urgent;
+  if (pm === 'bell' || pm === 'text') mailWant = false; else if (pm === 'email') mailWant = true;   /* QUIETTEXT step B */
   if (!mailWant && !trans && set.noPortalMail && emails.length && !n.portalDone && !s(n.subId) && !s(n.userId)) {
     /* nobody to sign in as: the portal cannot reach them → the e-mail (still capped) */
     let none = true; for (const e of emails) { const a = await accountOf(e); if (a !== null) { none = false; break; } }
@@ -244,18 +252,20 @@ async function send(n){
         /* quiet hours hold texts only — an urgent e-mail goes at once (the owner: "6 PM – 7 AM: no texts") */
         /* patch INVITEHOLD: … except a bid-site notice: its e-mail waits for 7:00 AM too (owner 12/10) */
         if (bidHold) { res.push(await enqueue(Object.assign({}, item, { sendsAt: out.sendsAt, why: 'quiet' })) ? 'queued' : 'failed'); continue; }
+        if (capOn && !(await ST.claimAud('sub', e, sset)).ok) { res.push('portal'); out.capped = true; continue; }   /* QUIETTEXT step B: over the sub's daily cap → portal only */
         if (!(await claim('mail', e, set.cap, today))) { res.push(await enqueue(item) ? 'queued' : 'failed'); continue; }
         let ok = false; try { ok = !!(await (n.send || D.sendMail)(e, subject, html)); } catch (x) { ok = false; }
         if (!ok) await unclaim('mail', e, today);
         res.push(ok ? 'sent' : 'failed');
       }
-      out.mail = res.indexOf('sent') > -1 ? 'sent' : res.indexOf('queued') > -1 ? 'queued' : 'failed';
+      out.mail = res.indexOf('sent') > -1 ? 'sent' : res.indexOf('queued') > -1 ? 'queued' : res.length && res.every(function(x){ return x === 'portal'; }) ? 'portal' : 'failed';
       out.each = res;
     }
   }
   /* 3. the text — never in quiet hours (it waits for the morning), urgent only */
   if (ph && s(n.text)) {
-    if (!out.urgent && !trans) out.text = 'portal';
+    if (!trans && ((!out.urgent && pm !== 'text') || pm === 'bell' || pm === 'email')) out.text = 'portal';   /* QUIETTEXT step B: the mode */
+    else if (!trans && capOn && !quiet(t, set) && !(await ST.claimAud('sub', ph, sset)).ok) { out.text = 'portal'; out.capped = true; }   /* QUIETTEXT step B: the sub cap */
     else {
       const item = Object.assign({ id: 'q_' + hid('text|' + kind + '|' + ph + '|' + s(n.text)), ch: 'text', key: ph, kind: kind, text: clip(n.text, 600), at: new Date(t).toISOString() }, held);
       if (!trans && quiet(t, set)) out.text = await enqueue(item) ? 'queued' : 'failed';

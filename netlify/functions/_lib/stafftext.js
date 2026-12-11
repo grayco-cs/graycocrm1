@@ -24,7 +24,8 @@ const BELL = 'gc_staff_bell';
 const DAY_MS = 864e5;
 const CAP = 6;
 const BELL_DAYS = 30;
-const MODES = ['text', 'bell', 'off'];
+const MODES = ['text', 'email', 'bell', 'off'];   /* step B: + email (one e-mail instead of the text) */
+const ALLMODES = ['auto', 'text', 'email', 'bell', 'off'];
 
 /* id, label, group, def (default mode), who, when, often, chatty (worth asking the owner), fixed (always a text) */
 const KINDS = [
@@ -50,7 +51,41 @@ const KINDS = [
   { id: 'a_other', group: 'Office & admin', def: 'text', label: 'Other automated staff texts', who: 'Varies', when: 'Varies', often: 'Rare' },
   { id: 'emergency', group: 'Safety', def: 'text', label: 'Emergencies and call-outs (water / fire / storm, sick / late)', who: 'On call, admins, the PM', when: 'At once, any hour', often: 'Rare', fixed: true }
 ];
+/* step B: each staff text's bucket + recommendation (docs/MESSAGES.md) and whether the staff daily digest may fold it in */
+const BUCKET = {
+  jobstatus: ['useful', 'Bell only — the PM knows the job is won; one bell per job.', 1],
+  n_job: ['useful', 'Bell only or the daily digest.', 1],
+  n_inspection: ['useful', 'Keep the text for a failed inspection / the day before.', 0],
+  n_doc: ['useful', 'Push only (as today).', 1],
+  a_jobmsg: ['useful', 'Keep — a person wrote it.', 0],
+  a_assigned: ['useful', 'Keep — one per assignment.', 0],
+  n_lead: ['useful', 'Keep — one per lead.', 0],
+  a_lead: ['useful', 'Keep for the Owners (asked for every lead); 7 AM bundle overnight.', 0],
+  a_bidreq: ['useful', 'Daily digest — once per bid step.', 1],
+  a_approvals: ['useful', 'Daily digest (7 AM approvals e-mail covers it).', 1],
+  n_approval: ['useful', 'Keep — "sent back to you" needs the person.', 0],
+  a_cust: ['useful', 'Keep — a customer is waiting.', 0],
+  a_subs: ['useful', 'Keep — a sub is waiting.', 0],
+  a_missed: ['useful', 'Keep — call back.', 0],
+  a_direct: ['useful', 'Keep — one per event.', 0],
+  n_problem: ['useful', 'Bell only.', 1],
+  n_info: ['useful', 'Bell only.', 1],
+  a_owner: ['useful', 'Keep — once a day at most.', 0],
+  a_system: ['useful', 'E-mail to admins instead of a text.', 1],
+  a_other: ['useful', 'Bell only.', 1],
+  emergency: ['required', 'Required — locked.', 0]
+};
+KINDS.forEach(k => { const b = BUCKET[k.id] || ['useful', '', 0]; k.bucket = b[0]; k.rec = b[1]; k.digest = !!b[2]; k.aud = 'employee'; if (k.fixed) k.why = 'Safety — an emergency or a call-out must reach people at once, any hour.'; });
 const BY = {}; KINDS.forEach(k => { BY[k.id] = k; });
+const CAT = require('./msgcatalog.js');
+/* every row (employee texts + the rest), one id space */
+const ROWS = KINDS.map(k => ({ id: k.id, aud: 'employee', group: 'Texts — ' + k.group, label: k.label, ch: 'Text (push first)', trigger: k.when, often: k.often, approves: 'Nobody (automatic)', today: k.def === 'bell' ? 'Bell only (since 12/11)' : 'Text',
+  modes: k.fixed ? [] : MODES, def: k.fixed ? 'text' : k.def, bucket: k.bucket, rec: k.rec, why: k.why || '', wired: 'yes', locked: !!k.fixed, digest: k.digest, chatty: !!k.chatty }))
+  .concat(CAT.EMPLOYEE, CAT.SUB, CAT.CUST).map(r => Object.assign({ locked: r.bucket === 'required' }, r));
+const ROW = {}; ROWS.forEach(r => { ROW[r.id] = r; });
+const SUBK = {}; CAT.SUB.forEach(r => { if (r.sk) SUBK[r.sk] = r.id; if (r.sk2) SUBK[r.sk2] = r.id; });
+const CUSTK = {}; CAT.CUST.forEach(r => { (r.ck || []).forEach(k => { CUSTK[k] = r.id; }); });
+const CAPS = { employee: CAP, sub: 2, customerDay: 1, customerWeek: 3 };
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -80,15 +115,29 @@ function kindOfAlert(o){
 }
 
 /* ── settings ── */
+function capN(v, d, lo, hi){ const n = parseInt(v, 10); return isFinite(n) && n >= lo && n <= hi ? n : d; }
 function clean(v){
-  v = obj(v); const m = obj(v.modes), out = {};
-  KINDS.forEach(k => { const x = low(m[k.id]); out[k.id] = k.fixed ? 'text' : (MODES.indexOf(x) >= 0 ? x : k.def); });
-  return { modes: out, cap: Math.max(1, Math.min(50, parseInt(v.cap, 10) || CAP)), at: s(v.at), by: s(v.by) };
+  v = obj(v); const m = obj(v.modes), out = {}, ci = obj(v.caps), di = obj(v.digest);
+  ROWS.forEach(r => { if (r.locked || !r.modes.length) { out[r.id] = r.def; return; } const x = low(m[r.id]); out[r.id] = r.modes.indexOf(x) >= 0 ? x : r.def; });
+  const caps = { employee: capN(ci.employee != null ? ci.employee : v.cap, CAPS.employee, 1, 50), sub: capN(ci.sub, CAPS.sub, 1, 20), customerDay: capN(ci.customerDay, CAPS.customerDay, 1, 10), customerWeek: capN(ci.customerWeek, CAPS.customerWeek, 1, 30) };
+  const digest = { on: di.on === true, channel: low(di.channel) === 'email' ? 'email' : 'text', hour: capN(di.hour, 16, 7, 17) };
+  return { modes: out, caps, cap: caps.employee, digest, at: s(v.at), by: s(v.by) };
 }
-function modeOf(set, id){ const k = BY[id] || BY.a_other; if (k.fixed) return 'text'; const m = clean(set).modes[k.id]; return m || k.def; }
+function modeOf(set, id){ const r = ROW[id] || ROW.a_other; if (r.locked || !r.modes.length) return r.def; return clean(set).modes[r.id] || r.def; }
+/* the 📬 sub kind (subnotify) / the customer kind (custreach) → its row id and mode ('' = not in the list: as today) */
+function subRow(kind){ return SUBK[s(kind)] || ''; }
+function custRow(kind){ return CUSTK[s(kind)] || ''; }
+function subMode(set, kind){ const id = subRow(kind); return id ? modeOf(set, id) : 'auto'; }
+function custMode(set, kind){ const id = custRow(kind); return id ? modeOf(set, id) : 'auto'; }
+function noCap(id){ const r = ROW[id]; return !!(r && (r.locked || r.person)); }
+function isLocked(id){ const r = ROW[id]; return !!(r && r.locked); }
 function view(set){
   const c = clean(set);
-  return { ok: true, cap: c.cap, at: c.at, by: c.by, kinds: KINDS.map(k => ({ id: k.id, group: k.group, label: k.label, who: k.who, when: k.when, often: k.often, def: k.def, mode: c.modes[k.id], fixed: !!k.fixed, chatty: !!k.chatty })) };
+  const rows = ROWS.map(r => ({ id: r.id, aud: r.aud, group: r.group, label: r.label, ch: r.ch, trigger: r.trigger, often: r.often, approves: r.approves, today: r.today, modes: r.locked ? [] : r.modes, def: r.def,
+    mode: c.modes[r.id], locked: !!r.locked, why: r.why || '', bucket: r.bucket, rec: r.rec, wired: r.wired, paused: !!r.paused, auto: r.auto || '', chatty: !!r.chatty }));
+  /* the step-A shape (kinds = the employee texts) stays for older screens */
+  const kinds = KINDS.map(k => ({ id: k.id, group: k.group, label: k.label, who: k.who, when: k.when, often: k.often, def: k.def, mode: c.modes[k.id], fixed: !!k.fixed, chatty: !!k.chatty }));
+  return { ok: true, cap: c.caps.employee, caps: c.caps, digest: c.digest, at: c.at, by: c.by, rows, kinds };
 }
 function L(){ return require('../bid-inbox.js')._lib; }
 const _D = { kvGet: k => L().kvGet(k), kvCas: (k, f) => L().kvCas(k, f), now: () => Date.now() };
@@ -101,8 +150,10 @@ async function settings(force){
 async function mode(id){ return modeOf(await settings(), id); }
 async function save(body, by){
   const cur = await settings(true), m = Object.assign({}, cur.modes), inm = obj(body && body.modes);
-  Object.keys(inm).forEach(id => { if (BY[id] && !BY[id].fixed && MODES.indexOf(low(inm[id])) >= 0) m[id] = low(inm[id]); });
-  const next = clean({ modes: m, cap: body && body.cap != null ? body.cap : cur.cap, at: new Date(_D.now()).toISOString(), by: low(by) });
+  Object.keys(inm).forEach(id => { const r = ROW[id]; if (r && !r.locked && r.modes.indexOf(low(inm[id])) >= 0) m[id] = low(inm[id]); });   /* a locked (required) kind never changes */
+  const caps = Object.assign({}, cur.caps, obj(body && body.caps)); if (body && body.cap != null) caps.employee = body.cap;
+  const digest = Object.assign({}, cur.digest, obj(body && body.digest));
+  const next = clean({ modes: m, caps, digest, at: new Date(_D.now()).toISOString(), by: low(by) });
   await _D.kvCas(KEY, () => next);
   CACHE = { at: _D.now(), v: next };
   return next;
@@ -176,6 +227,74 @@ function guardClaim(st, email, o, now, cap){
 const GENERIC = /^(general|general conditions?|sub|subs|subcontract(or|ors)?|travel|misc|miscellaneous|other|other work|others|scope|scopes|scope of work|sow|work|labor|labour|materials?|equipment|allowances?|contingency|overhead|profit|permit|permits|fees?|supervision|project management|cleanup|clean up|final clean|dumpster|mobilization|demo prep|notes?|exclusions?|trade|trades|tbd|n a|na|none|line item|items?)$/i;
 function isGenericScope(t){ const k = low(t).replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim(); return !k || GENERIC.test(k); }
 
+/* ── per-audience caps (step B): subs and customers — required kinds never count; over → the portal / bell ──
+   st = { sub: { key: { d, n } }, cust: { key: { days: { ymd: n } } }, log: [] }; key = an e-mail or a 10-digit phone */
+const CAPKEY = 'gc_msg_caps';
+function audClaim(st, aud, key, now, caps){
+  st = st && typeof st === 'object' ? st : {}; caps = Object.assign({}, CAPS, caps || {});
+  st.sub = obj(st.sub); st.cust = obj(st.cust); st.log = Array.isArray(st.log) ? st.log.slice(-200) : [];
+  const k = low(key); if (!k) return { ok: true };
+  const today = centralDay(now), at = new Date(now).toISOString();
+  const log = why => { st.log.push({ at, aud, why, key: k.replace(/^(.{3}).*(.{2})$/, '$1…$2') }); return { ok: false, why }; };
+  if (aud === 'sub') {
+    Object.keys(st.sub).forEach(x => { if (obj(st.sub[x]).d !== today) delete st.sub[x]; });
+    const c = obj(st.sub[k]), n = c.d === today ? (+c.n || 0) : 0;
+    if (n >= caps.sub) return log('sub-day');
+    st.sub[k] = { d: today, n: n + 1 }; return { ok: true };
+  }
+  if (aud === 'customer') {
+    const days = obj(obj(st.cust[k]).days), keep = {};
+    const wk = []; for (let i = 0; i < 7; i++) wk.push(centralDay(now - i * DAY_MS));
+    Object.keys(days).forEach(d => { if (wk.indexOf(d) >= 0) keep[d] = +days[d] || 0; });
+    const nDay = keep[today] || 0, nWeek = Object.keys(keep).reduce((a, d) => a + keep[d], 0);
+    if (nDay >= caps.customerDay) return log('customer-day');
+    if (nWeek >= caps.customerWeek) return log('customer-week');
+    keep[today] = nDay + 1; st.cust[k] = { days: keep }; return { ok: true };
+  }
+  return { ok: true };
+}
+async function claimAud(aud, key, set){
+  set = set || await settings(); let r = { ok: true };
+  try { await _D.kvCas(CAPKEY, v => { const st = obj(v); r = audClaim(st, aud, key, _D.now(), set.caps); return st; }); } catch (e) { r = { ok: true }; }
+  return r;
+}
+
+/* ── the staff daily digest (step B): one summary text / e-mail a day instead of many ──
+   gc_staff_digest = { q: { email: [{ at, kind, text, link }] }, sent: { email: 'YYYY-MM-DD' } } */
+const DIGKEY = 'gc_staff_digest';
+function digestable(set, id){ const c = clean(set), r = ROW[id]; return !!(c.digest.on && r && r.aud === 'employee' && r.digest && !r.locked); }
+async function digestAdd(emails, it){
+  emails = (Array.isArray(emails) ? emails : [emails]).map(low).filter(e => /@/.test(e)); if (!emails.length) return 0;
+  const text = clip(it && it.text, 200), at = new Date(_D.now()).toISOString(); let n = 0;
+  await _D.kvCas(DIGKEY, v => { const st = obj(v); st.q = obj(st.q); emails.forEach(e => { const l = Array.isArray(st.q[e]) ? st.q[e] : [];
+    if (l.some(x => normText(x.text) === normText(text))) return; l.push({ at, kind: s(it && it.kind), text, link: s(it && it.link) }); st.q[e] = l.slice(-40); n++; }); return st; });
+  return n;
+}
+function hourC(ms){ try { return parseInt(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hour12: false }).format(new Date(ms)), 10) % 24; } catch (e) { return new Date(ms - 6 * 3600e3).getUTCHours(); } }
+function digestText(items){
+  const l = items.map(x => '• ' + clip(x.text, 90));
+  return clip('Daily summary (' + items.length + '): ' + l.join(' '), 280);
+}
+/* deps = { text(email, body), email(email, subject, html) } — called by smsalert.flushHeld (every 5 min); sends once a day at the hour */
+async function digestFlush(deps){
+  const set = await settings(), d = set.digest, now = _D.now(), today = centralDay(now);
+  if (!d.on || hourC(now) < d.hour) return { sent: 0, why: d.on ? 'not yet' : 'off' };
+  let take = {};
+  await _D.kvCas(DIGKEY, v => { const st = obj(v); st.q = obj(st.q); st.sent = obj(st.sent); take = {};
+    Object.keys(st.q).forEach(e => { if (st.sent[e] === today || !arr(st.q[e]).length) return; take[e] = arr(st.q[e]); delete st.q[e]; st.sent[e] = today; });
+    return Object.keys(take).length ? st : undefined; });
+  let sent = 0;
+  for (const e of Object.keys(take)) {
+    const items = take[e];
+    try {
+      if (d.channel === 'email' && deps && deps.email) { const html = '<p>GrayCo — your daily summary (' + items.length + '):</p><ul>' + items.map(x => '<li>' + clip(x.text, 200).replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' })[c]) + '</li>').join('') + '</ul><p>Open the CRM To-Do for each one.</p>';
+        if (await deps.email(e, 'GrayCo daily summary (' + items.length + ')', html)) sent++; }
+      else if (deps && deps.text) { if (await deps.text(e, digestText(items))) sent++; }
+    } catch (er) {}
+  }
+  return { sent, people: Object.keys(take).length };
+}
+
 function _reset(){ CACHE = null; }
-module.exports = { KEY, BELL, CAP, MODES, KINDS, BY, classifyNotice, kindOfAlert, clean, modeOf, view, settings, mode, save, normText, noticeKey, bellKey, bellMerge, bell, bellFor,
+module.exports = { ALLMODES, ROWS, ROW, CAPS, noCap, subRow, custRow, subMode, custMode, isLocked, audClaim, claimAud, CAPKEY, DIGKEY, digestable, digestAdd, digestFlush, digestText, KEY, BELL, CAP, MODES, KINDS, BY, classifyNotice, kindOfAlert, clean, modeOf, view, settings, mode, save, normText, noticeKey, bellKey, bellMerge, bell, bellFor,
   guardClaim, guardPrune, centralDay, isGenericScope, _D, _reset };

@@ -39,3 +39,5 @@ Global guard (server, netlify/functions/_lib/smsalert.js + _lib/stafftext.js): t
 ## Root cause of the repeated "won — no sub picked yet" text
 
 The once-memory (awardSubNotes nosel:<trade>) lived on the job record. Every staff device sweeps won jobs and the job is saved whole (last writer wins), so a device with an older copy did not see the memory and sent again (live text log 12/11: 13:30, 14:01, 15:40, 21:10 for one job). "Scope of work" / "Other work" counted as trades. Now: kind jobstatus is Bell only by default, one bell item per person + job on the server, generic scopes never count.
+
+> Step B: the full list (texts, e-mails, push and bell to employees, subs, suppliers and customers), with buckets and limits, is in docs/MESSAGES.md; the panel is now ⚙ Admin → 📱 Texts & e-mails.
