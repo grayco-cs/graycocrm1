@@ -199,7 +199,7 @@ async function after(old, job, poster, opts){
     else if (!(await _D.textsOn())) rec.text = 'staff texts are off';
     else if (await _D.quiet(e, t)) rec.text = 'outside work hours — the 🔔 notice only';
     else if (!(await _D.once('adminpost|' + s(job.id) + '|' + ap.at + '|' + e))) rec.text = 'already texted';
-    else { let r = null; try { r = await _D.text(e, textBody(it), link); } catch (er) { r = { sent: 0, why: s(er && er.message) }; } rec.text = r && r.sent ? 'sent' : (r && r.why) || 'not sent'; if (r && r.sent) out.texted++; }
+    else { let r = null; try { r = await _D.text(e, textBody(it), link); } catch (er) { r = { sent: 0, why: s(er && er.message) }; } rec.text = r && r.sent ? 'sent' : (r && r.why) || 'not sent'; if (r && r.sent) { out.texted++; if (out.skip[e]) out.skip[e] = 'texted'; } }   /* patch ASSIGNTEXT: texted here → no second (new-lead) text */
     out.list.push(rec);
   }
   return out;
