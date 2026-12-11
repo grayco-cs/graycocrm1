@@ -24,8 +24,13 @@
    for the customer's portal · 'payroll' any other payroll / tax paper — never · 'submoney' paying subs (sub invoices / pay apps / lien
    waivers / POs / contracts / scopes with prices / quotes / bids) — never, the portal server refuses it even when ticked · '' other.
    ========================================================================== */
-(function(root, factory){ var m = factory(); if (typeof module === 'object' && module.exports) module.exports = m; else root.GCDocSuper = m; })(typeof self !== 'undefined' ? self : this, function(){
+(function(root, factory){ var m = factory(root); if (typeof module === 'object' && module.exports) module.exports = m; else root.GCDocSuper = m; })(typeof self !== 'undefined' ? self : this, function(root){
 'use strict';
+/* patch DOCNAMES (owner 12/11): a file named by the standard (docname-core.js — "H206 Brinkley - Sub Scope - ABC Drywall LLC - 2027-01-15.pdf")
+   is read EXACTLY first — its type gives the money class / the scope rule / the version words — before any of the guessing below */
+var DN_ = null;
+function DN(){ if (DN_) return DN_; try { DN_ = (typeof module === 'object' && module.exports) ? require('./docname-core.js') : (root && root.GCDocName) || null; } catch (e) { DN_ = null; } return DN_; }
+function stdOf(name){ var d = DN(); if (!d || !name) return null; try { return d.parse(name); } catch (e) { return null; } }
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
@@ -127,12 +132,12 @@ function plan(items, opts){
   var L = arr(items).filter(function(x){ return s(x.pid) && s(x.name) && !isPhoto(x.name); }).map(function(x, i){
     var jw = opts.jobWords && opts.jobWords[s(x.pid)] || null, si = supInfo(x.name, x.path);
     var mt = typeof x.mtime === 'number' ? (x.mtime > 0 ? new Date(x.mtime).toISOString() : '') : s(x.mtime);
-    var nd = nameDate(x.name, x.path);
-    return { x: x, id: s(x.id), pid: s(x.pid), w: words(x.name, jw, x.path), sup: si.sup, signed: !!x.signed || signedName(x.name), date: nd, mt: mt, eff: nd || mt.slice(0, 10), order: x.existing ? -1e6 + i : (+x.order || i), existing: !!x.existing };
+    var nd = nameDate(x.name, x.path), sd = stdOf(x.name);   /* patch DOCNAMES: a standard name's own identity words */
+    return { x: x, id: s(x.id), pid: s(x.pid), std: !!sd, w: sd ? sd.words : words(x.name, jw, x.path), sup: si.sup, signed: !!x.signed || signedName(x.name), date: nd, mt: mt, eff: nd || mt.slice(0, 10), order: x.existing ? -1e6 + i : (+x.order || i), existing: !!x.existing };
   });
   var par = L.map(function(_, i){ return i; });
   function root(i){ while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; }
-  for (var i = 0; i < L.length; i++) for (var j = i + 1; j < L.length; j++) if (L[i].pid === L[j].pid && sameDoc(L[i].w, L[j].w)) par[root(i)] = root(j);
+  for (var i = 0; i < L.length; i++) for (var j = i + 1; j < L.length; j++) if (L[i].pid === L[j].pid && (L[i].std && L[j].std ? L[i].w.join(' ') === L[j].w.join(' ') : sameDoc(L[i].w, L[j].w))) par[root(i)] = root(j);   /* patch DOCNAMES: two standard names are one paper only when their identity is the same */
   var G = {}, order = [];
   L.forEach(function(e, k){ var r = root(k); if (!G[r]) { G[r] = []; order.push(r); } G[r].push(e); });
   function better(a, b){   /* a before b? */
@@ -251,6 +256,8 @@ function subNamed(text, names){
 /* who a scope is for: { k: 'subscope' | 'custscope' | '', sub: the name it names } (k '' = not a scope, or sub money) */
 function scopeFor(name, path, cat, opts){
   opts = opts || {};
+  var sd = stdOf(name);   /* patch DOCNAMES: "… - Sub Scope - <sub> - …" → the sub portal; "… - Scope of Work - …" → the customer */
+  if (sd) return sd.key === 'sub_scope' ? { k: 'subscope', sub: sd.sub } : sd.key === 'scope' ? { k: 'custscope', sub: '' } : { k: '', sub: '' };
   var t = low([name, path, cat].map(s).join(' | ')).replace(/[_]+/g, ' ');
   if (!SCOPE.test(t)) return { k: '', sub: '' };
   var k = moneyClass(name, path, cat, opts);
@@ -259,6 +266,7 @@ function scopeFor(name, path, cat, opts){
 }
 function moneyClass(name, path, cat, opts){
   opts = opts || {};
+  var sd = stdOf(name); if (sd) return sd.money;   /* patch DOCNAMES: the standard name's type decides (exact, no guessing) */
   var t = low([name, path, cat].map(s).join(' | ')).replace(/[_]+/g, ' ');
   if (CERT.test(t)) return 'certpay';
   var subCat = /^sub\s*docs?$/i.test(s(cat)) || /^sub\s*scopes?$/i.test(s(cat));
@@ -286,5 +294,5 @@ function custNever(rec, opts){
 
 return { V: 1, datesIn: datesIn, nameDate: nameDate, supInfo: supInfo, signedName: signedName, words: words, label: label, sameDoc: sameDoc, jobWords: jobWords, plan: plan, say: say,
   isArchived: isArchived, archLine: archLine, archive: archive, restore: restore, moneyClass: moneyClass, moneyWhy: moneyWhy, custNever: custNever, fmt: fmt,
-  scopeFor: scopeFor, subNamed: subNamed, subNameList: subNameList, subLabel: function(t){ return SUB_LABEL.test(s(t)); } };
+  scopeFor: scopeFor, stdOf: stdOf, subNamed: subNamed, subNameList: subNameList, subLabel: function(t){ return SUB_LABEL.test(s(t)); } };
 });

@@ -495,7 +495,7 @@ async function browser(build){
   const est1 = await p.evaluate(() => { const e = window._gcEstPdf.versions((window._gcEstimatesState || window._crm.estimates || []).find(x => x.id === 'ESTTEST1') || { id: 'ESTTEST1' }); const j = (window._crm.projects || []).find(x => x.id === 'PRJTEST1') || {};
     const d = (window._gcProjectDocs || window._crm.projectDocs || []).filter(x => x.estimateId === 'ESTTEST1'); return { v: e.map(x => x.version + ':' + x.status + ':' + x.sha256.slice(0, 8)), doc: d.map(x => x.name + '|' + x.ref), feat: j.features, auto: j.auto && j.auto.weeklyUpdates, sentAt: j.proposalSentAt }; });
   ok(est1.v.length === 1 && /^1:sent:/.test(est1.v[0]) && call1 && est1.v[0].slice(7) === call1.body.pdf.sha256.slice(0, 8), 'estimate.sentPdfs v1 (its sha256)', est1.v);
-  ok(est1.doc.some(x => /^Estimate — Demo Studio Test — sent \d{4}-\d\d-\d\d\.pdf\|sb:crm-files\//.test(x)), 'the job\'s Files & Docs: "Estimate — <name> — sent <date>.pdf"', est1.doc);
+  ok(est1.doc.some(x => / - Estimate( - Rev \d+)? - \d{4}-\d\d-\d\d\.pdf\|sb:crm-files\//.test(x)), 'the job\'s Files & Docs: "Estimate — <name> — sent <date>.pdf"', est1.doc);
   ok(est1.feat && est1.feat.weeklyUpdates === false && est1.auto === false && est1.feat.portalLink === true, 'unticking a default (weekly updates) sticks on the job (job.features + job.auto)', est1.feat);
   ok(!!est1.sentAt, 'the job\'s proposalSentAt is set (the estimate follow-ups start from it)');
   ok(FN.some(x => x.fn === 'portal-sign' && x.body.mailed === true && x.body.docRef === call1.body.pdf.ref) && FN.some(x => x.fn === 'portal' && x.body.action === 'gate'), 'the same file goes to the portal (portal-sign mailed paper + the portal approval scan)');

@@ -39,7 +39,13 @@ var TX_RESUME = [/\b(?:work|professional|relevant|employment) (?:experience|hist
   /\bobjective\b|\bprofessional summary\b|\bsummary of qualifications\b|\bcareer summary\b/, /\bcurriculum vitae\b|\bresume\b/, /\bcertifications?\b/, /\b(?:19|20)\d\d ?(?:to|present|current)\b/];
 var TX_APP = /\bapplication for employment\b|\bemployment application\b|\bposition (?:applied|desired) for\b|\bdate available to start\b|\bpre ?employment\b/;
 var TX_JOBPAPER = /\bpermit (?:no|number)\b|\binvoice (?:no|number)\b|\bamount due\b|\blien waiver\b|\bchange order\b|\bapplication (?:and certificate )?for payment\b|\bcontract sum\b|\bscope of work\b/;
+/* patch DOCNAMES (owner 12/11): a file named by the standard (docname-core.js) is read exactly first — "Company - Résumé - <name> - <date>"
+   → that company category, sure; "<PO> <job> - <type> - …" → a job paper, never a company file */
+function dnc(){ try { return typeof module !== 'undefined' && module.exports ? require('../../../docname-core.js') : root.GCDocName || null; } catch (e) { return null; } }
 function guess(fileName, text){
+  var dn = dnc(), sd = null; try { sd = dn ? dn.parse(fileName) : null; } catch (e) { sd = null; }
+  if (sd && !sd.company) return null;
+  if (sd && sd.company) { var sc = cat(sd.coCat) || cat('other'); return { cat: sc.key, label: sc.label, sure: true, why: 'the standard file name (Company - ' + sd.type + ')' }; }
   var n = norm(fileName), gc = GC.test(n);
   var R = [
     ['resume', R_RESUME.test(n), true, 'a résumé / hiring paper (file name)'],

@@ -1345,6 +1345,7 @@ function dsWinDoc(run, gr){ if (!gr.win) return ''; if (/^d:/.test(gr.win)) retu
 function dsStamp(rec, r, ent, run){
   var C = DSC(); if (!rec) return rec;
   if (r.certPay) rec.certPayroll = true;
+  if (r.std) { rec.docType = r.std.key; rec.docStd = true; }   /* patch DOCNAMES: filed from a standard name */
   if (r.scopeSubs && !r.subMoney) {   /* patch SCOPERULE */
     rec.scopeFor = 'subs'; rec.portalShare = false; rec.portalLive = false; rec.shareSubs = true; rec.hideFromCustomer = true; delete rec.internal; delete rec.portalNever; delete rec.portalLiveAt; delete rec.portalLiveBy;
     if (r.scopeSub) { rec.scopeSub = r.scopeSub; var sb = (W._crm && Array.isArray(W._crm.subs) ? W._crm.subs : []).filter(function(x){ return x && C && C.subNamed(s(x.company || x.name), [r.scopeSub]); }); if (sb.length === 1 && sb[0].id != null) rec.subOnly = String(sb[0].id); }
@@ -1578,6 +1579,26 @@ function open(){
 }
 function msg(t){ var m = D.querySelector('#gczi-ov [data-zi="msg"]'); if (m) m.textContent = t; }
 var JUNK = /(^|\/)(__MACOSX|\.DS_Store|Thumbs\.db|desktop\.ini)(\/|$)|(^|\/)\._/i;
+/* patch DOCNAMES (owner 12/11): a standard name (docname-core.js) is read EXACTLY before any guessing — PO → the job, the type → the
+   category and the portal rule (customer / our money paper / sub portal only / never the customer / CRM only), the sub, SIGNED, the
+   date; "Company - …" → 🏢 Company documents under its category. A folder that says "not for any portal" still wins. */
+function DNC(){ return W.GCDocName && typeof W.GCDocName.parse === 'function' ? W.GCDocName : null; }
+function dnRow(r){
+  var X = DNC(), p = null; if (!X) return; try { p = X.parse(r.name); } catch (e) { p = null; } if (!p) return;
+  var fr = r.portalRule, hard = fr === 'never' || fr === 'readme';
+  r.std = p; r.stdHow = X.say(p); r.cat = pick(p.cat);
+  if (p.rule === 'customer') { if (!hard && fr !== 'subs') { r.portal = true; r.portalWhy = ''; r.portalNote = ''; } }
+  else if (p.rule === 'custmoney') { if (fr !== 'owner') { r.portal = false; r.portalWhy = 'our money paper (' + p.type + ') — CRM only until you share it'; } r.portalNote = ''; }
+  else if (p.rule === 'never') { r.portal = false; r.portalWhy = p.type + ' paperwork'; r.portalNote = ''; if (p.money === 'submoney' && fr !== 'subs') r.subMoney = true; }
+  else if (p.rule === 'crm') { r.portal = false; r.portalWhy = 'CRM only (' + p.type + (p.variant ? ' - ' + p.variant : '') + ') — tick to share it'; r.portalNote = ''; }
+  if (r.size > MAX_FILE) return;
+  if (p.company) { if (coOK()) { r.coSeen = true; r.coCat = p.libCat || 'other'; r.coWhy = r.stdHow; r.auto = { pid: '__co', how: 'company document — ' + r.stdHow, coCat: r.coCat }; } return; }
+  var hit = null; try { hit = X.findJob(p, projects()); } catch (e) { hit = null; }
+  if (hit) r.auto = { pid: String(hit.id), how: r.stdHow + ' → ' + (poOf(hit) ? 'PO ' + poOf(hit) : s(hit.name)) };
+}
+/* after the 🔒 / 👁 choice: our money papers and CRM-only papers are not "never shown to customers" — the reason moves to the note */
+function dnShare(r){ if (r.std && !r.portal && (r.std.rule === 'custmoney' || r.std.rule === 'crm') && r.portalWhy && !r.subMoney) { r.portalNote = r.portalWhy; r.portalWhy = ''; } }
+function dnAfter(){ if (!S) return; S.rows.forEach(function(r){ if (r.std && !r.catHand) r.cat = pick(r.std.cat); }); }
 function addRow(o){
   if (JUNK.test(o.path) || !o.name) return;
   var dsM = dsMoney(o), dsSc = dsM ? '' : dsScope(o).k, why = dsM === 'certpay' ? '' : dsM === 'submoney' ? 'sub money paperwork' : dsSc === 'custscope' ? internalWhy(dsUnscope(o.path)) : internalWhy(o.path);   /* patch SCOPERULE: a scope that names no sub is a customer paper */   /* patch DOCSUPER: certified payroll may go to the customer; sub money never */
@@ -1585,7 +1606,9 @@ function addRow(o){
     cat: isPhoto(o.name, o.type) ? 'Other' : guessCat(o.path, o.type), portal: !why && custOk(o.path), portalWhy: why, portalNote: (!why && !custOk(o.path)) ? 'not clearly customer paperwork — tick to share it' : '', auto: null, pid: '', status: '' };   /* PORTALSTRICT */
   applyFolder(r);   /* patch PORTALFIX: the folder's instruction */
   dsRowMoney(r, dsM);   /* patch DOCSUPER (after the folder: "not for any portal" still wins) */
+  dnRow(r);   /* patch DOCNAMES: the standard name first (job, category, portal rule) */
   dshRow(r);   /* patch DOCSHARE: 🔒 / 👁 (never 📣 by default) */
+  dnShare(r);   /* patch DOCNAMES */
   if (r.size > MAX_FILE) r.status = 'big';
   S.rows.push(r);
 }
@@ -1614,6 +1637,7 @@ async function addInputs(files){
   await detectScheds();   /* patch ZIPSCHED */
   try { await bsAfter(); } catch (e) { warn(e); }   /* patch BULKSIGN */
   try { dsAfter(); } catch (e) { warn(e); }   /* patch DOCSUPER */
+  try { dnAfter(); } catch (e) { warn(e); }   /* patch DOCNAMES: the standard name's category stays */
   applyMode(); paint();
 }
 /* sizes of ZIP entries are known only once read — read the ones without one when the time comes */
@@ -2207,7 +2231,7 @@ W._gcZipImport = { open: open, openFor: dshOpenFor, ds: function(){ return S ? S
   contractFromText: contractFromText, contractFromRows: contractFromRows, ctPaint: ctPaint,
   schedFromText: schedFromText, rowsToItems: rowsToItems, ymd: ymd,
   refresh: function(){ return refresh(true); }, list: cache, items: items, canImport: canImport,
-  state: function(){ return S ? { rows: S.rows.map(function(r){ return { path: r.path, name: r.name, size: r.size, pid: r.pid, auto: r.auto, cat: r.cat, coCat: r.coCat || '', portal: r.portal, portalWhy: r.portalWhy, portalRule: r.portalRule || '', bs: r.bs || null, certPay: !!r.certPay, subMoney: !!r.subMoney, scopeSubs: !!r.scopeSubs, scopeSub: r.scopeSub || '', share: r.share || '', shareWhy: r.shareWhy || '', ds: S.dsIx && S.dsIx['row:' + r.id] ? S.dsIx['row:' + r.id].m.status : '', subs: !!r.subs, sched: r.sched ? { on: r.sched.on, tent: r.sched.tent, n: r.sched.items.length, items: r.sched.items } : null }; }), mode: S.mode, busy: S.busy, done: !!S.done } : null; } };
+  state: function(){ return S ? { rows: S.rows.map(function(r){ return { path: r.path, name: r.name, size: r.size, pid: r.pid, auto: r.auto, cat: r.cat, coCat: r.coCat || '', portal: r.portal, portalWhy: r.portalWhy, portalRule: r.portalRule || '', bs: r.bs || null, certPay: !!r.certPay, subMoney: !!r.subMoney, scopeSubs: !!r.scopeSubs, scopeSub: r.scopeSub || '', share: r.share || '', shareWhy: r.shareWhy || '', std: r.std ? r.std.key : '', stdRule: r.std ? r.std.rule : '', ds: S.dsIx && S.dsIx['row:' + r.id] ? S.dsIx['row:' + r.id].m.status : '', subs: !!r.subs, sched: r.sched ? { on: r.sched.on, tent: r.sched.tent, n: r.sched.items.length, items: r.sched.items } : null }; }), mode: S.mode, busy: S.busy, done: !!S.done } : null; } };
 try { console.log('[GC] 📦 Import ZIP of job files (💎 menu) — _gcZipImport'); } catch (e) {}
 /* patch CODOCS: company library API */
 })();

@@ -87,6 +87,17 @@ function parse(text, fileName){
   const lien = kind === 'lien' ? { cond: !/\bunconditional\b/i.test(all), final: /\bfinal\b/i.test(all) } : null;
   const amount = num(field(all, /\b(?:amount|sum|total|payment|price|contract\s+amount)\b[^$\n]{0,40}\$\s?([\d,]+(?:\.\d{2})?)/i) || field(all, /\$\s?([\d,]+\.\d{2})/));
   const date = field(all, /\b(?:date|dated|through|thru)\b[^0-9\n]{0,12}(\d{1,2}\/\d{1,2}\/\d{2,4}|\d{4}-\d{2}-\d{2})/i);
+  /* patch DOCNAMES (owner 12/11): a file named by the standard (docname-core.js) is read EXACTLY first — its PO, type, sub, SIGNED and
+     date win over anything guessed from the words: "H206 Brinkley - Sub Scope - ABC Drywall LLC - 2027-01-15.pdf" → job H206, a scope
+     for ABC Drywall LLC (the sub portal) */
+  let std = null; try { std = require('../../../docname-core.js').parse(fileName); } catch (e) { std = null; }
+  if (std) {
+    const sk = std.post.kind;
+    return { po: std.po, address: am ? am[0] : '', addrKey: am ? addrKey(am[0]) : '', claim: '', invNum: /^inv/i.test(std.ref) ? std.ref.replace(/^inv\s*#?\s*/i, '') : '',
+      names: { sub: std.sub || (std.key === 'coi' || std.key === 'w9' ? std.party : ''), customer: '' }, kind: sk, kinds: [sk], label: std.type, lien: sk === 'lien' ? { cond: !/\bunconditional\b/i.test(all), final: /\bfinal\b/i.test(all) } : null,
+      amount: amount || null, date: std.date, signed: std.signed || /\/s\/\s*\S|\bdigitally\s+signed\b|\belectronically\s+signed\b/.test(t), sideSub: std.post.audience === 'sub', sideCust: std.post.audience === 'customer',
+      fromUs: std.post.audience === 'customer', toUs: std.post.audience !== 'customer', text: t.length > 0, std: std };
+  }
   return {
     po: po, address: am ? am[0] : '', addrKey: am ? addrKey(am[0]) : '', claim: field(all, /\bclaim\s*(?:#|no\.?|number)?\s*[:#]?\s*([A-Z0-9-]{5,})/i),
     invNum: field(all, /\binvoice\s*(?:#|no\.?|number)\s*:?\s*([A-Z0-9-]{2,20})\b/i),
@@ -124,6 +135,10 @@ function match(P, data, opts){
     const p = projects.find(function(x){ return s(x.id) === s(opts.pid); });
     if (p) job = { pid: s(p.id), certain: true, why: 'posted from this job', candidates: [] };
   }
+  if (!job.pid && P.std && !P.std.company) {   /* patch DOCNAMES: the standard name's PO (or its one short job name) */
+    let hit = null; try { hit = require('../../../docname-core.js').findJob(P.std, projects); } catch (e) { hit = null; }
+    if (hit) job = { pid: s(hit.id), certain: true, why: (P.std.po ? 'PO ' + P.std.po : 'the job name ' + P.std.jobName) + ' in the standard file name', candidates: [] };
+  }
   if (!job.pid) {
     const byPo = P.po ? projects.filter(function(p){ return jobPo(p) && poNorm(jobPo(p)) === poNorm(P.po); }) : [];
     const byAd = P.addrKey ? projects.filter(function(p){ return addrKey(jobAddr(p)) === P.addrKey; }) : [];
@@ -148,10 +163,11 @@ function match(P, data, opts){
   let kind = P.kind, audience = SUB_KINDS[kind] ? 'sub' : CUST_KINDS[kind] ? 'customer' : /^(plans|addendum)$/.test(kind) ? 'plans' : kind === 'change_order' ? '' : 'office';
   if (kind === 'change_order') audience = P.sideSub && !P.sideCust ? 'sub' : P.sideCust && !P.sideSub ? 'customer' : (opts.subId ? 'sub' : '');
   if ((kind === 'invoice' || kind === 'pay_app') && P.fromUs) audience = 'customer';   /* patch DOCUNIFY: GrayCo's own invoice → the job's 💰 Invoices (the customer's) */
+  if (P.std) audience = P.std.post.audience;   /* patch DOCNAMES: the type in the standard name says who it is for */
   if (opts.audience === 'sub' || opts.audience === 'customer') audience = opts.audience;
   /* patch SCOPERULE (owner 12/11): "a sub scope with subs' names is for subs, and a scope without sub names is for the portals for customers" —
      a scope of work that names none of our subs / suppliers (Subs + Vendors + the job's subs, a "Subcontractor:" / "Sub:" label) → the customer */
-  if (kind === 'scope' && audience === 'sub' && !s(opts.subId) && opts.audience !== 'sub') {
+  if (kind === 'scope' && audience === 'sub' && !s(opts.subId) && opts.audience !== 'sub' && !P.std) {
     try { const DSC = require('../../../docsuper-core.js'); const names = DSC.subNameList({ subs: data.subs, vendors: data.vendors }, p);
       if (!DSC.subNamed(opts.text || '', names) && !DSC.subLabel(opts.text || '') && !(s(P.names.sub) && DSC.subNamed(P.names.sub, names))) audience = 'customer'; } catch (e) {}
   }
@@ -174,7 +190,7 @@ function match(P, data, opts){
       if (!sub.id) sub.why = jobHits.length > 1 ? 'two subs fit' : 'no sub name matched';
     }
   }
-  const kindClear = kind !== 'other' && !(P.kinds.length > 1 && !SUB_KINDS[kind] && !CUST_KINDS[kind] && kind !== 'change_order' && kind !== 'plans' && kind !== 'addendum' && kind !== 'invoice' && kind !== 'pay_app' && kind !== 'permit' && kind !== 'purchase_order');
+  const kindClear = !!P.std || kind !== 'other' && !(P.kinds.length > 1 && !SUB_KINDS[kind] && !CUST_KINDS[kind] && kind !== 'change_order' && kind !== 'plans' && kind !== 'addendum' && kind !== 'invoice' && kind !== 'pay_app' && kind !== 'permit' && kind !== 'purchase_order');
   const dest = { job: true, sub: audience === 'sub', subs: audience === 'plans', customer: audience === 'customer' && kind !== 'invoice' && kind !== 'pay_app' };   /* patch DOCUNIFY: a customer invoice shows in the portal's Invoices (its PDF there), not twice */
   const needsSign = !!SIGN_KINDS[kind] && audience !== 'customer' ? !P.signed : (audience === 'customer' && /^(contract|change_order)$/.test(kind) && !P.signed);
   /* the ONE question (the first thing not certain) */

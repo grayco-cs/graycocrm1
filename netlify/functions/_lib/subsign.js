@@ -34,6 +34,17 @@ const A = require('./auto-common.js');
 const { s, low, esc, usd, num, arr, clip, okEmail } = A;
 const KEY = 'gc_sub_sign', KIND = 'sub_sign_request';
 const OFFICE_FROM = 'GrayCo Construction Services <office@grayco-cs.com>';
+/* patch DOCNAMES (owner 12/11): a sub's signed copy is named by the standard (docname-core.js) — "H206 Brinkley - Sub Lien Waiver - ABC Drywall LLC - SIGNED - 2027-03-05.pdf" */
+function subSignedName(rec, at){
+  try {
+    const DN = require('../../../docname-core.js'), sd = DN.parse(rec.docName), job = { autoPO: rec.po, name: rec.jobName }, day = String(at || '').slice(0, 10);
+    if (sd && !sd.company) return DN.name({ job: job, type: sd.key, n: sd.n, sub: rec.sub || sd.party, ref: sd.ref, form: sd.form, version: sd.version, signed: true, date: day });
+    const type = { lien: 'Sub Lien Waiver', sub_agreement: 'Sub Contract', change_order: 'Sub Contract', work_order: 'Sub Contract', scope: 'Sub Scope' }[rec.kind] || 'Other';
+    const n = /(?:#|\bno\.?\s*|\border\s+)(\d{1,4})\b/i.exec(String(rec.title || ''));
+    const ref = rec.kind === 'change_order' ? 'CO ' + (n ? n[1] : '1') : rec.kind === 'work_order' ? 'WO ' + (n ? n[1] : '1') : '';
+    return DN.name({ job: job, type: type, sub: type === 'Other' ? (rec.sub || '') + ' ' + String(rec.label || '') : rec.sub, ref: ref, signed: true, date: day });
+  } catch (e) { return ''; }
+}
 const LABELS = { lien: 'Lien waiver', sub_agreement: 'Sub agreement', change_order: 'Change order', work_order: 'Work order', scope: 'Scope of work', doc: 'Document', safety_ack: 'Safety acknowledgment' };   /* + patch SUBPAPERS */
 function DV(){ return require('../../../docver-core.js'); }
 function L(){ return require('./lien.js'); }
@@ -250,7 +261,7 @@ async function sign(ctx, b){
     docHash: (/([0-9a-f]{64})/.exec(s(rec.docRef)) || [])[1] || '', esign: esign, name: name, title2: clip(b.title, 80), strokes: strokes, when: central(now), ip: ip, ref: rec.id,
     lines: sa ? sa.split(/\n+/).filter(Boolean).slice(0, 80) : undefined, statement: sa ? 'I have read this safety acknowledgment and sign it for ' + rec.sub + '. My typed name is my signature.' : undefined });
   const ref = await upload(pdf);
-  const x = await patch(rec.id, function(y){ if (y.status !== 'pending') return false; y.status = 'signed'; y.signed = { name: name, title: clip(b.title, 80), at: now, ip: ip, ua: ua, esign: esign, ref: ref, docName: 'Signed — ' + clip(rec.title, 100) + '.pdf' }; });
+  const x = await patch(rec.id, function(y){ if (y.status !== 'pending') return false; y.status = 'signed'; y.signed = { name: name, title: clip(b.title, 80), at: now, ip: ip, ua: ua, esign: esign, ref: ref, docName: subSignedName(rec, now) || ('Signed — ' + clip(rec.title, 100) + '.pdf') };   /* patch DOCNAMES */ });
   if (!x) return { ok: false, status: 409, error: 'Could not save it — try again.' };
   if (rec.kind === 'lien' && s(rec.invId)) { try { await L().fromPortal(rec, x.signed); } catch (e) {} }   /* the pay list: "⚠ no lien waiver yet" clears */
   if (rec.kind === 'safety_ack') { try { await safetySigned(rec, x.signed); } catch (e) {} }   /* patch SUBPAPERS: → sub.safetyAck (the CRM files it) */
