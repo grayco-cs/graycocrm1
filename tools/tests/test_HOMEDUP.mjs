@@ -27,6 +27,12 @@ H.ACCOUNTS[PM] = { id: 'u-pmc', name: 'Demo PM', role: 'staff' };
 H.ACCOUNTS[SU] = { id: 'u-supe', name: 'Demo Super', role: 'staff' };
 const ymd = d => new Date(Date.now() + d * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
 const ago = new Date(Date.now() - 864e5).toISOString(), T = ymd(0), T1 = ymd(1), AT = T + 'T10:00';
+// harness only: the old-deployment banner (the harness is not the real host) is taken out of the shots; every draw of the Dashboard
+// 📅 card is recorded from the first one (window.__dsLog)
+const INIT = `addEventListener('DOMContentLoaded',()=>{window.__dsLog=[];new MutationObserver(()=>{if(document.body)for(const n of [...document.body.children]){if(n.tagName==='DIV'&&/^\\u26D4 WRONG SITE/.test(n.textContent||''))n.remove();}const c=document.getElementById('gc-dsched');if(c){const t=c.innerText.replace(/\\s+/g,' ').slice(0,300);const L=window.__dsLog;if(L[L.length-1]!==t)L.push(t);}}).observe(document.documentElement,{childList:true,subtree:true});});`;
+const OWN = SHOTS ? path.join(SHOTS, 'owner') : '';
+if (OWN) try { fs.mkdirSync(OWN, { recursive: true }); } catch (e) {}
+const OSHOT = async (c, n) => { if (OWN) await c.page().screenshot({ path: path.join(OWN, n) }); };
 const SHOT = async (c, n) => { if (SHOTS) await c.page().screenshot({ path: path.join(SHOTS, n) }); };
 function world(){
   H.resetCloud();
@@ -62,7 +68,7 @@ const IDS = ['SCH_prebid_LA_a', 'SCH_prebid_LE_a', 'SCH_prebid_LA_b', 'SCH_prebi
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1';
 const OPEN = [];
 async function phone(email, who){
-  const c = await H.computer(who, { build, mobile: true, viewport: { width: 390, height: 664 }, init: `Object.defineProperty(navigator,'userAgent',{get:()=>${JSON.stringify(UA)}});` }); OPEN.push(c);
+  const c = await H.computer(who, { build, mobile: true, viewport: { width: 390, height: 664 }, init: `Object.defineProperty(navigator,'userAgent',{get:()=>${JSON.stringify(UA)}});` + INIT }); OPEN.push(c);
   await H.signIn(c, email, 9000);
   await H.waitFor(c, () => !!document.querySelector('#_gcJobPick.gc-fh .gc-pmf') && (window._crm && window._crm.schedule || []).length >= 11 && !!window._gcHomeDup, null, 90000);
   await sleep(2500);
@@ -92,12 +98,12 @@ try {
   ok(!!K && K.view === 'me' && /👤 My schedule/.test(K.title) && K.toggles.join() === 'me*,co', 'opens on 👤 My schedule, with 👤 Mine / 🏢 Company', K && [K.view, K.title, K.toggles]);
   ok(!!K && ids(K).join() === 'S_DELTA', 'my schedule: my own appointment only (not the company\'s work, not other people\'s pre-bids)', K && K.rows);
   ok(!!K && K.pick[0] === 'me' && K.pick.includes('p:Owner Beta') && K.pick.includes('p:Demo PM') && K.pick.includes('p:Demo Super') && K.pick[K.pick.length - 1] === 'all' && !K.pick.includes('p:Admin Delta'), '"👤 Me ▾": Me, every other staff member, 👥 Everyone', K && K.pick);
-  await SHOT(ad, 'v2_phone_admin_my_schedule.png');
+  await SHOT(ad, 'v2_phone_admin_my_schedule.png'); await OSHOT(ad, '1_phone_admin_my_schedule.png');
   await tapV(ad, 'co'); await sleep(400); K = await card(ad);
   ok(K.view === 'co' && /🏢 Company schedule/.test(K.title) && ['S_CREW', 'S_P1START', 'S_P1DRY', 'S_P2WORK'].every(i => ids(K).includes(i)), '🏢 Company: the jobs\' work today (crew / sub days, the job start)', K.rows);
   ok(!pb(K).length && !ids(K).includes('S_DELTA') && !ids(K).includes('S_REALPB'), '🏢 Company: no pre-bids, meetings or appointments', K.rows);
   ok(ids(K).includes('S_P1INS'), '🏢 Company: a job inspection (tomorrow) is company work', ids(K));
-  await SHOT(ad, 'v2_phone_admin_company.png');
+  await SHOT(ad, 'v2_phone_admin_company.png'); await OSHOT(ad, '2_phone_admin_company.png');
 
   console.log('2. 👤 Me ▾: anyone\'s schedule');
   await pick(ad, 'p:Owner Beta'); await sleep(400); K = await card(ad);
@@ -105,6 +111,12 @@ try {
   await pick(ad, 'p:Demo PM'); await sleep(400); K = await card(ad);
   ok(ids(K).includes('S_P1START') && ids(K).includes('S_P1INS') && !ids(K).includes('S_P1DRY') && !ids(K).includes('S_P2WORK'), 'the PM: his job\'s KEY dates (start, inspection) — not the crew days in between, not another PM\'s job', ids(K));
   await SHOT(ad, 'v2_phone_picker_pm.png');
+  if (OWN) {   // the person list drawn open for the owner's picture (a phone's own pop-up list is not in a screenshot)
+    await ad.ev(() => { const s = document.querySelector('#_gcJobPick select[data-hd-pick]'); if (!s) return; s.value = 'me'; s.size = Math.min(8, s.options.length); s.style.maxWidth = 'none'; s.style.width = '100%'; s.style.borderRadius = '12px'; s.scrollIntoView({ block: 'center' }); });
+    await sleep(300); await OSHOT(ad, '3_phone_person_picker_open.png');
+    await ad.ev(() => { const s = document.querySelector('#_gcJobPick select[data-hd-pick]'); if (s) { s.size = 0; s.removeAttribute('style'); } });
+    await pick(ad, 'p:Demo PM'); await sleep(400);
+  }
   await pick(ad, 'p:Demo Super'); await sleep(400); K = await card(ad);
   ok(['S_P1START', 'S_P1DRY', 'S_P1INS'].every(i => ids(K).includes(i)) && !ids(K).includes('S_P2WORK'), 'the super: his job\'s full working schedule (start, drywall days, inspection)', ids(K));
   await pick(ad, 'p:Owner Alpha'); await sleep(400); K = await card(ad);
@@ -146,7 +158,7 @@ try {
 
   console.log('5. desktop: the Desk card opens on 📅 My Schedule; the Schedule page');
   world();
-  const dk = await H.computer('DESK', { build, viewport: { width: 1440, height: 1000 } }); OPEN.push(dk);
+  const dk = await H.computer('DESK', { build, viewport: { width: 1440, height: 1000 }, init: INIT }); OPEN.push(dk);
   await H.signIn(dk, AD, 15000);
   await H.waitFor(dk, () => typeof window._setView === 'function' && (window._crm && window._crm.schedule || []).length >= 11 && !!window._gcHomeDup, null, 120000);
   await sleep(3000);
@@ -155,16 +167,19 @@ try {
     return b ? { title: b.textContent, co: !!(box && box.querySelector('[data-gc-hd-desk="co"]')), text: box.innerText.slice(0, 600) } : null; });
   ok(!!desk && desk.title === '📅 My Schedule' && desk.co && /Estimate — Sample/.test(desk.text) && !/Hang drywall|Tear-off/.test(desk.text), 'the Desk card: 📅 My Schedule (my appointment, not the crews\' days) + 🏢 Company schedule ›', desk);
   const dsc = () => dk.ev(() => { const c = document.getElementById('gc-dsched'); return c ? { title: (c.querySelector('.gc-ds-hd b') || {}).textContent || '', tg: !!c.querySelector('[data-hd-dv="co"]'),
-    rows: [...c.querySelectorAll('.gc-ds-row b')].map(b => b.textContent), vis: !!c.offsetParent } : null; });
+    rows: [...c.querySelectorAll('.gc-ds-row b')].map(b => b.textContent), vis: !!c.offsetParent, text: c.innerText.replace(/\s+/g, ' ').slice(0, 200), ready: !!(window._gcHomeDup && window._gcHomeDup.ready()) } : null; });
   await dk.ev(() => { const b = [...document.querySelectorAll('button')].find(x => /^Skip — just a meeting$/.test(x.textContent.trim())); if (b) b.click(); }); await sleep(400);   // the no-job prompt for the made-up crew day (another patch), out of the shot
-  // the card redraws when the CRM's data lands; give it a moment to settle on the people list (who the owners are) before reading
-  await H.waitFor(dk, () => { const c = document.getElementById('gc-dsched'); return !!c && /Estimate — Sample/.test(c.innerText) && !/Pre-bid/.test(c.innerText); }, null, 12000);
+  await H.waitFor(dk, () => { const c = document.getElementById('gc-dsched'); return !!c && /Estimate — Sample/.test(c.innerText); }, null, 15000);
   const ds1 = await dsc();
-  if (ds1) ds1.owners = await dk.ev(() => { try { return window._gcPrebidSched.owners(); } catch (e) { return String(e); } });
+  const draws = await dk.ev(() => (window.__dsLog || []).slice());
+  ok(draws.length > 0 && draws.every(t => /Loading your schedule|^📅 My schedule/.test(t) && !/Pre-bid|Tear-off|Hang drywall/.test(t)),
+    'every draw of the 📅 card, from the first: "Loading…" or my own schedule — never the owners\' pre-bids or the company\'s work', draws);
   ok(!!ds1 && ds1.vis && /My schedule/.test(ds1.title) && ds1.tg && ds1.rows.some(t => /Estimate — Sample/.test(t)) && !ds1.rows.some(t => /Hang drywall|Tear-off|Pre-bid/.test(t)),
     'the 🏠 Dashboard 📅 card opens on 📅 My schedule (my appointment; no crews\' days, no other admins\' pre-bids) with 🏢 Company', ds1);
-  await SHOT(dk, 'v2_desktop_dashboard.png');
+  await SHOT(dk, 'v2_desktop_dashboard.png'); await dk.ev(() => { const c = document.getElementById('gc-dsched'); if (c) c.scrollIntoView({ block: 'center' }); }); await sleep(300); await OSHOT(dk, '5_desktop_dashboard_card.png');
   await dk.ev(() => { const b = document.querySelector('#gc-dsched [data-hd-dv="co"]'); if (b) b.click(); }); await sleep(800);
+  // (while the people list is being re-read the card says "Loading…" — it shows nobody's items; read it once it has drawn)
+  await H.waitFor(dk, () => { const c = document.getElementById('gc-dsched'); return !!c && !/Loading your schedule/.test(c.innerText); }, null, 8000);
   const ds2 = await dsc();
   ok(!!ds2 && /Company schedule/.test(ds2.title) && ds2.rows.some(t => /Hang drywall/.test(t)) && ds2.rows.some(t => /Tear-off/.test(t)) && !ds2.rows.some(t => /Pre-bid|Estimate/.test(t)),
     'its 🏢 Company: the jobs\' work only (no pre-bids / appointments)', ds2);
@@ -199,7 +214,7 @@ try {
     first: !!box && !!wrap && (() => { const mj = [...wrap.querySelectorAll('.fh-sec')].find(x => /My jobs today/.test(x.textContent)), ms = wrap.querySelector('[data-to-a="mine"]'); const before = el => !el || !!(box.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING); return before(mj) && before(ms); })() }; });
   ok(sh.first && sh.today[0] === 'S_P1START' && sh.today[1] === 'S_P1DRY' && !sh.today.includes('S_P2WORK'), 'Home: "🛠 Today on my jobs" leads — start 7:00, drywall 9:00, not the other job', sh);
   ok(sh.add.join() === 'P1', '"＋ Add to schedule · Demo Kitchen Job" on his Home', sh.add);
-  await SHOT(su, 'v2_phone_super_home.png');
+  await SHOT(su, 'v2_phone_super_home.png'); await OSHOT(su, '4_phone_super_home.png');
   const rights = await su.ev(() => { const S = window._crm.schedule, r = id => S.find(x => x.id === id), P = window._gcPmField;
     return { j1: window._gcJobInfo.canEdit('P1'), j2: window._gcJobInfo.canEdit('P2'), r1: !!P.canEditRec(r('S_P1DRY')), r2: !!P.canEditRec(r('S_P2WORK')) }; });
   ok(!rights.j1 && rights.r1, 'he may change his job\'s schedule rows (not the job info — that stays the office / PM)', rights);

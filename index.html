@@ -230170,7 +230170,7 @@ if (!W.__gcHdWired) { W.__gcHdWired = 1;
 function dashHtml(a, h0){
   var k = K(), t = today(), all = a === 'admin' && seesAll();
   var qi = s(h0).indexOf('</div>'), rest = /^<div class="gc-ra-q"/.test(s(h0)) && qi > 0 ? s(h0).slice(qi + 6) : '';
-  var key = [a, t, C().schedule, C().projects, C().leads, C().users, k.apprCount(), vasOn(), myName(), SAVES, pausedOn(), rest, coF(), jmCount(), Math.floor(Date.now() / 30000), (W._gcApprPhone ? W._gcApprPhone.sig() : ''), TW.ex.mine, TW.ex.co, !!W._gcHomeDup/*HOMEDUP*/, HDV.v/*HOMEDUP2*/];   /* patch FIELDSCHEDOPEN: + Show all */   /* patch APPRPHONE: + the approvals acted on here */
+  var key = [a, t, C().schedule, C().projects, C().leads, C().users, k.apprCount(), vasOn(), myName(), SAVES, pausedOn(), rest, coF(), jmCount(), Math.floor(Date.now() / 30000), (W._gcApprPhone ? W._gcApprPhone.sig() : ''), TW.ex.mine, TW.ex.co, !!W._gcHomeDup/*HOMEDUP*/, HDV.v/*HOMEDUP2*/, !!(W._gcHomeDup && W._gcHomeDup.ready && W._gcHomeDup.ready())/*HOMEDUP3*/];   /* patch FIELDSCHEDOPEN: + Show all */   /* patch APPRPHONE: + the approvals acted on here */
   if (HC.k && same(HC.k, key)) return HC.h;
   var adm = a === 'admin', T = adm ? [] : itemsOn(t, t, all);
   try { if (all && T.length && window._gcHomeDup) T = window._gcHomeDup.fold(T); } catch (e) { warn(e); }   /*HOMEDUP*/
@@ -238143,7 +238143,9 @@ function jobInspections(){
   return INSK.val;
 }
 function coOk(p, x){ var G = W._gcCo; if (!G || G.filter() === 'all') return true; if (p) return G.passJob ? G.passJob(p) : G.ofJob(p) === G.filter(); return x && x.scope === 'personal' ? true : G.filter() === 'construction'; }
-function items(sc, from, to){ var HD = W._gcHomeDup; if (HD && HD.dashItems && sc.all) { try { var r = HD.dashItems(items0, sc, from, to); if (r) return r; } catch (e) { warn(e); } } return items0(sc, from, to); }   /*HOMEDUP2*/
+var HDW = { w: 0 };   /*HOMEDUP3*/
+function items(sc, from, to){ var HD = W._gcHomeDup; HDW.w = 0; if (sc.all && (!HD || (HD.ready && !HD.ready()))) { HDW.w = 1; return []; }   /*HOMEDUP3*/
+  if (HD && HD.dashItems && sc.all) { try { var r = HD.dashItems(items0, sc, from, to); if (r) return r; } catch (e) { warn(e); } } return items0(sc, from, to); }   /*HOMEDUP2*/
 function items0(sc, from, to){
   var P = projMap(), me = low(sc.name), out = [], seen = {};
   var mineJob = {}; if (!sc.all) arr(C().projects).forEach(function(p){ if (p && p.id && jobVisibleTo(p, sc.u)) mineJob[p.id] = 1; });
@@ -238202,7 +238204,7 @@ function cardHtml(sc){
   var head = '<div class="gc-ds-hd"><b>📅 ' + (sc.all ? (W._gcHomeDup ? W._gcHomeDup.dashTitle() : 'Schedule') : (sc.name && low(sc.name) !== low((viewer() || {}).name) ? esc(sc.name.split(' ')[0]) + "'s schedule" : 'My schedule')) + '</b>' + (sc.all && W._gcHomeDup ? W._gcHomeDup.dashTg() : '') /* HOMEDUP2 */
     + '<span class="gc-ds-sub">today + next 6 days · ' + M.wk.length + ' item' + (M.wk.length === 1 ? '' : 's') + '</span><span class="sp"></span>'
     + '<button type="button" class="gc-ds-full" data-gc-ds-full="1">Full schedule →</button></div>';
-  var body = wk.length ? groupHtml(wk, M.t) : '<div class="gc-ds-empty">Nothing on the schedule today or in the next 6 days.</div>';
+  var body = wk.length ? groupHtml(wk, M.t) : '<div class="gc-ds-empty">' + (HDW.w ? '⏳ Loading your schedule…' : 'Nothing on the schedule today or in the next 6 days.') + '</div>';   /*HOMEDUP3*/
   if (more > 0) body += '<button type="button" class="gc-ds-more" data-gc-ds-full="1">+ ' + more + ' more this week — Full schedule →</button>';
   if (M.next.length) body += '<div class="gc-ds-next">Coming up</div>' + groupHtml(M.next, M.t);
   return head + '<div class="gc-ds-list">' + body + '</div>';
@@ -238210,7 +238212,7 @@ function cardHtml(sc){
 /* the admin Desk home (patch ROLEAPPS) asks for the same list in its own card style */
 function deskHtml(){
   var sc = scopeOf(''), M = model(sc), L = M.wk.slice(0, MAXROWS).concat(M.next);
-  if (!L.length) return '<div class="gc-ra-empty">Nothing on the schedule today or in the next 6 days.</div>';
+  if (!L.length) return '<div class="gc-ra-empty">' + (HDW.w ? '⏳ Loading your schedule…' : 'Nothing on the schedule today or in the next 6 days.') + '</div>';   /*HOMEDUP3*/
   var last = '';
   return L.map(function(x){
     var dh = x.d !== last ? (last = x.d, '<div class="gc-ra-empty" style="padding:8px 4px 2px;font-weight:800;color:#374151">' + esc(dayLabel(x.d, M.t)) + '</div>') : '';
@@ -238409,7 +238411,7 @@ RI.call(W, function(){
       if (low(lsGet('grayco_view')) === 'dashboard' || (!obsRoot && !parOk)) apply();
       return;
     }
-    if (ref !== lastRef || day !== lastDay || ins !== lastIns) { lastRef = ref; lastDay = day; lastIns = ins; apply(); }
+    if (ref !== lastRef || day !== lastDay || ins !== lastIns || (HDW.w && W._gcHomeDup && (!W._gcHomeDup.ready || W._gcHomeDup.ready()))) {   /*HOMEDUP3*/ lastRef = ref; lastDay = day; lastIns = ins; apply(); }
   } catch (e) { warn(e); }
 }, 2500);
 
@@ -278574,8 +278576,8 @@ function bindInfo(o, pid){
     if (to) {
       if (!canEdit(p)) { toast('Only the office, an admin or the job\'s own PM can change the status.'); return; }
       if (low(p.status) === to) return;
-      if (DONE.test(s(p.status)) && !W.confirm('This job is ' + stLabel(p.status) + '. Set it to ' + stLabel(to) + '?')) return;
-      if ((to === 'completed' || to === 'lost') && !W.confirm('Mark "' + s(p.name) + '" ' + stLabel(to) + '?')) return;
+      if (!b.__gcOk && (DONE.test(s(p.status)) || to === 'completed' || to === 'lost')) { toast(DONE.test(s(p.status)) ? 'This job is ' + stLabel(p.status) + '. Set it to ' + stLabel(to) + '?' : 'Mark "' + s(p.name) + '" ' + stLabel(to) + '?', 'Yes — ' + stLabel(to), function(){ b.__gcOk = true; b.click(); }); return; }   /* HOMEDUP3: asked in the page */
+      b.__gcOk = false;
       b.disabled = true;
       setStatus(pid, to, to === 'active' ? 'Mark Active' : 'status ' + stLabel(to)).then(function(ok){
         b.disabled = false; if (!ok) { toast('Not saved — try again.'); return; }
@@ -318202,6 +318204,18 @@ function me(){
   var u = em ? arr((W._crm || {}).users).filter(function(x){ return x && low(x.email) === em; })[0] : null;
   return { name: s(u && u.name) || s(W._gcMeNow && W._gcMeNow.name), email: em };
 }
+/* the people list is the real one: until the cloud's list lands, the app shows a placeholder record for the signed-in person (_seed,
+   role Admin) — with it, every admin counts as an owner and would be shown the owners' pre-bids. Until the real list is here (my own
+   record, no placeholder), nothing that depends on who the owners are is shown. (A placeholder that stays because the cloud's list has
+   no record for me: the list is the real one once other people are on it.) */
+function ready(){
+  try {
+    var U = arr((W._crm || {}).users), real = U.filter(function(u){ return u && !u._seed; }); if (!real.length) return false;
+    var em = me().email, mine = !!em && real.some(function(u){ return low(u.email) === em; });
+    if (U.some(function(u){ return u && u._seed; })) return !mine && real.length > 1 && !!W.__gcPulledOkAt;
+    return mine || real.length > 1;
+  } catch (e) { return false; }
+}
 function adminMe(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
 /* the APM / superintendent of this job (the signed-in person): they run the day-to-day — add / move / delay on that job's schedule */
 function crewOnJob(p){ if (typeof p !== 'object') p = projById(p); var m = me(); return !!p && !!(m.name || m.email) && isCrew(p, m.name, m.email); }
@@ -318223,7 +318237,7 @@ function personal(S0, name, email, from, to){
     return false;
   });
   try { if (W._gcBidDates && from && to) out = out.concat(arr(W._gcBidDates.list({ name: name, all: false, from: from, to: to, sched: S0 }))); } catch (e) { warn(e); }
-  try { var P = W._gcPrebidSched; if (P && P.isOwner && P.isOwner(name)) out = out.concat(arr(P.rows(S0)).filter(inR).map(function(r){ return Object.assign({}, r, { virtual: true, pid: '', assignee: s(name) }); })); } catch (e) { warn(e); }
+  try { var P = W._gcPrebidSched; if (P && P.isOwner && ready() && P.isOwner(name)) out = out.concat(arr(P.rows(S0)).filter(inR).map(function(r){ return Object.assign({}, r, { virtual: true, pid: '', assignee: s(name) }); })); } catch (e) { warn(e); }
   return fold(out);
 }
 /* the Schedule page's 👤 My Schedule for an admin looking (own or View As): the in-between work of a PM-only job goes, the APM / super
@@ -318355,7 +318369,9 @@ try {
 
 W._gcHomeDup = { key: key, kind: kind, fold: fold, co: co, hideDerived: hideDerived, folded: folded, personalKind: personalKind, companyRow: companyRow, isKeyDate: isKeyDate,
   personal: personal, adjustMine: adjustMine, crewOnJob: crewOnJob, crewJobs: crewJobs, crewToday: crewToday, crewHtml: crewHtml, me: me, adminMe: adminMe, deskList: deskList, deskCompany: deskCompany, emailOf: emailOf,
-  dashItems: dashItems, dashTitle: dashTitle, dashTg: dashTg, dashView: function(v){ if (v) DV.v = v === 'co' ? 'co' : 'me'; return DV.v; } };
+  ready: ready, dashItems: dashItems, dashTitle: dashTitle, dashTg: dashTg, dashView: function(v){ if (v) DV.v = v === 'co' ? 'co' : 'me'; return DV.v; } };
+/* the 🏠 Dashboard 📅 card waits ("Loading your schedule…") until this script is here: draw it now (once, local) */
+try { if (W._gcDashSched && W._gcDashSched.apply) W._gcDashSched.apply(); } catch (e) {}
 try { console.log('[GC] 🏢 One row per pre-bid meeting on the company schedule (patch HOMEDUP) — _gcHomeDup.fold(list)'); } catch (e) {}
 })(window);
 </script>

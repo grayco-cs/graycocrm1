@@ -152,6 +152,18 @@ function me(){
   var u = em ? arr((W._crm || {}).users).filter(function(x){ return x && low(x.email) === em; })[0] : null;
   return { name: s(u && u.name) || s(W._gcMeNow && W._gcMeNow.name), email: em };
 }
+/* the people list is the real one: until the cloud's list lands, the app shows a placeholder record for the signed-in person (_seed,
+   role Admin) — with it, every admin counts as an owner and would be shown the owners' pre-bids. Until the real list is here (my own
+   record, no placeholder), nothing that depends on who the owners are is shown. (A placeholder that stays because the cloud's list has
+   no record for me: the list is the real one once other people are on it.) */
+function ready(){
+  try {
+    var U = arr((W._crm || {}).users), real = U.filter(function(u){ return u && !u._seed; }); if (!real.length) return false;
+    var em = me().email, mine = !!em && real.some(function(u){ return low(u.email) === em; });
+    if (U.some(function(u){ return u && u._seed; })) return !mine && real.length > 1 && !!W.__gcPulledOkAt;
+    return mine || real.length > 1;
+  } catch (e) { return false; }
+}
 function adminMe(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
 /* the APM / superintendent of this job (the signed-in person): they run the day-to-day — add / move / delay on that job's schedule */
 function crewOnJob(p){ if (typeof p !== 'object') p = projById(p); var m = me(); return !!p && !!(m.name || m.email) && isCrew(p, m.name, m.email); }
@@ -173,7 +185,7 @@ function personal(S0, name, email, from, to){
     return false;
   });
   try { if (W._gcBidDates && from && to) out = out.concat(arr(W._gcBidDates.list({ name: name, all: false, from: from, to: to, sched: S0 }))); } catch (e) { warn(e); }
-  try { var P = W._gcPrebidSched; if (P && P.isOwner && P.isOwner(name)) out = out.concat(arr(P.rows(S0)).filter(inR).map(function(r){ return Object.assign({}, r, { virtual: true, pid: '', assignee: s(name) }); })); } catch (e) { warn(e); }
+  try { var P = W._gcPrebidSched; if (P && P.isOwner && ready() && P.isOwner(name)) out = out.concat(arr(P.rows(S0)).filter(inR).map(function(r){ return Object.assign({}, r, { virtual: true, pid: '', assignee: s(name) }); })); } catch (e) { warn(e); }
   return fold(out);
 }
 /* the Schedule page's 👤 My Schedule for an admin looking (own or View As): the in-between work of a PM-only job goes, the APM / super
@@ -305,6 +317,8 @@ try {
 
 W._gcHomeDup = { key: key, kind: kind, fold: fold, co: co, hideDerived: hideDerived, folded: folded, personalKind: personalKind, companyRow: companyRow, isKeyDate: isKeyDate,
   personal: personal, adjustMine: adjustMine, crewOnJob: crewOnJob, crewJobs: crewJobs, crewToday: crewToday, crewHtml: crewHtml, me: me, adminMe: adminMe, deskList: deskList, deskCompany: deskCompany, emailOf: emailOf,
-  dashItems: dashItems, dashTitle: dashTitle, dashTg: dashTg, dashView: function(v){ if (v) DV.v = v === 'co' ? 'co' : 'me'; return DV.v; } };
+  ready: ready, dashItems: dashItems, dashTitle: dashTitle, dashTg: dashTg, dashView: function(v){ if (v) DV.v = v === 'co' ? 'co' : 'me'; return DV.v; } };
+/* the 🏠 Dashboard 📅 card waits ("Loading your schedule…") until this script is here: draw it now (once, local) */
+try { if (W._gcDashSched && W._gcDashSched.apply) W._gcDashSched.apply(); } catch (e) {}
 try { console.log('[GC] 🏢 One row per pre-bid meeting on the company schedule (patch HOMEDUP) — _gcHomeDup.fold(list)'); } catch (e) {}
 })(window);

@@ -150,6 +150,26 @@ rep("'My schedule')) + '</b>'\n    + '<span class=\"gc-ds-sub\">",
     "'My schedule')) + '</b>' + (sc.all && W._gcHomeDup ? W._gcHomeDup.dashTg() : '')" + " /* HOMEDUP2 */" + "\n    + '<span class=\"gc-ds-sub\">",
     "W._gcHomeDup.dashTg()")
 
+# v3: the 📅 card shows nobody's items until it knows who the viewer is (the HOMEDUP script here + the real people list); then it draws
+M3 = '/*HOMEDUP3*/'
+rep("function items(sc, from, to){ var HD = W._gcHomeDup; if (HD && HD.dashItems && sc.all) {",
+    "var HDW = { w: 0 };   " + M3 + "\nfunction items(sc, from, to){ var HD = W._gcHomeDup; HDW.w = 0; if (sc.all && (!HD || (HD.ready && !HD.ready()))) { HDW.w = 1; return []; }   " + M3 + "\n  if (HD && HD.dashItems && sc.all) {",
+    "var HDW = { w: 0 };   " + M3)
+rep("  var body = wk.length ? groupHtml(wk, M.t) : '<div class=\"gc-ds-empty\">Nothing on the schedule today or in the next 6 days.</div>';",
+    "  var body = wk.length ? groupHtml(wk, M.t) : '<div class=\"gc-ds-empty\">' + (HDW.w ? '⏳ Loading your schedule…' : 'Nothing on the schedule today or in the next 6 days.') + '</div>';   " + M3,
+    "'⏳ Loading your schedule…' : 'Nothing on the schedule today or in the next 6 days.') + '</div>';   " + M3)
+rep("  if (!L.length) return '<div class=\"gc-ra-empty\">Nothing on the schedule today or in the next 6 days.</div>';",
+    "  if (!L.length) return '<div class=\"gc-ra-empty\">' + (HDW.w ? '⏳ Loading your schedule…' : 'Nothing on the schedule today or in the next 6 days.') + '</div>';   " + M3,
+    "<div class=\"gc-ra-empty\">' + (HDW.w ? '⏳ Loading")
+rep("    if (ref !== lastRef || day !== lastDay || ins !== lastIns) {",
+    "    if (ref !== lastRef || day !== lastDay || ins !== lastIns || (HDW.w && W._gcHomeDup && (!W._gcHomeDup.ready || W._gcHomeDup.ready()))) {   " + M3,
+    "(HDW.w && W._gcHomeDup && (!W._gcHomeDup.ready")
+rep("HDV.v" + M2 + "];", "HDV.v" + M2 + ", !!(W._gcHomeDup && W._gcHomeDup.ready && W._gcHomeDup.ready())" + M3 + "];", "W._gcHomeDup.ready())" + M3 + "];")
+# no browser confirm() on a job status change: asked in the page (the job page's toast with a Yes button)
+rep("      if (DONE.test(s(p.status)) && !W.confirm('This job is ' + stLabel(p.status) + '. Set it to ' + stLabel(to) + '?')) return;\n      if ((to === 'completed' || to === 'lost') && !W.confirm('Mark \"' + s(p.name) + '\" ' + stLabel(to) + '?')) return;",
+    "      if (!b.__gcOk && (DONE.test(s(p.status)) || to === 'completed' || to === 'lost')) { toast(DONE.test(s(p.status)) ? 'This job is ' + stLabel(p.status) + '. Set it to ' + stLabel(to) + '?' : 'Mark \"' + s(p.name) + '\" ' + stLabel(to) + '?', 'Yes — ' + stLabel(to), function(){ b.__gcOk = true; b.click(); }); return; }   /* HOMEDUP3: asked in the page */\n      b.__gcOk = false;",
+    "'Yes — ' + stLabel(to), function(){ b.__gcOk = true; b.click(); }")
+
 # 6. the page code, after the PREBIDGO script
 TAG = '<script id="gc-patch-homedup">\n'
 if TAG in src:
