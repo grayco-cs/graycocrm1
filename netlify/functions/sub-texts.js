@@ -216,7 +216,7 @@ exports.handler = async function(event){
   try {
     if (m === 'GET' && qs.list) {
       const set = await getSettings(), data = await crm();
-      const subs = arr(data.subs).concat(arr(data.vendors)).filter(x => x.id && x.deleted !== true).map(x => { const c = set.subs[s(x.id)] || {}; return { id: s(x.id), name: s(x.company || x.name), on: c.on === true, firstText: c.firstOff !== true, phone: U.subPhone(x, set) }; });
+      const subs = arr(data.subs).concat(arr(data.vendors)).filter(x => x.id && x.deleted !== true).map(x => { const c = set.subs[s(x.id)] || {}; return { id: s(x.id), name: s(x.company || x.name), on: c.on === true, firstText: c.firstOff !== true, phone: U.subPhone(x, set), self: c.self === true, selfAt: c.selfAt || '' }; });   /* patch SCHEDPLUS: + the sub's own choice */
       return J(200, { ok: true, ready: MC().ready(), subs }, C);
     }
     if (m === 'POST' && qs.set) {
@@ -227,6 +227,7 @@ exports.handler = async function(event){
       if (b.firstText !== undefined && !who.admin) return J(403, { ok: false, error: 'Only an admin turns the first-day portal text on or off.' }, C);
       await L().kvCas(U.SETTINGS_KEY, v => { const set = U.settings(v); const cur = set.subs[id] || {};
         set.subs[id] = { on: b.on === undefined ? cur.on === true : b.on === true, phone: ph || cur.phone || '', by: low(who.email), at: nowIso() };
+        if (cur.self === true) set.subs[id].self = true; if (cur.selfAt) set.subs[id].selfAt = cur.selfAt;   /* patch SCHEDPLUS: the sub's own choice is theirs — a staff save keeps it */
         const off = b.firstText === undefined ? cur.firstOff === true : b.firstText === false; if (off) set.subs[id].firstOff = true;   /* patch SUBPHOTOS */
         saved = set.subs[id]; return set; });
       return J(200, { ok: true, sub: Object.assign({ id }, saved) }, C);

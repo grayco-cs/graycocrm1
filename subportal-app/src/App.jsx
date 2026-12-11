@@ -6701,6 +6701,7 @@ function ProfileBox({ u, users, setUsers, showToast, to, fv }) {
         {fv && <div data-profile-pref={u.id} style={{ display: 'flex', gap: 8, fontSize: 13, padding: '3px 0', alignItems: 'center' }}><span style={{ color: styles.text2, minWidth: 92 }}>{Ls('Preferred', 'Preferido')}</span><PrefStars fv={fv} u={u} showToast={showToast} labels /></div>}   {/* patch BIDKINDS: ⭐ Commercial / 🏠 Residential preferred */}
         {row(Ls('Types of work', 'Tipos de trabajo'), cleanWorkTypes(u.workTypes).length ? <WorkTypePills value={u.workTypes} /> : '')}   {/* patch BIDKINDS */}
         {row('License', u.licenseNumbers || u.license)}
+        {u.role === 'sub' && row(Ls('Reminder texts', 'Textos'), <span data-profile-schedtexts={u.id}>{u.schedTextsOn === true ? Ls('📱 On — they asked for schedule reminder texts', '📱 Activado') : Ls('Off (their choice — default)', 'Apagado (predeterminado)')}</span>)}   {/* patch SCHEDPLUS: staff see the sub's own choice (only the sub changes it) */}
         {row('Website', u.website)}
         {row('Joined', u.createdAt ? new Date(u.createdAt).toLocaleDateString(dloc()) : '')}
         <div style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-start' }}>
@@ -7477,6 +7478,28 @@ function TradeNeed({ t, onSave, showToast }) {
     </Card>
   );
 }
+/* patch SCHEDPLUS (owner 12/11: "if we turn it on but default it off on their profiles on bid portal"): the sub's own switch for
+   schedule reminder texts — OFF until the sub turns it on. GrayCo texts the day before (5 PM) and about an hour before the start only when
+   GrayCo's switch for this sub is also on; never 6 PM–7 AM. Saved on the profile (schedTextsOn); GrayCo staff see it. */
+function SchedTextsCard({ user, onSave, showToast }) {
+  const on = user.schedTextsOn === true;
+  return (
+    <Card style={{ marginBottom: 16 }} data-sched-texts="1">
+      <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+        <input type="checkbox" data-sched-texts-on="1" checked={on} style={{ marginTop: 3, width: 18, height: 18 }}
+          onChange={e => { const v = !!e.target.checked; onSave({ schedTextsOn: v }); showToast(v ? Ls('Schedule reminder texts are on.', 'Los recordatorios por texto están activados.') : Ls('Schedule reminder texts are off.', 'Los recordatorios por texto están desactivados.')); }} />
+        <span>
+          <b>📱 {Ls('Text me schedule reminders', 'Envíenme recordatorios del horario por texto')}</b>
+          <span style={{ display: 'block', fontSize: 13, color: styles.text2, marginTop: 2 }}>
+            {Ls('Off unless you turn it on. When on, GrayCo texts the phone on your profile the afternoon before your first day on a job and about an hour before you start — never between 6 PM and 7 AM. Reply STOP any time.',
+              'Apagado a menos que lo active. Si está activado, GrayCo le envía un texto al teléfono de su perfil la tarde antes de su primer día en un trabajo y una hora antes de empezar — nunca entre las 6 PM y las 7 AM. Responda STOP cuando quiera.')}
+          </span>
+        </span>
+      </label>
+    </Card>
+  );
+}
+
 function CompanyProfileCard({ t, user, onSave, showToast, docs }) {
   const fields = ['name', 'phone', 'contactTitle', 'company', 'dbaName', 'businessAddress', 'businessCity',
     'businessState', 'businessZip', 'website', 'serviceArea', 'licenseNumbers', 'yearsInBusiness', 'numEmployees'];
@@ -7834,6 +7857,7 @@ function SubSettings({ t, user, subDocs, setSubDocs, bids, jobs, showToast, onSa
       <SectionHeader icon={Settings} title={t.mySettings} count={docs.length} />
       {(user.role === 'sub' || user.role === 'supplier') && onSaveProfile && <CompanyProfileCard t={t} user={user} onSave={onSaveProfile} showToast={showToast} docs={docs} />}
       {(user.role === 'sub' || user.role === 'supplier') && onSaveProfile && <SpProfileCard user={user} onSave={onSaveProfile} showToast={showToast} />}   {/* patch SUBPRICE */}
+      {user.role === 'sub' && onSaveProfile && <SchedTextsCard user={user} onSave={onSaveProfile} showToast={showToast} />}   {/* patch SCHEDPLUS */}
       {(user.role === 'sub' || user.role === 'supplier') && a2hsAvailable() && (   /* patch A2HS: the permanent link in My Settings */
         <div id="bids-a2-settings" style={{ marginBottom: 18, padding: '12px 14px', border: `1px dashed ${styles.border}`, borderRadius: styles.radius, background: '#fff', display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', fontSize: 14 }}>
           <span>{A2T[t === T.es ? 'es' : 'en'].why}</span>

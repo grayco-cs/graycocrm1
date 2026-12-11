@@ -231,12 +231,23 @@ async function fileUrl(who, body, ctx){
   /* patch PDFOPEN: url opens (the file store shows a PDF inline); downloadUrl is the same signed link served as an attachment */
   return { ok: true, file: { name: one.name, type: one.type, url: one.dataUrl, downloadUrl: one.dataUrl + (/\?/.test(one.dataUrl) ? '&' : '?') + 'download=' + encodeURIComponent(one.name.replace(/[\r\n"]+/g, ' ') || 'file') } };
 }
+/* patch SCHEDPLUS (owner 12/11: "if we turn it on but default it off on their profiles on bid portal"): the sub's own "Text me schedule
+   reminders" switch is copied to the sub-text settings (gc_sub_texts subs[<CRM sub id>].self) for the linked CRM sub record; the clock
+   (_lib/subtxt.js due) texts only when the staff switch AND this one are on. Nothing is sent from here. */
+async function stSelfMirror(x){
+  if (!x || !s(x.crm)) return false;
+  try {
+    const U = require('./_lib/subtxt.js');
+    await require('./bid-inbox.js')._lib.kvCas(U.SETTINGS_KEY, function(v){ const set = U.settings(v), cur = set.subs[x.crm] || { on: false, phone: '' }; const nx = Object.assign({}, cur, { selfAt: x.at }); if (x.on === true) nx.self = true; else delete nx.self; set.subs[x.crm] = nx; return set; });
+    return true;
+  } catch (e) { return false; }
+}
 // What a subcontractor may change on their own profile. Never role, approval, e-mail or the CRM link.
 const SUB_PROFILE_FIELDS = ['name', 'phone', 'contactTitle', 'company', 'dbaName', 'businessAddress', 'businessCity',
   'businessState', 'businessZip', 'website', 'yearsInBusiness', 'numEmployees', 'unionAffiliation', 'serviceArea',
   'licenseNumbers', 'einLast4', 'trades', 'suggestPasswordChange', 'lang',
   'description', 'prices', 'deliveryFee', 'minOrder', 'spBannerOffAt',
-  'serviceAreas', 'travelMiles', 'travelFrom', 'services', 'workTypes'];   /* patch BIDKINDS: + workTypes (cleaned on save) */   /* patch SUBTRADES: the service-area picker + the services tags (cleaned by stApply) */   /* patch SUBPRICE: what they do + their prices (checked by _lib/subprice.js before saving) */
+  'serviceAreas', 'travelMiles', 'travelFrom', 'services', 'workTypes', 'schedTextsOn'];   /* patch SCHEDPLUS: + schedTextsOn — "Text me schedule reminders" (default off) */   /* patch BIDKINDS: + workTypes (cleaned on save) */   /* patch SUBTRADES: the service-area picker + the services tags (cleaned by stApply) */   /* patch SUBPRICE: what they do + their prices (checked by _lib/subprice.js before saving) */
 /* patch SUBPRICE: the parts of a profile only the sub writes; staff saves keep them, and only staff by role (Owners / executives / office /
    estimators / PMs) get the prices */
 const SP_FIELDS = ['description', 'prices', 'pricesUpdatedAt', 'deliveryFee', 'minOrder', 'spBannerOffAt'];
@@ -1329,6 +1340,7 @@ async function saveCollection(who, key, upsert, del, ctx){
         if (old) { rec.authUserId = old.authUserId; rec.createdAt = old.createdAt || rec.createdAt; }
         if (rec.workTypes !== undefined) rec.workTypes = BKD().cleanWorkTypes(rec.workTypes);   /* patch BIDKINDS */
         if (old) SP_FIELDS.forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });   /* patch SUBPRICE: only the sub writes their description / prices */
+        ['schedTextsOn', 'schedTextsAt'].forEach(function(k){ if (old && old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });   /* patch SCHEDPLUS: only the sub turns their reminder texts on / off */
         if (old) ['signinDisabled', 'signinDisabledAt', 'signinDisabledBy', 'signedOutAt', 'signedOutBy', 'tempPasswordAt', 'tempPasswordBy'].forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });   /* patch SUBACCT: only Admin → 🔐 Sub portal accounts sets these */
         if ((rec.role === 'sub' || rec.role === 'supplier') && rec.approved === true && old && old.approved !== true && old.prevRemoved) {   /* patch SUBSEC */
           if (!goneW) goneW = await sbkWho(who);
@@ -1509,6 +1521,7 @@ async function saveCollection(who, key, upsert, del, ctx){
         if (c.errors.length) throw Fail(400, c.errors.join(' '));
         ['description', 'prices', 'deliveryFee', 'minOrder'].forEach(function(k){ delete mine[k]; });
         if (mine.spBannerOffAt !== undefined) mine.spBannerOffAt = s(mine.spBannerOffAt).slice(0, 30) || (p.spBannerOffAt || undefined);
+        if (mine.schedTextsOn !== undefined) { mine.schedTextsOn = mine.schedTextsOn === true; if (mine.schedTextsOn !== (p.schedTextsOn === true)) { mine.schedTextsAt = now; ctx.stSelf = { crm: s(p.crmSubId), on: mine.schedTextsOn, at: now }; } }   /* patch SCHEDPLUS */
         await spArchive(me, c.archived, who.email);
         const nx = stApply(Object.assign({}, p, mine, c.patch, { updatedAt: now }), p, who.email);   /* patch SUBTRADES: areas / services cleaned, the old typed trades archived */
         { const V = await tlVocab(); if (TRC().licNeed(sa(nx.trades), V).length) { const sd = await getRow('subdocs', me); TL().profileAdd(nx, p, arr(sd && sd.data && sd.data.items), p.lang, V); } }   /* patch TRADELIC: adding Electrical / HVAC / new-construction Plumbing needs the license on file */
@@ -4546,7 +4559,7 @@ async function spHandler(event) {
     if (action === 'save') {
       const key = s(body.key);
       if (['bids', 'mquotes', 'questions', 'acks', 'estimates'].indexOf(key) > -1) stGate(who);   /* patch SUBTRADES: "Finish your profile" first */
-      if (COLLECTIONS.indexOf(key) > -1) { const out = await saveCollection(who, key, body.upsert, body.del, ctx); if (ctx.stQueue) await TRV().queueFrom(ctx.stQueue); return J(200, out); }
+      if (COLLECTIONS.indexOf(key) > -1) { const out = await saveCollection(who, key, body.upsert, body.del, ctx); if (ctx.stQueue) await TRV().queueFrom(ctx.stQueue); if (ctx.stSelf) await stSelfMirror(ctx.stSelf); return J(200, out); }
       if (KEYED.indexOf(key.split(':')[0]) > -1) { const out = await saveKeyed(who, key, body.value === undefined ? null : body.value, ctx); if (ctx.afterSave) { try { await ctx.afterSave(); } catch (e) { console.warn('[subportal] plans ready', e.message); } } return J(200, out); }
       return J(400, { error: 'Unknown record: ' + key });
     }
