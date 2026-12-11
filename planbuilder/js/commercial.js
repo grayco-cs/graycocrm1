@@ -183,7 +183,7 @@ function readFinishKey(rows) {
 // ---------------------------------------------------------------- any other "… SCHEDULE" with a tag column
 function schedKey(lab) {
   const L = up(lab);
-  if (/^(TAG|MARK|SYMBOL|TYPE|ID|NO\.?|UNIT|FIXTURE\s*(TYPE|MARK|TAG)?|PLAN\s*MARK|DESIGNATION)$/.test(L)) return 'tag';
+  if (/^(TAG|MARK|SYMBOL|TYPE|ID|NO\.?|UNIT|FIXTURE\s*(TYPE|MARK|TAG)?|PLAN\s*MARK|DESIGNATION|TYPE\s*MARK|MARK\s*TYPE)$/.test(L)) return 'tag';
   if (/DESCR|ACCESSORY|ITEM|SERVICE|FIXTURE|EQUIPMENT|NAME/.test(L)) return 'desc';
   if (/MANUF|MFR|MAKE/.test(L)) return 'mfr';
   if (/MODEL|CATALOG|CAT\.?\s*NO|BASIS/.test(L)) return 'model';
@@ -200,13 +200,18 @@ function readSchedules(rows) {
     const T = up(t.text); if (!/SCHEDULE\b/.test(T) || /^SEE\b|\bSEE\b.*SCHEDULE|SCHEDULE\s+\d{2}|OPENING|\bDOORS?\b|\bWINDOWS?\b|\bFINISH|LINTEL|HEADER|FOOTING|^PANEL\s+SCHEDULES?$/.test(T) || T.length > 90) return;
     // the header: the first row below (≤ 80) with a tag-like column and ≥ 2 other labels near the title
     for (let k = ri + 1; k < rows.length && rows[k].y - r.y <= 140; k++) {
-      const hc = rows[k].cells.filter(c => c.x >= t.x - 60 && c.x <= t.x + 900);
-      const cols = hc.map(c => ({ cell: c, key: schedKey(label(rows, k, c, 18, 30)) })).filter(c => c.key);
-      const tagCol = cols.find(c => c.key === 'tag'); if (!tagCol || cols.length < 2) continue;
+      // (a title centred over its table: the table can start well left of it — the tag column nearest the title's left wins)
+      const hc0 = rows[k].cells.filter(c => c.x >= t.x - 650 && c.x <= t.x + 900);
+      const cols0 = hc0.map(c => ({ cell: c, key: schedKey(label(rows, k, c, 18, 30)) })).filter(c => c.key);
+      const tags = cols0.filter(c => c.key === 'tag').sort((a, b) => Math.abs(a.cell.x - (t.x - 20)) - Math.abs(b.cell.x - (t.x - 20)));
+      const tag0 = tags.find(c => c.cell.x >= t.x - 60) || tags[0]; if (!tag0) continue;
+      const left = tag0.cell.x - 20, hc = hc0.filter(c => c.x >= left);
+      const cols = cols0.filter(c => c.cell.x >= left);
+      const tagCol = tag0; if (cols.length < 2) continue;
       // + AUTOTAKEOFF: a second tag-like header (TYPE beside TAG) is the description; header words staggered a few points
       // above / below the header row ("MANUFACTURER" over "& MODEL NO.") are columns too
       cols.forEach(c => { if (c.key === 'tag' && c !== tagCol) c.key = 'desc'; });
-      [k - 1, k + 1].forEach(j => { if (!rows[j] || Math.abs(rows[j].y - rows[k].y) > 8) return; rows[j].cells.filter(c => c.x >= t.x - 60 && c.x <= t.x + 900).forEach(c => { const key = schedKey(label(rows, j, c, 18, 30)) || schedKey(s(c.text).replace(/^&\s*/, '')); if (key && key !== 'tag' && !cols.some(o => Math.abs(cx(o.cell) - cx(c)) < 30)) cols.push({ cell: c, key }); }); });
+      [k - 1, k + 1].forEach(j => { if (!rows[j] || Math.abs(rows[j].y - rows[k].y) > 8) return; rows[j].cells.filter(c => c.x >= left && c.x <= t.x + 900).forEach(c => { const key = schedKey(label(rows, j, c, 18, 30)) || schedKey(s(c.text).replace(/^&\s*/, '')); if (key && key !== 'tag' && !cols.some(o => Math.abs(cx(o.cell) - cx(c)) < 30)) cols.push({ cell: c, key }); }); });
       const x0 = tagCol.cell.x - 30, x1 = Math.max(...hc.map(c => c.x)) + 160, entries = [];
       // + AUTOTAKEOFF: rows of an MEP schedule wrap (the maker on the line above the tag, the model below): first the tag rows,
       // then each entry takes the cells between the midpoints to its neighbours
@@ -458,9 +463,48 @@ export function commercialTrades(set, extra = []) {
     const text = [e.desc, e.model, sc.title].filter(Boolean).join(' '), ty = typeOf(e.desc || e.model || '', 'item', extra) || typeOf(sc.title, 'item', extra);
     const trade = ty ? ty.trade : tradeOfTitle(sc.title);
     const q = e.qty != null && /^\d+$/.test(s(e.qty)) ? +e.qty : null;
-    add(trade, { item: `${e.tag} — ${titleCase(e.desc || e.model || ty && ty.label || 'item')}`, qty: q, unit: ty ? ty.unit || 'EA' : 'EA', ref: sc.sheet, method: q != null ? `${sc.title} — QTY column` : `${sc.title} names it — count it from the plans (the tag "${e.tag}" is not counted automatically)`, confidence: q != null ? 'blue' : null, type: ty ? ty.id : '', look: ty ? ty.look : '', tag: e.tag, size: e.size || '', schedule: sc.title, commercial: true, unknownType: !ty, text });
+    // + AUTOTAKEOFF: the tag printed on the discipline's floor plans, counted (per floor: the sheet showing it most — the
+    // sanitary and the supply plan both tag the same fixture), and where each one is (for the 3D)
+    const ct = tagCount(set, e.tag, DISC_OF[trade]);
+    const base = { item: `${e.tag} — ${titleCase(e.desc || e.model || ty && ty.label || 'item')}`, unit: ty ? ty.unit || 'EA' : 'EA', ref: sc.sheet, type: ty ? ty.id : '', look: ty ? ty.look : '', tag: e.tag, size: e.size || '', schedule: sc.title, commercial: true, unknownType: !ty, text, brand: s(e.mfr), model: s(e.model) };
+    if (ct && q != null && ct.n !== q) add(trade, { ...base, qty: null, confidence: null, method: `the schedule's QTY and the tags on the plans disagree — left blank`, alt: [{ method: `${sc.title} — QTY column`, qty: q }, { method: `tag "${e.tag}" printed on ${ct.sheets.join(', ')}`, qty: ct.n }] });
+    else if (q != null) add(trade, { ...base, qty: q, confidence: 'blue', method: `${sc.title} — QTY column${ct ? ' (the plan tags agree)' : ''}`, at: ct ? ct.at : undefined });
+    else if (ct) add(trade, { ...base, qty: ct.n, confidence: 'blue', method: `tag "${e.tag}" printed on the plans, counted: ${ct.per.join(', ')}`, ref: [sc.sheet, ...ct.sheets].join(' / '), at: ct.at });
+    else add(trade, { ...base, qty: null, confidence: null, method: `${sc.title} names it — count it from the plans (the tag "${e.tag}" ${tagCountable(e.tag) ? 'is not found on the floor plans read' : 'is too short to count automatically'})` });
   }));
   return { trades, C };
+}
+const DISC_OF = { hvac: ['M'], plumbing: ['P'], electrical: ['E', 'M'], fire: ['FP'], specialties: [] };
+// a tag we count on a plan: letters + a number (EF-1, B1, DSI-1.1) — a single letter or a bare number is not counted
+export const tagCountable = tag => /^[A-Z]{1,5}-?\d{1,3}(\.\d{1,2})?[A-Z]?$/.test(s(tag).toUpperCase()) && s(tag).length >= 2;
+/** a schedule tag on the floor plans of one discipline → { n, per: ['First floor 12 (E200)'], sheets, at: [{x, y, level, sheet}] } | null */
+export function tagCount(set, tag, disc) {
+  if (!disc || ![].concat(disc).length || !tagCountable(tag)) return null;
+  const T = s(tag).toUpperCase(), byLevel = new Map();
+  (set.sheets || []).filter(sh => [].concat(disc).includes(sh.disc) && ['mep', 'plan'].includes(sh.kind) && sh.texts).forEach(sh => {
+    const hits = sh.texts.filter(t => s(t.text).toUpperCase() === T); if (!hits.length) return;
+    const lv = sh.level == null ? 1 : sh.level, cur = byLevel.get(lv);
+    if (!cur || hits.length > cur.hits.length) byLevel.set(lv, { sh, hits });
+  });
+  if (!byLevel.size) return null;
+  const at = [], per = [], sheets = []; let n = 0;
+  [...byLevel.entries()].sort((a, b) => a[0] - b[0]).forEach(([lv, { sh, hits }]) => {
+    n += hits.length; per.push(`floor ${lv}: ${hits.length} (${sh.number})`); sheets.push(sh.number);
+    if (Array.isArray(sh.m)) hits.forEach(t => { const x = t.cx ?? (t.x + (t.w || 0) / 2), y = t.cy ?? t.y; at.push({ x: sh.m[0] * x + sh.m[2] * y + sh.m[4], y: sh.m[1] * x + sh.m[3] * y + sh.m[5], level: lv, sheet: sh.number }); });
+  });
+  return { n, per, sheets: [...new Set(sheets)], at: at.slice(0, 600) };
+}
+/** the counted schedule items → layer items the 3D draws (a unit / diffuser / light / fixture box where its tag is) */
+export function placeTagged(set, trades) {
+  const KIND = it => it.trade === 'electrical' ? (/panel/.test(it.look || '') ? 'panel' : 'light') : it.trade === 'plumbing' ? 'fixture' : it.trade === 'fire' ? 'head' : /diffuser/.test(it.look || '') ? 'diffuser' : 'unit';
+  const LD = { hvac: 'M', plumbing: 'P', electrical: 'E', fire: 'FP' }; let n = 0;
+  Object.values(trades).forEach(t => (t.items || []).forEach(it => {
+    if (!it.at || !it.at.length || !LD[it.trade]) return;
+    const L = set.layers[LD[it.trade]] = set.layers[LD[it.trade]] || { disc: LD[it.trade], items: [], sheets: [], counts: {}, notes: [] };
+    const f = set.footprint;
+    it.at.forEach(p => { if (f && (p.x < f.x0 || p.x > f.x1 || p.y < f.y0 || p.y > f.y1)) return; if (L.items.some(o => o.tag === it.tag && Math.hypot(o.x - p.x, o.y - p.y) < 1.5)) return; L.items.push({ type: KIND(it), x: p.x, y: p.y, level: p.level, sheet: p.sheet, tag: it.tag, typeId: it.type || '', label: it.item, fromSchedule: true }); n++; });
+  }));
+  return n;
 }
 function tradeOfTitle(t) {
   const T = up(t);

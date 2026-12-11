@@ -271,6 +271,25 @@ globalThis.fetch = realFetch;
   ok(wt && wt.qty == null && wt.alt && wt.alt[0].qty === (20 + 10) * 9, 'wall tile: N + E measured (270 SF), the W side names tile + paint → blank with the measured part as the alternate');
 }
 
+// ---------------------------------------------------------------- 10. MEP schedules → tags counted on the plans → placed
+{
+  const sch = [{ x: 100, y: 80, text: 'POWER VENTILATOR SCHEDULE' }, { x: 100, y: 110, text: 'TAG' }, { x: 160, y: 104, text: 'MANUFACTURER' }, { x: 165, y: 114, text: '& MODEL NO.' }, { x: 300, y: 110, text: 'CFM' },
+    { x: 160, y: 136, text: 'COOK' }, { x: 100, y: 140, text: 'EF-1' }, { x: 300, y: 140, text: '100' }, { x: 160, y: 144, text: 'GCVF-180' },
+    { x: 160, y: 166, text: 'COOK' }, { x: 100, y: 170, text: 'EF-2' }, { x: 300, y: 170, text: '80' }, { x: 160, y: 174, text: 'GCVF-100' }];
+  const c = CM.readCommercial(sch), e = c.schedules[0] && c.schedules[0].entries;
+  eq(e && e.map(x => [x.tag, x.mfr]), [['EF-1', 'COOK GCVF-180'], ['EF-2', 'COOK GCVF-100']], 'a wrapped schedule row (maker above the tag, model below) is one entry');
+  const plan = (n, lv, tags) => ({ number: n, disc: 'M', kind: 'mep', level: lv, m: [1, 0, 0, 1, 0, 0], texts: tags.map(([t, x, y]) => ({ text: t, x, y, cx: x, cy: y })) });
+  const set = { sheets: [{ number: 'M601', disc: 'M', kind: 'schedule', commercial: c, texts: sch }, plan('M101', 1, [['EF-1', 10, 10], ['EF-1', 30, 10], ['EF-2', 50, 10]]), plan('M201', 1, [['EF-1', 10, 10]]), plan('M102', 2, [['EF-1', 12, 12]])], layers: {}, levels: [] };
+  const ct = CM.tagCount(set, 'EF-1', ['M']);
+  ok(ct && ct.n === 3 && ct.at.length === 3, 'EF-1: floor 1 counts the sheet showing it most (2, not 2 + 1), floor 2 adds 1 → 3');
+  ok(CM.tagCount(set, 'A', ['M']) === null, 'a single-letter tag is never counted');
+  const { trades } = CM.commercialTrades(set, []);
+  const ef1 = trades.hvac.items.find(i => i.tag === 'EF-1');
+  ok(ef1 && ef1.qty === 3 && ef1.confidence === 'blue' && ef1.brand === 'COOK GCVF-180', 'EF-1: 3 EA 🔵 from the plan tags, maker from the schedule');
+  CM.placeTagged(set, trades);
+  ok(set.layers.M && set.layers.M.items.filter(i => i.tag === 'EF-1').length === 3, 'each counted tag is placed in the 3D (M layer) where it is printed');
+}
+
 // ---------------------------------------------------------------- 8. docs/PLANBUILDER-GAPS.md
 let all = C.mergeGaps([], gaps, 'fixture-commercial', new Date().toISOString(), 'fixture');
 const SCR = process.env.AUTOTAKEOFF_REAL_GAPS || '';

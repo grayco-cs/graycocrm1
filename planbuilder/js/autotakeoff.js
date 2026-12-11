@@ -17,7 +17,7 @@
 // key and strips the fields: netlify/functions/_lib/autotakeoff.js). Labor is never made up (laborHours stays null
 // unless the owner's Rate Book gives hours); a price is never made up (unpriced → unitPrice null, "price needed").
 
-import { applyCommercial, finishResolver, needsPricing, finishLegend, gapsOf } from './commercial.js';
+import { placeTagged, applyCommercial, finishResolver, needsPricing, finishLegend, gapsOf } from './commercial.js';
 
 export const VERSION = 1;
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100, hyp = Math.hypot;
@@ -324,7 +324,7 @@ export function tradesFromSet(set, opts = {}) {
   const paving = cnt('C', 'paving'); if (paving.length) add(item('site', 'Paving', paving.reduce((a, p) => a + (p.area || 0), 0), 'SF', refs('C'), 'measured: paving outlines on the site plan', 'yellow'));
   if (Lr.C && Lr.C.counts && Lr.C.counts.parking) add(item('site', 'Parking spaces', Lr.C.counts.parking, 'EA', refs('C'), 'stated count on the site plan', 'blue'));
 
-  try { applyCommercial(T, set, xt); } catch (e) { top.push(flag('commercial', 'The commercial schedules could not be merged: ' + s(e && e.message))); }
+  try { applyCommercial(T, set, xt); if (set.layers) placeTagged(set, T); } catch (e) { top.push(flag('commercial', 'The commercial schedules could not be merged: ' + s(e && e.message))); }
   // question ids for blank items (PlanBuilder shows them under ❓ Questions)
   TRADES.forEach(([k]) => T[k].items.forEach((it, i) => { it.id = k + ':' + i + ':' + low(it.item).replace(/[^a-z0-9]+/g, '-').slice(0, 40); if (it.qty == null) it.question = true; }));
   return { trades: T, flags: top, questions: (set.questions || []).filter(q => q.answer == null).map(q => ({ id: q.id, kind: q.kind, sheet: q.sheet, text: q.text })), rooms: allRooms.length, levels: levels.length };

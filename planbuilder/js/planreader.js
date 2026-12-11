@@ -135,6 +135,12 @@ export function buildSet(sheets, answers = {}, opts = {}) {
     const baseM = [k0, 0, 0, k0, -sh.x, -sh.y];
     base.m = baseM; base.alignBy = 'base';
     const gridFt = base.grid && base.grid.xs.length >= 2 ? { xs: base.grid.xs.map(g => ({ label: g.label, x: g.x * k0 - sh.x })), ys: base.grid.ys.map(g => ({ label: g.label, y: g.y * k0 - sh.y })) } : null;
+    // + AUTOTAKEOFF: the base's bubbles whose line was not found join the axis whose labels they look like (numbers / letters)
+    if (gridFt && base.grid.loose && base.grid.loose.length) {
+      const num = l => /^\d/.test(l), xsNum = gridFt.xs.every(g => num(g.label)), ysNum = gridFt.ys.every(g => num(g.label));
+      if (xsNum !== ysNum) base.grid.loose.forEach(g => { if (num(g.label) === xsNum) { if (!gridFt.xs.some(x => x.label === g.label)) gridFt.xs.push({ label: g.label, x: g.cx * k0 - sh.x, loose: true }); } else if (!gridFt.ys.some(y => y.label === g.label)) gridFt.ys.push({ label: g.label, y: g.cy * k0 - sh.y, loose: true }); });
+      gridFt.xs.sort((a, b) => a.x - b.x); gridFt.ys.sort((a, b) => a.y - b.y);
+    }
     out.grid = gridFt;
     const extBox = P => { const e = P.walls.filter(w => isExteriorish(P, w)); const pts = (e.length ? e : P.walls).flatMap(w => [w.a, w.b]); return { x0: Math.min(...pts.map(p => p.x)), y0: Math.min(...pts.map(p => p.y)), x1: Math.max(...pts.map(p => p.x)), y1: Math.max(...pts.map(p => p.y)) }; };
     const baseBoxFt = extBox(P0);
