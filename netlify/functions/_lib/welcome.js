@@ -44,8 +44,8 @@
      appointment already on the schedule; only an appointment ADDED after that stamp, still in the future, on a lead, for a
      customer with no other job / earlier lead / earlier appointment / welcome, may send. Imported / data-entry records
      (dataEntry, createdVia invoice-entry, importedHistory, history-only, no-send, QB_ ids) never send. It waits (re-checked each
-     sweep) for a mobile / e-mail (7 days, as above) and for the lead's project (the portal link needs one) until the appointment
-     time. Quiet hours, weekends, STOP, 🔕, the ⚡ ON/OFF switch and "one welcome per customer ever" all apply. The send is marked
+     sweep) for a mobile / e-mail (7 days, as above) and for the lead's project (the portal link needs one; booking a first
+     appointment makes the job, so this is a safety net: 30 minutes after booking with no job → not sent, the reason logged). Quiet hours, weekends, STOP, 🔕, the ⚡ ON/OFF switch and "one welcome per customer ever" all apply. The send is marked
      for _lib/pause.js (custquiet meta apptWelcome) so only that text / e-mail passes. APPT_WELCOME_OFF=1 on Netlify turns the
      exemption off (anything it queued is dropped, never sent later by it).
    GC / COMMERCIAL (patch GCNOTEXT, owner 12/10): never a text from here, and no separate welcome e-mail — every item for a GC /
@@ -249,16 +249,21 @@ function custType(c, job, lead){
    (insurance / mitigation / restoration), 'pm' (property manager / landlord / HOA / investor), 'gc' (GC / commercial /
    business), or '' (unknown → the generic welcome). It only ever REFINES custType(): homeowner + insurance are 'home',
    pm + gc are 'biz', '' stays '' — so who gets what, and when (the repeat-customer rule included), never changes. */
-const INS_T = /insur|claim|mitig|restor|water|fire|smoke|flood|mold|storm|hail|dry.?out/;
+/* patch PORTALKIND: insurance = claimhelp.js's rule (insuranceType: a person's mark, an insurance-type job, a claim number /
+   carrier, a claim record, the mitigation company) — never a word guess (storm / hail / water …). A customer record whose own
+   type is insurance / restoration / mitigation (claimhelp's INS_TYPE) also counts. */
+function CH(){ try { return require('./claimhelp.js'); } catch (e) { return null; } }
+function insRec(x, data){ const H = CH(); try { return !!(H && x && H.insuranceType(x, data || {})); } catch (e) { return false; } }
 const PM_T = /propmgr|propert|prop\s*mgmt|landlord|realt|hoa\b|owners?['’]?\s*assoc|investor|rental|apartment|(?<!construction\s)manag/;
-function custKind(c, job, lead){
+function custKind(c, job, lead, data){
   const base = custType(c, job, lead);
   if (!base) return '';
   const cu = (c && c.cust) || {}, ty = low(cu.type || cu.customerType || cu.clientType || cu.category);
   const recs = [job, lead].filter(Boolean);
   const words = [ty, low(c && c.name)].concat(recs.map(x => low([x.customerType, x.clientType, x.hiredBy, x.portalStyle, x.jobType, x.type, x.leadKind, x.category].map(s).join(' ')))).join(' | ');
   if (base === 'biz') return !/general\s*contract|contractor|builder|(^|[^a-z])gc([^a-z]|$)/.test(ty) && (PM_T.test(words) || /(^|[^a-z])pm([^a-z]|$)/.test(ty)) ? 'pm' : 'gc';
-  if (INS_T.test(ty) || recs.some(x => x.isInsurance === true || x.insurance === true || !!s(x.claimNumber) || INS_T.test(low([x.jobType, x.type, x.leadKind, x.category].map(s).join(' '))))) return 'insurance';
+  const H = CH();
+  if ((H && H.INS_TYPE && H.INS_TYPE.test(ty)) || recs.some(x => insRec(x, data))) return 'insurance';
   return 'homeowner';
 }
 /* nothing about this customer predates the arming moment → new */
@@ -627,6 +632,7 @@ async function tick(opts){
 }
 
 /* ── patch APPTWELCOME (owner 12/10): in data-entry mode, ONLY the welcome for a new customer's first appointment set from a lead ── */
+const JOB_WAIT_MS = 30 * MIN;   /* APPTWELCOME: how long a first appointment waits for its job (the portal link) */
 function apptWelcomeOff(){ return /^(1|true|yes|on)$/i.test(s(process.env.APPT_WELCOME_OFF)); }
 /* imported / keyed-in-from-old-records: never a customer send */
 function importRec(x){
@@ -708,8 +714,11 @@ async function apptWelcomePaused(t){
     }
     if (isFinite(nc) && t - base >= PEND_DAYS * DAY) { skip('contact added after 7 days'); continue; }
     const why = apptNotNew(data, st0, c, lead, job, r); if (why) { skip(why); continue; }
-    if (custKind(c, job, lead) === 'gc') { skip('GC / commercial: never texted; the portal link goes only with our bid e-mail'); continue; }   /* patch GCNOTEXT */
-    if (!job) { plan.push({ pend: true, aid, key, lead, why: 'waiting for the lead\'s project (the portal link needs one)' }); continue; }
+    if (custKind(c, job, lead, data) === 'gc') { skip('GC / commercial: never texted; the portal link goes only with our bid e-mail'); continue; }   /* patch GCNOTEXT */
+    if (!job) {   /* owner 12/10: booking a first appointment makes the job — this wait is only a safety net, 30 minutes at most */
+      if (t - made >= JOB_WAIT_MS) { skip('no job 30 minutes after the appointment was booked — not sent'); try { console.log('[welcome] first-appointment welcome not sent: no job 30 minutes after booking (appointment ' + aid + ')'); } catch (e) {} continue; }
+      plan.push({ pend: true, aid, key, lead, why: 'waiting for the lead\'s project (the portal link needs one; at most 30 minutes)' }); continue;
+    }
     plan.push({ aid, key, r, lead, job, c, emergency: emergencyOf(job) || emergencyOf(lead) || emergencyOf(r) });
   }
   if (plan.length || Object.keys(decided).length) {
@@ -830,7 +839,7 @@ async function deliver(it, data){
      a GC / commercial customer gets NOTHING from here — no text of any kind (welcome, appointment notices, the 1-hour reminder,
      the new-project text, the first-appointment exemption, a staff "Send"), and no separate welcome / portal e-mail: the portal
      link goes only to the company e-mail on file, inside our bid e-mail (send-email.js mode 'bid'). Held — not sent. */
-  const kindNow = custKind(c, job || linkJob, lead);
+  const kindNow = custKind(c, job || linkJob, lead, data);
   if (kindNow === 'gc') return { ok: false, skip: true, text: 'GC / commercial: never texted', email: 'held (the portal link goes only with our bid e-mail)', why: 'GC / commercial customer — never a text, and the portal link goes only to the company e-mail with our bid (owner 12/10): held, not sent', link: false };
   const link = linkJob ? await linkFor(linkJob.id, it.by || 'auto: welcome') : '';
   if (it.kind === 'newproj' && !link) return { ok: false, skip: false, why: 'the portal link could not be made' };

@@ -110,7 +110,7 @@ const SAYS = { homeowner: /sign your estimate and change orders, and pay invoice
   const cases = [
     [C('homeowner'), null, 'homeowner'], [C('Residential'), null, 'homeowner'], [C('individual'), null, 'homeowner'],
     [C('insurance'), null, 'insurance'], [C('Water mitigation'), null, 'insurance'], [C('homeowner'), { isInsurance: true }, 'insurance'],
-    [C('homeowner'), { jobType: 'fire restoration' }, 'insurance'], [C('homeowner'), { claimNumber: 'CL-1' }, 'insurance'], [C(null), { jobType: 'water' }, 'insurance'],
+    [C('homeowner'), { jobType: 'fire restoration' }, 'insurance'], [C('homeowner'), { claimNumber: 'CL-1' }, 'insurance'], [C(null), { jobType: 'water damage' }, 'insurance'], [C('homeowner'), { jobType: 'storm roof' }, 'homeowner'],   /* PORTALKIND: claimhelp's rule — never a word guess */
     [C('property_manager'), null, 'pm'], [C('propmgr'), null, 'pm'], [C('Landlord'), null, 'pm'], [C('HOA'), null, 'pm'], [C('investor'), null, 'pm'],
     [C('Property Manager'), { isInsurance: true }, 'pm'], [C('commercial', 'Oak Apartments LLC'), null, 'pm'],
     [C('gc'), null, 'gc'], [C('General Contractor'), null, 'gc'], [C('commercial'), null, 'gc'], [C('business'), null, 'gc'], [C('church'), null, 'gc'],
@@ -124,7 +124,7 @@ const SAYS = { homeowner: /sign your estimate and change orders, and pay invoice
     if (KIND2TYPE[k] !== t) bad.push({ type: c && c.cust && c.cust.type, job, custType: t, custKind: k, why: 'not a refinement' });
   }
   ok(!bad.length, cases.length + ' cases: the right kind, and homeowner/insurance = home, pm/gc = biz, unknown = unknown', bad);
-  ok(W.custKind({ cust: { type: 'insurance' } }, null, { leadKind: 'storm' }) === 'insurance' && W.custKind(null, null, { leadKind: 'water damage' }) === 'insurance', 'a lead alone is read too');
+  ok(W.custKind({ cust: { type: 'insurance' } }, null, { leadKind: 'storm' }) === 'insurance' && W.custKind(null, null, { jobType: 'water damage' }) === 'insurance', 'a lead alone is read too');
 
   console.log('2. the 5 variants render: text + e-mail');
   const addr = BR.companyAddress();
