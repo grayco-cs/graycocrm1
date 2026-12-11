@@ -20,7 +20,7 @@ export const WORK_TYPES = [
 ];
 export function workTypeName(k) { const w = WORK_TYPES.find(x => x[0] === k); return w ? Ls(w[1], w[2]) : ''; }
 export function cleanWorkTypes(v) { const got = new Set((Array.isArray(v) ? v : []).map(x => String(x || '').toLowerCase())); return WORK_TYPES.map(w => w[0]).filter(k => got.has(k)); }
-export function isResidentialJob(j) { return String((j && j.projectType) || '').trim().toLowerCase() === 'residential'; }
+export function isResidentialJob(j) { const t = String((j && j.projectType) || '').trim().toLowerCase(); return t === 'residential' || t === 'insurance'; }   // owner 12/11: insurance jobs go in Residential
 export function splitKinds(jobs) { const out = { commercial: [], residential: [] }; (jobs || []).forEach(j => out[isResidentialJob(j) ? 'residential' : 'commercial'].push(j)); return out; }
 
 /* the multi-select chips (sign-up, the sub's own profile, staff ✎ Edit) */
@@ -46,7 +46,7 @@ export function WorkTypePills({ value }) {
   );
 }
 
-/* the Bid type picker on the staff job forms (Commercial / Residential); any other stored type (multifamily, insurance) counts as commercial
+/* the Bid type picker on the staff job forms (Commercial / Residential); insurance counts as residential; any other stored type (multifamily) counts as commercial
    and is kept until staff pick one */
 export function BidTypePick({ value, onChange }) {
   const res = isResidentialJob({ projectType: value }), other = !res && value && value !== 'commercial' ? String(value) : '';
@@ -57,7 +57,7 @@ export function BidTypePick({ value, onChange }) {
     <div data-bidtype-pick={res ? 'residential' : 'commercial'}>
       <div style={{ display: 'flex', gap: 8 }}>
         {btn('commercial', '🏢 ' + Ls('Commercial', 'Comercial') + (other ? ' · ' + other : ''), !res)}
-        {btn('residential', '🏠 ' + Ls('Residential', 'Residencial'), res)}
+        {btn('residential', '🏠 ' + Ls('Residential', 'Residencial') + (res && String(value).trim().toLowerCase() === 'insurance' ? ' · insurance' : ''), res)}
       </div>
       <div style={{ fontSize: 11, color: C.text2, marginTop: 4, lineHeight: 1.4 }}>{Ls('A residential job starts 🔒 private — invite subs, or switch it to 🌐 public.', 'Un trabajo residencial empieza 🔒 privado — invite subcontratistas, o cámbielo a 🌐 público.')}</div>
     </div>

@@ -9,7 +9,7 @@
      sub's job list is filtered by subportal.js subScope (a private job reaches only an invited sub — unchanged). */
 const WORK_TYPES = ['residential', 'multifamily', 'commercial', 'industrial', 'government'];
 function low(v){ return String(v == null ? '' : v).trim().toLowerCase(); }
-function isResidential(j){ return low(j && j.projectType) === 'residential'; }
+function isResidential(j){ const t = low(j && j.projectType); return t === 'residential' || t === 'insurance'; }   // owner 12/11: insurance jobs go in Residential
 function kindOf(j){ return isResidential(j) ? 'residential' : 'commercial'; }
 /* a sub's list of types: only known ones, each once, in WORK_TYPES order */
 function cleanWorkTypes(v){
