@@ -8637,7 +8637,7 @@ window.__gcSafePark = function(name, args, before){
         var cur = screenList(name);
         if(Array.isArray(cur)) tag(a0, makeRec(cur, 'held:'+name));
       }
-      var u = toUpdate(a0);
+      var u = toUpdate(a0, name);
       if(u){ args[0] = u; a0 = u; }
     }
     var b0 = before && before[0];
@@ -8703,12 +8703,19 @@ function merge(pl, list, prev){
   return out;
 }
 
-function toUpdate(v){
+/* patch CTRFIX2: a held job list older than the screen it is merged onto looks as if it edited every field that changed since,
+   so its older status / contract won. The job fields with their own stamps (contract log, signature, status log) keep the newest
+   copy's state, per record (SYNC-A's _gcxStampFix, the rule the cloud merges use). */
+function newestJobs(name, out, prev, list){
+  if(name !== '_setProjects' || !Array.isArray(out) || typeof window._gcxStampFix !== 'function') return out;
+  try{ return window._gcxStampFix(out, [].concat(Array.isArray(prev) ? prev : [], Array.isArray(list) ? list : [])); }catch(e){ return out; }
+}
+function toUpdate(v, name){
   var pl = null; try{ pl = plan(v); }catch(e){ pl = null; }
   untag(v);
   if(!pl) return null;
   stats.merged++;
-  var u = function(prev){ try{ return merge(pl, v, prev); }catch(e){ return v; } };
+  var u = function(prev){ var m; try{ m = merge(pl, v, prev); }catch(e){ return v; } return newestJobs(name, m, prev, v); };   /* CTRFIX2 */
   u.__gcSafeUpdate = true;
   return u;
 }
@@ -8724,7 +8731,7 @@ window.__gcSafeSetter = function(name, raw){
   };
   var w2 = function(v){
     if(!Array.isArray(v)) return raw.apply(this, arguments);
-    var u = toUpdate(v);
+    var u = toUpdate(v, name);
     if(!u){ stats.plain++; return raw.call(this, v); }
     return raw.call(this, u);
   };
@@ -11759,8 +11766,19 @@ function check(){
   });
 }
 function holdSweeps(){ if (off) return false; var h = ST.state !== 'current'; if (h) ST.sweepsHeld++; return h; }
+/* patch CTRFIX2: the job list is never uploaded from an out-of-date build, not even right after a tap — its whole list carries
+   old copies of every job. A small "Updating…" note (no alert); BOOTWATCH updates the page by itself, as always. */
+var JOBS = /^projects(__chunk\d+|__manifest)?$/;
+function updatingNote(){
+  try { var D = W.document; if (!D || !D.body || D.getElementById('gc-ctr-updating')) return;
+    var n = D.createElement('div'); n.id = 'gc-ctr-updating'; n.setAttribute('data-gc-keep', '1'); n.setAttribute('role', 'status');
+    n.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483646;background:#0f2440;color:#fff;padding:6px 12px;border-radius:999px;font:600 12px/1.3 -apple-system,Segoe UI,Arial,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.25)';
+    n.textContent = 'Updating…'; D.body.appendChild(n); } catch (e) {}
+}
 function gateUpload(f, self, args){
   var key = s(args[0]);
+  if (!off && ST.state === 'stale' && JOBS.test(key)) { ST.held++; ST.heldKeys[key] = Date.now(); ST.jobsHeld = (ST.jobsHeld || 0) + 1; updatingNote();   /* __GC_PATCH_CTRFIX2__ */
+    var pj = Promise.reject(new Error('held: this copy of the CRM is out of date — the job list is saved after it updates')); pj.catch(function(){}); return pj; }
   if (off || ST.state === 'current' || OWN.test(key) || person()) { if (ST.state === 'stale') ST.passed++; return f.apply(self, args); }
   /* (a held upload's promise is marked handled: a caller that fires and forgets does not raise an unhandled-rejection page error) */
   if (ST.state === 'unknown') { var pw = new Promise(function(res, rej){ waiting.push({ f: f, self: self, args: args, res: res, rej: rej }); }); pw.catch(function(){}); return pw; }
@@ -11790,7 +11808,10 @@ W._gcStaleGate = {
   holdSweeps: holdSweeps,
   stale: function(){ return ST.state === 'stale'; },
   check: check,
-  _gate: gateUpload, _older: older, _person: function(t){ lastPerson = t == null ? Date.now() : t; }, _set: setState
+  _gate: gateUpload, _older: older, _person: function(t){ lastPerson = t == null ? Date.now() : t; }, _set: setState,
+  /* CTRFIX2: the job list is never sent from an out-of-date copy, by any path (the sync's own sbWrite goes to gc_kv without _supaUpsert) */
+  holdJobs: function(keys){ if (off || ST.state !== 'stale') return false; var hit = (Array.isArray(keys) ? keys : [keys]).filter(function(k){ return JOBS.test(s(k)); });
+    if (!hit.length) return false; ST.held++; ST.jobsHeld = (ST.jobsHeld || 0) + 1; hit.forEach(function(k){ ST.heldKeys[k] = Date.now(); }); updatingNote(); return true; }
 };
 })();
 </script>
@@ -56823,6 +56844,8 @@ window._gcPushAll = async function(force){
           if(_idbSnapshot[_k] === _sig && !_gcsvBad[_k]) continue;   /* SAVEKEEP: not sent is not "known" */
         }catch(e){}
       }
+      /* CTRFIX2: an out-of-date copy keeps its job list ("Updating…"): not sent, not counted as unsent — the update is not held up by it */
+      try{ if(window._gcStaleGate && typeof window._gcStaleGate.holdJobs === 'function' && window._gcStaleGate.holdJobs(_k)){ delete _gcsvBad[_k]; delete _gcsvFly[_k]; continue; } }catch(e){}
       var _s = _sig || JSON.stringify(_v);
       if(_s.length > _MAX_SYNC_BYTES){
         if(Array.isArray(_v)){ try{ await sbWriteChunked(_k, _v); _n++; if(_sig) _idbSnapshot[_k] = _sig; }catch(e){ _gcsvFail(_k, 'chunked: '+(e && e.message || e)); } continue; }
@@ -56861,7 +56884,8 @@ var __gcLastFullPull = 0;
        delete lists) is downloaded and merged as before. A real full pull still runs at _gcPullNow(true), every 6 hours, with
        the marks off (gc_fastopen_marks_off = '1') or when the write watch is not working. */
 var __gcLastTrueFull = Date.now(), _pmFlight = null, __gcPullStart = 0, __gcPullDoneN = 0;
-window._gcPullsDone = function(){ return __gcPullDoneN; };   /* patch CTRFIX: the Dashboard's money waits for the first pull */
+window._gcPullsDone = function(){ return __gcPullDoneN; };
+var __gcJobsPulledAt = 0; window._gcJobsPulled = function(){ return __gcJobsPulledAt; };   /* __GC_PATCH_CTRFIX2__ the job list of the first pull is in */   /* patch CTRFIX: the Dashboard's money waits for the first pull */
 /* the open's first screen is not drawn yet and no pull has finished: as before (the sign-in / first screen paths wait for a pull) */
 function _pmOpening(){
   if(__gcPullDoneN) return false;
@@ -57215,6 +57239,7 @@ function _sbwPump(key){
 }
 async function sbWrite(key, value){
   if(!key || value===undefined) return false;
+  try{ if(window._gcStaleGate && typeof window._gcStaleGate.holdJobs === 'function' && window._gcStaleGate.holdJobs(key)) return false; }catch(e){}   /* CTRFIX2: never from an out-of-date copy */
   try{
     var _body = JSON.stringify({
       key: key,
@@ -57614,6 +57639,7 @@ async function pullAll(force){
       var seen = _lastPull[h.key];
       return !(seen && seen >= h.updated_at);
     });
+    if(!__gcJobsPulledAt && !_changed.some(function(h){ return h && h.key === 'projects'; })) __gcJobsPulledAt = Date.now();   /* CTRFIX2: the jobs here are the cloud's */
     if(_changed.length){
       var _chList = _changed.map(function(h){return '"'+h.key+'"';}).join(',');
       var r = await fetch(
@@ -57894,6 +57920,7 @@ async function pullAll(force){
     try{ window.__gcPulledOkAt = Date.now(); }catch(_pk){}   /* patch FIELDFAST: a pull got through — the lists have loaded */
     try{ if(await pullDocs()) updated = true; }catch(e){ console.warn('[GC Sync] Document pull failed:', e.message); }
 
+    if(!__gcJobsPulledAt) __gcJobsPulledAt = Date.now();   /* CTRFIX2: the cloud's jobs are applied */
     if(updated){
       // Trigger React to re-render by dispatching a storage event
       window.dispatchEvent(new Event('gc-sync-updated'));
@@ -136273,10 +136300,57 @@ window._gcxFieldEdits = function(id){ return id ? FE[id] : FE; };
 window._gcxSyncAStats = function(){ return Object.assign({ jobsWithEdits:Object.keys(FE).length }, stats); };
 
 /* every merge (union merge, job-list merge) ends here: learn what both sides carry, then the newest person edit wins */
+/* patch CTRFIX2: NEWEST STAMP WINS for the contract fields (newest contract-log entry) and the status (newest status stamp, when
+   the older copy shows a status that newer history replaced, or has no stamp). An old device re-stamps updatedAt on every job,
+   so the whole-job merge by updatedAt let its old copy win; a rule's status change or the reader's contract fill has no _fe. */
+var CGRP = ['contract','contractAmount','contractFrom','contractSignedAt','contractSigned','estSigned','contractStatus','contractTypedAt',
+  'contractOverride','contractLog','soldAt','contractSkip','contractKeep','contractDocReads','contractSignUndone','contractSignUndoneAt','contractSignUndoneLog','paperSigned'];
+function isoT(v){ if(v == null || v === '') return ''; if(typeof v === 'number'){ var d = new Date(v); return isFinite(d.getTime()) ? d.toISOString() : ''; } return String(v); }
+function sigStamps(p){ var o = [], add = function(v){ if (v == null || v === '') return; if (typeof v === 'number') { var d = new Date(v); if (isFinite(d.getTime())) o.push(d.toISOString()); return; } o.push(String(v)); };   /* AUTOSTAGE counts a signed amount: its stamps are contract state too */ var cs = p.contractSigned, es = p.estSigned, ps = p.paperSigned && p.paperSigned.contract; if (cs && typeof cs === 'object') add(cs.at); if (es && typeof es === 'object') add(es.at); if (ps && typeof ps === 'object') { add(ps.at); if (ps.undone) add(ps.undone.at); } add(p.contractSignUndoneAt); return o; }
+function cHeadOf(p){ var t = '', n = 0; (Array.isArray(p.contractLog) ? p.contractLog : []).forEach(function(x){ n++; var a = x ? isoT(x.at) : ''; if(a > t) t = a; }); sigStamps(p).forEach(function(a){ n++; if(a > t) t = a; }); return { t:t, n:n }; }
+function cnum(v){ var x = parseFloat(String(v == null ? '' : v).replace(/[$,\s]/g, '')); return isFinite(x) ? x : 0; }
+function lastNowOf(p){ var best = null, t = ''; (Array.isArray(p.contractLog) ? p.contractLog : []).forEach(function(x){ var a = x ? isoT(x.at) : ''; if(x && x.now && typeof x.now === 'object' && 'contract' in x.now && a >= t){ t = a; var v = parseFloat(String(x.now.contract == null ? '' : x.now.contract).replace(/[$,\s]/g, '')); best = isFinite(v) ? v : 0; } }); return best; }
+function cNewer(x, y){ var a = cHeadOf(x), b = cHeadOf(y); return a.t > b.t || (a.t === b.t && a.n > b.n); }
+function sStampOf(p){ var t = isoT(p.statusChangedAt); (Array.isArray(p.statusLog) ? p.statusLog : []).forEach(function(x){ var a = x ? isoT(x.at) : ''; if(a > t) t = a; });
+  var fe = p._fe && p._fe.status; if(fe && fe.at){ var b2 = isoT(fe.at); if(b2 > t) t = b2; } return t; }
+function replacedBy(S, v){ var n = norm(v); if(!n) return true;
+  if((Array.isArray(S.statusLog) ? S.statusLog : []).some(function(x){ return x && (norm(x.from) === n || norm(x.to) === n); })) return true;
+  var fe = S._fe && S._fe.status; return !!(fe && Array.isArray(fe.was) && fe.was.some(function(w){ return norm(w) === n; })); }
+function stampFix(list, others, self){   /* self: the list is this computer's own copy (a write), not a merge's output */
+  if(!Array.isArray(list) || !list.length || !Array.isArray(others) || !others.length) return list;
+  var BY = {};
+  others.forEach(function(r){ var id = idOf(r); if(id && r && typeof r === 'object') (BY[id] = BY[id] || []).push(r); });
+  var out = null;
+  for(var i = 0; i < list.length; i++){
+    var r = list[i], id = idOf(r); if(!id || !r || typeof r !== 'object' || !BY[id]) continue;
+    var cp = self && BY[id].indexOf(r) < 0 ? BY[id].concat([r]) : BY[id], o = null;   /* a write: this computer's own record is one of the copies (a merge's output is not: it can be half of each) */
+    /* the contract: the copy with the newest contract-log entry; the value shown came from the copies that show it */
+    var C = null; cp.forEach(function(x){ if(cHeadOf(x).t && (!C || cNewer(x, C))) C = x; });
+    if(C && !(same(C.contract, r.contract) && same(C.contractSignedAt, r.contractSignedAt) && cHeadOf(C).t === cHeadOf(r).t)){
+      var own = null, rT = cHeadOf(r).t; cp.forEach(function(x){ if(same(x.contract, r.contract) && same(x.contractSignedAt, r.contractSignedAt) && cHeadOf(x).t === rT && (!own || cNewer(x, own))) own = x; });   /* the copies the shown contract state came from (log and signature stamps too) */
+      var lnC = lastNowOf(C), mixed = !cNewer(C, r) && !cNewer(r, C) && lnC != null && cnum(r.contract) !== lnC && cnum(C.contract) === lnC;   /* half an old copy */
+      if(cNewer(C, own || r) || mixed){ o = Object.assign({}, r); CGRP.forEach(function(f){ if(Object.prototype.hasOwnProperty.call(C, f)) o[f] = C[f]; else delete o[f]; }); }
+    }
+    /* the status: the copy with the newest status stamp, when the status shown came only from older copies */
+    var S = null; cp.forEach(function(x){ var st = sStampOf(x); if(st && (!S || st > sStampOf(S))) S = x; });
+    if(S && !same(S.status, r.status)){
+      var ownT = ''; cp.forEach(function(x){ if(same(x.status, r.status)){ var t2 = sStampOf(x); if(t2 > ownT) ownT = t2; } });
+      if(sStampOf(S) > ownT && (!ownT || replacedBy(S, r.status))){
+        o = o || Object.assign({}, r); o.status = S.status;
+        ['statusChangedAt','statusLog'].forEach(function(f){ if(Object.prototype.hasOwnProperty.call(S, f)) o[f] = S[f]; });
+        if(S._fe && S._fe.status){ o._fe = Object.assign({}, o._fe || {}); o._fe.status = S._fe.status; }
+      }
+    }
+    if(o){ out = out || list.slice(); out[i] = o; stats.stampFix = (stats.stampFix || 0) + 1; }
+  }
+  return out || list;
+}
+window._gcxStampFix = stampFix;
 window._gcxFieldMerge = function(key, out, a, b){
   if(String(key) !== KEY && String(key) !== 'projects') return out;
   learnAll(a); learnAll(b);
   var g = guard(out); if(g !== out) stats.merges++;
+  try{ g = stampFix(g, [].concat(Array.isArray(a) ? a : [], Array.isArray(b) ? b : [])); }catch(e){}   /* CTRFIX2 */
   try{ g = subUnion(g, a, b); }catch(e){}   /* SAVES */
   return g;
 };
@@ -136534,6 +136608,12 @@ function keepCloudOnly(body, cloud){
           /* after the delete list and the old-copy rules (the hook below), on the way out */
           var nf2 = function(inp, ini){
             var self2 = this;
+            try{   /* CTRFIX2: an out-of-date copy never sends the job list ("Updating…" — it goes after the reload, through the merges) */
+              if(ini && typeof ini.body === 'string' && window._gcStaleGate && typeof window._gcStaleGate.holdJobs === 'function'){
+                var jk = []; ini.body.replace(/"key"\s*:\s*"(projects(?:__chunk\d+|__manifest)?)"/g, function(_, k){ jk.push(k); return _; });
+                if(jk.length && window._gcStaleGate.holdJobs(jk)) return Promise.reject(new Error('held: this copy of the CRM is out of date — the job list is saved after it updates'));
+              }
+            }catch(e){}
             try{
               if(ini && typeof ini.body === 'string' && ini.body.indexOf('"projects') >= 0 && ini.body.length < 12000000){
                 var b = JSON.parse(ini.body);
@@ -136542,7 +136622,10 @@ function keepCloudOnly(body, cloud){
                 /* the whole job list replaces the cloud's row: what the cloud gained since this computer read it (a job
                    another computer added a moment ago) is read again right before the write and kept */
                 return freshCloud(nf, self2, url).then(function(cloud){
-                  try{ keepCloudOnly(b, cloud); fixBody(b); ini = Object.assign({}, ini, { body: JSON.stringify(b) }); }catch(e){}
+                  try{ keepCloudOnly(b, cloud); fixBody(b);
+                    /* CTRFIX2: a job copy older than the cloud's (contract log / status stamp) never replaces it */
+                    if(Array.isArray(cloud)) (Array.isArray(b) ? b : [b]).forEach(function(row){ if(!row || row.key !== KEY) return; var v = row.value, tx = false; if(typeof v === 'string'){ v = jparse(v, null); tx = true; } if(!Array.isArray(v)) return; var g2 = stampFix(v, cloud, true); if(g2 !== v){ row.value = tx ? JSON.stringify(g2) : g2; stats.wireStamp = (stats.wireStamp || 0) + 1; } });
+                    ini = Object.assign({}, ini, { body: JSON.stringify(b) }); }catch(e){}
                   return nf.call(self2, inp, ini);
                 }, function(){ try{ if(fixBody(b)) ini = Object.assign({}, ini, { body: JSON.stringify(b) }); }catch(e){} return nf.call(self2, inp, ini); });
               }
@@ -287539,9 +287622,11 @@ function backlog(jobs, year, invs){
    seen on this page — the contract fields from the copy with the newest contract-log entry, the status from the copy with the
    newest status stamp. An older copy (a reload's disk copy, an old device's merge) can not take a filled contract off the tiles. */
 var CF = ['contract', 'contractAmount', 'contractFrom', 'contractSignedAt', 'contractSigned', 'estSigned', 'contractStatus', 'contractTypedAt',
-  'contractOverride', 'contractLog', 'soldAt'];
+  'contractOverride', 'contractLog', 'soldAt', 'paperSigned', 'contractSignUndone', 'contractSignUndoneAt'];
 var HEAD = {};
-function cHead(p){ var t = '', n = 0; arr(p.contractLog).forEach(function(x){ n++; var a = x && x.at != null ? String(x.at) : ''; if (a > t) t = a; }); return { t: t, n: n }; }
+function lastNow(p){ var best = null, t = ''; arr(p.contractLog).forEach(function(x){ var a = x && x.at != null ? String(x.at) : ''; if (x && x.now && typeof x.now === 'object' && 'contract' in x.now && a >= t) { t = a; best = num(x.now.contract); } }); return best; }   /* the contract the newest log entry left */
+function sigStamps(p){ var o = [], add = function(v){ if (v == null || v === '') return; if (typeof v === 'number') { var d = new Date(v); if (isFinite(d.getTime())) o.push(d.toISOString()); return; } o.push(String(v)); };   /* AUTOSTAGE counts a signed amount: its stamps are contract state too */ var cs = p.contractSigned, es = p.estSigned, ps = p.paperSigned && p.paperSigned.contract; if (cs && typeof cs === 'object') add(cs.at); if (es && typeof es === 'object') add(es.at); if (ps && typeof ps === 'object') { add(ps.at); if (ps.undone) add(ps.undone.at); } add(p.contractSignUndoneAt); return o; }
+function cHead(p){ var t = '', n = 0; arr(p.contractLog).forEach(function(x){ n++; var a = x && x.at != null ? String(x.at) : ''; if (a > t) t = a; }); sigStamps(p).forEach(function(a){ n++; if (a > t) t = a; }); return { t: t, n: n }; }
 function isoOf(v){ if (v == null || v === '') return ''; if (typeof v === 'number') { var d = new Date(v); return isFinite(d.getTime()) ? d.toISOString() : ''; } return String(v); }
 function sStamp(p){ var t = isoOf(p.statusChangedAt); arr(p.statusLog).forEach(function(x){ var a = x ? isoOf(x.at) : ''; if (a > t) t = a; });
   var fe = p._fe && p._fe.status; if (fe && fe.at) { var b = isoOf(fe.at); if (b > t) t = b; } return t; }
@@ -287554,7 +287639,8 @@ function learn(p){
 function newest(p){
   if (!p || typeof p !== 'object' || p.id == null || p.id === '') return p;
   learn(p); var h = HEAD[String(p.id)], o = null;
-  if (h.c) { var c = cHead(p); if (c.t < h.c.t || (c.t === h.c.t && c.n < h.c.n)) { o = Object.assign({}, p); CF.forEach(function(x){ if (h.c.f[x] === undefined) delete o[x]; else o[x] = h.c.f[x]; }); } }
+  if (h.c) { var c = cHead(p), ln = lastNow(p), mixed = c.t === h.c.t && c.n === h.c.n && ln != null && num(p.contract) !== ln && num(h.c.f.contract) === ln;   /* CTRFIX2: half an old copy */
+    if (c.t < h.c.t || (c.t === h.c.t && c.n < h.c.n) || mixed) { o = Object.assign({}, p); CF.forEach(function(x){ if (h.c.f[x] === undefined) delete o[x]; else o[x] = h.c.f[x]; }); } }
   if (h.s && sStamp(p) < h.s.t && low(h.s.v) !== low(p.status)) { o = o || Object.assign({}, p); o.status = h.s.v; }
   return o || p;
 }
@@ -287563,7 +287649,9 @@ function freshJobs(jobs){
   return arr(jobs).map(newest);
 }
 var T0 = Date.now();
-function ready(){ try { if (typeof W._gcPullsDone !== 'function') return true; return W._gcPullsDone() > 0 || Date.now() - T0 > 60000; } catch (e) { return true; } }
+function ready(){ try {   /* CTRFIX2: the job list of the first pull (not the whole pull); 20 s fallback */
+  if (typeof W._gcJobsPulled === 'function') return W._gcJobsPulled() > 0 || W._gcPullsDone() > 0 || Date.now() - (W.__GC_CTR_T0__ || T0) > 20000;
+  if (typeof W._gcPullsDone !== 'function') return true; return W._gcPullsDone() > 0 || Date.now() - (W.__GC_CTR_T0__ || T0) > 20000; } catch (e) { return true; } }
 function invList(invs){ if (invs) return invs; var c = W._crm || {}; return arr(c.invoices).length ? c.invoices : arr(c.invs); }
 function safe(f, d){ try { return f(); } catch (e) { try { console.warn('[GC] year rules', e); } catch (x) {} return d; } }
 W._gcYearMoney = W._gcDashMoney = {
