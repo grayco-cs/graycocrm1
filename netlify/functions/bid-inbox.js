@@ -521,6 +521,7 @@ const FWD_DROPS = /^(not a bid opportunity|not construction work|not a lead|no n
 async function fwdDropped(mail, box, r){
   const b = r && r.body;
   if (!r || r.status !== 200 || !b || !FWD_DROPS.test(s(b.ignored))) return r;
+  if (box === 'leads@') return r;   /* patch LEADACCT (owner 12/11: "all others just go to CRM"): leads@ mail that is not a lead is kept in 📬 Mail received only — never e-mailed (only account mail is forwarded) */
   let f = null; try { f = await leadsFwd(mail, box, s(b.ignored)); } catch (e) { f = { forwarded: false, why: s(e && e.message).slice(0, 80) }; }
   return Object.assign({}, r, { body: Object.assign({}, b, { officeFwd: f }) });
 }
