@@ -177905,6 +177905,7 @@ function openWalkthrough(pid){
     p = proj(pid) || p; w = wtOf(p);
     var sig = wtSigned(p), sent = w && w.sentAt;
     O.sh.innerHTML = '<h2>🏁 Final walkthrough — ' + esc(poTag(p)) + '</h2>' +
+      (W._gcPayTerms && W._gcPayTerms.walkNote ? W._gcPayTerms.walkNote(p) : '') +   /* patch ESTPAYFIX: payment #2 is asked for at the walkthrough */
       '<div class="gc-a8-note">Walk the job with the customer, check off the punch list, then send it to them to sign in their GrayCo Portal. Their signature drafts the <b>final invoice</b> for the balance — it waits on ✅ Approvals like every invoice.</div>' +
       (sig ? '<div class="gc-a8-chip ok" style="font-size:13px;padding:4px 10px">✓ Signed by ' + esc(sig.name) + ' · ' + esc(new Date(sig.at).toLocaleString()) + '</div>' : sent ? '<div class="gc-a8-chip warn" style="font-size:13px;padding:4px 10px">Sent ' + esc(new Date(w.sentAt).toLocaleString()) + ' — waiting for the customer\'s signature</div>' : '') +
       '<table style="margin-top:10px"><thead><tr><th style="width:60px">Done</th><th>Item</th><th style="width:60px"></th></tr></thead><tbody>' +
@@ -222739,7 +222740,7 @@ W._gcFPJobsLoading = function(){ return !allJobs().length; };
 /* ── who gets which button (PROJLEAK's rule; never wider) ── */
 function seesAll(){ try { if (typeof W._gcProjSeesAll === 'function') return !!W._gcProjSeesAll(); } catch (e) {} return false; }
 function own(p){ return !!p && scoped([p]).length > 0; }
-function pmRole(){ return /project manager|\bapm\b|assistant p/i.test(role()); }
+function pmRole(){ return /project manager|\bapm\b|assistant p|\bpm\b/i.test(role()); }   /* patch ESTPAYFIX */
 function perms(p){
   var all = seesAll(), mine = all || own(p), pm = !all && mine && pmRole();
   var sp = !all && !pm && (function(){ try { return !!(W._gcSuperPortal && W._gcSuperPortal.can(p)); } catch (e) { return false; } })();   /* patch SUPERPORTAL: a Superintendent on his jobs */
@@ -229423,7 +229424,7 @@ function toast(m){
 function off(){ try { return W.localStorage.getItem('gc_fieldsimple_off') === '1'; } catch (e) { return false; } }
 function role(){ try { return W._gcRP && typeof W._gcRP.role === 'function' ? s(W._gcRP.role()) : ''; } catch (e) { return ''; } }
 function realAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
-function pmRole(){ var r = role(); return /project\s*manager|\bapm\b|assistant\s*p/i.test(r) && !/admin|owner|office/i.test(r); }
+function pmRole(){ var r = role(); return (/project\s*manager|\bapm\b|assistant\s*p|\bpm\b/i.test(r) || !!(W._gcApmRole && W._gcApmRole(r))) && !/admin|owner|office/i.test(r); }   /* patch ESTPAYFIX: every PM-type role (Roofing PM, Senior PM, APM) */
 var VWC = 0;   /* APPRLAG: the window's width, read once and again after a resize / turn (reading it after a change lays the page out) */
 W.addEventListener('resize', function(){ VWC = 0; }); W.addEventListener('orientationchange', function(){ VWC = 0; });
 function phone(){ if (!VWC) VWC = W.innerWidth || 0; var w = Math.min(VWC || 9999, (W.screen && W.screen.width) || 9999); return w > 0 && w <= 600; }
@@ -285778,8 +285779,8 @@ function copy(text){
   function fb(){ try { var ta = D.createElement('textarea'); ta.value = text; ta.style.cssText = 'position:fixed;top:-100px;opacity:0'; D.body.appendChild(ta); ta.select(); var ok = D.execCommand('copy'); ta.remove(); return ok; } catch (e) { return false; } }
 }
 function css(){
-  if (D.getElementById('gcps-css')) return;
-  var st = D.createElement('style'); st.id = 'gcps-css';
+  if (D.getElementById('gcps-ap-css')) return;   /* patch ESTPAYFIX: its own id */
+  var st = D.createElement('style'); st.id = 'gcps-ap-css';
   st.textContent = '._ap2Card[data-id^="appr_psu_"] ._ap2Yes,._ap2Card[data-id^="appr_psu_"] ._ap2No,._ap2Card[data-id^="appr_psu_"] ._ap2Prev,'
     + '._apCard[data-id^="appr_psu_"] ._apApprove,._apCard[data-id^="appr_psu_"] ._apEditBtn,._apCard[data-id^="appr_psu_"] ._apRejBtn,'
     + '.apx-row[data-k^="ap2:appr_psu_"] [data-apx-act$="|approve"],.apx-row[data-k^="ap2:appr_psu_"] [data-apx-act$="|deny"],.apx-row[data-k^="ap2:appr_psu_"] [data-apx-act$="|edit"],.apx-row[data-k^="ap2:appr_psu_"] [data-apx-act$="|sendedit"]{display:none!important}'
@@ -298835,11 +298836,25 @@ function drawsOf(key, total, p, rowsIn){
   if (ov) out.forEach(function(d){ if (ov[d.id] != null && s(ov[d.id]) !== '') { d.amount = r2(ov[d.id]); d.person = true; d.pending = false; } });   /* a PM's amount on this job stays */
   return out;
 }
+/* patch ESTPAYFIX: a new estimate (never saved, or first seen unsaved in this session — an autosave must not turn it into an old one) */
+var NEWEST = {}; function isNewEstPT(e){ var id = s(e && e.id), un = !(s(e && e.firstSavedAt) || s(e && e.savedAt)); if (un && id) NEWEST[id] = 1; return un || !!(id && NEWEST[id]); }
+/* patch ESTPAYFIX: the CRM's own insurance-job check (FIELDMORE's kind 'ins' / _gcIsInsuranceJob), and the deductible on file (never guessed) */
+function insKindPT(e, p, st){ if (st && st.kind === 'insurance') return true; try { if (p && W._gcFieldMore && W._gcFieldMore.kind && W._gcFieldMore.kind(p) === 'ins') return true; } catch (x) {} try { if (p && typeof W._gcIsInsuranceJob === 'function' && W._gcIsInsuranceJob(p)) return true; } catch (x) {} return false; }
+function dedOfPT(e, p){ var d = num(e && e.deductible) || num(p && p.deductible) || num(p && p.claim && p.claim.deductible); if (!d && p) { try { var A = W._gcClaims, c = A && A.forProject ? A.forProject(p.id) : null; d = num(c && (c.deductible || (c.claim && c.claim.deductible))); } catch (x) {} } return d > 0 ? d : 0; }
 function planOf(e, st){
   var dp = e && e.drawPlan && typeof e.drawPlan === 'object' ? e.drawPlan : null, p = st.job, total = num(e && e.totalCharge) || lineItems(e).reduce(function(a, x){ return a + x.charge; }, 0);
   var key = dp && dp._fe && PLANS[dp.key] ? dp.key : planAuto(st.kind, st.cust, total, st.key);
-  var rows = null, own = false; try { if (W._gcPayTerms && W._gcPayTerms.familyOf(key)) { own = !!(dp && dp._fe && dp.key === key && Array.isArray(dp.rows) && dp.rows.length); rows = own ? W._gcPayTerms.clean(dp.rows) : W._gcPayTerms.defaultRows(key, st.key); } } catch (x) {}   /* patch PAYTERMS: the template's default, or the PM's own rows */
-  return { key: key, label: own ? 'Custom — ' + PLANS[key] : PLANS[key], person: !!(dp && dp._fe && PLANS[dp.key]), total: r2(total), draws: drawsOf(key, total, p, rows), rows: rows };
+  var rows = null, own = false, start = null, auto = false, kP = '';
+  try { if (W._gcPayTerms && W._gcPayTerms.familyOf(key)) {
+    own = !!(dp && dp._fe && dp.key === key && Array.isArray(dp.rows) && dp.rows.length);
+    kP = insKindPT(e, p, st) ? 'ins' : W._gcPayTerms.familyOf(key) === 'com' ? 'com' : 'res';   /* patch ESTPAYFIX: an insurance job counts as residential, with its own schedule */
+    start = W._gcPayTerms.startRows ? W._gcPayTerms.startRows(key, st.key, { total: total, kind: kP, ded: dedOfPT(e, p) }) : null;
+    var kept = !own && dp && dp.key === key && Array.isArray(dp.rows) && dp.rows.length && dp.auto !== true;   /* a saved estimate keeps its schedule */
+    if (own || kept) rows = W._gcPayTerms.clean(dp.rows);
+    else if (start && ((dp && dp.auto === true) || isNewEstPT(e))) { rows = start; auto = true; }   /* new / never changed: follows the total */
+    else rows = W._gcPayTerms.defaultRows(key, st.key); } } catch (x) {}
+  try { if (rows && W._gcPayTerms && W._gcPayTerms.finalOnDone) rows = W._gcPayTerms.finalOnDone(rows, kP !== 'com' && !!(st.pay && st.pay.final === 'completion'), key, st.key); } catch (x) {}   /* patch ESTPAYFIX: final payment due on completion */   /* patch PAYTERMS: the template's default, or the PM's own rows */
+  return { key: key, label: own ? 'Custom — ' + PLANS[key] : PLANS[key], person: !!(dp && dp._fe && PLANS[dp.key]), total: r2(total), draws: drawsOf(key, total, p, rows), rows: rows, start: start, auto: auto, kindP: kP };
 }
 function drawLine(d){
   if (d.row && W._gcPayTerms) return W._gcPayTerms.line(d) + '.';   /* patch PAYTERMS */
@@ -298894,6 +298909,7 @@ function makeDrawInvoice(p, pct, why){
     client: p.client || '', customer: p.client || '', po: p.autoPO || p.po || '', autoPO: p.autoPO || p.po || '', project: p.name || '',
     desc: 'Draw ready — job at ' + Math.round(pct) + '%: ' + money(amt) + ' (' + parts.join(' + ') + ')', amt: amt, date: today,
     due: (function(){ var ds = drawsOf(p.drawPlan.key, baseOf(p), p), last = ds[ds.length - 1], fin = p.payTermsFinal === 'completion' && last && due.some(function(d){ return d.id === last.id; });   /* patch PROPFIX: final payment due on completion */
+      var ir = due.filter(function(d){ return d.row && d.inv > 0; })[0]; if (ir) return plus(today, ir.inv);   /* patch ESTPAYFIX: a home's payment #2 — Net 15 from its milestone invoice */
       var nr = due.filter(function(d){ return d.row && d.net > 0; })[0]; if (nr) return plus(s(p.completionDate || p.completedAt || p.completedDate || today).slice(0, 10), nr.net);   /* patch PAYTERMS: commercial's final 10% — Net 30 after completion */
       if (fin) return ret ? s(p._punchClearedAt || today).slice(0, 10) : today;
       return ret ? plus(s(p._punchClearedAt || today).slice(0, 10), 30) : plus(today, n); })(), payTerms: ret ? 'net30' : s(p.payTerms), termsStamp: 'draw-plan', status: 'draft', createdBy: 'draw-plan', why: why || 'pct' };
@@ -299159,7 +299175,7 @@ function onSave(est){
     else { var P = payOf(Object.assign({}, est, { payTerms: null }), tplKey(est)); est.payTerms = { key: P.key, days: P.days, label: P.label, _fe: false, by: 'default' }; }
     if (st.phone) est.clientPhone = st.phone;
     if (st.draw && st.draw._fe) est.drawPlan = Object.assign({}, st.draw);
-    else { var plD = state(est).plan; est.drawPlan = { key: plD.key, _fe: false, by: 'default' }; if (plD.rows) est.drawPlan.rows = JSON.parse(JSON.stringify(plD.rows)); }   /* patch PAYTERMS: the template's rows travel with the estimate */
+    else { var plD = state(est).plan; est.drawPlan = { key: plD.key, _fe: false, by: 'default', auto: !!plD.auto };   /* patch ESTPAYFIX */ if (plD.rows) est.drawPlan.rows = JSON.parse(JSON.stringify(plD.rows)); }   /* patch PAYTERMS: the template's rows travel with the estimate */
     st.estId = s(est.id);
   } catch (x) { warn(x); }
 }
@@ -300066,6 +300082,8 @@ function fresh(ctx){
     sections: stx.sections.map(secOf), exc: '', deposit: '', pay: null, editing: {}, sched: null };   /* patch PAYTERMS: sched null = the template's default schedule */
   st.overview.scope = trades(st.sections);
   st.paper = paperFor(st.pid, { paper: stx.paper }); st.pay = payStart(st.pid, st.paper);
+  try { if (st.pay && !st.pay.final && W._gcPropTerms.state({ pid: st.pid, proposalTemplate: st.paper || 'std', jobType: s(p && (p.type || p.jobType)) || s(lead && lead.type), lines: [], totalCharge: 0 }).plan.key !== 'c1040') st.pay.final = 'completion'; } catch (e) {}   /* patch ESTPAYFIX: the new schedules end at completion */
+  try { qCustPay(st); } catch (e) {}   /* patch ESTPAYFIX: commercial — the customer's terms on file (or Net 30) */
   return st;
 }
 function fromEst(e){
@@ -300074,18 +300092,35 @@ function fromEst(e){
     overview: Object.assign({ project: s(e.name), location: s(e.address), to: s(e.client), scope: s(e.scopeSummary) }, q.overview || {}),
     sections: arr(q.sections).map(function(x){ return { trade: s(x.trade), price: s(x.price), lines: arr(x.lines).map(function(l){ return { t: s(l.t), v: Array.isArray(l.v) ? l.v.map(s) : [] }; }) }; }),
     exc: s(q.exc), deposit: s(q.deposit), pay: q.pay || payStart(s(e.pid), s(e.proposalTemplate)), editing: {},
-    sched: e.drawPlan && e.drawPlan._fe && Array.isArray(e.drawPlan.rows) && e.drawPlan.rows.length ? clone(e.drawPlan.rows) : null };   /* patch PAYTERMS */
+    sched: e.drawPlan && (e.drawPlan._fe || e.drawPlan.auto !== true) && Array.isArray(e.drawPlan.rows) && e.drawPlan.rows.length ? clone(e.drawPlan.rows) : null };   /* patch ESTPAYFIX: a saved schedule is kept; one never changed (auto) follows the total */   /* patch PAYTERMS */
 }
 /* patch PAYTERMS: the payment schedule — the template's default for this paper / job (PROPTERMS' plan), or the person's own rows */
+/* patch ESTPAYFIX: the customer's own terms (customers[].gcInfo.payTerms — what 💳 invoices read), for commercial / GC jobs */
+function custRec(st){ var p = proj(st.pid), name = low(s(p && p.client) || s(st.overview && st.overview.to)); if (!name) return null; return arr((W._crm || {}).customers).filter(function(c){ return c && low(c.name) === name; })[0] || null; }
+function custNet(st){ var c = custRec(st), m = /net\s*(\d+)/i.exec(s(c && c.gcInfo && c.gcInfo.payTerms)); return m ? Math.max(0, Math.min(120, +m[1])) : 0; }
+function saveCustTerms(st, d){ var c = custRec(st); if (!c) return false; var id = s(c.id), nm = low(c.name);
+  var L = arr((W._crm || {}).customers).map(function(x){ return x && (id ? s(x.id) === id : low(x.name) === nm) ? Object.assign({}, x, { gcInfo: Object.assign({}, x.gcInfo || {}, { payTerms: 'Net ' + d }), updatedAt: new Date().toISOString() }) : x; });
+  var up = function(x){ return x && (id ? s(x.id) === id : low(x.name) === nm) ? Object.assign({}, x, { gcInfo: Object.assign({}, x.gcInfo || {}, { payTerms: 'Net ' + d }), updatedAt: new Date().toISOString() }) : x; };   /* like every customer save: the screen, this device, the cloud */
+  try { W.__GC_MANUAL_SAVE__ = true; } catch (e) {} try { if (W._setCustomers) W._setCustomers(function(prev){ return Array.isArray(prev) ? prev.map(up) : L; }); } catch (e) { warn(e); } try { if (W._crm) W._crm.customers = L; } catch (e) {}
+  try { if (W.idbSet) W.idbSet('customers', L); } catch (e) {} try { var f = W._supaUpsertNow || W._supaUpsert; if (f) f('customers', L); } catch (e) { warn(e); } return true; }
+function qKindOf(st){ try { var p = proj(st.pid); return s(W._gcPropTerms.state({ id: st.id || 'quick', pid: st.pid, proposalTemplate: st.paper || 'std', client: s(st.overview && st.overview.to), jobType: s(p && (p.type || p.jobType)), lines: [], totalCharge: 0 }).plan.kindP); } catch (e) { return ''; } }
+function qKind(){ return S.cur ? qKindOf(S.cur) : ''; }
+function qCustPay(st){ if (qKindOf(st) !== 'com') return; var n = custNet(st) || 30; st.pay = { key: 'net' + n, days: n, final: '', by: 'cust' }; }
+function qTermsHtml(st){ var c = custRec(st), on = custNet(st), d = Math.round(num(st.pay && st.pay.days)) || on || 30;
+  return '<div data-qe-terms style="margin:10px 0 0;padding:10px 12px;border:1px solid #d1d5db;border-radius:12px;background:#fff"><label for="gc-qe-ct" style="margin:0">Terms: Net ' + d + (on ? ' (' + esc(c.name) + '’s terms)' : ' (set the customer’s terms)') + '</label>' +
+    '<select id="gc-qe-ct" data-qe-f="cterms">' + [15, 30].map(function(n){ return '<option value="' + n + '"' + (n === d ? ' selected' : '') + '>Net ' + n + '</option>'; }).join('') + (d !== 15 && d !== 30 ? '<option value="' + d + '" selected>Net ' + d + '</option>' : '') + '</select>' +
+    '<small style="display:block;margin-top:4px;color:#4b5563;font-size:12.5px">Each payment is due Net ' + d + ' from its milestone invoice; the last 10% is always Net 30 after completion.' + (c ? (on ? '' : ' Your pick is saved to ' + esc(c.name) + '’s record for their next job.') : ' No customer record yet — this estimate only.') + '</small></div>'; }
 function qTotal(st){ return r2(st.sections.reduce(function(a, x){ var p = priceOf(x); return a + (p || 0); }, 0)); }
 function qPlan(){
-  var st = S.cur, total = qTotal(st), key = 'dep5050', rows = null, p = proj(st.pid);
-  try { var pl = W._gcPropTerms.state({ id: st.id || 'quick', pid: st.pid, proposalTemplate: st.paper || 'std', client: s(st.overview.to), jobType: s(p && (p.type || p.jobType)), lines: [], totalCharge: total }).plan; key = pl.key; rows = pl.rows || null; } catch (e) { warn(e); }
+  var st = S.cur, total = qTotal(st), key = 'dep5050', rows = null, p = proj(st.pid), start = null, kind = '';
+  try { var pl = W._gcPropTerms.state({ id: st.id || 'quick', pid: st.pid, proposalTemplate: st.paper || 'std', client: s(st.overview.to), jobType: s(p && (p.type || p.jobType)), lines: [], totalCharge: total }).plan; key = pl.key; rows = pl.rows || null; start = pl.start || null; kind = pl.kindP || ''; } catch (e) { warn(e); }
   if (rows && st.sched) rows = st.sched;
-  return { key: key, rows: rows, total: total, tplKey: st.paper };
+  try { if (rows && W._gcPayTerms && W._gcPayTerms.finalOnDone) rows = W._gcPayTerms.finalOnDone(rows, kind !== 'com' && !!(st.pay && st.pay.final === 'completion'), key, st.paper || 'std'); } catch (e) { warn(e); }   /* patch ESTPAYFIX: never for commercial */
+  return { key: key, rows: rows, total: total, tplKey: st.paper, start: start, kind: kind };
 }
-function qHost(){ if (W._gcPayTerms) W._gcPayTerms.host('quick', { plan: qPlan, set: function(rows){ if (S.cur) { S.cur.sched = rows; touch(); } }, repaint: function(){ paint(); } }); }
+function qHost(){ if (W._gcPayTerms) W._gcPayTerms.host('quick', { plan: qPlan, set: function(rows){ if (S.cur) { S.cur.sched = rows; touch(); if (S.msg && /^Payment schedule:/.test(S.msg[0])) unstatus(); } }, repaint: function(){ paint(); }, reset: function(){ if (S.cur) { S.cur.sched = null; touch(); if (S.msg && /^Payment schedule:/.test(S.msg[0])) unstatus(); } } }); }   /* patch ESTPAYFIX: ↺ = follow the default again */
 function qSchedHtml(){ if (!W._gcPayTerms) return ''; qHost(); var qp = qPlan(); return qp.rows ? W._gcPayTerms.editorHtml('quick', qp) : ''; }
+function qSchedFollow(){ var b = D.querySelector('#gc-qe [data-qe-sched]'); if (!b || !W._gcPayTerms) return; var h = qSchedHtml(); if (h && b.innerHTML !== h) b.innerHTML = h; }   /* patch ESTPAYFIX: the amounts (and a default) follow the prices */
 function qSchedWhy(){ if (!W._gcPayTerms) return ''; var qp = qPlan(); if (!qp.rows) return ''; var c = W._gcPayTerms.calc(qp.rows, qp.total); return c.ok ? '' : 'Payment schedule: ' + c.why; }
 
 /* ══ the sheet ══ */
@@ -300112,7 +300147,11 @@ function css(){
     R + ' .la button.del{color:#b91c1c}' + R + ' .add{min-height:48px;width:100%;border:1px dashed #b45309;border-radius:12px;background:#fff;color:#92400e;font:700 15px Inter,Arial,sans-serif;cursor:pointer;margin-top:2px}' +
     R + ' .pr{display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:8px;align-items:center;margin-top:12px;padding:10px 12px;border-radius:12px;background:#f9fafb;border:1px solid #e5e7eb}' +
     R + ' .pr b{font-size:15px;overflow-wrap:anywhere}' + R + ' .pr input{text-align:right;font-weight:700}' + R + ' .m{font-size:13px;color:#4b5563;margin:6px 0 0;overflow-wrap:anywhere}' +
-    R + ' .ck{display:flex;align-items:center;gap:10px;min-height:48px;font-size:15px;font-weight:600;margin:6px 0 0}' + R + ' .ck input{width:24px;min-height:24px;height:24px;flex:0 0 24px}' +
+    R + ' .ck{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 12px;border:1px solid #d1d5db;border-radius:12px;background:#fff;font-size:15px;font-weight:600;color:#111827;margin:10px 0 0;cursor:pointer;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}' +   /* patch ESTPAYFIX (__GC_PATCH_ESTPAYFIX__): a switch, not a squeezed text box */
+    R + ' .ck input[type=checkbox]{-webkit-appearance:none;appearance:none;position:relative;flex:0 0 52px;width:52px;max-width:52px;height:32px;min-height:32px;margin:0;padding:0;border:0;border-radius:16px;background:#d1d5db;cursor:pointer;transition:background .15s}' +
+    R + ' .ck input[type=checkbox]::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:left .15s}' +
+    R + ' .ck input[type=checkbox]:checked{background:#15803d}' + R + ' .ck input[type=checkbox]:checked::after{left:23px}' + R + ' .ck.on{border-color:#15803d;background:#f0fdf4}' +
+    R + ' .ck .ckw{flex:1;min-width:0}' + R + ' .ck small{display:block;font-weight:500;font-size:12.5px;color:#4b5563;margin-top:2px}' + R + ' .ck.on small{color:#166534}' +
     R + ' .acts{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px 0 6px}' + R + ' .acts .wide{grid-column:1 / -1}' +
     R + ' .b{min-height:52px;border:1px solid #d1d5db;border-radius:14px;background:#fff;color:#111827;font:700 16px Inter,Arial,sans-serif;cursor:pointer;padding:8px 10px}' +
     R + ' .b.save{background:#b45309;border-color:#b45309;color:#fff}' + R + ' .b.send{background:#15803d;border-color:#15803d;color:#fff}' + R + ' button:disabled{opacity:.55;cursor:default}' +
@@ -300194,9 +300233,9 @@ function paint(){
     '<button type="button" class="add" data-qe="addsec" style="margin-top:12px">＋ Add a trade section</button>' +
     '<div class="sec"><div class="h">Project exclusions</div><textarea data-qe-f="exc" rows="3" aria-label="Project exclusions" placeholder="One per line (the template\'s own exclusions print too)">' + esc(st.exc) + '</textarea></div>' +
     '<div class="sec"><div class="h">Payment</div><label for="gc-qe-pay">Payment terms</label><select id="gc-qe-pay" data-qe-f="pay">' + pays.map(function(x){ return opt(x[0], x[1], st.pay && st.pay.key); }).join('') + '</select>' +
-      '<label class="ck"><input type="checkbox" data-qe-f="final"' + (st.pay && st.pay.final === 'completion' ? ' checked' : '') + '> Final payment due on completion</label>' +
+      (function(){ if (qKind() === 'com') return qTermsHtml(st); var fo = !!(st.pay && st.pay.final === 'completion'); return '<label class="ck' + (fo ? ' on' : '') + '" data-qe-ck="final"><input type="checkbox" role="switch" data-qe-f="final" aria-checked="' + fo + '"' + (fo ? ' checked' : '') + '><span class="ckw">Final payment due on completion<small>' + (fo ? 'On — the last payment is due when the job is complete' : 'Off') + '</small></span></label>'; })() +   /* patch ESTPAYFIX */
       (function(){ var sh = qSchedHtml(); return sh ? '<div data-qe-sched>' + sh + '</div>' : '<label for="gc-qe-dep">Deposit due at signing ($, optional)</label><input id="gc-qe-dep" data-qe-f="deposit" inputmode="decimal" placeholder="$ (leave empty for none)" value="' + esc(st.deposit) + '">'; })() + '</div>' +   /* patch PAYTERMS: the schedule editor */
-    '<div class="st" data-qe-st role="status" aria-live="polite"></div>' +
+    '<div class="st" data-qe-st data-qe-msg role="status" aria-live="polite"></div>' +
     '<div class="acts"><button type="button" class="b save" data-qe="save">💾 Save</button><button type="button" class="b" data-qe="pv">👁 Preview / PDF</button><button type="button" class="b send wide" data-qe="send">📤 Send for approval</button></div>' +
     (S.oldOpen ? '<button type="button" class="lnk" data-qe="other">📋 Paste their text, 🖼 a screenshot or 📎 a paper instead</button>' : '') +
     '<div class="note">Saves as an estimate on the job — the office sees it under 📐 Estimates and can open it in the full builder. Prices are only what you type. 📤 Send puts the proposal on ✅ Approvals; nothing goes to the customer until it is approved.</div>';
@@ -300205,8 +300244,8 @@ function paint(){
   if (S.edit) paintEditor();
   if (S.msg) status(S.msg[0], S.msg[1]);
 }
-function status(t, cls){ S.msg = [t, cls]; var b = D.querySelector('#gc-qe [data-qe-st]'); if (!b) return; b.className = 'st on ' + (cls || ''); b.textContent = t; try { b.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
-function unstatus(){ S.msg = null; var b = D.querySelector('#gc-qe [data-qe-st]'); if (b) { b.className = 'st'; b.textContent = ''; } }
+function status(t, cls){ S.msg = [t, cls]; var b = D.querySelector('#gc-qe [data-qe-msg]'); if (!b) return; b.className = 'st on ' + (cls || ''); b.textContent = t; try { b.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
+function unstatus(){ S.msg = null; var b = D.querySelector('#gc-qe [data-qe-msg]'); if (b) { b.className = 'st'; b.textContent = ''; } }
 function key(k){ var a = String(k || '').split(':').map(function(x){ return parseInt(x, 10); }); return a; }
 function touch(){ if (S.cur) { S.cur.dirty = true; } }
 function onInput(ev){
@@ -300214,7 +300253,7 @@ function onInput(ev){
   var a;
   if ((a = t.getAttribute('data-qe-b')) != null) { var k = key(a), l = st.sections[k[0]].lines[k[1]]; l.v = l.v || []; l.v[k[2]] = s(t.value); }
   else if ((a = t.getAttribute('data-qe-lt')) != null) { var k2 = key(a); st.sections[k2[0]].lines[k2[1]].t = t.value.replace(/\n+/g, ' '); }
-  else if ((a = t.getAttribute('data-qe-price')) != null) { st.sections[+a].price = s(t.value); }
+  else if ((a = t.getAttribute('data-qe-price')) != null) { st.sections[+a].price = s(t.value); qSchedFollow(); }   /* patch ESTPAYFIX */
   else if ((a = t.getAttribute('data-qe-tr')) != null) { st.sections[+a].trade = t.value; var pb = t.closest('.sec') && t.closest('.sec').querySelector('.pr b'); if (pb) pb.textContent = (s(t.value) || 'Scope of work') + ' price'; autoScope(); }
   else if ((a = t.getAttribute('data-qe-o')) != null) { st.overview[a] = t.value; if (a === 'scope') st.overview._scEdited = true; }
   else if ((a = t.getAttribute('data-qe-f')) === 'exc') st.exc = t.value;
@@ -300237,7 +300276,8 @@ function onChange(ev){
   }
   if (f === 'paper') { st.paper = s(t.value); touch(); return; }
   if (f === 'pay') { var P = payList().filter(function(x){ return x[0] === s(t.value); })[0]; st.pay = { key: s(t.value), days: P ? num(P[2]) : 0, final: st.pay && st.pay.final || '' }; touch(); return; }
-  if (f === 'final') { st.pay = Object.assign({}, st.pay || { key: 'net30', days: 30 }, { final: t.checked ? 'completion' : '' }); touch(); return; }
+  if (f === 'cterms') { var cd = Math.round(num(t.value)) || 30; st.pay = { key: 'net' + cd, days: cd, final: '', by: 'cust' }; saveCustTerms(st, cd); touch(); paint(); return; }   /* patch ESTPAYFIX: saved to the customer's record */
+  if (f === 'final') { st.pay = Object.assign({}, st.pay || { key: 'net30', days: 30 }, { final: t.checked ? 'completion' : '' }); touch(); paint(); return; }   /* patch ESTPAYFIX: the schedule follows */
 }
 function onClick(ev){
   var o = D.getElementById('gc-qe'); if (!o) return;
@@ -300304,7 +300344,7 @@ function build(mode){
     savedAt: at, updatedAt: at, _isDraft: false,
     lines: lines, totalCharge: total, quoteTotal: total, scopeSummary: s(ov.scope), scope: { text: scopeText, inc: '', exc: s(st.exc), notes: '' }, scopeText: scopeText,
     proposalTemplate: st.paper || 'std', payTerms: payTerms, propTerms: pt,
-    drawPlan: qp && qp.rows ? { key: qp.key, rows: clone(qp.rows), _fe: !!st.sched, by: st.sched ? 'person' : 'default', at: at } : (prev && prev.drawPlan) || null,   /* patch PAYTERMS */
+    drawPlan: qp && qp.rows ? { key: qp.key, rows: clone(qp.rows), _fe: !!st.sched, by: st.sched ? 'person' : 'default', auto: !st.sched, at: at } : (prev && prev.drawPlan) || null,   /* patch PAYTERMS */
     jobState: ms ? 'MS' : '', msInLines: ms, settings: Object.assign({}, prev && prev.settings, { jobState: ms ? 'MS' : '', msContractorTax: rate * 100 }),
     source: SRC, quickEst: true, estinHold: mode !== 'send', jobMult: 'mat', useOvr: false,
     quick: { v: 1, starter: st.starter, overview: { project: s(ov.project), location: s(ov.location), to: s(ov.to), scope: s(ov.scope) }, sections: secs, exc: s(st.exc), deposit: s(st.deposit), pay: { key: payTerms.key, days: payTerms.days, final: payTerms.final }, nc: st.nc.on ? { on: true, name: s(st.nc.name), address: s(st.nc.address) } : null, at: at, by: meName() }
@@ -300322,11 +300362,12 @@ function put(est){
   S.saves++; return est;
 }
 function seen(id, ms){ var t0 = Date.now(); return new Promise(function(res){ (function go(){ if (estById(id)) return res(true); if (Date.now() - t0 > (ms || 6000)) return res(false); later(go, 150); })(); }); }
-function ready(forSend){
+function ready(forSend, forPv){
   var st = S.cur;
   if (!st.pid && !st.leadId && !(st.nc.on && s(st.nc.name))) return 'Pick the job or lead first (or ＋ New customer and type the name).';
   if (!st.sections.some(function(x){ return x.lines.some(function(l){ return s(l.t); }); })) return 'Add a scope line first.';
-  var qsw = qSchedWhy(); if (qsw) return qsw;   /* patch PAYTERMS: never saved unless it adds up to 100% */
+  if (forSend || forPv) { var qsw = qSchedWhy(); if (qsw) return qsw; }   /* patch ESTPAYFIX: 💾 Save always works */
+  if (forSend && W._gcPayTerms && W._gcPayTerms.sendWhy) { var qp9 = qPlan(), sw9 = qp9.rows ? W._gcPayTerms.sendWhy(qp9.rows, qp9.total, qp9.kind) : ''; if (sw9) return 'Payment schedule: ' + sw9; }   /* patch ESTPAYFIX: Save works, Send waits */   /* patch PAYTERMS: never saved unless it adds up to 100% */
   if (forSend) {
     if (st.sections.some(function(x){ return priceOf(x) == null; })) return 'Add a price first — every trade needs its price before it goes out.';
     if (st.nc.on && !s(st.nc.address)) return 'Type the job address first.';
@@ -300396,7 +300437,7 @@ function wrapPaper(){
 }
 function preview(){
   var st = S.cur; if (!st) return;
-  var why = ready(false); if (why) { status(why, 'warn'); return; }
+  var why = ready(false, true); if (why) { status(why, 'warn'); return; }
   wrapPaper();
   var e = build('draft'), h = html(e);
   if (!h) { status('The proposal could not be made on this device.', 'warn'); return; }
@@ -300483,7 +300524,7 @@ function editorClick(a){
 })();
 
 W._gcQuickEst = { want: want, open: open, close: close, build: function(){ return S.cur ? build('draft') : null; }, starters: starters, html: html, inject: inject,
-  state: function(){ return { want: want(), phone: phone(), role: role(), open: !!D.getElementById('gc-qe'), cur: S.cur && { id: S.cur.id, pid: S.cur.pid, leadId: S.cur.leadId, starter: S.cur.starter, paper: S.cur.paper, sections: clone(S.cur.sections) }, saves: S.saves, sends: S.sends.slice(-10), msg: S.msg && S.msg[0] }; } };
+  state: function(){ return { want: want(), phone: phone(), role: role(), open: !!D.getElementById('gc-qe'), cur: S.cur && { id: S.cur.id, pid: S.cur.pid, leadId: S.cur.leadId, starter: S.cur.starter, paper: S.cur.paper, sections: clone(S.cur.sections), pay: S.cur.pay ? clone(S.cur.pay) : null, sched: !!S.cur.sched },   /* patch ESTPAYFIX */ saves: S.saves, sends: S.sends.slice(-10), msg: S.msg && S.msg[0] }; } };
 try { console.log('[GC] 📐 Quick estimate: job → template → lines → prices → Save (patch QUICKEST) — _gcQuickEst.state()'); } catch (e) {}
 })();
 </script>
@@ -300509,7 +300550,7 @@ function r2(v){ return Math.round((+v || 0) * 100) / 100; }
 function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x != null; }) : []; }
 function money(n){ n = r2(n); return (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: n === Math.round(n) ? 0 : 2, maximumFractionDigits: 2 }); }
 function pctTxt(v){ return (+r2(v).toFixed(2)) + '%'; }
-var WHEN = { signing: 'At signing', mark: 'Milestone (staff mark it)', final: 'Completion', punch: 'Completion + punch list' };
+var WHEN = { signing: 'At signing', mark: 'Milestone (staff mark it)', final: 'Completion', punch: 'Completion + punch list', ins: 'When insurance pays' };   /* patch ESTPAYFIX: + as the insurance company pays */
 /* the two defaults (owner 12/9) — ids d1… are the draw ids the CRM's invoices carry (the same as the old plans', so old jobs keep theirs) */
 var DEF = {
   res: [{ id: 'd1', name: 'signing', when: 'signing', type: 'amt', v: 100, credit: true },
@@ -300533,19 +300574,26 @@ function clean(rows){
   var seen = {}, n = 0;
   return arr(rows).filter(function(r){ return r && typeof r === 'object'; }).map(function(r){
     var id = s(r.id) || ''; while (!id || seen[id]) { n++; id = 'd' + n; } seen[id] = 1;
-    var when = WHEN[s(r.when)] ? s(r.when) : 'mark', type = s(r.type) === 'amt' ? 'amt' : 'pct';
+    var when = WHEN[s(r.when)] ? s(r.when) : 'mark', type = s(r.type) === 'amt' ? 'amt' : s(r.type) === 'rest' ? 'rest' : 'pct';   /* patch ESTPAYFIX: rest = the rest of the contract */
     var o = { id: id, name: s(r.name).slice(0, 120), when: when, type: type, v: r2(Math.max(0, num(r.v))) };
     if (type === 'amt' && r.credit === true) o.credit = true;
     if (num(r.atPct) > 0) o.atPct = Math.min(100, Math.round(num(r.atPct)));
     if (num(r.net) > 0) o.net = Math.min(365, Math.round(num(r.net)));   /* due N days after the milestone (commercial's final 10%: Net 30 after completion) */
     if (r.dep === true && type === 'pct' && when === 'signing') o.dep = true;   /* a % deposit ("10% deposit at signing") */
+    if (type === 'rest') { o.v = 0; delete o.credit; }   /* patch ESTPAYFIX: its amount is the contract total less every other payment */
+    if (r.site === true) o.site = true;   /* patch ESTPAYFIX: commercial's first payment — on the first day on site */
+    if (num(r.inv) > 0) o.inv = Math.min(120, Math.round(num(r.inv)));   /* due N days from its milestone invoice (a home's payment #2: 15) */
+    if (r.walk === 'mid' || r.walk === 'final') o.walk = r.walk;   /* asked for at the (mid-job / final) walkthrough */
+    if (r.lab === true) o.lab = true;   /* the name is the payment's label ("Deposit", "Balance", "Deductible …") */
+    if (r.ded === true && type === 'amt') o.ded = true; if (o.ded && r.need === true) o.need = true;   /* the deductible; need: none on file — never guessed */
     return o;
   });
 }
 /* the amounts of each row for a contract total — ok: the rows add to 100% of the contract */
 function calc(rows, total){
   var R = clean(rows), T = r2(Math.max(0, num(total))), pctSum = 0, fixed = 0, why = '';
-  R.forEach(function(r){ if (r.type === 'pct') pctSum = r2(pctSum + r.v); else if (!r.credit) fixed = r2(fixed + r.v); });
+  R.forEach(function(r){ if (r.type === 'pct') pctSum = r2(pctSum + r.v); else if (r.type === 'amt' && !r.credit) fixed = r2(fixed + r.v); });
+  var rests = R.filter(function(r){ return r.type === 'rest'; }).length;   /* patch ESTPAYFIX */
   var out = R.map(function(r){ return Object.assign({}, r, { base: r.type === 'pct' ? r2(T * r.v / 100) : r2(r.v), less: 0 }); });
   out.forEach(function(r, i){
     if (!r.credit) return;
@@ -300554,32 +300602,44 @@ function calc(rows, total){
     if (j < 0 && !why) why = 'The deposit (' + money(r.base) + ') is credited toward the next % payment — add a % payment after it.';
   });
   out.forEach(function(r){ r.amount = r2(r.base - r.less); });
+  if (rests) { var paid = r2(out.reduce(function(a, r){ return a + (r.type === 'rest' ? 0 : r.amount); }, 0)); out.forEach(function(r){ if (r.type === 'rest') { r.amount = rests === 1 ? r2(T - paid) : 0; r.base = r.amount; } }); }   /* patch ESTPAYFIX: the rest of the contract */
   var sumAll = r2(out.reduce(function(a, r){ return a + (r.credit ? 0 : r.base); }, 0));
   var ok = !!out.length;
   if (!out.length) why = 'Add at least one payment.';
   var exact = T * pctSum / 100 + fixed;   /* the check is on the exact shares (the rounded cents go to the last row) */
-  if (T > 0) { if (Math.abs(exact - T) > 0.01) ok = false; }
-  else if (fixed > 0 || Math.abs(pctSum - 100) > 0.005) ok = false;
-  if (!ok && !why) {
-    if (T > 0) { sumAll = r2(exact); var sp = r2(sumAll / T * 100); why = 'The payments add up to ' + money(sumAll) + ' (' + pctTxt(sp) + ') — they must add up to 100% of ' + money(T) + (sumAll < T ? ' (' + money(T - sumAll) + ' short).' : ' (' + money(sumAll - T) + ' over).'); }
-    else why = fixed > 0 ? 'Enter the prices first — a $ payment needs the contract total to check it adds up.' : 'The % payments add up to ' + pctTxt(pctSum) + ' — they must add up to 100%.';
-  }
+  if (rests) { if (rests > 1) { ok = false; why = 'Only one payment can be "the rest" of the contract.'; } else if (T > 0 && exact > T + 0.01) { ok = false; why = 'Payments come to ' + money(r2(exact)) + ' before the balance — ' + money(r2(exact - T)) + ' over.'; } }   /* patch ESTPAYFIX: a fixed amount + the rest is complete */
+  else if (T > 0) { if (Math.abs(exact - T) > 0.01) ok = false; }   /* patch ESTPAYFIX (owner 12/10): the check is in dollars — % rows + $ rows + the rest come to the contract total; no "100%" rule, nothing to check before there is a price */
+  if (!ok && !why && T > 0) { sumAll = r2(exact); why = 'Payments come to ' + money(sumAll) + ' — ' + (sumAll < T ? money(r2(T - sumAll)) + ' short' : money(r2(sumAll - T)) + ' over') + '.'; }
   out.forEach(function(r){ if (T > 0 && r.amount < -0.004 && ok) { ok = false; why = 'The deposit is more than the payment it is credited against (' + (r.name || r.id) + ').'; } });
   out.forEach(function(r){ if (r.when === 'mark' && !r.name && ok) { ok = false; why = 'Name each milestone (e.g. "drywall hung").'; } });
-  if (ok && T > 0) {   /* the last non-credit row takes the cents */
+  if (ok && T > 0 && !rests) {   /* the last non-credit row takes the cents (a "rest" row already does) */
     var last = null; out.forEach(function(r){ if (!r.credit) last = r; });
     var others = r2(out.reduce(function(a, r){ return a + (r === last ? 0 : r.amount); }, 0)); if (last) last.amount = r2(T - others);
   }
-  return { ok: ok, why: ok ? '' : why, rows: out, total: T, pctSum: pctSum, fixed: fixed, sum: sumAll };
+  return { ok: ok, why: ok ? '' : why, rows: out, total: T, pctSum: pctSum, fixed: fixed, sum: sumAll, rests: rests, diff: T > 0 ? r2(T - exact) : 0 };
 }
 function words(name, prep){ var n = s(name); if (!n) return ''; if (/^(at|when|on|upon|after|before|once|by)\b/i.test(n)) return n; return prep + ' ' + n; }
 function prepOf(r){ return r.when === 'mark' && !/^the\b|complet|%|mark\b|stage\b|phase\b/i.test(s(r.name)) ? 'when' : 'at'; }
 /* "Deposit at signing: $100" · "50% when drywall hung: $4,900 ($5,000 less the $100 deposit)" · "50% at final completion: $5,000" */
-function rowText(r, withAmt){
+function rowText(r, withAmt){   /* patch ESTPAYFIX: + "due within 15 days — we ask for it at the walkthrough" */
+  var t0 = rowText0(r, withAmt); return r.inv > 0 ? t0 + ' (due within ' + r.inv + ' days' + (r.walk ? ' — we ask for it at the ' + (r.walk === 'mid' ? 'mid-job' : 'final') + ' walkthrough' : '') + ')' : t0;
+}
+function rowText0(r, withAmt){
+  if (r.walk === 'final' && r.when === 'final' && !(r.inv > 0)) { var hb = (r.type === 'pct' ? pctTxt(r.v) + ' ' : '') + (s(r.name) || 'Balance') + ' due at the final walkthrough'; return withAmt && r.amount != null ? hb + ': ' + money(r.amount) : hb + (r.type === 'amt' ? ': ' + money(r.v) : ''); }   /* owner 12/10: a home under $10,000 */
+  if (r.site) { var hs = (r.type === 'amt' ? money(r.v) : pctTxt(r.v)) + ' on the first day on site (start / mobilization)'; return withAmt && r.amount != null ? hs + ': ' + money(r.amount) : hs; }
+  if (r.lab || r.type === 'rest') {   /* patch ESTPAYFIX: "Deposit at signing: $100" · "Balance due at completion: $9,900" · "Insurance payment(s) due as the insurance company pays …" */
+    var L = s(r.name) || (r.type === 'rest' ? 'Balance' : r.ded ? 'Deductible' : 'Payment'); if (r.need) L = 'Deductible (enter amount)';
+    var w = r.when === 'signing' ? ' at signing' : r.when === 'ins' ? ' due as the insurance company pays (each check as it is received: the first / ACV check, then depreciation and supplements)' : r.net > 0 ? ' due Net ' + r.net + ' after completion' : r.when === 'punch' ? ' due at completion (and the punch list)' : r.when === 'final' ? ' due at completion' : ' due ' + words('the milestone', 'at');
+    var hd = (r.type === 'pct' ? pctTxt(r.v) + ' ' : '') + L + w;
+    if (r.need) return hd;
+    if (!withAmt || !(r.amount != null)) return hd + (r.type === 'amt' ? ': ' + money(r.v) : '');
+    return hd + ': ' + money(r.amount);
+  }
   var nm = words(r.name || (r.when === 'signing' ? 'signing' : r.when === 'mark' ? 'the milestone' : 'final completion'), prepOf(r));
   var head = r.credit ? 'Deposit ' + nm : r.type === 'amt' ? money(r.v) + ' ' + nm : pctTxt(r.v) + (r.dep ? ' deposit ' : ' ') + nm;
   if (r.net > 0) head = (r.credit ? 'Deposit' : r.type === 'amt' ? money(r.v) : pctTxt(r.v)) + ' due Net ' + r.net + ' after ' + (s(r.name).replace(/^(at|when|on|upon|after)\s+/i, '') || 'completion');
   if (r.when === 'punch' && !/punch/i.test(head)) head += ' (and the punch list)';
+  if (r.when === 'ins') head = (r.credit ? 'Deposit' : r.type === 'amt' ? money(r.v) : pctTxt(r.v)) + ' when the insurance company pays' + (s(r.name) ? ' (' + s(r.name) + ')' : '');   /* patch ESTPAYFIX */
   if (!withAmt || !(r.amount != null)) return head + (r.credit ? ': ' + money(r.v) : '');
   if (r.credit || r.type === 'amt') return head + ': ' + money(r.amount);
   return head + ': ' + money(r.amount) + (r.less > 0 ? ' (' + money(r.base) + ' less the ' + money(r.less) + ' deposit)' : '');
@@ -300659,7 +300719,7 @@ function isAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.
 function canEdit(){ if (isAdmin()) return true; var r = ''; try { r = W._gcEstTpl && W._gcEstTpl.roleOf ? W._gcEstTpl.roleOf(meUser() || {}) : ''; } catch (e) {} return ['owner', 'admin', 'estimator', 'office', 'pm'].indexOf(r) >= 0; }
 
 /* ── the rows ── */
-var MS = { signing: 'signing', mark: 'mark', final: 'finished', punch: 'punch' };
+var MS = { signing: 'signing', mark: 'mark', final: 'finished', punch: 'punch', ins: 'mark' };   /* patch ESTPAYFIX: as the insurance pays — staff mark it when the check comes */
 function tplRec(key){ try { var T = W._gcEstTpl; return key && T && T.get ? T.get(key) : null; } catch (e) { return null; } }
 /* the template's default: an admin-saved template may carry its own paySched; otherwise the job type's default (owner 12/9) */
 function defaultRows(key, tplKey){
@@ -300694,37 +300754,103 @@ function contractWins(p){
 function draws(rows, total, p){
   var c = K.calc(rows, total), L = c.rows, adj = null;
   if (p && p.id && proj(p.id)) { var co = coNet(p); if (Math.abs(co) > 0.004) { adj = K.adjust(c, invoicedMap(p.id), r2(c.total + co)); L = adj.rows; } }
-  return L.map(function(r){ var d = { id: r.id, amount: r.amount, ms: MS[r.when] || 'mark', label: K.rowText(r, false), row: true, name: r.name, when: r.when, type: r.type, v: r.v, base: r.base, less: r.less, into: r.into, credit: !!r.credit, net: r.net || 0, dep: !!r.dep };
+  return L.map(function(r){ var d = { id: r.id, amount: r.amount, ms: MS[r.when] || 'mark', label: K.rowText(r, false), row: true, name: r.name, when: r.when, type: r.type, v: r.v, base: r.base, less: r.less, into: r.into, credit: !!r.credit, net: r.net || 0, dep: !!r.dep, inv: r.inv || 0, walk: r.walk || '' };   /* patch ESTPAYFIX */
     if (r.type === 'pct') d.pct = r.v; if (r.atPct) d.atPct = r.atPct; if (r.was != null) d.was = r.was; if (adj && adj.moved) d.coMoved = true; return d; });
 }
 function line(d){ return K.rowText(d, d.amount != null); }
+/* patch ESTPAYFIX (owner 12/10): a NEW estimate's first schedule, by its total and the kind of job (until a person changes it):
+   under $10,000: $100 deposit at signing + the balance at completion · a home job of $10,000 or more: 10% deposit / 40% at 50% complete /
+   50% at completion · commercial $10,000 or more: the template's own default · an insurance job (any total): $100 deposit, the insurance
+   payment(s) as the insurance company pays (the total less the deductible), the deductible less the $100 deposit at completion */
+var BIG = 10000;
+function depAmt(){ var d = 0; try { d = P() && P().drawCfg ? num(P().drawCfg().deposit) : 0; } catch (e) {} return d > 0 ? d : 100; }
+/* owner 12/10: commercial / GC — 10% on the first day on site (start / mobilization) · 40% at 50% complete · 40% at substantial completion · 10% Net 30 after completion */
+var COMROWS = [{ id: 'd1', name: 'First day on site', when: 'mark', atPct: 1, type: 'pct', v: 10, site: true }, { id: 'd2', name: '50% complete', when: 'mark', atPct: 50, type: 'pct', v: 40 },
+  { id: 'd3', name: 'substantial completion (before the punch list)', when: 'mark', atPct: 100, type: 'pct', v: 40 }, { id: 'd4', name: 'completion', when: 'final', type: 'pct', v: 10, net: 30 }];
+/* the 🏁 Final walkthrough: a gentle reminder for the PM when the job's payment #2 is collected there (shown only — nobody is contacted) */
+function walkNote(p){ try { var R = p && p.drawPlan && Array.isArray(p.drawPlan.rows) ? K.clean(p.drawPlan.rows) : []; var i = -1; R.forEach(function(r, k){ if (r.walk === 'final' && !(r.inv > 0) && i < 0) i = k; }); if (i < 0) return ''; var T = num(p.contract) || num(p.contractAmt) || num(p.drawPlan.total), c = K.calc(R, T), r = c.rows[i], amt = T > 0 && r ? ' — ' + money(r.amount) : '';
+  var head = r.inv > 0 ? 'Try to collect draw #' + (i + 1) + ' here (due within ' + r.inv + ' days)' + amt : 'Collect the balance here (due at the final walkthrough)' + amt;
+  return '<div data-ps-walk style="margin:8px 0;padding:8px 10px;border:1px solid #fde68a;border-radius:10px;background:#fffbeb;color:#78350f;font-weight:700;font-size:13px">💵 ' + esc(head) + '<span style="display:block;font-weight:500">' + (r.inv > 0 ? 'Getting it at the walkthrough beats waiting the ' + r.inv + ' days. ' : '') + 'Nothing is sent to the customer from here.</span></div>'; } catch (e) { warn(e); return ''; } }
+/* owner 12/10: a home of $10,000+ — from the moment the 40% (50% complete) draw's invoice exists until it is paid, the job's PM sees
+   "Mid-job walkthrough: ask for draw #2 — $X (due within 15 days)" on the job page (the PM only; nothing is sent to the customer) */
+function midNote(p){ try { if (!p || !p.drawPlan || !Array.isArray(p.drawPlan.rows)) return ''; var R = K.clean(p.drawPlan.rows), i = -1; R.forEach(function(r, k){ if (r.walk === 'mid' && r.inv > 0 && i < 0) i = k; }); if (i < 0) return '';
+  var me = meUser(), nm = low(me && me.name), pmN = low(p.pm || p.projectManager); if (!nm || !pmN || nm !== pmN) return '';
+  var id = R[i].id, L = arr(C().invoices).filter(function(x){ return x && s(x.pid) === s(p.id) && arr(x.drawIds).indexOf(id) >= 0 && !/^(void|cancel|delet)/i.test(s(x.status)); }); if (!L.length) return '';
+  if (L.some(function(iv){ return (/paid/i.test(s(iv.status)) && !/unpaid|partial/i.test(s(iv.status))) || s(iv.paidAt) || s(iv.paidDate); })) return '';   /* paid (on any of its invoices) → gone */
+  var T = num(p.contract) || num(p.contractAmt) || num(p.drawPlan.total), amt = T > 0 ? K.calc(R, T).rows[i].amount : num(L[0].amt);
+  return '<div data-ps-mid role="note" style="margin:8px 0;padding:10px 12px;border:1px solid #fde68a;border-radius:12px;background:#fffbeb;color:#78350f;font-weight:700;font-size:14px">💵 Mid-job walkthrough: ask for draw #' + (i + 1) + ' — ' + money(amt) + ' (due within ' + R[i].inv + ' days)<span style="display:block;font-weight:500;font-size:12.5px">For you only — nothing is sent to the customer from here.</span></div>'; } catch (e) { warn(e); return ''; } }
+function midPlace(pid){ try { var d = D.getElementById('_gcJobDash'); if (!d) return; arr([].slice.call(d.querySelectorAll('[data-ps-mid]'))).forEach(function(x){ x.remove(); }); var p = arr(C().projects).filter(function(x){ return x && s(x.id) === s(pid); })[0], h = midNote(p); if (!h) return;
+  var at = d.querySelector('.gc-fs-jm') || d.querySelector('.gcfp-grid'); if (at && at.parentNode) at.insertAdjacentHTML('beforebegin', h); else d.insertAdjacentHTML('beforeend', h); } catch (e) { warn(e); } }
+(function(){ var f = W._gcJobDashboard; if (typeof f !== 'function' || f.__gcPM2) return; var w = function(jobId){ var r = f.apply(this, arguments), id = s(jobId && jobId.id ? jobId.id : jobId); midPlace(id); later(function(){ midPlace(id); }, 700); return r; };
+  try { Object.keys(f).forEach(function(k){ if (!(k in w)) w[k] = f[k]; }); } catch (e) {} w.__gcPM2 = true; W._gcJobDashboard = w; })();   /* one draw after the page settles; no repeating timer */
+function startRows(key, tplKey, ctx){
+  ctx = ctx || {}; var fam = K.familyOf(key); if (!fam) return null;
+  var T = num(ctx.total), dep = depAmt();
+  if (ctx.kind === 'ins') { var D0 = num(ctx.ded), ok = D0 >= dep;
+    return K.clean([{ id: 'd1', name: 'Deposit', when: 'signing', type: 'amt', v: dep, lab: true }, { id: 'd2', name: 'Insurance payment(s)', when: 'ins', type: 'rest', v: 0, lab: true },
+      { id: 'd3', name: ok ? 'Deductible (less ' + money(dep) + ' deposit)' : 'Deductible (enter amount)', when: 'final', type: 'amt', v: ok ? r2(D0 - dep) : 0, lab: true, ded: true, need: !ok }]); }
+  if (ctx.kind === 'com' || fam === 'com') return K.clean(COMROWS);   /* owner 12/10: commercial / GC at any total — 10 / 40 / 40 / 10, the $10,000 rule does not apply */
+  if (T >= BIG) {   /* owner 12/10: a home's second payment is due Net 15 — we ask for it at the walkthrough */
+    return K.clean([{ id: 'd1', name: 'signing', when: 'signing', type: 'pct', v: 10, dep: true }, { id: 'd2', name: '50% complete', when: 'mark', atPct: 50, type: 'pct', v: 40, inv: 15, walk: 'mid' }, { id: 'd3', name: 'completion', when: 'final', type: 'pct', v: 50 }]); }
+  return K.clean([{ id: 'd1', name: 'Deposit', when: 'signing', type: 'amt', v: dep, lab: true }, { id: 'd2', name: 'Balance', when: 'final', type: 'rest', v: 0, lab: true, walk: 'final' }]);   /* owner 12/10: due at the final walkthrough, on completion */
+}
+/* $10,000 or more (not an insurance job): a deposit of at least $100 AND a progress payment before completion — never $100 + the rest at the end */
+function bigWhy(rows, total, kind){
+  if (kind === 'ins' || kind === 'com' || !(num(total) >= BIG)) return '';
+  var c = K.calc(rows, total), dep = c.rows.some(function(r){ return r.when === 'signing' && (r.credit ? r.base : r.amount) >= 99.995; }), mid = c.rows.some(function(r){ return !r.credit && (r.when === 'mark' || r.when === 'ins') && r.amount > 0.004; });
+  return dep && mid ? '' : 'A job of ' + money(BIG) + ' or more needs a deposit (at least $100) and at least one progress payment before completion — not $100 with the rest at the end. ↺ Template default sets 10 / 40 / 50. 💾 Save works; 📤 Send waits until it is fixed.';
+}
+function dedWhy(rows){ return K.clean(rows).some(function(r){ return r.ded && r.need; }) ? 'Deductible: none on file (or less than the deposit) — type the homeowner\'s deductible balance in its row. 📤 Send waits until it is filled.' : ''; }
+function sendWhy(rows, total, kind){ return bigWhy(rows, total, kind) || dedWhy(rows); }
+function warnHtml(name, plan){ if (name !== 'quick' && name !== 'builder') return ''; var w = sendWhy(plan && plan.rows, plan && plan.total, plan && plan.kind); return w ? '<div class="pswarn" data-ps-warn role="alert">⚠ ' + esc(w) + '</div>' : ''; }
 function short(d){ return K.rowText(d, false); }
 
 /* ── the editor (builder panel, quick form, job card) ── */
 var HOSTS = {};
 function host(name, h){ if (h) HOSTS[name] = h; return HOSTS[name] || (/^job:/.test(name) ? jobHost(name.slice(4)) : null); }
 function css(){
-  if (D.getElementById('gcps-css')) return;
-  var x = D.createElement('style'); x.id = 'gcps-css';
+  if (D.getElementById('gcps-pay-css')) return;   /* patch ESTPAYFIX: its own id (two other modules used gcps-css) */
+  var x = D.createElement('style'); x.id = 'gcps-pay-css';
   x.textContent = '.gcps{box-sizing:border-box;max-width:100%;margin:8px 0;padding:8px 10px;border:1px solid #e5e7eb;border-radius:10px;background:#fafaf9;color:#111827;font:13px Inter,-apple-system,Arial,sans-serif}' +
     '.gcps *{box-sizing:border-box}.gcps .gh{font-weight:800;font-size:13.5px;margin:0 0 4px}.gcps .gm{font-size:11.5px;color:#57534e}' +
     '.gcps .psr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;padding:7px 0;border-top:1px solid #e7e5e4}' +
     '.gcps .psr .psf{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}.gcps .psr .psf>*{min-width:0}' +
     '.gcps input[type=text],.gcps input[inputmode],.gcps select{height:40px!important;min-height:40px!important;margin:0!important;border:1px solid #d1d5db!important;border-radius:8px!important;padding:6px 8px!important;font:14px/1.2 Inter,Arial,sans-serif!important;color:#111827!important;background:#fff!important;max-width:100%!important;box-shadow:none!important}' +
-    '.gcps input[data-ps-f=name]{flex:1 1 100%!important;width:100%!important}.gcps input[data-ps-f=v]{width:84px!important;flex:0 0 84px!important}.gcps select[data-ps-f=type]{width:62px!important;flex:0 0 62px!important}.gcps select[data-ps-f=when]{flex:1 1 150px!important;width:auto!important;min-width:0!important}' +
+    '.gcps input[data-ps-f=name]{flex:1 1 100%!important;width:100%!important}.gcps input[data-ps-f=v]{width:84px!important;flex:0 0 84px!important}.gcps select[data-ps-f=type]{width:76px!important;flex:0 0 76px!important}.gcps select[data-ps-f=when]{flex:1 1 100%!important;width:100%!important;min-width:0!important}' +
     '.gcps input[type=checkbox]{-webkit-appearance:checkbox!important;appearance:auto!important;width:18px!important;height:18px!important;min-height:0!important;padding:0!important;margin:0!important;flex:0 0 18px!important;accent-color:#b45309}' +
     '.gcps .psamt{font-weight:800;white-space:nowrap;text-align:right}.gcps .psck{display:flex!important;gap:6px;align-items:center;font-size:12px;color:#44403c;margin:0!important;font-weight:500!important;flex:1 1 100%}.gcps .psck input{width:18px!important;min-height:18px!important;flex:0 0 18px}' +
     '.gcps .bt{min-height:44px;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:#111827;font:700 12.5px Inter,Arial,sans-serif;padding:4px 10px;cursor:pointer}.gcps .psx{min-width:44px}' +
-    '.gcps .psacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.gcps .pssum{margin-top:6px;padding:6px 8px;border-radius:8px;font-weight:700;font-size:12.5px}.gcps .pssum.ok{background:#f0fdf4;color:#166534;border:1px solid #bbf7d0}.gcps .pssum.bad{background:#fef2f2;color:#991b1b;border:1px solid #fecaca}' +
+    '.gcps .psacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.gcps .pssum{margin-top:6px;padding:6px 8px;border-radius:8px;font-weight:700;font-size:12.5px}.gcps .pssum.ok{background:#f0fdf4;color:#166534;border:1px solid #bbf7d0}.gcps .pssum.bad{background:#fffbeb;color:#92400e;border:1px solid #fde68a}.gcps .pssum.nt{display:none}.gcps .psfix{display:flex;flex-direction:column;gap:6px;margin-top:6px}.gcps .psfixh{font-size:12px;font-weight:700;color:#92400e}.gcps .psfix button{min-height:44px!important;width:100%!important;text-align:left!important;padding:8px 12px!important;border:1px solid #f59e0b!important;border-radius:10px!important;background:#fff!important;color:#78350f!important;font-weight:700!important;font-size:13.5px!important;cursor:pointer;touch-action:manipulation}' +
+    '.gcps .pswarn{margin-top:6px;padding:6px 8px;border-radius:8px;font-weight:700;font-size:12.5px;background:#fffbeb;color:#92400e;border:1px solid #fde68a}.gcps .psneed{border-color:#d97706!important;background:#fffbeb!important}.gcps .psrest{flex:1 1 auto;font-weight:700}' +
     '.gcps .pstx{margin-top:6px;font-size:12px;color:#44403c;overflow-wrap:anywhere}.gcps .lock{font-size:12px;color:#57534e}';
   (D.head || D.documentElement).appendChild(x);
 }
 function opt(v, t, cur){ return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(t) + '</option>'; }
-function sumHtml(c){ return c.ok ? (c.total > 0 ? '✓ Adds up to 100% of ' + money(c.total) : '✓ Adds up to 100%') : '⚠ ' + c.why; }
+function sumHtml(c){ return c.ok ? (c.total > 0 ? '✓ Adds up to ' + money(c.total) : '') : c.why; }   /* patch ESTPAYFIX: dollars, no 100% rule */
+function sumCls(c){ return 'pssum ' + (c.ok ? (c.total > 0 ? 'ok' : 'nt') : 'bad'); }
+function pTxt(v){ return (+r2(v).toFixed(2)) + '%'; }
+/* the one-tap fixes for a schedule that does not come to the contract total — each only if it really fixes it */
+function fixes(rows, T){
+  var R = K.clean(rows), out = [], c0 = K.calc(R, T); T = c0.total; if (c0.ok || !(T > 0) || !R.length || !c0.diff) return out;
+  var ti = -1, li = -1; R.forEach(function(r, i){ if (!r.credit) { li = i; if (r.type !== 'rest') ti = i; } });
+  if (ti >= 0) {
+    var A = K.clean(R), x = A[ti];
+    if (x.type === 'pct') { x.v = Math.round((x.v + c0.diff / T * 100) * 100) / 100; if (!K.calc(A, T).ok) { A = K.clean(R); x = A[ti]; x.type = 'amt'; x.v = r2(c0.rows[ti].amount + c0.diff); delete x.dep; } }
+    else x.v = r2(x.v + c0.diff);
+    if (x.v > 0 && K.calc(A, T).ok) out.push({ k: 'last', rows: A, label: 'Put the difference on the last payment → ' + (x.type === 'pct' ? pTxt(x.v) + ' (' + money(K.calc(A, T).rows[ti].amount) + ')' : money(x.v)) });
+  }
+  if (li >= 0 && !c0.rests) { var B = K.clean(R); B[li].type = 'rest'; B[li].v = 0; delete B[li].dep; B[li].lab = true; if (B[li].when === 'final' || !B[li].name) B[li].name = 'Balance'; var cB = K.calc(B, T); if (cB.ok && cB.rows[li].amount > 0) out.push({ k: 'rest', rows: B, label: 'Make the last one “the rest” → ' + money(cB.rows[li].amount) }); }
+  if (R.length > 1 && R.every(function(r){ return r.type === 'pct' && !r.credit; })) {
+    var n = R.length, each = Math.floor(10000 / n) / 100, lastV = r2(100 - each * (n - 1)), E = K.clean(R); E.forEach(function(r, i){ r.v = i === n - 1 ? lastV : each; });
+    if (K.calc(E, T).ok) out.push({ k: 'even', rows: E, label: 'Spread evenly → ' + pTxt(each) + (lastV !== each ? ' each, the last ' + pTxt(lastV) : ' each') });
+  }
+  return out;
+}
+function fixHtml(p){ var f = []; try { f = fixes(p && p.rows, p && p.total); } catch (e) { warn(e); } return f.length ? '<div class="psfix" data-ps-fix><div class="psfixh">Make it add up (one tap):</div>' + f.map(function(x){ return '<button type="button" data-ps-a="fix" data-fix="' + x.k + '">' + esc(x.label) + '</button>'; }).join('') + '</div>' : ''; }
 /* plan: { key, rows, total, label } · locked: { id: true } (rows already invoiced on a job) */
 function editorHtml(name, plan, locked){
   css(); locked = locked || {};
-  var rows = K.clean(plan && plan.rows), c = K.calc(rows, plan && plan.total), def = defaultRows(plan && plan.key, plan && plan.tplKey);
+  var rows = K.clean(plan && plan.rows), c = K.calc(rows, plan && plan.total), def = plan && plan.start ? K.clean(plan.start) : defaultRows(plan && plan.key, plan && plan.tplKey);   /* patch ESTPAYFIX */
   var h = '<div class="gcps" data-ps-host="' + esc(name) + '" data-ps-key="' + esc(plan && plan.key) + '"><div class="gh">💵 Payment schedule</div>' +
     '<div class="gm">' + (def && K.same(rows, def) ? 'The template’s default — change it for this proposal if you agreed something else.' : 'Changed for this proposal.') + ' Amounts come from the contract total.</div>';
   c.rows.forEach(function(r, i){
@@ -300732,29 +300858,30 @@ function editorHtml(name, plan, locked){
     h += '<div class="psr" data-ps-row="' + i + '"><div class="psf">' + (lk ? '<span class="lock">🔒 ' + esc(K.rowText(r, false)) + ' — invoiced, not changed here</span>' :
       '<input type="text" data-ps-f="name" data-i="' + i + '" aria-label="Milestone ' + (i + 1) + '" placeholder="milestone, e.g. drywall hung" value="' + esc(r.name) + '">' +
       '<select data-ps-f="when" data-i="' + i + '" aria-label="When payment ' + (i + 1) + ' is due">' + Object.keys(K.WHEN).map(function(k){ return opt(k, K.WHEN[k], r.when); }).join('') + '</select>' +
-      '<input data-ps-f="v" data-i="' + i + '" inputmode="decimal" aria-label="Amount of payment ' + (i + 1) + '" value="' + esc(r.v) + '">' +
-      '<select data-ps-f="type" data-i="' + i + '" aria-label="Percent or dollars">' + opt('pct', '%', r.type) + opt('amt', '$', r.type) + '</select>' +
+      (r.type === 'rest' ? '<span class="gm psrest" data-ps-rest="' + i + '">the rest of the contract</span>' : '<input data-ps-f="v" data-i="' + i + '" inputmode="decimal" aria-label="Amount of payment ' + (i + 1) + '"' + (r.need ? ' class="psneed" placeholder="enter amount"' : '') + ' value="' + esc(r.need ? '' : r.v) + '">') +   /* patch ESTPAYFIX */
+      '<select data-ps-f="type" data-i="' + i + '" aria-label="Percent or dollars">' + opt('pct', '%', r.type) + opt('amt', '$', r.type) + opt('rest', 'Rest', r.type) + '</select>' +
       (r.type === 'amt' && r.when === 'signing' ? '<label class="psck"><input type="checkbox" data-ps-f="credit" data-i="' + i + '"' + (r.credit ? ' checked' : '') + '> deposit — credited toward the next % payment</label>' : '') +
       (r.net ? '<span class="gm">due Net ' + r.net + ' after it</span>' : '')) +
       '</div><div style="display:flex;gap:6px;align-items:center"><span class="psamt" data-ps-amt="' + i + '">' + (c.total > 0 ? money(r.amount) : '') + '</span>' + (lk ? '' : '<button type="button" class="bt psx" data-ps-a="del" data-i="' + i + '" aria-label="Remove payment ' + (i + 1) + '">✕</button>') + '</div></div>';
   });
   h += '<div class="psacts"><button type="button" class="bt" data-ps-a="add">＋ Add payment</button>' + (def ? '<button type="button" class="bt" data-ps-a="reset">↺ Template default</button>' : '') + '</div>' +
-    '<div class="pssum ' + (c.ok ? 'ok' : 'bad') + '" data-ps-sum role="status">' + esc(sumHtml(c)) + '</div>' +
-    '<div class="pstx" data-ps-text>Prints: ' + esc(K.text(c)) + '</div></div>';
+    '<div class="' + sumCls(c) + '" data-ps-sum role="status">' + esc(sumHtml(c)) + '</div>' + fixHtml({ rows: rows, total: plan && plan.total }) +   /* patch ESTPAYFIX */
+    warnHtml(name, { rows: rows, total: plan && plan.total, kind: plan && plan.kind }) + '<div class="pstx" data-ps-text>Prints: ' + esc(K.text(c)) + '</div></div>';
   return h;
 }
 function hostEl(t){ return t && t.closest ? t.closest('[data-ps-host]') : null; }
 function refresh(el, H){
   var p = H.plan(), c = K.calc(p.rows, p.total);
   c.rows.forEach(function(r, i){ var a = el.querySelector('[data-ps-amt="' + i + '"]'); if (a) a.textContent = c.total > 0 ? money(r.amount) : ''; });
-  var sm = el.querySelector('[data-ps-sum]'); if (sm) { sm.className = 'pssum ' + (c.ok ? 'ok' : 'bad'); sm.textContent = sumHtml(c); }
+  var sm = el.querySelector('[data-ps-sum]'); if (sm) { sm.className = sumCls(c); sm.textContent = sumHtml(c); var fo = el.querySelector('[data-ps-fix]'); if (fo) fo.remove(); var fh = fixHtml(p); if (fh) sm.insertAdjacentHTML('afterend', fh); }   /* patch ESTPAYFIX: the fixes follow the numbers */
   var tx = el.querySelector('[data-ps-text]'); if (tx) tx.textContent = 'Prints: ' + K.text(c);
+  try { var wh = warnHtml(s(el.getAttribute('data-ps-host')), p), we = el.querySelector('[data-ps-warn]'); if (we) we.remove(); if (wh && tx) tx.insertAdjacentHTML('beforebegin', wh); } catch (e) {}   /* patch ESTPAYFIX */
 }
 function editRow(H, i, f, v){
   var rows = K.clean(H.plan().rows), r = rows[i]; if (!r) return rows;
   if (f === 'name') r.name = s(v).slice(0, 120);
-  else if (f === 'v') r.v = r2(Math.max(0, num(v)));
-  else if (f === 'type') { r.type = v === 'amt' ? 'amt' : 'pct'; if (r.type === 'pct') delete r.credit; }
+  else if (f === 'v') { r.v = r2(Math.max(0, num(v))); if (r.need && r.v > 0) { delete r.need; if (/enter amount/i.test(r.name)) r.name = 'Deductible (less ' + money(depAmt()) + ' deposit)'; } }   /* patch ESTPAYFIX: the deductible typed */
+  else if (f === 'type') { r.type = v === 'amt' ? 'amt' : v === 'rest' ? 'rest' : 'pct'; if (r.type !== 'amt') delete r.credit; }   /* patch ESTPAYFIX: + the rest */
   else if (f === 'when') { r.when = K.WHEN[v] ? v : 'mark'; if (r.when !== 'signing') delete r.credit; }
   else if (f === 'credit') { if (v) r.credit = true; else delete r.credit; }
   return rows;
@@ -300764,6 +300891,7 @@ D.addEventListener('input', function(ev){
   var f = t.getAttribute('data-ps-f'); if (f !== 'name' && f !== 'v') return;
   var H = host(el.getAttribute('data-ps-host')); if (!H) return;
   H.set(editRow(H, +t.getAttribute('data-i'), f, t.value), true); refresh(el, H);
+  if (f === 'v' && t.classList.contains('psneed') && num(t.value) > 0) { try { var ri = +t.getAttribute('data-i'), rr = K.clean(H.plan().rows)[ri], nm = el.querySelector('[data-ps-f="name"][data-i="' + ri + '"]'); t.classList.remove('psneed'); t.removeAttribute('placeholder'); if (nm && rr) nm.value = rr.name; } catch (x) {} }   /* patch ESTPAYFIX */
 }, true);
 D.addEventListener('change', function(ev){
   var t = ev.target, el = hostEl(t); if (!el || !t.hasAttribute('data-ps-f')) return;
@@ -300780,14 +300908,15 @@ D.addEventListener('click', function(ev){
   var a = b.getAttribute('data-ps-a'), p = H.plan(), rows = K.clean(p.rows);
   if (a === 'add') { var lastFinal = rows.length && /final|punch/.test(rows[rows.length - 1].when) ? rows.length - 1 : rows.length; rows.splice(lastFinal, 0, { id: '', name: '', when: 'mark', type: 'pct', v: 0 }); rows = K.clean(rows); }
   else if (a === 'del') rows.splice(+b.getAttribute('data-i'), 1);
-  else if (a === 'reset') rows = defaultRows(p.key, p.tplKey) || rows;
+  else if (a === 'fix') { var fx = fixes(p.rows, p.total).filter(function(x){ return x.k === b.getAttribute('data-fix'); })[0]; if (!fx) { H.repaint(); return; } rows = fx.rows; }   /* patch ESTPAYFIX: a one-tap fix */
+  else if (a === 'reset') { if (typeof H.reset === 'function') { H.reset(); H.repaint(); return; } rows = (p.start ? K.clean(p.start) : defaultRows(p.key, p.tplKey)) || rows; }   /* patch ESTPAYFIX: the default for this total and job */
   else return;
   H.set(rows, false); H.repaint();
 }, true);
 
 /* the builder's host (📋 Terms on this proposal) */
 host('builder', {
-  plan: function(){ var X = P(), e = X.builderEst(), st = X.state(e); return { key: st.plan.key, rows: st.plan.rows, total: st.plan.total, tplKey: st.key }; },
+  plan: function(){ var X = P(), e = X.builderEst(), st = X.state(e); return { key: st.plan.key, rows: st.plan.rows, total: st.plan.total, tplKey: st.key, start: st.plan.start, kind: st.plan.kindP }; },
   set: function(rows){ var X = P(), st = X.slotState(); if (!st) return; var k = X.state(X.builderEst()).plan.key; st.draw = { key: k, rows: K.clean(rows), _fe: true, by: 'person', at: nowIso() }; },
   repaint: function(){ var b = D.getElementById('ej-pt'); if (b) b.__h = ''; try { P().paint(); } catch (e) { warn(e); } }
 });
@@ -300796,7 +300925,7 @@ function builderBlock(){
   try {
     var X = P(); if (!X || !X.slotState || !X.slotState()) return false;
     var pl = X.state(X.builderEst()).plan; if (!pl.rows) return false;
-    var c = K.calc(pl.rows, pl.total); if (c.ok) return false;
+    var c = K.calc(pl.rows, pl.total); if (c.ok || true) return false;   /* patch ESTPAYFIX (owner 12/10): Save always works — the schedule's own line says what is off and offers the fixes */
     var b = D.getElementById('ej-pt'); if (b) { b.__h = ''; X.paint(); var sm = b.querySelector('[data-ps-sum]'); if (sm) { sm.textContent = '⚠ Not saved — ' + c.why; try { sm.scrollIntoView({ block: 'center' }); } catch (e) {} } }
     try { if (typeof W.toast === 'function') W.toast('⚠ Not saved — the payment schedule must add up to 100% of the contract.', '#b42318'); } catch (e) {}
     return true;
@@ -300941,9 +301070,17 @@ function forecast(p){
 var SQ = 0;
 (function(){ var prev = W.__gcCrmBox; W.__gcCrmBox = function(o){ var r = typeof prev === 'function' ? prev(o) : o; try { wrapTiles(); if (!SQ) SQ = later(function(){ SQ = 0; try { scanDeposits(); } catch (x) { warn(x); } paintJob(); }, 900); } catch (e) {} return r; }; })();
 later(wrapTiles, 1500);
-W._gcPayTerms = Object.assign({}, K, { core: K, draws: draws, line: line, short: short, defaultRows: defaultRows, contractWins: contractWins, coNet: coNet, invoicedMap: invoicedMap,
+/* patch ESTPAYFIX: "Final payment due on completion" — the last payment (not a credited deposit) is due on completion: its Net days
+   go while it is on (amounts unchanged); off → the template's Net days for that row come back (the same row id and "when") */
+function finalOnDone(rows, on, key, tplKey){
+  var R = K.clean(rows), L = -1; R.forEach(function(r, i){ if (!r.credit) L = i; }); if (L < 0) return R;
+  if (on) { delete R[L].net; return R; }
+  if (!R[L].net) { var d = defaultRows(key, tplKey) || [], m = d.filter(function(x){ return x.id === R[L].id && x.when === R[L].when && num(x.net) > 0; })[0]; if (m) R[L].net = m.net; }
+  return R;
+}
+W._gcPayTerms = Object.assign({}, K, { core: K, finalOnDone: finalOnDone, draws: draws, line: line, short: short, defaultRows: defaultRows, contractWins: contractWins, coNet: coNet, invoicedMap: invoicedMap,
   editorHtml: editorHtml, host: host, builderBlock: builderBlock, markReached: markReached, saveJobRows: saveJobRows, jobEdit: JOBEDIT, scanDeposits: scanDeposits, paintJob: paintJob, cardHtml: cardHtml,
-  nextOf: nextOf, forecast: forecast, won: won, canEdit: canEdit, open: function(pid){ JOB.pid = s(pid); JOB.sig = ''; paintJob(); } });
+  nextOf: nextOf, forecast: forecast, won: won, canEdit: canEdit, startRows: startRows, walkNote: walkNote, midNote: midNote, COMROWS: COMROWS, bigWhy: bigWhy, dedWhy: dedWhy, sendWhy: sendWhy, BIG: BIG, open: function(pid){ JOB.pid = s(pid); JOB.sig = ''; paintJob(); } });
 try { console.log('[GC] 💵 Payment schedule on every proposal → job milestones, invoices, portal, cash forecast (patch PAYTERMS) — _gcPayTerms'); } catch (e) {}
 })();
 </script>
@@ -307832,12 +307969,12 @@ function where(email){
   return 'ask the office to add it (⚙ Admin → 👤 Employees)';
 }
 function css(){
-  if (D.getElementById('gcps-css')) return;
-  var st = D.createElement('style'); st.id = 'gcps-css';
-  st.textContent = '.gcps{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0;max-width:100%}'
-    + '.gcps input{width:150px;max-width:100%;padding:7px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:16px;color:#1f2937;background:#fff}'
-    + '.gcps button{border:0;border-radius:8px;padding:8px 14px;font-weight:800;font-size:14px;cursor:pointer;background:#16a34a;color:#fff;touch-action:manipulation}'
-    + '.gcps [data-gcps-msg]{font-size:12px;color:#15803d}.gcps [data-gcps-msg].bad{color:#b91c1c}';
+  if (D.getElementById('gcps-phone-css')) return;   /* patch ESTPAYFIX: its own id, its rules scoped to its own field */
+  var st = D.createElement('style'); st.id = 'gcps-phone-css';
+  st.textContent = '.gcps[data-gcps]{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0;max-width:100%}'
+    + '.gcps[data-gcps] input{width:150px;max-width:100%;padding:7px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:16px;color:#1f2937;background:#fff}'
+    + '.gcps[data-gcps] button{border:0;border-radius:8px;padding:8px 14px;font-weight:800;font-size:14px;cursor:pointer;background:#16a34a;color:#fff;touch-action:manipulation}'
+    + '.gcps[data-gcps] [data-gcps-msg]{font-size:12px;color:#15803d}.gcps[data-gcps] [data-gcps-msg].bad{color:#b91c1c}';
   (D.head || D.documentElement).appendChild(st);
 }
 /* the one-tap field — only for the signed-in person's own number */

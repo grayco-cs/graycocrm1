@@ -527,11 +527,25 @@ function drawsOf(key, total, p, rowsIn){
   if (ov) out.forEach(function(d){ if (ov[d.id] != null && s(ov[d.id]) !== '') { d.amount = r2(ov[d.id]); d.person = true; d.pending = false; } });   /* a PM's amount on this job stays */
   return out;
 }
+/* patch ESTPAYFIX: a new estimate (never saved, or first seen unsaved in this session — an autosave must not turn it into an old one) */
+var NEWEST = {}; function isNewEstPT(e){ var id = s(e && e.id), un = !(s(e && e.firstSavedAt) || s(e && e.savedAt)); if (un && id) NEWEST[id] = 1; return un || !!(id && NEWEST[id]); }
+/* patch ESTPAYFIX: the CRM's own insurance-job check (FIELDMORE's kind 'ins' / _gcIsInsuranceJob), and the deductible on file (never guessed) */
+function insKindPT(e, p, st){ if (st && st.kind === 'insurance') return true; try { if (p && W._gcFieldMore && W._gcFieldMore.kind && W._gcFieldMore.kind(p) === 'ins') return true; } catch (x) {} try { if (p && typeof W._gcIsInsuranceJob === 'function' && W._gcIsInsuranceJob(p)) return true; } catch (x) {} return false; }
+function dedOfPT(e, p){ var d = num(e && e.deductible) || num(p && p.deductible) || num(p && p.claim && p.claim.deductible); if (!d && p) { try { var A = W._gcClaims, c = A && A.forProject ? A.forProject(p.id) : null; d = num(c && (c.deductible || (c.claim && c.claim.deductible))); } catch (x) {} } return d > 0 ? d : 0; }
 function planOf(e, st){
   var dp = e && e.drawPlan && typeof e.drawPlan === 'object' ? e.drawPlan : null, p = st.job, total = num(e && e.totalCharge) || lineItems(e).reduce(function(a, x){ return a + x.charge; }, 0);
   var key = dp && dp._fe && PLANS[dp.key] ? dp.key : planAuto(st.kind, st.cust, total, st.key);
-  var rows = null, own = false; try { if (W._gcPayTerms && W._gcPayTerms.familyOf(key)) { own = !!(dp && dp._fe && dp.key === key && Array.isArray(dp.rows) && dp.rows.length); rows = own ? W._gcPayTerms.clean(dp.rows) : W._gcPayTerms.defaultRows(key, st.key); } } catch (x) {}   /* patch PAYTERMS: the template's default, or the PM's own rows */
-  return { key: key, label: own ? 'Custom — ' + PLANS[key] : PLANS[key], person: !!(dp && dp._fe && PLANS[dp.key]), total: r2(total), draws: drawsOf(key, total, p, rows), rows: rows };
+  var rows = null, own = false, start = null, auto = false, kP = '';
+  try { if (W._gcPayTerms && W._gcPayTerms.familyOf(key)) {
+    own = !!(dp && dp._fe && dp.key === key && Array.isArray(dp.rows) && dp.rows.length);
+    kP = insKindPT(e, p, st) ? 'ins' : W._gcPayTerms.familyOf(key) === 'com' ? 'com' : 'res';   /* patch ESTPAYFIX: an insurance job counts as residential, with its own schedule */
+    start = W._gcPayTerms.startRows ? W._gcPayTerms.startRows(key, st.key, { total: total, kind: kP, ded: dedOfPT(e, p) }) : null;
+    var kept = !own && dp && dp.key === key && Array.isArray(dp.rows) && dp.rows.length && dp.auto !== true;   /* a saved estimate keeps its schedule */
+    if (own || kept) rows = W._gcPayTerms.clean(dp.rows);
+    else if (start && ((dp && dp.auto === true) || isNewEstPT(e))) { rows = start; auto = true; }   /* new / never changed: follows the total */
+    else rows = W._gcPayTerms.defaultRows(key, st.key); } } catch (x) {}
+  try { if (rows && W._gcPayTerms && W._gcPayTerms.finalOnDone) rows = W._gcPayTerms.finalOnDone(rows, kP !== 'com' && !!(st.pay && st.pay.final === 'completion'), key, st.key); } catch (x) {}   /* patch ESTPAYFIX: final payment due on completion */   /* patch PAYTERMS: the template's default, or the PM's own rows */
+  return { key: key, label: own ? 'Custom — ' + PLANS[key] : PLANS[key], person: !!(dp && dp._fe && PLANS[dp.key]), total: r2(total), draws: drawsOf(key, total, p, rows), rows: rows, start: start, auto: auto, kindP: kP };
 }
 function drawLine(d){
   if (d.row && W._gcPayTerms) return W._gcPayTerms.line(d) + '.';   /* patch PAYTERMS */
@@ -586,6 +600,7 @@ function makeDrawInvoice(p, pct, why){
     client: p.client || '', customer: p.client || '', po: p.autoPO || p.po || '', autoPO: p.autoPO || p.po || '', project: p.name || '',
     desc: 'Draw ready — job at ' + Math.round(pct) + '%: ' + money(amt) + ' (' + parts.join(' + ') + ')', amt: amt, date: today,
     due: (function(){ var ds = drawsOf(p.drawPlan.key, baseOf(p), p), last = ds[ds.length - 1], fin = p.payTermsFinal === 'completion' && last && due.some(function(d){ return d.id === last.id; });   /* patch PROPFIX: final payment due on completion */
+      var ir = due.filter(function(d){ return d.row && d.inv > 0; })[0]; if (ir) return plus(today, ir.inv);   /* patch ESTPAYFIX: a home's payment #2 — Net 15 from its milestone invoice */
       var nr = due.filter(function(d){ return d.row && d.net > 0; })[0]; if (nr) return plus(s(p.completionDate || p.completedAt || p.completedDate || today).slice(0, 10), nr.net);   /* patch PAYTERMS: commercial's final 10% — Net 30 after completion */
       if (fin) return ret ? s(p._punchClearedAt || today).slice(0, 10) : today;
       return ret ? plus(s(p._punchClearedAt || today).slice(0, 10), 30) : plus(today, n); })(), payTerms: ret ? 'net30' : s(p.payTerms), termsStamp: 'draw-plan', status: 'draft', createdBy: 'draw-plan', why: why || 'pct' };
@@ -850,7 +865,7 @@ function onSave(est){
     else { var P = payOf(Object.assign({}, est, { payTerms: null }), tplKey(est)); est.payTerms = { key: P.key, days: P.days, label: P.label, _fe: false, by: 'default' }; }
     if (st.phone) est.clientPhone = st.phone;
     if (st.draw && st.draw._fe) est.drawPlan = Object.assign({}, st.draw);
-    else { var plD = state(est).plan; est.drawPlan = { key: plD.key, _fe: false, by: 'default' }; if (plD.rows) est.drawPlan.rows = JSON.parse(JSON.stringify(plD.rows)); }   /* patch PAYTERMS: the template's rows travel with the estimate */
+    else { var plD = state(est).plan; est.drawPlan = { key: plD.key, _fe: false, by: 'default', auto: !!plD.auto };   /* patch ESTPAYFIX */ if (plD.rows) est.drawPlan.rows = JSON.parse(JSON.stringify(plD.rows)); }   /* patch PAYTERMS: the template's rows travel with the estimate */
     st.estId = s(est.id);
   } catch (x) { warn(x); }
 }

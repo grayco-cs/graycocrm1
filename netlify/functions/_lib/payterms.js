@@ -18,7 +18,7 @@ function r2(v){ return Math.round((+v || 0) * 100) / 100; }
 function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x != null; }) : []; }
 function money(n){ n = r2(n); return (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: n === Math.round(n) ? 0 : 2, maximumFractionDigits: 2 }); }
 function pctTxt(v){ return (+r2(v).toFixed(2)) + '%'; }
-var WHEN = { signing: 'At signing', mark: 'Milestone (staff mark it)', final: 'Completion', punch: 'Completion + punch list' };
+var WHEN = { signing: 'At signing', mark: 'Milestone (staff mark it)', final: 'Completion', punch: 'Completion + punch list', ins: 'When insurance pays' };   /* patch ESTPAYFIX: + as the insurance company pays */
 /* the two defaults (owner 12/9) — ids d1… are the draw ids the CRM's invoices carry (the same as the old plans', so old jobs keep theirs) */
 var DEF = {
   res: [{ id: 'd1', name: 'signing', when: 'signing', type: 'amt', v: 100, credit: true },
@@ -42,19 +42,26 @@ function clean(rows){
   var seen = {}, n = 0;
   return arr(rows).filter(function(r){ return r && typeof r === 'object'; }).map(function(r){
     var id = s(r.id) || ''; while (!id || seen[id]) { n++; id = 'd' + n; } seen[id] = 1;
-    var when = WHEN[s(r.when)] ? s(r.when) : 'mark', type = s(r.type) === 'amt' ? 'amt' : 'pct';
+    var when = WHEN[s(r.when)] ? s(r.when) : 'mark', type = s(r.type) === 'amt' ? 'amt' : s(r.type) === 'rest' ? 'rest' : 'pct';   /* patch ESTPAYFIX: rest = the rest of the contract */
     var o = { id: id, name: s(r.name).slice(0, 120), when: when, type: type, v: r2(Math.max(0, num(r.v))) };
     if (type === 'amt' && r.credit === true) o.credit = true;
     if (num(r.atPct) > 0) o.atPct = Math.min(100, Math.round(num(r.atPct)));
     if (num(r.net) > 0) o.net = Math.min(365, Math.round(num(r.net)));   /* due N days after the milestone (commercial's final 10%: Net 30 after completion) */
     if (r.dep === true && type === 'pct' && when === 'signing') o.dep = true;   /* a % deposit ("10% deposit at signing") */
+    if (type === 'rest') { o.v = 0; delete o.credit; }   /* patch ESTPAYFIX: its amount is the contract total less every other payment */
+    if (r.site === true) o.site = true;   /* patch ESTPAYFIX: commercial's first payment — on the first day on site */
+    if (num(r.inv) > 0) o.inv = Math.min(120, Math.round(num(r.inv)));   /* due N days from its milestone invoice (a home's payment #2: 15) */
+    if (r.walk === 'mid' || r.walk === 'final') o.walk = r.walk;   /* asked for at the (mid-job / final) walkthrough */
+    if (r.lab === true) o.lab = true;   /* the name is the payment's label ("Deposit", "Balance", "Deductible …") */
+    if (r.ded === true && type === 'amt') o.ded = true; if (o.ded && r.need === true) o.need = true;   /* the deductible; need: none on file — never guessed */
     return o;
   });
 }
 /* the amounts of each row for a contract total — ok: the rows add to 100% of the contract */
 function calc(rows, total){
   var R = clean(rows), T = r2(Math.max(0, num(total))), pctSum = 0, fixed = 0, why = '';
-  R.forEach(function(r){ if (r.type === 'pct') pctSum = r2(pctSum + r.v); else if (!r.credit) fixed = r2(fixed + r.v); });
+  R.forEach(function(r){ if (r.type === 'pct') pctSum = r2(pctSum + r.v); else if (r.type === 'amt' && !r.credit) fixed = r2(fixed + r.v); });
+  var rests = R.filter(function(r){ return r.type === 'rest'; }).length;   /* patch ESTPAYFIX */
   var out = R.map(function(r){ return Object.assign({}, r, { base: r.type === 'pct' ? r2(T * r.v / 100) : r2(r.v), less: 0 }); });
   out.forEach(function(r, i){
     if (!r.credit) return;
@@ -63,32 +70,44 @@ function calc(rows, total){
     if (j < 0 && !why) why = 'The deposit (' + money(r.base) + ') is credited toward the next % payment — add a % payment after it.';
   });
   out.forEach(function(r){ r.amount = r2(r.base - r.less); });
+  if (rests) { var paid = r2(out.reduce(function(a, r){ return a + (r.type === 'rest' ? 0 : r.amount); }, 0)); out.forEach(function(r){ if (r.type === 'rest') { r.amount = rests === 1 ? r2(T - paid) : 0; r.base = r.amount; } }); }   /* patch ESTPAYFIX: the rest of the contract */
   var sumAll = r2(out.reduce(function(a, r){ return a + (r.credit ? 0 : r.base); }, 0));
   var ok = !!out.length;
   if (!out.length) why = 'Add at least one payment.';
   var exact = T * pctSum / 100 + fixed;   /* the check is on the exact shares (the rounded cents go to the last row) */
-  if (T > 0) { if (Math.abs(exact - T) > 0.01) ok = false; }
-  else if (fixed > 0 || Math.abs(pctSum - 100) > 0.005) ok = false;
-  if (!ok && !why) {
-    if (T > 0) { sumAll = r2(exact); var sp = r2(sumAll / T * 100); why = 'The payments add up to ' + money(sumAll) + ' (' + pctTxt(sp) + ') — they must add up to 100% of ' + money(T) + (sumAll < T ? ' (' + money(T - sumAll) + ' short).' : ' (' + money(sumAll - T) + ' over).'); }
-    else why = fixed > 0 ? 'Enter the prices first — a $ payment needs the contract total to check it adds up.' : 'The % payments add up to ' + pctTxt(pctSum) + ' — they must add up to 100%.';
-  }
+  if (rests) { if (rests > 1) { ok = false; why = 'Only one payment can be "the rest" of the contract.'; } else if (T > 0 && exact > T + 0.01) { ok = false; why = 'Payments come to ' + money(r2(exact)) + ' before the balance — ' + money(r2(exact - T)) + ' over.'; } }   /* patch ESTPAYFIX: a fixed amount + the rest is complete */
+  else if (T > 0) { if (Math.abs(exact - T) > 0.01) ok = false; }   /* patch ESTPAYFIX (owner 12/10): the check is in dollars — % rows + $ rows + the rest come to the contract total; no "100%" rule, nothing to check before there is a price */
+  if (!ok && !why && T > 0) { sumAll = r2(exact); why = 'Payments come to ' + money(sumAll) + ' — ' + (sumAll < T ? money(r2(T - sumAll)) + ' short' : money(r2(sumAll - T)) + ' over') + '.'; }
   out.forEach(function(r){ if (T > 0 && r.amount < -0.004 && ok) { ok = false; why = 'The deposit is more than the payment it is credited against (' + (r.name || r.id) + ').'; } });
   out.forEach(function(r){ if (r.when === 'mark' && !r.name && ok) { ok = false; why = 'Name each milestone (e.g. "drywall hung").'; } });
-  if (ok && T > 0) {   /* the last non-credit row takes the cents */
+  if (ok && T > 0 && !rests) {   /* the last non-credit row takes the cents (a "rest" row already does) */
     var last = null; out.forEach(function(r){ if (!r.credit) last = r; });
     var others = r2(out.reduce(function(a, r){ return a + (r === last ? 0 : r.amount); }, 0)); if (last) last.amount = r2(T - others);
   }
-  return { ok: ok, why: ok ? '' : why, rows: out, total: T, pctSum: pctSum, fixed: fixed, sum: sumAll };
+  return { ok: ok, why: ok ? '' : why, rows: out, total: T, pctSum: pctSum, fixed: fixed, sum: sumAll, rests: rests, diff: T > 0 ? r2(T - exact) : 0 };
 }
 function words(name, prep){ var n = s(name); if (!n) return ''; if (/^(at|when|on|upon|after|before|once|by)\b/i.test(n)) return n; return prep + ' ' + n; }
 function prepOf(r){ return r.when === 'mark' && !/^the\b|complet|%|mark\b|stage\b|phase\b/i.test(s(r.name)) ? 'when' : 'at'; }
 /* "Deposit at signing: $100" · "50% when drywall hung: $4,900 ($5,000 less the $100 deposit)" · "50% at final completion: $5,000" */
-function rowText(r, withAmt){
+function rowText(r, withAmt){   /* patch ESTPAYFIX: + "due within 15 days — we ask for it at the walkthrough" */
+  var t0 = rowText0(r, withAmt); return r.inv > 0 ? t0 + ' (due within ' + r.inv + ' days' + (r.walk ? ' — we ask for it at the ' + (r.walk === 'mid' ? 'mid-job' : 'final') + ' walkthrough' : '') + ')' : t0;
+}
+function rowText0(r, withAmt){
+  if (r.walk === 'final' && r.when === 'final' && !(r.inv > 0)) { var hb = (r.type === 'pct' ? pctTxt(r.v) + ' ' : '') + (s(r.name) || 'Balance') + ' due at the final walkthrough'; return withAmt && r.amount != null ? hb + ': ' + money(r.amount) : hb + (r.type === 'amt' ? ': ' + money(r.v) : ''); }   /* owner 12/10: a home under $10,000 */
+  if (r.site) { var hs = (r.type === 'amt' ? money(r.v) : pctTxt(r.v)) + ' on the first day on site (start / mobilization)'; return withAmt && r.amount != null ? hs + ': ' + money(r.amount) : hs; }
+  if (r.lab || r.type === 'rest') {   /* patch ESTPAYFIX: "Deposit at signing: $100" · "Balance due at completion: $9,900" · "Insurance payment(s) due as the insurance company pays …" */
+    var L = s(r.name) || (r.type === 'rest' ? 'Balance' : r.ded ? 'Deductible' : 'Payment'); if (r.need) L = 'Deductible (enter amount)';
+    var w = r.when === 'signing' ? ' at signing' : r.when === 'ins' ? ' due as the insurance company pays (each check as it is received: the first / ACV check, then depreciation and supplements)' : r.net > 0 ? ' due Net ' + r.net + ' after completion' : r.when === 'punch' ? ' due at completion (and the punch list)' : r.when === 'final' ? ' due at completion' : ' due ' + words('the milestone', 'at');
+    var hd = (r.type === 'pct' ? pctTxt(r.v) + ' ' : '') + L + w;
+    if (r.need) return hd;
+    if (!withAmt || !(r.amount != null)) return hd + (r.type === 'amt' ? ': ' + money(r.v) : '');
+    return hd + ': ' + money(r.amount);
+  }
   var nm = words(r.name || (r.when === 'signing' ? 'signing' : r.when === 'mark' ? 'the milestone' : 'final completion'), prepOf(r));
   var head = r.credit ? 'Deposit ' + nm : r.type === 'amt' ? money(r.v) + ' ' + nm : pctTxt(r.v) + (r.dep ? ' deposit ' : ' ') + nm;
   if (r.net > 0) head = (r.credit ? 'Deposit' : r.type === 'amt' ? money(r.v) : pctTxt(r.v)) + ' due Net ' + r.net + ' after ' + (s(r.name).replace(/^(at|when|on|upon|after)\s+/i, '') || 'completion');
   if (r.when === 'punch' && !/punch/i.test(head)) head += ' (and the punch list)';
+  if (r.when === 'ins') head = (r.credit ? 'Deposit' : r.type === 'amt' ? money(r.v) : pctTxt(r.v)) + ' when the insurance company pays' + (s(r.name) ? ' (' + s(r.name) + ')' : '');   /* patch ESTPAYFIX */
   if (!withAmt || !(r.amount != null)) return head + (r.credit ? ': ' + money(r.v) : '');
   if (r.credit || r.type === 'amt') return head + ': ' + money(r.amount);
   return head + ': ' + money(r.amount) + (r.less > 0 ? ' (' + money(r.base) + ' less the ' + money(r.less) + ' deposit)' : '');
