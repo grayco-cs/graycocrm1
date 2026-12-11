@@ -10,7 +10,8 @@
      • a 🔔 For you notice in the CRM, EVERY time (a 💬 Job Messages post naming them: the job, their role, the bid due date, a link);
      • a TEXT to their cell (the CRM people record / 📱 text-alerts cell, the GrayCo alerts number) ONLY in work hours: the staff quiet
        rule (_lib/staffquiet.js — employees 6 PM–7 AM Central, Owners 9 PM–7 AM, the Saturday / Sunday rule). Outside work hours there is
-       NO text and nothing is queued — the 🔔 notice is enough. A CRM lead keeps ASGTEXT's own text (smsalert asgText, unchanged) — this
+       NO text and nothing is queued — the 🔔 notice is enough. (patch ASSIGNTEXT, owner 12/11: a BID PORTAL job's new PM / Estimator gets the CRM's
+       "new lead" text instead — held to 7 AM in quiet hours — see assignTexts below.) A CRM lead keeps ASGTEXT's own text (smsalert asgText, unchanged) — this
        adds only its 🔔 notice there, never a second text.
    Never: the person who made the assignment about their own self-assignment (no notice, no text); a second notice / text for the same
    person in the same role on the same job (a re-save, a stale page, a second computer — the ledger gc_kv "gc_job_assign_state");
@@ -156,8 +157,9 @@ async function bidJob(old, job, actor, opts){
   let link = 'https://bids.grayco-cs.com/?open=' + encodeURIComponent(s(job.id)); try { link = require('../subportal.js')._hub.PORTAL_ORIGIN + '/?open=' + encodeURIComponent(s(job.id)); } catch (e) {}
   const base = { key: threadOf(job), title: s(job.title), where: 'the bid portal job', due, link, pid: s(job.crmProjectId) || s(job.crmLeadId) || ('bidjob:' + s(job.id)),
     by: low(actor && actor.email), byName: s(actor && (actor.name || actor.email)), bidJobId: s(job.id) };
-  const items = ['pm', 'est'].filter(r => ch[r]).map(r => Object.assign({}, base, { role: r, email: ch[r] }));
-  const res = await announce(items, { ix, skip: opts.skip });   /* patch ADMINPOST: opts.skip = { email: true } — told in the admin-post notice */
+  const items = ['pm', 'est'].filter(r => ch[r]).map(r => Object.assign({}, base, { role: r, email: ch[r], noText: true }));   /* patch ASSIGNTEXT: the text is the "new lead" text below, not textBody */
+  const res = await announce(items, { ix, skip: opts.skip });
+  try { res.assignText = await assignTexts(old && typeof old === 'object' ? old : null, job, actor, Object.assign({}, opts, { ix, link, due })); } catch (e) { res.assignText = { error: s(e && e.message) }; }   /* patch ASSIGNTEXT */   /* patch ADMINPOST: opts.skip = { email: true } — told in the admin-post notice */
   if (items.length) { try { res.preBidSchedule = await require('./prebid.js').scheduleJob(job, { ix }); } catch (e) {} }   /* patch PREBID (owner 12/10): its pre-bid meeting → the assignee's + Owner 2's schedule (no message) */
   return res;
 }
@@ -255,4 +257,118 @@ async function leadPickup(lead, actor, opts){
   return Object.assign(out, { to: admins });
 }
 
-module.exports = { KEY, ROLE, announce, bidJob, bidChanges, leadNotice, sweepCrm, index, who, fmtDue, textBody, noticeText, threadOf, staffId, leadInvite, leadPickup, EST_ROLE, canEst, _D };   /* PICKROLES: + canEst */   /* PORTALSTAGE: + leadInvite, leadPickup */
+/* ── patch ASSIGNTEXT (owner 12/11: "if I move someone to estimator or PM in the bid portal and make a change it should send them the text
+   for new lead") ──
+   A bid portal job save (the bid site's ✎ Edit Job Details pickers, 📂 Manage → Details contacts, the CRM's 📢 Put on the bid portal / the
+   Owner's PM pick through bid-hub) that makes a DIFFERENT person its PM or its Estimator → that new person gets the CRM's "new lead" text
+   (smsalert asgLine — ASGTEXT's wording: "GrayCo: new lead assigned to you — You're the PM — <job>, <city> — bid due <date/time> — open:
+   <the job's link>"). Rules:
+     • GrayCo STAFF only: someone on the staff directory the lead texts use (smsalert staffList: the CRM people list + gc_staff, their cell by
+       smsalert cellOf — the 📱 text-alerts cell, then the people record); not on it → only a bid-site user with role admin AND an
+       @grayco-cs.com e-mail (e.g. an Assistant PM not on gc_staff yet), by that user's profile phone. Never a customer, never a sub.
+     • never to the person who made the change; once per person per job per role (job.assignTexted { 'pm:<email>': iso } + the ledger);
+     • quiet hours: smsalert staffDirect — employees 6 PM–7 AM Central, Owners until 9 PM: the text waits and goes at 7 AM (flushHeld);
+       data-entry mode does not stop it (a 'staff' text); ⚡ staff_text_alerts off → no text;
+     • no phone → "No phone on file for <name> — text not sent" on the job's 🗂 Activity + a 🔔 notice to the admins (once);
+     • every send on the job's 🗂 Activity: "📱 Texted <name> — new lead (PM)".
+   Tests: tools/tests/test_ASSIGNTEXT.mjs */
+const GC_MAIL = /^[a-z0-9._%+-]+@(in\.)?grayco-cs\.com$/;
+const ROLE_SHORT = { pm: 'PM', est: 'estimator' };
+function SPH(){ return require('../subportal.js')._hub; }
+Object.assign(_D, {
+  bidUsers: async () => (await SPH().listRows([SPH().eq('collection', 'users')])).map(r => r && r.data).filter(u => u && low(u.role) === 'admin' && GC_MAIL.test(low(u.email))),
+  jobGet: async id => { const r = await SPH().getRow('jobs', s(id)); return r && r.data ? Object.assign({}, r.data) : null; },
+  jobPut: async (job, by) => SPH().upsertRows([SPH().rowFor('jobs', job)], s(by) || 'job-assign'),
+  cell: email => SA().cellOf(email),
+  textRow: async email => { let set = {}; try { set = await SA().load(); } catch (e) { set = {}; } return obj(obj(set.people)[low(email)]); },
+  optouts: async () => { try { return obj(await SA()._D.optouts()); } catch (e) { return {}; } },
+  send: (ph, body, o) => SA().staffDirect(ph, body, o)
+});
+/* a reference { email, id, name } → { email, name, phone?, staff } | null — the staff directory first, else a GrayCo bid-site admin user */
+async function personOf(ix, ref, users, opts){
+  ref = obj(ref); const em = low(ref.email), id = s(ref.id), nm = low(ref.name);
+  let e = who(ix, em) || who(ix, id) || (!em && !id ? who(ix, nm) : '');
+  if (!e && id && opts && opts.rowEmail && !/^st_/.test(id)) { try { e = who(ix, await opts.rowEmail(id)); } catch (er) {} }
+  if (e) return { email: e, name: ix.byEmail[e].name, staff: true };
+  const u = arr(users).find(x => x && ((em && low(x.email) === em) || (id && (s(x.id) === id || staffId(low(x.email)) === id)) || (!em && !id && nm && low(x.name) === nm)));
+  if (u) return { email: low(u.email), name: s(u.name) || low(u.email).split('@')[0], staff: false, phone: require('./staffphone.js').of(u) };
+  return null;
+}
+/* which field names the role's person now, and the same field before (only a field that CHANGED counts, as bidChanges) */
+function refsOf(old, job, role){
+  const c0 = obj(old && old.contacts), c1 = obj(job.contacts);
+  const pick = (o, c) => role === 'pm'
+    ? [{ k: 'pmEmail', r: { email: o.pmEmail, name: o.pmName } }, { k: 'pmId', r: { id: o.pmId } }, { k: 'c', r: { email: c.pmEmail, name: c.pmName } }]
+    : [{ k: 'estimatorId', r: { id: o.estimatorId } }, { k: 'estimatorEmail', r: { email: o.estimatorEmail } }, { k: 'c', r: { email: c.estEmail, name: c.estName } }];
+  const now = pick(job, c1), was = old ? pick(old, c0) : null, has = r => !!(s(r.email) || s(r.id) || s(r.name)), key = r => [low(r.email), s(r.id), low(r.name)].join('|');
+  for (let i = 0; i < now.length; i++) {
+    if (!has(now[i].r)) continue;
+    if (!was) return { now: now[i].r, was: null };
+    if (key(now[i].r) !== key(was[i].r)) return { now: now[i].r, was: has(was[i].r) ? was[i].r : null };
+  }
+  return null;
+}
+async function assignTexts(old, job, actor, opts){
+  opts = opts || {}; job = obj(job); const out = { texted: 0, held: 0, list: [] }, jid = s(job.id);
+  if (!jid) return out;
+  const ix = opts.ix || await index(); let users = null;
+  const usersOf = async () => { if (users) return users; try { users = arr(await _D.bidUsers()); } catch (e) { users = []; } return users; };
+  const by = low(actor && actor.email), logs = [], stamps = {}, admins = [];
+  for (const role of ['pm', 'est']) {
+    const rf = refsOf(old, job, role); if (!rf) continue;
+    const p = await personOf(ix, rf.now, await usersOf(), opts), rec = { role };
+    if (!p) { rec.why = 'not GrayCo staff'; out.list.push(rec); continue; }
+    rec.email = p.email;
+    if (rf.was) { const q = await personOf(ix, rf.was, await usersOf(), opts); if (q && q.email === p.email) { rec.why = 'the same person'; out.list.push(rec); continue; } }
+    if (by && (by === p.email || who(ix, by) === p.email)) { rec.why = 'made the change themselves'; out.list.push(rec); continue; }
+    if (opts.skip && opts.skip[p.email] === 'texted') { rec.why = 'texted by the same save\'s admin-post text'; out.list.push(rec); continue; }   /* patch ADMINPOST: one text */
+    const k = role + ':' + p.email, roleTxt = role === 'pm' ? "You're the PM" : "You're the estimator";
+    if (obj(job.assignTexted)[k]) { rec.why = 'already texted'; out.list.push(rec); continue; }
+    let ph = '';
+    if (p.staff) { try { ph = s(await _D.cell(p.email)); } catch (e) { ph = ''; } }
+    else ph = s(p.phone);
+    if (ph.replace(/\D/g, '').length < 10) {
+      let first = false; try { first = await onceFor('bid:' + jid + '|nophone|' + k, p.email); } catch (e) { first = false; }
+      rec.why = 'no phone'; if (first) { logs.push('No phone on file for ' + p.name + ' — text not sent (' + ROLE_SHORT[role] + ')'); admins.push({ p, role }); }
+      out.list.push(rec); continue;
+    }
+    const row = await _D.textRow(p.email); if (row.on === false) { rec.why = 'their texts are switched off'; out.list.push(rec); continue; }
+    if ((await _D.optouts())[ph.replace(/\D/g, '').slice(-10)]) { rec.why = 'texted STOP'; out.list.push(rec); continue; }
+    if (!(await _D.textsOn())) { rec.why = 'staff texts are off'; out.list.push(rec); continue; }
+    let tg = 'assignee'; try { tg = (await _D.target()) || 'assignee'; } catch (e) {} if (tg === 'crm') { rec.why = 'in the CRM only (⚙ 🔔 Who gets alerts)'; out.list.push(rec); continue; }
+    let claim = false; try { claim = await onceFor('bid:' + jid + '|asgtext|' + k, p.email); } catch (e) { claim = false; rec.why = 'the ledger could not be written'; }
+    if (!claim) { rec.why = rec.why || 'already texted'; out.list.push(rec); continue; }
+    const body = SA().asgLine({ title: s(job.title) || 'Bid portal job', city: s(job.city), bidDue: opts.dueIso || dueIsoOf(job), key: jid, link: bare(opts.link), roleTxt }, { address: s(job.address || job.location) });
+    let r = null; try { r = await _D.send(ph.replace(/\D/g, '').slice(-10), body, { email: p.email, link: s(opts.link), ctx: { type: 'job_assigned', bidJobId: jid, role } }); } catch (e) { r = { ok: false, why: s(e && e.message) }; }
+    const at = new Date(_D.now()).toISOString();
+    if (r && r.ok) {
+      stamps[k] = at; rec.text = r.held ? 'held until 7 AM' : 'sent';
+      if (r.held) out.held++; else out.texted++;
+      logs.push('📱 Texted ' + p.name + ' — new lead (' + ROLE_SHORT[role] + ')' + (r.held ? ' · quiet hours: it goes at 7 AM' : ''));
+    } else { rec.text = 'failed'; rec.why = s(r && (r.why || r.error)) || 'not sent'; logs.push('📱 Text to ' + p.name + ' — new lead (' + ROLE_SHORT[role] + ') could not be sent'); }
+    out.list.push(rec);
+  }
+  /* the admins hear about a missing phone (🔔 For you), once per person / job / role */
+  if (admins.length) {
+    const to = Object.keys(ix.admin).filter(e => ix.admin[e] && e !== by), ppl = to.map(e => ({ id: s(ix.uid[e]), e, n: ix.byEmail[e].name }));
+    if (ppl.length) for (const a of admins) {
+      const at = new Date(_D.now()).toISOString();
+      try { await _D.post({ id: msgId('M_NOPH_', jid + '|' + a.role + '|' + a.p.email), pid: s(job.crmProjectId) || s(job.crmLeadId) || ('bidjob:' + jid), authorId: 'job-assign', authorName: 'Job assignments',
+        text: '📵 No phone on file for ' + a.p.name + ' — the new-lead text (' + ROLE_SHORT[a.role] + ' on “' + clip(job.title || 'a bid job', 100) + '”) was not sent. Add their cell in ⚙ Admin → Employees (or their bid-site profile). ' + ppl.map(x => '@' + x.n).join(' ') + ' · Open: ' + s(opts.link),
+        tags: ppl.map(x => x.id || x.e), mentions: ppl, notify: ppl.map(x => Object.assign({}, x, { why: 'mention' })), at, source: 'job-assign', link: s(opts.link), bidJobId: jid }); out.adminNotice = (out.adminNotice || 0) + 1; } catch (e) {}
+    }
+  }
+  /* on the job: assignTexted + the 🗂 Activity lines (the saved copy, read fresh) */
+  if (logs.length || Object.keys(stamps).length) {
+    try { const cur = await _D.jobGet(jid);
+      if (cur) { const at = new Date(_D.now()).toISOString();
+        if (Object.keys(stamps).length) cur.assignTexted = Object.assign({}, obj(cur.assignTexted), stamps);
+        cur.log = arr(cur.log).concat(logs.map(w => ({ at, by: 'GrayCo CRM', what: w.slice(0, 300) }))).slice(-300);
+        await _D.jobPut(cur, 'job-assign'); out.saved = true; } } catch (e) { out.saveError = s(e && e.message); }
+  }
+  out.logs = logs;
+  return out;
+}
+function dueIsoOf(job){ const d = s(job.ourDue || job.bidDueDate).slice(0, 10), t = s(job.ourDue ? job.ourDueTime : job.bidDueTime); return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d + (/^\d{2}:\d{2}$/.test(t) ? 'T' + t : '') : ''; }
+
+module.exports = { KEY, ROLE, announce, bidJob, bidChanges, leadNotice, sweepCrm, index, who, fmtDue, textBody, noticeText, threadOf, staffId, leadInvite, leadPickup, EST_ROLE, canEst, assignTexts, refsOf, _D };   /* PICKROLES: + canEst */   /* PORTALSTAGE: + leadInvite, leadPickup */
