@@ -167,10 +167,15 @@ try {
   ok(aa === '9 Elm Cove, Bartlett', 'the appointment address is filled in', aa);
   await P.page().locator('#gc-spm-land [data-spm-ad]').fill('2026-12-03'); await P.page().locator('#gc-spm-land [data-spm-at]').fill('14:30');
   await P.page().locator('#gc-spm-land [data-spm-ak="estimate"]').click(); await sleep(200);
+  /* patch APPTINFO: ✅ Before you book — the ZIP and the type of work are missing; Save waits for them */
+  if (await P.ev(() => !!document.querySelector('#gc-spm-land .gcai'))) {
+    ok(await P.ev(() => document.querySelector('#gc-spm-land [data-spm-saveappt]').disabled), 'APPTINFO: Save waits for the ZIP and the type of work');
+    await P.page().locator('#gc-spm-land .gcai [data-gcai-f="zip"]').fill('38133'); await P.page().locator('#gc-spm-land .gcai [data-gcai-f="trade"]').selectOption('Roofing'); await sleep(300);
+  }
   await P.page().locator('#gc-spm-land [data-spm-saveappt]').click(); await sleep(3000);
   g = await lead(P, 'LEADIN-g1');
   let sch = []; for (let i = 0; i < 40 && !sch.length; i++) { sch = (cget('schedule') || []).filter(x => x && x.leadId === 'LEADIN-g1').map(x => ({ date: x.date, time: x.time, type: x.type, address: x.address, assignee: x.assignee, source: x.source })); if (!sch.length) await sleep(250); }   /* saved to the cloud schedule (gc_kv "schedule") */
-  ok(sch.length === 1 && sch[0].date === '2026-12-03' && sch[0].time === '14:30' && sch[0].type === 'estimate' && sch[0].address === '9 Elm Cove, Bartlett' && sch[0].assignee === 'Demo PM', '📅 → the CRM schedule, saved (estimate Thu 12/3 2:30 PM, the address, his)', sch.length ? sch : await P.ev(() => ({ log: window._gcSendPm.state().log.slice(-3), fn: typeof window._setSchedule, n: (window._crm.schedule || []).length })));
+  ok(sch.length === 1 && sch[0].date === '2026-12-03' && sch[0].time === '14:30' && sch[0].type === 'estimate' && /^9 Elm Cove, Bartlett(, 38133)?$/.test(sch[0].address) && sch[0].assignee === 'Demo PM', '📅 → the CRM schedule, saved (estimate Thu 12/3 2:30 PM, the address, his)', sch.length ? sch : await P.ev(() => ({ log: window._gcSendPm.state().log.slice(-3), fn: typeof window._setSchedule, n: (window._crm.schedule || []).length })));
   ok(g && g.apptDate === '2026-12-03' && g.apptTime === '14:30' && g.stage === 'Site Visit' && g._fe && g._fe.apptDate && (g.activity || []).some(a => /📅 Appointment set: estimate Thu, 12\/3, 2:30 PM/.test(a.text)), '…and the lead (apptDate / time, Site Visit, in _fe and its activity)', g && { d: g.apptDate, t: g.apptTime, st: g.stage, act: (g.activity || []).map(a => a.text) });
   ok(POSTS.some(p => p.q === 'log' && p.body.kind === 'appt' && p.body.date === '2026-12-03' && p.body.time === '14:30'), '…and the trail', POSTS.filter(p => p.q === 'log'));
   /* 👍 Good */

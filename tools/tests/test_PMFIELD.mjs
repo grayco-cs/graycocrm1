@@ -18,6 +18,16 @@
 // Usage: node test_PMFIELD.mjs <dir with index.html>   (GC_HARNESS = the offline harness_N.mjs)
 import { pathToFileURL } from 'url';
 import fs from 'fs'; import path from 'path'; import vm from 'vm';
+/* patch APPTINFO: "✅ Before you book" on a new appointment for a lead / a new customer — fill what it still asks for (customer type, first +
+   last name, mobile or e-mail, street / city / ZIP, type of work); the new-customer boxes are written from it. Returns false when it is not there. */
+const aiFill = async (page, sc, v = {}) => {
+  const P = sc + ' .gcai'; if (!(await page.locator(P).count())) return false;
+  const D = Object.assign({ kind: 'homeowner', first: 'Demo', last: 'Person', phone: '(901) 555-0199', street: '1 Demo St', city: 'Memphis', zip: '38133', trade: 'Roofing' }, v);
+  if (!(await page.locator(P + ' [data-gcai-kind][aria-pressed="true"]').count())) { await page.locator(P + ' [data-gcai-kind="' + D.kind + '"]').click(); await page.waitForTimeout(150); }
+  for (const f of ['first', 'last', 'company', 'phone', 'email', 'street', 'city', 'zip']) { const L = page.locator(P + ' [data-gcai-f="' + f + '"]'); if (D[f] && await L.count() && (v[f] !== undefined || !(await L.inputValue()))) await L.fill(D[f]); }
+  const T = page.locator(P + ' [data-gcai-f="trade"]'); if (await T.count() && !(await T.inputValue())) await T.selectOption(D.trade);
+  await page.waitForTimeout(300); return true;
+};
 const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_PMFIELD.mjs <dir with index.html>'); process.exit(2); }
@@ -220,6 +230,7 @@ try {
   ok(await pm.ev(() => !!document.querySelector('.gc-pmf-sheet [data-seg="ak"] [data-v="Site visit"]')), 'New appointment: 📍 Site visit is one of the appointment types');
   await tap(pm, '.gc-pmf-sheet [data-seg="ak"] [data-v="Inspection"]');
   await pm.page().selectOption('.gc-pmf-sheet [data-f="with"]', 'l:L1');
+  await sleep(300); await aiFill(pm.page(), '.gc-pmf-sheet[data-pmf-sheet="form"]', { city: 'Memphis' });   /* patch APPTINFO: L1 has no city / ZIP / type of work yet */
   await pm.page().fill('.gc-pmf-sheet [data-f="date"]', ymd(1));
   await pm.page().fill('.gc-pmf-sheet [data-f="time"]', '10:30');
   await pm.page().fill('.gc-pmf-sheet [data-f="notes"]', 'Bring the moisture meter');

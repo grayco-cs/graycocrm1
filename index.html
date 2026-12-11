@@ -8743,6 +8743,84 @@ window._gcSafeListStats = function(){ return Object.assign({}, stats); };
 })();
 
 </script>
+<script id="gc-patch-custkeep">
+/* __GC_PATCH_CUSTKEEP__ patch CUSTKEEP (12/11): the customer list's React state keeps the NEWEST copy of each customer and never loses one
+   to a list that just lacks it (a real delete — its tombstone / the delete buttons' explicit flag — still removes it). */
+(function(W){
+'use strict';
+if (W.__gcCustKeep) return;
+var stats = { calls: 0, keptNewer: 0, keptMissing: 0, dropped: 0, last: null };
+function s(v){ return v == null ? '' : String(v); }
+function ms(v){ if (v == null || v === '') return 0; if (typeof v === 'number') return isFinite(v) ? v : 0; var d = Date.parse(v); return isFinite(d) ? d : 0; }
+function stamp(r){
+  if (!r || typeof r !== 'object') return 0;
+  var t = Math.max(ms(r.updatedAt), ms(r.savedAt), ms(r.modifiedAt));
+  var fe = r._fe; if (fe && typeof fe === 'object') for (var k in fe) { var e = fe[k]; if (e && e.at) { var a = ms(e.at); if (a > t) t = a; } }
+  return t;
+}
+function idOf(r){ return r && typeof r === 'object' ? s(r.id != null ? r.id : r._id) : ''; }
+function empty(v){ return v == null || v === '' || (Array.isArray(v) && !v.length); }
+function deleted(id){
+  try { if (W.__GC_EXPLICIT_DELETE__ === true) return true; } catch (e) {}
+  try { if (typeof W._gcIsTombstoned === 'function' && W._gcIsTombstoned('customers', id)) return true; } catch (e) {}
+  return false;
+}
+function keep(prev, next){
+  if (!Array.isArray(next) || !Array.isArray(prev) || !prev.length || prev === next) return next;
+  stats.calls++;
+  var byId = {}, seen = {}, changed = false, newer = 0, missing = 0, dropped = 0;
+  for (var i = 0; i < prev.length; i++) { var pid = idOf(prev[i]); if (pid) byId[pid] = prev[i]; }
+  var out = next.map(function(n){
+    var id = idOf(n); if (!id) return n; seen[id] = 1;
+    var p = byId[id]; if (!p || p === n) return n;
+    var sp = stamp(p), sn = stamp(n);
+    if (!(sp > sn)) return n;
+    /* an older copy of this customer: the newer one stays; it only takes what it has empty */
+    var o = Object.assign({}, p);
+    Object.keys(n).forEach(function(k){ if (empty(o[k]) && !empty(n[k])) o[k] = n[k]; });
+    newer++; changed = true; return o;
+  });
+  for (var j = 0; j < prev.length; j++) {
+    var q = prev[j], qid = idOf(q);
+    if (!qid || seen[qid]) continue;
+    if (deleted(qid)) { dropped++; continue; }
+    out.push(q); seen[qid] = 1; missing++; changed = true;
+  }
+  stats.keptNewer += newer; stats.keptMissing += missing; stats.dropped += dropped;
+  if (newer || missing) {
+    stats.last = { at: new Date().toISOString(), newer: newer, missing: missing };
+    try { console.log('[CUSTKEEP] customers: an older list was drawn — kept ' + newer + ' newer customer cop' + (newer === 1 ? 'y' : 'ies') + ' and ' + missing + ' customer(s) it lacked'); } catch (e) {}
+  }
+  return changed ? out : next;
+}
+W.__gcCustKeep = function(prev, next){ try { return keep(prev, next); } catch (e) { return next; } };
+/* the side copy: window._crm.customers is window._graycoCustomers after every draw, and that copy was only set by the code that wrote
+   it — never from the CRM's own list. So code that read it (the job / customer address fill, …) saw an OLD list and wrote it whole
+   to the disk and the cloud. Now each draw hands it the CRM's own list, the newest copy of each customer kept. */
+var LIVE = { side: null, state: null, out: null };
+W.__gcCustLive = function(state){
+  try {
+    var side = W._graycoCustomers;
+    if (!Array.isArray(state) || !state.length) return side;
+    if (LIVE.side === side && LIVE.state === state && LIVE.out) return LIVE.out;
+    var out = Array.isArray(side) && side.length && side !== state ? keep(side, state) : state;
+    W._graycoCustomers = out; LIVE = { side: out, state: state, out: out };
+    return out;
+  } catch (e) { return W._graycoCustomers; }
+};
+/* a whole customer list written to this computer's disk or to the cloud: never an older copy of a customer than the live list has,
+   never without a customer the live list has (a real delete aside) */
+function onWrite(v){ var live = W._graycoCustomers; if (!Array.isArray(v) || !Array.isArray(live) || !live.length) return v; var o = keep(live, v); if (o !== v) stats.writesFixed = (stats.writesFixed || 0) + 1; return o; }
+function wrapKey(name){
+  var f = W[name]; if (typeof f !== 'function' || f.__gcCK) return;
+  var w = function(key, val){ if (key === 'customers' && Array.isArray(val)) { var a = [].slice.call(arguments); try { a[1] = onWrite(val); } catch (e) {} return f.apply(this, a); } return f.apply(this, arguments); };
+  w.__gcCK = true; W[name] = w;
+}
+function wrapAll(){ ['idbSet', '_supaUpsertNow', '_supaUpsert'].forEach(wrapKey); }
+W.addEventListener('DOMContentLoaded', wrapAll); W.addEventListener('load', wrapAll);
+W._gcCustKeep = { keep: W.__gcCustKeep, live: W.__gcCustLive, wrapAll: wrapAll, stamp: stamp, stats: function(){ return JSON.parse(JSON.stringify(stats)); } };
+})(window);
+</script>
 <script>
 /* ════════════════════════════════════════════════════════════════════════════
    GrayCo — FRESH START (patch F).   __GC_PATCH_F__
@@ -12947,7 +13025,7 @@ if(/plan|drawing|blueprint|arch|struct|mep|sheet/.test(_l))return"Plans/Drawings
 if(/spec|division|section/.test(_l))return"Specs";
 if(/receipt|expense|material/.test(_l))return"Receipts";
 if(/photo|img|pic|image|jpg|jpeg|png/.test(_l))return"Photos";
-return"Other"},[Gs,__i0]=ce.useState([]),_i=(v)=>__i0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[qi,_O0]=ce.useState([]),O=(v)=>_O0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[fe,_ae0]=ce.useState([]),ae=(v)=>_ae0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[oe,_he0]=ce.useState([]),he=(v)=>_he0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[me,lt]=ce.useState(xi),[gt,_nt0]=ce.useState([]),nt=(v)=>_nt0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[st,_tt0]=ce.useState([]),tt=(v)=>_tt0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[Ot,_Jt0]=ce.useState([]),Jt=(v)=>_Jt0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[sn,Gt]=ce.useState(1),[Le,dn]=ce.useState({name:"",client:"",address:"",type:"",pm:"",soldBy:"",scope:"",ccamUrl:"",startDate:"",endDate:"",contract:"",source:"",clientPhone:"",clientEmail:"",notes:"",drawSchedule:""}),__gcLJfill=(window._gcLaunchPrefill=function(o){dn(function(q){return Object.assign({},q,o||{})})}),[qn,_ha0]=ce.useState([]),ha=(v)=>_ha0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[Rn,_gi0]=ce.useState([]),gi=(v)=>_gi0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[ca,_ai0]=ce.useState([]),ai=(v)=>_ai0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[$n,mr]=ce.useState([]),[Na,fu]=ce.useState(!1),[Xr,Jl]=ce.useState("none"),[vi,dl]=ce.useState(null),[Qa,Ql]=ce.useState({createProject:!0,createEstimate:!0,createGoogleDoc:!0,createCalendar:!0,linkCompanyCam:!0,createChecklist:!0,pushToGmail:!1}),[hu,Of]=ce.useState(()=>ad(new Set)),[ul,_Es0]=ce.useState([]),Es=(v)=>_Es0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[Zl,ss]=ce.useState(null),pu=ce.useRef(!1);ce.useEffect(function(){window._crm=(typeof window.__gcCrmBox==="function"?window.__gcCrmBox:function(o){return o;})({projects:Wt,invoices:Ba,changeOrders:hr,subs:kn,vendors:kn,expenses:Ea,users:An,customers:window._graycoCustomers,openProject:be,schedule:__gcLa0,candidates:Yn});try{if(ce&&ce.useState){window.__GC_APP_REACT__=ce;if(window.__GC_REACT_READY__)window.React=ce;}}catch(_re){}var __gcS=window.__gcSafeSetter||function(n,f){return f};window._setExpenses=__gcS("_setExpenses",Nn);window._setInvoices=__gcS("_setInvoices",Oa);window._setSchedule=__gcS("_setSchedule",rn);window._setProjects=__gcS("_setProjects",Wn);window._setLeads=__gcS("_setLeads",$r);window._gcSetBids=tt;window._setUsers=window._setUsers||Ya;window.__gcCoSetUsers=Ya;/* patch COLEAK2: the people list's own setter (Admin → 🏢 Companies) */window._setCustomers=window._setCustomers||Jt;window.__gcSetCustomersNow=Jt;/* patch CUSTALL */window._gcSetCOs=Gr;window._gcApprovedCOs=window._gcApprovedCOs||function(pid){var t=0;try{((window._crm&&window._crm.changeOrders)||[]).forEach(function(c){if(c&&c.pid===pid&&c.deleted!==true&&!c._filed&&/* patch CONTRACTREAD2 */String(c.status||"").toLowerCase()==="approved")t+=parseFloat(c.amt)||0;});}catch(e){}return Math.round(t*100)/100;};window._gcContractWithCOs=window._gcContractWithCOs||function(pid){var p=null;try{p=((window._crm&&window._crm.projects)||[]).find(function(x){return x&&x.id===pid;});}catch(e){}return Math.round(((p?(parseFloat(p.contract)||0):0)+window._gcApprovedCOs(pid))*100)/100;};window.__GC_SET_SUBLIST__=La;window.__GC_RAW_SETTERS__={_setExpenses:__gcS("_setExpenses",Nn),_setInvoices:__gcS("_setInvoices",Oa),_setSchedule:__gcS("_setSchedule",rn),_setProjects:__gcS("_setProjects",Wn),_setLeads:__gcS("_setLeads",$r),_setSubs:La,_setVendors:La};window._gcExpenses=Ea;try{window._setProjectDocs=(window.__gcSafeSetter?window.__gcSafeSetter("_setProjectDocs",_nt0):_nt0);window._gcProjectDocs=gt;}catch(e){}try{window._baseProducts=ll}catch(e){}},[Wt,Ba,hr,kn,Ea,An]);ce.useEffect(function(){try{window._gcOpenProject=be;if(be&&be.id){sessionStorage.setItem("grayco_openpid",be.id);}window.__GC_LAST_VIEW_CHANGE__=Date.now();}catch(e){}},[be]);ce.useEffect(function(){window._setView=function(_v){ try{ localStorage.setItem('grayco_view', _v); }catch(e){} try{ if(window._gcDeskToDo) window._gcDeskToDo.hide('screen: '+_v); }catch(_dt){} /* patch DESKTODO */ try{ if(_v!=='integrations'){ var _cc=document.getElementById('gc-cc-setup'); if(_cc) _cc.remove(); } }catch(e){} var _r=D(_v); try{ if(_v==='forms'&&window._gcOpenFormsNow){ [0,60,160,320,600].forEach(function(ms){ setTimeout(window._gcOpenFormsNow, ms); }); } }catch(e){} return _r; };window._openJobDetail=Pe;window._gcSetOpenItem=Pe;window._gcSetEstEditMode=Ae;window._gcOpenEstimateObj=function(_est){try{Pe(_est);Ae("edit");D("estimates");}catch(_e){}};window._gcSetEstimates=ga;window._gcEstimatesState=fa;window._gcReadOpenEstimate=function(){try{return be;}catch(_e){return null;}};window._gcRefreshOpenEstimate=function(_est){try{Pe(_est);}catch(_e){}};window._gcGetProducts=function(){return Da;};window._gcSetProducts=function(f){Ia(f);};window._gcAddToPriceList=function(_nm,_cost,_unit,_cat,_sku){try{var _norm=function(s){return String(s==null?"":s).toLowerCase().replace(/\s+/g," ").trim();};var _key=_norm(_nm);var _pc=parseFloat(_cost)||0;Ia(function(T){var _arr=Array.isArray(T)?T:[];var L=_arr.findIndex(function(Y){return Y&&Y.name&&_norm(Y.name)===_key;});if(L>=0){var Y2=_arr.slice();Y2[L]=Object.assign({},Y2[L],{cost:_pc,unit:_unit||Y2[L].unit||"ea",cat:_cat||Y2[L].cat||"Misc"});return Y2;}return _arr.concat([{id:$t("P"),name:String(_nm).trim(),sku:_sku||"",v:"V1",cat:_cat||"Misc",unit:_unit||"ea",cost:_pc}]);});try{ae(function(S){if(!Array.isArray(S))return S;var _ch=false;var S2=S.map(function(sheet){if(!sheet||!Array.isArray(sheet.items))return sheet;var _it=sheet.items.map(function(it){if(it&&it.name&&_norm(it.name)===_key&&(parseFloat(it.uc)||0)!==_pc){_ch=true;return Object.assign({},it,{uc:_pc});}return it;});return _ch?Object.assign({},sheet,{items:_it}):sheet;});return S2;});}catch(_se){}try{if(window._gcSetRatePrice)window._gcSetRatePrice(_nm,_pc,(_unit||"ea"),_cat);}catch(_re){}}catch(_e){console.warn("addToPriceList",_e);}};window._gcSetPriceSheets=ae;try{localStorage.setItem("grayco_view",P)}catch(e){}},[P]);ce.useEffect(function(){try{window._gcEstimatesState=fa;}catch(_e){}},[fa]);ce.useEffect(function(){try{be&&be.id?sessionStorage.setItem("grayco_openpid",be.id):sessionStorage.removeItem("grayco_openpid")}catch(e){}},[be]);ce.useEffect(function(){try{window._gcUx=window._gcUx||Ux}catch(_u){}try{if(window._gcViewAllowed&&!window._gcViewAllowed(P)){window._gcViewRefused&&window._gcViewRefused(P);D("dashboard");return;}}catch(_g){}if(!window._crmHistory)window._crmHistory={stack:[],future:[],current:"",ignoring:false};var h=window._crmHistory;var key=P+(s||"");if(key!==h.current&&!h.ignoring){if(h.current)h.stack.push(h.current);h.future=[];h.current=key;try{history.pushState({tab:P,sel:s},"","")}catch(e){}}},[P,s]);ce.useEffect(()=>{pu.current||(pu.current=!0,(async()=>{await O5();const g=async(ze,et)=>await sl(ze,et),te=await g("user",null);try{if(te&&window._gcMeIn)te=window._gcMeIn(te)}catch(_m){}te&&r(te);window._gcSec2SetMe=r;window._gcSetMeUser=r;const H=await g("navOrders",{});Ct(H);const _=await g("priceLog",[]);aa(_);const Q=await g("lastPriceSync",null);ta(Q);const y=await g("users",$x);window._uDef=$x;window._gcUsersRaw=Ya;Ya(window._healUsers?window._healUsers(y,$x):y);let T=await g("projects",[]);if(!Array.isArray(T))T=[];let L=!1;T.forEach(ze=>{ze.estFinish&&(ze.endDate||(ze.endDate=ze.estFinish),delete ze.estFinish,L=!0)});const Y=new Set;let We=!1;T.forEach(ze=>{if(ze.autoPO&&/^[A-Z]{1,2}\d{3,4}$/.test(ze.autoPO)){Y.add(ze.autoPO);return}We=!0,ze.autoPO=ad(Y),Y.add(ze.autoPO)}),Wn(T),(We||L)&&ma("projects",T);const B=await g("estimates",[]);ga(B);const U=await g("expenses",[]);Nn(U);const Z=await g("schedule",[]);rn(Z);const w=await g("candidates",[]);Ja(w);const E=await g("vendors",Xx);La(E);const q=await g("priceEdits",{}),ke=await g("customProducts",[]);if(Object.keys(q).length>0||ke.length>0){const ze=ll.map(et=>q[et.id]!==void 0?{...et,cost:q[et.id]}:et);Ia([...ze,...ke])}const z=await g("leads",[]);$r(z);const De=await g("cos",[]);Gr(De);const Ve=await g("logs",[]);pr(Ve);const xt=await g("punch",[]);Us(xt);const M=await g("invs",[]);Oa(M);const N=await g("warrs",[]);rs(N);const Ee=await g("tmpls",[]);qr(Ee);const Je=await g("inspections",[]);Ki(Je);const W=await g("photos",[]);_i(W);const F=await g("laborRates",[]);O(F);const xe=await g("priceSheets",[]);ae(xe);const X=await g("ccTrans",[]);he(X);const de=await g("ccCards",xi);lt(de);const Oe=await g("projectDocs",[]);nt(Oe);const Re=(function(L){/*DALEOUT*/try{var f={};try{f=JSON.parse(localStorage.getItem("gc_fired_users")||"{}")||{}}catch(x){}/* NONAMES: the let-go list is data */(Array.isArray(y)?y:[]).concat(((window._crm||{}).users)||[]).forEach(function(u){if(u&&u.active===false){if(u.name)f[String(u.name).trim().toLowerCase()]=1;if(u.email)f[String(u.email).trim().toLowerCase()]=1;}});var ch=0,out=(Array.isArray(L)?L:[]).map(function(b){if(!b)return b;var c=null;["assignedTo","pm","estimator","assignee"].forEach(function(k){var v=String(b[k]||"").trim().toLowerCase();if(v&&f[v]&&window._gcRoleHolders&&window._gcRoleHolders.holder("owner1")){c=c||Object.assign({},b);c[k]=(window._gcRoleHolders&&window._gcRoleHolders.holder("owner1")?window._gcRoleHolders.name("owner1"):"Unassigned");c.formerAssignee=b[k];c.reassignNote="Reassign — "+b[k]+" is no longer active";}});if(c){c.updatedAt=new Date().toISOString();ch++;return c}return b});if(ch){setTimeout(function(){try{window.idbSet&&window.idbSet("bidLists",out);var u=window._supaUpsertNow||window._supaUpsert;u&&u("bidLists",out)}catch(x){}},4000)}return out}catch(e){return L}})(await g("bidLists",[]));tt(Re);const K=await g("customers",[]);Jt(window._gcLoadKeep?window._gcLoadKeep("customers",K):K);/* patch CUSTSYNC */const $e=await g("scopes",[]);Es($e),a(!1)})())},[]),ce.useEffect(()=>{var _importHandler=function(ev){var _src=ev.detail;if(!_src)return;var _c=[];if(_src.projects&&_src.projects.length){Wn(_src.projects);Kx("projects",_src.projects);td("projects",_src.projects);_c.push(_src.projects.length+" projects")}if(_src.leads&&_src.leads.length){$r(function(p){var ids=new Set(p.map(function(x){return x.id}));var nL=_src.leads.filter(function(x){return!ids.has(x.id)});return p.concat(nL)});td("leads",_src.leads);_c.push(_src.leads.length+" leads")}if(_src.vendors&&_src.vendors.length){La(_src.vendors);Kx("vendors",_src.vendors);td("vendors",_src.vendors);_c.push(_src.vendors.length+" vendors")}if(_src.estimates&&_src.estimates.length){ga(function(_prev){var _pp=Array.isArray(_prev)?_prev:[];var _ids=new Set(_pp.map(function(x){return x&&x.id}));var _merged=_pp.concat(_src.estimates.filter(function(x){return x&&!_ids.has(x.id);}));Kx("estimates",_merged);td("estimates",_merged);return _merged;});_c.push(_src.estimates.length+" estimates")}if(_src.expenses&&_src.expenses.length){Nn(_src.expenses);Kx("expenses",_src.expenses);td("expenses",_src.expenses);_c.push(_src.expenses.length+" expenses")}if(_src.schedule&&_src.schedule.length){rn(_src.schedule);Kx("schedule",_src.schedule);td("schedule",_src.schedule);_c.push(_src.schedule.length+" schedule")}if(_src.invoices&&_src.invoices.length){Oa(_src.invoices);Kx("invs",_src.invoices);td("invs",_src.invoices);_c.push(_src.invoices.length+" invoices")}if(_src.bids&&_src.bids.length){Gr(_src.bids);Kx("cos",_src.bids);td("cos",_src.bids);_c.push(_src.bids.length+" COs")}if(_src.logs&&_src.logs.length){pr(_src.logs);Kx("logs",_src.logs);td("logs",_src.logs);_c.push(_src.logs.length+" logs")}if(_src.warranties&&_src.warranties.length){rs(_src.warranties);Kx("warrs",_src.warranties);td("warrs",_src.warranties);_c.push(_src.warranties.length+" warranties")}if(_src.templates&&_src.templates.length){qr(_src.templates);Kx("tmpls",_src.templates);td("tmpls",_src.templates);_c.push(_src.templates.length+" templates")}if(_src.inboundBids&&_src.inboundBids.length){_setIb(_src.inboundBids);Kx("inboundBids",_src.inboundBids);td("inboundBids",_src.inboundBids);_c.push(_src.inboundBids.length+" bids")}if(_c.length)se("\u2705 LOADED & PUSHED TO CLOUD: "+_c.join(", "));else se("No data found in file")};var _exportHandler=function(){var _data={projects:Wt,estimates:fa,expenses:Ea,schedule:__gcLa0,bids:hr,logs:Gi,invoices:Ba,warranties:Ts,templates:Kr,inboundBids:_ib,exportedBy:n.name,exportedAt:new Date().toISOString()};var _blob=new Blob([JSON.stringify(_data,null,2)],{type:"application/json"});var _a=document.createElement("a");_a.href=URL.createObjectURL(_blob);_a.download="GrayCo_Backup_"+new Date().toISOString().slice(0,10)+".json";_a.click();se("Backup downloaded")};window.addEventListener("importData",_importHandler);window.addEventListener("exportData",_exportHandler);return()=>{window.removeEventListener("importData",_importHandler);window.removeEventListener("exportData",_exportHandler)}});const ia=ce.useRef(!1);ce.useEffect(()=>{t||(ia.current=!0)},[t]),ce.useEffect(()=>{ia.current&&ma("user",n);window._gcMeNow=n;try{localStorage.setItem("grayco_user",(n&&n.name)||"")}catch(_e){}},[n]),ce.useEffect(()=>{ia.current&&ma("navOrders",wt)},[wt]),ce.useEffect(()=>{ia.current&&ma("priceLog",we)},[we]),ce.useEffect(()=>{ia.current&&ma("lastPriceSync",_n)},[_n]),ce.useEffect(()=>{ia.current&&ma("users",An)},[An]),ce.useEffect(()=>{ia.current&&ma("projects",Wt)},[Wt]),ce.useEffect(()=>{ia.current&&ma("estimates",fa)},[fa]),ce.useEffect(()=>{ia.current&&ma("expenses",Ea)},[Ea]),ce.useEffect(()=>{if(ia.current){ma("schedule",__gcLa0);try{if(window._supaUpsert)window._supaUpsert("schedule",__gcLa0);}catch(_su){}}},[__gcLa0]),ce.useEffect(()=>{ia.current&&ma("candidates",Yn)},[Yn]),ce.useEffect(()=>{ia.current&&ma("vendors",kn);try{if(window.__GC_SUBLIST_CHANGED__)window.__GC_SUBLIST_CHANGED__(kn)}catch(_sc){}},[kn]),ce.useEffect(()=>{if(!ia.current)return;const g=new Set(ll.map(_=>_.id)),te={};Da.forEach(_=>{if(g.has(_.id)){const Q=ll.find(y=>y.id===_.id);Q&&Q.cost!==_.cost&&(te[_.id]=_.cost)}});const H=Da.filter(_=>!g.has(_.id));ma("priceEdits",te),ma("customProducts",H);try{window._gcAllProducts=Da;}catch(_e){}},[Da]),ce.useEffect(()=>{try{if(Array.isArray(rr)&&(ia.current||rr.length))window.__gcLeadsLive=rr;}catch(_lv){}/* patch R17FIX2 */ia.current&&ma("leads",rr);try{window._gcLA&&window._gcLA.onLeads(rr)}catch(_la){}},[rr]),ce.useEffect(()=>{ia.current&&ma("cos",hr)},[hr]),ce.useEffect(()=>{ia.current&&ma("logs",Gi)},[Gi]),ce.useEffect(()=>{ia.current&&ma("punch",Er)},[Er]),ce.useEffect(()=>{ia.current&&ma("invs",Ba)},[Ba]),ce.useEffect(()=>{ia.current&&ma("warrs",Ts)},[Ts]),ce.useEffect(()=>{ia.current&&ma("tmpls",Kr)},[Kr]),ce.useEffect(()=>{ia.current&&ma("inspections",$s)},[$s]),ce.useEffect(()=>{ia.current&&ma("photos",Gs)},[Gs]),ce.useEffect(()=>{ia.current&&ma("laborRates",qi)},[qi]),ce.useEffect(()=>{ia.current&&ma("priceSheets",fe)},[fe]),ce.useEffect(()=>{ia.current&&ma("ccTrans",oe)},[oe]),ce.useEffect(()=>{ia.current&&ma("ccCards",me)},[me]),ce.useEffect(()=>{ia.current&&ma("projectDocs",gt)},[gt]),ce.useEffect(()=>{ia.current&&ma("bidLists",st)},[st]),ce.useEffect(()=>{ia.current&&ma("customers",Ot)},[Ot]),ce.useEffect(()=>{ia.current&&ma("scopes",ul)},[ul]),ce.useEffect(()=>{var __gcS2=window.__gcSafeSetter||function(n,f){return f};x.current={users:Ya,projects:__gcS2("_setProjects",Wn),estimates:ga,expenses:__gcS2("_setExpenses",Nn),schedule:__gcS2("_setSchedule",rn),candidates:Ja,vendors:La,leads:__gcS2("_setLeads",$r),cos:Gr,logs:pr,punch:Us,invs:__gcS2("_setInvoices",Oa),warrs:rs,tmpls:qr,inspections:Ki,photos:_i,laborRates:O,priceSheets:ae,ccTrans:he,ccCards:lt,projectDocs:__gcS2("_setProjectDocs",nt),bidLists:tt,scopes:Es,customers:Jt};try{window.__gcListSetterOf=function(k){var f=x.current&&x.current[k];return typeof f==="function"?function(v){du.add(k);f(v);setTimeout(function(){du.delete(k)},1000)}:null};/* patch SYNCALL: the list setters */window._gcApplySyncRaw=function(k,v){if(x.current[k]){du.add(k);x.current[k](v);setTimeout(function(){du.delete(k)},1000)}};window._gcApplySync=function(k,v){if(x.current[k]){
+return"Other"},[Gs,__i0]=ce.useState([]),_i=(v)=>__i0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[qi,_O0]=ce.useState([]),O=(v)=>_O0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[fe,_ae0]=ce.useState([]),ae=(v)=>_ae0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[oe,_he0]=ce.useState([]),he=(v)=>_he0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[me,lt]=ce.useState(xi),[gt,_nt0]=ce.useState([]),nt=(v)=>_nt0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[st,_tt0]=ce.useState([]),tt=(v)=>_tt0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[Ot,_Jt0]=ce.useState([]),Jt=(v)=>_Jt0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?(window.__gcCustKeep?window.__gcCustKeep(p,r):r):(Array.isArray(p)?p:[])})/*CUSTKEEP*/,[sn,Gt]=ce.useState(1),[Le,dn]=ce.useState({name:"",client:"",address:"",type:"",pm:"",soldBy:"",scope:"",ccamUrl:"",startDate:"",endDate:"",contract:"",source:"",clientPhone:"",clientEmail:"",notes:"",drawSchedule:""}),__gcLJfill=(window._gcLaunchPrefill=function(o){dn(function(q){return Object.assign({},q,o||{})})}),[qn,_ha0]=ce.useState([]),ha=(v)=>_ha0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[Rn,_gi0]=ce.useState([]),gi=(v)=>_gi0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[ca,_ai0]=ce.useState([]),ai=(v)=>_ai0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[$n,mr]=ce.useState([]),[Na,fu]=ce.useState(!1),[Xr,Jl]=ce.useState("none"),[vi,dl]=ce.useState(null),[Qa,Ql]=ce.useState({createProject:!0,createEstimate:!0,createGoogleDoc:!0,createCalendar:!0,linkCompanyCam:!0,createChecklist:!0,pushToGmail:!1}),[hu,Of]=ce.useState(()=>ad(new Set)),[ul,_Es0]=ce.useState([]),Es=(v)=>_Es0(p=>{const r=typeof v==="function"?v(p):v;return Array.isArray(r)?r:(Array.isArray(p)?p:[])}),[Zl,ss]=ce.useState(null),pu=ce.useRef(!1);ce.useEffect(function(){window._crm=(typeof window.__gcCrmBox==="function"?window.__gcCrmBox:function(o){return o;})({projects:Wt,invoices:Ba,changeOrders:hr,subs:kn,vendors:kn,expenses:Ea,users:An,customers:(window.__gcCustLive?window.__gcCustLive(Ot):window._graycoCustomers)/*CUSTKEEP*/,openProject:be,schedule:__gcLa0,candidates:Yn});try{if(ce&&ce.useState){window.__GC_APP_REACT__=ce;if(window.__GC_REACT_READY__)window.React=ce;}}catch(_re){}var __gcS=window.__gcSafeSetter||function(n,f){return f};window._setExpenses=__gcS("_setExpenses",Nn);window._setInvoices=__gcS("_setInvoices",Oa);window._setSchedule=__gcS("_setSchedule",rn);window._setProjects=__gcS("_setProjects",Wn);window._setLeads=__gcS("_setLeads",$r);window._gcSetBids=tt;window._setUsers=window._setUsers||Ya;window.__gcCoSetUsers=Ya;/* patch COLEAK2: the people list's own setter (Admin → 🏢 Companies) */window._setCustomers=window._setCustomers||Jt;window.__gcSetCustomersNow=Jt;/* patch CUSTALL */window._gcSetCOs=Gr;window._gcApprovedCOs=window._gcApprovedCOs||function(pid){var t=0;try{((window._crm&&window._crm.changeOrders)||[]).forEach(function(c){if(c&&c.pid===pid&&c.deleted!==true&&!c._filed&&/* patch CONTRACTREAD2 */String(c.status||"").toLowerCase()==="approved")t+=parseFloat(c.amt)||0;});}catch(e){}return Math.round(t*100)/100;};window._gcContractWithCOs=window._gcContractWithCOs||function(pid){var p=null;try{p=((window._crm&&window._crm.projects)||[]).find(function(x){return x&&x.id===pid;});}catch(e){}return Math.round(((p?(parseFloat(p.contract)||0):0)+window._gcApprovedCOs(pid))*100)/100;};window.__GC_SET_SUBLIST__=La;window.__GC_RAW_SETTERS__={_setExpenses:__gcS("_setExpenses",Nn),_setInvoices:__gcS("_setInvoices",Oa),_setSchedule:__gcS("_setSchedule",rn),_setProjects:__gcS("_setProjects",Wn),_setLeads:__gcS("_setLeads",$r),_setSubs:La,_setVendors:La};window._gcExpenses=Ea;try{window._setProjectDocs=(window.__gcSafeSetter?window.__gcSafeSetter("_setProjectDocs",_nt0):_nt0);window._gcProjectDocs=gt;}catch(e){}try{window._baseProducts=ll}catch(e){}},[Wt,Ba,hr,kn,Ea,An]);ce.useEffect(function(){try{window._gcOpenProject=be;if(be&&be.id){sessionStorage.setItem("grayco_openpid",be.id);}window.__GC_LAST_VIEW_CHANGE__=Date.now();}catch(e){}},[be]);ce.useEffect(function(){window._setView=function(_v){ try{ localStorage.setItem('grayco_view', _v); }catch(e){} try{ if(window._gcDeskToDo) window._gcDeskToDo.hide('screen: '+_v); }catch(_dt){} /* patch DESKTODO */ try{ if(_v!=='integrations'){ var _cc=document.getElementById('gc-cc-setup'); if(_cc) _cc.remove(); } }catch(e){} var _r=D(_v); try{ if(_v==='forms'&&window._gcOpenFormsNow){ [0,60,160,320,600].forEach(function(ms){ setTimeout(window._gcOpenFormsNow, ms); }); } }catch(e){} return _r; };window._openJobDetail=Pe;window._gcSetOpenItem=Pe;window._gcSetEstEditMode=Ae;window._gcOpenEstimateObj=function(_est){try{Pe(_est);Ae("edit");D("estimates");}catch(_e){}};window._gcSetEstimates=ga;window._gcEstimatesState=fa;window._gcReadOpenEstimate=function(){try{return be;}catch(_e){return null;}};window._gcRefreshOpenEstimate=function(_est){try{Pe(_est);}catch(_e){}};window._gcGetProducts=function(){return Da;};window._gcSetProducts=function(f){Ia(f);};window._gcAddToPriceList=function(_nm,_cost,_unit,_cat,_sku){try{var _norm=function(s){return String(s==null?"":s).toLowerCase().replace(/\s+/g," ").trim();};var _key=_norm(_nm);var _pc=parseFloat(_cost)||0;Ia(function(T){var _arr=Array.isArray(T)?T:[];var L=_arr.findIndex(function(Y){return Y&&Y.name&&_norm(Y.name)===_key;});if(L>=0){var Y2=_arr.slice();Y2[L]=Object.assign({},Y2[L],{cost:_pc,unit:_unit||Y2[L].unit||"ea",cat:_cat||Y2[L].cat||"Misc"});return Y2;}return _arr.concat([{id:$t("P"),name:String(_nm).trim(),sku:_sku||"",v:"V1",cat:_cat||"Misc",unit:_unit||"ea",cost:_pc}]);});try{ae(function(S){if(!Array.isArray(S))return S;var _ch=false;var S2=S.map(function(sheet){if(!sheet||!Array.isArray(sheet.items))return sheet;var _it=sheet.items.map(function(it){if(it&&it.name&&_norm(it.name)===_key&&(parseFloat(it.uc)||0)!==_pc){_ch=true;return Object.assign({},it,{uc:_pc});}return it;});return _ch?Object.assign({},sheet,{items:_it}):sheet;});return S2;});}catch(_se){}try{if(window._gcSetRatePrice)window._gcSetRatePrice(_nm,_pc,(_unit||"ea"),_cat);}catch(_re){}}catch(_e){console.warn("addToPriceList",_e);}};window._gcSetPriceSheets=ae;try{localStorage.setItem("grayco_view",P)}catch(e){}},[P]);ce.useEffect(function(){try{window._gcEstimatesState=fa;}catch(_e){}},[fa]);ce.useEffect(function(){try{be&&be.id?sessionStorage.setItem("grayco_openpid",be.id):sessionStorage.removeItem("grayco_openpid")}catch(e){}},[be]);ce.useEffect(function(){try{window._gcUx=window._gcUx||Ux}catch(_u){}try{if(window._gcViewAllowed&&!window._gcViewAllowed(P)){window._gcViewRefused&&window._gcViewRefused(P);D("dashboard");return;}}catch(_g){}if(!window._crmHistory)window._crmHistory={stack:[],future:[],current:"",ignoring:false};var h=window._crmHistory;var key=P+(s||"");if(key!==h.current&&!h.ignoring){if(h.current)h.stack.push(h.current);h.future=[];h.current=key;try{history.pushState({tab:P,sel:s},"","")}catch(e){}}},[P,s]);ce.useEffect(()=>{pu.current||(pu.current=!0,(async()=>{await O5();const g=async(ze,et)=>await sl(ze,et),te=await g("user",null);try{if(te&&window._gcMeIn)te=window._gcMeIn(te)}catch(_m){}te&&r(te);window._gcSec2SetMe=r;window._gcSetMeUser=r;const H=await g("navOrders",{});Ct(H);const _=await g("priceLog",[]);aa(_);const Q=await g("lastPriceSync",null);ta(Q);const y=await g("users",$x);window._uDef=$x;window._gcUsersRaw=Ya;Ya(window._healUsers?window._healUsers(y,$x):y);let T=await g("projects",[]);if(!Array.isArray(T))T=[];let L=!1;T.forEach(ze=>{ze.estFinish&&(ze.endDate||(ze.endDate=ze.estFinish),delete ze.estFinish,L=!0)});const Y=new Set;let We=!1;T.forEach(ze=>{if(ze.autoPO&&/^[A-Z]{1,2}\d{3,4}$/.test(ze.autoPO)){Y.add(ze.autoPO);return}We=!0,ze.autoPO=ad(Y),Y.add(ze.autoPO)}),Wn(T),(We||L)&&ma("projects",T);const B=await g("estimates",[]);ga(B);const U=await g("expenses",[]);Nn(U);const Z=await g("schedule",[]);rn(Z);const w=await g("candidates",[]);Ja(w);const E=await g("vendors",Xx);La(E);const q=await g("priceEdits",{}),ke=await g("customProducts",[]);if(Object.keys(q).length>0||ke.length>0){const ze=ll.map(et=>q[et.id]!==void 0?{...et,cost:q[et.id]}:et);Ia([...ze,...ke])}const z=await g("leads",[]);$r(z);const De=await g("cos",[]);Gr(De);const Ve=await g("logs",[]);pr(Ve);const xt=await g("punch",[]);Us(xt);const M=await g("invs",[]);Oa(M);const N=await g("warrs",[]);rs(N);const Ee=await g("tmpls",[]);qr(Ee);const Je=await g("inspections",[]);Ki(Je);const W=await g("photos",[]);_i(W);const F=await g("laborRates",[]);O(F);const xe=await g("priceSheets",[]);ae(xe);const X=await g("ccTrans",[]);he(X);const de=await g("ccCards",xi);lt(de);const Oe=await g("projectDocs",[]);nt(Oe);const Re=(function(L){/*DALEOUT*/try{var f={};try{f=JSON.parse(localStorage.getItem("gc_fired_users")||"{}")||{}}catch(x){}/* NONAMES: the let-go list is data */(Array.isArray(y)?y:[]).concat(((window._crm||{}).users)||[]).forEach(function(u){if(u&&u.active===false){if(u.name)f[String(u.name).trim().toLowerCase()]=1;if(u.email)f[String(u.email).trim().toLowerCase()]=1;}});var ch=0,out=(Array.isArray(L)?L:[]).map(function(b){if(!b)return b;var c=null;["assignedTo","pm","estimator","assignee"].forEach(function(k){var v=String(b[k]||"").trim().toLowerCase();if(v&&f[v]&&window._gcRoleHolders&&window._gcRoleHolders.holder("owner1")){c=c||Object.assign({},b);c[k]=(window._gcRoleHolders&&window._gcRoleHolders.holder("owner1")?window._gcRoleHolders.name("owner1"):"Unassigned");c.formerAssignee=b[k];c.reassignNote="Reassign — "+b[k]+" is no longer active";}});if(c){c.updatedAt=new Date().toISOString();ch++;return c}return b});if(ch){setTimeout(function(){try{window.idbSet&&window.idbSet("bidLists",out);var u=window._supaUpsertNow||window._supaUpsert;u&&u("bidLists",out)}catch(x){}},4000)}return out}catch(e){return L}})(await g("bidLists",[]));tt(Re);const K=await g("customers",[]);Jt(window._gcLoadKeep?window._gcLoadKeep("customers",K):K);/* patch CUSTSYNC */const $e=await g("scopes",[]);Es($e),a(!1)})())},[]),ce.useEffect(()=>{var _importHandler=function(ev){var _src=ev.detail;if(!_src)return;var _c=[];if(_src.projects&&_src.projects.length){Wn(_src.projects);Kx("projects",_src.projects);td("projects",_src.projects);_c.push(_src.projects.length+" projects")}if(_src.leads&&_src.leads.length){$r(function(p){var ids=new Set(p.map(function(x){return x.id}));var nL=_src.leads.filter(function(x){return!ids.has(x.id)});return p.concat(nL)});td("leads",_src.leads);_c.push(_src.leads.length+" leads")}if(_src.vendors&&_src.vendors.length){La(_src.vendors);Kx("vendors",_src.vendors);td("vendors",_src.vendors);_c.push(_src.vendors.length+" vendors")}if(_src.estimates&&_src.estimates.length){ga(function(_prev){var _pp=Array.isArray(_prev)?_prev:[];var _ids=new Set(_pp.map(function(x){return x&&x.id}));var _merged=_pp.concat(_src.estimates.filter(function(x){return x&&!_ids.has(x.id);}));Kx("estimates",_merged);td("estimates",_merged);return _merged;});_c.push(_src.estimates.length+" estimates")}if(_src.expenses&&_src.expenses.length){Nn(_src.expenses);Kx("expenses",_src.expenses);td("expenses",_src.expenses);_c.push(_src.expenses.length+" expenses")}if(_src.schedule&&_src.schedule.length){rn(_src.schedule);Kx("schedule",_src.schedule);td("schedule",_src.schedule);_c.push(_src.schedule.length+" schedule")}if(_src.invoices&&_src.invoices.length){Oa(_src.invoices);Kx("invs",_src.invoices);td("invs",_src.invoices);_c.push(_src.invoices.length+" invoices")}if(_src.bids&&_src.bids.length){Gr(_src.bids);Kx("cos",_src.bids);td("cos",_src.bids);_c.push(_src.bids.length+" COs")}if(_src.logs&&_src.logs.length){pr(_src.logs);Kx("logs",_src.logs);td("logs",_src.logs);_c.push(_src.logs.length+" logs")}if(_src.warranties&&_src.warranties.length){rs(_src.warranties);Kx("warrs",_src.warranties);td("warrs",_src.warranties);_c.push(_src.warranties.length+" warranties")}if(_src.templates&&_src.templates.length){qr(_src.templates);Kx("tmpls",_src.templates);td("tmpls",_src.templates);_c.push(_src.templates.length+" templates")}if(_src.inboundBids&&_src.inboundBids.length){_setIb(_src.inboundBids);Kx("inboundBids",_src.inboundBids);td("inboundBids",_src.inboundBids);_c.push(_src.inboundBids.length+" bids")}if(_c.length)se("\u2705 LOADED & PUSHED TO CLOUD: "+_c.join(", "));else se("No data found in file")};var _exportHandler=function(){var _data={projects:Wt,estimates:fa,expenses:Ea,schedule:__gcLa0,bids:hr,logs:Gi,invoices:Ba,warranties:Ts,templates:Kr,inboundBids:_ib,exportedBy:n.name,exportedAt:new Date().toISOString()};var _blob=new Blob([JSON.stringify(_data,null,2)],{type:"application/json"});var _a=document.createElement("a");_a.href=URL.createObjectURL(_blob);_a.download="GrayCo_Backup_"+new Date().toISOString().slice(0,10)+".json";_a.click();se("Backup downloaded")};window.addEventListener("importData",_importHandler);window.addEventListener("exportData",_exportHandler);return()=>{window.removeEventListener("importData",_importHandler);window.removeEventListener("exportData",_exportHandler)}});const ia=ce.useRef(!1);ce.useEffect(()=>{t||(ia.current=!0)},[t]),ce.useEffect(()=>{ia.current&&ma("user",n);window._gcMeNow=n;try{localStorage.setItem("grayco_user",(n&&n.name)||"")}catch(_e){}},[n]),ce.useEffect(()=>{ia.current&&ma("navOrders",wt)},[wt]),ce.useEffect(()=>{ia.current&&ma("priceLog",we)},[we]),ce.useEffect(()=>{ia.current&&ma("lastPriceSync",_n)},[_n]),ce.useEffect(()=>{ia.current&&ma("users",An)},[An]),ce.useEffect(()=>{ia.current&&ma("projects",Wt)},[Wt]),ce.useEffect(()=>{ia.current&&ma("estimates",fa)},[fa]),ce.useEffect(()=>{ia.current&&ma("expenses",Ea)},[Ea]),ce.useEffect(()=>{if(ia.current){ma("schedule",__gcLa0);try{if(window._supaUpsert)window._supaUpsert("schedule",__gcLa0);}catch(_su){}}},[__gcLa0]),ce.useEffect(()=>{ia.current&&ma("candidates",Yn)},[Yn]),ce.useEffect(()=>{ia.current&&ma("vendors",kn);try{if(window.__GC_SUBLIST_CHANGED__)window.__GC_SUBLIST_CHANGED__(kn)}catch(_sc){}},[kn]),ce.useEffect(()=>{if(!ia.current)return;const g=new Set(ll.map(_=>_.id)),te={};Da.forEach(_=>{if(g.has(_.id)){const Q=ll.find(y=>y.id===_.id);Q&&Q.cost!==_.cost&&(te[_.id]=_.cost)}});const H=Da.filter(_=>!g.has(_.id));ma("priceEdits",te),ma("customProducts",H);try{window._gcAllProducts=Da;}catch(_e){}},[Da]),ce.useEffect(()=>{try{if(Array.isArray(rr)&&(ia.current||rr.length))window.__gcLeadsLive=rr;}catch(_lv){}/* patch R17FIX2 */ia.current&&ma("leads",rr);try{window._gcLA&&window._gcLA.onLeads(rr)}catch(_la){}},[rr]),ce.useEffect(()=>{ia.current&&ma("cos",hr)},[hr]),ce.useEffect(()=>{ia.current&&ma("logs",Gi)},[Gi]),ce.useEffect(()=>{ia.current&&ma("punch",Er)},[Er]),ce.useEffect(()=>{ia.current&&ma("invs",Ba)},[Ba]),ce.useEffect(()=>{ia.current&&ma("warrs",Ts)},[Ts]),ce.useEffect(()=>{ia.current&&ma("tmpls",Kr)},[Kr]),ce.useEffect(()=>{ia.current&&ma("inspections",$s)},[$s]),ce.useEffect(()=>{ia.current&&ma("photos",Gs)},[Gs]),ce.useEffect(()=>{ia.current&&ma("laborRates",qi)},[qi]),ce.useEffect(()=>{ia.current&&ma("priceSheets",fe)},[fe]),ce.useEffect(()=>{ia.current&&ma("ccTrans",oe)},[oe]),ce.useEffect(()=>{ia.current&&ma("ccCards",me)},[me]),ce.useEffect(()=>{ia.current&&ma("projectDocs",gt)},[gt]),ce.useEffect(()=>{ia.current&&ma("bidLists",st)},[st]),ce.useEffect(()=>{ia.current&&ma("customers",Ot)},[Ot]),ce.useEffect(()=>{ia.current&&ma("scopes",ul)},[ul]),ce.useEffect(()=>{var __gcS2=window.__gcSafeSetter||function(n,f){return f};x.current={users:Ya,projects:__gcS2("_setProjects",Wn),estimates:ga,expenses:__gcS2("_setExpenses",Nn),schedule:__gcS2("_setSchedule",rn),candidates:Ja,vendors:La,leads:__gcS2("_setLeads",$r),cos:Gr,logs:pr,punch:Us,invs:__gcS2("_setInvoices",Oa),warrs:rs,tmpls:qr,inspections:Ki,photos:_i,laborRates:O,priceSheets:ae,ccTrans:he,ccCards:lt,projectDocs:__gcS2("_setProjectDocs",nt),bidLists:tt,scopes:Es,customers:Jt};try{window.__gcListSetterOf=function(k){var f=x.current&&x.current[k];return typeof f==="function"?function(v){du.add(k);f(v);setTimeout(function(){du.delete(k)},1000)}:null};/* patch SYNCALL: the list setters */window._gcApplySyncRaw=function(k,v){if(x.current[k]){du.add(k);x.current[k](v);setTimeout(function(){du.delete(k)},1000)}};window._gcApplySync=function(k,v){if(x.current[k]){
   // EDITING LOCK: if the user is actively editing a form (a field is focused, or an edit dialog is
   // open), NEVER let an incoming cloud/background sync overwrite the data they're working on. This
   // stops the "typed into a project, took a phone call, everything wiped" data loss.
@@ -314491,6 +314569,583 @@ W._gcCoUserChips = function(u, e){
 W._gcWelcomeUI = { inline: function(row, o){ if (!canSend()) return; var u = ((W._crm && W._crm.users) || []).filter(function(x){ return x && low(x.email) === low(o.email); })[0] || { email: o.email, name: o.name, id: '' }; preview(row, { u: u, inline: true }, null); }, canSend: canSend };
 try { console.log('[GC] 📱 Send welcome text + new-hire profile chips (patch WELCOMEPROFILE)'); } catch (e) {}
 })();
+</script>
+<script id="gc-patch-apptinfo">
+/* __GC_PATCH_APPTINFO__ — ✅ BEFORE YOU BOOK: what the customer's portal and papers need, at appointment time (owner 12/10: "when
+   qualifying the lead because each portal gets different papers designs etc make sure when making appointment the pm makes sure all
+   info we need is in there, other info not needed can be filled out later or by customer").
+   tools/patch_APPTINFO.py · tools/apptinfo_block.js (this text, word for word).
+   The customer portal and the papers are worded and laid out by the customer's KIND (server: portal.js welcomeOf, _lib/welcome.js
+   custKind / WORDS, portaldef baseKind) and the first-appointment welcome carries the portal link — so these must be right when the
+   appointment is set. Every way an appointment is made FROM A LEAD gets a short inline "✅ Before you book" panel:
+     1. the lead window (📤 SENDPM's lead page) → 📅 Set appointment → "Save the appointment";
+     2. GrayCo Field 📅 New appointment (My Schedule, Home, the phone lead page's 📅 New appointment) with a lead, or "＋ A new
+        customer…" (that customer becomes a lead — its name / phone / e-mail / address boxes are this panel's);
+     3. 🚀 Convert to job on the lead (Leads → the lead drawer; the job gets its customer portal link at once).
+   REQUIRED (only these): customer type (🏠 Homeowner · 🛡 Insurance claim · 🏢 Property manager · 🏗 Commercial / GC — pre-filled when
+   the lead already says) · the name (first + last; the company for a property manager or commercial / GC) · a mobile phone OR an
+   e-mail (format checked) · the job address (street, city, ZIP) · the type of work (the Leads type list). Everything else (insurance
+   company / claim #, adjuster, HOA, colors, gate code …) is "can be filled later or by the customer" — 📎 We need from you.
+   The book button stays off until they are filled, with a one-line reason; missing boxes are marked. Owners / admins (by role, never
+   names; not while "View as") can "Book anyway" with a reason — logged on the lead (activity + apptInfoSkip).
+   Typed values are written to the lead (and its customer) when the button is tapped: only non-empty values, each stamped in _fe —
+   nothing is ever blanked. A customer record only fills its empty fields (its type follows the person's pick).
+   Not gated: an appointment with a job or no lead (internal meetings, pre-bid rows, crew work), an edit of an existing appointment.
+   No dialogs, no repeating timers (a redraw is caught by observers; one short wait before the re-tap after a save), no network calls.
+   Console: window._gcApptInfo */
+(function(W){
+'use strict';
+if (W.__GC_PATCH_APPTINFO__) return; W.__GC_PATCH_APPTINFO__ = true;
+var D = W.document, ST = W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout;
+function later(f, ms){ return ST.call(W, f, ms || 0); }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function obj(v){ return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function nowIso(){ return new Date().toISOString(); }
+/* the server's own rules (_lib/welcome.js phone10 / okEmail): a US mobile, a real-looking e-mail */
+function ph10(v){ var d = s(v).replace(/\D/g, ''); var x = d.length === 11 && d[0] === '1' ? d.slice(1) : d; return /^[2-9]\d{9}$/.test(x) ? x : ''; }
+function tidy(v){ var d = ph10(v); return d ? '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + '-' + d.slice(6) : s(v); }
+function okEmail(e){ return /^[^@\s,;<>"]+@[^@\s,;<>"]+\.[a-z]{2,}$/i.test(s(e)); }
+function okZip(z){ return /^\d{5}(-\d{4})?$/.test(s(z)); }
+function okStreet(v){ return /\d/.test(s(v)) && /[a-z]{2,}/i.test(s(v)); }
+var LOG = [];
+var STATS = W.__gcApptInfo = { panels: 0, blocked: 0, booked: 0, overrides: 0, writes: 0, jobs: 0 };
+
+/* ── who ── */
+function auth(){ return W.__GC_AUTH__ || {}; }
+function myEmail(){ try { var e = auth().email && auth().email(); if (e) return low(e); } catch (e) {} try { var g = JSON.parse(localStorage.getItem('grayco_user') || '{}'); return low(g.email); } catch (e) { return ''; } }
+function users(){ return arr(W._crm && W._crm.users); }
+function meU(){ var e = myEmail(); return users().filter(function(u){ return e && low(u.email) === e && u.active !== false; })[0] || null; }
+function myName(){ var u = meU(); if (u && s(u.name)) return s(u.name); try { var g = JSON.parse(localStorage.getItem('grayco_user') || '{}'); if (s(g.name)) return s(g.name); } catch (e) {} return myEmail(); }
+function vas(){ try { return !!(W._gcVAS && W._gcVAS.active && W._gcVAS.active()); } catch (e) { return false; } }
+/* Owner / Admin by role: the sign-in's admin flag, or the people list's Admin role / owner pay type — never a name */
+function isOwnerAdmin(){
+  if (vas()) return false;
+  try { if (auth().isAdmin && auth().isAdmin()) return true; } catch (e) {}
+  var u = meU(); return !!u && (/^admin$/i.test(s(u.role)) || low(u.payType) === 'owner');
+}
+
+/* ── the records ── */
+function leads(){ var l = arr(W._crm && W._crm.leads); if (!l.length) { try { if (typeof W._gcLaLeads === 'function') l = arr(W._gcLaLeads()); } catch (e) {} } return l; }
+function jobOfLead(l){ var id = s(l && l.id); if (!id) return null; return arr(W._crm && W._crm.projects).filter(function(p){ return !p.deleted && (s(p.leadId) === id || s(p.fromLeadId) === id || (s(l.projectId) && s(p.id) === s(l.projectId)) || (s(l.jobId) && s(p.id) === s(l.jobId)) || (s(l.convertedTo) && s(p.id) === s(l.convertedTo))); })[0] || null; }
+function leadById(id){ id = s(id); if (!id) return null; var c = /^LI-/.test(id) ? 'LEADIN-' + id.slice(3) : id; return leads().filter(function(l){ return s(l.id) === c || s(l.id) === id || (s(l.inboxId) && s(l.inboxId) === id); })[0] || null; }
+function customers(){ var c = arr(W._crm && W._crm.customers); if (!c.length) c = arr(W._graycoCustomers); return c; }
+function custOf(l){
+  if (!l) return null; var C = customers(), id = s(l.customerId || l.custId);
+  if (id) { var a = C.filter(function(c){ return s(c.id) === id; })[0]; if (a) return a; }
+  var ph = ph10(l.phone || l.clientPhone), em = low(l.email || l.clientEmail);
+  return C.filter(function(c){ return c.deleted !== true && ((ph && ph10(c.phone || c.mobile || c.cell) === ph) || (okEmail(em) && low(c.email) === em)); })[0] || null;
+}
+
+/* ── the four kinds (the server's custKind: 'homeowner' | 'insurance' | 'pm' | 'gc') ── */
+var KINDS = [['homeowner', '🏠', 'Homeowner'], ['insurance', '🛡', 'Insurance claim'], ['pm', '🏢', 'Property manager'], ['gc', '🏗', 'Commercial / GC']];
+function kindLabel(k){ var r = KINDS.filter(function(x){ return x[0] === k; })[0]; return r ? r[2] : ''; }
+function biz(k){ return k === 'pm' || k === 'gc'; }
+function kindFromWords(t){
+  t = low(t); if (!t) return '';
+  if (/insur|claim/.test(t)) return 'insurance';
+  if (/propert|landlord|\bhoa\b|owners?['’]?\s*assoc|investor|rental|apartment|prop\s*mgmt|propmgr/.test(t)) return 'pm';
+  if (/\bgc\b|general\s*contract|contractor|commercial|business|builder|developer|industrial|government|municipal/.test(t)) return 'gc';
+  if (/home|resid|individual/.test(t)) return 'homeowner';
+  return '';
+}
+/* pre-filled when the lead (or its customer) already says */
+function kindOfLead(l, cu){
+  l = obj(l); cu = obj(cu);
+  if (KINDS.some(function(x){ return x[0] === s(l.custKind); })) return s(l.custKind);
+  var k = kindFromWords([l.customerType, l.clientType].join(' ')) || kindFromWords([cu.type, cu.customerType, cu.clientType, cu.category].join(' '));
+  if (k) return k;
+  if (l.isInsurance === true || s(l.claimNumber) || s(l.claimNo) || s(l.claimId)) return 'insurance';
+  if (low(l.portalStyle) === 'gc' || l.gcJob === true || low(l.hiredBy) === 'gc' || l.hiredByGC === true) return 'gc';
+  if (low(l.portalStyle) === 'home' || low(l.portalStyle) === 'homeowner') return 'homeowner';
+  return kindFromWords([l.leadKind, l.type, l.projectType].join(' '));
+}
+
+/* ── the type of work: the Leads type list (patch LEADS LEAD_TYPES), the trades in it ── */
+var NOT_TRADE = /^(insurance claim|residential|commercial|industrial|government|bid invitation)$/i;
+var TRADE_FALLBACK = ['Roofing', 'Restoration – Water', 'Restoration – Fire', 'Restoration – Storm', 'Mitigation', 'Environmental', 'Remodel', 'Other'];
+function trades(){ var L = []; try { L = (W._gcLeadTypes && Array.isArray(W._gcLeadTypes.list)) ? W._gcLeadTypes.list.slice() : []; } catch (e) {} L = L.filter(function(t){ return s(t) && !NOT_TRADE.test(s(t)); }); return L.length ? L : TRADE_FALLBACK.slice(); }
+var TRADE_WORDS = [[/roof|shingle|gutter/, 'Roofing'], [/water|flood|leak|burst|pipe/, 'Restoration – Water'], [/fire|smoke|soot/, 'Restoration – Fire'], [/storm|hail|wind|tree/, 'Restoration – Storm'],
+  [/mitig|dry.?out/, 'Mitigation'], [/environ|asbestos|mold|mould|lead paint|abatement/, 'Environmental'], [/remodel|renovat|kitchen|bath|addition|reno\b/, 'Remodel']];
+function tradeOf(l){
+  l = obj(l); var T = trades(), pick = function(v){ v = s(v); return T.filter(function(t){ return low(t) === low(v); })[0] || ''; };
+  var own = pick(l.trade) || pick(l.workType); if (own) return own;
+  try { if (W._gcLeadTypes && W._gcLeadTypes.of) { var of = W._gcLeadTypes.of(l) || []; for (var i = 0; i < of.length; i++) { var p = pick(of[i]); if (p) return p; } } } catch (e) {}
+  var t = low([l.type, l.projectType, l.jobType, l.leadKind].join(' '));
+  for (var j = 0; j < TRADE_WORDS.length; j++) if (TRADE_WORDS[j][0].test(t)) { var q = pick(TRADE_WORDS[j][1]); if (q) return q; }
+  return '';
+}
+
+/* ── the address: "123 Main St, Memphis, TN 38103" → parts ── */
+function parseAddr(a){
+  a = s(a).replace(/\s+/g, ' '); var out = { street: '', city: '', state: '', zip: '' }; if (!a) return out;
+  var m = /[\s,]*\b(\d{5})(?:-\d{4})?\s*(?:,?\s*(?:usa|us|united states))?\s*$/i.exec(a); if (m) { out.zip = m[1]; a = a.slice(0, m.index); }
+  var m2 = /[\s,]+([A-Za-z]{2})\s*,?\s*$/.exec(a); if (m2 && /^(al|ak|az|ar|ca|co|ct|de|fl|ga|hi|id|il|in|ia|ks|ky|la|me|md|ma|mi|mn|ms|mo|mt|ne|nv|nh|nj|nm|ny|nc|nd|oh|ok|or|pa|ri|sc|sd|tn|tx|ut|vt|va|wa|wv|wi|wy|dc)$/i.test(m2[1])) { out.state = m2[1].toUpperCase(); a = a.slice(0, m2.index); }
+  var parts = a.split(',').map(s).filter(Boolean);
+  if (parts.length >= 2) { out.street = parts[0]; out.city = parts.slice(1).join(', '); } else out.street = parts[0] || '';
+  return out;
+}
+function joinAddr(v){ var tail = [s(v.state), s(v.zip)].filter(Boolean).join(' '); return [s(v.street), s(v.city), tail].filter(Boolean).join(', '); }
+
+/* ── what the lead already has → the panel's values ── */
+function splitName(n){ n = s(n).replace(/\s+/g, ' '); if (!n || /^google lsa caller|^\(?\d{3}\)?[\s.-]?\d{3}/i.test(n) || /@/.test(n)) return { first: '', last: '' }; var p = n.split(' '); return { first: p[0] || '', last: p.length > 1 ? p.slice(1).join(' ') : '' }; }
+function fromLead(l){
+  l = obj(l); var cu = obj(custOf(l)), c = obj(l.contact), ex = obj(l.leadExtra), k = kindOfLead(l, cu);
+  var nm = (s(l.firstName) || s(l.lastName)) ? { first: s(l.firstName), last: s(l.lastName) } : splitName(s(l.contactName) || s(c.name) || s(l.client) || s(cu.firstName && (cu.firstName + ' ' + s(cu.lastName))) || s(cu.name));
+  var company = s(l.company) || s(l.companyName) || s(l.gc) || s(l.gcName) || (biz(k) ? s(l.client) || s(cu.company) || s(cu.name) : s(cu.company));
+  var phone = [l.phone, l.clientPhone, l.mobile, l.cell, l.contactPhone, c.phone, ex.phone, ex.smsFrom, l.smsFrom, l.gcPhone, cu.mobile, cu.cell, cu.phone].map(ph10).filter(Boolean)[0] || '';
+  var email = [l.email, l.clientEmail, l.contactEmail, c.email, l.gcEmail, cu.email].map(s).filter(okEmail)[0] || '';
+  var pa = parseAddr(s(l.address) || s(l.jobAddress) || s(l.siteAddress) || s(c.address) || s(cu.address));
+  return { kind: k, first: nm.first, last: nm.last, company: company, phone: phone ? tidy(phone) : '', email: email,
+    street: s(l.street) || pa.street, city: s(l.city) || pa.city, state: s(l.state) || pa.state, zip: s(l.zip) || s(l.postalCode) || pa.zip, trade: tradeOf(l) };
+}
+
+/* ── the check: only what the portal and the papers need ── */
+function check(v){
+  v = obj(v); var miss = [];
+  if (!KINDS.some(function(x){ return x[0] === v.kind; })) miss.push({ k: 'kind', t: 'customer type' });
+  if (biz(v.kind)) { if (!s(v.company)) miss.push({ k: 'name', t: 'company name' }); }
+  else if (!s(v.first) || !s(v.last)) miss.push({ k: 'name', t: !s(v.first) && !s(v.last) ? 'first and last name' : !s(v.first) ? 'first name' : 'last name' });
+  var pOk = !!ph10(v.phone), eOk = okEmail(v.email), pBad = !!s(v.phone) && !pOk, eBad = !!s(v.email) && !eOk;
+  if (pBad) miss.push({ k: 'phone', t: 'a 10-digit mobile number' });
+  if (eBad) miss.push({ k: 'email', t: 'a valid e-mail' });
+  if (!pOk && !eOk && !pBad && !eBad) miss.push({ k: 'contact', t: 'mobile phone or e-mail' });
+  if (!okStreet(v.street)) miss.push({ k: 'street', t: 'street address' });
+  if (!s(v.city)) miss.push({ k: 'city', t: 'city' });
+  if (!okZip(v.zip)) miss.push({ k: 'zip', t: s(v.zip) ? 'a 5-digit ZIP' : 'ZIP' });
+  if (!s(v.trade)) miss.push({ k: 'trade', t: 'type of work' });
+  return { ok: !miss.length, missing: miss };
+}
+function reason(c){ return c.ok ? '✓ Everything the portal and papers need is here.' : 'Booking is off until you add: ' + c.missing.map(function(m){ return m.t; }).join(', ') + '.'; }
+
+/* ── writing back: the lead (field by field, stamped in _fe; never a blank) and its customer (empty fields only) ── */
+function fe(x, k, v, at, by){ var f = Object.assign({}, obj(x._fe)); f[k] = { v: v, at: at, by: by }; x._fe = f; }
+function leadChanges(l, v){
+  l = obj(l); var ch = {}, k = v.kind, put = function(f, val){ val = typeof val === 'boolean' ? val : s(val); if (val === '' || val == null) return; if (typeof val === 'boolean' ? l[f] !== val : s(l[f]) !== val) ch[f] = val; };
+  if (k) { put('custKind', k); put('customerType', kindLabel(k)); put('clientType', kindLabel(k));
+    put('portalStyle', k === 'gc' ? 'gc' : k === 'pm' ? 'pm' : 'home');
+    if (k === 'insurance') put('isInsurance', true);
+    if (k === 'pm' && !s(l.category)) put('category', 'Property management'); }
+  var full = s(v.first) && s(v.last) ? s(v.first) + ' ' + s(v.last) : '';
+  if (biz(k)) { put('company', v.company); put('client', v.company); if (full) put('contactName', full); }
+  else if (full) { put('firstName', v.first); put('lastName', v.last); put('client', full); put('contactName', full); }
+  if (!s(l.name) && (biz(k) ? s(v.company) : full)) put('name', biz(k) ? v.company : full);
+  if (ph10(v.phone) && ph10(l.phone) !== ph10(v.phone)) put('phone', tidy(v.phone));
+  if (okEmail(v.email) && low(l.email) !== low(v.email)) put('email', s(v.email));
+  put('street', v.street); put('city', v.city); put('state', s(v.state).toUpperCase()); put('zip', v.zip);
+  var cur = parseAddr(l.address), want = joinAddr(v);
+  if (okStreet(v.street) && (low(cur.street) !== low(v.street) || low(cur.city) !== low(v.city) || (s(v.zip) && cur.zip !== s(v.zip)))) put('address', want);
+  if (s(v.trade)) { put('trade', v.trade); put('workType', v.trade);
+    /* the lead's own type only when it has none — and never one the server would read as insurance for a customer picked as not insurance */
+    if (!s(l.type) && !(k && k !== 'insurance' && /insur|claim|mitig|restor|water|fire|smoke|flood|mold|storm|hail/i.test(v.trade))) put('type', v.trade); }
+  return ch;
+}
+function custChanges(c, v){
+  c = obj(c); var ch = {}, k = v.kind, fill = function(f, val){ val = s(val); if (val && !s(c[f])) ch[f] = val; };
+  if (k) { if (low(c.type) !== low(kindLabel(k))) ch.type = kindLabel(k); if (low(c.customerType) !== low(kindLabel(k))) ch.customerType = kindLabel(k); }
+  if (biz(k)) { fill('company', v.company); fill('name', v.company); }
+  else { fill('firstName', v.first); fill('lastName', v.last); if (s(v.first) && s(v.last)) fill('name', s(v.first) + ' ' + s(v.last)); }
+  if (ph10(v.phone) && !ph10(c.phone) && !ph10(c.mobile) && !ph10(c.cell)) ch.phone = tidy(v.phone);
+  if (okEmail(v.email)) fill('email', v.email);
+  if (okStreet(v.street) && !s(c.address)) ch.address = joinAddr(v);
+  fill('city', v.city); fill('state', s(v.state).toUpperCase()); fill('zip', v.zip);
+  return ch;
+}
+/* these are this person's own saves (a booking tap): the screen-hold (ONLYYOU) parks a list change made more than a moment after a
+   tap, and keeps only the last one — so they are marked as the person's save while they go in (the way GrayCo Field's own save does) */
+var MS_N = 0;
+function manualOn(){ MS_N++; try { W.__GC_MANUAL_SAVE__ = true; } catch (e) {} }
+function manualOff(){ later(function(){ if (--MS_N <= 0) { MS_N = 0; try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} } }, 1500); }
+function mine(f){ manualOn(); try { return f(); } finally { manualOff(); } }
+function saveLead(id, fn2){ return mine(function(){ return saveLead0(id, fn2); }); }
+function saveLead0(id, fn2){
+  var H = W._gcLeadsHub;
+  /* this page's list now (LEADSTICK's way), so the button's own code reads the new values at once */
+  try { var cl = W._crm && W._crm.leads; if (Array.isArray(cl)) W._crm.leads = cl.map(function(x){ if (!x || s(x.id) !== s(id)) return x; var c = Object.assign({}, x); fn2(c); return c; }); } catch (e) {}
+  if (H && typeof H.patchLead === 'function') return Promise.resolve(H.patchLead(id, function(l){ return fn2(l); })).then(function(ok){ return ok !== false; }, function(){ return false; });
+  if (typeof W._setLeads !== 'function') return Promise.resolve(false);
+  try { W._setLeads(function(prev){ return (Array.isArray(prev) ? prev : []).map(function(l){ if (!l || s(l.id) !== s(id)) return l; var c = Object.assign({}, l); fn2(c); c.updatedAt = nowIso(); return c; }); }); } catch (e) { return Promise.resolve(false); }
+  return Promise.resolve(true);
+}
+function saveCust(id, ch, at, by){ return mine(function(){ return saveCust0(id, ch, at, by); }); }
+function saveCust0(id, ch, at, by){
+  if (typeof W._setCustomers !== 'function' || !Object.keys(ch).length) return false;
+  var f = function(c){ var o = Object.assign({}, c, ch, { updatedAt: at }); Object.keys(ch).forEach(function(k){ fe(o, k, ch[k], at, by); }); return o; };
+  try { if (W._crm && Array.isArray(W._crm.customers)) W._crm.customers = W._crm.customers.map(function(c){ return c && s(c.id) === s(id) ? f(c) : c; }); } catch (e) {}
+  try { W._setCustomers(function(prev){ return (Array.isArray(prev) ? prev : []).map(function(c){ return c && s(c.id) === s(id) ? f(c) : c; }); }); } catch (e) { return false; }
+  try { if (typeof W._gcSyncDirty === 'function') W._gcSyncDirty(['customers']); } catch (e) {}
+  return true;
+}
+/* → { changed, fields, promise } */
+function writeBack(leadId, v, skip, why){
+  var l = leadById(leadId); if (!l) return { changed: false, fields: [], promise: Promise.resolve(false) };
+  var at = nowIso(), by = myName(), ch = leadChanges(l, v), fields = Object.keys(ch), cu = custOf(l), cch = cu ? custChanges(cu, v) : {};
+  if (!fields.length && !skip && !Object.keys(cch).length) return { changed: false, fields: [], promise: Promise.resolve(true) };
+  STATS.writes++;
+  var p = saveLead(s(l.id), function(x){
+    Object.keys(ch).forEach(function(k){ x[k] = ch[k]; fe(x, k, ch[k], at, by); });
+    x.apptInfoAt = at; x.apptInfoBy = by;
+    if (cu && !s(x.customerId)) x.customerId = s(cu.id);
+    var a = arr(x.activity).slice();
+    if (fields.length) a.push({ id: 'APPTINFO_' + at, type: 'apptinfo', text: '✅ Before you book' + (why ? ' (' + why + ')' : '') + ': ' + fields.filter(function(f){ return !/^(_fe|clientType|custKind)$/.test(f); }).map(function(f){ return f + ' ' + (f === 'isInsurance' ? 'yes' : s(ch[f])).slice(0, 60); }).join(' · '), at: at, by: by });
+    if (skip) { a.push({ id: 'APPTINFO_SKIP_' + at, type: 'apptinfo_skip', text: '⚠ Booked anyway without: ' + skip.missing.join(', ') + ' — reason: ' + skip.reason, at: at, by: by });
+      x.apptInfoSkip = arr(x.apptInfoSkip).concat([{ at: at, by: by, byEmail: myEmail(), reason: skip.reason, missing: skip.missing, path: skip.path }]).slice(-20); }
+    x.activity = a.slice(-200);
+  });
+  if (cu && Object.keys(cch).length) saveCust(cu.id, cch, at, by);
+  LOG.push({ at: at, lead: s(l.id), fields: fields, cust: cu ? Object.keys(cch) : [], skip: skip || null }); LOG = LOG.slice(-40);
+  return { changed: true, fields: fields, promise: p };
+}
+
+/* ── the panel ── */
+var CSS = [
+  '.gcai{margin:10px 0;padding:12px;border:1px solid #d1d5db;border-left:4px solid #16a34a;border-radius:12px;background:#fff;color:#1f2937;font:15px/1.35 Inter,-apple-system,Arial,sans-serif;box-sizing:border-box;max-width:100%;text-align:left}',
+  '.gcai *{box-sizing:border-box}.gcai.bad{border-left-color:#d97706}',
+  '.gcai-h{font-weight:800;font-size:16px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline}.gcai-h small{font-weight:500;font-size:12.5px;color:#4b5563}',
+  '.gcai-r{margin-top:8px;padding:6px 8px;border-radius:10px;border:1px solid transparent}.gcai-r>label,.gcai-r>.gcai-l{display:block;font-weight:700;font-size:13px;color:#374151;margin-bottom:3px}',
+  '.gcai-r.miss{border-color:#fca5a5;background:#fef2f2}.gcai-r.miss>label::after,.gcai-r.miss>.gcai-l::after{content:" — needed";color:#b91c1c;font-weight:800}',
+  '.gcai-g{display:flex;flex-wrap:wrap;gap:6px}.gcai-g>*{flex:1 1 140px;min-width:0}.gcai-g>.gcai-st{flex:0 0 64px}.gcai-g>.gcai-zip{flex:0 1 110px}',
+  '.gcai input,.gcai select{width:100%;min-height:44px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:#111827;font:16px Inter,-apple-system,Arial,sans-serif}',
+  '.gcai input.e,.gcai select.e{border:2px solid #dc2626;background:#fffafa}',
+  '.gcai-k{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px}',
+  '.gcai-k button{min-height:44px;padding:6px 8px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#1f2937;font:700 14px Inter,-apple-system,Arial,sans-serif;cursor:pointer;text-align:center}',
+  '.gcai-k button[aria-pressed="true"]{border:2px solid #15803d;background:#dcfce7;color:#14532d}',
+  '.gcai-n{font-size:12.5px;color:#4b5563;margin-top:3px}',
+  '.gcai-later{margin-top:8px;padding:8px 10px;border-radius:10px;background:#f9fafb;border:1px dashed #d1d5db;font-size:13px;color:#374151}',
+  '.gcai-why{margin-top:8px;font-weight:800;font-size:14px;color:#b45309}.gcai-why.ok{color:#15803d}',
+  '.gcai-any{margin-top:8px;font-size:13px}.gcai-any>button{min-height:40px;padding:0 12px;border-radius:10px;border:1px solid #d97706;background:#fffbeb;color:#92400e;font:700 13.5px Inter,-apple-system,Arial,sans-serif;cursor:pointer}',
+  '.gcai-any .gcai-g{margin-top:6px;align-items:stretch}.gcai-any .gcai-g>button{flex:0 0 auto;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid #b45309;background:#b45309;color:#fff;font:800 14px Inter,-apple-system,Arial,sans-serif;cursor:pointer}',
+  '.gcai-any .gcai-g>button[disabled]{opacity:.5;cursor:default}',
+  '[data-gcai-off]{opacity:.55;cursor:not-allowed!important}',
+  '.gcai-hid{display:none!important}'
+].join('\n');
+function css(){ if (D.getElementById('gcai-css')) return; var st = D.createElement('style'); st.id = 'gcai-css'; st.textContent = CSS; (D.head || D.documentElement).appendChild(st); }
+
+var PANELS = {};   /* key → { key, path, leadId, v, skip, open (Book anyway box), reason } */
+function stateFor(key, path, leadId, seed){
+  var P = PANELS[key];
+  if (!P) { P = PANELS[key] = { key: key, path: path, leadId: s(leadId), v: seed || {}, skip: null, open: false, reason: '' }; STATS.panels++; }
+  return P;
+}
+function rowCls(c, k){ return c.missing.some(function(m){ return m.k === k || (k === 'contact' && (m.k === 'phone' || m.k === 'email')); }) ? ' miss' : ''; }
+function inp(P, f, ph, extra, bad){ return '<input data-gcai-f="' + f + '" value="' + esc(P.v[f]) + '" placeholder="' + esc(ph) + '" aria-label="' + esc(ph) + '"' + (bad ? ' class="e"' : '') + (extra || '') + '>'; }
+function html(P){
+  var v = P.v, c = check(v), has = function(k){ return c.missing.some(function(m){ return m.k === k; }); };
+  var h = '<div class="gcai-h">✅ Before you book <small>only what the customer’s portal and papers need</small></div>';
+  h += '<div class="gcai-r' + rowCls(c, 'kind') + '" data-gcai-row="kind"><div class="gcai-l">Customer type</div><div class="gcai-k" role="group" aria-label="Customer type">'
+    + KINDS.map(function(k){ return '<button type="button" data-gcai-kind="' + k[0] + '" aria-pressed="' + (v.kind === k[0]) + '">' + k[1] + ' ' + k[2] + '</button>'; }).join('')
+    + '</div><div class="gcai-n">Decides their portal and their papers.</div></div>';
+  if (biz(v.kind)) h += '<div class="gcai-r' + rowCls(c, 'name') + '" data-gcai-row="name"><label>' + (v.kind === 'pm' ? 'Company (property manager)' : 'Company') + '</label>' + inp(P, 'company', 'Company name', ' autocomplete="organization"', has('name')) + '</div>';
+  else h += '<div class="gcai-r' + rowCls(c, 'name') + '" data-gcai-row="name"><div class="gcai-l">Customer name</div><div class="gcai-g">' + inp(P, 'first', 'First name', ' autocomplete="given-name"', has('name') && !s(v.first)) + inp(P, 'last', 'Last name', ' autocomplete="family-name"', has('name') && !s(v.last)) + '</div></div>';
+  h += '<div class="gcai-r' + rowCls(c, 'contact') + '" data-gcai-row="contact"><div class="gcai-l">Mobile phone or e-mail</div><div class="gcai-g">'
+    + inp(P, 'phone', 'Mobile phone', ' type="tel" inputmode="tel" autocomplete="tel"', has('phone') || has('contact')) + inp(P, 'email', 'E-mail', ' type="email" inputmode="email" autocomplete="email"', has('email') || has('contact'))
+    + '</div><div class="gcai-n">At least one — their portal link goes there.</div></div>';
+  h += '<div class="gcai-r' + (has('street') || has('city') || has('zip') ? ' miss' : '') + '" data-gcai-row="addr"><div class="gcai-l">Job address</div>' + inp(P, 'street', 'Street (123 Main St)', ' autocomplete="address-line1"', has('street'))
+    + '<div class="gcai-g" style="margin-top:6px">' + inp(P, 'city', 'City', ' autocomplete="address-level2"', has('city')) + '<span class="gcai-st">' + inp(P, 'state', 'ST', ' maxlength="2" autocomplete="address-level1"') + '</span><span class="gcai-zip">' + inp(P, 'zip', 'ZIP', ' inputmode="numeric" maxlength="10" autocomplete="postal-code"', has('zip')) + '</span></div></div>';
+  var T = trades(); if (s(v.trade) && T.indexOf(v.trade) < 0) T = [v.trade].concat(T);
+  h += '<div class="gcai-r' + rowCls(c, 'trade') + '" data-gcai-row="trade"><label for="gcai-t-' + esc(P.key) + '">Type of work</label><select id="gcai-t-' + esc(P.key) + '" data-gcai-f="trade"' + (has('trade') ? ' class="e"' : '') + '><option value="">— pick the work —</option>'
+    + T.map(function(t){ return '<option' + (t === v.trade ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') + '</select></div>';
+  h += '<div class="gcai-later">⏳ <b>Can be filled later or by the customer:</b> insurance company · claim # · adjuster · HOA · colors · gate code … — ask for them with 📎 <b>We need from you</b> in their portal.</div>';
+  h += '<div class="gcai-why' + (c.ok ? ' ok' : '') + '" data-gcai-why role="status" aria-live="polite">' + esc(P.skip ? '⚠ Booking anyway (' + P.skip.reason + ') — logged on the lead.' : reason(c)) + '</div>';
+  if (!c.ok && !P.skip && isOwnerAdmin()) h += '<div class="gcai-any" data-gcai-anybox>' + (P.open
+    ? '<div>Owner / admin: book without these — say why (it is logged on the lead).</div><div class="gcai-g"><input data-gcai-reason placeholder="Reason (e.g. customer only gave a first name)" value="' + esc(P.reason) + '" aria-label="Reason"><button type="button" data-gcai-go' + (s(P.reason).length < 3 ? ' disabled' : '') + '>Book anyway</button><button type="button" data-gcai-x style="background:#fff;color:#374151;border-color:#cbd5e1">Back</button></div>'
+    : '<button type="button" data-gcai-any>Book anyway…</button>') + '</div>';
+  return h;
+}
+
+/* ── where each path's panel and book button are ── */
+var PATHS = {
+  sendpm: { btn: '#gc-spm-land [data-spm-saveappt]', label: 'the lead window' },
+  field: { btn: '[data-pmf-a="save"]', label: 'GrayCo Field 📅 New appointment' },
+  convert: { btn: '#gcl-drawer [data-d="convert"]', label: '🚀 Convert to job' }
+};
+function landLeadId(){ try { return s(W._gcSendPm && W._gcSendPm.state().land.id); } catch (e) { return ''; } }
+function drawerLeadId(){ try { return s(W._gcLeadsHub && W._gcLeadsHub.ui().open); } catch (e) { return ''; } }
+var SEQ = 0;
+function sheetKey(o){ if (!o.__gcaiK) o.__gcaiK = 'f' + (++SEQ); return o.__gcaiK; }
+/* the field sheet's appointment form: { o, key, w: 'l:<id>' | 'new' | other, isNew } */
+function fieldCtx(o){
+  if (!o || !o.__pmf || o.__pmf.kind !== 'appt') return null;
+  var sel = o.querySelector('select[data-f="with"]'), w = sel ? s(sel.value) : '';
+  return { o: o, isNew: !o.__pmf.x, w: w, leadId: /^l:/.test(w) ? w.slice(2) : '', fresh: w === 'new' };
+}
+function fieldKey(fc){ return fc.fresh ? 'new:' + sheetKey(fc.o) : 'lead:' + fc.leadId + ':' + sheetKey(fc.o); }
+/* the new-customer boxes of the field form: the panel fills them (they are hidden while the panel shows) */
+var NEWC = ['cname', 'cphone', 'cemail', 'caddr'];
+function newcSeed(o){ var g = function(f){ var el = o.querySelector('[data-f="' + f + '"]'); return el ? s(el.value) : ''; }; var nm = splitName(g('cname')), pa = parseAddr(g('caddr'));
+  return { kind: '', first: nm.first, last: nm.last, company: '', phone: g('cphone'), email: g('cemail'), street: pa.street, city: pa.city, state: pa.state, zip: pa.zip, trade: '' }; }
+function mirrorNewc(o, P){
+  var v = P.v, set = function(f, val){ var el = o.querySelector('[data-f="' + f + '"]'); if (!el || el.value === val) return; el.value = val; try { el.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {} };
+  set('cname', biz(v.kind) ? s(v.company) : [s(v.first), s(v.last)].filter(Boolean).join(' ')); set('cphone', s(v.phone)); set('cemail', s(v.email)); set('caddr', joinAddr(v));
+}
+function hideNewc(o, on){ NEWC.forEach(function(f){ var el = o.querySelector('[data-f="' + f + '"]'); if (el) el.classList.toggle('gcai-hid', !!on); }); var hint = o.querySelector('[data-f="newc"] .gc-pmf-hint:not([data-f])'); if (hint) hint.classList.toggle('gcai-hid', !!on); }
+
+function gateBtn(btn, P){
+  if (!btn) return; var c = check(P.v), off = !c.ok && !P.skip;
+  if (off) { btn.disabled = true; btn.setAttribute('data-gcai-off', '1'); btn.setAttribute('title', reason(c)); btn.setAttribute('aria-describedby', 'gcai-why-' + P.key); }
+  else if (btn.hasAttribute('data-gcai-off')) { btn.disabled = false; btn.removeAttribute('data-gcai-off'); btn.removeAttribute('title'); btn.removeAttribute('aria-describedby'); }
+}
+function ungateBtn(btn){ if (btn && btn.hasAttribute('data-gcai-off')) { btn.disabled = false; btn.removeAttribute('data-gcai-off'); btn.removeAttribute('title'); btn.removeAttribute('aria-describedby'); } }
+/* the panel element for P, placed by place(el); kept across the host's redraws (same values, same focus) */
+function mount(P, host, place, btn){
+  css();
+  var el = host.querySelector('.gcai[data-gcai="' + P.key + '"]');
+  if (!el) {
+    var oldEl = host.querySelector('.gcai'); if (oldEl) oldEl.remove();
+    el = D.createElement('section'); el.className = 'gcai'; el.setAttribute('data-gcai', P.key); el.setAttribute('aria-label', 'Before you book');
+    paint(el, P); place(el); wire(el);
+    if (P.focus && (!D.activeElement || D.activeElement === D.body)) { var f = el.querySelector(P.focus); if (f) { try { f.focus(); if (P.caret != null && f.setSelectionRange) f.setSelectionRange(P.caret, P.caret); } catch (e) {} } }
+  }
+  el.__btn = btn; el.__P = P;
+  gateBtn(btn, P);
+  return el;
+}
+function paint(el, P){ var c = check(P.v); el.innerHTML = html(P); el.classList.toggle('bad', !c.ok); var w = el.querySelector('[data-gcai-why]'); if (w) w.id = 'gcai-why-' + P.key; }
+/* light refresh on typing: classes, the reason line, the button — the boxes are not redrawn (focus stays) */
+function refresh(el){
+  var P = el.__P; if (!P) return; var c = check(P.v), has = function(k){ return c.missing.some(function(m){ return m.k === k; }); };
+  el.classList.toggle('bad', !c.ok);
+  var rows = { kind: has('kind'), name: has('name'), contact: has('contact') || has('phone') || has('email'), addr: has('street') || has('city') || has('zip'), trade: has('trade') };
+  Object.keys(rows).forEach(function(k){ var r = el.querySelector('[data-gcai-row="' + k + '"]'); if (r) r.classList.toggle('miss', rows[k]); });
+  var bad = { first: has('name') && !s(P.v.first), last: has('name') && !s(P.v.last), company: has('name'), phone: has('phone') || has('contact'), email: has('email') || has('contact'), street: has('street'), city: has('city'), zip: has('zip'), trade: has('trade') };
+  Object.keys(bad).forEach(function(f){ var i = el.querySelector('[data-gcai-f="' + f + '"]'); if (i) i.classList.toggle('e', bad[f]); });
+  var w = el.querySelector('[data-gcai-why]'); if (w) { w.textContent = P.skip ? '⚠ Booking anyway (' + P.skip.reason + ') — logged on the lead.' : reason(c); w.classList.toggle('ok', c.ok); }
+  var any = el.querySelector('[data-gcai-anybox]');
+  if ((!!any) !== (!c.ok && !P.skip && isOwnerAdmin())) { var a0 = D.activeElement, inEl = a0 && el.contains(a0), fq = inEl && a0.getAttribute('data-gcai-f'), cr = null; try { cr = inEl ? a0.selectionStart : null; } catch (x) {}
+    paint(el, P); if (fq) { var nf = el.querySelector('[data-gcai-f="' + fq + '"]'); if (nf) try { nf.focus(); if (cr != null && nf.setSelectionRange) nf.setSelectionRange(cr, cr); } catch (x) {} } }
+  gateBtn(el.__btn && el.__btn.isConnected ? el.__btn : findBtn(P), P);
+  if (P.path === 'field' && el.__o && /^new:/.test(P.key)) mirrorNewc(el.__o, P);
+}
+function findBtn(P){
+  if (P.path === 'sendpm') return D.querySelector(PATHS.sendpm.btn);
+  if (P.path === 'convert') return D.querySelector(PATHS.convert.btn);
+  var el = D.querySelector('.gcai[data-gcai="' + P.key + '"]'), o = el && el.closest('.gc-pmf-sheet'); return o ? o.querySelector(PATHS.field.btn) : null;
+}
+function wire(el){
+  el.addEventListener('input', function(e){
+    var t = e.target, P = el.__P; if (!P || !t) return;
+    if (t.hasAttribute('data-gcai-reason')) { P.reason = t.value; var g = el.querySelector('[data-gcai-go]'); if (g) g.disabled = s(P.reason).length < 3; return; }
+    var f = t.getAttribute('data-gcai-f'); if (!f) return;
+    P.v[f] = t.value; P.focus = '[data-gcai-f="' + f + '"]'; try { P.caret = t.selectionStart; } catch (x) { P.caret = null; }
+    refresh(el);
+  });
+  el.addEventListener('change', function(e){ var t = e.target, P = el.__P; var f = t && t.getAttribute && t.getAttribute('data-gcai-f'); if (!P || !f) return; P.v[f] = t.value;
+    if (f === 'phone' && ph10(t.value)) { P.v.phone = tidy(t.value); t.value = P.v.phone; }
+    if (f === 'state') { P.v.state = s(t.value).toUpperCase(); t.value = P.v.state; }
+    refresh(el); syncApptAddr(P); });
+  el.addEventListener('focusout', function(){ var P = el.__P; if (P) syncApptAddr(P); });
+  el.addEventListener('click', function(e){
+    var b = e.target && e.target.closest && e.target.closest('button'); if (!b || !el.contains(b)) return;
+    var P = el.__P; if (!P) return;
+    if (b.hasAttribute('data-gcai-kind')) { e.preventDefault(); e.stopPropagation(); var k = b.getAttribute('data-gcai-kind'); P.v.kind = k;
+      P.focus = null; paint(el, P); refresh(el); return; }
+    if (b.hasAttribute('data-gcai-any')) { e.preventDefault(); e.stopPropagation(); P.open = true; P.focus = '[data-gcai-reason]'; paint(el, P); var r = el.querySelector('[data-gcai-reason]'); if (r) try { r.focus(); } catch (x) {} return; }
+    if (b.hasAttribute('data-gcai-x')) { e.preventDefault(); e.stopPropagation(); P.open = false; paint(el, P); return; }
+    if (b.hasAttribute('data-gcai-go')) { e.preventDefault(); e.stopPropagation(); if (!isOwnerAdmin() || s(P.reason).length < 3) return;
+      P.skip = { reason: s(P.reason).slice(0, 300), missing: check(P.v).missing.map(function(m){ return m.t; }), path: P.path, at: nowIso(), by: myName() };
+      STATS.overrides++; paint(el, P); var btn = findBtn(P); gateBtn(btn, P); if (btn) { try { btn.click(); } catch (x) {} } return; }
+  });
+}
+/* the lead window's appointment address box follows the panel's address (only while it still holds what was put there by itself) */
+function syncApptAddr(P){
+  if (P.path !== 'sendpm') return; var a = D.querySelector('#gc-spm-land [data-spm-aa]'); if (!a) return;
+  var want = joinAddr(P.v); if (!okStreet(P.v.street) || a.value === want) return;
+  var l = leadById(P.leadId), was = l ? (s(l.address) + (s(l.city) && low(s(l.address)).indexOf(low(l.city)) < 0 ? ', ' + s(l.city) : '')) : '';
+  if (s(a.value) && s(a.value) !== was && s(a.value) !== s(P.lastAa)) return;
+  a.value = want; P.lastAa = want; try { a.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
+}
+
+/* ── the scan: put the panel where an appointment is being made from a lead ── */
+var CONVERT_ASK = {};   /* lead id → the 🚀 Convert tap that was stopped (the panel shows in the drawer) */
+function scanLand(){
+  var land = D.getElementById('gc-spm-land'); if (!land) return;
+  watch(land);
+  var form = land.querySelector('[data-spm-f="appt"]'), btn = land.querySelector('[data-spm-saveappt]');
+  if (!form || !btn) return;
+  var id = landLeadId(), l = leadById(id); if (!l) return;
+  var P = stateFor('spm:' + s(l.id), 'sendpm', s(l.id), fromLead(l));
+  mount(P, form, function(el){ btn.parentNode.parentNode.insertBefore(el, btn.parentNode); }, btn);
+}
+function scanField(){
+  Array.prototype.forEach.call(D.querySelectorAll('.gc-pmf-sheet'), function(o){
+    /* a sheet opened with its lead already picked by code (no change event): look again twice while it settles */
+    if (!o.__gcaiSeen && o.getAttribute('data-pmf-sheet') === 'form') { o.__gcaiSeen = 1; watch(o); later(scan, 300); later(scan, 1200); }   /* the form may draw itself again (its lists came in): the panel goes back */
+    var fc = fieldCtx(o); if (!fc) return;
+    var btn = o.querySelector(PATHS.field.btn), cur = o.querySelector('.gcai');
+    if (!fc.isNew || !(fc.leadId || fc.fresh)) { if (cur) cur.remove(); hideNewc(o, false); ungateBtn(btn); return; }
+    var l = fc.leadId ? leadById(fc.leadId) : null; if (fc.leadId && !l) { if (cur) cur.remove(); ungateBtn(btn); return; }
+    var P = stateFor(fieldKey(fc), 'field', fc.leadId, fc.fresh ? newcSeed(o) : fromLead(l));
+    var anchor = o.querySelector('[data-f="err"]') || btn;
+    var el = mount(P, o, function(el){ anchor.parentNode.insertBefore(el, anchor); }, btn); el.__o = o;
+    hideNewc(o, fc.fresh); if (fc.fresh) mirrorNewc(o, P);
+  });
+}
+function scanDrawer(){
+  var d = D.getElementById('gcl-drawer'); if (!d) return;
+  watch(d);
+  var id = drawerLeadId(), btn = d.querySelector(PATHS.convert.btn), cur = d.querySelector('.gcai');
+  if (!id || !CONVERT_ASK[id] || !btn) { if (cur) cur.remove(); return; }
+  var l = leadById(id); if (!l) return;
+  var P = stateFor('cv:' + id, 'convert', id, fromLead(l));
+  var row = btn.closest('.row') || btn.parentNode;
+  var el = mount(P, d, function(el){ row.parentNode.insertBefore(el, row.nextSibling); }, btn);
+  /* the button sits in the drawer's folded "More on this lead" part: keep it open while the panel waits */
+  var det = el && el.closest('details'); if (det && !det.open) det.open = true;
+}
+var BUSY = false;
+function scan(){ if (BUSY) return; BUSY = true; try { scanLand(); scanField(); scanDrawer(); } catch (e) { try { console.warn('[APPTINFO]', e); } catch (x) {} } BUSY = false; }
+var queued = false;
+function soon(){ if (queued) return; queued = true; Promise.resolve().then(function(){ queued = false; scan(); }); }
+var WATCHED = typeof WeakSet === 'function' ? new WeakSet() : null;
+function watch(host){
+  if (!WATCHED || WATCHED.has(host) || typeof MutationObserver !== 'function') return; WATCHED.add(host);
+  /* the lead window and the drawer redraw by innerHTML: the panel goes straight back with what was typed */
+  new MutationObserver(function(ms){ for (var i = 0; i < ms.length; i++) { var t = ms[i].target; if (t && t.closest && t.closest('.gcai')) continue; soon(); return; } }).observe(host, { childList: true, subtree: true });
+}
+/* the lead window, the field sheets and the lead drawer are children of <body>: watch it (once it is there) */
+function watchBody(){ if (typeof MutationObserver !== 'function' || !D.body || D.body.__gcaiW) return !!(D.body && D.body.__gcaiW); D.body.__gcaiW = true;
+  new MutationObserver(function(ms){ for (var i = 0; i < ms.length; i++) if (ms[i].addedNodes && ms[i].addedNodes.length) { soon(); return; } }).observe(D.body, { childList: true }); soon(); return true; }
+if (!watchBody()) D.addEventListener('DOMContentLoaded', watchBody);
+/* capture phase: the paths' own handlers may stop the event before it bubbles */
+W.addEventListener('change', function(e){ var t = e.target; if (t && t.matches && t.matches('.gc-pmf-sheet select[data-f="with"]')) { later(scan, 0); } }, true);
+W.addEventListener('click', function(e){ var t = e.target; if (t && t.closest && t.closest('#gc-spm-land [data-spm-appt],#gc-spm-land [data-spm-fx],#gc-spm-land [data-spm-ak],[data-pfl-use],[data-pmf-a],[data-ps-appt],#gcl-drawer [data-d]')) { watchBody(); later(scan, 0); later(scan, 120); } }, true);
+
+/* ── the guard: a book tap with what is missing stays here; a good one writes the values first ── */
+var BYPASS = null;
+function pathOfBtn(b){
+  if (b.matches(PATHS.sendpm.btn)) { var id = landLeadId(), l = leadById(id); return l ? { path: 'sendpm', P: PANELS['spm:' + s(l.id)] || stateFor('spm:' + s(l.id), 'sendpm', s(l.id), fromLead(l)), leadId: s(l.id) } : null; }
+  if (b.matches(PATHS.convert.btn)) { var cid = drawerLeadId(), cl = leadById(cid); if (!cl || jobOfLead(cl)) return null;   /* a lead that is a job already: Convert just opens it */
+    var cP = PANELS['cv:' + cid] || stateFor('cv:' + cid, 'convert', cid, fromLead(cl)), cm = check(cP.v).missing;
+    /* only the phone / e-mail missing: the existing "📇 Add the customer's phone or e-mail first" box (patch CCCONTACT2) asks for it */
+    if (!cP.skip && cm.length && W._gcLeadContact && cm.every(function(m){ return m.k === 'contact'; }) && !s(cP.v.phone) && !s(cP.v.email)) return null;
+    return { path: 'convert', P: cP, leadId: cid }; }
+  var o = b.closest('.gc-pmf-sheet'), fc = o && b.matches(PATHS.field.btn) ? fieldCtx(o) : null;
+  if (!fc || !fc.isNew || !(fc.leadId || fc.fresh)) return null;
+  if (fc.leadId && !leadById(fc.leadId)) return null;
+  return { path: 'field', o: o, fresh: fc.fresh, P: PANELS[fieldKey(fc)] || stateFor(fieldKey(fc), 'field', fc.leadId, fc.fresh ? newcSeed(o) : fromLead(leadById(fc.leadId))), leadId: fc.leadId };
+}
+function stop(e){ e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); }
+function guard(e){
+  var t = e.target, b = t && t.closest ? t.closest(PATHS.sendpm.btn + ',' + PATHS.convert.btn + ',.gc-pmf-sheet ' + PATHS.field.btn) : null; if (!b) return;
+  if (BYPASS && BYPASS.el === b && Date.now() < BYPASS.until) { BYPASS = null; return; }
+  var g = pathOfBtn(b); if (!g) return;
+  var P = g.P, c = check(P.v);
+  if (!c.ok && !P.skip) {
+    stop(e); STATS.blocked++;
+    if (g.path === 'convert') CONVERT_ASK[g.leadId] = true;
+    scan();
+    var el = D.querySelector('.gcai[data-gcai="' + P.key + '"]');
+    if (el) { try { el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (x) {} var f = el.querySelector('.miss input.e,.miss select.e,.miss button'); if (f) try { f.focus({ preventScroll: true }); } catch (x) {} }
+    return;
+  }
+  STATS.booked++;
+  if (g.path === 'field' && g.fresh) {
+    /* a new customer: the field form makes the lead (and the customer) from the boxes the panel filled; the rest is written onto it */
+    mirrorNewc(g.o, P);
+    var tries = 0;
+    (function after(){ var nid = s(g.o.getAttribute('data-pfl-lead')); if (nid && leadById(nid)) { writeBack(nid, P.v, P.skip, 'new customer'); P.done = nid; afterBook(nid, P.v, PATHS.field.label + ', new customer'); return; } if (++tries < 12) later(after, 150); })();
+    return;
+  }
+  if (g.path === 'sendpm') syncApptAddr(P);
+  if (g.path === 'convert') delete CONVERT_ASK[g.leadId];
+  var wb = writeBack(g.leadId, P.v, P.skip, PATHS[g.path].label);
+  if (g.path !== 'convert') afterBook(g.leadId, P.v, PATHS[g.path].label);   /* 🚀 Convert makes its job itself (Launch Job) */
+  if (!wb.changed) return;
+  /* the values are on the lead first; then the same tap goes on (the button's own code reads the lead again) */
+  stop(e);
+  wb.promise.then(function(){ later(function(){
+    var fo = g.path === 'field' ? (g.o.isConnected ? g.o : [].filter.call(D.querySelectorAll('.gc-pmf-sheet'), function(o){ var fc = fieldCtx(o); return fc && fc.isNew && fc.leadId === g.leadId; })[0]) : null;
+    var nb = g.path === 'field' ? (fo ? fo.querySelector(PATHS.field.btn) : null) : D.querySelector(PATHS[g.path].btn);
+    if (!nb) return; BYPASS = { el: nb, until: Date.now() + 3000 }; nb.disabled = false; try { nb.click(); } catch (x) {}
+    /* the lead went up first; the booking the tap made follows it up in the app's own next save (not left for a later round) */
+    later(function(){ try { if (typeof W._gcSyncDirty === 'function') W._gcSyncDirty(['leads', 'schedule']); } catch (x) {} }, 1500);
+  }, 300); });
+}
+
+/* ── owner 12/11: "when you make a first appointment there has to be a job, that creates the job and the link" ──
+   After a booking from a lead with no job yet: the job is made in the same step by the Lead Inbox's own lead → job conversion
+   (W._gcLeadInbox.createJob — it never makes a second one: the lead's pid / a job with its leadId is reused), then given what the
+   panel holds, stage Estimating, and fromLeadId (the customer portal link hangs off the job). LEADSRC / LEADSRC2 read leadId /
+   fromLeadId, so it counts as a job converted from that lead: a GrayCo lead unless the lead itself is a PM's own. */
+var OWNF = ['commissionSource', 'pmSourced', 'selfGenerated', 'leadIsMine', 'ownLead', 'broughtInBy', 'leadOwner', 'ownLeadClaim', 'createdByPm', 'createdByKind'];
+function ownLeadOf(l){ var c = obj(l.ownLeadClaim); return l.ownLead === true || l.leadIsMine === true || l.selfGenerated === true || low(l.commissionSource) === 'self' || (!!c.state && c.state !== 'rejected'); }
+function liveProj(id){ id = s(id); return id ? arr(W._crm && W._crm.projects).filter(function(p){ return s(p.id) === id && !p.deleted && !/archiv|deleted/i.test(s(p.status)); })[0] || null : null; }
+function booked(id){ var l = leadById(id); return arr(W._crm && W._crm.schedule).some(function(x){ return s(x.leadId) === s(id) && !x.deleted && /appoint|estimate|visit|inspect|walk/i.test(s(x.type) + ' ' + s(x.apptKind)); }) || !!(l && s(l.apptDate)); }
+function jobFields(p, l, v, at, by){
+  var k = v.kind, ch = {}, put = function(f, val){ if (val === '' || val == null) return; if (typeof val === 'boolean' ? p[f] !== val : s(p[f]) !== s(val)) ch[f] = val; };
+  put('fromLeadId', s(l.id)); put('leadId', s(l.id)); if (s(l.customerId) && !s(p.customerId)) put('customerId', s(l.customerId));   /* the lead's customer (CUSTALL links by it — no second customer) */
+  if (k) { put('custKind', k); put('customerType', kindLabel(k)); put('clientType', kindLabel(k)); put('portalStyle', k === 'gc' ? 'gc' : k === 'pm' ? 'pm' : 'home');
+    put('isInsurance', k === 'insurance'); if (k === 'gc') { put('isCommercial', true); put('gcJob', true); } if (k === 'pm') put('isCommercial', true); }
+  var full = s(v.first) && s(v.last) ? s(v.first) + ' ' + s(v.last) : '', who = biz(k) ? s(v.company) : full;
+  if (who) put('client', who); if (biz(k) && full) put('contactName', full); else if (full) { put('firstName', v.first); put('lastName', v.last); put('contactName', full); }
+  if (ph10(v.phone)) put('clientPhone', tidy(v.phone)); if (okEmail(v.email)) put('clientEmail', s(v.email));
+  if (okStreet(v.street)) { put('address', joinAddr(v)); put('street', v.street); put('city', v.city); put('state', s(v.state).toUpperCase()); put('zip', v.zip); }
+  if (s(v.trade)) { put('trade', v.trade); put('workType', v.trade); if (k !== 'insurance') put('type', v.trade); }
+  if (/^(bidding|lead|new|)$/i.test(s(p.status))) { put('status', 'estimating'); ch.statusLog = arr(p.statusLog).concat([{ from: s(p.status), to: 'estimating', at: at, by: by, why: 'first appointment booked from the lead (✅ Before you book)' }]); }
+  if (ownLeadOf(l)) OWNF.forEach(function(f){ if (l[f] != null && p[f] == null) ch[f] = l[f]; });
+  else if (p.graycoOrigin !== true && !ownLeadOf(p)) ch.graycoOrigin = true;
+  if (!s(p.createdVia)) ch.createdVia = 'lead appointment';
+  return ch;
+}
+function saveProj(id, ch){ return mine(function(){ return saveProj0(id, ch); }); }
+function saveProj0(id, ch){
+  var f = function(p){ return p && s(p.id) === s(id) ? Object.assign({}, p, ch, { updatedAt: nowIso() }) : p; };
+  try { if (W._crm && Array.isArray(W._crm.projects)) W._crm.projects = W._crm.projects.map(f); } catch (e) {}
+  try { if (typeof W._setProjects === 'function') W._setProjects(function(prev){ return (Array.isArray(prev) ? prev : []).map(f); }); } catch (e) { return false; }
+  try { if (typeof W._gcSyncDirty === 'function') W._gcSyncDirty(['projects']); } catch (e) {}
+  return true;
+}
+function linkSched(id, pid){ return mine(function(){ return linkSched0(id, pid); }); }
+function linkSched0(id, pid){
+  var f = function(x){ return x && !s(x.pid) && s(x.leadId) === s(id) ? Object.assign({}, x, { pid: pid, updatedAt: nowIso() }) : x; };
+  try { if (W._crm && Array.isArray(W._crm.schedule)) W._crm.schedule = W._crm.schedule.map(f); } catch (e) {}
+  try { if (typeof W._setSchedule === 'function') W._setSchedule(function(prev){ return (Array.isArray(prev) ? prev : []).map(f); }); } catch (e) {}
+}
+var JOBS = {}, JOBLOG = [];
+function jlog(x){ x.at = nowIso(); JOBLOG.push(x); JOBLOG = JOBLOG.slice(-40); return x; }
+function ensureJob(id, v, why){
+  id = s(id); var l = leadById(id); if (!l) return Promise.resolve(jlog({ lead: id, skipped: 'no lead' }));
+  if (vas()) return Promise.resolve(jlog({ lead: id, skipped: 'viewing as someone' }));
+  if (JOBS[id]) return JOBS[id];
+  var LI = W._gcLeadInbox; if (!LI || typeof LI.createJob !== 'function') return Promise.resolve(jlog({ lead: id, skipped: 'lead → job not ready' }));
+  var had = (s(l.pid) && liveProj(l.pid)) || jobOfLead(l), at = nowIso(), by = myName();
+  /* a lead made a moment ago (＋ A new customer) may not be in the Lead Inbox's list yet: a few short tries */
+  var mk = function(n){ return Promise.resolve(LI.createJob(l.id)).catch(function(e){ if (n > 0 && /not found/i.test(s(e && e.message))) return Promise.resolve(typeof LI.repaint === 'function' ? LI.repaint() : null).catch(function(){}).then(function(){ return new Promise(function(res){ later(res, 600); }); }).then(function(){ return mk(n - 1); }); throw e; }); };
+  manualOn();
+  var p = mk(8).then(function(r){
+    var pid = s(r && r.pid), pj = liveProj(pid); if (!pj) return jlog({ lead: id, err: 'no job' });
+    var made = !had && !(r && r.existed);
+    var ch = jobFields(pj, leadById(id) || l, obj(v), at, by);
+    /* a job that was there already: only its empty fields (and the lead link) — its stage and its own values stay */
+    if (!made) Object.keys(ch).forEach(function(f){ if (f !== 'fromLeadId' && f !== 'leadId' && (f === 'status' || f === 'statusLog' || f === 'graycoOrigin' || OWNF.indexOf(f) >= 0 || (pj[f] != null && s(pj[f]) !== ''))) delete ch[f]; });
+    if (Object.keys(ch).length) saveProj(pid, ch);
+    linkSched(id, pid);
+    saveLead(id, function(x){ x.pid = pid; if (!s(x.inboxState)) x.inboxState = 'job';
+      if (made) { x.jobMadeAtAppt = { pid: pid, at: at, by: by, via: s(why) }; x.activity = arr(x.activity).concat([{ id: 'APPTINFO_JOB_' + at, type: 'apptinfo_job', text: '🏗 Job made with the first appointment (' + s(why) + ') — ' + s(pj.autoPO || pj.po || pid) + ' · Estimating · the customer portal link is on the job', at: at, by: by }]).slice(-200); } });
+    STATS.jobs += made ? 1 : 0;
+    return jlog({ lead: id, pid: pid, made: made, fields: Object.keys(ch) });
+  }, function(e){
+    var m = s(e && e.message) || 'the job could not be made';
+    saveLead(id, function(x){ x.activity = arr(x.activity).concat([{ id: 'APPTINFO_JOBERR_' + at, type: 'apptinfo_job', text: '⚠ Appointment booked, but no job yet — ' + m, at: at, by: by }]).slice(-200); });
+    return jlog({ lead: id, err: m });
+  }).then(function(x){ delete JOBS[id]; manualOff(); return x; }, function(e){ delete JOBS[id]; manualOff(); return jlog({ lead: id, err: s(e && e.message) }); });
+  JOBS[id] = p; return p;
+}
+/* after a booking tap: once the appointment is really saved (the form may still refuse it — no date …), the job */
+function afterBook(id, v, why){
+  var tries = 0; v = JSON.parse(JSON.stringify(obj(v)));
+  (function look(){ var nid = typeof id === 'function' ? id() : id; if (nid && booked(nid)) { ensureJob(nid, v, why); return; } if (++tries < 25) later(look, 400); })();
+}
+W.addEventListener('click', guard, true);
+scan();
+
+W._gcApptInfo = { check: check, reason: reason, fromLead: function(id){ return fromLead(leadById(id)); }, kindOfLead: kindOfLead, tradeOf: tradeOf, parseAddr: parseAddr, joinAddr: joinAddr,
+  leadChanges: leadChanges, custChanges: custChanges, writeBack: writeBack, ensureJob: ensureJob, jobFields: jobFields, jobLog: function(){ return JOBLOG.slice(); }, scan: scan, trades: trades, KINDS: KINDS.map(function(k){ return k.slice(); }), canOverride: isOwnerAdmin,
+  panels: function(){ return JSON.parse(JSON.stringify(PANELS)); }, log: function(){ return LOG.slice(); }, stats: function(){ return Object.assign({}, STATS); } };
+try { console.log('[GC] ✅ Before you book — what the portal and papers need, at appointment time (patch APPTINFO) — _gcApptInfo'); } catch (e) {}
+})(window);
 </script>
 
 <script id="gc-patch-bidpdf2">

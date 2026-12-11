@@ -29,6 +29,16 @@ const TOK = 'Q'.repeat(20) + 'SampleOnlyNotReal' + 'z'.repeat(6);   /* 43 charac
 const URLP = 'https://crm.grayco-cs.com/portal.html#t=' + TOK;
 const REVIEW = 'https://g.page/r/SampleReviewOnly/review';
 const ymd = n => { const d = new Date(Date.now() + n * 864e5); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+/* patch APPTINFO: "✅ Before you book" on a new appointment for a lead / a new customer — fill what it still asks for (customer type, first +
+   last name, mobile or e-mail, street / city / ZIP, type of work); the new-customer boxes are written from it. Returns false when it is not there. */
+const aiFill = async (page, sc, v = {}) => {
+  const P = sc + ' .gcai'; if (!(await page.locator(P).count())) return false;
+  const D = Object.assign({ kind: 'homeowner', first: 'Demo', last: 'Person', phone: '(901) 555-0199', street: '1 Demo St', city: 'Memphis', zip: '38133', trade: 'Roofing' }, v);
+  if (!(await page.locator(P + ' [data-gcai-kind][aria-pressed="true"]').count())) { await page.locator(P + ' [data-gcai-kind="' + D.kind + '"]').click(); await page.waitForTimeout(150); }
+  for (const f of ['first', 'last', 'company', 'phone', 'email', 'street', 'city', 'zip']) { const L = page.locator(P + ' [data-gcai-f="' + f + '"]'); if (D[f] && await L.count() && (v[f] !== undefined || !(await L.inputValue()))) await L.fill(D[f]); }
+  const T = page.locator(P + ' [data-gcai-f="trade"]'); if (await T.count() && !(await T.inputValue())) await T.selectOption(D.trade);
+  await page.waitForTimeout(300); return true;
+};
 function world(){
   H.resetCloud();
   H.cset('users', [{ id: 'u-own', name: 'Demo Owner', email: ADM, role: 'Admin', payType: 'owner', active: true },
@@ -185,35 +195,41 @@ try {
   await page.selectOption(SH + '[data-f="with"]', 'new'); await sleep(300);
   const fs1 = await F.ev(() => { const o = document.querySelector('.gc-pmf-sheet[data-pmf-sheet="form"]'); const f = k => o.querySelector('[data-f="' + k + '"]');
     return { fields: ['cname', 'cphone', 'cemail', 'caddr', 'date', 'time'].filter(k => f(k) && f(k).offsetParent !== null), kinds: [...o.querySelectorAll('[data-seg="ak"] button')].map(b => b.textContent), fs: [...o.querySelectorAll('input')].filter(i => i.offsetParent !== null).map(i => getComputedStyle(i).fontSize), btnH: o.querySelector('[data-pmf-a="save"]').getBoundingClientRect().height, wide: document.documentElement.scrollWidth <= window.innerWidth + 1 }; });
+  const ai1 = await F.ev(() => { const o = document.querySelector('.gc-pmf-sheet[data-pmf-sheet="form"]'), g = o && o.querySelector('.gcai'); return g ? ['first', 'last', 'phone', 'email', 'street', 'city', 'zip'].filter(k => { const i = g.querySelector('[data-gcai-f="' + k + '"]'); return i && i.offsetParent !== null; }).length : 0; });
+  if (ai1) fs1.fields = ai1 >= 7 && fs1.fields.includes('date') && fs1.fields.includes('time') ? ['cname', 'cphone', 'cemail', 'caddr', 'date', 'time'] : fs1.fields;   /* patch APPTINFO: the panel's name / phone / e-mail / address boxes */
   ok(fs1 && fs1.fields.length === 6 && ['Estimate', 'Site visit', 'Inspection', 'Walkthrough'].every(k => fs1.kinds.includes(k)), '📅 New appointment → ＋ A new customer: name, phone, e-mail, address + the visit (Estimate / Site visit / Inspection / Walkthrough, day, time)', fs1);
   ok(fs1 && fs1.fs.every(x => x === '16px') && fs1.btnH >= 44 && fs1.wide, 'phone-friendly: 16px inputs, a big Save button, no sideways scroll', fs1);
   const nJobs = (H.cget('projects') || []).length;
   const nCust = (H.cget('customers') || []).length, ids0 = (H.cget('customers') || []).map(c => c && c.id);
+  if (!(await aiFill(page, SH, { first: 'New', last: 'Sample Customer', phone: '(901) 555-0122', email: 'new.sample@example.com', street: '77 Sample Way', city: 'Memphis' }))) {
   await page.fill(SH + '[data-f="cname"]', 'New Sample Customer');
   await page.fill(SH + '[data-f="cphone"]', '(901) 555-0122');
   await page.fill(SH + '[data-f="cemail"]', 'new.sample@example.com');
-  await page.fill(SH + '[data-f="caddr"]', '77 Sample Way, Memphis TN');
+  await page.fill(SH + '[data-f="caddr"]', '77 Sample Way, Memphis TN'); }
   await page.locator(SH + '[data-seg="ak"] [data-v="Site visit"]').tap();
   await page.fill(SH + '[data-f="date"]', ymd(2));
   await page.fill(SH + '[data-f="time"]', '10:30');
   await page.locator(SH + '[data-pmf-a="save"]').tap();
   const nl = await until(() => (H.cget('leads') || []).find(l => l && l.phone === '(901) 555-0122'));
-  ok(!!nl && nl.client === 'New Sample Customer' && nl.email === 'new.sample@example.com' && nl.address === '77 Sample Way, Memphis TN' && nl.pm === 'Demo PM' && nl.apptDate === ymd(2), 'saved in one step: a lead in the database (name, phone, e-mail, address, assigned to the PM, the visit day)', nl);
+  ok(!!nl && nl.client === 'New Sample Customer' && nl.email === 'new.sample@example.com' && /^77 Sample Way, Memphis\b/.test(nl.address) && nl.pm === 'Demo PM' && nl.apptDate === ymd(2), 'saved in one step: a lead in the database (name, phone, e-mail, address, assigned to the PM, the visit day)', nl);
   const nc = await until(() => (H.cget('customers') || []).find(c => c && c.phone === '(901) 555-0122'));
   /* patch CUSTRACE: the desk adds a customer for the seeded lead L1 by itself (the every-customer rule, patch CUSTALL — L1 is made
      today) at a moment of its own, before or after nCust is read: that one is not "another customer" made by this save */
   const cl6 = H.cget('customers') || [], add6 = cl6.filter(c => c && !ids0.includes(c.id) && !(nc && c.id === nc.id));
   ok(!!nc && nc.name === 'New Sample Customer' && nc.email === 'new.sample@example.com' && nl && nl.customerId === nc.id && nCust >= 2 && ids0.every(id => cl6.some(c => c && c.id === id)) && add6.every(c => c.autoFrom === 'lead:L1') && add6.length <= 1 && cl6.filter(c => c && String(c.phone || '').replace(/\D/g, '').slice(-10) === '9015550122').length === 1 && new Set(cl6.map(c => c && c.id)).size === cl6.length, '…the customer in the CRM (tied to the lead; the other customers kept; nobody twice)', { nc, ids: cl6.map(c => c && [c.id, c.autoFrom]), ids0 });
   const ap = await until(() => (H.cget('schedule') || []).find(x => x && nl && x.leadId === nl.id && x.type === 'appointment'));
-  ok(!!ap && ap.date === ymd(2) && ap.time === '10:30 AM' && /^Site visit — New Sample Customer/.test(ap.title) && ap.assignee === 'Demo PM' && !ap.pid, '…and the appointment on the schedule (Site visit — New Sample Customer, 10:30 AM), tied to the lead', ap);
+  ok(!!ap && ap.date === ymd(2) && ap.time === '10:30 AM' && /^Site visit — New Sample Customer/.test(ap.title) && ap.assignee === 'Demo PM', '…and the appointment on the schedule (Site visit — New Sample Customer, 10:30 AM), tied to the lead', ap);
   await sleep(2500);
-  ok((H.cget('projects') || []).length === nJobs && (H.cget('schedule') || []).some(x => x && x.id === 'SCHa'), 'no job made for it, nothing else on the schedule lost', { jobs: (H.cget('projects') || []).length, nJobs });
+  /* owner 12/11 (patch APPTINFO): the first appointment makes the job — exactly one, tied to the new lead */
+  const nj6 = await until(() => { const L = (H.cget('projects') || []).filter(p => p && nl && (p.leadId === nl.id || p.fromLeadId === nl.id)); return L.length ? L : null; });
+  ok((H.cget('projects') || []).length === nJobs + 1 && nj6 && nj6.length === 1 && nj6[0].fromLeadId === nl.id && (H.cget('schedule') || []).some(x => x && x.id === 'SCHa'), 'one job made for it (tied to the lead — patch APPTINFO), nothing else on the schedule lost', { jobs: (H.cget('projects') || []).length, nJobs, nj6 });
   ok(await F.ev(() => !document.querySelector('#_npYes')), 'no "No job linked — create a project?" cover after saving a lead\'s appointment');
   /* the same customer again (a phone already on a lead) → offered, never doubled */
   await openAppt();
   await page.selectOption(SH + '[data-f="with"]', 'new'); await sleep(200);
+  if (!(await aiFill(page, SH, { first: 'Lead', last: 'Person A', phone: '901-555-0111' }))) {
   await page.fill(SH + '[data-f="cname"]', 'Lead Person A');
-  await page.fill(SH + '[data-f="cphone"]', '901-555-0111');
+  await page.fill(SH + '[data-f="cphone"]', '901-555-0111'); }
   await sleep(300);
   const hint = await F.ev(() => { const m = document.querySelector('.gc-pmf-sheet[data-pmf-sheet="form"] [data-f="cmatch"]'); return m && !m.hidden ? { t: m.textContent, use: !!m.querySelector('[data-pfl-use="l:L1"]') } : null; });
   ok(hint && /Already in the CRM/.test(hint.t) && /Lead Person A/.test(hint.t) && hint.use, 'a phone already on a lead: said on the sheet with “Use this one”', hint);
@@ -224,19 +240,23 @@ try {
   ok(/Use this one/.test(er1) && (H.cget('leads') || []).length === nLeads, 'Save on a customer who is already there: not saved twice — "tap Use this one" on the page', er1);
   await page.locator(SH + '[data-pfl-use="l:L1"]').tap(); await sleep(300);
   ok((await F.ev(() => document.querySelector('.gc-pmf-sheet[data-pmf-sheet="form"] [data-f="with"]').value)) === 'l:L1', '“Use this one” picks the existing lead');
+  await sleep(300); await aiFill(page, SH, { city: 'Memphis' });   /* patch APPTINFO: the lead's own panel (L1 has no city / ZIP / type of work yet) */
   await page.locator(SH + '[data-pmf-a="save"]').tap();
   const ap2 = await until(() => (H.cget('schedule') || []).find(x => x && x.leadId === 'L1' && x.date === ymd(3)));
   await sleep(2500);
   ok(!!ap2 && (H.cget('leads') || []).length === nLeads && !(H.cget('leads') || []).some(l => l && l.phone === '901-555-0111'), 'saved: the appointment on the existing lead — no second lead', { ap2: !!ap2, n: (H.cget('leads') || []).length, nLeads });
   await openAppt();
   await page.selectOption(SH + '[data-f="with"]', 'new'); await sleep(200);
-  await page.fill(SH + '[data-f="caddr"]', '9 Lead Ln, Memphis TN'); await sleep(300);
+  const aiOn = !!(await page.locator(SH + '.gcai').count());
+  if (aiOn) { await page.fill(SH + '.gcai [data-gcai-f="street"]', '9 Lead Ln'); await page.fill(SH + '.gcai [data-gcai-f="city"]', 'Memphis'); } else await page.fill(SH + '[data-f="caddr"]', '9 Lead Ln, Memphis TN');
+  await sleep(300);
   const hint3 = await F.ev(() => { const m = document.querySelector('.gc-pmf-sheet[data-pmf-sheet="form"] [data-f="cmatch"]'); return m && !m.hidden ? m.textContent : ''; });
   ok(/Already in the CRM/.test(hint3) && /address/.test(hint3), 'the same address as a lead: offered too', hint3);
-  await page.fill(SH + '[data-f="caddr"]', ''); await sleep(200);
-  await page.locator(SH + '[data-pmf-a="save"]').tap(); await sleep(500);
-  const emp = await F.ev(() => (document.querySelector('.gc-pmf-sheet[data-pmf-sheet="form"] [data-f="err"]') || {}).textContent || '');
-  ok(/name or address/.test(emp || ''), 'an empty new customer: an on-page note, not a pop-up', emp);
+  if (aiOn) { await page.fill(SH + '.gcai [data-gcai-f="street"]', ''); await page.fill(SH + '.gcai [data-gcai-f="city"]', ''); } else await page.fill(SH + '[data-f="caddr"]', '');
+  await sleep(200);
+  if (!aiOn) await page.locator(SH + '[data-pmf-a="save"]').tap(); await sleep(500);
+  const emp = await F.ev(() => { const o = document.querySelector('.gc-pmf-sheet[data-pmf-sheet="form"]'), w = o.querySelector('.gcai [data-gcai-why]'); return w ? (o.querySelector('[data-pmf-a="save"]').disabled ? w.textContent : 'not disabled') : (o.querySelector('[data-f="err"]') || {}).textContent || ''; });
+  ok(/name or address|Booking is off until you add: .*name/.test(emp || ''), 'an empty new customer: an on-page note, not a pop-up (patch APPTINFO: Save waits, the panel says what is missing)', emp);
   ok(F.dialogs.length === 0, 'no blocking dialogs in the field', F.dialogs);
   ok(F.errs.length === 0, 'no page errors in the field', F.errs.slice(0, 3));
 
