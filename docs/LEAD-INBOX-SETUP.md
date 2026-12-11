@@ -17,7 +17,7 @@
 
 | Address | What goes there | What the CRM does |
 |---|---|---|
-| **leads@grayco-cs.com** | Every lead and every bid invitation or bid-board notice: BuildingConnected, PlanHub, plan rooms, public bid sites, GC invitation lists, and the website, Facebook and Google forms. Sign up for every bid site with leads@. | Read into Leads → 📥 Lead Inbox. Alerts go to the office. |
+| **leads@grayco-cs.com** | Every lead and every bid invitation or bid-board notice: BuildingConnected, PlanHub, plan rooms, public bid sites, GC invitation lists, and the website, Facebook and Google forms. Sign up for every bid site with leads@. | Leads and bid invitations: read into Leads → 📥 Lead Inbox (CRM only). Alerts go to the office. **Bid-site account e-mails** (sign-up, verify / confirm your e-mail, password or username reset, one-time / 2-step codes, login alerts, registration / subscription notices, welcome): forwarded at once to **office@ and the owner**, never a lead. |
 | **bids@grayco-cs.com** | Only our own bids going out, GC replies to them, and subcontractors' prices for bids we are pricing. | GC replies are filed on the bid; sub prices land in Leads → 📨 Sub bids. |
 | **claims@grayco-cs.com** | Insurance carriers, TPAs and adjusters: claim correspondence and new assignments. Copy claims@ on insurance e-mail. | Filed on the claim. A new assignment becomes an insurance lead. |
 | **invoices@grayco-cs.com** | Subcontractor and supplier bills and invoices. Forward any invoice you get to invoices@. | Filed under Invoices, waiting for approval. |
@@ -29,6 +29,12 @@
 | **crm@grayco-cs.com** | Anything for the CRM: forward invoices, receipts, leads, bid invitations, insurance mail, orders, takeoffs, résumés, customer or sub e-mails. Use it when you are not sure which address. | Nothing is filed by itself. It waits in ✅ Approvals → 📥 Sent to CRM (crm@) for an admin or the office, with what the CRM thinks it is. One tap files it the same way as the specific address. Setup: docs/CRM-INBOX-SETUP.md. |
 | **replies@ · portal@ · news@** | Send-only. The CRM sends from them (portal links, newsletters); replies@ is the Reply-To of automatic e-mails. | Nothing reads them by machine; people answer replies@. |
 
+- **leads@ account e-mails (patch LEADACCT, 12/11).** Sign up on bid sites and plan rooms with leads@grayco-cs.com. Their account e-mails (sign-up and registration confirmations, "verify / confirm your e-mail", activation links, password resets, "forgot username", one-time and 2-step codes, account locked, login alerts, vendor registration approved or expiring, subscription and billing notices, welcome e-mails) are forwarded by the CRM the moment they arrive to **office@grayco-cs.com and the owner** (Owner 1, set in Admin → 👥 Team roles or by the Employee title "Owner 1"; if Owner 1 is not set: `OWNER_EMAILS`, else every admin). The forward keeps the original subject with "[leads@ account] " in front, the whole e-mail with its links, its attachments and "From … via leads@"; replying goes to the bid site. It never becomes a lead and is never sent to anyone outside GrayCo.
+  - **Everything else goes into the CRM:** bid invitations (even ones that say "log in to view the documents") and leads, including leads from partners who signed up to send us leads (their own account e-mails are forwarded like any other).
+  - An e-mail that is both (account words and a real invitation or lead in it) is forwarded **and** read as a lead.
+  - **Nothing else from leads@ is e-mailed.** Mail the CRM decides is not a lead or a bid (newsletters, vendor pitches and the like) is no longer forwarded to office@. It stays in the CRM's **📬 Mail received** log (admins and the office), with what the CRM did with it, so nothing is lost. (bids@ mail the CRM cannot sort still goes to office@ as before.)
+  - The CRM keeps only a small log, **🔑 Bid site accounts** (Leads → ⋯ More, and ⚙ Lead settings; admins and the office only): the site, the kind (sign-up / verify / reset / code / notice), the date and "forwarded to office + owner". It never keeps the e-mail, its links or codes. Old entries are archived, never deleted.
+  - Settings (optional): `LEADACCT_OFFICE_TO` (default office@grayco-cs.com).
 - Never sign up for bid sites with bids@ or your personal e-mail. Use leads@grayco-cs.com. Company service accounts (Twilio, Netlify, Resend, Supabase, Google Cloud, Meta, CompanyCam) are signed up with accounts@grayco-cs.com; replies@ is only the Reply-To of the CRM's e-mails.
 - Forward any invoice you get to invoices@grayco-cs.com.
 - Not sure where something goes? Forward it to crm@grayco-cs.com: the admins and the office file it from ✅ Approvals.
@@ -141,7 +147,7 @@ To bring in a single bid invitation someone already got, **forward it to leads@g
 
 ## 3b. leads@grayco-cs.com: website inquiries into the CRM (10 min)
 
-Everything sent to **leads@grayco-cs.com** becomes a GrayCo lead with no PM. This covers the website's form notifications and people who write in. The admins get a 🌐 alert. Then the speed-to-lead reminders start:
+Everything sent to **leads@grayco-cs.com** becomes a GrayCo lead with no PM, except bid-site account e-mails, which go to office@ and the owner (see "leads@ account e-mails" above). This covers the website's form notifications and people who write in. The admins get a 🌐 alert. Then the speed-to-lead reminders start:
 
 - No PM after **4 hours** (and again at 24 hours): the admins get a reminder to assign it.
 - Assigned, but nobody has reached out after **4 hours**: the PM gets a reminder.
