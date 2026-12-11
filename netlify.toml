@@ -362,6 +362,37 @@
   status = 404
   force = true
 
+# patch SUBSEC: publish = "." — the build's node_modules (and lock/CI files) are never served.
+[[redirects]]
+  from = "/node_modules/*"
+  to = "/404-not-public"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/package-lock.json"
+  to = "/404-not-public"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/.github/*"
+  to = "/404-not-public"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/.git/*"
+  to = "/404-not-public"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/subportal-app/node_modules/*"
+  to = "/404-not-public"
+  status = 404
+  force = true
+
 # Customer portal's own address: portal.grayco-cs.com opens the portal page, never the CRM.
 # Customer links look like https://portal.grayco-cs.com/#t=... (33.151; .../portal.html#t=... works too) (PORTAL_BASE_URL).
 [[redirects]]

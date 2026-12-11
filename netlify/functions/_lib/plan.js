@@ -62,7 +62,7 @@ function people(src, opts){
     if (active === false) p.active = false;
   };
   arr(src.staff).forEach(function(r){ if (r) put(r.email, r.name, r.role, r.profile, r.active !== false); });
-  arr(src.users).forEach(function(u){ if (u) put(u.email, u.name, u.role || u.title, u.profile, !(u.active === false || u.offboarded || u.deactivated || u.archived)); });
+  arr(src.users).forEach(function(u){ if (u) put(u.email, u.name, require('./roles.js').gateText(u.role, src) || u.title, u.profile, !(u.active === false || u.offboarded || u.deactivated || u.archived)); });
   return Object.keys(by).map(function(k){
     const p = by[k], r = low(p.role), pr = p.profile;
     const roles = {

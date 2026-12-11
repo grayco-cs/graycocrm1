@@ -257,13 +257,25 @@ async function subBlockCheck(sub){
   let h = null; try { h = await require('./_lib/subblock.js').anyHit(em); } catch (e) { h = null; }
   if (h) throw Fail(403, require('./_lib/subblock.js').MSG);
 }
+/* patch SUBSEC (owner 12/10: "if I take someone out of the portal they are out for good"): a sub whose bid-site account staff removed
+   (_lib/subgone.js — by the ids its portal ran under, or its e-mail), or a CRM sub record that is deleted / archived / marked removed,
+   opens nothing here — no link, code, password or device session — checked on EVERY request, not only at sign-in */
+function GONE(){ return require('./_lib/subgone.js'); }
+function crmGone(sub){ return !!sub && (sub.deleted === true || (sub.archived === true && !s(sub.mergedInto)) || /^(removed|archived)$/i.test(s(sub.status)) || !!s(sub.removedAt)); }
+async function goneHit(sub, extraIds){
+  if (!sub) return null;
+  if (crmGone(sub)) return { id: 'crm:' + s(sub.id) };
+  const em = [sub.email, sub.contactEmail].concat(Array.isArray(sub.altEmails) ? sub.altEmails : []);
+  try { return await GONE().hit({ ids: subIdsOf(sub).concat(extraIds || []), emails: em.map(low).filter(okEmail) }); } catch (e) { return null; }
+}
+async function subGoneCheck(sub, id){ if (await goneHit(sub, [id])) throw Fail(403, GONE().MSG); }
 async function subSure(data, id){
   let sub = await subResolve(data, id);
-  if (sub) { subAliasIds(data, sub); subOffCheck(data, id, sub); await subBlockCheck(sub); return { data: data, sub: sub }; }   /* patch SUBJOBS: + alias ids */
+  if (sub) { subAliasIds(data, sub); subOffCheck(data, id, sub); await subBlockCheck(sub); await subGoneCheck(sub, id); return { data: data, sub: sub }; }   /* patch SUBJOBS: + alias ids */
   const again = await crmData(true);
   sub = await subResolve(again, id);
   if (!sub && again._partial) throw Fail(503, 'The portal cannot read GrayCo\'s records just now. Try again in a minute.');
-  if (sub) { subAliasIds(again, sub); subOffCheck(again, id, sub); await subBlockCheck(sub); }   /* patch SUBACCT; patch SUBJOBS: + alias ids */
+  if (sub) { subAliasIds(again, sub); subOffCheck(again, id, sub); await subBlockCheck(sub); await subGoneCheck(sub, id); }   /* patch SUBACCT; patch SUBJOBS: + alias ids · patch SUBSEC */
   return { data: again, sub: sub };
 }
 /* patch SUBACCT (owner 11/13): an account an owner turned off in Admin → 🔐 Sub portal accounts (sub-accounts.js: gc_kv gc_sub_signin_off,
@@ -687,6 +699,7 @@ async function partnerMatch(data, id){
     .sort(function(a, b){ return (okEmail(low(b.email)) ? 1 : 0) - (okEmail(low(a.email)) ? 1 : 0); });   /* patch CODEFIX2: one phone on several records (a duplicate "Mason" with no e-mail beside "Rapid Air") — the record with an e-mail answers, so the code can reach them */
   for (const sub of subs) {
     if (subOff(data, [sub.id])) continue;   /* patch SUBACCT: turned off — no code is sent */
+    subAliasIds(data, sub); if (await goneHit(sub)) continue;   /* patch SUBSEC: removed / a CRM record deleted or archived — no code (the same answer) */
     if (await teamPrimaryOff(id, function(m){ return s(m.crmSubId) === s(sub.id) || s(m.company) === 'crm:' + s(sub.id); })) continue;   /* patch PORTALTEAM: taken off the team */
     let link = await subLinkActive(sub.id);
     /* patch CODEFIX (owner 11/23: "Alec CH Plumbing cannot get into portal, he can't get his code, resend it"): a CRM sub whose portal
@@ -1082,6 +1095,8 @@ async function subPortalAfterPassword(data, email){
   let crmId = '', prof = null;
   try { const rows = await dbGet('sp_rows', 'select=data&collection=eq.users&email=' + eq(email)); prof = rows[0] && rows[0].data; if (prof && prof.role === 'sub') crmId = s(prof.crmSubId); } catch (e) {}
   if (prof && SVF().svUnconfirmed(prof)) throw Fail(403, SVF().SV_MSG, { unconfirmed: true });   /* SIGNUPVERIFY: nothing (no portal, no pending page) until the e-mail is confirmed */
+  { let gh = null; try { gh = await GONE().hit({ profileId: prof && prof.id, authUserId: prof && prof.authUserId, email: email, createdAt: prof ? s(prof.createdAt) || '0' : '' }); } catch (e) { gh = null; }
+    if (gh) throw Fail(401, BADLOGIN); }   /* patch SUBSEC: a removed account — the same answer as a wrong password */
   { const tm = await teamPartnerMatch(data, { kind: 'email', value: low(email), key: 'e:' + low(email) }); if (tm) return { sub: tm.sub, links: tm.links }; }   /* patch PORTALTEAM: a team member → their company */
   if (prof && prof.role === 'sub' && await teamPrimaryOff({ kind: 'email', value: low(email) }, function(m){ return s(m.company) === 'sp:' + s(prof.id); })) throw Fail(403, TEAM_OFF);   /* patch PORTALTEAM */
   let sub = (crmId ? subById(data, crmId) : null) || crmSubOf(data, prof) || crmSubs(data).find(function(r){ return low(r.email) === email; }) || null;   /* patch SUBSYNC: + the merged / matched CRM sub */
@@ -1106,6 +1121,8 @@ async function pendAction(event, action, body){
   const row = await pendRow(event); if (!row) return null;
   const P = await pendProfile(row);
   if (!P) return { ok: true, kind: 'pending', state: 'denied', message: PEND_DENIED.en };   /* the bid site's Deny removed the profile */
+  { let gh = null; try { gh = await GONE().hit({ profileId: P.id, email: low(P.prof.email), createdAt: s(P.prof.createdAt) || '0' }); } catch (e) { gh = null; }
+    if (gh) { dbPatch('gc_portal_session', 'id=' + eq(row.id), { revoked: true }).catch(function(){}); return { ok: true, kind: 'pending', state: 'denied', message: PEND_DENIED.en }; } }   /* patch SUBSEC */
   const st = pendStateOf(P.prof), L = lang(P.prof.lang);
   if (st !== 'pending') return { ok: true, kind: 'pending', state: 'denied', lang: L, message: PEND_DENIED[L] };
   const up = await pendUpgrade(row, P.prof);
@@ -2602,6 +2619,10 @@ async function staffAction(action, body, who){
     const rows = await dbGet('sp_rows', 'select=key,id,data&collection=eq.users&id=' + eq(body.id));
     const r = rows[0]; if (!r || (r.data || {}).role !== 'sub') throw Fail(404, 'That request is gone.');
     if (body.approve !== false && SVF().svUnconfirmed(r.data)) throw Fail(409, 'This sign-up has not confirmed its e-mail yet — it can be approved once they tap the link (🔐 Sub portal accounts → Resend).');   /* SIGNUPVERIFY */
+    if (body.approve !== false && (r.data || {}).prevRemoved && (r.data || {}).approved !== true) {   /* patch SUBSEC: removed before → only an admin (by role) lets them back */
+      if (!isAdmin(who)) throw Fail(403, 'This sign-up was removed before (' + GONE().flagLine(r.data.prevRemoved) + '). Only an admin can approve it.');
+      if (/^rm_/.test(s(r.data.prevRemoved.id))) { try { await GONE().release(r.data.prevRemoved.id, { email: who.email, name: me }, 'new sign-up approved', s(r.data.company)); } catch (e) {} }
+    }
     const ok = body.approve !== false, now = new Date().toISOString();
     if (!ok && body.deny && typeof body.deny === 'object') {   /* patch DENYREASON: ✕ Deny with a reason (Just deny · wrong / missing info · not a fit), the e-mail in their language, logged on the sign-up */
       const SD = require('./_lib/signupdeny.js'), dn = SD.clean(body.deny), pf0 = r.data || {}, lg = lang(pf0.lang);
@@ -3000,6 +3021,7 @@ exports._bids = { myBidOut: myBidOut, awardOut: awardOut, bidHasPdf: bidHasPdf, 
 exports._signup = { onApproved: function(item, now){ return SUL().onApproved(item, now, suDeps()); }, onRejected: function(item, me){ return SUL().onRejected(item, me, suDeps()); } };   /* patch PORTALSIGNUP: portal.js (✅ Approvals) */
 exports._match = { crmSubOf: crmSubOf, subResolve: subResolve, partnerMatch: partnerMatch, customerMatch: customerMatch };   /* patch SUBSYNC: tests */
 /* patch SUBACCT: Admin → 🔐 Sub portal accounts (netlify/functions/sub-accounts.js) uses the same links, matcher and records */
+exports._crmGone = crmGone;   /* patch SUBSEC: the bid site asks too */
 exports._acct = { crmData: function(f){ return crmData(f); }, crmSubs: crmSubs, subById: subById, crmSubOf: crmSubOf, bidSubId: bidSubId, linkFor: linkFor,
   subLinkActive: function(){ return subLinkActive.apply(null, arguments); }, subLinkCreate: function(){ return subLinkCreate.apply(null, arguments); }, subLinkRevoke: function(){ return subLinkRevoke.apply(null, arguments); }, subOff: subOff };
 exports._subplans = { subPmGate: subPmGate, subPlanFor: subPlanFor, pPlanRequest: function(){ return pPlanRequest.apply(null, arguments); }, pJob: function(){ return pJob.apply(null, arguments); }, pHome: function(){ return pHome.apply(null, arguments); } };   /* patch SUBPLANS: tests */

@@ -921,7 +921,7 @@ async function handleReply(ph, body, at, hooks){
 }
 
 /* ── staff: the customer's welcome state, a manual send, the admin setting ── */
-function canSend(who){ who = obj(who); if (who.admin || who.office) return true; return /project\s*manager|(^|[^a-z])pm([^a-z]|$)/i.test(require('./apmrole.js').gateText(s(who.role))) || /^office/i.test(s(who.role)); }   /* APMROLE */
+function canSend(who){ who = obj(who); if (who.admin || who.office) return true; const r = require('./roles.js').gateText(who.role); return /project\s*manager|(^|[^a-z])pm([^a-z]|$)/i.test(require('./apmrole.js').gateText(r)) || /^office/i.test(r); }   /* + patch ROLEADMIN */   /* APMROLE */
 async function status(q){
   q = obj(q); const st = (await readState()).st;
   const e = custFind(st, q);

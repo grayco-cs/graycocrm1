@@ -61,7 +61,7 @@ putRow('subdocs', 'u_exp', { items: [doc('u_exp', 'w9'), doc('u_exp', 'insurance
 putRow('subdocs', 'u_now9', { items: [doc('u_now9', 'insurance_general', DAY(200)), doc('u_now9', 'insurance_workers_comp', DAY(200))] }, { user_id: 'u_now9' });
 putRow('subdocs', 'u_ok', { items: [doc('u_ok', 'w9'), doc('u_ok', 'insurance_general', DAY(200)), doc('u_ok', 'insurance_workers_comp', DAY(200))] }, { user_id: 'u_ok' });
 const call = async (tok, body) => { const r = await F.sp.handler({ httpMethod: 'POST', headers: { origin: 'https://bids.test', authorization: 'Bearer ' + tok, 'x-nf-client-connection-ip': '10.9.' + Math.floor(Math.random() * 200) + '.1' }, body: JSON.stringify(body) }); return { code: r.statusCode, b: JSON.parse(r.body) }; };
-const bid = (uid, amt) => ({ id: 'b_' + uid, jobId: 'J1', amount: amt, scope: 'Labor and material per plans', notes: 'Sample bid' });
+const bid = (uid, amt) => ({ id: 'b_' + uid, jobId: 'J1', amount: amt, scope: 'Labor and material per plans', exclusions: 'Permits', notes: 'Sample bid' });   /* patch BIDPDF3: no PDF → amount, scope, exclusions required */
 const bidRows = () => rowsOf('bids').map(r => r.data);
 const pw = uid => rowData('paperwait/' + uid + '--J1');
 const act = uid => rowData('activity/pw_' + uid + '--J1');
@@ -92,8 +92,8 @@ ok('S7 missing W-9 → "… valid W-9 on file — your W-9 is missing. …"; dra
 
 putRow('jobs', 'J2', { id: 'J2', title: 'Short Fuse Job', status: 'open', visibility: 'public', draft: false, bidDueDate: DAY(60), tradesSought: 'Drywall', createdAt: ago(100), postedAt: ago(100), postedBy: OWN }, { job_id: 'J2' });
 putRow('subdocs', 'u_ok', { items: [doc('u_ok', 'w9'), doc('u_ok', 'insurance_general', DAY(30)), doc('u_ok', 'insurance_workers_comp', DAY(200))] }, { user_id: 'u_ok' });
-r = await call('tk-u_ok', { action: 'save', key: 'bids', upsert: [{ id: 'b_ok1', jobId: 'J1', amount: 30000, scope: 'x' }] });
-const r2 = await call('tk-u_ok', { action: 'save', key: 'bids', upsert: [{ id: 'b_ok2', jobId: 'J2', amount: 31000, scope: 'x' }] });
+r = await call('tk-u_ok', { action: 'save', key: 'bids', upsert: [{ id: 'b_ok1', jobId: 'J1', amount: 30000, scope: 'x', exclusions: 'y' }] });
+const r2 = await call('tk-u_ok', { action: 'save', key: 'bids', upsert: [{ id: 'b_ok2', jobId: 'J2', amount: 31000, scope: 'x', exclusions: 'y' }] });
 ok('S8 a valid COI goes through; one that runs out BEFORE the bid is due → "your COI runs out <date>, before the bid is due <date>"', r.code === 200 && bidRows().some(b => b.id === 'b_ok1')
   && r2.code === 403 && (r2.b.error || '').indexOf('your COI runs out ' + US(DAY(30)) + ', before the bid is due ' + US(DAY(60))) > 0 && !bidRows().some(b => b.id === 'b_ok2'), [r, r2]);
 
@@ -135,7 +135,7 @@ putRow('subdocs', 'u_usd', { items: [doc('u_usd', 'w9'), doc('u_usd', 'insurance
 putRow('subdocs', 'u_all', { items: [doc('u_all', 'w9'), doc('u_all', 'insurance_general', DAY(200)), doc('u_all', 'insurance_workers_comp', DAY(200))] }, { user_id: 'u_all' });
 putRow('subdocs', 'u_old', { items: [doc('u_old', 'w9'), doc('u_old', 'insurance_general', DAY(200))] }, { user_id: 'u_old' });
 /* a draft kept by r101's rule (WC missing) */
-putRow('paperwait', 'u_old--J1', { id: 'u_old--J1', jobId: 'J1', userId: 'u_old', company: 'Olddraft Insulation', jobTitle: 'Sample Clinic Remodel', papers: [{ key: 'wc', paper: 'workers\' comp', state: 'missing' }], why: 'workers\' comp missing', status: 'waiting', at: ago(20), draft: { id: 'b_u_old', amount: 7700, scope: 'Insulation per plans', notes: '', docs: [] } }, { user_id: 'u_old', job_id: 'J1' });
+putRow('paperwait', 'u_old--J1', { id: 'u_old--J1', jobId: 'J1', userId: 'u_old', company: 'Olddraft Insulation', jobTitle: 'Sample Clinic Remodel', papers: [{ key: 'wc', paper: 'workers\' comp', state: 'missing' }], why: 'workers\' comp missing', status: 'waiting', at: ago(20), draft: { id: 'b_u_old', amount: 7700, scope: 'Insulation per plans', exclusions: 'Attic access', notes: '', docs: [] } }, { user_id: 'u_old', job_id: 'J1' });
 const bOf = uid => bidRows().find(b => b.userId === uid);
 r = await call('tk-u_crm', { action: 'save', key: 'bids', upsert: [bid('u_crm', 52000)] });
 ok('P1 papers only on the CRM sub record (the bid-site account the CRM merged in, not verified) → the bid goes through', r.code === 200 && bOf('u_crm') && bOf('u_crm').amount === 52000 && !pw('u_crm'), r);
@@ -183,6 +183,7 @@ try {
   if (await BC.count()) {
     await BC.locator('[data-bid-amount]').fill('19000');
     await BC.locator('[data-bid-scope]').fill('Paint per plans, two coats');
+    await BC.locator('[data-bid-exclusions]').fill('Wallpaper removal');   /* patch BIDPDF3 */
     await BC.locator('[data-bid-submit]').click();
     formMsg = await until(() => S.evaluate(() => { const e = document.querySelector('[data-bid-err]'); return e && /can't go through/.test(e.innerText) ? e.innerText : null; }), 15000);
   }
@@ -228,7 +229,7 @@ try {
   let failed = 0;
   await BB.route('**/*', route => { const q = route.request(); const d = q.method() === 'POST' ? (q.postData() || '') : ''; if (!failed && /"action":"save"/.test(d) && /"key":"bids"/.test(d)) { failed++; return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Something went wrong on our side.' }) }); } return route.fallback(); });
   const FB = BB.locator('[data-bid-form="1"]');
-  await FB.locator('[data-bid-amount]').fill('14250'); await FB.locator('[data-bid-submit]').click();
+  await FB.locator('[data-bid-amount]').fill('14250'); await FB.locator('[data-bid-scope]').fill('Framing per plans'); await FB.locator('[data-bid-exclusions]').fill('Lumber');   /* patch BIDPDF3 */ await FB.locator('[data-bid-submit]').click();
   const em = await until(() => BB.evaluate(() => { const e = document.querySelector('[data-bid-err-mail]'); return e ? document.querySelector('[data-bid-err]').innerText : null; }), 15000);
   ok('B8b a save that fails for another reason (500) → inline: the reason + "e-mail your bid to bids@grayco-cs.com instead"; nothing saved', failed === 1 && em && /Something went wrong/.test(em) && /e-mail your bid to bids@grayco-cs\.com instead/.test(em) && !bOf('u_brow'), { em, failed });
   await BB.unroute('**/*');

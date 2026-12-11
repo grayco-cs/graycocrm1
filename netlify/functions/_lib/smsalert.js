@@ -1994,7 +1994,7 @@ async function lsaAssign(d, who){
 async function lsaPms(){
   let pp = {}; try { pp = await _D.people(); } catch (e) {}
   const roleOf = {}; arr(pp.staff).forEach(r => { if (r && r.email) roleOf[low(r.email)] = s(r.role); });
-  return arr(pp.users).filter(u => u && s(u.name) && isActiveUser(u) && staffEmail(low(u.email)) && /project\s*manager|\bpm\b|admin|owner|superintendent/i.test(require('./apmrole.js').gateText([u.role, u.title, u.profile, roleOf[low(u.email)]].map(s).join(' '))))   /* APMROLE: APM / Assistant PM / Assistant Project Manager */
+  return arr(pp.users).filter(u => u && s(u.name) && isActiveUser(u) && staffEmail(low(u.email)) && /project\s*manager|\bpm\b|admin|owner|superintendent/i.test(require('./apmrole.js').gateText([require('./roles.js').gateText(u.role, pp), u.title, u.profile, roleOf[low(u.email)]].map(s).join(' '))))   /* APMROLE: APM / Assistant PM / Assistant Project Manager */
     .map(u => ({ id: s(u.id) || low(u.email), name: s(u.name), email: low(u.email) })).sort((a, b) => a.name.localeCompare(b.name));
 }
 async function pmByEmail(e){ e = low(e); if (!e) return null; const l = await lsaPms(); const u = l.find(x => x.email === e || low(x.id) === e); return u ? { name: u.name, email: u.email } : null; }

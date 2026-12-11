@@ -14,7 +14,7 @@
      kind 'company' — the company office line (brand.js BRAND.phone, (901) 585-0944)
      kind 'phone'   — a typed number
      kind 'person'  — a person in the CRM's people list (gc_kv "users": id / e-mail / name) → their phone / cell / mobile
-     kind 'senior'  — whoever is the Senior PM right now (Admin → 👥 Team roles & Senior PM, gc_kv "gc_senior_pm")
+     kind 'senior'  — whoever is the Senior PM right now (Admin → 👥 Team roles, gc_kv "gc_senior_pm")
    resolved when the call comes in, so a new phone number or a new Senior PM needs no change here.
    Skipped at call time: a slot that is off or empty (no General Manager yet), a person no longer active, a number equal
    to the caller's, to one of our Twilio numbers, or to the line the call was forwarded from (ForwardedFrom /
@@ -195,7 +195,7 @@ function slotNumber(x, data){
     const ph = userPhone(u); return ph.length === 10 ? { number: ph, name: s(u.name) } : { why: 'no phone on file', name: s(u.name) };
   }
   if (x.kind === 'mitigation') {   /* the mitigation manager: an active person whose role / title says mitigation + manager / lead */
-    const u = users.find(y => y && P().isActive(y) && userPhone(y).length === 10 && /mitig/i.test([y.role, y.title, y.profile, y.position, y.jobTitle].map(s).join(' ')) && /manag|lead|supervis|director|chief/i.test([y.role, y.title, y.profile, y.position, y.jobTitle].map(s).join(' ')));
+    const u = require('./roles.js').sortPeople(users.filter(y => y && P().isActive(y) && userPhone(y).length === 10 && /mitig/i.test([y.role, y.title, y.profile, y.position, y.jobTitle].map(s).join(' ')) && /manag|lead|supervis|director|chief/i.test([y.role, y.title, y.profile, y.position, y.jobTitle].map(s).join(' '))), data)[0];   /* patch ROLEADMIN: the higher role first once an order is saved */
     return u ? { number: userPhone(u), name: s(u.name) } : { why: 'no mitigation manager yet' };
   }
   if (x.kind === 'oncall') {   /* ONCALLRING: the person on call right now (data.oncallNow, from the 📟 On call rotation) → their cell */

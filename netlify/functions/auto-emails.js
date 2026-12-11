@@ -89,8 +89,9 @@ async function whoIs(auth){
   let u = null, data = null;
   try { data = await core().crmData(false); u = arr(data.users).find(function(x){ return x && low(x.email) === who.email; }) || null; } catch (e) { data = null; }
   if (!who.name && u) who.name = s(u.name);
-  who.office = !who.admin && (/office/.test(low(auth.role)) || !!(u && u.active !== false && /office/i.test(s(u.role))));
-  who.pm = !!(u && u.active !== false && /project manager|(^|\W)pm(\W|$)|estimat/i.test(require('./_lib/apmrole.js').gateText(s(u.role)) + ' ' + s(u.payType)));
+  const ur = require('./_lib/roles.js').gateText(u && u.role, data);   /* patch ROLEADMIN: a created role reads as its base */
+  who.office = !who.admin && (/office/.test(low(auth.role)) || !!(u && u.active !== false && /office/i.test(ur)));
+  who.pm = !!(u && u.active !== false && /project manager|(^|\W)pm(\W|$)|estimat/i.test(require('./_lib/apmrole.js').gateText(ur) + ' ' + s(u.payType)));
   return { who: who, data: data };
 }
 function myJobs(data, who){
