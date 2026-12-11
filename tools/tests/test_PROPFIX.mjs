@@ -218,9 +218,11 @@ try {
   const cl6 = H.cget('customers') || [], add6 = cl6.filter(c => c && !ids0.includes(c.id) && !(nc && c.id === nc.id));
   ok(!!nc && nc.name === 'New Sample Customer' && nc.email === 'new.sample@example.com' && nl && nl.customerId === nc.id && nCust >= 2 && ids0.every(id => cl6.some(c => c && c.id === id)) && add6.every(c => c.autoFrom === 'lead:L1') && add6.length <= 1 && cl6.filter(c => c && String(c.phone || '').replace(/\D/g, '').slice(-10) === '9015550122').length === 1 && new Set(cl6.map(c => c && c.id)).size === cl6.length, '…the customer in the CRM (tied to the lead; the other customers kept; nobody twice)', { nc, ids: cl6.map(c => c && [c.id, c.autoFrom]), ids0 });
   const ap = await until(() => (H.cget('schedule') || []).find(x => x && nl && x.leadId === nl.id && x.type === 'appointment'));
-  ok(!!ap && ap.date === ymd(2) && ap.time === '10:30 AM' && /^Site visit — New Sample Customer/.test(ap.title) && ap.assignee === 'Demo PM' && !ap.pid, '…and the appointment on the schedule (Site visit — New Sample Customer, 10:30 AM), tied to the lead', ap);
+  ok(!!ap && ap.date === ymd(2) && ap.time === '10:30 AM' && /^Site visit — New Sample Customer/.test(ap.title) && ap.assignee === 'Demo PM', '…and the appointment on the schedule (Site visit — New Sample Customer, 10:30 AM), tied to the lead', ap);
   await sleep(2500);
-  ok((H.cget('projects') || []).length === nJobs && (H.cget('schedule') || []).some(x => x && x.id === 'SCHa'), 'no job made for it, nothing else on the schedule lost', { jobs: (H.cget('projects') || []).length, nJobs });
+  /* owner 12/11 (patch APPTINFO): the first appointment makes the job — exactly one, tied to the new lead */
+  const nj6 = await until(() => { const L = (H.cget('projects') || []).filter(p => p && nl && (p.leadId === nl.id || p.fromLeadId === nl.id)); return L.length ? L : null; });
+  ok((H.cget('projects') || []).length === nJobs + 1 && nj6 && nj6.length === 1 && nj6[0].fromLeadId === nl.id && (H.cget('schedule') || []).some(x => x && x.id === 'SCHa'), 'one job made for it (tied to the lead — patch APPTINFO), nothing else on the schedule lost', { jobs: (H.cget('projects') || []).length, nJobs, nj6 });
   ok(await F.ev(() => !document.querySelector('#_npYes')), 'no "No job linked — create a project?" cover after saving a lead\'s appointment');
   /* the same customer again (a phone already on a lead) → offered, never doubled */
   await openAppt();

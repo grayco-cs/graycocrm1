@@ -39,7 +39,7 @@ function okEmail(e){ return /^[^@\s,;<>"]+@[^@\s,;<>"]+\.[a-z]{2,}$/i.test(s(e))
 function okZip(z){ return /^\d{5}(-\d{4})?$/.test(s(z)); }
 function okStreet(v){ return /\d/.test(s(v)) && /[a-z]{2,}/i.test(s(v)); }
 var LOG = [];
-var STATS = W.__gcApptInfo = { panels: 0, blocked: 0, booked: 0, overrides: 0, writes: 0 };
+var STATS = W.__gcApptInfo = { panels: 0, blocked: 0, booked: 0, overrides: 0, writes: 0, jobs: 0 };
 
 /* ── who ── */
 function auth(){ return W.__GC_AUTH__ || {}; }
@@ -181,7 +181,14 @@ function custChanges(c, v){
   fill('city', v.city); fill('state', s(v.state).toUpperCase()); fill('zip', v.zip);
   return ch;
 }
-function saveLead(id, fn2){
+/* these are this person's own saves (a booking tap): the screen-hold (ONLYYOU) parks a list change made more than a moment after a
+   tap, and keeps only the last one — so they are marked as the person's save while they go in (the way GrayCo Field's own save does) */
+var MS_N = 0;
+function manualOn(){ MS_N++; try { W.__GC_MANUAL_SAVE__ = true; } catch (e) {} }
+function manualOff(){ later(function(){ if (--MS_N <= 0) { MS_N = 0; try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} } }, 1500); }
+function mine(f){ manualOn(); try { return f(); } finally { manualOff(); } }
+function saveLead(id, fn2){ return mine(function(){ return saveLead0(id, fn2); }); }
+function saveLead0(id, fn2){
   var H = W._gcLeadsHub;
   /* this page's list now (LEADSTICK's way), so the button's own code reads the new values at once */
   try { var cl = W._crm && W._crm.leads; if (Array.isArray(cl)) W._crm.leads = cl.map(function(x){ if (!x || s(x.id) !== s(id)) return x; var c = Object.assign({}, x); fn2(c); return c; }); } catch (e) {}
@@ -190,7 +197,8 @@ function saveLead(id, fn2){
   try { W._setLeads(function(prev){ return (Array.isArray(prev) ? prev : []).map(function(l){ if (!l || s(l.id) !== s(id)) return l; var c = Object.assign({}, l); fn2(c); c.updatedAt = nowIso(); return c; }); }); } catch (e) { return Promise.resolve(false); }
   return Promise.resolve(true);
 }
-function saveCust(id, ch, at, by){
+function saveCust(id, ch, at, by){ return mine(function(){ return saveCust0(id, ch, at, by); }); }
+function saveCust0(id, ch, at, by){
   if (typeof W._setCustomers !== 'function' || !Object.keys(ch).length) return false;
   var f = function(c){ var o = Object.assign({}, c, ch, { updatedAt: at }); Object.keys(ch).forEach(function(k){ fe(o, k, ch[k], at, by); }); return o; };
   try { if (W._crm && Array.isArray(W._crm.customers)) W._crm.customers = W._crm.customers.map(function(c){ return c && s(c.id) === s(id) ? f(c) : c; }); } catch (e) {}
@@ -465,12 +473,13 @@ function guard(e){
     /* a new customer: the field form makes the lead (and the customer) from the boxes the panel filled; the rest is written onto it */
     mirrorNewc(g.o, P);
     var tries = 0;
-    (function after(){ var nid = s(g.o.getAttribute('data-pfl-lead')); if (nid && leadById(nid)) { writeBack(nid, P.v, P.skip, 'new customer'); P.done = nid; return; } if (++tries < 12) later(after, 150); })();
+    (function after(){ var nid = s(g.o.getAttribute('data-pfl-lead')); if (nid && leadById(nid)) { writeBack(nid, P.v, P.skip, 'new customer'); P.done = nid; afterBook(nid, P.v, PATHS.field.label + ', new customer'); return; } if (++tries < 12) later(after, 150); })();
     return;
   }
   if (g.path === 'sendpm') syncApptAddr(P);
   if (g.path === 'convert') delete CONVERT_ASK[g.leadId];
   var wb = writeBack(g.leadId, P.v, P.skip, PATHS[g.path].label);
+  if (g.path !== 'convert') afterBook(g.leadId, P.v, PATHS[g.path].label);   /* 🚀 Convert makes its job itself (Launch Job) */
   if (!wb.changed) return;
   /* the values are on the lead first; then the same tap goes on (the button's own code reads the lead again) */
   stop(e);
@@ -482,11 +491,86 @@ function guard(e){
     later(function(){ try { if (typeof W._gcSyncDirty === 'function') W._gcSyncDirty(['leads', 'schedule']); } catch (x) {} }, 1500);
   }, 300); });
 }
+
+/* ── owner 12/11: "when you make a first appointment there has to be a job, that creates the job and the link" ──
+   After a booking from a lead with no job yet: the job is made in the same step by the Lead Inbox's own lead → job conversion
+   (W._gcLeadInbox.createJob — it never makes a second one: the lead's pid / a job with its leadId is reused), then given what the
+   panel holds, stage Estimating, and fromLeadId (the customer portal link hangs off the job). LEADSRC / LEADSRC2 read leadId /
+   fromLeadId, so it counts as a job converted from that lead: a GrayCo lead unless the lead itself is a PM's own. */
+var OWNF = ['commissionSource', 'pmSourced', 'selfGenerated', 'leadIsMine', 'ownLead', 'broughtInBy', 'leadOwner', 'ownLeadClaim', 'createdByPm', 'createdByKind'];
+function ownLeadOf(l){ var c = obj(l.ownLeadClaim); return l.ownLead === true || l.leadIsMine === true || l.selfGenerated === true || low(l.commissionSource) === 'self' || (!!c.state && c.state !== 'rejected'); }
+function liveProj(id){ id = s(id); return id ? arr(W._crm && W._crm.projects).filter(function(p){ return s(p.id) === id && !p.deleted && !/archiv|deleted/i.test(s(p.status)); })[0] || null : null; }
+function booked(id){ var l = leadById(id); return arr(W._crm && W._crm.schedule).some(function(x){ return s(x.leadId) === s(id) && !x.deleted && /appoint|estimate|visit|inspect|walk/i.test(s(x.type) + ' ' + s(x.apptKind)); }) || !!(l && s(l.apptDate)); }
+function jobFields(p, l, v, at, by){
+  var k = v.kind, ch = {}, put = function(f, val){ if (val === '' || val == null) return; if (typeof val === 'boolean' ? p[f] !== val : s(p[f]) !== s(val)) ch[f] = val; };
+  put('fromLeadId', s(l.id)); put('leadId', s(l.id)); if (s(l.customerId) && !s(p.customerId)) put('customerId', s(l.customerId));   /* the lead's customer (CUSTALL links by it — no second customer) */
+  if (k) { put('custKind', k); put('customerType', kindLabel(k)); put('clientType', kindLabel(k)); put('portalStyle', k === 'gc' ? 'gc' : k === 'pm' ? 'pm' : 'home');
+    put('isInsurance', k === 'insurance'); if (k === 'gc') { put('isCommercial', true); put('gcJob', true); } if (k === 'pm') put('isCommercial', true); }
+  var full = s(v.first) && s(v.last) ? s(v.first) + ' ' + s(v.last) : '', who = biz(k) ? s(v.company) : full;
+  if (who) put('client', who); if (biz(k) && full) put('contactName', full); else if (full) { put('firstName', v.first); put('lastName', v.last); put('contactName', full); }
+  if (ph10(v.phone)) put('clientPhone', tidy(v.phone)); if (okEmail(v.email)) put('clientEmail', s(v.email));
+  if (okStreet(v.street)) { put('address', joinAddr(v)); put('street', v.street); put('city', v.city); put('state', s(v.state).toUpperCase()); put('zip', v.zip); }
+  if (s(v.trade)) { put('trade', v.trade); put('workType', v.trade); if (k !== 'insurance') put('type', v.trade); }
+  if (/^(bidding|lead|new|)$/i.test(s(p.status))) { put('status', 'estimating'); ch.statusLog = arr(p.statusLog).concat([{ from: s(p.status), to: 'estimating', at: at, by: by, why: 'first appointment booked from the lead (✅ Before you book)' }]); }
+  if (ownLeadOf(l)) OWNF.forEach(function(f){ if (l[f] != null && p[f] == null) ch[f] = l[f]; });
+  else if (p.graycoOrigin !== true && !ownLeadOf(p)) ch.graycoOrigin = true;
+  if (!s(p.createdVia)) ch.createdVia = 'lead appointment';
+  return ch;
+}
+function saveProj(id, ch){ return mine(function(){ return saveProj0(id, ch); }); }
+function saveProj0(id, ch){
+  var f = function(p){ return p && s(p.id) === s(id) ? Object.assign({}, p, ch, { updatedAt: nowIso() }) : p; };
+  try { if (W._crm && Array.isArray(W._crm.projects)) W._crm.projects = W._crm.projects.map(f); } catch (e) {}
+  try { if (typeof W._setProjects === 'function') W._setProjects(function(prev){ return (Array.isArray(prev) ? prev : []).map(f); }); } catch (e) { return false; }
+  try { if (typeof W._gcSyncDirty === 'function') W._gcSyncDirty(['projects']); } catch (e) {}
+  return true;
+}
+function linkSched(id, pid){ return mine(function(){ return linkSched0(id, pid); }); }
+function linkSched0(id, pid){
+  var f = function(x){ return x && !s(x.pid) && s(x.leadId) === s(id) ? Object.assign({}, x, { pid: pid, updatedAt: nowIso() }) : x; };
+  try { if (W._crm && Array.isArray(W._crm.schedule)) W._crm.schedule = W._crm.schedule.map(f); } catch (e) {}
+  try { if (typeof W._setSchedule === 'function') W._setSchedule(function(prev){ return (Array.isArray(prev) ? prev : []).map(f); }); } catch (e) {}
+}
+var JOBS = {}, JOBLOG = [];
+function jlog(x){ x.at = nowIso(); JOBLOG.push(x); JOBLOG = JOBLOG.slice(-40); return x; }
+function ensureJob(id, v, why){
+  id = s(id); var l = leadById(id); if (!l) return Promise.resolve(jlog({ lead: id, skipped: 'no lead' }));
+  if (vas()) return Promise.resolve(jlog({ lead: id, skipped: 'viewing as someone' }));
+  if (JOBS[id]) return JOBS[id];
+  var LI = W._gcLeadInbox; if (!LI || typeof LI.createJob !== 'function') return Promise.resolve(jlog({ lead: id, skipped: 'lead → job not ready' }));
+  var had = (s(l.pid) && liveProj(l.pid)) || jobOfLead(l), at = nowIso(), by = myName();
+  /* a lead made a moment ago (＋ A new customer) may not be in the Lead Inbox's list yet: a few short tries */
+  var mk = function(n){ return Promise.resolve(LI.createJob(l.id)).catch(function(e){ if (n > 0 && /not found/i.test(s(e && e.message))) return Promise.resolve(typeof LI.repaint === 'function' ? LI.repaint() : null).catch(function(){}).then(function(){ return new Promise(function(res){ later(res, 600); }); }).then(function(){ return mk(n - 1); }); throw e; }); };
+  manualOn();
+  var p = mk(8).then(function(r){
+    var pid = s(r && r.pid), pj = liveProj(pid); if (!pj) return jlog({ lead: id, err: 'no job' });
+    var made = !had && !(r && r.existed);
+    var ch = jobFields(pj, leadById(id) || l, obj(v), at, by);
+    /* a job that was there already: only its empty fields (and the lead link) — its stage and its own values stay */
+    if (!made) Object.keys(ch).forEach(function(f){ if (f !== 'fromLeadId' && f !== 'leadId' && (f === 'status' || f === 'statusLog' || f === 'graycoOrigin' || OWNF.indexOf(f) >= 0 || (pj[f] != null && s(pj[f]) !== ''))) delete ch[f]; });
+    if (Object.keys(ch).length) saveProj(pid, ch);
+    linkSched(id, pid);
+    saveLead(id, function(x){ x.pid = pid; if (!s(x.inboxState)) x.inboxState = 'job';
+      if (made) { x.jobMadeAtAppt = { pid: pid, at: at, by: by, via: s(why) }; x.activity = arr(x.activity).concat([{ id: 'APPTINFO_JOB_' + at, type: 'apptinfo_job', text: '🏗 Job made with the first appointment (' + s(why) + ') — ' + s(pj.autoPO || pj.po || pid) + ' · Estimating · the customer portal link is on the job', at: at, by: by }]).slice(-200); } });
+    STATS.jobs += made ? 1 : 0;
+    return jlog({ lead: id, pid: pid, made: made, fields: Object.keys(ch) });
+  }, function(e){
+    var m = s(e && e.message) || 'the job could not be made';
+    saveLead(id, function(x){ x.activity = arr(x.activity).concat([{ id: 'APPTINFO_JOBERR_' + at, type: 'apptinfo_job', text: '⚠ Appointment booked, but no job yet — ' + m, at: at, by: by }]).slice(-200); });
+    return jlog({ lead: id, err: m });
+  }).then(function(x){ delete JOBS[id]; manualOff(); return x; }, function(e){ delete JOBS[id]; manualOff(); return jlog({ lead: id, err: s(e && e.message) }); });
+  JOBS[id] = p; return p;
+}
+/* after a booking tap: once the appointment is really saved (the form may still refuse it — no date …), the job */
+function afterBook(id, v, why){
+  var tries = 0; v = JSON.parse(JSON.stringify(obj(v)));
+  (function look(){ var nid = typeof id === 'function' ? id() : id; if (nid && booked(nid)) { ensureJob(nid, v, why); return; } if (++tries < 25) later(look, 400); })();
+}
 W.addEventListener('click', guard, true);
 scan();
 
 W._gcApptInfo = { check: check, reason: reason, fromLead: function(id){ return fromLead(leadById(id)); }, kindOfLead: kindOfLead, tradeOf: tradeOf, parseAddr: parseAddr, joinAddr: joinAddr,
-  leadChanges: leadChanges, custChanges: custChanges, writeBack: writeBack, scan: scan, trades: trades, KINDS: KINDS.map(function(k){ return k.slice(); }), canOverride: isOwnerAdmin,
+  leadChanges: leadChanges, custChanges: custChanges, writeBack: writeBack, ensureJob: ensureJob, jobFields: jobFields, jobLog: function(){ return JOBLOG.slice(); }, scan: scan, trades: trades, KINDS: KINDS.map(function(k){ return k.slice(); }), canOverride: isOwnerAdmin,
   panels: function(){ return JSON.parse(JSON.stringify(PANELS)); }, log: function(){ return LOG.slice(); }, stats: function(){ return Object.assign({}, STATS); } };
 try { console.log('[GC] ✅ Before you book — what the portal and papers need, at appointment time (patch APPTINFO) — _gcApptInfo'); } catch (e) {}
 })(window);
