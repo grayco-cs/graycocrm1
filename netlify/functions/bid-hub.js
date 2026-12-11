@@ -1698,7 +1698,7 @@ async function subUnblock(who, b){
   return { ok: true, block: K.view(r.block), undone: un };
 }
 
-exports.handler = async function(event){
+async function bhHandler(event){
   event = event || {}; const C = cors(event); const q = event.queryStringParameters || {};
   if (event.httpMethod === 'OPTIONS') return J(200, {}, C);
   if (event.httpMethod === 'GET' && q.ping === '1') return J(200, { ok: true, service: 'GrayCo bid portal (CRM)' }, C);
@@ -1781,8 +1781,27 @@ exports.handler = async function(event){
     else return J(400, { error: 'Unknown action.' }, C);
     return r.code ? J(r.code, Object.assign({ error: r.error }, r.subBlocked ? { subBlocked: r.subBlocked } : {}, r.duplicate ? { duplicate: true, existingId: r.existingId, existingTitle: r.existingTitle } : {}, r.already ? { already: true } : {}, r.prio10 ? { prio10: r.prio10 } : {}), C) : J(200, r, C);   /* patch BSFILL: + the job it duplicates · patch BSPMAPPR: + already decided */
   } catch (e) {
+    try { event.__gcSrvErr = e; } catch (x) {}   /* patch ERRDIGEST: for the wrapper's log only */
     return J(e.status || 502, { error: e.status ? e.message : 'The bid portal could not be reached: ' + s(e && e.message) }, C);
   }
+}
+/* patch ERRDIGEST: the top-level wrapper — a 5xx answer or a throw goes to the bid site's error log + PII-free digest (subportal.js
+   serverError, kind 'server': the op / GET view name, the status, the error's class + scrubbed short message). The answer is unchanged. */
+function bhAction(event){
+  try {
+    if (event && event.httpMethod === 'POST') return s(JSON.parse(event.body || '{}').op) || 'post';
+    const q = (event && event.queryStringParameters) || {};
+    return Object.keys(q).filter(k => /^[a-z]{2,20}$/.test(k) && !/^(all|mail|job|ping)$/.test(k))[0] || 'get';
+  } catch (e) { return ''; }
+}
+exports.handler = async function(event){
+  let res;
+  try { res = await bhHandler(event); }
+  catch (e) { try { await require('./subportal.js')._errlog.serverError('bid-hub', bhAction(event), 500, e); } catch (x) {} throw e; }
+  if (res && res.statusCode >= 500) {
+    try { await require('./subportal.js')._errlog.serverError('bid-hub', bhAction(event), res.statusCode, (event && event.__gcSrvErr) || (() => { try { return { message: s(JSON.parse(res.body).error) }; } catch (x) { return null; } })()); } catch (x) {}
+  }
+  return res;
 };
 exports._test = { bidAmount, heldBids, bidReview, suggestFor, subStar, licFree, licWarnText, subBlock, subUnblock, bidItemRole, cleanBidItems, pmPicks, pmPick, fileVis, portalCheck, seesForms, visPick, tagJob, manageView, noticeMail, noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
