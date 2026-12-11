@@ -306,19 +306,34 @@ async function fetchGoogle(link, deps){
 
 /* ── 6. who sent it: the sub on the CRM's list ─────────────────────────────── */
 const FREE_MAIL = /@(gmail|yahoo|hotmail|outlook|live|aol|icloud|me|msn|comcast|att|bellsouth|sbcglobal|protonmail)\./i;
-function normName(v){ return low(v).replace(/&/g, ' and ').replace(/\b(llc|inc|co|corp|company|ltd|l\.l\.c|the)\b\.?/g, ' ').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim(); }
-function emailsOf(x){ return [x.email, x.contactEmail, x.billingEmail, x.apEmail, x.email2, x.altEmail].concat(arr(x.emails).map(function(e){ return e.email; }), Array.isArray(x.emails) ? x.emails.filter(function(e){ return typeof e === 'string'; }) : []).map(low).filter(function(e){ return /@/.test(e); }); }
+/* patch PAYOVER: "Q&amp;A" (HTML-escaped by a mail / QuickBooks copy) reads as "Q&A"; "Q & A" = "Q&A" = "Q and A" */
+function unEnt(v){ return s(v).replace(/&(amp|#38|#x26);/gi, '&').replace(/&(nbsp|#160);/gi, ' ').replace(/&(quot|#34);/gi, '"').replace(/&(#39|#x27|apos);/gi, "'"); }
+function normName(v){ return low(unEnt(v)).replace(/&/g, ' and ').replace(/\b(llc|inc|co|corp|company|ltd|l\.l\.c|the)\b\.?/g, ' ').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim(); }
+/* patch PAYOVER: every e-mail a sub record keeps — the same fields as /sub-match.js (repEmail, officeEmail, accountingEmail, altEmails[],
+   contacts[].email, team[].email …); a field may hold "a@x.com; b@y.com" */
+function strList(v){ return (Array.isArray(v) ? v : [v]).map(function(e){ return e && typeof e === 'object' ? e.email : e; }).filter(function(e){ return typeof e === 'string'; }); }
+function emailsOf(x){
+  const raw = [x.email, x.contactEmail, x.billingEmail, x.apEmail, x.email2, x.altEmail, x.repEmail, x.officeEmail, x.accountingEmail, x.invoiceEmail, x.e]
+    .concat(strList(x.emails), strList(x.altEmails), strList(x.contacts), strList(x.team), strList(x.people), x.contact && typeof x.contact === 'object' ? [x.contact.email] : [], x.portal && typeof x.portal === 'object' ? [x.portal.email] : []);
+  const out = [];
+  raw.forEach(function(e){ s(e).split(/[;,\s]+/).forEach(function(one){ const v = low(one).replace(/^mailto:/, '').replace(/^<|>$/g, ''); if (/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(v) && out.indexOf(v) < 0) out.push(v); }); });
+  return out;
+}
 function lev(a, b){ if (a === b) return 0; if (Math.abs(a.length - b.length) > 2) return 9; const d = []; for (let i = 0; i <= a.length; i++) { d[i] = [i]; } for (let j = 1; j <= b.length; j++) d[0][j] = j; for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; }
 function matchSub(subs, who){
-  const email = low(who.email), dom = email.split('@')[1] || '', vendor = normName(who.vendor), fromName = normName(who.name), fileHay = normName(who.hay);
+  /* patch PAYOVER: the sender's address AND the e-mail printed on the invoice both count (a forwarded bill, a reply-to) */
+  const mails = [who.email].concat(strList(who.emails)).map(low).filter(function(e, i, a){ return /@/.test(e) && a.indexOf(e) === i; });
+  const email = mails[0] || '', dom = email.split('@')[1] || '', vendor = normName(who.vendor), fromName = normName(who.name), fileHay = normName(who.hay);
   let best = null;
   arr(subs).forEach(function(x){
     if (x.deleted || x.archived === true) return;
     const nm = normName(x.company || x.companyName || x.name), pn = normName(x.name), cn = normName(x.contact || x.contactName);
     let sc = 0, why = '';
     const ems = emailsOf(x);
-    if (email && ems.indexOf(email) >= 0) { sc = 100; why = 'their e-mail ' + email; }
-    else if (dom && !FREE_MAIL.test(email) && ems.some(function(e){ return e.split('@')[1] === dom; })) { sc = 92; why = 'their e-mail domain ' + dom; }
+    const hitMail = mails.filter(function(m){ return ems.indexOf(m) >= 0; })[0];
+    const hitDom = mails.filter(function(m){ const d = m.split('@')[1]; return d && !FREE_MAIL.test(m) && !/grayco-cs\.com$/.test(d) && ems.some(function(e){ return e.split('@')[1] === d; }); })[0];
+    if (hitMail) { sc = 100; why = 'their e-mail ' + hitMail; }
+    else if (hitDom) { sc = 92; why = 'their e-mail domain ' + hitDom.split('@')[1]; }
     [[nm, 'company'], [pn, 'name']].forEach(function(p){
       const n = p[0]; if (!n || n.length < 4) return;
       if (vendor && (vendor === n || (n.length >= 8 && (vendor.indexOf(n) >= 0 || n.indexOf(vendor) >= 0 && vendor.length >= 8)))) { if (sc < 90) { sc = 90; why = 'the ' + p[1] + ' on the invoice'; } }
@@ -477,12 +492,19 @@ function payRule(recvYmd){
 /* the later of the rule and the invoice's own terms (net N from its date, or its due date) */
 function payDateFor(recvYmd, f){
   const r = payRule(recvYmd);
+  f = f || {};
+  /* patch PAYOVER: a pay date an admin / the office set by hand on this one invoice beats the rule and the terms */
+  const ov = dateIn(f.payDateOverride);
+  if (ov) return { payDate: ov, ruleDate: r.payDate, rule: 'set by hand' + (s(f.payOverBy) ? ' by ' + s(f.payOverBy) : '') + (s(f.payOverWhy) ? ' — ' + s(f.payOverWhy) : ''), byTerms: false, byHand: true, cutoff: r.cutoff };
   let own = dateIn(f.dueDate);
   const net = /net\s*(\d{1,3})/i.exec(s(f.terms));
   if (!own && net && dateIn(f.invoiceDate)) own = addDays(dateIn(f.invoiceDate), parseInt(net[1], 10));
   if (own && own > r.payDate) return { payDate: own, ruleDate: r.payDate, rule: 'the invoice\'s own terms (' + (f.dueDate ? 'due ' + own : s(f.terms)) + ') — later than the pay rule (' + r.payDate + ')', byTerms: true, cutoff: r.cutoff };
   return { payDate: r.payDate, ruleDate: r.payDate, rule: r.rule, byTerms: false, cutoff: r.cutoff };
 }
+
+/* patch PAYOVER: the date a stored sub invoice is paid — the hand-set override first, then its pay date, then the rule */
+function payDateOf(inv){ inv = inv || {}; return dateIn(inv.payDateOverride) || dateIn(inv.payDate) || payDateFor(s(inv.recvDate || inv.date).slice(0, 10) || centralYmd(), inv).payDate; }
 
 /* ── 9. duplicates: same sub + invoice #, or the same amount on the same job / address within 30 days ── */
 function invKey(v){ return low(v).replace(/^(inv(oice)?|#|no\.?)\s*/i, '').replace(/[^a-z0-9]/g, '').replace(/^0+/, ''); }
@@ -518,6 +540,98 @@ function retainageFor(p, sub){
   arr(p && p.subAgreements).forEach(function(a){ if (a.deleted || !/signed|active|executed/i.test(s(a.status))) return; const who = s(a.subId) === s(sub && sub.id) || sameSub(a.sub || a.subName || a.company, sub && sub.name); if (who) pct = num(a.retainagePct != null ? a.retainagePct : a.retainage) || pct; });
   if (!pct && sub) pct = num(sub.retainagePct);
   return Math.max(0, Math.min(50, pct));
+}
+
+/* ── patch PAYOVER: GrayCo is never the vendor; supplier vs sub; GrayCo POs on material orders; best-guess jobs ── */
+function ourNames(data){
+  const out = ['gray co', 'grayco', 'grayco construction services', 'grayco mitigation', 'grayco environmental'];
+  const v = data && data.gc_companies; const l = Array.isArray(v) ? v : arr(v && (v.list || v.companies));
+  arr(l).forEach(function(c){ [c.legal, c.name, c.dba].forEach(function(n){ const k = normName(n); if (k.length >= 5 && out.indexOf(k) < 0) out.push(k); }); });
+  return out;
+}
+function isOurs(v, data){
+  const t = s(v); if (!t) return false;
+  if (/@/.test(t)) return staffAddr(t);
+  if (/\bgray\s*co\b/i.test(t)) return true;
+  const k = normName(t); return ourNames(data).some(function(n){ return n === k; });
+}
+const MAT_WORDS = /\b(shingles?|bundles?|squares?|sq\b|underlayment|felt|synthetic|drip\s*edge|nails?|coil\s*nails|sheathing|osb|plywood|ridge\s*cap|starter(\s*strip)?|ice\s*(?:&|and)\s*water|flashing|vents?|pipe\s*boots?|caulk|sealant|decking|lumber|gutters?|downspouts?|siding|soffit|fascia|insulation|drywall\s*sheets?|boxes|rolls?|pallets?|each|ea\b|pcs?)\b/gi;
+const LABOR_WORDS = /\b(labor|install(ed|ation)?|tear[\s-]*off|remove|removal|haul[\s-]*off|repair(ed)?|replace(d)?|crew|man[\s-]*hours?|draw|pay\s*app|retainage|per\s+the\s+(sub)?contract)\b/i;
+function supplierSignals(o){
+  const text = s(o.text).slice(0, 30000), lines = arr(o.read.lines).map(function(l){ return s(l.desc); }).join(' \n ');
+  const rec = o.sub && num(o.sub.conf) >= 80 ? arr(o.payees).find(function(x){ return s(x.id) === s(o.sub.id); }) : null;
+  const knownSub = !!(rec && rec.isSub === true);
+  /* the sender / the vendor on the vendors / suppliers list */
+  let listed = '';
+  try { const FA = require('./fa-core.js'); FA.SUPPLIERS.forEach(function(x){ if (!listed && (x[0].test(s(o.who.email)) || x[0].test(s(o.read.vendor)) || x[0].test(s(o.read.vendorEmail)))) listed = x[1]; }); } catch (e) {}
+  if (!listed) {
+    const mails = [o.who.email, o.read.vendorEmail].map(low).filter(function(e){ return /@/.test(e) && !FREE_MAIL.test(e) && !staffAddr(e); });
+    const sup = arr(o.payees).filter(function(x){ return x._supplier || x.isSub === false || /supplier|vendor|material/i.test(s(x.type || x.kind || x.vendorType)); })
+      .find(function(x){ const em = emailsOf(x); return mails.some(function(m){ return em.indexOf(m) >= 0 || em.some(function(e){ return e.split('@')[1] === m.split('@')[1]; }); }); });
+    if (sup) listed = s(sup.name || sup.company);
+  }
+  if (listed && !knownSub) return { supplier: true, why: listed + ' is on the vendors / suppliers list' };
+  const hay = lines + ' \n ' + text;
+  const mat = {}; (hay.match(MAT_WORDS) || []).forEach(function(w){ mat[low(w).replace(/\s+/g, ' ')] = 1; });
+  const nMat = Object.keys(mat).length;
+  const cols = /\b(sku|item\s*(#|no\.?|number)|qty|quantity|u\/?m|uom|unit\s*price|price\s*each|ext(ended)?\s*(price|amount))\b/i.test(hay);
+  const soldShip = /\b(sold\s*to|ship\s*to|deliver(y|ed)?\s*(to|address|date)?|bill\s*to)\b/i.test(hay) && /\b(sold\s*to|ship\s*to|deliver)/i.test(hay);
+  const labor = LABOR_WORDS.test(hay);
+  if (knownSub) return { supplier: false };
+  if (nMat >= 2 && (!labor || cols || soldShip)) return { supplier: true, why: 'materials on it (' + Object.keys(mat).slice(0, 4).join(', ') + ')' };
+  if (soldShip && (nMat >= 1 || cols) && !labor) return { supplier: true, why: 'a Sold To / Ship To materials bill' };
+  return { supplier: false };
+}
+/* the vendor when the paper names GrayCo: Remit To / From / Pay To → the sender's domain on the vendors / suppliers list → a known supplier
+   (the sender, the paper) → the letterhead → a listed vendor named on it. None → '' (the card says "vendor unknown — pick") */
+function vendorFind(o){
+  const text = s(o.text), data = o.data, okName = function(n){ n = s(n).replace(/\s+/g, ' ').replace(/[,:;\-–]+$/, '').trim(); return n.length >= 3 && n.length <= 80 && /[a-z]{2}/i.test(n) && !isOurs(n, data) && !/^\d/.test(n) && !/\b(invoice|date|page|total|phone|fax|tel|e-?mail|www\.|https?:|p\.?o\.? box|suite|bill\s*to|ship\s*to|sold\s*to)\b/i.test(n) ? n : ''; };
+  let m, rx = /\b(?:(remit\s*(?:payment\s*)?to|pay\s*to|make\s+checks?\s+payable\s+to)\s*[:#]?|(from|vendor)\s*:)[ \t]*([^\n]*)\n?[ \t]*([^\n]*)/gi;
+  while ((m = rx.exec(text))) { const n = okName(m[3]) || okName(m[4]); if (n) return { vendor: n, by: s(m[1] || m[2]).toLowerCase() }; }
+  const mails = [o.who.email, o.read.vendorEmail].map(low).filter(function(e){ return /@/.test(e) && !FREE_MAIL.test(e) && !staffAddr(e); });
+  const byDom = arr(o.payees).find(function(x){ const em = emailsOf(x); return mails.some(function(mm){ return em.some(function(e){ return e.split('@')[1] === mm.split('@')[1]; }); }); });
+  if (byDom && !isOurs(byDom.name || byDom.company, data)) return { vendor: s(byDom.company || byDom.name), by: 'the sender\'s domain on the vendors list' };
+  try { const FA = require('./fa-core.js'); let k = ''; FA.SUPPLIERS.forEach(function(x){ if (!k && (x[0].test(mails.join(' ')) || x[0].test(text.slice(0, 4000)))) k = x[1]; }); if (k) return { vendor: k, by: 'a known supplier' }; } catch (e) {}
+  const top = text.split(/\n/).map(function(l){ return l.trim(); }).filter(Boolean).slice(0, 6);
+  for (const l of top) { const n = okName(l); if (n && (SUPPLIER_RE.test(n) || /\b(llc|inc|co|corp|company|ltd|supply|lumber|distribution)\b\.?/i.test(n))) return { vendor: n, by: 'the letterhead' }; }
+  const hayN = ' ' + normName(text.slice(0, 20000)) + ' ';
+  const named = arr(o.payees).find(function(x){ const n = normName(x.company || x.name); return n.length >= 6 && !isOurs(x.company || x.name, data) && hayN.indexOf(' ' + n + ' ') >= 0; });
+  if (named) return { vendor: s(named.company || named.name), by: 'a listed vendor named on it' };
+  return { vendor: '', by: '' };
+}
+function poKey(v){ return low(v).replace(/^(po|p\.o\.)\s*#?\s*/i, '').replace(/[^a-z0-9]/g, ''); }
+function orderJob(data, po){
+  const k = poKey(po); if (!k || k.length < 3) return null;
+  const pids = {};
+  arr(data && data.gc_orders).forEach(function(o){
+    if (!s(o.pid) || /void|cancel|deleted/i.test(s(o.status))) return;
+    const keys = [o.poRef, o.po, o.orderNo, o.gcPo].map(poKey).filter(Boolean);
+    if (keys.indexOf(k) >= 0 || new RegExp('\\bP\\.?O\\.?\\s*#?\\s*' + k.replace(/[^a-z0-9]/g, '') + '\\b', 'i').test(s(o.subject))) pids[s(o.pid)] = s(o.orderNo || o.id);
+  });
+  const ids = Object.keys(pids); if (ids.length !== 1) return null;
+  const p = arr(data.projects).find(function(x){ return s(x.id) === ids[0] && openJob(x); }); if (!p) return null;
+  return { pid: s(p.id), name: s(p.name), address: jobAddr(p), po: s(p.autoPO || p.po), pm: s(p.pm || p.projectManager), conf: 95, why: 'GrayCo PO ' + s(po) + ' — the material order' + (pids[ids[0]] ? ' ' + pids[ids[0]] : '') + ' for this job', basis: ['order'] };
+}
+const GUESS_SKIP = /^(road|street|drive|lane|avenue|highway|suite|north|south|east|west|county|memphis|tennessee|arkansas|mississippi|cordova|germantown)$/;
+function guessJobs(data, address, text){
+  let full = s(address);
+  /* the reader kept only the street: the line it came from has the city ("551 Floyd Brown Rd, Brinkley, AR 72021") */
+  if (full.indexOf(',') < 0 && text) { const ln = s(text).split(/\n/).filter(function(l){ return l.indexOf(full) >= 0 && l.indexOf(',') > l.indexOf(full); })[0]; if (ln) full = ln.slice(ln.indexOf(full)); }
+  const parts = full.split(',').map(function(x){ return s(x); });
+  const city = parts.length >= 2 ? normName(parts[parts.length - (/\b[A-Z]{2}\b/.test(parts[parts.length - 1]) && parts.length >= 3 ? 2 : 1)]).replace(/\b[a-z]{2}\s+\d{5}.*$/, '').trim() : '';
+  const street = normName(parts[0]).split(' ').filter(function(w){ return w.length >= 4 && !/^\d/.test(w) && !SUFFIX[w] && !GUESS_SKIP.test(w); });
+  const words = (city && city.length >= 4 && !GUESS_SKIP.test(city) ? [city] : []).concat(street);
+  if (!words.length) return [];
+  const out = [];
+  arr(data && data.projects).forEach(function(p){
+    if (p.id == null || !openJob(p)) return;
+    const hay = ' ' + normName([p.name, p.city, p.jobCity, p.address, p.siteAddress, p.client].join(' ')) + ' ';
+    const w = words.filter(function(x){ return hay.indexOf(' ' + x + ' ') >= 0; })[0]; if (!w) return;
+    const noAddr = !s(p.address) && !s(p.siteAddress) && !s(p.street);
+    out.push({ pid: s(p.id), name: s(p.name), address: jobAddr(p), po: s(p.autoPO || p.po), pm: s(p.pm || p.projectManager), conf: 40, guess: true, noAddr: noAddr,
+      why: 'Best guess: ' + s(p.name) + (noAddr ? ' (job has no address on file)' : '') + ' — "' + w + '" on the invoice' });
+  });
+  return out.slice(0, 3);
 }
 
 /* ── 11. the whole read for one e-mail ─────────────────────────────────────── */
@@ -562,7 +676,16 @@ async function analyze(mail, files, deps){
     weOwe: f.weOwe !== false, isInvoice: f.isInvoice !== false, by: f.by, how: s(f.how) };
   /* the sub */
   const payees = arr(data.subs).concat(arr(data.vendors), supplierRows(data.ccw_suppliers));
-  const sub = matchSub(payees, { email: who.email || read.vendorEmail, name: who.name, vendor: read.vendor, hay: fileHay });
+  /* patch PAYOVER: GrayCo (any GrayCo company, an @grayco-cs.com address) is the Bill To / Sold To / Ship To party, never the vendor —
+     unless a GrayCo person sent GrayCo's own paper (patch PMINV's client invoice, below) */
+  const paperFromStaff = staffAddr(mail.from && mail.from.email) && (!fw || staffAddr(fw.email));
+  if (!paperFromStaff && isOurs(read.vendor, data)) {
+    const vf = vendorFind({ text: text, who: who, read: read, payees: payees, data: data });
+    read.vendorRead = read.vendor; read.vendor = vf.vendor; read.vendorBy = vf.by;
+    if (!vf.vendor) { read.vendorUnknown = true; read.vendorWhy = 'GrayCo is the Bill To / Ship To on it — the vendor could not be found'; }
+  }
+  if (!paperFromStaff && isOurs(read.vendorEmail, data)) read.vendorEmail = '';
+  const sub = matchSub(payees, { email: who.email || read.vendorEmail, emails: [read.vendorEmail], name: who.name, vendor: read.vendor, hay: fileHay });
   /* the job: the CRM PO on the invoice first (patch MONEY), then the address / customer / job name, then the sub's open jobs */
   const hay = text.slice(0, 20000) + ' ' + fileHay + ' ' + bodyText.slice(0, 4000);
   /* patch SHIPTO (owner 11/13: "match invoices from companies for job address like on ABC"): every address on the paper with the label
@@ -603,6 +726,12 @@ async function analyze(mail, files, deps){
   let payKind = pmClient ? 'client' : deps.kind === 'receipt' ? 'supplier' : deps.kind === 'client_invoice' ? 'client' : payeeKind(sub ? payees.find(function(x){ return s(x.id) === sub.id; }) : null, read.vendor || who.name);
   /* patch BULKDROP: the reader said "a supplier's bill" — a supplier unless the payee is a sub on the CRM's list (isSub true) */
   if (deps.payee === 'supplier' && payKind === 'sub' && !(sub && sub.conf >= 80 && (payees.find(function(x){ return s(x.id) === sub.id; }) || {}).isSub === true)) payKind = 'supplier';
+  /* patch PAYOVER: a materials bill (shingles, bundles, underlayment …, SKU / qty / unit price, Sold To / Ship To) or a sender on the
+     vendors / suppliers list is a SUPPLIER invoice (materials cost, the materials approval) — a sub on the sub list billing labor stays a sub */
+  if (payKind === 'sub' && !pmClient && deps.kind !== 'client_invoice') {
+    const sig = supplierSignals({ text: text, read: read, who: who, payees: payees, sub: sub });
+    if (sig.supplier) { payKind = 'supplier'; read.supplierWhy = sig.why; }
+  }
   if (!jm.certain && payKind === 'sub' && sub && sub.conf >= 80) {
     const open = subOpenJobs(data, sub, now);
     /* patch INVJOB: the bill names a street address that is not on the sub's open job (another street, or a city only) → a suggestion, never placed by itself */
@@ -651,6 +780,17 @@ async function analyze(mail, files, deps){
     }
     if (!jm.certain) arr(jmx.cands).filter(function(c){ return c.score >= 90 || /another house number/.test(c.why); }).forEach(function(c){ if (!arr(jm.top).some(function(x){ return x.pid === c.pid; })) jm.top = arr(jm.top).concat([{ pid: c.pid, name: c.name, address: c.address, po: c.po, conf: Math.min(80, c.score), why: c.why }]).slice(0, 5); });
   } catch (e) {}
+  /* patch PAYOVER: a GrayCo PO that is not a job's PO — the CRM's material orders (orders@ / gc_orders) carry it and their job */
+  if (!jm.certain && s(read.po)) {
+    const oj = orderJob(data, read.po);
+    if (oj) { job = oj; jm.top = [job].concat(arr(jm.top).filter(function(x){ return x.pid !== job.pid; })).slice(0, 3); jm.certain = true; how = 'order'; }
+  }
+  /* patch PAYOVER: nothing matched by address → jobs whose name / city carries the invoice's city or street word (a job with no address on
+     file, owner 12/11: "Brinkley - CDI") — a suggestion in 🧾 Match only, never booked by itself */
+  if (!jm.certain && (!job || num(job.conf) < 50) && s(read.jobAddress)) {
+    const gs = guessJobs(data, read.jobAddress, s(text) + '\n' + bodyText + '\n' + subject).filter(function(g){ return !arr(jm.top).some(function(x){ return x.pid === g.pid; }); });
+    if (gs.length) jm.top = arr(jm.top).concat(gs).slice(0, 5);
+  }
   const pay = payDateFor(recvDate, read);
   const proj = job ? arr(data.projects).find(function(p){ return s(p.id) === job.pid; }) : null;
   /* patch ACCTJOB: an account job (a running list of small jobs) — the work order the invoice / bill names ("WO-3", the unit, its title); none named → it stays on the account */
@@ -762,4 +902,4 @@ function clientDup(read, invoices){
 function fileHash(buf){ return crypto.createHash('sha256').update(buf).digest('hex'); }
 module.exports = { STORE_RE, openJob, addrVs, analyze, parseText, docxText, xlsxText, docText, pdfText, csvText, textOf, kindOf, typeFor, unzipEntries, addrParts, findAddress, matchJob, matchSub, scoreJob,
   payRule, payDateFor, centralYmd, findDup, invKey, forwarded, googleLinks, fetchGoogle, retainageFor, aiRead, AI_TOOL, fileHash,
-  poJob, poTokens, subOpenJobs, payeeKind, supplierRows, findExpDup, ownInvoice, clientDup, sameSub, normName, pmJob, exactJob };   /* patch SUBSCOPE: + exactJob */   /* patch INVMAIL: + sameSub, normName */
+  poJob, poTokens, subOpenJobs, payeeKind, payDateOf, emailsOf, isOurs, vendorFind, supplierSignals, orderJob, guessJobs, unEnt,   /* patch PAYOVER */ supplierRows, findExpDup, ownInvoice, clientDup, sameSub, normName, pmJob, exactJob };   /* patch SUBSCOPE: + exactJob */   /* patch INVMAIL: + sameSub, normName */

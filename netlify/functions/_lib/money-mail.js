@@ -384,5 +384,18 @@ async function pmRecheck(list, done, deps){
   const copy = JSON.parse(JSON.stringify(list)); fixed = fix(copy);
   return { list: copy, fixed: fixed, unsaved: true };
 }
-module.exports = { fromEmail, seenFile, kindOf, mailId, midKey, cameToOf, sameInvoice, noteCame, receiptAddrs, invoiceAddrs, kindFromWords, fromDrop, dropId, dropRead, nameMatch, sameFile, KEY, DONE_KEY: 'gc_mail_money_done',
+/* patch PAYOVER: "Change type: Sub invoice ↔ Supplier invoice" (an Admin / the office on the 🧾 card or 📥 Needs a job) — the stored record's
+   payee changes (sub → patch SUBINV's sub invoice; supplier → patch MONEY's materials bill); what it was and who changed it are kept */
+function setType(list, id, payee, who){
+  if (!/^(sub|supplier)$/.test(String(payee || ''))) return { ok: false, error: 'Type is sub or supplier.' };
+  const l = Array.isArray(list) ? list : [];
+  const x = l.find(function(r){ return r && r.id === id; });
+  if (!x || !x.si || typeof x.si !== 'object') return { ok: false, error: 'No such e-mailed invoice.' };
+  if (x.si.payee === payee) return { ok: true, same: true, list: l };
+  const at = new Date().toISOString();
+  x.si.typeLog = (Array.isArray(x.si.typeLog) ? x.si.typeLog : []).concat([{ from: x.si.payee || 'sub', to: payee, by: String(who || ''), at: at }]).slice(-20);
+  x.si.payee = payee; x.si.typeBy = String(who || ''); x.si.typeAt = at;
+  return { ok: true, list: l, rec: x };
+}
+module.exports = { setType, fromEmail, seenFile, kindOf, mailId, midKey, cameToOf, sameInvoice, noteCame, receiptAddrs, invoiceAddrs, kindFromWords, fromDrop, dropId, dropRead, nameMatch, sameFile, KEY, DONE_KEY: 'gc_mail_money_done',
   pmOld, pmOwn, pmFix, pmRecheck };   /* patch GCINVFIX */
