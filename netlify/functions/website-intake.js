@@ -766,8 +766,8 @@ function firstPhone(t, own){
   while ((m = re.exec(String(t || '')))) { const d = m[1] + m[2] + m[3]; if (!own || !own[d]) return d; }
   return '';
 }
-exports.fromEmail = async function(mail){
-  mail = mail || {};
+exports.fromEmail = async function(mail, opts){
+  mail = mail || {}; const quiet = !!(opts && opts.quiet);   /* patch CRMINBOX: filed by a person from crm@ — the record as always, no staff alert (they are looking at it) */
   const text0 = s(mail.text), from = mail.from || {}, H = mail.headers || {};
   const staffFwd = /@grayco-cs\.com$/i.test(s(from.email));
   const text = fwdBody(text0, staffFwd);   /* LSAFWD */
@@ -808,13 +808,13 @@ exports.fromEmail = async function(mail){
   /* patch SALESBLOCK: a blocked sender / a sales pitch to leads@ → no lead (it waits in 🧹 Sales & spam) */
   try { const sg = await require('./_lib/salesguard.js').def().screenForm(f, { via: 'email', from: sender, refile: { f: Object.assign({}, f, { token: '', turnstile: '', resume: null }), extra: { source: MAIL_SOURCE, how: 'from an e-mail to leads@grayco-cs.com' + (s(mail.subject) ? ' ("' + clip(mail.subject, 80) + '")' : '') } } }); if (sg) return { ok: true, ignored: 'salesblock (' + sg + ')' }; } catch (e) {}
   if (f.type === 'careers') {
-    const app = await fileApplication(f); const al = await alertApplication(app);
+    const app = await fileApplication(f); const al = quiet ? { skipped: 'filed from crm@' } : await alertApplication(app);
     return { ok: true, application: app.id, alert: al };
   }
   if (f.type === 'roofprice') f.type = 'estimate';
   const sid = crypto.createHash('sha256').update('leads@|' + (s(mail.messageId) || s(mail.id) || (low(f.email) + '|' + f.phone + '|' + s(mail.subject) + '|' + s(mail.date)))).digest('hex').slice(0, 24);
   const r = await fileLead(f, { sid, screened: true /* patch SPAM2: screenForm above */, source: lsa ? 'Google LSA' : MAIL_SOURCE, leadExtra: lsa ? Object.assign({ mkSource: 'Google Ads', leadSource: 'Google LSA', lsaCheck: 'pending', lsaLink: lsaLinkOf(s(mail.html) + ' ' + text) }, lsaMore, /phone (call|lead)|call lead|called (you|your business)|missed (a )?call|new call|answered call/i.test(s(mail.subject) + ' ' + text.slice(0, 2000)) ? { lsaCall: true } : {}) : undefined   /* LSACALL: Google's "phone lead" e-mail */ /* LSACHECK */, how: 'from an e-mail to leads@grayco-cs.com' + (s(mail.subject) ? ' ("' + clip(mail.subject, 80) + '")' : ''), notes: mail.rawRef ? ['The e-mail is kept on the lead (Lead Inbox).'] : [] });
-  const alerts = r.action === 'added' ? await alertLead(r.rec) : { skipped: r.action };
+  const alerts = r.action === 'added' && !quiet ? await alertLead(r.rec) : { skipped: quiet ? 'filed from crm@' : r.action };
   return { ok: true, lead: r.id, action: r.action, alerts, type: f.type };
 };
 

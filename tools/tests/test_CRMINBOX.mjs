@@ -200,7 +200,7 @@ ok(r.body.already === true && money().filter(x => x.kind === 'receipt' && /55312
 const g2 = await call('tok-office', 'GET');
 ok(g2.body.open === 0 && g2.body.done.length > 0, 'the queue is empty; the "Lately" line lists what was done', { open: g2.body.open });
 ok(list().length === 8, 'every card is still stored (filed / archived / noted copies included)', list().length);
-ok(SENT.every(x => x.to.every(t => /@grayco-cs\.com$/i.test(String(t).replace(/^.*<|>$/g, '')))), 'nothing was sent to a customer (only the leads@ intake\'s own staff alert)', SENT.map(x => x.to.map(t => String(t).replace(/^[^@]*/, '…'))));
+ok(SENT.length === 0, 'filing from crm@ sends nothing — no customer mail and no staff alert (the person filing already saw it)', SENT.map(x => x.to.map(t => String(t).replace(/^[^@]*/, '…'))));
 
 /* ── F ── */
 console.log('F. the patch');

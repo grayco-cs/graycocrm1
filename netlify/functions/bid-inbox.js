@@ -1529,7 +1529,7 @@ async function radiusGate(leads, settings){
   try {
     await kvCas(KV, v => { let items = arr(v); results.length = 0; recs.forEach(r => { const o = upsert(items, r); items = o.items; results.push({ action: o.action, id: o.id, title: r.title, sooner: o.sooner, prNew: o.prNew, dueMove: o.dueMove }); });   /* patch BIDMERGE: + sooner · DUEFIX: + dueMove */ stored2 = items; return items; });
   } catch (e) { return { status: 503, body: { ok: false, error: 'GrayCo could not store this yet (' + (e && e.message) + ') — retry.' } }; }
-  const after = await afterStore(results, stored2, { group: true });   /* one e-mail → one alert, listing every new lead it brought */
+  const after = await afterStore(results, stored2, { group: true, quiet: !!(opts && opts.quiet) });   /* patch CRMINBOX: quiet = filed from crm@ */   /* one e-mail → one alert, listing every new lead it brought */
   let plans = null; try { plans = await planPickMail(mail, results); } catch (e) { plans = { error: s(e && e.message).slice(0, 160) }; }   /* patch PLANPICK: a plan-room e-mail's plan links → the lead */
   return { status: 200, body: { ok: true, leads: results, read: ai.ok, files: stored.length, skipped: mail.skipped, portal: after.portal, alerts: after.alerts, sooner: after.sooner, plans: plans || undefined } };   /* patch BIDMERGE: + sooner */
 }
@@ -1613,7 +1613,7 @@ async function afterStore(results, items, opt){
   /* patch BIDAUTO (owner 11/23: "all these jobs shouldn't be on bid portal only if we put them on there"): the old patch SYS step that
      opened every estimator lead's draft as a PRIVATE bid job by itself is gone for good (whatever BID_PORTAL_AUTO says). A draft (when
      BID_PORTAL_AUTO=1 makes one) stays a hidden draft — never shown to subs, never "On bid portal" — until a person puts it on. */
-  try { out.alerts = await alertsApi().notifyNew(added, { group: !!(opt && opt.group) }); } catch (e) { out.alerts = { error: s(e && e.message) }; }
+  try { out.alerts = opt && opt.quiet ? { skipped: 'filed from crm@' } : await alertsApi().notifyNew(added, { group: !!(opt && opt.group) }); } catch (e) { out.alerts = { error: s(e && e.message) }; }
   /* patch BIDMERGE: another trade / GC for a project we have is quiet; only an earlier bid due than the project had sends one short note */
   const soon = arr(results).filter(r => r && r.sooner && r.action !== 'added' && byId[r.id] && byId[r.id].status !== 'dismissed');
   if (soon.length) { try { out.sooner = await alertsApi().notifySooner(soon.map(r => Object.assign({}, byId[r.id], { dueWas: r.sooner.from }))); } catch (e) { out.sooner = { error: s(e && e.message) }; } }

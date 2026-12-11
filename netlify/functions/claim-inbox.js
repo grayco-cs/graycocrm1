@@ -199,7 +199,7 @@ async function processEvent(evt){
 }
 /* patch CRMINBOX: the claims@ intake for an e-mail already read (a crm@ card filed as "Insurance / claim" by the office) — the same
    steps as an e-mail to claims@: files kept, facts read, matched to a claim, a new assignment becomes an insurance lead */
-async function fromMail(mail){
+async function fromMail(mail, o){
   if (!sbKey()) return { status: 503, body: { ok: false, error: 'database not configured' } };
   const inbox = await kvGet(KV_KEY); const list0 = Array.isArray(inbox) ? inbox : [];
   const id = 'IN-' + (mail.id || sha256(mail.from.email + mail.subject + mail.date + mail.text.slice(0, 500)).slice(0, 24));
@@ -218,7 +218,7 @@ async function fromMail(mail){
   if (!match.claimId && env('CLAIM_LEAD_OFF') !== '1') {
     try {
       leadRes = await require('./_lib/claim-lead.js').newClaimLead({ L: require('./bid-inbox.js')._lib, WI: require('./website-intake.js')._lib, kv: kvGet, staff: staffRows },
-        { mail, facts, match, files, claims, projects, inboxId: id });
+        { mail, facts, match, files, claims, projects, inboxId: id, quiet: !!(o && o.quiet) });
     } catch (e) { leadRes = { made: false, error: s(e && e.message).slice(0, 200) }; }
   }
   const leadId = leadRes && (leadRes.id || ''), isLead = !!(leadRes && (leadRes.made || leadRes.duplicate));

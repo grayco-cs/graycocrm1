@@ -292,18 +292,18 @@ async function fileAs(cat, mail, rec, who, o){
   const u = unwrap(mail).mail;
   try {
     if (cat === 'invoice' || cat === 'receipt') {
-      const r = await MM().fromEmail(mail, cat === 'receipt' ? 'receipt' : 'sub_invoice', moneyDeps({ via: 'crm@', cameTo: ['crm@grayco-cs.com'] }));
+      const r = await MM().fromEmail(mail, cat === 'receipt' ? 'receipt' : 'sub_invoice', moneyDeps({ via: 'crm@', cameTo: ['crm@grayco-cs.com'], quiet: true }));
       if (r && r.ignored) return { ok: false, code: 422, error: 'The ' + (cat === 'receipt' ? 'receipts@' : 'invoices@') + ' intake could not keep it: ' + r.ignored };
       return { ok: true, result: Object.assign({ to: cat === 'receipt' ? 'receipts@' : 'invoices@' }, brief(r)) };
     }
     if (cat === 'lead') {
-      if (rec.sug && rec.sug.bid) { const r = await (o.bidPath || T().bidPath)(mail, { inline: true }); if (!r || r.status >= 300) return { ok: false, code: 502, error: 'The bid inbox could not take it: ' + s(r && r.body && r.body.error) }; return { ok: true, result: Object.assign({ to: 'leads@ (bid)' }, brief(r.body)) }; }
-      const r = await (o.leadIntake || require('../website-intake.js').fromEmail)(mail);
+      if (rec.sug && rec.sug.bid) { const r = await (o.bidPath || T().bidPath)(mail, { inline: true, quiet: true }); if (!r || r.status >= 300) return { ok: false, code: 502, error: 'The bid inbox could not take it: ' + s(r && r.body && r.body.error) }; return { ok: true, result: Object.assign({ to: 'leads@ (bid)' }, brief(r.body)) }; }
+      const r = await (o.leadIntake || require('../website-intake.js').fromEmail)(mail, { quiet: true });
       if (r && r.ignored) return { ok: false, code: 422, error: 'The leads@ intake did not make a lead: ' + r.ignored };
       return { ok: true, result: Object.assign({ to: 'leads@' }, brief(r)) };
     }
     if (cat === 'claim') {
-      const r = await (o.claimIntake || require('../claim-inbox.js').fromMail)(u);
+      const r = await (o.claimIntake || require('../claim-inbox.js').fromMail)(u, { quiet: true });
       if (!r || r.status >= 300) return { ok: false, code: 502, error: 'The claims@ intake could not keep it: ' + s(r && r.body && r.body.error) };
       return { ok: true, result: Object.assign({ to: 'claims@' }, brief(r.body)) };
     }

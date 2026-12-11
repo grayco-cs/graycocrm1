@@ -192,7 +192,7 @@ async function newClaimLead(env, inp){
     title: ['Insurance claim', c.name, where, c.claimNumber ? '#' + c.claimNumber : ''].filter(Boolean).join(' — '), patch,
     leadExtra: { unassigned: true, claimNumber: c.claimNumber, carrier: c.carrier, tpa: c.tpa, lossType: c.lossType, dateOfLoss: c.dateOfLoss, insurance: 'yes', claimInboxId: inp.inboxId, claimsAssignee: who.source, needsPm: !who.email ? NO_CLAIM_SET : '' }, customer: null });
   let alerts = null;
-  if (r.action === 'added' && s(process.env.CLAIM_LEAD_ALERTS) !== '0') { try { alerts = await WI.alertLead(r.rec); } catch (e) { alerts = { error: s(e && e.message) }; } }
+  if (r.action === 'added' && s(process.env.CLAIM_LEAD_ALERTS) !== '0' && !(inp && inp.quiet)) { try { alerts = await WI.alertLead(r.rec); } catch (e) { alerts = { error: s(e && e.message) }; } }
   return { made: r.action === 'added', id: r.id, action: r.action, assignedTo: who.email ? { name: who.name, email: who.email, source: who.source } : null, warning: who.email ? '' : NO_CLAIM_SET, alerts };
 }
 module.exports = { looksNew, insuredFacts, splitAddress, existingJob, assigneeFor, findDup, newClaimLead, people, titleCandidates, NO_CLAIM_SET, KINDS };
