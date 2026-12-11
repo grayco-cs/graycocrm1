@@ -268,6 +268,31 @@ function details(f){
    new e-mail's words are added to the first one as a 🔁 note (leadExtra.lsaRepeats counts them) and no second lead is made. */
 function lsaOf(r){ const ex = (r && r.leadExtra) || {}; return /google\s*lsa|local\s*services/i.test([r && r.source, ex.leadSource, ex.mkSource === 'Google LSA' ? 'google lsa' : ''].join(' ')) || !!ex.lsaCheck; }
 function lsaIdOf(u){ u = s(u); const m = /\/(?:lead|leads|message)s?\/([A-Za-z0-9_-]{6,})/.exec(u) || /[?&](?:lead_?id|leadId|lid)=([A-Za-z0-9_-]{6,})/.exec(u); return m ? m[1] : ''; }
+/* patch APPRFAST (owner 12/11: "block someone from sending more than 1 or any duplicates. I've seen this lead a lot"): the old guard
+   was one lead per form TYPE per DAY (sid = type | e-mail | phone | address | company | date) and Google LSA only — a second form, the
+   next day or a slightly different message made a new lead (and a new card). Now a repeat from the same e-mail, phone or business
+   domain (never gmail / yahoo …) within 30 days of an OPEN lead joins that lead: "🔁 Sent again (×N)", no new lead, alert or reply. */
+const REPEAT_MS = 30 * 864e5;
+const CLOSED_LEAD = /^(dismissed|merged|converted|won|lost|archived|closed|dead|spam)$/i;
+function repeatOf(list, rec, id){
+  const c = rec.contact || {}, em = low(c.email), ph = phone10(c.phone), dom = em.indexOf('@') > 0 ? em.slice(em.indexOf('@') + 1) : '';
+  let free = true; try { free = !dom || require('./_lib/salesguard.js').FREE.test(dom) || /(^|\.)grayco-cs\.com$/.test(dom); } catch (e) {}
+  if (!em && ph.length !== 10) return null;
+  const now = Date.now();
+  return list.find(x => {
+    if (!x || String(x.id) === String(id) || x.deleted || x.dismissed || x.mergedInto || CLOSED_LEAD.test(s(x.status)) || CLOSED_LEAD.test(s(x.stage))) return false;
+    const t = Math.max(Date.parse((x.leadExtra || {}).receivedAt || x.receivedAt || x.createdAt || '') || 0, Date.parse(s((x.leadExtra || {}).sentAgainAt)) || 0);
+    if (!t || now - t > REPEAT_MS) return false;
+    const xc = x.contact || {}, xe = low(xc.email || x.email), xp = phone10(xc.phone || x.phone), xd = xe.indexOf('@') > 0 ? xe.slice(xe.indexOf('@') + 1) : '';
+    return (!!em && xe === em) || (ph.length === 10 && xp === ph) || (!free && !!xd && xd === dom);
+  }) || null;
+}
+function repeatFold(x, rec, at){
+  const ex = Object.assign({}, x.leadExtra || {}), n = (+ex.sentAgain || 1) + 1; ex.sentAgain = n; ex.sentAgainAt = at; x.leadExtra = ex;
+  const said = clip(s(rec.scope), 200);
+  x.notes = arr(x.notes).concat(['🔁 Sent again (×' + n + ') — ' + s(rec.websiteForm || rec.sourceRef || rec.source || 'website form') + ', ' + at.slice(0, 16).replace('T', ' ') + ' UTC' + (said ? ': ' + said : '') + '. No new lead, no reply.']).slice(-60);
+  x.updatedAt = at;
+}
 function lsaDupOf(list, rec, id){
   if (!lsaOf(rec)) return null;
   const ph = phone10((rec.contact || {}).phone), lid = lsaIdOf((rec.leadExtra || {}).lsaLink), now = Date.now();
@@ -349,7 +374,9 @@ async function fileLead(f, extra){
   let emWords = false; try { emWords = require('./_lib/emergency.js').isEmergency({ title: String(f.message || ''), detail: [f.service, f.message].map(x => String(x || '')).join(' ') }); } catch (e) {}
   const toMit = !rec.companyId && (rec.emergency === true || ex0.emergency === true || /emergency/i.test(String(rec.urgency || ex0.urgency || f.urgency || '')) || /emergency/i.test(String(f.service || '')) || emWords || /board[- ]?up|\btarp/i.test(emTxt));
   let action = '', dupOf = null;   /* patch LSA2 */
-  await L().kvCas(L().KV, v => { const have = arr(v).some(x => x && String(x.id) === String(id)); const r2 = (toMit && !have) ? Object.assign({}, rec, { companyId: 'mitigation' }) : rec; if (r2 !== rec) rec.companyId = 'mitigation'; if (!have) { const dup = lsaDupOf(arr(v), rec, id); if (dup) { lsaFold(dup, rec, at); action = 'merged'; dupOf = dup; return arr(v); } }   /* patch LSA2: LSADEDUPE */ const o = L().upsert(arr(v), r2); action = o.action; return o.items; });
+  const noRepeat = !!extra.partner || /^(Customer referral|Portal request|Referral\b|Warranty|Seasonal)/i.test(src) || f.type === 'magnet' || (extra.leadExtra || {}).notSpam === true;   /* patch APPRFAST */
+  await L().kvCas(L().KV, v => { const have = arr(v).some(x => x && String(x.id) === String(id)); const r2 = (toMit && !have) ? Object.assign({}, rec, { companyId: 'mitigation' }) : rec; if (r2 !== rec) rec.companyId = 'mitigation'; if (!have) { const dup = lsaDupOf(arr(v), rec, id); if (dup) { lsaFold(dup, rec, at); action = 'merged'; dupOf = dup; return arr(v); } }   /* patch LSA2: LSADEDUPE */
+    if (!have && !noRepeat) { const rp = repeatOf(arr(v), rec, id); if (rp) { repeatFold(rp, rec, at); action = 'merged'; dupOf = rp; return arr(v); } }   /* patch APPRFAST: a repeat within 30 days joins the open lead */ const o = L().upsert(arr(v), r2); action = o.action; return o.items; });
   if (dupOf) return { id: dupOf.id, rec: dupOf, action, customer: cust, mergedFrom: id };   /* patch LSA2 */
   if (action === 'added') { try { const p = await L().routeLead(id); if (p) Object.assign(rec, p); } catch (e) {} }   /* patch HOT2: routed by its type (lead roles) */
   return { id, rec, action, customer: cust };
@@ -645,7 +672,7 @@ exports.handler = async function(event){
       const lead = await fileLead(f, Object.assign({}, refExtra, { roofQuote: rq, notes: notes.concat(refExtra.notes || []), patch: smsPatch, screened: true }));   /* patch SPAM2: screened above (screenForm) */
       try { const SC = require('./_lib/smsconsent.js'); if (smsPatch.smsConsent) await SC.record(smsPatch.smsConsent, [f.phone]); if (smsPatch.smsMarketing) await SC.record(smsPatch.smsMarketing, [f.phone], 'marketing'); } catch (e) {}
       await refNote(lead);
-      await Promise.all([alertLead(lead.rec), autoReply(f, lead.id, { priceText })]);
+      if (lead.action === 'added') await Promise.all([alertLead(lead.rec), autoReply(f, lead.id, { priceText })]);   /* patch APPRFAST: a repeat → no new alert / reply */
       return J(event, 200, { ok: true, received: true, kind: 'roofprice', leadId: lead.id, measured: rq.measured, priced: rq.priced,
         low: rq.priced ? rq.low : null, high: rq.priced ? rq.high : null, range: priceText, areaSqft: rq.measured ? rq.areaSqft : null, squares: rq.measured ? rq.squares : null, pitch: rq.measured ? rq.pitch : null,
         message: rq.priced ? 'Your ballpark roof replacement price is ' + priceText + '. A GrayCo estimator will call to schedule a free inspection for an exact price.'

@@ -2145,7 +2145,41 @@ function textHtml(text){
   return '<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#14202E;font-size:15px;line-height:1.5;white-space:pre-wrap">' +
     esc(text).split(esc(LINK_PH)).join('<a href="' + LINK_PH + '" style="color:#0F1D2F;font-weight:bold">Open my project page</a>') + '</div>';
 }
+/* patch LEADSPAM (owner 12/11, a website "lead" that was an SEO pitch reached ✅ Approvals as "First e-mail to a new lead"): the first e-mail
+   to a new lead is never queued for a blocked sender, a sales pitch, a bot or a job seeker (the rules only — no AI wait here); it is kept
+   in Leads → 🧹 Sales & spam (🚫 Spam / solicitations) instead, with the lead id, so "Not spam" puts the lead back. Nothing is sent. */
+function lsInboxId(o){ const m = (o && o.meta) || {}; const c = [s(m.leadId), s(o && (o.pid || o.jobId))].filter(Boolean); for (const i of c) { if (/^LI-/.test(i)) return i; if (/^LEADIN-/.test(i)) return 'LI-' + i.slice(7); } return c[0] || ''; }
+/* patch LEADSPAM2 (owner 12/11, "First e-mail to a new lead — Website lead — …" from one vendor domain came back after "Don't approve"
+   many times): the same sender's earlier first-e-mail card was denied, archived as spam or blocked → no new card for them (their new
+   form only lands on their lead; patch REPEAT folds it in). The sender is matched by e-mail, phone or a business domain (never gmail …). */
+function senderKey(m){ const e = low(m && m.email), ph = String((m && m.phone) || '').replace(/\D/g, '').slice(-10), d = e.split('@')[1] || '';
+  const SG = require('./_lib/salesguard.js'); return { e: e, ph: ph.length === 10 ? ph : '', d: d && !(SG.FREE && SG.FREE.test(d)) && !/grayco/i.test(d) ? d : '' }; }
+function sameSender(a, b){ return !!((a.e && a.e === b.e) || (a.ph && a.ph === b.ph) || (a.d && a.d === b.d)); }
+async function senderDenied(o, list){
+  if (!o || s(o.kind) !== 'lead_first_contact') return null;
+  const k = senderKey(Object.assign({ email: o.to }, o.meta || {})); if (!k.e && !k.ph && !k.d) return null;
+  let l = list; if (!l) { try { const rd = await kvListRead(AQ_KEY); l = rd && Array.isArray(rd.list) ? rd.list : []; } catch (e) { l = []; } }
+  return (Array.isArray(l) ? l : []).find(function(x){ return x && s(x.id) !== s(o.id) && s(x.kind) === 'lead_first_contact' && (x.spam || x.noResubmit || x.status === 'rejected' || (Array.isArray(x.denials) && x.denials.length))
+    && sameSender(k, senderKey(Object.assign({ email: x.to }, x.meta || {}))); }) || null;
+}
+async function leadSpamWhy(o){
+  if (!o || s(o.kind) !== 'lead_first_contact') return '';
+  const m = o.meta || {}; if (m.notSpam === true) return '';
+  try { const dn = await senderDenied(o); if (dn) return 'this sender\'s first e-mail was already ' + (dn.spam ? 'archived as spam' : 'turned down') + ' on Approvals — no new card'; } catch (e) {}   /* patch LEADSPAM2 */
+  try {
+    const SG = require('./_lib/salesguard.js'), G = SG.def();
+    const who = { email: low(m.email || o.to), phone: s(m.phone) }, text = s(m.message);
+    const b = await G.blocked(who, { via: 'approval', text: text }); if (b) return b;
+    if (!text) return '';
+    const bot = SG.botWhy({ name: m.name, message: text, email: who.email });
+    const c = bot ? { kind: 'bot', why: bot } : SG.classify(text, { email: who.email });
+    if (!c.kind || c.kind === 'sub') return '';
+    const held = await G.hold({ via: 'approval', phone: who.phone, email: who.email, name: m.name, text: text, leadId: lsInboxId(o), why: c.why, kind: c.kind === 'bot' ? 'bot' : c.kind, bot: false, ai: false });
+    return held || '';
+  } catch (e) { return ''; }
+}
 async function queueApproval(o){
+  { const sw = await leadSpamWhy(o); if (sw) { try { console.log('[portal] not queued (lead_first_contact): sales pitch / spam'); } catch (e) {} return true; } }   /* patch LEADSPAM */
   if (o && o.pid && JA.KIND_KEY[s(o.kind)]) {   /* patch JA: the job's automations, checked once more here */
     let d = null; try { d = await crmData(false); } catch (e) {}
     const jp = d && findProject(d, o.pid);
@@ -2684,12 +2718,48 @@ async function approvalAction(body, who){
       }
     } catch (e) {}
   }
-  /* patch DENY: a sent-back (rejected) item, fixed by the PM, goes back to "waiting" at its first step; every deny is kept */
+  /* patch LEADSPAM: "🚫 Spam — archive" on an approval tied to a lead (Admin / Office, by role): the card is closed (nothing is sent, ever),
+     the Lead Inbox item is archived as a sales pitch (dismissed by the Sales & spam filter — the CRM lead follows), and it is kept in
+     🧹 Sales & spam → 🚫 Spam / solicitations, where "Not spam" restores the lead. Archived, never purged. */
+  if (op === 'spam') {
+    if (!admin && !(await isOffice(who))) return { status: 403, out: { ok: false, error: 'Only an admin or the office can mark a lead as spam.' } };
+    const mS = it0.meta || {};
+    if (!(s(it0.kind) === 'lead_first_contact' || s(mS.leadId) || /^(LEADIN-|LI-)/.test(s(it0.jobId)))) return { status: 400, out: { ok: false, error: 'This approval is not tied to a lead.' } };
+    if (it0.status !== 'waiting' && it0.status !== 'rejected') return { status: 409, out: { ok: false, error: 'It is not waiting any more (' + s(it0.status) + ').', item: it0 } };
+    const atS = new Date().toISOString(), byS = s(myName) || low(who.email), whyS = '🚫 Sales pitch / spam — archived by ' + byS + ' from ✅ Approvals (nothing sent)';
+    const rs = await kvListUpdate(AQ_KEY, function(l){ const x = l.find(function(y){ return s(y.id) === id; }); if (!x || (x.status !== 'waiting' && x.status !== 'rejected')) return { list: null, result: x };
+      x.spam = { by: byS, email: low(who.email), role: admin ? 'admin' : 'office', at: atS, was: s(x.status) };
+      x.status = 'rejected'; x.rejectedBy = byS; x.rejectedEmail = low(who.email); x.rejectedAt = atS; x.reason = whyS; x.noResubmit = true;
+      x.log = arr(x.log).concat([{ at: atS, by: byS, what: '🚫 Spam — archived, nothing sent' }]).slice(-30); x.updatedAt = atS;
+      return { list: l, check: function(l2){ const z = l2.find(function(y){ return s(y.id) === id; }); return !!(z && z.spam && z.spam.at === atS); }, result: x }; });
+    if (!rs || !rs.ok) return { status: 409, out: { ok: false, error: 'Could not save it — look again.', item: rs && rs.result } };
+    const lid = lsInboxId(it0); let archived = '';
+    try { const BL = require('./bid-inbox.js')._lib; await BL.kvCas(BL.KV, function(v){ const l = arr(v), x = l.find(function(y){ return y && s(y.id) === lid; }); if (!x || x.status === 'dismissed') return undefined;
+      x.spamWas = s(x.status); x.status = 'dismissed'; x.dismissedBy = 'Sales & spam filter'; x.dismissReason = 'sales: ' + whyS; x.leadExtra = Object.assign({}, x.leadExtra || {}, { sgKind: 'sales' }); x.updatedAt = atS; archived = lid; return l; }); } catch (e) {}
+    try { const G = require('./_lib/salesguard.js').def(); await G.hold({ via: 'approval', phone: s(mS.phone), email: low(mS.email || it0.to), name: s(mS.name), text: s(mS.message) || s(it0.subject), leadId: lid, why: whyS, kind: 'sales', bot: false, ai: false }); } catch (e) {}
+    return { status: 200, out: { ok: true, spam: true, sent: false, item: rs.result, leadArchived: archived, leadId: lid } };
+  }
+  /* patch DENY: a sent-back (rejected) item, fixed by the PM, goes back to "waiting" at its first step; every deny is kept.
+     patch APPRFAST (owner 12/11, a card "sent back by Nick … "", fixed and resubmitted" twice with nothing changed): it goes back ONLY
+     after a real edit — the edit comes with the resubmit (body.edit, applied here) or was saved after the send-back; never by itself. */
   if (op === 'resubmit') {
     if (it0.status !== 'rejected') return { status: 200, out: { ok: true, unchanged: true, item: it0 } };
+    if (it0.noResubmit || it0.spam) return { status: 409, out: { ok: false, error: 'Archived as spam — it never goes out.' } };
+    if (s(it0.kind) === 'lead_first_contact') {   /* patch LEADSPAM2: a blocked / spam sender, or a lead that was deleted, never comes back */
+      try { const G = require('./_lib/salesguard.js').def(), m0 = it0.meta || {}; if (await G.blocked({ email: low(m0.email || it0.to), phone: s(m0.phone) }, { via: 'approval', log: false })) return { status: 409, out: { ok: false, error: 'That sender is blocked — it never goes out.' } }; } catch (e) {}
+      try { const d0 = await crmData(true), lid = s(it0.jobId || (it0.meta || {}).leadId); if (d0 && Array.isArray(d0.leads) && lid && /^LEADIN-/.test(lid) && !d0.leads.some(function(l){ return l && s(l.id) === lid; })) return { status: 409, out: { ok: false, gone: true, error: 'That lead was deleted — the e-mail stays off Approvals.' } }; } catch (e) {}
+    }
     if (!admin && !isPm && !(await isOffice(who))) return { status: 403, out: { ok: false, error: 'Only the job\'s PM, the office or an admin can resend it.' } };
-    const nowR = new Date().toISOString();
+    const edR = body.edit && typeof body.edit === 'object' ? body.edit : null;
+    if (edR) { const badR = editProblem(edR); if (badR) return { status: 400, out: { ok: false, error: badR } }; }
+    const fp = function(x){ return [s(x.to), (x.toMore || []).join(','), (x.cc || []).join(','), s(x.subject), String(x.text || '')].join('\u0001'); };
+    if (edR) { const probe = JSON.parse(JSON.stringify(it0)); applyEdit(probe, edR, { by: 'x', email: 'x', at: 'x' }); if (fp(probe) === fp(it0)) edR.__same = true; }
+    const editedAfter = !!(it0.editedAt && it0.rejectedAt && s(it0.editedAt) > s(it0.rejectedAt));
+    if ((!edR || edR.__same) && !editedAfter) return { status: 409, out: { ok: false, needsEdit: true, error: 'Change what was sent back first — nothing goes back on Approvals unedited.' } };
+    if (edR) delete edR.__same;
+    const nowR = new Date().toISOString(), meR = { by: s(myName) || low(who.email), email: low(who.email), at: nowR };
     const rr = await kvListUpdate(AQ_KEY, function(l){ const x = l.find(function(y){ return s(y.id) === id; }); if (!x || x.status !== 'rejected') return null;
+      if (edR && Object.keys(edR).length) applyEdit(x, edR, meR);
       x.denials = (Array.isArray(x.denials) ? x.denials : []).concat([{ by: x.rejectedBy, email: x.rejectedEmail, at: x.rejectedAt, reason: x.reason }]).slice(-20);
       x.status = 'waiting'; x.step = (Array.isArray(x.steps) && x.steps[0]) || 'pm'; x.resubmittedAt = nowR; if (x.escalated) { x.escalatedBefore = x.escalated; delete x.escalated; } if (x.step === 'admin') x.adminSince = nowR;   /* patch APPRCLEAR: a fresh look starts a fresh 24 h — never "admins didn't answer" at once */ x.resubmittedBy = low(who.email); x.updatedAt = nowR;
       return { list: l, check: function(l2){ const z = l2.find(function(y){ return s(y.id) === id; }); return !!(z && z.resubmittedAt === nowR); }, result: x }; });
@@ -2802,6 +2872,7 @@ async function approvalAction(body, who){
     return { status: 400, out: { ok: false, leadSource: true, error: 'Answer this one with its own buttons (✅ GrayCo lead / 👤 own lead).' } };
   }
   if (op === 'reject') {
+    if (body.sendBack === true && s(body.reason).length < 3) return { status: 400, out: { ok: false, needsReason: true, error: 'A send-back needs a reason — say what needs fixing.' } };   /* patch APPRFAST */
     const r = await upd(function(x){ if (x.status !== 'waiting' && !stale) return false; x.status = 'rejected'; x.rejectedBy = me.by; x.rejectedEmail = me.email; x.rejectedAt = now; x.reason = clip(body.reason, 500); }, function(z){ return z.status === 'rejected'; });
     if (!r.ok || !r.result || r.result.status !== 'rejected') return { status: 409, out: { ok: false, error: 'Could not record it — try again.', item: r.result } };
     const m = it0.meta || {};

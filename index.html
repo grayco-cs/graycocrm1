@@ -96079,6 +96079,7 @@ function sweep(keep){
 function gone(){
   if(!popSel || !popSel.isConnected || !popSel.offsetParent) return true;
   if(popView !== null && curView() !== popView) return true;
+  if(apfCovered()) return true;   /* APPRFAST2: a window (the global search …) was drawn over its select */
   var r = popSel.getBoundingClientRect();
   return r.bottom < 0 || r.top > (window.innerHeight || 0) || r.right < 0 || r.left > (window.innerWidth || 0);
 }
@@ -96253,6 +96254,13 @@ setInterval(function(){
   }catch(e){}
 }, 300);
 
+/* APPRFAST2: one search at a time — focus or typing anywhere outside this list (the global search, another search box) closes it,
+   and so does a window drawn over its select (the select is no longer the thing on top) */
+function apfCovered(){ try{ if(!popSel || !popSel.isConnected) return true; var r = popSel.getBoundingClientRect(); var x = r.left + Math.min(r.width / 2, 20), y = r.top + r.height / 2; if(y < 0 || y > (window.innerHeight || 0)) return false; var h = document.elementFromPoint(x, y); return !!(h && h !== popSel && !popSel.contains(h) && !(pop && pop.contains(h)) && !(h.contains && h.contains(popSel))); }catch(e){ return false; } }
+document.addEventListener('focusin', function(e){ try{ if(pop && e.target && !pop.contains(e.target) && e.target !== popSel) close(); }catch(_e){} }, true);
+document.addEventListener('input', function(e){ try{ if(pop && e.target && !pop.contains(e.target)) close(); }catch(_e){} }, true);
+window._gcOnePickerClose = function(){ try{ if(pop) close(); }catch(e){} };
+window._gcOnePickerCovered = function(){ return !!pop && apfCovered(); };
 console.log('[GC] One searchable dropdown active — single list, one click to pick.');
 })();
 </script>
@@ -139018,7 +139026,13 @@ function isPmPerson(){
 function showButton(){ if(!myEmail()) return false; return isAdmin() || isPmPerson() || list.some(pmIsMe); }
 function mine(){ var m = list.filter(waitingOnMe).filter(function(x){ return !obHas(x.id); });   /* patch APPRCLEAR: decided here, on its way */
   try { if (window._gcApprovalSortItems) return window._gcApprovalSortItems(m); } catch (e) {} return m; }   /* patch APPRORDER */
-window._gcCustApprovals = function(){ return { all: list.slice(), mine: mine(), count: mine().length, admin: isAdmin(), name: myName(), loadedAt: loadedAt }; };
+/* APPRFAST2: one sort per list version (the list, its length, when it loaded, the outbox, who) — kept 1 s; paint() clears it */
+var CAM = null;
+window._gcCustApprovals = function(){
+  var ob = ''; try{ ob = localStorage.getItem('gc_appr_outbox') || ''; }catch(e){}
+  var k = list.length + '|' + loadedAt + '|' + myEmail() + '|' + ob;
+  if(!(CAM && CAM.l === list && CAM.k === k && Date.now() - CAM.at < 1000)){ var m0 = mine(); CAM = { l: list, k: k, at: Date.now(), mine: m0, admin: isAdmin(), name: myName() }; }
+  return { all: list.slice(), mine: CAM.mine.slice(), count: CAM.mine.length, admin: CAM.admin, name: CAM.name, loadedAt: loadedAt }; };
 
 /* ── read the list (text or list), merged with what this page saw ── */
 function load(){
@@ -139248,6 +139262,7 @@ window._gcOpenApprovals = function(){
 /* ── the buttons ── */
 function label(){ var n = mine().length; return '✅ Approvals (' + n + ')'; }
 function paint(){
+  CAM = null;   /* APPRFAST2 */
   try{
     var show = showButton(), n = mine().length, txt = label();
     /* patch AP2: no separate Approvals buttons — the items are in To-Do and on the green APPROVE button */
@@ -180198,11 +180213,12 @@ function pmNames(){
   queue().forEach(function(x){ var n = s(x.pm); if (n && !seen[low(n)]) { seen[low(n)] = 1; out.push(n); } });
   return out.sort();
 }
-function queue(){ try { var c = W._gcCustApprovals ? W._gcCustApprovals() : null; return arr(c && c.all); } catch (e) { return []; } }
+var QMEMO = null;   /* APPRFAST2: one read of the queue per paint (300 ms) */
+function queue(){ if (QMEMO && Date.now() - QMEMO.at < 300) return QMEMO.v; var v = []; try { var c = W._gcCustApprovals ? W._gcCustApprovals() : null; v = arr(c && c.all); } catch (e) { v = []; } QMEMO = { at: Date.now(), v: v }; return v; }
 function ap2Mine(){ try { return arr(W._gcAp2Items && W._gcAp2Items()); } catch (e) { return []; } }
 var setMemo = null;   /* one read of the set per half second for the pin, the tab and the badge together */
 function theSet(){ if (setMemo && Date.now() - setMemo.at < 500) return setMemo.v; var v = null; try { v = W._gcApprovalSet ? W._gcApprovalSet() : null; } catch (e) { warn(e); } setMemo = { at: Date.now(), v: v }; return v; }
-function fresh(){ setMemo = null; buildMemo = null; }
+function fresh(){ setMemo = null; buildMemo = null; QMEMO = null; }   /* APPRFAST2 */
 function subs(){ return lsList('gc_sub_approvals'); }   /* read only (gate fix_11 de-duplicates whenever the set is read) */
 function emailQ(){ return lsList('gc_email_queue'); }
 function expenses(){ try { return arr(W._gcExpenseApprovalsFor && W._gcExpenseApprovalsFor()); } catch (e) { return []; } }
@@ -180722,6 +180738,7 @@ function doDeny(r){
   /* patch APPRCOUNT: a reason is optional */
   var _pp = /^(?:td:)?pmpick:([LP]):(.+?)(?:#\d+)?$/.exec(s(r.key)); if (_pp && W._gcPortForm && W._gcPortForm.decline) { delete DENYBOX[r.key]; delete DREASON[r.key]; Promise.resolve(W._gcPortForm.decline(_pp[1], _pp[2], why)).then(function(){ DENYC.at = 0; fresh(); paintSoon(); }); return; }   /* LEADSADM: ✕ Deny on an estimator's PM pick (reason optional; the estimator is told in the CRM) */
   var _to = /^(?:td:)?to:(.+?)(?:#\d+)?$/.exec(s(r.key)); if (_to && W._gcTimeOff && W._gcTimeOff.decide) { delete DENYBOX[r.key]; delete DREASON[r.key]; Promise.resolve(W._gcTimeOff.decide(_to[1], false, why)).then(function(){ DENYC.at = 0; fresh(); paintSoon(); }); return; }   /* patch TIMEOFF: ✕ Deny on a time-off request denies it (the person sees the note) */
+  if (s(why).length < 3) { DENYBOX[r.key] = 1; toast('↩ A send-back needs a reason — type what needs fixing (the PM sees it).'); paintBox(); return; }   /* APPRFAST2 */
   var to = denyTo(r) || 'the office', me = myName() || myEmail(), at = new Date().toISOString(), title = s(r.title).slice(0, 120);
   var d = { key: r.key.replace(/#\d+$/, ''), src: r.src, id: s(r.id), title: title, pid: s(r.pid), by: me, at: at, reason: why.slice(0, 500), to: to };
   try {
@@ -180733,11 +180750,55 @@ function doDeny(r){
   } catch (e) { warn(e); toast('Could not save that on this computer (' + s(e && e.message).slice(0, 80) + ') — try again.'); return; }
   /* patch DENY2: the cloud push is separate — a hiccup there never drops the deny (the save queue sends it) */
   try { if (typeof W._gcOfficeTasksPush === 'function') W._gcOfficeTasksPush(); else if (typeof W._supaUpsert === 'function') W._supaUpsert('gc_office_tasks', JSON.parse(localStorage.getItem('gc_office_tasks') || '[]')); } catch (e) { warn(e); try { if (W._gcSyncQ && W._gcSyncQ.add) W._gcSyncQ.add('gc_office_tasks', JSON.parse(localStorage.getItem('gc_office_tasks') || '[]')); } catch (e2) {} }
-  if (r.src === 'queue' && typeof W._gcApprovalAct === 'function') { try { Promise.resolve(W._gcApprovalAct(s(r.id), 'reject', { reason: why.slice(0, 500) })).catch(function(){}); } catch (e) {} }
+  if (r.src === 'queue' && typeof W._gcApprovalAct === 'function') { try { Promise.resolve(W._gcApprovalAct(s(r.id), 'reject', { reason: why.slice(0, 500), sendBack: true })).catch(function(){}); } catch (e) {} }
   try { if (typeof W._gcNotify === 'function' && to !== 'the office') W._gcNotify(to, { kind: 'approval', link: '#todo', title: '↩ Sent back to you: ' + title, body: (why || 'No reason given') + ' — from ' + me }); } catch (e) {}
   delete DENYBOX[r.key]; delete DREASON[r.key]; DENYC.at = 0; fresh(); paintSoon();
   toast('↩ Sent back to ' + to + ' — nothing was sent.');
 }
+/* APPRFAST2: ↩ Sent back — needs a fix: the customer e-mails sent back from here (the To-Do open or ticked), each with ✏️ Fix & resend.
+   It goes back on Approvals only with an edit (the server refuses an unchanged one); its To-Do is ticked then. */
+var SB = { open: {}, msg: {}, busy: {} };
+function sentBackHtml(sc){
+  if (!sc || sc.preview || sc.kind === 'none') return '';
+  var c = denyTodos(), seen = {}, rows = [];
+  var add = function(d){ if (!d || d.src !== 'queue' || seen[d.id]) return; var x = queue().filter(function(y){ return s(y.id) === s(d.id); })[0];
+    if (!x || x.status !== 'rejected' || x.noResubmit || x.spam) return;
+    if (!(realAdmin() || isOfficePerson() || samePerson(d.to, myName()) || samePerson(x.pm, myName()))) return; seen[d.id] = 1; rows.push({ d: d, x: x }); };
+  Object.keys(c.open).forEach(function(k){ add(c.open[k]); });
+  Object.keys(c.done).forEach(function(k){ arr(c.done[k]).forEach(add); });
+  if (!rows.length) return '';
+  return '<div class="apx-rh" data-apx-sb-h="1">↩ Sent back — needs a fix <span>(back on Approvals only after someone edits it)</span></div>' + rows.map(function(o){
+    var x = o.x, id = s(x.id), m = SB.msg[id];
+    var h = '<div class="apx-rr apx-sb" data-apx-sb="' + esc(id) + '"><div><b>↩ ' + esc(s(x.title) || s(x.subject) || kindLabel(x.kind)) + '</b>' + (x.jobName ? ' <span class="apx-j2">· ' + esc(x.jobName) + '</span>' : '') + '</div>'
+      + '<div class="apx-ch">Sent back by ' + esc(s(x.rejectedBy) || s(o.d.by)) + ' ' + esc(when(x.rejectedAt || o.d.at)) + ': “' + esc(s(x.reason || o.d.reason).slice(0, 160)) + '”</div>';
+    h += SB.open[id] ? '<div class="apx-sbf"><label>Subject<input type="text" data-apx-sb-subj="' + esc(id) + '" value="' + esc(x.subject) + '"></label><label>Message<textarea rows="6" data-apx-sb-text="' + esc(id) + '">' + esc(x.text) + '</textarea></label>'
+        + '<div class="apx-bs"><button type="button" class="apx-b go" data-apx-sb-go="' + esc(id) + '">' + (SB.busy[id] ? 'Working…' : '↩ Resend with my edits') + '</button><button type="button" class="apx-b op" data-apx-sb-x="' + esc(id) + '">Cancel</button></div></div>'
+      : '<div class="apx-bs"><button type="button" class="apx-b ed" data-apx-sb-open="' + esc(id) + '">✏️ Fix &amp; resend</button></div>';
+    if (m) h += '<div class="apx-okmsg' + (m.bad ? ' bad' : '') + '" data-apx-sb-msg="' + esc(id) + '">' + esc(m.t) + '</div>';
+    return h + '</div>'; }).join('');
+}
+function sbTick(id){   /* the "↩ Fix and resend" To-Do of this item: ticked done */
+  try { var ot = JSON.parse(localStorage.getItem('gc_office_tasks') || '[]'), ch = 0, at = new Date().toISOString();
+    arr(ot).forEach(function(t){ if (t && t._deny && s(t._deny.id) === id && !t.done && !t.completed) { t.done = true; t.completedAt = at; t.completedBy = myName() || myEmail(); ch++; } });
+    if (ch) { localStorage.setItem('gc_office_tasks', JSON.stringify(ot)); try { if (typeof W._gcOfficeTasksPush === 'function') W._gcOfficeTasksPush(); } catch (e) {} DENYC.at = 0; } } catch (e) { warn(e); }
+}
+D.addEventListener('click', function(ev){
+  var t = ev.target; if (!t || !t.closest) return; var b, id;
+  if ((b = t.closest('[data-apx-sb-open]'))) { id = b.getAttribute('data-apx-sb-open'); SB.open[id] = 1; delete SB.msg[id]; paintBox(); return; }
+  if ((b = t.closest('[data-apx-sb-x]'))) { delete SB.open[b.getAttribute('data-apx-sb-x')]; paintBox(); return; }
+  if ((b = t.closest('[data-apx-sb-go]'))) {
+    id = b.getAttribute('data-apx-sb-go'); if (SB.busy[id] || typeof W._gcApprovalAct !== 'function') return;
+    var x = queue().filter(function(y){ return s(y.id) === id; })[0] || {}, sj = D.querySelector('[data-apx-sb-subj="' + cssq(id) + '"]'), tx = D.querySelector('[data-apx-sb-text="' + cssq(id) + '"]'), e = {};
+    if (sj && s(sj.value) && s(sj.value) !== s(x.subject)) e.subject = s(sj.value);
+    if (tx && s(tx.value) && String(tx.value) !== String(x.text || '')) e.text = String(tx.value);
+    if (!Object.keys(e).length) { SB.msg[id] = { t: 'Change what was sent back first — nothing goes back unedited.', bad: true }; paintBox(); return; }
+    SB.busy[id] = 1; paintBox();
+    Promise.resolve(W._gcApprovalAct(id, 'resubmit', { edit: e })).then(function(j){ delete SB.busy[id];
+      if (j && j.ok) { delete SB.open[id]; SB.msg[id] = { t: '↩ Back on Approvals with your edits.' }; sbTick(id); try { if (typeof W._gcApprovalsRefresh === 'function') W._gcApprovalsRefresh(); } catch (er) {} }
+      else SB.msg[id] = { t: s(j && j.error) || 'Not resent — try again.', bad: true };
+      fresh(); paintBox(); }, function(){ delete SB.busy[id]; SB.msg[id] = { t: 'No connection — not resent.', bad: true }; paintBox(); });
+  }
+}, true);
 /* a customer queue item whose "fix and resend" To-Do is done goes back to "waiting" (server op resubmit), once */
 function denyResubmit(){
   var c = denyTodos(), sent = {}; try { sent = JSON.parse(localStorage.getItem('gc_deny_resub') || '{}') || {}; } catch (e) {}
@@ -180745,6 +180806,7 @@ function denyResubmit(){
     if (d.src !== 'queue' || sent[d.id + '|' + d.at] || typeof W._gcApprovalAct !== 'function') return;
     if (!(realAdmin() || samePerson(d.to, myName()))) return;
     var x = queue().filter(function(y){ return s(y.id) === d.id; })[0]; if (x && x.status !== 'rejected') { sent[d.id + '|' + d.at] = Date.now(); return; }
+    if (!x || x.noResubmit || x.spam || !(s(x.editedAt) && s(x.rejectedAt) && s(x.editedAt) > s(x.rejectedAt))) return;   /* APPRFAST2: never back on Approvals unedited (↩ Sent back → ✏️ Fix & resend) */
     sent[d.id + '|' + d.at] = Date.now(); try { localStorage.setItem('gc_deny_resub', JSON.stringify(sent)); } catch (e) {}
     try { Promise.resolve(W._gcApprovalAct(d.id, 'resubmit', {})).catch(function(){}); } catch (e) {}
   }); });
@@ -180990,12 +181052,12 @@ function apLeadBox(r){
     var addr = s(m.address || ld.address), src = s(m.source || m.leadSource || ld.leadSource || ld.source) + (m.websiteForm ? ' · ' + m.websiteForm : ''), when = s(m.at || ld.createdAt || ld.created || x.createdAt);
     var msg = s(m.message || ld.message || ld.notes || ld.scope || ld.description);
     var spam = !!(ld.spam || ld.isSpam || /spam/i.test(s(ld.status) + ' ' + s(ld.spamFlag)) || m.spam);
-    if (!spam) { try { spam = /\b(bookkeep|seo\b|backlink|web ?design|marketing services|crypto|loan offer|guest post|rank (your|on) google)/i.test(msg + ' ' + name); } catch (e) {} }
+    var spamWhy = ''; if (!spam && msg) { try { var sgc = W._gcSalesBlock && W._gcSalesBlock.classify ? W._gcSalesBlock.classify(msg, { email: low(email) }) : null; if (sgc && /^(sales|job)$/.test(sgc.kind)) { spam = true; spamWhy = s(sgc.why); } } catch (e) {} }   /* APPRFAST2: the Sales & spam rules (the server's) */
     var lines = msg.split(/\n/), short = lines.slice(0, 6).join('\n'), more = lines.length > 6 || msg.length > 700;
     if (msg.length > 700 && lines.length <= 6) short = msg.slice(0, 700) + '…';
     var dt = when ? (function(){ var d = new Date(when); return isNaN(d) ? when : d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); })() : '';
     return '<div class="apx-what" style="margin:6px 0 8px;padding:9px 11px;border:1px solid #cbd5e1;border-radius:9px;background:#f8fafc;font-size:13px;line-height:1.45">'
-      + (spam ? '<div style="display:inline-block;margin-bottom:5px;padding:2px 9px;border-radius:99px;background:#fee2e2;color:#991b1b;font-weight:800">⚠ Looks like spam — Deny?</div>' : '')
+      + (spam ? '<div style="display:inline-block;margin-bottom:5px;padding:2px 9px;border-radius:99px;background:#fee2e2;color:#991b1b;font-weight:800">🚫 Sales pitch / spam' + (spamWhy ? ' — ' + esc(spamWhy.slice(0, 140)) : '') + (W._gcApprFast ? ' — use 🚫 Spam — archive' : '') + '</div>' : '')
       + '<div style="font-weight:800;color:#0f172a">💬 What they sent</div>'
       + '<div style="color:#334155"><b>' + esc(name || '—') + '</b>' + (phone ? ' · <a href="tel:' + esc(dig(phone)) + '">' + esc(phone) + '</a>' : '') + (email ? ' · ' + esc(email) : '') + '</div>'
       + ((addr || src || dt) ? '<div style="color:#64748b">' + esc([addr, src, dt].filter(Boolean).join(' · ')) + '</div>' : '')
@@ -181239,7 +181301,9 @@ function btns(r, where){
   h += b('view', r.view, 'dc');   /* patch APPRDOC */
   h += b('doc', r.doc, 'dc');
   h += apmBtn(r, b);   /* patch APPRPM */
-  return '<div class="apx-bs">' + h + '</div>' + apmBox(r, where) + apm2Box(r, where);   /* patch APPRPM2 */
+  var apfX = r.src === 'queue' && W._gcApprFast ? apmItem(r) : null;   /* APPRFAST2: 🚫 Spam — archive · ⛔ Block sender */
+  if (apfX) { try { h += W._gcApprFast.btns(r, b, apfX); } catch (e) { warn(e); } }
+  return '<div class="apx-bs">' + h + '</div>' + (apfX ? W._gcApprFast.box(r, b, apfX) : '') + apmBox(r, where) + apm2Box(r, where);   /* patch APPRPM2 */
 }
 /* patch APPRDOC — the document on the card: find it, show it beside the card, attach one where none is there */
 var AD = { pdfs: {}, pdfAt: 0, docs: [], docAt: 0, local: {}, lineLocal: {}, set: null, setAt: 0 };
@@ -181560,8 +181624,9 @@ function tabHtml(){
       : '<button type="button" class="apx-b op" data-apx-bulk="routine">☐ Select all routine (' + routineN + ')</button>' + (selN ? '<button type="button" class="apx-b op" data-apx-bulk="none">Clear (' + selN + ')</button>' : '') + '<button type="button" class="apx-b go" data-apx-bulk="ask"' + (selN ? '' : ' disabled') + '>✅ Approve selected (' + selN + ')</button>')
     + '</div>';
   var lim = UI.lim || 25;   /* patch TODOPERF: the first 25, then "Show more" */
-  h += list.length ? '<div class="apx-list">' + list.slice(0, lim).map(function(r){ return rowHtml(r, now, 'tab'); }).join('') + '</div>' + (list.length > lim ? '<button type="button" class="apx-more" data-apx-more="1">Show more (' + (list.length - lim) + ')</button>' : '')
+  h += list.length ? '<div class="apx-list">' + (ROWH = list.slice(0, lim).map(function(r){ return { k: r.key, h: rowHtml(r, now, 'tab') }; })).map(function(o){ return '<div class="apx-ri" data-ri="' + esc(o.k) + '" style="display:contents">' + o.h + '</div>'; }).join('')   /* APPRFAST2: one wrapper per card */ + '</div>' + (list.length > lim ? '<button type="button" class="apx-more" data-apx-more="1">Show more (' + (list.length - lim) + ')</button>' : '')
     : '<div class="apx-empty">' + (!UI.f ? '✓ Nothing is waiting on ' + (sc.preview ? 'them' : 'you') + ' right now.' : UI.f === 'office' ? '✓ Nothing is escalated to the office right now (an approval goes up after 24 hours with no answer).' : 'Nothing here.') + '</div>'   /* patch BTNFIX: Escalated says what it shows */;
+  h += sentBackHtml(sc);   /* APPRFAST2: ↩ Sent back — needs a fix */
   var rec = recent(sc, now), rh = ''; try { rh = W._gcApprHist ? W._gcApprHist.recentHtml(sc, now, rec) : ''; } catch (e) { warn(e); rh = ''; }   /* patch APPRHIST */
   if (rh) return h + rh + '</div>';
   h += '<div class="apx-rh">🕘 Recently approved <span>(14 days — who approved each step, and when)</span></div>'
@@ -181696,10 +181761,58 @@ function drawTab(force){
   if (m !== lastMount || !m.firstElementChild) { lastMount = m; force = true; }   /* a new / emptied mount (the tab was left and opened again) */
   var ae = D.activeElement; if (!force && ae && m.contains(ae) && /^(SELECT|INPUT)$/.test(ae.tagName)) return;
   if (ae && m.contains(ae) && ae.tagName === 'INPUT') return;   /* patch INLINEAPPR */
+  if (!force && ae && m.contains(ae) && ae.tagName === 'TEXTAREA') return;   /* APPRFAST2: never under a box being typed in */
+  var ds = dataSig();   /* APPRFAST2: the 1-s tick builds the cards only when something they show changed (or every 30 s) */
+  if (!force && ds === DSIG && Date.now() - DSAT < 30000) return;
+  DSIG = ds; DSAT = Date.now(); ROWH = null;
   var h = tabHtml();
   var sig = h.replace(/⏱ [^<]*/g, '') + '|' + Math.floor(Date.now() / 60000);
   if (!force && sig === tabSig) return;
-  tabSig = sig; m.innerHTML = h;
+  tabSig = sig; patchMount(m, h, ROWH);
+}
+/* APPRFAST2: what the cards are drawn from — compared, never parsed (strings and list references) */
+var DSIG = '', DSAT = 0, ROWH = null, LFP = [];
+function hs(h, v){ v = v == null ? '' : String(v); for (var i = 0; i < v.length; i++) h = (h * 31 + v.charCodeAt(i)) | 0; return h; }
+function lfp(l){   /* a number for a list's rows (id, when changed, status, stage, PM, amount) — kept while it is the same list object */
+  l = arr(l); for (var j = 0; j < LFP.length; j++) if (LFP[j].l === l && LFP[j].n === l.length) return LFP[j].f;
+  var h = l.length;
+  for (var i = 0; i < l.length; i++) { var x = l[i]; if (!x) continue; h = hs(h, x.id); h = hs(h, x.updatedAt); h = hs(h, x.status); h = hs(h, x.stage); h = hs(h, x.pm); h = hs(h, x.amt); h = hs(h, x.pid); h = hs(h, x.name); }
+  LFP.unshift({ l: l, n: l.length, f: h }); LFP.length = Math.min(LFP.length, 8); return h;
+}
+function dataSig(){
+  var c = null; try { c = W._gcCustApprovals ? W._gcCustApprovals() : null; } catch (e) {}
+  var q = arr(c && c.all), parts = [q.length, c && c.loadedAt, UI.f, UI.job, UI.kind, UI.pm, UI.previewPm, UI.lim];
+  for (var i = 0; i < q.length; i++) { var x = q[i]; if (x) parts.push(s(x.id) + s(x.status) + s(x.step) + s(x.updatedAt)); }
+  var st = theSet(); if (st && st.groups) { parts.push(st.total); Object.keys(st.groups).forEach(function(g){ arr(st.groups[g]).forEach(function(e){ parts.push(s(e && e.id)); }); }); }
+  ['projects', 'invoices', 'leads', 'users', 'expenses', 'changeOrders'].forEach(function(k){ parts.push(lfp(crm()[k])); });   /* the content, not the list object (a sync hands a new list with the same rows) */
+  ['gc_sub_approvals', 'gc_office_tasks', 'gc_expense_approvals', 'gc_email_queue', 'gc_apx_denies'].forEach(function(k){ var v = ''; try { v = localStorage.getItem(k) || ''; } catch (e) {} parts.push(v.length + ':' + v.slice(-64)); });
+  parts.push(Object.keys(GONE).join(','), Object.keys(DPEND).join(','));
+  return parts.join('|');
+}
+/* APPRFAST2: patch the mount card by card — a card whose HTML did not change keeps its node */
+function patchMount(m, h, rows){
+  var full = function(){ m.innerHTML = h; var r0 = m.firstElementChild; if (r0) Array.prototype.forEach.call(r0.children, function(c){ c.__src = c.outerHTML; }); var L0 = m.querySelector('.apx-list'); if (L0 && rows) Array.prototype.forEach.call(L0.children, function(c, i){ if (rows[i]) c.__src = rows[i].h; }); };
+  var tp = D.createElement('template'); tp.innerHTML = h;
+  var nr = tp.content.firstElementChild, or = m.firstElementChild;
+  if (!nr || !or || m.childElementCount !== 1 || tp.content.childElementCount !== 1 || or.className !== nr.className || or.childElementCount !== nr.childElementCount) { full(); return; }
+  var nk = Array.prototype.slice.call(nr.children), ok = Array.prototype.slice.call(or.children);
+  for (var i = 0; i < nk.length; i++) {
+    var a = ok[i], b = nk[i];
+    if (a.tagName !== b.tagName || a.className !== b.className) { full(); return; }
+    if (b.classList.contains('apx-list') && rows) { patchList(a, b, rows); continue; }
+    var src = b.outerHTML; if (a.__src !== src) { b.__src = src; or.replaceChild(b, a); }
+  }
+}
+function patchList(ol, nl, rows){
+  var have = {}; Array.prototype.forEach.call(ol.children, function(c){ var k = c.getAttribute('data-ri'); if (k != null && !have[k]) have[k] = c; });
+  var nkids = Array.prototype.slice.call(nl.children), keep = [], ref = ol.firstChild;
+  for (var i = 0; i < nkids.length; i++) {
+    var src = rows[i] ? rows[i].h : nkids[i].outerHTML, k = nkids[i].getAttribute('data-ri'), o = k != null ? have[k] : null, use;
+    if (o && o.__src === src) { use = o; delete have[k]; } else { use = nkids[i]; use.__src = src; }
+    keep.push(use);
+    if (use !== ref) ol.insertBefore(use, ref); else ref = ref.nextSibling;
+  }
+  var kp = new Set(keep); Array.prototype.slice.call(ol.children).forEach(function(c){ if (!kp.has(c)) c.remove(); });
 }
 
 /* To-Do: the pin in every To-Do root, AP2's customer-e-mail cards right under it, no approval shown twice */
@@ -181862,6 +181975,209 @@ W._gcAPX = { rows: function(){ return build().rows.map(function(r){ return { key
   state: function(){ var B = build(), set = theSet(); return { scope: B.scope, mine: B.rows.filter(function(r){ return r.mine; }).length, total: B.rows.length, setTotal: set ? set.total : null, ui: UI }; },
   open: open, draw: function(){ fresh(); tick(true); }, recent: function(){ return recent(scope(), Date.now()); }, kindLabel: kindLabel };   /* patch APPRHIST */
 try { console.log('[GC] 📋 Approvals tab + To-Do pin (patch APX): _gcAPX.state()'); } catch (e) {}
+})();
+</script>
+<script id="gc-patch-apprfast2">
+/* __GC_PATCH_APPRFAST2__ — ✅ Approvals: 🚫 Spam — archive and ⛔ Block sender on a lead card (owner 12/11).
+   Owner 12/11 (✅ Approvals, a "First e-mail to a new lead" card that was an SEO pitch from Orlando on gmail): "slow and lags"; and on a
+   marketing vendor's card: "want to be able to block someone from sending more than 1 or any duplicates. I've seen this lead a lot".
+     • 🚫 Spam — archive (Admin / Office, by role) on any approval tied to a lead: the card closes, nothing is sent (ever), the lead is
+       archived as a sales pitch and kept in Leads → 🧹 Sales & spam → 🚫 Spam / solicitations, where "Not spam" restores it.
+     • ⛔ Block sender (Admin / Office) on a lead card and in the lead window: this e-mail, this phone or the whole domain (a domain only
+       for a business address — never gmail / yahoo / outlook …). A known customer's or staff's phone is refused (the server checks).
+       Every open lead and card from that sender is archived at once: "⛔ Blocked — N leads archived" with ↩ Undo.
+     • ⛔ Blocked senders (unblock) in ⚙ Lead settings and in 🧹 Sales & spam.
+   No pop-ups, no timers of its own, nothing sent to a customer. Server: portal.js op 'spam', salesblock.js act blocksender / undoblock. */
+(function(){
+'use strict';
+if (window.__GC_PATCH_APPRFAST2__) return; window.__GC_PATCH_APPRFAST2__ = true;
+var W = window, D = document;
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout;
+var FN = '/.netlify/functions/salesblock';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function d10(v){ var d = s(v).replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? d.slice(1) : d; }
+function tidy(v){ var d = d10(v); return d.length === 10 ? '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + '-' + d.slice(6) : s(v); }
+function warn(e){ try { console.warn('[GC] APPRFAST2', e); } catch (x) {} }
+/* free / personal mail: never offered as a domain block (the server refuses it too) */
+var FREE = /^(gmail|googlemail|yahoo|ymail|rocketmail|hotmail|outlook|live|msn|aol|icloud|me|mac|comcast|att|sbcglobal|bellsouth|verizon|charter|cox|protonmail|proton|gmx|mail|zoho|yandex)\.(com|net|me|co\.uk|de|ru)$/i;
+/* Admin or Office, by role (the same test as Sales & spam) */
+function canAct(){
+  try { if (W._gcRP && W._gcRP.status) { var st = W._gcRP.status(); if (st && st.viewAs) return false; } } catch (e) {}
+  try { if (W._gcIsOfficeFull && W._gcIsOfficeFull()) return true; } catch (e) {}
+  try { if (W._gcApOfficeMe && W._gcApOfficeMe()) return true; } catch (e) {}
+  try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; }
+}
+function leadTied(x){ var m = (x && x.meta) || {}; return !!x && (s(x.kind) === 'lead_first_contact' || !!s(m.leadId) || /^(LEADIN-|LI-)/.test(s(x.jobId))); }
+function senderOf(x){
+  var m = (x && x.meta) || {}, sms = x && x.channel === 'sms';
+  var email = low(m.email || (sms ? '' : x && x.to)), phone = d10(m.phone || (sms ? x && x.to : ''));
+  var dom = email.indexOf('@') > 0 ? email.slice(email.indexOf('@') + 1) : '';
+  return { email: /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email) ? email : '', phone: phone.length === 10 ? phone : '', domain: dom && !FREE.test(dom) && !/(^|\.)grayco-cs\.com$/.test(dom) ? dom : '' };
+}
+function api(q, body){
+  return W.fetch(FN + q, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}), cache: 'no-store' })
+    .then(function(r){ return r.text().then(function(t){ var j = {}; try { j = JSON.parse(t); } catch (e) { j = { error: t.slice(0, 200) }; } j.__status = r.status; return j; }); }, function(e){ return { error: 'Cannot reach the server (' + e.message + ').' }; });
+}
+function host(){
+  var h = D.getElementById('apf-toasts'); if (h) return h;
+  h = D.createElement('div'); h.id = 'apf-toasts'; h.setAttribute('data-gc-keep', '1');
+  h.style.cssText = 'position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:2147483000;display:flex;flex-direction:column;gap:6px;align-items:center;max-width:94vw;font:600 14px Inter,Arial,sans-serif';
+  D.body.appendChild(h); return h;
+}
+function toast(msg, bad, undo){
+  try {
+    var t = D.createElement('div'); t.className = 'apf-toast' + (bad ? ' bad' : ''); t.setAttribute('role', 'status');
+    t.innerHTML = '<span>' + esc(msg) + '</span>' + (undo ? '<button type="button" data-apf-undo="1">↩ Undo</button>' : '');
+    if (undo) t.querySelector('[data-apf-undo]').onclick = function(){ t.remove(); undo(); };
+    host().appendChild(t); ST.call(W, function(){ t.remove(); }, undo ? 12000 : 4500);
+  } catch (e) { warn(e); }
+}
+function redraw(){ try { if (W._gcAPX && W._gcAPX.draw) W._gcAPX.draw(); } catch (e) { warn(e); } }
+function reload(){
+  try { if (typeof W._gcApprovalsRefresh === 'function') W._gcApprovalsRefresh(); } catch (e) {}
+  try { if (W._gcLeadInbox && W._gcLeadInbox.refresh) W._gcLeadInbox.refresh(); } catch (e) {}
+  ST.call(W, redraw, 400);
+}
+/* the CRM lead of an approval (lead id, inbox id, then the e-mail) */
+function crmLeadOf(x){
+  var m = (x && x.meta) || {}, L = arr((W._crm || {}).leads), ids = [];
+  [s(m.leadId), s(x && x.jobId), s(x && x.pid)].filter(Boolean).forEach(function(i){ ids.push(i); if (/^LI-/.test(i)) ids.push('LEADIN-' + i.slice(3)); if (/^LEADIN-/.test(i)) ids.push('LI-' + i.slice(7)); });
+  return L.filter(function(z){ return z && !z.deleted && (ids.indexOf(s(z.id)) >= 0 || (!!s(z.inboxId) && ids.indexOf(s(z.inboxId)) >= 0)); })[0] || null;
+}
+/* the CRM lead goes to 🧹 Sales & spam at once (the same fields the Sales & spam sync writes, so "Not spam" puts it back) */
+function archiveLead(l, why, inboxId){
+  var H = W._gcLeadsHub, C = W._gcLeadWatchCore; if (!l || !H || typeof H.patchLead !== 'function' || !C || typeof C.notLeadFields !== 'function') return;
+  var me = ''; try { me = s(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) {}
+  var at = new Date().toISOString();
+  try {
+    Promise.resolve(H.patchLead(s(l.id), function(x){
+      if (x.archived) return;
+      var was = { stage: s(x.stage), pm: s(x.pm), pmEmail: s(x.pmEmail), estimator: s(x.estimator), estimatorEmail: s(x.estimatorEmail), apm: s(x.apm), inboxState: s(x.inboxState) };
+      Object.assign(x, C.notLeadFields(x, 'moved to 🧹 Sales & spam (' + why.slice(0, 200) + ')', { name: 'Sales & spam filter', email: me }, Date.now()), { sgKind: 'sales', spamMove: { at: at, by: 'Sales & spam filter', why: why.slice(0, 300), inboxId: s(inboxId || l.inboxId), was: was } });
+      x.activity = arr(x.activity).concat([{ id: 'APF_' + x.id + '_' + Date.now().toString(36), at: at, by: me || 'Sales & spam filter', type: 'system', text: '🚫 ' + why.slice(0, 200) + '. Archived (not deleted), nothing sent. If it is a real customer: Leads → 🧹 Sales & spam → "Not spam".' }]).slice(-200);
+    })).catch(warn);
+  } catch (e) { warn(e); }
+}
+
+/* ── the card's buttons (drawn by the Approvals tab: b registers the action) ── */
+var OPEN = {}, BUSY = {};
+function btns(r, b, x){
+  if (!r || !x || r.src !== 'queue' || x.status !== 'waiting' || !leadTied(x) || !canAct()) return '';
+  return b('apfspam', { l: BUSY[r.key] === 'spam' ? 'Archiving…' : '🚫 Spam — archive', f: function(){ spam(r, x); } }, 'dn apf-spam')
+    + b('apfblk', { l: OPEN[r.key] ? '⛔ Block sender ▴' : '⛔ Block sender', f: function(){ if (OPEN[r.key]) delete OPEN[r.key]; else OPEN[r.key] = 1; redraw(); } }, 'op apf-blk');
+}
+function box(r, b, x){
+  if (!r || !x || !OPEN[r.key] || !canAct()) return '';
+  var w = senderOf(x), h = '';
+  if (w.email) h += b('apfbe', { l: '⛔ This e-mail: ' + w.email, f: function(){ go({ email: w.email }, r); } }, 'dn');
+  if (w.phone) h += b('apfbp', { l: '⛔ This phone: ' + tidy(w.phone), f: function(){ go({ phone: w.phone }, r); } }, 'dn');
+  if (w.domain) h += b('apfbd', { l: '⛔ Whole domain: @' + w.domain, f: function(){ go({ domain: w.domain }, r); } }, 'dn');
+  h += b('apfbx', { l: 'Cancel', f: function(){ delete OPEN[r.key]; redraw(); } }, 'op');
+  return '<div class="apf-box" data-apf-box="' + esc(r.key) + '"><b>⛔ Block who?</b> <span>Their next e-mails, forms and texts never become a lead or a card and get no reply. Every open lead and card from them is archived now (↩ Undo).'
+    + (!w.domain && w.email ? ' A free e-mail service (gmail, yahoo …) is never blocked as a whole domain.' : '') + '</span><div class="apx-bs">' + h + '</div></div>';
+}
+function spam(r, x){
+  if (BUSY[r.key] || typeof W._gcApprovalAct !== 'function') return;
+  BUSY[r.key] = 'spam'; redraw();
+  var l = crmLeadOf(x);
+  Promise.resolve(W._gcApprovalAct(s(x.id), 'spam', {})).then(function(j){
+    delete BUSY[r.key];
+    if (j && j.ok) {
+      archiveLead(l, '🚫 Sales pitch / spam — archived from ✅ Approvals', j.leadId);
+      toast('🚫 Archived as spam — nothing was sent. To undo: Leads → 🧹 Sales & spam → 🚫 Spam / solicitations → Not spam.');
+      try { if (W._gcApprCount && W._gcApprCount.trim) W._gcApprCount.trim(); } catch (e) {}
+      reload();
+    } else { toast('Not archived: ' + s(j && j.error || 'try again'), true); redraw(); }
+  }, function(){ delete BUSY[r.key]; toast('Not archived — no connection.', true); redraw(); });
+}
+function go(who, r){
+  if (r) delete OPEN[r.key];
+  var label = who.email || (who.phone ? tidy(who.phone) : '@' + who.domain);
+  return api('?act=blocksender', who).then(function(o){
+    if (o && o.ok) {
+      var a = o.archived || {}, n = +a.leads || 0, c = +a.cards || 0;
+      toast('⛔ Blocked ' + label + ' — ' + n + ' lead' + (n === 1 ? '' : 's') + ' archived' + (c ? ', ' + c + ' card' + (c === 1 ? '' : 's') + ' closed' : ''), false, function(){ undo(o.undo, label); });
+      reload();
+    } else toast(s(o && o.error) || 'Not blocked.', true);
+    redraw(); return o;
+  });
+}
+function undo(u, label){
+  api('?act=undoblock', { undo: u }).then(function(o){
+    if (o && o.ok) { var rs = o.restored || {}; toast('↩ Unblocked ' + label + ' — ' + (+rs.leads || 0) + ' lead(s), ' + (+rs.cards || 0) + ' card(s) back.'); reload(); }
+    else toast('Undo did not go through: ' + s(o && o.error), true);
+  });
+}
+
+/* ── the lead window: ⛔ Block sender opens the same choice (the old one-tap block asked in a browser pop-up) ── */
+function leadById(id){ return arr((W._crm || {}).leads).filter(function(l){ return l && s(l.id) === s(id); })[0] || null; }
+D.addEventListener('click', function(ev){
+  var t = ev.target; if (!t || !t.closest) return;
+  var lb = t.closest('[data-gcsb-lead]');
+  if (lb) {
+    ev.preventDefault(); ev.stopPropagation(); if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+    if (!canAct()) return;
+    var id = ''; try { id = W._gcLeadsHub.ui().open; } catch (e) {}
+    var l = leadById(id), wrap = lb.parentNode; if (!l || !wrap) return;
+    var em = low(l.email || (l.contact && l.contact.email)), x = { channel: 'email', to: em, meta: { email: em, phone: l.smsFrom || l.phone || (l.contact && l.contact.phone) } }, w = senderOf(x);
+    var old = wrap.querySelector('.apf-box'); if (old) { old.remove(); return; }
+    var bx = D.createElement('div'); bx.className = 'apf-box';
+    bx.innerHTML = '<b>⛔ Block who?</b> <span>Their next e-mails, forms and texts never become a lead; their open leads are archived now (↩ Undo).</span><div class="apx-bs">'
+      + (w.email ? '<button type="button" class="apx-b dn" data-apf-lb="email">⛔ This e-mail: ' + esc(w.email) + '</button>' : '')
+      + (w.phone ? '<button type="button" class="apx-b dn" data-apf-lb="phone">⛔ This phone: ' + esc(tidy(w.phone)) + '</button>' : '')
+      + (w.domain ? '<button type="button" class="apx-b dn" data-apf-lb="domain">⛔ Whole domain: @' + esc(w.domain) + '</button>' : '')
+      + '<button type="button" class="apx-b op" data-apf-lb="x">Cancel</button></div>';
+    bx.onclick = function(e2){ var k = e2.target && e2.target.getAttribute && e2.target.getAttribute('data-apf-lb'); if (!k) return; bx.remove(); if (k === 'x') return; var q = {}; q[k] = w[k]; go(q, null); };
+    wrap.appendChild(bx);
+    return;
+  }
+}, true);
+
+/* ── ⛔ Blocked senders: in ⚙ Lead settings (admins) and in 🧹 Sales & spam (the office too) ── */
+function blockedSection(parent, before){
+  if (!parent || parent.querySelector(':scope > [data-apf-blocked]')) return;
+  var d = D.createElement('details'); d.setAttribute('data-apf-blocked', '1'); d.setAttribute('data-gc-keep', '1'); d.style.cssText = 'margin:8px 0;padding:8px 10px;border:1px solid #fecaca;border-radius:10px;background:#fff7f7';
+  d.innerHTML = '<summary style="cursor:pointer;font-weight:800;color:#991b1b">⛔ Blocked senders</summary><div data-apf-bl style="margin-top:8px">Loading…</div>';
+  d.addEventListener('toggle', function(){ if (d.open && W._gcSalesBlock && W._gcSalesBlock.render) { try { W._gcSalesBlock.render(d.querySelector('[data-apf-bl]')); } catch (e) { warn(e); } } });
+  parent.insertBefore(d, before || null);
+}
+function wrapSettings(){
+  var LS = W._gcLeadSettings; if (!LS || typeof LS.open !== 'function' || LS.open.__apf) return;
+  var o = LS.open, w = function(){ var r = o.apply(this, arguments); try { var b = D.querySelector('#gcl-settings .gcl-set-body'); if (b && canAct()) blockedSection(b, b.firstChild); } catch (e) { warn(e); } return r; };
+  w.__apf = true; LS.open = w;
+}
+W.addEventListener('click', function(ev){
+  var t = ev.target; if (!t || !t.closest) return;
+  if (t.closest('[data-gcl-settings]')) ST.call(W, wrapSettings, 0);
+  if (t.closest('[data-gcsb="open"]')) ST.call(W, function(){ var b = D.querySelector('#gcsb-ov .bx'); if (b && canAct()) blockedSection(b, null); }, 60);
+}, true);
+wrapSettings();
+
+var css = D.createElement('style'); css.id = 'apf-css';
+css.textContent = '.apf-box{margin-top:8px;padding:8px 10px;border:1px solid #fca5a5;border-radius:10px;background:#fff5f5;font-size:13px;color:#7f1d1d;box-sizing:border-box;max-width:100%;overflow-wrap:anywhere}'
+  + '.apf-box span{color:#57534e}.apf-box .apx-b{min-height:40px}'
+  + '.apx-b.dn.apf-spam{border-color:#dc2626;color:#b91c1c;background:#fff}'
+  + '.apf-toast{display:flex;gap:10px;align-items:center;background:#14532d;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.3)}.apf-toast.bad{background:#7f1d1d}'
+  + '.apf-toast button{background:#fff;color:#14532d;border:none;border-radius:7px;padding:5px 10px;font-weight:800;cursor:pointer}'
+  + '.apx-sbf{display:flex;flex-direction:column;gap:6px;margin-top:6px}.apx-sbf label{display:flex;flex-direction:column;gap:2px;font-size:12px;color:#475569}'
+  + '.apx-sbf input,.apx-sbf textarea{padding:8px;border:1px solid #cbd5e1;border-radius:8px;font:14px Arial,sans-serif;box-sizing:border-box;width:100%}';
+(D.head || D.documentElement).appendChild(css);
+
+/* one global search at a time: opening the search again brings the open one forward instead of a second box on top of it */
+(function(){
+  var US = W._gcUniversalSearch; if (typeof US !== 'function' || US.__apf) return;
+  var w = function(){
+    try { if (W._gcOnePickerClose) W._gcOnePickerClose(); } catch (e) {}
+    var ins = D.querySelectorAll('#_usInput'); if (ins.length) { var ov = ins[ins.length - 1].closest('._gcSheetOv'); if (ov) { try { ins[ins.length - 1].focus(); } catch (e) {} return; } }
+    return US.apply(this, arguments);
+  };
+  w.__apf = true; W._gcUniversalSearch = w;
+})();
+W._gcApprFast = { btns: btns, box: box, sender: senderOf, block: go, free: function(d){ return FREE.test(low(d)); } };
+try { console.log('[GC] ✅ Approvals: 🚫 Spam — archive · ⛔ Block sender (patch APPRFAST2)'); } catch (e) {}
 })();
 </script>
 <script id="gc-patch-x10">
@@ -199021,11 +199337,19 @@ var SG_STRONG = [
   ['revenue / growth company or system', /\b(revenue|growth|client[\s-]+acquisition|customer[\s-]+acquisition|appointment[\s-]+setting|lead[\s-]+gen(eration)?|sales)\s+(growth\s+|operations\s+)?(compan(y|ies)|agenc(y|ies)|firms?|partners?|systems?|engines?|machines?|frameworks?|programs?|acceleration|accelerators?|consultants?|consulting|specialists?|experts?)\b|\brevenue\s+(growth|acceleration|operations|engine|team)\b|\b(outbound|inbound|cold[\s-]+e-?mail|cold[\s-]+calling)\s+(marketing|campaigns?|outreach|lead\s+gen\w*)\b|\bgrowth\s+(framework|system|engine|partner|marketing|hacking)\b/i],
   ['"add $50k in monthly revenue / 6 figures"', /\b(add(ed|ing)?|generat(e|ed|ing)|scal(e|ed|ing)|grow(n|ing)?|hit(ting)?|reach(ed|ing)?|make|making|clos(e|ed|ing))\b[^.!?\n]{0,40}(\$\s?\d[\d,.]*\s*(k|m|mm|million|thousand)?\+?(\s*[-–]\s*\$?\s?\d[\d,.]*\s*(k|m|mm|million|thousand)?)?\s*(\+\s*)?(in\s+|of\s+|per\s+|a\s+)?(new\s+|extra\s+|additional\s+)?(monthly\s+|annual\s+|yearly\s+|recurring\s+)?(revenue|sales|profits?)\b|\b(six|seven|eight|6|7|8)[\s-]figures?\b)/i],
   ['"scale / grow your … business"', /\b(scal(e|ing)|grow(ing)?|expand(ing)?)\s+(your|their)\s+([\w-]+\s+){0,2}(business|company|revenue|sales|pipeline|brand)\b|\b(increase|boost|grow|double|triple|maximi[sz]e)\s+(your|their)\s+(profits?|profit\s+margins?|margins|revenue|bookings|close\s+rates?|sales|average\s+ticket)\b/i],
-  ['"fill your calendar / done for you / pay for results"', /\bfill\s+(up\s+)?(your|their)\s+(calendar|pipeline|schedule|funnel)\b|\bdone[\s-]+for[\s-]+you\b|\bpay\s+(only\s+)?(for|per)\s+(results|performance|booked|appointments?|closed\s+jobs?)\b|\bno\s+retainers?\b|\bperformance[\s-]+(based\s+)?(marketing|pricing|model)\b|\b(booked|qualified)\s+(estimates|appointments|jobs|calls|inspections)\s+(every|each|per|a)\s+(week|month)\b/i]
+  ['"fill your calendar / done for you / pay for results"', /\bfill\s+(up\s+)?(your|their)\s+(calendar|pipeline|schedule|funnel)\b|\bdone[\s-]+for[\s-]+you\b|\bpay\s+(only\s+)?(for|per)\s+(results|performance|booked|appointments?|closed\s+jobs?)\b|\bno\s+retainers?\b|\bperformance[\s-]+(based\s+)?(marketing|pricing|model)\b|\b(booked|qualified)\s+(estimates|appointments|jobs|calls|inspections)\s+(every|each|per|a)\s+(week|month)\b/i],
+  /* patch LEADSPAM (owner 12/11, a website "lead" from Orlando on gmail that reached ✅ Approvals as "First e-mail to a new lead": "I reviewed
+     your website and see some serious potential… generate more traffic… more conversions… share my findings") — the audit pitch's other words */
+  ['pitch: "I see (serious) potential"', /\b(see|saw|noticed|found|spotted)\s+(some\s+|a\s+lot\s+of\s+|real\s+|huge\s+|great\s+|serious\s+|untapped\s+)+potential\b|\b(untapped|missed|huge)\s+(online\s+)?potential\b|\byour\s+(website|site|web\s*site)\s+(has|could|is\s+missing|isn\x27?t|is\s+not|needs?|lacks?)\b/i],
+  ['rank on Google / search', /\b(rank|ranking|show\s+up|appear)\s+(higher\s+|better\s+|first\s+)?(on|in)\s+(the\s+)?(google|search|maps|search\s+results)\b|\b(google|search)\s+(visibility|maps\s+ranking)\b/i],
+  ['app development', /\b(mobile\s+|web\s+|custom\s+)?app(lication)?\s+development\b|\b(develop|build|create|design)\s+(a|an|your)\s+(own\s+)?(custom\s+)?(mobile\s+|ios\s+|android\s+)?app\b|\bapp\s+(developer|development\s+(company|agency|team))s?\b/i],
+  ['funding / loan offer', /\b(get|getting)\s+(you\s+)?funded\b|\bfunding\s+(options?|solutions?|approval|up\s+to)\b|\b(approved|qualify|qualified|eligible)\s+for\s+(a\s+)?(business\s+)?(funding|loan|grant)\b|\b(business|small[\s-]business)\s+grants?\b|\b(low|lower)[\s-]interest\s+(loan|financing)\b/i],
+  ['"N more leads / jobs a month"', /\b(get|getting|bring|send|deliver)\s+(you|contractors|roofers|businesses|companies|clients|owners)\s+(\d+\+?\s+)?(more|new|extra|additional)\s+(leads|jobs|appointments|customers|calls|clients)\b|\b\d+\+?\s+(more|new|extra|additional)\s+(leads|jobs|appointments|customers|calls|clients)\s+(a|per|each|every)\s+(month|week)\b/i],
+  ['"business owner" pitch', /\bas\s+a\s+(busy\s+|fellow\s+|small\s+)?business\s+owner\b|\b(fellow|busy|smart|savvy)\s+business\s+owners?\b|\bbusiness\s+owners?\s+(like\s+you|such\s+as\s+yourself|in\s+your\s+(area|industry))\b/i, 1]
 ];
 var SG_WEAK = [
   ['"can we connect"', /\b(can|could|may)\s+we\s+connect\b|\blet\x27?s\s+connect\b|\bhappy\s+to\s+connect\b/i],
-  ['project far outside TN / MS / AR', /\b(los\s+angeles|san\s+diego|san\s+francisco|new\s+york|chicago|houston|dallas|phoenix|las\s+vegas|seattle|miami|denver|boston|atlanta|california|florida|new\s+jersey|ontario|london|india|pakistan|philippines)\b/i],
+  ['project far outside TN / MS / AR', /\b(los\s+angeles|san\s+diego|san\s+francisco|new\s+york|chicago|houston|dallas|phoenix|las\s+vegas|seattle|miami|denver|boston|atlanta|california|florida|orlando|tampa|jacksonville|austin|san\s+antonio|charlotte|detroit|philadelphia|toronto|dubai|bangladesh|nigeria|ukraine|vietnam|new\s+jersey|ontario|london|india|pakistan|philippines)\b/i],
   ['mentions "your website / business"', /\byour\s+(website|site|online\s+presence|google\s+(listing|profile)|business|company|brand)\b/i],
   ['introduces a company ("I\'m X from Y")', /\b(I'?m|I\s+am|[Tt]his\s+is|[Mm]y\s+name\s+is)\s+[A-Z][a-z]+(\s+[A-Z][a-z]+)?\s*,?\s*(from|with|at|of|here\s+from)\s+[A-Z][\w&.'-]*/],
   ['demo / quick call', /\bdemo\b|\bquick\s+(call|chat|question\s+for\s+the\s+owner)\b|\bowner\s+or\s+manager\b|\bdecision\s+maker\b/i],
@@ -199045,7 +199369,9 @@ var SG_WEAK = [
   ['"prices start at / renew now"', /\bprices?\s+start(ing)?\s+at\b|\bstarting\s+at\s+(just\s+|only\s+)?\$|\brenew\s+(now|today)\b|\bact\s+now\b|\bfraction\s+of\s+the\s+cost\b/i],
   /* patch APPRSMOOTH */
   ['"case studies / see if it\x27s a fit"', /\bcase\s+stud(y|ies)\b|\b(see|find\s+out)\s+if\s+(it\x27?s|it\s+is|we\x27?re|we\s+are|this\s+is|we\x27d\s+be|we\s+would\s+be)\s+a\s+(good\s+)?fit\b|\b(do\s+you\s+have|got)\s+(\d{1,2}|a\s+few|five|ten|fifteen)\s+min(ute)?s\b|\b(are\s+you|you\s+guys)\s+(currently\s+)?(taking\s+on|looking\s+(for|to\s+take\s+on)|open\s+to)\s+(more|new)\s+(projects|jobs|clients|customers|work)\b/i],
-  ['"I can help you get / grow…"', /\b(i|we)\s+(can|could|will|\x27ll)\s+help\s+(you|your\s+(business|company|team))\s+(get|grow|scale|win|land|book|save|increase|stand\s+out)\b|\bhelp\s+(you\s+)?(grow|scale)\s+your\s+(business|company)\b/i]
+  ['"I can help you get / grow…"', /\b(i|we)\s+(can|could|will|\x27ll)\s+help\s+(you|your\s+(business|company|team))\s+(get|grow|scale|win|land|book|save|increase|stand\s+out)\b|\bhelp\s+(you\s+)?(grow|scale)\s+your\s+(business|company)\b/i],
+  /* patch LEADSPAM */
+  ['"share / send you my findings / a free report"', /\b(send|share|show)\s+(you\s+)?(a\s+|my\s+|our\s+|the\s+)?(free\s+)?(findings|report|audit|analysis|proposal|video\s+audit|mock[\s-]?up)\b|\bfree\s+(website\s+|seo\s+|marketing\s+)?(report|audit|analysis|consultation|mock[\s-]?up)\b/i]
 ];
 /* patch SPAM2: a job seeker (not a customer; never a lead) — "are you hiring", "looking for a job", "my résumé" */
 var SG_JOB = /\b(are\s+you|you\s+guys|y\x27?all)\s+(currently\s+|still\s+)?hiring\b|\b(any|have\s+any)\s+(job\s+)?(openings|positions\s+(open|available))\b|\blooking\s+for\s+(a\s+)?(job|employment|full[\s-]time\s+work|part[\s-]time\s+work)\b|\b(my|attached\s+(is\s+)?my)\s+(resume|résumé|cv)\b|\bapply\s+for\s+(a|the|any)\s+(job|position|opening)\b|\bbuscando\s+trabajo\b|\b(need|want)\s+(a\s+)?job\b/i;
@@ -199060,7 +199386,9 @@ var SG_TRUST = /\b(adjuster|adjustor|claim\s*(#|no\.?|number)|policy\s*(#|holder
    injection molds do not count) */
 var SG_ENV = /\basbestos\b|\bACMs?\b|\blead[\s-]*(based\s+)?paint\b|\bLBP\b|\blead\s+(abatement|hazard|remediation|inspection|testing|removal)\b|\bRRP\b|\bmou?ld\b|\bmicrobial\b|\bhaz[\s-]?mat\b|\bhazardous\s+materials?\b|\benvironmental\s+remediation\b|\babatement\b/i;
 var SG_ENV_NOT = /\b(mosquito|pest|weed|noise|tax|nuisance|odou?r|dust|rodent|vector|graffiti)\s+abatement\b|\b(injection|plastic|blow|die|casting|concrete|silicone|rubber)\s+mou?lds?\b|\bmou?lds?\s+(injection|making|maker|press)\b/ig;
-var SG_DOMAIN = /(seo|market|leads?|digital|media|growth|agency|funding|capital|ventures|outreach|automation)[\w-]*\.[a-z]{2,}$/i;
+/* patch LEADSPAM: free / personal mail providers — never a "business domain" (a domain block is never suggested for these) */
+var SG_FREE = /^(gmail|googlemail|yahoo|ymail|rocketmail|hotmail|outlook|live|msn|aol|icloud|me|mac|comcast|att|sbcglobal|bellsouth|verizon|charter|cox|protonmail|proton|gmx|mail|zoho|yandex)\.(com|net|me|co\.uk|de|ru)$/i;
+var SG_DOMAIN = /(seo|market|leads?|digital|media|growth|agency|funding|capital|ventures|outreach|automation|revenue|funnel)[\w-]*\.[a-z]{2,}$/i;
 function sgStr(v){ return v == null ? '' : String(v); }
 /* → '' (not sales) or the reasons, e.g. "AI agent / AI receptionist; SEO (score 9)" */
 /* patch SPAM2: the score itself → { hit, unsure, score, strong, need, why } — unsure: not a pitch by the rules, but close enough that the AI
@@ -199084,6 +199412,8 @@ function sgScore(text, sender){
   var need = SG_NEED.test(t.replace(/grayco\s+construction(\s+services)?/ig, ' '));
   /* patch SPAM2: no property address and no work of their own named (a form with an address field left empty) */
   if (snd.address === '' && !need && score > 0) { why.push('no property address or work named'); score += 1; }
+  /* patch LEADSPAM: a free e-mail (gmail, yahoo …) with no property / work named and already pitch-like: one more point */
+  if (SG_FREE.test(dom) && !need && strong >= 1 && snd.address !== '') { why.push('free e-mail, no project or property named'); score += 1; }
   var hit = need ? (strong >= 1 && score >= 6) : (score >= 4 && (strong >= 1 || score >= 5));
   var unsure = !hit && (need ? (strong >= 1 && score >= 3) : (strong >= 1 || score >= 2));
   return { hit: hit, unsure: unsure, score: score, strong: strong, need: need, why: why.length ? why.join('; ') + ' (score ' + score + ')' : '' };
@@ -199239,7 +199569,7 @@ function paint(){
 function itemHtml(x, done){
   var who = [x.name ? '<b>' + esc(x.name) + '</b>' : '', x.phone ? esc(tidy(x.phone)) : '', x.email ? esc(x.email) : '', x.company ? esc(x.company) : ''].filter(Boolean).join(' · ');
   return '<div class="gcsb-it" data-id="' + esc(x.id) + '"><div>' + esc(VIA[x.via] || x.via) + ' · ' + esc(when(x.at)) + (who ? ' · ' + who : '') + '</div>'
-    + '<div class="gcsb-why">🧹 ' + esc(x.why) + '</div><pre>' + esc(x.text) + '</pre>'
+    + '<div class="gcsb-why">' + (x.kind === 'sales' ? '🚫 Sales pitch / spam — ' : '🧹 ') + esc(x.why) + '</div><pre>' + esc(x.text) + '</pre>'
     + (done ? '<div style="font-size:12px;color:#64748b">' + esc({ lead: '✅ made a lead', blocked: '🚫 blocked', dismissed: 'dismissed' }[x.status] || x.status) + (x.by ? ' by ' + esc(x.by) : '') + (x.doneAt ? ' · ' + esc(when(x.doneAt)) : '') + '</div>'
       : x.status === 'sub' ? subBtns(x)
       : (x.canLead ? '<button type="button" class="gcsb-btn go" data-a="notspam">✅ Not spam → make lead</button>' : '')
@@ -199295,7 +199625,7 @@ function load(ov){
       + 'So far: ' + (+c.sales || 0) + ' caught, ' + (+c.blocked || 0) + ' dropped from blocked senders. Blocked list + the blocked-pitch log: ⚙ Admin settings → 🚫 Blocked.</div>'
       + (arr(o.held).length ? arr(o.held).map(function(x){ return itemHtml(x, false); }).join('') : '<div style="padding:12px;color:#64748b">Nothing waiting. 👍</div>')
       + (arr(o.done).length ? '<details style="margin-top:10px"><summary style="cursor:pointer;color:#475569">Recently handled (' + arr(o.done).length + ')</summary>' + arr(o.done).map(function(x){ return itemHtml(x, true); }).join('') + '</details>' : '')
-      + ((+o.screenedN || 0) ? '<details style="margin-top:10px" data-gcsb-scr="1"><summary style="cursor:pointer;color:#475569">🔒 Screened out: <b>' + (+o.screenedN) + '</b> (sales pitches / job seekers — kept with the reason, nobody was told)</summary>'   /* patch SPAM2 */
+      + ((+o.screenedN || 0) ? '<details style="margin-top:10px" data-gcsb-scr="1"><summary style="cursor:pointer;color:#475569">🚫 Spam / solicitations: <b>' + (+o.screenedN) + '</b> (sales pitches / job seekers — kept with the reason, nobody was told)</summary>'   /* patch SPAM2 */
         + arr(o.screened).map(function(x){ return itemHtml(x, false).replace('>✅ Not spam → make lead<', '>✅ Actually a lead<').replace('data-a="dismiss">Dismiss (keep as spam)', 'data-a="dismiss">Dismiss'); }).join('') + '</details>' : '');
   });
 }
@@ -310946,7 +311276,12 @@ function pickedBy(a, iv){
   if (a && s(a._officeMatchedBy) && a.certain === true) return s(a._officeMatchedBy);
   return '';
 }
-var C = { k: '', v: null };
+var C = { k: '', v: null }, CM = {}, CMN = 0, PF = { p: null, n: -1, f: '' };   /* APPRFAST2: one answer per invoice (keyed), not one for all */
+function pfp(P){   /* the jobs the check reads, as one string — kept while it is the same list */
+  if (PF.p === P && PF.n === P.length) return PF.f;
+  var f = P.length + ':' + P.map(function(p){ return p ? [p.id, p.name, p.address, p.client, p.status, p.autoPO, p.po, p.deleted].join('|') : ''; }).join('~');
+  PF = { p: P, n: P.length, f: f }; return f;
+}
 /* → { state: ok | picked | conflict | unsure | none, label, why, found, noJobAt, cands, block } */
 function state(aOrId){
   var a = typeof aOrId === 'object' && aOrId ? aOrId : rowOf(aOrId);
@@ -310955,6 +311290,7 @@ function state(aOrId){
   var P = projects(), pid = s(a.pid || (iv && iv.pid));
   var key = id + '|' + pid + '|' + s(a.desc) + '|' + s(iv && iv.desc) + '|' + s(iv && iv.address) + '|' + P.length + '|' + JSON.stringify(a.jmPick || (iv && iv._jmPick) || '');
   if (C.k === key && C.p === P) return C.v;
+  var pf = pfp(P), cm = CM[key]; if (cm && cm.f === pf) return cm.v;   /* APPRFAST2: the same jobs (by content) → the same answer */
   var by = pickedBy(a, iv), doc = docFor(a, iv), r = JM.check(doc, pid, P, { byPerson: by || false, deleted: arr(crm().deletedProjects) });
   /* a person who picked this job knowingly (after the warning) decides — never re-flagged */
   if (r.state === 'conflict' && by && a.jmPick && s(a.jmPick.pid) === pid) r = Object.assign({}, r, { state: 'picked', label: '✓ job picked by ' + by, why: 'picked by ' + by + ' (' + r.why + ')' });
@@ -310965,6 +311301,7 @@ function state(aOrId){
   var ij2w = iv && iv._jobGuessWas && typeof iv._jobGuessWas === 'object' ? iv._jobGuessWas : a && a.jobGuessWas && typeof a.jobGuessWas === 'object' ? a.jobGuessWas : null;
   if (!pid && ij2w) { v.was = ij2w; v.label = '❓ Pick the job'; }
   C = { k: key, p: P, v: v };
+  if (++CMN > 500) { CM = {}; CMN = 0; } CM[key] = { f: pf, v: v };   /* APPRFAST2 */
   return v;
 }
 function picker(v){

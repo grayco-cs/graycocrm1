@@ -75,11 +75,19 @@ var SG_STRONG = [
   ['revenue / growth company or system', /\b(revenue|growth|client[\s-]+acquisition|customer[\s-]+acquisition|appointment[\s-]+setting|lead[\s-]+gen(eration)?|sales)\s+(growth\s+|operations\s+)?(compan(y|ies)|agenc(y|ies)|firms?|partners?|systems?|engines?|machines?|frameworks?|programs?|acceleration|accelerators?|consultants?|consulting|specialists?|experts?)\b|\brevenue\s+(growth|acceleration|operations|engine|team)\b|\b(outbound|inbound|cold[\s-]+e-?mail|cold[\s-]+calling)\s+(marketing|campaigns?|outreach|lead\s+gen\w*)\b|\bgrowth\s+(framework|system|engine|partner|marketing|hacking)\b/i],
   ['"add $50k in monthly revenue / 6 figures"', /\b(add(ed|ing)?|generat(e|ed|ing)|scal(e|ed|ing)|grow(n|ing)?|hit(ting)?|reach(ed|ing)?|make|making|clos(e|ed|ing))\b[^.!?\n]{0,40}(\$\s?\d[\d,.]*\s*(k|m|mm|million|thousand)?\+?(\s*[-–]\s*\$?\s?\d[\d,.]*\s*(k|m|mm|million|thousand)?)?\s*(\+\s*)?(in\s+|of\s+|per\s+|a\s+)?(new\s+|extra\s+|additional\s+)?(monthly\s+|annual\s+|yearly\s+|recurring\s+)?(revenue|sales|profits?)\b|\b(six|seven|eight|6|7|8)[\s-]figures?\b)/i],
   ['"scale / grow your … business"', /\b(scal(e|ing)|grow(ing)?|expand(ing)?)\s+(your|their)\s+([\w-]+\s+){0,2}(business|company|revenue|sales|pipeline|brand)\b|\b(increase|boost|grow|double|triple|maximi[sz]e)\s+(your|their)\s+(profits?|profit\s+margins?|margins|revenue|bookings|close\s+rates?|sales|average\s+ticket)\b/i],
-  ['"fill your calendar / done for you / pay for results"', /\bfill\s+(up\s+)?(your|their)\s+(calendar|pipeline|schedule|funnel)\b|\bdone[\s-]+for[\s-]+you\b|\bpay\s+(only\s+)?(for|per)\s+(results|performance|booked|appointments?|closed\s+jobs?)\b|\bno\s+retainers?\b|\bperformance[\s-]+(based\s+)?(marketing|pricing|model)\b|\b(booked|qualified)\s+(estimates|appointments|jobs|calls|inspections)\s+(every|each|per|a)\s+(week|month)\b/i]
+  ['"fill your calendar / done for you / pay for results"', /\bfill\s+(up\s+)?(your|their)\s+(calendar|pipeline|schedule|funnel)\b|\bdone[\s-]+for[\s-]+you\b|\bpay\s+(only\s+)?(for|per)\s+(results|performance|booked|appointments?|closed\s+jobs?)\b|\bno\s+retainers?\b|\bperformance[\s-]+(based\s+)?(marketing|pricing|model)\b|\b(booked|qualified)\s+(estimates|appointments|jobs|calls|inspections)\s+(every|each|per|a)\s+(week|month)\b/i],
+  /* patch LEADSPAM (owner 12/11, a website "lead" from Orlando on gmail that reached ✅ Approvals as "First e-mail to a new lead": "I reviewed
+     your website and see some serious potential… generate more traffic… more conversions… share my findings") — the audit pitch's other words */
+  ['pitch: "I see (serious) potential"', /\b(see|saw|noticed|found|spotted)\s+(some\s+|a\s+lot\s+of\s+|real\s+|huge\s+|great\s+|serious\s+|untapped\s+)+potential\b|\b(untapped|missed|huge)\s+(online\s+)?potential\b|\byour\s+(website|site|web\s*site)\s+(has|could|is\s+missing|isn\x27?t|is\s+not|needs?|lacks?)\b/i],
+  ['rank on Google / search', /\b(rank|ranking|show\s+up|appear)\s+(higher\s+|better\s+|first\s+)?(on|in)\s+(the\s+)?(google|search|maps|search\s+results)\b|\b(google|search)\s+(visibility|maps\s+ranking)\b/i],
+  ['app development', /\b(mobile\s+|web\s+|custom\s+)?app(lication)?\s+development\b|\b(develop|build|create|design)\s+(a|an|your)\s+(own\s+)?(custom\s+)?(mobile\s+|ios\s+|android\s+)?app\b|\bapp\s+(developer|development\s+(company|agency|team))s?\b/i],
+  ['funding / loan offer', /\b(get|getting)\s+(you\s+)?funded\b|\bfunding\s+(options?|solutions?|approval|up\s+to)\b|\b(approved|qualify|qualified|eligible)\s+for\s+(a\s+)?(business\s+)?(funding|loan|grant)\b|\b(business|small[\s-]business)\s+grants?\b|\b(low|lower)[\s-]interest\s+(loan|financing)\b/i],
+  ['"N more leads / jobs a month"', /\b(get|getting|bring|send|deliver)\s+(you|contractors|roofers|businesses|companies|clients|owners)\s+(\d+\+?\s+)?(more|new|extra|additional)\s+(leads|jobs|appointments|customers|calls|clients)\b|\b\d+\+?\s+(more|new|extra|additional)\s+(leads|jobs|appointments|customers|calls|clients)\s+(a|per|each|every)\s+(month|week)\b/i],
+  ['"business owner" pitch', /\bas\s+a\s+(busy\s+|fellow\s+|small\s+)?business\s+owner\b|\b(fellow|busy|smart|savvy)\s+business\s+owners?\b|\bbusiness\s+owners?\s+(like\s+you|such\s+as\s+yourself|in\s+your\s+(area|industry))\b/i, 1]
 ];
 var SG_WEAK = [
   ['"can we connect"', /\b(can|could|may)\s+we\s+connect\b|\blet\x27?s\s+connect\b|\bhappy\s+to\s+connect\b/i],
-  ['project far outside TN / MS / AR', /\b(los\s+angeles|san\s+diego|san\s+francisco|new\s+york|chicago|houston|dallas|phoenix|las\s+vegas|seattle|miami|denver|boston|atlanta|california|florida|new\s+jersey|ontario|london|india|pakistan|philippines)\b/i],
+  ['project far outside TN / MS / AR', /\b(los\s+angeles|san\s+diego|san\s+francisco|new\s+york|chicago|houston|dallas|phoenix|las\s+vegas|seattle|miami|denver|boston|atlanta|california|florida|orlando|tampa|jacksonville|austin|san\s+antonio|charlotte|detroit|philadelphia|toronto|dubai|bangladesh|nigeria|ukraine|vietnam|new\s+jersey|ontario|london|india|pakistan|philippines)\b/i],
   ['mentions "your website / business"', /\byour\s+(website|site|online\s+presence|google\s+(listing|profile)|business|company|brand)\b/i],
   ['introduces a company ("I\'m X from Y")', /\b(I'?m|I\s+am|[Tt]his\s+is|[Mm]y\s+name\s+is)\s+[A-Z][a-z]+(\s+[A-Z][a-z]+)?\s*,?\s*(from|with|at|of|here\s+from)\s+[A-Z][\w&.'-]*/],
   ['demo / quick call', /\bdemo\b|\bquick\s+(call|chat|question\s+for\s+the\s+owner)\b|\bowner\s+or\s+manager\b|\bdecision\s+maker\b/i],
@@ -99,7 +107,9 @@ var SG_WEAK = [
   ['"prices start at / renew now"', /\bprices?\s+start(ing)?\s+at\b|\bstarting\s+at\s+(just\s+|only\s+)?\$|\brenew\s+(now|today)\b|\bact\s+now\b|\bfraction\s+of\s+the\s+cost\b/i],
   /* patch APPRSMOOTH */
   ['"case studies / see if it\x27s a fit"', /\bcase\s+stud(y|ies)\b|\b(see|find\s+out)\s+if\s+(it\x27?s|it\s+is|we\x27?re|we\s+are|this\s+is|we\x27d\s+be|we\s+would\s+be)\s+a\s+(good\s+)?fit\b|\b(do\s+you\s+have|got)\s+(\d{1,2}|a\s+few|five|ten|fifteen)\s+min(ute)?s\b|\b(are\s+you|you\s+guys)\s+(currently\s+)?(taking\s+on|looking\s+(for|to\s+take\s+on)|open\s+to)\s+(more|new)\s+(projects|jobs|clients|customers|work)\b/i],
-  ['"I can help you get / grow…"', /\b(i|we)\s+(can|could|will|\x27ll)\s+help\s+(you|your\s+(business|company|team))\s+(get|grow|scale|win|land|book|save|increase|stand\s+out)\b|\bhelp\s+(you\s+)?(grow|scale)\s+your\s+(business|company)\b/i]
+  ['"I can help you get / grow…"', /\b(i|we)\s+(can|could|will|\x27ll)\s+help\s+(you|your\s+(business|company|team))\s+(get|grow|scale|win|land|book|save|increase|stand\s+out)\b|\bhelp\s+(you\s+)?(grow|scale)\s+your\s+(business|company)\b/i],
+  /* patch LEADSPAM */
+  ['"share / send you my findings / a free report"', /\b(send|share|show)\s+(you\s+)?(a\s+|my\s+|our\s+|the\s+)?(free\s+)?(findings|report|audit|analysis|proposal|video\s+audit|mock[\s-]?up)\b|\bfree\s+(website\s+|seo\s+|marketing\s+)?(report|audit|analysis|consultation|mock[\s-]?up)\b/i]
 ];
 /* patch SPAM2: a job seeker (not a customer; never a lead) — "are you hiring", "looking for a job", "my résumé" */
 var SG_JOB = /\b(are\s+you|you\s+guys|y\x27?all)\s+(currently\s+|still\s+)?hiring\b|\b(any|have\s+any)\s+(job\s+)?(openings|positions\s+(open|available))\b|\blooking\s+for\s+(a\s+)?(job|employment|full[\s-]time\s+work|part[\s-]time\s+work)\b|\b(my|attached\s+(is\s+)?my)\s+(resume|résumé|cv)\b|\bapply\s+for\s+(a|the|any)\s+(job|position|opening)\b|\bbuscando\s+trabajo\b|\b(need|want)\s+(a\s+)?job\b/i;
@@ -114,7 +124,9 @@ var SG_TRUST = /\b(adjuster|adjustor|claim\s*(#|no\.?|number)|policy\s*(#|holder
    injection molds do not count) */
 var SG_ENV = /\basbestos\b|\bACMs?\b|\blead[\s-]*(based\s+)?paint\b|\bLBP\b|\blead\s+(abatement|hazard|remediation|inspection|testing|removal)\b|\bRRP\b|\bmou?ld\b|\bmicrobial\b|\bhaz[\s-]?mat\b|\bhazardous\s+materials?\b|\benvironmental\s+remediation\b|\babatement\b/i;
 var SG_ENV_NOT = /\b(mosquito|pest|weed|noise|tax|nuisance|odou?r|dust|rodent|vector|graffiti)\s+abatement\b|\b(injection|plastic|blow|die|casting|concrete|silicone|rubber)\s+mou?lds?\b|\bmou?lds?\s+(injection|making|maker|press)\b/ig;
-var SG_DOMAIN = /(seo|market|leads?|digital|media|growth|agency|funding|capital|ventures|outreach|automation)[\w-]*\.[a-z]{2,}$/i;
+/* patch LEADSPAM: free / personal mail providers — never a "business domain" (a domain block is never suggested for these) */
+var SG_FREE = /^(gmail|googlemail|yahoo|ymail|rocketmail|hotmail|outlook|live|msn|aol|icloud|me|mac|comcast|att|sbcglobal|bellsouth|verizon|charter|cox|protonmail|proton|gmx|mail|zoho|yandex)\.(com|net|me|co\.uk|de|ru)$/i;
+var SG_DOMAIN = /(seo|market|leads?|digital|media|growth|agency|funding|capital|ventures|outreach|automation|revenue|funnel)[\w-]*\.[a-z]{2,}$/i;
 function sgStr(v){ return v == null ? '' : String(v); }
 /* → '' (not sales) or the reasons, e.g. "AI agent / AI receptionist; SEO (score 9)" */
 /* patch SPAM2: the score itself → { hit, unsure, score, strong, need, why } — unsure: not a pitch by the rules, but close enough that the AI
@@ -138,6 +150,8 @@ function sgScore(text, sender){
   var need = SG_NEED.test(t.replace(/grayco\s+construction(\s+services)?/ig, ' '));
   /* patch SPAM2: no property address and no work of their own named (a form with an address field left empty) */
   if (snd.address === '' && !need && score > 0) { why.push('no property address or work named'); score += 1; }
+  /* patch LEADSPAM: a free e-mail (gmail, yahoo …) with no property / work named and already pitch-like: one more point */
+  if (SG_FREE.test(dom) && !need && strong >= 1 && snd.address !== '') { why.push('free e-mail, no project or property named'); score += 1; }
   var hit = need ? (strong >= 1 && score >= 6) : (score >= 4 && (strong >= 1 || score >= 5));
   var unsure = !hit && (need ? (strong >= 1 && score >= 3) : (strong >= 1 || score >= 2));
   return { hit: hit, unsure: unsure, score: score, strong: strong, need: need, why: why.length ? why.join('; ') + ' (score ' + score + ')' : '' };
@@ -387,7 +401,11 @@ function make(d){
   async function blocked(who, o){
     o = o || {};
     const by = blockedBy(await blockList(), who); if (!by) return '';
-    if (o.log !== false) await record({ decision: 'blocked', via: s(o.via), phone: phone10(who && who.phone), email: low(who && who.email), why: 'blocked ' + by, text: s(o.text) });
+    /* patch APPRFAST: a blocked sender's message is kept quietly in 🧹 Sales & spam → 🚫 Spam / solicitations ("blocked …"), never a lead */
+    let held = null; const ph0 = phone10(who && who.phone), em0 = low(who && who.email);
+    if (s(o.text) && o.log !== false) held = { id: 'SG-' + crypto.createHash('sha256').update(['blocked', s(o.via), ph0, em0, s(o.text).slice(0, 400)].join('|')).digest('hex').slice(0, 16), at: iso(), via: s(o.via) || 'lead', kind: 'sales',
+      why: 'blocked ' + by, phone: ph0, email: em0, name: '', company: '', text: clip(o.text, 3000), page: '', leadId: '', refile: null, status: 'held', hidden: true, blocked: true };
+    if (o.log !== false) await record({ decision: 'blocked', via: s(o.via), phone: ph0, email: em0, why: 'blocked ' + by, text: s(o.text) }, held);
     return 'blocked ' + by;
   }
   /* a sales pitch / a bot / a sub looking for work → kept in the store (never a lead, alert, approval or reply): '' (none) or the reason.
@@ -517,5 +535,6 @@ module.exports = {
   RULES: { SG_STRONG, SG_WEAK, SG_NEED, SG_TRUST, SG_DOMAIN, SG_SUB, SG_BIDINV },
   classify: sgClass, subWhy: sgSubWhy,   /* patch SUBPITCH */
   botWhy: sgBotWhy, BOT_WHY: SG_BOT_WHY,   /* patch SPAMGIB */
-  score: sgScore, jobWhy: sgJobWhy, judge, aiJudge, _aiMemo: AI_MEMO   /* patch SPAM2 (tests set exports._ai to a fake ask()) */
+  score: sgScore, jobWhy: sgJobWhy, judge, aiJudge, _aiMemo: AI_MEMO,
+  FREE: SG_FREE   /* patch LEADSPAM */   /* patch SPAM2 (tests set exports._ai to a fake ask()) */
 };

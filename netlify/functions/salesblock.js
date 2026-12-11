@@ -93,6 +93,8 @@ exports.handler = async function(event){
       if (item) await G().setStatus(item.id, 'blocked', who.email);
       return J(200, { ok: true, block, blocked: { phone, email, domain } }, C);
     }
+    if (act === 'blocksender') { const r = await blockSender(b, who); return J(r.code, r.body, C); }   /* patch APPRFAST */
+    if (act === 'undoblock') { const r = await undoBlock(b, who); return J(r.code, r.body, C); }
     if (act === 'unblock') {
       const block = await G().unblock({ phone: b.phone, email: b.email, domain: b.domain }, who.email);
       return J(200, { ok: true, block }, C);
@@ -108,4 +110,56 @@ exports.handler = async function(event){
     return J(400, { ok: false, error: 'Bad request.' }, C);
   } catch (e) { return J(503, { ok: false, error: 'Busy — try again (' + s(e && e.message) + ').' }, C); }
 };
-exports._t = { makeLead };
+/* ── patch APPRFAST (owner 12/11, a marketing vendor's lead seen again and again: "want to be able to block someone from sending more
+   than 1 or any duplicates") — ⛔ Block sender from a lead / an approval card (Admin / Office, by role): this e-mail, this phone or the
+   whole domain (never a free-mail domain). A phone that is a known customer's or staff's is refused. The block list is the one every
+   intake already asks (website form, leads@, lead sources, texts, calls). Every open lead (Lead Inbox) and waiting card from that sender
+   is archived at once (nothing sent, never deleted); Undo puts back exactly what this block archived. ── */
+function digits(v){ const d = s(v).replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? d.slice(1) : d; }
+async function knownPhone(ph){
+  if (digits(ph).length !== 10) return '';
+  let d = null; try { d = await require('./portal.js')._core.crmData(true); } catch (e) { return ''; }
+  const hit = v => digits(v) === ph;
+  const L = k => { let v = d && d[k]; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = []; } } return arr(v); };
+  if (L('users').some(u => u && [u.phone, u.cell, u.mobile, u.workPhone].some(hit))) return 'staff';
+  if (L('customers').some(c => c && ([c.phone, c.cell, c.mobile, c.altPhone].some(hit) || arr(c.contacts).some(x => x && hit(x.phone))))) return 'customer';
+  if (L('projects').some(p => p && [p.clientPhone, p.customerPhone, p.phone].some(hit))) return 'customer';
+  return '';
+}
+function senderMatch(w, email, phone){
+  const em = low(email), dom = em.indexOf('@') > 0 ? em.slice(em.indexOf('@') + 1) : '', ph = digits(phone);
+  return (!!w.email && em === w.email) || (!!w.phone && ph === w.phone) || (!!w.domain && !!dom && (dom === w.domain || dom.slice(-(w.domain.length + 1)) === '.' + w.domain));
+}
+async function blockSender(b, who){
+  const w = { email: low(b.email), phone: digits(b.phone), domain: low(b.domain).replace(/^@/, '') };
+  if (w.phone && w.phone.length !== 10) return { code: 400, body: { ok: false, error: 'A phone block needs a 10-digit number.' } };
+  if (!w.email && !w.phone && !w.domain) return { code: 400, body: { ok: false, error: 'Pick the e-mail, the phone or the domain to block.' } };
+  if (w.domain && SGL.FREE.test(w.domain)) return { code: 400, body: { ok: false, freeMail: true, error: w.domain + ' is a free e-mail service — block this one e-mail address instead.' } };
+  if (/(^|[@.])grayco-cs\.com$/.test(w.email || w.domain)) return { code: 400, body: { ok: false, error: 'GrayCo addresses cannot be blocked.' } };
+  if (w.phone) { const k = await knownPhone(w.phone); if (k) return { code: 409, body: { ok: false, refused: true, known: k, error: '⚠ Not blocked: that number belongs to a ' + (k === 'staff' ? 'GrayCo staff member' : 'known customer') + '. Block the e-mail instead, or check the lead.' } }; }
+  await G().block({ phone: w.phone, email: w.email, domain: w.domain }, who.email);
+  const token = 'BU' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), at = nowIso(), by = s(who.name) || low(who.email);
+  const why = 'blocked sender (' + [w.email, w.phone, w.domain && '@' + w.domain].filter(Boolean).join(', ') + ') by ' + by;
+  const leads = [], cards = [];
+  try { await L().kvCas(L().KV, v => { const l = arr(v); let n = 0; leads.length = 0;
+    l.forEach(x => { if (!x || x.status === 'dismissed' || x.status === 'converted') return; const c = x.contact || {}; if (!senderMatch(w, c.email || x.email, c.phone || x.phone)) return;
+      leads.push({ id: s(x.id), was: s(x.status) }); x.blockArch = { token, was: s(x.status), at, by }; x.status = 'dismissed'; x.dismissedBy = 'Sales & spam filter'; x.dismissReason = 'sales: ' + why; x.leadExtra = Object.assign({}, x.leadExtra || {}, { sgKind: 'sales' }); x.updatedAt = at; n++; });
+    return n ? l : undefined; }); } catch (e) {}
+  try { const C = require('./portal.js')._core; await C.kvListUpdate(C.AQ_KEY, l => { let n = 0; cards.length = 0;
+    l.forEach(x => { if (!x || x.status !== 'waiting') return; const m = x.meta || {}; if (!senderMatch(w, m.email || (x.channel === 'sms' ? '' : x.to), m.phone || (x.channel === 'sms' ? x.to : ''))) return;
+      cards.push({ id: s(x.id), was: s(x.status) }); x.spam = { by, email: low(who.email), at, was: s(x.status), token, blocked: true }; x.status = 'rejected'; x.rejectedBy = by; x.rejectedEmail = low(who.email); x.rejectedAt = at; x.reason = '⛔ ' + why + ' — archived, nothing sent'; x.noResubmit = true; x.updatedAt = at; n++; });
+    return n ? { list: l, check: () => true, result: n } : null; }); } catch (e) {}
+  try { await G().record({ decision: 'blocked', via: 'crm', phone: w.phone, email: w.email, why: why + ' — ' + leads.length + ' lead(s), ' + cards.length + ' card(s) archived' }); } catch (e) {}
+  return { code: 200, body: { ok: true, blocked: w, archived: { leads: leads.length, cards: cards.length }, undo: { token, who: w, leads: leads.map(x => x.id), cards: cards.map(x => x.id) } } };
+}
+async function undoBlock(b, who){
+  const u = b && b.undo && typeof b.undo === 'object' ? b.undo : null, token = s(u && u.token);
+  if (!/^BU[a-z0-9]{6,}$/.test(token)) return { code: 400, body: { ok: false, error: 'Nothing to undo.' } };
+  const w = u.who || {};
+  await G().unblock({ phone: w.phone, email: w.email, domain: w.domain }, who.email);
+  let nl = 0, nc = 0; const at = nowIso();
+  try { await L().kvCas(L().KV, v => { const l = arr(v); nl = 0; l.forEach(x => { if (!x || !x.blockArch || x.blockArch.token !== token) return; x.status = x.blockArch.was || 'new'; delete x.dismissedBy; delete x.dismissReason; x.leadExtra = Object.assign({}, x.leadExtra || {}, { notSpam: true, sgKind: '' }); x.blockUndone = { at, by: low(who.email) }; delete x.blockArch; x.updatedAt = at; nl++; }); return nl ? l : undefined; }); } catch (e) {}
+  try { const C = require('./portal.js')._core; await C.kvListUpdate(C.AQ_KEY, l => { nc = 0; l.forEach(x => { if (!x || !x.spam || x.spam.token !== token || x.status !== 'rejected') return; x.status = x.spam.was || 'waiting'; x.spamUndone = Object.assign({}, x.spam, { undoneAt: at }); delete x.spam; delete x.noResubmit; delete x.rejectedBy; delete x.rejectedEmail; delete x.rejectedAt; delete x.reason; x.updatedAt = at; nc++; }); return nc ? { list: l, check: () => true, result: nc } : null; }); } catch (e) {}
+  return { code: 200, body: { ok: true, unblocked: w, restored: { leads: nl, cards: nc } } };
+}
+exports._t = { makeLead, blockSender, undoBlock, knownPhone };
