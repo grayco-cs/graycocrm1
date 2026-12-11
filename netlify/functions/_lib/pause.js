@@ -52,6 +52,15 @@ const PASS_TAGS = { staff: 1, emergency: 1, reply: 1, subdoc: 1 };   /* patch SU
    goes; any other push (the customer app) stays skipped. */
 const PUSH_HOSTS = [/(^|\.)push\.apple\.com$/i, /^fcm\.googleapis\.com$/i, /^android\.googleapis\.com$/i, /(^|\.)push\.services\.mozilla\.com$/i, /(^|\.)notify\.windows\.com$/i];
 function safetyTag(){ try { return String(require('./custquiet.js').tag() || ''); } catch (e) { return ''; } }
+/* patch APPTWELCOME (owner 12/10: "once the lead gets made into an appointment from the lead it auto sends text to customer with
+   portal link"): the ONE customer send that passes data-entry mode — the 👋 welcome for a new customer's FIRST appointment set
+   from a lead (_lib/welcome.js marks its own text / e-mail with custquiet meta { apptWelcome } for exactly that item, nothing
+   else). Everything after this guard still applies (🔕 switches, quiet hours, January cards). APPT_WELCOME_OFF=1 → held again. */
+function apptWelcomeOff(){ return /^(1|true|yes|on)$/i.test(s(process.env.APPT_WELCOME_OFF).trim()); }
+function apptWelcomePass(){
+  if (apptWelcomeOff()) return false;
+  try { const c = require('./custquiet.js').ctx(); return !!(c && c.meta && c.meta.apptWelcome); } catch (e) { return false; }
+}
 
 function s(v){ return v == null ? '' : String(v); }
 function envHosts(){
@@ -198,6 +207,7 @@ async function guardedFetch(raw, url, opts){
      a bid invite / sign-up link to a SUB or SUPPLIER (tagged custquiet.run('trade', …) — bid-hub invite / signuplink, subportal invite-send)
      is not a customer send: its e-mail and its text go in data-entry mode. Customer sends stay blocked. */
   if (c && (c.mail || c.twilio) && safetyTag() === 'trade' && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (sub / supplier invite)'); } catch (e) {} c = null; }
+  if (c && (c.mail || c.twilio) && apptWelcomePass() && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (first-appointment welcome, owner 12/10)'); } catch (e) {} c = null; }   /* patch APPTWELCOME */
   if (c && c.push && safetyTag() === 'staff') c = null;   /* AWAY: a staff phone push */
   if (c && c.twilio && PASS_TAGS[safetyTag()] && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (tagged ' + safetyTag() + ')'); } catch (e) {} c = null; }
   if (c && await isPaused()) {
@@ -295,8 +305,8 @@ function install(){
   return module.exports;
 }
 /* for code that holds its own fetch: true when this send must be skipped right now */
-async function shouldSkip(url, opts){ const c = classify(url, opts); if (c && c.twilio && PASS_TAGS[safetyTag()]) return false; if (c && c.mail && (safetyTag() === 'reply' || safetyTag() === 'subdoc')) return false; if (c && (c.mail || c.twilio) && safetyTag() === 'trade') return false; return !!(c && await isPaused()); }
+async function shouldSkip(url, opts){ const c = classify(url, opts); if (c && c.twilio && PASS_TAGS[safetyTag()]) return false; if (c && c.mail && (safetyTag() === 'reply' || safetyTag() === 'subdoc')) return false; if (c && (c.mail || c.twilio) && safetyTag() === 'trade') return false; if (c && (c.mail || c.twilio) && apptWelcomePass()) return false; return !!(c && await isPaused()); }
 
 /* patch PORTALFIX: did pause.js answer this send itself (skipped — NOT sent, nothing queued)? Callers report "held", never "e-mailed". */
 function heldAnswer(r){ try { return !!(r && r.headers && typeof r.headers.get === 'function' && s(r.headers.get('x-gc-paused')) === '1'); } catch (e) { return false; } }
-module.exports = { install, isPaused, heldAnswer, why, reset, classify, staffOnly, shouldSkip, KEY, PASS_TAGS, ENDS_AT, ENDS_LABEL, autoEnded, _clock, _t: { readFlag, addrList, fakeResponse, sendKind, logSend } };
+module.exports = { install, isPaused, heldAnswer, why, reset, classify, staffOnly, shouldSkip, KEY, PASS_TAGS, ENDS_AT, ENDS_LABEL, autoEnded, apptWelcomeOff, apptWelcomePass, _clock, _t: { readFlag, addrList, fakeResponse, sendKind, logSend } };
