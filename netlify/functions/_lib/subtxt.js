@@ -9,8 +9,10 @@
 //     operational texts (they carry no prices and nothing about customers).
 //   State (gc_lead_inbox_kv "gc_sub_confirm"): { rows: { <rowId>|<day>: { subId, sub, pid, job, title, day, start,
 //     phone, eveAt, mornAt, status: 'sent'|'confirmed'|'issue', confirmedAt, issueAt, reply, noReplyAt } } }
+//   patch SCHEDPLUS (owner 12/11): also the sub's own "Text me schedule reminders" (bid portal profile, default OFF, mirrored here as
+//     subs[id].self) — no schedule text unless BOTH the staff switch and the sub's own switch are on; subs: never 6 PM–7 AM.
 //   Texts (Central time; sub-texts-scheduled.js every 15 minutes):
-//     · 6 PM the evening before a sub's FIRST day of a schedule row: "you're scheduled at <address> tomorrow <time>…"
+//     · 5 PM the evening before a sub's FIRST day of a schedule row: "you're scheduled at <address> tomorrow <time>…"
 //     · about an hour before the start time on EVERY scheduled day: "Are you on your way / at the job? Reply Y."
 //     · no reply by the start time → the job's PM (phone push + 🔴 ASAP To-Do + e-mail, office copied), once.
 //   Never: a tentative row, a cancelled row, a job that is not signed / active, an opted-out number (STOP), while
@@ -60,6 +62,7 @@ function settings(v){
     const x = o.subs[id] || {}; if (!/^[A-Za-z0-9_.:-]{1,90}$/.test(id)) return;
     subs[id] = { on: x.on === true, phone: phone10(x.phone).length === 10 ? phone10(x.phone) : '', by: s(x.by).slice(0, 120), at: s(x.at).slice(0, 40) };
     if (x.firstOff === true) subs[id].firstOff = true;   /* patch SUBPHOTOS: an admin turned the first-day portal text off for this sub */
+    if (x.self === true) { subs[id].self = true; subs[id].selfAt = s(x.selfAt).slice(0, 40); } else if (x.selfAt) subs[id].selfAt = s(x.selfAt).slice(0, 40);   /* patch SCHEDPLUS: the sub's own "Text me schedule reminders" (bid portal), default off */
   });
   return { subs };
 }
@@ -80,9 +83,9 @@ function sameSub(name, sub){
   return [sub.company, sub.name, sub.contact].map(low).filter(Boolean).some(x => x === n || (x.length > 4 && (n.indexOf(x) >= 0 || x.indexOf(n) >= 0)));
 }
 function subOfRow(x, subs){
-  const id = s(x.subId);
+  const id = s(x.subId || x.schedSubId);   /* patch SCHEDPLUS: a sub picked in the job schedule editor (schedSubId / schedSubName) — texted only when both switches are on */
   if (id) { const hit = subs.find(sb => s(sb.id) === id); if (hit) return hit; }
-  const nm = s(x.vendor || x.sub || x.subName || x.assignee);
+  const nm = s(x.vendor || x.sub || x.subName || x.schedSubName || x.assignee);
   return nm ? subs.find(sb => sameSub(nm, sb)) || null : null;
 }
 function subPhone(sub, set){ const c = set.subs[s(sub && sub.id)] || {}; const p = phone10(c.phone || (sub && (sub.cell || sub.mobile || sub.phone || (sub.contact && sub.contact.phone)))); return p.length === 10 ? p : ''; }
@@ -97,7 +100,7 @@ function jobSigned(p){
   if (p.contractSigned === false && !(p.signOverride || p.contractOverride)) return false;
   return true;
 }
-function rowLive(x){ return x && !x.deleted && x.tentative !== true && !/tentative|cancel|done|complete/i.test(s(x.status)); }
+function rowLive(x){ return x && !x.deleted && x.archived !== true && x.draft !== true && x.tentative !== true && x.scope !== 'tentative' && !/tentative|cancel|done|complete/i.test(s(x.status)); }   /* patch SCHEDPLUS: + archived, template suggestions, 📋 Tentative scope */
 
 /* what is due now: [{ kind: 'evening'|'morning'|'noreply', key, rec, text? }] — pure, so the tests can drive it */
 function due(data, set, st, nowMs){
@@ -108,13 +111,13 @@ function due(data, set, st, nowMs){
   arr(data.schedule).filter(rowLive).forEach(x => {
     const pid = pidOf(x), p = jobs[pid]; if (!p || dead[pid] || !jobSigned(p)) return;
     const sub = subOfRow(x, subs); if (!sub) return;
-    const cfg = set.subs[s(sub.id)]; if (!cfg || !cfg.on) return;
+    const cfg = set.subs[s(sub.id)]; if (!cfg || !cfg.on || cfg.self !== true) return;   /* patch SCHEDPLUS: the staff switch AND the sub's own switch (bid portal, default off) */
     const phone = subPhone(sub, set); if (!phone) return;
     const first = ymd(x.date), last = ymd(x.endDateSch || x.endDate || x.date) || first; if (!first) return;
     const start = parseTime(x.time); const startMin = start == null ? parseTime(DEFAULT_START) : start;
     const base = { subId: s(sub.id), sub: s(sub.company || sub.name), pid, job: s(p.name), address: s(p.address || p.jobAddress).split(',')[0], title: clip(s(x.title || x.type || 'work'), 80), phone, start: startMin, pm: s(p.pm || p.projectManager) };
-    /* evening before the FIRST day (6 PM hour) */
-    if (first === tomorrow && c.min >= 18 * 60 && c.min < 19 * 60) {
+    /* evening before the FIRST day — the 5 PM hour (patch SCHEDPLUS: never 6 PM–7 AM for subs) */
+    if (first === tomorrow && c.min >= 17 * 60 && c.min < 18 * 60) {
       const key = rowKey(x) + '|' + first, rec = st.rows[key] || {};
       if (!rec.eveAt) out.push({ kind: 'evening', key, rec: Object.assign({}, base, { day: first }),
         text: 'GrayCo: you\'re scheduled at ' + (base.address || base.job) + ' tomorrow ' + hhmm(startMin) + ' for ' + base.title + '. Reply Y to confirm, or text us if anything changes. Reply STOP to opt out.' });   /* patch LEGAL3: STOP wording on every schedule text */
@@ -134,7 +137,8 @@ function due(data, set, st, nowMs){
 }
 /* patch CUSTQUIET: the customer / sub clock (7 PM–7 AM Central, _lib/custquiet.js). An evening text waits (it is only due
    6–7 PM anyway); the morning check is handed to the send, which queues it for 7:00 AM when it is due before 7 */
-function quietOk(kind, nowMs){ return kind === 'morning' || !require('./custquiet.js').quiet(nowMs); }
+function subQuiet(nowMs){ const m = central(nowMs).min; return m >= 18 * 60 || m < 7 * 60; }   /* patch SCHEDPLUS: subs — no texts 6 PM–7 AM Central */
+function quietOk(kind, nowMs){ return kind === 'morning' || (!subQuiet(nowMs) && !require('./custquiet.js').quiet(nowMs)); }
 function isYes(t){ return YES.test(s(t)); }
 /* the open confirmation this number is answering (a text sent in the last 36 hours), newest first */
 function openFor(st, ph, nowMs){
@@ -144,4 +148,4 @@ function openFor(st, ph, nowMs){
 }
 
 module.exports = { SETTINGS_KEY, STATE_KEY, DEFAULT_START, YES, s, low, arr, clip, phone10, tidy, ymd, esc, central, parseTime, hhmm, dayWord, settings, loadState, prune,
-  sameSub, subOfRow, subPhone, rowKey, jobSigned, rowLive, due, quietOk, isYes, openFor };
+  sameSub, subOfRow, subPhone, rowKey, jobSigned, rowLive, due, quietOk, subQuiet, isYes, openFor };

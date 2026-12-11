@@ -104,7 +104,7 @@ console.log('— the Central clock (one helper for every function) —');
   ok(new Date(CQ.nextRelease(Date.parse('2027-03-14T04:00:00Z'))).toISOString() === '2027-03-14T12:00:00.000Z', 'DST start: 10 PM Sat Mar 13 (CST) → 7:00 AM Sun Mar 14 CDT = 12:00 UTC');
   ok(t('2027-03-14T11:30:00Z') && !t('2027-03-14T12:00:00Z'), 'DST start: 6:30 AM CDT quiet, 7:00 AM CDT not');
   ok(RT.quiet(Date.parse('2026-10-30T00:30:00Z')) && !RT.quiet(Date.parse('2026-10-29T23:30:00Z')), 'smsroute automatic-text quiet hours now start at 7 PM (was 8 PM)');
-  ok(!SUBTXT.quietOk('evening', Date.parse('2026-10-30T00:10:00Z')) && SUBTXT.quietOk('evening', Date.parse('2026-10-29T23:10:00Z')), 'sub evening text: 6:10 PM goes, 7:10 PM waits');
+  ok(!SUBTXT.quietOk('evening', Date.parse('2026-10-30T00:10:00Z')) && !SUBTXT.quietOk('evening', Date.parse('2026-10-29T23:10:00Z')) && SUBTXT.quietOk('evening', Date.parse('2026-10-29T22:10:00Z')), 'sub evening text: 5:10 PM goes, 6:10 PM and 7:10 PM wait (patch SCHEDPLUS: subs never 6 PM–7 AM)');
   ok(CQ.heldNow('2026-10-30T02:00:00Z', Date.parse('2026-10-30T03:00:00Z')) && !CQ.heldNow('2026-10-29T23:00:00Z', Date.parse('2026-10-30T03:00:00Z')) && !CQ.heldNow('2026-10-30T02:00:00Z', Date.parse('2026-10-30T12:00:00Z')),
     'a portal post made at 9 PM is hidden until 7 AM; one made at 6 PM stays shown; at 7 AM the 9 PM post shows');
 }
