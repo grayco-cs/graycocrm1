@@ -49,6 +49,9 @@ function clean(rows){
     if (num(r.net) > 0) o.net = Math.min(365, Math.round(num(r.net)));   /* due N days after the milestone (commercial's final 10%: Net 30 after completion) */
     if (r.dep === true && type === 'pct' && when === 'signing') o.dep = true;   /* a % deposit ("10% deposit at signing") */
     if (type === 'rest') { o.v = 0; delete o.credit; }   /* patch ESTPAYFIX: its amount is the contract total less every other payment */
+    if (r.site === true) o.site = true;   /* patch ESTPAYFIX: commercial's first payment — on the first day on site */
+    if (num(r.inv) > 0) o.inv = Math.min(120, Math.round(num(r.inv)));   /* due N days from its milestone invoice (a home's payment #2: 15) */
+    if (r.walk === 'mid' || r.walk === 'final') o.walk = r.walk;   /* asked for at the (mid-job / final) walkthrough */
     if (r.lab === true) o.lab = true;   /* the name is the payment's label ("Deposit", "Balance", "Deductible …") */
     if (r.ded === true && type === 'amt') o.ded = true; if (o.ded && r.need === true) o.need = true;   /* the deductible; need: none on file — never guessed */
     return o;
@@ -72,25 +75,26 @@ function calc(rows, total){
   var ok = !!out.length;
   if (!out.length) why = 'Add at least one payment.';
   var exact = T * pctSum / 100 + fixed;   /* the check is on the exact shares (the rounded cents go to the last row) */
-  if (rests) { if (rests > 1) { ok = false; why = 'Only one payment can be "the rest" of the contract.'; } else if (T > 0 && exact > T + 0.01) { ok = false; why = 'The payments before the balance add up to ' + money(exact) + ' — more than the contract total ' + money(T) + '.'; } else if (!(T > 0) && pctSum > 100.005) { ok = false; why = 'The % payments add up to ' + pctTxt(pctSum) + ' — more than 100%.'; } }   /* patch ESTPAYFIX: a fixed amount + the rest is complete */
-  else if (T > 0) { if (Math.abs(exact - T) > 0.01) ok = false; }
-  else if (fixed > 0 || Math.abs(pctSum - 100) > 0.005) ok = false;
-  if (!ok && !why) {
-    if (T > 0) { sumAll = r2(exact); var sp = r2(sumAll / T * 100); why = 'The payments add up to ' + money(sumAll) + ' (' + pctTxt(sp) + ') — they must add up to 100% of ' + money(T) + (sumAll < T ? ' (' + money(T - sumAll) + ' short).' : ' (' + money(sumAll - T) + ' over).'); }
-    else why = fixed > 0 ? 'Enter the prices first — a $ payment needs the contract total to check it adds up.' : 'The % payments add up to ' + pctTxt(pctSum) + ' — they must add up to 100%.';
-  }
+  if (rests) { if (rests > 1) { ok = false; why = 'Only one payment can be "the rest" of the contract.'; } else if (T > 0 && exact > T + 0.01) { ok = false; why = 'Payments come to ' + money(r2(exact)) + ' before the balance — ' + money(r2(exact - T)) + ' over.'; } }   /* patch ESTPAYFIX: a fixed amount + the rest is complete */
+  else if (T > 0) { if (Math.abs(exact - T) > 0.01) ok = false; }   /* patch ESTPAYFIX (owner 12/10): the check is in dollars — % rows + $ rows + the rest come to the contract total; no "100%" rule, nothing to check before there is a price */
+  if (!ok && !why && T > 0) { sumAll = r2(exact); why = 'Payments come to ' + money(sumAll) + ' — ' + (sumAll < T ? money(r2(T - sumAll)) + ' short' : money(r2(sumAll - T)) + ' over') + '.'; }
   out.forEach(function(r){ if (T > 0 && r.amount < -0.004 && ok) { ok = false; why = 'The deposit is more than the payment it is credited against (' + (r.name || r.id) + ').'; } });
   out.forEach(function(r){ if (r.when === 'mark' && !r.name && ok) { ok = false; why = 'Name each milestone (e.g. "drywall hung").'; } });
   if (ok && T > 0 && !rests) {   /* the last non-credit row takes the cents (a "rest" row already does) */
     var last = null; out.forEach(function(r){ if (!r.credit) last = r; });
     var others = r2(out.reduce(function(a, r){ return a + (r === last ? 0 : r.amount); }, 0)); if (last) last.amount = r2(T - others);
   }
-  return { ok: ok, why: ok ? '' : why, rows: out, total: T, pctSum: pctSum, fixed: fixed, sum: sumAll, rests: rests };
+  return { ok: ok, why: ok ? '' : why, rows: out, total: T, pctSum: pctSum, fixed: fixed, sum: sumAll, rests: rests, diff: T > 0 ? r2(T - exact) : 0 };
 }
 function words(name, prep){ var n = s(name); if (!n) return ''; if (/^(at|when|on|upon|after|before|once|by)\b/i.test(n)) return n; return prep + ' ' + n; }
 function prepOf(r){ return r.when === 'mark' && !/^the\b|complet|%|mark\b|stage\b|phase\b/i.test(s(r.name)) ? 'when' : 'at'; }
 /* "Deposit at signing: $100" · "50% when drywall hung: $4,900 ($5,000 less the $100 deposit)" · "50% at final completion: $5,000" */
-function rowText(r, withAmt){
+function rowText(r, withAmt){   /* patch ESTPAYFIX: + "due within 15 days — we ask for it at the walkthrough" */
+  var t0 = rowText0(r, withAmt); return r.inv > 0 ? t0 + ' (due within ' + r.inv + ' days' + (r.walk ? ' — we ask for it at the ' + (r.walk === 'mid' ? 'mid-job' : 'final') + ' walkthrough' : '') + ')' : t0;
+}
+function rowText0(r, withAmt){
+  if (r.walk === 'final' && r.when === 'final' && !(r.inv > 0)) { var hb = (r.type === 'pct' ? pctTxt(r.v) + ' ' : '') + (s(r.name) || 'Balance') + ' due at the final walkthrough'; return withAmt && r.amount != null ? hb + ': ' + money(r.amount) : hb + (r.type === 'amt' ? ': ' + money(r.v) : ''); }   /* owner 12/10: a home under $10,000 */
+  if (r.site) { var hs = (r.type === 'amt' ? money(r.v) : pctTxt(r.v)) + ' on the first day on site (start / mobilization)'; return withAmt && r.amount != null ? hs + ': ' + money(r.amount) : hs; }
   if (r.lab || r.type === 'rest') {   /* patch ESTPAYFIX: "Deposit at signing: $100" · "Balance due at completion: $9,900" · "Insurance payment(s) due as the insurance company pays …" */
     var L = s(r.name) || (r.type === 'rest' ? 'Balance' : r.ded ? 'Deductible' : 'Payment'); if (r.need) L = 'Deductible (enter amount)';
     var w = r.when === 'signing' ? ' at signing' : r.when === 'ins' ? ' due as the insurance company pays (each check as it is received: the first / ACV check, then depreciation and supplements)' : r.net > 0 ? ' due Net ' + r.net + ' after completion' : r.when === 'punch' ? ' due at completion (and the punch list)' : r.when === 'final' ? ' due at completion' : ' due ' + words('the milestone', 'at');

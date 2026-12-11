@@ -2,7 +2,8 @@
 // PM's job page, with real finger taps (iPhone emulation: isMobile + hasTouch, 390 px, deviceScaleFactor 2). Offline harness, made-up
 // people / jobs / money; nothing is sent.
 //   A. node: tools/patch_ESTPAYFIX.py says "already patched" on a rerun; no pop-ups / navy / model names in what it adds
-//   B. a PM on an iPhone, a commercial job (10 / 40 / 40 / 10, the last "due Net 30 after it"):
+//   B. a PM on an iPhone, a home at $10,000 (10 / 40 / 50; commercial jobs have no completion switch now):
+//      · the add-up line in dollars (no 100% rule), the one-tap fixes, Save always works, Send waits while it does not add up
 //      · "Final payment due on completion": one tap on the row turns it on (the switch shows it), the last payment is due on completion
 //        (the Net 30 note goes, the amounts stay), a tap turns it off (Net 30 back), on again
 //      · the "when" dropdowns: the words fit (scrollWidth <= clientWidth and the chosen words' width fits the box)
@@ -17,6 +18,9 @@
 //      default; a commercial job keeps its template default; insurance: $100 / the insurance payment(s) / the deductible less the $100
 //      (25,000 with $1,000 → 100 / 24,000 / 900), no deductible on file → flagged, never guessed; the preview, the draws ($100 deposit
 //      invoice) and estimates saved before keep their schedules
+//      · commercial at $8,000 and $50,000 (first day on site 10 / 40 / 40 / 10 Net 30), the customer's terms Net 15, none on file →
+//        Net 30 + a picker saved to the customer; a home's balance at the final walkthrough, the 40% draw due within 15 days;
+//        the 🏁 Final walkthrough's reminder for the PM
 //   C. the job page on an iPhone: Project Manager (a roofing PM), Assistant Project Manager and a "Roofing PM" role get the simple PM
 //      page (8 buttons, the rest under ➕ More); the Admin keeps the full grid; screenshots of the same commercial job, Admin and PM
 // Screenshots → $GC_SHOTS (default the estpayfix scratch dir)
@@ -49,15 +53,18 @@ function world(pmRole, title){
   H.cset('projects', [{ id: 'P1', po: 'PO-1', autoPO: 'PO-1', name: 'Demo attic repair', client: 'Demo Builders LLC', address: '1 Demo Pkwy, Memphis TN', type: 'Commercial TI', isCommercial: true, pm: 'Demo PM', status: 'bidding', updatedAt: now, createdAt: now },
     { id: 'P2', po: 'PO-2', autoPO: 'PO-2', name: 'Demo Retail TI', client: 'Demo Builders LLC', address: '2 Demo Pkwy, Memphis TN', type: 'Commercial TI', isCommercial: true, pm: 'Demo PM', status: 'Active', contract: 50000, updatedAt: now, createdAt: now },
     { id: 'R1', po: 'PO-R1', autoPO: 'PO-R1', name: 'Demo Homeowner — Kitchen', client: 'Demo Homeowner', address: '10 Demo St, Memphis TN', type: 'Residential Reno', pm: 'Demo PM', status: 'bidding', updatedAt: now, createdAt: now },
+    { id: 'P3', po: 'PO-3', autoPO: 'PO-3', name: 'Demo Office TI', client: 'Demo GC Two', address: '3 Demo Pkwy, Memphis TN', type: 'Commercial TI', isCommercial: true, pm: 'Demo PM', status: 'bidding', updatedAt: now, createdAt: now },
+    { id: 'P4', po: 'PO-4', autoPO: 'PO-4', name: 'Demo Warehouse TI', client: 'Demo GC Two', address: '4 Demo Pkwy, Memphis TN', type: 'Commercial TI', isCommercial: true, pm: 'Demo PM', status: 'bidding', updatedAt: now, createdAt: now },
     { id: 'I1', po: 'PO-I1', autoPO: 'PO-I1', name: 'Demo Claim — Roof', client: 'Demo Insured A', address: '11 Demo St, Memphis TN', type: 'Insurance Claim', claimNumber: 'CLM-DEMO-1', insCarrier: 'Demo Mutual', deductible: 1000, pm: 'Demo PM', status: 'bidding', updatedAt: now, createdAt: now },
     { id: 'I2', po: 'PO-I2', autoPO: 'PO-I2', name: 'Demo Claim — Water', client: 'Demo Insured B', address: '12 Demo St, Memphis TN', type: 'Insurance Claim', claimNumber: 'CLM-DEMO-2', insCarrier: 'Demo Mutual', pm: 'Demo PM', status: 'bidding', updatedAt: now, createdAt: now },
     { id: 'J1', po: 'PO-J1', autoPO: 'PO-J1', name: 'Demo Homeowner — Deck', client: 'Demo Homeowner', address: '13 Demo St, Memphis TN', type: 'Residential Reno', pm: 'Demo PM', status: 'In Progress', pct: 5, contract: 9999, contractSignedAt: now, drawMode: 'plan',
-      drawPlan: { key: 'dep5050', v: 2, rows: [{ id: 'd1', name: 'Deposit', when: 'signing', type: 'amt', v: 100, lab: true }, { id: 'd2', name: 'Balance', when: 'final', type: 'rest', v: 0, lab: true }], total: 9999, from: 'EVJ', at: now } }]);
+      drawPlan: { key: 'dep5050', v: 2, rows: [{ id: 'd1', name: 'Deposit', when: 'signing', type: 'amt', v: 100, lab: true }, { id: 'd2', name: 'Balance', when: 'final', type: 'rest', v: 0, lab: true, walk: 'final' }], total: 9999, from: 'EVJ', at: now } }]);
   const OLD = [{ id: 'd1', name: 'signing', when: 'signing', type: 'amt', v: 100, credit: true }, { id: 'd2', name: 'the agreed halfway mark', when: 'mark', atPct: 50, type: 'pct', v: 50 }, { id: 'd3', name: 'final completion', when: 'final', type: 'pct', v: 50 }];
   const L = [{ cat: 'Kitchen', desc: 'Cabinets', qty: 1, unit: 'LS', unitPrice: 12000, cost: 12000, charge: 12000, type: 'sub' }];
   H.cset('estimates', [{ id: 'EVOLD1', pid: 'R1', name: 'Kitchen (saved 12/9)', client: 'Demo Homeowner', status: 'Draft', lines: L, totalCharge: 12000, firstSavedAt: '2026-12-09T15:00:00Z', savedAt: '2026-12-09T15:00:00Z', drawPlan: { key: 'dep5050', _fe: false, by: 'default', rows: OLD } },
     { id: 'EVOLD2', pid: 'R1', name: 'Kitchen (saved, no schedule rows)', client: 'Demo Homeowner', status: 'Draft', lines: L, totalCharge: 12000, firstSavedAt: '2026-12-01T15:00:00Z', savedAt: '2026-12-01T15:00:00Z' }]);
-  for (const k of ['projectDocs', 'leads', 'cos', 'invs', 'customers', 'schedule', 'subs', 'changeOrders', 'invoices']) H.cset(k, []);
+  for (const k of ['projectDocs', 'leads', 'cos', 'invs', 'schedule', 'subs', 'changeOrders', 'invoices']) H.cset(k, []);
+  H.cset('customers', [{ id: 'CU1', name: 'Demo Builders LLC', type: 'GC', gcInfo: { payTerms: 'Net 15' }, updatedAt: now }, { id: 'CU2', name: 'Demo GC Two', type: 'GC', gcInfo: {}, updatedAt: now }]);
 }
 H.onFn('automations', () => ({ ok: true, settings: true, row: { progress_autodraw: true }, log: [], admin: true, held: {} }));
 const IPHONE = () => { try { Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' }); Object.defineProperty(navigator, 'platform', { get: () => 'iPhone' }); Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 5 }); } catch (e) {} };
@@ -76,7 +83,7 @@ try {
   const pg = M.page();
   const tap = async (sel, ms) => { const l = pg.locator(sel).first(); await l.scrollIntoViewIfNeeded(); await sleep(150); await l.tap(); await sleep(ms || 600); };
   const openFromJob = async () => {
-    await M.ev(() => { document.querySelectorAll('#gc-qe,#gc-qe-pv,#_gcJobDash').forEach(o => o.remove()); window._gcJobDashboard('P1'); });
+    await M.ev(() => { document.querySelectorAll('#gc-qe,#gc-qe-pv,#_gcJobDash').forEach(o => o.remove()); window._gcJobDashboard('R1'); });
     await H.waitFor(M, () => { const b = document.querySelector('#_gcJobDash [data-fs-j="est"]'); return b && b.offsetParent; }, null, 15000);
     await tap('#_gcJobDash [data-fs-j="est"]', 300);
     await H.waitFor(M, () => !!document.querySelector('#gc-qe [data-qe-sched] .gcps'), null, 20000);
@@ -93,39 +100,35 @@ try {
       notes: [...o.querySelectorAll('.gcps .psr .gm')].map(x => x.textContent), amts: [...o.querySelectorAll('[data-ps-amt]')].map(x => x.textContent), tx: (o.querySelector('[data-ps-text]') || {}).textContent,
       sum: (o.querySelector('[data-ps-sum]') || {}).textContent, msg: (o.querySelector('[data-qe-msg]') || {}).textContent, chip: (o.querySelector('[data-qe-st="q-roof"]') || {}).textContent }; });
   const s0 = await S();
-  ok(s0.rows === 4 && !s0.on && s0.notes.join() === 'due Net 30 after it' && /10% due Net 30 after completion: \$1,000/.test(s0.tx), 'start: commercial 10 / 40 / 40 / 10, the last "due Net 30 after it", the switch off', s0);
+  ok(s0.rows === 3 && s0.on && /^On/.test(s0.words) && /50% at completion: \$5,000/.test(s0.tx), 'start (a home, $10,000): 10 / 40 / 50 and "Final payment due on completion" on', s0);
   const row = await M.ev(() => { const r = document.querySelector('#gc-qe [data-qe-ck="final"]').getBoundingClientRect(); return { w: r.width, h: r.height }; });
   ok(row.h >= 48 && row.w >= 300, 'the switch row is a big target (the whole row, ≥ 48 px tall)', row);
-
   await tap('#gc-qe [data-qe-ck="final"] .ckw');   /* a finger on the words of the row */
   const s1 = await S();
-  ok(s1.on && s1.aria === 'true' && s1.final === 'completion' && /^On/.test(s1.words), 'one tap: on (switch, aria-checked, the words say On)', s1);
-  ok(!s1.notes.length && /10% at completion: \$1,000/.test(s1.tx) && !/Net 30/.test(s1.tx) && s1.amts.join() === s0.amts.join(), 'on: the last payment is due on completion — the Net 30 note gone, the amounts unchanged', s1);
-  await M.ev(() => document.querySelector('#gc-qe [data-qe-ck="final"]').scrollIntoView({ block: 'start' })); await sleep(300);
-  await pg.screenshot({ path: path.join(SHOTS, 'estpayfix_toggle_on_iphone.png') });
+  ok(!s1.on && s1.aria === 'false' && s1.final === '' && s1.words === 'Off' && s1.amts.join() === s0.amts.join(), 'one tap on the row: off (the switch, aria-checked, the words say Off; the amounts unchanged)', s1);
   await tap('#gc-qe [data-qe-f="final"]');   /* a finger on the switch itself */
   const s2 = await S();
-  ok(!s2.on && s2.final === '' && s2.notes.join() === 'due Net 30 after it' && /Net 30 after completion/.test(s2.tx), 'a tap on the switch: off — Net 30 back', s2);
-  await tap('#gc-qe [data-qe-f="final"]');
-  ok((await S()).on, 'and on again');
+  ok(s2.on && s2.aria === 'true' && s2.final === 'completion' && /^On/.test(s2.words), 'a tap on the switch: on again (saved choice: completion)', s2);
+  await M.ev(() => document.querySelector('#gc-qe [data-qe-ck="final"]').scrollIntoView({ block: 'start' })); await sleep(300);
+  await pg.screenshot({ path: path.join(SHOTS, 'estpayfix_toggle_on_iphone.png') });
 
   const fit = await M.ev(() => [...document.querySelectorAll('#gc-qe select[data-ps-f="when"]')].map(sel => {
     const cs = getComputedStyle(sel), c = document.createElement('canvas').getContext('2d'); c.font = cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
     const w = c.measureText(sel.options[sel.selectedIndex].text).width, room = sel.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 18;
     return { t: sel.options[sel.selectedIndex].text, sw: sel.scrollWidth, cw: sel.clientWidth, w: Math.round(w), room: Math.round(room) };
   }));
-  ok(fit.length === 4 && fit.every(x => x.sw <= x.cw && x.w <= x.room), 'the "when" dropdowns are not cut off (scrollWidth ≤ clientWidth, the words fit beside the arrow)', fit);
+  ok(fit.length === 3 && fit.every(x => x.sw <= x.cw && x.w <= x.room), 'the "when" dropdowns are not cut off (scrollWidth ≤ clientWidth, the words fit beside the arrow)', fit);
   const longest = await M.ev(() => { const sel = document.querySelector('#gc-qe select[data-ps-f="when"]'), cs = getComputedStyle(sel), c = document.createElement('canvas').getContext('2d'); c.font = cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily; return { w: Math.max(...[...sel.options].map(o => c.measureText(o.text).width)), room: sel.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 18 }; });
   ok(longest.w <= longest.room, '"Milestone (staff mark it)" — the longest choice — fits too', longest);
 
   await tap('#gc-qe [data-ps-a="add"]');
-  ok((await S()).rows === 5, '＋ Add payment (a tap): a row added');
+  ok((await S()).rows === 4, '＋ Add payment (a tap): a row added');
   for (let i = 0; i < 6 && (await S()).rows > 0; i++) await tap('#gc-qe [data-ps-a="del"]');
   const s3 = await S();
   ok(s3.rows === 0, '✕ (taps): down to no payments', s3);
   await tap('#gc-qe [data-ps-a="add"]');
   const s4 = await S();
-  ok(s4.rows === 1 && /0%/.test(s4.sum), '＋ Add on an empty schedule: one row (the warning says 0%)', s4);
+  ok(s4.rows === 1 && /^Payments come to \$0 — \$10,000 short\.$/.test(s4.sum), '＋ Add on an empty schedule: one row (the line says "Payments come to $0 — $10,000 short.")', s4);
 
   await tap('#gc-qe [data-qe="pv"]');
   const pv0 = await M.ev(() => { const m = document.querySelector('#gc-qe [data-qe-msg]'), b = document.querySelector('#gc-qe [data-qe="pv"]'); const r1 = m.getBoundingClientRect(), r2 = b.getBoundingClientRect(); return { pv: !!document.getElementById('gc-qe-pv'), msg: m.textContent, near: r1.bottom <= r2.top + 1 && r2.top - r1.bottom < 200, inView: r1.top >= 0 && r1.bottom <= innerHeight }; });
@@ -135,12 +138,42 @@ try {
   await tap('#gc-qe [data-ps-a="del"]');
   await tap('#gc-qe [data-ps-a="reset"]');
   const s5 = await S();
-  ok(s5.rows === 4 && /✓/.test(s5.sum) && /10% at completion/.test(s5.tx), '↺ Template default on an empty schedule: the template\'s 4 rows back (the last due on completion, the switch is on)', s5);
+  ok(s5.rows === 3 && s5.sum === '✓ Adds up to $10,000' && /50% at completion: \$5,000/.test(s5.tx), '↺ Template default on an empty schedule: 10 / 40 / 50 back, "✓ Adds up to $10,000"', s5);
+
+  /* owner 12/10: no "100%" check — the dollars must come to the total; one-tap fixes */
+  const AU = () => M.ev(() => { const o = document.getElementById('gc-qe'), sm = o.querySelector('[data-ps-sum]'); return { sum: sm.textContent, bg: getComputedStyle(sm).backgroundColor, fixes: [...o.querySelectorAll('[data-ps-fix] button')].map(b => b.getAttribute('data-fix') + ': ' + b.textContent), tx: (o.querySelector('[data-ps-text]') || {}).textContent, amts: [...o.querySelectorAll('[data-ps-amt]')].map(x => x.textContent) }; });
+  await pg.fill('#gc-qe [data-ps-f="v"][data-i="1"]', '30'); await pg.locator('#gc-qe [data-ps-f="v"][data-i="1"]').press('Tab'); await sleep(600);
+  const a1 = await AU();
+  ok(!/Payment schedule/.test(await M.ev(() => document.querySelector('#gc-qe [data-qe-msg]').textContent)), 'an old "Payment schedule: …" message above the buttons clears when the schedule changes');
+  ok(a1.sum === 'Payments come to $9,000 — $1,000 short.' && !/100%/.test(a1.sum) && a1.bg === 'rgb(255, 251, 235)', '10 / 30 / 50: a neutral amber line in dollars — "Payments come to $9,000 — $1,000 short." (no red, no 100% rule)', a1);
+  ok(a1.fixes.length === 3 && a1.fixes[0] === 'last: Put the difference on the last payment → 60% ($6,000)' && a1.fixes[1] === 'rest: Make the last one “the rest” → $6,000' && a1.fixes[2] === 'even: Spread evenly → 33.33% each, the last 33.34%', 'three one-tap fixes, each showing its new number', a1.fixes);
+  await M.ev(() => document.querySelector('#gc-qe [data-ps-sum]').scrollIntoView({ block: 'center' })); await sleep(300);
+  await pg.screenshot({ path: path.join(SHOTS, 'estpayfix_addup_suggest_iphone.png') });
+  await M.ev(() => { window.__send = []; window._gcEstin.process = e => { window.__send.push(e.id); return Promise.resolve({ ok: true, state: 'held' }); }; });
+  await tap('#gc-qe [data-qe="send"]', 600);
+  const a2 = await M.ev(() => ({ msg: document.querySelector('#gc-qe [data-qe-msg]').textContent, n: window.__send.length }));
+  ok(/^Payment schedule: Payments come to \$9,000 — \$1,000 short/.test(a2.msg) && a2.n === 0, '📤 Send waits while it does not add up', a2);
+  await tap('#gc-qe [data-qe="save"]', 300);
+  ok(!!(await H.waitFor(M, () => /Saved ✓/.test((document.querySelector('#gc-qe [data-qe-msg]') || {}).textContent || ''), null, 10000)), '💾 Save works even so');
+  ok((await AU()).fixes.length === 3, 'nothing changed until a tap (the fixes are still offered)');
+  await tap('#gc-qe [data-ps-fix] [data-fix="last"]', 600);
+  const a3 = await AU();
+  ok(a3.sum === '✓ Adds up to $10,000' && /60% at completion: \$6,000/.test(a3.tx) && !a3.fixes.length, 'tap "Put the difference on the last payment": 10 / 30 / 60, "✓ Adds up to $10,000"', a3);
+  await pg.fill('#gc-qe [data-ps-f="v"][data-i="1"]', '20'); await pg.locator('#gc-qe [data-ps-f="v"][data-i="1"]').press('Tab'); await sleep(600);
+  await tap('#gc-qe [data-ps-fix] [data-fix="rest"]', 600);
+  const a4 = await AU();
+  ok(a4.sum === '✓ Adds up to $10,000' && a4.amts.join() === '$1,000,$2,000,$7,000', 'tap "Make the last one the rest": $1,000 / $2,000 / $7,000', a4);
+  ok(/Balance due at completion: \$7,000/.test(a4.tx), '… the converted row reads "Balance due at completion"', a4.tx);
+  await pg.fill('#gc-qe [data-ps-f="v"][data-i="1"]', '95'); await pg.locator('#gc-qe [data-ps-f="v"][data-i="1"]').press('Tab'); await sleep(600);
+  const a5 = await AU();
+  ok(a5.sum === 'Payments come to $10,500 before the balance — $500 over.' && a5.fixes.length === 1 && a5.fixes[0] === 'last: Put the difference on the last payment → 90% ($9,000)', 'over the total: "… $500 over." with the fix that takes it off', a5);
+  await tap('#gc-qe [data-ps-a="reset"]');
+  ok((await AU()).sum === '✓ Adds up to $10,000', '↺ back to 10 / 40 / 50');
 
   await tap('#gc-qe [data-qe="pv"]', 1200);
   const pv1 = await M.ev(() => { const o = document.getElementById('gc-qe-pv'), f = o && o.querySelector('iframe'); return { pv: !!o, vis: !!(o && o.getBoundingClientRect().height > 400), html: f ? (f.srcdoc || '') : '' }; });
   ok(pv1.pv && pv1.vis, '👁 Preview / PDF (a tap): the proposal opens in the page (no pop-up window)', { pv: pv1.pv, vis: pv1.vis });
-  ok(/10% at completion/.test(pv1.html) && !/Net 30 after completion/.test(pv1.html) && /Final payment is due on completion/.test(pv1.html), 'the paper: "10% at completion" and "Final payment is due on completion" (no Net 30 next to it)', (pv1.html.match(/data-gc-pt-paysched="1">[^<]*/) || [])[0]);
+  ok(/50% at completion: \$5,000/.test(pv1.html) && /mid-job walkthrough/.test(pv1.html) && /Final payment is due on completion/.test(pv1.html), 'the paper: "40% … (due within 15 days — we ask for it at the mid-job walkthrough)", "50% at completion", "Final payment is due on completion"', (pv1.html.match(/data-gc-pt-paysched="1">[^<]*/) || [])[0]);
   ok(M.ctx.pages().length === 1, 'no new window or tab');
   await tap('#gc-qe-pv [data-pv="x"]', 400);
   ok(await M.ev(() => !document.getElementById('gc-qe-pv') && !!document.getElementById('gc-qe')), '← Back to the form');
@@ -148,10 +181,10 @@ try {
   await tap('#gc-qe [data-qe="save"]', 300);
   const sv = await H.waitFor(M, () => { const m = document.querySelector('#gc-qe [data-qe-msg]'); return m && /Saved ✓/.test(m.textContent) ? m.textContent : null; }, null, 10000);
   ok(!!sv, '💾 Save (a tap): "Saved ✓" on the line above the buttons', sv);
-  const est = await H.waitFor(M, () => { const e = (window._gcEstimatesState || window._crm.estimates || []).find(x => (x.quickEst || x.quick) && x.pid === 'P1'); return e ? { final: e.payTerms && e.payTerms.final, q: e.quick && e.quick.pay && e.quick.pay.final, rows: e.drawPlan && e.drawPlan.rows, h: (/data-gc-pt-paysched="1">([^<]*)</.exec(window._gcEstin.proposalHtml(e)) || [])[1] } : null; }, null, 10000);
+  const est = await H.waitFor(M, () => { const e = (window._gcEstimatesState || window._crm.estimates || []).find(x => (x.quickEst || x.quick) && x.pid === 'R1'); return e ? { final: e.payTerms && e.payTerms.final, q: e.quick && e.quick.pay && e.quick.pay.final, rows: e.drawPlan && e.drawPlan.rows, h: (/data-gc-pt-paysched="1">([^<]*)</.exec(window._gcEstin.proposalHtml(e)) || [])[1] } : null; }, null, 10000);
   ok(est && est.final === 'completion' && est.q === 'completion', 'saved with the estimate: payTerms.final and quick.pay.final = completion', est && { final: est.final, q: est.q });
-  ok(est && Array.isArray(est.rows) && est.rows.length === 4 && !est.rows[3].net && /10% at completion/.test(est.h || ''), 'the saved schedule: the last payment due on completion (the paper too)', est && { rows: est.rows, h: est.h });
-  const cloud = await (async () => { const t0 = Date.now(); while (Date.now() - t0 < 90000) { const l = H.cget('estimates'); const e = Array.isArray(l) && l.find(x => x && (x.quickEst || x.quick) && x.pid === 'P1'); if (e) return e; await M.ev(() => { try { if (window._gcPushAll) window._gcPushAll(); } catch (e) {} }); await sleep(2000); } return null; })();
+  ok(est && Array.isArray(est.rows) && est.rows.length === 3 && !est.rows[2].net && est.rows[1].inv === 15 && /50% at completion/.test(est.h || ''), 'the saved schedule: 10 / 40 (Net 15, at the walkthrough) / 50 at completion (the paper too)', est && { rows: est.rows, h: est.h });
+  const cloud = await (async () => { const t0 = Date.now(); while (Date.now() - t0 < 90000) { const l = H.cget('estimates'); const e = Array.isArray(l) && l.find(x => x && (x.quickEst || x.quick) && x.pid === 'R1'); if (e) return e; await M.ev(() => { try { if (window._gcPushAll) window._gcPushAll(); } catch (e) {} }); await sleep(2000); } return null; })();
   ok(cloud && cloud.payTerms && cloud.payTerms.final === 'completion', 'in the cloud (gc_kv estimates) with final = completion', cloud && cloud.payTerms);
 
   /* reload → the job's 📐 Estimate → the saved estimate, the switch still on */
@@ -160,7 +193,7 @@ try {
   await sleep(3000);
   await openFromJob();
   const s6 = await S();
-  ok(s6.on && s6.final === 'completion' && /10% at completion/.test(s6.tx) && /^On/.test(s6.words), 'after a reload: the estimate reopens with the switch on and the schedule due on completion', s6);
+  ok(s6.on && s6.final === 'completion' && /50% at completion/.test(s6.tx) && /^On/.test(s6.words), 'after a reload: the estimate reopens with the switch on and the schedule due on completion', s6);
 
   await M.ev(() => { window.__send = []; window._gcEstin.process = e => { window.__send.push(e.id); return Promise.resolve({ ok: true, state: 'held' }); }; });
   await tap('#gc-qe [data-qe="send"]', 300);
@@ -179,27 +212,27 @@ try {
   const QS = () => Q.ev(() => { const o = document.getElementById('gc-qe'), st = window._gcQuickEst.state().cur;
     return { names: [...o.querySelectorAll('[data-ps-f="name"]')].map(x => x.value), amts: [...o.querySelectorAll('[data-ps-amt]')].map(x => x.textContent), tx: (o.querySelector('[data-ps-text]') || {}).textContent.replace(/^Prints: /, ''),
       sum: (o.querySelector('[data-ps-sum]') || {}).textContent, warn: (o.querySelector('[data-ps-warn]') || {}).textContent || '', final: st.pay && st.pay.final, sched: !!st.sched, msg: (o.querySelector('[data-qe-msg]') || {}).textContent,
-      need: [...o.querySelectorAll('input.psneed')].map(x => x.placeholder) }; });
+      need: [...o.querySelectorAll('input.psneed')].map(x => x.placeholder), terms: ((o.querySelector('[data-qe-terms] label') || {}).textContent || ''), ck: !!o.querySelector('[data-qe-ck]'), pay: st.pay }; });
   await qopen('R1');
   await qtap('#gc-qe [data-qe-st="q-roof"]', 400);
   await price(9999);
   const d1 = await QS();
-  ok(d1.tx === 'Deposit at signing: $100 · Balance due at completion: $9,899' && /✓/.test(d1.sum) && !d1.warn, '$9,999 (a home): "Deposit at signing: $100 · Balance due at completion: $9,899" — adds up, no % error', d1);
+  ok(d1.tx === 'Deposit at signing: $100 · Balance due at the final walkthrough: $9,899' && /✓/.test(d1.sum) && !d1.warn, '$9,999 (a home): "Deposit at signing: $100 · Balance due at completion: $9,899" — adds up, no % error', d1);
   ok(d1.final === 'completion', 'a new estimate: "Final payment due on completion" is on');
   await Q.ev(() => document.querySelector('#gc-qe [data-qe-sched]').scrollIntoView({ block: 'start' })); await sleep(300);
   await qp.screenshot({ path: path.join(SHOTS, 'estpayfix_default_under10k_iphone.png') });
   await price(10000);
   const d2 = await QS();
-  ok(d2.tx === '10% deposit at signing: $1,000 · 40% at 50% complete: $4,000 · 50% at completion: $5,000' && !d2.warn, '$10,000 (a home): 10 / 40 / 50 — "40% at 50% complete"', d2);
+  ok(d2.tx === '10% deposit at signing: $1,000 · 40% at 50% complete: $4,000 (due within 15 days — we ask for it at the mid-job walkthrough) · 50% at completion: $5,000' && !d2.warn, '$10,000 (a home): 10 / 40 / 50 — "40% at 50% complete"', d2);
   await Q.ev(() => document.querySelector('#gc-qe [data-qe-sched]').scrollIntoView({ block: 'start' })); await sleep(300);
   await qp.screenshot({ path: path.join(SHOTS, 'estpayfix_default_10k_iphone.png') });
   await price(9999); const d3 = await QS(); await price(12000); const d4 = await QS(); await price(5000); const d5 = await QS();
-  ok(/^Deposit at signing: \$100 · Balance/.test(d3.tx) && /^10% deposit at signing: \$1,200 · 40%/.test(d4.tx) && d5.tx === 'Deposit at signing: $100 · Balance due at completion: $4,900' && !d5.sched, 'crossing $10,000 back and forth swaps the two defaults (nobody changed it)', [d3.tx, d4.tx, d5.tx]);
+  ok(/^Deposit at signing: \$100 · Balance/.test(d3.tx) && /^10% deposit at signing: \$1,200 · 40%/.test(d4.tx) && d5.tx === 'Deposit at signing: $100 · Balance due at the final walkthrough: $4,900' && !d5.sched, 'crossing $10,000 back and forth swaps the two defaults (nobody changed it)', [d3.tx, d4.tx, d5.tx]);
   /* a person changes the schedule → never swapped again */
   await qp.fill('#gc-qe [data-ps-f="v"][data-i="0"]', '100'); await qp.locator('#gc-qe [data-ps-f="v"][data-i="0"]').press('Tab'); await sleep(500);
   await price(15000);
   const d6 = await QS();
-  ok(d6.sched && d6.tx === 'Deposit at signing: $100 · Balance due at completion: $14,900', 'changed by a person: $15,000 keeps "$100 + the rest at the end" (no swap)', d6);
+  ok(d6.sched && d6.tx === 'Deposit at signing: $100 · Balance due at the final walkthrough: $14,900', 'changed by a person: $15,000 keeps "$100 + the rest at the end" (no swap)', d6);
   ok(/\$10,000 or more/.test(d6.warn), '… with the inline warning ($10,000 or more needs a progress payment)', d6.warn);
   await Q.ev(() => { window.__send = []; window._gcEstin.process = e => { window.__send.push(e.id); return Promise.resolve({ ok: true }); }; });
   await qtap('#gc-qe [data-qe="send"]', 900);
@@ -210,11 +243,31 @@ try {
   ok(!Q.dialogs.length, 'no alert / confirm');
   await qtap('#gc-qe [data-ps-a="reset"]');
   const d8 = await QS();
-  ok(/^10% deposit at signing: \$1,500 · 40% at 50% complete: \$6,000 · 50% at completion: \$7,500$/.test(d8.tx) && !d8.warn && !d8.sched, '↺ Template default at $15,000 (a home): 10 / 40 / 50, the warning gone, following the total again', d8);
-  /* the commercial job keeps its template default at $10,000+ */
-  await qopen('P1'); await qtap('#gc-qe [data-qe-st="q-roof"]', 400); await price(15000);
+  ok(d8.tx === '10% deposit at signing: $1,500 · 40% at 50% complete: $6,000 (due within 15 days — we ask for it at the mid-job walkthrough) · 50% at completion: $7,500' && !d8.warn && !d8.sched, '↺ Template default at $15,000 (a home): 10 / 40 / 50, the warning gone, following the total again', d8);
+  /* owner 12/10: commercial / GC at any total — 10 / 40 / 40 / 10; Net X from each milestone invoice = the customer's terms */
+  await qopen('P1'); await qtap('#gc-qe [data-qe-st="q-roof"]', 400); await price(50000);
   const c1 = await QS();
-  ok(/^10% deposit at signing: \$1,500 · 40% at 50% complete: \$6,000 · 40% at substantial completion \(before the punch list\): \$6,000 · 10% due Net 30 after completion: \$1,500$/.test(c1.tx) && !c1.warn && c1.final !== 'completion', 'a commercial job at $15,000: its template default (10 / 40 / 40 / 10, the last Net 30), switch off', c1);
+  ok(c1.tx === '10% on the first day on site (start / mobilization): $5,000 · 40% at 50% complete: $20,000 · 40% at substantial completion (before the punch list): $20,000 · 10% due Net 30 after completion: $5,000' && !c1.warn && c1.final !== 'completion' && !c1.ck, 'commercial $50,000: first day on site 10% / 40% at 50% complete / 40% at substantial completion / 10% Net 30 after completion; no completion switch', c1);
+  ok(/^Terms: Net 15 \(Demo Builders LLC’s terms\)/.test(c1.terms) && c1.pay && c1.pay.days === 15 && c1.pay.key === 'net15', 'the customer\'s terms on file: Net 15 from each milestone invoice', { terms: c1.terms, pay: c1.pay });
+  await price(8000);
+  const c2 = await QS();
+  ok(c2.tx === '10% on the first day on site (start / mobilization): $800 · 40% at 50% complete: $3,200 · 40% at substantial completion (before the punch list): $3,200 · 10% due Net 30 after completion: $800' && !c2.warn && !/Deposit at signing: \$100/.test(c2.tx), 'commercial $8,000: the same 10 / 40 / 40 / 10 (the $10,000 rule and the $100 start do not apply)', c2.tx);
+  await qtap('#gc-qe [data-qe="pv"]', 1200);
+  const cph = await Q.ev(() => { const f = document.querySelector('#gc-qe-pv iframe'); return f ? f.srcdoc : ''; });
+  ok(/10% on the first day on site \(start \/ mobilization\): \$800/.test(cph) && /10% due Net 30 after completion: \$800/.test(cph) && /Net 15/.test(cph), 'the PDF: "10% on the first day on site (start / mobilization)", "10% due Net 30 after completion", the terms Net 15', (cph.match(/data-gc-pt-paysched="1">[^<]*/) || [])[0]);
+  await Q.ev(() => { document.querySelectorAll('#gc-qe-pv').forEach(o => o.remove()); });
+  await qopen('P3'); await qtap('#gc-qe [data-qe-st="q-roof"]', 400); await price(20000);
+  const c3 = await QS();
+  ok(/^Terms: Net 30 \(set the customer’s terms\)/.test(c3.terms) && c3.pay && c3.pay.days === 30, 'no terms on file: Net 30 and a small picker "(set the customer\'s terms)"', { terms: c3.terms, pay: c3.pay });
+  await Q.ev(() => document.querySelector('#gc-qe [data-qe-terms]').scrollIntoView({ block: 'center' })); await sleep(300);
+  await qp.selectOption('#gc-qe [data-qe-f="cterms"]', '15'); await sleep(800);
+  const c4 = await QS(), rec = await Q.ev(() => (window._crm.customers || []).find(c => c.name === 'Demo GC Two'));
+  ok(c4.pay && c4.pay.days === 15 && /^Terms: Net 15 \(Demo GC Two’s terms\)/.test(c4.terms) && rec && rec.gcInfo && rec.gcInfo.payTerms === 'Net 15', 'picking Net 15: the estimate is Net 15 and the customer record keeps it', { terms: c4.terms, rec: rec && rec.gcInfo });
+  const recCloud = await (async () => { for (let k = 0; k < 30; k++) { const l = H.cget('customers'), r = Array.isArray(l) && l.find(c => c && c.name === 'Demo GC Two'); if (r && r.gcInfo && r.gcInfo.payTerms === 'Net 15') return r.gcInfo; await Q.ev(() => { try { if (window._gcPushAll) window._gcPushAll(); } catch (e) {} }); await sleep(2000); } return null; })();
+  ok(!!recCloud, '… saved to the customer record in the cloud', recCloud);
+  await qopen('P4'); await qtap('#gc-qe [data-qe-st="q-roof"]', 400); await price(20000);
+  const c5 = await QS();
+  ok(c5.pay && c5.pay.days === 15 && /^Terms: Net 15/.test(c5.terms), 'the customer\'s next job starts Net 15', { terms: c5.terms, pay: c5.pay });
   /* insurance */
   await qopen('I1'); await qtap('#gc-qe [data-qe-st="q-roof"]', 400); await price(25000);
   const i1 = await QS();
@@ -242,11 +295,15 @@ try {
   await qtap('#gc-qe [data-qe="pv"]', 1200);
   const ph = await Q.ev(() => { const f = document.querySelector('#gc-qe-pv iframe'); return f ? f.srcdoc : ''; });
   const phs = (ph.match(/data-gc-pt-paysched="1">[^<]*/) || [''])[0];
-  ok(/Deposit at signing: \$100 · Balance due at completion: \$9,899/.test(phs) && !/Net 30/i.test(phs) && !/must add up/.test(ph), 'the preview / PDF prints "Deposit at signing: $100 · Balance due at completion: $9,899"', (ph.match(/data-gc-pt-paysched="1">[^<]*/) || [])[0]);
+  ok(/Deposit at signing: \$100 · Balance due at the final walkthrough: \$9,899/.test(phs) && !/Net 30/i.test(phs) && !/must add up/.test(ph), 'the preview / PDF prints "Deposit at signing: $100 · Balance due at the final walkthrough: $9,899"', (ph.match(/data-gc-pt-paysched="1">[^<]*/) || [])[0]);
   const dr = await Q.ev(() => { const L = window._gcPayTerms.draws([{ id: 'd1', name: 'Deposit', when: 'signing', type: 'amt', v: 100, lab: true }, { id: 'd2', name: 'Balance', when: 'final', type: 'rest', v: 0, lab: true }], 9999); return L.map(d => d.ms + ':' + d.amount); });
   ok(dr.join() === 'signing:100,finished:9899', 'the draws: signing $100, at completion $9,899', dr);
   const dep = await Q.ev(async () => { const n = window._gcPayTerms.scanDeposits(); await new Promise(r => setTimeout(r, 800)); const l = (window._crm.invoices || []).filter(i => i && i.pid === 'J1'); return { n, inv: l.map(i => ({ amt: i.amt, ids: i.drawIds, st: i.status })) }; });
   ok(dep.inv.length === 1 && Math.abs(dep.inv[0].amt - 100) < 0.005 && (dep.inv[0].ids || []).join() === 'd1', 'a won job on this schedule: the deposit invoice draft is $100', dep);
+  const wk = await Q.ev(async () => { const p = window._crm.projects.find(x => x.id === 'J1'), n = window._gcPayTerms.walkNote(p); let sheet = null; try { if (window._gcA8 && window._gcA8.wt && window._gcA8.wt.open) { window._gcA8.wt.open('J1'); await new Promise(r => setTimeout(r, 900)); const w = document.querySelector('[data-ps-walk]'); sheet = w ? w.textContent : ''; } } catch (e) { sheet = 'ERR ' + e.message; } return { n: n.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '), sheet }; });
+  const wk2 = await Q.ev(() => window._gcPayTerms.walkNote({ id: 'X', contract: 20000, drawPlan: { key: 'dep5050', rows: [{ id: 'd1', name: 'signing', when: 'signing', type: 'pct', v: 10, dep: true }, { id: 'd2', name: '50% complete', when: 'mark', atPct: 50, type: 'pct', v: 40, inv: 15, walk: 'mid' }, { id: 'd3', name: 'completion', when: 'final', type: 'pct', v: 50 }] } }).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '));
+  ok(/Collect the balance here \(due at the final walkthrough\) — \$9,899/.test(wk.n) && /Nothing is sent to the customer/.test(wk.n) && (wk.sheet === null || /Collect the balance here/.test(wk.sheet)), 'the 🏁 Final walkthrough (a home under $10,000): "Collect the balance here" for the PM — shown only', wk);
+  ok(/Try to collect draw #2 here \(due within 15 days\) — \$8,000/.test(wk2), 'a home of $10,000+: "Try to collect draw #2 here (due within 15 days)"', wk2);
   const old = await Q.ev(() => { const E = id => (window._gcEstimatesState || window._crm.estimates).find(e => e.id === id), P = window._gcPropTerms; return [P.state(E('EVOLD1')).plan, P.state(E('EVOLD2')).plan].map(pl => window._gcPayTerms.text(window._gcPayTerms.calc(pl.rows, pl.total))); });
   ok(/^Deposit at signing: \$100 · 50% at the agreed halfway mark: \$5,900 \(\$6,000 less the \$100 deposit\) · 50% at final completion: \$6,000$/.test(old[0]) && /^Deposit at signing: \$100 · 50%/.test(old[1]), 'estimates saved before keep their schedules (saved rows; one saved without rows keeps the old default)', old);
   ok(!Q.errs.length, 'no page errors', Q.errs.slice(0, 3));

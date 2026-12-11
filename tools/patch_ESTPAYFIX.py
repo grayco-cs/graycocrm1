@@ -23,6 +23,12 @@
      deductible) / "Deductible (less $100 deposit)" at completion — no deductible on file → flagged, never guessed. It follows the
      total until a person changes it; at $10,000+ (not insurance) "$100 + the rest at the end" warns and holds 📤 Send (Save works).
      Estimates saved before keep their schedules.
+     Later the same day (owner 12/10): no "adds up to 100%" check — the payments must come to the contract total in dollars; when
+     they don't, a neutral line says by how much and offers one-tap fixes; Save always works, Send waits. Commercial / GC at any
+     total: 10% on the first day on site / 40% at 50% complete / 40% at substantial completion / 10% Net 30 after completion, each
+     due Net X from its milestone invoice (X = the customer's terms on file, else Net 30 with a Net 15 / 30 picker saved to the
+     customer). A home under $10,000: the balance is due at the final walkthrough; $10,000+: the 40% draw is due within 15 days,
+     asked for at the walkthrough, and the 🏁 Final walkthrough reminds the PM (shown only).
   7. The schedule editor's style id ("gcps-css") was shared with two other modules — whichever was drawn first won, so a PM coming
      from the job page got an unstyled schedule (full-width boxes, the "when" words cut off). Each module has its own id now.
 Usage: python3 tools/patch_ESTPAYFIX.py [index.html]"""
@@ -50,7 +56,7 @@ once("R + ' .ck{display:flex;align-items:center;gap:10px;min-height:48px;font-si
      "    R + ' .ck .ckw{flex:1;min-width:0}' + R + ' .ck small{display:block;font-weight:500;font-size:12.5px;color:#4b5563;margin-top:2px}' + R + ' .ck.on small{color:#166534}' +")
 # 1b. the switch: the row (On / Off in words)
 once("      '<label class=\"ck\"><input type=\"checkbox\" data-qe-f=\"final\"' + (st.pay && st.pay.final === 'completion' ? ' checked' : '') + '> Final payment due on completion</label>' +",
-     "      (function(){ var fo = !!(st.pay && st.pay.final === 'completion'); return '<label class=\"ck' + (fo ? ' on' : '') + '\" data-qe-ck=\"final\"><input type=\"checkbox\" role=\"switch\" data-qe-f=\"final\" aria-checked=\"' + fo + '\"' + (fo ? ' checked' : '') + '><span class=\"ckw\">Final payment due on completion<small>' + (fo ? 'On — the last payment is due when the job is complete' : 'Off') + '</small></span></label>'; })() +   /* patch ESTPAYFIX */")
+     "      (function(){ if (qKind() === 'com') return qTermsHtml(st); var fo = !!(st.pay && st.pay.final === 'completion'); return '<label class=\"ck' + (fo ? ' on' : '') + '\" data-qe-ck=\"final\"><input type=\"checkbox\" role=\"switch\" data-qe-f=\"final\" aria-checked=\"' + fo + '\"' + (fo ? ' checked' : '') + '><span class=\"ckw\">Final payment due on completion<small>' + (fo ? 'On — the last payment is due when the job is complete' : 'Off') + '</small></span></label>'; })() +   /* patch ESTPAYFIX */")
 # 1c. a change redraws (the schedule's due words follow)
 once("if (f === 'final') { st.pay = Object.assign({}, st.pay || { key: 'net30', days: 30 }, { final: t.checked ? 'completion' : '' }); touch(); return; }",
      "if (f === 'final') { st.pay = Object.assign({}, st.pay || { key: 'net30', days: 30 }, { final: t.checked ? 'completion' : '' }); touch(); paint(); return; }   /* patch ESTPAYFIX: the schedule follows */")
@@ -58,7 +64,7 @@ once("if (f === 'final') { st.pay = Object.assign({}, st.pay || { key: 'net30', 
 # 2. the last payment due on completion — the quick form's plan …
 once("  if (rows && st.sched) rows = st.sched;\n",
      "  if (rows && st.sched) rows = st.sched;\n"
-     "  try { if (rows && W._gcPayTerms && W._gcPayTerms.finalOnDone) rows = W._gcPayTerms.finalOnDone(rows, !!(st.pay && st.pay.final === 'completion'), key, st.paper || 'std'); } catch (e) { warn(e); }   /* patch ESTPAYFIX */\n")
+     "  try { if (rows && W._gcPayTerms && W._gcPayTerms.finalOnDone) rows = W._gcPayTerms.finalOnDone(rows, kind !== 'com' && !!(st.pay && st.pay.final === 'completion'), key, st.paper || 'std'); } catch (e) { warn(e); }   /* patch ESTPAYFIX: never for commercial */\n")
 # … the paper / the builder / the job (PROPTERMS' planOf): a NEW estimate starts from the owner's 12/10 schedule (by its total and the
 #   kind of job) and follows the total until a person changes it (drawPlan.auto); a saved estimate keeps the rows it was saved with
 once("  var rows = null, own = false; try { if (W._gcPayTerms && W._gcPayTerms.familyOf(key)) { own = !!(dp && dp._fe && dp.key === key && Array.isArray(dp.rows) && dp.rows.length); rows = own ? W._gcPayTerms.clean(dp.rows) : W._gcPayTerms.defaultRows(key, st.key); } } catch (x) {}",
@@ -71,7 +77,7 @@ once("  var rows = null, own = false; try { if (W._gcPayTerms && W._gcPayTerms.f
      "    if (own || kept) rows = W._gcPayTerms.clean(dp.rows);\n"
      "    else if (start && ((dp && dp.auto === true) || isNewEstPT(e))) { rows = start; auto = true; }   /* new / never changed: follows the total */\n"
      "    else rows = W._gcPayTerms.defaultRows(key, st.key); } } catch (x) {}\n"
-     "  try { if (rows && W._gcPayTerms && W._gcPayTerms.finalOnDone) rows = W._gcPayTerms.finalOnDone(rows, !!(st.pay && st.pay.final === 'completion'), key, st.key); } catch (x) {}   /* patch ESTPAYFIX: final payment due on completion */")
+     "  try { if (rows && W._gcPayTerms && W._gcPayTerms.finalOnDone) rows = W._gcPayTerms.finalOnDone(rows, kP !== 'com' && !!(st.pay && st.pay.final === 'completion'), key, st.key); } catch (x) {}   /* patch ESTPAYFIX: final payment due on completion */")
 once("draws: drawsOf(key, total, p, rows), rows: rows };", "draws: drawsOf(key, total, p, rows), rows: rows, start: start, auto: auto, kindP: kP };")
 once("function planOf(e, st){",
      "/* patch ESTPAYFIX: a new estimate (never saved, or first seen unsaved in this session — an autosave must not turn it into an old one) */\n"
@@ -92,19 +98,27 @@ once("function line(d){ return K.rowText(d, d.amount != null); }",
      "   payment(s) as the insurance company pays (the total less the deductible), the deductible less the $100 deposit at completion */\n"
      "var BIG = 10000;\n"
      "function depAmt(){ var d = 0; try { d = P() && P().drawCfg ? num(P().drawCfg().deposit) : 0; } catch (e) {} return d > 0 ? d : 100; }\n"
+     "/* owner 12/10: commercial / GC — 10% on the first day on site (start / mobilization) · 40% at 50% complete · 40% at substantial completion · 10% Net 30 after completion */\n"
+     "var COMROWS = [{ id: 'd1', name: 'First day on site', when: 'mark', atPct: 1, type: 'pct', v: 10, site: true }, { id: 'd2', name: '50% complete', when: 'mark', atPct: 50, type: 'pct', v: 40 },\n"
+     "  { id: 'd3', name: 'substantial completion (before the punch list)', when: 'mark', atPct: 100, type: 'pct', v: 40 }, { id: 'd4', name: 'completion', when: 'final', type: 'pct', v: 10, net: 30 }];\n"
+     "/* the 🏁 Final walkthrough: a gentle reminder for the PM when the job's payment #2 is collected there (shown only — nobody is contacted) */\n"
+     "function walkNote(p){ try { var R = p && p.drawPlan && Array.isArray(p.drawPlan.rows) ? K.clean(p.drawPlan.rows) : []; var i = -1; R.forEach(function(r, k){ if (r.walk && i < 0) i = k; }); if (i < 0) return ''; var T = num(p.contract) || num(p.contractAmt) || num(p.drawPlan.total), c = K.calc(R, T), r = c.rows[i], amt = T > 0 && r ? ' — ' + money(r.amount) : '';\n"
+     "  var head = r.inv > 0 ? 'Try to collect draw #' + (i + 1) + ' here (due within ' + r.inv + ' days)' + amt : 'Collect the balance here (due at the final walkthrough)' + amt;\n"
+     "  return '<div data-ps-walk style=\"margin:8px 0;padding:8px 10px;border:1px solid #fde68a;border-radius:10px;background:#fffbeb;color:#78350f;font-weight:700;font-size:13px\">💵 ' + esc(head) + '<span style=\"display:block;font-weight:500\">' + (r.inv > 0 ? 'Getting it at the walkthrough beats waiting the ' + r.inv + ' days. ' : '') + 'Nothing is sent to the customer from here.</span></div>'; } catch (e) { warn(e); return ''; } }\n"
      "function startRows(key, tplKey, ctx){\n"
      "  ctx = ctx || {}; var fam = K.familyOf(key); if (!fam) return null;\n"
      "  var T = num(ctx.total), dep = depAmt();\n"
      "  if (ctx.kind === 'ins') { var D0 = num(ctx.ded), ok = D0 >= dep;\n"
      "    return K.clean([{ id: 'd1', name: 'Deposit', when: 'signing', type: 'amt', v: dep, lab: true }, { id: 'd2', name: 'Insurance payment(s)', when: 'ins', type: 'rest', v: 0, lab: true },\n"
      "      { id: 'd3', name: ok ? 'Deductible (less ' + money(dep) + ' deposit)' : 'Deductible (enter amount)', when: 'final', type: 'amt', v: ok ? r2(D0 - dep) : 0, lab: true, ded: true, need: !ok }]); }\n"
-     "  if (T >= BIG) { if (fam === 'com') return defaultRows(key, tplKey);\n"
-     "    return K.clean([{ id: 'd1', name: 'signing', when: 'signing', type: 'pct', v: 10, dep: true }, { id: 'd2', name: '50% complete', when: 'mark', atPct: 50, type: 'pct', v: 40 }, { id: 'd3', name: 'completion', when: 'final', type: 'pct', v: 50 }]); }\n"
-     "  return K.clean([{ id: 'd1', name: 'Deposit', when: 'signing', type: 'amt', v: dep, lab: true }, { id: 'd2', name: 'Balance', when: 'final', type: 'rest', v: 0, lab: true }]);\n"
+     "  if (ctx.kind === 'com' || fam === 'com') return K.clean(COMROWS);   /* owner 12/10: commercial / GC at any total — 10 / 40 / 40 / 10, the $10,000 rule does not apply */\n"
+     "  if (T >= BIG) {   /* owner 12/10: a home's second payment is due Net 15 — we ask for it at the walkthrough */\n"
+     "    return K.clean([{ id: 'd1', name: 'signing', when: 'signing', type: 'pct', v: 10, dep: true }, { id: 'd2', name: '50% complete', when: 'mark', atPct: 50, type: 'pct', v: 40, inv: 15, walk: 'mid' }, { id: 'd3', name: 'completion', when: 'final', type: 'pct', v: 50 }]); }\n"
+     "  return K.clean([{ id: 'd1', name: 'Deposit', when: 'signing', type: 'amt', v: dep, lab: true }, { id: 'd2', name: 'Balance', when: 'final', type: 'rest', v: 0, lab: true, walk: 'final' }]);   /* owner 12/10: due at the final walkthrough, on completion */\n"
      "}\n"
      "/* $10,000 or more (not an insurance job): a deposit of at least $100 AND a progress payment before completion — never $100 + the rest at the end */\n"
      "function bigWhy(rows, total, kind){\n"
-     "  if (kind === 'ins' || !(num(total) >= BIG)) return '';\n"
+     "  if (kind === 'ins' || kind === 'com' || !(num(total) >= BIG)) return '';\n"
      "  var c = K.calc(rows, total), dep = c.rows.some(function(r){ return r.when === 'signing' && (r.credit ? r.base : r.amount) >= 99.995; }), mid = c.rows.some(function(r){ return !r.credit && (r.when === 'mark' || r.when === 'ins') && r.amount > 0.004; });\n"
      "  return dep && mid ? '' : 'A job of ' + money(BIG) + ' or more needs a deposit (at least $100) and at least one progress payment before completion — not $100 with the rest at the end. ↺ Template default sets 10 / 40 / 50. 💾 Save works; 📤 Send waits until it is fixed.';\n"
      "}\n"
@@ -131,7 +145,7 @@ once("  var tx = el.querySelector('[data-ps-text]'); if (tx) tx.textContent = 'P
      "  var tx = el.querySelector('[data-ps-text]'); if (tx) tx.textContent = 'Prints: ' + K.text(c);\n"
      "  try { var wh = warnHtml(s(el.getAttribute('data-ps-host')), p), we = el.querySelector('[data-ps-warn]'); if (we) we.remove(); if (wh && tx) tx.insertAdjacentHTML('beforebegin', wh); } catch (e) {}   /* patch ESTPAYFIX */")
 once("  nextOf: nextOf, forecast: forecast, won: won, canEdit: canEdit,",
-     "  nextOf: nextOf, forecast: forecast, won: won, canEdit: canEdit, startRows: startRows, bigWhy: bigWhy, dedWhy: dedWhy, sendWhy: sendWhy, BIG: BIG,")
+     "  nextOf: nextOf, forecast: forecast, won: won, canEdit: canEdit, startRows: startRows, walkNote: walkNote, COMROWS: COMROWS, bigWhy: bigWhy, dedWhy: dedWhy, sendWhy: sendWhy, BIG: BIG,")
 
 # 8. the quick form: the start schedule follows the total until a person changes it; ↺ goes back to following; 📤 waits on the rules
 once("var st = S.cur, total = qTotal(st), key = 'dep5050', rows = null, p = proj(st.pid);", "var st = S.cur, total = qTotal(st), key = 'dep5050', rows = null, p = proj(st.pid), start = null, kind = '';")
@@ -182,6 +196,88 @@ _pi = t.index(_ps0); _pe = t.index("(D.head || D.documentElement).appendChild(st
 _blk = t[_pi:_pe]; assert _blk.count('.gcps') == 5, _blk.count('.gcps')
 _blk = _blk.replace("D.getElementById('gcps-css')) return;", "D.getElementById('gcps-phone-css')) return;   /* patch ESTPAYFIX: its own id, its rules scoped to its own field */").replace("st.id = 'gcps-css';", "st.id = 'gcps-phone-css';").replace('.gcps', '.gcps[data-gcps]')
 PAIRS.append((t[_pi:_pe], _blk)); t = t[:_pi] + _blk + t[_pe:]
+# 10. owner 12/10: "Don't have the adds up to 100 percent check, just make sure it adds up and suggest numbers to make it add up."
+#     The check is in dollars (the core above). Adds up → a small green "✓ Adds up to $X"; not → a neutral amber line
+#     "Payments come to $X — $Y short / over" with one-tap fixes (each shows its new number; nothing changes until tapped):
+#     put the difference on the last payment · make the last one "the rest" · spread evenly (all % rows). 💾 Save always works;
+#     📤 Send (and 👁 Preview) wait only while it does not add up. The $10,000 rule and the deductible flag stay.
+once("function sumHtml(c){ return c.ok ? (c.total > 0 ? '✓ Adds up to 100% of ' + money(c.total) : '✓ Adds up to 100%') : '⚠ ' + c.why; }",
+     "function sumHtml(c){ return c.ok ? (c.total > 0 ? '✓ Adds up to ' + money(c.total) : '') : c.why; }   /* patch ESTPAYFIX: dollars, no 100% rule */\n"
+     "function sumCls(c){ return 'pssum ' + (c.ok ? (c.total > 0 ? 'ok' : 'nt') : 'bad'); }\n"
+     "function pTxt(v){ return (+r2(v).toFixed(2)) + '%'; }\n"
+     "/* the one-tap fixes for a schedule that does not come to the contract total — each only if it really fixes it */\n"
+     "function fixes(rows, T){\n"
+     "  var R = K.clean(rows), out = [], c0 = K.calc(R, T); T = c0.total; if (c0.ok || !(T > 0) || !R.length || !c0.diff) return out;\n"
+     "  var ti = -1, li = -1; R.forEach(function(r, i){ if (!r.credit) { li = i; if (r.type !== 'rest') ti = i; } });\n"
+     "  if (ti >= 0) {\n"
+     "    var A = K.clean(R), x = A[ti];\n"
+     "    if (x.type === 'pct') { x.v = Math.round((x.v + c0.diff / T * 100) * 100) / 100; if (!K.calc(A, T).ok) { A = K.clean(R); x = A[ti]; x.type = 'amt'; x.v = r2(c0.rows[ti].amount + c0.diff); delete x.dep; } }\n"
+     "    else x.v = r2(x.v + c0.diff);\n"
+     "    if (x.v > 0 && K.calc(A, T).ok) out.push({ k: 'last', rows: A, label: 'Put the difference on the last payment → ' + (x.type === 'pct' ? pTxt(x.v) + ' (' + money(K.calc(A, T).rows[ti].amount) + ')' : money(x.v)) });\n"
+     "  }\n"
+     "  if (li >= 0 && !c0.rests) { var B = K.clean(R); B[li].type = 'rest'; B[li].v = 0; delete B[li].dep; B[li].lab = true; if (B[li].when === 'final' || !B[li].name) B[li].name = 'Balance'; var cB = K.calc(B, T); if (cB.ok && cB.rows[li].amount > 0) out.push({ k: 'rest', rows: B, label: 'Make the last one “the rest” → ' + money(cB.rows[li].amount) }); }\n"
+     "  if (R.length > 1 && R.every(function(r){ return r.type === 'pct' && !r.credit; })) {\n"
+     "    var n = R.length, each = Math.floor(10000 / n) / 100, lastV = r2(100 - each * (n - 1)), E = K.clean(R); E.forEach(function(r, i){ r.v = i === n - 1 ? lastV : each; });\n"
+     "    if (K.calc(E, T).ok) out.push({ k: 'even', rows: E, label: 'Spread evenly → ' + pTxt(each) + (lastV !== each ? ' each, the last ' + pTxt(lastV) : ' each') });\n"
+     "  }\n"
+     "  return out;\n"
+     "}\n"
+     "function fixHtml(p){ var f = []; try { f = fixes(p && p.rows, p && p.total); } catch (e) { warn(e); } return f.length ? '<div class=\"psfix\" data-ps-fix><div class=\"psfixh\">Make it add up (one tap):</div>' + f.map(function(x){ return '<button type=\"button\" data-ps-a=\"fix\" data-fix=\"' + x.k + '\">' + esc(x.label) + '</button>'; }).join('') + '</div>' : ''; }")
+once("'<div class=\"pssum ' + (c.ok ? 'ok' : 'bad') + '\" data-ps-sum role=\"status\">' + esc(sumHtml(c)) + '</div>' +",
+     "'<div class=\"' + sumCls(c) + '\" data-ps-sum role=\"status\">' + esc(sumHtml(c)) + '</div>' + fixHtml({ rows: rows, total: plan && plan.total }) +   /* patch ESTPAYFIX */")
+once("  var sm = el.querySelector('[data-ps-sum]'); if (sm) { sm.className = 'pssum ' + (c.ok ? 'ok' : 'bad'); sm.textContent = sumHtml(c); }",
+     "  var sm = el.querySelector('[data-ps-sum]'); if (sm) { sm.className = sumCls(c); sm.textContent = sumHtml(c); var fo = el.querySelector('[data-ps-fix]'); if (fo) fo.remove(); var fh = fixHtml(p); if (fh) sm.insertAdjacentHTML('afterend', fh); }   /* patch ESTPAYFIX: the fixes follow the numbers */")
+once("  else if (a === 'reset') {",
+     "  else if (a === 'fix') { var fx = fixes(p.rows, p.total).filter(function(x){ return x.k === b.getAttribute('data-fix'); })[0]; if (!fx) { H.repaint(); return; } rows = fx.rows; }   /* patch ESTPAYFIX: a one-tap fix */\n"
+     "  else if (a === 'reset') {")
+once(".gcps .pssum.bad{background:#fef2f2;color:#991b1b;border:1px solid #fecaca}",
+     ".gcps .pssum.bad{background:#fffbeb;color:#92400e;border:1px solid #fde68a}.gcps .pssum.nt{display:none}"
+     ".gcps .psfix{display:flex;flex-direction:column;gap:6px;margin-top:6px}.gcps .psfixh{font-size:12px;font-weight:700;color:#92400e}"
+     ".gcps .psfix button{min-height:44px!important;width:100%!important;text-align:left!important;padding:8px 12px!important;border:1px solid #f59e0b!important;border-radius:10px!important;background:#fff!important;color:#78350f!important;font-weight:700!important;font-size:13.5px!important;cursor:pointer;touch-action:manipulation}")
+once("var c = K.calc(pl.rows, pl.total); if (c.ok) return false;",
+     "var c = K.calc(pl.rows, pl.total); if (c.ok || true) return false;   /* patch ESTPAYFIX (owner 12/10): Save always works — the schedule's own line says what is off and offers the fixes */")
+# the quick form: Save always works; Send and Preview wait while it does not add up
+once("function ready(forSend){", "function ready(forSend, forPv){")
+once("  var qsw = qSchedWhy(); if (qsw) return qsw;\n", "  if (forSend || forPv) { var qsw = qSchedWhy(); if (qsw) return qsw; }   /* patch ESTPAYFIX: 💾 Save always works */\n")
+once("  var why = ready(false); if (why) { status(why, 'warn'); return; }\n  wrapPaper();", "  var why = ready(false, true); if (why) { status(why, 'warn'); return; }\n  wrapPaper();")
+# 11. owner 12/10: commercial / GC at any total 10 / 40 / 40 / 10 (first day on site · 50% complete · substantial completion · Net 30
+#     after completion); each payment due Net X from its milestone invoice, X = the customer's terms on file (customers[].gcInfo.payTerms,
+#     the field 💳 invoices already read) — none on file → Net 30 and a small Net 15 / Net 30 picker that saves to the customer record.
+#     The completion switch stays off for commercial. A home's second payment is due Net 15 — asked for at the walkthrough (12. below).
+once("function qTotal(st){",
+     "/* patch ESTPAYFIX: the customer's own terms (customers[].gcInfo.payTerms — what 💳 invoices read), for commercial / GC jobs */\n"
+     "function custRec(st){ var p = proj(st.pid), name = low(s(p && p.client) || s(st.overview && st.overview.to)); if (!name) return null; return arr((W._crm || {}).customers).filter(function(c){ return c && low(c.name) === name; })[0] || null; }\n"
+     "function custNet(st){ var c = custRec(st), m = /net\\s*(\\d+)/i.exec(s(c && c.gcInfo && c.gcInfo.payTerms)); return m ? Math.max(0, Math.min(120, +m[1])) : 0; }\n"
+     "function saveCustTerms(st, d){ var c = custRec(st); if (!c) return false; var id = s(c.id), nm = low(c.name);\n"
+     "  var L = arr((W._crm || {}).customers).map(function(x){ return x && (id ? s(x.id) === id : low(x.name) === nm) ? Object.assign({}, x, { gcInfo: Object.assign({}, x.gcInfo || {}, { payTerms: 'Net ' + d }), updatedAt: new Date().toISOString() }) : x; });\n"
+     "  var up = function(x){ return x && (id ? s(x.id) === id : low(x.name) === nm) ? Object.assign({}, x, { gcInfo: Object.assign({}, x.gcInfo || {}, { payTerms: 'Net ' + d }), updatedAt: new Date().toISOString() }) : x; };   /* like every customer save: the screen, this device, the cloud */\n"
+     "  try { W.__GC_MANUAL_SAVE__ = true; } catch (e) {} try { if (W._setCustomers) W._setCustomers(function(prev){ return Array.isArray(prev) ? prev.map(up) : L; }); } catch (e) { warn(e); } try { if (W._crm) W._crm.customers = L; } catch (e) {}\n"
+     "  try { if (W.idbSet) W.idbSet('customers', L); } catch (e) {} try { var f = W._supaUpsertNow || W._supaUpsert; if (f) f('customers', L); } catch (e) { warn(e); } return true; }\n"
+     "function qKindOf(st){ try { var p = proj(st.pid); return s(W._gcPropTerms.state({ id: st.id || 'quick', pid: st.pid, proposalTemplate: st.paper || 'std', client: s(st.overview && st.overview.to), jobType: s(p && (p.type || p.jobType)), lines: [], totalCharge: 0 }).plan.kindP); } catch (e) { return ''; } }\n"
+     "function qKind(){ return S.cur ? qKindOf(S.cur) : ''; }\n"
+     "function qCustPay(st){ if (qKindOf(st) !== 'com') return; var n = custNet(st) || 30; st.pay = { key: 'net' + n, days: n, final: '', by: 'cust' }; }\n"
+     "function qTermsHtml(st){ var c = custRec(st), on = custNet(st), d = Math.round(num(st.pay && st.pay.days)) || on || 30;\n"
+     "  return '<div data-qe-terms style=\"margin:10px 0 0;padding:10px 12px;border:1px solid #d1d5db;border-radius:12px;background:#fff\"><label for=\"gc-qe-ct\" style=\"margin:0\">Terms: Net ' + d + (on ? ' (' + esc(c.name) + '’s terms)' : ' (set the customer’s terms)') + '</label>' +\n"
+     "    '<select id=\"gc-qe-ct\" data-qe-f=\"cterms\">' + [15, 30].map(function(n){ return '<option value=\"' + n + '\"' + (n === d ? ' selected' : '') + '>Net ' + n + '</option>'; }).join('') + (d !== 15 && d !== 30 ? '<option value=\"' + d + '\" selected>Net ' + d + '</option>' : '') + '</select>' +\n"
+     "    '<small style=\"display:block;margin-top:4px;color:#4b5563;font-size:12.5px\">Each payment is due Net ' + d + ' from its milestone invoice; the last 10% is always Net 30 after completion.' + (c ? (on ? '' : ' Your pick is saved to ' + esc(c.name) + '’s record for their next job.') : ' No customer record yet — this estimate only.') + '</small></div>'; }\n"
+     "function qTotal(st){")
+once("  return st;\n}\nfunction fromEst(e){", "  try { qCustPay(st); } catch (e) {}   /* patch ESTPAYFIX: commercial — the customer's terms on file (or Net 30) */\n  return st;\n}\nfunction fromEst(e){")
+once("  if (f === 'final') { st.pay = Object.assign({}, st.pay || { key: 'net30', days: 30 }, { final: t.checked ? 'completion' : '' }); touch(); paint(); return; }",
+     "  if (f === 'cterms') { var cd = Math.round(num(t.value)) || 30; st.pay = { key: 'net' + cd, days: cd, final: '', by: 'cust' }; saveCustTerms(st, cd); touch(); paint(); return; }   /* patch ESTPAYFIX: saved to the customer's record */\n"
+     "  if (f === 'final') { st.pay = Object.assign({}, st.pay || { key: 'net30', days: 30 }, { final: t.checked ? 'completion' : '' }); touch(); paint(); return; }")
+# 12. a home's payment #2: due Net 15 from its milestone invoice; the 🏁 Final walkthrough reminds the PM (shown only)
+once("net: r.net || 0, dep: !!r.dep };", "net: r.net || 0, dep: !!r.dep, inv: r.inv || 0, walk: r.walk || '' };   /* patch ESTPAYFIX */")
+once("      var nr = due.filter(function(d){ return d.row && d.net > 0; })[0]; if (nr) return",
+     "      var ir = due.filter(function(d){ return d.row && d.inv > 0; })[0]; if (ir) return plus(today, ir.inv);   /* patch ESTPAYFIX: a home's payment #2 — Net 15 from its milestone invoice */\n"
+     "      var nr = due.filter(function(d){ return d.row && d.net > 0; })[0]; if (nr) return")
+once("      '<div class=\"gc-a8-note\">Walk the job with the customer, check off the punch list",
+     "      (W._gcPayTerms && W._gcPayTerms.walkNote ? W._gcPayTerms.walkNote(p) : '') +   /* patch ESTPAYFIX: payment #2 is asked for at the walkthrough */\n"
+     "      '<div class=\"gc-a8-note\">Walk the job with the customer, check off the punch list")
+# 13. a schedule change clears an old "Payment schedule: …" message above the buttons (it no longer says what is on screen)
+once("set: function(rows){ if (S.cur) { S.cur.sched = rows; touch(); } }",
+     "set: function(rows){ if (S.cur) { S.cur.sched = rows; touch(); if (S.msg && /^Payment schedule:/.test(S.msg[0])) unstatus(); } }")
+once("reset: function(){ if (S.cur) { S.cur.sched = null; touch(); } }",
+     "reset: function(){ if (S.cur) { S.cur.sched = null; touch(); if (S.msg && /^Payment schedule:/.test(S.msg[0])) unstatus(); } }")
 # 8b. the quick form's state() reports the payment choice (the switch, the person's own schedule) for tests / support
 once("cur: S.cur && { id: S.cur.id, pid: S.cur.pid, leadId: S.cur.leadId, starter: S.cur.starter, paper: S.cur.paper, sections: clone(S.cur.sections) },",
      "cur: S.cur && { id: S.cur.id, pid: S.cur.pid, leadId: S.cur.leadId, starter: S.cur.starter, paper: S.cur.paper, sections: clone(S.cur.sections), pay: S.cur.pay ? clone(S.cur.pay) : null, sched: !!S.cur.sched },   /* patch ESTPAYFIX */")
@@ -220,12 +316,12 @@ CORE = [
   "  out.forEach(function(r){ r.amount = r2(r.base - r.less); });\n"
   "  if (rests) { var paid = r2(out.reduce(function(a, r){ return a + (r.type === 'rest' ? 0 : r.amount); }, 0)); out.forEach(function(r){ if (r.type === 'rest') { r.amount = rests === 1 ? r2(T - paid) : 0; r.base = r.amount; } }); }   /* patch ESTPAYFIX: the rest of the contract */\n"),
  ("  if (T > 0) { if (Math.abs(exact - T) > 0.01) ok = false; }\n  else if (fixed > 0 || Math.abs(pctSum - 100) > 0.005) ok = false;",
-  "  if (rests) { if (rests > 1) { ok = false; why = 'Only one payment can be \"the rest\" of the contract.'; } else if (T > 0 && exact > T + 0.01) { ok = false; why = 'The payments before the balance add up to ' + money(exact) + ' — more than the contract total ' + money(T) + '.'; } else if (!(T > 0) && pctSum > 100.005) { ok = false; why = 'The % payments add up to ' + pctTxt(pctSum) + ' — more than 100%.'; } }   /* patch ESTPAYFIX: a fixed amount + the rest is complete */\n"
+  "  if (rests) { if (rests > 1) { ok = false; why = 'Only one payment can be \"the rest\" of the contract.'; } else if (T > 0 && exact > T + 0.01) { ok = false; why = 'Payments come to ' + money(r2(exact)) + ' before the balance — ' + money(r2(exact - T)) + ' over.'; } }   /* patch ESTPAYFIX: a fixed amount + the rest is complete */\n"
   "  else if (T > 0) { if (Math.abs(exact - T) > 0.01) ok = false; }\n  else if (fixed > 0 || Math.abs(pctSum - 100) > 0.005) ok = false;"),
  ("  if (ok && T > 0) {   /* the last non-credit row takes the cents */",
   "  if (ok && T > 0 && !rests) {   /* the last non-credit row takes the cents (a \"rest\" row already does) */"),
  ("  return { ok: ok, why: ok ? '' : why, rows: out, total: T, pctSum: pctSum, fixed: fixed, sum: sumAll };",
-  "  return { ok: ok, why: ok ? '' : why, rows: out, total: T, pctSum: pctSum, fixed: fixed, sum: sumAll, rests: rests };"),
+  "  return { ok: ok, why: ok ? '' : why, rows: out, total: T, pctSum: pctSum, fixed: fixed, sum: sumAll, rests: rests, diff: T > 0 ? r2(T - exact) : 0 };"),
  ("function rowText(r, withAmt){\n",
   "function rowText(r, withAmt){\n"
   "  if (r.lab || r.type === 'rest') {   /* patch ESTPAYFIX: \"Deposit at signing: $100\" · \"Balance due at completion: $9,900\" · \"Insurance payment(s) due as the insurance company pays …\" */\n"
@@ -239,6 +335,12 @@ CORE = [
  ("  if (r.when === 'punch' && !/punch/i.test(head)) head += ' (and the punch list)';\n",
   "  if (r.when === 'punch' && !/punch/i.test(head)) head += ' (and the punch list)';\n"
   "  if (r.when === 'ins') head = (r.credit ? 'Deposit' : r.type === 'amt' ? money(r.v) : pctTxt(r.v)) + ' when the insurance company pays' + (s(r.name) ? ' (' + s(r.name) + ')' : '');   /* patch ESTPAYFIX */\n"),
+ ("  else if (T > 0) { if (Math.abs(exact - T) > 0.01) ok = false; }\n  else if (fixed > 0 || Math.abs(pctSum - 100) > 0.005) ok = false;\n  if (!ok && !why) {\n    if (T > 0) { sumAll = r2(exact); var sp = r2(sumAll / T * 100); why = 'The payments add up to ' + money(sumAll) + ' (' + pctTxt(sp) + ') — they must add up to 100% of ' + money(T) + (sumAll < T ? ' (' + money(T - sumAll) + ' short).' : ' (' + money(sumAll - T) + ' over).'); }\n    else why = fixed > 0 ? 'Enter the prices first — a $ payment needs the contract total to check it adds up.' : 'The % payments add up to ' + pctTxt(pctSum) + ' — they must add up to 100%.';\n  }\n",
+  "  else if (T > 0) { if (Math.abs(exact - T) > 0.01) ok = false; }   /* patch ESTPAYFIX (owner 12/10): the check is in dollars — % rows + $ rows + the rest come to the contract total; no \"100%\" rule, nothing to check before there is a price */\n  if (!ok && !why && T > 0) { sumAll = r2(exact); why = 'Payments come to ' + money(sumAll) + ' — ' + (sumAll < T ? money(r2(T - sumAll)) + ' short' : money(r2(sumAll - T)) + ' over') + '.'; }\n"),
+ ("    if (r.lab === true) o.lab = true;",
+  "    if (r.site === true) o.site = true;   /* patch ESTPAYFIX: commercial's first payment — on the first day on site */\n    if (num(r.inv) > 0) o.inv = Math.min(120, Math.round(num(r.inv)));   /* due N days from its milestone invoice (a home's payment #2: 15) */\n    if (r.walk === 'mid' || r.walk === 'final') o.walk = r.walk;   /* asked for at the (mid-job / final) walkthrough */\n    if (r.lab === true) o.lab = true;"),
+ ("function rowText(r, withAmt){\n  if (r.lab || r.type === 'rest') {",
+  "function rowText(r, withAmt){   /* patch ESTPAYFIX: + \"due within 15 days — we ask for it at the walkthrough\" */\n  var t0 = rowText0(r, withAmt); return r.inv > 0 ? t0 + ' (due within ' + r.inv + ' days' + (r.walk ? ' — we ask for it at the ' + (r.walk === 'mid' ? 'mid-job' : 'final') + ' walkthrough' : '') + ')' : t0;\n}\nfunction rowText0(r, withAmt){\n  if (r.walk === 'final' && r.when === 'final' && !(r.inv > 0)) { var hb = (r.type === 'pct' ? pctTxt(r.v) + ' ' : '') + (s(r.name) || 'Balance') + ' due at the final walkthrough'; return withAmt && r.amount != null ? hb + ': ' + money(r.amount) : hb + (r.type === 'amt' ? ': ' + money(r.v) : ''); }   /* owner 12/10: a home under $10,000 */\n  if (r.site) { var hs = (r.type === 'amt' ? money(r.v) : pctTxt(r.v)) + ' on the first day on site (start / mobilization)'; return withAmt && r.amount != null ? hs + ': ' + money(r.amount) : hs; }\n  if (r.lab || r.type === 'rest') {"),
 ]
 def core(txt, where):
     for old, new in CORE:

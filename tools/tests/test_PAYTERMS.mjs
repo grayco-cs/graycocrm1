@@ -86,7 +86,7 @@ try {
     const K = window._gcPayTerms, bad = K.calc([{ name: 'signing', when: 'signing', type: 'pct', v: 10 }, { name: 'final', when: 'final', type: 'pct', v: 80 }], 10000), amt = K.calc([{ name: 'signing', when: 'signing', type: 'amt', v: 500 }, { name: 'final', when: 'final', type: 'pct', v: 95 }], 10000);
     return { text: m && m[1], bad: [bad.ok, bad.why], amt: [amt.ok, amt.rows.map(r => r.amount)] }; });
   ok(/^Deposit at signing: \$100 · 50% when drywall hung: \$5,130 \(\$5,230 less the \$100 deposit\) · 50% at final completion: \$5,230$/.test(r3.text || ''), 'the PM named the milestone → "50% when drywall hung" on the paper', r3.text);
-  ok(r3.bad[0] === false && /must add up to 100% of \$10,000 \(\$1,000 short\)/.test(r3.bad[1]), '10% + 80% → blocked: "… must add up to 100% of $10,000 ($1,000 short)"', r3.bad);
+  ok(r3.bad[0] === false && r3.bad[1] === 'Payments come to $9,000 — $1,000 short.', '10% + 80% → not adding up: "Payments come to $9,000 — $1,000 short." (ESTPAYFIX: dollars, no 100% rule)', r3.bad);
   ok(r3.amt[0] === true && JSON.stringify(r3.amt[1]) === '[500,9500]', 'a $500 fixed payment (not a credited deposit) + 95% adds up', r3.amt);
 
   console.log('4. the desktop builder: the editor');
@@ -100,16 +100,16 @@ try {
     await sleep(800); await A.ev(() => { const b = document.getElementById('ej-pt'); if (b) b.__h = ''; window._gcPropTerms.paint(); });
     await pg.fill('#ej-pt [data-ps-f="name"][data-i="1"]', 'drywall hung'); await pg.locator('#ej-pt [data-ps-f="name"][data-i="1"]').press('Tab'); await sleep(600);
     const b1 = await A.ev(() => ({ rows: document.querySelectorAll('#ej-pt .gcps .psr').length, sum: (document.querySelector('#ej-pt [data-ps-sum]') || {}).textContent, tx: (document.querySelector('#ej-pt [data-ps-text]') || {}).textContent, st: window._gcPropTerms.slotState().draw }));
-    ok(b1.rows === 3 && /^✓ Adds up to 100%/.test(b1.sum || '') && /when drywall hung/.test(b1.tx || '') && b1.st && b1.st._fe && b1.st.rows[1].name === 'drywall hung', 'a new $10,000 home estimate starts 10% / 40% / 50% (ESTPAYFIX); the PM names the halfway mark; it adds up', b1);
+    ok(b1.rows === 3 && /^✓ Adds up to \$/.test(b1.sum || '') && /when drywall hung/.test(b1.tx || '') && b1.st && b1.st._fe && b1.st.rows[1].name === 'drywall hung', 'a new $10,000 home estimate starts 10% / 40% / 50% (ESTPAYFIX); the PM names the halfway mark; it adds up', b1);
     await pg.locator('#ej-pt [data-ps-a="add"]').click(); await sleep(500);
     const b2 = await A.ev(() => ({ rows: document.querySelectorAll('#ej-pt .gcps .psr').length, sum: (document.querySelector('#ej-pt [data-ps-sum]') || {}).textContent }));
     ok(b2.rows === 4 && /Name each milestone/.test(b2.sum || ''), '＋ Add payment → a new row; Save waits until the milestone is named', b2);
     await pg.fill('#ej-pt [data-ps-f="name"][data-i="2"]', 'cabinets set'); await pg.locator('#ej-pt [data-ps-f="name"][data-i="2"]').press('Tab'); await sleep(400);
     await pg.fill('#ej-pt [data-ps-f="v"][data-i="2"]', '10'); await sleep(300);
     const b3 = await A.ev(() => (document.querySelector('#ej-pt [data-ps-sum]') || {}).textContent);
-    ok(/^⚠ The (% )?payments add up to [^—]*110%/.test(b3 || ''), 'typing 10% more → the sum turns red: "… add up to … 110% …"', b3);
+    ok(/^Payments come to [^—]*— \$[\d,.]+ over\.$/.test(b3 || ''), 'typing 10% more → "Payments come to $X — $Y over." (ESTPAYFIX)', b3);
     const blocked = await A.ev(() => window._gcPayTerms.builderBlock());
-    ok(blocked === true, 'Save is blocked while it does not add up', blocked);
+    ok(blocked === false, 'Save is not blocked (ESTPAYFIX, owner 12/10: Save always works; Send waits)', blocked);
     await pg.locator('#ej-pt [data-ps-a="del"][data-i="2"]').click(); await sleep(500);
     const b4 = await A.ev(() => ({ sum: (document.querySelector('#ej-pt [data-ps-sum]') || {}).textContent, blk: window._gcPayTerms.builderBlock() }));
     ok(/^✓/.test(b4.sum || '') && b4.blk === false, '✕ removed it → adds up again; Save allowed', b4);
@@ -177,14 +177,14 @@ try {
   await mp.evaluate(() => { const x = document.querySelector('#gc-qe [data-qe-sched]'); x.scrollIntoView({ block: 'start' }); });
   await mp.fill('#gc-qe [data-ps-f="name"][data-i="1"]', 'cabinets set'); await mp.locator('#gc-qe [data-ps-f="name"][data-i="1"]').press('Tab'); await sleep(500);
   const q1 = await M.ev(() => ({ amts: [...document.querySelectorAll('#gc-qe [data-ps-amt]')].map(x => x.textContent), sum: (document.querySelector('#gc-qe [data-ps-sum]') || {}).textContent, sw: document.documentElement.scrollWidth, inn: (() => { const i = document.querySelector('#gc-qe .in'); return [i.scrollWidth, i.clientWidth]; })() }));
-  ok(JSON.stringify(q1.amts) === '["$1,200","$4,800","$6,000"]' && /^✓ Adds up to 100% of \$12,000/.test(q1.sum || ''), 'the phone form: a new $12,000 residential estimate starts 10% / 40% / 50% (ESTPAYFIX) with each row\'s $', q1);
+  ok(JSON.stringify(q1.amts) === '["$1,200","$4,800","$6,000"]' && /^✓ Adds up to \$12,000/.test(q1.sum || ''), 'the phone form: a new $12,000 residential estimate starts 10% / 40% / 50% (ESTPAYFIX) with each row\'s $', q1);
   ok(q1.sw <= 390 && q1.inn[0] <= q1.inn[1], 'fits the phone (no sideways scroll)', q1);
   await mp.evaluate(() => document.querySelector('#gc-qe [data-ps-f="name"][data-i="1"]').scrollIntoView({ block: 'center' })); await sleep(300);
   await mp.screenshot({ path: path.join(SHOTS, 'payterms_editor_phone.png') });
   await mp.fill('#gc-qe [data-ps-f="v"][data-i="2"]', '40'); await mp.locator('#gc-qe [data-ps-f="v"][data-i="2"]').press('Tab'); await sleep(400);
   await mp.locator('#gc-qe [data-qe="save"]').tap(); await sleep(800);
   const q2 = await M.ev(() => ({ st: (document.querySelector('#gc-qe [data-qe-msg]') || {}).textContent, saved: (window._gcEstimatesState || window._crm.estimates || []).filter(e => e.quickEst).length }));
-  ok(/^Payment schedule: The payments add up to/.test(q2.st || '') && q2.saved === 0, '10% + 40% + 40% → 💾 Save blocked with the reason, nothing saved', q2);
+  ok(/Saved ✓/.test(q2.st || '') || q2.saved >= 1, '10% + 40% + 40% → 💾 Save still works (ESTPAYFIX: only Send waits)', q2);
   await mp.fill('#gc-qe [data-ps-f="v"][data-i="2"]', '50'); await mp.locator('#gc-qe [data-ps-f="v"][data-i="2"]').press('Tab'); await sleep(400);
   await mp.locator('#gc-qe [data-qe="save"]').tap();
   const q3 = await H.waitFor(M, () => { const e = (window._gcEstimatesState || window._crm.estimates || []).find(x => x.quickEst); return e && e.drawPlan ? { dp: e.drawPlan, h: /data-gc-pt-paysched="1">([^<]*)</.exec(window._gcEstin.proposalHtml(e)) } : null; }, null, 10000);

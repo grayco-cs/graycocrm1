@@ -544,7 +544,7 @@ function planOf(e, st){
     if (own || kept) rows = W._gcPayTerms.clean(dp.rows);
     else if (start && ((dp && dp.auto === true) || isNewEstPT(e))) { rows = start; auto = true; }   /* new / never changed: follows the total */
     else rows = W._gcPayTerms.defaultRows(key, st.key); } } catch (x) {}
-  try { if (rows && W._gcPayTerms && W._gcPayTerms.finalOnDone) rows = W._gcPayTerms.finalOnDone(rows, !!(st.pay && st.pay.final === 'completion'), key, st.key); } catch (x) {}   /* patch ESTPAYFIX: final payment due on completion */   /* patch PAYTERMS: the template's default, or the PM's own rows */
+  try { if (rows && W._gcPayTerms && W._gcPayTerms.finalOnDone) rows = W._gcPayTerms.finalOnDone(rows, kP !== 'com' && !!(st.pay && st.pay.final === 'completion'), key, st.key); } catch (x) {}   /* patch ESTPAYFIX: final payment due on completion */   /* patch PAYTERMS: the template's default, or the PM's own rows */
   return { key: key, label: own ? 'Custom — ' + PLANS[key] : PLANS[key], person: !!(dp && dp._fe && PLANS[dp.key]), total: r2(total), draws: drawsOf(key, total, p, rows), rows: rows, start: start, auto: auto, kindP: kP };
 }
 function drawLine(d){
@@ -600,6 +600,7 @@ function makeDrawInvoice(p, pct, why){
     client: p.client || '', customer: p.client || '', po: p.autoPO || p.po || '', autoPO: p.autoPO || p.po || '', project: p.name || '',
     desc: 'Draw ready — job at ' + Math.round(pct) + '%: ' + money(amt) + ' (' + parts.join(' + ') + ')', amt: amt, date: today,
     due: (function(){ var ds = drawsOf(p.drawPlan.key, baseOf(p), p), last = ds[ds.length - 1], fin = p.payTermsFinal === 'completion' && last && due.some(function(d){ return d.id === last.id; });   /* patch PROPFIX: final payment due on completion */
+      var ir = due.filter(function(d){ return d.row && d.inv > 0; })[0]; if (ir) return plus(today, ir.inv);   /* patch ESTPAYFIX: a home's payment #2 — Net 15 from its milestone invoice */
       var nr = due.filter(function(d){ return d.row && d.net > 0; })[0]; if (nr) return plus(s(p.completionDate || p.completedAt || p.completedDate || today).slice(0, 10), nr.net);   /* patch PAYTERMS: commercial's final 10% — Net 30 after completion */
       if (fin) return ret ? s(p._punchClearedAt || today).slice(0, 10) : today;
       return ret ? plus(s(p._punchClearedAt || today).slice(0, 10), 30) : plus(today, n); })(), payTerms: ret ? 'net30' : s(p.payTerms), termsStamp: 'draw-plan', status: 'draft', createdBy: 'draw-plan', why: why || 'pct' };

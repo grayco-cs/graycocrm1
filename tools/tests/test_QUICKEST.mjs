@@ -130,7 +130,7 @@ try {
   ok(pv && pv.trades.length === 2 && /^Roofing - \$15,200\.00 :: Tear off and haul away 27 squares of existing roofing \(2 layers\)\./.test(pv.trades[0]) && /Install 30 squares of architectural shingles/.test(pv.trades[0]) && /Replace 3 sheets of rotten decking/.test(pv.trades[0]) && /^Painting \/ drywall - \$2,900\.00 :: Paint 520 SF of ceilings/.test(pv.trades[1]), 'scope: the numbered trades with their lines and the typed prices', pv && pv.trades);
   ok(/The total amount of this Proposal is: \$18,100\.00/.test(T), 'the total', (T.match(/The total amount[^\n]*/) || [])[0]);
   ok(/Project Exclusions[\s\S]*Rotten fascia beyond the decking line is extra\./i.test(T), 'Project Exclusions (typed)');
-  ok(/10% deposit at signing: \$1,810 · 40% at 50% complete: \$7,240 · 50% at completion: \$9,050/.test(T) && /payment terms are: due on receipt\. Final payment is due on completion\./.test(T), 'the deposit and the payment terms', (T.match(/payment terms are[^\n]*/) || [])[0]);
+  ok(/10% deposit at signing: \$1,810 · 40% at 50% complete: \$7,240 \(due within 15 days — we ask for it at the mid-job walkthrough\) · 50% at completion: \$9,050/.test(T) && /payment terms are: due on receipt\. Final payment is due on completion\./.test(T), 'the deposit and the payment terms', (T.match(/payment terms are[^\n]*/) || [])[0]);
   ok(/Customer print:/.test(T) && /Customer Signature:/.test(T), 'the signature lines');
   ok(pv && pv.btns.some(b => /Print \/ Save as PDF/.test(b)) && pv.btns.some(b => /Word/.test(b)), 'Print / Save as PDF and ⬇ Word (.doc)', pv && pv.btns);
   if (SHOTS) await pg.screenshot({ path: path.join(SHOTS, 'quickest_pdf.png') });
