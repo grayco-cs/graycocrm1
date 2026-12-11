@@ -167,6 +167,20 @@ ok((r.marks || []).some(m => m.id === noteId), 'archive never purges');
 r = await LIB.act(D1, EST, { action: 'get', jobId: 'J1' }); ok(r.record.trades.site && r.record.trades.site.items.some(i => i.method === 'manual' && i.qty === 4), 'a drawn object feeds the takeoff as manual');
 r = await LIB.act(D1, PM, { action: 'library-save', item: { name: 'Bollard 6"', mark: { kind: 'object', text: 'Bollard', geom: { at: { x: 0, y: 0, z: 0 } } } } }); r = await LIB.act(D1, PM, { action: 'library-list' });
 ok(r.ok && r.items.some(i => i.name === 'Bollard 6"'), 'save to library + reuse');
+// 12. door swings drawn as polylines (cabin + dorm export arcs as short straight pieces) + a swing on a wall with no gap
+{ const VP = await import(PB + 'vectorplan.js');
+  const poly = (cx, cy, r, a0, a1, n) => { const out = []; for (let i = 0; i < n; i++) { const t0 = a0 + (a1 - a0) * i / n, t1 = a0 + (a1 - a0) * (i + 1) / n; out.push({ x1: cx + r * Math.cos(t0), y1: cy + r * Math.sin(t0), x2: cx + r * Math.cos(t1), y2: cy + r * Math.sin(t1), w: 0.5 }); } return out; };
+  const segs = poly(100, 100, 27, 0, Math.PI / 2, 12).concat(poly(300, 100, 27, 0, Math.PI, 20), [{ x1: 0, y1: 0, x2: 500, y2: 0, w: 1 }], poly(400, 300, 9, 0, Math.PI / 2, 8));
+  segs.reverse();   // order does not matter: pieces chain by their ends
+  const pa = VP.polyArcs(segs, 1.2 * 9, 4.4 * 9);
+  ok(pa.length === 1 && Math.abs(pa[0].r - 27) < 0.5 && Math.abs(Math.abs(pa[0].a1 - pa[0].a0) - Math.PI / 2) < 0.05 && pa[0].poly, 'polyline quarter arc → one 3 ft swing (half circle and a 1 ft arc are not swings)');
+  const walls = [{ a: { x: 0, y: 0 }, b: { x: 20, y: 0 }, t: 0.5 }], ops = [];
+  const arcs = [{ c: { x: 5, y: 0 }, r: 3, e1: { x: 8, y: 0 }, e2: { x: 5, y: 3 }, sweep: Math.PI / 2 }, { c: { x: 11, y: 0 }, r: 3, e1: { x: 14, y: 0 }, e2: { x: 11, y: 3 }, sweep: Math.PI / 2 }, { c: { x: 17, y: 0 }, r: 3, e1: { x: 14, y: 0 }, e2: { x: 17, y: 3 }, sweep: Math.PI / 2 }];
+  const n = VP.swingDoors(walls, ops, arcs);
+  ok(n === 2 && Math.abs(ops[0].c - 6.5) < 0.01 && Math.abs(ops[0].width - 3) < 0.01 && ops[0].hinge === 'left' && ops[0].swing && ops[0].fromSwing, 'a swing on a wall with no gap → a 3 ft door at the hinge');
+  ok(ops[1].pair && Math.abs(ops[1].width - 6) < 0.01 && Math.abs(ops[1].c - 14) < 0.01, 'two leaves meeting → one pair door');
+  const ops2 = [{ wall: 0, c: 6.5, width: 3.4, ink: 0 }]; VP.swingDoors(walls, ops2, arcs.slice(0, 1)); ok(ops2.length === 1, 'no second door where a gap already is');
+}
 // 11. ✏️ markup page: repair photos (own staff-only key, "mkp:" ref) + the page's pure undo / redo log (marks3d.js)
 { const PX = 'data:image/jpeg;base64,' + Buffer.from('fakejpeg').toString('base64');
   let q = await LIB.act(D1, MKT, { action: 'marks-photo-save', jobId: 'J1', data: PX }); ok(!q.ok, 'marketing cannot add a repair photo');

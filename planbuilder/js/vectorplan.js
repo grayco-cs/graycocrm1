@@ -244,7 +244,8 @@ export function readFloorPlan(geom, texts, k, W, H, opts = {}) {
   openings = openings.filter(o => remap.has(o.wall)).map(o => ({ ...o, wall: remap.get(o.wall) }));
   walls = kept;
   // doors: a swing arc hung on a jamb of the gap
-  const arcs = geom.arcs.filter(a => inArea(A, a.cx, a.cy)).map(a => ({ c: F(a.cx, a.cy), r: a.r * k, e1: F(a.x1, a.y1), e2: F(a.x2, a.y2), sweep: Math.abs(a.a1 - a.a0) }));
+  const pa = polyArcs(geom.segs, 1.2 / k, 4.4 / k);   /* swings flattened into polylines */
+  const arcs = geom.arcs.concat(pa).filter(a => inArea(A, a.cx, a.cy)).map(a => ({ c: F(a.cx, a.cy), r: a.r * k, e1: F(a.x1, a.y1), e2: F(a.x2, a.y2), sweep: Math.abs(a.a1 - a.a0) }));
   openings.forEach(o => {
     const w = walls[o.wall], L = hyp(w.b.x - w.a.x, w.b.y - w.a.y), u = { x: (w.b.x - w.a.x) / L, y: (w.b.y - w.a.y) / L }, n = { x: -u.y, y: u.x };
     const j0 = o.c - o.width / 2, j1 = o.c + o.width / 2;
@@ -252,20 +253,23 @@ export function readFloorPlan(geom, texts, k, W, H, opts = {}) {
       if (a.sweep < 1.2 || a.sweep > 1.9) return false;
       const s = (a.c.x - w.a.x) * u.x + (a.c.y - w.a.y) * u.y, off = (a.c.x - w.a.x) * n.x + (a.c.y - w.a.y) * n.y;
       if (Math.abs(off) > w.t / 2 + 0.35) return false;
-      const atJamb = Math.min(Math.abs(s - j0), Math.abs(s - j1)) < 0.35;
-      return atJamb && (Math.abs(a.r - o.width) < 0.3 || Math.abs(a.r - o.width / 2) < 0.3);
+      const atJamb = Math.min(Math.abs(s - j0), Math.abs(s - j1)) < 0.6;   // the gap is often drawn to the frame, the leaf hangs inside it
+      return atJamb && ((a.r <= o.width + 0.3 && a.r >= o.width - 0.75) || (a.r <= o.width / 2 + 0.3 && a.r >= o.width / 2 - 0.5));
     });
     if (o.ink >= 0.75 && !hits.length) { o.type = 'window'; o.conf = 0.95; return; }
     if (hits.length) {
       const a = hits[0], s = (a.c.x - w.a.x) * u.x + (a.c.y - w.a.y) * u.y;
       // which side it swings to: the arc's far end off the wall line
       const far = [a.e1, a.e2].map(e => (e.x - w.a.x) * n.x + (e.y - w.a.y) * n.y).sort((x, y) => Math.abs(y) - Math.abs(x))[0];
-      Object.assign(o, { type: 'door', hinge: Math.abs(s - j0) < Math.abs(s - j1) ? 'left' : 'right', flip: far < 0, swing: true, pair: hits.length >= 2 || Math.abs(a.r - o.width / 2) < 0.3, conf: 0.95 });
+      hits.forEach(h => { h.used = true; });
+      Object.assign(o, { type: 'door', hinge: Math.abs(s - j0) < Math.abs(s - j1) ? 'left' : 'right', flip: far < 0, swing: true, pair: hits.length >= 2 || a.r < o.width * 0.7, conf: 0.95 });
       return;
     }
     // no swing and no glass: a cased opening — but say so (it might be a pocket / bifold / sliding door)
     Object.assign(o, { type: 'door', cased: true, conf: o.ink >= 0.5 ? 0.4 : 0.6 });
   });
+  // a swing hung on a wall with no gap drawn (the wall lines run through the door): the swing makes the door
+  swingDoors(walls, openings, arcs.filter(a => !a.used));
   // rooms and their names
   const fr = findRooms(walls, { minArea: 12 });
   const T = texts.filter(t => inArea(A, t.cx ?? t.x, t.cy ?? t.y)).map(t => ({ ...t, fx: (t.cx ?? t.x) * k, fy: (t.cy ?? t.y) * k }));
@@ -282,7 +286,70 @@ export function readFloorPlan(geom, texts, k, W, H, opts = {}) {
   return { walls, openings, rooms: fr.rooms, outside: fr.outside, columns: cols.map(c => ({ ...F(c.x, c.y), w: c.w, h: c.h })), confidence, unsure, stats: { lines: lines.length, wallLines: wl.length, uniform, wallWeight: wTop, pieces: pieces.length }, area: A };
 }
 
+/** Door swings that matched no gap: a quarter arc whose centre (the hinge) is on a wall line and whose closed-leaf end lies
+ *  along that wall → a door opening of the leaf's width (pairs merge). Plan feet. Exported for tests. */
+export function swingDoors(walls, openings, arcs) {
+  const add = [];
+  for (const a of arcs) {
+    if (a.sweep < 1.2 || a.sweep > 1.9 || a.r < 1.9 || a.r > 4.2) continue;
+    let best = null;
+    walls.forEach((w, wi) => {
+      const L = hyp(w.b.x - w.a.x, w.b.y - w.a.y); if (L < a.r * 0.9) return;
+      const u = { x: (w.b.x - w.a.x) / L, y: (w.b.y - w.a.y) / L }, n = { x: -u.y, y: u.x }, P = q => [(q.x - w.a.x) * u.x + (q.y - w.a.y) * u.y, (q.x - w.a.x) * n.x + (q.y - w.a.y) * n.y];
+      const [s, off] = P(a.c); if (Math.abs(off) > w.t / 2 + 0.35 || s < -0.3 || s > L + 0.3) return;
+      const E = [P(a.e1), P(a.e2)], ci = E.findIndex(e => Math.abs(e[1]) <= w.t / 2 + 0.45 && Math.abs(Math.abs(e[0] - s) - a.r) < 0.35); if (ci < 0) return;
+      const far = E[1 - ci]; if (Math.abs(far[1]) < a.r * 0.7) return;
+      const sc = Math.abs(off); if (!best || sc < best.sc) best = { sc, wi, s, se: E[ci][0], far: far[1], L };
+    });
+    if (!best) continue;
+    const lo = Math.max(0, Math.min(best.s, best.se)), hi = Math.min(best.L, Math.max(best.s, best.se)), c = (lo + hi) / 2, width = hi - lo;
+    if (width < 1.6) continue;
+    if (openings.concat(add).some(o => o.wall === best.wi && Math.abs(o.c - c) < (o.width + width) / 2 - 0.1)) continue;   // a gap / door already there
+    const m = add.find(o => o.wall === best.wi && !o.pair && Math.abs(Math.abs(o.c - c) - (o.width + width) / 2) < 0.35 && o.hinge !== (best.s < best.se ? 'left' : 'right'));   // the other leaf of a pair
+    if (m) { const l2 = Math.min(m.c - m.width / 2, lo), h2 = Math.max(m.c + m.width / 2, hi); m.c = (l2 + h2) / 2; m.width = h2 - l2; m.pair = true; continue; }
+    add.push({ wall: best.wi, c, width, ink: 0, type: 'door', hinge: best.s < best.se ? 'left' : 'right', flip: best.far < 0, swing: true, pair: false, conf: 0.85, fromSwing: true });
+  }
+  openings.push(...add);
+  return add.length;
+}
+
 /** Collinear pieces with breaks shorter than gap (a T-junction cut in one face) become one. */
+/**
+ * Door swings drawn as POLYLINES (CAD exports that flatten arcs into short straight pieces): chains of short connected
+ * segments whose points sit on one circle → arcs { cx, cy, r, a0, a1, x1, y1, x2, y2, w, poly: true } (sheet points).
+ * rMin / rMax: the radius range in sheet points (a door leaf); only quarter-ish sweeps (60°–110°) count.
+ */
+export function polyArcs(segs, rMin, rMax) {
+  const maxL = rMax * 0.45, key = (x, y) => Math.round(x * 4) + ',' + Math.round(y * 4), nodes = new Map(), S = [];
+  for (const q of segs) { const L = hyp(q.x2 - q.x1, q.y2 - q.y1); if (L < 0.05 || L > maxL) continue; const i = S.length; S.push(q);
+    for (const kk of [key(q.x1, q.y1), key(q.x2, q.y2)]) { let n = nodes.get(kk); if (!n) nodes.set(kk, n = []); if (n.length < 4) n.push(i); } }
+  const used = new Uint8Array(S.length), out = [];
+  const other = (i, kk) => { const q = S[i]; return key(q.x1, q.y1) === kk ? [q.x2, q.y2] : [q.x1, q.y1]; };
+  for (let i0 = 0; i0 < S.length; i0++) {
+    if (used[i0]) continue; used[i0] = 1;
+    const q0 = S[i0]; let pts = [[q0.x1, q0.y1], [q0.x2, q0.y2]];
+    for (const dir of [1, 0]) {   // grow both ways through nodes with exactly two short pieces
+      for (let guard = 0; guard < 400; guard++) {
+        const end = dir ? pts[pts.length - 1] : pts[0], kk = key(end[0], end[1]), n = nodes.get(kk);
+        if (!n || n.length !== 2) break; const j = n.find(x => !used[x]); if (j == null) break; used[j] = 1;
+        const p = other(j, kk); if (dir) pts.push(p); else pts.unshift(p);
+      }
+    }
+    if (pts.length < 5) continue;
+    const a = pts[0], b = pts[pts.length >> 1], c = pts[pts.length - 1];
+    const d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1])); if (Math.abs(d) < 1e-6) continue;
+    const A2 = a[0] * a[0] + a[1] * a[1], B2 = b[0] * b[0] + b[1] * b[1], C2 = c[0] * c[0] + c[1] * c[1];
+    const cx = (A2 * (b[1] - c[1]) + B2 * (c[1] - a[1]) + C2 * (a[1] - b[1])) / d, cy = (A2 * (c[0] - b[0]) + B2 * (a[0] - c[0]) + C2 * (b[0] - a[0])) / d, r = hyp(a[0] - cx, a[1] - cy);
+    if (!(r >= rMin && r <= rMax)) continue;
+    if (pts.some(p => Math.abs(hyp(p[0] - cx, p[1] - cy) - r) > r * 0.06)) continue;
+    let sweep = 0; for (let i = 1; i < pts.length; i++) { let da = Math.atan2(pts[i][1] - cy, pts[i][0] - cx) - Math.atan2(pts[i - 1][1] - cy, pts[i - 1][0] - cx); while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI; sweep += da; }
+    if (Math.abs(sweep) < 1.05 || Math.abs(sweep) > 1.92) continue;
+    const a0 = Math.atan2(a[1] - cy, a[0] - cx);
+    out.push({ cx, cy, r, a0, a1: a0 + sweep, x1: a[0], y1: a[1], x2: c[0], y2: c[1], w: q0.w, poly: true });
+  }
+  return out;
+}
+
 export function mergeSmallBreaks(segs, gap) {
   const groups = [];
   segs.forEach(s => {
