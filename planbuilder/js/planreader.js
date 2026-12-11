@@ -158,6 +158,10 @@ export function buildSet(sheets, answers = {}, opts = {}) {
       L.plan = planToFrame(s.plan, m, k);
       L.alignBy = by;
     });
+    // + AUTOTAKEOFF: whatever lies outside the building's footprint (a callout box, a stray line, a detail drawn beside the plan)
+    // is not drawn floating: it is parked as "not placed" with the sheet it came from
+    out.footprint = footprintOf(levels.map(L => L.plan));
+    if (out.footprint) levels.forEach(L => { L.notPlaced = parkOutside(L.plan, out.footprint, L.sheet.number); L.notPlaced.push(...dropHatch(L.plan, L.sheet.number)); });
     // heights: sections / elevations, then notes; never a silent default
     const marks = live.filter(s => s.disc === 'A' && (['section', 'elevation'].includes(s.kind) || (s.kind === 'other' && s.marks.filter(m => m.elev >= 10).length >= 2)) /* + AUTOTAKEOFF: an elevations sheet whose title block was misread */).flatMap(s => s.marks.map(m => ({ ...m, sheet: s.number })));
     const hs = levelHeights(marks);
@@ -216,8 +220,8 @@ export function buildSet(sheets, answers = {}, opts = {}) {
       void k;
     });
     // the other disciplines as layers on the same building
-    out.layers = buildLayers(live, levels, gridFt, baseBoxFt, questions, answers);
-    out.levels = levels.map(L => ({ n: L.n, name: L.name, sheet: L.sheet.number, page: L.sheet.i, height: L.height, heightSrc: L.heightSrc, elev: L.elev, alignBy: L.alignBy, plan: L.plan, m: L.sheet.m, confidence: L.sheet.plan.confidence, scale: L.sheet.scale }));
+    out.layers = buildLayers(live, levels, gridFt, baseBoxFt, questions, answers, out.footprint);
+    out.levels = levels.map(L => ({ notPlaced: L.notPlaced || [], n: L.n, name: L.name, sheet: L.sheet.number, page: L.sheet.i, height: L.height, heightSrc: L.heightSrc, elev: L.elev, alignBy: L.alignBy, plan: L.plan, m: L.sheet.m, confidence: L.sheet.plan.confidence, scale: L.sheet.scale }));
   } else if (opts.frame) {
     // a discipline upload added to a job whose architectural plans were read before: line it up with them
     out.grid = opts.frame.grid; out.baseBox = opts.frame.baseBox;
@@ -305,7 +309,7 @@ function specQuestions(out, questions, answers) {
 }
 
 // ---------------------------------------------------------------- discipline layers on the building
-function buildLayers(sheets, levels, gridFt, baseBox, questions, answers) {
+function buildLayers(sheets, levels, gridFt, baseBox, questions, answers, foot) {
   const layers = {};
   const lvOf = s => { const n = s.level; if (s.kind === 'foundation') return levels.length ? levels[0].n : 1; if (n == null) return /ROOF/i.test(s.title) ? 'roof' : (levels.length ? levels[0].n : 1); return n; };
   sheets.filter(s => s.layer && s.layer.disc !== 'A').forEach(s => {
@@ -331,6 +335,8 @@ function buildLayers(sheets, levels, gridFt, baseBox, questions, answers) {
       if (it.a) { o.a = T(it.a); o.b = T(it.b); }
       if (it.pts) o.pts = it.pts.map(p => { const q = T({ x: p[0], y: p[1] }); return [q.x, q.y]; });
       if (it.w != null && it.type !== 'duct') { o.w = it.w; o.h = it.h; }
+      // + AUTOTAKEOFF: a building discipline's item outside the footprint is parked, not drawn floating (site sheets reach past it)
+      if (foot && !['C', 'L'].includes(d) && it.type !== 'building' && !itemInside(o, foot)) { (L.notPlaced = L.notPlaced || []).push({ type: o.type, tag: o.tag || o.label || '', sheet: s.number, why: 'outside the building on its sheet (a detail, legend or callout)' }); return; }
       L.items.push(o);
     });
     Object.entries(s.layer.counts).forEach(([k2, v]) => { L.counts[k2] = (L.counts[k2] || 0) + v; });
@@ -342,11 +348,66 @@ function buildLayers(sheets, levels, gridFt, baseBox, questions, answers) {
     const cols = levels[0].plan.columns || [];
     if (cols.length) { layers.S = layers.S || { disc: 'S', items: [], sheets: [], counts: {}, notes: [] }; cols.forEach(c => layers.S.items.push({ type: 'column', x: c.x, y: c.y, w: c.w, h: c.h, level: levels[0].n, sheet: levels[0].sheet.number })); }
   }
+  // + AUTOTAKEOFF: a filled square on a structural sheet is a column only on a grid line or in a wall (hold-down / strap / tag
+  // symbols are filled squares too, in clusters beside the walls): the others are parked as "not placed" (check)
+  if (layers.S && levels.length) {
+    const near = (v, list) => list.some(g => Math.abs(g - v) < 1.5);
+    const gx = gridFt ? gridFt.xs.map(g => g.x) : [], gy = gridFt ? gridFt.ys.map(g => g.y) : [];
+    const walls = new Map(levels.map(L => [L.n, L.plan.walls]));
+    const inWall = c => (walls.get(c.level) || levels[0].plan.walls).some(w => distToSeg(c, w) < (w.t || 0.5) / 2 + 0.4);
+    layers.S.items = layers.S.items.filter(c => {
+      if (c.type !== 'column' || near(c.x, gx) || near(c.y, gy) || inWall(c)) return true;
+      (layers.S.notPlaced = layers.S.notPlaced || []).push({ type: 'column', sheet: c.sheet, why: 'a filled square not on a grid line or in a wall (a hold-down / tag symbol?) — check' });
+      return false;
+    });
+  }
   // de-duplicate (the same column on the foundation and every framing plan is one column, all floors)
   if (layers.S) {
     const seen = []; layers.S.items = layers.S.items.filter(i => { if (i.type !== 'column') return true; const d = seen.find(c => hyp(c.x - i.x, c.y - i.y) < 1); if (d) { d.levels = [...new Set([...(d.levels || [d.level]), i.level])]; return false; } i.levels = [i.level]; seen.push(i); return true; });
   }
   return layers;
+}
+
+// ---------------------------------------------------------------- + AUTOTAKEOFF: the footprint and what is not placed
+// the building's footprint (feet): where most of the wall length is (the 3rd–97th percentile on each axis, all levels), plus a margin
+export function footprintOf(plans, margin = 6) {
+  const W = []; plans.forEach(P => (P && P.walls || []).forEach(w => { const L = hyp(w.b.x - w.a.x, w.b.y - w.a.y); if (L > 0.3) W.push({ x: (w.a.x + w.b.x) / 2, y: (w.a.y + w.b.y) / 2, L }); }));
+  if (W.length < 8) return null;
+  const tot = W.reduce((a, w) => a + w.L, 0);
+  const q = (key, f) => { const s = W.slice().sort((a, b) => a[key] - b[key]); let acc = 0; for (const w of s) { acc += w.L; if (acc >= tot * f) return w[key]; } return s[s.length - 1][key]; };
+  return { x0: q('x', 0.03) - margin, x1: q('x', 0.97) + margin, y0: q('y', 0.03) - margin, y1: q('y', 0.97) + margin };
+}
+const inBox = (b, p) => p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1;
+function itemInside(o, b) {
+  if (o.x != null) return inBox(b, o);
+  if (o.a) return inBox(b, o.a) || inBox(b, o.b);
+  if (o.pts && o.pts.length) return o.pts.some(p => inBox(b, { x: p[0], y: p[1] }));
+  return true;
+}
+/** P (a level's plan in building feet) → walls / openings / rooms / columns outside box removed; → the list of what was parked */
+export function parkOutside(P, b, sheet) {
+  const out = [], keep = new Map(), walls = [];
+  P.walls.forEach((w, i) => { const m = { x: (w.a.x + w.b.x) / 2, y: (w.a.y + w.b.y) / 2 }; if (inBox(b, m)) { keep.set(i, walls.length); walls.push(w); } else out.push({ type: 'wall', length: Math.round(hyp(w.b.x - w.a.x, w.b.y - w.a.y) * 10) / 10, sheet, why: 'outside the building outline on its sheet' }); });
+  const openings = P.openings.filter(o => keep.has(o.wall)).map(o => ({ ...o, wall: keep.get(o.wall) }));
+  P.openings.filter(o => !keep.has(o.wall)).forEach(o => out.push({ type: o.type || 'opening', sheet, why: 'in a wall outside the building outline' }));
+  const rooms = P.rooms.filter(r => { const ok = inBox(b, r.c || r.points[0]); if (!ok) out.push({ type: 'room', name: r.name || '', sheet, why: 'outside the building outline' }); return ok; });
+  const columns = (P.columns || []).filter(c => { const ok = inBox(b, c); if (!ok) out.push({ type: 'column', sheet, why: 'outside the building outline' }); return ok; });
+  Object.assign(P, { walls, openings, rooms, columns });
+  return out;
+}
+
+// a hatch read as walls (stairs, an "add alternate" area): diagonal pieces crossing two or more other diagonals, in a plan whose
+// walls are square to each other → parked
+export function dropHatch(P, sheet) {
+  const ang = w => { const a = Math.atan2(w.b.y - w.a.y, w.b.x - w.a.x); return Math.abs(Math.sin(2 * a)); };   // 0 when square to the axes
+  const diag = P.walls.map((w, i) => ({ w, i })).filter(o => ang(o.w) > 0.1);
+  if (!diag.length || diag.length > P.walls.length * 0.3) return [];
+  const cross = (p, q) => { const d = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); return d(p.a, p.b, q.a) * d(p.a, p.b, q.b) < 0 && d(q.a, q.b, p.a) * d(q.a, q.b, p.b) < 0; };
+  const drop = new Set(diag.filter(o => diag.filter(q => q !== o && cross(o.w, q.w)).length >= 2).map(o => o.i));
+  if (!drop.size) return [];
+  const keep = new Map(), walls = []; P.walls.forEach((w, i) => { if (!drop.has(i)) { keep.set(i, walls.length); walls.push(w); } });
+  P.openings = P.openings.filter(o => keep.has(o.wall)).map(o => ({ ...o, wall: keep.get(o.wall) })); P.walls = walls;
+  return [...drop].map(() => ({ type: 'wall', sheet, why: 'diagonal hatch lines (a stair / alternate area), not walls' }));
 }
 
 // ---------------------------------------------------------------- reading a PDF page by page (browser and Node)

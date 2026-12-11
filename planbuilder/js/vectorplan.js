@@ -105,6 +105,7 @@ export function findGrid(geom, texts) {
       if (off > c.r * 0.3) return;
       if (L > bl) { bl = L; best = s; }
     });
+    if (!best) best = dashedGridLine(geom, c);   // + AUTOTAKEOFF: a center line drawn as many short dashes (not a dash pattern)
     if (!best) return;
     const vert = Math.abs(best.x2 - best.x1) < Math.abs(best.y2 - best.y1);
     if (vert) { if (!xs.some(g => g.label === lab.text)) xs.push({ label: lab.text, x: (best.x1 + best.x2) / 2 }); }
@@ -112,6 +113,24 @@ export function findGrid(geom, texts) {
   });
   xs.sort((a, b) => a.x - b.x); ys.sort((a, b) => a.y - b.y);
   return { xs, ys };
+}
+
+// + AUTOTAKEOFF: grid lines drawn as dash-dot pieces of plain line (each dash its own segment, on a real CD set): the pieces
+// collinear with the bubble's center, on one side of it, spanning at least ten bubble radii → one line through the center
+function dashedGridLine(geom, c) {
+  let best = null;
+  for (const vert of [true, false]) {
+    const on = geom.segs.filter(s => vert ? Math.abs(s.x1 - c.cx) < 1.2 && Math.abs(s.x2 - c.cx) < 1.2 : Math.abs(s.y1 - c.cy) < 1.2 && Math.abs(s.y2 - c.cy) < 1.2);
+    for (const dir of [1, -1]) {
+      const side = on.map(s => vert ? [s.y1 - c.cy, s.y2 - c.cy] : [s.x1 - c.cx, s.x2 - c.cx]).map(([a, b]) => [a * dir, b * dir]).filter(([a, b]) => Math.min(a, b) > c.r * 0.8).map(([a, b]) => [Math.min(a, b), Math.max(a, b)]).sort((p, q) => p[0] - q[0]);
+      if (side.length < 4 || side[0][0] > c.r * 4) continue;
+      // walk outward while the gaps stay short (a dash-dot rhythm), the extent is the line
+      let end = side[0][1], n = 1; for (let i = 1; i < side.length; i++) { if (side[i][0] - end > c.r * 2) break; end = Math.max(end, side[i][1]); n++; }
+      if (n < 4 || end < c.r * 10) continue;
+      if (!best || end > best.len) best = { len: end, x1: c.cx, y1: c.cy, x2: vert ? c.cx : c.cx + dir * end, y2: vert ? c.cy + dir * end : c.cy };
+    }
+  }
+  return best;
 }
 
 // ---------------------------------------------------------------- the floor plan
@@ -150,8 +169,13 @@ export function readFloorPlan(geom, texts, k, W, H, opts = {}) {
   lines.forEach((l, i) => { if (l.src === 'f') return; const key = Math.round(l.w * 20) / 20, L = hyp(l.b.x - l.a.x, l.b.y - l.a.y), c = cls.get(key) || { w: key, len: 0, pair: 0 }; c.len += L; c.pair += Math.min(L, paired[i]); cls.set(key, c); });
   const classes = [...cls.values()].sort((a, b) => b.w - a.w);
   const good = classes.filter(c => c.len >= 10 && c.pair / c.len >= 0.45);
-  const wTop = good.length ? good[0].w : (classes[0] ? classes[0].w : 0);
-  const wallW = new Set(classes.filter(c => c.w >= wTop * 0.6 && (c.pair / Math.max(c.len, 1e-9) >= 0.3 || c.w === wTop)).map(c => c.w));
+  let wTop = good.length ? good[0].w : (classes[0] ? classes[0].w : 0);
+  // + AUTOTAKEOFF: a few heavy lines that pair (a match line, a cut-section mark, a heavy outline) are not the wall weight when a
+  // lighter class pairs up five times as much: the walls are the class that pairs most (found on a commercial CD set)
+  let byPairs = false;
+  if (good.length > 1) { const most = good.slice().sort((a, b) => b.pair - a.pair)[0]; if (most.w !== wTop && good[0].pair < most.pair * 0.25) { wTop = most.w; byPairs = true; } }
+  // (then only the weights next to it: the heavier callout / match lines and the lighter tag boxes stay out)
+  const wallW = new Set(classes.filter(c => (byPairs ? Math.abs(c.w - wTop) <= wTop * 0.35 : c.w >= wTop * 0.6) && (c.pair / Math.max(c.len, 1e-9) >= 0.3 || c.w === wTop)).map(c => c.w));
   const uniform = classes.length <= 1 || classes.every(c => wallW.has(c.w));
   const isWallLine = l => l.src === 'f' || wallW.has(Math.round(l.w * 20) / 20);
   const wl = lines.map((l, i) => ({ ...l, j: i })).filter(isWallLine);
