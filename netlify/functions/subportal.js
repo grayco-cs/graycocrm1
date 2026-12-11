@@ -1108,6 +1108,18 @@ async function loadKey(who, key, ctx){
         for (const j of ps.jobs) { const pv = poView(j, j && ps.info[j.id], ps.data); vw.push(j && !(await staffSeesForms(who, j, ctx)) ? noStaffFiles(pv) : pv); }
         /* patch BIDSHOW: the same bid posted twice (same lead / exact PO) — each job names its twins; the page lists the bids of all of them */
         try { const tw = require('./_lib/bidshow.js').twins(list); vw.forEach(function(j){ if (j && tw[j.id]) j.sameBid = tw[j.id].map(function(id){ const o = list.find(function(x){ return x && x.id === id; }) || {}; return { id: id, title: s(o.title), status: s(o.status) }; }); }); } catch (e) {}
+        /* patch PORTALONLY (owner 12/11: "ONLY PORTAL JOBS SHOW HERE"): each job says whether it was EVER on the bid portal (a person
+           put it up, made it on the bid site after 11/12, or a sub / person did something on it) — read time only, nothing stored
+           changes; the staff list hides the rest. One list read per collection. A failed read leaves the field off (= shown). */
+        try {
+          const rd = function(c){ return listRows([eq('collection', c)]).catch(function(){ return null; }); };
+          const got = await Promise.all(['invites', 'bids', 'questions', 'planreqs', 'mquotes', 'plans'].map(rd));
+          if (got.every(function(x){ return Array.isArray(x); })) {
+            const PO = require('./_lib/portalonly.js'), c = PO.activity({ invites: got[0], bids: got[1], questions: got[2], planreqs: got[3], mquotes: got[4], plans: got[5] });
+            const byId = {}; list.forEach(function(j){ if (j && j.id) byId[j.id] = j; });
+            vw.forEach(function(j){ if (j && j.id) j.everOnPortal = PO.everOnPortal(byId[j.id] || j, c(j.id)); });
+          }
+        } catch (e) {}
         return estFill(vw, ctx);   /* patch BIDEST */
       }
       const all = (await listRows([eq('collection', key)])).map(function(r){ return r.data; }).filter(function(d){ return !((key === 'bids' || key === 'mquotes') && bmGone(d)); });   /* patch MANUALBID: a withdrawn manual bid is kept (archived), listed only under Withdrawn */
@@ -1358,6 +1370,7 @@ async function saveCollection(who, key, upsert, del, ctx){
           /* patch BIDPO: nobody types a PO on the bid site — it and the CRM link are the server's (🔗 Link to CRM job is its own action) */
           if (rec._estAuto === true) rec.estimatorId = old ? s(old.estimatorId) : '';   /* patch BIDEST: the shown default is not saved as a pick */
           delete rec._estAuto;
+          delete rec.everOnPortal;   /* patch PORTALONLY: a read-time mark, never stored */
           delete rec._po; const detailsSave = rec._detailsSave === true || typeof rec._detailsSave === 'number'; delete rec._detailsSave;
           PO_FIELDS.forEach(function(k){ if (old && old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });
           /* patch BSFILL: "Use this" on the new-job form → this bid job IS that CRM lead / job / estimate (bidpo.js gives it that PO) */

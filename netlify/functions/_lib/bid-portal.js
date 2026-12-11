@@ -57,6 +57,9 @@ function personOpened(j){
 function autoOpened(j){ return !!j && j.draft !== true && bs(j.status).toLowerCase() !== 'draft' && bs(j.visibility).toLowerCase() !== 'public' && (j.autoPrivate === true || bs(j.openedBy) === 'auto') && !personOpened(j); }
 /* k: { invites, bids, questions, planreqs, mquotes } (counts) */
 function subTouched(k){ k = k || {}; return ['invites', 'bids', 'questions', 'planreqs', 'mquotes'].some(x => +k[x] > 0); }
+/* patch QAA / PORTALONLY: a plan / spec file the Lead Inbox copied in (fromLead, or its staff/lead-inbox/ path) — put there by the old
+   automatic sync, never by a person (one copy of the rule: bid-hub.js and _lib/portalonly.js use this one) */
+function leadFile(f){ return !!f && (f.fromLead === true || /^staff\/lead-inbox\//.test(bs(f.fileRef))); }
 function autoDraft(j, k){ return autoOpened(j) && !subTouched(k); }
 
 const BUCKET = 'subportal-files', SRC_BUCKET = 'crm-files', KQ = 'gc_bidportal_queue';
@@ -293,4 +296,4 @@ function make(d){
 
   return { status, draft, publish, flush, setPortal, jobIdFor, _copyFile: copyFile, _noPrices: noPrices, KQ };
 }
-module.exports = { make, BUCKET, KQ, personOpened, autoOpened, subTouched, autoDraft };
+module.exports = { make, BUCKET, KQ, personOpened, autoOpened, subTouched, autoDraft, leadFile, personBy };

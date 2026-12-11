@@ -2826,19 +2826,22 @@ function JobList({ t, jobs, user, users, invites, onOpen, bids }) {
   //  - PRIVATE jobs they were invited to (by email match)
   //  - jobs they already bid on (so they can find them later even if status changes)
   const bidJobIds = new Set(bids.filter(b => b.userId === user.id || b.coworker).map(b => b.jobId));   /* patch SUBCO: + a coworker's bid (same company) */
-  /* patch BIDPOST: archived jobs (deleted in the CRM, auto-added ones cleaned up, taken off the bid portal) are hidden — "Show archived" */
-  const [showArch, setShowArch] = useState(false);
-  const archN = user.role === 'admin' ? jobs.filter(isArchivedJob).length : 0;
-  /* patch JOBFILT (owner: "have private public and open closed jobs filter"): GrayCo staff filter the list by who sees it (All · 🔒 Private ·
-     🌐 Public) and by status (All · Open · Closed — closed = past the bid due date, ⏸ bidding closed, closed / won / lost / awarded or
-     archived). Counts on each chip; the pick is kept on this device; default All + Open. Only the jobs already loaded — no new reads.
-     (Replaces LATEBID's "Open / ⏰ Past due" tabs: a past-due job is Closed.) Subs' lists are unchanged. */
+  /* patch BIDPOST: archived jobs (deleted in the CRM, auto-added ones cleaned up, taken off the bid portal) are hidden — 🗄 Archived */
+  /* patch JOBFILT (owner: "have private public and open closed jobs filter") · patch PORTALONLY (owner 12/11: "feels confusing … ONLY PORTAL
+     JOBS SHOW HERE", "201 private jobs and I should only have like 5"): GrayCo staff see ONLY jobs that were ever on the bid portal (the
+     server's everOnPortal — a person put it up / made it on the bid site, or a sub did something on it; no field = on the portal). One
+     status choice: Open · Closed · 🗄 Archived (default Open; archived jobs are ONLY under 🗄 Archived, never under Open / Closed), then
+     who sees it (All · 🔒 Private · 🌐 Public) with counts that follow the status. Picks kept on this device. Only the jobs already
+     loaded — no new reads. Nothing stored changes (hidden, never deleted). Subs' lists are unchanged. */
+  const isAdm = user.role === 'admin';
+  const pjobs = isAdm ? jobs.filter(j => !(j && j.everOnPortal === false)) : jobs;
   const [jfVis, setJfVis] = useState(() => jfLoad('vis'));
   const [jfSt, setJfSt] = useState(() => jfLoad('st'));
   const jfVisOk = (j, v) => v === 'all' || jfVisOf(j) === v;
-  const jfStOk = (j, v) => v === 'all' || (v === 'closed') === jfClosed(j);
-  const visibleJobs = user.role === 'admin'
-    ? jobs.filter(j => showArch ? isArchivedJob(j) : jfVisOk(j, jfVis) && jfStOk(j, jfSt))
+  const jfStOk = (j, v) => v === 'archived' ? isArchivedJob(j) : !isArchivedJob(j) && (v === 'closed') === jfClosed(j);
+  const showArch = isAdm && jfSt === 'archived';
+  const visibleJobs = isAdm
+    ? pjobs.filter(j => jfStOk(j, jfSt) && jfVisOk(j, jfVis))
     : jobs.filter(j => {
         if (isArchivedJob(j)) return false;
         if (bidJobIds.has(j.id)) return true;  // always show jobs they've bid on
@@ -2846,23 +2849,22 @@ function JobList({ t, jobs, user, users, invites, onOpen, bids }) {
         return canSeeJob(j, user, invites);
       });
 
-  const tabSt = on => ({ border: `1px solid ${styles.border}`, background: on ? '#FFFBEB' : '#fff', borderRadius: 999, padding: '6px 14px', cursor: 'pointer', fontWeight: 600, fontSize: 13 });
-  const archBtn = (archN > 0 || user.role === 'admin') && (
-    <div style={{ margin: '0 0 12px', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-      {user.role === 'admin' && !showArch && <div data-jobfilt="1" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <span style={{ fontSize: 12, fontWeight: 700, color: styles.text2 }}>{Ls('Who sees it', 'Quién lo ve')}</span>
+  const tabSt = on => ({ border: `1px solid ${on ? '#B45309' : styles.border}`, background: on ? '#FFFBEB' : '#fff', color: on ? '#92400E' : '#1C1917', borderRadius: 999, padding: '7px 16px', cursor: 'pointer', fontWeight: 700, fontSize: 14 });
+  const chipSt = on => ({ border: `1px solid ${on ? '#B45309' : styles.border}`, background: on ? '#FFFBEB' : 'transparent', color: on ? '#92400E' : styles.text2, borderRadius: 999, padding: '3px 10px', cursor: 'pointer', fontWeight: 600, fontSize: 12 });
+  const archBtn = isAdm && (
+    <div data-jobfilt="1" style={{ margin: '0 0 12px', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+      <div role="group" aria-label={Ls('Status', 'Estado')} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {[['open', Ls('Open', 'Abiertos')], ['closed', Ls('Closed', 'Cerrados')], ['archived', '🗄 ' + t.archivedJobs]].map(([v, l]) =>
+          <button key={v} type="button" data-jf-st={v} data-jobtab={v} data-archived-toggle={v === 'archived' ? '1' : undefined} aria-pressed={jfSt === v}
+            onClick={() => { setJfSt(v); jfSave('st', v); }} style={tabSt(jfSt === v)}>
+            {l} ({pjobs.filter(j => jfStOk(j, v)).length})</button>)}
+      </div>
+      <div role="group" aria-label={Ls('Who sees it', 'Quién lo ve')} style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center', marginLeft: 4 }}>
+        <span style={{ fontSize: 12, fontWeight: 700, color: styles.text2, marginRight: 2 }}>{Ls('Who sees it:', 'Quién lo ve:')}</span>
         {[['all', Ls('All', 'Todos')], ['private', '🔒 ' + t.private], ['public', '🌐 ' + t.public]].map(([v, l]) =>
-          <button key={v} type="button" data-jf-vis={v} aria-pressed={jfVis === v} onClick={() => { setJfVis(v); jfSave('vis', v); }} style={tabSt(jfVis === v)}>
-            {l} ({jobs.filter(j => jfVisOk(j, v) && jfStOk(j, jfSt)).length})</button>)}
-        <span style={{ fontSize: 12, fontWeight: 700, color: styles.text2, marginLeft: 6 }}>{Ls('Status', 'Estado')}</span>
-        {[['all', Ls('All', 'Todos')], ['open', Ls('Open', 'Abiertos')], ['closed', Ls('Closed', 'Cerrados')]].map(([v, l]) =>
-          <button key={v} type="button" data-jf-st={v} data-jobtab={v} aria-pressed={jfSt === v} onClick={() => { setJfSt(v); jfSave('st', v); }} style={tabSt(jfSt === v)}>
-            {l} ({jobs.filter(j => jfStOk(j, v) && jfVisOk(j, jfVis)).length})</button>)}
-      </div>}
-      {archN > 0 && <button type="button" data-archived-toggle="1" onClick={() => setShowArch(!showArch)}
-        style={{ border: `1px solid ${styles.border}`, background: showArch ? '#FFFBEB' : '#fff', borderRadius: 999, padding: '6px 14px', cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>
-        🗄 {showArch ? t.hideArchived : t.showArchived} ({archN})
-      </button>}
+          <button key={v} type="button" data-jf-vis={v} aria-pressed={jfVis === v} onClick={() => { setJfVis(v); jfSave('vis', v); }} style={chipSt(jfVis === v)}>
+            {l} ({pjobs.filter(j => jfStOk(j, jfSt) && jfVisOk(j, v)).length})</button>)}
+      </div>
     </div>
   );
   if (visibleJobs.length === 0) {
@@ -3005,10 +3007,10 @@ function isArchivedJob(j) { return !!j && (j.status === 'archived' || !!j.archiv
 /* patch JOBFILT: the staff list's two filters — kept per device (try/catch: a blocked storage just means the default) */
 const JF_KEY = { vis: 'gc_jobfilt_vis', st: 'gc_jobfilt_st' };
 function jfLoad(k) { let v = ''; try { v = localStorage.getItem(JF_KEY[k]) || ''; } catch (e) { /* the default */ }
-  return k === 'vis' ? (/^(private|public)$/.test(v) ? v : 'all') : (/^(all|closed)$/.test(v) ? v : 'open'); }
+  return k === 'vis' ? (/^(private|public)$/.test(v) ? v : 'all') : (/^(closed|archived)$/.test(v) ? v : 'open'); }   /* patch PORTALONLY: Open · Closed · 🗄 Archived (an old 'all' → Open) */
 function jfSave(k, v) { try { localStorage.setItem(JF_KEY[k], v); } catch (e) { /* this device only */ } }
 function jfVisOf(j) { return j && j.visibility === 'private' ? 'private' : 'public'; }   /* no field = public (canSeeJob's rule) */
-function jfClosed(j) { return isArchivedJob(j) || /^(closed|won|lost|awarded)$/i.test(String((j && j.status) || '')) || !!(j && j.biddingClosed) || jobPastDue(j); }
+function jfClosed(j) { return /^(closed|won|lost|awarded)$/i.test(String((j && j.status) || '')) || !!(j && j.biddingClosed) || jobPastDue(j); }
 /* patch LATEBID: past the sub due date — the server's rule (bid due date + time, Central; no time = the end of that day) */
 function jobPastDue(j) {
   const d = String((j && j.bidDueDate) || '').slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;

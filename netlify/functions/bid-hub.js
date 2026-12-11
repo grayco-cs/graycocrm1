@@ -167,7 +167,7 @@ function postedOnPurpose(j){
 /* patch QAA (owner 11/12: "start fresh — bid portal empty"): a plan / spec file the Lead Inbox copied in from the bid-board e-mail
    (fromLead, or its staff/lead-inbox/ path) was put there by the old automatic sync, not by a person — it does not make an auto-added
    job "real". A file a person uploaded on the bid site (staff/<month>/…, staff/plans/…) still does. Archived, never deleted. */
-function leadFile(f){ return !!f && (f.fromLead === true || /^staff\/lead-inbox\//.test(s(f.fileRef))); }
+function leadFile(f){ return BPX.leadFile(f); }   /* patch PORTALONLY: the one rule lives in _lib/bid-portal.js */
 function autoAdded(j, k){
   const fromLead = s(j.createdBy) === 'lead-inbox' || !!(j.leadInbox && s(j.leadInbox.id));
   return fromLead && !postedOnPurpose(j) && !(k.plans - (k.leadPlans || 0)) && !k.bids && !k.invites && !k.questions && !arr(j.specDocs).filter(f => !leadFile(f)).length;
