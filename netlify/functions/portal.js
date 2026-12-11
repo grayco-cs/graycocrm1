@@ -2367,6 +2367,7 @@ async function aqSend0(item, now){
     const nr = await newsLib().sendNews({ to: item.to, subject: item.subject, html: h });
     return nr.ok ? (nr.skipped ? { ok: true, skipped: nr.skipped } : { ok: true }) : { ok: false, error: nr.error || 'The e-mail did not go out (' + (nr.status || 'no answer') + ').' };
   }
+  if (item.channel === 'sms' && item.kind === 'portal_docs') return dsShareSendText(item);   /* patch DOCSHARE: the hand-picked "tell the customer" text */
   if (item.channel === 'sms' && item.kind === 'thank_you') return glCustText(item);   /* patch GOLIVE2: the thank-you text goes from the GrayCo number (Twilio) */
   if (item.channel === 'sms') { const t = await sendText(item.to, item.text); return t.ok ? { ok: true } : { ok: false, error: 'Texting is not set up yet (' + (t.skipped || 'no provider') + ').' }; }
   if (!s(process.env.RESEND_API_KEY)) return { ok: false, error: 'E-mail is not set up on Netlify (RESEND_API_KEY).' };
@@ -3656,6 +3657,77 @@ function docsMailHtml(view, titles, link){
     '<p style="text-align:center;margin:22px 0"><a href="' + esc(link) + '" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:13px 22px;border-radius:10px;display:inline-block">View it in my portal</a></p>' +
     '<p style="font-size:13px;color:#55626F">Questions? Call ' + esc(view.pm.name || 'us') + (view.pm.phone ? ' at ' + esc(view.pm.phone) : '') + ' or the office at ' + OFFICE_PHONE + '.</p></div></div>';
 }
+/* ── patch DOCSHARE (owner 12/11: "when i post documents in projects click if visible on portal, email, or just in crm" + "email means
+   I email or text them, most will be on portal"): a person posting files picked "📣 Portal + let the customer know" (✉️ E-mail and / or
+   📱 Text). ONE message per batch per job, listing the files, with the portal link — queued as the same ✅ Approvals card as the
+   automatic "New in your GrayCo portal" e-mail (kind portal_docs): nothing goes out until it is approved there, with every rule that
+   path has (data-entry mode, 🔕, STOP, quiet hours, go-live, the job's ⚙ Automations). Who: admins, the office and PMs (by role).
+   The files are marked in gc_portal_notice (doc:<id>, batch) so the automatic notice never announces them again. Never a sub's money
+   paper or payroll (docsuper-core.js custNever), whatever the page sent. ── */
+function dsShareRoleOk(who, data){
+  if (!who || low(who.role) === 'marketing') return false;
+  try { if (require('./_lib/staff-role.js').isOfficeOrAdmin(who)) return true; } catch (e) {}
+  const u = arr(data && data.users).find(function(x){ return x && low(x.email) === low(who.email) && x.active !== false; });   /* the CRM user's role (gc_staff only says staff) */
+  const r = low(who.role) + ' ' + low(u && u.role);
+  return /project\s*manager|\bpm\b|\bapm\b|assistant\s*(pm|project)|office|admin|owner/.test(r) && !/marketing|crew|field|labor|helper|viewer/.test(r);
+}
+function dsShareText(view, titles){
+  const job = clip(s(view.job.name) || 'your job', 60);
+  const list = titles.slice(0, 6).map(function(t){ return clip(t, 50); }).join(', ') + (titles.length > 6 ? ' and ' + (titles.length - 6) + ' more' : '');
+  return clip('GrayCo: ' + (titles.length === 1 ? 'a new document is' : titles.length + ' new documents are') + ' in your GrayCo portal for ' + job + ': ' + list + '. ' + LINK_PH, 600);
+}
+async function shareNotice(pid, body, who){
+  const wantE = body.email === true, wantT = body.text === true;
+  if (!wantE && !wantT) return { status: 400, out: { ok: false, error: 'Pick ✉️ E-mail or 📱 Text.' } };
+  const files = (Array.isArray(body.files) ? body.files : []).slice(0, 60).map(function(f){ return { id: clip(s(f && f.id), 80), name: clip(s(f && f.name), 160) }; }).filter(function(f){ return f.name; });
+  if (!files.length) return { status: 400, out: { ok: false, error: 'No files to tell the customer about.' } };
+  const data = await crmData(true);
+  if (!dsShareRoleOk(who, data)) return { status: 403, out: { ok: false, error: 'Telling a customer about new documents is for admins, the office and PMs.' } };
+  const p = findProject(data, pid);
+  if (!p) return { status: 404, out: { ok: false, retry: true, error: 'The job is not in the cloud yet — try again in a minute.' } };
+  if (/lost|dead|cancel/.test(low(p.status))) return { status: 200, out: { ok: false, error: 'The job is lost / cancelled — nothing is sent.' } };
+  if (!jaAllows(data, p, 'docsNotice')) return { status: 200, out: { ok: false, off: 'docsNotice', error: 'The new-papers notice is turned off for this job (⚙ Automations) — nothing was queued.' } };
+  const docs = arr(data.projectDocs);
+  const shown = files.filter(function(f){
+    const d = f.id ? docs.find(function(x){ return x && s(x.id) === f.id; }) : null;
+    if (d && (d.portalShare !== true || d.docArchived === true || d.deleted === true)) return false;   /* in the cloud and not on the portal: never announced */
+    return !custNeverDoc(Object.assign({}, d || {}, { name: (d && d.name) || f.name }));
+  });
+  if (!shown.length) return { status: 200, out: { ok: false, error: 'None of these files may be shown to the customer — nothing was queued.' } };
+  const c = CR().contactOf(data, p);
+  const doE = wantE && /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(c.email), doT = wantT && !!phone10(c.phone);
+  if (!doE && !doT) return { status: 200, out: { ok: false, error: wantE && !wantT ? 'No e-mail on file for this customer.' : !wantE ? 'No cell on file for this customer.' : 'No e-mail or cell on file for this customer.' } };
+  const view = await buildView(data, p);
+  const titles = shown.map(function(f){ try { return PSEC().cleanTitle(f.name) || f.name; } catch (e) { return f.name; } });
+  const key = s(body.batch).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || ('m' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'));
+  const batch = 'share_' + key;
+  const txt = dsShareText(view, titles);
+  const subject = titles.length === 1 ? 'New in your GrayCo portal: ' + titles[0] : titles.length + ' new papers in your GrayCo portal — ' + (view.job.name || 'your job');
+  const meta = { batch: batch, keys: shown.map(function(f){ return f.id ? 'doc:' + f.id : ''; }).filter(Boolean), manual: true, by: s(who.email), byName: s(who.name), files: titles, sourceAt: new Date().toISOString() };
+  let q;
+  if (doE) {
+    if (doT) meta.reach = { route: 'both', label: '✉️ E-mail + 📱 text', alsoText: { to: phone10(c.phone), text: txt } };
+    q = await queueApproval({ id: 'appr_docs_' + pid + '_' + batch, kind: 'portal_docs', pid: pid, jobName: p.name, pm: pmOf(data, p), to: c.email,
+      title: '📣 ' + (titles.length === 1 ? '1 new document' : titles.length + ' new documents') + ' — tell the customer (' + (doT ? 'e-mail + text' : 'e-mail') + ')',
+      subject: subject, html: docsMailHtml(view, titles, LINK_PH), attachments: titles.map(function(x){ return { name: x, kind: 'portal' }; }), meta: meta });
+  } else {
+    q = await queueApproval({ id: 'appr_docs_' + pid + '_' + batch, kind: 'portal_docs', pid: pid, jobName: p.name, pm: pmOf(data, p), to: phone10(c.phone), channel: 'sms',
+      title: '📣 ' + (titles.length === 1 ? '1 new document' : titles.length + ' new documents') + ' — tell the customer (text)',
+      subject: 'New documents text', html: textHtml(txt), attachments: [], meta: meta });
+  }
+  const nowIso = new Date().toISOString();
+  const rows = meta.keys.map(function(k, i){ return { doc_key: pid + '|' + k, project_id: pid, title: clip(titles[i] || '', 120), first_seen_at: nowIso, sent_at: nowIso, batch_id: batch, result: 'approval' }; });
+  if (rows.length) { try { await fetch(sbUrl() + '/rest/v1/gc_portal_notice?on_conflict=doc_key', { method: 'POST', headers: H({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify(rows) }); } catch (e) {} }
+  return { status: 200, out: { ok: true, queued: !!q, approval: true, id: 'appr_docs_' + pid + '_' + batch, via: doE && doT ? 'email+text' : doE ? 'email' : 'text', count: titles.length,
+    left: shown.length < files.length ? files.length - shown.length : 0, noEmail: wantE && !doE, noCell: wantT && !doT } };
+}
+/* an approved text-only card: the portal link made now, then the one customer text path (STOP / declined / 🔕 checked there) */
+async function dsShareSendText(item){
+  let token = ''; try { token = await createFor(item.jobId, 'approved: portal_docs'); } catch (e) { return { ok: false, error: 'Could not make the portal link.' }; }
+  const r = await glCustText(Object.assign({}, item, { text: s(item.text).split(LINK_PH).join(linkFor(null, token)) }));
+  if (r.ok && item.meta && item.meta.batch) { try { await fetch(sbUrl() + '/rest/v1/gc_portal_notice?batch_id=eq.' + encodeURIComponent(item.meta.batch), { method: 'PATCH', headers: H({ Prefer: 'return=minimal' }), body: JSON.stringify({ result: 'texted' }) }); } catch (e) {} }
+  return r;
+}
 /* the hourly run: every job with something waiting */
 async function notifyAll(opts){
   opts = opts || {};
@@ -3909,7 +3981,7 @@ exports.handler = async function (event) {
   const action = s(body.action || 'view');
 
   /* STAFF */
-  if (['create', 'revoke', 'regenerate', 'status', 'final-now', 'send-link', 'settings', 'notify-docs', 'approval', 'invoice-pdf', 'news', 'links', 'payment-receipt', 'gate', 'subshare', 'devices', 'claimhelp', 'portalsee', 'portal-docs'].indexOf(action) >= 0) {
+  if (['create', 'revoke', 'regenerate', 'status', 'final-now', 'send-link', 'settings', 'notify-docs', 'approval', 'invoice-pdf', 'news', 'links', 'payment-receipt', 'gate', 'subshare', 'devices', 'claimhelp', 'portalsee', 'portal-docs', 'share-notice'].indexOf(action) >= 0) {   /* patch DOCSHARE: share-notice */
     const who = await gcStaffAuth(event);
     if (!who.ok && who.statusCode === 403 && !svcKey()) return reply(500, headers, { ok: false, error: 'Server setting missing: SUPABASE_SERVICE_KEY (without it the staff list cannot be read).' });
     if (!who.ok) return reply(who.statusCode, headers, { ok: false, error: who.error });
@@ -4026,6 +4098,7 @@ exports.handler = async function (event) {
       }
       if (action === 'send-link') return reply(200, headers, await sendLink(pid, event, who.email));
       if (action === 'notify-docs') return reply(200, headers, await notifyDocs(pid, event, {}));
+      if (action === 'share-notice') { const sn = await shareNotice(pid, body, who); return reply(sn.status, headers, sn.out); }   /* patch DOCSHARE */
       const token = await createFor(pid, who.email);
       return reply(200, headers, { ok: true, active: true, url: linkFor(event, token) });
     } catch (e) {
