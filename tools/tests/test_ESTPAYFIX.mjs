@@ -20,7 +20,7 @@
 //      invoice) and estimates saved before keep their schedules
 //      · commercial at $8,000 and $50,000 (first day on site 10 / 40 / 40 / 10 Net 30), the customer's terms Net 15, none on file →
 //        Net 30 + a picker saved to the customer; a home's balance at the final walkthrough, the 40% draw due within 15 days;
-//        the 🏁 Final walkthrough's reminder for the PM
+//        the 🏁 Final walkthrough's balance reminder (under $10,000); the PM's mid-job draw #2 reminder on the job page
 //   C. the job page on an iPhone: Project Manager (a roofing PM), Assistant Project Manager and a "Roofing PM" role get the simple PM
 //      page (8 buttons, the rest under ➕ More); the Admin keeps the full grid; screenshots of the same commercial job, Admin and PM
 // Screenshots → $GC_SHOTS (default the estpayfix scratch dir)
@@ -55,6 +55,8 @@ function world(pmRole, title){
     { id: 'R1', po: 'PO-R1', autoPO: 'PO-R1', name: 'Demo Homeowner — Kitchen', client: 'Demo Homeowner', address: '10 Demo St, Memphis TN', type: 'Residential Reno', pm: 'Demo PM', status: 'bidding', updatedAt: now, createdAt: now },
     { id: 'P3', po: 'PO-3', autoPO: 'PO-3', name: 'Demo Office TI', client: 'Demo GC Two', address: '3 Demo Pkwy, Memphis TN', type: 'Commercial TI', isCommercial: true, pm: 'Demo PM', status: 'bidding', updatedAt: now, createdAt: now },
     { id: 'P4', po: 'PO-4', autoPO: 'PO-4', name: 'Demo Warehouse TI', client: 'Demo GC Two', address: '4 Demo Pkwy, Memphis TN', type: 'Commercial TI', isCommercial: true, pm: 'Demo PM', status: 'bidding', updatedAt: now, createdAt: now },
+    { id: 'J2', po: 'PO-J2', autoPO: 'PO-J2', name: 'Demo Homeowner — Addition', client: 'Demo Homeowner', address: '14 Demo St, Memphis TN', type: 'Residential Reno', pm: 'Demo PM', status: 'In Progress', pct: 50, contract: 20000, contractSignedAt: now, drawMode: 'plan',
+      drawPlan: { key: 'dep5050', v: 2, rows: [{ id: 'd1', name: 'signing', when: 'signing', type: 'pct', v: 10, dep: true }, { id: 'd2', name: '50% complete', when: 'mark', atPct: 50, type: 'pct', v: 40, inv: 15, walk: 'mid' }, { id: 'd3', name: 'completion', when: 'final', type: 'pct', v: 50 }], total: 20000, from: 'EVJ2', at: now } },
     { id: 'I1', po: 'PO-I1', autoPO: 'PO-I1', name: 'Demo Claim — Roof', client: 'Demo Insured A', address: '11 Demo St, Memphis TN', type: 'Insurance Claim', claimNumber: 'CLM-DEMO-1', insCarrier: 'Demo Mutual', deductible: 1000, pm: 'Demo PM', status: 'bidding', updatedAt: now, createdAt: now },
     { id: 'I2', po: 'PO-I2', autoPO: 'PO-I2', name: 'Demo Claim — Water', client: 'Demo Insured B', address: '12 Demo St, Memphis TN', type: 'Insurance Claim', claimNumber: 'CLM-DEMO-2', insCarrier: 'Demo Mutual', pm: 'Demo PM', status: 'bidding', updatedAt: now, createdAt: now },
     { id: 'J1', po: 'PO-J1', autoPO: 'PO-J1', name: 'Demo Homeowner — Deck', client: 'Demo Homeowner', address: '13 Demo St, Memphis TN', type: 'Residential Reno', pm: 'Demo PM', status: 'In Progress', pct: 5, contract: 9999, contractSignedAt: now, drawMode: 'plan',
@@ -64,6 +66,7 @@ function world(pmRole, title){
   H.cset('estimates', [{ id: 'EVOLD1', pid: 'R1', name: 'Kitchen (saved 12/9)', client: 'Demo Homeowner', status: 'Draft', lines: L, totalCharge: 12000, firstSavedAt: '2026-12-09T15:00:00Z', savedAt: '2026-12-09T15:00:00Z', drawPlan: { key: 'dep5050', _fe: false, by: 'default', rows: OLD } },
     { id: 'EVOLD2', pid: 'R1', name: 'Kitchen (saved, no schedule rows)', client: 'Demo Homeowner', status: 'Draft', lines: L, totalCharge: 12000, firstSavedAt: '2026-12-01T15:00:00Z', savedAt: '2026-12-01T15:00:00Z' }]);
   for (const k of ['projectDocs', 'leads', 'cos', 'invs', 'schedule', 'subs', 'changeOrders', 'invoices']) H.cset(k, []);
+  H.cset('invoices', [{ id: 'INVJ2D1', pid: 'J2', type: 'client', drawIds: ['d1'], amt: 2000, status: 'paid', paidAt: now, date: now.slice(0, 10) }, { id: 'INVJ2D2', pid: 'J2', type: 'client', drawIds: ['d2'], amt: 8000, status: 'draft', date: now.slice(0, 10) }]);
   H.cset('customers', [{ id: 'CU1', name: 'Demo Builders LLC', type: 'GC', gcInfo: { payTerms: 'Net 15' }, updatedAt: now }, { id: 'CU2', name: 'Demo GC Two', type: 'GC', gcInfo: {}, updatedAt: now }]);
 }
 H.onFn('automations', () => ({ ok: true, settings: true, row: { progress_autodraw: true }, log: [], admin: true, held: {} }));
@@ -301,9 +304,19 @@ try {
   const dep = await Q.ev(async () => { const n = window._gcPayTerms.scanDeposits(); await new Promise(r => setTimeout(r, 800)); const l = (window._crm.invoices || []).filter(i => i && i.pid === 'J1'); return { n, inv: l.map(i => ({ amt: i.amt, ids: i.drawIds, st: i.status })) }; });
   ok(dep.inv.length === 1 && Math.abs(dep.inv[0].amt - 100) < 0.005 && (dep.inv[0].ids || []).join() === 'd1', 'a won job on this schedule: the deposit invoice draft is $100', dep);
   const wk = await Q.ev(async () => { const p = window._crm.projects.find(x => x.id === 'J1'), n = window._gcPayTerms.walkNote(p); let sheet = null; try { if (window._gcA8 && window._gcA8.wt && window._gcA8.wt.open) { window._gcA8.wt.open('J1'); await new Promise(r => setTimeout(r, 900)); const w = document.querySelector('[data-ps-walk]'); sheet = w ? w.textContent : ''; } } catch (e) { sheet = 'ERR ' + e.message; } return { n: n.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '), sheet }; });
-  const wk2 = await Q.ev(() => window._gcPayTerms.walkNote({ id: 'X', contract: 20000, drawPlan: { key: 'dep5050', rows: [{ id: 'd1', name: 'signing', when: 'signing', type: 'pct', v: 10, dep: true }, { id: 'd2', name: '50% complete', when: 'mark', atPct: 50, type: 'pct', v: 40, inv: 15, walk: 'mid' }, { id: 'd3', name: 'completion', when: 'final', type: 'pct', v: 50 }] } }).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '));
-  ok(/Collect the balance here \(due at the final walkthrough\) — \$9,899/.test(wk.n) && /Nothing is sent to the customer/.test(wk.n) && (wk.sheet === null || /Collect the balance here/.test(wk.sheet)), 'the 🏁 Final walkthrough (a home under $10,000): "Collect the balance here" for the PM — shown only', wk);
-  ok(/Try to collect draw #2 here \(due within 15 days\) — \$8,000/.test(wk2), 'a home of $10,000+: "Try to collect draw #2 here (due within 15 days)"', wk2);
+  const mid = async () => { await Q.ev(() => { document.querySelectorAll('#_gcJobDash,#gc-qe,#gc-qe-pv,.gc-a8-ov').forEach(o => o.remove()); window._gcJobDashboard('J2'); }); await H.waitFor(Q, () => !!document.getElementById('_gcJobDash'), null, 15000); await sleep(1500); return Q.ev(() => { const e = document.querySelector('#_gcJobDash [data-ps-mid]'); return e ? { t: e.textContent, vis: e.getClientRects().length > 0 } : null; }); };
+  const m1 = await mid();
+  ok(m1 && m1.vis && /^💵 Mid-job walkthrough: ask for draw #2 — \$8,000 \(due within 15 days\)/.test(m1.t) && /nothing is sent to the customer/.test(m1.t), 'a home of $10,000+: the 40% draw\'s invoice exists, not paid → the PM\'s job page: "Mid-job walkthrough: ask for draw #2 — $8,000 (due within 15 days)"', m1);
+  await Q.ev(() => document.querySelector('#_gcJobDash [data-ps-mid]').scrollIntoView({ block: 'center' })); await sleep(300);
+  await qp.screenshot({ path: path.join(SHOTS, 'estpayfix_mid_draw_pm_iphone.png') });
+  ok((await Q.ev(() => window._gcPayTerms.walkNote(window._crm.projects.find(x => x.id === 'J2')))) === '', '… and not on the Final walkthrough sheet (too late there)');
+  { const cl = H.cget('invoices'); if (Array.isArray(cl)) H.cset('invoices', cl.map(i => i && i.pid === 'J2' && (i.drawIds || []).includes('d2') ? Object.assign({}, i, { status: 'paid', paidAt: new Date().toISOString(), updatedAt: new Date().toISOString() }) : i)); }   /* paid in the office (the cloud too) */
+  await Q.ev(() => { const f = l => (l || []).map(i => i && i.pid === 'J2' && (i.drawIds || []).includes('d2') ? Object.assign({}, i, { status: 'paid', paidAt: new Date().toISOString(), updatedAt: new Date().toISOString() }) : i); window._crm.invoices = f(window._crm.invoices); if (window._setInvoices) window._setInvoices(f); });
+  await H.waitFor(Q, () => (window._crm.invoices || []).filter(i => i && i.pid === 'J2' && (i.drawIds || []).includes('d2')).every(i => i.status === 'paid'), null, 10000);
+  const m2 = await mid();
+  ok(!m2, 'paid → the reminder is gone', m2 && await Q.ev(() => ({ inv: (window._crm.invoices || []).filter(i => i && i.pid === 'J2').map(i => i.id + ':' + i.status + ':' + (i.drawIds || []).join('+')), note: window._gcPayTerms.midNote(window._crm.projects.find(x => x.id === 'J2')).slice(0, 60) })));
+  const m3 = await Q.ev(() => { window._crm.invoices = (window._crm.invoices || []).map(i => i && i.id === 'INVJ2D2' ? Object.assign({}, i, { status: 'draft', paidAt: '' }) : i); const p = Object.assign({}, window._crm.projects.find(x => x.id === 'J2'), { pm: 'Someone Else' }); return window._gcPayTerms.midNote(p); });
+  ok(m3 === '', 'only the job\'s own PM sees it', m3);
   const old = await Q.ev(() => { const E = id => (window._gcEstimatesState || window._crm.estimates).find(e => e.id === id), P = window._gcPropTerms; return [P.state(E('EVOLD1')).plan, P.state(E('EVOLD2')).plan].map(pl => window._gcPayTerms.text(window._gcPayTerms.calc(pl.rows, pl.total))); });
   ok(/^Deposit at signing: \$100 · 50% at the agreed halfway mark: \$5,900 \(\$6,000 less the \$100 deposit\) · 50% at final completion: \$6,000$/.test(old[0]) && /^Deposit at signing: \$100 · 50%/.test(old[1]), 'estimates saved before keep their schedules (saved rows; one saved without rows keeps the old default)', old);
   ok(!Q.errs.length, 'no page errors', Q.errs.slice(0, 3));

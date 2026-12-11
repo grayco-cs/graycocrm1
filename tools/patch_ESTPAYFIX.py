@@ -102,9 +102,21 @@ once("function line(d){ return K.rowText(d, d.amount != null); }",
      "var COMROWS = [{ id: 'd1', name: 'First day on site', when: 'mark', atPct: 1, type: 'pct', v: 10, site: true }, { id: 'd2', name: '50% complete', when: 'mark', atPct: 50, type: 'pct', v: 40 },\n"
      "  { id: 'd3', name: 'substantial completion (before the punch list)', when: 'mark', atPct: 100, type: 'pct', v: 40 }, { id: 'd4', name: 'completion', when: 'final', type: 'pct', v: 10, net: 30 }];\n"
      "/* the 🏁 Final walkthrough: a gentle reminder for the PM when the job's payment #2 is collected there (shown only — nobody is contacted) */\n"
-     "function walkNote(p){ try { var R = p && p.drawPlan && Array.isArray(p.drawPlan.rows) ? K.clean(p.drawPlan.rows) : []; var i = -1; R.forEach(function(r, k){ if (r.walk && i < 0) i = k; }); if (i < 0) return ''; var T = num(p.contract) || num(p.contractAmt) || num(p.drawPlan.total), c = K.calc(R, T), r = c.rows[i], amt = T > 0 && r ? ' — ' + money(r.amount) : '';\n"
+     "function walkNote(p){ try { var R = p && p.drawPlan && Array.isArray(p.drawPlan.rows) ? K.clean(p.drawPlan.rows) : []; var i = -1; R.forEach(function(r, k){ if (r.walk === 'final' && !(r.inv > 0) && i < 0) i = k; }); if (i < 0) return ''; var T = num(p.contract) || num(p.contractAmt) || num(p.drawPlan.total), c = K.calc(R, T), r = c.rows[i], amt = T > 0 && r ? ' — ' + money(r.amount) : '';\n"
      "  var head = r.inv > 0 ? 'Try to collect draw #' + (i + 1) + ' here (due within ' + r.inv + ' days)' + amt : 'Collect the balance here (due at the final walkthrough)' + amt;\n"
      "  return '<div data-ps-walk style=\"margin:8px 0;padding:8px 10px;border:1px solid #fde68a;border-radius:10px;background:#fffbeb;color:#78350f;font-weight:700;font-size:13px\">💵 ' + esc(head) + '<span style=\"display:block;font-weight:500\">' + (r.inv > 0 ? 'Getting it at the walkthrough beats waiting the ' + r.inv + ' days. ' : '') + 'Nothing is sent to the customer from here.</span></div>'; } catch (e) { warn(e); return ''; } }\n"
+     "/* owner 12/10: a home of $10,000+ — from the moment the 40% (50% complete) draw's invoice exists until it is paid, the job's PM sees\n"
+     "   \"Mid-job walkthrough: ask for draw #2 — $X (due within 15 days)\" on the job page (the PM only; nothing is sent to the customer) */\n"
+     "function midNote(p){ try { if (!p || !p.drawPlan || !Array.isArray(p.drawPlan.rows)) return ''; var R = K.clean(p.drawPlan.rows), i = -1; R.forEach(function(r, k){ if (r.walk === 'mid' && r.inv > 0 && i < 0) i = k; }); if (i < 0) return '';\n"
+     "  var me = meUser(), nm = low(me && me.name), pmN = low(p.pm || p.projectManager); if (!nm || !pmN || nm !== pmN) return '';\n"
+     "  var id = R[i].id, L = arr(C().invoices).filter(function(x){ return x && s(x.pid) === s(p.id) && arr(x.drawIds).indexOf(id) >= 0 && !/^(void|cancel|delet)/i.test(s(x.status)); }); if (!L.length) return '';\n"
+     "  if (L.some(function(iv){ return (/paid/i.test(s(iv.status)) && !/unpaid|partial/i.test(s(iv.status))) || s(iv.paidAt) || s(iv.paidDate); })) return '';   /* paid (on any of its invoices) → gone */\n"
+     "  var T = num(p.contract) || num(p.contractAmt) || num(p.drawPlan.total), amt = T > 0 ? K.calc(R, T).rows[i].amount : num(L[0].amt);\n"
+     "  return '<div data-ps-mid role=\"note\" style=\"margin:8px 0;padding:10px 12px;border:1px solid #fde68a;border-radius:12px;background:#fffbeb;color:#78350f;font-weight:700;font-size:14px\">💵 Mid-job walkthrough: ask for draw #' + (i + 1) + ' — ' + money(amt) + ' (due within ' + R[i].inv + ' days)<span style=\"display:block;font-weight:500;font-size:12.5px\">For you only — nothing is sent to the customer from here.</span></div>'; } catch (e) { warn(e); return ''; } }\n"
+     "function midPlace(pid){ try { var d = D.getElementById('_gcJobDash'); if (!d) return; arr([].slice.call(d.querySelectorAll('[data-ps-mid]'))).forEach(function(x){ x.remove(); }); var p = arr(C().projects).filter(function(x){ return x && s(x.id) === s(pid); })[0], h = midNote(p); if (!h) return;\n"
+     "  var at = d.querySelector('.gc-fs-jm') || d.querySelector('.gcfp-grid'); if (at && at.parentNode) at.insertAdjacentHTML('beforebegin', h); else d.insertAdjacentHTML('beforeend', h); } catch (e) { warn(e); } }\n"
+     "(function(){ var f = W._gcJobDashboard; if (typeof f !== 'function' || f.__gcPM2) return; var w = function(jobId){ var r = f.apply(this, arguments), id = s(jobId && jobId.id ? jobId.id : jobId); midPlace(id); later(function(){ midPlace(id); }, 700); return r; };\n"
+     "  try { Object.keys(f).forEach(function(k){ if (!(k in w)) w[k] = f[k]; }); } catch (e) {} w.__gcPM2 = true; W._gcJobDashboard = w; })();   /* one draw after the page settles; no repeating timer */\n"
      "function startRows(key, tplKey, ctx){\n"
      "  ctx = ctx || {}; var fam = K.familyOf(key); if (!fam) return null;\n"
      "  var T = num(ctx.total), dep = depAmt();\n"
@@ -145,7 +157,7 @@ once("  var tx = el.querySelector('[data-ps-text]'); if (tx) tx.textContent = 'P
      "  var tx = el.querySelector('[data-ps-text]'); if (tx) tx.textContent = 'Prints: ' + K.text(c);\n"
      "  try { var wh = warnHtml(s(el.getAttribute('data-ps-host')), p), we = el.querySelector('[data-ps-warn]'); if (we) we.remove(); if (wh && tx) tx.insertAdjacentHTML('beforebegin', wh); } catch (e) {}   /* patch ESTPAYFIX */")
 once("  nextOf: nextOf, forecast: forecast, won: won, canEdit: canEdit,",
-     "  nextOf: nextOf, forecast: forecast, won: won, canEdit: canEdit, startRows: startRows, walkNote: walkNote, COMROWS: COMROWS, bigWhy: bigWhy, dedWhy: dedWhy, sendWhy: sendWhy, BIG: BIG,")
+     "  nextOf: nextOf, forecast: forecast, won: won, canEdit: canEdit, startRows: startRows, walkNote: walkNote, midNote: midNote, COMROWS: COMROWS, bigWhy: bigWhy, dedWhy: dedWhy, sendWhy: sendWhy, BIG: BIG,")
 
 # 8. the quick form: the start schedule follows the total until a person changes it; ↺ goes back to following; 📤 waits on the rules
 once("var st = S.cur, total = qTotal(st), key = 'dep5050', rows = null, p = proj(st.pid);", "var st = S.cur, total = qTotal(st), key = 'dep5050', rows = null, p = proj(st.pid), start = null, kind = '';")
