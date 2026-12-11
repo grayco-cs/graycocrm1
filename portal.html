@@ -754,6 +754,7 @@ function loadView(){
   return api('view').then(function(r){
     if (!r.data || !r.data.ok) { notActive(r.data && r.data.error); return; }
     V = r.data;
+    try { window.__gcPortalKind = { commercial: V.commercial === true }; } catch (e) {}   /* patch PORTALKIND2: for the signing block's E-SIGN wording */
     try { coBrand(V.company); } catch (e) {}   /* patch COTRAIN */
     var c = V.customer || {}, j = V.job || {};
     /* patch GCPORTAL: a company client is greeted by its name ("A & B Construction Co., Inc. — your project", never "Hi A") */
@@ -865,7 +866,7 @@ function reachBlock(){
     es ? 'Preguntas o citas: oficina (901) 585-0944, texto (901) 582-8255 o su Portal GrayCo.' : 'Questions or scheduling: office (901) 585-0944, text (901) 582-8255, or your GrayCo Portal.', h('br'),
     es ? 'Pagos y facturación: ' : 'Payments and billing: ', h('a', { href: 'mailto:billing@grayco-cs.com', text: 'billing@grayco-cs.com' }), h('br'),
     V && V.insJob ? (es ? 'Reclamos de seguro: ' : 'Insurance claims: ') : null, V && V.insJob ? h('a', { href: 'mailto:claims@grayco-cs.com', text: 'claims@grayco-cs.com' }) : null, V && V.insJob ? h('br') : null,   /* patch PORTALKIND: only on a job marked insurance (the server's V.insJob) */
-    es ? 'Emergencia (agua, fuego): llame al (901) 582-8255 (24/7).' : 'Emergency (water, fire): call (901) 582-8255 (24/7).']);   /* patch CUSTPORTAL (owner 11/02): the emergency line is 582-8255; the office stays 585-0944 */
+    V && V.commercial ? null : (es ? 'Emergencia (agua, fuego): llame al (901) 582-8255 (24/7).' : 'Emergency (water, fire): call (901) 582-8255 (24/7).')]);   /* patch PORTALKIND2: not on a GC / commercial portal */   /* patch CUSTPORTAL (owner 11/02): the emergency line is 582-8255; the office stays 585-0944 */
 }   /* EMAILMAP-patch */
 function infoCard(){
   var c = V.customer || {};
@@ -1169,19 +1170,19 @@ function estCards(){
   var L = (V && V.estimates) || [];
   return L.map(function(x){
     var st = EST_ST[x.status] || EST_ST.Sent;
-    var head = h('div', { class: 'row', style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap' }, [h('h2', { style: 'margin:0;flex:1', text: (LANG === 'es' ? 'Estimado' : 'Estimate') + (x.num ? ' #' + x.num : '') }), h('span', { class: st[1], 'data-est-status': x.status, text: st[0] })]);
+    var head = h('div', { class: 'row', style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap' }, [h('h2', { style: 'margin:0;flex:1', text: (V && V.commercial ? (LANG === 'es' ? 'Oferta / Propuesta' : 'Bid / Proposal') : (LANG === 'es' ? 'Estimado' : 'Estimate')) + (x.num ? ' #' + x.num : '') }),   /* patch PORTALKIND2: a GC / commercial customer's bid */ h('span', { class: st[1], 'data-est-status': x.status, text: st[0] })]);
     var meta = h('div', { class: 'muted', text: [x.title, x.date ? (LANG === 'es' ? 'Enviado ' : 'Sent ') + dt(x.date) : '', x.version > 1 ? 'version ' + x.version : ''].filter(Boolean).join(' · ') });
     var total = x.total != null ? h('div', { style: 'font-size:26px;font-weight:800;margin:8px 0 4px', 'data-est-total': '1', text: usd(x.total) }) : null;
     var scope = (x.scope || []).length ? h('div', { class: 'est-scope', style: 'margin:6px 0 10px' }, (x.scope || []).map(function(l){ return h('div', { class: 'line' }, [h('span', { text: l.label }), h('span', { text: l.amount != null ? usd(l.amount) : '' })]); })) : null;
     var act = h('div', { class: 'act', style: 'display:flex;gap:8px;flex-wrap:wrap' });
     var estNote = h('div', { class: 'muted', 'data-est-nosign': '1', hidden: true, text: LANG === 'es' ? 'Su gerente de proyecto se lo enviará para firmar — o haga una pregunta abajo.' : 'Your project manager will send it to you to sign — or ask a question below.' });
     if (x.pdf) act.appendChild(h('a', { class: 'btn gold', href: x.pdf, target: '_blank', rel: 'noopener', 'data-est-pdf': '1', text: '📄 ' + (LANG === 'es' ? 'Ver PDF' : 'View PDF'), on: { click: function(){ try { post(FN, { action: 'est-viewed', estId: x.id, projectId: PID || undefined, preview: PREVIEW || undefined }, cred()); } catch (e) {} } } }));
-    if (x.status !== 'Accepted' && x.status !== 'Declined') act.appendChild(h('button', { type: 'button', class: 'btn', 'data-est-sign': '1', text: '✅ ' + (LANG === 'es' ? 'Aceptar y firmar' : 'Accept & sign'), on: { click: function(){
+    if (x.status !== 'Accepted' && x.status !== 'Declined') act.appendChild(h('button', { type: 'button', class: 'btn', 'data-est-sign': '1', text: '✅ ' + (V && V.commercial ? (LANG === 'es' ? 'Aceptar y firmar la oferta' : 'Accept & sign the bid') : (LANG === 'es' ? 'Aceptar y firmar' : 'Accept & sign')), on: { click: function(){
       var go2 = function(){ var el = x.signId && document.querySelector('.es-item[data-id="' + x.signId + '"]'); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); return true; } return false; };
       var noPaper = function(){ estNote.hidden = false; };   /* patch PORTALQA: said in the card (was a blocking alert) */
       if (TAB !== 'home') { go('home'); setTimeout(function(){ if (!go2()) noPaper(); }, 700); } else if (!go2()) noPaper(); } } }));
     act.appendChild(h('button', { type: 'button', class: 'btn', 'data-est-ask': '1', text: '💬 ' + (LANG === 'es' ? 'Hacer una pregunta' : 'Ask a question'), on: { click: function(){
-      go('msgs'); setTimeout(function(){ var ta = $('cMsgText'); if (ta) { ta.value = 'About estimate' + (x.num ? ' #' + x.num : '') + ' (' + x.title + '): '; ta.focus(); } }, 300); } } }));
+      go('msgs'); setTimeout(function(){ var ta = $('cMsgText'); if (ta) { ta.value = (V && V.commercial ? 'About bid / proposal' : 'About estimate') + (x.num ? ' #' + x.num : '') + ' (' + x.title + '): '; ta.focus(); } }, 300); } } }));
     var note = x.status === 'Accepted' ? h('div', { class: 'muted', text: (LANG === 'es' ? 'Aceptado ' : 'Accepted ') + dt(x.signedAt) }) : null;
     return h('section', { class: 'card', 'data-est-card': x.id }, [head, meta, total, scope, act, estNote, note]);
   });
@@ -1437,6 +1438,78 @@ function coSignCard(){
 }
 window._gcPortalPayRefresh = function(){ if (V && TAB === 'pay') draw(); };
 /* ── INVOICES & PAYMENTS ── */
+/* ── patch PORTALKIND2 (owner 12/11: GC portal clean-up) — only when the SERVER says this is a GC / commercial customer (V.commercial) ──
+   The E-SIGN consent in commercial words: no Notice of Cancellation (a home-solicitation paper), no "your project", no homeowner
+   selections / warranty-certificate lines. The legal text itself is legal2.js's (one source); only these phrases change. */
+var COM_ESIGN = [[/ for your project\./g, ' for this work.'], [/, warranty certificates,/g, ','], [/, selections,/g, ','], [/ and notices about your project\./g, ' and notices about the work.'],
+  [/ \(for example the Notice of Cancellation, which GrayCo gives you in duplicate\)/g, ''], [/ It may delay your project /g, ' It may delay the work ']];
+window._gcComEsign = function(el){ comEsign(el); };
+function comEsign(el){
+  try { var tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null), n; while ((n = tw.nextNode())) { var v = n.nodeValue, w = v; COM_ESIGN.forEach(function(r){ w = w.replace(r[0], r[1]); }); if (w !== v) n.nodeValue = w; } el.setAttribute('data-gc-esign-com', '1'); } catch (e) {}
+}
+/* Payments for a GC / commercial customer: the pay apps (the #g= project page's list — retainage held / released, ✅ Approve, the PDF in the
+   document chosen on the job: AIA-style G702 / G703 or the standard pay app), change orders, invoices and payments — never the
+   homeowner lines (cash to the PM, "no credit cards yet", the 15-day reminder) */
+var PA_MSG = {};
+function payAppsCard(){
+  var P = V.payApps; if (!P) return null;
+  var es = LANG === 'es', R = P.retainage || {};
+  var kids = [h('div', { class: 'muted', 'data-pa-format': P.format, text: (es ? 'Documento: ' : 'Document: ') + P.formatLabel })];
+  kids.push(h('div', { class: 'money', 'data-pa-ret': '1' }, [
+    h('div', null, [h('span', { class: 'muted', text: es ? 'Retención retenida' : 'Retainage held' }), h('b', { text: usd(R.held) })]),
+    h('div', null, [h('span', { class: 'muted', text: es ? 'Retención liberada' : 'Retainage released' }), h('b', { text: usd(R.released) })])]));
+  var list = (P.payapps || []).slice().reverse();
+  if (!list.length) kids.push(h('div', { class: 'empty', text: es ? 'Aún no hay solicitudes de pago.' : 'No pay applications yet.' }));
+  list.forEach(function(x){
+    var k = 'pa' + x.id, it = h('div', { class: 'inv', 'data-pa-id': x.id });
+    var stx = x.status === 'sent' ? 'Waiting for your approval' : x.status === 'approved' ? 'Approved' + (x.approvedBy ? ' by ' + x.approvedBy : '') : x.status === 'paid' ? 'Paid' : x.status;
+    it.appendChild(h('div', { class: 'line', style: 'border:none;padding:0' }, [h('b', { text: 'Pay app #' + x.number + (x.period ? ' — ' + x.period : '') }), h('span', { class: 'pill ' + (x.status === 'sent' ? 'now' : 'ok'), text: stx })]));
+    it.appendChild(h('div', { class: 'muted', text: [x.formatLabel, 'This period ' + usd(x.amount), x.retainage ? 'retainage held ' + usd(x.retainage) : '', x.sentAt ? 'sent ' + dt(x.sentAt) : '', x.paidAt ? 'paid ' + dt(x.paidAt) : ''].filter(Boolean).join(' · ') }));
+    var act = h('div', { class: 'act' });
+    if (x.hasPdf) act.appendChild(h('button', { type: 'button', class: 'btn', 'data-pa-pdf': x.id, text: '📄 View PDF', on: { click: function(){
+      post(FN, { action: 'payapp-file', id: x.id, projectId: PID || undefined, preview: PREVIEW || undefined }, cred()).then(function(r){ if (r.data && r.data.ok && r.data.url) window.open(r.data.url, '_blank', 'noopener'); else { PA_MSG[k] = (r.data && r.data.error) || 'Could not open it.'; draw(); } }); } } }));
+    it.appendChild(act);
+    if (x.status === 'sent') {
+      var nm = h('input', { type: 'text', class: 'sel-name', maxlength: '80', autocomplete: 'name', placeholder: 'Type your name to approve', 'aria-label': 'Your name' });
+      var note = h('input', { type: 'text', class: 'sel-name', maxlength: '400', placeholder: 'Note to GrayCo (optional)', 'aria-label': 'Note to GrayCo' });
+      var b = h('button', { type: 'button', class: 'btn gold', 'data-pa-approve': x.id, text: '✅ Approve pay app #' + x.number, on: { click: function(){
+        if (nm.value.trim().length < 2) { PA_MSG[k] = 'Type your name to approve.'; return draw(); }
+        b.disabled = true;
+        post(FN, { action: 'payapp-approve', id: x.id, name: nm.value, note: note.value, projectId: PID || undefined, preview: PREVIEW || undefined }, cred()).then(function(r){
+          if (r.data && r.data.ok) { PA_MSG[k] = 'Approved — thank you. GrayCo is told.'; return loadView().then(function(){ go('pay'); }); }
+          PA_MSG[k] = (r.data && r.data.error) || 'Could not approve it — call ' + OFFICE + '.'; b.disabled = false; draw(); }); } } });
+      b.disabled = PREVIEW;
+      it.appendChild(nm); it.appendChild(note); it.appendChild(b);
+    }
+    if (PA_MSG[k]) it.appendChild(h('div', { class: 'muted', role: 'status', text: PA_MSG[k] }));
+    kids.push(it);
+  });
+  return card('💵 ' + (es ? 'Solicitudes de pago' : 'Pay applications'), kids, 'gcPayApps');
+}
+function payCommercial(){
+  var m = V.money || {}, out = [payRetCard(), coSignCard()].filter(Boolean);
+  var pac = payAppsCard(); if (pac) out.push(pac);
+  var gcos = (V.payApps && V.payApps.cos) || [];
+  if (gcos.length) out.push(card('📝 Change orders', gcos.slice().reverse().map(function(x){ return h('div', { class: 'line', 'data-pa-co': x.id }, [h('span', { text: '#' + x.number + ' — ' + x.title + ' · ' + ({ requested: 'GrayCo is pricing it', sent: 'Waiting for your signature', priced: 'Priced', signed: 'Signed' }[x.status] || x.status) }), h('span', { text: x.amount != null ? usd(x.amount) : '' })]); })));
+  out.push(h('section', { class: 'card' }, [h('h2', { text: 'Contract & payments' }),
+    h('div', { class: 'money' }, [
+      h('div', null, [h('span', { class: 'muted', text: 'Contract' }), h('b', { text: m.contract ? usd(m.contract) : '—' })]),
+      h('div', null, [h('span', { class: 'muted', text: 'Paid so far' }), h('b', { text: usd(m.paid) })]),
+      h('div', null, [h('span', { class: 'muted', text: 'Balance due now' }), h('b', { text: usd(m.due) })]),
+      h('div', null, [h('span', { class: 'muted', text: 'Change orders' }), h('b', { text: usd((m.changeOrders || []).reduce(function(t, c){ return t + (Number(c.amount) || 0); }, 0)) })])
+    ]),
+    h('div', { class: 'how', 'data-pa-how': '1' }, [h('b', { text: 'How to pay' }),
+      h('span', null, ['By check made out to ' + coName() + ', or ACH / direct deposit (call ' + OFFICE + ' or e-mail billing@grayco-cs.com for our bank details and W-9).'])].concat(V.payNow && V.payNow.on ? payCardH() : [])),
+    h('div', { class: 'muted' }, ['Billing questions, lien waivers, sworn statements: ', h('a', { href: 'mailto:billing@grayco-cs.com', text: 'billing@grayco-cs.com' }), ' · ', h('a', { href: 'tel:9015850944', text: '(901) 585-0944' })])]));
+  var cos = m.changeOrders || [];
+  if (cos.length) out.push(card('Approved change orders', cos.map(function(c){ return h('div', { class: 'line' }, [h('span', { text: c.title + (c.date ? ' · ' + dt(c.date) : '') }), h('span', { text: usd(c.amount) })]); })));
+  var inv = m.invoices || [];
+  out.push(card('Invoices', inv.length ? inv.map(invRow) : [h('div', { class: 'empty', text: 'No invoices yet.' })]));
+  var ps = m.payments || [];
+  out.push(card('Payment history', ps.length ? ps.map(function(x){ return h('div', { class: 'line' }, [h('span', { text: dt(x.date) + (x.method && x.method !== 'Payment' ? ' · ' + x.method : '') }), h('span', { text: usd(x.amount) })]); })
+    : [h('div', { class: 'empty', text: 'No payments yet.' })]));
+  return out;
+}
 /* patch PAYTERMS (owner 12/9): the payment schedule from the signed proposal — what is due next, then each payment */
 var PS_PILL = { paid: 'ok', due: 'due', next: 'now', later: 'skip' };
 function payTermsCard(sc){
@@ -1448,6 +1521,7 @@ function payTermsCard(sc){
     .concat((sc.rows || []).map(function(r){ return h('div', { class: 'line', 'data-ps-row': r.id }, [h('span', { text: r.label }), h('span', { class: 'pill ' + (PS_PILL[r.state] || 'skip'), text: r.state === 'paid' ? 'Paid' : r.state === 'due' ? 'Invoiced' : r.state === 'next' ? 'Next' : 'Later' })]); })));
 }
 function pay(){
+  if (V.commercial) return payCommercial();   /* patch PORTALKIND2 */
   if (V.insurance) return [payRetCard(), coSignCard()].filter(Boolean).concat(insPay());   /* patch INSP */   /* patch PORTALPAY: + the return message, change orders to sign */
   var m = V.money || {}, out = [payRetCard(), coSignCard()].filter(Boolean);
   out.push(h('section', { class: 'card' }, [h('h2', { text: 'Invoices & payments' }),
@@ -2150,6 +2224,7 @@ function itemBox(x){
   go.disabled = PREVIEW; no.disabled = PREVIEW;
   /* LEGAL2-patch: the E-SIGN / UETA consent comes BEFORE any signature; residential contracts also show the Notice of Cancellation */
   var esg = window.GCLegal ? window.GCLegal.esignBox({ base: '' }) : null, cnc = null;
+  if (esg && window.__gcPortalKind && window.__gcPortalKind.commercial && window._gcComEsign) window._gcComEsign(esg.el);   /* patch PORTALKIND2: the commercial wording of the E-SIGN consent (the server's kind, set by the main page) */
   if (esg) box.appendChild(esg.el);
   if (window.GCLegal && (x.kind === 'contract' || x.kind === 'estimate') && !(D && D.job && D.job.group === 'commercial')) { cnc = window.GCLegal.cancelBox((D && D.job && D.job.state) || 'TN', { base: '', address: (D && D.job && D.job.address) || '', po: '' }); box.appendChild(cnc.el); }
   box.appendChild(h('label', { class: 'muted', text: 'Your full name' })); box.appendChild(nm);
@@ -2816,7 +2891,7 @@ function gcDraw(){
     v.payapps.slice().reverse().forEach(function(x){
       var k = 'pa' + x.id, it = h('div', { class: 'gcp-item', 'data-gcp-id': x.id });
       it.appendChild(h('div', { class: 'gcp-row' }, [h('b', { text: '#' + x.number + (x.period ? ' — ' + x.period : '') }), h('span', { class: 'pill ' + (x.status === 'sent' ? 'now' : 'ok'), text: x.status === 'sent' ? 'Waiting for your approval' : x.status === 'approved' ? 'Approved' + (x.approvedBy ? ' by ' + x.approvedBy : '') : x.status === 'paid' ? 'Paid' : x.status })]));
-      it.appendChild(h('div', { class: 'muted', text: 'This period ' + usd(x.amount) + (x.retainage ? ' · retainage held ' + usd(x.retainage) : '') + (x.sentAt ? ' · sent ' + dt(x.sentAt) : '') }));
+      it.appendChild(h('div', { class: 'muted', text: (x.formatLabel ? x.formatLabel + ' · ' : '') + 'This period ' + usd(x.amount) + (x.retainage ? ' · retainage held ' + usd(x.retainage) : '') + (x.sentAt ? ' · sent ' + dt(x.sentAt) : '') }));
       var acts = h('div', { class: 'gcp-acts' }, [x.hasPdf ? h('button', { type: 'button', class: 'btn', text: '📄 View PDF', on: { click: function(){ openFile('gc-payapp-file', x.id, k); } } }) : null]);
       it.appendChild(acts);
       if (x.status === 'sent') {
