@@ -11,8 +11,10 @@ notice again; the server had no de-duplication (only 1 per minute per thread -> 
   * AWARDSUB (this page): the "won / is active — no sub picked yet" notice goes as kind 'jobstatus' (server default: 🔔 Bell
     only — one in-CRM item per person + job, however many devices ask); generic scopes ("Scope of work", "Other work",
     "General", "Labor", "Materials" …) are never a missing trade (tools/quiettext_core.js isGenericScope).
-  * ⚙ Admin settings → 📱 Staff texts (tools/quiettext_tail.js): every automated staff text, Text / Bell only / Off, the daily
-    limit; office view leaves it out (OFFICE_CUT_SECS); the server checks admin (appr-away op stafftexts).
+  * ⚙ Admin settings → 📱 Texts & e-mails (tools/quiettext_tail.js; step B — was 📱 Staff texts): every automated text and
+    e-mail by audience (employees / subs & suppliers / customers), Text / E-mail / Bell only / Off / As today per kind, required
+    kinds locked with the reason, per-audience limits, the staff daily digest; office view leaves it out (OFFICE_CUT_SECS); the
+    server checks admin (appr-away op stafftexts). Rerunning this script on a patched page refreshes that block.
   * My 🔔 items (from the 🏖 Away state call the page already makes) show as To-Do lines.
 Server (not this script): netlify/functions/_lib/stafftext.js (kinds, modes, bell, guard), _lib/smsalert.js (mode + guard in
 notify() / staffDirect()), appr-away.js (notify mode, op stafftexts, state.bell). Tests: tools/tests/test_QUIETTEXT.mjs.
@@ -22,12 +24,23 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', 'index.html')
 src = open(path, encoding='utf-8').read()
 MARK = '__GC_PATCH_QUIETTEXT__'
-if MARK in src:
-    print('already patched'); sys.exit(0)
 
 
 def rd(n):
     return open(os.path.join(HERE, n), encoding='utf-8').read().rstrip('\n')
+
+
+if MARK in src:
+    # step B (owner 12/11 "texts and e-mails"): already patched -> bring the core + panel block up to date (idempotent)
+    OPEN = '<script id="gc-patch-quiettext">\n'
+    a = src.index(OPEN); b = src.index('</script>', a)
+    want = OPEN + '/* ' + MARK + ' */\n' + rd('quiettext_core.js') + '\n' + rd('quiettext_tail.js') + '\n'
+    if src[a:b] == want:
+        print('already patched'); sys.exit(0)
+    assert '</script' not in want[len(OPEN):].lower()
+    src = src[:a] + want + src[b:]
+    open(path, 'w', encoding='utf-8').write(src)
+    print('updated QUIETTEXT block'); sys.exit(0)
 
 
 def once(s, old, new):

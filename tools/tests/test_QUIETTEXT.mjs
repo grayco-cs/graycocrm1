@@ -107,6 +107,86 @@ const bellOf = e => (kv[ST.BELL] || []).filter(x => x.to === e);
   ok(sent.length === 2, 'jobstatus switched to Text → texted', r);
   ok(JSON.stringify(QC.readModes([{ id: 'a', mode: 'bell' }, { id: 'b', mode: 'nope' }, { id: 'c', mode: 'off' }])) === '{"a":"bell","c":"off"}', 'panel: readModes keeps only text / bell / off');
 
+  /* ════ step B: every audience — texts AND e-mails ════ */
+  const SN = require(path.join(FN, '_lib', 'subnotify.js'));
+  const CR = require(path.join(FN, '_lib', 'custreach.js'));
+  const mails = []; SA._D.mail = async (to, subj, html) => { mails.push({ to, subj, html }); return true; };
+
+  console.log('8. required kinds are locked');
+  reset();
+  await AA._act({ op: 'stafftexts', save: true, modes: { s_lien_waiver: 'off', s_password_reset: 'off', c_past_due_final: 'off', emergency: 'off', s_paper_expired: 'bell' } }, who);
+  let v = (await AA._act({ op: 'stafftexts' }, who)).out;
+  const row = id => v.rows.find(x => x.id === id);
+  ok(['s_lien_waiver', 's_password_reset', 'c_past_due_final', 'emergency', 's_paper_expired', 'c_esign', 'c_receipt', 'c_stop', 'e_signin'].every(id => row(id) && row(id).locked && row(id).why), 'required kinds are locked, each with a reason');
+  ok(row('s_lien_waiver').mode === 'auto' && row('c_past_due_final').mode === 'auto' && row('emergency').mode === 'text', 'a save cannot turn a locked kind off');
+  ok(ST.subMode(await ST.settings(true), 'lien_waiver') === 'auto' && ST.custMode(await ST.settings(), 'past_due_final') === 'auto', 'the send paths see them as always-on');
+  ok(['required', 'useful', 'not'].every(b => v.rows.some(r => r.bucket === b)) && v.rows.some(r => r.aud === 'customer' && r.paused), 'every row has a bucket; customer rows say they wait for 2027');
+
+  console.log('9. caps per audience');
+  const st = {}; const D0 = Date.parse('2026-12-14T16:00:00Z');   /* Mon 10 AM Central */
+  ok(ST.audClaim(st, 'sub', 'sub@example.com', D0).ok && ST.audClaim(st, 'sub', 'sub@example.com', D0 + 6e4).ok, 'sub: 2 a day go');
+  ok(ST.audClaim(st, 'sub', 'sub@example.com', D0 + 12e4).why === 'sub-day', 'sub: the third that day is capped');
+  ok(ST.audClaim(st, 'sub', 'sub@example.com', D0 + 864e5).ok, 'sub: next day goes again');
+  ok(ST.audClaim(st, 'customer', '9015550100', D0).ok && ST.audClaim(st, 'customer', '9015550100', D0 + 36e5).why === 'customer-day', 'customer: 1 a day');
+  ok(ST.audClaim(st, 'customer', '9015550100', D0 + 864e5).ok && ST.audClaim(st, 'customer', '9015550100', D0 + 2 * 864e5).ok, 'customer: days 2 and 3 go');
+  ok(ST.audClaim(st, 'customer', '9015550100', D0 + 3 * 864e5).why === 'customer-week', 'customer: the 4th in a week is capped');
+  ok(ST.audClaim(st, 'customer', '9015550100', D0 + 8 * 864e5).ok, 'customer: a week later goes again');
+  ok(st.log.length >= 3 && st.log.every(x => !/9015550100|sub@example/.test(x.key)), 'capped ones are logged (masked)');
+  // customer deliver: over the cap → a portal post, no text
+  reset(); T = D0;
+  portal._core.kvListUpdate = async (k, fn) => { const r = fn(kv[k] || []); if (r && r.list) kv[k] = r.list; return { ok: true }; };
+  await ST.claimAud('customer', '9015550100');
+  let d = await CR.deliver({ route: 'text', phone: '9015550100', qtKind: 'c_est_followup' }, { pid: 'P1', text: 'Any questions on your estimate?', kind: 'estimate_followup', id: 'x1' });
+  ok(d.capped === 'customer-day' && sent.length === 0 && (kv.gc_portal_auto_posts || []).length === 1, 'customer over the cap → portal post, no text', d);
+  d = await CR.deliver({ route: 'text', phone: '9015550100', qtKind: 'c_past_due_final' }, { pid: 'P1', text: 'Final notice', kind: 'past_due_final', id: 'x2' }).catch(e => ({ err: String(e) }));
+  ok(!d.capped, 'a required kind (past-due final) is never capped', d);
+  // sub: mode + cap through subnotify.send
+  const SM = []; Object.assign(SN._D, { now: () => T, readSettings: async () => null, state: async () => kv.q, cas: async f => { const nv = f(kv.q || null); if (nv !== undefined) kv.q = nv; return { ok: true }; },
+    account: async () => ({ id: 'U1', approved: true }), portal: async () => true, sendMail: async (to, subj) => { SM.push({ to, subj }); return true; }, sendText: async () => ({ ok: true }) });
+  const ctx = { hoursLeft: 10 };
+  let o = await SN.send({ kind: 'schedule_change', to: 'sub@example.com', subject: 'Start moved', html: '<p>Start moved</p>', ctx, jobId: 'J1' });
+  ok(o.mail === 'sent' && SM.length === 1, 'sub: an urgent schedule change e-mails (As today)', o);
+  await ST.save({ modes: { s_schedule_change: 'bell' } }, 'admin@example.com');
+  o = await SN.send({ kind: 'schedule_change', to: 'sub2@example.com', subject: 'Start moved again', html: '<p>x</p>', ctx, jobId: 'J2' });
+  ok(o.mail === 'portal' && o.portal && SM.length === 1, 'sub: Bell only → portal, no e-mail', o);
+  await ST.save({ modes: { s_schedule_change: 'off' } }, 'admin@example.com');
+  o = await SN.send({ kind: 'schedule_change', to: 'sub3@example.com', subject: 'x', html: '<p>x</p>', ctx, jobId: 'J3' });
+  ok(o.mode === 'off' && o.mail === 'portal' && SM.length === 1, 'sub: Off → no e-mail / text (portal list only)', o);
+  await ST.save({ modes: { s_schedule_change: 'auto' }, caps: { sub: 1 } }, 'admin@example.com');
+  o = await SN.send({ kind: 'schedule_change', to: 'sub@example.com', subject: 'Third', html: '<p>x</p>', ctx, jobId: 'J4' });
+  ok(o.capped === true && o.mail === 'portal' && SM.length === 1, 'sub: over the per-sub cap → portal only', o);
+
+  console.log('10. the staff daily digest');
+  reset(); T = DAY;   /* 10 AM Central */
+  await ST.save({ digest: { on: true, channel: 'text', hour: 16 } }, 'admin@example.com');
+  for (const t of ['Bid on Job A wins over the estimate pick', 'Order materials for Job B', 'Subs taken off Job C']) { r = (await AA._act({ op: 'notify', to: 'Pat Manager', kind: 'job', title: t }, who)).out; }
+  ok(r.digest === true && sent.length === 0 && pushed.length === 0, 'digest on: job notices are queued, not texted / pushed', r);
+  ok((kv[ST.DIGKEY].q['pat@grayco-cs.com'] || []).length === 3, 'three items waiting for the summary');
+  r = (await AA._act({ op: 'notify', to: 'Pat Manager', kind: 'inspection', title: 'Failed inspection on Job D' }, who)).out;
+  ok(sent.length === 1, 'a non-digest kind (inspection) still texts at once');
+  r = await ST.digestFlush({ text: async (e, b) => { sent.push({ to: e, body: b }); return true; } });
+  ok(r.why === 'not yet' && sent.length === 1, 'before the digest hour: nothing');
+  T = Date.parse('2026-12-10T22:05:00Z');   /* 4:05 PM Central */
+  r = await SA.digestRun();
+  const dg = sent.filter(x => /Daily summary \(3\)/.test(x.body));
+  ok(r.sent === 1 && dg.length === 1, 'at 4 PM: ONE summary text with the three', { r, last: sent[sent.length - 1] });
+  r = await SA.digestRun(); ok(!r.sent, 'once a day only');
+  await ST.save({ digest: { on: false } }, 'admin@example.com');
+
+  console.log('11. Off / Bell / Text / E-mail toggles (staff + customer)');
+  reset();
+  await ST.save({ modes: { n_inspection: 'email' } }, 'admin@example.com');
+  r = (await AA._act(insp, who)).out;
+  ok(r.emailed && r.emailed.length === 1 && mails.length === 1 && sent.length === 0 && pushed.length === 0, 'staff E-mail → one e-mail, no text / push', r);
+  r = (await AA._act(insp, who)).out; ok(mails.length === 1, 'the same e-mail again within 24 h → suppressed');
+  const cu = { phone: '9015550100', email: 'c@example.com' }, base = () => ({ route: 'text', label: 'Text' });
+  ok(CR.qtMode(base(), 'estimate_followup', cu, ST.clean({ modes: { c_est_followup: 'off' } })).route === 'none', 'customer Off → not sent');
+  ok(CR.qtMode(base(), 'estimate_followup', cu, ST.clean({ modes: { c_est_followup: 'bell' } })).route === 'portal', 'customer Bell → portal only');
+  ok(CR.qtMode(base(), 'estimate_followup', cu, ST.clean({ modes: { c_est_followup: 'email' } })).route === 'email', 'customer E-mail → e-mail');
+  ok(CR.qtMode({ route: 'email' }, 'estimate_followup', cu, ST.clean({ modes: { c_est_followup: 'text' } })).route === 'text', 'customer Text → text');
+  ok(CR.qtMode(base(), 'estimate_followup', cu, ST.clean({})).route === 'text', 'customer As today → unchanged');
+  ok(CR.qtMode(base(), 'past_due_final', cu, ST.clean({ modes: { c_past_due_final: 'off' } })).route === 'text', 'customer required kind ignores Off');
+
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

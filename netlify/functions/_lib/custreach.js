@@ -190,7 +190,7 @@ async function routeFor(data, p, kind, o){
     const off = await _D.off(email, phone);
     const now = _D.now();
     const cu = { pref: set ? set.ch : [], active: isActive(act.lastSeen, act.pushOn, now), pushOn: !!act.pushOn, everSignedIn: !!s(act.lastSeen), email: email, phone: phone, emailOff: off.email, textOff: off.text };
-    const r = channelsFor(cu, kind);
+    const r = qtMode(channelsFor(cu, kind), kind, cu, await qtSettings());   /* QUIETTEXT step B: ⚙ Admin → 📱 Texts & e-mails */
     return Object.assign(r, { email: email, phone: phone, lastSeen: s(act.lastSeen), pushOn: !!act.pushOn, prefKey: k, prefBy: set ? s(set.byName || set.by) : '', prefAt: set ? s(set.at) : '' });
   } catch (e) {
     if (!warned) { warned = true; try { console.log('[custreach] could not work out how to reach the customer — the automation goes as before (' + s(e && e.message).slice(0, 80) + ')'); } catch (e2) {} }
@@ -253,8 +253,33 @@ async function sendText(ph, body, pid){
   return r && r.ok ? Object.assign({ via: 'text' }, r) : { ok: false, why: s(r && (r.why || r.status)) || 'not sent' };
 }
 async function linkFor(pid, why){ const C = core(); try { return C.linkFor(null, await C.createFor(pid, why || 'auto: customer message')); } catch (e) { return ''; } }
+/* QUIETTEXT step B: the kind's mode (auto = their setting as above · text · email · bell = portal only · off; a required kind —
+   the past-due FINAL notice — is locked on auto) and the customer cap (1 a day, 3 a week; required kinds never count; over →
+   a portal post instead). Fails open (as before) when the settings cannot be read. */
+async function qtSettings(){ try { return await require('./stafftext.js').settings(); } catch (e) { return null; } }
+function qtMode(r, kind, cu, set){
+  if (!set || !r) return r;
+  let ST; try { ST = require('./stafftext.js'); } catch (e) { return r; }
+  const id = ST.custRow(kind); if (!id) return r;
+  const m = ST.modeOf(set, id); r.qtKind = id; r.qtMode = m;
+  if (m === 'auto') return r;
+  if (m === 'off') return Object.assign(r, { route: 'none', label: LABEL.none, why: 'turned off in 📱 Texts & e-mails' });
+  if (m === 'bell') return Object.assign(r, { route: 'portal', label: LABEL.portal, why: 'portal only (📱 Texts & e-mails)' });
+  if (m === 'text') return cu && cu.phone && !cu.textOff ? Object.assign(r, { route: 'text', label: LABEL.text, why: 'text (📱 Texts & e-mails)' }) : r;
+  if (m === 'email') return cu && cu.email && !cu.emailOff ? Object.assign(r, { route: 'email', label: LABEL.email, why: 'e-mail (📱 Texts & e-mails)' }) : r;
+  return r;
+}
+async function qtCap(r){
+  let ST; try { ST = require('./stafftext.js'); } catch (e) { return { ok: true }; }
+  if (!r || !r.qtKind || ST.isLocked(r.qtKind)) return { ok: true };
+  const key = ph10(r.phone) || low(r.email); if (!key) return { ok: true };
+  return ST.claimAud('customer', key);
+}
 async function deliver(r, o){
   o = o || {};
+  if (r && (r.route === 'text' || r.route === 'both' || (r.route === 'email' && r.qtKind))) {   /* QUIETTEXT step B: over the customer cap → the portal */
+    const c = await qtCap(r); if (!c.ok) { const p0 = await postPortal(o.pid, o.post || s(o.text).split(LINK).join(''), o.kind, o.id); return Object.assign({ capped: c.why }, p0 || { ok: true }); }
+  }
   if (!r || r.route === 'asis' || r.route === 'lead' || r.route === 'email') return o.email ? o.email() : { ok: false, why: 'no e-mail path' };
   if (r.route === 'none') return { ok: true, skipped: r.why || 'not sent' };
   if (r.route === 'portal') return postPortal(o.pid, o.post, o.kind, o.id);
@@ -266,4 +291,4 @@ async function deliver(r, o){
   return { ok: !!(t.ok || (e && e.ok)), via: [t.ok ? 'text' : '', e && e.ok ? 'email' : ''].filter(Boolean).join('+') || 'none', text: t, email: e };
 }
 
-module.exports = { ACTIVE_DAYS, CH, IMPORTANT, LINK, GROUP, CARD_KIND, PUSH_KIND, LABEL, channelsFor, normPref, prefLabel, groupOf, words, routeFor, shapeItem, postPortal, sendText, deliver, linkFor, custOf, keysFor, jobsOf, contactOf, isActive, _D };
+module.exports = { qtMode, qtCap, ACTIVE_DAYS, CH, IMPORTANT, LINK, GROUP, CARD_KIND, PUSH_KIND, LABEL, channelsFor, normPref, prefLabel, groupOf, words, routeFor, shapeItem, postPortal, sendText, deliver, linkFor, custOf, keysFor, jobsOf, contactOf, isActive, _D };

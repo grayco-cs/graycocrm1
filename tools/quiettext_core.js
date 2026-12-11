@@ -23,8 +23,8 @@ function bellTodo(items, me){
   });
   return out;
 }
-var MODES = ['text', 'bell', 'off'];
-var LABEL = { text: '📱 Text', bell: '🔔 Bell only', off: 'Off' };
+var MODES = ['auto', 'text', 'email', 'bell', 'off'];
+var LABEL = { auto: 'As today', text: '📱 Text', email: '✉️ E-mail', bell: '🔔 Bell only', off: 'Off' };
 function modeLabel(m){ return LABEL[m] || LABEL.text; }
 /* rows: [{ id, mode }] (what the panel's radios say) → { id: mode } (only the three modes) */
 function readModes(rows){ var o = {}; arr(rows).forEach(function(r){ var m = low(r.mode); if (s(r.id) && MODES.indexOf(m) >= 0) o[s(r.id)] = m; }); return o; }

@@ -210,6 +210,7 @@ const _D = {
     return out; },
   /* TEXTLOG (owner 11/10: "everything we do in GrayCo text is in the CRM too"): every GrayCo text sent / answered → gc_kv "gc_text_log"
      (newest 1500); the CRM page puts each one on its lead's activity (index.html LSATEXT textLog) */
+  mail: (to, subject, html) => require('./custquiet.js').run('staff', () => core().sendMail(to, subject, html)),   /* step B: a staff e-mail (📱 Texts & e-mails → E-mail / the digest) */
   textLog: async row => { const w = await core().kvListUpdate('gc_text_log', l => ({ list: l.concat([row]).slice(-1500), check: l2 => l2.some(x => x && x.id === row.id) })); return !!(w && w.ok); },
   /* LSAINTAKE: "📞 Google call — fill in the lead" for the office (To-Do + a phone push); closed by the intake / an assignment */
   intakeTodo: async o => { const id = 'LSAIN_' + o.leadId, at = new Date(_D.now()).toISOString(); let added = false;
@@ -615,10 +616,13 @@ async function notify(o){
   /* QUIETTEXT (owner 12/11 "Don't over text us"): 📱 Staff texts — this kind on Bell only / Off (⚙ Admin settings); emergencies are
      always a text. Bell only → one in-CRM 🔔 item per person + key, no text. */
   let stKid = 'a_other', stCap = 6;
-  try { const ST = require('./stafftext.js'), ss = await ST.settings(); stKid = ST.kindOfAlert(o); stCap = ss.cap; const md = ST.modeOf(ss, stKid);
+  if (!o.isDigest) try { const ST = require('./stafftext.js'), ss = await ST.settings(); stKid = ST.kindOfAlert(o); stCap = ss.cap; const md = ST.modeOf(ss, stKid);
+    const em = want.filter(e => /@/.test(e));
+    /* step B: 📱 Texts & e-mails — the staff daily digest folds this kind into one summary a day */
+    if (md === 'text' && !o.dry && !o.emergency && ST.digestable(ss, stKid)) { await ST.digestAdd(em, { kind: stKid, text: o.text, link: o.link }); out.skipped.digest = want.slice(); return Object.assign(out, { stMode: 'digest', stKind: stKid }); }
     if (md !== 'text' && !o.dry) {
-      const em = want.filter(e => /@/.test(e));
       if (md === 'bell') { try { await ST.bell(em, { kind: stKid, key: o.stKey, title: o.text, link: o.link }); } catch (e) {} }
+      if (md === 'email') { out.emailed = await stEmail(em, stKid, o, ss); }
       out.skipped[md] = want.slice(); return Object.assign(out, { stMode: md, stKind: stKid });
     } } catch (e) {}
   /* patch AUTOPANEL: staff text alerts are a safety switch (default ON); data-entry mode no longer stops them — they go to
@@ -658,6 +662,7 @@ async function notify(o){
         return;
       }
       if (o.daily) { const dk = e + '|' + thread; if (st.daily[dk] === day) { skip.daily.push(e); return; } st.daily[dk] = day; }
+      if (o.isDigest) { /* the daily digest itself: no guard */ } else
       /* QUIETTEXT guard: the same person + the same message (or kind + job) once in 24 h; at most stCap automated texts a day (the rest → 🔔) */
       { let gd = { ok: true }; try { gd = require('./stafftext.js').guardClaim(st, e, { kindId: stKid, key: o.stKey, text: o.text, emergency: !!o.emergency }, t, stCap); } catch (er) { gd = { ok: true }; }
         if (!gd.ok) { (gd.why === 'cap' ? skip.cap : skip.dup).push(e); return; } }
@@ -696,8 +701,26 @@ async function notify(o){
   }
   return out;
 }
+/* step B: a staff notice as ONE e-mail instead of a text (📱 Texts & e-mails → E-mail); the 24 h guard still applies */
+async function stEmail(emails, kid, o, ss){
+  const ST = require('./stafftext.js'), sent = [];
+  for (const e of emails) {
+    let gd = { ok: true }; try { await _D.kvCas(SKEY, v => { const st = loadState(v); gd = ST.guardClaim(st, e, { kindId: kid, key: o.stKey, text: 'email:' + s(o.text) }, now(), ss.cap); return st; }); } catch (er) {}
+    if (!gd.ok) continue;
+    const link = s(o.link), html = '<p>' + clip(o.text, 600).replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' })[c]) + '</p>' + (/^https?:\/\//.test(link) ? '<p><a href="' + link.replace(/"/g, '') + '">Open in the CRM</a></p>' : '');
+    try { const ok = await _D.mail(e, 'GrayCo: ' + clip(o.text, 90), html); if (ok) sent.push(e); } catch (er) {}
+  }
+  return sent;
+}
+/* step B: the staff daily digest — once a day at its hour (📱 Texts & e-mails), from this 5-minute run */
+async function digestRun(){
+  try { return await require('./stafftext.js').digestFlush({
+    text: async (e, body) => { const r = await notify({ type: 'system', only: [e], text: body, link: site() + '/#todo', thread: 'digest', isDigest: true }); return !!(r && r.sent); },
+    email: (e, subj, html) => _D.mail(e, subj, html) }); } catch (e) { return { error: s(e && e.message).slice(0, 100) }; }
+}
 /* held (quiet-hours) system alerts: sent on the next daytime run (crm-health daily) */
 async function flushHeld(){
+  try { await digestRun(); } catch (e) {}   /* step B */
   const set = await load(), t = now();
   let pp = {}; try { pp = await _D.people(); } catch (e) {}
   const R = {}; resolve(set, pp).forEach(r => { R[r.email] = Object.assign({}, r.p, { phone: r.phone }); });
@@ -2356,4 +2379,5 @@ module.exports = { _r, escAt, lsaPhoneTxt, lsaRecLink, fitMax, viewSettings, per
   inQuiet, quietNow, centralHour, compose, wants, _D };
 module.exports.staffDirect = staffDirect;
 module.exports.asgLine = asgLine;   /* patch ASSIGNTEXT: the bid portal's PM / estimator text (jobassign.js) is the same new-lead text */
-module.exports.usersPhone = usersPhone;   /* PHONESAVE */   /* QUIET6 (kept off the export line above: other patches edit it) */
+module.exports.usersPhone = usersPhone;
+module.exports._stEmail = stEmail; module.exports.digestRun = digestRun;   /* QUIETTEXT step B */   /* PHONESAVE */   /* QUIET6 (kept off the export line above: other patches edit it) */
