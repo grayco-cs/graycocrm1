@@ -179,7 +179,7 @@ const hasTin = o => { const t = JSON.stringify(o); return (REAL_TIN && t.replace
 const words = (buf) => { const f = path.join(TMP, 'w' + crypto.randomBytes(4).toString('hex') + '.pdf'); fs.writeFileSync(f, buf);
   const h = execFileSync('pdftotext', ['-f', '1', '-l', '1', '-bbox', f, '-'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); fs.unlinkSync(f);
   const out = []; const re = /<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)<\/word>/g; let m; while ((m = re.exec(h))) out.push({ x: +m[1], y: +m[2], x2: +m[3], y2: +m[4], t: m[5] }); return out; };
-const name = 'GrayCo-W-9-' + DAY + '.pdf';
+const name = 'Company - W-9 - GrayCo - ' + DAY + '.pdf';   /* patch DOCNAMES: the standard name */
 seed(true);
 let r = await call(null, { op: 'link' });
 ok('2a. not signed in → 401, nothing made', r.status === 401 && STORED.length === 0, r.status);
@@ -257,7 +257,7 @@ const sent0 = SENT.length;
 await inbound({ subject: 'Vendor set-up — Sample Plaza', text: 'Hi,\n\nWe are setting GrayCo up in our system. Please send your W-9 and COI so we can finish your vendor set-up.\n\nThanks,\nJordan' });
 let l = aq();
 ok('3a. "Please send your W-9 … vendor set-up" from a GC → ONE ✅ Approvals item: "W-9 request — <company>: reply with GrayCo’s W-9 dated <today>"', l.length === 1 && /^📄 W-9 request — Sample Builders LLC: reply with GrayCo’s W-9 dated .*unsigned — sign before sending/.test(l[0].title) && l[0].title.indexOf(W9.nice(DAY)) > 0 && l[0].status === 'waiting', l.map(x => x.title));
-ok('3b. …to the sender, replying to their subject, with GrayCo’s dated W-9 as the attachment', l[0] && l[0].to === 'jordan@samplebuilders.test' && l[0].subject === 'Re: Vendor set-up — Sample Plaza' && l[0].attachments.length === 1 && l[0].attachments[0].kind === 'w9dated' && /^GrayCo-W-9-\d{4}-\d{2}-\d{2}\.pdf/.test(l[0].attachments[0].name) && /W-9, dated today/.test(l[0].html) && !/signed/.test(l[0].html), l[0] && { to: l[0].to, s: l[0].subject, a: l[0].attachments });
+ok('3b. …to the sender, replying to their subject, with GrayCo’s dated W-9 as the attachment', l[0] && l[0].to === 'jordan@samplebuilders.test' && l[0].subject === 'Re: Vendor set-up — Sample Plaza' && l[0].attachments.length === 1 && l[0].attachments[0].kind === 'w9dated' && /^Company - W-9 - GrayCo - \d{4}-\d{2}-\d{2}\.pdf/.test(l[0].attachments[0].name) && /W-9, dated today/.test(l[0].html) && !/signed/.test(l[0].html), l[0] && { to: l[0].to, s: l[0].subject, a: l[0].attachments });
 ok('3c. …an office kind (the office approves it), and NOTHING is sent', l[0] && l[0].officeOk === true && KINDS.isOfficeKind('w9_reply') && !KINDS.isAdminOnly('w9_reply') && SENT.slice(sent0).filter(x => !x.other).every(x => [].concat(x.to || []).every(e => /grayco-cs\.com$/.test(e))) && !SENT.slice(sent0).some(x => [].concat(x.to || []).includes('jordan@samplebuilders.test')), SENT.slice(sent0).map(x => x.to));
 const id0 = INBOUND['rcv_' + N].id;
 await BI._test.processEvent({ type: 'email.received', data: { email_id: id0, from: INBOUND[id0].from, to: INBOUND[id0].to, subject: INBOUND[id0].subject } }, {});
@@ -280,7 +280,7 @@ ok('3g. detect(): the phrases', W9.detect('Can you email us your W9?').hit && W9
 const it = aq()[0];
 r = await C.approvalAction({ op: 'approve', id: it.id }, { email: OFF.email, name: 'Office Demo', role: 'office', office: true });
 const mail = SENT.filter(x => [].concat(x.to || []).includes('jordan@samplebuilders.test')).pop();
-const att = mail && (mail.attachments || []).find(a => /^GrayCo-W-9-/.test(a.filename));
+const att = mail && (mail.attachments || []).find(a => /^Company - W-9 - GrayCo - /.test(a.filename));
 ok('4a. the office approves → the e-mail goes with ' + name + ' attached', !!att && att.filename === name && r.status === 200, { st: r.status, out: r.out, files: mail && (mail.attachments || []).map(a => a.filename) });
 const attBuf = att ? Buffer.from(att.content, 'base64') : Buffer.alloc(0);
 ok('4b. …and the attachment is the blank IRS form filled in and dated today' + (POPPLER ? ' (' + MDY + ')' : ''), attBuf.slice(0, BASE.length).equals(BASE) && (!POPPLER || (dateWords(attBuf)[0] || {}).t === MDY));

@@ -77,6 +77,17 @@ const NOT_ACTIVE = 'This link is not active — call GrayCo ' + OFFICE_PHONE;
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 const KEY = 'gc_sign_requests', FU_KEY = 'gc_est_followups';
 const KINDS = { estimate: 'Estimate', contract: 'Contract', change_order: 'Change order', doc: 'Document' };
+/* patch DOCNAMES (owner 12/11): the signed copy is named by the standard (docname-core.js) — "H206 Brinkley - Change Order 2 - SIGNED - 2027-02-10.pdf";
+   a paper sent with a standard name keeps its type / number / party and gets SIGNED */
+function signedName(p, r, at){
+  try {
+    const DN = require('../../docname-core.js'), sd = DN.parse(r.docName), day = String(at || '').slice(0, 10);
+    if (sd && !sd.company) return DN.name({ job: p, type: sd.key, n: sd.n, variant: sd.variant, party: sd.party, ref: sd.ref, form: sd.form, version: sd.version, signed: true, date: day });
+    const type = { estimate: 'Estimate', contract: 'Contract', change_order: 'Change Order' }[r.kind] || 'Other';
+    const m = r.kind === 'change_order' ? /(?:#|\bno\.?\s*|\border\s+)(\d{1,4})\b/i.exec(String(r.title || '')) : null;
+    return DN.name({ job: p, type: type, n: m ? m[1] : '', party: type === 'Other' ? String(r.title || '').slice(0, 50) : '', signed: true, date: day });
+  } catch (e) { return ''; }
+}
 const SIGN_SECS = 3600, MIN_FAIL_MS = 250, DAY = 86400e3;
 const FU_DAYS = [2, 5, 10];   /* owner: nudges on day 2, 5 and 10 until signed or declined */
 const COMMON_CARRIERS = /\b(state\s*farm|allstate|usaa|liberty\s*mutual|nationwide|travelers|progressive|american\s*family|erie\s*insurance|chubb|the\s*hartford|auto[\s-]*owners|safeco|geico|homesite|metlife|amica|tennessee\s*farmers|farmers\s*insurance|farm\s*bureau|shelter\s*insurance|cincinnati\s*insurance|universal\s*property|citizens\s*property|kemper|hippo\s*insurance|foremost|assurant|american\s*strategic|asi\s*insurance|stillwater)\b/gi;
@@ -551,7 +562,7 @@ async function sign(event, pid, body){
     amount: r.amount, docName: T(r.docName), name: name, strokes: cs.strokes, at: at, ip: ip, ref: sigId, sms: smsC, smsM: smsM, esign: esignC, cancel: cancelC, acks: acks,
     choices: chs.map(function(c){ return { id: s(c.id), n: T(c.n), u: T(c.u) }; }), picks: picks, sens: sens });   /* patch SDS */
   const docRef = await uploadPdf(pdf);
-  const docName = 'Signed ' + label.toLowerCase() + ' — ' + clip(T(r.title), 60).replace(/[\\/:*?"<>|]+/g, '-') + ' — ' + at.slice(0, 10) + '.pdf';
+  const docName = signedName(p, r, at) || ('Signed ' + label.toLowerCase() + ' — ' + clip(T(r.title), 60).replace(/[\\/:*?"<>|]+/g, '-') + ' — ' + at.slice(0, 10) + '.pdf');   /* patch DOCNAMES */
   const signedRec = { name: name, at: at, ip: clip(ip, 60), ua: clip(gcHeader(event, 'user-agent'), 160), drawn: cs.strokes.length > 0, docRef: docRef, docName: docName, sigId: sigId };
   signedRec.esign = esignC; if (cancelC) signedRec.cancelNotice = cancelC;   /* LEGAL2-patch */
   if (acks) signedRec.acks = acks;   /* patch RISKTESTS */

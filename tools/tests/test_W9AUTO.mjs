@@ -24,7 +24,7 @@ require.cache[require.resolve(path.join(FN, 'portal.js'))] = { id: 'po', filenam
 const G = require(path.join(FN, '_lib/gcp.js'));
 
 const DAY = (() => { const p = {}; new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()).forEach(x => { p[x.type] = x.value; }); return p.year + '-' + p.month + '-' + p.day; })();
-const NAME = 'GrayCo-W-9-' + DAY + '.pdf', REF = 'sb:crm-files/' + 'd'.repeat(64) + '.pdf';
+const NAME = 'Company - W-9 - GrayCo - ' + DAY + '.pdf',   /* patch DOCNAMES: the standard name */ REF = 'sb:crm-files/' + 'd'.repeat(64) + '.pdf';
 const LVL = { ADM: 'admin', OFFICE_PHONE: 'office', PM: 'staff' };
 const W9DOC = { id: 'CDOC1', kind: 'w9', folder: 'tax', slot: 'w9', title: 'GrayCo’s W-9 (signed)', ref: 'sb:crm-files/' + 'a'.repeat(64) + '.pdf', name: 'signed.pdf', type: 'application/pdf', at: '2026-01-05T15:00:00Z', by: 'office@grayco-cs.com', current: true };
 const QUEUED = [], LINKS = [], INFOSET = []; let ENT = '';   /* OWNERDEC: the W-9 details the settings lack (the tax classification) */
@@ -89,7 +89,7 @@ await click(A, '#gc-cl [data-entry="w9"] [data-gcw9="dl"]'); await sleep(800);
 let sw = await seen(A);
 ok('1d. 📄 opens and ⬇ downloads TODAY’s copy (' + NAME + ', the private dated file) — not the signed upload', sw.length === 2 && sw[0].how === 'open' && sw[1].how === 'dl' && sw.every(x => x.ref === REF && x.name === NAME), sw);
 const toast = await A.ev(() => [...document.querySelectorAll('[data-gcw9-toast]')].map(t => t.textContent).pop() || '');
-ok('1e. …and says so ("GrayCo’s W-9 dated <today>")', /GrayCo’s W-9 dated .+ — GrayCo-W-9-/.test(toast), toast);
+ok('1e. …and says so ("GrayCo’s W-9 dated <today>")', /GrayCo’s W-9 dated .+ — Company - W-9 - GrayCo - /.test(toast), toast);
 await A.ev(() => window._gcCompanyLib.close && window._gcCompanyLib.close()); await sleep(400);
 
 /* ➕ Make a document */
