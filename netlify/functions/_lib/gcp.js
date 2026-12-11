@@ -45,12 +45,13 @@ const DOC_FOLDERS = { insurance: 'Insurance', tax: 'Tax', licenses: 'Licenses', 
 const KIND_FOLDER = { coi: 'insurance', w9: 'tax', license: 'licenses', safety: 'safety', lien: 'legal', hr: 'hr', legal: 'legal', marketing: 'marketing', company: 'company', cert: 'certs', overhead: 'overhead', other: 'company' };
 const GC_KINDS = { coi: 1, w9: 1, license: 1, safety: 1 };   /* shared with GCs unless someone turned it off */
 function docFolder(d){ return DOC_FOLDERS[s(d && d.folder)] ? s(d.folder) : (KIND_FOLDER[s(d && d.kind)] || 'company'); }
-function docAccess(d){ const a = s(d && d.access); return a === 'all' || a === 'office' ? a : (s(d && d.kind) === 'w9' ? 'office' : 'all'); }   /* the W-9 carries the tax ID: admin + office unless the owner opens it */
-function docShared(d){ return !!d && (typeof d.shareGc === 'boolean' ? d.shareGc : !!GC_KINDS[s(d.kind)]); }
-function docVisible(d, lvl){ return lvl === 'admin' || lvl === 'office' || docAccess(d) === 'all'; }
-function docStaffOut(d){ return Object.assign(docOut(d), { folder: docFolder(d), slot: s(d.slot), access: docAccess(d), shareGc: docShared(d), gen: s(d.gen), genRev: s(d.genRev), current: d.current !== false && !d.removed, removed: !!d.removed, by: s(d.by), name: s(d.name) }); }
+function docAccess(d){ const a = s(d && d.access); return a === 'all' || a === 'office' || a === 'hiring' ? a : (s(d && d.kind) === 'w9' ? 'office' : 'all'); }   /* patch COFILES: 'hiring' (résumés) */   /* the W-9 carries the tax ID: admin + office unless the owner opens it */
+function docShared(d){ return !!d && docAccess(d) !== 'hiring' && (typeof d.shareGc === 'boolean' ? d.shareGc : !!GC_KINDS[s(d.kind)]); }   /* patch COFILES: a résumé never reaches a portal */
+/* patch COFILES: hire — Admin / Owner or the Office Manager (gc-portal works it out); a 'hiring' paper (résumé) is listed / opened only for them */
+function docVisible(d, lvl, hire){ if (docAccess(d) === 'hiring') return lvl === 'admin' || (lvl === 'office' && hire === true); return lvl === 'admin' || lvl === 'office' || docAccess(d) === 'all'; }
+function docStaffOut(d){ return Object.assign(docOut(d), { folder: docFolder(d), slot: s(d.slot), access: docAccess(d), shareGc: docShared(d), gen: s(d.gen), genRev: s(d.genRev), current: d.current !== false && !d.removed, removed: !!d.removed, by: s(d.by), name: s(d.name), cocat: s(d.cocat) }); }   /* + patch COFILES: cocat */
 /* the list a staff member gets (lvl: admin | office | staff) */
-function docsForStaff(list, lvl){ return arr(list).filter(function(d){ return docVisible(d, lvl); }).map(docStaffOut); }
+function docsForStaff(list, lvl, hire){ return arr(list).filter(function(d){ return docVisible(d, lvl, hire); }).map(docStaffOut); }
 /* what a GC link shows: current, marked "share with GCs", and not an expired COI */
 function docsForGc(list){ return arr(list).filter(function(d){ return docLive(d) && docShared(d) && (!docExpired(d) || d.kind !== 'coi'); }).map(docOut); }
 /* add one record to the list; a document in a "slot" (the COI, the W-9, each license, the generated safety program …) replaces the one before it */
@@ -64,8 +65,12 @@ function docApplyAdd(l, rec, b){
 }
 /* change who sees it / GC sharing / expiry / title (admin + office) */
 function docApplyFlags(d, b){
-  if (b.access === 'all' || b.access === 'office') d.access = b.access;
-  if (typeof b.shareGc === 'boolean') d.shareGc = b.shareGc;
+  /* patch COFILES: a new category (🏢 Company files: résumé / company contract / insurance / tax / license / policy / other) moves it —
+     folder, kind, who sees it; a résumé's 'hiring' access changes ONLY with a new category (the ⚙ Settings pulldown cannot open it up) */
+  const CF = require('./cofiles.js'), cc = b.cat ? CF.cat(s(b.cat)) : null;
+  if (cc) { d.folder = cc.folder; d.kind = cc.kind; d.access = cc.access; d.cocat = cc.key; if (cc.access === 'hiring' || cc.access === 'office') d.shareGc = false; }
+  else if ((b.access === 'all' || b.access === 'office') && docAccess(d) !== 'hiring') d.access = b.access;
+  if (typeof b.shareGc === 'boolean' && docAccess(d) !== 'hiring') d.shareGc = b.shareGc;
   if (b.expires !== undefined) d.expires = ymd(b.expires);
   if (b.title !== undefined && s(b.title)) d.title = clip(b.title, 120);
   return d;
@@ -461,8 +466,10 @@ async function docAdd(data, b, who){
   /* patch COMPANYDOCS: folder, slot, who sees it, GC sharing, the generated document it was made from */
   if (DOC_FOLDERS[s(b.folder)]) rec.folder = s(b.folder);
   if (/^[a-z0-9_:.-]{1,60}$/i.test(s(b.slot))) rec.slot = s(b.slot);
-  if (b.access === 'all' || b.access === 'office') rec.access = b.access;
+  if (b.access === 'all' || b.access === 'office' || b.access === 'hiring') rec.access = b.access;   /* patch COFILES: 'hiring' */
   if (typeof b.shareGc === 'boolean') rec.shareGc = b.shareGc;
+  if (rec.access === 'hiring') rec.shareGc = false;
+  try { const cc = require('./cofiles.js').cat(s(b.cocat)); if (cc) rec.cocat = cc.key; } catch (e) {}   /* patch COFILES: the category it was filed under */
   if (/^[a-z0-9_:.-]{1,60}$/i.test(s(b.gen))) { rec.gen = s(b.gen); rec.genRev = clip(b.genRev, 40); }
   if (/^[a-z-]{1,30}$/.test(s(b.from))) rec.from = s(b.from);   /* patch CODOCS: where it came from (zip-import / unsorted) */
   let replaced = [];

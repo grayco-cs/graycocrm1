@@ -51,6 +51,20 @@ async function textOf(buf, ext, mime){
   }
   return { text: t, via: via, hand: hand };
 }
+/* patch COFILES (owner 12/11: a résumé was filed to a job as a Permit): in 🔎 Auto (no job / sub / kind picked) GrayCo's own papers —
+   résumés / applications (always), company-wide contracts, GrayCo's insurance / W-9 / licenses, handbooks — become a company answer:
+   sure → certain, no job (the sheet files it in 📁 Company documents with ↩ Undo); not sure → the one question. A person's answer
+   "🏢 Company files · <category>" comes back as kind co_<cat>. A non-résumé guess that is not sure never overrides a job matched by PO / address. */
+function coRoute(M, it, text, b){
+  const CF = require('./_lib/cofiles.js');
+  const k = s(b.kind);
+  if (/^co_[a-z]+$/.test(k) && CF.cat(k.slice(3))) { const c = CF.cat(k.slice(3)); return CF.route(M, { cat: c.key, sure: true, why: 'you picked ' + c.label }); }
+  if (k || s(b.pid) || s(b.subId)) return M;
+  const co = CF.guess(it.name, text);
+  if (!co) return M;
+  if (!co.sure && co.cat !== 'resume' && M.job && M.job.certain) return M;
+  return CF.route(M, co);
+}
 /* one paper: its words → what it is, whose job, which sub — and (patch DOCFILL) what a contract / PO / signed proposal / change order states */
 async function readOne(it, b, data, getBuf){
   const f = await getBuf(it.ref);
@@ -58,9 +72,10 @@ async function readOne(it, b, data, getBuf){
   const tx = await textOf(f.buf, f.ext, it.mime);
   const P = DP.parse(tx.text, it.name);
   if (s(b.kind) && (DP.LABEL[s(b.kind)] || s(b.kind) === 'other')) { P.kind = s(b.kind); P.kinds = [P.kind]; P.label = DP.LABEL[P.kind] || 'Document'; }   /* the person answered "What is this paper?" / ➕ Make a document */
-  const M = DP.match(P, data, { pid: b.pid, subId: b.subId, text: tx.text + '\n' + s(it.name), audience: b.audience });
+  let M = DP.match(P, data, { pid: b.pid, subId: b.subId, text: tx.text + '\n' + s(it.name), audience: b.audience });
+  try { M = coRoute(M, it, tx.text, b); } catch (e) {}   /* patch COFILES: a company paper (résumé, company contract, …) → 🏢 Company files, never a job */
   let fill = null;
-  try { if (M.audience !== 'sub') fill = DP.extract(tx.text, it.name, P); } catch (e) { fill = null; }   /* a sub's change order / work order is never the customer's contract */
+  try { if (M.audience !== 'sub' && !M.company) fill = DP.extract(tx.text, it.name, P); } catch (e) { fill = null; }   /* a sub's change order / work order is never the customer's contract */
   return { ref: s(it.ref), name: clip(it.name, 140), ok: true, via: tx.via, read: { po: P.po, address: P.address, claim: P.claim, sub: P.names.sub, kind: P.kind, amount: P.amount, date: P.date, signed: P.signed, handSig: tx.hand || '', lien: P.lien, fill: fill, schedule: P.kind === 'schedule' ? DP.extractSchedule(tx.text, it.name) : undefined }, match: M };   /* patch SCHEDSYNC: read.schedule — the CRM's window._gcSchedFromDoc puts it on the job's schedule */
 }
 exports.handler = async function(event){
@@ -101,4 +116,4 @@ exports.handler = async function(event){
     return J(400, { ok: false, error: 'Bad request' });
   } catch (e) { return J(500, { ok: false, error: 'Something went wrong: ' + clip(e && e.message || e, 120) }); }
 };
-exports._t = { canPost: canPost, textOf: textOf, readOne: readOne };
+exports._t = { canPost: canPost, textOf: textOf, readOne: readOne, coRoute: coRoute };

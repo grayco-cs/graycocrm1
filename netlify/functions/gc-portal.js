@@ -63,6 +63,15 @@ async function isOffice(who, data){
   return false;
 }
 exports._isOffice = isOffice;
+/* patch COFILES: the Office Manager (the office sign-in, or an Office Manager role / profile on the staff list) — résumés / hiring papers */
+async function isHire(who, data){
+  const CF = require('./_lib/cofiles.js');
+  if (CF.hireOk({ email: who.email, role: who.role, profile: who.profile })) return true;
+  try { const u = (Array.isArray(data && data.users) ? data.users : []).find(function(x){ return x && low(x.email) === low(who.email) && x.active !== false; }); if (u && CF.hireOk({ role: u.role, profile: u.profile })) return true; } catch (e) {}
+  try { const L = require('./bid-inbox.js')._lib; const r = await L.sb('gc_staff?select=profile,role&email=eq.' + encodeURIComponent(low(who.email))); if (r && r.ok) { const row = (await r.json())[0]; if (row && CF.hireOk({ role: row.role, profile: row.profile })) return true; } } catch (e) {}
+  return false;
+}
+exports._isHire = isHire;
 
 exports.handler = async function(event){
   event = event || {};
@@ -96,8 +105,9 @@ exports.handler = async function(event){
       const admin = require('./_lib/staff-role.js').isAdmin(who);   /* patch AUTHFIX */
       const data = await C.crmData(true);
       const lvl = !/^docs-/.test(action) ? '' : admin ? 'admin' : (await isOffice(who, data)) ? 'office' : 'staff';   /* patch COMPANYDOCS */
-      if (action === 'docs-list') return reply(200, headers, { ok: true, level: lvl, docs: G.docsForStaff(await G.companyDocs(lvl !== 'staff'), lvl), kinds: G.DOC_KINDS, folders: G.DOC_FOLDERS, cfg: await G.libCfg() });
-      if (action === 'docs-url') { const d = (await G.companyDocs(lvl !== 'staff')).find(function(x){ return x.id === s(b.id); }); if (!d || !G.docVisible(d, lvl)) return reply(404, headers, { ok: false, error: 'No such document.' }); return reply(200, headers, { ok: true, url: await G.docSigned(d.ref), name: d.name }); }
+      const hire = lvl === 'admin' || (lvl === 'office' && await isHire(who, data));   /* patch COFILES: résumés — Admin / Owner + the Office Manager */
+      if (action === 'docs-list') return reply(200, headers, { ok: true, level: lvl, hire: hire, docs: G.docsForStaff(await G.companyDocs(lvl !== 'staff'), lvl, hire), kinds: G.DOC_KINDS, folders: G.DOC_FOLDERS, cfg: await G.libCfg() });
+      if (action === 'docs-url') { const d = (await G.companyDocs(lvl !== 'staff')).find(function(x){ return x.id === s(b.id); }); if (!d || !G.docVisible(d, lvl, hire)) return reply(404, headers, { ok: false, error: 'No such document.' }); return reply(200, headers, { ok: true, url: await G.docSigned(d.ref), name: d.name }); }
       if (action === 'gcp-contacts-all') return reply(200, headers, { ok: true, contacts: G.activeGcContacts(data) });
       if (action === 'gcp-signed') {
         const all = {}; const st = await (async function(){ const out = []; const jobs = await require('./bid-inbox.js')._lib.kvGet(G.K_JOBS); Object.keys(jobs || {}).forEach(function(pid){ (jobs[pid].cos || []).forEach(function(c){ if (c.status === 'signed' && !c.importedAt) out.push(Object.assign({ pid: pid }, G.coOut(c), { amount: c.amount })); }); }); return out; })();
