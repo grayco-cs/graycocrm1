@@ -329,6 +329,7 @@ async function postjob(who, b){
   const keep = (k, v) => b[k] === undefined && job ? v : undefined;   /* a field not sent keeps what the job has */
   let vis = (isBI && job && b.visibility === undefined) ? (s(job.visibility) === 'public' ? 'public' : 'private') : s(b.visibility) === 'public' ? 'public' : 'private', due = b.due === undefined && job ? validDay(job.bidDueDate) : validDay(b.due);
   if (s(b.due) && !due) return { code: 400, error: 'The bid due date is not a date.' };
+  const bkV = require('./_lib/bidkinds.js').postVisibility(vis, job, b.details && b.details.projectType); vis = bkV.vis;   /* patch BIDKINDS: a residential job goes up 🔒 private (Make public is staff's own step) */
   /* patch DUEFIX (owner 12/10: "it keeps going back to this … i keep changing it"): the 📢 sheet sends the date it was drawn with (baseDue
      'YYYY-MM-DD|HH:MM'). A sheet opened before the date moved elsewhere (the bid site's ✎ Edit Job Details, 📂 Manage, an addendum), or a
      sheet draft restored from earlier, sends that old date back — when the sheet did not change the date, the job's newer date stays. */
@@ -416,7 +417,7 @@ async function postjob(who, b){
   let det = null; if (b.details && typeof b.details === 'object') { const d = { jobId: job.id };
     PF_KEYS.forEach(k => { if (b.details[k] !== undefined) d[k] = b.details[k]; });
     if (Object.keys(d).length > 1) { try { det = await details(who, d); } catch (e) { det = { code: 500, error: s(e && e.message) }; } } }
-  return Object.assign({ ok: true, jobId: job.id, created: isNew, linkedExisting: !!adopted, visibility: vis, files: copied.length, notCopied: failed, role, trades: isBI ? trades : undefined },
+  return Object.assign({ ok: true, jobId: job.id, created: isNew, linkedExisting: !!adopted, visibility: vis, residentialPrivate: bkV.forced || undefined, files: copied.length, notCopied: failed, role, trades: isBI ? trades : undefined },
     apAt ? { adminPost: { priority: APOST().PRIO, at: apAt, leadId: s(job.crmLeadId), leadPrio: !!(apR && apR.lead && apR.lead.ok), told: apR ? apR.told : 0 } } : {}, det ? (det.code ? { detailsError: s(det.error) } : { details: arr(det.changed), notice: det.notice }) : {});
 }
 /* ── patch BSPMAPPR (owner 12/8: "show PM approvals from bid site in CRM approvals too"): a PM picked on the bid site by someone who is not

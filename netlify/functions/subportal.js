@@ -87,6 +87,7 @@ function isDraft(j){ return !!j && (j.draft === true || low(j.status) === 'draft
    every sub — unless the sub was invited to it or already bid / quoted on it (a sub who touched it keeps it) */
 function autoOpened(j){ try { return require('./_lib/bid-portal.js').autoOpened(j); } catch (e) { return false; } }
 function APOST(){ return require('./_lib/adminpost.js'); }   /* patch ADMINPOST */
+function BKD(){ return require('./_lib/bidkinds.js'); }   /* patch BIDKINDS: commercial / residential bids, a sub's types of work */
 /* patch SYS2: deleted from the CRM's 🏗 Bid portal tab (a soft delete, restorable for 30 days) — no sub sees it any more */
 function isGone(j){ return !!j && (low(j.status) === 'archived' || !!j.archivedAt); }
 /* patch SYS2: what a sub sees of a bid job — trade scopes of their own trades only (all of them when they gave no trade),
@@ -234,7 +235,7 @@ const SUB_PROFILE_FIELDS = ['name', 'phone', 'contactTitle', 'company', 'dbaName
   'businessState', 'businessZip', 'website', 'yearsInBusiness', 'numEmployees', 'unionAffiliation', 'serviceArea',
   'licenseNumbers', 'einLast4', 'trades', 'suggestPasswordChange', 'lang',
   'description', 'prices', 'deliveryFee', 'minOrder', 'spBannerOffAt',
-  'serviceAreas', 'travelMiles', 'travelFrom', 'services'];   /* patch SUBTRADES: the service-area picker + the services tags (cleaned by stApply) */   /* patch SUBPRICE: what they do + their prices (checked by _lib/subprice.js before saving) */
+  'serviceAreas', 'travelMiles', 'travelFrom', 'services', 'workTypes'];   /* patch BIDKINDS: + workTypes (cleaned on save) */   /* patch SUBTRADES: the service-area picker + the services tags (cleaned by stApply) */   /* patch SUBPRICE: what they do + their prices (checked by _lib/subprice.js before saving) */
 /* patch SUBPRICE: the parts of a profile only the sub writes; staff saves keep them, and only staff by role (Owners / executives / office /
    estimators / PMs) get the prices */
 const SP_FIELDS = ['description', 'prices', 'pricesUpdatedAt', 'deliveryFee', 'minOrder', 'spBannerOffAt'];
@@ -1270,6 +1271,7 @@ async function saveCollection(who, key, upsert, del, ctx){
           if (mv === 'supplier' && old.approved === true) rec.approved = true;
         } else if (old) rec.roleHistory = old.roleHistory;
         if (old) { rec.authUserId = old.authUserId; rec.createdAt = old.createdAt || rec.createdAt; }
+        if (rec.workTypes !== undefined) rec.workTypes = BKD().cleanWorkTypes(rec.workTypes);   /* patch BIDKINDS */
         if (old) SP_FIELDS.forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });   /* patch SUBPRICE: only the sub writes their description / prices */
         if (old) ['signinDisabled', 'signinDisabledAt', 'signinDisabledBy', 'signedOutAt', 'signedOutBy', 'tempPasswordAt', 'tempPasswordBy'].forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });   /* patch SUBACCT: only Admin → 🔐 Sub portal accounts sets these */
         if ((rec.role === 'sub' || rec.role === 'supplier') && rec.approved === true && old && old.approved !== true && old.prevRemoved) {   /* patch SUBSEC */
@@ -1348,6 +1350,7 @@ async function saveCollection(who, key, upsert, del, ctx){
           const old = existing[rec.id] && existing[rec.id].data;
           if (old && bfHide[rec.id]) keepStaffJobFiles(rec, old);   /* patch BIDFORM: staff who were not shown a job's bid forms never save them away */
           const publish = rec._publish === true; delete rec._publish;
+          const resPub = rec._resPublic === true; delete rec._resPublic;   /* patch BIDKINDS: staff picked 🌐 Public for a new residential job */
           if (old) ['leadInbox', 'specDocs', 'sourceLink', 'createdBy', 'createdByName', 'createdAt', 'resultMailed', 'dueReminderAt', 'dueSetAt', 'dueSetBy', 'dueSetVia', 'dueNotify', 'dueAutoAt'].forEach(function(k){ if (rec[k] === undefined && old[k] !== undefined) rec[k] = old[k]; });   /* + patch BIDSITE3: the e-mail stamps */
           /* patch BIDDUE: the page saves the WHOLE job it loaded (up to a minute old). Its due date is the one it loaded (_baseDue) but the job's
              date moved since (the CRM lead's bid date, 📂 Manage, an addendum) → the page did not change the date: the newer one stays (a
@@ -1393,10 +1396,12 @@ async function saveCollection(who, key, upsert, del, ctx){
           /* patch BIDPO (decision 6): ✎ Edit Job Details on a job linked to a CRM job → its ONE "Site walk / pre-bid" schedule item */
           if (detailsSave && (s(rec.crmProjectId) || (old && old.siteWalk && day10(old.siteWalk.date)))) notes.push({ kind: 'crm-sitewalk', jobId: rec.id, by: s(who.profile && who.profile.name) || who.email });
           if (publish && (isDraft(old) || isDraft(rec))) {
-            Object.assign(rec, { status: 'open', visibility: 'public', draft: false, publishedAt: new Date().toISOString(), publishedBy: who.email });
+            Object.assign(rec, { status: 'open', visibility: BKD().isResidential(rec) ? 'private' : 'public', draft: false, publishedAt: new Date().toISOString(), publishedBy: who.email });   /* patch BIDKINDS: a residential job goes up 🔒 private */
           } else if (isDraft(old) || (!old && isDraft(rec))) {
             Object.assign(rec, { status: 'draft', visibility: 'private', draft: true });
           }
+          /* patch BIDKINDS: a NEW residential job starts 🔒 private — public only when staff picked 🌐 Public on the form (resPub) */
+          if (!old && !isDraft(rec) && BKD().isResidential(rec) && rec.visibility === 'public' && !resPub) rec.visibility = 'private';
           if (old && arr(rec.plansLinks).filter(function(l){ return SV().visible(l, 'link'); }).length > arr(old.plansLinks).filter(function(l){ return SV().visible(l, 'link'); }).length) notes.push({ kind: 'plans-added', jobId: rec.id });   /* patch NOLINKS: a GrayCo-only link is no notice to subs */
           if (old && (s(old.bidDueDate).slice(0, 10) !== s(rec.bidDueDate).slice(0, 10) || s(old.bidDueTime) !== s(rec.bidDueTime))) { rec.dueSetAt = new Date().toISOString(); rec.dueSetBy = who.email; }   /* patch BIDREMIND2: a person set it — the Lead Inbox re-sync keeps it (_lib/bid-portal.js) */
           if (old && (s(old.bidDueDate).slice(0, 10) !== s(rec.bidDueDate).slice(0, 10) || s(old.bidDueTime) !== s(rec.bidDueTime))) { delete rec.dueSetVia; if (!isDraft(old)) delete rec.dueNotify; }   /* patch BIDDUE: a person's own change here (the subs are told just below) */
@@ -1442,6 +1447,7 @@ async function saveCollection(who, key, upsert, del, ctx){
     if (key === 'users') {
       for (const x of upsert.filter(function(x){ return x.id === me; })) {
         const now = new Date().toISOString(), mine = pick(x, SUB_PROFILE_FIELDS);
+        if (mine.workTypes !== undefined) mine.workTypes = BKD().cleanWorkTypes(mine.workTypes);   /* patch BIDKINDS */
         /* patch SUBPRICE: the description / prices are checked here (plain text, limits, dollars ≥ 0); an old price is archived */
         const c = SP().cleanProfile(mine, p, { now: now, by: who.email });
         if (c.errors.length) throw Fail(400, c.errors.join(' '));
@@ -1771,6 +1777,7 @@ async function register(body){
     createdAt: new Date().toISOString()
   };
   ['serviceAreas', 'travelMiles', 'travelFrom', 'services'].forEach(function(k){ if (p[k] !== undefined) profile[k] = p[k]; });   /* patch SUBTRADES */
+  { const wt = BKD().cleanWorkTypes(p.workTypes); if (wt.length) profile.workTypes = wt; }   /* patch BIDKINDS: optional */
   stApply(profile, null, email);
   if (profile.approved === true) { profile.mustFinish = true; profile.mustFinishAt = profile.createdAt; }   /* patch SUBTRADES: approved from this release on */
   ['description', 'prices', 'pricesUpdatedAt'].concat(p.acctType === 'supplier' ? ['deliveryFee', 'minOrder'] : []).forEach(function(k){ if (spC.patch[k] !== undefined && spC.patch[k] !== null && spC.patch[k] !== '' && !(Array.isArray(spC.patch[k]) && !spC.patch[k].length)) profile[k] = spC.patch[k]; });   /* patch SUBPRICE */
