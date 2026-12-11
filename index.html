@@ -10378,7 +10378,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.533-2026-12-11-r208 -->
+<!-- GrayCo CRM Build: 33.534-2026-12-11-r209 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -11356,7 +11356,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.533-2026-12-11-r208");
+  console.log("[GC] Build 33.534-2026-12-11-r209");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -11404,7 +11404,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.533-2026-12-11-r208"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.534-2026-12-11-r209"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -315097,7 +315097,7 @@ function css(){
     + '.gcwp-b{border:1px solid #16a34a;background:#f0fdf4;color:#166534;border-radius:6px;padding:2px 8px;font-size:10px;font-weight:700;cursor:pointer;white-space:nowrap}'
     + '.gcwp-b[disabled]{border-color:#cbd5e1;background:#f8fafc;color:#94a3b8;cursor:not-allowed}'
     + '.gcwp-p{position:absolute;z-index:60;top:calc(100% + 6px);left:0;width:330px;max-width:86vw;background:#fff;border:1px solid #e2e8f0;border-radius:12px;box-shadow:0 10px 30px rgba(15,23,42,.18);padding:12px;white-space:normal;text-align:left;color:#1f2937}'
-    + '.gcwp-p.inl{position:static;margin-top:8px;box-shadow:none;width:auto;max-width:420px}'
+    + '.gcwp-p.fx{position:fixed;z-index:10050;overflow:auto;-webkit-overflow-scrolling:touch}.gcwp-p.inl{position:static;margin-top:8px;box-shadow:none;width:auto;max-width:420px}'
     + '.gcwp-h{font-weight:800;font-size:13px;margin-bottom:6px;color:#14532d}.gcwp-to{font-size:11px;color:#64748b;margin-bottom:8px}'
     + '.gcwp-phone{background:#f1f5f9;border-radius:16px;padding:12px 10px}.gcwp-bub{background:#e5e7eb;color:#111827;border-radius:16px 16px 16px 4px;padding:9px 12px;font-size:13px;line-height:1.35;word-break:break-word}'
     + '.gcwp-bub a{color:#2563eb}.gcwp-note{font-size:11px;color:#64748b;margin-top:6px}.gcwp-q{font-size:11px;color:#b45309;margin-top:6px;font-weight:600}'
@@ -315111,12 +315111,24 @@ function post(body){
 }
 function linkify(t){ return esc(t).replace(/(https?:\/\/[^\s<]+?)(\.?)(?=\s|$)/g, function(m, a, dot){ return '<a href="' + a + '" target="_blank" rel="noopener">' + a + '</a>' + dot; }); }
 /* the preview → Send now / Send at 7 AM. p = { u, inline } ; box = where the panel goes */
+/*WPFIX*/function wpPlace(pan, a){
+  try { var r = a.getBoundingClientRect(), vh = W.innerHeight || 700, vw = W.innerWidth || 400, w = Math.min(330, vw - 24);
+    pan.style.width = w + 'px'; pan.style.left = Math.max(12, Math.min(r.left, vw - w - 12)) + 'px';
+    if (vh - r.bottom - 18 >= 320 || vh - r.bottom >= r.top) { pan.style.top = (r.bottom + 6) + 'px'; pan.style.bottom = 'auto'; pan.style.maxHeight = Math.max(200, vh - r.bottom - 18) + 'px'; }
+    else { pan.style.bottom = (vh - r.top + 6) + 'px'; pan.style.top = 'auto'; pan.style.maxHeight = Math.max(200, r.top - 18) + 'px'; }
+  } catch (e) {}
+}
 function preview(box, p, btn){
-  css(); var old = box.querySelector('.gcwp-p'); if (old) { old.remove(); return; }
+  css(); var old = box.querySelector('.gcwp-p') || (box.__gcwpPan && box.__gcwpPan.isConnected ? box.__gcwpPan : null); if (old) { old.remove(); box.__gcwpPan = null; return; }
   var pan = D.createElement('div'); pan.className = 'gcwp-p' + (p.inline ? ' inl' : ''); pan.setAttribute('data-gcwp-panel', '1');
   pan.innerHTML = '<div class="gcwp-h">📱 Welcome text — preview</div><div class="gcwp-note">Loading…</div>';
   pan.addEventListener('click', function(ev){ ev.stopPropagation(); });
-  box.appendChild(pan); ST.previews++;
+  if (p.inline) box.appendChild(pan);
+  else { pan.className += ' fx'; D.body.appendChild(pan); box.__gcwpPan = pan; wpPlace(pan, btn || box);
+    var off = function(ev){ if (!pan.isConnected) { D.removeEventListener('pointerdown', off, true); return; }
+      if (pan.contains(ev.target) || (btn && btn.contains(ev.target))) return; pan.remove(); D.removeEventListener('pointerdown', off, true); };
+    D.addEventListener('pointerdown', off, true); }
+  ST.previews++;
   post(Object.assign({ preview: true }, target(p.u))).then(function(r){
     if (!r || !r.ok) { pan.innerHTML = '<div class="gcwp-h">📱 Welcome text</div><div class="gcwp-bad">' + esc((r && (r.why || r.error)) || 'No answer.') + '</div><div class="gcwp-row"><button type="button" class="gcwp-x">Close</button></div>'; pan.querySelector('.gcwp-x').onclick = function(){ pan.remove(); }; return; }
     var resend = !!(r.sentAt || SENT[s(p.u.id)] || p.u.wpSentAt);
