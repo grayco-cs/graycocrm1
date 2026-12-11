@@ -40,6 +40,16 @@ ok(T.indexOf('<script id="gc-patch-apptinfo">') > T.indexOf('<script id="gc-patc
   } catch (e) { ok(false, 'a re-run of the patch', String(e.message || e).slice(0, 300)); }
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) {}
 }
+/* patch CUSTKEEP: the customer list's React state never takes an older copy of a customer, never loses one to a list that lacks it */
+ok(T.split('<script id="gc-patch-custkeep">').length === 2 && T.indexOf('<script id="gc-patch-custkeep">') < T.indexOf('[Ot,_Jt0]=ce.useState([])') && /Array\.isArray\(r\)\?\(window\.__gcCustKeep\?window\.__gcCustKeep\(p,r\):r\)/.test(T), 'CUSTKEEP: the guard is in once, before the CRM draws, on the customer list\'s React reducer');
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'custkeep-'));
+  try { fs.copyFileSync(path.join(build, 'index.html'), path.join(tmp, 'index.html'));
+    const out = execFileSync('python3', [path.join(build, 'tools', 'patch_CUSTKEEP.py'), path.join(tmp, 'index.html')], { encoding: 'utf8' }).trim();
+    ok(/already patched/.test(out), 'a re-run of tools/patch_CUSTKEEP.py prints "already patched"', out);
+  } catch (e) { ok(false, 'a re-run of patch_CUSTKEEP', String(e.message || e).slice(0, 300)); }
+  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) {}
+}
 
 /* ═══ the world ═══ */
 const H = await import(pathToFileURL(HARNESS).href);
@@ -111,6 +121,16 @@ try {
   ok(await signIn(P, mail('u-pm'), 25000), 'PM: signed in on a phone');
   await waitFor(P, () => !!(window._crm && (window._crm.leads || []).length >= 4 && window._gcApptInfo && window._gcSendPm && window._gcPmField && (window._crm.users || []).some(u => u && u.name === 'Demo PM')), null, 90000);
   await sleep(3000);
+  const CK = await P.ev(() => { const K = window.__gcCustKeep, old = '2026-01-01T00:00:00Z', nw = '2026-12-11T00:00:00Z';
+    const prev = [{ id: 'A', name: 'Ann', type: 'Homeowner', zip: '38133', updatedAt: nw }, { id: 'B', name: 'Bo', updatedAt: old }, { id: 'N', name: 'New One', updatedAt: nw }];
+    const r1 = K(prev, [{ id: 'A', name: 'Ann', phone: '9015550100', updatedAt: old }, { id: 'B', name: 'Bo Two', updatedAt: nw }]);
+    const r2 = K(prev, [{ id: 'A', name: 'Ann B', updatedAt: nw }, prev[1], prev[2]]);
+    const t0 = window._gcIsTombstoned; window._gcIsTombstoned = (k, id) => k === 'customers' && id === 'N'; const r3 = K(prev, [prev[0], prev[1]]); window._gcIsTombstoned = t0;
+    const f = (L, id) => L.find(c => c.id === id) || null;
+    return { a: f(r1, 'A'), b: f(r1, 'B'), n: !!f(r1, 'N'), n1: r1.length, a2: f(r2, 'A'), n3: r3.length, live: (window._crm.customers || []).length };
+  });
+  ok(CK.a && CK.a.type === 'Homeowner' && CK.a.zip === '38133' && CK.a.phone === '9015550100' && CK.b.name === 'Bo Two' && CK.n && CK.n1 === 3, 'CUSTKEEP: an older copy of a customer keeps the newer one (only its empty fields filled), a newer copy wins, a customer the list lacks is kept', CK);
+  ok(CK.a2 && CK.a2.name === 'Ann B' && CK.n3 === 2, 'CUSTKEEP: an equal-or-newer change goes in; a real delete (its tombstone) still removes the customer', CK);
   const R = await P.ev(() => {
     const A = window._gcApptInfo, full = { kind: 'homeowner', first: 'Ann', last: 'Lee', phone: '(901) 555-0123', email: '', street: '5 Elm St', city: 'Memphis', state: 'TN', zip: '38103', trade: 'Roofing' };
     const miss = v => A.check(v).missing.map(m => m.k).sort().join(',');
@@ -206,6 +226,12 @@ try {
   await waitFor(P, () => !!document.querySelector('.gc-pmf-sheet[data-pmf-sheet="form"] .gcai [data-gcai-kind="pm"][aria-pressed="true"]'), null, 20000);
   const FS = '.gc-pmf-sheet[data-pmf-sheet="form"]';
   for (let k = 0; k < 8; k++) { pi = await panelInfo(P, FS); if (pi) break; await sleep(500); }   /* the form may draw itself again once the lists are in */
+  if (!pi) {   /* the form opened before its lead list had this lead (GrayCo Field's own timing): pick it, as a person would */
+    const w0 = await P.ev(fs => { const o = document.querySelector(fs); return o ? { v: o.querySelector('[data-f="with"]').value, opts: [...o.querySelectorAll('[data-f="with"] option')].map(x => x.value) } : null; }, FS);
+    console.log('    (the form opened with: ' + JSON.stringify(w0) + ')');
+    await P.page().selectOption(FS + ' [data-f="with"]', 'l:L-pmco').catch(() => {}); await sleep(600);
+    for (let k = 0; k < 8; k++) { pi = await panelInfo(P, FS); if (pi) break; await sleep(500); }
+  }
   ok(pi && pi.kind === 'pm' && pi.vals.company === 'Harbor Rentals LLC' && pi.vals.trade === 'Remodel' && pi.vals.street === '40 Dock St' && pi.vals.city === 'Memphis' && pi.miss.join() === 'addr' && pi.red.join() === 'zip',
     'with a lead that says property manager / remodel: pre-filled (company, type of work, address); only the ZIP is missing', pi);
   ok((await btnState(P, FS + ' [data-pmf-a="save"]')).disabled && /ZIP/.test(pi.why), '📅 Add to my schedule is off: "… ZIP"', pi && pi.why);

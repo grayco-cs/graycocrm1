@@ -399,7 +399,7 @@ function scanLand(){
 function scanField(){
   Array.prototype.forEach.call(D.querySelectorAll('.gc-pmf-sheet'), function(o){
     /* a sheet opened with its lead already picked by code (no change event): look again twice while it settles */
-    if (!o.__gcaiSeen && o.getAttribute('data-pmf-sheet') === 'form') { o.__gcaiSeen = 1; later(scan, 300); later(scan, 1200); }
+    if (!o.__gcaiSeen && o.getAttribute('data-pmf-sheet') === 'form') { o.__gcaiSeen = 1; watch(o); later(scan, 300); later(scan, 1200); }   /* the form may draw itself again (its lists came in): the panel goes back */
     var fc = fieldCtx(o); if (!fc) return;
     var btn = o.querySelector(PATHS.field.btn), cur = o.querySelector('.gcai');
     if (!fc.isNew || !(fc.leadId || fc.fresh)) { if (cur) cur.remove(); hideNewc(o, false); ungateBtn(btn); return; }
