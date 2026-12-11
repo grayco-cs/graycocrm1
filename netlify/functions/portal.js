@@ -754,8 +754,14 @@ function sizeOnlyReview(d){
 }
 function reviewHides(d){ return !!d && d.needsReview === true && !sizeOnlyReview(d); }
 function MPP(){ return require('./_lib/moneypaper.js'); }   /* patch DOCEDIT2: an edited copy of an estimate / invoice / change order / pay app PDF is never shown */
+/* patch DOCSUPER (owner 12/11): "certified payroll stuff can be shown to customers, other payroll shouldn't, and other money-paying-to-subs
+   documents, no sub scopes with prices etc allowed in portals" — sub money paperwork and payroll / tax papers never reach a customer's
+   portal, even when someone ticked the box (certified payroll may: docsuper-core.js moneyClass) */
+function DSC(){ return require('../../docsuper-core.js'); }
+function custNeverDoc(d){ try { return !!DSC().custNever(d); } catch (e) { return false; } }
 function docShown(d, pid, shownEst){
   if (!d || pidOf(d) !== pid) return false;
+  if (custNeverDoc(d)) return false;   /* patch DOCSUPER */
   if (MPP().blockedEdit(d)) return false;   /* patch DOCEDIT2 */
   if (reviewHides(d) || d.deleted === true) return false;   /* patch PORTALFIX: was any needsReview */
   if (secHides(d)) return false;   /* patch PORTALFIX3: never an index / README, never a paper left in 📂 Unsorted */
@@ -1082,10 +1088,10 @@ async function buildView(data, p, opts){
     const pend = rec.ref ? sreqs.find(function(q){ return q.status === 'pending' && s(q.docRef) === s(rec.ref); }) : null;
     const rk = P.signRank(rec.name ? rec : { name: d.title });
     if (pend) d.sign = { state: 'needs' };
-    else if (rk > 0 || d.status === 'Signed') {
+    else if (rk > 0 || d.status === 'Signed' || (rec.signed === true && rec.bsSigned === 'signed')) {   /* patch DOCSUPER: + a paper the ZIP import read as signed */
       const by = P.signedWho(rec.name ? rec : { name: d.title });
       d.sign = { state: 'signed', at: ymd(rec.signedAt || rec.countersignedAt || rec.uploadedAt || rec.uploaded || d.date), by: by };
-    }
+    } else if (rec.bsSign === true && rec.bsSigned !== 'signed') d.sign = { state: 'needs', later: true };   /* patch DOCSUPER: a paper the customer signs (ZIP import) — no signing request yet: their PM sends it */
     delete d.secKind;
     if (opts.recOf && rec.id) opts.recOf.set(d, { id: s(rec.id), ps: s(rec.portalSection), link: !rec.ref && !rec.name });   /* the CRM's list only */
   }
@@ -1474,6 +1480,7 @@ function insGroupOf(d){
 /* insurance job: the claim papers show by themselves (each can be turned off); internal ones never */
 function insDocShown(d, pid, shownEst){
   if (!d || pidOf(d) !== pid || reviewHides(d) || d.deleted === true) return false;   /* patch PORTALFIX */
+  if (custNeverDoc(d)) return false;   /* patch DOCSUPER */
   if (MPP().blockedEdit(d)) return false;   /* patch DOCEDIT2 */
   if (secHides(d)) return false;   /* patch PORTALFIX3 */
   if (insInternal(d)) return false;
@@ -2658,6 +2665,31 @@ async function approvalAction(body, who){
     if (!w.ok) return { status: 502, out: { ok: false, error: 'Could not save the settings (' + w.status + ').' } };
     return { status: 200, out: Object.assign({ ok: true, saved: true }, await autoCfgState()) };
   }
+  /* patch SENTBACK: "🗄 Don't send — archive" on a sent-back (rejected) item, one or many (ids, up to 200): kept on the list (never deleted),
+     archived = who + when; it never goes out (resubmit refuses it). "↩ Restore" (unarchive) puts it back in ↩ Sent back, the archive kept in
+     archivedHistory. The job's PM, the person who sent it back, the office or an admin. Nothing is sent either way. */
+  if (op === 'archive' || op === 'unarchive') {
+    const idsA = (Array.isArray(body.ids) ? body.ids : [id]).map(s).filter(Boolean).filter(function(v, i, a){ return a.indexOf(v) === i; }).slice(0, 200);
+    if (!idsA.length) return { status: 400, out: { ok: false, error: 'Nothing to archive.' } };
+    if (!myName) { try { const dA = await crmData(false); const uA = arr(dA.users).find(function(x){ return low(x.email) === low(who.email); }); myName = s(uA && uA.name); } catch (e) {} }
+    const offA = admin ? false : await isOffice(who), roleA = admin ? 'admin' : offA ? 'office' : 'staff';
+    const mayA = function(x){ return admin || offA || (x.pmEmail && low(x.pmEmail) === low(who.email)) || (x.pm && myName && low(x.pm) === low(myName)) || (x.rejectedEmail && low(x.rejectedEmail) === low(who.email)); };
+    const bad = [];
+    idsA.forEach(function(i){ const x = cur.list.find(function(y){ return s(y.id) === i; });
+      if (!x) bad.push({ id: i, error: 'not on the list' }); else if (x.status !== 'rejected') bad.push({ id: i, error: 'not sent back (' + s(x.status) + ')' }); else if (!mayA(x)) bad.push({ id: i, error: 'not yours', forbidden: true }); });
+    if (bad.length === idsA.length) return { status: bad.every(function(b){ return b.forbidden; }) ? 403 : 409, out: { ok: false, error: bad.every(function(b){ return b.forbidden; }) ? 'Only the job\'s PM, the person who sent it back, the office or an admin can do that.' : 'Only a sent-back item can be archived or restored.', skipped: bad } };
+    const atA = new Date().toISOString(), byA = s(myName) || low(who.email), go = idsA.filter(function(i){ return !bad.some(function(b){ return b.id === i; }); });
+    const ra = await kvListUpdate(AQ_KEY, function(l){ let n = 0; const res = [];
+      go.forEach(function(i){ const x = l.find(function(y){ return s(y.id) === i; }); if (!x || x.status !== 'rejected') return;
+        if (op === 'archive') { if (x.archived) { res.push(x); return; } x.archived = { by: byA, email: low(who.email), role: roleA, at: atA }; x.log = arr(x.log).concat([{ at: atA, by: byA, what: '🗄 Archived from ↩ Sent back — not sent' }]).slice(-30); }
+        else { if (!x.archived) { res.push(x); return; } x.archivedHistory = arr(x.archivedHistory).concat([Object.assign({}, x.archived, { restoredBy: byA, restoredAt: atA })]).slice(-10); delete x.archived; x.log = arr(x.log).concat([{ at: atA, by: byA, what: '↩ Restored to Sent back — still not sent' }]).slice(-30); }
+        x.updatedAt = atA; n++; res.push(x); });
+      if (!n) return { list: null, result: res };
+      return { list: l, check: function(l2){ return go.every(function(i){ const z = l2.find(function(y){ return s(y.id) === i; }); return !z || z.status !== 'rejected' || (op === 'archive' ? !!z.archived : !z.archived); }); }, result: res }; });
+    if (!ra || !ra.ok) return { status: 409, out: { ok: false, error: 'Could not save it — look again.' } };
+    const itemsA = arr(ra.result);
+    return { status: 200, out: { ok: true, sent: false, archived: op === 'archive', items: itemsA, item: itemsA.length === 1 ? itemsA[0] : undefined, skipped: bad } };
+  }
   if (op === 'queue') {
     /* the CRM's automatic thank-you e-mail (job complete + paid): it waits here for the PM, then an admin.
        The recipient is the job's own customer e-mail (never one the page sends). */
@@ -2745,6 +2777,7 @@ async function approvalAction(body, who){
   if (op === 'resubmit') {
     if (it0.status !== 'rejected') return { status: 200, out: { ok: true, unchanged: true, item: it0 } };
     if (it0.noResubmit || it0.spam) return { status: 409, out: { ok: false, error: 'Archived as spam — it never goes out.' } };
+    if (it0.archived) return { status: 409, out: { ok: false, archived: true, error: 'Archived — it never goes out. Restore it first.' } };   /* patch SENTBACK */
     if (s(it0.kind) === 'lead_first_contact') {   /* patch LEADSPAM2: a blocked / spam sender, or a lead that was deleted, never comes back */
       try { const G = require('./_lib/salesguard.js').def(), m0 = it0.meta || {}; if (await G.blocked({ email: low(m0.email || it0.to), phone: s(m0.phone) }, { via: 'approval', log: false })) return { status: 409, out: { ok: false, error: 'That sender is blocked — it never goes out.' } }; } catch (e) {}
       try { const d0 = await crmData(true), lid = s(it0.jobId || (it0.meta || {}).leadId); if (d0 && Array.isArray(d0.leads) && lid && /^LEADIN-/.test(lid) && !d0.leads.some(function(l){ return l && s(l.id) === lid; })) return { status: 409, out: { ok: false, gone: true, error: 'That lead was deleted — the e-mail stays off Approvals.' } }; } catch (e) {}

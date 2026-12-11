@@ -1208,9 +1208,17 @@ function docs0(skip){
   var secs = V.docSections || [], bySec = {}, secHead = {};
   if (secs.length) {
     var toSign = 0; try { var ED = window._gcPortalESignCard && window._gcPortalESignCard.data(); toSign = ED ? (ED.items || []).filter(function(x){ return x.status === 'pending' && !x.replaced; }).length : 0; } catch (e) {}
-    if (toSign) box.appendChild(h('div', { class: 'doc-sec doc-tosign', 'data-doc-sec': 'tosign' }, [h('h3', { text: '✍️ To sign (' + toSign + ')' }),
-      h('button', { type: 'button', class: 'btn gold', text: 'Sign now', on: { click: function(){ try { sessionStorage.setItem('gc_go', 'papers'); } catch (e) {} go('home'); } } })]));
     list = list.filter(function(d){ return d.n; }).sort(function(a, b){ return a.n - b.n; });
+    /* patch DOCSUPER (owner 12/11: "always have on their portal the documents they already signed and show documents needing signature"):
+       ✍️ Needs your signature — each paper waiting for them (Sign now → the papers card; a paper their PM has not sent yet says so) —
+       then ✅ Signed by you: every paper already signed stays listed, even when a newer version came in */
+    var needL = list.filter(function(d){ return d.sign && d.sign.state === 'needs'; }), signL = list.filter(function(d){ return d.sign && d.sign.state === 'signed'; });
+    var es = LANG === 'es';
+    if (toSign || needL.length) box.appendChild(h('div', { class: 'doc-sec doc-tosign', 'data-doc-sec': 'tosign' }, [h('h3', { text: '✍️ ' + (es ? 'Necesita su firma' : 'Needs your signature') + ' (' + Math.max(toSign, needL.length) + ')' })]
+      .concat(needL.map(function(d){ return h('div', { class: 'muted', 'data-need-doc': d.n, text: (d.n ? d.n + ' · ' : '') + (d.title || 'Document') + (d.sign.later ? (es ? ' — su gerente de proyecto se lo enviará para firmar' : ' — your project manager will send it to you to sign') : '') }); }))
+      .concat(toSign ? [h('button', { type: 'button', class: 'btn gold', text: es ? 'Firmar ahora' : 'Sign now', on: { click: function(){ try { sessionStorage.setItem('gc_go', 'papers'); } catch (e) {} go('home'); } } })] : [])));
+    if (signL.length) box.appendChild(h('div', { class: 'doc-sec doc-signed', 'data-doc-sec': 'signed' }, [h('h3', { text: '✅ ' + (es ? 'Ya firmados' : 'Already signed') + ' (' + signL.length + ')' })]
+      .concat(signL.map(function(d){ return h('div', { class: 'muted', 'data-signed-doc': d.n, text: (d.n ? d.n + ' · ' : '') + (d.title || 'Document') + ' — ✅ ' + (es ? 'Firmado' : 'Signed') + (d.sign.at ? ' ' + dt(d.sign.at) : '') }); }))));
     secs.forEach(function(x){ secHead[x.k] = x; });
   }
   var lastSec = '';
@@ -1218,7 +1226,7 @@ function docs0(skip){
     if (secs.length && d.section !== lastSec) { lastSec = d.section; var sh = secHead[d.section] || { label: 'Other', icon: '📄' }; box.appendChild(h('h3', { class: 'doc-sec', 'data-doc-sec': d.section, text: (sh.icon ? sh.icon + ' ' : '') + sh.label })); }
     var kindW = d.kind === 'proposal' ? (d.status === 'Signed' ? 'Signed proposal' : 'Proposal') : (d.kind === 'gdoc' ? 'Google Doc' : d.kind === 'link' ? 'Link' : (d.type === 'pdf' ? 'PDF' : (d.type === 'word' ? 'Word file' : d.type === 'image' ? 'Picture' : 'File')));
     var note = [d.sub || '', kindW, dt(d.date), d.total ? usd(d.total) : ''].filter(Boolean).join(' · ');
-    var badge = d.sign && d.sign.state === 'needs' ? h('span', { class: 'pill now', 'data-doc-sign': 'needs', text: '✍️ Needs your signature' })
+    var badge = d.sign && d.sign.state === 'needs' ? h('span', { class: 'pill now', 'data-doc-sign': 'needs', text: '✍️ Needs your signature' + (d.sign.later ? ' (your PM sends it to sign)' : '') })
       : d.sign && d.sign.state === 'signed' ? h('span', { class: 'pill ok', 'data-doc-sign': 'signed', text: '✅ Signed' + (d.sign.at ? ' ' + dt(d.sign.at) : '') + (d.sign.by && d.sign.by.length ? ' · ' + d.sign.by.map(function(w){ return w === 'customer' ? 'by you' : 'by ' + w; }).join(' & ') : '') }) : null;
     var frame = null;
     var act = h('div', { class: 'act' });

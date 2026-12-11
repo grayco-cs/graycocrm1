@@ -47,11 +47,12 @@ export function SuggestInv({ job, setInvites, showToast }) {
   const allRows = (r && r.rows) || [];
   const favN = allRows.filter(x => x.fav).length;
   const rows = favOnly ? allRows.filter(x => x.fav) : allRows;
+  const grp = favGroupOf(job);   /* patch BIDKINDS: this job's group — a residential job stars 🏠 Residential preferred */
   async function star(x) {
     if (starBusy) return;
     setStarBusy(x.email);
-    try { await api('sub-star', { crmId: x.crmId || '', email: x.email, company: x.company, on: !x.fav });
-      setMsg({ t: (x.fav ? '☆ ' : '⭐ ') + x.company + ' ' + (x.fav ? Ls('is no longer a favorite', 'ya no es favorito') : Ls('is a favorite', 'es favorito')), bad: false });
+    try { await api('sub-star', { crmId: x.crmId || '', email: x.email, company: x.company, on: !x.fav, group: grp });
+      setMsg({ t: (x.fav ? '☆ ' : (grp === 'residential' ? '🏠 ' : '⭐ ')) + x.company + ' ' + (x.fav ? Ls('is no longer ', 'ya no es ') : Ls('is ', 'es ')) + favGroupName(grp), bad: false });
       await load(true, x.email); }
     catch (e) { setMsg({ t: e.message || Ls('Could not save the star.', 'No se pudo guardar la estrella.'), bad: true }); }
     setStarBusy('');
@@ -111,7 +112,7 @@ export function SuggestInv({ job, setInvites, showToast }) {
                     {rows.map(x => (
                       <label key={x.email} data-sugg-row={x.email} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '9px 10px', borderBottom: `1px solid #F1F5F9`, cursor: 'pointer', background: x.license ? C.goldBg : C.white }}>
                         <input type="checkbox" data-sugg-tick={x.email} checked={!!tick[x.email]} disabled={busy} onChange={e => { const v = e.target.checked; setTick(tk => ({ ...tk, [x.email]: v })); setMsg({ t: '', bad: false }); }} style={{ width: 18, height: 18, marginTop: 3, flex: 'none', accentColor: C.teal }} />
-                        <FavStar on={!!x.fav} busy={starBusy === x.email} name={x.company} onToggle={() => star(x)} data={{ 'data-sugg-star': x.email }} />
+                        <FavStar on={!!x.fav} group={grp} busy={starBusy === x.email} name={x.company} onToggle={() => star(x)} data={{ 'data-sugg-star': x.email }} />
                         <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
                           <b>{x.company}</b>{x.name ? <span style={{ color: C.text2 }}> · {x.name}</span> : null}<span style={{ color: C.text2 }}> · {x.email}</span>
                           {x.people ? <span style={{ color: C.text2 }}> ({x.people} {Ls('people at this company — the main contact gets it', 'personas en esta compañía — el contacto principal la recibe')})</span> : null}
@@ -141,31 +142,37 @@ export function SuggestInv({ job, setInvites, showToast }) {
   );
 }
 /* ☆ / ⭐ — a favorite sub (the ⭐ Preferred flag); a real button (not the row's checkbox) */
-export function FavStar({ on, busy, name, onToggle, data }) {
+/* patch BIDKINDS (owner 12/11): two preferred groups — ⭐ Commercial preferred (the CRM's ⭐ Preferred flag, every older star) and
+   🏠 Residential preferred (its own stars). Staff only; a sub never sees either. */
+export function favGroupOf(job) { const v = String((job && job.projectType) || '').trim().toLowerCase(); return v === 'residential' || v === 'insurance' ? 'residential' : 'commercial'; }
+export function favGroupName(g) { return g === 'residential' ? Ls('🏠 Residential preferred', '🏠 Preferido residencial') : Ls('⭐ Commercial preferred', '⭐ Preferido comercial'); }
+export function FavStar({ on, busy, name, onToggle, data, group }) {
+  const res = group === 'residential', gn = favGroupName(group);
   return (
-    <button type="button" {...(data || {})} data-fav-on={on ? '1' : '0'} aria-pressed={on} disabled={busy}
-      title={on ? Ls('⭐ Favorite — tap to unstar', '⭐ Favorito — toque para quitar') : Ls('☆ Star as a favorite', '☆ Marcar como favorito')}
-      aria-label={(on ? Ls('Unstar ', 'Quitar estrella a ') : Ls('Star ', 'Marcar ')) + (name || '')}
+    <button type="button" {...(data || {})} data-fav-on={on ? '1' : '0'} data-fav-group={res ? 'residential' : 'commercial'} aria-pressed={on} disabled={busy}
+      title={on ? gn + Ls(' — tap to take off', ' — toque para quitar') : Ls('Add to ', 'Agregar a ') + gn}
+      aria-label={(on ? Ls('Take off ', 'Quitar de ') : Ls('Add to ', 'Agregar a ')) + gn + ': ' + (name || '')}
       onClick={e => { e.preventDefault(); e.stopPropagation(); if (!busy && onToggle) onToggle(); }}
-      style={{ flex: 'none', border: `1px solid ${on ? C.gold : C.line}`, background: on ? C.goldBg : C.white, color: on ? '#B8860B' : C.text2, borderRadius: 999, width: 34, height: 34, fontSize: 17, lineHeight: '30px', cursor: busy ? 'default' : 'pointer', padding: 0, opacity: busy ? 0.5 : 1 }}>
-      {on ? '⭐' : '☆'}
+      style={{ flex: 'none', border: `1px solid ${on ? (res ? C.teal : C.gold) : C.line}`, background: on ? (res ? C.tealBg : C.goldBg) : C.white, color: on ? (res ? C.tealDk : '#B8860B') : C.text2, borderRadius: 999, width: 34, height: 34, fontSize: 17, lineHeight: '30px', cursor: busy ? 'default' : 'pointer', padding: 0, opacity: busy ? 0.5 : 1 }}>
+      {res ? <span style={{ filter: on ? 'none' : 'grayscale(1)', opacity: on ? 1 : 0.45 }}>🏠</span> : (on ? '⭐' : '☆')}
     </button>
   );
 }
 /* the bid site's ⭐ list (subportal sub-favs) for the approved subs page */
 export function useFavs() {
-  const [st, setSt] = useState({ favs: [], canStar: false, at: 0 });
+  const [st, setSt] = useState({ favs: [], favsRes: [], canStar: false, at: 0 });
   const [busy, setBusy] = useState('');
-  async function reload() { try { const x = await api('sub-favs', {}); setSt({ favs: x.favs || [], canStar: !!x.canStar, at: Date.now() }); } catch (e) { setSt(p => ({ ...p, at: Date.now() })); } }
+  async function reload() { try { const x = await api('sub-favs', {}); setSt({ favs: x.favs || [], favsRes: x.favsRes || [], canStar: !!x.canStar, at: Date.now() }); } catch (e) { setSt(p => ({ ...p, at: Date.now() })); } }
   React.useEffect(() => { reload(); }, []);
   const low = v => String(v || '').trim().toLowerCase();
-  function isFav(u) { return st.favs.some(f => (f.crmId && u.crmSubId && String(f.crmId) === String(u.crmSubId)) || (f.email && f.email === low(u.email))); }
-  async function toggle(u, showToast) {
-    if (busy) return; const on = !isFav(u); setBusy(u.id || u.email);
-    try { await api('sub-star', { crmId: u.crmSubId || '', email: low(u.email), company: u.company || '', on }); await reload(); if (showToast) showToast((on ? '⭐ ' : '☆ ') + (u.company || u.email) + ' ' + (on ? Ls('is a favorite', 'es favorito') : Ls('is no longer a favorite', 'ya no es favorito'))); }
+  const hit = (l, u) => (l || []).some(f => (f.crmId && u.crmSubId && String(f.crmId) === String(u.crmSubId)) || (f.email && f.email === low(u.email)));
+  function isFav(u, group) { return hit(group === 'residential' ? st.favsRes : st.favs, u); }   /* patch BIDKINDS: group 'commercial' (default) | 'residential' */
+  async function toggle(u, showToast, group) {
+    if (busy) return; const g = group === 'residential' ? 'residential' : 'commercial', on = !isFav(u, g); setBusy((u.id || u.email) + '|' + g);
+    try { await api('sub-star', { crmId: u.crmSubId || '', email: low(u.email), company: u.company || '', on, group: g }); await reload(); if (showToast) showToast((u.company || u.email) + ' — ' + (on ? Ls('added to ', 'agregado a ') : Ls('taken off ', 'quitado de ')) + favGroupName(g)); }
     catch (e) { if (showToast) showToast(e.message || Ls('Could not save the star.', 'No se pudo guardar la estrella.'), 'error'); }
     setBusy('');
   }
-  return { isFav, toggle, canStar: st.canStar, loaded: !!st.at, busy, n: st.favs.length };
+  return { isFav, toggle, canStar: st.canStar, loaded: !!st.at, busy, n: st.favs.length, nRes: st.favsRes.length, isBusy: (u, g) => busy === (u.id || u.email) + '|' + (g === 'residential' ? 'residential' : 'commercial') };
 }
 export default SuggestInv;

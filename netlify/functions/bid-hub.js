@@ -330,6 +330,7 @@ async function postjob(who, b){
   const keep = (k, v) => b[k] === undefined && job ? v : undefined;   /* a field not sent keeps what the job has */
   let vis = (isBI && job && b.visibility === undefined) ? (s(job.visibility) === 'public' ? 'public' : 'private') : s(b.visibility) === 'public' ? 'public' : 'private', due = b.due === undefined && job ? validDay(job.bidDueDate) : validDay(b.due);
   if (s(b.due) && !due) return { code: 400, error: 'The bid due date is not a date.' };
+  const bkV = require('./_lib/bidkinds.js').postVisibility(vis, job, b.details && b.details.projectType); vis = bkV.vis;   /* patch BIDKINDS: a residential job goes up 🔒 private (Make public is staff's own step) */
   /* patch DUEFIX (owner 12/10: "it keeps going back to this … i keep changing it"): the 📢 sheet sends the date it was drawn with (baseDue
      'YYYY-MM-DD|HH:MM'). A sheet opened before the date moved elsewhere (the bid site's ✎ Edit Job Details, 📂 Manage, an addendum), or a
      sheet draft restored from earlier, sends that old date back — when the sheet did not change the date, the job's newer date stays. */
@@ -417,7 +418,7 @@ async function postjob(who, b){
   let det = null; if (b.details && typeof b.details === 'object') { const d = { jobId: job.id };
     PF_KEYS.forEach(k => { if (b.details[k] !== undefined) d[k] = b.details[k]; });
     if (Object.keys(d).length > 1) { try { det = await details(who, d); } catch (e) { det = { code: 500, error: s(e && e.message) }; } } }
-  return Object.assign({ ok: true, jobId: job.id, created: isNew, linkedExisting: !!adopted, visibility: vis, files: copied.length, notCopied: failed, role, trades: isBI ? trades : undefined },
+  return Object.assign({ ok: true, jobId: job.id, created: isNew, linkedExisting: !!adopted, visibility: vis, residentialPrivate: bkV.forced || undefined, files: copied.length, notCopied: failed, role, trades: isBI ? trades : undefined },
     apAt ? { adminPost: { priority: APOST().PRIO, at: apAt, leadId: s(job.crmLeadId), leadPrio: !!(apR && apR.lead && apR.lead.ok), told: apR ? apR.told : 0 } } : {}, det ? (det.code ? { detailsError: s(det.error) } : { details: arr(det.changed), notice: det.notice }) : {});
 }
 /* ── patch BSPMAPPR (owner 12/8: "show PM approvals from bid site in CRM approvals too"): a PM picked on the bid site by someone who is not
@@ -649,6 +650,7 @@ async function subsList(jobId){
      etc. — make it merge"): each approved bid-site account is matched to the CRM's Subs / Vendors with the shared matcher (sub-match.js:
      link → e-mail → phone → company name; a similar name or two candidates = "🔗 Same sub?" for an owner, never merged on its own) */
   let fvB = null; try { fvB = await require('./_lib/subfav.js').flagger(); } catch (e) { fvB = null; }   /* patch SUGGESTINV: ⭐ a bid-site account starred */
+  let fvBR = null; try { fvBR = await require('./_lib/subfav.js').flagger('residential'); } catch (e) { fvBR = null; }   /* patch BIDKINDS: 🏠 Residential preferred */
   let dec = {}; try { dec = (await SP.kvRead(['gc_sub_same'])).gc_sub_same || {}; if (typeof dec === 'string') dec = JSON.parse(dec); } catch (e) { dec = {}; }
   const recs = [], recSeen = {};
   arr(data && data.vendors).concat(arr(data && data.subs)).forEach(r => { const id = r && s(r.id); if (!id || recSeen[id] || deleted(id)) return; recSeen[id] = 1; recs.push(r); });
@@ -666,7 +668,7 @@ async function subsList(jobId){
     if (c.pending && !(u && u.role === 'sub' && u.approved)) { seen[c.email] = 0; return; }   /* patch SUBAPPR: a sign-up GrayCo has not approved (pending / denied / archived) is never offered */
     const noInvite = IV.blocked(Object.assign({}, rr, { email: c.email, name: c.name, company: c.company || s(rr.company), trade: c.trade }));   /* patch BIDINVITE2: stays in the lists, never offered / bulk-invited */
     out.push({ noInvite: noInvite || undefined, email: c.email, name: c.name, company: c.company || (u && u.company) || '', trade: c.trade || (u && arr(u.trades)[0]) || '', trades: uniqTrades(arr(u && u.trades).concat(s(c.trade).split(/\s*[,;\/]\s*/))),
-      flag: c.flag, grade: c.grade, score: c.score, lang: langOf(u, rr), onBidSite: !!(u && u.approved), invited: !!invited[c.email], invitedCount: invN[c.email] || 0, crmId: s(c.id), portalUserId: s(u && u.id), papers: arr(u && u.papersCrm).slice(0, 20),   /* patch SIGNUPPAPERS */
+      flag: c.flag, flagRes: c.flagRes, grade: c.grade, score: c.score, lang: langOf(u, rr), onBidSite: !!(u && u.approved), invited: !!invited[c.email], invitedCount: invN[c.email] || 0, crmId: s(c.id), portalUserId: s(u && u.id), papers: arr(u && u.papersCrm).slice(0, 20),   /* patch SIGNUPPAPERS */
       contact: s(rr.contact) || s(u && u.name), phone: s(c.phone || rr.phone), license: s(rr.license || rr.licenseNumbers), pp: papersSum(rr, u && u.papersCrm),
       coId: s(c.id), person: s(rr.contact || rr.contactName) });
     /* patch SUBCO (Owner 12/9: "same company — 2 people … send to both; when I say a first name, send to that one"): each other person at this company
@@ -680,7 +682,7 @@ async function subsList(jobId){
       if (!SP.okEmail(pe) || seen[pe]) return; seen[pe] = 1; also.forEach(x => { seen[x] = 1; });
       const pu = us.find(x => low(x.email) === pe), base = out[out.length - 1].email === c.email ? out[out.length - 1] : null;
       out.push({ noInvite: noInvite || undefined, email: pe, name: p.name || s(pu && pu.name), company: c.company || c.name || '', trade: arr(p.trades)[0] || c.trade || '', trades: uniqTrades(arr(p.trades).length ? p.trades : (base ? base.trades : [])),
-        flag: c.flag, grade: c.grade, score: c.score, lang: langOf(pu, rr), onBidSite: !!(pu && pu.approved), invited: !!invited[pe], invitedCount: invN[pe] || 0, crmId: s(c.id), portalUserId: s(pu && pu.id),
+        flag: c.flag, flagRes: c.flagRes, grade: c.grade, score: c.score, lang: langOf(pu, rr), onBidSite: !!(pu && pu.approved), invited: !!invited[pe], invitedCount: invN[pe] || 0, crmId: s(c.id), portalUserId: s(pu && pu.id),
         contact: p.name, phone: s(p.phone), coId: s(c.id), person: p.name, role: s(p.role), entity: s(p.entity), contactOf: s(c.id), pp: base ? base.pp : papersSum(rr, null), alsoEmails: also.length ? also : undefined /* patch SUBMERGE2 */ });
     });
   });
@@ -690,7 +692,7 @@ async function subsList(jobId){
     if (c && low(c.subFlag) === 'dnu') return;
     const dupOf = c && out.some(x => x.crmId === s(c.id)) ? s(c.id) : '';   /* the CRM row above already stands for them (lists show one) */
     const noInvite = IV.blocked(Object.assign({}, c || {}, { email: e, name: s(u.name), company: s(u.company), dbaName: s(u.dbaName), trades: arr(u.trades) }));   /* patch BIDINVITE2 */
-    out.push({ noInvite: noInvite || undefined, email: e, name: s(u.name), company: s(u.company), trade: arr(u.trades)[0] || '', trades: arr(u.trades), flag: fvB ? fvB('', { email: e }) : '', grade: '', score: null, lang: langOf(u, c), onBidSite: true, invited: !!invited[e], invitedCount: invN[e] || 0,
+    out.push({ noInvite: noInvite || undefined, email: e, name: s(u.name), company: s(u.company), trade: arr(u.trades)[0] || '', trades: arr(u.trades), flag: fvB ? fvB('', { email: e }) : '', flagRes: fvBR && fvBR('', { email: e }) === 'preferred' ? 'preferred' : undefined, grade: '', score: null, lang: langOf(u, c), onBidSite: true, invited: !!invited[e], invitedCount: invN[e] || 0,
       notInCrm: !c, crmDeleted: !c && deleted(u.crmSubId), phone: s(u.phone), portalUserId: s(u.id), papers: arr(u.papersCrm).slice(0, 20), crmId: s(c && c.id), city: s(u.businessCity), state: s(u.businessState), address: s(u.businessAddress), zip: s(u.businessZip), licenses: s(u.licenseNumbers),
       contact: s(u.name), license: s(u.licenseNumbers), dba: s(u.dbaName), website: s(u.website), approvedAt: s(u.bidsApprovedAt), pp: papersSum(c, u.papersCrm),   /* BIDSUBS: what the CRM needs to add them */
       matchedBy: c ? (m.kind === 'strong' ? m.why : 'linked') : '', dupOf, sameSub: !c && m.kind === 'weak' ? m.cands.map(x => ({ id: s(x.rec.id), name: s(x.rec.name || x.rec.company), why: x.why })) : undefined });
@@ -729,7 +731,7 @@ async function subStar(who, b){
     if (crmId) { try { const c = (await crmRanked()).find(x => s(x.id) === crmId); if (c && c.flag === 'dnu') return { code: 409, error: 'This sub is marked ⛔ Do not use — it cannot be a favorite.' }; } catch (e) {} }
   }
   let name = ''; try { const d = await crmLists(); const u = arr(d.users).find(x => x && low(x.email) === who.email); name = s(u && u.name); } catch (e) {}
-  const r = await require('./_lib/subfav.js').star({ crmId: crmId, email: email, company: s(b.company), on: b.on !== false }, { email: who.email, name: name || s(who.name) });
+  const r = await require('./_lib/subfav.js').star({ group: s(b.group), crmId: crmId, email: email, company: s(b.company), on: b.on !== false }, { email: who.email, name: name || s(who.name) });   /* patch BIDKINDS: + group */
   if (!r.ok) return { code: r.code || 400, error: r.error };
   try { SP.crmCacheReset && SP.crmCacheReset(); } catch (e) {}
   return { ok: true, fav: r.fav };
@@ -739,8 +741,10 @@ async function suggestFor(jobId){
   const row = s(jobId) && await SP.getRow('jobs', s(jobId));
   if (!row || !row.data || GONE.test(s(row.data.status))) return { code: 404, error: 'No such bid job.' };
   const job = row.data, SG = require('./_lib/suggestinv.js');
-  const [pool, raw, us, bids, plans] = await Promise.all([subsList(s(jobId)), crmSubsRaw(), users(), SP.listRows([SP.eq('collection', 'bids')]).catch(() => []), SP.plansOf(s(jobId)).catch(() => [])]);
+  const [pool0, raw, us, bids, plans] = await Promise.all([subsList(s(jobId)), crmSubsRaw(), users(), SP.listRows([SP.eq('collection', 'bids')]).catch(() => []), SP.plansOf(s(jobId)).catch(() => [])]);
   const rawById = {}; raw.forEach(r => { if (r && r.id) rawById[s(r.id)] = r; });
+  /* patch BIDKINDS: a residential job's ⭐ favorites are its 🏠 Residential preferred group (⛔ Do not use still wins) */
+  const pool = require('./_lib/bidkinds.js').isResidential(job) ? pool0.map(x => Object.assign({}, x, { flag: x.flag === 'dnu' ? 'dnu' : (x.flagRes === 'preferred' ? 'preferred' : '') })) : pool0;
   const uById = {}; us.forEach(u => { if (u && u.id) uById[s(u.id)] = u; });
   let mail = []; try { mail = arr(await L.kvGet(T.KV_SUBBIDS)).filter(x => x && !MQS().isOwnRec(x)).map(x => { try { return MQS().fixRec(x); } catch (e) { return x; } }); } catch (e) { mail = []; }
   let V = {}; try { V = await require('./_lib/tradereview.js').vocab(); } catch (e) { V = {}; }
