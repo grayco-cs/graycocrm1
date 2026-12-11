@@ -277,7 +277,7 @@ export class Trade3D {
   _model() {
     const P = this.P, ix = this.ix, low = this.quality === 'low';
     const bins = new Map();   // trade|item|material → { geos, mat, info }
-    const put = (trade, info, mat, geo) => { const blank = !info || info.blank; const key = trade + '|' + (info && info.id || info && info.item || '') + '|' + (blank ? 'hatch' : mat.uuid); let b = bins.get(key); if (!b) { b = { trade, info, mat: blank ? this._hatchMat(mat) : mat, geos: [], blank }; bins.set(key, b); } b.geos.push(geo); };
+    const subV = !!this.opts.subView; const put = (trade, info, mat, geo) => { const blank = !subV && (!info || info.blank); const key = trade + '|' + (info && info.id || info && info.item || '') + '|' + (blank ? 'hatch' : mat.uuid); let b = bins.get(key); if (!b) { b = { trade, info, mat: blank ? this._hatchMat(mat) : mat, geos: [], blank }; bins.set(key, b); } b.geos.push(geo); };
     const infoOf = (trade, it, extra) => ({ trade, id: it && it.id, item: it ? it.item : (extra && extra.item) || NAME[trade], qty: it ? it.qty : null, unit: it ? it.unit : '', ref: it ? it.ref : (extra && extra.ref) || '', method: it ? it.method : (extra && extra.method) || 'not in the takeoff', confidence: it ? it.confidence : null, blank: !!(extra && extra.blank) || (it ? it.qty == null : !!(extra && extra.blankIfNone)), level: extra && extra.level, where: extra && extra.where, sheet: extra && extra.sheet, alt: it && it.alt });
     const openQ = new Set((P.planQuestions || []).filter(q => q.answer == null).map(q => q.id)), un = o => (o.unverified || []).some(id => openQ.has(id));
     const M = {
@@ -401,7 +401,7 @@ export class Trade3D {
     const onSheets = {}; (this.opts.sheets || []).forEach(sh => sheetTrades(sh).forEach(t => { (onSheets[t] = onSheets[t] || new Set()).add(s(sh.number)); }));
     return TRADE_LAYERS.filter(t => this.groups[t.id] || onSheets[t.id]).map(t => {
       const g = this.groups[t.id];
-      return { ...t, count: g ? g.children.filter(c => !c.userData.edge).length : 0, blank: g ? g.children.some(c => c.userData.info && c.userData.info.blank) : false,
+      return { ...t, count: g ? g.children.filter(c => !c.userData.edge).length : 0, blank: !this.opts.subView && (g ? g.children.some(c => c.userData.info && c.userData.info.blank) : false),
         notRead: !g, sheets: onSheets[t.id] ? [...onSheets[t.id]].filter(Boolean) : [] };
     });
   }
@@ -613,7 +613,7 @@ export function tradePanel(v, host) {
       <div class="ctl"><label>Peel away outer layers <input type="range" min="0" max="${Math.max(0, drawn.length - 1)}" value="0" data-peel></label>
         <select data-cut><option value="">Whole building</option>${levels}</select>
         <div class="views"><button class="ch" data-view="iso">3D</button><button class="ch" data-view="top">Top</button><button class="ch" data-view="front">Front</button></div>
-        <div class="t3d-legend"><i></i> hatched = blank in the takeoff (a question)</div></div>
+        ${v.opts.subView ? '' : '<div class="t3d-legend"><i></i> hatched = blank in the takeoff (a question)</div>'}</div>
     </div>
     <div data-pane="finishes" hidden><div class="dl">${fl}<div class="t3d-legend">From the finish key on the plans. Untick a code to hide those surfaces.</div></div></div>
     <div data-pane="details" hidden><div class="dl">${dl || '<div class="t3d-legend">No detail callouts were read on this set.</div>'}${notFound.length ? `<div class="ds">NOT FOUND (${notFound.length})</div>${notFound.slice(0, 30).map(c => `<button data-cl="${esc(c.id)}"><b>${esc(c.num)}</b>${esc(c.num + ' / ' + c.target)} on ${esc(c.sheet)}<em>not found</em></button>`).join('')}` : ''}</div></div>`;

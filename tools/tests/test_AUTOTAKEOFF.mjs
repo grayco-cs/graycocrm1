@@ -167,6 +167,32 @@ ok((r.marks || []).some(m => m.id === noteId), 'archive never purges');
 r = await LIB.act(D1, EST, { action: 'get', jobId: 'J1' }); ok(r.record.trades.site && r.record.trades.site.items.some(i => i.method === 'manual' && i.qty === 4), 'a drawn object feeds the takeoff as manual');
 r = await LIB.act(D1, PM, { action: 'library-save', item: { name: 'Bollard 6"', mark: { kind: 'object', text: 'Bollard', geom: { at: { x: 0, y: 0, z: 0 } } } } }); r = await LIB.act(D1, PM, { action: 'library-list' });
 ok(r.ok && r.items.some(i => i.name === 'Bollard 6"'), 'save to library + reuse');
+// 11. ✏️ markup page: repair photos (own staff-only key, "mkp:" ref) + the page's pure undo / redo log (marks3d.js)
+{ const PX = 'data:image/jpeg;base64,' + Buffer.from('fakejpeg').toString('base64');
+  let q = await LIB.act(D1, MKT, { action: 'marks-photo-save', jobId: 'J1', data: PX }); ok(!q.ok, 'marketing cannot add a repair photo');
+  q = await LIB.act(D1, PM, { action: 'marks-photo-save', jobId: 'J1', data: 'data:text/html;base64,PHNjcmlwdD4=' }); ok(!q.ok, 'only images are kept as photos');
+  q = await LIB.act(D1, PM, { action: 'marks-photo-save', jobId: 'J1', markId: 'mk_1', data: PX }); ok(q.ok && /^mkp:p[0-9a-z]+$/.test(q.ref), 'photo saved → mkp: ref');
+  const ref = q.ref; ok(C.isInternalKey(C.keyMarks('J1') + '__photo_' + ref.slice(4)), 'the photo key is staff-only');
+  q = await LIB.act(D1, PM, { action: 'marks-photo-get', jobId: 'J1', ref }); ok(q.ok && q.data === PX, 'photo reads back');
+  q = await LIB.act(D1, PM, { action: 'marks-photo-get', jobId: 'J1', ref: 'mkp:../x' }); ok(!q.ok, 'a bad photo ref is refused');
+  const m = C.cleanMark({ kind: 'repair', repair: { type: 'Leak', severity: 'high', photos: [ref, 'mkp:bad ref', 'javascript:x'] } }, PM, '2026-12-11T00:00:00Z');
+  eq(m.repair.photos, [ref], 'cleanMark keeps the mkp: photo, drops the rest');
+  const sub = C.subModelView({ levels: [{ id: 'L1', walls: [] }] }, null, [Object.assign({}, m, { visibleToSubs: true })]);
+  ok(!JSON.stringify(sub).includes('mkp:') && !JSON.stringify(sub).includes('severity'), 'subs never get repair photos or severity');
+  const src = fs.readFileSync(PB + 'marks3d.js', 'utf8').replace("import * as THREE from 'three';", 'const THREE = {};');
+  const tmp = path.join(fs.mkdtempSync(path.join((await import('os')).tmpdir(), 'mk3d-')), 'marks3d.mjs'); fs.writeFileSync(tmp, src);
+  const MK = await import(tmp);
+  const H = new MK.MarkHistory(), a1 = { id: 'a', kind: 'note', text: '1' }, a2 = Object.assign({}, a1, { text: '2' });
+  H.push([{ id: 'a', before: null, after: a1 }]); H.push([{ id: 'a', before: a1, after: a2 }]);
+  let s1 = H.undo(); eq(MK.stepCalls(s1), { save: [a1], restore: [], archive: [] }, 'undo an edit → save the old version');
+  s1 = H.undo(); eq(MK.stepCalls(s1), { save: [], restore: [], archive: ['a'] }, 'undo a create → archive (never purge)');
+  s1 = H.redo(); eq(MK.stepCalls(s1), { save: [], restore: [a1], archive: [] }, 'redo a create → restore from the archive');
+  ok(H.canRedo && H.canUndo, 'undo + redo both open'); H.push([{ id: 'b', before: null, after: a1 }]); ok(!H.canRedo, 'a new change clears redo');
+  eq(MK.boxNumbers({ w: 4, d: 2, h: 3 }), { sf: 8, cf: 24, faces: 36, lf: 12 }, 'object box numbers');
+  ok(!/\balert\(|\bconfirm\(|\bprompt\(/.test(src + fs.readFileSync(ROOT + '/planbuilder/autotakeoff.html', 'utf8') + fs.readFileSync(ROOT + '/subportal/model3d.html', 'utf8')), 'no alert / confirm / prompt on the markup or sub 3D pages');
+  const sp = fs.readFileSync(ROOT + '/subportal/model3d.html', 'utf8'); ok(sp.includes("action: 'shared-model3d'") && sp.includes('readOnly: true') && sp.includes('subView: true') && sp.includes('bid from the plans and specs'), 'sub page: shared-model3d only, view only, the reference notice');
+  ok(fs.readFileSync(ROOT + '/planbuilder/index.html', 'utf8').includes("location.replace('autotakeoff.html'"), '?autotakeoff=<job> opens the markup page');
+}
 // target estimate
 const D2 = fakeDeps(); const recP = JSON.parse(JSON.stringify(priced));
 await LIB.act(D2, PM, { action: 'save', jobId: 'J3', record: recP });

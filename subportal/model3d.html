@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>3D model — GrayCo bids</title>
+<meta name="robots" content="noindex">
+<!-- patch AUTOTAKEOFF: the sub's VIEW-ONLY 3D model on the bid site (bids.grayco-cs.com/model3d.html?job=<bid job id>).
+     Only when GrayCo turned on "Show 3D model to subs" for this job and this sub may see it (invited / bidding) —
+     netlify/functions/subportal.js 'shared-model3d' decides and sends the allow-listed model only (walls, openings, rooms,
+     roofs, plan layers S/M/P/E/FP/C/L, placed details, marks GrayCo chose to show). No quantities, prices, confidence or
+     internal notes ever reach this page. Model for reference — bid from the plans and specs. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<script type="importmap">{ "imports": { "three": "/planbuilder/vendor/three.module.min.js", "three/addons/": "/planbuilder/vendor/addons/" } }</script>
+<style>
+html,body{margin:0;height:100%;background:#0e0f12;color:#e9e7e3;font-family:Inter,system-ui,sans-serif;overflow:hidden}
+#v{position:fixed;left:0;right:0;top:44px;bottom:0}
+.top{position:fixed;left:0;right:0;top:0;height:44px;display:flex;align-items:center;gap:10px;padding:0 12px;background:#15171b;border-bottom:1px solid #26292e;font-size:14px;z-index:10}
+.top b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.top .sp{flex:1}
+.top a{color:#e9e7e3;text-decoration:none;background:rgba(255,255,255,.08);border-radius:9px;min-height:32px;padding:0 10px;font:600 13px Inter,system-ui,sans-serif;display:inline-flex;align-items:center}
+.ref{position:fixed;left:50%;top:56px;transform:translateX(-50%);z-index:9;background:#d9a036;color:#16171a;font:600 13px Inter,system-ui,sans-serif;padding:8px 14px;border-radius:12px;max-width:calc(100% - 32px);text-align:center;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+#msg{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);max-width:min(460px,calc(100% - 32px));text-align:center;color:#bdb9b1;font-size:15px;line-height:1.5}
+#msg a{color:#d9a036}
+@media (max-width:700px){.ref{top:auto;bottom:12px;font-size:12px}}
+</style>
+</head><body>
+<div class="top"><span>🧊</span><b id="nm">3D model</b><span class="sp"></span><a href="/">Back to bids</a></div>
+<div class="ref" id="ref">Model for reference — bid from the plans and specs.</div>
+<div id="v"></div><div id="msg">Opening the model…</div>
+<script type="module">
+import { Trade3D, tradePanel, T3D_CSS } from '/planbuilder/js/trade3d.js';
+import { Markups } from '/planbuilder/js/marks3d.js';
+const q = new URLSearchParams(location.search), msg = h => { const m = document.getElementById('msg'); m.innerHTML = h; m.hidden = !h; };
+const jobId = (q.get('job') || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80);
+function token() { try { const j = JSON.parse(localStorage.getItem('gc_auth_v1') || 'null'); return (j && j.access_token) || ''; } catch (e) { return ''; } }
+if (!jobId) { msg('Open the 3D model from the job on the bid site.'); throw new Error('no job'); }
+if (!token()) { msg('Sign in on the <a href="/">GrayCo bid site</a> first, then open the 3D model from the job.'); throw new Error('signed out'); }
+let r = null;
+try {
+  const res = await fetch('/.netlify/functions/subportal', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token() }, body: JSON.stringify({ action: 'shared-model3d', jobId }) });
+  r = await res.json().catch(() => null); if (!res.ok && r) r.ok = false;
+} catch (e) { r = { ok: false, error: 'Could not reach GrayCo. Check the internet connection.' }; }
+if (!r || r.ok === false || !r.project || !Array.isArray(r.project.levels) || !r.project.levels.length) { msg(esc((r && r.error) || 'Not shared with you.')); throw new Error('not shared'); }
+function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+msg('');
+if (r.note) document.getElementById('ref').textContent = r.note;
+document.getElementById('nm').textContent = (r.project.name || 'Job') + ' — 3D model (view only)';
+const st = document.createElement('style'); st.textContent = T3D_CSS; document.head.append(st);
+const v = new Trade3D(document.getElementById('v'), r.project, { trades: {} }, { subView: true, details: r.details || { callouts: [], details: [] }, capture: q.get('capture') === '1' });
+tradePanel(v, document.getElementById('v'));
+new Markups(v, { readOnly: true, marks: r.marks || [] });
+window.__ready = true; window.__sub = { v };
+</script></body></html>

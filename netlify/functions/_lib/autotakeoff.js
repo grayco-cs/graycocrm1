@@ -426,6 +426,18 @@ async function act(deps, who, body){
     });
     return r.ok ? { ok: true, subShare: r.value.subShare } : r;
   }
+  if (a === 'marks-photo-save') {   /* a repair photo (JPEG / PNG / WebP data URL ≤ 1.5 MB) in its own staff-only key → the ref "mkp:<id>" kept on the mark */
+    if (!can.run) return deny('Markups are for admins, estimators, PMs and the office.');
+    const data = s(body.data); if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(data) || data.length > 1.5e6) return { ok: false, code: 400, error: 'Not a photo (JPEG, PNG or WebP, up to 1.5 MB).' };
+    const pid = 'p' + now.replace(/[^0-9]/g, '').slice(0, 14) + Math.random().toString(36).slice(2, 7), pk = C.keyMarks(jobId) + '__photo_' + pid;
+    const w = await write(deps, pk, () => ({ data: data, markId: s(body.markId).slice(0, 60), by: me, at: now }));
+    return w.ok ? { ok: true, ref: 'mkp:' + pid } : w;
+  }
+  if (a === 'marks-photo-get') {
+    const m = /^mkp:(p[0-9a-z]{6,30})$/.exec(s(body.ref)); if (!m) return { ok: false, code: 400, error: 'No such photo.' };
+    const row = await deps.kvGet(C.keyMarks(jobId) + '__photo_' + m[1]).catch(() => null);
+    return row && row.value && row.value.data ? { ok: true, data: row.value.data } : { ok: false, code: 404, error: 'No such photo.' };
+  }
   if (a === 'marks-list') {
     const row = await deps.kvGet(C.keyMarks(jobId)).catch(() => null), all = arr(row && row.value && row.value.marks);
     return { ok: true, marks: body.archived ? all : all.filter(m => !m.archived) };

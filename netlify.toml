@@ -695,6 +695,19 @@
   status = 200
   force = true
 
+# patch AUTOTAKEOFF: the sub's view-only 3D model (subportal/model3d.html) draws with PlanBuilder's public viewer files.
+[[redirects]]
+  from = "https://bids.grayco-cs.com/planbuilder/vendor/*"
+  to = "/planbuilder/vendor/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://bids.grayco-cs.com/planbuilder/js/*"
+  to = "/planbuilder/js/:splat"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "https://bids.grayco-cs.com/*"
   to = "/subportal/:splat"

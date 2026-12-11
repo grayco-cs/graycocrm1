@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Auto 3D model — PlanBuilder</title>
+<!-- patch AUTOTAKEOFF: /planbuilder/?autotakeoff=<job> opens here (staff sign-in). The job's auto 3D model (model-get), its takeoff
+     record (get) and its markups (marks-list) from netlify/functions/autotakeoff.js — trade layers + ✏️ markups (notes, drawings,
+     extruded objects, repairs with photos, the model library, undo / redo, touch). Marks are added by admins, estimators, PMs and
+     the office; everyone else who may read the takeoff sees them view-only. -->
+<link rel="icon" type="image/png" href="img/favicon-64.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="css/app.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }</script>
+<style>
+html,body{margin:0;height:100%;background:#0e0f12;color:#e9e7e3;font-family:Inter,system-ui,sans-serif;overflow:hidden}
+#v{position:fixed;inset:44px 0 0 0}
+.at-top{position:fixed;left:0;right:0;top:0;height:44px;display:flex;align-items:center;gap:10px;padding:0 12px;background:#15171b;border-bottom:1px solid #26292e;font-size:14px;z-index:10}
+.at-top b{font-weight:600}.at-top .sp{flex:1}.at-top a,.at-top button{color:#e9e7e3;text-decoration:none;border:0;background:rgba(255,255,255,.08);border-radius:9px;min-height:32px;padding:0 10px;font:600 13px Inter,system-ui,sans-serif;display:inline-flex;align-items:center;cursor:pointer}
+.at-top .st{color:#9b978f;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#msg{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);max-width:min(460px,calc(100% - 32px));text-align:center;color:#bdb9b1;font-size:15px;line-height:1.5}
+@media (max-width:600px){.at-top .st{display:none}}
+</style>
+</head><body class="locked">
+<div class="at-top"><span>🧊</span><b id="nm">Auto 3D model</b><span class="st" id="st"></span><span class="sp"></span><a id="pb" href="./" title="PlanBuilder">PlanBuilder</a></div>
+<div id="v"></div><div id="msg">Opening the model…</div>
+<script type="module">
+import { requireSignIn } from './js/auth.js';
+import { Trade3D, tradePanel, T3D_CSS } from './js/trade3d.js';
+import { Markups } from './js/marks3d.js';
+import { DEFAULT_CATALOG } from './js/catalog.js';
+const q = new URLSearchParams(location.search), msg = t => { const m = document.getElementById('msg'); m.textContent = t; m.hidden = !t; };
+const jobId = (q.get('autotakeoff') || q.get('job') || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80);
+function token() { try { const j = JSON.parse(localStorage.getItem('gc_auth_v1') || 'null'); return (j && j.access_token) || ''; } catch (e) { return ''; } }
+async function api(action, body = {}) {
+  const r = await fetch('/.netlify/functions/autotakeoff', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token() }, body: JSON.stringify(Object.assign({}, body, { action, jobId })) });
+  let j = {}; try { j = await r.json(); } catch (e) { /* not JSON */ }
+  if (!r.ok && j.ok !== false) j = { ok: false, code: r.status, error: 'The server answered ' + r.status + '.' };
+  return j;
+}
+await requireSignIn();
+document.body.classList.remove('locked');
+if (!jobId) { msg('Which job? Open the 3D model from the job’s ⚡ Auto takeoff in the CRM.'); throw new Error('no job'); }
+const [m, g, mk] = await Promise.all([api('model-get'), api('get'), api('marks-list')]).catch(() => [{ ok: false, error: 'Could not reach GrayCo. Check the internet connection.' }, {}, {}]);
+if (!m || !m.ok || !m.plan || !m.plan.data) { msg((m && m.error) || 'No 3D model for this job yet — run ⚡ Auto takeoff on its plan set.'); throw new Error('no model'); }
+msg('');
+const project = m.plan.data, record = (g && g.record) || { trades: {} }, can = (g && g.can) || {};
+document.getElementById('nm').textContent = project.name || m.plan.name || 'Auto 3D model';
+document.getElementById('st').textContent = (m.plan.updatedAt ? 'Model of ' + String(m.plan.updatedAt).slice(0, 10) : '') + ' · ' + (project.levels || []).length + ' level' + ((project.levels || []).length === 1 ? '' : 's');
+document.title = (project.name || 'Auto 3D model') + ' — PlanBuilder';
+const st = document.createElement('style'); st.textContent = T3D_CSS; document.head.append(st);
+const details = project.autoDetails || { callouts: [], details: [] };
+const v = new Trade3D(document.getElementById('v'), project, record, { catalog: DEFAULT_CATALOG, details, capture: q.get('capture') === '1' });
+tradePanel(v, document.getElementById('v'));
+const marks = new Markups(v, { api, canEdit: !!can.run, marks: (mk && mk.marks) || [] });
+if (q.get('view')) { /* ?view=3d is the default; ?view=top|front set the camera */ const b = document.querySelector(`[data-view="${q.get('view')}"]`); if (b && q.get('view') !== '3d') b.click(); }
+window.__at = { v, marks, project, record };
+window.__ready = true;
+</script></body></html>
