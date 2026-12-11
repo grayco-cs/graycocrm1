@@ -3,11 +3,11 @@
 // staffquiet / route; Twilio answered here (recorded, never sent). Made-up people, numbers and jobs; roles only.
 //   A. 📢 Put on the bid portal names a PM → ONE 🔔 notice (job, role, bid due, link) + ONE text in work hours; the poster hears nothing
 //   B. the same post again / a bid-site re-save of the same job → nothing new (idempotent)
-//   C. 📝 Details names an estimator at 6:30 PM (an employee) → the 🔔 notice, NO text and nothing held for later
-//   D. an Owner-tier person assigned at 8 PM → texted; at 9:30 PM → the notice only
+//   C. 📝 Details names an estimator at 6:30 PM (an employee) → the 🔔 notice; the new-lead text waits for 7 AM (patch ASSIGNTEXT)
+//   D. an Owner-tier person assigned at 8 PM → texted; at 9:30 PM → the notice, the text held for 7 AM
 //   E. a self-assignment → no notice, no text; a sub's address in the contacts → nothing
 //   F. the bid site's own job form (an Owner picks the estimator) → notice + text; the Owner's ✅ PM approval → notice + text
-//   G. Saturday → the notice only; ⚙ "In the CRM only" → the notice only
+//   G. Saturday → notice + text (staffDirect: 6 PM / 9 PM → 7 AM, no weekend rule); ⚙ "In the CRM only" → the notice only
 //   H. CRM jobs (the 10-minute run): the first run takes note; a PM changed → notice + text, once; a PM who set himself → nothing
 //   I. CRM lead: the 🔔 notice only (ASGTEXT keeps the text)
 // Usage: node tools/tests/test_ASSIGNNOTE_fn.mjs [worktree]
@@ -57,7 +57,7 @@ const OT = tokOf(OWN), ET = tokOf(EST);
 const P = v => typeof v === 'string' ? JSON.parse(v) : v;
 const msgs = () => (P(W.H.cget('gc_job_messages')) || []).filter(m => m && m.source === 'job-assign');
 const to = e => SMS.filter(x => String(x.To).replace(/\D/g, '').endsWith(CELL[e]));
-const held = e => { const h = (P(W.H.cget(SA.SKEY)) || {}).held || {}; return (h[e] || []).length; };
+const held = async e => { let v = null; try { v = P(await SA._D.kvGet(SA.SKEY)); } catch (er) { v = null; } const h = (v || {}).held || {}; return (h[e] || []).length; };
 const forE = e => msgs().filter(m => (m.notify || []).some(n => n.e === e));
 
 (async () => {
@@ -67,7 +67,7 @@ const forE = e => msgs().filter(m => (m.notify || []).some(n => n.e === e));
   ok('A0 the job is posted', r.code === 200 && !!J1, r);
   let m = forE(PM);
   ok('A1 ONE 🔔 notice to the PM: the job, "Project Manager", the bid due date, a link to open it, by whom', m.length === 1 && /Project Manager/.test(m[0].text) && /Demo Aspen Clinic/.test(m[0].text) && /bid due Fri 12\/18\/2026 2:00 PM/.test(m[0].text) && m[0].text.indexOf('?open=' + J1) > 0 && /Demo Owner/.test(m[0].text) && m[0].pid === 'bidjob:' + J1, msgs());
-  ok('A2 ONE text to the PM\'s cell in work hours (job, role, due, link)', to(PM).length === 1 && /Project Manager on Demo Aspen Clinic/.test(to(PM)[0].Body) && /open: .*\?open=/.test(to(PM)[0].Body) && to(PM)[0].Body.length <= 300, SMS);
+  ok('A2 ONE text to the PM\'s cell in work hours — the new-lead text (job, role, due, link) (patch ASSIGNTEXT)', to(PM).length === 1 && /new lead assigned to you — You're the PM — Demo Aspen Clinic/.test(to(PM)[0].Body) && /bid due Fri Dec 18 2:00 PM/.test(to(PM)[0].Body) && /open: .*\?open=/.test(to(PM)[0].Body) && to(PM)[0].Body.length <= 300, SMS);
   ok('A3 the Owner who posted it gets nothing; nobody else is texted', !forE(OWN).length && SMS.length === 1, { m: msgs().length, SMS });
 
   console.log('B. saved again — nothing new');
@@ -80,11 +80,11 @@ const forE = e => msgs().filter(m => (m.notify || []).some(n => n.e === e));
   T = CT(10, '18:30');
   r = await hub(OT, { op: 'details', jobId: J1, contacts: { estName: 'Demo Estimator', estEmail: EST, estPhone: '' } });
   ok('C1 the estimator gets the 🔔 notice ("Estimator")', r.code === 200 && forE(EST).length === 1 && /you are the Estimator/.test(forE(EST)[0].text), { r, m: msgs() });
-  ok('C2 … NO text at 6:30 PM, and nothing held for the morning', !to(EST).length && !held(EST), { SMS, held: held(EST) });
+  { const h = await held(EST); ok('C2 … NO text at 6:30 PM; the new-lead text is held for 7 AM (patch ASSIGNTEXT)', !to(EST).length && h === 1, { SMS, held: h }); }
   T = CT(11, '07:30'); try { await SA.flushHeld(); } catch (e) {}
-  ok('C3 … still no text at 7:30 AM the next day (not queued)', !to(EST).length, SMS);
+  ok('C3 … sent at 7:30 AM the next day, as the new-lead text', to(EST).length === 1 && /You're the estimator/.test(to(EST)[0].Body), to(EST));
   r = await hub(OT, { op: 'details', jobId: J1, contacts: { estName: 'Demo Estimator', estEmail: EST, estPhone: '' } });
-  ok('C4 the same contacts saved again → nothing', forE(EST).length === 1 && !to(EST).length, msgs().length);
+  ok('C4 the same contacts saved again → nothing', forE(EST).length === 1 && to(EST).length === 1, msgs().length);
 
   console.log('D. an Owner-tier person: 8 PM → texted; 9:30 PM → the notice only');
   T = CT(10, '20:00');
@@ -93,7 +93,7 @@ const forE = e => msgs().filter(m => (m.notify || []).some(n => n.e === e));
   ok('D1 an Owner assigned at 8 PM → the notice + a text (Owners until 9 PM)', r.code === 200 && forE(OWN2).length === 1 && to(OWN2).length === 1, { r: r.code, m: forE(OWN2), SMS });
   T = CT(10, '21:30');
   r = await hub(OT, { op: 'details', jobId: J2, contacts: { pmName: 'Demo Owner Two', pmEmail: OWN2, estName: 'Demo Owner Two', estEmail: OWN2 } });
-  ok('D2 the same Owner made the estimator at 9:30 PM → the notice, no text, nothing held', forE(OWN2).length === 2 && to(OWN2).length === 1 && !held(OWN2), { m: forE(OWN2).map(x => x.text), n: to(OWN2).length, h: held(OWN2) });
+  ok('D2 the same Owner made the estimator at 9:30 PM → the notice, no text now, held for 7 AM (patch ASSIGNTEXT)', forE(OWN2).length === 2 && to(OWN2).length === 1 && (await held(OWN2)) === 1, { m: forE(OWN2).map(x => x.text), n: to(OWN2).length, h: held(OWN2) });
 
   console.log('E. self-assignment; never a sub');
   T = CT(11, '10:00'); const n0 = msgs().length, s0 = SMS.length;
@@ -118,7 +118,7 @@ const forE = e => msgs().filter(m => (m.notify || []).some(n => n.e === e));
   console.log('G. Saturday; ⚙ In the CRM only');
   T = CT(12, '10:00');   /* Saturday */
   r = await hub(OT, { op: 'details', jobId: J3, contacts: { pmName: 'Demo PM', pmEmail: PM, estName: 'Demo Office', estEmail: OFF } });
-  ok('G1 Saturday 10 AM → the notice, no text (the weekend rule), nothing held', forE(OFF).length === 1 && !to(OFF).length && !held(OFF), { m: forE(OFF), SMS: to(OFF) });
+  ok('G1 Saturday 10 AM → the notice + the new-lead text (no weekend rule — owner: 6 PM / 9 PM → 7 AM)', forE(OFF).length === 1 && to(OFF).length === 1 && /You're the estimator/.test(to(OFF)[0].Body), { m: forE(OFF), SMS: to(OFF) });
   T = CT(14, '10:00');   /* Monday */
   await RT.save({ targets: { job_assigned: 'crm' } }, OWN); RT._reset();
   r = await hub(OT, { op: 'details', jobId: J2, contacts: { pmName: 'Demo Owner Two', pmEmail: OWN2, estName: 'Demo PM Two', estEmail: PM2 } });
@@ -134,7 +134,7 @@ const forE = e => msgs().filter(m => (m.notify || []).some(n => n.e === e));
   w = await JA.sweepCrm();
   const own2 = forE(OWN2).filter(x => x.pid === 'P1'), est2 = forE(EST).filter(x => x.pid === 'P2');
   ok('H2 a CRM job\'s PM changed → the new PM: notice (job, role, bid due, #job link) + text; an estimator added → notice + text', own2.length === 1 && /Project Manager on the job “Demo Dogwood Hall”/.test(own2[0].text) && /bid due Tue 12\/22\/2026/.test(own2[0].text) && /#job=P1/.test(own2[0].text) && /assigned by Demo Owner/.test(own2[0].text)
-    && est2.length === 1 && to(OWN2).length === 2 && to(EST).length === 1, { w, own2, est2 });
+    && est2.length === 1 && to(OWN2).length === 2 && to(EST).length === 2 /* + C3's 7 AM new-lead text (patch ASSIGNTEXT) */, { w, own2, est2 });
   w = await JA.sweepCrm();
   ok('H3 the next run → nothing again', forE(OWN2).filter(x => x.pid === 'P1').length === 1 && to(OWN2).length === 2, w);
   W.H.cset('projects', [{ id: 'P1', name: 'Demo Dogwood Hall', pm: 'Demo PM', status: 'Bidding', assignLog: [{ field: 'pm', to: 'Demo PM', by: 'Demo PM', at: new Date(T).toISOString() }] }, { id: 'P2', name: 'Demo Elm Shop', pm: 'Demo PM Two', estimator: 'Demo Estimator', status: 'Active' }]);

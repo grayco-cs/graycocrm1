@@ -1673,8 +1673,8 @@ async function assigned(x, raw, ctx){
 function asgLine(x, raw){
   const l = obj(raw), city = s(x.city || l.city) || (/,\s*([^,\d][^,]*?)\s*,\s*[A-Z]{2}\b/.exec(s(l.address)) || [])[1] || '';
   let due = s(x.bidDue || l.bidDue); if (due) { try { due = require('./bid-due.js').fmtDue(due); } catch (e) {} }
-  const link = lwLink(s(x.key || x.id));
-  const head = 'GrayCo: new lead assigned to you' + (x.co ? ' (you are the second person on it)' : '') + ' — ', tail = (due ? ' — bid due ' + clip(due, 40) : '') + ' — open: ' + link;
+  const link = s(x.link) || lwLink(s(x.key || x.id));   /* patch ASSIGNTEXT: a bid portal job's own link */
+  const head = 'GrayCo: new lead assigned to you' + (x.co ? ' (you are the second person on it)' : '') + (s(x.roleTxt) ? ' — ' + s(x.roleTxt) : '') + ' — ', tail = (due ? ' — bid due ' + clip(due, 40) : '') + ' — open: ' + link;
   const room = Math.max(20, MAX - head.length - tail.length - (city ? city.length + 2 : 0));
   return head + clip(s(x.title) || 'New lead', Math.min(70, room)) + (city ? ', ' + clip(city, 30) : '') + tail;
 }
@@ -2332,4 +2332,5 @@ const _r = { lsaCode, isLsaLead, arrivedOf, mdhOf, lastNote, tidy, site, pmByNam
 module.exports = { _r, escAt, lsaPhoneTxt, lsaRecLink, fitMax, viewSettings, personView, savePerson, cellOf, welcome, effOf, ownerEmails, lsaUnmarkedText, escClose,custFrom, sendC, jobReady, lsaQualifiedG, goodLadder, escStart, pmAppt, LSA_DISPUTE_WINDOW_H, LSA_WARN_LEFT_H, lsaEscTick, goodCust, pmLeadText, speedText, bidDueText, pmAssignText, lsaBad, lsaDisputed, lsaMark, lsaMine, lsaAgeCheck, _lsaQualified: lsaQualified, loadOwners, lsaAdmins, lsaFollowUp, lsaIntake, lsaAssign, lsaPms, lsaDefaultPm, lsaSetDefaultPm, lsaList, sevenOk, bundleTexts, lsaCallBits, HOLD_KEY, emqArm, emqSend, emqOnCustomer, emqDue, _emqText: emqText, lsaCustOf, webAsk, reachReply, parseReach, fitFirst, REACH_ASK, _findJob: findJob, apptText, lsaVetted, jobNote, lsaAsk, lsaCustomer, lsaPmText, _lsaCode: lsaCode, _lsaParseMulti: lsaParseMulti, _isLsaLead: isLsaLead, _lsaReply: lsaReply, _D: _D, _isSubBid: isSubBid, ROLE_MIT, DEFAULT_PEOPLE, resolve, mitigationHolders, leadText, KEY, SKEY, TYPES, RATE_MS, REPLY_MS, settings, cleanPerson, staffList, load, save, notify, flushHeld, staffInbound, isStaffPhone, inboundText, missedCall, leads, assigned, approvals, textable, system,
   inQuiet, quietNow, centralHour, compose, wants, _D };
 module.exports.staffDirect = staffDirect;
+module.exports.asgLine = asgLine;   /* patch ASSIGNTEXT: the bid portal's PM / estimator text (jobassign.js) is the same new-lead text */
 module.exports.usersPhone = usersPhone;   /* PHONESAVE */   /* QUIET6 (kept off the export line above: other patches edit it) */

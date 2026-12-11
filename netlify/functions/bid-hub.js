@@ -149,7 +149,8 @@ async function jobsList(){
 /* patch PLANREQ-H (owner 11/12: "it auto selected a lot of these"): a bid job's trades are only what a PERSON picked (📢 Put on bid portal,
    ✏️ Trades). Trades copied from a bid-board / GC invite by the Lead Inbox are only SUGGESTED (shown as chips to tap), never selected. */
 function tradesPicked(j){ if (!j) return false; if (j.tradesPicked === true) return true; return !(s(j.createdBy) === 'lead-inbox' || !!(j.leadInbox && s(j.leadInbox.id))); }
-function tradeSplit(v){ const seen = {}; return s(v).split(/\s*[,;]\s*/).map(x => s(x)).filter(x => { const k = low(x); if (!x || seen[k]) return false; seen[k] = 1; return true; }); }
+function tradeSplitTop(v, seps){ seps = seps || ',;\n'; var out = [], d = 0, cur = '', str = String(v == null ? '' : v); for (var i = 0; i < str.length; i++) { var c = str[i]; if (c === '(' || c === '[') d++; else if ((c === ')' || c === ']') && d > 0) d--; if (d === 0 && seps.indexOf(c) > -1) { out.push(cur.trim()); cur = ''; } else cur += c; } out.push(cur.trim()); return out.filter(Boolean); }   /* patch TRADEEDIT: split a trade list on , ; and new lines, never inside ( ) — "Masonry (CMU, brick)" is one trade */
+function tradeSplit(v){ const seen = {}; return tradeSplitTop(s(v), ',;').map(x => s(x)).filter(x => { const k = low(x); if (!x || seen[k]) return false; seen[k] = 1; return true; }); }
 function validDay(v){ const d = s(v).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || s(v).length > 10 && !/^[T ]/.test(s(v).slice(10, 11))) return ''; const x = new Date(d + 'T12:00:00Z'); return !isNaN(x) && x.toISOString().slice(0, 10) === d ? d : ''; }
 function counts(invites, bids, mail, plans, qs){
   const n = {}; const add = (id, k, v) => { if (!id) return; const o = n[id] || (n[id] = { invites: 0, bids: 0, plans: 0, leadPlans: 0, questions: 0, openQ: 0, late: 0 }); o[k] += v == null ? 1 : v; };
@@ -823,7 +824,7 @@ async function invite(who, b){
   if (!b.resend) targets = targets.filter(x => !x.invited);
   targets = targets.slice(0, 300);
   if (!b.all) {   /* patch TRADELIC: a person picked them — allowed, with a warning when the job's trades hit the licensed trade they have no license for */
-    const jt = trades.length ? trades : arr(job.tradesSought).map(x => s(x && typeof x === 'object' ? x.trade : x)).concat(typeof job.tradesSought === 'string' ? job.tradesSought.split(/\s*,\s*/) : []).filter(Boolean);
+    const jt = trades.length ? trades : arr(job.tradesSought).map(x => s(x && typeof x === 'object' ? x.trade : x)).concat(typeof job.tradesSought === 'string' ? tradeSplitTop(job.tradesSought, ',') : []).filter(Boolean);
     const TC = require('./_lib/trades.js');
     licWarn = targets.filter(x => arr(x.licNeeded).length && (!jt.length || IV.tradeHit(x.licNeeded.map(id => TC.label(id, 'en')), jt))).map(x => ({ email: x.email, company: x.company, trades: s(x.licNeededText) }));
   }
@@ -1504,7 +1505,7 @@ async function details(who, b){
     const trades = Array.from(new Set(b.trades.map(x => s(x).slice(0, 60)).filter(Boolean))).slice(0, 30);
     const keep = arr(job.tradeScopes), byT = {}; keep.forEach(x => { if (x && s(x.trade)) byT[low(x.trade)] = x; });
     job.tradeScopes = trades.map(tr => byT[low(tr)] || { id: 'ts_' + crypto.randomBytes(4).toString('hex'), trade: tr, scope: '', files: [] })
-      .concat(keep.filter(x => x && !trades.some(tr => low(tr) === low(x.trade)) && (s(x.scope) || arr(x.files).length)));
+      .concat(keep.filter(x => x && !trades.some(tr => low(tr) === low(x.trade)) && (s(x.scope) || arr(x.files).length || x.closed === true)));   /* patch TRADEEDIT: + a trade closed for new bids stays */
     if (s(job.tradesSought) !== trades.join(', ') || job.tradesPicked !== true) { job.tradesSought = trades.join(', '); job.tradesPicked = true; log.push('trades: ' + (job.tradesSought || 'none')); }   /* patch PLANREQ-H: picked by a person */
     out.trades = trades;
   }
@@ -1699,7 +1700,7 @@ async function subUnblock(who, b){
   return { ok: true, block: K.view(r.block), undone: un };
 }
 
-exports.handler = async function(event){
+async function bhHandler(event){
   event = event || {}; const C = cors(event); const q = event.queryStringParameters || {};
   if (event.httpMethod === 'OPTIONS') return J(200, {}, C);
   if (event.httpMethod === 'GET' && q.ping === '1') return J(200, { ok: true, service: 'GrayCo bid portal (CRM)' }, C);
@@ -1782,8 +1783,27 @@ exports.handler = async function(event){
     else return J(400, { error: 'Unknown action.' }, C);
     return r.code ? J(r.code, Object.assign({ error: r.error }, r.subBlocked ? { subBlocked: r.subBlocked } : {}, r.duplicate ? { duplicate: true, existingId: r.existingId, existingTitle: r.existingTitle } : {}, r.already ? { already: true } : {}, r.prio10 ? { prio10: r.prio10 } : {}), C) : J(200, r, C);   /* patch BSFILL: + the job it duplicates · patch BSPMAPPR: + already decided */
   } catch (e) {
+    try { event.__gcSrvErr = e; } catch (x) {}   /* patch ERRDIGEST: for the wrapper's log only */
     return J(e.status || 502, { error: e.status ? e.message : 'The bid portal could not be reached: ' + s(e && e.message) }, C);
   }
+}
+/* patch ERRDIGEST: the top-level wrapper — a 5xx answer or a throw goes to the bid site's error log + PII-free digest (subportal.js
+   serverError, kind 'server': the op / GET view name, the status, the error's class + scrubbed short message). The answer is unchanged. */
+function bhAction(event){
+  try {
+    if (event && event.httpMethod === 'POST') return s(JSON.parse(event.body || '{}').op) || 'post';
+    const q = (event && event.queryStringParameters) || {};
+    return Object.keys(q).filter(k => /^[a-z]{2,20}$/.test(k) && !/^(all|mail|job|ping)$/.test(k))[0] || 'get';
+  } catch (e) { return ''; }
+}
+exports.handler = async function(event){
+  let res;
+  try { res = await bhHandler(event); }
+  catch (e) { try { await require('./subportal.js')._errlog.serverError('bid-hub', bhAction(event), 500, e); } catch (x) {} throw e; }
+  if (res && res.statusCode >= 500) {
+    try { await require('./subportal.js')._errlog.serverError('bid-hub', bhAction(event), res.statusCode, (event && event.__gcSrvErr) || (() => { try { return { message: s(JSON.parse(res.body).error) }; } catch (x) { return null; } })()); } catch (x) {}
+  }
+  return res;
 };
 exports._test = { bidAmount, heldBids, bidReview, suggestFor, subStar, licFree, licWarnText, subBlock, subUnblock, bidItemRole, cleanBidItems, pmPicks, pmPick, fileVis, portalCheck, seesForms, visPick, tagJob, manageView, noticeMail, noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
@@ -1791,4 +1811,5 @@ exports._test = { bidAmount, heldBids, bidReview, suggestFor, subStar, licFree, 
 try { require('./_lib/brand.js').installResend(); } catch (e) {}
 exports._test.pickNoPm = pickNoPm;
 exports._test.postStatus = postStatus; exports._test.takesSubBids = takesSubBids;   /* patch WONPOST (tests) */   /* patch PICKROLES (tests) */
+exports._test.tradeSplit = tradeSplit;   /* patch TRADEEDIT (tests) */
 exports._ops = { postjob, addendum };   /* patch PPLOGIN: 📢 Ready to post (bid-inbox) posts through the same postjob / addendum */
