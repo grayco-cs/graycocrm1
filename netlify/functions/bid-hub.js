@@ -1814,5 +1814,6 @@ exports._test = { bidAmount, heldBids, bidReview, suggestFor, subStar, licFree, 
 try { require('./_lib/brand.js').installResend(); } catch (e) {}
 exports._test.pickNoPm = pickNoPm;
 exports._test.postStatus = postStatus; exports._test.takesSubBids = takesSubBids;   /* patch WONPOST (tests) */   /* patch PICKROLES (tests) */
-exports._test.tradeSplit = tradeSplit;   /* patch TRADEEDIT (tests) */
+exports._test.tradeSplit = tradeSplit;
+exports._test.queueNotice = queueNotice;   /* patch PSOFFER: "Notify them" about an offer — the same ✅ Approvals e-mail path, one sub */   /* patch TRADEEDIT (tests) */
 exports._ops = { postjob, addendum };   /* patch PPLOGIN: 📢 Ready to post (bid-inbox) posts through the same postjob / addendum */
