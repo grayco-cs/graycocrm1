@@ -98,6 +98,15 @@ try {
   ok(['My Schedule', 'Personal Only', 'Active Company', 'Tentative', 'Everything'].every(k => tabs.some(t => t.indexOf(k) >= 0)), 'the current tabs are there: My Schedule / Personal Only / Active Company / Tentative / Everything', tabs);
   ok(await c.ev(() => !!Array.prototype.find.call(document.querySelectorAll('#root main span'), s => /View As/.test(s.textContent || ''))), 'the 👁 View As picker is there');
   ok(!!(await c.ev(() => document.getElementById('gc-to-schedbar'))), 'the "Who’s out — next 2 weeks" card is still on the screen');
+  /* where it was: near the top, right after the Schedule heading block (in the header row, as under the old bar) — above the tabs and the table, not below them */
+  const pos = await c.ev(() => {
+    const el = document.getElementById('gc-to-schedbar'), h1 = Array.prototype.find.call(document.querySelectorAll('#root main h1'), x => /^\s*Schedule\b/.test(x.textContent || ''));
+    const tab = Array.prototype.find.call(document.querySelectorAll('#root main button'), b => /My Schedule/.test(b.textContent || ''));
+    const tbl = document.querySelector('#root main table');
+    const r = e => e ? e.getBoundingClientRect() : null, a = r(el), hh = r(h1), tb = r(tab), tt = r(tbl);
+    return { card: a && Math.round(a.top), cardBottom: a && Math.round(a.bottom), h1: hh && Math.round(hh.bottom), tab: tb && Math.round(tb.top), table: tt && Math.round(tt.top), afterHeading: !!(el && h1 && el.previousElementSibling && el.previousElementSibling.contains(h1)) };
+  });
+  ok(pos.afterHeading && pos.card < pos.tab && pos.card <= pos.h1 + 120 && pos.cardBottom <= pos.tab && (pos.table == null || pos.cardBottom <= pos.table), 'the Who’s out card sits at the top, right after the Schedule heading, above the tabs and the table', pos);
 
   await clickText(c, /Everything/); await sleep(800);
   const all = nItems(await itemsLine(c));

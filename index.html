@@ -260332,7 +260332,7 @@ function paintSchedBar(){
   var main = D.querySelector('#root main') || D.querySelector('main'); if (!main) return;
   var h1 = null; Array.prototype.some.call(main.querySelectorAll('h1'), function(x){ if (/^\s*Schedule\b/.test(x.textContent || '') && x.getClientRects().length) { h1 = x; return true; } return false; });
   if (!h1) { if (el) el.remove(); return; }
-  var fb = D.getElementById('gc-sched-filterbar'), row = fb && fb.parentNode && main.contains(fb) ? fb : h1.parentNode && h1.parentNode.parentNode; if (!row || !row.parentNode) return;   /* under the Filter bar (else the header) */
+  var fb = D.getElementById('gc-sched-filterbar'), row = fb && fb.parentNode && main.contains(fb) ? fb : h1.parentNode; if (!row || !row.parentNode) return;   /* patch SCHEDFILT anchor: right under the Schedule heading block, near the top (the old Filter bar is gone; its parent's parent is the whole screen row, which put the card below the table) */
   css();
   if (!el) { el = D.createElement('div'); el.id = 'gc-to-schedbar'; el.setAttribute('data-gc-keep', '1'); }
   if (el.parentNode !== row.parentNode || el.previousSibling !== row) row.parentNode.insertBefore(el, row.nextSibling);
