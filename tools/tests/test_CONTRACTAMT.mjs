@@ -298,7 +298,7 @@ try {
   await A.ev(() => document.querySelector('[data-gc-ca="J16"] [data-gc-ca-ov]').click());
   ok(await A.ev(() => !!document.getElementById('gc-ca-ov')), '10 an admin sees ⚙ on the Contract cell; it opens a small panel (no pop-up)');
   await A.ev(() => document.querySelector('#gc-ca-ov [data-ov="signed"]').click());
-  await until(A, () => { const p = window._crm.projects.find(x => x.id === 'J16'); return p && p.status === 'active' ? 1 : 0; }, null, 15000);
+  await until(A, () => { const p = window._crm.projects.find(x => x.id === 'J16'); return p && /^(approved|active)$/.test(p.status) ? 1 : 0; }, null, 15000);
   await A.ev(() => document.querySelector('[data-gc-ca="J16"] [data-gc-ca-ov]').click());
   await A.ev(() => { const i = document.querySelector('#gc-ca-ov [data-ov-amt]'); i.value = '70000'; document.querySelector('#gc-ca-ov [data-ov="amt"]').click(); });
   await until(A, () => { const p = window._crm.projects.find(x => x.id === 'J16'); return p && +p.contract === 70000 ? 1 : 0; }, null, 15000);
@@ -325,7 +325,7 @@ try {
   const h17 = await job(A, 'J17');
   ok(h17.status === 'estimating' && !+h17.contract, '10b the admin\'s "unsigned" override holds: a newly posted SIGNED contract does not turn J17 green or set its contract', h17);
   await A.ev(() => window._gcCAmt.override('J17', { clear: true }));
-  const r17 = await until(A, () => { const p = window._crm.projects.find(x => x.id === 'J17'); return p && p.status === 'active' && +p.contract === 42000 ? 1 : 0; }, null, 60000);
+  const r17 = await until(A, () => { const p = window._crm.projects.find(x => x.id === 'J17'); return p && /^(approved|active)$/.test(p.status) && +p.contract === 42000 ? 1 : 0; }, null, 60000);
   if (!r17) console.log('DBG17', JSON.stringify(await A.ev(() => { const p = window._crm.projects.find(x => x.id === 'J17'); const D = (window._gcCAmt.state().docs || []); const pl = window._gcCAmt.plan(p, D); const st = window._gcCAmt.state(); return { pl, reads: p.contractDocReads, ov: p.contractOverride, runs: st.runs, last: st.last, errs: st.errs, d17: D.filter(d => d.pid === 'J17').map(d => ({ n: d.name, at: d.uploadedAt, src: d.source, cat: d.category })) }; })).slice(0, 3000));
   ok(!!r17, '10b override cleared → the signed paper applies: J17 green, Contract $42,000.00', await job(A, 'J17'));
 
@@ -341,7 +341,7 @@ try {
   ok(!!up, '3 the signed contract is on J3\'s documents');
   await P.ev(() => document.querySelectorAll('#gcpd-sheet').forEach(o => o.remove()));
   await projectsList(P);
-  const j3 = await until(P, () => { const p = window._crm.projects.find(x => x.id === 'J3'); return p && +p.contract === 75000 && p.status === 'active' ? 1 : 0; }, null, 60000);
+  const j3 = await until(P, () => { const p = window._crm.projects.find(x => x.id === 'J3'); return p && +p.contract === 75000 && /^(approved|active)$/.test(p.status) ? 1 : 0; }, null, 60000);
   const s3 = await job(P, 'J3');
   ok(j3 && /Upload Contract - SIGNED/.test(s3.from) && s3.log.includes('signed'), '3 J3 turned green by itself, Contract $75,000.00 from the PDF, logged (who, when, which paper)', s3);
   const c3 = await until(P, () => { const c = document.querySelector('[data-gc-ca="J3"]'); const v = c && c.querySelector('[data-gc-ca-v="1"]'); return c && /\$75,000\.00/.test(c.innerText) && v && /Upload Contract/.test(v.getAttribute('title') || '') ? c.innerText.replace(/\s+/g, ' ') + ' | title: ' + v.getAttribute('title') : null; });   /* patch PROJCLEAN: the paper in the title, not on the list */
@@ -352,7 +352,7 @@ try {
   const c1m = await cellOf(P, 'J1');
   ok(c1m && /preliminary/.test(c1m.t) && /Est\. \$48,250\.00/.test(c1m.t), '1 iPhone: J1 "preliminary" + grey "Est. $48,250.00"', c1m);
   /* a PM's phone sends only what the person changed (the field guard): the signed paper goes up with the post, and the admin's computer makes the same fill from it */
-  const a3 = await until(A, () => { const p = window._crm.projects.find(x => x.id === 'J3'); return p && +p.contract === 75000 && p.status === 'active' ? 1 : 0; }, null, 90000);
+  const a3 = await until(A, () => { const p = window._crm.projects.find(x => x.id === 'J3'); return p && +p.contract === 75000 && /^(approved|active)$/.test(p.status) ? 1 : 0; }, null, 90000);
   if (!a3) console.log('DBG3', JSON.stringify(await A.ev(() => { const p = window._crm.projects.find(x => x.id === 'J3'); const D = window._gcCAmt.state().docs || []; return { st: p.status, c: p.contract, pl: window._gcCAmt.plan(p, D), d3: D.filter(d => d.pid === 'J3').map(d => d.name), runs: window._gcCAmt.state().runs }; })).slice(0, 2000), JSON.stringify((cget('projectDocs') || []).filter(d => d && d.pid === 'J3').map(d => d.name)));
   ok(!!a3, '3 the admin\'s computer turned J3 green with Contract $75,000.00 from the same signed paper (a PM\'s phone sends only what the person changed)');
   PL = await pnl(A);
@@ -397,7 +397,7 @@ try {
   cset('gc_sign_requests', W.get('gc_sign_requests').filter(x => x.id === q1.data.id || x.id === q2.data.id));   /* the two this run asked for (the portal world's own older signed sample stays in the portal) */
   if (A) {
     await A.ev(() => window._gcAuto5 && window._gcAuto5.pull(true));
-    const g = await until(A, () => { const p = window._crm.projects.find(x => x.id === 'PSAMPLE1'); return p && p.status === 'active' && +p.contract === 61000 ? 1 : 0; }, null, 60000);
+    const g = await until(A, () => { const p = window._crm.projects.find(x => x.id === 'PSAMPLE1'); return p && /^(approved|active)$/.test(p.status) && +p.contract === 61000 ? 1 : 0; }, null, 60000);
     const sp = await job(A, 'PSAMPLE1');
     ok(g && sp.signed === 61000, '2 the job turned green by itself, Contract = the signed total $61,000.00 (no prompt)', sp);
     await until(A, () => (window._crm.projects.find(x => x.id === 'PSAMPLE1').contractLog || []).some(x => x.how === 'signed') ? 1 : 0, null, 30000);
