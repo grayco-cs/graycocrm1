@@ -222,8 +222,13 @@ export class Trade3D {
     this.root = new THREE.Group(); S.add(this.root);
     this._model();
     this._detailPins();
+    // + AUTOTAKEOFF round 3: plan lines no other sheet backs (doubtful) — faint dashed outlines at floor level, never counted, not pickable
+    if (!this.opts.subView) this.P.levels.forEach(L => { if (!L.doubtfulWalls || !L.doubtfulWalls.length) return; const E = (L.elevation || 0) + 0.05, pts = [];
+      L.doubtfulWalls.forEach(w => { pts.push(new THREE.Vector3(w.a.x, E, w.a.y), new THREE.Vector3(w.b.x, E, w.b.y)); });
+      const ls = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color: '#e05a5a', transparent: true, opacity: 0.45, dashSize: 0.8, gapSize: 0.6 }));
+      ls.computeLineDistances(); ls.raycast = () => {}; ls.userData.edge = true; ls.userData.doubtful = true; this._add('doubtful', ls); });
     // frame the BUILDING (not the site) — the camera fits what was built
-    const box = new THREE.Box3(); for (const g of this.root.children) if (!['site', 'siteutil', 'landscape', 'details'].includes(g.name)) box.expandByObject(g);
+    const box = new THREE.Box3(); for (const g of this.root.children) if (!['site', 'siteutil', 'landscape', 'details', 'doubtful'].includes(g.name)) box.expandByObject(g);
     if (box.isEmpty()) box.setFromObject(this.root); if (box.isEmpty()) box.set(new THREE.Vector3(-10, 0, -10), new THREE.Vector3(10, 10, 10));
     const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3()), r = Math.max(size.x, size.z, size.y * 1.5, 20);
     const all = new THREE.Box3().setFromObject(this.root), gr = Math.max(r * 2.2, all.isEmpty() ? 0 : all.getSize(new THREE.Vector3()).length() * 0.7);

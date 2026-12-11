@@ -448,6 +448,10 @@ export function buildRecord(set, meta = {}, rules = DEFAULT_RULES, prices = {}) 
   const rec = { v: VERSION, at: meta.at || new Date().toISOString(), jobId: s(meta.jobId), planFiles: (meta.planFiles || []).map(String), by: s(meta.by), trades, flags: T.flags, questions: T.questions,
     source: { sheets: (set.sheets || []).length, levels: T.levels, rooms: T.rooms, ms: meta.ms || null, scale: (set.levels || []).map(L => ({ sheet: L.sheet, label: L.scale && L.scale.label, source: L.scale && L.scale.source })) },
     rulesUsed: mergeRules(rules) };
+  /* + AUTOTAKEOFF round 3: which PDF layers each sheet has, and where each level's walls came from (the 📑 PDF layers report) */
+  rec.pdfLayers = { sheets: (set.sheets || []).filter(x => x.pdfLayers).slice(0, 200).map(x => { const by = {}; Object.entries(x.pdfLayers).forEach(([n, c]) => { const b = String(n).split('|').pop().trim().toUpperCase(); by[b] = (by[b] || 0) + c; });
+      return { sheet: s(x.number), title: s(x.title).slice(0, 80), layers: Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 60).map(([n, c]) => ({ name: n, lines: c })), wallLines: (x.ocWalls || []).length }; }),
+    levels: (set.levels || []).map(L => ({ level: s(L.name), sheet: s(L.sheet), wallsFrom: s(L.plan && L.plan.wallsFrom) || 'the floor plan’s line weights (the plan has no PDF layers)', check: L.wallCheck || null })) };
   try { rec.finishLegend = finishLegend(set, xt); rec.gaps = gapsOf(set, meta, xt); rec.needsPricing = needsPricing(rec, set, xt); } catch (e) { rec.flags.push(flag('commercial', 'Finish legend / gaps / pricing review not built: ' + s(e && e.message))); }
   return rec;
 }

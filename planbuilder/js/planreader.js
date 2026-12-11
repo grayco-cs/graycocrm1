@@ -8,7 +8,7 @@
 //          silent guess); the suggestion is labelled as one.
 // The page-by-page work (pdf.js) is in planset.js; this module is plain functions, also run by the tests in Node.
 
-import { geometryFromOps, textRuns, isScan } from './pdfvector.js';
+import { geometryFromOps, textRuns, isScan, setLayerNames, layerNamesOf } from './pdfvector.js';
 import { sheetScale, scaleLabel, parseDim } from './planscale.js';
 import { sheetIdentity, sheetIndex, levelMarks, levelHeights, ceilingTags, levelName, DISC_NAME } from './plansheets.js';
 import { readFloorPlan, readDisciplineSheet, findGrid, alignByGrid, alignByOutline, xf, titleCase } from './vectorplan.js';
@@ -56,11 +56,33 @@ export function sheetFromGeom(s, geom) {
   s.grid = findGrid(geom, s.texts);
   const k = s.scale.ftPerPt;
   if (!k || s.scan) return s;
-  if (s.disc === 'A' && (s.kind === 'plan' || s.kind === 'demo')) s.plan = readFloorPlan(geom, s.texts, k, s.W, s.H);
+  // + AUTOTAKEOFF round 3: the PDF's own layers classify the lines first (walls / doors / glazing vs. notes, hatch, grid);
+  // line weight only when the set has no layers
+  const pl = pdfLayerInfo(geom, k); if (pl) { s.pdfLayers = pl.counts; if (pl.walls.length) s.ocWalls = pl.walls; }
+  if (s.disc === 'A' && (s.kind === 'plan' || s.kind === 'demo')) s.plan = readFloorPlan(pl && pl.wallSegs >= 50 ? { ...geom, segs: planSegs(geom) } : geom, s.texts, k, s.W, s.H);
+  if (s.plan && pl && pl.wallSegs >= 50) s.plan.byLayers = true;
+  if (s.disc !== 'A' && s.disc !== 'G' && pl && pl.wallSegs >= 200 && ['mep', 'plan', 'enlarged'].includes(s.kind)) {   /* the architect's walls as this sheet's background */
+    try { const lp = readFloorPlan({ ...geom, segs: planSegs(geom) }, [], k, s.W, s.H); if (lp && lp.walls.length >= 20) { delete lp.outside; s.layerPlan = lp; } } catch (e) { /* keep the sheet without it */ }
+  }
   else if (s.disc === 'A' && s.kind === 'rcp') { s.ceil = ceilingTags(s.texts); s.box = outlineBox(geom, k, s.W, s.H); }
   else if (s.disc !== 'A' && s.disc !== 'G') s.layer = readDisciplineSheet(s.disc, s.kind, geom, s.texts, k, s.W, s.H);
   if (s.disc !== 'A' || s.kind !== 'plan') s.box = s.box || outlineBox(geom, k, s.W, s.H);
   return s;
+}
+/* PDF layer names: "26.001 - 1ST FLOOR PLAN|A-WALL" (an xref'd background) → "A-WALL" */
+export const layerBase = n => String(n || '').split('|').pop().trim().toUpperCase();
+export const WALL_LAYER = /^[AI]-WALL(?!-(PATT|HTCH|PRHT|ANNO|IDEN|NPLT))/;
+const PLAN_LAYER = /^([AI]-(WALL(?!-(PATT|HTCH|PRHT|ANNO|IDEN|NPLT))|DOOR|GLAZ|COLS?|FLOR-HRAL)|S-COLS?)/;
+/* layered lines that make walls: the plan layers, without long lines a few degrees off square (leaders / match lines drawn on a wall
+   layer would pair into walls that cross the building) */
+const skewed = g => { const dx = Math.abs(g.x2 - g.x1), dy = Math.abs(g.y2 - g.y1), a = Math.atan2(Math.min(dx, dy), Math.max(dx, dy)) * 180 / Math.PI; return a > 0.3 && a < 12 && Math.max(dx, dy) > 60; };
+const planSegs = geom => geom.segs.filter(g => g.ly && PLAN_LAYER.test(layerBase(g.ly)) && !skewed(g));
+/** A sheet's layers: { counts: {name: strokes}, walls: [[x1,y1,x2,y2]] (wall-layer lines ≥ 1 ft, sheet points), wallSegs } or null */
+export function pdfLayerInfo(geom, k) {
+  const counts = {}; let any = false; const walls = []; let wallSegs = 0;
+  for (const g of geom.segs) { if (!g.ly) continue; any = true; counts[g.ly] = (counts[g.ly] || 0) + 1;
+    if (WALL_LAYER.test(layerBase(g.ly))) { wallSegs++; if (walls.length < 30000 && hyp(g.x2 - g.x1, g.y2 - g.y1) * (k || 0) >= 1) walls.push([g.x1, g.y1, g.x2, g.y2]); } }
+  return any ? { counts, walls, wallSegs } : null;
 }
 // the building's outline box on a sheet (points): the extent of its heaviest long lines
 function outlineBox(geom, k, W, H) {
@@ -164,6 +186,23 @@ export function buildSet(sheets, answers = {}, opts = {}) {
       L.plan = planToFrame(s.plan, m, k);
       L.alignBy = by;
     });
+    // + AUTOTAKEOFF round 3: when the floor plan has no PDF layers but another sheet of the same level carries the architect's wall
+    // layer as its background (plumbing / fire plans: "…1ST FLOOR PLAN|A-WALL"), the walls, doors and rooms come from that layer —
+    // lined up on the grid — and the plan's own lines that no layer wall backs are kept as DOUBTFUL (drawn faint, not counted)
+    levels.forEach(L => {
+      if (L.plan.byLayers) return;
+      const cands = live.filter(s => s.layerPlan && s.scale && s.scale.ftPerPt && (s.level ?? levels[0].n) === L.n)
+        .map(s => ({ s, a: alignByWalls(L.plan.walls, s.layerPlan.walls, s.scale.ftPerPt) })).filter(c => c.a);
+      const best = cands.sort((x, y) => y.a.score * y.s.layerPlan.walls.length - x.a.score * x.s.layerPlan.walls.length)[0];
+      if (!best || best.s.layerPlan.walls.length < Math.max(20, L.plan.walls.length * 0.4)) return;
+      const LP = planToFrame(best.s.layerPlan, best.a.m, best.s.scale.ftPerPt), old = L.plan; best.s.m = best.s.m || best.a.m;
+      { const keep = new Map(), ws = []; LP.walls.forEach((w, i) => { const dx = Math.abs(w.b.x - w.a.x), dy = Math.abs(w.b.y - w.a.y), ang = Math.atan2(Math.min(dx, dy), Math.max(dx, dy)) * 180 / Math.PI;
+          if (!(ang > 0.3 && ang < 12 && Math.max(dx, dy) > 8)) { keep.set(i, ws.length); ws.push(w); } });   /* a long wall a few degrees off square: lines of two walls paired across */
+        LP.openings = LP.openings.filter(o => keep.has(o.wall)).map(o => ({ ...o, wall: keep.get(o.wall) })); LP.walls = ws; }
+      L.doubtful = old.walls.filter(w => !backedBy(w, LP.walls)).map(w => ({ a: w.a, b: w.b, t: w.t }));
+      L.plan = Object.assign(LP, { columns: old.columns && old.columns.length ? old.columns : LP.columns, wallsFrom: best.s.number + ' — the architect’s wall layer (A-WALL / I-WALL)', byLayers: true });
+      L.wallCheck = { from: best.s.number, walls: LP.walls.length, planWalls: old.walls.length, doubtful: L.doubtful.length };
+    });
     // + AUTOTAKEOFF: whatever lies outside the building's footprint (a callout box, a stray line, a detail drawn beside the plan)
     // is not drawn floating: it is parked as "not placed" with the sheet it came from
     out.footprint = footprintOf(levels.map(L => L.plan));
@@ -232,7 +271,9 @@ export function buildSet(sheets, answers = {}, opts = {}) {
     });
     // the other disciplines as layers on the same building
     out.layers = buildLayers(live, levels, gridFt, baseBoxFt, questions, answers, out.footprint);
-    out.levels = levels.map(L => ({ notPlaced: L.notPlaced || [], n: L.n, name: L.name, sheet: L.sheet.number, page: L.sheet.i, height: L.height, heightSrc: L.heightSrc, ceiling: L.ceiling || null, elev: L.elev, alignBy: L.alignBy, plan: L.plan, m: L.sheet.m, confidence: L.sheet.plan.confidence, scale: L.sheet.scale }));
+    // + AUTOTAKEOFF round 3: walls cross-checked against the wall layers of the other sheets of the same level (lined up on the grid)
+    levels.forEach(L => { if (L.plan.byLayers) return; L.wallCheck = confirmWalls(L, live.filter(s => s.ocWalls && s.m && s !== L.sheet && (s.level ?? (levels[0] && levels[0].n)) === L.n)); });
+    out.levels = levels.map(L => ({ notPlaced: L.notPlaced || [], n: L.n, name: L.name, sheet: L.sheet.number, page: L.sheet.i, height: L.height, heightSrc: L.heightSrc, ceiling: L.ceiling || null, wallCheck: L.wallCheck || null, doubtful: L.doubtful || [], elev: L.elev, alignBy: L.alignBy, plan: L.plan, m: L.sheet.m, confidence: L.sheet.plan.confidence, scale: L.sheet.scale }));
   } else if (opts.frame) {
     // a discipline upload added to a job whose architectural plans were read before: line it up with them
     out.grid = opts.frame.grid; out.baseBox = opts.frame.baseBox;
@@ -421,6 +462,68 @@ export function parkOutside(P, b, sheet) {
   return out;
 }
 
+/**
+ * A level's walls against the wall layers (A-WALL / I-WALL) of other sheets of the same level (MEP / FP backgrounds, RCP, structure),
+ * each lined up with the plan on the grid (s.m). A wall with a backing line along it is confirmed; when enough of the plan is backed
+ * (≥ 35 % of the walls, ≥ 150 ft of backing) a wall nothing backs is DOUBTFUL: taken out of the walls (not counted) and kept in
+ * L.doubtful to be drawn faint. Without layered sheets nothing changes. → { confirmed, doubtful, sheets, backingFt } | null
+ */
+/**
+ * Line a layer plan (walls in sheet-scaled feet: x·k) up with a level's walls (building feet) by its walls: the shift that puts the most
+ * length of long vertical walls on vertical walls (x) and horizontal on horizontal (y), voted in ¼ ft bins. → { m, dx, dy, score } or null
+ * (score = the share of the layer's long walls that land on a plan wall; under 0.5 → null: not the same drawing).
+ */
+export function alignByWalls(base, lay, k) {
+  const long = (W, vert) => W.filter(w => { const dx = Math.abs(w.b.x - w.a.x), dy = Math.abs(w.b.y - w.a.y); return (vert ? dx < 0.05 * dy : dy < 0.05 * dx) && Math.max(dx, dy) >= 6; });
+  const vote = (A, B, ax) => { const bins = new Map(); A.forEach(a => B.forEach(b => { const d = (a.a[ax] + a.b[ax]) / 2 - (b.a[ax] + b.b[ax]) / 2, key = Math.round(d * 4); const wgt = Math.min(hyp(a.b.x - a.a.x, a.b.y - a.a.y), hyp(b.b.x - b.a.x, b.b.y - b.a.y)); bins.set(key, (bins.get(key) || 0) + wgt); }));
+    let bk = null, bv = -1; bins.forEach((v, key) => { const s = v + (bins.get(key - 1) || 0) * 0.5 + (bins.get(key + 1) || 0) * 0.5; if (s > bv) { bv = s; bk = key; } }); if (bk == null) return null;
+    let sw = 0, sd = 0; A.forEach(a => B.forEach(b => { const d = (a.a[ax] + a.b[ax]) / 2 - (b.a[ax] + b.b[ax]) / 2; if (Math.abs(d - bk / 4) <= 0.4) { const wgt = Math.min(hyp(a.b.x - a.a.x, a.b.y - a.a.y), hyp(b.b.x - b.a.x, b.b.y - b.a.y)); sw += wgt; sd += wgt * d; } }));
+    return sw ? Math.round(sd / sw * 100) / 100 : bk / 4; };
+  const bv = long(base, true), bh = long(base, false), lv = long(lay, true), lh = long(lay, false);
+  if (bv.length < 4 || bh.length < 4 || lv.length < 4 || lh.length < 4) return null;
+  const dx = vote(bv, lv, 'x'), dy = vote(bh, lh, 'y'); if (dx == null || dy == null) return null;
+  const moved = lv.concat(lh).map(w => ({ a: { x: w.a.x + dx, y: w.a.y + dy }, b: { x: w.b.x + dx, y: w.b.y + dy }, t: w.t }));
+  const score = moved.filter(w => backedBy(w, base)).length / moved.length;
+  return score >= 0.5 ? { m: [k, 0, 0, k, dx, dy], dx, dy, score: Math.round(score * 100) / 100 } : null;
+}
+/** a wall with a parallel line of `lines` (plan feet) along ≥ half of it, within its thickness + 0.6 ft */
+export function backedBy(w, lines) {
+  const L0 = hyp(w.b.x - w.a.x, w.b.y - w.a.y); if (L0 < 0.1) return false;
+  const u = { x: (w.b.x - w.a.x) / L0, y: (w.b.y - w.a.y) / L0 }; let cover = 0;
+  for (const q of lines) {
+    const ql = hyp(q.b.x - q.a.x, q.b.y - q.a.y); if (ql < 0.3) continue;
+    if (Math.abs(((q.b.x - q.a.x) * u.x + (q.b.y - q.a.y) * u.y) / ql) < 0.997) continue;
+    const mx = (q.a.x + q.b.x) / 2 - w.a.x, my = (q.a.y + q.b.y) / 2 - w.a.y; if (Math.abs(mx * -u.y + my * u.x) > (w.t || 0.5) / 2 + (q.t || 0) / 2 + 0.6) continue;
+    const s0 = (q.a.x - w.a.x) * u.x + (q.a.y - w.a.y) * u.y, s1 = (q.b.x - w.a.x) * u.x + (q.b.y - w.a.y) * u.y;
+    cover += Math.max(0, Math.min(L0, Math.max(s0, s1)) - Math.max(0, Math.min(s0, s1))); if (cover >= L0 * 0.5) return true;
+  }
+  return false;
+}
+export function confirmWalls(L, sheets) {
+  const P = L.plan; if (!P || !P.walls.length || !sheets.length) return null;
+  const back = []; let backingFt = 0;
+  sheets.forEach(s => s.ocWalls.forEach(q => { const a = xf(s.m, q[0], q[1]), b = xf(s.m, q[2], q[3]), len = hyp(b.x - a.x, b.y - a.y); if (len >= 1) { back.push({ a, b, len }); backingFt += len; } }));
+  if (!back.length) return null;
+  const ok = P.walls.map(w => {
+    const L0 = hyp(w.b.x - w.a.x, w.b.y - w.a.y); if (L0 < 0.1) return false;
+    const u = { x: (w.b.x - w.a.x) / L0, y: (w.b.y - w.a.y) / L0 }; let cover = 0;
+    for (const q of back) {
+      const cos = Math.abs(((q.b.x - q.a.x) * u.x + (q.b.y - q.a.y) * u.y) / q.len); if (cos < 0.997) continue;
+      const mx = (q.a.x + q.b.x) / 2 - w.a.x, my = (q.a.y + q.b.y) / 2 - w.a.y; if (Math.abs(mx * -u.y + my * u.x) > (w.t || 0.5) / 2 + 0.6) continue;
+      const s0 = (q.a.x - w.a.x) * u.x + (q.a.y - w.a.y) * u.y, s1 = (q.b.x - w.a.x) * u.x + (q.b.y - w.a.y) * u.y;
+      cover += Math.max(0, Math.min(L0, Math.max(s0, s1)) - Math.max(0, Math.min(s0, s1))); if (cover >= L0 * 0.5) return true;
+    }
+    return false;
+  });
+  const n = ok.filter(Boolean).length, res = { confirmed: n, doubtful: 0, walls: P.walls.length, sheets: sheets.map(s => s.number), backingFt: Math.round(backingFt) };
+  if (n < P.walls.length * 0.35 || backingFt < 150) { res.skipped = 'too little of the plan is backed by the other sheets — every wall kept'; return res; }
+  const keep = new Map(), walls = []; L.doubtful = [];
+  P.walls.forEach((w, i) => { if (ok[i]) { keep.set(i, walls.length); walls.push(w); } else L.doubtful.push({ a: w.a, b: w.b, t: w.t }); });
+  P.openings = P.openings.filter(o => keep.has(o.wall)).map(o => ({ ...o, wall: keep.get(o.wall) }));
+  P.walls = walls; res.doubtful = L.doubtful.length;
+  return res;
+}
+
 /** levels (plans in building feet, sheet.m set) + schedule rows {no, name} → rooms get no / name from the schedule. → stats */
 export function matchRooms(levels, rows) {
   const byNo = new Map(); rows.forEach(r => { const k = String(r.no || '').trim().toUpperCase(); if (k && !byNo.has(k)) byNo.set(k, r); });
@@ -474,6 +577,7 @@ export function dropHatch(P, sheet) {
  */
 export async function readPdfSet(pdf, OPS, opts = {}) {
   const n = Math.min(pdf.numPages, opts.maxPages || 400), sheets = [];
+  setLayerNames(await layerNamesOf(pdf));   /* + AUTOTAKEOFF: the PDF's own layers (OCGs), when the CAD export kept them */
   for (let i = 1; i <= n; i++) {
     const page = await pdf.getPage(i), vp = page.getViewport({ scale: 1 });
     const tc = await page.getTextContent();

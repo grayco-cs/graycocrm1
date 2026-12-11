@@ -502,7 +502,8 @@ export function alignByGrid(base, grid, k) {
   if (mx.length < 2 || my.length < 2) return null;
   const med = a => a.slice().sort((p, q) => p - q)[a.length >> 1];
   const dx = med(mx), dy = med(my), residual = Math.max(...mx.map(v => Math.abs(v - dx)), ...my.map(v => Math.abs(v - dy)));
-  return { m: [k, 0, 0, k, dx, dy], by: 'grid', matched: mx.length + my.length, residual };
+  const inliers = mx.filter(v => Math.abs(v - dx) < 1).length + my.filter(v => Math.abs(v - dy) < 1).length;   /* + AUTOTAKEOFF: one odd bubble should not sink a good fit */
+  return { m: [k, 0, 0, k, dx, dy], by: 'grid', matched: mx.length + my.length, residual, inliers, inX: mx.filter(v => Math.abs(v - dx) < 1).length, inY: my.filter(v => Math.abs(v - dy) < 1).length };
 }
 /** By outlines: this sheet's building box (points) onto the base building box (feet), same size within 3 %. */
 export function alignByOutline(baseBox, box, k) {

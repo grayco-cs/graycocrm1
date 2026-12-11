@@ -4,7 +4,7 @@
 //   the window never freezes; pages are released as soon as they are read). Node (tests): the same call with the vendored
 //   pdf.js and no worker.
 import { readPdfSet, buildSet, sheetGeometry, sheetFromGeom } from './planreader.js';
-import { geometryFromOps } from './pdfvector.js';
+import { geometryFromOps, layerNamesOf } from './pdfvector.js';
 import { planViews, viewSheets, geomIn } from './planviews.js';
 import { buildRecord, DEFAULT_RULES } from './autotakeoff.js';
 
@@ -16,6 +16,7 @@ import { buildRecord, DEFAULT_RULES } from './autotakeoff.js';
 export async function runAutoTakeoff(opts) {
   const lib = opts.lib, t0 = Date.now();
   const pdf = await lib.getDocument(opts.data ? { data: opts.data, verbosity: 0 } : { url: opts.url, verbosity: 0, disableAutoFetch: true }).promise;
+  const LN = await layerNamesOf(pdf);   /* + AUTOTAKEOFF: PDF layers (OCGs) — the worker needs their names too */
   let WK = null, seq = 0; const wait = new Map();
   if (opts.worker && typeof Worker !== 'undefined') {
     try {
@@ -26,7 +27,7 @@ export async function runAutoTakeoff(opts) {
   const one = WK ? (s, ol, vt) => new Promise(res => {
     const id = ++seq; wait.set(id, d => { if (d.out) Object.assign(s, d.out); else sheetGeometry(s, ol.fnArray, ol.argsArray, lib.OPS, vt); res(); });
     const sheet = { i: s.i, W: s.W, H: s.H, texts: s.texts, disc: s.disc, kind: s.kind, number: s.number, title: s.title, level: s.level, scaleOverride: s.scaleOverride };
-    try { WK.postMessage({ id, sheet, fnArray: ol.fnArray, argsArray: ol.argsArray, OPS: lib.OPS, vt }); }
+    try { WK.postMessage({ id, sheet, fnArray: ol.fnArray, argsArray: ol.argsArray, OPS: lib.OPS, vt, layerNames: LN }); }
     catch (e) { wait.delete(id); sheetGeometry(s, ol.fnArray, ol.argsArray, lib.OPS, vt); res(); }
   }) : null;
   // a sheet with two or more plan views side by side (e.g. ground + 2nd floor on one "FLOOR PLANS" sheet) is read view by view

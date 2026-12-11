@@ -202,6 +202,28 @@ ok(r.ok && r.items.some(i => i.name === 'Bollard 6"'), 'save to library + reuse'
   ok(sc && Math.abs(sc.h - 9.5625) < 1e-6 && sc.level === 1 && sc.sheet === 'A3.1', 'section ceiling height read (9.5625 ft, first floor)');
   ok(PR.sectionCeiling([{ number: 'A3.1', texts: [T('CEILING HEIGHT', 800, 1371), T(`9'-6 3/4"`, 789, 1354)] }, { number: 'A3.2', texts: [T('CEILING HEIGHT', 80, 100), T(`8'-0"`, 80, 90)] }]) === null, 'two different section ceilings → none (a question, not a guess)');
 }
+// 15. PDF layers (OCGs): strokes carry their layer; walls from the architect's wall layer on another sheet; doubtful plan lines
+{ const PV = await import(PB + 'pdfvector.js'), PR = await import(PB + 'planreader.js');
+  const OPS = { save: 1, restore: 2, transform: 3, constructPath: 4, moveTo: 5, lineTo: 6, stroke: 7, beginMarkedContent: 8, beginMarkedContentProps: 9, endMarkedContent: 10, setLineWidth: 11 };
+  const path = (x1, y1, x2, y2) => [[OPS.constructPath, [[OPS.moveTo, OPS.lineTo], [x1, y1, x2, y2]]], [OPS.stroke, null]];
+  const ops = [[OPS.beginMarkedContentProps, ['OC', { type: 'OCG', id: '12R' }]], ...path(0, 0, 100, 0), [OPS.endMarkedContent, null], ...path(0, 10, 100, 10),
+    [OPS.beginMarkedContentProps, ['OC', { type: 'OCG', id: '13R' }]], [OPS.beginMarkedContent, ['Span']], ...path(0, 20, 100, 20), [OPS.endMarkedContent, null], [OPS.endMarkedContent, null]];
+  const g = PV.geometryFromOps(ops.map(o => o[0]), ops.map(o => o[1]), OPS, [1, 0, 0, 1, 0, 0], { layerNames: { '12R': '26.001 - 1ST FLOOR PLAN|A-WALL', '13R': 'A-ANNO-NOTE' } });
+  eq(g.segs.map(q => q.ly || null), ['26.001 - 1ST FLOOR PLAN|A-WALL', null, 'A-ANNO-NOTE'], 'each stroke carries its PDF layer (nested marked content inherits it)');
+  eq(PR.layerBase('26.001 - 1ST FLOOR PLAN|A-WALL'), 'A-WALL', 'an xref background layer name → its base layer');
+  const info = PR.pdfLayerInfo(g, 1 / 9); ok(info && info.wallSegs === 1 && info.walls.length === 1 && info.counts['A-ANNO-NOTE'] === 1, 'layer counts + the wall-layer lines');
+  ok(PR.pdfLayerInfo({ segs: [{ x1: 0, y1: 0, x2: 9, y2: 0 }] }, 1) === null, 'a set with no layers → null (line weight is used)');
+  // a level's walls vs. a layer plan shifted by (−63.25, −4.5) ft: found back by the walls; plan lines nothing backs are doubtful
+  const W = (x1, y1, x2, y2) => ({ a: { x: x1, y: y1 }, b: { x: x2, y: y2 }, t: 0.5 });
+  const base = [W(0, 0, 60, 0), W(0, 30, 60, 30), W(0, 0, 0, 30), W(60, 0, 60, 30), W(20, 0, 20, 30), W(40, 0, 40, 30), W(0, 15, 60, 15), W(10, 0, 10, 15), W(20, 22, 60, 22), W(5, 40, 5, 70)];
+  const k = 1 / 9, lay = base.slice(0, 9).map(w => ({ a: { x: w.a.x + 63.25, y: w.a.y + 4.5 }, b: { x: w.b.x + 63.25, y: w.b.y + 4.5 }, t: 0.5 }));
+  const al = PR.alignByWalls(base, lay, k); ok(al && Math.abs(al.dx + 63.25) < 0.05 && Math.abs(al.dy + 4.5) < 0.05 && al.score >= 0.9, 'layer plan lined up by its walls (dx −63.25, dy −4.5)');
+  ok(PR.backedBy(base[0], lay.map(w => ({ a: { x: w.a.x - 63.25, y: w.a.y - 4.5 }, b: { x: w.b.x - 63.25, y: w.b.y - 4.5 }, t: 0.5 }))) && !PR.backedBy(base[9], lay.map(w => ({ a: { x: w.a.x - 63.25, y: w.a.y - 4.5 }, b: { x: w.b.x - 63.25, y: w.b.y - 4.5 } }))), 'a backed wall is solid; a stray plan line is doubtful');
+  ok(PR.alignByWalls(base, [W(0, 0, 1, 0)], k) === null, 'too few walls to line up → null');
+  const rec = AT.buildRecord({ levels: [{ name: 'First floor', sheet: 'A100', plan: { walls: [], openings: [], rooms: [], wallsFrom: 'P101 — the architect’s wall layer (A-WALL / I-WALL)' }, wallCheck: { from: 'P101', walls: 99, planWalls: 180, doubtful: 80 }, height: 10 }],
+    sheets: [{ number: 'P101', title: 'PLUMBING', pdfLayers: { '26.001 - 1ST FLOOR PLAN|A-WALL': 900, 'P-SANR-FIXT': 40 }, ocWalls: [[0, 0, 1, 1]] }], spec: { rooms: [], doors: [], windows: [], notes: {} }, layers: {}, questions: [], cantRead: [] }, { jobId: 'L1' }, AT.DEFAULT_RULES || {}, {});
+  ok(rec.pdfLayers && rec.pdfLayers.sheets[0].layers[0].name === 'A-WALL' && /A-WALL/.test(rec.pdfLayers.levels[0].wallsFrom), 'the record carries the PDF layers report');
+}
 // 11. ✏️ markup page: repair photos (own staff-only key, "mkp:" ref) + the page's pure undo / redo log (marks3d.js)
 { const PX = 'data:image/jpeg;base64,' + Buffer.from('fakejpeg').toString('base64');
   let q = await LIB.act(D1, MKT, { action: 'marks-photo-save', jobId: 'J1', data: PX }); ok(!q.ok, 'marketing cannot add a repair photo');

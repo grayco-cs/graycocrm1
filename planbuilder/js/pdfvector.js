@@ -22,9 +22,19 @@ const grayOf = a => {
  * Returns { segs: [{x1,y1,x2,y2,w,g,d}], arcs: [{cx,cy,r,a0,a1,x1,y1,x2,y2,w}], circles: [{cx,cy,r,w,fill}],
  *           fills: [{pts:[[x,y]...], g, rect}], images: [{x,y,w,h}], counts: {paths, text} }
  */
+/* + AUTOTAKEOFF round 3: PDF optional-content layers (OCGs: A-WALL, A-DOOR, S-GRID …). The document's id → name map is set once per
+   file (setLayerNames, from pdf.getOptionalContentConfig()); each stroke inside a marked "OC" block carries its layer name (ly). */
+let LAYER_NAMES = null;
+export function setLayerNames(map) { LAYER_NAMES = map && typeof map === 'object' ? map : null; }
+export async function layerNamesOf(pdf) {
+  try { const cfg = await pdf.getOptionalContentConfig(); const g = cfg && cfg.getGroups ? cfg.getGroups() : null; if (!g) return null;
+    const out = {}; for (const [id, x] of (g instanceof Map ? g : Object.entries(g))) if (x && x.name) out[id] = String(x.name); return Object.keys(out).length ? out : null; } catch (e) { return null; }
+}
 export function geometryFromOps(fnArray, argsArray, OPS, vt = I, opts = {}) {
   const maxSegs = opts.maxSegs || 400000;
   const out = { segs: [], arcs: [], circles: [], fills: [], images: [], counts: { paths: 0, text: 0, truncated: false } };
+  const names = opts.layerNames || LAYER_NAMES, oc = []; let ly = null; out.layers = {};   /* marked-content stack: the innermost OC layer wins */
+  const curLy = () => { for (let i = oc.length - 1; i >= 0; i--) if (oc[i]) return oc[i]; return null; };
   let st = { m: vt.slice(), lw: 1, dash: false, sg: 0, fg: 0 };
   const stack = [];
   let path = [];   // subpaths: { pts: [[x,y]], curves: [{p0,c1,c2,p3}], closed }
@@ -48,7 +58,7 @@ export function geometryFromOps(fnArray, argsArray, OPS, vt = I, opts = {}) {
         }
       }
       if (stroke) sp.parts.forEach(p => {
-        if (p.k === 'l') { if (out.segs.length < maxSegs) { const a = T(p.a), b = T(p.b); if (a[0] !== b[0] || a[1] !== b[1]) out.segs.push({ x1: a[0], y1: a[1], x2: b[0], y2: b[1], w, g: st.sg, d: st.dash }); } else out.counts.truncated = true; }
+        if (p.k === 'l') { if (out.segs.length < maxSegs) { const a = T(p.a), b = T(p.b); if (a[0] !== b[0] || a[1] !== b[1]) out.segs.push(ly ? { x1: a[0], y1: a[1], x2: b[0], y2: b[1], w, g: st.sg, d: st.dash, ly } : { x1: a[0], y1: a[1], x2: b[0], y2: b[1], w, g: st.sg, d: st.dash }); if (ly) out.layers[ly] = (out.layers[ly] || 0) + 1; } else out.counts.truncated = true; }
         else {
           const a = arcOf(T(p.a), T(p.c1), T(p.c2), T(p.b));
           if (a) out.arcs.push({ ...a, w });
@@ -107,6 +117,9 @@ export function geometryFromOps(fnArray, argsArray, OPS, vt = I, opts = {}) {
         break;
       }
       case OPS.showText: case OPS.showSpacedText: out.counts.text++; break;
+      case OPS.beginMarkedContent: oc.push(null); break;
+      case OPS.beginMarkedContentProps: { const pr = a && a[1]; const id = a && a[0] === 'OC' && pr && (pr.id || (typeof pr === 'string' ? pr : null)); oc.push(id ? String((names && names[id]) || id) : null); ly = curLy(); break; }
+      case OPS.endMarkedContent: oc.pop(); ly = curLy(); break;
       default: break;
     }
   }
