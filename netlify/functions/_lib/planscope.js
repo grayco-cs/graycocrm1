@@ -511,6 +511,36 @@ function generalConditions(job, st, set, people, jobCost, role){
   return { on: true, superMonthly: sup, duration: dur, lines, items, cushion: { pct, on: onJob ? 'job' : 'gc', label: pct + '% of ' + (onJob ? 'the job cost' : 'the GC items'), amount: cushion }, total: Math.round((items + cushion) * 100) / 100, needs };
 }
 
-module.exports = { roleOf, isInsurance, oursOf, GC_DEFAULT, GC_ITEMS, gcApplies, monthsOf, superMonthly, generalConditions, LIMITS, KIND, SET_ID, ALERT_KEY, DEFAULTS, s, low, arr, obj, clip, norm, scrub, hasPrice, master, masterList, tmatch, selfPerf, ruleFor,
+/* ════════════ D3. Mississippi contractor's tax + the job state's license (owner 12/11) — by the JOB SITE's state, never a global setting.
+   claude/statelic's _lib/statetax.js ({ state, msPct, applies } + a per-state license table) when this build has it; else the state from
+   the job (state fields, then the address: ", MS 38671" / "Mississippi") — MS → 3.5 %. Built into the cost like the Estimate Builder (every
+   line), shown as "Mississippi Contractor's Tax (3.5%), included". A GrayCo OFFER to a sub is what we pay the sub — never taxed here. ════════════ */
+function optReq(p){ try { return require(p); } catch (e) { return null; } }
+const ST_NAMES = { mississippi: 'MS', tennessee: 'TN', arkansas: 'AR', alabama: 'AL', kentucky: 'KY', missouri: 'MO', louisiana: 'LA', georgia: 'GA' };
+function stateOf(job, lead){
+  const fld = [job && (job.state || job.jobState || job.siteState || job.projectState), lead && (lead.state || lead.jobState || lead.siteState)].map(x => s(x).toUpperCase()).find(x => /^[A-Z]{2}$/.test(x));
+  if (fld) return fld;
+  const addr = [job && (job.address || job.siteAddress || job.location), lead && (lead.address || lead.jobAddress || lead.siteAddress)].map(s).filter(Boolean).join(' | ');
+  let m = /,\s*([A-Z]{2})\b(?:\s+\d{5})?/.exec(addr) || /\b([A-Z]{2})\s+\d{5}(?:-\d{4})?\b/.exec(addr); if (m) return m[1];
+  m = /\b(mississippi|tennessee|arkansas|alabama|kentucky|missouri|louisiana|georgia)\b/i.exec(addr); return m ? ST_NAMES[m[1].toLowerCase()] : '';
+}
+function stateTax(job, lead){
+  const T = optReq('./statetax.js'); let r = null;
+  try { if (T && typeof T.forJob === 'function') r = T.forJob(Object.assign({}, lead || {}, job || {})); } catch (e) { r = null; }
+  const state = s(r && r.state).toUpperCase() || stateOf(job, lead);
+  const pct = r && r.applies != null ? (r.applies ? (+r.msPct > 0 ? +r.msPct : 3.5) : 0) : state === 'MS' ? 3.5 : 0;
+  let license = '';
+  try { if (T) { const f = T.licenseFor || T.license; license = s(typeof f === 'function' ? f(state) : obj(T.LICENSES || T.licenses)[state]); if (r && r.license) license = s(r.license); } } catch (e) { license = ''; }
+  if (!license && state) license = s(process.env['GC_LICENSE_' + state]);
+  return { state, applies: pct > 0, pct, label: pct > 0 ? 'Mississippi Contractor\'s Tax (' + pct + '%), included' : '', license, from: r ? 'statetax' : 'job address' };
+}
+/* the review's totals (the CRM page uses the same order): subtotal + GC → + MS tax (built in) → × markup (prime only) */
+function reviewTotals(subtotal, gc, mult, tax){
+  const base = Math.round(((+subtotal || 0) + (+gc || 0)) * 100) / 100, tx = tax && tax.applies ? Math.round(base * tax.pct) / 100 : 0;
+  const m = +mult > 0 ? +mult : 1, withTax = base + tx, markup = Math.round(withTax * (m - 1) * 100) / 100;
+  return { base, tax: tx, markup, total: Math.round((withTax + markup) * 100) / 100 };
+}
+
+module.exports = { stateOf, stateTax, reviewTotals, roleOf, isInsurance, oursOf, GC_DEFAULT, GC_ITEMS, gcApplies, monthsOf, superMonthly, generalConditions, LIMITS, KIND, SET_ID, ALERT_KEY, DEFAULTS, s, low, arr, obj, clip, norm, scrub, hasPrice, master, masterList, tmatch, selfPerf, ruleFor,
   sheetOf, sheetIndex, specSections, schedules, ruleRead, TOOL, PROMPT, chunksOf, verifyCount, squash, checklistFor, mergeDrafts, applyRules, scopeText, cleanDraft, publish,
   keyWords, overlap, checkBid, coverage, latestAddendum, flags, alertContent, autoDraft, ourDueAt, subDueAt, dayOf, money, keyOf };

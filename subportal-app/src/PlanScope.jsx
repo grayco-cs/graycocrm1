@@ -166,6 +166,7 @@ export function PlanScopeStaff({ job, setJobs, showToast, user }) {
           <div style={{ fontSize: 11.5, color: C.mut }}>{Ls('Sent once to the job\'s estimator (else Owner 1) — a 🔔 CRM notice + a text (quiet hours hold it until 7 AM). Never to subs or customers.', 'Se envía una vez al estimador.')}</div></div>}
         {tab === 'draft' && v.autoDraft && <div style={{ fontSize: 13 }}>{v.autoDraft.skip === 'xactimate' ? <div>🛡 {Ls('Estimated in Xactimate', 'Se estima en Xactimate')}</div> : <div>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}><tbody>{v.autoDraft.rows.map(r => <tr key={r.trade}><td style={{ ...td, fontWeight: 700 }}>{r.trade}</td><td style={td}>{r.status}{r.sub ? ' — ' + r.sub.company : ''}</td><td style={{ ...td, textAlign: 'right', fontWeight: 700 }}>{r.cost == null ? '—' : money(r.cost)}</td></tr>)}</tbody></table>
+          {v.tax && v.tax.applies && <div data-ps-mstax="1" style={{ marginTop: 6, fontSize: 12.5 }}>🧾 {v.tax.label} — {Ls('job site in', 'obra en')} {v.tax.state}; {Ls('built into the CRM review total', 'incluido en el total de la revisión del CRM')}</div>}
           <Target3D v={v} Ls={Ls} />
           <div style={{ marginTop: 6 }}><View3D v={v} Ls={Ls} /></div>
           <div style={{ marginTop: 6 }}>{Ls('Open the full bid review (markup, general conditions, Adopt) in the CRM.', 'Abra la revisión completa en el CRM.')} <a href={v.review.link} target="_blank" rel="noopener noreferrer">📋 {Ls('Bid review', 'Revisión')}</a></div></div>}</div>}

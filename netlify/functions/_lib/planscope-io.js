@@ -26,6 +26,8 @@ function bidsOrigin(){ try { return SP().PORTAL_ORIGIN; } catch (e) { return 'ht
 function sbUrl(){ return s(process.env.SUPABASE_URL || 'https://ieeonhpfahmwwecizdut.supabase.co').replace(/\/$/, ''); }
 function svcH(){ const k = s(process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY); return { apikey: k, Authorization: 'Bearer ' + k }; }
 
+/* an optional module (phase 2 / another branch): a non-static require, so the bundle builds without it; absent → null */
+function optReq(p){ try { return require(p); } catch (e) { return null; } }
 const _D = {
   now: () => Date.now(),
   getRow: (c, id) => SP().getRow(c, id),
@@ -64,12 +66,12 @@ const _D = {
   },
   schedUpd: mutate => SP().schedKvUpd(mutate),
   takeoff: async jobId => {   /* phase 2 (claude/autotakeoff): the module, else its gc_kv row; absent → null (never an error) */
-    try { const T = require('./autotakeoff.js'); if (T && typeof T.autotakeoffFor === 'function') return (await T.autotakeoffFor(jobId)) || null; } catch (e) {}
+    try { const T = optReq('./autotakeoff.js'); if (T && typeof T.autotakeoffFor === 'function') return (await T.autotakeoffFor(jobId)) || null; } catch (e) {}
     try { const k = 'gc_autotakeoff_' + s(jobId), v = obj(await SP().kvRead([k]))[k]; return v && typeof v === 'object' ? v : null; } catch (e) { return null; }
   },
   /* phase 2's 3D model of the job (_lib/autotakeoff.js model3dFor, else the takeoff row's model3d); absent → null */
   model3d: async (jobId, tk) => {
-    try { const T = require('./autotakeoff.js'); if (T && typeof T.model3dFor === 'function') { const m = await T.model3dFor(jobId); if (m) return m; } } catch (e) {}
+    try { const T = optReq('./autotakeoff.js'); if (T && typeof T.model3dFor === 'function') { const m = await T.model3dFor(jobId); if (m) return m; } } catch (e) {}
     return tk && tk.model3d ? tk.model3d : null;
   }
 };
@@ -218,6 +220,7 @@ async function context(jobId, opt){
   const gc = ins ? { on: false, why: 'insurance job — estimated in Xactimate', total: 0 } : P.generalConditions(job, ps.gc, set, { users: arr(pp.users), laborRates: arr(pp.laborRates) }, ad.cost, role);
   if (ins) Object.assign(ad, { skip: 'xactimate', rows: [], cost: 0, link: site() + '/#insurance' + (lead && s(lead.claimId) ? '&claim=' + encodeURIComponent(s(lead.claimId)) : '') });
   /* the money shape: a SUB bid has no overhead, no profit / fee, no general conditions (by trade or by line item); prime / unknown keeps them */
+  ad.tax = P.stateTax(job, lead);   /* MS contractor's tax by the job site's state (built in, shown as included); the license of that state */
   ad.role = role; ad.roleUnknown = !role; ad.markup = role !== 'sub' && !ins; ad.view = role === 'sub' ? (s(obj(ps.autoDraft).view) === 'lines' ? 'lines' : 'trade') : 'trade';
   return { job, ps, set, bids, trades, cov, ad, gc, tk, lead, role, ins };
 }
@@ -229,10 +232,11 @@ async function view(jobId, who){
   const dueAt = P.ourDueAt(c.job), link = reviewLink(c.job);
   const rows = c.cov.map(r => money ? r : Object.assign({}, r, { low: null, high: null, checks: r.checks.map(x => Object.assign({}, x, { amount: null })) }));
   const bidsOut = money ? c.bids.map(b => ({ key: P.keyOf(b), trade: s(b.trade), company: s(b.company || b.sub), amount: b.amount, at: s(b.at), awarded: !!b.awarded, selected: !!b.selected, read: b.read ? { inclusions: arr(b.read.inclusions).slice(0, 20), exclusions: arr(b.read.exclusions).slice(0, 20) } : null })) : [];
-  return { ok: true, money, job: { id: s(c.job.id), title: s(c.job.title), due: s(c.job.bidDueDate), dueTime: s(c.job.bidDueTime), ourDue: s(c.job.ourDue), ourDueTime: s(c.job.ourDueTime), projectType: s(c.job.projectType), grayCoRole: s(c.job.grayCoRole) || 'gc', duration: s(c.job.duration), addenda: arr(c.job.addenda).filter(a => a && a.publishedAt).map(a => ({ num: a.num, at: a.publishedAt })) },
+  const canOffer = require('./psoffer.js').canOffer(who);   /* patch PSOFFER: 💲 Offer a price to a sub — an Owner / admin or an estimator */
+  return { ok: true, money, canOffer, job: { id: s(c.job.id), title: s(c.job.title), due: s(c.job.bidDueDate), dueTime: s(c.job.bidDueTime), ourDue: s(c.job.ourDue), ourDueTime: s(c.job.ourDueTime), projectType: s(c.job.projectType), grayCoRole: s(c.job.grayCoRole) || 'gc', duration: s(c.job.duration), addenda: arr(c.job.addenda).filter(a => a && a.publishedAt).map(a => ({ num: a.num, at: a.publishedAt })) },
     ps: c.ps, settings: c.set, coverage: rows, flags: money ? F : { none: F.none, one: F.one.map(x => ({ trade: x.trade })), low: [], high: [], gap: [], addendum: [], yellow: F.yellow },
     autoDraft: money ? c.ad : null, gc: money ? c.gc : null, bids: bidsOut, takeoff: c.tk ? { at: s(c.tk.at), trades: Object.keys(obj(c.tk.trades)).map(k => ({ trade: k, approved: !!obj(c.tk.trades[k]).approved, total: money ? obj(c.tk.trades[k]).total : null })) } : null,
-    role: c.role, insurance: c.ins, crmLeadId: s(c.job.crmLeadId), model3d: money ? m3dOut(await _D.model3d(jobId, c.tk).catch(() => null)) : null, target: targetOut(c.tk, c.ps.autoDraft, money),
+    role: c.role, insurance: c.ins, tax: c.ad.tax || null, crmLeadId: s(c.job.crmLeadId), model3d: money ? m3dOut(await _D.model3d(jobId, c.tk).catch(() => null)) : null, target: targetOut(c.tk, c.ps.autoDraft, money),
     review: { dueAt: dueAt ? new Date(dueAt).toISOString() : '', reviewDay: dueAt ? P.dayOf(dueAt - 3 * 864e5) : '', link },
     preview: { subdue: P.alertContent('subdue', c.job, F, c.ad, link), ourdue2d: P.alertContent('ourdue2d', c.job, F, c.ad, link) } };
 }

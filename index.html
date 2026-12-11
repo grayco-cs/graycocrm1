@@ -322369,13 +322369,14 @@ function open(jobId, tab){
   css(); var m = host();
   if (!m) { m = D.createElement('div'); m.id = 'gc-psc'; m.setAttribute('data-gc-keep', '1'); m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.setAttribute('aria-label', 'Plans to bid'); D.body.appendChild(m);
     m.addEventListener('click', onClick); m.addEventListener('change', onChange); }
-  if (ST.jobId !== jobId) { ST.v = null; ST.cost = {}; ST.edit = false; ST.drafts = null; ST.dirty = false; }
+  if (ST.jobId !== jobId) { ST.v = null; ST.cost = {}; ST.edit = false; ST.drafts = null; ST.dirty = false; ST.off = null; ST.dlg = null; }
   ST.jobId = jobId; ST.tab = tab || ST.tab || 'review'; ST.err = '';
   draw(); return load();
 }
 function load(){
   var id = ST.jobId; ST.busy = true; draw();
-  return fn('planscope?job=' + encodeURIComponent(id)).then(function(v){ if (ST.jobId !== id) return; ST.v = v; if (!ST.dirty) ST.drafts = JSON.parse(JSON.stringify(arr(obj(v.ps).drafts))); },
+  return fn('planscope?job=' + encodeURIComponent(id)).then(function(v){ if (ST.jobId !== id) return; ST.v = v; if (!ST.dirty) ST.drafts = JSON.parse(JSON.stringify(arr(obj(v.ps).drafts)));
+      if (v.canOffer) { var tr = arr(obj(v.autoDraft).rows).map(function(r){ return r.trade; }); return fn('planscope?offers=' + encodeURIComponent(id) + '&trades=' + encodeURIComponent(tr.join('|'))).then(function(o){ ST.off = o; }, function(){ ST.off = null; }); } ST.off = null; },
     function(e){ ST.err = s(e && e.message) || 'Could not load.'; }).then(function(){ ST.busy = false; draw(); });
 }
 function post(body){ body.jobId = body.jobId || ST.jobId; return fn('planscope', body); }
@@ -322390,7 +322391,7 @@ function draw(){
   m.innerHTML = '<div class="w"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><div class="b">📐 Plans to bid' + (j.title ? ' — ' + esc(j.title) : '') + (ST.busy ? ' <span class="mut sm">· working…</span>' : '') + '</div>'
     + '<button type="button" class="x" data-psc="x" aria-label="Close">✕</button></div>'
     + '<div class="tabs" role="tablist">' + tabs.map(function(t){ return '<button type="button" role="tab" aria-selected="' + (ST.tab === t[0]) + '" class="tab' + (ST.tab === t[0] ? ' on' : '') + '" data-psc="tab" data-t="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>'
-    + body + '<div class="mut sm">Nothing here is shown to subs or customers. Sub prices come from their bids; our crews\' prices from our takeoff once approved (or what you type).</div></div>';
+    + body + offerDlg() + '<div class="mut sm">Nothing here is shown to subs or customers. Sub prices come from their bids; our crews\' prices from our takeoff once approved (or what you type).</div></div>';
 }
 function when(iso){ var d = Date.parse(iso); if (!d) return ''; return new Date(d).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' }); }
 function dayLabel(day){ if (!/^\d{4}-\d{2}-\d{2}$/.test(s(day))) return ''; return new Date(day + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }); }
@@ -322452,10 +322453,11 @@ function drawReview(v){
   var rows = arr(ad.rows).map(function(r){ return rowHtml(r, v, byLine); }).join('');
   var subtotal = arr(ad.rows).reduce(function(n, r){ return n + rowCost(r); }, 0);
   var gcOn = !sub && gc && gc.on, gcTot = gcOn ? num(gc.total) : 0;
-  var mult = ad.markup ? subMult() : 1, base = subtotal + gcTot, mk = Math.round(base * (mult - 1) * 100) / 100, total = base + mk;
+  var mult = ad.markup ? subMult() : 1, TT = totals(subtotal, gcTot, mult, taxOf(v)), mk = TT.markup, total = TT.total;
   var miss = arr(ad.rows).filter(function(r){ return rowCost(r) <= 0; }).map(function(r){ return r.trade; });
   var tot = '<table style="margin-top:8px;max-width:460px;margin-left:auto"><tr><td>Subtotal' + (sub ? ' <span class="sm mut">(by ' + (byLine ? 'line item' : 'trade') + ')</span>' : '') + '</td><td class="r b">' + money(subtotal) + '</td></tr>'
     + (gcOn ? '<tr><td>General conditions <span class="sm mut">(above)</span></td><td class="r">' + money(gcTot) + '</td></tr>' : '')
+    + (TT.tax ? '<tr data-psc-mstax="1"><td>' + esc(taxOf(v).label) + ' <span class="sm mut">(job site in ' + esc(taxOf(v).state) + ' — built into the cost like the Estimate Builder)</span></td><td class="r">' + money(TT.tax) + '</td></tr>' : '')
     + (ad.markup ? '<tr><td>Overhead &amp; profit <span class="sm mut">(margin ' + Math.round((1 - 1 / mult) * 1000) / 10 + '% — your Estimate Builder setting)</span></td><td class="r">' + money(mk) + '</td></tr>' : '<tr><td class="sm mut" colspan="2">A SUB bid: no overhead, no profit / fee, no general conditions.</td></tr>')
     + '<tr><td class="b">Bid total' + (miss.length ? ' <span class="sm mut">+ ' + esc(miss.join(', ')) + ' TBD</span>' : '') + '</td><td class="r b" style="font-size:16px">' + money(total) + '</td></tr></table>';
   var toggle = sub ? '<div style="margin-bottom:8px"><span class="mut sm">Show the sub bid </span><button type="button" class="btn' + (byLine ? '' : ' p') + '" data-psc="view" data-v="trade">By trade</button><button type="button" class="btn' + (byLine ? ' p' : '') + '" data-psc="view" data-v="lines">By line item</button></div>' : '';
@@ -322464,6 +322466,50 @@ function drawReview(v){
     + '<div style="margin-top:12px"><button type="button" class="btn" data-psc="edit">' + (ST.edit ? '✔ Done editing' : '✏️ Edit line items') + '</button><button type="button" class="btn" data-psc="compare">🔍 Compare bids side by side</button>' + view3d(v)
     + '<button type="button" class="btn p" data-psc="adopt"' + (adopted ? ' disabled title="Already adopted"' : '') + '>✅ Adopt as my estimate</button><button type="button" class="btn" data-psc="reload">↻ Refresh</button></div></div>';
 }
+/* Mississippi contractor's tax by the JOB SITE's state: the server's (claude/statelic _lib/statetax.js or the job address), else the page's
+   _gcMsTax.forJob (claude/statelic) — never the Estimate Builder's global setting */
+function taxOf(v){
+  var t = obj(v && v.tax); if (t.state || t.applies != null) return { state: s(t.state), applies: !!t.applies, pct: num(t.pct) || 3.5, label: s(t.label) || 'Mississippi Contractor\'s Tax (3.5%), included', license: s(t.license) };
+  try { if (W._gcMsTax && typeof W._gcMsTax.forJob === 'function') { var r = obj(W._gcMsTax.forJob(v.job)); return { state: s(r.state), applies: !!r.applies, pct: num(r.msPct) || 3.5, label: 'Mississippi Contractor\'s Tax (' + (num(r.msPct) || 3.5) + '%), included', license: s(r.license) }; } } catch (e) { warn(e); }
+  return { state: '', applies: false, pct: 0, label: '', license: '' };
+}
+/* the same order as the server's reviewTotals: subtotal + GC → + MS tax (built in) → × markup (prime only) */
+function totals(subtotal, gc, mult, tax){
+  var base = Math.round(((+subtotal || 0) + (+gc || 0)) * 100) / 100, tx = tax && tax.applies ? Math.round(base * tax.pct) / 100 : 0, m = +mult > 0 ? +mult : 1, wt = base + tx, mk = Math.round(wt * (m - 1) * 100) / 100;
+  return { base: base, tax: tx, markup: mk, total: Math.round((wt + mk) * 100) / 100 };
+}
+/* ── 💲 Offer a price to a sub (an Owner / admin or an estimator — the server checks too): one sub, one trade, what GrayCo will pay ── */
+function same(a, b){ a = norm(a); b = norm(b); return !!a && !!b && (a === b || a.indexOf(b) > -1 || b.indexOf(a) > -1); }
+function offersOf(trade){ return arr(obj(ST.off).offers).filter(function(o){ return same(o.trade, trade); }); }
+function offerCell(v, trade){
+  if (!v.canOffer || !ST.off) return '';
+  var L = offersOf(trade).map(function(o){
+    var gone = o.status === 'withdrawn', r = obj(o.response);
+    var st = gone ? '<span class="pill gry">withdrawn</span>' : o.status === 'accepted' ? '<span class="pill grn">✅ accepted</span>' : o.status === 'countered' ? '<span class="pill blu">↔ countered ' + money(r.amount) + '</span>' : o.status === 'declined' ? '<span class="pill red">✖ declined</span>' : '<span class="pill gold">offered</span>';
+    return '<div class="sm" data-psc-offer="' + esc(o.id) + '" style="margin-top:4px;font-weight:400' + (gone ? ';opacity:.6' : '') + '">💲 ' + esc(o.company) + ' — ' + money(o.amount) + ' ' + st
+      + '<div class="mut">by ' + esc(o.by) + ' · ' + esc(String(o.at).slice(0, 10)) + (arr(o.notified).length ? ' · notified ' + esc(String(o.notified[o.notified.length - 1].at).slice(0, 10)) : ' · not sent') + '</div>'
+      + (gone ? '' : '<div>' + (o.status !== 'accepted' ? '<button type="button" class="btn" style="padding:3px 8px;font-size:11px" data-psc="oedit" data-id="' + esc(o.id) + '">Edit</button>' : '') + '<button type="button" class="btn" style="padding:3px 8px;font-size:11px" data-psc="onotify" data-id="' + esc(o.id) + '">Notify them</button><button type="button" class="btn" style="padding:3px 8px;font-size:11px" data-psc="owd" data-id="' + esc(o.id) + '">Withdraw</button></div>')
+      + '<details><summary class="mut">log</summary>' + arr(o.log).map(function(l){ return '<div class="mut">' + esc(String(l.at).slice(0, 16).replace('T', ' ')) + ' · ' + esc(l.by) + ' · ' + esc(l.what) + (l.amount != null ? ' ' + money(l.amount) : '') + '</div>'; }).join('') + '</details></div>';
+  }).join('');
+  return '<div><button type="button" class="btn" style="padding:4px 8px;font-size:11.5px;margin-top:6px" data-psc="offer" data-tr="' + esc(trade) + '">💲 Offer a price to a sub…</button></div>' + L;
+}
+function offerDlg(){
+  var d = ST.dlg; if (!d) return '';
+  var info = obj(obj(obj(ST.off).trades)[d.trade]), cands = arr(info.candidates), dflt = obj(info.dflt), c = cands.filter(function(x){ return x.userId === d.userId; })[0] || {};
+  var body;
+  if (d.step === 'preview') body = '<div class="sm mut" style="margin-bottom:6px">This is exactly what <b>' + esc(d.company || c.company) + '</b> will see — only them, only on the <b>' + esc(d.trade) + '</b> scope. No other trade, total, cost, markup, GC, target or other bids.</div>'
+    + '<div style="border:2px solid #D4A017;background:#fffbea;border-radius:10px;padding:10px 12px"><b style="font-size:15px">💲 GrayCo offer for this scope: ' + money(d.amount) + '</b>' + (d.note ? '<div style="white-space:pre-wrap;margin-top:4px">' + esc(d.note) + '</div>' : '') + '<div class="sm mut" style="margin-top:4px">This price is for you only, for this trade on this job. · Accept · Counter · Decline</div></div>'
+    + '<div class="sm mut" style="margin-top:6px">Nothing is sent — they see it next time they open the job. Use “Notify them” afterwards to send the bid-site notice.</div>'
+    + '<div style="margin-top:10px"><button type="button" class="btn p" data-psc="oconfirm">✅ Confirm offer</button><button type="button" class="btn" data-psc="oback">← Back</button><button type="button" class="btn" data-psc="ocancel">Cancel</button></div>';
+  else body = (d.id ? '<div class="sm">Editing the offer to <b>' + esc(d.company) + '</b></div>' : '<label class="sm b" for="psc-osub">Sub</label><div><select id="psc-osub" data-psc-o="userId" style="width:100%">' + '<option value="">— pick one sub —</option>' + cands.map(function(x){ return '<option value="' + esc(x.userId) + '"' + (x.userId === d.userId ? ' selected' : '') + '>' + esc(x.company) + ' (' + esc(x.how) + ')</option>'; }).join('') + '</select>' + (cands.length ? '' : '<div class="sm mut">No sub is invited to / bidding on this trade, and no preferred sub for it.</div>') + '</div>')
+    + '<label class="sm b" for="psc-oamt" style="display:block;margin-top:8px">Amount GrayCo will pay $</label><input id="psc-oamt" type="number" min="0" step="1" data-psc-o="amount" value="' + esc(d.amount != null ? d.amount : '') + '" style="width:160px">'
+    + '<div class="sm mut">' + (dflt.amount != null && !d.id ? 'Default: ' + esc(dflt.from) + ' (' + money(dflt.amount) + ') — that trade only.' : 'No approved number for this trade — type it.') + ' No Mississippi tax is added: this is what we pay the sub.</div>'
+    + '<label class="sm b" for="psc-onote" style="display:block;margin-top:8px">Note / terms (optional)</label><textarea id="psc-onote" data-psc-o="note" style="min-height:60px">' + esc(d.note || '') + '</textarea>'
+    + (d.err ? '<div class="sm" style="color:#a5332a">' + esc(d.err) + '</div>' : '')
+    + '<div style="margin-top:10px"><button type="button" class="btn p" data-psc="opreview">Preview →</button><button type="button" class="btn" data-psc="ocancel">Cancel</button></div>';
+  return '<div style="position:fixed;inset:0;background:rgba(20,22,25,.35);display:flex;align-items:flex-start;justify-content:center;padding-top:60px;z-index:2" data-psc-dlgbg="1"><div class="card" role="dialog" aria-modal="true" aria-label="Offer a price to a sub" style="width:min(520px,94vw);box-shadow:0 10px 40px rgba(0,0,0,.25)"><h2>💲 ' + (d.id ? 'Edit offer' : 'Offer a price to a sub') + ' — ' + esc(d.trade) + '</h2>' + body + '</div></div>';
+}
+function readDlg(){ var m = host(), d = ST.dlg; if (!m || !d) return; Array.prototype.forEach.call(m.querySelectorAll('[data-psc-o]'), function(e){ var k = e.getAttribute('data-psc-o'); d[k] = k === 'amount' ? (s(e.value) === '' ? null : num(e.value)) : e.value; }); }
 function rowCost(r){ var o = ST.cost[norm(r.trade)]; return o != null && isFinite(o) ? +o : num(r.cost); }
 function rowHtml(r, v, byLine){
   var flagsFor = function(co){ var F = obj(v.flags), out = [];
@@ -322485,7 +322531,7 @@ function rowHtml(r, v, byLine){
   if (!opts.length) opts.push('<span class="pill red">❌ No bids — find a sub</span> <span class="mut sm">invited ' + (cov.invited || 0) + ' · viewed ' + (cov.viewed || 0) + '</span>');
   var cost = rowCost(r), using = r.source === 'ours' ? 'using ours' : r.source === 'sub' ? 'using sub' : 'needs pricing';
   var cell = ST.edit ? '<input type="number" min="0" step="1" style="width:110px;text-align:right" data-psc-cost="' + esc(r.trade) + '" value="' + (cost || '') + '" aria-label="Price in estimate for ' + esc(r.trade) + '">' : (cost > 0 ? money(cost) : '$0');
-  return '<tr><td class="b">' + esc(r.trade) + (r.selfPerform ? ' <span class="pill gold">🏠 we self-perform</span>' : '') + '</td><td>' + opts.join('') + '</td><td class="r b">' + cell + '<div class="sm mut">' + esc(cost > 0 ? using : 'No bid — $0, needs pricing') + '</div></td></tr>';
+  return '<tr><td class="b">' + esc(r.trade) + (r.selfPerform ? ' <span class="pill gold">🏠 we self-perform</span>' : '') + offerCell(v, r.trade) + '</td><td>' + opts.join('') + '</td><td class="r b">' + cell + '<div class="sm mut">' + esc(cost > 0 ? using : 'No bid — $0, needs pricing') + '</div></td></tr>';
 }
 function gcHtml(gc){
   if (!gc.on) return '<div class="card"><b>General conditions</b> <span class="mut sm">— ' + esc(gc.why || 'none') + '</span> <button type="button" class="btn" data-psc="gcon" data-on="1">Add general conditions (we\'re prime)</button></div>';
@@ -322598,6 +322644,14 @@ function onClick(e){
   if (a === 'publish') { grabDrafts(); var keep = ST.drafts; return act(post({ op: 'save', drafts: keep }).then(function(){ return post({ op: 'publish' }); }).then(function(r){ ST.dirty = false; return r; }), 'Published to the bid site'); }
   if (a === 'saveset') return act(post(readSettings()), 'Settings saved');
   if (a === 'adopt') return adopt();
+  if (a === 'offer') { var tr = b.getAttribute('data-tr'), df = obj(obj(obj(obj(ST.off).trades)[tr]).dflt); ST.dlg = { trade: tr, step: 'form', userId: '', amount: df.amount != null ? df.amount : null, note: '' }; return draw(); }
+  if (a === 'oedit') { var o0 = arr(obj(ST.off).offers).filter(function(o){ return o.id === b.getAttribute('data-id'); })[0]; if (!o0) return; ST.dlg = { id: o0.id, trade: o0.trade, step: 'form', userId: o0.userId, company: o0.company, amount: o0.amount, note: o0.note }; return draw(); }
+  if (a === 'ocancel') { ST.dlg = null; return draw(); }
+  if (a === 'oback') { ST.dlg.step = 'form'; return draw(); }
+  if (a === 'opreview') { readDlg(); var d0 = ST.dlg; d0.err = !d0.id && !d0.userId ? 'Pick the sub.' : !(num(d0.amount) > 0) ? 'Type the amount GrayCo will pay.' : ''; if (!d0.err) { d0.step = 'preview'; if (!d0.id) { var cc = arr(obj(obj(obj(ST.off).trades)[d0.trade]).candidates).filter(function(x){ return x.userId === d0.userId; })[0]; d0.company = cc ? cc.company : ''; } } return draw(); }
+  if (a === 'oconfirm') { var d1 = ST.dlg; ST.dlg = null; return act(post({ op: 'offer', id: d1.id || undefined, trade: d1.trade, userId: d1.userId, amount: d1.amount, note: d1.note }), d1.id ? 'Offer updated' : 'Offer saved — only ' + (d1.company || 'that sub') + ' sees it (nothing sent)'); }
+  if (a === 'owd') return act(post({ op: 'offer-withdraw', id: b.getAttribute('data-id') }), 'Offer withdrawn — gone from the sub\'s view (kept in the log)');
+  if (a === 'onotify') return act(post({ op: 'offer-notify', id: b.getAttribute('data-id') }), 'Notice sent through the bid site (the amount is not in it)');
 }
 
 /* ✅ Adopt as my estimate: a real Estimate Builder record (never over a staff estimate — always a new one), then the server notes it */
@@ -322627,10 +322681,12 @@ function adopt(){
   var r = { pid: '', p: null }; try { if (W._gcBidEst && W._gcBidEst.resolve) r = W._gcBidEst.resolve(ST.jobId) || r; } catch (e) { warn(e); }
   var p = obj(r.p), lines = estLines(v), at = nowIso(), st = {};
   try { if (typeof settings !== 'undefined' && settings) st = JSON.parse(JSON.stringify(settings)); } catch (e) {}
-  var tc = lines.reduce(function(n, l){ return n + num(l.cost) * num(l.qty); }, 0), sub = v.role === 'sub';
-  var th = lines.reduce(function(n, l){ return n + num(l.cost) * num(l.qty) * (l.mult === 1 ? 1 : subMult()); }, 0);
+  var tx = taxOf(v), txm = tx.applies ? 1 + tx.pct / 100 : 1;
+  if (tx.state) { st.jobState = tx.applies ? 'MS' : tx.state; if (tx.applies) st.msContractorTax = tx.pct; }   /* the builder adds the MS tax into every line's cost (lineBaseCost) by this — the job site's state */
+  var tc = lines.reduce(function(n, l){ return n + num(l.cost) * num(l.qty) * txm; }, 0), sub = v.role === 'sub';
+  var th = lines.reduce(function(n, l){ return n + num(l.cost) * num(l.qty) * txm * (l.mult === 1 ? 1 : subMult()); }, 0);
   var rec = { id: 'est_' + Date.now() + '_' + Math.floor(Math.random() * 1000), _isDraft: false, name: s(p.name) || s(v.job.title) || 'Estimate', gc: s(p.client), num: s(p.autoPO || p.po), estimator: me(), date: at.slice(0, 10), status: 'Draft',
-    notes: 'From the 📋 Bid review (plans to bid)' + (sub ? ' — a SUB bid: no overhead, profit or general conditions.' : ''), address: s(p.address), pid: s(p.id), leadId: s(v.crmLeadId), bidJobId: ST.jobId,
+    notes: 'From the 📋 Bid review (plans to bid)' + (sub ? ' — a SUB bid: no overhead, profit or general conditions.' : '') + (tx.applies ? ' ' + tx.label + '.' : '') + (tx.license ? ' License (' + tx.state + '): ' + tx.license + '.' : ''), jobState: tx.state || undefined, address: s(p.address), pid: s(p.id), leadId: s(v.crmLeadId), bidJobId: ST.jobId,
     scope: { text: '', inc: '', exc: '', notes: '' }, settings: st, jobMult: 'mat', ovrMult: 1.5, useOvr: false, lines: lines, totalCost: Math.round(tc * 100) / 100, totalCharge: Math.round(th * 100) / 100,
     versions: [], versionNo: 1, createdAt: at, firstSavedAt: at, savedAt: at, updatedAt: at, source: 'plan scope review', createdFrom: 'bid review (sub bids + our crews)', createdBy: me() };
   ST.busy = true; draw();

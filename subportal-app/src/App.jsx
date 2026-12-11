@@ -22,7 +22,8 @@ import { SignupFix, sfShows } from './SignupFix.jsx';   // patch DENYREASON: wha
 import { setCurLang, curLang, dloc, fmtDate, fmtDateTime, Tx, txOf, tradeName, tradeDict, projectTypeName, useTxStore, useStaticLang, statusName } from './i18n.jsx';   // patch BIDES: Spanish dates, lists and GrayCo's typed words
 import { LicBox, licErr, licUpload, LicDocFields, licProfileErr } from './TradeLic.jsx';   // patch TRADELIC: Electrical / HVAC / new-construction Plumbing need the license (number + file)
 import { teRows, teApply, teBidsFor, teSuggest, teSplitTop } from './tradeEdit.js';
-import { PlanScopeStaff, PsSubScope, psSections } from './PlanScope.jsx';   // patch PLANSCOPE: 📐 scopes from plans · coverage (staff) + the sub's sectioned scope view
+import { PlanScopeStaff, PsSubScope, psSections } from './PlanScope.jsx';
+import { PsOfferCard, offersFor, offersLoose } from './PsOffer.jsx';   // patch PSOFFER: GrayCo's 💲 offer to THIS sub for one trade (Accept / Counter / Decline)   // patch PLANSCOPE: 📐 scopes from plans · coverage (staff) + the sub's sectioned scope view
 import { psNoPlans, psMailto } from './plansSoon.js';   // patch PLANSSOON   // patch TRADEEDIT: the job page's trade scopes card (staff)
 import { TradeChips as StTradeChips, AreaPicker, areaHas, areaOut, areaFrom, tradesPickedFrom, tradesOut, FinishProfile, finishMissing, AreaFlag, TC as stTC, useTradeList } from './SubTrades.jsx';   // patch SUBTRADES: the master trade list, the service-area picker, "Finish your profile"
 import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEstimateRefs, spFilter, spSignupErr, spRowsOut, spTermsOut, spBlankRow } from './SubPrice.jsx';   // patch SUBPRICE: what a sub does + their prices
@@ -4571,6 +4572,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
           {/* patch TRADEEDIT: staff who can edit the job add / rename / remove / reorder trades and write each scope right here */}
           {isAdmin && <TradeScopesStaff t={t} job={job} bids={jobBids} user={user} setJobs={setJobs} showToast={showToast} />}
           {isAdmin && <PlanScopeStaff job={job} user={user} setJobs={setJobs} showToast={showToast} />}   {/* patch PLANSCOPE */}
+          {!isAdmin && offersLoose(job).length > 0 && <Card style={{ marginBottom: 16 }}>{offersLoose(job).map(o => <div key={o.id}><b>🔨 {tradeName(o.trade, job.id)}</b><PsOfferCard job={job} o={o} scopeText="" setJobs={setJobs} showToast={showToast} /></div>)}</Card>}   {/* patch PSOFFER: an offer for a trade with no scope card */}
           {/* Trade-specific scopes (optional) — one card per trade */}
           {!isAdmin && job.tradeScopes && job.tradeScopes.length > 0 && (
             <Card style={{ marginBottom: 16 }}>
@@ -4596,6 +4598,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                         <Tx text={ts.scope} jobId={job.id} />
                       </div>
                     )}
+                    {offersFor(job, ts.trade).map(o => <PsOfferCard key={o.id} job={job} o={o} scopeText={ts.scope} setJobs={setJobs} showToast={showToast} />)}   {/* patch PSOFFER */}
                     {/* patch PLANREQ-C: the trade's scope files (sorted here by trade when uploaded) */}
                     {(ts.files || []).length > 0 && <div data-tradefiles={ts.trade || ''} style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: ts.scope ? 10 : 0 }}>
                       {(ts.files || []).map((f, i) => (

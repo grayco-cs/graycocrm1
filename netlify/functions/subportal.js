@@ -96,6 +96,7 @@ function subJobView(j, trades, planItems){
   const v = Object.assign({}, j);
   delete v.log; delete v.tradeScopesRemoved; delete v.archivedFrom;   /* patch TRADEEDIT: removed trades' scopes are staff history */
   delete v.scopeAsks; delete v.scopeReview;   /* patch SUBSIMPLE: staff only (who was asked about what) */
+  delete v.psOffers; delete v.psOffer;   /* patch PSOFFER: an offer never rides on the job — only PSO().attach() adds THIS sub's own */
   delete v._po; delete v.poHistory; delete v.poNoMatch; delete v.poNoMatchBy; delete v.poNoMatchAt; delete v.crmProjectAuto; delete v.crmProjectAt; delete v.crmProjectBy; delete v.poAssignedAt;   /* patch BIDPO: staff only */
   delete v.nameSync; delete v.titleSetBy; delete v.titleSetVia;   /* patch BIDDUE: staff only */
   delete v.dueNotify; delete v.dueSetBy; delete v.dueSetVia; delete v.dueAutoAt;   /* patch BIDDUE: staff only (who moved the date, the 🔔 notify mark) */
@@ -148,6 +149,7 @@ const GC_PRICE_FIELDS = ['estValue', 'estimatedValue', 'estimateValue', 'estimat
 /* a dollar amount typed into a list a sub / supplier sees ("4 RTUs @ $9,000") is taken out */
 function noPrices(t){ return s(t).replace(/(@\s*)?\$\s?\d[\d,]*(\.\d+)?(\s*(ea|each|\/\s*\w+))?/gi, '').replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+$/gm, '').slice(0, 20000); }
 function SV(){ return require('./_lib/subvis.js'); }
+function PSO(){ return require('./_lib/psoffer.js'); }   /* patch PSOFFER: GrayCo's offer to one sub for one trade */
 /* patch BIDCONTACT: the job is won (the PM is the subs' contact from then on); while bidding / estimating it is not */
 function pmShown(j){ const st = low(j && j.status); return st === 'won' || st === 'awarded' || st === 'active' || st === 'in progress' || !!(j && (j.wonAt || j.awardedAt)); }
 /* patch BIDVIS: a job's plan files a sub may open — the admin's toggle is kept on the job's plan list (job.plans, by name) */
@@ -1200,8 +1202,9 @@ async function loadKey(who, key, ctx){
     if (key === 'jobs') { const tr = who.profile && Array.isArray(who.profile.trades) ? who.profile.trades : [];   /* patch SYS2 */
       const ps = await poSync(Object.keys(sc.jobs).map(function(id){ return sc.jobs[id].data; }), { noAssign: true, by: 'bidpo-sync' });   /* patch BIDPO: the CRM's PO (never a new one from a sub's load) */
       const pi = await planItemsFor(Object.keys(sc.jobs));   /* patch BIDFORM: the plan list's own 🔒 marks */
+      let psoBy = {}; try { psoBy = PSO().forSub(await PSO()._D.ofSub(sc.me), sc.me); } catch (e) { psoBy = {}; }   /* patch PSOFFER: GrayCo's 💲 offers to THIS sub (allow-listed; their own trade only) */
       return phoneGateJobs(await withSupplierMaterials((await estFill(ps.jobs, ctx)).map(function(j){   /* patch CONTACTPHONE2: no admin's phone */   /* patch BIDEST: the Senior Estimator next to the PM · patch BIDSITE3: + supplier materials */
-        const v = subJobView(j, tr, pi[j.id]);
+        const v = PSO().attach(subJobView(j, tr, pi[j.id]), psoBy[j.id]);   /* patch PSOFFER */
         try { const af = TRC().areaFit(j, who.profile, TRV()._vc()); if (af !== 'unknown') v.areaFit = af; } catch (e) {}   /* patch SUBTRADES: 📍 in / outside their service area (ranked, never hidden) */
         if (dueOver(j)) { v.pastDue = true; if (sc.late && sc.late[j.id]) v.lateBid = true; else v.biddingClosed = true; }   /* patch SUBFLOW · LATEBID: past due → a ⏰ late bid when it is on their list, else "Bidding is closed" (the server refuses it too) */
         if (ps.data && !(v.siteWalk && v.siteWalk.date)) { try { const w = BPO().crmSiteWalk(j, ps.data); if (w) v.siteWalk = { date: w.date, time: w.time, location: w.location, mandatory: w.mandatory }; } catch (e) {} }   /* the CRM's site walk when the bid site has none */
@@ -4526,6 +4529,10 @@ async function spHandler(event) {
       return J(200, { ok: true, items: arr(h && h.data && h.data.items).slice(-300) });
     }
     if (action === 'bid-note') return J(200, await require('./_lib/bidnote.js').act(who, body));
+    if (action === 'ps-offer') {   /* patch PSOFFER: the sub answers GrayCo's offer for their trade — Accept / Counter / Decline (their answer = their bid) */
+      if (who.isAdmin || who.isSupplier || !who.profile) return J(403, { error: 'Subcontractors only.' });
+      const r = await PSO().respond(who.profile, body); return J(r.code || 200, r.code ? { error: r.error } : r);
+    }
     if (action === 'translate') return J(200, await require('./_lib/bides.js').translate(body, { who: who, jobsFor: function(ids){ return bidesJobs(who, ids, ctx); },   /* patch BIDES: the bid site in Spanish — staff-typed words, once per text, cached */
       questions: function(){ return loadKey(who, 'questions', ctx); }, messages: function(){ return loadKey(who, 'messages', ctx); }, listRows: listRows, eq: eq, inList: inList, upsertRows: upsertRows }));   /* patch BIDNOTE: 💬 comment / ask the sub on a bid, the sub's reply */
     if (action === 'load') {

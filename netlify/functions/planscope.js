@@ -71,6 +71,7 @@ exports.handler = async function(event){
   try {
     if (event.httpMethod === 'GET') {
       const q = event.queryStringParameters || {};
+      if (q.offers) { const r = await require('./_lib/psoffer.js').staffView(w, s(q.offers), s(q.trades).split('|').filter(Boolean)); return J(r.code || 200, r.code ? { error: r.error } : r, C); }   /* patch PSOFFER */
       if (q.targets) return J(200, await IO.targets(s(q.targets).split(','), w), C);
       if (q.settings) return J(200, { ok: true, settings: await IO.settings(), master: P.masterList() }, C);
       if (!s(q.job)) return J(400, { error: 'Which bid job?' }, C);
@@ -81,6 +82,8 @@ exports.handler = async function(event){
     if (b.op === 'autoest') r = await autoEst(w, b);
     else if (b.op === 'settings') r = await IO.saveSettings(w, b);
     else if (!s(b.jobId)) r = { code: 400, error: 'Which bid job?' };
+    else if (/^offer(-withdraw|-notify)?$/.test(s(b.op))) { const O = require('./_lib/psoffer.js');   /* patch PSOFFER: an Owner / admin or an estimator only (checked there) */
+      r = b.op === 'offer' ? await O.save(w, b) : b.op === 'offer-withdraw' ? await O.withdraw(w, b) : await O.notify(w, b); }
     else if (!canBuild(w)) r = { code: 403, error: 'Only an Owner / admin, an Executive, the office or an estimator works the plan scopes and the bid review.' };
     else if (b.op === 'build') {
       const ps = await IO.rowOf(b.jobId);
