@@ -68,6 +68,52 @@ def main():
         """    if (a === 'skip') { markDone(it.id, { done: true, skip: true, why: 'not ours', at: nowIso(), by: myName() }); row.remove(); return; }
     if (a === 'totype') { if (W._gcPayOver && W._gcPayOver.setType(it.id, 'sub', it.rec)) row.innerHTML = '<div style="color:#15803d;font-weight:700">✓ Now a sub invoice — 🧾 Match it in ✅ Approvals</div>'; return; }   /* patch PAYOVER */""")
 
+    # ── F. (owner 12/11, bills #1530 / #1531) every job in the job pickers (completed too, marked, active first, a search); the
+    #       invoice's city in a job's name / address is a likely job (never certain); the pay check reads the sub COMPANY's COI ──
+    rep("""  cands.sort(function(a, b){ return b.score - a.score; });
+""", JM_CITY)
+    rep("""    opts += '<option value="' + esc(c.pid) + '"' + (c.pid === v.best ? ' selected' : '') + '>' + esc(jobLine(p).slice(0, 80) + ' — ' + c.why.slice(0, 70)) + '</option>'; });
+  var rest = projects().filter(function(p){ return !seen[s(p.id)] && !closed(p) && !/^(complete|completed|closed|archived)$/i.test(s(p.status)); })
+    .sort(function(a, b){ return jobName(a).localeCompare(jobName(b)); }).slice(0, 400);
+  if (rest.length) opts += '<optgroup label="Other open jobs">' + rest.map(function(p){ return '<option value="' + esc(p.id) + '">' + esc(jobLine(p).slice(0, 90)) + '</option>'; }).join('') + '</optgroup>';
+  return '<div style="display:flex;gap:6px;margin-top:6px;"><select data-jm-sel="' + esc(v.id) + '" aria-label="Job for this invoice\"""",
+        """    opts += '<option value="' + esc(c.pid) + '" data-q="' + esc(jmHay(p)) + '"' + (c.pid === v.best ? ' selected' : '') + '>' + esc(jobLine(p).slice(0, 80) + (jmDone(p) ? ' (completed)' : '') + ' — ' + c.why.slice(0, 70)) + '</option>'; });
+  /* patch PAYOVER: every job — completed ones too, marked "(completed)", after the active ones (a sub bills after the job is done) */
+  var rest = projects().filter(function(p){ return !seen[s(p.id)] && !closed(p) && !/^archived$/i.test(s(p.status)); })
+    .sort(function(a, b){ return (jmDone(a) ? 1 : 0) - (jmDone(b) ? 1 : 0) || jobName(a).localeCompare(jobName(b)); }).slice(0, 800);
+  var o1 = function(p){ return '<option value="' + esc(p.id) + '" data-q="' + esc(jmHay(p)) + '">' + esc(jobLine(p).slice(0, 90) + (jmDone(p) ? ' (completed)' : '')) + '</option>'; };
+  var ro = rest.filter(function(p){ return !jmDone(p); }), rd = rest.filter(jmDone);
+  if (ro.length) opts += '<optgroup label="Other open jobs">' + ro.map(o1).join('') + '</optgroup>';
+  if (rd.length) opts += '<optgroup label="Completed jobs">' + rd.map(o1).join('') + '</optgroup>';
+  return '<input type="search" data-jm-find="' + esc(v.id) + '" placeholder="🔎 Search every job — name, PO, address, city (completed too)" autocomplete="off" style="display:block;width:100%;box-sizing:border-box;margin-top:6px;padding:8px;border-radius:8px;border:1px solid #525252;background:#1c1c1c;color:#f3f4f6;font-size:12.5px;">'
+    + '<div style="display:flex;gap:6px;margin-top:6px;"><select data-jm-sel="' + esc(v.id) + '" data-jm-list="' + esc(v.id) + '" aria-label="Job for this invoice\"""")
+    rep("""function picker(v){
+  var seen = {}, opts""", """function jmDone(p){ return /^(complete|completed|closed|paid|warranty)$/i.test(s(p && p.status)); }   /* patch PAYOVER */
+function jmHay(p){ try { if (W._gcJobHay) return W._gcJobHay(p); } catch (e) {} return s([p.autoPO, p.po, p.name, p.address, p.city, p.client].join(' ')).toLowerCase(); }
+function picker(v){
+  var seen = {}, opts""")
+    rep(PICKM, PICKM.replace("""  }).slice(0, 30);""", """  }).sort(function(a, b){ var da = /^(complete|completed|closed|paid|warranty)$/i.test(s(a.status)), db = /^(complete|completed|closed|paid|warranty)$/i.test(s(b.status)); return (da ? 1 : 0) - (db ? 1 : 0); }).slice(0, 30);   /* patch PAYOVER: active jobs first, completed after */""")
+        .replace("""esc(jobLabel(p).slice(0, 90)) + '</button>'""", """esc(jobLabel(p).slice(0, 90)) + (/^(complete|completed|closed|paid|warranty)$/i.test(s(p.status)) ? ' (completed)' : '') + '</button>'"""))
+    rep("""    var exp = coiExp(r);
+    if (!exp) out.problems.push('No COI (insurance certificate) on file for ' + (r.name || sub) + '.');
+    else if (exp < today()) out.problems.push('COI expired on ' + exp + ' — get a current one before paying.');
+    if (!w9ok(r)) out.problems.push('No W-9 on file for ' + (r.name || sub) + '.');""",
+        """    /* patch PAYOVER (owner 12/11, Q&A bills #1530 / #1531 "No COI on file for <the contact person>"): the sub COMPANY's COI — an
+       expiry date on the record (any of its names), else the record's COI flag / the uploaded COI (an upload whose date was not read
+       sets coi: true with no date). Blocks only when it is really missing or expired; the company is named, not the contact person. */
+    var exp = coiExp(r) || s(r.glExp || r.glExpiry || r.coiExpDate || r.insuranceExpiration || r.insExpiry).slice(0, 10);
+    var coName = s(r.company || r.companyName || r.businessName || r.dba) || s(r.name) || sub;
+    var coiFlag = r.coi === true || /^(yes|y|true|on ?file|ok|current|valid|received)$/i.test(s(r.coi)) || r.insurance === true || !!(r.coiFile || r.coiFileName || r.coiUploadedAt);
+    var coiNo = r.coi === false || /^(no|none|missing|expired|false)$/i.test(s(r.coi));
+    out.coi = exp ? (exp < today() ? 'expired' : 'current') : coiFlag && !coiNo ? 'on file' : 'missing';
+    if (out.coi === 'expired') out.problems.push('COI for ' + coName + ' expired on ' + exp + ' — get a current one before paying.');
+    else if (out.coi === 'missing') out.problems.push('No COI (insurance certificate) on file for ' + coName + '.');
+    else if (out.coi === 'on file') out.warnings.push('COI on file for ' + coName + ' — no expiry date saved (add it on the sub).');
+    if (!w9ok(r)) out.problems.push('No W-9 on file for ' + coName + '.');""")
+
+    rep("""  return { rec: rec, name: rec ? s(rec.name || rec.company) || typed : typed, file: f };""",
+        """  return { rec: rec, name: rec ? s(rec.company || rec.companyName || rec.name) || typed : typed, file: f };   /* patch PAYOVER: the company, not the contact person on the record */""")
+
     # ── E. the module ──────────────────────────────────────────────────────────────────────────────────────────────────────
     rep("""<script id="gc-patch-mailfix">""", MODULE + """<script id="gc-patch-mailfix">""")
 
@@ -79,6 +125,29 @@ def main():
     print('patched: %d edits' % len(edits))
     return 0
 
+
+JM_CITY = r"""  /* patch PAYOVER 2 (owner 12/11, bill "214 Lakeview rd Somerville tn 38068": "those jobs are for ceilings somerville"): the invoice's
+     city in a job's NAME or address (completed jobs too) — a likely job for a person to pick, never certain; skipped when more than
+     3 jobs share the city (too common to mean anything) */
+  var cityC = {};
+  st.forEach(function(a){
+    var c = nk(a.city); if (c.length < 4 || cityC[c]) return; cityC[c] = 1;
+    var re = new RegExp('(^| )' + c + '( |$)');
+    var hits = J.filter(function(p){ return !st.some(function(b, i){ return addrHits[i].indexOf(p) >= 0; }) && (re.test(nk(p.name)) || re.test(nk([p.address, p.jobAddress, p.siteAddress, p.city, p.jobCity].join(' ')))); });
+    if (hits.length > 3) return;
+    hits.forEach(function(p){ var inName = re.test(nk(p.name)); addCand(cands, p, inName ? 35 : 32, 'the city ' + title(a.city) + ' is in the job ' + (inName ? 'name' : 'address') + (DONE.test(s(p.status)) ? ' (completed job)' : '')); });
+  });
+  cands.sort(function(a, b){ return b.score - a.score; });
+"""
+
+PICKM = r"""function pickMatches(q){
+  q = low(q);
+  return projects().filter(function(p){ return p && !/lost|void|archiv/i.test(s(p.status)); }).filter(function(p){
+    if (!q) return true; return low([p.autoPO, p.po, p.name, p.address, p.jobAddress, p.client, p.customer].join(' ')).indexOf(q) > -1;
+  }).slice(0, 30);
+}
+function pickList(q){ var l = pickMatches(q); return l.length ? l.map(function(p){ return '<button type="button" class="apx-jpo" data-apx-jpp="' + esc(p.id) + '">' + esc(jobLabel(p).slice(0, 90)) + '</button>'; }).join('') : '<div class="apx-jpn">No job matches.</div>'; }
+"""
 
 OPEN_JS = r"""/* the picker */
 /* patch PAYOVER (owner 12/11): the Sub is preselected only on a confident match (W._gcPayOver.subPick: the sender's / the invoice's
@@ -92,7 +161,10 @@ function open(id){
   var old0 = D.querySelector('.gc-si-ov'); if (old0) old0.remove();
   var ov = D.createElement('div'); ov.className = 'gc-si-ov'; ov.setAttribute('data-gc-keep', '1'); ov.setAttribute('data-gc-linked', '1');
   ov.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(15,23,42,.6);display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow:auto;font-family:inherit';
-  var others = projects().filter(function(p){ return !/^(lost|dead|cancel+ed|archived)$/i.test(s(p.status)); });
+  /* every job, completed ones too (marked, after the active ones) — a sub often bills after the job is done (owner 12/11 "Somerville ceilings") */
+  var jdone = function(p){ return /^(complete|completed|closed|paid|warranty)$/i.test(s(p.status)); };
+  var others = projects().filter(function(p){ return !/^(lost|dead|cancel+ed|archived|declined|rejected|void|merged)$/i.test(s(p.status)); })
+    .sort(function(a, b){ return (jdone(a) ? 1 : 0) - (jdone(b) ? 1 : 0) || s(a.name).localeCompare(s(b.name)); });
   var subs = arr(crm().subs).filter(function(z){ return z.name && s(z.id); });   /* a sub with no id cannot be picked (it matched an empty pick) */
   var subPick = PO ? PO.subPick(x, subs) : (num(si.sub && si.sub.conf) >= 80 ? s(si.sub && si.sub.id) : '');
   var un = PO ? PO.unEnt : function(v){ return s(v); };
@@ -117,7 +189,7 @@ function open(id){
       arr(si.links).map(function(l){ return '<a href="' + esc(l.url) + '" target="_blank" rel="noopener" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;text-decoration:none;color:#1d4ed8">🔗 Open the link</a>'; }).join('') + '</div>' +
     (edit ? '<label style="display:block;font-size:13px;margin-top:6px">Type<select data-si="type" style="display:block;width:100%;padding:8px;margin-top:3px"><option value="sub" selected>Sub invoice</option><option value="supplier">Supplier invoice (materials)</option></select></label>' : '') +
     (top.length ? '<div style="font-weight:700;font-size:13px;margin-top:6px">Best matches</div>' + top.map(radio).join('') : '') +
-    '<label style="display:block;font-size:13px;margin-top:6px">Or another job<select data-si="job" style="display:block;width:100%;padding:8px;margin-top:3px"><option value="">—</option>' + others.map(function(p){ return '<option value="' + esc(p.id) + '">' + esc((p.autoPO ? p.autoPO + ' · ' : '') + s(p.name) + (p.address ? ' · ' + s(p.address) : '')) + '</option>'; }).join('') + '</select></label>' +
+    '<label style="display:block;font-size:13px;margin-top:6px">Or another job<input type="search" data-jm-find="si" placeholder="🔎 Search every job — name, PO, address, city" autocomplete="off" style="display:block;width:100%;padding:8px;margin-top:3px;box-sizing:border-box"><select data-si="job" data-jm-list="si" style="display:block;width:100%;padding:8px;margin-top:3px"><option value="">—</option>' + others.map(function(p){ return '<option value="' + esc(p.id) + '" data-q="' + esc(PO ? PO.jobHay(p) : s(p.name).toLowerCase()) + '">' + esc((p.autoPO ? p.autoPO + ' · ' : '') + s(p.name) + (jdone(p) ? ' (completed)' : '') + (p.address ? ' · ' + s(p.address) : '')) + '</option>'; }).join('') + '</select></label>' +
     (r.jobAddress ? '<label data-si="addrrow" style="display:none;font-size:13px;margin-top:6px;background:#f0fdf4;border-radius:8px;padding:7px"><input type="checkbox" data-si="addr" checked> Save <b>' + esc(r.jobAddress) + '</b> as this job\'s address <span style="color:#64748b">(the job has none on file)</span></label>' : '') +
     '<label style="display:block;font-size:13px;margin-top:6px">Sub<select data-si="sub" style="display:block;width:100%;padding:8px;margin-top:3px"><option value=""' + (subPick ? '' : ' selected') + '>— pick the sub —</option>' +
       (newName ? '<option value="__new">＋ Add ' + esc(newName) + ' as a new sub</option>' : '<option value="__new">＋ Add a new sub</option>') +
@@ -452,20 +524,31 @@ function addSub(o){
 var SKIP = /^(road|street|drive|lane|avenue|highway|suite|north|south|east|west|county|memphis|tennessee|arkansas|mississippi|cordova|germantown)$/;
 var SUFX = /^(rd|road|st|street|dr|drive|ln|lane|ave|avenue|blvd|cv|cove|ct|court|cir|circle|pl|place|pkwy|hwy|highway|trl|trail|way|loop)$/;
 function noAddress(p){ return !!p && !s(p.address) && !s(p.siteAddress) && !s(p.street); }
+function jobDone(p){ return /^(complete|completed|closed|paid|warranty)$/i.test(s(p && p.status)); }
+/* the words a job is found by (the job pickers' search): PO, name, address, city, customer */
+function jobHay(p){ p = p || {}; var loc = p.location && typeof p.location === 'object' ? p.location.address : ''; return normName([p.autoPO, p.po, p.name, p.address, p.jobAddress, p.siteAddress, p.city, p.jobCity, loc, p.client, p.customer].join(' ')); }
+/* best-guess jobs: the invoice's city in a job's NAME (45), in its address / city (42), a street word (40); completed jobs too, marked;
+   active first on a tie; a tie shows every job in it (up to 3) — a suggestion only, never booked by itself */
 function guessJobs(address, have, x){
   have = arr(have); var a = s(address); if (!a) return [];
-  if (have.some(function(j){ return num(j.conf) >= 50; })) return [];
+  if (have.some(function(j){ return num(j.conf) >= 50 && !j.guess; })) return [];
   var parts = a.split(',').map(function(t){ return s(t); });
-  var city = parts.length >= 2 ? normName(parts[parts.length >= 3 ? parts.length - 2 : 1]) : '';
-  var words = (city.length >= 4 && !SKIP.test(city) ? [city] : []).concat(normName(parts[0]).split(' ').filter(function(w){ return w.length >= 4 && !/^\d/.test(w) && !SUFX.test(w) && !SKIP.test(w); }));
-  if (!words.length) return [];
+  var city = parts.length >= 2 ? normName(parts[parts.length >= 3 ? parts.length - 2 : 1]).replace(/ [a-z]{2}( \d{5})?$/, '') : '';
+  if (!city) { var m = /\b(?:rd|road|st|street|dr|drive|ln|lane|ave|avenue|hwy|highway|blvd|ct|cove|cv|pkwy|way|pl)\.?\s+([a-z][a-z ]{2,30}?)\s+(?:[a-z]{2})\.?\s*\d{5}\b/i.exec(a); if (m) city = normName(m[1]); }
+  var street = normName(parts[0]).split(' ').filter(function(w){ return w.length >= 4 && !/^\d/.test(w) && !SUFX.test(w) && !SKIP.test(w) && w !== city; });
+  if (city.length < 4 || SKIP.test(city)) city = '';
+  if (!city && !street.length) return [];
   var out = [];
   arr(crm().projects).forEach(function(p){
-    if (p.deleted || /^(lost|dead|cancel+ed|archived|complete[d]?|closed)$/i.test(s(p.status)) || have.some(function(j){ return s(j.pid) === s(p.id); })) return;
-    var hay = ' ' + normName([p.name, p.city, p.address, p.client].join(' ')) + ' ';
-    var w = words.filter(function(t){ return hay.indexOf(' ' + t + ' ') >= 0; })[0]; if (!w) return;
-    out.push({ pid: s(p.id), name: s(p.name), address: s(p.address), conf: 40, guess: true, noAddr: noAddress(p), why: 'Best guess: ' + s(p.name) + (noAddress(p) ? ' (job has no address on file)' : '') });
+    if (p.deleted || /^(lost|dead|cancel+ed|archived|declined|rejected|void|merged)$/i.test(s(p.status)) || have.some(function(j){ return s(j.pid) === s(p.id); })) return;
+    var nm = ' ' + normName(p.name) + ' ', loc = ' ' + jobHay(Object.assign({}, p, { name: '' })) + ' ', w = '', sc = 0;
+    if (city && nm.indexOf(' ' + city + ' ') >= 0) { w = city; sc = 45; } else if (city && loc.indexOf(' ' + city + ' ') >= 0) { w = city; sc = 42; }
+    else { w = street.filter(function(t){ return (nm + loc).indexOf(' ' + t + ' ') >= 0; })[0] || ''; sc = 40; }
+    if (!w) return;
+    var dn = jobDone(p), na = noAddress(p);
+    out.push({ pid: s(p.id), name: s(p.name) + (dn ? ' (completed)' : ''), address: s(p.address), conf: sc, guess: true, noAddr: na, completed: dn, why: 'Best guess: ' + s(p.name) + (dn ? ' (completed)' : '') + (na ? ' (job has no address on file)' : '') + ' — "' + w + '" on the invoice' });
   });
+  out.sort(function(a, b){ return b.conf - a.conf || (a.completed ? 1 : 0) - (b.completed ? 1 : 0); });
   return out.slice(0, 3);
 }
 /* "Save <address> as this job's address" — the normal job save, stamped as a person's edit (_fe.address); undo puts it back */
@@ -514,11 +597,32 @@ function hookLoad(){
   w.__gcPayOver = true; SI.load = w;
 }
 
+/* the job pickers' search (🧾 card "Or another job", ✅ Approvals "❓ Pick the job"): every word typed must be in the job's PO / name /
+   address / city / customer; the list keeps only those, and the first one found is picked in the list (a person still books / uses it) */
+D.addEventListener('input', function(e){
+  var inp = e.target; if (!inp || !inp.getAttribute || !inp.hasAttribute('data-jm-find')) return;
+  var id = inp.getAttribute('data-jm-find'), root = inp.parentElement, sel = null, hop = 0;
+  while (root && !sel && hop++ < 4) { sel = Array.prototype.filter.call(root.querySelectorAll('select[data-jm-list]'), function(x){ return x.getAttribute('data-jm-list') === id; })[0] || null; root = root.parentElement; }
+  if (!sel) return;
+  var words = normName(inp.value).split(' ').filter(Boolean), first = null;
+  Array.prototype.forEach.call(sel.options, function(o){
+    if (!o.value) { o.hidden = false; return; }
+    var hay = ' ' + s(o.getAttribute('data-q') || normName(o.textContent)) + ' ';
+    var ok = !words.length || words.every(function(w){ return hay.indexOf(w) >= 0; });
+    o.hidden = !ok; if (ok && !first) first = o;
+  });
+  Array.prototype.forEach.call(sel.querySelectorAll('optgroup'), function(g){ g.hidden = !Array.prototype.some.call(g.children, function(o){ return !o.hidden; }); });
+  if (words.length && first && (!sel.value || sel.selectedOptions[0] && sel.selectedOptions[0].hidden)) { sel.value = first.value; try { sel.dispatchEvent(new Event('change', { bubbles: true })); } catch (x) {} }
+  var n = Array.prototype.filter.call(sel.options, function(o){ return o.value && !o.hidden; }).length;
+  inp.setAttribute('aria-label', n + ' job' + (n === 1 ? '' : 's') + ' found');
+}, true);
+W._gcJobHay = jobHay;
+
 function tick(){ try { hookDraft(); hookLoad(); } catch (e) {} }
 tick(); RI.call(W, tick, 2000);
 W._gcPayOver = { canSet: canSet, set: set, reset: reset, effective: effective, ruleOf: ruleOf, thisFriday: thisFriday, nextFriday: nextFriday, stampNew: stampNew,
   cardHtml: cardHtml, cardState: cardState, cardClear: cardClear, invBox: invBox, subPick: subPick, addSub: addSub, setType: setType, saveJobAddress: saveJobAddress,
-  guessJobs: guessJobs, noAddress: noAddress, isOurs: isOurs, outsideMail: outsideMail, unEnt: unEnt, emailsOf: emailsOf, normName: normName, title: title,
+  guessJobs: guessJobs, noAddress: noAddress, jobHay: jobHay, jobDone: jobDone, isOurs: isOurs, outsideMail: outsideMail, unEnt: unEnt, emailsOf: emailsOf, normName: normName, title: title,
   apply: apply, state: function(){ return { CARD: CARD, OPEN: OPEN, LOCAL: LOCAL, TYPES: TYPES }; } };
 try { console.log('[GC] 📅 Pay date by hand (Admin / Office), the 🧾 card\'s sub pick, Sub ↔ Supplier type (patch PAYOVER)'); } catch (e) {}
 })();

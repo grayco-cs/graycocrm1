@@ -27,6 +27,11 @@ automatically."*
    - **No job matched by address**: jobs whose name / city has the invoice's city or street word are offered as "Best guess" (never
      booked by themselves); booking one with no address offers "Save <address> as this job's address" (Undo). When a GrayCo
      person forwarded it, the sub is the forwarded **From:** line, not the GrayCo person.
+   - **Every job in the job pickers** (🧾 card "Or another job", ✅ Approvals "❓ Pick the job", ✏ Edit sub invoice): completed jobs too,
+     marked "(completed)", after the active ones, with a search (name, PO, address, city). The invoice's city in a job's **name** or
+     address makes it a likely job (never certain, never booked by itself; a city more than 3 jobs share is ignored; a tie shows both).
+   - **Pay check COI** reads the sub **company**: an expiry date on the record, else its COI flag / uploaded COI (an upload whose date was
+     not read). It blocks only when the COI is missing or expired, and names the company, never the contact person.
 4. **Certain job and known sub → booked by itself** (the next time an office / admin computer has the CRM open):
    - ▥ Invoices: a **received sub invoice** on the job (the file attached, invoice #, lines) — the same record as 📎 Upload
      Invoice;

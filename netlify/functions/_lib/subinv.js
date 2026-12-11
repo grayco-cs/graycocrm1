@@ -619,18 +619,27 @@ function guessJobs(data, address, text){
   if (full.indexOf(',') < 0 && text) { const ln = s(text).split(/\n/).filter(function(l){ return l.indexOf(full) >= 0 && l.indexOf(',') > l.indexOf(full); })[0]; if (ln) full = ln.slice(ln.indexOf(full)); }
   const parts = full.split(',').map(function(x){ return s(x); });
   const city = parts.length >= 2 ? normName(parts[parts.length - (/\b[A-Z]{2}\b/.test(parts[parts.length - 1]) && parts.length >= 3 ? 2 : 1)]).replace(/\b[a-z]{2}\s+\d{5}.*$/, '').trim() : '';
-  const street = normName(parts[0]).split(' ').filter(function(w){ return w.length >= 4 && !/^\d/.test(w) && !SUFFIX[w] && !GUESS_SKIP.test(w); });
-  const words = (city && city.length >= 4 && !GUESS_SKIP.test(city) ? [city] : []).concat(street);
+  let cityX = city;
+  /* no commas ("214 Lakeview rd Somerville tn 38068"): the words between the street suffix and the state + ZIP */
+  if (!cityX) { const m = /\b(?:rd|road|st|street|dr|drive|ln|lane|ave|avenue|hwy|highway|blvd|ct|cove|cv|pkwy|way|pl)\.?\s+([a-z][a-z ]{2,30}?)\s+[a-z]{2}\.?\s*\d{5}\b/i.exec(full); if (m) cityX = normName(m[1]); }
+  const street = normName(parts[0]).split(' ').filter(function(w){ return w.length >= 4 && !/^\d/.test(w) && !SUFFIX[w] && !GUESS_SKIP.test(w) && w !== cityX; });
+  const words = (cityX && cityX.length >= 4 && !GUESS_SKIP.test(cityX) ? [cityX] : []).concat(street);
   if (!words.length) return [];
   const out = [];
+  /* patch PAYOVER 2: completed jobs too (marked "(completed)"; a sub bills after the job is done); the city in the job NAME scores
+     highest ("Somerville ceilings"), then in its address / city, then a street word; active first on a tie. A tie shows both. */
   arr(data && data.projects).forEach(function(p){
-    if (p.id == null || !openJob(p)) return;
-    const hay = ' ' + normName([p.name, p.city, p.jobCity, p.address, p.siteAddress, p.client].join(' ')) + ' ';
-    const w = words.filter(function(x){ return hay.indexOf(' ' + x + ' ') >= 0; })[0]; if (!w) return;
-    const noAddr = !s(p.address) && !s(p.siteAddress) && !s(p.street);
-    out.push({ pid: s(p.id), name: s(p.name), address: jobAddr(p), po: s(p.autoPO || p.po), pm: s(p.pm || p.projectManager), conf: 40, guess: true, noAddr: noAddr,
-      why: 'Best guess: ' + s(p.name) + (noAddr ? ' (job has no address on file)' : '') + ' — "' + w + '" on the invoice' });
+    if (p.id == null || closed(p) || /^(lost|dead|cancel+ed|declined|rejected|void|merged)$/i.test(s(p.status))) return;
+    const nm = ' ' + normName(p.name) + ' ', loc = ' ' + normName([p.city, p.jobCity, p.address, p.siteAddress, p.client].join(' ')) + ' ';
+    let w = '', sc = 0;
+    if (cityX && cityX.length >= 4 && !GUESS_SKIP.test(cityX)) { if (nm.indexOf(' ' + cityX + ' ') >= 0) { w = cityX; sc = 45; } else if (loc.indexOf(' ' + cityX + ' ') >= 0) { w = cityX; sc = 42; } }
+    if (!w) { w = street.filter(function(x){ return (nm + loc).indexOf(' ' + x + ' ') >= 0; })[0] || ''; sc = 40; }
+    if (!w) return;
+    const noAddr = !s(p.address) && !s(p.siteAddress) && !s(p.street), done = !openJob(p) && /^(completed?|closed|paid|warranty)$/i.test(s(p.status));
+    out.push({ pid: s(p.id), name: s(p.name) + (done ? ' (completed)' : ''), address: jobAddr(p), po: s(p.autoPO || p.po), pm: s(p.pm || p.projectManager), conf: sc, guess: true, noAddr: noAddr, completed: done,
+      why: 'Best guess: ' + s(p.name) + (done ? ' (completed)' : '') + (noAddr ? ' (job has no address on file)' : '') + ' — "' + w + '" on the invoice' });
   });
+  out.sort(function(a, b){ return b.conf - a.conf || (a.completed ? 1 : 0) - (b.completed ? 1 : 0); });
   return out.slice(0, 3);
 }
 

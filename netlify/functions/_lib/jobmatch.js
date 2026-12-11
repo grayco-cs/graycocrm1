@@ -229,6 +229,17 @@ function match(doc, jobs, opt){
     else if (on && !DONE.test(s(p.status))) addCand(cands, p, 30, s(d.subName) + ' is on this job');
     if (opt.current && s(opt.current) === s(p.id)) addCand(cands, p, 20, 'the job it is on now');
   });
+  /* patch PAYOVER 2 (owner 12/11, bill "214 Lakeview rd Somerville tn 38068": "those jobs are for ceilings somerville"): the invoice's
+     city in a job's NAME or address (completed jobs too) — a likely job for a person to pick, never certain; skipped when more than
+     3 jobs share the city (too common to mean anything) */
+  var cityC = {};
+  st.forEach(function(a){
+    var c = nk(a.city); if (c.length < 4 || cityC[c]) return; cityC[c] = 1;
+    var re = new RegExp('(^| )' + c + '( |$)');
+    var hits = J.filter(function(p){ return !st.some(function(b, i){ return addrHits[i].indexOf(p) >= 0; }) && (re.test(nk(p.name)) || re.test(nk([p.address, p.jobAddress, p.siteAddress, p.city, p.jobCity].join(' ')))); });
+    if (hits.length > 3) return;
+    hits.forEach(function(p){ var inName = re.test(nk(p.name)); addCand(cands, p, inName ? 35 : 32, 'the city ' + title(a.city) + ' is in the job ' + (inName ? 'name' : 'address') + (DONE.test(s(p.status)) ? ' (completed job)' : '')); });
+  });
   cands.sort(function(a, b){ return b.score - a.score; });
   res.cands = cands.slice(0, 6);
   function done(p, by, why, label){ res.pid = s(p.id); res.certain = true; res.by = by; res.why = why; res.label = label; return res; }
