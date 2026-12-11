@@ -754,8 +754,14 @@ function sizeOnlyReview(d){
 }
 function reviewHides(d){ return !!d && d.needsReview === true && !sizeOnlyReview(d); }
 function MPP(){ return require('./_lib/moneypaper.js'); }   /* patch DOCEDIT2: an edited copy of an estimate / invoice / change order / pay app PDF is never shown */
+/* patch DOCSUPER (owner 12/11): "certified payroll stuff can be shown to customers, other payroll shouldn't, and other money-paying-to-subs
+   documents, no sub scopes with prices etc allowed in portals" — sub money paperwork and payroll / tax papers never reach a customer's
+   portal, even when someone ticked the box (certified payroll may: docsuper-core.js moneyClass) */
+function DSC(){ return require('../../docsuper-core.js'); }
+function custNeverDoc(d){ try { return !!DSC().custNever(d); } catch (e) { return false; } }
 function docShown(d, pid, shownEst){
   if (!d || pidOf(d) !== pid) return false;
+  if (custNeverDoc(d)) return false;   /* patch DOCSUPER */
   if (MPP().blockedEdit(d)) return false;   /* patch DOCEDIT2 */
   if (reviewHides(d) || d.deleted === true) return false;   /* patch PORTALFIX: was any needsReview */
   if (secHides(d)) return false;   /* patch PORTALFIX3: never an index / README, never a paper left in 📂 Unsorted */
@@ -1082,10 +1088,10 @@ async function buildView(data, p, opts){
     const pend = rec.ref ? sreqs.find(function(q){ return q.status === 'pending' && s(q.docRef) === s(rec.ref); }) : null;
     const rk = P.signRank(rec.name ? rec : { name: d.title });
     if (pend) d.sign = { state: 'needs' };
-    else if (rk > 0 || d.status === 'Signed') {
+    else if (rk > 0 || d.status === 'Signed' || (rec.signed === true && rec.bsSigned === 'signed')) {   /* patch DOCSUPER: + a paper the ZIP import read as signed */
       const by = P.signedWho(rec.name ? rec : { name: d.title });
       d.sign = { state: 'signed', at: ymd(rec.signedAt || rec.countersignedAt || rec.uploadedAt || rec.uploaded || d.date), by: by };
-    }
+    } else if (rec.bsSign === true && rec.bsSigned !== 'signed') d.sign = { state: 'needs', later: true };   /* patch DOCSUPER: a paper the customer signs (ZIP import) — no signing request yet: their PM sends it */
     delete d.secKind;
     if (opts.recOf && rec.id) opts.recOf.set(d, { id: s(rec.id), ps: s(rec.portalSection), link: !rec.ref && !rec.name });   /* the CRM's list only */
   }
@@ -1474,6 +1480,7 @@ function insGroupOf(d){
 /* insurance job: the claim papers show by themselves (each can be turned off); internal ones never */
 function insDocShown(d, pid, shownEst){
   if (!d || pidOf(d) !== pid || reviewHides(d) || d.deleted === true) return false;   /* patch PORTALFIX */
+  if (custNeverDoc(d)) return false;   /* patch DOCSUPER */
   if (MPP().blockedEdit(d)) return false;   /* patch DOCEDIT2 */
   if (secHides(d)) return false;   /* patch PORTALFIX3 */
   if (insInternal(d)) return false;
