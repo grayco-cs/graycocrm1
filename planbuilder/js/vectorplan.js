@@ -87,7 +87,7 @@ export function findColumns(geom, k, A) {
  */
 export function findGrid(geom, texts) {
   const labels = texts.filter(t => /^([A-Z]{1,2}(\.\d)?|\d{1,2}(\.\d)?)$/.test(t.text) && !t.rot);
-  const xs = [], ys = [];
+  const xs = [], ys = [], loose = [];
   geom.circles.forEach(c => {
     if (c.r < 5 || c.r > 40 || c.fill) return;
     const lab = labels.find(t => hyp((t.cx ?? t.x) - c.cx, (t.cy ?? t.y) - c.cy) < c.r * 0.8 && t.h > c.r * 0.35);
@@ -106,13 +106,21 @@ export function findGrid(geom, texts) {
       if (L > bl) { bl = L; best = s; }
     });
     if (!best) best = dashedGridLine(geom, c);   // + AUTOTAKEOFF: a center line drawn as many short dashes (not a dash pattern)
-    if (!best) return;
+    if (!best) { if (!loose.some(g => g.label === lab.text)) loose.push({ label: lab.text, cx: c.cx, cy: c.cy }); return; }   // a bubble alone (screened grid lines)
     const vert = Math.abs(best.x2 - best.x1) < Math.abs(best.y2 - best.y1);
     if (vert) { if (!xs.some(g => g.label === lab.text)) xs.push({ label: lab.text, x: (best.x1 + best.x2) / 2 }); }
     else if (!ys.some(g => g.label === lab.text)) ys.push({ label: lab.text, y: (best.y1 + best.y2) / 2 });
   });
+  // + AUTOTAKEOFF: no bubble circles at all (drawn as a font / a block): grid labels in a row (numbers sharing a y, letters
+  // sharing an x, three or more, as big as the grid labels) are bubbles too
+  if (xs.length + ys.length + loose.length < 3) {
+    const big = labels.filter(t => (t.h || 0) >= 14);
+    const rowOf = (list, key) => { const g = new Map(); list.forEach(t => { const v = Math.round((key === 'y' ? (t.cy ?? t.y) : (t.cx ?? t.x)) / 4); const k2 = [v - 1, v, v + 1].find(q => g.has(q)) ?? v; (g.get(k2) || g.set(k2, []).get(k2)).push(t); }); return [...g.values()].filter(a => a.length >= 3); };
+    rowOf(big.filter(t => /^\d/.test(t.text)), 'y').forEach(row => row.forEach(t => { const lab = t.text.replace(/^0(?=\d)/, ''); if (!loose.some(g => g.label === lab)) loose.push({ label: lab, cx: t.cx ?? (t.x + (t.w || 0) / 2), cy: t.cy ?? t.y }); }));
+    rowOf(big.filter(t => /^[A-Z]/.test(t.text)), 'x').forEach(col => col.forEach(t => { if (!loose.some(g => g.label === t.text)) loose.push({ label: t.text, cx: t.cx ?? t.x, cy: t.cy ?? t.y }); }));
+  }
   xs.sort((a, b) => a.x - b.x); ys.sort((a, b) => a.y - b.y);
-  return { xs, ys };
+  return { xs, ys, loose: loose.filter(g => !xs.some(x => x.label === g.label) && !ys.some(y => y.label === g.label)) };
 }
 
 // + AUTOTAKEOFF: grid lines drawn as dash-dot pieces of plain line (each dash its own segment, on a real CD set): the pieces
@@ -420,6 +428,10 @@ export function alignByGrid(base, grid, k) {
   const mx = [], my = [];
   (grid.xs || []).forEach(g => { const b = (base.xs || []).find(x => x.label === g.label); if (b) mx.push(b.x - g.x * k); });
   (grid.ys || []).forEach(g => { const b = (base.ys || []).find(y => y.label === g.label); if (b) my.push(b.y - g.y * k); });
+  // + AUTOTAKEOFF: a bubble whose line was not found sits on its line's end: the base says which way the line runs
+  // (only on an axis with fewer than two lines matched: bubbles of close lines are staggered off their line)
+  const lx = mx.length < 2, ly = my.length < 2;
+  (grid.loose || []).forEach(g => { const bx = (base.xs || []).find(x => x.label === g.label), by = (base.ys || []).find(y => y.label === g.label); if (bx && !by && lx) mx.push(bx.x - g.cx * k); else if (by && !bx && ly) my.push(by.y - g.cy * k); });
   if (mx.length < 2 || my.length < 2) return null;
   const med = a => a.slice().sort((p, q) => p - q)[a.length >> 1];
   const dx = med(mx), dy = med(my), residual = Math.max(...mx.map(v => Math.abs(v - dx)), ...my.map(v => Math.abs(v - dy)));

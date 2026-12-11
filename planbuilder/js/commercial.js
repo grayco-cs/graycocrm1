@@ -197,27 +197,39 @@ function schedKey(lab) {
 function readSchedules(rows) {
   const out = [];
   rows.forEach((r, ri) => r.cells.forEach(t => {
-    const T = up(t.text); if (!/SCHEDULE\b/.test(T) || /^SEE\b|\bSEE\b.*SCHEDULE|SCHEDULE\s+\d{2}|OPENING|DOOR|WINDOW|FINISH|LINTEL|HEADER|FOOTING/.test(T) || T.length > 90) return;
+    const T = up(t.text); if (!/SCHEDULE\b/.test(T) || /^SEE\b|\bSEE\b.*SCHEDULE|SCHEDULE\s+\d{2}|OPENING|\bDOORS?\b|\bWINDOWS?\b|\bFINISH|LINTEL|HEADER|FOOTING|^PANEL\s+SCHEDULES?$/.test(T) || T.length > 90) return;
     // the header: the first row below (≤ 80) with a tag-like column and ≥ 2 other labels near the title
     for (let k = ri + 1; k < rows.length && rows[k].y - r.y <= 140; k++) {
       const hc = rows[k].cells.filter(c => c.x >= t.x - 60 && c.x <= t.x + 900);
       const cols = hc.map(c => ({ cell: c, key: schedKey(label(rows, k, c, 18, 30)) })).filter(c => c.key);
       const tagCol = cols.find(c => c.key === 'tag'); if (!tagCol || cols.length < 2) continue;
+      // + AUTOTAKEOFF: a second tag-like header (TYPE beside TAG) is the description; header words staggered a few points
+      // above / below the header row ("MANUFACTURER" over "& MODEL NO.") are columns too
+      cols.forEach(c => { if (c.key === 'tag' && c !== tagCol) c.key = 'desc'; });
+      [k - 1, k + 1].forEach(j => { if (!rows[j] || Math.abs(rows[j].y - rows[k].y) > 8) return; rows[j].cells.filter(c => c.x >= t.x - 60 && c.x <= t.x + 900).forEach(c => { const key = schedKey(label(rows, j, c, 18, 30)) || schedKey(s(c.text).replace(/^&\s*/, '')); if (key && key !== 'tag' && !cols.some(o => Math.abs(cx(o.cell) - cx(c)) < 30)) cols.push({ cell: c, key }); }); });
       const x0 = tagCol.cell.x - 30, x1 = Math.max(...hc.map(c => c.x)) + 160, entries = [];
-      let last = rows[k].y;
-      for (let j = k + 1; j < rows.length && rows[j].y - last < 70 && entries.length < 120; j++) {
+      // + AUTOTAKEOFF: rows of an MEP schedule wrap (the maker on the line above the tag, the model below): first the tag rows,
+      // then each entry takes the cells between the midpoints to its neighbours
+      const tagRows = []; let last = rows[k].y; const k0 = rows[k + 1] && rows[k + 1].y - rows[k].y <= 8 ? k + 1 : k;
+      for (let j = k0 + 1; j < rows.length && rows[j].y - last < 70 && tagRows.length < 120; j++) {
         const cells = rows[j].cells.filter(c => c.x >= x0 && c.x <= x1);
         if (cells.some(c => /SCHEDULE\b/.test(up(c.text)))) break;
-        const tg = cells.find(c => TAG_RE.test(up(c.text)) && up(c.text).length <= 8 && nearestCol(cols, c) === tagCol);
-        if (!tg) continue;
-        last = rows[j].y;
-        const e = { tag: up(tg.text) };
-        const other = cols.filter(c => c.key !== 'tag');
-        cells.forEach(c => { if (c === tg) return; const col = nearestCol(other, c); if (!col) return; const v = s(c.text); if (v === '-') return; e[col.key] = e[col.key] ? e[col.key] + ' ' + v : v; });
-        if (!e.desc && !e.model && !e.mfr) continue;
-        if (/^NOT USED$/i.test(s(e.desc))) continue;
-        entries.push(e);
+        if (cells.length) last = rows[j].y;
+        const tg = cells.find(c => TAG_RE.test(up(c.text)) && /[A-Z0-9]/.test(up(c.text)) && up(c.text).length <= 8 && nearestCol(cols, c) === tagCol);
+        if (tg) tagRows.push({ j, tg, y: rows[j].y });
       }
+      const gapY = tagRows.length > 1 ? (tagRows[tagRows.length - 1].y - tagRows[0].y) / (tagRows.length - 1) : 14;
+      const what = s(t.text).replace(/\s+/g, ' ').replace(/\s*SCHEDULE\b.*$/i, '').trim();
+      tagRows.forEach((tr, i) => {
+        const lo = i ? (tagRows[i - 1].y + tr.y) / 2 : Math.max(rows[k0].y + 2, tr.y - gapY / 2), hi = i < tagRows.length - 1 ? (tr.y + tagRows[i + 1].y) / 2 : tr.y + gapY / 2;
+        const e = { tag: up(tr.tg.text) };
+        const other = cols.filter(c => c.key !== 'tag');
+        rows.filter(r2 => r2.y > lo && r2.y <= hi).forEach(r2 => r2.cells.filter(c => c.x >= x0 && c.x <= x1).forEach(c => { if (c === tr.tg) return; const col = nearestCol(other, c); if (!col) return; const v = s(c.text); if (v === '-') return; e[col.key] = e[col.key] ? e[col.key] + ' ' + v : v; }));
+        if (!e.desc && !e.model && !e.mfr && !e.rating) return;
+        if (!e.desc && what) e.desc = what;   // an equipment schedule's rows are what its title says (cut from the title)
+        if (/^NOT USED$/i.test(s(e.desc)) || /^(TAG|MARK|TYPE|NO\.?)$/.test(e.tag)) return;
+        entries.push(e);
+      });
       if (entries.length) out.push({ title: s(t.text).replace(/\s+/g, ' '), entries });
       break;
     }

@@ -318,7 +318,7 @@ function buildLayers(sheets, levels, gridFt, baseBox, questions, answers, foot) 
     const k = s.scale.ftPerPt, d = s.disc;
     let a = null;
     if (s.mAnswer) a = { m: s.mAnswer, by: 'points' };
-    if (!a && gridFt && s.grid && s.grid.xs.length >= 2) a = alignByGrid(gridFt, s.grid, k);
+    if (!a && gridFt && s.grid && s.grid.xs.length + s.grid.ys.length + (s.grid.loose || []).length >= 3) a = alignByGrid(gridFt, s.grid, k);   // + AUTOTAKEOFF: bubbles alone count
     if (!a && baseBox && s.layer.items.some(i => i.type === 'building')) { const b = s.layer.items.find(i => i.type === 'building'); a = alignByOutline(baseBox, { x0: Math.min(...b.pts.map(p => p[0])), y0: Math.min(...b.pts.map(p => p[1])), x1: Math.max(...b.pts.map(p => p[0])), y1: Math.max(...b.pts.map(p => p[1])) }, k); }
     if (!a && baseBox && s.box) a = alignByOutline(baseBox, s.box, k);
     const L = layers[d] = layers[d] || { disc: d, items: [], sheets: [], counts: {}, notes: [] };
@@ -409,7 +409,10 @@ export function matchRooms(levels, rows) {
     st.planRooms += P.rooms.length;
     sh.texts.forEach(t => {
       const k = String(t.text || '').trim().toUpperCase(), row = byNo.get(k); if (!row) return;
-      const p = xf(sh.m, t.cx ?? (t.x + (t.w || 0) / 2), t.cy ?? t.y);
+      // a room tag has its name beside the number (a door mark numbered after the room does not): a word of the row's name within 4'
+      const kf = (sh.scale && sh.scale.ftPerPt) || 0.1, nm = String(row.name || '').toUpperCase().replace(/[^A-Z]/g, ''), tx = t.cx ?? (t.x + (t.w || 0) / 2), ty = t.cy ?? t.y;
+      if (nm && !sh.texts.some(u => u !== t && Math.hypot((u.cx ?? (u.x + (u.w || 0) / 2)) - tx, (u.cy ?? u.y) - ty) * kf < 4 && (w => w.length >= 2 && (nm.includes(w) || w.includes(nm)))(String(u.text).toUpperCase().replace(/[^A-Z]/g, '')))) return;
+      const p = xf(sh.m, tx, ty);
       const r = P.rooms.filter(r => r.points && r.points.length >= 3 && inPoly(p, r.points)).sort((a, b) => area(a.points) - area(b.points))[0];
       if (!r) { st.tagsNoRoom.push(k); return; }
       if (r.schedNo) return;

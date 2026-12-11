@@ -25,7 +25,10 @@ export function planViews(sh, geom) {
   const views = titles.map(t => ({ title: t.text, kind: kindOf(t.text, sh.disc || 'A'), level: levelFromText(t.text), cx: t.cx, cy: t.cy }))
     .filter(v => ['plan', 'rcp', 'demo', 'framing', 'foundation', 'mep', 'enlarged'].includes(v.kind) || /ATTIC|ROOF|MEZZ/i.test(v.title));
   if (views.length < 2 || !views.some(v => v.level != null)) return null;
-  const keys = new Set(views.filter(v => v.level != null).map(v => v.kind + ':' + v.level)); if (keys.size < 1 || (keys.size < 2 && views.filter(v => v.level != null).length > 1)) return null;
+  const keys = new Set(views.filter(v => v.level != null).map(v => v.kind + ':' + v.level));
+  // + AUTOTAKEOFF: one floor drawn twice on an MEP sheet (power + lighting, sanitary at two scales) is split too: each view its own scale
+  const twoMep = keys.size === 1 && views.length >= 2 && views.every(v => ['mep', 'enlarged'].includes(v.kind)) && new Set(views.map(v => v.title)).size === views.length;
+  if (keys.size < 1 || (keys.size < 2 && views.filter(v => v.level != null).length > 1 && !twoMep)) return null;
   const W = sh.W || 1e6, H = sh.H || 1e6;
   const xs = views.map(v => v.cx), ys = views.map(v => v.cy), spreadX = Math.max(...xs) - Math.min(...xs), spreadY = Math.max(...ys) - Math.min(...ys);
   const axis = spreadY > H * 0.25 && spreadX < W * 0.25 ? 'y' : spreadY <= H * 0.25 ? 'x' : null; if (!axis) return null;
@@ -47,6 +50,9 @@ function gap(geom, a, b, sh, axis) {
   });
   let best = null, run = 0, start = 0;
   const from = Math.max(0, Math.floor((Math.min(a, b) - lo) / bin));
+  // + AUTOTAKEOFF: views stacked with their titles UNDER them: the cut is the first clear band below the upper title (its scale
+  // line) — the widest band can be the one between the lower view's grid bubbles and its plan
+  if (!X) { const f0 = from + Math.ceil(24 / bin); for (let i = f0; i < n; i++) { if (!used[i]) { if (!run) start = i; run++; } else { if (run * bin >= 30) return lo + (start + run / 2) * bin; run = 0; } } run = 0; }
   for (let i = from; i <= n; i++) { if (i < n && !used[i]) { if (!run) start = i; run++; } else { if (run && (!best || run > best.run)) best = { run, start }; run = 0; } }
   return best && best.run * bin >= 18 ? lo + (best.start + best.run / 2) * bin : null;
 }
