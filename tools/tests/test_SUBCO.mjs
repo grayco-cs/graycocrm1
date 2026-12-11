@@ -130,7 +130,7 @@ let J1, J2;
 {
   W.H.cset('gc_sub_cos', { v: 1, cos: { V_ACS: { name: 'Borealis Construction Services', emails: ['jake@borealisdemo.test', 'mary@borealisdemo.test'], userIds: [] } } });
   try { require(path.join(FN, '_lib/subco.js'))._reset(); } catch (e) {}
-  const s1 = await sp('tk-u_jake', { action: 'save', key: 'bids', upsert: [{ id: 'b_jake1', jobId: J2, amount: 12345, scope: 'Lighting retrofit', notes: '' }], delete: [] });
+  const s1 = await sp('tk-u_jake', { action: 'save', key: 'bids', upsert: [{ id: 'b_jake1', jobId: J2, amount: 12345, scope: 'Lighting retrofit', exclusions: 'Fixtures by owner' /* patch BIDPDF3: no PDF → required */, notes: '' }], delete: [] });
   const ld = async tok => { const r = await sp(tok, { action: 'load', keys: ['bids', 'jobs'] }); return { code: r.code, bids: (r.b.data || {}).bids || [], jobs: (r.b.data || {}).jobs || [] }; };
   const mary = await ld('tk-u_mary'), jake = await ld('tk-u_jake'), kim = await ld('tk-u_kim');
   const mb = mary.bids.find(b => b.id === 'b_jake1') || {};

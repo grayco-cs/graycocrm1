@@ -62,6 +62,7 @@ const _D = {
 async function index(){
   let pp = {}; try { pp = await _D.people(); } catch (e) { pp = {}; }
   const list = SA().staffList(pp), ix = { byEmail: {}, byId: {}, byName: {}, byUid: {}, uid: {}, role: {}, admin: {} };   /* PORTALSTAGE: + role, admin */
+  ix.user = {}; ix.staff = {}; arr(pp.users).forEach(u => { const e = low(u && u.email); if (e && !ix.user[e]) ix.user[e] = u; }); arr(pp.staff).forEach(x => { const e = low(x && x.email); if (e) ix.staff[e] = x; });   /* patch PICKROLES */
   list.forEach(x => { const e = low(x.email); if (!e) return; ix.byEmail[e] = { email: e, name: s(x.name) || e.split('@')[0] }; ix.role[e] = s(x.role) + ' ' + arr(pp.users).filter(u => u && low(u.email) === e).map(u => [u.role, u.profile, u.title].map(s).join(' ')).join(' '); ix.admin[e] = !!x.admin; ix.byId[staffId(e)] = e; if (s(x.name)) ix.byName[low(x.name)] = e; });
   arr(pp.users).forEach(u => { const e = low(u && u.email); if (u && ix.byEmail[e]) { if (s(u.id)) { ix.byUid[s(u.id)] = e; if (!ix.uid[e]) ix.uid[e] = s(u.id); } if (s(u.name) && !ix.byName[low(u.name)]) ix.byName[low(u.name)] = e; } });
   return ix;
@@ -202,6 +203,14 @@ async function sweepCrm(projects, opts){
    leadPickup(lead, actor): "🙋 <person> picked up the lead … as its estimator" — a 🔔 notice to the admins (not the person, if an admin);
      no text. Once per lead and person. */
 const EST_ROLE = /estimat|project manager|\bpm\b|\bapm\b|assistant (pm|project)/i;
+/* patch PICKROLES (owner 12/10: "All APMs can estimate, so can PMs … a superintendent that also can estimate"): the estimator pickers'
+   rule (_lib/pickroles.js — role or second role Estimator / PM / APM, an Owner, or the person's "Can estimate"), from the CRM's people
+   record and the sign-in row; the old role-text test still counts for someone with no people record */
+function canEst(ix, e){
+  const PR = require('./pickroles.js'), u = ix.user && ix.user[e], st = ix.staff && ix.staff[e];
+  if (u || st) return PR.canEstimate(PR.person(u || null, st || null));
+  return EST_ROLE.test(s(ix.role[e]));
+}
 function leadLink(id){ return site() + '/#leads&lead=' + encodeURIComponent(/^LI-/.test(id) ? 'LEADIN-' + id.slice(3) : id); }
 async function onceFor(k, e){ let claim = false; await _D.kvCas(KEY, v => { const st = obj(v); st.told = obj(st.told); claim = false; if (st.told[k]) return undefined; st.told[k] = { e, at: new Date(_D.now()).toISOString() }; claim = true; return st; }); return claim; }
 function msgId(p, k){ return p + require('crypto').createHash('sha256').update(k).digest('hex').slice(0, 14); }
@@ -210,7 +219,7 @@ async function leadInvite(lead, email, actor, opts){
   if (!id) return Object.assign(out, { why: 'no lead' });
   const ix = opts.ix || await index(), e = who(ix, email), by = who(ix, actor.email) || low(actor.email);
   if (!e) return Object.assign(out, { why: 'not active GrayCo staff' });
-  if (!(ix.admin[e] || EST_ROLE.test(s(ix.role[e])))) return Object.assign(out, { why: 'not an estimator, PM or APM' });
+  if (!(ix.admin[e] || canEst(ix, e))) return Object.assign(out, { why: 'not an estimator, PM or APM' });   /* patch PICKROLES: + a second role, "Can estimate" */
   if (by && by === e) return Object.assign(out, { why: 'invited themselves' });
   let first = false; try { first = await onceFor('lead:' + id + '|invite|' + e, e); } catch (er) { return Object.assign(out, { why: 'the ledger could not be written' }); }
   if (!first) return Object.assign(out, { why: 'already invited' });
@@ -246,4 +255,4 @@ async function leadPickup(lead, actor, opts){
   return Object.assign(out, { to: admins });
 }
 
-module.exports = { KEY, ROLE, announce, bidJob, bidChanges, leadNotice, sweepCrm, index, who, fmtDue, textBody, noticeText, threadOf, staffId, leadInvite, leadPickup, EST_ROLE, _D };   /* PORTALSTAGE: + leadInvite, leadPickup */
+module.exports = { KEY, ROLE, announce, bidJob, bidChanges, leadNotice, sweepCrm, index, who, fmtDue, textBody, noticeText, threadOf, staffId, leadInvite, leadPickup, EST_ROLE, canEst, _D };   /* PICKROLES: + canEst */   /* PORTALSTAGE: + leadInvite, leadPickup */

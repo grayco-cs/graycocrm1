@@ -16,7 +16,7 @@
          security items flagged security (and staff access / sign-in / portal sign-ups);
          legal   items flagged legal;
        and always (GOLIVE2): the job-paid thank-you + Google review request (kind thank_you — a person always approves it) and a
-       lead's first e-mail (lead_first_contact — never a day late);
+       lead's first e-mail (lead_first_contact — never a day late); a lead-source card (lead_source / lead_source_adj, patch LEADSRC);
        and always: an item a person put ⏸ On hold, a rejected one (it is not waiting), owner money / permission kinds
        (office-kinds.js isAdminOnly: payroll, offer letters, referral credits, ad spend …), an item a PM approved as "don't
        send", the sub-contact card (someone must pick what to share), and one whose automatic send already failed once.
@@ -34,7 +34,7 @@ const NOTE = 'Auto-approved after 24 h (no answer)';
 const DEFAULTS = { on: true, start: '2027-02-01', hours: 24, exclude: { price: true, ads: true, payments: true, security: true, legal: true } };
 const OPEN_H = 8, CLOSE_H = 18, REMIND_MS = 4 * 3600e3, REMIND_OPEN_H = 7;
 const EXCL_LABEL = { price: '💲 price change', ads: 'paid ads / spends money', payments: 'payment or refund', security: 'security', legal: 'legal',
-  hold: '⏸ on hold', review: 'thank-you / review request — a person always approves it', late: 'a lead reply is never sent a day late', january: 'a January card — a person approves or dismisses it', adminOnly: 'owner money / permission decision', noSend: 'a PM asked not to send it', choice: 'someone must pick what to share', failed: 'the automatic send failed' };
+  hold: '⏸ on hold', review: 'thank-you / review request — a person always approves it', late: 'a lead reply is never sent a day late', january: 'a January card — a person approves or dismisses it', adminOnly: 'owner money / permission decision', noSend: 'a PM asked not to send it', choice: 'someone must pick what to share', estimator: 'a bid with no PDF — the estimator decides', failed: 'the automatic send failed', leadsrc: 'lead-source decision — the Owner / Admin always answers it' };
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -103,6 +103,7 @@ function excluded(x, cfg){
   if (x && x.onHold) return 'hold';
   if (/thank_?you|review_req/.test(k)) return 'review';   /* patch GOLIVE2 */
   if (k === 'lead_first_contact') return 'late';           /* patch GOLIVE2 */
+  if (/^lead_source/.test(k) || m.leadSource === true) return 'leadsrc';   /* patch LEADSRC (owner 12/10): a lead-source decision is the owner's, never automatic */
   if (m.january === true) return 'january';                /* patch GOLIVE2 JANUARY: a card made in January — a person approves or dismisses it */
   if (c.exclude.price && (RE.price.test(k) || m.priceChange === true || /^💲/.test(t))) return 'price';
   if (c.exclude.ads && (RE.ads.test(k) || fl.indexOf('ad-spend') >= 0 || m.paidAds === true || m.spends === true || m.adSpend === true)) return 'ads';
@@ -112,6 +113,7 @@ function excluded(x, cfg){
   try { if (require('./office-kinds.js').isAdminOnly(x)) return 'adminOnly'; } catch (e) {}
   if (x && x.noSendAsk) return 'noSend';
   if (k === 'sub_contact') return 'choice';
+  if (k === 'bid_review') return 'estimator';   /* patch BIDPDF2: a bid with no PDF waits for the estimator — never by itself */
   if (x && x.autoFailed) return 'failed';
   return '';
 }

@@ -49,7 +49,7 @@ const OFFICE_KINDS = [
   'w9_reply'
 ];
 const OFFICE_PREFIX = /^sign_[a-z0-9_]+$/;   /* portal-sign.js: 'sign_' + the paper's kind (a change order, a warranty paper …) to the customer */
-const ADMIN_ONLY_KINDS = [
+const ADMIN_ONLY_KINDS = ['lead_source', 'lead_source_adj',   /* patch LEADSRC: the owner's lead-source decisions */
   'offer_letter', 'refcredit', 'refgift', 'mkt_payout', 'mkt_ad', 'mkt_addraft', 'mkt_experiment', 'mkt_feature'
 ];
 const ADMIN_ONLY_RE = /payroll|pay_?run|pay_?stub|paycheck|pay_?week|pay_?change|pay_?rate|raise|wage|bank|cash|owner_?draw|^draw|delete|merge|staff|access|permission|role|override/;

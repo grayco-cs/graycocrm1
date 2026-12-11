@@ -114,7 +114,7 @@ function GL(){ return require('./_lib/golive.js'); }
 function CR(){ return require('./_lib/custreach.js'); }   /* patch CUSTREACH: how the customer hears from us — portal (active), text or e-mail */   /* patch GOLIVE2: the go-live cutoff — nothing dated before it is e-mailed / texted */
 function VP(){ return require('./_lib/visitportal.js'); }   /* patch VISITPORTAL: the first visit (the job's lead, every CompanyCam project, 🔒 staff only) */
 /* patch CUSTQUIET: an approved item that goes to a customer / sub / GC waits for 7 AM in the window; a staff-only one does not */
-const CQ_STAFF_KINDS = { announcement: 1, preq_change: 1, preq_project: 1 };   /* patch PORTALREQ: a portal request's own card is staff-only (its reply / decline note is held) */
+const CQ_STAFF_KINDS = { announcement: 1, preq_change: 1, preq_project: 1, bid_review: 1 /* patch BIDPDF2: an in-CRM decision, nothing is sent */ };   /* patch PORTALREQ: a portal request's own card is staff-only (its reply / decline note is held) */
 function cqHoldsKind(kind){ return !CQ_STAFF_KINDS[s(kind)] && s(kind) !== 'autoemail'; }   /* patch APPRSEND: a person's Send click on an ✉️ Auto e-mail goes at once */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}   /* patch AUT2: every customer e-mail gets the GrayCo shell */
 
@@ -129,6 +129,7 @@ const KV_KEYS = ['projects', 'invs', 'invoices', 'cos', 'changeOrders', 'estimat
                  'gc_portal_auto_posts',   /* patch AUTAI: approved weekly updates / voice posts */
                  'gc_doc_categories',   /* patch PORTALFIX3: the company's own document categories (customer-visible ones are portal sections) */
                  'gc_senior_pm', 'gc_team_settings',   /* patch PMG: the Senior PM, "APMs may approve" (Admin → Employees) */
+                 'gc_roles',   /* patch ROLEADMIN: created roles → their base role (_lib/roles.js) for the role gates */
                  'gc_claim_help',   /* patch CLAIMHELP: "🛡 Your insurance claim" — the published steps + Q&A (_lib/claimhelp.js) */
                  'schedule'];   /* patch SCHEDPICK: the plan steps the customer sees must be on the real schedule (no suggestions) */
 const KV_TTL = 30e3, PHOTO_TTL = 5 * 60e3, SIGN_SECS = 3600, MIN_FAIL_MS = 250;
@@ -207,7 +208,8 @@ async function kvRead(keys){
       } catch (e) {}
     }
     out[k] = (typeof val === 'string') ? (function(){ try { return JSON.parse(val); } catch (e) { return val; } })() : val;
-    if (k === 'schedule') out[k] = SCHEDVIS.visible(out[k]);   /* patch SCHEDPICK: suggestions (template drafts) and hidden duplicate bookends are not the schedule */
+    if (k === 'schedule') out[k] = SCHEDVIS.visible(out[k]);
+    if (k === 'gc_roles') { try { require('./_lib/roles.js').remember(out[k]); } catch (e) {} }   /* patch ROLEADMIN */   /* patch SCHEDPICK: suggestions (template drafts) and hidden duplicate bookends are not the schedule */
   }
   return out;
 }
@@ -858,7 +860,7 @@ function gateExempt(p, key, rec){
   const tag = low([rec.kind, rec.docType, rec.tmpl, rec.template, rec.genKind, rec.portalAuto].filter(function(v){ return typeof v === 'string'; }).join(' '));
   const isWa = /\bwork_auth\b/.test(tag) || /work[\s_-]*auth/i.test(s(rec.name) + ' ' + s(rec.cat));
   if (!isWa) return false;
-  return !!(p && (isInsJob(p) || p.isInsurance === true || s(p.claimId) || s(p.claimNumber) || s(p.claimNo)));
+  return !!(p && (isInsJob(p) || (p.isInsurance !== false && (s(p.claimId) || s(p.claimNumber) || s(p.claimNo)))));   /* patch PORTALKIND: not on a job ruled out / only word-guessed */
 }
 /* may this thing be on the job's portal page? (sync: the gate read last; buildView / notices read it first) */
 /* patch PORTALPOL (owner 11/19: "Plans/documents can skip approval in portal"): a paper STAFF put in the portal themselves — uploaded
@@ -1187,7 +1189,9 @@ async function buildView(data, p, opts){
     if (AJ.isAcct(p)) { const byId = {}; invOut.forEach(function(x){ byId[s(x.id)] = x; }); view.workOrders = AJ.custView(p, listOf(data, ['invs', 'invoices']).filter(function(i){ return !!byId[s(i && i.id)]; }), byId);   /* patch PORTALQA: a work order's state from the invoices the customer sees (a draft never makes it "Invoiced") */ view.job.account = true; }
   } catch (e) {}   /* patch VISITPORTAL: 🏠 Your first visit — the date, who came (first name + role), what we found */
   try { require('./_lib/portaled.js').attach(view, p); } catch (e) {}   /* patch PORTALED: the portal editor's summary, checklist, scopes, milestones (PORTALPOL: no carrier rewrite — the customer's own insurance company is shown) */
-  view.job.insurance = portalInsDetails(data, p);   /* patch PORTALPOL: "Your insurance" in the project details (carrier, claim number, adjuster — when stored) */
+  const insMarked = CH().insuranceType(p, data);   /* patch PORTALKIND: only a job MARKED insurance gets insurance content (_lib/claimhelp.js insuranceType) */
+  view.insJob = insMarked;   /* the page's "Insurance claims" contact line */
+  view.job.insurance = insMarked ? portalInsDetails(data, p) : null;   /* patch PORTALPOL: "Your insurance" in the project details (carrier, claim number, adjuster — when stored); PORTALKIND: never on a cash / non-insurance job */
   if (ins) {   /* patch INSP: the insurance-claim view */
     insTagDocs(view.docs, pdocs, signed);
     view.insurance = insuranceView(data, p, { stage: stage, cos: cos, invoices: invoices, docs: view.docs,
@@ -1214,7 +1218,7 @@ async function buildView(data, p, opts){
   }
   /* patch PORTALPOL (owner 11/19: "we can show the name of their insurance company; we also get claim number etc."): the customer's own
      carrier is no longer replaced; a TPA / program / adjusting company still reads "your insurance company" */
-  if (style.gc) { delete view.job.insurance; return chAttach(scrub(view, carrierWords(p).concat(claimWords(data, pid, false), portalInsWords(data, p))), data, p, null); }   /* PORTALPOL: a GC (we are the sub) is not the insured — its page stays as it was, no carrier */
+  if (style.gc) { delete view.job.insurance; return scrub(view, carrierWords(p).concat(claimWords(data, pid, false), portalInsWords(data, p))); }   /* patch PORTALKIND: no "🛡 Your insurance claim" for a GC (the GC is not the insured) */   /* PORTALPOL: a GC (we are the sub) is not the insured — its page stays as it was, no carrier */
   try {   /* patch PORTALFIX3: 1, 2, 3 … in display order (section, date posted, title) — an estimate shown as its own card first keeps no
      number in the list; the sections shown (never an empty one); the same list as the CRM's "Portal documents" (staff action portal-docs) */
     const P = PSEC(), estIds = {}, estT = {}; arr(view.estimates).forEach(function(x){ if (x.id) estIds[s(x.id)] = 1; if (x.title) estT[s(x.title)] = 1; });
@@ -1270,7 +1274,7 @@ async function claimHelpAction(body, who){
     let data = {}; try { data = await crmData(true); } catch (e) {}
     const pid = s(body.projectId), cloud = pid ? findProject(data, pid) : null;
     const j = body.job && typeof body.job === 'object' ? body.job : {};
-    const pick = {}; ['type', 'jobType', 'isInsurance', 'claimNumber', 'dateOfLoss', 'adjusterName', 'adjusterPhone', 'portalShowAdjuster', 'features', 'claimHelp', 'insCarrier', 'carrier', 'name'].forEach(function(k){ if (j[k] !== undefined) pick[k] = j[k]; });
+    const pick = {}; ['type', 'jobType', 'isInsurance', 'insuranceTaggedBy', 'claimNo', 'insuranceCompany', 'companyId', 'claimNumber', 'dateOfLoss', 'adjusterName', 'adjusterPhone', 'portalShowAdjuster', 'features', 'claimHelp', 'insCarrier', 'carrier', 'name'].forEach(function(k){ if (j[k] !== undefined) pick[k] = j[k]; });
     const p = Object.assign({ id: pid || 'preview', type: 'Insurance Claim' }, cloud || {}, pick);
     let inspNow = null;
     try { if (!s((p.claimHelp || {}).step) && (isInsJob(p) || (p.isInsurance !== false && !!insClaim(data, p.id)))) { const v0 = await buildView(data, Object.assign({}, p, { claimHelp: {} })); inspNow = v0 && v0.insurance ? v0.insurance.now : null; } } catch (e) {}
@@ -1281,6 +1285,7 @@ async function claimHelpAction(body, who){
     if (!/^[A-Za-z0-9_.:-]{1,80}$/.test(pid)) return { status: 400, out: { ok: false, error: 'Open a job first.' } };
     const st = await chStoreRead(), data = await crmData(true), p = findProject(data, pid);
     if (!p) return { status: 404, out: { ok: false, retry: true, error: 'The job is not in the cloud yet — try again in a minute.' } };
+    if (!L.eligible(p, data)) return { status: 400, out: { ok: false, error: 'This job is not marked insurance (or its claim help is off) — the customer does not see the claim steps.' } };   /* patch PORTALKIND */
     const text = L.noticeText(L.publishedOf(st), p, s(body.step) || s((p.claimHelp || {}).step), body.note != null ? body.note : (p.claimHelp || {}).note);
     if (!text) return { status: 400, out: { ok: false, error: 'Pick the claim step first.' } };
     const clean = L.scrubWords({ t: text }, chWords(data, p)).t;
@@ -1412,8 +1417,8 @@ const COMMON_CARRIERS = /\b(state\s*farm|allstate|usaa|liberty\s*mutual|nationwi
 
 function isInsJob(p){
   if (!p) return false;
-  if (p.isInsurance === true) return true;
   if (p.isInsurance === false) return false;   /* ruled out by hand — final, as in the CRM */
+  if (p.isInsurance === true) return s(p.insuranceTaggedBy) !== 'auto' || CH().insuranceType(p, null);   /* patch PORTALKIND: the CRM's automatic word-guess tag alone is not "marked insurance" */
   return /insurance\s*claim/i.test(s(p.type) + ' ' + s(p.jobType));
 }
 function insClaim(data, pid){ return arr(data && data.gc_claims).find(function(c){ return c && c.deleted !== true && s(c.projectId) === s(pid); }) || null; }
@@ -2286,6 +2291,7 @@ async function aqSend1(item, now){
   return G.withSource(src, function(){ return aqSend0(item, now); }, s(item.kind));
 }
 async function aqSend0(item, now){
+  if (item && s(item.kind) === 'bid_review') return require('./_lib/bidreview.js').onApproved(item, now);   /* patch BIDPDF2: ✅ Include a bid with no PDF — nothing is sent to anyone */
   if (item && item.meta && item.meta.january === true && item.meta.replay) return janReplay(item, now);   /* patch GOLIVE2 JANUARY */
   /* patch OWNERDEC C: the person's e-mail / texts are switched off on the customer (_lib/contactpref.js) → not sent, says why
      patch GOLIVE2: never for a portal-only item — 🔕 stops e-mail / text, never the portal (a portal post is posted; its e-mail
@@ -2476,7 +2482,7 @@ async function supplierPoQueue(body, who){
    the PM approves first): it goes on to the next approver like ✅ Approve, with the PM's "don't send" noted (noSendAsk); the last
    approver decides. Not offered where approving IS the action, not a message (put in portal, "Your crew" card, portal replies,
    marketing posts, staff announcements, referral credits). */
-const NOSEND_NO = /^(portal_publish|sub_contact|announcement|refcredit|refgift)$|^preq_/;
+const NOSEND_NO = /^(portal_publish|sub_contact|announcement|refcredit|refgift|bid_review)$|^preq_/;   /* patch BIDPDF2: + bid_review (Include / Don't include only) */
 function noSendOk(it){ const k = s(it && it.kind); return !!k && !NOSEND_NO.test(k) && !mktLib().isMktKind(k); }
 function nsWhen(iso){ try { return new Date(iso).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return s(iso); } }
 /* patch APPRCLEAR (owner 12/9, Owner 2's screen: "I already cleared these this is in nicks"): ONE decision closes an approval for
@@ -2628,6 +2634,7 @@ async function approvalAction(body, who){
     /* the CRM's automatic thank-you e-mail (job complete + paid): it waits here for the PM, then an admin.
        The recipient is the job's own customer e-mail (never one the page sends). */
     if (mktLib().isMktKind(body.kind)) return mktLib().queueForApproval(body, who, { queueApproval: queueApproval, officeTodo: officeTodo });   /* patch MKT */
+    if (require('./_lib/leadsrcq.js').handles(body.kind)) return require('./_lib/leadsrcq.js').queue(body, who, { queueApproval: queueApproval });   /* patch LEADSRC: the lead-source cards (Owner / Admin, never sent, never automatic) */
     if (s(body.kind) === 'invoice') return queueInvoiceMail(s(body.invoiceId), who);   /* patch AP2 */
     if (s(body.kind) === 'supplier_po') return supplierPoQueue(body, who);   /* patch ESTIN */
     if (s(body.kind) === 'portal_post' || s(body.kind) === 'announcement') return autaiQueue(body, who);   /* patch AUTAI */
@@ -2794,6 +2801,12 @@ async function approvalAction(body, who){
   const auditIt = async function(decision, item){ if (op !== 'approve' && op !== 'reject' && op !== 'record') return; try { await require('./_lib/apprping.js').audit({ key: 'ap2:' + id, src: 'queue', kind: s(it0.kind), title: s(it0.title) || s(it0.subject) || s(it0.kind), job: s(it0.jobName), decision: decision, by: me.by, email: me.email, role: me.role, device: me.device || '', since: s(it0.adminSince || it0.createdAt) }); } catch (e) {} };   /* AWAY */
   if (office && !officeAll && !it0.escalated && !it0.officeOk) { try { await escalateDue({ only: id }); } catch (e) {} }   /* patch APOFFICE4: not for her own kinds */
   const upd = async function(fn, check){ return kvListUpdate(AQ_KEY, function(l){ const x = l.find(function(y){ return s(y.id) === id; }); if (!x) return null; const ok = fn(x); if (ok === false) return { list: null, result: x }; x.updatedAt = new Date().toISOString(); return { list: l, check: function(l2){ const z = l2.find(function(y){ return s(y.id) === id; }); return !!(z && check(z)); }, result: x }; }); };
+  /* patch LEADSRC: a lead-source card is answered only with its own buttons (✅ GrayCo lead / 👤 own lead; an adjustment: add / none) by the
+     Owner / Admin role — never approved, recorded, edited or sent like a customer e-mail */
+  if (require('./_lib/leadsrcq.js').handles(it0.kind)) {
+    if (op === 'lsdone') return require('./_lib/leadsrcq.js').done(it0, body, who, { admin: admin, upd: upd });
+    return { status: 400, out: { ok: false, leadSource: true, error: 'Answer this one with its own buttons (✅ GrayCo lead / 👤 own lead).' } };
+  }
   if (op === 'reject') {
     const r = await upd(function(x){ if (x.status !== 'waiting' && !stale) return false; x.status = 'rejected'; x.rejectedBy = me.by; x.rejectedEmail = me.email; x.rejectedAt = now; x.reason = clip(body.reason, 500); }, function(z){ return z.status === 'rejected'; });
     if (!r.ok || !r.result || r.result.status !== 'rejected') return { status: 409, out: { ok: false, error: 'Could not record it — try again.', item: r.result } };
@@ -2801,6 +2814,7 @@ async function approvalAction(body, who){
     if (mktLib().isMktKind(it0.kind)) { try { await mktLib().onRejected(r.result, me); } catch (e) {} }   /* patch MKT */
     if (s(it0.kind) === 'portal_publish' && (it0.meta || {}).gateKey) { try { await gateSet(it0.meta.gateKey, 'rejected', me, clip(body.reason, 100)); } catch (e) {} }
     if (s(it0.kind) === 'sub_contact') { try { await subcLib().onRejected(exports._core, it0, me); } catch (e) {} }
+    if (s(it0.kind) === 'bid_review') { try { await require('./_lib/bidreview.js').onRejected(Object.assign({}, it0, { reason: clip(body.reason, 500) }), me); } catch (e) {} }   /* patch BIDPDF2: ✖ Don't include → archived as excluded (never deleted) */
     if (s(it0.kind) === 'portal_signup') { try { await require('./portal-access.js')._signup.onRejected(it0, me); } catch (e) {} }   /* patch PORTALSIGNUP: no access, nothing sent */
     if (/^preq_/.test(s(it0.kind))) { try { await require('./_lib/portalreq.js').onRejected(it0, me); } catch (e) {} }
     await auditIt('denied');   /* AWAY */   /* patch PORTALREQ: a reply not approved never shows */   /* patch SUBCONTACT: nothing is shared */   /* patch PORTALGATE: not approved → never in the portal */
@@ -4033,7 +4047,14 @@ exports.handler = async function (event) {
 function welcomeOf(data, p, row){
   const WL = require('./_lib/welcome.js');
   let c = null; try { c = WL._t.customerOf(data, 'job', p); } catch (e) { c = null; }
-  const kind = WL.custKind(c, p, null) || '';
+  let kind = WL.custKind(c, p, null) || '';
+  /* patch PORTALKIND: the insurance welcome only on a job MARKED insurance (welcome.js custKind also reads loose words — water, fire,
+     storm, hail, claim — and the CRM's automatic insurance tag); a marked insurance homeowner job always gets it */
+  try {
+    const marked = CH().insuranceType(p, data), gc = portalStyle(data, p).gc;
+    if (kind === 'insurance' && !marked) kind = gc ? 'gc' : 'homeowner';
+    else if ((kind === 'homeowner' || kind === '') && marked && !gc) kind = 'insurance';
+  } catch (e) {}
   const del = {}; arr(data.gc_deleted_projects).forEach(function(x){ del[s(x)] = 1; });
   const cid = s(p.customerId || p.custId) || s(c && c.cust && c.cust.id), em = low(p.clientEmail || p.customerEmail);
   const jobs = arr(data.projects).filter(function(x){

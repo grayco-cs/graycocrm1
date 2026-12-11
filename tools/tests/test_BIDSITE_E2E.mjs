@@ -46,6 +46,9 @@ Object.assign(process.env, { RESEND_API_KEY: 'test-mail-key', CUST_QUIET_OFF: '1
 delete process.env.PORTAL_MAIL_OFF;
 ['OWNER_EMAILS', 'SUBPORTAL_NOTIFY', 'VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'STAFF_EMAILS'].forEach(k => delete process.env[k]);
 const F = W.fns(BUILD);
+/* patch INVITEMODE: the invite's answer comes back late here on purpose (a slow phone; a busy machine made it land at random) — after Log Out the
+   page asks again (?invite= is still in the address); it must never switch the Log In / Forgot password form back to Request Access */
+{ const h0 = F.sp.handler; F.sp.handler = async ev => { let a = ''; try { a = JSON.parse(ev.body || '{}').action; } catch (e) {} if (a === 'invite-info') await sleep(300); return h0(ev); }; }
 const mailTo = e => MAIL.filter(m => JSON.stringify(m.to || '').toLowerCase().includes(e));
 const UA_IP = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 const call = async (tok, body, ip) => { const r = await F.sp.handler({ httpMethod: 'POST', headers: { origin: 'https://bids.test', authorization: tok ? 'Bearer ' + tok : '', 'user-agent': UA_IP, 'x-nf-client-connection-ip': ip || ('10.8.' + Math.floor(Math.random() * 200) + '.1') }, body: JSON.stringify(body) }); let b = {}; try { b = JSON.parse(r.body); } catch (e) {} return { code: r.statusCode, b }; };

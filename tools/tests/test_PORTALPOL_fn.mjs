@@ -25,6 +25,9 @@ console.log('1. insurance info in the portal');
 {
   let r = await W.handlerCall('portal', { action: 'view' }, TOK);
   let v = r.data;
+  ok(r.status === 200 && v.job && !v.job.insurance, 'patch PORTALKIND: a job ruled out by hand (isInsurance false) never shows "Your insurance", even with a carrier left on it', v.job && v.job.insurance);
+  { const jb = W.get('projects'), j0 = jb.find(x => x.id === S.pid); delete j0.isInsurance; W.put('projects', jb); W.resetCaches(); }
+  r = await W.handlerCall('portal', { action: 'view' }, TOK); v = r.data;
   ok(r.status === 200 && v.job && v.job.insurance && v.job.insurance.carrier === S.carrier, 'a job with a carrier (not a claim job): job.insurance names the customer\'s insurance company', v.job && v.job.insurance);
   const jobs = W.get('projects'), j = jobs.find(x => x.id === S.pid);
   Object.assign(j, { isInsurance: true, claimNumber: 'CLM-55-0192', adjusterName: 'Pat Adjuster', adjusterPhone: '901-555-0177', portalSummary: { text: S.carrier + ' approved the roof.' } });

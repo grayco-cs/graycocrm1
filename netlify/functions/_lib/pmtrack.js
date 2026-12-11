@@ -255,6 +255,9 @@ function creditRule(job, ctx){
   var j = job || {};
   var o = j.leadSourceOverride;
   if (o && /^(company|self)$/.test(s(o.source))) return { source: o.source, pm: o.source === 'self' ? s(o.pm || j.leadOwner || j.pm) : '', decided: true, why: 'Set by ' + (s(o.by) || 'an admin'), rule: 'admin' };
+  /* patch LEADSRC-CHECK (owner 12/10): the Owner / Admin's answer on the lead-source check stands */
+  var lsc = j.leadSrcCheck;
+  if (lsc && lsc.state === 'confirmed' && lsc.decided && /^(company|self)$/.test(s(lsc.decided.source))) return { source: lsc.decided.source, pm: lsc.decided.source === 'self' ? s(lsc.decided.owner) : '', decided: true, why: (lsc.decided.source === 'self' ? 'Own lead' : 'GrayCo lead') + ' — lead-source check, ' + (s(lsc.decided.by) || 'an admin'), rule: 'lead-source check' };
   var c = j.ownLeadClaim;
   if (c && c.state === 'confirmed') return { source: 'self', pm: s(c.pm), decided: true, why: 'Own lead — confirmed by ' + (s(c.decidedBy) || 'an admin') + (c.decidedAt ? ' ' + ymd(ms(c.decidedAt)) : ''), rule: 'confirmed' };
   if (c && c.state === 'rejected') return { source: 'company', pm: '', decided: true, why: 'GrayCo lead — "not theirs" (' + (s(c.decidedBy) || 'an admin') + (c.decidedAt ? ' ' + ymd(ms(c.decidedAt)) : '') + ')', rule: 'rejected' };
@@ -326,7 +329,7 @@ function historyText(e){ return (LABEL[e.field] || e.field) + ': ' + (e.from || 
 
 /* ── a person-typed value (the _fe map) or an admin's decision: never changed by a rule ── */
 function personSet(j, f){ return !!(j && j._fe && j._fe[f] && typeof j._fe[f] === 'object' && 'v' in j._fe[f]); }
-function decided(j){ return !!(j && (j.leadSourceOverride || (j.ownLeadClaim && /^(confirmed|rejected)$/.test(s(j.ownLeadClaim.state))) || (j.pmTrackReview && j.pmTrackReview.decision))); }
+function decided(j){ return !!(j && (j.leadSourceOverride || (j.leadSrcCheck && j.leadSrcCheck.state === 'confirmed') /* patch LEADSRC-CHECK */ || (j.ownLeadClaim && /^(confirmed|rejected)$/.test(s(j.ownLeadClaim.state))) || (j.pmTrackReview && j.pmTrackReview.decision))); }
 
 /* ── past jobs for an admin: the PM / lead credit came only from GrayCo Photos (read-only) ── */
 var CLOSED = /^(lost|dead|cancell?ed|declined|archived)$/i;
@@ -347,14 +350,14 @@ function reviewItems(projects){
 /* past jobs whose stored credit disagrees with the rule (read-only; never the GrayCo-Photos ones above, never decided ones) */
 function disagreeItems(projects, ctx){
   return arr(projects).map(function(j){
-    if (!j || !j.id || j.deleted === true || decided(j) || ccOnly(j) || personSet(j, 'leadSource')) return null;
+    if (!j || !j.id || j.deleted === true || decided(j) || j.leadSrcCheck /* patch LEADSRC-CHECK */ || ccOnly(j) || personSet(j, 'leadSource')) return null;
     var st = storedOf(j); if (st !== 'self') return null;
     var c = creditRule(j, ctx); if (c.source === 'self') return null;
     return { id: s(j.id), pm: s(j.pm), po: s(j.autoPO || j.po), name: s(j.name), why: c.why, rule: c.rule };
   }).filter(Boolean);
 }
 /* own leads waiting for Confirm / Not theirs */
-function pendingItems(projects){ return arr(projects).filter(function(j){ return j && !j.deleted && j.ownLeadClaim && j.ownLeadClaim.state === 'pending'; }).map(function(j){ return { id: s(j.id), pm: s(j.ownLeadClaim.pm || j.pm), po: s(j.autoPO || j.po), name: s(j.name), why: s(j.ownLeadClaim.why) }; }); }
+function pendingItems(projects){ return arr(projects).filter(function(j){ return j && !j.deleted && !j.leadSrcCheck /* patch LEADSRC-CHECK: its own card */ && j.ownLeadClaim && j.ownLeadClaim.state === 'pending'; }).map(function(j){ return { id: s(j.id), pm: s(j.ownLeadClaim.pm || j.pm), po: s(j.autoPO || j.po), name: s(j.name), why: s(j.ownLeadClaim.why) }; }); }
 
 /* who may set the PM: Admin / Owner / Office; a PM only on a job he made himself as his own lead, and only to himself */
 function canSetPm(me, job, to){
