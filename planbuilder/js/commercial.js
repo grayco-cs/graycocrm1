@@ -502,6 +502,22 @@ export function autoBuild(g) {
 // mergeGaps / promote / gapsMarkdown live in autotakeoff-core.js (the server and the page share them).
 
 // ---------------------------------------------------------------- merge into autotakeoff.tradesFromSet's trades
+// the plan rooms matched to schedule rows (planreader.matchRooms) → each room's N / S / E / W side lengths (feet; plan y down =
+// north up, as drawn) and its height (the RCP's ceiling, else the level's wall height)
+export function sideLengths(set) {
+  const rows = new Map(); (commercialOf(set).rooms || []).forEach(r => { const k = String(r.no || '').toUpperCase(); if (k && !rows.has(k)) rows.set(k, r); });
+  const out = [];
+  (set.levels || []).forEach(L => ((L.plan && L.plan.rooms) || []).forEach(r => {
+    const row = r.schedNo && rows.get(r.schedNo); if (!row || !r.points || r.points.length < 3) return;
+    const P = r.points, A = P.reduce((a, p, i) => { const q = P[(i + 1) % P.length]; return a + p.x * q.y - q.x * p.y; }, 0), sg = A > 0 ? 1 : -1;
+    const len = { wallN: 0, wallS: 0, wallE: 0, wallW: 0 };
+    P.forEach((p, i) => { const q = P[(i + 1) % P.length], dx = q.x - p.x, dy = q.y - p.y, l = Math.hypot(dx, dy); if (l < 0.1) return;
+      const nx = sg * dy / l, ny = -sg * dx / l;   // outward normal (y down)
+      if (Math.abs(ny) >= Math.abs(nx)) len[ny < 0 ? 'wallN' : 'wallS'] += l; else len[nx > 0 ? 'wallE' : 'wallW'] += l; });
+    out.push({ row, len, H: (r.ceiling && r.ceiling.height) || L.height || null, level: L.n });
+  }));
+  return out;
+}
 /** a resolver: text with finish codes → their types (for the paint filter etc.) */
 export function finishResolver(set, extra = []) {
   const key = commercialOf(set).finishKey;
@@ -539,7 +555,18 @@ export function applyCommercial(T, set, extra = []) {
   // wall finishes that are not paint
   const walls = new Map();
   C.rooms.forEach(r => ['wallN', 'wallS', 'wallE', 'wallW', 'wall'].forEach(f => codesIn(r[f]).forEach(code => { const fo = finishOf(code, key, extra); if (fo.type && fo.type.id === 'fin-paint') return; const w = walls.get(code) || { fo, rooms: new Set(), sheet: r.sheet }; w.rooms.add(r.no + ' ' + r.name); walls.set(code, w); })));
-  walls.forEach((w, code) => B(w.fo.type ? w.fo.type.trade : 'paint').items.push({ trade: w.fo.type ? w.fo.type.trade : 'paint', item: `Wall finish — ${w.fo.label}`, qty: null, unit: w.fo.type && w.fo.type.unit || 'SF', ref: w.sheet, method: `room finish schedule names it on ${w.rooms.size} room${w.rooms.size > 1 ? 's' : ''} — which walls / how high is on the plans + interior elevations (left blank)`, confidence: null, type: w.fo.type ? w.fo.type.id : '', look: w.fo.type ? w.fo.type.look : '', finishCodes: [code], finishLabel: w.fo.label, rooms: [...w.rooms].slice(0, 60), commercial: true, brand: w.fo.key ? [w.fo.key.mfr, w.fo.key.product].filter(Boolean).join(' — ') : '' }));
+  // + AUTOTAKEOFF: SF where the plan room is matched to its schedule row: each side (N/S/E/W) naming only this code →
+  // that side's length on the room outline × the ceiling height (🟡); a side naming two codes (wainscot + paint) stays blank
+  const sides = sideLengths(set);
+  walls.forEach(w => { w.sf = 0; w.got = []; w.miss = []; });
+  sides.forEach(({ row, len, H }) => ['wallN', 'wallS', 'wallE', 'wallW'].forEach(f => {
+    const codes = codesIn(row[f] || ''); codes.forEach(code => { const w = walls.get(code); if (!w) return;
+      if (codes.length === 1 && H) { w.sf += len[f] * H; w.got.push(row.no); } else w.miss.push(row.no); });
+  }));
+  walls.forEach((w, code) => { const it = { trade: w.fo.type ? w.fo.type.trade : 'paint', item: `Wall finish — ${w.fo.label}`, qty: null, unit: w.fo.type && w.fo.type.unit || 'SF', ref: w.sheet, method: `room finish schedule names it on ${w.rooms.size} room${w.rooms.size > 1 ? 's' : ''} — which walls / how high is on the plans + interior elevations (left blank)`, confidence: null, type: w.fo.type ? w.fo.type.id : '', look: w.fo.type ? w.fo.type.look : '', finishCodes: [code], finishLabel: w.fo.label, rooms: [...w.rooms].slice(0, 60), commercial: true, brand: w.fo.key ? [w.fo.key.mfr, w.fo.key.product].filter(Boolean).join(' — ') : '' };
+    if (w.sf > 0 && !w.miss.length) Object.assign(it, { qty: Math.round(w.sf), confidence: 'yellow', method: `room outline side lengths × ceiling height on ${new Set(w.got).size} rooms matched to the schedule by number` });
+    else if (w.sf > 0) it.alt = [{ method: `measured on ${new Set(w.got).size} rooms (the sides naming only ${code}); ${new Set(w.miss).size} rooms name it with another finish on the same wall (wainscot) — split on the interior elevations`, qty: Math.round(w.sf) }];
+    B(it.trade).items.push(it); });
   // casework tops from the millwork columns
   const tops = new Map();
   C.rooms.forEach(r => ['top', 'casework'].forEach(f => codesIn(r[f]).forEach(code => { const fo = finishOf(code, key, extra); const t = tops.get(code) || { fo, rooms: new Set(), sheet: r.sheet, f }; t.rooms.add(r.no + ' ' + r.name); tops.set(code, t); })));

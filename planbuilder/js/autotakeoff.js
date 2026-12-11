@@ -242,7 +242,11 @@ export function tradesFromSet(set, opts = {}) {
   const roomRow = new Map(); const usedRows = new Set();
   allRooms.forEach(r => { const row = fin.find(x => !usedRows.has(x) && match(r, x)); if (row) { usedRows.add(row); roomRow.set(r, row); } });
   if (levels.length && fin.length) {
-    const notOnSched = allRooms.filter(r => !roomRow.has(r)), notOnPlan = fin.filter(x => !usedRows.has(x));
+    const frag = allRooms.filter(r => !roomRow.has(r) && (!r.named || /^(room|\d.*hr|ac)$/i.test(r.name))).length;   // + AUTOTAKEOFF: unnamed pieces are counted, not listed
+    const notOnSched = allRooms.filter(r => !roomRow.has(r) && r.named && !/^(room|\d.*hr|ac)$/i.test(r.name)), tagged = new Set(((set.roomMatch || {}).tagsNoRoom) || []);
+    const notOnPlan = fin.filter(x => !usedRows.has(x) && !tagged.has(s(x.no).toUpperCase())), openTag = fin.filter(x => !usedRows.has(x) && tagged.has(s(x.no).toUpperCase()));
+    if (frag) fl('flooring', flag('rooms', `${frag} space${frag > 1 ? 's' : ''} on the plans read with no room tag (pieces between walls the reader closed) — not measured for finishes.`));
+    if (openTag.length) fl('flooring', flag('rooms', `${openTag.length} room${openTag.length > 1 ? 's are' : ' is'} tagged on the plan but the outline did not close (doors / openings not read): ${openTag.slice(0, 40).map(x => x.no + ' ' + x.name).join(', ')} — finishes for these are left blank.`, { rows: openTag.map(x => x.no) }));
     if (notOnSched.length) fl('flooring', flag('rooms', `${notOnSched.length} room${notOnSched.length > 1 ? 's' : ''} on the plan ${notOnSched.length > 1 ? 'are' : 'is'} not on the room finish schedule: ${notOnSched.map(r => r.name || 'unnamed').join(', ')} — finishes left blank.`, { rooms: notOnSched.map(r => r.name) }));
     if (notOnPlan.length) fl('flooring', flag('rooms', `${notOnPlan.length} finish schedule row${notOnPlan.length > 1 ? 's are' : ' is'} not a room on the plans read: ${notOnPlan.map(x => x.name || x.no).join(', ')}.`, { rows: notOnPlan.map(x => x.name || x.no) }));
   } else if (levels.length && allRooms.length) fl('flooring', flag('noSchedule', 'No room finish schedule was read — floor, base, wall and ceiling finishes are left blank.'));
@@ -269,7 +273,7 @@ export function tradesFromSet(set, opts = {}) {
     by.forEach((g, txt) => {
       if (g.bad.length) {
         add(item(trade, `${what} — ${txt}`, null, unit, g.sheet, 'cross-check failed', null, { alt: g.bad, finish: txt }));
-        fl(trade, flag('mismatch', `${what} ${txt}: ${g.bad.map(b => b.room + ' (' + b.alt.map(a => a.method + ' ' + a.qty).join(' vs. ') + ')').join('; ')} — left blank.`));
+        fl(trade, flag('mismatch', `${what} ${txt}: ${g.bad.map(b => b.room + ' (' + b.alt.map(a => a.method + (a.qty == null ? '' : ' ' + a.qty)).join(' vs. ') + ')').join('; ')} — left blank.`));
       } else add(item(trade, `${what} — ${txt}`, g.qty, unit, g.sheet + ' / ' + [...new Set(allRooms.filter(r => g.rooms.includes(r.name)).map(roomRef))].join(', '), method, g.conf, { finish: txt, rooms: g.rooms }));
     });
     if (blank.length && fin.length) add(item(trade, `${what} — rooms with no ${field} finish on the schedule`, null, unit, levelRef, 'not on the schedule', null, { rooms: blank.map(r => r.name) }));

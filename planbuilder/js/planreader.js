@@ -162,6 +162,8 @@ export function buildSet(sheets, answers = {}, opts = {}) {
     // is not drawn floating: it is parked as "not placed" with the sheet it came from
     out.footprint = footprintOf(levels.map(L => L.plan));
     if (out.footprint) levels.forEach(L => { L.notPlaced = parkOutside(L.plan, out.footprint, L.sheet.number); L.notPlaced.push(...dropHatch(L.plan, L.sheet.number)); });
+    // + AUTOTAKEOFF: plan room tags → the room finish schedule, by number first (the tag text inside the room), then by name
+    out.roomMatch = matchRooms(levels, out.spec.rooms || []);
     // heights: sections / elevations, then notes; never a silent default
     const marks = live.filter(s => s.disc === 'A' && (['section', 'elevation'].includes(s.kind) || (s.kind === 'other' && s.marks.filter(m => m.elev >= 10).length >= 2)) /* + AUTOTAKEOFF: an elevations sheet whose title block was misread */).flatMap(s => s.marks.map(m => ({ ...m, sheet: s.number })));
     const hs = levelHeights(marks);
@@ -394,6 +396,34 @@ export function parkOutside(P, b, sheet) {
   const columns = (P.columns || []).filter(c => { const ok = inBox(b, c); if (!ok) out.push({ type: 'column', sheet, why: 'outside the building outline' }); return ok; });
   Object.assign(P, { walls, openings, rooms, columns });
   return out;
+}
+
+/** levels (plans in building feet, sheet.m set) + schedule rows {no, name} → rooms get no / name from the schedule. → stats */
+export function matchRooms(levels, rows) {
+  const byNo = new Map(); rows.forEach(r => { const k = String(r.no || '').trim().toUpperCase(); if (k && !byNo.has(k)) byNo.set(k, r); });
+  const st = { schedule: rows.length, byNumber: 0, byName: 0, planRooms: 0, tagsNoRoom: [] };
+  if (!byNo.size) return st;
+  const area = pts => Math.abs(pts.reduce((a, p, i) => { const q = pts[(i + 1) % pts.length]; return a + p.x * q.y - q.x * p.y; }, 0) / 2);
+  levels.forEach(L => {
+    const sh = L.sheet, P = L.plan; if (!sh.m || !sh.texts) return;
+    st.planRooms += P.rooms.length;
+    sh.texts.forEach(t => {
+      const k = String(t.text || '').trim().toUpperCase(), row = byNo.get(k); if (!row) return;
+      const p = xf(sh.m, t.cx ?? (t.x + (t.w || 0) / 2), t.cy ?? t.y);
+      const r = P.rooms.filter(r => r.points && r.points.length >= 3 && inPoly(p, r.points)).sort((a, b) => area(a.points) - area(b.points))[0];
+      if (!r) { st.tagsNoRoom.push(k); return; }
+      if (r.schedNo) return;
+      Object.assign(r, { no: k, schedNo: k, name: titleCase(row.name || r.name), named: true, nameSrc: 'schedule' }); st.byNumber++;
+    });
+    // then by name: a plan room named like exactly one schedule row of this floor that was not matched by number
+    P.rooms.filter(r => !r.schedNo && r.named).forEach(r => {
+      const n = String(r.name).toUpperCase().replace(/[^A-Z0-9]/g, ''); if (n.length < 4) return;
+      const c = rows.filter(x => String(x.name || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === n && String(x.no || '').startsWith(String(L.n)));
+      if (c.length === 1 && !P.rooms.some(o => o.schedNo === String(c[0].no).toUpperCase())) { Object.assign(r, { no: String(c[0].no).toUpperCase(), schedNo: String(c[0].no).toUpperCase(), nameSrc: 'schedule (by name)' }); st.byName++; }
+    });
+  });
+  st.tagsNoRoom = [...new Set(st.tagsNoRoom)];
+  return st;
 }
 
 // a hatch read as walls (stairs, an "add alternate" area): diagonal pieces crossing two or more other diagonals, in a plan whose

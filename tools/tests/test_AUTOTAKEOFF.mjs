@@ -239,6 +239,38 @@ process.env.SUPABASE_URL = process.env.SUPABASE_URL || 'https://example.invalid'
 for (const f of ['portal.js', 'subportal.js']) { asked = ''; try { await require(ROOT + '/netlify/functions/' + f)._atGate.kvRead(['projects', 'gc_autotakeoff_J1', 'gc_model_marks_J1', 'gc_pb_gaps']); } catch (e) {} ok(asked.indexOf('gc_autotakeoff') < 0 && asked.indexOf('gc_model_marks') < 0 && asked.indexOf('gc_pb_gaps') < 0, f + ' kvRead never reads internal keys'); }
 globalThis.fetch = realFetch;
 
+// ---------------------------------------------------------------- 9. round 2: registration, not placed, room tags → schedule
+{
+  const PR = await import(PB + 'planreader.js'), VP = await import(PB + 'vectorplan.js');
+  // a grid line drawn as many short dashes (no dash pattern) is still a grid line
+  const segs = []; for (let y = 60; y < 600; y += 12) segs.push({ x1: 100, y1: y, x2: 100, y2: y + 8, w: 0.24 });
+  for (let x = 60; x < 600; x += 12) segs.push({ x1: x, y1: 700, x2: x + 8, y2: 700, w: 0.24 });
+  for (let y = 60; y < 600; y += 12) segs.push({ x1: 300, y1: y, x2: 300, y2: y + 8, w: 0.24 });
+  for (let x = 60; x < 600; x += 12) segs.push({ x1: x, y1: 500, x2: x + 8, y2: 500, w: 0.24 });
+  const geom = { segs, circles: [{ cx: 100, cy: 30, r: 18 }, { cx: 300, cy: 30, r: 18 }, { cx: 630, cy: 700, r: 18 }, { cx: 630, cy: 500, r: 18 }] };
+  const texts = [{ text: '1', x: 97, y: 26, cx: 100, cy: 30, h: 19 }, { text: '2', x: 297, y: 26, cx: 300, cy: 30, h: 19 }, { text: 'A', x: 627, y: 696, cx: 630, cy: 700, h: 19 }, { text: 'B', x: 627, y: 496, cx: 630, cy: 500, h: 19 }];
+  const g = VP.findGrid(geom, texts);
+  eq([g.xs.map(x => x.label + '@' + Math.round(x.x)).join(' '), g.ys.map(y => y.label + '@' + Math.round(y.y)).join(' ')], ['1@100 2@300', 'B@500 A@700'], 'dashed grid lines found (two views can line up by labels)');
+  // the footprint parks strays: a wall far outside is "not placed", not drawn floating
+  const W = (ax, ay, bx, by) => ({ a: { x: ax, y: ay }, b: { x: bx, y: by }, t: 0.5 });
+  const P = { walls: [W(0, 0, 100, 0), W(100, 0, 100, 40), W(100, 40, 0, 40), W(0, 40, 0, 0), W(50, 0, 50, 40), W(0, 20, 100, 20), W(25, 0, 25, 40), W(75, 0, 75, 40), W(400, 300, 404, 300)], openings: [{ wall: 8, c: 2, width: 1 }, { wall: 4, c: 10, width: 3 }], rooms: [{ c: { x: 10, y: 10 }, points: [] }, { c: { x: 410, y: 300 }, points: [] }], columns: [{ x: 500, y: 500 }] };
+  const fp = PR.footprintOf([P]); const parked = PR.parkOutside(P, fp, 'A100');
+  ok(P.walls.length === 8 && parked.some(x => x.type === 'wall' && x.sheet === 'A100') && P.openings.length === 1 && P.openings[0].wall === 4 && P.rooms.length === 1 && !P.columns.length, 'outside the footprint → parked as not placed (openings re-indexed)');
+  const H = { walls: [W(0, 0, 10, 0), W(0, 0, 0, 10), W(10, 0, 10, 10), W(0, 10, 10, 10), W(0, 5, 10, 5), W(5, 0, 5, 10), W(1, 1, 9, 9), W(1, 9, 9, 1), W(3, 1, 9, 7), W(1, 3, 7, 9), W(1, 7, 7, 1), W(3, 9, 9, 3), ...Array.from({ length: 30 }, (_, i) => W(20 + i, 0, 20 + i, 10))], openings: [] };
+  ok(PR.dropHatch(H, 'A100').length >= 4 && H.walls.every(w => Math.abs(Math.sin(2 * Math.atan2(w.b.y - w.a.y, w.b.x - w.a.x))) < 0.1), 'crossing diagonal hatch lines are not walls');
+  // room tag numbers → the schedule row (by number), then the wall finish SF from the side lengths × height (🟡)
+  const room = { points: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 10 }, { x: 0, y: 10 }], name: 'Ac', named: true };
+  const L = { n: 1, name: 'First floor', height: 9, heightSrc: 'sections', sheet: { number: 'A100', m: [1, 0, 0, 1, 0, 0], texts: [{ text: '105', x: 9, y: 5, cx: 10, cy: 5 }] }, plan: { walls: [], openings: [], rooms: [room] } };
+  const st = PR.matchRooms([L], [{ no: '105', name: 'RESTROOM' }, { no: '106', name: 'CORRIDOR' }]);
+  ok(st.byNumber === 1 && room.name === 'Restroom' && room.no === '105' && room.nameSrc === 'schedule', 'plan room tag 105 → schedule row 105 RESTROOM (the misread name is replaced)');
+  const set = { levels: [{ n: 1, name: 'First floor', height: 9, plan: L.plan }], sheets: [{ number: 'I600', commercial: { doors: [], rooms: [{ no: '105', name: 'RESTROOM', wallN: 'WT-1', wallS: 'PT-1', wallE: 'WT-1', wallW: 'WT-1; PT-1' }], finishKey: [{ code: 'WT-1', desc: 'Ceramic wall tile' }, { code: 'PT-1', desc: 'Paint' }], schedules: [], remarks: {} } }] };
+  const sl = CM.sideLengths(set);
+  eq([sl.length, sl[0] && sl[0].len.wallN, sl[0] && sl[0].len.wallE, sl[0] && sl[0].H], [1, 20, 10, 9], 'side lengths N 20 / E 10, height 9');
+  const T2 = {}; CM.applyCommercial(T2, set, []);
+  const wt = Object.values(T2).flatMap(t => t.items).find(i => /Wall finish/.test(i.item) && (i.finishCodes || []).includes('WT-1'));
+  ok(wt && wt.qty == null && wt.alt && wt.alt[0].qty === (20 + 10) * 9, 'wall tile: N + E measured (270 SF), the W side names tile + paint → blank with the measured part as the alternate');
+}
+
 // ---------------------------------------------------------------- 8. docs/PLANBUILDER-GAPS.md
 let all = C.mergeGaps([], gaps, 'fixture-commercial', new Date().toISOString(), 'fixture');
 const SCR = process.env.AUTOTAKEOFF_REAL_GAPS || '';
