@@ -54,6 +54,7 @@ export async function runAutoTakeoff(opts) {
       set = buildSet(sheets, opts.answers || {}, {});
       set.levels.forEach(L => { if (L.alignBy === 'points' && sheets.some(x => x.cornerAligned && x.number === L.sheet && x.levelN === L.n)) L.alignBy = 'corner'; });
     }
+    set.pdfLayerCount = Object.keys(LN || {}).length;   /* the set's PDF layers (OCGs) — 0 when it has none */
     const ms = Date.now() - t0;
     const record = buildRecord(set, Object.assign({ ms }, opts.meta || {}), opts.rules || DEFAULT_RULES, opts.prices || {});
     return { record, set, ms };

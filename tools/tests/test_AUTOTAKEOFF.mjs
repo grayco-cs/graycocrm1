@@ -259,6 +259,9 @@ ok(r.ok && r.items.some(i => i.name === 'Bollard 6"'), 'save to library + reuse'
   const rec = AT.buildRecord({ levels: [{ name: 'First floor', sheet: 'A100', plan: { walls: [], openings: [], rooms: [], wallsFrom: 'P101 — the architect’s wall layer (A-WALL / I-WALL)' }, wallCheck: { from: 'P101', walls: 99, planWalls: 180, doubtful: 80 }, height: 10 }],
     sheets: [{ number: 'P101', title: 'PLUMBING', pdfLayers: { '26.001 - 1ST FLOOR PLAN|A-WALL': 900, 'P-SANR-FIXT': 40 }, ocWalls: [[0, 0, 1, 1]] }], spec: { rooms: [], doors: [], windows: [], notes: {} }, layers: {}, questions: [], cantRead: [] }, { jobId: 'L1' }, AT.DEFAULT_RULES || {}, {});
   ok(rec.pdfLayers && rec.pdfLayers.sheets[0].layers[0].name === 'A-WALL' && /A-WALL/.test(rec.pdfLayers.levels[0].wallsFrom), 'the record carries the PDF layers report');
+  { const DL = fakeDeps(); const sv = await LIB.act(DL, PM, { action: 'save', jobId: 'J30', record: Object.assign({}, rec, { pdfLayers: Object.assign({}, rec.pdfLayers, { total: 217 }) }) }); const g = await LIB.act(DL, EST, { action: 'get', jobId: 'J30' });
+    ok(sv.ok && g.record.pdfLayers && g.record.pdfLayers.total === 217 && g.record.pdfLayers.sheets[0].layers[0].name === 'A-WALL' && g.record.pdfLayers.levels[0].check.doubtful === 80, 'the saved run keeps the PDF layers report'); }
+  ok(/function layersHtml/.test(fs.readFileSync(ROOT + '/autotakeoff-ui.js', 'utf8')) && /📑 PDF layers/.test(fs.readFileSync(ROOT + '/autotakeoff-ui.js', 'utf8')), 'the ⚡ panel has a 📑 PDF layers tab');
 }
 // 11. ✏️ markup page: repair photos (own staff-only key, "mkp:" ref) + the page's pure undo / redo log (marks3d.js)
 { const PX = 'data:image/jpeg;base64,' + Buffer.from('fakejpeg').toString('base64');

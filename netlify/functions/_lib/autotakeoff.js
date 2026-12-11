@@ -126,7 +126,10 @@ function cleanRecord(r, jobId){
     rulesUsed: r.rulesUsed && typeof r.rulesUsed === 'object' ? cleanRules(r.rulesUsed) : null,
     finishLegend: arr(r.finishLegend).slice(0, 200).map(f => ({ code: clip(f && f.code, 16), label: clip(f && f.label, 200), desc: clip(f && f.desc, 120), mfr: clip(f && f.mfr, 80), product: clip(f && f.product, 160), type: clip(f && f.type, 40), look: clip(f && f.look, 30), field: clip(f && f.field, 16), sheet: clip(f && f.sheet, 20) })),
     gaps: arr(r.gaps).slice(0, 300).map(cleanGap).filter(Boolean),
-    needsPricing: arr(r.needsPricing).slice(0, 600).map(cleanNP).filter(Boolean) };
+    needsPricing: arr(r.needsPricing).slice(0, 600).map(cleanNP).filter(Boolean),
+    pdfLayers: r.pdfLayers && typeof r.pdfLayers === 'object' ? { total: num(r.pdfLayers.total) || 0,
+      sheets: arr(r.pdfLayers.sheets).slice(0, 200).map(x => ({ sheet: clip(x && x.sheet, 20), title: clip(x && x.title, 80), layers: arr(x && x.layers).slice(0, 60).map(l => ({ name: clip(l && l.name, 60), lines: num(l && l.lines) || 0 })), wallLines: num(x && x.wallLines) || 0 })),
+      levels: arr(r.pdfLayers.levels).slice(0, 40).map(L => ({ level: clip(L && L.level, 60), sheet: clip(L && L.sheet, 20), wallsFrom: clip(L && L.wallsFrom, 120), check: L && L.check && typeof L.check === 'object' ? { from: clip(L.check.from, 20), walls: num(L.check.walls), planWalls: num(L.check.planWalls), doubtful: num(L.check.doubtful), confirmed: num(L.check.confirmed), skipped: clip(L.check.skipped, 120) } : null })) } : null };
 }
 const NP_STATUS = ['new', 'requested', 'priced'];
 const WTF_TYPES = ['supplier', 'manufacturer rep', 'distributor', 'sub who installs it'], WTF_SRC = ['our suppliers list', 'spec', 'manufacturer site', 'past jobs', 'staff choice'];
