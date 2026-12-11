@@ -1,7 +1,7 @@
 // planbuilder/js/marks3d.js — patch AUTOTAKEOFF: ✏️ markups on the auto 3D model (staff only).
 //
-// Four kinds, each on its own layer: 📝 Notes · ✏️ Drawings · 📦 Objects (a box drawn on any surface, then extruded) ·
-// 🛠 Repairs (a pin with type, severity and photos). Objects can be saved to the shared model library and placed again.
+// Five kinds, each on its own layer: 📝 Notes · ✏️ Drawings · 📦 Objects (a box drawn on any surface, then extruded) ·
+// 🛠 Repairs (a pin with type, severity and photos) · 🎨 Finishes (finishpick.js: what a room's wall / floor / base / ceiling is). Objects can be saved to the shared model library and placed again.
 // Every change is one undo step (undo / redo, Ctrl+Z / Ctrl+Shift+Z). Delete archives — nothing is purged.
 // Works with mouse, pen and touch: while a tool is on, one finger draws; "✋ Move" gives the finger back to the camera.
 //
@@ -9,9 +9,10 @@
 //   marks-list · marks-save {marks[], restore} · marks-archive {ids[]} · library-list · library-save {item} · marks-photo-save / -get
 // A drawn object's quantity is only what the person types — never filled in here. No alert / confirm / prompt: toasts and cards.
 import * as THREE from 'three';
+import { FINISH_OPTIONS, FINISH_CSS, optionOf, prefillFor, surfaceOfHit, locate, finishText, finishColor, pickerHtml } from './finishpick.js';
 
-export const MARK_LAYERS = [['notes', '📝 Notes'], ['drawings', '✏️ Drawings'], ['objects', '📦 Objects'], ['repairs', '🛠 Repairs']];
-const LAYER_OF = { note: 'notes', draw: 'drawings', object: 'objects', repair: 'repairs' };
+export const MARK_LAYERS = [['notes', '📝 Notes'], ['drawings', '✏️ Drawings'], ['objects', '📦 Objects'], ['repairs', '🛠 Repairs'], ['finishes', '🎨 Finishes']];
+const LAYER_OF = { note: 'notes', draw: 'drawings', object: 'objects', repair: 'repairs', finish: 'finishes' };
 const TRADES = ['', 'framing', 'drywall', 'paint', 'flooring', 'trim', 'doors', 'windows', 'roofing', 'siding', 'concrete', 'masonry', 'insulation', 'cabinets', 'counters', 'plumbing', 'electrical', 'hvac', 'fire', 'specialties', 'demo', 'other'];
 const SEV = ['low', 'medium', 'high', 'urgent'];
 const SEV_C = { low: '#5fb37a', medium: '#d9a036', high: '#e0703a', urgent: '#d64545' };
@@ -124,8 +125,23 @@ export class Markups {
       if (m.text || (m.link && m.link.item)) { const t = labelTex('📦 ' + (m.text || m.link.item).split('\n')[0], col, '#fff'), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
         const s = 0.03; sp.scale.set(t.userData.w * s, t.userData.h * s, 1); sp.position.set(p.x, p.y + h + 1.2, p.z); sp.renderOrder = 20; sp.userData.markId = m.id; o.add(sp); }
     }
+    if (m.kind === 'finish' && m.finish) this._finishObj(m, o, p);
     if (this.sel === m.id) o.traverse(c => { if (c.material && c.material.emissive) { c.material = c.material.clone(); c.material.emissive.set('#ffffff'); c.material.emissiveIntensity = 0.25; } });
     return o;
+  }
+  _roomOf(tg) { for (const L of (this.v.P && this.v.P.levels) || []) { if (tg.level && L.id !== tg.level) continue; const r = (L.rooms || []).find(x => x.id === tg.room); if (r) return { L, r }; } return null; }
+  _finishObj(m, o, p) {
+    const f = m.finish, tg = m.target || {}, col = finishColor(f), lr = this._roomOf(tg);
+    if (lr && (f.surface === 'floor' || f.surface === 'ceiling') && !tg.wall && lr.r.points && lr.r.points.length > 2) {
+      const E = lr.L.elevation || 0, y = f.surface === 'floor' ? E + 0.09 : E + (lr.r.height || lr.L.height || 9) - 0.08;
+      const g = new THREE.ShapeGeometry(new THREE.Shape(lr.r.points.map(q => new THREE.Vector2(q.x, -q.y)))); g.rotateX(-Math.PI / 2); g.translate(0, y, 0);
+      const s = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: col, transparent: true, opacity: 0.88, side: THREE.DoubleSide, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2 })); s.userData.markId = m.id; o.add(s);
+    }
+    if (lr && tg.wall) { const w = (lr.L.walls || []).find(x => x.id === tg.wall); if (w) { const E = lr.L.elevation || 0, H = lr.L.height || 9, L0 = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1, z0 = f.surface === 'base' ? 0 : 0.35, z1 = f.surface === 'base' ? 0.4 : (f.height || H);
+      const g = new THREE.BoxGeometry(L0, z1 - z0, (w.thickness || 0.4) + 0.06); g.rotateY(-Math.atan2(w.b.y - w.a.y, w.b.x - w.a.x)); g.translate((w.a.x + w.b.x) / 2, E + (z0 + z1) / 2, (w.a.y + w.b.y) / 2);
+      const s = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: col, transparent: true, opacity: 0.8, roughness: 0.7 })); s.userData.markId = m.id; o.add(s); } }
+    if (p) { const t = labelTex('🎨 ' + finishText(f), '#2b2f36', '#fff'), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+      const k = 0.028; sp.scale.set(t.userData.w * k, t.userData.h * k, 1); sp.position.copy(p).add(new THREE.Vector3(0, 1.6, 0)); sp.renderOrder = 20; sp.userData.markId = m.id; o.add(sp); }
   }
   redraw() {
     Object.values(this.sub).forEach(g => { while (g.children.length) { const c = g.children.pop(); c.traverse(x => { if (x.geometry) x.geometry.dispose(); if (x.material) { if (x.material.map) x.material.map.dispose(); x.material.dispose(); } }); } });
@@ -137,7 +153,7 @@ export class Markups {
   // ---------------------------------------------------------------- the panels
   _ui() {
     const el = this.v.el;
-    const st = document.createElement('style'); st.textContent = MARKS_CSS; document.head.append(st);
+    const st = document.createElement('style'); st.textContent = MARKS_CSS + FINISH_CSS; document.head.append(st);
     const lay = this.layEl = document.createElement('div'); lay.className = 'mk-lay t3d-glass';
     lay.innerHTML = '<h4>Markups</h4>' + MARK_LAYERS.map(([k, n]) => `<label><input type="checkbox" data-ml="${k}" checked> ${n}<span class="n" data-mn="${k}">0</span></label>`).join('');
     lay.querySelectorAll('[data-ml]').forEach(c => { c.onchange = () => { this.layerOn[c.dataset.ml] = c.checked; this.redraw(); }; });
@@ -149,6 +165,7 @@ export class Markups {
       <button data-tool="draw" title="Draw on the model (drag)">✏️ Draw</button>
       <button data-tool="object" title="Drag a box on any surface, then move up / down to extrude it — tap to finish">📦 Object</button>
       <button data-tool="repair" title="Tap where the repair is — add the type, severity and photos">🛠 Repair</button>
+      <button data-tool="finish" title="Tap a wall, floor, base or ceiling to choose its finish">🎨 Finish</button>
       <button data-act="lib" title="Saved objects (model library)">📚 Library</button>
       <span class="sep"></span>
       <button data-act="undo" title="Undo (Ctrl+Z)">↶ Undo</button>
@@ -187,7 +204,7 @@ export class Markups {
     this.ray.setFromCamera(new THREE.Vector2((x - R.left) / R.width * 2 - 1, -(y - R.top) / R.height * 2 + 1), this.v.camera);
     const targets = []; this.v.root.traverse(o => { if (o.isMesh && o.visible !== false && !o.userData.edge) targets.push(o); });
     const hit = this.ray.intersectObjects(targets, false).find(h => { let o = h.object; while (o) { if (o.visible === false) return false; o = o.parent; } return true; });
-    if (hit) { const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : new THREE.Vector3(0, 1, 0); return { p: hit.point.clone(), n }; }
+    if (hit) { const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : new THREE.Vector3(0, 1, 0); let o = hit.object; while (o && !o.userData.trade) o = o.parent; return { p: hit.point.clone(), n, trade: o ? o.userData.trade : '' }; }
     const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(this.v.box ? this.v.box.min.y : 0)), q = new THREE.Vector3();
     return this.ray.ray.intersectPlane(plane, q) ? { p: q, n: new THREE.Vector3(0, 1, 0) } : null;
   }
@@ -207,6 +224,7 @@ export class Markups {
       if (this._extrude) { this._finishExtrude(); return; }
       const h = this._hit(e.clientX, e.clientY); if (!h) return;
       if (this.tool === 'note' || this.tool === 'repair') { this._place(this.tool, h.p); return; }
+      if (this.tool === 'finish') { this.pickFinish(h); return; }
       if (this.tool === 'draw') { this._drag = { kind: 'draw', pts: [h.p.clone().addScaledVector(h.n, 0.06)] }; this._preview(); return; }
       if (this.tool === 'object') {
         if (this.libPick) { this._placeLib(h.p); return; }
@@ -284,6 +302,7 @@ export class Markups {
   select(id) {
     this.sel = id; const old = this.v.el.querySelector('.mk-ed'); if (old) old.remove();
     this.redraw(); const m = this.marks.find(x => x.id === id); if (!m) return;
+    if (m.kind === 'finish') { this.openFinish({ mark: m }); return; }
     const c = document.createElement('div'); c.className = 'mk-ed t3d-glass'; c.dataset.mark = m.id;
     const ro = !this.canEdit ? ' disabled' : '';
     const title = { note: '📝 Note', draw: '✏️ Drawing', object: '📦 Object', repair: '🛠 Repair' }[m.kind];
@@ -342,6 +361,55 @@ export class Markups {
       this.update(id, { repair: rp });
     }
     this.select(id); this.toast('Photo added');
+  }
+
+  // ---------------------------------------------------------------- 🎨 the finish picker (finishpick.js)
+  /** a tap with the 🎨 tool: find the level / room / wall and the surface, then open the picker on it */
+  pickFinish(h) {
+    const at = locate(this.v.P, h.p, h.n); if (!at || !at.room) { this.toast('No room found there — tap inside a room (a wall, its floor or its ceiling).'); return; }
+    const surface = surfaceOfHit(h.n, h.p.y - (at.level.elevation || 0), h.trade, at.level.height || 9);
+    this.openFinish({ p: h.p, level: at.level, room: at.room, wall: at.wall, surface });
+  }
+  _findFinish(roomId, surface, wallId) { return this.marks.find(m => m.kind === 'finish' && m.finish && m.target && m.target.room === roomId && m.finish.surface === surface && (m.target.wall || '') === (wallId || '')); }
+  openFinish(ctx) {
+    const old = this.v.el.querySelector('.mk-ed'); if (old) old.remove();
+    let L = ctx.level, room = ctx.room, wall = ctx.wall, mark = ctx.mark || null, p = ctx.p;
+    if (mark) { const lr = this._roomOf(mark.target || {}); if (lr) { L = lr.L; room = lr.r; } wall = mark.target.wall && L ? (L.walls || []).find(w => w.id === mark.target.wall) : null; p = mark.geom && mark.geom.p ? new THREE.Vector3(...mark.geom.p) : p; }
+    const me = this.opts.me || '';
+    const stateFor = (surface, wallOnly) => {
+      const ex = room ? this._findFinish(room.id, surface, wallOnly && wall ? wall.id : '') : null, pf = room ? prefillFor(this.v.record, surface, room.name) : null;
+      const f = ex ? ex.finish : null;
+      return { surface, wallOnly, mark: ex, option: f ? f.option : (pf ? pf.option : ''), variant: f ? f.variant : (pf ? pf.variant || '' : ''), height: f ? f.height : null, brand: f ? f.brand : '', model: f ? f.model : '', color: f ? f.color : '', where: f ? f.where || [] : [], note: f ? f.note : '',
+        prefill: pf, roomName: room ? (room.name || 'Room') + (L ? ' · ' + L.name : '') : '', wallAvail: !!wall && surface !== 'floor' && surface !== 'ceiling', byName: ex && ex.finish.source === 'staff' ? (ex.byName || 'GrayCo staff') : me };
+    };
+    let st = mark ? Object.assign(stateFor(mark.finish.surface, !!mark.target.wall), {}) : stateFor(ctx.surface || 'wall', false);
+    const c = document.createElement('div'); c.className = 'mk-ed t3d-glass fp'; this.v.el.append(c);
+    const ro = !this.canEdit;
+    const read = () => { const v = s => c.querySelector(s); if (v('[data-fv]')) st.variant = v('[data-fv]').value; if (v('[data-fh]')) { const n = parseFloat(v('[data-fh]').value); st.height = isFinite(n) && n > 0 ? n : null; }
+      st.brand = v('[data-fb]').value.trim(); st.model = v('[data-fm]').value.trim(); st.color = v('[data-fc]').value.trim(); st.where = v('[data-fwh]').value.split('\n').map(x => x.trim()).filter(Boolean); st.note = v('[data-fn]').value.trim(); };
+    const draw = () => {
+      c.innerHTML = `<button class="x" aria-label="Close">✕</button><h3>🎨 Finish</h3>${pickerHtml(st)}${st.mark ? `<div class="hint">Saved by ${esc(st.mark.byName || 'GrayCo staff')}${st.mark.at ? ' · ' + esc(String(st.mark.at).slice(0, 16).replace('T', ' ')) : ''}</div>` : ''}
+        ${ro ? '' : `<div class="acts"><button class="pri" data-a="save">Save finish</button>${st.mark ? '<button class="del" data-a="del">🗄 Archive</button>' : ''}</div>`}`;
+      if (ro) c.querySelectorAll('input,select,textarea,.fp-opts button').forEach(i => { i.disabled = true; });
+      c.querySelector('.x').onclick = () => { c.remove(); this.sel = null; this.redraw(); };
+      c.querySelectorAll('[data-fs]').forEach(b => { b.onclick = () => { st = stateFor(b.dataset.fs, false); draw(); }; });
+      const fw = c.querySelector('[data-fw]'); if (fw) fw.onchange = () => { st = stateFor(st.surface, fw.checked); draw(); };
+      c.querySelectorAll('[data-fo]').forEach(b => { b.onclick = () => { read(); if (st.option !== b.dataset.fo) { st.option = b.dataset.fo; st.variant = st.prefill && st.prefill.option === st.option ? st.prefill.variant || '' : ''; if (!(optionOf(st.surface, st.option) || {}).height) st.height = null; } st.byName = me; draw(); }; });
+      const fv = c.querySelector('[data-fv]'); if (fv) fv.onchange = () => { read(); st.byName = me; draw(); };
+      const sv = c.querySelector('[data-a=save]'); if (sv) sv.onclick = () => { read(); this._saveFinish(st, { L, room, wall, p }); c.remove(); };
+      const dl = c.querySelector('[data-a=del]'); if (dl) dl.onclick = () => { c.remove(); this.archive(st.mark.id); };
+    };
+    draw(); return c;
+  }
+  _saveFinish(st, at) {
+    if (!st.option) { this.toast('Pick a finish first.'); return; }
+    const o = optionOf(st.surface, st.option), pf = st.prefill, same = !!pf && pf.option === st.option && (!pf.variant || pf.variant === st.variant);
+    const finish = { surface: st.surface, option: st.option, label: o ? o.label : st.option, variant: st.variant || '', height: o && o.height ? st.height : null, brand: st.brand, model: st.model, color: st.color, where: st.where, note: st.note,
+      prefill: pf ? { option: pf.option, label: pf.label, conf: pf.conf, from: pf.from } : null, source: same ? 'plans' : 'staff' };
+    if (st.mark) { this.update(st.mark.id, { finish }); this.toast('Finish saved — ' + finishText(finish)); return; }
+    const pt = at.p || new THREE.Vector3(0, 0, 0), m = this._mk('finish', { p: [r3(pt.x), r3(pt.y), r3(pt.z)] }, { finish,
+      target: { level: at.L ? at.L.id : '', levelName: at.L ? at.L.name : '', room: at.room ? at.room.id : '', roomName: at.room ? at.room.name || '' : '', wall: st.wallOnly && at.wall ? at.wall.id : '' } });
+    this._commit([{ id: m.id, before: null, after: m }], 'Finish saved — ' + finishText(finish) + (finish.source === 'staff' ? ' (chosen by staff)' : ''), true);
   }
 
   // ---------------------------------------------------------------- 📚 the model library

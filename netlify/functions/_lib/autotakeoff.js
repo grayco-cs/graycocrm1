@@ -129,14 +129,14 @@ function cleanRecord(r, jobId){
     needsPricing: arr(r.needsPricing).slice(0, 600).map(cleanNP).filter(Boolean) };
 }
 const NP_STATUS = ['new', 'requested', 'priced'];
-const WTF_TYPES = ['supplier', 'manufacturer rep', 'distributor', 'sub who installs it'], WTF_SRC = ['our suppliers list', 'spec', 'manufacturer site', 'past jobs'];
+const WTF_TYPES = ['supplier', 'manufacturer rep', 'distributor', 'sub who installs it'], WTF_SRC = ['our suppliers list', 'spec', 'manufacturer site', 'past jobs', 'staff choice'];
 function cleanNP(n){
   if (!n || typeof n !== 'object' || !s(n.item)) return null;
   const brand = clip(n.brand, 120) || 'brand not specified — basis of design needed';
   return { item: clip(n.item, 200), trade: clip(n.trade, 30), specSection: clip(n.specSection, 40), brand: brand, model: clip(n.model, 160), basisOfDesign: clip(n.basisOfDesign, 200), orEqual: !!n.orEqual, alternates: arr(n.alternates).slice(0, 8).map(x => clip(x, 120)),
     description: clip(n.description, 300), qty: n.qty == null ? null : num(n.qty), unit: clip(n.unit, 12), refs: clip(n.refs, 160),
     whereToFind: arr(n.whereToFind).slice(0, 12).map(w => ({ type: WTF_TYPES.indexOf(w && w.type) > -1 ? w.type : 'supplier', name: clip(w && w.name, 120), source: WTF_SRC.indexOf(w && w.source) > -1 ? w.source : 'our suppliers list', id: clip(w && w.id, 60) })).filter(w => w.name),
-    status: NP_STATUS.indexOf(n.status) > -1 ? n.status : 'new', assignedTo: clip(n.assignedTo, 80), rateRef: clip(n.rateRef, 160), stated: !!n.stated };
+    status: NP_STATUS.indexOf(n.status) > -1 ? n.status : 'new', assignedTo: clip(n.assignedTo, 80), rateRef: clip(n.rateRef, 160), stated: !!n.stated, chosenBy: clip(n.chosenBy, 80), mark: clip(n.mark, 60), needsInfo: clip(n.needsInfo, 120) };
 }
 function cleanGap(g){
   if (!g || typeof g !== 'object' || !s(g.key)) return null;
@@ -275,7 +275,7 @@ async function act(deps, who, body){
   if (a === 'get') {
     const r = await autotakeoffFor(jobId, deps);
     const acc = await deps.kvGet(C.ACC_KEY).catch(() => null);
-    return Object.assign(r, { can: can, score: (acc && acc.value && acc.value.score) || {} });
+    return Object.assign(r, { can: can, me: s(who.name).slice(0, 80), score: (acc && acc.value && acc.value.score) || {} });
   }
   if (a === 'save') {
     if (!can.run) return deny('Running the auto takeoff is for admins, estimators, PMs and the office.');
@@ -285,6 +285,7 @@ async function act(deps, who, body){
       Object.keys(out.trades).forEach(k => { const o = prev && prev.trades && prev.trades[k], n = out.trades[k]; if (o && o.approved && verified(secret, jobId, k, o) && C.matSig(o.materials) === C.matSig(n.materials)) n.approved = o.approved; else n.approved = null; });
       KEEP.forEach(f => { if (prev && prev[f] != null) out[f] = prev[f]; });
       if (prev && Array.isArray(prev.needsPricing) && Array.isArray(out.needsPricing)) out.needsPricing = out.needsPricing.map(n => { const o = prev.needsPricing.find(x => x.trade === n.trade && x.item === n.item); return o ? Object.assign({}, n, { status: o.status, assignedTo: o.assignedTo, rateRef: o.rateRef || '' }) : n; });   /* a re-run keeps the review's statuses */
+      if (prev && Array.isArray(prev.needsPricing)) { const fp = prev.needsPricing.filter(n => n && n.mark); if (fp.length) out.needsPricing = arr(out.needsPricing).filter(n => !n.mark).concat(fp); }   /* 🎨 staff-chosen finishes stay */
       out.runs = arr(prev && prev.runs).concat([{ at: now, by: me, planFiles: inc.planFiles, source: s(body.source).slice(0, 40) || 'page' }]).slice(-20);
       out.status = { state: 'ready', at: now };
       const t3 = C.estimate3d(out); if (out.targetEstimate && !out.targetEstimate.superseded && t3.total !== out.targetEstimate.total) out.targetEstimate.stale = { at: now, newTotal: t3.total };
@@ -466,6 +467,7 @@ async function act(deps, who, body){
     if (!r.ok) return r;
     /* drawn objects with trade + item + qty → the takeoff, method 'manual' (manual wins) */
     const man = C.marksToManual(r.value.marks);
+    const named = await withNames(deps, r.value.marks);
     const w = await write(deps, key, prev => {
       const out = JSON.parse(JSON.stringify(prev || { v: 1, at: now, jobId: jobId, planFiles: [], trades: {} })); out.trades = out.trades || {};
       let changed = false;
@@ -477,6 +479,10 @@ async function act(deps, who, body){
         const after = JSON.stringify(add.map(i => [i.id, i.qty, i.unit, i.item]));
         if (before !== after) { tr.items = keep.concat(add); tr.approved = null; changed = true; tr.flags = arr(tr.flags).filter(f => f.kind !== 'marks').concat(add.length ? [{ kind: 'marks', text: add.length + ' item' + (add.length > 1 ? 's' : '') + ' drawn in 3D (manual) — re-check the material list, then approve again.' }] : []); }
       });
+      /* 🎨 chosen finishes → 🔎 Needs pricing (status / assignment kept per line) */
+      const fp = C.finishPricing(named).map(cleanNP).filter(Boolean), had = arr(out.needsPricing).filter(n => n && n.mark);
+      if (prev && JSON.stringify(had.map(n => [n.item, n.brand, n.model, n.description, n.whereToFind.map(x => x.name)])) !== JSON.stringify(fp.map(n => [n.item, n.brand, n.model, n.description, n.whereToFind.map(x => x.name)]))) {
+        out.needsPricing = arr(out.needsPricing).filter(n => !(n && n.mark)).concat(fp.map(n => { const o = had.find(x => x.mark === n.mark); return o ? Object.assign({}, n, { status: o.status, assignedTo: o.assignedTo, rateRef: o.rateRef || '' }) : n; })); changed = true; }
       return changed ? out : null;
     });
     return { ok: true, marks: await withNames(deps, r.value.marks.filter(m => !m.archived)), takeoffChanged: !!(w && w.ok) };

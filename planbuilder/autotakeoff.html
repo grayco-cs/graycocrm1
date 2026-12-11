@@ -49,7 +49,7 @@ const st = document.createElement('style'); st.textContent = T3D_CSS; document.h
 const details = project.autoDetails || { callouts: [], details: [] };
 const v = new Trade3D(document.getElementById('v'), project, record, { catalog: DEFAULT_CATALOG, details, capture: q.get('capture') === '1' });
 tradePanel(v, document.getElementById('v'));
-const marks = new Markups(v, { api, canEdit: !!can.run, marks: (mk && mk.marks) || [] });
+const marks = new Markups(v, { api, canEdit: !!can.run, marks: (mk && mk.marks) || [], me: (g && g.me) || 'you' });
 if (q.get('view')) { /* ?view=3d is the default; ?view=top|front set the camera */ const b = document.querySelector(`[data-view="${q.get('view')}"]`); if (b && q.get('view') !== '3d') b.click(); }
 window.__at = { v, marks, project, record };
 window.__ready = true;

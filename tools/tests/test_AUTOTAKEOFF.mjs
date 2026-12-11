@@ -181,6 +181,42 @@ ok(r.ok && r.items.some(i => i.name === 'Bollard 6"'), 'save to library + reuse'
   ok(q.ok && q.items.every(i => i.byName && !/@/.test(i.byName)), 'library items carry a name, never an e-mail');
   const ui = fs.readFileSync(PB + 'marks3d.js', 'utf8'); ok(!/esc\((m|it)\.by\b/.test(ui), 'the markup page never prints the by e-mail');
 }
+// 16. 🎨 finish picker: options, plan prefill (🔵 finish key / 🟡 words), where a tap landed, saved finishes → Needs pricing (never priced)
+{ const FP = await import(PB + 'finishpick.js');
+  const ids = s => FP.FINISH_OPTIONS[s].map(o => o.id);
+  ok(['paint', 'wallcovering', 'wallpaper', 'tile-wall', 'frp', 'panel', 'veneer', 'glass', 'protection'].every(i => ids('wall').includes(i)) && FP.optionOf('wall', 'paint').variants.join() === 'flat,eggshell,satin,semi-gloss,epoxy' && FP.optionOf('wall', 'wallcovering').variants.join() === 'Type I,Type II', 'wall options (paint sheens, vinyl Type I / II, tile wainscot …)');
+  ok(['lvt', 'vct', 'sheet-vinyl', 'carpet', 'tile-floor', 'concrete', 'epoxy', 'rubber', 'wood', 'terrazzo'].every(i => ids('floor').includes(i)) && ids('base').join() === 'base-rubber,base-tile,base-wood' && ['act', 'gwb', 'exposed', 'specialty'].every(i => ids('ceiling').includes(i)), 'floor / base / ceiling options');
+  ok(FP.optionOf('wall', 'tile-wall').height && !FP.optionOf('wall', 'paint').height, 'wall tile asks a wainscot height; paint does not');
+  const rec = { finishLegend: [{ code: 'PT-1', label: 'PT-1 Paint, eggshell', desc: 'PAINT EGGSHELL', type: 'fin-paint', sheet: 'A600' }, { code: 'CPT-1', label: 'CPT-1 Carpet tile', desc: 'CARPET TILE', type: 'fin-carpet-tile', sheet: 'A600' }],
+    trades: { paint: { items: [{ item: 'Wall paint — PT-1', rooms: ['Lounge 101'], finishCodes: ['PT-1'], ref: 'A600' }] }, flooring: { items: [{ item: 'Floor — CPT-1', rooms: ['Lounge 101'], finishCodes: ['CPT-1'] }, { item: 'Floor — sealed concrete', rooms: ['Mech 102'], ref: 'A101' }] }, ceilings: { items: [] } } };
+  let pf = FP.prefillFor(rec, 'wall', 'LOUNGE 101'); ok(pf && pf.option === 'paint' && pf.variant === 'eggshell' && pf.conf === 'blue' && /PT-1/.test(pf.from), 'walls named by the finish key → 🔵 paint, eggshell');
+  pf = FP.prefillFor(rec, 'floor', 'Lounge 101'); ok(pf && pf.option === 'carpet' && pf.variant === 'carpet tile' && pf.conf === 'blue', 'floor from the finish key → 🔵 carpet tile');
+  pf = FP.prefillFor(rec, 'floor', 'Mech 102'); ok(pf && pf.option === 'concrete' && pf.variant === 'sealed' && pf.conf === 'yellow', 'floor from the finish words only → 🟡 sealed concrete');
+  ok(FP.prefillFor(rec, 'ceiling', 'Lounge 101') === null && FP.prefillFor(rec, 'wall', 'Office 999') === null, 'nothing on the plans → no prefill (staff picks)');
+  ok(FP.optionFromType('fin-act', 'ACT 2X4 TEGULAR').variant === '2×4 tegular' && FP.optionFromType('fin-wallcovering', 'VINYL WALLCOVERING TYPE II').variant === 'Type II', 'grid / type read from the finish text');
+  eq([FP.surfaceOfHit({ x: 0, y: 1, z: 0 }, 0.01, 'flooring'), FP.surfaceOfHit({ x: 0, y: -1, z: 0 }, 9, 'drywall'), FP.surfaceOfHit({ x: 1, y: 0, z: 0 }, 4, 'paint'), FP.surfaceOfHit({ x: 1, y: 0, z: 0 }, 0.2, 'trim')], ['floor', 'ceiling', 'wall', 'base'], 'the surface a tap hit');
+  const P = { levels: [{ id: 'L1', name: 'First', elevation: 0, height: 10, rooms: [{ id: 'r1', name: 'Lounge 101', points: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 15 }, { x: 0, y: 15 }] }], walls: [{ id: 'w1', a: { x: 0, y: 0 }, b: { x: 20, y: 0 }, thickness: 0.5 }] },
+    { id: 'L2', name: 'Second', elevation: 12, height: 10, rooms: [{ id: 'r2', name: 'Room 201', points: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 15 }, { x: 0, y: 15 }] }], walls: [] }] };
+  let at = FP.locate(P, { x: 5, y: 4, z: 0.25 }, { x: 0, y: 0, z: 1 }); ok(at.level.id === 'L1' && at.room.id === 'r1' && at.wall.id === 'w1', 'a wall tap → its level, the room it faces and the wall');
+  at = FP.locate(P, { x: 5, y: 12.01, z: 5 }); ok(at.level.id === 'L2' && at.room.id === 'r2' && !at.wall, 'a floor tap upstairs → the upper level’s room');
+  ok(FP.finishText({ surface: 'wall', option: 'tile-wall', variant: 'porcelain' }) === 'Walls: Ceramic / porcelain tile — porcelain (height not set)', 'wall tile with no height says so — never guessed');
+  ok(/✎ chosen by staff — Pat/.test(FP.pickerHtml({ surface: 'wall', option: 'wallpaper', prefill: { option: 'paint', label: 'PT-1', conf: 'blue', from: 'finish key PT-1' }, byName: 'Pat', where: [] })) && /🔵 named by the plans/.test(FP.pickerHtml({ surface: 'wall', option: 'paint', variant: 'eggshell', prefill: { option: 'paint', variant: 'eggshell', label: 'PT-1', conf: 'blue', from: 'x' }, where: [] })), 'the picker shows 🔵 when it matches the plans and ✎ chosen by staff when changed');
+  ok(!/\$|price|cost/i.test(FP.pickerHtml({ surface: 'floor', option: 'lvt', where: [] }).replace(/no price is set here|Needs pricing/g, '')), 'no price anywhere on the picker');
+  // server: a finish mark is cleaned, signed with the staff name, and lands in 🔎 Needs pricing with brand / where to find (no qty, no price)
+  const DF = fakeDeps(); DF.staffNames = async emails => Object.fromEntries(emails.map(e => [e, 'Pat Manager'])); const PMN = Object.assign({}, PM, { name: 'Pat Manager' });
+  await DF.kvPut(C.key('J20'), { v: 1, jobId: 'J20', trades: {}, needsPricing: [{ item: 'Carpet tile', trade: 'flooring', brand: 'Shaw', whereToFind: [], status: 'requested' }] }, '');
+  const fm = { kind: 'finish', geom: { p: [1, 0, 1] }, target: { level: 'L1', levelName: 'First', room: 'r1', roomName: 'Lounge 101' }, finish: { surface: 'wall', option: 'tile-wall', label: 'Ceramic / porcelain tile', variant: 'porcelain', brand: 'Daltile', model: 'Volume 1.0', where: ['Floor & Decor'], prefill: { option: 'paint', label: 'PT-1', conf: 'blue', from: 'finish key PT-1' }, source: 'staff', price: 99 } };
+  let q = await LIB.act(DF, PMN, { action: 'marks-save', jobId: 'J20', mark: fm });
+  ok(q.ok && q.marks[0].kind === 'finish' && q.marks[0].layer === 'finishes' && q.marks[0].finish.option === 'tile-wall' && q.marks[0].finish.price === undefined && q.marks[0].byName === 'Pat Manager', 'a finish mark is kept (no price field), signed with the staff name');
+  let rr = (await DF.kvGet(C.key('J20'))).value, np = rr.needsPricing.find(n => n.mark);
+  ok(np && /^Walls finish — Ceramic \/ porcelain tile — porcelain — Lounge 101/.test(np.item) && np.brand === 'Daltile' && np.qty == null && np.chosenBy === 'Pat Manager' && np.whereToFind[0].name === 'Floor & Decor' && np.whereToFind[0].source === 'staff choice' && np.needsInfo === 'wainscot height not set', 'the chosen finish → a Needs pricing line: brand, where to find, chosen by staff, height Needs info, no qty');
+  ok(rr.needsPricing.find(n => n.item === 'Carpet tile').status === 'requested' && !JSON.stringify(np).match(/price"?\s*:\s*\d/), 'the plans’ own lines are kept; no price is set');
+  q = await LIB.act(DF, PMN, { action: 'marks-archive', jobId: 'J20', ids: [q.marks[0].id] });
+  ok(!(await DF.kvGet(C.key('J20'))).value.needsPricing.some(n => n.mark), 'archiving the finish takes its line out of Needs pricing');
+  ok(C.cleanMark({ kind: 'finish', finish: { surface: 'roof', option: 'x' }, target: { room: 'r1' } }, PM, 'now') === null && C.cleanMark({ kind: 'finish', finish: { surface: 'wall', option: 'paint' }, target: {} }, PM, 'now') === null, 'a finish needs a known surface and a room / wall');
+  ok(C.cleanMark({ kind: 'finish', finish: { surface: 'floor', option: 'lvt' }, target: { room: 'r1' }, visibleToSubs: false }, PM, 'now').visibleToSubs === false, 'finishes stay internal unless shown to subs');
+  const ui = fs.readFileSync(PB + 'marks3d.js', 'utf8') + fs.readFileSync(PB + 'finishpick.js', 'utf8'); ok(!/\balert\(|\bconfirm\(|\bprompt\(/.test(ui), 'no alert / confirm / prompt in the picker');
+}
 // 12. door swings drawn as polylines (cabin + dorm export arcs as short straight pieces) + a swing on a wall with no gap
 { const VP = await import(PB + 'vectorplan.js');
   const poly = (cx, cy, r, a0, a1, n) => { const out = []; for (let i = 0; i < n; i++) { const t0 = a0 + (a1 - a0) * i / n, t1 = a0 + (a1 - a0) * (i + 1) / n; out.push({ x1: cx + r * Math.cos(t0), y1: cy + r * Math.sin(t0), x2: cx + r * Math.cos(t1), y2: cy + r * Math.sin(t1), w: 0.5 }); } return out; };
@@ -236,7 +272,7 @@ ok(r.ok && r.items.some(i => i.name === 'Bollard 6"'), 'save to library + reuse'
   eq(m.repair.photos, [ref], 'cleanMark keeps the mkp: photo, drops the rest');
   const sub = C.subModelView({ levels: [{ id: 'L1', walls: [] }] }, null, [Object.assign({}, m, { visibleToSubs: true })]);
   ok(!JSON.stringify(sub).includes('mkp:') && !JSON.stringify(sub).includes('severity'), 'subs never get repair photos or severity');
-  const src = fs.readFileSync(PB + 'marks3d.js', 'utf8').replace("import * as THREE from 'three';", 'const THREE = {};');
+  const src = fs.readFileSync(PB + 'marks3d.js', 'utf8').replace("import * as THREE from 'three';", 'const THREE = {};').replace("from './finishpick.js'", 'from ' + JSON.stringify(PB + 'finishpick.js'));
   const tmp = path.join(fs.mkdtempSync(path.join((await import('os')).tmpdir(), 'mk3d-')), 'marks3d.mjs'); fs.writeFileSync(tmp, src);
   const MK = await import(tmp);
   const H = new MK.MarkHistory(), a1 = { id: 'a', kind: 'note', text: '1' }, a2 = Object.assign({}, a1, { text: '2' });

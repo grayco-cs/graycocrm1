@@ -241,7 +241,10 @@ function subModelView(project, details, marks){
 }
 
 /* ── markups (staff-only, gc_model_marks_<job>): archived on delete, never purged ── */
-var MARK_KINDS = ['note', 'draw', 'object', 'repair'];
+var MARK_KINDS = ['note', 'draw', 'object', 'repair', 'finish'];
+var FINISH_SURFACES = ['wall', 'floor', 'base', 'ceiling'];
+var FINISH_TRADE = { wall: 'paint', floor: 'flooring', base: 'trim', ceiling: 'ceilings' };
+var FINISH_NAME = { wall: 'Walls', floor: 'Floor', base: 'Base', ceiling: 'Ceiling' };
 function cleanGeom(g){
   if (g == null) return null; var depth = 0;
   function walk(v){ if (++depth > 20000) return null; if (typeof v === 'number') return isFinite(v) ? Math.round(v * 1000) / 1000 : null; if (Array.isArray(v)) return v.slice(0, 4000).map(walk);
@@ -251,10 +254,18 @@ function cleanGeom(g){
 var MK_SEQ = 0;
 function cleanMark(m, who, now){
   if (!m || typeof m !== 'object') return null; var kind = MARK_KINDS.indexOf(m.kind) > -1 ? m.kind : null; if (!kind) return null;
-  var o = { id: s(m.id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) || ('mk_' + Date.now().toString(36) + (MK_SEQ = (MK_SEQ + 1) % 1296).toString(36)), kind: kind, by: s(m.by) || s(who && who.email), byName: (!s(m.by) || low(m.by) === low(who && who.email) ? s(who && who.name) : s(m.byName)).slice(0, 80), at: s(m.at) || s(now), layer: s(m.layer).slice(0, 24) || ({ note: 'notes', draw: 'drawings', object: 'objects', repair: 'repairs' })[kind],
+  var o = { id: s(m.id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) || ('mk_' + Date.now().toString(36) + (MK_SEQ = (MK_SEQ + 1) % 1296).toString(36)), kind: kind, by: s(m.by) || s(who && who.email), byName: (!s(m.by) || low(m.by) === low(who && who.email) ? s(who && who.name) : s(m.byName)).slice(0, 80), at: s(m.at) || s(now), layer: s(m.layer).slice(0, 24) || ({ note: 'notes', draw: 'drawings', object: 'objects', repair: 'repairs', finish: 'finishes' })[kind],
     geom: cleanGeom(m.geom), text: s(m.text).slice(0, 2000), color: /^#[0-9a-fA-F]{3,8}$/.test(s(m.color)) ? s(m.color) : '', width: num(m.width), visibleToSubs: m.visibleToSubs === true };
   if (m.link && typeof m.link === 'object') o.link = { trade: s(m.link.trade).slice(0, 24), item: s(m.link.item).slice(0, 160), qty: num(m.link.qty), unit: s(m.link.unit).slice(0, 12), elementId: s(m.link.elementId).slice(0, 80) };
   if (kind === 'repair') { var r = m.repair || {}; o.repair = { type: s(r.type).slice(0, 60), severity: /^(low|medium|high|urgent)$/.test(s(r.severity)) ? s(r.severity) : 'medium', photos: arr(r.photos).slice(0, 12).map(function(p){ return s(p).slice(0, 400); }).filter(function(p){ return /^(https:\/\/|data:image\/(png|jpeg|webp);base64,|photo:|cc:|mkp:p[0-9a-z]{6,30}$)/.test(p) && p.length < 400; }) }; }
+  if (kind === 'finish') {   /* 🎨 a finish chosen for one room surface (or one wall) — what it is + brand / where to find it; never a price */
+    var f = m.finish || {}, tg = m.target || {}, surf = FINISH_SURFACES.indexOf(s(f.surface)) > -1 ? s(f.surface) : null; if (!surf || !s(f.option)) return null;
+    var pf = f.prefill && typeof f.prefill === 'object' ? { option: s(f.prefill.option).slice(0, 40), label: s(f.prefill.label).slice(0, 120), conf: /^(blue|yellow)$/.test(s(f.prefill.conf)) ? s(f.prefill.conf) : '', from: s(f.prefill.from).slice(0, 120) } : null;
+    o.finish = { surface: surf, option: s(f.option).replace(/[^a-z0-9-]/g, '').slice(0, 40), label: s(f.label).slice(0, 120), variant: s(f.variant).slice(0, 60), height: num(f.height) != null && num(f.height) > 0 && num(f.height) < 40 ? num(f.height) : null,
+      brand: s(f.brand).slice(0, 120), model: s(f.model).slice(0, 160), color: s(f.color).slice(0, 80), where: arr(f.where).slice(0, 6).map(function(w){ return s(w).slice(0, 120); }).filter(Boolean), note: s(f.note).slice(0, 500), prefill: pf && pf.option ? pf : null, source: f.source === 'plans' ? 'plans' : 'staff' };
+    o.target = { level: s(tg.level).slice(0, 40), levelName: s(tg.levelName).slice(0, 60), room: s(tg.room).slice(0, 60), roomName: s(tg.roomName).slice(0, 80), wall: s(tg.wall).slice(0, 60) };
+    if (!o.target.room && !o.target.wall) return null;
+  }
   if (m.archived && typeof m.archived === 'object') o.archived = { by: s(m.archived.by), at: s(m.archived.at) };
   return o;
 }
@@ -265,12 +276,23 @@ function marksToManual(marks){
     (by[m.link.trade] = by[m.link.trade] || []).push({ id: 'mk_' + s(m.id), item: s(m.link.item) || 'Drawn object', qty: num(m.link.qty), unit: s(m.link.unit) || 'EA', method: 'manual', confidence: 'manual', ref: '3D markup', source: '3D object', manual: { by: s(m.by), at: s(m.at) } }); });
   return by;
 }
+/* 🎨 finishes staff chose in 3D → 🔎 Needs pricing lines (what it is, brand / model, where to find it, who chose it). Never a price, never a quantity. */
+function finishPricing(marks){
+  var out = [], seen = {};
+  arr(marks).forEach(function(m){ if (!m || m.archived || m.kind !== 'finish' || !m.finish) return; var f = m.finish, tg = m.target || {};
+    var what = (f.label || f.option) + (f.variant ? ' — ' + f.variant : '') + (f.height ? ' (' + f.height + ' ft high)' : ''), where = (tg.roomName || 'room') + (tg.wall ? ' · one wall' : '') + (tg.levelName ? ' · ' + tg.levelName : '');
+    var item = FINISH_NAME[f.surface] + ' finish — ' + what + ' — ' + where; if (seen[item]) return; seen[item] = 1;
+    out.push({ item: item.slice(0, 200), trade: FINISH_TRADE[f.surface], specSection: '', brand: f.brand || 'brand not specified — basis of design needed', model: f.model, basisOfDesign: f.brand ? [f.brand, f.model].filter(Boolean).join(' ') : '', orEqual: false,
+      description: [what, f.color ? 'color ' + f.color : '', f.note].filter(Boolean).join(' · ').slice(0, 300), qty: null, unit: '', refs: '3D finish picker', whereToFind: f.where.map(function(w){ return { type: 'supplier', name: w, source: 'staff choice' }; }),
+      status: 'new', assignedTo: '', stated: false, chosenBy: s(m.byName) || 'GrayCo staff', mark: s(m.id), needsInfo: f.option === 'tile-wall' && !f.height ? 'wainscot height not set' : '' }); });
+  return out;
+}
 /* the "Test plans" sandbox: one per person, never a project, never on a portal */
 function sandboxId(email){ var h = 5381, t = low(email); for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return 'sandbox_' + (h >>> 0).toString(36); }
 function isSandbox(jobId){ return /^sandbox_[a-z0-9]+$/.test(s(jobId)); }
 return { GAPS_KEY: GAPS_KEY, PROMOTED_KEY: PROMOTED_KEY, mergeGaps: mergeGaps, promote: promote, gapsMarkdown: gapsMarkdown, PREFIX: PREFIX, MARKS_PREFIX: MARKS_PREFIX, LIBRARY_KEY: LIBRARY_KEY, QUEUE_KEY: QUEUE_KEY, keyMarks: keyMarks, priorityOf: priorityOf, autoRunWanted: autoRunWanted, enqueue: enqueue, nextQueued: nextQueued,
   estimate3d: estimate3d, targetOk: targetOk, SUPPLIER_NOTICE: SUPPLIER_NOTICE, SUPPLIER_ACK: SUPPLIER_ACK, supplierView: supplierView, subShareOf: subShareOf, subMay: subMay, SUB_NOTE: SUB_NOTE, subModelView: subModelView,
-  MARK_KINDS: MARK_KINDS, cleanMark: cleanMark, cleanGeom: cleanGeom, marksToManual: marksToManual, sandboxId: sandboxId, isSandbox: isSandbox,
+  MARK_KINDS: MARK_KINDS, FINISH_SURFACES: FINISH_SURFACES, finishPricing: finishPricing, cleanMark: cleanMark, cleanGeom: cleanGeom, marksToManual: marksToManual, sandboxId: sandboxId, isSandbox: isSandbox,
    MODEL_PREFIX: MODEL_PREFIX, key3d: key3d, viewUrl: viewUrl, ACC_KEY: ACC_KEY, RULES_KEY: RULES_KEY, FIELDS: FIELDS, key: key, cleanId: cleanId, isInternalKey: isInternalKey, stripInternal: stripInternal,
   canRead: canRead, canRun: canRun, canApprove: canApprove, canEditRules: canEditRules, isEstimator: isEstimator, matSig: matSig, keepManual: keepManual,
   tradeOfLine: tradeOfLine, unit: unit, purchasesOf: purchasesOf, accuracyFor: accuracyFor, accuracyScore: accuracyScore, TRADE_NAME: TRADE_NAME };
