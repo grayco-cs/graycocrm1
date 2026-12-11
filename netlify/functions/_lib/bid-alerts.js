@@ -783,18 +783,23 @@ function make(d){
     const manual = o.manual === true, asgAt = s(lead.assignedAt);
     /* NOTIFYPROF: the second person on a commercial bid (the CRM tells them with pm = them) is not its owner — a commercial-bid notice for them */
     const coBid = !!(lead && arr(require('./lead-roles.js').coList(lead)).some(c => c && low(c.email) === x.assigneeEmail) && low(lead.estimatorEmail) !== x.assigneeEmail && isBidLead(lead));
-    const ak = coBid ? x.key + '|co' : x.key;   /* ASGTEXT: the second person's text has its own record (never the estimator's) */
+    const ak = coBid ? x.key + '|co' : x.key;
+    const asgRole = !!s(lead && lead.estimator) && (low(lead.estimatorEmail) === x.assigneeEmail || !s(lead && lead.pm)) ? 'est' : 'pm';   /* ASSIGNTEXT2: as jobassign.leadNotice */   /* ASGTEXT: the second person's text has its own record (never the estimator's) */
     await kvCas(KA, v => { const st = loadState(v); st.assigned = st.assigned || {}; st.asgText = st.asgText && typeof st.asgText === 'object' ? st.asgText : {};
       const last = st.asgText[ak];
       if (manual) {
         if (last && last.e === x.assigneeEmail && last.texted) return undefined;
         if (!last && st.assigned[k] && isFinite(Date.parse(st.assigned[k])) && !(Date.parse(asgAt) > Date.parse(st.assigned[k]) + 5000)) return undefined;   /* before ASGTEXT: told already for this assignment */
       } else if (st.assigned[k]) return undefined;
-      st.assigned[k] = nowIso(); st.asgText[ak] = { e: x.assigneeEmail, at: nowIso(), asgAt, texted: manual, manual: manual || undefined }; claim = true;
+      st.assigned[k] = nowIso(); st.asgText[ak] = { e: x.assigneeEmail, at: nowIso(), asgAt, texted: manual, manual: manual || undefined, role: asgRole }; claim = true;   /* ASSIGNTEXT2: + role (the linked bid job's text checks it) */
       const cut = Date.now() - 60 * 864e5; Object.keys(st.asgText).forEach(id => { if (!(Date.parse((st.asgText[id] || {}).at) > cut)) delete st.asgText[id]; });
       return st; });
     if (!claim) { let nc = false; try { nc = !(await require('./smsalert.js').cellOf(x.assigneeEmail)); } catch (e) {} return { sent: 0, already: true, noCell: nc || undefined, noCellName: nc ? x.assignee : undefined }; }   /* NOTIFYPROF: the page still says "no cell" */
-    let cell = null; try { cell = await require('./smsalert.js').assigned(x, lead, { coBid, manual }); } catch (e) {}
+    let cell = null;
+    /* ASSIGNTEXT2: the linked bid portal job's new-lead text already reached this person in this role → no second text (nor the e-mail) */
+    let viaBid = false; if (manual && !coBid) { try { viaBid = await require('./jobassign.js').bidTextedLead(x.key, asgRole, x.assigneeEmail); } catch (e) { viaBid = false; } }
+    if (viaBid) cell = { sent: 0, already: true, viaBidJob: true, to: [x.assigneeEmail] };
+    else { try { cell = await require('./smsalert.js').assigned(x, lead, { coBid, manual }); } catch (e) {} }
     try { await require('./jobassign.js').leadNotice(lead, x.assigneeEmail, { by: o.by, byName: o.byName || x.assignedBy }); } catch (e) {}   /* patch ASSIGNNOTE: the 🔔 For you notice too (every assignment; the text stays ASGTEXT's above) */
     /* ASGTEXT: what the text did (sent / held to 7 AM / not) — a manual assignment that could not text (no cell) may be tried again */
     { const texted = !!(cell && (cell.sent > 0 || (cell.skipped && arr(cell.skipped.held).length) || cell.already || cell.held));

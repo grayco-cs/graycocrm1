@@ -324,6 +324,7 @@ async function assignTexts(old, job, actor, opts){
     if (opts.skip && opts.skip[p.email] === 'texted') { rec.why = 'texted by the same save\'s admin-post text'; out.list.push(rec); continue; }   /* patch ADMINPOST: one text */
     const k = role + ':' + p.email, roleTxt = role === 'pm' ? "You're the PM" : "You're the estimator";
     if (obj(job.assignTexted)[k]) { rec.why = 'already texted'; out.list.push(rec); continue; }
+    if (s(job.crmLeadId) && await leadAsgTexted(job.crmLeadId, role, p.email)) { rec.why = 'already texted the new-lead text for the linked CRM lead'; out.list.push(rec); continue; }   /* ASSIGNTEXT2: one text */
     let ph = '';
     if (p.staff) { try { ph = s(await _D.cell(p.email)); } catch (e) { ph = ''; } }
     else ph = s(p.phone);
@@ -343,6 +344,7 @@ async function assignTexts(old, job, actor, opts){
     const at = new Date(_D.now()).toISOString();
     if (r && r.ok) {
       stamps[k] = at; rec.text = r.held ? 'held until 7 AM' : 'sent';
+      if (s(job.crmLeadId)) { try { await onceFor(leadTxtKey(job.crmLeadId, role, p.email), p.email); } catch (e) {} }   /* ASSIGNTEXT2: the linked lead's ASGTEXT skips them */
       if (r.held) out.held++; else out.texted++;
       logs.push('📱 Texted ' + p.name + ' — new lead (' + ROLE_SHORT[role] + ')' + (r.held ? ' · quiet hours: it goes at 7 AM' : ''));
     } else { rec.text = 'failed'; rec.why = s(r && (r.why || r.error)) || 'not sent'; logs.push('📱 Text to ' + p.name + ' — new lead (' + ROLE_SHORT[role] + ') could not be sent'); }
@@ -369,6 +371,24 @@ async function assignTexts(old, job, actor, opts){
   out.logs = logs;
   return out;
 }
+/* ASSIGNTEXT2 (one new-lead text per person per role across a CRM lead and its linked bid portal job):
+   the lead's ASGTEXT record (bid-alerts gc_lead_inbox_alerts asgText[<lead>] = { e, texted, role }) ↔ this ledger's
+   told['lead:<LEADIN-…|id>|asgtext|<role>:<email>'] written when the bid job's text went (sent or held). */
+function leadCanon(id){ id = s(id); return /^LI-/.test(id) ? 'LEADIN-' + id.slice(3) : id; }
+function leadVariants(id){ const c = leadCanon(id); return /^LEADIN-/.test(c) ? [c, 'LI-' + c.slice(7)] : [c]; }
+function leadTxtKey(id, role, email){ return 'lead:' + leadCanon(id) + '|asgtext|' + role + ':' + low(email); }
+async function leadAsgTexted(leadId, role, email){
+  let st = {}; try { st = obj(await _D.kvGet(require('./bid-alerts.js').KA)); } catch (e) { st = {}; }
+  const a = obj(st.asgText);
+  return leadVariants(leadId).some(id => { const r = obj(a[id]); return low(r.e) === low(email) && r.texted === true && (!r.role || r.role === role); });
+}
+/* bid-alerts notifyAssigned asks: did the linked bid job's new-lead text already reach this person in this role? (role '' = either) */
+async function bidTextedLead(leadId, role, email){
+  if (!s(leadId) || !s(email)) return false;
+  let st = {}; try { st = obj(await _D.kvGet(KEY)); } catch (e) { return false; }
+  const told = obj(st.told);
+  return (role ? [role] : ['pm', 'est']).some(r => !!told[leadTxtKey(leadId, r, email)]);
+}
 function dueIsoOf(job){ const d = s(job.ourDue || job.bidDueDate).slice(0, 10), t = s(job.ourDue ? job.ourDueTime : job.bidDueTime); return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d + (/^\d{2}:\d{2}$/.test(t) ? 'T' + t : '') : ''; }
 
-module.exports = { KEY, ROLE, announce, bidJob, bidChanges, leadNotice, sweepCrm, index, who, fmtDue, textBody, noticeText, threadOf, staffId, leadInvite, leadPickup, EST_ROLE, canEst, assignTexts, refsOf, _D };   /* PICKROLES: + canEst */   /* PORTALSTAGE: + leadInvite, leadPickup */
+module.exports = { KEY, ROLE, announce, bidJob, bidChanges, leadNotice, sweepCrm, index, who, fmtDue, textBody, noticeText, threadOf, staffId, leadInvite, leadPickup, EST_ROLE, canEst, assignTexts, refsOf, bidTextedLead, leadAsgTexted, leadTxtKey, _D };   /* PICKROLES: + canEst */   /* PORTALSTAGE: + leadInvite, leadPickup */

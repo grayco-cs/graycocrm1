@@ -110,6 +110,21 @@ const save = async (id, patch) => sp(OT, { action: 'save', key: 'jobs', upsert: 
   const n3 = SMS.length;
   r = await hub(OT, { op: 'details', jobId: J1, contacts: { pmName: 'Bob Roofsub', pmEmail: SUB } });
   ok('G1 a sub\'s e-mail as the PM contact → nothing', SMS.length === n3, SMS.slice(n3));
+
+  console.log('H. a bid job linked to a CRM lead: one new-lead text per person per role');
+  const KA = require(path.join(FN, '_lib/bid-alerts.js')).KA;
+  r = await hub(OT, { op: 'postjob', title: 'Demo Birch Depot', address: '20 Demo Birch Rd', due: '2026-12-19', visibility: 'private', trades: ['Framing'] });
+  const J4 = r.j.jobId; putRow('jobs', J4, Object.assign({}, job(J4), { crmLeadId: 'LEADIN-x41' }));
+  await SA._D.kvCas(KA, v => { const st = P(v) || {}; st.asgText = Object.assign({}, st.asgText, { 'LEADIN-x41': { e: PM, at: new Date(T).toISOString(), texted: true, manual: true, role: 'pm' } }); return st; });
+  const n4 = SMS.length;
+  r = await save(J4, { pmId: SID(PM), pmEmail: PM, pmName: 'Demo PM' });
+  ok('H1 the lead\'s ASGTEXT already texted the PM (same person, PM) → the bid job sends no second text', r.code === 200 && SMS.length === n4 && !logs(J4).some(w => /Texted Demo PM/.test(w)), { r, SMS: SMS.slice(n4), log: logs(J4) });
+  r = await save(J4, { estimatorId: SID(PM2) });
+  ok('H2 a different person / role on the same job → texted (the lead record does not cover it)', to(PM2).length === 2 && SMS.length === n4 + 1, SMS.slice(n4).map(x => x.Body));
+  ok('H3 … and recorded for the linked lead', (await JA.bidTextedLead('LI-x41', 'est', PM2)) && !(await JA.bidTextedLead('LEADIN-x41', 'pm', PM2)));
+  const BI = require(path.join(FN, 'bid-inbox.js'));
+  let na = null; try { na = await BI._lib.alertsApi().notifyAssigned({ id: 'LEADIN-x41', name: 'Demo Birch Depot', estimator: 'Demo PM Two', estimatorEmail: PM2, assignedAt: new Date(T).toISOString() }, { by: OWN, manual: true }); } catch (e) { na = { error: String(e && e.message) }; }
+  ok('H4 then the CRM assigns the linked lead to the same estimator → ASGTEXT sends no second text', SMS.length === n4 + 1 && !!(na && na.cell && na.cell.viaBidJob), { na, SMS: SMS.slice(n4).map(x => x.Body) });
   ok('G2 every text went to a staff cell, from the alerts number', SMS.every(x => Object.values(CELL).some(c => String(x.To).endsWith(c)) && x.From === '+19015550099'), SMS.map(x => [x.To, x.From]));
   const pass = R.filter(Boolean).length;
   console.log(`\nASSIGNTEXT ${pass}/${R.length} passed`);
