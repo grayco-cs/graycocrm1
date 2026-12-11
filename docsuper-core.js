@@ -208,23 +208,83 @@ var PAY = /payroll|pay\s*-?\s*stubs?|pay\s*-?\s*checks?\s*stubs?|\bw\s*-?\s*[24]
 var SUBM = /\bsubs?\b|\bsub'?s\b|\bsub\s*-\s*(?!total)|subcontract|sub-contract|sub\s*-?\s*agreements?|trade\s*partners?/;
 var SUB_HARD = /subcontract(?!or)|sub-?contract(?!or)\b|\bsub\s*-?\s*agreements?\b|\bsub\s*(?:pay\s*-?\s*app|invoice|po)s?\b/;
 var MONEYW = /invoices?|\binv\b|pay\s*-?\s*apps?|pay\s*applications?|payments?|\bpaid\b|\bpay\b|\blien|waivers?|\bpos?\b|purchase\s*orders?|\bcontracts?\b|\bagreements?\b|scopes?|quotes?|\bbids?\b|proposals?|\bprices?\b|pricing|\$|amounts?|\bchecks?\b|\bdraws?\b|retainage|\bcosts?\b|\bbilling\b|\bstatements?\b/;
-function moneyClass(name, path, cat){
+/* patch SCOPERULE (owner 12/11): "a sub scope with subs' names is for subs, and a scope without sub names is for the portals for
+   customers". A scope of work that names one of our subs / suppliers (the CRM's Subs + Vendors lists — bid-site sub accounts are merged
+   into Subs — and the job's own subs; a "Subcontractor:" / "Sub:" label; a sub's letterhead in the text the reader already has) →
+   'subscope': the sub portal only (shareSubs, hideFromCustomer), never the customer's. A scope that names no sub is an ordinary customer
+   paper (allowed on the customer portal). A sub paper with money on it (quote / bid / price / $ / invoice / pay app / lien waiver / PO /
+   subcontract) stays 'submoney' — never the customer. opts: { subs: [names], text: the paper's words when already read }. */
+var SCOPE = /\bscopes?\b|\bsow\b|statement\s+of\s+work/;
+var SCOPE_G = /\bscopes?\s+of\s+(?:the\s+)?work\b|\bscopes?\b|\bsow\b|statement\s+of\s+work/g;
+var SUB_LABEL = /\b(?:sub\s*-?\s*contractor|sub|trade\s+partner)\s*(?:name)?\s*[:#]\s*\S/i;
+var PRICE_TX = /\$\s?\d|\b\d{1,3}(?:,\d{3})+(?:\.\d{2})?\b|\b(?:total|price|amount|lump\s+sum)\s*[:=]/i;
+var NM_DROP = /\b(?:llc|l\s?l\s?c|inc|incorporated|co|corp|corporation|company|companies|ltd|limited|lp|llp|pllc|pc|the|and|of|dba|enterprises?|group)\b/g;
+var NM_GENERIC = { drywall: 1, roofing: 1, roof: 1, roofs: 1, painting: 1, paint: 1, construction: 1, contractors: 1, contractor: 1, contracting: 1, services: 1, service: 1, electric: 1, electrical: 1,
+  plumbing: 1, heating: 1, air: 1, cooling: 1, hvac: 1, flooring: 1, floors: 1, concrete: 1, masonry: 1, insulation: 1, glass: 1, doors: 1, windows: 1, cabinets: 1, cabinet: 1, home: 1, homes: 1, building: 1,
+  builders: 1, supply: 1, supplies: 1, solutions: 1, pros: 1, pro: 1, works: 1, inc: 1, south: 1, north: 1, east: 1, west: 1, mid: 1, scope: 1, work: 1, sub: 1, subs: 1, job: 1, new: 1, best: 1, quality: 1,
+  general: 1, custom: 1, design: 1, restoration: 1, remodeling: 1, renovations: 1, framing: 1, siding: 1, gutters: 1, landscaping: 1, lawn: 1, fence: 1, fencing: 1, tile: 1, stone: 1, steel: 1, metal: 1,
+  plan: 1, plans: 1, final: 1, owner: 1, portal: 1, show: 1, folder: 1, document: 1, documents: 1, grayco: 1 };
+function nmCore(v){ return low(v).replace(/\.(?:pdf|docx?|xlsx?|csv|txt|rtf|jpe?g|png|heic|tiff?|zip|msg|eml|pages|numbers)\b/g, ' ').replace(/&/g, ' and ').replace(/[.'’]/g, '').replace(/[^a-z0-9]+/g, ' ').replace(NM_DROP, ' ').replace(/\s+/g, ' ').trim(); }
+function nmOk(c){
+  if (!c || /grayco/.test(c)) return false;
+  var w = c.split(' ');
+  if (w.length === 1) return w[0].length >= 5 && !NM_GENERIC[w[0]] && !/^\d+$/.test(w[0]);
+  return w.some(function(x){ return x.length >= 2 && !NM_GENERIC[x] && !/^\d+$/.test(x); }) && c.length >= 5;
+}
+/* the sub / supplier names to look for: data { subs, vendors } (+ a job's own subs) */
+function subNameList(data, job){
+  var out = [], seen = {};
+  function add(v){ var n = s(v); if (!n) return; var c = nmCore(n); if (!nmOk(c) || seen[c]) return; seen[c] = 1; out.push(n); }
+  data = data || {};
+  arr(data.subs).concat(arr(data.vendors)).forEach(function(r){ if (r.deleted === true) return; add(r.company); add(r.companyName); add(r.name); add(r.dba); });
+  arr(job && job.subs).forEach(function(r){ add(r.company); add(r.name); add(r.sub); });
+  return out;
+}
+/* the first of the names the text names (whole words, the company endings ignored) → that name, or '' */
+function subNamed(text, names){
+  var t = ' ' + nmCore(text) + ' ';
+  if (t.length < 4) return '';
+  var L = Array.isArray(names) ? names : [];
+  for (var i = 0; i < L.length; i++) { var c = nmCore(L[i]); if (nmOk(c) && t.indexOf(' ' + c + ' ') > -1) return s(L[i]); }
+  return '';
+}
+/* who a scope is for: { k: 'subscope' | 'custscope' | '', sub: the name it names } (k '' = not a scope, or sub money) */
+function scopeFor(name, path, cat, opts){
+  opts = opts || {};
+  var t = low([name, path, cat].map(s).join(' | ')).replace(/[_]+/g, ' ');
+  if (!SCOPE.test(t)) return { k: '', sub: '' };
+  var k = moneyClass(name, path, cat, opts);
+  if (k === 'subscope') return { k: k, sub: subNamed([name, path].join(' '), opts.subs) || (opts.text ? subNamed(s(opts.text).slice(0, 20000), opts.subs) : '') };
+  return { k: k ? '' : 'custscope', sub: '' };
+}
+function moneyClass(name, path, cat, opts){
+  opts = opts || {};
   var t = low([name, path, cat].map(s).join(' | ')).replace(/[_]+/g, ' ');
   if (CERT.test(t)) return 'certpay';
-  var subCat = /^sub\s*docs?$/i.test(s(cat));
-  if (SUB_HARD.test(t) || ((SUBM.test(t) || subCat) && MONEYW.test(t))) return 'submoney';
+  var subCat = /^sub\s*docs?$/i.test(s(cat)) || /^sub\s*scopes?$/i.test(s(cat));
+  if (SUB_HARD.test(t)) return 'submoney';
+  var tx = s(opts.text).slice(0, 20000);
+  var named = !!subNamed([name, path].join(' '), opts.subs) || (tx ? (SUB_LABEL.test(tx) || !!subNamed(tx, opts.subs)) : false);
+  var subw = SUBM.test(t) || subCat || named;
+  if (subw && SCOPE.test(t)) {   /* patch SCOPERULE: a sub scope — the subs' portal; with prices on it, sub money */
+    var rest = t.replace(SCOPE_G, ' ');
+    return MONEYW.test(rest) || (tx && PRICE_TX.test(tx)) ? 'submoney' : 'subscope';
+  }
+  if (subw && MONEYW.test(t)) return 'submoney';
   if (PAY.test(t)) return 'payroll';
   return '';
 }
-function moneyWhy(k){ return k === 'submoney' ? 'Sub money paperwork — never shown to customers' : k === 'payroll' ? 'Payroll / tax paperwork — never shown to customers' : k === 'certpay' ? 'Certified payroll — OK for the customer’s portal' : ''; }
-/* the portal server: never on a customer's portal, whatever the box says */
-function custNever(rec){
+function moneyWhy(k){ return k === 'submoney' ? 'Sub money paperwork — never shown to customers' : k === 'subscope' ? 'A sub’s scope (names the sub) — the sub portal only, never shown to customers' : k === 'payroll' ? 'Payroll / tax paperwork — never shown to customers' : k === 'certpay' ? 'Certified payroll — OK for the customer’s portal' : ''; }
+/* the portal server: never on a customer's portal, whatever the box says (opts: { subs: names } — patch SCOPERULE) */
+function custNever(rec, opts){
   rec = rec || {};
   if (rec.subMoney === true) return 'submoney';
-  var k = moneyClass(rec.name || rec.title, rec.zipPath, rec.cat);
-  return k === 'submoney' || k === 'payroll' ? k : '';
+  if (rec.scopeFor === 'subs') return 'subscope';   /* patch SCOPERULE: stamped when it was filed */
+  var k = moneyClass(rec.name || rec.title, rec.zipPath, rec.cat, opts);
+  return k === 'submoney' || k === 'payroll' || k === 'subscope' ? k : '';
 }
 
 return { V: 1, datesIn: datesIn, nameDate: nameDate, supInfo: supInfo, signedName: signedName, words: words, label: label, sameDoc: sameDoc, jobWords: jobWords, plan: plan, say: say,
-  isArchived: isArchived, archLine: archLine, archive: archive, restore: restore, moneyClass: moneyClass, moneyWhy: moneyWhy, custNever: custNever, fmt: fmt };
+  isArchived: isArchived, archLine: archLine, archive: archive, restore: restore, moneyClass: moneyClass, moneyWhy: moneyWhy, custNever: custNever, fmt: fmt,
+  scopeFor: scopeFor, subNamed: subNamed, subNameList: subNameList, subLabel: function(t){ return SUB_LABEL.test(s(t)); } };
 });

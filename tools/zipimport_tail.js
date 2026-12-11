@@ -1270,9 +1270,18 @@ function bsDone(o, ct){
    Nothing is sent to anyone (no e-mail, no text). ── */
 function DSC(){ return W.GCDocSuper && typeof W.GCDocSuper.plan === 'function' ? W.GCDocSuper : null; }
 if (CATS.indexOf('Certified Payroll') < 0) CATS.splice(Math.max(0, CATS.indexOf('Other')), 0, 'Certified Payroll');
-function dsMoney(o){ var C = DSC(); return C ? C.moneyClass(o.name, o.path, '') : ''; }
+var DS_SN = null;   /* patch SCOPERULE: the sub / supplier names (Subs + Vendors), read again when the lists change */
+function dsSubNames(){ var C = DSC(), c = W._crm || {}, k = (c.subs ? c.subs.length : 0) + ':' + (c.vendors ? c.vendors.length : 0);
+  if (!C || !C.subNameList) return []; if (!DS_SN || DS_SN.k !== k || DS_SN.c !== c.subs) { try { DS_SN = { k: k, c: c.subs, n: C.subNameList(c) }; } catch (e) { DS_SN = { k: k, c: c.subs, n: [] }; } } return DS_SN.n; }
+function dsMoney(o){ var C = DSC(); return C ? C.moneyClass(o.name, o.path, '', { subs: dsSubNames() }) : ''; }   /* patch SCOPERULE: + the sub names */
+function dsScope(o){ var C = DSC(); try { return C && C.scopeFor ? C.scopeFor(o.name, o.path, '', { subs: dsSubNames() }) : { k: '', sub: '' }; } catch (e) { return { k: '', sub: '' }; } }
+function dsUnscope(p){ return s(p).replace(/\bscopes?\s+of\s+(?:the\s+)?work\b|\bscopes?\b|\bsow\b|statement\s+of\s+work/gi, ' '); }
 function dsRowMoney(r, k){
   if (k === 'certpay') { r.certPay = true; r.cat = pick('Certified Payroll'); if (r.portalRule !== 'never' && r.portalRule !== 'readme' && r.portalRule !== 'subs') { r.portal = true; r.portalWhy = ''; r.portalNote = ''; } }
+  else if (k === 'subscope') {   /* patch SCOPERULE: a scope that names a sub (or sits in a Sub Portal folder) → the job's subs, never the customer, not internal */
+    var sc = dsScope(r); r.scopeSubs = true; r.scopeSub = sc.sub || ''; r.portal = false; r.portalWhy = ''; r.subs = true;
+    if (r.portalRule !== 'subs') r.portalNote = (sc.sub ? 'Names ' + sc.sub : 'A sub’s scope') + ' — the job’s subs see it, never the customer';
+  }
   else if (k === 'submoney' && r.portalRule === 'subs') { r.subSideMoney = true; r.portal = false; }   /* patch DOCSHARE: a sub-folder paper still goes to the subs — only the customer is blocked */
   else if (k === 'submoney') { r.subMoney = true; r.portal = false; r.portalWhy = r.portalWhy || 'sub money paperwork'; r.portalNote = ''; }
 }
@@ -1336,6 +1345,11 @@ function dsWinDoc(run, gr){ if (!gr.win) return ''; if (/^d:/.test(gr.win)) retu
 function dsStamp(rec, r, ent, run){
   var C = DSC(); if (!rec) return rec;
   if (r.certPay) rec.certPayroll = true;
+  if (r.scopeSubs && !r.subMoney) {   /* patch SCOPERULE */
+    rec.scopeFor = 'subs'; rec.portalShare = false; rec.portalLive = false; rec.shareSubs = true; rec.hideFromCustomer = true; delete rec.internal; delete rec.portalNever; delete rec.portalLiveAt; delete rec.portalLiveBy;
+    if (r.scopeSub) { rec.scopeSub = r.scopeSub; var sb = (W._crm && Array.isArray(W._crm.subs) ? W._crm.subs : []).filter(function(x){ return x && C && C.subNamed(s(x.company || x.name), [r.scopeSub]); }); if (sb.length === 1 && sb[0].id != null) rec.subOnly = String(sb[0].id); }
+    rec.portalOffWhy = (r.scopeSub ? 'Names ' + r.scopeSub : 'A sub’s scope') + ' — the sub portal only, never shown to customers';
+  }
   if (r.subSideMoney && !r.subMoney) { rec.subSideMoney = true; rec.portalShare = false; rec.portalLive = false; rec.hideFromCustomer = true; rec.portalOffWhy = 'Sub money paperwork — sub portal only, never shown to customers'; delete rec.portalLiveAt; delete rec.portalLiveBy; }   /* patch DOCSHARE */
   if (r.subMoney) { rec.subMoney = true; rec.portalShare = false; rec.portalLive = false; rec.internal = true; rec.portalNever = true; rec.portalOffWhy = 'Sub money paperwork — never shown to customers'; delete rec.portalLiveAt; delete rec.portalLiveBy; }
   if (r.dsId) { rec.id = r.dsId; if (run) run.saved[r.dsId] = 1; }
@@ -1566,7 +1580,7 @@ function msg(t){ var m = D.querySelector('#gczi-ov [data-zi="msg"]'); if (m) m.t
 var JUNK = /(^|\/)(__MACOSX|\.DS_Store|Thumbs\.db|desktop\.ini)(\/|$)|(^|\/)\._/i;
 function addRow(o){
   if (JUNK.test(o.path) || !o.name) return;
-  var dsM = dsMoney(o), why = dsM === 'certpay' ? '' : dsM === 'submoney' ? 'sub money paperwork' : internalWhy(o.path);   /* patch DOCSUPER: certified payroll may go to the customer; sub money never */
+  var dsM = dsMoney(o), dsSc = dsM ? '' : dsScope(o).k, why = dsM === 'certpay' ? '' : dsM === 'submoney' ? 'sub money paperwork' : dsSc === 'custscope' ? internalWhy(dsUnscope(o.path)) : internalWhy(o.path);   /* patch SCOPERULE: a scope that names no sub is a customer paper */   /* patch DOCSUPER: certified payroll may go to the customer; sub money never */
   var r = { id: 'r' + S.rows.length, path: o.path, folder: o.path.split('/').slice(0, -1).join('/') || '(top level)', name: o.name, size: o.size, type: o.type || '', get: o.get, zipName: o.zipName || '', mtime: +o.mtime || 0,
     cat: isPhoto(o.name, o.type) ? 'Other' : guessCat(o.path, o.type), portal: !why && custOk(o.path), portalWhy: why, portalNote: (!why && !custOk(o.path)) ? 'not clearly customer paperwork — tick to share it' : '', auto: null, pid: '', status: '' };   /* PORTALSTRICT */
   applyFolder(r);   /* patch PORTALFIX: the folder's instruction */
@@ -2193,7 +2207,7 @@ W._gcZipImport = { open: open, openFor: dshOpenFor, ds: function(){ return S ? S
   contractFromText: contractFromText, contractFromRows: contractFromRows, ctPaint: ctPaint,
   schedFromText: schedFromText, rowsToItems: rowsToItems, ymd: ymd,
   refresh: function(){ return refresh(true); }, list: cache, items: items, canImport: canImport,
-  state: function(){ return S ? { rows: S.rows.map(function(r){ return { path: r.path, name: r.name, size: r.size, pid: r.pid, auto: r.auto, cat: r.cat, coCat: r.coCat || '', portal: r.portal, portalWhy: r.portalWhy, portalRule: r.portalRule || '', bs: r.bs || null, certPay: !!r.certPay, subMoney: !!r.subMoney, share: r.share || '', shareWhy: r.shareWhy || '', ds: S.dsIx && S.dsIx['row:' + r.id] ? S.dsIx['row:' + r.id].m.status : '', subs: !!r.subs, sched: r.sched ? { on: r.sched.on, tent: r.sched.tent, n: r.sched.items.length, items: r.sched.items } : null }; }), mode: S.mode, busy: S.busy, done: !!S.done } : null; } };
+  state: function(){ return S ? { rows: S.rows.map(function(r){ return { path: r.path, name: r.name, size: r.size, pid: r.pid, auto: r.auto, cat: r.cat, coCat: r.coCat || '', portal: r.portal, portalWhy: r.portalWhy, portalRule: r.portalRule || '', bs: r.bs || null, certPay: !!r.certPay, subMoney: !!r.subMoney, scopeSubs: !!r.scopeSubs, scopeSub: r.scopeSub || '', share: r.share || '', shareWhy: r.shareWhy || '', ds: S.dsIx && S.dsIx['row:' + r.id] ? S.dsIx['row:' + r.id].m.status : '', subs: !!r.subs, sched: r.sched ? { on: r.sched.on, tent: r.sched.tent, n: r.sched.items.length, items: r.sched.items } : null }; }), mode: S.mode, busy: S.busy, done: !!S.done } : null; } };
 try { console.log('[GC] 📦 Import ZIP of job files (💎 menu) — _gcZipImport'); } catch (e) {}
 /* patch CODOCS: company library API */
 })();

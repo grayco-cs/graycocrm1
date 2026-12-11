@@ -54,7 +54,8 @@ function block(o){
   if (o.portalRule === 'subs') return 'The folder says Sub Portal — the job’s subs see it, never the customer';
   var segs = s(o.path).split('/'); segs.pop();
   if (segs.some(function(x){ return FOLD_NEVER.test(norm(x)); })) return 'The folder says it is not for any portal';
-  var k = ''; try { k = W.GCDocSuper ? W.GCDocSuper.custNever({ name: o.name, zipPath: o.path, cat: o.cat, subMoney: o.subMoney }) : ''; } catch (e) {}
+  var k = '', C0 = W.GCDocSuper; try { k = C0 ? C0.custNever({ name: o.name, zipPath: o.path, cat: o.cat, subMoney: o.subMoney, scopeFor: o.scopeFor }, { subs: C0.subNameList ? C0.subNameList(W._crm || {}) : [] }) : ''; } catch (e) {}   /* patch SCOPERULE: + the sub names */
+  if (k === 'subscope' && !o.subMoney) return 'A sub’s scope (names the sub) — the sub portal only, never the customer';
   if (o.subMoney || k === 'submoney') return 'Sub money paperwork — never shown to customers';
   if (k === 'payroll') return 'Payroll / tax paperwork — never shown to customers';
   if (RESUME.test(norm(s(o.name) + ' ' + s(o.path)))) return 'A résumé — staff paperwork, never shown to customers';

@@ -216,6 +216,7 @@ async function kvRead(keys){
 async function crmData(force){
   if (!force && kvCache && Date.now() - kvCache.at < KV_TTL) return kvCache.data;
   const data = await kvRead(KV_KEYS);
+  try { const sv = await kvRead(['subs', 'vendors']); SUBN = DSC().subNameList(sv); } catch (e) {}   /* patch SCOPERULE: only the names are kept */
   kvCache = { at: Date.now(), data: data };
   return data;
 }
@@ -758,7 +759,10 @@ function MPP(){ return require('./_lib/moneypaper.js'); }   /* patch DOCEDIT2: a
    documents, no sub scopes with prices etc allowed in portals" — sub money paperwork and payroll / tax papers never reach a customer's
    portal, even when someone ticked the box (certified payroll may: docsuper-core.js moneyClass) */
 function DSC(){ return require('../../docsuper-core.js'); }
-function custNeverDoc(d){ try { return !!DSC().custNever(d); } catch (e) { return false; } }
+/* patch SCOPERULE (owner 12/11): "a sub scope with subs' names is for subs, and a scope without sub names is for the portals for customers"
+   — a scope that names one of our subs / suppliers (Subs + Vendors, names read with the CRM data) never reaches a customer's portal */
+let SUBN = [];
+function custNeverDoc(d){ try { return !!DSC().custNever(d, { subs: SUBN }); } catch (e) { return false; } }
 function docShown(d, pid, shownEst){
   if (!d || pidOf(d) !== pid) return false;
   if (custNeverDoc(d)) return false;   /* patch DOCSUPER */

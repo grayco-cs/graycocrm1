@@ -149,6 +149,12 @@ function match(P, data, opts){
   if (kind === 'change_order') audience = P.sideSub && !P.sideCust ? 'sub' : P.sideCust && !P.sideSub ? 'customer' : (opts.subId ? 'sub' : '');
   if ((kind === 'invoice' || kind === 'pay_app') && P.fromUs) audience = 'customer';   /* patch DOCUNIFY: GrayCo's own invoice → the job's 💰 Invoices (the customer's) */
   if (opts.audience === 'sub' || opts.audience === 'customer') audience = opts.audience;
+  /* patch SCOPERULE (owner 12/11): "a sub scope with subs' names is for subs, and a scope without sub names is for the portals for customers" —
+     a scope of work that names none of our subs / suppliers (Subs + Vendors + the job's subs, a "Subcontractor:" / "Sub:" label) → the customer */
+  if (kind === 'scope' && audience === 'sub' && !s(opts.subId) && opts.audience !== 'sub') {
+    try { const DSC = require('../../../docsuper-core.js'); const names = DSC.subNameList({ subs: data.subs, vendors: data.vendors }, p);
+      if (!DSC.subNamed(opts.text || '', names) && !DSC.subLabel(opts.text || '') && !(s(P.names.sub) && DSC.subNamed(P.names.sub, names))) audience = 'customer'; } catch (e) {}
+  }
   /* the sub (sub papers; and who sent an invoice / COI / W-9) */
   let sub = { id: '', name: '', certain: false, why: '', candidates: [] };
   if (audience === 'sub' || (SUBREF_KINDS[kind] && audience !== 'customer')) {
