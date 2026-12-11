@@ -93,7 +93,8 @@ function isGone(j){ return !!j && (low(j.status) === 'archived' || !!j.archivedA
    published addenda without GrayCo's sending details, never the CRM's posting log */
 function subJobView(j, trades, planItems){
   const v = Object.assign({}, j);
-  delete v.log; delete v.archivedFrom; delete v.scopeAsks; delete v.scopeReview;   /* patch SUBSIMPLE: staff only (who was asked about what) */
+  delete v.log; delete v.tradeScopesRemoved; delete v.archivedFrom;   /* patch TRADEEDIT: removed trades' scopes are staff history */
+  delete v.scopeAsks; delete v.scopeReview;   /* patch SUBSIMPLE: staff only (who was asked about what) */
   delete v._po; delete v.poHistory; delete v.poNoMatch; delete v.poNoMatchBy; delete v.poNoMatchAt; delete v.crmProjectAuto; delete v.crmProjectAt; delete v.crmProjectBy; delete v.poAssignedAt;   /* patch BIDPO: staff only */
   delete v.nameSync; delete v.titleSetBy; delete v.titleSetVia;   /* patch BIDDUE: staff only */
   delete v.dueNotify; delete v.dueSetBy; delete v.dueSetVia; delete v.dueAutoAt;   /* patch BIDDUE: staff only (who moved the date, the 🔔 notify mark) */
@@ -118,7 +119,7 @@ function subJobView(j, trades, planItems){
   }
   const mine = (Array.isArray(trades) ? trades : []).map(function(x){ return low(x); }).filter(Boolean);   /* arr() keeps objects only */
   if (Array.isArray(v.tradeScopes) && mine.length) v.tradeScopes = v.tradeScopes.filter(function(ts){ const t = low(ts && ts.trade); return !t || mine.some(function(m){ return t.indexOf(m) > -1 || m.indexOf(t) > -1; }); });
-  if (Array.isArray(v.tradeScopes)) v.tradeScopes = v.tradeScopes.map(function(ts){ return pick(ts, ['id', 'trade', 'scope', 'files']); })   /* patch PLANREQ-C: + the trade's scope files */
+  if (Array.isArray(v.tradeScopes)) v.tradeScopes = v.tradeScopes.map(function(ts){ return pick(ts, ['id', 'trade', 'scope', 'files', 'closed']); })   /* patch TRADEEDIT: + closed ("Closed for new bids") · patch PLANREQ-C: + the trade's scope files */
     .filter(function(ts){ return s(ts.scope) || (Array.isArray(ts.files) && ts.files.length); });   /* patch QAA: a trade with no scope written yet is not an empty box on the sub's page (the trades are listed under "We are bidding") */
   if (Array.isArray(v.addenda)) v.addenda = v.addenda.filter(function(a){ return a && a.publishedAt; }).map(function(a){ return pick(a, ['num', 'date', 'title', 'text', 'files', 'dueFrom', 'dueTo', 'publishedAt', 'updatedAt']); });   /* patch ADDEDIT: + updatedAt ("Updated <date>"; never its history) */
   /* patch BIDVIS (owner 11/19: "just the plans, addendums and scopes"): no invitation to bid / solicitation / bid form, no bid board's page,
@@ -788,7 +789,7 @@ function needSub(who, approvedOnly){
    every job to a sub whose profile has no trades yet. */
 const TRADE_SYN = [/\belectric/, /\b(hvac|mechanical|heating|air condition|a\/c)\b/, /\bplumb/, /\b(drywall|sheetrock|gypsum|metal stud)/, /\bpaint/, /\broof/, /\b(concrete|flatwork|foundation)/, /\b(masonry|brick|block|stone)/, /\b(fire (sprinkler|protection)|sprinkler)/, /\b(low voltage|data cabling|security|alarm)/, /\b(demo|demolition)/, /\binsulation/, /\b(glass|glazing|storefront)/, /\b(doors?|hardware)\b/, /\b(cabinet|millwork|casework)/, /\btile/, /\b(carpet|flooring|vinyl|lvt|lvp)/, /\b(framing|carpentry|framer)/, /\b(site ?work|excavat|grading|earthwork)/, /\b(landscap|irrigation)/, /\b(paving|asphalt)/, /\b(steel|welding|structural)/, /\bgutter/, /\bsiding/, /\b(ceiling|acoustic)/, /\b(abatement|asbestos|mold remediation)/, /\b(janitorial|final clean)/, /\belevator/, /\bfenc/, /\bsignage/];
 function tvList(v){ return (Array.isArray(v) ? v.map(function(x){ return x && typeof x === 'object' ? s(x.trade || x.name) : s(x); }) : s(v).split(/\s*[,;\n]\s*/)).map(function(x){ return low(x).replace(/[^a-z0-9/ ]+/g, ' ').replace(/\s+/g, ' ').trim(); }).filter(Boolean); }
-function jobTrades(j){ return tvList(j && j.tradesSought).concat(tvList((Array.isArray(j && j.tradeScopes) ? j.tradeScopes : []).map(function(t){ return t && t.trade; }))); }
+function jobTrades(j){ return tvList(j && j.tradesSought).concat(tvList((Array.isArray(j && j.tradeScopes) ? j.tradeScopes : []).filter(function(t){ return !(t && t.closed === true); }).map(function(t){ return t && t.trade; }))); }   /* patch TRADEEDIT: a trade closed for new bids does not show the job to new subs of it */
 function tradeOne(a, b){ if (a === b || (a.length > 3 && b.indexOf(a) > -1) || (b.length > 3 && a.indexOf(b) > -1)) return true; return TRADE_SYN.some(function(rx){ return rx.test(a) && rx.test(b); }); }
 function tradeFit(j, profile){
   const want = jobTrades(j); if (!want.length) return true;

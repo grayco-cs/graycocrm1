@@ -1503,7 +1503,7 @@ async function details(who, b){
     const trades = Array.from(new Set(b.trades.map(x => s(x).slice(0, 60)).filter(Boolean))).slice(0, 30);
     const keep = arr(job.tradeScopes), byT = {}; keep.forEach(x => { if (x && s(x.trade)) byT[low(x.trade)] = x; });
     job.tradeScopes = trades.map(tr => byT[low(tr)] || { id: 'ts_' + crypto.randomBytes(4).toString('hex'), trade: tr, scope: '', files: [] })
-      .concat(keep.filter(x => x && !trades.some(tr => low(tr) === low(x.trade)) && (s(x.scope) || arr(x.files).length)));
+      .concat(keep.filter(x => x && !trades.some(tr => low(tr) === low(x.trade)) && (s(x.scope) || arr(x.files).length || x.closed === true)));   /* patch TRADEEDIT: + a trade closed for new bids stays */
     if (s(job.tradesSought) !== trades.join(', ') || job.tradesPicked !== true) { job.tradesSought = trades.join(', '); job.tradesPicked = true; log.push('trades: ' + (job.tradesSought || 'none')); }   /* patch PLANREQ-H: picked by a person */
     out.trades = trades;
   }
