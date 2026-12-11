@@ -196,7 +196,8 @@ export function buildSet(sheets, answers = {}, opts = {}) {
       const best = cands.sort((x, y) => y.a.score * y.s.layerPlan.walls.length - x.a.score * x.s.layerPlan.walls.length)[0];
       if (!best || best.s.layerPlan.walls.length < Math.max(20, L.plan.walls.length * 0.4)) return;
       const LP = planToFrame(best.s.layerPlan, best.a.m, best.s.scale.ftPerPt), old = L.plan; best.s.m = best.s.m || best.a.m;
-      { const keep = new Map(), ws = []; LP.walls.forEach((w, i) => { const dx = Math.abs(w.b.x - w.a.x), dy = Math.abs(w.b.y - w.a.y), ang = Math.atan2(Math.min(dx, dy), Math.max(dx, dy)) * 180 / Math.PI;
+      { const keep = new Map(), ws = [], ob = extentOf(old.walls, 10); LP.walls.forEach((w, i) => { const dx = Math.abs(w.b.x - w.a.x), dy = Math.abs(w.b.y - w.a.y), ang = Math.atan2(Math.min(dx, dy), Math.max(dx, dy)) * 180 / Math.PI;
+          if (ob && !inExtent(w.a, ob) && !inExtent(w.b, ob) && !inExtent({ x: (w.a.x + w.b.x) / 2, y: (w.a.y + w.b.y) / 2 }, ob)) return;   /* wholly off the plan (a border / match line on the wall layer) */
           if (!(ang > 0.3 && ang < 12 && Math.max(dx, dy) > 8)) { keep.set(i, ws.length); ws.push(w); } });   /* a long wall a few degrees off square: lines of two walls paired across */
         LP.openings = LP.openings.filter(o => keep.has(o.wall)).map(o => ({ ...o, wall: keep.get(o.wall) })); LP.walls = ws; }
       L.doubtful = old.walls.filter(w => !backedBy(w, LP.walls)).map(w => ({ a: w.a, b: w.b, t: w.t }));
@@ -487,6 +488,9 @@ export function alignByWalls(base, lay, k) {
   return score >= 0.5 ? { m: [k, 0, 0, k, dx, dy], dx, dy, score: Math.round(score * 100) / 100 } : null;
 }
 /** a wall with a parallel line of `lines` (plan feet) along ≥ half of it, within its thickness + 0.6 ft */
+/** the box around a set of walls, grown by m ft (null for no walls) */
+export function extentOf(walls, m = 0) { const P = (walls || []).flatMap(w => [w.a, w.b]); if (!P.length) return null; return { x0: Math.min(...P.map(p => p.x)) - m, x1: Math.max(...P.map(p => p.x)) + m, y0: Math.min(...P.map(p => p.y)) - m, y1: Math.max(...P.map(p => p.y)) + m }; }
+export const inExtent = (p, b) => p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1;
 export function backedBy(w, lines) {
   const L0 = hyp(w.b.x - w.a.x, w.b.y - w.a.y); if (L0 < 0.1) return false;
   const u = { x: (w.b.x - w.a.x) / L0, y: (w.b.y - w.a.y) / L0 }; let cover = 0;
