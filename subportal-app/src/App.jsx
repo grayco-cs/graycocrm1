@@ -26,6 +26,7 @@ import { psNoPlans, psMailto } from './plansSoon.js';   // patch PLANSSOON   // 
 import { TradeChips as StTradeChips, AreaPicker, areaHas, areaOut, areaFrom, tradesPickedFrom, tradesOut, FinishProfile, finishMissing, AreaFlag, TC as stTC, useTradeList } from './SubTrades.jsx';   // patch SUBTRADES: the master trade list, the service-area picker, "Finish your profile"
 import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEstimateRefs, spFilter, spSignupErr, spRowsOut, spTermsOut, spBlankRow } from './SubPrice.jsx';   // patch SUBPRICE: what a sub does + their prices
 import { WorkTypeChips, WorkTypePills, BidTypePick, KindHead, KindEmpty, splitKinds, isResidentialJob, cleanWorkTypes, PrefStars } from './BidKinds.jsx';   // patch BIDKINDS: commercial / residential bids, a sub's types of work
+import { SubGroupsPanel, GroupInvite } from './SubGroups.jsx';   // patch SUBGROUPS2: 👥 Sub groups (staff) + 👥 Invite a group on ✉️ Invite subs
 import { SuggestInv, FavStar, useFavs, favGroupOf, favGroupName } from './SuggestInv.jsx';   // patch SUGGESTINV: 📨 Suggested invites (the CRM's list, one click sends through invite-send)
 import '../../threadwho-core.js';   // patch NOUNKNOWN: window._gcThreadWho — who a thread is with (never "Unknown"), the same rules as the server and the CRM
 import '../../invite-fit.js';   // patch BIDINVITE2: window._gcInviteFit — the same invitee / trade rules as the server and the CRM
@@ -1476,7 +1477,7 @@ function BidApp() {
   const [user, setUser] = useState(null);
   const [impersonatedFrom, setImpersonatedFrom] = useState(null);  // holds real admin user when previewing as sub
   const [showChangePassword, setShowChangePassword] = useState(false);
-  const [view, setView] = useState('jobs');
+  const [view, setView] = useState(() => { try { return new URLSearchParams(window.location.search).get('view') === 'subgroups' ? 'subgroups' : 'jobs'; } catch (e) { return 'jobs'; } });   /* patch SUBGROUPS2: the CRM's 👷 Subs → 👥 Sub groups link */
   const [activeJob, setActiveJob] = useState(null);
   const rcPapers = usePaperState();   /* patch SUBUX: the server's papers check (DeniedPapers loads it) for "Your next steps" */
   /* patch BIDPOST: the open job follows the job list (plans just uploaded, a plan link just added show at once) */
@@ -1526,7 +1527,7 @@ function BidApp() {
     setLoading(true);
     try {
       setUser(u);
-      setView(u.role === 'sub' && !u.approved ? 'mySettings' : 'jobs');
+      setView(prev => (u.role === 'sub' && !u.approved) ? 'mySettings' : (prev === 'subgroups' && u.role !== 'sub' ? 'subgroups' : 'jobs'));   /* patch SUBGROUPS2: keep ?view=subgroups through sign-in */
       setActiveJob(null);
       await loadAll(u);
     } catch (e) {
@@ -1798,6 +1799,7 @@ function BidApp() {
     { id: 'archive', label: t.planArchive, icon: Building2 },
     { id: 'pending', label: t.pendingSubs, icon: UserCheck },
     { id: 'subs', label: t.approvedSubs, icon: Users },
+    { id: 'subgroups', label: '👥 ' + (curLang() === 'es' ? 'Grupos de subs' : 'Sub groups'), icon: Users },   /* patch SUBGROUPS2 */
     { id: 'suppliers', label: t.approvedSuppliers, icon: Building2 },
     { id: 'team', label: t.teamMembers, icon: Shield },
     { id: 'links', label: t.adminLinks, icon: LinkIcon },
@@ -2021,7 +2023,8 @@ function BidApp() {
               {view === 'jobs' && user && (user.role === 'sub' || user.role === 'supplier') && !impersonatedFrom && !spBannerHidden() && !rcOn &&
                 <SpBanner user={user} onGo={() => { setView('mySettings'); setTimeout(() => { try { const el = document.getElementById('sp-profile'); if (el) { el.scrollIntoView({ block: 'start' }); const b = el.querySelector('[data-sp-edit]'); if (b) b.click(); } } catch (e) { /* ignore */ } }, 400); }}
                   onDismiss={() => { const at = new Date().toISOString(); spBannerHide(); setUsers(users.map(u => u.id === user.id ? { ...u, spBannerOffAt: at } : u)); setUser({ ...user, spBannerOffAt: at }); }} />}   {/* patch SUBPRICE: one-time, dismissible */}
-              {view === 'jobs' && <JobList t={t} jobs={jobs} user={user} users={users}
+              {view === 'subgroups' && isAdmin && <SubGroupsPanel showToast={showToast} />}   {/* patch SUBGROUPS2: the server answers only an Admin / estimator / office */}
+              {(view === 'jobs' || (view === 'subgroups' && !isAdmin)) && <JobList t={t} jobs={jobs} user={user} users={users}
                 invites={invites} onOpen={setActiveJob} bids={bids} />}
               {view === 'myBids' && <MyBids t={t} bids={bids} jobs={jobs} user={user}
                 onOpen={setActiveJob} />}
@@ -8267,6 +8270,9 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
         ✉️ {Ls('Invite ', 'Invitar a ')}{favGroupName(grp)} ({crmDir === null ? '…' : gl.length})
         <span style={{ display: 'block', fontWeight: 500, fontSize: 12, color: styles.text2, marginTop: 2 }}>{gl.length ? Ls('Picks them all — you confirm before anything is sent.', 'Los marca a todos — usted confirma antes de enviar.') : Ls('Nobody in this group yet — star subs on Approved Subs (👤 Profile).', 'Nadie en este grupo — márquelos en Subcontratistas Aprobados (👤 Perfil).')}</span>
       </button>); })()}
+    {/* patch SUBGROUPS2: 👥 Invite a group — ticks its members here (the same pickMany as every quick pick); the person reviews and taps Invite as today */}
+    <GroupInvite job={job} showToast={showToast} onPick={(ms) => { if (!open) { loadDir(); if (groups === null) loadGroups(); } setOpen(true); setView(''); setQ(''); setTrade(''); setEdit(null); setKind('sub');
+      pickMany(ms.map(m => { const e = String(m.email || '').toLowerCase(); return pool[e] || { email: e, name: m.name || '', company: m.company || '', trades: m.trades || [], kind: 'sub', flag: '' }; }), ''); }} />
     <div data-ig="1" style={{ marginBottom: 12, border: `1px solid ${styles.border}`, borderRadius: 8, background: open ? styles.cream : '#fff' }}>
       <button type="button" data-ig-open="1" onClick={toggleOpen} style={{ width: '100%', textAlign: 'left', background: 'transparent', border: 'none', padding: '10px 12px', cursor: 'pointer', fontWeight: 800, fontSize: 13, color: styles.navy }}>
         👥 {t.igPick || 'Pick several'} <span style={{ fontWeight: 500, color: styles.text2, fontSize: 12 }}>— {t.igPickHint || 'all subs, this job’s trades, ⭐ Preferred, recent invitees, your groups'}</span> <span style={{ float: 'right' }}>{open ? '▴' : '▾'}</span>

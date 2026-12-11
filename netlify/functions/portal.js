@@ -2347,7 +2347,8 @@ async function aqSend0(item, now){
   if (/^preq_/.test(s(item.kind))) return require('./_lib/portalreq.js').onApproved(item, now);   /* patch PORTALREQ: a reply / "not possible" note shows in the customer's My requests (no e-mail) */
   if (s(item.kind) === 'sub_contact') return subcLib().onApproved(exports._core, item, now);   /* patch SUBCONTACT: the "Your crew" card — no e-mail */   /* patch PORTALGATE: approved → it shows in the portal (no e-mail) */
   if (mktLib().isMktKind(item.kind)) return mktLib().onApproved(item);
-  if (s(item.kind) === 'bp_notice') return require('./_lib/bp-notice.js').onApproved(item, now);   /* patch SYS2: a bid-job addendum / update to the invited subs */
+  if (s(item.kind) === 'bp_notice') return require('./_lib/bp-notice.js').onApproved(item, now);
+  if (s(item.kind) === 'sub_autoinvite') return require('./_lib/subgroups.js').onApproved(item, now);   /* patch SUBGROUPS2: "Auto-invite N subs to <job>" → the existing invite path */   /* patch SYS2: a bid-job addendum / update to the invited subs */
   if (/^gcp_/.test(s(item.kind))) return require('./_lib/gcp.js').onApproved(item, now);   /* patch GCP: GC pay apps / change orders / company COI / inspection offers */
   if (s(item.kind) === 'sub_lien_request') return require('./_lib/lien.js').onApproved(item, now);   /* patch AUTO-LIEN: the first lien-waiver request to a sub */
   if (s(item.kind) === 'sub_sign_request') return require('./_lib/subsign.js').onApproved(item, now);   /* patch PORTALDOCS2: the first paper-to-sign e-mail to a sub (its button opens the portal) */

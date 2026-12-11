@@ -1467,6 +1467,7 @@ async function saveCollection(who, key, upsert, del, ctx){
              (one notice with the assignment below when this save also named them) */
           APOST().keep(old, rec);
           const apAt = apPoster ? APOST().stamp(old, rec, apPoster, new Date().toISOString()) : '';
+          if (!APOST().onPortal(old) && APOST().onPortal(rec)) notes.push({ kind: 'auto-invite', job: rec, who: { email: who.email, name: s(who.profile && who.profile.name) || who.email } });   /* patch SUBGROUPS2: auto-invite (default OFF) */
           if (apAt) notes.push({ kind: 'admin-post', old: old ? Object.assign({}, old, { contacts: Object.assign({}, old.contacts || {}) }) : null, job: rec, poster: apPoster, who: { email: who.email, name: s(who.profile && who.profile.name) || who.email } });
           /* patch ASSIGNNOTE (owner 12/10): the PM / estimator picked here → that person's 🔔 notice (+ a text in work hours), once — _lib/jobassign.js */
           if (!apAt && !isDraft(rec) && !isGone(rec) && (!old || s(old.pmId) !== s(rec.pmId) || low(old.pmEmail) !== low(rec.pmEmail) || s(old.estimatorId) !== s(rec.estimatorId) || JSON.stringify(old.contacts || null) !== JSON.stringify(rec.contacts || null)))
@@ -2797,6 +2798,7 @@ async function notify(n){
   if (n.kind === 'sf-done') return sfDone(n.what, n.id, n.by);   /* patch SUBFLOW */
   if (n.kind === 'crm-sitewalk') return crmSiteWalkPush(n.jobId, n.by);
   if (n.kind === 'job-assigned') return require('./_lib/jobassign.js').bidJob(n.old, n.job, n.who, { rowEmail: async function(id){ const r = await getRow('users', id); return r ? low(r.email || (r.data && r.data.email)) : ''; } });   /* patch ASSIGNNOTE */
+  if (n.kind === 'auto-invite') return require('./_lib/subgroups.js').onPosted(n.job, n.who);   /* patch SUBGROUPS2: nothing unless an Admin switched auto-invite on */
   if (n.kind === 'admin-post') {   /* patch ADMINPOST: priority 10 + the estimator's notice, then the assignment notices (never twice for one person) */
     const o = { rowEmail: async function(id){ const r = await getRow('users', id); return r ? low(r.email || (r.data && r.data.email)) : ''; } };
     let ar = null; try { ar = await APOST().after(n.old, n.job, n.poster, o); } catch (e) { ar = null; }
@@ -3636,6 +3638,23 @@ async function sgMay(who, job){
     if (r.ok) arr(await r.json()).forEach(function(row){ txt += ' ' + low(row.profile) + ' ' + low(row.role) + ' ' + low(row.admin_tier); }); } catch (e) {}
   try { const u = (await crmUsers()).find(function(x){ return x && low(x.email) === who.email && x.active !== false; }); if (u) txt += ' ' + low(u.role) + ' ' + low(u.profile) + ' ' + low(u.title); } catch (e) {}
   return require('./_lib/suggestinv.js').mayRole(txt);
+}
+/* patch SUBGROUPS2: 👥 Sub groups (the bid site's staff side) — an Admin / Owner, an estimator or the office (by ROLE: gc_staff + the CRM people
+   list, never a name); the auto-invite switches: an Admin / Owner. Everything else is _lib/subgroups.js. */
+async function sgRole(who){
+  if (!who || !who.isAdmin) return { edit: false, admin: false };
+  let txt = low(who.staff && who.staff.role);
+  try { const r = await fetch(sbUrl() + '/rest/v1/gc_staff?select=profile,role,admin_tier&email=eq.' + encodeURIComponent(who.email), { headers: H() });
+    if (r.ok) arr(await r.json()).forEach(function(row){ txt += ' ' + low(row.profile) + ' ' + low(row.role) + ' ' + low(row.admin_tier); }); } catch (e) {}
+  try { const u = (await crmUsers()).find(function(x){ return x && low(x.email) === who.email && x.active !== false; }); if (u) txt += ' ' + low(u.role) + ' ' + low(u.profile) + ' ' + low(u.title); } catch (e) {}
+  return require('./_lib/subgroups.js').roleOf(txt);
+}
+async function subGroupsAct(who, body){
+  if (!who || !who.isAdmin) throw Fail(403, 'GrayCo staff only.');
+  const r = await sgRole(who);
+  const out = await require('./_lib/subgroups.js').act({ email: low(who.email), name: s(who.profile && who.profile.name), edit: r.edit, admin: r.admin }, body || {});
+  if (out && out.code) throw Fail(out.code, out.error);
+  return out;
 }
 /* ⭐ star / unstar a favorite sub (the CRM's ⭐ Preferred flag) — same roles as the suggestions; bid-hub subStar does it (and logs who / when) */
 async function subStar(who, body){
@@ -4622,6 +4641,7 @@ async function spHandler(event) {
     if (action === 'invite-send') return J(200, await inviteSend(who, body));
     if (action === 'invite-suggest') return J(200, await inviteSuggest(who, body));
     if (action === 'sub-star') return J(200, await subStar(who, body));   /* patch SUGGESTINV: ⭐ favorite */
+    if (action === 'sub-groups') return J(200, await subGroupsAct(who, body));   /* patch SUBGROUPS2: 👥 Sub groups (staff; by role) */
     if (action === 'sub-favs') return J(200, await subFavs(who));   /* patch SUGGESTINV: 📨 Suggested invites (read only — the send is invite-send on a person's click) */
     if (action === 'invite-archive') return J(200, await inviteArchive(who, body));
     if (action === 'sub-block') return J(200, await subBlockAct(who, body));   /* patch SUBBLOCK: ⛔ Block this sub (forever) · ✅ Unblock · the list (staff; by role) */
