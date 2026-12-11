@@ -37,6 +37,7 @@ ACC['owner@grayco-cs.com'] = { pw: 'Admin-Pass-1', id: 'auth-owner' }; ACC['sub@
 TOK['tk-owner'] = 'owner@grayco-cs.com'; TOK['tk-sub'] = 'sub@demo.test';
 putRow('users', 'u_sub', { id: 'u_sub', role: 'sub', approved: true, email: 'sub@demo.test', name: 'Demo Sub', company: 'Demo Roofing', trades: ['Roofing'], authUserId: 'auth-sub' }, { user_id: 'u_sub', email: 'sub@demo.test' });
 putRow('subdocs', 'u_sub', { items: [] }, { user_id: 'u_sub' });
+W.H.cset('vendors', [{ id: 'v_sub', name: 'Demo Roofing', company: 'Demo Roofing', email: 'sub@demo.test', isSub: true, subFlag: 'preferred', subFlagAt: '2026-12-01T00:00:00.000Z' }]);   /* patch FAVPHONE: this sub is ⭐ Preferred — it sees the PM / estimator phones (test_FAVPHONE_fn: a normal sub does not) */
 const job = (id, x) => putRow('jobs', id, Object.assign({ id, visibility: 'public', draft: false, bidDueDate: DAY(20), pmId: 'st_pdemo', estimatorId: 'st_edemo', grayCoRole: 'gc', tradesSought: 'Roofing', createdAt: now }, x), { job_id: id });
 const contacts = { pmName: 'Pat Demo', pmPhone: '901-555-0299', pmEmail: 'pdemo@grayco-cs.com', estName: 'Evan Demo', estPhone: '901-555-0300', estEmail: 'edemo@grayco-cs.com' };
 job('J1', { title: 'Warehouse Reroof Demo', address: 'Demo City, TN', status: 'won', wonAt: now, contacts });

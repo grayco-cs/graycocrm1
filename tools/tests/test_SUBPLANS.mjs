@@ -78,6 +78,7 @@ const BOSS = /Wes Owner|wowner@|901-555-0100|Olive Partner|oolive@|901-555-0101/
 /* made-up sub and bid jobs */
 const SUB = { id: 'u_sam', role: 'sub', approved: true, email: 'sam@sampledrywall.test', name: 'Sam Sample', company: 'Sample Drywall LLC', phone: '901-555-0141', trades: ['Drywall'], profileDone: true, serviceArea: 'Memphis' };
 put('users', SUB, { user_id: SUB.id, email: SUB.email });
+KV.vendors = [{ id: 'S9', name: SUB.company, company: SUB.company, email: SUB.email, isSub: true, subFlag: 'preferred', subFlagAt: '2026-12-01T00:00:00.000Z' }];   /* patch FAVPHONE: this sub is ⭐ Preferred — it sees the estimator's phone (test_FAVPHONE_fn: a normal sub does not) */
 put('users', { id: 'st_wowner', role: 'admin', email: WES, name: 'Wes Owner' }, { email: WES });
 put('users', { id: 'st_gestimator', role: 'admin', email: GUS, name: 'Gus Estimator' }, { email: GUS });
 put('subdocs', { id: 'u_sam', items: [{ id: 'd1', type: 'w9', fileRef: 'u/u_sam/w9.pdf' }, { id: 'd2', type: 'insurance_general', expirationDate: day(200), fileRef: 'u/u_sam/gl.pdf' }, { id: 'd3', type: 'insurance_workers_comp', expirationDate: day(150), fileRef: 'u/u_sam/wc.pdf' }] }, { user_id: 'u_sam' });

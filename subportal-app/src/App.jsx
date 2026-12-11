@@ -21,7 +21,9 @@ import { CrmMatches, CrmExtras, applyFill, staffIdOf } from './BsFill.jsx';
 import { SignupFix, sfShows } from './SignupFix.jsx';   // patch DENYREASON: what to fix after a denied sign-up + Send it back   // patch BSFILL: the new-job form fills from the CRM, never a second job
 import { setCurLang, curLang, dloc, fmtDate, fmtDateTime, Tx, txOf, tradeName, tradeDict, projectTypeName, useTxStore, useStaticLang, statusName } from './i18n.jsx';   // patch BIDES: Spanish dates, lists and GrayCo's typed words
 import { LicBox, licErr, licUpload, LicDocFields, licProfileErr } from './TradeLic.jsx';   // patch TRADELIC: Electrical / HVAC / new-construction Plumbing need the license (number + file)
-import { TradeChips as StTradeChips, AreaPicker, areaHas, areaOut, areaFrom, tradesPickedFrom, tradesOut, FinishProfile, finishMissing, AreaFlag, TC as stTC } from './SubTrades.jsx';   // patch SUBTRADES: the master trade list, the service-area picker, "Finish your profile"
+import { teRows, teApply, teBidsFor, teSuggest, teSplitTop } from './tradeEdit.js';
+import { psNoPlans, psMailto } from './plansSoon.js';   // patch PLANSSOON   // patch TRADEEDIT: the job page's trade scopes card (staff)
+import { TradeChips as StTradeChips, AreaPicker, areaHas, areaOut, areaFrom, tradesPickedFrom, tradesOut, FinishProfile, finishMissing, AreaFlag, TC as stTC, useTradeList } from './SubTrades.jsx';   // patch SUBTRADES: the master trade list, the service-area picker, "Finish your profile"
 import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEstimateRefs, spFilter, spSignupErr, spRowsOut, spTermsOut, spBlankRow } from './SubPrice.jsx';   // patch SUBPRICE: what a sub does + their prices
 import { SuggestInv, FavStar, useFavs } from './SuggestInv.jsx';   // patch SUGGESTINV: 📨 Suggested invites (the CRM's list, one click sends through invite-send)
 import '../../threadwho-core.js';   // patch NOUNKNOWN: window._gcThreadWho — who a thread is with (never "Unknown"), the same rules as the server and the CRM
@@ -3022,7 +3024,7 @@ function jobPastDue(j) {
 
 /* patch PLANREQ-T (owner 11/12: "need to put what trades we are bidding on some places"): the job's trades as chips; a sub's own trades
    are highlighted ("Your trade: Drywall") */
-function tradeList(v){ return String(v || '').split(/\s*[,;\/]\s*/).map(x => x.trim()).filter(Boolean); }
+function tradeList(v){ return teSplitTop(v, ',;/\n'); }   /* patch TRADEEDIT: never split inside ( ) */
 function tradeMine(trade, mine){ const a = String(trade).toLowerCase(); try { const T = stTC(); if (T && T.same([trade], mine || [], window._gcTradesVocab)) return true; } catch (e) { /* ignore */ }   /* patch SUBTRADES: the same master trade */
   return (mine || []).some(m => { const b = String(m || '').toLowerCase().trim(); return b && (a.indexOf(b) > -1 || b.indexOf(a) > -1); }); }
 function JobTrades({ t, job, user, max }) {
@@ -3313,8 +3315,9 @@ function JobCard({ t, job, user, users, onClick, myBidExists, bidCount }) {
         fontSize: 12, color: styles.text2, letterSpacing: '-0.01em',
       }}>
         <span>
-          {job.plans?.length || 0} {job.plans?.length === 1 ? t.planOne : t.planMany}
+          {user.role !== 'admin' && psNoPlans(job) ? <PlansSoonMail job={job} users={users} compact /> : <>{job.plans?.length || 0} {job.plans?.length === 1 ? t.planOne : t.planMany}</>}
           {user.role === 'admin' && ` · ${bidCount} ${bidCount === 1 ? t.bid : t.bids}`}
+          {user.role === 'admin' && psNoPlans(job) && <span data-plans-soon-staff="card" style={{ color: styles.text3 || styles.text2 }}>{' · ' + Ls('Subs see: Plans coming soon', 'Los subcontratistas ven: Planos próximamente')}</span>}
         </span>
         <span style={{ display: 'flex', alignItems: 'center', gap: 4, color: styles.accent, fontWeight: 600 }}>
           {t.view} <ChevronRight size={14} />
@@ -3523,12 +3526,23 @@ function AddendumEdit({ t, job, a, showToast, setJobs, onClose }) {
   );
 }
 
+/* patch PLANSSOON (owner 12/11): no plan files and no plan links → subs: "Plans coming soon — e-mail the estimator" + ✉️ (estimator → PM → bids@) */
+function PlansSoonMail({ job, users, compact }) {
+  const href = psMailto(job, users);
+  if (compact) return (<span data-plans-soon-card="1" style={{ color: '#92400E', fontWeight: 600 }}>📐 {Ls('Plans coming soon — e-mail the estimator', 'Planos próximamente — escriba al estimador')}{' '}
+    <a href={href} data-plans-soon-mail="card" onClick={e => e.stopPropagation()} aria-label={Ls('E-mail the estimator', 'Escribir al estimador')} style={{ textDecoration: 'none' }}>✉️</a></span>);
+  return (<div data-plans-soon-line="1" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
+    <span style={{ fontWeight: 700, fontSize: 15 }}>📐 {Ls("Plans coming soon — if you're interested, e-mail the estimator", 'Planos próximamente — si le interesa, escriba al estimador')}</span>
+    <a href={href} data-plans-soon-mail="page" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 8, background: styles.accent, color: styles.navy, fontWeight: 700, fontSize: 14, textDecoration: 'none' }}>✉️ {Ls('E-mail the estimator', 'Escribir al estimador')}</a>
+  </div>);
+}
+function PlansSoonStaffNote() { return <div data-plans-soon-staff="1" style={{ fontSize: 12, color: styles.text3 || styles.text2, marginTop: 4 }}>{Ls('Subs see: Plans coming soon', 'Los subcontratistas ven: Planos próximamente')}</div>; }
 function pc0(job) { return !!(job && job.planContact); }
 function PlanContactLine({ t, pc }) {   /* patch SUBPLANS */
   return (<div data-plancontact={pc.role === 'office' ? 'office' : 'estimator'} style={{ fontSize: 13, color: styles.text2, marginBottom: 6 }}>{t.spPlanQ}: <b style={{ color: styles.text }}>{pc.role === 'office' ? t.spOffice : t.spEst + ' ' + (pc.name || '')}</b>
     {pc.phone ? <> · <a href={`tel:${String(pc.phone).replace(/[^\d+]/g, '')}`} style={{ color: styles.accentDk || styles.primary, fontWeight: 700 }}>📞 {pc.phone}</a></> : null}</div>);
 }
-function PlansRequests({ t, job, user, isAdmin, showToast, onAdded, onLink, onAddendum }) {
+function PlansRequests({ t, job, user, isAdmin, showToast, onAdded, onLink, onAddendum, users }) {
   const [reqs, setReqs] = useState(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -3595,6 +3609,7 @@ function PlansRequests({ t, job, user, isAdmin, showToast, onAdded, onLink, onAd
         <Btn data-plans="upload" disabled={busy} onClick={() => fileRef.current && fileRef.current.click()}>{busy ? t.plansUploading : '⬆ ' + t.uploadPlansZip}</Btn>
         <div style={{ fontSize: 11, color: styles.text2, marginTop: 6 }}>{t.plansZipHint}</div>
         {onLink && <PlanLinkBox t={t} job={job} showToast={showToast} onLink={onLink} />}
+        {psNoPlans(job) && <PlansSoonStaffNote />}
       </div>
     );
   }
@@ -3637,7 +3652,7 @@ function PlansRequests({ t, job, user, isAdmin, showToast, onAdded, onLink, onAd
   const planLine = pc ? <div style={{ marginTop: 8 }}><PlanContactLine t={t} pc={pc} /></div> : null;
   return (
     <div id="plans-request" data-planreq-big="1" data-plans-soon="1" style={{ marginBottom: 12, padding: 12, borderRadius: 8, background: '#FFFBEB', border: `1px solid ${styles.accent}` }}>
-      {!mineOpen && <div data-plans-soon-title="1" style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>{t.plansSoon}</div>}
+      {!mineOpen && <PlansSoonMail job={job} users={users} />}
       {mineOpen && (mine.needs || ['plans']).indexOf('plans') > -1 ? <div data-plans="asked" data-spreq="open" style={{ fontWeight: 600 }}>✓ {t.spReqd}</div> : status}
       {err && !form && <div role="alert" data-planreq-err="1" style={{ color: '#B91C1C', fontSize: 13 }}>{err}</div>}
       {!mineOpen && !form && <>
@@ -3928,6 +3943,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
       bidResultsSharing: editForm.bidResultsSharing,
       grayCoRole: editForm.grayCoRole,
       tradesSought: editForm.tradesSought,
+      ...(String(editForm.tradesSought || '') !== String(job.tradesSought || '') ? { tradesPicked: true } : {}),   /* patch TRADEEDIT: trades typed by a person = picked */
       suppliersCanQuote: !!editForm.suppliersCanQuote, materialList: editForm.materialList || '', showSupplierMaterials: !!editForm.showSupplierMaterials,
       tradeScopes: editForm.tradeScopes,
       scope: editForm.scope,
@@ -4536,8 +4552,10 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
           {/* patch PLANREQ-E: what GrayCo filled in on 📂 Manage → 📝 Details (never internal notes / the RSVP list — the server leaves them out) */}
           <BidDetails t={t} job={job} users={users} />
 
+          {/* patch TRADEEDIT: staff who can edit the job add / rename / remove / reorder trades and write each scope right here */}
+          {isAdmin && <TradeScopesStaff t={t} job={job} bids={jobBids} user={user} setJobs={setJobs} showToast={showToast} />}
           {/* Trade-specific scopes (optional) — one card per trade */}
-          {job.tradeScopes && job.tradeScopes.length > 0 && (
+          {!isAdmin && job.tradeScopes && job.tradeScopes.length > 0 && (
             <Card style={{ marginBottom: 16 }}>
               <h3 style={sectionTitleStyle}><Briefcase size={18} /> {t.tradeScopes}</h3>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -4554,6 +4572,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                     }}>
                       🔨 {ts.trade ? tradeName(ts.trade, job.id) : `${t.tradeName} ${idx + 1}`}
                     </div>
+                    {ts.closed && <span data-ts-closed={ts.trade || ''} style={{ marginLeft: 8, fontSize: 12, fontWeight: 600, color: styles.text2 }}>🔒 {Ls('Closed for new bids', 'Cerrado a ofertas nuevas')}</span>}   {/* patch TRADEEDIT */}
                     {ts.scope && (
                       <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.55, fontSize: 14, color: styles.text }}>
                         <Tx text={ts.scope} jobId={job.id} />
@@ -4691,7 +4710,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                 <Btn size="sm" icon={Download} data-zip="1" disabled={zipBusy} onClick={zipAll}>{zipBusy ? t.zipBusy : t.zipAll}</Btn>
               </div>
             )}
-            <PlansRequests t={t} job={job} user={user} isAdmin={isAdmin} showToast={showToast} onAddendum={files => { setAddPrefill({ files, num: (files.find(f => f.num) || {}).num || 0, at: Date.now() }); setTimeout(() => { const el = document.getElementById('bid-addenda'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50); }}
+            <PlansRequests t={t} job={job} user={user} users={users} isAdmin={isAdmin} showToast={showToast} onAddendum={files => { setAddPrefill({ files, num: (files.find(f => f.num) || {}).num || 0, at: Date.now() }); setTimeout(() => { const el = document.getElementById('bid-addenda'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50); }}
               onAdded={(added, scoped) => { loadPlansFor(job.id).then(setFullPlans).catch(() => {});
                 /* patch PLANREQ-C: files sorted into a trade's scope changed the job on the server — take the server's copy (never save a stale one over it) */
                 if ((scoped || []).length) api('load', { keys: ['jobs'] }).then(r => { const fresh = ((r && r.data && r.data.jobs) || []).find(x => x.id === job.id); if (fresh) setJobs(js => js.map(j => j.id === job.id ? { ...j, ...fresh } : j)); }).catch(() => {});
@@ -5503,6 +5522,163 @@ function TradeScopesEditor({ t, tradeScopes, setTradeScopes, showToast }) {
 }
 
 /* ============================================================
+   patch TRADEEDIT (owner 12/11: "need to be able to add trades here and edit stuff") — the job page's TRADE-SPECIFIC SCOPES card
+   for GrayCo staff who can edit the job (the same people as ✎ Edit Job Details: isAdmin). Each trade: click its scope to edit it
+   inline (Ctrl/Cmd+Enter saves, Esc cancels), ✏️ rename, 🗑 remove (inline "Remove Framing? Yes / No" — a trade with bids is kept,
+   closed for new bids; its bids are never touched), ↑ ↓ or drag ⠿ to reorder; ＋ Add a trade (the bid site's standard trade list
+   with type-ahead, or a new trade typed). Saved through the same job save as ✎ Edit Job Details (tradesSought + tradeScopes +
+   tradesPicked) and logged in the job's log; the rules are in tradeEdit.js. Subs see only trades with a scope (unchanged).
+   ============================================================ */
+function TradeScopesStaff({ t, job, bids, user, setJobs, showToast }) {
+  const rows = teRows(job);
+  const [edit, setEdit] = useState(null);        // { id, kind: 'scope' | 'rename', val }
+  const [ask, setAsk] = useState(null);          // the row id asked "Remove …?"
+  const [adding, setAdding] = useState(false);
+  const [add, setAdd] = useState({ trade: '', scope: '' });
+  const [sug, setSug] = useState(false);
+  const [hi, setHi] = useState(-1);
+  const [drag, setDrag] = useState(null);
+  const [over, setOver] = useState(null);
+  const { groups } = useTradeList('sub');
+  const es = curLang() === 'es';
+  const me = user.name || user.email || 'GrayCo';
+  const name = r => (r.trade ? tradeName(r.trade, job.id) : t.tradeName);
+  function run(op, okMsg) {
+    const r = teApply(job, op, { by: me, bids });
+    if (r.err) { showToast(r.err, 'error'); return false; }
+    if (!r.job) return true;   /* nothing changed */
+    setJobs(list => list.map(j => j.id === job.id ? r.job : j));
+    if (okMsg) showToast(okMsg);
+    return true;
+  }
+  const saveEdit = () => { if (!edit) return; const ok = edit.kind === 'scope' ? run({ kind: 'scope', id: edit.id, scope: edit.val }, Ls('Scope saved.', 'Alcance guardado.')) : run({ kind: 'rename', id: edit.id, to: edit.val }, Ls('Trade renamed.', 'Especialidad renombrada.')); if (ok) setEdit(null); };
+  const list = adding ? teSuggest(groups, add.trade, job, es ? 'es' : 'en') : [];
+  const exact = list.some(x => x.en.toLowerCase() === add.trade.trim().toLowerCase() || x.es.toLowerCase() === add.trade.trim().toLowerCase());
+  const pick = x => { setAdd(a => ({ ...a, trade: x.en })); setSug(false); setHi(-1); };
+  const doAdd = () => { if (run({ kind: 'add', trade: add.trade, scope: add.scope }, Ls('Trade added.', 'Especialidad agregada.'))) { setAdd({ trade: '', scope: '' }); setAdding(false); setSug(false); } };
+  const iconBtn = { background: '#fff', border: `1px solid ${styles.border}`, borderRadius: 8, padding: '4px 8px', fontSize: 13, cursor: 'pointer', color: styles.text, lineHeight: 1.2, fontFamily: styles.fontBody };
+  const keysScope = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveEdit(); } else if (e.key === 'Escape') { e.preventDefault(); setEdit(null); } };
+  return (
+    <Card style={{ marginBottom: 16 }}>
+      <div data-ts-card="staff" style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+        <h3 style={sectionTitleStyle}><Briefcase size={18} /> {t.tradeScopes}</h3>
+        <span style={{ fontSize: 12, color: styles.text3 }}>{Ls('Click a scope to edit it · subs see only trades with a scope', 'Haga clic en un alcance para editarlo · los subs solo ven especialidades con alcance')}</span>
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {rows.length === 0 && <div data-ts-none="1" style={{ fontSize: 13, color: styles.text3 }}>{Ls('No trades on this job yet.', 'Este trabajo aún no tiene especialidades.')}</div>}
+        {rows.map((r, idx) => {
+          const ed = edit && edit.id === r.id ? edit : null, nb = teBidsFor(bids, r).length;
+          return (
+            <div key={r.id} data-ts-row={r.trade} onDragOver={e => { if (drag && drag !== r.id) { e.preventDefault(); setOver(r.id); } }} onDragLeave={() => setOver(o => o === r.id ? null : o)}
+              onDrop={e => { e.preventDefault(); if (drag && drag !== r.id) run({ kind: 'move', id: drag, to: idx }); setDrag(null); setOver(null); }}
+              style={{ border: `1px solid ${over === r.id ? styles.accent : styles.border}`, borderRadius: 10, padding: 14, background: r.closed ? '#F1F5F9' : styles.surface, opacity: drag === r.id ? 0.5 : 1 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+                <span data-ts-handle={r.trade} draggable onDragStart={e => { setDrag(r.id); try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', r.id); } catch (x) { /* ignore */ } }} onDragEnd={() => { setDrag(null); setOver(null); }}
+                  title={Ls('Drag to reorder', 'Arrastre para reordenar')} style={{ cursor: 'grab', color: styles.text3, fontSize: 16, userSelect: 'none', padding: '0 2px' }}>⠿</span>
+                {ed && ed.kind === 'rename' ? (
+                  <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <input data-ts-rename={r.trade} autoFocus value={ed.val} maxLength={60} onChange={e => setEdit({ ...ed, val: e.target.value })}
+                      onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); saveEdit(); } else if (e.key === 'Escape') setEdit(null); }} style={{ ...inputStyle, padding: '6px 10px', width: 220, fontWeight: 600 }} />
+                    <Btn size="sm" data-ts-rename-save="1" onClick={saveEdit}>{Ls('Save', 'Guardar')}</Btn>
+                    <Btn size="sm" variant="ghost" onClick={() => setEdit(null)}>{Ls('Cancel', 'Cancelar')}</Btn>
+                  </span>
+                ) : (
+                  <span style={{ display: 'inline-block', padding: '4px 10px', background: r.closed ? '#CBD5E1' : styles.accent, color: styles.navy, fontSize: 12, fontWeight: 700, borderRadius: styles.radiusFull, letterSpacing: '-0.01em' }}>🔨 {name(r)}</span>
+                )}
+                {r.closed && <span data-ts-closed={r.trade} style={{ fontSize: 12, fontWeight: 600, color: styles.text2 }}>🔒 {Ls('Closed for new bids', 'Cerrado a ofertas nuevas')}{nb ? ' · ' + nb + ' ' + (nb === 1 ? Ls('bid', 'oferta') : Ls('bids', 'ofertas')) : ''}</span>}
+                <span style={{ flex: 1 }} />
+                {!ed && <span style={{ display: 'inline-flex', gap: 4 }}>
+                  <button type="button" data-ts-up={r.trade} disabled={idx === 0} title={Ls('Move up', 'Subir')} onClick={() => run({ kind: 'move', id: r.id, to: idx - 1 })} style={{ ...iconBtn, opacity: idx === 0 ? 0.35 : 1, cursor: idx === 0 ? 'default' : 'pointer' }}>↑</button>
+                  <button type="button" data-ts-down={r.trade} disabled={idx === rows.length - 1} title={Ls('Move down', 'Bajar')} onClick={() => run({ kind: 'move', id: r.id, to: idx + 1 })} style={{ ...iconBtn, opacity: idx === rows.length - 1 ? 0.35 : 1, cursor: idx === rows.length - 1 ? 'default' : 'pointer' }}>↓</button>
+                  <button type="button" data-ts-ren={r.trade} title={Ls('Rename', 'Renombrar')} onClick={() => { setAsk(null); setEdit({ id: r.id, kind: 'rename', val: r.trade || '' }); }} style={iconBtn}>✏️</button>
+                  {r.closed
+                    ? <button type="button" data-ts-reopen={r.trade} title={Ls('Open for bids again', 'Abrir a ofertas otra vez')} onClick={() => run({ kind: 'reopen', id: r.id }, Ls('Open for bids again.', 'Abierto a ofertas otra vez.'))} style={iconBtn}>🔓 {Ls('Reopen', 'Reabrir')}</button>
+                    : <button type="button" data-ts-del={r.trade} title={Ls('Remove', 'Quitar')} onClick={() => { setEdit(null); setAsk(r.id); }} style={iconBtn}>🗑</button>}
+                </span>}
+              </div>
+              {ask === r.id && (
+                <div data-ts-ask={r.trade} role="alert" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 13, fontWeight: 600, color: styles.text, background: '#fff', border: `1px solid ${styles.border}`, borderRadius: 8, padding: '8px 10px', marginBottom: 8 }}>
+                  {nb
+                    ? <span>{Ls(`${name(r)} has ${nb} bid${nb === 1 ? '' : 's'} — it stays on the job, closed for new bids (the bids are kept). Close it?`, `${name(r)} tiene ${nb} oferta${nb === 1 ? '' : 's'} — se queda en el trabajo, cerrada a ofertas nuevas (las ofertas se guardan). ¿Cerrarla?`)}</span>
+                    : <span>{Ls(`Remove ${name(r)}?`, `¿Quitar ${name(r)}?`)}{r.scope ? <span style={{ fontWeight: 400, color: styles.text2 }}> {Ls('(its scope is kept in the job’s log)', '(su alcance se guarda en el registro del trabajo)')}</span> : null}</span>}
+                  <Btn size="sm" variant="danger" data-ts-yes="1" onClick={() => { if (run({ kind: 'remove', id: r.id }, nb ? Ls('Closed for new bids — bids kept.', 'Cerrada a ofertas nuevas — ofertas guardadas.') : Ls('Trade removed.', 'Especialidad quitada.'))) setAsk(null); }}>{nb ? Ls('Yes, close it', 'Sí, cerrar') : Ls('Yes', 'Sí')}</Btn>
+                  <Btn size="sm" variant="ghost" data-ts-no="1" onClick={() => setAsk(null)}>{Ls('No', 'No')}</Btn>
+                </div>
+              )}
+              {ed && ed.kind === 'scope' ? (
+                <div data-ts-editing={r.trade}>
+                  <textarea autoFocus data-ts-scope-input={r.trade} value={ed.val} onChange={e => setEdit({ ...ed, val: e.target.value })} onKeyDown={keysScope}
+                    placeholder={Ls(`What the ${r.trade || 'trade'} sub should price — included work, exclusions, notes…`, `Lo que el sub de ${name(r)} debe cotizar — trabajo incluido, exclusiones, notas…`)}
+                    style={{ ...inputStyle, minHeight: 110, resize: 'vertical', lineHeight: 1.5 }} />
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+                    <Btn size="sm" icon={Check} data-ts-save="1" onClick={saveEdit}>{Ls('Save', 'Guardar')}</Btn>
+                    <Btn size="sm" variant="ghost" data-ts-cancel="1" onClick={() => setEdit(null)}>{Ls('Cancel', 'Cancelar')}</Btn>
+                    <span style={{ fontSize: 11, color: styles.text3 }}>{Ls('Ctrl/⌘ + Enter saves · Esc cancels', 'Ctrl/⌘ + Enter guarda · Esc cancela')}</span>
+                  </div>
+                </div>
+              ) : (
+                <div data-ts-scope={r.trade} role="button" tabIndex={0} title={Ls('Click to edit the scope', 'Haga clic para editar el alcance')}
+                  onClick={() => { setAsk(null); setEdit({ id: r.id, kind: 'scope', val: r.scope || '' }); }}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setAsk(null); setEdit({ id: r.id, kind: 'scope', val: r.scope || '' }); } }}
+                  style={{ cursor: 'text', borderRadius: 6, padding: '4px 6px', margin: '0 -6px', whiteSpace: 'pre-wrap', lineHeight: 1.55, fontSize: 14, color: r.scope ? styles.text : styles.text3, fontStyle: r.scope ? 'normal' : 'italic' }}>
+                  {r.scope ? <Tx text={r.scope} jobId={job.id} /> : Ls('Add scope for subs…', 'Agregar alcance para los subs…')}
+                </div>
+              )}
+              {(r.files || []).length > 0 && <div data-tradefiles={r.trade || ''} style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 }}>
+                {(r.files || []).map((f, i) => (
+                  <div key={f.fileRef || i} data-scopefile={f.name} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '8px 12px', background: styles.cream, borderRadius: 6, border: `1px solid ${styles.border}`, fontSize: 13 }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}><FileText size={16} color={styles.accent} style={{ flexShrink: 0 }} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span></span>
+                    {f.dataUrl && <PdfBtns t={t} f={f} url={f.dataUrl}><Btn size="sm" icon={Download} onClick={() => openFile(f.dataUrl, f.name)}>{t.downloadPlans}</Btn></PdfBtns>}
+                  </div>))}
+              </div>}
+            </div>
+          );
+        })}
+        <div data-ts-add="1">
+          {!adding ? (
+            <Btn size="sm" variant="ghost" data-ts-add-open="1" onClick={() => { setAdding(true); setSug(true); setEdit(null); setAsk(null); }}>＋ {Ls('Add a trade', 'Agregar una especialidad')}</Btn>
+          ) : (
+            <div data-ts-add-box="1" style={{ border: `1px dashed ${styles.accent}`, borderRadius: 10, padding: 14, background: '#FFFBEB' }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: styles.text2, marginBottom: 4 }}>{Ls('Trade', 'Especialidad')}</div>
+              <div style={{ position: 'relative', marginBottom: 10 }}>
+                <input data-ts-add-trade="1" autoFocus value={add.trade} maxLength={60} autoComplete="off"
+                  placeholder={Ls('Start typing — Framing, Roofing, Electrical… or a new trade', 'Empiece a escribir — Estructura, Techos, Eléctrico… o una nueva')}
+                  onChange={e => { setAdd({ ...add, trade: e.target.value }); setSug(true); setHi(-1); }} onFocus={() => setSug(true)} onBlur={() => setTimeout(() => setSug(false), 150)}
+                  onKeyDown={e => {
+                    if (e.key === 'ArrowDown') { e.preventDefault(); setSug(true); setHi(h => Math.min(list.length - 1, h + 1)); }
+                    else if (e.key === 'ArrowUp') { e.preventDefault(); setHi(h => Math.max(-1, h - 1)); }
+                    else if (e.key === 'Enter') { e.preventDefault(); if (sug && hi >= 0 && list[hi]) pick(list[hi]); else doAdd(); }
+                    else if (e.key === 'Escape') setSug(false);
+                  }}
+                  style={{ ...inputStyle, padding: '9px 12px', fontWeight: 600 }} />
+                {sug && (list.length > 0 || add.trade.trim()) && (
+                  <div role="listbox" data-ts-sugs="1" style={{ position: 'absolute', zIndex: 20, left: 0, right: 0, top: '100%', marginTop: 4, background: '#fff', border: `1px solid ${styles.border}`, borderRadius: 10, boxShadow: styles.shadowMd, maxHeight: 260, overflowY: 'auto' }}>
+                    {list.map((x, i) => (
+                      <button key={x.id || x.en} type="button" role="option" aria-selected={i === hi} data-ts-sug={x.en} onMouseDown={e => { e.preventDefault(); pick(x); }}
+                        style={{ display: 'block', width: '100%', textAlign: 'left', border: 'none', background: i === hi ? styles.accentSoft : '#fff', padding: '8px 12px', fontSize: 14, cursor: 'pointer', color: styles.text, fontFamily: styles.fontBody }}>
+                        {es ? x.es : x.en}{es && x.es !== x.en ? <span style={{ color: styles.text3, fontSize: 12 }}> · {x.en}</span> : null}
+                      </button>))}
+                    {add.trade.trim() && !exact && <div data-ts-sug-new="1" style={{ padding: '8px 12px', fontSize: 13, color: styles.text2, borderTop: list.length ? `1px solid ${styles.border}` : 'none' }}>＋ {Ls(`“${add.trade.trim()}” — add as a new trade`, `“${add.trade.trim()}” — agregar como especialidad nueva`)}</div>}
+                  </div>
+                )}
+              </div>
+              <div style={{ fontSize: 12, fontWeight: 600, color: styles.text2, marginBottom: 4 }}>{Ls('Scope for subs (optional)', 'Alcance para los subs (opcional)')}</div>
+              <textarea data-ts-add-scope="1" value={add.scope} onChange={e => setAdd({ ...add, scope: e.target.value })}
+                onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); doAdd(); } }}
+                placeholder={Ls('What this trade should price — you can add it later', 'Lo que esta especialidad debe cotizar — puede agregarlo después')} style={{ ...inputStyle, minHeight: 70, resize: 'vertical' }} />
+              <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                <Btn size="sm" icon={Plus} data-ts-add-go="1" disabled={!add.trade.trim()} onClick={doAdd}>{Ls('Add', 'Agregar')}</Btn>
+                <Btn size="sm" variant="ghost" data-ts-add-cancel="1" onClick={() => { setAdding(false); setAdd({ trade: '', scope: '' }); setSug(false); }}>{Ls('Cancel', 'Cancelar')}</Btn>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+/* ============================================================
    ADD JOB — with AI plan analysis
    ============================================================ */
 function AddJob({ t, jobs, setJobs, user, users, showToast, setView, onOpen }) {
@@ -5850,7 +6026,7 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView, onOpen }) {
             <div style={{ fontSize: 11, color: styles.text3, marginTop: 4, lineHeight: 1.4 }}>{t.tradesSoughtHint}</div>
             {tradesSugg.length > 0 && <div data-bsfill-trades="1" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
               <span style={{ fontSize: 11, color: styles.text2 }}>{Ls('💡 From the CRM (tap to add):', '💡 Del CRM (toque para agregar):')}</span>
-              {tradesSugg.filter(tr => !String(form.tradesSought || '').toLowerCase().split(/\s*,\s*/).includes(tr.toLowerCase())).map(tr => (
+              {tradesSugg.filter(tr => !teSplitTop(String(form.tradesSought || '').toLowerCase()).includes(tr.toLowerCase())).map(tr => (
                 <button key={tr} type="button" data-bsfill-trade={tr} onClick={() => setForm(fm => ({ ...fm, tradesSought: [fm.tradesSought, tr].filter(x => String(x || '').trim()).join(', ') }))}
                   style={{ border: `1px dashed ${styles.borderDk}`, background: '#fff', borderRadius: 999, padding: '4px 10px', fontSize: 12, cursor: 'pointer' }}>＋ {tr}</button>))}
             </div>}
@@ -8488,7 +8664,7 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
     if (lw.length) setMsg(m => [m, lw.join(' ')].filter(Boolean).join(' · '));   /* patch TRADELIC */
     setBusy(false);
   }
-  const jobTrades = mbJobTrades(job);
+  const jobTrades = mbJobTrades(job, true);   /* patch TRADEEDIT: a trade closed for new bids gets no "Invite all" chip */
   const pill = on => ({ border: `1px solid ${on ? styles.accent : styles.border}`, background: on ? '#FFFBEB' : '#fff', borderRadius: 999, padding: '5px 10px', cursor: 'pointer', fontWeight: 700, fontSize: 12, color: styles.text, maxWidth: '100%', overflowWrap: 'anywhere', textAlign: 'left' });
   const small = { fontSize: 12, color: styles.text2 };
   const wrap = { overflowWrap: 'anywhere', wordBreak: 'break-word', minWidth: 0 };
@@ -8866,9 +9042,9 @@ function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, sh
    ============================================================ */
 const MB_VIA = () => [['email', 'E-mail'], ['phone', Ls('Phone', 'Teléfono')], ['paper', Ls('Paper / PDF', 'Papel / PDF')], ['text', Ls('Text', 'Texto')], ['in person', Ls('In person', 'En persona')]];
 const mbDay = iso => { const d = String(iso || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : ''; };
-function mbJobTrades(job) {
-  const a = Array.isArray(job && job.tradesSought) ? job.tradesSought.map(x => (x && typeof x === 'object' ? x.trade : x)) : String((job && job.tradesSought) || '').split(/\s*[,;\n]\s*/);
-  const b = (Array.isArray(job && job.tradeScopes) ? job.tradeScopes : []).map(x => x && x.trade);
+function mbJobTrades(job, openOnly) {
+  const a = Array.isArray(job && job.tradesSought) ? job.tradesSought.map(x => (x && typeof x === 'object' ? x.trade : x)) : teSplitTop(job && job.tradesSought);
+  const b = (Array.isArray(job && job.tradeScopes) ? job.tradeScopes : []).filter(x => !(openOnly && x && x.closed)).map(x => x && x.trade);   /* patch TRADEEDIT: openOnly → no closed trades */
   return a.concat(b).map(x => String(x || '').trim()).filter((x, i, l) => x && l.indexOf(x) === i);
 }
 /* the form: mode 'card' (a sub on the Activity list: their portal account), 'other' (pick / type), 'edit' (a manual bid) */

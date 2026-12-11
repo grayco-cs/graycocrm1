@@ -93,7 +93,8 @@ function isGone(j){ return !!j && (low(j.status) === 'archived' || !!j.archivedA
    published addenda without GrayCo's sending details, never the CRM's posting log */
 function subJobView(j, trades, planItems){
   const v = Object.assign({}, j);
-  delete v.log; delete v.archivedFrom; delete v.scopeAsks; delete v.scopeReview;   /* patch SUBSIMPLE: staff only (who was asked about what) */
+  delete v.log; delete v.tradeScopesRemoved; delete v.archivedFrom;   /* patch TRADEEDIT: removed trades' scopes are staff history */
+  delete v.scopeAsks; delete v.scopeReview;   /* patch SUBSIMPLE: staff only (who was asked about what) */
   delete v._po; delete v.poHistory; delete v.poNoMatch; delete v.poNoMatchBy; delete v.poNoMatchAt; delete v.crmProjectAuto; delete v.crmProjectAt; delete v.crmProjectBy; delete v.poAssignedAt;   /* patch BIDPO: staff only */
   delete v.nameSync; delete v.titleSetBy; delete v.titleSetVia;   /* patch BIDDUE: staff only */
   delete v.dueNotify; delete v.dueSetBy; delete v.dueSetVia; delete v.dueAutoAt;   /* patch BIDDUE: staff only (who moved the date, the 🔔 notify mark) */
@@ -118,7 +119,7 @@ function subJobView(j, trades, planItems){
   }
   const mine = (Array.isArray(trades) ? trades : []).map(function(x){ return low(x); }).filter(Boolean);   /* arr() keeps objects only */
   if (Array.isArray(v.tradeScopes) && mine.length) v.tradeScopes = v.tradeScopes.filter(function(ts){ const t = low(ts && ts.trade); return !t || mine.some(function(m){ return t.indexOf(m) > -1 || m.indexOf(t) > -1; }); });
-  if (Array.isArray(v.tradeScopes)) v.tradeScopes = v.tradeScopes.map(function(ts){ return pick(ts, ['id', 'trade', 'scope', 'files']); })   /* patch PLANREQ-C: + the trade's scope files */
+  if (Array.isArray(v.tradeScopes)) v.tradeScopes = v.tradeScopes.map(function(ts){ return pick(ts, ['id', 'trade', 'scope', 'files', 'closed']); })   /* patch TRADEEDIT: + closed ("Closed for new bids") · patch PLANREQ-C: + the trade's scope files */
     .filter(function(ts){ return s(ts.scope) || (Array.isArray(ts.files) && ts.files.length); });   /* patch QAA: a trade with no scope written yet is not an empty box on the sub's page (the trades are listed under "We are bidding") */
   if (Array.isArray(v.addenda)) v.addenda = v.addenda.filter(function(a){ return a && a.publishedAt; }).map(function(a){ return pick(a, ['num', 'date', 'title', 'text', 'files', 'dueFrom', 'dueTo', 'publishedAt', 'updatedAt']); });   /* patch ADDEDIT: + updatedAt ("Updated <date>"; never its history) */
   /* patch BIDVIS (owner 11/19: "just the plans, addendums and scopes"): no invitation to bid / solicitation / bid form, no bid board's page,
@@ -588,7 +589,49 @@ async function phoneGateJobs(list, ctx){
     if (s(o.pmPhone) && [o.pmEmail, v.pmEmail, ids[s(v.pmId)]].some(hidden)) delete o.pmPhone;
     if (s(o.estPhone) && [o.estEmail, v.estimatorEmail, ids[s(v.estimatorId)]].some(hidden)) delete o.estPhone;
     return Object.assign({}, v, { contacts: o });
-  }).reduce(function(p, v){ return p.then(function(out){ return subPlanGate(v, ctx).then(function(g){ out.push(g); return out; }); }); }, Promise.resolve([]));   /* patch SUBPLANS */
+  }).reduce(function(p, v){ return p.then(function(out){ return subPlanGate(v, ctx).then(function(g){ out.push(g); return out; }); }); }, Promise.resolve([]))   /* patch SUBPLANS */
+    .then(async function(out){ return ctx && ctx.viewer && !(await viewerPreferred(ctx.viewer, ctx)) ? out.map(favStripJob) : out; });   /* patch FAVPHONE: not ⭐ Preferred → no staff phone */
+}
+/* patch FAVPHONE (owner 12/11: "only favorited subs can see the phone numbers of the estimator or PM; other subs just see the e-mails"):
+   a sub's / supplier's view keeps GrayCo people's phone numbers only when that company is ⭐ Preferred — the CRM's ⭐ Preferred flag as the
+   bid site's "Pick several — ⭐ Preferred" chip reads it (the CRM vendor / sub record's subFlag, newest of it and the ⭐ star in
+   _lib/subfav.js; ⛔ Do not use never). Everyone else: no PM / estimator / staff phone anywhere in the view — e-mails always shown. The
+   office's main line is the office's, not a person's: kept. GrayCo staff see everything (never gated). Any read error → not preferred. */
+function viewerOf(who){
+  const p = (who && who.profile) || {};
+  return { crmId: s(p.crmId || p.crmSubId || p.vendorId), emails: [who && who.email, p.email, p.contactEmail].map(low).filter(okEmail) };
+}
+async function viewerPreferred(v, ctx){
+  if (!v) return false;
+  if (ctx && typeof ctx.viewerPref === 'boolean') return ctx.viewerPref;
+  let yes = false;
+  try {
+    const fv = await require('./_lib/subfav.js').flagger(), data = await crmData();
+    const ems = (Array.isArray(v.emails) ? v.emails : []).map(low).filter(Boolean), id = s(v.crmId);   /* arr() keeps objects only */
+    const recs = arr(data.vendors).concat(arr(data.subs)).filter(function(r){ return r && typeof r === 'object' && ((id && s(r.id) === id) || ems.indexOf(low(r.email)) > -1 || ems.indexOf(low(r.contactEmail)) > -1); });
+    if (v.rec && typeof v.rec === 'object') recs.push(v.rec);
+    const flags = recs.length ? recs.map(function(r){ return fv(r.subFlag, { id: r.id, email: r.email, contactEmail: r.contactEmail, subFlagAt: r.subFlagAt }); }) : [fv('', { emails: ems })];
+    yes = flags.indexOf('dnu') < 0 && flags.indexOf('preferred') > -1;
+  } catch (e) { console.log('[favphone] ' + (e && e.message)); yes = false; }
+  if (ctx) ctx.viewerPref = yes;
+  return yes;
+}
+const FP_PHONE_RX = /(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/g;
+const FP_JOB_KEYS = /^(pm|est|estimator|contact|gc|grayco|staff|poster|postedBy)\w*(phone|cell|mobile)$/i;
+function favStripJob(v){
+  if (!v || typeof v !== 'object') return v;
+  const o = Object.assign({}, v);
+  Object.keys(o).forEach(function(k){ if (FP_JOB_KEYS.test(k)) delete o[k]; });
+  if (o.contacts && typeof o.contacts === 'object') { const c = {}; Object.keys(o.contacts).forEach(function(k){ if (/phone|cell|mobile/i.test(k)) return; const x = o.contacts[k]; c[k] = typeof x === 'string' ? x.replace(FP_PHONE_RX, '').replace(/\s*[·|,-]\s*$/, '').trim() : x; }); o.contacts = c; }
+  if (o.planContact && typeof o.planContact === 'object' && o.planContact.role !== 'office') { o.planContact = Object.assign({}, o.planContact); delete o.planContact.phone; }
+  o.phonesHidden = true;
+  return o;
+}
+function favStripUsers(list, me){
+  return arr(list).map(function(u){
+    if (!u || (me && s(u.id) === s(me)) || u.role !== 'admin') return u;
+    const o = Object.assign({}, u); delete o.phone; delete o.cell; delete o.mobile; delete o.workPhone; delete o.officePhone; return o;
+  });
 }
 async function staffByEmail(email){
   const list = await staffList();
@@ -787,8 +830,9 @@ function needSub(who, approvedOnly){
    tradesSought + the trade scopes). Always shown: a job they were invited to, one they bid on, a job with no trades listed yet, and
    every job to a sub whose profile has no trades yet. */
 const TRADE_SYN = [/\belectric/, /\b(hvac|mechanical|heating|air condition|a\/c)\b/, /\bplumb/, /\b(drywall|sheetrock|gypsum|metal stud)/, /\bpaint/, /\broof/, /\b(concrete|flatwork|foundation)/, /\b(masonry|brick|block|stone)/, /\b(fire (sprinkler|protection)|sprinkler)/, /\b(low voltage|data cabling|security|alarm)/, /\b(demo|demolition)/, /\binsulation/, /\b(glass|glazing|storefront)/, /\b(doors?|hardware)\b/, /\b(cabinet|millwork|casework)/, /\btile/, /\b(carpet|flooring|vinyl|lvt|lvp)/, /\b(framing|carpentry|framer)/, /\b(site ?work|excavat|grading|earthwork)/, /\b(landscap|irrigation)/, /\b(paving|asphalt)/, /\b(steel|welding|structural)/, /\bgutter/, /\bsiding/, /\b(ceiling|acoustic)/, /\b(abatement|asbestos|mold remediation)/, /\b(janitorial|final clean)/, /\belevator/, /\bfenc/, /\bsignage/];
-function tvList(v){ return (Array.isArray(v) ? v.map(function(x){ return x && typeof x === 'object' ? s(x.trade || x.name) : s(x); }) : s(v).split(/\s*[,;\n]\s*/)).map(function(x){ return low(x).replace(/[^a-z0-9/ ]+/g, ' ').replace(/\s+/g, ' ').trim(); }).filter(Boolean); }
-function jobTrades(j){ return tvList(j && j.tradesSought).concat(tvList((Array.isArray(j && j.tradeScopes) ? j.tradeScopes : []).map(function(t){ return t && t.trade; }))); }
+function tradeSplitTop(v, seps){ seps = seps || ',;\n'; var out = [], d = 0, cur = '', str = String(v == null ? '' : v); for (var i = 0; i < str.length; i++) { var c = str[i]; if (c === '(' || c === '[') d++; else if ((c === ')' || c === ']') && d > 0) d--; if (d === 0 && seps.indexOf(c) > -1) { out.push(cur.trim()); cur = ''; } else cur += c; } out.push(cur.trim()); return out.filter(Boolean); }   /* patch TRADEEDIT: split a trade list on , ; and new lines, never inside ( ) — "Masonry (CMU, brick)" is one trade */
+function tvList(v){ return (Array.isArray(v) ? v.map(function(x){ return x && typeof x === 'object' ? s(x.trade || x.name) : s(x); }) : tradeSplitTop(s(v))).map(function(x){ return low(x).replace(/[^a-z0-9/ ]+/g, ' ').replace(/\s+/g, ' ').trim(); }).filter(Boolean); }
+function jobTrades(j){ return tvList(j && j.tradesSought).concat(tvList((Array.isArray(j && j.tradeScopes) ? j.tradeScopes : []).filter(function(t){ return !(t && t.closed === true); }).map(function(t){ return t && t.trade; }))); }   /* patch TRADEEDIT: a trade closed for new bids does not show the job to new subs of it */
 function tradeOne(a, b){ if (a === b || (a.length > 3 && b.indexOf(a) > -1) || (b.length > 3 && a.indexOf(b) > -1)) return true; return TRADE_SYN.some(function(rx){ return rx.test(a) && rx.test(b); }); }
 function tradeFit(j, profile){
   const want = jobTrades(j); if (!want.length) return true;
@@ -1130,10 +1174,13 @@ async function loadKey(who, key, ctx){
     if (key === 'users') {
       const all = await listRows([eq('collection', 'users')]);
       const staff = new Set((await staffList()).map(function(x){ return x.email; }));
-      return phoneGateUsers(await staffFill(all.filter(function(r){ return r.id === sc.me || (r.data.role === 'admin' && staff.has(low(r.email))); })
-        .map(function(r){ return r.id === sc.me ? require('./_lib/signupdeny.js').subView(r.data) /* patch DENYREASON */ : pick(r.data, STAFF_PUBLIC_FIELDS); })), await phoneHidden(ctx));   /* patch CONTACTPHONE2: no admin's phone */   /* patch CONTACTPHONE: a staff member's work phone / title from the CRM people list */
+      if (!ctx.viewer) ctx.viewer = viewerOf(who);   /* patch FAVPHONE */
+      const fpOk = await viewerPreferred(ctx.viewer, ctx);
+      return (function(l){ return fpOk ? l : favStripUsers(l, sc.me); })(phoneGateUsers(await staffFill(all.filter(function(r){ return r.id === sc.me || (r.data.role === 'admin' && staff.has(low(r.email))); })
+        .map(function(r){ return r.id === sc.me ? require('./_lib/signupdeny.js').subView(r.data) /* patch DENYREASON */ : pick(r.data, STAFF_PUBLIC_FIELDS); })), await phoneHidden(ctx)));   /* patch CONTACTPHONE2: no admin's phone */   /* patch CONTACTPHONE: a staff member's work phone / title from the CRM people list */
     }
     if (key === 'mquotes') return sc.supplier ? sc.myQuotes.filter(function(r){ return !bmGone(r.data); }).map(function(r){ return BPT().subView(r.data, 'mquotes'); }) : [];   /* patch BIDMANUAL: which lines were accepted, no GrayCo names */   /* patch SUPPLIER: their own quotes only */
+    if (key === 'jobs' && !ctx.viewer) ctx.viewer = viewerOf(who);   /* patch FAVPHONE: phoneGateJobs strips staff phones unless ⭐ Preferred */
     if (key === 'jobs' && sc.supplier) {   /* patch SUPPLIER */
       const ps = await poSync(Object.keys(sc.jobs).map(function(id){ return sc.jobs[id].data; }), { noAssign: true, by: 'bidpo-sync' });
       const pi = await planItemsFor(Object.keys(sc.jobs));   /* patch BIDFORM */
@@ -1508,7 +1555,7 @@ async function saveCollection(who, key, upsert, del, ctx){
         if (pwNotes[jobId] && pwNotes[jobId].length) b.papersCheck = pwNotes[jobId].slice(0, 6); else delete b.papersCheck;   /* patch BIDBLOCK: let through — for GrayCo to check */
         if (x.wcExempt === true) b.wcExempt = true;
         ['trade', 'inclusions', 'exclusions', 'notesOwn'].forEach(function(k){ if (x[k] !== undefined) b[k] = s(x[k]).slice(0, k === 'trade' ? 80 : 4000); });   /* patch BIDMULTI: the sub portal's bid form (the bid site's own page leaves them as they are) */
-        if (!s(b.trade)) { const jt = (function(j){ return (Array.isArray(j.tradesSought) ? j.tradesSought.map(function(z){ return s(z && typeof z === 'object' ? z.trade : z); }) : s(j.tradesSought).split(/\s*[,;\n]\s*/)).concat((Array.isArray(j.tradeScopes) ? j.tradeScopes : []).map(function(z){ return s(z && z.trade); })).filter(Boolean); })((sc.jobs[jobId] && sc.jobs[jobId].data) || {});
+        if (!s(b.trade)) { const jt = (function(j){ return (Array.isArray(j.tradesSought) ? j.tradesSought.map(function(z){ return s(z && typeof z === 'object' ? z.trade : z); }) : tradeSplitTop(s(j.tradesSought))).concat((Array.isArray(j.tradeScopes) ? j.tradeScopes : []).map(function(z){ return s(z && z.trade); })).filter(Boolean); })((sc.jobs[jobId] && sc.jobs[jobId].data) || {});
           const hit = jt.filter(function(z, i){ return jt.indexOf(z) === i && tradeFit({ tradesSought: z }, p); }); if (hit.length === 1) b.trade = hit[0].slice(0, 80); }   /* patch SUBFLOW: a bid-site bid (no trade box) gets the job's trade that is theirs, when there is exactly one — so 🏆 Award marks the other bids of that trade Not selected and 📨 Bids compares it by trade */
         if (Array.isArray(x.lines)) b.lines = bidLines(x.lines, sc.jobs[jobId] && sc.jobs[jobId].data);
         if (x.attachTakeoff === true) {   /* patch MEASURE: 📐 Attach my takeoff — the totals of their own saved takeoffs on this job (made here, never typed in) */
@@ -2282,7 +2329,7 @@ async function plansImport(who, body){
     });
   });
   if (added.length || toScope.length) {
-    if (toScope.length) { const want = arr([]).concat(s(jd.tradesSought).split(/\s*,\s*/).filter(Boolean)); jd.tradeScopes.forEach(function(ts){ if (s(ts.trade) && !want.some(function(w){ return low(w) === low(ts.trade); })) want.push(s(ts.trade)); }); jd.tradesSought = want.join(', '); }
+    if (toScope.length) { const want = arr([]).concat(tradeSplitTop(s(jd.tradesSought), ',')); jd.tradeScopes.forEach(function(ts){ if (s(ts.trade) && !want.some(function(w){ return low(w) === low(ts.trade); })) want.push(s(ts.trade)); }); jd.tradesSought = want.join(', '); }
     jd.updatedAt = new Date().toISOString();
     await upsertRows([{ collection: 'jobs', id: jobId, job_id: jobId, data: jd }], who.email);
   }
@@ -3275,6 +3322,8 @@ async function subPlanGate(v, ctx){
   if (plan.role === 'office') o.contactOffice = true;
   return o;
 }
+/* patch FAVPHONE: an invitation's "Questions while you bid?" line — the estimator's phone only to a ⭐ Preferred sub (the office line stays) */
+async function fpContact(c, email){ if (!c || c.role === 'office' || !c.phone) return c; return (await viewerPreferred({ emails: [low(email)] }, {})) ? c : Object.assign({}, c, { phone: '' }); }
 function bidContactLine(c, es){
   if (!c) return '';
   const bits = [c.phone, c.email].filter(Boolean).map(esc).join(' · ');
@@ -3480,7 +3529,7 @@ async function inviteSend(who, body){
     const inv = Object.assign({}, have[e] || { id: 'i_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex'), jobId: jobId, email: e, token: crypto.randomBytes(16).toString('hex'), createdAt: at, createdBy: who.email, via: 'bidsite' }, { as: sup ? 'supplier' : 'sub' }, coName ? { company: coName } : {});
     if (sw.invite) {
       const link = acct ? PORTAL_ORIGIN + '/' : PORTAL_ORIGIN + '/?invite=' + inv.token + '&job=' + encodeURIComponent(jobId) + (sup ? '&as=supplier' : '');
-      const m = BM.inviteMail(jr.data, link, !!(acct && acct.lang === 'es'), sup, !!acct, bidContactLine(await bidContactFor(jr.data), !!(acct && acct.lang === 'es')));   /* patch BIDCONTACT */
+      const m = BM.inviteMail(jr.data, link, !!(acct && acct.lang === 'es'), sup, !!acct, bidContactLine(await fpContact(await bidContactFor(jr.data), e), !!(acct && acct.lang === 'es')));   /* patch BIDCONTACT · FAVPHONE: the phone only to a ⭐ Preferred sub */
       let ok = false; try { ok = !!(await require('./_lib/bidinvite.js').sendMail(e, m, { jobId: jobId, lang: acct && acct.lang === 'es' ? 'es' : 'en', inv: inv, link: link })); } catch (x) { ok = false; }   /* patch SUBQUIET: a sub we picked → urgent (the gate) · patch INVITEHOLD: 6 PM – 7 AM → inv.sendsAt (goes 7:00 AM) */
       if (ok) { mailed++; inv.mailedAt = at; inv.mailedBy = who.email; } else if (inv.sendsAt) { queued++; sendsAt = inv.sendsAt; }
     }
@@ -3989,7 +4038,7 @@ async function bmInviteSend(who, kind, rec, job){
   const BMl = require('./_lib/bidmail.js'); let sw = {}; try { sw = await BMl.cfg(); } catch (e) { sw = { invite: true }; }
   let sent = false, why = '';
   if (sw.invite === false) why = 'switched off (Admin → 📧 Bid site e-mails → Invitation to bid)';
-  else { const m = BMl.inviteMail(job, BI.link(inv, false, supplier), false, supplier, false, bidContactLine(await bidContactFor(job), false)); try { sent = !!(await BI.sendMail(email, m, { jobId: s(job.id), inv: inv, link: BI.link(inv, false, supplier) })); } catch (e) { sent = false; } if (!sent && !inv.sendsAt) why = 'the e-mail could not be sent'; }
+  else { const m = BMl.inviteMail(job, BI.link(inv, false, supplier), false, supplier, false, bidContactLine(await fpContact(await bidContactFor(job), email), false));   /* patch FAVPHONE */ try { sent = !!(await BI.sendMail(email, m, { jobId: s(job.id), inv: inv, link: BI.link(inv, false, supplier) })); } catch (e) { sent = false; } if (!sent && !inv.sendsAt) why = 'the e-mail could not be sent'; }
   if (sent) { inv.mailedAt = at; inv.mailedBy = who.email; delete inv.heldAt; }
   inv.sends = arr(inv.sends).concat([{ at: at, by: who.email, email: sent, sendsAt: !sent && inv.sendsAt ? inv.sendsAt : undefined }]).slice(-20);
   await upsertRows([rowFor('invites', inv)], who.email);
@@ -4637,7 +4686,7 @@ async function bidesJobs(who, ids, ctx){
   const tr = !who.isAdmin && who.profile && Array.isArray(who.profile.trades) ? who.profile.trades : [];
   return rows.map(function(r){ const id = s(r.id || r.data.id); return { id: id, full: r.data, view: who.isSupplier ? supplierJobView(r.data, pi[id]) : subJobView(r.data, tr, pi[id]) }; });
 }
-exports._hub = { phoneGateJobs: phoneGateJobs,   /* patch CONTACTPHONE2: portal-access gates its sub job views the same way */
+exports._hub = { phoneGateJobs: phoneGateJobs, viewerPreferred: viewerPreferred, favStripJob: favStripJob, favStripUsers: favStripUsers, viewerOf: viewerOf,   /* patch FAVPHONE */   /* patch CONTACTPHONE2: portal-access gates its sub job views the same way */
   appTip: appTip, autoOpened: autoOpened, crmPapersOf: function(){ return crmPapersOf.apply(null, arguments); }, mergeCrm: mergeCrm, kvListUpd, matReqsOpen, matReqDecide, inviteSend, withSupplierMaterials, noPrices, crmSiteWalkPush, poSync, poData, poView, poLink, poCands, poCacheClear: function(){ poCache = null; kvCache = null; }, kvRead, listRows, eq, inList, getRow, upsertRows, rowFor, crmSubs, crmData, crmSubList, sendMail, mailHtml, esc, okEmail, PORTAL_ORIGIN, saveCollection, isGone, subJobView, subPlans, plansOf, subScope, signAll, isDraft, papersMissing, plansImport, plansGuess, bidLines,
   requestPlans, planReqAct, planReqsFor, notifyPlanRequests, subReqView, planReqContacts, planAskContacts, subPlanContact, subPlanGate, requestJobPlans, jobPlanReqState, subBoss: async function(ctx){ return (await spCtx(ctx || {})).isBoss; }, SP_OFFICE, prOpen, plansCount, pmShown };   /* patch PLANREQ */   /* patch SYS2: + the Q&A save, the sub view, plans · patch SUBBIDS: + subScope / signAll / isDraft (the sub portal's 📋 Jobs to bid) */
 exports._hub.bidmanual = { bmRole, bmAccount, bmCustomer, bidParts, bidManual, bidInvite, bmInviteSend, bmLinkSignup, bmQuotePo, bidManualEdit, bidManualWithdraw, bidManualGone, bmGone };   /* patch BIDMANUAL */
