@@ -69,6 +69,14 @@ function preview(box, p, btn){
       if (pan.contains(ev.target) || (btn && btn.contains(ev.target))) return; pan.remove(); D.removeEventListener('pointerdown', off, true); };
     D.addEventListener('pointerdown', off, true); }
   ST.previews++;
+  /*WPNOW*/{ pan.innerHTML = '<div class="gcwp-h">📱 Welcome text</div><div class="gcwp-note" data-gcwp-msg>Sending to ' + esc(p.u.name || 'them') + '…</div><div class="gcwp-row"><button type="button" class="gcwp-x">Close</button></div>';
+    pan.querySelector('.gcwp-x').onclick = function(){ pan.remove(); }; var m0 = pan.querySelector('[data-gcwp-msg]');
+    post(target(p.u)).then(function(x){
+      if (x && x.ok) { ST.sends++; SENT[s(p.u.id)] = true; m0.className = 'gcwp-ok'; m0.textContent = x.held ? '✓ Held — it goes to ' + s(x.to) + ' at 7 AM.' : '✓ Sent to ' + s(x.to) + '.';
+        if (p.host) paintHost(p.host, Object.assign({}, p.u, { wpSentAt: p.u.wpSentAt || new Date().toISOString() }));
+        else if (btn) { btn.textContent = '↻ Resend'; btn.setAttribute('data-gcwp-state', 'sent'); } }
+      else { m0.className = 'gcwp-bad'; m0.textContent = 'Not sent: ' + s((x && (x.why || x.error)) || 'no answer'); }
+    }); return; }
   post(Object.assign({ preview: true }, target(p.u))).then(function(r){
     if (!r || !r.ok) { pan.innerHTML = '<div class="gcwp-h">📱 Welcome text</div><div class="gcwp-bad">' + esc((r && (r.why || r.error)) || 'No answer.') + '</div><div class="gcwp-row"><button type="button" class="gcwp-x">Close</button></div>'; pan.querySelector('.gcwp-x').onclick = function(){ pan.remove(); }; return; }
     var resend = !!(r.sentAt || SENT[s(p.u.id)] || p.u.wpSentAt);

@@ -10378,7 +10378,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.534-2026-12-11-r209 -->
+<!-- GrayCo CRM Build: 33.535-2026-12-11-r210 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -11356,7 +11356,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.534-2026-12-11-r209");
+  console.log("[GC] Build 33.535-2026-12-11-r210");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -11404,7 +11404,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.534-2026-12-11-r209"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.535-2026-12-11-r210"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -315129,6 +315129,14 @@ function preview(box, p, btn){
       if (pan.contains(ev.target) || (btn && btn.contains(ev.target))) return; pan.remove(); D.removeEventListener('pointerdown', off, true); };
     D.addEventListener('pointerdown', off, true); }
   ST.previews++;
+  /*WPNOW*/{ pan.innerHTML = '<div class="gcwp-h">📱 Welcome text</div><div class="gcwp-note" data-gcwp-msg>Sending to ' + esc(p.u.name || 'them') + '…</div><div class="gcwp-row"><button type="button" class="gcwp-x">Close</button></div>';
+    pan.querySelector('.gcwp-x').onclick = function(){ pan.remove(); }; var m0 = pan.querySelector('[data-gcwp-msg]');
+    post(target(p.u)).then(function(x){
+      if (x && x.ok) { ST.sends++; SENT[s(p.u.id)] = true; m0.className = 'gcwp-ok'; m0.textContent = x.held ? '✓ Held — it goes to ' + s(x.to) + ' at 7 AM.' : '✓ Sent to ' + s(x.to) + '.';
+        if (p.host) paintHost(p.host, Object.assign({}, p.u, { wpSentAt: p.u.wpSentAt || new Date().toISOString() }));
+        else if (btn) { btn.textContent = '↻ Resend'; btn.setAttribute('data-gcwp-state', 'sent'); } }
+      else { m0.className = 'gcwp-bad'; m0.textContent = 'Not sent: ' + s((x && (x.why || x.error)) || 'no answer'); }
+    }); return; }
   post(Object.assign({ preview: true }, target(p.u))).then(function(r){
     if (!r || !r.ok) { pan.innerHTML = '<div class="gcwp-h">📱 Welcome text</div><div class="gcwp-bad">' + esc((r && (r.why || r.error)) || 'No answer.') + '</div><div class="gcwp-row"><button type="button" class="gcwp-x">Close</button></div>'; pan.querySelector('.gcwp-x').onclick = function(){ pan.remove(); }; return; }
     var resend = !!(r.sentAt || SENT[s(p.u.id)] || p.u.wpSentAt);

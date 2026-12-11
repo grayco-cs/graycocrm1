@@ -198,13 +198,10 @@ ok(!bad.ok && bad.fields.indexOf('emergPhone') > -1, 'a bad phone is refused wit
 console.log('N5. quiet hours, no cell, role gate');
 world(); T = TUE7PM; SMS.length = 0;
 const q1 = await tx(EM.own, { email: EM.hire, preview: true });
-ok(q1.ok && q1.quiet === true && q1.until === '7 AM', '7 PM: the preview says quiet hours (the button offers "Send at 7 AM")', q1);
+ok(q1.ok && !q1.quiet, '7 PM: a hand-sent welcome is not held for quiet hours (owner 12/11)', q1);
 const q2 = await tx(EM.own, { email: EM.hire });
-ok(q2.ok && q2.held && !SMS.length, '…Send at 7 AM: held, NOT texted at 7 PM', q2);
-SQ._reset(); T = Date.parse('2026-12-02T13:05:00Z');   /* Wed 7:05 AM Central */
-await SA.flushHeld();
-ok(toPh(PH.hire).length === 1 && toPh(PH.hire)[0].Body === q1.text && SMS.length === 1, '7:05 AM: the same ONE text goes (with its link)', SMS);
-ok((await hp('GET', { t: tokOf(q1.text) })).ok, 'the held text\'s link is the live one', null);
+ok(q2.ok && !q2.held && toPh(PH.hire).length === 1 && toPh(PH.hire)[0].Body === q1.text && SMS.length === 1, '…Send now at 7 PM: ONE text goes at once', q2);
+ok((await hp('GET', { t: tokOf(q1.text) })).ok, 'its link is the live one', null);
 const nc = await tx(EM.own, { email: EM.nocell, preview: true });
 ok(!nc.ok && nc.noCell && /no cell number/.test(nc.why), 'no cell on file → "no cell number" (the button is disabled: add a cell first)', nc);
 const pmTry = await tx(EM.pm, { email: EM.hire, preview: true });
@@ -277,13 +274,10 @@ const rowState = () => A.ev(() => { const g = id => document.querySelector('[dat
 let rs = await rowState();
 ok(/📱 Send welcome text/.test(rs.hire || '') && rs.nocellDis && /add a cell first/.test(rs.nocell || '') && !rs.owner, 'the button on the new hire\'s row; "add a cell first" (disabled) with no cell; none on an Owner', rs);
 await A.ev(() => document.querySelector('[data-gcwp-row="u-hire"] [data-gcwp-send]').click());
-const pvT = await H.waitFor(A, () => { const b = document.querySelector('[data-gcwp-panel] [data-gcwp-text]'); return b && b.innerText; }, null, 15000);
-ok(/Finish your profile \(2 min\): https:\/\/crm\.grayco-cs\.com\/hire-profile\.html#t=/.test(pvT || '') && !SMS.length, 'the inline preview shows the exact text with the link; nothing sent yet', pvT);
-await A.ev(() => { const p = document.querySelector('[data-gcwp-panel]'); p && p.scrollIntoView({ block: 'center' }); });
-await shot(A.page(), 'f_send_button_preview.png');
-await A.ev(() => document.querySelector('[data-gcwp-go]').click());
 await H.waitFor(A, () => /Sent to/.test((document.querySelector('[data-gcwp-panel]') || {}).innerText || ''), null, 15000);
-ok(toPh(PH.hire).length === 1 && toPh(PH.hire)[0].Body === pvT, '"Send now": one text, the previewed words', SMS.map(x => x.Body));
+await shot(A.page(), 'f_send_button_preview.png');
+const pvT = (toPh(PH.hire)[0] || {}).Body || '';
+ok(toPh(PH.hire).length === 1 && /Finish your profile \(2 min\): https:\/\/crm\.grayco-cs\.com\/hire-profile\.html#t=/.test(toPh(PH.hire)[0].Body) && SMS.length === 1, 'one tap: ONE text sent at once, no preview step (owner 12/11)', SMS.map(x => x.Body));
 rs = await rowState();
 ok(/↻ Resend/.test(rs.hire || '') && /Waiting on profile/.test(rs.chip || ''), 'then the button reads "↻ Resend" and the row "⏳ Waiting on profile"', rs);
 await shot(A.page(), 'f2_sent.png');

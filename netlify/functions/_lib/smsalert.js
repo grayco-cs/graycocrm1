@@ -435,11 +435,13 @@ async function welcome(email, by, o){
   try { if (await HP._D.isOn()) hp = await HP.prepare((x.u && x.u.id) || x.email); } catch (e) { hp = null; }
   const body = 'GrayCo: Welcome to GrayCo texts, ' + first + '! You\'ll get your lead and job alerts here.' + (hp ? ' ' + HP.line(hp.link) + '.' : '') + ' Reply STOP to turn them off.';
   const qe = x.email || ('id:' + key);
-  let quiet = false; try { const SQ = require('./staffquiet.js'), ow = {}; require('./owners.js').admins(arr(pp.users), arr(pp.staff)).forEach(y => { ow[low(y.email)] = true; });
+  /* WPNOW (owner 12/11): "welcome text can be after hours too, like now" — a welcome an admin / the office sends by hand goes at once,
+     any hour (automatic alerts keep the 6 PM – 7 AM quiet hours) */
+  let quiet = false; if (0) try { const SQ = require('./staffquiet.js'), ow = {}; require('./owners.js').admins(arr(pp.users), arr(pp.staff)).forEach(y => { ow[low(y.email)] = true; });
     quiet = SQ.quietFor(now(), Object.assign({}, await SQ.settings(), { sat: false, sun: false }), qe, ow); } catch (e) { quiet = false; }
   if (o.preview) return { ok: true, preview: true, to: tidy(ph), text: body, quiet, until: quiet ? '7 AM' : '', link: hp ? hp.link : '', sentAt: hp ? hp.sentAt : '', doneAt: hp ? hp.doneAt : '' };
   /* QUIET6: through the staff quiet hours (an employee 6 PM → 7 AM) — held for 7 AM, never an extra text */
-  let r = null; try { r = await staffDirect(ph, body, { email: qe, text: body.replace(/^GrayCo:\s*/, ''), ctx: { who: x.name, email: x.email, kind: 'staff', type: 'welcome', by: low(by) } }); } catch (e) { r = { ok: false, why: s(e && e.message) }; }
+  let r = null; try { r = await staffDirect(ph, body, { email: qe, emergency: true, text: body.replace(/^GrayCo:\s*/, ''), ctx: { who: x.name, email: x.email, kind: 'staff', type: 'welcome', by: low(by) } }); } catch (e) { r = { ok: false, why: s(e && e.message) }; }
   if (r && r.ok && hp) { try { await HP.activate(hp.id, hp.n, by, !!o.byAdmin); } catch (e) {} }
   return r && r.ok ? { ok: true, to: tidy(ph), text: body, held: !!r.held, until: r.held ? '7 AM' : '', link: hp ? hp.link : '' } : { ok: false, why: s(r && (r.why || r.error)) || 'Twilio did not send it', to: tidy(ph) };
 }
