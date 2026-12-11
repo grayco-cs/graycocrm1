@@ -7,6 +7,7 @@
    No popups; staff-only parts are gated by role in App.jsx. */
 import React from 'react';
 import { curLang } from './i18n.jsx';
+import { FavStar, favGroupName } from './SuggestInv.jsx';
 
 const Ls = (en, es) => curLang() === 'es' ? es : en;
 const C = { line: '#EDE9E0', text: '#1C1917', text2: '#64748B', on: '#B45309', onBg: '#FFFBEB', onTx: '#92400E', teal: '#0F766E', tealBg: '#F0FDFA', tealLine: '#99F6E4' };
@@ -78,5 +79,21 @@ export function KindEmpty({ kind }) {
     <div data-kind-empty={kind} style={{ padding: '18px 16px', border: `1px dashed ${C.line}`, borderRadius: 12, background: '#fff', color: C.text2, fontSize: 14 }}>
       {kind === 'residential' ? Ls('No residential bids right now', 'No hay ofertas residenciales por ahora') : Ls('No commercial bids right now', 'No hay ofertas comerciales por ahora')}
     </div>
+  );
+}
+
+/* patch BIDKINDS (owner 12/11): the two preferred groups on a sub / supplier — ⭐ Commercial preferred and 🏠 Residential preferred (one, both
+   or neither). fv = useFavs(). Staff who may star get the two toggles; other staff see the marks only. Never shown to a sub. */
+export function PrefStars({ fv, u, showToast, labels }) {
+  if (!fv || !u) return null;
+  const one = g => fv.canStar
+    ? <FavStar key={g} group={g} on={fv.isFav(u, g)} busy={fv.isBusy ? fv.isBusy(u, g) : false} name={u.company || u.email} onToggle={() => fv.toggle(u, showToast, g)} data={{ [g === 'residential' ? 'data-sub-star-res' : 'data-sub-star']: u.id }} />
+    : (fv.isFav(u, g) ? <span key={g} data-sub-fav={g} title={favGroupName(g)}>{g === 'residential' ? '🏠' : '⭐'}</span> : null);
+  return (
+    <span data-prefstars={u.id} style={{ display: 'inline-flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
+      {['commercial', 'residential'].map(g => labels
+        ? <span key={g} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', marginRight: 8, fontSize: 12, fontWeight: 700, color: C.text2 }}>{one(g)}{favGroupName(g)}</span>
+        : one(g))}
+    </span>
   );
 }

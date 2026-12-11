@@ -6,6 +6,10 @@
 //   2. a sub's types of work: saved on their profile (unknown ones dropped), at sign-up too; the sign-up chips; staff see them
 //   3. a residential job starts 🔒 private (new on the bid site, a published draft, the CRM's 📢 post); the Add Job form picks 🔒 Private
 //   4. the API: a private residential job reaches only the invited sub — never another sub
+//   5. (owner 12/11) two preferred groups — ⭐ Commercial preferred / 🏠 Residential preferred: the old ⭐ Preferred is Commercial only
+//      (migration), staff star either group (subs cannot, and never see them), ⛔ Do not use beats both; a private job's invite picker
+//      offers "Invite <its group> (N)" (picks + the usual confirm — nothing sent here); staff phones only to a sub preferred in THAT job's
+//      group, the staff list outside a job to a sub preferred in either
 import path from 'path'; import fs from 'fs'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const W = await import('./qaa_world.mjs');
@@ -19,17 +23,27 @@ W.install();
 const F = W.fns(BUILD);
 const now = new Date().toISOString(), DAY = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 W.H.resetCloud(); W.H.cset('projects', []); W.H.cset('leads', []); W.H.cset('schedule', []);
-W.H.cset('users', [{ id: 'c1', name: 'Demo Owner', email: 'owner@grayco-cs.com', role: 'Admin' }]);
-DB.gc_staff.push({ email: 'owner@grayco-cs.com', name: 'Demo Owner', role: 'admin', active: true });
+const EST = 'est.demo@grayco-cs.com';
+W.H.cset('users', [{ id: 'c1', name: 'Demo Owner', email: 'owner@grayco-cs.com', role: 'Admin' }, { id: 'c_est', name: 'Est Demo', email: EST, role: 'Estimator', phone: '901-555-0142', active: true }]);
+DB.gc_staff.push({ email: 'owner@grayco-cs.com', name: 'Demo Owner', role: 'admin', active: true }, { email: EST, name: 'Est Demo', role: 'estimator', active: true });
+putRow('users', 'st_est_demo', { id: 'st_est_demo', email: EST, name: 'Est Demo', phone: '901-555-0142', role: 'admin', approved: true, title: 'Estimator', company: 'GrayCo Construction Services' }, { user_id: 'st_est_demo', email: EST });
+/* the CRM's subs: Demo Air Co is ⭐ Preferred there (the old flag → Commercial preferred), Other Air LLC plain, Nope Co ⛔ Do not use */
+W.H.cset('vendors', [{ id: 'v_a', name: 'Demo Air Co', company: 'Demo Air Co', email: 'a@sub.test', isSub: true, trade: 'HVAC', subFlag: 'preferred', subFlagAt: new Date(Date.now() - 48 * 3600e3).toISOString() },
+  { id: 'v_b', name: 'Other Air LLC', company: 'Other Air LLC', email: 'b@sub.test', isSub: true, trade: 'HVAC' },
+  { id: 'v_c', name: 'Third Air Inc', company: 'Third Air Inc', email: 'c@sub.test', isSub: true, trade: 'HVAC' },
+  { id: 'v_dnu', name: 'Nope Co', company: 'Nope Co', email: 'nope@sub.test', isSub: true, trade: 'HVAC', subFlag: 'dnu' }]);
+W.H.cset('subs', []);
 putRow('users', 'st_owner', { id: 'st_owner', email: 'owner@grayco-cs.com', name: 'Demo Owner', role: 'admin', approved: true, company: 'GrayCo Construction Services' }, { user_id: 'st_owner', email: 'owner@grayco-cs.com' });
 const sub = (id, email, company, extra) => { putRow('users', id, Object.assign({ id, role: 'sub', approved: true, email, name: company + ' Person', company, trades: ['HVAC'], authUserId: 'auth-' + id, serviceAreas: ['shelby'], finishedAt: now }, extra || {}), { user_id: id, email }); putRow('subdocs', id, { items: [] }, { user_id: id }); };
 sub('u_a', 'a@sub.test', 'Demo Air Co');
 sub('u_b', 'b@sub.test', 'Other Air LLC', { workTypes: ['residential'] });
+sub('u_c', 'c@sub.test', 'Third Air Inc');
 ACC['owner@grayco-cs.com'] = { pw: 'Admin-Pass-1', id: 'auth-owner' }; ACC['a@sub.test'] = { pw: 'Sub-Pass-1', id: 'auth-u_a' }; ACC['b@sub.test'] = { pw: 'Sub-Pass-2', id: 'auth-u_b' };
-TOK['tk-owner'] = 'owner@grayco-cs.com'; TOK['tk-a'] = 'a@sub.test'; TOK['tk-b'] = 'b@sub.test';
+TOK['tk-owner'] = 'owner@grayco-cs.com'; TOK['tk-a'] = 'a@sub.test'; TOK['tk-b'] = 'b@sub.test'; TOK['tk-c'] = 'c@sub.test';
 const job = (id, x) => putRow('jobs', id, Object.assign({ id, status: 'open', visibility: 'public', draft: false, bidDueDate: DAY(20), pmId: 'st_owner', estimatorId: 'st_owner', grayCoRole: 'gc', tradesSought: 'HVAC', createdAt: now, postedAt: now, postedBy: 'owner@grayco-cs.com' }, x), { job_id: id });
 job('C1', { title: 'Demo Office HVAC', address: '1 Demo Way, Memphis, TN' });
 job('C2', { title: 'Demo Apartments HVAC', address: '2 Demo Way, Memphis, TN', projectType: 'multifamily' });
+job('C9', { title: 'Demo Bank Private', address: '9 Demo Way, Memphis, TN', visibility: 'private' });   /* a private commercial job (its invite button) */
 const call = async (tok, body) => { const r = await F.sp.handler({ httpMethod: 'POST', headers: { origin: 'https://bids.test', authorization: 'Bearer ' + tok }, body: JSON.stringify(body) }); let b = {}; try { b = JSON.parse(r.body); } catch (e) {} return { code: r.statusCode, b }; };
 const jobsOf = async tok => ((await call(tok, { action: 'load', keys: ['jobs'] })).b.data || {}).jobs || [];
 
@@ -69,6 +83,26 @@ putRow('jobs', 'C3', Object.assign({}, rowData('jobs/C3'), { status: 'archived',
 /* R1 parked (archived) so the first browser pass has NO residential job (the empty state); put back below */
 const r1Saved = Object.assign({}, rowData('jobs/R1'));
 putRow('jobs', 'R1', Object.assign({}, r1Saved, { status: 'archived', archivedAt: now }), { job_id: 'R1' });
+
+/* ═══ 5. the two preferred groups (server) ═══ */
+const favs = async () => (await call('tk-owner', { action: 'sub-favs' })).b;
+const inF = (l, e) => (l || []).some(f => f.email === e);
+let fz = await favs();
+ok('G1 migration: the CRM\'s old ⭐ Preferred (Demo Air Co) is ⭐ Commercial preferred only — not 🏠 Residential', inF(fz.favs, 'a@sub.test') && !inF(fz.favsRes, 'a@sub.test') && !inF(fz.favs, 'b@sub.test'), fz);
+r = await call('tk-owner', { action: 'sub-star', email: 'b@sub.test', crmId: 'v_b', company: 'Other Air LLC', on: true, group: 'residential' });
+fz = await favs();
+ok('G2 staff star Other Air 🏠 Residential preferred → in that group only', r.code === 200 && inF(fz.favsRes, 'b@sub.test') && !inF(fz.favs, 'b@sub.test'), { r: r.b, fz });
+await call('tk-owner', { action: 'sub-star', email: 'a@sub.test', crmId: 'v_a', company: 'Demo Air Co', on: true, group: 'residential' }); const both = await favs();
+await call('tk-owner', { action: 'sub-star', email: 'a@sub.test', crmId: 'v_a', company: 'Demo Air Co', on: false, group: 'residential' }); fz = await favs();
+ok('G3 one sub can be in both groups, and taking it off one leaves the other', inF(both.favs, 'a@sub.test') && inF(both.favsRes, 'a@sub.test') && inF(fz.favs, 'a@sub.test') && !inF(fz.favsRes, 'a@sub.test'), { both, fz });
+r = await call('tk-owner', { action: 'sub-star', email: 'nope@sub.test', crmId: 'v_dnu', company: 'Nope Co', on: true, group: 'residential' });
+const cs = ((await call('tk-owner', { action: 'crm-subs', withPending: true })).b.subs || []), nope = cs.find(x => x.id === 'v_dnu') || {}, va = cs.find(x => x.id === 'v_a') || {}, vb = cs.find(x => x.id === 'v_b') || {};
+ok('G4 ⛔ Do not use beats both groups (refused, and never read as preferred)', r.code === 409 && nope.flag === 'dnu' && !nope.flagRes, { r: r.b, nope });
+ok('G5 the CRM sub list carries both groups for the pickers (Demo Air ⭐, Other Air 🏠)', va.flag === 'preferred' && !va.flagRes && vb.flagRes === 'preferred' && vb.flag !== 'preferred', { va, vb });
+const sf = await call('tk-b', { action: 'sub-favs' }), ss = await call('tk-b', { action: 'sub-star', email: 'b@sub.test', on: true, group: 'commercial' });
+ok('G6 a sub can neither read nor set the groups (403)', sf.code === 403 && ss.code === 403, { sf: sf.code, ss: ss.code });
+const FVL = require(path.join(BUILD, 'netlify/functions/_lib/subfav.js')), lg = await FVL.log(10);
+ok('G7 every change is logged with who / when / group', lg.some(x => x.email === 'b@sub.test' && x.group === 'residential' && x.by === 'owner@grayco-cs.com' && x.at), lg.slice(0, 3));
 
 /* ═══ browser ═══ */
 const { chromium } = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
@@ -149,9 +183,57 @@ try {
   const pills = await A.evaluate(() => [...document.querySelectorAll('[data-worktype-pill]')].map(x => x.getAttribute('data-worktype-pill')));
   ok('U9 staff Approved Subs: each sub\'s types of work show', pills.includes('residential') && pills.includes('commercial'), pills);
   await shot(A, 'staff_sub_list_types');
+  /* 5. the two star controls (Approved Subs card + 👤 Profile) */
+  await A.waitForSelector('[data-sub-star-res="u_b"]', { timeout: 15000 });
+  const st = await A.evaluate(() => ['u_a', 'u_b'].map(id => [id, (document.querySelector('[data-sub-star="' + id + '"]') || {}).getAttribute?.('data-fav-on'), (document.querySelector('[data-sub-star-res="' + id + '"]') || {}).getAttribute?.('data-fav-on')].join(':')));
+  ok('U11 Approved Subs: two controls per sub — Demo Air ⭐ on / 🏠 off, Other Air ⭐ off / 🏠 on', st.includes('u_a:1:0') && st.includes('u_b:0:1'), st);
+  await A.evaluate(() => { const c = document.querySelector('[data-prefstars="u_b"]'); c.closest('div[style*="border"]') ? c.closest('div[style*="border"]').scrollIntoView({ block: 'center' }) : c.scrollIntoView({ block: 'center' }); });
+  await shot(A, 'star_controls_sub_list');
+  await A.click('[data-profile-open="u_b"]'); await A.waitForSelector('[data-profile-pref="u_b"]', { timeout: 10000 });
+  await A.locator('[data-profile-pref="u_b"]').scrollIntoViewIfNeeded(); await A.evaluate(() => window.scrollBy(0, 150));
+  ok('U12 👤 Profile shows both groups with labels', /Commercial preferred/.test(await A.textContent('[data-profile-pref="u_b"]')) && /Residential preferred/.test(await A.textContent('[data-profile-pref="u_b"]')));
+  await shot(A, 'star_controls_profile');
+  await A.click('[data-fav-only="res"]'); await sleep(300);
+  const resOnly = await A.evaluate(() => [...new Set([...document.querySelectorAll('[data-prefstars]')].map(x => x.getAttribute('data-prefstars')))]);   /* the open 👤 Profile repeats the card's own */
+  ok('U13 "🏠 Residential preferred" filter shows only that group', resOnly.length === 1 && resOnly[0] === 'u_b', resOnly);
+  /* 5. invite buttons on private jobs */
+  await A.click('[data-nav="jobs"]'); await A.waitForSelector('h3:has-text("Demo House Remodel")', { timeout: 15000 });
+  await A.click('h3:has-text("Demo House Remodel")'); await A.waitForSelector('[data-ig-group]', { timeout: 15000 });
+  await until(async () => !/…/.test(await A.textContent('[data-ig-group]')), 15000);
+  const rb = await A.evaluate(() => ({ g: document.querySelector('[data-ig-group]').getAttribute('data-ig-group'), t: document.querySelector('[data-ig-group]').textContent }));
+  ok('U14 private residential job: "Invite 🏠 Residential preferred (1)" (Other Air; Demo Air is already invited)', rb.g === 'residential' && /Invite 🏠 Residential preferred \(1\)/.test(rb.t), rb);
+  await A.click('[data-ig-group]'); await A.waitForSelector('[data-ig-confirm]', { timeout: 10000 });
+  const cf = await A.textContent('[data-ig-confirm]'); const sentBefore = W.rowsOf('invites').length;
+  ok('U15 one tap picks the group and asks the usual "Invite 1 sub?" — nothing is sent until Yes', /Invite 1/.test(cf) && W.rowsOf('invites').length === sentBefore, cf);
+  await A.locator('[data-ig-group]').scrollIntoViewIfNeeded(); await A.evaluate(() => window.scrollBy(0, 200));
+  await shot(A, 'invite_button_residential');
+  await A.click('[data-ig-cancel]');
+  await A.click('button:has-text("Back")').catch(() => {}); await A.waitForSelector('h3:has-text("Demo Bank Private")', { timeout: 15000 });
+  await A.click('h3:has-text("Demo Bank Private")'); await A.waitForSelector('[data-ig-group]', { timeout: 15000 });
+  await until(async () => !/…/.test(await A.textContent('[data-ig-group]')), 15000);
+  const cb = await A.evaluate(() => ({ g: document.querySelector('[data-ig-group]').getAttribute('data-ig-group'), t: document.querySelector('[data-ig-group]').textContent }));
+  ok('U16 private commercial job: "Invite ⭐ Commercial preferred (1)" (Demo Air)', cb.g === 'commercial' && /Invite ⭐ Commercial preferred \(1\)/.test(cb.t), cb);
+  await A.locator('[data-ig-group]').scrollIntoViewIfNeeded(); await A.evaluate(() => window.scrollBy(0, 200));
+  await shot(A, 'invite_button_commercial');
+  await A.click('button:has-text("Back")').catch(() => {}); await A.waitForSelector('h3:has-text("Demo Office HVAC")', { timeout: 15000 });
+  await A.click('h3:has-text("Demo Office HVAC")'); await sleep(1500);
+  ok('U17 a public job has no group invite button', !(await A.$('[data-ig-group]')));
   ok('U10 no page errors', errs.length === 0, errs);
 } catch (e) { ok('browser run', false, String(e && e.stack || e).slice(0, 600)); }
 await browser.close();
+
+/* ═══ 5. phones by the job's group ═══ */
+const ct = { estName: 'Est Demo', estEmail: EST, estPhone: '901-555-0142' };
+putRow('jobs', 'C1', Object.assign({}, rowData('jobs/C1'), { estimatorId: 'st_est_demo', contacts: ct }), { job_id: 'C1' });
+putRow('jobs', 'R1', Object.assign({}, rowData('jobs/R1'), { estimatorId: 'st_est_demo', contacts: ct }), { job_id: 'R1' });
+putRow('invites', 'inv_r1_b', { id: 'inv_r1_b', jobId: 'R1', email: 'b@sub.test', at: now, by: 'owner@grayco-cs.com' }, { job_id: 'R1', email: 'b@sub.test' });
+const ph = o => (JSON.stringify(o || {}).match(/901[\s.-]?555[\s.-]?0142/g) || []).length;
+const ld = async tok => { const x = await call(tok, { action: 'load', keys: ['jobs', 'users'] }); const d = x.b.data || {}; return { code: x.code, raw: JSON.stringify(d), job: id => (d.jobs || []).find(j => j.id === id), users: d.users || [] }; };
+const la = await ld('tk-a'), lb = await ld('tk-b'), lc = await ld('tk-c');
+ok('F1 ⭐ Commercial-only sub: the estimator\'s phone on the commercial job, NOT on the residential one (e-mail still there)', ph(la.job('C1')) > 0 && !!la.job('R1') && ph(la.job('R1')) === 0 && JSON.stringify(la.job('R1')).includes(EST), { c1: la.job('C1') && la.job('C1').contacts, r1: la.job('R1') && la.job('R1').contacts });
+ok('F2 🏠 Residential-only sub: the phone on the residential job, NOT on the commercial one', !!lb.job('R1') && ph(lb.job('R1')) > 0 && ph(lb.job('C1')) === 0, { r1: lb.job('R1') && lb.job('R1').contacts, c1: lb.job('C1') && lb.job('C1').contacts });
+ok('F3 the staff list outside a job: preferred in either group → phones; in neither → none', ph(la.users) > 0 && ph(lb.users) > 0 && ph(lc.users) === 0 && ph(lc.job('C1')) === 0, { a: ph(la.users), b: ph(lb.users), c: ph(lc.users) });
+ok('F4 a sub never sees a group or a star (no flag / favs / preferred in its data)', ![la, lb, lc].some(x => /flagRes|favsRes|"favs"|preferred|subFlag/i.test(x.raw)), [la, lb, lc].map(x => (x.raw.match(/.{40}(flagRes|favsRes|preferred|subFlag).{40}/i) || [''])[0]));
 const pass = R.filter(Boolean).length;
 console.log('\n' + pass + '/' + R.length + ' passed');
 process.exit(pass === R.length ? 0 : 1);

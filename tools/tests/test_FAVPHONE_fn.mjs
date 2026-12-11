@@ -58,7 +58,7 @@ FV._D.read = async () => ({ v: { v: 1, favs: { ['e:' + STAR]: { key: 'e:' + STAR
 ok('R5 a bid-site account ⭐ starred (no CRM record) → yes', (await pref(STAR)) === true);
 FV._D.read = d0; FV.reset();
 const cx = {}; await SP.viewerPreferred({ emails: [PREF] }, cx);
-ok('R6 cached per request', cx.viewerPref === true);
+ok('R6 cached per request (patch BIDKINDS: per group — this sub is ⭐ Commercial preferred only)', !!cx.viewerPrefs && cx.viewerPrefs.commercial === true && cx.viewerPrefs.residential === false);
 
 /* ═══ S. the strip ═══ */
 console.log('S. the strip');

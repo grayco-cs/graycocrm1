@@ -25,8 +25,8 @@ import { teRows, teApply, teBidsFor, teSuggest, teSplitTop } from './tradeEdit.j
 import { psNoPlans, psMailto } from './plansSoon.js';   // patch PLANSSOON   // patch TRADEEDIT: the job page's trade scopes card (staff)
 import { TradeChips as StTradeChips, AreaPicker, areaHas, areaOut, areaFrom, tradesPickedFrom, tradesOut, FinishProfile, finishMissing, AreaFlag, TC as stTC, useTradeList } from './SubTrades.jsx';   // patch SUBTRADES: the master trade list, the service-area picker, "Finish your profile"
 import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEstimateRefs, spFilter, spSignupErr, spRowsOut, spTermsOut, spBlankRow } from './SubPrice.jsx';   // patch SUBPRICE: what a sub does + their prices
-import { WorkTypeChips, WorkTypePills, BidTypePick, KindHead, KindEmpty, splitKinds, isResidentialJob, cleanWorkTypes } from './BidKinds.jsx';   // patch BIDKINDS: commercial / residential bids, a sub's types of work
-import { SuggestInv, FavStar, useFavs } from './SuggestInv.jsx';   // patch SUGGESTINV: 📨 Suggested invites (the CRM's list, one click sends through invite-send)
+import { WorkTypeChips, WorkTypePills, BidTypePick, KindHead, KindEmpty, splitKinds, isResidentialJob, cleanWorkTypes, PrefStars } from './BidKinds.jsx';   // patch BIDKINDS: commercial / residential bids, a sub's types of work
+import { SuggestInv, FavStar, useFavs, favGroupOf, favGroupName } from './SuggestInv.jsx';   // patch SUGGESTINV: 📨 Suggested invites (the CRM's list, one click sends through invite-send)
 import '../../threadwho-core.js';   // patch NOUNKNOWN: window._gcThreadWho — who a thread is with (never "Unknown"), the same rules as the server and the CRM
 import '../../invite-fit.js';   // patch BIDINVITE2: window._gcInviteFit — the same invitee / trade rules as the server and the CRM
 /* patch BIDES: Ls('English', 'Español') — the words of a screen in the language picked (the T dictionary is for the shared ones) */
@@ -6646,7 +6646,7 @@ function SupplierWork({ t, user, asAdmin = false }) {
    up top where that docs button is and be able to move them to supplier there"): 👤 Profile on each approved sub / supplier card — the
    contact, phone, e-mail, company, address, trades, license, website, when they joined — and ↔ Move to supplier / back to subs (asked
    inline first; the server keeps who / when). */
-function ProfileBox({ u, users, setUsers, showToast, to }) {
+function ProfileBox({ u, users, setUsers, showToast, to, fv }) {
   const [open, setOpen] = useState(false), [ask, setAsk] = useState(false);
   /* patch SUBEDIT: ✎ Edit the company and what they do */
   const [ed, setEd] = useState(null);
@@ -6698,6 +6698,7 @@ function ProfileBox({ u, users, setUsers, showToast, to }) {
         {row('Company', [u.company, u.dbaName && 'DBA ' + u.dbaName].filter(Boolean).join(' · '))}
         {row('Address', addr)}
         {row('Trades', (u.trades || []).join(', '))}
+        {fv && <div data-profile-pref={u.id} style={{ display: 'flex', gap: 8, fontSize: 13, padding: '3px 0', alignItems: 'center' }}><span style={{ color: styles.text2, minWidth: 92 }}>{Ls('Preferred', 'Preferido')}</span><PrefStars fv={fv} u={u} showToast={showToast} labels /></div>}   {/* patch BIDKINDS: ⭐ Commercial / 🏠 Residential preferred */}
         {row(Ls('Types of work', 'Tipos de trabajo'), cleanWorkTypes(u.workTypes).length ? <WorkTypePills value={u.workTypes} /> : '')}   {/* patch BIDKINDS */}
         {row('License', u.licenseNumbers || u.license)}
         {row('Website', u.website)}
@@ -6718,6 +6719,7 @@ function ProfileBox({ u, users, setUsers, showToast, to }) {
 function ApprovedSuppliers({ t, users, setUsers, subDocs, showToast }) {
   const [spF, setSpF] = useState({ q: '', trade: '', has: false });   /* patch SUBPRICE */
   const listAll = users.filter(u => u.role === 'supplier' && u.approved), list = spFilter(listAll, spF);
+  const fv = useFavs();   /* patch BIDKINDS: a supplier can be in either preferred group too (👤 Profile) */
   const [vendors, setVendors] = useState(null), [work, setWork] = useState(null);
   useEffect(() => { api('crm-vendors').then(r => setVendors(r.vendors || [])).catch(() => setVendors([])); }, []);
   function link(id, vid) { setUsers(users.map(u => u.id === id ? { ...u, crmVendorId: vid || null } : u)); showToast(vid ? Ls('Linked to the CRM vendor.', 'Vinculado al proveedor del CRM.') : Ls('CRM link removed.', 'Vínculo con el CRM quitado.')); }
@@ -6752,7 +6754,7 @@ function ApprovedSuppliers({ t, users, setUsers, subDocs, showToast }) {
               {hit && <div data-vendor-match={hit.id} style={{ fontSize: 12, color: styles.text2, marginTop: -8, marginBottom: 10 }}>{t.likelyMatch}: <strong>{hit.name}</strong>{' '}
                 <button type="button" onClick={() => link(u.id, hit.id)} style={{ background: 'transparent', border: 'none', color: styles.accentDk, fontWeight: 700, cursor: 'pointer', padding: 0 }}>{t.linkIt}</button></div>}
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <ProfileBox u={u} users={users} setUsers={setUsers} showToast={showToast} to="sub" />   {/* SUBEDIT: next to the buttons */}
+                <ProfileBox u={u} users={users} setUsers={setUsers} showToast={showToast} to="sub" fv={fv} />   {/* SUBEDIT: next to the buttons */}
                 <Btn size="sm" variant="ghost" icon={DollarSign} onClick={() => setWork(u)}>{t.supPos} &amp; {t.supBills}</Btn>
                 <AskBtn size="sm" variant="ghost" q={Ls('Revoke access for this supplier?', '¿Quitar el acceso a este proveedor?')} yes={Ls('Yes, revoke', 'Sí, quitar')} onYes={() => revoke(u.id)}>{Ls('Revoke', 'Quitar acceso')}</AskBtn>
               </div>
@@ -6889,8 +6891,8 @@ function PendingSubs({ t, users, setUsers, showToast }) {
 function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
   const [spF, setSpF] = useState({ q: '', trade: '', has: false });   /* patch SUBPRICE: trade / has prices / search */
   const fv = useFavs();   /* patch SUGGESTINV: ⭐ favorites (the CRM's ⭐ Preferred flag) — star / unstar, "⭐ Favorites" shows only them */
-  const [favOnly, setFavOnly] = useState(false);
-  const approvedAll = users.filter(u => u.role === 'sub' && u.approved), approved = spFilter(approvedAll, spF).filter(u => !favOnly || fv.isFav(u));
+  const [favOnly, setFavOnly] = useState('');   /* patch BIDKINDS: '' | 'commercial' | 'residential' — show only that preferred group */
+  const approvedAll = users.filter(u => u.role === 'sub' && u.approved), approved = spFilter(approvedAll, spF).filter(u => !favOnly || fv.isFav(u, favOnly));
   const [viewingDocs, setViewingDocs] = useState(null);  // user whose docs we're viewing
   const [viewingWork, setViewingWork] = useState(null);  // user whose CRM work & pay we're viewing
   const [crmSubs, setCrmSubs] = useState(null);          // the CRM's subcontractor list, for linking
@@ -6974,7 +6976,7 @@ function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
     <div>
       <SectionHeader icon={Users} title={t.approvedSubs} count={approved.length} />
       <SpStaffBar users={approvedAll} f={spF} setF={setSpF} />
-      <div style={{ margin: '0 0 10px' }}><button type="button" data-fav-only="1" aria-pressed={favOnly} onClick={() => setFavOnly(!favOnly)} style={{ border: `1px solid ${favOnly ? '#D4A017' : '#E2E8F0'}`, background: favOnly ? '#FFFBEB' : '#fff', color: '#1F2937', borderRadius: 999, padding: '5px 12px', fontWeight: 700, fontSize: 12.5, minHeight: 34, cursor: 'pointer' }}>⭐ {Ls('Favorites', 'Favoritos')} ({approvedAll.filter(u => fv.isFav(u)).length})</button></div>   {/* patch SUGGESTINV */}
+      <div style={{ margin: '0 0 10px', display: 'flex', gap: 6, flexWrap: 'wrap' }}>{[['commercial', '⭐ ' + Ls('Commercial preferred', 'Preferido comercial')], ['residential', '🏠 ' + Ls('Residential preferred', 'Preferido residencial')]].map(([g, l]) => <button key={g} type="button" data-fav-only={g === 'commercial' ? '1' : 'res'} aria-pressed={favOnly === g} onClick={() => setFavOnly(favOnly === g ? '' : g)} style={{ border: `1px solid ${favOnly === g ? '#D4A017' : '#E2E8F0'}`, background: favOnly === g ? '#FFFBEB' : '#fff', color: '#1F2937', borderRadius: 999, padding: '5px 12px', fontWeight: 700, fontSize: 12.5, minHeight: 34, cursor: 'pointer' }}>{l} ({approvedAll.filter(u => fv.isFav(u, g)).length})</button>)}</div>   {/* patch SUGGESTINV · BIDKINDS: the two preferred groups */}
       <div style={{ display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))' }}>
         {approved.map(u => {
           const check = hasCurrentRequired(u.id, subDocs || {});
@@ -6982,7 +6984,7 @@ function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
           return (
             <Card key={u.id}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: 8 }}>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', minWidth: 0 }}>{fv.canStar ? <FavStar on={fv.isFav(u)} busy={fv.busy === u.id} name={u.company} onToggle={() => fv.toggle(u, showToast)} data={{ 'data-sub-star': u.id }} /> : (fv.isFav(u) ? <span data-sub-fav={u.id} title={Ls('Favorite', 'Favorito')}>⭐</span> : null)}<div style={{ fontFamily: styles.fontDisplay, fontSize: 18, fontWeight: 600 }}>{u.company}</div></div>   {/* patch SUGGESTINV: ☆ / ⭐ */}
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', minWidth: 0 }}><PrefStars fv={fv} u={u} showToast={showToast} /><div style={{ fontFamily: styles.fontDisplay, fontSize: 18, fontWeight: 600 }}>{u.company}</div></div>   {/* patch SUGGESTINV: ☆ / ⭐ */}
                 {check.ok
                   ? <Badge color={styles.green}>✓ {Ls('Docs', 'Documentos')}</Badge>
                   : <Badge color={styles.red}>! {Ls('Docs', 'Documentos')}</Badge>}
@@ -7025,7 +7027,7 @@ function ApprovedSubs({ t, users, setUsers, subDocs, showToast }) {
                 <Btn size="sm" variant="ghost" icon={FileText} onClick={() => setViewingDocs(u)}>
                   {t.viewSubDocs} ({docCount})
                 </Btn>
-                <ProfileBox u={u} users={users} setUsers={setUsers} showToast={showToast} to="supplier" />   {/* SUBEDIT: next to the docs button */}
+                <ProfileBox u={u} users={users} setUsers={setUsers} showToast={showToast} to="supplier" fv={fv} />   {/* SUBEDIT: next to the docs button */}
                 <Btn size="sm" variant="ghost" icon={DollarSign} onClick={() => setViewingWork(u)}>
                   Work &amp; pay
                 </Btn>
@@ -8132,6 +8134,11 @@ const invLive = i => !!i && !i.archivedAt;   /* a removed (archived) invite is n
 function igNextName(groups) { let n = 1; const used = new Set(groups.map(g => String(g.name).toLowerCase())); while (used.has('group ' + n)) n++; return 'Group ' + n; }
 function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loadDir }) {
   const [open, setOpen] = useState(false);
+  /* patch BIDKINDS (owner 12/11): this job's preferred group — ⭐ Commercial preferred, or 🏠 Residential preferred on a residential job */
+  const grp = favGroupOf(job), fvB = useFavs();
+  const gf = x => !!x && x.flag !== 'dnu' && (grp === 'residential' ? x.flagRes === 'preferred' : x.flag === 'preferred');
+  const isPrivate = job.visibility === 'private' && !(job.draft === true || job.status === 'draft');
+  useEffect(() => { if (isPrivate) loadDir(); }, [isPrivate]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [q, setQ] = useState('');
   const [trade, setTrade] = useState('');
   const [view, setView] = useState('');          /* '' (everyone) | 'recent' — the recent view lists newest first */
@@ -8159,16 +8166,17 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
       if (!o.company && x.company) o.company = x.company; if (!o.name && x.name) o.name = x.name;
       igTrades(x.trades).forEach(tr => { if (!o.trades.some(y => y.toLowerCase() === tr.toLowerCase())) o.trades.push(tr); });
       if (x.kind === 'supplier') o.kind = 'supplier'; if (x.flag === 'dnu' || (x.flag === 'preferred' && o.flag !== 'dnu')) o.flag = x.flag;
+      if (x.flagRes === 'preferred') o.flagRes = 'preferred';   /* patch BIDKINDS */
       if (!o.blocked) o.blocked = ivBlocked({ email: e, name: x.name, company: x.company, trades: igTrades(x.trades), noInvite: x.noInvite });   /* patch BIDINVITE2 */
       if (Array.isArray(x.licNeeded) && x.licNeeded.length) { o.licNeeded = x.licNeeded; o.licText = x.licNeededText || ''; } };   /* patch TRADELIC: ⚠ License needed */
-    (users || []).forEach(u => { if (u && (u.role === 'sub' || u.role === 'supplier')) { put(u.email, { name: u.name, company: u.company, trades: Array.isArray(u.trades) ? u.trades : u.trade, kind: u.role });
+    (users || []).forEach(u => { if (u && (u.role === 'sub' || u.role === 'supplier')) { put(u.email, { name: u.name, company: u.company, trades: Array.isArray(u.trades) ? u.trades : u.trade, kind: u.role, flag: fvB.isFav(u) ? 'preferred' : '', flagRes: fvB.isFav(u, 'residential') ? 'preferred' : '' });   /* patch BIDKINDS: + the bid-site stars */
       try { const T = stTC(), o = m[String(u.email || '').toLowerCase().trim()]; if (T && o) { const f = T.areaFit(job, u, window._gcTradesVocab); if (f === 'in' || !o.area) o.area = f; } } catch (e) { /* ignore */ } } });   /* patch SUBTRADES: 📍 their service area vs the job */
-    (crmDir || []).forEach(c => put(c.email, { name: c.name, company: c.company || c.name, trades: c.trade, flag: c.flag, noInvite: c.noInvite, licNeeded: c.licNeeded, licNeededText: c.licNeededText }));
+    (crmDir || []).forEach(c => put(c.email, { name: c.name, company: c.company || c.name, trades: c.trade, flag: c.flag, flagRes: c.flagRes, noInvite: c.noInvite, licNeeded: c.licNeeded, licNeededText: c.licNeededText }));
     (crmDir || []).forEach(c => { const o = m[String(c.email || '').toLowerCase().trim()]; if (o && c.area && c.area !== 'unknown' && o.area !== 'in') o.area = c.area; });
     Object.keys(recent).forEach(e => { const i = recent[e].inv; put(e, { company: i.company, kind: i.as === 'supplier' ? 'supplier' : 'sub' }); });
     (groups || []).forEach(g => (g.members || []).forEach(x => put(x.email, { name: x.name, company: x.company })));
     return m;
-  }, [users, crmDir, recent, groups]);
+  }, [users, crmDir, recent, groups, fvB.loaded, fvB.n, fvB.nRes]);   // eslint-disable-line react-hooks/exhaustive-deps
   const label = x => x.company || x.name || x.email;
   const usable = x => x.flag !== 'dnu' && !x.blocked && !invitedHere[x.email];
   const ofKind = React.useMemo(() => Object.values(pool).filter(x => x.flag !== 'dnu' && !x.blocked && x.kind === kind), [pool, kind]);   /* patch BIDINVITE2: no permit office / rental vendor */
@@ -8184,8 +8192,8 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
     let l = ofKind.filter(x => (!s || [x.company, x.name, x.email, x.trades.join(' ')].join(' ').toLowerCase().includes(s)) && (!trade || igTradeHit(x.trades, [trade])));
     if (view === 'recent') return l.filter(x => recent[x.email]).sort((a, b) => recent[b.email].at - recent[a.email].at);
     const ar = x => (x.area === 'in' ? 0 : x.area === 'out' ? 2 : 1);   /* patch SUBTRADES: in their service area first, outside last — nobody dropped */
-    return l.sort((a, b) => (a.flag === 'preferred' ? 0 : 1) - (b.flag === 'preferred' ? 0 : 1) || ar(a) - ar(b) || label(a).localeCompare(label(b)));
-  }, [ofKind, q, trade, view, recent]);
+    return l.sort((a, b) => (gf(a) ? 0 : 1) - (gf(b) ? 0 : 1) || ar(a) - ar(b) || label(a).localeCompare(label(b)));   /* patch BIDKINDS: this job's preferred group first */
+  }, [ofKind, q, trade, view, recent, grp]);   // eslint-disable-line react-hooks/exhaustive-deps
   const byTrade = React.useMemo(() => {   /* grouped by trade (its first trade); ⭐ Preferred first inside each */
     if (view === 'recent') return [['🕘 ' + (t.igRecent || 'Recent invitees'), shown]];
     const m = {}; shown.forEach(x => { const k = x.trades[0] || ''; (m[k] = m[k] || []).push(x); });
@@ -8201,7 +8209,7 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
     setView('');
     if (k === 'all') pickMany(ofKind);
     else if (k === 'trades') pickMany(ofKind.filter(x => igTradeHit(igLicFree(x), jobTrades)));   /* patch TRADELIC: not for a licensed trade without the license on file (tick them by hand if you must) */
-    else if (k === 'preferred') pickMany(ofKind.filter(x => x.flag === 'preferred'));
+    else if (k === 'preferred') pickMany(ofKind.filter(gf));   /* patch BIDKINDS: this job's group */
   }
   function toggle(x) { if (!usable(x)) return; setConfirmN(false); setSel(p => { const n = { ...p }; if (n[x.email]) delete n[x.email]; else n[x.email] = x; return n; }); }
   function memberNote(g) {
@@ -8250,6 +8258,15 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
   const pill = (on, extra) => ({ border: `1px solid ${on ? styles.accent : styles.border}`, background: on ? '#FFFBEB' : '#fff', borderRadius: 999, padding: '5px 10px', cursor: 'pointer', fontWeight: 700, fontSize: 12, ...(extra || {}) });
   const n = selList.length, busy = prog && !prog.end;
   return (
+    <>
+    {/* patch BIDKINDS: a private job → one tap picks this job's preferred group and asks the usual "Invite N?" (the same invite-send and e-mail as today) */}
+    {isPrivate && (() => { const gl = Object.values(pool).filter(x => gf(x) && usable(x)); return (
+      <button type="button" data-ig-group={grp} disabled={!gl.length || busy} onClick={() => { setOpen(true); setView(''); setQ(''); setTrade(''); setEdit(null); pickMany(gl, ''); setConfirmN(true); }}
+        style={{ display: 'block', width: '100%', textAlign: 'left', marginBottom: 8, padding: '10px 12px', borderRadius: 8, cursor: gl.length ? 'pointer' : 'default', fontWeight: 800, fontSize: 14,
+          border: `2px solid ${grp === 'residential' ? '#0D9488' : '#D4A017'}`, background: grp === 'residential' ? '#F0FDFA' : '#FFFBEB', color: '#1C1917', opacity: gl.length ? 1 : 0.6 }}>
+        ✉️ {Ls('Invite ', 'Invitar a ')}{favGroupName(grp)} ({crmDir === null ? '…' : gl.length})
+        <span style={{ display: 'block', fontWeight: 500, fontSize: 12, color: styles.text2, marginTop: 2 }}>{gl.length ? Ls('Picks them all — you confirm before anything is sent.', 'Los marca a todos — usted confirma antes de enviar.') : Ls('Nobody in this group yet — star subs on Approved Subs (👤 Profile).', 'Nadie en este grupo — márquelos en Subcontratistas Aprobados (👤 Perfil).')}</span>
+      </button>); })()}
     <div data-ig="1" style={{ marginBottom: 12, border: `1px solid ${styles.border}`, borderRadius: 8, background: open ? styles.cream : '#fff' }}>
       <button type="button" data-ig-open="1" onClick={toggleOpen} style={{ width: '100%', textAlign: 'left', background: 'transparent', border: 'none', padding: '10px 12px', cursor: 'pointer', fontWeight: 800, fontSize: 13, color: styles.navy }}>
         👥 {t.igPick || 'Pick several'} <span style={{ fontWeight: 500, color: styles.text2, fontSize: 12 }}>— {t.igPickHint || 'all subs, this job’s trades, ⭐ Preferred, recent invitees, your groups'}</span> <span style={{ float: 'right' }}>{open ? '▴' : '▾'}</span>
@@ -8264,7 +8281,7 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
             <button type="button" data-ig-quick="all" onClick={() => quick('all')} style={pill(false)}>{kind === 'supplier' ? (t.igAllSup || 'All suppliers') : (t.igAll || 'All subs')}</button>
             <button type="button" data-ig-quick="trades" onClick={() => quick('trades')} disabled={!jobTrades.length} title={jobTrades.join(', ')} style={pill(false, jobTrades.length ? null : { opacity: 0.5, cursor: 'default' })}>{t.igJobTrades || 'This job’s trades'}</button>
-            <button type="button" data-ig-quick="preferred" onClick={() => quick('preferred')} style={pill(false)}>⭐ {t.igPreferred || 'Preferred'}</button>
+            <button type="button" data-ig-quick="preferred" onClick={() => quick('preferred')} style={pill(false)}>{favGroupName(grp)}</button>
             <button type="button" data-ig-quick="recent" onClick={() => quick('recent')} style={pill(view === 'recent')}>🕘 {t.igRecent || 'Recent invitees'}</button>
             {n > 0 && <button type="button" data-ig-clear="1" onClick={() => { setSel({}); setNote(''); setConfirmN(false); }} style={pill(false, { fontWeight: 500 })}>✕ {t.igClear || 'Clear'}</button>}
           </div>
@@ -8307,7 +8324,7 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
                     <label key={x.email} data-ig-row={x.email} data-ig-invited={inv ? '1' : undefined} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '7px 10px', borderTop: `1px solid ${styles.border}`, cursor: inv ? 'default' : 'pointer', opacity: inv ? 0.5 : 1, fontSize: 13 }}>
                       <input type="checkbox" data-ig-check={x.email} checked={on} disabled={!!inv} onChange={() => toggle(x)} style={{ width: 18, height: 18, flex: '0 0 auto' }} />
                       <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        <strong>{x.flag === 'preferred' ? '⭐ ' : ''}{label(x)}</strong> <AreaFlag fit={x.area} short />
+                        <strong>{gf(x) ? (grp === 'residential' ? '🏠 ' : '⭐ ') : ''}{label(x)}</strong> <AreaFlag fit={x.area} short />
                         {x.licNeeded && x.licNeeded.length > 0 && <span data-ig-lic={x.email} title={Ls('No license on file for ', 'Sin licencia en archivo para ') + (x.licText || '') + Ls(' — not auto-picked; you may still invite them.', ' — no se escoge solo; aún puede invitarlo.')} style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: '#92400E', background: '#FEF3C7', border: '1px solid #FCD34D', borderRadius: 999, padding: '1px 7px' }}>⚠ {Ls('License needed', 'Falta licencia')}{x.licText ? ': ' + x.licText : ''}</span>}
                         <span style={{ color: styles.text2, fontSize: 12 }}> · {x.email}{x.trades.length > 1 ? ' · ' + x.trades.join(', ') : ''}{view === 'recent' && recent[x.email] ? ' · 🕘 ' + new Date(recent[x.email].at).toLocaleDateString(dloc()) : ''}</span>
                       </span>
@@ -8345,6 +8362,7 @@ function InviteBulk({ t, job, invites, setInvites, users, showToast, crmDir, loa
         </div>
       )}
     </div>
+    </>
   );
 }
 
@@ -8603,7 +8621,7 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
     dir.subs.forEach(c => {
       const company = c.company || c.name || '';
       const ppl = (c.contacts && c.contacts.length) ? c.contacts : [{ name: c.company && c.name !== c.company ? c.name : '', email: c.email || '', role: '' }];
-      const co = { key: 'c:' + c.id, company, trades: (c.trades && c.trades.length) ? c.trades : igTrades(c.trade), flag: c.flag || '', src: 'crm', kind: 'sub', people: [] };
+      const co = { key: 'c:' + c.id, company, trades: (c.trades && c.trades.length) ? c.trades : igTrades(c.trade), flag: isResidentialJob(job) ? (c.flag === 'dnu' ? 'dnu' : c.flagRes || '') : (c.flag || ''), src: 'crm', kind: 'sub', people: [] };   /* patch BIDKINDS: 'preferred' = this job's group */
       ppl.forEach((p, i) => { const e = ipLow(p.email); const pp = { key: co.key + ':' + i, name: p.name || '', role: p.role || '', email: ipMail(e) && !by[e] ? e : '', co };
         if (ipMail(e) && by[e]) return; if (pp.email) by[pp.email] = pp; co.people.push(pp); });
       if (co.people.length) out.push(co);
@@ -8638,7 +8656,7 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
         return; }
       co.people.forEach(p => { if ((p.name + ' ' + p.email + ' ' + p.role).toLowerCase().includes(ql)) res.push({ co, p, r: p.name.toLowerCase().startsWith(ql) ? 0 : 1 }); });
     });
-    return res.sort((a, b) => (resCo(a.co) ? 0 : 1) - (resCo(b.co) ? 0 : 1) || (a.co.flag === 'preferred' ? 0 : 1) - (b.co.flag === 'preferred' ? 0 : 1) || a.r - b.r || a.co.company.localeCompare(b.co.company) || (a.under ? 1 : 0) - (b.under ? 1 : 0)).slice(0, favOnly && ql.length < 2 ? 80 : 24);
+    return res.sort((a, b) => (a.co.flag === 'preferred' ? 0 : 1) - (b.co.flag === 'preferred' ? 0 : 1) || (resCo(a.co) ? 0 : 1) - (resCo(b.co) ? 0 : 1) || a.r - b.r || a.co.company.localeCompare(b.co.company) || (a.under ? 1 : 0) - (b.under ? 1 : 0)).slice(0, favOnly && ql.length < 2 ? 80 : 24);
   }, [dir, cos, ql, favOnly, resMail, resJob]);   // eslint-disable-line react-hooks/exhaustive-deps
   function add(list) {
     const fresh = list.filter(p => p.email && stateOf(p) === 'ok');
@@ -8710,7 +8728,7 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
     : st === 'picked' ? <span data-ip-mark="picked" style={{ color: styles.accentDk, fontWeight: 700 }}>✓ {t.ipPicked || 'on the list'}</span> : null;
   const person = (p, withCo) => (
     <span style={wrap}>
-      {withCo && <b>{p.co.flag === 'preferred' ? '⭐ ' : ''}{p.co.company}</b>}
+      {withCo && <b>{p.co.flag === 'preferred' ? (isResidentialJob(job) ? '🏠 ' : '⭐ ') : ''}{p.co.company}</b>}
       {p.name ? <span>{withCo ? ' · ' : ''}{p.name}{p.role ? <span style={{ color: styles.text2 }}> ({p.role})</span> : null}</span> : null}
       {withCo && p.co.trades.length ? <span style={{ color: styles.text2 }}> · {p.co.trades.slice(0, 3).join(', ')}</span> : null}
       <span style={{ color: styles.text2 }}> · {p.email ? '📧 ' + p.email : '📵 ' + (t.ipNoMail || 'no e-mail — add one')}</span>
@@ -8737,7 +8755,7 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
           placeholder={t.ipPlaceholder || 'Company, person, trade or e-mail'} value={q}
           onFocus={load} onChange={e => { setQ(e.target.value); setMsg(''); load(); }}
           onKeyDown={e => { if (e.key !== 'Enter') return; e.preventDefault(); if (typed.length) addTyped(); else if (hits.length === 1) tapHit(hits[0]); }} />
-        <button type="button" data-ip-fav="1" aria-pressed={favOnly} onClick={() => { setFavOnly(!favOnly); load(); }} title={Ls('Show every ⭐ favorite sub', 'Ver todos los subs ⭐ favoritos')} style={{ border: `1px solid ${favOnly ? '#D4A017' : styles.border}`, background: favOnly ? '#FFFBEB' : '#fff', color: '#1F2937', borderRadius: 999, padding: '0 12px', fontWeight: 700, fontSize: 13, minHeight: 40, cursor: 'pointer' }}>⭐ {Ls('Favorites', 'Favoritos')}</button>
+        <button type="button" data-ip-fav="1" aria-pressed={favOnly} onClick={() => { setFavOnly(!favOnly); load(); }} title={Ls('Show every ⭐ favorite sub', 'Ver todos los subs ⭐ favoritos')} style={{ border: `1px solid ${favOnly ? '#D4A017' : styles.border}`, background: favOnly ? '#FFFBEB' : '#fff', color: '#1F2937', borderRadius: 999, padding: '0 12px', fontWeight: 700, fontSize: 13, minHeight: 40, cursor: 'pointer' }}>{favGroupName(favGroupOf(job))}</button>
         <Btn size="md" icon={Send} onClick={send} disabled={busy} data-invite-send="1">{busy ? '…' : (t.inviteSend || 'Invite') + (tray.length ? ' (' + (tray.length + typed.filter(e => !inTray(e)).length) + ')' : '')}</Btn>
       </div>
       {denied && <div data-ip-denied="1" style={{ ...small, color: '#B45309', marginBottom: 6 }}>{denied}</div>}
@@ -8754,7 +8772,7 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
               <div key={h.co.key + (h.p ? '|' + h.p.key : '')} data-ip-under={h.under ? '1' : undefined} style={{ borderBottom: `1px solid ${styles.border}`, paddingLeft: h.under ? 22 : 0 }}>
                 <button type="button" data-ip-hit={h.p ? h.p.key : h.co.key} data-ip-state={multi ? 'company' : st} onClick={() => tapHit(h)}
                   style={{ display: 'flex', gap: 8, justifyContent: 'space-between', alignItems: 'flex-start', width: '100%', textAlign: 'left', padding: '8px 10px', border: 'none', background: st === 'invited' || st === 'onjob' ? styles.cream : '#fff', cursor: st === 'invited' || st === 'onjob' ? 'default' : 'pointer', fontSize: 13 }}>
-                  {multi ? <span style={wrap}><b>{h.co.flag === 'preferred' ? '⭐ ' : ''}{h.co.company} — {h.co.people.length} {t.ipPeople || 'people'}</b><span style={{ color: styles.text2 }}>{h.co.trades.length ? ' · ' + h.co.trades.slice(0, 3).join(', ') : ''} · {Ls('everyone at this company', 'todos en esta compañía')}</span></span> : h.under ? <span style={wrap}>↳ {person(h.p, false)}</span> : person(h.p, true)}
+                  {multi ? <span style={wrap}><b>{h.co.flag === 'preferred' ? (isResidentialJob(job) ? '🏠 ' : '⭐ ') : ''}{h.co.company} — {h.co.people.length} {t.ipPeople || 'people'}</b><span style={{ color: styles.text2 }}>{h.co.trades.length ? ' · ' + h.co.trades.slice(0, 3).join(', ') : ''} · {Ls('everyone at this company', 'todos en esta compañía')}</span></span> : h.under ? <span style={wrap}>↳ {person(h.p, false)}</span> : person(h.p, true)}
                   <span style={{ fontSize: 11, flexShrink: 0 }}>{resCo(h.co) ? <span data-ip-res="1" title={Ls('Does residential work', 'Hace trabajo residencial')}>🏠 </span> : null}{badge(st) || (multi ? <span style={{ color: styles.text2 }}>{usable} {t.ipCan || 'to invite'}</span> : <span style={{ color: styles.text2 }}>{h.co.src === 'crm' ? Ls('CRM Subs', 'Subs del CRM') : (t.ipSite || 'Bid site')}</span>)}</span>
                 </button>
                 {multi ? <div style={{ padding: '0 10px 6px' }}><button type="button" data-ip-tickwho={h.co.key} onClick={() => { setBox({ kind: 'co', key: h.co.key }); setTicks(null); }} style={pill(false)}>{t.ipTick || 'tick who'} ▸</button></div> : null}
