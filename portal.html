@@ -1489,20 +1489,24 @@ function payAppsCard(){
 function payCommercial(){
   var m = V.money || {}, out = [payRetCard(), coSignCard()].filter(Boolean);
   var pac = payAppsCard(); if (pac) out.push(pac);
-  var gcos = (V.payApps && V.payApps.cos) || [];
-  if (gcos.length) out.push(card('📝 Change orders', gcos.slice().reverse().map(function(x){ return h('div', { class: 'line', 'data-pa-co': x.id }, [h('span', { text: '#' + x.number + ' — ' + x.title + ' · ' + ({ requested: 'GrayCo is pricing it', sent: 'Waiting for your signature', priced: 'Priced', signed: 'Signed' }[x.status] || x.status) }), h('span', { text: x.amount != null ? usd(x.amount) : '' })]); })));
+  /* ONE change order list (the server merged the CRM job's and the GC link's, each once); the total counts the approved / signed ones */
+  var P = V.payApps, crmCos = m.changeOrders || [];
+  var allCos = P && P.changeOrders ? P.changeOrders : crmCos.map(function(c){ return { title: c.title, amount: c.amount, date: c.date, status: 'approved', counted: true }; });
+  var coTot = P && P.changeOrders ? Number(P.coTotal) || 0 : crmCos.reduce(function(t, c){ return t + (Number(c.amount) || 0); }, 0);
+  var CO_ST = { approved: 'Approved', signed: 'Signed', requested: 'GrayCo is pricing it', sent: 'Waiting for your signature', priced: 'Priced — not signed yet' };
+  if (allCos.length) out.push(card('📝 Change orders', allCos.map(function(x){ return h('div', { class: 'line', 'data-pa-co': x.key || '' }, [h('span', { text: (x.number ? '#' + x.number + ' — ' : '') + x.title + ' · ' + (CO_ST[x.status] || x.status) + (x.date ? ' · ' + dt(x.date) : '') }), h('span', { text: x.amount != null ? (x.counted ? '' : '(') + usd(x.amount) + (x.counted ? '' : ')') : '' })]); })
+    .concat([h('div', { class: 'line', 'data-pa-cototal': '1' }, [h('b', { text: 'Approved / signed change orders' }), h('b', { text: usd(coTot) })])]), 'gcCos'));
   out.push(h('section', { class: 'card' }, [h('h2', { text: 'Contract & payments' }),
     h('div', { class: 'money' }, [
       h('div', null, [h('span', { class: 'muted', text: 'Contract' }), h('b', { text: m.contract ? usd(m.contract) : '—' })]),
       h('div', null, [h('span', { class: 'muted', text: 'Paid so far' }), h('b', { text: usd(m.paid) })]),
       h('div', null, [h('span', { class: 'muted', text: 'Balance due now' }), h('b', { text: usd(m.due) })]),
-      h('div', null, [h('span', { class: 'muted', text: 'Change orders' }), h('b', { text: usd((m.changeOrders || []).reduce(function(t, c){ return t + (Number(c.amount) || 0); }, 0)) })])
+      h('div', null, [h('span', { class: 'muted', text: 'Change orders' }), h('b', { 'data-pa-co-money': '1', text: usd(coTot) })]),
+      h('div', null, [h('span', { class: 'muted', text: 'Contract to date' }), h('b', { 'data-pa-ctd': '1', text: m.contract ? usd((Number(m.contract) || 0) + coTot) : '—' })])
     ]),
     h('div', { class: 'how', 'data-pa-how': '1' }, [h('b', { text: 'How to pay' }),
       h('span', null, ['By check made out to ' + coName() + ', or ACH / direct deposit (call ' + OFFICE + ' or e-mail billing@grayco-cs.com for our bank details and W-9).'])].concat(V.payNow && V.payNow.on ? payCardH() : [])),
     h('div', { class: 'muted' }, ['Billing questions, lien waivers, sworn statements: ', h('a', { href: 'mailto:billing@grayco-cs.com', text: 'billing@grayco-cs.com' }), ' · ', h('a', { href: 'tel:9015850944', text: '(901) 585-0944' })])]));
-  var cos = m.changeOrders || [];
-  if (cos.length) out.push(card('Approved change orders', cos.map(function(c){ return h('div', { class: 'line' }, [h('span', { text: c.title + (c.date ? ' · ' + dt(c.date) : '') }), h('span', { text: usd(c.amount) })]); })));
   var inv = m.invoices || [];
   out.push(card('Invoices', inv.length ? inv.map(invRow) : [h('div', { class: 'empty', text: 'No invoices yet.' })]));
   var ps = m.payments || [];

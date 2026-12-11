@@ -37,6 +37,7 @@ function gc(opts){
   W.put('projects', pj);
   const c = W.get('customers'); Object.assign(c[0], { name: GCN, firstName: '', type: opts.custType || 'gc', company: GCN }); W.put('customers', c);
   const est = W.get('estimates'); est[0].name = 'Framing, drywall & paint'; W.put('estimates', est);
+  W.put('cos', [{ id: 'CO1', pid: S.pid, coNum: 1, desc: 'Extra door frames (4)', amt: 1850, status: 'Approved', date: '2026-10-28', gcpCoId: 'GCO1' }]);   /* the GC link's #1, imported into the CRM job */
   W.put('invs', [{ id: 'INVG1', pid: S.pid, invNum: '1001', type: 'client', drawType: 'Pay application #1', amt: 21600, status: 'Paid', date: '2026-10-31', paidDate: '2026-11-08', payMethod: 'Check' }]);
   const kvt = W.TABLES.gc_lead_inbox_kv; kvt.length = 0;
   const put2 = (key, v) => kvt.push({ key, value: JSON.stringify(v), updated_at: '2026-11-12T00:00:00Z' });
@@ -46,7 +47,8 @@ function gc(opts){
       { id: 'PA1', number: 1, period: 'Oct 2026', amount: 21600, retainage: 2400, retainagePct: 10, status: 'paid', ref: pdf('PA1'), sentAt: '2026-10-31T15:00:00Z', paidAt: '2026-11-08T15:00:00Z', source: 'aia' },
       { id: 'PA2', number: 2, period: 'Nov 1–15, 2026', amount: 25920, retainage: 5280, retainagePct: 10, status: 'sent', ref: pdf('PA2'), sentAt: '2026-11-11T15:00:00Z', format: opts.paFormat },
       { id: 'PA3', number: 3, amount: 100, status: 'waiting' }],
-    cos: [{ id: 'GCO1', number: 1, title: 'Extra door frames (4)', amount: 1850, status: 'signed' }], rfis: [], seq: { pa: 3, co: 1, rfi: 0 }, log: [] } });
+    cos: [{ id: 'GCO1', number: 1, title: 'Extra door frames (4)', amount: 1850, status: 'signed', importedAt: '2026-10-29T00:00:00Z', importedAs: 'CO1' },
+      { id: 'GCO2', number: 2, title: 'Added soffit at corridor 210', amount: 3150, status: 'signed' }, { id: 'GCO3', number: 3, title: 'Relocate door 212', amount: 900, status: 'sent' }], rfis: [], seq: { pa: 3, co: 1, rfi: 0 }, log: [] } });
   W.resetCaches();
 }
 async function view(){ return (await W.handlerCall('portal', { action: 'view' }, L())).data; }
@@ -62,7 +64,8 @@ console.log('A. server');
   ok(P.payapps && P.payapps.map(x => x.id).join() === 'PA1,PA2', 'the pay apps the #g= link shows (never a waiting / draft one)', P.payapps && P.payapps.map(x => x.id));
   ok(P.format === 'aia' && P.payapps[0].format === 'aia' && P.payapps[1].format === 'aia' && /G702/.test(P.formatLabel), 'nothing chosen → AIA-style (G702 / G703), as every pay app was', P);
   ok(P.retainage && P.retainage.held === 5280 && P.retainage.released === 0, 'retainage held / released', P.retainage);
-  ok(P.cos.length === 1 && P.cos[0].title === 'Extra door frames (4)', 'the change orders');
+  ok(P.changeOrders && P.changeOrders.length === 3 && P.changeOrders.filter(c => c.number === '1').length === 1, 'ONE change order list: the CRM job\'s #1 and the GC link\'s #1 are the same CO, listed once; #2, #3 from the link', P.changeOrders);
+  ok(P.coTotal === 5000, 'the change order total counts every approved / signed CO once (#1 1,850 + #2 3,150; #3 is not signed yet)', P.coTotal);
   ok(!JSON.stringify(P).includes('sb:crm-files'), 'no storage paths to the page');
   ok((v.docs || []).some(d => /GrayCo — W-9/.test(d.title)) && (v.docs || []).some(d => /COI/.test(d.title)), 'our W-9 and COI are in the GC\'s documents (the welcome promises them)', (v.docs || []).map(d => d.title));
   gc({ job: { payAppFormat: 'standard' } }); v = await view();
@@ -136,6 +139,10 @@ console.log('C. phone (portal.html)');
       ok(/Pay applications/.test(t) && /Retainage held/.test(t) && /\$5,280\.00/.test(t) && /Retainage released/.test(t) && /AIA-style \(G702 \/ G703\)/.test(t), 'GC Payments: the pay apps, retainage held / released, the document');
       ok(!!(await pg.$('[data-pa-approve="PA2"]')) && !(await pg.$('[data-pa-approve="PA1"]')), 'GC Payments: ✅ Approve on the one waiting');
       ok(!/hand it to your Project Manager|We do not take credit cards yet|friendly reminder every 15 days/.test(t), 'GC Payments: none of the homeowner pay lines');
+      const coN = await pg.$$eval('#gcCos [data-pa-co]', l => l.length), cards = (t.match(/Change orders\n/g) || []).length;
+      ok(coN === 3 && !/Approved change orders/.test(t) && await pg.$$eval('section h2', l => l.filter(e => /Change orders$/.test(e.textContent)).length) === 1, 'GC Payments: one "📝 Change orders" list (3 lines), no second "Approved change orders" card', { coN, cards });
+      const cm = await pg.$eval('[data-pa-co-money]', e => e.textContent), ctd = await pg.$eval('[data-pa-ctd]', e => e.textContent);
+      ok(cm === '$5,000.00' && ctd === '$91,400.00', 'GC Payments: Change orders $5,000.00, Contract to date $91,400.00 (each CO once)', { cm, ctd });
       await shot(pg, 'gc_payments.png');
       await pg.fill('[data-pa-id="PA2"] input[placeholder="Type your name to approve"]', 'Jordan Sample'); await pg.click('[data-pa-approve="PA2"]'); await sleep(3000);
       t = await txt(pg); ok(/Approved by Jordan Sample/.test(t), 'GC Payments: Approve works from the main portal', (t.match(/Pay app #2.{0,80}/) || [])[0]);

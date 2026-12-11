@@ -4043,7 +4043,7 @@ exports.handler = async function (event) {
     if (commercialKind(data, p)) {
       view.commercial = true;
       const pdA = (await pdOf(data, p, row, body)).a;
-      if (!(view.show && view.show.pay === false) && pdA.doc_invoice) { view.payApps = await payAppsView(data, p); if (!pdA.doc_co) view.payApps.cos = []; }
+      if (!(view.show && view.show.pay === false) && pdA.doc_invoice) { view.payApps = await payAppsView(data, p); if (!pdA.doc_co) { view.payApps.cos = []; view.payApps.changeOrders = []; view.payApps.coTotal = 0; } }
     }
   } catch (e) { try { console.log('[portal] pay apps skipped: ' + clip(e && e.message || e, 120)); } catch (x) {} }
   /* when was it last opened (at most once every 10 minutes per link) */
@@ -4117,7 +4117,22 @@ async function payAppsView(data, p){
   const a8 = arr(p.payApps).filter(function(a){ return a && a.id && !a.removed && a.status !== 'draft'; }).sort(function(a, b){ return (Number(a.n) || 0) - (Number(b.n) || 0); });
   const released = Math.max(0, Math.round((Number(p.retainageBilled) || 0) * 100) / 100);
   const lastRet = a8.length ? Number(a8[a8.length - 1].retainage) || 0 : pays.reduce(function(m, x){ return Math.max(m, Number(x.retainage) || 0); }, 0);
-  return { format: fmt, formatLabel: PAYFMT[fmt], payapps: pays, cos: cos, retainage: { held: Math.max(0, Math.round((lastRet - released) * 100) / 100), released: released, pct: Number(p.retainagePct) || null } };
+  /* ONE change order list (owner 12/11): the CRM job's approved change orders + the GC link's, each once — matched by the GC link
+     CO's id (the CRM CO's gcpCoId, the link CO's importedAs) or by its number; the total counts every approved / signed one once */
+  const pid = s(p.id), out = [];
+  listOf(data, ['cos', 'changeOrders']).filter(function(r){ return r && pidOf(r) === pid && r.deleted !== true && /approv|sign|accept|execut/.test(low(r.status)); }).forEach(function(c){
+    out.push({ id: s(c.id), gcpId: s(c.gcpCoId), number: s(c.coNum || c.number).replace(/^#/, ''), title: clip(c.desc || c.description || c.title || c.name || 'Change order', 120),
+      amount: money(num(c.amt != null ? c.amt : (c.amount != null ? c.amount : c.total))), date: ymd(c.date || c.approvedDate || c.savedAt), status: 'approved', counted: true });
+  });
+  cos.forEach(function(g){
+    const raw = arr(st.cos).find(function(x){ return x.id === g.id; }) || {};
+    const hit = out.find(function(c){ return (c.gcpId && c.gcpId === g.id) || (s(raw.importedAs) && c.id === s(raw.importedAs)) || (c.number && s(g.number) && c.number === s(g.number)); });
+    if (hit) { if (!hit.gcpId) hit.gcpId = g.id; if (g.status === 'signed') hit.status = 'signed'; if (!hit.number) hit.number = s(g.number); return; }
+    out.push({ id: '', gcpId: g.id, number: s(g.number), title: g.title, amount: g.amount, date: ymd(g.signedAt || g.pricedAt || g.requestedAt), status: g.status, counted: g.status === 'signed' });
+  });
+  const coTotal = Math.round(out.reduce(function(t, c){ return t + (c.counted ? num(c.amount) : 0); }, 0) * 100) / 100;
+  const changeOrders = out.map(function(c){ return { key: c.gcpId || c.id, number: c.number, title: c.title, amount: c.amount, date: c.date, status: c.status, counted: c.counted }; });
+  return { format: fmt, formatLabel: PAYFMT[fmt], payapps: pays, cos: cos, changeOrders: changeOrders, coTotal: coTotal, retainage: { held: Math.max(0, Math.round((lastRet - released) * 100) / 100), released: released, pct: Number(p.retainagePct) || null } };
 }
 /* for portal-reminders.js and the tests */
 exports._a2hs = { linkMailHtml: linkMailHtml };   /* patch A2HS: tests (the home-screen tip in the portal link e-mail) */
