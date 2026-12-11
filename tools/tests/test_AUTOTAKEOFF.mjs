@@ -181,6 +181,13 @@ ok(r.ok && r.items.some(i => i.name === 'Bollard 6"'), 'save to library + reuse'
   ok(ops[1].pair && Math.abs(ops[1].width - 6) < 0.01 && Math.abs(ops[1].c - 14) < 0.01, 'two leaves meeting → one pair door');
   const ops2 = [{ wall: 0, c: 6.5, width: 3.4, ink: 0 }]; VP.swingDoors(walls, ops2, arcs.slice(0, 1)); ok(ops2.length === 1, 'no second door where a gap already is');
 }
+// 13. a section's "CEILING HEIGHT" dimension (cabin A3.1: 9'-6 3/4") → the lowest level's ceiling
+{ const PR = await import(PB + 'planreader.js');
+  const T = (text, x, y) => ({ text, x, y, h: 8 });
+  const sc = PR.sectionCeiling([{ number: 'A3.1', texts: [T('CEILING HEIGHT', 800, 1371), T(`9'-6 3/4"`, 789, 1354), T('T.O. STONE', 418, 1369)] }]);
+  ok(sc && Math.abs(sc.h - 9.5625) < 1e-6 && sc.level === 1 && sc.sheet === 'A3.1', 'section ceiling height read (9.5625 ft, first floor)');
+  ok(PR.sectionCeiling([{ number: 'A3.1', texts: [T('CEILING HEIGHT', 800, 1371), T(`9'-6 3/4"`, 789, 1354)] }, { number: 'A3.2', texts: [T('CEILING HEIGHT', 80, 100), T(`8'-0"`, 80, 90)] }]) === null, 'two different section ceilings → none (a question, not a guess)');
+}
 // 11. ✏️ markup page: repair photos (own staff-only key, "mkp:" ref) + the page's pure undo / redo log (marks3d.js)
 { const PX = 'data:image/jpeg;base64,' + Buffer.from('fakejpeg').toString('base64');
   let q = await LIB.act(D1, MKT, { action: 'marks-photo-save', jobId: 'J1', data: PX }); ok(!q.ok, 'marketing cannot add a repair photo');

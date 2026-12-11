@@ -187,6 +187,8 @@ export function buildSet(sheets, answers = {}, opts = {}) {
       const a = q && answers[q.id];
       L.height = a != null && a !== '' ? +a : (height || 9); L.heightSrc = a != null && a !== '' ? 'answer' : src || 'standard (not on plans)'; L.heightQ = q && !(a != null && a !== '') ? q.id : null;
     });
+    // a "CEILING HEIGHT" dimension on a section (+ AUTOTAKEOFF): the rooms of that level with no RCP height take it
+    const secC = sectionCeiling(live.filter(s => s.disc === 'A' && ['section', 'elevation'].includes(s.kind)));
     // RCPs: ceiling heights and types into the rooms of their level
     live.filter(s => s.kind === 'rcp' && s.ceil && s.ceil.length).forEach(s => {
       const L = levels.find(l => l.n === (s.level ?? 1)); if (!L) return;
@@ -201,6 +203,7 @@ export function buildSet(sheets, answers = {}, opts = {}) {
       });
       if (note) L.plan.rooms.forEach(r => { if (r.ceiling && Math.abs(r.ceiling.height - note.h) > 0.01 && !note.unless) Q(questions, { kind: 'conflict', sheet: note.sheet + ' / ' + s.number, key: 'clg' + r.name, text: `${r.name}: the general note says ceilings are ${fmt(note.h)}, the RCP ${s.number} says ${fmt(r.ceiling.height)}.`, suggestion: { label: fmt(r.ceiling.height) + ' (the RCP: the more specific drawing)', value: r.ceiling.height }, choices: [{ label: fmt(r.ceiling.height) + ' (RCP)', value: r.ceiling.height }, { label: fmt(note.h) + ' (note)', value: note.h }] }); });
     });
+    if (secC) { const L = levels.find(l => l.n === secC.level) || levels[0]; if (L) { L.ceiling = { height: secC.h, sheet: secC.sheet, text: secC.text }; L.plan.rooms.forEach(r => { if (!r.ceiling) r.ceiling = { height: secC.h, type: '', sheet: secC.sheet, from: 'section' }; }); } }
     // per-level questions from the floor plans (unsure walls, unnamed rooms, cased openings)
     levels.forEach(L => {
       const s = L.sheet, P = L.plan;
@@ -229,7 +232,7 @@ export function buildSet(sheets, answers = {}, opts = {}) {
     });
     // the other disciplines as layers on the same building
     out.layers = buildLayers(live, levels, gridFt, baseBoxFt, questions, answers, out.footprint);
-    out.levels = levels.map(L => ({ notPlaced: L.notPlaced || [], n: L.n, name: L.name, sheet: L.sheet.number, page: L.sheet.i, height: L.height, heightSrc: L.heightSrc, elev: L.elev, alignBy: L.alignBy, plan: L.plan, m: L.sheet.m, confidence: L.sheet.plan.confidence, scale: L.sheet.scale }));
+    out.levels = levels.map(L => ({ notPlaced: L.notPlaced || [], n: L.n, name: L.name, sheet: L.sheet.number, page: L.sheet.i, height: L.height, heightSrc: L.heightSrc, ceiling: L.ceiling || null, elev: L.elev, alignBy: L.alignBy, plan: L.plan, m: L.sheet.m, confidence: L.sheet.plan.confidence, scale: L.sheet.scale }));
   } else if (opts.frame) {
     // a discipline upload added to a job whose architectural plans were read before: line it up with them
     out.grid = opts.frame.grid; out.baseBox = opts.frame.baseBox;
@@ -283,6 +286,20 @@ function mergeSpecs(sheets) {
   return all;
 }
 // "ALL CEILINGS 9'-0" A.F.F." in the general notes
+/** "CEILING HEIGHT" printed beside a dimension on a section → { h, sheet, level, text } (the level named in the label, else the
+ *  lowest floor — a section's ceiling dimension is taken from its bottom floor line). One value only: several different → null. */
+export function sectionCeiling(sheets) {
+  const found = [];
+  for (const s of sheets) for (const t of s.texts) {
+    const u = t.text.toUpperCase().trim(); if (!/^(?:(\w+)\s+(?:FLOOR|LEVEL)\s+)?(?:CEILING|CLG\.?)\s*(?:HEIGHT|HT\.?)$/.test(u)) continue;
+    let best = null, bd = Infinity;
+    s.texts.forEach(v => { if (v === t) return; const m = v.text.trim().match(/^(\d+\s*'\s*-?\s*\d+(?:\s+\d+\/\d+)?\s*"?)$/); if (!m) return; const h = parseDim(m[1]); if (!(h > 6 && h < 20)) return;
+      const d = Math.hypot(v.x - t.x, v.y - t.y); if (d < Math.max(60, (t.h || 8) * 8) && d < bd) { bd = d; best = { h, v }; } });
+    if (best) found.push({ h: best.h, sheet: s.number, level: /\b(2ND|SECOND|UPPER)\b/.test(u) ? 2 : /\b(3RD|THIRD)\b/.test(u) ? 3 : 1, text: t.text.trim() + ' ' + best.v.text.trim() });
+  }
+  const vals = [...new Set(found.map(f => f.h.toFixed(4) + '@' + f.level))];
+  return vals.length === 1 ? found[0] : null;
+}
 function noteCeiling(sheets) {
   for (const s of sheets) for (const t of s.texts) {
     const m = t.text.toUpperCase().match(/CEILINGS?\s+(?:HEIGHTS?\s+)?(?:ARE\s+|AT\s+|TO\s+BE\s+)?(\d+\s*'\s*-?\s*\d*\s*"?)\s*(?:A\.?F\.?F\.?)?(\s+UNLESS|\s+U\.?N\.?O)?/);
