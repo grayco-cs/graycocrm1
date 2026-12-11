@@ -176,7 +176,7 @@ async function companyDocs(all){ const l = arr(await get(K_DOCS, [])); return al
 function docOut(d){ return { id: s(d.id), kind: s(d.kind), kindLabel: DOC_KINDS[d.kind] || 'Document', title: clip(d.title || DOC_KINDS[d.kind] || 'Document', 120), expires: ymd(d.expires), expired: docExpired(d), at: s(d.at) }; }
 
 /* ── the GC's view: a strict whitelist ──────────────────────────────────────── */
-function payOut(x){ return { id: s(x.id), number: s(x.number), period: clip(x.period, 60), amount: money(x.amount), retainage: money(x.retainage), retainagePct: num(x.retainagePct), status: s(x.status), sentAt: s(x.sentAt), approvedAt: s(x.approvedAt), approvedBy: clip(x.approvedBy, 80), paidAt: s(x.paidAt), hasPdf: !!x.ref, note: clip(x.gcNote, 400) }; }
+function payOut(x){ return { id: s(x.id), number: s(x.number), period: clip(x.period, 60), amount: money(x.amount), retainage: money(x.retainage), retainagePct: num(x.retainagePct), status: s(x.status), sentAt: s(x.sentAt), approvedAt: s(x.approvedAt), approvedBy: clip(x.approvedBy, 80), paidAt: s(x.paidAt), hasPdf: !!x.ref, note: clip(x.gcNote, 400), format: x.format === 'standard' || x.format === 'aia' ? x.format : (x.source === 'aia' ? 'aia' : '') }; }   /* patch PORTALKIND2: the pay app document (AIA-style / standard) */
 function coOut(x){ return { id: s(x.id), number: s(x.number), title: clip(x.title, 120), description: clip(x.description, 2000), amount: x.status === 'requested' ? null : money(x.amount), status: s(x.status), requestedBy: clip(x.requestedBy, 80), requestedAt: s(x.requestedAt), pricedAt: s(x.pricedAt), signedBy: clip(x.signedBy, 80), signedAt: s(x.signedAt) }; }
 function rfiOut(x){ return { id: s(x.id), number: s(x.number), subject: clip(x.subject, 140), question: clip(x.question, 3000), askedAt: s(x.askedAt), askedBy: clip(x.askedBy, 80), due: ymd(x.due), answer: clip(x.answer, 3000), answeredAt: s(x.answeredAt), answeredBy: clip(x.answeredBy, 80), status: s(x.status) }; }
 async function scheduleOf(pid){
@@ -208,6 +208,8 @@ async function gcView(data, p, opts){
     docs: docs,
     inspections: v.inspections || null   /* patch INSPECT2: date, type, a plain result (the job's "show on portal" switch) */
   };
+  try { out.payFormat = C.payAppFormat ? C.payAppFormat(data, p) : 'aia'; } catch (e) { out.payFormat = 'aia'; }   /* patch PORTALKIND2: the pay app document chosen on the job */
+  out.payapps.forEach(function(x){ if (!x.format) x.format = out.payFormat; x.formatLabel = x.format === 'standard' ? 'Standard pay app' : 'AIA-style (G702 / G703)'; });
   if (opts.staff) { out.staff = true; out.state = st; out.contacts = contactsOf(data, p); }
   return out;
 }
@@ -268,6 +270,7 @@ async function payappAdd(data, p, b, who){
     st.seq.pa = Math.max(st.seq.pa || 0, parseInt(n, 10) || 0);
     const x = { id: s(b.id) || uid('PA'), number: clip(n, 12), period: clip(b.period, 60), amount: amount, retainage: ret, retainagePct: pct, ref: s(b.ref), fileName: clip(b.fileName, 120),
       note: clip(b.note, 600), source: clip(b.source, 40) || 'manual', status: 'waiting', by: who.email, at: nowIso() };
+    if (b.format === 'standard' || b.format === 'aia') x.format = b.format;   /* patch PORTALKIND2 */
     if (x.ref && !/^sb:crm-files\/[0-9a-f]{64}\.[a-z0-9]{1,8}$/.test(x.ref)) x.ref = '';
     const i = st.payapps.findIndex(function(y){ return y.id === x.id; });
     if (i >= 0) { if (/approved|paid/.test(st.payapps[i].status)) throw new Error('That pay app is already approved by the GC.'); st.payapps[i] = Object.assign(st.payapps[i], x); } else st.payapps.push(x);

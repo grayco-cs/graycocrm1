@@ -1207,15 +1207,9 @@ async function buildView(data, p, opts){
     const g = gcStageOf(stage, p, view.job.steps);
     view.job.stages = GC_STAGES; view.job.stage = g; view.job.stageName = GC_STAGES[g];
     view.showReview = false; view.review = null; view.warranty = null;
-    try {
-      const GCP = require('./_lib/gcp.js'), cd = GCP.docsForGc(await GCP.companyDocs()), full = arr(await GCP.companyDocs());
-      const refs = cd.map(function(d){ const r = full.find(function(x){ return s(x.id) === d.id; }); return r && refPath(r.ref) ? r.ref : ''; }).filter(Boolean);
-      const sg = refs.length ? await signRefs(refs) : {};
-      try { const W9A = require('./_lib/w9auto.js'), w9 = full.find(function(x){ return W9A.isGrayCoW9(x) && cd.some(function(d){ return d.id === s(x.id); }); });   /* patch W9AUTO: GrayCo's W-9 dated today */
-        if (w9) { const pr = await W9A.portalRef(w9); if (pr.dated) { const sg2 = await signRefs([pr.ref]); if (sg2[pr.ref]) sg[w9.ref] = sg2[pr.ref]; } } } catch (e) {}
-      cd.forEach(function(d){ const r = full.find(function(x){ return s(x.id) === d.id; }); const u = r && sg[r.ref]; if (u) view.docs.push({ kind: 'company', title: clip('GrayCo — ' + d.title, 90), date: ymd(r.at), type: 'pdf', url: u, expires: d.expires }); });
-    } catch (e) {}
+    await companyDocsInto(view);   /* patch PORTALKIND2: the block moved into companyDocsInto (also for a commercial customer on the homeowner style) */
   }
+  if (!style.gc) { try { if (commercialKind(data, p)) await companyDocsInto(view); } catch (e) {} }   /* patch PORTALKIND2: the welcome promises a GC / commercial customer our COI and W-9 */
   /* patch PORTALPOL (owner 11/19: "we can show the name of their insurance company; we also get claim number etc."): the customer's own
      carrier is no longer replaced; a TPA / program / adjusting company still reads "your insurance company" */
   if (style.gc) { delete view.job.insurance; return scrub(view, carrierWords(p).concat(claimWords(data, pid, false), portalInsWords(data, p))); }   /* patch PORTALKIND: no "🛡 Your insurance claim" for a GC (the GC is not the insured) */   /* PORTALPOL: a GC (we are the sub) is not the insured — its page stays as it was, no carrier */
@@ -1745,7 +1739,7 @@ async function cpreviewRow(sessTok, pid){
   const want = s(pid) ? (pids.indexOf(s(pid)) > -1 ? s(pid) : '') : (pids.length === 1 ? pids[0] : '');
   return want ? { project_id: want, token: '', revoked: false, preview: true } : null;
 }
-const CPREVIEW_OK = ['view', 'photos', 'invoice', 'crew', 'app', 'est-viewed'];
+const CPREVIEW_OK = ['view', 'photos', 'invoice', 'crew', 'app', 'est-viewed', 'payapp-file'];   /* patch PORTALKIND2: + a pay app's PDF */
 /* what went wrong, in plain words (shown on the job card) */
 function dbError(status, what){
   const e = new Error(what || 'db');
@@ -3938,7 +3932,7 @@ exports.handler = async function (event) {
   }
 
   /* PUBLIC */
-  if (action !== 'view' && action !== 'photos' && action !== 'invoice' && action !== 'referral' && action !== 'crew' && action !== 'app' && action !== 'est-viewed' && action !== 'photo-add') return reply(400, headers, { ok: false, error: 'Bad request' });   /* patch ESTPDF: est-viewed; patch CUSTPORTAL: photo-add */
+  if (action !== 'view' && action !== 'photos' && action !== 'invoice' && action !== 'referral' && action !== 'crew' && action !== 'app' && action !== 'est-viewed' && action !== 'photo-add' && action !== 'payapp-file' && action !== 'payapp-approve') return reply(400, headers, { ok: false, error: 'Bad request' });   /* patch ESTPDF: est-viewed; patch CUSTPORTAL: photo-add */
   const ip = ipOf(event);
   if (limited(ip)) { await sleep(MIN_FAIL_MS); return reply(429, headers, { ok: false, error: 'Too many tries. Please call GrayCo ' + OFFICE_PHONE + '.' }); }
   const token = s(gcHeader(event, 'x-portal-token') || body.t);
@@ -4006,6 +4000,19 @@ exports.handler = async function (event) {
     try { const cr = await subcLib().portal(exports._core, data, p, body, {}); return reply(cr.code || 200, headers, cr.body); }
     catch (e) { return reply(503, headers, { ok: false, error: 'We could not load that just now. Please try again, or call GrayCo ' + OFFICE_PHONE + '.' }); }
   }
+  if (action === 'payapp-file' || action === 'payapp-approve') {   /* patch PORTALKIND2: the GC / commercial customer's pay apps on the main portal (the #g= link's own rules, _lib/gcp.js) */
+    if (!commercialKind(data, p)) return reply(404, headers, { ok: false, error: 'That pay app is not in your portal.' });
+    try { if ((await portalShowFor(data, p)).pay === false || !(await pdOf(data, p, row, body)).a.doc_invoice) return reply(404, headers, { ok: false, error: 'That pay app is not in your portal.' }); } catch (e) {}
+    const G = require('./_lib/gcp.js');
+    if (action === 'payapp-file') {
+      const st = await G.jobState(p.id), pa = st.payapps.find(function(x){ return x.id === s(body.id) && x.ref && !/void|draft|waiting/.test(x.status); });
+      if (!pa) return reply(404, headers, { ok: false, error: 'That pay app has no PDF.' });
+      return reply(200, headers, { ok: true, url: await G.docSigned(pa.ref), name: pa.fileName || ('Pay app ' + pa.number + '.pdf') });
+    }
+    if (body.preview === true) return reply(403, headers, { ok: false, preview: true, error: 'This is a preview — only the customer can approve.' });
+    const r = await G.gcApprovePay(data, p, body, ip);
+    return reply(r.code, headers, r.out);
+  }
   if (action === 'invoice') {   /* patch AP2: one of this job's invoices as a PDF (never a draft, never another job's) */
     try { if ((await portalShowFor(data, p)).pay === false) return reply(404, headers, { ok: false, error: 'That invoice is not in your portal.' }); } catch (e) {}   /* patch PORTALSEE: Payments hidden */
     try { if (!(await pdOf(data, p, row, body)).a.doc_invoice) return reply(404, headers, { ok: false, error: 'That invoice is not in your portal.' }); } catch (e) {}   /* patch PORTALDEF */
@@ -4032,6 +4039,13 @@ exports.handler = async function (event) {
     PDL().PD.applyView(view, pd.a); view.viewer = pd.kind;
   } catch (e) { try { PDL().PD.scrubNever(view); } catch (x) {} }
   try { view.welcome = view.viewer === 'ins' || view.viewer === 'guest' ? null : welcomeOf(data, p, row); } catch (e) { view.welcome = null; }   /* patch PORTALWELCOME: 👋 the Home welcome card — the kind is decided HERE */
+  try {   /* patch PORTALKIND2 (owner 12/11): a GC / commercial customer — commercial wording on the page, and the pay apps (retainage, approve) */
+    if (commercialKind(data, p)) {
+      view.commercial = true;
+      const pdA = (await pdOf(data, p, row, body)).a;
+      if (!(view.show && view.show.pay === false) && pdA.doc_invoice) { view.payApps = await payAppsView(data, p); if (!pdA.doc_co) { view.payApps.cos = []; view.payApps.changeOrders = []; view.payApps.coTotal = 0; } }
+    }
+  } catch (e) { try { console.log('[portal] pay apps skipped: ' + clip(e && e.message || e, 120)); } catch (x) {} }
   /* when was it last opened (at most once every 10 minutes per link) */
   const last = row.last_viewed_at ? Date.parse(row.last_viewed_at) : 0;
   if (row.token && body.preview !== true && (!last || Date.now() - last > 10 * 60e3)) {   /* patch INSP: a staff preview is not a visit */
@@ -4065,6 +4079,61 @@ function welcomeOf(data, p, row){
   const key = crypto.createHash('sha256').update('pwelcome|' + (cid || em || s(p.id))).digest('hex').slice(0, 16);
   return { kind: kind, jobs: Math.max(1, jobs, Number(row && row.jobs) || 0), key: key };
 }
+/* GrayCo's company papers shared with GCs (COI, W-9 dated today, licenses, safety) → the view's documents (patch GCPORTAL, W9AUTO) */
+async function companyDocsInto(view){
+  try {
+    const GCP = require('./_lib/gcp.js'), cd = GCP.docsForGc(await GCP.companyDocs()), full = arr(await GCP.companyDocs());
+    const refs = cd.map(function(d){ const r = full.find(function(x){ return s(x.id) === d.id; }); return r && refPath(r.ref) ? r.ref : ''; }).filter(Boolean);
+    const sg = refs.length ? await signRefs(refs) : {};
+    try { const W9A = require('./_lib/w9auto.js'), w9 = full.find(function(x){ return W9A.isGrayCoW9(x) && cd.some(function(d){ return d.id === s(x.id); }); });   /* patch W9AUTO: GrayCo's W-9 dated today */
+      if (w9) { const pr = await W9A.portalRef(w9); if (pr.dated) { const sg2 = await signRefs([pr.ref]); if (sg2[pr.ref]) sg[w9.ref] = sg2[pr.ref]; } } } catch (e) {}
+    cd.forEach(function(d){ const r = full.find(function(x){ return s(x.id) === d.id; }); const u = r && sg[r.ref]; if (u) view.docs.push({ kind: 'company', title: clip('GrayCo — ' + d.title, 90), date: ymd(r.at), type: 'pdf', url: u, expires: d.expires }); });
+  } catch (e) {}
+}
+/* patch PORTALKIND2 (owner 12/11: GC portal clean-up; "we use AIA type documents too on the commercials, have choice for those"):
+   the SERVER's GC / commercial kind — the job's portal style is GC (we are the sub), or the welcome kind is 'gc' (a GC /
+   commercial / business customer, not a property manager). Homeowners, insurance and property managers: never. */
+function commercialKind(data, p){
+  if (!p) return false;
+  try { if (portalStyle(data, p).gc) return true; } catch (e) {}
+  try { const WL = require('./_lib/welcome.js'); let c = null; try { c = WL._t.customerOf(data, 'job', p); } catch (e) { c = null; } return WL.custKind(c, p, null) === 'gc' && !CH().insuranceType(p, data); } catch (e) { return false; }
+}
+/* the pay application document chosen for the job: 'aia' (AIA-style G702 / G703, patch AUTO8) or 'standard'; unset → the customer's
+   last choice (customer record payAppFormat, else their newest other job that has one) → 'aia' (what every pay app was until now) */
+const PAYFMT = { aia: 'AIA-style (G702 / G703)', standard: 'Standard pay app' };
+function payAppFormat(data, p){
+  const v = low(p && p.payAppFormat); if (PAYFMT[v]) return v;
+  const c = custRecOf(data, p) || {}, cv = low(c.payAppFormat); if (PAYFMT[cv]) return cv;
+  const cid = s(p.customerId), nm = low(p.client || p.customer);
+  const other = arr(data.projects).filter(function(x){ return x && x.id !== p.id && PAYFMT[low(x.payAppFormat)] && ((cid && s(x.customerId) === cid) || (nm && low(x.client || x.customer) === nm)); })
+    .sort(function(a, b){ return s(b.payAppFormatAt || b.updatedAt).localeCompare(s(a.payAppFormatAt || a.updatedAt)); })[0];
+  return other ? low(other.payAppFormat) : 'aia';
+}
+/* the main portal's pay apps: the same list and rules as the GC's #g= project page (gcp.js gcView), the retainage held / released */
+async function payAppsView(data, p){
+  const G = require('./_lib/gcp.js'), st = await G.jobState(p.id), fmt = payAppFormat(data, p);
+  const pays = arr(st.payapps).filter(function(x){ return x.status !== 'void' && x.status !== 'draft' && x.status !== 'waiting'; }).map(function(x){ const o = G.payOut(x); o.format = PAYFMT[low(x.format)] ? low(x.format) : (x.source === 'aia' ? 'aia' : fmt); o.formatLabel = PAYFMT[o.format]; return o; });
+  const cos = arr(st.cos).filter(function(x){ return x.status !== 'void' && x.status !== 'pricing' && !(x.preqId && x.status === 'requested'); }).map(G.coOut);
+  const a8 = arr(p.payApps).filter(function(a){ return a && a.id && !a.removed && a.status !== 'draft'; }).sort(function(a, b){ return (Number(a.n) || 0) - (Number(b.n) || 0); });
+  const released = Math.max(0, Math.round((Number(p.retainageBilled) || 0) * 100) / 100);
+  const lastRet = a8.length ? Number(a8[a8.length - 1].retainage) || 0 : pays.reduce(function(m, x){ return Math.max(m, Number(x.retainage) || 0); }, 0);
+  /* ONE change order list (owner 12/11): the CRM job's approved change orders + the GC link's, each once — matched by the GC link
+     CO's id (the CRM CO's gcpCoId, the link CO's importedAs) or by its number; the total counts every approved / signed one once */
+  const pid = s(p.id), out = [];
+  listOf(data, ['cos', 'changeOrders']).filter(function(r){ return r && pidOf(r) === pid && r.deleted !== true && /approv|sign|accept|execut/.test(low(r.status)); }).forEach(function(c){
+    out.push({ id: s(c.id), gcpId: s(c.gcpCoId), number: s(c.coNum || c.number).replace(/^#/, ''), title: clip(c.desc || c.description || c.title || c.name || 'Change order', 120),
+      amount: money(num(c.amt != null ? c.amt : (c.amount != null ? c.amount : c.total))), date: ymd(c.date || c.approvedDate || c.savedAt), status: 'approved', counted: true });
+  });
+  cos.forEach(function(g){
+    const raw = arr(st.cos).find(function(x){ return x.id === g.id; }) || {};
+    const hit = out.find(function(c){ return (c.gcpId && c.gcpId === g.id) || (s(raw.importedAs) && c.id === s(raw.importedAs)) || (c.number && s(g.number) && c.number === s(g.number)); });
+    if (hit) { if (!hit.gcpId) hit.gcpId = g.id; if (g.status === 'signed') hit.status = 'signed'; if (!hit.number) hit.number = s(g.number); return; }
+    out.push({ id: '', gcpId: g.id, number: s(g.number), title: g.title, amount: g.amount, date: ymd(g.signedAt || g.pricedAt || g.requestedAt), status: g.status, counted: g.status === 'signed' });
+  });
+  const coTotal = Math.round(out.reduce(function(t, c){ return t + (c.counted ? num(c.amount) : 0); }, 0) * 100) / 100;
+  const changeOrders = out.map(function(c){ return { key: c.gcpId || c.id, number: c.number, title: c.title, amount: c.amount, date: c.date, status: c.status, counted: c.counted }; });
+  return { format: fmt, formatLabel: PAYFMT[fmt], payapps: pays, cos: cos, changeOrders: changeOrders, coTotal: coTotal, retainage: { held: Math.max(0, Math.round((lastRet - released) * 100) / 100), released: released, pct: Number(p.retainagePct) || null } };
+}
 /* for portal-reminders.js and the tests */
 exports._a2hs = { linkMailHtml: linkMailHtml };   /* patch A2HS: tests (the home-screen tip in the portal link e-mail) */
 exports._core = { verDocs: verDocs, docVerOf: docVerOf,   /* patch PORTALDOCS */
@@ -4094,6 +4163,7 @@ aqSend = async function(item, now){ return require('./_lib/estpdf.js').aroundSen
 Object.assign(exports._core, { receiptSweep: receiptSweep, approvalNeeded: approvalNeeded, janReplay: janReplay, jobPaidOffAt: jobPaidOffAt, glCustomerKind: glCustomerKind, aqSend: function(item, now){ return aqSend(item, now); }, buildView: function(data, p, opts){ return buildView(data, p, opts); }, estViewed: estViewed });   /* patch ESTPDF (tests: the portal's copy) */
 Object.assign(exports._core, { releaseScheduled: releaseScheduled, sendScheduled: sendScheduled, cqHoldsKind: cqHoldsKind, kvListRead: kvListRead });   /* patch CUSTQUIET */
 Object.assign(exports._core, { claimHelpAction: claimHelpAction, chWords: chWords, chAttach: chAttach });   /* patch CLAIMHELP */
+Object.assign(exports._core, { commercialKind: commercialKind, payAppFormat: payAppFormat, payAppsView: payAppsView, PAYFMT: PAYFMT });   /* patch PORTALKIND2 */
 Object.assign(exports._core, { isInsJob: isInsJob, insDocShown: insDocShown, insInternal: insInternal, insGroupOf: insGroupOf, insuranceView: insuranceView, INS_STEPS: INS_STEPS });
 /* patch AUTO5: portal-sign.js (signatures in the portal, estimate follow-ups) */
 Object.assign(exports._core, { createFor: createFor, linkFor: linkFor, withJob: withJob, replyToFor: replyToFor });

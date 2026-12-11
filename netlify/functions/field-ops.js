@@ -72,7 +72,7 @@ async function queueDoc(body, who){
     try {
       const G = require('./_lib/gcp.js');
       if (G.isGcJob(data, p) && G.billingOf(G.contactsOf(data, p))) {
-        const r = await G.payappAdd(data, p, { id: 'AIA_' + pid.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) + '_' + num, number: num, amount: body.amount, retainage: body.retainage, ref: ref, fileName: fileName, source: 'aia' }, who);
+        const r = await G.payappAdd(data, p, { id: 'AIA_' + pid.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) + '_' + num, number: num, amount: body.amount, retainage: body.retainage, ref: ref, fileName: fileName, source: body.format === 'standard' ? 'standard' : 'aia', format: body.format === 'standard' ? 'standard' : 'aia', period: s(body.period).slice(0, 60) }, who);   /* patch PORTALKIND2: the chosen pay app document */
         return { status: r.code, out: Object.assign({ gcPortal: true }, r.out, r.out.payapp ? { id: 'appr_gcp_pa_' + r.out.payapp.id } : {}) };
       }
     } catch (e) { if (/already approved/.test(s(e && e.message))) return { status: 409, out: { ok: false, error: s(e.message) } }; }
