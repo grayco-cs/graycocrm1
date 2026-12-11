@@ -61,7 +61,23 @@ const BUILTIN = [
   { key: 'PLANHUB', name: 'PlanHub', hosts: /(^|\.)(planhub\.com|planhubprojects\.com)$/i, login: 'https://app.planhub.com/login', kind: 'linkonly',
     blocked: 'PlanHub’s terms of use forbid robots, scrapers and any other automated tool on the platform (and its sign-in is a script-only app, no sign-in form) — open the project in PlanHub to download the plans.' },
   { key: 'BC', name: 'BuildingConnected', hosts: /(^|\.)buildingconnected\.com$/i, login: 'https://app.buildingconnected.com/login', kind: 'linkonly',
-    blocked: 'BuildingConnected signs in through Autodesk (single sign-on with a robot check) and its robots.txt shuts out every automated visitor — open the project in BuildingConnected to download the plans.' }
+    blocked: 'BuildingConnected signs in through Autodesk (single sign-on with a robot check) and its robots.txt shuts out every automated visitor — open the project in BuildingConnected to download the plans.' },
+  /* patch BIDFULL (owner 12/11: every bid platform maps to a plan room, so a bid's documents use the login saved in ⚙ 📐 Plan rooms).
+     The sign-in page is the platform's general one — an agency portal on its own address (democounty.bonfirehub.com …) is fixed with
+     PLANROOM_<KEY>_URL or by adding that plan room in the CRM. No login → "🔐 Docs need site login" on the lead (Admins add it). */
+  { key: 'BONFIRE', name: 'Bonfire', hosts: /(^|\.)bonfirehub\.(com|ca)$/i, login: 'https://app.bonfirehub.com/login', kind: 'generic', platform: true },
+  { key: 'IONWAVE', name: 'Ion Wave', hosts: /(^|\.)ionwave\.net$/i, login: 'https://www.ionwave.net/Login.aspx', kind: 'generic', platform: true },
+  { key: 'OPENGOV', name: 'OpenGov Procurement', hosts: /(^|\.)opengov\.com$/i, login: 'https://procurement.opengov.com/login', kind: 'generic', platform: true },
+  { key: 'CENTRAL', name: 'Central Bidding', hosts: /(^|\.)(centralbidding|centralauctionhouse)\.com$/i, login: 'https://www.centralbidding.com/login', kind: 'generic', platform: true },
+  { key: 'BIDNET', name: 'BidNet Direct', hosts: /(^|\.)(bidnetdirect|bidnet)\.com$/i, login: 'https://www.bidnetdirect.com/public/authentication/login', kind: 'generic', platform: true },
+  { key: 'DEMANDSTAR', name: 'DemandStar', hosts: /(^|\.)demandstar\.com$/i, login: 'https://www.demandstar.com/app/login', kind: 'generic', platform: true },
+  { key: 'PERISCOPE', name: 'Periscope / BidSync', hosts: /(^|\.)(periscopeholdings|bidsync)\.com$/i, login: 'https://www.bidsync.com/bidsync-app-web/login.xhtml', kind: 'generic', platform: true },
+  { key: 'VENDORREG', name: 'Vendor Registry', hosts: /(^|\.)vendorregistry\.com$/i, login: 'https://vendorregistry.com/login', kind: 'generic', platform: true },
+  { key: 'CCONNECT', name: 'ConstructConnect', hosts: /(^|\.)(isqft|constructconnect|bidclerk|cmdgroup)\.com$/i, login: 'https://app.constructconnect.com/login', kind: 'generic', platform: true },
+  { key: 'SMARTBID', name: 'SmartBid', hosts: /(^|\.)smartbidnet\.com$/i, login: 'https://www.smartbidnet.com/login', kind: 'generic', platform: true },
+  { key: 'PIPELINE', name: 'PipelineSuite', hosts: /(^|\.)pipelinesuite\.com$/i, login: 'https://www.pipelinesuite.com/login', kind: 'generic', platform: true },
+  { key: 'PROCORE', name: 'Procore', hosts: /(^|\.)procore\.com$/i, login: 'https://login.procore.com/', kind: 'generic', platform: true },
+  { key: 'DODGE', name: 'Dodge Construction Network', hosts: /(^|\.)(dodge(data|construction)?|construction)\.com$/i, login: 'https://apps.construction.com/login', kind: 'generic', platform: true }
 ];
 /* patch PLANFIX2: a plan room the CRM only links to (PlanHub, BuildingConnected) */
 function isLinkOnly(site){ return !!site && site.kind === 'linkonly'; }
@@ -434,7 +450,7 @@ async function fetchOne(S, row, cls, have, deps, extra){
 }
 
 /* ── one lead: sign in, list, download what is a plan ─────────────────────── */
-function linksOfItem(item){ return arr(item && item.plansLinks).map(l => s(l && l.url)).concat(arr(item && item.gcs).map(g => s(g && g.link))).concat([s(item && item.planRoom && item.planRoom.url)]).filter(u => /^https:\/\//i.test(u)); }
+function linksOfItem(item){ return arr(item && item.plansLinks).map(l => s(l && l.url)).concat(arr(item && item.gcs).map(g => s(g && g.link))).concat([s(item && item.planRoom && item.planRoom.url)], arr(item && item.bidFull && item.bidFull.login).map(l => s(l && l.url))).filter(u => /^https:\/\//i.test(u)); }   /* patch BIDFULL: + the bid's sign-in document links */
 function siteOfItem(item, env){ return siteOfLinks(linksOfItem(item), env); }   /* patch PLANFIX2: a sign-in plan room before a link-only one */
 async function pickup(item, deps){
   deps = deps || {}; const env = envOf(deps);
