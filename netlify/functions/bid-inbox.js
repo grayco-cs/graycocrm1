@@ -2639,6 +2639,18 @@ exports.handler = async function(event){
         return J(200, { ok: true, paused: !!paused, results: r.results, at: nowIso() }, C);
       } catch (e) { return J(502, { error: 'Could not place the files: ' + s(e && e.message).slice(0, 160) }, C); }
     }
+    /* patch PAYOVER: Change type — { op: 'type', id, payee: 'sub' | 'supplier' } (admins + the office, as above) */
+    if (s(b.op) === 'type') {
+      if (!/^MM-[0-9a-f]{8,40}$/.test(s(b.id))) return J(400, { error: 'Send { op: "type", id, payee }.' }, C);
+      for (let t = 0; t < 4; t++) {
+        const cur = await kvReadGcKv(MMK.KEY); if (!cur.ok) return J(502, { error: 'Could not read the e-mailed invoices.' }, C);
+        const r = MMK.setType(arr(cur.v), s(b.id), s(b.payee), s(b.by).slice(0, 80) || who.email);
+        if (!r.ok) return J(400, { error: r.error }, C);
+        if (r.same) return J(200, { ok: true, same: true }, C);
+        if (await kvCasGcKv(MMK.KEY, r.list, cur.at)) return J(200, { ok: true, id: s(b.id), payee: s(b.payee) }, C);
+      }
+      return J(409, { error: 'Busy — try again.' }, C);
+    }
     if (s(b.op) !== 'done' || !/^MM-[0-9a-f]{8,40}$/.test(s(b.id)) || !b.val || typeof b.val !== 'object') return J(400, { error: 'Send { op: "done", id, val }.' }, C);
     const val = { done: b.val.done !== false, skip: !!b.val.skip, why: s(b.val.why).slice(0, 120), invId: s(b.val.invId).slice(0, 80), expId: s(b.val.expId).slice(0, 80), at: s(b.val.at).slice(0, 40) || nowIso(), by: s(b.val.by).slice(0, 80) || who.email };
     for (let t = 0; t < 4; t++) {

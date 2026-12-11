@@ -128,7 +128,7 @@ function moneyDeps(storeFile, extra){
     storeFile: storeFile,
     kvListUpdate: function(k, f){ return C.kvListUpdate(k, f); },
     kvListRead: function(k){ return C.kvListRead(k); },
-    crmData: function(){ return C.kvRead(['projects', 'subs', 'vendors', 'invs', 'invoices', 'gc_deleted_projects', 'ccw_suppliers', 'expenses', 'gc_match_rules']); },   /* patch MATCHOK: + the office's remembered rules */
+    crmData: function(){ return C.kvRead(['projects', 'subs', 'vendors', 'invs', 'invoices', 'gc_deleted_projects', 'ccw_suppliers', 'expenses', 'gc_match_rules', 'gc_orders', 'gc_companies']); },   /* patch PAYOVER: + material orders (a GrayCo PO → its job), GrayCo's company names (never the vendor) */   /* patch MATCHOK: + the office's remembered rules */
     stmtSenders: function(){ return C.kvRead(['gc_stmt_senders']).then(function(o){ const v = o && o.gc_stmt_senders; return Array.isArray(v) ? v.map(function(x){ return typeof x === 'string' ? x : (x && x.email) || ''; }) : []; }); },   /* patch ACCTSIMPLE */
     supAccounts: function(){ return C.kvRead(['gc_supplier_accounts']).then(function(o){ return (o && o.gc_supplier_accounts) || {}; }); },   /* patch SUPPLIERS */
     doneRead: function(){ return C.kvRead(['gc_mail_money_done']).then(function(o){ const v = o && o.gc_mail_money_done; return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }); },   /* patch MAILFIX */

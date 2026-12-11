@@ -17,8 +17,21 @@ automatically."*
 3. **It is placed**:
    - **the job**: by the job-site address (house number + street name; "Cove" = "Cv", one letter off is still a match),
      then the PO, then the customer / job name. Certain = 85 % or better and clearly ahead of the next job;
-   - **the sub**: by the sender's e-mail, then the e-mail domain, then the company name on the invoice. When a GrayCo
+   - **the sub**: by the sender's e-mail, then the e-mail domain, then the company name on the invoice. Every e-mail on the sub's record counts
+     (contacts[], altEmails, rep / office / accounting e-mails); "Q&A" = "Q & A" = "Q and A" = "Q&amp;A". The 🧾 card preselects a sub
+     only on such a confident match; otherwise "— pick the sub —" or "＋ Add <vendor> as a new sub", and it is not booked without one.
+   - **GrayCo is never the vendor** (it is the Bill To / Sold To / Ship To): the Remit To / From line, the sender's domain on the
+     vendors list, a known supplier, the letterhead — else "vendor unknown — pick". A materials bill (shingles, bundles, underlayment,
+     SKU / qty / unit price, Sold To / Ship To) or a sender on the vendors / suppliers list is a **Supplier invoice** (a materials cost);
+     a GrayCo PO on a material order (orders@) gives its job. *Change type* (Admin / Office) switches Sub ↔ Supplier.
+   - **No job matched by address**: jobs whose name / city has the invoice's city or street word are offered as "Best guess" (never
+     booked by themselves); booking one with no address offers "Save <address> as this job's address" (Undo). When a GrayCo
      person forwarded it, the sub is the forwarded **From:** line, not the GrayCo person.
+   - **Every job in the job pickers** (🧾 card "Or another job", ✅ Approvals "❓ Pick the job", ✏ Edit sub invoice): completed jobs too,
+     marked "(completed)", after the active ones, with a search (name, PO, address, city). The invoice's city in a job's **name** or
+     address makes it a likely job (never certain, never booked by itself; a city more than 3 jobs share is ignored; a tie shows both).
+   - **Pay check COI** reads the sub **company**: an expiry date on the record, else its COI flag / uploaded COI (an upload whose date was
+     not read). It blocks only when the COI is missing or expired, and names the company, never the contact person.
 4. **Certain job and known sub → booked by itself** (the next time an office / admin computer has the CRM open):
    - ▥ Invoices: a **received sub invoice** on the job (the file attached, invoice #, lines) — the same record as 📎 Upload
      Invoice;
@@ -28,6 +41,11 @@ automatically."*
      the Friday after; the invoice's own due date / Net terms when they are later. No pay-when-paid. Retainage from the
      signed subcontract (shown on the invoice: retainage and the net check). **Nothing is paid without approval**: the
      check is drafted only when the invoice is approved.
+   - **📅 Pay date by hand** (patch PAYOVER, owner 12/11): an Admin or the Office can pay ONE invoice on another Friday — on the 🧾
+     Match card, its ✅ Approvals card or in ▥ Invoices: *This Friday*, *Next Friday*, *Pick a date*, an optional reason. It is the
+     invoice's `payDateOverride` (the pay list, the cash forecast / A-P and the check drafted on approval follow it; the server's
+     `payDateFor` / `payDateOf` too). Shown as "📌 Pay date set by <title> — <reason>"; *↺ Back to the rule* puts the rule date back;
+     every change is kept in `payOverLog`. Approval is still required.
 5. **Not certain → ✅ Approvals** (the office):
    - **🧾 Match this invoice** — the 3 best jobs + any job, the sub, the amount → *Book it on this job*, or *Not a sub invoice*;
    - **⚠️ Possible duplicate invoice** — the same sub + invoice #, or the same amount on the same job / address within 30
