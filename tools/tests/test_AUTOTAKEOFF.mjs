@@ -260,9 +260,9 @@ globalThis.fetch = realFetch;
   ok(PR.dropHatch(H, 'A100').length >= 4 && H.walls.every(w => Math.abs(Math.sin(2 * Math.atan2(w.b.y - w.a.y, w.b.x - w.a.x))) < 0.1), 'crossing diagonal hatch lines are not walls');
   // room tag numbers → the schedule row (by number), then the wall finish SF from the side lengths × height (🟡)
   const room = { points: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 10 }, { x: 0, y: 10 }], name: 'Ac', named: true };
-  const L = { n: 1, name: 'First floor', height: 9, heightSrc: 'sections', sheet: { number: 'A100', m: [1, 0, 0, 1, 0, 0], texts: [{ text: '105', x: 9, y: 5, cx: 10, cy: 5 }] }, plan: { walls: [], openings: [], rooms: [room] } };
+  const L = { n: 1, name: 'First floor', height: 9, heightSrc: 'sections', sheet: { number: 'A100', m: [1, 0, 0, 1, 0, 0], texts: [{ text: 'RESTROOM', x: 6, y: 4, cx: 10, cy: 4 }, { text: '105', x: 9, y: 5, cx: 10, cy: 5 }, { text: '106', x: 15, y: 5, cx: 16, cy: 5 }], scale: { ftPerPt: 1 } }, plan: { walls: [], openings: [], rooms: [room] } };
   const st = PR.matchRooms([L], [{ no: '105', name: 'RESTROOM' }, { no: '106', name: 'CORRIDOR' }]);
-  ok(st.byNumber === 1 && room.name === 'Restroom' && room.no === '105' && room.nameSrc === 'schedule', 'plan room tag 105 → schedule row 105 RESTROOM (the misread name is replaced)');
+  ok(st.byNumber === 1 && room.name === 'Restroom' && room.no === '105' && room.nameSrc === 'schedule', 'plan room tag 105 → schedule row 105 RESTROOM (the misread name is replaced); a bare 106 with no name beside it (a door mark) is not a room tag');
   const set = { levels: [{ n: 1, name: 'First floor', height: 9, plan: L.plan }], sheets: [{ number: 'I600', commercial: { doors: [], rooms: [{ no: '105', name: 'RESTROOM', wallN: 'WT-1', wallS: 'PT-1', wallE: 'WT-1', wallW: 'WT-1; PT-1' }], finishKey: [{ code: 'WT-1', desc: 'Ceramic wall tile' }, { code: 'PT-1', desc: 'Paint' }], schedules: [], remarks: {} } }] };
   const sl = CM.sideLengths(set);
   eq([sl.length, sl[0] && sl[0].len.wallN, sl[0] && sl[0].len.wallE, sl[0] && sl[0].H], [1, 20, 10, 9], 'side lengths N 20 / E 10, height 9');
