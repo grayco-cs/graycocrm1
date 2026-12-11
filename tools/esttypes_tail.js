@@ -697,6 +697,7 @@ function postBidItems(opts){
     bidItems: G2.map(function(g){ return { trade: g.trade, scope: g.scope != null ? g.scope : scopeText(g), lines: g.lines.length }; }),
     projectName: p ? [s(p.autoPO), s(p.name)].filter(Boolean).join(' · ') : '', po: p ? s(p.autoPO) : '', files: arr(opts.files), links: [] };
   if (p && s(p.pm)) { var pu = arr(W._crm && W._crm.users).filter(function(u){ return u && low(u.name) === low(p.pm); })[0]; body.pmName = s(p.pm); body.pmEmail = low(pu && pu.email) || low(p.pmEmail); }
+  if (p && /^(approved|won|active|contract|signed|awarded|in[ _-]?progress)/i.test(s(p.status || p.stage))) body.takeBids = true;   /* patch WONPOST */
   return hubFn('bid-hub', body).then(function(r){
     if (!opts.groups || opts.mark !== false) G2.forEach(function(g){ arr(g.lines).forEach(function(l){ if (l.bidItem) { l.bidItem.jobId = s(r.jobId); l.bidItem.postedAt = new Date().toISOString(); } }); });
     if (!opts.groups) { persist(); }
@@ -809,7 +810,7 @@ function paintJobBI(){
   if (JBI.pid !== s(p.id)) { JBI = { open: false, sel: {}, msg: '', pid: s(p.id), est: '' }; }
   css();
   if (!btn) { btn = D.createElement('button'); btn.type = 'button'; btn.id = 'jbi-btn'; btn.className = 'etc-b'; btn.setAttribute('data-gc-keep', '1'); btn.textContent = '📢 Bid items'; btn.addEventListener('click', function(ev){ ev.stopPropagation(); JBI.open = !JBI.open; paintJobBI(); }); }
-  if (btn.previousSibling !== ed) ed.parentNode.insertBefore(btn, ed.nextSibling);   /* after ✏️ Edit Project (📢 Put on bid portal sits before it) */
+  if (W._gcTopSlots) W._gcTopSlots(ed, btn); else if (btn.previousSibling !== ed) ed.parentNode.insertBefore(btn, ed.nextSibling);   /* patch WONPOST */   /* after ✏️ Edit Project (📢 Put on bid portal sits before it) */
   if (!JBI.open) { if (pan) pan.remove(); return; }
   if (!pan) { pan = D.createElement('div'); pan.id = 'jbi-panel'; pan.className = 'etc-strip'; pan.setAttribute('data-gc-keep', '1'); var host = ed.parentNode; host.parentNode.insertBefore(pan, host.nextSibling); }
   var h = jobPanelHtml(p); if (pan.__h !== h) { pan.innerHTML = h; pan.__h = h; }
