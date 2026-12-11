@@ -153146,6 +153146,8 @@ function SECTIONS0(){ return withCustom([
     row('Contract template', 'The contract used by the Forms library (upload your own or use the built-in one).', '⚙ → Data → Contract Template', F('gcSettings.open')),
     info('Logo and phone on documents', 'The GrayCo logo (grayco-logo.jpg) and the office phone are part of the CRM’s documents; ask Claude to change them. The phone on lead texts is GRAYCO_CONTACT_PHONE on Netlify.', 'Built in')
   ] },
+  { id: 'insurance', ic: '🛡', t: 'Insurance', d: 'Our insurance agent’s e-mail and the COI requests sent to them', rows: [], count: function(){ return 'COI requests'; },   /* patch COIREQ */
+    render: function(box){ if (W._gcCoiReq) W._gcCoiReq.adminRender(box); else box.textContent = 'Reload the CRM to see the COI requests.'; } },
   { id: 'jobs', ic: '🏗', t: 'Jobs, estimating & documents', d: 'Overhead, products, playbook, job types, margins', rows: [
     row('Overhead — monthly items', 'The monthly overhead, with the items you add by hand (rent, trucks, insurance…).', 'Accounting → Monthly overhead', F('_gcOpenOverhead')),
     row('Product library', 'Products and prices the estimates use; add, edit, retire.', 'Products', F('_gcProductLibrary')),
@@ -187216,6 +187218,7 @@ function draw360(idOrName, opts){
     (c.email ? '<button class="gcd1-btn p" data-a="mail">✉️ E-mail</button>' : '') +
     '<button class="gcd1-btn" data-a="note">📝 Add note</button><button class="gcd1-btn" data-a="logcall">☎️ Log a call</button>' +
     '<button class="gcd1-btn o" data-a="newjob">🚀 New job</button><button class="gcd1-btn" data-a="newlead">➕ New lead</button>' +
+    (W._gcCoiReq ? W._gcCoiReq.custButton(c, x) : '') +   /* patch COIREQ */
     (x.jobs.length ? '<button class="gcd1-btn" data-a="portal">🔗 Send portal link</button>' : '') +
     (!c._pseudo && W._gcEditCustomer ? '<button class="gcd1-btn" data-a="edit">✏️ Edit</button>' : '') + '</div>';
   if (dup.length) h += '<div class="gcd1-row" style="background:#fff7e6;border-radius:9px;padding:8px 10px;border:0"><span>⚠️ Looks like a duplicate of <b>' + dup.map(function(d){ return esc(d.name); }).join(', ') + '</b> (same e-mail, phone or name + street).</span>' + (isAdmin() && W._gcOpenCustomerMerge ? '<span class="r"><button class="gcd1-btn s o" data-a="merge">Merge…</button></span>' : '<span class="r gcd1-muted">An admin can merge them.</span>') + '</div>';
@@ -191178,6 +191181,7 @@ function drawerHtml0(l){
     + (c.email ? '<a class="b" style="text-decoration:none;display:inline-block;padding:9px 11px;border:1px solid #d6d3ea;border-radius:8px;font:700 13px Arial;color:#241968" data-d="log" data-k="email" target="_blank" rel="noopener" href="' + esc(llMailHref(l, c)) + '" title="Opens Gmail with this lead\'s CRM copy address in Bcc — keep it there and the e-mail is saved on the lead">✉️ E-mail</a>' : '')   /* patch LEADLOG: the Bcc */
     + (c.phone && W._gcTexts ? '<button type="button" class="b" data-d="llgc">🏢 Text from the GrayCo number</button>' : '')
     + (c.email && W._gcW9 ? W._gcW9.leadButton(l, c) : '')   /* patch W9AUTO */
+    + (W._gcCoiReq ? W._gcCoiReq.leadButton(l, c) : '')   /* patch COIREQ: 🛡 Request a COI (+ the "asked for a COI" card) */
     + (c.email && W._gcOwnerDec ? W._gcOwnerDec.leadMailButton(l, c) : '')   /* patch OWNERDEC: the lead's reply comes back onto the lead */
     + (W._gcContactPref ? W._gcContactPref.slot({ kind: 'lead', id: s(l.id), name: s(c.name) || s(l.name || l.title), email: s(c.email), phone: s(c.phone) }) : '')   /* patch OWNERDEC: 🔕 */
     + '<button type="button" class="b" data-d="lognote">📝 Log a call / note</button>' + (typeof W._gcCustomer360 === 'function' ? '<button type="button" class="b" data-d="cust">👤 Customer</button>' : '') + (typeof W._gcVisitNotes === 'function' ? '<button type="button" class="b" data-d="visit">🎤 Visit notes (talk or type)</button>' : '') + '</div><div class="note gcll-cap">' + LL_CAP + (c.email ? ' <button type="button" class="gcll-lnk" data-d="llcheck">↻ Check for e-mail</button>' : '') + '</div>' + llStrip(l, c) + '</section>'   /* patch LEADLOG */
@@ -195163,7 +195167,7 @@ function detailsHtml(){
     + '<div class="row"><label>Start date <input type="date" data-d="startDate" value="' + esc(j.startDate) + '"></label><label>Duration ' + inp('duration', j.duration, 'e.g. 10 weeks', 'text', '140px') + '</label></div>'
     + '<h4>📄 How to bid</h4><textarea data-d="bidInstructions" placeholder="How to bid, what to include (scope sheet, schedule, exclusions…)">' + esc(j.bidInstructions) + '</textarea>'
     + '<h4>✅ Requirements</h4><div class="row">' + chk('rq_bond', rq.bond, 'Bond') + chk('rq_prevailingWage', rq.prevailingWage, 'Prevailing wage / Davis-Bacon') + chk('rq_certifiedPayroll', rq.certifiedPayroll, 'Certified payroll') + chk('rq_mbeWbe', rq.mbeWbe, 'MBE / WBE') + '</div>'
-    + '<div class="row">' + chk('rq_coi', rq.coi, 'COI limits:') + inp('rq_coiGl', rq.coiGl, 'GL $1M/$2M', 'text', '130px') + inp('rq_coiWc', rq.coiWc, 'WC statutory', 'text', '130px') + inp('rq_coiAuto', rq.coiAuto, 'Auto $1M', 'text', '110px') + '</div>'
+    + '<div class="row">' + chk('rq_coi', rq.coi, 'COI limits:') + inp('rq_coiGl', rq.coiGl, 'GL $1M/$2M', 'text', '130px') + inp('rq_coiWc', rq.coiWc, 'WC statutory', 'text', '130px') + inp('rq_coiAuto', rq.coiAuto, 'Auto $1M', 'text', '110px') + '</div>' + (W._gcCoiReq ? W._gcCoiReq.bidBtn(j) : '')   /* patch COIREQ */
     + '<div class="row">' + chk('rq_licenses', rq.licenses, 'Licenses:') + inp('rq_licensesText', rq.licensesText, 'TN contractor license', 'text', '200px') + inp('rq_mbeWbeText', rq.mbeWbeText, 'MBE / WBE goal (e.g. 10%)', 'text', '200px') + '</div>'
     + '<div class="row"><label style="flex:1">Alternates (one per line)<textarea data-d="alternates" style="min-height:50px">' + esc(lst(j.alternates)) + '</textarea></label>'
     + '<label style="flex:1">Unit prices requested (one per line)<textarea data-d="unitPrices" style="min-height:50px">' + esc(lst(j.unitPrices)) + '</textarea></label></div>'
@@ -251138,6 +251142,7 @@ function topRow(pid){
   if (W._gcTopSlots) W._gcTopSlots(ed, up, ar);   /* patch WONPOST: one placer, fixed order (it was a tug of war with 📢 Bid items) */
   else { if (up.parentNode !== row || ed.nextSibling !== up) row.insertBefore(up, ed.nextSibling);
   if (ar && (ar.parentNode !== row || up.nextSibling !== ar)) row.insertBefore(ar, up.nextSibling); }
+  if (W._gcCoiReq) W._gcCoiReq.jobTop(row, pid);   /* patch COIREQ: 🛡 Request a COI at the end of the row */
 }
 function fileById(pid, id){ return arr((S.data[pid] || {}).files).filter(function(f){ return f.id === id; })[0]; }
 function wire(el, pid){
@@ -279351,7 +279356,7 @@ function linksHtml(l, item, names){
   var L = c.links(l, { item: item || null, memory: MEM, parties: P }), h = '';
   L.gcs.forEach(function(g){
     if (!g.links.length && !g.primary) return;
-    h += '<div class="bgc-gc" data-bgc-gc="' + esc(g.name) + '"><div class="bgc-gh"><b>' + esc(g.name) + '</b>' + (g.unsure ? ' <span class="bgc-unsure" title="Not sure this is a GC — answer above">?</span>' : '') + (g.boards.length ? ' <span class="bgc-src">' + esc(g.boards.join(' · ')) + '</span>' : '') + '</div>'
+    h += '<div class="bgc-gc" data-bgc-gc="' + esc(g.name) + '"><div class="bgc-gh"><b>' + esc(g.name) + '</b>' + (g.unsure ? ' <span class="bgc-unsure" title="Not sure this is a GC — answer above">?</span>' : '') + (g.boards.length ? ' <span class="bgc-src">' + esc(g.boards.join(' · ')) + '</span>' : '') + (W._gcCoiReq ? W._gcCoiReq.gcBtn(l, g.name) : '') + '</div>'
       + (g.primary ? '<a class="bgc-bid" data-bgc-bid="' + esc(g.name) + '" target="_blank" rel="noopener" href="' + esc(g.primary.url) + '">Bid for: ' + esc(g.name) + ' → ' + (/^mailto:/.test(g.primary.url) ? '✉️ ' : g.primary.text === 'Send Bid' ? '📤 ' : '') + esc(g.primary.text) + '</a>' : '')
       + (g.links.length ? '<div class="bgc-ln">' + g.links.map(function(o){ return a(o); }).join('<span class="bgc-dot"> · </span>') + '</div>' : '') + '</div>';
   });
@@ -299159,6 +299164,478 @@ W._gcW9 = { open: function(){ return show(false); }, download: function(){ retur
   sendForJob: function(pid){ return sendForm(null, jobCtx(pid)); }, rowButtons: rowButtons, adminCard: adminCard, details: details, leadButton: leadButton, buttons: buttons, status: function(){ return api({ op: 'status' }); },
   fileName: fileName, TPL: 'gcb_grayco_w9' };
 try { console.log('[GC] 📄 GrayCo W-9 filled in + dated today (patch W9AUTO + OWNERDEC): _gcW9.open()'); } catch (e) {}
+})();
+</script>
+<script id="gc-patch-coireq">
+/* __GC_PATCH_COIREQ__ — patch COIREQ (owner 12/11). tools/patch_COIREQ.py puts this block in index.html.
+   1. 🛡 REQUEST A COI from our insurance agent: "have an auto request for COI to our insurance email … the COI request needs the
+      company we are sending it for" · "the request creates an auto e-mail for the project … all info in there" · "be able to edit
+      the e-mail and approve it before it sends" · "when they send it back in our e-mail make sure it gets put into that job's
+      documents".
+      • Where: a lead (and each GC the lead is bid to), a customer / GC company (👤 Customer window), a job (the top button row) and a
+        bid-site job (📢 bid job details → ✅ Requirements). Admins, the office, estimators and project managers (by ROLE).
+      • The form is filled from the record (holder legal name + address, holder e-mail, project name / address / job #, the COI
+        wording already on file, needed-by) and the e-mail to the agent is written from it — an editable draft: To (the setting —
+        ⚙ Admin settings → 🛡 Insurance), Subject (keeps "[COI-XXXXXX]"; the server puts it back if edited away), the whole body,
+        attachments. Nothing goes out until "✅ Approve & send"; without the holder's name or address that button says what is
+        missing instead. Sent by netlify/functions/coi-request.js (from the person's own address, Cc office@, Reply-To them + office@).
+      • Logged on the record (activity: "🛡 COI requested <date> for <holder>") and kept in ⚙ Admin settings → 🛡 Insurance →
+        🛡 COI requests (Open / Received / Archived). A COI PDF later uploaded on the job → "✓ Mark received".
+      • The agent's reply with the PDF (read by the server from our inbound mail) → the request is received; here the PDF goes into
+        the job's Files & Docs ("COI — <holder> — <date>", Insurance / COI, not on the portal) with an activity line. An e-mail the
+        server could not place waits in ⚙ Admin → 🛡 Insurance as "COI from our agent — pick the job".
+      • "Auto": a lead / customer whose notes or e-mail the CRM already holds ask for a COI (or a vendor packet), or a bid job whose
+        requirements say COI → "📋 <Company> asked for a COI — 🛡 Request it from our agent" — it opens the same form; a person
+        still approves the e-mail.
+   2. GrayCo's W-9 from Company Documents' own stored upload ("View stored copy"): opened as a COPY with today's date
+      (America/Chicago) on page 1's Date line — the stored original is never changed. The CRM's filled W-9 (patch W9AUTO) is
+      already dated by the server the day it goes out.
+   No timers, no popups: the server is asked when someone opens a form, a record window draws, or ⚙ Admin → 🛡 Insurance opens.
+   Console: _gcCoiReq.state() */
+(function(){
+'use strict';
+var W = window, D = document;
+if (W.__GC_PATCH_COIREQ__) return; W.__GC_PATCH_COIREQ__ = true;
+var FN = '/.netlify/functions/coi-request', OFFICE = 'office@grayco-cs.com';
+var STO = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout;
+function later(f, ms){ return STO.call(W, f, ms || 0); }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } } return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function nowIso(){ return new Date().toISOString(); }
+function okEmail(e){ return /^[^@\s,;<>"]+@[^@\s,;<>"]+\.[a-z]{2,}$/i.test(s(e)); }
+function chiDay(d){ try { var p = {}; new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d || new Date()).forEach(function(x){ p[x.type] = x.value; }); return p.year + '-' + p.month + '-' + p.day; } catch (e) { return nowIso().slice(0, 10); } }
+function mdy(day){ var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s(day)); return m ? m[2] + '/' + m[3] + '/' + m[1] : s(day); }
+function addDays(day, n){ var x = new Date(s(day) + 'T12:00:00'); x.setDate(x.getDate() + n); while (x.getDay() === 0 || x.getDay() === 6) x.setDate(x.getDate() + 1); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); }
+function warn(e){ try { console.warn('[GC COIREQ]', e && e.message || e); } catch (x) {} }
+function crm(){ return W._crm || {}; }
+function A(){ return W._gcAut || null; }
+function projects(){ return arr(crm().projects); }
+function proj(pid){ var a = A(); var p = a && a.proj ? a.proj(pid) : null; if (p) return p; return projects().filter(function(x){ return String(x.id) === String(pid); })[0] || null; }
+function customers(){ var a = A(); try { if (a && a.customers) { var c = a.customers(); if (c && c.length) return arr(c); } } catch (e) {} return arr(crm().customers); }
+
+/* ── who (by ROLE, never by name) ── */
+function myEmail(){ try { if (W.__GC_AUTH__ && typeof W.__GC_AUTH__.email === 'function') return low(W.__GC_AUTH__.email()); } catch (e) {} return low(crm().user && crm().user.email); }
+function me(){
+  var e = myEmail(), m = W._gcMeNow, users = arr(crm().users), byE = users.filter(function(x){ return e && low(x.email) === e; });
+  var u = byE[0] || (m && s(m.name) ? m : null) || crm().user || {};
+  return { email: e || low(u.email), name: s(u.name) || e, role: s(u.role || (m && m.role)) };
+}
+function isAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+function role(){ try { if (W._gcRP && W._gcRP.role) { var r = s(W._gcRP.role()); if (r) return r; } } catch (e) {} return me().role; }
+function isOffice(){ try { if (W._gcIsOfficeFull && W._gcIsOfficeFull()) return true; } catch (e) {} return /office/i.test(role()); }
+function isCompany(){ return isAdmin() || isOffice() || /^(admin|owner)/i.test(role()); }
+function canAsk(){ return isCompany() || /estimat|project manager|\bp\.?m\b|\bapm\b|superintendent/i.test(role()); }
+
+/* ── the server ── */
+function token(){
+  var Au = W.__GC_AUTH__;
+  if (!Au || typeof Au.fresh !== 'function') return Promise.reject(new Error('Sign in to the CRM first.'));
+  return Promise.resolve(Au.fresh()).then(function(x){ if (!x || !x.access_token) throw new Error('Sign in to the CRM first.'); return x.access_token; });
+}
+function api(body){
+  return token().then(function(t){ return W.fetch(FN, { method: 'POST', cache: 'no-store', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); })
+    .then(function(r){ return r.text().then(function(t){ var j = {}; try { j = JSON.parse(t); } catch (e) { j = { error: 'The server answered ' + r.status + '.' }; } if (!r.ok || j.ok === false) { var er = new Error(j.error || ('The server answered ' + r.status + '.')); er.j = j; throw er; } return j; }); });
+}
+var ST = { ok: false, at: 0, busy: null, cfg: { agentEmail: '', agentName: '' }, requests: [], unmatched: [], level: '', canSet: false, canPick: false };
+function load(force){
+  if (!canAsk()) return Promise.resolve(false);
+  if (ST.busy) return ST.busy;
+  if (!force && ST.ok && Date.now() - ST.at < 300000) return Promise.resolve(true);
+  ST.busy = api({ op: 'state' }).then(function(j){
+    ST.ok = true; ST.at = Date.now(); ST.cfg = j.cfg || ST.cfg; ST.requests = arr(j.requests); ST.unmatched = arr(j.unmatched); ST.level = s(j.level); ST.canSet = !!j.canSet; ST.canPick = !!j.canPick;
+    ST.busy = null; try { fileReceived(); } catch (e) { warn(e); } repaintSlots(); return true;
+  }, function(e){ ST.busy = null; ST.at = Date.now(); warn(e); return false; });
+  return ST.busy;
+}
+
+/* ── styles (no navy) ── */
+var CSS = '.gccoi-b{display:inline-flex;align-items:center;gap:5px;min-height:34px;border:1px solid #99f6e4;background:#f0fdfa;color:#115e59;border-radius:8px;padding:6px 11px;font:700 13px Inter,Arial,sans-serif;cursor:pointer}'
+  + '.gccoi-b:hover{background:#ccfbf1}.gccoi-mini{min-height:26px;padding:2px 8px;font-size:11.5px}'
+  + '.gccoi-slot{display:block;margin:4px 0;font:12px Inter,Arial,sans-serif;color:#334155;max-width:100%;overflow-wrap:anywhere}'
+  + '.gccoi-ask{margin:6px 0;padding:8px 10px;border:1px solid #fcd34d;background:#fffbeb;color:#78350f;border-radius:10px;font:13px Inter,Arial,sans-serif;display:flex;flex-wrap:wrap;gap:8px;align-items:center}'
+  + '.gccoi-req{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:3px 0}.gccoi-chip{display:inline-block;border-radius:999px;padding:1px 8px;font-weight:800;font-size:11px}'
+  + '.gccoi-chip.o{background:#fef3c7;color:#92400e}.gccoi-chip.r{background:#dcfce7;color:#166534}.gccoi-chip.a{background:#e2e8f0;color:#475569}'
+  + '.gccoi-l{border:none;background:none;color:#0f766e;font:700 12px Inter,Arial,sans-serif;cursor:pointer;padding:2px 4px;text-decoration:underline}'
+  + '.gccoi-ov{position:fixed;inset:0;z-index:2147483400;background:rgba(15,23,42,.55);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:16px;box-sizing:border-box}'
+  + '.gccoi-f{background:#fff;color:#0f172a;border-radius:14px;width:min(760px,100%);box-sizing:border-box;padding:16px;font:13px Inter,Arial,sans-serif;box-shadow:0 18px 50px rgba(0,0,0,.3)}'
+  + '.gccoi-f h3{margin:0 0 2px;font-size:17px}.gccoi-f h4{margin:12px 0 6px;font-size:13px;color:#0f766e;text-transform:uppercase;letter-spacing:.04em}'
+  + '.gccoi-f .mu{color:#64748b;font-size:12px}.gccoi-g{display:grid;grid-template-columns:1fr 1fr;gap:8px}.gccoi-g .w2{grid-column:1/-1}'
+  + '.gccoi-f label{display:block;font-weight:700;font-size:12px;color:#334155}.gccoi-f input[type=text],.gccoi-f input[type=email],.gccoi-f input[type=date],.gccoi-f textarea,.gccoi-f select{display:block;width:100%;box-sizing:border-box;margin-top:3px;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;font:13px Inter,Arial,sans-serif;color:#0f172a;background:#fff}'
+  + '.gccoi-f textarea{min-height:230px;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace}.gccoi-f .cks{display:flex;flex-wrap:wrap;gap:6px 14px;margin:4px 0}.gccoi-f .cks label{display:inline-flex;gap:5px;align-items:center;font-weight:600}'
+  + '.gccoi-f .bad{border-color:#f87171!important;background:#fef2f2!important}.gccoi-mail{border:1px solid #99f6e4;border-radius:12px;padding:10px;background:#f8fffd}'
+  + '.gccoi-mail .to{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12.5px;margin-bottom:6px}.gccoi-mail .to b{color:#115e59}'
+  + '.gccoi-foot{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;margin-top:12px}.gccoi-foot .msg{flex:1 1 200px;font-size:12.5px}'
+  + '.gccoi-go{min-height:38px;border:none;border-radius:9px;padding:8px 16px;font:800 14px Inter,Arial,sans-serif;background:#166534;color:#fff;cursor:pointer}.gccoi-go.need{background:#fef3c7;color:#92400e;border:1px solid #fcd34d}'
+  + '.gccoi-x{min-height:38px;border:1px solid #cbd5e1;border-radius:9px;padding:8px 14px;font:700 13px Inter,Arial,sans-serif;background:#fff;color:#334155;cursor:pointer}'
+  + '.gccoi-att{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;margin-top:6px}.gccoi-att span{background:#e2e8f0;border-radius:999px;padding:2px 8px}'
+  + '.gccoi-adm table{width:100%;border-collapse:collapse;font-size:12.5px;table-layout:fixed}.gccoi-adm td,.gccoi-adm th{border-bottom:1px solid #e2e8f0;padding:6px 4px;text-align:left;vertical-align:top;overflow-wrap:anywhere}'
+  + '.gccoi-adm .bar{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.gccoi-adm .bar button[aria-pressed=true]{background:#0f766e;color:#fff;border-color:#0f766e}'
+  + '.gccoi-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483600;background:#14532d;color:#fff;border-radius:10px;padding:10px 16px;font:600 13px Inter,Arial,sans-serif;max-width:calc(100vw - 32px);box-sizing:border-box}'
+  + '@media (max-width:640px){.gccoi-g{grid-template-columns:1fr}.gccoi-f{padding:12px}.gccoi-ov{padding:8px}}';
+function css(){ if (D.getElementById('gccoi-css')) return; var st = D.createElement('style'); st.id = 'gccoi-css'; st.textContent = CSS; (D.head || D.documentElement).appendChild(st); }
+function toast(m, bad){ try { css(); var t = D.createElement('div'); t.className = 'gccoi-toast'; t.setAttribute('role', 'status'); t.setAttribute('data-gc-keep', '1'); t.textContent = m; if (bad) t.style.background = '#991b1b'; D.body.appendChild(t); later(function(){ try { t.remove(); } catch (e) {} }, 5200); } catch (e) {} }
+
+/* ── the record → the form's first values ── */
+function addrOf(o){ if (!o) return ''; return [o.address || o.street || o.addr, o.city, [o.state, o.zip].filter(Boolean).join(' ')].map(s).filter(Boolean).join(', '); }
+function custOfJob(p){
+  if (!p) return null; var nm = low(p.client || p.customer || p.clientName);
+  return customers().filter(function(x){ return x && x.deleted !== true && ((s(x.id) && s(x.id) === s(p.customerId)) || (nm && (low(x.company) === nm || low(x.name) === nm))); })[0] || null;
+}
+function custWithName(nm){ nm = low(nm); if (!nm) return null; return customers().filter(function(x){ return x && x.deleted !== true && (low(x.company) === nm || low(x.name) === nm); })[0] || null; }
+function rqWording(rq){ rq = rq || {}; var t = []; if (s(rq.coiGl)) t.push('General liability ' + s(rq.coiGl)); if (s(rq.coiWc)) t.push('Workers’ comp ' + s(rq.coiWc)); if (s(rq.coiAuto)) t.push('Auto ' + s(rq.coiAuto)); if (s(rq.coiText || rq.insuranceText)) t.push(s(rq.coiText || rq.insuranceText)); return t.join('\n'); }
+function wordFlags(txt){ var t = low(txt); return { ai: /additional(ly)?\s+insured/.test(t), waiver: /waiver of subrogation|subrogation/.test(t), pnc: /primary (and|&) non-?contributory|non-?contributory/.test(t) }; }
+var ASK_RE = /\b(certificate of insurance|insurance certificate|cert(ificate)? of ins\b|\bcois?\b|additional(ly)?\s+insured|vendor (packet|set-?up|onboarding|registration|application))/i;
+var NOT_ASK = /\b(send|need|upload)\b[^.\n]{0,20}\byour\s+coi\b|your coi\s*\/\s*w-?9|coi requested|\[coi-/i;
+function textAsks(list){ for (var i = 0; i < list.length; i++) { var t = s(list[i]); if (!t) continue; var lines = t.split(/\n|[.!?]\s+/); for (var k = 0; k < lines.length; k++) if (ASK_RE.test(lines[k]) && !NOT_ASK.test(lines[k])) return lines[k].slice(0, 160); } return ''; }
+function actTexts(x){ return arr(x && x.activity).filter(function(a){ return s(a.type) !== 'coi'; }).map(function(a){ return s(a.text || a.note); }); }
+function leadCtx(l, c, gcName){
+  l = l || {}; c = c || {};
+  var rq = l.requirements || {}, gc = s(gcName) || s(l.dueToCompany) || s(l.gc || l.gcName || l.generalContractor) || s(l.company) || s(c.name || l.name);
+  var cu = custWithName(gc);
+  var asks = rq.coi ? 'their bid requirements list a COI' : textAsks([l.notes, l.description, l.scope, l.message, l.emailText, l.summary].concat(actTexts(l)));
+  return { key: 'lead:' + s(l.id) + (gcName ? ':' + low(gcName) : ''), rec: { kind: 'lead', id: s(l.id), pid: s(l.pid || l.projectId), name: s(l.title || l.name) },
+    holder: { name: gc, address: s(l.gcAddress || l.dueToAddress) || addrOf(cu), email: s(gcName ? '' : (l.dueToEmail || c.email)) || s(cu && cu.email) },
+    project: { name: s(l.title || l.projectName || l.name), address: addrOf(l), jobNo: s(l.bidNumber) }, text: rqWording(rq), asks: asks, who: gc };
+}
+function custCtx(c, x){
+  c = c || {}; var jobs = arr(x && x.jobs).filter(function(p){ return !/^(closed|complete|completed|lost|archived|cancel)/i.test(s(p.status)); });
+  var p = jobs[0] || arr(x && x.jobs)[0] || null, nm = s(c.company) || s(c.name);
+  return { key: 'customer:' + s(c.id || nm), rec: { kind: /gc|general contractor|commercial|builder/i.test(s(c.type) + ' ' + arr(c.tags).join(' ')) ? 'gc' : 'customer', id: s(c.id || nm), pid: p ? s(p.id) : '', name: nm },
+    holder: { name: nm, address: addrOf(c) || arr(c.properties).map(function(q){ return s(q.address || q); })[0] || '', email: s(c.email) },
+    project: p ? { name: s(p.name), address: s(p.address), jobNo: s(p.jobNumber || p.jobNo || p.number) } : { name: '', address: '', jobNo: '' },
+    jobs: arr(x && x.jobs).map(function(q){ return { id: s(q.id), name: s(q.name), address: s(q.address), jobNo: s(q.jobNumber || q.jobNo || q.number) }; }),
+    asks: textAsks([c.notes].concat(actTexts(c))), who: nm };
+}
+function jobCtx(pid){
+  var p = proj(pid) || { id: pid }, cu = custOfJob(p), nm = s(p.gc || p.gcCompany || p.generalContractor) || s(cu && (cu.company || cu.name)) || s(p.client || p.customer);
+  var cu2 = custWithName(nm) || cu;
+  return { key: 'job:' + s(pid), rec: { kind: 'job', id: s(pid), pid: s(pid), name: s(p.name) },
+    holder: { name: nm, address: addrOf(cu2) || s(p.clientAddress || p.billingAddress), email: s(p.gcEmail) || s(cu2 && cu2.email) || s(p.clientEmail || p.customerEmail) },
+    project: { name: s(p.name), address: s(p.address), jobNo: s(p.jobNumber || p.jobNo || p.number || p.poNumber) }, text: rqWording(p.requirements), asks: '', who: nm };
+}
+function bidCtx(j){
+  j = j || {}; var rq = j.requirements || {}, nm = s(j.ownerGc), cu = custWithName(nm);
+  return { key: 'bidjob:' + s(j.id), rec: { kind: 'bidjob', id: s(j.id), pid: s(j.crmPid || j.pid || j.projectId), name: s(j.title) },
+    holder: { name: nm, address: addrOf(cu), email: s(cu && cu.email) || s((j.contacts || {}).email) },
+    project: { name: s(j.title), address: s(j.address), jobNo: s(j.bidNumber) }, text: rqWording(rq), asks: rq.coi ? 'the bid requirements list a COI' : '', who: nm || 'The GC' };
+}
+var REG = {};
+function reg(ctx){ REG[ctx.key] = ctx; return ctx.key; }
+function reqsFor(ctx){
+  var r = ctx.rec || {};
+  return ST.requests.filter(function(x){ var q = x.rec || {}; if (x.archived) return false; if (r.kind === 'job') return s(q.pid) === r.id || (q.kind === 'job' && s(q.id) === r.id); return q.kind === r.kind && s(q.id) === r.id || (r.kind === 'gc' && q.kind === 'customer' && s(q.id) === r.id) || (r.kind === 'customer' && q.kind === 'gc' && s(q.id) === r.id); });
+}
+
+/* ── what a record shows: the button, the "asked for a COI" card, its requests ── */
+function slotHtml(ctx, o){
+  o = o || {}; if (!canAsk()) return ''; css();
+  if (!ST.ok && !ST.busy && Date.now() - ST.at > 60000) later(function(){ load(false); }, 0);   /* the window drew: ask once */
+  var k = reg(ctx), mine = ST.ok ? reqsFor(ctx) : [];
+  var h = '<span class="gccoi-slot" data-gccoi-slot="' + esc(k) + '" data-gccoi-mode="' + esc(o.mode || '') + '">' + slotInner(ctx, mine, o) + '</span>';
+  return h;
+}
+function slotInner(ctx, mine, o){
+  o = o || {}; var k = ctx.key, h = '';
+  if (ctx.asks && !mine.length) h += '<span class="gccoi-ask" data-gccoi-ask>📋 <b>' + esc(ctx.who || 'They') + '</b> asked for a COI' + (o.mode === 'mini' ? '' : ' <span class="mu" style="color:#92400e">(' + esc(ctx.asks) + ')</span>') + ' — <button type="button" class="gccoi-b gccoi-mini" data-gccoi-open="' + esc(k) + '">🛡 Request it from our agent</button></span>';
+  h += '<button type="button" class="gccoi-b' + (o.mode === 'mini' ? ' gccoi-mini' : '') + '" data-gccoi-open="' + esc(k) + '">🛡 Request a COI</button>';
+  if (o.mode !== 'mini') mine.slice(-3).forEach(function(x){ h += reqLine(x, ctx); });
+  return h;
+}
+function coiDocAfter(pid, at){ if (!pid) return null; return arr(crm().projectDocs).filter(function(d){ return d && !d.deleted && String(d.pid || d.projectId) === String(pid) && /\bcoi\b|certificate of insurance|insurance cert/i.test(s(d.name) + ' ' + s(d.cat || d.category)) && s(d.uploadedAt || d.createdAt || d.savedAt) > s(at) && !/^coi_/.test(s(d.id)); })[0] || null; }
+function reqLine(x, ctx){
+  var open = x.status !== 'received', pid = s((x.rec || {}).pid) || (ctx && ctx.rec.kind === 'job' ? ctx.rec.id : ''), up = open ? coiDocAfter(pid, x.at) : null;
+  return '<span class="gccoi-req" data-gccoi-req="' + esc(x.id) + '">🛡 COI requested ' + esc(mdy(x.day || s(x.at).slice(0, 10))) + ' for <b>' + esc((x.holder || {}).name) + '</b> '
+    + (open ? '<span class="gccoi-chip o">⏳ open</span>' : '<span class="gccoi-chip r">✓ received</span>')
+    + arr(x.files).map(function(f){ return '<button type="button" class="gccoi-l" data-gccoi-file="' + esc(f.ref) + '" data-gccoi-name="' + esc(f.name) + '">📄 ' + esc(f.name) + '</button>'; }).join('')
+    + (open ? (up ? '<button type="button" class="gccoi-l" data-gccoi-mark="received" data-gccoi-id="' + esc(x.id) + '">✓ Mark received (' + esc(up.name) + ' uploaded)</button>' : '<button type="button" class="gccoi-l" data-gccoi-mark="received" data-gccoi-id="' + esc(x.id) + '">✓ Mark received</button>')
+      + '<button type="button" class="gccoi-l" data-gccoi-up="' + esc(x.id) + '">📎 Add the COI PDF</button>' : '') + '</span>';
+}
+function repaintSlots(){
+  [].forEach.call(D.querySelectorAll('[data-gccoi-slot]'), function(el){ var ctx = REG[el.getAttribute('data-gccoi-slot')]; if (!ctx) return; var h = slotInner(ctx, reqsFor(ctx), { mode: el.getAttribute('data-gccoi-mode') }); if (el.__h !== h) { el.innerHTML = h; el.__h = h; } });
+  [].forEach.call(D.querySelectorAll('[data-gccoi-adm]'), function(box){ try { admPaint(box); } catch (e) { warn(e); } });
+}
+
+/* the page's hooks */
+function leadButton(l, c){ try { return slotHtml(leadCtx(l, c)); } catch (e) { warn(e); return ''; } }
+function gcBtn(l, gcName){ try { return ' ' + slotHtml(leadCtx(l, null, gcName), { mode: 'mini' }); } catch (e) { warn(e); return ''; } }
+function custButton(c, x){ try { return slotHtml(custCtx(c, x)); } catch (e) { warn(e); return ''; } }
+function bidBtn(j){ try { return '<div class="row">' + slotHtml(bidCtx(j)) + '</div>'; } catch (e) { warn(e); return ''; } }
+function jobTop(row, pid){
+  try {
+    var b = D.getElementById('gc-coi-jobbtn');
+    if (!row || !pid || !canAsk()) { if (b) b.remove(); return; }
+    css();
+    if (!b) { b = D.createElement('button'); b.type = 'button'; b.id = 'gc-coi-jobbtn'; b.className = 'gc-bp-topbtn'; b.setAttribute('data-gc-keep', '1'); b.textContent = '🛡 Request a COI'; b.title = 'Ask our insurance agent for a certificate of insurance for this job'; }
+    var k = reg(jobCtx(pid)); if (b.getAttribute('data-gccoi-open') !== k) b.setAttribute('data-gccoi-open', k);
+    if (b.parentNode !== row) row.appendChild(b);
+  } catch (e) { warn(e); }
+}
+
+/* ── the form ── */
+var DRAFT = '';   /* the form that is open */
+function newId(){ var c = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', o = ''; var r = new Uint8Array(6); try { W.crypto.getRandomValues(r); } catch (e) { for (var i0 = 0; i0 < 6; i0++) r[i0] = Math.floor(Math.random() * 256); } for (var i = 0; i < 6; i++) o += c[r[i] % c.length]; return 'COI-' + o; }
+function draftText(q){
+  var h = q.holder || {}, p = q.project || {}, w = q.wording || {}, L = [];
+  L.push('Hi' + (s(q.agentName) ? ' ' + s(q.agentName).split(/\s+/)[0] : '') + ',', '', 'Please issue a certificate of insurance for GrayCo Construction Services, LLC with this certificate holder:', '');
+  L.push('Certificate holder: ' + (s(h.name) || '—'), 'Holder address: ' + (s(h.address) || '—'));
+  if (s(p.name) || s(p.address) || s(p.jobNo)) { L.push('', 'Project: ' + [s(p.name), s(p.jobNo) ? 'Job #' + s(p.jobNo) : ''].filter(Boolean).join(' — ')); if (s(p.address)) L.push('Project address: ' + s(p.address)); }
+  var need = []; if (w.ai) need.push('Additional insured: ' + (s(h.name) || 'the certificate holder')); if (w.waiver) need.push('Waiver of subrogation in favor of the certificate holder'); if (w.pnc) need.push('Primary and non-contributory');
+  if (need.length || s(w.text)) { L.push('', 'Wording they asked for:'); need.forEach(function(x){ L.push('• ' + x); }); s(w.text).split(/\n/).forEach(function(x){ if (s(x)) L.push('• ' + s(x)); }); }
+  L.push(''); if (s(q.neededBy)) L.push('Needed by: ' + mdy(q.neededBy));
+  var to = (s(q.sendTo) ? [s(q.sendTo)] : []).concat(h.copyHolder && okEmail(h.email) ? [low(h.email)] : []);
+  L.push('Please send the COI to: ' + (to.length ? to.join(' and ') : OFFICE) + (h.copyHolder && okEmail(h.email) ? '' : ' (please reply to this e-mail with the PDF)'));
+  L.push('', 'Thank you,', s(q.byName) || 'GrayCo Construction Services');
+  return L.join('\n');
+}
+function draftSubject(q){ var h = q.holder || {}, p = q.project || {}; return 'COI request — ' + (s(h.name) || 'certificate holder') + (s(p.name) ? ' — ' + s(p.name) : '') + ' [' + q.id + ']'; }
+function missing(q){ var m = []; if (!s(q.holder.name)) m.push('holder name'); if (!s(q.holder.address)) m.push('holder address'); return m; }
+function open(key){
+  var ctx = REG[key]; if (!ctx) { toast('Open the record again, then tap 🛡 Request a COI.', true); return null; }
+  if (!canAsk()) { toast('COI requests are for admins, the office, estimators and project managers.', true); return null; }
+  css(); var old = D.getElementById('gccoi-ov'); if (old) old.remove();
+  var fl = wordFlags(s(ctx.text) + ' ' + s(ctx.asks)), today = chiDay();
+  var q = { id: newId(), rec: ctx.rec, holder: { name: s(ctx.holder.name), address: s(ctx.holder.address), email: s(ctx.holder.email), copyHolder: false }, project: Object.assign({ name: '', address: '', jobNo: '' }, ctx.project),
+    wording: { ai: fl.ai, waiver: fl.waiver, pnc: fl.pnc, text: s(ctx.text) }, neededBy: addDays(today, 2), sendTo: OFFICE, byName: me().name, agentName: s(ST.cfg.agentName), attachments: [], dirtyBody: false, dirtySubj: false };
+  DRAFT = q.id;
+  var ov = D.createElement('div'); ov.id = 'gccoi-ov'; ov.className = 'gccoi-ov'; ov.setAttribute('data-gc-keep', '1'); ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Request a COI');
+  var inp = function(id, v, ph, type){ return '<input type="' + (type || 'text') + '" data-q="' + id + '" value="' + esc(v) + '" placeholder="' + esc(ph || '') + '">'; };
+  var jobSel = arr(ctx.jobs).length > 1 ? '<label class="w2">Which job<select data-q="job"><option value="">— pick —</option>' + ctx.jobs.map(function(j){ return '<option value="' + esc(j.id) + '"' + (j.name === q.project.name ? ' selected' : '') + '>' + esc(j.name) + '</option>'; }).join('') + '</select></label>' : '';
+  ov.innerHTML = '<div class="gccoi-f" data-gccoi-form="' + esc(q.id) + '">'
+    + '<h3>🛡 Request a COI from our insurance agent</h3><div class="mu">Filled in from the record (' + esc(ctx.rec.name || 'this record') + '). Change anything — the e-mail below follows. Nothing is sent until you press ✅ Approve &amp; send.</div>'
+    + '<h4>Certificate holder</h4><div class="gccoi-g">'
+    + '<label class="w2">Holder — company legal name' + inp('hname', q.holder.name, 'e.g. Sample Builders, Inc.') + '</label>'
+    + '<label class="w2">Holder address' + inp('haddr', q.holder.address, 'Street, city, state ZIP') + '</label>'
+    + '<label>Holder contact e-mail' + inp('hemail', q.holder.email, 'name@company.com', 'email') + '</label>'
+    + '<label>Agent sends the COI to' + inp('sendto', q.sendTo, OFFICE, 'email') + '<span class="cks"><label><input type="checkbox" data-q="copyh"> also to the holder’s e-mail</label></span></label></div>'
+    + '<h4>Project</h4><div class="gccoi-g">' + jobSel
+    + '<label>Project name' + inp('pname', q.project.name, 'Project') + '</label><label>Job #' + inp('pno', q.project.jobNo, 'optional') + '</label>'
+    + '<label class="w2">Project address' + inp('paddr', q.project.address, 'Street, city, state') + '</label></div>'
+    + '<h4>Wording they asked for</h4><div class="cks"><label><input type="checkbox" data-q="ai"' + (q.wording.ai ? ' checked' : '') + '> Additional insured</label><label><input type="checkbox" data-q="waiver"' + (q.wording.waiver ? ' checked' : '') + '> Waiver of subrogation</label><label><input type="checkbox" data-q="pnc"' + (q.wording.pnc ? ' checked' : '') + '> Primary &amp; non-contributory</label></div>'
+    + '<label>Other wording / limits (one per line)<textarea data-q="wtext" style="min-height:54px;font-family:Inter,Arial,sans-serif">' + esc(q.wording.text) + '</textarea></label>'
+    + '<div class="gccoi-g" style="margin-top:6px"><label>Needed by' + inp('need', q.neededBy, '', 'date') + '</label></div>'
+    + '<h4>The e-mail to our agent</h4><div class="gccoi-mail">'
+    + '<div class="to">To: <b data-q="to">' + esc(ST.cfg.agentEmail || 'loading…') + '</b>' + (ST.cfg.agentName ? ' <span class="mu">(' + esc(ST.cfg.agentName) + ')</span>' : '') + ' · Cc: ' + esc(OFFICE) + ' <span class="mu">— the agent’s address is ⚙ Admin settings → 🛡 Insurance</span></div>'
+    + '<label>Subject' + inp('subj', '', '') + '</label>'
+    + '<label style="margin-top:6px">Message<textarea data-q="body"></textarea></label>'
+    + '<div class="gccoi-att" data-q="atts"></div></div>'
+    + '<div class="gccoi-foot"><span class="msg" data-q="msg" role="status"></span><button type="button" class="gccoi-x" data-q="cancel">Cancel</button><button type="button" class="gccoi-go" data-q="go">✅ Approve &amp; send</button></div></div>';
+  D.body.appendChild(ov);
+  var F = ov.querySelector('.gccoi-f'), g = function(n){ return F.querySelector('[data-q="' + n + '"]'); };
+  function read(){
+    q.holder.name = s(g('hname').value); q.holder.address = s(g('haddr').value); q.holder.email = s(g('hemail').value); q.holder.copyHolder = !!g('copyh').checked; q.sendTo = s(g('sendto').value);
+    q.project.name = s(g('pname').value); q.project.address = s(g('paddr').value); q.project.jobNo = s(g('pno').value);
+    q.wording.ai = !!g('ai').checked; q.wording.waiver = !!g('waiver').checked; q.wording.pnc = !!g('pnc').checked; q.wording.text = String(g('wtext').value || '').trim(); q.neededBy = s(g('need').value);
+  }
+  function atts(){ var b = g('atts'); b.innerHTML = 'Attachments: ' + (q.attachments.length ? q.attachments.map(function(a, i){ return '<span>📄 ' + esc(a.filename) + ' <button type="button" class="gccoi-l" data-q-rm="' + i + '" aria-label="Remove">✕</button></span>'; }).join('') : '<span class="mu" style="background:none">none</span>') + ' <label class="gccoi-l" style="display:inline">＋ Add a PDF (their insurance requirements…)<input type="file" accept="application/pdf,.pdf" data-q="addf" style="display:none"></label>'; }
+  function sync(){
+    read(); q.agentName = s(ST.cfg.agentName);
+    if (!q.dirtySubj) g('subj').value = draftSubject(q);
+    if (!q.dirtyBody) g('body').value = draftText(q);
+    var m = missing(q), go = g('go');
+    g('hname').classList.toggle('bad', !q.holder.name); g('haddr').classList.toggle('bad', !q.holder.address);
+    if (m.length) { go.className = 'gccoi-go need'; go.textContent = 'Add the ' + m.join(' and ') + ' first'; }
+    else { go.className = 'gccoi-go'; go.innerHTML = '✅ Approve &amp; send'; }
+    var t = g('to'); if (t) t.textContent = ST.cfg.agentEmail || 'loading…';
+  }
+  F.addEventListener('input', function(ev){ var n = ev.target && ev.target.getAttribute('data-q'); if (n === 'body') q.dirtyBody = true; else if (n === 'subj') q.dirtySubj = true; else sync(); });
+  F.addEventListener('change', function(ev){
+    var t = ev.target, n = t && t.getAttribute('data-q');
+    if (n === 'job') { var j = arr(ctx.jobs).filter(function(x){ return x.id === t.value; })[0]; if (j) { g('pname').value = j.name; g('paddr').value = j.address; g('pno').value = j.jobNo; q.rec = Object.assign({}, q.rec, { pid: j.id }); } }
+    if (n === 'addf') { var f = t.files && t.files[0]; t.value = ''; if (!f) return; if (!/\.pdf$/i.test(f.name) || f.size > 9.5 * 1048576) { g('msg').textContent = 'A PDF under 10 MB, please.'; return; }
+      var fr = new FileReader(); fr.onload = function(){ q.attachments.push({ filename: f.name, content: String(fr.result).replace(/^data:[^,]*,/, '') }); atts(); }; fr.readAsDataURL(f); return; }
+    sync();
+  });
+  F.addEventListener('click', function(ev){
+    var t = ev.target; if (!t || !t.getAttribute) return;
+    if (t.hasAttribute('data-q-rm')) { q.attachments.splice(+t.getAttribute('data-q-rm'), 1); atts(); return; }
+    var n = t.getAttribute('data-q');
+    if (n === 'cancel') { ov.remove(); DRAFT = ''; return; }
+    if (n === 'go') {
+      sync(); var m = missing(q);
+      if (m.length) { g('msg').textContent = 'Not sent — add the ' + m.join(' and ') + ' first.'; (q.holder.name ? g('haddr') : g('hname')).focus(); return; }
+      if (!ST.cfg.agentEmail) { g('msg').textContent = 'Our insurance agent’s e-mail is not loaded yet — try again in a moment.'; load(true).then(sync); return; }
+      t.disabled = true; g('msg').textContent = 'Sending to ' + ST.cfg.agentEmail + '…';
+      api({ op: 'send', id: q.id, sentKey: q.id, rec: q.rec, holder: q.holder, project: q.project, wording: q.wording, neededBy: q.neededBy, sendTo: q.sendTo, subject: g('subj').value, text: g('body').value, attachments: q.attachments })
+        .then(function(j){
+          t.disabled = false;
+          if (j.held) { g('msg').textContent = j.error || 'Held — data-entry mode.'; return; }
+          var r = j.request || {}; ST.requests = ST.requests.filter(function(x){ return x.id !== r.id; }).concat([r]);
+          logOnRecord(r, '🛡 COI requested ' + mdy(r.day || chiDay()) + ' for ' + s(r.holder && r.holder.name) + ' — sent to our insurance agent (' + s(r.to) + ') [' + r.id + ']');
+          ov.remove(); DRAFT = ''; repaintSlots(); toast('🛡 COI request sent to ' + s(r.to) + (j.warn ? ' — ' + j.warn : ''));
+        }, function(e){ t.disabled = false; g('msg').textContent = 'Not sent — ' + e.message; });
+    }
+  });
+  atts(); sync();
+  if (!ST.ok) load(true).then(sync);
+  try { g(q.holder.name ? (q.holder.address ? 'subj' : 'haddr') : 'hname').focus(); } catch (e) {}
+  return ov;
+}
+
+/* ── the record's activity ── */
+function logOnRecord(r, text, tag){
+  var rc = r.rec || {}, aid = 'COI_' + s(r.id) + (tag ? '_' + tag : ''), e = { id: aid, type: 'coi', text: s(text).slice(0, 400), at: nowIso(), by: me().name || 'CRM', coiId: s(r.id) };
+  var a = A(), pid = s(rc.pid) || (rc.kind === 'job' ? s(rc.id) : '');
+  try { if (pid && a && a.saveProject && proj(pid)) a.saveProject(pid, function(q){ if (arr(q.activity).some(function(x){ return s(x.id) === aid; })) return; q.activity = arr(q.activity).concat([e]).slice(-200); }); } catch (x) { warn(x); }
+  try { if (rc.kind === 'lead' && typeof W._setLeads === 'function') W._setLeads(function(list){ return arr(list).map(function(l){ if (!l || s(l.id) !== s(rc.id) || arr(l.activity).some(function(x){ return s(x.id) === aid; })) return l; return Object.assign({}, l, { activity: arr(l.activity).concat([e]), updatedAt: nowIso() }); }); }); } catch (x) { warn(x); }
+  try { if ((rc.kind === 'customer' || rc.kind === 'gc') && a && a.saveCustomer) a.saveCustomer(rc.id, function(q){ if (arr(q.activity).some(function(x){ return s(x.id) === aid; })) return false; q.activity = arr(q.activity).concat([e]).slice(-200); q.coiLog = arr(q.coiLog).concat([{ id: s(r.id), at: e.at, text: e.text }]).slice(-50); }); } catch (x) { warn(x); }
+}
+
+/* ── the agent's PDF → the job's Files & Docs (once) ── */
+var FILING = {};
+function fileName(r){ var d = s(r.receivedAt || r.at).slice(0, 10) || chiDay(); var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d); return 'COI — ' + (s(r.holder && r.holder.name) || 'certificate') + ' — ' + (m ? m[2] + '-' + m[3] + '-' + m[1] : d) + '.pdf'; }
+function fileReceived(){
+  if (!canAsk() || !A() || !A().addJobDoc) return 0; var n = 0;
+  ST.requests.forEach(function(r){
+    if (r.status !== 'received' || r.archived) return;
+    var rc = r.rec || {}, pid = s(rc.pid) || (rc.kind === 'job' ? s(rc.id) : ''), filed = r.filed || {};
+    arr(r.files).forEach(function(f, i){
+      if (!/^sb:crm-files\//.test(s(f.ref)) || filed[f.ref] || FILING[f.ref]) return;
+      FILING[f.ref] = 1; n++;
+      var p = pid ? proj(pid) : null, now = nowIso(), nm = fileName(r).replace(/\.pdf$/, '') + (i ? ' (' + (i + 1) + ')' : '') + '.pdf';
+      var step = p ? Promise.resolve(A().addJobDoc({ id: 'coi_' + s(r.id) + '_' + i, pid: pid, projectId: pid, name: nm, cat: 'Insurance / COI', kind: 'coi', type: 'application/pdf', ref: f.ref, uploaded: now.slice(0, 10), uploadedAt: now, createdAt: now,
+        by: 'Our insurance agent (e-mail)', portalShare: false, internal: true, source: 'coi-agent', coiId: s(r.id), savedAt: now, updatedAt: now })) : Promise.resolve();
+      step.then(function(){
+        logOnRecord(r, '🛡 COI received from our insurance agent for ' + s(r.holder && r.holder.name) + (p ? ' — in Files & Docs (' + nm + ')' : '') + ' [' + r.id + ']', 'rcv' + i);
+        return api({ op: 'mark', id: r.id, what: 'filed', ref: f.ref });
+      }).then(function(j){ if (j && j.request) ST.requests = ST.requests.map(function(x){ return x.id === j.request.id ? j.request : x; }); }, warn);
+    });
+  });
+  return n;
+}
+
+/* ── the buttons on records and in the list ── */
+function openFile(ref, name){ if (typeof W._gcOpenRef === 'function') W._gcOpenRef(ref, name || 'COI.pdf'); else toast('Open it from the job’s Files & Docs.', true); }
+function uploadFor(id){
+  var r = ST.requests.filter(function(x){ return x.id === id; })[0]; if (!r) return;
+  if (typeof W._gcStoreFile !== 'function') { toast('The file store is not ready on this computer.', true); return; }
+  var inp = D.createElement('input'); inp.type = 'file'; inp.accept = 'application/pdf,.pdf';
+  inp.onchange = function(){
+    var f = inp.files && inp.files[0]; if (!f) return;
+    var pid = s((r.rec || {}).pid) || ((r.rec || {}).kind === 'job' ? s(r.rec.id) : '');
+    Promise.resolve(W._gcStoreFile(f, { kind: 'doc', pid: pid, name: f.name })).then(function(m){
+      if (!m || !m.ref) throw new Error('the file was not stored');
+      var p = pid ? proj(pid) : null, now = nowIso(), nm = fileName(Object.assign({}, r, { receivedAt: now }));
+      var step = p && A() && A().addJobDoc ? Promise.resolve(A().addJobDoc({ id: 'coi_' + s(r.id) + '_u' + Date.now().toString(36), pid: pid, projectId: pid, name: nm, cat: 'Insurance / COI', kind: 'coi', type: 'application/pdf', ref: m.ref, uploaded: now.slice(0, 10), uploadedAt: now, createdAt: now, by: me().name, portalShare: false, internal: true, source: 'coi-upload', coiId: s(r.id), savedAt: now, updatedAt: now })) : Promise.resolve();
+      return step.then(function(){ return api({ op: 'mark', id: r.id, what: 'file', ref: m.ref, name: nm, filedToJob: !!p }); });
+    }).then(function(j){ ST.requests = ST.requests.map(function(x){ return x.id === j.request.id ? j.request : x; }); logOnRecord(j.request, '🛡 COI received for ' + s(j.request.holder && j.request.holder.name) + ' (uploaded) [' + j.request.id + ']', 'up'); repaintSlots(); toast('🛡 COI added — request marked received.'); }, function(e){ toast('Not added — ' + e.message, true); });
+  };
+  inp.click();
+}
+D.addEventListener('click', function(ev){
+  var t = ev.target && ev.target.closest ? ev.target.closest('[data-gccoi-open],[data-gccoi-mark],[data-gccoi-up],[data-gccoi-file],[data-gccoi-pick],[data-gccoi-flt],[data-gccoi-save]') : null;
+  if (!t) return;
+  if (t.hasAttribute('data-gccoi-open')) { ev.preventDefault(); ev.stopPropagation(); open(t.getAttribute('data-gccoi-open')); return; }
+  if (t.hasAttribute('data-gccoi-file')) { ev.preventDefault(); openFile(t.getAttribute('data-gccoi-file'), t.getAttribute('data-gccoi-name')); return; }
+  if (t.hasAttribute('data-gccoi-up')) { ev.preventDefault(); uploadFor(t.getAttribute('data-gccoi-up')); return; }
+  if (t.hasAttribute('data-gccoi-mark')) {
+    ev.preventDefault(); var id = t.getAttribute('data-gccoi-id'), what = t.getAttribute('data-gccoi-mark'); t.disabled = true;
+    api({ op: 'mark', id: id, what: what }).then(function(j){ ST.requests = ST.requests.map(function(x){ return x.id === j.request.id ? j.request : x; }); if (what === 'received') logOnRecord(j.request, '🛡 COI for ' + s(j.request.holder && j.request.holder.name) + ' marked received [' + j.request.id + ']', 'mk'); repaintSlots(); }, function(e){ t.disabled = false; toast('Not changed — ' + e.message, true); });
+    return;
+  }
+  if (t.hasAttribute('data-gccoi-flt')) { var box = t.closest('[data-gccoi-adm]'); if (box) { box.__flt = t.getAttribute('data-gccoi-flt'); admPaint(box); } return; }
+  if (t.hasAttribute('data-gccoi-save')) { var bx = t.closest('[data-gccoi-adm]'); if (bx) admSave(bx, t); return; }
+  if (t.hasAttribute('data-gccoi-pick')) { var row = t.closest('[data-gccoi-urow]'); if (row) admPick(row, t); return; }
+}, true);
+
+/* ── ⚙ Admin settings → 🛡 Insurance ── */
+function adminRender(box){
+  css(); if (!box) return;
+  if (!canAsk()) { box.innerHTML = '<div class="mu">Insurance settings are for admins, the office, estimators and project managers.</div>'; return; }
+  box.setAttribute('data-gccoi-adm', ''); box.className = (box.className ? box.className + ' ' : '') + 'gccoi-adm'; box.__flt = box.__flt || 'open';
+  box.innerHTML = '<div class="mu">Loading…</div>';
+  load(true).then(function(){ admPaint(box); });
+}
+function jobOpts(){ return projects().filter(function(p){ return p && p.deleted !== true && !/^(archived)$/i.test(s(p.status)); }).slice(0, 400).map(function(p){ return '<option value="' + esc(p.id) + '">' + esc(s(p.name) || s(p.address) || p.id) + '</option>'; }).join(''); }
+function admPaint(box){
+  if (!ST.ok) { box.innerHTML = '<div class="mu">The COI requests could not be loaded just now. Open this section again in a moment.</div>'; return; }
+  var c = ST.cfg || {}, f = box.__flt || 'open', all = ST.requests.slice().reverse();
+  var list = all.filter(function(x){ return f === 'archived' ? x.archived : !x.archived && (f === 'all' || (f === 'open' ? x.status !== 'received' : x.status === 'received')); });
+  var cnt = function(k){ return all.filter(function(x){ return k === 'archived' ? x.archived : !x.archived && (k === 'all' || (k === 'open' ? x.status !== 'received' : x.status === 'received')); }).length; };
+  var h = '<div class="gc-adm-row"><div class="tx"><div class="t">Our insurance agent e-mail</div><div class="d">Where 🛡 Request a COI sends. ' + (ST.canSet ? 'Admins change it.' : 'An admin changes it.') + '</div>'
+    + (ST.canSet ? '<div class="gccoi-g" style="margin-top:6px"><label>Agent e-mail<input type="email" data-gccoi-cfg="email" value="' + esc(c.agentEmail) + '" style="width:100%;box-sizing:border-box;padding:7px;border:1px solid #cbd5e1;border-radius:8px"></label>'
+      + '<label>Agent name (optional)<input type="text" data-gccoi-cfg="name" value="' + esc(c.agentName) + '" style="width:100%;box-sizing:border-box;padding:7px;border:1px solid #cbd5e1;border-radius:8px"></label></div><div style="margin-top:6px"><button type="button" class="gc-adm-btn" data-gccoi-save>Save</button> <span class="mu" data-gccoi-cfgmsg></span></div>'
+      : '<div style="margin-top:4px"><b>' + esc(c.agentEmail) + '</b>' + (c.agentName ? ' · ' + esc(c.agentName) : '') + '</div>')
+    + '</div></div>';
+  if (ST.unmatched.length) {
+    var reqOpts = ST.requests.filter(function(x){ return !x.archived && x.status !== 'received'; }).map(function(x){ return '<option value="r:' + esc(x.id) + '">' + esc(x.id + ' — ' + s(x.holder && x.holder.name) + (s(x.project && x.project.name) ? ' — ' + x.project.name : '')) + '</option>'; }).join('');
+    h += '<div class="gc-adm-row"><div class="tx"><div class="t">📬 COI from our agent — pick the job</div><div class="d">The CRM could not tell which request these answer — it never guesses.</div>'
+      + ST.unmatched.map(function(u){ return '<div data-gccoi-urow="' + esc(u.mid) + '" style="border-top:1px solid #e2e8f0;padding:6px 0"><b>' + esc(u.subject) + '</b> <span class="mu">' + esc(u.from) + ' · ' + esc(s(u.at).slice(0, 10)) + '</span><br>'
+        + arr(u.files).map(function(x){ return '<button type="button" class="gccoi-l" data-gccoi-file="' + esc(x.ref) + '" data-gccoi-name="' + esc(x.name) + '">📄 ' + esc(x.name) + '</button>'; }).join('')
+        + (ST.canPick ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px"><select data-gccoi-to style="max-width:100%;padding:6px;border:1px solid #cbd5e1;border-radius:8px"><option value="">Pick the request or the job…</option>' + (reqOpts ? '<optgroup label="Open COI requests">' + reqOpts + '</optgroup>' : '') + '<optgroup label="Jobs">' + jobOpts().replace(/value="/g, 'value="j:') + '</optgroup></select><button type="button" class="gc-adm-btn" data-gccoi-pick>Put it there</button></div>' : '') + '</div>'; }).join('')
+      + '</div></div>';
+  }
+  h += '<div class="gc-adm-row"><div class="tx" style="width:100%"><div class="t">🛡 COI requests</div><div class="d">Every request sent to our agent. When the agent replies with the PDF it goes into the job’s Files &amp; Docs and the request is received.</div>'
+    + '<div class="bar">' + [['open', 'Open'], ['received', 'Received'], ['all', 'All'], ['archived', 'Archived']].map(function(x){ return '<button type="button" class="gc-adm-btn ghost" data-gccoi-flt="' + x[0] + '" aria-pressed="' + (f === x[0]) + '">' + x[1] + ' (' + cnt(x[0]) + ')</button>'; }).join('') + '</div>'
+    + (list.length ? '<table><thead><tr><th style="width:18%">Sent</th><th>Holder · project</th><th style="width:16%">Needed by</th><th style="width:30%">Status</th></tr></thead><tbody>' + list.map(function(x){
+      return '<tr><td>' + esc(mdy(x.day || s(x.at).slice(0, 10))) + '<br><span class="mu">' + esc(x.byName || x.by) + '</span></td><td><b>' + esc((x.holder || {}).name) + '</b><br><span class="mu">' + esc([s((x.project || {}).name), s((x.rec || {}).kind)].filter(Boolean).join(' · ')) + ' · ' + esc(x.id) + '</span></td><td>' + esc(mdy(x.neededBy) || '—') + '</td><td>'
+        + (x.archived ? '<span class="gccoi-chip a">archived</span> <button type="button" class="gccoi-l" data-gccoi-mark="unarchive" data-gccoi-id="' + esc(x.id) + '">Back</button>'
+          : (x.status === 'received' ? '<span class="gccoi-chip r">✓ received ' + esc(mdy(s(x.receivedAt).slice(0, 10))) + '</span>' : '<span class="gccoi-chip o">⏳ open</span> <button type="button" class="gccoi-l" data-gccoi-mark="received" data-gccoi-id="' + esc(x.id) + '">✓ Mark received</button>')
+            + arr(x.files).map(function(fl){ return '<br><button type="button" class="gccoi-l" data-gccoi-file="' + esc(fl.ref) + '" data-gccoi-name="' + esc(fl.name) + '">📄 ' + esc(fl.name) + '</button>'; }).join('')
+            + (x.status === 'received' ? ' <button type="button" class="gccoi-l" data-gccoi-mark="open" data-gccoi-id="' + esc(x.id) + '">Reopen</button>' : '') + ' <button type="button" class="gccoi-l" data-gccoi-mark="archive" data-gccoi-id="' + esc(x.id) + '">Archive</button>')
+        + '</td></tr>'; }).join('') + '</tbody></table>' : '<div class="mu" style="padding:6px 0">None here.</div>')
+    + '</div></div>';
+  if (box.__h !== h) { box.innerHTML = h; box.__h = h; }
+}
+function admSave(box, btn){
+  var e = box.querySelector('[data-gccoi-cfg="email"]'), n = box.querySelector('[data-gccoi-cfg="name"]'), msg = box.querySelector('[data-gccoi-cfgmsg]');
+  btn.disabled = true; api({ op: 'cfg', agentEmail: s(e && e.value), agentName: s(n && n.value) }).then(function(j){ ST.cfg = { agentEmail: j.agentEmail, agentName: j.agentName }; btn.disabled = false; box.__h = ''; admPaint(box); toast('🛡 Saved — COI requests go to ' + j.agentEmail); }, function(er){ btn.disabled = false; if (msg) msg.textContent = 'Not saved — ' + er.message; });
+}
+function admPick(row, btn){
+  var sel = row.querySelector('[data-gccoi-to]'), v = s(sel && sel.value), mid = row.getAttribute('data-gccoi-urow'); if (!v) { toast('Pick the request or the job first.', true); return; }
+  var body = { op: 'pick', mid: mid }; if (/^r:/.test(v)) body.id = v.slice(2); else { body.pid = v.slice(2); var p = proj(body.pid); body.jobName = s(p && p.name); var cu = custOfJob(p); body.holder = s(cu && (cu.company || cu.name)) || s(p && p.client); }
+  btn.disabled = true; api(body).then(function(j){ ST.unmatched = ST.unmatched.filter(function(u){ return u.mid !== mid; }); ST.requests = ST.requests.filter(function(x){ return x.id !== j.request.id; }).concat([j.request]); fileReceived(); repaintSlots(); toast('🛡 Put on ' + s(j.request.rec && j.request.rec.name || j.request.id) + '.'); }, function(e){ btn.disabled = false; toast('Not placed — ' + e.message, true); });
+}
+
+/* ── 2. GrayCo's W-9 from Company Documents' stored upload: a dated COPY ── */
+function loadScript(urls){ var i = 0; return new Promise(function(res, rej){ (function next(){ if (i >= urls.length) return rej(new Error('could not load')); var x = D.createElement('script'); x.src = urls[i++]; x.onload = res; x.onerror = next; D.head.appendChild(x); })(); }); }
+function pdfLib(){ if (W.PDFLib) return Promise.resolve(W.PDFLib); return loadScript(['/vendor/pdf-lib-1.17.1.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js']).then(function(){ if (!W.PDFLib) throw new Error('pdf-lib did not load'); return W.PDFLib; }); }
+function pdfJs(){ if (W.pdfjsLib) return Promise.resolve(W.pdfjsLib); return loadScript(['https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js']).then(function(){ var P = W.pdfjsLib; if (!P) throw new Error('pdf.js did not load'); try { P.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'; } catch (e) {} return P; }); }
+/* where the date goes on page 1: the 2024 IRS form → its Date line; another layout → right of the word "Date" near the signature */
+function dateSpot(bytes){
+  return pdfJs().then(function(P){ return P.getDocument({ data: bytes.slice(0) }).promise; }).then(function(doc){ return Promise.resolve(doc.getMetadata ? doc.getMetadata().catch(function(){ return null; }) : null).then(function(md){ return doc.getPage(1).then(function(pg){ return pg.getTextContent().then(function(tc){
+    var items = arr(tc.items), all = items.map(function(t){ return s(t.str); }).join(' ') + ' ' + s(md && md.info && md.info.Title), vp = pg.getViewport({ scale: 1 }), H = vp.height, Wd = vp.width;   /* a flattened form has no words: its title says the revision */
+    if (/Rev\.\s*March\s*2024/i.test(all) && Math.abs(Wd - 612) < 2 && Math.abs(H - 792) < 2) return { x: 410, y: 196, how: '2024' };
+    var sig = items.filter(function(t){ return /signature/i.test(s(t.str)); })[0], cands = items.filter(function(t){ return /^\s*date\b/i.test(s(t.str)) && t.transform; });
+    if (sig && sig.transform) { var sy = sig.transform[5]; cands.sort(function(a, b){ return Math.abs(a.transform[5] - sy) - Math.abs(b.transform[5] - sy); }); }
+    var d = cands[0]; if (!d) return null;
+    var w = d.width || (s(d.str).length * 5); return { x: d.transform[4] + w + 8, y: d.transform[5], how: 'label' };
+  }); }); }); });
+}
+function stampW9(bytes){
+  return dateSpot(bytes).then(function(spot){
+    if (!spot) return { bytes: bytes, dated: false };
+    return pdfLib().then(function(L){ return L.PDFDocument.load(bytes).then(function(doc){ return doc.embedFont(L.StandardFonts.Helvetica).then(function(font){ var pg = doc.getPages()[0]; pg.drawText(mdy(chiDay()), { x: spot.x, y: spot.y, size: 11, font: font, color: L.rgb(0, 0, 0) }); return doc.save(); }); }); })
+      .then(function(out){ return { bytes: out, dated: true, how: spot.how }; });
+  });
+}
+function wrapCompanyDoc(){
+  var o = W._gcOpenCompanyDoc; if (typeof o !== 'function' || o.__gccoi) return;
+  var f = function(key){
+    var self = this, args = arguments;
+    try {
+      var d = (W._gcCompanyDocs ? W._gcCompanyDocs() : {})[key], data = d && d.stored && s(d.stored.data);
+      if (key !== 'w9' || !/^data:application\/pdf;base64,/.test(data)) return o.apply(self, args);
+      var bin = atob(data.split(',')[1] || ''), b = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+      stampW9(b).then(function(r){
+        if (!r.dated) toast('Couldn’t find the date line — date it by hand.', true);
+        var url = URL.createObjectURL(new Blob([r.bytes], { type: 'application/pdf' }));
+        var a = D.createElement('a'); a.href = url; a.download = 'GrayCo-W-9-' + chiDay() + '.pdf'; a.rel = 'noopener'; D.body.appendChild(a); a.click(); a.remove();
+        later(function(){ try { URL.revokeObjectURL(url); } catch (e) {} }, 60000);
+        if (r.dated) toast('GrayCo’s W-9 — a copy dated ' + mdy(chiDay()) + ' (the stored one is unchanged).');
+      }, function(e){ warn(e); toast('Couldn’t find the date line — date it by hand.', true); o.apply(self, args); });
+      return undefined;
+    } catch (e) { warn(e); return o.apply(self, args); }
+  };
+  f.__gccoi = true; W._gcOpenCompanyDoc = f;
+}
+wrapCompanyDoc();
+
+W._gcCoiReq = { leadButton: leadButton, gcBtn: gcBtn, custButton: custButton, bidBtn: bidBtn, jobTop: jobTop, open: open, load: load, adminRender: adminRender, stampW9: stampW9, dateSpot: dateSpot,
+  draftText: draftText, missing: missing, leadCtx: leadCtx, custCtx: custCtx, jobCtx: jobCtx, bidCtx: bidCtx, textAsks: textAsks, fileReceived: fileReceived, _st: ST,
+  state: function(){ return { ok: ST.ok, at: ST.at, requests: ST.requests.length, open: ST.requests.filter(function(x){ return x.status !== 'received' && !x.archived; }).length, unmatched: ST.unmatched.length, agent: ST.cfg.agentEmail, draft: DRAFT }; } };
+try { console.log('[GC] 🛡 COIREQ: Request a COI from our insurance agent — _gcCoiReq.state()'); } catch (e) {}
 })();
 </script>
 <script id="gc-patch-ownerdec">

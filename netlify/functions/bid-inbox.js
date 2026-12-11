@@ -1199,7 +1199,9 @@ async function processEvent(evt, opts){
   try { await mailRecv(evt, r, opts); } catch (e) {}   /* patch MAILFIX: 📬 Mail received */
   try { await require('./_lib/mailcenter.js').log(evt, r, { kvCas }); } catch (e) {}
   try { await require('./_lib/sentlog.js').onInboundEvent(evt); } catch (e) {}   /* patch SENTLOG: a reply answers a waiting request */
-  try { const m9 = opts._w9mail; opts._w9mail = null; if (m9 && r && r.status < 500) await require('./_lib/w9auto.js').onInbound(m9, r); } catch (e) {}   /* patch W9AUTO: a company asking for GrayCo's W-9 → a reply on ✅ Approvals (never sent by itself) */
+  const mc = opts._w9mail;   /* patch COIREQ: the same e-mail, for our insurance agent's COI reply */
+  try { const m9 = opts._w9mail; opts._w9mail = null; if (m9 && r && r.status < 500) await require('./_lib/w9auto.js').onInbound(m9, r); } catch (e) {}
+  try { if (mc && r && r.status < 500) { const cq = await require('./_lib/coireq.js').onInbound(mc); if (cq && cq.hit) console.log('[coireq] ' + JSON.stringify({ matched: !!cq.matched, by: cq.by || '', already: !!cq.already })); } } catch (e) { try { console.log('[coireq] not kept: ' + String(e && e.message).slice(0, 120)); } catch (x) {} }   /* patch COIREQ: the agent's COI → the request (never a guess) */   /* patch W9AUTO: a company asking for GrayCo's W-9 → a reply on ✅ Approvals (never sent by itself) */
   return r;
 }
 async function processEventCore(evt, opts){
