@@ -54,6 +54,18 @@ ok(!C.msTax('MS', { mode: 'over75k', amount: 75000 }).applies && !C.msTax('MS', 
 ok(!C.msTax('TN', { mode: 'over75k', amount: 200000 }).applies, 'a TN job never gets it, in either mode');
 const sF = C.settingsFor({ msContractorTax: 3.5, jobState: 'TN' }, { address: MS_ADDR }), sU = C.settingsFor({ jobState: 'TN' }, { address: '15 Demo Way' }), sW = C.settingsFor({ jobState: '' }, { address: MS_ADDR }, { mode: 'over75k', amount: 10000 });
 ok(sF.jobState === 'MS' && sF.msTaxWaived === false && sU.jobState === '' && sU.jobStateUnknown === true && sW.jobState === 'MS' && sW.msTaxWaived === true, 'settingsFor: a stale TN becomes MS from the address; unknown → "" (flagged); over75k under the line → waived');
+/* follow-up: the third mode, "non-residential contracts over $10,000" (residential = _lib/bidkinds.js isResidential) */
+const BK = require(path.join(BUILD, 'netlify/functions/_lib/bidkinds.js'));
+ok(['residential', 'Insurance', 'commercial', '', 'Residential '].every(t => C.isResidential({ projectType: t }) === BK.isResidential({ projectType: t })), 'isResidential = _lib/bidkinds.js isResidential (residential / insurance)');
+const MSC = { address: MS_ADDR, type: 'Commercial' }, MSR = { address: MS_ADDR, projectType: 'residential' }, MSI = { address: MS_ADDR, type: 'Insurance' };
+ok(C.msTax(MSC, { mode: 'nonres10k', amount: 50000 }).applies && !C.msTax(MSR, { mode: 'nonres10k', amount: 50000 }).applies && !C.msTax(MSI, { mode: 'nonres10k', amount: 500000 }).applies
+  && !C.msTax(MSC, { mode: 'nonres10k', amount: 10000 }).applies && C.msTax(MSC, { mode: 'nonres10k', amount: 10000.01 }).applies && C.msTax(MSC, { mode: 'nonres10k' }).applies && !C.msTax({ address: TN_ADDR, type: 'Commercial' }, { mode: 'nonres10k', amount: 90000 }).applies,
+  'mode "non-residential over $10,000": commercial $50k yes; residential / insurance none; $10,000 none, $10,000.01 yes; TN never');
+ok(C.msTax(MSR, { mode: 'all', amount: 50000 }).applies && C.normTable({ msTaxMode: 'nonres10k', companies: {} }).msTaxMode === 'nonres10k' && C.normTable({ msTaxMode: 'bogus', companies: {} }).msTaxMode === 'all', 'default "every MS job" still taxes a residential MS job; the mode saves; an unknown mode reads as the default');
+ok(C.settingsFor({ jobState: 'TN' }, MSR, { mode: 'nonres10k', amount: 50000 }).msTaxWaived === true && C.settingsFor({}, MSC, { mode: 'nonres10k', amount: 50000 }).msTaxWaived === false && ST.forJob(MSR, { table: { msTaxMode: 'nonres10k', companies: {} }, amount: 50000 }).applies === false, 'settingsFor / server forJob honour the third mode');
+const nA = C.contractNote(MSC, { mode: 'all' }), n7 = C.contractNote(MSC, { mode: 'over75k', amount: 50000 }), nN = C.contractNote(MSC, { mode: 'nonres10k', amount: 50000 }), nR = C.contractNote(MSR, { mode: 'nonres10k', amount: 50000 });
+ok(/on every Mississippi job/.test(nA.included) && /applies to this contract over \$75,000/.test(n7.included) && /\$75,000 or less/.test(n7.notApplied) && !n7.applies
+  && /non-residential construction where the total contract price exceeds \$10,000/.test(nN.included) && nN.applies && !nR.applies && /residential or sub-\$10,000/.test(nR.notApplied), 'contract wording per mode (every MS job / over $75,000 / non-residential over $10,000)');
 ok(C.includedIn(103500, 3.5) === 3500, 'included tax in $103,500 at 3.5% = $3,500');
 /* the server lib */
 const sv = ST.forJob({ address: '500 Demo Dr 38654' }), sv2 = ST.forJob({ address: TN_ADDR }), sv3 = ST.forJob({ address: MS_ADDR }, { amount: 50000, table: { msTaxMode: 'over75k', companies: {} } });
@@ -69,7 +81,7 @@ H.resetCloud();
 H.cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: mail('u-wesley'), role: 'Admin', payType: 'owner', active: true }, { id: 'u2', name: 'Nick Gray', email: mail('u-nick'), role: 'Admin', payType: 'owner', active: true }]);
 const P = (id, name, address, extra) => Object.assign({ id, po: 'PO-' + id, autoPO: 'PO-' + id, name, client: 'Demo Client ' + id, address, type: 'Commercial', pm: 'Wesley Johnson', status: 'Active', contract: 100000, createdAt: ago(10), updatedAt: ago(1) }, extra || {});
 H.cset('projects', [P('PMS', 'Demo Southaven Office', MS_ADDR), P('PTN', 'Demo Bartlett Office', TN_ADDR), P('PAR', 'Demo West Memphis Shop', AR_ADDR),
-  P('PZIP', 'Demo Zip Job', '500 Demo Dr 38654'), P('PAL', 'Demo Huntsville Job', '7 Demo Ct, Huntsville, AL 35801'), P('PUNK', 'Demo No-State Job', '15 Demo Way')]);
+  P('PZIP', 'Demo Zip Job', '500 Demo Dr 38654'), P('PMSR', 'Demo Hernando Home', '33 Demo Cv, Hernando, MS 38632', { type: 'Residential', contract: 50000 }), P('PAL', 'Demo Huntsville Job', '7 Demo Ct, Huntsville, AL 35801'), P('PUNK', 'Demo No-State Job', '15 Demo Way')]);
 H.cset('leads', []); H.cset('estimates', []); H.cset('changeOrders', []);
 
 /* the browser at device scale 2 for the pictures */
@@ -159,7 +171,18 @@ const big = await A.ev(() => { lines[0].cost = 90000; renderLines(); renderSumma
 ok(sv1 && sv1.ok !== undefined && small.waived && small.ratio.every(r => Math.abs(r - 1) < 1e-9) && /under \$75,000/.test(small.disp) && !big.waived && Math.abs(big.ratio - 1.035) < 1e-9, 'setting "only over $75,000": a ~$42k MS estimate → no tax; raised over $75k → 3.5% back on', { small, big });
 const pSmall = await A.ev(() => { lines[0].cost = 5000; renderLines(); renderSummary(); var est = { id: 'T-s', name: 'Demo', pid: 'PMS', address: document.getElementById('ej-address').value, settings: Object.assign({}, settings), msInLines: settings.jobState === 'MS' && !settings.msTaxWaived, lines: lines.map(l => Object.assign({}, l, { charge: lineCharge(l) })), totalCharge: lines.reduce((s, l) => s + lineCharge(l), 0) }; return window._gcBuildGrayCoProposal(est); });
 ok(!/Mississippi contractor/i.test(pSmall), 'over75k mode, ~$42k: the proposal carries no MS tax line either');
+/* the third mode */
+const svN = await saveMode('nonres10k');
+const resi = await openFor('PMSR'); const cRes = await doc('contract', 'PMSR');
+const com = await openFor('PMS'); const cCom = await doc('contract', 'PMS');
+ok(svN && resi.st === 'MS' && resi.waived && resi.ratio.every(r => Math.abs(r - 1) < 1e-9) && /residential Mississippi job/.test(resi.disp), 'mode "non-residential over $10,000": residential MS job → no tax in the lines, the box says why', resi.disp);
+ok(!/Mississippi Contractor's Tax \(3\.5%\), included/.test(cRes) && /This is a residential or sub-\$10,000 Mississippi project/.test(cRes), 'residential MS contract in that mode: no tax line, the residential wording');
+ok(!com.waived && com.ratio.every(r => Math.abs(r - 1.035) < 1e-9) && /Mississippi Contractor's Tax \(3\.5%\), included in the contract price/.test(cCom) && /non-residential construction where the total contract price exceeds \$10,000/.test(cCom), 'commercial MS job in that mode: 3.5% on, contract cites the $10,000 non-residential rule');
+const r7 = await saveMode('over75k'); const c7 = await doc('contract', 'PMS');
+ok(r7 && /applies to this contract over \$75,000/.test(c7), 'mode over $75,000: the $100k contract’s wording follows ("applies to this contract over $75,000")');
 await saveMode('all');
+const cAll = await doc('contract', 'PMSR');
+ok(/on every Mississippi job/.test(cAll) && /Mississippi Contractor's Tax \(3\.5%\), included in the contract price/.test(cAll), 'default "every MS job": the residential MS contract carries the tax with the every-job wording');
 const allAgain = await openFor('PMS');
 ok(!allAgain.waived && allAgain.ratio.every(r => Math.abs(r - 1.035) < 1e-9), 'back to "every MS job" (default): an MS estimate carries 3.5% again');
 ok(H.cget('gc_state_licenses') && H.cget('gc_state_licenses').msTaxMode === 'all' && H.cget('gc_state_licenses').companies.construction.length === 3, 'the setting is saved in gc_kv gc_state_licenses (the offline harness’s cloud)');
@@ -172,6 +195,8 @@ const panel = await A.ev(() => { var h = document.querySelector('[data-gcsl-sett
 ok(panel && panel.inputs === 3 && /27769/.test(await A.ev(() => [...document.querySelectorAll('[data-gcsl-settings] input[data-gcsl-f="number"]')].map(i => i.value).join(','))) && /GrayCo Mitigation[\s\S]*No licenses entered yet[\s\S]*GrayCo Environmental[\s\S]*No licenses entered yet/.test(panel.t) && /only to contracts over \$75,000/.test(panel.t) && panel.save, '⚙ Licenses by state: GrayCo’s three, Mitigation / Environmental empty, the MS tax setting, Save (admin)', panel && panel.t.slice(0, 300));
 if (SHOTS) { try { await A.page().screenshot({ path: path.join(SHOTS, '6_license_settings.png'), fullPage: false }); } catch (e) {} }
 ok(!A.dialogs.length, 'no alert / confirm / prompt', A.dialogs);
+const blockSrc = fs.readFileSync(path.join(BUILD, 'tools/statelic_block.js'), 'utf8') + fs.readFileSync(path.join(BUILD, 'statelic-core.js'), 'utf8');
+ok(!/\b(alert|confirm|prompt)\s*\(/.test(blockSrc.replace(/\/\*[\s\S]*?\*\//g, '')) && await A.ev(() => { var b = document.getElementById('gc-statelic-warn'); return !!b && b.tagName === 'DIV' && b.getAttribute('role') === 'status'; }), 'the staff notice is an in-page banner (div#gc-statelic-warn, role=status); no alert / confirm / prompt in the code');
 const errs = A.errs.filter(e => !/ResizeObserver|Script error|net::|Failed to fetch|Load failed/.test(e));
 ok(!errs.length, 'no page errors', errs.slice(0, 5));
 await A.close();

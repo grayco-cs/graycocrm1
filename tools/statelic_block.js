@@ -14,7 +14,9 @@
      file for the job's state / unknown state → the usual line and a staff-only notice (never printed).
    • MS CONTRACTOR TAX — window._gcMsTax.forJob(job) → { state, msPct, applies, mode, reason } for every estimator (Estimate
      Builder, PlanBuilder, plans-to-bid drafts, 3D estimates, change orders, pay apps). Setting: every MS job (default) or only
-     contracts over $75,000 — in that mode an estimate at or under $75,000 carries settings.msTaxWaived = true.
+     contracts over $75,000, or only non-residential contracts over $10,000 (the rule the contract paper cites; residential / insurance =
+     _lib/bidkinds.js isResidential) — an estimate the setting leaves out carries settings.msTaxWaived = true, and the contract paper's
+     wording follows the mode (_gcMsTax.contractNote). The staff notice is an in-page banner (#gc-statelic-warn), never a dialog.
    No dialogs (no alert / confirm / prompt). */
 (function(W){
 'use strict';
@@ -119,10 +121,11 @@ function wrapDocLib(){
 wrapDocLib(); var dlT = 0, dlI = setInterval(function(){ wrapDocLib(); if (++dlT > 120) clearInterval(dlI); }, 500);
 
 /* ── the Mississippi contractor tax ── */
-function mode(){ return T.msTaxMode === 'over75k' ? 'over75k' : 'all'; }
+function mode(){ return C.MODES.indexOf(T.msTaxMode) >= 0 ? T.msTaxMode : 'all'; }
 var MsTax = W._gcMsTax = {
-  forJob: function(job, o){ o = o || {}; var r = C.msTax(job, { table: T, mode: o.mode, pct: o.pct, amount: o.amount }); return r; },
-  forEst: function(est, o){ o = o || {}; est = est || {}; return C.msTax(jobOfEst(est), { table: T, pct: est.settings && est.settings.msContractorTax, amount: o.amount }); },
+  forJob: function(job, o){ o = o || {}; var r = C.msTax(job, { table: T, mode: o.mode, pct: o.pct, amount: o.amount, residential: o.residential }); return r; },
+  contractNote: function(job, amount){ return C.contractNote(job, { table: T, amount: amount || null }); },
+  forEst: function(est, o){ o = o || {}; est = est || {}; var j = jobOfEst(est); return C.msTax(j, { table: T, pct: est.settings && est.settings.msContractorTax, amount: o.amount, residential: C.isResidential(j) || C.isResidential({ type: est.jobType }) }); },
   stateOf: function(job){ return C.stateOfJob(job).state; },
   settingsFor: function(st, job, o){ o = o || {}; return C.settingsFor(st, job, { table: T, amount: o.amount, override: o.override }); },
   includedIn: C.includedIn, mode: mode, THRESHOLD: C.THRESHOLD
@@ -145,13 +148,16 @@ function bOverride(sl){ sl = sl || bSlot(); if (!sl) return ''; if (sl.stateOver
 /* what the builder decided last: { state, det, ov, job, mismatch } */
 var BLAST = null;
 function bJob(){ var b = BLAST || {}; var j = b.job ? Object.assign({}, b.job) : { address: val('ej-address') }; if (b.state) j.siteState = b.state; else { delete j.siteState; delete j.state; delete j.jobState; } return j; }
+/* residential (the _lib/bidkinds.js rule): the tab's job, else the builder's Job type */
+function bResidential(){ var j = BLAST && BLAST.job; if (j && (j.projectType || j.type || j.jobType) && C.isResidential(j)) return true; if (j && (j.projectType || j.type || j.jobType)) return false; return C.isResidential({ type: val('ej-type') }); }
 function preTax(){
   try { var was = settings.msTaxWaived; settings.msTaxWaived = true; var t = 0; arr(lines).forEach(function(l){ t += lineCharge(l); }); settings.msTaxWaived = was; return t; } catch (e) { return 0; }
 }
 function updWaiver(){
   if (!bOk()) return;
-  if (settings.jobState !== 'MS' || mode() === 'all') { settings.msTaxWaived = false; return; }
-  var was = !!settings.msTaxWaived, pt = preTax(); settings.msTaxWaived = pt > 0 && pt <= C.THRESHOLD;
+  if (settings.jobState !== 'MS' || mode() === 'all') { settings.msTaxWaived = false; if (BLAST) BLAST.why = ''; return; }
+  var was = !!settings.msTaxWaived, pt = preTax(), r = C.msTax('MS', { mode: mode(), amount: pt > 0 ? pt : null, residential: bResidential() });
+  settings.msTaxWaived = !r.applies; if (BLAST) BLAST.why = r.applies ? '' : r.reason;
   if (was !== settings.msTaxWaived && BLAST && BLAST.state === 'MS') { try { paint(BLAST); if (settings.msTaxWaived) removeMsBanner(); else addMsBanner(); } catch (e) {} }
 }
 var CHIP = 'display:inline-block;margin:2px 3px 0 0;padding:1px 8px;border-radius:999px;border:1px solid var(--bdr2,#bbb);background:var(--bg,#fff);color:var(--text,#222);font-size:11px;font-weight:700;cursor:pointer';
@@ -168,7 +174,7 @@ function paint(b){
   if (!fin) { h = '<span style="color:var(--red,#b91c1c);font-weight:700">⚠ Job state unknown — pick the state the work is in:</span> ' + chips(''); bg = 'rgba(185,28,28,0.06)'; bd = 'var(--red,#b91c1c)'; }
   else {
     if (fin === 'MS' && !ws) { h = '<span style="color:var(--amber);font-weight:700">⚠ Mississippi — ' + esc(settings.msContractorTax || 3.5) + '% contractor tax added to all lines</span>'; bg = 'rgba(186,117,23,0.08)'; bd = 'var(--amber)'; }
-    else if (fin === 'MS') h = '<span style="color:var(--green)">MS — under $75,000: no contractor tax (⚙ setting “only contracts over $75,000”)</span>';
+    else if (fin === 'MS') h = '<span data-gcsl-waived="1" style="color:var(--green)">MS — no contractor tax: ' + esc(b.why || 'the \u2699 MS tax setting leaves it out') + '</span>';
     else h = '<span style="color:var(--green)">' + esc(fin) + ' — no MS contractor tax</span>';
     h += L && L.hasLicense ? ' <span data-gcsl-lic="1" style="color:var(--text2);font-size:11px">· ' + esc(L.primary) + '</span>' : ' <span data-gcsl-nolic="1" style="color:var(--red,#b91c1c);font-weight:700;font-size:11px">· ⚠ ' + esc(L ? L.warning : '') + '</span>';
     if (srcTxt) h += ' <span style="color:var(--text3,#888);font-size:10px">(' + srcTxt + ')</span>';
@@ -188,8 +194,8 @@ function detect(addr){
   if (!mm && fromJob.state && fromField.state && fromField.state !== fromJob.state) mm = '⚠ The address typed here is in ' + fromField.state + '; the job address is in ' + fromJob.state;
   var hid = D.getElementById('ej-state'); if (hid) hid.value = fin || '';
   settings.jobState = fin || ''; settings.jobStateSrc = ov ? 'override' : (det.source || 'unknown');
+  BLAST = { state: fin, det: det, ov: ov, job: job || { address: s(addr) }, mismatch: mm, why: '' };
   updWaiver();
-  BLAST = { state: fin, det: det, ov: ov, job: job || { address: s(addr) }, mismatch: mm };
   paint(BLAST);
   try { if (fin === 'MS' && !settings.msTaxWaived) addMsBanner(); else removeMsBanner(); } catch (e) {}
   try { saveSlotState(); } catch (e) {}
@@ -236,16 +242,17 @@ function render(box){
     h += '</div>';
   });
   h += '<div style="border:1px solid #fcd34d;border-radius:10px;padding:10px;margin-bottom:10px;background:#fffbeb"><div style="font-weight:800;font-size:13px;margin-bottom:4px">Mississippi contractor’s tax (3.5%)</div>'
-    + '<label style="display:block;font-size:13px;margin:3px 0"><input type="radio" name="gcsl-mode" value="all" data-gcsl-mode="1"' + (d.msTaxMode !== 'over75k' ? ' checked' : '') + dis + '> Apply on <b>every Mississippi job</b> (default)</label>'
+    + '<label style="display:block;font-size:13px;margin:3px 0"><input type="radio" name="gcsl-mode" value="all" data-gcsl-mode="1"' + (C.MODES.indexOf(d.msTaxMode) < 1 ? ' checked' : '') + dis + '> Apply on <b>every Mississippi job</b> (default)</label>'
     + '<label style="display:block;font-size:13px;margin:3px 0"><input type="radio" name="gcsl-mode" value="over75k" data-gcsl-mode="1"' + (d.msTaxMode === 'over75k' ? ' checked' : '') + dis + '> Apply <b>only to contracts over $75,000</b></label>'
-    + '<div style="font-size:11px;color:#78350f;margin-top:4px">For the owner to decide: Mississippi’s contractor’s tax and Material Purchase Certificate rules are tied to contracts over $75,000 (the contract paper also cites the $10,000 non-residential rule). The tax is built into each line’s cost (not man-hours) and the proposal / contract show “Mississippi Contractor’s Tax (3.5%), included in the contract price”. A TN or AR job never gets it.</div></div>';
+    + '<label style="display:block;font-size:13px;margin:3px 0"><input type="radio" name="gcsl-mode" value="nonres10k" data-gcsl-mode="1"' + (d.msTaxMode === 'nonres10k' ? ' checked' : '') + dis + '> Apply <b>only to non-residential contracts over $10,000</b> (residential / insurance-residential MS jobs: none)</label>'
+    + '<div style="font-size:11px;color:#78350f;margin-top:4px">For the owner to decide: Mississippi’s contractor’s tax and Material Purchase Certificate rules are tied to contracts over $75,000; the contract paper has cited the $10,000 non-residential rule. The contract paper\u2019s tax wording follows the mode chosen here. The tax is built into each line’s cost (not man-hours) and the proposal / contract show “Mississippi Contractor’s Tax (3.5%), included in the contract price”. A TN or AR job never gets it.</div></div>';
   h += '<div style="display:flex;gap:8px;align-items:center">' + (ed ? '<button type="button" data-gcsl-save="1" style="padding:8px 16px;background:#15803d;color:#fff;border:0;border-radius:8px;font-weight:800;cursor:pointer">Save</button><button type="button" data-gcsl-reset="1" style="padding:8px 12px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer">Undo changes</button>' : '<span style="font-size:12px;color:#6b7280">Only an admin can change these.</span>')
     + '<span data-gcsl-msg="1" style="font-size:12px;color:#374151">' + esc(UI.msg) + '</span>' + (T.updatedAt ? '<span style="margin-left:auto;font-size:11px;color:#9ca3af">Saved ' + esc(T.updatedAt.slice(0, 10)) + (T.by ? ' by ' + esc(T.by) : '') + '</span>' : '') + '</div></div>';
   UI.box.innerHTML = h;
 }
 function repaint(){ try { if (UI.box && UI.box.isConnected && !UI.draft) render(); } catch (e) {} }
 D.addEventListener('input', function(ev){ var x = ev.target; if (!x || !x.getAttribute || !x.hasAttribute('data-gcsl-f')) return; var d = draft(), r = arr(d.companies[x.getAttribute('data-gcsl-co')])[+x.getAttribute('data-gcsl-i')]; if (!r) return; var f = x.getAttribute('data-gcsl-f'); r[f] = f === 'state' ? s(x.value).toUpperCase() : s(x.value); }, true);
-D.addEventListener('change', function(ev){ var x = ev.target; if (x && x.hasAttribute && x.hasAttribute('data-gcsl-mode') && x.checked) draft().msTaxMode = x.value === 'over75k' ? 'over75k' : 'all'; if (x && x.hasAttribute && x.hasAttribute('data-gcsl-f')) { var d = draft(), r = arr(d.companies[x.getAttribute('data-gcsl-co')])[+x.getAttribute('data-gcsl-i')]; if (r) r[x.getAttribute('data-gcsl-f')] = s(x.value); } }, true);
+D.addEventListener('change', function(ev){ var x = ev.target; if (x && x.hasAttribute && x.hasAttribute('data-gcsl-mode') && x.checked) draft().msTaxMode = C.MODES.indexOf(x.value) >= 0 ? x.value : 'all'; if (x && x.hasAttribute && x.hasAttribute('data-gcsl-f')) { var d = draft(), r = arr(d.companies[x.getAttribute('data-gcsl-co')])[+x.getAttribute('data-gcsl-i')]; if (r) r[x.getAttribute('data-gcsl-f')] = s(x.value); } }, true);
 D.addEventListener('click', function(ev){
   var x = ev.target && ev.target.closest ? ev.target.closest('[data-gcsl-add],[data-gcsl-del],[data-gcsl-save],[data-gcsl-reset]') : null; if (!x || !canEdit()) return;
   ev.preventDefault(); var d = draft();
@@ -264,7 +271,7 @@ D.addEventListener('click', function(ev){
 function addSection(){
   if (typeof W._gcAdmAddSection !== 'function') return false;
   W._gcAdmAddSection({ id: 'statelic', after: 'address', ic: '🪪', t: 'Licenses by state & MS tax', d: 'The license each job paper prints first (by the job’s state, per company) · Mississippi contractor tax setting',
-    render: function(box){ UI.draft = null; UI.msg = ''; render(box); pull(); }, count: function(){ return arr(T.companies.construction).length + ' GrayCo licenses' + (T.msTaxMode === 'over75k' ? ' · MS tax over $75k' : ''); } });
+    render: function(box){ UI.draft = null; UI.msg = ''; render(box); pull(); }, count: function(){ return arr(T.companies.construction).length + ' GrayCo licenses' + (T.msTaxMode === 'over75k' ? ' · MS tax over $75k' : T.msTaxMode === 'nonres10k' ? ' · MS tax non-residential over $10k' : ''); } });
   return true;
 }
 if (!addSection()) { var at = 0, ai = setInterval(function(){ if (addSection() || ++at > 120) clearInterval(ai); }, 500); }

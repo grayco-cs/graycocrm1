@@ -15,7 +15,9 @@
       (bold in HTML), then every other license on file. No license for the job's state, or an unknown state → the usual line with
       every license, and a STAFF-ONLY warning (never printed). rewrite(html, job) swaps the CRM's printed license runs for it.
    4. MS CONTRACTOR TAX (msTax): a Mississippi job carries 3.5% (settings.msContractorTax) in every line but man-hours. The setting
-      msTaxMode: 'all' (default: every MS job) or 'over75k' (only contracts over $75,000 — the owner decides). A TN / AR job: none. */
+      msTaxMode: 'all' (default: every MS job), 'over75k' (only contracts over $75,000) or 'nonres10k' (non-residential contracts over
+      $10,000 — the rule the contract paper cites; residential / insurance jobs by _lib/bidkinds.js isResidential get none). The owner
+      decides. A TN / AR job: none. contractNote() is the contract paper's wording for the chosen mode. */
 (function(root, factory){
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.GCStateLic = factory();
@@ -42,7 +44,7 @@ var CITIES = [['west memphis', 'AR'], ['olive branch', 'MS'], ['horn lake', 'MS'
 
 var KV_KEY = 'gc_state_licenses';
 var COMPANIES = ['construction', 'mitigation', 'environmental'];
-var MS_DEFAULT_PCT = 3.5, THRESHOLD = 75000;
+var MS_DEFAULT_PCT = 3.5, THRESHOLD = 75000, NONRES_MIN = 10000, MODES = ['all', 'over75k', 'nonres10k'];
 var DEFAULT_TABLE = { v: 1, msTaxMode: 'all', companies: {
   construction: [
     { state: 'TN', number: '85034', cls: 'BCB', board: 'TN Board for Licensing Contractors', expires: '' },
@@ -112,7 +114,7 @@ function normTable(v){
   if (v && typeof v === 'object') {
     var c = v.companies && typeof v.companies === 'object' ? v.companies : {};
     Object.keys(c).forEach(function(k){ if (!/^[a-z][a-z0-9_-]{0,30}$/.test(k) || !Array.isArray(c[k])) return; out.companies[k] = c[k].map(cleanRow).filter(function(r){ return r.state && r.number; }); });
-    if (v.msTaxMode === 'over75k' || v.msTaxMode === 'all') out.msTaxMode = v.msTaxMode;
+    if (MODES.indexOf(v.msTaxMode) >= 0) out.msTaxMode = v.msTaxMode;
     if (v.updatedAt) out.updatedAt = s(v.updatedAt); if (v.by) out.by = s(v.by);
   }
   return out;
@@ -161,20 +163,41 @@ function rewrite(str, job, opts){
 }
 
 /* ── 4. the Mississippi contractor tax ─────────────────────────────────────────────────────────── */
-/* opts: { mode ('all' | 'over75k'), table (its msTaxMode), pct (settings.msContractorTax), amount (contract / estimate before the tax) } */
+/* residential the way netlify/functions/_lib/bidkinds.js isResidential decides it (owner 12/11: insurance jobs are residential):
+   the job's projectType (else its type / jobType) is exactly "residential" or "insurance" */
+function isResidential(j){ if (!j || typeof j !== 'object') return false; var t = s(j.projectType || j.type || j.jobType || j.jobTypeLabel).toLowerCase(); return t === 'residential' || t === 'insurance'; }
+function modeOf(opts){ var m = opts.mode || (opts.table && opts.table.msTaxMode) || 'all'; return MODES.indexOf(m) >= 0 ? m : 'all'; }
+/* opts: { mode ('all' | 'over75k' | 'nonres10k'), table (its msTaxMode), pct (settings.msContractorTax), amount (contract / estimate
+   before the tax), residential (true / false; default: isResidential(job)) } */
 function msTax(job, opts){
   opts = opts || {};
   var det = typeof job === 'string' && code(job) ? { state: code(job), known: true, source: 'field' } : stateOfJob(job);
-  var mode = opts.mode || (opts.table && opts.table.msTaxMode) || 'all'; if (mode !== 'over75k') mode = 'all';
+  var mode = modeOf(opts), res = opts.residential != null ? !!opts.residential : isResidential(job);
   var pct = num(opts.pct) > 0 ? num(opts.pct) : MS_DEFAULT_PCT;
-  var out = { state: det.state, known: !!det.known, source: det.source || '', mode: mode, threshold: THRESHOLD, msPct: 0, pct: pct, applies: false, reason: '' };
+  var out = { state: det.state, known: !!det.known, source: det.source || '', mode: mode, threshold: mode === 'nonres10k' ? NONRES_MIN : THRESHOLD, residential: res, msPct: 0, pct: pct, applies: false, reason: '' };
   if (det.state !== 'MS') { out.reason = det.state ? NAMES[det.state] + ' job — no Mississippi contractor tax' : 'job state unknown — pick the state'; return out; }
   var amt = opts.amount == null || opts.amount === '' ? null : num(opts.amount);
   if (mode === 'over75k' && amt != null && amt > 0 && amt <= THRESHOLD) { out.reason = 'Mississippi job under $75,000 — the setting applies the tax only over $75,000'; return out; }
+  if (mode === 'nonres10k' && res) { out.reason = 'residential Mississippi job — the setting applies the tax only to non-residential contracts over $10,000'; return out; }
+  if (mode === 'nonres10k' && amt != null && amt > 0 && amt <= NONRES_MIN) { out.reason = 'Mississippi contract of $10,000 or less — the setting applies the tax only over $10,000'; return out; }
   out.applies = true; out.msPct = pct;
+  var lim = mode === 'nonres10k' ? '$10,000' : '$75,000';
   out.reason = mode === 'all' ? 'Mississippi job — ' + pct + '% contractor tax on every line but man-hours'
-    : (amt == null || !(amt > 0) ? 'Mississippi job — amount not known yet, the tax stays on until it is $75,000 or less' : 'Mississippi contract over $75,000 — ' + pct + '% contractor tax');
+    : (amt == null || !(amt > 0) ? 'Mississippi job — amount not known yet, the tax stays on until it is ' + lim + ' or less' : (mode === 'nonres10k' ? 'non-residential ' : '') + 'Mississippi contract over ' + lim + ' — ' + pct + '% contractor tax');
   return out;
+}
+/* the contract paper's wording for the chosen mode: { applies, included (the note under the tax line), notApplied (the paragraph
+   when the tax is not added) } — HTML-escaped text */
+var STATUTE = "Miss. Code Title 27, Ch. 65";
+function contractNote(job, opts){
+  opts = opts || {}; var t = msTax(job, opts), m = t.mode;
+  var inc = m === 'nonres10k' ? "Mississippi imposes a 3.5% contractor's tax on non-residential construction where the total contract price exceeds $10,000 (" + STATUTE + "). This tax is included above and remitted by GrayCo as prime contractor."
+    : m === 'over75k' ? "Mississippi's 3.5% contractor's tax (" + STATUTE + ") applies to this contract over $75,000. This tax is included above and remitted by GrayCo as prime contractor."
+    : "GrayCo includes Mississippi's 3.5% contractor's tax (" + STATUTE + ") on every Mississippi job. This tax is included above and remitted by GrayCo as prime contractor.";
+  var no = m === 'nonres10k' ? "This is a residential or sub-$10,000 Mississippi project. Mississippi sales/use tax (7%) on component materials is included in the contract price above; the 3.5% contractor's tax does not apply."
+    : m === 'over75k' ? "This Mississippi contract is $75,000 or less. Mississippi sales/use tax (7%) on component materials is included in the contract price above; the 3.5% contractor's tax is not added."
+    : "Mississippi sales/use tax (7%) on component materials is included in the contract price above; the 3.5% contractor's tax is not added to this contract.";
+  return { applies: t.applies, mode: m, included: esc(inc), notApplied: esc(no) };
 }
 /* the tax included in a total that already carries it in its lines (proposal / contract line) */
 function includedIn(total, pct){ var r = (num(pct) || MS_DEFAULT_PCT) / 100; return Math.round(num(total) * r / (1 + r) * 100) / 100; }
@@ -184,7 +207,7 @@ function settingsFor(st, job, opts){
   var det = stateOfJob(job), ov = code(opts.override);
   var state = ov || det.state;
   st.jobState = state || '';
-  var t = msTax(state || '', { mode: opts.mode, table: opts.table, pct: st.msContractorTax, amount: opts.amount });
+  var t = msTax(state || '', { mode: opts.mode, table: opts.table, pct: st.msContractorTax, amount: opts.amount, residential: opts.residential != null ? opts.residential : isResidential(job) });
   st.msTaxWaived = state === 'MS' && !t.applies;
   if (!state) st.jobStateUnknown = true; else delete st.jobStateUnknown;
   return st;
@@ -192,7 +215,7 @@ function settingsFor(st, job, opts){
 /* an override that disagrees with the job's address → the warning text */
 function mismatch(job, override){ var ov = code(override), det = stateOfJob(job); return ov && det.state && ov !== det.state ? '\u26A0 Job address is in ' + det.state + ' (' + det.name + ')' : ''; }
 
-return { NAMES: NAMES, KV_KEY: KV_KEY, COMPANIES: COMPANIES, THRESHOLD: THRESHOLD, MS_DEFAULT_PCT: MS_DEFAULT_PCT, DEFAULT_TABLE: DEFAULT_TABLE,
+return { NAMES: NAMES, KV_KEY: KV_KEY, COMPANIES: COMPANIES, THRESHOLD: THRESHOLD, NONRES_MIN: NONRES_MIN, MODES: MODES, isResidential: isResidential, contractNote: contractNote, MS_DEFAULT_PCT: MS_DEFAULT_PCT, DEFAULT_TABLE: DEFAULT_TABLE,
   code: code, zipState: zipState, fromAddress: fromAddress, addrOf: addrOf, stateOfJob: stateOfJob,
   normTable: normTable, cleanRow: cleanRow, rowsFor: rowsFor, licenseFor: licenseFor, token: token, primary: primary,
   lineFor: lineFor, rewrite: rewrite, msTax: msTax, includedIn: includedIn, settingsFor: settingsFor, mismatch: mismatch, RUN_RX: RUN_RX };
