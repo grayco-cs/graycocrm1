@@ -8,7 +8,8 @@
 //        🏢 Company schedule ›, the Schedule page's View As has 👥 Everyone;
 //      · a PM (not admin): his Home "📅 Today" as before (no card, no picker);
 //      · a superintendent: Home leads with today's work on his job + "＋ Add to schedule"; he can add / move entries on his job, not on a
-//        job he is not assigned to; no page errors, no dialogs.
+//        job he is not assigned to (and not the job info); 🗄 Archive asks in the page; no page errors, no dialogs;
+//      · desktop 🏠 Dashboard 📅 card: 👤 My schedule first, 🏢 Company = the jobs' work only.
 import { pathToFileURL } from 'url';
 import fs from 'fs'; import path from 'path';
 const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
@@ -156,7 +157,10 @@ try {
   const dsc = () => dk.ev(() => { const c = document.getElementById('gc-dsched'); return c ? { title: (c.querySelector('.gc-ds-hd b') || {}).textContent || '', tg: !!c.querySelector('[data-hd-dv="co"]'),
     rows: [...c.querySelectorAll('.gc-ds-row b')].map(b => b.textContent), vis: !!c.offsetParent } : null; });
   await dk.ev(() => { const b = [...document.querySelectorAll('button')].find(x => /^Skip — just a meeting$/.test(x.textContent.trim())); if (b) b.click(); }); await sleep(400);   // the no-job prompt for the made-up crew day (another patch), out of the shot
+  // the card redraws when the CRM's data lands; give it a moment to settle on the people list (who the owners are) before reading
+  await H.waitFor(dk, () => { const c = document.getElementById('gc-dsched'); return !!c && /Estimate — Sample/.test(c.innerText) && !/Pre-bid/.test(c.innerText); }, null, 12000);
   const ds1 = await dsc();
+  if (ds1) ds1.owners = await dk.ev(() => { try { return window._gcPrebidSched.owners(); } catch (e) { return String(e); } });
   ok(!!ds1 && ds1.vis && /My schedule/.test(ds1.title) && ds1.tg && ds1.rows.some(t => /Estimate — Sample/.test(t)) && !ds1.rows.some(t => /Hang drywall|Tear-off|Pre-bid/.test(t)),
     'the 🏠 Dashboard 📅 card opens on 📅 My schedule (my appointment; no crews\' days, no other admins\' pre-bids) with 🏢 Company', ds1);
   await SHOT(dk, 'v2_desktop_dashboard.png');
@@ -198,7 +202,7 @@ try {
   await SHOT(su, 'v2_phone_super_home.png');
   const rights = await su.ev(() => { const S = window._crm.schedule, r = id => S.find(x => x.id === id), P = window._gcPmField;
     return { j1: window._gcJobInfo.canEdit('P1'), j2: window._gcJobInfo.canEdit('P2'), r1: !!P.canEditRec(r('S_P1DRY')), r2: !!P.canEditRec(r('S_P2WORK')) }; });
-  ok(rights.j1 && rights.r1, 'he may change his job\'s schedule (the job and its rows)', rights);
+  ok(!rights.j1 && rights.r1, 'he may change his job\'s schedule rows (not the job info — that stays the office / PM)', rights);
   ok(!rights.j2 && !rights.r2, 'not a job he is not assigned to', rights);
   // move the drywall day to tomorrow through the job's 📅 Schedule page
   await su.ev(() => { document.querySelector('#_gcJobPick .gc-hd-add [data-hd-add="P1"]').click(); }); await sleep(1200);
@@ -217,6 +221,13 @@ try {
   await sleep(3500);
   const added = await su.ev(async () => ({ crm: (window._crm.schedule || []).some(x => x && x.pid === 'P1' && /Weather day/.test(x.title || '')), disk: ((await window.idbGet('schedule')) || []).some(x => x && x.pid === 'P1' && /Weather day/.test(x.title || '')) }));
   ok(added.crm && added.disk, 'added: "Weather day" on his job (the screen\'s list and this phone\'s disk)', added);
+  // 🗄 Archive asks in the page (no browser confirm); ✕ leaves the row alone
+  await su.ev(() => { const b = document.querySelector('[data-ji-sid="S_P1DRY"]'); if (b) b.click(); }); await sleep(800);
+  const ar = await su.ev(() => { const b = document.querySelector('.gcji-sf [data-ji-a="sarch"]'); if (!b) return { btn: false }; b.click();
+    const t = document.getElementById('gcji-toast'); return { btn: true, shown: !!t && t.style.display !== 'none', ask: !!(t && t.querySelector('[data-ji-t="go"]')), text: t ? t.innerText.slice(0, 120) : '' }; });
+  await su.ev(() => { const x = document.querySelector('#gcji-toast [data-ji-t="x"]'); if (x) x.click(); }); await sleep(600);
+  const still = await su.ev(() => (window._crm.schedule || []).some(x => x && x.id === 'S_P1DRY' && !x.deleted));
+  ok(ar.btn && ar.shown && ar.ask && /^Archive/.test(ar.text) && still && su.dialogs.length === 0, '🗄 Archive asks in the page (no browser box); ✕ keeps the row', [ar, still, su.dialogs.length]);
   const p2 = await su.ev(() => { document.querySelectorAll('.gcji-page,.gc-ra-sheet,._gcSheetOv').forEach(o => o.remove()); const o = window._gcJobInfo.sched('P2'); if (!o) return { opened: false };
     const b = document.querySelector('[data-ji-sid="S_P2WORK"]'); if (b) b.click(); return { opened: true, add: !!document.querySelector('[data-ji-a="add"]'), form: !!document.querySelector('.gcji-sf') }; });
   await sleep(500);

@@ -278238,7 +278238,7 @@ function seesAll(){ try { if (typeof W._gcProjSeesAll === 'function') return !!W
 function pmRole(){ return /project manager|\bapm\b|assistant p/i.test(role() + ' ' + s(meU().role)); }
 function ownJob(p){ try { if (typeof W._gcProjScope === 'function') return arr(W._gcProjScope([p])).length > 0; } catch (e) {} return false; }
 /* admins / the office: every job; a PM / APM: his own jobs (the Projects list's own rule) — by role, never by name */
-function canEdit(p){ return !!p && (seesAll() || (pmRole() && ownJob(p)) || (function(){ try { return !!(W._gcHomeDup && W._gcHomeDup.crewOnJob(p)); } catch (e) { return false; } })()); }   /* HOMEDUP v2: the APM / super of this job */
+function canEdit(p){ return !!p && (seesAll() || (pmRole() && ownJob(p))); }
 function fieldMode(){ try { return D.documentElement.classList.contains('_fieldmode') || !!D.getElementById('_gcJobDash'); } catch (e) { return false; } }
 
 /* ── a person's own input (a trusted tap / key) ── */
@@ -278746,7 +278746,8 @@ function docsPage(job){
     if (!canEdit(proj(p.id) || p) && !(function(){ try { return !!(W._gcSuperPortal && W._gcSuperPortal.can(proj(p.id) || p)); } catch (x) { return false; } })()) { toast('Only the office, an admin or the job\'s own PM or superintendent can archive files.'); return; }   /* patch SUPERPORTAL */
     var id = b.getAttribute('data-ji-arch') || b.getAttribute('data-ji-restore'), arch = b.hasAttribute('data-ji-arch');
     var d = docsAll().filter(function(x){ return x && s(x.id) === s(id); })[0];
-    if (arch && !W.confirm('Archive "' + (d ? archLabel(d) : 'this file') + '"? It leaves the list and the customer portal; it is kept (♻ Restore brings it back).')) return;
+    if (arch && !b.__gcOk) { toast('Archive "' + (d ? archLabel(d) : 'this file') + '"? It leaves the list and the customer portal; it is kept (♻ Restore brings it back).', '🗄 Archive', function(){ b.__gcOk = true; b.click(); }); return; }   /* HOMEDUP v2: asked in the page */
+    b.__gcOk = false;
     b.disabled = true;
     patchDoc(id, function(x){
       var at = nowIso(), me = myName();
@@ -278786,11 +278787,11 @@ function workDays(a, b){ var out = [], d = a; if (!b || b < a) return [a]; while
 function uid(pre){ return pre + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 function subsAll(){ var seen = {}, out = []; arr(C().subs).concat(arr(C().vendors).filter(function(v){ return v && v.isSub; })).forEach(function(r){ if (r && r.id && !seen[r.id] && (r.name || r.company)) { seen[r.id] = 1; out.push(r); } }); return out.sort(function(a, b){ return low(a.name || a.company) < low(b.name || b.company) ? -1 : 1; }); }
 function crewAll(){ return arr(C().users).filter(function(u){ return u && u.name && u.active !== false; }); }
-function canSched(p){ return canEdit(p); }
+function canSched(p){ return canEdit(p) || (function(){ try { return !!(p && W._gcHomeDup && W._gcHomeDup.crewOnJob(p)); } catch (e) { return false; } })(); }   /* HOMEDUP v2: the APM / super of this job runs its schedule (not the job info) */
 function canEditItem(x, p){
   if (!x) return false; if (x.subEntryId || x.fromSubPortal) return false;
   var P = PMF(); if (P && typeof P.canEditRec === 'function') { try { return !!P.canEditRec(x); } catch (e) {} }
-  return canEdit(p);
+  return canSched(p);   /* HOMEDUP v2 */
 }
 function coOf(p){ try { return W._gcCo && p ? s(W._gcCo.ofJob(p)) : ''; } catch (e) { return ''; } }
 function saveSched(up, rm){
@@ -278873,7 +278874,7 @@ function schedForm(sh, p, x){
 function schedSave(sh, p, btn){
   var f = sh.body.querySelector('.gcji-sf'), x = f && f.__x, er = f && f.querySelector('[data-ji-err]'); if (!f) return;
   var bad = function(t){ if (er) er.textContent = t; toast(t); return false; };
-  if (x ? !canEditItem(x, p) : !canSched(p)) return bad('Only the office, an admin or the job\'s own PM can change this job\'s schedule.');
+  if (x ? !canEditItem(x, p) : !canSched(p)) return bad('Only the office, an admin or the job\'s PM, APM or super can change this job\'s schedule.');
   var v = function(k){ var el = f.querySelector('[data-f="' + k + '"]'); return el ? (el.type === 'checkbox' ? el.checked : s(el.value)) : ''; };
   var date = v('date'); if (!date) return bad('Pick a date.');
   var segb = f.querySelector('[data-seg="who"] button.on'), mode = segb ? segb.getAttribute('data-v') : 'sub';
@@ -278901,10 +278902,10 @@ function schedSave(sh, p, btn){
 }
 function schedArchive(sh, p, btn){
   var f = sh.body.querySelector('.gcji-sf'), x = f && f.__x; if (!x) return;
-  if (!canEditItem(x, p)) { toast('Only the office, an admin or the job\'s own PM can change this one.'); return; }
+  if (!canEditItem(x, p)) { toast('Only the office, an admin or the job\'s PM, APM or super can change this one.'); return; }
   var allg = !!(f.querySelector('[data-f="allg"]') || {}).checked, grp = allg && x.groupId ? schedRows(p.id).filter(function(y){ return y.groupId === x.groupId; }) : [x];
-  if (!W.confirm('Archive “' + s(x.title) + '”' + (grp.length > 1 ? ' (all ' + grp.length + ' days)' : '') + '? It comes off the schedule for everyone; a copy is kept on the job.')) return;
-  btn.disabled = true;
+  if (!btn.__gcOk) { toast('Archive “' + s(x.title) + '”' + (grp.length > 1 ? ' (all ' + grp.length + ' days)' : '') + '? It comes off the schedule for everyone; a copy is kept on the job.', '🗄 Archive', function(){ btn.__gcOk = true; schedArchive(sh, p, btn); }); return; }   /* HOMEDUP v2: asked in the page */
+  btn.__gcOk = false; btn.disabled = true;
   var at = nowIso(), me = myName(), q = proj(p.id) || p;
   var keep = arr(q.schedArchive).concat(grp.map(function(y){ return Object.assign({}, y, { archivedAt: at, archivedBy: me }); })).slice(-300);
   write(p.id, { schedArchive: keep }, 'schedule item archived').then(function(ok){
@@ -278918,7 +278919,7 @@ function openSched(pid){
   sh.o.addEventListener('click', function(e){
     var b = e.target.closest && e.target.closest('[data-ji-a],[data-ji-sid]'); if (!b || !sh.o.contains(b) || b.getAttribute('data-ji-a') === 'back') return;
     var q = proj(pid) || p, a = b.getAttribute('data-ji-a');
-    if (b.hasAttribute('data-ji-sid')) { var x = schedRows(pid).filter(function(y){ return s(y.id) === b.getAttribute('data-ji-sid'); })[0]; if (!x) return; if (canEditItem(x, q)) schedForm(sh, q, x); else toast(x.subEntryId || x.fromSubPortal ? 'The sub put this on from their portal — they change it there.' : 'Only the office or the job\'s PM can change this one.'); return; }
+    if (b.hasAttribute('data-ji-sid')) { var x = schedRows(pid).filter(function(y){ return s(y.id) === b.getAttribute('data-ji-sid'); })[0]; if (!x) return; if (canEditItem(x, q)) schedForm(sh, q, x); else toast(x.subEntryId || x.fromSubPortal ? 'The sub put this on from their portal — they change it there.' : 'Only the office, an admin or the job\'s PM, APM or super can change this one.'); return; }
     if (a === 'add') { if (canSched(q)) schedForm(sh, q, null); return; }
     if (a === 'ssave') return schedSave(sh, q, b);
     if (a === 'sarch') return schedArchive(sh, q, b);

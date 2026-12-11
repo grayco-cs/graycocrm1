@@ -102,9 +102,24 @@ rep("  if (byMe(x) || forMe(x)) return !s(x.pid) || !!myJobIds()[s(x.pid)] || !p
     "  try { if (s(x.pid) && W._gcHomeDup && W._gcHomeDup.crewOnJob(x.pid)) return true; } catch (e) {}   /* HOMEDUP v2: the job's APM / super run its day-to-day */\n"
     "  return !!s(x.pid) && !!myJobIds()[s(x.pid)];\n}",
     "W._gcHomeDup.crewOnJob(x.pid)) return true;")
-rep("function canEdit(p){ return !!p && (seesAll() || (pmRole() && ownJob(p))); }",
-    "function canEdit(p){ return !!p && (seesAll() || (pmRole() && ownJob(p)) || (function(){ try { return !!(W._gcHomeDup && W._gcHomeDup.crewOnJob(p)); } catch (e) { return false; } })()); }   /* HOMEDUP v2: the APM / super of this job */",
-    "W._gcHomeDup.crewOnJob(p)); } catch (e) { return false; }")
+rep("function canSched(p){ return canEdit(p); }",
+    "function canSched(p){ return canEdit(p) || (function(){ try { return !!(p && W._gcHomeDup && W._gcHomeDup.crewOnJob(p)); } catch (e) { return false; } })(); }   /* HOMEDUP v2: the APM / super of this job runs its schedule (not the job info) */",
+    "W._gcHomeDup.crewOnJob(p)); } catch (e) { return false; } })(); }")
+rep("  var P = PMF(); if (P && typeof P.canEditRec === 'function') { try { return !!P.canEditRec(x); } catch (e) {} }\n  return canEdit(p);\n}",
+    "  var P = PMF(); if (P && typeof P.canEditRec === 'function') { try { return !!P.canEditRec(x); } catch (e) {} }\n  return canSched(p);   /* HOMEDUP v2 */\n}",
+    "  return canSched(p);   /* HOMEDUP v2 */")
+# the job 📅 Schedule tab: who can change it (the office, an admin, the job's PM, APM or super)
+WHO = "Only the office, an admin or the job\\'s PM, APM or super can change"
+rep("bad('Only the office, an admin or the job\\'s own PM can change this job\\'s schedule.')", "bad('" + WHO + " this job\\'s schedule.')", "bad('" + WHO + " this job\\'s schedule.')")
+rep("if (!canEditItem(x, p)) { toast('Only the office, an admin or the job\\'s own PM can change this one.'); return; }", "if (!canEditItem(x, p)) { toast('" + WHO + " this one.'); return; }", "if (!canEditItem(x, p)) { toast('" + WHO + " this one.'); return; }")
+rep("'Only the office or the job\\'s PM can change this one.'", "'" + WHO + " this one.'", "schedForm(sh, q, x); else toast(x.subEntryId || x.fromSubPortal ? 'The sub put this on from their portal — they change it there.' : '" + WHO)
+# no browser confirm(): the archive steps ask in the page (the job page's own toast with an action button)
+rep("  if (!W.confirm('Archive “' + s(x.title) + '”' + (grp.length > 1 ? ' (all ' + grp.length + ' days)' : '') + '? It comes off the schedule for everyone; a copy is kept on the job.')) return;\n  btn.disabled = true;",
+    "  if (!btn.__gcOk) { toast('Archive “' + s(x.title) + '”' + (grp.length > 1 ? ' (all ' + grp.length + ' days)' : '') + '? It comes off the schedule for everyone; a copy is kept on the job.', '🗄 Archive', function(){ btn.__gcOk = true; schedArchive(sh, p, btn); }); return; }   /* HOMEDUP v2: asked in the page */\n  btn.__gcOk = false; btn.disabled = true;",
+    "btn.__gcOk = true; schedArchive(sh, p, btn);")
+rep("    if (arch && !W.confirm('Archive \"' + (d ? archLabel(d) : 'this file') + '\"? It leaves the list and the customer portal; it is kept (♻ Restore brings it back).')) return;",
+    "    if (arch && !b.__gcOk) { toast('Archive \"' + (d ? archLabel(d) : 'this file') + '\"? It leaves the list and the customer portal; it is kept (♻ Restore brings it back).', '🗄 Archive', function(){ b.__gcOk = true; b.click(); }); return; }   /* HOMEDUP v2: asked in the page */\n    b.__gcOk = false;",
+    "b.__gcOk = true; b.click();")
 rep('Ee=F=>!(F&&F._gcDerived)&&(ke||F.by===n.name||F.assignee===n.name||F.scope==="personal"&&F.by===n.name)/*PREBIDSCHED*/;',
     'Ee=F=>!(F&&F._gcDerived)&&(ke||F.by===n.name||F.assignee===n.name||F.scope==="personal"&&F.by===n.name||!!(F&&F.pid&&window._gcHomeDup&&window._gcHomeDup.crewOnJob(F.pid)))/*PREBIDSCHED*/' + M2 + ';',
     'window._gcHomeDup.crewOnJob(F.pid)))')
