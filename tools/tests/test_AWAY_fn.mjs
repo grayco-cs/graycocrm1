@@ -111,8 +111,12 @@ const TEXTS = [];
 let TEXT_OK = true, NOW = at(TODAY, '10:00');
 PG.D.text = async (email, text, link) => { TEXTS.push({ email, text, link }); return { sent: TEXT_OK ? 1 : 0 }; };
 PG.D.now = () => NOW;
+/* TEXTRULES 3 (owner 12/11): a calm approval is ONE 🔔 item (no push / text); only an urgent one (marked urgent, an emergency, a deadline
+   within 4 h) reaches the phone. The push / cover / bundling / quiet checks below use urgent items; the routing check reads the bells. */
+const BELLS = []; PG.D.bell = async (to, o) => { (to || []).forEach(e => BELLS.push({ email: String(e).toLowerCase(), key: o.key, title: o.title, link: o.link })); return { ok: true }; };
+const bellsTo = e => BELLS.filter(x => x.email === e);
 const SQ = require(path.join(FN, '_lib/staffquiet.js')); SQ.D.now = () => NOW;   /* QUIET: the staff quiet window follows the test clock */
-const reset = () => { SENT.push.length = 0; SENT.mail.length = 0; SENT.google.length = 0; TEXTS.length = 0; try { C._reset(); } catch (e) {} AW.reset(); SP._reset(); SQ._reset(); };
+const reset = () => { BELLS.length = 0; SENT.push.length = 0; SENT.mail.length = 0; SENT.google.length = 0; TEXTS.length = 0; try { C._reset(); } catch (e) {} AW.reset(); SP._reset(); SQ._reset(); };
 const qItem = (id, o) => Object.assign({ id, kind: 'final_invoice', title: 'QA invoice ' + id, jobId: JOB.id, jobName: JOB.name, pm: 'Pat Mason', pmEmail: P, to: 'cust@example.test', steps: ['pm', 'admin'], step: 'admin', approvals: [], status: 'waiting', createdAt: iso(NOW - 3600e3), updatedAt: iso(NOW - 3600e3), adminSince: iso(NOW - 3600e3), meta: {} }, o || {});
 const pushesTo = e => SENT.push.filter(x => x.email === e);
 const GT = (list) => () => ({ list: async () => list, get: async () => null, set: async () => true });
@@ -134,8 +138,8 @@ await t('the first run only takes note of what is already waiting (no flood of o
   const r = await PG.run({ force: true });
   assert.strictEqual(r.first, true); assert.strictEqual(SENT.push.length, 0);
 });
-await t('a new admin-step customer invoice → BOTH admins (push, in data-entry mode), deep link to that one, no away words', async () => {
-  reset(); NOW += 6 * 60e3; lists('gc_approval_queue', [qItem('OLD1'), qItem('Q1', { title: 'QA final invoice — Maple' })]);
+await t('a new URGENT admin-step customer invoice → BOTH admins (push, in data-entry mode), deep link to that one, no away words', async () => {
+  reset(); NOW += 6 * 60e3; lists('gc_approval_queue', [qItem('OLD1'), qItem('Q1', { title: 'QA final invoice — Maple', urgent: true })]);
   const r = await PG.run({});
   assert.strictEqual(pushesTo(W).length, 1); assert.strictEqual(pushesTo(N).length, 1); assert.strictEqual(pushesTo(P).length, 0);
   const m = pushesTo(W)[0].msg; assert.match(m.title, /Approval waiting/); assert.match(m.body, /QA final invoice — Maple/);
@@ -144,7 +148,7 @@ await t('a new admin-step customer invoice → BOTH admins (push, in data-entry 
   assert.ok(r.sent.filter(x => x.email === W || x.email === N).every(x => x.how === 'push'), JSON.stringify(r.sent));
   assert.ok(r.sent.some(x => x.email === O), 'the office: a customer invoice is her kind too (APOFFICE4)');
 });
-await t('a PM-step item → the PM only; sub invoice and expense → the job\'s PM; payroll run, Form 941, a To-Do approval → the admins', async () => {
+await t('(calm → 🔔) a PM-step item → the PM only; sub invoice and expense → the job\'s PM; payroll run, Form 941, a To-Do approval → the admins', async () => {
   reset(); NOW += 11 * 60e3;
   lists('gc_approval_queue', [qItem('OLD1'), qItem('Q1'), qItem('Q2', { kind: 'thank_you', steps: ['pm'], step: 'pm', title: 'QA thank-you' })]);
   lists('gc_sub_approvals', [{ id: 'SA1', invId: 'SI1', status: 'pending_pm', pmName: 'Pat Mason', sub: 'QA Framing', amt: 1200, pid: JOB.id, createdAt: iso(NOW) }]);
@@ -153,14 +157,16 @@ await t('a PM-step item → the PM only; sub invoice and expense → the job\'s 
   lists('gc_payroll_approvals', [{ id: 'f941_2026_Q3', kind: 'f941', year: 2026, q: 3, status: 'waiting', due: '2026-11-30', createdAt: iso(NOW) }]);
   kput('gc_appr_feed', { [N]: { at: iso(NOW), items: [{ key: 'td:co:CO7', title: 'QA change order CO7 — approve', kind: 'Change order' }, { key: 'ap2:Q1', title: 'dup' }] } });
   await PG.run({});
-  const pm = pushesTo(P); assert.strictEqual(pm.length, 1); assert.strictEqual(pm[0].msg.count, 3); assert.strictEqual(pm[0].msg.url, 'https://crm.test/#apx=mine');
-  assert.match(pm[0].msg.body, /QA thank-you/); assert.match(pm[0].msg.body, /Sub invoice/); assert.match(pm[0].msg.body, /Job expense/);
-  const w = pushesTo(W); assert.strictEqual(w.length, 1); assert.strictEqual(w[0].msg.count, 3, JSON.stringify(w[0].msg));
-  assert.match(w[0].msg.body, /Payroll/); assert.match(w[0].msg.body, /Form 941/); assert.match(w[0].msg.body, /QA change order CO7/);
-  assert.strictEqual(pushesTo(N).length, 1);
-  assert.ok(!pushesTo(N)[0].msg.body.includes('dup'), 'the server list wins for a key it has');
-  assert.ok(!w[0].msg.body.includes('thank-you'), 'a PM step is not the admins\'');
-  assert.ok(!pushesTo(O).length);
+  assert.strictEqual(SENT.push.length + TEXTS.length, 0, 'calm approvals: no push, no text');
+  const pm = bellsTo(P).map(x => x.title).join(' | '); assert.strictEqual(bellsTo(P).length, 3, pm);
+  assert.match(pm, /QA thank-you/); assert.match(pm, /Sub invoice/); assert.match(pm, /Job expense/);
+  const w = bellsTo(W).map(x => x.title).join(' | '); assert.strictEqual(bellsTo(W).length, 3, w);
+  assert.match(w, /Payroll/); assert.match(w, /Form 941/); assert.match(w, /QA change order CO7/);
+  assert.ok(bellsTo(N).length >= 1);
+  assert.ok(!bellsTo(N).some(x => /dup/.test(x.title)), 'the server list wins for a key it has');
+  assert.ok(!/thank-you/.test(w), 'a PM step is not the admins\'');
+  assert.ok(bellsTo(W).every(x => /^https:\/\/crm\.test\/#/.test(x.link)), 'each bell opens its item');
+  assert.ok(!pushesTo(O).length, 'the office: no push either');
 });
 await t('one new item → its own deep link: #apx=sub:… · f941:… · td:… · pay:…', async () => {
   const g = await PG.gather(NOW);
@@ -171,11 +177,13 @@ await t('one new item → its own deep link: #apx=sub:… · f941:… · td:… 
   assert.strictEqual(PG.compose([k(W, 'pay:RUN1')], 'https://crm.test').url, 'https://crm.test/#apx=pay%3ARUN1');
   assert.strictEqual(PG.compose([k(P, 'exp:EX1')], 'https://crm.test').url, 'https://crm.test/#apx=exp%3AEX1');
 });
-await t('bundling: another item 3 minutes later waits (10-minute gap), then goes in ONE push with what else came; nothing twice', async () => {
+await t('bundling (urgent ones): one goes; another 3 minutes later waits (10-minute gap), then goes in ONE push with what else came; nothing twice', async () => {
   reset(); NOW += 3 * 60e3;
-  const q = kget('gc_approval_queue'); q.push(qItem('Q3', { title: 'QA lien waiver' })); lists('gc_approval_queue', q);
-  let r = await PG.run({}); assert.strictEqual(SENT.push.length, 0); assert.ok(r.held.some(h => h.email === W && h.why === 'bundling'));
-  NOW += 2 * 60e3; q.push(qItem('Q4', { title: 'QA pay app' })); lists('gc_approval_queue', q);
+  const q = kget('gc_approval_queue'); q.push(qItem('Q3', { title: 'QA lien waiver', urgent: true })); lists('gc_approval_queue', q);
+  let r = await PG.run({}); assert.strictEqual(pushesTo(W).length, 1, 'the first urgent one goes');
+  reset(); NOW += 3 * 60e3; q.push(qItem('Q4', { title: 'QA pay app', urgent: true })); lists('gc_approval_queue', q);
+  r = await PG.run({}); assert.strictEqual(SENT.push.length, 0); assert.ok(r.held.some(h => h.email === W && h.why === 'bundling'));
+  NOW += 2 * 60e3; q.push(qItem('Q4b', { title: 'QA retainage release', urgent: true })); lists('gc_approval_queue', q);
   r = await PG.run({}); assert.strictEqual(SENT.push.length, 0);
   NOW += 7 * 60e3; r = await PG.run({});
   assert.strictEqual(pushesTo(W).length, 1); assert.strictEqual(pushesTo(W)[0].msg.count, 2); assert.match(pushesTo(W)[0].msg.title, /2 new approvals/);
@@ -202,7 +210,7 @@ await t('the default is 9 PM → 7 AM Central, an admin setting (admins only); 8
 });
 await t('an approval at 10 PM is held — even one marked urgent — and nothing reaches a phone before 7:00 AM', async () => {
   reset(); NOW = at(TODAY, '22:00');
-  const q = kget('gc_approval_queue'); q.push(qItem('Q5', { title: 'QA 10 PM invoice' })); q.push(qItem('Q6', { title: 'QA urgent invoice', priority: 'urgent' })); lists('gc_approval_queue', q);
+  const q = kget('gc_approval_queue'); q.push(qItem('Q5', { title: 'QA 10 PM invoice', urgent: true })); q.push(qItem('Q6', { title: 'QA urgent invoice', priority: 'urgent', urgent: true })); lists('gc_approval_queue', q);
   let r = await PG.run({}); assert.strictEqual(SENT.push.length + TEXTS.length + SENT.mail.length, 0); assert.ok(r.held.some(h => h.email === W && h.why === 'quiet hours'));
   NOW = at(addDays(TODAY, 1), '03:00'); r = await PG.run({ force: true }); assert.strictEqual(SENT.push.length, 0);
   NOW = at(addDays(TODAY, 1), '06:55'); r = await PG.run({ force: true }); assert.strictEqual(SENT.push.length, 0, 'not at 6 AM any more');
@@ -234,10 +242,10 @@ await t('7:00 AM: ONE bundled notification per person — the held approvals + e
 });
 await t('no phone saved → one staff text; no text → a staff e-mail (@grayco-cs.com, passes data-entry mode)', async () => {
   reset(); await act(P, { op: 'unsubscribe', endpoint: PHONES[P].endpoint }); NOW += 15 * 60e3;
-  lists('gc_sub_approvals', kget('gc_sub_approvals').concat([{ id: 'SA2', status: 'pending_pm', pmName: 'Pat Mason', sub: 'QA Roofing', amt: 500, createdAt: iso(NOW) }]));
+  lists('gc_sub_approvals', kget('gc_sub_approvals').concat([{ id: 'SA2', status: 'pending_pm', pmName: 'Pat Mason', sub: 'QA Roofing', amt: 500, urgency: 'urgent', createdAt: iso(NOW) }]));
   await PG.run({}); assert.strictEqual(TEXTS.length, 1); assert.strictEqual(TEXTS[0].email, P); assert.match(TEXTS[0].link, /#apx=sub%3ASA2$/); assert.strictEqual(SENT.mail.length, 0);
   reset(); TEXT_OK = false; NOW += 15 * 60e3;
-  lists('gc_sub_approvals', kget('gc_sub_approvals').concat([{ id: 'SA3', status: 'pending_pm', pmName: 'Pat Mason', sub: 'QA Gutters', amt: 300, createdAt: iso(NOW) }]));
+  lists('gc_sub_approvals', kget('gc_sub_approvals').concat([{ id: 'SA3', status: 'pending_pm', pmName: 'Pat Mason', sub: 'QA Gutters', amt: 300, urgency: 'urgent', createdAt: iso(NOW) }]));
   await PG.run({}); assert.strictEqual(SENT.mail.length, 1); assert.deepStrictEqual(SENT.mail[0].to, [P]); assert.match(SENT.mail[0].html, /#apx=sub%3ASA3/);
   TEXT_OK = true; await act(P, { op: 'subscribe', sub: phone(P), device: 'phone' });
 });
@@ -272,7 +280,7 @@ await t('away today → tomorrow, the other admin covers → summary OFF by defa
 });
 await t('while away: NO ping to the away admin; the other admin gets the any-admin items with no note; the away admin\'s own job → the cover, marked', async () => {
   reset(); NOW += 15 * 60e3;
-  const q = kget('gc_approval_queue'); q.push(qItem('Q8', { title: 'QA admin-step invoice' })); q.push(qItem('Q9', { kind: 'thank_you', jobId: WJOB.id, jobName: WJOB.name, pm: 'Wes Admin', pmEmail: W, steps: ['pm'], step: 'pm', title: 'QA owner-only thank-you' })); lists('gc_approval_queue', q);
+  const q = kget('gc_approval_queue'); q.push(qItem('Q8', { title: 'QA admin-step invoice', urgent: true })); q.push(qItem('Q9', { kind: 'thank_you', jobId: WJOB.id, jobName: WJOB.name, pm: 'Wes Admin', pmEmail: W, steps: ['pm'], step: 'pm', title: 'QA owner-only thank-you', urgent: true })); lists('gc_approval_queue', q);
   await PG.run({});
   assert.strictEqual(pushesTo(W).length, 0, 'the away admin is silent');
   const n = pushesTo(N); assert.strictEqual(n.length, 1); assert.strictEqual(n[0].msg.count, 2);
@@ -293,7 +301,7 @@ await t('while away: the 7 AM digest, the 24-hour escalation push and the automa
 await t('it ends by itself: the day after "until" the admin gets pings again (no clean-up job)', async () => {
   const day2 = addDays(TODAY, 2); NOW = at(day2, '10:00'); reset();
   assert.deepStrictEqual(AW.activeMap(await AW.load(true), NOW), {});
-  const q = kget('gc_approval_queue'); q.push(qItem('Q10', { title: 'QA after away' })); lists('gc_approval_queue', q);
+  const q = kget('gc_approval_queue'); q.push(qItem('Q10', { title: 'QA after away', urgent: true })); lists('gc_approval_queue', q);
   await PG.run({ force: true }); assert.strictEqual(pushesTo(W).length, 1, 'back');
   NOW = at(TODAY, '15:00');
 });

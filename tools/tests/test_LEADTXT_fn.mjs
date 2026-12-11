@@ -18,6 +18,9 @@ const WT = path.resolve(process.argv[2] || path.join(HERE, '../..'));
 Object.assign(process.env, { TWILIO_FROM: '+19015550999', CRM_URL: 'https://crm.test', OWNER_EMAILS: 'wjohnson@grayco-cs.com,nthomas@grayco-cs.com' });
 ['TWILIO_FROM_ALERTS', 'SMS_ALERTS_OFF', 'SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN'].forEach(k => { delete process.env[k]; });
 const SA = require(path.join(WT, 'netlify/functions/_lib/smsalert.js'));
+/* TEXTRULES (owner 12/11): an Owner gets a new-lead text only for a lead assigned to them — these tests cover the Owners' lead texts and
+   their replies, so the test leads are the Owners' (unless a lead names its own person); the unassigned case is checked in section 0 */
+const LEADS0 = SA.leads; SA.leads = (list, raw, em) => LEADS0((list || []).map(x => Object.assign({ assigneeEmail: 'wjohnson@grayco-cs.com', coEmails: ['nthomas@grayco-cs.com'] }, x)), raw, em);
 { const AUTO = require(path.join(WT, 'netlify/functions/_lib/automations.js')); const _on = AUTO.isOn; AUTO.isOn = async function(k, o){ return /^lead_(qualify|good)_text$/.test(k) ? true : _on.call(AUTO, k, o); }; }   /* NOCUSTTEXT: these tests cover the customer texts, so the switch is ON here */
 
 let pass = 0, fail = 0;
@@ -58,6 +61,10 @@ async function web(id, name, phone){ t += 60000; return SA.leads([{ id, key: id,
 async function three(){ await web('W1', 'Jo Smith', '9015550111'); await web('W2', 'Al Lee', '9015550122'); await web('W3', 'Ty Ray', '9015550133'); sent.length = 0; t += 60000; }
 
 (async () => {
+  console.log('0. TEXTRULES: an unassigned new lead → no text to the Owners');
+  reset();
+  await LEADS0([{ id: 'U0', key: 'U0', title: 'Website', source: 'Website', websiteLead: true, contact: { name: 'Una Assigned', phone: '9015550210' } }], { U0: { id: 'U0', websiteLead: true } }, () => false);
+  ok(!to(WES).length && !to(NICK).length, 'nobody has it → the Owners see it in the CRM, no text', sent);
   console.log('1. every lead text carries the code + the GOOD / BAD hint');
   reset();
   await SA.leads([{ id: 'LSA1', key: 'LSA1', title: 'Roof', source: 'Google LSA', contact: { name: 'Pat Smith', phone: '(901) 555-0211' } }], { LSA1: { id: 'LSA1', source: 'Google LSA', leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending' } } }, () => false);
@@ -92,7 +99,7 @@ async function three(){ await web('W1', 'Jo Smith', '9015550111'); await web('W2
   sent.length = 0;
   await SA.lsaVetted({ leadId: 'V1', phone: '9015550217', name: 'Google LSA caller (2:31 PM)', note: 'roof leak', by: 'Office Olivia' });
   b = (to(NICK)[0] || {}).body || '';
-  ok(b.indexOf('Reply GOOD ' + code('V1') + ' / BAD ' + code('V1') + '.') > 0, 'office-checked LSA call: code + hint', b);
+  ok(!to(NICK).length && !to(WES).length, 'TEXTRULES: office-checked LSA call nobody has yet → no Owner text (the CRM)', b);
   /* after the first month: the how-to goes, the short hint stays */
   t += 31 * 864e5; sent.length = 0;
   await web('W9', 'Old Timer', '9015550218');
