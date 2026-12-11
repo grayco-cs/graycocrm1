@@ -1,0 +1,516 @@
+/* ============================================================================
+   GrayCo — PLANS → TRADE SCOPES, BID COVERAGE, BID-DUE ALERTS, AUTO ESTIMATE DRAFT (patch PLANSCOPE, phase 1).
+   netlify/functions/_lib/planscope.js
+
+   Owner (12/11): "losing the in-house estimator — I want a plans-to-bid assistant": plans → trade scopes → the bid site, who is
+   covering each trade, alerts before the bid is due, and an estimate draft built from the sub bids. (Phase 2 later: our own takeoffs
+   + material lists — internal only, approved while estimating; NOTHING here makes a material list or an internal quantity.)
+
+   A) BUILD SCOPES FROM PLANS (build): the bid job's plan / spec files (the bid site's plan list — sp_rows plans:<job> — PDFs only)
+      → the words of each page (_lib/pdftext.js; a scan only through doc-post's existing reader, ≤ LIMITS.scans files, ≤ 15 MB)
+      → RULES first (no AI): the sheet number / title of each page, the sheet index, spec sections ("SECTION 09 29 00 – GYPSUM BOARD"),
+        schedules (door / window / room finish / plumbing fixture / lighting fixture) with what they STATE (rows listed, a QTY column),
+        the trades they name (_lib/tradeguess.js CSI divisions + sheet prefixes, the master list in /trades-core.js)
+      → then ai.ask() (_lib/ai.js: no model name here — it reads its own settings) over the text in ≤ LIMITS.chunks chunks for each
+        trade's inclusions, exclusions / by others, sheet & spec references and a bid checklist (what a sub's bid must cover).
+      Every count carries its source and a confidence: 🔵 'stated' — read straight from a schedule / table / a stated count (and the
+      number is FOUND in that text), 🟡 'derived' — added up from stated items (e.g. the sum of a QTY column), blank — not known
+      (the item stays, the number does not). Never a guessed number, never a price, never labor, never a material list.
+      The result is a DRAFT (sp_rows planscope:<job>, staff only — the bid site never serves this collection to a sub). Staff edit it
+      and "Publish to bid site" copies each trade into the job's tradeScopes (mode 'claude'), price-scrubbed. Nothing reaches a sub
+      before that click.
+      ⚙ "Trades our crews do" (settings.selfPerform, default empty): those trades are STILL posted to subs (owner 12/11: to compare
+      pricing / when the crews are busy) — marked "🏠 We also self-perform" for staff only (never in the scope text, never to a sub).
+      ⚙ "Scope rules" (settings.rules[trade] = { include, exclude, checklist }): staff-written lines applied on top of every reading.
+   B) COVERAGE (coverage): per trade — invited, viewed, bids, low / high, checklist coverage; 0 bids → red.
+   C) ALERTS (alertSweep — the 10-minute bid-alerts.js run): to the Owners / admins only (by role), a 🔔 CRM notice + a staff text
+      (smsalert staffDirect: quiet hours 6 PM employees / 9 PM owners → 7 AM, held, never dropped). Once per job per alert per due date:
+        'subdue'  the sub bid due time passed;      'ourdue2d'  2 days before GrayCo's bid due.
+      Content: ❌ no bids · ⚠ one bid · 📉 far below the others (⚙ lowPct, 25 %) or covering fewer than a 🔵 stated count · 📈 far above
+      (⚙ highPct, 40 %) · 📋 scope gaps vs the checklist (the bid read's inclusions / exclusions) · 🔁 bid in before the latest addendum ·
+      (+ 2-day) the estimate status and the 🟡 items to check. Never a sub, never a customer.
+   D) AUTO ESTIMATE DRAFT (autoDraft): per trade the chosen bid (awarded / selected → the low bid with no scope gaps → the low bid
+      flagged), self-perform trades with "🏠 Our price — takeoff needed" (no price until phase 2 or the builder fills it) and the
+      choice "Use ours / Use <sub>" (staff, any time; default ours when ours has a price), missing trades "No bid — $0, needs pricing".
+      Stored on the planscope row; the CRM applies the company's own markup (settings.subMult …) and "Adopt as my estimate" copies it
+      into a real estimate — the auto draft never writes or overwrites an estimate a person made. 3 days before GrayCo's due it is
+      refreshed and marked "Ready for review", and both owner seats get "📋 Review bid: <job> — due <date>" on their 📅 schedule
+      (stable ids — one row per owner, updated in place, like the pre-bid rows of _lib/prebid.js).
+   Tests: tools/tests/test_PLANSCOPE.mjs
+   ========================================================================== */
+'use strict';
+const crypto = require('crypto');
+
+/* ── cost controls (per build run) ── */
+const LIMITS = { files: 12, fileBytes: 60 * 1048576, totalBytes: 150 * 1048576, pages: 400, pageChars: 6000, scans: 2, chunkChars: 60000, chunks: 3, maxTokens: 6000, timeoutMs: 120000 };
+const KIND = 'planscope', SET_ID = 'planscope', ALERT_KEY = 'gc_planscope_alerts';
+const DEFAULTS = { selfPerform: [], lowPct: 25, highPct: 40, rules: {} };
+
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function obj(v){ return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+function clip(v, n){ v = s(v).replace(/\s+/g, ' '); return v.length > n ? v.slice(0, n - 1) + '…' : v; }
+function norm(v){ return low(v).replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+function nowIso(t){ return new Date(t == null ? Date.now() : t).toISOString(); }
+function uid(p){ return p + '_' + crypto.randomBytes(5).toString('hex'); }
+function TC(){ return require('./trades.js'); }
+function TG(){ return require('./tradeguess.js'); }
+
+/* ── never a price, never labor (the scope a sub sees; the draft too) ── */
+const PRICE_RX = /[$€£]\s?-?\d|\b\d[\d,]*(\.\d+)?\s*(dollars|usd)\b|\b(unit\s*(price|cost)s?|prices?|pricing|costs?|budget|allowance\s*of\s*\d|markup|margin|overhead|profit|o\s?&\s?p|labor\s*(rates?|hours?|costs?)|man[- ]?hours?|crew[- ]?hours?|hourly|per\s*hour|\/\s?hr\b|wages?)\b/i;
+function hasPrice(t){ return PRICE_RX.test(s(t)); }
+function scrub(t){ return s(t).split('\n').map(x => x.trim()).filter(x => x && !hasPrice(x)).join('\n'); }   /* a line that names a price / labor is dropped whole (never half a price) */
+
+/* ── trades: the master list (/trades-core.js) ── */
+const SCHED_TRADE = { door: 'Doors & hardware', window: 'Windows & doors', finish: 'Flooring', plumbing: 'Plumbing — new construction', lighting: 'Electrical' };
+const FIX = { plumbing: 'Plumbing — new construction', roofing: 'Roofing', 'windows and doors': 'Windows & doors' };
+function masterList(){ const out = []; try { TC().groups(null, 'sub').forEach(g => arr(g.trades).forEach(t => { if (t && t.en) out.push(t.en); })); } catch (e) {} return out; }
+function master(name){
+  const n = norm(name); if (!n) return '';
+  if (FIX[n]) return FIX[n];
+  try { const c = TC().canon([s(name)]); if (c.ids.length) return TC().label(c.ids[0], 'en') || s(name); } catch (e) {}
+  return s(name).slice(0, 60);
+}
+/* two trade names for the same work: equal, one inside the other, or the same master trade */
+function tmatch(a, b){
+  const x = norm(a), y = norm(b); if (!x || !y) return false;
+  if (x === y || x.indexOf(y) > -1 || y.indexOf(x) > -1) return true;
+  try { return TC().same([s(a)], [s(b)]); } catch (e) { return false; }
+}
+function selfPerf(trade, set){ return arr(set && set.selfPerform).some(t => tmatch(t, trade)); }
+function ruleFor(trade, set){ const R = obj(set && set.rules); const k = Object.keys(R).find(t => tmatch(t, trade)); return k ? obj(R[k]) : null; }
+
+/* ════════════ A. rule-based reading (no AI) ════════════ */
+const SHEET_RX = /\b(FP|AD|ID|EL|MP|PL|CS|CG|CU|[ASCMPEGLDIHTF])[-.]?(\d{1,3}(?:\.\d{1,2})?[A-Z]?)\b/;
+const DISC = { A: 'Architectural', AD: 'Architectural', ID: 'Interiors', I: 'Interiors', S: 'Structural', C: 'Civil', CS: 'Civil', CG: 'Civil', CU: 'Civil', M: 'Mechanical', H: 'Mechanical', P: 'Plumbing', PL: 'Plumbing', MP: 'Plumbing', E: 'Electrical', EL: 'Electrical', FP: 'Fire protection', F: 'Fire protection', L: 'Landscape', G: 'General', T: 'General', D: 'Demolition' };
+const TITLE_RX = /(PLAN|SCHEDULES?|ELEVATIONS?|SECTIONS?|DETAILS?|NOTES|INDEX|COVER|LEGEND|DIAGRAMS?|RISER|SITE)\b/;
+function sheetOf(pageText){
+  const lines = s(pageText).split('\n').map(x => x.trim()).filter(Boolean);
+  let no = '', title = '';
+  /* "SHEET A-501" / "SHEET NO.: A-501" first, else a short line that is only a sheet number (title blocks sit at the end) */
+  for (const l of lines) { const m = /\bSHEET(?:\s*(?:NO\.?|NUMBER|#))?\s*[:.]?\s*([A-Z]{1,3}[-.]?\d{1,3}(?:\.\d{1,2})?[A-Z]?)\b/.exec(l); if (m) { no = m[1]; break; } }
+  if (!no) for (const l of lines.slice().reverse()) { if (l.length <= 9) { const m = SHEET_RX.exec(l); if (m && m[0].length >= l.length - 1) { no = m[0]; break; } } }
+  if (no) no = no.replace(/^([A-Z]{1,3})[.\s]?(\d)/, '$1-$2');
+  for (const l of lines) { if (l.length >= 6 && l.length <= 60 && TITLE_RX.test(l) && l === l.toUpperCase() && !/^SHEET\b/.test(l)) { title = l; break; } }
+  const pre = (/^([A-Z]{1,3})/.exec(no) || [])[1] || '';
+  return { no, title, disc: DISC[pre] || (pre ? DISC[pre[0]] || '' : '') };
+}
+function sheetIndex(pageText){
+  const t = s(pageText); if (!/(SHEET|DRAWING)\s+(INDEX|LIST)|INDEX\s+OF\s+DRAWINGS|LIST\s+OF\s+DRAWINGS/i.test(t)) return [];
+  const out = [];
+  t.split('\n').forEach(l => { const m = /^\s*([A-Z]{1,3}[-.]?\d{1,3}(?:\.\d{1,2})?[A-Z]?)\s+(.{4,80}?)\s*$/.exec(l); if (m && !/^SHEET/i.test(m[2])) out.push({ no: m[1].replace(/^([A-Z]{1,3})[.]?(\d)/, '$1-$2'), title: clip(m[2], 80) }); });
+  return out.slice(0, 300);
+}
+function specSections(text){
+  const out = [], seen = {};
+  const add = (a, b, c, title, where) => { const code = a + ' ' + b + ' ' + c; if (seen[code] || +a > 49) return; seen[code] = 1; out.push({ code, div: a, title: clip(title.replace(/\s+/g, ' ').replace(/[-–—:\s]+$/, ''), 70), where }); };
+  s(text).replace(/SECTION\s+(\d{2})\s?(\d{2})\s?(\d{2})\s*[-–—:]?\s*([A-Z][A-Z0-9 ,&\/'-]{3,60})/g, (m, a, b, c, t) => { add(a, b, c, t, 'section'); return m; });
+  s(text).split('\n').forEach(l => { const m = /^\s*(\d{2})\s(\d{2})\s(\d{2})\s+[-–—]?\s*([A-Z][A-Za-z ,&\/'-]{3,60})\s*$/.exec(l); if (m) add(m[1], m[2], m[3], m[4], 'toc'); });
+  return out.slice(0, 200);
+}
+const SCHED_HEAD = [['door', /\bDOOR\s+(AND\s+FRAME\s+)?SCHEDULE\b/i], ['window', /\bWINDOW\s+SCHEDULE\b/i], ['finish', /\b(ROOM\s+)?FINISH\s+SCHEDULE\b/i],
+  ['plumbing', /\bPLUMBING\s+FIXTURE\s+SCHEDULE\b/i], ['lighting', /\bLIGHT(ING)?\s+FIXTURE\s+SCHEDULE\b/i]];
+const ROW_RX = { door: /^\s*(\d{2,4}[A-Z]?(?:\.\d)?)\s+\S/, window: /^\s*([A-Z]{1,2}-?\d{0,3}|\d{1,3}[A-Z]?)\s+\S/, finish: /^\s*(\d{2,4}[A-Z]?)\s+[A-Z]/, plumbing: /^\s*([A-Z]{1,3}-?\d{1,2}[A-Z]?)\s+\S/, lighting: /^\s*([A-Z]{1,3}-?\d{0,2}[A-Z]?)\s+\S/ };
+const ITEM = { door: ['Doors', 'door marks listed'], window: ['Windows', 'window marks listed'], finish: ['Rooms with finishes', 'rooms listed'], plumbing: ['Plumbing fixture types', 'fixture types listed'], lighting: ['Light fixture types', 'fixture types listed'] };
+/* one page → its schedules: what they state (rows listed; a QTY column's numbers → each 🔵, their sum 🟡) */
+function schedules(pageText, sheet){
+  const lines = s(pageText).split('\n'), out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const hit = SCHED_HEAD.find(h => h[1].test(lines[i])); if (!hit) continue;
+    const kind = hit[0], rows = [], rx = ROW_RX[kind];
+    let qtyCol = false, j = i + 1;
+    for (; j < lines.length && j < i + 160; j++) {
+      const l = lines[j]; if (SCHED_HEAD.some(h => h[1].test(l)) || /^\s*(GENERAL\s+NOTES|NOTES:|KEYNOTES)/i.test(l)) break;
+      if (/\b(MARK|NO\.|ROOM|TYPE|TAG)\b/.test(l) && /\b(QTY|QUANTITY|COUNT)\b/i.test(l)) { qtyCol = true; continue; }
+      if (/\b(MARK|NO\.|ROOM\s+NAME|TAG|TYPE)\b/.test(l) && !rx.test(l)) continue;
+      if (!l.trim()) { if (rows.length) break; continue; }
+      if (rx.test(l) && !/SCHEDULE/i.test(l)) rows.push(l.trim());
+    }
+    if (!rows.length) continue;
+    const ref = (sheet && sheet.no ? sheet.no + ' ' : '') + kind.replace('plumbing', 'plumbing fixture').replace('lighting', 'lighting fixture').replace('finish', 'room finish') + ' schedule';
+    const sc = { kind, ref, rows: rows.slice(0, 400), trade: SCHED_TRADE[kind], counts: [] };
+    sc.counts.push({ trade: sc.trade, item: ITEM[kind][0], qty: rows.length, unit: ITEM[kind][1], source: ref, conf: 'stated', quote: rows.length + ' rows in the ' + ref });
+    if (kind === 'finish') {
+      /* rooms with finishes: the finish words each row names (floor / base / wall / ceiling) → the trades that carry them */
+      const words = rows.join(' ').toUpperCase(), also = [];
+      if (/\b(CPT|CARPET|LVT|LVP|VCT|TILE|SEALED|POLISHED|RUBBER|EPOXY)\b/.test(words)) also.push('Flooring');
+      if (/\b(PT|PAINT|EPX)\b/.test(words)) also.push('Paint');
+      if (/\b(ACT|ACOUSTIC|GYP\s*CLG|GWB\s*CLG)\b/.test(words)) also.push('Acoustic ceilings');
+      if (/\b(CT|PORC|CERAMIC|QT)\b/.test(words)) also.push('Tile');
+      sc.alsoTrades = also;
+      also.filter(t => t !== 'Flooring').forEach(t => sc.counts.push({ trade: t, item: 'Rooms with finishes', qty: rows.length, unit: 'rooms listed', source: ref, conf: 'stated', quote: rows.length + ' rows in the ' + ref }));
+    }
+    if (qtyCol) {
+      let sum = 0, n = 0;
+      rows.forEach(r => { const m = /(\d{1,4})\s*$/.exec(r); if (m) { sum += +m[1]; n++; } });
+      if (n === rows.length && sum > 0) sc.counts.push({ trade: sc.trade, item: kind === 'plumbing' ? 'Plumbing fixtures (total)' : kind === 'lighting' ? 'Light fixtures (total)' : ITEM[kind][0] + ' (total)', qty: sum, unit: 'each', source: ref, conf: 'derived', quote: 'sum of the QTY column (' + n + ' rows)' });
+    }
+    out.push(sc); i = j - 1;
+  }
+  return out;
+}
+/* files [{ name, pages: [text] }] → what the rules read */
+function ruleRead(files){
+  const sheets = [], index = [], sections = [], scheds = [], tradeRefs = {};
+  const addT = (tr, ref) => { tr = master(tr); if (!tr) return; const l = tradeRefs[tr] || (tradeRefs[tr] = []); if (ref && l.indexOf(ref) < 0 && l.length < 20) l.push(ref); };
+  arr(files).forEach(f => {
+    arr(f.pages).forEach((pg, i) => {
+      const sh = sheetOf(pg); sh.file = f.name; sh.page = i + 1;
+      if (sh.no || sh.title) sheets.push(sh);
+      sheetIndex(pg).forEach(x => index.push(x));
+      schedules(pg, sh).forEach(sc => { scheds.push(sc); addT(sc.trade, sc.ref); arr(sc.alsoTrades).forEach(t => addT(t, sc.ref)); });
+      if (sh.no) { try { TG().sheetTrades(sh.no).forEach(t => addT(t, sh.no + (sh.title ? ' ' + clip(sh.title, 40) : ''))); } catch (e) {} }
+    });
+    specSections(arr(f.pages).join('\n')).forEach(sec => { sections.push(Object.assign({ file: f.name }, sec)); let tl = []; try { tl = TG().tradesIn(sec.title); } catch (e) { tl = []; } (tl.length ? tl : arr(TG().CSI[sec.div]).slice(0, 1)).forEach(t => addT(t, sec.code + ' ' + sec.title)); });   /* the section's own title first ("GYPSUM BOARD" → Drywall), else the division's first trade — never the whole division */
+  });
+  const counts = []; scheds.forEach(sc => sc.counts.forEach(c => counts.push(c)));
+  return { sheets: sheets.slice(0, 600), index: index.slice(0, 300), sections: sections.slice(0, 200), schedules: scheds.map(x => ({ kind: x.kind, ref: x.ref, trade: x.trade, rows: x.rows.length })), counts, tradeRefs };
+}
+
+/* ════════════ A. the AI part ════════════ */
+const TOOL = { name: 'plan_scopes', description: 'Per-trade draft bid scopes read from construction plans and specifications.',
+  input_schema: { type: 'object', properties: { trades: { type: 'array', items: { type: 'object', properties: {
+    trade: { type: 'string', description: 'The trade, exactly one name from the master list given.' },
+    inclusions: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, ref: { type: 'string', description: 'sheet number / spec section it comes from, e.g. "A-501 door schedule" or "09 29 00"' } }, required: ['text'] } },
+    exclusions: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, ref: { type: 'string' } }, required: ['text'] }, description: 'Work the documents say is by others / not in contract / by owner (NIC, OFCI) — only what the documents say.' },
+    refs: { type: 'array', items: { type: 'object', properties: { ref: { type: 'string' }, what: { type: 'string' } }, required: ['ref'] } },
+    counts: { type: 'array', items: { type: 'object', properties: { item: { type: 'string' }, qty: { type: ['number', 'null'] }, unit: { type: 'string' }, source: { type: 'string', description: 'sheet / schedule / spec where the number is written' }, basis: { type: 'string', enum: ['stated', 'derived', 'unknown'] }, quote: { type: 'string', description: 'the exact words from the document that state the number' } }, required: ['item', 'basis'] } },
+    checklist: { type: 'array', items: { type: 'string' }, description: 'What a sub\'s bid for this trade must cover / state to be complete.' } }, required: ['trade'] } } }, required: ['trades'] } };
+const PROMPT = 'You are helping a general contractor turn plans and specifications into bid scopes for subcontractors. Read the document text below ' +
+  '(pages are marked [file · page · sheet]) and call plan_scopes with one entry per trade that has work in these documents.\n' +
+  'RULES — follow every one:\n' +
+  '1. trade: pick ONLY from this master list: {LIST}\n' +
+  '2. inclusions / exclusions: short lines in the documents\' own words, each with the sheet number or spec section it comes from (ref). Exclusions only when the documents say "by others", "NIC", "by owner", "not in contract" or similar — never invent "typical" exclusions.\n' +
+  '3. counts: ONLY numbers written in the documents (a schedule, a table, a note that states a quantity). basis "stated" with the exact quote that states it; "derived" only when you added up stated numbers (say so in quote); otherwise basis "unknown" and qty null. NEVER estimate, scale or guess a quantity. No material lists, no takeoff.\n' +
+  '4. NEVER write a price, a cost, a dollar amount, labor hours, labor rates or crew sizes.\n' +
+  '5. checklist: what that trade\'s bid must cover or state (items, schedule references, alternates, submittals, testing, warranty) — from the documents.\n' +
+  '6. If the documents do not mention something, leave it out.';
+function chunksOf(files, sheetsBy){
+  const parts = [];
+  arr(files).forEach(f => arr(f.pages).forEach((pg, i) => { const sh = sheetsBy[f.name + '#' + (i + 1)]; const t = s(pg).slice(0, LIMITS.pageChars); if (t) parts.push('[' + f.name + ' · p' + (i + 1) + (sh && sh.no ? ' · ' + sh.no + (sh.title ? ' ' + sh.title : '') : '') + ']\n' + t); }));
+  const chunks = []; let cur = '';
+  for (const p of parts) { if (cur && cur.length + p.length > LIMITS.chunkChars) { chunks.push(cur); cur = ''; if (chunks.length >= LIMITS.chunks) break; } cur += (cur ? '\n\n' : '') + p.slice(0, LIMITS.chunkChars); }
+  if (cur && chunks.length < LIMITS.chunks) chunks.push(cur);
+  const used = chunks.reduce((n, c) => n + c.length, 0), all = parts.reduce((n, c) => n + c.length, 0);
+  return { chunks, capped: used < all - 10, chars: used };
+}
+/* a count from the AI: kept 🔵 only when its quote is in the text and holds the number; 🟡 when it says it added up stated numbers; else no number */
+function squash(t){ return low(t).replace(/[^a-z0-9]+/g, ' ').trim(); }
+function verifyCount(c, corpus){
+  const qty = typeof c.qty === 'number' && isFinite(c.qty) && c.qty > 0 && c.qty < 100000 ? Math.round(c.qty * 100) / 100 : null;
+  const q = squash(c.quote), inText = q.length >= 4 && corpus.indexOf(q) > -1, numIn = qty != null && new RegExp('(^|\\D)' + String(qty).replace('.', '\\.') + '(\\D|$)').test(s(c.quote));
+  const base = { item: clip(c.item, 120), unit: clip(c.unit, 30), source: clip(c.source, 120) };
+  if (qty != null && c.basis === 'stated' && inText && numIn) return Object.assign(base, { qty, conf: 'stated', quote: clip(c.quote, 200) });
+  if (qty != null && c.basis === 'derived' && s(c.quote)) return Object.assign(base, { qty, conf: 'derived', quote: clip(c.quote, 200) });
+  return Object.assign(base, { qty: null, conf: '', quote: '' });
+}
+const BASE_CHECK = ['States every exclusion in writing', 'Covers all inclusions listed in this scope', 'Acknowledges every addendum issued'];
+const TRADE_CHECK = { drywall: ['Level of finish stated', 'Fire-rated assemblies per the drawings'], paint: ['Number of coats / system per the finish schedule'], flooring: ['Floor prep / leveling stated', 'Base included as scheduled'],
+  'doors and hardware': ['Frames, doors and hardware per the door schedule'], electrical: ['Fixtures per the lighting fixture schedule', 'Permit and inspections'], 'plumbing new construction': ['Fixtures per the plumbing fixture schedule', 'Permit and inspections'],
+  hvac: ['Equipment per the mechanical schedule', 'Test and balance stated'], 'acoustic ceilings': ['Grid and tile per the reflected ceiling plan'] };
+function checklistFor(trade, counts){
+  const k = norm(trade), extra = Object.keys(TRADE_CHECK).filter(x => k === x || k.indexOf(x) > -1).map(x => TRADE_CHECK[x]).reduce((a, b) => a.concat(b), []);
+  const fromCounts = arr(counts).filter(c => c.qty != null && c.conf === 'stated').map(c => 'Covers all ' + c.qty + ' ' + low(c.item) + ' (' + c.source + ')');
+  return BASE_CHECK.concat(extra, fromCounts);
+}
+function uniqBy(l, f){ const seen = {}; return arr(l).filter(x => { const k = f(x); if (!k || seen[k]) return false; seen[k] = 1; return true; }); }
+function cleanLine(x){ const t = scrub(typeof x === 'string' ? x : s(x && x.text)).replace(/\n/g, ' '); return t ? { text: clip(t, 300), ref: clip(scrub(x && x.ref), 80) } : null; }
+/* the rules + the AI answers + the job's trades + ⚙ settings → the draft trades */
+function mergeDrafts(rule, ai, jobTrades, set, corpus){
+  const by = {}, order = [];
+  const get = tr => { const m = master(tr); if (!m) return null; let k = Object.keys(by).find(x => tmatch(x, m)); if (!k) { k = m; by[k] = { trade: m, inclusions: [], exclusions: [], refs: [], counts: [], checklist: [], src: [] }; order.push(k); } return by[k]; };
+  arr(jobTrades).forEach(t => { const d = get(t); if (d) d.src.push('job'); });
+  Object.keys(obj(rule && rule.tradeRefs)).forEach(t => { const d = get(t); if (!d) return; d.src.push('plans'); rule.tradeRefs[t].forEach(r => d.refs.push({ ref: r, what: 'named on the plans / specs' })); });
+  arr(rule && rule.counts).forEach(c => { const d = get(c.trade); if (d) d.counts.push({ item: c.item, qty: c.qty, unit: c.unit, source: c.source, conf: c.conf, quote: c.quote, by: 'rules' }); });
+  arr(ai).forEach(t => {
+    const d = get(t && t.trade); if (!d) return; d.src.push('ai');
+    arr(t.inclusions).forEach(x => { const l = cleanLine(x); if (l) d.inclusions.push(l); });
+    arr(t.exclusions).forEach(x => { const l = cleanLine(x); if (l) d.exclusions.push(l); });
+    arr(t.refs).forEach(x => { const r = clip(scrub(x && x.ref), 80); if (r) d.refs.push({ ref: r, what: clip(scrub(x.what), 120) }); });
+    arr(t.counts).forEach(c => { if (!c || !s(c.item) || hasPrice(c.item)) return; const v = verifyCount(c, corpus || ''); if (!d.counts.some(y => y.by === 'rules' && tmatch(y.item, v.item) && y.qty != null)) d.counts.push(Object.assign(v, { by: 'ai' })); });
+    arr(t.checklist).forEach(x => { const l = scrub(x).replace(/\n/g, ' '); if (l) d.checklist.push(clip(l, 200)); });
+  });
+  return order.map(k => {
+    const d = by[k], R = ruleFor(d.trade, set);
+    const out = { id: 'psd_' + crypto.createHash('sha1').update(norm(d.trade)).digest('hex').slice(0, 10), trade: d.trade, mode: 'claude', status: 'draft', selfPerform: selfPerf(d.trade, set),
+      inclusions: uniqBy(d.inclusions, x => squash(x.text)).slice(0, 40), exclusions: uniqBy(d.exclusions, x => squash(x.text)).slice(0, 30), refs: uniqBy(d.refs, x => low(x.ref)).slice(0, 30),
+      counts: uniqBy(d.counts, x => squash(x.item) + '|' + x.source).slice(0, 40), checklist: [], from: uniqBy(d.src, x => x) };
+    out.checklist = uniqBy(checklistFor(d.trade, out.counts).concat(d.checklist).map(x => ({ text: x })), x => squash(x.text)).slice(0, 30);
+    return applyRules(out, R);
+  });
+}
+/* ⚙ Scope rules: a trade's always-include / always-exclude / checklist lines, on top of the reading (marked rule) */
+function applyRules(d, R){
+  if (!R) return d;
+  const has = (l, t) => l.some(x => squash(x.text) === squash(t));
+  arr(R.include).forEach(t => { t = scrub(t); if (t && !has(d.inclusions, t)) d.inclusions.push({ text: clip(t, 300), ref: '⚙ rule', rule: true }); });
+  arr(R.exclude).forEach(t => { t = scrub(t); if (t && !has(d.exclusions, t)) d.exclusions.push({ text: clip(t, 300), ref: '⚙ rule', rule: true }); });
+  arr(R.checklist).forEach(t => { t = scrub(t); if (t && !has(d.checklist, t)) d.checklist.push({ text: clip(t, 200), rule: true }); });
+  return d;
+}
+/* the text a sub reads (published): inclusions, by others, the counts the plans state, the references, what the bid must cover.
+   Never the 🏠 self-perform mark, never a price, never a material list. */
+function scopeText(d){
+  const L = [];
+  if (arr(d.inclusions).length) { L.push('INCLUDES:'); d.inclusions.forEach(x => L.push('• ' + x.text + (x.ref && x.ref !== '⚙ rule' ? ' (' + x.ref + ')' : ''))); }
+  if (arr(d.exclusions).length) { L.push('', 'EXCLUDED / BY OTHERS:'); d.exclusions.forEach(x => L.push('• ' + x.text + (x.ref && x.ref !== '⚙ rule' ? ' (' + x.ref + ')' : ''))); }
+  const cs = arr(d.counts).filter(c => c.qty != null && (c.conf === 'stated' || c.conf === 'derived'));
+  if (cs.length) { L.push('', 'COUNTS STATED ON THE PLANS (verify on the drawings):'); cs.forEach(c => L.push('• ' + c.item + ': ' + c.qty + (c.unit ? ' ' + c.unit : '') + ' — ' + c.source + (c.conf === 'derived' ? ' (added up)' : ''))); }
+  if (arr(d.refs).length) L.push('', 'REFERENCES: ' + d.refs.map(r => r.ref).slice(0, 20).join(' · '));
+  if (arr(d.checklist).length) { L.push('', 'YOUR BID MUST COVER / STATE:'); d.checklist.forEach(x => L.push('☐ ' + x.text)); }
+  return scrub(L.join('\n')).slice(0, 20000);
+}
+/* staff edits of the draft (the review screen) → a clean draft row */
+function cleanDraft(x, old, who, at){
+  x = obj(x); old = obj(old);
+  const lines = (l, n) => arr(l).map(cleanLine).filter(Boolean).slice(0, n);
+  const counts = arr(x.counts).map(c => { c = obj(c); const qty = c.qty === '' || c.qty == null ? null : Number(c.qty); const src = clip(scrub(c.source), 120);
+    /* a number needs a source; a number staff typed with no source is dropped (never a guess) */
+    const ok = qty != null && isFinite(qty) && qty > 0 && !!src;
+    return s(c.item) && !hasPrice(c.item) ? { item: clip(scrub(c.item), 120), qty: ok ? qty : null, unit: clip(scrub(c.unit), 30), source: src, conf: ok ? (c.conf === 'derived' ? 'derived' : 'stated') : '', quote: clip(c.quote, 200), by: c.by === 'rules' || c.by === 'ai' ? c.by : 'staff' } : null; }).filter(Boolean).slice(0, 40);
+  return { id: s(x.id) || s(old.id) || uid('psd'), trade: master(x.trade || old.trade), mode: 'claude', status: 'draft', selfPerform: !!old.selfPerform,
+    inclusions: lines(x.inclusions, 60), exclusions: lines(x.exclusions, 40), refs: arr(x.refs).map(r => ({ ref: clip(scrub(r && r.ref), 80), what: clip(scrub(r && r.what), 120) })).filter(r => r.ref).slice(0, 30),
+    counts, checklist: arr(x.checklist).map(c => ({ text: clip(scrub(typeof c === 'string' ? c : c && c.text), 200), rule: !!(c && c.rule) })).filter(c => c.text).slice(0, 40), from: arr(old.from),
+    editedAt: at, editedBy: who, publishedAt: s(old.publishedAt), skip: x.skip === true };
+}
+/* PUBLISH: the drafts → the job's tradeScopes (mode 'claude'); a trade already on the job keeps its id / files / closed state */
+function publish(job, ps, ids, who, at){
+  job = Object.assign({}, job); ps = Object.assign({}, ps);
+  const pick = arr(ps.drafts).filter(d => d && !d.skip && (!arr(ids).length || ids.indexOf(d.id) > -1));
+  if (!pick.length) return { err: 'Nothing to publish — every trade is unticked.' };
+  const ts = arr(job.tradeScopes).map(x => Object.assign({}, x)), done = [];
+  pick.forEach(d => {
+    const text = scopeText(d); if (!text) return;
+    let row = ts.find(x => x && tmatch(x.trade, d.trade));
+    if (!row) { row = { id: 'ts_' + crypto.randomBytes(4).toString('hex'), trade: d.trade, files: [] }; ts.push(row); }
+    if (row.mode === 'manual' && s(row.scope) && s(row.scope) !== s(row.psText)) row.scopeBefore = s(row.scope).slice(0, 8000);   /* a typed scope is kept beside it */
+    Object.assign(row, { scope: text, psText: text, mode: 'claude', psDraftId: d.id, at, by: who });
+    done.push(d.trade);
+  });
+  job.tradeScopes = ts;
+  const want = arr([]).concat(s(job.tradesSought).split(/\s*[,;]\s*/).filter(Boolean));
+  done.forEach(t => { if (!want.some(w => tmatch(w, t))) want.push(t); });
+  job.tradesSought = want.join(', '); job.tradesPicked = true;
+  job.log = arr(job.log).concat([{ at, by: who, what: clip('📐 Scopes from plans published to the bid site: ' + done.join(', '), 300) }]).slice(-300);
+  ps.drafts = arr(ps.drafts).map(d => pick.indexOf(d) > -1 ? Object.assign({}, d, { status: 'published', publishedAt: at, publishedBy: who }) : d);
+  ps.status = 'published'; ps.publishedAt = at; ps.publishedBy = who;
+  return { job, ps, published: done };
+}
+
+/* ════════════ B. coverage ════════════ */
+const STOP = new Set('the a an and or of for to in on at by with all any per each bid bids must covers cover covered include includes included including state states stated listed shown this that scope work provide furnish install new existing as be is are from its it our your item items every'.split(' '));
+function keyWords(t){ return Array.from(new Set(low(t).replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(w => w.length >= 3 && !STOP.has(w) && !/^\d+$/.test(w)).map(w => w.replace(/(ies)$/, 'y').replace(/s$/, '')))); }
+function overlap(a, b){ const A = keyWords(a), B = keyWords(b); if (!A.length || !B.length) return 0; const bs = new Set(B); return A.filter(w => bs.has(w)).length / A.length; }
+function bidTexts(b){
+  const rd = obj(b && b.read), q = obj(b && b.quote);
+  const inc = arr(rd.inclusions).concat(arr(rd.scopeItems), arr(rd.lines).map(l => s(l && l.desc)), [s(b && b.scope)]).filter(Boolean);
+  const exc = arr(rd.exclusions).concat(s(b && b.notes).split('\n').filter(l => /exclud|not included|by others|n\.?i\.?c/i.test(l))).filter(Boolean);
+  return { inc, exc, lines: arr(rd.lines), read: rd.status === 'read' || !!arr(rd.inclusions).length || !!q.scopeText };
+}
+/* one bid against the trade's checklist and inclusions → { covered, total, gaps: [text], hits: [ {exc, ours} ] } */
+function checkBid(b, d){
+  const t = bidTexts(b), inc = t.inc.join('\n'), out = { covered: 0, total: 0, gaps: [], hits: [], read: t.read };
+  arr(d && d.checklist).forEach(c => {
+    const text = s(c.text); if (/^(states every exclusion|acknowledges every addendum|covers all inclusions listed)/i.test(text)) return;   /* paperwork items: not read from a price */
+    out.total++;
+    const excl = t.exc.find(e => overlap(text, e) >= 0.5), inn = t.inc.some(l => overlap(text, l) >= 0.5) || overlap(text, inc) >= 0.67;
+    if (inn && !excl) out.covered++; else out.gaps.push(text);
+  });
+  arr(d && d.inclusions).forEach(x => { const e = t.exc.find(y => Math.max(overlap(x.text, y), overlap(y, x.text)) >= 0.6); if (e) out.hits.push({ exc: clip(e, 160), ours: clip(x.text, 160) }); });
+  return out;
+}
+function liveBids(bids, trade){ return arr(bids).filter(b => b && !b.withdrawn && !b.notSelected && tmatch(b.trade, trade)); }
+function money(n){ return n == null || !isFinite(n) ? '—' : '$' + Math.round(n).toLocaleString('en-US'); }
+function median(l){ const x = l.slice().sort((a, b) => a - b); if (!x.length) return null; const m = Math.floor(x.length / 2); return x.length % 2 ? x[m] : (x[m - 1] + x[m]) / 2; }
+/* trades = the draft / scope rows; audience = bid-hub audience(job) [{ email, trades, how, userId }]; activity = [{ userId, kind }]; bids = bid-hub subBids */
+function coverage(trades, ctx){
+  ctx = ctx || {}; const set = Object.assign({}, DEFAULTS, ctx.settings || {});
+  const aud = arr(ctx.audience), act = arr(ctx.activity), bids = arr(ctx.bids);
+  const viewers = {}; act.forEach(a => { if (a && a.kind === 'view' || a && a.kind === 'download') viewers[s(a.userId)] = 1; });
+  return arr(trades).map(d => {
+    const tr = s(d.trade), inTr = x => !arr(x.trades).length || arr(x.trades).some(t => tmatch(t, tr));
+    const inv = aud.filter(x => x.how === 'invited' && inTr(x)), seen = aud.filter(x => inTr(x) && x.userId && viewers[x.userId]);
+    const lb = liveBids(bids, tr), amts = lb.map(b => b.amount).filter(a => a != null && isFinite(a) && a > 0);
+    const checks = lb.map(b => Object.assign({ key: s(b.source || 'portal') + ':' + s(b.id), company: s(b.company || b.sub || b.email) || 'Sub', amount: b.amount }, checkBid(b, d)));
+    const best = checks.slice().sort((a, b) => (b.total ? b.covered / b.total : 0) - (a.total ? a.covered / a.total : 0))[0];
+    return { trade: tr, selfPerform: !!d.selfPerform || selfPerf(tr, set), invited: inv.length, viewed: seen.length, bids: lb.length, low: amts.length ? Math.min.apply(null, amts) : null, high: amts.length ? Math.max.apply(null, amts) : null,
+      checklist: best ? { covered: best.covered, total: best.total, company: best.company } : { covered: 0, total: arr(d.checklist).length, company: '' }, red: lb.length === 0, checks };
+  });
+}
+
+/* ════════════ C. alert content ════════════ */
+function latestAddendum(job){ return arr(job && job.addenda).filter(a => a && a.publishedAt).map(a => ({ num: a.num, at: s(a.publishedAt) })).sort((a, b) => b.at.localeCompare(a.at))[0] || null; }
+/* the flags of one job (pure): trades (drafts or scope rows), bids, settings, the job (addenda) */
+function flags(trades, bids, set, job){
+  set = Object.assign({}, DEFAULTS, set || {}); const lowPct = +set.lowPct || 25, highPct = +set.highPct || 40, add = latestAddendum(job);
+  const F = { none: [], one: [], low: [], high: [], gap: [], addendum: [], yellow: [] };
+  arr(trades).forEach(d => {
+    const tr = s(d.trade), lb = liveBids(bids, tr), priced = lb.filter(b => b.amount != null && isFinite(b.amount) && b.amount > 0);
+    if (!lb.length) F.none.push(tr); else if (lb.length === 1) F.one.push({ trade: tr, company: s(lb[0].company || lb[0].sub) || 'one sub' });
+    priced.forEach(b => {
+      const others = priced.filter(x => x !== b).map(x => x.amount), m = median(others), co = s(b.company || b.sub) || 'Sub';
+      if (m != null && b.amount < m * (1 - lowPct / 100)) F.low.push({ trade: tr, company: co, amount: b.amount, vs: m, pct: Math.round((1 - b.amount / m) * 100) });
+      if (m != null && b.amount > m * (1 + highPct / 100)) F.high.push({ trade: tr, company: co, amount: b.amount, vs: m, pct: Math.round((b.amount / m - 1) * 100) });
+    });
+    /* below a 🔵 stated count: the bid's own lines name the item with a smaller number */
+    lb.forEach(b => arr(d.counts).filter(c => c.conf === 'stated' && c.qty != null).forEach(c => {
+      const words = keyWords(c.item); if (!words.length) return;
+      bidTexts(b).lines.concat(arr(obj(b.read).scopeItems).map(x => ({ desc: x }))).forEach(l => {
+        const desc = s(l && l.desc); if (!words.some(w => keyWords(desc).indexOf(w) > -1)) return;
+        const n = l && l.qty != null && l.qty !== '' ? Number(String(l.qty).replace(/[^0-9.]/g, '')) : Number((/(\d{1,5})\s*(ea|each|pcs?|units?|doors?|windows?|fixtures?|rooms?)\b/i.exec(desc) || [])[1]);
+        if (isFinite(n) && n > 0 && n < c.qty && !F.low.some(x => x.trade === tr && x.company === (s(b.company || b.sub) || 'Sub') && x.count)) F.low.push({ trade: tr, company: s(b.company || b.sub) || 'Sub', count: true, item: c.item, has: n, stated: c.qty, source: c.source });
+      });
+    }));
+    lb.forEach(b => { const c = checkBid(b, d); if (c.read && (c.gaps.length || c.hits.length)) F.gap.push({ trade: tr, company: s(b.company || b.sub) || 'Sub', gaps: c.gaps.slice(0, 4), hits: c.hits.slice(0, 3) }); });
+    if (add) lb.forEach(b => { if (s(b.at) && s(b.at) < add.at) F.addendum.push({ trade: tr, company: s(b.company || b.sub) || 'Sub', num: add.num }); });
+    arr(d.counts).filter(c => c.conf === 'derived').forEach(c => F.yellow.push({ trade: tr, item: c.item, qty: c.qty, source: c.source }));
+  });
+  return F;
+}
+/* kind 'subdue' | 'ourdue2d' → { title, lines, text (SMS ≤ 300), notice } */
+function alertContent(kind, job, F, est, link){
+  const title = s(job && job.title) || 'Bid job';
+  const head = kind === 'subdue' ? '⏰ Sub bids were due — ' + title : '📅 Our bid is due in 2 days — ' + title + (s(job && job.ourDue) ? ' (' + s(job.ourDue) + (s(job.ourDueTime) ? ' ' + s(job.ourDueTime) : '') + ')' : '');
+  const L = [];
+  if (F.none.length) L.push('❌ No bids: ' + F.none.join(', '));
+  F.one.forEach(x => L.push('⚠ Only one bid: ' + x.trade + ' (' + x.company + ')'));
+  F.low.forEach(x => L.push(x.count ? '📉 ' + x.trade + ' — ' + x.company + ' lists ' + x.has + ' ' + low(x.item) + '; ' + x.source + ' states ' + x.stated : '📉 ' + x.trade + ' — ' + x.company + ' ' + money(x.amount) + ' is ' + x.pct + '% below the others (' + money(x.vs) + ')'));
+  F.high.forEach(x => L.push('📈 ' + x.trade + ' — ' + x.company + ' ' + money(x.amount) + ' is ' + x.pct + '% above the others (' + money(x.vs) + ')'));
+  F.gap.forEach(x => L.push('📋 ' + x.trade + ' — ' + x.company + ': ' + x.gaps.concat(x.hits.map(h => 'excludes "' + h.exc + '"')).slice(0, 4).join('; ')));
+  F.addendum.forEach(x => L.push('🔁 ' + x.trade + ' — ' + x.company + ' bid before addendum #' + x.num));
+  if (kind === 'ourdue2d') {
+    if (est) L.push('🧮 Estimate: ' + (est.adoptedEstId ? 'adopted into estimate ' + (est.adoptedName || est.adoptedEstId) : est.status === 'ready' ? 'auto draft READY FOR REVIEW' : 'auto draft (not adopted yet)') + (est.missing ? ' · ' + est.missing + ' trade' + (est.missing === 1 ? '' : 's') + ' need pricing' : '') + (est.takeoff ? ' · ' + est.takeoff + ' takeoff needed' : ''));
+    if (F.yellow.length) L.push('🟡 Check: ' + F.yellow.slice(0, 4).map(y => y.trade + ' ' + low(y.item) + ' ' + y.qty + ' (' + y.source + ')').join('; '));
+  }
+  if (!L.length) L.push('✅ Every trade has 2+ bids and nothing is flagged.');
+  const counts = [F.none.length ? '❌' + F.none.length : '', F.one.length ? '⚠' + F.one.length : '', F.low.length ? '📉' + F.low.length : '', F.high.length ? '📈' + F.high.length : '', F.gap.length ? '📋' + F.gap.length : '', F.addendum.length ? '🔁' + F.addendum.length : ''].filter(Boolean).join(' ');
+  const tail = link ? ' — open: ' + s(link).replace(/^https?:\/\//, '') : '';
+  let text = 'GrayCo ' + head + ': ' + (F.none.length ? 'no bids: ' + F.none.join(', ') + '. ' : '') + (counts || '✅ all covered') + tail;
+  if (text.length > 300) text = text.slice(0, 300 - tail.length - 1) + '…' + tail;
+  return { title: head, lines: L, text, notice: head + '\n' + L.join('\n') + (link ? '\nOpen: ' + link : '') };
+}
+
+/* ════════════ D. auto estimate draft ════════════ */
+function keyOf(b){ return s(b && b.source || 'portal') + ':' + s(b && b.id); }
+/* trades (drafts / scope rows), bids, settings, prev (the stored autoDraft: picks, ours, adopted) → the draft */
+/* tk = phase 2's takeoff (gc_kv gc_autotakeoff_<job>, _lib/autotakeoff.js — may not exist yet): { trades: { <trade>: { total, approved } } } —
+   "Our crews" = that trade's total once APPROVED; not approved → "draft — needs approval"; absent → "takeoff needed". A price staff typed wins. */
+function oursOf(tr, ours, tk){
+  const typed = ours[norm(tr)] != null && isFinite(+ours[norm(tr)]) && +ours[norm(tr)] > 0 ? +ours[norm(tr)] : null;
+  if (typed != null) return { amount: typed, status: 'priced', from: 'typed on the review' };
+  const T = obj(tk && tk.trades), k = Object.keys(T).find(x => tmatch(x, tr)), e = k ? obj(T[k]) : null;
+  if (e && e.approved && isFinite(+e.total) && +e.total > 0) return { amount: +e.total, status: 'priced', from: 'our takeoff (approved ' + s(obj(e.approved).by) + ')' };
+  if (e) return { amount: null, status: 'draft — needs approval', from: 'our takeoff' };
+  return { amount: null, status: 'takeoff needed', from: '' };
+}
+function autoDraft(trades, bids, set, prev, t, tk){
+  set = Object.assign({}, DEFAULTS, set || {}); prev = obj(prev); const picks = obj(prev.picks), ours = obj(prev.ours);
+  const rows = arr(trades).filter(d => d && s(d.trade)).map(d => {
+    const tr = s(d.trade), sp = !!d.selfPerform || selfPerf(tr, set), lb = liveBids(bids, tr).filter(b => b.amount != null && isFinite(b.amount) && b.amount > 0);
+    const opts = lb.map(b => { const c = checkBid(b, d); return { key: keyOf(b), company: s(b.company || b.sub || b.email) || 'Sub', amount: b.amount, awarded: !!b.awarded, selected: !!b.selected, gaps: c.gaps.length + c.hits.length, gapList: c.gaps.slice(0, 6), excl: arr(obj(b.read).exclusions).slice(0, 8), incl: arr(obj(b.read).inclusions).slice(0, 8), lines: arr(obj(b.read).lines).slice(0, 30).map(l => ({ desc: clip(l && l.desc, 160), qty: l && l.qty, unit: s(l && l.unit), amount: l && l.amount })), at: s(b.at) }; }).sort((a, b) => a.amount - b.amount);
+    const ourO = oursOf(tr, ours, tk), ourAmt = ourO.amount;
+    const auto = opts.find(o => o.awarded) || opts.find(o => o.selected) || opts.find(o => !o.gaps) || opts[0] || null;
+    let choice = s(picks[norm(tr)]), sub = null;
+    if (choice && choice !== 'ours' && !opts.some(o => 'sub:' + o.key === choice)) choice = '';   /* the picked bid is gone */
+    if (!choice) choice = sp && ourAmt != null ? 'ours' : auto ? 'sub:' + auto.key : sp ? 'ours' : 'none';
+    if (choice.indexOf('sub:') === 0) sub = opts.find(o => 'sub:' + o.key === choice) || null;
+    const row = { trade: tr, selfPerform: sp, choice, picked: !!s(picks[norm(tr)]), options: opts, ours: sp ? ourO : null };
+    if (choice === 'ours') Object.assign(row, { source: 'ours', cost: ourAmt, status: ourAmt != null ? '🏠 Our crews' : '🏠 Our crews — ' + ourO.status });
+    else if (sub) Object.assign(row, { source: 'sub', sub, cost: sub.amount, status: (sub.awarded ? '🏆 Awarded' : sub.selected ? '✔ Selected' : sub === opts[0] ? 'Low bid' : 'Picked bid') + (sub.gaps ? ' · ⚠ ' + sub.gaps + ' scope gap' + (sub.gaps === 1 ? '' : 's') : '') });
+    else Object.assign(row, { source: 'none', cost: 0, status: 'No bid — $0, needs pricing' });
+    return row;
+  });
+  const total = rows.reduce((n, r) => n + (r.cost || 0), 0);
+  return { at: nowIso(t), status: prev.adoptedEstId ? 'adopted' : prev.status === 'ready' ? 'ready' : 'auto', readyAt: s(prev.readyAt), rows, cost: Math.round(total * 100) / 100,
+    missing: rows.filter(r => r.source === 'none').length, takeoff: rows.filter(r => r.source === 'ours' && r.cost == null).length,
+    picks, ours, adoptedEstId: s(prev.adoptedEstId), adoptedName: s(prev.adoptedName), adoptedAt: s(prev.adoptedAt), adoptedBy: s(prev.adoptedBy) };
+}
+/* the GrayCo due moment (Central): the job's ourDue (+ ourDueTime), else the linked CRM lead's bid due */
+function chiOff(day){ try { const d = new Date(day + 'T12:00:00Z'); const z = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', timeZoneName: 'short' }).formatToParts(d).find(p => p.type === 'timeZoneName'); return z && /CDT/.test(z.value) ? '-05:00' : '-06:00'; } catch (e) { return '-06:00'; } }
+function ourDueAt(job, lead){
+  let d = s(job && job.ourDue).slice(0, 10), tm = s(job && job.ourDueTime);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) { const b = s(lead && (lead.bidDue || lead.bidDueDate)); d = b.slice(0, 10); tm = /T(\d{2}:\d{2})/.test(b) ? b.slice(11, 16) : s(lead && lead.bidDueTime); }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return 0;
+  return Date.parse(d + 'T' + (/^\d{2}:\d{2}$/.test(tm) ? tm + ':00' : '17:00:00') + chiOff(d)) || 0;
+}
+function subDueAt(job){
+  const d = s(job && job.bidDueDate).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return 0;
+  return Date.parse(d + 'T' + (/^\d{2}:\d{2}$/.test(s(job.bidDueTime)) ? s(job.bidDueTime) + ':00' : '23:59:59') + chiOff(d)) || 0;
+}
+function dayOf(ms){ try { return new Date(ms).toLocaleString('en-CA', { timeZone: 'America/Chicago' }).slice(0, 10); } catch (e) { return new Date(ms - 6 * 3600e3).toISOString().slice(0, 10); } }
+
+
+/* ════════════ D2. General conditions (owner 12/11) — commercial / multifamily / blank job type AND GrayCo is prime (grayCoRole not 'sub');
+   residential and sub-role jobs: none unless staff turn it on ("We're prime" toggle → gc.on).
+   GC = the superintendent's monthly cost × the job's duration in months + the company's basic items (per month × months, or lump sum)
+   + a cushion % (⚙ default 10 %, of the GC items — or of the job cost, the owner's choice, labelled). Nothing is invented: no rate →
+   "needs rate", no duration → "needs duration", an unpriced item → "needs price" (left out of the total and listed). ════════════ */
+const GC_ITEMS = [['Dumpsters', 'month'], ['Portable toilet', 'month'], ['Temporary power & water', 'month'], ['Temporary fencing', 'lump'], ['Final clean', 'lump'],
+  ['Permits & fees', 'lump'], ['Insurance & bonds', 'lump'], ['Small tools', 'month'], ['Project signage', 'lump'], ['Travel', 'month']].map(x => ({ name: x[0], basis: x[1], price: null }));
+const GC_DEFAULT = { cushionPct: 10, cushionOn: 'gc', items: GC_ITEMS };
+/* PRIME or SUB (patch PRIMESUB — the same rule as the CRM's window._gcPrimeSub.of: a person's choice, else the stamped bidRole, else
+   _lib/bid-role.js roleOf) on the job's CRM lead; no lead → the bid job's own grayCoRole 'sub'; else '' (unknown → treated as prime) */
+function roleOf(job, lead){
+  if (lead && typeof lead === 'object') {
+    try { const BR = require('./bid-role.js');
+      if (lead.bidRoleManual) return s(BR.roleOf(lead).role);
+      const st = low(lead.bidRole); if (st === 'prime' || st === 'sub') return st;
+      return s(BR.roleOf(lead).role); } catch (e) {}
+  }
+  return low(job && job.grayCoRole) === 'sub' ? 'sub' : low(job && job.primeSub) === 'prime' ? 'prime' : '';
+}
+/* insurance work is bid in Xactimate — no auto estimate draft */
+function isInsurance(job, lead){ return /insurance|claim|restoration|mitigation/i.test(s(job && job.projectType)) || !!(lead && (lead.isInsurance || s(lead.claimId) || s(lead.claimNumber) || /insurance|claim/i.test(s(lead.type) + ' ' + s(lead.leadKind)))); }
+function gcApplies(job, st, role){
+  st = obj(st); if (st.on === true) return true; if (st.on === false) return false;
+  const pt = low(job && job.projectType), r = role != null ? role : roleOf(job);
+  return r !== 'sub' && (!pt || /commercial|multi|apartment|mixed|retail|office|industrial|institution|government|public/.test(pt));
+}
+/* "90 days" → 3 (🟡 derived), "4 months" → 4 (🔵 stated), "26 weeks" → 6 (🟡) */
+function monthsOf(t){
+  const x = low(t); let m;
+  if ((m = /(\d+(?:\.\d+)?)\s*(months?|mos?)\b/.exec(x))) return { months: +m[1], conf: 'stated', from: s(t) };
+  if ((m = /(\d+)\s*(calendar\s+|working\s+)?days?\b/.exec(x))) return { months: Math.round((+m[1] / 30.4) * 10) / 10, conf: 'derived', from: s(t) };
+  if ((m = /(\d+)\s*weeks?\b/.exec(x))) return { months: Math.round((+m[1] / 4.33) * 10) / 10, conf: 'derived', from: s(t) };
+  return null;
+}
+/* the super's monthly cost: staff typed → the assigned super's Team pay (annual ÷ 12 🔵, hourly × 173.33 🟡) → a labor rate named
+   superintendent (per month 🔵 / per hour × 173.33 🟡) → null ("needs rate") */
+function superMonthly(st, people){
+  st = obj(st); people = obj(people);
+  if (st.superMonthly != null && isFinite(+st.superMonthly) && +st.superMonthly > 0) return { amount: +st.superMonthly, conf: 'stated', from: 'typed on the review' };
+  const u = arr(people.users).find(x => x && st.superEmail && low(x.email) === low(st.superEmail));
+  if (u && +u.annualSalary > 0) return { amount: Math.round(+u.annualSalary / 12), conf: 'stated', from: (s(u.name) || 'the super') + ' — Team pay (salary ÷ 12)' };
+  if (u && +u.hourlyRate > 0) return { amount: Math.round(+u.hourlyRate * 173.33), conf: 'derived', from: (s(u.name) || 'the super') + ' — $' + u.hourlyRate + '/hr × 173.33 hr/month' };
+  const lr = arr(people.laborRates).find(x => x && /superintend/i.test(s(x.name || x.role || x.title || x.desc)));
+  if (lr) { const rate = +(lr.rate || lr.cost || lr.amount || 0), per = low(lr.unit || lr.per || '');
+    if (rate > 0 && /month|mo\b/.test(per)) return { amount: rate, conf: 'stated', from: 'Labor rates — ' + s(lr.name || lr.role) };
+    if (rate > 0) return { amount: Math.round(rate * 173.33), conf: 'derived', from: 'Labor rates — ' + s(lr.name || lr.role) + ' $' + rate + '/hr × 173.33' }; }
+  return { amount: null, conf: '', from: 'needs rate' };
+}
+function generalConditions(job, st, set, people, jobCost, role){
+  st = obj(st); const G = Object.assign({}, GC_DEFAULT, obj(set && set.gc)); const r = role != null ? role : roleOf(job);
+  if (!gcApplies(job, st, r)) return { on: false, why: r === 'sub' ? 'GrayCo bids as a sub — no general conditions' : 'residential job — no general conditions', total: 0 };
+  const sup = superMonthly(st, people);
+  const dur = st.months != null && isFinite(+st.months) && +st.months > 0 ? { months: +st.months, conf: 'stated', from: 'typed on the review' } : monthsOf(job && job.duration) || { months: null, conf: '', from: 'needs duration' };
+  const lines = [], needs = [];
+  const superAmt = sup.amount != null && dur.months != null ? Math.round(sup.amount * dur.months * 100) / 100 : null;
+  lines.push({ name: 'Superintendent', basis: 'month', price: sup.amount, months: dur.months, amount: superAmt, conf: sup.conf, from: sup.from, needs: sup.amount == null ? 'needs rate' : dur.months == null ? 'needs duration' : '' });
+  const over = obj(st.items);
+  arr(G.items).forEach(it => {
+    const ov = obj(over[norm(it.name)]); if (ov.off === true) return;
+    const price = ov.price != null && isFinite(+ov.price) && +ov.price > 0 ? +ov.price : it.price != null && +it.price > 0 ? +it.price : null;
+    const amount = price == null ? null : it.basis === 'month' ? (dur.months == null ? null : Math.round(price * dur.months * 100) / 100) : price;
+    lines.push({ name: it.name, basis: it.basis, price, months: it.basis === 'month' ? dur.months : null, amount, needs: price == null ? 'needs price' : amount == null ? 'needs duration' : '' });
+  });
+  lines.forEach(l => { if (l.needs) needs.push(l.name + ': ' + l.needs); });
+  const items = Math.round(lines.reduce((n, l) => n + (l.amount || 0), 0) * 100) / 100;
+  const pct = isFinite(+G.cushionPct) ? +G.cushionPct : 10, onJob = G.cushionOn === 'job';
+  const cushion = Math.round((onJob ? (+jobCost || 0) + items : items) * pct) / 100;
+  return { on: true, superMonthly: sup, duration: dur, lines, items, cushion: { pct, on: onJob ? 'job' : 'gc', label: pct + '% of ' + (onJob ? 'the job cost' : 'the GC items'), amount: cushion }, total: Math.round((items + cushion) * 100) / 100, needs };
+}
+
+module.exports = { roleOf, isInsurance, oursOf, GC_DEFAULT, GC_ITEMS, gcApplies, monthsOf, superMonthly, generalConditions, LIMITS, KIND, SET_ID, ALERT_KEY, DEFAULTS, s, low, arr, obj, clip, norm, scrub, hasPrice, master, masterList, tmatch, selfPerf, ruleFor,
+  sheetOf, sheetIndex, specSections, schedules, ruleRead, TOOL, PROMPT, chunksOf, verifyCount, squash, checklistFor, mergeDrafts, applyRules, scopeText, cleanDraft, publish,
+  keyWords, overlap, checkBid, coverage, latestAddendum, flags, alertContent, autoDraft, ourDueAt, subDueAt, dayOf, money, keyOf };

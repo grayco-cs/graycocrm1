@@ -22,6 +22,7 @@ import { SignupFix, sfShows } from './SignupFix.jsx';   // patch DENYREASON: wha
 import { setCurLang, curLang, dloc, fmtDate, fmtDateTime, Tx, txOf, tradeName, tradeDict, projectTypeName, useTxStore, useStaticLang, statusName } from './i18n.jsx';   // patch BIDES: Spanish dates, lists and GrayCo's typed words
 import { LicBox, licErr, licUpload, LicDocFields, licProfileErr } from './TradeLic.jsx';   // patch TRADELIC: Electrical / HVAC / new-construction Plumbing need the license (number + file)
 import { teRows, teApply, teBidsFor, teSuggest, teSplitTop } from './tradeEdit.js';
+import { PlanScopeStaff, PsSubScope, psSections } from './PlanScope.jsx';   // patch PLANSCOPE: 📐 scopes from plans · coverage (staff) + the sub's sectioned scope view
 import { psNoPlans, psMailto } from './plansSoon.js';   // patch PLANSSOON   // patch TRADEEDIT: the job page's trade scopes card (staff)
 import { TradeChips as StTradeChips, AreaPicker, areaHas, areaOut, areaFrom, tradesPickedFrom, tradesOut, FinishProfile, finishMissing, AreaFlag, TC as stTC, useTradeList } from './SubTrades.jsx';   // patch SUBTRADES: the master trade list, the service-area picker, "Finish your profile"
 import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEstimateRefs, spFilter, spSignupErr, spRowsOut, spTermsOut, spBlankRow } from './SubPrice.jsx';   // patch SUBPRICE: what a sub does + their prices
@@ -4569,6 +4570,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
 
           {/* patch TRADEEDIT: staff who can edit the job add / rename / remove / reorder trades and write each scope right here */}
           {isAdmin && <TradeScopesStaff t={t} job={job} bids={jobBids} user={user} setJobs={setJobs} showToast={showToast} />}
+          {isAdmin && <PlanScopeStaff job={job} user={user} setJobs={setJobs} showToast={showToast} />}   {/* patch PLANSCOPE */}
           {/* Trade-specific scopes (optional) — one card per trade */}
           {!isAdmin && job.tradeScopes && job.tradeScopes.length > 0 && (
             <Card style={{ marginBottom: 16 }}>
@@ -4588,7 +4590,8 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                       🔨 {ts.trade ? tradeName(ts.trade, job.id) : `${t.tradeName} ${idx + 1}`}
                     </div>
                     {ts.closed && <span data-ts-closed={ts.trade || ''} style={{ marginLeft: 8, fontSize: 12, fontWeight: 600, color: styles.text2 }}>🔒 {Ls('Closed for new bids', 'Cerrado a ofertas nuevas')}</span>}   {/* patch TRADEEDIT */}
-                    {ts.scope && (
+                    {ts.scope && psSections(ts.scope) && <PsSubScope text={ts.scope} T={({ text }) => <Tx text={text} jobId={job.id} />} />}   {/* patch PLANSCOPE: a scope drafted from the plans, in sections */}
+                    {ts.scope && !psSections(ts.scope) && (
                       <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.55, fontSize: 14, color: styles.text }}>
                         <Tx text={ts.scope} jobId={job.id} />
                       </div>
