@@ -149,7 +149,8 @@ async function jobsList(){
 /* patch PLANREQ-H (owner 11/12: "it auto selected a lot of these"): a bid job's trades are only what a PERSON picked (📢 Put on bid portal,
    ✏️ Trades). Trades copied from a bid-board / GC invite by the Lead Inbox are only SUGGESTED (shown as chips to tap), never selected. */
 function tradesPicked(j){ if (!j) return false; if (j.tradesPicked === true) return true; return !(s(j.createdBy) === 'lead-inbox' || !!(j.leadInbox && s(j.leadInbox.id))); }
-function tradeSplit(v){ const seen = {}; return s(v).split(/\s*[,;]\s*/).map(x => s(x)).filter(x => { const k = low(x); if (!x || seen[k]) return false; seen[k] = 1; return true; }); }
+function tradeSplitTop(v, seps){ seps = seps || ',;\n'; var out = [], d = 0, cur = '', str = String(v == null ? '' : v); for (var i = 0; i < str.length; i++) { var c = str[i]; if (c === '(' || c === '[') d++; else if ((c === ')' || c === ']') && d > 0) d--; if (d === 0 && seps.indexOf(c) > -1) { out.push(cur.trim()); cur = ''; } else cur += c; } out.push(cur.trim()); return out.filter(Boolean); }   /* patch TRADEEDIT: split a trade list on , ; and new lines, never inside ( ) — "Masonry (CMU, brick)" is one trade */
+function tradeSplit(v){ const seen = {}; return tradeSplitTop(s(v), ',;').map(x => s(x)).filter(x => { const k = low(x); if (!x || seen[k]) return false; seen[k] = 1; return true; }); }
 function validDay(v){ const d = s(v).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || s(v).length > 10 && !/^[T ]/.test(s(v).slice(10, 11))) return ''; const x = new Date(d + 'T12:00:00Z'); return !isNaN(x) && x.toISOString().slice(0, 10) === d ? d : ''; }
 function counts(invites, bids, mail, plans, qs){
   const n = {}; const add = (id, k, v) => { if (!id) return; const o = n[id] || (n[id] = { invites: 0, bids: 0, plans: 0, leadPlans: 0, questions: 0, openQ: 0, late: 0 }); o[k] += v == null ? 1 : v; };
@@ -822,7 +823,7 @@ async function invite(who, b){
   if (!b.resend) targets = targets.filter(x => !x.invited);
   targets = targets.slice(0, 300);
   if (!b.all) {   /* patch TRADELIC: a person picked them — allowed, with a warning when the job's trades hit the licensed trade they have no license for */
-    const jt = trades.length ? trades : arr(job.tradesSought).map(x => s(x && typeof x === 'object' ? x.trade : x)).concat(typeof job.tradesSought === 'string' ? job.tradesSought.split(/\s*,\s*/) : []).filter(Boolean);
+    const jt = trades.length ? trades : arr(job.tradesSought).map(x => s(x && typeof x === 'object' ? x.trade : x)).concat(typeof job.tradesSought === 'string' ? tradeSplitTop(job.tradesSought, ',') : []).filter(Boolean);
     const TC = require('./_lib/trades.js');
     licWarn = targets.filter(x => arr(x.licNeeded).length && (!jt.length || IV.tradeHit(x.licNeeded.map(id => TC.label(id, 'en')), jt))).map(x => ({ email: x.email, company: x.company, trades: s(x.licNeededText) }));
   }
@@ -1790,4 +1791,5 @@ exports._test = { bidAmount, heldBids, bidReview, suggestFor, subStar, licFree, 
 try { require('./_lib/brand.js').installResend(); } catch (e) {}
 exports._test.pickNoPm = pickNoPm;
 exports._test.postStatus = postStatus; exports._test.takesSubBids = takesSubBids;   /* patch WONPOST (tests) */   /* patch PICKROLES (tests) */
+exports._test.tradeSplit = tradeSplit;   /* patch TRADEEDIT (tests) */
 exports._ops = { postjob, addendum };   /* patch PPLOGIN: 📢 Ready to post (bid-inbox) posts through the same postjob / addendum */

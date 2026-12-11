@@ -87,4 +87,28 @@ ok('10e the invite chips skip closed trades', app.includes('mbJobTrades(job, tru
 const idx = fs.readFileSync(path.join(WT, 'subportal/index.html'), 'utf8'), bm = /assets\/(index-[^"]+\.js)/.exec(idx);
 const bundle = bm && fs.existsSync(path.join(WT, 'subportal/assets', bm[1])) ? fs.readFileSync(path.join(WT, 'subportal/assets', bm[1]), 'utf8') : '';
 ok('11a subportal/index.html loads a bundle that has the card', bundle.includes('Add scope for subs') && bundle.includes('data-ts-add-trade'), bm && bm[1]);
+
+/* 12. commas inside ( ) — "Masonry (CMU, brick)" is one trade (coordinator 12/11: the "We are bidding:" chips split it in two) */
+const M = 'Framing, Masonry (CMU, brick); Concrete';
+ok('12a app split: commas inside ( ) kept, , and ; split', TE.teSplitTop(M).join('|') === 'Framing|Masonry (CMU, brick)|Concrete' && TE.teSplit(M).length === 3);
+ok('12b the "We are bidding" chips (tradeList) keep it one chip', app.includes("function tradeList(v){ return teSplitTop(v, ',;/\\n'); }") && TE.teSplitTop('Masonry (CMU / brick), Framing', ',;/\n').join('|') === 'Masonry (CMU / brick)|Framing');
+let bhs = null; try { bhs = require(path.join(WT, 'netlify/functions/bid-hub.js'))._test.tradeSplit; } catch (e) { console.log('  (bid-hub.js not loaded: ' + e.message + ')'); }
+ok('12c server bid-hub tradeSplit agrees', bhs && bhs(M).join('|') === 'Framing|Masonry (CMU, brick)|Concrete', bhs && bhs(M));
+ok('12d server subportal jobTrades: one trade, not "masonry cmu" + "brick"', jt && jt({ tradesSought: 'Masonry (CMU, brick)' }).join('|') === 'masonry cmu brick');
+ok('12e no tradesSought split left that ignores ( )', !/tradesSought\)?\.split\(|tradesSought \|\| ''\)\.(toLowerCase\(\)\.)?split\(/.test(app + sp + hub) && !/function tradeSplit\(v\)\{[^\n]*\.split\(/.test(hub));
+const mz = TE.teApply({ tradesSought: 'Framing', tradeScopes: [] }, { kind: 'add', trade: 'Masonry (CMU, brick)', scope: '' }, ctx());
+ok('12f the editor saves it and reads it back as one trade', mz.job.tradesSought === 'Framing, Masonry (CMU, brick)' && TE.teRows(mz.job).map(r => r.trade).join('|') === 'Framing|Masonry (CMU, brick)');
+const mr = TE.teApply(mz.job, { kind: 'rename', id: mz.job.tradeScopes[1].id, to: 'Masonry (CMU, brick, stone)' }, ctx());
+ok('12g rename keeps it whole; a comma outside ( ) is refused with how to write it', TE.teSplit(mr.job.tradesSought).join('|') === 'Framing|Masonry (CMU, brick, stone)' && /inside \( \)/.test(TE.teApply(base, { kind: 'add', trade: 'Doors, frames' }, ctx()).err));
+
+/* 13. plans coming soon (owner 12/11) */
+const PS = await import(pathToFileURL(path.join(WT, 'subportal-app/src/plansSoon.js')).href);
+ok('13a no plan files and no plan links → coming soon; either one → not', PS.psNoPlans({}) && PS.psNoPlans({ plans: [], plansLinks: [] }) && !PS.psNoPlans({ plans: [{ name: 'A1.pdf' }] }) && !PS.psNoPlans({ plansLinks: [{ url: 'https://drive.google.com/x' }] }));
+const users = [{ id: 'st_e', email: 'est@demo.test' }, { id: 'st_p', email: 'pm@demo.test' }];
+ok('13b ✉️ goes to the estimator (planContact, job, contacts, staff list)', PS.psContact({ planContact: { role: 'estimator', email: 'pc@demo.test' } }).email === 'pc@demo.test' && PS.psContact({ estimatorId: 'st_e' }, users).email === 'est@demo.test' && PS.psContact({ contacts: { estEmail: 'c@demo.test' } }).email === 'c@demo.test');
+ok('13c … else the PM, else bids@grayco-cs.com (the office plan contact is not the estimator)', PS.psContact({ pmId: 'st_p', planContact: { role: 'office', email: 'office@grayco-cs.com' } }, users).email === 'pm@demo.test' && PS.psContact({}).email === 'bids@grayco-cs.com');
+ok('13d subject "Interested: <job title>"', PS.psMailto({ title: 'Demo Clinic & Lab', estimatorId: 'st_e' }, users) === 'mailto:est@demo.test?subject=' + encodeURIComponent('Interested: Demo Clinic & Lab'));
+ok('13e the sub page box + the job card line, English and Spanish', app.includes(`Ls("Plans coming soon — if you're interested, e-mail the estimator", 'Planos próximamente — si le interesa, escriba al estimador')`) && app.includes("<PlansSoonMail job={job} users={users} compact />") && app.includes('{!mineOpen && <PlansSoonMail job={job} users={users} />}'));
+ok('13f staff: only a grey "Subs see: Plans coming soon" (job page + card)', app.includes('{psNoPlans(job) && <PlansSoonStaffNote />}') && app.includes('data-plans-soon-staff="card"') && app.includes("user.role !== 'admin' && psNoPlans(job) ?"));
+ok('13g in the built bundle', bundle.includes('Plans coming soon — e-mail the estimator') && bundle.includes('Interested: ') && bundle.includes('data-plans-soon-staff'));
 const bad = R.filter(x => !x).length; console.log(`\n${R.length - bad}/${R.length} passed`); process.exit(bad ? 1 : 0);

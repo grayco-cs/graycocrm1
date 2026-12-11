@@ -15,9 +15,22 @@ const s = v => String(v == null ? '' : v).trim();
 const clip = (v, n) => { v = s(v); return v.length > n ? v.slice(0, n - 1) + '…' : v; };
 const arr = v => Array.isArray(v) ? v : [];
 
+/* split a trade list on , ; and new lines (+ any extra seps), never inside ( ) or [ ] — "Masonry (CMU, brick)" is one trade */
+export function teSplitTop(v, seps = ',;\n') {
+  const out = []; let d = 0, cur = '';
+  for (const c of String(v == null ? '' : v)) {
+    if (c === '(' || c === '[') d++; else if ((c === ')' || c === ']') && d > 0) d--;
+    if (d === 0 && seps.includes(c)) { out.push(cur.trim()); cur = ''; } else cur += c;
+  }
+  out.push(cur.trim()); return out.filter(Boolean);
+}
+
+/* the trade list is saved as "A, B, C": a comma or ; in a name only survives inside ( ) */
+const COMMA_ERR = 'Put commas inside ( ) in a trade name — e.g. "Masonry (CMU, brick)" — or use & instead.';
+
 /* tradesSought: a string ("Framing, Concrete") or a list (strings / { trade }) → names */
 export function teSplit(v) {
-  const l = Array.isArray(v) ? v.map(x => (x && typeof x === 'object' ? x.trade || x.name : x)) : String(v || '').split(/\s*[,;\n]\s*/);
+  const l = Array.isArray(v) ? v.map(x => (x && typeof x === 'object' ? x.trade || x.name : x)) : teSplitTop(v);
   return l.map(s).filter((x, i, a) => x && a.findIndex(y => teNorm(y) === teNorm(x)) === i);
 }
 const namesOf = r => [r.trade].concat(arr(r.aka)).map(teNorm).filter(Boolean);
@@ -58,6 +71,7 @@ export function teApply(job, op, ctx) {
     const to = s(op.to).slice(0, 60);
     if (!to) return { err: 'Type the trade’s name.' };
     if (to === row.trade) return { err: '' };
+    if (teSplitTop(to).length > 1) return { err: COMMA_ERR };
     if (taken(to, i)) return { err: to + ' is already on this job.' };
     what = '✏️ Trade renamed: ' + row.trade + ' → ' + to;
     if (teNorm(to) !== teNorm(row.trade)) row.aka = arr(row.aka).concat([row.trade]).filter((x, k, a) => a.indexOf(x) === k).slice(-10);
@@ -80,6 +94,7 @@ export function teApply(job, op, ctx) {
   } else if (op.kind === 'add') {
     const tr = s(op.trade).slice(0, 60);
     if (!tr) return { err: 'Pick a trade or type a new one.' };
+    if (teSplitTop(tr).length > 1) return { err: COMMA_ERR };
     if (taken(tr, -1)) return { err: tr + ' is already on this job.' };
     let scope = String(op.scope == null ? '' : op.scope).replace(/\s+$/, '').slice(0, 8000);
     const back = arr(job && job.tradeScopesRemoved).slice().reverse().find(r => r && teNorm(r.trade) === teNorm(tr));

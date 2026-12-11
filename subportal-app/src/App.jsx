@@ -21,7 +21,8 @@ import { CrmMatches, CrmExtras, applyFill, staffIdOf } from './BsFill.jsx';
 import { SignupFix, sfShows } from './SignupFix.jsx';   // patch DENYREASON: what to fix after a denied sign-up + Send it back   // patch BSFILL: the new-job form fills from the CRM, never a second job
 import { setCurLang, curLang, dloc, fmtDate, fmtDateTime, Tx, txOf, tradeName, tradeDict, projectTypeName, useTxStore, useStaticLang, statusName } from './i18n.jsx';   // patch BIDES: Spanish dates, lists and GrayCo's typed words
 import { LicBox, licErr, licUpload, LicDocFields, licProfileErr } from './TradeLic.jsx';   // patch TRADELIC: Electrical / HVAC / new-construction Plumbing need the license (number + file)
-import { teRows, teApply, teBidsFor, teSuggest } from './tradeEdit.js';   // patch TRADEEDIT: the job page's trade scopes card (staff)
+import { teRows, teApply, teBidsFor, teSuggest, teSplitTop } from './tradeEdit.js';
+import { psNoPlans, psMailto } from './plansSoon.js';   // patch PLANSSOON   // patch TRADEEDIT: the job page's trade scopes card (staff)
 import { TradeChips as StTradeChips, AreaPicker, areaHas, areaOut, areaFrom, tradesPickedFrom, tradesOut, FinishProfile, finishMissing, AreaFlag, TC as stTC, useTradeList } from './SubTrades.jsx';   // patch SUBTRADES: the master trade list, the service-area picker, "Finish your profile"
 import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEstimateRefs, spFilter, spSignupErr, spRowsOut, spTermsOut, spBlankRow } from './SubPrice.jsx';   // patch SUBPRICE: what a sub does + their prices
 import { SuggestInv, FavStar, useFavs } from './SuggestInv.jsx';   // patch SUGGESTINV: 📨 Suggested invites (the CRM's list, one click sends through invite-send)
@@ -3023,7 +3024,7 @@ function jobPastDue(j) {
 
 /* patch PLANREQ-T (owner 11/12: "need to put what trades we are bidding on some places"): the job's trades as chips; a sub's own trades
    are highlighted ("Your trade: Drywall") */
-function tradeList(v){ return String(v || '').split(/\s*[,;\/]\s*/).map(x => x.trim()).filter(Boolean); }
+function tradeList(v){ return teSplitTop(v, ',;/\n'); }   /* patch TRADEEDIT: never split inside ( ) */
 function tradeMine(trade, mine){ const a = String(trade).toLowerCase(); try { const T = stTC(); if (T && T.same([trade], mine || [], window._gcTradesVocab)) return true; } catch (e) { /* ignore */ }   /* patch SUBTRADES: the same master trade */
   return (mine || []).some(m => { const b = String(m || '').toLowerCase().trim(); return b && (a.indexOf(b) > -1 || b.indexOf(a) > -1); }); }
 function JobTrades({ t, job, user, max }) {
@@ -3314,8 +3315,9 @@ function JobCard({ t, job, user, users, onClick, myBidExists, bidCount }) {
         fontSize: 12, color: styles.text2, letterSpacing: '-0.01em',
       }}>
         <span>
-          {job.plans?.length || 0} {job.plans?.length === 1 ? t.planOne : t.planMany}
+          {user.role !== 'admin' && psNoPlans(job) ? <PlansSoonMail job={job} users={users} compact /> : <>{job.plans?.length || 0} {job.plans?.length === 1 ? t.planOne : t.planMany}</>}
           {user.role === 'admin' && ` · ${bidCount} ${bidCount === 1 ? t.bid : t.bids}`}
+          {user.role === 'admin' && psNoPlans(job) && <span data-plans-soon-staff="card" style={{ color: styles.text3 || styles.text2 }}>{' · ' + Ls('Subs see: Plans coming soon', 'Los subcontratistas ven: Planos próximamente')}</span>}
         </span>
         <span style={{ display: 'flex', alignItems: 'center', gap: 4, color: styles.accent, fontWeight: 600 }}>
           {t.view} <ChevronRight size={14} />
@@ -3524,12 +3526,23 @@ function AddendumEdit({ t, job, a, showToast, setJobs, onClose }) {
   );
 }
 
+/* patch PLANSSOON (owner 12/11): no plan files and no plan links → subs: "Plans coming soon — e-mail the estimator" + ✉️ (estimator → PM → bids@) */
+function PlansSoonMail({ job, users, compact }) {
+  const href = psMailto(job, users);
+  if (compact) return (<span data-plans-soon-card="1" style={{ color: '#92400E', fontWeight: 600 }}>📐 {Ls('Plans coming soon — e-mail the estimator', 'Planos próximamente — escriba al estimador')}{' '}
+    <a href={href} data-plans-soon-mail="card" onClick={e => e.stopPropagation()} aria-label={Ls('E-mail the estimator', 'Escribir al estimador')} style={{ textDecoration: 'none' }}>✉️</a></span>);
+  return (<div data-plans-soon-line="1" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
+    <span style={{ fontWeight: 700, fontSize: 15 }}>📐 {Ls("Plans coming soon — if you're interested, e-mail the estimator", 'Planos próximamente — si le interesa, escriba al estimador')}</span>
+    <a href={href} data-plans-soon-mail="page" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 8, background: styles.accent, color: styles.navy, fontWeight: 700, fontSize: 14, textDecoration: 'none' }}>✉️ {Ls('E-mail the estimator', 'Escribir al estimador')}</a>
+  </div>);
+}
+function PlansSoonStaffNote() { return <div data-plans-soon-staff="1" style={{ fontSize: 12, color: styles.text3 || styles.text2, marginTop: 4 }}>{Ls('Subs see: Plans coming soon', 'Los subcontratistas ven: Planos próximamente')}</div>; }
 function pc0(job) { return !!(job && job.planContact); }
 function PlanContactLine({ t, pc }) {   /* patch SUBPLANS */
   return (<div data-plancontact={pc.role === 'office' ? 'office' : 'estimator'} style={{ fontSize: 13, color: styles.text2, marginBottom: 6 }}>{t.spPlanQ}: <b style={{ color: styles.text }}>{pc.role === 'office' ? t.spOffice : t.spEst + ' ' + (pc.name || '')}</b>
     {pc.phone ? <> · <a href={`tel:${String(pc.phone).replace(/[^\d+]/g, '')}`} style={{ color: styles.accentDk || styles.primary, fontWeight: 700 }}>📞 {pc.phone}</a></> : null}</div>);
 }
-function PlansRequests({ t, job, user, isAdmin, showToast, onAdded, onLink, onAddendum }) {
+function PlansRequests({ t, job, user, isAdmin, showToast, onAdded, onLink, onAddendum, users }) {
   const [reqs, setReqs] = useState(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -3596,6 +3609,7 @@ function PlansRequests({ t, job, user, isAdmin, showToast, onAdded, onLink, onAd
         <Btn data-plans="upload" disabled={busy} onClick={() => fileRef.current && fileRef.current.click()}>{busy ? t.plansUploading : '⬆ ' + t.uploadPlansZip}</Btn>
         <div style={{ fontSize: 11, color: styles.text2, marginTop: 6 }}>{t.plansZipHint}</div>
         {onLink && <PlanLinkBox t={t} job={job} showToast={showToast} onLink={onLink} />}
+        {psNoPlans(job) && <PlansSoonStaffNote />}
       </div>
     );
   }
@@ -3638,7 +3652,7 @@ function PlansRequests({ t, job, user, isAdmin, showToast, onAdded, onLink, onAd
   const planLine = pc ? <div style={{ marginTop: 8 }}><PlanContactLine t={t} pc={pc} /></div> : null;
   return (
     <div id="plans-request" data-planreq-big="1" data-plans-soon="1" style={{ marginBottom: 12, padding: 12, borderRadius: 8, background: '#FFFBEB', border: `1px solid ${styles.accent}` }}>
-      {!mineOpen && <div data-plans-soon-title="1" style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>{t.plansSoon}</div>}
+      {!mineOpen && <PlansSoonMail job={job} users={users} />}
       {mineOpen && (mine.needs || ['plans']).indexOf('plans') > -1 ? <div data-plans="asked" data-spreq="open" style={{ fontWeight: 600 }}>✓ {t.spReqd}</div> : status}
       {err && !form && <div role="alert" data-planreq-err="1" style={{ color: '#B91C1C', fontSize: 13 }}>{err}</div>}
       {!mineOpen && !form && <>
@@ -4696,7 +4710,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                 <Btn size="sm" icon={Download} data-zip="1" disabled={zipBusy} onClick={zipAll}>{zipBusy ? t.zipBusy : t.zipAll}</Btn>
               </div>
             )}
-            <PlansRequests t={t} job={job} user={user} isAdmin={isAdmin} showToast={showToast} onAddendum={files => { setAddPrefill({ files, num: (files.find(f => f.num) || {}).num || 0, at: Date.now() }); setTimeout(() => { const el = document.getElementById('bid-addenda'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50); }}
+            <PlansRequests t={t} job={job} user={user} users={users} isAdmin={isAdmin} showToast={showToast} onAddendum={files => { setAddPrefill({ files, num: (files.find(f => f.num) || {}).num || 0, at: Date.now() }); setTimeout(() => { const el = document.getElementById('bid-addenda'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 50); }}
               onAdded={(added, scoped) => { loadPlansFor(job.id).then(setFullPlans).catch(() => {});
                 /* patch PLANREQ-C: files sorted into a trade's scope changed the job on the server — take the server's copy (never save a stale one over it) */
                 if ((scoped || []).length) api('load', { keys: ['jobs'] }).then(r => { const fresh = ((r && r.data && r.data.jobs) || []).find(x => x.id === job.id); if (fresh) setJobs(js => js.map(j => j.id === job.id ? { ...j, ...fresh } : j)); }).catch(() => {});
@@ -6012,7 +6026,7 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView, onOpen }) {
             <div style={{ fontSize: 11, color: styles.text3, marginTop: 4, lineHeight: 1.4 }}>{t.tradesSoughtHint}</div>
             {tradesSugg.length > 0 && <div data-bsfill-trades="1" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
               <span style={{ fontSize: 11, color: styles.text2 }}>{Ls('💡 From the CRM (tap to add):', '💡 Del CRM (toque para agregar):')}</span>
-              {tradesSugg.filter(tr => !String(form.tradesSought || '').toLowerCase().split(/\s*,\s*/).includes(tr.toLowerCase())).map(tr => (
+              {tradesSugg.filter(tr => !teSplitTop(String(form.tradesSought || '').toLowerCase()).includes(tr.toLowerCase())).map(tr => (
                 <button key={tr} type="button" data-bsfill-trade={tr} onClick={() => setForm(fm => ({ ...fm, tradesSought: [fm.tradesSought, tr].filter(x => String(x || '').trim()).join(', ') }))}
                   style={{ border: `1px dashed ${styles.borderDk}`, background: '#fff', borderRadius: 999, padding: '4px 10px', fontSize: 12, cursor: 'pointer' }}>＋ {tr}</button>))}
             </div>}
@@ -9029,7 +9043,7 @@ function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, sh
 const MB_VIA = () => [['email', 'E-mail'], ['phone', Ls('Phone', 'Teléfono')], ['paper', Ls('Paper / PDF', 'Papel / PDF')], ['text', Ls('Text', 'Texto')], ['in person', Ls('In person', 'En persona')]];
 const mbDay = iso => { const d = String(iso || '').slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : ''; };
 function mbJobTrades(job, openOnly) {
-  const a = Array.isArray(job && job.tradesSought) ? job.tradesSought.map(x => (x && typeof x === 'object' ? x.trade : x)) : String((job && job.tradesSought) || '').split(/\s*[,;\n]\s*/);
+  const a = Array.isArray(job && job.tradesSought) ? job.tradesSought.map(x => (x && typeof x === 'object' ? x.trade : x)) : teSplitTop(job && job.tradesSought);
   const b = (Array.isArray(job && job.tradeScopes) ? job.tradeScopes : []).filter(x => !(openOnly && x && x.closed)).map(x => x && x.trade);   /* patch TRADEEDIT: openOnly → no closed trades */
   return a.concat(b).map(x => String(x || '').trim()).filter((x, i, l) => x && l.indexOf(x) === i);
 }
