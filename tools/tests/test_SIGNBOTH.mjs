@@ -7,7 +7,7 @@
 //     N3 path A on the server: the customer e-signs → _lib/papersigned.js says signed (portal); path B → signed (paper): one shape
 //     N4 doc-post read of a PHOTO: the picture reader's ink-signature answer reaches the CRM (read.handSig)
 //   B (browser, the offline harness — GC_HARNESS): a PM, made-up jobs, papers made here:
-//     A  path A: the customer e-signed the proposal in the portal → the job is signed (contractStatus, contractSignedAt), active,
+//     A  path A: the customer e-signed the proposal in the portal → the job is signed (contractStatus, contractSignedAt), active,   [patch AUTOSTAGE, owner 12/10: "if its signed its approved" — a signature now moves the job to Approved, not Active, unless work is scheduled]
 //        "Contract signed" step ticked, _gcPaperSigned(job,'contract') = portal, the signed copy in the job's documents (portal)
 //     B  path B: the PM posts a PHOTO of the hand-signed printed proposal in the job's documents → read (ink signature + amount match)
 //        → marked signed exactly like A, the job active, the contract value from the paper, the portal request signed by the copy,
@@ -187,7 +187,7 @@ try {
   }
   if (process.env.SB_DEBUG) console.log('DEBUG A', JSON.stringify(await A.ev(() => ({ st: window._gcAuto5.status ? window._gcAuto5.status() : null, rq: window._gcAuto5.requests().filter(r => r.pid === 'PA'), applied: localStorage.getItem('gc_auto5_applied') }))).slice(0, 1500));
   const pa = await job(A, 'PA'), sa = await signedOf(A, 'PA'), sta = await stepOf(A, 'PA');
-  ok(pa.contractStatus === 'signed' && !!pa.contractSignedAt && /^active$/i.test(pa.status), 'A the job is signed and active', { cs: pa.contractStatus, st: pa.status });
+  ok(pa.contractStatus === 'signed' && !!pa.contractSignedAt && /^approved$/i.test(pa.status), 'A the job is signed and approved', { cs: pa.contractStatus, st: pa.status });
   ok(sa.signed && sa.via === 'portal', 'A _gcPaperSigned(job, "contract") → signed, via portal', sa);
   ok(sta.done && sta.paper && sta.paper.done, 'A 🧭 "Contract signed" ticks itself (and 📑 the contract paper is done)', sta);
   await waitFor(A, () => window._gcDocUnify._docs().some(d => d.pid === 'PA' && d.source === 'portal-signature'), null, 15000);
@@ -199,7 +199,7 @@ try {
   await A.ev(r => window.__upload({ id: 'FB1', pid: 'PB', name: 'IMG_2002.jpg', cat: 'Contracts', type: 'image/jpeg', size: 4000, ref: r }), refB);
   await waitFor(A, () => { const p = window._crm.projects.find(x => x.id === 'PB'); return p && p.contractStatus === 'signed'; }, null, 40000);
   const pb = await job(A, 'PB'), sb = await signedOf(A, 'PB'), stb = await stepOf(A, 'PB');
-  ok(pb && pb.contractStatus === 'signed' && !!pb.contractSignedAt && /^active$/i.test(pb.status), 'B read as signed → the job is signed and active (like the portal)', pb && { cs: pb.contractStatus, st: pb.status, ps: pb.paperSigned });
+  ok(pb && pb.contractStatus === 'signed' && !!pb.contractSignedAt && /^approved$/i.test(pb.status), 'B read as signed → the job is signed and approved (like the portal)', pb && { cs: pb.contractStatus, st: pb.status, ps: pb.paperSigned });
   ok(sb && sb.signed && sb.via === 'paper' && sb.docId === 'FB1', 'B _gcPaperSigned(job, "contract") → signed, via paper, this copy', sb);
   ok(stb.done && stb.paper && stb.paper.done, 'B 🧭 "Contract signed" ticks itself', stb);
   await waitFor(A, () => { const d = window._gcDocUnify._docs().find(x => x.id === 'FB1'); return d && d.signedVia === 'paper'; }, null, 15000);
@@ -233,7 +233,7 @@ try {
   await A.ev(([c, d]) => { window.__upload({ id: 'FC1', pid: 'PC', name: 'Scan 12-9.jpg', cat: 'Contracts', type: 'image/jpeg', size: 4000, ref: c }); window.__upload({ id: 'FD1', pid: 'PD', name: 'Contract photo.jpg', cat: 'Contracts', type: 'image/jpeg', size: 4000, ref: d }); }, [refC, refD]);
   await waitFor(A, () => { const D = window._gcDocUnify._docs(); const c = D.find(x => x.id === 'FC1'), d = D.find(x => x.id === 'FD1'); return c && c.signAsk && d && d.signAsk; }, null, 40000);
   const pc0 = await job(A, 'PC'), sc0 = await signedOf(A, 'PC');
-  ok(pc0.contractStatus !== 'signed' && !sc0.signed && (sc0.ask || []).includes('FC1') && !/^active$/i.test(pc0.status), 'L not sure → nothing guessed: not signed, the job stays estimating, the paper waits on the PM', { cs: pc0.contractStatus, st: pc0.status, sc0 });
+  ok(pc0.contractStatus !== 'signed' && !sc0.signed && (sc0.ask || []).includes('FC1') && !/^(approved|active)$/i.test(pc0.status), 'L not sure → nothing guessed: not signed, the job stays estimating, the paper waits on the PM', { cs: pc0.contractStatus, st: pc0.status, sc0 });
   await A.ev(() => window._gcGoToTaskJob('PC'));
   await waitFor(A, () => !!document.querySelector('#gc-sb-ask [data-sb-doc="FC1"]'), null, 20000);
   if (process.env.SB_DEBUG) { console.log('DEBUG L', JSON.stringify(await A.ev(() => ({ op: window._gcOpenProject && window._gcOpenProject.id, ask: !!document.getElementById('gc-sb-ask'), head: !!document.querySelector('.gc-jobhead'), html: (document.getElementById('gc-sb-ask') || {}).outerHTML, par: document.getElementById('gc-sb-ask') && document.getElementById('gc-sb-ask').parentElement.className })))); await A.page().screenshot({ path: '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/sb_L.png' }); }
@@ -242,7 +242,7 @@ try {
   await A.ev(() => { const b = document.querySelector('#gc-sb-ask [data-sb-doc="FC1"] [data-sb-yes]'); b.scrollIntoView({ block: 'center' }); b.click(); });
   await waitFor(A, () => { const p = window._crm.projects.find(x => x.id === 'PC'); return p && p.contractStatus === 'signed'; }, null, 20000);
   const pc = await job(A, 'PC'), sc = await signedOf(A, 'PC'), stc = await stepOf(A, 'PC');
-  ok(pc.contractStatus === 'signed' && /^active$/i.test(pc.status) && sc.signed && sc.via === 'paper' && /PM said/.test(sc.how || '') && stc.done, 'L ✓ Yes → signed like path B (the PM said so), active, the step ticked', { cs: pc.contractStatus, st: pc.status, sc, stc });
+  ok(pc.contractStatus === 'signed' && /^approved$/i.test(pc.status) && sc.signed && sc.via === 'paper' && /PM said/.test(sc.how || '') && stc.done, 'L ✓ Yes → signed like path B (the PM said so), approved, the step ticked', { cs: pc.contractStatus, st: pc.status, sc, stc });
   await waitFor(A, () => !document.querySelector('#gc-sb-ask [data-sb-doc="FC1"]'), null, 8000);
   ok(!(await A.ev(() => !!document.querySelector('#gc-sb-ask [data-sb-doc="FC1"]'))), 'L the line goes away', await A.ev(() => [window._gcProjectDocs, window._crm.projectDocs, window._gcDocUnify._docs()].map(l => { const d = (l || []).find(x => x.id === 'FC1'); return d ? { ask: d.signAsk, u: d.updatedAt, v: d.signedVia } : null; }).concat([window._gcPaperSigned.state()])));
   await A.ev(() => window._gcGoToTaskJob('PD'));
@@ -252,7 +252,7 @@ try {
   await A.ev(() => { const b = document.querySelector('#gc-sb-ask [data-sb-doc="FD1"] [data-sb-no]'); b.scrollIntoView({ block: 'center' }); b.click(); });
   await waitFor(A, () => { const d = window._gcDocUnify._docs().find(x => x.id === 'FD1'); return d && d.signAsk && d.signAsk.done; }, null, 10000);
   const pd = await job(A, 'PD'), sdd = await signedOf(A, 'PD'), fd = (await docsOf(A, 'PD')).find(d => d.id === 'FD1');
-  ok(pd.contractStatus !== 'signed' && !sdd.signed && !/^active$/i.test(pd.status) && !!(fd.signAsk && fd.signAsk.done && fd.signAsk.done.no === true) && fd.customerSigned !== true, 'L Not signed → stays unsigned (the answer kept on the paper)', { cs: pd.contractStatus, st: pd.status, fd });
+  ok(pd.contractStatus !== 'signed' && !sdd.signed && !/^(approved|active)$/i.test(pd.status) && !!(fd.signAsk && fd.signAsk.done && fd.signAsk.done.no === true) && fd.customerSigned !== true, 'L Not signed → stays unsigned (the answer kept on the paper)', { cs: pd.contractStatus, st: pd.status, fd });
   await sleep(1800);
   ok(!(await A.ev(() => !!document.querySelector('#gc-sb-ask'))), 'L the line goes away');
   ok((cget('gc_sign_requests') || []).find(r => r.pid === 'PD').status === 'pending', 'L the unsigned job\'s portal request is still open for the customer');

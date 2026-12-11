@@ -27,6 +27,28 @@ function realWork(p){
   return COUNTS.some(function(w){ return st.indexOf(w) >= 0; });
 }
 function contractOf(p){ return num(p && (p.contract != null && p.contract !== '' ? p.contract : p.contractAmount)); }
+/* patch AUTOSTAGE (owner 12/10): the CRM page's rule, here too — an amount that was only entered when a job was made after the
+   contract reader's release (12/4) in the Field app's new-job form (createdVia 'field', "+ More details → Contract"), never
+   typed on the job afterwards (contractTypedAt / a person's edit of the contract), never signed and not approved, is the job's price, not a signed contract. Imported / data-entry history keeps the old rule. */
+const RELEASE = Date.parse('2026-12-04T04:30:00Z');
+function history(p){ return /^QB_/.test(s(p && p.id)) || !!(p && (p.dataEntry || p.importedHistory)) || s(p && p.createdVia) === 'invoice-entry'; }
+function createdTs(p){ const c = p && p.createdAt; return (typeof c === 'number' ? c : ts(c)) || ts(p && p.created); }
+function unsignedNew(p){
+  if (!p || history(p) || /^(approved|sold|signed|won)$/.test(stOf(p))) return false;
+  if (!/^field/i.test(s(p.createdVia)) || !(createdTs(p) >= RELEASE)) return false;
+  return !(s(p.contractTypedAt) || (p._fe && p._fe.contract && num(p._fe.contract.v) > 0));
+}
+/* the signed amount on the job (portal signature, an estimate marked / read as signed, a signed paper) — the contract when the
+   job has no contract amount of its own */
+function signedAmount(p){
+  if (!p) return 0;
+  const U = Math.max(ts(p.contractSignUndoneAt), ts(p.contractSignUndone && p.contractSignUndone.at)), ok = function(t){ return !U || ts(t) > U; };
+  const c = p.contractSigned, e = p.estSigned, f = p.contractFrom;
+  if (c && typeof c === 'object' && num(c.amount) > 0 && ok(c.at)) return num(c.amount);
+  if (e && typeof e === 'object' && num(e.amount) > 0 && ok(e.at)) return num(e.amount);
+  if (f && typeof f === 'object' && !f.cleared && !f.undoneAt && num(f.amount) > 0 && (low(f.kind) !== 'activated' || s(f.signedAt)) && ok(f.signedAt || f.at)) return num(f.amount);
+  return 0;
+}
 function hasSigned(p){
   if (!p) return false;
   if (p.contractSigned && num(p.contractSigned.amount) > 0) return true;
@@ -37,6 +59,7 @@ function hasSigned(p){
   const typed = ts(p.contractTypedAt);
   if (typed && (!live || typed >= ts(f.at))) return true;   /* a person typed the contract */
   if (live) return low(f.kind) === 'activated' ? !!s(f.signedAt) : true;
+  if (unsignedNew(p)) return false;   /* patch AUTOSTAGE */
   return contractOf(p) > 0;   /* recorded before the contract reader: what a person typed */
 }
 function countsAsContract(p){
@@ -46,5 +69,5 @@ function countsAsContract(p){
   return realWork(p) && hasSigned(p);
 }
 /* the amount that counts as contract (0 when it is only an estimate) */
-function acctContract(p){ return countsAsContract(p) ? contractOf(p) : 0; }
-module.exports = { countsAsContract: countsAsContract, acctContract: acctContract, hasSigned: hasSigned, realWork: realWork, contractOf: contractOf };
+function acctContract(p){ return countsAsContract(p) ? (contractOf(p) || signedAmount(p)) : 0; }   /* patch AUTOSTAGE: the signed amount when no contract amount */
+module.exports = { countsAsContract: countsAsContract, acctContract: acctContract, hasSigned: hasSigned, realWork: realWork, contractOf: contractOf, signedAmount: signedAmount, unsignedNew: unsignedNew };
