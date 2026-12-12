@@ -491,6 +491,22 @@ export function alignByWalls(base, lay, k) {
 /** the box around a set of walls, grown by m ft (null for no walls) */
 export function extentOf(walls, m = 0) { const P = (walls || []).flatMap(w => [w.a, w.b]); if (!P.length) return null; return { x0: Math.min(...P.map(p => p.x)) - m, x1: Math.max(...P.map(p => p.x)) + m, y0: Math.min(...P.map(p => p.y)) - m, y1: Math.max(...P.map(p => p.y)) + m }; }
 export const inExtent = (p, b) => p.x >= b.x0 && p.x <= b.x1 && p.y >= b.y0 && p.y <= b.y1;
+/**
+ * Roof pitch from a PRINTED slope ratio only ("6:12", "8/12", '6" / 12"', "4 IN 12") on roof / elevation / section sheets or next
+ * to the words ROOF / PITCH / SLOPE. → { rise, sheet, text } (the most-printed ratio) or null — never a default pitch.
+ */
+export function roofPitchFrom(sheets) {
+  const re = /(?:^|[^\d.\/])(\d{1,2}(?:\.\d+)?)\s*(?:"|''|IN\.?)?\s*(?::|\/|\bIN\b)\s*12\s*(?:"|''|IN\.?)?(?![\d\/-])/i, votes = new Map();
+  (sheets || []).forEach(s => {
+    const roofy = /ROOF|ELEVATION|SECTION/i.test(String(s.title || '')), T = s.texts || [];
+    T.forEach((t, i) => {
+      const m = re.exec(String(t.text || '')); if (!m) return; const rise = +m[1]; if (!(rise >= 1 && rise <= 24)) return;
+      const near = /ROOF|PITCH|SLOPE/i.test(t.text) || T.slice(Math.max(0, i - 3), i + 4).some(q => /ROOF|PITCH|SLOPE/i.test(q.text) && Math.hypot((q.cx ?? q.x) - (t.cx ?? t.x), (q.cy ?? q.y) - (t.cy ?? t.y)) < 120);
+      if (!roofy && !near) return; const v = votes.get(rise) || { rise, n: 0, sheet: s.number, text: String(t.text).trim().slice(0, 60) }; v.n++; votes.set(rise, v);
+    });
+  });
+  const best = [...votes.values()].sort((a, b) => b.n - a.n)[0]; return best ? { rise: best.rise, sheet: best.sheet, text: best.text, others: [...votes.keys()].filter(r => r !== best.rise) } : null;
+}
 export function backedBy(w, lines) {
   const L0 = hyp(w.b.x - w.a.x, w.b.y - w.a.y); if (L0 < 0.1) return false;
   const u = { x: (w.b.x - w.a.x) / L0, y: (w.b.y - w.a.y) / L0 }; let cover = 0;

@@ -181,6 +181,14 @@ ok(r.ok && r.items.some(i => i.name === 'Bollard 6"'), 'save to library + reuse'
   ok(q.ok && q.items.every(i => i.byName && !/@/.test(i.byName)), 'library items carry a name, never an e-mail');
   const ui = fs.readFileSync(PB + 'marks3d.js', 'utf8'); ok(!/esc\((m|it)\.by\b/.test(ui), 'the markup page never prints the by e-mail');
 }
+// 17. roof pitch only from a printed slope ratio
+{ const PR = await import(PB + 'planreader.js');
+  const sh = (number, title, texts) => ({ number, title, texts: texts.map((text, i) => ({ text, cx: 10, cy: 10 + i * 5 })) });
+  let r = PR.roofPitchFrom([sh('A3.1', 'EXTERIOR ELEVATIONS', ['ROOF', '8:12', 'SCALE 1/4" = 1\'-0"']), sh('A2.1', 'ROOF PLAN', ['8/12 TYP.', '3/12'])]);
+  ok(r && r.rise === 8 && r.sheet && r.others.includes(3), 'printed 8:12 / 8/12 → pitch 8 (other printed ratios kept)');
+  ok(PR.roofPitchFrom([sh('A1.1', 'FLOOR PLAN', ['SLOPE', 'SEALED CONC.', '1/4" = 1\'-0"', '2X12 JOISTS'])]) === null, 'the word SLOPE / scales / lumber sizes are not a pitch → null (never a default)');
+  ok(PR.roofPitchFrom([sh('A1.1', 'FLOOR PLAN', ['12 / 12 ', 'NOTE 6'])]) === null, 'a ratio far from roof words on a plan sheet is ignored');
+}
 // 16. 🎨 finish picker: options, plan prefill (🔵 finish key / 🟡 words), where a tap landed, saved finishes → Needs pricing (never priced)
 { const FP = await import(PB + 'finishpick.js');
   const ids = s => FP.FINISH_OPTIONS[s].map(o => o.id);

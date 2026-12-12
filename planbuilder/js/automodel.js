@@ -12,6 +12,7 @@ import { applyImport } from './planimport.js';
 import { applyPlanSpec, matchProduct } from './planspec.js';
 import { applyStandards } from './standards.js';
 import { DEFAULT_CATALOG } from './catalog.js';
+import { roofPitchFrom } from './planreader.js';
 
 const xf = (m, x, y) => ({ x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] });
 const hash = t => { let h = 5381; t = String(t); for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
@@ -63,11 +64,16 @@ export function projectFromSet(set, record, meta = {}) {
   });
   try { applyStandards(P, cat, null, { only: 'new', levels: P.levels, settings: true }); } catch (e) { flags.push('Build standards were not applied.'); }
   P.levels.forEach(L => L.rooms.forEach(r => { if (r.plan && r.plan.gypCeiling) { r.ceilingId = ''; if (r.std) delete r.std.ceiling; } }));
-  try { autoRoof(P, P.levels[P.levels.length - 1], P.type && /^commercial/.test(P.type) ? { style: 'flat', pitch: 0.25, overhang: 0 } : { style: 'gable', pitch: 6, overhang: 1 }); } catch (e) { flags.push('No roof could be framed (a model without a roof).'); }
+  const pitchRead = (() => { try { return roofPitchFrom(set.sheets); } catch (e) { return null; } })(), comm = P.type && /^commercial/.test(P.type);
+  try { autoRoof(P, P.levels[P.levels.length - 1], comm ? { style: 'flat', pitch: 0.25, overhang: 0 } : { style: 'gable', pitch: pitchRead ? pitchRead.rise : 6, overhang: 1 }); } catch (e) { flags.push('No roof could be framed (a model without a roof).'); }
+  /* + AUTOTAKEOFF round 3: the pitch only from a printed slope ratio — else the roof is drawn as a placeholder and asked */
+  (P.roofs || []).forEach(r => { if (comm) return; if (pitchRead) r.pitchFrom = { sheet: pitchRead.sheet, text: pitchRead.text }; else r.pitchUnknown = true; });
+  if (!comm && (P.roofs || []).length) P.roofPitch = pitchRead ? { rise: pitchRead.rise, sheet: pitchRead.sheet, text: pitchRead.text, others: pitchRead.others } : { rise: null, why: 'no slope ratio (x:12) is printed on the roof plan, elevations or sections' };
   Object.entries(set.layers || {}).forEach(([d, Lr]) => { PL[d] = Lr; PL.on[d] = true; });
   if (set.grid || set.baseBox) PL.frame = { grid: set.grid || null, baseBox: set.baseBox || null };
   // the plan questions, + one per blank auto takeoff item, on the elements they are about
   P.planQuestions = (set.questions || []).map(q => { const o = { ...q }; delete o.affects; return o; });
+  if (P.roofPitch && P.roofPitch.rise == null) P.planQuestions.push({ id: 'roofpitch', kind: 'roof', sheet: '', key: 'roofPitch', text: 'Roof pitch: no slope ratio (x:12) is printed on the roof plan, elevations or sections — the 3D roof is a placeholder until it is given.', input: 'number' });
   let marked = 0;
   const mark = (o, id) => { o.unverified = [...new Set([...(o.unverified || []), id])]; marked++; };
   Object.entries((record && record.trades) || {}).forEach(([trade, tr]) => (tr.items || []).filter(i => i.qty == null).forEach(it => {

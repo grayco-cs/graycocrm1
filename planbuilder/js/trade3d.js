@@ -357,7 +357,7 @@ export class Trade3D {
       let geo;
       if (sec.style === 'flat') { geo = new THREE.BoxGeometry(sec.w + 2 * (sec.overhang || 0), 0.6, sec.d + 2 * (sec.overhang || 0)); geo.translate(sec.x + sec.w / 2, base + 0.3, sec.y + sec.d / 2); }
       else { const { faces, gables } = roofTriangles(sec, base); const pos = []; faces.concat(gables).forEach(tri => tri.forEach(p => pos.push(p.x, p.z, p.y))); geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.computeVertexNormals(); }
-      put('roofing', infoOf('roofing', null, { item: 'Roof (estimated shape — not on the plans)', method: 'no roofing quantity in the takeoff yet — the roof shape is a placeholder' }), M.roof, geo);
+      put('roofing', infoOf('roofing', null, sec.pitchFrom ? { item: 'Roof — pitch ' + sec.pitch + ':12 (printed: “' + sec.pitchFrom.text + '”)', ref: sec.pitchFrom.sheet, method: 'pitch read from the plans; the roof outline is drawn from the footprint — no roofing quantity in the takeoff yet' } : { item: 'Roof (estimated shape — pitch not printed on the plans)', method: 'no slope ratio is printed — the roof is a placeholder (a question asks for the pitch); no roofing quantity in the takeoff yet', blankIfNone: !!sec.pitchUnknown }), M.roof, geo);
     });
     // merge the bins: one mesh per (trade, item, material)
     for (const b of bins.values()) {
