@@ -214,6 +214,20 @@ ok(r.ok && r.items.some(i => i.name === 'Bollard 6"'), 'save to library + reuse'
     for (let i = 0; i < 8; i++) { if (!PR.trimDangling(Q).some(x => x.length)) break; }
     ok(Q1.walls.length === 9 && Math.abs(Q1.walls[8].a.x - 40) < 0.01, 'a chain of strays holding each other up peels off end by end; the wall they hung on is cut back'); }
 }
+// 20. discipline sheets line up by their walls; a grid misread the same way as on wall-aligned sheets is corrected
+{ const PR = await import(PB + 'planreader.js');
+  const W = (x1, y1, x2, y2) => ({ a: { x: x1, y: y1 }, b: { x: x2, y: y2 }, t: 0.5 });
+  const walls = []; for (let i = 0; i <= 10; i++) walls.push(W(i * 13 + (i % 3), 0, i * 13 + (i % 3), 40)); [0, 17, 29, 40].forEach(y => walls.push(W(0, y, 131, y)));
+  const lines = (dx, dy) => walls.flatMap(w => { const mx = (w.a.x + w.b.x) / 2, my = (w.a.y + w.b.y) / 2; return [[w.a.x - dx, w.a.y - dy, mx - dx, my - dy], [mx - dx, my - dy, w.b.x - dx, w.b.y - dy]]; }).concat(Array.from({ length: 4 }, (_, i) => [i * 7 - dx, 60 - dy, i * 7 - dx, 70 - dy]));
+  const k = 1 / 9, levels = [{ n: 1, plan: { walls } }];
+  const mk = (num, dx, dy, bg, res) => ({ number: num, scale: { ftPerPt: k }, bgLines: bg, grid: { xs: [1, 2], ys: [1], loose: [] }, _g: { m: [k, 0, 0, k, dx, dy - 9], residual: res, inliers: res > 6 ? 4 : 9 } });
+  const S = [mk('P1', 10, 5, lines(10, 5), 43.75), mk('P2', 10, 5, lines(10, 5), 43.75), mk('M1', 20, 30, lines(20, 30).map((q, i) => i % 2 ? q : [q[0] + 3, q[1] + 2.5, q[2] + 3, q[3] + 2.5]).concat(Array.from({ length: 16 }, (_, i) => [i * 5, 90, i * 5, 99])), 43.75), mk('E1', 40, 2, null, 3)];
+  const F = PR.alignPlan(S, levels, [1], () => 1, (g, gr, kk, s) => s._g);
+  const at = n => F.get(S.find(s => s.number === n));
+  ok(at('P1').by === 'walls' && Math.abs(at('P1').m[4] - 10) < 0.05 && Math.abs(at('P1').m[5] - 5) < 0.05, 'a P sheet lines up by its background walls (not the 9 ft-off grid)');
+  ok(/corrected/.test(at('M1').by) && Math.abs(at('M1').m[5] - 30) < 0.05, 'an M sheet with a weak wall fit and the same misread grid → the grid corrected by the P sheets’ offset');
+  ok(at('E1').by === 'grid' && at('E1').m[5] === -7, 'a good grid fit is used as is');
+}
 // 16. 🎨 finish picker: options, plan prefill (🔵 finish key / 🟡 words), where a tap landed, saved finishes → Needs pricing (never priced)
 { const FP = await import(PB + 'finishpick.js');
   const ids = s => FP.FINISH_OPTIONS[s].map(o => o.id);

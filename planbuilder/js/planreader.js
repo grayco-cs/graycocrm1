@@ -64,7 +64,9 @@ export function sheetFromGeom(s, geom) {
   if (s.disc !== 'A' && s.disc !== 'G' && pl && pl.wallSegs >= 200 && ['mep', 'plan', 'enlarged'].includes(s.kind)) {   /* the architect's walls as this sheet's background */
     try { const lp = readFloorPlan({ ...geom, segs: planSegs(geom) }, [], k, s.W, s.H); if (lp && lp.walls.length >= 20) { delete lp.outside; s.layerPlan = lp; } } catch (e) { /* keep the sheet without it */ }
   }
-  else if (s.disc === 'A' && s.kind === 'rcp') { s.ceil = ceilingTags(s.texts); s.box = outlineBox(geom, k, s.W, s.H); }
+  /* + AUTOTAKEOFF round 4: a discipline plan's long straight lines (sheet-scaled feet) — its walls line it up with the floor plan, not the grid */
+  if (s.disc !== 'A' && s.disc !== 'G' && s.disc !== 'C' && s.disc !== 'L' && ['mep', 'plan', 'enlarged', 'structural', 'foundation', 'framing'].includes(s.kind)) s.bgLines = s.layerPlan ? s.layerPlan.walls.map(w => [w.a.x, w.a.y, w.b.x, w.b.y]) : longLines(geom, k);
+  if (s.disc === 'A' && s.kind === 'rcp') { s.ceil = ceilingTags(s.texts); s.box = outlineBox(geom, k, s.W, s.H); }
   else if (s.disc !== 'A' && s.disc !== 'G') s.layer = readDisciplineSheet(s.disc, s.kind, geom, s.texts, k, s.W, s.H);
   if (s.disc !== 'A' || s.kind !== 'plan') s.box = s.box || outlineBox(geom, k, s.W, s.H);
   return s;
@@ -380,10 +382,13 @@ function specQuestions(out, questions, answers) {
 function buildLayers(sheets, levels, gridFt, baseBox, questions, answers, foot) {
   const layers = {};
   const lvOf = s => { const n = s.level; if (s.kind === 'foundation') return levels.length ? levels[0].n : 1; if (n == null) return /ROOF/i.test(s.title) ? 'roof' : (levels.length ? levels[0].n : 1); return n; };
+  const fits = alignPlan(sheets.filter(s => s.layer && s.layer.disc !== 'A' && !s.mAnswer), levels, gridFt, lvOf);
   sheets.filter(s => s.layer && s.layer.disc !== 'A').forEach(s => {
     const k = s.scale.ftPerPt, d = s.disc;
     let a = null;
     if (s.mAnswer) a = { m: s.mAnswer, by: 'points' };
+    /* + AUTOTAKEOFF round 4: the walls / grid decision made for every sheet up front (alignPlan) */
+    if (!a && fits.has(s)) a = fits.get(s);
     if (!a && gridFt && s.grid && s.grid.xs.length + s.grid.ys.length + (s.grid.loose || []).length >= 3) a = alignByGrid(gridFt, s.grid, k);   // + AUTOTAKEOFF: bubbles alone count
     if (!a && baseBox && s.layer.items.some(i => i.type === 'building')) { const b = s.layer.items.find(i => i.type === 'building'); a = alignByOutline(baseBox, { x0: Math.min(...b.pts.map(p => p[0])), y0: Math.min(...b.pts.map(p => p[1])), x1: Math.max(...b.pts.map(p => p[0])), y1: Math.max(...b.pts.map(p => p[1])) }, k); }
     if (!a && baseBox && s.box) a = alignByOutline(baseBox, s.box, k);
@@ -516,7 +521,7 @@ export function parkOutside(P, b, sheet) {
  * length of long vertical walls on vertical walls (x) and horizontal on horizontal (y), voted in ¼ ft bins. → { m, dx, dy, score } or null
  * (score = the share of the layer's long walls that land on a plan wall; under 0.5 → null: not the same drawing).
  */
-export function alignByWalls(base, lay, k) {
+export function alignByWalls(base, lay, k, minScore = 0.5) {
   const long = (W, vert) => W.filter(w => { const dx = Math.abs(w.b.x - w.a.x), dy = Math.abs(w.b.y - w.a.y); return (vert ? dx < 0.05 * dy : dy < 0.05 * dx) && Math.max(dx, dy) >= 6; });
   const vote = (A, B, ax) => { const bins = new Map(); A.forEach(a => B.forEach(b => { const d = (a.a[ax] + a.b[ax]) / 2 - (b.a[ax] + b.b[ax]) / 2, key = Math.round(d * 4); const wgt = Math.min(hyp(a.b.x - a.a.x, a.b.y - a.a.y), hyp(b.b.x - b.a.x, b.b.y - b.a.y)); bins.set(key, (bins.get(key) || 0) + wgt); }));
     let bk = null, bv = -1; bins.forEach((v, key) => { const s = v + (bins.get(key - 1) || 0) * 0.5 + (bins.get(key + 1) || 0) * 0.5; if (s > bv) { bv = s; bk = key; } }); if (bk == null) return null;
@@ -527,7 +532,7 @@ export function alignByWalls(base, lay, k) {
   const dx = vote(bv, lv, 'x'), dy = vote(bh, lh, 'y'); if (dx == null || dy == null) return null;
   const moved = lv.concat(lh).map(w => ({ a: { x: w.a.x + dx, y: w.a.y + dy }, b: { x: w.b.x + dx, y: w.b.y + dy }, t: w.t }));
   const score = moved.filter(w => backedBy(w, base)).length / moved.length;
-  return score >= 0.5 ? { m: [k, 0, 0, k, dx, dy], dx, dy, score: Math.round(score * 100) / 100 } : null;
+  return score >= minScore ? { m: [k, 0, 0, k, dx, dy], dx, dy, score: Math.round(score * 100) / 100 } : null;
 }
 /** a wall with a parallel line of `lines` (plan feet) along ≥ half of it, within its thickness + 0.6 ft */
 /** the box around a set of walls, grown by m ft (null for no walls) */
@@ -548,6 +553,32 @@ export function roofPitchFrom(sheets) {
     });
   });
   const best = [...votes.values()].sort((a, b) => b.n - a.n)[0]; return best ? { rise: best.rise, sheet: best.sheet, text: best.text, others: [...votes.keys()].filter(r => r !== best.rise) } : null;
+}
+/**
+ * + AUTOTAKEOFF round 4: how each discipline sheet lines up with its level — by its background walls or by the grid:
+ *  1. a strong wall fit (≥ 0.75 of its walls land on the plan's walls) · 2. a good grid fit (residual ≤ 6 ft, ≥ 6 bubbles)
+ *  3. a wall fit ≥ 0.5 · 4. a poor grid fit that is off the same way as sheets with a strong wall fit (same residual: the same
+ *  misread bubble) → corrected by their median offset · 5. nothing here (the caller's grid / outline fallbacks).  → Map(sheet → { m, by })
+ */
+export function alignPlan(sheets, levels, gridFt, lvOf, gridFit = alignByGrid) {
+  const R = new Map(), rows = [];
+  sheets.forEach(s => { const k = s.scale && s.scale.ftPerPt; if (!k) return; const Lv = levels.find(x => x.n === lvOf(s));
+    const w = s.bgLines && s.bgLines.length >= 30 && Lv && Lv.plan && Lv.plan.walls.length >= 8 ? alignByWalls(Lv.plan.walls, s.bgLines.map(q => ({ a: { x: q[0], y: q[1] }, b: { x: q[2], y: q[3] }, t: 0.3 })), k, 0.3) : null;
+    const g = gridFt && s.grid && s.grid.xs.length + s.grid.ys.length + (s.grid.loose || []).length >= 3 ? gridFit(gridFt, s.grid, k, s) : null;
+    rows.push({ s, k, w, g }); });
+  const good = r => r.g && r.g.residual <= 6 && (r.g.inliers == null || r.g.inliers >= 6);
+  rows.forEach(r => { if (r.w && r.w.score >= 0.75) R.set(r.s, { m: r.w.m, by: 'walls', score: r.w.score }); else if (good(r)) R.set(r.s, Object.assign({}, r.g, { by: r.g.by || 'grid' })); else if (r.w && r.w.score >= 0.5) R.set(r.s, { m: r.w.m, by: 'walls', score: r.w.score }); });
+  const strong = rows.filter(r => r.w && r.w.score >= 0.75 && r.g && !good(r));
+  rows.forEach(r => { if (R.has(r.s) || !r.g || good(r)) return;
+    const same = strong.filter(x => Math.abs(x.g.residual - r.g.residual) <= 1); if (same.length < 2) return;
+    const med = v => v.slice().sort((a, b) => a - b)[Math.floor(v.length / 2)], bx = med(same.map(x => x.w.m[4] - x.g.m[4])), by = med(same.map(x => x.w.m[5] - x.g.m[5]));
+    R.set(r.s, { m: [r.g.m[0], r.g.m[1], r.g.m[2], r.g.m[3], r.g.m[4] + bx, r.g.m[5] + by], by: 'grid, corrected by the walls of ' + same.length + ' sheets' }); });
+  return R;
+}
+/** a sheet's long horizontal / vertical lines (≥ 6 ft), in sheet-scaled feet, longest 2500 → [[x1,y1,x2,y2]] */
+export function longLines(geom, k) {
+  const out = []; (geom.segs || []).forEach(q => { const dx = Math.abs(q.x2 - q.x1) * k, dy = Math.abs(q.y2 - q.y1) * k, L = Math.max(dx, dy); if (L >= 6 && Math.min(dx, dy) < 0.03 * L) out.push([q.x1 * k, q.y1 * k, q.x2 * k, q.y2 * k, L]); });
+  return out.sort((a, b) => b[4] - a[4]).slice(0, 2500).map(x => x.slice(0, 4));
 }
 export function backedBy(w, lines) {
   const L0 = hyp(w.b.x - w.a.x, w.b.y - w.a.y); if (L0 < 0.1) return false;
