@@ -105,6 +105,24 @@ function item(trade, name, qty, unit, ref, method, confidence, extra) {
   const ok = qty != null && isFinite(qty);
   return Object.assign({ trade, item: name, qty: ok ? r1(qty) : null, unit, ref: ref || '', method, confidence: ok ? confidence : null }, extra || {});
 }
+const DIM_RE = /^\s*(\d{1,2})'\s*-?\s*(\d{1,2}(?:\s+\d\/\d)?)?"?\s*$/;
+/** stone / brick veneer named on the sheets → [{ item, ref, method, height, needsInfo }]. Pure on set.sheets[].texts. */
+export function stoneLines(set) {
+  const kinds = new Map();
+  (set.sheets || []).forEach(sh => { const T = sh.texts || [];
+    T.forEach(t => { const m = /\b(CULTURED STONE|NATURAL (?:THIN )?STONE|THIN STONE|STONE VENEER|MANUFACTURED STONE|BRICK VENEER|STONE WAINSCOT)\b/i.exec(String(t.text || '')); if (!m) return;
+      const k = m[1].toUpperCase(), e = kinds.get(k) || { name: k, sheets: new Set(), interior: false }; e.sheets.add(sh.number || '?'); if (/HEARTH|FIREPLACE|INTERIOR/i.test(String(sh.title || '') + ' ' + T.filter(q => Math.hypot((q.cx ?? q.x) - (t.cx ?? t.x), (q.cy ?? q.y) - (t.cy ?? t.y)) < 50).map(q => q.text).join(' '))) e.interior = true; kinds.set(k, e); });
+  });
+  if (!kinds.size) return [];
+  let height = null;   // a T.O. STONE / WAINSCOT label with a feet-inches dimension right beside it (≤ 40 pt)
+  (set.sheets || []).forEach(sh => { const T = sh.texts || []; T.forEach(t => { if (height || !/T\.?\s*O\.?\s*(STONE|WAINSCOT)|WAINSCOT\s*HEIGHT/i.test(String(t.text || ''))) return;
+    const d = T.map(q => ({ q, m: DIM_RE.exec(String(q.text || '')), dist: Math.hypot((q.cx ?? q.x) - (t.cx ?? t.x), (q.cy ?? q.y) - (t.cy ?? t.y)) })).filter(o => o.m && o.dist <= 40).sort((a, b) => a.dist - b.dist)[0];
+    if (d) { const ft = +d.m[1], inch = d.m[2] ? d.m[2].split(/\s+/).reduce((s, x) => s + (x.includes('/') ? +x.split('/')[0] / +x.split('/')[1] : +x), 0) : 0; if (ft < 20) height = { ft: Math.round((ft + inch / 12) * 100) / 100, text: String(d.q.text).trim(), sheet: sh.number }; } }); });
+  return [...kinds.values()].map(e => ({ item: 'Stone / masonry veneer — ' + e.name.toLowerCase() + (e.interior ? ' (interior: hearth / surround)' : ' (exterior elevations)'), ref: [...e.sheets].join(', '),
+    height: !e.interior && height ? height.ft : null,
+    method: 'named on the sheets; the area is not measured here' + (!e.interior && height ? ' — height printed: ' + height.text + ' at T.O. STONE (' + height.sheet + ')' : ''),
+    needsInfo: e.interior ? 'the surround size (an interior elevation dimension)' : height ? 'the wall lengths that get stone (elevations)' : 'the stone height — no T.O. STONE / wainscot height is printed' }));
+}
 const flag = (kind, text, extra) => Object.assign({ kind, text }, extra || {});
 
 /**
@@ -324,6 +342,9 @@ export function tradesFromSet(set, opts = {}) {
   const paving = cnt('C', 'paving'); if (paving.length) add(item('site', 'Paving', paving.reduce((a, p) => a + (p.area || 0), 0), 'SF', refs('C'), 'measured: paving outlines on the site plan', 'yellow'));
   if (Lr.C && Lr.C.counts && Lr.C.counts.parking) add(item('site', 'Parking spaces', Lr.C.counts.parking, 'EA', refs('C'), 'stated count on the site plan', 'blue'));
 
+  /* + AUTOTAKEOFF round 3: stone / brick veneer and wainscots named on the sheets — a blank line (the area is not measured here);
+     the height only when a dimension is printed beside a "T.O. STONE" / "WAINSCOT" label, else it stays Needs info — never guessed */
+  try { stoneLines(set).forEach(x => add(item('specialties', x.item, null, 'SF', x.ref, x.method, null, { needsInfo: x.needsInfo, height: x.height }))); } catch (e) { /* no stone */ }
   try { applyCommercial(T, set, xt); if (set.layers) placeTagged(set, T); } catch (e) { top.push(flag('commercial', 'The commercial schedules could not be merged: ' + s(e && e.message))); }
   // question ids for blank items (PlanBuilder shows them under ❓ Questions)
   TRADES.forEach(([k]) => T[k].items.forEach((it, i) => { it.id = k + ':' + i + ':' + low(it.item).replace(/[^a-z0-9]+/g, '-').slice(0, 40); if (it.qty == null) it.question = true; }));

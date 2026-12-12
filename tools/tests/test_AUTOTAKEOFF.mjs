@@ -189,6 +189,14 @@ ok(r.ok && r.items.some(i => i.name === 'Bollard 6"'), 'save to library + reuse'
   ok(PR.roofPitchFrom([sh('A1.1', 'FLOOR PLAN', ['SLOPE', 'SEALED CONC.', '1/4" = 1\'-0"', '2X12 JOISTS'])]) === null, 'the word SLOPE / scales / lumber sizes are not a pitch → null (never a default)');
   ok(PR.roofPitchFrom([sh('A1.1', 'FLOOR PLAN', ['12 / 12 ', 'NOTE 6'])]) === null, 'a ratio far from roof words on a plan sheet is ignored');
 }
+// 18. stone veneer: named → a blank line; the height only when printed beside T.O. STONE
+{ const sh = (number, title, texts) => ({ number, title, texts: texts.map(([text, x, y]) => ({ text, cx: x, cy: y })) });
+  let L = AT.stoneLines({ sheets: [sh('A4.1', 'ELEVATIONS', [['CULTURED STONE', 100, 100], ['T.O. STONE', 400, 300], ['3\'-6"', 900, 300]]), sh('A8.1', 'INTERIOR ELEVATIONS', [['NATURAL THIN STONE', 50, 50], ['FIREPLACE SURROUND', 55, 58]])] });
+  ok(L.length === 2 && L[0].height === null && /stone height/.test(L[0].needsInfo) && /hearth/.test(L[1].item), 'no dimension beside T.O. STONE → height left in Needs info (a far 3\'-6" is not used)');
+  L = AT.stoneLines({ sheets: [sh('A4.1', 'ELEVATIONS', [['CULTURED STONE', 100, 100], ['T.O. STONE', 400, 300], ['3\'-6"', 405, 318]])] });
+  ok(L[0].height === 3.5 && /3'-6"/.test(L[0].method), 'a dimension printed beside T.O. STONE → the height (still no area)');
+  ok(AT.stoneLines({ sheets: [sh('A1', 'PLAN', [['WOOD SIDING', 1, 1]])] }).length === 0, 'no stone named → nothing');
+}
 // 16. 🎨 finish picker: options, plan prefill (🔵 finish key / 🟡 words), where a tap landed, saved finishes → Needs pricing (never priced)
 { const FP = await import(PB + 'finishpick.js');
   const ids = s => FP.FINISH_OPTIONS[s].map(o => o.id);
