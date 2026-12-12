@@ -113,7 +113,8 @@ function excluded(x, cfg){
   try { if (require('./office-kinds.js').isAdminOnly(x)) return 'adminOnly'; } catch (e) {}
   if (x && x.noSendAsk) return 'noSend';
   if (k === 'sub_contact') return 'choice';
-  if (k === 'bid_review') return 'estimator';   /* patch BIDPDF2: a bid with no PDF waits for the estimator — never by itself */
+  if (k === 'bid_review') return 'estimator';
+  if (k === 'sub_autoinvite') return 'choice';   /* patch SUBGROUPS2: an auto-invite waits for a person (the owner: "first land in ✅ Approvals") — never by itself */   /* patch BIDPDF2: a bid with no PDF waits for the estimator — never by itself */
   if (x && x.autoFailed) return 'failed';
   return '';
 }

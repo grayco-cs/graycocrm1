@@ -180851,7 +180851,7 @@ var KIND = { portal_publish: 'Put in customer portal', portal_link: 'Portal link
   weekly_update: 'Weekly update', receipt: 'Payment receipt', review_request: 'Review request', maintenance: 'Maintenance tips', msg_reply: '↩ Reply from 💬 Messages' };   /* patch MSGROUTE */
 var ICON = { portal_publish: '📄', invoice: '🧾', final_invoice: '🧾', final_reminder: '⏰', thank_you: '🎉', portal_link: '🔗', portal_docs: '📄', lien_waiver: '📜', contract: '✍️',
   selection_sign: '🎨', co: '📝', change_order: '📝', portal_post: '📸', announcement: '📣' };
-function kindLabel(k){ k = s(k); if (k === 'bp_notice') return '🏗 Bid portal e-mail';   /* patch BPAPPR */ return KIND[k] || (/^mkt|social|post/i.test(k) ? 'Marketing post' : k.replace(/_/g, ' ').replace(/^\w/, function(c){ return c.toUpperCase(); })) || 'Approval'; }
+function kindLabel(k){ k = s(k); if (k === 'sub_autoinvite') return '👥 Auto-invite subs';   /* patch SUBGROUPS2 */ if (k === 'bp_notice') return '🏗 Bid portal e-mail';   /* patch BPAPPR */ return KIND[k] || (/^mkt|social|post/i.test(k) ? 'Marketing post' : k.replace(/_/g, ' ').replace(/^\w/, function(c){ return c.toUpperCase(); })) || 'Approval'; }
 
 /* ── one row per approval ─────────────────────────────────────────────────── */
 function rowQueue(x, mine, now){
@@ -264372,7 +264372,7 @@ function draw(el){
     + '<div class="bar"><input type="search" data-bps="q" placeholder="Search company, contact, e-mail, trade" aria-label="Search subs" value="' + esc(SS.q) + '">'
     + '<select data-bps="trade" aria-label="Filter by trade" style="border:1px solid #d6d1e6;border-radius:8px;padding:7px 10px;font-size:13px"><option value="">All trades</option>' + Object.keys(trades).sort().map(function(k){ return '<option value="' + esc(k) + '"' + (low(SS.trade) === k ? ' selected' : '') + '>' + esc(trades[k]) + '</option>'; }).join('') + '</select>'
     + '<label class="mut" style="display:inline-flex;gap:5px;align-items:center;font-size:13px"><input type="checkbox" data-bps="site"' + (SS.site ? ' checked' : '') + '> 🏗 On the bid site only</label>'
-    + '<button type="button" class="b" data-bps="refresh">↻ Refresh</button></div>'
+    + '<button type="button" class="b" data-bps="refresh">↻ Refresh</button><a class="b" data-bps-groups="1" href="https://bids.grayco-cs.com/?view=subgroups" target="_blank" rel="noopener" style="text-decoration:none">👥 Sub groups</a></div>'   /* patch SUBGROUPS2 */
     + '<div class="bulk" data-bps-bar style="' + (n ? '' : 'background:#f7f5fc;border-color:#e7e3f2') + '"><b data-bps-n>' + n + ' selected</b>'
     + '<button type="button" class="b pri" data-bps="invite"' + (n ? '' : ' disabled') + '>📨 Invite to job…</button>' + (n ? '<button type="button" class="b" data-bps="none">Clear</button>' : '') + '<span class="mut">' + list.length + ' of ' + all.length + ' shown</span></div>'
     + (SS.err && !SS.list ? '<div class="mut" style="color:#b91c1c" data-bps-err>' + esc(SS.err) + '</div>' : !SS.list ? '<div class="mut">Loading the subs…</div>'
@@ -287549,16 +287549,19 @@ function writeRow(doc, base){
 }
 function normDoc(v){
   var d = { v: 1, groups: {} };
+  if (v && typeof v === 'object' && !Array.isArray(v)) Object.keys(v).forEach(function(k){ if (k !== 'v' && k !== 'groups') d[k] = v[k]; });   /* patch SUBGROUPS2: the bid site's settings / fixes stay */
   if (v && typeof v === 'object' && !Array.isArray(v) && v.groups && typeof v.groups === 'object') {
     Object.keys(v.groups).forEach(function(id){ var g = v.groups[id]; if (g && typeof g === 'object' && s(g.id) === id && s(g.name)) d.groups[id] = normG(g); });
   }
   return d;
 }
-function normG(g){ return { id: s(g.id), name: s(g.name).slice(0, 60), emoji: s(g.emoji).slice(0, 8), color: /^#[0-9a-f]{6}$/i.test(s(g.color)) ? s(g.color) : '', subs: arr(g.subs).map(s).filter(Boolean),
-  labels: g.labels && typeof g.labels === 'object' ? g.labels : {}, createdBy: s(g.createdBy), createdAt: s(g.createdAt), updatedAt: s(g.updatedAt), updatedBy: s(g.updatedBy), rev: s(g.rev), archived: !!g.archived, archivedAt: s(g.archivedAt) }; }
+function normG(g){ return Object.assign({}, g, { id: s(g.id), name: s(g.name).slice(0, 60), emoji: s(g.emoji).slice(0, 8), color: /^#[0-9a-f]{6}$/i.test(s(g.color)) ? s(g.color) : '', subs: arr(g.subs).map(s).filter(Boolean),
+  labels: g.labels && typeof g.labels === 'object' ? g.labels : {}, createdBy: s(g.createdBy), createdAt: s(g.createdAt), updatedAt: s(g.updatedAt), updatedBy: s(g.updatedBy), rev: s(g.rev), archived: !!g.archived, archivedAt: s(g.archivedAt) }); }   /* patch SUBGROUPS2 */
 /* per group: the newer updatedAt wins; a group either side has is kept (nothing is ever dropped) */
+function xtra(dst, src){ Object.keys(dst).forEach(function(k){ if (k !== 'v' && k !== 'groups') delete dst[k]; }); if (src) Object.keys(src).forEach(function(k){ if (k !== 'v' && k !== 'groups') dst[k] = clone(src[k]); }); return dst; }   /* patch SUBGROUPS2 */
 function mergeDocs(a, b){
   var out = { v: 1, groups: {} };
+  xtra(out, b && Object.keys(b).length > 2 ? b : a);   /* patch SUBGROUPS2: the other fields come from the later copy (the cloud's) */
   [a, b].forEach(function(d){ if (!d) return; Object.keys(d.groups).forEach(function(id){ var g = d.groups[id], o = out.groups[id]; if (!o || s(g.updatedAt) > s(o.updatedAt)) out.groups[id] = clone(g); }); });
   return out;
 }
@@ -287585,7 +287588,7 @@ function save(gid, mut){
       if (!r.ok) return done({ ok: false, msg: 'Could not reach the cloud — nothing saved. Try again.' });
       var cloud = normDoc(r.value), had = ST.doc ? Object.keys(ST.doc.groups).length : 0;
       if (had && !Object.keys(cloud.groups).length) return done({ ok: false, msg: 'The cloud copy of the groups did not come back — nothing saved. Try again.' });   /* never write over a blank / stale answer */
-      var doc = mergeDocs(cloud, ST.doc), prev = doc.groups[gid] ? clone(doc.groups[gid]) : null;
+      var doc = xtra(mergeDocs(cloud, ST.doc), cloud), prev = doc.groups[gid] ? clone(doc.groups[gid]) : null;   /* patch SUBGROUPS2: never an older copy of the bid site's fields */
       var g = mut(prev ? clone(prev) : null);
       if (!g) return done({ ok: false, msg: 'Nothing to save.' });
       g = normG(g);
