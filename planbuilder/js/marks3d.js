@@ -141,7 +141,7 @@ export class Markups {
       const g = new THREE.BoxGeometry(L0, z1 - z0, (w.thickness || 0.4) + 0.06); g.rotateY(-Math.atan2(w.b.y - w.a.y, w.b.x - w.a.x)); g.translate((w.a.x + w.b.x) / 2, E + (z0 + z1) / 2, (w.a.y + w.b.y) / 2);
       const s = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: col, transparent: true, opacity: 0.8, roughness: 0.7 })); s.userData.markId = m.id; o.add(s); } }
     if (p) { const t = labelTex('🎨 ' + finishText(f), '#2b2f36', '#fff'), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
-      const k = 0.028; sp.scale.set(t.userData.w * k, t.userData.h * k, 1); sp.position.copy(p).add(new THREE.Vector3(0, 1.6, 0)); sp.renderOrder = 20; sp.userData.markId = m.id; o.add(sp); }
+      const k = 0.011; sp.scale.set(t.userData.w * k, t.userData.h * k, 1); sp.position.copy(p).add(new THREE.Vector3(0, f.surface === 'floor' ? 0.8 : 1.2, 0)); sp.renderOrder = 20; sp.userData.markId = m.id; o.add(sp); }
   }
   redraw() {
     Object.values(this.sub).forEach(g => { while (g.children.length) { const c = g.children.pop(); c.traverse(x => { if (x.geometry) x.geometry.dispose(); if (x.material) { if (x.material.map) x.material.map.dispose(); x.material.dispose(); } }); } });
