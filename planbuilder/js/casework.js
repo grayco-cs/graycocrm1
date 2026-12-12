@@ -143,6 +143,10 @@ function railAround(box, segs, k) {
   edges.forEach(E => {
     const L = segs.filter(E.horiz ? H : V).map(s => E.horiz ? { a: Math.min(s.x1, s.x2), b: Math.max(s.x1, s.x2), p: (s.y1 + s.y2) / 2 } : { a: Math.min(s.y1, s.y2), b: Math.max(s.y1, s.y2), p: (s.x1 + s.x2) / 2 })
       .filter(s => (s.p - E.p) * E.out >= -0.2 / k && (s.p - E.p) * E.out <= near && s.b > E.a - near && s.a < E.b + near);
+    // the building's side: a heavy wall line along it within 3' outside, over half its length → no railing there
+    const heavy = segs.filter(s => (s.w || 0) >= 0.45 && (E.horiz ? H(s) : V(s))).map(s => E.horiz ? { a: Math.min(s.x1, s.x2), b: Math.max(s.x1, s.x2), p: (s.y1 + s.y2) / 2 } : { a: Math.min(s.y1, s.y2), b: Math.max(s.y1, s.y2), p: (s.x1 + s.x2) / 2 })
+      .filter(s => (s.p - E.p) * E.out >= -0.2 / k && (s.p - E.p) * E.out <= 3 / k);
+    if (union(heavy.map(s => [Math.max(s.a, E.a), Math.min(s.b, E.b)]), 1 / k).len >= (E.b - E.a) * 0.5) { tot.push(0); return; }
     const iv = [];
     L.forEach(m => L.forEach(n => { const d = (n.p - m.p) * E.out * k; if (d >= 0.25 && d <= 0.75) { const a = Math.max(m.a, n.a, E.a - near), b = Math.min(m.b, n.b, E.b + near); if ((b - a) * k >= 1) iv.push([a, b]); } }));
     const u = union(iv, 1 / k);   // posts break the lines: gaps under a foot are the same rail

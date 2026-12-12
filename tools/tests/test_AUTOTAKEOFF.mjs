@@ -241,6 +241,37 @@ ok(r.ok && r.items.some(i => i.name === 'Bollard 6"'), 'save to library + reuse'
   ok(r.before === 0 && r.after === 1 && r.gaps === 1 && r.thick === 1 && P.rooms[0].name === 'Lobby' && P.rooms[0].named && Math.abs(P.rooms[0].area - 300) < 6 && P.rooms[0].wherePt, 'rooms found again on the walls as they stand (gap up to the level’s wall thickness), name carried over');
   ok(P.walls.length === 4, 'no wall is added to close it');
 }
+// 22. casework from an interior elevation (drawn length only), a deck's planks + railing, stair tread lines
+{ const CW = await import(PB + 'casework.js'), AT2 = await import(PB + 'autotakeoff.js');
+  const k = 1 / 36, F = ft => ft / k, S = (x1, y1, x2, y2, w = 0.24) => ({ x1, y1, x2, y2, w, g: 0 });
+  const fl = 600, x0 = 100, segs = [];
+  const box = (a, b, y0, y1) => { segs.push(S(a, y0, b, y0), S(a, y1, b, y1), S(a, y0, a, y1), S(b, y0, b, y1)); };
+  segs.push(S(x0 - 20, fl, x0 + F(14), fl));                                        // floor
+  [0, 2, 4, 6, 8].forEach(i => box(x0 + F(i), x0 + F(i + 2), fl - F(34.5 / 12), fl - F(4 / 12)));   // base cabinets 10'
+  segs.push(S(x0, fl - F(36 / 12), x0 + F(10), fl - F(36 / 12)), S(x0, fl - F(34.5 / 12), x0 + F(10), fl - F(34.5 / 12)));   // countertop edge
+  [0, 3].forEach(i => box(x0 + F(i), x0 + F(i + 3), fl - F(8), fl - F(4.5)));      // uppers 6'
+  box(x0 + F(7), x0 + F(10), fl - F(7.5), fl - F(4.5)); segs.push(S(x0 + F(7), fl - F(6), x0 + F(10), fl - F(6)));   // a window (glass divided across)
+  const texts = [{ text: '1', x: 100, y: 700, cy: 700, w: 8, h: 14 }, { text: 'KITCHEN - SINK', x: 115, y: 700, cy: 700, w: 90, h: 9 }, { text: '1/2" = 1\'-0"', x: 115, y: 712, cy: 712, w: 50, h: 5 },
+    { text: 'NOTE', x: 900, y: 100, cy: 100, w: 20, h: 5 }, { text: 'A', x: 910, y: 110, cy: 110, w: 5, h: 5 }];
+  const sh = { number: 'A5.1', i: 8, W: 1200, H: 800, texts };
+  const c = CW.readCasework(sh, { segs })[0];
+  ok(c && c.counterLF === 10 && c.upperLF === 6 && c.scale, 'interior elevation: countertop 10 LF and uppers 6 LF as drawn (the window is not an upper)');
+  ok(CW.readCasework({ ...sh, texts: texts.filter(t => !/=/.test(t.text)) }, { segs })[0].counterLF === null, 'no scale printed with the view → no number');
+  // deck: plank lines 6" apart, 20' x 10', railing pair on three sides, the house wall heavy on the fourth
+  const kp = 1 / 12, G = ft => ft / kp, ds = [];
+  for (let i = 0; i <= 20; i++) ds.push(S(100, 100 + G(i * 0.5), 100 + G(20), 100 + G(i * 0.5)));
+  [[0.3, 0.7]].forEach(([a, b]) => { ds.push(S(100, 100 - G(a), 100 + G(20), 100 - G(a)), S(100, 100 - G(b), 100 + G(20), 100 - G(b)));
+    ds.push(S(100 - G(a), 100, 100 - G(a), 100 + G(10)), S(100 - G(b), 100, 100 - G(b), 100 + G(10)), S(100 + G(20) + G(a), 100, 100 + G(20) + G(a), 100 + G(10)), S(100 + G(20) + G(b), 100, 100 + G(20) + G(b), 100 + G(10))); });
+  ds.push(S(80, 100 + G(11.5), 100 + G(22), 100 + G(11.5), 0.72));
+  const dk = CW.readDecks([{ text: '(COMPOSITE DECKING)', x: 100 + G(8), y: 100 + G(5), cy: 100 + G(5), w: 30 }], { segs: ds }, kp)[0];
+  ok(dk && Math.abs(dk.sf - 210) < 12 && dk.railLF >= 39 && dk.railLF <= 42, 'deck: area from the planks drawn, railing along the three open sides only (not the house side)');
+  const st = []; for (let i = 0; i < 12; i++) st.push(S(500, 300 + G(i * 10 / 12), 500 + G(3), 300 + G(i * 10 / 12)));
+  const sr = CW.readStairs({ segs: st }, kp);
+  ok(sr.length === 1 && sr[0].risers === 12 && sr[0].treads === 11 && sr[0].widthFt === 3, 'stair: 12 tread lines 10" apart, 3\' wide → 12 risers / 11 treads');
+  const L2 = AT2.siteLines({ sheets: [{ number: 'A2.1', texts: [{ text: 'CABLE RAILING' }] }], casework: [{ ...c, counted: true }, { title: 'BATH', num: '9', sheet: 'A5.1', counterLF: null, upperLF: null, why: 'no floor line found in this view' }],
+    autoSite: { decks: [{ ...dk, sheet: 'A1.2', levelName: 'Deck level' }], stairs: [{ ...sr[0], sheet: 'A1.2', levelName: 'Ground', alsoOn: [] }] } });
+  ok(L2.some(x => x.trade === 'casework' && x.unit === 'LF' && x.qty === 10) && L2.some(x => x.flag && /not counted/.test(x.flag)) && L2.some(x => /Cable Railing/.test(x.item || '')) && L2.some(x => x.item && /risers/.test(x.item) && x.qty === 12) && !L2.some(x => 'unitPrice' in x || 'price' in x), 'takeoff lines: LF / SF / EA as drawn, a view not measured is flagged, no prices');
+}
 // 16. 🎨 finish picker: options, plan prefill (🔵 finish key / 🟡 words), where a tap landed, saved finishes → Needs pricing (never priced)
 { const FP = await import(PB + 'finishpick.js');
   const ids = s => FP.FINISH_OPTIONS[s].map(o => o.id);
