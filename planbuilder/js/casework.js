@@ -24,7 +24,7 @@ export function viewScale(v, texts) {
 /**
  * Casework runs on an interior elevation sheet: each view titled for a kitchen / laundry / vanity / island … →
  * [{ title, num, sheet, page, counterLF, upperLF, scale, why }]. counterLF: where a countertop is drawn (two lines ¾"–5"
- * apart, the top 32"–42" above the floor line); upperLF: where an upper cabinet's underside is drawn 4'-2"–5' above the floor
+ * apart, the top 32"–43" above the floor (bar / island height included) line); upperLF: where an upper cabinet's underside is drawn 4'-2"–5' above the floor
  * with cabinet sides rising from it (a window there — glass divided by a line across — is left out). Front / back / side
  * views of one island count once (the longer face). Sheet points in, feet out.
  */
@@ -67,9 +67,9 @@ function caseView(v, T, geom) {
     if (n >= 3 && (!floor || (floor.dim && !dim) || (floor.dim === dim && y > floor.y))) floor = { y, n, x0, x1, dim }; });   // the lowest such line (upper cabinets' undersides have sides ending on them too), not a dimension line
   if (!floor) return { ...meta, scale: sc.label, counterLF: null, upperLF: null, why: 'no floor line found in this view' };
   const up = s => (floor.y - s.y) * k;   // feet above the floor
-  // countertop: two lines ¾"–5" apart (the top's edge), the top 32"–42" above the floor
-  const tops = hs.filter(s => up(s) >= 30 / 12 && up(s) <= 42 / 12), iv = [];
-  tops.forEach(a => tops.forEach(c => { const d = (c.y - a.y) * k; if (up(a) >= 32 / 12 && d >= 0.75 / 12 - 0.01 && d <= 5 / 12 + 0.01) { const x0 = Math.max(a.x0, c.x0), x1 = Math.min(a.x1, c.x1); if ((x1 - x0) * k >= 0.75 && vs.some(q => q.x >= x0 - 1 && q.x <= x1 + 1 && q.y0 >= c.y - 1.5 && q.y0 <= c.y + 0.3 / k)) iv.push([x0, x1]); } }));   // base cabinets (or an appliance under the top) stop at it; an oven tower's trim at that height runs past
+  // countertop: two lines ¾"–5" apart (the top's edge), the top 32"–43" above the floor (bar / island height included)
+  const tops = hs.filter(s => up(s) >= 30 / 12 && up(s) <= 44.5 / 12), iv = [];
+  tops.forEach(a => tops.forEach(c => { const d = (c.y - a.y) * k; if (up(a) >= 32 / 12 && up(a) <= 43.5 / 12 && d >= 0.75 / 12 - 0.01 && d <= 5 / 12 + 0.01) { const x0 = Math.max(a.x0, c.x0), x1 = Math.min(a.x1, c.x1); if ((x1 - x0) * k >= 0.75 && vs.some(q => q.x >= x0 - 1 && q.x <= x1 + 1 && q.y0 >= c.y - 1.5 && q.y0 <= c.y + 0.3 / k)) iv.push([x0, x1]); } }));   // base cabinets (or an appliance under the top) stop at it; an oven tower's trim at that height runs past
   let counter = union(iv, 0.2 / k);
   // a freestanding appliance named under the top or on its tower (a range, wall oven, washer / dryer, refrigerator) is not countertop: cut out between its sides
   const appl = T.filter(q => inBox(b, q.x, q.cy ?? q.y) && /\b(RANGE|COOKTOP|STOVE|OVEN|MICROWAVE|WASHER|DRYER|W\/D|REFRIG|FRIDGE|FREEZER)\b/i.test(q.text || '') && !/HOOD/i.test(q.text || ''))
