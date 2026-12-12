@@ -75,7 +75,8 @@ const THU10 = Date.parse('2026-11-19T16:00:00Z');   /* Thu 10:00 AM Central — 
 const FRI16 = Date.parse('2026-11-20T22:00:00Z');   /* Fri 4:00 PM Central */
 const iso = ms => new Date(ms).toISOString();
 const H = 3600e3;
-const lead = (id, n, o) => Object.assign({ id, title: 'Google LSA call', source: 'Google LSA', status: 'new', address: '12 Elm St, Bartlett, TN 38133',
+/* TEXTRULES: an Owner gets the new-lead text only when the lead is assigned to that Owner, so the test leads are on both Owners */
+const lead = (id, n, o) => Object.assign({ id, assigneeEmail: EM.o1, coEmails: [EM.o2], title: 'Google LSA call', source: 'Google LSA', status: 'new', address: '12 Elm St, Bartlett, TN 38133',
   contact: { name: 'Zelda Quixote', phone: '(901) 555-' + CUST[n].slice(-4), email: 'zelda.q@example.test' },
   leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending', lsaCall: true, lsaCallAt: iso(T - 120e3), receivedAt: iso(T - 60e3), lsaJob: 'Roofing — roof repair', lsaLink: 'https://c.gle/DEMO' + n }, receivedAt: iso(T - 60e3) }, o || {});
 const inbox = () => (getKv('gc_lead_inbox') || []).filter(x => x && !x.stub);
@@ -106,7 +107,7 @@ const NAVY = /#0f1d2f|#241968|#1b1640|navy/i;
   console.log('1. new leads: the Owners KEEP the new-lead text; no Marketing Manager To-Do at call time');
   world2(); T = THU10;
   const L1 = lead('LI-w1', 0), c1 = SA._lsaCode('LI-w1'); await arrive(L1);
-  ok(toPh(O1).length === 1 && toPh(O2).length === 1 && /Google LSA/.test(toPh(O1)[0].Body), 'BEFORE = AFTER: Owner 1 / Owner 2 get the GrayCo new-lead text (smsalert leads, lsaAdmins)', SMS.map(x => [x.To, x.Body.slice(0, 50)]));
+  ok(toPh(O1).length === 1 && toPh(O2).length === 1 && /Google LSA/.test(toPh(O1)[0].Body), 'BEFORE = AFTER (lead assigned to both Owners): Owner 1 / Owner 2 get the GrayCo new-lead text (smsalert leads, lsaAdmins)', SMS.map(x => [x.To, x.Body.slice(0, 50)]));
   ok(!task('LSAMKT_LI-w1'), 'BEFORE: "📞 Google LSA call came in" To-Do for marketing at call time → AFTER: none (marketing only after 24 h, lsarate)', tasks().map(x => x.id));
   ok(!toPh(OFF).length && !toPh(MMC).length && !toPh(ESTC).length, 'nobody else is texted at call time (office, marketing, estimator)', SMS.map(x => x.To));
 
@@ -184,9 +185,9 @@ const NAVY = /#0f1d2f|#241968|#1b1640|navy/i;
   PG.D.collect = async () => ({ box: JSON.parse(JSON.stringify(BOXP)), base: 'https://crm.grayco-cs.com', data: { users: getKv('users') } });
   setKv('gc_appr_ping', { at: iso(T - 3600e3), seen: {} }); setKv('gc_payroll_approvals', []);
   let pr = await PG.run({ force: true });
-  ok(!PT.some(x => x.email === EM.o1) && (pr.crm || []).some(x => x.email === EM.o1), 'BEFORE: the Owner got "✅ Approval waiting" (push / text) → AFTER: nothing (the ✅ Approvals page / badge + the Friday update)', { pr, PT });
-  ok(PT.some(x => x.email === EM.ex), 'the Executive tier still gets its ping (unchanged)', PT);
-  ok(!PT.some(x => x.email === EM.off) && (pr.sent || []).some(x => x.email === EM.off && x.how === 'crm'), 'BEFORE: the office could get a text → AFTER: no text (the ✅ Approvals card)', pr.sent);
+  ok(!PT.some(x => x.email === EM.o1) && ((pr.crm || []).concat(pr.bell || [])).some(x => x.email === EM.o1), 'BEFORE: the Owner got "✅ Approval waiting" (push / text) → AFTER: nothing (the ✅ Approvals page / badge + the Friday update)', { pr, PT });
+  ok(!PT.some(x => x.email === EM.ex) && (pr.bell || []).some(x => x.email === EM.ex), 'TEXTRULES: the Executive tier — a calm approval is a bell, no text (urgent only texts)', { pr, PT });
+  ok(!PT.some(x => x.email === EM.off) && ((pr.sent || []).some(x => x.email === EM.off && x.how === 'crm') || (pr.bell || []).some(x => x.email === EM.off)), 'BEFORE: the office could get a text → AFTER: no text (the ✅ Approvals card / bell)', pr);
   T = Date.parse('2026-11-25T14:05:00Z'); PT.length = 0; pr = await PG.run({ force: true });
   ok(!PT.some(x => x.email === EM.o1), 'BEFORE: the 8 AM "Still waiting on you" reminder to the Owner → AFTER: none', { pr, PT });
 

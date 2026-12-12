@@ -158,7 +158,7 @@ const bellOf = e => (kv[ST.BELL] || []).filter(x => x.to === e);
 
   console.log('10. the staff daily digest');
   reset(); T = DAY;   /* 10 AM Central */
-  await ST.save({ digest: { on: true, channel: 'text', hour: 16 } }, 'admin@example.com');
+  await ST.save({ digest: { on: true, channel: 'text', hour: 16 }, modes: { n_job: 'text' } }, 'admin@example.com');   /* TEXTRULES: job notices are Bell only by default now — an Admin's Text choice is what the digest folds */
   for (const t of ['Bid on Job A wins over the estimate pick', 'Order materials for Job B', 'Subs taken off Job C']) { r = (await AA._act({ op: 'notify', to: 'Pat Manager', kind: 'job', title: t }, who)).out; }
   ok(r.digest === true && sent.length === 0 && pushed.length === 0, 'digest on: job notices are queued, not texted / pushed', r);
   ok((kv[ST.DIGKEY].q['pat@grayco-cs.com'] || []).length === 3, 'three items waiting for the summary');

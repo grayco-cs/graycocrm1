@@ -20,6 +20,21 @@ Switches: ⚙ Admin → Admin settings → 📱 Texts & e-mails (Owners / admins
 "Wired" = the switch and the limits are enforced in the send path today. "Listed" = inventory only; its own ⚡ Automations switch
 or settings card decides today.
 
+## Owner text rules (12/11, patch TEXTRULES — _lib/textrules.js; these are the defaults)
+
+1. **New-lead texts to the Owners** (Owner 1 / Owner 2, by role): only when that Owner is the lead's assigned person. Otherwise no
+   text — the Owners see new leads in the CRM (Leads list / bell). Emergency leads still text (safety, locked).
+2. **Auto-assign after 48 h**: a new lead nobody has 48 hours after it came in goes to the head estimator (the Senior Estimator, else
+   the highest Estimator by the saved role order; no estimator → Owner 1, else an Admin), once, from the 10-minute server sweep.
+   Logged on the lead ("Auto-assigned after 48 h — nobody had it"); the assignee gets a 🔔 and the normal assign notice.
+3. **Approval pings**: 🔔 / ✅ Approvals only. Only an urgent approval with a time crunch (marked urgent / asap, an emergency kind,
+   or a send-by / due / bid-due / customer-appointment deadline within 4 hours) reaches the phone, once. No 8 AM "still waiting" text.
+4. **Bid reminders**: one text the morning (7 AM on) a Priority 10 bid is due, to the person assigned on it. Every other bid
+   reminder (7 / 3 / 1 days, due tomorrow, due in 1 hour, pre-bid meetings, sub bids missing, below Priority 10) → 🔔 only.
+5. **Job notices** (bid wins over the estimate pick, subs taken off a lost job, order materials): 🔔 Bell only (the owner is deciding).
+
+Admin can still change every row that is not locked; "Text" on the bid-reminder row still means the Priority 10 due-day text only.
+
 ## Limits (server-side, required kinds never count)
 
 | Audience | Limit (default) | Over the limit | Where |

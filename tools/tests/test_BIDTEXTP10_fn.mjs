@@ -6,6 +6,8 @@
 //   B. smsalert.bidDueText (the "BID DUE TODAY / IN 1 HOUR / TOMORROW" text): P10 → texted; P9 / none → no text, and the people who
 //      would have been texted are still named (so the e-mail skips them exactly as before — no new e-mail); nothing written; staff
 //      quiet hours still hold a P10 text; raised to 10 → texted.
+//   TEXTRULES (owner 12/11) narrows both: a text only the morning (7 AM on) a Priority 10 bid is due, to the person assigned on it;
+//   every other step → a 🔔. The checks below assert that.
 // Usage: node tools/tests/test_BIDTEXTP10_fn.mjs [worktree]
 import { createRequire } from 'module';
 import path from 'path';
@@ -34,20 +36,32 @@ const F = { bidDue: DUE + 'T10:30', bidBond: '5%', delivery: 'Sealed bid; delive
 const mk = (id, extra) => Object.assign({ id, name: 'Demo Renovations ' + id, stage: 'Bidding', bidDue: F.bidDue, estimator: 'Demo Estimator', estimatorEmail: 'est@grayco-cs.com', dueToCompany: 'Demo Housing', bidRole: 'prime',
   leadExtra: { planRoom: { fields: F, checklist: PR.checklist(F, []) } } }, extra || {});
 const OWNERS = [{ slot: 1, email: 'owner1@grayco-cs.com' }, { slot: 2, email: 'owner2@grayco-cs.com' }];
-let STORE = {}, NOW = 0, TEXTS = [], TODOS = [];
+let STORE = {}, NOW = 0, TEXTS = [], TODOS = [], BELLS = [];
 const deps = { now: () => NOW, kvCas: async (k, f) => { const v = f(JSON.parse(JSON.stringify(STORE[k] || null))); if (v !== undefined) STORE[k] = v; return v; },
   people: async () => ({ users: [], staff: [] }), owners: async () => OWNERS, tasks: async () => TODOS.filter(t => t.done),
+  bell: async (to, o) => { BELLS.push({ to, key: o.key, title: o.title }); return true; },   /* TEXTRULES 4 */
   notify: async o => { TEXTS.push(o); return { sent: o.only.length, to: o.only }; }, todo: async (x, to) => { TODOS.push({ id: x.tid, to, step: x.st.k, done: false }); return true; } };
-const fresh = () => { STORE = {}; TEXTS = []; TODOS = []; };
+const fresh = () => { STORE = {}; TEXTS = []; TODOS = []; BELLS.length = 0; };
 const runAt = async (day, hm, leads) => { NOW = at(day, hm); const n0 = TEXTS.length, t0 = TODOS.length; const r = await BR.run({ leads, items: [] }, deps); return { r, texts: TEXTS.slice(n0), todos: TODOS.slice(t0) }; };
 const D7 = addDays(DUE, -7), D3 = addDays(DUE, -3);
 
 (async () => {
+  /* TEXTRULES 4 (owner 12/11): a bid reminder TEXT only the morning (7 AM on) a Priority 10 bid is due, to the person assigned on it;
+     the 7 / 3 / 1-day steps and anything below 10 → a 🔔 (and the CRM To-Do as before). */
   console.log('A. bid requirement reminders (bond / sealed / the BID is due)');
   fresh(); let g = await runAt(D7, '08:05', [mk('L_P10', { priority: 10 })]);
-  ok(g.texts.length === 1 && /^GrayCo ⏰ Demo Renovations L_P10 · bid due .*:\n• in 7 days: BID BOND/.test(g.texts[0].text) && /• in 7 days: SEALED bid/.test(g.texts[0].text) && /• in 7 days: the BID is due/.test(g.texts[0].text),
-    'priority 10 → ONE text (BID BOND, SEALED bid, the BID is due)', g.texts.map(t => t.text));
+  ok(g.texts.length === 0 && BELLS.length === 3 && g.r.list.every(x => /morning a Priority 10 bid is due/.test(x.noText)), 'priority 10, the 7-day step → no text, a 🔔 each (TEXTRULES)', { texts: g.texts.map(t => t.text), BELLS });
   ok(g.todos.length === 3 && g.todos.every(t => t.to.length === 3), 'priority 10 → the CRM To-Dos too (estimator + Owner 1 / Owner 2)', g.todos);
+  g = await runAt(addDays(DUE, -1), '08:05', [mk('L_P10', { priority: 10 })]);
+  ok(g.texts.length === 0, 'priority 10, TOMORROW → no text', g.texts.map(t => t.text));
+  g = await runAt(DUE, '06:40', [mk('L_P10', { priority: 10 })]);
+  ok(g.texts.length === 0, 'priority 10, the due day before 7 AM → no text yet', g.texts.map(t => t.text));
+  g = await runAt(DUE, '07:05', [mk('L_P10', { priority: 10 })]);
+  ok(g.texts.length === 1 && /^GrayCo ⏰ Demo Renovations L_P10 · bid due .*:\n• TODAY: BID BOND/.test(g.texts[0].text) && /• TODAY: SEALED bid/.test(g.texts[0].text) && /• TODAY: the BID is due/.test(g.texts[0].text),
+    'priority 10, the morning it is due (7 AM on) → ONE text (BID BOND, SEALED bid, the BID is due)', g.texts.map(t => t.text));
+  ok(g.texts.length === 1 && eq(g.texts[0].only, ['est@grayco-cs.com']), 'the text → the estimator assigned on it only (the Owners: their To-Do / 🔔)', g.texts.map(t => t.only));
+  g = await runAt(DUE, '09:05', [mk('L_P10', { priority: 10 })]);
+  ok(g.texts.length === 0, 'the same morning, a later run → no repeat', g.texts.length);
 
   fresh(); g = await runAt(D7, '08:05', [mk('L_P9', { priority: 9 })]);
   ok(g.texts.length === 0, 'priority 9 → no text', g.texts);
@@ -55,28 +69,33 @@ const D7 = addDays(DUE, -7), D3 = addDays(DUE, -3);
   ok(g.r.list.length === 3 && g.r.list.every(x => x.texts === 0 && /priority 9/.test(x.noText)) && g.r.sent === 0 && g.r.todos === 3, 'priority 9 → the run says why (no text: priority 9)', g.r);
   g = await runAt(D7, '09:15', [mk('L_P9', { priority: 9 })]);
   ok(g.texts.length === 0 && g.todos.length === 0, 'priority 9, a later run the same step → nothing new (no To-Do churn)', g);
+  g = await runAt(DUE, '07:05', [mk('L_P9', { priority: 9 })]);
+  ok(g.texts.length === 0, 'priority 9 on the due day → no text', g.texts);
 
   fresh(); g = await runAt(D7, '08:05', [mk('L_NONE')]);
   ok(g.texts.length === 0 && g.todos.length === 3, 'no priority → no text (the To-Dos stay)', g);
   fresh(); g = await runAt(D7, '08:05', [mk('L_BAD', { priority: 'Medium' })]);
   ok(g.texts.length === 0 && g.todos.length === 3, 'a priority that is not 1–10 ("Medium") and no history → no text', g.texts);
-  fresh(); g = await runAt(D7, '08:05', [mk('L_KEEP', { priority: 'Medium', activity: [{ type: 'priority', text: 'Priority 8 → 10' }] })]);
-  ok(g.texts.length === 1, 'the priority lost to "Medium" — its history says 10 (PRIOKEEP) → texted', g.texts.length);
+  fresh(); g = await runAt(DUE, '07:05', [mk('L_KEEP', { priority: 'Medium', activity: [{ type: 'priority', text: 'Priority 8 → 10' }] })]);
+  ok(g.texts.length === 1, 'the priority lost to "Medium" — its history says 10 (PRIOKEEP) → texted the morning it is due', g.texts.length);
+  fresh(); g = await runAt(DUE, '07:05', [mk('L_NOEST', { priority: 10, estimator: '', estimatorEmail: '' })]);
+  ok(g.texts.length === 0, 'priority 10 due today but nobody assigned on it → no text (the To-Do / 🔔)', g.texts);
   ok(BR.prioOf({ priority: 10 }) === 10 && BR.prioOf({ priority: '10' }) === 10 && BR.prioOf({ priority: 0 }) === 0 && BR.prioOf({}) === 0 && BR.prioOf(null) === 0 && BR.prioOf({ priority: 11 }) === 0, 'prioOf: 1–10 only, anything else = none');
 
   console.log('A2. a lead raised to 10 later');
   fresh(); g = await runAt(D7, '08:05', [mk('L_UP', { priority: 7 })]);
   ok(g.texts.length === 0 && g.todos.length === 3, 'priority 7 at the 7-day step → no text, the To-Dos', g);
   g = await runAt(D7, '08:15', [mk('L_UP', { priority: 10 })]);
-  ok(g.texts.length === 1 && /in 7 days: BID BOND/.test(g.texts[0].text) && g.texts[0].items.length === 3, 'raised to 10 → the 7-day step is texted at once (read on the run)', g.texts.map(t => t.text));
-  ok(g.todos.length === 0, 'raised to 10 → no second To-Do for the same step', g.todos);
-  g = await runAt(D7, '08:25', [mk('L_UP', { priority: 10 })]);
-  ok(g.texts.length === 0 && g.todos.length === 0, 'the next run → no repeat', g);
+  ok(g.texts.length === 0 && g.todos.length === 0, 'raised to 10 at the 7-day step → still no text (not the due day), no second To-Do', { texts: g.texts.map(t => t.text), todos: g.todos });
   g = await runAt(D3, '08:05', [mk('L_UP', { priority: 10 })]);
-  ok(g.texts.length === 1 && /in 3 days: BID BOND/.test(g.texts[0].text) && g.todos.length === 3, 'the 3-day step → texted (and its To-Dos as before)', g.texts.map(t => t.text));
+  ok(g.texts.length === 0 && g.todos.length === 3, 'the 3-day step → no text (its To-Dos as before)', g.texts.map(t => t.text));
   g = await runAt(addDays(DUE, -1), '08:05', [mk('L_UP', { priority: 6 })]);
-  ok(g.texts.length === 0 && g.todos.length === 3, 'lowered to 6 → texts stop; the To-Dos go on', g);
-  ok(STORE[BR.KEY] && Object.keys(STORE[BR.KEY].nt || {}).length === 3, 'state: the steps claimed with no text are remembered (nt)', STORE[BR.KEY] && STORE[BR.KEY].nt);
+  ok(g.texts.length === 0 && g.todos.length === 3, 'lowered to 6 → no text; the To-Dos go on', g);
+  g = await runAt(DUE, '07:05', [mk('L_UP', { priority: 6 })]);
+  ok(g.texts.length === 0, 'priority 6 the morning it is due → no text', g.texts);
+  g = await runAt(DUE, '08:15', [mk('L_UP', { priority: 10 })]);
+  ok(g.texts.length === 1 && /TODAY: BID BOND/.test(g.texts[0].text) && g.todos.length === 0, 'raised to 10 the morning it is due → texted at once (read on the run), no second To-Do', { texts: g.texts.map(t => t.text), todos: g.todos });
+  ok(STORE[BR.KEY] && Object.keys(STORE[BR.KEY].nt || {}).length >= 3, 'state: the steps claimed with no text are remembered (nt)', STORE[BR.KEY] && STORE[BR.KEY].nt);
 
   /* ── B. the bid due text (smsalert.bidDueText) — the real notify(), Twilio / KV / people stubbed ── */
   console.log('B. "BID DUE …" text (bidDueText)');
@@ -97,15 +116,17 @@ const D7 = addDays(DUE, -7), D3 = addDays(DUE, -3);
   ok(r.sent.length === 1 && r.sent[0].to === PPL.est1[3] && /^GrayCo ⏰ BID DUE TODAY: City Hall B10/.test(r.sent[0].body) && eq(res.to, [PPL.est1[0]]), 'priority 10 → the estimator\'s text', { sent: r.sent, res });
   r = rig(); const sk0 = JSON.stringify(r.kv[SA.SKEY] || null); res = await SA.bidDueText('today', bid('B9', 9));
   ok(r.sent.length === 0, 'priority 9 → no text', r.sent);
-  ok(eq(res.to, [PPL.est1[0]]) && res.sent === 0 && /priority 9/.test(res.noText), 'priority 9 → the would-be texted are named, so the e-mail skips them as before (no new e-mail)', res);
+  ok(eq(res.to, []) && res.sent === 0 && res.bell === true && /priority 9/.test(res.noText), 'priority 9 → no text, a 🔔 (nobody texted, so the e-mail goes to everyone on it)', res);
   ok(JSON.stringify(r.kv[SA.SKEY] || null) === sk0, 'priority 9 → nothing written to the text state (no rate-limit / held entry)', r.kv[SA.SKEY]);
   r = rig(); res = await SA.bidDueText('today', bid('BN'));
   ok(r.sent.length === 0 && /not set/.test(res.noText), 'no priority → no text', { sent: r.sent, res });
   r = rig(); await SA.bidDueText('eve', bid('BUP', 8)); const s1 = r.sent.length; await SA.bidDueText('today', bid('BUP', 10));
   ok(s1 === 0 && r.sent.length === 1 && /BID DUE TODAY: City Hall BUP/.test(r.sent[0].body), 'a lead raised to 10 → the next reminder is texted', r.sent);
   CLOCK = Date.parse('2026-12-09T01:30:00Z');   /* Tue 7:30 PM Central — the employee quiet hours (6 PM) */
-  r = rig(); res = await SA.bidDueText('eve', bid('BQ', 10));
-  ok(r.sent.length === 0 && res.skipped && arr(res.skipped.held).indexOf(PPL.est1[0]) >= 0, 'priority 10 in the staff quiet hours → held as before (not sent now)', res);
+  r = rig(); res = await SA.bidDueText('eve', bid('BQE', 10));
+  ok(r.sent.length === 0 && res.bell === true && eq(res.to, []), 'TEXTRULES: priority 10 "due tomorrow" (eve) → no text, a 🔔', res);
+  r = rig(); res = await SA.bidDueText('today', Object.assign(bid('BQ', 10), { bidDue: '2026-12-08T21:00' }));
+  ok(r.sent.length === 0 && res.skipped && arr(res.skipped.held).indexOf(PPL.est1[0]) >= 0, 'priority 10 due today, in the staff quiet hours → held as before (not sent now)', res);
   r = rig(); res = await SA.bidDueText('eve', bid('BQ9', 9));
   ok(r.sent.length === 0 && !(res.skipped && res.skipped.held) && eq(res.to, []), 'priority 9 in the quiet hours → nothing held; the e-mail exactly as before (held people were e-mailed)', res);
 
