@@ -15,6 +15,7 @@ import { readFloorPlan, readDisciplineSheet, findGrid, alignByGrid, alignByOutli
 import { readPlanText, matchProduct } from './planspec.js';
 import { readCommercial } from './commercial.js';   /* + AUTOTAKEOFF: commercial schedules (opening / finish key / … SCHEDULE) */
 import { normalizePlan, findRooms } from './planimport.js';
+import { readCasework, readDecks, readStairs } from './casework.js';   /* + AUTOTAKEOFF round 4 */
 
 const hyp = Math.hypot;
 export function hashText(t) { let h = 5381; t = String(t); for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
@@ -42,13 +43,14 @@ export function useIndex(sheets) {
   return index;
 }
 /** Which sheets need their drawing read (pass 2). */
-export function needsGeometry(s) { return s.disc !== 'G' && GEOM_KINDS.has(s.kind) && s.kind !== 'roof'; }
+export function needsGeometry(s) { return s.disc !== 'G' && ((GEOM_KINDS.has(s.kind) && s.kind !== 'roof') || (s.kind === 'elevation' && /INTERIOR|CASEWORK|MILLWORK|CABINET|KITCHEN/i.test(s.title || ''))); }   /* + AUTOTAKEOFF round 4: interior elevations for casework */
 
 // ---------------------------------------------------------------- pass 2: one sheet's drawing
 export function sheetGeometry(s, fnArray, argsArray, OPS, vt) { return sheetFromGeom(s, geometryFromOps(fnArray, argsArray, OPS, vt)); }
 /** The same read from geometry already taken off the page (a sheet split into its views reads each view's part). */
 export function sheetFromGeom(s, geom) {
   s.scan = isScan(geom, s.W, s.H);
+  if (s.kind === 'elevation') { if (!s.scan) try { s.casework = readCasework(s, geom); } catch (e) { /* no casework read */ } return s; }   /* + AUTOTAKEOFF round 4: interior elevations → casework runs */
   // the scale: the note nearest the heavy drawing
   const heavy = geom.segs.filter(g => g.w >= 1); const near = heavy.length ? { x: heavy.reduce((a, g) => a + g.x1, 0) / heavy.length, y: heavy.reduce((a, g) => a + g.y1, 0) / heavy.length } : null;
   s.scale = sheetScale(s.texts, geom.segs, near);
@@ -61,6 +63,7 @@ export function sheetFromGeom(s, geom) {
   const pl = pdfLayerInfo(geom, k); if (pl) { s.pdfLayers = pl.counts; if (pl.walls.length) s.ocWalls = pl.walls; }
   if (s.disc === 'A' && (s.kind === 'plan' || s.kind === 'demo')) s.plan = readFloorPlan(pl && pl.wallSegs >= 50 ? { ...geom, segs: planSegs(geom) } : geom, s.texts, k, s.W, s.H);
   if (s.plan && pl && pl.wallSegs >= 50) s.plan.byLayers = true;
+  if (s.disc === 'A' && s.kind === 'plan') try { s.decks = readDecks(s.texts, geom, k); s.stairs = readStairs(geom, k); } catch (e) { /* none read */ }   /* + AUTOTAKEOFF round 4 */
   if (s.disc !== 'A' && s.disc !== 'G' && pl && pl.wallSegs >= 200 && ['mep', 'plan', 'enlarged'].includes(s.kind)) {   /* the architect's walls as this sheet's background */
     try { const lp = readFloorPlan({ ...geom, segs: planSegs(geom) }, [], k, s.W, s.H); if (lp && lp.walls.length >= 20) { delete lp.outside; s.layerPlan = lp; } } catch (e) { /* keep the sheet without it */ }
   }
@@ -216,6 +219,18 @@ export function buildSet(sheets, answers = {}, opts = {}) {
     out.roomsClosed = levels.map(L => { if (!L.plan.byLayers && !L.notPlacedTrim) return null; try { return { level: L.name, ...reroom(L.plan, L.oldRooms || [], L.sheet.m) }; } catch (e) { return null; } }).filter(Boolean);
     // + AUTOTAKEOFF: plan room tags → the room finish schedule, by number first (the tag text inside the room), then by name
     out.roomMatch = matchRooms(levels, out.spec.rooms || []);
+    /* + AUTOTAKEOFF round 4: decks / porches, their railings and stairs from the plans (into building feet), casework from interior elevations */
+    try {
+      const F = (m, x, y) => xf(m, x, y), seen = [];
+      out.autoSite = { decks: [], stairs: [] };
+      levels.forEach(L => { const sh = L.sheet, m = sh.m; if (!m) return;
+        (sh.decks || []).forEach(d => { const [x0, y0, x1, y1] = d.box; out.autoSite.decks.push({ li: levels.indexOf(L), level: L.n, levelName: L.name, sheet: sh.number, label: d.label, sf: d.sf, railLF: d.railLF, spacing: d.spacing, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(q => F(m, q[0], q[1])), rails: (d.rails || []).map(r => [F(m, r[0], r[1]), F(m, r[2], r[3])]) }); });
+        (sh.stairs || []).forEach(st => { const [x0, y0, x1, y1] = st.box, pts = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(q => F(m, q[0], q[1])), c = { x: pts.reduce((a, q) => a + q.x, 0) / 4, y: pts.reduce((a, q) => a + q.y, 0) / 4 };
+          const dup = seen.find(o => Math.abs(o.c.x - c.x) < 1.5 && Math.abs(o.c.y - c.y) < 1.5 && o.lines === st.lines);   /* the same stair drawn on both floors' plans */
+          const row = { li: levels.indexOf(L), level: L.n, levelName: L.name, sheet: sh.number, risers: st.risers, treads: st.treads, widthFt: st.widthFt, runFt: st.runFt, treadIn: st.treadIn, pts, c, lines: st.lines, alsoOn: [] };
+          if (dup) dup.alsoOn.push(L.n); else { seen.push(row); out.autoSite.stairs.push(row); } }); });
+      out.casework = live.filter(s => s.casework && s.casework.length).flatMap(s => s.casework);
+    } catch (e) { /* nothing more read */ }
     // heights: sections / elevations, then notes; never a silent default
     const marks = live.filter(s => s.disc === 'A' && (['section', 'elevation'].includes(s.kind) || (s.kind === 'other' && s.marks.filter(m => m.elev >= 10).length >= 2)) /* + AUTOTAKEOFF: an elevations sheet whose title block was misread */).flatMap(s => s.marks.map(m => ({ ...m, sheet: s.number })));
     const hs = levelHeights(marks);

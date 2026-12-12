@@ -37,6 +37,7 @@ export function projectFromSet(set, record, meta = {}) {
   const res = { walls: 0, doors: 0, windows: 0, rooms: 0 };
   const PL = P.planLayers = { on: { A: true }, levelMap: {}, sheets: (set.sheets || []).map(s => ({ i: s.i, number: s.number, title: s.title, disc: s.disc, kind: s.kind })), uploads: [], archive: [] };
   if (!set.levels.length) { flags.push('No floor plan was read — no 3D model.'); return { project: null, model3d: { levels: 0, flags } }; }
+  if (set.autoSite) P.autoSite = JSON.parse(JSON.stringify(set.autoSite));   /* + AUTOTAKEOFF round 4: decks / railings / stairs for the 3D view */
   P.roofs = [];
   const built = set.levels.map((Ls, n) => {
     const L = n === 0 ? P.levels[0] : newLevel(Ls.name, Ls.height, 0);

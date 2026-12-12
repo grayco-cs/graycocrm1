@@ -29,7 +29,7 @@ export const TRADES = [
   ['framing', 'Framing'], ['drywall', 'Drywall'], ['insulation', 'Insulation'], ['paint', 'Paint'], ['flooring', 'Flooring'],
   ['trim', 'Base & trim'], ['doors', 'Doors'], ['windows', 'Windows'], ['ceilings', 'ACT ceilings'], ['concrete', 'Concrete'],
   ['plumbing', 'Plumbing'], ['hvac', 'HVAC'], ['electrical', 'Electrical'], ['fire', 'Fire protection'], ['site', 'Site / civil'],
-  ['specialties', 'Specialties'], ['casework', 'Casework & tops']
+  ['specialties', 'Specialties'], ['casework', 'Casework & tops'], ['stairs', 'Stairs, decks & railings']
 ];
 export const TRADE_NAME = Object.fromEntries(TRADES);
 
@@ -104,6 +104,34 @@ const STD_DOOR_H = 6 + 8 / 12, STD_WIN_H = 4;
 function item(trade, name, qty, unit, ref, method, confidence, extra) {
   const ok = qty != null && isFinite(qty);
   return Object.assign({ trade, item: name, qty: ok ? r1(qty) : null, unit, ref: ref || '', method, confidence: ok ? confidence : null }, extra || {});
+}
+/* + AUTOTAKEOFF round 4 */
+/** casework runs from interior elevations, decks / porches, railings and stairs from the plans → lines (drawn lengths and counts only).
+ *  Pure on set.casework / set.autoSite / sheet texts. → [{ trade, item, qty, unit, ref, method, extra } | { trade, kind, flag }] */
+export function siteLines(set) {
+  const tc = v => String(v).replace(/\b[a-z]/g, c => c.toUpperCase());
+  const out = [], railName = (() => { for (const sh of set.sheets || []) for (const t of sh.texts || []) { const m = /\b(CABLE RAILING|GLASS RAILING|WOOD(?:\/METAL)? RAILING|METAL RAILING|STAINED WOOD RAIL|PIPE RAIL(?:ING)?|GUARDRAIL)\b/i.exec(String(t.text || '')); if (m) return { name: tc(m[1].toLowerCase()), sheet: sh.number }; } return null; })();
+  (set.casework || []).forEach(c => {
+    const ref = `${c.sheet} ${c.num}/${c.title}`;
+    if (c.counted === false) return;
+    if (c.counterLF == null && c.upperLF == null) { out.push({ trade: 'casework', kind: 'casework', flag: `Interior elevation ${c.num}/${c.sheet} (${c.title}): ${c.why || 'nothing measured'} — casework there is not counted.` }); return; }
+    const how = `measured: drawn length on interior elevation ${c.num}/${c.sheet} at ${c.scale} (a freestanding appliance under a counter line is left out only when it is named — check)`;
+    if (c.counterLF != null) out.push({ trade: 'casework', item: `Countertop / base cabinets — ${tc(c.title.toLowerCase())}`, qty: c.counterLF, unit: 'LF', ref, method: how });
+    if (c.upperLF != null) out.push({ trade: 'casework', item: `Upper cabinets — ${tc(c.title.toLowerCase())}`, qty: c.upperLF, unit: 'LF', ref, method: how });
+  });
+  const A = set.autoSite || { decks: [], stairs: [] };
+  A.decks.forEach(d => {
+    const ref = `${d.sheet} ${d.levelName}`;
+    out.push({ trade: 'stairs', item: `Deck / porch surface — ${tc(d.label.toLowerCase())}`, qty: d.sf, unit: 'SF', ref, method: `measured: the plank lines drawn (${d.spacing}" apart) × their drawn length, at the plan's scale` });
+    if (d.railLF != null) out.push({ trade: 'stairs', item: 'Deck railing' + (railName ? ' — ' + railName.name : ''), qty: d.railLF, unit: 'LF', ref, method: 'measured: the railing lines drawn along the decking' + (railName ? ` (type as called out on ${railName.sheet})` : '') + ' — stair rails not included' });
+    else out.push({ trade: 'stairs', kind: 'railing', flag: `${d.sheet}: no railing lines found along the ${d.label.toLowerCase()} — check whether it has a railing.` });
+  });
+  A.stairs.forEach(s => {
+    const ref = `${s.sheet} ${s.levelName}`, w = `${s.widthFt}' wide`;
+    out.push({ trade: 'stairs', item: `Stair risers — ${w}, ${s.treadIn}" treads`, qty: s.risers, unit: 'EA', ref, method: `counted: ${s.lines} tread lines drawn in plan (a riser at each; check the top / bottom)` + (s.alsoOn.length ? ' — the same stair on the other floor’s plan is not counted again' : ''), extra: { treads: s.treads, runFt: s.runFt } });
+    out.push({ trade: 'stairs', item: `Stair treads — ${w}`, qty: s.treads, unit: 'EA', ref, method: `counted: the spaces between the ${s.lines} tread lines drawn in plan` });
+  });
+  return out;
 }
 const DIM_RE = /^\s*(\d{1,2})'\s*-?\s*(\d{1,2}(?:\s+\d\/\d)?)?"?\s*$/;
 /** stone / brick veneer named on the sheets → [{ item, ref, method, height, needsInfo }]. Pure on set.sheets[].texts. */
@@ -344,6 +372,7 @@ export function tradesFromSet(set, opts = {}) {
 
   /* + AUTOTAKEOFF round 3: stone / brick veneer and wainscots named on the sheets — a blank line (the area is not measured here);
      the height only when a dimension is printed beside a "T.O. STONE" / "WAINSCOT" label, else it stays Needs info — never guessed */
+  try { siteLines(set).forEach(x => x.flag ? fl(x.trade, flag(x.kind, x.flag)) : add(item(x.trade, x.item, x.qty, x.unit, x.ref, x.method, 'yellow', x.extra))); } catch (e) { /* none read */ }   /* + AUTOTAKEOFF round 4 */
   try { stoneLines(set).forEach(x => add(item('specialties', x.item, null, 'SF', x.ref, x.method, null, { needsInfo: x.needsInfo, height: x.height }))); } catch (e) { /* no stone */ }
   try { applyCommercial(T, set, xt); if (set.layers) placeTagged(set, T); } catch (e) { top.push(flag('commercial', 'The commercial schedules could not be merged: ' + s(e && e.message))); }
   // question ids for blank items (PlanBuilder shows them under ❓ Questions)

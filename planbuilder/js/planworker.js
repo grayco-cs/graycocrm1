@@ -9,7 +9,7 @@ self.onmessage = e => {
     setLayerNames(layerNames || null);   /* + AUTOTAKEOFF: the PDF's layer names */
     sheetGeometry(sheet, fnArray, argsArray, OPS, vt);
     if (sheet.plan) delete sheet.plan.outside;   // a function: rebuilt on the page
-    const out = {}; ['scan', 'scale', 'grid', 'plan', 'ceil', 'box', 'layer', 'pdfLayers', 'ocWalls', 'layerPlan', 'bgLines'].forEach(k => { if (sheet[k] !== undefined) out[k] = sheet[k]; });
+    const out = {}; ['scan', 'scale', 'grid', 'plan', 'ceil', 'box', 'layer', 'pdfLayers', 'ocWalls', 'layerPlan', 'bgLines', 'casework', 'decks', 'stairs'].forEach(k => { if (sheet[k] !== undefined) out[k] = sheet[k]; });
     self.postMessage({ id, out });
   } catch (err) { self.postMessage({ id, error: String(err && err.message || err) }); }
 };

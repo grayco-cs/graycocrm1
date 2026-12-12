@@ -398,6 +398,43 @@ export class Trade3D {
         this._add(trade, o);
       });
     } catch (e) { /* no layers */ }
+    /* + AUTOTAKEOFF round 4: decks / porches, their railings and the stairs off them, where the plans draw them */
+    try {
+      const A = P.autoSite; if (A && (A.decks || []).length) {
+        const deckM = new THREE.MeshStandardMaterial({ color: '#8d7259', roughness: 0.85 }), railM = new THREE.MeshStandardMaterial({ color: '#3b3f44', roughness: 0.5, metalness: 0.4 }), stairM = new THREE.MeshStandardMaterial({ color: '#c9b79c', roughness: 0.8 });
+        const mk = (geo, mat, x, y, z, info, rotY) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); if (rotY) o.rotation.y = rotY; o.castShadow = !low; o.receiveShadow = !low; o.userData.trade = 'stairs'; o.userData.info = info; this._add('stairs', o); return o; };
+        A.decks.forEach(d => {
+          const L = P.levels[d.li]; if (!L) return; const E = L.elevation || 0;
+          const xs = d.pts.map(q => q.x), zs = d.pts.map(q => q.y), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+          const info = { trade: 'stairs', item: 'Deck / porch surface — ' + d.label, qty: d.sf, unit: 'SF', ref: d.sheet, method: 'measured: the plank lines drawn × their length, at the plan’s scale' };
+          mk(new THREE.BoxGeometry(x1 - x0, 0.15, z1 - z0), deckM, (x0 + x1) / 2, E - 0.075, (z0 + z1) / 2, info);
+          const rinfo = { trade: 'stairs', item: 'Deck railing', qty: d.railLF, unit: 'LF', ref: d.sheet, method: 'measured: the railing lines drawn along the decking' };
+          (d.rails || []).forEach(([a, b]) => {
+            const len = Math.hypot(b.x - a.x, b.y - a.y); if (len < 0.5) return; const ang = -Math.atan2(b.y - a.y, b.x - a.x), cx = (a.x + b.x) / 2, cz = (a.y + b.y) / 2;
+            mk(new THREE.BoxGeometry(len, 0.12, 0.25), railM, cx, E + 3.5, cz, rinfo, ang);
+            [1, 1.75, 2.5].forEach(h => mk(new THREE.BoxGeometry(len, 0.03, 0.03), railM, cx, E + h, cz, rinfo, ang));   // cables / rails between posts, as drawn on the elevations
+            const n = Math.max(1, Math.ceil(len / 6)); for (let i = 0; i <= n; i++) { const t = i / n; mk(new THREE.BoxGeometry(0.3, 3.5, 0.3), railM, a.x + (b.x - a.x) * t, E + 1.75, a.y + (b.y - a.y) * t, rinfo); }
+          });
+        });
+        // a stair counted on a deck's level, with one end at the deck: steps down from the deck to the floor below
+        (A.stairs || []).forEach(s => {
+          const L = P.levels[s.li], below = P.levels[s.li - 1]; if (!L || !below) return;
+          const deck = A.decks.find(d => d.li === s.li); if (!deck) return;
+          const xs = s.pts.map(q => q.x), zs = s.pts.map(q => q.y), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs), alongX = x1 - x0 > z1 - z0;
+          const dxs = deck.pts.map(q => q.x), dzs = deck.pts.map(q => q.y), dbox = [Math.min(...dxs), Math.min(...dzs), Math.max(...dxs), Math.max(...dzs)];
+          const dist = (x, z) => Math.hypot(Math.max(dbox[0] - x, 0, x - dbox[2]), Math.max(dbox[1] - z, 0, z - dbox[3]));
+          const ends = alongX ? [[x0, (z0 + z1) / 2], [x1, (z0 + z1) / 2]] : [[(x0 + x1) / 2, z0], [(x0 + x1) / 2, z1]];
+          const dTop = ends.map(e => dist(e[0], e[1])); if (Math.min(...dTop) > 3) return;
+          const topAtStart = dTop[0] <= dTop[1], E = L.elevation || 0, Eb = below.elevation || 0, rise = E - Eb; if (rise <= 0) return;
+          const n = s.treads, rh = rise / s.risers, run = alongX ? x1 - x0 : z1 - z0, td = run / Math.max(1, n), w = alongX ? z1 - z0 : x1 - x0;
+          const info = { trade: 'stairs', item: 'Stair — ' + s.risers + ' risers, ' + s.widthFt + '\' wide', qty: s.risers, unit: 'EA', ref: s.sheet, method: 'counted: tread lines drawn in plan; the rise is the floor-to-floor' };
+          for (let i = 0; i < n; i++) {
+            const top = E - (i + 1) * rh, h = Math.max(0.1, top - Eb), along = (topAtStart ? (alongX ? x0 : z0) + (i + 0.5) * td : (alongX ? x1 : z1) - (i + 0.5) * td);
+            if (alongX) mk(new THREE.BoxGeometry(td, h, w), stairM, along, Eb + h / 2, (z0 + z1) / 2, info); else mk(new THREE.BoxGeometry(w, h, td), stairM, (x0 + x1) / 2, Eb + h / 2, along, info);
+          }
+        });
+      }
+    } catch (e) { /* none drawn */ }
   }
   _hatchMat(m) { const k = m.clone(); k.map = this.hatch; k.color = new THREE.Color('#ffffff'); k.transparent = false; k.opacity = 1; k.depthWrite = true; if (k.transmission != null) k.transmission = 0; return k; }
   _add(trade, o) { let g = this.groups[trade]; if (!g) { g = this.groups[trade] = new THREE.Group(); g.name = trade; this.root.add(g); } g.add(o); }
