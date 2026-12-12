@@ -206,8 +206,9 @@ export function buildSet(sheets, answers = {}, opts = {}) {
     });
     // + AUTOTAKEOFF: whatever lies outside the building's footprint (a callout box, a stray line, a detail drawn beside the plan)
     // is not drawn floating: it is parked as "not placed" with the sheet it came from
+    try { const P = levels.map(L => L.plan), acc = P.map(() => []); for (let pass = 0; pass < 8; pass++) { const tr = trimDangling(P); if (!tr.some(x => x.length)) break; tr.forEach((x, i) => acc[i].push(...x)); } levels.forEach((L, i) => { if (acc[i].length) L.notPlacedTrim = acc[i]; }); }   /* until nothing changes: a chain of strays peels off end by end; a closed outline has no loose end */ catch (e) { /* keep the walls */ }
     out.footprint = footprintOf(levels.map(L => L.plan));
-    if (out.footprint) levels.forEach(L => { L.notPlaced = parkOutside(L.plan, out.footprint, L.sheet.number); L.notPlaced.push(...dropHatch(L.plan, L.sheet.number)); });
+    if (out.footprint) levels.forEach(L => { L.notPlaced = parkOutside(L.plan, out.footprint, L.sheet.number); L.notPlaced.push(...dropHatch(L.plan, L.sheet.number)); if (L.notPlacedTrim) L.notPlaced.push(...L.notPlacedTrim.map(x => ({ ...x, sheet: L.sheet.number }))); });
     // + AUTOTAKEOFF: plan room tags → the room finish schedule, by number first (the tag text inside the room), then by name
     out.roomMatch = matchRooms(levels, out.spec.rooms || []);
     // heights: sections / elevations, then notes; never a silent default
@@ -435,6 +436,47 @@ function buildLayers(sheets, levels, gridFt, baseBox, questions, answers, foot) 
   return layers;
 }
 
+// ---------------------------------------------------------------- + AUTOTAKEOFF round 4: dangling wall ends past the building edge
+/**
+ * plans: every level's plan (building feet), 3+ levels. The edge the levels agree on (the median of each level's 3rd–97th percentile
+ * box). A wall with a FREE end (touching no other wall) past that edge by > 3 ft is cut back to the outermost wall it meets inside the
+ * edge, or dropped if it meets none; rooms whose centre is then outside the level's walls are dropped. Walls joined at both ends
+ * (a real, larger ground floor) are never touched. Mutates the plans → per level [{ type, length, why }].
+ */
+export function trimDangling(plans, margin = 3) {
+  const out = plans.map(() => []); if (plans.length < 3) return out;
+  const joinedAt = (W, p, j) => W.some((q, k) => k !== j && segDist(p, q.a, q.b) <= Math.max(0.6, (q.t || 0.5) / 2 + 0.3));
+  const boxes = plans.map(P => { const W = P.walls || [], J = W.filter((w, j) => hyp(w.b.x - w.a.x, w.b.y - w.a.y) >= 12 && joinedAt(W, w.a, j) && joinedAt(W, w.b, j)); return J.length >= 4 ? extentOf(J, 0) : null; }).filter(Boolean);
+  if (boxes.length < 3) return out;   /* the edge: each level's long walls joined at both ends, full extent */
+  const med = k => { const v = boxes.map(b => b[k]).sort((a, b) => a - b); return v[Math.floor(v.length / 2)]; };
+  const E = { x0: med('x0') - margin, x1: med('x1') + margin, y0: med('y0') - margin, y1: med('y1') + margin }, inE = p => p.x >= E.x0 && p.x <= E.x1 && p.y >= E.y0 && p.y <= E.y1;
+  plans.forEach((P, li) => {
+    const W = P.walls, touches = (p, j) => W.some((q, k) => k !== j && segDist(p, q.a, q.b) <= Math.max(0.6, (q.t || 0.5) / 2 + 0.3));
+    const drop = new Set();
+    W.forEach((w, j) => {
+      ['a', 'b'].forEach(end => {
+        const p = w[end], o = w[end === 'a' ? 'b' : 'a'];
+        if (inE(p) || touches(p, j)) return;
+        const L = hyp(o.x - p.x, o.y - p.y); if (L < 0.5) return; const u = { x: (o.x - p.x) / L, y: (o.y - p.y) / L };
+        let cut = null;   // the first point along p→o (from the free end) where another wall meets it, inside the edge
+        W.forEach((q, k) => { if (k === j) return; [q.a, q.b, crossAt(w, q)].forEach(r => { if (!r || !inE(r)) return; const s = (r.x - p.x) * u.x + (r.y - p.y) * u.y, off = Math.abs((r.x - p.x) * u.y - (r.y - p.y) * u.x); if (s > 0.2 && s < L - 0.2 && off <= Math.max(0.6, (q.t || 0.5) / 2 + 0.3) && (cut == null || s < cut)) cut = s; }); });
+        if (cut == null) { if (!inE({ x: (p.x + o.x) / 2, y: (p.y + o.y) / 2 })) drop.add(j); return; }   /* a loose piece mostly past the edge is dropped */
+        const np = { x: p.x + u.x * cut, y: p.y + u.y * cut }; out[li].push({ type: 'wall end', length: Math.round(cut * 10) / 10, why: 'a loose wall end past the building edge — cut back to the wall it meets' });
+        if (end === 'a') { P.openings.forEach(op => { if (op.wall === j && op.c != null) op.c -= cut; }); w.a = np; } else w.b = np;
+      });
+    });
+    if (drop.size) { drop.forEach(j => out[li].push({ type: 'wall', length: Math.round(hyp(W[j].b.x - W[j].a.x, W[j].b.y - W[j].a.y) * 10) / 10, why: 'a loose wall past the building edge' }));
+      const keep = new Map(), ws = []; W.forEach((w, j) => { if (!drop.has(j)) { keep.set(j, ws.length); ws.push(w); } }); P.walls = ws;
+      P.openings = P.openings.filter(op => keep.has(op.wall)).map(op => ({ ...op, wall: keep.get(op.wall) })); }
+    P.openings = P.openings.filter(op => { const w = P.walls[op.wall]; if (!w || op.c == null) return true; const L = hyp(w.b.x - w.a.x, w.b.y - w.a.y); return op.c >= 0 && op.c <= L; });
+    if (out[li].length) { const B = footprintOf([P], 1); if (B) P.rooms = P.rooms.filter(r => { const c = r.c || centroid(r.points); const ok = c.x >= B.x0 && c.x <= B.x1 && c.y >= B.y0 && c.y <= B.y1; if (!ok) out[li].push({ type: 'room', name: r.name || '', why: 'outside the walls once loose ends were cut' }); return ok; }); }
+  });
+  return out;
+}
+function segDist(p, a, b) { const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy; if (L2 < 1e-9) return hyp(p.x - a.x, p.y - a.y); const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2)); return hyp(p.x - a.x - t * dx, p.y - a.y - t * dy); }
+function crossAt(w, q) { const d1 = { x: w.b.x - w.a.x, y: w.b.y - w.a.y }, d2 = { x: q.b.x - q.a.x, y: q.b.y - q.a.y }, den = d1.x * d2.y - d1.y * d2.x; if (Math.abs(den) < 1e-9) return null;
+  const s = ((q.a.x - w.a.x) * d2.y - (q.a.y - w.a.y) * d2.x) / den, u = ((q.a.x - w.a.x) * d1.y - (q.a.y - w.a.y) * d1.x) / den; return s >= 0 && s <= 1 && u >= -0.02 && u <= 1.02 ? { x: w.a.x + d1.x * s, y: w.a.y + d1.y * s } : null; }
+function centroid(pts) { return { x: pts.reduce((s, p) => s + p.x, 0) / pts.length, y: pts.reduce((s, p) => s + p.y, 0) / pts.length }; }
 // ---------------------------------------------------------------- + AUTOTAKEOFF: the footprint and what is not placed
 // the building's footprint (feet): where most of the wall length is (the 3rd–97th percentile on each axis, all levels), plus a margin
 export function footprintOf(plans, margin = 6) {

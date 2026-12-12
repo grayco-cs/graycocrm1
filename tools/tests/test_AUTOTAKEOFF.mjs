@@ -197,6 +197,23 @@ ok(r.ok && r.items.some(i => i.name === 'Bollard 6"'), 'save to library + reuse'
   ok(L[0].height === 3.5 && /3'-6"/.test(L[0].method), 'a dimension printed beside T.O. STONE → the height (still no area)');
   ok(AT.stoneLines({ sheets: [sh('A1', 'PLAN', [['WOOD SIDING', 1, 1]])] }).length === 0, 'no stone named → nothing');
 }
+// 19. dangling wall ends past the building edge (the edge 3 levels agree on) are cut back; joined walls are kept
+{ const PR = await import(PB + 'planreader.js');
+  const W = (x1, y1, x2, y2) => ({ a: { x: x1, y: y1 }, b: { x: x2, y: y2 }, t: 0.5 });
+  const box = (x0, x1) => [W(x0, 0, x1, 0), W(x1, 0, x1, 40), W(x1, 40, x0, 40), W(x0, 40, x0, 0), W(x0, 20, x1, 20), W(x0 + 20, 0, x0 + 20, 40), W(x0 + 40, 0, x0 + 40, 40), W(x0 + 60, 0, x0 + 60, 40)];
+  const P1 = { walls: box(40, 140).concat([W(24, 10, 60, 10)]), openings: [{ wall: 8, c: 30, width: 3 }], rooms: [{ name: 'Junk', points: [{ x: 26, y: 2 }, { x: 34, y: 2 }, { x: 34, y: 8 }, { x: 26, y: 8 }] }, { name: 'Real', points: [{ x: 45, y: 5 }, { x: 55, y: 5 }, { x: 55, y: 15 }, { x: 45, y: 15 }] }] };
+  const P0 = { walls: box(20, 140), openings: [], rooms: [] };   // a wider ground floor: closed walls — never cut
+  const P2 = { walls: box(40, 140), openings: [], rooms: [] }, P3 = { walls: box(40, 140), openings: [], rooms: [] };
+  const tr = PR.trimDangling([P1, P2, P3]);
+  const w = P1.walls[8]; ok(Math.abs(w.a.x - 40) < 0.01 && w.b.x === 60 && tr[0].some(x => x.type === 'wall end'), 'a loose wall end 16 ft past the edge is cut back to the wall it meets');
+  ok(Math.abs(P1.openings[0].c - 14) < 0.01, 'its door stays where it was');
+  ok(P1.rooms.map(r => r.name).join() === 'Real', 'a room left outside the walls is dropped');
+  const tr2 = PR.trimDangling([P0, P2, P3]); ok(P0.walls[0].a.x === 20 && !tr2[0].length, 'a wider ground floor with joined walls is kept');
+  ok(PR.trimDangling([P1, P2]).every(x => !x.length), 'fewer than 3 levels: nothing is cut');
+  { const Q1 = { walls: box(40, 140).concat([W(24, 30, 60, 30), W(24, 30, 24, 33), W(25, 20, 25, 33), W(25, 20, 34, 20)]), openings: [], rooms: [] }, Q = [Q1, { walls: box(40, 140), openings: [], rooms: [] }, { walls: box(40, 140), openings: [], rooms: [] }];
+    for (let i = 0; i < 8; i++) { if (!PR.trimDangling(Q).some(x => x.length)) break; }
+    ok(Q1.walls.length === 9 && Math.abs(Q1.walls[8].a.x - 40) < 0.01, 'a chain of strays holding each other up peels off end by end; the wall they hung on is cut back'); }
+}
 // 16. 🎨 finish picker: options, plan prefill (🔵 finish key / 🟡 words), where a tap landed, saved finishes → Needs pricing (never priced)
 { const FP = await import(PB + 'finishpick.js');
   const ids = s => FP.FINISH_OPTIONS[s].map(o => o.id);
