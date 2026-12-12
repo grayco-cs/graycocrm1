@@ -202,7 +202,7 @@ async function partN(){
   ok(cj.ok && (cj.jobs || []).some(j => j.id === Q.pid && j.toSign >= 1), 'C5 the job switcher says "✍️ N to sign"', cj.jobs);
   r = await asCust(Q.link, 'portal-sign', signBody(papReq, 'Quinn Sample'));
   const pr2 = kvList('gc_sign_requests').find(x => x.id === papReq);
-  ok(r.data.ok && pr2.status === 'signed' && /^Signed document — Material selections/.test(pr2.signed.docName), 'C5 signed → "Signed document — Material selections …pdf" (the CRM files it into the job\'s Documents)', pr2.signed && pr2.signed.docName);
+  ok(r.data.ok && pr2.status === 'signed' && / - Other - Material selections[^-]* - SIGNED - \d{4}-\d\d-\d\d\.pdf$/.test(pr2.signed.docName), 'C5 signed → "Signed document — Material selections …pdf" (the CRM files it into the job\'s Documents)', pr2.signed && pr2.signed.docName);
   sv = (await asCust(Q.link, 'portal-sign', { action: 'view' })).data; it = (sv.items || []).find(x => x.id === papReq);
   ok(it && it.status === 'signed' && /^https:\/\//.test(it.signedUrl || it.copy || (it.signed && it.signed.url) || ''), 'C5 the customer\'s copy: "Open my signed copy"', it);
 
@@ -467,7 +467,7 @@ async function partB(){
     const p1 = await proj('PQA1');
     ok(!!green, 'B1 the CRM: the job moved to active by itself and the contract is $14,250.00', p1 && { st: p1.status, c: p1.contract });
     ok(p1 && (p1.contractSignedAt || (p1.contractSigned && p1.contractSigned.at)) && /Quinn Sample/.test(JSON.stringify(p1.contractSigned || p1.contractSignedBy || '')), 'B1 …marked signed, by the customer, in the customer portal', p1 && p1.contractSigned);
-    const sdoc = await until(() => (window._crm.projectDocs || window._gcProjectDocs || []).filter(d => d && d.pid === 'PQA1' && /^Signed (estimate|contract)/i.test(d.name || '')).map(d => d.name)[0] || null, null, 30000);
+    const sdoc = await until(() => (window._crm.projectDocs || window._gcProjectDocs || []).filter(d => d && d.pid === 'PQA1' && /^Signed (estimate|contract)| - (Estimate|Contract)\b.* - SIGNED - \d{4}-\d\d-\d\d\.pdf$/i.test(d.name || '')).map(d => d.name)[0] || null, null, 30000);
     ok(!!sdoc, 'B1 the signed copy is in the job\'s 📂 Documents', sdoc);
     await A.ev(() => window._setView('projects'));
     await until(() => document.querySelectorAll('[data-gc-ca]').length >= 2, null, 20000);
@@ -497,7 +497,7 @@ async function partB(){
     ok(sh2, 'B1b the customer\'s phone shows it to sign');
     ok(sh2 && await signOnPhone(C1.pg, sel2), 'B1b …signed');
     await A.ev(() => window._gcAuto5.pull(true));
-    const sd2 = await until(() => (window._gcProjectDocs || window._crm.projectDocs || []).filter(d => d && d.pid === 'PQA1' && /RRP Acknowledgment/.test(d.name || '') && /^Signed/i.test(d.name || '')).map(d => d.name)[0] || null, null, 30000);
+    const sd2 = await until(() => (window._gcProjectDocs || window._crm.projectDocs || []).filter(d => d && d.pid === 'PQA1' && /RRP Acknowledgment/.test(d.name || '') && (/^Signed/i.test(d.name || '') || / - SIGNED - \d{4}-/.test(d.name || ''))).map(d => d.name)[0] || null, null, 30000);
     ok(!!sd2, 'B1b the signed RRP copy lands in the job\'s 📂 Documents', sd2);
     const left = await until(() => !(window._gcBulkSign.needs('PQA1') || []).some(x => x.d.name === 'RRP Acknowledgment.pdf') ? 1 : 0, null, 20000);
     ok(!!left, 'B1b …and leaves "✍️ Needs signing"');

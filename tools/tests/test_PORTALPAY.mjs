@@ -264,7 +264,7 @@ console.log('A9. change orders: sign, decline with a reason');
   const r2 = W.get('gc_sign_requests').find(x => x.id === co2.id);
   ok(sg.data.ok && r2.status === 'signed' && r2.signed.name === 'Sample Customer' && r2.signed.drawn === true && r2.signed.ip && r2.signed.at && r2.signed.esign && r2.signed.esign.agree, 'signed: typed name + drawn signature, the time, the IP, the E-SIGN consent', r2.signed);
   const nm = /crm-files\/(.+)$/.exec(r2.signed.docRef || '');
-  ok(nm && W.FILES[nm[1]] && W.FILES[nm[1]].bytes.slice(0, 5).toString() === '%PDF-' && /^Signed change order — /.test(r2.signed.docName), 'the signed change order PDF is stored (the CRM files it on the job)', r2.signed.docName);
+  ok(nm && W.FILES[nm[1]] && W.FILES[nm[1]].bytes.slice(0, 5).toString() === '%PDF-' && / - Change Order( \d+)? - SIGNED - \d{4}-\d\d-\d\d\.pdf$/.test(r2.signed.docName), 'the signed change order PDF is stored (the CRM files it on the job)', r2.signed.docName);
   ok(W.RESEND.slice(t0).some(m => [].concat(m.to)[0] === S.pm.email && /^Signed: Change order/.test(m.subject.replace(/^\[[^\]]*\]\s*/, ''))), 'the PM gets the normal "Signed: Change order" e-mail', W.RESEND.slice(t0).map(m => m.subject));
   const PSJ = fs.readFileSync(path.join(W.FNDIR, 'portal-sign.js'), 'utf8');
   ok(/I approve this change order\. The work and the change to the contract price/.test(PSJ), 'the same e-sign wording as before (the signed copy\'s change-order paragraph)');

@@ -50,7 +50,7 @@ async function act(body, who){
     try { const v = await portal._core.kvRead([PG().STATE]); const st = v[PG().STATE] || {}; cov = (st.covered && st.covered[low(who.email)]) || {}; } catch (e) {}
     return { status: 200, out: { ok: true, me: { email: low(who.email), admin: admin }, today: AW().ymdC(now), mine: pub(up.filter(function(r){ return low(r.email) === low(who.email); }).sort(function(a, b){ return s(b.setAt).localeCompare(s(a.setAt)); })[0] || null),
       activeMine: !!AW().activeMap(list, now)[low(who.email)], away: up.map(pub), admins: P ? P.list : [],
-      quiet: await require('./_lib/staffquiet.js').settings(true),
+      quiet: await require('./_lib/staffquiet.js').settings(true), bell: await require('./_lib/stafftext.js').bellFor(who.email).catch(function(){ return []; }),   /* QUIETTEXT: my 🔔 items */
       push: { ready: !!K, key: K ? K.pub : '', devices: subs.length, on: SP().hasOn(subs, body.endpoint), list: subs.map(function(x){ return { device: s(x.device) || 'phone', at: s(x.at) }; }) }, covered: cov,
       defaultText: P ? VAC().defaultText({ to: s(body.to) }, otherFor({ email: low(body.email) || low(who.email), cover: low(body.cover) }, P)) : '' } };
   }
@@ -128,11 +128,29 @@ async function act(body, who){
     const base = (s(process.env.CRM_URL) || 'https://crm.grayco-cs.com').replace(/\/$/, ''), link = s(body.link);
     const url = /^#[A-Za-z0-9_=&%:.\-]{0,300}$/.test(link) ? base + '/' + link : base + '/#todo';
     const emergency = /^(callout|call-out|emergency)$/i.test(kind);
+    /* QUIETTEXT (owner 12/11 "We don't need to be texted job is won … Don't over text us"): the kind's 📱 Staff texts mode —
+       Bell only → one in-CRM 🔔 item per person + key (however many devices ask), no push, no text; Off → nothing */
+    const ST = require('./_lib/stafftext.js'), stKid = ST.classifyNotice({ kind: kind, title: title, body: text }), stKey = ST.noticeKey({ key: body.key, title: title, kind: kind }, stKid);
+    const stMode = emergency ? 'text' : await ST.mode(stKid);
+    if (stMode === 'off') return { status: 200, out: { ok: true, to: want, off: true, kind: stKid } };
+    if (stMode === 'email') { const ss = await ST.settings(); const sent = await require('./_lib/smsalert.js')._stEmail(want, stKid, { text: title + (text ? ': ' + text : ''), link: url, stKey: stKey }, ss); return { status: 200, out: { ok: true, to: want, emailed: sent, kind: stKid } }; }   /* step B */
+    if (stMode === 'text' && !emergency && ST.digestable(await ST.settings(), stKid)) { await ST.digestAdd(want, { kind: stKid, text: title + (text ? ': ' + text : ''), link: url }); return { status: 200, out: { ok: true, to: want, digest: true, kind: stKid } }; }   /* step B: the daily digest */
+    if (stMode === 'bell' || body.bell === true) { const b = await ST.bell(want, { kind: stKid, key: stKey, title: title, body: text, link: link }); return { status: 200, out: { ok: true, to: want, bell: true, added: b.added, kind: stKid } }; }
     const p = await SP().send(want, { title: title, body: text, url: url, tag: 'gc-' + (kind || 'notice') }, { emergency: emergency });
     let texted = [];
     const none = arr(p.none).filter(function(e){ return arr(p.to).indexOf(e) < 0; });
-    if (none.length && body.quiet !== true) { try { const r = await require('./_lib/smsalert.js').notify({ type: 'system', emergency: emergency, only: none, text: title + (text ? ': ' + text : ''), link: url, thread: 'notice:' + (kind || 'x') }); texted = arr(r && r.to); } catch (e) {} }
+    if (none.length && body.quiet !== true) { try { const r = await require('./_lib/smsalert.js').notify({ type: 'system', emergency: emergency, only: none, text: title + (text ? ': ' + text : ''), link: url, thread: 'notice:' + (kind || 'x'), stKind: stKid, stKey: stKey }); texted = arr(r && r.to); } catch (e) {} }
     return { status: 200, out: { ok: true, to: want, pushed: arr(p.to), held: arr(p.held), texted: texted } };
+  }
+  if (op === 'stafftexts') {   /* QUIETTEXT: ⚙ Admin settings → 📱 Staff texts (admins only) — get, or save { modes: { kind: text | bell | off }, cap } */
+    if (!admin) return { status: 403, out: { ok: false, error: 'Only an Owner or an admin can change staff texts.' } };
+    const ST = require('./_lib/stafftext.js');
+    const set = body.save === true ? await ST.save({ modes: body.modes, cap: body.cap, caps: body.caps, digest: body.digest }, who.email) : await ST.settings(true);
+    let held = [];
+    try { const SA = require('./_lib/smsalert.js'), v = await SA._D.kvGet(SA.SKEY), g = (v && typeof v === 'object' && v.guard) || {};
+      const day = ST.centralDay(now); try { const cv = await ST._D.kvGet(ST.CAPKEY); held = arr(cv && cv.log).filter(function(x){ return x && ST.centralDay(Date.parse(x.at || 0)) === day; }).map(function(x){ return { at: s(x.at), kind: s(x.aud), why: s(x.why) }; }); } catch (e) {}
+      held = held.concat(arr(g.log).filter(function(x){ return x && ST.centralDay(Date.parse(x.at || 0)) === day; }).slice(-30).map(function(x){ return { at: s(x.at), kind: s(x.kind), why: s(x.why) }; })); } catch (e) {}
+    return { status: 200, out: Object.assign(ST.view(set), { heldToday: held }) };
   }
   if (op === 'quiet') {
     if (!admin) return { status: 403, out: { ok: false, error: 'Admins only.' } };

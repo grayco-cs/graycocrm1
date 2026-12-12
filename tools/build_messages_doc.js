@@ -1,0 +1,56 @@
+// tools/build_messages_doc.js — patch QUIETTEXT step B: docs/MESSAGES.md from the one list (netlify/functions/_lib/stafftext.js ROWS).
+// Usage: node tools/build_messages_doc.js
+'use strict';
+const fs = require('fs'), path = require('path');
+const ST = require(path.join(__dirname, '..', 'netlify', 'functions', '_lib', 'stafftext.js'));
+const AUD = [['employee', 'Employees'], ['sub', 'Subs'], ['supplier', 'Suppliers'], ['customer', 'Customers']];
+const B = { required: '1 REQUIRED (locked)', useful: '2 USEFUL (keep, cool down)', not: '3 NOT NEEDED (Off)' };
+const cell = v => String(v == null ? '' : v).replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
+const ML = { auto: 'As today', text: 'Text', email: 'E-mail', bell: 'Bell only', off: 'Off' };
+let o = `# Every automated message: texts, e-mails, push and bell (patch QUIETTEXT)
+
+Owner 12/11: "I don't want to over-text and over-email subs, customers or employees — what isn't needed, what can I cool down,
+what is needed and can't change."
+
+Made from the list in netlify/functions/_lib/msgcatalog.js plus the staff-text kinds in _lib/stafftext.js (tools/build_messages_doc.js).
+Switches: ⚙ Admin → Admin settings → 📱 Texts & e-mails (Owners / admins). Every row has one of three buckets:
+**1 REQUIRED**: locked, cannot be turned off (legal, money, safety or security; the reason is given).
+**2 USEFUL**: keep it, but cooled down (a digest, once only, or bell instead of a text).
+**3 NOT NEEDED**: default Off.
+"Wired" = the switch and the limits are enforced in the send path today. "Listed" = inventory only; its own ⚡ Automations switch
+or settings card decides today.
+
+## Limits (server-side, required kinds never count)
+
+| Audience | Limit (default) | Over the limit | Where |
+|---|---|---|---|
+| Employees | 6 automated texts / person / day; the same text once in 24 h | 🔔 bell | _lib/smsalert.js notify / staffDirect |
+| Subs | 2 automated e-mails + texts / sub / day (what a person sends — invites, messages — does not count) | their portal only | _lib/subnotify.js send |
+| Customers | 1 a day and 3 a week | a portal post | _lib/custreach.js deliver |
+
+Quiet hours stay: employees 6 PM – 7 AM, Owners until 9 PM, weekends quiet (staff); subs 6 PM – 7 AM; customers 7 PM – 7 AM.
+**Staff daily digest** (off by default): the notice kinds marked "digest" go into ONE summary text or e-mail a day (default 4 PM)
+instead of one text each.
+
+**Data-entry mode**: every customer send is held until **2027-01-01** (_lib/pause.js), except a reply the customer asked for
+(sign-in code / reset, STOP / HELP), an emergency reply and the first-appointment welcome. On 2027-01-01 a customer kind starts
+only if its ⚡ Automations switch is ON. ON by default today, so these start then: lead texts (qualify / "a PM will reach out"),
+missed-call text-back, the 7 AM release of held items and approved scheduled posts. Everything else listed below for customers is OFF
+in ⚡ Automations and stays off until someone turns it on.
+
+`;
+for (const [aud, name] of AUD) {
+  const rows = ST.ROWS.filter(r => r.aud === aud); if (!rows.length) continue;
+  o += `## ${name}\n\n| Message | Channel | Trigger | How often | Who approves | Today | Bucket | Recommendation | Setting now | Wired |\n|---|---|---|---|---|---|---|---|---|---|\n`;
+  rows.forEach(r => { o += '| ' + [r.label, r.ch, r.trigger, r.often, r.approves, r.today + (r.paused ? ' (waits for 2027-01-01)' : ''), B[r.bucket], r.locked ? 'Locked: ' + r.why : r.rec,
+    r.locked ? 'Locked' : (r.modes && r.modes.length ? ML[r.def] : '-'), r.wired === 'yes' ? 'yes' : 'listed'].map(cell).join(' | ') + ' |\n'; });
+  o += '\n';
+}
+o += '## Bucket lists (short)\n\n';
+for (const b of ['required', 'useful', 'not']) {
+  o += `### ${B[b]}\n\n`;
+  for (const [aud, name] of AUD) { const l = ST.ROWS.filter(r => r.aud === aud && r.bucket === b); if (l.length) o += `- **${name}:** ` + l.map(r => r.label + (b === 'useful' && r.rec ? ' (' + r.rec.replace(/\.$/, '') + ')' : '')).join('; ') + '\n'; }
+  o += '\n';
+}
+fs.writeFileSync(path.join(__dirname, '..', 'docs', 'MESSAGES.md'), o);
+console.log('docs/MESSAGES.md', ST.ROWS.length, 'rows');

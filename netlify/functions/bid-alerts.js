@@ -82,6 +82,9 @@ async function run(){
   /* patch PPLOGIN (owner 12/8): the daytime look at GrayCo's signed-in plan rooms' project lists (new bid leads the BuildingConnected
      way) — once a day, the first run in the 1 PM Central hour; the ~5:15 AM plan-room run does the other one */
   try { if (L.planRoomLeadsDaily) out.planRoomLeads = await L.planRoomLeadsDaily(); } catch (e) { out.planRoomLeads = { error: L.s(e && e.message) }; }
+  /* patch PLANSCOPE: bid coverage alerts (sub bids due passed · 2 days before our due) to the job's estimator (else Owner 1), the auto estimate
+     draft "Ready for review" 3 days before our due + the 📋 Review bid row on that person's schedule — once each (_lib/planscope-io.js sweep) */
+  if (staffOn) { try { const crm = crm0 || await crmLeads(); out.planScope = await require('./_lib/planscope-io.js').sweep({ leads: crm.leads }); } catch (e) { out.planScope = { error: L.s(e && e.message) }; } }
   return out;
 }
 exports.handler = async function(){

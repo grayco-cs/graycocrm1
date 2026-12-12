@@ -22,6 +22,8 @@ import { SignupFix, sfShows } from './SignupFix.jsx';   // patch DENYREASON: wha
 import { setCurLang, curLang, dloc, fmtDate, fmtDateTime, Tx, txOf, tradeName, tradeDict, projectTypeName, useTxStore, useStaticLang, statusName } from './i18n.jsx';   // patch BIDES: Spanish dates, lists and GrayCo's typed words
 import { LicBox, licErr, licUpload, LicDocFields, licProfileErr } from './TradeLic.jsx';   // patch TRADELIC: Electrical / HVAC / new-construction Plumbing need the license (number + file)
 import { teRows, teApply, teBidsFor, teSuggest, teSplitTop } from './tradeEdit.js';
+import { PlanScopeStaff, PsSubScope, psSections } from './PlanScope.jsx';
+import { PsOfferCard, offersFor, offersLoose } from './PsOffer.jsx';   // patch PSOFFER: GrayCo's 💲 offer to THIS sub for one trade (Accept / Counter / Decline)   // patch PLANSCOPE: 📐 scopes from plans · coverage (staff) + the sub's sectioned scope view
 import { psNoPlans, psMailto } from './plansSoon.js';   // patch PLANSSOON   // patch TRADEEDIT: the job page's trade scopes card (staff)
 import { TradeChips as StTradeChips, AreaPicker, areaHas, areaOut, areaFrom, tradesPickedFrom, tradesOut, FinishProfile, finishMissing, AreaFlag, TC as stTC, useTradeList } from './SubTrades.jsx';   // patch SUBTRADES: the master trade list, the service-area picker, "Finish your profile"
 import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEstimateRefs, spFilter, spSignupErr, spRowsOut, spTermsOut, spBlankRow } from './SubPrice.jsx';   // patch SUBPRICE: what a sub does + their prices
@@ -4569,6 +4571,8 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
 
           {/* patch TRADEEDIT: staff who can edit the job add / rename / remove / reorder trades and write each scope right here */}
           {isAdmin && <TradeScopesStaff t={t} job={job} bids={jobBids} user={user} setJobs={setJobs} showToast={showToast} />}
+          {isAdmin && <PlanScopeStaff job={job} user={user} setJobs={setJobs} showToast={showToast} />}   {/* patch PLANSCOPE */}
+          {!isAdmin && offersLoose(job).length > 0 && <Card style={{ marginBottom: 16 }}>{offersLoose(job).map(o => <div key={o.id}><b>🔨 {tradeName(o.trade, job.id)}</b><PsOfferCard job={job} o={o} scopeText="" setJobs={setJobs} showToast={showToast} /></div>)}</Card>}   {/* patch PSOFFER: an offer for a trade with no scope card */}
           {/* Trade-specific scopes (optional) — one card per trade */}
           {!isAdmin && job.tradeScopes && job.tradeScopes.length > 0 && (
             <Card style={{ marginBottom: 16 }}>
@@ -4588,11 +4592,13 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                       🔨 {ts.trade ? tradeName(ts.trade, job.id) : `${t.tradeName} ${idx + 1}`}
                     </div>
                     {ts.closed && <span data-ts-closed={ts.trade || ''} style={{ marginLeft: 8, fontSize: 12, fontWeight: 600, color: styles.text2 }}>🔒 {Ls('Closed for new bids', 'Cerrado a ofertas nuevas')}</span>}   {/* patch TRADEEDIT */}
-                    {ts.scope && (
+                    {ts.scope && psSections(ts.scope) && <PsSubScope text={ts.scope} T={({ text }) => <Tx text={text} jobId={job.id} />} />}   {/* patch PLANSCOPE: a scope drafted from the plans, in sections */}
+                    {ts.scope && !psSections(ts.scope) && (
                       <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.55, fontSize: 14, color: styles.text }}>
                         <Tx text={ts.scope} jobId={job.id} />
                       </div>
                     )}
+                    {offersFor(job, ts.trade).map(o => <PsOfferCard key={o.id} job={job} o={o} scopeText={ts.scope} setJobs={setJobs} showToast={showToast} />)}   {/* patch PSOFFER */}
                     {/* patch PLANREQ-C: the trade's scope files (sorted here by trade when uploaded) */}
                     {(ts.files || []).length > 0 && <div data-tradefiles={ts.trade || ''} style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: ts.scope ? 10 : 0 }}>
                       {(ts.files || []).map((f, i) => (
@@ -6701,6 +6707,7 @@ function ProfileBox({ u, users, setUsers, showToast, to, fv }) {
         {fv && <div data-profile-pref={u.id} style={{ display: 'flex', gap: 8, fontSize: 13, padding: '3px 0', alignItems: 'center' }}><span style={{ color: styles.text2, minWidth: 92 }}>{Ls('Preferred', 'Preferido')}</span><PrefStars fv={fv} u={u} showToast={showToast} labels /></div>}   {/* patch BIDKINDS: ⭐ Commercial / 🏠 Residential preferred */}
         {row(Ls('Types of work', 'Tipos de trabajo'), cleanWorkTypes(u.workTypes).length ? <WorkTypePills value={u.workTypes} /> : '')}   {/* patch BIDKINDS */}
         {row('License', u.licenseNumbers || u.license)}
+        {u.role === 'sub' && row(Ls('Reminder texts', 'Textos'), <span data-profile-schedtexts={u.id}>{u.schedTextsOn === true ? Ls('📱 On — they asked for schedule reminder texts', '📱 Activado') : Ls('Off (their choice — default)', 'Apagado (predeterminado)')}</span>)}   {/* patch SCHEDPLUS: staff see the sub's own choice (only the sub changes it) */}
         {row('Website', u.website)}
         {row('Joined', u.createdAt ? new Date(u.createdAt).toLocaleDateString(dloc()) : '')}
         <div style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-start' }}>
@@ -7477,6 +7484,28 @@ function TradeNeed({ t, onSave, showToast }) {
     </Card>
   );
 }
+/* patch SCHEDPLUS (owner 12/11: "if we turn it on but default it off on their profiles on bid portal"): the sub's own switch for
+   schedule reminder texts — OFF until the sub turns it on. GrayCo texts the day before (5 PM) and about an hour before the start only when
+   GrayCo's switch for this sub is also on; never 6 PM–7 AM. Saved on the profile (schedTextsOn); GrayCo staff see it. */
+function SchedTextsCard({ user, onSave, showToast }) {
+  const on = user.schedTextsOn === true;
+  return (
+    <Card style={{ marginBottom: 16 }} data-sched-texts="1">
+      <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+        <input type="checkbox" data-sched-texts-on="1" checked={on} style={{ marginTop: 3, width: 18, height: 18 }}
+          onChange={e => { const v = !!e.target.checked; onSave({ schedTextsOn: v }); showToast(v ? Ls('Schedule reminder texts are on.', 'Los recordatorios por texto están activados.') : Ls('Schedule reminder texts are off.', 'Los recordatorios por texto están desactivados.')); }} />
+        <span>
+          <b>📱 {Ls('Text me schedule reminders', 'Envíenme recordatorios del horario por texto')}</b>
+          <span style={{ display: 'block', fontSize: 13, color: styles.text2, marginTop: 2 }}>
+            {Ls('Off unless you turn it on. When on, GrayCo texts the phone on your profile the afternoon before your first day on a job and about an hour before you start — never between 6 PM and 7 AM. Reply STOP any time.',
+              'Apagado a menos que lo active. Si está activado, GrayCo le envía un texto al teléfono de su perfil la tarde antes de su primer día en un trabajo y una hora antes de empezar — nunca entre las 6 PM y las 7 AM. Responda STOP cuando quiera.')}
+          </span>
+        </span>
+      </label>
+    </Card>
+  );
+}
+
 function CompanyProfileCard({ t, user, onSave, showToast, docs }) {
   const fields = ['name', 'phone', 'contactTitle', 'company', 'dbaName', 'businessAddress', 'businessCity',
     'businessState', 'businessZip', 'website', 'serviceArea', 'licenseNumbers', 'yearsInBusiness', 'numEmployees'];
@@ -7834,6 +7863,7 @@ function SubSettings({ t, user, subDocs, setSubDocs, bids, jobs, showToast, onSa
       <SectionHeader icon={Settings} title={t.mySettings} count={docs.length} />
       {(user.role === 'sub' || user.role === 'supplier') && onSaveProfile && <CompanyProfileCard t={t} user={user} onSave={onSaveProfile} showToast={showToast} docs={docs} />}
       {(user.role === 'sub' || user.role === 'supplier') && onSaveProfile && <SpProfileCard user={user} onSave={onSaveProfile} showToast={showToast} />}   {/* patch SUBPRICE */}
+      {user.role === 'sub' && onSaveProfile && <SchedTextsCard user={user} onSave={onSaveProfile} showToast={showToast} />}   {/* patch SCHEDPLUS */}
       {(user.role === 'sub' || user.role === 'supplier') && a2hsAvailable() && (   /* patch A2HS: the permanent link in My Settings */
         <div id="bids-a2-settings" style={{ marginBottom: 18, padding: '12px 14px', border: `1px dashed ${styles.border}`, borderRadius: styles.radius, background: '#fff', display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', fontSize: 14 }}>
           <span>{A2T[t === T.es ? 'es' : 'en'].why}</span>

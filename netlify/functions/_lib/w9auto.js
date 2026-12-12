@@ -113,7 +113,7 @@ function today(ms){
 }
 function mdy(day){ const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s(day)); return m ? m[2] + '/' + m[3] + '/' + m[1] : ''; }
 function nice(day){ try { return new Date(s(day) + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }); } catch (e) { return s(day); } }
-function fileName(day){ return 'GrayCo-W-9-' + day + '.pdf'; }
+function fileName(day){ try { return require('../../../docname-core.js').name({ job: 'Company', type: 'W-9', company: 'GrayCo', date: day }); } catch (e) { return 'GrayCo-W-9-' + day + '.pdf'; } }   /* patch DOCNAMES: "Company - W-9 - GrayCo - <day>.pdf" */
 
 /* ── GrayCo's W-9 details: company settings first, then what staff typed once ── */
 function digits(v){ return s(v).replace(/\D/g, ''); }
