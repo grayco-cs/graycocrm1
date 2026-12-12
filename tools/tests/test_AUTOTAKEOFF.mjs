@@ -228,6 +228,19 @@ ok(r.ok && r.items.some(i => i.name === 'Bollard 6"'), 'save to library + reuse'
   ok(/corrected/.test(at('M1').by) && Math.abs(at('M1').m[5] - 30) < 0.05, 'an M sheet with a weak wall fit and the same misread grid → the grid corrected by the P sheets’ offset');
   ok(at('E1').by === 'grid' && at('E1').m[5] === -7, 'a good grid fit is used as is');
 }
+// 21. room outlines closed across gaps up to a wall thickness and through door gaps (a swing spans it); never a wall added
+{ const PI = await import(PB + 'planimport.js'), PR = await import(PB + 'planreader.js');
+  const W = (x1, y1, x2, y2, t = 0.5) => ({ a: { x: x1, y: y1 }, b: { x: x2, y: y2 }, t });
+  const box = short => [W(0, 0, 20, 0), W(20, 0, 20, 15), W(20, 15, 0, 15), W(0, 15, 0, short)];   // the west wall stops short of the corner
+  ok(PI.findRooms(box(0.6)).rooms.length === 0 && PI.findRooms(box(0.6), { bridge: true }).rooms.length === 1 && PI.bridgeGaps(box(0.6))[0].why === 'gap', 'a 0.6 ft gap (about a wall thickness) is closed → the room is found');
+  ok(PI.bridgeGaps(box(3)).length === 0 && PI.findRooms(box(3), { bridge: true }).rooms.length === 0, 'a 3 ft gap with no door drawn stays open');
+  const arc = { c: { x: 0, y: 0 }, r: 2.8, sweep: Math.PI / 2 };
+  ok(PI.bridgeGaps(box(3), [arc]).map(b => b.why).join() === 'door' && PI.findRooms(box(3), { bridge: true, arcs: [arc] }).rooms.length === 1, 'a door gap (a swing hinged at the corner spanning it) is closed');
+  const P = { walls: box(0.9).map(w => ({ ...w, t: 1 })), rooms: [], openings: [] };
+  const r = PR.reroom(P, [{ named: true, name: 'Lobby', no: '101', at: { x: 10, y: 7 } }], [1, 0, 0, 1, 0, 0]);
+  ok(r.before === 0 && r.after === 1 && r.gaps === 1 && r.thick === 1 && P.rooms[0].name === 'Lobby' && P.rooms[0].named && Math.abs(P.rooms[0].area - 300) < 6 && P.rooms[0].wherePt, 'rooms found again on the walls as they stand (gap up to the level’s wall thickness), name carried over');
+  ok(P.walls.length === 4, 'no wall is added to close it');
+}
 // 16. 🎨 finish picker: options, plan prefill (🔵 finish key / 🟡 words), where a tap landed, saved finishes → Needs pricing (never priced)
 { const FP = await import(PB + 'finishpick.js');
   const ids = s => FP.FINISH_OPTIONS[s].map(o => o.id);

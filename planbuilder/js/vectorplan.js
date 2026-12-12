@@ -271,7 +271,7 @@ export function readFloorPlan(geom, texts, k, W, H, opts = {}) {
   // a swing hung on a wall with no gap drawn (the wall lines run through the door): the swing makes the door
   swingDoors(walls, openings, arcs.filter(a => !a.used));
   // rooms and their names
-  const fr = findRooms(walls, { minArea: 12 });
+  const fr = findRooms(walls, { minArea: 12, bridge: true, arcs });   /* + AUTOTAKEOFF round 4: small gaps and door gaps closed */
   const T = texts.filter(t => inArea(A, t.cx ?? t.x, t.cy ?? t.y)).map(t => ({ ...t, fx: (t.cx ?? t.x) * k, fy: (t.cy ?? t.y) * k }));
   nameRoomsFromText(fr.rooms, T);
   // confidence and what could not be read
@@ -283,7 +283,7 @@ export function readFloorPlan(geom, texts, k, W, H, opts = {}) {
   walls.forEach(w => { if (w.conf < 0.7) unsure.push({ kind: 'wall', wall: w, why: 'A short wall piece: check it is a wall.' }); });
   const named = fr.rooms.filter(r => r.named).length;
   const confidence = walls.length ? clamp(0.35 + 0.35 * Math.min(1, pairedLen / Math.max(wallLen, 1)) + 0.3 * (fr.rooms.length ? named / fr.rooms.length : 0), 0, 1) : 0;
-  return { walls, openings, rooms: fr.rooms, outside: fr.outside, columns: cols.map(c => ({ ...F(c.x, c.y), w: c.w, h: c.h })), confidence, unsure, stats: { lines: lines.length, wallLines: wl.length, uniform, wallWeight: wTop, pieces: pieces.length }, area: A };
+  return { walls, openings, rooms: fr.rooms, outside: fr.outside, doorBridges: fr.bridges.filter(b => b.why === 'door').map(b => ({ a: b.a, b: b.b })), columns: cols.map(c => ({ ...F(c.x, c.y), w: c.w, h: c.h })), confidence, unsure, stats: { lines: lines.length, wallLines: wl.length, uniform, wallWeight: wTop, pieces: pieces.length, bridged: fr.bridges.length, doorBridges: fr.bridges.filter(b => b.why === 'door').length }, area: A };
 }
 
 /** Door swings that matched no gap: a quarter arc whose centre (the hinge) is on a wall line and whose closed-leaf end lies

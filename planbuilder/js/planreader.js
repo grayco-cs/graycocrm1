@@ -203,7 +203,7 @@ export function buildSet(sheets, answers = {}, opts = {}) {
           if (!(ang > 0.3 && ang < 12 && Math.max(dx, dy) > 8)) { keep.set(i, ws.length); ws.push(w); } });   /* a long wall a few degrees off square: lines of two walls paired across */
         LP.openings = LP.openings.filter(o => keep.has(o.wall)).map(o => ({ ...o, wall: keep.get(o.wall) })); LP.walls = ws; }
       L.doubtful = old.walls.filter(w => !backedBy(w, LP.walls)).map(w => ({ a: w.a, b: w.b, t: w.t }));
-      L.plan = Object.assign(LP, { columns: old.columns && old.columns.length ? old.columns : LP.columns, wallsFrom: best.s.number + ' — the architect’s wall layer (A-WALL / I-WALL)', byLayers: true });
+      L.oldRooms = old.rooms; L.plan = Object.assign(LP, { columns: old.columns && old.columns.length ? old.columns : LP.columns, wallsFrom: best.s.number + ' — the architect’s wall layer (A-WALL / I-WALL)', byLayers: true });
       L.wallCheck = { from: best.s.number, walls: LP.walls.length, planWalls: old.walls.length, doubtful: L.doubtful.length };
     });
     // + AUTOTAKEOFF: whatever lies outside the building's footprint (a callout box, a stray line, a detail drawn beside the plan)
@@ -211,6 +211,9 @@ export function buildSet(sheets, answers = {}, opts = {}) {
     try { const P = levels.map(L => L.plan), acc = P.map(() => []); for (let pass = 0; pass < 8; pass++) { const tr = trimDangling(P); if (!tr.some(x => x.length)) break; tr.forEach((x, i) => acc[i].push(...x)); } levels.forEach((L, i) => { if (acc[i].length) L.notPlacedTrim = acc[i]; }); }   /* until nothing changes: a chain of strays peels off end by end; a closed outline has no loose end */ catch (e) { /* keep the walls */ }
     out.footprint = footprintOf(levels.map(L => L.plan));
     if (out.footprint) levels.forEach(L => { L.notPlaced = parkOutside(L.plan, out.footprint, L.sheet.number); L.notPlaced.push(...dropHatch(L.plan, L.sheet.number)); if (L.notPlacedTrim) L.notPlaced.push(...L.notPlacedTrim.map(x => ({ ...x, sheet: L.sheet.number }))); });
+    /* + AUTOTAKEOFF round 4: rooms found again on the walls as they now stand (layer walls filtered, loose ends cut, strays parked),
+       with gaps up to a wall thickness and door gaps closed; names carried over from the plan read */
+    out.roomsClosed = levels.map(L => { if (!L.plan.byLayers && !L.notPlacedTrim) return null; try { return { level: L.name, ...reroom(L.plan, L.oldRooms || [], L.sheet.m) }; } catch (e) { return null; } }).filter(Boolean);
     // + AUTOTAKEOFF: plan room tags → the room finish schedule, by number first (the tag text inside the room), then by name
     out.roomMatch = matchRooms(levels, out.spec.rooms || []);
     // heights: sections / elevations, then notes; never a silent default
@@ -310,10 +313,10 @@ function suggestRoomName(r, rooms) {
 function planToFrame(P, m, k) {
   const T = p => xf(m, p.x / k, p.y / k), r3 = v => Math.round(v * 1000) / 1000, R = p => ({ x: r3(p.x), y: r3(p.y) });
   const walls = P.walls.map(w => ({ ...w, a: R(T(w.a)), b: R(T(w.b)), wherePt: { x: (w.a.x + w.b.x) / 2 / k, y: (w.a.y + w.b.y) / 2 / k } }));
-  const fr = findRooms(walls, { minArea: 12 });
-  const rooms = P.rooms.map(r => { const pts = r.points.map(p => R(T(p))); const c = pts.reduce((a, p) => ({ x: a.x + p.x / pts.length, y: a.y + p.y / pts.length }), { x: 0, y: 0 }); return { ...r, points: pts, c, wherePt: { x: (r.points.reduce((a, p) => a + p.x, 0) / r.points.length) / k, y: (r.points.reduce((a, p) => a + p.y, 0) / r.points.length) / k } }; });
+  const fr = findRooms(walls, { minArea: 12, bridge: true });
+  const rooms = P.rooms.map(r => { const pts = r.points.map(p => R(T(p))); if (r.labelAt) r = { ...r, at: T(r.labelAt) }; const c = pts.reduce((a, p) => ({ x: a.x + p.x / pts.length, y: a.y + p.y / pts.length }), { x: 0, y: 0 }); return { ...r, points: pts, c, wherePt: { x: (r.points.reduce((a, p) => a + p.x, 0) / r.points.length) / k, y: (r.points.reduce((a, p) => a + p.y, 0) / r.points.length) / k } }; });
   const openings = P.openings.map(o => { const w = P.walls[o.wall], L = hyp(w.b.x - w.a.x, w.b.y - w.a.y), u = { x: (w.b.x - w.a.x) / L, y: (w.b.y - w.a.y) / L }; const at = { x: w.a.x + u.x * o.c, y: w.a.y + u.y * o.c }; return { ...o, at: T(at), wherePt: { x: at.x / k, y: at.y / k } }; });
-  return { walls, openings, rooms, outside: fr.outside, columns: (P.columns || []).map(c => ({ ...T(c), w: c.w, h: c.h })), shift: { x: 0, y: 0 }, confidence: P.confidence };
+  return { walls, openings, rooms, outside: fr.outside, doorBridges: (P.doorBridges || []).map(d => ({ a: R(T(d.a)), b: R(T(d.b)) })), columns: (P.columns || []).map(c => ({ ...T(c), w: c.w, h: c.h })), shift: { x: 0, y: 0 }, confidence: P.confidence };
 }
 
 function mergeSpecs(sheets) {
@@ -448,6 +451,25 @@ function buildLayers(sheets, levels, gridFt, baseBox, questions, answers, foot) 
  * edge, or dropped if it meets none; rooms whose centre is then outside the level's walls are dropped. Walls joined at both ends
  * (a real, larger ground floor) are never touched. Mutates the plans → per level [{ type, length, why }].
  */
+/* + AUTOTAKEOFF round 4 */
+/** Find a level's rooms again on its walls as they now stand. Gaps up to the level's wall thickness (the thickest tenth of its
+ *  wall length, 6" to 1'-6") are closed, and door gaps the plan read found (a swing spanning the gap). Names come from the
+ *  first read's rooms whose label falls inside. m: the plan sheet's matrix (sheet points → feet), for "where on the sheet".
+ *  → { before, after, gaps, doors, thick } */
+export function reroom(P, old = [], m = null) {
+  if (!P.walls.length) return { before: P.rooms.length, after: P.rooms.length, gaps: 0, doors: 0 };
+  const tl = P.walls.map(w => [w.t || 0.4, hyp(w.b.x - w.a.x, w.b.y - w.a.y)]).sort((a, b) => a[0] - b[0]), tot = tl.reduce((s, x) => s + x[1], 0);
+  let acc = 0, thick = 0.5; for (const [t, l] of tl) { acc += l; if (acc >= tot * 0.9) { thick = t; break; } }
+  thick = Math.min(1.5, Math.max(0.5, thick));
+  const fr = findRooms(P.walls, { minArea: 12, bridge: { minT: thick }, extra: (P.doorBridges || []).map(d => ({ ...d, t: 0.1 })) });
+  const det = m ? m[0] * m[3] - m[1] * m[2] : 0, inv = det ? p => ({ x: (m[3] * (p.x - m[4]) - m[2] * (p.y - m[5])) / det, y: (-m[1] * (p.x - m[4]) + m[0] * (p.y - m[5])) / det }) : null;
+  const before = P.rooms.length;
+  P.rooms = fr.rooms.map(r => { const c = centroid(r.points), o = old.find(o => o.named && o.at && inPoly(o.at, r.points));
+    const base = { ...r, c, wherePt: inv ? inv(c) : undefined };
+    return o ? { ...base, name: o.name, named: true, no: o.no, labelAt: o.labelAt, at: o.at } : { ...base, name: suggestRoomName(r, fr.rooms), named: false }; });
+  P.outside = fr.outside;
+  return { before, after: P.rooms.length, gaps: fr.bridges.filter(b => b.why === 'gap').length, doors: (P.doorBridges || []).length + fr.bridges.filter(b => b.why === 'door').length, thick };
+}
 export function trimDangling(plans, margin = 3) {
   const out = plans.map(() => []); if (plans.length < 3) return out;
   const joinedAt = (W, p, j) => W.some((q, k) => k !== j && segDist(p, q.a, q.b) <= Math.max(0.6, (q.t || 0.5) / 2 + 0.3));
