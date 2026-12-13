@@ -229,18 +229,27 @@ const NOT_CUST = /^(personal|reminder|sub_work|delivery)$/i;
 function isCustomerItem(r, p){
   if (!r || !r.id || !r.pid || !p) return false;
   if (r.customerVisible === false || r.notify === false) return false;
+  /* patch SCHEDREVIEW: a sub's work row (their portal days, a row with a sub / vendor on it) is never a customer appointment */
+  try { const SY = require('./schedsync.js'); if (SY.subAssigned(r) && r.notify !== true && r.customerVisible !== true) return false; } catch (e) {}
   if (r.notify === true || (r.portal === true && r.notifyCustomer === true)) return true;
   if (NOT_CUST.test(s(r.type))) return false;
   if (/lost|dead|cancel|complete|closed/.test(low(p.status))) return false;
   return CUST_TYPES.test(s(r.type)) || CUST_WORDS.test(s(r.title));
 }
-function what(r){ const t = s(r.title).replace(/^.*?—\s*/, ''); return t || ({ inspection: 'Inspection', meeting: 'Meeting', appointment: 'Appointment', work: 'Work day' })[low(r.type)] || 'Appointment'; }
+let CUR_NAMES = [];   /* patch SCHEDREVIEW: the names never to show the customer (the job's subs / vendors / staff), set per job in jobAppts */
+function what(r, names){
+  let t = s(r.title).replace(/^.*?—\s*/, '');
+  try { t = require('./schedsync.js').neutral(t, names || CUR_NAMES); } catch (e) {}   /* patch SCHEDREVIEW: never a sub / crew name */
+  t = t.replace(/\$\s?[\d,]+(\.\d+)?/g, '').replace(/\s+/g, ' ').trim();   /* patch SCHEDREVIEW: never a price */
+  return t || ({ inspection: 'Inspection', meeting: 'Meeting', appointment: 'Appointment', work: 'Work day' })[low(r.type)] || 'Appointment';
+}
 function windowOf(r){
   const t = s(r.time); if (!/^\d{1,2}:\d{2}/.test(t)) return 'during the day (your PM will text when the crew is on the way)';
   const h = +t.split(':')[0], m = t.split(':')[1].slice(0, 2); let end = (h + 2) + ':' + m;
   if (/^\d{1,2}:\d{2}/.test(s(r.endTime))) { const eh = +s(r.endTime).split(':')[0]; if (eh > h && eh - h <= 3) end = s(r.endTime); }
   return 'between ' + niceTime(t) + ' and ' + niceTime(end);
 }
+function pmNameOf(p){ return s(p && (p.pm || p.projectManager)); }
 function apptHtml(kind, r, p, pm){
   const addr = s(r.address) || s(p.address), phone = s(pm && pm.phone) || '(901) 585-0944';
   const lead = kind === 'appt_reminder' ? 'A quick reminder: we will see you <b>tomorrow, ' + esc(niceDate(r.date)) + '</b>.' : 'This confirms your appointment with GrayCo on <b>' + esc(niceDate(r.date)) + '</b>.';
@@ -261,19 +270,20 @@ async function jobAppts(ctx){
     const sig = s(r.date) + ' ' + s(r.time); next[r.id] = sig;
     const p = arr(data.projects).find(function(x){ return s(x.id) === s(r.pid); });
     if (!isCustomerItem(r, p) || !/^\d{4}-\d{2}-\d{2}/.test(s(r.date)) || s(r.date).slice(0, 10) < today) continue;
+    try { CUR_NAMES = require('./schedsync.js').otherNames(p, data, null).concat(arr(data.users).map(function(u){ return s(u.name); }).filter(function(n){ return n.length >= 3 && !(pmNameOf(p) && low(n) === low(pmNameOf(p))); })); } catch (e) { CUR_NAMES = []; }   /* patch SCHEDREVIEW */
     if (firstLook) { out.learned++; continue; }
     if (n >= CAP) { next[r.id] = seen[r.id]; continue; }   /* the rest next run */
     const pm = C.pmOf(data, p), day = s(r.date).slice(0, 10).replace(/-/g, '');
     if (seen[r.id] !== sig && s(r.date).slice(0, 10) <= horizon) {   /* made or moved (or now within 14 days) */
       n++;
-      const q = await C.approvalAction({ op: 'queue', kind: 'appt_confirm', projectId: p.id, sourceAt: s(r.updatedAt || r.createdAt), apptAt: sig, ref: r.id + '_' + day + s(r.time).replace(/\D/g, ''),
+      const q = await C.approvalAction({ op: 'queue', kind: 'appt_confirm', autoAppt: true, projectId: p.id, sourceAt: s(r.updatedAt || r.createdAt), apptAt: sig, ref: r.id + '_' + day + s(r.time).replace(/\D/g, ''),
         title: '📅 Confirm ' + what(r) + ' — ' + s(p.name) + ' (' + niceDate(r.date) + ')', subject: 'Confirmed: ' + what(r) + ' on ' + niceDate(r.date) + ' — GrayCo', html: apptHtml('appt_confirm', r, p, pm) }, WHO);
       if (q && q.out && q.out.ok) out.confirm++;
     }
     const rk = r.id + '_' + day;
     if (s(r.date).slice(0, 10) === tomorrow && c.hour >= 16 && !isDone(L, 'appt_reminder', rk)) {
       n++;
-      const q = await C.approvalAction({ op: 'queue', kind: 'appt_reminder', projectId: p.id, ref: rk, title: '⏰ Reminder: ' + what(r) + ' tomorrow — ' + s(p.name),
+      const q = await C.approvalAction({ op: 'queue', kind: 'appt_reminder', autoAppt: true, projectId: p.id, ref: rk, title: '⏰ Reminder: ' + what(r) + ' tomorrow — ' + s(p.name),
         subject: 'Reminder: GrayCo ' + what(r).toLowerCase() + ' tomorrow (' + niceDate(r.date) + ')', html: apptHtml('appt_reminder', r, p, pm) }, WHO);
       if (q && q.out && q.out.ok) out.remind++;
       markDone(L, 'appt_reminder', rk, ctx.iso);

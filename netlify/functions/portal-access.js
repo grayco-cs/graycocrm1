@@ -1483,6 +1483,10 @@ async function pHome(ctx){
     toSign: ctx.scopes.filter(function(x){ const o = scopeOut(x, {}); return o.status !== 'accepted'; }).map(function(x){ const p = ctx.jobs.find(function(j){ return s(j.id) === s(x.project_id); }) || {};
       return { id: s(x.id), kind: x.kind === 'co' ? 'co' : 'scope', pid: s(p.id), job: s(p.name), title: clip(SS().clean(x.title || (x.data || {}).title), 160), total: money(x.total), question: x.status === 'question' }; }).filter(function(x){ return x.pid; }),
     today: SW().today(ctx.jobs, data.schedule, sub, todayCentral()),   /* patch SUBPHOTOS: today's jobs — address, Maps, customer, PO */
+    /* patch SCHEDREVIEW (decision 5): the evening reminder is a portal notice now — "📅 Tomorrow": their OWN rows on the company schedule for
+       tomorrow (a pick still waiting for the PM is not on it), the job's address — never another sub's work or a price */
+    tomorrow: tomorrowFor(ctx, data, sub),
+    textOpt: await textOptOf(sub),
     money: { submitted: money(inv.filter(function(x){ return x.state === 'submitted'; }).reduce(function(t, x){ return t + x.amount; }, 0)),
              approved: money(inv.filter(function(x){ return x.state === 'approved'; }).reduce(function(t, x){ return t + x.amount; }, 0)),
              paidMonth: money(inv.filter(function(x){ return x.state === 'paid' && x.paidDate.slice(0, 7) === mon; }).reduce(function(t, x){ return t + x.amount; }, 0)) },
@@ -1750,6 +1754,22 @@ function schedDeps(data){
     kv: x10Lib(), core: function(){ return require('./portal.js')._core; }, today: todayCentral, Fail: Fail };
 }
 function jobOf(ctx, pid){ const p = ctx.jobs.find(function(j){ return s(j.id) === s(pid); }); if (!p) throw Fail(404, 'That job is not one of yours.'); return p; }
+/* patch SCHEDREVIEW (owner 12/13, decision 6): the sub's own 📱 "Text me schedule reminders" switch in the sub portal (default OFF). It is the
+   same setting as the bid portal's (gc_sub_texts subs[<CRM sub id>].self). Texts go only when this is on AND texting (Twilio) is set up;
+   never in the sub quiet hours (6 PM – 7 AM) or ⏸ data-entry mode; STOP always wins (_lib/subtxt.js, sub-texts.js). Nothing is sent here. */
+function textReadySubs(){ return !!(s(process.env.TWILIO_ACCOUNT_SID) && s(process.env.TWILIO_AUTH_TOKEN) && (s(process.env.TWILIO_FROM) || s(process.env.TWILIO_FROM_SUBS))); }
+async function textOptOf(sub){
+  try { const U = require('./_lib/subtxt.js'), set = U.settings(await x10Lib().kvGet(U.SETTINGS_KEY)), c = set.subs[s(sub.id)] || {}; return { on: c.self === true, at: s(c.selfAt), ready: textReadySubs(), blocked: c.staffOff === true }; }
+  catch (e) { return { on: false, at: '', ready: textReadySubs(), blocked: false }; }
+}
+async function pTextOpt(ctx, body){
+  const id = s(ctx.sub.id); if (!/^[A-Za-z0-9_.:-]{1,90}$/.test(id)) throw Fail(400, 'Bad request');
+  if (body && body.on != null) {
+    const U = require('./_lib/subtxt.js'), on = body.on === true, at = new Date().toISOString();
+    await x10Lib().kvCas(U.SETTINGS_KEY, function(v){ const set = U.settings(v), cur = set.subs[id] || { on: false, phone: '' }; const nx = Object.assign({}, cur, { selfAt: at }); if (on) nx.self = true; else delete nx.self; set.subs[id] = nx; return set; });
+  }
+  return { ok: true, textOpt: await textOptOf(ctx.sub) };
+}
 async function partnerAction(action, body, ctx){
   const sub = ctx.sub;
   if (action === 'p-home') return pHome(ctx);
@@ -1910,6 +1930,7 @@ async function partnerAction(action, body, ctx){
   if (action === 'p-receipt-po') return pReceiptPo(ctx, body);   /* patch POGUARD: ✏️ Add / fix the PO on their own receipt until it is approved */
   if (action === 'p-sched-req') return SY().partner(ctx, body, syDeps(ctx.data));   /* patch SCHEDSYNC */
   if (action === 'p-sched') return SSCH().partner(ctx, body, schedDeps(ctx.data));   /* patch SUBSCHED: 📅 My schedule for this job (list / save / cancel) */
+  if (action === 'p-textopt') return pTextOpt(ctx, body);   /* patch SCHEDREVIEW: 📱 "Text me schedule reminders" — the sub's own opt-in */
   if (action === 'p-bid-zip') return pBidZip(sub, body);   /* patch SUBFLOW: ⬇ All plans (ZIP) */
   if (action === 'p-plan-request') return pPlanRequest(ctx, body);   /* patch SUBPLANS: 📄 Request plans on an awarded job with none shared */
   if (action === 'p-bid-request') return pBidRequest(sub, body);   /* patch PLANREQ: 📩 Request plans / more info */           /* patch BIDPOST: ❓ Ask a question about a job */         /* patch SUBBIDS: send / update their bid (papers first) */
@@ -2996,7 +3017,15 @@ exports._portalpol = { CMN: CMN, questionsFor: questionsFor, custMsgNotify: cust
 exports._docver = { subDocPick: subDocPick };
 exports._addr = { reset: function(){ ADDR_BAD.clear(); hits.clear(); kvCache = null; }, signin: function(b, ip){ return addrSignin(b, ip || 'test'); } };   /* patch ESTFLOW: tests */
 exports._subjobs = { rowLive: rowLive, subOnJob: subOnJob, schedSubPids: schedSubPids, schedOnJob: schedOnJob, rowIsSub: rowIsSub, subAliasIds: subAliasIds, previewAllowed: previewAllowed, cPreviewAllowed: cPreviewAllowed, previewRole: previewRole, custPreviewRole: custPreviewRole, previewOf: function(t, k){ return previewOf(t, k); }, weekendCT: weekendCT, PREVIEW_READ: PREVIEW_READ, CPREVIEW_READ: CPREVIEW_READ };   /* patch SUBJOBS: tests */   /* patch PORTALDOCS: tests */
-exports._sched = { schedFor: schedFor, bidJobsFor: bidJobsFor };
+exports._sched = { schedFor: schedFor, bidJobsFor: bidJobsFor, tomorrowFor: function(){ return tomorrowFor.apply(null, arguments); } };
+/* patch SCHEDREVIEW: the sub portal's 📅 Tomorrow notice (their own rows only) */
+function tomorrowFor(ctx, data, sub){
+  const tm = new Date(Date.parse(todayCentral() + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10);
+  return { day: tm, items: schedFor(data, ctx.jobs, sub).filter(function(x){ return x.date === tm; }).map(function(x){ const p = ctx.jobs.find(function(j){ return s(j.id) === s(x.pid); }) || {};
+    return { id: x.id, date: x.date, time: x.time, title: x.title, pid: x.pid, job: x.job, address: s(p.address), maps: SW().mapsOf(p.address) }; }) };
+}
+/* patch SCHEDREVIEW: the decision handlers of _lib/schedreview.js (an Approvals-inbox approve) use the same deps as the CRM's own buttons */
+exports._schedReview = { deps: async function(){ const data = await crmData(true); return { data: data, sched: schedDeps(data), sy: syDeps(data), pmOf: function(p){ return pmOf(data, p); } }; }, textOptOf: function(){ return textOptOf.apply(null, arguments); }, tomorrowFor: function(){ return tomorrowFor.apply(null, arguments); } };
 /* ═══ patch SUBPAPERS (owner 12/10: a sub added to a job → a sub agreement draft that waits on the PM's ✅ Approvals) ═══
    The CRM's gc:sub-added listener (Sub/Vendor table, ➕ Add to a job, award-on-win) calls s-scope-save with auto 'sub-added'. Staff roles
    only (admin / office / PM / APM — never a name). ONE per job + sub: none is made when any scope already exists for them on that job;

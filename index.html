@@ -4703,13 +4703,13 @@ var ROWS = [
   ['portal_gate_queue', 'cust', 'C', 0, 0, 'server', 'New portal items → Approvals', 'New portal papers / photos / certificates are put on ✅ Approvals before the customer sees them. OFF: they stay hidden, not queued.'],
   ['portal_invite_email', 'cust', 'C', 0, 0, 'both', 'New-job portal link e-mail', 'Every new job’s portal link e-mail is queued.'],
   ['customer_welcome', 'cust', 'A', 0, 1, 'server', '👋 Customer welcome + appointment notices', 'Owner 12/4 (approved): ONE welcome text + e-mail to a NEW customer (first appointment, a job in Estimating, or a signed job with no welcome) with the portal link and their PM; appointment notices, updated time / cancelled, the 1-hour reminder; the short "new project" text for repeat homeowner / insurance customers. Quiet hours, weekends, STOP and data-entry mode apply. Owner 12/10: while data-entry mode is on, ONLY the welcome for a new customer\'s FIRST appointment set from a lead (welcome + the appointment + the portal link, one message) is on — appointments set from now on only, never imported / data-entry records; everything else here stays held until Jan 1 (APPT_WELCOME_OFF=1 turns that one off). GC / commercial customers (owner 12/10): never a text and no separate welcome e-mail — their portal link goes only with our bid e-mail to the company e-mail on file. OFF: nothing goes (staff can still send it by hand on the customer).'],   /* patch WELCOME, APPTWELCOME */
-  ['appt_confirmations', 'cust', 'A', 0, 0, 'page', 'Appointment confirmations', 'Confirmation on a schedule change, reminder at 4 PM the day before.'],
+  ['appt_confirmations', 'cust', 'A', 0, 0, 'server', 'Appointment confirmations', 'SCHEDREVIEW (owner 12/13, approved): a customer appointment made or moved (14 days out or less) gets a confirmation, and a reminder at 4 PM the day before. OFF until data-entry mode ends Jan 1 2027 (the go-live turns it on), then automatic — never in the customer quiet hours (waits for 7 AM), never a sub / crew name or a price, never a sub work day, commercial jobs only when turned on for the job.'],   /* patch SCHEDREVIEW */
   ['thank_you_queue', 'cust', 'C', 0, 0, 'page', 'Job-complete thank-you', 'Fully paid → thank-you + Google review link on ✅ Approvals (a TEXT; e-mail only when there is no cell); a person always approves it — never sent automatically. Only jobs paid off on / after the go-live cutoff. Commission unlocked flag.'],
   ['proposal_maker', 'cust', 'C', 0, 0, 'page', 'Proposal maker', 'In the background (after load, every 5 minutes, after an estimate is saved) makes the GrayCo proposal PDF for each finished estimate, stores it on the job (a bidding job if it has none) and puts ONE "Put proposal in customer portal + send" item on ✅ Approvals. Sends nothing by itself. OFF: nothing runs in the background; "📨 Send for approval now", uploads and 📤 Send estimate still make it.'],
   ['expense_job_autofill', 'rec', 'C', 0, 0, 'page', 'Put card charges on a job by PO in the memo', 'Every minute (every 5 s while the CRM loads) an expense on no job whose memo carries exactly one job\'s PO is put on that job. OFF: nothing moves; the job\'s Expenses tab lists it under "🔗 Unmatched expenses" to link with one tap.'],
   ['supplier_po_drafts', 'rec', 'C', 0, 0, 'page', 'Supplier order drafts', 'After an estimate or its job is signed, drafts one purchase order per supplier from its material lines and puts each PO e-mail on ✅ Approvals. OFF: nothing in the background; "🚚 Draft supplier orders" still makes them.'],
   /* ── sub sends (A) ── */
-  ['sub_schedule_texts', 'sub', 'A', 0, 0, 'server', 'Sub schedule texts', '6 PM the evening before and about 1 h before each start. SUBQUIET (owner 12/9): through 📬 Urgent for subs — portal-only (the sub’s job thread) unless “Schedule reminder” is ticked there; never 6 PM–7 AM.'],
+  ['sub_schedule_texts', 'sub', 'A', 0, 1, 'server', 'Sub schedule texts', 'SCHEDREVIEW (owner 12/13): about 1 h before each start — ONLY to a sub who turned “Text me schedule reminders” on in their portal, and only once texting (Twilio) is set up; never 6 PM–7 AM, never in data-entry mode, STOP always wins. No evening text any more: the sub portal shows “📅 Tomorrow” instead.'],   /* patch SCHEDREVIEW */
   ['sub_firstday_text', 'sub', 'A', 0, 0, 'server', 'Sub first-day text', 'A sub’s first-day text with the portal link. SUBQUIET (owner 12/9): through 📬 Urgent for subs — portal-only unless “Schedule reminder” is ticked there.'],
   ['lien_waiver_requests', 'sub', 'A', 0, 0, 'both', 'Lien waiver requests', 'Waiver requests to subs (first needs approval, later ones go by themselves).'],
   ['coi_requests', 'sub', 'A', 0, 1, 'server', 'Paper expiry reminders to subs (COI / WC / license / W-9)', 'Owner 12/4: 30 and 15 days before a dated paper runs out the sub sees a notice in their portal ("Your COI expires on <date> — upload the new one"), no e-mail. 7 days before, only if no new paper was uploaded: ONE text to the sub’s cell with a one-tap upload link (STOP honoured; no cell → one e-mail instead), weekdays only. An upload stops it all. Skips archived / merged subs. Sub send: goes in data-entry mode. Staff see a To-Do per paper. SUBQUIET (owner 12/9): through 📬 Urgent for subs — the 7-day text is portal-only now (not run out yet).'],   /* patch PAPERS1 (owner 11/20: "we keep up with dates, send reminders etc.") */   /* patch AUTOIDEAS B */
@@ -78274,7 +78274,7 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
       '</div>'+
       '<div style="margin-top:10px;"><select id="_calWho" style="width:100%;padding:8px;border-radius:7px;border:1px solid #1e3a5f;background:#0a1628;color:#e2e8f0;font-size:13px;"><option value="">Everyone (all jobs)</option>'+
         users.map(function(u){ return u&&u.name?('<option value="'+encodeURIComponent(u.name)+'">'+u.name+'</option>'):''; }).join('')+
-      '</select><div style="color:#64748b;font-size:11px;margin-top:4px;">Pick a person to get their feed link instead.</div></div>'+'<div style="margin-top:14px;padding-top:14px;border-top:1px solid #1e3a5f;"><div style="color:#f0c451;font-weight:700;font-size:13px;margin-bottom:6px;">Two-way sync (enter in Google Calendar, flows to CRM)</div><div style="color:#9fc4e8;font-size:12px;margin-bottom:8px;">Connect your Google Calendar so events you add there flow INTO the CRM schedule.</div><button onclick="if(window._gcConnectGoogleCal)window._gcConnectGoogleCal()" style="width:100%;padding:10px;border-radius:8px;border:none;background:#4285f4;color:#fff;font-weight:700;cursor:pointer;">Connect Google Calendar</button></div>';
+      '</select><div style="color:#64748b;font-size:11px;margin-top:4px;">Pick a person to get their feed link instead.</div></div>'+'<div data-gc-oneway="1" style="margin-top:12px;color:#9fc4e8;font-size:12px;">One-way: the CRM schedule shows on your phone calendar. Enter and change schedule items in the CRM (events added in Google Calendar do not come back in).</div>';   /* __GC_PATCH_SCHEDREVIEW__ (owner 12/13): Google Calendar is one-way — the never-run two-way import is removed */
     var close=document.createElement('button'); close.textContent='Close'; close.style.cssText='width:100%;padding:11px;border-radius:9px;border:1px solid #1e3a5f;background:#0a1628;color:#9fc4e8;cursor:pointer;margin-top:12px;';
     close.onclick=function(){ov.remove();};
     card.appendChild(close);
@@ -230412,7 +230412,7 @@ function twAll(k){ if (!TW[k]) return; TW.ex[k] = true; var box = D.querySelecto
    (start / finish, crew and sub days, deliveries, job inspections, punch — no meetings, pre-bids, appointments, bid dates); "👤 Me ▾"
    shows anyone's schedule (Owner 2, each PM, estimator, super, office … or 👥 Everyone). Read only by default: each row keeps its
    normal ✏️ button (canEdit decides). In-memory only (a reload opens on My schedule again); no timer, no cloud call. */
-var HDV = { v: 'me' };
+var HDV = (function(surface, dflt){ var o = { _v: null }; Object.defineProperty(o, 'v', { enumerable: true, get: function(){ if (o._v != null) return o._v; var V = window._gcSchedView, g = dflt; try { if (V) g = V.get(surface, dflt) || dflt; } catch (e) {} if (V && V.ready()) o._v = g; return g; }, set: function(x){ o._v = x; try { if (window._gcSchedView) window._gcSchedView.set(surface, String(x || dflt)); } catch (e) {} } }); return o; })('home', 'me');   /* patch SCHEDREVIEW: each person's last choice (window._gcSchedView), first time My schedule */
 function hdTm(x){ return tmin(x && x.time); }
 function hdSort(L){ return L.sort(function(x, y){ var dx = dayOf(x), dy = dayOf(y); return dx < dy ? -1 : dx > dy ? 1 : hdTm(x) - hdTm(y); }); }
 function hdPeople(){
@@ -230579,7 +230579,7 @@ function numSheet(key){
 function fuSheet(){ var L = followUps(); return listSheet('📞 Overdue follow-ups (' + L.length + ')', L.map(function(l){ return leadLine(l, '<span class="gc-ra-chip r">Due ' + esc(fuDate(l).slice(5)) + '</span>'); }), 'No overdue follow-ups. 👍'); }
 
 /* ═════ 📅 My Schedule ═════ */
-var SV = { view: 'day', day: '', who: 'mine' };
+var SV = { view: 'day', day: '' }; (function(){ var o = (function(surface, dflt){ var o = { _v: null }; Object.defineProperty(o, 'v', { enumerable: true, get: function(){ if (o._v != null) return o._v; var V = window._gcSchedView, g = dflt; try { if (V) g = V.get(surface, dflt) || dflt; } catch (e) {} if (V && V.ready()) o._v = g; return g; }, set: function(x){ o._v = x; try { if (window._gcSchedView) window._gcSchedView.set(surface, String(x || dflt)); } catch (e) {} } }); return o; })('pmphone', 'mine'); Object.defineProperty(SV, 'who', { enumerable: true, get: function(){ return o.v; }, set: function(x){ o.v = x; } }); })();   /* patch SCHEDREVIEW: the PM phone schedule's Mine / All — each person's last choice */
 function openSched(o){   /* patch SCHEDFREEZE: never nothing */
   try { var r = openSched0(o); if (r) { r.setAttribute('data-sf-at', String(Date.now())); r.__sfSig = schedSig(); } return r; } catch (e) { warn(e); try { return schedFail(e); } catch (x) { warn(x); toast('Your schedule did not open — tap 📅 again.'); return null; } }
 }
@@ -263376,7 +263376,7 @@ nSI(function(){ try { localCheck(); } catch (e) {} }, 8000);
 /* ── 📅 Sub schedules (staff): the entries, ✅ Confirm / 📨 Ask to move ── */
 function passCo(p){ try { return !W._gcCo || W._gcCo.filter() === 'all' || (W._gcCo.passJob ? W._gcCo.passJob(p) : W._gcCo.ofJob(p) === W._gcCo.filter()); } catch (e) { return true; } }
 function visibleEntries(pid, subId){
-  return arr(ST.entries).filter(function(e){ var p = proj(e.pid); return e && e.status === 'active' && p && passCo(p) && (!pid || String(e.pid) === String(pid)) && (!subId || String(e.subId) === String(subId)); })
+  return arr(ST.entries).filter(function(e){ var p = proj(e.pid); return e && (e.status === 'active' || e.status === 'pending') && p && passCo(p) && (!pid || String(e.pid) === String(pid)) && (!subId || String(e.subId) === String(subId)); })
     .sort(function(a, b){ return (s(a.start) + s(a.time)).localeCompare(s(b.start) + s(b.time)); });
 }
 function sheet(title){
@@ -263442,7 +263442,7 @@ function open(pid, subId){
 function paintAll(){
   try {
     var sh = D.getElementById('gcss-sheet'); if (sh && sh.__paint) sh.__paint();
-    var n = visibleEntries().filter(function(e){ return !e.confirmed; }).length;
+    var n = visibleEntries().filter(function(e){ return !e.confirmed || e.waiting; }).length;   /* patch SCHEDREVIEW: + waiting for approval */
     Array.prototype.forEach.call(D.querySelectorAll('h1'), function(h1){
       if (!/^Schedule\b/.test(s(h1.textContent)) || h1.closest('.gcsub-sheet,#gcss-sheet')) return;
       var b = h1.parentNode.querySelector('[data-gcss-open]');
@@ -318677,7 +318677,7 @@ function deskList(la, vo, days){
 function deskCompany(go){ try { W.__gcSchedOpen = { at: Date.now(), scope: 'company' }; } catch (e) {} try { if (typeof go === 'function') go('schedule'); } catch (e) { warn(e); } }
 
 /* the 🏠 Dashboard 📅 card (patch DASHSCHED) for an admin on the Company Dashboard: 👤 My schedule first, 🏢 Company = the jobs' work only */
-var DV = { v: 'me' };
+var DV = (function(surface, dflt){ var o = { _v: null }; Object.defineProperty(o, 'v', { enumerable: true, get: function(){ if (o._v != null) return o._v; var V = window._gcSchedView, g = dflt; try { if (V) g = V.get(surface, dflt) || dflt; } catch (e) {} if (V && V.ready()) o._v = g; return g; }, set: function(x){ o._v = x; try { if (window._gcSchedView) window._gcSchedView.set(surface, String(x || dflt)); } catch (e) {} } }); return o; })('dash', 'me');   /* patch SCHEDREVIEW: each person's last choice */
 function dsRow(x){ var p = projById(jobOf(x)); return { id: s(x.id), d: d10(x), t: s(x.time24 || x.time), title: s(x.title) || s(x.vendor) || 'Scheduled', type: low(x.type || (x.bidKind === 'prebid' ? 'meeting' : '')), pid: jobOf(x), job: p ? s(p.name) : '', who: x.scope === 'personal' ? '' : s(x.assignee || x.vendor || x.address), personal: x.scope === 'personal' }; }
 function dashItems(items0, sc, from, to){
   if (!adminMe()) return null;
@@ -325941,7 +325941,7 @@ function panelRender(){
     }
     if (st.done || lk || !P.n) h += '<div class="row"><button type="button" data-sp-close>Close</button></div>';
   } else if (PN.kind === 'wx') {
-    h = '<h3>🌧 Weather day</h3><div class="mut">The picked entries and everything after them on each picked job move +1 work day; logged on the job as “Weather day”. Nobody is told.</div>';
+    h = '<h3>🌧 Weather day</h3><div class="mut">The picked entries and everything after them on each picked job move +1 work day; logged on the job as “Weather day”. After you save, ONE short note to the affected subs and customers goes on the PM\u2019s Approvals — nothing is sent until the PM approves it.</div>';
     if (st.done) h += doneHtml(st) + '<div class="row"><button type="button" data-sp-close>Close</button></div>';
     else {
       h += '<div class="row"><b>Day</b> <input type="date" data-sp-wxday value="' + esc(st.day) + '"></div>';
@@ -325990,7 +325990,8 @@ function panelClick(e){
   if (t.hasAttribute('data-sp-wxsave') && PN.kind === 'wx') {
     panelRender(); var toks = [], nMv = 0, ids = [];
     (st.plans || []).forEach(function(x){ if (!x.P.moves.length) return; var tk = applyMoves(x.J.pid, x.P.moves, { rowId: x.P.moves[0].id, title: 'Weather day ' + md(st.day) + ' — ' + x.P.moves.length + ' entr' + (x.P.moves.length === 1 ? 'y' : 'ies'), days: 1, unit: 'work', scope: 'after', reason: 'Weather day', day: st.day, from: st.day, to: addWork(st.day, 1), how: 'weather' }); if (tk) { toks.push(tk); nMv += x.P.moves.length; x.P.moves.forEach(function(m){ ids.push(m.id); }); } });
-    st.undo = toks.length ? toks : null; st.done = toks.length ? '✓ Weather day ' + md(st.day) + ' logged on ' + toks.length + ' job' + (toks.length === 1 ? '' : 's') + ' — ' + nMv + ' entr' + (nMv === 1 ? 'y' : 'ies') + ' moved +1 work day. Nobody was told.' : 'Nothing moved.';
+    st.undo = toks.length ? toks : null; st.done = toks.length ? '✓ Weather day ' + md(st.day) + ' logged on ' + toks.length + ' job' + (toks.length === 1 ? '' : 's') + ' — ' + nMv + ' entr' + (nMv === 1 ? 'y' : 'ies') + ' moved +1 work day. A short note to the affected subs / customers is on Approvals for the PM (nothing sent yet).' : 'Nothing moved.';
+    try { if (toks.length) W.dispatchEvent(new CustomEvent('gc:weatherday', { detail: { day: st.day, jobs: (st.plans || []).filter(function(x){ return x.P.moves.length; }).map(function(x){ return { pid: x.J.pid, moves: x.P.moves.map(function(m){ return { id: m.id, t: m.t, a: m.a, a2: m.a2, b: m.b || '', b2: m.b2 || '' }; }) }; }) } })); } catch (e) {}   /* patch SCHEDREVIEW: the note card (schedreview.js) */
     later(function(){ if (PN.st === st) { st.warn = crewWarnHtml(crewFor(ids)); panelRender(); } }, 400);
     panelRender(); return;
   }
@@ -326602,6 +326603,7 @@ try { console.log('[GC] Xactimate / MICA buttons (patch XACTBTN): _gcXactBtn.sta
 <script src="statelic-core.js"></script>   <!-- patch STATELIC: shared with netlify/functions/_lib/statetax.js -->
 <script src="apprrisk-core.js"></script>   <!-- patch APPRINBOX: the one risk map, shared with netlify/functions/_lib/apprrisk.js -->
 <script src="apprinbox.js" defer></script>   <!-- patch APPRINBOX: the Approvals inbox -->
+<script src="schedreview.js" defer></script>   <!-- __GC_PATCH_SCHEDREVIEW__: forecast, weather-day note, sub picks wait for the PM, remembered schedule view -->
 <script id="gc-patch-statelic">
 /* __GC_PATCH_STATELIC__ — patch STATELIC (owner 12/11: "when making estimate in CRM make sure we have the correct license number for the
    correct state we are doing work in and the auto 3.5% contractor tax for MS jobs"; clarified: "the template in CRM will have all 3").
