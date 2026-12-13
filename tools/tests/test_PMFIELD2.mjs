@@ -95,9 +95,10 @@ try {
   console.log('3. 💲 Budget');
   const FN0 = a.fn.length;
   await row(a, 'cc');
-  ok(/not turned on yet/i.test(await txt(a, '#gc-pj-sh')), 'no cost codes on this build: "Cost codes are not turned on yet"');
+  const nativeCC = await a.ev(() => !!window._gcCostCodes), cc0 = await txt(a, '#gc-pj-sh');
+  ok(nativeCC ? /No budget for this job yet/i.test(cc0) && !/\$/.test(cc0) : /not turned on yet/i.test(cc0), nativeCC ? 'cost codes on this build, no sold estimate: "No budget for this job yet" (not a false "On budget")' : 'no cost codes on this build: "Cost codes are not turned on yet"', cc0.slice(0, 200));
   await back(a);
-  await a.ev(() => { window._gcCostCodes = { canJob: () => true, open: () => {}, report: pid => pid !== 'P1' ? null : ({ flag: 'red', reds: 1, ambers: 1, pct: 60, notes: [],
+  await a.ev(() => { window.__ccOrig = window._gcCostCodes; window._gcCostCodes = { canJob: () => true, open: () => {}, report: pid => pid !== 'P1' ? null : ({ flag: 'red', reds: 1, ambers: 1, pct: 60, notes: [],
     total: { budget: 20000, exposure: 15500, remaining: 4500, pctUsed: 77.5 },
     codes: [{ code: '09-200', name: 'Drywall', flag: 'red', why: 'over budget (118%)', pctUsed: 118, budget: 3000, exposure: 3540 }, { code: '06-100', name: 'Framing', flag: 'amber', why: '91% of budget used (warning at 90%)', pctUsed: 91, budget: 5000, exposure: 4550 }, { code: '09-900', name: 'Painting', flag: '', pctUsed: 40, budget: 2000, exposure: 800 }] }) }; window._gcPmJob.paint(); });
   await sleep(300);
@@ -108,7 +109,7 @@ try {
   await SHOT(a, '3_budget.png');
   await back(a);
   ok(await a.ev(() => window._gcPmJob.nexts('P1').indexOf('cc') >= 0), 'Next up now has "Over budget on 1 cost code"');
-  await a.ev(() => { delete window._gcCostCodes; window._gcPmJob.paint(); });
+  await a.ev(() => { if (window.__ccOrig) window._gcCostCodes = window.__ccOrig; else delete window._gcCostCodes; window._gcPmJob.paint(); });
 
   console.log('4. 🔁 Change orders');
   await row(a, 'co');
@@ -152,7 +153,8 @@ try {
   console.log('7. ❓ RFIs · 📐 Estimate & plans');
   await row(a, 'rfi');
   ok(/RFI-1 · Outlet height at island/.test(await txt(a, '#gc-pj-sh')) && /Late/.test(await txt(a, '#gc-pj-sh')), 'the late RFI');
-  ok(/submittal log is not on this build/i.test(await txt(a, '#gc-pj-sh')), 'submittals: not on this build yet (no error)');
+  const nativeSB = await a.ev(() => !!(window._gcSubmittals && window._gcSubmittals.open));
+  ok(nativeSB ? await a.ev(() => !!document.querySelector('#gc-pj-sh [data-pj="submittals"]')) : /submittal log is not on this build/i.test(await txt(a, '#gc-pj-sh')), nativeSB ? 'submittals on this build: 📑 Open the submittal log' : 'submittals: not on this build yet (no error)');
   await a.page().click('#gc-pj-sh .ft [data-pj="rfinew"]'); await H.waitFor(a, () => !!document.querySelector('#gc-pj-sh [data-f="subject"]'), null, 4000);
   await a.page().fill('#gc-pj-sh [data-f="subject"]', 'Header size over the opening'); await a.page().fill('#gc-pj-sh [data-f="question"]', 'Is a doubled 2x10 OK?'); await a.page().fill('#gc-pj-sh [data-f="to"]', 'Engineer');
   await SHOT(a, '7_new_rfi.png');
@@ -205,6 +207,14 @@ try {
   ok(a.errs.length === 0 && a.dialogs.length === 0, 'PM phone: no page errors, no dialogs', { e: a.errs, d: a.dialogs });
   const sent = a.fn.slice(FN0).filter(f => /sms|text|twilio|send-email|notify|mail/i.test(f.name) && (f.method !== 'GET') && /send|post|notify|text|mail/i.test(JSON.stringify(f.body || '').slice(0, 300)) && !/"(list|read|get|poll|status|inbox|threads?)"/i.test(JSON.stringify(f.body || '').slice(0, 200)));
   ok(!sent.length, 'nothing sent by the PM\'s taps (no text / e-mail / notice calls)', sent.map(f => [f.name, f.method, JSON.stringify(f.body).slice(0, 120)]));
+  if (await a.ev(() => !!(window._gcSubmittals && window._gcSubmittals.open))) {
+    const e0 = a.errs.length;
+    await a.ev(() => window._gcPmJob.open('rfi', 'P1')); await sleep(300);
+    await a.page().click('#gc-pj-sh [data-pj="submittals"]'); await sleep(1500);
+    ok(await a.ev(() => !document.getElementById('gc-pj-sh') && /submittal/i.test(document.body.innerText)), '📑 Open the submittal log → patch SUBMITTALS\' screen for the job');
+    ok(a.errs.length === e0 && a.dialogs.length === 0, '…no errors, no dialogs', a.errs.slice(e0));
+    await SHOT(a, '7d_submittals.png');
+  }
   await a.close(); OPEN.splice(OPEN.indexOf(a), 1);
 
   const b = await phone(APM, 'apm-phone');

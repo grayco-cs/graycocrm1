@@ -79,7 +79,7 @@ function finished(p){ try { if (W._gcCloseout && W._gcCloseout.finished) return 
 function apprFor(p){ var L = []; try { L = arr(FLD() && FLD().approvals ? FLD().approvals() : []); } catch (e) {} var n = low(p.name), po = low(p.autoPO || p.po); return L.filter(function(x){ var t = low(x.title + ' ' + x.sub); return (n && t.indexOf(n) >= 0) || (po && po.length > 3 && t.indexOf(po) >= 0); }); }
 function dayOf(pid){ try { return FLD() && FLD().day ? FLD().day(pid) || {} : {}; } catch (e) { return {}; } }
 function ccOn(){ return !!(W._gcCostCodes && typeof W._gcCostCodes.report === 'function'); }
-function ccRep(p){ if (!ccOn()) return null; try { if (W._gcCostCodes.canJob && !W._gcCostCodes.canJob(p)) return null; return W._gcCostCodes.report(p.id); } catch (e) { warn(e); return null; } }
+function ccRep(p){ if (!ccOn()) return null; try { if (W._gcCostCodes.canJob && !W._gcCostCodes.canJob(p)) return null; var r = W._gcCostCodes.report(p.id); if (r && !r.flag && !(r.total && num(r.total.budget) > 0)) return null; return r; } catch (e) { warn(e); return null; } }   /* no sold-estimate budget yet → "No budget" (never a false "On budget") */
 function nextInv(pid){ try { return W._gcX12 && W._gcX12.nextInvoice ? W._gcX12.nextInvoice(pid) : null; } catch (e) { return null; } }
 function pct(p){ var v = p.pct != null && s(p.pct) !== '' ? p.pct : p.progress; return v != null && s(v) !== '' ? Math.max(0, Math.min(100, num(v))) : null; }
 
