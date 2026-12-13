@@ -178,6 +178,16 @@ function autoOf(){ const c = autoAls ? autoAls.getStore() : null; return c && !c
 const JAN_SAY = { welcome: '👋 Welcome', appt: '📅 Appointment notice', reminder: '⏰ 1-hour appointment reminder', appt_cancel: '📅 Appointment cancelled', newproj: '🆕 New project text',
   estimate_followup: '📝 Estimate follow-up text', signed_copy: '✍️ Signed copy', final_reminder: '💵 Final-invoice reminder', cneeds_remind: '📎 "We need from you" reminder',
   lead_qualify_text: '💬 Lead first text', lead_good_text: '💬 Lead "a PM will call" text', receipt: '🧾 Payment receipt' };
+/* patch APPRINBOX (owner 12/13): two automatic customer messages are ALWAYS an approval card (not only in January):
+     lead_good_text   "a project manager will reach out shortly" on GOOD / assigned — Low risk, the office / an admin approves; the ONE
+                      customer kind the Feb 1 24-hour rule may still send by itself (apprrisk.js AUTO_OK_CUSTOMER)
+     customer_welcome every welcome.js send (the new-customer welcome text + e-mail, its appointment notices / updates / cancel / 1-hour
+                      reminder, the repeat-customer "new project" text) — Low risk and PRE-SELECTED in "Approve all low-risk" (one tap
+                      sends them all; a person can untick one customer). Never sent by the 24-hour rule. The data-entry-mode
+                      exception (the first-appointment welcome from a lead) becomes the same card; its approval still passes
+                      data-entry mode for exactly that message (meta.apptWelcome → portal.js janReplay).
+   The missed-call text-back and the lead qualify text stay automatic (owner 12/13, no change). */
+function alwaysCardOf(kind){ const k = s(kind); if (k === 'lead_good_text') return 'lead_good_text'; if (/^welcome_/.test(k)) return 'customer_welcome'; return ''; }
 function janLabel(kind){ const k = s(kind).replace(/^welcome_/, ''); return JAN_SAY[k] || JAN_SAY[s(kind)] || ('Automatic message (' + s(kind) + ')'); }
 function escH(v){ return s(v).replace(/[&<>"]/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 function whenSay(ms){ try { return new Date(ms).toLocaleString('en-US', { timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return new Date(ms).toISOString(); } }
@@ -198,15 +208,17 @@ async function januaryCard(lk, body, ctx){
   for (const m of msgs) {
     const id = 'appr_jan_' + require('crypto').createHash('sha1').update([ctx.kind, s(ctx.key), m.channel, m.to, m.subject, m.text, m.html].join('|')).digest('hex').slice(0, 20);
     const label = janLabel(ctx.kind) + (m.channel === 'sms' ? ' (text)' : ' (e-mail)');
-    const item = { id: id, kind: 'jan_' + s(ctx.kind).replace(/[^a-z0-9_]/gi, '').slice(0, 40), title: '🗓 January — ' + label + (ctx.jobName ? ' — ' + ctx.jobName : '') + (isFinite(exp) ? ' · ⏰ approve before ' + whenSay(exp) : ''),
+    const ac0 = alwaysCardOf(ctx.kind), jan = inJanuary();
+    let awPass = ''; if (ac0 === 'customer_welcome') { try { const cq = require('./custquiet.js').ctx(); awPass = s(cq && cq.meta && cq.meta.apptWelcome); } catch (e) { awPass = ''; } }
+    const item = { id: ac0 ? 'appr_card_' + id.slice(9) : id, kind: ac0 || ('jan_' + s(ctx.kind).replace(/[^a-z0-9_]/gi, '').slice(0, 40)), title: (ac0 ? (jan ? '🗓 January — ' : '') : '🗓 January — ') + label + (ctx.jobName ? ' — ' + ctx.jobName : '') + (isFinite(exp) ? ' · ⏰ approve before ' + whenSay(exp) : ''),
       jobId: s(ctx.pid), jobName: s(ctx.jobName), pm: '', pmEmail: '', channel: m.channel, to: m.to, subject: m.subject || (m.channel === 'sms' ? label : ''), html: m.html || ('<p>' + escH(m.text) + '</p>'), text: m.text,
       attachments: [], steps: ['admin'], step: 'admin', approvals: [], officeOk: true, status: 'waiting', createdAt: now, updatedAt: now, priority: isFinite(exp) ? 'high' : 'normal', urgency: isFinite(exp) ? 'high' : 'normal', adminSince: now,
-      meta: { january: true, auto: s(ctx.kind), replay: m.replay, sourceAt: ctx.sourceAt || undefined, expiresAt: isFinite(exp) ? new Date(exp).toISOString() : undefined, expireWhy: ctx.expireWhy || undefined,
-        note: 'January (owner 12/4): automatic messages wait for a person this month. Approve & send to send it exactly as written, or dismiss it.' + (isFinite(exp) ? ' Not approved before ' + whenSay(exp) + ' → it expires and is never sent late.' : '') + (m.note || '') } };
-    const has = function(l){ return l.some(function(x){ return s(x && x.id) === id; }); };
+      meta: { january: ac0 ? jan : true, autoCard: ac0 || undefined, preselect: ac0 === 'customer_welcome' ? true : undefined, risk: ac0 ? 'low' : undefined, apptWelcome: awPass || undefined, auto: s(ctx.kind), replay: m.replay, sourceAt: ctx.sourceAt || undefined, expiresAt: isFinite(exp) ? new Date(exp).toISOString() : undefined, expireWhy: ctx.expireWhy || undefined,
+        note: (ac0 && !jan ? (ac0 === 'lead_good_text' ? 'Owner 12/13: the lead "a project manager will reach out" text waits for the office / an admin. Not answered in 24 h (from Feb 1, 2027) → it goes by itself.' : 'Owner 12/13: every new-customer welcome / appointment notice waits for one tap (pre-selected in "Approve all low-risk"). Untick it to skip this customer.') + ' Approve & send to send it exactly as written, or dismiss it.' : 'January (owner 12/4): automatic messages wait for a person this month. Approve & send to send it exactly as written, or dismiss it.') + (isFinite(exp) ? ' Not approved before ' + whenSay(exp) + ' → it expires and is never sent late.' : '') + (m.note || '') } };
+    const iid = item.id, has = function(l){ return l.some(function(x){ return s(x && x.id) === iid; }); };
     const r = await core().kvListUpdate(core().AQ_KEY, function(l){ return has(l) ? null : { list: l.concat([item]), check: has }; });
     if (!r || r.ok === false) throw new Error('the approvals list could not be written');
-    ids.push(id);
+    ids.push(iid);
   }
   if (autoAls && autoAls.getStore()) { try { autoAls.getStore().carded = (autoAls.getStore().carded || 0) + ids.length; } catch (e) {} }
   return ids;
@@ -442,5 +454,5 @@ async function admin(op, body, who){
   await writeState(st);
   return view();
 }
-module.exports = { JANUARY_END, januaryEndOf, januaryEndMs, januaryEndDay, inJanuary, centralAt, auto, approvedSend, autoOf, januaryCard, expireCards, janLabel,
+module.exports = { alwaysCardOf, JANUARY_END, januaryEndOf, januaryEndMs, januaryEndDay, inJanuary, centralAt, auto, approvedSend, autoOf, januaryCard, expireCards, janLabel,
   KEY, TZ, DEFAULT_DATE, SWITCH, SWITCH_OFF, GOLIVE_AT, cutoffMs, cutoffDay, loadCutoff, resetCutoff, whenMs, earliest, isOld, live, withSource, sourceOf, refuseSend, cutoffDateOf, BACKFILL_TAG, GOLIVE_TAG, BATCH, _D, midnightUtc, localDay, isActive, isOpen, jobsWanted, planOf, announceText, staffRecipients, tick, view, admin };

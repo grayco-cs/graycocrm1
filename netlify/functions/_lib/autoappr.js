@@ -23,6 +23,8 @@
      * ⏸ Data-entry mode holds everything (the caller checks pause.isPaused before calling due()).
      * The reminder: about 4 hours before an item goes, the admins and the office are told ONCE per batch (items going out at
        the same minute): "3 items go out automatically at 2:00 PM unless you stop them". Weekdays 7 AM–6 PM Central only.
+   patch APPRINBOX (owner 12/13): + NEVER anything customer-facing (apprrisk.js autoBlock; allowlist: lead_good_text), subs /
+   suppliers wait (exclude.outside), High risk never.
    Settings: gc_kv "gc_appr_auto" = { on, start: 'YYYY-MM-DD', hours, exclude: { price, ads, payments, security, legal } }
    (Admin settings → ✅ Approvals; only an admin may change it — portal.js op 'auto_cfg_set').
    index.html (patch AUTOAPPROVE, window._gcAutoAp) carries the same time rules for the "Goes out automatically …" line;
@@ -31,10 +33,11 @@
 const TZ = 'America/Chicago';
 const KEY = 'gc_appr_auto';
 const NOTE = 'Auto-approved after 24 h (no answer)';
-const DEFAULTS = { on: true, start: '2027-02-01', hours: 24, exclude: { price: true, ads: true, payments: true, security: true, legal: true } };
+const DEFAULTS = { on: true, start: '2027-02-01', hours: 24, exclude: { price: true, ads: true, payments: true, security: true, legal: true, outside: true } };   /* APPRINBOX: + outside (subs / suppliers wait — an admin may turn it off) */
 const OPEN_H = 8, CLOSE_H = 18, REMIND_MS = 4 * 3600e3, REMIND_OPEN_H = 7;
 const EXCL_LABEL = { price: '💲 price change', ads: 'paid ads / spends money', payments: 'payment or refund', security: 'security', legal: 'legal',
-  hold: '⏸ on hold', review: 'thank-you / review request — a person always approves it', late: 'a lead reply is never sent a day late', january: 'a January card — a person approves or dismisses it', adminOnly: 'owner money / permission decision', noSend: 'a PM asked not to send it', choice: 'someone must pick what to share', estimator: 'a bid with no PDF — the estimator decides', failed: 'the automatic send failed', leadsrc: 'lead-source decision — the Owner / Admin always answers it' };
+  hold: '⏸ on hold', review: 'thank-you / review request — a person always approves it', late: 'a lead reply is never sent a day late', january: 'a January card — a person approves or dismisses it', adminOnly: 'owner money / permission decision', noSend: 'a PM asked not to send it', choice: 'someone must pick what to share', estimator: 'a bid with no PDF — the estimator decides', failed: 'the automatic send failed', leadsrc: 'lead-source decision — the Owner / Admin always answers it',
+  customer: 'goes to a customer / GC / adjuster / the public — a person always approves it (owner 12/13)', outside: 'goes to a sub or supplier — waits for a person', high: 'high risk — always a person, one at a time' };
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -116,6 +119,10 @@ function excluded(x, cfg){
   if (k === 'bid_review') return 'estimator';
   if (k === 'sub_autoinvite') return 'choice';   /* patch SUBGROUPS2: an auto-invite waits for a person (the owner: "first land in ✅ Approvals") — never by itself */   /* patch BIDPDF2: a bid with no PDF waits for the estimator — never by itself */
   if (x && x.autoFailed) return 'failed';
+  /* patch APPRINBOX (OWNER DECISION 12/13): keep the 24 h rule for INTERNAL items only — never anything that goes to a customer, GC,
+     adjuster or the public (the one explicit exception: apprrisk.js AUTO_OK_CUSTOMER = lead_good_text); subs / suppliers wait unless an
+     admin turns exclude.outside off; High risk never. Unreadable → fail closed (a person approves it). */
+  try { const rk = require('./apprrisk.js').autoBlock(x, c); if (rk) return rk; } catch (e) { return 'customer'; }
   return '';
 }
 /* when it goes by itself (ms), or 0 when it never does */

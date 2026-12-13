@@ -40,7 +40,7 @@ const { s, low, arr, esc, clip, staffEmail } = A;
 const STATE = 'gc_appr_ping', FEED = 'gc_appr_feed', AUDIT = 'gc_appr_audit', LOCK = 'gc_appr_ping_lock';
 const GAP_MS = 10 * 60e3, FULL_MS = 30 * 60e3, FEED_MS = 30 * 60e3, CAME_MS = 14 * 864e5;
 const KEEP_MS = 30 * 864e5, FEED_REMIND_MS = 24 * 3600e3, LEASE_MS = 4 * 60e3, REMIND_H = 8;   /* APPRONCE */
-const SIG_KEYS = ['gc_approval_queue', 'gc_sub_approvals', 'gc_expense_approvals', 'payrollRuns', 'gc_payroll_approvals', FEED, 'gc_away'];
+const SIG_KEYS = ['gc_approval_queue', 'gc_sub_approvals', 'gc_expense_approvals', 'payrollRuns', 'gc_payroll_approvals', FEED, 'gc_away', 'gc_appr_cards', 'gc_cc_review'];   /* APPRINBOX: + the inbox cards, CompanyCam review */
 const FEED_PREFIX = /^(f941:|td:|pay:|inv:|bp:|to:|mat:)/;   /* the CRM-only kinds an admin's page reports (ap2 / sub / exp come from the server lists) */
 const D = { now: function(){ return Date.now(); }, collect: function(now){ return require('./auto-digest.js').collect(now); },
   push: function(to, p){ return require('./staffpush.js').send(to, p, { noAway: true, noQuiet: true }); },
@@ -89,7 +89,7 @@ function noteList(items){
   return out;
 }
 function keyOf(it){ if (it.key) return s(it.key); const r = it.raw || {}; return r.id ? 'ap2:' + s(r.id) : 'x:' + s(it.title); }
-function linkOf(it, base){ return s(it.link) || base + '/#apx=' + encodeURIComponent(keyOf(it)); }
+function linkOf(it, base){ return base + '/#inbox=' + encodeURIComponent(keyOf(it)); }   /* APPRINBOX: a tap opens that card in the Approvals inbox (it falls back to the old #apx= / #appr= screen when the inbox cannot act on it) */
 
 /* everything waiting, per person (already routed for away), with a key on each item */
 async function gather(now, o){
@@ -137,7 +137,7 @@ async function gather(now, o){
      TEXT (the office: "Office gets NO texts for now" — the phone push / the ✅ Approvals card) */
   const quietOwn = {}, office0 = {}; own.forEach(function(e){ let r = {}; try { r = W ? W.row(e) : {}; } catch (er) { r = {}; } const NP = require('./notifyprefs.js'); if (!(NP.chosen(r, 't:approvals') && r.approvals)) quietOwn[e] = true; });
   office.forEach(function(e){ office0[low(e)] = true; });
-  return { box: routed, all: routedAll, base: base, map: map, nameOf: got.nameOf || {}, admins: admins, owners: quietOwn, office: office0 };
+  return { box: routed, all: routedAll, base: base, map: map, nameOf: got.nameOf || {}, admins: admins, owners: quietOwn, office: office0, users: arr(data.users) };   /* APPRINBOX: + users (the inbox reads the viewer's role) */
 }
 function compose(list, base, o){
   if (o && o.remind) { const nn = o.remind; return { title: 'Still waiting on you: ' + nn + ' approval' + (nn === 1 ? '' : 's'), body: list.slice(0, 3).map(function(x){ return clip(x.title, 60); }).join(' · ') + (list.length > 3 ? ' · +' + (list.length - 3) + ' more' : ''), url: base + '/#apx=mine', count: nn, remind: true }; }   /* APPRONCE: the 8 AM reminder */
