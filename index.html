@@ -4678,10 +4678,10 @@ var ROWS = [
   ['scheduled_posts', 'cust', 'A', 0, 1, 'server', 'Approved scheduled posts', 'Posts approved social posts and approved news@ campaigns at their scheduled time.'],
   ['invoice_email_queue', 'cust', 'C', 0, 0, 'server', 'Invoice e-mail queueing', 'Every new client invoice gets an "Invoice … to customer" item on ✅ Approvals.'],
   ['final_invoice_reminders', 'cust', 'A', 0, 0, 'server', 'Final-invoice e-mail + 15-day reminders', 'Final invoice e-mail, then a reminder every 15 days while unpaid (later ones go by themselves).'],
-  ['portal_docs_notice', 'cust', 'A', 0, 0, 'server', '"Something new in your portal" e-mails', 'Tells the customer new papers are in the portal.'],
+  ['portal_docs_notice', 'cust', 'A', 0, 0, 'server', '"Something new in your portal" e-mails', 'Tells the customer new papers are in the portal. Owner 12/13 (PORTALREVIEW): OFF — the PM tells the customer; go-live keeps it off.'],
   ['estimate_followups', 'cust', 'A', 0, 0, 'server', 'Estimate follow-up texts', 'Owner 12/4 (GOLIVE2): a short TEXT from the GrayCo / local number 3 and 7 days after an estimate or contract was sent while it is still unsigned, with the portal link and the PM’s work phone (no approval). Only estimates sent on / after the go-live cutoff; STOP, 🔕, consent, quiet hours (7 AM) and weekends (Monday 8 AM) apply. The old day 2 / 5 / 10 e-mails are gone.'],
   ['customer_app_push', 'cust', 'A', 0, 0, 'server', 'Customer app pushes (held overnight)', 'Portal-app push notifications held overnight go out.'],
-  ['weekly_update', 'cust', 'C', 0, 0, 'server', 'Weekly customer update queueing', 'Friday: a drafted weekly update per active portal job goes on ✅ Approvals; approved, it is posted in the customer portal only (GOLIVE2: never e-mailed).'],
+  ['weekly_update', 'cust', 'C', 0, 0, 'server', 'Weekly customer update queueing', 'Friday: a drafted weekly update per active portal job goes on ✅ Approvals; approved, it is posted in the customer portal only (GOLIVE2: never e-mailed). Owner 12/13 (PORTALREVIEW): OFF — the go-live no longer turns it on.'],
   ['bid_result_emails', 'cust', 'A', 0, 0, 'server', 'Bid-result e-mails to GCs', '7 days after a bid is due, e-mails the GC asking for the result.'],
   ['winback', 'cust', 'C', 0, 0, 'server', 'Lost-lead win-back', 'Leads lost 6 / 12 months ago get an approval item; 30–90 days get a draft.'],
   ['inspection_offer', 'cust', 'C', 0, 0, 'server', 'Free roof inspection offer', 'From 15 Mar and 15 Sep: one approval item listing past customers.'],
@@ -4700,8 +4700,8 @@ var ROWS = [
   ['referral_credits', 'cust', 'C', 0, 0, 'server', 'Referral credit queueing', 'A referred job’s first payment puts a credit proposal on ✅ Approvals.'],
   ['ar_reminders', 'cust', 'C', 0, 0, 'server', 'Past-due reminders (AUTO-AR)', 'Past-due reminders put on ✅ Approvals.'],
   ['text_auto_answers', 'cust', 'A', 0, 0, 'server', 'Text auto-answers', 'Automatic replies to customers’ texts (rules, hours). STOP / HELP always answer.'],
-  ['portal_gate_queue', 'cust', 'C', 0, 0, 'server', 'New portal items → Approvals', 'New portal papers / photos / certificates are put on ✅ Approvals before the customer sees them. OFF: they stay hidden, not queued.'],
-  ['portal_invite_email', 'cust', 'C', 0, 0, 'both', 'New-job portal link e-mail', 'Every new job’s portal link e-mail is queued.'],
+  ['portal_gate_queue', 'cust', 'C', 0, 1, 'server', 'New portal items → Approvals', 'Owner 12/13 (PORTALREVIEW): papers the CRM MAKES (a proposal once its send is approved, invoices, signed papers, the schedule, change orders to sign, generated papers) show by themselves; files people UPLOAD for the customer wait for the PM on ✅ Approvals (a card per file — nothing is sent to the customer). OFF: uploads stay hidden, no card.'],
+  ['portal_invite_email', 'cust', 'A', 0, 0, 'both', 'New-job portal link e-mail', 'Owner 12/13 (PORTALREVIEW): automatic — each new job’s portal link e-mail goes by itself (no approval), only from the go-live (Jan 1, when data-entry mode ends; the go-live turns this on). Quiet hours hold it for 7 AM; STOP / consent / the job’s switches and the customer welcome (one portal e-mail, never two) apply.'],
   ['customer_welcome', 'cust', 'A', 0, 1, 'server', '👋 Customer welcome + appointment notices', 'Owner 12/4 (approved): ONE welcome text + e-mail to a NEW customer (first appointment, a job in Estimating, or a signed job with no welcome) with the portal link and their PM; appointment notices, updated time / cancelled, the 1-hour reminder; the short "new project" text for repeat homeowner / insurance customers. Quiet hours, weekends, STOP and data-entry mode apply. Owner 12/10: while data-entry mode is on, ONLY the welcome for a new customer\'s FIRST appointment set from a lead (welcome + the appointment + the portal link, one message) is on — appointments set from now on only, never imported / data-entry records; everything else here stays held until Jan 1 (APPT_WELCOME_OFF=1 turns that one off). GC / commercial customers (owner 12/10): never a text and no separate welcome e-mail — their portal link goes only with our bid e-mail to the company e-mail on file. OFF: nothing goes (staff can still send it by hand on the customer).'],   /* patch WELCOME, APPTWELCOME */
   ['appt_confirmations', 'cust', 'A', 0, 0, 'page', 'Appointment confirmations', 'Confirmation on a schedule change, reminder at 4 PM the day before.'],
   ['thank_you_queue', 'cust', 'C', 0, 0, 'page', 'Job-complete thank-you', 'Fully paid → thank-you + Google review link on ✅ Approvals (a TEXT; e-mail only when there is no cell); a person always approves it — never sent automatically. Only jobs paid off on / after the go-live cutoff. Commission unlocked flag.'],
@@ -45554,7 +45554,6 @@ function renderPL(){
               '<option value="Wire">Wire Transfer</option>',
               '<option value="Cash">Cash</option>',
               '<option value="Zelle">Zelle</option>',
-              '<option value="Venmo">Venmo</option>',   // patch PAYOPTS
               '<option value="Other">Other</option>',
             '</select>',
           '</div>',
@@ -133099,7 +133098,7 @@ function copy(text){
 function custPhone(p){ return s(p.clientPhone || p.customerPhone || p.phone || custRec(p).phone); }
 function custEmail(p){ return s(p.clientEmail || p.customerEmail || p.email || custRec(p).email); }
 function custRec(p){ var n = low(p.client || p.customer); return (crm().customers || window._graycoCustomers || []).find(function(c){ return c && n && low(c.name || c.company) === n; }) || {}; }
-function message(p, url){ return 'Hi ' + window.gcGreetName.hi(p) + ', this is ' + (first(me()) || 'your Project Manager') + ' with GrayCo. Here is your GrayCo Portal, your own project page: progress and updates, job photos, every document and your payments, all in one place. Open it here: ' + url + ' — or sign in at portal.grayco-cs.com with your e-mail or mobile number. Your password is your first name: ' + (pwStart(p).word || 'your first name') + ' (you can change it after you sign in).'; }   /* patch CUSTPORTAL */
+function message(p, url){ return 'Hi ' + window.gcGreetName.hi(p) + ', this is ' + (first(me()) || 'your Project Manager') + ' with GrayCo. Here is your GrayCo Portal, your own project page: progress and updates, job photos, every document and your payments, all in one place. Open it here: ' + url + ' — or sign in at portal.grayco-cs.com with your e-mail or mobile number. Your password is your first name: ' + (pwStart(p).word || 'your first name') + ' (you will pick your own password the first time you sign in).'; }   /* patch CUSTPORTAL */
 function pwStart(p){ var st = { word: s(p.client).split(/\s+/)[0].replace(/[^A-Za-z0-9'-]/g, ''), co: false }; try { st = window.gcGreetName.starter(p, crm().customers || window._graycoCustomers || []); } catch (e) {} return st; }   /* patch PORTALDEF (COSTARTER): a company → the first word of its name */
 var message0 = message; message = function(p, url){ var m = message0(p, url); return pwStart(p).co ? m.replace('Your password is your first name: ', 'Your password is the first word of your company name: ') : m; };
 function smsHref(p, url){ var ph = custPhone(p).replace(/[^0-9+]/g, ''); return 'sms:' + ph + '?&body=' + encodeURIComponent(message(p, url)); }
@@ -154843,21 +154842,24 @@ function stripeRow(){
   if (!p) return '<p class="note">Checking Stripe…</p>';
   if (p.ready) return '<p><span class="st on" data-po-stripe="on">Connected (' + esc(p.mode || 'test') + ')</span> ' + (p.mode === 'test' ? '<span class="note">Test keys — no real money moves until the live keys are in Netlify.</span>' : '') + '</p>';
   return '<p><span class="st off" data-po-stripe="off">Not connected — add STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET in Netlify</span></p>'
-    + '<p class="note">Until then customers do not see card / bank at all — they see Venmo (allowed jobs only) and the check instructions.' + (arr(p.missing).length ? ' Still missing: ' + arr(p.missing).map(esc).join(', ') + '.' : '') + '</p>' + STEPS;
+    + '<p class="note">Until then customers do not see card / bank at all — they see the check instructions.' + (arr(p.missing).length ? ' Still missing: ' + arr(p.missing).map(esc).join(', ') + '.' : '') + '</p>' + STEPS;
 }
 function html(){
   if (S.denied) return '<div class="gc-po"><p><b>Only an Owner or an admin can open this.</b> The office confirms customer-reported payments from the To-Do.</p></div>';
   if (!S.data) return '<div class="gc-po"><p>' + (S.err ? '<span class="msg bad">' + esc(S.err) + '</span>' : 'Loading…') + '</p></div>';
   var d = S.data, st = d.settings || {}, ve = st.venmo || {}, ch = st.check || {}, df = d.defaults || {};
-  var h = '<div class="gc-po" data-po-box="1"><p>What customers see under each open invoice in the portal. GrayCo pays every fee — the customer pays the invoice amount, no surcharge.</p>';
+  var sc = st.surcharge || {}, scSt = arr(sc.states), scMax = d.cardFeeMax || 3;   /* patch PORTALREVIEW */
+  var h = '<div class="gc-po" data-po-box="1" data-pr-box="__GC_PATCH_PORTALREVIEW__"><p>What customers see under each open invoice in the portal. ' + (sc.on ? 'Bank payments are free; a card fee of ' + esc(sc.pct) + '% is added in ' + esc(scSt.join(', ')) + ' only.' : 'GrayCo pays every fee — the customer pays the invoice amount, no card fee.') + '</p>';
   h += '<h4>💳 Card + bank account (Stripe)</h4><div class="card">' + stripeRow()
     + '<label class="row"><input type="checkbox" data-po-f="stripeOn"' + ((st.stripe || {}).on !== false ? ' checked' : '') + '> Show card / bank to customers when Stripe is connected</label></div>';
-  h += '<h4>Venmo Business</h4><div class="card"><p class="note"><b>Off on every job by default.</b> A job shows "Pay with Venmo" only after the office or an admin turns on <b>Allow Venmo</b> for that job (a job\'s 💵 Payment Ledger → Venmo for this job). The customer pays first; the office confirms it in Venmo before the invoice is marked paid.</p>'
-    + '<label class="row"><input type="checkbox" data-po-f="venmoOn"' + (ve.on ? ' checked' : '') + '> Venmo is available (on allowed jobs only)</label>'
-    + '<label class="fld"><span>Venmo business handle</span><input type="text" data-po-f="handle" placeholder="@GrayCo-Construction" autocomplete="off" value="' + esc(ve.handle ? '@' + ve.handle : '') + '"></label>'
-    + '<div class="note" data-po-hmsg="1"></div>';
+  /* patch PORTALREVIEW (owner 12/13): the optional card fee — OFF by default, only in the states ticked here, bank always free */
+  h += '<h4>💳 Card fee (surcharge)</h4><div class="card" data-pr-fee="1"><p class="note"><b>Off by default.</b> Turn it on only after you confirm the rules for each state (and register the surcharge with the card brands / Stripe). It is added to <b>card</b> payments only, never bank (ACH); the customer sees the fee before paying; it is never put on the invoice — the invoice gets the invoice amount, the fee shows on the receipt.</p>'
+    + '<label class="row"><input type="checkbox" data-po-f="feeOn"' + (sc.on ? ' checked' : '') + '> Add a card fee on card payments</label>'
+    + '<label class="fld"><span>Card fee, % (most ' + esc(scMax) + '%)</span><input type="text" inputmode="decimal" data-po-f="feePct" maxlength="5" value="' + esc(sc.pct != null ? sc.pct : 3) + '"></label>'
+    + '<div class="fld"><span>Only for jobs in these states (the job\'s address)</span><div style="display:flex;gap:14px;flex-wrap:wrap">' + ['TN', 'MS', 'AR'].map(function(c){ return '<label class="row"><input type="checkbox" data-po-st="' + c + '"' + (scSt.indexOf(c) > -1 ? ' checked' : '') + '> ' + c + '</label>'; }).join('') + '</div></div>'
+    + '<div class="note" data-po-feemsg="1"></div></div>';
   var jobs = arr(d.venmoJobs);
-  h += '<p style="margin-top:8px"><b>Jobs with Venmo allowed (' + jobs.length + ')</b></p>' + (jobs.length ? jobs.map(function(j){ return '<div class="wt" data-po-vjob="' + esc(j.pid) + '"><span>' + esc(jobName(j.pid)) + ' <span class="note">— allowed by ' + esc(j.by) + ', ' + esc(day(j.at)) + '</span></span><button type="button" class="btn sec" data-po-act="jobOff" data-pid="' + esc(j.pid) + '">Turn off</button></div>'; }).join('') : '<p class="note">None.</p>') + '</div>';
+  h += '<h4>Venmo — removed</h4><div class="card" data-pr-venmo="removed"><p class="note">Venmo is no longer offered to customers (owner 12/13). Payments already made or reported by Venmo stay on the invoices and in the ledger; any still waiting below can be confirmed.' + (ve.handle || jobs.length ? ' Archived: ' + (ve.handle ? 'handle @' + esc(ve.handle) : '') + (ve.handle && jobs.length ? ', ' : '') + (jobs.length ? jobs.length + ' job' + (jobs.length === 1 ? '' : 's') + ' had it allowed' : '') + '.' : '') + '</p></div>';
   h += '<h4>🧾 Check / call us</h4><div class="card"><label class="row"><input type="checkbox" data-po-f="checkOn"' + (ch.on !== false ? ' checked' : '') + '> Show the check instructions</label>'
     + '<label class="fld"><span>Make checks payable to</span><input type="text" data-po-f="payTo" maxlength="120" placeholder="' + esc(df.payTo) + '" value="' + esc(ch.payTo) + '"></label>'
     + '<label class="fld"><span>Mailing address (empty = the company address: ' + esc(df.address) + ')</span><input type="text" data-po-f="address" maxlength="200" placeholder="' + esc(df.address) + '" value="' + esc(ch.address) + '"></label>'
@@ -154887,7 +154889,8 @@ function load(){
 function okHandle(v){ v = s(v).replace(/^@+/, ''); return !v || /^[A-Za-z0-9_-]{5,30}$/.test(v); }
 function read(box){
   var f = function(k){ return box.querySelector('[data-po-f="' + k + '"]'); };
-  return { stripe: { on: f('stripeOn').checked }, venmo: { on: f('venmoOn').checked, handle: s(f('handle').value) },
+  var sts = []; Array.prototype.forEach.call(box.querySelectorAll('[data-po-st]'), function(c){ if (c.checked) sts.push(c.getAttribute('data-po-st')); });   /* patch PORTALREVIEW */
+  return { stripe: { on: f('stripeOn').checked }, surcharge: { on: f('feeOn').checked, pct: s(f('feePct').value), states: sts },
     check: { on: f('checkOn').checked, payTo: s(f('payTo').value), address: s(f('address').value), note: s(f('note').value) } };
 }
 function say(t, bad){ S.msg = t; S.msgBad = !!bad; paint(); }
@@ -154935,6 +154938,7 @@ function pendingHtml(invId, pid){
 /* "Venmo for this job" — a placeholder filled once, right after the view that asked for it is on the page */
 var JQ = [];
 function jobSlot(pid){
+  return '';   /* patch PORTALREVIEW (owner 12/13): Venmo removed — no "Venmo for this job" */
   pid = s(pid); if (!pid) return ''; css();
   if (!JQ.length) Promise.resolve().then(function(){ var q = JQ; JQ = []; q.forEach(function(x){ fillJob(x); }); });
   JQ.push(pid);
@@ -154975,7 +154979,10 @@ D.addEventListener('click', function(e){
   if (a === 'jobOff') { setJob(b.getAttribute('data-pid'), false); return; }
   if (a === 'save') {
     var v = read(BOX), hi = BOX.querySelector('[data-po-f="handle"]'), hm = BOX.querySelector('[data-po-hmsg]');
-    if (!okHandle(v.venmo.handle) || (v.venmo.on && !s(v.venmo.handle).replace(/^@+/, ''))) { if (hi) hi.classList.add('bad'); var t0 = !okHandle(v.venmo.handle) ? 'The Venmo handle looks wrong — type it like @GrayCo-Construction (5–30 letters, numbers, - or _).' : 'Type the Venmo business handle to turn Venmo on.'; if (hm) { hm.textContent = t0; hm.className = 'note bad'; } say(t0, true); return; }
+    var fp = parseFloat(String(v.surcharge.pct).replace(/[%\s]/g, '')), fm = BOX.querySelector('[data-po-feemsg]');   /* patch PORTALREVIEW: the card fee, checked here and on the server */
+    var t1 = !(fp > 0 && fp <= ((S.data && S.data.cardFeeMax) || 3)) ? 'The card fee must be more than 0% and at most ' + ((S.data && S.data.cardFeeMax) || 3) + '%.' : (v.surcharge.on && !v.surcharge.states.length ? 'Tick at least one state where a card fee is allowed — or leave the card fee off.' : '');
+    if (t1) { if (fm) { fm.textContent = t1; fm.className = 'note bad'; } var mm = BOX.querySelector('[data-po-msg]'); if (mm) { mm.textContent = t1; mm.className = 'msg bad'; } return; }   /* in place — a repaint would lose what was just ticked */
+    if (fm) { fm.textContent = ''; fm.className = 'note'; }
     say('Saving…');
     api('POST', 'opts=1', v).then(function(j){
       if (j.__s === 403) { S.denied = true; paint(); return; }
@@ -154988,7 +154995,7 @@ D.addEventListener('input', function(e){ var t = e.target; if (t && t.getAttribu
 
 /* the Admin settings card (patch ADM's custom sections); the office's view of ⚙ Admin leaves it out (OFFICE_CUT_SECS) */
 var L = (W._gcAdmCustom = Array.isArray(W._gcAdmCustom) ? W._gcAdmCustom : []);
-if (!L.some(function(x){ return x && x.id === 'payopts'; })) L.push({ id: 'payopts', after: 'notifyroute', ic: '💳', t: 'Customer payments', d: 'Stripe card / bank · Venmo (allowed jobs only) · check — what customers see in the portal · Owners only', render: render });
+if (!L.some(function(x){ return x && x.id === 'payopts'; })) L.push({ id: 'payopts', after: 'notifyroute', ic: '💳', t: 'Customer payments', d: 'Stripe card / bank · card fee (off unless turned on) · check — what customers see in the portal · Owners only', render: render });
 W._gcPayOpts = {
   open: function(){ try { if (W._gcAdm && W._gcAdm.open) { W._gcAdm.open('payopts'); return true; } } catch (e) {} return false; },
   state: function(){ return { denied: S.denied, err: S.err, ping: S.ping, settings: S.data ? S.data.settings : null, venmoJobs: S.data ? arr(S.data.venmoJobs) : [], waiting: S.waiting.length, pending: Object.keys(PEND).reduce(function(t, k){ return t + PEND[k].length; }, 0) }; },

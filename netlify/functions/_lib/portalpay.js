@@ -22,7 +22,12 @@
      job's documents. Nothing here e-mails or texts the customer (go-live cutoff / quiet hours: the portal shows it; the CRM's
      existing approved receipt flow does any sending). In ⏸ data-entry mode the processor is not called (pause.js refuses the
      outside call) and the portal says so.
-   Tests: tools/tests/test_PORTALPAY.mjs (a fake processor and fake webhooks). */
+   Tests: tools/tests/test_PORTALPAY.mjs (a fake processor and fake webhooks).
+   patch PORTALREVIEW (owner 12/13, Review 4 decisions 4–6): card AND bank stay on this same processor (no new vendor). The optional
+   CARD fee (_lib/cardfee.js, ⚙ Admin → 💳 Customer payments, OFF by default, only in the states the owner ticks, bank always free):
+   viewInfo tells the portal "card adds X %" so the customer sees it BEFORE paying; checkout adds it as its own line on the payment
+   page; the ledger keeps .amount (what the invoice gets — the CRM books only that) and .fee beside it; the webhook checks
+   amount + fee; the receipt shows both. Venmo is removed (payopts.js). */
 'use strict';
 const crypto = require('crypto');
 
@@ -47,7 +52,8 @@ function central(t){ try { return new Date(t).toLocaleString('en-US', { timeZone
 function core(){ return require('../portal.js')._core; }
 function portalOrigin(){ const v = s(process.env.PORTAL_BASE_URL).replace(/\/$/, ''); return /^https:\/\//.test(v) ? v : 'https://portal.grayco-cs.com'; }   /* customer links: portal.grayco-cs.com */
 function sel(){ return require('../selections.js')._sel; }
-function PO(){ return require('./payopts.js'); }   /* patch PAYOPTS: Venmo (allowed jobs only) / check / Stripe on-off, customer-reported payments */
+function PO(){ return require('./payopts.js'); }
+function CF(){ return require('./cardfee.js'); }   /* patch PORTALREVIEW: the optional card fee */   /* patch PAYOPTS: Venmo (allowed jobs only) / check / Stripe on-off, customer-reported payments */
 function mlabel(m){ return (METHODS[m] || PO().MANUAL[m] || {}).label || ''; }
 
 /* ── the processor ── */
@@ -87,13 +93,14 @@ async function viewInfo(data, p, view, opts){
   const mine = entriesFor(list || [], p.id);
   const crmInv = {};
   arr(data && data.invs).concat(arr(data && data.invoices)).forEach(function(r){ if (r && r.id != null && !crmInv[s(r.id)]) crmInv[s(r.id)] = r; });
-  let pub = null; try { pub = PO().publicOf(await PO().settings(), p.id); } catch (e) { pub = PO().publicOf(null, null); }   /* patch PAYOPTS: the public parts only; Venmo only on an allowed job */
+  let pub = null, poSet = null; try { poSet = await PO().settings(); pub = PO().publicOf(poSet, p.id); } catch (e) { pub = PO().publicOf(null, null); }   /* patch PAYOPTS: the public parts only; Venmo only on an allowed job */
   const isPaused = P || pub.venmo ? await paused() : false;
   const money0 = view && view.money ? view.money : null;
   const ins = view && view.insurance && view.insurance.money ? view.insurance.money : null;
   const stripeOn = !!P && pub.stripe;
   const out = { on: stripeOn && !isPaused && !opts.preview, processor: stripeOn ? P.name : null, test: stripeOn ? !P.live : undefined, methods: stripeOn ? Object.keys(METHODS).map(function(k){ return { id: k, label: METHODS[k].label }; }) : [],
     setup: !P, paused: (stripeOn || !!pub.venmo) && isPaused, say: CHECK_SAY, fee: 'none', invoices: {},
+    cardFee: stripeOn ? CF().publicFor(poSet && poSet.surcharge, p) : null,   /* patch PORTALREVIEW: { card: { pct }, bank: 0 } only where it applies */
     venmo: pub.venmo && !isPaused ? { handle: pub.venmo.handle } : null, check: pub.check, phone: OFFICE_PHONE };
   if (!money0) return out;
   /* receipts: signed links to the receipt PDFs (private storage) */
@@ -124,7 +131,8 @@ async function viewInfo(data, p, view, opts){
     if (state === 'payable' && !out.on) { why = CHECK_SAY; }
     const open = state === 'payable' ? pay : 0;
     const vnote = PO().venmoNote(x, p);
-    out.invoices[id] = { pay: open, open: open, state: state, why: why, paid: paidList,
+    const cf = out.cardFee && open > 0 ? CF().feeFor(poSet && poSet.surcharge, p, 'card', open) : null;   /* patch PORTALREVIEW: shown before paying */
+    out.invoices[id] = { pay: open, open: open, state: state, why: why, paid: paidList, cardFee: cf && cf.applies ? { pct: cf.pct, fee: cf.fee, total: cf.total } : null,
       venmo: out.venmo && open > 0 ? { url: PO().venmoUrl(out.venmo.handle, open, vnote), amount: open, note: vnote, handle: out.venmo.handle } : null,
       reported: repList.map(function(e){ return { id: s(e.id), amount: money(e.amount), method: e.method, label: mlabel(e.method), date: s(e.reported && e.reported.date), say: PO().sayOf(e) }; }),
       notReceived: notRec && !(paidList.length && s(paidList[paidList.length - 1].at) > s(notRec.updatedAt)) ? { id: s(notRec.id), say: PO().sayOf(notRec) } : null,
@@ -201,10 +209,12 @@ async function checkout(ctx, body){
   const e = info.invoices[invId] || {};
   if (!(e.pay > 0)) return { status: 409, out: { ok: false, state: e.state, error: e.why || (e.state === 'paid' || e.state === 'paid-online' ? 'This invoice is paid — thank you!' : 'This invoice has nothing to pay online.') } };
   const amount = money(e.pay), cents = Math.round(amount * 100);
+  let feeInfo = { applies: false, fee: 0 }; try { feeInfo = CF().feeFor((await PO().settings()).surcharge, p, method, amount); } catch (x) { feeInfo = { applies: false, fee: 0 }; }   /* patch PORTALREVIEW */
+  const fee = feeInfo.applies ? money(feeInfo.fee) : 0, feeCents = Math.round(fee * 100);
   if (cents < 50) return { status: 409, out: { ok: false, error: 'That amount is too small to pay online. ' + CHECK_SAY } };
   /* the same invoice + method + amount asked a moment ago → the same checkout page (a double tap never makes two) */
   const now = _deps.now();
-  const again = list.find(function(x){ return s(x.pid) === s(p.id) && s(x.invId) === invId && x.method === method && x.status === 'open' && money(x.amount) === amount && x.url && now - Date.parse(x.createdAt) < REUSE_MS; });
+  const again = list.find(function(x){ return s(x.pid) === s(p.id) && s(x.invId) === invId && x.method === method && x.status === 'open' && money(x.amount) === amount && money(x.fee) === fee && x.url && now - Date.parse(x.createdAt) < REUSE_MS; });
   if (again) return { status: 200, out: { ok: true, url: again.url, id: again.id, again: true } };
   const id = 'pp_' + now.toString(36) + crypto.randomBytes(6).toString('hex');
   const base = portalOrigin();
@@ -212,7 +222,7 @@ async function checkout(ctx, body){
   const jobName = clip(p.name, 60), what = 'Invoice ' + (s(inv.number) ? '#' + s(inv.number) : '') + (jobName ? ' — ' + jobName : '');
   const params = {
     mode: 'payment', 'payment_method_types': [METHODS[method].stripe], client_reference_id: id,
-    line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: cents, product_data: { name: clip(what, 120) } } }],
+    line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: cents, product_data: { name: clip(what, 120) } } }].concat(feeCents > 0 ? [{ quantity: 1, price_data: { currency: 'usd', unit_amount: feeCents, product_data: { name: 'Card fee (' + feeInfo.pct + '%) — bank account payments have no fee' } } }] : []),   /* patch PORTALREVIEW */
     metadata: { pp: id, pid: s(p.id), inv: invId }, payment_intent_data: { description: clip('GrayCo ' + what, 300), metadata: { pp: id, pid: s(p.id), inv: invId } },
     success_url: back + id, cancel_url: back + 'cancel', customer_email: /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(s(p.clientEmail || p.customerEmail || p.email)) ? s(p.clientEmail || p.customerEmail || p.email) : ''
   };
@@ -224,7 +234,7 @@ async function checkout(ctx, body){
   const sid = s(st.data.id), url = s(st.data.url);
   if (!/^cs_[A-Za-z0-9_]+$/.test(sid) || !/^https:\/\/[^\s"'<>]+$/.test(url)) return { status: 502, out: { ok: false, error: 'The payment page did not open. Please try again, or ' + CHECK_SAY.toLowerCase() } };
   const at = iso();
-  const rec = { id: id, sid: sid, pid: s(p.id), invId: invId, invNum: s(inv.number), job: clip(p.name, 90), amount: amount, method: method, processor: 'stripe', live: P.live, status: 'open', url: url,
+  const rec = { id: id, sid: sid, pid: s(p.id), invId: invId, invNum: s(inv.number), job: clip(p.name, 90), amount: amount, fee: fee || undefined, feePct: fee ? feeInfo.pct : undefined, method: method, processor: 'stripe', live: P.live, status: 'open', url: url,
     insurance: !!view.insurance, createdAt: at, updatedAt: at, ip: clip(ctx.ip, 60), events: [] };
   const w = await core().kvListUpdate(KEY, function(l){ return l.some(function(x){ return s(x.id) === id; }) ? null : { list: l.concat([rec]), check: function(l2){ return l2.some(function(x){ return s(x.id) === id; }); } }; });
   if (!w.ok) return { status: 503, out: { ok: false, error: 'We could not start the payment just now. Please try again in a minute, or ' + CHECK_SAY.toLowerCase() } };
@@ -267,6 +277,7 @@ function receiptPdf(e, p, at){
     { t: 'p', text: 'Job: ' + s(p && p.name || e.job) }, p && s(p.address) ? { t: 'p', text: 'Address: ' + s(p.address) } : null, p && s(p.autoPO || p.po) ? { t: 'p', text: 'PO: ' + s(p.autoPO || p.po) } : null,
     { t: 'p', text: 'Customer: ' + s(p && (p.client || p.clientName || p.customer)) }, { t: 'gap', h: 6 },
     { t: 'row', left: 'Invoice ' + (s(e.invNum) ? '#' + s(e.invNum) : ''), right: usd(e.amount) },
+    num(e.fee) > 0 ? { t: 'row', left: 'Card fee (' + s(e.feePct) + '%)', right: usd(e.fee) } : null, num(e.fee) > 0 ? { t: 'row', left: 'Total charged', right: usd(num(e.amount) + num(e.fee)) } : null,   /* patch PORTALREVIEW */
     { t: 'row', left: 'Paid by', right: ((METHODS[e.method] || {}).label || 'Online') + ' — online, in the GrayCo customer portal' },
     { t: 'row', left: 'Date and time', right: central(at) },
     { t: 'p', text: 'Processor reference: ' + s(e.pi || e.sid) + ' · receipt ' + s(e.id), size: 9, muted: true },
@@ -297,7 +308,7 @@ async function webhook(raw, sigHeader){
   const cur = list.find(function(x){ return s(x.id) === pp; });
   if (!cur || s(cur.sid) !== sid) return { status: 200, out: { ok: true, unknown: true } };
   if (cur.status === 'paid') return { status: 200, out: { ok: true, already: true } };
-  const at = iso(), cents = Math.round(money(cur.amount) * 100);
+  const at = iso(), cents = Math.round(money(cur.amount) * 100) + Math.round(money(cur.fee) * 100);   /* patch PORTALREVIEW: + the card fee, if one was asked */
   const sameMoney = Number(o.amount_total) === cents && low(o.currency) === 'usd';
   let next = null, failSay = '';
   if (type === 'checkout.session.completed') next = o.payment_status === 'paid' ? 'paid' : 'processing';

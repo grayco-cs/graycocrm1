@@ -992,7 +992,10 @@ async function passwordSignin(body, ip){
          back to it) must be changed at the first sign-in: mustChange → the portal shows "Set your own password" before anything else.
          A password the person made themselves (c-password: after a sign-up, a team invite, a sign-in code or this step) never is. */
       const must = !(cl.row && cl.row.pw_hash);
-      return { ok: true, kind: 'customer', starter: !(cl.row && cl.row.changed), mustChange: must, session: await sessionCreate('customer', hmac(id.key), null, cl.links, body.app === true ? APP_DAYS : 0) };
+      /* patch PORTALREVIEW (owner 12/13, Review 4 decision 1): the change is FORCED on the server too — a starter sign-in gets a
+         'pwchange' session that opens NOTHING (sessionOf / portal.js sessionRow answer only 'customer') except c-password; saving their
+         own password (min 8, not the first name / company word) turns that same session into a normal customer session. */
+      return { ok: true, kind: 'customer', starter: !(cl.row && cl.row.changed), mustChange: must, session: await sessionCreate(must ? PWCHANGE : 'customer', hmac(id.key), null, cl.links, body.app === true ? APP_DAYS : 0) };
     }
   }
   if (email) {   /* patch SUBPEND: the sub's own (bid-site) password is checked too when the e-mail is also a customer's with a saved password (was skipped → "don't match") */
@@ -1015,13 +1018,38 @@ async function passwordSignin(body, ip){
   await padTo(t0, Math.min(3000, Math.max(0, fails - 5) * 250));
   throw Fail(401, BADLOGIN);
 }
+/* patch PORTALREVIEW: the "set your own password first" session (a starter sign-in) — c-password only */
+const PWCHANGE = 'pwchange';
+async function pwChangeSession(token){
+  if (!TOKEN_RE.test(s(token))) return null;
+  const row = (await dbGet('gc_portal_session', 'select=*&id=' + eq(sha(token))))[0];
+  if (!row || row.kind !== PWCHANGE || row.revoked === true || Date.parse(row.expires_at) < Date.now()) return null;
+  const links = (Array.isArray(row.links) ? row.links : []).map(String).filter(function(t){ return TOKEN_RE.test(t); });
+  if (!links.length) return null;
+  const live = await dbGet('gc_portal', 'select=token,project_id&revoked=eq.false&token=' + inq(links));
+  if (!live.length) return null;
+  return { kind: 'customer', pwchange: true, pids: live.map(function(x){ return s(x.project_id); }), id: row.id, ident: row.ident || null };
+}
+/* the starting words GrayCo gave for these jobs (first name, the company's first word) — never accepted as the new password */
+function startersFor(data, pids){
+  const out = [], custs = arr(data && data.customers);
+  liveProjects(data).filter(function(p){ return pids.indexOf(s(p.id)) > -1; }).forEach(function(p){
+    const c = custs.find(function(x){ return low(x.name || x.company) === low(p.client) && s(p.client); }) || {};
+    let sw = {}; try { sw = require('./_lib/greetname.js').G.starter(p, custs) || {}; } catch (e) { sw = {}; }
+    [sw.word, sw.legacy, c.firstName, p.clientFirstName, p.client, c.name].forEach(function(v){ const st = starterOf(v); if (st && out.indexOf(st) < 0) out.push(st); });
+  });
+  return out;
+}
+function isStarterPw(pw, starters){ const t = low(pw).replace(/[^a-z0-9]/g, ''); return !!t && starters.some(function(st){ return st.replace(/[^a-z0-9]/g, '') === t; }); }
 async function customerPassword(event, body){
-  const sess = await sessionOf(gcHeader(event, 'x-portal-session'));
+  const st0 = gcHeader(event, 'x-portal-session');
+  const sess = (await sessionOf(st0)) || (await pwChangeSession(st0));   /* patch PORTALREVIEW */
   if (!sess || sess.kind !== 'customer') return null;
   const pw = String(body.password || '');
   if (pw.length < 8) throw Fail(400, 'Use at least 8 characters.');
   const rows = await dbGet('gc_portal_session', 'select=ident&id=' + eq(sess.id));
   const data = await crmData(true);
+  if (isStarterPw(pw, startersFor(data, sess.pids))) throw Fail(400, 'Pick a password that is not your first name (or your company\'s name).');   /* patch PORTALREVIEW */
   /* this customer's logins: the e-mail and the mobile number on their jobs (one password for both) */
   const keys = [];
   const custs = arr(data.customers);
@@ -1038,6 +1066,7 @@ async function customerPassword(event, body){
   if (!keys.some(function(k){ return hmac(k) === (rows[0] || {}).ident; })) throw Fail(400, 'Sign in with your e-mail (or mobile number) and password first.');
   const now = new Date().toISOString(), hash = pwHash(pw);
   await dbPost('gc_portal_login?on_conflict=login', keys.map(function(k){ return { login: k, pw_hash: hash, changed: true, updated_at: now }; }), 'resolution=merge-duplicates,return=minimal');
+  if (sess.pwchange) await dbPatch('gc_portal_session', 'id=' + eq(sess.id) + '&kind=eq.' + PWCHANGE, { kind: 'customer' });   /* patch PORTALREVIEW: now a normal sign-in */
   return { ok: true };
 }
 
@@ -2676,7 +2705,7 @@ async function staffAction(action, body, who){
     if (body.op === 'welcome' && linkRow) {
       /* the welcome note (the PM's click is the approval): by text when Twilio is set up, else from the PM's own phone */
       const link = portalBase() + '/#t=' + linkRow.token;
-      const msg = 'Hi ' + require('./_lib/greetname.js').greet(data, p) + ', this is GrayCo. Your project page: ' + link + ' — or sign in at ' + portalBase().replace(/^https:\/\//, '') + ' · ' + (phone && !email ? 'Phone: ' + phone : 'E-mail: ' + email) + (ch ? ' · Password: the one you chose' : sw.co ? ' · Your password is the first word of your company name: ' + sw.word + ' (you can change it after you sign in).' : ' · Your password is your first name: ' + (sw.word || first || 'your first name') + ' (you can change it after you sign in).');   /* patch CUSTPORTAL (owner 11/02); patch COSTARTER: a company → its first word */
+      const msg = 'Hi ' + require('./_lib/greetname.js').greet(data, p) + ', this is GrayCo. Your project page: ' + link + ' — or sign in at ' + portalBase().replace(/^https:\/\//, '') + ' · ' + (phone && !email ? 'Phone: ' + phone : 'E-mail: ' + email) + (ch ? ' · Password: the one you chose' : sw.co ? ' · Your password is the first word of your company name: ' + sw.word + ' (you will pick your own password the first time you sign in).' : ' · Your password is your first name: ' + (sw.word || first || 'your first name') + ' (you will pick your own password the first time you sign in).');   /* patch CUSTPORTAL (owner 11/02); patch COSTARTER: a company → its first word */
       out.message = msg;
       let smsNo = false; try { const SC = require('./_lib/smsconsent.js'); smsNo = SC.statusFor({ projects: [p] }, phone, await SC.registry()) === 'no' || (await SC.live(phone)) === 'no'; } catch (e) {}   /* patch SMSCONSENT: declined → the PM sends it from their own phone */
       if (phone && textReady() && !smsNo && body.via !== 'pm-phone') { let pk = null; try { pk = await require('./_lib/smsalert.js').custFrom(phone); } catch (e) {}   /* patch LOCALNUMS: the PM's welcome goes out on the customer's local number */
@@ -2851,7 +2880,7 @@ function SUL(){ return require('./_lib/portalsignup.js'); }
 function suDeps(){
   return { core: function(){ return require('./portal.js')._core; }, crmData: crmData, liveProjects: liveProjects, customerMatch: customerMatch, sessionCreate: sessionCreate,
     hmac: hmac, sendMail: sendMail, mailHtml: mailHtml, portalBase: portalBase, isAdmin: isAdmin,
-    revokeIdents: async function(ids){ ids = ids.filter(Boolean); if (ids.length) await dbPatch('gc_portal_session', 'revoked=eq.false&kind=eq.customer&ident=' + inq(ids), { revoked: true }); } };
+    revokeIdents: async function(ids){ ids = ids.filter(Boolean); if (ids.length) await dbPatch('gc_portal_session', 'revoked=eq.false&kind=in.(customer,pwchange)&ident=' + inq(ids), { revoked: true }); } };
 }
 /* ═══ end patch PORTALSIGNUP ═══ */
 /* ── the door ──────────────────────────────────────────────────────────────── */

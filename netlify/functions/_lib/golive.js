@@ -44,7 +44,7 @@ const SWITCH = [
   'portal_invite_email',      /* new job's portal link e-mail (queued) */
   'customer_app_push',        /* portal-app pushes held overnight */
   'we_need_reminders',        /* "We need from you" reminders — GOLIVE2: insurance / adjuster paperwork only */
-  'weekly_update',            /* Friday weekly update — GOLIVE2: portal post only, never e-mailed */
+  /* 'weekly_update' — patch PORTALREVIEW (owner 12/13, Review 4 decision 7): the weekly customer update stays OFF; go-live leaves it off */
   'thank_you_queue'           /* job fully paid → thank-you + Google review TEXT on ✅ Approvals (never auto-approved) */
 ];
 /* patch GOLIVE2: what go-live turns OFF (whatever it was before) — portal only from Jan 1 */
