@@ -197,9 +197,9 @@ export function siteLines(set) {
     else out.push({ trade: 'stairs', kind: 'railing', flag: `${d.sheet}: no railing lines found along the ${d.label.toLowerCase()} — check whether it has a railing.` });
   });
   A.stairs.forEach(s => {
-    const ref = `${s.sheet} ${s.levelName}`, w = `${s.widthFt}' wide`;
-    out.push({ trade: 'stairs', item: `Stair risers — ${w}, ${s.treadIn}" treads`, qty: s.risers, unit: 'EA', ref, method: `counted: ${s.lines} tread lines drawn in plan (a riser at each; check the top / bottom)` + (s.alsoOn.length ? ' — the same stair on the other floor’s plan is not counted again' : ''), extra: { treads: s.treads, runFt: s.runFt } });
-    out.push({ trade: 'stairs', item: `Stair treads — ${w}`, qty: s.treads, unit: 'EA', ref, method: `counted: the spaces between the ${s.lines} tread lines drawn in plan` });
+    const ref = `${s.sheet} ${s.levelName}`, w = `${s.widthFt}' wide`, where = s.inside === true ? 'Interior stair' : s.inside === false ? 'Exterior / deck stair' : 'Stair';   /* + PBSWEEP round 3: interior vs. exterior */
+    out.push({ trade: 'stairs', item: `${where} risers — ${s.levelName}, ${w}, ${s.treadIn}" treads`, qty: s.risers, unit: 'EA', ref, method: `counted: ${s.lines} tread lines drawn in plan (a riser at each; check the top / bottom)` + (s.alsoOn.length ? ' — the same stair on the other floor’s plan is not counted again' : ''), extra: { treads: s.treads, runFt: s.runFt } });
+    out.push({ trade: 'stairs', item: `${where} treads — ${s.levelName}, ${w}`, qty: s.treads, unit: 'EA', ref, method: `counted: the spaces between the ${s.lines} tread lines drawn in plan` });
   });
   return out;
 }

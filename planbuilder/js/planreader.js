@@ -243,8 +243,13 @@ export function buildSet(sheets, answers = {}, opts = {}) {
         (sh.decks || []).forEach(d => { const [x0, y0, x1, y1] = d.box; out.autoSite.decks.push({ li: levels.indexOf(L), level: L.n, levelName: L.name, sheet: sh.number, label: d.label, sf: d.sf, railLF: d.railLF, spacing: d.spacing, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(q => F(m, q[0], q[1])), rails: (d.rails || []).map(r => [F(m, r[0], r[1]), F(m, r[2], r[3])]) }); });
         (sh.stairs || []).forEach(st => { const [x0, y0, x1, y1] = st.box, pts = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(q => F(m, q[0], q[1])), c = { x: pts.reduce((a, q) => a + q.x, 0) / 4, y: pts.reduce((a, q) => a + q.y, 0) / 4 };
           const dup = seen.find(o => Math.abs(o.c.x - c.x) < 1.5 && Math.abs(o.c.y - c.y) < 1.5 && o.lines === st.lines);   /* the same stair drawn on both floors' plans */
-          const row = { li: levels.indexOf(L), level: L.n, levelName: L.name, sheet: sh.number, risers: st.risers, treads: st.treads, widthFt: st.widthFt, runFt: st.runFt, treadIn: st.treadIn, pts, c, lines: st.lines, alsoOn: [] };
+          const row = { li: levels.indexOf(L), level: L.n, levelName: L.name, sheet: sh.number, risers: st.risers, treads: st.treads, widthFt: st.widthFt, runFt: st.runFt, treadIn: st.treadIn, pts, c, lines: st.lines, alsoOn: [], inside: (() => { try { if (!L.plan || typeof L.plan.outside !== 'function') return null; if (!L.plan.outside(c.x, c.y)) return true; const B = extentOf(L.plan.walls.filter(w => !w.deleted), -1), inOpen = (L.plan.openAir || []).some(r => r.points && r.points.length > 2 && ptInPoly(c, r.points)); return !!B && inExtent(c, B) && !inOpen; } catch (e) { return null; } })() };   /* an open-to-below stair well reads as outside the walls: inside the walls' extent (and not on a porch / deck) counts as interior */   /* + PBSWEEP round 3: inside the walls = an interior stair */
           if (dup) dup.alsoOn.push(L.n); else { seen.push(row); out.autoSite.stairs.push(row); } }); });
+      /* + PBSWEEP round 3: one stair drawn on two floors' plans with a different number of treads showing (cut by the plan's cut line):
+         boxes that overlap on different floors, the same width → one stair, the fuller drawing kept */
+      { const S = out.autoSite.stairs, box = st => { const xs = st.pts.map(q => q.x), ys = st.pts.map(q => q.y); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+        for (let i = S.length - 1; i >= 0; i--) { const a = S[i], A = box(a); const j = S.findIndex((b, jj) => jj !== i && b.level !== a.level && b.widthFt === a.widthFt && b.risers >= a.risers && (() => { const B = box(b); return A[0] < B[2] && B[0] < A[2] && A[1] < B[3] && B[1] < A[3]; })());
+          if (j >= 0) { S[j].alsoOn.push(a.level); S.splice(i, 1); } } }
       out.casework = live.filter(s => s.casework && s.casework.length).flatMap(s => s.casework);
     } catch (e) { /* nothing more read */ }
     // heights: sections / elevations, then notes; never a silent default
@@ -338,7 +343,9 @@ function openAir(L) {
   const P = L.plan, s = L.sheet, m = s && s.m; if (!P || !m || !P.rooms || !P.rooms.length || typeof P.outside !== 'function') return [];
   const T = (s.texts || []).map(t => ({ u: String(t.text || '').toUpperCase(), p: { x: m[0] * (t.cx ?? t.x) + m[2] * (t.cy ?? t.y) + m[4], y: m[1] * (t.cx ?? t.x) + m[3] * (t.cy ?? t.y) + m[5] } }));
   const OPEN = /\bDECK(ING)?\b|\bPORCH\b|\bPATIO\b|\bBALCONY\b|\bVERANDA|CEDAR\s+POST|\bPOSTS?\b|\bRAILING\b/, ROOMY = /\b(BED|BATH|KITCHEN|LIVING|DINING|GARAGE|OFFICE|CLOSET|LAUNDRY|SHOP|ENTRY|HALL|MECH|GEAR|STOR|ROOM)/;
-  const open = P.rooms.filter(r => r.points && r.points.length >= 3 && (OPEN.test(String(r.name || '').toUpperCase()) || (() => { const ins = T.filter(t => inPoly(t.p, r.points)); return ins.some(t => OPEN.test(t.u)) && !ins.some(t => ROOMY.test(t.u) && !OPEN.test(t.u)); })()));
+  const open = P.rooms.filter(r => r.points && r.points.length >= 3 && (OPEN.test(String(r.name || '').toUpperCase()) || (() => { const ins = T.filter(t => inPoly(t.p, r.points)); return ins.some(t => OPEN.test(t.u)) && !ins.some(t => ROOMY.test(t.u) && !OPEN.test(t.u)) && !ins.some(t => /\bSTAIR|OPEN\s+TO\s+BELOW|\bUP\b|\bDN\b|\bDOWN\b/.test(t.u)); })()));
+  /* a porch / deck reaches the outside: a candidate with outside nowhere along its edge (a stair well with a railing) is not open air */
+  for (let i = open.length - 1; i >= 0; i--) { const pts = open[i].points; let touch = false; for (let j = 0; j < pts.length && !touch; j++) { const a = pts[j], b = pts[(j + 1) % pts.length], c = centroidOf(pts); for (let t = 0.05; t < 1 && !touch; t += 0.1) { const x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t, d = Math.hypot(x - c.x, y - c.y) || 1; if (P.outside(x + (x - c.x) / d * 1.2, y + (y - c.y) / d * 1.2)) touch = true; } } if (!touch) open.splice(i, 1); }
   if (!open.length) return [];
   const inOpen = p => open.some(r => inPoly(p, r.points)), out0 = P.outside, out = [];
   P.outside = (x, y) => out0(x, y) || inOpen({ x, y });
@@ -823,3 +830,7 @@ export function diffSheets(oldS, newS) {
   return { added, removed, changed, same };
 }
 export { scaleLabel, titleCase, matchProduct };
+
+function ptInPoly(p, pts) { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; }
+
+function centroidOf(pts) { return { x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length }; }
