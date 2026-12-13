@@ -58,6 +58,63 @@ t = sub(t, "function draftInvoice(p){\n  var n = nextInvoice(p); if (!n) { toast
 t = sub(t, "W._gcX12 = { health: W._gcJobHealth,",
         "W._gcX12 = { draftInvoice: function(pid, o){ return mkDraftInv(proj(pid), o); } /* patch PMFIELD2 */, health: W._gcJobHealth,", 'x12 export')
 
+# 5. patch ESTIN: the supplier PO draft the server / signed-estimate run makes, also for the phone's 🚚 Order from the estimate
+#    (one queuePo() for the ✅ Approvals card; orderLines / suppliers / phonePO exported — no prices go to the phone or the supplier)
+t = sub(t, """    return Promise.all(list.filter(function(po){ return po.supplierEmail; }).map(function(po){
+      return call(PORTAL_FN, { action: 'approval', op: 'queue', kind: 'supplier_po', projectId: p.id, poId: po.id, to: po.supplierEmail, supplier: po.supplier, priority: 'normal',
+        title: '🚚 Purchase order ' + po.poNo + ' — ' + po.supplier, subject: 'Purchase order ' + po.poNo + ' — GrayCo Construction Services', html: poHtml(po, p) });
+    }));""", """    return Promise.all(list.filter(function(po){ return po.supplierEmail; }).map(function(po){ return queuePo(po, p); }));   /* patch PMFIELD2: one queuePo() */""", 'estin queue')
+t = sub(t, "function makePOs(e, opts){\n", r"""/* patch PMFIELD2: the ✅ Approvals card for a supplier PO (its e-mail: items, quantities, units — never a price) */
+function queuePo(po, p){
+  return call(PORTAL_FN, { action: 'approval', op: 'queue', kind: 'supplier_po', projectId: p.id, poId: po.id, to: po.supplierEmail, supplier: po.supplier, priority: 'normal',
+    title: '🚚 Purchase order ' + po.poNo + ' — ' + po.supplier, subject: 'Purchase order ' + po.poNo + ' — GrayCo Construction Services', html: poHtml(po, p) });
+}
+/* patch PMFIELD2: the phone's 🚚 Order from the estimate — the sold estimate's material lines (a blank quantity stays blank) */
+function soldFor(pid){
+  var p = proj(pid); if (!p) return { p: null, est: null, signed: false };
+  var L = estList().filter(function(e){ if (!e || e.deleted || e.archived) return false; var j = s(e.pid || e.projectId) === s(pid) ? p : jobOf(e); return j && s(j.id) === s(pid); });
+  var st = function(e){ return s(e.updatedAt || e.savedAt || e.date || e.createdAt); };
+  L.sort(function(a, b){ return st(b) < st(a) ? -1 : 1; });
+  var e = L.filter(signedEstimate)[0] || (jobSigned(p) ? L[0] : null) || null;
+  return { p: p, est: e, signed: !!(e && (signedEstimate(e) || jobSigned(p))) };
+}
+function rawMatLines(e){
+  var l = arr(e && e.lines);
+  if (l.length) { var hasMats = arr(e.mats).length; return l.map(function(x, i){ return { i: i, x: x }; }).filter(function(o){ return /material/i.test(s(o.x.type)) || (!s(o.x.type) && hasMats); })
+    .map(function(o){ return { i: o.i, desc: s(o.x.desc || o.x.name), qty: o.x.qty == null || s(o.x.qty) === '' ? '' : s(o.x.qty), unit: s(o.x.unit), cat: s(o.x.cat), sup: s(o.x.supplier || o.x.vendor), cost: num(o.x.cost), src: o.x }; }); }
+  return arr(e && e.mats).map(function(m, i){ return { i: 1000 + i, desc: s(m.name || m.desc), qty: m.qty == null || s(m.qty) === '' ? '' : s(m.qty), unit: s(m.unit), cat: s(m.cat), sup: s(m.supplier || m.vendor), cost: num(m.uc != null ? m.uc : m.cost), src: Object.assign({}, m, { desc: s(m.name || m.desc) }) }; });
+}
+function orderLines(pid){
+  var r = soldFor(pid); if (!r.p) return null;
+  var lines = r.est ? rawMatLines(r.est) : [], cnt = {};
+  lines.forEach(function(l){ var v = vendorFor(l.src); if (v && v.id) cnt[v.name] = (cnt[v.name] || 0) + 1; });
+  var top = Object.keys(cnt).sort(function(a, b){ return cnt[b] - cnt[a]; })[0] || '';
+  return { est: r.est ? { id: s(r.est.id), name: s(r.est.name || r.est.title) || 'Estimate' } : null, signed: r.signed, supplier: top,
+    lines: lines.map(function(l){ return { i: l.i, desc: l.desc, qty: l.qty, unit: l.unit, cat: l.cat, sup: l.sup }; }) };   /* no cost to the phone */
+}
+function suppliers(){ var seen = {}, out = []; vendors().forEach(function(v){ var n = s(v && (v.name || v.company)); if (!n || v.deleted || v.archived || /inactive/i.test(s(v.status)) || seen[low(n)]) return; seen[low(n)] = 1; out.push({ id: s(v.id) || n, name: n, email: !!low(v.orderEmail || v.email || v.contactEmail) }); }); return out.sort(function(a, b){ return a.name < b.name ? -1 : 1; }); }
+function phonePO(pid, o){
+  o = o || {}; var r = soldFor(pid), p = r.p;
+  if (!p) return Promise.resolve({ ok: false, error: 'No job.' });
+  if (!r.signed || !r.est || s(r.est.id) !== s(o.estimateId)) return Promise.resolve({ ok: false, refused: true, error: 'Nothing is ordered before the contract is signed.' });
+  var by = {}; rawMatLines(r.est).forEach(function(l){ by[l.i] = l; });
+  var items = arr(o.picks).map(function(k){ var l = by[k && k.i]; var q = num(k && k.qty); return l && q > 0 ? { desc: l.desc, qty: q, unit: l.unit, cat: l.cat, cost: l.cost } : null; }).filter(Boolean);
+  if (!items.length) return Promise.resolve({ ok: false, error: 'Tick at least one item and type how many.' });
+  var vs = vendors(), sv = s(o.supplier), v = vs.filter(function(x){ return s(x.id) && s(x.id) === sv; })[0] || vs.filter(function(x){ return low(x.name || x.company) === low(sv); })[0];
+  if (!v) return Promise.resolve({ ok: false, error: 'Pick the supplier.' });
+  var email = low(v.orderEmail || v.email || v.contactEmail), n = S.pos.filter(function(x){ return x && s(x.pid) === s(p.id); }).length + 1;
+  var po = { id: 'PO_PH_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pid: p.id, estimateId: s(r.est.id), poNo: s(p.autoPO || 'PO') + '-' + n, supplier: s(v.name || v.company), supplierEmail: email, vendorId: s(v.id), items: items,
+    cost: r2(items.reduce(function(a, i){ return a + i.qty * i.cost; }, 0)), status: email ? 'waiting' : 'needs-supplier', createdAt: nowIso(), updatedAt: nowIso(), by: (s(o.by) || 'PM') + ' (phone order)', source: 'phone' };
+  return savePos([po]).then(function(){ return email ? queuePo(po, p) : null; }).then(function(){
+    if (!email) officeTodo('estin_po_' + po.id, '🚚 Pick the supplier e-mail for PO ' + po.poNo + ' — ' + s(p.name), 'A phone order for ' + po.supplier + ' has no order e-mail (Vendors). Open 📨 Proposals → POs.', p.id);
+    note('phone PO ' + po.poNo + ' for ' + po.supplier);
+    return { ok: true, po: { id: po.id, poNo: po.poNo, supplier: po.supplier, status: po.status, pid: po.pid, items: items.map(function(i){ return { desc: i.desc, qty: i.qty, unit: i.unit }; }) } };
+  });
+}
+function makePOs(e, opts){
+""", 'estin phone po')
+t = sub(t, "W._gcEstin = { measure: measureFor,", "W._gcEstin = { orderLines: orderLines, suppliers: suppliers, phonePO: phonePO /* patch PMFIELD2 */, measure: measureFor,", 'estin export')
+
 t = t.rstrip('\n') + '\n<script id="gc-patch-pmfield2">\n' + TAIL + '</script>\n'
 wr(IDX, t)
 print('patched')

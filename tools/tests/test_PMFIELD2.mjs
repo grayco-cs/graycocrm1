@@ -18,7 +18,8 @@ if (SHOTS) try { fs.mkdirSync(SHOTS, { recursive: true }); } catch (e) {}
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 900) : '')); } };
 const H = await import(pathToFileURL(HARNESS).href);
 const sleep = H.sleep;
-const PM = 'pm-z@example.test', APM = 'apm-z@example.test';
+const PM = 'pm-z@example.test', APM = 'apm-z@example.test', OW = 'owner-z@example.test';
+H.ACCOUNTS[OW] = { id: 'u-owz', name: 'Owner Zed', role: 'admin' };
 H.ACCOUNTS[PM] = { id: 'u-pmz', name: 'Demo PM', role: 'staff' };
 H.ACCOUNTS[APM] = { id: 'u-apmz', name: 'Demo APM', role: 'staff' };
 const ymd = d => new Date(Date.now() + d * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
@@ -27,7 +28,9 @@ function world(){
   H.resetCloud();
   H.cset('users', [
     { id: 'u1', name: 'Demo PM', email: PM, role: 'Project Manager', payType: 'commission', active: true },
-    { id: 'u2', name: 'Demo APM', email: APM, role: 'Assistant Project Manager', payType: 'hourly', active: true }]);
+    { id: 'u2', name: 'Demo APM', email: APM, role: 'Assistant Project Manager', payType: 'hourly', active: true },
+    { id: 'u3', name: 'Owner Zed', email: OW, role: 'Admin', payType: 'owner', active: true }]);
+  H.cset('vendors', [{ id: 'V1', name: 'Sample Lumber Supply', email: 'orders@example.test', category: 'Drywall' }, { id: 'V2', name: 'Sample Tile Co', category: 'Tile' }]);
   H.cset('projects', [
     { id: 'P1', name: 'Demo Kitchen Job', client: 'Sample Homeowner A', clientPhone: '555-0100', address: '101 Demo St', pm: 'Demo PM', apm: 'Demo APM', status: 'Active', contractSigned: true, contract: 30000, pct: 60, updatedAt: ago,
       payPlan: [{ label: 'Deposit', at: 30 }, { label: 'Rough-in', at: 60 }, { label: 'Final', at: 100 }],
@@ -47,7 +50,11 @@ function world(){
   H.cset('punch', [
     { id: 'PU1', pid: 'P1', item: 'Touch up paint by back door', status: 'open', assignee: 'Demo PM', date: T },
     { id: 'PU2', pid: 'P1', item: 'Caulk the backsplash', status: 'done', assignee: 'Demo PM', date: ymd(-2) }]);
-  ['leads', 'invoices', 'projectDocs', 'timesheets', 'customers', 'estimates', 'expenses', 'changeOrders'].forEach(k => H.cset(k, []));
+  H.cset('estimates', [{ id: 'E1', pid: 'P1', name: 'Kitchen estimate', status: 'Signed', signedAt: ago, updatedAt: ago, lines: [
+    { desc: 'Drywall 1/2"', qty: 42, unit: 'sheet', cost: 12.5, type: 'material', cat: 'Drywall', supplier: 'Sample Lumber Supply' },
+    { desc: 'Joint compound', qty: '', unit: 'bucket', cost: 18.75, type: 'material', cat: 'Drywall' },
+    { desc: 'Hang labor', qty: 20, unit: 'hr', cost: 45, type: 'labor', cat: 'Labor' }] }]);
+  ['leads', 'invoices', 'projectDocs', 'timesheets', 'customers', 'expenses', 'changeOrders'].forEach(k => H.cset(k, []));
 }
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1';
 const OPEN = [];
@@ -96,7 +103,7 @@ try {
   const FN0 = a.fn.length;
   await row(a, 'cc');
   const nativeCC = await a.ev(() => !!window._gcCostCodes), cc0 = await txt(a, '#gc-pj-sh');
-  ok(nativeCC ? /No budget for this job yet/i.test(cc0) && !/\$/.test(cc0) : /not turned on yet/i.test(cc0), nativeCC ? 'cost codes on this build, no sold estimate: "No budget for this job yet" (not a false "On budget")' : 'no cost codes on this build: "Cost codes are not turned on yet"', cc0.slice(0, 200));
+  ok(nativeCC ? (/No budget for this job yet/i.test(cc0) || /% of the budget used/.test(cc0)) && !/\$|On budget/.test(cc0) : /not turned on yet/i.test(cc0), nativeCC ? 'cost codes on this build: % of the sold budget only, no dollars (never a false "On budget")' : 'no cost codes on this build: "Cost codes are not turned on yet"', cc0.slice(0, 200));
   await back(a);
   await a.ev(() => { window.__ccOrig = window._gcCostCodes; window._gcCostCodes = { canJob: () => true, open: () => {}, report: pid => pid !== 'P1' ? null : ({ flag: 'red', reds: 1, ambers: 1, pct: 60, notes: [],
     total: { budget: 20000, exposure: 15500, remaining: 4500, pctUsed: 77.5 },
@@ -132,6 +139,32 @@ try {
   ok(await a.ev(() => /Approve order/.test(document.body.innerText) && !document.getElementById('gc-pj-sh')), 'Approve → patch FIELD\'s own "Approve order" screen');
   await a.ev(() => document.querySelectorAll('.gc-fh-sheet,.gc-fh-ov,[class*="fh-sheet"]').forEach(e => e.remove()));
   await a.ev(() => { const x = [...document.querySelectorAll('button')].find(b => /^Cancel$|Don.t approve/.test(b.textContent) && b.offsetParent); });
+
+  console.log('5b. 🚚 Order from the estimate');
+  await back(a); await row(a, 'subs');
+  await a.page().click('#gc-pj-sh .ft [data-pj="sheet:order"]'); await H.waitFor(a, () => !!document.querySelector('#gc-pj-sh [data-pj-po]'), null, 5000);
+  const ord = await a.ev(() => { const o = document.getElementById('gc-pj-sh'); return { rows: [...o.querySelectorAll('[data-ol]')].map(r => ({ i: r.getAttribute('data-ol'), d: r.querySelector('b').textContent, q: r.querySelector('[data-ol-q]').value, ph: r.querySelector('[data-ol-q]').placeholder })), sup: o.querySelector('[data-ol-sup]').selectedOptions[0].textContent, txt: o.innerText }; });
+  ok(ord.rows.length === 2 && !ord.rows.some(r => /labor/i.test(r.d)), 'the sold estimate\'s 2 material lines (no labor line)', ord.rows);
+  ok(ord.rows[0].q === '42' && ord.rows[1].q === '' && ord.rows[1].ph === 'enter qty', 'quantities: 42 from the estimate; the blank one stays blank ("enter qty")', ord.rows);
+  ok(!/\$|12\.5|18\.75/.test(ord.txt), 'no prices on the phone', ord.txt.match(/\$[\d.,]+|12\.5|18\.75/g));
+  ok(/Sample Lumber Supply/.test(ord.sup), 'the supplier from the estimate is picked for you (you can change it)', ord.sup);
+  await a.page().check('#gc-pj-sh [data-ol="0"] [data-ol-on]'); await a.page().check('#gc-pj-sh [data-ol="1"] [data-ol-on]');
+  await SHOT(a, '5b_order_from_estimate.png');
+  await a.page().click('#gc-pj-sh [data-pj-po]'); await sleep(300);
+  ok(/Enter the quantity for 1 ticked item/.test(await txt(a, '#gc-pj-sh .gc-pj-st')), 'a ticked item with no quantity: "Enter the quantity" (never guessed)');
+  await a.page().fill('#gc-pj-sh [data-ol="1"] [data-ol-q]', '3');
+  const fnB = a.fn.length;
+  await a.page().click('#gc-pj-sh [data-pj-po]');
+  const po = await H.waitFor(a, () => (window._gcEstin.pos('P1') || []).find(x => x.source === 'phone'), null, 8000);
+  ok(po && po.status === 'waiting' && po.supplier === 'Sample Lumber Supply' && po.items.length === 2 && po.items[0].qty === 42 && po.items[1].qty === 3 && po.estimateId === 'E1', 'one supplier PO DRAFT (patch ESTIN\'s own shape, in gc_supplier_pos), waiting', po);
+  await sleep(800);
+  const q = a.fn.slice(fnB).find(f => f.name === 'portal' && f.body && f.body.kind === 'supplier_po');
+  ok(q && q.body.op === 'queue' && q.body.poId === (po || {}).id, '…and its card queued in ✅ Approvals (nothing sent to the supplier yet)', q && { op: q.body.op, kind: q.body.kind });
+  ok(q && !/\$|12\.5|18\.75/.test(q.body.html || '') && /42/.test(q.body.html || ''), 'the supplier\'s e-mail: items + quantities, no prices', q && (q.body.html || '').slice(0, 300));
+  await H.waitFor(a, () => /Supplier orders/i.test((document.getElementById('gc-pj-sh') || {}).innerText || ''), null, 4000);
+  ok(/Waiting in Approvals/.test(await txt(a, '#gc-pj-sh')) && !/\$/.test(await txt(a, '#gc-pj-sh')), 'back on Subs & materials: the PO, waiting in Approvals, no prices');
+  await SHOT(a, '5c_po_waiting.png');
+  await back(a);
 
   console.log('6. 💵 Invoices & draws');
   await row(a, 'inv');
@@ -199,6 +232,11 @@ try {
   await a.ev(() => { const b = document.createElement('button'); b.setAttribute('data-pj', 'appr'); b.setAttribute('data-pid', 'P1'); b.id = 'pj-t-appr'; document.querySelector('#gc-pj-sh .bd').appendChild(b); });
   await a.page().click('#pj-t-appr');
   ok(await a.ev(() => window.__inb === 'P1'), 'a plugged-in inbox (window._gcPmJob.inbox) gets the tap, with the job');
+  await a.ev(() => { window._gcPmJob.inbox = null; window.__ib = 0; window.__ibOrig = window._gcInbox; window._gcInbox = { open: () => { window.__ib++; } }; window._gcPmJob.open('subs', 'P1'); }); await sleep(300);
+  await a.ev(() => { const b = document.createElement('button'); b.setAttribute('data-pj', 'appr'); b.setAttribute('data-pid', 'P1'); b.id = 'pj-t-appr3'; document.querySelector('#gc-pj-sh .bd').appendChild(b); });
+  await a.page().click('#pj-t-appr3');
+  ok(await a.ev(() => window.__ib === 1), 'patch APPRINBOX\'s inbox (window._gcInbox.open) when it is on the build');
+  await a.ev(() => { if (window.__ibOrig) window._gcInbox = window.__ibOrig; else delete window._gcInbox; });
   await a.ev(() => { window._gcPmJob.inbox = null; window.__tab = 0; const t = document.querySelector('#gc-fh-tabs [data-t="appr"]'); if (t) t.addEventListener('click', () => { window.__tab++; }, true); window._gcPmJob.open('subs', 'P1'); });
   await sleep(300);
   await a.ev(() => { const b = document.createElement('button'); b.setAttribute('data-pj', 'appr'); b.setAttribute('data-pid', 'P1'); b.id = 'pj-t-appr2'; document.querySelector('#gc-pj-sh .bd').appendChild(b); });
@@ -223,6 +261,27 @@ try {
   ok(await b.ev(() => document.querySelectorAll('.gc-pj-this .gc-pj-r').length === 7), 'the APM: the same job page rows');
   await SHOT(b, '9_apm_job.png');
   ok(b.errs.length === 0 && b.dialogs.length === 0, 'APM phone: no page errors, no dialogs', { e: b.errs, d: b.dialogs });
+
+  console.log('10. the desk: the job\'s RFIs + moving old hub RFIs (one tap)');
+  const LEG = JSON.stringify([{ id: 'HBOLD1', subject: 'Window header detail', desc: 'Need the header spec', from: 'Old Super', date: '2026-11-02', status: 'open', response: '' }, { id: 'HBOLD2', subject: 'Tile layout', desc: 'Start point?', from: 'Old Super', date: '2026-11-03', status: 'closed', response: 'Center of the room' }]);
+  const d = await H.computer('owner-desk', { build, viewport: { width: 1440, height: 900 }, init: `try{ if(!localStorage.getItem('gc_hub_P1_rfis')) localStorage.setItem('gc_hub_P1_rfis', ${JSON.stringify(LEG)}); }catch(e){}` }); OPEN.push(d);
+  try { const cdp = await d.page().context().newCDPSession(d.page()); await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false }); } catch (e) {}
+  await H.signIn(d, OW, 9000);
+  await H.waitFor(d, () => !!document.getElementById('gc-pj-mv'), null, 60000);
+  const mv = await d.ev(() => (document.getElementById('gc-pj-mv') || {}).innerText || '');
+  ok(/2 old RFIs/.test(mv) && /Move 2 old RFIs to the job/.test(mv), 'a browser with old hub RFIs: one offer — "Move 2 old RFIs to the job" (nothing moved by itself)', mv);
+  ok(await d.ev(() => !((window._crm.projects || []).find(x => x.id === 'P1').rfis || []).some(r => r.legacyId)), '…nothing moved before the tap');
+  await SHOT(d, '10_desk_move_offer.png');
+  await d.page().click('#gc-pj-mv [data-mv-go]');
+  const moved = await H.waitFor(d, () => { const r = ((window._crm.projects || []).find(x => x.id === 'P1') || {}).rfis || []; return r.filter(x => x.legacyId).length === 2 ? r : null; }, null, 10000);
+  ok(moved && moved.find(r => r.legacyId === 'HBOLD2').status === 'closed' && /Center/.test(moved.find(r => r.legacyId === 'HBOLD2').answer) && moved.filter(r => !r.legacyId).length >= 2, 'moved onto the job (status / answer kept; the phone\'s RFIs kept)', moved && moved.map(r => [r.n, r.subject, r.status]));
+  ok(await d.ev(() => !!localStorage.getItem('gc_hub_P1_rfis') && !!localStorage.getItem('gc_hub_P1_rfis_moved') && window._gcPmJob.legacy('P1') === 0), 'the old copy is kept (marked moved), no second offer');
+  await d.ev(() => window._gcJobDashboard('P1'));
+  await H.waitFor(d, () => !!document.querySelector('#_gcJobDash .gc-pj-desk'), null, 10000); await sleep(800);
+  const dk = await d.ev(() => { const b = document.querySelector('#_gcJobDash .gc-pj-desk'); if (!b) return null; b.scrollIntoView({ block: 'center' }); return b.innerText.replace(/\s+/g, ' '); });
+  ok(dk && /RFIs \(4\)/i.test(dk) && /Header size over the opening/.test(dk) && /Window header detail/.test(dk), 'the desktop job screen: the same RFI list (phone + moved ones)', dk && dk.slice(0, 300));
+  await sleep(300); await SHOT(d, '10b_desk_job_rfis.png');
+  ok(d.errs.length === 0 && d.dialogs.length === 0, 'desk: no page errors, no dialogs', { e: d.errs, d: d.dialogs });
 } catch (e) { fail++; console.log('  ✗ FAIL threw: ' + (e && e.stack || e)); }
 for (const c of OPEN) try { await c.close(); } catch (e) {}
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

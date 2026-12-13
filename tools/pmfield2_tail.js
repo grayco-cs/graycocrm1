@@ -172,6 +172,9 @@ function css(){
     '.gc-pj-sm.pri{background:#2563eb;color:#fff;border-color:#2563eb}',
     '.gc-pj-f label{display:block;font:700 13px Inter,sans-serif;margin:12px 2px 5px;color:#374151}.gc-pj-f input,.gc-pj-f textarea,.gc-pj-f select{width:100%;box-sizing:border-box;font:16px Inter,sans-serif;padding:11px 12px;border:1px solid #d1d5db;border-radius:12px;background:#fff;color:#111827}',
     '.gc-pj-f .note{color:#6b7280;font-size:12.5px;margin:8px 2px;line-height:1.4}.gc-pj-st{display:none;margin:10px 2px;font:600 13.5px Inter,sans-serif;color:#166534}.gc-pj-st.on{display:block}.gc-pj-st.warn{color:#b45309}',
+    '@media (min-width:700px){.gc-pj-sh{left:auto;width:480px;box-shadow:-8px 0 30px rgba(15,23,42,.18)}}',
+    '.gc-pj-desk{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:12px 14px;margin:12px 0}.gc-pj-desk .gc-pj-h{margin:0 0 8px}',
+    '.gc-pj-mv{position:fixed;left:16px;bottom:calc(var(--gc-pu-tabs,0px) + 16px);z-index:100080;background:#fff;color:#111827;border:1px solid #e5e7eb;border-left:4px solid #2563eb;box-shadow:0 6px 18px rgba(15,23,42,.15);border-radius:12px;padding:10px 12px;font:13.5px Inter,sans-serif;max-width:min(420px,calc(100% - 32px));display:flex;gap:8px;align-items:center;flex-wrap:wrap}',
     '.gc-pj-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--gc-pu-tabs,0px) + 16px);z-index:100099;background:#fff;color:#111827;border:1px solid #e5e7eb;box-shadow:0 6px 20px rgba(15,23,42,.18);padding:10px 14px;border-radius:12px;font:600 13.5px Inter,sans-serif;max-width:calc(100% - 32px)}'
   ].join('\n');
   (D.head || D.documentElement).appendChild(st);
@@ -240,6 +243,12 @@ function statTone(st){ st = low(st); return /paid|approv|signed|accept|answered|
 function dt(v){ var d = ymd(v); if (!d) return ''; try { return new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); } catch (e) { return d; } }
 function digits(v){ return s(v).replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''); }
 
+function posOf(pid, extra){ var L = []; try { L = arr(W._gcEstin && W._gcEstin.pos ? W._gcEstin.pos(pid) : []); } catch (e) {} arr(extra).forEach(function(x){ if (!L.some(function(y){ return s(y.id) === s(x.id); })) L.push(x); }); return L.filter(live); }
+function posHtml(pid, extra){
+  var L = posOf(pid, extra); if (!L.length) return '';
+  return '<div class="gc-pj-sec">Supplier orders (' + L.length + ')</div>' + L.map(function(po){ var st = s(po.status) === 'waiting' ? 'Waiting in Approvals' : s(po.status) === 'needs-supplier' ? 'Needs a supplier e-mail' : s(po.status) || 'draft';
+    return '<div class="gc-pj-card"><div class="top"><div class="t"><b>' + esc(po.poNo) + ' · ' + esc(po.supplier) + '</b><div class="m">' + arr(po.items).slice(0, 4).map(function(i){ return esc(i.desc) + ' — ' + esc(i.qty) + ' ' + esc(i.unit); }).join('<br>') + (arr(po.items).length > 4 ? '<br>+ ' + (arr(po.items).length - 4) + ' more' : '') + '</div></div>' + chip(st, /approv|sent/i.test(st) ? 'g' : 'o') + '</div></div>'; }).join('');
+}
 var SHEETS = {
   /* 💲 Budget (patch COSTCODES' report when it is on this build) */
   cc: function(p){
@@ -273,7 +282,7 @@ var SHEETS = {
     return frame('🔁 Change orders', p.name, h, btn('co', '＋ New change order', pid, 'pri full'));
   },
   /* 🔨 Subs & materials */
-  subs: function(p){
+  subs: function(p, extraPo){
     var pid = s(p.id), S0 = subsOf(p), M = matsOf(p).sort(function(a, b){ return s(b.at) < s(a.at) ? -1 : 1; }), dir = arr(C().subs);
     var phoneOf = function(r){ var d = dir.filter(function(x){ return (s(r.subId) && s(x.id) === s(r.subId)) || (s(r.name) && low(x.name || x.company) === low(r.name)); })[0]; return digits(s(r.phone) || s(d && (d.phone || d.cell || d.mobile))); };
     var h = '<div class="gc-pj-sec">Subs on this job (' + S0.length + ')</div>' + (S0.length ? S0.map(function(r){ var ph = phoneOf(r);
@@ -283,8 +292,9 @@ var SHEETS = {
       '<div class="gc-pj-sec">Materials (' + M.length + ')</div>' + (M.length ? M.map(function(m){ var st = /pending_pm/.test(s(m.status)) ? 'Waiting for you' : s(m.status).replace(/_/g, ' ') || 'asked';
         return '<div class="gc-pj-card"><div class="top"><div class="t"><b>' + esc(m.item) + (m.qty ? ' × ' + esc(m.qty) : '') + '</b><div class="m">' + esc([m.neededBy ? 'needed by ' + dt(m.neededBy) : '', s(m.by)].filter(Boolean).join(' · ')) + (m.note ? '<br>' + esc(m.note) : '') + '</div></div>' + chip(st, /pending_pm/.test(s(m.status)) ? 'r' : statTone(m.status)) + '</div>' +
           (/pending_pm/.test(s(m.status)) ? '<button type="button" class="gc-pj-sm pri" data-pj="mat:' + esc(m.id) + '" data-pid="' + esc(pid) + '">Approve / don\'t approve</button>' : '') + '</div>'; }).join('') : '<div class="gc-pj-empty">No material requests yet.</div>') +
+      posHtml(pid, extraPo) +
       '<div class="gc-pj-empty">Prices and sub contract amounts stay on the office computer.</div>';
-    return frame('🔨 Subs & materials', p.name, h, btn('work', '🛠 Schedule a sub / crew', pid) + btn('matadd', '📦 Ask for materials', pid));
+    return frame('🔨 Subs & materials', p.name, h, btn('sheet:order', '🚚 Order from the estimate', pid, 'pri full') + btn('work', '🛠 Schedule a sub / crew', pid) + btn('matadd', '📦 Ask for materials', pid));
   },
   /* 💵 Invoices & draws */
   inv: function(p, extra){
@@ -331,6 +341,36 @@ var SHEETS = {
     plansInto(o, pid);
     return o;
   }
+};
+/* 🚚 Order from the estimate — the sold estimate's material lines → one supplier PO DRAFT (patch ESTIN's own PO: gc_supplier_pos + the
+   supplier_po card in ✅ Approvals). No prices on the phone, none in the supplier's e-mail; a blank quantity stays blank until typed. */
+SHEETS.order = function(p){
+  var pid = s(p.id), E = W._gcEstin, ol = null;
+  try { ol = E && E.orderLines ? E.orderLines(pid) : null; } catch (e) { warn(e); }
+  if (!ol) return frame('🚚 Order materials', p.name, '<div class="gc-pj-empty">Ordering is still loading — try again in a moment.</div>', btn('sheet:subs', '‹ Back', pid, 'full'));
+  if (!ol.signed) return frame('🚚 Order materials', p.name, '<div class="gc-pj-card"><b>Nothing is ordered before the contract is signed</b><div class="m">Once the estimate or the job\'s contract is signed, its materials can be ordered here.</div></div>', btn('sheet:subs', '‹ Back', pid, 'full'));
+  if (!ol.lines.length) return frame('🚚 Order materials', p.name, '<div class="gc-pj-card"><b>No material lines on the sold estimate</b><div class="m">' + esc(ol.est ? ol.est.name : '') + '</div></div>', btn('sheet:subs', '‹ Back', pid, 'full'));
+  var SUP = []; try { SUP = arr(E.suppliers()); } catch (e) {}
+  var pre = ol.supplier || '';
+  var h = '<div class="gc-pj-card"><div class="m">From <b>' + esc(ol.est.name) + '</b>. Tick what to order and type how many. Prices stay in the office.</div></div><div class="gc-pj-f">' +
+    ol.lines.map(function(l){ return '<div class="gc-pj-card" data-ol="' + l.i + '" style="display:flex;align-items:center;gap:10px"><input type="checkbox" data-ol-on aria-label="Order ' + esc(l.desc) + '" style="width:26px;height:26px;flex:none;-webkit-appearance:checkbox;appearance:auto;accent-color:#2563eb;padding:0;margin:0"><div style="flex:1;min-width:0"><b>' + esc(l.desc) + '</b><div class="m">' + esc([l.cat, l.sup].filter(Boolean).join(' · ')) + '</div></div>' +
+      '<input data-ol-q inputmode="decimal" placeholder="enter qty" oninput="var c=this.parentNode.querySelector(\'[data-ol-on]\');if(c&&this.value.trim())c.checked=true" value="' + esc(l.qty) + '" style="width:92px;flex:none"><span class="m" style="width:36px;flex:none">' + esc(l.unit) + '</span></div>'; }).join('') +
+    '<label for="gc-pj-sup">Supplier</label><select id="gc-pj-sup" data-ol-sup><option value="">— pick the supplier —</option>' + SUP.map(function(v){ return '<option value="' + esc(v.id || v.name) + '"' + (low(v.name) === low(pre) ? ' selected' : '') + '>' + esc(v.name) + (v.email ? '' : ' (no order e-mail yet)') + '</option>'; }).join('') + '</select>' +
+    '<div class="note">This makes a PO DRAFT. It waits in ✅ Approvals — nothing goes to the supplier until it is approved, and the supplier sees items and quantities only.</div><div class="gc-pj-st" role="status"></div></div>';
+  var o = frame('🚚 Order materials', p.name, h, btn('sheet:subs', '‹ Back', pid) + '<button type="button" class="gc-pj-b pri" data-pj-po>🚚 Make the PO draft</button>');
+  o.querySelector('[data-pj-po]').addEventListener('click', function(){
+    var picks = [], noQty = 0;
+    Array.prototype.forEach.call(o.querySelectorAll('[data-ol]'), function(r){ if (!r.querySelector('[data-ol-on]').checked) return; var q = s(r.querySelector('[data-ol-q]').value); if (!(num(q) > 0)) { noQty++; return; } picks.push({ i: +r.getAttribute('data-ol'), qty: num(q) }); });
+    if (noQty) { stat(o, 'Enter the quantity for ' + noQty + ' ticked item' + (noQty === 1 ? '' : 's') + '.', true); return; }
+    if (!picks.length) { stat(o, 'Tick at least one item.', true); return; }
+    var sv = s(o.querySelector('[data-ol-sup]').value); if (!sv) { stat(o, 'Pick the supplier.', true); return; }
+    var b = this; b.disabled = true; b.textContent = 'Saving…';
+    Promise.resolve(E.phonePO(pid, { estimateId: ol.est.id, picks: picks, supplier: sv, by: myName() })).then(function(r){
+      if (!r || !r.ok) { b.disabled = false; b.textContent = '🚚 Make the PO draft'; stat(o, (r && r.error) || 'Not saved — try again.', true); return; }
+      ST.saves.push('po'); toast('🚚 PO ' + r.po.poNo + ' draft made — it waits in ✅ Approvals.'); SHEETS.subs(proj(pid) || p, [r.po]); repaintSoon();
+    }, function(e){ warn(e); b.disabled = false; b.textContent = '🚚 Make the PO draft'; stat(o, 'Not saved — try again.', true); });
+  });
+  return o;
 };
 /* PlanBuilder's plans for the job — names, rooms, quantities (no costs on the phone) */
 function plansInto(o, pid){
@@ -410,13 +450,14 @@ function drawSheet(p){
 /* ═════ taps ═════ */
 function approvals(pid){
   try { if (typeof API.inbox === 'function') { API.inbox(pid); return; } } catch (e) { warn(e); }   /* a unified inbox can plug in here */
+  try { if (W._gcInbox && typeof W._gcInbox.open === 'function') { W._gcInbox.open(); return; } } catch (e) { warn(e); }   /* patch APPRINBOX's one inbox (#inbox) when it is on this build */
   var t = D.querySelector('#gc-fh-tabs [data-t="appr"]'); if (t) { t.click(); return; }
   try { if (typeof W._gcOpenPmApprovals === 'function') { W._gcOpenPmApprovals(); return; } if (typeof W._gcOpenApprovals === 'function') { W._gcOpenApprovals(); return; } } catch (e) { warn(e); }
   toast('✅ Approvals is not on this phone yet.');
 }
 function tool(id, pid){ try { if (TL() && TL().run(id, pid)) return true; } catch (e) { warn(e); } toast('That is not on this phone yet.'); return false; }
 var repT = 0;
-function repaintSoon(){ if (repT) return; repT = setTimeout(function(){ repT = 0; try { paintJob(true); paintHome(true); } catch (e) { warn(e); } }, 400); }
+function repaintSoon(){ if (repT) return; repT = setTimeout(function(){ repT = 0; try { paintJob(true); paintHome(true); } catch (e) { warn(e); } try { deskPaint(); } catch (e) { warn(e); } }, 400); }
 function run(go, pid, el){
   var p = proj(pid); ST.acts.push(go);
   if (go === 'more') { OPEN_ALL[pid] = !OPEN_ALL[pid]; paintJob(true); return; }
@@ -426,6 +467,7 @@ function run(go, pid, el){
   if (k === 'rfinew') return rfiNew(p);
   if (k === 'rfiview') return rfiView(p, arg);
   if (k === 'draw') return drawSheet(p);
+  if (k === 'rfimove') { if (el) { el.disabled = true; el.textContent = 'Moving…'; } moveLegacy(pid).then(function(n){ toast(n ? '❓ ' + n + ' old RFI' + (n === 1 ? '' : 's') + ' moved to the job.' : 'Nothing to move.'); var mv = D.getElementById('gc-pj-mv'); if (mv) mv.remove(); repaintSoon(); }, function(e){ warn(e); toast('Not moved — try again.'); }); return; }
   if (k === 'pdone') { var ok = false; try { ok = W._gcPunch2.done(arg, el && el.getAttribute('data-on') === '1'); } catch (e) { warn(e); } toast(ok ? (el && el.getAttribute('data-on') === '1' ? '✓ Marked done.' : '↺ Reopened.') : 'Not saved — try again.'); SHEETS.punch(p); repaintSoon(); return; }
   /* the rest open another screen of the CRM: this one closes first */
   closeSheet();
@@ -459,8 +501,68 @@ D.addEventListener('keydown', function(e){ if (e.key === 'Escape' && D.getElemen
 /* a bottom-bar tab goes where it says: this screen closes */
 D.addEventListener('click', function(e){ try { if (e.target && e.target.closest && e.target.closest('#gc-fh-tabs [data-t]')) closeSheet(); } catch (x) {} }, true);
 
+/* ═════ the desk: the job's RFIs on the job screen (the same list as the phone) ═════ */
+function deskPid(){ var ov = D.getElementById('_gcJobDash'); if (!ov) return ''; return s(ov.getAttribute('data-gcfp') || (W._gcCurrentJob && W._gcCurrentJob.id)); }
+function deskHtml(p){
+  var pid = s(p.id), L = rfisOf(p), t = today(), mv = legacyFor(pid);
+  return '<div class="gc-pj-box gc-pj-desk" data-pj-desk="' + esc(pid) + '"><div class="gc-pj-h">❓ RFIs (' + L.length + ')<button type="button" class="x" data-pj="rfinew" data-pid="' + esc(pid) + '">＋ New RFI</button></div>' +
+    (L.length ? L.slice().sort(function(a, b){ return (rfiOpen(a) ? 0 : 1) - (rfiOpen(b) ? 0 : 1); }).slice(0, 8).map(function(r){ var late = rfiOpen(r) && ymd(r.due) && ymd(r.due) < t;
+      return '<button type="button" class="gc-pj-r" data-pj="rfiview:' + esc(r.id) + '" data-pid="' + esc(pid) + '" style="min-height:44px;padding:8px 4px"><span class="t"><b style="font-size:14px">' + (s(r.n) ? esc(r.n) + ' · ' : '') + esc(r.subject) + '</b><small>' + esc([r.to ? 'to ' + s(r.to) : '', r.due ? 'answer by ' + dt(r.due) : ''].filter(Boolean).join(' · ')) + '</small></span>' + chip(rfiOpen(r) ? (late ? 'Late' : 'Open') : 'Answered', late ? 'r' : rfiOpen(r) ? 'o' : 'g') + '</button>'; }).join('') + (L.length > 8 ? '<button type="button" class="gc-pj-sm" data-pj="sheet:rfi" data-pid="' + esc(pid) + '">All ' + L.length + ' RFIs</button>' : '')
+      : '<div class="gc-pj-empty">No RFIs on this job.</div>') +
+    (mv.length ? '<button type="button" class="gc-pj-sm pri" data-pj="rfimove" data-pid="' + esc(pid) + '">Move ' + mv.length + ' old RFI' + (mv.length === 1 ? '' : 's') + ' from this computer to the job</button>' : '') + '</div>';
+}
+function deskPaint(){
+  if (on()) return;
+  var ov = D.getElementById('_gcJobDash'); if (!ov || ov.children.length < 2) return;
+  var pid = deskPid(), p = proj(pid); if (!p) return;
+  var body = ov.children[1], cur = body.querySelector(':scope > .gc-pj-desk'), sig = JSON.stringify([pid, arr(p.rfis).length, p.updatedAt, legacyFor(pid).length, arr(p.rfis).map(function(r){ return s(r.status); }).join()]);
+  if (cur && cur.__sig === sig && cur.getAttribute('data-pj-desk') === pid) return;
+  css(); var t = D.createElement('div'); t.innerHTML = deskHtml(p); var nb = t.firstChild; nb.__sig = sig;
+  if (cur) cur.replaceWith(nb); else body.appendChild(nb);
+}
+function wrapDash(){
+  var f = W._gcJobDashboard; if (typeof f !== 'function' || f.__gcPJ) return false;
+  var w = function(){ var r = f.apply(this, arguments); try { deskPaint(); } catch (e) { warn(e); } setTimeout(function(){ try { deskPaint(); } catch (e) {} }, 400); return r; };
+  try { Object.keys(f).forEach(function(k){ if (!(k in w)) w[k] = f[k]; }); } catch (e) {}
+  w.__gcPJ = true; W._gcJobDashboard = w; return true;
+}
+/* the old 🗂 project hub kept RFIs in ONE browser (localStorage gc_hub_<job>_rfis). A person moves them to the job — one tap, never by
+   itself; the old copy is kept (marked moved), nothing is deleted. */
+function legacyAll(){
+  var out = {}; try { for (var i = 0; i < W.localStorage.length; i++) { var k = W.localStorage.key(i), m = /^gc_hub_(.+)_rfis$/.exec(k || ''); if (!m || lsGet(k + '_moved')) continue; var L = []; try { L = arr(JSON.parse(lsGet(k) || '[]')); } catch (e) {} if (L.length) out[m[1]] = L; } } catch (e) {}
+  return out;
+}
+function legacyFor(pid){ var all = legacyAll(), L = arr(all[s(pid)]), p = proj(pid); if (!p) return []; var have = {}; arr(p.rfis).forEach(function(r){ if (r && r.legacyId) have[s(r.legacyId)] = 1; }); return L.filter(function(r){ return !have[s(r.id)]; }); }
+function staffNow(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()) && !vas(); } catch (e) { return false; } }
+function moveLegacy(pid){
+  var L = legacyFor(pid), p = proj(pid); if (!p || !L.length) return Promise.resolve(0);
+  var base = rfisOf(p).length + arr(p.rfis).filter(function(r){ return r && !live(r); }).length, at = nowIso(), who = myName();
+  var M = L.map(function(r, i){ var st = low(r.status); return { id: 'RFI' + Date.now().toString(36) + i + Math.random().toString(36).slice(2, 4), legacyId: s(r.id), n: 'RFI-' + (base + i + 1), subject: s(r.subject) || 'RFI', question: s(r.desc), to: '', from: s(r.from), due: '',
+    status: /answer|closed|resolved/.test(st) ? (st === 'closed' ? 'closed' : 'answered') : 'open', answer: s(r.response), by: s(r.from) || who, at: s(r.date) || at, movedFrom: 'old project hub (this computer)', movedBy: who, movedAt: at, updatedAt: at }; });
+  return saveJob(pid, function(q){ var have = {}; arr(q.rfis).forEach(function(r){ if (r && r.legacyId) have[s(r.legacyId)] = 1; }); q.rfis = arr(q.rfis).concat(M.filter(function(r){ return !have[r.legacyId]; })); })
+    .then(function(){ try { W.localStorage.setItem('gc_hub_' + pid + '_rfis_moved', at); } catch (e) {} ST.saves.push('rfi-move'); return M.length; });
+}
+function legacyOffer(){
+  if (!staffNow() || lsGet('gc_pj_rfimove_never') || D.getElementById('gc-pj-mv')) return;
+  var all = legacyAll(), pids = Object.keys(all).filter(function(pid){ return legacyFor(pid).length; }); if (!pids.length) return;
+  var n = pids.reduce(function(a, pid){ return a + legacyFor(pid).length; }, 0);
+  css(); var b = D.createElement('div'); b.id = 'gc-pj-mv'; b.className = 'gc-pj-mv'; b.setAttribute('role', 'status'); b.setAttribute('data-gc-keep', '1');
+  b.innerHTML = '<span style="flex:1;min-width:180px">This computer still has <b>' + n + ' old RFI' + (n === 1 ? '' : 's') + '</b> from the old project hub (' + pids.length + ' job' + (pids.length === 1 ? '' : 's') + ').</span><button type="button" class="gc-pj-sm pri" style="margin:0" data-mv-go>Move ' + n + ' old RFI' + (n === 1 ? '' : 's') + ' to the job' + (pids.length === 1 ? '' : 's') + '</button><button type="button" class="gc-pj-sm" style="margin:0" data-mv-no>Not now</button><button type="button" class="gc-pj-sm" style="margin:0" data-mv-never>Don\'t ask again</button>';
+  D.body.appendChild(b);
+  b.addEventListener('click', function(e){ var t = e.target; if (!t || !t.closest) return;
+    if (t.closest('[data-mv-no]')) { b.remove(); return; }
+    if (t.closest('[data-mv-never]')) { try { W.localStorage.setItem('gc_pj_rfimove_never', nowIso()); } catch (x) {} b.remove(); return; }
+    if (t.closest('[data-mv-go]')) { t.disabled = true; t.textContent = 'Moving…';
+      pids.reduce(function(pr, pid){ return pr.then(function(sum){ return moveLegacy(pid).then(function(k){ return sum + k; }, function(){ return sum; }); }); }, Promise.resolve(0))
+        .then(function(k){ b.remove(); toast(k ? '❓ ' + k + ' old RFI' + (k === 1 ? '' : 's') + ' moved to the job' + (pids.length === 1 ? '' : 's') + '.' : 'Nothing moved — try again.'); repaintSoon(); }); } });
+}
+/* after the CRM has opened: hook the job screen, offer the move once (local reads only — nothing reaches the cloud until a person taps) */
+function boot(n){ wrapDash(); try { if (W._crm && arr(W._crm.projects).length) { legacyOffer(); return; } } catch (e) {} if (n < 6) setTimeout(function(){ boot(n + 1); }, 5000); }
+if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', function(){ boot(0); }); else boot(0);
+
 var API = W._gcPmJob = { paint: paint, on: on, nexts: function(pid){ var p = proj(pid); return p ? nexts(p).map(function(x){ return x.k; }) : []; }, rows: function(pid){ var p = proj(pid); return p ? rows(p) : []; },
   open: function(k, pid){ var p = proj(pid); return p && SHEETS[k] ? SHEETS[k](p) : null; }, close: closeSheet, inbox: null, costMoney: costMoney,
+  legacy: function(pid){ return pid ? legacyFor(pid).length : Object.keys(legacyAll()).length; }, move: moveLegacy, deskPaint: deskPaint,
   state: function(){ return { on: on(), paints: ST.paints, opens: ST.opens.slice(-10), saves: ST.saves.slice(-10), acts: ST.acts.slice(-10), cc: ccOn(), submittals: !!W._gcSubmittals }; } };
 try { console.log('[GC] 🧰 PM job hub on the phone: Next up · This job · My jobs what\'s next (patch PMFIELD2) — _gcPmJob.state()'); } catch (e) {}
 })(window, document);
