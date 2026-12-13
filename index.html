@@ -8111,7 +8111,7 @@ var ADMIN = ['users_private', 'user', 'candidates', 'gc_commission_structures', 
              'gc_cash_anchor', 'gc_accounts_cfg', 'gc_accounts_ledger', 'gc_tax_ids', 'gc_pay_templates'];   /* + patch PMG */
 var PAYROLL = ['payrollRuns', 'payrollProfiles', 'payrollW4', 'payrollTaxPayments', 'payrollSettings', 'timesheets',
                'gc_payroll_approvals', 'gc_employee_payments', 'gc_commission_paid', 'commissionSchedules'];
-var ADMINWRITE = ['gc_ach_details', 'gc_overhead_manual', 'gc_checkrun_settings', 'gc_senior_pm', 'gc_team_settings', 'gc_reassign_log', 'gc_roles', 'gc_bid_fit_profile'];   /* + patch PMG, + patch ROLEADMIN, + patch BIDFULL */
+var ADMINWRITE = ['gc_ach_details', 'gc_overhead_manual', 'gc_checkrun_settings', 'gc_senior_pm', 'gc_team_settings', 'gc_reassign_log', 'gc_roles', 'gc_bid_fit_profile', 'gc_cost_codes'];   /* + patch PMG, + patch ROLEADMIN, + patch BIDFULL, + patch COSTCODES */
 /* the people-list fields that live in users_private (public.gc_users_private_fields) */
 var PRIVATE = ['ssn4', 'dob', 'driversLic', 'licState', 'licExp', 'address', 'city', 'state', 'zip',
   'emergName', 'emergPhone', 'emergRelation', 'notes',
@@ -318650,6 +318650,853 @@ W._gcHomeDup = { key: key, kind: kind, fold: fold, co: co, hideDerived: hideDeri
 /* the 🏠 Dashboard 📅 card waits ("Loading your schedule…") until this script is here: draw it now (once, local) */
 try { if (W._gcDashSched && W._gcDashSched.apply) W._gcDashSched.apply(); } catch (e) {}
 try { console.log('[GC] 🏢 One row per pre-bid meeting on the company schedule (patch HOMEDUP) — _gcHomeDup.fold(list)'); } catch (e) {}
+})(window);
+</script>
+<script id="gc-patch-costcodes-core">
+/* ============================================================================
+   GrayCo — COST CODES, the math (patch COSTCODES).  window._gcCostCodesCore
+   Pure functions, no screen, no saving, no cloud, no timer. The page (tools/costcodes_tail.js) gathers the job's records and
+   hands them in; the test (tools/tests/test_COSTCODES.mjs) runs the same functions on made-up records.
+   · SEED: a standard CSI-style list (division + code + name only — no prices, no quantities).
+   · report(job, data, list, settings) → per cost code: Budget (the sold estimate's line COST + approved change orders' cost
+     budget), Committed (awarded sub contracts + material POs), Actual (the job's real spend — the same rule and the same rows
+     as the job's "Spent": window._gcIsSpend + _gcSpendDedupe), Open commitment (committed − what was already billed against
+     it), Remaining = Budget − Actual − Open commitment, % used = (Actual + Open commitment) ÷ Budget.
+     Every cost without a code lands in "Unassigned" — nothing is dropped.
+   · Early warning per code: RED over 100 % of budget (or a cost on a code with no budget), AMBER at the admin's threshold
+     (default 90 %) or when % spent runs ahead of the job's % complete by more than the admin's margin (default 10 points).
+   · Where a cost's code comes from, in order: what a person picked here (job.ccMap) · a code already on the record
+     (costCode) · QuickBooks' own class / account when it starts with a code on the list (read only — nothing is written to
+     QuickBooks) · the sub contract / PO it was billed against · otherwise Unassigned.
+   ========================================================================== */
+(function(root){
+'use strict';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function num(v){ if (typeof v === 'number') return isFinite(v) ? v : 0; var n = parseFloat(String(v == null ? '' : v).replace(/[$,\s]/g, '')); return isFinite(n) ? n : 0; }
+function r2(v){ return Math.round(num(v) * 100) / 100; }
+function norm(v){ return low(v).replace(/[^a-z0-9]+/g, ' ').trim(); }
+
+/* ── the standard list: CSI MasterFormat-style divisions, codes and names only ── */
+var SEED = [
+  ['01 00 00', 'General Requirements'], ['01 31 00', 'Project Management & Coordination'], ['01 41 00', 'Permits & Regulatory Requirements'],
+  ['01 50 00', 'Temporary Facilities & Controls'], ['01 54 00', 'Construction Aids (Lifts, Scaffolding)'], ['01 56 00', 'Temporary Barriers & Enclosures'],
+  ['01 71 00', 'Survey & Layout'], ['01 74 00', 'Cleaning & Waste Management'], ['01 74 19', 'Dumpsters & Debris Haul-off'],
+  ['02 00 00', 'Existing Conditions'], ['02 41 00', 'Demolition'], ['02 82 00', 'Asbestos Remediation'], ['02 83 00', 'Lead Remediation'], ['02 85 00', 'Mold Remediation'],
+  ['03 00 00', 'Concrete'], ['03 30 00', 'Cast-in-Place Concrete'], ['03 35 00', 'Concrete Finishing'],
+  ['04 00 00', 'Masonry'], ['04 20 00', 'Unit Masonry'],
+  ['05 00 00', 'Metals'], ['05 12 00', 'Structural Steel Framing'], ['05 40 00', 'Cold-Formed Metal Framing'], ['05 50 00', 'Metal Fabrications'],
+  ['06 00 00', 'Wood, Plastics & Composites'], ['06 10 00', 'Rough Carpentry'], ['06 20 00', 'Finish Carpentry'], ['06 41 00', 'Architectural Wood Casework'],
+  ['07 00 00', 'Thermal & Moisture Protection'], ['07 21 00', 'Thermal Insulation'], ['07 25 00', 'Weather Barriers'], ['07 31 00', 'Shingles & Shakes'],
+  ['07 50 00', 'Membrane Roofing'], ['07 62 00', 'Flashing & Sheet Metal'], ['07 84 00', 'Firestopping'], ['07 92 00', 'Joint Sealants'],
+  ['08 00 00', 'Openings'], ['08 11 00', 'Metal Doors & Frames'], ['08 14 00', 'Wood Doors'], ['08 50 00', 'Windows'], ['08 71 00', 'Door Hardware'], ['08 80 00', 'Glazing'],
+  ['09 00 00', 'Finishes'], ['09 22 16', 'Non-Structural Metal Framing'], ['09 29 00', 'Gypsum Board'], ['09 30 00', 'Tiling'], ['09 51 00', 'Acoustical Ceilings'],
+  ['09 65 00', 'Resilient Flooring'], ['09 68 00', 'Carpeting'], ['09 64 00', 'Wood Flooring'], ['09 91 00', 'Painting'], ['09 96 00', 'High-Performance Coatings'],
+  ['10 00 00', 'Specialties'], ['10 14 00', 'Signage'], ['10 21 00', 'Toilet Compartments'], ['10 28 00', 'Toilet & Bath Accessories'], ['10 44 00', 'Fire Protection Specialties'],
+  ['11 00 00', 'Equipment'], ['12 00 00', 'Furnishings'], ['12 21 00', 'Window Blinds'], ['12 36 00', 'Countertops'],
+  ['13 00 00', 'Special Construction'], ['14 00 00', 'Conveying Equipment'],
+  ['21 00 00', 'Fire Suppression'], ['22 00 00', 'Plumbing'], ['23 00 00', 'HVAC'], ['26 00 00', 'Electrical'], ['27 00 00', 'Communications'], ['28 00 00', 'Electronic Safety & Security'],
+  ['31 00 00', 'Earthwork'], ['32 00 00', 'Exterior Improvements'], ['32 12 00', 'Paving'], ['32 90 00', 'Landscaping'], ['33 00 00', 'Utilities']
+];
+var DIVS = { '01': 'General Requirements', '02': 'Existing Conditions', '03': 'Concrete', '04': 'Masonry', '05': 'Metals', '06': 'Wood, Plastics & Composites',
+  '07': 'Thermal & Moisture Protection', '08': 'Openings', '09': 'Finishes', '10': 'Specialties', '11': 'Equipment', '12': 'Furnishings', '13': 'Special Construction',
+  '14': 'Conveying Equipment', '21': 'Fire Suppression', '22': 'Plumbing', '23': 'HVAC', '26': 'Electrical', '27': 'Communications', '28': 'Electronic Safety & Security',
+  '31': 'Earthwork', '32': 'Exterior Improvements', '33': 'Utilities' };
+var DEF = { warnPct: 90, aheadPts: 10 };
+var UNASSIGNED = '';
+
+/* "092900", "09-29-00", "09 29 00 Gypsum" → "09 29 00" ('' when it is not a code) */
+function fmtCode(v){
+  var t = s(v), m = /^(\d{2})[\s.\-_]?(\d{2})[\s.\-_]?(\d{2})(?:[\s.\-_]?(\d{2}))?(?!\d)/.exec(t);
+  if (!m) return '';
+  return m[1] + ' ' + m[2] + ' ' + m[3] + (m[4] ? '.' + m[4] : '');
+}
+function divOf(code){ return s(code).slice(0, 2); }
+function seedDoc(){ return { v: 1, codes: SEED.map(function(x){ return { code: x[0], name: x[1] }; }), warnPct: DEF.warnPct, aheadPts: DEF.aheadPts, seeded: true }; }
+/* a stored list → clean ({ codes sorted, no doubles, archived kept }) */
+function cleanDoc(d){
+  if (!d || typeof d !== 'object' || !Array.isArray(d.codes)) return seedDoc();
+  var seen = {}, out = [];
+  d.codes.forEach(function(c){
+    if (!c || typeof c !== 'object') return;
+    var code = fmtCode(c.code); if (!code || seen[code]) return; seen[code] = 1;
+    var o = { code: code, name: s(c.name).slice(0, 80) || (DIVS[divOf(code)] || 'Cost code') };
+    if (c.archived === true) { o.archived = true; if (c.archivedAt) o.archivedAt = s(c.archivedAt); if (c.archivedBy) o.archivedBy = s(c.archivedBy); }
+    if (c.addedBy) o.addedBy = s(c.addedBy); if (c.addedAt) o.addedAt = s(c.addedAt);
+    out.push(o);
+  });
+  out.sort(function(a, b){ return a.code < b.code ? -1 : a.code > b.code ? 1 : 0; });
+  var w = num(d.warnPct), a = num(d.aheadPts);
+  return { v: 1, codes: out, warnPct: w >= 50 && w <= 150 ? w : DEF.warnPct, aheadPts: a >= 0 && a <= 100 ? a : DEF.aheadPts,
+    updatedAt: s(d.updatedAt), by: s(d.by), seeded: d.seeded === true };
+}
+function byCode(doc){ var m = {}; arr(doc && doc.codes).forEach(function(c){ m[c.code] = c; }); return m; }
+function label(doc, code){ if (!code) return 'Unassigned'; var c = byCode(doc)[code]; return code + ' ' + (c ? c.name : '(not on the list)'); }
+
+/* trade words → a code (only used by "✨ Fill blanks from trade", a button a person presses) */
+var TRADE = [
+  [/drywall|sheetrock|gypsum|tape|mud|finish(ing)?\b|level [45]|skim/i, '09 29 00'],
+  [/metal stud|track|light gauge|cfmf|partition framing|framing/i, '09 22 16'],
+  [/insulat|batt|spray foam|sound attenuation/i, '07 21 00'],
+  [/paint|primer|coating|stain/i, '09 91 00'],
+  [/carpet/i, '09 68 00'], [/tile|grout|thinset/i, '09 30 00'], [/hardwood|wood floor/i, '09 64 00'],
+  [/floor|vinyl|lvt|lvp|laminate|base ?board|rubber base/i, '09 65 00'],
+  [/ceiling|acoustic|act\b|grid|t-?bar/i, '09 51 00'],
+  [/hardware|hinge|closer|lockset/i, '08 71 00'], [/door|frame|jamb/i, '08 11 00'], [/window/i, '08 50 00'], [/glass|glazing|mirror/i, '08 80 00'],
+  [/trim|casing|molding|cabinet|casework|millwork/i, '06 20 00'], [/rough carpentry|blocking|lumber|plywood|osb|wood framing/i, '06 10 00'],
+  [/hvac|duct|air handler|furnace|condenser|rtu|diffuser/i, '23 00 00'], [/electr|wire|conduit|outlet|breaker|lighting|fixture/i, '26 00 00'],
+  [/plumb|pipe|faucet|valve|drain|water heater/i, '22 00 00'], [/sprinkler|fire suppression/i, '21 00 00'],
+  [/concrete|slab|rebar|footing/i, '03 30 00'], [/masonry|cmu|brick|block/i, '04 20 00'],
+  [/demo|tear ?out|removal/i, '02 41 00'], [/asbestos/i, '02 82 00'], [/lead abatement|lead paint/i, '02 83 00'], [/mold/i, '02 85 00'],
+  [/dumpster|haul|debris|waste/i, '01 74 19'], [/clean/i, '01 74 00'], [/lift|scaffold|scissor|boom|rental|equipment/i, '01 54 00'],
+  [/permit/i, '01 41 00'], [/roof|shingle/i, '07 31 00'], [/seal(ant)?|caulk/i, '07 92 00'], [/firestop|fire ?caulk/i, '07 84 00'],
+  [/sign(age)?\b/i, '10 14 00'], [/toilet partition|compartment/i, '10 21 00'], [/accessor|grab bar/i, '10 28 00'], [/countertop/i, '12 36 00'], [/blind/i, '12 21 00']
+];
+function suggest(text, doc){
+  var t = s(text), live = byCode(doc);
+  for (var i = 0; i < TRADE.length; i++) if (TRADE[i][0].test(t)) { var c = live[TRADE[i][1]]; if (c && !c.archived) return c.code; }
+  return '';
+}
+
+/* ── the job's records ── */
+var CO_OK = /approved|signed|accepted|executed/i;
+var SUB_ON = /award|in ?progress|complete|contract|active|signed|working|scheduled|mobiliz/i;
+var DEAD = /lost|cancel|dead|declin|deleted|void|archiv/i;
+function estSigned(e){ return !!e && (low(e.contractStatus) === 'signed' || e.customerSigned === true || !!s(e.signedAt) || !!s(e.contractSignedAt) || /^(signed|accepted)$/i.test(s(e.status))); }
+function estWon(e){ return !!e && (e.winning === true || low(e.status) === 'won'); }
+function estTime(e){ return s(e && (e.contractSignedAt || e.signedAt || e.updatedAt || e.savedAt || e.date || e.createdAt)); }
+/* the estimate the budget comes from: the person's pick (job.ccBudgetEstId) · the signed one (job.estSigned / contractSetFrom /
+   a signed estimate, newest) · the winning one · none (the page asks the PM to pick — never a guess) */
+function soldEstimate(job, ests){
+  ests = arr(ests).filter(function(e){ return e._isDraft !== true && e.deleted !== true && !DEAD.test(low(e.status)); });
+  var by = function(id){ id = s(id); return id ? ests.filter(function(e){ return s(e.id) === id; })[0] || null : null; };
+  var pick = by(job && job.ccBudgetEstId); if (pick) return { est: pick, why: 'picked' };
+  var m = by(job && job.estSigned && job.estSigned.estId) || by(job && job.contractSetFrom && job.contractSetFrom.estId);
+  if (m) return { est: m, why: 'signed' };
+  var sg = ests.filter(estSigned).sort(function(a, b){ return estTime(b) < estTime(a) ? -1 : 1; })[0]; if (sg) return { est: sg, why: 'signed' };
+  var w = ests.filter(estWon).sort(function(a, b){ return estTime(b) < estTime(a) ? -1 : 1; })[0]; if (w) return { est: w, why: 'won' };
+  return { est: null, why: 'none' };
+}
+/* an estimate's lines with a COST (qty × unit cost; the sell price is never the budget) */
+function estLines(est, normalize){
+  var L = [];
+  try { if (typeof normalize === 'function') L = arr(normalize(est)); } catch (e) { L = []; }
+  if (!L.length) L = arr(est && (est.lines || est.mats || est.materials || est.items || est.lineItems));
+  return L.map(function(l, i){
+    var qty = l.qty != null && s(l.qty) !== '' ? num(l.qty) : 1, unit = num(l.cost != null ? l.cost : (l.unitCost != null ? l.unitCost : l.uc));
+    var cost = l.totalCost != null && s(l.totalCost) !== '' ? num(l.totalCost) : unit * qty;
+    return { key: 'est:' + s(est.id) + ':' + (s(l.id) || 'i' + i), desc: s(l.desc || l.name || l.description) || '(no description)', cat: s(l.cat || l.category),
+      type: s(l.type), cost: r2(cost), hasCost: unit !== 0 || (l.totalCost != null && s(l.totalCost) !== ''), costCode: fmtCode(l.costCode) };
+  });
+}
+function vendorOf(e){ return s(e && (e.vendor || e.payee || e.sub || e.from || e.company || e.name)); }
+function isLabor(e){ return /labor|labour|payroll|wage|crew|hourly/i.test([e.category, e.cat, e.type, e.desc].map(s).join(' ')); }
+function rowKind(e){
+  if (s(e.subInvId) || /^(sub|supplier)$/i.test(s(e.type)) || s(e.subId)) return 'Sub bill';
+  if (isLabor(e)) return 'Labor';
+  if (/receipt|card|purchase/i.test([e.type, e.source, e.payMethod, e.category].map(s).join(' '))) return 'Receipt';
+  return /bill|invoice/i.test(s(e.type)) ? 'Bill' : 'Cost';
+}
+function subLive(r){ return !!r && !/^removed/i.test(s(r.status)) && !s(r.removedAt) && !/reject|declin/i.test(s(r.status)) && r.deleted !== true; }
+
+/* the same "count each real cost once" rule as the job's Spent (index.html, "Canonical financial calculators": by id, by the
+   source invoice, by job + amount + date + vendor + description). A copy, on purpose: window._gcSpendDedupe is retired in the page
+   (calling it now starts a data sweep), so it is never called from here. */
+function dedupe(rows){
+  var seen = {}, seenSig = {}, out = [];
+  arr(rows).forEach(function(e){
+    var id = e.id || e._id, src = [e.subInvId, e.srcInvId, e._fromInvId, e.invId].filter(Boolean);
+    var amt = Math.round((parseFloat(e.amt) || 0) * 100);
+    var sig = [e.pid || '', amt, (e.date || '').slice(0, 10), String(e.vendor || e.from || '').toLowerCase().trim(), String(e.desc || '').toLowerCase().trim().slice(0, 40)].join('|');
+    if (id && seen['id:' + id]) return;
+    if (src.some(function(k){ return seen['src:' + k]; })) return;
+    if (amt > 0 && seenSig[sig]) return;
+    if (id) seen['id:' + id] = true;
+    src.forEach(function(k){ seen['src:' + k] = true; });
+    if (amt > 0) seenSig[sig] = true;
+    out.push(e);
+  });
+  return out;
+}
+/* QuickBooks' own class / account → a code on the list (read only) */
+function qbCode(e, live){
+  var cand = [e.qbClass, e.klass, e.qbAccount, e.account, e.qbItem].map(s).filter(Boolean);
+  for (var i = 0; i < cand.length; i++) { var c = fmtCode(cand[i]); if (c && live[c] && !live[c].archived) return c; }
+  return '';
+}
+
+/* ── the report for one job ──
+   data = { estimates, changeOrders, expenses, isSpend(e), normalize(est) } (the page passes the CRM's own rules) */
+function report(job, data, doc, opt){
+  job = job || {}; data = data || {}; doc = cleanDoc(doc); opt = opt || {};
+  var pid = s(job.id), live = byCode(doc), map = (job.ccMap && typeof job.ccMap === 'object') ? job.ccMap : {}, cob = (job.ccCoCost && typeof job.ccCoCost === 'object') ? job.ccCoCost : {};
+  function picked(key, fallback){ var v = map[key]; if (v === '-' ) return { code: '', src: 'person' }; v = fmtCode(v); if (v) return { code: v, src: 'person' }; return fallback || { code: '', src: '' }; }
+  var B = {};   /* code → bucket */
+  function bucket(code){ code = code || ''; if (!B[code]) B[code] = { code: code, budget: 0, committed: 0, open: 0, actual: 0, items: { budget: [], committed: [], actual: [] } }; return B[code]; }
+  var notes = [];
+
+  /* budget: the sold estimate */
+  var se = soldEstimate(job, arr(data.estimates).filter(function(e){ return s(e.pid || e.projectId) === pid; }));
+  var lines = se.est ? estLines(se.est, data.normalize) : [];
+  var noCost = 0;
+  lines.forEach(function(l){
+    var p = picked(l.key, l.costCode ? { code: l.costCode, src: 'record' } : null);
+    if (!l.hasCost) noCost++;
+    var b = bucket(p.code); b.budget += l.cost; b.items.budget.push({ key: l.key, kind: 'Estimate line', desc: l.desc, cat: l.cat, amt: l.cost, code: p.code, src: p.src, noCost: !l.hasCost });
+  });
+  if (se.est && noCost) notes.push(noCost + ' estimate line' + (noCost === 1 ? ' has' : 's have') + ' no cost — enter it in the estimate');
+  /* budget: approved change orders (their COST budget — typed here; the CO price is shown, never used as cost) */
+  var cos = arr(data.changeOrders).filter(function(c){ return s(c.pid || c.projectId) === pid && c.deleted !== true && CO_OK.test(s(c.status)); });
+  var coMissing = 0;
+  cos.forEach(function(c){
+    var key = 'co:' + s(c.id), p = picked(key, fmtCode(c.costCode) ? { code: fmtCode(c.costCode), src: 'record' } : null);
+    var has = cob[s(c.id)] != null && s(cob[s(c.id)]) !== '', cost = has ? num(cob[s(c.id)]) : (c.cost != null && s(c.cost) !== '' ? num(c.cost) : null);
+    if (cost == null) coMissing++;
+    var b = bucket(p.code); if (cost != null) b.budget += cost;
+    b.items.budget.push({ key: key, coId: s(c.id), kind: 'Change order', desc: s(c.desc || c.description || c.title) || 'Change order', amt: cost == null ? null : r2(cost), price: r2(c.amt != null ? c.amt : c.amount), code: p.code, src: p.src, needCost: cost == null });
+  });
+  if (coMissing) notes.push(coMissing + ' approved change order' + (coMissing === 1 ? ' has' : 's have') + ' no cost budget yet — enter value');
+
+  /* committed: awarded sub contracts on the job + material POs */
+  var commits = [];
+  arr(job.subs).filter(subLive).forEach(function(r, i){
+    if (!SUB_ON.test(s(r.status)) && r.selected !== true) return;
+    var amtRaw = r.contractAmt != null && s(r.contractAmt) !== '' ? r.contractAmt : r.bidAmt;
+    var has = amtRaw != null && s(amtRaw) !== '' && num(amtRaw) !== 0;
+    var key = 'sub:' + (s(r.id) || s(r.subId) || ('i' + i)), p = picked(key, fmtCode(r.costCode) ? { code: fmtCode(r.costCode), src: 'record' } : null);
+    if (!p.code && opt.suggest) { var sg = suggest(r.trade, doc); if (sg) p = { code: sg, src: 'trade' }; }
+    commits.push({ key: key, kind: 'Sub contract', desc: (s(r.name) || 'Sub') + (s(r.trade) ? ' — ' + s(r.trade) : ''), who: norm(r.name || r.company), subId: s(r.subId), amt: has ? r2(amtRaw) : null, code: p.code, src: p.src, billed: 0, needAmt: !has });
+  });
+  arr(data.expenses).forEach(function(e){
+    if (s(e.pid) !== pid || low(e.type) !== 'mpo' || e.deleted === true || /denied|rejected|void|cancel/i.test(s(e.status))) return;
+    var key = 'mpo:' + s(e.id), p = picked(key, fmtCode(e.costCode) ? { code: fmtCode(e.costCode), src: 'record' } : (qbCode(e, live) ? { code: qbCode(e, live), src: 'quickbooks' } : null));
+    commits.push({ key: key, kind: 'Material PO', desc: (vendorOf(e) || 'Supplier') + (s(e.desc) ? ' — ' + s(e.desc) : ''), who: norm(vendorOf(e)), poId: s(e.id), amt: r2(e.amt != null ? e.amt : e.amount), code: p.code, src: p.src, billed: 0 });
+  });
+
+  /* actual: the job's spend — the same rows as the job's "Spent" */
+  var rows = arr(data.expenses).filter(function(e){ if (s(e.pid) !== pid) return false; try { return typeof data.isSpend === 'function' ? !!data.isSpend(e) : !/^(payment|mpo|cardpayment)$/i.test(s(e.type)); } catch (x) { return false; } });
+  rows = dedupe(rows);
+  rows.forEach(function(e){
+    var amt = num(e.amt != null ? e.amt : e.amount), who = norm(vendorOf(e));
+    /* the commitment it was billed against: its PO id, then the sub by id, then the same vendor name */
+    var cm = commits.filter(function(c){ return c.poId && (s(e.mpoId) === c.poId || s(e.poId) === c.poId); })[0]
+      || commits.filter(function(c){ return c.subId && s(e.subId) && s(e.subId) === c.subId; })[0]
+      || (who ? commits.filter(function(c){ return c.who && c.who === who; })[0] : null) || null;
+    if (cm) cm.billed += amt;
+    var key = 'exp:' + s(e.id || e._id), qb = qbCode(e, live);
+    var p = picked(key, fmtCode(e.costCode) ? { code: fmtCode(e.costCode), src: 'record' } : qb ? { code: qb, src: 'quickbooks' } : (cm && cm.code ? { code: cm.code, src: 'commitment' } : null));
+    var b = bucket(p.code); b.actual += amt;
+    b.items.actual.push({ key: key, kind: rowKind(e), desc: (vendorOf(e) ? vendorOf(e) + ' — ' : '') + (s(e.desc || e.category) || 'cost'), date: s(e.date).slice(0, 10), amt: r2(amt), code: p.code, src: p.src, labor: isLabor(e) });
+  });
+  var cmMissing = 0;
+  commits.forEach(function(c){
+    if (c.needAmt) cmMissing++;
+    var b = bucket(c.code), amt = c.amt == null ? 0 : c.amt, open = Math.max(0, amt - c.billed);
+    b.committed += amt; b.open += open;
+    b.items.committed.push({ key: c.key, kind: c.kind, desc: c.desc, amt: c.amt, billed: r2(c.billed), open: r2(open), code: c.code, src: c.src, needAmt: !!c.needAmt });
+  });
+  if (cmMissing) notes.push(cmMissing + ' awarded sub contract' + (cmMissing === 1 ? ' has' : 's have') + ' no contract amount — enter it on the job\'s Subs');
+
+  /* per code: remaining, % used, flags */
+  var warn = doc.warnPct, ahead = doc.aheadPts, pctDone = job.pct != null && s(job.pct) !== '' ? Math.max(0, Math.min(100, num(job.pct))) : null;
+  var list = Object.keys(B).map(function(k){
+    var b = B[k]; b.budget = r2(b.budget); b.committed = r2(b.committed); b.open = r2(b.open); b.actual = r2(b.actual);
+    b.exposure = r2(b.actual + b.open); b.remaining = r2(b.budget - b.exposure);
+    b.pctUsed = b.budget > 0 ? Math.round(b.exposure / b.budget * 1000) / 10 : null;
+    b.pctSpent = b.budget > 0 ? Math.round(b.actual / b.budget * 1000) / 10 : null;
+    b.name = k ? ((live[k] && live[k].name) || '(not on the list)') : 'Unassigned';
+    b.flag = ''; b.why = '';
+    if (k) {
+      if (b.budget <= 0 && b.exposure > 0) { b.flag = 'red'; b.why = 'cost with no budget'; }
+      else if (b.budget > 0 && b.exposure > b.budget) { b.flag = 'red'; b.why = 'over budget (' + b.pctUsed + '%)'; }
+      else if (b.budget > 0 && b.pctUsed >= warn) { b.flag = 'amber'; b.why = b.pctUsed + '% of budget used (warning at ' + warn + '%)'; }
+      else if (b.budget > 0 && pctDone != null && b.pctSpent > pctDone + ahead) { b.flag = 'amber'; b.why = b.pctSpent + '% spent, job ' + pctDone + '% complete'; }
+    }
+    return b;
+  }).sort(function(a, b){ if (!a.code) return 1; if (!b.code) return -1; return a.code < b.code ? -1 : 1; });
+  var tot = { budget: 0, committed: 0, open: 0, actual: 0 };
+  list.forEach(function(b){ tot.budget += b.budget; tot.committed += b.committed; tot.open += b.open; tot.actual += b.actual; });
+  Object.keys(tot).forEach(function(k){ tot[k] = r2(tot[k]); });
+  tot.exposure = r2(tot.actual + tot.open); tot.remaining = r2(tot.budget - tot.exposure); tot.pctUsed = tot.budget > 0 ? Math.round(tot.exposure / tot.budget * 1000) / 10 : null;
+  var reds = list.filter(function(b){ return b.flag === 'red'; }), ambers = list.filter(function(b){ return b.flag === 'amber'; });
+  var jobFlag = reds.length ? 'red' : ambers.length ? 'amber' : '';
+  if (!jobFlag && tot.budget > 0 && tot.exposure > tot.budget) jobFlag = 'red';
+  var un = B[''] || null;
+  return { pid: pid, name: s(job.name), pm: s(job.pm), pct: pctDone, est: se.est ? { id: s(se.est.id), name: s(se.est.name || se.est.title) || 'Estimate', why: se.why } : null,
+    codes: list, total: tot, flag: jobFlag, reds: reds.length, ambers: ambers.length, notes: notes,
+    unassigned: un ? { budget: un.budget, committed: un.committed, actual: un.actual, n: un.items.budget.length + un.items.committed.length + un.items.actual.length } : { budget: 0, committed: 0, actual: 0, n: 0 },
+    warnPct: warn, aheadPts: ahead };
+}
+
+/* ── CSV ── */
+function cell(v){ var t = v == null ? '' : String(v); return /[",\n\r]/.test(t) || /^[=+\-@]/.test(t) ? '"' + (/^[=+\-@]/.test(t) ? "'" : '') + t.replace(/"/g, '""') + '"' : t; }
+function m2(v){ return v == null ? '' : r2(v).toFixed(2); }
+function csvJob(rep){
+  var out = [['Job', rep.name], ['Budget from', rep.est ? rep.est.name + ' (' + rep.est.why + ') + approved change orders' : 'no sold estimate picked'], ['Job % complete', rep.pct == null ? '' : rep.pct], [],
+    ['Cost code', 'Name', 'Budget', 'Committed', 'Open commitment', 'Actual', 'Remaining', '% used', 'Warning']];
+  rep.codes.forEach(function(b){ out.push([b.code || 'Unassigned', b.name, m2(b.budget), m2(b.committed), m2(b.open), m2(b.actual), m2(b.remaining), b.pctUsed == null ? '' : b.pctUsed, b.why]); });
+  var t = rep.total; out.push(['Total', '', m2(t.budget), m2(t.committed), m2(t.open), m2(t.actual), m2(t.remaining), t.pctUsed == null ? '' : t.pctUsed, rep.flag]);
+  out.push([]); out.push(['Detail', 'Cost code', 'Kind', 'Description', 'Date', 'Amount', 'Code from']);
+  rep.codes.forEach(function(b){ ['budget', 'committed', 'actual'].forEach(function(g){ b.items[g].forEach(function(it){ out.push([g, b.code || 'Unassigned', it.kind, it.desc, it.date || '', it.amt == null ? 'enter value' : m2(it.amt), it.src || '']); }); }); });
+  return out.map(function(r){ return r.map(cell).join(','); }).join('\r\n');
+}
+function csvList(reps){
+  var out = [['Job', 'PM', 'Warning', 'Red codes', 'Amber codes', 'Budget', 'Committed', 'Actual', 'Remaining', '% used', '% complete', 'Unassigned cost']];
+  reps.forEach(function(r){ var t = r.total; out.push([r.name, r.pm, r.flag, r.reds, r.ambers, m2(t.budget), m2(t.committed), m2(t.actual), m2(t.remaining), t.pctUsed == null ? '' : t.pctUsed, r.pct == null ? '' : r.pct, m2(r.unassigned.actual)]); });
+  return out.map(function(r){ return r.map(cell).join(','); }).join('\r\n');
+}
+
+var API = { SEED: SEED, DIVS: DIVS, DEF: DEF, fmtCode: fmtCode, divOf: divOf, seedDoc: seedDoc, cleanDoc: cleanDoc, byCode: byCode, label: label, suggest: suggest,
+  soldEstimate: soldEstimate, dedupe: dedupe, estLines: estLines, report: report, csvJob: csvJob, csvList: csvList, CO_OK: CO_OK };
+if (typeof module === 'object' && module.exports) module.exports = API;
+if (root) root._gcCostCodesCore = API;
+})(typeof window !== 'undefined' ? window : null);
+</script>
+<script id="gc-patch-costcodes">
+/* ============================================================================
+   GrayCo — COST CODES (patch COSTCODES): budget vs committed vs actual by cost code, with an early warning.
+   · 🏷 The cost-code list: CSI-style divisions, seeded with a standard list (codes and names only — no prices). ONE gc_kv key
+     "gc_cost_codes" (the list + the warning threshold, default 90 %, + the "spent ahead of complete" margin, default 10 points).
+     Admins add / rename / archive (never delete) and set the numbers; everyone allowed in reads it. docs/costcodes.sql makes the
+     key admin-written in the database too (until it is run, the page itself only lets an admin save).
+   · 💲 Cost codes on every job (🧰 Job tools): Budget (the sold estimate's line cost + approved change orders' cost budget) vs
+     Committed (awarded sub contracts + material POs) vs Actual (the job's real spend: bills, receipts, sub bills, labor rows —
+     the same rows as the job's "Spent") vs Remaining, by code, with % used. Assign a code to each estimate line, change order,
+     sub contract / PO and cost on the "Assign" tab; anything without one is in "Unassigned" — nothing disappears. Existing
+     records keep working untouched (no code = Unassigned). The picks are kept on the job (job.ccMap, job.ccCoCost,
+     job.ccBudgetEstId) — no estimate, bill, change order or sub record is rewritten.
+   · Early warning: a code turns AMBER at the threshold or when % spent runs ahead of the job's % complete, RED over budget;
+     the 🧰 Job tools button carries the red / amber badge; 💎 → "💲 Jobs over budget" lists them company-wide.
+   · Who: admins, owners and the office (they already see the company's costs) on every job; a PM, APM or estimator only on the
+     jobs they can open (the CRM's own rule, window._gcCanSeeProject). Crew, subs and customers never — nothing here reaches
+     a portal, and no server function is added.
+   · ⬇ CSV of a job's report and of the over-budget list. QuickBooks is only READ (a synced bill's class / account that starts
+     with a code on the list counts as its code); nothing is written to QuickBooks.
+   No timer, no polling: the list is read from the cloud when a cost-code screen is opened (at most once a minute).
+   No alert / confirm / prompt. Console: _gcCostCodes.state(), .report(pid), .open(pid), .openList(), .openCodes()
+   ========================================================================== */
+(function(W){
+'use strict';
+if (W.__GC_PATCH_COSTCODES__) return; W.__GC_PATCH_COSTCODES__ = true;
+var D = W.document, C = W._gcCostCodesCore; if (!C) return;
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout;
+function later(f, ms){ return ST.call(W, f, ms || 0); }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function num(v){ var n = parseFloat(String(v == null ? '' : v).replace(/[$,\s]/g, '')); return isFinite(n) ? n : 0; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function money(n){ if (n == null) return '—'; n = Math.round(num(n) * 100) / 100; return (n < 0 ? '−$' : '$') + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function money0(n){ n = Math.round(num(n)); return (n < 0 ? '−$' : '$') + Math.abs(n).toLocaleString('en-US'); }
+function nowIso(){ return new Date().toISOString(); }
+function warn(e){ try { console.warn('[GC COSTCODES]', e && e.message || e); } catch (x) {} }
+function crm(){ return W._crm || {}; }
+function projects(){ return arr(crm().projects); }
+var KEY = 'gc_cost_codes', LSK = 'gc_cost_codes_seen';
+
+/* ── who (roles only, never a name) ── */
+function meU(){ try { var m = W._gcMeNow || (typeof W._gcMeUser === 'function' ? W._gcMeUser() : null); if (m) return m; } catch (e) {} return {}; }
+function role(){ try { if (W._gcRP && typeof W._gcRP.role === 'function') { var r = s(W._gcRP.role()); if (r) return r; } } catch (e) {} return s(meU().role); }
+function vas(){ try { return !!(W._gcVAS && W._gcVAS.active && W._gcVAS.active()); } catch (e) { return false; } }
+function isAdmin(){
+  if (vas()) return /^(admin|owner)$/i.test(role());
+  try { var a = W.__GC_SEC2 && W.__GC_SEC2.access && W.__GC_SEC2.access(); if (a && a.known) return !!a.admin; } catch (e) {}
+  try { if (W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()) return true; } catch (e) {}
+  return /^(admin|owner)$/i.test(role());
+}
+function isOwner(){ var u = meU(); return low(u.payType) === 'owner' || /owner/i.test(role()); }
+function isOffice(){ if (vas()) return /office/i.test(role()); try { if (W._gcIsOfficeFull && W._gcIsOfficeFull()) return true; } catch (e) {} return /office|bookkeep|account/i.test(role()); }
+var JOB_ROLES = /project manager|\bpm\b|\bapm\b|assistant p|estimator/i;
+/* everything (all jobs, the company list): admins, owners, the office · a PM / APM / estimator: the jobs they can open */
+function seesAll(){ return isAdmin() || isOwner() || isOffice(); }
+function allowed(){ return seesAll() || JOB_ROLES.test(role()); }
+function canJob(p){
+  if (!p || !allowed()) return false;
+  if (seesAll()) return true;
+  var u = meU(), n = low(u.name);
+  if (n && [p.pm, p.apm, p.assistantPm, p.estimator].some(function(x){ return low(x) === n; })) return true;
+  if (!n) return false;
+  if (Array.isArray(p.extraAccess) && p.extraAccess.some(function(x){ return low(x) === n; })) return true;
+  try { if (typeof W._gcCanSeeProject === 'function') return !!W._gcCanSeeProject(u, p); } catch (e) {}   /* the CRM's own "jobs I can open" rule */
+  return false;
+}
+
+/* ── the list (gc_kv "gc_cost_codes") — the ROLEADMIN / BIDFULL cloud-row pattern ── */
+function creds(){ var u = '', k = ''; try { u = s(localStorage.getItem('grayco_sb_url')); k = s(localStorage.getItem('grayco_sb_key')); } catch (e) {} return { u: (u || 'https://ieeonhpfahmwwecizdut.supabase.co').replace(/\/$/, ''), k: k }; }
+function hdr(c, extra){ var h = { 'Content-Type': 'application/json' }; if (c.k) { h.apikey = c.k; h.Authorization = 'Bearer ' + c.k; } return Object.assign(h, extra || {}); }
+function readRow(key){
+  var c = creds();
+  try {
+    return W.fetch(c.u + '/rest/v1/gc_kv?key=eq.' + encodeURIComponent(key) + '&select=value,updated_at', { headers: hdr(c), cache: 'no-store' })
+      .then(function(r){ if (!r || !r.ok) return { ok: false }; return r.json().then(function(rows){
+        if (!Array.isArray(rows)) return { ok: false };
+        if (!rows.length) return { ok: true, exists: false, value: null, at: '' };
+        var v = rows[0].value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return { ok: false }; } }
+        return { ok: true, exists: true, value: v, at: s(rows[0].updated_at) };
+      }); }).catch(function(){ return { ok: false }; });
+  } catch (e) { return Promise.resolve({ ok: false }); }
+}
+function writeRow(key, doc, base){
+  var c = creds(), at = nowIso();
+  function rep(r){ if (!r) return false; if (!r.ok) return r.status === 409 ? 'conflict' : false;
+    return r.text().then(function(t){ var j = null; try { j = t ? JSON.parse(t) : null; } catch (e) { j = null; } return Array.isArray(j) && !j.length ? 'conflict' : true; }, function(){ return true; }); }
+  function upsert(){ return W.fetch(c.u + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: hdr(c, { Prefer: 'resolution=merge-duplicates,return=representation' }), body: JSON.stringify({ key: key, value: doc, updated_at: at }), cache: 'no-store' }).then(rep, function(){ return false; }); }
+  try {
+    if (!base.exists) return W.fetch(c.u + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: hdr(c, { Prefer: 'resolution=ignore-duplicates,return=representation' }), body: JSON.stringify({ key: key, value: doc, updated_at: at }), cache: 'no-store' }).then(rep, function(){ return false; });
+    var u = c.u + '/rest/v1/gc_kv?key=eq.' + encodeURIComponent(key) + (base.at ? '&updated_at=eq.' + encodeURIComponent(base.at) : '');
+    return W.fetch(u, { method: 'PATCH', headers: hdr(c, { Prefer: 'return=representation' }), body: JSON.stringify({ value: doc, updated_at: at }), cache: 'no-store' })
+      .then(function(r){ if (r && !r.ok && r.status === 400) return upsert(); return rep(r); }, function(){ return false; });
+  } catch (e) { return Promise.resolve(false); }
+}
+var LS = { doc: null, base: { exists: false, at: '' }, at: 0, loading: null, cloud: false };
+try { var seen = JSON.parse(localStorage.getItem(LSK) || 'null'); if (seen && Array.isArray(seen.codes)) LS.doc = C.cleanDoc(seen); } catch (e) {}
+if (!LS.doc) LS.doc = C.seedDoc();
+function doc(){ return LS.doc; }
+function load(force){
+  if (LS.loading) return LS.loading;
+  if (!force && LS.at && Date.now() - LS.at < 60000) return Promise.resolve(LS.doc);
+  LS.loading = readRow(KEY).then(function(r){
+    LS.loading = null; LS.at = Date.now();
+    if (!r || !r.ok) return LS.doc;
+    LS.cloud = true; LS.base = { exists: !!r.exists, at: s(r.at) };
+    LS.doc = r.exists ? C.cleanDoc(r.value) : C.seedDoc();
+    try { localStorage.setItem(LSK, JSON.stringify(LS.doc)); } catch (e) {}
+    return LS.doc;
+  }, function(e){ LS.loading = null; warn(e); return LS.doc; });
+  return LS.loading;
+}
+function saveDoc(next){
+  if (!isAdmin()) return Promise.resolve({ ok: false, error: 'Only an admin can change the cost-code list.' });
+  var d = C.cleanDoc(next); d.seeded = false; d.updatedAt = nowIso(); d.by = s(meU().name);
+  return writeRow(KEY, d, LS.base).then(function(r){
+    if (r === true) { LS.doc = d; LS.base = { exists: true, at: d.updatedAt }; LS.at = 0; try { localStorage.setItem(LSK, JSON.stringify(d)); } catch (e) {} repaintBars(); return { ok: true }; }
+    if (r === 'conflict') return load(true).then(function(){ return { ok: false, error: 'Someone else changed the list a moment ago — it was reloaded. Make your change again.' }; });
+    return { ok: false, error: 'Not saved — the cloud did not take it (if docs/costcodes.sql was run, only an admin may save). Try again.' };
+  });
+}
+
+/* ── saves on the job (the ACCTJOB pattern: the CRM's own list + its single job writer) ── */
+var MINE = {};
+function proj(pid){
+  var p = projects().filter(function(x){ return s(x.id) === s(pid); })[0] || null, m = MINE[s(pid)];
+  if (m && (!p || s(m.savedAt) > s(p.savedAt || p.updatedAt))) { if (Date.now() - m.__at < 120e3) return m; delete MINE[s(pid)]; }
+  return p;
+}
+function manual(what){ try { W.__GC_MANUAL_SAVE__ = true; if (W._gcManualNow) W._gcManualNow(what); } catch (e) {} later(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 1500); }
+function push(){ try { if (W._gcPushAll) later(function(){ try { W._gcPushAll(); } catch (e) {} }, 300); } catch (e) {} }
+function saveJob(pid, fn, what){
+  if (typeof W._setProjects !== 'function') return false;
+  manual(what || 'cost codes');
+  var before = proj(pid), b0 = before ? JSON.parse(JSON.stringify(before)) : null;
+  var put = function(prev){ return Array.isArray(prev) ? prev.map(function(x){ if (!x || s(x.id) !== s(pid)) return x; var q = fn(JSON.parse(JSON.stringify(x))); if (!q) return x; q.updatedAt = q.savedAt = nowIso(); return q; }) : prev; };
+  try { W._setProjects(put); } catch (e) { return false; }
+  try {
+    var list0 = Array.isArray(crm().projects) ? crm().projects : null;
+    if (before && list0 && list0.indexOf(before) < 0) list0 = list0.map(function(x){ return x && s(x.id) === s(pid) ? before : x; });
+    if (list0) { var next = put(list0); crm().projects = next; var q = next.filter(function(x){ return x && s(x.id) === s(pid); })[0]; if (q && q !== before) { Object.defineProperty(q, '__at', { value: Date.now(), enumerable: false }); MINE[s(pid)] = q; } }
+  } catch (e) {}
+  try {
+    var after = MINE[s(pid)] || proj(pid), keys = [];
+    if (b0 && after) ['ccMap', 'ccCoCost', 'ccBudgetEstId', 'ccLog'].forEach(function(k){ if (JSON.stringify(after[k]) !== JSON.stringify(b0[k])) keys.push(k); });
+    if (keys.length && W._gcAut && W._gcAut.saveProject) {
+      var vals = {}; keys.forEach(function(k){ vals[k] = after[k] === undefined ? undefined : JSON.parse(JSON.stringify(after[k])); });
+      W._gcAut.saveProject(pid, function(q){ keys.forEach(function(k){ if (vals[k] === undefined) delete q[k]; else q[k] = JSON.parse(JSON.stringify(vals[k])); }); });
+    } else push();
+  } catch (e) { push(); }
+  return true;
+}
+
+/* ── the report for a job, from the CRM's own lists and rules ── */
+function expenses(){ try { if (typeof W.__GC_LIVE === 'function') return arr(W.__GC_LIVE('expenses', crm().expenses || [])); } catch (e) {} return arr(crm().expenses); }
+function estimates(){ var seen = {}, out = []; arr(W._gcEstimatesState).concat(arr(crm().estimates)).forEach(function(e){ var k = s(e.id); if (k && seen[k]) return; if (k) seen[k] = 1; out.push(e); }); return out; }   /* the builder's live list first (window._gcEstimatesState), then _crm.estimates */
+function changeOrders(){ var c = crm(), seen = {}; return arr(c.changeOrders).concat(arr(c.cos)).filter(function(x){ var k = s(x.id) || JSON.stringify(x); if (seen[k]) return false; seen[k] = 1; return true; }); }
+function report(pid){
+  var p = proj(pid); if (!p) return null;
+  return C.report(p, { estimates: estimates(), changeOrders: changeOrders(), expenses: expenses(),
+    isSpend: typeof W._gcIsSpend === 'function' ? W._gcIsSpend : null,
+    normalize: typeof W._gcNormalizeEstLines === 'function' ? W._gcNormalizeEstLines : null }, doc());
+}
+var DEAD = /lost|cancel|dead|declin|deleted|void|archiv/i, PIPE = /^(bidding|estimating|estimate|estimate sent|lead|draft|proposal)$/i, DONE = /^(completed?|closed|done|finished|paid)$/i;
+function realJob(p){
+  if (!p || p.deleted === true || p._deleted === true || p.archived === true || DEAD.test(low(p.status))) return false;
+  try { if (typeof W._gcJobCounts === 'function') return !!W._gcJobCounts(p); } catch (e) {}
+  return !PIPE.test(low(p.status));
+}
+
+/* ── look ── */
+function css(){
+  if (D.getElementById('gccc-css')) return;
+  var st = D.createElement('style'); st.id = 'gccc-css';
+  st.textContent = [
+    '.gccc-ov{position:fixed;inset:0;z-index:2147483600;background:rgba(15,23,42,.45);display:flex;align-items:flex-start;justify-content:center;padding:24px 16px;overflow:auto;font-family:Inter,Arial,sans-serif;color:#111827}',
+    '.gccc-box{background:#fff;border-radius:14px;box-shadow:0 20px 50px rgba(0,0,0,.25);width:100%;max-width:1180px;padding:18px 20px 22px;box-sizing:border-box}',
+    '.gccc-hd{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}.gccc-hd h2{font-size:18px;margin:0;flex:1 1 auto;min-width:0}',
+    '.gccc-btn{border:1px solid #d1d5db;background:#fff;color:#111827;border-radius:8px;padding:7px 12px;font:600 13px Inter,Arial,sans-serif;cursor:pointer;white-space:nowrap}',
+    '.gccc-btn:hover{background:#f9fafb}.gccc-btn.pri{background:#15803d;border-color:#15803d;color:#fff}.gccc-btn[disabled]{opacity:.5;cursor:default}',
+    '.gccc-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 12px;border-bottom:1px solid #e5e7eb}.gccc-tab{border:none;background:none;padding:8px 12px;font:600 13px Inter,Arial,sans-serif;color:#4b5563;cursor:pointer;border-bottom:2px solid transparent}',
+    '.gccc-tab.on{color:#111827;border-bottom-color:#d4a017}',
+    '.gccc-sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:0 0 12px}.gccc-k{border:1px solid #e5e7eb;border-radius:10px;padding:8px 10px}.gccc-k small{display:block;color:#6b7280;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}.gccc-k b{font-size:16px}',
+    '.gccc-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid #e5e7eb;border-radius:10px}',
+    '.gccc-t{width:100%;border-collapse:collapse;font-size:13px}.gccc-t th{background:#f9fafb;color:#4b5563;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;padding:8px;white-space:nowrap;border-bottom:1px solid #e5e7eb}',
+    '.gccc-t td{padding:7px 8px;border-bottom:1px solid #f1f5f9;vertical-align:top}.gccc-t td.n,.gccc-t th.n{text-align:right;white-space:nowrap}.gccc-t tr.tot td{font-weight:800;background:#f9fafb}',
+    '.gccc-t tr.un td{background:#fffbeb}.gccc-t tr.red td:first-child{box-shadow:inset 3px 0 #dc2626}.gccc-t tr.amber td:first-child{box-shadow:inset 3px 0 #d97706}',
+    '.gccc-bar i.un{background:#9ca3af}.gccc-bar{height:6px;background:#f1f5f9;border-radius:4px;min-width:60px;margin-top:4px;overflow:hidden}.gccc-bar i{display:block;height:100%;background:#16a34a}.gccc-bar i.amber{background:#d97706}.gccc-bar i.red{background:#dc2626}',
+    '.gccc-chip{display:inline-block;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800;margin-left:6px;vertical-align:middle;white-space:nowrap}',
+    '.gccc-chip.red{background:#fee2e2;color:#991b1b;border:1px solid #fca5a5}.gccc-chip.amber{background:#fef3c7;color:#92400e;border:1px solid #fcd34d}.gccc-chip.ok{background:#dcfce7;color:#166534;border:1px solid #86efac}.gccc-chip.mut{background:#f3f4f6;color:#4b5563;border:1px solid #e5e7eb}',
+    '.gccc-note{background:#fffbeb;border:1px solid #fcd34d;color:#78350f;border-radius:10px;padding:8px 10px;font-size:13px;margin:0 0 10px}.gccc-note.info{background:#f0f9ff;border-color:#bae6fd;color:#0c4a6e}',
+    '.gccc-sel{max-width:260px;width:100%;padding:5px 6px;border:1px solid #d1d5db;border-radius:7px;font:13px Inter,Arial,sans-serif;background:#fff;color:#111827}.gccc-in{width:110px;padding:5px 6px;border:1px solid #d1d5db;border-radius:7px;font:13px Inter,Arial,sans-serif}',
+    '.gccc-g{margin:14px 0 6px;font-weight:800;font-size:14px}.gccc-mut{color:#6b7280;font-size:12px}.gccc-src{color:#6b7280;font-size:11px;margin-left:4px}',
+    '.gccc-cards{display:none}.gccc-card{border:1px solid #e5e7eb;border-radius:10px;padding:10px;margin:0 0 8px}.gccc-card.red{border-left:4px solid #dc2626}.gccc-card.amber{border-left:4px solid #d97706}.gccc-card .r{display:flex;justify-content:space-between;gap:8px;font-size:13px;margin-top:3px}',
+    '.gccc-toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:2147483646;background:#fff;color:#111827;border:1px solid #e5e7eb;padding:10px 16px;border-radius:10px;font:600 14px Inter,Arial,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.18);max-width:calc(100vw - 32px)}.gccc-toast.bad{background:#fef2f2;color:#991b1b;border-color:#fca5a5}',
+    '[data-mkt2="costcodes"] .gccc-chip{margin-left:4px}',
+    '@media (max-width:640px){.gccc-ov{padding:0}.gccc-box{border-radius:0;min-height:100vh;padding:calc(14px + env(safe-area-inset-top,0px)) 16px 90px}.gccc-hide-sm{display:none}.gccc-cards{display:block}.gccc-sumtable{display:none}.gccc-sel{max-width:100%}}'
+  ].join('\n');
+  D.head.appendChild(st);
+}
+function toast(msg, bad){
+  try { var t = D.createElement('div'); t.className = 'gccc-toast' + (bad ? ' bad' : ''); t.setAttribute('role', 'status'); t.textContent = msg; D.body.appendChild(t); later(function(){ try { t.remove(); } catch (e) {} }, 4200); } catch (e) {}
+}
+function chip(flag, txt){ return '<span class="gccc-chip ' + (flag || 'mut') + '">' + esc(txt) + '</span>'; }
+function flagChip(rep){
+  if (!rep) return '';
+  if (rep.flag === 'red') return chip('red', '● ' + rep.reds + ' over' + (rep.ambers ? ' · ' + rep.ambers + ' near' : ''));
+  if (rep.flag === 'amber') return chip('amber', '● ' + rep.ambers + ' near budget');
+  return '';
+}
+function pctBar(b){ if (b.pctUsed == null) return ''; var w = Math.max(0, Math.min(100, b.pctUsed)); return '<div class="gccc-bar"><i class="' + (b.code ? (b.flag || '') : 'un') + '" style="width:' + w + '%"></i></div>'; }
+function download(name, text){
+  try { var blob = new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' }), u = URL.createObjectURL(blob), a = D.createElement('a'); a.href = u; a.download = name; D.body.appendChild(a); a.click(); later(function(){ try { D.body.removeChild(a); URL.revokeObjectURL(u); } catch (e) {} }, 1500); return true; } catch (e) { warn(e); return false; }
+}
+function fileName(t){ return s(t).replace(/[^A-Za-z0-9 _-]+/g, '').replace(/\s+/g, '-').slice(0, 60) || 'job'; }
+function overlay(id){
+  css();
+  var old = D.getElementById(id); if (old) old.remove();
+  var ov = D.createElement('div'); ov.className = 'gccc-ov'; ov.id = id; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
+  ov.innerHTML = '<div class="gccc-box"></div>';
+  ov.addEventListener('mousedown', function(e){ if (e.target === ov) ov.remove(); });
+  D.body.appendChild(ov);
+  return ov;
+}
+function onKey(e){ if (e.key === 'Escape') { var o = D.querySelectorAll('.gccc-ov'); if (o.length) o[o.length - 1].remove(); } }
+D.addEventListener('keydown', onKey);
+
+/* ════ the job: 💲 Cost codes ════ */
+var JV = { pid: '', tab: 'sum', pend: {}, timer: 0 };
+function codeOptions(cur){
+  var d = doc(), h = '<option value="-">— Unassigned</option>', any = false;
+  d.codes.forEach(function(c){ if (c.archived && c.code !== cur) return; if (c.code === cur) any = true; h += '<option value="' + esc(c.code) + '"' + (c.code === cur ? ' selected' : '') + '>' + esc(c.code + ' ' + c.name + (c.archived ? ' (archived)' : '')) + '</option>'; });
+  if (cur && !any) h += '<option value="' + esc(cur) + '" selected>' + esc(cur + ' (not on the list)') + '</option>';
+  return h;
+}
+function srcTxt(src){ return src === 'quickbooks' ? 'from QuickBooks' : src === 'commitment' ? 'from its sub contract / PO' : src === 'record' ? 'on the record' : src === 'trade' ? 'suggested' : ''; }
+function sumHtml(rep){
+  var t = rep.total, h = '';
+  h += '<div class="gccc-sum">'
+    + '<div class="gccc-k"><small>Budget</small><b>' + money0(t.budget) + '</b></div>'
+    + '<div class="gccc-k"><small>Committed</small><b>' + money0(t.committed) + '</b>' + (t.open ? '<div class="gccc-mut">' + money0(t.open) + ' not billed yet</div>' : '') + '</div>'
+    + '<div class="gccc-k"><small>Actual</small><b>' + money0(t.actual) + '</b></div>'
+    + '<div class="gccc-k"><small>Remaining</small><b style="color:' + (t.remaining < 0 ? '#b91c1c' : '#111827') + '">' + money0(t.remaining) + '</b></div>'
+    + '<div class="gccc-k"><small>% used</small><b>' + (t.pctUsed == null ? '—' : t.pctUsed + '%') + '</b><div class="gccc-mut">job ' + (rep.pct == null ? '% complete not set' : rep.pct + '% complete') + '</div></div>'
+    + '</div>';
+  var rows = rep.codes;
+  h += '<div class="gccc-wrap gccc-sumtable"><table class="gccc-t"><thead><tr><th>Cost code</th><th class="n">Budget</th><th class="n">Committed</th><th class="n">Actual</th><th class="n">Remaining</th><th class="n">% used</th><th>Warning</th></tr></thead><tbody>';
+  if (!rows.length) h += '<tr><td colspan="7" class="gccc-mut" style="padding:14px">Nothing yet — no sold estimate, approved change order, sub contract or cost on this job.</td></tr>';
+  rows.forEach(function(b){
+    h += '<tr class="' + (b.code ? b.flag : 'un') + '" data-cccode="' + esc(b.code) + '"><td><b>' + esc(b.code || 'Unassigned') + '</b> ' + esc(b.code ? b.name : '— costs with no code') + '</td>'
+      + '<td class="n">' + money(b.budget) + '</td><td class="n">' + money(b.committed) + (b.committed && b.open !== b.committed ? '<div class="gccc-mut">' + money(b.open) + ' open</div>' : '') + '</td><td class="n">' + money(b.actual) + '</td>'
+      + '<td class="n" style="color:' + (b.remaining < 0 ? '#b91c1c' : 'inherit') + '">' + money(b.remaining) + '</td><td class="n">' + (b.pctUsed == null ? '—' : b.pctUsed + '%') + pctBar(b) + '</td>'
+      + '<td>' + (b.flag ? chip(b.flag, b.flag === 'red' ? 'Over' : 'Watch') + ' <span class="gccc-mut">' + esc(b.why) + '</span>' : (b.code ? '' : '<span class="gccc-mut">assign codes on the Assign tab</span>')) + '</td></tr>';
+  });
+  h += '<tr class="tot"><td>Total</td><td class="n">' + money(t.budget) + '</td><td class="n">' + money(t.committed) + '</td><td class="n">' + money(t.actual) + '</td><td class="n">' + money(t.remaining) + '</td><td class="n">' + (t.pctUsed == null ? '—' : t.pctUsed + '%') + '</td><td></td></tr>';
+  h += '</tbody></table></div>';
+  /* phone: one card per code */
+  h += '<div class="gccc-cards">' + rows.map(function(b){
+    return '<div class="gccc-card ' + (b.code ? b.flag : '') + '"><b>' + esc(b.code || 'Unassigned') + '</b> ' + esc(b.code ? b.name : '— costs with no code') + (b.flag ? ' ' + chip(b.flag, b.flag === 'red' ? 'Over' : 'Watch') : '')
+      + '<div class="r"><span>Budget</span><b>' + money(b.budget) + '</b></div><div class="r"><span>Committed</span><b>' + money(b.committed) + '</b></div><div class="r"><span>Actual</span><b>' + money(b.actual) + '</b></div>'
+      + '<div class="r"><span>Remaining</span><b style="color:' + (b.remaining < 0 ? '#b91c1c' : 'inherit') + '">' + money(b.remaining) + '</b></div><div class="r"><span>% used</span><b>' + (b.pctUsed == null ? '—' : b.pctUsed + '%') + '</b></div>' + pctBar(b)
+      + (b.why ? '<div class="gccc-mut" style="margin-top:4px">' + esc(b.why) + '</div>' : '') + '</div>';
+  }).join('') + '</div>';
+  var sp = null; try { if (typeof W._gcJobSpent === 'function') sp = num(W._gcJobSpent(rep.pid)); } catch (e) {}
+  h += '<div class="gccc-mut" style="margin-top:8px">Budget = the sold estimate\'s line cost + approved change orders\' cost budget. Committed = awarded sub contracts + material POs. Actual = this job\'s approved costs (bills, receipts, sub bills, labor rows)'
+    + (sp != null ? ' — the same ' + money(sp) + ' as the job\'s Spent' : '') + '. % used = (actual + committed not billed yet) ÷ budget. Warning at ' + rep.warnPct + '%, or when % spent runs more than ' + rep.aheadPts + ' points ahead of % complete.</div>';
+  return h;
+}
+function assignHtml(rep, p){
+  var h = '', all = { budget: [], committed: [], actual: [] };
+  rep.codes.forEach(function(b){ ['budget', 'committed', 'actual'].forEach(function(g){ b.items[g].forEach(function(it){ all[g].push(it); }); }); });
+  var ests = estimates().filter(function(e){ return s(e.pid || e.projectId) === s(p.id) && e._isDraft !== true && e.deleted !== true; });
+  h += '<div class="gccc-note info"><b>Budget from:</b> ' + (rep.est ? esc(rep.est.name) + ' <span class="gccc-mut">(' + (rep.est.why === 'picked' ? 'picked here' : rep.est.why === 'signed' ? 'the signed estimate' : 'the winning estimate') + ')</span>' : '<b>no sold estimate found</b> — pick the estimate the job was sold on')
+    + (ests.length ? ' &nbsp; <select class="gccc-sel" data-ccest="1" aria-label="Estimate the budget comes from"><option value="">' + (rep.est && rep.est.why !== 'picked' ? 'Automatic (' + esc(rep.est.name) + ')' : 'Automatic') + '</option>'
+      + ests.map(function(e){ return '<option value="' + esc(e.id) + '"' + (s(p.ccBudgetEstId) === s(e.id) ? ' selected' : '') + '>' + esc((s(e.name || e.title) || 'Estimate') + (s(e.num) ? ' #' + s(e.num) : '') + (s(e.status) ? ' · ' + s(e.status) : '')) + '</option>'; }).join('') + '</select>' : ' <span class="gccc-mut">(this job has no estimate in the CRM)</span>') + '</div>';
+  h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 6px"><button type="button" class="gccc-btn" data-ccfill="1" title="Only fills lines that have no code yet, from their trade / category — you can change any of them">✨ Fill blanks from trade</button><span class="gccc-mut" style="align-self:center">Changes save on the job as you pick.</span></div>';
+  function sel(it){ return '<select class="gccc-sel" data-cckey="' + esc(it.key) + '" aria-label="Cost code">' + codeOptions(it.code) + '</select>' + (it.src && it.src !== 'person' ? '<span class="gccc-src">' + esc(srcTxt(it.src)) + '</span>' : ''); }
+  function group(title, items, cols, rowFn, empty){
+    var x = '<div class="gccc-g">' + title + ' <span class="gccc-mut">(' + items.length + ')</span></div>';
+    if (!items.length) return x + '<div class="gccc-mut">' + empty + '</div>';
+    return x + '<div class="gccc-wrap"><table class="gccc-t"><thead><tr>' + cols + '</tr></thead><tbody>' + items.map(rowFn).join('') + '</tbody></table></div>';
+  }
+  var lines = all.budget.filter(function(it){ return it.kind === 'Estimate line'; }), cos = all.budget.filter(function(it){ return it.kind === 'Change order'; });
+  h += group('📐 Estimate lines', lines, '<th>Line</th><th class="gccc-hide-sm">Trade</th><th class="n">Cost</th><th>Cost code</th>', function(it){
+    return '<tr><td>' + esc(it.desc) + '</td><td class="gccc-hide-sm">' + esc(it.cat) + '</td><td class="n">' + (it.noCost ? '<span class="gccc-mut">no cost</span>' : money(it.amt)) + '</td><td>' + sel(it) + '</td></tr>'; }, rep.est ? 'The estimate has no lines.' : 'Pick the sold estimate above.');
+  h += group('✍️ Approved change orders', cos, '<th>Change order</th><th class="n">Price</th><th class="n">Cost budget</th><th>Cost code</th>', function(it){
+    var v = p.ccCoCost && p.ccCoCost[it.coId] != null ? p.ccCoCost[it.coId] : '';
+    return '<tr><td>' + esc(it.desc) + '</td><td class="n">' + money(it.price) + '</td><td class="n"><input class="gccc-in" inputmode="decimal" data-ccco="' + esc(it.coId) + '" value="' + esc(v === '' && it.amt != null ? it.amt : v) + '" placeholder="enter value" aria-label="Cost budget"></td><td>' + sel(it) + '</td></tr>'; }, 'No approved change orders on this job.');
+  h += group('🤝 Sub contracts & material POs', all.committed, '<th>Commitment</th><th class="n">Amount</th><th class="n gccc-hide-sm">Billed</th><th>Cost code</th>', function(it){
+    return '<tr><td>' + esc(it.kind) + ' — ' + esc(it.desc) + '</td><td class="n">' + (it.needAmt ? '<span class="gccc-mut">enter value on Subs</span>' : money(it.amt)) + '</td><td class="n gccc-hide-sm">' + money(it.billed) + '</td><td>' + sel(it) + '</td></tr>'; }, 'No awarded sub contracts or material POs on this job.');
+  var acts = all.actual.slice().sort(function(a, b){ return s(b.date) < s(a.date) ? -1 : 1; });
+  h += group('🧾 Costs (bills, receipts, sub bills, labor)', acts, '<th class="gccc-hide-sm">Date</th><th>Cost</th><th class="n">Amount</th><th>Cost code</th>', function(it){
+    return '<tr><td class="gccc-hide-sm">' + esc(it.date) + '</td><td>' + esc(it.kind) + ' — ' + esc(it.desc) + '</td><td class="n">' + money(it.amt) + '</td><td>' + sel(it) + '</td></tr>'; }, 'No approved costs on this job yet.');
+  h += '<div class="gccc-mut" style="margin-top:10px">⏱ Time-clock punches are not tied to a job in the CRM yet, so crew hours cannot be costed here; labor that reaches the job as a cost row (category labor / payroll) is listed above.</div>';
+  return h;
+}
+function paintJob(){
+  var ov = D.getElementById('gccc-job'); if (!ov) return;
+  var p = proj(JV.pid), box = ov.querySelector('.gccc-box');
+  if (!p || !canJob(p)) { box.innerHTML = '<div class="gccc-hd"><h2>💲 Cost codes</h2><button type="button" class="gccc-btn" data-ccclose="1">✕ Close</button></div><div class="gccc-note">This job is not open to you.</div>'; return; }
+  var rep = report(JV.pid);
+  var y = ov.scrollTop;
+  box.innerHTML = '<div class="gccc-hd"><h2>💲 Cost codes — ' + esc(p.name || 'Job') + flagChip(rep) + '</h2>'
+    + '<button type="button" class="gccc-btn" data-cccsv="job">⬇ CSV</button>' + (seesAll() || JOB_ROLES.test(role()) ? '<button type="button" class="gccc-btn" data-cclist="1">📋 Jobs over budget</button>' : '')
+    + '<button type="button" class="gccc-btn" data-cccodes="1">🏷 Code list</button><button type="button" class="gccc-btn" data-ccclose="1">✕ Close</button></div>'
+    + rep.notes.map(function(n){ return '<div class="gccc-note">⚠ ' + esc(n) + '</div>'; }).join('')
+    + (rep.unassigned.n ? '<div class="gccc-note info">' + rep.unassigned.n + ' item' + (rep.unassigned.n === 1 ? '' : 's') + ' (' + money(rep.unassigned.actual) + ' of cost) have no code yet — they are in <b>Unassigned</b>. Give them a code on the Assign tab.</div>' : '')
+    + '<div class="gccc-tabs" role="tablist"><button type="button" class="gccc-tab' + (JV.tab === 'sum' ? ' on' : '') + '" data-cctab="sum" role="tab">📊 Budget vs actual</button><button type="button" class="gccc-tab' + (JV.tab === 'asg' ? ' on' : '') + '" data-cctab="asg" role="tab">🏷 Assign codes</button></div>'
+    + '<div data-ccbody="1">' + (JV.tab === 'asg' ? assignHtml(rep, p) : sumHtml(rep)) + '</div>';
+  ov.scrollTop = y;
+}
+function open(pid){
+  var p = proj(pid);
+  if (!allowed()) { toast('Cost codes are for PMs, APMs, estimators, the office and admins.', true); return null; }
+  if (p && !canJob(p)) { toast('This job is not open to you.', true); return null; }
+  JV.pid = s(pid); JV.tab = JV.tab || 'sum';
+  var ov = overlay('gccc-job'); paintJob();
+  load().then(function(){ if (ov.isConnected) paintJob(); repaintBars(); });
+  return ov;
+}
+/* picks: kept together and written once (a person picking ten codes in a row is one save) */
+function stage(fn){
+  var pid = JV.pid; JV.pend[pid] = JV.pend[pid] || []; JV.pend[pid].push(fn);
+  if (JV.timer) return; JV.timer = later(flush, 500);
+}
+function flush(){
+  JV.timer = 0;
+  Object.keys(JV.pend).forEach(function(pid){
+    var fns = JV.pend[pid]; delete JV.pend[pid]; if (!fns || !fns.length) return;
+    var p = proj(pid); if (!p || !canJob(p)) return;
+    var ok = saveJob(pid, function(q){ q.ccMap = Object.assign({}, q.ccMap || {}); q.ccCoCost = Object.assign({}, q.ccCoCost || {}); fns.forEach(function(f){ f(q); });
+      if (!Object.keys(q.ccCoCost).length) delete q.ccCoCost; q.ccLog = arr(q.ccLog).concat([{ at: nowIso(), by: s(meU().name), n: fns.length }]).slice(-40); return q; }, 'cost codes');
+    if (!ok) toast('Not saved — the jobs list is not ready yet. Try again in a moment.', true);
+  });
+  repaintBars(); paintSoon();
+}
+/* a person typing in the screen (a cost budget) keeps their box: the screen is redrawn when they leave it */
+function paintSoon(){
+  var ov = D.getElementById('gccc-job'), a = D.activeElement;
+  if (ov && a && ov.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.hasAttribute('data-ccco')) {
+    if (!a.__gcccWait) { a.__gcccWait = true; a.addEventListener('blur', function(){ later(paintJob, 0); }, { once: true }); }
+    return;
+  }
+  paintJob();
+}
+function fill(){
+  var rep = report(JV.pid); if (!rep) return;
+  var n = 0, d = doc(), map = {};
+  rep.codes.forEach(function(b){ ['budget', 'committed', 'actual'].forEach(function(g){ b.items[g].forEach(function(it){ if (it.code) return; var sg = C.suggest([it.cat, it.desc].join(' '), d); if (sg) { map[it.key] = sg; n++; } }); }); });
+  if (!n) { toast('Nothing to fill — no blank line matched a trade on the list.'); return; }
+  stage(function(q){ Object.keys(map).forEach(function(k){ q.ccMap[k] = map[k]; }); });
+  toast(n + ' blank' + (n === 1 ? '' : 's') + ' filled from the trade — check them and change any that are wrong.');
+}
+
+/* ════ 📋 Jobs over budget (company-wide for admins / owners / the office; a PM's own jobs) ════ */
+var LV = { done: false };
+function listReports(){
+  return projects().filter(function(p){ return realJob(p) && canJob(p) && (LV.done || !DONE.test(low(p.status))); })
+    .map(function(p){ try { return report(p.id); } catch (e) { warn(e); return null; } }).filter(Boolean);
+}
+function paintList(){
+  var ov = D.getElementById('gccc-list'); if (!ov) return;
+  var all = listReports(), flagged = all.filter(function(r){ return r.flag; }).sort(function(a, b){ return (a.flag === b.flag ? 0 : a.flag === 'red' ? -1 : 1) || ((b.total.pctUsed || 0) - (a.total.pctUsed || 0)); });
+  var h = '<div class="gccc-hd"><h2>📋 Jobs over budget' + (seesAll() ? '' : ' — your jobs') + ' ' + chip(flagged.length ? 'red' : 'ok', flagged.length + ' flagged') + '</h2>'
+    + '<label class="gccc-mut" style="display:flex;align-items:center;gap:6px"><input type="checkbox" data-ccdone="1"' + (LV.done ? ' checked' : '') + '> include finished jobs</label>'
+    + '<button type="button" class="gccc-btn" data-cccsv="list">⬇ CSV</button><button type="button" class="gccc-btn" data-cccodes="1">🏷 Code list</button><button type="button" class="gccc-btn" data-ccclose="1">✕ Close</button></div>';
+  h += '<div class="gccc-mut" style="margin:0 0 10px">' + all.length + ' job' + (all.length === 1 ? '' : 's') + ' checked. Red = a cost code over its budget (or cost on a code with no budget). Amber = at ' + doc().warnPct + '% of budget, or % spent more than ' + doc().aheadPts + ' points ahead of % complete.</div>';
+  if (!flagged.length) h += '<div class="gccc-note info">No job is over budget or near it. 👍</div>';
+  else {
+    h += '<div class="gccc-wrap gccc-sumtable"><table class="gccc-t"><thead><tr><th>Job</th><th class="gccc-hide-sm">PM</th><th>Warning</th><th class="n">Budget</th><th class="n">Actual + open</th><th class="n">% used</th><th class="n gccc-hide-sm">% complete</th><th></th></tr></thead><tbody>'
+      + flagged.map(function(r){
+        var worst = r.codes.filter(function(b){ return b.flag; }).slice(0, 3).map(function(b){ return b.code + ' ' + b.name + ': ' + b.why; });
+        return '<tr class="' + r.flag + '"><td><b>' + esc(r.name) + '</b><div class="gccc-mut">' + esc(worst.join(' · ')) + '</div></td><td class="gccc-hide-sm">' + esc(r.pm) + '</td><td>' + flagChip(r) + '</td>'
+          + '<td class="n">' + money0(r.total.budget) + '</td><td class="n">' + money0(r.total.exposure) + '</td><td class="n">' + (r.total.pctUsed == null ? '—' : r.total.pctUsed + '%') + '</td><td class="n gccc-hide-sm">' + (r.pct == null ? '—' : r.pct + '%') + '</td>'
+          + '<td><button type="button" class="gccc-btn" data-ccopen="' + esc(r.pid) + '">Open ›</button></td></tr>';
+      }).join('') + '</tbody></table></div>';
+    h += '<div class="gccc-cards">' + flagged.map(function(r){
+      return '<div class="gccc-card ' + r.flag + '"><b>' + esc(r.name) + '</b> ' + flagChip(r) + '<div class="r"><span>Budget</span><b>' + money0(r.total.budget) + '</b></div><div class="r"><span>Actual + open</span><b>' + money0(r.total.exposure) + '</b></div>'
+        + '<div class="r"><span>% used / complete</span><b>' + (r.total.pctUsed == null ? '—' : r.total.pctUsed + '%') + ' / ' + (r.pct == null ? '—' : r.pct + '%') + '</b></div><div style="margin-top:6px"><button type="button" class="gccc-btn" data-ccopen="' + esc(r.pid) + '">Open ›</button></div></div>';
+    }).join('') + '</div>';
+  }
+  ov.querySelector('.gccc-box').innerHTML = h;
+  ov.__reps = flagged;
+}
+function openList(){
+  if (!allowed()) { toast('The over-budget list is for PMs, APMs, estimators, the office and admins.', true); return null; }
+  var ov = overlay('gccc-list'); paintList();
+  load().then(function(){ if (ov.isConnected) paintList(); });
+  return ov;
+}
+
+/* ════ 🏷 The cost-code list (admins change it; everyone allowed in reads it) ════ */
+var CV = { draft: null, q: '', showArch: false, msg: '', bad: false, busy: false };
+function paintCodes(){
+  var ov = D.getElementById('gccc-codes'); if (!ov) return;
+  var adm = isAdmin(), d = CV.draft || doc(), q = low(CV.q);
+  var list = d.codes.filter(function(c){ return (CV.showArch || !c.archived) && (!q || low(c.code + ' ' + c.name).indexOf(q) >= 0); });
+  var h = '<div class="gccc-hd"><h2>🏷 Cost codes ' + chip('mut', d.codes.filter(function(c){ return !c.archived; }).length + ' active') + '</h2>'
+    + (adm ? '<button type="button" class="gccc-btn pri" data-ccsave="1"' + (CV.draft && !CV.busy ? '' : ' disabled') + '>' + (CV.busy ? 'Saving…' : '💾 Save') + '</button>' : '')
+    + '<button type="button" class="gccc-btn" data-ccclose="1">✕ Close</button></div>';
+  if (CV.msg) h += '<div class="gccc-note' + (CV.bad ? '' : ' info') + '">' + esc(CV.msg) + '</div>';
+  if (d.seeded && !CV.draft) h += '<div class="gccc-note info">This is the standard starting list (CSI-style divisions, codes and names only).' + (adm ? ' Change anything you like, then 💾 Save to make it the company list.' : '') + '</div>';
+  if (!adm) h += '<div class="gccc-mut" style="margin:0 0 8px">Only an admin can change the list or the warning settings.</div>';
+  h += '<div class="gccc-g">⚠ Early warning</div><div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:13px">'
+    + '<label>Warn at <input class="gccc-in" style="width:70px" inputmode="numeric" data-ccwarn="1" value="' + esc(d.warnPct) + '"' + (adm ? '' : ' disabled') + '> % of budget used</label>'
+    + '<label>…or when % spent is more than <input class="gccc-in" style="width:70px" inputmode="numeric" data-ccahead="1" value="' + esc(d.aheadPts) + '"' + (adm ? '' : ' disabled') + '> points ahead of % complete</label></div>';
+  h += '<div class="gccc-g">Codes</div><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 8px"><input class="gccc-in" style="width:220px" placeholder="🔎 Search codes" data-ccq="1" value="' + esc(CV.q) + '"><label class="gccc-mut"><input type="checkbox" data-ccarch="1"' + (CV.showArch ? ' checked' : '') + '> show archived</label></div>';
+  if (adm) h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px"><input class="gccc-in" style="width:110px" placeholder="09 29 00" data-ccnewc="1" aria-label="New code"><input class="gccc-in" style="width:240px" placeholder="Name" data-ccnewn="1" aria-label="New code name"><button type="button" class="gccc-btn" data-ccadd="1">＋ Add code</button></div>';
+  h += '<div class="gccc-wrap"><table class="gccc-t"><thead><tr><th>Code</th><th>Name</th><th class="gccc-hide-sm">Division</th>' + (adm ? '<th></th>' : '') + '</tr></thead><tbody>'
+    + list.map(function(c){
+      return '<tr' + (c.archived ? ' style="opacity:.55"' : '') + '><td><b>' + esc(c.code) + '</b></td><td>' + (adm ? '<input class="gccc-in" style="width:100%;max-width:320px" data-ccname="' + esc(c.code) + '" value="' + esc(c.name) + '" aria-label="Name">' : esc(c.name)) + (c.archived ? ' <span class="gccc-mut">archived</span>' : '') + '</td>'
+        + '<td class="gccc-hide-sm gccc-mut">' + esc(C.divOf(c.code) + ' ' + (C.DIVS[C.divOf(c.code)] || '')) + '</td>'
+        + (adm ? '<td><button type="button" class="gccc-btn" data-ccarc="' + esc(c.code) + '">' + (c.archived ? '♻ Restore' : '🗄 Archive') + '</button></td>' : '') + '</tr>';
+    }).join('') + (list.length ? '' : '<tr><td colspan="4" class="gccc-mut" style="padding:12px">No code matches.</td></tr>') + '</tbody></table></div>';
+  h += '<div class="gccc-mut" style="margin-top:8px">Archived codes stay on the jobs that already use them; they are only taken out of the pick lists.</div>';
+  var foc = D.activeElement && ov.contains(D.activeElement) ? D.activeElement.getAttribute('data-ccq') : null;
+  ov.querySelector('.gccc-box').innerHTML = h;
+  if (foc) { var qi = ov.querySelector('[data-ccq]'); if (qi) { qi.focus(); try { qi.setSelectionRange(qi.value.length, qi.value.length); } catch (e) {} } }
+}
+function draft(){ if (!CV.draft) CV.draft = JSON.parse(JSON.stringify(doc())); return CV.draft; }
+function openCodes(){
+  if (!allowed()) { toast('The cost-code list is for staff who work with job costs.', true); return null; }
+  CV.draft = null; CV.msg = ''; CV.bad = false; CV.q = '';
+  var ov = overlay('gccc-codes'); paintCodes();
+  load(true).then(function(){ if (ov.isConnected && !CV.draft) paintCodes(); });
+  return ov;
+}
+
+/* ── one click / change listener for all three screens ── */
+D.addEventListener('click', function(e){
+  var t = e.target; if (!t || !t.closest) return;
+  var b = t.closest('[data-mkt2="costcodes"] button,[data-ccclose],[data-cccsv],[data-cclist],[data-cccodes],[data-cctab],[data-ccopen],[data-ccfill],[data-ccsave],[data-ccadd],[data-ccarc],[data-gccc-hub]');
+  if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  var v, ov = b.closest('.gccc-ov');
+  if (b.closest('[data-mkt2="costcodes"]')) { open(b.getAttribute('data-pid')); return; }
+  if ((v = b.getAttribute('data-gccc-hub')) != null) { try { if (typeof W._gcCloseHub === 'function') W._gcCloseHub(); } catch (x) {} if (v === 'list') openList(); else openCodes(); return; }
+  if (b.hasAttribute('data-ccclose')) { if (ov) ov.remove(); return; }
+  if (b.hasAttribute('data-cclist')) { openList(); return; }
+  if (b.hasAttribute('data-cccodes')) { openCodes(); return; }
+  if ((v = b.getAttribute('data-ccopen')) != null) { if (ov) ov.remove(); open(v); return; }
+  if ((v = b.getAttribute('data-cctab')) != null) { JV.tab = v; paintJob(); return; }
+  if (b.hasAttribute('data-ccfill')) { fill(); return; }
+  if ((v = b.getAttribute('data-cccsv')) != null) {
+    if (v === 'job') { var r = report(JV.pid); if (r && download('cost-codes-' + fileName(r.name) + '.csv', C.csvJob(r))) toast('⬇ CSV downloaded.'); }
+    else { var L = (D.getElementById('gccc-list') || {}).__reps || []; if (download('jobs-over-budget.csv', C.csvList(L))) toast('⬇ CSV downloaded.'); }
+    return;
+  }
+  if (!isAdmin()) return;
+  if (b.hasAttribute('data-ccadd')) {
+    var bx = b.closest('.gccc-box'), ci = bx.querySelector('[data-ccnewc]'), ni = bx.querySelector('[data-ccnewn]'), code = C.fmtCode(ci.value), name = s(ni.value);
+    if (!code) { CV.msg = 'Type the code as six digits, like 09 29 00.'; CV.bad = true; paintCodes(); return; }
+    var d = draft(); if (d.codes.some(function(c){ return c.code === code; })) { CV.msg = code + ' is already on the list' + (d.codes.filter(function(c){ return c.code === code; })[0].archived ? ' (archived — show archived to restore it).' : '.'); CV.bad = true; paintCodes(); return; }
+    d.codes.push({ code: code, name: name || (C.DIVS[C.divOf(code)] || 'Cost code'), addedBy: s(meU().name), addedAt: nowIso() }); CV.draft = C.cleanDoc(d); CV.msg = code + ' added — 💾 Save to keep it.'; CV.bad = false; paintCodes(); return;
+  }
+  if ((v = b.getAttribute('data-ccarc')) != null) {
+    var d2 = draft(); d2.codes = d2.codes.map(function(c){ if (c.code !== v) return c; var o = Object.assign({}, c); if (o.archived) { delete o.archived; delete o.archivedAt; delete o.archivedBy; } else { o.archived = true; o.archivedAt = nowIso(); o.archivedBy = s(meU().name); } return o; });
+    CV.msg = 'Changed — 💾 Save to keep it.'; CV.bad = false; paintCodes(); return;
+  }
+  if (b.hasAttribute('data-ccsave')) {
+    if (!CV.draft) return; CV.busy = true; paintCodes();
+    saveDoc(CV.draft).then(function(r){ CV.busy = false; if (r.ok) { CV.draft = null; CV.msg = '✓ Saved — the list and warning settings are the company\'s now.'; CV.bad = false; } else { CV.msg = r.error; CV.bad = true; } paintCodes(); });
+    return;
+  }
+}, true);
+D.addEventListener('change', function(e){
+  var t = e.target; if (!t || !t.getAttribute) return;
+  var v;
+  if ((v = t.getAttribute('data-cckey')) != null) { var code = t.value; stage(function(q){ if (code === '-' ) q.ccMap[v] = '-'; else q.ccMap[v] = code; }); return; }
+  if ((v = t.getAttribute('data-ccco')) != null) { var raw = s(t.value).replace(/[$,\s]/g, ''); if (raw !== '' && !/^-?\d+(\.\d+)?$/.test(raw)) { toast('Type the cost budget as a number, like 1250.', true); return; } stage(function(q){ if (raw === '') delete q.ccCoCost[v]; else q.ccCoCost[v] = Math.round(parseFloat(raw) * 100) / 100; }); return; }
+  if (t.hasAttribute('data-ccest')) { var id = s(t.value); stage(function(q){ if (id) q.ccBudgetEstId = id; else delete q.ccBudgetEstId; }); return; }
+  if (t.hasAttribute('data-ccdone')) { LV.done = !!t.checked; paintList(); return; }
+  if (t.hasAttribute('data-ccarch')) { CV.showArch = !!t.checked; paintCodes(); return; }
+  if (!isAdmin()) return;
+  if ((v = t.getAttribute('data-ccname')) != null) { var d = draft(), nm = s(t.value).slice(0, 80); d.codes = d.codes.map(function(c){ return c.code === v ? Object.assign({}, c, { name: nm || c.name }) : c; }); CV.msg = 'Changed — 💾 Save to keep it.'; CV.bad = false; paintCodes(); return; }
+  if (t.hasAttribute('data-ccwarn') || t.hasAttribute('data-ccahead')) {
+    var n = num(t.value), w = t.hasAttribute('data-ccwarn');
+    if (w ? (n < 50 || n > 150) : (n < 0 || n > 100)) { CV.msg = w ? 'The warning must be between 50 and 150 %.' : 'The margin must be between 0 and 100 points.'; CV.bad = true; paintCodes(); return; }
+    draft()[w ? 'warnPct' : 'aheadPts'] = n; CV.msg = 'Changed — 💾 Save to keep it.'; CV.bad = false; paintCodes(); return;
+  }
+}, true);
+D.addEventListener('input', function(e){ var t = e.target; if (t && t.getAttribute && t.hasAttribute('data-ccq')) { CV.q = t.value; paintCodes(); } }, true);
+
+/* ════ the 🧰 Job tools button with its badge (the bar keeps [data-mkt2] children across its rebuilds) ════ */
+function btnHtml(pid){
+  var r = null; try { r = report(pid); } catch (e) { warn(e); }
+  var badge = r && r.flag === 'red' ? '<span class="gccc-chip red" title="' + esc(r.reds + ' cost code(s) over budget') + '">● ' + r.reds + '</span>' : r && r.flag === 'amber' ? '<span class="gccc-chip amber" title="' + esc(r.ambers + ' cost code(s) near budget') + '">● ' + r.ambers + '</span>' : '';
+  return '<button type="button" data-pid="' + esc(pid) + '" data-ccflag="' + esc(r ? r.flag : '') + '">💲 Cost codes' + badge + '</button>';
+}
+function decoBar(b){
+  try {
+    if (!b || !b.getAttribute) return;
+    var pid = b.getAttribute('data-pid'); if (!pid) return;
+    var have = b.querySelector('[data-mkt2="costcodes"]');
+    if (!canJob(proj(pid))) { if (have) have.remove(); return; }
+    css();
+    var html = btnHtml(pid);
+    if (have) { if (have.__h !== html) { have.innerHTML = html; have.__h = html; } return; }
+    var w = D.createElement('span'); w.setAttribute('data-mkt2', 'costcodes'); w.style.display = 'contents'; w.innerHTML = html; w.__h = html;
+    b.appendChild(w);
+  } catch (e) { warn(e); }
+}
+function repaintBars(){ try { Array.prototype.forEach.call(D.querySelectorAll('.gc-a8-bar[data-pid]'), decoBar); } catch (e) {} }
+function wrapDeco(){
+  var f = W._gcMkt2Deco; if (typeof f !== 'function') return false; if (f.__gcCostCodes) return true;
+  var w = function(b){ var r = f.apply(this, arguments); decoBar(b); return r; };
+  Object.keys(f).forEach(function(k){ try { w[k] = f[k]; } catch (e) {} });
+  w.__gcCostCodes = true; W._gcMkt2Deco = w;
+  repaintBars();
+  return true;
+}
+/* the bar is rebuilt when the job changes — keep the badge current (no timer: when the bar itself changes) */
+var MO = null;
+function watchBars(){
+  if (MO || typeof MutationObserver !== 'function' || !D.body) return;
+  var pend = 0;
+  MO = new MutationObserver(function(){ if (pend) return; pend = 1; later(function(){ pend = 0; Array.prototype.forEach.call(D.querySelectorAll('.gc-a8-bar[data-pid]'), function(b){ if (!b.querySelector('[data-mkt2="costcodes"]')) decoBar(b); }); }, 150); });
+  MO.observe(D.body, { childList: true, subtree: true });
+}
+var tries = 0;
+function boot(){ var ok = wrapDeco(); watchBars(); if (!ok && ++tries < 40) later(boot, 1500); }
+later(boot, 400);
+
+/* ════ the 💎 menu: 💲 Jobs over budget · 🏷 Cost codes ════ */
+function hubPlace(panel){
+  try {
+    if (!panel || !panel.isConnected || panel.querySelector('#gccc-hub') || !allowed()) return;
+    var box = D.createElement('div'); box.id = 'gccc-hub';
+    var IT = 'display:flex;align-items:center;gap:10px;padding:10px;border-radius:6px;cursor:pointer;font-size:13px;font-weight:600;color:#1f2937;border-bottom:1px solid #f1f5f9;';
+    box.innerHTML = '<div class="gc-hub-item" data-gccc-hub="list" data-label="Jobs over budget" style="' + IT + '"><span class="gc-hub-icon" style="font-size:18px">💲</span><span>Jobs over budget (cost codes)</span></div>'
+      + '<div class="gc-hub-item" data-gccc-hub="codes" data-label="Cost codes" style="' + IT + '"><span class="gc-hub-icon" style="font-size:18px">🏷</span><span>Cost-code list' + (isAdmin() ? ' &amp; warning settings' : '') + '</span></div>';
+    var sc = panel.querySelector('#gc-dm-shortcuts');
+    if (sc) sc.appendChild(box); else { var first = null; for (var c = panel.firstChild; c; c = c.nextSibling) { if (c.classList && c.classList.contains('gc-hub-sec')) { first = c; break; } } if (first) panel.insertBefore(box, first); else panel.appendChild(box); }
+  } catch (e) { warn(e); }
+}
+D.addEventListener('gc-hub-open', function(e){
+  var p = e && e.detail && e.detail.panel; if (!p) p = D.querySelector('.gc-hub-panel');
+  hubPlace(p); later(function(){ hubPlace(p); }, 350);
+});
+
+W._gcCostCodes = { open: open, openList: openList, openCodes: openCodes, report: report, doc: doc, load: load, canJob: canJob, repaint: repaintBars,
+  state: function(){ return { role: role(), admin: isAdmin(), all: seesAll(), allowed: allowed(), codes: doc().codes.length, cloud: LS.cloud, seeded: !!doc().seeded, warnPct: doc().warnPct, aheadPts: doc().aheadPts }; } };
+try { console.log('[GC] 💲 Cost codes (patch COSTCODES) — _gcCostCodes.state()'); } catch (e) {}
 })(window);
 </script>
 <script src="safety-core.js"></script>   <!-- SAFETYTRAIN: the content, papers and job rules (the server requires the same file) -->
