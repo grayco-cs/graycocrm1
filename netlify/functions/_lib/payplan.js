@@ -33,6 +33,7 @@ function dayMs(d){ return Date.parse(d + 'T12:00:00Z'); }
 function addDays(d, n){ var x = new Date(dayMs(d) + n * 864e5); return x.toISOString().slice(0, 10); }
 function daysBetween(a, b){ return Math.round((dayMs(b) - dayMs(a)) / 864e5); }
 function inRange(d, from, to){ return !!d && (!from || d >= from) && (!to || d <= to); }
+var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 function clip(v, n){ var t = s(v).replace(/\s+/g, ' '); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
 
 /* ── the kinds of pay a contract can hold ── */
@@ -237,7 +238,7 @@ function ruleText(c){
   var p = c.params || {}, t = c.type;
   var jobs = { sold: 'jobs they sold', pm: 'jobs they run as PM', sold_or_pm: 'jobs they sold or run as PM', all: 'all company jobs' }[low(p.jobs)] || 'their jobs';
   var basis = { contract: 'the contract price', gross_profit: 'gross profit', collected: 'cash collected' }[low(p.basis)] || 'an amount the contract does not name';
-  var earned = { signed: 'when the contract is signed', completed: 'when the job is completed', collected: 'as the customer pays' }[low(p.earned)] || '(when earned is not stated)';
+  var earned = { signed: 'when the contract is signed', completed: 'when the job is completed', collected: 'as the customer pays' }[low(p.earned)] || (low(p.basis) === 'gross_profit' && low(p.pay_when) !== 'paid_in_full' ? 'as the customer pays (company rule: commission on gross profit is paid per payment received)' : '(when earned is not stated)');
   var per = function(x){ return x ? ' per ' + String(x).replace(/_/g, ' ') : ''; };
   if (t === 'hourly') return money(p.rate) + ' an hour' + (p.exempt === true ? ' (exempt — no overtime)' : has(p.ot_multiplier) || has(p.ot_after_weekly) || has(p.ot_after_daily) ? '; overtime ' + (num(p.ot_multiplier) || 1.5) + '× over ' + (has(p.ot_after_daily) ? num(p.ot_after_daily) + ' hours a day' : (num(p.ot_after_weekly) || 40) + ' hours a week') : '; overtime not stated in the contract');
   if (t === 'salary') return (has(p.annual) ? money(p.annual) + ' a year' : money(p.per_period) + ' a pay period') + (p.exempt === true ? ' (exempt)' : p.exempt === false ? ' (non-exempt)' : '');
@@ -281,9 +282,9 @@ function summary(versions, name, onDate){
 function weekMon(d){ var x = new Date(dayMs(d)); var wd = (x.getUTCDay() + 6) % 7; return addDays(d, -wd); }
 function calc(versions, inp, opts){
   inp = inp || {}; opts = opts || {};
-  var from = d10(inp.from), to = d10(inp.to), lines = [], pending = [], notes = [], seen = {};
+  var from = d10(inp.from), to = d10(inp.to), lines = [], pending = [], notes = [], info = [], seen = {};
   var weekOf = typeof opts.weekOf === 'function' ? opts.weekOf : weekMon;
-  if (!from || !to || to < from) return { lines: [], pending: [], notes: ['No pay period.'], total: 0 };
+  if (!from || !to || to < from) return { lines: [], pending: [], notes: ['No pay period.'], info: [], total: 0 };
   var periodDays = daysBetween(from, to) + 1, end = planAt(versions, to);
   function note(c, t){ var k = (c ? c.id : '') + t; if (seen[k]) return; seen[k] = 1; notes.push((c ? TYPES[c.type] + ': ' : '') + t); }
   function line(c, amount, why, extra){ lines.push(Object.assign({ compId: c.id, type: c.type, label: c.label || TYPES[c.type], amount: r2(amount), why: why, words: cite(c), version: c._v ? c._v.version : null }, extra || {})); }
@@ -292,6 +293,17 @@ function calc(versions, inp, opts){
   var freq = termsFreq || freqKey(opts.frequency) || '';
   var perYear = FREQ[freq] || 0;
   var freqWhy = termsFreq ? 'paid ' + freq + ' (contract)' : freq ? 'paid ' + freq + ' (Payroll setup — the contract does not say)' : '';
+  /* OWNER ANSWER 3 (12/13): a monthly item (allowance, monthly bonus, monthly draw) is paid ONCE a month, in full, on the first payroll of the
+     month — never split across checks. The first payroll of the month: this check's pay date, when the check before it (one pay frequency
+     earlier) was paid in an earlier month. The caller may say it outright (inp.firstOfMonth). */
+  var payDate = d10(inp.payDate) || to;
+  var step = { weekly: 7, biweekly: 14, semimonthly: 15, monthly: 31 }[freq] || periodDays;
+  var firstOfMonth = typeof inp.firstOfMonth === 'boolean' ? inp.firstOfMonth : addDays(payDate, -step).slice(0, 7) < payDate.slice(0, 7);
+  var monthName = MONTHS[+payDate.slice(5, 7) - 1] + ' ' + payDate.slice(0, 4);
+  function monthly(c, amt, what){
+    if (firstOfMonth) line(c, amt, money(amt) + ' a month' + (what ? ' ' + what : '') + ' — paid once a month, in full, on the first payroll of ' + monthName + ' (pay date ' + payDate + ')', { monthly: true });
+    else info.push((c.label || TYPES[c.type]) + ': ' + money(amt) + ' a month — paid on the first payroll of ' + monthName + ', not on this check (pay date ' + payDate + ')');
+  }
   /* raises on a date: the base rate on day d */
   function rateOn(c, d, comps){
     var p = c.params || {}, rate = num(c.type === 'salary' ? p.annual : p.rate), src = null;
@@ -362,7 +374,7 @@ function calc(versions, inp, opts){
       var amt = num(p.amount);
       if (!per || /period|check/.test(per)) line(c, amt, money(amt) + ' each pay period');
       else if (/week/.test(per)) line(c, amt * periodDays / 7, money(amt) + ' a week × ' + r2(periodDays / 7) + ' weeks');
-      else if (/month/.test(per)) { if (perYear) line(c, amt * 12 / perYear, money(amt) + ' a month × 12 ÷ ' + perYear + ' (' + freqWhy + ')'); else note(c, 'how often pay goes out is not known — a monthly allowance was not split'); }
+      else if (/month/.test(per)) monthly(c, amt);
       else if (/year|annual/.test(per)) { if (perYear) line(c, amt / perYear, money(amt) + ' a year ÷ ' + perYear + ' (' + freqWhy + ')'); else note(c, 'how often pay goes out is not known'); }
     }
     if (c.type === 'bonus') bonus(c, p);
@@ -380,6 +392,7 @@ function calc(versions, inp, opts){
       if (num(v) >= num(p.target_value)) line(c, num(p.amount), (m || 'target') + ' ' + num(v) + ' ≥ ' + num(p.target_value)); else note(c, (m || 'target') + ' ' + num(v) + ' is under ' + num(p.target_value) + ' — no bonus'); return; }
     if (k === 'profit_share') { if (has(inp.companyProfit)) line(c, num(inp.companyProfit) * num(p.pct) / 100, pctTxt(p.pct) + ' × company profit ' + money(inp.companyProfit)); else pending.push({ compId: c.id, type: c.type, amount: null, trigger: 'when company profit is known', words: cite(c) }); return; }
     if (/period|check/.test(low(p.per))) line(c, num(p.amount), money(p.amount) + ' each pay period');
+    else if (/month/.test(low(p.per))) monthly(c, num(p.amount), 'bonus');
     else note(c, 'no date or schedule for this bonus — pay by hand when due');
   }
   /* 5. commission — jobs tied to them by the job's role fields (the caller fills roles; never a name) */
@@ -392,10 +405,26 @@ function calc(versions, inp, opts){
     var p = c.params, pct = num(p.pct) / 100, e = low(p.earned), b = low(p.basis), pw = low(p.pay_when) || 'earned';
     jobsFor(p).forEach(function(job){
       var nm = s(job.name) || s(job.id);
+      var asb = job.estimatorAssigned ? ' — estimator assigned by ' + s(job.estimatorAssigned.by) + ' ' + s(job.estimatorAssigned.at).slice(0, 10) + ' (no estimator was listed on the job)' : '';
+      /* OWNER ANSWER 4 (12/13): commission on gross profit is paid when the CUSTOMER PAYS — per payment received, in proportion to the amount
+         collected (GP × payment ÷ contract × %). A partial payment pays a partial commission; a refund / chargeback reverses its share.
+         Used unless the contract's own words time it otherwise (earned when signed / completed, or paid once paid in full). */
+      if (b === 'gross_profit' && e !== 'signed' && e !== 'completed' && pw !== 'paid_in_full') {
+        var gp = has(job.gp) ? num(job.gp) : null, k = num(job.contract);
+        var inPer = arr(job.collections).filter(function(x){ var d = d10(x.date); return inRange(d, from, to) && usableOn(c, d) && num(x.amount); });
+        if (gp == null || k <= 0) { if (inPer.length) note(c, (gp == null ? 'gross profit is not entered' : 'the contract price is not entered') + ' for ' + nm + ' — commission on payments received not figured'); return; }
+        inPer.forEach(function(x){ var a = num(x.amount), d = d10(x.date), share = gp * a / k;
+          commLines.push([c, share * pct, a < 0
+            ? 'refund / chargeback ' + money(-a) + ' on ' + nm + ' ' + d + ' reverses ' + pctTxt(p.pct) + ' × ' + money(gp) + ' gross profit × ' + money(-a) + ' ÷ ' + money(k) + ' contract'
+            : pctTxt(p.pct) + ' × ' + money(gp) + ' gross profit × ' + money(a) + ' collected ' + d + ' ÷ ' + money(k) + ' contract — ' + nm + ' (paid as the customer pays)' + asb, { job: job.id, collected: r2(a) }]); });
+        var toDate = arr(job.collections).filter(function(x){ return d10(x.date) <= to; }).reduce(function(t, x){ return t + num(x.amount); }, 0);
+        var left = gp * Math.max(0, k - toDate) / k;
+        if (left > 0.005) pending.push({ compId: c.id, type: c.type, job: job.id, amount: r2(left * pct), trigger: 'paid as the customer pays — ' + money(Math.max(0, k - toDate)) + ' of ' + money(k) + ' not collected yet on ' + nm, words: cite(c) });
+        return;
+      }
       if (e === 'collected' || b === 'collected' || pw === 'collected') {
-        if (b === 'gross_profit') { note(c, 'how gross profit is split across payments is not stated — not figured for ' + nm); return; }
         var got = 0;
-        arr(job.collections).forEach(function(x){ var d = d10(x.date); if (!inRange(d, from, to) || !usableOn(c, d)) return; got += num(x.amount); commLines.push([c, num(x.amount) * pct, pctTxt(p.pct) + ' × ' + money(x.amount) + ' collected ' + d + ' on ' + nm, { job: job.id }]); });
+        arr(job.collections).forEach(function(x){ var d = d10(x.date); if (!inRange(d, from, to) || !usableOn(c, d) || !num(x.amount)) return; got += num(x.amount); commLines.push([c, num(x.amount) * pct, num(x.amount) < 0 ? 'refund / chargeback ' + money(-num(x.amount)) + ' on ' + nm + ' ' + d + ' reverses ' + pctTxt(p.pct) + ' of it' : pctTxt(p.pct) + ' × ' + money(x.amount) + ' collected ' + d + ' on ' + nm + asb, { job: job.id }]); });
         var bal = num(job.contract) - arr(job.collections).filter(function(x){ return d10(x.date) <= to; }).reduce(function(t, x){ return t + num(x.amount); }, 0);
         if (bal > 0.005 && b !== 'collected') pending.push({ compId: c.id, type: c.type, job: job.id, amount: r2(bal * pct), trigger: 'earned as the customer pays — ' + money(bal) + ' not collected yet on ' + nm, words: cite(c) });
         return;
@@ -405,7 +434,7 @@ function calc(versions, inp, opts){
       if (base == null) { if (inRange(ev, from, to)) note(c, 'gross profit is not entered for ' + nm + ' — not figured'); return; }
       var payDay = ev;
       if (pw === 'paid_in_full') { var pf = d10(job.paidInFullAt); if (!pf) { if (ev <= to) pending.push({ compId: c.id, type: c.type, job: job.id, amount: r2(base * pct), trigger: 'earned ' + ev + '; paid once the customer has paid in full — not yet: ' + nm, words: cite(c) }); return; } payDay = pf > ev ? pf : ev; }
-      if (inRange(payDay, from, to) && usableOn(c, ev)) commLines.push([c, base * pct, pctTxt(p.pct) + ' × ' + money(base) + ' ' + (b === 'gross_profit' ? 'gross profit' : 'contract') + ' — ' + nm + ' ' + (e === 'signed' ? 'signed' : 'completed') + ' ' + ev + (payDay !== ev ? ', paid in full ' + payDay : ''), { job: job.id }]);
+      if (inRange(payDay, from, to) && usableOn(c, ev)) commLines.push([c, base * pct, pctTxt(p.pct) + ' × ' + money(base) + ' ' + (b === 'gross_profit' ? 'gross profit' : 'contract') + ' — ' + nm + ' ' + (e === 'signed' ? 'signed' : 'completed') + ' ' + ev + (payDay !== ev ? ', paid in full ' + payDay : '') + asb, { job: job.id }]);
     });
   });
   function usableOn(c, d){ return at(d).some(function(k){ return k.id === c.id && k._v === c._v; }); }
@@ -448,7 +477,7 @@ function calc(versions, inp, opts){
   var drawBal = num(inp.drawBalance), newBal = drawBal;
   endComps.filter(function(c){ return c.type === 'draw'; }).forEach(function(c){
     var p = c.params, D = num(p.amount);
-    if (/month/.test(low(p.per))) { if (!perYear) { note(c, 'how often pay goes out is not known — a monthly draw was not split'); return; } D = D * 12 / perYear; }
+    if (/month/.test(low(p.per))) { if (!firstOfMonth) { info.push((c.label || TYPES[c.type]) + ': the ' + money(D) + ' monthly draw is settled on the first payroll of ' + monthName + ', not on this check'); return; } }
     else if (/week/.test(low(p.per))) D = D * periodDays / 7;
     var C = commTotal;
     if (C < D) { line(c, D - C, 'draw ' + money(D) + ' − commission ' + money(C) + ' = ' + money(D - C) + ' paid to reach the draw' + (p.recoverable === true ? ' (recoverable: owed back from later commission)' : p.recoverable === false ? ' (not recoverable)' : '')); if (p.recoverable === true) newBal = r2(drawBal + D - C); else if (p.recoverable !== false) note(c, 'recoverable or not is not answered — the shortfall is not tracked'); }
@@ -467,7 +496,7 @@ function calc(versions, inp, opts){
     if (subject > cap) line(c, -(subject - Math.max(0, cap)), (onTotal ? 'pay ' : 'commission ') + money(subject) + ' is over the ' + money(p.amount) + ' cap' + (num(inp.capUsed && inp.capUsed[c.id]) ? ' (' + money(inp.capUsed[c.id]) + ' already used)' : '') + ' — ' + money(subject - Math.max(0, cap)) + ' over');
   });
   var termsInfo = end.terms ? { workerType: s(end.terms.params.worker_type), frequency: termsFreq, words: cite(end.terms) } : null;
-  return { from: from, to: to, lines: lines, pending: pending, notes: notes, total: sumLines(), commission: commTotal, drawBalance: newBal, terms: termsInfo, version: end.version ? end.version.version : null };
+  return { from: from, to: to, payDate: payDate, firstOfMonth: firstOfMonth, lines: lines, pending: pending, notes: notes, info: info, total: sumLines(), commission: commTotal, drawBalance: newBal, terms: termsInfo, version: end.version ? end.version.version : null };
 }
 
 /* ── what payroll has vs what the contract says (warn, never change) ── */
@@ -491,12 +520,64 @@ function profileCheck(versions, profile, d){
   return w;
 }
 
-/* admins only, by role (never a name) */
-function canSee(u){ u = u || {}; if (u.marketing === true || /marketing/.test(low(u.profile))) return false; return u.admin === true || /^(admin|administrator|owner)(\b|$)/.test(low(u.role)); }
+/* ── OWNER ANSWER 2 (12/13): a job with NO estimator listed → its commission is "Estimator TBA — owner assigns". Never the sold-by person,
+   never paid by itself: each such job with money or a milestone in the period is listed in the payroll draft for an ADMIN to pick the person
+   (the job then counts as theirs, with who assigned it in the why) or skip (no commission, kept). jobs: [{ id, name, noEstimator, contract, gp,
+   signedAt, completedAt, collections }]; decisions: { <jobId>: { decision: 'assign' | 'skip', person, personName, by, at } }. */
+function estimatorTba(jobs, from, to, decisions){
+  from = d10(from); to = d10(to); decisions = decisions || {};
+  return arr(jobs).filter(function(j){ return j && j.noEstimator; }).map(function(j){
+    var col = arr(j.collections).filter(function(x){ return inRange(d10(x.date), from, to) && num(x.amount); });
+    var why = col.map(function(x){ return (num(x.amount) < 0 ? 'refund ' + money(-num(x.amount)) : money(x.amount) + ' collected') + ' ' + d10(x.date); });
+    if (inRange(d10(j.signedAt), from, to)) why.push('signed ' + d10(j.signedAt)); if (inRange(d10(j.completedAt), from, to)) why.push('completed ' + d10(j.completedAt));
+    if (!why.length) return null;
+    var d = decisions[j.id] && /^(assign|skip)$/.test(s(decisions[j.id].decision)) ? decisions[j.id] : null;
+    return { job: j.id, name: s(j.name) || s(j.id), label: 'Estimator TBA — owner assigns', why: why.join(' · '), decision: d,
+      status: !d ? 'needs an admin decision — pick the person or skip; not paid until then' : d.decision === 'skip' ? 'skipped by ' + s(d.by) + ' — no commission' : 'assigned to ' + (s(d.personName) || s(d.person)) + ' by ' + s(d.by) };
+  }).filter(Boolean);
+}
+/* the job's roles for one person: 'pm' from the PM fields; 'sold' (the estimator's commission) from the ESTIMATOR fields only — never sold-by
+   (owner answer 2). A job with no estimator counts for a person only when an admin assigned it to them (tba decision). */
+function jobRoles(job, u, decisions){
+  job = job || {}; u = u || {}; var e = low(u.email), id = low(u.id), nm = low(u.name), r = [];
+  function is(v){ v = low(v); return !!v && (v === e || v === id); }
+  function isN(v){ v = low(v); return !!v && (v === e || v === id || (!!nm && v === nm)); }
+  if (is(job.pmEmail) || is(job.pmId) || is(job.pmUserId) || isN(job.pm)) r.push('pm');
+  if (!hasEstimator(job)) { var d = decisions && decisions[job.id]; if (d && d.decision === 'assign' && s(d.person) && low(d.person) === id) r.push('sold'); }
+  else if (is(job.estimatorEmail) || is(job.estimatorId) || isN(job.estimator) || isN(job.estimatorName)) r.push('sold');
+  return r;
+}
+function hasEstimator(job){ return !!(job && (s(job.estimatorEmail) || s(job.estimatorId) || s(job.estimator) || s(job.estimatorName))); }
+/* ── the ADP hand-off from a calc result: GrayCo pays through ADP — the CRM figures the numbers and hands them over; it never sends pay.
+   Same fields as Payroll → 🏦 ADP hand-off. Pending and "Estimator TBA" amounts are never on it. Allowances stay their own field (the admin
+   picks the ADP earnings code — taxable or not is not decided here). */
+function adpHandoff(res){
+  var o = { regHours: 0, otHours: 0, days: 0, dayAmount: 0, hourlyAmount: 0, salary: 0, commission: 0, bonus: 0, reimbursement: 0, allowance: 0, other: 0, notes: [] };
+  arr(res && res.lines).forEach(function(l){ var a = num(l.amount), t = l.type;
+    if (t === 'hourly') { if (l.ot) o.otHours += num(l.hours); else o.regHours += num(l.hours); o.hourlyAmount += a; }
+    else if (t === 'day_rate') { o.dayAmount += a; o.days += num((/^(\d+(\.\d+)?) day/.exec(s(l.why)) || [])[1]); }
+    else if (t === 'salary') o.salary += a;
+    else if (/commission|clawback|holdback|draw/.test(t) || (t === 'cap' && !/^pay /.test(s(l.why)))) o.commission += a;
+    else if (t === 'bonus') o.bonus += a;
+    else if (t === 'mileage' || t === 'per_diem') o.reimbursement += a;
+    else if (t === 'allowance') o.allowance += a;
+    else o.other += a; });
+  Object.keys(o).forEach(function(k){ if (typeof o[k] === 'number') o[k] = r2(o[k]); });
+  if (o.allowance) o.notes.push('Allowance ' + money(o.allowance) + ' — pick its ADP earnings code');
+  if (o.other) o.notes.push('Other contract pay ' + money(o.other) + ' (piece rate / minimum / cap) — add it on the ADP sheet');
+  if (arr(res && res.pending).length) o.notes.push(arr(res.pending).length + ' pending item(s) not on this check');
+  return o;
+}
+
+/* who: OWNER ANSWER 1 (12/13) — the office sees payroll like the admins (contracts, pay lines, "How we pay X and why") and prepares it
+   (adds a contract to be read); confirming, fixing, answering and the Estimator-TBA decision stay with the admins. By role, never a name. */
+function isMkt(u){ return u.marketing === true || /marketing/.test(low(u.profile)) || low(u.role) === 'marketing' || u.mkt_active === true; }
+function canAct(u){ u = u || {}; if (isMkt(u) || u.active === false) return false; return u.admin === true || /^(admin|administrator|owner)(\b|$)/.test(low(u.role)); }
+function canSee(u){ u = u || {}; if (isMkt(u) || u.active === false) return false; return canAct(u) || u.office === true || u.payroll === true || /^office/.test(low(u.role)) || low(u.profile) === 'office' || low(u.email).indexOf('office@') === 0; }
 
 var API = { TYPES: TYPES, NUMS: NUMS, FREQ: FREQ, judge: judge, usedNumbers: usedNumbers, numbersIn: numbersIn, holds: holds, clashes: clashes, wordRuns: wordRuns, wordsValue: wordsValue,
   normType: normType, planAt: planAt, usable: usable, openQuestion: openQuestion, ruleText: ruleText, cite: cite, summary: summary, calc: calc, compare: compare,
-  profileCheck: profileCheck, canSee: canSee, freqKey: freqKey, unitKey: unitKey, money: money, weekMon: weekMon, sameThing: sameThing };
+  profileCheck: profileCheck, canSee: canSee, canAct: canAct, estimatorTba: estimatorTba, jobRoles: jobRoles, hasEstimator: hasEstimator, adpHandoff: adpHandoff, freqKey: freqKey, unitKey: unitKey, money: money, weekMon: weekMon, sameThing: sameThing };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 else if (root) root._gcPayPlan = API;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));
