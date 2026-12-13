@@ -287,7 +287,15 @@ try {
   const re = await H.waitFor(S, async () => { if (!window._gcClockJob) return null; const p = document.getElementById('gccl-pill'), r = await window._gcClockJob.punch(); return p && r ? { t: p.innerText.replace(/\s+/g, ' '), out: r.clockOut, n: (r.jobSegs || []).length } : null; }, null, 60000);
   let ownR = null; { const l = H.cget('gc_timeclock_super_e_example_test'); ownR = Array.isArray(l) ? l.find(x => x.id === (two || {}).id) : null; }
   ok('E7 after a reload he is still clocked in (no clock-out written), still on Demo Office Refresh, with "Switch"', re && !re.out && re.n === 2 && /Demo Office Refresh\s*· Switch/.test(re.t) && ownR && !ownR.clockOut, { re, cloudOut: ownR && ownR.clockOut });
+  await S.ev(() => { if (!document.querySelector('#gccl-sheet')) document.getElementById('gccl-pill').click(); }); await H.waitFor(S, () => !!document.querySelector('#gccl-sheet [data-gccltout]'), null, 6000);
+  await S.ev(() => document.querySelector('#gccl-sheet [data-gccltout]').click());
+  const outR = await H.waitFor(S, async () => { const r = await window._gcClockJob.punch(); return r && r.clockOut ? r : null; }, null, 8000);
+  await sleep(600);
+  let ownO = null; for (let i = 0; i < 40; i++) { ownO = (H.cget('gc_timeclock_super_e_example_test') || []).find(x => x.id === (outR || {}).id); if (ownO && ownO.clockOut) break; await sleep(250); }
+  ok('E8 "⏹ Clock out for today" clocks him out (saved to the cloud) and the pill goes away', outR && outR.clockOutBy === 'tap' && ownO && ownO.clockOut === outR.clockOut && await S.ev(() => !document.getElementById('gccl-pill')), { outR: outR && outR.clockOut, cloud: ownO && ownO.clockOut });
   await S.close();
+  /* back to "clocked in" for the phone part (the office could do the same in Timesheets) */
+  H.cset('gc_timeclock_super_e_example_test', (H.cget('gc_timeclock_super_e_example_test') || []).map(x => x.id === (two || {}).id ? Object.assign({}, x, { clockOut: '', clockOutBy: undefined, updatedAt: new Date(Date.now() + 1000).toISOString() }) : x));
 
   /* an earlier day left open (no clock-out, no activity the server could use) — the next open closes it at 5 PM, for the office to check */
   const OLD = { id: 'TSOLD', user: 'Demo Super', date: DAYS_AGO(2), clockIn: '07:10', clockOut: '', manual: false, updatedAt: ago(2), savedAt: ago(2) };
@@ -304,12 +312,16 @@ try {
   await shot(F2, 'phone-5-clock-sheet');
   let old = null; for (let i = 0; i < 160; i++) { old = (H.cget('gc_timeclock_super_e_example_test') || []).find(x => x.id === 'TSOLD'); if (old && old.clockOut) break; await sleep(250); }
   ok('F4 safety net: a punch left open from an earlier day is closed at 5:00 PM on the next open and flagged for the office (kept, not deleted)', old && old.clockOut === '17:00' && old.autoOut === true && old.needsReview === true && old.autoOutBy === 'next-open' && old.clockIn === '07:10', old);
-  await F2.ev(() => { if (!document.querySelector('#gccl-sheet')) document.getElementById('gccl-pill').click(); }); await H.waitFor(F2, () => !!document.querySelector('#gccl-sheet [data-gccltout]'), null, 6000);
-  await F2.ev(() => document.querySelector('#gccl-sheet [data-gccltout]').click());
-  const outR = await H.waitFor(F2, async () => { const r = await window._gcClockJob.punch(); return r && r.clockOut ? r : null; }, null, 8000);
-  await sleep(600);
-  let ownO = null; for (let i = 0; i < 40; i++) { ownO = (H.cget('gc_timeclock_super_e_example_test') || []).find(x => x.id === (outR || {}).id); if (ownO && ownO.clockOut) break; await sleep(250); }
-  ok('F5 "⏹ Clock out for today" clocks him out (saved to the cloud) and the pill goes away', outR && outR.clockOutBy === 'tap' && ownO && ownO.clockOut === outR.clockOut && await F2.ev(() => !document.getElementById('gccl-pill')), { outR: outR && outR.clockOut, cloud: ownO && ownO.clockOut });
+  /* the field ⏱ "Clock out" tile: ends the Site Book day AND clocks him out (one toast) */
+  await F2.ev(() => { const o = document.getElementById('gccl-sheet'); if (o) o.remove(); window._gcRP.site().day.start('P1', {}); window._gcField.render(); });
+  const tl = await H.waitFor(F2, () => { const b = document.querySelector('button[data-ra-a="clock"]'); return b && /Clock out/.test(b.innerText) ? b.innerText : null; }, null, 10000);
+  await F2.ev(() => document.querySelector('button[data-ra-a="clock"]').click());
+  const tOut = await H.waitFor(F2, async () => { const r = await window._gcClockJob.punch(); return r && r.clockOut ? r : null; }, null, 8000);
+  await sleep(500);
+  const tst = await F2.ev(() => ({ toast: [...document.querySelectorAll('.gccl-toast')].map(x => x.textContent).join(' | '), ended: !!(window._gcField.day('P1') || {}).ended, pill: !!document.getElementById('gccl-pill'), label: (document.querySelector('button[data-ra-a="clock"]') || {}).innerText || '' }));
+  await shot(F2, 'phone-6-clocked-out');
+  let tCl = null; for (let i = 0; i < 40; i++) { tCl = (H.cget('gc_timeclock_super_e_example_test') || []).find(x => x.id === (tOut || {}).id); if (tCl && tCl.clockOut) break; await sleep(250); }
+  ok('F5 the field "⏱ Clock out" tile ends the Site Book day and clocks him out (cloud), one in-page toast; the pill goes away', tl && tOut && tOut.clockOutBy === 'tap' && tst.ended && !tst.pill && /Clocked out at \d\d:\d\d — day ended on Demo Clinic Build-out/.test(tst.toast) && tCl && tCl.clockOut === tOut.clockOut && F2.dialogs.length === 0, { tl, out: tOut && tOut.clockOut, tst, cloud: tCl && tCl.clockOut });
   ok('F3 no page errors from this patch, no browser dialogs', F2.errs.filter(e => /gccl|_gcClockJob|costcode|gccc/i.test(e)).length === 0 && F2.dialogs.length === 0, F2.errs.slice(0, 3));
   await F2.close();
 

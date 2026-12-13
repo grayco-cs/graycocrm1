@@ -8,7 +8,7 @@
      "No job" (shop / office / driving) is a choice too. Old punches without a job stay unassigned.
    · Nothing about pay is here: rates are never read or shown on this page; the $ is worked out on the server.
    · Clocking out (owner 12/13: closing or reloading the app no longer clocks anyone out): "⏹ Clock out for today" on the ⏱
-     sheet, a texted "out" (TEXTOUT), or the automatic end-of-day clock-out on the server (STAYIN, hourly people, every 2 min).
+     sheet, the field app's ⏱ "Clock out" tile (ends the Site Book day too), a texted "out" (TEXTOUT), or the automatic end-of-day clock-out on the server (STAYIN, hourly people, every 2 min).
      The safety net for anything left open: a person's own punch still open from an earlier day is closed at 5:00 PM (or at its
      clock-in if that was later) the next time they open the app, marked autoOut + needsReview for the office (🕐 Timesheets).
    · No timer and no polling: the punch is looked at when the page loads (two one-shot checks), on clock-in, when the page
@@ -140,6 +140,17 @@ function clockOut(){
   return change(function(rec){ if (rec.clockOut) return false; rec.clockOut = at; rec.clockOutBy = 'tap'; return true; })
     .then(function(r){ if (r) toast('⏹ Clocked out at ' + at + '.'); else toast('Not saved — your time sheet is not ready yet. Try again in a moment.', true); paintPill(); return r; });
 }
+/* the field ⏱ "Clock out" tile: end the Site Book day on that job and close today's punch, one toast */
+function tileOut(pid){
+  var ended = false;
+  try { var sb = W._gcRP && W._gcRP.site && W._gcRP.site(); if (sb && sb.day && sb.day.end) ended = !!sb.day.end(s(pid), {}); } catch (e) { warn(e); }
+  var at = nowHM();
+  change(function(rec){ if (rec.clockOut) return false; rec.clockOut = at; rec.clockOutBy = 'tap'; return true; }).then(function(r){
+    toast(r ? '⏹ Clocked out at ' + at + (ended ? ' — day ended on ' + jobName(pid) + '.' : '.') : ended ? '⏹ Day ended on ' + jobName(pid) + ' — you were already clocked out.' : 'Not saved — try again in a moment.', !r && !ended);
+    paintPill(); try { if (W._gcField && W._gcField.render) W._gcField.render(); } catch (e) {}
+  });
+  return true;
+}
 function switchTo(pid){
   var at = nowHM(), done = '';
   return change(function(rec){
@@ -269,6 +280,6 @@ later(function(){ closeStale().then(ensureFirst); }, 11000);
 later(function(){ closeStale().then(ensureFirst); }, 26000);
 D.addEventListener('visibilitychange', function(){ if (D.visibilityState === 'visible') { closeStale().then(ensureFirst); } });
 
-W._gcClockJob = { open: openSheet, clockOut: clockOut, closeStale: closeStale, paint: paintPill, switchTo: switchTo, ensure: ensureFirst, choices: choices, schedPid: schedPid, punch: function(){ return getPunch().then(function(g){ return g && g.rec ? JSON.parse(JSON.stringify(g.rec)) : null; }); } };
+W._gcClockJob = { open: openSheet, clockOut: clockOut, tileOut: tileOut, closeStale: closeStale, paint: paintPill, switchTo: switchTo, ensure: ensureFirst, choices: choices, schedPid: schedPid, punch: function(){ return getPunch().then(function(g){ return g && g.rec ? JSON.parse(JSON.stringify(g.rec)) : null; }); } };
 try { console.log('[GC] ⏱ Time-clock job picker (patch COSTCODES) — _gcClockJob.open()'); } catch (e) {}
 })(window);

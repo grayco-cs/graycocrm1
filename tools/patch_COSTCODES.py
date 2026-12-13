@@ -48,6 +48,12 @@ rep("  window.addEventListener('beforeunload', function(){ try{ clockOutToday();
     "  /* patch COSTCODES (owner 12/13): no clock-out when the app is closed or reloaded — crew stay clocked in (⏱ Clock out / text \"out\" / the automatic end-of-day clock-out) */",
     "patch COSTCODES (owner 12/13): no clock-out when the app is closed")
 
+# 1c. owner 12/13: the field ⏱ "Clock out" tile (Site Book day started, not ended) ends the day AND closes the time-clock punch
+#     (window._gcClockJob.tileOut, tools/costcodes_labor.js); "Clock in" and the rest of the tile are unchanged
+rep("  clock:     { ic: '⏱', l: clockLabel, job: true, run: function(p){ var go = function(q, sfOk){",
+    "  clock:     { ic: '⏱', l: clockLabel, job: true, run: function(p){ try { var d0 = dayOf(p.id), em0 = W._gcPayEm && W._gcPayEm.openPunch && W._gcPayEm.openPunch(); if (!em0 && d0.started && !d0.ended && W._gcClockJob && W._gcClockJob.tileOut && W._gcClockJob.tileOut(p.id)) return; } catch (e0) { warn(e0); }   /* patch COSTCODES: Clock out = end the day + clock out (before the after-hours call-out question) */\n    var go = function(q, sfOk){",
+    "patch COSTCODES: Clock out = end the day + clock out")
+
 # 2. the two scripts, after the HOMEDUP script
 def put(tag, body, after):
     global src
