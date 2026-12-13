@@ -83,6 +83,9 @@ async function collect(now){
     const it = { key: 'pay:' + s(r.id), title: '💵 Payroll for ' + s(r.payDate) + ' — ' + n + ' check' + (n === 1 ? '' : 's') + ', net ' + usd(r.totals && r.totals.net), sub: r.auto ? 'made by itself on Thursday' : '', link: base + '/#apx=' + encodeURIComponent('pay:' + s(r.id)),   /* AWAY */ raw: { kind: 'payroll_run', meta: { urgency: 'soon' }, createdAt: r.submittedAt || r.createdAt } };
     payrollTo.forEach(function(e){ add(e, it); });
   });
+  /* patch APPRINBOX: the rest of the ONE feed — server cards (_lib/apprinbox.js addCard), the CRM page's approvals kept on the server,
+     CompanyCam review, lead holds, money-intake rows — routed by role (apprinbox.js routeCard) */
+  try { const ex = await require('./apprinbox.js').extraItems(data, now); ex.forEach(function(e){ arr(e.to).forEach(function(m){ add(m, Object.assign({ link: base + '/#inbox=' + encodeURIComponent(e.it.key) }, e.it)); }); }); } catch (e) {}
   /* AWAY: an admin on 🏖 Away gets nothing (the 7 AM digest, the 12 PM reminder, the 5-minute pings); what waited on them
      alone goes to their cover — "any admin" items the other admin has already (_lib/away.js routeBox) */
   let awayMap = {}; try { awayMap = await require('./away.js').activeNow(now); } catch (e) {}

@@ -19,7 +19,7 @@
        missed calls, team job messages) are not capped; conversations are not de-duplicated either.
    ========================================================================== */
 'use strict';
-const KEY = 'gc_staff_texts';
+const KEY = 'gc_staff_texts';   /* TEXTRULES (owner 12/11): owner new-lead texts only when assigned, approvals urgent-only, bid texts P10 due-day only, job notices bell — _lib/textrules.js */
 const BELL = 'gc_staff_bell';
 const DAY_MS = 864e5;
 const CAP = 6;
@@ -30,15 +30,15 @@ const ALLMODES = ['auto', 'text', 'email', 'bell', 'off'];
 /* id, label, group, def (default mode), who, when, often, chatty (worth asking the owner), fixed (always a text) */
 const KINDS = [
   { id: 'jobstatus', group: 'Jobs', def: 'bell', label: 'Job won / is active / no sub picked yet', who: "The job's PM", when: 'A job is won or made active and a trade has no sub', often: 'Was: on every device that saw the job (repeats)', chatty: true },
-  { id: 'n_job', group: 'Jobs', def: 'text', label: 'Job notices (bid wins over the estimate pick, subs taken off a lost job, order materials)', who: "The job's PM", when: 'Award / revert / materials on a job', often: 'A few a week per PM', chatty: true },
+  { id: 'n_job', group: 'Jobs', def: 'bell', label: 'Job notices (bid wins over the estimate pick, subs taken off a lost job, order materials)', who: "The job's PM", when: 'Award / revert / materials on a job', often: 'A few a week per PM', chatty: true, today: 'Bell only (owner 12/11 — deciding)' },   /* TEXTRULES 5 */
   { id: 'n_inspection', group: 'Jobs', def: 'text', label: 'Inspections (failed / partial, the day before)', who: 'The PM / superintendent', when: 'An inspection result or the day before', often: 'Per inspection' },
   { id: 'n_doc', group: 'Jobs', def: 'text', label: 'Job paperwork to-dos (push only, weekdays)', who: "The job's PM", when: 'A document is due', often: 'Push only — never a text' },
   { id: 'a_jobmsg', group: 'Jobs', def: 'text', label: 'Team job messages (💬 Job Messages, marketing manager messages)', who: 'The people tagged', when: 'Someone messages them', often: 'Per message', convo: true },
   { id: 'a_assigned', group: 'Leads', def: 'text', label: 'A lead / job assigned to you (PM, estimator, pre-bid, signed contract)', who: 'The person assigned', when: 'Assigned', often: 'Per assignment' },
   { id: 'n_lead', group: 'Leads', def: 'text', label: 'Lead notices from the CRM (new lead assigned, PM on a won bid, pick denied)', who: 'The PM / estimator', when: 'A person assigns / decides', often: 'Per lead' },
-  { id: 'a_lead', group: 'Leads', def: 'text', label: 'New leads (Owners: every new lead; Google LSA)', who: 'Owners + whoever turned it on', when: 'A new lead', often: 'Every lead (7 AM bundle overnight)', chatty: true, uncapped: true },
-  { id: 'a_bidreq', group: 'Leads', def: 'text', label: 'Bid reminders (sub bids still missing)', who: 'The estimator', when: 'Before a bid is due', often: 'Per bid step', chatty: true },
-  { id: 'a_approvals', group: 'Approvals', def: 'text', label: 'Approvals waiting on you (bundled) and tax deadlines', who: 'The approver', when: 'A new approval (checked every 5 min)', often: 'Up to several a day', chatty: true },
+  { id: 'a_lead', group: 'Leads', def: 'text', label: 'New leads (Owners: only a lead assigned to them — the rest in the CRM; emergencies always)', who: 'The lead\'s assigned person (an Owner only when it is theirs) + whoever turned it on', when: 'A new lead', often: 'Per lead (7 AM bundle overnight)', chatty: true, uncapped: true, today: 'Text — Owners only when assigned (12/11)' },   /* TEXTRULES 1 */
+  { id: 'a_bidreq', group: 'Leads', def: 'text', label: 'Bid reminders (a text only the morning a Priority 10 bid is due; every other step 🔔)', who: 'The person assigned on the bid', when: 'The morning a Priority 10 bid is due (7 AM on)', often: 'Once per Priority 10 bid', chatty: true, today: 'Text: P10 bid-due morning only; the rest 🔔 (12/11)' },   /* TEXTRULES 4 */
+  { id: 'a_approvals', group: 'Approvals', def: 'text', label: 'Approvals waiting on you — only urgent ones (marked urgent, emergency, or due within 4 h); tax deadlines', who: 'The approver', when: 'An urgent approval with a time crunch (the rest: 🔔 / ✅ Approvals)', often: 'Rare — once per urgent approval', chatty: true, today: 'Text: urgent only; the rest 🔔 (12/11)' },   /* TEXTRULES 3 */
   { id: 'n_approval', group: 'Approvals', def: 'text', label: 'Approval notices (sent back to you, price changes)', who: 'The person', when: 'An approval is sent back / a price changes', often: 'Per approval' },
   { id: 'a_cust', group: 'Conversations', def: 'text', label: 'Customer texts to the GrayCo number', who: 'Per the 📱 Text alerts card', when: 'A customer texts', often: 'Per text', convo: true },
   { id: 'a_subs', group: 'Conversations', def: 'text', label: 'Sub texts', who: 'Per the 📱 Text alerts card', when: 'A sub texts', often: 'Per text', convo: true },
@@ -54,15 +54,15 @@ const KINDS = [
 /* step B: each staff text's bucket + recommendation (docs/MESSAGES.md) and whether the staff daily digest may fold it in */
 const BUCKET = {
   jobstatus: ['useful', 'Bell only — the PM knows the job is won; one bell per job.', 1],
-  n_job: ['useful', 'Bell only or the daily digest.', 1],
+  n_job: ['useful', 'Bell only (owner 12/11 — the owner is deciding).', 1],
   n_inspection: ['useful', 'Keep the text for a failed inspection / the day before.', 0],
   n_doc: ['useful', 'Push only (as today).', 1],
   a_jobmsg: ['useful', 'Keep — a person wrote it.', 0],
   a_assigned: ['useful', 'Keep — one per assignment.', 0],
   n_lead: ['useful', 'Keep — one per lead.', 0],
-  a_lead: ['useful', 'Keep for the Owners (asked for every lead); 7 AM bundle overnight.', 0],
-  a_bidreq: ['useful', 'Daily digest — once per bid step.', 1],
-  a_approvals: ['useful', 'Daily digest (7 AM approvals e-mail covers it).', 1],
+  a_lead: ['useful', 'Owners: a text only for a lead assigned to them (owner 12/11); the rest in the CRM. 7 AM bundle overnight.', 0],
+  a_bidreq: ['useful', 'A text only the morning a Priority 10 bid is due (owner 12/11); every other bid reminder 🔔.', 1],
+  a_approvals: ['useful', 'Urgent with a time crunch only (owner 12/11); everything else 🔔 / ✅ Approvals.', 1],
   n_approval: ['useful', 'Keep — "sent back to you" needs the person.', 0],
   a_cust: ['useful', 'Keep — a customer is waiting.', 0],
   a_subs: ['useful', 'Keep — a sub is waiting.', 0],
@@ -79,7 +79,7 @@ KINDS.forEach(k => { const b = BUCKET[k.id] || ['useful', '', 0]; k.bucket = b[0
 const BY = {}; KINDS.forEach(k => { BY[k.id] = k; });
 const CAT = require('./msgcatalog.js');
 /* every row (employee texts + the rest), one id space */
-const ROWS = KINDS.map(k => ({ id: k.id, aud: 'employee', group: 'Texts — ' + k.group, label: k.label, ch: 'Text (push first)', trigger: k.when, often: k.often, approves: 'Nobody (automatic)', today: k.def === 'bell' ? 'Bell only (since 12/11)' : 'Text',
+const ROWS = KINDS.map(k => ({ id: k.id, aud: 'employee', group: 'Texts — ' + k.group, label: k.label, ch: 'Text (push first)', trigger: k.when, often: k.often, approves: 'Nobody (automatic)', today: k.today || (k.def === 'bell' ? 'Bell only (since 12/11)' : 'Text'),
   modes: k.fixed ? [] : MODES, def: k.fixed ? 'text' : k.def, bucket: k.bucket, rec: k.rec, why: k.why || '', wired: 'yes', locked: !!k.fixed, digest: k.digest, chatty: !!k.chatty }))
   .concat(CAT.EMPLOYEE, CAT.SUB, CAT.CUST).map(r => Object.assign({ locked: r.bucket === 'required' }, r));
 const ROW = {}; ROWS.forEach(r => { ROW[r.id] = r; });
@@ -116,12 +116,15 @@ function kindOfAlert(o){
 
 /* ── settings ── */
 function capN(v, d, lo, hi){ const n = parseInt(v, 10); return isFinite(n) && n >= lo && n <= hi ? n : d; }
+/* TEXTRULES (owner 12/11): new defaults. A save before them stored every row's mode (the old defaults too), so a stored value that is
+   just the OLD default of a row whose default changed is read as "not chosen" → the new default. A save from now on stores dv. */
+const DEFV = 2, REDEF = { n_job: { was: 'text', v: 2 } };
 function clean(v){
-  v = obj(v); const m = obj(v.modes), out = {}, ci = obj(v.caps), di = obj(v.digest);
-  ROWS.forEach(r => { if (r.locked || !r.modes.length) { out[r.id] = r.def; return; } const x = low(m[r.id]); out[r.id] = r.modes.indexOf(x) >= 0 ? x : r.def; });
+  v = obj(v); const m = obj(v.modes), out = {}, ci = obj(v.caps), di = obj(v.digest), dv = +v.dv || 1;
+  ROWS.forEach(r => { if (r.locked || !r.modes.length) { out[r.id] = r.def; return; } let x = low(m[r.id]); const rd = REDEF[r.id]; if (rd && dv < rd.v && x === rd.was) x = ''; out[r.id] = r.modes.indexOf(x) >= 0 ? x : r.def; });
   const caps = { employee: capN(ci.employee != null ? ci.employee : v.cap, CAPS.employee, 1, 50), sub: capN(ci.sub, CAPS.sub, 1, 20), customerDay: capN(ci.customerDay, CAPS.customerDay, 1, 10), customerWeek: capN(ci.customerWeek, CAPS.customerWeek, 1, 30) };
   const digest = { on: di.on === true, channel: low(di.channel) === 'email' ? 'email' : 'text', hour: capN(di.hour, 16, 7, 17) };
-  return { modes: out, caps, cap: caps.employee, digest, at: s(v.at), by: s(v.by) };
+  return { modes: out, caps, cap: caps.employee, digest, at: s(v.at), by: s(v.by), dv: DEFV };
 }
 function modeOf(set, id){ const r = ROW[id] || ROW.a_other; if (r.locked || !r.modes.length) return r.def; return clean(set).modes[r.id] || r.def; }
 /* the 📬 sub kind (subnotify) / the customer kind (custreach) → its row id and mode ('' = not in the list: as today) */
@@ -153,7 +156,7 @@ async function save(body, by){
   Object.keys(inm).forEach(id => { const r = ROW[id]; if (r && !r.locked && r.modes.indexOf(low(inm[id])) >= 0) m[id] = low(inm[id]); });   /* a locked (required) kind never changes */
   const caps = Object.assign({}, cur.caps, obj(body && body.caps)); if (body && body.cap != null) caps.employee = body.cap;
   const digest = Object.assign({}, cur.digest, obj(body && body.digest));
-  const next = clean({ modes: m, caps, digest, at: new Date(_D.now()).toISOString(), by: low(by) });
+  const next = clean({ modes: m, caps, digest, at: new Date(_D.now()).toISOString(), by: low(by), dv: DEFV });   /* TEXTRULES: an explicit choice from now on is kept */
   await _D.kvCas(KEY, () => next);
   CACHE = { at: _D.now(), v: next };
   return next;

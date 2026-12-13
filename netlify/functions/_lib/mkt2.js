@@ -96,8 +96,8 @@ function gConfigured(){ return !!(env('GOOGLE_ADS_DEVELOPER_TOKEN') && (env('GOO
 function gClient(){ return { id: env('GOOGLE_ADS_CLIENT_ID') || env('GOOGLE_CLIENT_ID'), secret: env('GOOGLE_ADS_CLIENT_SECRET') || env('GOOGLE_CLIENT_SECRET') }; }
 function mConfigured(){ return !!(env('META_SYSTEM_TOKEN') || (env('META_APP_ID') && env('META_APP_SECRET'))); }
 function redirectUri(){ return site() + '/.netlify/functions/ads?callback=1'; }
-async function tokens(){ try { return (await L().kvGet('gc_ads_tokens')) || {}; } catch (e) { return {}; } }
-async function saveTokens(plat, t){ await L().kvCas('gc_ads_tokens', function(v){ v = v && typeof v === 'object' ? v : {}; v[plat] = Object.assign({}, v[plat] || {}, t); return v; }); }
+async function tokens(){ try { return require('./mktkeys.js').openTok((await L().kvGet('gc_ads_tokens')) || {}); } catch (e) { return {}; } }   /* patch MKTTRENDS: refresh tokens are sealed in place */
+async function saveTokens(plat, t){ t = require('./mktkeys.js').sealTok(t); await L().kvCas('gc_ads_tokens', function(v){ v = v && typeof v === 'object' ? v : {}; v[plat] = Object.assign({}, v[plat] || {}, t); return v; }); }
 async function forget(plat){ await L().kvCas('gc_ads_tokens', function(v){ v = v && typeof v === 'object' ? v : {}; if (!v[plat]) return undefined; delete v[plat]; return v; }); }
 async function adsStatus(){
   const t = await tokens();

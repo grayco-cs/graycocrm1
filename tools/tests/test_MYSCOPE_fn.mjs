@@ -4,7 +4,7 @@
 //   B. smsalert.notify() per type with every 📱 switch ON for everyone (the worst case): an Estimator / PM / superintendent / foreman /
 //      crew member gets an alert only when the caller named them (mine / only / direct) — never a company-wide lead / customer / sub /
 //      missed-call text; an emergency still reaches PM / field (not estimators); Owners and the office keep everything.
-//   C. bidDueText: the bid's own estimator only; a PM bidding it → that PM; nobody on it → the Owners (never "every estimator").
+//   C. bidDueText: the bid's own estimator only; a PM bidding it → that PM; nobody on it → no text, a 🔔 to the Owners (TEXTRULES; never "every estimator").
 //   D. e-mail (notifyprefs mailKeep / filterScope): lead / bid e-mails from the lead-alert list only when the person is named; their
 //      approvals / messages always; Owners / office unchanged.
 //   E. _lib/lead-roles.js scopeFor: every Estimator → his own leads (the Senior Estimator seat too — coordinator 12/8); an insurance PM
@@ -108,8 +108,8 @@ const SCOPED = ['est1', 'est2', 'pm1', 'pm2', 'sup', 'fore', 'crew'];
   ok(eq(who(r), ['est1']), 'the bid\'s own estimator only (not every estimator)', who(r));
   r = rig(); await SA.bidDueText('today', { id: 'B8', key: 'B8', title: 'School', bidRole: 'prime', prio: 10, bidDue: '2026-12-08T17:00', assigneeEmail: E('pm1') });
   ok(eq(who(r), ['pm1']), 'a PM bidding it → that PM', who(r));
-  r = rig(); await SA.bidDueText('today', { id: 'B9', key: 'B9', title: 'County', bidRole: 'prime', prio: 10, bidDue: '2026-12-08T17:00' });
-  ok(eq(who(r), ['own1', 'own2']), 'nobody on it → the Owners (they assign it), never every estimator', who(r));
+  r = rig(); const r9 = await SA.bidDueText('today', { id: 'B9', key: 'B9', title: 'County', bidRole: 'prime', prio: 10, bidDue: '2026-12-08T17:00' });
+  ok(eq(who(r), []) && r9 && r9.bell === true, 'TEXTRULES: nobody on it → no text (the Owners see it as a 🔔 and assign it), never every estimator', { who: who(r), r9 });
 
   console.log('D. e-mail');
   rig(); const W = NP.build(SETTINGS, { users: USERS, staff: STAFF }, SA.ownerEmails());

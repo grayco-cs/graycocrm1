@@ -215,6 +215,12 @@
 [functions."mkt-report"]
   schedule = "5 13,14 1 * *"
 
+# patch MKTTRENDS: Marketing → 📈 Trends (netlify/functions/_lib/mkttrends.js) — Mondays 14:23 and 15:23 UTC (≈ 8:23 AM Central, winter or summer;
+# the second run only sends a held week once data-entry mode is over). The week's snapshot, the best posting times, ad spend suggestions on
+# ✅ Approvals (Owner / Admin only). Nothing is changed or posted here — a person approves first.
+[functions."mkt-trends-scheduled"]
+  schedule = "23 14,15 * * 1"
+
 # patch OFFICEFIX: the schedule is on crm-health-scheduled.js — crm-health.js answers the CRM (a scheduled function
 # cannot be called by its URL in production).
 [functions."crm-health-scheduled"]
@@ -695,6 +701,19 @@
   status = 200
   force = true
 
+# patch AUTOTAKEOFF: the sub's view-only 3D model (subportal/model3d.html) draws with PlanBuilder's public viewer files.
+[[redirects]]
+  from = "https://bids.grayco-cs.com/planbuilder/vendor/*"
+  to = "/planbuilder/vendor/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://bids.grayco-cs.com/planbuilder/js/*"
+  to = "/planbuilder/js/:splat"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "https://bids.grayco-cs.com/*"
   to = "/subportal/:splat"
@@ -796,3 +815,11 @@
 # first run out of quiet hours is 7:02 AM Central (CDT or CST: the run reads the Chicago clock); each held item goes once
 [functions."sub-notify-scheduled"]
   schedule = "2 * * * *"
+
+# patch SRVJOBS: page-only automations moved to the server (_lib/srvjobs.js) — supplier PO drafts, the proposal maker (own-PDF
+# estimates), the job-complete thank-you card, appointment confirmations + day-before reminders; round 2: draw invoice drafts,
+# mark-paid / job-link / duplicate-archive cards (approved → applied by the CRM, _lib/srvapply.js). Every 15 minutes, nights and
+# weekends too. The same ⚡ switches (OFF stays OFF); drafts on ✅ Approvals only; data-entry mode → nothing. While a run is
+# fresh (< 2 h) the CRM page's own copy of these stands down (index.html patch SRVJOBS).
+[functions."srvjobs-scheduled"]
+  schedule = "4,19,34,49 * * * *"

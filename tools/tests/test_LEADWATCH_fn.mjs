@@ -122,7 +122,11 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   let r = await SA.leads([Object.assign({ key: 'LEADIN-a3dfebd4' }, BARTLETT)], { [BARTLETT.id]: BARTLETT }, () => false);
   /* owner decision 11/19: GrayCo is the PRIME on the city's sealed bid → the owners as a lead, with a proper title; a SUB bid → the CRM only */
   const ob = (toPh(O1)[0] || {}).Body || '';
-  ok(/^GrayCo PRIME BID [A-Z0-9]{4}: Generator-Animal Shelter for City of Bartlett · Bartlett, TN · due /.test(ob) && toPh(O2).length === 1 && /Reply GOOD [A-Z0-9]{4} \/ BAD/.test(ob), 'the City of Bartlett posting (prime) → Owner 1 / Owner 2: "GrayCo PRIME BID <code>: Generator-Animal Shelter for City of Bartlett …"', ob);
+  /* TEXTRULES (owner 12/11): nobody has it yet → no Owner text (they see it in the CRM); assigned to an Owner → that Owner's PRIME BID text */
+  ok(!ob && !toPh(O2).length, 'TEXTRULES: the City of Bartlett posting (prime), nobody on it → no Owner text', SMS);
+  SMS.length = 0; await SA.leads([Object.assign({ key: 'LEADIN-a3dfebd4', assigneeEmail: EM.o1 }, BARTLETT)], { [BARTLETT.id]: BARTLETT }, () => false);
+  const ob1 = (toPh(O1)[0] || {}).Body || '';
+  ok(/^GrayCo PRIME BID [A-Z0-9]{4}: Generator-Animal Shelter for City of Bartlett · Bartlett, TN · due /.test(ob1) && !toPh(O2).length && /Reply GOOD [A-Z0-9]{4} \/ BAD/.test(ob1), 'the same posting assigned to Owner 1 → Owner 1 only: "GrayCo PRIME BID <code>: Generator-Animal Shelter for City of Bartlett …"', ob1);
   ok(!SMS.some(x => /NEW LEAD: Unknown/.test(x.Body)) && !toPh(EST).length, 'never "NEW LEAD: Unknown"; not the estimator', SMS);
   SMS.length = 0;
   const SUB = { id: 'LI-sub1', title: 'Five Guys fit-out', source: 'BuildingConnected', origin: 'email', type: 'Commercial', leadKind: 'Commercial', bidRole: 'sub', gc: 'Big GC LLC', bidDue: '2026-12-01', contact: { name: 'GC PM', phone: '(901) 555-7001' } };
@@ -131,7 +135,7 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   SMS.length = 0;
   const WC = { id: 'LI-wc1', title: 'Commercial bid inquiry — Acme Shops', source: 'Website (grayco-cs.com)', origin: 'website', type: 'Commercial', websiteLead: true, contact: { name: 'Cora Shop', phone: '(901) 555-7006' }, leadExtra: { websiteForm: 'Commercial bid inquiry', websiteLead: true } };
   await SA.leads([Object.assign({ key: 'LEADIN-wc1' }, WC)], { [WC.id]: WC }, () => false);
-  ok(toPh(O1).length === 1 && toPh(O2).length === 1 && !toPh(EST).length && /GrayCo website lead/.test(toPh(O1)[0].Body), 'a website commercial inquiry → the owners as a customer lead (not the estimator as a bid)', SMS.map(x => [x.To, x.Body.slice(0, 60)]));
+  ok(!toPh(O1).length && !toPh(O2).length && !toPh(EST).length, 'TEXTRULES: a website commercial inquiry nobody has → no Owner text (CRM), not the estimator as a bid', SMS.map(x => [x.To, x.Body.slice(0, 60)]));
   ok(!custOther().length, 'nothing else to the customer (the qualify ask only)', custSms());
 
   console.log('3. the chain on a stubbed clock');
@@ -208,7 +212,9 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   const BD1 = Object.assign({}, BARTLETT, { id: 'LEADIN-b1', name: BARTLETT.title, createdAt: iso(T - 20 * 864e5), estimator: 'Eddie Est', estimatorEmail: EM.est, dueToCompany: 'City of Bartlett', submitMethod: 'sealed', priority: 10 /* BIDTEXTP10: texts are Priority 10 only */ });
   const rr = await A5.remind({ leads: [BD1], items: [], tombs: {}, users: USERS });
   const bt = (toPh(EST)[0] || {}).Body || '';
-  ok(/^GrayCo ⏰ BID DUE IN 1 HOUR: Generator-Animal Shelter — .* to City of Bartlett/.test(bt) && !toPh(O1).length && !toPh(O2).length, 'due in 1 hour → the estimator\'s text, not the owners', { bt, rr: rr && rr.list, sms: SMS });
+  /* TEXTRULES (owner 12/11): "due in 1 hour" is a 🔔 only — the one bid text is the morning a Priority 10 bid is due */
+  ok(toPh(EST).length === 1 && /^GrayCo ⏰ BID DUE TODAY: Generator-Animal Shelter — .* to City of Bartlett/.test(bt) && !toPh(O1).length && !toPh(O2).length, 'TEXTRULES: the Priority 10 bid due today → its ONE due-day text to the estimator, not the owners', { bt, rr: rr && rr.list, sms: SMS });
+  ok(!SMS.some(x => /BID DUE IN 1 HOUR/.test(x.Body)) && (getKv('gc_staff_bell') || []).some(x => x.to === EM.est && /BID DUE IN 1 HOUR/.test(x.title)), 'TEXTRULES: "due in 1 hour" → a 🔔 only', getKv('gc_staff_bell'));
 
   console.log('5. the 5 PM default assign');
   world(); T = THU10;
@@ -239,7 +245,7 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   world(); T = THU10;
   const S1 = { id: 'LI-s1', title: 'Website lead', source: 'Website (grayco-cs.com)', origin: 'website', websiteLead: true, status: 'new', receivedAt: iso(T), contact: { name: 'Sue Self', phone: '(901) 555-7003' } };
   const S2 = Object.assign({}, S1, { id: 'LI-s2', contact: { name: 'Sam Self', phone: '(901) 555-7004' } });
-  setKv('gc_lead_inbox', [S1, S2]); await SA.leads([S1, S2].map(x => Object.assign({ key: 'LEADIN-' + x.id.slice(3) }, x)), { 'LI-s1': S1, 'LI-s2': S2 }, () => false);
+  setKv('gc_lead_inbox', [S1, S2]); await SA.leads([S1, S2].map((x, i) => Object.assign({ key: 'LEADIN-' + x.id.slice(3), assigneeEmail: i ? EM.o2 : EM.o1 }, x)), { 'LI-s1': S1, 'LI-s2': S2 }, () => false);   /* TEXTRULES: each Owner is texted only for the lead given to them */
   let g1 = await SA.staffInbound(O1, 'GOOD ' + SA._lsaCode('LI-s1'), 'SMs1'), g2 = await SA.staffInbound(O2, 'GOOD ' + SA._lsaCode('LI-s2'), 'SMs2');
   const ib7 = getKv('gc_lead_inbox');
   ok(g1 && g1.pm === 'Ann Owner' && ib7.find(x => x.id === 'LI-s1').pm === 'Ann Owner' && g2 && g2.pm === 'Ben Owner' && ib7.find(x => x.id === 'LI-s2').pm === 'Ben Owner', 'Owner 1\'s bare GOOD → Owner 1 is the PM; Owner 2\'s → Owner 2 (by role, no names in the code)', { g1, g2 });

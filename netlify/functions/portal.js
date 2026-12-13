@@ -180,7 +180,9 @@ function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
    A big list may be stored in pieces (<key>__manifest + <key>__chunkN); the newer of the
    single row and the pieces wins, exactly as the CRM itself reads it. Cached 30 s. */
 let kvCache = null;
+function ATC(){ return require('../../autotakeoff-core.js'); }
 async function kvRead(keys){
+  keys = keys.filter(function(k){ return !ATC().isInternalKey(k); });   /* patch AUTOTAKEOFF: auto takeoffs / internal material lists are never read here */
   const want = [];
   keys.forEach(function(k){ want.push(k, k + '__manifest'); });
   const q = sbUrl() + '/rest/v1/gc_kv?select=key,value,updated_at&key=in.(' + want.map(function(k){ return '"' + k + '"'; }).join(',') + ')';
@@ -209,6 +211,7 @@ async function kvRead(keys){
     }
     out[k] = (typeof val === 'string') ? (function(){ try { return JSON.parse(val); } catch (e) { return val; } })() : val;
     if (k === 'schedule') out[k] = SCHEDVIS.visible(out[k]);
+    out[k] = ATC().stripInternal(out[k]);   /* patch AUTOTAKEOFF: internal-only fields never leave the CRM */
     if (k === 'gc_roles') { try { require('./_lib/roles.js').remember(out[k]); } catch (e) {} }   /* patch ROLEADMIN */   /* patch SCHEDPICK: suggestions (template drafts) and hidden duplicate bookends are not the schedule */
   }
   return out;
@@ -2263,17 +2266,19 @@ async function janReplay(item, now){
     if (no) return { ok: false, error: 'The customer declined texts — not sent.' };
     if (s(item.editedBy) && s(item.text)) q.set('Body', clip(s(item.text), 1500));
     const r = await require('./_lib/custquiet.js').run('customer', function(){ return fetch('https://api.twilio.com/2010-04-01/Accounts/' + encodeURIComponent(sid) + '/Messages.json', { method: 'POST',
-      headers: { Authorization: 'Basic ' + Buffer.from(sid + ':' + tok).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' }, body: q.toString() }); });
+      headers: { Authorization: 'Basic ' + Buffer.from(sid + ':' + tok).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' }, body: q.toString() }); }, janPass(item));
     if (pzHeld(r)) return { ok: false, paused: true, error: 'Data-entry mode is on — not sent.' };
     return r && r.ok ? { ok: true, via: 'text' } : { ok: false, error: 'The text did not go out (' + s(r && r.status) + ').' };
   }
   const key = s(process.env.RESEND_API_KEY); if (!key || mailOff()) return { ok: false, error: 'E-mail is not set up on Netlify (RESEND_API_KEY).' };
   let m = {}; try { m = JSON.parse(s(rp.body)); } catch (e) { return { ok: false, error: 'The saved message could not be read.' }; }
   if (s(item.editedBy)) { if (s(item.subject)) m.subject = s(item.subject); if (s(item.html)) m.html = s(item.html); }
-  const r = await require('./_lib/custquiet.js').run('customer', function(){ return fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(m) }); });
+  const r = await require('./_lib/custquiet.js').run('customer', function(){ return fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(m) }); }, janPass(item));
   if (pzHeld(r)) return { ok: false, paused: true, error: 'Data-entry mode is on — not sent.' };
   return r && r.ok ? { ok: true, via: 'email' } : { ok: false, error: 'The e-mail did not go out (' + s(r && r.status) + ').' };
 }
+/* APPRINBOX: an approved first-appointment welcome card (made while data-entry mode is on) passes data-entry mode for exactly that message, as the welcome itself did */
+function janPass(item){ const id = s(item && item.meta && item.meta.apptWelcome); return id && s(item.meta.autoCard) === 'customer_welcome' ? { apptWelcome: id } : undefined; }
 function pzHeld(r){ try { return require('./_lib/pause.js').heldAnswer(r) || !!(r && r.headers && r.headers.get && s(r.headers.get('x-gc-golive')) === 'skipped'); } catch (e) { return false; } }
 /* patch GOLIVE2: an approved customer text through the one Twilio path (smsalert.sendC, tag customer): STOP, declined texts and
    🔕 are checked here; quiet hours hold it to 7 AM (pause.js / custquiet). */
@@ -2330,8 +2335,9 @@ async function aqSend1(item, now){
   return G.withSource(src, function(){ return aqSend0(item, now); }, s(item.kind));
 }
 async function aqSend0(item, now){
+  if (item && /^(draw_draft|record_fix)$/.test(s(item.kind))) return require('./_lib/srvapply.js').onApproved(item, now);   /* patch SRVJOBS: an approved record change — the CRM page applies it, nothing is sent */
   if (item && s(item.kind) === 'bid_review') return require('./_lib/bidreview.js').onApproved(item, now);   /* patch BIDPDF2: ✅ Include a bid with no PDF — nothing is sent to anyone */
-  if (item && item.meta && item.meta.january === true && item.meta.replay) return janReplay(item, now);   /* patch GOLIVE2 JANUARY */
+  if (item && item.meta && (item.meta.january === true || item.meta.autoCard) && item.meta.replay) return janReplay(item, now);   /* patch GOLIVE2 JANUARY; APPRINBOX: the always-card customer messages */
   /* patch OWNERDEC C: the person's e-mail / texts are switched off on the customer (_lib/contactpref.js) → not sent, says why
      patch GOLIVE2: never for a portal-only item — 🔕 stops e-mail / text, never the portal (a portal post is posted; its e-mail
      part, if any, is refused below / by pause.js) */
@@ -2347,7 +2353,8 @@ async function aqSend0(item, now){
   if (/^preq_/.test(s(item.kind))) return require('./_lib/portalreq.js').onApproved(item, now);   /* patch PORTALREQ: a reply / "not possible" note shows in the customer's My requests (no e-mail) */
   if (s(item.kind) === 'sub_contact') return subcLib().onApproved(exports._core, item, now);   /* patch SUBCONTACT: the "Your crew" card — no e-mail */   /* patch PORTALGATE: approved → it shows in the portal (no e-mail) */
   if (mktLib().isMktKind(item.kind)) return mktLib().onApproved(item);
-  if (s(item.kind) === 'bp_notice') return require('./_lib/bp-notice.js').onApproved(item, now);   /* patch SYS2: a bid-job addendum / update to the invited subs */
+  if (s(item.kind) === 'bp_notice') return require('./_lib/bp-notice.js').onApproved(item, now);
+  if (s(item.kind) === 'sub_autoinvite') return require('./_lib/subgroups.js').onApproved(item, now);   /* patch SUBGROUPS2: "Auto-invite N subs to <job>" → the existing invite path */   /* patch SYS2: a bid-job addendum / update to the invited subs */
   if (/^gcp_/.test(s(item.kind))) return require('./_lib/gcp.js').onApproved(item, now);   /* patch GCP: GC pay apps / change orders / company COI / inspection offers */
   if (s(item.kind) === 'sub_lien_request') return require('./_lib/lien.js').onApproved(item, now);   /* patch AUTO-LIEN: the first lien-waiver request to a sub */
   if (s(item.kind) === 'sub_sign_request') return require('./_lib/subsign.js').onApproved(item, now);   /* patch PORTALDOCS2: the first paper-to-sign e-mail to a sub (its button opens the portal) */
@@ -3169,15 +3176,15 @@ function AAP(){ return require('./_lib/autoappr.js'); }
 async function autoCfgRead(){ try { const v = await kvRead([AAP().KEY]); return v[AAP().KEY] || null; } catch (e) { return null; } }
 async function autoCfgState(){ const AA = AAP(), c = AA.cfgOf(await autoCfgRead()); return { cfg: c, startMs: AA.startMs(c), active: AA.active(c, Date.now()), startL: AA.startL(c), defaults: AA.DEFAULTS, labels: AA.EXCL_LABEL }; }
 async function autoPaused(){ try { return !!(await require('./_lib/pause.js').isPaused()); } catch (e) { return true; } }   /* unreadable → paused (fail closed) */
-async function autoSendOne(id, cfg, nowMs){
-  const AA = AAP(), claim = 'u' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), at = new Date(nowMs).toISOString(), note = AA.noteFor(cfg);
+async function autoSendOne(id, cfg, nowMs, ro){   /* APPRINBOX: ro = { ok(x), note, rule } — an owner's opt-in auto-approve rule (_lib/apprinbox.js) instead of the 24 h rule */
+  const AA = AAP(), claim = 'u' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), at = new Date(nowMs).toISOString(), note = (ro && ro.note) || AA.noteFor(cfg);
   const me = { by: note, email: '', role: 'auto', at: at, auto: true };
   const cqHold = !CQ().off() && CQ().quiet(nowMs);
   let r = await kvListUpdate(AQ_KEY, function(l){
     const x = l.find(function(y){ return y && s(y.id) === s(id); });
-    if (!x || !AA.isDue(x, cfg, nowMs)) return { list: null, result: x };
+    if (!x || !(ro && ro.ok ? ro.ok(x) : AA.isDue(x, cfg, nowMs))) return { list: null, result: x };
     x.approvals = arr(x.approvals).concat([Object.assign({ step: x.step }, me)]);
-    x.autoApproved = { at: at, note: note, hours: AA.cfgOf(cfg).hours, dueAt: new Date(AA.dueAt(x, cfg)).toISOString() };
+    x.autoApproved = ro ? { at: at, note: note, rule: s(ro.rule) } : { at: at, note: note, hours: AA.cfgOf(cfg).hours, dueAt: new Date(AA.dueAt(x, cfg)).toISOString() };
     x.log = arr(x.log).concat([{ at: at, by: 'GrayCo', what: note + ' — ' + AA.whenL(nowMs) }]).slice(-30);
     if (cqHold) { x.status = 'scheduled'; x.releaseAt = new Date(CQ().nextRelease(nowMs)).toISOString(); x.scheduledAt = at; x.scheduledBy = note; x.scheduledMe = me; }
     else x.status = 'sending';
@@ -4331,7 +4338,8 @@ Object.assign(exports._core, { cpreviewRow: cpreviewRow,   /* patch PORTALFIX2 *
 Object.assign(exports._core, { esc: esc, isOffice: isOffice, kvListUpdate: kvListUpdate, queueApproval: queueApproval, AQ_KEY: AQ_KEY, approvalAction: approvalAction });   /* patch SUBCONTACT */
 exports._core.photoRecAdd = photoRecAdd;   /* patch PMTEXT: a photo a PM texted in → GrayCo Photos (gc_photos), the same read-add-check as a portal photo */
 Object.assign(exports._core, { sendMail: sendMail, reachSend: reachSend, sendLink: sendLink });   /* patch CUSTREACH (sendLink: tests) */
-Object.assign(exports._core, { autoApproveDue: autoApproveDue, autoRemind: autoRemind, autoCfgState: autoCfgState });   /* patch AUTOAPPROVE */
+Object.assign(exports._core, { autoApproveDue: autoApproveDue, autoRemind: autoRemind, autoCfgState: autoCfgState });
+Object.assign(exports._core, { ruleSendOne: function(id, ro){ return autoSendOne(id, AAP().cfgOf(null), Date.now(), ro); }, autoPaused: autoPaused, officeEmails: officeEmails });   /* patch APPRINBOX: the opt-in auto-approve rules send exactly like the 24 h rule */   /* patch AUTOAPPROVE */
 Object.assign(exports._core, { COMMON_CARRIERS: COMMON_CARRIERS });
 Object.assign(exports._core, { pdOf: pdOf, custRecOf: custRecOf });   /* patch PORTALDEF */
 Object.assign(exports._core, { portalSteps: portalSteps, portalStyle: portalStyle, clientIsCompany: clientIsCompany, GC_STAGES: GC_STAGES, portalShowFor: portalShowFor, showApply: showApply, settingsGet: settingsGet, custStages: custStages, custStageName: custStageName });   /* patch PORTALSEE: portalShowFor / showApply */   /* patch GCPORTAL */   /* patch PORTALREQ: never a carrier in a portal request answer */
@@ -4359,3 +4367,4 @@ Object.assign(exports._core, { tokenRow: tokenRow, sessionRow: sessionRow, withJ
 exports._estin = { estinEstHidden: estinEstHidden, estinDocHidden: estinDocHidden, proposalShown: proposalShown, docShown: docShown, insDocShown: insDocShown };   /* patch ESTIN: tests */
 exports._sched = { portalSteps: portalSteps, custSteps: custSteps, custTimeline: custTimeline, custStepsAll: custStepsAll, rowTitle: rowTitle, rowShown: rowShown };   /* patch SCHEDSYNC: + custTimeline */   /* patch PORTALSCHED: + custSteps */   /* patch VOICESCHED: tests */
 exports._warrantyTest = { warrantyOf: warrantyOf, invoiceMailHtml: invoiceMailHtml };   /* patch WARRANTY / THEIRPO (tests) */
+exports._atGate = { kvRead: kvRead };   /* patch AUTOTAKEOFF: tests (the internal-only gate) */

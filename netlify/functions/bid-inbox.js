@@ -1792,7 +1792,43 @@ async function releaseHolds(crmLeads){
   for (const l of plan.crmOnly) { try { const r = await A.notifyAssigned(Object.assign({}, l, LH.releaseFields(l, 'auto', '', now)), { by: 'auto' }); out.crmOnly++; if (r && r.sent) out.notified++; } catch (e) {} }
   out.assigned = out.assigned.map(x => ({ id: x.id, to: s(x.pm || x.estimator) }));
   try { out.dflt = await defaultAssign(crmLeads); } catch (e) { out.dflt = { error: s(e && e.message) }; }   /* patch LEADWATCH */
+  try { out.auto48 = await auto48(crmLeads); } catch (e) { out.auto48 = { error: s(e && e.message) }; }   /* patch TEXTRULES 2 */
   return out;
+}
+/* patch TEXTRULES 2 (owner 12/11): "a new lead not assigned to anyone after 48 hours is auto-assigned to the head estimator" — the same
+   10-minute sweep (no browser timer). A Lead Inbox lead (customer lead or bid; not a sub / supplier looking for work) nobody has 48 h after
+   it came in (and not more than 7 days — no backlog burst), whose CRM copy nobody has either, goes to the head estimator (_lib/textrules.js
+   headEstimator: the Senior Estimator, else the highest Estimator by the saved role order, else Owner 1, else an Admin). Once per lead
+   (item.auto48). Logged on the lead (assignedBy + a note: "Auto-assigned after 48 h — nobody had it"); the CRM copies it onto its lead
+   (hold 'auto' — LEADHOLD fromItem). The assignee gets a 🔔 and the normal assign notice (their own text rules: an Owner is texted now that
+   it is theirs). Internal only — never a customer send (allowed in data-entry mode). Netlify LEAD_AUTO48=0 turns it off. */
+async function auto48(crmLeads){
+  if (env('LEAD_AUTO48') === '0') return { off: true };
+  const TR = require('./_lib/textrules.js'), LW = require('./_lib/lead-watch.js'), now = typeof exports._now === 'function' ? exports._now() : Date.now();
+  const due = TR.autoDue(arr(await kvGet(KV)), crmLeads, now, LW, require('./_lib/lead-hold.js'));
+  if (!due.length) return { assigned: 0 };
+  const SA = require('./_lib/smsalert.js'); let pp = {}; try { pp = await SA._D.people(); } catch (e) { pp = {}; }
+  let est = {}; try { est = await estimatorOf(); } catch (e) { est = {}; }
+  let rdoc = null; const R = require('./_lib/roles.js'); try { rdoc = await R.load(); } catch (e) { rdoc = null; }
+  let own = []; try { own = await SA.loadOwners(pp); } catch (e) { own = []; }
+  const o1 = own.find(x => x && x.slot === 1) || null, adm = own.length ? own : [];
+  const h = TR.headEstimator(est, arr(pp.users), R, rdoc, o1, adm);
+  if (!h) return { assigned: 0, due: due.length, why: 'no estimator, Owner 1 or Admin' };
+  const want = {}; due.forEach(it => { want[it.id] = 1; });
+  const done = [];
+  await kvCas(KV, v => { const list = arr(v); done.length = 0;
+    list.forEach(x => {
+      if (!x || !want[x.id] || x.auto48 || x.pm || x.estimator || x.apm) return;   /* recomputed on every retry: a person who took it meanwhile wins */
+      Object.assign(x, TR.auto48Fields(x, h, now)); x.rev = (x.rev || 1) + 1; x.updatedAt = new Date(now).toISOString(); done.push(Object.assign({}, x));
+    });
+    return done.length ? list : undefined; });
+  const A = alertsApi(), ST = require('./_lib/stafftext.js'); let notified = 0;
+  for (const x of done) {
+    const id = s(x.leadId) || ('LEADIN-' + s(x.id).replace(/^LI-/, ''));
+    try { await ST.bell([h.email], { kind: 'a_assigned', key: 'auto48:' + id, title: '🤖 ' + TR.LOG + ': ' + (s(x.title) || 'new lead').slice(0, 90), body: 'Now yours (' + h.how + ').', link: '#leads&lead=' + encodeURIComponent(id) }); } catch (e) {}
+    try { const r = await A.notifyAssigned(Object.assign({}, x, { id }), { by: 'auto' }); if (r && (r.sent || (r.cell && r.cell.sent))) notified++; } catch (e) {}
+  }
+  return { assigned: done.length, notified, to: h.email ? h.how : '', ids: done.map(x => x.id) };
 }
 /* patch LEADWATCH (owner 11/19: "I need to make sure all my leads don't get ignored, get sent to PM"): the 5 PM auto-assign for EVERY
    customer lead in the Lead Inbox. A lead the lead roles had no suggestion for (most website / phone / referral leads) and a Google LSA lead
@@ -3181,7 +3217,7 @@ exports.backgroundHandler = async function(event){
 };
 
 /* shared with bid-watch.js, and the test harness */
-exports._lib = { planRoomSource, leadSigOf, liteList, KV_SIG, routeLead, releaseHolds, defaultAssign, holdPick, env, s, low, arr, nowIso, sha256, sb, sbUrl, svcH, kvRead, kvGet, kvCas, kvPut, upsert, afterStore, flushPortal, portalApi, alertsApi, findMatch, normTitle, normCity, normNum, itemId, isoDay, hhmm, dueOf, guessType, boardOf,
+exports._lib = { auto48, planRoomSource, leadSigOf, liteList, KV_SIG, routeLead, releaseHolds, defaultAssign, holdPick, env, s, low, arr, nowIso, sha256, sb, sbUrl, svcH, kvRead, kvGet, kvCas, kvPut, upsert, afterStore, flushPortal, portalApi, alertsApi, findMatch, normTitle, normCity, normNum, itemId, isoDay, hhmm, dueOf, guessType, boardOf,
   decodeEntities, htmlToText, DEFAULT_SETTINGS, KV, KV_SET, dbReady, sbKey, estimatorOf, isCommercial };
 exports._test = { bfUpsert, bfApi, bfRole, bfAdmin, rawText, bidDocsFromEmail, KV_BIDDOCS, radiusGate, miles, bidPath, noticeGate, cleanupPick, CLEANUP_REASON, BF, bidsKind, knownSubs, repliesApi, unsortedBidsMail, fetchPlans, leadItem, isCommercial, estimatorOf, subBidFromEmail, portalJobs, KV_SUBBIDS, svixOk, verified, forBids, forLeads, leadAddrs, forOrders, orderAddrs, otherInbox, ownOrAuto, linksOf, sourceHint, recordsFrom, extract, readMail, processEvent, applyAct, upsert, findMatch, trim, handoffSig, staffAuth, cleanSettings, LEAD_TOOL, afterStore, flushPortal, kvTable, resetKvTable: () => { KVT = null; } };
 /* patch WEB: website-intake.js keeps an applicant's résumé in crm-files the same way */

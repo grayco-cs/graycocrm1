@@ -1,0 +1,44 @@
+// netlify/functions/appr-inbox.js — patch APPRINBOX: the ONE Approvals inbox (owner 12/13: "Everything automated; people only review
+// and approve"). POST { op } from the CRM with the person's sign-in (staff only). Who sees what is decided here by ROLE, never by name.
+//   list {all?}                 my cards (+ every card for an Owner / Admin with all: true), risk Low / Medium / High, newest first per risk
+//   act {key, decision: approve | reject | hold | nosend, reason?, device?}   one card (the router: ✅ Approvals items here, the rest open in their own screen)
+//   batch {keys?, confirm?}     "Approve all low-risk (N)": without confirm → the summary list; with confirm: true → each approved under my name.
+//                               Medium / High are refused (High is always opened one at a time)
+//   report {items}              the CRM page's own approvals (contract overrides, checks to sign, COs, cost reviews …) — KEPT on the server
+//   add {card}                  (staff) add a card from the CRM page (server code calls _lib/apprinbox.js addCard directly)
+//   rules                       the opt-in auto-approve rules + the kinds they may cover + the last log lines
+//   rules_set {kind?, on?, cap?, waitH?, customerOk?, rulePaused?, paused?}   (Owner / Admin) never a High kind
+require('./_lib/pause').install();   /* data-entry mode — every outbound send is checked first */
+const portal = require('./portal.js');
+const IB = () => require('./_lib/apprinbox.js');
+function s(v){ return v == null ? '' : String(v).trim(); }
+
+async function act(body, who){
+  const op = s(body.op) || 'list';
+  if (op === 'list') return { status: 200, out: await IB().inbox(who, { all: body.all === true }) };
+  if (op === 'act') return IB().act(who, Object.assign({}, body, { op: s(body.decision) }));   /* decision: approve | reject | hold | nosend */
+  if (op === 'batch') return IB().batch(who, body);
+  if (op === 'report') return { status: 200, out: await IB().report(who, body.items) };
+  if (op === 'add') { const c = Object.assign({}, body.card || {}, { src: 'server', handler: '' }); return { status: 200, out: await IB().addCard(c) }; }   /* the page may not name a server handler */
+  if (op === 'rules') {
+    const r = await IB().rulesGet();
+    let log = []; try { const v = (await IB().D.kvRead([IB().RLOG]))[IB().RLOG]; log = (typeof v === 'string' ? JSON.parse(v) : v) || []; } catch (e) { log = []; }
+    let seen = []; try { const q = await IB().D.kvListRead(portal._core.AQ_KEY); seen = (q ? q.list : []).map(function(x){ return x && x.kind; }); } catch (e) {}
+    return { status: 200, out: { ok: true, admin: !!who.admin, rules: r, kinds: IB().ruleKinds(seen), log: Array.isArray(log) ? log.slice(-40).reverse() : [] } };
+  }
+  if (op === 'rules_set') return IB().rulesSet(who, body);
+  return { status: 400, out: { ok: false, error: 'Bad request' } };
+}
+exports._act = act;
+exports.handler = async function(event){
+  event = event || {};
+  const C = portal._core, cors = C.gcCors(event, 'POST, OPTIONS');
+  const headers = Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, cors);
+  if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers: cors, body: '' };
+  if (event.httpMethod !== 'POST') return { statusCode: 405, headers, body: JSON.stringify({ ok: false, error: 'POST only' }) };
+  const who = await C.gcStaffAuth(event);
+  if (!who.ok) return { statusCode: who.statusCode || 401, headers, body: JSON.stringify({ ok: false, error: who.error }) };
+  let body = {}; try { body = JSON.parse(event.body || '{}'); } catch (e) { return { statusCode: 400, headers, body: JSON.stringify({ ok: false, error: 'Bad request' }) }; }
+  try { const a = await act(body, who); return { statusCode: a.status, headers, body: JSON.stringify(a.out) }; }
+  catch (e) { return { statusCode: 502, headers, body: JSON.stringify({ ok: false, error: 'Something went wrong: ' + s(e && e.message).slice(0, 120) }) }; }
+};

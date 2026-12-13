@@ -105,6 +105,7 @@ var ROWS = [
   ['inspection_offer', 'cust', 'C', 0, 0, 'server', 'Free roof inspection offer', 'From 15 Mar and 15 Sep: one approval item listing past customers.'],
   ['social_drafts', 'cust', 'C', 0, 0, 'server', 'Before / after social drafts', 'Daily before/after social post drafts for ✅ Approvals.'],
   ['mkt_autopilot', 'cust', 'C', 0, 0, 'server', 'Marketing autopilot', 'Weekly posts, monthly e-mail, door-hanger lists, review replies, Sunday plan.'],
+  ['mkt_trends', 'staff', 'B', 0, 1, 'server', 'Marketing trends + spend suggestions', 'Monday morning: the 📈 Trends snapshot, the best posting times for the Week plan / Autopilot, and ad spend suggestions on ✅ Approvals (Owner / Admin). Nothing changes and nothing posts until a person approves.'],   /* patch MKTTRENDS */
   ['adjuster_followups', 'cust', 'A', 0, 0, 'server', 'Adjuster closeout follow-ups', 'Follow-up to the adjuster every 7 days after the first packet was approved.'],
   ['one_year_note', 'cust', 'A', 0, 0, 'server', 'One-year notes', 'A note one year after completion (approved once, then by itself).'],
   ['maint_plans', 'cust', 'C', 0, 0, 'server', 'Maintenance plan queueing', 'Visit To-Dos, the yearly plan invoice on ✅ Approvals, "Offer a plan" To-Dos.'],
@@ -148,7 +149,7 @@ var ROWS = [
   ['bid_portal_drafts', 'rec', 'C', 0, 1, 'server', 'Bid-portal drafts', 'Creates the draft bid-portal jobs that waited for the portal.'],   /* BPDRAFTSON (owner 11/9: yes turn on bid portal drafts) */
   ['x10_code_wipe', 'rec', 'C', 0, 0, 'server', 'Access-code wipe', 'Deletes the stored door / gate codes of closed jobs.'],
   ['auto_clockout', 'rec', 'C', 0, 1, 'server', 'Auto clock-out after 5 PM', 'An hourly person still clocked in after 5 PM Central with no CRM activity for 30 minutes (Payroll → Settings) is clocked out at their last activity, marked "auto clock-out (left after 5 PM)"; a To-Do of their own the next morning. Never texts or e-mails.'],   /* STAYIN (owner 12/9) */
-  ['invoice_autopost', 'rec', 'C', 0, 0, 'page', 'Invoice 1-day auto-post', 'A client draft waiting 24 h is approved by itself → sent (shows in the portal).'],
+  ['invoice_autopost', 'rec', 'C', 0, 0, 'page', 'Invoice 1-day auto-post', 'A client draft waiting 24 h is approved by itself → sent (shows in the portal). Owner decision 12/13: stays OFF — it sends to a customer without a person approving it. Never part of “turn on everything”.', 0, 1],
   ['expense_autopost', 'rec', 'C', 0, 0, 'page', 'Expense 5-day auto-post', 'Matched expenses are posted to the job P&L after 5 days; unmatched ones escalated.'],
   ['progress_autodraw', 'rec', 'C', 0, 0, 'page', 'Progress-slider auto-draw', 'Dragging progress past a draw milestone makes a draw invoice.'],
   ['cc_pct_sync', 'rec', 'C', 0, 0, 'page', 'CompanyCam % -> job %', 'Every 2 minutes copies the progress % read from CompanyCam notes into the job % of each active job (a draw then still needs "Progress-slider auto-draw"). OFF: the job % is left alone.'],

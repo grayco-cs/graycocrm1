@@ -193,12 +193,13 @@ const reset = () => { SET = null; delete TOLD.v; R._reset(); PREFS_OFF = []; MAI
   const AD = require(path.join(SRC, '_lib/auto-digest.js'));
   const adSrc = fs.readFileSync(path.join(SRC, '_lib/auto-digest.js'), 'utf8'), apSrc = fs.readFileSync(path.join(SRC, '_lib/apprping.js'), 'utf8');
   ok(/targetOf\('approval_owner'/.test(adSrc) && /isOwn\) \{ rep\.ownerDigests/.test(adSrc), 'auto-digest: an Owner\'s 7 AM digest (e-mail + push, no text) when "Approvals waiting on an Owner" = digest');
-  ok(/route\('big_money'/.test(apSrc) && /it\.big/.test(apSrc), 'apprping: Owners pinged only for big-money items');
+  ok(/route\('big_money'/.test(apSrc) && /big: true/.test(apSrc), 'apprping: a big-money item still reaches the Owners (TEXTRULES: as a 🔔, phone only when urgent)');
   const PG = require(path.join(SRC, '_lib/apprping.js')), PUSH = [], TEXT = [], PMAIL = [];
   let T = Date.parse('2026-11-24T16:00:00Z');
   PG.D.now = () => T; PG.D.push = async (to, p) => { PUSH.push({ to: to.join(), title: p.title, body: p.body }); return { to: [] }; };
   PG.D.mail = async (to, subject) => { PMAIL.push({ to, subject }); return { ok: true }; };
   PG.D.text = async (email, text) => { TEXT.push({ email, text }); return { sent: 0 }; };
+  const PBELL = []; PG.D.bell = async (to, o) => { to.forEach(e => PBELL.push({ to: e, title: o.title })); return { ok: true }; };   /* TEXTRULES 3 */
   SA._D.people = async () => ({ users: USERS.map(u => Object.assign({}, u, u.email === EM.o1 || u.email === EM.o2 ? { role: 'Admin', payType: 'owner' } : {})), staff: [{ email: EM.o1, role: 'admin' }, { email: EM.o2, role: 'admin' }] });
   const big = { key: 'sub:S1', title: '👷 Sub invoice $8,200.00 from Demo Roofing', raw: { kind: 'sub_invoice' }, amt: 8200 }, small = { key: 'sub:S2', title: '👷 Sub invoice $400.00 from Demo Paint', raw: { kind: 'sub_invoice' }, amt: 400 };
   const adminItem = { key: 'ap2:A1', title: '💵 Pay change for a PM', raw: { kind: 'pay_change' } };
@@ -206,12 +207,13 @@ const reset = () => { SET = null; delete TOLD.v; R._reset(); PREFS_OFF = []; MAI
   setKv('gc_appr_ping', { at: new Date(T - 3600e3).toISOString(), seen: {} }); setKv('gc_payroll_approvals', []);
   let pr = await PG.run({ force: true });
   const ownPushed = PUSH.filter(x => x.to === EM.o1 || x.to === EM.o2);
-  ok(ownPushed.length === 2 && ownPushed.every(x => /8,200/.test(x.title + ' ' + x.body) && !/Pay change/.test(x.title + ' ' + x.body)) , 'the $8,200 sub invoice → one push to each Owner (their own phones)', { PUSH, pr: pr.big });
+  const ownBig = PBELL.filter(x => (x.to === EM.o1 || x.to === EM.o2) && /8,200/.test(x.title));
+  ok(!ownPushed.length && ownBig.length === 2, 'TEXTRULES: the $8,200 sub invoice (not urgent) → one 🔔 to each Owner, no push', { PUSH, PBELL });
   ok(PMAIL.filter(x => x.to === EM.o1 || x.to === EM.o2).length <= 1 && !PMAIL.some(x => x.to === EM.o1), 'e-mail fallback: ONE Owner mailbox at most (Owner 2\'s, read on Owner 1\'s phone) — never both', PMAIL);
   ok(!TEXT.some(x => x.email === EM.o1 || x.email === EM.o2), 'never a text to an Owner for approvals / big money', TEXT);
-  ok((pr.crm || []).some(x => x.email === EM.o1), 'the Owner\'s admin-step approval: in the CRM (the 7 AM digest), not pinged', pr.crm);
-  PUSH.length = 0; T += 20 * 60e3; pr = await PG.run({ force: true });
-  ok(!PUSH.some(x => x.to === EM.o1 || x.to === EM.o2), 'the next run: the big item is not sent again', PUSH);
+  ok(PBELL.some(x => x.to === EM.o1 && /Pay change/.test(x.title)) && !PUSH.some(x => /Pay change/.test(x.title + ' ' + x.body)), 'the Owner\'s admin-step approval: a 🔔 in the CRM, not pinged', PBELL);
+  PUSH.length = 0; PBELL.length = 0; T += 20 * 60e3; pr = await PG.run({ force: true });
+  ok(!PUSH.some(x => x.to === EM.o1 || x.to === EM.o2) && !PBELL.length, 'the next run: the big item is not sent again', { PUSH, PBELL });
   ok(typeof AD.run === 'function', 'auto-digest loads');
 
   console.log('11. reports read the table');

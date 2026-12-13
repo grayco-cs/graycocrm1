@@ -40,13 +40,15 @@ const { s, low, arr, esc, clip, staffEmail } = A;
 const STATE = 'gc_appr_ping', FEED = 'gc_appr_feed', AUDIT = 'gc_appr_audit', LOCK = 'gc_appr_ping_lock';
 const GAP_MS = 10 * 60e3, FULL_MS = 30 * 60e3, FEED_MS = 30 * 60e3, CAME_MS = 14 * 864e5;
 const KEEP_MS = 30 * 864e5, FEED_REMIND_MS = 24 * 3600e3, LEASE_MS = 4 * 60e3, REMIND_H = 8;   /* APPRONCE */
-const SIG_KEYS = ['gc_approval_queue', 'gc_sub_approvals', 'gc_expense_approvals', 'payrollRuns', 'gc_payroll_approvals', FEED, 'gc_away'];
+const SIG_KEYS = ['gc_approval_queue', 'gc_sub_approvals', 'gc_expense_approvals', 'payrollRuns', 'gc_payroll_approvals', FEED, 'gc_away', 'gc_appr_cards', 'gc_cc_review'];   /* APPRINBOX: + the inbox cards, CompanyCam review */
 const FEED_PREFIX = /^(f941:|td:|pay:|inv:|bp:|to:|mat:)/;   /* the CRM-only kinds an admin's page reports (ap2 / sub / exp come from the server lists) */
 const D = { now: function(){ return Date.now(); }, collect: function(now){ return require('./auto-digest.js').collect(now); },
   push: function(to, p){ return require('./staffpush.js').send(to, p, { noAway: true, noQuiet: true }); },
-  text: function(email, text, link, em){ return require('./smsalert.js').notify({ type: 'approvals', text: text, link: link, thread: 'apprnew', mine: [email], only: [email], emergency: !!em }); },   /* QUIETSUN: em = an urgent one is in it (goes on a quiet weekend day) */
+  text: function(email, text, link, em, key){ return require('./smsalert.js').notify({ type: 'approvals', text: text, link: link, thread: 'apprnew', mine: [email], only: [email], emergency: !!em, stKey: key || undefined }); },   /* TEXTRULES: stKey — the guard's once */
+  bell: function(to, o){ return require('./stafftext.js').bell(to, o); },   /* QUIETSUN: em = an urgent one is in it (goes on a quiet weekend day) */
   mail: function(to, subject, html, o){ return A.staffMail(to, subject, html, o); } };   /* tests swap these */
 function AW(){ return require('./away.js'); }
+function TR(){ return require('./textrules.js'); }   /* TEXTRULES 3 */
 function C(){ return A.core(); }
 function obj(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
 
@@ -87,7 +89,7 @@ function noteList(items){
   return out;
 }
 function keyOf(it){ if (it.key) return s(it.key); const r = it.raw || {}; return r.id ? 'ap2:' + s(r.id) : 'x:' + s(it.title); }
-function linkOf(it, base){ return s(it.link) || base + '/#apx=' + encodeURIComponent(keyOf(it)); }
+function linkOf(it, base){ return base + '/#inbox=' + encodeURIComponent(keyOf(it)); }   /* APPRINBOX: a tap opens that card in the Approvals inbox (it falls back to the old #apx= / #appr= screen when the inbox cannot act on it) */
 
 /* everything waiting, per person (already routed for away), with a key on each item */
 async function gather(now, o){
@@ -135,7 +137,7 @@ async function gather(now, o){
      TEXT (the office: "Office gets NO texts for now" — the phone push / the ✅ Approvals card) */
   const quietOwn = {}, office0 = {}; own.forEach(function(e){ let r = {}; try { r = W ? W.row(e) : {}; } catch (er) { r = {}; } const NP = require('./notifyprefs.js'); if (!(NP.chosen(r, 't:approvals') && r.approvals)) quietOwn[e] = true; });
   office.forEach(function(e){ office0[low(e)] = true; });
-  return { box: routed, all: routedAll, base: base, map: map, nameOf: got.nameOf || {}, admins: admins, owners: quietOwn, office: office0 };
+  return { box: routed, all: routedAll, base: base, map: map, nameOf: got.nameOf || {}, admins: admins, owners: quietOwn, office: office0, users: arr(data.users) };   /* APPRINBOX: + users (the inbox reads the viewer's role) */
 }
 function compose(list, base, o){
   if (o && o.remind) { const nn = o.remind; return { title: 'Still waiting on you: ' + nn + ' approval' + (nn === 1 ? '' : 's'), body: list.slice(0, 3).map(function(x){ return clip(x.title, 60); }).join(' · ') + (list.length > 3 ? ' · +' + (list.length - 3) + ' more' : ''), url: base + '/#apx=mine', count: nn, remind: true }; }   /* APPRONCE: the 8 AM reminder */
@@ -152,7 +154,7 @@ async function deliver(email, list, base, o){
   const p = await D.push([email], { title: m.title, body: m.body, url: m.url, tag: 'gc-appr', count: m.count });
   if (p && Array.isArray(p.to) && p.to.map(low).indexOf(email) >= 0) return { how: 'push', m: m };
   if (o.noText && !o.mailOk) return { how: 'crm', m: m };   /* OWNWEEK: the office — the ✅ Approvals card + badge, no text, no e-mail */
-  let t = null; if (!o.noText) try { t = await D.text(email, m.remind ? m.title : m.title.replace(/^✅ /, '') + ': ' + m.body, m.url, list.some(urgent)); } catch (e) { t = null; }
+  let t = null; if (!o.noText) try { t = await D.text(email, m.remind ? m.title : m.title.replace(/^✅ /, '') + ': ' + m.body, m.url, list.some(urgent), o.key); } catch (e) { t = null; }
   if (t && t.sent) return { how: 'text', m: m };
   const html = A.shell(m.title, '<ul style="padding-left:18px">' + list.slice(0, 30).map(function(x){ return '<li style="margin:4px 0"><a href="' + esc(linkOf(x, base)) + '" style="color:#0F1D2F;font-weight:bold">' + esc(clip(x.title, 140)) + '</a>' + (x.sub ? ' <span style="color:#55626F">— ' + esc(x.sub) + '</span>' : '') + (x.coverFor ? ' <i>(for ' + esc(x.coverFor) + ')</i>' : '') + '</li>'; }).join('') + '</ul><p>Tap one to open it in the CRM (you may be asked to sign in). Nothing is approved from this e-mail.</p><p style="font-size:12px;color:#55626F">Want these on your phone instead? GrayCo Field → the green 🔔 card (or ☰ More → ⚙ Settings → 🔔 Phone notifications).</p>');
   const r = await D.mail(email, m.title + ' — GrayCo CRM', html);
@@ -222,8 +224,11 @@ async function run1(opts){
   const sumDue = cN.hour >= 18 && Object.keys(mapQuick).some(function(e){ return mapQuick[e].summary === true && st.daily[e] !== cN.ymd; });
   const QS = await SQ().settings(), quietNow = quiet(now, QS);
   const wkndOnly = quietNow && !quiet(now, Object.assign({}, QS, { sat: false, sun: false }));   /* QUIETSUN: quiet only because it is Saturday / Sunday (not night) — the 8 AM reminder still runs, for an urgent one only (below) */
-  const remindHour = (!quietNow || wkndOnly) && cN.hour === REMIND_H, remindDue = remindHour && Object.keys(st.seen).some(function(e){ return st.remind[e] !== cN.ymd; });
-  if (!opts.force && sg && st.sig === sg && !anyPending && !sumDue && !remindDue && now - (Date.parse(st.at) || 0) < FULL_MS) { let mo = null; if (!quietNow) { try { mo = await SQ().flush({ now: now }); } catch (e) {} } return { ok: true, unchanged: true, morning: mo }; }
+  /* TEXTRULES 3 (owner 12/11): the 8 AM "Still waiting on you" text / push is gone (bell / ✅ Approvals only) */
+  const remindHour = false, remindDue = false; void wkndOnly; void REMIND_H;
+  /* TEXTRULES 3: an approval with a deadline turns urgent 4 h before it — a full run then, even when nothing else changed */
+  const dlDue = Object.keys(st.seen).some(function(e){ return Object.keys(st.seen[e]).some(function(k){ const x = obj(st.seen[e][k]); return +x.dl > 0 && !x.u && !x.gone && +x.dl - TR().URGENT_H * 3600e3 <= now && +x.dl >= now - 12 * 3600e3; }); });
+  if (!opts.force && sg && st.sig === sg && !anyPending && !dlDue && !sumDue && !remindDue && now - (Date.parse(st.at) || 0) < FULL_MS) { let mo = null; if (!quietNow) { try { mo = await SQ().flush({ now: now }); } catch (e) {} } return { ok: true, unchanged: true, morning: mo }; }
   const g = await gather(now), first = !st.at, iso = new Date(now).toISOString();
   let OW = {}; try { OW = await SQ().owners(); } catch (e) { OW = {}; }   /* QUIET6: the Owner tier */
   const rep = { ok: true, first: first, people: 0, sent: [], held: [] };
@@ -237,35 +242,27 @@ async function run1(opts){
     items.forEach(function(it){ live[it.key] = it; here[it.ck] = 1; const was = seen[it.ck];
       if (!was) seen[it.ck] = { at: iso, n: first ? 1 : 0 }; else if (was.gone) delete was.gone; });   /* APPRONCE: back again = not new */
     let fresh = items.filter(function(it){ return !seen[it.ck].n; });
-    /* OWNWEEK (owner 12/9): an Owner gets no approval ping and no 8 AM reminder — the ✅ Approvals page / badge and the Friday update */
-    /* NOTIFYROUTE: … except a big-money item (above), which reaches the Owner once (push, else e-mail) */
-    let bigMail = false;
-    if (obj(g.owners)[e]) { const big = fresh.filter(function(it){ return it.big; }), rest = fresh.filter(function(it){ return !it.big; }); bigMail = big.some(function(it){ return it.bigMail; });
-      rest.forEach(function(it){ seen[it.ck].n = 1; seen[it.ck].how = 'crm'; seen[it.ck].sent = iso; }); st.remind[e] = cN.ymd; if (rest.length) rep.crm = (rep.crm || []).concat([{ email: e, n: rest.length }]); fresh = big; if (big.length) rep.big = (rep.big || []).concat([{ email: e, n: big.length }]); }
-    const noText = !!obj(g.office)[e] || !!obj(g.owners)[e];
-    /* APPRONCE: the one morning reminder (what was sent on an earlier day and still waits); new ones due now ride along */
-    let reminded = false;
-    if (remindHour && st.remind[e] !== cN.ymd && !obj(g.owners)[e]) {
-      const all = noteList(gAll[e] || items);
-      const old = all.filter(function(it){ const x = seen[ck(it.key)]; return x && x.n && central(Date.parse(x.sent || x.at) || now).ymd < cN.ymd; });   /* sent on an earlier day and still waiting */
-      const wk = !/^(Sat|Sun)$/.test(cN.wd);
-      if (!old.length || !(wk || all.some(urgent))) st.remind[e] = cN.ymd;   /* nothing already sent still waits / a weekend (none urgent): no reminder today */
-      else if (gapped(e)) rep.held.push({ email: e, n: all.length, why: 'bundling' });
-      else {
-        const d = await deliver(e, all, g.base, { remind: all.length, noText: noText });
-        fresh.forEach(function(it){ seen[it.ck].n = 1; seen[it.ck].how = d.how; seen[it.ck].sent = iso; });
-        st.remind[e] = cN.ymd; st.last[e] = iso; reminded = true;
-        rep.sent.push({ email: e, n: all.length, how: d.how, url: d.m.url, title: d.m.title, remind: true });
-      }
+    /* TEXTRULES 3 (owner 12/11): approval pings no longer text or push. A new approval → ONE 🔔 item (+ the ✅ Approvals list). Only an
+       URGENT one with a time crunch (marked urgent / asap, an emergency kind, or a deadline — send-by / due / bid due / a customer's
+       appointment — within 4 h) reaches the phone (push, else a text), ONCE (seen.u; the text also passes the guard). An Owner, the office,
+       big money: the same rule (OWNWEEK's "no approval pings to Owners" and NOTIFYROUTE's big-money push are now this rule). */
+    const urgNow = items.filter(function(it){ const x = seen[it.ck]; return !x.u && (!x.n || x.how === 'bell') && !!TR().apprUrgent(it, now); });   /* only new / belled items: what the old pings already sent never pings again */
+    const calm = fresh.filter(function(it){ return urgNow.indexOf(it) < 0; });
+    if (calm.length) {
+      for (const it of calm) { try { await D.bell([e], { kind: 'a_approvals', key: 'appr:' + it.ck, title: '✅ Approval waiting: ' + clip(it.title, 120), body: clip(it.sub, 100), link: linkOf(it, g.base) }); } catch (er) {} }
+      calm.forEach(function(it){ seen[it.ck].n = 1; seen[it.ck].how = 'bell'; seen[it.ck].sent = iso; });
+      rep.bell = (rep.bell || []).concat([{ email: e, n: calm.length }]);
     }
-    if (fresh.length && !reminded) {
+    items.forEach(function(it){ const x = seen[it.ck]; if (x.dl == null) { const d = TR().apprDeadline(it.raw); x.dl = isFinite(d) && d > now - 12 * 3600e3 ? d : 0; } });   /* the deadline, for the quick check */
+    if (urgNow.length) {
       const qE = quietNow || SQ().quietFor(now, QS, e, OW);   /* QUIET6: an employee's quiet starts at 6 PM (an Owner's at 9 PM) */
-      const hold = (qE && !fresh.some(urgent)) ? 'quiet hours' : (gapped(e) ? 'bundling' : '');
-      if (hold) rep.held.push({ email: e, n: fresh.length, why: hold });
+      const emerg = urgNow.some(function(it){ return TR().apprUrgent(it, now) === 'emergency'; });
+      const hold = (qE && !emerg) ? 'quiet hours' : (gapped(e) ? 'bundling' : '');   /* only an emergency goes inside quiet hours */
+      if (hold) rep.held.push({ email: e, n: urgNow.length, why: hold });
       else {
-        const d = await deliver(e, fresh, g.base, { noText: noText, mailOk: bigMail });
-        fresh.forEach(function(it){ seen[it.ck].n = 1; seen[it.ck].how = d.how; seen[it.ck].sent = iso; });
-        st.last[e] = iso; rep.sent.push({ email: e, n: fresh.length, how: d.how, url: d.m.url, title: d.m.title });
+        const d = await deliver(e, urgNow, g.base, { noText: !!obj(g.office)[e], key: 'appr:' + urgNow.map(function(it){ return it.ck; }).sort().join('+').slice(0, 200) });
+        urgNow.forEach(function(it){ seen[it.ck].n = 1; seen[it.ck].u = iso; seen[it.ck].how = d.how; seen[it.ck].sent = iso; });
+        st.last[e] = iso; rep.sent.push({ email: e, n: urgNow.length, how: d.how, url: d.m.url, title: d.m.title, urgent: true });
       }
     }
     Object.keys(seen).forEach(function(k){ if (!here[k] && !seen[k].gone) seen[k].gone = iso; });

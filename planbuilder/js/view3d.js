@@ -1181,8 +1181,7 @@ export class View3D {
   shots(names) { return this._withPresent(() => { this._shot = true; const out = names.map(n => { this.setPreset(n); this._sharpen(); this.render(); return this.renderer.domElement.toDataURL('image/png'); }); this._shot = false; return out; }); }
 
   async exportGLB() {
-    const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
-    return new Promise((res, rej) => new GLTFExporter().parse(this.root, r => res(new Blob([r], { type: 'model/gltf-binary' })), rej, { binary: true }));
+    const { exportCleanGLB } = await import('./glbio.js'); return exportCleanGLB(this.root);   /* + PBSHELL: no userData (prices, notes) in a .glb */
   }
 }
 

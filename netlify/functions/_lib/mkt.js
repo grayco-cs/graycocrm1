@@ -27,11 +27,12 @@ const crypto = require('crypto');
 const C = require('./mkt-content.js');
 const KEY = 'gc_mkt_v1', LOG_KEY = 'gc_mkt_sendlog', AQ_KEY = 'gc_approval_queue';
 const GC_SB_DEFAULT_URL = 'https://ieeonhpfahmwwecizdut.supabase.co';
-const MKT_KINDS = { mkt_campaign: 'campaigns', social_post: 'posts', mkt_neighbor: 'neighbors', mkt_ad: 'adchanges', mkt_payout: 'payouts', mkt_event: 'roofevents', mkt_giveaway: 'giveaways', mkt_page: 'citypages', mkt_outreach: 'outreach', soc_week: 'socweeks', mkt_addraft: 'addrafts', mkt_experiment: 'experiments', mkt_feature: 'features' };   /* patch MM: 💡 experiments (an admin approves), CRM feature requests (to the owner) */   /* patch SOC: + paid-ads drafts (restoration only, never automatic) */   /* patch SOC: the week of 3 posts, one approval */   /* patch MKT2d: website page text, HOA / PM outreach e-mails */   /* patch MKT2c: the giveaway winner e-mail */   /* patch MKT2: ad changes, partner fees, event reminders */
+const MKT_KINDS = { mkt_campaign: 'campaigns', social_post: 'posts', mkt_neighbor: 'neighbors', mkt_ad: 'adchanges', mkt_payout: 'payouts', mkt_event: 'roofevents', mkt_giveaway: 'giveaways', mkt_page: 'citypages', mkt_outreach: 'outreach', soc_week: 'socweeks', mkt_addraft: 'addrafts', mkt_experiment: 'experiments', mkt_feature: 'features', mkt_spend: 'spendsugs', mkt_postretry: 'posts' };   /* patch MKTTRENDS: ad spend suggestions (_lib/mkttrends.js store, Owner / Admin only), a failed post back on Approvals (Approve = retry) */   /* patch MM: 💡 experiments (an admin approves), CRM feature requests (to the owner) */   /* patch SOC: + paid-ads drafts (restoration only, never automatic) */   /* patch SOC: the week of 3 posts, one approval */   /* patch MKT2d: website page text, HOA / PM outreach e-mails */   /* patch MKT2c: the giveaway winner e-mail */   /* patch MKT2: ad changes, partner fees, event reminders */
 function stKey(coll){ return coll === 'roofevents' ? 'remindStatus' : coll === 'giveaways' ? 'notifyStatus' : 'status'; }   /* an event keeps its own open / closed status */
 function mkt2(){ return require('./mkt2.js'); }
 function soc(){ return require('./soc.js'); }   /* patch SOC */
 function SC(){ return require('./soc-content.js'); }
+function TT(){ return require('./mkttrends.js'); }   /* patch MKTTRENDS */
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -86,7 +87,8 @@ function cfg(doc){ return get(doc, 'cfg', 'main') || {}; }
 function autoCfg(doc){
   const a = cfg(doc).autopilot || {};
   return { on: a.on === true, postsPerWeek: Math.max(1, Math.min(7, +a.postsPerWeek || 3)), networks: arr(a.networks).length ? arr(a.networks) : ['facebook', 'instagram', 'gbp'],
-    times: arr(a.times).length ? arr(a.times) : C.DEFAULT_TIMES, monthlyEmail: a.monthlyEmail !== false, neighbor: a.neighbor !== false, reviewThanks: a.reviewThanks !== false, gbpWeekly: a.gbpWeekly !== false };
+    times: (function(){ const t = cfg(doc).trendTimes; return t && t.on !== false && arr(t.times).length >= 2 ? arr(t.times) : null; })() || (arr(a.times).length ? arr(a.times) : C.DEFAULT_TIMES),   /* patch MKTTRENDS: the best times from 📈 Trends */
+    trend: (function(){ const t = cfg(doc).trendTimes; return !!(t && t.on !== false && arr(t.times).length >= 2); })(), monthlyEmail: a.monthlyEmail !== false, neighbor: a.neighbor !== false, reviewThanks: a.reviewThanks !== false, gbpWeekly: a.gbpWeekly !== false };
 }
 async function readDoc(){ const r = await kvRow(KEY); return r.v && typeof r.v === 'object' ? r.v : {}; }
 /* change records: mutate(doc) returns [[coll, id], …] it changed (or null). Each changed record gets a new .at. */
@@ -212,7 +214,10 @@ async function queueForApproval(body, who, core){
   }
   /* patch SOC: the approval stage (cfg.main.apprStage) decides who approves; stage 3 lets a known template post by itself after a 24-hour veto */
   const weekPosts = kind === 'soc_week' ? arr(rec.postIds).map(function(x){ return get(doc, 'posts', x); }).filter(Boolean) : [];
+  if (kind === 'social_post' || kind === 'soc_week') { const vb = TT().videoBlock(doc, data.projects, kind === 'soc_week' ? weekPosts : [rec]); if (vb) return { status: 400, out: { ok: false, error: vb } }; }   /* patch MKTTRENDS: a customer's property on video needs the job's marketing OK */
   const rt = SC().route(SC().stageCfg(cfg(doc)), kind, rec, { posts: weekPosts });
+  const ttPost = (kind === 'social_post' || kind === 'soc_week') && TT().trendTimed(rec, weekPosts);   /* patch MKTTRENDS: a post timed by 📈 Trends always waits for an Owner or the Marketing Manager — never by itself, never the office alone */
+  if (ttPost) { rt.auto = false; rt.office = false; meta.neverAuto = true; meta.trendTimed = true; }
   meta.stage = rt.stage; meta.flags = rt.flags;
   if (rt.auto) {
     const veto = new Date(nowFn() + rt.veto * 3600e3).toISOString();
@@ -224,7 +229,7 @@ async function queueForApproval(body, who, core){
   }
   /* patch MM: the Marketing Manager approves at stage 2+ what the office could (setting, default on) — never a flagged draft, never paid ads */
   let mmS = { approvesStage2: false }; try { mmS = await require('./mm.js').settings(); } catch (e) {}
-  const mmOk = rt.office && !rt.flags.length && kind !== 'mkt_addraft' && rt.stage >= 2 && mmS.approvesStage2 === true;
+  const mmOk = (rt.office && !rt.flags.length && kind !== 'mkt_addraft' && rt.stage >= 2 && mmS.approvesStage2 === true) || (ttPost && !rt.flags.length);   /* patch MKTTRENDS: + a trend-timed post with no flag */
   meta.mmOk = mmOk;
   const ok = await core.queueApproval({ mmOk: mmOk, id: qid, kind: kind, title: title + (rt.flags.length ? ' ⚑ ' + rt.flags.map(function(f){ return SC().FLAG_L[f] || f; }).join(', ') : ''), pid: s(rec.jobId), jobName: s(rec.jobName), pm: null, to: to, subject: subject, html: html, attachments: [], meta: meta, officeOk: rt.office, flags: rt.flags });
   if (ok && rt.office) { try { await core.officeTodo('mkt_appr_' + qid, '✅ Approve marketing: ' + (s(rec.title) || subject || 'a draft'), 'Approvals → ' + title + '. Stage ' + rt.stage + ': the office approves this one.'); } catch (e) {} }
@@ -235,7 +240,12 @@ async function queueForApproval(body, who, core){
 
 /* ── 2. approved / rejected on the approvals list (portal.js calls these) ── */
 async function onApproved(item){
+  if (s(item.kind) === 'mkt_spend') return TT().onSpendApproved(item);   /* patch MKTTRENDS: applied through the Google Ads API (or recorded + the steps by hand) */
   const m = item.meta || {}, coll = m.coll || MKT_KINDS[item.kind], id = s(m.recId);
+  if (coll === 'posts' || coll === 'socweeks') {   /* patch MKTTRENDS: no customer's property on video without the job's marketing OK */
+    try { const d0 = await readDoc(), r0 = get(d0, coll, id), ps = coll === 'socweeks' ? arr(r0 && r0.postIds).map(function(x){ return get(d0, 'posts', x); }).filter(Boolean) : (r0 ? [r0] : []);
+      const vb = TT().videoBlock(d0, (await crmData(['projects'])).projects, ps); if (vb) return { ok: false, error: vb }; } catch (e) {}
+  }
   const last = (item.approvals || []).slice(-1)[0] || {};
   let edited = false;   /* patch MKTFIX */
   const r = await update(function(d){
@@ -273,6 +283,7 @@ async function onApproved(item){
   return { ok: true, scheduled: true };
 }
 async function onRejected(item, me){
+  if (s(item.kind) === 'mkt_spend') return TT().onSpendRejected(item, me);   /* patch MKTTRENDS: dismissed — recorded */
   const m = item.meta || {}, coll = m.coll || MKT_KINDS[item.kind], id = s(m.recId);
   if (!coll || !id) return;
   if (coll === 'features') { try { await featureLog({ id: id }, 'rejected', me); } catch (e) {} }   /* patch MM */
@@ -341,7 +352,8 @@ async function publishPost(rec){
   const img = mine.photoRef ? await signRef(mine.photoRef, 3600) : '';
   const noPic = !mine.photoRef && !mine.videoRef;   /* patch SOC: a platform connected since its Ready-to-post pack posts now; one that needs a picture waits for the pack */
   const nets = want.filter(function(n){ return st[n] && !(noPic && (n === 'instagram' || n === 'tiktok')) && !(mine.results && mine.results[n] && mine.results[n].ok); });
-  const res = await social().publish({ caption: mine.caption, captions: soc().captionsFor(mine), imageUrl: img, networks: nets, link: mine.link || '', extra: mine.jobAddresses || [], names: mine.names || [], nameOk: !!mine.nameOk, photoRef: mine.photoRef || '', videoRef: mine.videoRef || '' });
+  const vid = /\.(mp4|mov|m4v)(\?|$)/i.test(s(mine.videoRef)) ? await signRef(mine.videoRef, 6 * 3600) : '';   /* patch MKTTRENDS: a video → Facebook video / Instagram Reel */
+  const res = await social().publish({ caption: mine.caption, captions: soc().captionsFor(mine), imageUrl: img, videoUrl: vid, networks: nets, link: mine.link || '', extra: mine.jobAddresses || [], names: mine.names || [], nameOk: !!mine.nameOk, photoRef: mine.photoRef || '', videoRef: mine.videoRef || '' });
   await update(function(d){
     const r = get(d, 'posts', rec.id); if (!r || r.claim !== claim) return null;
     r.results = Object.assign({}, r.results || {}); Object.keys(res).forEach(function(k){ if (k !== '_error') r.results[k] = Object.assign({ at: nowIso() }, res[k]); });
@@ -362,7 +374,14 @@ async function runDue(o){
   for (const p of recs(doc, 'posts')) {
     if (nowFn() > deadline) break;
     if (p.vetoUntil && Date.parse(p.vetoUntil) > now) continue;   /* patch SOC: stage 3 — the 24-hour veto window */
-    if ((p.status === 'approved' || p.status === 'posting') && (!p.scheduleAt || Date.parse(p.scheduleAt) <= now) && !(p.needsManual && !social().status().any)) out.posts.push({ id: p.id, r: await publishPost(p) });
+    if ((p.status === 'approved' || p.status === 'posting') && (!p.scheduleAt || Date.parse(p.scheduleAt) <= now) && !(p.needsManual && !social().status().any)) {
+      /* patch MKTTRENDS (owner 12/13): data-entry mode HOLDS an approved post — not posted, not marked posted (the pause would only
+         pretend); it goes out at the first run after the mode is over */
+      let held = true; try { held = await require('./pause.js').isPaused(); } catch (e) { held = true; }
+      if (held) { if (!p.heldPause) { await update(function(d){ const r = get(d, 'posts', p.id); if (!r || r.heldPause) return null; r.heldPause = nowIso(); r.lastError = 'Held — data-entry mode is on. It posts at its first run after the mode ends.'; return [['posts', p.id]]; }); } out.posts.push({ id: p.id, held: true }); continue; }
+      if (p.heldPause) await update(function(d){ const r = get(d, 'posts', p.id); if (!r) return null; r.heldPause = ''; r.lastError = ''; return [['posts', p.id]]; });
+      out.posts.push({ id: p.id, r: await publishPost(p) });
+    }
   }
   for (const c of recs(doc, 'campaigns')) {
     if (nowFn() > deadline) break;
@@ -416,7 +435,7 @@ async function autopilot(o){
     plan.slice(0, A.postsPerWeek).forEach(function(x, i){
       const nets = A.networks.filter(function(n){ return n !== 'gbp' && (n !== 'instagram' || x.photoRef); });
       if (!nets.length) return;
-      newRecs.push(['posts', Object.assign({ id: rid('post'), title: ({ job: 'Before / after', tip: 'Tip', review: 'Review thank-you', event: 'Community' })[x.kind], networks: nets, scheduleAt: slots[i] || slots[0], status: 'draft', autopilot: true, createdAt: nowIso() }, x)]);
+      newRecs.push(['posts', Object.assign({ id: rid('post'), title: ({ job: 'Before / after', tip: 'Tip', review: 'Review thank-you', event: 'Community' })[x.kind], networks: nets, scheduleAt: slots[i] || slots[0], status: 'draft', autopilot: true, trendTimed: A.trend /*MKTTRENDS*/, createdAt: nowIso() }, x)]);
     });
     if (A.gbpWeekly && A.networks.indexOf('gbp') >= 0) {
       const g = plan[0];
@@ -427,7 +446,7 @@ async function autopilot(o){
       const gidea = { type: 'seasonal', service: gsvc, city: useJob ? C.areaOf(gjob) : 'Bartlett', season: SC().SEASON[month], week: wk }; if (gsvc === 'restoration') gidea.sub = SC().nextSub(gs);
       const gv = SC().templates(gidea).gbp;
       newRecs.push(['posts', { id: rid('post'), title: 'Google Business weekly — ' + gsvc, kind: 'gbp', networks: ['gbp'], caption: useJob ? C.gbpFromCaption(C.jobCaption(gjob, 'gbp')) : gv.text, link: gv.url, socService: gsvc, socSub: gidea.sub || '',
-        photoRef: useJob ? g.photoRef || '' : '', jobId: useJob ? g.jobId || '' : '', jobAddresses: useJob ? g.jobAddresses || [] : [], scheduleAt: slots[0], status: 'draft', autopilot: true, createdAt: nowIso() }]);
+        photoRef: useJob ? g.photoRef || '' : '', jobId: useJob ? g.jobId || '' : '', jobAddresses: useJob ? g.jobAddresses || [] : [], scheduleAt: slots[0], status: 'draft', autopilot: true, trendTimed: A.trend /*MKTTRENDS*/, createdAt: nowIso() }]);
     }
     if (rv) state.reviews[rv.id] = state.reviews[rv.id] || 'thanks';
     state.weeks[wk] = nowIso();
@@ -457,7 +476,7 @@ async function autopilot(o){
         const r = { id: rid('rev'), gid: g.gid, source: 'google', author: g.author, rating: g.rating, text: g.text, date: g.date, reply: g.reply || '', replyStatus: g.replied ? 'posted' : 'draft', createdAt: nowIso() };
         if (!g.replied) r.replyDraft = reviewReplyDraft(r);
         newRecs.push(['reviews', r]); made.reviews.push(r.id);
-        if (A.reviewThanks && g.rating >= 5 && g.text) { const pid = rid('post'); r.thanksPostId = pid; newRecs.push(['posts', { id: pid, title: 'Review thank-you', kind: 'review', reviewId: r.id, caption: C.reviewCaption(r), networks: A.networks.filter(function(n){ return n !== 'instagram' && n !== 'gbp'; }).concat([]), scheduleAt: C.nextSlots(nowMs, 1, A.times)[0], status: 'draft', autopilot: true, createdAt: nowIso() }]); }
+        if (A.reviewThanks && g.rating >= 5 && g.text) { const pid = rid('post'); r.thanksPostId = pid; newRecs.push(['posts', { id: pid, title: 'Review thank-you', kind: 'review', reviewId: r.id, caption: C.reviewCaption(r), networks: A.networks.filter(function(n){ return n !== 'instagram' && n !== 'gbp'; }).concat([]), scheduleAt: C.nextSlots(nowMs, 1, A.times)[0], status: 'draft', autopilot: true, trendTimed: A.trend /*MKTTRENDS*/, createdAt: nowIso() }]); }
       });
     } catch (e) { made.reviewError = s(e.message); }
   }

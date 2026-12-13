@@ -17,6 +17,8 @@
 //      once; a bid job; a person's deletion stays; cleared → archived; no text, no e-mail, no notice from the schedule.
 //      Owner 12/10: the PM AND the estimator both get it (one row per person, deduped); the Owner 1 SEAT is skipped when only the
 //      estimator (kept as the PM); a reassign of either role moves only that role's row
+//   TEXTRULES (owner 12/11): a pre-bid meeting is a bid reminder — 🔔 notices (and the To-Do) only, never a text; M2 / R3 / S1 / Q1 /
+//   Q3 / S3 below assert that.
 // Usage: node tools/tests/test_PREBID_fn.mjs [worktree]
 import path from 'path'; import zlib from 'zlib'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -147,14 +149,14 @@ const ofJob = (l, id) => l.filter(m => m.pid === id);
   const a1 = ofJob(msgs(), 'L1');
   ok('R1 Aspen (mandatory, estimator + PM): the admins (Owner, Admin — by role), the estimator and the PM each get ONE 🔔 notice — not the office', [OWN, ADM, EST, PM].every(e => forE(a1, e).length === 1) && a1.length === 4 && !forE(a1, OFF).length, a1.map(m => m.notify));
   ok('M1 the notice: "⚠ MANDATORY pre-bid meeting — Demo Aspen Clinic — Mon 12/14/2026 10:00 AM @ 10 Demo Aspen Way" + the lead\'s link', a1.every(m => m.text.indexOf('⚠ MANDATORY pre-bid meeting — Demo Aspen Clinic — Mon 12/14/2026 10:00 AM @ 10 Demo Aspen Way') === 0 && /#leads&lead=L1/.test(m.text)), a1.map(m => m.text));
-  ok('M2 ONE work-hours text each (≤ 300 characters, the alerts number)', [OWN, ADM, EST, PM].every(e => to(e).filter(x => /Aspen/.test(x.Body)).length === 1) && SMS.every(x => x.Body.length <= 300 && x.From === '+19015550099'), SMS.map(x => [x.To, x.Body]));
+  ok('M2 TEXTRULES: no text (a pre-bid meeting is a bid reminder — the 🔔 notice only)', !SMS.some(x => /Aspen/.test(x.Body)), SMS.map(x => [x.To, x.Body]));
   const tA = tasks().find(x => x.leadId === 'L1');
   ok('M3 a ✅ To-Do for the estimator, due the meeting day', tA && JSON.stringify(tA.assignees) === JSON.stringify([EST]) && tA.due === '2026-12-14' && /MANDATORY pre-bid — Demo Aspen Clinic/.test(tA.label), tasks());
   const b1 = ofJob(msgs(), 'L2');
   ok('N1 Birch (NOT mandatory): the 🔔 notice "🚶 Pre-bid meeting — …" to its estimator + the admins; no text, no To-Do', b1.length === 3 && [OWN, ADM, EST2].every(e => forE(b1, e).length === 1) && /^🚶 Pre-bid meeting — Demo Birch Depot — Wed 12\/16\/2026 2:00 PM @ Birch site trailer/.test(b1[0].text) && !SMS.some(x => /Birch/.test(x.Body)) && !tasks().some(x => x.leadId === 'L2'), b1.map(m => m.text));
   ok('R2 never a sub (a sub named as the lead\'s PM) and never the customer', !forE(msgs(), SUB).length && !SMS.some(x => /9015557099|9015550123/.test(x.To)), SMS.map(x => x.To));
   const c1 = ofJob(msgs(), 'L3');
-  ok('R3 Cedar (read from the lead\'s own words, NO estimator): the admins are still alerted — 9:00 AM EST → 8:00 AM Central', c1.length === 2 && [OWN, ADM].every(e => forE(c1, e).length === 1) && /Tue 12\/15\/2026 8:00 AM @ 30 Demo Cedar Hall/.test(c1[0].text) && [OWN, ADM].every(e => to(e).some(x => /Cedar/.test(x.Body))), c1.map(m => m.text));
+  ok('R3 Cedar (read from the lead\'s own words, NO estimator): the admins are still alerted — 9:00 AM EST → 8:00 AM Central', c1.length === 2 && [OWN, ADM].every(e => forE(c1, e).length === 1) && /Tue 12\/15\/2026 8:00 AM @ 30 Demo Cedar Hall/.test(c1[0].text) && !SMS.some(x => /Cedar/.test(x.Body)), c1.map(m => m.text));
   const tC = tasks().find(x => x.leadId === 'L3');
   ok('R4 … and its To-Do goes to the admins (no estimator)', tC && tC.assignees.slice().sort().join(',') === [ADM, OWN].sort().join(','), tC);
   const g1 = ofJob(msgs(), 'LEADIN-i1');
@@ -172,8 +174,8 @@ const ofJob = (l, id) => l.filter(m => m.pid === id);
   ok('S0 Friday 7:55 → not yet', msgs().length === n1 && SMS.length === s1);
   T = CT('2026-12-11', '08:05'); r = await run();
   const fri = msgs().slice(n1);
-  ok('S1 Friday 8:05 → Aspen\'s reminder: "⏰ MONDAY: ⚠ MANDATORY pre-bid meeting — …" to each of its 4 people + a text each; Cedar (Tue) not yet',
-    fri.length === 4 && fri.every(m => m.pid === 'L1' && /^⏰ MONDAY: ⚠ MANDATORY pre-bid meeting — Demo Aspen Clinic/.test(m.text)) && SMS.slice(s1).length === 4 && SMS.slice(s1).every(x => /^GrayCo ⏰ MONDAY: ⚠ MANDATORY pre-bid meeting — Demo Aspen Clinic/.test(x.Body)), { fri: fri.map(m => m.text), sms: SMS.slice(s1).map(x => x.Body) });
+  ok('S1 Friday 8:05 → Aspen\'s reminder: "⏰ MONDAY: ⚠ MANDATORY pre-bid meeting — …" 🔔 to each of its 4 people, no text (TEXTRULES); Cedar (Tue) not yet',
+    fri.length === 4 && fri.every(m => m.pid === 'L1' && /^⏰ MONDAY: ⚠ MANDATORY pre-bid meeting — Demo Aspen Clinic/.test(m.text)) && SMS.slice(s1).length === 0, { fri: fri.map(m => m.text), sms: SMS.slice(s1).map(x => x.Body) });
   const n2 = msgs().length, s2 = SMS.length;
   T = CT('2026-12-11', '08:15'); await run();
   ok('S2 … once (the next run sends nothing)', msgs().length === n2 && SMS.length === s2);
@@ -182,14 +184,14 @@ const ofJob = (l, id) => l.filter(m => m.pid === id);
   LEADS.push({ id: 'L7', name: 'Demo Ivy Court', stage: 'New Lead', estimator: 'Demo Estimator', estimatorEmail: EST, preBid: '2026-12-16T10:00', preBidLocation: '100 Demo Ivy Ct', preBidMandatory: true });
   T = CT('2026-12-11', '19:00'); await run();
   const iv = ofJob(msgs(), 'L7');
-  ok('Q1 found at 7 PM Friday: every 🔔 notice at once; the estimator (employee, quiet from 6 PM) gets no text now; the Owners (quiet from 9 PM) are texted', iv.length === 3 && !to(EST).some(x => /Ivy/.test(x.Body)) && to(OWN).some(x => /Ivy/.test(x.Body)) && to(ADM).some(x => /Ivy/.test(x.Body)), { iv: iv.map(m => m.notify[0].e), sms: SMS.slice(s2).map(x => [x.To, x.Body]) });
+  ok('Q1 found at 7 PM Friday: every 🔔 notice at once; no text to anyone (TEXTRULES: pre-bid → 🔔 only)', iv.length === 3 && !SMS.some(x => /Ivy/.test(x.Body)), { iv: iv.map(m => m.notify[0].e), sms: SMS.slice(s2).map(x => [x.To, x.Body]) });
   const s3 = SMS.length;
   T = CT('2026-12-12', '10:00'); await run();
   ok('Q2 Saturday (quiet all day): still no text, nothing new', SMS.length === s3 && msgs().length === n2 + 3, SMS.slice(s3));
   T = CT('2026-12-14', '07:00'); await run();
-  ok('Q3 Monday 7:00 (work hours) → the estimator\'s waiting Ivy text goes now, once (its own reminder is Tuesday)', to(EST).filter(x => /Ivy/.test(x.Body)).length === 1 && /^GrayCo: ⚠ MANDATORY pre-bid meeting — Demo Ivy Court/.test(to(EST).filter(x => /Ivy/.test(x.Body))[0].Body), to(EST).map(x => x.Body));
+  ok('Q3 Monday 7:00 (work hours) → still no Ivy text (nothing was held; its 🔔 is already there)', !SMS.some(x => /Ivy/.test(x.Body)), to(EST).map(x => x.Body));
   const mon7 = msgs().filter(m => m.pid === 'L1' && m.step === 'day');
-  ok('S3 Monday 7:00 → Aspen\'s morning-of: "⏰ TODAY: …" notice + text to each, once', mon7.length === 4 && /^⏰ TODAY: ⚠ MANDATORY pre-bid meeting — Demo Aspen Clinic/.test(mon7[0].text) && [OWN, ADM, EST, PM].every(e => to(e).filter(x => /TODAY: .*Aspen/.test(x.Body)).length === 1), { mon7: mon7.length, sms: SMS.slice(s3).map(x => x.Body) });
+  ok('S3 Monday 7:00 → Aspen\'s morning-of: "⏰ TODAY: …" 🔔 notice to each, once; no text', mon7.length === 4 && /^⏰ TODAY: ⚠ MANDATORY pre-bid meeting — Demo Aspen Clinic/.test(mon7[0].text) && !SMS.some(x => /TODAY: .*Aspen/.test(x.Body)), { mon7: mon7.length, sms: SMS.slice(s3).map(x => x.Body) });
   T = CT('2026-12-14', '08:05'); await run();
   const cedD1 = msgs().filter(m => m.pid === 'L3' && m.step === 'd1');
   ok('S4 Monday 8:05 → Cedar (Tuesday) "⏰ TOMORROW: …" to the admins', cedD1.length === 2 && /^⏰ TOMORROW: ⚠ MANDATORY pre-bid meeting — Demo Cedar Annex/.test(cedD1[0].text), cedD1.map(m => m.text));

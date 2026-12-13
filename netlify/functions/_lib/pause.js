@@ -269,7 +269,7 @@ async function guardedFetch(raw, url, opts){
     if (ac && !PASS_TAGS[safetyTag()] && safetyTag() !== 'trade') {
       try { await GL.loadCutoff(); } catch (e) {}
       const staffMailOnly = lk === 'email' ? staffOnly(bodyJson(o)) : lk === 'batch' ? (function(l){ return Array.isArray(l) && l.length > 0 && l.every(staffOnly); })(bodyJson(o)) : false;
-      if (!staffMailOnly && GL.inJanuary()) {
+      if (!staffMailOnly && (GL.inJanuary() || (GL.alwaysCardOf && GL.alwaysCardOf(ac.kind)))) {   /* APPRINBOX (owner 12/13): lead_good_text + every customer welcome → always a card */
         let ids = null; try { ids = await GL.januaryCard(lk, bodyText(o), ac); } catch (e) { ids = null; try { console.log('[golive] January card failed: ' + s(e && e.message)); } catch (e2) {} }
         if (ids) {
           try { console.log('[golive] January: ' + ac.kind + ' ' + (lk === 'sms' ? 'text' : 'e-mail') + ' → ✅ Approvals card ' + ids.join(', ')); } catch (e) {}

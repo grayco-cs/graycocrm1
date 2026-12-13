@@ -10,6 +10,7 @@
 require('./_lib/pause').install();   /* patch PAUSE: data-entry mode — every outbound send is checked here first */
 exports.handler = async function(){
   if (String(process.env.LSA_SYNC_OFF || '').trim() === '1') return { statusCode: 200, body: JSON.stringify({ off: true }) };
+  try { await require('./_lib/mktkeys.js').loadEnv(); } catch (e) {}   /* patch MKTTRENDS */
   let out = {};
   try { out = await require('./_lib/lsarec.js').run({}); } catch (e) { out = { error: String(e && e.message || e).slice(0, 200) }; }
   return { statusCode: 200, body: JSON.stringify(out) };

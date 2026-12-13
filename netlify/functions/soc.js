@@ -242,6 +242,7 @@ async function mmOps(op, body, who, headers){
 exports._mmOps = function(op, body, who){ return mmOps(op, body, who, {}); };   /* patch LEADSCORE: tests call the Marketing Manager's ops offline */
 exports.handler = async function(event){
   const q = event.queryStringParameters || {};
+  try { await require('./_lib/mktkeys.js').loadEnv(); } catch (e) {}   /* patch MKTTRENDS: platform keys entered in the CRM (sealed) */
   if (event.httpMethod === 'GET' && q.callback === '1') {
     try { const r = await S.callback(q); return r.ok ? page(r.platform + ' is connected', 'Approved posts go out on it at their time. You can close this tab.', true) : page('Not connected', r.error, false); }
     catch (e) { return page('Not connected', String(e && e.message || e).slice(0, 200), false); }

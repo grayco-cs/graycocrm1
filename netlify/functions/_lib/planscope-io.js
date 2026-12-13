@@ -286,6 +286,26 @@ async function targets(ids, who){
 function reviewLink(job){ return site() + '/#bidreview=' + encodeURIComponent(s(job && job.id)); }
 function liveJob(j){ return !!(j && s(j.id) && !(j.draft === true || low(j.status) === 'draft') && !/^(archived|deleted|closed|awarded|won|lost|cancell?ed)$/i.test(s(j.status)) && !s(j.archivedAt)); }
 const SCHED_BY = 'Bid review', SCHED_SRC = 'planscope-review';
+/* patch PHONEFIELD (owner 12/12): "jobs that are due on Mondays review them on Fridays" — the 📋 Review bid row goes on the previous
+   WORK day (Mon–Fri, skipping the company's bank holidays, the same rules as payday: _lib/paydate.js), never a Saturday / Sunday. */
+const PD = require('./paydate.js');
+function reviewDay(dueDay){ const d = s(dueDay).slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(d) ? PD.prevBizDay(d) : d; }
+/* one-time, idempotent: a FUTURE review row still on a weekend / holiday (made by the old rule) moves to the work day before its due
+   day (from the row's title "— due YYYY-MM-DD"), else to the work day before it. Past rows, archived rows and other sources: never touched. */
+function redateRows(list, today, at){
+  let ch = 0;
+  list.forEach((x, i) => {
+    if (!x || s(x.source) !== SCHED_SRC || x.archived === true || x.deleted === true) return;
+    const d = s(x.date).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < today || PD.isBizDay(d)) return;
+    const m = /— due (\d{4}-\d{2}-\d{2})/.exec(s(x.title)); let nd = m ? reviewDay(m[1]) : PD.adjust(d);
+    if (nd < today) nd = today;   /* never into the past */
+    if (nd === d) return;
+    const nx = Object.assign({}, x, { date: nd, updatedAt: at, savedAt: at, redatedFrom: d, redatedWhy: 'review on the work day before the due day (not a weekend / holiday)' });
+    nx.sig = JSON.stringify([nx.date, nx.title, nx.assigneeEmail, nx.link]);
+    list[i] = nx; ch++;
+  });
+  return ch;
+}
 function schedId(jobId, email){ return 'SCH_bidreview_' + crypto.createHash('sha256').update(s(jobId) + '|' + low(email)).digest('hex').slice(0, 16); }
 async function sweep(src, opts){
   src = src || {}; opts = opts || {};
@@ -302,7 +322,7 @@ async function sweep(src, opts){
     if (!subDue && !our2 && !our3 && !(ourAt && t < ourAt)) continue;
     out.jobs++;
     const est = await estimatorOf(job, ix, pp);
-    if (ourAt && t < ourAt && est.email) want.push({ job, email: est.email, why: est.why, day: P.dayOf(ourAt - 3 * 864e5), due: P.dayOf(ourAt), dueAt: ourAt });
+    if (ourAt && t < ourAt && est.email) want.push({ job, email: est.email, why: est.why, day: reviewDay(P.dayOf(ourAt)), due: P.dayOf(ourAt), dueAt: ourAt });   /* patch PHONEFIELD: the work day before the due day */
     if (!subDue && !our2 && !our3) continue;
     const c = await context(job.id, { job, people: false, lead: leads[s(job.crmLeadId)] || null }); if (!c) continue;
     if (our3) plan.push({ kind: 'ready', job, c, key: s(job.id) + '|ready|' + ourAt, dueAt: ourAt });
@@ -330,7 +350,9 @@ async function sweep(src, opts){
     rec.lines = A.lines; out.alerts++; out.list.push(rec);
   }
   /* 📋 Review bid: <job> — due <date> on the estimator's (else Owner 1's) 📅 schedule — one row per job + person (stable id), updated in place */
-  if (want.length && opts.schedule !== false) {
+  let redate = false;   /* patch PHONEFIELD: the one-time weekend re-date pass runs (even with nothing due) until it has been done once */
+  try { let v = obj(await _D.kvRead([P.ALERT_KEY]))[P.ALERT_KEY]; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = {}; } } redate = !s(obj(v).redateWeekendV1); } catch (e) { redate = false; }
+  if ((want.length || redate) && opts.schedule !== false) {
     try {
       const r = await _D.schedUpd(list => {
         list = arr(list).slice(); let ch = 0; const ids = {}; list.forEach((x, i) => { if (x && s(x.id)) ids[s(x.id)] = i; });
@@ -342,6 +364,7 @@ async function sweep(src, opts){
           row.sig = JSON.stringify([row.date, row.title, row.assigneeEmail, row.link]);
           const i = id in ids ? ids[id] : -1, prev = i > -1 ? list[i] : null;
           if (prev && (prev.deleted === true || prev.archived === true) && s(prev.sig) === row.sig) return;   /* a person took it off */
+          if (prev && (prev.deleted === true || prev.archived === true) && s(prev.title) === row.title && low(prev.assigneeEmail) === low(row.assigneeEmail)) return;   /* patch PHONEFIELD: same due, only the review-day rule moved it — still off */
           if (prev && s(prev.sig) === row.sig) return;
           const nx = Object.assign({}, prev || { createdAt: at, createdBy: SCHED_BY }, row, { updatedAt: at, savedAt: at });
           if (i > -1) list[i] = nx; else { ids[id] = list.length; list.push(nx); }
@@ -349,13 +372,15 @@ async function sweep(src, opts){
         });
         /* the estimator changed → the old person's row is archived (never purged) */
         list.forEach((x, i) => { if (!x || s(x.source) !== SCHED_SRC || x.archived === true) return; const live = want.find(w => s(w.job.id) === s(x.bidJobId)); if (live && schedId(live.job.id, live.email) !== s(x.id)) { list[i] = Object.assign({}, x, { archived: true, deleted: true, archivedAt: at, archivedBy: SCHED_BY, archivedWhy: 'the job\'s estimator changed' }); ch++; } });
+        ch += redateRows(list, P.dayOf(t), at);   /* patch PHONEFIELD */
         out.sched = ch;
         return ch ? { list, check: l => want.every(w => arr(l).some(y => y && s(y.id) === schedId(w.job.id, w.email))), result: ch } : null;
       });
       if (r && r.ok === false) out.schedError = s(r.why || r.error) || 'not written';
+      else if (redate) { try { await _D.kvCas(P.ALERT_KEY, v => { const st = obj(v); st.redateWeekendV1 = at; return st; }); out.redated = true; } catch (e) {} }
     } catch (e) { out.schedError = s(e && e.message); }
   }
   return out;
 }
 
-module.exports = { _D, m3dOut, targetOut, targets, settings, saveSettings, rowOf, saveRow, build, saveDrafts, publishNow, context, view, pick, gcSave, adopt, sweep, estimatorOf, planFiles, reviewLink, schedId, SCHED_SRC };
+module.exports = { _D, m3dOut, targetOut, targets, settings, saveSettings, rowOf, saveRow, build, saveDrafts, publishNow, context, view, pick, gcSave, adopt, sweep, estimatorOf, planFiles, reviewLink, schedId, SCHED_SRC, reviewDay, redateRows };
