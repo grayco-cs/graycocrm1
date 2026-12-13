@@ -19,3 +19,5 @@ exports.handler = async function(){
   try { const h = new Date().getUTCHours(), m = new Date().getUTCMinutes(); if (h === 12 && m < 15) out.insights = (await AUTO.gate('ads_insights')) || await L.refreshInsights(); } catch (e) {}
   return { statusCode: 200, body: JSON.stringify(out) };
 };
+
+exports.handler = require('./_lib/features.js').gate('marketing', exports.handler);   /* patch FEATURES: the scheduled run is skipped while Marketing & Autopilot is switched off */

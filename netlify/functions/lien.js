@@ -90,3 +90,5 @@ exports.handler = async function(event){
   }
   return J(400, { ok: false, error: 'Bad request.' });
 };
+
+exports.handler = require('./_lib/features.js').gate('lienwaivers', exports.handler, { skip: function(e){ if (!e || e.httpMethod === 'GET') return true; try { return /^(sign|upload)$/.test(String(JSON.parse(e.body || '{}').action || '')); } catch (x) { return false; } } });   /* patch FEATURES: staff actions refused while Lien waivers is switched off; a sub's open signing link (GET / sign / upload) keeps working */

@@ -288,3 +288,5 @@ exports.handler = async function (event) {
 
 exports._normalize = normalize;     // for tests
 exports._splitAddress = splitAddress;
+
+exports.handler = require('./_lib/features.js').gate('roofscout', exports.handler);   /* patch FEATURES: refused while RoofScout is switched off */
