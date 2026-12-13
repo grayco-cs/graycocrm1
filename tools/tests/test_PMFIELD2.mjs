@@ -236,12 +236,13 @@ try {
   await a.ev(() => { const b = document.createElement('button'); b.setAttribute('data-pj', 'appr'); b.setAttribute('data-pid', 'P1'); b.id = 'pj-t-appr3'; document.querySelector('#gc-pj-sh .bd').appendChild(b); });
   await a.page().click('#pj-t-appr3');
   ok(await a.ev(() => window.__ib === 1), 'patch APPRINBOX\'s inbox (window._gcInbox.open) when it is on the build');
-  await a.ev(() => { if (window.__ibOrig) window._gcInbox = window.__ibOrig; else delete window._gcInbox; });
+  await a.ev(() => { delete window._gcInbox; });   /* r228: APPRINBOX is on the build now — hide its inbox for the "otherwise" case, put it back after */
   await a.ev(() => { window._gcPmJob.inbox = null; window.__tab = 0; const t = document.querySelector('#gc-fh-tabs [data-t="appr"]'); if (t) t.addEventListener('click', () => { window.__tab++; }, true); window._gcPmJob.open('subs', 'P1'); });
   await sleep(300);
   await a.ev(() => { const b = document.createElement('button'); b.setAttribute('data-pj', 'appr'); b.setAttribute('data-pid', 'P1'); b.id = 'pj-t-appr2'; document.querySelector('#gc-pj-sh .bd').appendChild(b); });
   await a.page().click('#pj-t-appr2'); await sleep(600);
   ok(await a.ev(() => window.__tab === 1), 'otherwise → the bottom bar\'s own ✅ Approvals tab');
+  await a.ev(() => { if (window.__ibOrig) window._gcInbox = window.__ibOrig; });
   ok(a.errs.length === 0 && a.dialogs.length === 0, 'PM phone: no page errors, no dialogs', { e: a.errs, d: a.dialogs });
   const sent = a.fn.slice(FN0).filter(f => /sms|text|twilio|send-email|notify|mail/i.test(f.name) && (f.method !== 'GET') && /send|post|notify|text|mail/i.test(JSON.stringify(f.body || '').slice(0, 300)) && !/"(list|read|get|poll|status|inbox|threads?)"/i.test(JSON.stringify(f.body || '').slice(0, 200)));
   ok(!sent.length, 'nothing sent by the PM\'s taps (no text / e-mail / notice calls)', sent.map(f => [f.name, f.method, JSON.stringify(f.body).slice(0, 120)]));
