@@ -509,6 +509,61 @@ globalThis.fetch = realFetch;
   ok(set.layers.M && set.layers.M.items.filter(i => i.tag === 'EF-1').length === 3, 'each counted tag is placed in the 3D (M layer) where it is printed');
 }
 
+// ---------------------------------------------------------------- 9. PBSHELL: the shell's numbers, the build sequence, the price gate
+{
+  const SH = await import(PB + 'pbshell-core.js');
+  const drawnL = ['framing', 'drywall', 'flooring', 'doors', 'windows', 'roofing', 'concrete'];
+  const staff = SH.systemsOf(priced, drawnL, { prices: true }), noP = SH.systemsOf(priced, drawnL, { prices: false });
+  const fin = staff.find(r => r.id === 'finishes');
+  ok(fin && fin.amount > 0 && fin.materials.some(m => m.unitPrice === 3.1), 'staff: a system carries $ only from a priced line (Rate Book LVP)');
+  ok(staff.filter(r => r.id !== 'finishes').every(r => r.amount == null), 'no price source → the system amount is blank (Needs pricing), never made up');
+  ok(noP.every(r => r.amount == null && r.materials.every(m => m.unitPrice == null && m.amount == null && !m.priceSource)), 'without the price role no $ (or unit price) reaches the shell');
+  const tot = SH.totalOf(priced, staff, { prices: true });
+  ok(tot.amount === fin.amount && tot.source === 'Priced lines only' && tot.needPricing > 0, 'TOTAL = the priced lines only, with how many still need pricing');
+  ok(SH.totalOf(Object.assign({}, priced, { targetEstimate: { total: 12345, approvedBy: 'est@x' } }), staff, { prices: true }).amount === 12345, 'TOTAL = the approved tentative target when there is one');
+  ok(SH.totalOf(priced, staff, { prices: false }).amount === null, 'TOTAL hidden without the role');
+  const tiles = SH.keyTiles(rec), tid = tiles.map(t => t.id);
+  ok(!tid.includes('cy') && !tid.includes('tn'), 'no concrete CY / steel TN tile when the takeoff has none (blank, not guessed)');
+  ok(tiles.every(t => t.value != null && isFinite(t.value)), 'every tile is a quantity from the takeoff');
+  const ph = SH.phasesOf([]); ok(ph.length === 16 && ph[0].name === 'Site Prep' && ph[15].name === 'Site + Landscape', 'no CRM schedule → the 16 standard phases');
+  const sch = [{ title: 'Excavation + layout', date: '2027-01-04' }, { title: 'Footings pour', date: '2027-01-11' }, { title: 'Framing', date: '2027-02-01' }, { title: 'Roofing', date: '2027-03-01' }, { title: 'Drywall hang + finish', date: '2027-04-01' }, { title: 'Paint + flooring', date: '2027-05-01' }, { title: 'Owner walkthrough', type: 'meeting', date: '2027-05-20' }];
+  const ps = SH.phasesOf(sch, '2027-02-15');
+  ok(ps.length === 6 && ps[2].name === 'Framing' && ps[2].today && !ps[0].standard, 'CRM schedule → its phases in date order, "Today" from the date (words it cannot place are left out)');
+  const rows = SH.systemsOf(rec, drawnL, { prices: false }); const seq = SH.sequenceFor(rows, [], '');
+  let prevN = -1, mono = true; for (let i = 0; i <= seq.length; i++) { const n = SH.inPlace(rows, seq, i).size; if (n < prevN) mono = false; prevN = n; }
+  ok(mono && SH.inPlace(rows, seq, 0).size === 0 && SH.inPlace(rows, seq, seq.length).size === rows.length, 'build sequence: nothing before work, everything at the end, never going backwards');
+  const fr = rows.find(r => r.id === 'framing'), rf = rows.find(r => r.id === 'roofing'); ok(fr && rf && fr.step < rf.step, 'the frame goes up before the roof');
+  ok(SH.inPlaceAmount(staff, seq, seq.length, { prices: true }) === tot.amount && SH.inPlaceAmount(staff, seq, seq.length, { prices: false }) === null, '"in place $" at the end = the priced total; none without the role');
+  const PM3 = { levels: [{ id: 'L1', planSrc: { sheet: 'A2.1', m: [0.074, 0, 0, 0.074, -18.3, -22.6], page: 10 }, rooms: [] }] }, mp = SH.sheetMap(PM3)['A2.1'], q2 = mp.toSheet(...Object.values(mp.toFeet(400, 300)));
+  ok(Math.abs(q2.x - 400) < 1e-6 && Math.abs(q2.y - 300) < 1e-6, 'sheet ↔ model: a line opens its sheet at the same spot (round trip)');
+  eq(SH.firstRef('A2.1, A2.2'), 'A2.1', 'first sheet of a ref'); eq(SH.ftIn(12.5), '12\'-6"', 'feet-inches');
+  ok(SH.grossSF({ levels: [{ rooms: [{ points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 20 }, { x: 0, y: 20 }] }] }] }) === 200 && SH.grossSF({ levels: [{ rooms: [] }] }) === null, 'floor area from the rooms (blank when none)');
+  // the price gate on the server
+  ok(C.canSeePrices(EST) && C.canSeePrices(PM) && !C.canSeePrices(MKT) && !C.canSeePrices({ email: 's@x', role: 'Estimator', isSub: true }), 'prices: a staff role (estimator / PM), never marketing or a sub — by role, not name');
+  ok(C.noPriceText('Patch $1,250 at the door; about 300 dollars; room 101') === 'Patch [price removed] at the door; about [price removed]; room 101', '"$" amounts are taken out of text shared out');
+  const sv = C.subModelView({ name: 'Job $9,000', levels: [{ id: 'L1', name: 'First', walls: [], rooms: [{ id: 'r', name: 'Office $40', points: [] }] }] }, null, [{ id: 'm1', kind: 'note', text: 'allow $2,500 here', visibleToSubs: true }]);
+  ok(!/\$\s?\d/.test(JSON.stringify(sv)) && !/unitPrice|amount|targetEstimate/.test(JSON.stringify(sv)), 'the sub 3D model carries no price (server-side, keys and text)');
+  ok(JSON.stringify(C.stripPrices({ a: { unitPrice: 2, total: 5, item: 'x', list: [{ price: 1, cost: 2, qty: 3 }] } })) === '{"a":{"item":"x","list":[{"qty":3}]}}', 'stripPrices drops every price key');
+  const D9 = fakeDeps(); await LIB.act(D9, PM, { action: 'save', jobId: 'J9', record: JSON.parse(JSON.stringify(priced)) });
+  let g9 = await LIB.act(D9, PM, { action: 'get', jobId: 'J9' });
+  ok(g9.ok && g9.can.prices === true && g9.settings.customerPrices === false && Array.isArray(g9.schedule), 'get: the price role, the customer-prices switch (off by default) and the schedule');
+  ok((await LIB.act(D9, PM, { action: 'customer-prices', jobId: 'J9', on: true })).ok === false, 'a PM cannot turn on customer prices');
+  ok((await LIB.act(D9, EST, { action: 'customer-prices', jobId: 'J9', on: false })).ok, 'an estimator can set it (left off)');
+  const D10 = fakeDeps(); D10.kvList = async k => (k === 'schedule' ? [{ id: 's1', pid: 'J10', title: 'Footings', date: '2027-01-02' }, { id: 's2', pid: 'OTHER', title: 'Roofing', date: '2027-01-03' }, { id: 's3', pid: 'J10', title: 'Walk', type: 'meeting', date: '2027-01-04' }, { id: 's4', pid: 'J10', title: 'Old', deleted: true }] : []);
+  await LIB.act(D10, PM, { action: 'save', jobId: 'J10', record: JSON.parse(JSON.stringify(priced)) });
+  const g10 = await LIB.act(D10, PM, { action: 'get', jobId: 'J10' }); eq(g10.schedule.map(x => x.title), ['Footings'], 'the build sequence reads this job’s CRM schedule (no meetings, nothing archived, no other job)');
+  const sh = fs.readFileSync(PB + 'pbshell.js', 'utf8') + fs.readFileSync(PB + 'pbsheet.js', 'utf8') + fs.readFileSync(PB + 'rough.js', 'utf8') + fs.readFileSync(PB + 'glbio.js', 'utf8');
+  ok(!/\b(alert|confirm|prompt)\s*\(/.test(sh) && !/setInterval\s*\(/.test(sh) && !/fetch\s*\(/.test(sh), 'shell: no alert / confirm / prompt, no interval timers, no network calls of its own');
+  ok(!/navy|#000080|#0a1f44|#1b2a4a/i.test(sh + fs.readFileSync(ROOT + '/planbuilder/autotakeoff.html', 'utf8')), 'no navy');
+  ok(/o\.userData = \{\}/.test(fs.readFileSync(PB + 'glbio.js', 'utf8')) && /exportCleanGLB/.test(fs.readFileSync(PB + 'view3d.js', 'utf8')), 'GLB export drops every userData (no quantities, notes or prices in a shared .glb)');
+  ok(/secondOpinion/.test(fs.readFileSync(PB + 'glbio.js', 'utf8')) && /raycast = \(\) => \{\}/.test(fs.readFileSync(PB + 'glbio.js', 'utf8')), 'GLB import is a second-opinion layer: not pickable, never in the takeoff');
+  const R = await import(PB + 'rough.js'); eq([R.parseFeet("42' 6\""), R.parseFeet('30'), R.parseFeet('x')], [42.5, 30, null], 'rough model width parser');
+  const ro = await R.roughFromPdf({ lib, data: G.houseOne().bytes, page: 2, detail: 'basic' });
+  ok(ro.project && ro.project.roughModel.detail === 'basic' && ro.project.levels[0].walls.length > 0 && ro.project.levels.every(L => !L.rooms.length) && !ro.project.roofs.length, 'rough model from one PDF page, Basic = walls + openings only');
+  const ro2 = await R.roughFromPdf({ lib, data: G.houseOne().bytes, page: 2, detail: 'standard' });
+  ok(ro2.project && ro2.project.levels[0].rooms.length > 0, 'rough model Standard adds rooms');
+}
+
 // ---------------------------------------------------------------- 8. docs/PLANBUILDER-GAPS.md
 let all = C.mergeGaps([], gaps, 'fixture-commercial', new Date().toISOString(), 'fixture');
 const SCR = process.env.AUTOTAKEOFF_REAL_GAPS || '';

@@ -28,6 +28,7 @@ const CONF = { blue: ['b', '🔵', 'read from the plans'], yellow: ['y', '🟡',
  */
 export function mountShell(root, opts = {}) {
   root.classList.add('pbs'); root.innerHTML = '';
+  if (getComputedStyle(root).position === 'static') root.style.position = 'relative';   /* the host sizes the shell */
   const st = document.getElementById('pbs-css') || Object.assign(document.createElement('style'), { id: 'pbs-css', textContent: PBS_CSS }); document.head.append(st);
   const P = opts.project, record = opts.record || { trades: {} };
   const S = { mode: 'finished', view: 'iso', cut: 100, sel: null, hidden: new Set(), step: 0, playing: false, speed: 1, split: false, measure: false, meet: false, meetPrices: false,
@@ -44,7 +45,7 @@ export function mountShell(root, opts = {}) {
       <span class="pbs-div"></span>
       <div class="pbs-tools">
         <button data-tool="measure" title="Measure: tap two points">📏 <span>Measure</span></button>
-        <button data-tool="split" title="Plans beside the model">📄 <span>Plans</span></button>
+        ${opts.loadPdf ? '<button data-tool="split" title="Plans beside the model">📄 <span>Plans</span></button>' : ''}
         <button data-tool="meet" title="Meeting mode: full screen, big controls, pen">🖥 <span>Meeting</span></button>
         <div class="pbs-mw"><button data-tool="labels" title="Labels">🏷 <span>Labels</span></button>
           <div class="pbs-menu" data-menu="labels" hidden>${[['grid', 'Grid bubbles'], ['dims', 'Dimension strings'], ['levels', 'Level tags'], ['rooms', 'Room names']].map(([k, l]) => `<label><input type="checkbox" data-lab="${k}" checked> ${l}</label>`).join('')}</div></div>
@@ -95,7 +96,7 @@ export function mountShell(root, opts = {}) {
     const tot = totalOf(record, rows, { prices: priceOk() }), tiles = keyTiles(record), pr = priceOk();
     const psf = pr && tot.amount != null && sf ? tot.amount / sf : null;
     const allTiles = [pr ? { label: '$ / SF', value: psf == null ? '—' : '$' + psf.toFixed(2), note: psf == null ? (sf ? 'Needs pricing' : 'no floor area read') : '' } : null,
-      { label: 'Floor area', value: sf ? n0(sf) : '—', unit: sf ? 'SF' : '', note: sf ? '' : 'no rooms read' },
+      pr ? { label: 'Floor area', value: sf ? n0(sf) : '—', unit: sf ? 'SF' : '', note: sf ? '' : 'no rooms read' } : null,
       ...(opts.sub ? [] : tiles.map(t => ({ label: t.label, value: n1(t.value), unit: t.unit })))].filter(Boolean).slice(0, 8);
     const rev = opts.rev || (record.runs && record.runs.length) || '';
     left.innerHTML = `<div class="pbs-handle" data-sheet-toggle aria-label="Show systems"></div>
@@ -238,7 +239,7 @@ export function mountShell(root, opts = {}) {
       const hs = {}; (L.rooms || []).forEach(r => { if (r.height) hs[r.height] = (hs[r.height] || 0) + 1; }); const top = Object.entries(hs).sort((a, b) => b[1] - a[1])[0];
       if (top && Math.abs(+top[0] - (L.height || 0)) > 0.4) addLabel('levels', new THREE.Vector3(box.max.x + 2, E + +top[0], box.min.z), `Ceiling <em>${esc(ftIn(+top[0]))}</em>`, 'lvl ceil', { level: i });
     });
-    addLabel('levels', new THREE.Vector3(box.max.x + 2, box.max.y, box.min.z), `${P.roofs && P.roofs.length ? 'T.O. Roof' : 'T.O. Structure'} <em>EL ${esc(ftIn(box.max.y - ground))}</em>`, 'lvl top');
+    addLabel('levels', new THREE.Vector3(box.max.x + 2, box.max.y, box.min.z), `${P.roofs && P.roofs.length ? 'T.O. Roof' : 'T.O. Structure'} <em>EL ${esc(ftIn(box.max.y - ground))}</em>`, 'lvl tor');
     // room names (skip what the reader could not name)
     P.levels.forEach((L, i) => { const E = L.elevation || 0; (L.rooms || []).slice(0, 120).forEach(r => {
       const nm = String(r.name || '').trim(); if (!nm || /^(room|line of|clear|unit|ref\.?|open|n\/a)$/i.test(nm) || !r.points || r.points.length < 3) return;
@@ -294,7 +295,7 @@ export function mountShell(root, opts = {}) {
     if (!pin3d) { pin3d = new THREE.Group(); const m = new THREE.MeshBasicMaterial({ color: '#2fbf8a', depthTest: false, transparent: true }); const cone = new THREE.Mesh(new THREE.ConeGeometry(0.9, 2.6, 16), m); cone.rotation.x = Math.PI; cone.position.y = 1.3; const ring = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.7, 32), m); ring.rotation.x = -Math.PI / 2; pin3d.add(cone, ring); pin3d.renderOrder = 20; pin3d.traverse(o => { o.raycast = () => {}; o.renderOrder = 20; }); v.scene.add(pin3d); }
     pin3d.position.copy(p); pin3d.visible = true; v.render();
   }
-  function setSplit(on) { S.split = !!on; splitEl.hidden = !S.split; root.classList.toggle('pbs-splitting', S.split); $('[data-tool="split"]').classList.toggle('on', S.split); if (S.split) ensureSplit(); if (!S.split && pin3d) { pin3d.visible = false; } setTimeout(() => v.resize(), 0); }
+  function setSplit(on) { S.split = !!on; splitEl.hidden = !S.split; root.classList.toggle('pbs-splitting', S.split); const sb = $('[data-tool="split"]'); if (sb) sb.classList.toggle('on', S.split); if (S.split) ensureSplit(); if (!S.split && pin3d) { pin3d.visible = false; } setTimeout(() => v.resize(), 0); }
   function openSheet(ref, ptFeet, trade, row) {
     setSplit(true);
     const m = maps[ref]; let spot = null;
@@ -430,6 +431,7 @@ export function mountShell(root, opts = {}) {
   });
 
   paintLeft(); paintRight(); show(); paintPlayer(); setCut(100);
+  if (el3d.clientWidth < el3d.clientHeight * 1.3) { v.view('iso'); v.renderNow(); }   /* a tall screen: frame the whole building */
   if (!priceOk()) root.classList.add('pbs-noprice');
   const api = { v, state: S, select, setMode, setView, setCut: p => { top.querySelector('[data-cut]').value = String(p); setCut(p); }, setStep, play, setSplit, openSheet, setMeasure, setMeet, rows: () => rows, phases, measureAt, importGlb,
     setMarkups(m) { api.markups = m; }, paint() { paintLeft(); paintRight(); paintPlayer(); } };
@@ -438,7 +440,7 @@ export function mountShell(root, opts = {}) {
 
 export const PBS_CSS = `
 .pbs{--bg:#0a0b0d;--glass:rgba(17,18,21,.86);--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.14);--tx:#eef0f1;--tx2:#a3a8ae;--tx3:#71767d;--acc:#2fbf8a;--np:#f0a35e;--blank:#ff5fd8;
-  position:relative;width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--tx);font:13px/1.35 Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}
+  overflow:hidden;background:var(--bg);color:var(--tx);font:13px/1.35 Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}
 .pbs *{box-sizing:border-box}.pbs [hidden]{display:none!important}
 .pbs-stage{position:absolute;inset:0;display:flex}.pbs-3d{position:relative;flex:1;min-width:0;height:100%}.pbs-split{flex:1;min-width:0;height:100%;border-left:1px solid var(--line2)}
 .pbs-3d>.t3d{position:absolute;inset:0}
@@ -508,7 +510,7 @@ export const PBS_CSS = `
 .pbs-lbl.bub{width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;border:1.5px solid #8fd3c4;color:#dff5ef;background:rgba(10,12,12,.75);font:700 11px/19px Inter,system-ui,sans-serif;text-align:center}
 .pbs-lbl.dim{font:600 11px Inter,system-ui,sans-serif;color:#e8ecea;background:rgba(10,11,13,.78);padding:1px 6px;border-radius:5px;margin:-9px 0 0 0;transform-origin:0 0;translate:-50% 0}.pbs-lbl.dim.big{font-size:12px;border:1px solid rgba(255,255,255,.2)}
 .pbs-lbl.lvl{font:700 10.5px Inter,system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#e9ecef;border-left:2px solid var(--acc);padding:2px 7px;background:rgba(10,11,13,.7);margin-top:-10px}
-.pbs-lbl.lvl em{font-style:normal;color:var(--tx2);margin-left:5px}.pbs-lbl.lvl.top{border-color:#ffd23f}.pbs-lbl.lvl.ceil{border-color:#7fd0f0;opacity:.9}
+.pbs-lbl.lvl em{font-style:normal;color:var(--tx2);margin-left:5px}.pbs-lbl.lvl.tor{border-color:#ffd23f}.pbs-lbl.lvl.ceil{border-color:#7fd0f0;opacity:.9}
 .pbs-lbl.room{font:600 10.5px Inter,system-ui,sans-serif;color:#f4f5f5;text-shadow:0 1px 3px #000,0 0 8px #000;translate:-50% -50%;text-transform:uppercase;letter-spacing:.04em}
 .pbs-lbl.meas{font:700 13px Inter,system-ui,sans-serif;color:#16171a;background:#ffd23f;padding:3px 8px;border-radius:7px;translate:-50% -130%}.pbs-lbl.meas em{display:block;font-style:normal;font-weight:600;font-size:10.5px}
 .pbs.pbs-bp .t3d{background:#060708 radial-gradient(90% 80% at 55% 40%,#0d1112 0%,#060708 70%)}
@@ -519,7 +521,7 @@ export const PBS_CSS = `
 .pbs .mk-bar,.pbs .mk-lay,.pbs .mk-ro{display:none}.pbs.pbs-marks-on .mk-bar{display:flex;bottom:124px}.pbs.pbs-marks-on .mk-lay{display:block;top:72px;right:12px}
 .pbs .t3d-card{z-index:8}.pbs .t3d-note{display:none}
 .pbs-pen{position:absolute;inset:0;z-index:4;touch-action:none;cursor:crosshair}
-.pbs-meetbar{position:absolute;left:50%;transform:translateX(-50%);top:80px;z-index:9;display:flex;gap:6px;align-items:center;padding:6px}
+.pbs-meetbar{position:absolute;left:50%;transform:translateX(-50%);bottom:170px;z-index:9;display:flex;gap:6px;align-items:center;padding:6px}
 .pbs-meetbar button,.pbs-meetbar label{border:1px solid var(--line2);background:rgba(255,255,255,.05);border-radius:10px;padding:10px 16px;cursor:pointer;font-size:15px;display:flex;gap:8px;align-items:center}.pbs-meetbar button.on{background:#ffd23f;color:#16171a}
 .pbs.pbs-meet{font-size:16px}.pbs.pbs-meet .pbs-seg button{padding:10px 18px;font-size:16px}.pbs.pbs-meet .pbs-tools>button,.pbs.pbs-meet .pbs-mw>button{padding:10px 14px;font-size:16px}
 .pbs.pbs-meet .pbs-play{width:58px;height:58px}.pbs.pbs-meet .pbs-play::before{left:22px;top:17px;border-left-width:19px;border-top-width:12px;border-bottom-width:12px}.pbs.pbs-meet .pbs-play.on::before{left:19px;top:18px;width:6px;height:22px;box-shadow:13px 0 0 #111214}
@@ -546,6 +548,7 @@ export const PBS_CSS = `
   .pbs-total b{font-size:24px}.pbs-proj{display:none}.pbs-left.open .pbs-proj{display:flex}
   .pbs-right{left:0;right:0;width:auto;top:auto;bottom:0;max-height:72vh;border-radius:16px 16px 0 0;z-index:12}
   .pbs-player{left:0;right:0;bottom:0;border-radius:0;padding:7px 10px}.pbs-prow{gap:8px}.pbs-player .pbs-lab,.pbs-player [data-g=speed],.pbs-meta.wide small{display:none}.pbs-meta.wide{min-width:0;flex:1}.pbs-range.grow{display:none}.pbs-chips{margin-top:5px}
-  .pbs-meta.end{min-width:0}.pbs .t3d-panel.pbs-layers{left:8px;right:8px;top:62px}.pbs-meetbar{top:62px;flex-wrap:wrap;justify-content:center;width:calc(100% - 16px)}
+  .pbs-meta.end{min-width:0}.pbs .t3d-panel.pbs-layers{left:8px;right:8px;top:62px}.pbs-meetbar{bottom:180px;flex-wrap:wrap;justify-content:center;width:calc(100% - 16px)}
+  .pbs-lbl.dim:not(.big){display:none}.pbs-lbl.lvl{font-size:9px;padding:1px 5px}
   .pbs.pbs-splitting .pbs-3d{right:0;bottom:50%}.pbs.pbs-splitting .pbs-split{left:0;right:0;width:auto;top:50%;bottom:86px;border-radius:0}.pbs.pbs-splitting .pbs-top,.pbs.pbs-splitting .pbs-player{right:0}.pbs.pbs-splitting .pbs-top{right:8px}.pbs.pbs-splitting .pbs-right{right:0;width:auto}
 }`;

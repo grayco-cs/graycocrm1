@@ -39,7 +39,7 @@ export function roughFromImage(img, { widthFt = null, detail = 'standard', name 
   return { project: P, record: { trades: {} }, flags };
 }
 
-/** the dialog (in the page, no prompt()): file, page, width, detail level → resolves { project, record, flags, name } or null */
+/** the dialog (in the page, no browser dialogs): file, page, width, detail level → resolves { project, record, flags, name } or null */
 export function roughDialog(host, { lib }) {
   return new Promise(resolve => {
     const d = document.createElement('div'); d.className = 'rough-dlg';

@@ -107,7 +107,7 @@ export function stdIndexOf(title) { const t = low(title); for (const [i, re] of 
  * → [{ name, std (0..15: what is in place by the end of it), date, endDate, done, today }]
  */
 export function phasesOf(schedule, today) {
-  const L = (schedule || []).filter(x => x && x.title && !x.deleted && !x.archived).map(x => ({ name: String(x.title).slice(0, 60), date: String(x.date || '').slice(0, 10), endDate: String(x.endDate || x.date || '').slice(0, 10), done: !!x.done, std: stdIndexOf(x.title) }))
+  const L = (schedule || []).filter(x => x && x.title && !x.deleted && !x.archived && !/meeting|walk|inspection/i.test(String(x.type || ''))).map(x => ({ name: String(x.title).slice(0, 60), date: String(x.date || '').slice(0, 10), endDate: String(x.endDate || x.date || '').slice(0, 10), done: !!x.done, std: stdIndexOf(x.title) }))
     .filter(x => x.std != null).sort((a, b) => (a.date || '9').localeCompare(b.date || '9'));
   if (L.length < 3) return STD_PHASES.map((name, i) => ({ name, std: i, date: '', endDate: '', done: false, today: false, standard: true }));
   let hi = -1; L.forEach(x => { hi = Math.max(hi, x.std); x.std = hi; });   // what is in place never goes backwards

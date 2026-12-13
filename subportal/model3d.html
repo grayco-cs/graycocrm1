@@ -18,7 +18,8 @@ html,body{margin:0;height:100%;background:#0e0f12;color:#e9e7e3;font-family:Inte
 .ref{position:fixed;left:50%;top:56px;transform:translateX(-50%);z-index:9;background:#d9a036;color:#16171a;font:600 13px Inter,system-ui,sans-serif;padding:8px 14px;border-radius:12px;max-width:calc(100% - 32px);text-align:center;box-shadow:0 6px 24px rgba(0,0,0,.35)}
 #msg{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);max-width:min(460px,calc(100% - 32px));text-align:center;color:#bdb9b1;font-size:15px;line-height:1.5}
 #msg a{color:#d9a036}
-@media (max-width:700px){.ref{top:auto;bottom:12px;font-size:12px}}
+@media (max-width:700px){.ref{top:auto;bottom:150px;font-size:12px}}
+.ref{top:auto;bottom:140px;z-index:20}
 </style>
 </head><body>
 <div class="top"><span>🧊</span><b id="nm">3D model</b><span class="sp"></span><a href="/">Back to bids</a></div>
@@ -27,6 +28,7 @@ html,body{margin:0;height:100%;background:#0e0f12;color:#e9e7e3;font-family:Inte
 <script type="module">
 import { Trade3D, tradePanel, T3D_CSS } from '/planbuilder/js/trade3d.js';
 import { Markups } from '/planbuilder/js/marks3d.js';
+import { mountShell } from '/planbuilder/js/pbshell.js';   /* + PBSHELL: the same shell, view only, never a price (the server sends none) */
 const q = new URLSearchParams(location.search), msg = h => { const m = document.getElementById('msg'); m.innerHTML = h; m.hidden = !h; };
 const jobId = (q.get('job') || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80);
 function token() { try { const j = JSON.parse(localStorage.getItem('gc_auth_v1') || 'null'); return (j && j.access_token) || ''; } catch (e) { return ''; } }
@@ -43,8 +45,9 @@ msg('');
 if (r.note) document.getElementById('ref').textContent = r.note;
 document.getElementById('nm').textContent = (r.project.name || 'Job') + ' — 3D model (view only)';
 const st = document.createElement('style'); st.textContent = T3D_CSS; document.head.append(st);
-const v = new Trade3D(document.getElementById('v'), r.project, { trades: {} }, { subView: true, details: r.details || { callouts: [], details: [] }, capture: q.get('capture') === '1' });
-tradePanel(v, document.getElementById('v'));
+const shell = mountShell(document.getElementById('v'), { project: r.project, record: { trades: {} }, prices: false, sub: true, title: r.project.name || 'Job', layersPanel: tradePanel, markupsAllowed: false,
+  makeViewer: el => new Trade3D(el, r.project, { trades: {} }, { subView: true, details: r.details || { callouts: [], details: [] }, capture: q.get('capture') === '1' }) });
+const v = shell.v;
 new Markups(v, { readOnly: true, marks: r.marks || [] });
-window.__ready = true; window.__sub = { v };
+window.__ready = true; window.__sub = { v, shell };
 </script></body></html>

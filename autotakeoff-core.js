@@ -247,6 +247,8 @@ function subModelView(project, details, marks){
     PL[d] = { items: src.items.slice(0, 20000).map(function(it){ return { type: s(it.type).slice(0, 20), x: num(it.x), y: num(it.y), w: num(it.w), h: num(it.h), r: num(it.r), a: pt(it.a), b: pt(it.b), level: it.level === 'roof' ? 'roof' : num(it.level),
       pts: Array.isArray(it.pts) ? it.pts.slice(0, 200).map(function(q){ return [num(q && q[0]), num(q && q[1])]; }) : undefined, tag: s(it.tag).slice(0, 24) }; }) };
   });
+  var fg = P.planLayers && P.planLayers.frame && P.planLayers.frame.grid;   /* + PBSHELL: the column grid (labels + positions) for the bubbles */
+  if (fg && Array.isArray(fg.xs) && Array.isArray(fg.ys)) PL.frame = { grid: { xs: fg.xs.slice(0, 80).map(function(g){ return { label: s(g.label).slice(0, 6), x: num(g.x), loose: !!g.loose }; }), ys: fg.ys.slice(0, 80).map(function(g){ return { label: s(g.label).slice(0, 6), y: num(g.y), loose: !!g.loose }; }) } };
   if (P.planLayers && P.planLayers.levelMap && typeof P.planLayers.levelMap === 'object') { PL.levelMap = {}; Object.keys(P.planLayers.levelMap).slice(0, 60).forEach(function(k){ PL.levelMap[k] = s(P.planLayers.levelMap[k]); }); }
   var callouts = arr(details && details.callouts).filter(function(c){ return c && c.placed && c.detail; }).slice(0, 2000).map(function(c){ return { id: s(c.id), num: s(c.num).slice(0, 4), target: s(c.target).slice(0, 12), kind: s(c.kind).slice(0, 12), sheet: s(c.sheet).slice(0, 12),
     detail: { num: s(c.detail.num).slice(0, 4), title: s(c.detail.title).slice(0, 90), sheet: s(c.detail.sheet).slice(0, 12) }, placed: { levelId: s(c.placed.levelId), levelIndex: num(c.placed.levelIndex), level: s(c.placed.level).slice(0, 40), x: num(c.placed.x), y: num(c.placed.y) } }; });

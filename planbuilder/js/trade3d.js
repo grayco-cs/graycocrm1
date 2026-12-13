@@ -477,6 +477,7 @@ export class Trade3D {
   view(name) {   // camera presets, flown to
     const c = this.center, r = this.radius;
     const p = name === 'top' ? new THREE.Vector3(c.x, c.y + r * 2.4, c.z + 0.01) : name === 'front' ? new THREE.Vector3(c.x, c.y + r * 0.35, c.z + r * 1.9) : name === 'side' ? new THREE.Vector3(c.x + r * 1.9, c.y + r * 0.35, c.z) : this._iso(c, r);   /* + PBSHELL: side */
+    const k = Math.max(1, 1.3 / (this.camera.aspect || 1.3)); if (k > 1) p.sub(c).multiplyScalar(k).add(c);   /* + PBSHELL: a tall (phone) screen stands further back */
     this.flyTo(p, c);
   }
   focus(pt, dist) {   // frame a point from OUTSIDE the building: from above, at least half the building's size away
