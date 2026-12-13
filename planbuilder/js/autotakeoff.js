@@ -643,7 +643,13 @@ export function tradesFromSet(set, opts = {}) {
       add(item(tr, name, n, 'EA', [...new Set(per.map(p => p.sheet.split(' ')[0]))].join(', '), `counted: printed labels on the plans (${per.map(p => p.sheet + ': ' + p.n).join(', ')}) — no symbol legend, so confirm the count`, 'yellow', { review: true, fromLabels: true }));
     });
     if (T.electrical.items.some(i => i.fromLabels)) fl('electrical', flag('symbols', 'No symbol legend: only devices with a printed label (GFI, CTOP., 220, 3WAY, FAN) are counted — plain duplex outlets, switches and light fixtures drawn without a label are not counted (review the power plan and RCP).'));
-    if (T.plumbing.items.some(i => i.fromLabels)) fl('plumbing', flag('symbols', 'Plumbing fixtures drawn as symbols (toilets, sinks, showers, tubs) are not counted — only labelled items (water heater, hose bibs, drains). Count the fixtures on the plans.'));
+        /* + PBSWEEP round 3: toilets / lavatories / sinks / tubs read from their drawn shapes on the floor plans (a "check" count) */
+    const fx = { toilet: [], lav: [], tub: [] }; let fxSeen = false;
+    if (!T.plumbing.items.some(i => i.symbol)) levels.forEach(L => { const x = sheetOfLevel(L); if (!x || !x.fixtures) return; fxSeen = true; Object.keys(fx).forEach(kd => { if (x.fixtures[kd]) fx[kd].push(L.name + ' ' + x.fixtures[kd]); }); });
+    const fxN = kd => fx[kd].reduce((a, t) => a + +t.split(' ').pop(), 0);
+    [['toilet', 'Toilet (drawn symbol: bowl + tank)'], ['lav', 'Lavatory / sink (drawn bowl)'], ['tub', 'Bathtub (drawn basin)']].forEach(([kd, name]) => { if (fxN(kd)) add(item('plumbing', name, fxN(kd), 'EA', levelRef, `counted: the shapes drawn on the floor plans (${fx[kd].join(', ')}) — check the count (a faucet / shower valve drawn round can count as a bowl; a toilet drawn without a tank is not counted)`, 'yellow', { review: true, fromShapes: true })); });
+    if (fxSeen && (fxN('toilet') || fxN('lav'))) fl('plumbing', flag('symbols', 'Toilets, lavatories / sinks and tubs are counted from their drawn shapes (check); showers, square sinks and fixtures in elevations only are not counted — check the plans.'));
+    else if (T.plumbing.items.some(i => i.fromLabels)) fl('plumbing', flag('symbols', 'Plumbing fixtures drawn as symbols (toilets, sinks, showers, tubs) are not counted — only labelled items (water heater, hose bibs, drains). Count the fixtures on the plans.'));
   } catch (e) { /* no labels read */ }
   const heads = cnt('FP', 'head'); if (heads.length && !(set.symbols || []).some(x => x.disc === 'FP' && x.n)) add(item('fire', 'Sprinkler head', heads.length, 'EA', refs('FP'), 'counted: head symbols on the fire protection sheets', 'yellow'));
   const cols = cnt('S', 'column'); if (cols.length) add(item('concrete', 'Column (footing locations)', cols.length, 'EA', refs('S') || levelRef, 'counted: columns in the drawing', 'yellow'));
