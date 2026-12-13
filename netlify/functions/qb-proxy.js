@@ -155,4 +155,4 @@ exports.handler = async function(event) {
   }
 };
 
-exports.handler = require('./_lib/features.js').gate('accounting', exports.handler);   /* patch FEATURES: refused while Accounting & QuickBooks is switched off */
+exports.handler = require('./_lib/features.js').gate('quickbooks', exports.handler);   /* patch FEATURES; patch POPAPER (QBRETIRE, owner 12/13): the QuickBooks sync module is RETIRED — every call is refused (nothing in the CRM is deleted) */

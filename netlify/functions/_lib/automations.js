@@ -53,7 +53,9 @@ var ROWS = [
   ['callrail', 'sync', 'C', 1, 1, 'server', 'CallRail calls', 'Logs tracking-number calls; a first-time caller becomes a lead.'],
   ['bids_inbox', 'sync', 'C', 1, 1, 'server', 'bids@ / leads@ inbox', 'Bid invites and lead e-mails become leads; GC replies and sub bids are filed.'],
   ['claims_inbox', 'sync', 'C', 1, 1, 'server', 'claims@ inbox', 'Claim e-mails are filed on the claim; a new claim becomes an Insurance lead.'],
-  ['money_intake', 'sync', 'C', 1, 1, 'server', 'Money intake (bills@, invoices@, receipts@, QuickBooks)', 'Money e-mails and QuickBooks events go into the review list (nothing is booked by this).'],
+  ['money_intake', 'sync', 'C', 1, 1, 'server', 'Money intake (bills@, invoices@, receipts@)', 'Money e-mails go into the review list (nothing is booked by this). QuickBooks events are no longer taken (QuickBooks sync retired — owner 12/13).'],
+  /* patch POPAPER (QBRETIRE): retired — owner 12/13. Always OFF; never part of “turn on everything”; the switch cannot be turned on. */
+  ['quickbooks_sync', 'sync', 'D', 0, 0, 'server', 'QuickBooks sync', 'Retired — owner 12/13 ("QuickBooks sync we won\'t need from now on, it\'s just old"). QuickBooks connect, sync, webhook events, checks and to-dos are off for good. Old QuickBooks numbers already on records stay visible. Never part of “turn on everything”.', 0, 1, 1],
   ['backups', 'sync', 'D', 1, 1, 'both', 'Backups', 'Nightly cloud backup (30 nights) and the CRM’s own snapshots.'],
   ['cloud_sync', 'sync', 'D', 1, 1, 'page', 'Cloud sync', 'Keeps every open CRM in step with the cloud. Always on: the CRM cannot work without it.', 1],
   ['companycam_read', 'sync', 'D', 0, 1, 'server', 'CompanyCam read / link', 'Reads changed CompanyCam projects and ties them to existing jobs; review list.'],
@@ -165,13 +167,14 @@ var ROWS = [
   ['dup_invoice_delete', 'rec', 'C', 0, 0, 'page', 'Duplicate sub invoice / $0 row delete', 'Deletes duplicate sub invoices and $0 rows. OFF: they are only flagged.'],
   ['ms_tax_add', 'rec', 'C', 0, 0, 'page', 'Mississippi tax auto-add', 'Adds 3.5 % MS contractor’s tax to Mississippi estimates.']
 ];
-var LIST = ROWS.map(function(r){ return { key: r[0], group: r[1], effect: r[2], critical: !!r[3], defaultOn: !!r[4], where: r[5], name: r[6], desc: r[7], fixed: !!r[8], optIn: !!r[9] }; });   /* LSAREC: optIn — only ever turned on by hand (call recording / voicemail) */
+var LIST = ROWS.map(function(r){ return { key: r[0], group: r[1], effect: r[2], critical: !!r[3], defaultOn: !!r[4], where: r[5], name: r[6], desc: r[7], fixed: !!r[8], optIn: !!r[9], retired: !!r[10] }; });   /* LSAREC: optIn — only ever turned on by hand (call recording / voicemail) */
 var BY = {}; LIST.forEach(function(a){ BY[a.key] = a; });
 
 function parse(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
 /* the switch for one key, from the stored row (missing key = its default; an unknown key = OFF) */
 function valueOf(row, key){
   var a = BY[key]; if (!a) return false;
+  if (a.retired) return false;   /* patch POPAPER: retired — always OFF */
   if (a.fixed) return true;
   var r = parse(row), v = r[key];
   if (v && typeof v === 'object' && typeof v.on === 'boolean') v = v.on;
@@ -179,7 +182,7 @@ function valueOf(row, key){
 }
 function defaults(){ var o = {}; LIST.forEach(function(a){ o[a.key] = a.defaultOn; }); return o; }
 /* "Turn on everything I had before": every automation ran before the panel existed */
-function before(){ var o = {}; LIST.forEach(function(a){ o[a.key] = !a.optIn; }); return o; }
+function before(){ var o = {}; LIST.forEach(function(a){ o[a.key] = !a.optIn && !a.retired; }); return o; }
 function all(row){ var o = {}; LIST.forEach(function(a){ o[a.key] = valueOf(row, a.key); }); return o; }
 /* a held record, merged into the gc_auto_held row: { n: times held, since, last, would: last count, sample } */
 function heldMerge(heldRow, key, n, sample, nowIso){

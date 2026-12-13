@@ -83,3 +83,4 @@ exports.handler = async function(event) {
     return { statusCode: 500, headers, body: '<h2>Server error.</h2>' };
   }
 };
+exports.handler = require('./_lib/features.js').gate('quickbooks', exports.handler);   /* patch POPAPER (QBRETIRE, owner 12/13): QuickBooks sync retired — refused */

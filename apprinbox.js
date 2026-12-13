@@ -193,6 +193,7 @@ function cardHtml(c){
   if (c.risk === 'high') h += '<button type="button" class="ib-btn go" data-ib-review="' + esc(c.key) + '">Review (one at a time)</button>';
   else if (c.act === 'server') h += '<button type="button" class="ib-btn go" data-ib-ok="' + esc(c.key) + '">✅ Approve</button>';
   h += '<button type="button" class="ib-btn" data-ib-open="' + esc(c.key) + '">📄 Open</button>';
+  if (c.kind === 'supplier_po' && W._gcPoPaper) h += '<button type="button" class="ib-btn" data-popaper="appr" data-id="' + esc(c.key) + '">📄 PO paper</button>';   /* patch POPAPER: the PO as the supplier will get it (PDF attached on approve) */
   if (c.act === 'server' && c.risk !== 'high') h += (c.src === 'ap2' && c.audience !== 'internal' ? '<button type="button" class="ib-btn" data-ib-nosend="' + esc(c.key) + '">Approve — don\'t send</button>' : '') + '<button type="button" class="ib-btn no" data-ib-no="' + esc(c.key) + '">Not approved</button>';
   return h + '</div></div>';
 }
