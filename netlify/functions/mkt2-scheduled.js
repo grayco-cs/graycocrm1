@@ -9,6 +9,7 @@ const X = require('./_lib/mkt2.js');
 function ctHour(){ return +new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hour12: false }) % 24; }
 exports.handler = async function(){
   const out = {}, AUTO = require('./_lib/automations.js');   /* patch AUTOPANEL */
+  try { await require('./_lib/mktkeys.js').loadEnv(); } catch (e) {}   /* patch MKTTRENDS */
   if (await AUTO.isOn('ads_insights')) try {
     const st = await X.adsStatus(), h = ctHour();
     const due = ['google', 'meta'].some(function(p){ return st[p].connected && (!st[p].lastSync || Date.now() - Date.parse(st[p].lastSync) > 20 * 3600e3); });

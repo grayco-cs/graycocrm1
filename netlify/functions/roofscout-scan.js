@@ -620,3 +620,5 @@ exports._matchPermit = matchPermit;
 exports._limits = limits;
 exports._overpassEndpoints = overpassEndpoints;
 exports._resetOverpass = function(){ opState.good = ''; opState.bad = {}; };
+
+exports.handler = require('./_lib/features.js').gate('roofscout', exports.handler);   /* patch FEATURES: refused while RoofScout is switched off (⚙ Admin → Plan & modules) */

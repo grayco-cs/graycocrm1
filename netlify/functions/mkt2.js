@@ -98,6 +98,7 @@ function page(title, msg, ok){
 }
 exports.handler = async function(event){
   const q = event.queryStringParameters || {};
+  try { await require('./_lib/mktkeys.js').loadEnv(); } catch (e) {}   /* patch MKTTRENDS: Google Ads / Meta keys entered in the CRM (sealed) */
   if (event.httpMethod === 'GET' && q.callback === '1') {
     try { const r = await X.callback(q); return r.ok ? page(r.platform + ' is connected', 'The CRM pulls your ad numbers every morning. You can close this tab.', true) : page('Not connected', r.error, false); }
     catch (e) { return page('Not connected', String(e && e.message || e).slice(0, 200), false); }

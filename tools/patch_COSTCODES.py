@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""patch COSTCODES — cost codes on jobs: Budget vs Committed vs Actual vs Remaining by code, with an early warning.
+
+  python3 tools/patch_COSTCODES.py [index.html]
+
+  · tools/costcodes_core.js  → <script id="gc-patch-costcodes-core">  (window._gcCostCodesCore: the list, the math, the CSV)
+  · tools/costcodes_tail.js  → <script id="gc-patch-costcodes">       (window._gcCostCodes: 🧰 Job tools → 💲 Cost codes,
+    💎 → Jobs over budget / Cost-code list)
+    both right after the HOMEDUP script (re-run: the scripts are replaced with the files' current text);
+  · the page's key classes (__GC_SEC2 ADMINWRITE) learn "gc_cost_codes" — admins write it, every staff member reads it
+    (docs/costcodes.sql does the same in the database).
+Every step is guarded by its own marker; a second run prints "already patched".
+"""
+import os, sys
+HERE = os.path.dirname(os.path.abspath(__file__))
+path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', 'index.html')
+src = open(path, encoding='utf-8').read()
+orig = src
+
+def part(name, must):
+    t = open(os.path.join(HERE, name), encoding='utf-8').read().rstrip('\n')
+    assert '</script' not in t.lower(), 'no </script> inside ' + name
+    assert must in t, name
+    return t
+core = part('costcodes_core.js', 'patch COSTCODES')
+tail = part('costcodes_tail.js', 'patch COSTCODES')
+
+def rep(old, new, mark):
+    global src
+    if mark in src:
+        return
+    assert src.count(old) == 1, (mark, src.count(old))
+    src = src.replace(old, new)
+
+# 1. the key class: gc_cost_codes is admin-written (the database rule is docs/costcodes.sql)
+rep("'gc_roles', 'gc_bid_fit_profile'];   /* + patch PMG, + patch ROLEADMIN, + patch BIDFULL */",
+    "'gc_roles', 'gc_bid_fit_profile', 'gc_cost_codes'];   /* + patch PMG, + patch ROLEADMIN, + patch BIDFULL, + patch COSTCODES */",
+    "'gc_bid_fit_profile', 'gc_cost_codes']")
+
+# 2. the two scripts, after the HOMEDUP script
+def put(tag, body, after):
+    global src
+    if tag in src:
+        a = src.index(tag) + len(tag); b = src.index('\n</script>', a)
+        if src[a:b] != body:
+            src = src[:a] + body + src[b:]
+        return
+    assert src.count(after) == 1, (after, src.count(after))
+    a = src.index(after); b = src.index('\n</script>', a) + len('\n</script>')
+    src = src[:b] + '\n' + tag + body + '\n</script>' + src[b:]
+
+T1 = '<script id="gc-patch-costcodes-core">\n'
+T2 = '<script id="gc-patch-costcodes">\n'
+put(T1, core, '<script id="gc-patch-homedup">\n')
+put(T2, tail, T1)
+
+if src == orig:
+    print('already patched'); sys.exit(0)
+open(path, 'w', encoding='utf-8').write(src)
+print('COSTCODES ok')

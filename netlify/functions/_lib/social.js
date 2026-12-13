@@ -61,6 +61,31 @@ async function postInstagram(caption, imageUrl){
   if (l.ok) url = s(l.j.permalink);
   return { ok: true, id: s(p.j.id), url: url };
 }
+/* patch MKTTRENDS: VIDEO — a vertical mp4 from the media library (a signed link) as a Facebook Page video / an Instagram Reel */
+let sleepFn = function(ms){ return new Promise(function(r){ setTimeout(r, ms); }); };
+async function postFacebookVideo(caption, videoUrl){
+  const page = env('META_PAGE_ID'), tok = env('META_PAGE_TOKEN');
+  const res = await jfetch(GRAPH + '/' + encodeURIComponent(page) + '/videos', { method: 'POST', body: form({ file_url: videoUrl, description: caption, access_token: tok }) });
+  if (!res.ok || !res.j.id) return { ok: false, error: 'Facebook video: ' + errOf(res) };
+  return { ok: true, id: s(res.j.id), url: 'https://www.facebook.com/' + encodeURIComponent(page) + '/videos/' + s(res.j.id), video: true };
+}
+async function postInstagramReel(caption, videoUrl){
+  const ig = env('META_IG_USER_ID'), tok = env('META_PAGE_TOKEN');
+  const c = await jfetch(GRAPH + '/' + encodeURIComponent(ig) + '/media', { method: 'POST', body: form({ media_type: 'REELS', video_url: videoUrl, caption: caption, share_to_feed: 'true', access_token: tok }) });
+  if (!c.ok || !c.j.id) return { ok: false, error: 'Instagram reel: ' + errOf(c) };
+  /* Instagram processes the video first: wait for FINISHED (about a minute at most inside one function run) */
+  let st = '';
+  for (let i = 0; i < 12; i++) {
+    const q = await jfetch(GRAPH + '/' + encodeURIComponent(c.j.id) + '?fields=status_code&access_token=' + encodeURIComponent(tok), { method: 'GET' });
+    st = s(q.j && q.j.status_code); if (st === 'FINISHED' || st === 'ERROR' || st === 'EXPIRED') break;
+    await sleepFn(5000);
+  }
+  if (st !== 'FINISHED') return { ok: false, error: 'Instagram reel: the video is still processing or was refused (' + (st || 'no status') + ') — retry from ✅ Approvals.' };
+  const p = await jfetch(GRAPH + '/' + encodeURIComponent(ig) + '/media_publish', { method: 'POST', body: form({ creation_id: c.j.id, access_token: tok }) });
+  if (!p.ok || !p.j.id) return { ok: false, error: 'Instagram reel: ' + errOf(p) };
+  let url = ''; const l = await jfetch(GRAPH + '/' + encodeURIComponent(p.j.id) + '?fields=permalink&access_token=' + encodeURIComponent(tok), { method: 'GET' }); if (l.ok) url = s(l.j.permalink);
+  return { ok: true, id: s(p.j.id), url: url, video: true };
+}
 /* ── Google Business Profile ── */
 let gTok = null;
 async function googleToken(){
@@ -95,10 +120,11 @@ async function gbpReply(reviewId, text){
 }
 /* ── Ayrshare (one key, every network) ── */
 const AYR_NET = { facebook: 'facebook', instagram: 'instagram', gbp: 'gmb' };
-async function postAyrshare(caption, imageUrl, networks){
+async function postAyrshare(caption, imageUrl, networks, videoUrl){
   const platforms = networks.map(function(n){ return AYR_NET[n]; }).filter(Boolean);
   const body = { post: caption, platforms: platforms };
   if (imageUrl) body.mediaUrls = [imageUrl];
+  if (videoUrl) { body.mediaUrls = [videoUrl]; body.isVideo = true; }   /* patch MKTTRENDS */
   const r = await jfetch(AYR + '/post', { method: 'POST', headers: { Authorization: 'Bearer ' + env('AYRSHARE_API_KEY'), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const out = {};
   const ids = (r.j && (r.j.postIds || (r.j.posts && r.j.posts[0] && r.j.posts[0].postIds))) || [];
@@ -126,12 +152,12 @@ async function publish(post){
   const meta = nets.filter(function(n){ return AYR_NET[n]; });
   if (meta.length && env('AYRSHARE_API_KEY')) {
     const groups = {}; meta.forEach(function(n){ (groups[capOf(n)] = groups[capOf(n)] || []).push(n); });
-    for (const cap of Object.keys(groups)) Object.assign(out, await postAyrshare(cap, s(post.imageUrl), groups[cap]));
+    for (const cap of Object.keys(groups)) Object.assign(out, await postAyrshare(cap, s(post.imageUrl), groups[cap], s(post.videoUrl)));
   } else {
     for (const n of meta) {
       const caption = capOf(n);
-      if (n === 'facebook') out.facebook = st.direct.facebook ? await postFacebook(caption, s(post.imageUrl), s(post.link)) : { ok: false, error: 'Facebook is not connected (META_PAGE_ID / META_PAGE_TOKEN).' };
-      if (n === 'instagram') out.instagram = st.direct.instagram ? await postInstagram(caption, s(post.imageUrl)) : { ok: false, error: 'Instagram is not connected (META_IG_USER_ID).' };
+      if (n === 'facebook') out.facebook = st.direct.facebook ? (s(post.videoUrl) ? await postFacebookVideo(caption, s(post.videoUrl)) : await postFacebook(caption, s(post.imageUrl), s(post.link))) : { ok: false, error: 'Facebook is not connected (META_PAGE_ID / META_PAGE_TOKEN).' };
+      if (n === 'instagram') out.instagram = st.direct.instagram ? (s(post.videoUrl) ? await postInstagramReel(caption, s(post.videoUrl)) : await postInstagram(caption, s(post.imageUrl))) : { ok: false, error: 'Instagram is not connected (META_IG_USER_ID).' };
       if (n === 'gbp') out.gbp = st.direct.gbp ? await postGbp(caption, s(post.imageUrl), s(post.link)) : { ok: false, error: 'Google Business is not connected (GBP_* keys).' };
     }
   }
@@ -165,4 +191,4 @@ async function insights(results){
   return out;
 }
 
-module.exports = { status: status, publish: publish, insights: insights, gbpReviews: gbpReviews, gbpReply: gbpReply, _reset: function(){ gTok = null; } };
+module.exports = { status: status, publish: publish, insights: insights, gbpReviews: gbpReviews, gbpReply: gbpReply, _reset: function(){ gTok = null; }, _sleep: function(f){ sleepFn = f; } };

@@ -103,7 +103,8 @@ function excluded(x, cfg){
   if (x && x.onHold) return 'hold';
   if (/thank_?you|review_req/.test(k)) return 'review';   /* patch GOLIVE2 */
   if (k === 'lead_first_contact') return 'late';           /* patch GOLIVE2 */
-  if (/^lead_source/.test(k) || m.leadSource === true) return 'leadsrc';   /* patch LEADSRC (owner 12/10): a lead-source decision is the owner's, never automatic */
+  if (/^lead_source/.test(k) || m.leadSource === true) return 'leadsrc';
+  if (m.neverAuto === true || k === 'mkt_spend' || k === 'mkt_postretry') return 'choice';   /* patch MKTTRENDS: ad spend suggestions, trend-timed posts and post retries wait for a person — never by themselves */   /* patch LEADSRC (owner 12/10): a lead-source decision is the owner's, never automatic */
   if (m.january === true) return 'january';                /* patch GOLIVE2 JANUARY: a card made in January — a person approves or dismisses it */
   if (c.exclude.price && (RE.price.test(k) || m.priceChange === true || /^💲/.test(t))) return 'price';
   if (c.exclude.ads && (RE.ads.test(k) || fl.indexOf('ad-spend') >= 0 || m.paidAds === true || m.spends === true || m.adSpend === true)) return 'ads';

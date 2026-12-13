@@ -121,9 +121,9 @@ function rowsOf(texts, tol) {
   return rows;
 }
 const HEAD = {
-  room: [['name', /^(room( name)?|space|name|area)$/], ['no', /^(no\.?|number|room no\.?|#|rm\.? ?no\.?)$/], ['floor', /^(floor|flooring|flr\.?)$/], ['base', /^(base|cove|skirting)$/], ['wall', /^(walls?|wall finish)$/], ['ceiling', /^(ceiling|clg\.?|ceil\.?)$/]],
-  door: [['mark', /^(mark|door|no\.?|door no\.?|#|tag)$/], ['size', /^(size|width x height|w x h)$/], ['width', /^(width|w)$/], ['height', /^(height|h|ht\.?)$/], ['type', /^(type|style|door type)$/], ['material', /^(material|matl\.?|door material|construction|core)$/], ['frame', /^(frame|frame material|frm\.?)$/]],
-  window: [['mark', /^(mark|window|no\.?|#|tag|type mark)$/], ['size', /^(size|width x height|w x h|rough opening)$/], ['width', /^(width|w)$/], ['height', /^(height|h|ht\.?)$/], ['type', /^(type|style|operation|window type)$/], ['material', /^(material|frame|matl\.?)$/]],
+  room: [['name', /^(room( name)?|space|name|area)$/], ['no', /^(no\.?|number|room no\.?|#|rm\.? ?no\.?)$/], ['floor', /^(floor|flooring|flr\.?)$/], ['base', /^(base|cove|skirting)$/], ['wall', /^(walls?|wall finish)$/], ['ceiling', /^(ceiling|clg\.?|ceil\.?)$/], ['sf', /^(sf|s\.f\.|sq\.? ?ft\.?|area \(?sf\)?|net sf)$/]],
+  door: [['mark', /^(mark|door|no\.?|door no\.?|#|tag)$/], ['size', /^(size|width x height|w x h)$/], ['width', /^(width|w)$/], ['height', /^(height|h|ht\.?)$/], ['type', /^(type|style|door type)$/], ['material', /^(material|matl\.?|door material|construction|core)$/], ['frame', /^(frame|frame material|frm\.?)$/], ['qty', /^(qty\.?|quan\.?|quantity|count|no\. req\.?)$/]],
+  window: [['mark', /^(mark|window|no\.?|#|tag|type mark)$/], ['size', /^(size|width x height|w x h|rough opening)$/], ['width', /^(width|w)$/], ['height', /^(height|h|ht\.?)$/], ['type', /^(type|style|operation|window type)$/], ['material', /^(material|frame|matl\.?)$/], ['qty', /^(qty\.?|quan\.?|quantity|count|no\. req\.?)$/]],
 };
 function headerOf(row, kind) {
   const cols = [];
