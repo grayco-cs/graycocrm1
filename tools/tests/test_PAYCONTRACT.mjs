@@ -4,7 +4,11 @@
 //   A. the reader's NO-GUESSING rules (mocked AI answers): a good answer → read; a quote without the number → check; words vs figures → check;
 //      two rates for the same pay → conflict (neither chosen); "profit" not defined / overtime not stated / no start date → "Needs your answer";
 //      a term that fits no type → "other", never dropped.
-//   B. the server (netlify/functions/pay-contract.js): admins only by role (office, PM, crew, Marketing → 403); read → a new version; confirm is
+//   OWNER ANSWERS 12/13: (1) the office sees payroll like the admins and may add a paper; confirm / fix / answers / TBA stay admin-only;
+//   (2) no estimator on a job → "Estimator TBA — owner assigns" (never sold-by, never paid until an admin assigns or skips); (3) monthly items
+//   paid once, in full, on the first payroll of the month; (4) commission on gross profit paid per customer payment, refunds reverse.
+//   E. the owner answers + the ADP hand-off.
+//   B. the server (netlify/functions/pay-contract.js): admins + the office see (PM, crew, Marketing → 403); read → a new version; confirm is
 //      refused on "check"; confirming one side of a conflict sets the other aside; ✏ fix (with a note) → confirm; answers saved; every version kept.
 //   C. the calculator: hourly + OT, probation → raise on a date, salary split by a raise, day rate, piece rate, per diem, allowance, mileage,
 //      commission (signed / completed / collected / paid in full → pending), tiered (bands / whole), draw recovery, minimum, cap, holdback,
@@ -92,9 +96,9 @@ let AICALLS = 0, NEXT = GOOD;
 AIM.ready = () => true; AIM.ask = async (o) => { AICALLS++; return { ok: true, out: JSON.parse(JSON.stringify(NEXT)), text: '' }; };
 FN._t.fileBuf = async () => ({ buf: pdfLines(DOC.split('\n')), ext: 'pdf' });
 const REF = 'sb:crm-files/' + 'a'.repeat(64) + '.pdf';
-for (const k of ['office', 'officeadmin', 'pm', 'crew', 'mkt']) {
+for (const k of ['pm', 'crew', 'mkt']) {
   const r1 = await call(k, 'GET', null, { person: 'u-demo' }), r2 = await call(k, 'POST', { action: 'read', person: 'u-demo', ref: REF });
-  ok(r1.code === 403 && r2.code === 403, 'B1 ' + k + ' → 403 (pay from contracts is for admins only)', [r1.code, r2.code]);
+  ok(r1.code === 403 && r2.code === 403, 'B1 ' + k + ' → 403 (pay from contracts is for admins and the office)', [r1.code, r2.code]);
 }
 ok((await call('nobody', 'GET', null, { person: 'u-demo' })).code === 401, 'B2 not signed in → 401');
 ok(AICALLS === 0, 'B3 a refused caller never reaches the reader');
@@ -127,6 +131,23 @@ const arch = await call('admin', 'POST', { action: 'archive', person: 'u-demo', 
 const after = (await call('admin', 'GET', null, { person: 'u-demo' })).j.versions;
 ok(arch.j.plan.status === 'archived' && after.length === 2 && after.find(v => v.id === p2.id).components.length === 4, 'B14 archive keeps the version and every part (never purged)');
 ok(after.find(v => v.id === p2.id).log.length >= 4, 'B15 every admin step is logged on the version (who / when)');
+/* owner answer 1: the office sees it all and may add a paper (prepares payroll); deciding stays with the admins */
+for (const k of ['office', 'officeadmin']) {
+  const g1 = await call(k, 'GET', null, { person: 'u-demo' }), ga = await call(k, 'GET', null, { all: '1' });
+  ok(g1.code === 200 && g1.j.versions.length === 2 && g1.j.canAct === false && ga.code === 200 && ga.j.people['u-demo'], 'E1 ' + k + ' sees the contracts and pay plans (view only: canAct false)', [g1.code, ga.code]);
+  const cf3 = await call(k, 'POST', { action: 'confirm', person: 'u-demo', plan: p2.id, comp: cid2('Rate') }), fx3 = await call(k, 'POST', { action: 'fix', person: 'u-demo', plan: p2.id, comp: cid2('Rate'), params: { rate: 99 }, note: 'x' });
+  const tb3 = await call(k, 'POST', { action: 'tba', job: 'J9', decision: 'skip' });
+  ok(cf3.code === 403 && fx3.code === 403 && tb3.code === 403, 'E2 ' + k + ' cannot confirm, fix or decide an Estimator TBA (403)', [cf3.code, fx3.code, tb3.code]);
+}
+const ofr = await call('office', 'POST', { action: 'read', person: 'u-office', name: 'Demo Worker 2', ref: REF, fileName: 'Offer.pdf' });
+ok(ofr.code === 200 && ofr.j.plan && ofr.j.plan.components.every(c => !c.confirm), 'E3 the office adds a paper → read as a draft; nothing confirmed (an admin confirms)', ofr.code);
+ok((await call('admin', 'GET', null, { all: '1' })).j.canAct === true, 'E4 an admin gets canAct true');
+/* owner answer 2: the TBA decision (admin) is kept with its history */
+const tb1 = await call('admin', 'POST', { action: 'tba', job: 'J9', jobName: 'Demo Fence', decision: 'assign', person: 'u-demo', personName: 'Demo Worker' });
+const tb2 = await call('admin', 'POST', { action: 'tba', job: 'J9', decision: 'skip' });
+const tbAll = (await call('admin', 'GET', null, { all: '1' })).j.tba;
+ok(tb1.code === 200 && tb2.code === 200 && tbAll.J9.decision === 'skip' && tbAll.J9.history.length === 2 && tbAll.J9.jobName === 'Demo Fence' && tbAll.J9.by === 'Owner Demo', 'E5 Estimator TBA: an admin assigns, then skips — the latest decision rules, every change kept', tbAll);
+ok((await call('admin', 'POST', { action: 'tba', job: 'J9', decision: 'assign' })).code === 400, 'E6 assigning needs a person');
 AIM.ready = () => false;
 const nk = await call('admin', 'POST', { action: 'read', person: 'u-demo', ref: REF });
 ok(nk.code === 200 && nk.j.read.state === 'nokey' && after.length === 2, 'B16 no reader key → said plainly, nothing stored');
@@ -164,7 +185,12 @@ const MIX = [V({ effective: '2026-01-01', components: [C({ id: 'd', type: 'day_r
   C({ id: 'mi', type: 'mileage', quote: '$0.67 per mile', params: { rate: 0.67 } }), C(T)] })];
 const r4 = PP.calc(MIX, { from: '2026-12-07', to: '2026-12-13', daysWorked: ['2026-12-07', '2026-12-08', '2026-12-09'], units: [{ unit: 'squares', qty: 30 }], miles: 120 });
 ok(near(sum(r4, 'day_rate'), 750) && near(sum(r4, 'piece_rate'), 1350) && near(sum(r4, 'per_diem'), 150) && near(sum(r4, 'mileage'), 80.4), 'C8 day rate 3 × $250, 30 squares × $45, per diem 3 × $50, 120 mi × $0.67', r4.lines);
-ok(near(sum(r4, 'allowance'), 300 * 12 / 52) && /× 12 ÷ 52/.test(r4.lines.find(l => l.type === 'allowance').why), 'C9 a monthly allowance on a weekly check: $300 × 12 ÷ 52, said in the why');
+ok(sum(r4, 'allowance') === 0 && r4.info.some(n => /\$300\.00 a month — paid on the first payroll of December 2026/.test(n)), 'C9 owner answer 3: a monthly allowance is not split — the check paid 12/13 is not the first of December, so none (said why)', [r4.lines, r4.info]);
+const r4m = PP.calc(MIX, { from: '2026-11-23', to: '2026-11-29', payDate: '2026-12-04', daysWorked: ['2026-11-24'] });
+ok(near(sum(r4m, 'allowance'), 300) && /once a month, in full, on the first payroll of December 2026/.test(r4m.lines.find(l => l.type === 'allowance').why) && r4m.firstOfMonth === true, 'C9b the first payroll of the month (pay date 12/04, the week before was paid in November) pays the whole $300', r4m.lines);
+const MIXB = [V({ effective: '2026-01-01', components: [C({ id: 'al', type: 'allowance', quote: 'phone $80 per month', params: { amount: 80, per: 'month' } }), C({ id: 'mb', type: 'bonus', quote: '$200 bonus per month', params: { kind: 'fixed', amount: 200, per: 'month' } }), C({ id: 'tb', type: 'terms', quote: 'paid biweekly', params: { pay_frequency: 'biweekly' } })] })];
+const mb1 = PP.calc(MIXB, { from: '2026-12-21', to: '2027-01-03', payDate: '2027-01-08' }), mb2 = PP.calc(MIXB, { from: '2027-01-04', to: '2027-01-17', payDate: '2027-01-22' });
+ok(near(mb1.total, 280) && mb2.total === 0 && mb2.info.length === 2, 'C9c biweekly: the 1/08 check pays the $80 allowance + $200 monthly bonus in full; the 1/22 check pays neither (once a month)', [mb1.lines, mb2.info]);
 const r4b = PP.calc(MIX, { from: '2026-12-07', to: '2026-12-13', daysWorked: ['2026-12-07'] });
 ok(r4b.notes.some(n => /squares|square/.test(n)) && r4b.notes.some(n => /miles/.test(n)), 'C10 units / miles not entered → "could not figure", never a guess', r4b.notes);
 /* commission */
@@ -178,6 +204,17 @@ const c2 = PP.calc(CM({ pct: 3, basis: 'contract', jobs: 'pm', earned: 'collecte
 ok(near(sum(c2), 120) && c2.pending.some(p => p.job === 'J2' && near(p.amount, 180) && /as the customer pays/.test(p.trigger)), 'C12 3% of cash collected on PM jobs: $120 now; $180 pending "earned as the customer pays"', [c2.lines, c2.pending]);
 const c3 = PP.calc(CM({ pct: 10, basis: 'contract', jobs: 'sold_or_pm', earned: 'signed', pay_when: 'paid_in_full' }), { from: '2026-12-07', to: '2026-12-13', jobs: JOBS.map(j => Object.assign({}, j, { paidInFullAt: j.id === 'J1' ? '2026-12-09' : '' })) });
 ok(near(sum(c3), 2000) && c3.pending.some(p => p.job === 'J2' && /paid in full/.test(p.trigger)), 'C13 earned at signing, paid once paid in full: J1 paid in full this week → $2,000; J2 pending with the trigger', [c3.lines, c3.pending]);
+/* owner answer 4: commission on gross profit is paid when the customer pays — per payment, in proportion */
+const GPC = CM({ pct: 5, basis: 'gross_profit', jobs: 'sold' });
+const g1 = PP.calc(GPC, { from: '2026-12-07', to: '2026-12-13', jobs: JOBS });
+ok(near(sum(g1), 225) && /\$6,000\.00 gross profit × \$15,000\.00 collected 2026-12-09 ÷ \$20,000\.00 contract/.test(g1.lines[0].why) && !g1.pending.some(p => p.job === 'J1'), 'C11b GP commission as collected: 5% × $6,000 GP × $15,000 paid ÷ $20,000 = $225 (the November $5,000 was paid in its own period); nothing left pending', [g1.lines, g1.pending]);
+const g2 = PP.calc(GPC, { from: '2026-10-26', to: '2026-11-08', jobs: JOBS });
+ok(near(sum(g2), 75) && g2.pending.some(p => p.job === 'J1' && near(p.amount, 225)), 'C11c a partial payment pays a partial commission: $5,000 of $20,000 → $75; $225 waits for the rest', [g2.lines, g2.pending]);
+const g3 = PP.calc(GPC, { from: '2026-12-14', to: '2026-12-20', jobs: [Object.assign({}, JOBS[0], { collections: JOBS[0].collections.concat([{ date: '2026-12-16', amount: -2000 }]) })] });
+ok(near(sum(g3), -30) && /refund \/ chargeback \$2,000\.00/.test(g3.lines[0].why) && g3.pending.some(p => near(p.amount, 30)), 'C11d a $2,000 refund / chargeback reverses its share: −$30, and $30 is pending again', [g3.lines, g3.pending]);
+const g4 = PP.calc(CM({ pct: 3, basis: 'contract', jobs: 'sold', earned: 'collected' }), { from: '2026-12-14', to: '2026-12-20', jobs: [Object.assign({}, JOBS[0], { collections: [{ date: '2026-12-16', amount: -1000 }] })] });
+ok(near(sum(g4), -30), 'C11e a refund also reverses commission on cash collected (3% × −$1,000)', g4.lines);
+ok(/as the customer pays \(company rule/.test(PP.ruleText(GPC[0].components[0])), 'C11f the rule text says GP commission is paid as the customer pays');
 const c4 = PP.calc(CM({ pct: 5, basis: 'gross_profit', jobs: 'sold', earned: 'completed' }), { from: '2026-12-07', to: '2026-12-13', jobs: [Object.assign({}, JOBS[0], { gp: null })] });
 ok(c4.lines.length === 0 && c4.notes.some(n => /gross profit is not entered/.test(n)), 'C14 GP not entered → not figured (said), never guessed');
 /* open question blocks; unconfirmed never used */
@@ -240,7 +277,27 @@ ok(PP.profileCheck(SP, { hourlyRate: 17 }, '2026-12-11').length === 1, 'C35 the 
 /* summary */
 const sm = PP.summary(blocked, 'Demo Worker', '2026-12-11');
 ok(sm.title === 'How we pay Demo Worker and why' && sm.now[0].answers[0].includes('contract minus materials') && /commission 5%/.test(sm.now[0].words) && sm.versions.length === 1, 'C36 "How we pay Demo Worker and why": the rule, the words, the admin\'s answer', sm);
-ok(PP.canSee({ role: 'Admin' }) && PP.canSee({ role: 'owner' }) && !PP.canSee({ role: 'Office Manager' }) && !PP.canSee({ role: 'Project Manager' }) && !PP.canSee({ role: 'crew' }) && !PP.canSee({ role: 'admin', marketing: true }), 'C37 the page rule: admins / owners by role only');
+ok(PP.canSee({ role: 'Admin' }) && PP.canSee({ role: 'owner' }) && PP.canSee({ role: 'Office Manager' }) && PP.canSee({ role: 'staff', profile: 'office' }) && PP.canSee({ email: 'office@example.test' }) && !PP.canSee({ role: 'Project Manager' }) && !PP.canSee({ role: 'crew' }) && !PP.canSee({ role: 'admin', marketing: true }), 'C37 owner answer 1: admins AND the office see payroll from contracts (by role); PM / crew / Marketing do not');
+ok(PP.canAct({ role: 'Admin' }) && !PP.canAct({ role: 'Office Manager' }) && !PP.canAct({ role: 'Office Admin' }) && !PP.canAct({ email: 'office@example.test', office: true }), 'C38 confirming / deciding stays with admins (the office cannot)');
+/* owner answer 2: estimator TBA */
+const U = { id: 'u1', email: 'est@example.test', name: 'Demo Estimator' };
+ok(PP.jobRoles({ id: 'a', estimator: 'Demo Estimator' }, U).includes('sold') && PP.jobRoles({ id: 'b', estimatorEmail: 'est@example.test' }, U).includes('sold'), 'E7 the estimator on the job gets the estimator commission (by the job\'s estimator field)');
+ok(!PP.jobRoles({ id: 'c', soldByEmail: 'est@example.test', soldById: 'u1' }, U).includes('sold') && !PP.jobRoles({ id: 'd', estimator: 'Someone Else', soldByEmail: 'est@example.test' }, U).includes('sold'), 'E8 never a fall-back to sold-by: no estimator → not theirs; another estimator → not theirs');
+ok(PP.jobRoles({ id: 'c' }, U, { c: { decision: 'assign', person: 'u1' } }).includes('sold') && !PP.jobRoles({ id: 'c' }, U, { c: { decision: 'skip' } }).includes('sold'), 'E9 a job with no estimator counts only once an admin assigns it to that person; skipped → nobody');
+const TJOBS = [{ id: 'N1', name: 'Demo Fence', noEstimator: true, contract: 10000, gp: 3000, collections: [{ date: '2026-12-09', amount: 4000 }] }, { id: 'N2', name: 'Quiet Job', noEstimator: true, collections: [{ date: '2026-10-01', amount: 100 }] }, { id: 'N3', name: 'Has Est', noEstimator: false, collections: [{ date: '2026-12-09', amount: 100 }] }];
+const tl = PP.estimatorTba(TJOBS, '2026-12-07', '2026-12-13', {});
+ok(tl.length === 1 && tl[0].job === 'N1' && tl[0].label === 'Estimator TBA — owner assigns' && /needs an admin decision/.test(tl[0].status) && /\$4,000\.00 collected/.test(tl[0].why), 'E10 the payroll draft lists "Estimator TBA — owner assigns" for a job with no estimator and money in the period — needs an admin decision', tl);
+const tl2 = PP.estimatorTba(TJOBS, '2026-12-07', '2026-12-13', { N1: { decision: 'assign', person: 'u1', personName: 'Demo Estimator', by: 'Owner Demo' } });
+ok(/assigned to Demo Estimator by Owner Demo/.test(tl2[0].status), 'E11 once decided the line says who and by whom');
+const tc0 = PP.calc(GPC, { from: '2026-12-07', to: '2026-12-13', jobs: [], allJobs: TJOBS });
+ok(tc0.total === 0, 'E12 an unassigned TBA job is never paid automatically (not in anyone\'s jobs)');
+const tc1 = PP.calc(GPC, { from: '2026-12-07', to: '2026-12-13', jobs: [Object.assign({}, TJOBS[0], { roles: ['sold'], estimatorAssigned: { by: 'Owner Demo', at: AT } })] });
+ok(near(tc1.total, 60) && /estimator assigned by Owner Demo 2026-12-11/.test(tc1.lines[0].why), 'E13 assigned by an admin → paid as collected (5% × $3,000 × $4,000 ÷ $10,000 = $60), the why says who assigned it', tc1.lines);
+/* the ADP hand-off */
+const adp = PP.adpHandoff(sp), adp2 = PP.adpHandoff(r4m);
+ok(adp.regHours === 40 && near(adp.hourlyAmount, 720) && near(adp.commission, 600) && adp2.allowance === 300 && adp2.notes.some(n => /ADP earnings code/.test(n)) && near(adp2.days, 1), 'E14 the ADP hand-off: hours, commission, allowance (code picked by the admin) — the CRM figures, ADP pays', [adp, adp2]);
+const LIBT = fs.readFileSync(path.join(BUILD, 'netlify/functions/_lib/payplan.js'), 'utf8');
+ok(!/fetch\(|sendPay|\bach\b|wire transfer/i.test(LIBT.slice(LIBT.indexOf('function adpHandoff'), LIBT.indexOf('function isMkt'))), 'E15 the hand-off only figures numbers — it sends nothing');
 
 console.log('D. the page patch');
 const tail = fs.readFileSync(path.join(BUILD, 'tools/paycontract_tail.js'), 'utf8'), lib = fs.readFileSync(path.join(BUILD, 'netlify/functions/_lib/payplan.js'), 'utf8');
@@ -250,7 +307,7 @@ ok(!/setInterval|setTimeout\s*\(/.test(tail + lib), 'D2 no timers in the screens
 ok(!/navy|#1e3a8a|#172554|#1e1b4b|#0f2440|#0b1f3a|#14213d|#1e3a5f|#0a1628/i.test(tail), 'D3 no navy in the new staff screens');
 ok(!/claude-|opus|sonnet|haiku|gpt-/i.test(NEW), 'D4 no model names in the new code');
 ok(!/sk-ant|eyJhbGci|service_role\s*[:=]\s*['"]/i.test(NEW), 'D5 no secrets in the new files');
-ok(/isAdmin\(\)/.test(tail) && /_gcPayrollIsAdmin/.test(tail) && !/Nick|Wesley|Gray\b/.test(tail + src), 'D6 the screens are gated by the admin role (never a name)');
+ok(/isAdmin\(\)/.test(tail) && /_gcPayrollIsAdmin/.test(tail) && /_gcPayrollCanSee/.test(tail) && /canConfirm = adm &&/.test(tail) && !/Nick|Wesley|Gray\b/.test(tail + src), 'D6 the screens: seen by the payroll rule (admins + the office), actions by the admin role (never a name)');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'paycontract-'));
 try {
   const idx = path.join(tmp, 'index.html'); fs.copyFileSync(path.join(BUILD, 'index.html'), idx);
@@ -263,7 +320,9 @@ try {
     ok(out.includes('<script id="gc-patch-payplan">') && out.includes('_gcPcMount') && out.includes('_gcPcRun') && out.split('__GC_PATCH_PAYCONTRACT__').length === 2, 'D8 the rules, the profile card and the run view are in the page');
   }
   const out = fs.readFileSync(idx, 'utf8');
-  ok(/\+\(window\._gcPayContract && P\.isAdmin\(\) \? '<div id="_gcPcMount">/.test(out), 'D9 the profile card\'s place is drawn only for an admin');
+  ok(/\+\(window\._gcPayContract && P\.canSee\(\) \? '<div id="_gcPcMount">/.test(out), 'D9 the profile card\'s place is drawn for admins and the office (the payroll rule)');
+  const o3 = execFileSync('python3', [path.join(BUILD, 'tools/patch_PAYCONTRACT.py'), idx]).toString().trim();
+  ok(o3 === 'already patched', 'D10 a rerun on the patched page says "already patched"', o3);
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
