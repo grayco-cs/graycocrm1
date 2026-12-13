@@ -231,6 +231,7 @@ export function buildSet(sheets, answers = {}, opts = {}) {
     out.footprint = footprintOf(levels.map(L => L.plan));
     if (out.footprint) levels.forEach(L => { L.notPlaced = parkOutside(L.plan, out.footprint, L.sheet.number); L.notPlaced.push(...dropHatch(L.plan, L.sheet.number)); if (L.notPlacedTrim) L.notPlaced.push(...L.notPlacedTrim.map(x => ({ ...x, sheet: L.sheet.number }))); });
     try { levels.forEach(L => { const r = openAir(L); if (r.length) (L.notPlaced = L.notPlaced || []).push(...r); }); } catch (e) { /* none */ }   /* + PBSWEEP round 3 */
+    try { levels.forEach(L => { const r = dimensionWalls(L); if (r.length) (L.notPlaced = L.notPlaced || []).push(...r); }); } catch (e) { /* none */ }   /* + PBSWEEP round 3: dimension strings paired into walls */
     /* + AUTOTAKEOFF round 4: rooms found again on the walls as they now stand (layer walls filtered, loose ends cut, strays parked),
        with gaps up to a wall thickness and door gaps closed; names carried over from the plan read */
     out.roomsClosed = levels.map(L => { if (!L.plan.byLayers && !L.notPlacedTrim) return null; try { return { level: L.name, ...reroom(L.plan, L.oldRooms || [], L.sheet.m) }; } catch (e) { return null; } }).filter(Boolean);
@@ -835,3 +836,21 @@ export { scaleLabel, titleCase, matchProduct };
 function ptInPoly(p, pts) { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; }
 
 function centroidOf(pts) { return { x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length }; }
+
+/* + PBSWEEP round 3: a "wall" running along a dimension string — four or more feet-inch dimension texts sitting on its line (within
+   1.6 ft of its face, between its ends) and no door / window on it — is a dimension line paired with a floor-pattern / furniture line, not a
+   wall. Parked as "not placed". */
+function dimensionWalls(L) {
+  const P = L.plan, s = L.sheet, m = s && s.m; if (!P || !m || !P.walls || !P.walls.length) return [];
+  const DIM = /^\s*\d{1,3}'\s*-?\s*\d{1,2}(\s+\d\/\d)?"\s*$/;
+  const D = (s.texts || []).filter(t => DIM.test(String(t.text || ''))).map(t => ({ x: m[0] * (t.cx ?? t.x) + m[2] * (t.cy ?? t.y) + m[4], y: m[1] * (t.cx ?? t.x) + m[3] * (t.cy ?? t.y) + m[5] }));
+  if (D.length < 3) return [];
+  const used = new Set((P.openings || []).map(o => o.wall)), drop = new Set(), out = [];
+  P.walls.forEach((w, i) => { if (used.has(i)) return; const L0 = hyp(w.b.x - w.a.x, w.b.y - w.a.y); if (L0 < 6) return;
+    const n = D.filter(p => { const t = ((p.x - w.a.x) * (w.b.x - w.a.x) + (p.y - w.a.y) * (w.b.y - w.a.y)) / (L0 * L0); return t > 0.02 && t < 0.98 && segDist(p, w.a, w.b) <= (w.t || 0.4) / 2 + 1.6; }).length;
+    if (n >= 4 && !used.has(i)) { drop.add(i); out.push({ type: 'wall', length: Math.round(L0 * 10) / 10, sheet: s.number, why: `a dimension line (${n} dimensions along it), not a wall`, a: w.a, b: w.b }); } });
+  if (!drop.size) return out;
+  const map = new Map(); P.walls.forEach((w, i) => { if (!drop.has(i)) map.set(i, map.size); });
+  P.walls = P.walls.filter((w, i) => !drop.has(i)); P.openings = (P.openings || []).filter(o => map.has(o.wall)).map(o => ({ ...o, wall: map.get(o.wall) }));
+  return out;
+}
