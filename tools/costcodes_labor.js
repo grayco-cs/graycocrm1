@@ -7,6 +7,10 @@
      one starts now — still ONE punch for the day (punch.jobSegs = [{ pid, at, code, by }]), so payroll hours do not change.
      "No job" (shop / office / driving) is a choice too. Old punches without a job stay unassigned.
    · Nothing about pay is here: rates are never read or shown on this page; the $ is worked out on the server.
+   · Clocking out (owner 12/13: closing or reloading the app no longer clocks anyone out): "⏹ Clock out for today" on the ⏱
+     sheet, a texted "out" (TEXTOUT), or the automatic end-of-day clock-out on the server (STAYIN, hourly people, every 2 min).
+     The safety net for anything left open: a person's own punch still open from an earlier day is closed at 5:00 PM (or at its
+     clock-in if that was later) the next time they open the app, marked autoOut + needsReview for the office (🕐 Timesheets).
    · No timer and no polling: the punch is looked at when the page loads (two one-shot checks), on clock-in, when the page
      comes back into view, and when the person taps. No alert / confirm / prompt.
    ========================================================================== */
@@ -109,6 +113,33 @@ function ensureFirst(){
     return true;
   }).then(function(r){ if (r) toast('⏱ Clocked in on ' + jobName(curSeg(r).pid) + '. Tap ⏱ at the bottom to switch jobs.'); paintPill(); return r; });
 }
+/* a punch of mine still open from an earlier day: closed at 5 PM on this open, for the office to check (never deleted).
+   Yesterday's is left to the server's own end-of-day run until 7 AM (it knows the last activity). */
+function closeStale(){
+  var u = me(); if (!u || !TC()) return Promise.resolve(0);
+  var t0 = today(), y = (function(){ var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t0); if (!m) return ''; var d = new Date(+m[1], +m[2] - 1, +m[3] - 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })();
+  var early = toMin(nowHM()) < 7 * 60, n = 0;
+  return Promise.resolve().then(function(){ return TC().list(); }).then(function(l){
+    l = Array.isArray(l) ? l : [];
+    var at = new Date().toISOString();
+    l.forEach(function(r){
+      if (!r || r.user !== u || r.manual || r.emergency || r.outByText || !s(r.clockIn) || s(r.clockOut) || !s(r.date) || r.date >= t0) return;
+      if (early && r.date === y) return;
+      var inM = toMin(r.clockIn);
+      r.clockOut = isFinite(inM) && inM > 17 * 60 ? s(r.clockIn) : '17:00';
+      r.autoOut = true; r.needsReview = true; r.autoOutBy = 'next-open';
+      r.autoOutWhy = 'no clock-out — closed at ' + r.clockOut + ' when the app was next opened (office: please check the time)';
+      r.updatedAt = r.savedAt = at; n++;
+    });
+    if (!n) return 0;
+    return Promise.resolve(TC().save(l)).then(function(){ toast('⏱ ' + (n === 1 ? 'An earlier day was' : n + ' earlier days were') + ' still clocked in — closed at 5:00 PM and sent to the office to check.'); return n; });
+  }).catch(function(e){ warn(e); return 0; });
+}
+function clockOut(){
+  var at = nowHM();
+  return change(function(rec){ if (rec.clockOut) return false; rec.clockOut = at; rec.clockOutBy = 'tap'; return true; })
+    .then(function(r){ if (r) toast('⏹ Clocked out at ' + at + '.'); else toast('Not saved — your time sheet is not ready yet. Try again in a moment.', true); paintPill(); return r; });
+}
 function switchTo(pid){
   var at = nowHM(), done = '';
   return change(function(rec){
@@ -200,6 +231,7 @@ function paintSheet(){
     h += list.map(function(c){ var on = cur && s(cur.pid) === c.pid; return '<button type="button" class="gccl-job' + (on ? ' on' : '') + '" data-gccljob="' + esc(c.pid) + '"><span>' + esc(c.name) + '</span><small>' + (on ? '✓ now' : esc(c.tag)) + '</small></button>'; }).join('');
     if (!list.length) h += '<div class="gccl-mut" style="margin:6px 0 10px">' + (SV.q ? 'No job matches.' : 'You are not on today\'s schedule — search for the job above.') + '</div>';
     h += '<button type="button" class="gccl-job' + (cur && !cur.pid ? ' on' : '') + '" data-gccljob=""><span>🏠 No job (shop / office / driving)</span><small>' + (cur && !cur.pid ? '✓ now' : '') + '</small></button>';
+    h += '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px;border-top:1px solid #e5e7eb;padding-top:12px"><span class="gccl-mut">Closing the app keeps you clocked in.</span><button type="button" class="gccl-btn" data-gccltout="1" style="border-color:#dc2626;color:#991b1b">⏹ Clock out for today</button></div>';
     var foc = D.activeElement && D.activeElement.hasAttribute && D.activeElement.hasAttribute('data-gcclq');
     box.innerHTML = h;
     if (foc) { var qi = box.querySelector('[data-gcclq]'); if (qi) { qi.focus(); try { qi.setSelectionRange(qi.value.length, qi.value.length); } catch (e) {} } }
@@ -207,11 +239,12 @@ function paintSheet(){
 }
 D.addEventListener('click', function(e){
   var t = e.target; if (!t || !t.closest) return;
-  var b = t.closest('#gccl-pill,[data-gcclclose],[data-gccljob]'); if (!b) return;
+  var b = t.closest('#gccl-pill,[data-gcclclose],[data-gccljob],[data-gccltout]'); if (!b) return;
   e.preventDefault(); e.stopPropagation();
   if (b.id === 'gccl-pill') { openSheet(); return; }
   var ov = b.closest('.gccl-ov');
   if (b.hasAttribute('data-gcclclose')) { if (ov) ov.remove(); return; }
+  if (b.hasAttribute('data-gccltout')) { clockOut().then(function(r){ if (r && ov) ov.remove(); }); return; }
   var pid = b.getAttribute('data-gccljob');
   switchTo(pid).then(function(r){ if (r && ov) ov.remove(); else paintSheet(); });
 }, true);
@@ -232,10 +265,10 @@ var tries = 0;
 function boot(){ var ok = hook(); if (!ok && ++tries < 20) later(boot, 1500); }
 later(boot, 300);
 /* the automatic clock-in runs ~8 s after load: look at the punch twice after that (one-shot, not a poll) */
-later(function(){ ensureFirst(); }, 11000);
-later(function(){ ensureFirst(); }, 26000);
-D.addEventListener('visibilitychange', function(){ if (D.visibilityState === 'visible') { ensureFirst(); } });
+later(function(){ closeStale().then(ensureFirst); }, 11000);
+later(function(){ closeStale().then(ensureFirst); }, 26000);
+D.addEventListener('visibilitychange', function(){ if (D.visibilityState === 'visible') { closeStale().then(ensureFirst); } });
 
-W._gcClockJob = { open: openSheet, paint: paintPill, switchTo: switchTo, ensure: ensureFirst, choices: choices, schedPid: schedPid, punch: function(){ return getPunch().then(function(g){ return g && g.rec ? JSON.parse(JSON.stringify(g.rec)) : null; }); } };
+W._gcClockJob = { open: openSheet, clockOut: clockOut, closeStale: closeStale, paint: paintPill, switchTo: switchTo, ensure: ensureFirst, choices: choices, schedPid: schedPid, punch: function(){ return getPunch().then(function(g){ return g && g.rec ? JSON.parse(JSON.stringify(g.rec)) : null; }); } };
 try { console.log('[GC] ⏱ Time-clock job picker (patch COSTCODES) — _gcClockJob.open()'); } catch (e) {}
 })(window);

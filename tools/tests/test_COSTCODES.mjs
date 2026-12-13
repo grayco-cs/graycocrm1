@@ -28,6 +28,7 @@ const T = fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8');
 const CORE_SRC = fs.readFileSync(path.join(BUILD, 'tools/costcodes_core.js'), 'utf8'), TAIL_SRC = fs.readFileSync(path.join(BUILD, 'tools/costcodes_tail.js'), 'utf8');
 const LAB_SRC = fs.readFileSync(path.join(BUILD, 'tools/costcodes_labor.js'), 'utf8'), FN_SRC = fs.readFileSync(path.join(BUILD, 'netlify/functions/costcodes-labor.js'), 'utf8') + fs.readFileSync(path.join(BUILD, 'netlify/functions/_lib/costlabor.js'), 'utf8');
 const FN = require(path.join(BUILD, 'netlify/functions/costcodes-labor.js'));
+const DAYS_AGO = n => { const [y, m, d] = TODAY.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d - n)).toISOString().slice(0, 10); };
 const TODAY = new Intl.DateTimeFormat('en-CA', { timeZone: process.env.GC_TZ || 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const C = require(path.join(BUILD, 'tools/costcodes_core.js'));
 const ago = d => new Date(Date.now() - d * 864e5).toISOString();
@@ -124,6 +125,7 @@ const LDATA = (extra) => Object.assign({ users: LUSERS, usersPrivate: PRIV, payr
   ok('A26 weekly overtime: 10 h over 40 → $150 premium shared by hours over the jobs that week (P1 $18, P2 $132); other weeks and 🚨 call-outs none', j1.otPremium === 18 && ad.jobs.P2.otPremium === 132 && bc['09 29 00'].ot === 12 && bc['09 91 00'].ot === 6 && (j1.segs.find(x => x.key === 'lab:TB:0') || {}).ot === 0 && (j1.segs.find(x => x.key === 'lab:TD:0') || {}).ot === 0, { p1: j1.otPremium, p2: ad.jobs.P2.otPremium });
   const dd = { estimates: ESTS, changeOrders: COS, expenses: EXPS.concat([X6, X7]), isSpend: e => e.type !== 'mpo' && e.status !== 'pending', labor: ad.jobs.P1 };
   const rh = C.report(P1, dd, Object.assign(C.seedDoc(), { people: PEOPLE })), rs = C.report(P1, Object.assign({}, dd, { showPayroll: true }), C.seedDoc());
+  ok('A28 closing / reloading the app no longer clocks anyone out (the beforeunload clock-out is gone; the time clock itself is kept)', !/beforeunload', function\(\)\{ try\{ clockOutToday\(\)/.test(T) && /no clock-out when the app is closed or reloaded/.test(T) && /async function clockOutToday\(\)/.test(T) && /setTimeout\(clockInToday, 8000\)/.test(T));
   ok('A27 no double count: the payroll labor row in a week with time-clock labor is hidden (noted), another week\'s is kept; an admin can show it', rh.payrollHidden.n === 1 && rh.payrollHidden.rows[0].id === 'X6' && rh.total.actual === 14920 + 300 + 526 && rs.payrollHidden.shown && rs.total.actual === 14920 + 1000 + 526, { h: rh.payrollHidden, a: rh.total.actual, s: rs.total.actual });
   ok('A22 who: a PM gets his own jobs only (no company "no job" hours); another PM asking for P1 gets only P2', pm.statusCode === 200 && pm.body.jobs.P1 && !pm.body.jobs.P2 && !('noJobHours' in pm.body) && opm.body.jobs.P2 && !opm.body.jobs.P1, { pm: Object.keys(pm.body.jobs), o: Object.keys(opm.body.jobs) });
   const su = FN._answer({ email: 'super-e@example.test', role: 'staff' }, {}, LDATA()), cr = FN._answer({ email: 'crew-f@example.test', role: 'staff' }, {}, LDATA());
@@ -280,7 +282,16 @@ try {
   const sfn = await S.ev(() => fetch('/.netlify/functions/costcodes-labor', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(r => r.status));
   ok('E5 the pill follows the switch; the labor server refuses him (403)', /Demo Office Refresh/.test(pill2 || '') && sfn === 403, { pill2, sfn });
   ok('E6 superintendent: no page errors from this patch, no browser dialogs', mine(S.errs).length === 0 && S.dialogs.length === 0, { e: mine(S.errs), d: S.dialogs });
+  /* reload: he stays clocked in, on the same job, with the switch */
+  await S.page().reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+  const re = await H.waitFor(S, async () => { if (!window._gcClockJob) return null; const p = document.getElementById('gccl-pill'), r = await window._gcClockJob.punch(); return p && r ? { t: p.innerText.replace(/\s+/g, ' '), out: r.clockOut, n: (r.jobSegs || []).length } : null; }, null, 60000);
+  let ownR = null; { const l = H.cget('gc_timeclock_super_e_example_test'); ownR = Array.isArray(l) ? l.find(x => x.id === (two || {}).id) : null; }
+  ok('E7 after a reload he is still clocked in (no clock-out written), still on Demo Office Refresh, with "Switch"', re && !re.out && re.n === 2 && /Demo Office Refresh\s*· Switch/.test(re.t) && ownR && !ownR.clockOut, { re, cloudOut: ownR && ownR.clockOut });
   await S.close();
+
+  /* an earlier day left open (no clock-out, no activity the server could use) — the next open closes it at 5 PM, for the office to check */
+  const OLD = { id: 'TSOLD', user: 'Demo Super', date: DAYS_AGO(2), clockIn: '07:10', clockOut: '', manual: false, updatedAt: ago(2), savedAt: ago(2) };
+  H.cset('gc_timeclock_super_e_example_test', (H.cget('gc_timeclock_super_e_example_test') || []).concat([OLD]));
 
   /* ════ F. the same superintendent on the phone ════ */
   const F2 = await computer(SU, 'super-phone', true);
@@ -291,6 +302,14 @@ try {
   const fw = await F2.ev(() => ({ wide: document.documentElement.scrollWidth <= window.innerWidth + 1, t: document.querySelector('#gccl-sheet').innerText }));
   ok('F2 phone: the job sheet, today\'s jobs in order, no sideways scroll', fw.wide && /00:00 Demo Clinic Build-out → \d\d:\d\d Demo Office Refresh/.test(fw.t), fw);
   await shot(F2, 'phone-5-clock-sheet');
+  let old = null; for (let i = 0; i < 160; i++) { old = (H.cget('gc_timeclock_super_e_example_test') || []).find(x => x.id === 'TSOLD'); if (old && old.clockOut) break; await sleep(250); }
+  ok('F4 safety net: a punch left open from an earlier day is closed at 5:00 PM on the next open and flagged for the office (kept, not deleted)', old && old.clockOut === '17:00' && old.autoOut === true && old.needsReview === true && old.autoOutBy === 'next-open' && old.clockIn === '07:10', old);
+  await F2.ev(() => { if (!document.querySelector('#gccl-sheet')) document.getElementById('gccl-pill').click(); }); await H.waitFor(F2, () => !!document.querySelector('#gccl-sheet [data-gccltout]'), null, 6000);
+  await F2.ev(() => document.querySelector('#gccl-sheet [data-gccltout]').click());
+  const outR = await H.waitFor(F2, async () => { const r = await window._gcClockJob.punch(); return r && r.clockOut ? r : null; }, null, 8000);
+  await sleep(600);
+  let ownO = null; for (let i = 0; i < 40; i++) { ownO = (H.cget('gc_timeclock_super_e_example_test') || []).find(x => x.id === (outR || {}).id); if (ownO && ownO.clockOut) break; await sleep(250); }
+  ok('F5 "⏹ Clock out for today" clocks him out (saved to the cloud) and the pill goes away', outR && outR.clockOutBy === 'tap' && ownO && ownO.clockOut === outR.clockOut && await F2.ev(() => !document.getElementById('gccl-pill')), { outR: outR && outR.clockOut, cloud: ownO && ownO.clockOut });
   ok('F3 no page errors from this patch, no browser dialogs', F2.errs.filter(e => /gccl|_gcClockJob|costcode|gccc/i.test(e)).length === 0 && F2.dialogs.length === 0, F2.errs.slice(0, 3));
   await F2.close();
 

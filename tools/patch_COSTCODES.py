@@ -9,6 +9,7 @@
   · tools/costcodes_labor.js → <script id="gc-patch-costcodes-labor"> (window._gcClockJob: the time clock's job picker —
     ⏱ On: <job> · Switch; the $ is worked out by netlify/functions/costcodes-labor.js, never on the page)
     all three right after the HOMEDUP script (re-run: the scripts are replaced with the files' current text);
+  · the time clock no longer clocks a person out when the page closes (owner 12/13);
   · the page's key classes (__GC_SEC2 ADMINWRITE) learn "gc_cost_codes" — admins write it, every staff member reads it
     (docs/costcodes.sql does the same in the database).
 Every step is guarded by its own marker; a second run prints "already patched".
@@ -39,6 +40,13 @@ def rep(old, new, mark):
 rep("'gc_roles', 'gc_bid_fit_profile'];   /* + patch PMG, + patch ROLEADMIN, + patch BIDFULL */",
     "'gc_roles', 'gc_bid_fit_profile', 'gc_cost_codes'];   /* + patch PMG, + patch ROLEADMIN, + patch BIDFULL, + patch COSTCODES */",
     "'gc_bid_fit_profile', 'gc_cost_codes']")
+
+# 1b. owner 12/13: crew stay clocked in when they close / reload the app — no clock-out on page close any more. Clock-out is the
+#     ⏱ sheet's "Clock out for today", a texted "out" (TEXTOUT) or the automatic end-of-day clock-out (STAYIN, server, every
+#     2 min); a punch still open from an earlier day is closed at 5 PM on the next open and flagged (tools/costcodes_labor.js).
+rep("  window.addEventListener('beforeunload', function(){ try{ clockOutToday(); }catch(e){} });",
+    "  /* patch COSTCODES (owner 12/13): no clock-out when the app is closed or reloaded — crew stay clocked in (⏱ Clock out / text \"out\" / the automatic end-of-day clock-out) */",
+    "patch COSTCODES (owner 12/13): no clock-out when the app is closed")
 
 # 2. the two scripts, after the HOMEDUP script
 def put(tag, body, after):
