@@ -48,7 +48,8 @@ export const DEFAULT_RULES = {
   ceilings: { tileSF: 8, wastePct: 5 },
   insulation: { sfPerBag: 40, wastePct: 5 },
   concrete: { wastePct: 5 },
-  siding: { sheathOpeningPct: 50, headerBearingIn: 3 }
+  siding: { sheathOpeningPct: 50, headerBearingIn: 3 },
+  casework: { counterDepthIn: 25.5, vanityDepthIn: 22, islandDepthIn: 42 }
 };
 // which rules the Estimate Builder already keeps (read live on the page) vs. the ones only the Assembly rules editor keeps
 export const RULE_FROM_CALC = { 'drywall.wastePct': 'waste.dw', 'framing.wastePct': 'waste.fr', 'trim.wastePct': 'trimWaste' };
@@ -179,6 +180,15 @@ export function siteLines(set) {
     if (c.counterLF != null) out.push({ trade: 'casework', item: `Countertop / base cabinets — ${tc(c.title.toLowerCase())}`, qty: c.counterLF, unit: 'LF', ref, method: how });
     if (c.upperLF != null) out.push({ trade: 'casework', item: `Upper cabinets — ${tc(c.title.toLowerCase())}`, qty: c.upperLF, unit: 'LF', ref, method: how });
   });
+  /* + PBSWEEP round 3: countertop area — each counter run's drawn length × a standard depth (the casework rule: 25½" base, 22" vanity,
+     42" island — check against the plan), the top's material as printed on the interior elevations */
+  { const runs = (set.casework || []).filter(c => c.counted !== false && c.counterLF > 0), D = DEFAULT_RULES.casework;
+    if (runs.length) {
+      const mat = (() => { for (const sh of set.sheets || []) for (const t of sh.texts || []) { const m = /\b(QUARTZ|GRANITE|MARBLE|LAMINATE|SOLID[-\s]SURFACE|BUTCHER\s*BLOCK|CONCRETE\s+COUNTERTOP|STAINLESS\s+(?:STEEL\s+)?(?:TOP|COUNTER))\b/i.exec(String(t.text || '')); if (m && /COUNTER|TOP|QUARTZ|GRANITE/i.test(String(t.text))) return { name: tc(m[1].toLowerCase()), sheet: sh.number }; } return null; })();
+      const depth = c => /VANITY|BATH|LAV|POWDER/i.test(c.title) ? D.vanityDepthIn : /ISLAND|PENINSULA/i.test(c.title) ? D.islandDepthIn : D.counterDepthIn;
+      const sf = runs.reduce((a, c) => a + c.counterLF * depth(c) / 12, 0);
+      out.push({ trade: 'casework', item: 'Countertop area' + (mat ? ' — ' + mat.name : ''), qty: Math.round(sf * 10) / 10, unit: 'SF', ref: [...new Set(runs.map(c => c.sheet))].join(', '),
+        method: `derived: ${runs.map(c => tc(c.title.toLowerCase()) + ' ' + c.counterLF + ' LF × ' + depth(c) + '″').join(' + ')} — standard depths (casework rule), splashes / sills not included — check against the plan` + (mat ? ` (${mat.name} named on ${mat.sheet})` : '') }); } }
   const A = set.autoSite || { decks: [], stairs: [] };
   A.decks.forEach(d => {
     const ref = `${d.sheet} ${d.levelName}`;
