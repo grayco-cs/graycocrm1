@@ -567,8 +567,9 @@ export function tradesFromSet(set, opts = {}) {
     });
     gyp.forEach((g, txt) => add(item('drywall', `Ceiling board — ${txt}`, g.bad.length ? null : g.qty, 'SF', g.sheet, g.bad.length ? 'cross-check failed' : 'room areas measured on the plan × ceiling finish', g.bad.length ? null : g.conf, { rooms: g.rooms, alt: g.bad.length ? g.bad : undefined })));
     act.forEach((g, txt) => add(item('ceilings', `ACT ceiling — ${txt}`, g.bad.length ? null : g.qty, 'SF', g.sheet, g.bad.length ? 'cross-check failed' : 'room areas measured on the plan × ceiling type', g.bad.length ? null : g.conf, { rooms: g.rooms, alt: g.bad.length ? g.bad : undefined })));
+    const rcDone = !finScopeOut && !gyp.size && !act.size ? ceilingsFromRcp(none) : false;
     if (none.length && finScopeOut) fl('drywall', flag('ceiling', `${none.length} rooms have no ceiling finish on a schedule or the RCP — finishes are out of scope per ${finScopeOut.sheet}; ceiling board, if any, is on the RCP / sections (check).`));
-    else if (none.length && !ceilingsFromRcp(none)) { add(item('drywall', 'Ceilings with no finish on the schedule / RCP', null, 'SF', levelRef, 'not on the plans', null, { rooms: none.map(r => r.name) })); fl('drywall', flag('ceiling', `${none.length} room${none.length > 1 ? 's have' : ' has'} no ceiling finish on the schedule or an RCP: ${none.map(r => r.name || 'unnamed').join(', ')} — left blank.`)); }
+    else if (none.length && !rcDone) { add(item('drywall', 'Ceilings with no finish on the schedule / RCP', null, 'SF', levelRef, 'not on the plans', null, { rooms: none.map(r => r.name) })); fl('drywall', flag('ceiling', `${none.length} room${none.length > 1 ? 's have' : ' has'} no ceiling finish on the schedule or an RCP: ${none.map(r => r.name || 'unnamed').join(', ')} — left blank.`)); }
   }
   /* + PBSWEEP round 3: an RCP drawn for a floor with no ceiling types on it, and gypsum board named on the sections → that floor's
      ceiling is board: the area inside its exterior walls, less storm shelters / safe rooms (a concrete lid); a garage on its own line
@@ -585,7 +586,7 @@ export function tradesFromSet(set, opts = {}) {
     levels.forEach((L, i) => {
       const P = L.plan; if (!P || !P.walls) return; const ext = P.walls.filter(w => !w.deleted && exterior(P, w)); if (ext.length < 4) return;
       const rcp = rcps.find(x => normName(x.title).includes(normName(L.name).replace(/ floor$/, ''))) || (rcps.length === 1 ? rcps[0] : rcps.length === levels.length ? rcps.filter(x => !rcps.some(y => y !== x && normName(y.title).includes(normName(L.name).replace(/ floor$/, ''))))[i] || null : null);   // one RCP per floor, in order (GROUND FLOOR = First floor)
-      const mine = none.filter(r => r.level === L.n); if (!rcp || !mine.length) return;
+      const mine = none.filter(r => r.level === L.n), any = allRooms.some(r => r.level === L.n); if (!rcp || (any && !mine.length)) return;   // a floor whose rooms have no ceiling type, or no rooms read at all
       const A = footArea(P, ext); if (!(A > 0)) return;
       const rooms = allRooms.filter(r => r.level === L.n), gar = rooms.filter(r => /GARAGE/i.test(r.name)), lid = rooms.filter(r => /SHELTER|SAFE\s*ROOM/i.test(r.name));
       const gA = gar.reduce((a, r) => a + r.area, 0), lA = lid.reduce((a, r) => a + r.area, 0), top = i === levels.length - 1;

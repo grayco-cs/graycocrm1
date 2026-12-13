@@ -19,6 +19,10 @@
 //   9. the trades: tags counted per plan view, floor finishes from the labels, roofing from the printed pitch, the slab from the
 //      printed floor area, labelled devices counted for review — never a made-up quantity
 //  10. the build-sequence player has a speed control on a phone (one button cycling 0.5× / 1× / 2× / 4×)
+// Round 3 (engine): the slab measured (printed area a cross-check); side-by-side plan views stacked by their centerline marks; the
+//   roof plan's outline read (area, eaves, rakes, ridge); stone measured on the exterior elevations; siding & envelope (gross walls
+//   floor to floor + gables, openings, stone, house wrap, sheathing, headers); ceilings from an RCP with no types; toilets / bowls from
+//   their drawn shapes; countertop SF; stairs interior / exterior; named items (posts as squares, beams, fireplace, shelter door)
 import { createRequire } from 'module';
 import http from 'http'; import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
 const require = createRequire(import.meta.url);
@@ -118,10 +122,71 @@ ok((await SP.placePins(project, PINS.slice(0, 1), { planFile: 'SETA' })).missed[
     const rf = R.trades.roofing.items, surf = rf.find(i => /surface/.test(i.item)), sq = rf.find(i => /^Roof covering/.test(i.item)), rv = rf.find(i => /Ridge vent/.test(i.item));
     ok(rf.find(i => /pitch 8:12/.test(i.item) && i.confidence === 'blue') && surf && Math.abs(surf.qty - Math.round(40 * 72 * Math.sqrt(1 + (8 / 12) ** 2) * 10) / 10) < 0.2 && sq && /STANDING SEAM/.test(sq.item) && rv && rv.qty == null, '9. a roofing trade: printed pitch, top floor area × slope factor, the named covering, ridge vent left to enter', rf.map(i => i.item + '=' + i.qty));
     const slab = it('concrete', /^Slab on grade/), ftg = it('concrete', /Perimeter footing/);
-    ok(slab && slab.qty === 2800 && slab.confidence === 'blue' && !slab.thicknessIn && ftg && Math.round(ftg.qty) === 216, '9. the architect\'s foundation plan: slab = the printed floor area (thickness to enter), perimeter footing along the ground floor\'s exterior walls', [slab, ftg].map(x => x && x.item + '=' + x.qty));
+    ok(slab && slab.qty === 2720 && slab.confidence === 'yellow' && slab.alt.some(a => a.qty === 2800) && !slab.thicknessIn && R.trades.concrete.flags.filter(f => f.kind === 'slabCheck').length === 1 && ftg && Math.round(ftg.qty) === 216, '9 (round 3). slab = the measured outline (40 × 68 = 2720 SF), the printed 2800 SF a cross-check with one review flag (>2% apart); perimeter footing along the ground floor\'s exterior walls', [slab, ftg].map(x => x && x.item + '=' + x.qty));
     const gfi = it('electrical', /^GFI/), wh = it('plumbing', /Water heater/);
     ok(gfi && gfi.qty === 2 && gfi.review && it('electrical', /CTOP/).qty === 1 && wh && wh.qty === 1 && R.trades.electrical.flags.some(f => /plain duplex outlets/.test(f.text)), '9. no symbol legend: labelled devices (GFI, CTOP, 220) and the water heater counted for review, the rest flagged', R.trades.electrical.items.map(i => i.item + '=' + i.qty));
     ok(!JSON.stringify(R).match(/"(unitPrice|laborHours)":\s*[1-9]/), '9. no price or labour made up');
+  }
+}
+
+// ---------------------------------------------------------------- round 3: engine checks (synthetic geometry / sets, in Node)
+{
+  const RUN = await import(PB + 'autotakeoff-run.js'), RF = await import(PB + 'roofplan.js'), EV = await import(PB + 'elevwalls.js'), FX = await import(PB + 'fixtures.js'), AT = await import(PB + 'autotakeoff.js');
+  const T = (text, x, y, h = 8) => ({ text, x, y, h, w: text.length * h * 0.6 });
+  // centerline marks: ℄ glyphs or a "C" over an "L"; the shift that most marks agree on
+  const a = [[100, 50], [276, 50], [452, 50], [628, 50]].map(([x, y]) => T('℄', x, y)), b = [[1135.6, 50], [1311.6, 50], [1487.6, 50], [1663.6, 50]].flatMap(([x, y]) => [T('C', x, y), T('L', x, y)]);
+  const sh = RUN.markShift(RUN.clMarks(a), RUN.clMarks(b));
+  ok(sh && Math.abs(sh.dx - 1035.6) < 0.01 && Math.abs(sh.dy) < 0.01 && sh.n === 4, '10 (round 3). two plan views side by side line up by their centerline marks (℄ or C over L)', sh);
+  // the roof plan: a 40 × 70 ft outline (heavier) with standing seams square to the long eaves, a ridge down the middle; 1/8" scale
+  { const k = 1 / 9, segs = [], ln = (x1, y1, x2, y2, w) => segs.push({ x1, y1, x2, y2, w, g: 0 }), X0 = 300, Y0 = 300, Wd = 70 / k, Dp = 40 / k;
+    ln(X0, Y0, X0 + Wd, Y0, 0.7); ln(X0 + Wd, Y0, X0 + Wd, Y0 + Dp, 0.7); ln(X0 + Wd, Y0 + Dp, X0, Y0 + Dp, 0.7); ln(X0, Y0 + Dp, X0, Y0, 0.7); ln(X0, Y0 + Dp / 2, X0 + Wd, Y0 + Dp / 2, 0.7);
+    for (let x = X0 + 9; x < X0 + Wd - 4; x += 13.5) { ln(x, Y0 + 1, x, Y0 + Dp / 2 - 1, 0.25); ln(x, Y0 + Dp / 2 + 1, x, Y0 + Dp - 1, 0.25); }
+    const r = RF.readRoofPlan({ segs }, [T('ROOF PLAN', 700, 900, 20), T('1/8" = 1\'-0"', 700, 925)], 2592, 1728);
+    ok(r && Math.abs(r.area - 2800) / 2800 < 0.04 && Math.abs(r.eaveLF - 140) < 6 && Math.abs(r.rakeLF - 80) < 6 && Math.abs(r.ridgeLF - 70) < 4 && r.rakeRuns.length === 2 && r.rakeRuns.every(v => Math.abs(v - 40) < 2), '4 (round 3). roof plan outline read: area, eaves (square to the seams), rakes (two 40-ft gable ends), ridge', r && { area: r.area, eave: r.eaveLF, rake: r.rakeLF, ridge: r.ridgeLF, runs: r.rakeRuns }); }
+  // stone on an elevation: a 10 × 8 ft field of short diagonals (3/16" scale) beside a board-and-batten wall (long verticals)
+  { const k = 1 / 13.5, segs = [], X0 = 400, Y0 = 400;
+    for (let i = 0; i < 10 * 4; i++) for (let j = 0; j < 8 * 4; j++) { const x = X0 + i * 3.375, y = Y0 + j * 3.375; segs.push({ x1: x, y1: y, x2: x + 2.4, y2: y + 1.6, w: 0.24 }); }
+    for (let x = X0 + 300; x < X0 + 600; x += 13.5) segs.push({ x1: x, y1: Y0, x2: x, y2: Y0 + 200, w: 0.24 });
+    const v = EV.readElevationVeneer({ segs }, [T('SIDE ELEVATION', 500, 700, 20), T('3/16" = 1\'-0"', 500, 725)], 2592, 1728);
+    ok(v && v.stoneSF >= 70 && v.stoneSF <= 100 && v.views[0].title === 'SIDE ELEVATION', '14 (round 3). stone measured on an exterior elevation (a 10 × 8 ft field ≈ 80 SF); siding battens are not stone', v); }
+  // fixtures: a toilet bowl (an ellipse traced as tiny pieces) with a tank past its end; a round bowl with no tank is a lavatory
+  { const k = 1 / 13.5, segs = [], ell = (cx, cy, a, b) => { for (let r = 0; r < 3; r++) for (let i = 0; i < 48; i++) { const t0 = i / 48 * 2 * Math.PI, t1 = (i + 1) / 48 * 2 * Math.PI; segs.push({ x1: cx + a * Math.cos(t0), y1: cy + b * Math.sin(t0), x2: cx + a * Math.cos(t1), y2: cy + b * Math.sin(t1), w: 0.24 }); } };
+    ell(500, 500, 0.62 / k, 0.83 / k); segs.push({ x1: 500 - 0.55 / k, y1: 500 + 1.0 / k, x2: 500 + 0.55 / k, y2: 500 + 1.0 / k, w: 0.24 }, { x1: 500 - 0.8 / k, y1: 500 + 1.8 / k, x2: 500 + 0.8 / k, y2: 500 + 1.8 / k, w: 0.24 });
+    ell(900, 500, 0.6 / k, 0.5 / k);
+    const f = FX.fixtureShapes({ segs }, k, 2592, 1728).counts;
+    // posts: 8x8 squares
+    const sq = []; [[1200, 300], [1375, 300], [1550, 300]].forEach(([x, y]) => { const s2 = 9; sq.push({ x1: x, y1: y, x2: x + s2, y2: y, w: 0.5 }, { x1: x + s2, y1: y, x2: x + s2, y2: y + s2, w: 0.5 }, { x1: x + s2, y1: y + s2, x2: x, y2: y + s2, w: 0.5 }, { x1: x, y1: y + s2, x2: x, y2: y, w: 0.5 }); });
+    const posts = FX.squaresOfSize({ segs: sq }, k, 8 / 12, 2592);
+    ok(f.toilet === 1 && f.lav === 1 && posts.length === 3, '20 / 21 (round 3). a drawn toilet (bowl + tank) and a lavatory bowl told apart; 8x8 posts counted as 8" squares', { f, posts: posts.length }); }
+  // the trades on a synthetic set: siding & envelope, ceilings from an RCP, countertops, stairs, named items
+  { const wl = (ax, ay, bx, by) => ({ a: { x: ax, y: ay }, b: { x: bx, y: by }, t: 0.5, ext: 1 });
+    const rect = (w, d) => [wl(0, 0, w, 0), wl(w, 0, w, d), wl(w, d, 0, d), wl(0, d, 0, 0)];
+    const v1 = [T('4060', 10, 10), T('4060', 20, 10), T('3070', 38, 40), T('8X8 STAINED', 50, 50), T('CEDAR POST', 50, 60)];
+    const set = { spec: { rooms: [], doors: [], windows: [] }, roofPitch: { rise: 8, sheet: 'A1.5', text: '8" / 1\'-0"', others: [4] },
+      casework: [{ sheet: 'A5.1', num: 1, title: 'KITCHEN - SINK', scale: '1/2"', counterLF: 12 }, { sheet: 'A5.1', num: 9, title: 'BATHROOM - VANITY', scale: '1/2"', counterLF: 4 }],
+      autoSite: { decks: [], stairs: [{ sheet: 'A1.2', levelName: 'Second floor', risers: 18, treads: 17, widthFt: 4, treadIn: 10, lines: 18, alsoOn: [], inside: true }, { sheet: 'A1.2', levelName: 'Second floor', risers: 12, treads: 11, widthFt: 3, treadIn: 10, lines: 12, alsoOn: [], inside: false }] },
+      sheets: [{ i: 2, number: 'A1.2', title: 'GROUND FLOOR PLAN', kind: 'plan', disc: 'A', view: { n: 1 }, texts: v1, posts: { size: '8x8', n: 6 }, fixtures: { toilet: 1, lav: 2, tub: 0 } },
+        { i: 2, number: 'A1.2', title: '2ND FLOOR PLAN', kind: 'plan', disc: 'A', view: { n: 2 }, texts: [T('4060', 10, 10)], fixtures: { toilet: 2, lav: 3, tub: 1 } },
+        { i: 4, number: 'A1.4', title: 'REFLECTED CEILING PLAN - GROUND FLOOR', kind: 'rcp', disc: 'A', texts: [] }, { i: 4, number: 'A1.4', title: 'REFLECTED CEILING PLAN - 2ND FLOOR', kind: 'rcp', disc: 'A', texts: [] },
+        { i: 5, number: 'A1.5', title: 'ROOF PLAN', kind: 'roof', disc: 'A', texts: [T('8x12 R.C. BEAM, STAINED', 0, 0)], roofPlan: { area: 3200, eaveLF: 160, rakeLF: 84, ridgeLF: 80, hipValleyLF: 0, stepLF: 0, rakeRuns: [40, 40], scaleLabel: '1/8"' } },
+        { i: 6, number: 'A2.1', title: 'EXTERIOR ELEVATIONS', kind: 'elevation', disc: 'A', texts: [T('METAL BOARD AND BATTEN SIDING', 0, 0), T('CULTURED STONE', 0, 40)], veneer: { stoneSF: 100, views: [{ title: 'ENTRY ELEVATION', ftPerPt: 1 / 13.5, stoneSF: 100 }] } },
+        { i: 7, number: 'A3.1', title: 'BUILDING SECTIONS', kind: 'section', disc: 'A', texts: [T('8" / 1\'-0"', 900, 800), T('4" / 1\'-0"', 920, 930), T('1/2" GYP.BD.', 0, 0), T('HOUSE WRAP', 0, 30), T('1/2" EXT. SHEATHING', 0, 60), T('3-2X8 HEADER', 0, 90)] },
+        { i: 8, number: 'A5.1', title: 'INTERIOR ELEVATIONS', kind: 'elevation', disc: 'A', texts: [T('QUARTZ COUNTERTOP', 0, 0), T('WOOD FIREPLACE', 100, 0), T('INSERT', 100, 10)] }],
+      levels: [{ n: 1, name: 'First floor', sheet: 'A1.2', page: 2, view: 1, height: 9.5, heightSrc: 'ceiling height printed on A3.1', elev: 100, m: [1, 0, 0, 1, 0, 0], plan: { walls: rect(40, 60), openings: [], rooms: [] } },
+        { n: 2, name: 'Second floor', sheet: 'A1.2', page: 2, view: 2, height: 9, heightSrc: 'floor to top (sections / elevations)', elev: 111, m: [1, 0, 0, 1, 0, 0], plan: { walls: rect(40, 60), openings: [], rooms: [] } }], layers: {} };
+    const R = AT.tradesFromSet(set), it = (tr, re) => R.trades[tr].items.find(i => re.test(i.item));
+    const gross = it('siding', /gross/), ops = it('siding', /openings/), sid = it('siding', /^Siding/), wrap = it('siding', /House wrap/), shth = it('siding', /Wall sheathing/), hdr = it('siding', /^Headers 3-2x8/);
+    const g0 = 200 * 11 + 200 * 9 + 2 * 40 * 40 * (8 / 12) / 4, o0 = 3 * 24 + 21;   // walls floor to floor + two gable ends; 3 × 4060 + 1 × 3070
+    ok(gross && Math.abs(gross.qty - Math.round(g0)) <= 1 && ops && ops.qty === o0 && sid && sid.qty === Math.round(g0 - o0 - 100) && /METAL BOARD AND BATTEN/.test(sid.item) && wrap && wrap.qty === gross.qty && shth && shth.qty === Math.round(g0 - o0 / 2) && hdr && Math.abs(hdr.qty - (3 * 4.5 + 3.5) * 3) < 0.2, '14 / 13 (round 3). siding & envelope: gross walls floor to floor + gables, openings from the size tags, stone off; house wrap, sheathing, headers per opening by width', [gross, ops, sid, wrap, shth, hdr].map(x => x && x.item + '=' + x.qty));
+    const c1 = it('drywall', /Ceiling board — First floor/), c2 = it('drywall', /Ceiling board — Second floor/);
+    ok(c1 && c1.qty === 2400 && c2 && c2.qty === Math.round(2400 * Math.sqrt(1 + (4 / 12) ** 2)) && !it('drywall', /no finish/), '17 (round 3). ceilings from an RCP with no types: board over each floor (gypsum on the sections), the top floor at the 4:12 ceiling slope printed under the roof\'s', [c1, c2].map(x => x && x.item + '=' + x.qty));
+    const top = it('casework', /^Countertop area/), toil = it('plumbing', /^Toilet/), lav = it('plumbing', /^Lavatory/);
+    ok(top && /Quartz/.test(top.item) && Math.abs(top.qty - (12 * 25.5 + 4 * 22) / 12) < 0.1 && toil && toil.qty === 3 && toil.review && lav && lav.qty === 5, '18 / 20 (round 3). countertop SF = runs × standard depths; toilets / bowls from their shapes as check counts', [top, toil, lav].map(x => x && x.item + '=' + x.qty));
+    const si = it('stairs', /^Interior stair risers/), se = it('stairs', /^Exterior \/ deck stair risers/);
+    ok(si && si.qty === 18 && se && se.qty === 12, '19 (round 3). stairs split interior / exterior (deck)', [si, se].map(x => x && x.item + '=' + x.qty));
+    const po = it('specialties', /^Posts 8x8/), bm = it('specialties', /^Beam/), fp = it('specialties', /^Fireplace insert/);
+    ok(po && po.qty === 6 && po.review && bm && /8x12 R\.C\. BEAM/.test(bm.item) && fp && fp.qty === 1, '21 (round 3). named items: posts (squares of the labelled size), beams, fireplace insert', [po, bm, fp].map(x => x && x.item + '=' + x.qty));
+    ok(!JSON.stringify(R).match(/"(unitPrice|laborHours)":\s*[1-9]/), '21 (round 3). no price or labour made up');
   }
 }
 
