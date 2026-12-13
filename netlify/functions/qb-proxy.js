@@ -154,3 +154,5 @@ exports.handler = async function(event) {
     return { statusCode: 500, headers, body: JSON.stringify({error: e.message}) };
   }
 };
+
+exports.handler = require('./_lib/features.js').gate('accounting', exports.handler);   /* patch FEATURES: refused while Accounting & QuickBooks is switched off */

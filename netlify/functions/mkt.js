@@ -120,3 +120,5 @@ exports.handler = async function(event){
     return reply(400, headers, { ok: false, error: 'Unknown op' });
   } catch (e) { return reply(500, headers, { ok: false, error: 'Marketing hit a problem: ' + String(e && e.message || e).slice(0, 160) }); }
 };
+
+exports.handler = require('./_lib/features.js').gate('marketing', exports.handler);   /* patch FEATURES: refused while Marketing & Autopilot is switched off */
