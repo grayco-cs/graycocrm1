@@ -131180,7 +131180,7 @@ var CSS = [
 function ensureCss(){ if(document.getElementById('gck-css')) return; var s=document.createElement('style'); s.id='gck-css'; s.textContent=CSS; document.head.appendChild(s); }
 
 var TABS = [
-  ['k_home','🏠 Home'],['k_in','⬇ Money In'],['k_out','⬆ Money Out'],['k_w8','📅 Next 8 Weeks'],
+  ['k_home','🏠 Home'],['k_in','⬇ Money In'],['k_out','⬆ Money Out'],['k_w8','📅 Next 8 Weeks'],['k_cf','📈 Cash Forecast'] /* patch CASHFLOW */,
   ['k_jobs','🏗 Job Profit'],['k_pnl','💰 Profit & Loss'],['k_match','✅ To Match']
 ];
 var MORE = [
@@ -131219,7 +131219,7 @@ function shell(){
 function drawTabs(model){
   var t=tab(), el=V.root.querySelector('#gck-tabs'); if(!el) return;
   var n=model && model.match ? model.match.total : 0;
-  el.innerHTML=TABS.map(function(x){ return '<button class="gck-tab'+(t===x[0]?' on':'')+'" role="tab" data-tab="'+x[0]+'">'+esc(x[1])+(x[0]==='k_match'&&n?' <span class="gck-cnt" id="gck-matchcnt">'+n+'</span>':'')+'</button>'; }).join('');
+  el.innerHTML=TABS.filter(function(x){ return x[0]!=='k_cf' || isAdmin(); }).map(function(x){ return '<button class="gck-tab'+(t===x[0]?' on':'')+'" role="tab" data-tab="'+x[0]+'">'+esc(x[1])+(x[0]==='k_match'&&n?' <span class="gck-cnt" id="gck-matchcnt">'+n+'</span>':'')+'</button>'; }).join('');
   Array.prototype.forEach.call(V.root.querySelectorAll('.gck-mt'), function(b){ b.classList.toggle('on', b.getAttribute('data-more')===t); });
   var body=V.root.querySelector('#gck-body'); if(body) body.style.display = /^k_/.test(t) ? '' : 'none';
 }
@@ -131467,6 +131467,7 @@ function render(reuse){
   var t=tab(), body=V.root.querySelector('#gck-body'); if(!body) return;
   if(!/^k_/.test(t)){ return; }
   var sc=window.scrollY, main=V.root.closest('main')||document.scrollingElement, ms=main?main.scrollTop:0;
+  if(t==='k_cf'){ if(isAdmin() && window._gcCashflow) window._gcCashflow.mount(body); else body.innerHTML='<div class="gck-empty">'+(isAdmin()?'Loading the cash forecast…':'The cash forecast is for the owners.')+'</div>'; V.lastMs=performance.now()-t0; return; }   /* patch CASHFLOW */
   var h = t==='k_in'?drawIn(m) : t==='k_out'?drawOut(m) : t==='k_w8'?drawW8(m) : t==='k_jobs'?drawJobs(m) : t==='k_pnl'?drawPnL(m) : t==='k_match'?drawMatch(m) : drawHome(m);
   body.innerHTML=h;
   if(main && main.scrollTop!==ms) main.scrollTop=ms;
@@ -131475,6 +131476,9 @@ function render(reuse){
   try{ var b=document.getElementById('gck-navbadge'); if(b) b.setAttribute('data-n', String(m.match.total)); }catch(e){}
 }
 window._gcAcctRender = render;
+/* patch CASHFLOW: the forecast screen (cashflow-ui.js) reads through these — nothing here writes */
+window._gcAcctCF = { isAdmin: isAdmin, loadExtras: loadExtras, extra: function(){ return EXTRA; }, openJob: openJob, openInvoice: openInvoice };
+CSV.k_cf = function(){ try { return (window._gcCashflow && window._gcCashflow.csv()) || []; } catch (e) { return []; } };
 
 /* data signature: lists by identity + the cost engine's row count/total (the register cache) */
 function sig(){
@@ -131728,6 +131732,8 @@ console.log('[GC] Accounting home ready (patch K): Home · Money In · Money Out
 (function(){ var f=window._gcAR; if(typeof f==='function' && !f.__gck){ var w=function(){ try{ if(window._gcAcctARTotal) return window._gcAcctARTotal(); }catch(e){} return f.apply(this, arguments); }; w.__gck=true; window._gcAR=w; } })();
 
 </script>
+<script src="cashflow-core.js"></script>   <!-- patch CASHFLOW: the forecast rules (pure; the test uses the same file) -->
+<script src="cashflow-ui.js"></script>   <!-- patch CASHFLOW: Accounting → 📈 Cash Forecast -->
 <script>/* __GC_PATCH_N1__ */ window.__GC_PATCH_N1__=true;</script>
 <script>
 /* ============================================================================
@@ -306495,8 +306501,8 @@ function MOK(){ return W._gcMatchOkUI && D.getElementById('mok-btn') ? W._gcMatc
 
 /* the tab bar: [key, label, the Accounting tab it shows] */
 var NAV = [['home', '🏠 Home', 'k_home'], ['in', '⬇ Money in', 'k_in'], ['out', '⬆ Money out', 'k_out'], ['match', '✅ Match', ''], ['jobs', '🏗 Job profit', 'k_jobs'],
-  ['pnl', '💰 Profit & loss', 'k_pnl'], ['w8', '📅 Next 8 weeks', 'k_w8'], ['tools', '🧰 Tools', '']];
-var K2NAV = { k_home: 'home', k_in: 'in', k_out: 'out', k_match: 'match', k_jobs: 'jobs', k_pnl: 'pnl', k_w8: 'w8' };
+  ['pnl', '💰 Profit & loss', 'k_pnl'], ['w8', '📅 Next 8 weeks', 'k_w8'], ['cf', '📈 Cash forecast', 'k_cf'] /* patch CASHFLOW */, ['tools', '🧰 Tools', '']];
+var K2NAV = { k_home: 'home', k_in: 'in', k_out: 'out', k_match: 'match', k_jobs: 'jobs', k_pnl: 'pnl', k_w8: 'w8', k_cf: 'cf' /* patch CASHFLOW */ };
 var NAV2K = {}; NAV.forEach(function(n){ if (n[2]) NAV2K[n[0]] = n[2]; });
 var MOKSUB = { q: 1, done: 1, rules: 1, pnl: 1 };
 /* the filters inside Match: [key, label, needs] */
@@ -306632,7 +306638,7 @@ function doAct(v){
 /* ── drawing (each part only when it changed) ── */
 function setHtml(el, h){ if (el.__acu !== h) { el.__acu = h; el.innerHTML = h; } }
 function navHtml(n){
-  return NAV.map(function(x){ return '<button type="button" class="acu-t' + (U.cur === x[0] ? ' on' : '') + '" role="tab" aria-selected="' + (U.cur === x[0]) + '" data-acu-go="' + x[0] + '">' + esc(x[1]) + (x[0] === 'match' ? ' ' + badge(n) : '') + '</button>'; }).join('');
+  return NAV.filter(function(x){ try { return x[0] !== 'cf' || !!(W._gcAcctCF && W._gcAcctCF.isAdmin()); } catch (e) { return false; } }).map(function(x){ return '<button type="button" class="acu-t' + (U.cur === x[0] ? ' on' : '') + '" role="tab" aria-selected="' + (U.cur === x[0]) + '" data-acu-go="' + x[0] + '">' + esc(x[1]) + (x[0] === 'match' ? ' ' + badge(n) : '') + '</button>'; }).join('');
 }
 function msubHtml(n){
   var has = { mok: !!MOK(), as: !!AS(), '': true };
