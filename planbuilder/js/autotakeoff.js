@@ -339,19 +339,32 @@ export function tradesFromSet(set, opts = {}) {
       const sf = rp ? Math.sqrt(1 + (rp.rise / 12) ** 2) : null, ref = rp ? rp.sheet : top.sheet;
       if (rp) add(item('roofing', `Roof pitch ${rp.rise}:12`, rp.rise, 'IN/FT', rp.sheet, `stated: “${rp.text}” on ${rp.sheet}` + (rp.others && rp.others.length ? ` (also printed: ${rp.others.map(r => r + ':12').join(', ')} — porch / ceiling slopes)` : ''), 'blue'));
       else add(item('roofing', 'Roof pitch', null, 'IN/FT', top.sheet, 'no slope printed — enter value', null, { review: true }));
-      add(item('roofing', `Roof plan area over the ${top.name} walls (no overhangs or porch roofs)`, plan ? r1(plan) : null, 'SF', top.sheet, plan ? `measured: inside the ${top.name} exterior walls (${r1(wd)}′ × ${r1(dp)}′ overall) — overhangs, porch and deck roofs on the roof plan are NOT included (check the roof plan)` : 'no exterior walls read — enter value', plan ? 'yellow' : null));
-      const surf = plan && sf ? plan * sf : null;
-      add(item('roofing', 'Roof surface (plan area × slope factor)', surf ? r1(surf) : null, 'SF', ref, surf ? `derived: ${r1(plan)} SF × ${sf.toFixed(3)} (${rp.rise}:12) — add overhangs / porch roofs and waste` : 'waits on the roof area and pitch', surf ? 'yellow' : null));
+      /* + PBSWEEP round 3: the roof plan's own outline (overhangs, porch / deck roofs) when it was read; else the top floor's walls */
+      const RP = (sheets.find(x => x.kind === 'roof' && x.roofPlan) || {}), rpl0 = RP.roofPlan || null, rpl = rpl0 && (!plan || (rpl0.area >= plan * 0.85 && rpl0.area <= plan * 2.5)) ? rpl0 : null;   // a roof outline smaller than the floor below is a misread (a detail / partial roof)
+      const areaPlan = rpl ? rpl.area : plan;
+      if (rpl) add(item('roofing', 'Roof plan area (roof plan outline, overhangs and porch roofs included)', r1(rpl.area), 'SF', RP.number, `measured: the roof outline on ${RP.number} at ${rpl.scaleLabel}` + (plan ? ` (the ${top.name} walls enclose ${r1(plan)} SF)` : ''), 'yellow'));
+      else add(item('roofing', `Roof plan area over the ${top.name} walls (no overhangs or porch roofs)`, plan ? r1(plan) : null, 'SF', top.sheet, plan ? `measured: inside the ${top.name} exterior walls (${r1(wd)}′ × ${r1(dp)}′ overall) — overhangs, porch and deck roofs on the roof plan are NOT included (check the roof plan)` : 'no exterior walls read — enter value', plan ? 'yellow' : null));
+      const surf = areaPlan && sf ? areaPlan * sf : null;
+      add(item('roofing', 'Roof surface (plan area × slope factor)', surf ? r1(surf) : null, 'SF', ref, surf ? `derived: ${r1(areaPlan)} SF × ${sf.toFixed(3)} (${rp.rise}:12) — no waste` + (rp.others && rp.others.length ? `; other slopes printed (${rp.others.map(r => r + ':12').join(', ')}) taken at ${rp.rise}:12 — check` : '') : 'waits on the roof area and pitch', surf ? 'yellow' : null));
       add(item('roofing', 'Roofing squares (surface ÷ 100, no waste)', surf ? r1(surf / 100) : null, 'SQ', ref, surf ? 'derived from the roof surface' : 'waits on the roof surface', surf ? 'yellow' : null));
+      if (rpl) {
+        add(item('roofing', 'Eaves', rpl.eaveLF, 'LF', RP.number, 'measured: roof outline edges square to the seams / courses', 'yellow'));
+        add(item('roofing', 'Rakes (sloped length)', sf ? r1(rpl.rakeLF * sf) : null, 'LF', RP.number, sf ? `measured: ${rpl.rakeLF} LF on plan × ${sf.toFixed(3)}` : 'waits on the pitch', sf ? 'yellow' : null));
+        add(item('roofing', 'Ridge', rpl.ridgeLF, 'LF', RP.number, 'measured: lines with roof on both sides, square to the seams', 'yellow'));
+        if (rpl.hipValleyLF) add(item('roofing', 'Hips / valleys (plan length)', rpl.hipValleyLF, 'LF', RP.number, 'measured: diagonal lines with roof on both sides (plan length — the true length is longer)', 'yellow'));
+        if (rpl.stepLF) add(item('roofing', 'Roof-to-roof / step lines', rpl.stepLF, 'LF', RP.number, 'measured: a lower roof meeting a higher one (flashing)', 'yellow'));
+      }
       const cover = said(/STANDING\s+SEAM|METAL\s+ROOF|SHINGLE|TPO|EPDM|MODIFIED\s+BIT/i), under = said(/UNDERLAYMENT|ICE\s*(&|AND)\s*WATER|SELF[-\s]ADHER|FELT/i), sheath = said(/(ROOF\s+)?SHEATHING|O\.?S\.?B|PLYWOOD/i), drip = said(/DRIP\s+EDGE/i), vent = said(/RIDGE\s+VENT/i);
       if (cover && under && cover.text === under.text) { const m = cover.text.match(/^(.*?)\s+ON\s+(.*)$/i); if (m) { cover.text = m[1]; under.text = m[2]; } }
       else if (cover) cover.text = cover.text.replace(/\s+ON\s+.*$/i, '');
       if (cover) add(item('roofing', `Roof covering — ${cover.text}`, surf ? r1(surf / 100) : null, 'SQ', cover.sheet, `named on ${cover.sheet}; quantity = roofing squares` + (surf ? '' : ' (enter value)'), surf ? 'yellow' : null));
       if (under) add(item('roofing', `Underlayment — ${under.text}`, surf ? r1(surf / 100) : null, 'SQ', under.sheet, `named on ${under.sheet}; quantity = roofing squares` + (surf ? '' : ' (enter value)'), surf ? 'yellow' : null));
       if (sheath) add(item('roofing', `Roof sheathing — ${sheath.text}`, surf ? r1(surf) : null, 'SF', sheath.sheet, `named on ${sheath.sheet}; quantity = roof surface` + (surf ? '' : ' (enter value)'), surf ? 'yellow' : null));
-      if (drip) add(item('roofing', `Drip edge — ${drip.text}`, plan ? r1(2 * (wd + dp)) : null, 'LF', drip.sheet, plan ? `the outline's perimeter ${r1(2 * (wd + dp))} LF (eaves + rakes on plan, rakes not sloped, no overhangs) — check` : 'enter value', plan ? 'yellow' : null));
-      if (vent) add(item('roofing', `Ridge vent — ${vent.text}`, null, 'LF', vent.sheet, 'ridge length not measured from the roof plan — enter value', null));
-      fl('roofing', flag('roofOutline', `The roof plan's outline is not measured yet: the area is the ${top.name} wall outline only — add overhangs, porch and deck roofs from ${sheets.filter(x => x.kind === 'roof').map(x => x.number).join(', ') || 'the roof plan'}.`));
+      if (drip && rpl) add(item('roofing', `Drip edge — ${drip.text}`, sf ? r1(rpl.eaveLF + rpl.rakeLF * sf) : null, 'LF', drip.sheet, sf ? 'eaves + sloped rakes from the roof plan' : 'waits on the pitch', sf ? 'yellow' : null));
+      else if (drip) add(item('roofing', `Drip edge — ${drip.text}`, plan ? r1(2 * (wd + dp)) : null, 'LF', drip.sheet, plan ? `the outline's perimeter ${r1(2 * (wd + dp))} LF (eaves + rakes on plan, rakes not sloped, no overhangs) — check` : 'enter value', plan ? 'yellow' : null));
+      if (vent) add(item('roofing', `Ridge vent — ${vent.text}`, rpl ? rpl.ridgeLF : null, 'LF', vent.sheet, rpl ? 'the ridge length on the roof plan' : 'ridge length not measured from the roof plan — enter value', rpl ? 'yellow' : null));
+      if (rpl0 && !rpl) fl('roofing', flag('roofOutline', `${RP.number}: the outline read on the roof plan (${Math.round(rpl0.area)} SF) does not cover the ${top.name} (${Math.round(plan)} SF) — not used.`));
+      if (!rpl) fl('roofing', flag('roofOutline', `The roof plan's outline is not measured yet: the area is the ${top.name} wall outline only — add overhangs, porch and deck roofs from ${sheets.filter(x => x.kind === 'roof').map(x => x.number).join(', ') || 'the roof plan'}.`));
     }
   }
 

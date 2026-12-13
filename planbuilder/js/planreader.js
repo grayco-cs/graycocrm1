@@ -9,6 +9,7 @@
 // The page-by-page work (pdf.js) is in planset.js; this module is plain functions, also run by the tests in Node.
 
 import { geometryFromOps, textRuns, isScan, setLayerNames, layerNamesOf } from './pdfvector.js';
+import { readRoofPlan } from './roofplan.js';
 import { sheetScale, scaleLabel, parseDim } from './planscale.js';
 import { sheetIdentity, sheetIndex, levelMarks, levelHeights, ceilingTags, levelName, levelFromText, DISC_NAME } from './plansheets.js';
 import { readFloorPlan, readDisciplineSheet, findGrid, alignByGrid, alignByOutline, xf, titleCase } from './vectorplan.js';
@@ -45,7 +46,7 @@ export function useIndex(sheets) {
 }
 /** Which sheets need their drawing read (pass 2). */
 const SYM_DISC = ['P', 'E', 'FP', 'M'];
-export function needsGeometry(s) { return s.disc !== 'G' && ((SYM_DISC.includes(s.disc) && hasSymbolLegend(s.texts)) || (GEOM_KINDS.has(s.kind) && s.kind !== 'roof') || (s.kind === 'elevation' && /INTERIOR|CASEWORK|MILLWORK|CABINET|KITCHEN/i.test(s.title || ''))); }   /* + AUTOTAKEOFF round 4: interior elevations for casework */
+export function needsGeometry(s) { return s.disc !== 'G' && ((SYM_DISC.includes(s.disc) && hasSymbolLegend(s.texts)) || GEOM_KINDS.has(s.kind) || (s.kind === 'elevation' && /INTERIOR|CASEWORK|MILLWORK|CABINET|KITCHEN/i.test(s.title || ''))); }   /* + AUTOTAKEOFF round 4: interior elevations for casework */
 
 // ---------------------------------------------------------------- pass 2: one sheet's drawing
 export function sheetGeometry(s, fnArray, argsArray, OPS, vt) { return sheetFromGeom(s, geometryFromOps(fnArray, argsArray, OPS, vt)); }
@@ -58,6 +59,7 @@ export function sheetFromGeom(s, geom) {
       if (['mep', 'plan'].includes(s.kind)) s.prims = smallPrims(geom); } catch (e) { /* no symbols read */ }
     if (s.legend && !GEOM_KINDS.has(s.kind)) return s;   // a legend / schedule sheet: nothing else to read from its drawing
   }
+  if (s.kind === 'roof') { if (!s.scan) try { const r = readRoofPlan(geom, s.texts, s.W, s.H); if (r) s.roofPlan = r; } catch (e) { /* no roof outline read */ } return s; }   /* + PBSWEEP round 3: the roof plan's outline, ridges, eaves, rakes */
   if (s.kind === 'elevation') { if (!s.scan) try { s.casework = readCasework(s, geom); } catch (e) { /* no casework read */ } return s; }   /* + AUTOTAKEOFF round 4: interior elevations → casework runs */
   // the scale: the note nearest the heavy drawing
   const heavy = geom.segs.filter(g => g.w >= 1); const near = heavy.length ? { x: heavy.reduce((a, g) => a + g.x1, 0) / heavy.length, y: heavy.reduce((a, g) => a + g.y1, 0) / heavy.length } : null;
