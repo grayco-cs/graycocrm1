@@ -58,7 +58,7 @@ function build(m){
   y = Math.min(a, b) - 10;
 
   /* lines */
-  const cQty = L + 52, cUnit = L + 60, cDesc = L + 100, cSheet = m.priced ? 372 : 470, cPrice = 486, cExt = R - 6;
+  const cQty = L + 70, cUnit = L + 76, cDesc = L + 114, cSheet = m.priced ? 372 : 470, cPrice = 486, cExt = R - 6;
   const descW = (m.priced ? cSheet : cSheet) - cDesc - 8;
   function head(){
     rect(L, y - 6, R - L, 20, SHADE);

@@ -22,8 +22,8 @@ function low(v){ return s(v).toLowerCase(); }
 function arr(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } } return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
 function num(v){ const x = parseFloat(String(v == null ? '' : v).replace(/[$,\s]/g, '')); return isFinite(x) ? x : 0; }
 function clip(v, n){ return s(v).slice(0, n); }
-function core(){ return require('./portal.js')._core; }
-const D = { core: core, auth: function(ev){ return core().gcStaffAuth(ev); }, kvRaw: async function(key){   /* an internal key (the auto takeoff) — never through portal.js, which hides it */
+function core(){ return D.core(); }
+const D = { core: function(){ return require('./portal.js')._core; }, auth: function(ev){ return core().gcStaffAuth(ev); }, kvRaw: async function(key){   /* an internal key (the auto takeoff) — never through portal.js, which hides it */
   const url = String(process.env.SUPABASE_URL || 'https://ieeonhpfahmwwecizdut.supabase.co').replace(/\/$/, ''), k = String(process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '');
   if (!k) return null; const r = await fetch(url + '/rest/v1/gc_kv?select=value&key=eq.' + encodeURIComponent(key), { headers: { apikey: k, Authorization: 'Bearer ' + k } });
   if (!r.ok) return null; const rows = await r.json(); let v = Array.isArray(rows) && rows[0] ? rows[0].value : null; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v; } };
