@@ -7,7 +7,8 @@ path = sys.argv[1] if len(sys.argv) > 1 else 'index.html'
 src = open(path, encoding='utf-8').read()
 MARK = '/* __GC_PATCH_SRVJOBS__ */'
 MARK2 = '/* __GC_PATCH_SRVJOBS2__ */'
-if MARK in src and MARK2 in src:
+MARK3 = '/* __GC_PATCH_SRVJOBS3__ */'
+if MARK in src and MARK2 in src and MARK3 in src:
     print('already patched'); sys.exit(0)
 
 EDITS = [
@@ -105,5 +106,30 @@ EDITS2 = [
 ]
 if MARK2 not in src:
     run(EDITS2)
+
+# ── round 3: expense 5-day rules (expense_autopost) as server cards; approved ones applied here ──
+EDITS3 = [
+    ("legacy_po_route: 1, dup_invoice_delete: 1 }, SRV_FRESH = 2 * 3600e3;",
+     "legacy_po_route: 1, dup_invoice_delete: 1, expense_autopost: 1 }, SRV_FRESH = 2 * 3600e3;   " + MARK3),
+    ("  var iv = srvRec(c.invoices, d.invoiceId); if (!iv) return null;\n",
+     "  if (a.op === 'post_expense' || a.op === 'escalate_expense') return srvExpense(a, c, d, at, by);   /* round 3 */\n  var iv = srvRec(c.invoices, d.invoiceId); if (!iv) return null;\n"),
+    ("function srvApply(list){",
+     "/* round 3: the expense approvals list (gc_expense_approvals, kept on each computer and in the cloud) */\n"
+     "function srvExpense(a, c, d, at, by){\n"
+     "  var x = srvRec(c.expenses, d.expenseId); if (!x) return null;\n"
+     "  var q = []; try { q = JSON.parse(localStorage.getItem('gc_expense_approvals') || '[]') || []; } catch (e) { q = []; }\n"
+     "  q = q.map(function(e){ if (!e || String(e.expId) !== String(d.expenseId)) return e; return a.op === 'post_expense' ? Object.assign({}, e, { status: 'auto_posted', postedAt: at, postedBy: by }) : (e.status === 'pending_pm' ? Object.assign({}, e, { status: 'escalated', escalatedAt: at }) : e); });\n"
+     "  try { localStorage.setItem('gc_expense_approvals', JSON.stringify(q)); if (typeof W._supaUpsert === 'function') W._supaUpsert('gc_expense_approvals', q); } catch (e) {}\n"
+     "  if (a.op === 'escalate_expense') return { ok: true, note: 'escalated' };\n"
+     "  if (x._posted) return { ok: true, note: 'already posted' };\n"
+     "  var exps = (c.expenses || []).map(function(e){ return e && e.id === x.id ? Object.assign({}, e, { _posted: true, approved: true, postedHow: String(d.how || 'approved card'), postedAt: at, updatedAt: at }) : e; });\n"
+     "  if (typeof W._gcApplySync === 'function') W._gcApplySync('expenses', exps); else if (typeof W._setExpenses === 'function') W._setExpenses(function(){ return exps; }); else return null;\n"
+     "  return { ok: true, note: 'posted to the job' };\n}\n"
+     "function srvApply(list){"),
+    ("var probe = a.op === 'create_invoice' ? (a.data && a.data.invoice) : (a.op === 'set_expense_job' ?",
+     "var probe = a.op === 'create_invoice' ? (a.data && a.data.invoice) : (/^(set_expense_job|post_expense|escalate_expense)$/.test(a.op) ?"),
+]
+if MARK3 not in src:
+    run(EDITS3)
 open(path, 'w', encoding='utf-8').write(src)
 print('patched SRVJOBS')

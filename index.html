@@ -4914,7 +4914,7 @@ function held(key, n, sample){
 function ran(key){ var now = Date.now(); if (lastRan[key] && now - lastRan[key] < RAN_MS) return; lastRan[key] = now; pendRan[key] = 1; flushSoon(); }
 /* patch SRVJOBS: the server runs these now (netlify/functions/_lib/srvjobs.js) — while its last run is fresh (< 2 h) the page stands down
    (no 'held', no 'ran': the switch is ON, the server does the work). A stale server run → the page takes over again by itself. */
-var SRV_DEFER = { appt_confirmations: 1, supplier_po_drafts: 1, proposal_maker: 1, progress_autodraw: 1, auto_mark_paid: 1, expense_job_autofill: 1, legacy_po_route: 1, dup_invoice_delete: 1 }, SRV_FRESH = 2 * 3600e3;   /* __GC_PATCH_SRVJOBS2__ */
+var SRV_DEFER = { appt_confirmations: 1, supplier_po_drafts: 1, proposal_maker: 1, progress_autodraw: 1, auto_mark_paid: 1, expense_job_autofill: 1, legacy_po_route: 1, dup_invoice_delete: 1, expense_autopost: 1 }, SRV_FRESH = 2 * 3600e3;   /* __GC_PATCH_SRVJOBS3__ */   /* __GC_PATCH_SRVJOBS2__ */
 /* patch SRVJOBS round 2: an APPROVED record change (draw invoice draft, mark paid, job link, archive) comes with the automations
    answer (o.apply); this computer claims it (one computer at a time), applies it with the CRM's own setters (merged by id,
    updatedAt stamped) and says done. Nothing is applied before the record is on this computer (it waits for the next answer). */
@@ -4933,6 +4933,7 @@ function srvApplyOne(a){
   }
   if (a.op === 'set_expense_job') { var x = srvRec(c.expenses, d.expenseId); if (!x) return null; if (String(x.pid || '') === String(d.pid)) return { ok: true, note: 'already on the job' };
     return srvPatch(W._setExpenses, d.expenseId, { pid: d.pid, jobLinkedAt: at, jobLinkedBy: by, jobLinkedHow: String(d.how || 'approved card'), updatedAt: at }) ? { ok: true } : null; }
+  if (a.op === 'post_expense' || a.op === 'escalate_expense') return srvExpense(a, c, d, at, by);   /* round 3 */
   var iv = srvRec(c.invoices, d.invoiceId); if (!iv) return null;
   if (a.op === 'mark_paid') { if (/paid/i.test(String(iv.status || ''))) return { ok: true, note: 'already paid' };
     return srvPatch(W._setInvoices, iv.id, { status: 'paid', paidDate: d.paidDate || at.slice(0, 10), _autoPaid: true, paidVia: 'payment of the same amount — ' + by, paymentId: d.paymentId || '', updatedAt: at }) ? { ok: true } : null; }
@@ -4942,11 +4943,23 @@ function srvApplyOne(a){
     return srvPatch(W._setInvoices, iv.id, { archived: true, archivedAt: at, archivedBy: by, archivedWhy: String(d.why || ''), statusBeforeArchive: iv.status || '', status: 'void', updatedAt: at }) ? { ok: true } : null; }
   return null;
 }
+/* round 3: the expense approvals list (gc_expense_approvals, kept on each computer and in the cloud) */
+function srvExpense(a, c, d, at, by){
+  var x = srvRec(c.expenses, d.expenseId); if (!x) return null;
+  var q = []; try { q = JSON.parse(localStorage.getItem('gc_expense_approvals') || '[]') || []; } catch (e) { q = []; }
+  q = q.map(function(e){ if (!e || String(e.expId) !== String(d.expenseId)) return e; return a.op === 'post_expense' ? Object.assign({}, e, { status: 'auto_posted', postedAt: at, postedBy: by }) : (e.status === 'pending_pm' ? Object.assign({}, e, { status: 'escalated', escalatedAt: at }) : e); });
+  try { localStorage.setItem('gc_expense_approvals', JSON.stringify(q)); if (typeof W._supaUpsert === 'function') W._supaUpsert('gc_expense_approvals', q); } catch (e) {}
+  if (a.op === 'escalate_expense') return { ok: true, note: 'escalated' };
+  if (x._posted) return { ok: true, note: 'already posted' };
+  var exps = (c.expenses || []).map(function(e){ return e && e.id === x.id ? Object.assign({}, e, { _posted: true, approved: true, postedHow: String(d.how || 'approved card'), postedAt: at, updatedAt: at }) : e; });
+  if (typeof W._gcApplySync === 'function') W._gcApplySync('expenses', exps); else if (typeof W._setExpenses === 'function') W._setExpenses(function(){ return exps; }); else return null;
+  return { ok: true, note: 'posted to the job' };
+}
 function srvApply(list){
   if (!signedIn() || !Array.isArray(list) || !list.length || !W._crm) return;
   list.slice(0, 10).forEach(function(a){
     if (!a || !a.id || APPLYING[a.id]) return;
-    var probe = a.op === 'create_invoice' ? (a.data && a.data.invoice) : (a.op === 'set_expense_job' ? srvRec((W._crm || {}).expenses, (a.data || {}).expenseId) : srvRec((W._crm || {}).invoices, (a.data || {}).invoiceId));
+    var probe = a.op === 'create_invoice' ? (a.data && a.data.invoice) : (/^(set_expense_job|post_expense|escalate_expense)$/.test(a.op) ? srvRec((W._crm || {}).expenses, (a.data || {}).expenseId) : srvRec((W._crm || {}).invoices, (a.data || {}).invoiceId));
     if (!probe || (a.op === 'create_invoice' && typeof W._setInvoices !== 'function')) return;   /* not on this computer yet */
     APPLYING[a.id] = 1;
     call('POST', { op: 'apply_claim', id: a.id }).then(function(r){

@@ -175,6 +175,24 @@ const AA = require(path.join(ROOT, 'netlify/functions/_lib/autoappr.js'));
 ok(typeof AA.excluded !== 'function' || AA.excluded({ kind: 'record_fix' }) === 'record', 'Feb 1 auto-approve never takes a record change');
 ok(AUTO.before().invoice_autopost === false && AUTO.BY.invoice_autopost.optIn === true, 'invoice_autopost: never part of "turn on everything"');
 
+/* 7b. round 3: expense 5-day rules */
+let W6 = world();
+W6.kv.gc_expense_approvals = [ { expId: 'X1', jobId: 'P2', matched: true, status: 'pending_pm', amount: 45.5, payee: 'Home Depot', enteredAt: '2026-12-01T10:00:00Z' },
+  { expId: 'X2', jobId: null, matched: false, status: 'pending_pm', amount: 20, payee: 'Gas', enteredAt: '2026-12-01T10:00:00Z' },
+  { expId: 'X1', matched: true, status: 'pending_pm', enteredAt: '2026-12-13T10:00:00Z' } ];
+W6.kv.gc_automations = { expense_autopost: true }; AUTO._t.reset();
+W6.kv.gc_srvjobs = { since: { expense_autopost: '2026-11-01T00:00:00Z' } };
+r = await SJ.run({ only: ['expense_autopost'] });
+const c6 = id => W6.kv.gc_approval_queue.find(x => x.id === id);
+ok(c6('appr_record_fix_post_X1') && c6('appr_record_fix_post_X1').meta.apply.op === 'post_expense', 'expense 5 days, matched → "post to the job P&L?" card');
+ok(c6('appr_record_fix_esc_X2') && c6('appr_record_fix_esc_X2').meta.apply.op === 'escalate_expense', 'expense 5 days, no job → "needs a job" card');
+ok(W6.kv.gc_approval_queue.length === 2, 'expense under 5 days → nothing');
+await SJ.run({ only: ['expense_autopost'] });
+ok(W6.kv.gc_approval_queue.length === 2, 'expense: run twice → nothing twice');
+let W7 = world(); W7.kv.gc_expense_approvals = W6.kv.gc_expense_approvals; W7.kv.gc_automations = { expense_autopost: true }; AUTO._t.reset();
+await SJ.run({ only: ['expense_autopost'] });
+ok(W7.kv.gc_approval_queue.length === 0, 'expense: switch first ON → the 5 days count from then (no burst)');
+
 /* 8. approve → the approved change list → claim (lock) → done */
 const SA = require(path.join(ROOT, 'netlify/functions/_lib/srvapply.js'));
 const store = { gc_srv_apply: [] }; let clock = NOW;
@@ -206,7 +224,8 @@ const { chromium } = require('playwright');
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage();
-  await page.setContent('<!doctype html><html><body></body></html>');
+  await page.route('http://srvjobs.test/**', r => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html><body></body></html>' }));
+  await page.goto('http://srvjobs.test/');   /* a real origin: localStorage works */
   const res = await page.evaluate(async ({ code, nowIso, staleIso }) => {
     const out = {};
     window.__GC_AUTH__ = { email: () => 'tester@grayco-cs.com' };
@@ -248,6 +267,13 @@ try {
     out.dones = posts.filter(p => p.op === 'apply_done' && p.result && p.result.ok).length;
     await window._gcAutomations.load(); await new Promise(r => setTimeout(r, 300));
     out.created2 = invs.filter(x => x.id === 'INV_AUTO_P1_50').length;
+    window._crm.expenses = [ { id: 'X1', amt: 45.5, pid: 'P2' } ];
+    window._gcApplySync = (k, v) => { if (k === 'expenses') window._crm.expenses = v; };
+    localStorage.setItem('gc_expense_approvals', JSON.stringify([{ expId: 'X1', status: 'pending_pm' }]));
+    applyList.length = 0; applyList.push({ id: 'apply_c', op: 'post_expense', status: 'approved', data: { expenseId: 'X1', how: 'auto (5-day, matched) — approved' } });
+    await window._gcAutomations.load(); await new Promise(r => setTimeout(r, 300));
+    out.posted = window._crm.expenses[0]._posted === true && JSON.parse(localStorage.getItem('gc_expense_approvals'))[0].status === 'auto_posted';
+    out.ownsExp = (srv = { expense_autopost: nowIso }, settings = { expense_autopost: true }, await (async () => { await window._gcAutomations.load(); return window._gcAutoGate('expense_autopost'); })());
     out.ownsDraw = (srv = { progress_autodraw: nowIso }, settings = { progress_autodraw: true }, await (async () => { window.fetch = realFetch; await window._gcAutomations.load(); return window._gcAutoGate('progress_autodraw'); })());
     return out;
   }, { code: m[1], nowIso: new Date().toISOString(), staleIso: new Date(Date.now() - 3 * 3600e3).toISOString() });
@@ -259,6 +285,8 @@ try {
   ok(res.archived && res.archived.archived === true && res.archived.status === 'void' && res.archived.statusBeforeArchive === 'approved', 'page applier: duplicate archived (kept, voided), not deleted');
   ok(res.created === 1 && res.created2 === 1, 'page applier: draw invoice made once, even when handed out again');
   ok(res.claims >= 2 && res.dones >= 2, 'page applier: claims each change, then reports done');
+  ok(res.posted === true, 'page applier: approved expense posted to the job and its list entry marked');
+  ok(res.ownsExp === false, 'page: expense 5-day rules stand down while the server runs them');
   ok(res.ownsDraw === false, 'page: progress draws stand down while the server makes the draft cards');
 } finally { await browser.close(); }
 const estinOk = /srvProp\(e\)\) pm\.push\(e\)/.test(src) && /if \(srvPo\) poOn = false;/.test(src) && /!poOn && !srvPo && w\.po\.length/.test(src);

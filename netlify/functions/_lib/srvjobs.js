@@ -25,6 +25,7 @@
      expense_job_autofill expense on no job, memo carries exactly one job's PO → record_fix "put on job?"
      legacy_po_route      invoice on no job whose PO is one job's PO → record_fix "put on job?"
      dup_invoice_delete   duplicate / $0 sub invoice → record_fix "archive?" (archive, never delete)
+     expense_autopost     5 days waiting: matched → "post to the job P&L?"; unmatched → "needs a job" (round 3)
      These internal cards are built in data-entry mode too (no customer is involved).
    SAFETY: data-entry mode (pause.js) → no customer-facing drafts (as the page: a card made now would be skipped at go-live anyway).
    No staff ping is sent here — the cards reach phones through apprping (quiet hours, bundling). Customers / subs / suppliers
@@ -40,8 +41,8 @@ const PROP_QUIET = 10 * 60e3;           /* the page waits 10 quiet minutes after
 const BOOT = '2026-10-24';              /* the page's proposal-maker start (estimates started before it never get one) */
 const WHO = { ok: true, email: 'automation@grayco-cs.com', name: 'CRM (server job)', role: 'system', server: true };
 const KEYS = ['supplier_po_drafts', 'proposal_maker', 'thank_you_queue', 'appt_confirmations',
-  'progress_autodraw', 'auto_mark_paid', 'expense_job_autofill', 'legacy_po_route', 'dup_invoice_delete'];   /* round 2: record changes → draft cards */
-const NOT_CUSTOMER = { progress_autodraw: 1, auto_mark_paid: 1, expense_job_autofill: 1, legacy_po_route: 1, dup_invoice_delete: 1 };   /* internal cards: built in data-entry mode too */
+  'progress_autodraw', 'auto_mark_paid', 'expense_job_autofill', 'legacy_po_route', 'dup_invoice_delete', 'expense_autopost'];   /* round 2/3: record changes → draft cards */
+const NOT_CUSTOMER = { progress_autodraw: 1, auto_mark_paid: 1, expense_job_autofill: 1, legacy_po_route: 1, dup_invoice_delete: 1, expense_autopost: 1 };   /* internal cards: built in data-entry mode too */
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -415,8 +416,34 @@ async function jobDupInvoices(ctx){
   return out;
 }
 
+/* expense_autopost (round 3): the page's 5-day rules on the expense approvals list (gc_expense_approvals) — waiting 5 days
+   (counted from when the switch went ON here, no burst): MATCHED → "post to the job P&L?" card; UNMATCHED → "needs a job" card
+   for the office (approve = escalated). Approve → the page applies it (the expense posted / the list entry updated). */
+async function jobExpensePost(ctx){
+  const L = ctx.L, key = 'expense_autopost', out = { post: 0, escalate: 0 }, since = Date.parse(L.since[key]) || 0;
+  const kv = await ctx.C.kvRead(['gc_expense_approvals', 'expenses']), exps = arr(kv.expenses);
+  let n = 0;
+  for (const a of arr(kv.gc_expense_approvals)) {
+    if (n >= CAP) break;
+    if (a.status !== 'pending_pm' || !s(a.expId)) continue;
+    const age = (ctx.now - Math.max(Date.parse(s(a.enteredAt)) || 0, since)) / 864e5; if (age < 5) continue;
+    const x = exps.find(function(e){ return s(e.id) === s(a.expId); }); if (!x || x._posted || x.deleted) continue;
+    const post = !!a.matched, cid = 'appr_record_fix_' + (post ? 'post_' : 'esc_') + s(a.expId); if (isDone(L, key, cid)) continue;
+    n++;
+    const line = s(a.payee || x.vendor || x.payee) + ' · ' + money(a.amount != null ? a.amount : (x.amt || x.amount)) + (s(a.desc) ? ' · ' + s(a.desc) : '');
+    const made = await fixCard(ctx, post
+      ? { id: cid, kind: 'record_fix', pid: s(a.jobId), title: '📒 Post expense to the job P&L? ' + line, html: cardHtml(['Expense: ' + line, 'Matched to the job, waiting 5 days for the PM.']),
+          apply: { op: 'post_expense', target: s(a.expId), pid: s(a.jobId), data: { expenseId: s(a.expId), how: 'auto (5-day, matched) — approved' } } }
+      : { id: cid, kind: 'record_fix', pid: '', title: '⚠ Expense needs a job (5 days) — ' + line, html: cardHtml(['Expense: ' + line, 'No job after 5 days. Put it on its job (🔗 Match to Jobs); approve marks it escalated.']),
+          apply: { op: 'escalate_expense', target: s(a.expId), data: { expenseId: s(a.expId) } }, meta: { officeTask: true } });
+    if (made) out[post ? 'post' : 'escalate']++;
+    markDone(L, key, cid, ctx.iso);
+  }
+  return out;
+}
+
 const JOBS = { supplier_po_drafts: jobPOs, proposal_maker: jobProposals, thank_you_queue: jobThanks, appt_confirmations: jobAppts,
-  progress_autodraw: jobDraws, auto_mark_paid: jobMarkPaid, expense_job_autofill: jobExpenseJob, legacy_po_route: jobInvoiceJob, dup_invoice_delete: jobDupInvoices };
+  progress_autodraw: jobDraws, auto_mark_paid: jobMarkPaid, expense_job_autofill: jobExpenseJob, legacy_po_route: jobInvoiceJob, dup_invoice_delete: jobDupInvoices, expense_autopost: jobExpensePost };
 
 /* one run of every job: OFF → held; data-entry mode → nothing; else the job; then the ledger once */
 async function run(opts){
