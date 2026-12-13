@@ -558,7 +558,35 @@ export function tradesFromSet(set, opts = {}) {
     gyp.forEach((g, txt) => add(item('drywall', `Ceiling board — ${txt}`, g.bad.length ? null : g.qty, 'SF', g.sheet, g.bad.length ? 'cross-check failed' : 'room areas measured on the plan × ceiling finish', g.bad.length ? null : g.conf, { rooms: g.rooms, alt: g.bad.length ? g.bad : undefined })));
     act.forEach((g, txt) => add(item('ceilings', `ACT ceiling — ${txt}`, g.bad.length ? null : g.qty, 'SF', g.sheet, g.bad.length ? 'cross-check failed' : 'room areas measured on the plan × ceiling type', g.bad.length ? null : g.conf, { rooms: g.rooms, alt: g.bad.length ? g.bad : undefined })));
     if (none.length && finScopeOut) fl('drywall', flag('ceiling', `${none.length} rooms have no ceiling finish on a schedule or the RCP — finishes are out of scope per ${finScopeOut.sheet}; ceiling board, if any, is on the RCP / sections (check).`));
-    else if (none.length) { add(item('drywall', 'Ceilings with no finish on the schedule / RCP', null, 'SF', levelRef, 'not on the plans', null, { rooms: none.map(r => r.name) })); fl('drywall', flag('ceiling', `${none.length} room${none.length > 1 ? 's have' : ' has'} no ceiling finish on the schedule or an RCP: ${none.map(r => r.name || 'unnamed').join(', ')} — left blank.`)); }
+    else if (none.length && !ceilingsFromRcp(none)) { add(item('drywall', 'Ceilings with no finish on the schedule / RCP', null, 'SF', levelRef, 'not on the plans', null, { rooms: none.map(r => r.name) })); fl('drywall', flag('ceiling', `${none.length} room${none.length > 1 ? 's have' : ' has'} no ceiling finish on the schedule or an RCP: ${none.map(r => r.name || 'unnamed').join(', ')} — left blank.`)); }
+  }
+  /* + PBSWEEP round 3: an RCP drawn for a floor with no ceiling types on it, and gypsum board named on the sections → that floor's
+     ceiling is board: the area inside its exterior walls, less storm shelters / safe rooms (a concrete lid); a garage on its own line
+     (fire-rated board where rooms are above — confirm); the top floor's ceiling slope (a smaller ratio printed under the roof's on
+     a section: a scissor / vaulted ceiling) as a slope factor. */
+  function ceilingsFromRcp(none) {
+    const rcps = sheets.filter(x => x.kind === 'rcp'); if (!rcps.length) return false;
+    let gypT = null; for (const x of sheets.filter(x => ['section', 'detail', 'rcp', 'roof'].includes(x.kind))) { const t = (x.texts || []).find(t => /GYP|DRYWALL|\bGWB\b|SHEETROCK/i.test(s(t.text))); if (t) { gypT = { text: s(t.text).trim().slice(0, 60), sheet: x.number }; break; } }
+    if (!gypT) return false;
+    const rp = set.roofPitch, slopeRe = /^\s*(\d{1,2}(?:\.\d+)?)\s*(?:"|IN\.?)?\s*(?::|\/)\s*(?:12|1\s*'\s*-?\s*0\s*"?)\s*"?\s*$/i;
+    let cs = null;
+    if (rp) sheets.filter(x => x.kind === 'section').forEach(x => { const T = (x.texts || []).map(t => ({ t, m: slopeRe.exec(s(t.text)) })).filter(o => o.m); T.filter(o => +o.m[1] === rp.rise).forEach(r => { T.forEach(o => { const v = +o.m[1], dy = (o.t.cy ?? o.t.y) - (r.t.cy ?? r.t.y), dx = Math.abs((o.t.cx ?? o.t.x) - (r.t.cx ?? r.t.x)); if (!cs && v > 0 && v < rp.rise && dy > 0 && dy < 300 && dx < 200) cs = { rise: v, sheet: x.number, text: s(o.t.text).trim() }; }); }); });
+    let done = 0;
+    levels.forEach((L, i) => {
+      const P = L.plan; if (!P || !P.walls) return; const ext = P.walls.filter(w => !w.deleted && exterior(P, w)); if (ext.length < 4) return;
+      const rcp = rcps.find(x => normName(x.title).includes(normName(L.name).replace(/ floor$/, ''))) || (rcps.length === 1 ? rcps[0] : rcps.length === levels.length ? rcps.filter(x => !rcps.some(y => y !== x && normName(y.title).includes(normName(L.name).replace(/ floor$/, ''))))[i] || null : null);   // one RCP per floor, in order (GROUND FLOOR = First floor)
+      const mine = none.filter(r => r.level === L.n); if (!rcp || !mine.length) return;
+      const A = footArea(P, ext); if (!(A > 0)) return;
+      const rooms = allRooms.filter(r => r.level === L.n), gar = rooms.filter(r => /GARAGE/i.test(r.name)), lid = rooms.filter(r => /SHELTER|SAFE\s*ROOM/i.test(r.name));
+      const gA = gar.reduce((a, r) => a + r.area, 0), lA = lid.reduce((a, r) => a + r.area, 0), top = i === levels.length - 1;
+      const f = top && cs ? Math.sqrt(1 + (cs.rise / 12) ** 2) : 1, net = (A - gA - lA) * f;
+      add(item('drywall', `Ceiling board — ${L.name}` + (gA ? ' (less the garage)' : ''), Math.round(net), 'SF', `${rcp.number}, ${gypT.sheet}` + (f > 1 ? ', ' + cs.sheet : ''),
+        `measured: inside the ${L.name} exterior walls ${Math.round(A)} SF` + (gA ? ` − garage ${Math.round(gA)}` : '') + (lA ? ` − ${lid.map(r => r.name.toLowerCase()).join(', ')} ${Math.round(lA)} (concrete lid)` : '') + (f > 1 ? ` × ${f.toFixed(3)} (ceiling slope “${cs.text}” on ${cs.sheet})` : '') + ` — no ceiling type on ${rcp.number}; “${gypT.text}” on ${gypT.sheet}`, 'yellow', { level: L.n }));
+      if (gA) add(item('drywall', `Ceiling board — garage (${L.name})`, Math.round(gA), 'SF', rcp.number, 'measured: the garage room on the plan — fire-rated board (5/8" Type X) where rooms are above: confirm', 'yellow', { level: L.n }));
+      done++;
+    });
+    if (done) fl('drywall', flag('ceiling', `Ceilings: no ceiling types on the RCP — board taken over each floor inside its exterior walls (“${gypT.text}” on ${gypT.sheet})` + (cs ? `, the top floor at its ${cs.rise}:12 ceiling slope` : '') + ' — check soffits, open-to-below and the garage rating.'));
+    return done > 0;
   }
 
   // ---- the other disciplines (layers): counts from the drawing
