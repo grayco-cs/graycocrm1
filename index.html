@@ -4912,8 +4912,12 @@ function held(key, n, sample){
   flushSoon();
 }
 function ran(key){ var now = Date.now(); if (lastRan[key] && now - lastRan[key] < RAN_MS) return; lastRan[key] = now; pendRan[key] = 1; flushSoon(); }
+/* patch SRVJOBS: the server runs these now (netlify/functions/_lib/srvjobs.js) — while its last run is fresh (< 2 h) the page stands down
+   (no 'held', no 'ran': the switch is ON, the server does the work). A stale server run → the page takes over again by itself. */
+var SRV_DEFER = { appt_confirmations: 1, supplier_po_drafts: 1, proposal_maker: 1 }, SRV_FRESH = 2 * 3600e3;
+function srvOwns(key){ if (!SRV_DEFER[key]) return false; var t = Date.parse(String(((S.srv || {})[key]) || '')); return isFinite(t) && Date.now() - t < SRV_FRESH && Date.now() - t > -10 * 60e3; }
 function gate(key, count){
-  if (on(key)) { ran(key); return true; }
+  if (on(key)) { if (key !== 'proposal_maker' && srvOwns(key)) return false; ran(key); return true; }
   var n = null, sample = [];
   try {
     var c = typeof count === 'function' ? count() : count;
@@ -4926,7 +4930,7 @@ function gate(key, count){
 /* the switches */
 function apply(o){
   if (!o || typeof o !== 'object' || !o.settings) return false;
-  S.row = o.row || {}; S.log = o.log || []; S.admin = !!o.admin; S.serverHeld = o.held || {}; S.loaded = true; S.at = Date.now(); S.err = '';
+  S.row = o.row || {}; S.log = o.log || []; S.admin = !!o.admin; S.serverHeld = o.held || {}; S.srv = (o.srv && typeof o.srv === 'object') ? o.srv : {};   /* __GC_PATCH_SRVJOBS__ */ S.loaded = true; S.at = Date.now(); S.err = '';
   try { localStorage.setItem(CK, JSON.stringify(S.row)); } catch (e) {}
   try { W.dispatchEvent(new CustomEvent('gc-automations', { detail: { at: S.at } })); } catch (e) {}
   return true;
@@ -4949,6 +4953,7 @@ function op(name){ return call('POST', { op: name }).then(function(o){ if (o && 
 
 W._gcAutoOn = on;
 W._gcAutoGate = gate;
+W._gcSrvOwns = srvOwns;   /* patch SRVJOBS */
 W._gcAutoHeld = held;
 W._gcAutoSince = since;
 W._gcAutomations = { load: load, state: state, set: set, before: function(){ return op('before'); }, defaults: function(){ return op('defaults'); }, flush: flush, reg: R,
@@ -217346,20 +217351,24 @@ function scan(){
   if (!signedIn() || D.hidden) return Promise.resolve();
   /* __GC_PATCH_AUTOPANEL4__ */ /* the ⚡ switches are asked FIRST: OFF → no list reads, no PDF, no upload, nothing written ("held") */
   var pmOn = !!(W._gcAutoOn && W._gcAutoOn('proposal_maker')), poOn = !!(W._gcAutoOn && W._gcAutoOn('supplier_po_drafts'));
+  /* patch SRVJOBS: the server drafts the supplier POs, and the proposals of estimates whose customer copy is their own PDF */
+  var srvPo = !!(W._gcSrvOwns && W._gcSrvOwns('supplier_po_drafts')), srvPm = !!(W._gcSrvOwns && W._gcSrvOwns('proposal_maker'));
+  var srvProp = function(e){ return srvPm && e.estinNow !== true && e.customerSees !== 'template' && /^sb:crm-files\/[0-9a-f]{64}\.pdf$/.test(s(e.sourceRef)); };
+  if (srvPo) poOn = false;
   function pick(list){
     var pm = [], po = [];
     list.forEach(function(e){
       if (!e || startedAt(e) < BOOT) return;
       if (e.estin && e.estin.sig === sigOf(e) && e.estin.state && e.estin.state !== 'error' && !(signedEstimate(e) && !e.estinPO)) return;
       if (signedEstimate(e) && !e.estinPO && canRun(e) && !paused()) { po.push(e); return; }
-      if (eligible(e) === 'ok') pm.push(e);
+      if (eligible(e) === 'ok' && !srvProp(e)) pm.push(e);   /* patch SRVJOBS */
     });
     return { pm: pm, po: po };
   }
   function hold(w){
     var nm = function(e){ return s(e.name || e.id); };
     if (!pmOn && w.pm.length && W._gcAutoGate) W._gcAutoGate('proposal_maker', { n: w.pm.length, sample: w.pm.slice(0, 3).map(nm) });
-    if (!poOn && w.po.length && W._gcAutoGate) W._gcAutoGate('supplier_po_drafts', { n: w.po.length, sample: w.po.slice(0, 3).map(nm) });
+    if (!poOn && !srvPo && w.po.length && W._gcAutoGate) W._gcAutoGate('supplier_po_drafts', { n: w.po.length, sample: w.po.slice(0, 3).map(nm) });
   }
   if (!pmOn && !poOn) { try { hold(pick(estList())); } catch (x) {} return Promise.resolve(); }
   return loadLists().then(function(){

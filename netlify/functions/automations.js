@@ -1,6 +1,6 @@
 // netlify/functions/automations.js — patch AUTOPANEL: ⚙ Admin → ⚡ Automations (owner 11/02: "make sure nothing is
 // automatic in my CRM until I tell it to be auto").
-//   GET                                → { settings:{key:bool}, row, held, log, admin }   (any signed-in staff member)
+//   GET                                → { settings:{key:bool}, row, held, log, admin, srv }   (any signed-in staff member; srv = patch SRVJOBS server runs)
 //   POST { set: { key: bool, … } }     → admins only: switch automations ON / OFF (gc_kv "gc_automations"; who / when kept
 //                                        in its _log, newest first, 200 kept)
 //   POST { op: 'before' }              → admins only: "Turn on everything I had before" (every key ON)
@@ -116,7 +116,11 @@ exports.handler = async function(event){
   if (!who.ok) return J(who.statusCode, { error: who.error });
   if (!svcKey()) return J(500, { error: 'SUPABASE_SERVICE_KEY is not set on Netlify.' });
   if (event.httpMethod === 'GET') {
-    try { return J(200, view(await kvGet(AUTO.KEY), await kvGet(AUTO.HELD_KEY), who)); }
+    try {
+      const v = view(await kvGet(AUTO.KEY), await kvGet(AUTO.HELD_KEY), who);
+      try { const L = await kvGet('gc_srvjobs'); v.srv = (L && L.ran && typeof L.ran === 'object') ? L.ran : {}; } catch (e) { v.srv = {}; }   /* patch SRVJOBS: when the server last ran each moved job */
+      return J(200, v);
+    }
     catch (e) { return J(502, { error: 'Could not read the automations: ' + s(e && e.message) }); }
   }
   if (event.httpMethod !== 'POST') return J(405, { error: 'Method not allowed' });

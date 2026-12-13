@@ -796,3 +796,10 @@
 # first run out of quiet hours is 7:02 AM Central (CDT or CST: the run reads the Chicago clock); each held item goes once
 [functions."sub-notify-scheduled"]
   schedule = "2 * * * *"
+
+# patch SRVJOBS: page-only automations moved to the server (_lib/srvjobs.js) — supplier PO drafts, the proposal maker (own-PDF
+# estimates), the job-complete thank-you card, appointment confirmations + day-before reminders. Every 15 minutes, nights and
+# weekends too. The same ⚡ switches (OFF stays OFF); drafts on ✅ Approvals only; data-entry mode → nothing. While a run is
+# fresh (< 2 h) the CRM page's own copy of these stands down (index.html patch SRVJOBS).
+[functions."srvjobs-scheduled"]
+  schedule = "4,19,34,49 * * * *"
