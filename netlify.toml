@@ -215,6 +215,12 @@
 [functions."mkt-report"]
   schedule = "5 13,14 1 * *"
 
+# patch MKTTRENDS: Marketing → 📈 Trends (netlify/functions/_lib/mkttrends.js) — Mondays 14:23 and 15:23 UTC (≈ 8:23 AM Central, winter or summer;
+# the second run only sends a held week once data-entry mode is over). The week's snapshot, the best posting times, ad spend suggestions on
+# ✅ Approvals (Owner / Admin only). Nothing is changed or posted here — a person approves first.
+[functions."mkt-trends-scheduled"]
+  schedule = "23 14,15 * * 1"
+
 # patch OFFICEFIX: the schedule is on crm-health-scheduled.js — crm-health.js answers the CRM (a scheduled function
 # cannot be called by its URL in production).
 [functions."crm-health-scheduled"]

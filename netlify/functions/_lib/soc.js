@@ -220,9 +220,11 @@ function mondayOf(nowMs, which){
   return new Date(Date.UTC(p.y, p.mo - 1, p.d + add)).toISOString().slice(0, 10);
 }
 function slotsFor(monday, cfg){
-  const t = (cfg && cfg.socTimes) || {}, base = Date.parse(monday + 'T12:00:00Z');
-  return [0, 2, 4].map(function(off, i){ const d = new Date(base + off * 864e5), hm = s(t[['mon', 'wed', 'fri'][i]] || '11:00').split(':');
+  const tt = cfg && cfg.trendTimes, useT = !!(tt && tt.on !== false && tt.soc && Object.keys(tt.soc).length);   /* patch MKTTRENDS: the best hours from 📈 Trends (a day with too little data keeps its own time) */
+  const t = Object.assign({}, (cfg && cfg.socTimes) || {}, useT ? tt.soc : {}), base = Date.parse(monday + 'T12:00:00Z');
+  const out = [0, 2, 4].map(function(off, i){ const d = new Date(base + off * 864e5), hm = s(t[['mon', 'wed', 'fri'][i]] || '11:00').split(':');
     return new Date(C.ctToMs(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), +hm[0] || 11, +hm[1] || 0)).toISOString(); });
+  out.trend = useT; return out;
 }
 function cityName(slug){ return s(slug).split('-').map(function(w){ return w.charAt(0).toUpperCase() + w.slice(1); }).join(' '); }
 /* everything the planner can use this week */
@@ -314,7 +316,7 @@ async function planWeek(o){
     ctx.i = i;
     const x = ideaFor(mix[i], cands, doc, inp, ctx), a = await adapt(x.idea, x.rules);
     posts.push(Object.assign({ id: M()._rid('post'), kind: 'soc', socWeek: monday, socDay: ['Mon', 'Wed', 'Fri'][i], networks: nets.slice(), versions: a.versions, ai: a.ai,
-      caption: SC.captionFor('facebook', a.versions.facebook), names: x.rules.names, nameOk: x.rules.nameOk, scheduleAt: slots[i], status: 'draft', autopilot: true, createdAt: nowIso() }, x.rec));
+      caption: SC.captionFor('facebook', a.versions.facebook), names: x.rules.names, nameOk: x.rules.nameOk, scheduleAt: slots[i], status: 'draft', autopilot: true, trendTimed: !!slots.trend /*MKTTRENDS*/, createdAt: nowIso() }, x.rec));
   }
   const week = { id: monday, week: monday, postIds: posts.map(function(p){ return p.id; }), types: mix.map(function(m){ return m.type; }), services: mix.map(function(m){ return m.service; }), status: 'draft', createdAt: nowIso(), by: o.by || 'Autopilot' };
   const w = await M().update(function(d){
