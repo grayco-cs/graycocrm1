@@ -10,11 +10,10 @@
        jobs) · the state's lien notice (the document library's Notice to Owner / AR pre-construction notice) when that template is there.
      Each: ⬇ Download (a printable page) and 🖨 Print; and ⬇ Download all / 🖨 Print all (one page, a page each). Who sees it: by role —
      admin, owner, office, PM, estimator (never by name).
-   • The portal: when a PM / estimator / office / admin SAVES an estimate in the 📐 Estimate Builder (a job's estimate, priced, no ❓ line),
-     the job is placed in the customer's portal (its link is made if it has none — link only) and the proposal goes on their portal to
-     review and sign (portal-sign.js request, portalOnly: in the portal at once, NO e-mail and NO text — 📤 Send / ✅ Approvals still does
-     the notice; their signature is the usual estimate-signed event, so the job turns signed / contract exactly as before). A draft that
-     came in by text (source text-in) waits for a person: "📤 Put in portal" on the card (or Send).
+   • The portal (patch ESTREVIEW, owner decision 12/13): SAVING an estimate never puts it in the customer's portal. The proposal shows
+     there only after its Send is approved: 📤 Send estimate, or "📤 Send (needs approval)" on this card, makes ONE ✅ Approvals card
+     ("📨 Put proposal in customer portal + send"); approved → it is in the portal and the notice goes. A draft that came in by text
+     (source text-in) is the same.
    • ?estreview=<estimate id> (the link in the reply to a PM's text-in estimate) opens that estimate in the CRM.
    No timers that reach the cloud: the card reads the job's papers-to-sign once when it is drawn; placing it rides the CRM's own render.
    API: window._gcEstFlow = { packet(pid), make(pid, docId), card(pid), post(pid, estId, o), onSave(est), estOf(pid), download, print, state } */
@@ -186,14 +185,15 @@ function post(pid, estId, o){
   var sig = JSON.stringify([totalOf(e), scope(e), s(e.name)]);
   if (!o.force && S.posted[e.id] === sig) return Promise.resolve({ ok: true, already: true });
   var pr = link(p).then(function(url){
-    return call(SIGN_FN, { action: 'request', projectId: s(p.id), kind: 'estimate', refId: s(e.id), title: ('Proposal & Contract — ' + s(e.name || p.name)).slice(0, 120), amount: totalOf(e) || null, lines: scope(e), portalOnly: true, note: 'Please review your proposal. Sign it here when you are ready.' })
+    return call(SIGN_FN, { action: 'request', projectId: s(p.id), kind: 'estimate', refId: s(e.id), title: ('Proposal & Contract — ' + s(e.name || p.name)).slice(0, 120), amount: totalOf(e) || null, lines: scope(e), auto: true, apprTitle: ('📨 Put proposal in customer portal + send — ' + s(e.name || p.name)).slice(0, 120), note: 'Please review your proposal. Sign it here when you are ready.' })
       .then(function(j){ delete S.busy[e.id]; if (j.ok) { S.posted[e.id] = sig; S.reqs[s(p.id)] = null; } S.log.push({ at: new Date().toISOString(), pid: s(p.id), est: s(e.id), ok: !!j.ok, id: s(j.id), link: !!url, error: s(j.error) }); repaint(s(p.id)); return Object.assign({ link: url }, j); });
   }, function(x){ delete S.busy[e.id]; return { ok: false, error: s(x && x.message) }; });
   S.busy[e.id] = pr; return pr;
 }
-/* the 📐 builder's Save (patch ESTFLOW hook in doSave): a person saved it → the job's portal gets it (a text-in draft waits for "📤 Put in portal") */
+/* the 📐 builder's Save (patch ESTFLOW hook in doSave) — patch ESTREVIEW: Save keeps it in the CRM; the portal gets it only after Send is approved */
 function onSave(est){
   try {
+    if (est) return;   /* patch ESTREVIEW (owner decision 4): Save never puts a proposal in the portal — Send (approved) does */
     if (!est || !est.id || !allowed()) return;
     var id = s(est.id), n = 0;
     (function go(){ n++; var e = estById(id), pid = e ? s(e.pid || e.projectId || e.jobId) : '';
@@ -246,7 +246,8 @@ function status(pid, h){
     else if (/signed/i.test(s(k.est.status)) && s(k.est.signedVia) === 'upload') { html = '✅ Signed contract uploaded (' + esc(s(k.est.sourceName) || 'Files & Docs') + ') — it is the job\'s contract.'; cls = 'ok'; }   /* patch FIELDPASTE */
     else if (r && r.inPortal) { html = '✓ In the customer\'s portal to review and sign (portal.grayco-cs.com — they sign in with the job address). Nothing was e-mailed or texted; 📤 Send estimate sends the notice through ✅ Approvals.'; cls = 'ok'; }
     else if (why) { html = 'Not in the customer\'s portal yet — ' + esc(why) + '.'; cls = 'warn'; }
-    else { html = 'Not in the customer\'s portal yet. <button type="button" class="gcef-b pri" data-gcef-a="post">📤 Put in portal</button> <span class="m">Posts the proposal to their portal only — nothing is e-mailed or texted.</span>'; cls = 'warn'; }
+    else if (r && r.status === 'pending') { html = '⏳ Waiting for approval on ✅ Approvals — it shows in the customer\'s portal once Send is approved.'; cls = 'warn'; }   /* patch ESTREVIEW */
+    else { html = 'Not in the customer\'s portal. <button type="button" class="gcef-b pri" data-gcef-a="post">📤 Send (needs approval)</button> <span class="m">Makes one ✅ Approvals card — the proposal shows in their portal only after it is approved.</span>'; cls = 'warn'; }
     box.className = 'gcef-st ' + cls; box.innerHTML = html;
   });
 }

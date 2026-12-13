@@ -17,6 +17,8 @@
          legal   items flagged legal;
        and always (GOLIVE2): the job-paid thank-you + Google review request (kind thank_you — a person always approves it) and a
        lead's first e-mail (lead_first_contact — never a day late); a lead-source card (lead_source / lead_source_adj, patch LEADSRC);
+       patch ESTREVIEW (owner 12/13): the estimate follow-up texts on day 3 and 7 (estimate_followup) and the signed-estimate kickoff
+       cards (deposit invoice draft, welcome note, draft schedule — meta.kickoff);
        and always: an item a person put ⏸ On hold, a rejected one (it is not waiting), owner money / permission kinds
        (office-kinds.js isAdminOnly: payroll, offer letters, referral credits, ad spend …), an item a PM approved as "don't
        send", the sub-contact card (someone must pick what to share), and one whose automatic send already failed once.
@@ -37,6 +39,7 @@ const DEFAULTS = { on: true, start: '2027-02-01', hours: 24, exclude: { price: t
 const OPEN_H = 8, CLOSE_H = 18, REMIND_MS = 4 * 3600e3, REMIND_OPEN_H = 7;
 const EXCL_LABEL = { price: '💲 price change', ads: 'paid ads / spends money', payments: 'payment or refund', security: 'security', legal: 'legal',
   hold: '⏸ on hold', review: 'thank-you / review request — a person always approves it', late: 'a lead reply is never sent a day late', january: 'a January card — a person approves or dismisses it', adminOnly: 'owner money / permission decision', noSend: 'a PM asked not to send it', choice: 'someone must pick what to share', estimator: 'a bid with no PDF — the estimator decides', failed: 'the automatic send failed', leadsrc: 'lead-source decision — the Owner / Admin always answers it',
+  estfollow: 'estimate follow-up text (day 3 / 7) — a person always approves it (owner 12/13)', kickoff: 'signed-estimate kickoff (deposit / welcome / schedule) — the PM approves it', record: 'a record change — always a person',
   customer: 'goes to a customer / GC / adjuster / the public — a person always approves it (owner 12/13)', outside: 'goes to a sub or supplier — waits for a person', high: 'high risk — always a person, one at a time' };
 
 function s(v){ return v == null ? '' : String(v).trim(); }
@@ -107,6 +110,8 @@ function excluded(x, cfg){
   if (/thank_?you|review_req/.test(k)) return 'review';   /* patch GOLIVE2 */
   if (k === 'lead_first_contact') return 'late';           /* patch GOLIVE2 */
   if (k === 'record_fix') return 'record';                 /* patch SRVJOBS: a record change (paid / archive / job link) — always a person */
+  if (/^(jan_)?estimate_?follow/.test(k) || m.autoCard === 'estimate_followup' || m.auto === 'estimate_followup') return 'estfollow';   /* patch ESTREVIEW (owner decision 7): estimate follow-up texts (day 3 / 7) — ALWAYS a person */
+  if (m.kickoff === true) return 'kickoff';               /* patch ESTREVIEW (owner decision 3): the signature kickoff cards — the PM approves */
   if (/^lead_source/.test(k) || m.leadSource === true) return 'leadsrc';
   if (m.neverAuto === true || k === 'mkt_spend' || k === 'mkt_postretry') return 'choice';   /* patch MKTTRENDS: ad spend suggestions, trend-timed posts and post retries wait for a person — never by themselves */   /* patch LEADSRC (owner 12/10): a lead-source decision is the owner's, never automatic */
   if (m.january === true) return 'january';                /* patch GOLIVE2 JANUARY: a card made in January — a person approves or dismisses it */

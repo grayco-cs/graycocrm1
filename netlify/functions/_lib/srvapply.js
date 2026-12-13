@@ -12,10 +12,11 @@
       own setters (_setInvoices / _setExpenses: merged by id, stamped updatedAt) and reports done (op apply_done).
       Every op is idempotent (the draw invoice has a fixed id; "paid" / "archived" / "on job X" applied twice is the same).
    Ops: create_invoice { invoice }, mark_paid { invoiceId, paymentId }, set_expense_job { expenseId, pid }, set_invoice_job
-   { invoiceId, pid }, archive_invoice { invoiceId, why } — archive only, never a delete. */
+   { invoiceId, pid }, archive_invoice { invoiceId, why } — archive only, never a delete; sched_from_template { pid, tpl, start } (patch ESTREVIEW:
+   the job type's schedule template → the job's schedule, after the PM approved the card _lib/estkickoff.js made at signing). */
 'use strict';
 const KEY = 'gc_srv_apply';
-const OPS = ['create_invoice', 'mark_paid', 'set_expense_job', 'set_invoice_job', 'archive_invoice', 'post_expense', 'escalate_expense'];   /* round 3: expense 5-day rules */
+const OPS = ['create_invoice', 'mark_paid', 'set_expense_job', 'set_invoice_job', 'archive_invoice', 'post_expense', 'escalate_expense', 'sched_from_template'];   /* round 3: expense 5-day rules; patch ESTREVIEW: the signed job's draft schedule */
 const CLAIM_MS = 5 * 60e3;
 function s(v){ return v == null ? '' : String(v).trim(); }
 

@@ -37,7 +37,7 @@ const SWITCH = [
   'lead_good_text',           /* "a PM will reach out shortly" on GOOD — welcome.js does not cover GOOD / assignment, so it stays */
   'text_auto_answers',        /* automatic replies to customers' texts */
   'appt_confirmations',       /* appointment confirmations + day-before reminders */
-  'estimate_followups',       /* GOLIVE2: estimate TEXTS on day 3 and day 7 (no approval; replaces the day 2 / 5 / 10 e-mails) */
+  'estimate_followups',       /* GOLIVE2: estimate TEXTS on day 3 and day 7 (patch ESTREVIEW: always an approval card; replaces the old e-mail nudges) */
   'invoice_email_queue',      /* new client invoice → e-mail on ✅ Approvals */
   'final_invoice_reminders',  /* final invoice e-mail + 15-day reminders */
   'ar_reminders',             /* past-due reminders 7 / 15 / 30 days on ✅ Approvals */
@@ -187,7 +187,7 @@ const JAN_SAY = { welcome: '👋 Welcome', appt: '📅 Appointment notice', remi
                       exception (the first-appointment welcome from a lead) becomes the same card; its approval still passes
                       data-entry mode for exactly that message (meta.apptWelcome → portal.js janReplay).
    The missed-call text-back and the lead qualify text stay automatic (owner 12/13, no change). */
-function alwaysCardOf(kind){ const k = s(kind); if (k === 'lead_good_text') return 'lead_good_text'; if (/^welcome_/.test(k)) return 'customer_welcome'; return ''; }
+function alwaysCardOf(kind){ const k = s(kind); if (k === 'lead_good_text') return 'lead_good_text'; if (/^welcome_/.test(k)) return 'customer_welcome'; if (k === 'estimate_followup') return 'estimate_followup'; return ''; }   /* patch ESTREVIEW (owner decision 7): estimate follow-up texts — ALWAYS a card, never the 24 h rule */
 function janLabel(kind){ const k = s(kind).replace(/^welcome_/, ''); return JAN_SAY[k] || JAN_SAY[s(kind)] || ('Automatic message (' + s(kind) + ')'); }
 function escH(v){ return s(v).replace(/[&<>"]/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 function whenSay(ms){ try { return new Date(ms).toLocaleString('en-US', { timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return new Date(ms).toISOString(); } }
@@ -214,7 +214,7 @@ async function januaryCard(lk, body, ctx){
       jobId: s(ctx.pid), jobName: s(ctx.jobName), pm: '', pmEmail: '', channel: m.channel, to: m.to, subject: m.subject || (m.channel === 'sms' ? label : ''), html: m.html || ('<p>' + escH(m.text) + '</p>'), text: m.text,
       attachments: [], steps: ['admin'], step: 'admin', approvals: [], officeOk: true, status: 'waiting', createdAt: now, updatedAt: now, priority: isFinite(exp) ? 'high' : 'normal', urgency: isFinite(exp) ? 'high' : 'normal', adminSince: now,
       meta: { january: ac0 ? jan : true, autoCard: ac0 || undefined, preselect: ac0 === 'customer_welcome' ? true : undefined, risk: ac0 ? 'low' : undefined, apptWelcome: awPass || undefined, auto: s(ctx.kind), replay: m.replay, sourceAt: ctx.sourceAt || undefined, expiresAt: isFinite(exp) ? new Date(exp).toISOString() : undefined, expireWhy: ctx.expireWhy || undefined,
-        note: (ac0 && !jan ? (ac0 === 'lead_good_text' ? 'Owner 12/13: the lead "a project manager will reach out" text waits for the office / an admin. Not answered in 24 h (from Feb 1, 2027) → it goes by itself.' : 'Owner 12/13: every new-customer welcome / appointment notice waits for one tap (pre-selected in "Approve all low-risk"). Untick it to skip this customer.') + ' Approve & send to send it exactly as written, or dismiss it.' : 'January (owner 12/4): automatic messages wait for a person this month. Approve & send to send it exactly as written, or dismiss it.') + (isFinite(exp) ? ' Not approved before ' + whenSay(exp) + ' → it expires and is never sent late.' : '') + (m.note || '') } };
+        note: (ac0 && !jan ? (ac0 === 'estimate_followup' ? 'Owner 12/13: every estimate follow-up text (day 3 / day 7) waits for a person — it never goes by itself, not even after Feb 1.' : ac0 === 'lead_good_text' ? 'Owner 12/13: the lead "a project manager will reach out" text waits for the office / an admin. Not answered in 24 h (from Feb 1, 2027) → it goes by itself.' : 'Owner 12/13: every new-customer welcome / appointment notice waits for one tap (pre-selected in "Approve all low-risk"). Untick it to skip this customer.') + ' Approve & send to send it exactly as written, or dismiss it.' : 'January (owner 12/4): automatic messages wait for a person this month. Approve & send to send it exactly as written, or dismiss it.') + (isFinite(exp) ? ' Not approved before ' + whenSay(exp) + ' → it expires and is never sent late.' : '') + (m.note || '') } };
     const iid = item.id, has = function(l){ return l.some(function(x){ return s(x && x.id) === iid; }); };
     const r = await core().kvListUpdate(core().AQ_KEY, function(l){ return has(l) ? null : { list: l.concat([item]), check: has }; });
     if (!r || r.ok === false) throw new Error('the approvals list could not be written');

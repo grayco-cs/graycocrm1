@@ -178,7 +178,11 @@ function forEst(e, explicitId){
   if (want) return get(want);
   var p = jobOfEst(e), at = firstAt(e);
   if (!at) return null;
-  var my = personalFor(e, at); if (my) return my.t;   /* ROOFTPL:mydef */   /* the creator's own default ('std' → the GrayCo standard) */
+  var my = personalFor(e, at); if (my) return my.t;   /* ROOFTPL:mydef */
+  if (at >= '2026-12-14' && W._gcEstShape) {   /* patch ESTREVIEW (owner decision 6): homeowner jobs → GrayCo Residential, commercial / new construction → GrayCo standard */
+    var lay = W._gcEstShape.layoutFor(W._gcEstShape.keyOf(e.jobType) || W._gcEstShape.typeOfRec(p) || 'Residential');
+    return lay === 'std' ? null : (get(lay) || null);
+  }   /* the creator's own default ('std' → the GrayCo standard) */
   var L = list();
   for (var i = 0; i < L.length; i++) {
     var t = L[i];

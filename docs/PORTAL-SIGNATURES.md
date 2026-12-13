@@ -1,7 +1,7 @@
 # Signatures in the customer portal, estimate follow-ups, closeout, year-end archive, referrals (patch AUTO5)
 
 Owner (10/21): "the job is probably already a job if we send an estimate out anyway … but I do want all signatures to
-be in their portal." All change orders need a signature. Estimate nudges on day 2, 5 and 10. When the final invoice is
+be in their portal." All change orders need a signature. Estimate follow-ups: texts on day 3 and 7, each an ✅ Approvals card (owner 12/13). When the final invoice is
 paid: warranty in the portal, review request, 11-month checkup, job closed; every year's closed jobs in one file.
 "Contact your PM about our referral program."
 
@@ -32,9 +32,21 @@ Nothing to set up on Netlify: it uses the portal's settings (SUPABASE_*, RESEND_
 ## Estimate follow-ups (runs every hour with portal-reminders.js)
 
 For a sent estimate / contract (its "please sign" e-mail went out, or a job with `proposalSentAt` still bidding):
-day 2 → a follow-up e-mail waits on ✅ Approvals (the PM); once approved and sent, **day 5 and day 10 go out by
-themselves with the text that was approved** (8 AM–6 PM Central), from the PM. Stops when it is signed, declined,
-taken back, the job is lost or deleted, or the PM rejects the first one.
+a short follow-up TEXT on day 3 and day 7 (`_lib/estfollow.js`) — **every one is an ✅ Approvals card** (owner decision 12/13):
+a person sends or dismisses it, and the Feb 1 "auto-approve after 24 hours" rule never takes it (`_lib/autoappr.js` 'estfollow').
+Stops when it is signed, declined, taken back, or the job is lost or deleted. (The old e-mail nudges are gone.)
+
+## When the customer signs (owner decision 12/13, patch ESTREVIEW)
+
+Three cards go on ✅ Approvals for the job's PM (`_lib/estkickoff.js`): a **deposit invoice draft** (approve → the CRM makes the
+draft invoice, which then goes through the normal invoice approval), a **welcome note** (approve → e-mailed with the portal link),
+and a **draft schedule** from the job type's schedule template (approve → the tasks go on the job's schedule). Nothing is sent or
+scheduled until approved. In data-entry mode the cards are still made; nothing leaves.
+
+## When the customer sees a proposal
+
+Only after its **Send is approved** (the "please sign" e-mail approved and sent, or the portal approval given). Saving an estimate
+keeps it in the CRM — it never puts the proposal in the portal by itself.
 
 ## Closeout autopilot
 

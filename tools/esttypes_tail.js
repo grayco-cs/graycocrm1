@@ -188,7 +188,7 @@ function badge(b){
   try {
     var k = cur(); if (!b || k === 'Commercial' || G('useOvr')) return;
     var m = parseFloat(G('jobMult')); if (!isFinite(m)) return;
-    var t = cfg(k).target; if (Math.abs(multOfPct(t) - m) < 1e-9) b.textContent = t + '% margin (x' + multOfPct(t) + ') ' + short(k).toLowerCase() + ' target';
+    var t = cfg(k).target; if (Math.abs(multOfPct(t) - m) < 1e-9) b.textContent = (W._gcEstShape ? W._gcEstShape.label(multOfPct(t)) : t + '% margin (x' + multOfPct(t) + ')') + ' — ' + short(k).toLowerCase() + ' target';
   } catch (e) {}
 }
 /* "Target 40% · alert below 30%" under the summary, red when the estimate is under the alert low */
@@ -514,6 +514,10 @@ function css(){
   D.head.appendChild(st);
 }
 
+/* patch ESTREVIEW (owner 12/13): ONE margin config — these targets + the large-commercial margin are what every screen reads */
+function largePct(){ var st = G('settings'), v = parseFloat(st && st.comMarginPct); return isFinite(v) && v > 0 && v < 95 ? v : 20; }
+function marginSummary(){ var E = W._gcEstShape; if (!E) return ''; var c = E.cfgFrom(G('settings'));
+  return '<div class="etc-m" data-ets-summary="1" style="margin:4px 0 8px"><b>Margin defaults (one source of truth):</b> ' + ORDER.map(function(k){ return esc(TYPES[k].short) + ' ' + esc(E.label(E.multOf(c[k]))) + (k === 'Commercial' ? ' — over $500,000: ' + esc(E.label(E.multOf(c.CommercialLarge))) : ''); }).join(' · ') + '. Price = cost ÷ (1 − margin). Saved estimates keep their own numbers.</div>'; }
 /* ── ⚙ Settings → Estimate types (tabs; owners / executives edit) ── */
 var SET_TAB = 'Commercial';
 function settingsCard(){
@@ -527,7 +531,7 @@ function settingsCard(){
     '<div class="ets-tabs" role="tablist">' + ORDER.map(function(x){ return '<button type="button" role="tab" class="ets-tab' + (x === k ? ' on' : '') + '" aria-selected="' + (x === k) + '" data-ets-tab="' + esc(x) + '">' + esc(TYPES[x].label) + '</button>'; }).join('') + '</div>' +
     '<div class="etc-g"><label>Target margin % (new estimates price to this)<input type="number" id="ets-target" min="1" max="90" step="0.5" value="' + esc(c.target) + '"' + dis + '></label>' +
     '<label>Alert low % (warn under this)<input type="number" id="ets-alert" min="1" max="90" step="0.5" value="' + esc(c.alert) + '"' + dis + '></label></div>' +
-    (k === 'Commercial' ? '<div class="etc-m" style="margin-bottom:6px">Commercial over $500,000 keeps “Commercial default margin” below (large commercial).</div>' : '') +
+    (k === 'Commercial' ? '<div class="etc-g"><label>Large commercial margin % (contract over $500,000)<input type="number" id="ets-large" min="1" max="90" step="0.5" value="' + esc(largePct()) + '"' + dis + '></label></div>' : '') + marginSummary() +
     '<div class="etc-m" style="margin-bottom:6px">Proposal: ' + esc(c.proposal) + (payInfo(k) ? ' Payment terms: ' + esc(payInfo(k)) + ' (from the proposal ⚙ Rules).' : '') + '</div>' +
     '<div style="font-size:12px;font-weight:700;margin-top:6px">Tools shown for ' + esc(c.label) + '</div><div class="ets-tools">' + allTools.map(function(t){ return '<label><input type="checkbox" data-ets-tool="' + esc(t) + '"' + (c.tools.indexOf(t) >= 0 ? ' checked' : '') + dis + '>' + esc(TOOL_LABEL[t] || t) + '</label>'; }).join('') + '</div>' +
     '<div style="font-size:12px;font-weight:700;margin-top:10px">Bid items by default for ' + esc(c.label) + '</div><div class="etc-m">Lines in these trades go out for sub bids — no internal price; the estimator can still flip any line.</div><div class="ets-tools">' + CATS0.map(function(t){ return '<label><input type="checkbox" data-ets-bid="' + esc(t) + '"' + (c.bidCats.indexOf(t) >= 0 ? ' checked' : '') + dis + '>' + esc(t) + '</label>'; }).join('') + '</div>' +
@@ -538,7 +542,8 @@ function saveType(k, o){
   if (!isAdmin()) return { ok: false, error: 'Only owners and executives change estimate types.' };
   var st = G('settings'); if (!st) return { ok: false, error: 'Open the 📐 Estimate Builder first.' };
   st.estTypes = Object.assign({}, st.estTypes || {});
-  if (o === null) delete st.estTypes[k];
+  if (o === null) { delete st.estTypes[k]; if (k === 'Commercial') st.comMarginPct = 20; }
+  else if (k === 'Commercial' && o.large != null && s(o.large) !== '') { var lg = pctOk(o.large); if (!lg) return { ok: false, error: 'Margins are between 1 and 90 %.' }; st.comMarginPct = lg; }
   else { var t = pctOk(o.target), a = pctOk(o.alert); if (!t || !a) return { ok: false, error: 'Margins are between 1 and 90 %.' };
     st.estTypes[k] = { target: t, alert: a, tools: arr(o.tools).map(s).filter(Boolean), bidCats: o.bidCats ? arr(o.bidCats).map(s).filter(Boolean) : TYPES[k].bidCats.slice(), by: (function(){ try { return s(W.__GC_AUTH__.email()); } catch (e) { return ''; } })(), at: new Date().toISOString() }; }
   try { if (typeof saveSettingsDB === 'function') saveSettingsDB(); } catch (e) { warn(e); }   // eslint-disable-line no-undef
@@ -562,7 +567,7 @@ D.addEventListener('click', function(ev){
     if (t.hasAttribute('data-ets-save')) {
       var tl = [].slice.call(D.querySelectorAll('[data-ets-tool]')).filter(function(x){ return x.checked; }).map(function(x){ return x.getAttribute('data-ets-tool'); });
       var bc = [].slice.call(D.querySelectorAll('[data-ets-bid]')).filter(function(x){ return x.checked; }).map(function(x){ return x.getAttribute('data-ets-bid'); });
-      var r = saveType(SET_TAB, { target: ($('ets-target') || {}).value, alert: ($('ets-alert') || {}).value, tools: tl, bidCats: bc });
+      var r = saveType(SET_TAB, { target: ($('ets-target') || {}).value, alert: ($('ets-alert') || {}).value, large: ($('ets-large') || {}).value, tools: tl, bidCats: bc });
       settingsCard(); var m = $('ets-msg'); if (m) { m.textContent = r.ok ? 'Saved.' : r.error; m.style.color = r.ok ? '#15803d' : '#b91c1c'; } return; }
     if (t.hasAttribute('data-ets-reset')) { var r2_ = saveType(SET_TAB, null); settingsCard(); var m2 = $('ets-msg'); if (m2) { m2.textContent = r2_.ok ? 'Back to the defaults.' : r2_.error; m2.style.color = r2_.ok ? '#15803d' : '#b91c1c'; } return; }
   } catch (e) { warn(e); }
