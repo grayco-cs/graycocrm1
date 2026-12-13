@@ -2335,6 +2335,8 @@ async function aqSend1(item, now){
   return G.withSource(src, function(){ return aqSend0(item, now); }, s(item.kind));
 }
 async function aqSend0(item, now){
+  let poPaper = null;   /* patch POPAPER: an approved supplier PO goes with its PDF (blank qty / already sent → refused, nothing sent) */
+  if (item && s(item.kind) === 'supplier_po') { poPaper = await require('./_lib/po-send.js').before(exports._core, item); if (!poPaper.ok) return poPaper; if (poPaper.skip) poPaper = null; else if (poPaper.html) { item.html = poPaper.html; item.subject = poPaper.subject; } }
   if (item && /^(draw_draft|record_fix)$/.test(s(item.kind))) return require('./_lib/srvapply.js').onApproved(item, now);   /* patch SRVJOBS: an approved record change — the CRM page applies it, nothing is sent */
   if (item && s(item.kind) === 'bid_review') return require('./_lib/bidreview.js').onApproved(item, now);   /* patch BIDPDF2: ✅ Include a bid with no PDF — nothing is sent to anyone */
   if (item && item.meta && (item.meta.january === true || item.meta.autoCard) && item.meta.replay) return janReplay(item, now);   /* patch GOLIVE2 JANUARY; APPRINBOX: the always-card customer messages */
@@ -2417,6 +2419,7 @@ async function aqSend0(item, now){
       });
     } catch (e) { return { ok: false, error: 'Could not make the invoice PDF (' + clip(e && e.message || e, 80) + ').' }; }
   }
+  if (poPaper && poPaper.att) payload.attachments = (payload.attachments || []).concat([poPaper.att]);   /* patch POPAPER: the PO PDF (supplier copy) */
   /* patch W9AUTO: GrayCo's signed W-9, dated the day it goes out (_lib/w9auto.js) */
   if ((item.attachments || []).some(function(a){ return a && a.kind === 'w9dated'; })) {
     try { payload.attachments = (payload.attachments || []).concat([await require('./_lib/w9auto.js').attachment()]); }
@@ -2470,6 +2473,7 @@ async function aqSend0(item, now){
     if (item.kind === 'final_invoice' && m.invoiceId) await patchMail(m.invoiceId, { first_sent_at: now, last_reminder_at: now, last_result: 'sent' });
     if (item.kind === 'final_reminder' && m.invoiceId) await patchMail(m.invoiceId, { reminders: num(m.reminders) || 1, last_reminder_at: now, last_result: 'reminded' });
   } catch (e) {}
+  if (poPaper) { try { await require('./_lib/po-send.js').after(exports._core, item, now, poPaper); } catch (e) {} }   /* patch POPAPER: PO → sent, its PDF kept for the job's documents */
   return { ok: true };
 }
 /* patch AP2: an approver's edits (To, CC, subject, body / text message), recorded with who and when */
