@@ -11,7 +11,7 @@
 import { geometryFromOps, textRuns, isScan, setLayerNames, layerNamesOf } from './pdfvector.js';
 import { readRoofPlan } from './roofplan.js';
 import { readElevationVeneer } from './elevwalls.js';
-import { fixtureShapes } from './fixtures.js';
+import { fixtureShapes, squaresOfSize } from './fixtures.js';
 import { sheetScale, scaleLabel, parseDim } from './planscale.js';
 import { sheetIdentity, sheetIndex, levelMarks, levelHeights, ceilingTags, levelName, levelFromText, DISC_NAME } from './plansheets.js';
 import { readFloorPlan, readDisciplineSheet, findGrid, alignByGrid, alignByOutline, xf, titleCase } from './vectorplan.js';
@@ -78,6 +78,7 @@ export function sheetFromGeom(s, geom) {
   if (s.plan && pl && pl.wallSegs >= 50) s.plan.byLayers = true;
   if (s.disc === 'A' && s.kind === 'plan') try { s.decks = readDecks(s.texts, geom, k); s.stairs = readStairs(geom, k); } catch (e) { /* none read */ }   /* + AUTOTAKEOFF round 4 */
   if (s.disc === 'A' && s.kind === 'plan') try { s.fixtures = fixtureShapes(geom, k, s.W, s.H).counts; } catch (e) { /* none read */ }   /* + PBSWEEP round 3: toilets / sinks drawn as symbols */
+  if (s.disc === 'A' && s.kind === 'plan') try { const T = s.texts || [], lab = T.map(t => { const up = T.find(q => q !== t && Math.abs((q.x) - (t.x)) < 30 && (t.y - q.y) > 0 && (t.y - q.y) < 16); return /\b(\d{1,2})\s*[X×]\s*(\d{1,2})\b.*\b(POST|COLUMN)S?\b/i.exec((up ? up.text + ' ' : '') + String(t.text || '')); }).find(m => m && m[1] === m[2]);   /* a label wrapped onto two lines */ if (lab) s.posts = { size: lab[1] + 'x' + lab[2], n: squaresOfSize(geom, k, +lab[1] / 12, s.W).length }; } catch (e) { /* none read */ }   /* + PBSWEEP round 3: posts drawn as squares of the labelled size */
   if (s.disc !== 'A' && s.disc !== 'G' && pl && pl.wallSegs >= 200 && ['mep', 'plan', 'enlarged'].includes(s.kind)) {   /* the architect's walls as this sheet's background */
     try { const lp = readFloorPlan({ ...geom, segs: planSegs(geom) }, [], k, s.W, s.H); if (lp && lp.walls.length >= 20) { delete lp.outside; s.layerPlan = lp; } } catch (e) { /* keep the sheet without it */ }
   }

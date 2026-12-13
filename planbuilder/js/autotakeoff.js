@@ -695,6 +695,26 @@ export function tradesFromSet(set, opts = {}) {
   /* + AUTOTAKEOFF round 3: stone / brick veneer and wainscots named on the sheets — a blank line (the area is not measured here);
      the height only when a dimension is printed beside a "T.O. STONE" / "WAINSCOT" label, else it stays Needs info — never guessed */
   try { siteLines(set).forEach(x => x.flag ? fl(x.trade, flag(x.kind, x.flag)) : add(item(x.trade, x.item, x.qty, x.unit, x.ref, x.method, 'yellow', x.extra))); } catch (e) { /* none read */ }   /* + AUTOTAKEOFF round 4 */
+  /* + PBSWEEP round 3: named items — posts drawn as squares of their labelled size, beams / fireplace inserts / storm-shelter doors /
+     a concrete shelter as their labels name them (labels wrapped onto two or three lines joined). Counts are "check" quantities. */
+  try {
+    const posts = levels.map(L => ({ L, p: (sheetOfLevel(L) || {}).posts })).filter(o => o.p && o.p.n);
+    if (posts.length) { const best = posts.slice().sort((a, b) => b.p.n - a.p.n)[0];
+      add(item('specialties', `Posts ${best.p.size} (drawn as ${best.p.size}" squares)`, best.p.n, 'EA', best.L.sheet, `counted: squares of the labelled post size on the ${best.L.name} plan (${posts.map(o => o.L.name + ' ' + o.p.n).join(', ')}; the most on one floor — posts running past a floor are drawn on each) — check, and the lengths`, 'yellow', { review: true })); }
+    const joined = []; sheets.forEach(x => { const T = x.texts || []; T.forEach(t => { const below = T.filter(q => q !== t && Math.abs(q.x - t.x) < 30 && q.y > t.y && q.y - t.y < 30).sort((a, b) => a.y - b.y); joined.push({ sheet: x, kind: x.kind, text: [t, ...below.slice(0, 2)].map(q => s(q.text).trim()).join(' ').replace(/\s+/g, ' '), first: s(t.text).trim() }); }); });
+    const NAMED = [
+      ['Beam', /\b(\d{1,2}\s*[xX]\s*\d{1,2})\s+(R\.?\s?C\.|ROUGH\s+CEDAR\b|GLULAM\b|LVL\b|PSL\b|CEDAR\b|TIMBER\b)[^;]*?\bBEAMS?\b(,?\s*STAINED)?/i, true],
+      ['Fireplace insert', /\b(WOOD\s+FIREPLACE\s*(INSERT)?|(GAS\s+)?FIREPLACE\s+INSERT|INSERT\s*-\s*FIREPLACE)\b/i, false],
+      ['Storm shelter door', /\b(\d{4}\s+)?HM\s+STORM\s+SHELTER\s+DOOR\b|\bSTORM\s+SHELTER\s+DOOR\b/i, true],
+      ['Storm shelter (cast-in-place concrete)', /\bCAST\s+IN\s+PLACE\s+CONCRETE\s+SHELTER\b|\bCONCRETE\s+(STORM\s+)?SHELTER\b/i, null]];
+    NAMED.forEach(([name, re, count]) => {
+      const hits = joined.filter(j => { const m = re.exec(j.text); return m && j.text.indexOf(m[0]) < j.first.length + 1; });   // the label starts on its first line (no double counting the wrapped lines)
+      if (!hits.length) return; const m = re.exec(hits[0].text), ref = [...new Set(hits.map(h => h.sheet.number))].join(', ');
+      const uniq = [...new Map(hits.map(h => [h.sheet.number + '|' + h.text, h])).values()].filter((h, i, a) => !a.some((o, j) => j !== i && o.sheet === h.sheet && o.text.length > h.text.length && o.text.includes(h.text.slice(0, 12))));   // a wrapped label's later lines are not another label
+      if (count === null) add(item('specialties', `${name} — “${m[0]}”`, null, 'CY', ref, 'named on the plans; walls / lid not measured — enter value', null, { needsInfo: 'the shelter walls and lid (a section / detail)' }));
+      else add(item('specialties', `${name} — ${m[0]}`, count ? uniq.length : 1, 'EA', ref, count ? `counted: labels on the sheets (${uniq.length}) — check` : `named on ${ref} — 1 assumed per label group, check`, 'yellow', { review: true }));
+    });
+  } catch (e) { /* no named items */ }
   try { const venSF = sheets.reduce((a, x) => a + ((x.veneer && x.veneer.stoneSF) || 0), 0);   /* + PBSWEEP round 3: the stone measured on the elevations */
     stoneLines(set).forEach(x => { const meas = venSF && /exterior/.test(x.item); add(item('specialties', x.item, meas ? Math.round(venSF) : null, 'SF', x.ref, meas ? 'measured: the stone pattern drawn on the exterior elevations (see Siding & envelope)' : x.method, meas ? 'yellow' : null, meas ? {} : { needsInfo: x.needsInfo, height: x.height })); }); } catch (e) { /* no stone */ }
   try { applyCommercial(T, set, xt); if (set.layers) placeTagged(set, T); } catch (e) { top.push(flag('commercial', 'The commercial schedules could not be merged: ' + s(e && e.message))); }

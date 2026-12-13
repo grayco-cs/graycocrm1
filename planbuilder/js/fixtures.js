@@ -62,3 +62,15 @@ export function fixtureShapes(geom, k, W, H, debug) {
     if (quads.size >= 3) { seen.push(d); out.counts.shower++; if (debug) out.items.push({ kind: 'shower', x: d.x, y: d.y, w: 0, h: 0, len: ends.length }); } });
   return out;
 }
+
+/** + PBSWEEP round 3: posts / columns drawn as small squares of a stated size ("8X8 STAINED CEDAR POST" → 0.67 ft): the squares'
+ *  centres (sheet points), one per post. → [{ x, y }] */
+export function squaresOfSize(geom, k, sideFt, W) {
+  const lo = sideFt * 0.8 / k, hi = sideFt * 1.25 / k, tol = 0.6;
+  const H = (geom.segs || []).filter(s => !s.d && Math.abs(s.y2 - s.y1) < tol && Math.abs(s.x2 - s.x1) >= lo && Math.abs(s.x2 - s.x1) <= hi && Math.max(s.x1, s.x2) < (W || 1e9) * 0.9)
+    .map(s => ({ x0: Math.min(s.x1, s.x2), x1: Math.max(s.x1, s.x2), y: (s.y1 + s.y2) / 2 }));
+  const out = [];
+  H.forEach(a => { const L = a.x1 - a.x0; H.forEach(b => { if (b === a || b.y <= a.y) return; const d = b.y - a.y; if (Math.abs(d - L) > L * 0.15 || Math.abs(b.x0 - a.x0) > tol * 2 || Math.abs(b.x1 - a.x1) > tol * 2) return;
+    const c = { x: (a.x0 + a.x1) / 2, y: a.y + d / 2 }; if (!out.some(o => Math.hypot(o.x - c.x, o.y - c.y) < L * 0.6)) out.push(c); }); });
+  return out;
+}
