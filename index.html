@@ -4729,7 +4729,7 @@ var ROWS = [
   ['bid_portal_drafts', 'rec', 'C', 0, 1, 'server', 'Bid-portal drafts', 'Creates the draft bid-portal jobs that waited for the portal.'],   /* BPDRAFTSON (owner 11/9: yes turn on bid portal drafts) */
   ['x10_code_wipe', 'rec', 'C', 0, 0, 'server', 'Access-code wipe', 'Deletes the stored door / gate codes of closed jobs.'],
   ['auto_clockout', 'rec', 'C', 0, 1, 'server', 'Auto clock-out after 5 PM', 'An hourly person still clocked in after 5 PM Central with no CRM activity for 30 minutes (Payroll → Settings) is clocked out at their last activity, marked "auto clock-out (left after 5 PM)"; a To-Do of their own the next morning. Never texts or e-mails.'],   /* STAYIN (owner 12/9) */
-  ['invoice_autopost', 'rec', 'C', 0, 0, 'page', 'Invoice 1-day auto-post', 'A client draft waiting 24 h is approved by itself → sent (shows in the portal).'],
+  ['invoice_autopost', 'rec', 'C', 0, 0, 'page', 'Invoice 1-day auto-post', 'A client draft waiting 24 h is approved by itself → sent (shows in the portal). Owner decision 12/13: stays OFF — it sends to a customer without a person approving it. Never part of “turn on everything”.', 0, 1],
   ['expense_autopost', 'rec', 'C', 0, 0, 'page', 'Expense 5-day auto-post', 'Matched expenses are posted to the job P&L after 5 days; unmatched ones escalated.'],
   ['progress_autodraw', 'rec', 'C', 0, 0, 'page', 'Progress-slider auto-draw', 'Dragging progress past a draw milestone makes a draw invoice.'],
   ['cc_pct_sync', 'rec', 'C', 0, 0, 'page', 'CompanyCam % -> job %', 'Every 2 minutes copies the progress % read from CompanyCam notes into the job % of each active job (a draw then still needs "Progress-slider auto-draw"). OFF: the job % is left alone.'],
@@ -4914,7 +4914,50 @@ function held(key, n, sample){
 function ran(key){ var now = Date.now(); if (lastRan[key] && now - lastRan[key] < RAN_MS) return; lastRan[key] = now; pendRan[key] = 1; flushSoon(); }
 /* patch SRVJOBS: the server runs these now (netlify/functions/_lib/srvjobs.js) — while its last run is fresh (< 2 h) the page stands down
    (no 'held', no 'ran': the switch is ON, the server does the work). A stale server run → the page takes over again by itself. */
-var SRV_DEFER = { appt_confirmations: 1, supplier_po_drafts: 1, proposal_maker: 1 }, SRV_FRESH = 2 * 3600e3;
+var SRV_DEFER = { appt_confirmations: 1, supplier_po_drafts: 1, proposal_maker: 1, progress_autodraw: 1, auto_mark_paid: 1, expense_job_autofill: 1, legacy_po_route: 1, dup_invoice_delete: 1 }, SRV_FRESH = 2 * 3600e3;   /* __GC_PATCH_SRVJOBS2__ */
+/* patch SRVJOBS round 2: an APPROVED record change (draw invoice draft, mark paid, job link, archive) comes with the automations
+   answer (o.apply); this computer claims it (one computer at a time), applies it with the CRM's own setters (merged by id,
+   updatedAt stamped) and says done. Nothing is applied before the record is on this computer (it waits for the next answer). */
+var APPLYING = {};
+function srvRec(list, id){ return (Array.isArray(list) ? list : []).filter(function(x){ return x && String(x.id) === String(id); })[0] || null; }
+function srvPatch(setter, id, f){ if (typeof setter !== 'function') return false; setter(function(l){ return (Array.isArray(l) ? l : []).map(function(x){ return x && String(x.id) === String(id) ? Object.assign({}, x, f) : x; }); }); return true; }
+function srvApplyOne(a){
+  var c = W._crm || {}, d = a.data || {}, at = new Date().toISOString(), by = 'Approved card' + (a.approvedBy ? ' (' + a.approvedBy + ')' : '');
+  if (a.op === 'create_invoice') {
+    var inv = d.invoice; if (!inv || !inv.id || typeof W._setInvoices !== 'function') return null;
+    if (srvRec(c.invoices, inv.id)) return { ok: true, note: 'already there' };
+    inv = Object.assign({}, inv, { updatedAt: at, approvedVia: by });
+    W._setInvoices(function(l){ l = Array.isArray(l) ? l : []; return l.some(function(r){ return r && r.id === inv.id; }) ? l : l.concat([inv]); });
+    T(function(){ try { if (W._gcQueueInvoiceApproval) W._gcQueueInvoiceApproval(inv); } catch (e) {} }, 400);   /* the customer send still waits for its own approval */
+    return { ok: true, note: 'draft invoice made' };
+  }
+  if (a.op === 'set_expense_job') { var x = srvRec(c.expenses, d.expenseId); if (!x) return null; if (String(x.pid || '') === String(d.pid)) return { ok: true, note: 'already on the job' };
+    return srvPatch(W._setExpenses, d.expenseId, { pid: d.pid, jobLinkedAt: at, jobLinkedBy: by, jobLinkedHow: String(d.how || 'approved card'), updatedAt: at }) ? { ok: true } : null; }
+  var iv = srvRec(c.invoices, d.invoiceId); if (!iv) return null;
+  if (a.op === 'mark_paid') { if (/paid/i.test(String(iv.status || ''))) return { ok: true, note: 'already paid' };
+    return srvPatch(W._setInvoices, iv.id, { status: 'paid', paidDate: d.paidDate || at.slice(0, 10), _autoPaid: true, paidVia: 'payment of the same amount — ' + by, paymentId: d.paymentId || '', updatedAt: at }) ? { ok: true } : null; }
+  if (a.op === 'set_invoice_job') { if (String(iv.pid || '') === String(d.pid)) return { ok: true, note: 'already on the job' };
+    return srvPatch(W._setInvoices, iv.id, { pid: d.pid, updatedAt: at }) ? { ok: true } : null; }
+  if (a.op === 'archive_invoice') { if (iv.archived) return { ok: true, note: 'already archived' };   /* archive, never delete */
+    return srvPatch(W._setInvoices, iv.id, { archived: true, archivedAt: at, archivedBy: by, archivedWhy: String(d.why || ''), statusBeforeArchive: iv.status || '', status: 'void', updatedAt: at }) ? { ok: true } : null; }
+  return null;
+}
+function srvApply(list){
+  if (!signedIn() || !Array.isArray(list) || !list.length || !W._crm) return;
+  list.slice(0, 10).forEach(function(a){
+    if (!a || !a.id || APPLYING[a.id]) return;
+    var probe = a.op === 'create_invoice' ? (a.data && a.data.invoice) : (a.op === 'set_expense_job' ? srvRec((W._crm || {}).expenses, (a.data || {}).expenseId) : srvRec((W._crm || {}).invoices, (a.data || {}).invoiceId));
+    if (!probe || (a.op === 'create_invoice' && typeof W._setInvoices !== 'function')) return;   /* not on this computer yet */
+    APPLYING[a.id] = 1;
+    call('POST', { op: 'apply_claim', id: a.id }).then(function(r){
+      if (!r || !r.ok) { delete APPLYING[a.id]; return; }
+      var res = null; try { res = srvApplyOne(r.item || a); } catch (e) { res = { ok: false, note: String(e && e.message || e) }; }
+      if (!res) res = { ok: false, note: 'the record is not on this computer' };
+      return call('POST', { op: 'apply_done', id: a.id, result: res }).then(function(){ delete APPLYING[a.id]; try { console.log('[GC] ✅ approved change ' + a.op + ': ' + (res.note || (res.ok ? 'done' : 'failed'))); } catch (e) {} });
+    }, function(){ delete APPLYING[a.id]; });
+  });
+}
+
 function srvOwns(key){ if (!SRV_DEFER[key]) return false; var t = Date.parse(String(((S.srv || {})[key]) || '')); return isFinite(t) && Date.now() - t < SRV_FRESH && Date.now() - t > -10 * 60e3; }
 function gate(key, count){
   if (on(key)) { if (key !== 'proposal_maker' && srvOwns(key)) return false; ran(key); return true; }
@@ -4930,7 +4973,7 @@ function gate(key, count){
 /* the switches */
 function apply(o){
   if (!o || typeof o !== 'object' || !o.settings) return false;
-  S.row = o.row || {}; S.log = o.log || []; S.admin = !!o.admin; S.serverHeld = o.held || {}; S.srv = (o.srv && typeof o.srv === 'object') ? o.srv : {};   /* __GC_PATCH_SRVJOBS__ */ S.loaded = true; S.at = Date.now(); S.err = '';
+  S.row = o.row || {}; S.log = o.log || []; S.admin = !!o.admin; S.serverHeld = o.held || {}; S.srv = (o.srv && typeof o.srv === 'object') ? o.srv : {}; try { if (Array.isArray(o.apply) && o.apply.length) T(function(){ srvApply(o.apply); }, 0); } catch (e) {}   /* __GC_PATCH_SRVJOBS__ */ S.loaded = true; S.at = Date.now(); S.err = '';
   try { localStorage.setItem(CK, JSON.stringify(S.row)); } catch (e) {}
   try { W.dispatchEvent(new CustomEvent('gc-automations', { detail: { at: S.at } })); } catch (e) {}
   return true;
@@ -4954,6 +4997,7 @@ function op(name){ return call('POST', { op: name }).then(function(o){ if (o && 
 W._gcAutoOn = on;
 W._gcAutoGate = gate;
 W._gcSrvOwns = srvOwns;   /* patch SRVJOBS */
+W._gcSrvApply = srvApply;
 W._gcAutoHeld = held;
 W._gcAutoSince = since;
 W._gcAutomations = { load: load, state: state, set: set, before: function(){ return op('before'); }, defaults: function(){ return op('defaults'); }, flush: flush, reg: R,
@@ -216342,7 +216386,7 @@ function addLead(l){ leadsSave(function(a){ if (!arr(a).some(function(x){ return
 /* ════ the money on an estimate: SELL prices only (the customer never sees cost) ═══════════════════════ */
 function linesOf(e){
   var l = arr(e && e.lines);
-  if (!l.length) { arr(e && e.mats).forEach(function(m){ l.push({ desc: m.name || m.desc, qty: num(m.qty) || 1, cost: num(m.uc != null ? m.uc : m.cost), unit: m.unit, cat: m.cat, type: 'material', supplier: m.supplier || m.vendor || '' }); });
+  if (!l.length) { arr(e && e.mats).forEach(function(m){ l.push({ desc: m.name || m.desc, qty: num(m.qty) || 1, _rawQty: m.qty, cost: num(m.uc != null ? m.uc : m.cost), unit: m.unit, cat: m.cat, type: 'material', supplier: m.supplier || m.vendor || '' });   /* SRVJOBS: _rawQty — the PO keeps a blank blank */ });
     arr(e && e.labor).forEach(function(m){ l.push({ desc: m.desc || m.cat, qty: num(m.hrs != null ? m.hrs : m.qty) || 1, cost: num(m.rate != null ? m.rate : m.cost), unit: 'hr', cat: m.cat || 'Labor', type: 'labor' }); }); }
   return l;
 }
@@ -216566,7 +216610,7 @@ function savePos(list){ S.pos = union(S.pos, list); jset(PO_KEY, S.pos); return 
 function poHtml(po, p){
   return '<p>Hello ' + esc(po.supplier) + ',</p><p>Please quote / confirm the order below for GrayCo Construction Services. Reference our PO <b>' + esc(po.poNo) + '</b> on the confirmation and delivery ticket.</p>' +
     '<table style="border-collapse:collapse;font-size:14px"><tr><th style="text-align:left;border-bottom:1px solid #ccc;padding:4px 8px">Item</th><th style="border-bottom:1px solid #ccc;padding:4px 8px">Qty</th><th style="border-bottom:1px solid #ccc;padding:4px 8px">Unit</th></tr>' +
-    po.items.map(function(i){ return '<tr><td style="padding:4px 8px">' + esc(i.desc) + '</td><td style="padding:4px 8px;text-align:right">' + esc(String(i.qty)) + '</td><td style="padding:4px 8px">' + esc(i.unit || '') + '</td></tr>'; }).join('') + '</table>' +
+    po.items.map(function(i){ return '<tr><td style="padding:4px 8px">' + esc(i.desc) + '</td><td style="padding:4px 8px;text-align:right">' + (i.qty == null ? '<b style="color:#b45309">enter qty</b>' : esc(String(i.qty))) + '</td><td style="padding:4px 8px">' + esc(i.unit || '') + '</td></tr>'; }).join('') + '</table>' +
     '<p>Deliver to: <b>' + esc(p.address || '') + '</b><br>Job: ' + esc(p.name || '') + ' (PO ' + esc(p.autoPO || '') + ')</p><p>Questions: ' + esc(p.pm || 'GrayCo') + ' · (901) 585-0944</p>' +
     '<p><b>Bill to: invoices@grayco-cs.com</b> (put the PO number on every invoice). Send order confirmations to orders@grayco-cs.com.</p>';
 }
@@ -216578,7 +216622,7 @@ function makePOs(e, opts){
   var mats = linesOf(e).filter(function(l){ return /material/i.test(s(l.type)) || (!s(l.type) && arr(e.mats).length); });
   if (!mats.length) { setEst(e.id, { estinPO: { at: nowIso(), count: 0 } }); return Promise.resolve({ ok: true, count: 0 }); }
   var groups = {};
-  mats.forEach(function(l){ var v = vendorFor(l), k = slug(v.name); if (!groups[k]) groups[k] = { v: v, items: [] }; groups[k].items.push({ desc: s(l.desc || l.name), qty: num(l.qty) || 1, unit: s(l.unit), cat: s(l.cat), cost: num(l.cost) }); });
+  mats.forEach(function(l){ var v = vendorFor(l), k = slug(v.name); if (!groups[k]) groups[k] = { v: v, items: [] }; groups[k].items.push({ desc: s(l.desc || l.name), qty: (num(l._rawQty !== undefined ? l._rawQty : l.qty) > 0 ? num(l._rawQty !== undefined ? l._rawQty : l.qty) : null), unit: s(l.unit), cat: s(l.cat), cost: num(l.cost) }); });
   var n = 0, list = Object.keys(groups).map(function(k){
     var g = groups[k]; n++;
     return { id: 'PO_' + e.id + '_' + k, pid: p.id, estimateId: e.id, poNo: s(p.autoPO || 'PO') + '-' + n, supplier: g.v.name, supplierEmail: g.v.email, vendorId: g.v.id, items: g.items,

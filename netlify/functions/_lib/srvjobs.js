@@ -19,7 +19,14 @@
      appt_confirmations   a customer appointment made or moved (≤ 14 days out) → "📅 Confirm …"; the day before, from 4 PM
                           Central → "⏰ Reminder …" (ids appr_appt_*_<job>_<appointment>_<day>, the page's own refs).
                           The first run only learns the schedule (nothing is queued for what was already there).
-   SAFETY: data-entry mode (pause.js) → no drafts at all (as the page: a card made now would be skipped at go-live anyway).
+   ROUND 2 (record changes → DRAFT cards; approve → the CRM page applies it through its own save path, _lib/srvapply.js):
+     progress_autodraw    job % past a draw milestone not billed → draw_draft card (contract × milestone − already invoiced)
+     auto_mark_paid       open client invoice + same-amount payment on the job → record_fix "mark paid?"
+     expense_job_autofill expense on no job, memo carries exactly one job's PO → record_fix "put on job?"
+     legacy_po_route      invoice on no job whose PO is one job's PO → record_fix "put on job?"
+     dup_invoice_delete   duplicate / $0 sub invoice → record_fix "archive?" (archive, never delete)
+     These internal cards are built in data-entry mode too (no customer is involved).
+   SAFETY: data-entry mode (pause.js) → no customer-facing drafts (as the page: a card made now would be skipped at go-live anyway).
    No staff ping is sent here — the cards reach phones through apprping (quiet hours, bundling). Customers / subs / suppliers
    are never contacted from here. Every item has a key: run twice → nothing twice (ledger gc_kv "gc_srvjobs" + the cards'
    own fixed ids). "Since": a job only picks up things that happened after its switch was first seen ON here (no burst).
@@ -32,7 +39,9 @@ const CAP = 10;                         /* items per job per run */
 const PROP_QUIET = 10 * 60e3;           /* the page waits 10 quiet minutes after the last edit */
 const BOOT = '2026-10-24';              /* the page's proposal-maker start (estimates started before it never get one) */
 const WHO = { ok: true, email: 'automation@grayco-cs.com', name: 'CRM (server job)', role: 'system', server: true };
-const KEYS = ['supplier_po_drafts', 'proposal_maker', 'thank_you_queue', 'appt_confirmations'];
+const KEYS = ['supplier_po_drafts', 'proposal_maker', 'thank_you_queue', 'appt_confirmations',
+  'progress_autodraw', 'auto_mark_paid', 'expense_job_autofill', 'legacy_po_route', 'dup_invoice_delete'];   /* round 2: record changes → draft cards */
+const NOT_CUSTOMER = { progress_autodraw: 1, auto_mark_paid: 1, expense_job_autofill: 1, legacy_po_route: 1, dup_invoice_delete: 1 };   /* internal cards: built in data-entry mode too */
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -273,7 +282,141 @@ async function jobAppts(ctx){
   return out;
 }
 
-const JOBS = { supplier_po_drafts: jobPOs, proposal_maker: jobProposals, thank_you_queue: jobThanks, appt_confirmations: jobAppts };
+
+/* ════ round 2: record changes as DRAFT cards (approve → the CRM page applies it, srvapply.js) ═══════════════════════════════ */
+function money(n){ return '$' + (Math.round(num(n) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function invList(data){ const seen = {}, out = []; ['invs', 'invoices'].forEach(function(k){ arr(data[k]).forEach(function(r){ const id = s(r.id); if (id && seen[id]) return; if (id) seen[id] = 1; out.push(r); }); }); return out; }
+function deadInv(r){ return !!(r.deleted || r.archived || /void|cancel|deleted|archiv/i.test(s(r.status))); }
+function projOf(data, pid){ return arr(data.projects).find(function(p){ return s(p.id) === s(pid); }) || null; }
+/* one card (staff only: amounts are fine here) — fixed id, so asking again is harmless */
+async function fixCard(ctx, o){
+  const C = ctx.C, p = o.pid ? projOf(ctx.data, o.pid) : null;
+  const ok = await C.queueApproval({ id: o.id, kind: o.kind, title: s(o.title).slice(0, 120), pid: s(o.pid), jobName: s(p && p.name), pm: p ? C.pmOf(ctx.data, p) : null,
+    channel: 'crm', to: '', subject: s(o.title).slice(0, 200), html: o.html, attachments: [], priority: o.priority || 'normal',
+    meta: Object.assign({ by: WHO.email, server: true, apply: o.apply, risk: o.risk || 'medium' }, o.meta || {}) });
+  return !!ok;
+}
+function cardHtml(lines){ return '<p>' + lines.map(esc).join('<br>') + '</p><p style="color:#55626F">Approve → the CRM makes this change the next time it syncs. Nothing is sent to anyone.</p>'; }
+
+/* progress_autodraw: the job's % reached a draw milestone that is not billed → ONE draw_draft card (the PM approves). The amount is
+   the job's own contract × the milestone − what is already invoiced to the client — never a made-up number. */
+function validDraws(ds){ const raw = String(ds || '').split('/').map(function(x){ return parseFloat(String(x).replace('%', '').trim()); }).filter(function(n){ return !isNaN(n) && n > 0; });
+  const sum = raw.reduce(function(a, b){ return a + b; }, 0); return { ok: raw.length > 0 && Math.abs(sum - 100) < 0.51, raw: raw }; }
+function milestones(p){
+  const v = validDraws(p.drawSchedule), raw = v.ok ? v.raw : validDraws('50/50').raw, total = raw.reduce(function(a, b){ return a + b; }, 0) || 100;
+  let cum = 0; return raw.map(function(share, i){ cum += share; return { n: i + 1, at: Math.round(cum / total * 100) }; });
+}
+async function jobDraws(ctx){
+  const data = ctx.data, L = ctx.L, key = 'progress_autodraw', out = { cards: 0 };
+  const invs = invList(data), aq = await ctx.C.kvListRead(ctx.C.AQ_KEY || 'gc_approval_queue'), have = {}; (aq ? aq.list : []).forEach(function(x){ have[s(x.id)] = 1; });
+  let n = 0;
+  for (const p of arr(data.projects)) {
+    if (n >= CAP) break;
+    if (!s(p.id) || p.importedHistory || p.noAutomations || p.noSend || p.deleted || /lost|dead|cancel|archiv/i.test(s(p.status))) continue;
+    if (p.auto && (p.auto.drawInvoices === false && p.auto.invoiceEmail === false)) continue;
+    const contract = num(p.contract), pct = num(p.pct); if (!contract || !pct) continue;
+    const sur = milestones(p).filter(function(m){ return pct >= m.at; }); if (!sur.length) continue;
+    const top = sur[sur.length - 1], invId = 'INV_AUTO_' + p.id + '_' + top.at, cid = 'appr_draw_draft_' + p.id + '_' + top.at;
+    if (isDone(L, key, cid) || have[cid] || invs.some(function(r){ return s(r.id) === invId; })) continue;
+    const billed = Math.round(invs.filter(function(r){ return s(r.pid) === s(p.id) && r.type === 'client' && !deadInv(r) && r.drawType !== 'change_order'; }).reduce(function(a, r){ return a + num(r.amt); }, 0) * 100) / 100;
+    const target = Math.round(contract * top.at) / 100, amt = Math.round((target - billed) * 100) / 100;
+    if (amt <= 0.01) { markDone(L, key, cid, ctx.iso); continue; }
+    n++;
+    const label = top.at >= 100 ? (billed > 0 ? 'Final' : 'Final (100%)') : ('Draw to ' + top.at + '%'), d = central(ctx.now).ymd;
+    const inv = { id: invId, pid: p.id, type: 'client', drawType: label, client: s(p.client), customer: s(p.client), po: s(p.autoPO || p.po), autoPO: s(p.autoPO || p.po), project: s(p.name),
+      desc: label + ' at ' + pct + '% complete — ' + s(p.name), amt: amt, date: d, due: addDays(d, 30), status: 'draft', createdBy: 'server job (milestone, approved)', isFinal: top.at >= 100, created: d, createdAt: ctx.iso };
+    if (await fixCard(ctx, { id: cid, kind: 'draw_draft', pid: p.id, title: '🧾 Draw invoice draft — ' + label + ' · ' + s(p.name), risk: 'medium',
+      html: cardHtml(['Job: ' + s(p.name) + ' (PO ' + s(p.autoPO) + ')', 'Progress: ' + pct + '% — milestone ' + top.at + '% reached', 'Contract ' + money(contract) + ' × ' + top.at + '% = ' + money(target) + '; already invoiced ' + money(billed), 'Proposed draft invoice: ' + money(amt) + ' (status draft — it still goes through the usual invoice approval before the customer sees it)']),
+      apply: { op: 'create_invoice', target: invId, pid: p.id, data: { invoice: inv } }, meta: { amount: amt, milestone: top.at } })) out.cards++;
+    markDone(L, key, cid, ctx.iso);
+  }
+  return out;
+}
+/* auto_mark_paid: an open client invoice + a payment on the same job with the same amount (not linked yet) → a card */
+async function jobMarkPaid(ctx){
+  const data = ctx.data, L = ctx.L, key = 'auto_mark_paid', out = { cards: 0 };
+  const pays = arr(data.projectPayments), used = {}; let n = 0;
+  for (const iv of invList(data)) {
+    if (n >= CAP) break;
+    if (iv.type !== 'client' || deadInv(iv) || iv.paid || /paid/i.test(s(iv.status)) || /draft/i.test(s(iv.status))) continue;
+    const amt = Math.round(num(iv.amt || iv.amount) * 100) / 100; if (!(amt > 0)) continue;
+    const pm = pays.find(function(x){ return s(x.pid) === s(iv.pid) && !x._linkedInv && !used[s(x.id)] && Math.round(num(x.amount) * 100) / 100 === amt; });
+    if (!pm) continue;
+    const cid = 'appr_record_fix_paid_' + s(iv.id); if (isDone(L, key, cid)) continue;
+    used[s(pm.id)] = 1; n++;
+    if (await fixCard(ctx, { id: cid, kind: 'record_fix', pid: iv.pid, title: '💵 Mark invoice paid? ' + money(amt) + ' — payment of the same amount on the job', meta: { payment: true },
+      html: cardHtml(['Invoice: ' + s(iv.invNum || iv.number || iv.desc || iv.id) + ' · ' + money(amt), 'Payment on the same job: ' + money(pm.amount) + ' (' + s(pm.date || pm.at).slice(0, 10) + ')', 'A guess: the payment names no invoice. Approve only if this payment is for this invoice.']),
+      apply: { op: 'mark_paid', target: s(iv.id), pid: s(iv.pid), data: { invoiceId: s(iv.id), paymentId: s(pm.id), paidDate: s(pm.date || '').slice(0, 10) } } })) out.cards++;
+    markDone(L, key, cid, ctx.iso);
+  }
+  return out;
+}
+/* the jobs whose PO stands alone in a text (the page's rule: one of the text's letter / number runs IS the PO) */
+function posIn(projects, text){
+  const runs = {}; s(text).split(/[^A-Za-z0-9]+/).forEach(function(a){ if (a) runs[a.toLowerCase()] = 1; });
+  return projects.filter(function(p){ const po = s(p.autoPO || p.poNumber || p.po).replace(/[^A-Za-z0-9]/g, '').toLowerCase(); return po && runs[po] === 1; });
+}
+function textOf(x){ return [x.desc, x.description, x.memo, x.note, x.notes, x.vendor, x.payee, x.client, x.customer, x.name, x.projName, x.po, x.projPO, x.ref, x.invNum, x.address, x.jobAddress].map(s).join(' | '); }
+/* expense_job_autofill: an expense on no job whose memo carries exactly ONE job's PO → a card */
+async function jobExpenseJob(ctx){
+  const L = ctx.L, key = 'expense_job_autofill', out = { cards: 0 }, kv = await ctx.C.kvRead(['expenses']), projects = arr(ctx.data.projects);
+  let n = 0;
+  for (const x of arr(kv.expenses)) {
+    if (n >= CAP) break;
+    if (!s(x.id) || s(x.pid) || x.overhead || x.deleted) continue;
+    const hits = posIn(projects, textOf(x)); if (hits.length !== 1) continue;
+    const p = hits[0], cid = 'appr_record_fix_exp_' + s(x.id); if (isDone(L, key, cid)) continue;
+    n++;
+    if (await fixCard(ctx, { id: cid, kind: 'record_fix', pid: p.id, title: '🔗 Put expense on ' + s(p.name) + '? (PO ' + s(p.autoPO) + ' in the memo)',
+      html: cardHtml(['Expense: ' + s(x.vendor || x.payee || x.desc || x.id) + ' · ' + money(x.amt != null ? x.amt : x.amount) + ' · ' + s(x.date).slice(0, 10), 'The memo carries PO ' + s(p.autoPO) + ' (only this job).']),
+      apply: { op: 'set_expense_job', target: s(x.id), pid: p.id, data: { expenseId: s(x.id), pid: p.id, how: 'PO ' + s(p.autoPO) + ' in the memo (approved)' } } })) out.cards++;
+    markDone(L, key, cid, ctx.iso);
+  }
+  return out;
+}
+/* legacy_po_route: an invoice on no job whose PO is exactly one job's PO → a card */
+async function jobInvoiceJob(ctx){
+  const L = ctx.L, key = 'legacy_po_route', out = { cards: 0 }, projects = arr(ctx.data.projects);
+  let n = 0;
+  for (const iv of invList(ctx.data)) {
+    if (n >= CAP) break;
+    if (!s(iv.id) || s(iv.pid) || !s(iv.po) || deadInv(iv)) continue;
+    const hits = projects.filter(function(p){ return s(p.autoPO) && low(p.autoPO) === low(iv.po); }); if (hits.length !== 1) continue;
+    const p = hits[0], cid = 'appr_record_fix_inv_' + s(iv.id); if (isDone(L, key, cid)) continue;
+    n++;
+    if (await fixCard(ctx, { id: cid, kind: 'record_fix', pid: p.id, title: '🔗 Put invoice on ' + s(p.name) + '? (PO ' + s(p.autoPO) + ')',
+      html: cardHtml(['Invoice: ' + s(iv.invNum || iv.desc || iv.id) + ' · ' + s(iv.sub || iv.client || '') + ' · ' + money(iv.amt), 'Its PO ' + s(iv.po) + ' is job ' + s(p.name) + '.']),
+      apply: { op: 'set_invoice_job', target: s(iv.id), pid: p.id, data: { invoiceId: s(iv.id), pid: p.id } } })) out.cards++;
+    markDone(L, key, cid, ctx.iso);
+  }
+  return out;
+}
+/* dup_invoice_delete: a duplicate sub invoice (same sub, amount, PO, date, job, number) or a $0 sub row → a card; approve ARCHIVES it */
+async function jobDupInvoices(ctx){
+  const L = ctx.L, key = 'dup_invoice_delete', out = { cards: 0 }, seen = {};
+  let n = 0;
+  const subs = invList(ctx.data).filter(function(iv){ return iv.type === 'sub' && !deadInv(iv); })
+    .sort(function(a, b){ return s(a.createdAt || a.recvDate || a.date) < s(b.createdAt || b.recvDate || b.date) ? -1 : 1; });   /* the oldest copy is kept */
+  for (const iv of subs) {
+    if (n >= CAP) break;
+    const amt = Math.round(num(iv.amt != null ? iv.amt : iv.amount) * 100) / 100;
+    const sig = [low(iv.sub || iv.subId || iv.company || iv.from), amt, low(iv.po), s(iv.recvDate || iv.date).slice(0, 10), s(iv.pid), low(iv.invNum || iv.number)].join('|');
+    let why = '';
+    if (!(amt > 0) && !arr(iv.lines).length) why = '$0 row with no lines';
+    else if (seen[sig]) why = 'duplicate of ' + seen[sig];
+    else { seen[sig] = s(iv.id); continue; }
+    const cid = 'appr_record_fix_dup_' + s(iv.id); if (isDone(L, key, cid)) continue;
+    n++;
+    if (await fixCard(ctx, { id: cid, kind: 'record_fix', pid: iv.pid, title: '🗄 Archive sub invoice? ' + why,
+      html: cardHtml(['Sub invoice: ' + s(iv.sub || iv.company || '') + ' · ' + s(iv.invNum || iv.id) + ' · ' + money(amt), 'Why: ' + why, 'Approve archives it (kept, never deleted).']),
+      apply: { op: 'archive_invoice', target: s(iv.id), pid: s(iv.pid), data: { invoiceId: s(iv.id), why: why } } })) out.cards++;
+    markDone(L, key, cid, ctx.iso);
+  }
+  return out;
+}
+
+const JOBS = { supplier_po_drafts: jobPOs, proposal_maker: jobProposals, thank_you_queue: jobThanks, appt_confirmations: jobAppts,
+  progress_autodraw: jobDraws, auto_mark_paid: jobMarkPaid, expense_job_autofill: jobExpenseJob, legacy_po_route: jobInvoiceJob, dup_invoice_delete: jobDupInvoices };
 
 /* one run of every job: OFF → held; data-entry mode → nothing; else the job; then the ledger once */
 async function run(opts){
@@ -294,7 +437,7 @@ async function run(opts){
     if (!L.since[key]) L.since[key] = iso;                     /* first time ON here: from now on (no burst) */
     L.ran[key] = iso;                                          /* the page stands down while this is fresh */
     if (paused === null) paused = !!(await D.paused());
-    if (paused) { res.jobs[key] = { paused: 'data-entry mode — no drafts' }; continue; }
+    if (paused && !NOT_CUSTOMER[key]) { res.jobs[key] = { paused: 'data-entry mode — no drafts' }; continue; }
     try {
       if (!data) data = await C.crmData(true);
       res.jobs[key] = await JOBS[key]({ C: C, L: L, data: data, now: now, iso: iso });
@@ -304,4 +447,4 @@ async function run(opts){
   return res;
 }
 
-module.exports = { run, fresh, LEDGER, FRESH_MS, KEYS, WHO, D, _t: { matLines, vendorFor, poHtml, propEligible, ownPdf, isCustomerItem, central, ledgerOf, apptHtml } };
+module.exports = { run, fresh, NOT_CUSTOMER, LEDGER, FRESH_MS, KEYS, WHO, D, _t: { milestones, posIn, matLines, vendorFor, poHtml, propEligible, ownPdf, isCustomerItem, central, ledgerOf, apptHtml } };

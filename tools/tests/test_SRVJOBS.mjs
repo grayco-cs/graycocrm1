@@ -36,12 +36,21 @@ function world(){
     gc_approval_queue: [], gc_office_tasks: [], gc_srvjobs: null
   };
   const data = { projects: [
-      { id: 'P1', name: 'Smith', status: 'active', autoPO: 'PO-100', address: '1 Main', pm: 'Pat PM', clientEmail: 'c1@example.test', clientPhone: '9015550101', jobType: 'Residential' },
-      { id: 'P2', name: 'Jones', status: 'bidding', autoPO: 'PO-200', clientEmail: 'c2@example.test', jobType: 'Residential' },
+      { id: 'P1', name: 'Smith', status: 'active', autoPO: 'K100', address: '1 Main', pm: 'Pat PM', clientEmail: 'c1@example.test', clientPhone: '9015550101', jobType: 'Residential' },
+      { id: 'P2', name: 'Jones', status: 'bidding', autoPO: 'B244', clientEmail: 'c2@example.test', jobType: 'Residential' },
       { id: 'P3', name: 'Paid job', status: 'complete', clientPhone: '9015550103', jobType: 'Residential' },
       { id: 'P4', name: 'STOP job', status: 'complete', clientPhone: '9015550104', jobType: 'Residential' },
       { id: 'P5', name: 'Mall', status: 'complete', clientPhone: '9015550105', jobType: 'Commercial TI' } ],
-    users: [ { name: 'Pat PM', email: 'pat@grayco-cs.com', phone: '901-555-0199' } ], gc_deleted_projects: [] };
+    users: [ { name: 'Pat PM', email: 'pat@grayco-cs.com', phone: '901-555-0199' } ], gc_deleted_projects: [],
+    invs: [ { id: 'I1', pid: 'P1', type: 'client', amt: 5000, status: 'sent', drawType: 'Draw 1' },
+            { id: 'I2', pid: 'P2', type: 'client', amt: 1200, status: 'sent' },
+            { id: 'S1a', pid: 'P1', type: 'sub', sub: 'Roofer LLC', amt: 800, po: 'PO-100', date: '2026-12-01', invNum: '77', createdAt: '2026-12-01T10:00:00Z' },
+            { id: 'S1b', pid: 'P1', type: 'sub', sub: 'Roofer LLC', amt: 800, po: 'PO-100', date: '2026-12-01', invNum: '77', createdAt: '2026-12-02T10:00:00Z' },
+            { id: 'S0', pid: 'P1', type: 'sub', sub: 'X', amt: 0, createdAt: '2026-12-03T10:00:00Z' },
+            { id: 'I9', type: 'sub', sub: 'Dump Co', amt: 300, po: 'b244', createdAt: '2026-12-03T10:00:00Z' } ],
+    projectPayments: [ { id: 'PAY1', pid: 'P2', amount: 1200, date: '2026-12-12' } ] };
+  data.projects[0].contract = 20000; data.projects[0].pct = 60; data.projects[0].drawSchedule = '25/25/25/25';
+  kv.expenses = [ { id: 'X1', vendor: 'Home Depot', amt: 45.5, memo: 'nails B244 job', date: '2026-12-10' }, { id: 'X2', vendor: 'Gas', amt: 20, memo: 'K100 B244' } ];
   const calls = { queue: [], sign: [], todo: [] };
   const C = {
     AQ_KEY: 'gc_approval_queue',
@@ -49,6 +58,7 @@ function world(){
     kvRead: async keys => { const o = {}; keys.forEach(k => { o[k] = JSON.parse(JSON.stringify(kv[k] == null ? null : kv[k])); }); return o; },
     kvListRead: async k => ({ list: kv[k] || [], at: 'x' }),
     kvListUpdate: async (k, fn) => { const m = fn(JSON.parse(JSON.stringify(kv[k] || []))); if (m && m.list) kv[k] = m.list; return { ok: true }; },
+    queueApproval: async o => { calls.queue.push({ id: o.id, body: Object.assign({ kind: o.kind }, o), who: { server: true } }); if (!kv.gc_approval_queue.some(x => x.id === o.id)) kv.gc_approval_queue.push(Object.assign({ status: 'waiting' }, o)); return true; },
     officeTodo: async (id, label) => { if (kv.gc_office_tasks.some(t => t.id === id)) return false; kv.gc_office_tasks.push({ id, label }); calls.todo.push(id); return true; },
     pmOf: (d, p) => ({ name: p.pm || '', email: '', phone: '901-555-0199' }),
     jobPaidOffAt: (d, p) => ({ P3: Date.parse('2026-12-14T22:00:00Z'), P4: Date.parse('2026-12-14T22:00:00Z'), P5: Date.parse('2026-12-14T22:00:00Z') })[p.id] ?? NaN,
@@ -138,6 +148,54 @@ W4.kv.gc_automations = { supplier_po_drafts: true }; AUTO._t.reset();
 r = await SJ.run();
 ok(W4.kv.gc_supplier_pos.length === 0 && W4.kv.gc_srvjobs.since.supplier_po_drafts === new Date(NOW).toISOString(), 'switch first ON: no burst of older signed estimates');
 
+/* 7. round 2: record changes → draft cards (switches OFF by default → nothing) */
+console.log('SRVJOBS — round 2 (record changes as draft cards)');
+const R2 = ['progress_autodraw', 'auto_mark_paid', 'expense_job_autofill', 'legacy_po_route', 'dup_invoice_delete'];
+let W5 = world();
+r = await SJ.run({ only: R2 });
+ok(R2.every(k => r.jobs[k].off) && W5.kv.gc_approval_queue.length === 0, 'round 2: all OFF by default → no cards');
+W5.kv.gc_automations = Object.fromEntries(R2.map(k => [k, true])); AUTO._t.reset();
+world.paused = true;   /* internal cards are still built in data-entry mode */
+r = await SJ.run({ only: R2 });
+world.paused = false;
+const card = id => W5.kv.gc_approval_queue.find(x => x.id === id);
+const dd = card('appr_draw_draft_P1_50');
+ok(dd && dd.kind === 'draw_draft' && dd.meta.apply.op === 'create_invoice' && dd.meta.apply.data.invoice.amt === 5000, 'draw: 60% on 25/25/25/25 → draft to 50%: $20,000 × 50% − $5,000 billed = $5,000');
+ok(dd && dd.meta.apply.data.invoice.id === 'INV_AUTO_P1_50' && dd.meta.apply.data.invoice.status === 'draft' && dd.channel === 'crm', 'draw: the page\'s own invoice id, status draft, staff-only card');
+const mp = card('appr_record_fix_paid_I2');
+ok(mp && mp.meta.apply.op === 'mark_paid' && mp.meta.apply.data.paymentId === 'PAY1' && !card('appr_record_fix_paid_I1'), 'mark paid: amount match → card; no match → none');
+const ex = card('appr_record_fix_exp_X1');
+ok(ex && ex.meta.apply.data.pid === 'P2' && !card('appr_record_fix_exp_X2'), 'expense: one PO in the memo → card; two POs → none');
+ok(card('appr_record_fix_inv_I9') && card('appr_record_fix_inv_I9').meta.apply.data.pid === 'P2', 'invoice PO route: PO matches one job (any case) → card');
+ok(card('appr_record_fix_dup_S1b') && !card('appr_record_fix_dup_S1a') && card('appr_record_fix_dup_S0'), 'duplicates: the newer copy and the $0 row → archive cards; the oldest is kept');
+ok(card('appr_record_fix_dup_S1b').meta.apply.op === 'archive_invoice', 'duplicates: approve ARCHIVES (never deletes)');
+const n1 = W5.kv.gc_approval_queue.length; await SJ.run({ only: R2 });
+ok(W5.kv.gc_approval_queue.length === n1, 'round 2: run twice → nothing twice');
+const AA = require(path.join(ROOT, 'netlify/functions/_lib/autoappr.js'));
+ok(typeof AA.excluded !== 'function' || AA.excluded({ kind: 'record_fix' }) === 'record', 'Feb 1 auto-approve never takes a record change');
+ok(AUTO.before().invoice_autopost === false && AUTO.BY.invoice_autopost.optIn === true, 'invoice_autopost: never part of "turn on everything"');
+
+/* 8. approve → the approved change list → claim (lock) → done */
+const SA = require(path.join(ROOT, 'netlify/functions/_lib/srvapply.js'));
+const store = { gc_srv_apply: [] }; let clock = NOW;
+SA.D.now = () => clock;
+SA.D.read = async k => ({ list: store[k] || [], at: 'x' });
+SA.D.update = async (k, fn) => { const m = fn(JSON.parse(JSON.stringify(store[k] || []))); if (m && m.list) store[k] = m.list; return { ok: true }; };
+const ap = await SA.onApproved(Object.assign({}, dd, { approvals: [{ by: 'Pat PM' }] }));
+ok(ap.ok && ap.sent === false && store.gc_srv_apply.length === 1 && store.gc_srv_apply[0].status === 'approved', 'approve: change recorded for the page, nothing sent');
+await SA.onApproved(Object.assign({}, dd, { approvals: [{ by: 'Pat PM' }] }));
+ok(store.gc_srv_apply.length === 1, 'approve twice → one change');
+const c1 = await SA.claim('apply_' + dd.id, { email: 'a@grayco-cs.com' }), c2 = await SA.claim('apply_' + dd.id, { email: 'b@grayco-cs.com' });
+ok(c1.ok && !c2.ok, 'lock: a second computer cannot claim it');
+ok((await SA.pending()).length === 0, 'claimed → not handed out again');
+clock += 6 * 60e3;
+ok((await SA.pending()).length === 1, 'a claim older than 5 minutes may be taken over');
+clock -= 6 * 60e3;
+await SA.done('apply_' + dd.id, { email: 'a@grayco-cs.com' }, { ok: true });
+ok(store.gc_srv_apply[0].status === 'done', 'done recorded');
+const PSRC = fs.readFileSync(path.join(ROOT, 'netlify/functions/portal.js'), 'utf8');
+ok(/async function aqSend0\(item, now\)\{\n  if \(item && \/\^\(draw_draft\|record_fix\)\$\/\.test\(s\(item\.kind\)\)\) return require\('\.\/_lib\/srvapply\.js'\)\.onApproved/.test(PSRC), 'portal.js: an approved draw_draft / record_fix goes to srvapply (never a send)');
+
 /* ── the page: patch SRVJOBS in index.html ── */
 console.log('SRVJOBS — page');
 const src = fs.readFileSync(HTML, 'utf8');
@@ -170,6 +228,27 @@ try {
     settings = { appt_confirmations: false }; srv = { appt_confirmations: nowIso }; await window._gcAutomations.load();
     out.gateApptOff = window._gcAutoGate('appt_confirmations');
     out.timers = typeof window._gcSrvOwns === 'function';
+    /* round 2: the applier */
+    let invs = [ { id: 'S1b', type: 'sub', amt: 800, status: 'approved' } ];
+    window._crm = { invoices: invs, expenses: [] };
+    window._setInvoices = f => { invs = f(invs); window._crm.invoices = invs; };
+    settings = { appt_confirmations: true }; srv = {};
+    const applyList = [ { id: 'apply_a', op: 'archive_invoice', status: 'approved', data: { invoiceId: 'S1b', why: 'duplicate' } },
+                        { id: 'apply_b', op: 'create_invoice', status: 'approved', data: { invoice: { id: 'INV_AUTO_P1_50', pid: 'P1', type: 'client', amt: 5000, status: 'draft' } } } ];
+    const realFetch = window.fetch;
+    window.fetch = async (url, o) => {
+      if (o && o.method === 'POST') { const b = JSON.parse(o.body); posts.push(b); return new Response(JSON.stringify({ ok: true }), { status: 200 }); }
+      return new Response(JSON.stringify({ ok: true, settings, row: settings, held: {}, log: [], admin: false, srv, apply: applyList }), { status: 200 });
+    };
+    await window._gcAutomations.load();
+    await new Promise(r => setTimeout(r, 300));
+    out.archived = invs.find(x => x.id === 'S1b');
+    out.created = invs.filter(x => x.id === 'INV_AUTO_P1_50').length;
+    out.claims = posts.filter(p => p.op === 'apply_claim').length;
+    out.dones = posts.filter(p => p.op === 'apply_done' && p.result && p.result.ok).length;
+    await window._gcAutomations.load(); await new Promise(r => setTimeout(r, 300));
+    out.created2 = invs.filter(x => x.id === 'INV_AUTO_P1_50').length;
+    out.ownsDraw = (srv = { progress_autodraw: nowIso }, settings = { progress_autodraw: true }, await (async () => { window.fetch = realFetch; await window._gcAutomations.load(); return window._gcAutoGate('progress_autodraw'); })());
     return out;
   }, { code: m[1], nowIso: new Date().toISOString(), staleIso: new Date(Date.now() - 3 * 3600e3).toISOString() });
   ok(res.owns === true, 'page: a fresh server run → _gcSrvOwns true');
@@ -177,10 +256,15 @@ try {
   ok(res.gateProp === true, 'page: proposal gate stays open (template proposals still made on the page)');
   ok(res.gateApptStale === true, 'page: server run older than 2 h → the page takes over again');
   ok(res.gateApptOff === false, 'page: switch OFF stays OFF');
+  ok(res.archived && res.archived.archived === true && res.archived.status === 'void' && res.archived.statusBeforeArchive === 'approved', 'page applier: duplicate archived (kept, voided), not deleted');
+  ok(res.created === 1 && res.created2 === 1, 'page applier: draw invoice made once, even when handed out again');
+  ok(res.claims >= 2 && res.dones >= 2, 'page applier: claims each change, then reports done');
+  ok(res.ownsDraw === false, 'page: progress draws stand down while the server makes the draft cards');
 } finally { await browser.close(); }
 const estinOk = /srvProp\(e\)\) pm\.push\(e\)/.test(src) && /if \(srvPo\) poOn = false;/.test(src) && /!poOn && !srvPo && w\.po\.length/.test(src);
 ok(estinOk, 'page: proposal maker skips own-PDF estimates and PO drafts stand down (no false "held")');
 ok(!/patch SRVJOBS[^\n]*setInterval/.test(src), 'page: no new timers');
+ok(src.includes("qty: (num(l._rawQty !== undefined ? l._rawQty : l.qty) > 0") && src.includes('enter qty</b>'), 'page PO drafts: a blank quantity stays blank ("enter qty")');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

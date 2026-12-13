@@ -102,7 +102,8 @@ function excluded(x, cfg){
   const c = cfgOf(cfg), k = low(x && x.kind), m = (x && x.meta) || {}, fl = flagsOf(x), t = s(x && x.title);
   if (x && x.onHold) return 'hold';
   if (/thank_?you|review_req/.test(k)) return 'review';   /* patch GOLIVE2 */
-  if (k === 'lead_first_contact') return 'late';           /* patch GOLIVE2 */
+  if (k === 'lead_first_contact') return 'late';
+  if (k === 'record_fix') return 'record';                 /* patch SRVJOBS: a record change (paid / archive / job link) — always a person */           /* patch GOLIVE2 */
   if (/^lead_source/.test(k) || m.leadSource === true) return 'leadsrc';   /* patch LEADSRC (owner 12/10): a lead-source decision is the owner's, never automatic */
   if (m.january === true) return 'january';                /* patch GOLIVE2 JANUARY: a card made in January — a person approves or dismisses it */
   if (c.exclude.price && (RE.price.test(k) || m.priceChange === true || /^💲/.test(t))) return 'price';

@@ -798,7 +798,8 @@
   schedule = "2 * * * *"
 
 # patch SRVJOBS: page-only automations moved to the server (_lib/srvjobs.js) — supplier PO drafts, the proposal maker (own-PDF
-# estimates), the job-complete thank-you card, appointment confirmations + day-before reminders. Every 15 minutes, nights and
+# estimates), the job-complete thank-you card, appointment confirmations + day-before reminders; round 2: draw invoice drafts,
+# mark-paid / job-link / duplicate-archive cards (approved → applied by the CRM, _lib/srvapply.js). Every 15 minutes, nights and
 # weekends too. The same ⚡ switches (OFF stays OFF); drafts on ✅ Approvals only; data-entry mode → nothing. While a run is
 # fresh (< 2 h) the CRM page's own copy of these stands down (index.html patch SRVJOBS).
 [functions."srvjobs-scheduled"]

@@ -6,7 +6,8 @@ import sys
 path = sys.argv[1] if len(sys.argv) > 1 else 'index.html'
 src = open(path, encoding='utf-8').read()
 MARK = '/* __GC_PATCH_SRVJOBS__ */'
-if MARK in src:
+MARK2 = '/* __GC_PATCH_SRVJOBS2__ */'
+if MARK in src and MARK2 in src:
     print('already patched'); sys.exit(0)
 
 EDITS = [
@@ -31,9 +32,78 @@ EDITS = [
     ("    if (!poOn && w.po.length && W._gcAutoGate) W._gcAutoGate('supplier_po_drafts'",
      "    if (!poOn && !srvPo && w.po.length && W._gcAutoGate) W._gcAutoGate('supplier_po_drafts'"),
 ]
-for old, new in EDITS:
-    assert src.count(old) == 1, ('anchor count != 1', old[:60], src.count(old))
-for old, new in EDITS:
-    src = src.replace(old, new, 1)
+def run(edits):
+    global src
+    for old, new in edits:
+        assert src.count(old) == 1, ('anchor count != 1', old[:60], src.count(old))
+    for old, new in edits:
+        src = src.replace(old, new, 1)
+if MARK not in src:
+    run(EDITS)
+
+# ── round 2: record changes become server DRAFT cards; approved ones are applied here through the page's own setters ──
+APPLIER = r'''
+/* patch SRVJOBS round 2: an APPROVED record change (draw invoice draft, mark paid, job link, archive) comes with the automations
+   answer (o.apply); this computer claims it (one computer at a time), applies it with the CRM's own setters (merged by id,
+   updatedAt stamped) and says done. Nothing is applied before the record is on this computer (it waits for the next answer). */
+var APPLYING = {};
+function srvRec(list, id){ return (Array.isArray(list) ? list : []).filter(function(x){ return x && String(x.id) === String(id); })[0] || null; }
+function srvPatch(setter, id, f){ if (typeof setter !== 'function') return false; setter(function(l){ return (Array.isArray(l) ? l : []).map(function(x){ return x && String(x.id) === String(id) ? Object.assign({}, x, f) : x; }); }); return true; }
+function srvApplyOne(a){
+  var c = W._crm || {}, d = a.data || {}, at = new Date().toISOString(), by = 'Approved card' + (a.approvedBy ? ' (' + a.approvedBy + ')' : '');
+  if (a.op === 'create_invoice') {
+    var inv = d.invoice; if (!inv || !inv.id || typeof W._setInvoices !== 'function') return null;
+    if (srvRec(c.invoices, inv.id)) return { ok: true, note: 'already there' };
+    inv = Object.assign({}, inv, { updatedAt: at, approvedVia: by });
+    W._setInvoices(function(l){ l = Array.isArray(l) ? l : []; return l.some(function(r){ return r && r.id === inv.id; }) ? l : l.concat([inv]); });
+    T(function(){ try { if (W._gcQueueInvoiceApproval) W._gcQueueInvoiceApproval(inv); } catch (e) {} }, 400);   /* the customer send still waits for its own approval */
+    return { ok: true, note: 'draft invoice made' };
+  }
+  if (a.op === 'set_expense_job') { var x = srvRec(c.expenses, d.expenseId); if (!x) return null; if (String(x.pid || '') === String(d.pid)) return { ok: true, note: 'already on the job' };
+    return srvPatch(W._setExpenses, d.expenseId, { pid: d.pid, jobLinkedAt: at, jobLinkedBy: by, jobLinkedHow: String(d.how || 'approved card'), updatedAt: at }) ? { ok: true } : null; }
+  var iv = srvRec(c.invoices, d.invoiceId); if (!iv) return null;
+  if (a.op === 'mark_paid') { if (/paid/i.test(String(iv.status || ''))) return { ok: true, note: 'already paid' };
+    return srvPatch(W._setInvoices, iv.id, { status: 'paid', paidDate: d.paidDate || at.slice(0, 10), _autoPaid: true, paidVia: 'payment of the same amount — ' + by, paymentId: d.paymentId || '', updatedAt: at }) ? { ok: true } : null; }
+  if (a.op === 'set_invoice_job') { if (String(iv.pid || '') === String(d.pid)) return { ok: true, note: 'already on the job' };
+    return srvPatch(W._setInvoices, iv.id, { pid: d.pid, updatedAt: at }) ? { ok: true } : null; }
+  if (a.op === 'archive_invoice') { if (iv.archived) return { ok: true, note: 'already archived' };   /* archive, never delete */
+    return srvPatch(W._setInvoices, iv.id, { archived: true, archivedAt: at, archivedBy: by, archivedWhy: String(d.why || ''), statusBeforeArchive: iv.status || '', status: 'void', updatedAt: at }) ? { ok: true } : null; }
+  return null;
+}
+function srvApply(list){
+  if (!signedIn() || !Array.isArray(list) || !list.length || !W._crm) return;
+  list.slice(0, 10).forEach(function(a){
+    if (!a || !a.id || APPLYING[a.id]) return;
+    var probe = a.op === 'create_invoice' ? (a.data && a.data.invoice) : (a.op === 'set_expense_job' ? srvRec((W._crm || {}).expenses, (a.data || {}).expenseId) : srvRec((W._crm || {}).invoices, (a.data || {}).invoiceId));
+    if (!probe || (a.op === 'create_invoice' && typeof W._setInvoices !== 'function')) return;   /* not on this computer yet */
+    APPLYING[a.id] = 1;
+    call('POST', { op: 'apply_claim', id: a.id }).then(function(r){
+      if (!r || !r.ok) { delete APPLYING[a.id]; return; }
+      var res = null; try { res = srvApplyOne(r.item || a); } catch (e) { res = { ok: false, note: String(e && e.message || e) }; }
+      if (!res) res = { ok: false, note: 'the record is not on this computer' };
+      return call('POST', { op: 'apply_done', id: a.id, result: res }).then(function(){ delete APPLYING[a.id]; try { console.log('[GC] ✅ approved change ' + a.op + ': ' + (res.note || (res.ok ? 'done' : 'failed'))); } catch (e) {} });
+    }, function(){ delete APPLYING[a.id]; });
+  });
+}
+'''
+EDITS2 = [
+    ("var SRV_DEFER = { appt_confirmations: 1, supplier_po_drafts: 1, proposal_maker: 1 }, SRV_FRESH = 2 * 3600e3;",
+     "var SRV_DEFER = { appt_confirmations: 1, supplier_po_drafts: 1, proposal_maker: 1, progress_autodraw: 1, auto_mark_paid: 1, expense_job_autofill: 1, legacy_po_route: 1, dup_invoice_delete: 1 }, SRV_FRESH = 2 * 3600e3;   " + MARK2 + APPLIER),
+    ("S.srv = (o.srv && typeof o.srv === 'object') ? o.srv : {};",
+     "S.srv = (o.srv && typeof o.srv === 'object') ? o.srv : {}; try { if (Array.isArray(o.apply) && o.apply.length) T(function(){ srvApply(o.apply); }, 0); } catch (e) {}"),
+    ("W._gcSrvOwns = srvOwns;   /* patch SRVJOBS */", "W._gcSrvOwns = srvOwns;   /* patch SRVJOBS */\nW._gcSrvApply = srvApply;"),
+    # the page's own PO drafts: a blank quantity stays blank ("enter qty"), never a made-up 1
+    ("l.push({ desc: m.name || m.desc, qty: num(m.qty) || 1, cost: num(m.uc != null ? m.uc : m.cost), unit: m.unit, cat: m.cat, type: 'material', supplier: m.supplier || m.vendor || '' });",
+     "l.push({ desc: m.name || m.desc, qty: num(m.qty) || 1, _rawQty: m.qty, cost: num(m.uc != null ? m.uc : m.cost), unit: m.unit, cat: m.cat, type: 'material', supplier: m.supplier || m.vendor || '' });   /* SRVJOBS: _rawQty — the PO keeps a blank blank */"),
+    ("qty: num(l.qty) || 1, unit: s(l.unit), cat: s(l.cat), cost: num(l.cost) }",
+     "qty: (num(l._rawQty !== undefined ? l._rawQty : l.qty) > 0 ? num(l._rawQty !== undefined ? l._rawQty : l.qty) : null), unit: s(l.unit), cat: s(l.cat), cost: num(l.cost) }"),
+    ("'<tr><td style=\"padding:4px 8px\">' + esc(i.desc) + '</td><td style=\"padding:4px 8px;text-align:right\">' + esc(String(i.qty)) + '</td>",
+     "'<tr><td style=\"padding:4px 8px\">' + esc(i.desc) + '</td><td style=\"padding:4px 8px;text-align:right\">' + (i.qty == null ? '<b style=\"color:#b45309\">enter qty</b>' : esc(String(i.qty))) + '</td>"),
+    # invoice_autopost: never part of "turn on everything" (a customer send without a person's approval)
+    ("  ['invoice_autopost', 'rec', 'C', 0, 0, 'page', 'Invoice 1-day auto-post', 'A client draft waiting 24 h is approved by itself → sent (shows in the portal).'],",
+     "  ['invoice_autopost', 'rec', 'C', 0, 0, 'page', 'Invoice 1-day auto-post', 'A client draft waiting 24 h is approved by itself → sent (shows in the portal). Owner decision 12/13: stays OFF — it sends to a customer without a person approving it. Never part of “turn on everything”.', 0, 1],"),
+]
+if MARK2 not in src:
+    run(EDITS2)
 open(path, 'w', encoding='utf-8').write(src)
 print('patched SRVJOBS')

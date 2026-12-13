@@ -1,0 +1,65 @@
+/* netlify/functions/_lib/srvapply.js — patch SRVJOBS round 2: an APPROVED record change, applied by the CRM page through its own
+   save path (never written by the server into the big record lists, which an open CRM pushes whole — a server write there could
+   be overwritten by the next push).
+
+   1. A server job (srvjobs.js) puts a card on ✅ Approvals: kind draw_draft (a proposed draw invoice; the PM approves) or
+      record_fix (mark an invoice paid on an amount match, put an expense / invoice on the job its PO names, archive a duplicate
+      or $0 sub invoice). Nothing changes until a person approves.
+   2. Approved (portal.js aqSend0 → onApproved): the change goes on gc_kv "gc_srv_apply" as { id, card, op, target, pid, data,
+      status: 'approved', approvedBy, approvedAt }. Nothing is sent to anyone.
+   3. The CRM page receives the waiting changes with the automations GET it already makes every minute (no new timer), CLAIMS one
+      (op apply_claim — a lock: one computer at a time, a claim older than 5 minutes may be taken over), applies it with the page's
+      own setters (_setInvoices / _setExpenses: merged by id, stamped updatedAt) and reports done (op apply_done).
+      Every op is idempotent (the draw invoice has a fixed id; "paid" / "archived" / "on job X" applied twice is the same).
+   Ops: create_invoice { invoice }, mark_paid { invoiceId, paymentId }, set_expense_job { expenseId, pid }, set_invoice_job
+   { invoiceId, pid }, archive_invoice { invoiceId, why } — archive only, never a delete. */
+'use strict';
+const KEY = 'gc_srv_apply';
+const OPS = ['create_invoice', 'mark_paid', 'set_expense_job', 'set_invoice_job', 'archive_invoice'];
+const CLAIM_MS = 5 * 60e3;
+function s(v){ return v == null ? '' : String(v).trim(); }
+
+function core(){ return require('../portal.js')._core; }
+const D = { update: function(key, fn){ return core().kvListUpdate(key, fn); }, read: function(key){ return core().kvListRead(key); }, now: function(){ return Date.now(); } };
+
+/* the card was approved at its last step */
+async function onApproved(item, now){
+  const a = (item && item.meta && item.meta.apply) || {};
+  if (OPS.indexOf(s(a.op)) < 0) return { ok: false, error: 'Nothing to apply on this card.' };
+  const iso = s(now) || new Date(D.now()).toISOString();
+  const last = (item.approvals || []).slice(-1)[0] || {};
+  const rec = { id: 'apply_' + s(item.id), card: s(item.id), op: s(a.op), target: s(a.target), pid: s(a.pid || item.jobId), data: a.data || {},
+    status: 'approved', approvedBy: s(last.by || last.name || last.email), approvedAt: iso, createdAt: iso };
+  const has = function(l){ return l.some(function(x){ return s(x.id) === rec.id; }); };
+  const r = await D.update(KEY, function(l){ return has(l) ? null : { list: l.concat([rec]).slice(-500), check: has }; });
+  if (!r || !r.ok) return { ok: false, error: 'Could not record the approved change — try again.' };
+  return { ok: true, applied: 'queued', sent: false, note: 'Approved — the CRM applies it on its next sync.' };
+}
+/* the waiting ones, for the page */
+async function pending(){
+  const cur = await D.read(KEY); const now = D.now();
+  return (cur ? cur.list : []).filter(function(x){ return x.status === 'approved' || (x.status === 'claimed' && now - (Date.parse(x.claimedAt) || 0) > CLAIM_MS); }).slice(0, 25);
+}
+/* the lock: one computer applies a change */
+async function claim(id, who){
+  let got = null; const now = D.now(), iso = new Date(now).toISOString(), by = s(who && (who.email || who.name));
+  const r = await D.update(KEY, function(l){
+    const x = l.find(function(y){ return s(y.id) === s(id); });
+    if (!x) return null;
+    if (!(x.status === 'approved' || (x.status === 'claimed' && now - (Date.parse(x.claimedAt) || 0) > CLAIM_MS))) return null;
+    x.status = 'claimed'; x.claimedBy = by; x.claimedAt = iso; got = Object.assign({}, x);
+    return { list: l, check: function(l2){ const z = l2.find(function(y){ return s(y.id) === s(id); }); return !!z && z.claimedAt === iso && z.claimedBy === by; } };
+  });
+  return r && r.ok && got ? { ok: true, item: got } : { ok: false, error: 'Taken by another computer or already done.' };
+}
+async function done(id, who, result){
+  const by = s(who && (who.email || who.name)), iso = new Date(D.now()).toISOString(), ok = !(result && result.ok === false);
+  const r = await D.update(KEY, function(l){
+    const x = l.find(function(y){ return s(y.id) === s(id); });
+    if (!x || x.status === 'done' || x.claimedBy !== by) return null;
+    x.status = ok ? 'done' : 'failed'; x.doneAt = iso; x.doneBy = by; x.result = { ok: ok, note: s(result && result.note).slice(0, 200) };
+    return { list: l, check: function(l2){ const z = l2.find(function(y){ return s(y.id) === s(id); }); return !!z && z.doneAt === iso; } };
+  });
+  return { ok: !!(r && r.ok) };
+}
+module.exports = { KEY, OPS, CLAIM_MS, D, onApproved, pending, claim, done };
