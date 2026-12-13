@@ -10,6 +10,12 @@
 //      budget lists both flagged jobs; 🏷 Code list: add a code, change the threshold, 💾 Save → gc_cost_codes in the cloud.
 //   C. a PM on the phone: his own job only (the other PM's job is not in his list and will not open); no Save on the code list.
 //   D. a superintendent: no 💲 button, the screens refuse. No page errors from this patch, no browser dialogs.
+//   LABOR (time clock): A19–A25 node — netlify/functions/costcodes-labor (hourly at the rate of that day, day rate shared by the
+//      minutes, 🚨 1.5×, salary not costed, time on no job, the person's default code, the PM's pick; who may ask; never a rate).
+//   E. the superintendent on the desk: clocked in on today's scheduled job (its trade's code), "⏱ On: … · Switch" → another job =
+//      a second segment in his own punch (the cloud); no $ anywhere; the labor server refuses him.
+//   F. the same superintendent on the phone: the pill and the job sheet.   G. the PM: labor $ per code on his job, the segments
+//      with code pickers (no rate), a pick moves the $; another PM's job is not answered.
 import fs from 'fs'; import path from 'path'; import { createRequire } from 'module'; import { pathToFileURL } from 'url'; import { execFileSync } from 'child_process';
 const require = createRequire(import.meta.url);
 const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_cc.mjs';
@@ -20,6 +26,9 @@ const sleep = H.sleep;
 const shot = async (A, name) => { if (SHOTS) await A.ev(() => document.querySelectorAll('.gccc-toast').forEach(x => x.remove())).catch(() => {}); if (SHOTS) await A.page().screenshot({ path: path.join(SHOTS, name + '.png'), fullPage: false }).catch(() => {}); };
 const T = fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8');
 const CORE_SRC = fs.readFileSync(path.join(BUILD, 'tools/costcodes_core.js'), 'utf8'), TAIL_SRC = fs.readFileSync(path.join(BUILD, 'tools/costcodes_tail.js'), 'utf8');
+const LAB_SRC = fs.readFileSync(path.join(BUILD, 'tools/costcodes_labor.js'), 'utf8'), FN_SRC = fs.readFileSync(path.join(BUILD, 'netlify/functions/costcodes-labor.js'), 'utf8') + fs.readFileSync(path.join(BUILD, 'netlify/functions/_lib/costlabor.js'), 'utf8');
+const FN = require(path.join(BUILD, 'netlify/functions/costcodes-labor.js'));
+const TODAY = new Intl.DateTimeFormat('en-CA', { timeZone: process.env.GC_TZ || 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const C = require(path.join(BUILD, 'tools/costcodes_core.js'));
 const ago = d => new Date(Date.now() - d * 864e5).toISOString();
 
@@ -27,7 +36,7 @@ const ago = d => new Date(Date.now() - d * 864e5).toISOString();
 const P1 = { id: 'P1', name: 'Demo Clinic Build-out', client: 'Sample Clinic LLC', address: '10 Demo Way', type: 'Commercial', status: 'active', pm: 'Demo PM', pct: 30, contract: 60000, updatedAt: ago(2),
   subs: [{ id: 'PSB1', subId: 'SUB1', name: 'Sample Drywall Co', trade: 'Drywall', bidAmt: '18000', status: 'Awarded' }, { id: 'PSB2', subId: 'SUB2', name: 'Sample Paint Co', trade: 'Paint', bidAmt: '', status: 'Awarded' }],
   ccMap: { 'est:E1:L1': '09 29 00', 'est:E1:L2': '09 91 00', 'est:E1:L3': '09 22 16', 'sub:PSB1': '09 29 00' } };
-const P2 = { id: 'P2', name: 'Demo Office Refresh', client: 'Sample Office Inc', address: '20 Demo Ave', type: 'Commercial', status: 'active', pm: 'Other PM', pct: 80, contract: 9000, updatedAt: ago(2) };
+const P2 = { id: 'P2', name: 'Demo Office Refresh', client: 'Sample Office Inc', address: '20 Demo Ave', type: 'Commercial', status: 'active', pm: 'Other PM', superintendent: 'Demo Super', pct: 80, contract: 9000, updatedAt: ago(2) };
 const P3 = { id: 'P3', name: 'Demo Bid Only', client: 'Sample Prospect', status: 'bidding', pm: 'Demo PM', updatedAt: ago(2) };
 const ESTS = [
   { id: 'E1', pid: 'P1', name: 'Clinic estimate', status: 'won', winning: true, lines: [
@@ -80,6 +89,45 @@ const EXPS = [
   ok('A18 docs/costcodes.sql: idempotent guard, adminwrite, OK check lines', /position\('''gc_cost_codes''' in d\) = 0/.test(sql) && /'adminwrite' then 'OK'/.test(sql) && !/drop table|delete from|truncate/i.test(sql));
 }
 
+/* ── made-up pay (only the server function ever sees it) and punches ── */
+const LUSERS = [
+  { id: 'u1', name: 'Owner Alpha', email: 'owner-a@example.test', role: 'Admin', payType: 'owner', active: true },
+  { id: 'u3', name: 'Demo PM', email: 'pm-c@example.test', role: 'Project Manager', payType: 'salary_commission', active: true },
+  { id: 'u4', name: 'Other PM', email: 'pm-o@example.test', role: 'Project Manager', active: true },
+  { id: 'u5', name: 'Demo Super', email: 'super-e@example.test', role: 'Superintendent', payType: 'hourly', active: true },
+  { id: 'u6', name: 'Demo Crew', email: 'crew-f@example.test', role: 'Laborer', payType: 'hourly', active: true },
+  { id: 'u7', name: 'Day Lead', email: 'lead-g@example.test', role: 'Crew Lead', payType: 'day_rate', active: true }];
+const PROFILES = [{ userId: 'u6', payType: 'hourly', hourlyRate: 30, rateHistory: [{ field: 'hourlyRate', from: 28, to: 30, effective: '2026-12-01' }] }, { userId: 'u7', payType: 'day_rate', dayRate: 240 }];
+const PRIV = { u5: { hourlyRate: 32 } };
+const TSX = [
+  { id: 'TA', user: 'Demo Crew', date: '2026-12-08', clockIn: '07:00', clockOut: '15:00', jobSegs: [{ pid: 'P1', at: '07:00', code: '09 29 00' }, { pid: 'P2', at: '11:00' }, { pid: 'P1', at: '13:00' }] },
+  { id: 'TB', user: 'Demo Crew', date: '2026-11-20', clockIn: '08:00', clockOut: '12:00', jobSegs: [{ pid: 'P1', at: '08:00', code: '09 29 00' }] },
+  { id: 'TC', user: 'Day Lead', date: '2026-12-08', clockIn: '06:00', clockOut: '14:00', jobSegs: [{ pid: 'P1', at: '06:00', code: '09 29 00' }, { pid: '', at: '10:00' }] },
+  { id: 'TD', user: 'Demo Super', date: '2026-12-09', clockIn: '20:00', clockOut: '22:00', emergency: true, jobSegs: [{ pid: 'P1', at: '20:00' }] },
+  { id: 'TE', user: 'Demo PM', date: '2026-12-08', clockIn: '08:00', clockOut: '10:00', jobSegs: [{ pid: 'P1', at: '08:00' }] },
+  { id: 'TF', user: 'Demo Crew', date: '2026-12-01', clockIn: '07:00', clockOut: '15:00' },
+  { id: 'TG', user: 'Demo Crew', date: '2026-12-10', clockIn: '07:00', clockOut: '', jobSegs: [{ pid: 'P1', at: '07:00' }] }];
+const PEOPLE = { 'demo crew': '09 91 00' };
+const LDATA = (extra) => Object.assign({ users: LUSERS, usersPrivate: PRIV, payrollProfiles: PROFILES, timesheets: TSX, ownLists: [], projects: [P1, P2, P3], costCodes: { people: PEOPLE } }, extra || {});
+{
+  const ad = FN._answer({ email: 'owner-a@example.test', role: 'admin' }, {}, LDATA()).body, j1 = ad.jobs.P1 || {}, bc = j1.byCode || {};
+  ok('A19 labor: hourly at that day\'s rate (30, 28 before a raise), day rate shared by the minutes, 🚨 1.5×, the person\'s default code', bc['09 29 00'] && bc['09 29 00'].cost === 352 && bc['09 91 00'].cost === 60 && bc[''].cost === 96 && j1.cost === 508 && ad.jobs.P2.byCode['09 91 00'].cost === 60, j1);
+  ok('A20 salary not costed (hours kept apart), an open punch not counted, time on no job (old punches) kept out of every job', j1.notCostedHours === 2 && j1.hours === 18 && ad.noJobHours === 12 && j1.segs.length === 6, { h: j1.hours, n: j1.notCostedHours, nj: ad.noJobHours, s: j1.segs.length });
+  const js = JSON.stringify(ad);
+  ok('A21 the answer never carries a rate (no rate / pay field, no $ per segment)', !/rate|hourly|dayRate|payType|"cost":\s*\d[^}]*"person"/i.test(js) && j1.segs.every(x => !('cost' in x) && !('rate' in x)), js.slice(0, 300));
+  const pm = FN._answer({ email: 'pm-c@example.test', role: 'staff' }, {}, LDATA()), opm = FN._answer({ email: 'pm-o@example.test', role: 'staff' }, { pids: ['P1', 'P2'] }, LDATA());
+  ok('A22 who: a PM gets his own jobs only (no company "no job" hours); another PM asking for P1 gets only P2', pm.statusCode === 200 && pm.body.jobs.P1 && !pm.body.jobs.P2 && !('noJobHours' in pm.body) && opm.body.jobs.P2 && !opm.body.jobs.P1, { pm: Object.keys(pm.body.jobs), o: Object.keys(opm.body.jobs) });
+  const su = FN._answer({ email: 'super-e@example.test', role: 'staff' }, {}, LDATA()), cr = FN._answer({ email: 'crew-f@example.test', role: 'staff' }, {}, LDATA());
+  ok('A23 crew and superintendents are refused (403)', su.statusCode === 403 && cr.statusCode === 403);
+  const ov = FN._answer({ email: 'pm-c@example.test', role: 'staff' }, { map: { P1: { 'lab:TB:0': '09 22 16', 'est:x': '01 00 00' }, P2: { 'lab:TA:1': '09 22 16' } } }, LDATA()).body;
+  const pick = FN._answer({ email: 'owner-a@example.test', role: 'admin' }, {}, LDATA({ projects: [Object.assign({}, P1, { ccMap: { 'lab:TD:0': '-' , 'lab:TA:2': '09 22 16' } }), P2, P3] })).body.jobs.P1.byCode;
+  ok('A24 the PM\'s picks: from the job (ccMap) or not yet saved (only labor keys, only his jobs); "-" = unassigned', ov.jobs.P1.byCode['09 22 16'].cost === 112 && !ov.jobs.P2 && pick['09 22 16'].cost === 60 && pick[''].cost === 96 && !pick['09 91 00'], { ov: ov.jobs.P1.byCode, pick });
+  const between = (a, b) => { const i = T.indexOf(a); if (i < 0) return null; const j = T.indexOf(b, i + a.length); return T.slice(i + a.length, j); };
+  ok('A25 the page carries the job picker word for word; no navy / model names / dialogs / setInterval in it or the server function; no pay field read on the page',
+    between('<script id="gc-patch-costcodes-labor">\n', '\n</script>') === LAB_SRC.replace(/\n+$/, '') && !/#0f2440|#1e3a5f|#0a1628|navy/i.test(LAB_SRC + FN_SRC) && !/claude|gpt-|sonnet|opus|haiku/i.test(LAB_SRC + FN_SRC)
+    && !/\b(alert|confirm|prompt)\s*\(/.test(LAB_SRC.replace(/toast\(/g, '')) && !/setInterval/.test(LAB_SRC + FN_SRC) && !/hourlyRate|dayRate|payrollProfiles|users_private/.test(LAB_SRC + TAIL_SRC));
+}
+
 /* ════ the browsers ════ */
 const OW = 'owner-a@example.test', PM = 'pm-c@example.test', SU = 'super-e@example.test';
 H.ACCOUNTS[OW] = { id: 'u-owna', name: 'Owner Alpha', role: 'admin' };
@@ -87,15 +135,20 @@ H.ACCOUNTS[PM] = { id: 'u-pmc', name: 'Demo PM', role: 'staff' };
 H.ACCOUNTS[SU] = { id: 'u-supe', name: 'Demo Super', role: 'staff' };
 function world(){
   H.resetCloud();
-  H.cset('users', [
-    { id: 'u1', name: 'Owner Alpha', email: OW, role: 'Admin', payType: 'owner', active: true },
-    { id: 'u3', name: 'Demo PM', email: PM, role: 'Project Manager', payType: 'salary_commission', active: true },
-    { id: 'u4', name: 'Other PM', email: 'pm-o@example.test', role: 'Project Manager', active: true },
-    { id: 'u5', name: 'Demo Super', email: SU, role: 'Superintendent', payType: 'hourly', active: true }]);
+  H.cset('users', LUSERS);
   H.cset('projects', [P1, P2, P3]);
   H.cset('estimates', ESTS); H.cset('cos', COS); H.cset('changeOrders', COS); H.cset('expenses', EXPS);
-  ['invoices', 'invs', 'projectDocs', 'punch', 'timesheets', 'schedule', 'leads', 'subs'].forEach(k => H.cset(k, []));
+  ['invoices', 'invs', 'projectDocs', 'punch', 'timesheets', 'leads', 'subs'].forEach(k => H.cset(k, []));
+  H.cset('schedule', [{ id: 'S1', pid: 'P1', date: TODAY, title: 'Drywall hang — lobby', trade: 'Drywall', assignee: 'Demo Super', start: '07:00' }]);
 }
+/* the labor server function, answered by the real code (netlify/functions/costcodes-labor.js) on made-up pay */
+let LABON = false;
+const WHO = { owner: { email: OW, role: 'admin' }, pm: { email: PM, role: 'staff' }, pmd: { email: PM, role: 'staff' }, super: { email: SU, role: 'staff' }, 'super-phone': { email: SU, role: 'staff' } };
+H.onFn('costcodes-labor', ({ body, A }) => {
+  if (!LABON) return { ok: true, jobs: {}, all: true };
+  const a = FN._answer(WHO[A.name] || {}, body && typeof body === 'object' ? body : {}, LDATA({ users: H.cget('users'), projects: H.cget('projects'), costCodes: H.cget('gc_cost_codes') }));   /* the super's live punch (section E) stays out: the fixed punches above are the labor */
+  return { status: a.statusCode, body: a.body };
+});
 const INIT = `addEventListener('DOMContentLoaded',()=>{new MutationObserver(()=>{if(document.body)for(const n of [...document.body.children]){if(n.tagName==='DIV'&&/^\\u26D4 WRONG SITE/.test(n.textContent||''))n.remove();}}).observe(document.documentElement,{childList:true,subtree:true});});`;
 const OPEN = [];
 async function computer(email, who, mobile){
@@ -105,7 +158,7 @@ async function computer(email, who, mobile){
   await sleep(3000);
   return c;
 }
-const mine = errs => errs.filter(e => /costcode|gccc|_gcCostCodes/i.test(e));
+const mine = errs => errs.filter(e => /costcode|gccc|_gcCostCodes|gccl|_gcClockJob/i.test(e));
 try {
   /* ════ B. the owner on the desk ════ */
   world();
@@ -157,11 +210,12 @@ try {
   await A.ev(() => document.querySelector('#gccc-codes [data-ccadd]').click()); await sleep(200);
   await A.page().fill('#gccc-codes [data-ccwarn]', '85'); await A.page().press('#gccc-codes [data-ccwarn]', 'Tab'); await sleep(200);
   await A.ev(() => document.querySelector('#gccc-codes [data-ccarc="13 00 00"]').click()); await sleep(200);
+  await A.page().selectOption('#gccc-codes select[data-ccperson="demo crew"]', '09 91 00'); await sleep(200);
   await shot(A, 'desktop-4-code-list');
   await A.ev(() => document.querySelector('#gccc-codes [data-ccsave]').click());
   const doc = await (async () => { for (let i = 0; i < 40; i++) { const d = H.cget('gc_cost_codes'); if (d) return d; await sleep(200); } return null; })();
   ok('B10 a duplicate code is refused in the page', /already on the list/.test(dup), dup);
-  ok('B11 💾 Save → gc_cost_codes: the new code, the 85 % threshold, the archived code kept (never deleted)', doc && doc.codes.some(c => c.code === '09 97 00' && c.name === 'Special Wall Surfacing') && doc.warnPct === 85 && doc.codes.some(c => c.code === '13 00 00' && c.archived === true) && doc.codes.length === C.SEED.length + 1, doc && { n: doc.codes.length, w: doc.warnPct });
+  ok('B11 💾 Save → gc_cost_codes: the new code, the 85 % threshold, the archived code kept (never deleted)', doc && doc.codes.some(c => c.code === '09 97 00' && c.name === 'Special Wall Surfacing') && doc.warnPct === 85 && doc.codes.some(c => c.code === '13 00 00' && c.archived === true) && doc.codes.length === C.SEED.length + 1 && doc.people && doc.people['demo crew'] === '09 91 00', doc && { n: doc.codes.length, w: doc.warnPct, p: doc.people });
   ok('B12 owner: no page errors from this patch, no browser dialogs', mine(A.errs).length === 0 && A.dialogs.length === 0, { e: mine(A.errs), d: A.dialogs });
   await A.close();
 
@@ -188,12 +242,74 @@ try {
   ok('C7 PM: no page errors from this patch, no browser dialogs', mine(P.errs).length === 0 && P.dialogs.length === 0, { e: mine(P.errs), d: P.dialogs });
   await P.close();
 
+  LABON = true;
   /* ════ D. a superintendent ════ */
   const S = await computer(SU, 'super');
   const ss = await S.ev(() => ({ st: window._gcCostCodes.state(), o: !!window._gcCostCodes.open('P1'), l: !!window._gcCostCodes.openList(), c: window._gcCostCodes.canJob(window._crm.projects.find(p => p.id === 'P1')) }));
   ok('D1 a superintendent: not allowed, nothing opens', !ss.st.allowed && !ss.o && !ss.l && !ss.c, ss);
   ok('D2 no page errors from this patch, no browser dialogs', mine(S.errs).length === 0 && S.dialogs.length === 0, { e: mine(S.errs), d: S.dialogs });
+
+  /* ════ E. the superintendent clocks in (desk) ════ */
+  const first = await H.waitFor(S, async () => { const r = await window._gcClockJob.punch(); return r && Array.isArray(r.jobSegs) && r.jobSegs.length ? r : null; }, null, 45000);
+  ok('E1 clocked in on today\'s scheduled job, with the code from its trade', first && first.jobSegs[0].pid === 'P1' && first.jobSegs[0].code === '09 29 00' && first.jobSegs[0].at === first.clockIn && !first.clockOut, first);
+  const pill = await H.waitFor(S, () => { const p = document.getElementById('gccl-pill'); return p ? p.innerText.replace(/\s+/g, ' ') : null; }, null, 8000);
+  ok('E2 "⏱ On: Demo Clinic Build-out · Switch" on the desk', /On:\s*Demo Clinic Build-out\s*· Switch/.test(pill || ''), pill);
+  await shot(S, 'desktop-5-clock-pill');
+  /* he started at midnight in this made-up day, so the switch is a new segment whatever the time is now */
+  await S.ev(async () => { const tc = window._gcTimeClock, l = await tc.list(), r = l.find(x => x.user === tc.user() && x.date === tc.today() && !x.manual && !x.emergency); r.clockIn = r.actualIn = '00:00'; r.jobSegs[0].at = '00:00'; r.updatedAt = new Date().toISOString(); await tc.save(l); });
+  await S.ev(() => document.getElementById('gccl-pill').click());
+  await H.waitFor(S, () => !!document.querySelector('#gccl-sheet [data-gccljob="P2"]'), null, 6000); await sleep(300);
+  const sh = await S.ev(() => ({ t: document.querySelector('#gccl-sheet').innerText, jobs: [...document.querySelectorAll('#gccl-sheet [data-gccljob]')].map(b => b.getAttribute('data-gccljob')) }));
+  ok('E3 the job sheet: today\'s scheduled job first (marked now), his other job, and "No job"', sh.jobs[0] === 'P1' && sh.jobs.includes('P2') && sh.jobs.includes('') && /✓ now/.test(sh.t) && !/\$/.test(sh.t), sh);
+  await shot(S, 'desktop-6-clock-switch-sheet');
+  const hm = await S.ev(() => window._gcTimeClock.nowHM());
+  await S.ev(() => document.querySelector('#gccl-sheet [data-gccljob="P2"]').click());
+  const two = await H.waitFor(S, async () => { const r = await window._gcClockJob.punch(); return r && r.jobSegs && r.jobSegs.length === 2 ? r : null; }, null, 8000);
+  let own = null; for (let i = 0; i < 40; i++) { const l = H.cget('gc_timeclock_super_e_example_test'); own = Array.isArray(l) ? l.find(x => x.id === (two || {}).id) : null; if (own && own.jobSegs && own.jobSegs.length === 2) break; await sleep(250); }
+  ok('E4 switching = the first job ends now, the new one starts now — still one punch; saved to his own time-clock key in the cloud', two && two.jobSegs[0].pid === 'P1' && two.jobSegs[1].pid === 'P2' && two.jobSegs[1].by === 'switch' && two.jobSegs[1].at >= hm && !two.clockOut && own && own.jobSegs.length === 2 && own.clockIn === '00:00', { two, own });
+  const pill2 = await S.ev(() => document.getElementById('gccl-pill') && document.getElementById('gccl-pill').innerText);
+  const sfn = await S.ev(() => fetch('/.netlify/functions/costcodes-labor', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(r => r.status));
+  ok('E5 the pill follows the switch; the labor server refuses him (403)', /Demo Office Refresh/.test(pill2 || '') && sfn === 403, { pill2, sfn });
+  ok('E6 superintendent: no page errors from this patch, no browser dialogs', mine(S.errs).length === 0 && S.dialogs.length === 0, { e: mine(S.errs), d: S.dialogs });
   await S.close();
+
+  /* ════ F. the same superintendent on the phone ════ */
+  const F2 = await computer(SU, 'super-phone', true);
+  const fp = await H.waitFor(F2, () => { const p = document.getElementById('gccl-pill'); return p ? { t: p.innerText.replace(/\s+/g, ' '), r: p.getBoundingClientRect().toJSON() } : null; }, null, 45000);
+  ok('F1 phone: the pill shows the job he is on now and fits the screen', fp && /Demo Office Refresh/.test(fp.t) && fp.r.right <= 390 && fp.r.left >= 0, fp);
+  await shot(F2, 'phone-4-clock-pill');
+  await F2.ev(() => document.getElementById('gccl-pill').click()); await H.waitFor(F2, () => !!document.querySelector('#gccl-sheet [data-gccljob]'), null, 6000); await sleep(300);
+  const fw = await F2.ev(() => ({ wide: document.documentElement.scrollWidth <= window.innerWidth + 1, t: document.querySelector('#gccl-sheet').innerText }));
+  ok('F2 phone: the job sheet, today\'s jobs in order, no sideways scroll', fw.wide && /00:00 Demo Clinic Build-out → \d\d:\d\d Demo Office Refresh/.test(fw.t), fw);
+  await shot(F2, 'phone-5-clock-sheet');
+  ok('F3 no page errors from this patch, no browser dialogs', F2.errs.filter(e => /gccl|_gcClockJob|costcode|gccc/i.test(e)).length === 0 && F2.dialogs.length === 0, F2.errs.slice(0, 3));
+  await F2.close();
+
+  /* ════ G. the PM sees labor $ by code on his job ════ */
+  const G = await computer(PM, 'pmd');
+  ok('G0 a PM gets no clock pill (no time sheet)', await G.ev(() => !document.getElementById('gccl-pill')));
+  await G.ev(() => window._gcCostCodes.open('P1'));
+  const lab = await H.waitFor(G, () => { const r = window._gcCostCodes.report('P1'); return r && r.labor ? { lab: r.labor, by: Object.fromEntries(r.codes.map(b => [b.code, b.actual])), tot: r.total.actual } : null; }, null, 15000);
+  ok('G1 labor joins Actual by code: 09 29 00 + $352, 09 91 00 $60 (his default code), 🚨 $96 unassigned; total actual $15,428', lab && lab.by['09 29 00'] === 9352 && lab.by['09 91 00'] === 60 && lab.by[''] === 96 && lab.tot === 15428 && lab.lab.cost === 508, lab && { by: lab.by, tot: lab.tot });
+  ok('G2 no rate reaches the page (segments carry hours, never $ or a rate)', lab && lab.lab.segs.length === 6 && lab.lab.segs.every(x => !('cost' in x) && !('rate' in x)) && !/rate/i.test(JSON.stringify(lab.lab)));
+  await sleep(400);
+  const gt = await G.ev(() => document.querySelector('#gccc-job').innerText);
+  ok('G3 the summary says where labor comes from', /time-clock labor \(\$508\.00, 18 h/.test(gt) && /not costed/.test(gt), gt.slice(-700));
+  await shot(G, 'desktop-7-labor-summary');
+  await G.ev(() => document.querySelector('[data-cctab="asg"]').click()); await sleep(400);
+  const ga = await G.ev(() => ({ n: document.querySelectorAll('#gccc-job select[data-cckey^="lab:"]').length, t: document.querySelector('#gccc-job').innerText }));
+  ok('G4 Assign → "⏱ Labor from the time clock": person, date, hours and a code picker per segment; no $ per person', ga.n === 6 && /Labor from the time clock/.test(ga.t) && /salary — not costed/.test(ga.t) && /from the schedule/.test(ga.t) && /person's default/.test(ga.t), { n: ga.n });
+  await G.ev(() => { const s = document.querySelector('#gccc-job select[data-cckey="lab:TD:0"]'); s.scrollIntoView({ block: 'center' }); });
+  await shot(G, 'desktop-8-labor-assign');
+  await G.page().selectOption('#gccc-job select[data-cckey="lab:TD:0"]', '09 22 16');
+  const moved = await H.waitFor(G, () => { const r = window._gcCostCodes.report('P1'); const b = r.codes.find(x => x.code === '09 22 16'); const u = r.codes.find(x => !x.code); return b && b.actual === 6016 && (!u || u.actual === 0) ? { b: b.actual } : null; }, null, 15000);
+  const call = G.fn.filter(x => x.name === 'costcodes-labor').pop();
+  let pc = {}; for (let i = 0; i < 60; i++) { pc = H.cget('projects').find(p => p.id === 'P1') || {}; if (pc.ccMap && pc.ccMap['lab:TD:0']) break; await sleep(250); }
+  ok('G5 a labor code pick saves on the job and the $ moves (09 22 16 → $6,016; the server got the pick)', moved && call && call.body && call.body.map && call.body.map.P1 && call.body.map.P1['lab:TD:0'] === '09 22 16' && pc.ccMap && pc.ccMap['lab:TD:0'] === '09 22 16', { moved, map: call && call.body && call.body.map, cloud: pc.ccMap && pc.ccMap['lab:TD:0'] });
+  const other = await G.ev(() => fetch('/.netlify/functions/costcodes-labor', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pids: ['P2'] }) }).then(r => r.json()));
+  ok('G6 the other PM\'s job is not answered to him', other && other.ok && !other.jobs.P2, other);
+  ok('G7 PM: no page errors from this patch, no browser dialogs', mine(G.errs).length === 0 && G.dialogs.length === 0, { e: mine(G.errs), d: G.dialogs });
+  await G.close();
 } catch (e) { ok('no exception', false, String(e && e.stack || e)); }
 finally { for (const c of OPEN) { try { await c.close(); } catch (e) {} } }
 const pass = R.filter(Boolean).length; console.log('\n' + pass + '/' + R.length + ' passed');

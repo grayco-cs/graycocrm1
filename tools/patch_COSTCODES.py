@@ -6,7 +6,9 @@
   · tools/costcodes_core.js  → <script id="gc-patch-costcodes-core">  (window._gcCostCodesCore: the list, the math, the CSV)
   · tools/costcodes_tail.js  → <script id="gc-patch-costcodes">       (window._gcCostCodes: 🧰 Job tools → 💲 Cost codes,
     💎 → Jobs over budget / Cost-code list)
-    both right after the HOMEDUP script (re-run: the scripts are replaced with the files' current text);
+  · tools/costcodes_labor.js → <script id="gc-patch-costcodes-labor"> (window._gcClockJob: the time clock's job picker —
+    ⏱ On: <job> · Switch; the $ is worked out by netlify/functions/costcodes-labor.js, never on the page)
+    all three right after the HOMEDUP script (re-run: the scripts are replaced with the files' current text);
   · the page's key classes (__GC_SEC2 ADMINWRITE) learn "gc_cost_codes" — admins write it, every staff member reads it
     (docs/costcodes.sql does the same in the database).
 Every step is guarded by its own marker; a second run prints "already patched".
@@ -24,6 +26,7 @@ def part(name, must):
     return t
 core = part('costcodes_core.js', 'patch COSTCODES')
 tail = part('costcodes_tail.js', 'patch COSTCODES')
+labor = part('costcodes_labor.js', 'patch COSTCODES')
 
 def rep(old, new, mark):
     global src
@@ -52,7 +55,9 @@ def put(tag, body, after):
 T1 = '<script id="gc-patch-costcodes-core">\n'
 T2 = '<script id="gc-patch-costcodes">\n'
 put(T1, core, '<script id="gc-patch-homedup">\n')
+T3 = '<script id="gc-patch-costcodes-labor">\n'
 put(T2, tail, T1)
+put(T3, labor, T2)
 
 if src == orig:
     print('already patched'); sys.exit(0)

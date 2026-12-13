@@ -73,7 +73,9 @@ function cleanDoc(d){
   });
   out.sort(function(a, b){ return a.code < b.code ? -1 : a.code > b.code ? 1 : 0; });
   var w = num(d.warnPct), a = num(d.aheadPts);
-  return { v: 1, codes: out, warnPct: w >= 50 && w <= 150 ? w : DEF.warnPct, aheadPts: a >= 0 && a <= 100 ? a : DEF.aheadPts,
+  /* each person's default labor code (time clock), by lower-case name: { 'carl crew': '09 29 00' } */
+  var people = {}; if (d.people && typeof d.people === 'object') Object.keys(d.people).slice(0, 1000).forEach(function(k){ var c = fmtCode(d.people[k]), n = low(k).slice(0, 80); if (c && n) people[n] = c; });
+  return { v: 1, codes: out, warnPct: w >= 50 && w <= 150 ? w : DEF.warnPct, aheadPts: a >= 0 && a <= 100 ? a : DEF.aheadPts, people: people,
     updatedAt: s(d.updatedAt), by: s(d.by), seeded: d.seeded === true };
 }
 function byCode(doc){ var m = {}; arr(doc && doc.codes).forEach(function(c){ m[c.code] = c; }); return m; }
@@ -241,6 +243,20 @@ function report(job, data, doc, opt){
     b.committed += amt; b.open += open;
     b.items.committed.push({ key: c.key, kind: c.kind, desc: c.desc, amt: c.amt, billed: r2(c.billed), open: r2(open), code: c.code, src: c.src, needAmt: !!c.needAmt });
   });
+  /* actual: time-clock labor — worked out on the server at each person's own pay rate (data.labor = that job's answer:
+     $ and hours per code, hours per time segment; no rate, no $ per person ever reaches the page) */
+  var lab = data.labor && typeof data.labor === 'object' ? data.labor : null, labSegs = [];
+  if (lab) {
+    var bc = lab.byCode && typeof lab.byCode === 'object' ? lab.byCode : {};
+    Object.keys(bc).forEach(function(k){
+      var code = fmtCode(k), x = bc[k] || {}, c = num(x.cost), hrs = num(x.hours); if (!c && !hrs) return;
+      var b = bucket(code); b.actual += c;
+      b.items.actual.push({ key: 'labor:' + (code || '-'), kind: 'Labor (time clock)', desc: (Math.round(hrs * 100) / 100) + ' h of crew time', amt: r2(c), code: code, src: 'time clock', labor: true, timeclock: true });
+    });
+    labSegs = arr(lab.segs).map(function(x){ return { key: s(x.key), person: s(x.person), date: s(x.date).slice(0, 10), hours: num(x.hours), code: fmtCode(x.code), src: s(x.src), costed: x.costed !== false, emergency: x.emergency === true }; }).filter(function(x){ return /^lab:/.test(x.key); });
+    labSegs.forEach(function(x){ if (map[x.key] != null) { var p = picked(x.key); x.code = p.code; x.src = 'person'; } });   /* a pick on this screen shows at once; its $ moves when the server answers again */
+    if (num(lab.notCostedHours) > 0) notes.push((Math.round(num(lab.notCostedHours) * 100) / 100) + ' h of time-clock work on this job are by people on salary / owner pay (or with no pay rate set) — not costed');
+  }
   if (cmMissing) notes.push(cmMissing + ' awarded sub contract' + (cmMissing === 1 ? ' has' : 's have') + ' no contract amount — enter it on the job\'s Subs');
 
   /* per code: remaining, % used, flags */
@@ -271,6 +287,7 @@ function report(job, data, doc, opt){
   return { pid: pid, name: s(job.name), pm: s(job.pm), pct: pctDone, est: se.est ? { id: s(se.est.id), name: s(se.est.name || se.est.title) || 'Estimate', why: se.why } : null,
     codes: list, total: tot, flag: jobFlag, reds: reds.length, ambers: ambers.length, notes: notes,
     unassigned: un ? { budget: un.budget, committed: un.committed, actual: un.actual, n: un.items.budget.length + un.items.committed.length + un.items.actual.length } : { budget: 0, committed: 0, actual: 0, n: 0 },
+    labor: lab ? { cost: r2(lab.cost), hours: num(lab.hours), notCostedHours: num(lab.notCostedHours), segs: labSegs } : null,
     warnPct: warn, aheadPts: ahead };
 }
 
