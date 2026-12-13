@@ -43,7 +43,7 @@ export function projectFromSet(set, record, meta = {}) {
     const L = n === 0 ? P.levels[0] : newLevel(Ls.name, Ls.height, 0);
     if (n === 0) { P.levels = [L]; L.walls = []; L.openings = []; L.rooms = []; L.items = []; } else P.levels.push(L);
     L.name = Ls.name; L.height = Math.round(Ls.height * 12) / 12; L.heightSrc = Ls.heightSrc;
-    L.planSrc = { sheet: Ls.sheet, ftPerPt: Ls.scale && Ls.scale.ftPerPt, page: Ls.page };
+    L.planSrc = { sheet: Ls.sheet, ftPerPt: Ls.scale && Ls.scale.ftPerPt, page: Ls.page, m: Array.isArray(Ls.m) ? Ls.m.slice(0, 6) : null };   /* + PBSHELL: sheet point → feet, so a line opens its sheet at that spot */
     const plan = { ...Ls.plan, walls: Ls.plan.walls.filter(w => !w.deleted) };
     if (plan.walls.length !== Ls.plan.walls.length) { const map = new Map(); Ls.plan.walls.forEach((w, i) => { if (!w.deleted) map.set(i, map.size); }); plan.openings = Ls.plan.openings.filter(o => map.has(o.wall)).map(o => ({ ...o, wall: map.get(o.wall) })); }
     plan.openings = plan.openings.map(o => ({ ...o, type: o.type === 'window' ? 'window' : 'door' }));

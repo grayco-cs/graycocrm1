@@ -271,10 +271,10 @@ export class Trade3D {
       this._raf = 0; let more = false;
       if (this._fly) { const f = this._fly, k = Math.min(1, (performance.now() - f.t0) / f.ms), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
         this.camera.position.lerpVectors(f.p0, f.p1, e); this.controls.target.lerpVectors(f.c0, f.c1, e); if (k >= 1) this._fly = null; more = true; }
-      const moving = this.controls.update(); this.renderer.render(this.scene, this.camera); if (moving || more) this.render();
+      const moving = this.controls.update(); this.renderer.render(this.scene, this.camera); if (this.onFrame) this.onFrame(); if (moving || more) this.render();
     });
   }
-  renderNow() { if (this._fly) { this.camera.position.copy(this._fly.p1); this.controls.target.copy(this._fly.c1); this._fly = null; } this.controls.update(); this.renderer.render(this.scene, this.camera); }
+  renderNow() { if (this._fly) { this.camera.position.copy(this._fly.p1); this.controls.target.copy(this._fly.c1); this._fly = null; } this.controls.update(); this.renderer.render(this.scene, this.camera); if (this.onFrame) this.onFrame(); }
   flyTo(pos, target, ms = 650) { this._fly = { p0: this.camera.position.clone(), p1: pos.clone(), c0: this.controls.target.clone(), c1: target.clone(), t0: performance.now(), ms }; this.render(); }
   dispose() { try { this._ro.disconnect(); this.renderer.dispose(); this.renderer.domElement.remove(); } catch (e) { /* ignore */ } }
 
@@ -476,7 +476,7 @@ export class Trade3D {
   }
   view(name) {   // camera presets, flown to
     const c = this.center, r = this.radius;
-    const p = name === 'top' ? new THREE.Vector3(c.x, c.y + r * 2.4, c.z + 0.01) : name === 'front' ? new THREE.Vector3(c.x, c.y + r * 0.35, c.z + r * 1.9) : this._iso(c, r);
+    const p = name === 'top' ? new THREE.Vector3(c.x, c.y + r * 2.4, c.z + 0.01) : name === 'front' ? new THREE.Vector3(c.x, c.y + r * 0.35, c.z + r * 1.9) : name === 'side' ? new THREE.Vector3(c.x + r * 1.9, c.y + r * 0.35, c.z) : this._iso(c, r);   /* + PBSHELL: side */
     this.flyTo(p, c);
   }
   focus(pt, dist) {   // frame a point from OUTSIDE the building: from above, at least half the building's size away

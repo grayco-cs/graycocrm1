@@ -708,7 +708,9 @@ export function dropHatch(P, sheet) {
 export async function readPdfSet(pdf, OPS, opts = {}) {
   const n = Math.min(pdf.numPages, opts.maxPages || 400), sheets = [];
   setLayerNames(await layerNamesOf(pdf));   /* + AUTOTAKEOFF: the PDF's own layers (OCGs), when the CAD export kept them */
-  for (let i = 1; i <= n; i++) {
+  const list = Array.isArray(opts.pages) && opts.pages.length ? opts.pages.filter(i => i >= 1 && i <= pdf.numPages) : null;   /* + PBSHELL: one sheet (rough model) */
+  for (let k = 1; k <= (list ? list.length : n); k++) {
+    const i = list ? list[k - 1] : k;
     const page = await pdf.getPage(i), vp = page.getViewport({ scale: 1 });
     const tc = await page.getTextContent();
     const s = sheetFromText(i, tc.items, vp.transform, vp.width, vp.height);
@@ -721,6 +723,7 @@ export async function readPdfSet(pdf, OPS, opts = {}) {
     if (opts.cancelled && opts.cancelled()) return { sheets, cancelled: true };
   }
   useIndex(sheets);
+  if (opts.forceKind) sheets.forEach(s => { if (!GEOM_KINDS.has(s.kind) || s.kind === 'roof') { s.kind = opts.forceKind; if (!s.disc || s.disc === 'G') s.disc = 'A'; } });   /* + PBSHELL: "this page is a floor plan" */
   const need = sheets.filter(needsGeometry);
   if (opts.first) need.sort((a, b) => opts.first(b) - opts.first(a));   // e.g. the floor plans first: a read stopped early still has walls to build
   for (let j = 0; j < need.length; j++) {

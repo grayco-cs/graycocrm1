@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PlanBuilder shell fixture</title>
+<!-- patch PBSHELL: a fixture page (no sign-in, no CRM data) for the shell: ?set=house|commercial (tests/plangen.mjs, read in
+     the page) or ?json=<url> (a run made in Node) · &pdf=<same-origin url> (the plan set for the sheets) · &prices=1 (the staff
+     role) · &sub=1 (the sub's view-only page) · &schedule=<url of a CRM schedule list> · &rough=<page> (rough model of that page) -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<script type="importmap">{ "imports": { "three": "../vendor/three.module.min.js", "three/addons/": "../vendor/addons/" } }</script>
+<style>html,body{margin:0;height:100%;background:#0a0b0d;overflow:hidden}#v{position:fixed;inset:0}#st{position:fixed;left:50%;top:45%;transform:translateX(-50%);color:#aaa;font:14px system-ui}</style>
+</head><body><div id="v"></div><div id="st">Reading plans…</div>
+<script type="module">
+import * as G from './plangen.mjs';
+import * as lib from '../vendor/pdfjs/pdf.min.mjs';
+import { runAutoTakeoff } from '../js/autotakeoff-run.js';
+import { projectFromSet } from '../js/automodel.js';
+import { Trade3D, tradePanel, T3D_CSS } from '../js/trade3d.js';
+import { Markups } from '../js/marks3d.js';
+import { DEFAULT_CATALOG } from '../js/catalog.js';
+import { mountShell } from '../js/pbshell.js';
+import { roughFromPdf } from '../js/rough.js';
+lib.GlobalWorkerOptions.workerSrc = '../vendor/pdfjs/pdf.worker.min.mjs';
+const q = new URLSearchParams(location.search);
+const st = document.createElement('style'); st.textContent = T3D_CSS; document.head.append(st);
+const pre = q.get('json') ? await (await fetch(q.get('json'))).json() : null;
+const pdfBytes = q.get('pdf') ? new Uint8Array(await (await fetch(q.get('pdf'))).arrayBuffer()) : null;
+let project, record, sheets;
+if (q.get('rough') && pdfBytes) { const o = await roughFromPdf({ lib, data: pdfBytes.slice(0), page: +q.get('rough'), detail: q.get('detail') || 'standard', name: 'Rough model — page ' + q.get('rough') }); project = o.project; record = o.record; }
+else if (pre) { project = pre.project; record = pre.record; }
+else { const bytes = q.get('set') === 'commercial' ? G.commercialSet().bytes : G.houseOne().bytes; const r = await runAutoTakeoff({ lib, data: bytes.slice(0), worker: true, meta: { jobId: 'FIX1' } }); record = r.record; project = projectFromSet(r.set, r.record, { jobId: 'FIX1', name: q.get('set') === 'commercial' ? 'Commercial fixture' : 'House fixture' }).project; }
+if (q.get('sub') === '1') { const C = await import('../../autotakeoff-core.js').catch(() => null); const core = (C && (C.default || C)) || window.GCAutoTakeoff; if (core && core.subModelView) { const v = core.subModelView(project, project.autoDetails || null, []); project = v.project; } record = { trades: {} }; }
+const schedule = q.get('schedule') ? await (await fetch(q.get('schedule'))).json() : [];
+sheets = (project.planLayers && project.planLayers.sheets || []).filter(s => s.i);
+document.getElementById('st').remove();
+let doc = null; const loadPdf = async () => doc || (pdfBytes ? (doc = await lib.getDocument({ data: pdfBytes.slice(0), verbosity: 0 }).promise) : null);
+const shell = mountShell(document.getElementById('v'), { project, record, prices: q.get('prices') === '1' && q.get('sub') !== '1', sub: q.get('sub') === '1', schedule, today: q.get('today') || '', rev: q.get('rev') || '', title: q.get('title') || project.name,
+  makeViewer: el => new Trade3D(el, project, record, { catalog: DEFAULT_CATALOG, capture: true, subView: q.get('sub') === '1', details: project.autoDetails || { callouts: [], details: [] } }),
+  layersPanel: tradePanel, sheets, loadPdf, onRough: () => {}, markupsAllowed: q.get('sub') !== '1' });
+if (q.get('sub') !== '1') shell.setMarkups(new Markups(shell.v, { canEdit: true, marks: [], me: 'test' }));
+else new Markups(shell.v, { readOnly: true, marks: [] });
+window.__sh = { shell, project, record };
+shell.v.renderNow();
+window.__ready = true;
+</script></body></html>

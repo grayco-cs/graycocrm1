@@ -39,7 +39,7 @@ export async function runAutoTakeoff(opts) {
   };
   try {
     const pause = () => new Promise(r => setTimeout(r, 0));
-    const { sheets, cancelled } = await readPdfSet(pdf, lib.OPS, { analyze, maxPages: opts.maxPages, pause: opts.worker ? pause : null, cancelled: opts.cancelled,
+    const { sheets, cancelled } = await readPdfSet(pdf, lib.OPS, { analyze, maxPages: opts.maxPages, pages: opts.pages, forceKind: opts.forceKind, pause: opts.worker ? pause : null, cancelled: opts.cancelled,
       first: s => (s.kind === 'plan' ? 2 : s.kind === 'rcp' ? 1 : 0), onPage: (s, phase, i, n) => { if (opts.onPage) opts.onPage(phase, i, n, s); } });
     if (cancelled) return { cancelled: true };
     for (let i = sheets.length - 1; i >= 0; i--) if (sheets[i]._views) sheets.splice(i, 1, ...sheets[i]._views);

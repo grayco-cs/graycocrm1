@@ -43,6 +43,20 @@ function canRun(who){ return canRead(who); }
 /* approves a material list for the estimate: Admin or estimator only */
 function canApprove(who){ return staffOk(who) && (isAdmin(who) || isEstimator(who)); }
 function canEditRules(who){ return canApprove(who); }
+/* + PBSHELL: dollars on the 3D screen — GrayCo staff with estimate work only (a role, never a name; never a sub, supplier or customer) */
+function canSeePrices(who){ return canRead(who) && !who.isSub && !who.isSupplier && !who.isCustomer && !who.customer; }
+/* + PBSHELL: anything shared out (sub 3D page, exports) leaves with NO prices — keys dropped, "$1,234" in text replaced. Server-side. */
+var PRICE_KEYS = /^(unitprice|price|prices|pricesource|amount|amounts|total|totals|cost|costs|markup|markups|rate|rates|targetestimate|estimate|estimate3d|labor|laborhours|sell|margin|profit|overhead|budget)$/i;
+function noPriceText(t){ return s(t).replace(/(?:US)?\$\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:k|mm|m|K|M)\b)?/g, '[price removed]').replace(/\b\d[\d,]*(?:\.\d+)?\s?(?:dollars|usd)\b/gi, '[price removed]'); }
+function stripPrices(v, depth){
+  depth = depth || 0; if (depth > 40 || v == null) return v;
+  if (typeof v === 'string') return noPriceText(v);
+  if (Array.isArray(v)) return v.map(function(x){ return stripPrices(x, depth + 1); });
+  if (typeof v !== 'object') return v;
+  var o = {}; Object.keys(v).forEach(function(k){ if (PRICE_KEYS.test(k)) return; o[k] = stripPrices(v[k], depth + 1); }); return o;
+}
+/* + PBSHELL: "customer prices" — OFF by default and not used anywhere yet (owner decision 12/11: our sell prices only, never costs) */
+function customerPricesOf(rec){ return !!(rec && rec.shareSettings && rec.shareSettings.customerPrices === true); }
 
 /* ── a list's numbers (approval is for these exact numbers) ── */
 function matSig(L){ return JSON.stringify(arr(L).map(function(m){ return [s(m.item), m.qty, s(m.unit), m.unitPrice == null ? null : +m.unitPrice]; })); }
@@ -237,7 +251,7 @@ function subModelView(project, details, marks){
   var callouts = arr(details && details.callouts).filter(function(c){ return c && c.placed && c.detail; }).slice(0, 2000).map(function(c){ return { id: s(c.id), num: s(c.num).slice(0, 4), target: s(c.target).slice(0, 12), kind: s(c.kind).slice(0, 12), sheet: s(c.sheet).slice(0, 12),
     detail: { num: s(c.detail.num).slice(0, 4), title: s(c.detail.title).slice(0, 90), sheet: s(c.detail.sheet).slice(0, 12) }, placed: { levelId: s(c.placed.levelId), levelIndex: num(c.placed.levelIndex), level: s(c.placed.level).slice(0, 40), x: num(c.placed.x), y: num(c.placed.y) } }; });
   var mk = arr(marks).filter(function(m){ return m && m.visibleToSubs === true && !m.archived; }).slice(0, 500).map(function(m){ return { id: s(m.id), kind: s(m.kind).slice(0, 10), layer: s(m.layer).slice(0, 20), text: s(m.text).slice(0, 500), geom: cleanGeom(m.geom) }; });
-  return { note: SUB_NOTE, viewOnly: true, project: { id: 'sub', name: s(P.name).slice(0, 80), levels: levels, roofs: roofs, planLayers: PL }, details: { callouts: callouts, details: [] }, marks: mk };
+  return stripPrices({ note: SUB_NOTE, viewOnly: true, project: { id: 'sub', name: s(P.name).slice(0, 80), levels: levels, roofs: roofs, planLayers: PL }, details: { callouts: callouts, details: [] }, marks: mk });   /* + PBSHELL: no $ ever */
 }
 
 /* ── markups (staff-only, gc_model_marks_<job>): archived on delete, never purged ── */
@@ -295,6 +309,7 @@ return { GAPS_KEY: GAPS_KEY, PROMOTED_KEY: PROMOTED_KEY, mergeGaps: mergeGaps, p
   estimate3d: estimate3d, targetOk: targetOk, SUPPLIER_NOTICE: SUPPLIER_NOTICE, SUPPLIER_ACK: SUPPLIER_ACK, supplierView: supplierView, subShareOf: subShareOf, subMay: subMay, SUB_NOTE: SUB_NOTE, subModelView: subModelView,
   MARK_KINDS: MARK_KINDS, FINISH_SURFACES: FINISH_SURFACES, finishPricing: finishPricing, cleanMark: cleanMark, cleanGeom: cleanGeom, marksToManual: marksToManual, sandboxId: sandboxId, isSandbox: isSandbox,
    MODEL_PREFIX: MODEL_PREFIX, key3d: key3d, viewUrl: viewUrl, ACC_KEY: ACC_KEY, RULES_KEY: RULES_KEY, FIELDS: FIELDS, key: key, cleanId: cleanId, isInternalKey: isInternalKey, stripInternal: stripInternal,
+  canSeePrices: canSeePrices, stripPrices: stripPrices, noPriceText: noPriceText, customerPricesOf: customerPricesOf,
   canRead: canRead, canRun: canRun, canApprove: canApprove, canEditRules: canEditRules, isEstimator: isEstimator, matSig: matSig, keepManual: keepManual,
   tradeOfLine: tradeOfLine, unit: unit, purchasesOf: purchasesOf, accuracyFor: accuracyFor, accuracyScore: accuracyScore, TRADE_NAME: TRADE_NAME };
 });

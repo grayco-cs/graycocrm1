@@ -112,7 +112,7 @@ function cleanTrade(t, trade){
     laborHours: lh, total: materials.length && !need ? Math.round(materials.reduce((a, m) => a + m.qty * m.unitPrice, 0) * 100) / 100 : null,
     approved: null, flags: arr(t.flags).slice(0, 60).map(f => ({ kind: clip(f && f.kind, 30), text: clip(f && f.text, 600) })) };
 }
-const KEEP = ['accuracy', 'model3d', 'targetEstimate', 'supplierShare', 'subShare', 'approvals', 'targetLog', 'shareLog'];
+const KEEP = ['accuracy', 'model3d', 'targetEstimate', 'supplierShare', 'subShare', 'approvals', 'targetLog', 'shareLog', 'shareSettings'];
 const ARCH = 'gc_autotakeoff_arch_';
 const TRADE_IDS = ['framing', 'drywall', 'insulation', 'paint', 'flooring', 'trim', 'doors', 'windows', 'ceilings', 'concrete', 'plumbing', 'hvac', 'electrical', 'fire', 'site', 'specialties', 'casework', 'stairs'];
 function cleanRecord(r, jobId){
@@ -203,7 +203,7 @@ async function act(deps, who, body){
   body = body || {}; const a = s(body.action);
   if (!C.canRead(who)) return deny('The auto takeoff and material lists are for GrayCo admins, estimators, PMs and the office.');
   const secret = deps.secret(), now = deps.now(), me = s(who.email).toLowerCase();
-  const can = { run: C.canRun(who), approve: C.canApprove(who), rules: C.canEditRules(who) };
+  const can = { run: C.canRun(who), approve: C.canApprove(who), rules: C.canEditRules(who), prices: C.canSeePrices(who) };   /* + PBSHELL: prices = a role */
   if (a === 'rules-get' || a === 'rules-save') {
     if (a === 'rules-save') {
       if (!can.rules) return deny('Assembly rules are changed by an Admin or an estimator.');
@@ -278,7 +278,12 @@ async function act(deps, who, body){
   if (a === 'get') {
     const r = await autotakeoffFor(jobId, deps);
     const acc = await deps.kvGet(C.ACC_KEY).catch(() => null);
-    return Object.assign(r, { can: can, me: s(who.name).slice(0, 80), score: (acc && acc.value && acc.value.score) || {} });
+    /* + PBSHELL: the build sequence follows the job's CRM schedule (gc_kv "schedule", this job's entries) when it has one */
+    let schedule = [];
+    try { if (deps.kvList && !C.isSandbox(jobId)) schedule = arr(await deps.kvList('schedule')).filter(x => x && s(x.pid) === jobId && x.deleted !== true && !x.archived && s(x.title) && !/meeting|walk|inspection/i.test(s(x.type)))
+      .slice(0, 300).map(x => ({ title: clip(x.title, 80), date: s(x.date).slice(0, 10), endDate: s(x.endDate || x.end || '').slice(0, 10), done: x.done === true || x.status === 'done' })); } catch (e) { schedule = []; }
+    if (r && r.record && !can.prices) r.record = C.stripPrices(r.record);   /* + PBSHELL: no $ without the role (server-side) */
+    return Object.assign(r, { can: can, me: s(who.name).slice(0, 80), score: (acc && acc.value && acc.value.score) || {}, schedule: schedule, settings: { customerPrices: C.customerPricesOf(r && r.record) } });
   }
   if (a === 'save') {
     if (!can.run) return deny('Running the auto takeoff is for admins, estimators, PMs and the office.');
@@ -338,6 +343,12 @@ async function act(deps, who, body){
     });
     if (!r.ok) return why ? { ok: false, code: 409, error: why } : r;
     return { ok: true, record: view(r.value, secret, jobId) };
+  }
+  if (a === 'customer-prices') {   /* + PBSHELL: the "customer prices" switch — off by default, Admin / estimator; nothing reads it yet */
+    if (!can.approve) return deny('The customer prices setting is changed by an Admin or an estimator.');
+    const on = body.on === true;
+    const r = await write(deps, key, prev => Object.assign({}, prev || { v: 1, at: now, jobId: jobId, planFiles: [], trades: {} }, { shareSettings: Object.assign({}, prev && prev.shareSettings, { customerPrices: on, by: me, at: now }) }));
+    return r.ok ? { ok: true, customerPrices: on } : r;
   }
   if (a === 'model-save') {
     if (!can.run) return deny('Saving the auto 3D model is for admins, estimators, PMs and the office.');
