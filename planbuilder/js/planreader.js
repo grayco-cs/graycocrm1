@@ -79,6 +79,7 @@ export function sheetFromGeom(s, geom) {
   if (s.disc !== 'A' && s.disc !== 'G' && s.disc !== 'C' && s.disc !== 'L' && ['mep', 'plan', 'enlarged', 'structural', 'foundation', 'framing'].includes(s.kind)) s.bgLines = s.layerPlan ? s.layerPlan.walls.map(w => [w.a.x, w.a.y, w.b.x, w.b.y]) : longLines(geom, k);
   if (s.disc === 'A' && s.kind === 'rcp') { s.ceil = ceilingTags(s.texts); s.box = outlineBox(geom, k, s.W, s.H); }
   else if (s.disc !== 'A' && s.disc !== 'G') s.layer = readDisciplineSheet(s.disc, s.kind, geom, s.texts, k, s.W, s.H);
+  else if (s.disc === 'A' && s.kind === 'foundation') s.layer = readDisciplineSheet('S', s.kind, geom, s.texts, k, s.W, s.H);   /* + PBSWEEP: the architect's foundation plan feeds the structure layer */
   if (s.disc !== 'A' || s.kind !== 'plan') s.box = s.box || outlineBox(geom, k, s.W, s.H);
   return s;
 }
@@ -246,11 +247,14 @@ export function buildSet(sheets, answers = {}, opts = {}) {
     const byName = new Map(); marks.forEach(m => { const k = m.name.toUpperCase(); (byName.get(k) || byName.set(k, []).get(k)).push(m); });
     byName.forEach((list, name) => { const vals = [...new Set(list.map(m => m.elev.toFixed(3)))]; if (vals.length > 1) Q(questions, { kind: 'conflict', sheet: list.map(m => m.sheet).join(' / '), key: name, text: `“${name}” is at different elevations on different sheets: ${list.map(m => m.sheet + ' says ' + fmt(m.elev)).join(', ')}.`, suggestion: { label: fmt(list[0].elev) + ' (' + list[0].sheet + ')', value: list[0].elev }, choices: list.map(m => ({ label: fmt(m.elev) + ' (' + m.sheet + ')', value: m.elev })) }); });
     const note = noteCeiling(live);
+    const secC0 = sectionCeiling(live.filter(s => s.disc === 'A' && ['section', 'elevation'].includes(s.kind)));   /* + PBSWEEP */
     levels.forEach((L, i) => {
       const h = hs.get(L.n), top = i === levels.length - 1;
       let height = null, src = '';
       if (h && h.f2f) { height = top ? h.f2f : h.f2f - 1; src = `${h.f2f === height ? 'floor to top' : 'floor to floor ' + fmt(h.f2f) + ' less 1′ of floor framing'} (sections / elevations)`; L.elev = h.elev; }
       else if (note) { height = note.h; src = `general note on ${note.sheet} (“${note.text}”)`; }
+      /* + PBSWEEP: a printed CEILING HEIGHT on the section beats "floor to floor less 1′" (the walls stop at the ceiling plate) */
+      if (secC0 && secC0.level === L.n && (!height || /less 1/.test(src)) && (!h || !h.f2f || secC0.h < h.f2f)) { height = secC0.h; src = `ceiling height printed on ${secC0.sheet} (“${secC0.text}”)`; if (h) L.elev = h.elev; }
       let q = null;
       if (!height) q = Q(questions, { kind: 'height', sheet: L.sheet.number, key: 'L' + L.n, text: `${L.name}: no wall / ceiling height is given on the plans (no section, elevation, RCP or note with it).`, suggestion: { label: `9'-0" (standard, not on plans)`, value: 9 }, input: 'length', affects: [{ level: L.n }] });
       const a = q && answers[q.id];
@@ -304,12 +308,13 @@ export function buildSet(sheets, answers = {}, opts = {}) {
     try { out.symbols = symbolCounts(live); } catch (e) { out.symbols = []; }   /* + ROUND 5 */
     // + AUTOTAKEOFF round 3: walls cross-checked against the wall layers of the other sheets of the same level (lined up on the grid)
     levels.forEach(L => { if (L.plan.byLayers) return; L.wallCheck = confirmWalls(L, live.filter(s => s.ocWalls && s.m && s !== L.sheet && (s.level ?? (levels[0] && levels[0].n)) === L.n)); });
-    out.levels = levels.map(L => ({ notPlaced: L.notPlaced || [], n: L.n, name: L.name, sheet: L.sheet.number, page: L.sheet.i, height: L.height, heightSrc: L.heightSrc, ceiling: L.ceiling || null, wallCheck: L.wallCheck || null, doubtful: L.doubtful || [], elev: L.elev, alignBy: L.alignBy, plan: L.plan, m: L.sheet.m, confidence: L.sheet.plan.confidence, scale: L.sheet.scale }));
+    out.levels = levels.map(L => ({ notPlaced: L.notPlaced || [], n: L.n, name: L.name, sheet: L.sheet.number, page: L.sheet.i, view: L.sheet.view ? L.sheet.view.n : null, height: L.height, heightSrc: L.heightSrc, ceiling: L.ceiling || null, wallCheck: L.wallCheck || null, doubtful: L.doubtful || [], elev: L.elev, alignBy: L.alignBy, plan: L.plan, m: L.sheet.m, confidence: L.sheet.plan.confidence, scale: L.sheet.scale }));
   } else if (opts.frame) {
     // a discipline upload added to a job whose architectural plans were read before: line it up with them
     out.grid = opts.frame.grid; out.baseBox = opts.frame.baseBox;
     out.layers = buildLayers(live, [], opts.frame.grid, opts.frame.baseBox, questions, answers);
   } else if (!plans.length) cantRead.push('No floor plan sheet was found in this set (titles with “FLOOR PLAN” / “LEVEL n PLAN”). Pick the plan sheet in the list.');
+  try { out.roofPitch = roofPitchFrom(live); } catch (e) { out.roofPitch = null; }   /* + PBSWEEP: for the roofing trade */
   // schedule rows / notes with no manufacturer named: ask once per kind
   specQuestions(out, questions, answers);
   // what is used from the plans vs. the standards
@@ -431,7 +436,7 @@ function buildLayers(sheets, levels, gridFt, baseBox, questions, answers, foot) 
   const lvOf = s => { const n = s.level; if (s.kind === 'foundation') return levels.length ? levels[0].n : 1; if (n == null) return /ROOF/i.test(s.title) ? 'roof' : (levels.length ? levels[0].n : 1); return n; };
   const fits = alignPlan(sheets.filter(s => s.layer && s.layer.disc !== 'A' && !s.mAnswer), levels, gridFt, lvOf);
   sheets.filter(s => s.layer && s.layer.disc !== 'A').forEach(s => {
-    const k = s.scale.ftPerPt, d = s.disc;
+    const k = s.scale.ftPerPt, d = s.layer.disc || s.disc;
     let a = null;
     if (s.mAnswer) a = { m: s.mAnswer, by: 'points' };
     /* + AUTOTAKEOFF round 4: the walls / grid decision made for every sheet up front (alignPlan) */
@@ -617,7 +622,8 @@ export function roofPitchFrom(sheets) {
   (sheets || []).forEach(s => {
     const roofy = /ROOF|ELEVATION|SECTION/i.test(String(s.title || '')), T = s.texts || [];
     T.forEach((t, i) => {
-      const m = re.exec(String(t.text || '')); if (!m) return; const rise = +m[1]; if (!(rise >= 1 && rise <= 24)) return;
+      /* + PBSWEEP: the rise per foot written as inches over a foot — 8" / 1'-0" (not a drawing scale: those use "=") */
+      const m = re.exec(String(t.text || '')) || /^\s*(\d{1,2}(?:\.\d+)?)\s*(?:"|''|IN\.?)\s*\/\s*(?:1\s*'\s*-?\s*0\s*"?|12\s*")\s*$/i.exec(String(t.text || '')); if (!m) return; const rise = +m[1]; if (!(rise >= 1 && rise <= 24)) return;
       const near = /ROOF|PITCH|SLOPE/i.test(t.text) || T.slice(Math.max(0, i - 3), i + 4).some(q => /ROOF|PITCH|SLOPE/i.test(q.text) && Math.hypot((q.cx ?? q.x) - (t.cx ?? t.x), (q.cy ?? q.y) - (t.cy ?? t.y)) < 120);
       if (!roofy && !near) return; const v = votes.get(rise) || { rise, n: 0, sheet: s.number, text: String(t.text).trim().slice(0, 60) }; v.n++; votes.set(rise, v);
     });

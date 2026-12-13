@@ -58,7 +58,7 @@ export function projectFromSet(set, record, meta = {}) {
   });
   restack(P);
   built.forEach(({ L, Ls }) => {
-    const sheet = (set.sheets || []).find(s => s.number === Ls.sheet), m = Ls.m;
+    const sheet = (set.sheets || []).find(s => s.number === Ls.sheet && (Ls.page == null || s.i === Ls.page) && (Ls.view == null || (s.view && s.view.n === Ls.view))) || (set.sheets || []).find(s => s.number === Ls.sheet), m = Ls.m;   /* + PBSWEEP: the level's own view of a two-plan sheet */
     const labels = sheet && m ? sheet.texts.map(t => ({ ...xf(m, t.cx ?? t.x, t.cy ?? t.y), text: t.text })) : [];
     try { applyPlanSpec(P, L, set.spec, cat, labels); } catch (e) { flags.push('Schedules could not be put on ' + L.name + '.'); }
     const marks = new Set([...(set.spec.doors || []), ...(set.spec.windows || [])].map(r => String(r.mark || '').toUpperCase()).filter(Boolean));

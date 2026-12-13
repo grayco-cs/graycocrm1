@@ -68,6 +68,7 @@ export function mountShell(root, opts = {}) {
         <div class="pbs-meta wide"><small>Phase</small><b data-phase></b></div>
         <input type="range" class="pbs-range grow" data-scrub min="0" max="16" value="16" aria-label="Build step">
         <span class="pbs-lab">Speed</span><div class="pbs-seg small" data-g="speed">${[0.5, 1, 2, 4].map(s => `<button data-speed="${s}" class="${s === 1 ? 'on' : ''}">${s}×</button>`).join('')}</div>
+        <button class="pbs-spd1" data-speedcycle aria-label="Speed 1× (tap to change)">1×</button>
         <div class="pbs-meta end" data-inplace-wrap><small>In place</small><b data-inplace>—</b></div>
       </div>
       <div class="pbs-chips" data-chips></div>
@@ -364,11 +365,13 @@ export function mountShell(root, opts = {}) {
     if (S.playing) { acc += dt * S.speed; if (acc >= 1500) { acc = 0; if (S.step >= phases.length) { S.playing = false; paintPlayer(); } else setStep(S.step + 1, true); } }
     if (S.playing || drops.size) raf = requestAnimationFrame(frame); else lastT = 0;
   }
+  function setSpeed(sp) { S.speed = sp; $$('[data-speed]').forEach(x => x.classList.toggle('on', +x.dataset.speed === sp)); const c = $('[data-speedcycle]'); c.textContent = sp + '×'; c.setAttribute('aria-label', 'Speed ' + sp + '× (tap to change)'); }
   function play(on) { S.playing = on == null ? !S.playing : !!on; if (S.playing && S.step >= phases.length) setStep(0); acc = 1500; paintPlayer(); tick(); }
   root.querySelector('.pbs-player').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.play !== undefined) play();
-    if (b.dataset.speed) { S.speed = +b.dataset.speed; $$('[data-speed]').forEach(x => x.classList.toggle('on', x === b)); }
+    if (b.dataset.speed) setSpeed(+b.dataset.speed);
+    if (b.dataset.speedcycle !== undefined) { const L = [0.5, 1, 2, 4]; setSpeed(L[(L.indexOf(S.speed) + 1) % L.length]); }   /* + PBSWEEP: the phone's one speed button */
     if (b.dataset.chip) { play(false); setStep(+b.dataset.chip, true); }
   });
   scrub.addEventListener('input', () => { play(false); setStep(+scrub.value, false); });
@@ -548,6 +551,8 @@ export const PBS_CSS = `
 .pbs-lbl.dim{font:600 11px Inter,system-ui,sans-serif;color:#e8ecea;background:rgba(10,11,13,.78);padding:1px 6px;border-radius:5px;margin:-9px 0 0 0;transform-origin:0 0;translate:-50% 0}.pbs-lbl.dim.big{font-size:12px;border:1px solid rgba(255,255,255,.2)}
 .pbs-lbl.lvl{font:700 10.5px Inter,system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#e9ecef;border-left:2px solid var(--acc);padding:2px 7px;background:rgba(10,11,13,.7);margin-top:-10px}
 .pbs-lbl.lvl em{font-style:normal;color:var(--tx2);margin-left:5px}.pbs-lbl.lvl.tor{border-color:#ffd23f}
+.pbs-spd1{display:none;flex:none;min-width:44px;min-height:36px;border-radius:10px;border:1px solid var(--line2);background:rgba(255,255,255,.06);font-weight:700!important;cursor:pointer}
+@media (max-width:760px){.pbs-spd1{display:inline-block}}
 .pbs-lbl.pin{pointer-events:auto;cursor:pointer;font:700 11px Inter,system-ui,sans-serif;color:#16171a;background:var(--c,#d9a036);padding:3px 8px;border-radius:999px;translate:-50% -100%;box-shadow:0 2px 10px rgba(0,0,0,.45);max-width:220px;overflow:hidden;text-overflow:ellipsis}
 .pbs-lbl.pin em{font-style:normal;font-weight:600;margin-left:4px;opacity:.8}.pbs-lbl.pin.focus{outline:2px solid #fff;outline-offset:1px;z-index:1}
 @media (min-width:761px){.pbs:not(.pbs-splitting) .pbs-right{top:max(72px,calc(var(--pbs-tb,60px) + 10px))}.pbs.pbs-meet:not(.pbs-splitting) .pbs-right{top:max(96px,calc(var(--pbs-tb,60px) + 10px))}}.pbs-lbl.lvl.ceil{border-color:#7fd0f0;opacity:.9}

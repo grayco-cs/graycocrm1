@@ -10,6 +10,15 @@
 //      PlanBuilder") opens the job's 3D model with the pins and flies to that submittal; a job with no 3D model goes back to the plan set
 //   4. ?view=edit (the CRM's ✎ Open in PlanBuilder) opens with ✏️ markups on for staff who mark up, off for everyone else; no $ for
 //      staff without the price role
+// Round 2: the engine misses found on a second real set (a small architectural-only set: no schedules, no S / MEP sheets) —
+//   7. sheet titles stacked on two runs in the title block ("EXTERIOR" / "ELEVATIONS"); a level marker printed on every view is not
+//      the title; "ARCHITECTURAL FOUNDATION PLAN" stays an architectural sheet; slopes printed 8" / 1'-0" are 8:12
+//   8. door / window size tags with no schedule (3068, PAIR 2868, 10080 OHD, 12080 SLIDER, 4040 + 7'-0" H.H.) are the marks; room
+//      labels with their printed area and bracketed finish "(LVT)"; scattered dimension checks are not a scale mismatch; a plan whose
+//      walls are drawn 0.7 / 0.5 over lots of paired thin hatch still finds its walls
+//   9. the trades: tags counted per plan view, floor finishes from the labels, roofing from the printed pitch, the slab from the
+//      printed floor area, labelled devices counted for review — never a made-up quantity
+//  10. the build-sequence player has a speed control on a phone (one button cycling 0.5× / 1× / 2× / 4×)
 import { createRequire } from 'module';
 import http from 'http'; import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
 const require = createRequire(import.meta.url);
@@ -54,6 +63,67 @@ ok(!room || (by.S3 && by.S3.how === 'room'), 'a room name used by exactly one ro
 ok(out.missed.some(m => m.id === 'S4' && /another plan set or document/.test(m.why)) && out.missed.some(m => m.id === 'S5' && /not one of the model/.test(m.why)), 'a pin on another document / a sheet that is not a floor plan is listed, never guessed', out.missed);
 ok(out.placed.every(p => /^#[0-9a-f]{3,8}$/i.test(p.color)) && !/unitPrice|amount|\$/.test(JSON.stringify(out)), 'colours are cleaned; no price in the pins');
 ok((await SP.placePins(project, PINS.slice(0, 1), { planFile: 'SETA' })).missed[0].why.includes('not available'), 'no plan set to measure the page → missed, not guessed');
+
+// ---------------------------------------------------------------- round 2: engine checks (synthetic sheets, in Node)
+{
+  const PS = await import(PB + 'plansheets.js'), PR = await import(PB + 'planreader.js'), AT = await import(PB + 'autotakeoff.js'), SC = await import(PB + 'planscale.js'), VP = await import(PB + 'vectorplan.js');
+  const T = (text, x, y, h = 8, extra) => Object.assign({ text, x, y, h, w: text.length * h * 0.6 }, extra || {});
+  const W = 2592, H = 1728, num = T('A2.1', 2447, 1577, 44);
+  const elev = PS.sheetIdentity([num, T('EXTERIOR', 2461, 1487, 12.6), T('ELEVATIONS', 2453, 1502, 12.6), T('REVISED', 2416, 1464, 9.9), ...[[167, 554], [2287, 554], [227, 1218], [2309, 1218]].map(([x, y]) => T('ROOF BEARING', x, y, 9.5)), T('GROUND FLOOR', 2305, 1488, 9.5)], W, H);
+  ok(elev.title === 'EXTERIOR ELEVATIONS' && elev.kind === 'elevation' && elev.disc === 'A', '7. a title on two runs reads whole; a level marker on every view is not the title', elev);
+  const fnd = PS.sheetIdentity([T('A1.1', 2447, 1577, 44), T('ARCHITECTURAL', 2440, 1487, 12.6), T('FOUNDATION PLAN', 2433, 1502, 12.6), T('FOUNDATION PLAN', 1980, 1544, 25)], W, H);
+  ok(fnd.disc === 'A' && fnd.kind === 'foundation' && /ARCHITECTURAL FOUNDATION PLAN/.test(fnd.title), '7. "ARCHITECTURAL FOUNDATION PLAN" is an architectural foundation sheet (was read as structural)', fnd);
+  ok(PS.disciplineOf('S1.1', 'FOUNDATION PLAN') === 'S' && PS.disciplineOf('A1.3', 'ARCHITECTURAL POWER PLAN') === 'E', '7. a structural foundation plan / a power plan keep their disciplines');
+  const rp = PR.roofPitchFrom([{ number: 'A1.5', title: 'ROOF PLAN', texts: [T('8" / 1\'-0"', 0, 0), T('8" / 1\'-0"', 50, 0), T('9" / 1\'-0"', 90, 0), T('3/16" = 1\'-0"', 0, 40), T('1 1/2" = 1\'-0"', 0, 80)] }]);
+  ok(rp && rp.rise === 8 && rp.others.join() === '9', '7. slopes printed 8" / 1\'-0" read as 8:12 (a drawing scale "3/16" = 1\'-0"" is not a slope)', rp);
+  const tags = AT.planSizeTags([T('3068', 100, 100), T('PAIR 2868', 200, 100), T('10080 OHD', 300, 100), T('12080', 400, 100), T('SLIDER', 398, 109), T('4040', 500, 100), T('7\'-0" H.H.', 509, 108), T('4060', 600, 100), T('2817', 700, 100), T('105', 800, 100)]);
+  const tg = Object.fromEntries(tags.map(g => [g.mark, g]));
+  ok(tg['3068'] && tg['3068'].kind === 'door' && tg['3068'].size === '3\'-0" x 6\'-8"' && tg['PAIR 2868'].leaves === 2 && tg['10080 OHD'].type === 'overhead door' && tg['12080 SLIDER'] && tg['12080 SLIDER'].type === 'sliding door', '8. door size tags: 3068 single, PAIR 2868 (2 leaves), 10080 OHD overhead, 12080 + SLIDER under it a slider', tags);
+  ok(tg['4040'].kind === 'window' && tg['4060'].kind === 'window' && tg['4060'].h === 6 && !tg['2817'] && !tg['105'], '8. window tags (head height beside it, or under a door height); 2817 (1\'-7" high) and room numbers are not tags');
+  const labs = AT.roomLabels([T('WORKSHOP', 607, 607, 12.5), T('105', 634, 620, 12.5), T('(SEALED CONC.)', 614, 632), T('MECH', 900, 721, 12.5), T('102', 908, 735, 12.5), T('(SEALED', 943, 727), T('CONC.)', 948, 736), T('BED 1', 1550, 908, 12.5), T('186 SF', 1547, 922, 12.5), T('(CARPET)', 1549, 931), T('FULL HEIGHT FRP', 523, 578), T('GROUND FLOOR: 2800 SF', 1001, 1444, 12.5)]);
+  const lb = Object.fromEntries(labs.map(r => [r.name, r]));
+  ok(lb.WORKSHOP && lb.WORKSHOP.no === '105' && lb.WORKSHOP.finish === 'SEALED CONC.' && lb['BED 1'] && lb['BED 1'].sf === 186 && lb['BED 1'].finish === 'CARPET' && !lb['GROUND FLOOR: 2800 SF'] && !lb['FULL HEIGHT FRP'], '8. room labels: name, number / printed area, bracketed finish', labs);
+  ok(lb.MECH && lb.MECH.finish === 'SEALED CONC.', '8. a bracketed finish split over two runs "(SEALED" + "CONC.)" reads whole', lb.MECH);
+  // scale: dimension strings over their lines — scattered around another scale is not a mismatch; one tight other scale is
+  const dimSet = ks => { const texts = [], segs = []; ks.forEach((r, i) => { const y = 100 + i * 40, len = 120; texts.push({ text: Math.round(len * r / 13.5 * 12) / 12 >= 1 ? `${Math.floor(len * r / 13.5)}'-${Math.round((len * r / 13.5 % 1) * 12) % 12}"` : '1\'-0"', x: 200, y, h: 6, cx: 260, cy: y - 3, rot: 0 }); segs.push({ x1: 200, y1: y + 2, x2: 200 + len, y2: y + 2, w: 0.25 }); }); texts.push({ text: '3/16" = 1\'-0"', x: 200, y: 900, h: 7 }); return SC.sheetScale(texts, segs); };
+  const scat = dimSet([0.90, 0.95, 0.97, 1.02, 0.86, 0.93, 0.99, 1.0, 0.91, 0.96, 0.88, 0.94]), tight = dimSet(Array(10).fill(0.9));
+  ok(!scat.mismatch && tight.mismatch, '8. dims scattered around another scale (RCP fixture spacings) are no scale question; one tight other scale still is', { scat: scat.mismatch, tight: tight.mismatch, n: tight.dims });
+  // walls drawn 0.72 (faces) + 0.48 (sheathing) with lots of paired thin hatch: the walls are the heavy class
+  { const k = 1 / 13.5, segs = [], fills = [], ln = (x1, y1, x2, y2, w) => segs.push({ x1, y1, x2, y2, w, g: 0 });
+    const box = (x0, y0, x1, y1, t, w) => { ln(x0, y0, x1, y0, w); ln(x1, y0, x1, y1, w); ln(x1, y1, x0, y1, w); ln(x0, y1, x0, y0, w); ln(x0 + t, y0 + t, x1 - t, y0 + t, w); ln(x1 - t, y0 + t, x1 - t, y1 - t, w); ln(x1 - t, y1 - t, x0 + t, y1 - t, w); ln(x0 + t, y1 - t, x0 + t, y0 + t, w); };
+    box(300, 300, 300 + 40 / k, 300 + 60 / k, 8.4, 0.72);
+    [[1.1, 0.48], [7.8, 0.48]].forEach(([o]) => box(300 + o, 300 + o, 300 + 40 / k - o, 300 + 60 / k - o, 0.001, 0.48));
+    ln(300 + 20 / k, 308.4, 300 + 20 / k, 300 + 60 / k - 8.4, 0.72); ln(300 + 20 / k + 6, 308.4, 300 + 20 / k + 6, 300 + 60 / k - 8.4, 0.72);
+    for (let i = 0; i < 300; i++) { const x = 1300 + (i % 15) * 70, y = 300 + Math.floor(i / 15) * 26; ln(x, y, x + 60, y, 0.25); ln(x, y + 6, x + 60, y + 6, 0.25); }
+    const P = VP.readFloorPlan({ segs, fills, arcs: [], circles: [], boxes: [] }, [], k, W, H, { area: { x0: 100, x1: 2400, y0: 100, y1: 1600 } });
+    const len = P.walls.reduce((a, w2) => a + Math.hypot(w2.b.x - w2.a.x, w2.b.y - w2.a.y), 0);
+    ok(len > 180 && len < 300, '8. walls drawn 0.7 / 0.5 beside lots of paired thin hatch are still the walls (' + Math.round(len) + ' LF; the hatch was taken for walls before)', { len, n: P.walls.length }); }
+  // the trades on a small synthetic set: two plan views on one sheet, no schedules
+  { const wl = (ax, ay, bx, by, ext) => ({ a: { x: ax, y: ay }, b: { x: bx, y: by }, t: 0.5, ext });
+    const rect = (w, d) => [wl(0, 0, w, 0, 1), wl(w, 0, w, d, 1), wl(w, d, 0, d, 1), wl(0, d, 0, 0, 1), wl(w / 2, 0, w / 2, d, 0)];
+    const v1 = [T('3068', 10, 10), T('3068', 20, 40), T('PAIR 2868', 30, 70), T('4040', 400, 10), T('7\'-0" H.H.', 405, 18), T('10080 OHD', 50, 100), T('WORKSHOP', 60, 60, 12.5), T('105', 62, 74, 12.5), T('(SEALED CONC.)', 60, 86), T('GROUND FLOOR: 2800 SF', 100, 300, 12.5), T('ELEC WATER', 120, 120), T('HEATER', 120, 129)];
+    const v2 = [T('2468', 10, 10), T('4860', 200, 10), T('4860', 300, 10), T('8\'-0" H.H.', 304, 18), T('BED 1', 60, 60, 12.5), T('186 SF', 60, 74, 12.5), T('(CARPET)', 60, 86), T('BED 2', 160, 60, 12.5), T('186 SF', 160, 74, 12.5), T('(CARPET)', 160, 86)];
+    const set = { spec: { rooms: [], doors: [], windows: [] }, roofPitch: { rise: 8, sheet: 'A1.5', text: '8" / 1\'-0"', others: [] },
+      sheets: [{ i: 2, number: 'A1.2', title: 'GROUND FLOOR PLAN', kind: 'plan', disc: 'A', view: { n: 1 }, texts: v1 }, { i: 2, number: 'A1.2', title: '2ND FLOOR PLAN', kind: 'plan', disc: 'A', view: { n: 2 }, texts: v2 },
+        { i: 1, number: 'A1.1', title: 'ARCHITECTURAL FOUNDATION PLAN', kind: 'foundation', disc: 'A', texts: [] }, { i: 5, number: 'A1.5', title: 'ROOF PLAN', kind: 'roof', disc: 'A', texts: [T('STANDING SEAM METAL ROOF', 0, 0), T('CONTINUOUS RIDGE VENT', 0, 20)] },
+        { i: 3, number: 'A1.3', title: 'GROUND FLOOR PLAN - POWER PLAN', kind: 'mep', disc: 'E', view: { n: 1 }, texts: [T('GFI', 0, 0), T('GFI', 10, 0), T('CTOP.', 20, 0), T('220', 30, 0)] }],
+      levels: [{ n: 1, name: 'First floor', sheet: 'A1.2', page: 2, view: 1, height: 9.5, heightSrc: 'ceiling height printed on A3.1', m: [1, 0, 0, 1, 0, 0], plan: { walls: rect(40, 68), openings: [], rooms: [] } },
+        { n: 2, name: 'Second floor', sheet: 'A1.2', page: 2, view: 2, height: 9, heightSrc: 'floor to top (sections / elevations)', m: [1, 0, 0, 1, 0, 0], plan: { walls: rect(40, 72), openings: [], rooms: [] } }], layers: {} };
+    const R = AT.tradesFromSet(set), it = (tr, re) => R.trades[tr].items.find(i => re.test(i.item));
+    const d3068 = it('doors', /^Door 3068/), pair = it('doors', /^Door PAIR 2868/), d2468 = it('doors', /^Door 2468/), w4860 = it('windows', /^Window 4860/), dt = it('doors', /total/), wt = it('windows', /total/);
+    ok(d3068 && d3068.qty === 2 && pair && pair.qty === 1 && pair.leaves === 2 && d2468 && d2468.qty === 1 && w4860 && w4860.qty === 2 && dt.qty === 5 && wt.qty === 3, '9. no schedule: doors / windows counted by their size tags, each plan view read on its own (the 2nd floor view was read as the 1st before)', R.trades.doors.items.map(i => i.item + '=' + i.qty));
+    ok(/size tags on the plan/.test(it('framing', /framed openings/).method) && it('framing', /framed openings/).qty === 8, '9. framed openings count the tags when the drawing found fewer');
+    const carpet = it('flooring', /CARPET/), conc = it('flooring', /SEALED CONC/);
+    ok(carpet && carpet.qty === 372 && conc && conc.qty == null && /enter value/.test(conc.method), '9. floor finishes from the room labels: printed areas summed (2 × 186 SF carpet); no area → blank "enter value"', [carpet, conc].map(x => x && x.item + '=' + x.qty));
+    const rf = R.trades.roofing.items, surf = rf.find(i => /surface/.test(i.item)), sq = rf.find(i => /^Roof covering/.test(i.item)), rv = rf.find(i => /Ridge vent/.test(i.item));
+    ok(rf.find(i => /pitch 8:12/.test(i.item) && i.confidence === 'blue') && surf && Math.abs(surf.qty - Math.round(40 * 72 * Math.sqrt(1 + (8 / 12) ** 2) * 10) / 10) < 0.2 && sq && /STANDING SEAM/.test(sq.item) && rv && rv.qty == null, '9. a roofing trade: printed pitch, top floor area × slope factor, the named covering, ridge vent left to enter', rf.map(i => i.item + '=' + i.qty));
+    const slab = it('concrete', /^Slab on grade/), ftg = it('concrete', /Perimeter footing/);
+    ok(slab && slab.qty === 2800 && slab.confidence === 'blue' && !slab.thicknessIn && ftg && Math.round(ftg.qty) === 216, '9. the architect\'s foundation plan: slab = the printed floor area (thickness to enter), perimeter footing along the ground floor\'s exterior walls', [slab, ftg].map(x => x && x.item + '=' + x.qty));
+    const gfi = it('electrical', /^GFI/), wh = it('plumbing', /Water heater/);
+    ok(gfi && gfi.qty === 2 && gfi.review && it('electrical', /CTOP/).qty === 1 && wh && wh.qty === 1 && R.trades.electrical.flags.some(f => /plain duplex outlets/.test(f.text)), '9. no symbol legend: labelled devices (GFI, CTOP, 220) and the water heater counted for review, the rest flagged', R.trades.electrical.items.map(i => i.item + '=' + i.qty));
+    ok(!JSON.stringify(R).match(/"(unitPrice|laborHours)":\s*[1-9]/), '9. no price or labour made up');
+  }
+}
 
 // ---------------------------------------------------------------- the browser part
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.wasm': 'application/wasm', '.svg': 'image/svg+xml' };
@@ -119,6 +189,12 @@ try {
     const r = await p.$eval('.pbs-right', e => e.getBoundingClientRect().toJSON());
     ok(Math.round(r.bottom) === 844 && r.left === 0 && (await topOf(p, '.pbs-right [data-close]')).hit, '1. phone 390: the line items stay a bottom sheet with a working ✕', r);
     ok((await p.evaluate(() => document.documentElement.scrollWidth)) <= 390, 'phone 390: no sideways scroll');
+    await p.evaluate(() => window.__sh.shell.select(null)); await p.waitForTimeout(300);   // the line-items sheet closed: the player shows
+    { const sp = await p.$eval('.pbs-spd1', e => ({ on: getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0, t: e.textContent }));
+      await p.click('.pbs-spd1'); const s2 = await p.evaluate(() => ({ v: window.__sh.shell.state.speed, t: document.querySelector('.pbs-spd1').textContent, seg: document.querySelector('[data-speed="2"]').classList.contains('on') }));
+      await p.click('.pbs-spd1'); await p.click('.pbs-spd1'); const s3 = await p.evaluate(() => window.__sh.shell.state.speed);
+      ok(sp.on && sp.t === '1×' && s2.v === 2 && s2.t === '2×' && s2.seg && s3 === 0.5, '10. phone: the player\'s speed button shows 1× and cycles 2× → 4× → 0.5×', { sp, s2, s3 });
+      if (SHOTS) await p.screenshot({ path: SHOTS + '/pbsweep-speed-phone.png' }); }
     if (SHOTS) await p.screenshot({ path: SHOTS + '/pbsweep-lineitems-phone.png' });
     ok(!errs.length, 'no page errors (fixture, 390)', errs); await ctx.close(); }
   // 3 + 4 through the real pages with mocks

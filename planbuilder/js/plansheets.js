@@ -51,7 +51,7 @@ export function levelName(n) {
 }
 export function disciplineOf(number, title = '') {
   const t = String(title).toUpperCase();
-  if (/\bSTRUCTURAL|FOUNDATION|FRAMING\b/.test(t)) return 'S';
+  if (/\bSTRUCTURAL|FOUNDATION|FRAMING\b/.test(t) && !/^ARCHITECTURAL\b/.test(t.trim())) return 'S';   /* + PBSWEEP: "ARCHITECTURAL FOUNDATION PLAN" is the architect's sheet */
   if (/\bFIRE\s+(SPRINKLER|PROTECTION|SUPPRESSION)/.test(t)) return 'FP';
   if (/\bPLUMBING\b/.test(t)) return 'P';
   if (/\bMECHANICAL|HVAC\b/.test(t)) return 'M';
@@ -92,9 +92,19 @@ export function sheetIdentity(texts, pageW, pageH, index = null) {
     // the biggest text with a drawing word, nearest the sheet number (title block), else anywhere
     const cands = texts.filter(t => t !== (num && num.t) && /PLAN|ELEVATION|SECTION|SCHEDULE|DETAIL|NOTES|COVER|INDEX|CEILING|SITE|FOUNDATION|FRAMING|ROOF|LEGEND|DIAGRAM|PHOTOS|ANALYSIS/i.test(t.text) && t.text.length < 60 && !/^SEE\b|\bSEE\b.*\bFOR\b/i.test(t.text));
     const near = t => num ? Math.hypot(t.x - num.t.x, t.y - num.t.y) : 0;
-    cands.sort((a, b) => (near(a) - near(b)) / 200 - (b.h - a.h));
+    /* + PBSWEEP: a run printed 3+ times on the sheet is a level marker or a callout ("ROOF BEARING" on every elevation), not the title */
+    const reps = new Map(); texts.forEach(t => { const k = t.text.toUpperCase().trim(); reps.set(k, (reps.get(k) || 0) + 1); });
+    const rep = t => (reps.get(t.text.toUpperCase().trim()) || 0) >= 3 ? 5 : 0;
+    cands.sort((a, b) => (near(a) - near(b)) / 200 - (b.h - a.h) + rep(a) - rep(b));
     const inBlock = num ? cands.filter(t => near(t) < Math.max(pageW, pageH) * 0.25) : [];
-    title = ((inBlock[0] || cands[0]) || {}).text || '';
+    const pick = inBlock[0] || cands[0];
+    title = (pick || {}).text || '';
+    /* + PBSWEEP: a title block stacks a title on two runs ("EXTERIOR" over "ELEVATIONS", "ARCHITECTURAL" over "FOUNDATION PLAN") */
+    if (pick && num && near(pick) < Math.max(pageW, pageH) * 0.25) {
+      const cx = t => (t.cx ?? (t.x + (t.w || t.text.length * t.h * 0.6) / 2));
+      const up = texts.find(u => u !== pick && u !== num.t && u.y < pick.y && pick.y - u.y < pick.h * 1.9 && Math.abs(u.h - pick.h) < pick.h * 0.2 && Math.abs(cx(u) - cx(pick)) < Math.max(pick.h * 3, (pick.w || 0) / 2) && /^[A-Z][A-Z &\/-]{2,30}$/.test(u.text.trim()) && !/REVISED|PROJECT|DATE|DRAWN|SHEET|CLUB|ISSUE/.test(u.text.toUpperCase()));
+      if (up && !title.toUpperCase().includes(up.text.toUpperCase().trim())) title = up.text.trim() + ' ' + title;
+    }
   }
   title = title.toUpperCase().replace(/\s+/g, ' ').trim();
   const number = num ? num.text : '';

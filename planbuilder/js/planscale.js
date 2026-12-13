@@ -131,7 +131,8 @@ export function sheetScale(texts, segs, near = null) {
     /* + ROUND 5: the long overall dimensions are the surest (a short dim's text sits off its line more): when the five longest
        agree with the note, the note stands */
     const longest = pairs.slice().sort((x, y) => y.value - x.value).slice(0, 5), longOk = longest.length >= 3 && longest.filter(p => Math.abs(p.ftPerPt / pick.ftPerPt - 1) < 0.02).length >= Math.ceil(longest.length * 0.6);
-    const dk = pairs.length >= 3 ? dimK : NaN, mismatch = pairs.length >= 3 && !longOk && agree < pairs.length / 2 && Math.abs(dk / pick.ftPerPt - 1) > 0.03;
+    const dk = pairs.length >= 3 ? dimK : NaN, mismatch = pairs.length >= 3 && !longOk && agree < pairs.length / 2 && Math.abs(dk / pick.ftPerPt - 1) > 0.03
+      && agreeWith(dk) >= pairs.length * 0.6;   /* + PBSWEEP: a sheet printed at another size measures ONE other scale — dims scattered around it (fixture spacings on an RCP read against the wrong lines) are not a mismatch */
     res = { ftPerPt: pick.ftPerPt, source, label: pick.label, dims: { n: pairs.length, agree, ftPerPt: dk }, mismatch };
     if (mismatch) res.why = `The note says ${pick.label}, but ${pairs.length - agree} of ${pairs.length} dimensions measure as ${scaleLabel(dk)}. Check the scale (the sheet may have been printed at another size).`;
   } else if (pairs.length >= 2 && agreeWith(dimK) >= Math.max(2, pairs.length * 0.6)) {
