@@ -4561,6 +4561,10 @@ async function spHandler(event) {
       return J(200, { ok: true, items: arr(h && h.data && h.data.items).slice(-300) });
     }
     if (action === 'bid-note') return J(200, await require('./_lib/bidnote.js').act(who, body));
+    if (action === 'submittals') {   /* patch SUBMITTALS: a sub's own submittals only (list / submit / file) — _lib/submittals.js; staff use the CRM */
+      const SM = require('./_lib/submittals.js'), r = await SM.subAct(SM.realDeps(), who, body), code = r.code || 200; delete r.code;
+      return J(code, r);
+    }
     if (action === 'ps-offer') {   /* patch PSOFFER: the sub answers GrayCo's offer for their trade — Accept / Counter / Decline (their answer = their bid) */
       if (who.isAdmin || who.isSupplier || !who.profile) return J(403, { error: 'Subcontractors only.' });
       const r = await PSO().respond(who.profile, body); return J(r.code || 200, r.code ? { error: r.error } : r);

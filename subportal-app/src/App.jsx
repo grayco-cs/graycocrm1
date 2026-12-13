@@ -29,7 +29,8 @@ import { TradeChips as StTradeChips, AreaPicker, areaHas, areaOut, areaFrom, tra
 import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEstimateRefs, spFilter, spSignupErr, spRowsOut, spTermsOut, spBlankRow } from './SubPrice.jsx';   // patch SUBPRICE: what a sub does + their prices
 import { WorkTypeChips, WorkTypePills, BidTypePick, KindHead, KindEmpty, splitKinds, isResidentialJob, cleanWorkTypes, PrefStars } from './BidKinds.jsx';   // patch BIDKINDS: commercial / residential bids, a sub's types of work
 import { SubGroupsPanel, GroupInvite } from './SubGroups.jsx';   // patch SUBGROUPS2: 👥 Sub groups (staff) + 👥 Invite a group on ✉️ Invite subs
-import { SuggestInv, FavStar, useFavs, favGroupOf, favGroupName } from './SuggestInv.jsx';   // patch SUGGESTINV: 📨 Suggested invites (the CRM's list, one click sends through invite-send)
+import { SuggestInv, FavStar, useFavs, favGroupOf, favGroupName } from './SuggestInv.jsx';
+import { SubSubmittals } from './Submittals.jsx';   // patch SUBMITTALS: 📑 My submittals (this sub's own only)   // patch SUGGESTINV: 📨 Suggested invites (the CRM's list, one click sends through invite-send)
 import '../../threadwho-core.js';   // patch NOUNKNOWN: window._gcThreadWho — who a thread is with (never "Unknown"), the same rules as the server and the CRM
 import '../../invite-fit.js';   // patch BIDINVITE2: window._gcInviteFit — the same invitee / trade rules as the server and the CRM
 /* patch BIDES: Ls('English', 'Español') — the words of a screen in the language picked (the T dictionary is for the shared ones) */
@@ -7131,6 +7132,7 @@ function MyWork({ t, user, asAdmin = false }) {
             ))}
           </div>
 
+          {!asAdmin && <SubSubmittals cardStyle={{ background: '#fff', border: `1px solid ${styles.border}`, borderRadius: styles.radius, padding: 20, boxShadow: styles.shadowSm, marginBottom: 16 }} titleStyle={sectionTitleStyle} />}   {/* patch SUBMITTALS */}
           <Card style={{ marginBottom: 16 }}>
             <h3 style={sectionTitleStyle}><DollarSign size={18} /> {t.mwPay}</h3>
             {data.invoices.length === 0 ? (

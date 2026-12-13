@@ -243709,7 +243709,7 @@ var GROUPS = [
   { k: 'papers', l: '📄 Papers', re: /statement|lien|waiver|unsigned|change order|\bcos?\b|files?\b|docs?\b|proposal|estimate|find all|papers?\b|contract|pay app|invoice/i },
   { k: 'media', l: '🎬 Media', re: /photo|video|flyer|picture|camera/i },
   { k: 'measure', l: '', re: /measure|plan/i },   /* → 📏 Measure / Plans at the bottom */
-  { k: 'one', l: '', re: /walkthrough|customer\b/i },
+  { k: 'one', l: '', re: /walkthrough|customer\b|submittal/i /* SUBMITTALS */ },
   { k: 'more', l: '⋯ More', re: /./ }
 ];
 function groupOf(t){ for (var i = 0; i < GROUPS.length; i++) if (GROUPS[i].re.test(t)) return GROUPS[i].k; return 'more'; }
@@ -251642,6 +251642,8 @@ try { console.log('[GC] 🏷 Document names (patch DOCNAMES) — gcDocName({ job
 </script>
 <script src="docsuper-core.js"></script>   <!-- patch DOCSUPER: shared with netlify/functions/portal.js -->
 <script src="bigplans-core.js"></script>   <!-- patch BIGPLANS: shared with netlify/functions/_lib/bigplans.js -->
+<script src="submittal-core.js"></script>   <!-- patch SUBMITTALS: the submittal log rules, shared with netlify/functions/_lib/submittals.js -->
+<script src="submittals-ui.js" defer></script>   <!-- patch SUBMITTALS: 📑 Submittals (Job tools), #submittals, 📍 plan pins -->
 <script id="gc-patch-wonpost-slots">
 /* __GC_PATCH_WONPOST__ (see tools/patch_WONPOST.py): the job page's top row after ✏️ Edit Project — ONE placer, a fixed order:
    📢 Bid items (#jbi-btn) · ⬆ Upload plan set (#gc-bp-up) · 📦 Archive job (#gc-bp-arcbtn). A node moves only when it is out of place,
