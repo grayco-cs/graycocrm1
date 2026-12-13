@@ -129,7 +129,7 @@ async function posts(){
   const list = M._recs(doc, 'posts').filter(function(p){ return /^(draft|waiting|approved|posting|failed)$/.test(s(p.status)) && (!p.scheduleAt || Date.parse(p.scheduleAt) > now - 7 * 864e5) || (p.needsManual && p.status !== 'posted'); })
     .sort(function(a, b){ return s(a.scheduleAt) < s(b.scheduleAt) ? -1 : 1; }).slice(0, 60)
     .map(function(p){ return { id: p.id, title: s(p.title), status: s(p.status), scheduleAt: s(p.scheduleAt), networks: p.networks || [], trendTimed: !!p.trendTimed, video: !!s(p.videoRef), jobId: s(p.jobId), jobName: s(p.jobName),
-      consent: p.jobId ? T.permOk(doc, projects, p.jobId) : null, needsConsent: !!(s(p.videoRef) && s(p.jobId) && !T.permOk(doc, projects, p.jobId)), lastError: s(p.lastError), retryAppr: s(p.retryAppr),
+      consent: p.jobId ? T.permOk(doc, projects, p.jobId) : null, needsConsent: !!(s(p.videoRef) && s(p.jobId) && !T.permOk(doc, projects, p.jobId)), lastError: s(p.lastError), retryAppr: s(p.retryAppr), held: !!p.heldPause,
       ready: !!(p.needsManual || Object.keys(p.results || {}).some(function(k){ return p.results[k] && p.results[k].manual; })), caption: s(p.caption).slice(0, 3000),
       links: Object.keys(p.results || {}).filter(function(k){ return p.results[k] && p.results[k].ok && p.results[k].url; }).map(function(k){ return { net: k, url: p.results[k].url }; }) }; });
   const tt = ((doc.cfg && doc.cfg.main) || {}).trendTimes || null;

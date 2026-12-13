@@ -31,7 +31,7 @@
 const KEY = 'gc_mkt_trends';
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const GDAYS = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
-const DEFAULTS = { maxPct: 20, stepPct: 15, weeklyCap: null, minLeads: 40, minWon: 8, minWindowLeads: 10, minWindowWon: 4, minWeakLeads: 12, lookbackDays: 365, minPostLeads: 60, trendTimesOn: true };   /* lookbackDays 365 = the Dashboard's 12 months, so the spend matches the leads exactly */
+const DEFAULTS = { maxPct: 20, stepPct: 15, weeklyCap: 200 /* owner 12/13: $200 / week for LSA until changed in 🛡 Safety */, minLeads: 40, minWon: 8, minWindowLeads: 10, minWindowWon: 4, minWeakLeads: 12, lookbackDays: 365, minPostLeads: 60, trendTimesOn: true };   /* lookbackDays 365 = the Dashboard's 12 months, so the spend matches the leads exactly */
 const JOB_TYPES = [['mitigation', 'Mitigation (water / fire / mold)', /mitigat|water|flood|fire|smoke|mold|dry ?out|restoration|emergency|sewage|leak/i],
   ['insurance', 'Insurance / storm claim', /insur|claim|adjust|storm|hail|wind|tree (fell|damage)|deductible/i],
   ['roof', 'Roofing', /roof|shingle|gutter|metal roof|tpo|flat roof/i],
