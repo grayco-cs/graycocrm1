@@ -87,7 +87,7 @@ export function findColumns(geom, k, A) {
  */
 export function findGrid(geom, texts) {
   const labels = texts.filter(t => /^([A-Z]{1,2}(\.\d)?|\d{1,2}(\.\d)?)$/.test(t.text) && !t.rot);
-  const xs = [], ys = [];
+  const xs = [], ys = [], loose = [];
   geom.circles.forEach(c => {
     if (c.r < 5 || c.r > 40 || c.fill) return;
     const lab = labels.find(t => hyp((t.cx ?? t.x) - c.cx, (t.cy ?? t.y) - c.cy) < c.r * 0.8 && t.h > c.r * 0.35);
@@ -105,13 +105,40 @@ export function findGrid(geom, texts) {
       if (off > c.r * 0.3) return;
       if (L > bl) { bl = L; best = s; }
     });
-    if (!best) return;
+    if (!best) best = dashedGridLine(geom, c);   // + AUTOTAKEOFF: a center line drawn as many short dashes (not a dash pattern)
+    if (!best) { if (!loose.some(g => g.label === lab.text)) loose.push({ label: lab.text, cx: c.cx, cy: c.cy }); return; }   // a bubble alone (screened grid lines)
     const vert = Math.abs(best.x2 - best.x1) < Math.abs(best.y2 - best.y1);
     if (vert) { if (!xs.some(g => g.label === lab.text)) xs.push({ label: lab.text, x: (best.x1 + best.x2) / 2 }); }
     else if (!ys.some(g => g.label === lab.text)) ys.push({ label: lab.text, y: (best.y1 + best.y2) / 2 });
   });
+  // + AUTOTAKEOFF: no bubble circles at all (drawn as a font / a block): grid labels in a row (numbers sharing a y, letters
+  // sharing an x, three or more, as big as the grid labels) are bubbles too
+  if (xs.length + ys.length + loose.length < 3) {
+    const big = labels.filter(t => (t.h || 0) >= 14);
+    const rowOf = (list, key) => { const g = new Map(); list.forEach(t => { const v = Math.round((key === 'y' ? (t.cy ?? t.y) : (t.cx ?? t.x)) / 4); const k2 = [v - 1, v, v + 1].find(q => g.has(q)) ?? v; (g.get(k2) || g.set(k2, []).get(k2)).push(t); }); return [...g.values()].filter(a => a.length >= 3); };
+    rowOf(big.filter(t => /^\d/.test(t.text)), 'y').forEach(row => row.forEach(t => { const lab = t.text.replace(/^0(?=\d)/, ''); if (!loose.some(g => g.label === lab)) loose.push({ label: lab, cx: t.cx ?? (t.x + (t.w || 0) / 2), cy: t.cy ?? t.y }); }));
+    rowOf(big.filter(t => /^[A-Z]/.test(t.text)), 'x').forEach(col => col.forEach(t => { if (!loose.some(g => g.label === t.text)) loose.push({ label: t.text, cx: t.cx ?? t.x, cy: t.cy ?? t.y }); }));
+  }
   xs.sort((a, b) => a.x - b.x); ys.sort((a, b) => a.y - b.y);
-  return { xs, ys };
+  return { xs, ys, loose: loose.filter(g => !xs.some(x => x.label === g.label) && !ys.some(y => y.label === g.label)) };
+}
+
+// + AUTOTAKEOFF: grid lines drawn as dash-dot pieces of plain line (each dash its own segment, on a real CD set): the pieces
+// collinear with the bubble's center, on one side of it, spanning at least ten bubble radii → one line through the center
+function dashedGridLine(geom, c) {
+  let best = null;
+  for (const vert of [true, false]) {
+    const on = geom.segs.filter(s => vert ? Math.abs(s.x1 - c.cx) < 1.2 && Math.abs(s.x2 - c.cx) < 1.2 : Math.abs(s.y1 - c.cy) < 1.2 && Math.abs(s.y2 - c.cy) < 1.2);
+    for (const dir of [1, -1]) {
+      const side = on.map(s => vert ? [s.y1 - c.cy, s.y2 - c.cy] : [s.x1 - c.cx, s.x2 - c.cx]).map(([a, b]) => [a * dir, b * dir]).filter(([a, b]) => Math.min(a, b) > c.r * 0.8).map(([a, b]) => [Math.min(a, b), Math.max(a, b)]).sort((p, q) => p[0] - q[0]);
+      if (side.length < 4 || side[0][0] > c.r * 4) continue;
+      // walk outward while the gaps stay short (a dash-dot rhythm), the extent is the line
+      let end = side[0][1], n = 1; for (let i = 1; i < side.length; i++) { if (side[i][0] - end > c.r * 2) break; end = Math.max(end, side[i][1]); n++; }
+      if (n < 4 || end < c.r * 10) continue;
+      if (!best || end > best.len) best = { len: end, x1: c.cx, y1: c.cy, x2: vert ? c.cx : c.cx + dir * end, y2: vert ? c.cy + dir * end : c.cy };
+    }
+  }
+  return best;
 }
 
 // ---------------------------------------------------------------- the floor plan
@@ -150,8 +177,13 @@ export function readFloorPlan(geom, texts, k, W, H, opts = {}) {
   lines.forEach((l, i) => { if (l.src === 'f') return; const key = Math.round(l.w * 20) / 20, L = hyp(l.b.x - l.a.x, l.b.y - l.a.y), c = cls.get(key) || { w: key, len: 0, pair: 0 }; c.len += L; c.pair += Math.min(L, paired[i]); cls.set(key, c); });
   const classes = [...cls.values()].sort((a, b) => b.w - a.w);
   const good = classes.filter(c => c.len >= 10 && c.pair / c.len >= 0.45);
-  const wTop = good.length ? good[0].w : (classes[0] ? classes[0].w : 0);
-  const wallW = new Set(classes.filter(c => c.w >= wTop * 0.6 && (c.pair / Math.max(c.len, 1e-9) >= 0.3 || c.w === wTop)).map(c => c.w));
+  let wTop = good.length ? good[0].w : (classes[0] ? classes[0].w : 0);
+  // + AUTOTAKEOFF: a few heavy lines that pair (a match line, a cut-section mark, a heavy outline) are not the wall weight when a
+  // lighter class pairs up five times as much: the walls are the class that pairs most (found on a commercial CD set)
+  let byPairs = false;
+  if (good.length > 1) { const most = good.slice().sort((a, b) => b.pair - a.pair)[0]; if (most.w !== wTop && good[0].pair < most.pair * 0.25) { wTop = most.w; byPairs = true; } }
+  // (then only the weights next to it: the heavier callout / match lines and the lighter tag boxes stay out)
+  const wallW = new Set(classes.filter(c => (byPairs ? Math.abs(c.w - wTop) <= wTop * 0.35 : c.w >= wTop * 0.6) && (c.pair / Math.max(c.len, 1e-9) >= 0.3 || c.w === wTop)).map(c => c.w));
   const uniform = classes.length <= 1 || classes.every(c => wallW.has(c.w));
   const isWallLine = l => l.src === 'f' || wallW.has(Math.round(l.w * 20) / 20);
   const wl = lines.map((l, i) => ({ ...l, j: i })).filter(isWallLine);
@@ -212,7 +244,8 @@ export function readFloorPlan(geom, texts, k, W, H, opts = {}) {
   openings = openings.filter(o => remap.has(o.wall)).map(o => ({ ...o, wall: remap.get(o.wall) }));
   walls = kept;
   // doors: a swing arc hung on a jamb of the gap
-  const arcs = geom.arcs.filter(a => inArea(A, a.cx, a.cy)).map(a => ({ c: F(a.cx, a.cy), r: a.r * k, e1: F(a.x1, a.y1), e2: F(a.x2, a.y2), sweep: Math.abs(a.a1 - a.a0) }));
+  const pa = polyArcs(geom.segs, 1.2 / k, 4.4 / k);   /* swings flattened into polylines */
+  const arcs = geom.arcs.concat(pa).filter(a => inArea(A, a.cx, a.cy)).map(a => ({ c: F(a.cx, a.cy), r: a.r * k, e1: F(a.x1, a.y1), e2: F(a.x2, a.y2), sweep: Math.abs(a.a1 - a.a0) }));
   openings.forEach(o => {
     const w = walls[o.wall], L = hyp(w.b.x - w.a.x, w.b.y - w.a.y), u = { x: (w.b.x - w.a.x) / L, y: (w.b.y - w.a.y) / L }, n = { x: -u.y, y: u.x };
     const j0 = o.c - o.width / 2, j1 = o.c + o.width / 2;
@@ -220,22 +253,25 @@ export function readFloorPlan(geom, texts, k, W, H, opts = {}) {
       if (a.sweep < 1.2 || a.sweep > 1.9) return false;
       const s = (a.c.x - w.a.x) * u.x + (a.c.y - w.a.y) * u.y, off = (a.c.x - w.a.x) * n.x + (a.c.y - w.a.y) * n.y;
       if (Math.abs(off) > w.t / 2 + 0.35) return false;
-      const atJamb = Math.min(Math.abs(s - j0), Math.abs(s - j1)) < 0.35;
-      return atJamb && (Math.abs(a.r - o.width) < 0.3 || Math.abs(a.r - o.width / 2) < 0.3);
+      const atJamb = Math.min(Math.abs(s - j0), Math.abs(s - j1)) < 0.6;   // the gap is often drawn to the frame, the leaf hangs inside it
+      return atJamb && ((a.r <= o.width + 0.3 && a.r >= o.width - 0.75) || (a.r <= o.width / 2 + 0.3 && a.r >= o.width / 2 - 0.5));
     });
     if (o.ink >= 0.75 && !hits.length) { o.type = 'window'; o.conf = 0.95; return; }
     if (hits.length) {
       const a = hits[0], s = (a.c.x - w.a.x) * u.x + (a.c.y - w.a.y) * u.y;
       // which side it swings to: the arc's far end off the wall line
       const far = [a.e1, a.e2].map(e => (e.x - w.a.x) * n.x + (e.y - w.a.y) * n.y).sort((x, y) => Math.abs(y) - Math.abs(x))[0];
-      Object.assign(o, { type: 'door', hinge: Math.abs(s - j0) < Math.abs(s - j1) ? 'left' : 'right', flip: far < 0, swing: true, pair: hits.length >= 2 || Math.abs(a.r - o.width / 2) < 0.3, conf: 0.95 });
+      hits.forEach(h => { h.used = true; });
+      Object.assign(o, { type: 'door', hinge: Math.abs(s - j0) < Math.abs(s - j1) ? 'left' : 'right', flip: far < 0, swing: true, pair: hits.length >= 2 || a.r < o.width * 0.7, conf: 0.95 });
       return;
     }
     // no swing and no glass: a cased opening — but say so (it might be a pocket / bifold / sliding door)
     Object.assign(o, { type: 'door', cased: true, conf: o.ink >= 0.5 ? 0.4 : 0.6 });
   });
+  // a swing hung on a wall with no gap drawn (the wall lines run through the door): the swing makes the door
+  swingDoors(walls, openings, arcs.filter(a => !a.used));
   // rooms and their names
-  const fr = findRooms(walls, { minArea: 12 });
+  const fr = findRooms(walls, { minArea: 12, bridge: true, arcs });   /* + AUTOTAKEOFF round 4: small gaps and door gaps closed */
   const T = texts.filter(t => inArea(A, t.cx ?? t.x, t.cy ?? t.y)).map(t => ({ ...t, fx: (t.cx ?? t.x) * k, fy: (t.cy ?? t.y) * k }));
   nameRoomsFromText(fr.rooms, T);
   // confidence and what could not be read
@@ -247,10 +283,73 @@ export function readFloorPlan(geom, texts, k, W, H, opts = {}) {
   walls.forEach(w => { if (w.conf < 0.7) unsure.push({ kind: 'wall', wall: w, why: 'A short wall piece: check it is a wall.' }); });
   const named = fr.rooms.filter(r => r.named).length;
   const confidence = walls.length ? clamp(0.35 + 0.35 * Math.min(1, pairedLen / Math.max(wallLen, 1)) + 0.3 * (fr.rooms.length ? named / fr.rooms.length : 0), 0, 1) : 0;
-  return { walls, openings, rooms: fr.rooms, outside: fr.outside, columns: cols.map(c => ({ ...F(c.x, c.y), w: c.w, h: c.h })), confidence, unsure, stats: { lines: lines.length, wallLines: wl.length, uniform, wallWeight: wTop, pieces: pieces.length }, area: A };
+  return { walls, openings, rooms: fr.rooms, outside: fr.outside, doorBridges: fr.bridges.filter(b => b.why === 'door').map(b => ({ a: b.a, b: b.b })), columns: cols.map(c => ({ ...F(c.x, c.y), w: c.w, h: c.h })), confidence, unsure, stats: { lines: lines.length, wallLines: wl.length, uniform, wallWeight: wTop, pieces: pieces.length, bridged: fr.bridges.length, doorBridges: fr.bridges.filter(b => b.why === 'door').length }, area: A };
+}
+
+/** Door swings that matched no gap: a quarter arc whose centre (the hinge) is on a wall line and whose closed-leaf end lies
+ *  along that wall → a door opening of the leaf's width (pairs merge). Plan feet. Exported for tests. */
+export function swingDoors(walls, openings, arcs) {
+  const add = [];
+  for (const a of arcs) {
+    if (a.sweep < 1.2 || a.sweep > 1.9 || a.r < 1.9 || a.r > 4.2) continue;
+    let best = null;
+    walls.forEach((w, wi) => {
+      const L = hyp(w.b.x - w.a.x, w.b.y - w.a.y); if (L < a.r * 0.9) return;
+      const u = { x: (w.b.x - w.a.x) / L, y: (w.b.y - w.a.y) / L }, n = { x: -u.y, y: u.x }, P = q => [(q.x - w.a.x) * u.x + (q.y - w.a.y) * u.y, (q.x - w.a.x) * n.x + (q.y - w.a.y) * n.y];
+      const [s, off] = P(a.c); if (Math.abs(off) > w.t / 2 + 0.35 || s < -0.3 || s > L + 0.3) return;
+      const E = [P(a.e1), P(a.e2)], ci = E.findIndex(e => Math.abs(e[1]) <= w.t / 2 + 0.45 && Math.abs(Math.abs(e[0] - s) - a.r) < 0.35); if (ci < 0) return;
+      const far = E[1 - ci]; if (Math.abs(far[1]) < a.r * 0.7) return;
+      const sc = Math.abs(off); if (!best || sc < best.sc) best = { sc, wi, s, se: E[ci][0], far: far[1], L };
+    });
+    if (!best) continue;
+    const lo = Math.max(0, Math.min(best.s, best.se)), hi = Math.min(best.L, Math.max(best.s, best.se)), c = (lo + hi) / 2, width = hi - lo;
+    if (width < 1.6) continue;
+    if (openings.concat(add).some(o => o.wall === best.wi && Math.abs(o.c - c) < (o.width + width) / 2 - 0.1)) continue;   // a gap / door already there
+    const m = add.find(o => o.wall === best.wi && !o.pair && Math.abs(Math.abs(o.c - c) - (o.width + width) / 2) < 0.35 && o.hinge !== (best.s < best.se ? 'left' : 'right'));   // the other leaf of a pair
+    if (m) { const l2 = Math.min(m.c - m.width / 2, lo), h2 = Math.max(m.c + m.width / 2, hi); m.c = (l2 + h2) / 2; m.width = h2 - l2; m.pair = true; continue; }
+    add.push({ wall: best.wi, c, width, ink: 0, type: 'door', hinge: best.s < best.se ? 'left' : 'right', flip: best.far < 0, swing: true, pair: false, conf: 0.85, fromSwing: true });
+  }
+  openings.push(...add);
+  return add.length;
 }
 
 /** Collinear pieces with breaks shorter than gap (a T-junction cut in one face) become one. */
+/**
+ * Door swings drawn as POLYLINES (CAD exports that flatten arcs into short straight pieces): chains of short connected
+ * segments whose points sit on one circle → arcs { cx, cy, r, a0, a1, x1, y1, x2, y2, w, poly: true } (sheet points).
+ * rMin / rMax: the radius range in sheet points (a door leaf); only quarter-ish sweeps (60°–110°) count.
+ */
+export function polyArcs(segs, rMin, rMax) {
+  const maxL = rMax * 0.45, key = (x, y) => Math.round(x * 4) + ',' + Math.round(y * 4), nodes = new Map(), S = [];
+  for (const q of segs) { const L = hyp(q.x2 - q.x1, q.y2 - q.y1); if (L < 0.05 || L > maxL) continue; const i = S.length; S.push(q);
+    for (const kk of [key(q.x1, q.y1), key(q.x2, q.y2)]) { let n = nodes.get(kk); if (!n) nodes.set(kk, n = []); if (n.length < 4) n.push(i); } }
+  const used = new Uint8Array(S.length), out = [];
+  const other = (i, kk) => { const q = S[i]; return key(q.x1, q.y1) === kk ? [q.x2, q.y2] : [q.x1, q.y1]; };
+  for (let i0 = 0; i0 < S.length; i0++) {
+    if (used[i0]) continue; used[i0] = 1;
+    const q0 = S[i0]; let pts = [[q0.x1, q0.y1], [q0.x2, q0.y2]];
+    for (const dir of [1, 0]) {   // grow both ways through nodes with exactly two short pieces
+      for (let guard = 0; guard < 400; guard++) {
+        const end = dir ? pts[pts.length - 1] : pts[0], kk = key(end[0], end[1]), n = nodes.get(kk);
+        if (!n || n.length !== 2) break; const j = n.find(x => !used[x]); if (j == null) break; used[j] = 1;
+        const p = other(j, kk); if (dir) pts.push(p); else pts.unshift(p);
+      }
+    }
+    if (pts.length < 5) continue;
+    const a = pts[0], b = pts[pts.length >> 1], c = pts[pts.length - 1];
+    const d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1])); if (Math.abs(d) < 1e-6) continue;
+    const A2 = a[0] * a[0] + a[1] * a[1], B2 = b[0] * b[0] + b[1] * b[1], C2 = c[0] * c[0] + c[1] * c[1];
+    const cx = (A2 * (b[1] - c[1]) + B2 * (c[1] - a[1]) + C2 * (a[1] - b[1])) / d, cy = (A2 * (c[0] - b[0]) + B2 * (a[0] - c[0]) + C2 * (b[0] - a[0])) / d, r = hyp(a[0] - cx, a[1] - cy);
+    if (!(r >= rMin && r <= rMax)) continue;
+    if (pts.some(p => Math.abs(hyp(p[0] - cx, p[1] - cy) - r) > r * 0.06)) continue;
+    let sweep = 0; for (let i = 1; i < pts.length; i++) { let da = Math.atan2(pts[i][1] - cy, pts[i][0] - cx) - Math.atan2(pts[i - 1][1] - cy, pts[i - 1][0] - cx); while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI; sweep += da; }
+    if (Math.abs(sweep) < 1.05 || Math.abs(sweep) > 1.92) continue;
+    const a0 = Math.atan2(a[1] - cy, a[0] - cx);
+    out.push({ cx, cy, r, a0, a1: a0 + sweep, x1: a[0], y1: a[1], x2: c[0], y2: c[1], w: q0.w, poly: true });
+  }
+  return out;
+}
+
 export function mergeSmallBreaks(segs, gap) {
   const groups = [];
   segs.forEach(s => {
@@ -286,19 +385,46 @@ const DIMLIKE = /^[\d\s'"\-x×/.,]+$|^\d+\s*(sf|sq\.?\s*ft\.?)$/i;
 const TAGLIKE = /^(?:[A-Z]{1,3}-?\d{1,3}[A-Z]?|\d{1,4}[A-Z]?|[A-Z])$/;
 const ROOMWORD = /bed|bath|kitchen|living|dining|family|great|office|closet|\bclo\b|w\.?i\.?c|laundry|util|garage|foyer|entry|hall|pantry|mud|den|study|master|primary|suite|porch|patio|deck|lobby|conference|break|storage|stor|mech|elec|restroom|toilet|\bmen\b|women|reception|open|work|shop|bonus|media|game|gym|nook|loft|room|\brm\b|\bwc\b|powder|vestibule|corridor|kitch|tenant|retail|sales|training|copy|server|janitor|jan\b|stair|elev|exam|waiting|lounge|vault|kitchenette/i;
 const NOTWORD = /\b(AFF|A\.F\.F|CLG|SCALE|PLAN|SEE|TYP|NOTE|ELEV|SECTION|DETAIL|DEMISING|WALL|ABOVE|BELOW|DN|UP|EQ|RTU|SD-|SF\d|W\d)\b/i;
-/** Room names from the text inside each room: the biggest wordy text; the room number (101) beside it. */
+/** Room names from the text inside each room: the biggest wordy text; the room number (101) beside it.
+ *  + ROUND 5: a name printed on two lines (PRIMARY / BEDROOM) is one name; a unit tag (UNIT + 2825-3) names the room it sits in;
+ *  notes that are not names (CLEAR, LINE OF, ALIGN, REF., EXISTING …) are skipped; a room with no label is named by its size /
+ *  shape only as a guess the review confirms (nameGuess) — "Room" is left only when even that is unclear. */
+const NOT_NAME = /^(clear|align|line of|ref\.?|refrig\.?|existing|balcony|above|below|typ\.?|unit|bay window.*|eq\.?|dn|up|open to below|ds w\/.*|splash.*|block.*)$/i;
+const UNIT_NO = /^\d{2,5}-\d{1,3}[A-Z]?$/;
 export function nameRoomsFromText(rooms, texts) {
   const inPoly = (x, y, pts) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; };
+  const area = pts => Math.abs(pts.reduce((a, p, i) => { const q = pts[(i + 1) % pts.length]; return a + p.x * q.y - q.x * p.y; }, 0) / 2);
+  const ok = t => (/[A-Z]{2,}/i.test(t.text) || ROOMWORD.test(t.text)) && !DIMLIKE.test(t.text) && !isDimText(t.text) && !NOTWORD.test(t.text) && t.text.length <= 32 && !/^[A-Z]{1,3}[-.]?\d/i.test(t.text) && !NOT_NAME.test(String(t.text).trim());
+  // a two-line name: a word straight under another (same centre, one line down, same rotation) is joined to it
+  const joinLines = L => {
+    const used = new Set(), out = [];
+    L.slice().sort((a, b) => (a.rot ? a.fx - b.fx : a.fy - b.fy)).forEach(a => {
+      if (used.has(a)) return; let cur = a, text = a.text; used.add(a);
+      for (;;) { const nx = L.find(b => !used.has(b) && (b.rot || 0) === (cur.rot || 0) && (cur.rot ? Math.abs(b.fy - cur.fy) < 2.5 && b.fx > cur.fx && b.fx - cur.fx < 1.8 : Math.abs(b.fx - cur.fx) < 2.5 && b.fy > cur.fy && b.fy - cur.fy < 1.8)); if (!nx) break; used.add(nx); text += ' ' + nx.text; cur = nx; }
+      out.push(Object.assign({}, a, { text }));
+    });
+    return out;
+  };
+  const unitTags = [];
+  texts.forEach(t => { if (/^unit$/i.test(String(t.text).trim())) { const n = texts.filter(u => UNIT_NO.test(String(u.text).trim()) && Math.abs(u.fx - t.fx) < 3 && u.fy > t.fy - 0.3 && u.fy - t.fy < 3).sort((a, b) => a.fy - b.fy)[0]; if (n) unitTags.push({ no: String(n.text).trim(), fx: t.fx, fy: t.fy }); } });
   rooms.forEach(r => {
     const inside = texts.filter(t => inPoly(t.fx, t.fy, r.points));
-    const words = inside.filter(t => (/[A-Z]{2,}/i.test(t.text) || ROOMWORD.test(t.text)) && !DIMLIKE.test(t.text) && !isDimText(t.text) && !NOTWORD.test(t.text) && t.text.length <= 32 && !/^[A-Z]{1,3}-?\d/.test(t.text));
+    const words = joinLines(inside.filter(ok));
     words.sort((a, b) => (ROOMWORD.test(b.text) - ROOMWORD.test(a.text)) || b.h - a.h);
     const pick = words[0];
     const no = inside.filter(t => /^\d{2,4}[A-Z]?$/.test(t.text)).sort((a, b) => (pick ? hyp(a.fx - pick.fx, a.fy - pick.fy) - hyp(b.fx - pick.fx, b.fy - pick.fy) : 0))[0];
     if (pick && (!no || hyp(no.fx - pick.fx, no.fy - pick.fy) < 6)) r.no = no ? no.text : '';
     else if (no) r.no = no.text;
+    const unit = unitTags.find(u => inPoly(u.fx, u.fy, r.points));
+    if (unit) { r.unit = unit.no; r.unitAt = { x: unit.fx, y: unit.fy }; }
     if (pick) { r.name = titleCase(pick.text); r.named = true; r.labelAt = { x: pick.fx, y: pick.fy }; }
-    else { r.name = r.no ? 'Room ' + r.no : 'Room'; r.named = false; }
+    else if (unit) { r.name = 'Unit ' + unit.no; r.named = true; r.nameSrc = 'unit tag'; }
+    else {
+      const A = area(r.points), xs = r.points.map(p => p.x), ys = r.points.map(p => p.y), w = Math.max(...xs) - Math.min(...xs), d = Math.max(...ys) - Math.min(...ys), lo = Math.min(w, d), hi = Math.max(w, d);
+      const guess = A <= 30 ? 'Closet' : lo <= 5 && hi / Math.max(lo, 0.1) >= 3 ? 'Hall' : A <= 60 ? 'Small room' : '';
+      if (guess && !r.no) { r.name = guess; r.named = false; r.nameGuess = 'by ' + (guess === 'Hall' ? 'shape' : 'size') + ' — no label on the plan'; }
+      else { r.name = r.no ? 'Room ' + r.no : 'Room'; r.named = false; }
+    }
   });
   return rooms;
 }
@@ -396,10 +522,15 @@ export function alignByGrid(base, grid, k) {
   const mx = [], my = [];
   (grid.xs || []).forEach(g => { const b = (base.xs || []).find(x => x.label === g.label); if (b) mx.push(b.x - g.x * k); });
   (grid.ys || []).forEach(g => { const b = (base.ys || []).find(y => y.label === g.label); if (b) my.push(b.y - g.y * k); });
+  // + AUTOTAKEOFF: a bubble whose line was not found sits on its line's end: the base says which way the line runs
+  // (only on an axis with fewer than two lines matched: bubbles of close lines are staggered off their line)
+  const lx = mx.length < 2, ly = my.length < 2;
+  (grid.loose || []).forEach(g => { const bx = (base.xs || []).find(x => x.label === g.label), by = (base.ys || []).find(y => y.label === g.label); if (bx && !by && lx) mx.push(bx.x - g.cx * k); else if (by && !bx && ly) my.push(by.y - g.cy * k); });
   if (mx.length < 2 || my.length < 2) return null;
   const med = a => a.slice().sort((p, q) => p - q)[a.length >> 1];
   const dx = med(mx), dy = med(my), residual = Math.max(...mx.map(v => Math.abs(v - dx)), ...my.map(v => Math.abs(v - dy)));
-  return { m: [k, 0, 0, k, dx, dy], by: 'grid', matched: mx.length + my.length, residual };
+  const inliers = mx.filter(v => Math.abs(v - dx) < 1).length + my.filter(v => Math.abs(v - dy) < 1).length;   /* + AUTOTAKEOFF: one odd bubble should not sink a good fit */
+  return { m: [k, 0, 0, k, dx, dy], by: 'grid', matched: mx.length + my.length, residual, inliers, inX: mx.filter(v => Math.abs(v - dx) < 1).length, inY: my.filter(v => Math.abs(v - dy) < 1).length };
 }
 /** By outlines: this sheet's building box (points) onto the base building box (feet), same size within 3 %. */
 export function alignByOutline(baseBox, box, k) {

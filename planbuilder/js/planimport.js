@@ -450,7 +450,8 @@ export function findRooms(walls, opts = {}) {
   const cell = Math.max(0.25, Math.max(X1 - X0, Y1 - Y0) / 700);
   const W = Math.ceil((X1 - X0) / cell) + 1, H = Math.ceil((Y1 - Y0) / cell) + 1;
   const bar = new Uint8Array(W * H);
-  walls.forEach(w => {
+  const bridges = opts.bridge ? bridgeGaps(walls, opts.arcs || [], opts.bridge === true ? {} : opts.bridge) : [];   /* + AUTOTAKEOFF round 4: close small gaps so a room is not lost to the outside */
+  walls.concat(bridges, opts.extra || []).forEach(w => {
     const L = hyp(w.b.x - w.a.x, w.b.y - w.a.y), n = Math.max(1, Math.ceil(L / (cell / 2)));
     for (let i = 0; i <= n; i++) { const x = w.a.x + (w.b.x - w.a.x) * i / n, y = w.a.y + (w.b.y - w.a.y) * i / n; bar[Math.round((y - Y0) / cell) * W + Math.round((x - X0) / cell)] = 1; }
   });
@@ -481,7 +482,43 @@ export function findRooms(walls, opts = {}) {
     if (pts.length >= 3) rooms.push({ points: pts, area: Math.abs(shoelace(pts)) });
   }
   const outside = (x, y) => { const gx = Math.round((x - X0) / cell), gy = Math.round((y - Y0) / cell); if (gx < 0 || gy < 0 || gx >= W || gy >= H) return true; return lab[gy * W + gx] === -1; };
-  return { rooms, outside, cell };
+  return { rooms, outside, cell, bridges };
+}
+/* + AUTOTAKEOFF round 4 */
+/**
+ * Short pieces that close a room outline where the drawing leaves it open: a loose wall end that stops short of another wall
+ * by no more than a wall thickness, two loose ends that close to within a wall thickness, and a door left as a gap
+ * (a swing hinged at one side whose radius spans it, up to 4'-2"). Used only to find rooms: no wall or door is added.
+ * walls / arcs in plan feet → [{ a, b, why: 'gap' | 'door' }]
+ */
+export function bridgeGaps(walls, arcs = [], opts = {}) {
+  const out = [], T = w => Math.max(opts.minT || 0.33, w.t || 0.4);
+  const segD = (p, w) => { const dx = w.b.x - w.a.x, dy = w.b.y - w.a.y, L2 = dx * dx + dy * dy || 1e-9, s = Math.max(0, Math.min(1, ((p.x - w.a.x) * dx + (p.y - w.a.y) * dy) / L2)); return hyp(p.x - w.a.x - dx * s, p.y - w.a.y - dy * s); };
+  // loose ends: a wall end not on another wall's centre line
+  const ends = [];
+  walls.forEach((w, i) => { const L = hyp(w.b.x - w.a.x, w.b.y - w.a.y); if (L < 0.3) return;
+    [[w.a, w.b], [w.b, w.a]].forEach(([E, O]) => { if (!walls.some((o, j) => j !== i && segD(E, o) <= 0.05)) ends.push({ i, E, u: { x: (E.x - O.x) / L, y: (E.y - O.y) / L }, used: false }); }); });
+  const swing = (P, Q, d) => arcs.some(a => (a.sweep == null || (a.sweep >= 1.2 && a.sweep <= 1.9)) && Math.abs(a.r - d) <= 0.6 && Math.min(hyp(a.c.x - P.x, a.c.y - P.y), hyp(a.c.x - Q.x, a.c.y - Q.y)) <= 0.6);
+  // a loose end carried straight on to the next wall it meets
+  ends.forEach(e => {
+    const w = walls[e.i]; let best = null;
+    walls.forEach((o, j) => { if (j === e.i) return;
+      const dx = o.b.x - o.a.x, dy = o.b.y - o.a.y, Lo = hyp(dx, dy); if (Lo < 0.3) return;
+      const den = e.u.x * dy - e.u.y * dx; if (Math.abs(den) < 1e-6 * Lo) return;
+      const qx = o.a.x - e.E.x, qy = o.a.y - e.E.y, d = (qx * dy - qy * dx) / den, s = (qx * e.u.y - qy * e.u.x) / den, pad = T(o) / 2 / Lo;
+      if (d <= 0.01 || s < -pad || s > 1 + pad) return;
+      if (!best || d < best.d) best = { d, o, H: { x: e.E.x + e.u.x * d, y: e.E.y + e.u.y * d } }; });
+    if (!best) return;
+    if (best.d <= Math.max(T(w), T(best.o)) + 0.1) { out.push({ a: e.E, b: best.H, t: 0.1, why: 'gap' }); e.used = true; return; }
+    const open = best.d - T(best.o) / 2;   // the clear opening to the other wall's face
+    if (open <= 4.2 && swing(e.E, best.H, open)) { out.push({ a: e.E, b: best.H, t: 0.1, why: 'door' }); e.used = true; }
+  });
+  // two loose ends that close to each other
+  ends.forEach(e => { if (e.used) return;
+    let best = null; ends.forEach(f => { if (f === e || f.i === e.i || f.used) return; const d = hyp(f.E.x - e.E.x, f.E.y - e.E.y); if (!best || d < best.d) best = { f, d }; });
+    if (!best) return; const lim = Math.max(T(walls[e.i]), T(walls[best.f.i])) + 0.1;
+    if (best.d <= lim || (best.d <= 4.2 && swing(e.E, best.f.E, best.d))) { out.push({ a: e.E, b: best.f.E, t: 0.1, why: best.d <= lim ? 'gap' : 'door' }); e.used = best.f.used = true; } });
+  return out;
 }
 function shoelace(p) { let a = 0; for (let i = 0; i < p.length; i++) { const q = p[(i + 1) % p.length]; a += p[i].x * q.y - q.x * p[i].y; } return a / 2; }
 // Outline of one labelled region of grid cells (corner coordinates, the longest loop).
