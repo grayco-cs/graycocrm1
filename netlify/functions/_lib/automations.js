@@ -106,7 +106,7 @@ var ROWS = [
   ['social_drafts', 'cust', 'C', 0, 0, 'server', 'Before / after social drafts', 'Daily before/after social post drafts for ✅ Approvals.'],
   ['mkt_autopilot', 'cust', 'C', 0, 0, 'server', 'Marketing autopilot', 'Weekly posts, monthly e-mail, door-hanger lists, review replies, Sunday plan.'],
   ['mkt_trends', 'staff', 'B', 0, 1, 'server', 'Marketing trends + spend suggestions', 'Monday morning: the 📈 Trends snapshot, the best posting times for the Week plan / Autopilot, and ad spend suggestions on ✅ Approvals (Owner / Admin). Nothing changes and nothing posts until a person approves.'],   /* patch MKTTRENDS */
-  ['adjuster_followups', 'cust', 'A', 0, 0, 'server', 'Adjuster closeout follow-ups', 'Follow-up to the adjuster every 7 days after the first packet was approved.'],
+  ['adjuster_followups', 'cust', 'A', 0, 0, 'server', 'Adjuster closeout follow-ups', 'Follow-up to the adjuster every 7 days after the packet / supplement went out: the FIRST one per claim is an Approvals card for the PM; after a person approves it, the next ones go by themselves while the adjuster has not answered (they stop when the adjuster replies or the claim moves). Keep OFF until data-entry mode ends (Jan 1).'],
   ['one_year_note', 'cust', 'A', 0, 0, 'server', 'One-year notes', 'A note one year after completion (approved once, then by itself).'],
   ['maint_plans', 'cust', 'C', 0, 0, 'server', 'Maintenance plan queueing', 'Visit To-Dos, the yearly plan invoice on ✅ Approvals, "Offer a plan" To-Dos.'],
   ['newsletter_drafts', 'cust', 'C', 0, 0, 'server', 'Newsletter drafts + thank-you To-Dos', 'Monthly newsletter draft; December and milestone thank-you To-Dos.'],

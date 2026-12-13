@@ -14,9 +14,11 @@
         requested items, site-visit date, payment / check # — and what each attachment is;
      5. matches the e-mail to a claim (claim #, DASH / XactAnalysis id, policy #, insured + address, the
         adjuster's e-mail) with a confidence, and
-     6. appends it to gc_kv "gc_claim_inbox". The CRM (tail_BB) puts a matched e-mail on the claim's
-        journal, imports a Xactimate PDF / ESX as a carrier version and runs the compare; a weak match
-        waits in "Claim mail to match". Money fields only change after a person taps a suggestion.
+     6. appends it to gc_kv "gc_claim_inbox" and (patch INSREVIEW) files a matched e-mail on the claim right here
+        (_lib/claimfile.js: the journal entry, its files, the one-tap suggestions — the CRM need not be open). The
+        CRM (tail_BB) still imports a Xactimate PDF / ESX as a carrier version and runs the compare when it opens
+        (that reader and the compare engine live only in the page); a weak match waits in "Claim mail to match".
+        Money fields only change after a person taps a suggestion.
    patch CLAIMLEAD: a mail that matches no claim or job and is a NEW assignment / first notice of loss / request for
    service is also filed as an Insurance lead in the Lead Inbox (_lib/claim-lead.js), pre-assigned to the senior
    insurance PM; it is not left in "Claim mail to match" (status 'lead'). CLAIM_LEAD_OFF=1 turns that off.
@@ -226,7 +228,27 @@ async function fromMail(mail, o){
   if (leadRes) item.lead = { id: leadId || '', made: !!leadRes.made, duplicate: !!leadRes.duplicate, why: s(leadRes.why).slice(0, 200), assignedTo: leadRes.assignedTo || null, error: leadRes.error || '' };
   const fresh = await kvGet(KV_KEY), next = (Array.isArray(fresh) ? fresh : list0).filter(x => x && x.id !== id).concat([item]).slice(-KEEP);
   if (!(await kvPut(KV_KEY, next))) return { status: 503, body: { ok: false, error: 'could not store — retry' } };
+  /* patch INSREVIEW: a matched e-mail is filed on the claim here, on the server (journal, files, one-tap suggestions) — the CRM no longer
+     has to be open. The item stays 'matched' so the CRM still imports a Xactimate estimate and runs ⚖ Compare when it next opens. */
+  if (item.status === 'matched' && env('CLAIM_SERVER_FILE_OFF') !== '1') {
+    try { const fr = await fileOnClaim(item); if (fr.ok && !fr.already) { const cur = await kvGet(KV_KEY); if (Array.isArray(cur)) await kvPut(KV_KEY, cur.map(x => x && x.id === id ? Object.assign({}, x, { serverFiled: { at: new Date().toISOString() } }) : x)); } } catch (e) { try { console.log('[claim-inbox] server filing skipped: ' + s(e && e.message).slice(0, 120)); } catch (x) {} }
+  }
   return { status: 200, body: { ok: true, id, claimId: match.claimId, conf: match.conf, files: files.length, read: !!facts.ok, lead: leadRes ? { id: leadId || '', made: !!leadRes.made, duplicate: !!leadRes.duplicate, assignedTo: leadRes.assignedTo || null, why: leadRes.why || '' } : undefined } };
+}
+/* patch INSREVIEW: put a matched e-mail on its claim (gc_kv gc_claims) — read, add (same ids as the CRM), re-read just before writing so a
+   computer's save in between is never overwritten (then try again), and check it is there after */
+async function kvRow(key){ try { const r = await fetch(sbUrl() + '/rest/v1/gc_kv?select=value,updated_at&key=eq.' + encodeURIComponent(key), { headers: { apikey: sbKey(), Authorization: 'Bearer ' + sbKey() } }); if (!r.ok) return null; const rows = await r.json(); if (!Array.isArray(rows)) return null; if (!rows.length) return { v: [], at: '' }; let v = rows[0].value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return Array.isArray(v) ? { v, at: s(rows[0].updated_at) } : null; } catch (e) { return null; } }
+async function fileOnClaim(item){
+  const CF = require('./_lib/claimfile.js');
+  for (let tries = 0; tries < 4; tries++) {
+    const cur = await kvRow('gc_claims'); if (!cur) return { ok: false, why: 'claims unreadable' };
+    const r = CF.fileMail(cur.v, item); if (!r.changed) return { ok: true, already: true, why: r.why };
+    const again = await kvRow('gc_claims'); if (!again) return { ok: false, why: 'claims unreadable' };
+    if (again.at !== cur.at || JSON.stringify(again.v) !== JSON.stringify(cur.v)) { await new Promise(res => setTimeout(res, 200 + 300 * tries)); continue; }
+    if (!(await kvPut('gc_claims', r.list))) return { ok: false, why: 'write failed' };
+    const after = await kvRow('gc_claims'); if (after && CF.hasNote(after.v, r.claimId, r.noteId)) return { ok: true, claimId: r.claimId };
+  }
+  return { ok: false, why: 'busy' };
 }
 function handoffSig(ts, body){ return crypto.createHmac('sha256', 'claim-handoff:' + (env('RESEND_INBOUND_SECRET') || env('CLAIM_INBOX_TOKEN'))).update(ts + '.' + body, 'utf8').digest('hex'); }
 async function handOff(raw){
@@ -251,5 +273,5 @@ exports.backgroundHandler = async function(event){
   let evt; try { evt = JSON.parse(raw || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }); }
   const r = await processEvent(evt); return J(r.status, r.body);
 };
-exports._test = { svixOk, matchClaim, forClaims, ownOrAuto, classify, readMail, processEvent, TOOL };
+exports._test = { fileOnClaim, svixOk, matchClaim, forClaims, ownOrAuto, classify, readMail, processEvent, TOOL };
 exports.fromMail = fromMail;   /* patch CRMINBOX */

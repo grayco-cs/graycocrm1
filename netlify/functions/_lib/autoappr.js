@@ -25,6 +25,17 @@
        the same minute): "3 items go out automatically at 2:00 PM unless you stop them". Weekdays 7 AM–6 PM Central only.
    patch APPRINBOX (owner 12/13): + NEVER anything customer-facing (apprrisk.js autoBlock; allowlist: lead_good_text), subs /
    suppliers wait (exclude.outside), High risk never.
+   patch INSREVIEW (owner decision 12/13, insurance review #5) — THE ONE PER-KIND SERIES EXCEPTION (an explicit allowlist, not a general rule):
+     SERIES_AUTO lists the only kinds where a PERSON approving the FIRST card of a series lets the later messages of that same series go
+     out by themselves. Today it holds exactly one kind:
+       adjuster_followup — the 7-day adjuster follow-ups of one claim (field-auto.js, switch adjuster_followups, OFF until data-entry mode
+       ends). The FIRST follow-up per claim (and per thing asked: supplement / depreciation) is an ✅ Approvals card for the claim's PM. Once
+       a person approved and sent it, follow-up 2, 3 … go every 7 days by themselves while the claim stays unanswered; they stop when the
+       adjuster replies (claims@ mail filed on the claim) or the claim moves (a phase change, the supplement / depreciation answered).
+     seriesMaySend(kind, firstCard) is true ONLY for a kind on that list AND a first card that a person approved (status sent, no
+     autoApproved, no approval step marked auto). A 24 h auto-approval or an auto-approve rule never starts a series. Nothing else changes:
+     the first card itself never goes by itself (apprrisk.js: an adjuster is customer-facing). index.html carries the same list
+     (window._gcAutoAp.SERIES_AUTO / seriesMaySend).
    Settings: gc_kv "gc_appr_auto" = { on, start: 'YYYY-MM-DD', hours, exclude: { price, ads, payments, security, legal } }
    (Admin settings → ✅ Approvals; only an admin may change it — portal.js op 'auto_cfg_set').
    index.html (patch AUTOAPPROVE, window._gcAutoAp) carries the same time rules for the "Goes out automatically …" line;
@@ -127,6 +138,19 @@ function excluded(x, cfg){
   try { const rk = require('./apprrisk.js').autoBlock(x, c); if (rk) return rk; } catch (e) { return 'customer'; }
   return '';
 }
+/* ── patch INSREVIEW: the per-kind series allowlist (see the header) ── */
+const SERIES_AUTO = Object.freeze({ adjuster_followup: 'Adjuster follow-ups (every 7 days): only the first one per claim needs approval; the rest go by themselves while the adjuster has not answered' });
+function personApproved(x){
+  if (!x || typeof x !== 'object' || s(x.status) !== 'sent' || x.autoApproved) return false;
+  const ap = arr(x.approvals); if (!ap.length) return false;
+  return !ap.some(function(a){ return !a || a.auto === true || low(a.role) === 'auto' || /auto-?approved/i.test(s(a.by)); });
+}
+function seriesMaySend(kind, firstCard){
+  const k = low(kind);
+  if (!Object.prototype.hasOwnProperty.call(SERIES_AUTO, k)) return false;
+  if (!firstCard || low(firstCard.kind) !== k) return false;
+  return personApproved(firstCard);
+}
 /* when it goes by itself (ms), or 0 when it never does */
 function dueAt(x, cfg){
   const c = cfgOf(cfg);
@@ -159,4 +183,4 @@ function startL(cfg){ const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(cfgOf(cfg).star
 function noteFor(cfg){ return 'Auto-approved after ' + cfgOf(cfg).hours + ' h (no answer)'; }
 
 module.exports = { TZ, KEY, NOTE, DEFAULTS, EXCL_LABEL, REMIND_MS, cfgOf, cleanSet, parts, atCentral, startMs, businessShift, active,
-  excluded, dueAt, isDue, remindNow, whenL, timeL, remindText, startL, noteFor };
+  excluded, dueAt, isDue, remindNow, whenL, timeL, remindText, startL, noteFor, SERIES_AUTO, seriesMaySend, personApproved };

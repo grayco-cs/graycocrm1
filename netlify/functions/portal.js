@@ -1239,8 +1239,8 @@ async function buildView(data, p, opts){
 
 /* ── patch CLAIMHELP: "🛡 Your insurance claim" (netlify/functions/_lib/claimhelp.js) ─────────────────────────
    Only on an insurance / restoration / mitigation job whose feature "Insurance claim help steps" is on (job.features;
-   ON by default for those jobs). The portal reads ONLY the published version (gc_kv gc_claim_help). Owner rule: the
-   carrier's name NEVER reaches this section — whatever "Show carrier name" says — nor a TPA / adjusting company. */
+   ON by default for those jobs). The portal reads ONLY the published version (gc_kv gc_claim_help). Owner rule (INSREVIEW 12/13, replaces
+   the old "never"): the homeowner ALWAYS sees their own insurance company's name here; a TPA / program / adjusting company never. */
 function CH(){ return require('./_lib/claimhelp.js'); }
 function chWords(data, p){
   const c = insClaim(data, p.id) || {};
@@ -1391,8 +1391,9 @@ async function estViewed(p, estId){
    the claim timeline (instead of the 9 job steps), its papers grouped by kind, and the money the insurance
    way. Regular and commercial jobs get exactly what they got before (no view.insurance at all).
    Owner rules kept here:
-   • the carrier's name never reaches the customer ("your insurance company") unless the PM turns on
-     — owner 11/01: NEVER, the "Show carrier name to customer" switch has no effect any more;
+   • the carrier's name: owner decision 12/13 (INSREVIEW) — the homeowner ALWAYS sees their own insurance company's name (no switch;
+     the old "hidden unless the PM turns it on" / "never" rules are gone). A TPA / program / adjusting company still reads
+     "your insurance company";
    • the adjuster's name and phone — owner 11/01: shown by default when entered; project.portalShowAdjuster false hides them;
    • internal papers (GrayCo-vs-carrier compare, margins / O&P / costs, sub scopes, anything marked internal)
      are NEVER shown, even if someone ticked them;
@@ -1435,7 +1436,7 @@ function insWords(data, p){
      companies still read "your insurance company" */
   return portalInsWords(data, p).concat([require('./_lib/owncarrier.js').exceptOwn(COMMON_CARRIERS, ownCarriers(data, p))]);
 }
-/* the rule before 11/20 (every carrier name replaced) — kept for reference, not used */
+/* the rule before 11/20 (every carrier name replaced) — kept for reference, NOT USED (INSREVIEW 12/13: own carrier always shown) */
 function insWordsHideAll(data, p){
   const c = insClaim(data, p.id) || {}, out = [];
   const showCarrier = false;   /* owner 11/01 (CLAIMWORDS): never — whatever the job's / ⚡ Automations' switch says */
