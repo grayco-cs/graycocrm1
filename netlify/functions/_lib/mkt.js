@@ -374,7 +374,14 @@ async function runDue(o){
   for (const p of recs(doc, 'posts')) {
     if (nowFn() > deadline) break;
     if (p.vetoUntil && Date.parse(p.vetoUntil) > now) continue;   /* patch SOC: stage 3 — the 24-hour veto window */
-    if ((p.status === 'approved' || p.status === 'posting') && (!p.scheduleAt || Date.parse(p.scheduleAt) <= now) && !(p.needsManual && !social().status().any)) out.posts.push({ id: p.id, r: await publishPost(p) });
+    if ((p.status === 'approved' || p.status === 'posting') && (!p.scheduleAt || Date.parse(p.scheduleAt) <= now) && !(p.needsManual && !social().status().any)) {
+      /* patch MKTTRENDS (owner 12/13): data-entry mode HOLDS an approved post — not posted, not marked posted (the pause would only
+         pretend); it goes out at the first run after the mode is over */
+      let held = true; try { held = await require('./pause.js').isPaused(); } catch (e) { held = true; }
+      if (held) { if (!p.heldPause) { await update(function(d){ const r = get(d, 'posts', p.id); if (!r || r.heldPause) return null; r.heldPause = nowIso(); r.lastError = 'Held — data-entry mode is on. It posts at its first run after the mode ends.'; return [['posts', p.id]]; }); } out.posts.push({ id: p.id, held: true }); continue; }
+      if (p.heldPause) await update(function(d){ const r = get(d, 'posts', p.id); if (!r) return null; r.heldPause = ''; r.lastError = ''; return [['posts', p.id]]; });
+      out.posts.push({ id: p.id, r: await publishPost(p) });
+    }
   }
   for (const c of recs(doc, 'campaigns')) {
     if (nowFn() > deadline) break;

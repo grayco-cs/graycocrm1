@@ -99,9 +99,14 @@ ok(r.ok && r.manual && STORE.sugs.s1.status === 'approved_manual' && STORE.sugs.
 /* the office / Marketing Manager cannot */
 r = await TT.onSpendApproved(item('s1', { by: 'Olive', role: 'office' }));
 ok(!r.ok && /Owner 1 or Owner 2/.test(r.error), 'a non-admin approval is refused');
-/* connected, no weekly cap → blocked */
+/* connected: the saved default cap is $200 / week (owner 12/13) → $57.50 a day (≈ $402 / week) is blocked */
 CONNECTED = true;
+ok(TT.settingsOf({}).weeklyCap === 200, 'default weekly LSA cap = $200');
 STORE = { settings: {}, sugs: { s2: Object.assign({ id: 's2', status: 'waiting', connected: true }, up) } };
+r = await TT.onSpendApproved(item('s2'));
+ok(!r.ok && /above your weekly cap of \$200/.test(r.error) && MUT.length === 0, 'default $200 cap blocks a change that would push weekly spend over $200', r);
+/* the owner cleared the cap → a raise is blocked until one is set */
+STORE.settings = { weeklyCap: null }; STORE.sugs.s2.status = 'waiting';
 r = await TT.onSpendApproved(item('s2'));
 ok(!r.ok && /weekly spend cap/.test(r.error) && MUT.length === 0, 'no weekly cap → a raise is blocked, nothing changed', r);
 /* cap too low */
@@ -179,6 +184,28 @@ const pr = await SOC.publish({ caption: 'Before and after on a roof in Bartlett.
 ok(pr.facebook && pr.facebook.ok && pr.facebook.video && GR.some(x => /\/111\/videos/.test(x.u) && /file_url=/.test(x.b)), 'Facebook: the video posted (Page /videos)', pr.facebook);
 ok(pr.instagram && pr.instagram.ok && pr.instagram.url === 'https://instagram.test/p/ig5' && GR.some(x => /\/222\/media$/.test(x.u) && /media_type=REELS/.test(x.b)), 'Instagram: Reel created, waited for FINISHED, published, link logged', pr.instagram);
 global.fetch = realFetch;
+
+/* an approved post during data-entry mode is HELD (not posted, not marked posted), then goes out after the mode */
+{
+  const M = require(path.join(SRC, '_lib', 'mkt.js'));
+  const KV = { gc_mkt_v1: { posts: { p9: { id: 'p9', title: 'Tip', caption: 'Clean gutters keep water out.', networks: ['facebook'], status: 'approved', scheduleAt: '2026-01-01T00:00:00Z', at: '2026-01-01T00:00:00Z' } } },
+    gc_automation_pause: { on: true, at: '2026-12-01T00:00:00Z' }, gc_approval_queue: [] };
+  const PUB = []; const prev = global.fetch;
+  global.fetch = async (u, o = {}) => { u = String(u); const J = (b, st) => ({ ok: (st || 200) < 300, status: st || 200, json: async () => b, text: async () => JSON.stringify(b) });
+    if (/sb\.test\/rest\/v1\/gc_kv/.test(u)) { const q = new URL(u), k = (q.searchParams.get('key') || '').replace(/^eq\./, '');
+      if ((o.method || 'GET') === 'GET') return J(KV[k] !== undefined ? [{ key: k, value: KV[k], updated_at: '2026-12-01T00:00:00Z' }] : []);
+      const b = JSON.parse(o.body); KV[b.key] = b.value; return J(null, 201); }
+    if (/graph\.facebook\.com/.test(u)) { PUB.push(u); return J({ id: 'x', post_id: 'x' }); }
+    return J([], 200); };
+  require(path.join(SRC, '_lib', 'pause.js')).reset();
+  await M.runDue({ budgetMs: 5000 });
+  const p9 = KV.gc_mkt_v1.posts.p9;
+  ok(PUB.length === 0 && p9.status === 'approved' && p9.heldPause && /Held — data-entry mode/.test(p9.lastError), 'data-entry mode: approved post held — not posted, not marked posted', { PUB, p9 });
+  KV.gc_automation_pause = { on: false }; require(path.join(SRC, '_lib', 'pause.js')).reset();
+  await M.runDue({ budgetMs: 5000 });
+  ok(PUB.length >= 1 && KV.gc_mkt_v1.posts.p9.status === 'posted' && !KV.gc_mkt_v1.posts.p9.heldPause, 'after the mode ends the held post goes out', KV.gc_mkt_v1.posts.p9);
+  global.fetch = prev;
+}
 
 /* ── 5. sealed keys ── */
 console.log('keys');
