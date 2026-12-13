@@ -223,6 +223,7 @@ export function buildSet(sheets, answers = {}, opts = {}) {
     try { const P = levels.map(L => L.plan), acc = P.map(() => []); for (let pass = 0; pass < 8; pass++) { const tr = trimDangling(P); if (!tr.some(x => x.length)) break; tr.forEach((x, i) => acc[i].push(...x)); } levels.forEach((L, i) => { if (acc[i].length) L.notPlacedTrim = acc[i]; }); }   /* until nothing changes: a chain of strays peels off end by end; a closed outline has no loose end */ catch (e) { /* keep the walls */ }
     out.footprint = footprintOf(levels.map(L => L.plan));
     if (out.footprint) levels.forEach(L => { L.notPlaced = parkOutside(L.plan, out.footprint, L.sheet.number); L.notPlaced.push(...dropHatch(L.plan, L.sheet.number)); if (L.notPlacedTrim) L.notPlaced.push(...L.notPlacedTrim.map(x => ({ ...x, sheet: L.sheet.number }))); });
+    try { levels.forEach(L => { const r = openAir(L); if (r.length) (L.notPlaced = L.notPlaced || []).push(...r); }); } catch (e) { /* none */ }   /* + PBSWEEP round 3 */
     /* + AUTOTAKEOFF round 4: rooms found again on the walls as they now stand (layer walls filtered, loose ends cut, strays parked),
        with gaps up to a wall thickness and door gaps closed; names carried over from the plan read */
     out.roomsClosed = levels.map(L => { if (!L.plan.byLayers && !L.notPlacedTrim) return null; try { return { level: L.name, ...reroom(L.plan, L.oldRooms || [], L.sheet.m) }; } catch (e) { return null; } }).filter(Boolean);
@@ -324,6 +325,34 @@ export function buildSet(sheets, answers = {}, opts = {}) {
 }
 const fmt = v => { if (!isFinite(v)) return '?'; let ft = Math.floor(v + 1e-9), i = Math.round((v - ft) * 12 * 8) / 8; if (i >= 12) { ft++; i -= 12; } return `${ft}'-${+i.toFixed(3)}"`; };
 export { fmt as fmtFt };
+/* + PBSWEEP round 3: a covered porch / deck drawn closed by its posts, beams and railings is not floor area: a closed space with a
+   deck / porch / post / railing label (and no plain room name) counts as outside — its railings / beam lines (outside on both
+   sides now) are dropped, the wall between it and the house becomes exterior. → the parked list */
+function openAir(L) {
+  const P = L.plan, s = L.sheet, m = s && s.m; if (!P || !m || !P.rooms || !P.rooms.length || typeof P.outside !== 'function') return [];
+  const T = (s.texts || []).map(t => ({ u: String(t.text || '').toUpperCase(), p: { x: m[0] * (t.cx ?? t.x) + m[2] * (t.cy ?? t.y) + m[4], y: m[1] * (t.cx ?? t.x) + m[3] * (t.cy ?? t.y) + m[5] } }));
+  const OPEN = /\bDECK(ING)?\b|\bPORCH\b|\bPATIO\b|\bBALCONY\b|\bVERANDA|CEDAR\s+POST|\bPOSTS?\b|\bRAILING\b/, ROOMY = /\b(BED|BATH|KITCHEN|LIVING|DINING|GARAGE|OFFICE|CLOSET|LAUNDRY|SHOP|ENTRY|HALL|MECH|GEAR|STOR|ROOM)/;
+  const open = P.rooms.filter(r => r.points && r.points.length >= 3 && (OPEN.test(String(r.name || '').toUpperCase()) || (() => { const ins = T.filter(t => inPoly(t.p, r.points)); return ins.some(t => OPEN.test(t.u)) && !ins.some(t => ROOMY.test(t.u) && !OPEN.test(t.u)); })()));
+  if (!open.length) return [];
+  const inOpen = p => open.some(r => inPoly(p, r.points)), out0 = P.outside, out = [];
+  P.outside = (x, y) => out0(x, y) || inOpen({ x, y });
+  // each wall sampled along its length: the stretches with open air on one side and outside on the other are railings / beams
+  // (a house wall running on past the house along the deck is cut where the deck starts)
+  const keep = [], owner = [];
+  P.walls.forEach((w, i) => { const L0 = hyp(w.b.x - w.a.x, w.b.y - w.a.y) || 1, n = { x: -(w.b.y - w.a.y) / L0, y: (w.b.x - w.a.x) / L0 }, o = (w.t || 0.4) / 2 + 0.6;
+    const N = Math.max(2, Math.ceil(L0 / 0.5)), rail = [];
+    for (let j = 0; j < N; j++) { const f = (j + 0.5) / N, c = { x: w.a.x + (w.b.x - w.a.x) * f, y: w.a.y + (w.b.y - w.a.y) * f }, p1 = { x: c.x + n.x * o, y: c.y + n.y * o }, p2 = { x: c.x - n.x * o, y: c.y - n.y * o };
+      rail.push(P.outside(p1.x, p1.y) && P.outside(p2.x, p2.y) && (inOpen(p1) || inOpen(p2))); }
+    let j = 0; while (j < N) { let k = j; while (k < N && rail[k] === rail[j]) k++; const f0 = j / N, f1 = k / N, seg = { ...w, a: { x: w.a.x + (w.b.x - w.a.x) * f0, y: w.a.y + (w.b.y - w.a.y) * f0 }, b: { x: w.a.x + (w.b.x - w.a.x) * f1, y: w.a.y + (w.b.y - w.a.y) * f1 } };
+      if (rail[j]) out.push({ type: 'wall', length: Math.round((f1 - f0) * L0 * 10) / 10, sheet: s.number, why: 'a porch / deck railing or beam line (open air on both sides)' });
+      else if ((f1 - f0) * L0 >= 0.3) { owner.push({ i, f0, f1 }); keep.push(seg); }
+      j = k; } });
+  const where = o => { const w = P.walls[o.wall]; if (!w || !o.at) return -1; const L0 = hyp(w.b.x - w.a.x, w.b.y - w.a.y) || 1, f = ((o.at.x - w.a.x) * (w.b.x - w.a.x) + (o.at.y - w.a.y) * (w.b.y - w.a.y)) / (L0 * L0); let best = -1, bd = 1.5 / L0; owner.forEach((q, qi) => { if (q.i !== o.wall) return; const d = f < q.f0 ? q.f0 - f : f > q.f1 ? f - q.f1 : 0; if (d <= bd) { bd = d; best = qi; } }); return best; };
+  P.openings = (P.openings || []).map(o => ({ ...o, wall: where(o) })).filter(o => o.wall >= 0); P.walls = keep;
+  P.rooms = P.rooms.filter(r => { if (!open.includes(r)) return true; out.push({ type: 'room', name: r.name || 'porch / deck', sheet: s.number, why: 'a porch / deck (open air) — not floor area' }); return false; });
+  P.openAir = open.map(r => ({ points: r.points, name: r.name || '' }));
+  return out;
+}
 function inPoly(p, pts) { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; }
 function distToSeg(p, w) { const dx = w.b.x - w.a.x, dy = w.b.y - w.a.y, L2 = dx * dx + dy * dy || 1e-9, t = Math.max(0, Math.min(1, ((p.x - w.a.x) * dx + (p.y - w.a.y) * dy) / L2)); return hyp(p.x - w.a.x - dx * t, p.y - w.a.y - dy * t); }
 function isExteriorish(P, w) { if (!P.outside) return false; const L = hyp(w.b.x - w.a.x, w.b.y - w.a.y) || 1, n = { x: -(w.b.y - w.a.y) / L, y: (w.b.x - w.a.x) / L }, m = { x: (w.a.x + w.b.x) / 2, y: (w.a.y + w.b.y) / 2 }, o = (w.t || 0.4) / 2 + 0.6; return P.outside(m.x + n.x * o, m.y + n.y * o) !== P.outside(m.x - n.x * o, m.y - n.y * o); }
