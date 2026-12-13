@@ -259,6 +259,7 @@ export function mountShell(root, opts = {}) {
       if (L.kind === 'rooms') on = on && L.level === topLv && !roofOn && (S.view === 'top' || S.mode === 'blueprint' || S.mode === 'grid' || S.cut < 100 || P.levels.length === 1 && !roofOn);
       if (L.kind === 'levels' && L.level != null) on = on && lvVis[L.level];
       if (L.kind === 'grid') on = on && gridLines.children.length > 0;
+      if (L.kind === 'pins') on = S.labels.pins !== false;
       if (on) { vtmp.copy(L.pos); if (S.mode === 'explode' && L.kind === 'rooms') vtmp.y += (v.groups.flooring ? v.groups.flooring.position.y : 0); vtmp.project(cam); on = vtmp.z < 1 && vtmp.x > -1.05 && vtmp.x < 1.05 && vtmp.y > -1.05 && vtmp.y < 1.05; }
       if (!on) { if (!L.el.hidden) L.el.hidden = true; return; }
       L.el.hidden = false; L.el.style.transform = `translate(${((vtmp.x + 1) / 2 * W).toFixed(1)}px,${((1 - vtmp.y) / 2 * Hh).toFixed(1)}px)`;
@@ -295,6 +296,8 @@ export function mountShell(root, opts = {}) {
     if (!pin3d) { pin3d = new THREE.Group(); const m = new THREE.MeshBasicMaterial({ color: '#2fbf8a', depthTest: false, transparent: true }); const cone = new THREE.Mesh(new THREE.ConeGeometry(0.9, 2.6, 16), m); cone.rotation.x = Math.PI; cone.position.y = 1.3; const ring = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.7, 32), m); ring.rotation.x = -Math.PI / 2; pin3d.add(cone, ring); pin3d.renderOrder = 20; pin3d.traverse(o => { o.raycast = () => {}; o.renderOrder = 20; }); v.scene.add(pin3d); }
     pin3d.position.copy(p); pin3d.visible = true; v.render();
   }
+  /* + PBSWEEP: 📄 Plans opens on the model's first floor plan (the picker showed G0.0 over an empty pane, and picking G0.0 did nothing) */
+  function firstSheet() { const lv = Object.entries(maps).sort((a, b) => a[1].level - b[1].level)[0]; return lv ? lv[0] : ((opts.sheets || [])[0] || {}).i; }
   function setSplit(on) { S.split = !!on; splitEl.hidden = !S.split; root.classList.toggle('pbs-splitting', S.split); const sb = $('[data-tool="split"]'); if (sb) sb.classList.toggle('on', S.split); if (S.split) ensureSplit(); if (!S.split && pin3d) { pin3d.visible = false; } setTimeout(() => v.resize(), 0); }
   function openSheet(ref, ptFeet, trade, row) {
     setSplit(true);
@@ -372,12 +375,15 @@ export function mountShell(root, opts = {}) {
 
   // ---------------------------------------------------------------- top bar + menus
   const top = $('.pbs-top');
+  /* + PBSWEEP: the top bar wraps to two rows on a 1440 laptop — the right panel starts below it, so its ✕ and title are never covered */
+  const tbFit = () => root.style.setProperty('--pbs-tb', (top.offsetTop + top.offsetHeight) + 'px');
+  new ResizeObserver(tbFit).observe(top); tbFit();
   top.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.view) setView(b.dataset.view);
     if (b.dataset.mode) setMode(b.dataset.mode);
     if (b.dataset.tool === 'measure') setMeasure(!S.measure);
-    if (b.dataset.tool === 'split') setSplit(!S.split);
+    if (b.dataset.tool === 'split') { setSplit(!S.split); if (S.split && sheetView && !sheetView.cur) sheetView.show(firstSheet()); }
     if (b.dataset.tool === 'meet') setMeet(!S.meet);
     if (b.dataset.tool === 'labels' || b.dataset.tool === 'more') { const m = $(`[data-menu="${b.dataset.tool}"]`); const was = m.hidden; $$('.pbs-menu').forEach(x => { x.hidden = true; }); m.hidden = !was; return; }
     if (b.dataset.act) { $$('.pbs-menu').forEach(x => { x.hidden = true; }); await act(b.dataset.act); }
@@ -395,7 +401,7 @@ export function mountShell(root, opts = {}) {
     if (a === 'layers') { if (!layersBox && opts.layersPanel) { layersBox = opts.layersPanel(v, el3d); layersBox.classList.add('pbs-layers'); } else if (layersBox) layersBox.hidden = !layersBox.hidden; }
     if (a === 'marks') root.classList.toggle('pbs-marks-on');
     if (a === 'theme') { v.setTheme(v.theme === 'dark' ? 'light' : 'dark'); root.classList.toggle('pbs-light', v.theme === 'light'); look(); }
-    if (a === 'glb') { try { toast('Making the .glb…'); const blob = await exportCleanGLB(v.root); const u = URL.createObjectURL(blob); const A = Object.assign(document.createElement('a'), { href: u, download: (String(opts.title || P.name || 'model').replace(/[^\w\- ]+/g, '').trim() || 'model') + '.glb' }); document.body.append(A); A.click(); A.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); toast('3D model saved (.glb) — geometry only, no prices or notes.'); } catch (e) { toast('Could not make the .glb.'); } }
+    if (a === 'glb') { try { toast('Making the .glb…'); const blob = await exportCleanGLB(v.root); const u = URL.createObjectURL(blob); const A = Object.assign(document.createElement('a'), { href: u, download: (String(opts.title || P.name || 'model').replace(/[^\w\- ]+/g, '').replace(/\s+/g, ' ').trim() || 'model') + '.glb' }); document.body.append(A); A.click(); A.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); toast('3D model saved (.glb) — geometry only, no prices or notes.'); } catch (e) { toast('Could not make the .glb.'); } }
     if (a === 'rough' && opts.onRough) opts.onRough();
   }
   async function importGlb(file) {
@@ -442,10 +448,29 @@ export function mountShell(root, opts = {}) {
     if (e.key === ' ' && e.target === document.body) { e.preventDefault(); play(); }
   });
 
+  // ---------------------------------------------------------------- + PBSWEEP: submittal pins (📑 Submittals in the CRM) in 3D
+  const pinGroup = new THREE.Group(); pinGroup.name = 'pbs-subpins'; v.scene.add(pinGroup); let pinList = [];
+  function setPins(list, focusId) {
+    pinGroup.clear(); for (let i = LBL.length - 1; i >= 0; i--) if (LBL[i].kind === 'pins') { LBL[i].el.remove(); LBL.splice(i, 1); }
+    pinList = (list || []).filter(p => p && p.pos && isFinite(p.pos.x) && isFinite(p.pos.z));
+    pinList.forEach(p => {
+      const pos = new THREE.Vector3(p.pos.x, p.pos.y || 0, p.pos.z), m = mc('pin' + p.color, () => new THREE.MeshBasicMaterial({ color: p.color || '#d9a036', depthTest: false, transparent: true }));
+      const g = new THREE.Group(), cone = new THREE.Mesh(new THREE.ConeGeometry(0.7, 2.2, 14), m), head = new THREE.Mesh(new THREE.SphereGeometry(0.85, 14, 10), m);
+      cone.rotation.x = Math.PI; cone.position.y = 1.1; head.position.y = 2.7; g.add(cone, head); g.position.copy(pos); g.traverse(o => { o.renderOrder = 31; o.raycast = () => {}; }); g.userData.pin = p.id; pinGroup.add(g);
+      const L = addLabel('pins', pos.clone().add(new THREE.Vector3(0, 4.4, 0)), `📍 ${esc(p.label || 'Submittal')}${p.title ? ` <em>${esc(p.title)}</em>` : ''}`, 'pin' + (p.id === focusId ? ' focus' : ''), { pin: p });
+      L.el.style.setProperty('--c', p.color || '#d9a036'); L.el.dataset.pin = p.id; L.el.title = [p.label, p.title, p.status].filter(Boolean).join(' · ');
+    });
+    const f = focusId && pinList.find(p => p.id === focusId); if (f) v.focus(new THREE.Vector3(f.pos.x, f.pos.y || 0, f.pos.z)); v.render();
+    return pinList.length;
+  }
+  labelsEl.addEventListener('click', e => { const el = e.target.closest('[data-pin]'); if (!el) return; const p = pinList.find(x => x.id === el.dataset.pin); if (!p) return;
+    $$('.pbs-lbl.pin').forEach(x => x.classList.toggle('focus', x === el)); v.focus(new THREE.Vector3(p.pos.x, p.pos.y || 0, p.pos.z)); toast('📍 ' + [p.label, p.title, p.status].filter(Boolean).join(' · ')); });
+
   paintLeft(); paintRight(); show(); paintPlayer(); setCut(100);
   if (el3d.clientWidth < el3d.clientHeight * 1.3) { v.view('iso'); v.renderNow(); }   /* a tall screen: frame the whole building */
   if (!priceOk()) root.classList.add('pbs-noprice');
   const api = { v, state: S, select, setMode, setView, setCut: p => { top.querySelector('[data-cut]').value = String(p); setCut(p); }, setStep, play, setSplit, openSheet, setMeasure, setMeet, rows: () => rows, phases, measureAt, importGlb,
+    setPins, pins: () => pinList, toast,
     setMarkups(m) { api.markups = m; }, paint() { paintLeft(); paintRight(); paintPlayer(); } };
   return api;
 }
@@ -522,7 +547,10 @@ export const PBS_CSS = `
 .pbs-lbl.bub{width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;border:1.5px solid #8fd3c4;color:#dff5ef;background:rgba(10,12,12,.75);font:700 11px/19px Inter,system-ui,sans-serif;text-align:center}
 .pbs-lbl.dim{font:600 11px Inter,system-ui,sans-serif;color:#e8ecea;background:rgba(10,11,13,.78);padding:1px 6px;border-radius:5px;margin:-9px 0 0 0;transform-origin:0 0;translate:-50% 0}.pbs-lbl.dim.big{font-size:12px;border:1px solid rgba(255,255,255,.2)}
 .pbs-lbl.lvl{font:700 10.5px Inter,system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#e9ecef;border-left:2px solid var(--acc);padding:2px 7px;background:rgba(10,11,13,.7);margin-top:-10px}
-.pbs-lbl.lvl em{font-style:normal;color:var(--tx2);margin-left:5px}.pbs-lbl.lvl.tor{border-color:#ffd23f}.pbs-lbl.lvl.ceil{border-color:#7fd0f0;opacity:.9}
+.pbs-lbl.lvl em{font-style:normal;color:var(--tx2);margin-left:5px}.pbs-lbl.lvl.tor{border-color:#ffd23f}
+.pbs-lbl.pin{pointer-events:auto;cursor:pointer;font:700 11px Inter,system-ui,sans-serif;color:#16171a;background:var(--c,#d9a036);padding:3px 8px;border-radius:999px;translate:-50% -100%;box-shadow:0 2px 10px rgba(0,0,0,.45);max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.pbs-lbl.pin em{font-style:normal;font-weight:600;margin-left:4px;opacity:.8}.pbs-lbl.pin.focus{outline:2px solid #fff;outline-offset:1px;z-index:1}
+@media (min-width:761px){.pbs:not(.pbs-splitting) .pbs-right{top:max(72px,calc(var(--pbs-tb,60px) + 10px))}.pbs.pbs-meet:not(.pbs-splitting) .pbs-right{top:max(96px,calc(var(--pbs-tb,60px) + 10px))}}.pbs-lbl.lvl.ceil{border-color:#7fd0f0;opacity:.9}
 .pbs-lbl.room{font:600 10.5px Inter,system-ui,sans-serif;color:#f4f5f5;text-shadow:0 1px 3px #000,0 0 8px #000;translate:-50% -50%;text-transform:uppercase;letter-spacing:.04em}
 .pbs-lbl.meas{font:700 13px Inter,system-ui,sans-serif;color:#16171a;background:#ffd23f;padding:3px 8px;border-radius:7px;translate:-50% -130%}.pbs-lbl.meas em{display:block;font-style:normal;font-weight:600;font-size:10.5px}
 .pbs.pbs-bp .t3d{background:#060708 radial-gradient(90% 80% at 55% 40%,#0d1112 0%,#060708 70%)}
