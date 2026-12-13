@@ -793,7 +793,7 @@ async function sendDue(o){
       if (e) {
         e.log = Array.isArray(e.log) ? e.log : [];
         if (y.kind === 'welcome' && e.welcome && e.welcome.itemId === y.id) { e.welcome.status = y.status; e.welcome.sentAt = r.ok ? y.doneAt : e.welcome.sentAt; e.welcome.how = r.how; e.welcome.noLink = r.ok && !r.link; if (r.link) e.welcome.link = true; }
-        logC(e, (r.ok ? SAY[y.kind] + ' ' + (r.january ? 'waits on ✅ Approvals (January)' : r.text === 'sent' && r.email === 'sent' ? 'text + e-mail sent' : r.text === 'sent' ? 'text sent' : 'e-mail sent') : SAY[y.kind] + ' not sent') + (r.why ? ' (' + r.why + ')' : ''), { by: y.by || (y.auto ? 'automatic' : '') });
+        logC(e, (r.ok ? SAY[y.kind] + ' ' + (r.january ? 'waits on ✅ Approvals' : r.text === 'sent' && r.email === 'sent' ? 'text + e-mail sent' : r.text === 'sent' ? 'text sent' : 'e-mail sent') : SAY[y.kind] + ' not sent') + (r.why ? ' (' + r.why + ')' : ''), { by: y.by || (y.auto ? 'automatic' : '') });
       }
       if (y.apptId && st.appts[y.apptId] && r.ok) { st.appts[y.apptId].notifiedAt = y.doneAt; if (y.kind === 'reminder') st.appts[y.apptId].reminderAt = y.doneAt; }
       return true;

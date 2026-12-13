@@ -139191,7 +139191,7 @@ function officeMe(){ if(isAdmin()) return false; var u = myUser(); return myEmai
 window._gcApOfficeMe = officeMe;
 /* patch APOFFICE4 (owner 10/30): every customer / outside-facing approval is the office's own at once, at any step, and her
    approval is final; owner money / permission kinds never are. Same lists as netlify/functions/_lib/office-kinds.js. */
-var AP4K_OFFICE = ["portal_publish","portal_link","portal_docs","portal_post","weekly_update","sub_contact","gcp_link","invoice","final_invoice","final_reminder","payment_reminder","invoice_statement","maint_invoice","pay_app","gcp_payapp_invoice","proposal_send","sign_contract","contract","estimate_followup","maint_quote","selection_sign","walkthrough_sign","gcp_co_contract","document","thank_you","review_request","lead_first_contact","welcome","next_steps","appt_confirm","appt_reminder","closeout","checkup","progress_update","anniversary","warranty_check","cneeds_remind","winback","mail_followup","brain_email","maintenance","applicant_reply","lien_waiver","sub_lien_request","bp_notice","gcp_coi","gcp_inspect","mkt_campaign","newsletter","social_post","soc_week","mkt_neighbor","mkt_event","mkt_giveaway","mkt_outreach","mkt_page","lead_assign","assign_estimator","assign_pm","sub_doc_request","gcp_co_nudge","sign_co_nudge","maint_outreach","maint_repair","maint_reminder","preq_change","preq_project","preq_reply","preq_decline","portal_signup","w9_reply"];   /* patch OFFFIX1: lead assignment is office work */
+var AP4K_OFFICE = ["portal_publish","portal_link","portal_docs","portal_post","weekly_update","sub_contact","gcp_link","invoice","final_invoice","final_reminder","payment_reminder","invoice_statement","maint_invoice","pay_app","gcp_payapp_invoice","proposal_send","sign_contract","contract","estimate_followup","maint_quote","selection_sign","walkthrough_sign","gcp_co_contract","document","thank_you","review_request","lead_first_contact","welcome","next_steps","appt_confirm","appt_reminder","closeout","checkup","progress_update","anniversary","warranty_check","cneeds_remind","winback","mail_followup","brain_email","maintenance","applicant_reply","lien_waiver","sub_lien_request","bp_notice","gcp_coi","gcp_inspect","mkt_campaign","newsletter","social_post","soc_week","mkt_neighbor","mkt_event","mkt_giveaway","mkt_outreach","mkt_page","lead_assign","assign_estimator","assign_pm","sub_doc_request","gcp_co_nudge","sign_co_nudge","maint_outreach","maint_repair","maint_reminder","preq_change","preq_project","preq_reply","preq_decline","portal_signup","w9_reply","lead_good_text","customer_welcome"];   /* patch OFFFIX1: lead assignment is office work */
 var AP4K_ADMIN = ["lead_source","lead_source_adj","offer_letter","refcredit","refgift","mkt_payout","mkt_ad","mkt_addraft","mkt_experiment","mkt_feature"];
 var AP4K_ADMIN_RE = /payroll|pay_?run|pay_?stub|paycheck|pay_?week|pay_?change|pay_?rate|raise|wage|bank|cash|owner_?draw|^draw|delete|merge|staff|access|permission|role|override/, AP4K_PREFIX = /^sign_[a-z0-9_]+$/;
 function ap4kKind(x){ return low(x && typeof x === 'object' ? x.kind : x); }
@@ -182325,7 +182325,7 @@ function tabHtml(){
   var jobs = {}, kinds = {}, pms = {};
   rows.forEach(function(r){ if (r.pid) jobs[r.pid] = r.job || r.pid; kinds[r.kindL] = 1; if (r.pm) pms[r.pm] = 1; });
   var h = '<div class="apx">'
-    + '<div class="apx-h"><h2>📋 Approvals</h2><div class="apx-sub">The check and balance on every job: nothing goes to a customer, gets paid or gets signed until the right person approves it. Tap a job or a document to see exactly what you are approving.</div></div>';
+    + '<div class="apx-h"><h2>📋 Approvals</h2><button type="button" class="apx-b go" data-gc-inbox-open="1" style="margin:4px 0 6px">📥 Open the Approvals inbox</button><div class="apx-sub">The check and balance on every job: nothing goes to a customer, gets paid or gets signed until the right person approves it. Tap a job or a document to see exactly what you are approving.</div></div>';
   h += (W._gcAutoApBanner ? W._gcAutoApBanner() : '');   /* patch AUTOAPPROVE: "From Feb 1, items go out after 24 h without an answer." */
   if (sc.preview) h += '<div class="apx-pv">👁 Viewing as <b>' + (sc.kind === 'pm' ? 'Project Manager' : 'Office') + '</b>' + (sc.kind === 'pm' ? ' — <select data-apx="previewPm">' + pmNames().map(function(n){ return opt(n, n, sc.pm); }).join('') + '</select>' : '') + ' (this is what they see on their Approvals tab).</div>';
   if (UI.f === 'pmopt') h += '<div class="apx-pv" data-apx-pmopt-note="1">👷 <b>PM approvals — optional for you.</b> These wait on the job’s PM; you may approve, deny, edit or note any of them, and whoever acts first wins. Your own approvals: <button type="button" class="apx-lnk" data-apx-f="">Waiting on me ›</button></div>';   /* patch APOFFICE2 */
@@ -262236,6 +262236,8 @@ function excluded(x, c){
   if (k === 'sub_contact') return 'choice';
   if (k === 'bid_review') return 'estimator';   /* patch BIDPDF2: a bid with no PDF waits for the estimator */
   if (x && x.autoFailed) return 'failed';
+  if (!W._gcApprRisk) return 'customer';   /* APPRINBOX: fail closed until the shared risk map is loaded */
+  { var rkA = W._gcApprRisk.autoBlock(x, c); if (rkA) return rkA; }   /* APPRINBOX (owner 12/13): never customer-facing (allowlist lead_good_text), subs wait, High never */
   return '';
 }
 function dueAt(x, c){
@@ -326107,6 +326109,8 @@ try { console.log('[GC] Xactimate / MICA buttons (patch XACTBTN): _gcXactBtn.sta
 })(window, document);
 </script>
 <script src="statelic-core.js"></script>   <!-- patch STATELIC: shared with netlify/functions/_lib/statetax.js -->
+<script src="apprrisk-core.js"></script>   <!-- patch APPRINBOX: the one risk map, shared with netlify/functions/_lib/apprrisk.js -->
+<script src="apprinbox.js" defer></script>   <!-- patch APPRINBOX: the Approvals inbox -->
 <script id="gc-patch-statelic">
 /* __GC_PATCH_STATELIC__ — patch STATELIC (owner 12/11: "when making estimate in CRM make sure we have the correct license number for the
    correct state we are doing work in and the auto 3.5% contractor tax for MS jobs"; clarified: "the template in CRM will have all 3").
