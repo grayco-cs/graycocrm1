@@ -138,6 +138,8 @@ function estLines(est, normalize){
   });
 }
 function vendorOf(e){ return s(e && (e.vendor || e.payee || e.sub || e.from || e.company || e.name)); }
+var PAYROW = /labor|labour|payroll/i;
+function weekOf(d){ var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s(d)); if (!m) return ''; var t = Date.UTC(+m[1], +m[2] - 1, +m[3]), w = (new Date(t).getUTCDay() + 6) % 7; return new Date(t - w * 864e5).toISOString().slice(0, 10); }
 function isLabor(e){ return /labor|labour|payroll|wage|crew|hourly/i.test([e.category, e.cat, e.type, e.desc].map(s).join(' ')); }
 function rowKind(e){
   if (s(e.subInvId) || /^(sub|supplier)$/i.test(s(e.type)) || s(e.subId)) return 'Sub bill';
@@ -224,6 +226,15 @@ function report(job, data, doc, opt){
   /* actual: the job's spend — the same rows as the job's "Spent" */
   var rows = arr(data.expenses).filter(function(e){ if (s(e.pid) !== pid) return false; try { return typeof data.isSpend === 'function' ? !!data.isSpend(e) : !/^(payment|mpo|cardpayment)$/i.test(s(e.type)); } catch (x) { return false; } });
   rows = dedupe(rows);
+  /* no double count: a week that has time-clock labor on this job leaves out the job's payroll / labor expense rows of that week
+     (the time clock counts that labor); data.showPayroll (an admin's toggle) puts them back */
+  var labIn = data.labor && typeof data.labor === 'object' ? data.labor : null, labWeeks = {}, payHidden = [];
+  if (labIn) arr(labIn.segs).forEach(function(x){ var w = weekOf(x.date); if (w) labWeeks[w] = 1; });
+  if (Object.keys(labWeeks).length) rows = rows.filter(function(e){
+    if (!PAYROW.test([e.category, e.cat, e.type].map(s).join(' ')) || !labWeeks[weekOf(e.date)]) return true;
+    payHidden.push({ id: s(e.id || e._id), date: s(e.date).slice(0, 10), amt: r2(e.amt != null ? e.amt : e.amount), desc: s(e.desc || e.category) });
+    return data.showPayroll === true;
+  });
   rows.forEach(function(e){
     var amt = num(e.amt != null ? e.amt : e.amount), who = norm(vendorOf(e));
     /* the commitment it was billed against: its PO id, then the sub by id, then the same vendor name */
@@ -249,11 +260,11 @@ function report(job, data, doc, opt){
   if (lab) {
     var bc = lab.byCode && typeof lab.byCode === 'object' ? lab.byCode : {};
     Object.keys(bc).forEach(function(k){
-      var code = fmtCode(k), x = bc[k] || {}, c = num(x.cost), hrs = num(x.hours); if (!c && !hrs) return;
+      var code = fmtCode(k), x = bc[k] || {}, c = num(x.cost), hrs = num(x.hours), ot = num(x.ot); if (!c && !hrs) return;
       var b = bucket(code); b.actual += c;
-      b.items.actual.push({ key: 'labor:' + (code || '-'), kind: 'Labor (time clock)', desc: (Math.round(hrs * 100) / 100) + ' h of crew time', amt: r2(c), code: code, src: 'time clock', labor: true, timeclock: true });
+      b.items.actual.push({ key: 'labor:' + (code || '-'), kind: 'Labor (time clock)', desc: (Math.round(hrs * 100) / 100) + ' h of crew time' + (ot ? ' (incl. ' + r2(ot).toFixed(2) + ' OT premium)' : ''), amt: r2(c), ot: r2(ot), code: code, src: 'time clock', labor: true, timeclock: true });
     });
-    labSegs = arr(lab.segs).map(function(x){ return { key: s(x.key), person: s(x.person), date: s(x.date).slice(0, 10), hours: num(x.hours), code: fmtCode(x.code), src: s(x.src), costed: x.costed !== false, emergency: x.emergency === true }; }).filter(function(x){ return /^lab:/.test(x.key); });
+    labSegs = arr(lab.segs).map(function(x){ return { key: s(x.key), person: s(x.person), date: s(x.date).slice(0, 10), hours: num(x.hours), code: fmtCode(x.code), src: s(x.src), costed: x.costed !== false, emergency: x.emergency === true, amt: x.cost != null ? r2(x.cost) : null, ot: x.ot ? r2(x.ot) : 0 }; }).filter(function(x){ return /^lab:/.test(x.key); });
     labSegs.forEach(function(x){ if (map[x.key] != null) { var p = picked(x.key); x.code = p.code; x.src = 'person'; } });   /* a pick on this screen shows at once; its $ moves when the server answers again */
     if (num(lab.notCostedHours) > 0) notes.push((Math.round(num(lab.notCostedHours) * 100) / 100) + ' h of time-clock work on this job are by people on salary / owner pay (or with no pay rate set) — not costed');
   }
@@ -287,7 +298,8 @@ function report(job, data, doc, opt){
   return { pid: pid, name: s(job.name), pm: s(job.pm), pct: pctDone, est: se.est ? { id: s(se.est.id), name: s(se.est.name || se.est.title) || 'Estimate', why: se.why } : null,
     codes: list, total: tot, flag: jobFlag, reds: reds.length, ambers: ambers.length, notes: notes,
     unassigned: un ? { budget: un.budget, committed: un.committed, actual: un.actual, n: un.items.budget.length + un.items.committed.length + un.items.actual.length } : { budget: 0, committed: 0, actual: 0, n: 0 },
-    labor: lab ? { cost: r2(lab.cost), hours: num(lab.hours), notCostedHours: num(lab.notCostedHours), segs: labSegs } : null,
+    labor: lab ? { cost: r2(lab.cost), hours: num(lab.hours), notCostedHours: num(lab.notCostedHours), otPremium: r2(lab.otPremium), segs: labSegs } : null,
+    payrollHidden: { n: payHidden.length, shown: data.showPayroll === true, rows: payHidden },
     warnPct: warn, aheadPts: ahead };
 }
 
@@ -310,7 +322,7 @@ function csvList(reps){
 }
 
 var API = { SEED: SEED, DIVS: DIVS, DEF: DEF, fmtCode: fmtCode, divOf: divOf, seedDoc: seedDoc, cleanDoc: cleanDoc, byCode: byCode, label: label, suggest: suggest,
-  soldEstimate: soldEstimate, dedupe: dedupe, estLines: estLines, report: report, csvJob: csvJob, csvList: csvList, CO_OK: CO_OK };
+  weekOf: weekOf, soldEstimate: soldEstimate, dedupe: dedupe, estLines: estLines, report: report, csvJob: csvJob, csvList: csvList, CO_OK: CO_OK };
 if (typeof module === 'object' && module.exports) module.exports = API;
 if (root) root._gcCostCodesCore = API;
 })(typeof window !== 'undefined' ? window : null);

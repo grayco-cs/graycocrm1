@@ -115,7 +115,7 @@ function answer(who, body, d){
     Object.keys(m).slice(0, 5000).forEach(function(k){ if (/^lab:/.test(k)) cc[k] = s(m[k]).slice(0, 12); });
     return Object.assign({}, p, { ccMap: cc });
   }) });
-  const out = L.strip(L.compute(d, { pids: pids }));
+  const out = L.strip(L.compute(d, { pids: pids }), !!sc.all);
   if (!sc.all) delete out.noJobHours;
   out.ok = true; out.all = !!sc.all;
   return { statusCode: 200, body: out };

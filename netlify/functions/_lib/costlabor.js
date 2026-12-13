@@ -9,6 +9,8 @@
    · Rate: hourly → the hourly rate in effect that day (payrollProfiles.hourlyRate + rateHistory, else users_private.hourlyRate);
      day rate → the day rate shared over that day's segments by hours; salaried / owner / commission / no rate → hours shown,
      not costed ("not costed" hours on the job).
+   · Weekly overtime (over 40 h, Monday–Sunday, hourly people): the half-time premium at the person's average rate that week,
+     shared over the jobs worked that week by hours ("OT premium"). $ per person only for company-wide viewers (strip).
    · Code: the PM's pick on the job (job.ccMap['lab:<punch id>:<n>']) › the segment's own code (set at clock-in from the
      scheduled entry's trade or the person's default) › the person's default (gc_cost_codes.people) › Unassigned ('').
    ============================================================================ */
@@ -20,6 +22,8 @@ function obj(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (
 function n2(v){ const x = parseFloat(String(v == null ? '' : v).replace(/[$,\s]/g, '')); return isFinite(x) ? x : 0; }
 function r2(v){ return Math.round(n2(v) * 100) / 100; }
 function toMin(hm){ const m = /^(\d{1,2}):(\d{2})/.exec(s(hm)); return m ? (+m[1]) * 60 + (+m[2]) : NaN; }
+/* the Monday that starts the week of a date */
+function weekOf(d){ const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s(d)); if (!m) return ''; const t = Date.UTC(+m[1], +m[2] - 1, +m[3]), w = (new Date(t).getUTCDay() + 6) % 7; return new Date(t - w * 864e5).toISOString().slice(0, 10); }
 function code6(v){ const m = /^(\d{2})[\s.\-_]?(\d{2})[\s.\-_]?(\d{2})(?!\d)/.exec(s(v)); return m ? m[1] + ' ' + m[2] + ' ' + m[3] : ''; }
 
 /* every punch once: "timesheets" + each person's own key, newest copy of an id wins */
@@ -80,34 +84,42 @@ function compute(d, opt){
   const projects = {}; arr(d.projects).forEach(function(p){ if (p.id) projects[s(p.id)] = p; });
   const want = opt.pids ? (function(){ const m = {}; opt.pids.forEach(function(x){ m[s(x)] = 1; }); return m; })() : null;
   const jobs = {}; let noJobHours = 0;
-  function job(pid){ if (!jobs[pid]) jobs[pid] = { cost: 0, hours: 0, notCostedHours: 0, byCode: {}, segs: [] }; return jobs[pid]; }
+  function job(pid){ if (!jobs[pid]) jobs[pid] = { cost: 0, hours: 0, notCostedHours: 0, otPremium: 0, byCode: {}, segs: [] }; return jobs[pid]; }
+  /* pass 1: every segment of every closed punch (all jobs — a week's overtime needs the whole week), + each hourly person's week */
+  const recs = [], wk = {};
   punches(d.timesheets, d.ownLists).forEach(function(p){
     const sg = segsOf(p); if (!sg) return;
     noJobHours += sg.noJob / 60;
-    if (!sg.segs.length) return;
     const u = personOf(p.user, people), prof = profileOf(u, profiles), pay = payOf(u, prof, u ? obj(priv[s(u.id)]) : null, p.date);
     const dayMins = sg.segs.reduce(function(t, x){ return t + x.mins; }, 0) + sg.noJob;
-    const mult = p.emergency ? 1.5 : 1;
-    sg.segs.forEach(function(x){
-      if (want && !want[x.pid]) return;
-      const pj = projects[x.pid] || {}, map = obj(pj.ccMap), key = 'lab:' + s(p.id) + ':' + x.i;
-      let code = '', src = '';
-      const pick = s(map[key]);
-      if (pick === '-') { code = ''; src = 'person'; }
-      else if (code6(pick)) { code = code6(pick); src = 'person'; }
-      else if (x.code) { code = x.code; src = 'clock-in'; }
-      else if (peopleDef[low(u && u.name)] || peopleDef[low(u && u.email)] || peopleDef[low(p.user)]) { code = peopleDef[low(u && u.name)] || peopleDef[low(u && u.email)] || peopleDef[low(p.user)]; src = 'person default'; }
-      const hrs = x.mins / 60;
-      const cost = pay.kind === 'hourly' ? hrs * pay.rate * mult : pay.kind === 'day' ? pay.rate * (x.mins / Math.max(1, dayMins)) : 0;
-      const J = job(x.pid), B = J.byCode[code] || (J.byCode[code] = { cost: 0, hours: 0 });
-      J.hours += hrs; B.hours += hrs;
-      if (pay.kind === 'none') J.notCostedHours += hrs; else { J.cost += cost; B.cost += cost; }
-      J.segs.push({ key: key, person: s((u && u.name) || p.user), date: s(p.date).slice(0, 10), hours: Math.round(hrs * 100) / 100, code: code, src: src, costed: pay.kind !== 'none', emergency: !!p.emergency });
-    });
+    const wkey = pay.kind === 'hourly' ? low((u && u.id) || p.user) + '|' + weekOf(p.date) : '';
+    if (wkey) { const W = wk[wkey] || (wk[wkey] = { hours: 0, rateSum: 0, rateH: 0, jobH: 0 }); W.hours += dayMins / 60; if (!p.emergency) { W.rateSum += pay.rate * dayMins / 60; W.rateH += dayMins / 60; } }
+    sg.segs.forEach(function(x){ recs.push({ p: p, u: u, pay: pay, x: x, dayMins: dayMins, wkey: wkey }); if (wkey && !p.emergency) wk[wkey].jobH += x.mins / 60; });
+  });
+  /* weekly overtime (over 40 h, Monday–Sunday): the half-time premium at the person's average rate that week, spread over the
+     jobs worked that week by their hours ("OT premium"); a 🚨 call-out is already paid 1.5× and takes no share */
+  Object.keys(wk).forEach(function(k){ const W = wk[k], ot = Math.max(0, W.hours - 40); W.prem = ot > 0 && W.rateH > 0 && W.jobH > 0 ? ot * 0.5 * (W.rateSum / W.rateH) : 0; });
+  recs.forEach(function(r){
+    const p = r.p, u = r.u, pay = r.pay, x = r.x;
+    if (want && !want[x.pid]) return;
+    const pj = projects[x.pid] || {}, map = obj(pj.ccMap), key = 'lab:' + s(p.id) + ':' + x.i;
+    let code = '', src = '';
+    const pick = s(map[key]);
+    if (pick === '-') { code = ''; src = 'person'; }
+    else if (code6(pick)) { code = code6(pick); src = 'person'; }
+    else if (x.code) { code = x.code; src = 'clock-in'; }
+    else if (peopleDef[low(u && u.name)] || peopleDef[low(u && u.email)] || peopleDef[low(p.user)]) { code = peopleDef[low(u && u.name)] || peopleDef[low(u && u.email)] || peopleDef[low(p.user)]; src = 'person default'; }
+    const hrs = x.mins / 60, mult = p.emergency ? 1.5 : 1;
+    const W = r.wkey ? wk[r.wkey] : null, ot = W && W.prem && !p.emergency ? W.prem * hrs / W.jobH : 0;
+    const cost = (pay.kind === 'hourly' ? hrs * pay.rate * mult : pay.kind === 'day' ? pay.rate * (x.mins / Math.max(1, r.dayMins)) : 0) + ot;
+    const J = job(x.pid), B = J.byCode[code] || (J.byCode[code] = { cost: 0, hours: 0, ot: 0 });
+    J.hours += hrs; B.hours += hrs;
+    if (pay.kind === 'none') J.notCostedHours += hrs; else { J.cost += cost; B.cost += cost; J.otPremium += ot; B.ot += ot; }
+    J.segs.push({ key: key, person: s((u && u.name) || p.user), date: s(p.date).slice(0, 10), hours: Math.round(hrs * 100) / 100, code: code, src: src, costed: pay.kind !== 'none', emergency: !!p.emergency, cost: r2(cost), ot: r2(ot) });
   });
   Object.keys(jobs).forEach(function(k){
-    const J = jobs[k]; J.cost = r2(J.cost); J.hours = Math.round(J.hours * 100) / 100; J.notCostedHours = Math.round(J.notCostedHours * 100) / 100;
-    Object.keys(J.byCode).forEach(function(c){ J.byCode[c].cost = r2(J.byCode[c].cost); J.byCode[c].hours = Math.round(J.byCode[c].hours * 100) / 100; });
+    const J = jobs[k]; J.cost = r2(J.cost); J.otPremium = r2(J.otPremium); J.hours = Math.round(J.hours * 100) / 100; J.notCostedHours = Math.round(J.notCostedHours * 100) / 100;
+    Object.keys(J.byCode).forEach(function(c){ J.byCode[c].cost = r2(J.byCode[c].cost); J.byCode[c].ot = r2(J.byCode[c].ot); J.byCode[c].hours = Math.round(J.byCode[c].hours * 100) / 100; });
     J.segs.sort(function(a, b){ return b.date < a.date ? -1 : b.date > a.date ? 1 : 0; });
   });
   return { jobs: jobs, noJobHours: Math.round(noJobHours * 100) / 100 };
@@ -128,6 +140,8 @@ function scope(viewer, people, projects){
   return { all: false, pids: pids, role: role };
 }
 /* never let a rate out, whatever is asked for */
-function strip(out){ Object.keys(out.jobs || {}).forEach(function(k){ out.jobs[k].segs.forEach(function(x){ delete x.rate; delete x.cost; }); }); return out; }
+/* never let a rate out, whatever is asked for; $ per person only for those who see the company's costs (keep = true) —
+   a PM / APM / estimator gets hours per person and $ per code / job */
+function strip(out, keep){ Object.keys(out.jobs || {}).forEach(function(k){ out.jobs[k].segs.forEach(function(x){ delete x.rate; if (!keep) { delete x.cost; delete x.ot; } }); }); return out; }
 
-module.exports = { compute: compute, scope: scope, strip: strip, punches: punches, segsOf: segsOf, payOf: payOf, code6: code6 };
+module.exports = { weekOf: weekOf, compute: compute, scope: scope, strip: strip, punches: punches, segsOf: segsOf, payOf: payOf, code6: code6 };

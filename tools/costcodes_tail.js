@@ -190,7 +190,7 @@ function fetchLabor(pids, force){
 }
 function report(pid){
   var p = proj(pid); if (!p) return null;
-  return C.report(p, { estimates: estimates(), changeOrders: changeOrders(), expenses: expenses(), labor: LAB.jobs[s(pid)] || null,
+  return C.report(p, { estimates: estimates(), changeOrders: changeOrders(), expenses: expenses(), labor: LAB.jobs[s(pid)] || null, showPayroll: JV.showPay === true && isAdmin(),
     isSpend: typeof W._gcIsSpend === 'function' ? W._gcIsSpend : null,
     normalize: typeof W._gcNormalizeEstLines === 'function' ? W._gcNormalizeEstLines : null }, doc());
 }
@@ -259,7 +259,7 @@ function onKey(e){ if (e.key === 'Escape') { var o = D.querySelectorAll('.gccc-o
 D.addEventListener('keydown', onKey);
 
 /* ════ the job: 💲 Cost codes ════ */
-var JV = { pid: '', tab: 'sum', pend: {}, timer: 0 };
+var JV = { pid: '', tab: 'sum', pend: {}, timer: 0, showPay: false };
 function codeOptions(cur){
   var d = doc(), h = '<option value="-">— Unassigned</option>', any = false;
   d.codes.forEach(function(c){ if (c.archived && c.code !== cur) return; if (c.code === cur) any = true; h += '<option value="' + esc(c.code) + '"' + (c.code === cur ? ' selected' : '') + '>' + esc(c.code + ' ' + c.name + (c.archived ? ' (archived)' : '')) + '</option>'; });
@@ -296,7 +296,7 @@ function sumHtml(rep){
   }).join('') + '</div>';
   var sp = null; try { if (typeof W._gcJobSpent === 'function') sp = num(W._gcJobSpent(rep.pid)); } catch (e) {}
   h += '<div class="gccc-mut" style="margin-top:8px">Budget = the sold estimate\'s line cost + approved change orders\' cost budget. Committed = awarded sub contracts + material POs. Actual = this job\'s approved costs (bills, receipts, sub bills, labor rows'
-    + (sp != null ? ' — the same ' + money(sp) + ' as the job\'s Spent' : '') + ') + time-clock labor (' + (rep.labor ? money(rep.labor.cost) + ', ' + rep.labor.hours + ' h' : LAB.err ? 'not loaded' : 'loading…') + ', each person at their own pay rate, worked out on the server). % used = (actual + committed not billed yet) ÷ budget. Warning at ' + rep.warnPct + '%, or when % spent runs more than ' + rep.aheadPts + ' points ahead of % complete.</div>';
+    + (sp != null ? ' — the same ' + money(sp) + ' as the job\'s Spent' + (rep.payrollHidden.n && !rep.payrollHidden.shown ? ', less the payroll labor rows counted from the time clock' : '') : '') + ') + time-clock labor (' + (rep.labor ? money(rep.labor.cost) + ', ' + rep.labor.hours + ' h' + (rep.labor.otPremium ? ', incl. ' + money(rep.labor.otPremium) + ' OT premium' : '') : LAB.err ? 'not loaded' : 'loading…') + ', each person at their own pay rate, worked out on the server). % used = (actual + committed not billed yet) ÷ budget. Warning at ' + rep.warnPct + '%, or when % spent runs more than ' + rep.aheadPts + ' points ahead of % complete.</div>';
   return h;
 }
 function assignHtml(rep, p){
@@ -325,10 +325,12 @@ function assignHtml(rep, p){
   h += group('🧾 Costs (bills, receipts, sub bills, labor)', acts, '<th class="gccc-hide-sm">Date</th><th>Cost</th><th class="n">Amount</th><th>Cost code</th>', function(it){
     return '<tr><td class="gccc-hide-sm">' + esc(it.date) + '</td><td>' + esc(it.kind) + ' — ' + esc(it.desc) + '</td><td class="n">' + money(it.amt) + '</td><td>' + sel(it) + '</td></tr>'; }, 'No approved costs on this job yet.');
   var segs = rep.labor ? rep.labor.segs : [];
-  h += group('⏱ Labor from the time clock', segs, '<th>Date</th><th>Person</th><th class="n">Hours</th><th>Cost code</th>', function(it){
-    return '<tr><td>' + esc(it.date) + '</td><td>' + esc(it.person) + (it.emergency ? ' <span class="gccc-chip red">🚨 1.5×</span>' : '') + (it.costed ? '' : ' <span class="gccc-mut">(salary — not costed)</span>') + '</td><td class="n">' + esc(it.hours.toFixed(2)) + '</td><td>' + sel(it) + '</td></tr>'; },
+  var perDollar = segs.some(function(x){ return x.amt != null; });   /* $ per person: only sent to admins / owners / the office */
+  h += group('⏱ Labor from the time clock', segs, '<th>Date</th><th>Person</th><th class="n">Hours</th>' + (perDollar ? '<th class="n">Labor $</th>' : '') + '<th>Cost code</th>', function(it){
+    return '<tr><td>' + esc(it.date) + '</td><td>' + esc(it.person) + (it.emergency ? ' <span class="gccc-chip red">🚨 1.5×</span>' : '') + (it.costed ? '' : ' <span class="gccc-mut">(salary — not costed)</span>') + '</td><td class="n">' + esc(it.hours.toFixed(2)) + '</td>'
+      + (perDollar ? '<td class="n">' + (it.costed && it.amt != null ? money(it.amt) + (it.ot ? '<div class="gccc-mut">incl. ' + money(it.ot) + ' OT premium</div>' : '') : '—') + '</td>' : '') + '<td>' + sel(it) + '</td></tr>'; },
     LAB.err ? 'Labor could not be loaded: ' + esc(LAB.err) + '.' : rep.labor ? 'No time-clock hours on this job yet. Crew pick the job when they clock in (⏱).' : 'Loading…');
-  h += '<div class="gccc-mut" style="margin-top:8px">⏱ Crew pick their job when they clock in and switch jobs during the day. The labor code comes from the day\'s schedule (its trade) or the person\'s default code; change it here. Labor $ is worked out on the server at each person\'s own pay rate — the rate never reaches this screen. Punches with no job stay out of every job.</div>';
+  h += '<div class="gccc-mut" style="margin-top:8px">⏱ Crew pick their job when they clock in and switch jobs during the day. The labor code comes from the day\'s schedule (its trade) or the person\'s default code; change it here. Labor $ is worked out on the server at each person\'s own pay rate — the rate never reaches this screen' + (perDollar ? '' : ', and PMs see hours per person with $ per code only') + '. Weekly overtime (over 40 h) adds an OT premium, shared over the jobs worked that week by hours. Punches with no job stay out of every job.</div>';
   return h;
 }
 function paintJob(){
@@ -341,6 +343,8 @@ function paintJob(){
     + '<button type="button" class="gccc-btn" data-cccsv="job">⬇ CSV</button>' + (seesAll() || JOB_ROLES.test(role()) ? '<button type="button" class="gccc-btn" data-cclist="1">📋 Jobs over budget</button>' : '')
     + '<button type="button" class="gccc-btn" data-cccodes="1">🏷 Code list</button><button type="button" class="gccc-btn" data-ccclose="1">✕ Close</button></div>'
     + rep.notes.map(function(n){ return '<div class="gccc-note">⚠ ' + esc(n) + '</div>'; }).join('')
+    + (rep.payrollHidden.n ? '<div class="gccc-note info" data-ccpaynote="1">' + (rep.payrollHidden.shown ? '⚠ ' + rep.payrollHidden.n + ' payroll labor row' + (rep.payrollHidden.n === 1 ? ' is' : 's are') + ' counted as well as the time clock for the same week — check for double counting.' : rep.payrollHidden.n + ' payroll labor row' + (rep.payrollHidden.n === 1 ? '' : 's') + ' hidden — counted from time clock.')
+      + (isAdmin() ? ' <button type="button" class="gccc-btn" data-ccpay="1">' + (rep.payrollHidden.shown ? 'Hide them' : 'Show them') + '</button>' : '') + '</div>' : '')
     + (rep.unassigned.n ? '<div class="gccc-note info">' + rep.unassigned.n + ' item' + (rep.unassigned.n === 1 ? '' : 's') + ' (' + money(rep.unassigned.actual) + ' of cost) have no code yet — they are in <b>Unassigned</b>. Give them a code on the Assign tab.</div>' : '')
     + '<div class="gccc-tabs" role="tablist"><button type="button" class="gccc-tab' + (JV.tab === 'sum' ? ' on' : '') + '" data-cctab="sum" role="tab">📊 Budget vs actual</button><button type="button" class="gccc-tab' + (JV.tab === 'asg' ? ' on' : '') + '" data-cctab="asg" role="tab">🏷 Assign codes</button></div>'
     + '<div data-ccbody="1">' + (JV.tab === 'asg' ? assignHtml(rep, p) : sumHtml(rep)) + '</div>';
@@ -481,7 +485,7 @@ function openCodes(){
 /* ── one click / change listener for all three screens ── */
 D.addEventListener('click', function(e){
   var t = e.target; if (!t || !t.closest) return;
-  var b = t.closest('[data-mkt2="costcodes"] button,[data-ccclose],[data-cccsv],[data-cclist],[data-cccodes],[data-cctab],[data-ccopen],[data-ccfill],[data-ccsave],[data-ccadd],[data-ccarc],[data-gccc-hub]');
+  var b = t.closest('[data-mkt2="costcodes"] button,[data-ccpay],[data-ccclose],[data-cccsv],[data-cclist],[data-cccodes],[data-cctab],[data-ccopen],[data-ccfill],[data-ccsave],[data-ccadd],[data-ccarc],[data-gccc-hub]');
   if (!b) return;
   e.preventDefault(); e.stopPropagation();
   var v, ov = b.closest('.gccc-ov');
@@ -492,6 +496,7 @@ D.addEventListener('click', function(e){
   if (b.hasAttribute('data-cccodes')) { openCodes(); return; }
   if ((v = b.getAttribute('data-ccopen')) != null) { if (ov) ov.remove(); open(v); return; }
   if ((v = b.getAttribute('data-cctab')) != null) { JV.tab = v; paintJob(); return; }
+  if (b.hasAttribute('data-ccpay')) { if (isAdmin()) { JV.showPay = !JV.showPay; paintJob(); repaintBars(); } return; }
   if (b.hasAttribute('data-ccfill')) { fill(); return; }
   if ((v = b.getAttribute('data-cccsv')) != null) {
     if (v === 'job') { var r = report(JV.pid); if (r && download('cost-codes-' + fileName(r.name) + '.csv', C.csvJob(r))) toast('⬇ CSV downloaded.'); }

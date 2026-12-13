@@ -106,22 +106,31 @@ const TSX = [
   { id: 'TD', user: 'Demo Super', date: '2026-12-09', clockIn: '20:00', clockOut: '22:00', emergency: true, jobSegs: [{ pid: 'P1', at: '20:00' }] },
   { id: 'TE', user: 'Demo PM', date: '2026-12-08', clockIn: '08:00', clockOut: '10:00', jobSegs: [{ pid: 'P1', at: '08:00' }] },
   { id: 'TF', user: 'Demo Crew', date: '2026-12-01', clockIn: '07:00', clockOut: '15:00' },
-  { id: 'TG', user: 'Demo Crew', date: '2026-12-10', clockIn: '07:00', clockOut: '', jobSegs: [{ pid: 'P1', at: '07:00' }] }];
+  { id: 'TG', user: 'Demo Crew', date: '2026-12-10', clockIn: '07:00', clockOut: '', jobSegs: [{ pid: 'P1', at: '07:00' }] },
+  /* the week of Mon 2026-12-07: Demo Crew 8 + 21 + 21 = 50 h → 10 h overtime → 10 × 15 = $150 OT premium, shared by hours (P1 6 h → $18, P2 44 h → $132) */
+  { id: 'TH', user: 'Demo Crew', date: '2026-12-07', clockIn: '00:00', clockOut: '21:00', jobSegs: [{ pid: 'P2', at: '00:00' }] },
+  { id: 'TI', user: 'Demo Crew', date: '2026-12-09', clockIn: '00:00', clockOut: '21:00', jobSegs: [{ pid: 'P2', at: '00:00' }] }];
+const X6 = { id: 'X6', pid: 'P1', vendor: 'Payroll', amt: 700, date: '2026-12-09', desc: 'crew payroll wk 12/07', category: 'Labor', status: 'approved' };
+const X7 = { id: 'X7', pid: 'P1', vendor: 'Payroll', amt: 300, date: '2026-11-02', desc: 'crew payroll wk 11/02', category: 'Payroll', status: 'approved' };
 const PEOPLE = { 'demo crew': '09 91 00' };
 const LDATA = (extra) => Object.assign({ users: LUSERS, usersPrivate: PRIV, payrollProfiles: PROFILES, timesheets: TSX, ownLists: [], projects: [P1, P2, P3], costCodes: { people: PEOPLE } }, extra || {});
 {
   const ad = FN._answer({ email: 'owner-a@example.test', role: 'admin' }, {}, LDATA()).body, j1 = ad.jobs.P1 || {}, bc = j1.byCode || {};
-  ok('A19 labor: hourly at that day\'s rate (30, 28 before a raise), day rate shared by the minutes, 🚨 1.5×, the person\'s default code', bc['09 29 00'] && bc['09 29 00'].cost === 352 && bc['09 91 00'].cost === 60 && bc[''].cost === 96 && j1.cost === 508 && ad.jobs.P2.byCode['09 91 00'].cost === 60, j1);
+  ok('A19 labor: hourly at that day\'s rate (30, 28 before a raise), day rate shared by the minutes, 🚨 1.5×, the person\'s default code, + the OT premium', bc['09 29 00'] && bc['09 29 00'].cost === 364 && bc['09 91 00'].cost === 66 && bc[''].cost === 96 && j1.cost === 526 && ad.jobs.P2.byCode['09 91 00'].cost === 1452, { bc, p2: ad.jobs.P2.byCode });
   ok('A20 salary not costed (hours kept apart), an open punch not counted, time on no job (old punches) kept out of every job', j1.notCostedHours === 2 && j1.hours === 18 && ad.noJobHours === 12 && j1.segs.length === 6, { h: j1.hours, n: j1.notCostedHours, nj: ad.noJobHours, s: j1.segs.length });
-  const js = JSON.stringify(ad);
-  ok('A21 the answer never carries a rate (no rate / pay field, no $ per segment)', !/rate|hourly|dayRate|payType|"cost":\s*\d[^}]*"person"/i.test(js) && j1.segs.every(x => !('cost' in x) && !('rate' in x)), js.slice(0, 300));
   const pm = FN._answer({ email: 'pm-c@example.test', role: 'staff' }, {}, LDATA()), opm = FN._answer({ email: 'pm-o@example.test', role: 'staff' }, { pids: ['P1', 'P2'] }, LDATA());
+  const js = JSON.stringify(ad), jp = JSON.stringify(pm.body), ta0 = j1.segs.find(x => x.key === 'lab:TA:0') || {};
+  ok('A21 never a rate; $ per person only for company-wide viewers (admin: TA $132 incl. $12 OT); a PM gets hours per person, $ per code only', !/rate|hourly|dayRate|payType/i.test(js + jp) && ta0.cost === 132 && ta0.ot === 12 && pm.body.jobs.P1.segs.every(x => !('cost' in x) && !('ot' in x)) && pm.body.jobs.P1.byCode['09 29 00'].cost === 364, { ta0, pmseg: pm.body.jobs.P1.segs[0] });
+  ok('A26 weekly overtime: 10 h over 40 → $150 premium shared by hours over the jobs that week (P1 $18, P2 $132); other weeks and 🚨 call-outs none', j1.otPremium === 18 && ad.jobs.P2.otPremium === 132 && bc['09 29 00'].ot === 12 && bc['09 91 00'].ot === 6 && (j1.segs.find(x => x.key === 'lab:TB:0') || {}).ot === 0 && (j1.segs.find(x => x.key === 'lab:TD:0') || {}).ot === 0, { p1: j1.otPremium, p2: ad.jobs.P2.otPremium });
+  const dd = { estimates: ESTS, changeOrders: COS, expenses: EXPS.concat([X6, X7]), isSpend: e => e.type !== 'mpo' && e.status !== 'pending', labor: ad.jobs.P1 };
+  const rh = C.report(P1, dd, Object.assign(C.seedDoc(), { people: PEOPLE })), rs = C.report(P1, Object.assign({}, dd, { showPayroll: true }), C.seedDoc());
+  ok('A27 no double count: the payroll labor row in a week with time-clock labor is hidden (noted), another week\'s is kept; an admin can show it', rh.payrollHidden.n === 1 && rh.payrollHidden.rows[0].id === 'X6' && rh.total.actual === 14920 + 300 + 526 && rs.payrollHidden.shown && rs.total.actual === 14920 + 1000 + 526, { h: rh.payrollHidden, a: rh.total.actual, s: rs.total.actual });
   ok('A22 who: a PM gets his own jobs only (no company "no job" hours); another PM asking for P1 gets only P2', pm.statusCode === 200 && pm.body.jobs.P1 && !pm.body.jobs.P2 && !('noJobHours' in pm.body) && opm.body.jobs.P2 && !opm.body.jobs.P1, { pm: Object.keys(pm.body.jobs), o: Object.keys(opm.body.jobs) });
   const su = FN._answer({ email: 'super-e@example.test', role: 'staff' }, {}, LDATA()), cr = FN._answer({ email: 'crew-f@example.test', role: 'staff' }, {}, LDATA());
   ok('A23 crew and superintendents are refused (403)', su.statusCode === 403 && cr.statusCode === 403);
   const ov = FN._answer({ email: 'pm-c@example.test', role: 'staff' }, { map: { P1: { 'lab:TB:0': '09 22 16', 'est:x': '01 00 00' }, P2: { 'lab:TA:1': '09 22 16' } } }, LDATA()).body;
   const pick = FN._answer({ email: 'owner-a@example.test', role: 'admin' }, {}, LDATA({ projects: [Object.assign({}, P1, { ccMap: { 'lab:TD:0': '-' , 'lab:TA:2': '09 22 16' } }), P2, P3] })).body.jobs.P1.byCode;
-  ok('A24 the PM\'s picks: from the job (ccMap) or not yet saved (only labor keys, only his jobs); "-" = unassigned', ov.jobs.P1.byCode['09 22 16'].cost === 112 && !ov.jobs.P2 && pick['09 22 16'].cost === 60 && pick[''].cost === 96 && !pick['09 91 00'], { ov: ov.jobs.P1.byCode, pick });
+  ok('A24 the PM\'s picks: from the job (ccMap) or not yet saved (only labor keys, only his jobs); "-" = unassigned', ov.jobs.P1.byCode['09 22 16'].cost === 112 && !ov.jobs.P2 && pick['09 22 16'].cost === 66 && pick[''].cost === 96 && !pick['09 91 00'], { ov: ov.jobs.P1.byCode, pick });
   const between = (a, b) => { const i = T.indexOf(a); if (i < 0) return null; const j = T.indexOf(b, i + a.length); return T.slice(i + a.length, j); };
   ok('A25 the page carries the job picker word for word; no navy / model names / dialogs / setInterval in it or the server function; no pay field read on the page',
     between('<script id="gc-patch-costcodes-labor">\n', '\n</script>') === LAB_SRC.replace(/\n+$/, '') && !/#0f2440|#1e3a5f|#0a1628|navy/i.test(LAB_SRC + FN_SRC) && !/claude|gpt-|sonnet|opus|haiku/i.test(LAB_SRC + FN_SRC)
@@ -286,19 +295,20 @@ try {
   await F2.close();
 
   /* ════ G. the PM sees labor $ by code on his job ════ */
+  H.cset('expenses', (H.cget('expenses') || []).concat([X6]));   /* a payroll labor row in a week the time clock covers */
   const G = await computer(PM, 'pmd');
   ok('G0 a PM gets no clock pill (no time sheet)', await G.ev(() => !document.getElementById('gccl-pill')));
   await G.ev(() => window._gcCostCodes.open('P1'));
-  const lab = await H.waitFor(G, () => { const r = window._gcCostCodes.report('P1'); return r && r.labor ? { lab: r.labor, by: Object.fromEntries(r.codes.map(b => [b.code, b.actual])), tot: r.total.actual } : null; }, null, 15000);
-  ok('G1 labor joins Actual by code: 09 29 00 + $352, 09 91 00 $60 (his default code), 🚨 $96 unassigned; total actual $15,428', lab && lab.by['09 29 00'] === 9352 && lab.by['09 91 00'] === 60 && lab.by[''] === 96 && lab.tot === 15428 && lab.lab.cost === 508, lab && { by: lab.by, tot: lab.tot });
-  ok('G2 no rate reaches the page (segments carry hours, never $ or a rate)', lab && lab.lab.segs.length === 6 && lab.lab.segs.every(x => !('cost' in x) && !('rate' in x)) && !/rate/i.test(JSON.stringify(lab.lab)));
+  const lab = await H.waitFor(G, () => { const r = window._gcCostCodes.report('P1'); return r && r.labor ? { lab: r.labor, by: Object.fromEntries(r.codes.map(b => [b.code, b.actual])), tot: r.total.actual, ph: r.payrollHidden.n } : null; }, null, 15000);
+  ok('G1 labor joins Actual by code: 09 29 00 + $364 (incl. OT), 09 91 00 $66 (his default code), 🚨 $96 unassigned; the week\'s payroll row not counted twice; total $15,446', lab && lab.by['09 29 00'] === 9364 && lab.by['09 91 00'] === 66 && lab.by[''] === 96 && lab.tot === 15446 && lab.lab.cost === 526 && lab.ph === 1, lab && { by: lab.by, tot: lab.tot, ph: lab.ph });
+  ok('G2 no rate and no $ per person reach the PM\'s page (hours per person only)', lab && lab.lab.segs.length === 6 && lab.lab.segs.every(x => x.amt == null && !('rate' in x)) && !/rate/i.test(JSON.stringify(lab.lab)));
   await sleep(400);
   const gt = await G.ev(() => document.querySelector('#gccc-job').innerText);
-  ok('G3 the summary says where labor comes from', /time-clock labor \(\$508\.00, 18 h/.test(gt) && /not costed/.test(gt), gt.slice(-700));
+  ok('G3 the summary says where labor comes from (incl. the OT premium); "1 payroll labor row hidden — counted from time clock", no toggle for a PM', /time-clock labor \(\$526\.00, 18 h, incl\. \$18\.00 OT premium/.test(gt) && /not costed/.test(gt) && /1 payroll labor row hidden — counted from time clock/.test(gt) && await G.ev(() => !document.querySelector('#gccc-job [data-ccpay]')), gt.slice(-900));
   await shot(G, 'desktop-7-labor-summary');
   await G.ev(() => document.querySelector('[data-cctab="asg"]').click()); await sleep(400);
-  const ga = await G.ev(() => ({ n: document.querySelectorAll('#gccc-job select[data-cckey^="lab:"]').length, t: document.querySelector('#gccc-job').innerText }));
-  ok('G4 Assign → "⏱ Labor from the time clock": person, date, hours and a code picker per segment; no $ per person', ga.n === 6 && /Labor from the time clock/.test(ga.t) && /salary — not costed/.test(ga.t) && /from the schedule/.test(ga.t) && /person's default/.test(ga.t), { n: ga.n });
+  const ga = await G.ev(() => ({ n: document.querySelectorAll('#gccc-job select[data-cckey^="lab:"]').length, t: document.querySelector('#gccc-job').innerText, dollarCol: [...document.querySelectorAll('#gccc-job th')].some(th => /labor \$/i.test(th.textContent)) }));
+  ok('G4 Assign → "⏱ Labor from the time clock": person, date, hours and a code picker per segment; no $ per person', ga.n === 6 && !ga.dollarCol && /Labor from the time clock/.test(ga.t) && /salary — not costed/.test(ga.t) && /from the schedule/.test(ga.t) && /person's default/.test(ga.t), { n: ga.n });
   await G.ev(() => { const s = document.querySelector('#gccc-job select[data-cckey="lab:TD:0"]'); s.scrollIntoView({ block: 'center' }); });
   await shot(G, 'desktop-8-labor-assign');
   await G.page().selectOption('#gccc-job select[data-cckey="lab:TD:0"]', '09 22 16');
