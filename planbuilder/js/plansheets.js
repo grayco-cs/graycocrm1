@@ -128,11 +128,16 @@ export function levelMarks(texts) {
     const lv = levelFromText(s);
     if (lv === null && !isTop) return;
     if (s.length > 40 || /PLAN|ELEVATION|SECTION|SCHEDULE/.test(s)) return;
+    if (isTop && lv === null && (/\.\s*$|UNDER|ABOVE|BELOW|SEE\b|REF\b|VENT|REWORK|EXIST/.test(s) || s.split(/\s+/).length > 4)) return;   /* + ROUND 5: a note, not a level mark */
     // the elevation value: in the same text or the nearest text just below / beside it
     let v = valueIn(s);
     if (!isFinite(v)) {
       let best = null, bd = Infinity;
       texts.forEach(u => { if (u === t) return; const val = valueIn(u.text.toUpperCase()); if (!isFinite(val)) return; const d = Math.hypot(u.x - t.x, (u.y - t.y) * 1.2); if (d < Math.max(30, t.h * 4) && d < bd && u.y >= t.y - t.h) { bd = d; best = val; } });
+      /* + ROUND 5: the value printed under the mark's right end (SECOND FLOOR / 9' - 2") — one line down, within the label's width */
+      if (best === null) texts.forEach(u => { if (u === t) return; const val = valueIn(u.text.toUpperCase()); if (!isFinite(val)) return; const dy = u.y - t.y, w = t.w || t.text.length * t.h * 0.6; if (dy > 0 && dy < t.h * 2.2 && u.x > t.x - t.h && u.x < t.x + w + t.h * 2 && dy < bd) { bd = dy; best = val; } });
+      // the datum floor ("FIRST FLOOR (280.00 FF)", "LEVEL 1") printed with no relative value is 0'-0"
+      if (best === null && lv === 1 && !isTop && /^(FIRST|1ST|GROUND)\s+FLOOR\b|^LEVEL\s*(1|ONE)\b/.test(s.replace(/\(.*\)/, '').trim()) && s.replace(/\(.*\)/, '').trim().split(/\s+/).length <= 3) best = 0;
       v = best === null ? NaN : best;
     }
     if (isFinite(v)) marks.push({ name: t.text.trim(), level: isTop && lv === null ? null : lv, top: isTop && lv === null, elev: v });

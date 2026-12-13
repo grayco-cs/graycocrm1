@@ -177,6 +177,7 @@ export function tradesFromSet(set, opts = {}) {
   const geomDoors = [], geomWins = [], unknownOpenings = [], allRooms = [];
   let extLF = 0, intLF = 0, wallSFext = 0, wallSFint = 0, openExt = 0, openInt = 0, hUnknownLF = 0, shortWalls = 0, stdHeightOpenings = 0;
   const tagTexts = { door: new Map(), window: new Map() };
+  const noHeight = [];
   levels.forEach(L => {
     const P = L.plan || { walls: [], openings: [], rooms: [] }, ref = L.sheet;
     const scaleBad = L.scale && L.scale.mismatch;
@@ -185,8 +186,9 @@ export function tradesFromSet(set, opts = {}) {
     const H = heightKnown ? L.height : null;
     if (scaleBad) { fl(null, flag('scale', `${ref}: the scale note and the dimensions disagree — nothing on ${L.name} is measured until the scale question is answered.`, { sheet: ref })); return; }
     // heights (stated → blue)
-    add(item('framing', `Wall height — ${L.name}`, H, 'FT', ref, heightKnown ? (/less|minus|assum/i.test(L.heightSrc) ? 'derived: ' : 'stated: ') + L.heightSrc : 'not on the plans', heightKnown && /less|minus|assum/i.test(L.heightSrc) ? 'yellow' : 'blue', { level: L.n }));   // floor-to-floor less the floor framing = derived (🟡)
-    if (!heightKnown) fl('framing', flag('height', `${L.name}: no wall / ceiling height on the plans — wall areas are left blank until it is answered.`, { sheet: ref }));
+    if (!heightKnown) { noHeight.push(L); }
+    else add(item('framing', `Wall height — ${L.name}`, H, 'FT', ref, heightKnown ? (/less|minus|assum/i.test(L.heightSrc) ? 'derived: ' : 'stated: ') + L.heightSrc : 'not on the plans', heightKnown && /less|minus|assum/i.test(L.heightSrc) ? 'yellow' : 'blue', { level: L.n }));   // floor-to-floor less the floor framing = derived (🟡)
+    /* + ROUND 5: an unknown height is ONE review item for the set ("Confirm wall height"), added after the levels */
     // walls
     const live = P.walls.filter(w => !w.deleted);
     live.forEach(w => {
@@ -230,6 +232,11 @@ export function tradesFromSet(set, opts = {}) {
   });
   if (shortWalls) fl('framing', flag('wall', `${shortWalls} short wall piece${shortWalls > 1 ? 's are' : ' is'} unsure (a Question in PlanBuilder) — counted for now.`));
   const levelRef = levels.map(L => L.sheet).join(', ');
+  const WAIT_H = noHeight.length ? ' — waits on “Confirm wall height”' : '';
+  if (noHeight.length) {
+    add(item('framing', 'Confirm wall height', null, 'FT', noHeight.map(L => L.sheet).join(', '), `no level-to-level / top-of-plate height found on the sections, elevations, RCP or notes for ${noHeight.map(L => L.name).join(', ')} — one answer fills drywall, insulation, paint and wall areas`, null, { review: true, levels: noHeight.map(L => L.n) }));
+    fl('framing', flag('height', `Confirm wall height: ${noHeight.map(L => L.name).join(', ')} — not on the plans; wall areas wait on this one answer.`, { sheet: noHeight.map(L => L.sheet).join(', ') }));
+  }
 
   // ---- framing / drywall / insulation (from the walls)
   if (levels.length) {
@@ -238,8 +245,8 @@ export function tradesFromSet(set, opts = {}) {
     add(item('framing', 'Doors + windows (framed openings)', geomDoors.length + geomWins.length, 'EA', levelRef, 'counted: swings / glass lines in the drawing', 'yellow'));
     const hOk = hUnknownLF === 0;
     const dwWall = hOk ? wallSFint * 2 + wallSFext - openInt * 2 - openExt : null;
-    add(item('drywall', 'Wall board (both faces of interior walls, inside face of exterior walls, less openings)', dwWall, 'SF', levelRef, 'measured: wall LF × stated height − openings', 'yellow'));
-    add(item('insulation', 'Exterior wall insulation (less openings)', hOk ? wallSFext - openExt : null, 'SF', levelRef, 'measured: exterior wall LF × stated height − openings', 'yellow', { note: 'insulated exterior walls assumed — check the wall types' }));
+    add(item('drywall', 'Wall board (both faces of interior walls, inside face of exterior walls, less openings)', dwWall, 'SF', levelRef, 'measured: wall LF × stated height − openings' + (hOk ? '' : WAIT_H), 'yellow'));
+    add(item('insulation', 'Exterior wall insulation (less openings)', hOk ? wallSFext - openExt : null, 'SF', levelRef, 'measured: exterior wall LF × stated height − openings' + (hOk ? '' : WAIT_H), 'yellow', { note: 'insulated exterior walls assumed — check the wall types' }));
     if (stdHeightOpenings) fl('drywall', flag('openingHeight', `${stdHeightOpenings} opening${stdHeightOpenings > 1 ? 's have' : ' has'} no scheduled size — a standard height (doors 6'-8", windows 4'-0") was taken off the wall area.`));
   }
 
@@ -327,6 +334,25 @@ export function tradesFromSet(set, opts = {}) {
   finishTrade('flooring', 'floor', 'SF', 'Floor', r => areaOf(r), null, 'room areas measured on the plan × the finish schedule');
   finishTrade('trim', 'base', 'LF', 'Base', r => ({ v: Math.max(0, r.perim - r.doorW), c: 'yellow' }), null, 'room perimeters measured on the plan − door widths');
   finishTrade('paint', 'wall', 'SF', 'Wall paint', r => (r.H ? { v: Math.max(0, r.perim * r.H - r.openArea), c: 'yellow' } : { v: null, alt: [{ method: 'no wall height on the plans', qty: null }] }), t => /paint|eggshell|semi|satin|flat|gloss|epoxy/i.test(t) || (fk(t).length > 0 && fk(t).every(ty => ty && ty.id === 'fin-paint')), 'room perimeter × stated height − openings');
+  /* + ROUND 5: no room finish schedule — the plan's general notes say what is in scope ("1 COAT OF PRIMER ON ALL INTERIOR
+     WALLS. NO OTHER INTERIOR FINISHES …"): the primer is measured per room (perimeter × height − openings) and the finishes the
+     note leaves out are flagged out of scope instead of left blank */
+  let finScopeOut = null;
+  if (levels.length && !fin.length) {
+    const lvSheets = new Set(levels.map(L => L.sheet)), runs = sheets.filter(x => lvSheets.has(x.number) || (x.disc === 'A' && /notes/.test(x.kind || ''))).flatMap(x => (x.texts || []).map(t => ({ ...t, sheet: x.number })));
+    const para = t => { const nx = runs.filter(u => u.sheet === t.sheet && u !== t && u.y > t.y && u.y - t.y < (t.h || 10) * 3.5 && Math.abs((u.cx ?? u.x) - (t.cx ?? t.x)) < 900).sort((p1, p2) => p1.y - p2.y)[0]; return s(t.text) + (nx ? ' ' + s(nx.text) : ''); };
+    const PRIMER = /(\d+|ONE|TWO)\s+COATS?\s+OF\s+(PRIMER|PAINT)\s+(ON|TO)\s+ALL\s+INTERIOR\s+WALLS|(PRIME|PAINT)\s+ALL\s+INTERIOR\s+WALLS/i, NOFIN = /NO\s+OTHER\s+INTERIOR\s+FINISHES|INTERIOR\s+FINISHES\s+(ARE\s+)?(NOT\s+IN\s+SCOPE|BY\s+(OWNER|OTHERS)|N\.?I\.?C)/i;
+    const hitP = runs.find(t => PRIMER.test(para(t))), hitN = runs.find(t => NOFIN.test(para(t)));
+    if (hitP) {
+      const txt = para(hitP), coats = ((txt.match(/(\d+|ONE|TWO)\s+COATS?/i) || [])[1] || '1').replace(/ONE/i, '1').replace(/TWO/i, '2'), word = /PRIMER|PRIME/i.test(txt) ? 'Primer' : 'Paint';
+      const rooms = allRooms.filter(r => r.perim > 0), noH = rooms.filter(r => !r.H);
+      const per = rooms.filter(r => r.H).map(r => ({ room: r.name, level: r.levelName, sf: Math.round(Math.max(0, r.perim * r.H - r.openArea)) }));
+      add(item('paint', `${word} — all interior walls (${coats} coat${coats > 1 ? 's' : ''})`, noH.length ? null : per.reduce((a2, x) => a2 + x.sf, 0), 'SF', hitP.sheet, `general note on ${hitP.sheet} (“${txt.slice(0, 110)}”) × each room's perimeter × wall height − openings (${per.length} rooms)` + (noH.length ? WAIT_H : ''), 'yellow', { perRoom: per.slice(0, 200), coats: +coats }));
+    }
+    if (hitN) { finScopeOut = { sheet: hitN.sheet, text: para(hitN).slice(0, 160) };
+      T.flooring = T.flooring || { items: [], flags: [] }; T.flooring.flags = T.flooring.flags.filter(f => f.kind !== 'noSchedule');
+      fl('flooring', flag('scope', `${hitN.sheet}: “${finScopeOut.text}” — floor, base and ceiling finishes are not taken off (out of scope per the plans).`, { sheet: hitN.sheet })); }
+  }
   // ceilings: the RCP (room.ceiling) first, else the schedule
   if (levels.length) {
     const gyp = new Map(), act = new Map(), none = [];
@@ -341,7 +367,8 @@ export function tradesFromSet(set, opts = {}) {
     });
     gyp.forEach((g, txt) => add(item('drywall', `Ceiling board — ${txt}`, g.bad.length ? null : g.qty, 'SF', g.sheet, g.bad.length ? 'cross-check failed' : 'room areas measured on the plan × ceiling finish', g.bad.length ? null : g.conf, { rooms: g.rooms, alt: g.bad.length ? g.bad : undefined })));
     act.forEach((g, txt) => add(item('ceilings', `ACT ceiling — ${txt}`, g.bad.length ? null : g.qty, 'SF', g.sheet, g.bad.length ? 'cross-check failed' : 'room areas measured on the plan × ceiling type', g.bad.length ? null : g.conf, { rooms: g.rooms, alt: g.bad.length ? g.bad : undefined })));
-    if (none.length) { add(item('drywall', 'Ceilings with no finish on the schedule / RCP', null, 'SF', levelRef, 'not on the plans', null, { rooms: none.map(r => r.name) })); fl('drywall', flag('ceiling', `${none.length} room${none.length > 1 ? 's have' : ' has'} no ceiling finish on the schedule or an RCP: ${none.map(r => r.name || 'unnamed').join(', ')} — left blank.`)); }
+    if (none.length && finScopeOut) fl('drywall', flag('ceiling', `${none.length} rooms have no ceiling finish on a schedule or the RCP — finishes are out of scope per ${finScopeOut.sheet}; ceiling board, if any, is on the RCP / sections (check).`));
+    else if (none.length) { add(item('drywall', 'Ceilings with no finish on the schedule / RCP', null, 'SF', levelRef, 'not on the plans', null, { rooms: none.map(r => r.name) })); fl('drywall', flag('ceiling', `${none.length} room${none.length > 1 ? 's have' : ' has'} no ceiling finish on the schedule or an RCP: ${none.map(r => r.name || 'unnamed').join(', ')} — left blank.`)); }
   }
 
   // ---- the other disciplines (layers): counts from the drawing
@@ -360,7 +387,19 @@ export function tradesFromSet(set, opts = {}) {
   const pipes = cnt('P', 'pipe'); if (pipes.length) add(item('plumbing', 'Pipe (labelled runs)', pipes.reduce((a, d) => a + hyp(d.b.x - d.a.x, d.b.y - d.a.y), 0), 'LF', refs('P'), 'measured: labelled pipe runs at scale', 'yellow'));
   byTag('electrical', 'E', 'light', 'Light fixture', /^$/);
   byTag('electrical', 'E', 'panel', 'Panel', /^$/);
-  const heads = cnt('FP', 'head'); if (heads.length) add(item('fire', 'Sprinkler head', heads.length, 'EA', refs('FP'), 'counted: head symbols on the fire protection sheets', 'yellow'));
+  /* + ROUND 5: symbols counted from the discipline's own SYMBOL legend — a filled dot matched by size is counted (🟡); an open
+     ring / circle is a common shape, so its count goes to review (blank with the count shown); other line work is not counted */
+  const SYM_TRADE = { FP: 'fire', P: 'plumbing', E: 'electrical', M: 'hvac' }, symDisc = new Set();
+  (set.symbols || []).forEach(x => {
+    symDisc.add(x.disc); const tr = SYM_TRADE[x.disc], name = x.desc.charAt(0) + x.desc.slice(1).toLowerCase(), ref = [x.legendSheet, ...x.sheets].join(' / ');
+    const skip = x.skipped.length ? `; left out (they repeat a floor): ${x.skipped.join(', ')}` : '';
+    if (x.kind === 'dot' && x.n) add(item(tr, name, x.n, 'EA', ref, `legend symbol (${x.legendSheet}) matched on the plans by shape and size: ${x.per.join(', ')}${skip}`, 'yellow', { symbol: true }));
+    else if (x.n) add(item(tr, name, null, 'EA', ref, `legend symbol is a plain ${x.kind} — ${x.n} found (${x.per.join(', ')}) but other marks look the same; confirm the count${skip}`, null, { symbol: true, review: true, alt: [{ method: 'open rings / circles of the legend size on the plans', qty: x.n }] }));
+    else add(item(tr, name, null, 'EA', ref, x.kind === 'other' ? `legend symbol (${x.legendSheet}) is line work that is not matched automatically — count it` : `legend symbol (${x.legendSheet}) not found on the plans read — count it`, null, { symbol: true, review: true }));
+  });
+  ['P', 'E', 'FP'].forEach(d => { if (symDisc.has(d) || !sheets.some(x => x.disc === d && ['mep', 'plan'].includes(x.kind))) return; const tr = SYM_TRADE[d];
+    if (!T[tr].items.length) fl(tr, flag('symbols', `No symbol legend was found on the ${d} sheets — ${d === 'P' ? 'fixtures' : d === 'E' ? 'devices / lights / panels' : 'sprinkler heads'} are not counted from symbols (review the sheets).`)); });
+  const heads = cnt('FP', 'head'); if (heads.length && !(set.symbols || []).some(x => x.disc === 'FP' && x.n)) add(item('fire', 'Sprinkler head', heads.length, 'EA', refs('FP'), 'counted: head symbols on the fire protection sheets', 'yellow'));
   const cols = cnt('S', 'column'); if (cols.length) add(item('concrete', 'Column (footing locations)', cols.length, 'EA', refs('S') || levelRef, 'counted: columns in the drawing', 'yellow'));
   const ftg = cnt('S', 'footing'); if (ftg.length) { const unsized = ftg.filter(f => !f.size); add(item('concrete', 'Spread footing', ftg.length, 'EA', refs('S'), 'counted: footing marks on the foundation plan', 'yellow')); if (unsized.length) fl('concrete', flag('footing', `${unsized.length} footing${unsized.length > 1 ? 's have' : ' has'} no size in a footing schedule.`)); }
   if (Lr.S && Lr.S.slab) {
@@ -462,14 +501,22 @@ function bestLine(m, lines, priceOf) {
   });
   return best;
 }
-export const PRICE_ORDER = ['typed for this plan', 'CRM Rate Book', 'CRM Products', 'catalog price', 'price list'];
+export const PRICE_ORDER = ['typed for this plan', 'CRM Rate Book', 'CRM Products', 'past job', 'catalog price', 'price list'];
+/* + ROUND 5: the pricing DRAFT — only a price typed for this plan is a price; a match in the Rate Book / Products / a past job's
+   approved line / the catalog / a price list is a SUGGESTION ("suggested — source: …") that staff approve per line or all at
+   once (server-side, the price role). No match → "price needed", never a made-up number. */
+export function suggestPrice(m, src = {}) {
+  const rb = bestLine(m, (src.rateBook || []).filter(r => !r.type || r.type === 'material'), l => +l.cost); if (rb) return { unitPrice: r2(+rb.cost), source: 'Rate Book ' + s(rb.desc) };
+  const pr = bestLine(m, src.products, l => +l.cost); if (pr) return { unitPrice: r2(+pr.cost), source: 'Products ' + s(pr.name) };
+  const pj = bestLine(m, (src.past || []).map(x => ({ ...x, desc: x.item })), l => +l.unitPrice); if (pj) return { unitPrice: r2(+pj.unitPrice), source: 'Job ' + s(pj.jobName || pj.job) + ' (' + s(pj.item) + ')' };
+  const ca = bestLine(m, (src.catalog || []).filter(p => !p.placeholder), l => +l.price); if (ca) return { unitPrice: r2(+ca.price), source: 'Catalog ' + s(ca.name) };
+  const li = bestLine(m, src.list, l => +l.price); if (li) return { unitPrice: r2(+li.price), source: 'Price list ' + s(li.desc) };
+  return null;
+}
 export function priceMaterial(m, src = {}) {
   const plan = src.plan && src.plan[m.key]; if (plan > 0) return { unitPrice: r2(+plan), priceSource: PRICE_ORDER[0] };
-  const rb = bestLine(m, (src.rateBook || []).filter(r => !r.type || r.type === 'material'), l => +l.cost); if (rb) return { unitPrice: r2(+rb.cost), priceSource: PRICE_ORDER[1] + ': ' + s(rb.desc) };
-  const pr = bestLine(m, src.products, l => +l.cost); if (pr) return { unitPrice: r2(+pr.cost), priceSource: PRICE_ORDER[2] + ': ' + s(pr.name) };
-  const ca = bestLine(m, (src.catalog || []).filter(p => !p.placeholder), l => +l.price); if (ca) return { unitPrice: r2(+ca.price), priceSource: PRICE_ORDER[3] + ': ' + s(ca.name) };
-  const li = bestLine(m, src.list, l => +l.price); if (li) return { unitPrice: r2(+li.price), priceSource: PRICE_ORDER[4] + ': ' + s(li.desc) };
-  return { unitPrice: null, priceSource: null, need: 'price needed' };
+  const sg = suggestPrice(m, src);
+  return sg ? { unitPrice: null, priceSource: null, need: 'price needed', suggested: sg } : { unitPrice: null, priceSource: null, need: 'price needed' };
 }
 /** laborHours only from the owner's Rate Book lines priced per hour that name the trade with "hrs per <unit>" — otherwise null. */
 export function laborFromRateBook(trade, items, rateBook) {
@@ -483,9 +530,10 @@ export function laborFromRateBook(trade, items, rateBook) {
 export function tradeRecord(trade, part, rules, prices) {
   const { materials, skipped } = materialsFor(trade, part.items, rules);
   const priced = materials.map(m => Object.assign({ item: m.item, qty: m.qty, unit: m.unit }, priceMaterial(m, prices), { basis: m.basis, key: m.key }));
-  const need = priced.filter(m => m.unitPrice == null).length;
+  const need = priced.filter(m => m.unitPrice == null).length, sug = priced.filter(m => m.unitPrice == null && m.suggested).length;
   const flags = part.flags.slice();
-  if (need) flags.push(flag('price', `${need} material${need > 1 ? 's need' : ' needs'} a price (no price in the plan, the CRM Rate Book / Products, the catalog or a price list).`));
+  if (sug) flags.push(flag('priceDraft', `${sug} material price${sug > 1 ? 's are' : ' is'} suggested (Rate Book / Products / past jobs) — approve each line or “Approve all suggested”.`));
+  if (need - sug > 0) flags.push(flag('price', `${need - sug} material${need - sug > 1 ? 's need' : ' needs'} a price (no match in the plan, the CRM Rate Book / Products, past jobs, the catalog or a price list).`));
   if (skipped.length) flags.push(flag('blank', `${skipped.length} quantit${skipped.length > 1 ? 'ies are' : 'y is'} blank and not in the material list until answered: ${skipped.join('; ')}.`));
   return { items: part.items, materials: priced, laborHours: laborFromRateBook(trade, part.items, prices && prices.rateBook), total: priced.length && !need ? r2(priced.reduce((a, m) => a + m.qty * m.unitPrice, 0)) : null, approved: null, flags };
 }

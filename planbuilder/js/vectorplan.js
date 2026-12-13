@@ -385,19 +385,46 @@ const DIMLIKE = /^[\d\s'"\-x×/.,]+$|^\d+\s*(sf|sq\.?\s*ft\.?)$/i;
 const TAGLIKE = /^(?:[A-Z]{1,3}-?\d{1,3}[A-Z]?|\d{1,4}[A-Z]?|[A-Z])$/;
 const ROOMWORD = /bed|bath|kitchen|living|dining|family|great|office|closet|\bclo\b|w\.?i\.?c|laundry|util|garage|foyer|entry|hall|pantry|mud|den|study|master|primary|suite|porch|patio|deck|lobby|conference|break|storage|stor|mech|elec|restroom|toilet|\bmen\b|women|reception|open|work|shop|bonus|media|game|gym|nook|loft|room|\brm\b|\bwc\b|powder|vestibule|corridor|kitch|tenant|retail|sales|training|copy|server|janitor|jan\b|stair|elev|exam|waiting|lounge|vault|kitchenette/i;
 const NOTWORD = /\b(AFF|A\.F\.F|CLG|SCALE|PLAN|SEE|TYP|NOTE|ELEV|SECTION|DETAIL|DEMISING|WALL|ABOVE|BELOW|DN|UP|EQ|RTU|SD-|SF\d|W\d)\b/i;
-/** Room names from the text inside each room: the biggest wordy text; the room number (101) beside it. */
+/** Room names from the text inside each room: the biggest wordy text; the room number (101) beside it.
+ *  + ROUND 5: a name printed on two lines (PRIMARY / BEDROOM) is one name; a unit tag (UNIT + 2825-3) names the room it sits in;
+ *  notes that are not names (CLEAR, LINE OF, ALIGN, REF., EXISTING …) are skipped; a room with no label is named by its size /
+ *  shape only as a guess the review confirms (nameGuess) — "Room" is left only when even that is unclear. */
+const NOT_NAME = /^(clear|align|line of|ref\.?|refrig\.?|existing|balcony|above|below|typ\.?|unit|bay window.*|eq\.?|dn|up|open to below|ds w\/.*|splash.*|block.*)$/i;
+const UNIT_NO = /^\d{2,5}-\d{1,3}[A-Z]?$/;
 export function nameRoomsFromText(rooms, texts) {
   const inPoly = (x, y, pts) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; };
+  const area = pts => Math.abs(pts.reduce((a, p, i) => { const q = pts[(i + 1) % pts.length]; return a + p.x * q.y - q.x * p.y; }, 0) / 2);
+  const ok = t => (/[A-Z]{2,}/i.test(t.text) || ROOMWORD.test(t.text)) && !DIMLIKE.test(t.text) && !isDimText(t.text) && !NOTWORD.test(t.text) && t.text.length <= 32 && !/^[A-Z]{1,3}[-.]?\d/i.test(t.text) && !NOT_NAME.test(String(t.text).trim());
+  // a two-line name: a word straight under another (same centre, one line down, same rotation) is joined to it
+  const joinLines = L => {
+    const used = new Set(), out = [];
+    L.slice().sort((a, b) => (a.rot ? a.fx - b.fx : a.fy - b.fy)).forEach(a => {
+      if (used.has(a)) return; let cur = a, text = a.text; used.add(a);
+      for (;;) { const nx = L.find(b => !used.has(b) && (b.rot || 0) === (cur.rot || 0) && (cur.rot ? Math.abs(b.fy - cur.fy) < 2.5 && b.fx > cur.fx && b.fx - cur.fx < 1.8 : Math.abs(b.fx - cur.fx) < 2.5 && b.fy > cur.fy && b.fy - cur.fy < 1.8)); if (!nx) break; used.add(nx); text += ' ' + nx.text; cur = nx; }
+      out.push(Object.assign({}, a, { text }));
+    });
+    return out;
+  };
+  const unitTags = [];
+  texts.forEach(t => { if (/^unit$/i.test(String(t.text).trim())) { const n = texts.filter(u => UNIT_NO.test(String(u.text).trim()) && Math.abs(u.fx - t.fx) < 3 && u.fy > t.fy - 0.3 && u.fy - t.fy < 3).sort((a, b) => a.fy - b.fy)[0]; if (n) unitTags.push({ no: String(n.text).trim(), fx: t.fx, fy: t.fy }); } });
   rooms.forEach(r => {
     const inside = texts.filter(t => inPoly(t.fx, t.fy, r.points));
-    const words = inside.filter(t => (/[A-Z]{2,}/i.test(t.text) || ROOMWORD.test(t.text)) && !DIMLIKE.test(t.text) && !isDimText(t.text) && !NOTWORD.test(t.text) && t.text.length <= 32 && !/^[A-Z]{1,3}-?\d/.test(t.text));
+    const words = joinLines(inside.filter(ok));
     words.sort((a, b) => (ROOMWORD.test(b.text) - ROOMWORD.test(a.text)) || b.h - a.h);
     const pick = words[0];
     const no = inside.filter(t => /^\d{2,4}[A-Z]?$/.test(t.text)).sort((a, b) => (pick ? hyp(a.fx - pick.fx, a.fy - pick.fy) - hyp(b.fx - pick.fx, b.fy - pick.fy) : 0))[0];
     if (pick && (!no || hyp(no.fx - pick.fx, no.fy - pick.fy) < 6)) r.no = no ? no.text : '';
     else if (no) r.no = no.text;
+    const unit = unitTags.find(u => inPoly(u.fx, u.fy, r.points));
+    if (unit) { r.unit = unit.no; r.unitAt = { x: unit.fx, y: unit.fy }; }
     if (pick) { r.name = titleCase(pick.text); r.named = true; r.labelAt = { x: pick.fx, y: pick.fy }; }
-    else { r.name = r.no ? 'Room ' + r.no : 'Room'; r.named = false; }
+    else if (unit) { r.name = 'Unit ' + unit.no; r.named = true; r.nameSrc = 'unit tag'; }
+    else {
+      const A = area(r.points), xs = r.points.map(p => p.x), ys = r.points.map(p => p.y), w = Math.max(...xs) - Math.min(...xs), d = Math.max(...ys) - Math.min(...ys), lo = Math.min(w, d), hi = Math.max(w, d);
+      const guess = A <= 30 ? 'Closet' : lo <= 5 && hi / Math.max(lo, 0.1) >= 3 ? 'Hall' : A <= 60 ? 'Small room' : '';
+      if (guess && !r.no) { r.name = guess; r.named = false; r.nameGuess = 'by ' + (guess === 'Hall' ? 'shape' : 'size') + ' — no label on the plan'; }
+      else { r.name = r.no ? 'Room ' + r.no : 'Room'; r.named = false; }
+    }
   });
   return rooms;
 }

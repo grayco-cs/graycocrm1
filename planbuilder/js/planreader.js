@@ -10,10 +10,11 @@
 
 import { geometryFromOps, textRuns, isScan, setLayerNames, layerNamesOf } from './pdfvector.js';
 import { sheetScale, scaleLabel, parseDim } from './planscale.js';
-import { sheetIdentity, sheetIndex, levelMarks, levelHeights, ceilingTags, levelName, DISC_NAME } from './plansheets.js';
+import { sheetIdentity, sheetIndex, levelMarks, levelHeights, ceilingTags, levelName, levelFromText, DISC_NAME } from './plansheets.js';
 import { readFloorPlan, readDisciplineSheet, findGrid, alignByGrid, alignByOutline, xf, titleCase } from './vectorplan.js';
 import { readPlanText, matchProduct } from './planspec.js';
-import { readCommercial } from './commercial.js';   /* + AUTOTAKEOFF: commercial schedules (opening / finish key / … SCHEDULE) */
+import { readCommercial } from './commercial.js';
+import { smallPrims, hasSymbolLegend, legendSymbols, countOnSheet } from './symbols.js';   /* + ROUND 5 */   /* + AUTOTAKEOFF: commercial schedules (opening / finish key / … SCHEDULE) */
 import { normalizePlan, findRooms } from './planimport.js';
 import { readCasework, readDecks, readStairs } from './casework.js';   /* + AUTOTAKEOFF round 4 */
 
@@ -43,13 +44,20 @@ export function useIndex(sheets) {
   return index;
 }
 /** Which sheets need their drawing read (pass 2). */
-export function needsGeometry(s) { return s.disc !== 'G' && ((GEOM_KINDS.has(s.kind) && s.kind !== 'roof') || (s.kind === 'elevation' && /INTERIOR|CASEWORK|MILLWORK|CABINET|KITCHEN/i.test(s.title || ''))); }   /* + AUTOTAKEOFF round 4: interior elevations for casework */
+const SYM_DISC = ['P', 'E', 'FP', 'M'];
+export function needsGeometry(s) { return s.disc !== 'G' && ((SYM_DISC.includes(s.disc) && hasSymbolLegend(s.texts)) || (GEOM_KINDS.has(s.kind) && s.kind !== 'roof') || (s.kind === 'elevation' && /INTERIOR|CASEWORK|MILLWORK|CABINET|KITCHEN/i.test(s.title || ''))); }   /* + AUTOTAKEOFF round 4: interior elevations for casework */
 
 // ---------------------------------------------------------------- pass 2: one sheet's drawing
 export function sheetGeometry(s, fnArray, argsArray, OPS, vt) { return sheetFromGeom(s, geometryFromOps(fnArray, argsArray, OPS, vt)); }
 /** The same read from geometry already taken off the page (a sheet split into its views reads each view's part). */
 export function sheetFromGeom(s, geom) {
   s.scan = isScan(geom, s.W, s.H);
+  /* + ROUND 5: a discipline sheet's SYMBOL legend, and the small marks of its plans (counted against the legend in buildSet) */
+  if (SYM_DISC.includes(s.disc) && !s.scan) {
+    try { if (hasSymbolLegend(s.texts)) { const lg = legendSymbols(smallPrims(geom), s.texts); if (lg.length) s.legend = lg; }
+      if (['mep', 'plan'].includes(s.kind)) s.prims = smallPrims(geom); } catch (e) { /* no symbols read */ }
+    if (s.legend && !GEOM_KINDS.has(s.kind)) return s;   // a legend / schedule sheet: nothing else to read from its drawing
+  }
   if (s.kind === 'elevation') { if (!s.scan) try { s.casework = readCasework(s, geom); } catch (e) { /* no casework read */ } return s; }   /* + AUTOTAKEOFF round 4: interior elevations → casework runs */
   // the scale: the note nearest the heavy drawing
   const heavy = geom.segs.filter(g => g.w >= 1); const near = heavy.length ? { x: heavy.reduce((a, g) => a + g.x1, 0) / heavy.length, y: heavy.reduce((a, g) => a + g.y1, 0) / heavy.length } : null;
@@ -293,6 +301,7 @@ export function buildSet(sheets, answers = {}, opts = {}) {
     });
     // the other disciplines as layers on the same building
     out.layers = buildLayers(live, levels, gridFt, baseBoxFt, questions, answers, out.footprint);
+    try { out.symbols = symbolCounts(live); } catch (e) { out.symbols = []; }   /* + ROUND 5 */
     // + AUTOTAKEOFF round 3: walls cross-checked against the wall layers of the other sheets of the same level (lined up on the grid)
     levels.forEach(L => { if (L.plan.byLayers) return; L.wallCheck = confirmWalls(L, live.filter(s => s.ocWalls && s.m && s !== L.sheet && (s.level ?? (levels[0] && levels[0].n)) === L.n)); });
     out.levels = levels.map(L => ({ notPlaced: L.notPlaced || [], n: L.n, name: L.name, sheet: L.sheet.number, page: L.sheet.i, height: L.height, heightSrc: L.heightSrc, ceiling: L.ceiling || null, wallCheck: L.wallCheck || null, doubtful: L.doubtful || [], elev: L.elev, alignBy: L.alignBy, plan: L.plan, m: L.sheet.m, confidence: L.sheet.plan.confidence, scale: L.sheet.scale }));
@@ -322,6 +331,7 @@ function suggestRoomName(r, rooms) {
   const xs = r.points.map(p => p.x), ys = r.points.map(p => p.y), bw = Math.max(...xs) - Math.min(...xs), bh = Math.max(...ys) - Math.min(...ys);
   if (r.area < 30) return 'Closet';
   if (Math.min(bw, bh) <= 5.5 && Math.max(bw, bh) / Math.max(0.1, Math.min(bw, bh)) >= 2.4) return 'Hall';
+  if (r.area <= 60) return 'Small room';   /* + ROUND 5 */
   return 'Room';
 }
 // a sheet plan (sheet feet) into the building frame through m (sheet points → building feet)
@@ -329,7 +339,7 @@ function planToFrame(P, m, k) {
   const T = p => xf(m, p.x / k, p.y / k), r3 = v => Math.round(v * 1000) / 1000, R = p => ({ x: r3(p.x), y: r3(p.y) });
   const walls = P.walls.map(w => ({ ...w, a: R(T(w.a)), b: R(T(w.b)), wherePt: { x: (w.a.x + w.b.x) / 2 / k, y: (w.a.y + w.b.y) / 2 / k } }));
   const fr = findRooms(walls, { minArea: 12, bridge: true });
-  const rooms = P.rooms.map(r => { const pts = r.points.map(p => R(T(p))); if (r.labelAt) r = { ...r, at: T(r.labelAt) }; const c = pts.reduce((a, p) => ({ x: a.x + p.x / pts.length, y: a.y + p.y / pts.length }), { x: 0, y: 0 }); return { ...r, points: pts, c, wherePt: { x: (r.points.reduce((a, p) => a + p.x, 0) / r.points.length) / k, y: (r.points.reduce((a, p) => a + p.y, 0) / r.points.length) / k } }; });
+  const rooms = P.rooms.map(r => { const pts = r.points.map(p => R(T(p))); if (r.labelAt) r = { ...r, at: T(r.labelAt) }; if (r.unitAt) r = { ...r, unitAt: T(r.unitAt) }; const c = pts.reduce((a, p) => ({ x: a.x + p.x / pts.length, y: a.y + p.y / pts.length }), { x: 0, y: 0 }); return { ...r, points: pts, c, wherePt: { x: (r.points.reduce((a, p) => a + p.x, 0) / r.points.length) / k, y: (r.points.reduce((a, p) => a + p.y, 0) / r.points.length) / k } }; });
   const openings = P.openings.map(o => { const w = P.walls[o.wall], L = hyp(w.b.x - w.a.x, w.b.y - w.a.y), u = { x: (w.b.x - w.a.x) / L, y: (w.b.y - w.a.y) / L }; const at = { x: w.a.x + u.x * o.c, y: w.a.y + u.y * o.c }; return { ...o, at: T(at), wherePt: { x: at.x / k, y: at.y / k } }; });
   return { walls, openings, rooms, outside: fr.outside, doorBridges: (P.doorBridges || []).map(d => ({ a: R(T(d.a)), b: R(T(d.b)) })), columns: (P.columns || []).map(c => ({ ...T(c), w: c.w, h: c.h })), shift: { x: 0, y: 0 }, confidence: P.confidence };
 }
@@ -396,6 +406,25 @@ function specQuestions(out, questions, answers) {
   });
 }
 
+/* + ROUND 5: each discipline's legend symbols counted on its floor plans — per floor, the view showing it most (typical /
+   enlarged unit views are left out: they repeat a floor). The marks are dropped from the sheets once counted. */
+export function symbolCounts(sheets) {
+  const out = [];
+  SYM_DISC.forEach(d => {
+    const legends = sheets.filter(s => s.disc === d && s.legend && s.legend.length), plans = sheets.filter(s => s.disc === d && s.prims);
+    if (!legends.length) return;
+    const entries = []; legends.forEach(s => s.legend.forEach(e => { if (!entries.some(x => x.desc === e.desc)) entries.push({ ...e, sheet: s.number }); }));
+    entries.forEach(e => {
+      const per = new Map(), skipped = new Set();
+      plans.forEach(s => { const c = countOnSheet(s.prims, e, s, t => levelFromText(String(t).toUpperCase())); if (!c) return;
+        c.byView.forEach(v => { if (v.skipped) { skipped.add(s.number + ' ' + v.title); return; } const lv = v.level ?? s.level ?? 1, cur = per.get(lv); if (!cur || v.n > cur.n) per.set(lv, { n: v.n, sheet: s.number, title: v.title }); }); });
+      const rows = [...per.entries()].sort((a, b) => a[0] - b[0]);
+      out.push({ disc: d, desc: e.desc, kind: e.kind, legendSheet: e.sheet, n: e.kind === 'other' ? null : rows.reduce((a, [, v]) => a + v.n, 0), per: rows.map(([lv, v]) => `floor ${lv}: ${v.n} (${v.sheet}${v.title ? ' — ' + v.title : ''})`), sheets: [...new Set(rows.map(([, v]) => v.sheet))], skipped: [...skipped] });
+    });
+  });
+  sheets.forEach(s => { delete s.prims; });
+  return out;
+}
 // ---------------------------------------------------------------- discipline layers on the building
 function buildLayers(sheets, levels, gridFt, baseBox, questions, answers, foot) {
   const layers = {};
@@ -479,9 +508,13 @@ export function reroom(P, old = [], m = null) {
   const fr = findRooms(P.walls, { minArea: 12, bridge: { minT: thick }, extra: (P.doorBridges || []).map(d => ({ ...d, t: 0.1 })) });
   const det = m ? m[0] * m[3] - m[1] * m[2] : 0, inv = det ? p => ({ x: (m[3] * (p.x - m[4]) - m[2] * (p.y - m[5])) / det, y: (-m[1] * (p.x - m[4]) + m[0] * (p.y - m[5])) / det }) : null;
   const before = P.rooms.length;
-  P.rooms = fr.rooms.map(r => { const c = centroid(r.points), o = old.find(o => o.named && o.at && inPoly(o.at, r.points));
-    const base = { ...r, c, wherePt: inv ? inv(c) : undefined };
-    return o ? { ...base, name: o.name, named: true, no: o.no, labelAt: o.labelAt, at: o.at } : { ...base, name: suggestRoomName(r, fr.rooms), named: false }; });
+  P.rooms = fr.rooms.map(r => { const c = centroid(r.points), o = old.find(o => o.named && o.nameSrc !== 'unit tag' && o.at && inPoly(o.at, r.points));
+    const u = old.find(o => o.unit && o.unitAt && inPoly(o.unitAt, r.points));   /* + ROUND 5: unit tags (UNIT 2825-3) carry over */
+    const base = { ...r, c, wherePt: inv ? inv(c) : undefined, ...(u ? { unit: u.unit, unitAt: u.unitAt } : {}) };
+    if (o) return { ...base, name: o.name, named: true, no: o.no, labelAt: o.labelAt, at: o.at };
+    if (u) return { ...base, name: 'Unit ' + u.unit, named: true, nameSrc: 'unit tag', at: u.unitAt };
+    const g = suggestRoomName(r, fr.rooms);
+    return { ...base, name: g, named: false, ...(g !== 'Room' ? { nameGuess: 'by size / shape — no label on the plan' } : {}) }; });
   P.outside = fr.outside;
   return { before, after: P.rooms.length, gaps: fr.bridges.filter(b => b.why === 'gap').length, doors: (P.doorBridges || []).length + fr.bridges.filter(b => b.why === 'door').length, thick };
 }

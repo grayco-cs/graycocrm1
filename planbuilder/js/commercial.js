@@ -63,6 +63,7 @@ function doorKey(lab, group) {
   const g = group === 'FRAME' ? 'frame' : 'door';
   if (/MTL|MAT/.test(L)) return g === 'frame' ? 'frameMaterial' : 'material';
   if (/GLAZ|GLASS|LITE/.test(L)) return g === 'frame' ? 'frameGlazing' : 'glazing';
+  if (/FINISH|^FIN\.?$/.test(L)) return g === 'frame' ? 'frameFinish' : 'finish';   /* + ROUND 5 */
   if (/TYPE|STYLE|ELEV/.test(L)) return g === 'frame' ? 'frameType' : 'type';
   return '';
 }
@@ -74,7 +75,12 @@ function readDoorTables(rows) {
     const groups = [];
     for (let k = ri - 1; k >= 0 && r.y - rows[k].y <= 50; k--) rows[k].cells.forEach(c => { const w = up(c.text); if (w === 'DOOR' || w === 'FRAME' || w === 'DOORS' || w === 'FRAMES') groups.push({ x: cx(c), g: w.replace(/S$/, '') }); });
     const cols = r.cells.map(c => { const lab = label(rows, ri, c, 24, 30); const gg = groups.slice().sort((a, b) => Math.abs(a.x - cx(c)) - Math.abs(b.x - cx(c)))[0]; return { cell: c, label: lab, key: doorKey(lab, gg && Math.abs(gg.x - cx(c)) < 260 ? gg.g : '') }; }).filter(c => c.key);
-    if (!cols.find(c => c.key === 'mark')) { const first = r.cells[0]; cols.unshift({ cell: first, label: s(first.text), key: 'mark' }); }
+    if (!cols.find(c => c.key === 'mark')) {
+      /* + ROUND 5: the DOOR # header is often printed sideways (not in the row) — the mark column is then the tags just left of the
+         first header cell on the next rows (E1, G2 …) */
+      const first = r.cells[0], nx = rows.slice(ri + 1, ri + 4).flatMap(q => q.cells).find(c => MARK_RE.test(up(c.text)) && c.x < first.x - 8 && first.x - c.x < 140);
+      cols.unshift(nx ? { cell: { x: nx.x, y: r.y, text: 'DOOR #' }, label: 'DOOR #', key: 'mark' } : { cell: first, label: s(first.text), key: 'mark' });
+    }
     const x0 = Math.min(...cols.map(c => c.cell.x)) - 40, x1 = Math.max(...cols.map(c => c.cell.x)) + 120, markCol = cols.find(c => c.key === 'mark');
     let last = r.y;
     for (let k = ri + 1; k < rows.length && rows[k].y - last < 140; k++) {
@@ -96,6 +102,8 @@ function readDoorTables(rows) {
 function readRemarks(rows) {
   const out = {};
   rows.forEach(r => r.cells.forEach((c, i) => { const m = s(c.text).match(/^(\d{1,2})\.$/); const nx = r.cells[i + 1]; if (m && nx && nx.x - c.x < 60 && /[A-Z]{3}/.test(up(nx.text)) && !out[m[1]]) out[m[1]] = s(nx.text); }));
+  /* + ROUND 5: "3) DOORS TO HAVE WEATHER STRIPPING" / "12)SILL DETAILS …" — the number and the note in one run */
+  rows.forEach(r => r.cells.forEach(c => { const m = s(c.text).match(/^(\d{1,2})\)\s*(.{6,})$/); if (m && /[A-Z]{3}/.test(up(m[2])) && !out[m[1]]) out[m[1]] = s(m[2]); }));
   return out;
 }
 
@@ -243,12 +251,37 @@ function readSchedules(rows) {
 }
 
 /** One sheet's commercial schedules (pure). texts: [{x, y, w?, h?, text, rot?}] in page points, y down. */
+/* + ROUND 5: a WINDOW TYPES legend drawn as elevations (no table): the letter under each window and the words under it
+   (A — NAILFIN SINGLE HUNG / EXTERIOR WINDOW). → [{ mark, desc }] */
+export function readWindowTypes(texts) {
+  const T = (texts || []).filter(t => s(t.text) && !t.rot), head = T.find(t => /^WINDOW\s+TYPES?$/.test(up(t.text)));
+  if (!head) return [];
+  const letters = T.filter(t => /^[A-Z]$/.test(up(t.text)) && t.y > head.y + 20 && t.y < head.y + 700 && t.x > head.x - 150 && t.x < head.x + 1100);
+  const out = [];
+  letters.forEach(l => {
+    const below = T.filter(t => t !== l && t.y > l.y + 4 && t.y < l.y + 60 && Math.abs(t.x - l.x) < 110 && /[A-Z]{4}/.test(up(t.text))).sort((a, b) => a.y - b.y);
+    if (T.some(t => t !== l && Math.abs(t.y - l.y) < 4 && t.x > l.x && t.x - l.x < 40 && /^=/.test(s(t.text)))) return;   // "T = TEMPERED GLAZING" is a legend key
+    if (!below.length || /^NOTE/.test(up(below[0].text)) || out.some(o => o.mark === up(l.text))) return;
+    out.push({ mark: up(l.text), desc: below.slice(0, 2).map(t => s(t.text)).join(' / '), y: l.y });
+  });
+  return out.length >= 2 ? out.map(({ mark, desc }) => ({ mark, desc })) : [];
+}
+/* + ROUND 5: "ALL INTERIOR [LABELED G1-5] NOT IN SCOPE …" → the marks named (G1 … G5) and the note */
+export function notInScopeMarks(texts) {
+  const out = { marks: [], note: '' };
+  (texts || []).forEach(t => { const v = up(t.text); if (!/NOT\s+IN\s+SCOPE|BY\s+OTHERS|N\.?I\.?C\.?\b/.test(v)) return;
+    const m = v.match(/\b([A-Z]{1,2})(\d{1,2})\s*(?:-|THRU|TO)\s*\1?(\d{1,2})\b/); if (!m) return;
+    for (let i = +m[2]; i <= +m[3] && i - +m[2] < 40; i++) out.marks.push(m[1] + i);
+    out.note = s(t.text); });
+  return out;
+}
 export function readCommercial(texts) {
   const rows = rowsOf(texts || []);
   const fin = rows.some(r => r.cells.some(c => /FINISH\s*(KEY|LEGEND|SCHEDULE)|MATERIAL\s*LEGEND|FINISH\s*MATERIALS/.test(up(c.text))));
   const doors = readDoorTables(rows), rooms = readRoomTables(rows), finishKey = fin ? readFinishKey(rows) : [], schedules = readSchedules(rows);
   const remarks = doors.length ? readRemarks(rows) : {};
-  return { doors, rooms, finishKey, schedules, remarks };
+  let windowTypes = [], scope = { marks: [], note: '' }; try { windowTypes = readWindowTypes(texts); if (doors.length) scope = notInScopeMarks(texts); } catch (e) { /* none */ }
+  return { doors, rooms, finishKey, schedules, remarks, windowTypes, scope };
 }
 
 // ---------------------------------------------------------------- the typed objects PlanBuilder knows
@@ -260,6 +293,7 @@ export const TYPES = [
   { id: 'door-coiling', kind: 'door', trade: 'doors', label: 'Overhead coiling / rolling steel door', unit: 'EA', look: 'coiling', re: /COIL|ROLL(ING)?[\s-]*(UP|STEEL|DOOR)|\bOHC\b|SHUTTER/ },
   { id: 'door-sectional', kind: 'door', trade: 'doors', label: 'Sectional overhead (garage) door', unit: 'EA', look: 'sectional', re: /SECTIONAL|GARAGE|OVERHEAD|\bOH\b|\bOHD\b/ },
   { id: 'door-service', kind: 'door', trade: 'doors', label: 'Roll-up service door', unit: 'EA', look: 'coiling', re: /SERVICE\s*DOOR|COUNTER\s*(DOOR|SHUTTER)/ },
+  { id: 'door-vinylglass', kind: 'door', trade: 'doors', label: 'Vinyl glass patio door', unit: 'EA', look: 'glassdoor', re: /VINYL\s*W\/|VINYL.*GLAZ|PATIO\s*DOOR/ },   /* + ROUND 5 */
   { id: 'door-sliding', kind: 'door', trade: 'doors', label: 'Sliding / pocket / barn door', unit: 'EA', look: 'wooddoor', re: /SLID|POCKET|BARN|BYPASS/ },
   { id: 'door-hm', kind: 'door', trade: 'doors', label: 'Hollow metal door', unit: 'EA', look: 'hmdoor', re: /\bG?HM\b|HOLLOW\s*METAL|\bSTL\b|STEEL|\bINS(ULATED)?\s*METAL/ },
   { id: 'door-wood', kind: 'door', trade: 'doors', label: 'Wood door (solid core)', unit: 'EA', look: 'wooddoor', re: /\bWD\b|WOOD|\bSCW?\b|SOLID[\s-]*CORE|\bHC\b|BIRCH|OAK|MAPLE|VENEER/ },
@@ -391,7 +425,7 @@ const ftIn = ft => { const t = Math.round(ft * 12); return `${Math.floor(t / 12)
 // ---------------------------------------------------------------- set-level merge (all sheets)
 /** Everything the commercial reader found on the set's sheets, merged (sheet refs kept). */
 export function commercialOf(set) {
-  const all = { doors: [], rooms: [], finishKey: {}, schedules: [], remarks: {} };
+  const all = { doors: [], rooms: [], finishKey: {}, schedules: [], remarks: {}, windowTypes: [], scope: { marks: [], note: '', sheet: '' } };
   // the sheet with the longest finish key is the legend; codes seen only on finish-plan tags fill in after it
   const list = (set.sheets || []).map(sh => ({ sh, c: sh.commercial || (sh.texts ? readCommercial(sh.texts) : null) })).filter(x => x.c);
   const keyOrder = list.slice().sort((a, b) => b.c.finishKey.length - a.c.finishKey.length);
@@ -401,6 +435,8 @@ export function commercialOf(set) {
     c.rooms.forEach(r => all.rooms.push({ ...r, sheet: sh.number }));
     c.schedules.forEach(t => all.schedules.push({ ...t, sheet: sh.number }));
     Object.entries(c.remarks || {}).forEach(([n, v]) => { if (!all.remarks[n]) all.remarks[n] = v; });
+    (c.windowTypes || []).forEach(w => { if (!all.windowTypes.some(o => o.mark === w.mark)) all.windowTypes.push({ ...w, sheet: sh.number }); });
+    if (c.scope && c.scope.marks.length && !all.scope.marks.length) all.scope = { ...c.scope, sheet: sh.number };
   });
   // the same mark on two sheets (a schedule repeated on an enlarged plan): keep the first
   const seen = new Set(); all.doors = all.doors.filter(d => (seen.has(d.mark) ? false : (seen.add(d.mark), true)));
@@ -441,7 +477,33 @@ export function commercialTrades(set, extra = []) {
   let n = 0; const id = () => 'cm' + (++n);
   const add = (trade, o) => T(trade).items.push({ id: id(), trade, ...o });
   // doors
-  if (C.doors.length) {
+  /* + ROUND 5: a door TYPE schedule (E1, G1 … each used many times) is not an opening schedule (one row per opening): when the
+     marks are tagged on the floor plans more than once, each row counts its tags (per floor, the plan showing it most) */
+  const dTags = new Map(C.doors.map(d => [d.mark, tagCount(set, d.mark, ['A', 'I'])]));
+  const typeSched = C.doors.length > 0 && [...dTags.values()].filter(c => c && c.n > 1).length >= Math.max(1, C.doors.length / 2);
+  const outScope = new Set((C.scope && C.scope.marks) || []);
+  if (typeSched) {
+    const groups = new Map(), frames = new Map(), hw = new Map(), fire = new Map(); let leaves = 0, leavesKnown = true;
+    C.doors.forEach(d => {
+      const ct = dTags.get(d.mark), n = ct ? ct.n : null, ty = doorTypeOf(d, C.remarks, extra), size = d.width && d.height ? `${d.width} x ${d.height}` : '';
+      const where = ct ? ct.per.join(', ') : 'no tag found on the floor plans';
+      if (outScope.has(d.mark)) {   // the door itself is by others; the framed opening is ours
+        add('framing', { item: `Rough opening — door ${d.mark}${size ? ' ' + size : ''} (door not in scope)`, qty: n, unit: 'EA', ref: [d.sheet, ...(ct ? ct.sheets : [])].join(' / '), method: n != null ? `tags "${d.mark}" counted on the plans: ${where} — ${C.scope.sheet}: ${C.scope.note.slice(0, 120)}` : `${where} — count it`, confidence: n != null ? 'yellow' : null, mark: d.mark, size, commercial: true, at: ct ? ct.at : undefined });
+        return;
+      }
+      if (n == null) leavesKnown = false; else leaves += (ty.pair || /^(\d{2,})'/.test(s(d.width)) && +RegExp.$1 >= 5 && /PAIR|DOUBLE/.test(up(d.type + ' ' + d.remarks)) ? 2 : 1) * n;
+      add('doors', { item: `Door ${d.mark} — ${ty.door ? ty.door.label : titleCase([d.material, d.type && 'type ' + d.type].filter(Boolean).join(' ') || 'type not named')}${size ? ' — ' + size : ''}${ty.fire ? ` — ${ty.fire} min` : ''}`, qty: n, unit: 'EA', ref: [d.sheet, ...(ct ? ct.sheets : [])].join(' / '), method: n != null ? `door type schedule ${d.sheet} × tags "${d.mark}" counted on the plans: ${where}` : `in the door schedule (${d.sheet}); ${where} — count it`, confidence: n != null ? 'yellow' : null, type: ty.door ? ty.door.id : '', look: ty.door ? ty.door.look : '', mark: d.mark, size, fire: ty.fire || 0, commercial: true, at: ct ? ct.at : undefined, tagCount: true });
+      if (n == null) return;
+      if (ty.frame) { const f = frames.get(ty.frame.label) || { qty: 0, type: ty.frame, sheet: d.sheet, marks: [] }; f.qty += n; f.marks.push(d.mark); frames.set(ty.frame.label, f); }
+      ty.hardware.forEach(h => { const x = hw.get(h.label) || { qty: 0, type: h, marks: [], sheet: d.sheet }; x.qty += n; x.marks.push(d.mark); hw.set(h.label, x); });
+      if (ty.fire) { const x = fire.get(ty.fire) || { qty: 0, sheet: d.sheet }; x.qty += n; fire.set(ty.fire, x); }
+    });
+    const untag = C.doors.filter(d => !outScope.has(d.mark) && !dTags.get(d.mark)).map(d => d.mark);
+    add('doors', { item: 'Door leaves — total (pairs count 2)', qty: leaves, unit: 'EA', ref: C.doors[0].sheet, method: 'the door types in scope × their tags on the plans' + (leavesKnown ? '' : ` (${untag.join(', ')}: no tag found on the plans — not counted, see that line)`), confidence: 'yellow', commercial: true });
+    frames.forEach((f, k) => add('doors', { item: k, qty: f.qty, unit: 'EA', ref: f.sheet, method: `door schedule FRAME column × tags (${f.marks.join(', ')})`, confidence: 'yellow', type: f.type.id, look: f.type.look, commercial: true }));
+    fire.forEach((f, min) => add('doors', { item: `Fire-rated label — ${min} min (door + frame)`, qty: f.qty, unit: 'EA', ref: f.sheet, method: 'door schedule LABEL column × tags', confidence: 'yellow', commercial: true }));
+    hw.forEach((h, k) => add('doors', { item: k, qty: h.qty, unit: 'EA', ref: h.sheet, method: `door schedule remarks (${h.marks.join(', ')}) × tags`, confidence: 'yellow', type: h.type.id, commercial: true }));
+  } else if (C.doors.length) {
     const groups = new Map(), frames = new Map(), hw = new Map(), fire = new Map(); let leaves = 0;
     C.doors.forEach(d => {
       const ty = doorTypeOf(d, C.remarks, extra), size = d.width && d.height ? `${d.width} x ${d.height}` : '';
@@ -458,6 +520,12 @@ export function commercialTrades(set, extra = []) {
     fire.forEach((f, min) => add('doors', { item: `Fire-rated label — ${min} min (door + frame)`, qty: f.qty, unit: 'EA', ref: f.sheet, method: 'opening schedule FIRE RATING column', confidence: 'blue', commercial: true }));
     hw.forEach((h, k) => add('doors', { item: k, qty: h.qty, unit: 'EA', ref: h.sheet, method: `opening schedule remarks / access column (${h.marks.slice(0, 10).join(', ')}${h.marks.length > 10 ? ' …' : ''})`, confidence: 'blue', type: h.type.id, commercial: true }));
   }
+  // + ROUND 5: windows from a WINDOW TYPES legend (A, B, C …) × the letter tags on the floor plans (small text — a grid bubble
+  // letter is bigger and is left out); sizes are on the type elevations (left blank, a review item)
+  (C.windowTypes || []).forEach(w => {
+    const ct = letterTagCount(set, w.mark), ty = typeOf(w.desc, 'window', extra);
+    add('windows', { item: `Window ${w.mark} — ${titleCase(w.desc)}`, qty: ct ? ct.n : null, unit: 'EA', ref: [w.sheet, ...(ct ? ct.sheets : [])].join(' / '), method: ct ? `window types legend ${w.sheet} × tags "${w.mark}" counted on the plans: ${ct.per.join(', ')} (size: on the type elevation — confirm)` : `window types legend ${w.sheet}; tag "${w.mark}" not found on the floor plans — count it`, confidence: ct ? 'yellow' : null, type: ty ? ty.id : '', look: ty ? ty.look : 'window', mark: w.mark, commercial: true, at: ct ? ct.at : undefined, tagCount: true });
+  });
   // schedules (specialties, MEP)
   C.schedules.forEach(sc => sc.entries.forEach(e => {
     const text = [e.desc, e.model, sc.title].filter(Boolean).join(' '), ty = typeOf(e.desc || e.model || '', 'item', extra) || typeOf(sc.title, 'item', extra);
@@ -472,6 +540,7 @@ export function commercialTrades(set, extra = []) {
     else if (ct) add(trade, { ...base, qty: ct.n, confidence: 'blue', method: `tag "${e.tag}" printed on the plans, counted: ${ct.per.join(', ')}`, ref: [sc.sheet, ...ct.sheets].join(' / '), at: ct.at });
     else add(trade, { ...base, qty: null, confidence: null, method: `${sc.title} names it — count it from the plans (the tag "${e.tag}" ${tagCountable(e.tag) ? 'is not found on the floor plans read' : 'is too short to count automatically'})` });
   }));
+  C.typeSched = typeSched;
   return { trades, C };
 }
 const DISC_OF = { hvac: ['M'], plumbing: ['P'], electrical: ['E', 'M'], fire: ['FP'], specialties: [] };
@@ -493,6 +562,26 @@ export function tagCount(set, tag, disc) {
     if (Array.isArray(sh.m)) hits.forEach(t => { const x = t.cx ?? (t.x + (t.w || 0) / 2), y = t.cy ?? t.y; at.push({ x: sh.m[0] * x + sh.m[2] * y + sh.m[4], y: sh.m[1] * x + sh.m[3] * y + sh.m[5], level: lv, sheet: sh.number }); });
   });
   return { n, per, sheets: [...new Set(sheets)], at: at.slice(0, 600) };
+}
+/* + ROUND 5: a one-letter window tag on the architectural floor plans: exact text, no bigger than the smallest tag text on the
+   sheet × 1.4 (grid bubbles are printed bigger), per floor the plan showing it most → same shape as tagCount */
+export function letterTagCount(set, letter) {
+  const T = s(letter).toUpperCase(); if (!/^[A-Z]$/.test(T)) return null;
+  const byLevel = new Map();
+  (set.sheets || []).filter(sh => ['A', 'I'].includes(sh.disc) && sh.kind === 'plan' && sh.texts).forEach(sh => {
+    const small = sh.texts.filter(t => /^[A-Z]{1,2}\d{0,2}$/.test(s(t.text)) && t.h).map(t => t.h).sort((a, b) => a - b);
+    const lim = small.length ? small[Math.floor(small.length * 0.25)] * 1.4 : Infinity;
+    const hits = sh.texts.filter(t => s(t.text) === T && (!t.h || t.h <= lim) && t.x > sh.W * 0.06 && t.x < sh.W * 0.88);   /* exact capital; not the title strip */ if (!hits.length) return;
+    const lv = sh.level == null ? 1 : sh.level, cur = byLevel.get(lv);
+    if (!cur || hits.length > cur.hits.length) byLevel.set(lv, { sh, hits });
+  });
+  if (!byLevel.size) return null;
+  const at = [], per = [], sheets = []; let n = 0;
+  [...byLevel.entries()].sort((a, b) => a[0] - b[0]).forEach(([lv, { sh, hits }]) => {
+    n += hits.length; per.push(`floor ${lv}: ${hits.length} (${sh.number})`); sheets.push(sh.number);
+    if (Array.isArray(sh.m)) hits.forEach(t => { const x = t.cx ?? (t.x + (t.w || 0) / 2), y = t.cy ?? t.y; at.push({ x: sh.m[0] * x + sh.m[2] * y + sh.m[4], y: sh.m[1] * x + sh.m[3] * y + sh.m[5], level: lv, sheet: sh.number }); });
+  });
+  return { n, per, sheets: [...new Set(sheets)], at };
 }
 /** the counted schedule items → layer items the 3D draws (a unit / diffuser / light / fixture box where its tag is) */
 export function placeTagged(set, trades) {
@@ -595,8 +684,11 @@ export function applyCommercial(T, set, extra = []) {
     B('doors').flags = B('doors').flags.filter(f => f.kind !== 'noSchedule' && !(f.kind === 'mismatch' && f.mark));
     const leaves = trades.doors.items.find(i => /leaves — total/.test(i.item)), tot = B('doors').items.find(i => i.total);
     if (tot && tot.alt) { tot.alt.push({ method: 'opening schedule rows', qty: C.doors.length }); }
-    if (leaves) flag('doors', 'schedule', `Opening schedule read: ${C.doors.length} openings (${leaves.qty} leaves) on ${[...new Set(C.doors.map(d => d.sheet))].join(', ')}. Hardware from the numbered remarks; a full hardware schedule (sets) is not read yet.`);
+    if (C.typeSched) flag('doors', 'schedule', `Door type schedule read on ${[...new Set(C.doors.map(d => d.sheet))].join(', ')}: ${C.doors.map(d => d.mark).join(', ')} — each type counted from its tags on the floor plans. Hardware from the numbered notes.`);
+    else if (leaves) flag('doors', 'schedule', `Opening schedule read: ${C.doors.length} openings (${leaves.qty} leaves) on ${[...new Set(C.doors.map(d => d.sheet))].join(', ')}. Hardware from the numbered remarks; a full hardware schedule (sets) is not read yet.`);
   }
+  if (C.typeSched) reconcileOpenings(B, trades, C, set);
+  else if ((C.windowTypes || []).length && trades.windows) reconcileOpenings(B, trades, C, set, true);
   Object.entries(trades).forEach(([k, t]) => { B(k).items.push(...t.items); B(k).flags.push(...t.flags); });
   // finish codes → names / types
   const key = C.finishKey; if (!Object.keys(key).length) return { C };
@@ -628,6 +720,26 @@ export function applyCommercial(T, set, extra = []) {
   C.rooms.forEach(r => ['top', 'casework'].forEach(f => codesIn(r[f]).forEach(code => { const fo = finishOf(code, key, extra); const t = tops.get(code) || { fo, rooms: new Set(), sheet: r.sheet, f }; t.rooms.add(r.no + ' ' + r.name); tops.set(code, t); })));
   tops.forEach((t, code) => B('casework').items.push({ trade: 'casework', item: `${t.f === 'top' ? 'Countertop' : 'Casework'} — ${t.fo.label}`, qty: null, unit: 'SF', ref: t.sheet, method: `room finish schedule millwork column (${t.rooms.size} rooms) — sizes are on the interior elevations (left blank)`, confidence: null, type: t.fo.type ? t.fo.type.id : '', look: t.fo.type ? t.fo.type.look : '', finishCodes: [code], finishLabel: t.fo.label, rooms: [...t.rooms].slice(0, 60), commercial: true, brand: t.fo.key ? [t.fo.key.mfr, t.fo.key.product].filter(Boolean).join(' — ') : '' }));
   return { C };
+}
+/* + ROUND 5: door / window tags counted on the plans vs. the openings drawn in the walls → one total per kind and the
+   difference as ONE review item (never a guessed number) */
+function reconcileOpenings(B, trades, C, set, winOnly = false) {
+  const sum = (list, f) => (list || []).filter(f).reduce((a, i) => a + (i.qty || 0), 0);
+  const dIt = ((trades.doors || {}).items || []).filter(i => i.tagCount), wIt = ((trades.windows || {}).items || []).filter(i => i.tagCount), rIt = ((trades.framing || {}).items || []).filter(i => /^Rough opening — door/.test(i.item));
+  const dN = sum(dIt, () => true), wN = sum(wIt, () => true), rN = sum(rIt, () => true), blanks = [...dIt, ...wIt, ...rIt].filter(i => i.qty == null).length;
+  const drawn = (set.levels || []).reduce((a, L) => a + ((L.plan && L.plan.openings) || []).filter(o => !o.deleted).length, 0);
+  const swap = (k, label, n, mark) => { const t = B(k), tot = t.items.find(i => i.total); const alt = tot && tot.alt ? tot.alt.slice() : [];
+    t.items = t.items.filter(i => !i.total && !/with no tag on the plan/.test(i.item));
+    t.flags = t.flags.filter(f => !(f.kind === 'mismatch' && !f.mark) && f.kind !== 'noSchedule' && f.kind !== 'untagged');
+    t.items.push({ trade: k, item: `${label} — total (tags on the plans)`, qty: n, unit: 'EA', ref: tot ? tot.ref : '', method: `${mark} tags counted on the floor plans; the drawing shows ${alt.map(a => a.method + ' = ' + a.qty).join(', ') || 'no other count'}`, confidence: 'yellow', total: true, alt }); };
+  if (!winOnly && dIt.length) swap('doors', 'Doors in scope', dN, 'door');
+  if (wIt.length) swap('windows', 'Windows', wN, 'window');
+  const tagged = (winOnly ? 0 : dN + rN) + wN, diff = drawn - tagged;
+  if (!winOnly) {
+    B('doors').flags.push({ kind: 'reconcile', text: `Openings: ${dN} door tags in scope + ${rN} rough openings (doors by others) + ${wN} window tags = ${tagged} on the plans; ${drawn} openings found in the wall drawing${diff ? ` — ${Math.abs(diff)} ${diff > 0 ? 'gaps have no tag' : 'tags have no gap found'} (review)` : ' — they agree'}.${blanks ? ` ${blanks} schedule type${blanks > 1 ? 's have' : ' has'} no tag found (blank).` : ''}` });
+    if (diff) B('doors').items.push({ trade: 'doors', item: 'Openings to reconcile (tags vs. gaps in the walls)', qty: null, unit: 'EA', ref: (set.levels || []).map(L => L.sheet).join(', '), method: `${tagged} tags vs. ${drawn} wall openings — check each in PlanBuilder (the unresolved gaps are questions)`, confidence: null, found: Math.abs(diff), question: true, review: true });
+    if (C.scope && C.scope.marks.length) B('doors').flags.push({ kind: 'scope', text: `${C.scope.sheet}: ${C.scope.note} — doors ${C.scope.marks.join(', ')} are framing only (rough openings under Framing).` });
+  }
 }
 /** the finish legend for the 3D panel / the auto takeoff panel: [{ code, label, desc, mfr, product, type, look, field, sheet }] */
 export function finishLegend(set, extra = []) {

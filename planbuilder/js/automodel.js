@@ -49,6 +49,7 @@ export function projectFromSet(set, record, meta = {}) {
     plan.openings = plan.openings.map(o => ({ ...o, type: o.type === 'window' ? 'window' : 'door' }));
     const r = applyImport(L, plan, P.settings, { addWall, addOpening, addRoom, swingDoorsIntoRooms }, prods, { height: 0 });
     Object.keys(res).forEach(k => { res[k] += r[k] || 0; });
+    L.rooms.forEach((rm, i) => { const s0 = plan.rooms[i]; if (s0) { if (s0.unit) rm.unit = s0.unit; if (s0.nameGuess) rm.nameGuess = s0.nameGuess; } });   /* + ROUND 5: unit tag / guessed name */
     L.rooms.forEach((rm, i) => { const src = plan.rooms[i]; if (src && src.ceiling) { rm.height = Math.round(src.ceiling.height * 12) / 12; rm.plan = { ...(rm.plan || {}), height: rm.height }; if (/GYP|GWB|DRYWALL/.test(src.ceiling.type)) rm.plan.gypCeiling = true; else { const pr = matchProduct(src.ceiling.type, 'ceiling', cat); if (pr) rm.plan.ceiling = pr.id; } } });
     PL.levelMap[Ls.n] = L.id;
     if (Ls.doubtful && Ls.doubtful.length) L.doubtfulWalls = Ls.doubtful.slice(0, 3000).map(w => ({ a: { x: +w.a.x.toFixed(2), y: +w.a.y.toFixed(2) }, b: { x: +w.b.x.toFixed(2), y: +w.b.y.toFixed(2) } }));   /* + AUTOTAKEOFF: drawn faint, never counted */

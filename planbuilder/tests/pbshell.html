@@ -35,7 +35,7 @@ let doc = null; const loadPdf = async () => doc || (pdfBytes ? (doc = await lib.
 const shell = mountShell(document.getElementById('v'), { project, record, prices: q.get('prices') === '1' && q.get('sub') !== '1', sub: q.get('sub') === '1', schedule, today: q.get('today') || '', rev: q.get('rev') || '', title: q.get('title') || project.name,
   makeViewer: el => new Trade3D(el, project, record, { catalog: DEFAULT_CATALOG, capture: true, subView: q.get('sub') === '1', details: project.autoDetails || { callouts: [], details: [] } }),
   layersPanel: tradePanel, sheets, loadPdf, onRough: () => {}, markupsAllowed: q.get('sub') !== '1' });
-if (q.get('sub') !== '1') shell.setMarkups(new Markups(shell.v, { canEdit: true, marks: [], me: 'test' }));
+if (q.get('sub') !== '1') shell.setMarkups(new Markups(shell.v, { canEdit: true, marks: [], me: 'test', api: async (a, b) => { (window.__saved = window.__saved || []).push({ a, b }); return { ok: true }; } }));
 else new Markups(shell.v, { readOnly: true, marks: [] });
 window.__sh = { shell, project, record };
 shell.v.renderNow();

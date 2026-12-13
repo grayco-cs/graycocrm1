@@ -105,14 +105,16 @@ function cleanItem(i, trade){
 }
 function cleanTrade(t, trade){
   t = t && typeof t === 'object' ? t : {};
-  const materials = arr(t.materials).slice(0, 300).map(m => ({ item: clip(m && m.item, 200), qty: num(m && m.qty), unit: clip(m && m.unit, 12), unitPrice: m && m.unitPrice != null && num(m.unitPrice) > 0 ? num(m.unitPrice) : null, priceSource: m && m.unitPrice != null && num(m.unitPrice) > 0 ? clip(m.priceSource, 160) || null : null, basis: clip(m && m.basis, 300) })).filter(m => m.item && m.qty != null);
+  const materials = arr(t.materials).slice(0, 300).map(m => ({ item: clip(m && m.item, 200), qty: num(m && m.qty), unit: clip(m && m.unit, 12), unitPrice: m && m.unitPrice != null && num(m.unitPrice) > 0 ? num(m.unitPrice) : null, priceSource: m && m.unitPrice != null && num(m.unitPrice) > 0 ? clip(m.priceSource, 160) || null : null, basis: clip(m && m.basis, 300),
+    /* + ROUND 5: a suggested price is kept as a suggestion (never counted until staff approve it here, server-side) */
+    ...(m && (m.unitPrice == null || !(num(m.unitPrice) > 0)) && m.suggested && num(m.suggested.unitPrice) > 0 ? { suggested: { unitPrice: Math.round(num(m.suggested.unitPrice) * 100) / 100, source: clip(m.suggested.source, 160) } } : {}) })).filter(m => m.item && m.qty != null);
   const need = materials.filter(m => m.unitPrice == null).length;
   const lh = t.laborHours && num(t.laborHours.hours) > 0 && /rate book/i.test(s(t.laborHours.from)) ? { hours: num(t.laborHours.hours), from: clip(t.laborHours.from, 160), per: clip(t.laborHours.per, 12) } : null;   /* labor only from the Rate Book */
   return { items: arr(t.items).slice(0, 400).map(i => cleanItem(i, trade)).filter(Boolean), materials: materials,
     laborHours: lh, total: materials.length && !need ? Math.round(materials.reduce((a, m) => a + m.qty * m.unitPrice, 0) * 100) / 100 : null,
     approved: null, flags: arr(t.flags).slice(0, 60).map(f => ({ kind: clip(f && f.kind, 30), text: clip(f && f.text, 600) })) };
 }
-const KEEP = ['accuracy', 'model3d', 'targetEstimate', 'supplierShare', 'subShare', 'approvals', 'targetLog', 'shareLog', 'shareSettings'];
+const KEEP = ['priceApprovals', 'accuracy', 'model3d', 'targetEstimate', 'supplierShare', 'subShare', 'approvals', 'targetLog', 'shareLog', 'shareSettings'];
 const ARCH = 'gc_autotakeoff_arch_';
 const TRADE_IDS = ['framing', 'drywall', 'insulation', 'paint', 'flooring', 'trim', 'doors', 'windows', 'ceilings', 'concrete', 'plumbing', 'hvac', 'electrical', 'fire', 'site', 'specialties', 'casework', 'stairs'];
 function cleanRecord(r, jobId){
@@ -165,6 +167,7 @@ function view(rec, secret, jobId){
     if (tr.approved) delete tr.approved.sig;
     tr.approvedForEstimate = !!tr.approved;
     tr.priceNeeded = arr(tr.materials).filter(m => m.unitPrice == null).length;
+    tr.priceSuggested = arr(tr.materials).filter(m => m.unitPrice == null && m.suggested).length;   /* + ROUND 5 */
     tr.blank = arr(tr.items).filter(i => i.qty == null).length;
   });
   return out;
@@ -283,6 +286,9 @@ async function act(deps, who, body){
     try { if (deps.kvList && !C.isSandbox(jobId)) schedule = arr(await deps.kvList('schedule')).filter(x => x && s(x.pid) === jobId && x.deleted !== true && !x.archived && s(x.title) && !/meeting|walk|inspection/i.test(s(x.type)))
       .slice(0, 300).map(x => ({ title: clip(x.title, 80), date: s(x.date).slice(0, 10), endDate: s(x.endDate || x.end || '').slice(0, 10), done: x.done === true || x.status === 'done' })); } catch (e) { schedule = []; }
     if (r && r.record && !can.prices) r.record = C.stripPrices(r.record);   /* + PBSHELL: no $ without the role (server-side) */
+    let pastPrices;   /* + ROUND 5: other jobs' approved prices → suggestions on the next run (the price role only) */
+    if (can.prices) { try { const ph = await deps.kvGet(C.PRICE_HIST_KEY); pastPrices = arr(ph && ph.value && ph.value.list).filter(x => x && x.job !== jobId).slice(0, 600); } catch (e) { pastPrices = []; } }
+    if (pastPrices) r.pastPrices = pastPrices;
     return Object.assign(r, { can: can, me: s(who.name).slice(0, 80), score: (acc && acc.value && acc.value.score) || {}, schedule: schedule, settings: { customerPrices: C.customerPricesOf(r && r.record) } });
   }
   if (a === 'save') {
@@ -290,6 +296,7 @@ async function act(deps, who, body){
     const inc = cleanRecord(body.record, jobId); inc.by = me; inc.at = now; let prevForArchive = null;
     const r = await write(deps, key, prev => {
       const out = C.keepManual(prev, inc);
+      Object.keys(out.trades).forEach(k => { if (prev && prev.trades && prev.trades[k]) C.carryApprovedPrices(prev.trades[k], out.trades[k]); });   /* + ROUND 5: approved prices stay on a re-run */
       Object.keys(out.trades).forEach(k => { const o = prev && prev.trades && prev.trades[k], n = out.trades[k]; if (o && o.approved && verified(secret, jobId, k, o) && C.matSig(o.materials) === C.matSig(n.materials)) n.approved = o.approved; else n.approved = null; });
       KEEP.forEach(f => { if (prev && prev[f] != null) out[f] = prev[f]; });
       if (prev && Array.isArray(prev.needsPricing) && Array.isArray(out.needsPricing)) out.needsPricing = out.needsPricing.map(n => { const o = prev.needsPricing.find(x => x.trade === n.trade && x.item === n.item); return o ? Object.assign({}, n, { status: o.status, assignedTo: o.assignedTo, rateRef: o.rateRef || '' }) : n; });   /* a re-run keeps the review's statuses */
@@ -304,7 +311,7 @@ async function act(deps, who, body){
       /* a newer plan set / addendum: the old run is kept (archived), never purged */
       await write(deps, ARCH + jobId, a0 => ({ runs: arr(a0 && a0.runs).concat([{ archivedAt: now, by: me, record: prevForArchive }]).slice(-12) })).catch(() => null);
     }
-    return r.ok ? { ok: true, record: view(r.value, secret, jobId) } : r;
+    return r.ok ? { ok: true, record: can.prices ? view(r.value, secret, jobId) : C.stripPrices(view(r.value, secret, jobId)) } : r;
   }
   if (a === 'manual') {
     if (!can.run) return deny('Changing the takeoff is for admins, estimators, PMs and the office.');
@@ -320,11 +327,12 @@ async function act(deps, who, body){
         else i.manual = was.manual;
         if (i.qty != null) i.confidence = 'manual';
       });
+      C.carryApprovedPrices(old, inc);   /* + ROUND 5: approved prices stay approved */
       inc.approved = null; inc.editedAt = now; inc.editedBy = me;
       out.trades = out.trades || {}; out.trades[trade] = inc;
       return out;
     });
-    return r.ok ? { ok: true, record: view(r.value, secret, jobId) } : r;
+    return r.ok ? { ok: true, record: can.prices ? view(r.value, secret, jobId) : C.stripPrices(view(r.value, secret, jobId)) } : r;
   }
   if (a === 'approve' || a === 'unapprove') {
     if (!can.approve) return deny('A material list is approved by an Admin or an estimator.');
@@ -343,6 +351,25 @@ async function act(deps, who, body){
     });
     if (!r.ok) return why ? { ok: false, code: 409, error: why } : r;
     return { ok: true, record: view(r.value, secret, jobId) };
+  }
+  if (a === 'price-approve') {   /* + ROUND 5: approve suggested unit prices — one line ({ trade, index }) or all ({ all: true }); Admin / estimator with the price role */
+    if (!can.approve || !can.prices) return deny('Suggested prices are approved by an Admin or an estimator.');
+    const trade = s(body.trade), all = body.all === true;
+    if (!all && TRADE_IDS.indexOf(trade) < 0) return { ok: false, code: 400, error: 'Which trade?' };
+    let got = [];
+    const r = await write(deps, key, prev => {
+      if (!prev || !prev.trades) return null;
+      const out = JSON.parse(JSON.stringify(prev)); got = [];
+      (all ? Object.keys(out.trades) : [trade]).forEach(k => { const tr = out.trades[k]; if (!tr) return;
+        const idx = all || body.index == null ? null : [].concat(body.index).map(Number).filter(n => n >= 0);
+        const res = C.approveSuggested(tr, idx, me, now); got = got.concat(res.approved); });
+      if (!got.length) return null;
+      out.priceApprovals = arr(prev.priceApprovals).concat([{ by: me, at: now, n: got.length, trade: all ? 'all' : trade }]).slice(-200);
+      return out;
+    });
+    if (!r.ok) return got.length ? r : { ok: false, code: 409, error: 'Nothing suggested to approve.' };
+    if (got.length) await write(deps, C.PRICE_HIST_KEY, h => ({ list: C.addPriceHistory(h && h.list, got, jobId, s(body.jobName), now) })).catch(() => null);
+    return { ok: true, approved: got.length, record: view(r.value, secret, jobId) };
   }
   if (a === 'customer-prices') {   /* + PBSHELL: the "customer prices" switch — off by default, Admin / estimator; nothing reads it yet */
     if (!can.approve) return deny('The customer prices setting is changed by an Admin or an estimator.');

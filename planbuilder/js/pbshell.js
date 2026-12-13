@@ -418,9 +418,21 @@ export function mountShell(root, opts = {}) {
     if (k === 'clear') pg.clearRect(0, 0, pen.width, pen.height);
     if (k === 'exit') setMeet(false); });
   $('.pbs-meetbar').addEventListener('change', e => { if (e.target.dataset.meet === 'prices') { S.meetPrices = e.target.checked; paintLeft(); paintRight(); paintPlayer(); } });
-  pen.addEventListener('pointerdown', e => { pen.setPointerCapture(e.pointerId); const r = pen.getBoundingClientRect(); drawing = [e.clientX - r.left, e.clientY - r.top]; });
-  pen.addEventListener('pointermove', e => { if (!drawing) return; const r = pen.getBoundingClientRect(), p = [e.clientX - r.left, e.clientY - r.top]; pg.beginPath(); pg.moveTo(drawing[0], drawing[1]); pg.lineTo(p[0], p[1]); pg.stroke(); drawing = p; });
-  pen.addEventListener('pointerup', () => { drawing = null; });
+  let stroke = [];
+  pen.addEventListener('pointerdown', e => { pen.setPointerCapture(e.pointerId); const r = pen.getBoundingClientRect(); drawing = [e.clientX - r.left, e.clientY - r.top]; stroke = [[e.clientX, e.clientY]]; });
+  pen.addEventListener('pointermove', e => { if (!drawing) return; const r = pen.getBoundingClientRect(), p = [e.clientX - r.left, e.clientY - r.top]; pg.beginPath(); pg.moveTo(drawing[0], drawing[1]); pg.lineTo(p[0], p[1]); pg.stroke(); drawing = p; if (stroke.length < 1500) stroke.push([e.clientX, e.clientY]); });
+  pen.addEventListener('pointerup', () => { drawing = null; const st = stroke; stroke = []; saveInk(st); });
+  /* + ROUND 5: meeting ink is saved to the job — each stroke is laid onto the model where it was drawn (a 3D drawing markup on the
+     Drawings layer, text "Meeting ink <time>", archived never purged, staff who may mark up only); with no markups (sub page, rough model) ink stays on screen */
+  function saveInk(st) {
+    const M = api.markups; if (!M || !M.canEdit || !M._hit || st.length < 2) return;
+    const pts = []; st.forEach(([x, y]) => { const h = M._hit(x, y); if (!h) return; const q = h.p.clone().addScaledVector(h.n, 0.08); if (!pts.length || q.distanceTo(pts[pts.length - 1]) > 0.15) pts.push(q); });
+    if (pts.length < 2) return;
+    const r3 = x => Math.round(x * 1000) / 1000, when = new Date().toISOString().slice(0, 16).replace('T', ' ');
+    const m = M._mk('draw', { pts: pts.map(p => [r3(p.x), r3(p.y), r3(p.z)]) }, { color: '#ffd23f', width: 3, text: 'Meeting ink ' + when });
+    M._commit([{ id: m.id, before: null, after: m }], 'Ink saved to the job');
+    pg.clearRect(0, 0, pen.width, pen.height);   // the saved stroke is now on the model (it turns with the camera)
+  }
 
   // keyboard: Esc closes / stops, space plays
   root.tabIndex = -1;
@@ -520,7 +532,7 @@ export const PBS_CSS = `
 .pbs .t3d-panel.pbs-layers{top:72px;left:316px;z-index:7}
 .pbs .mk-bar,.pbs .mk-lay,.pbs .mk-ro{display:none}.pbs.pbs-marks-on .mk-bar{display:flex;bottom:124px}.pbs.pbs-marks-on .mk-lay{display:block;top:72px;right:12px}
 .pbs .t3d-card{z-index:8}.pbs .t3d-note{display:none}
-.pbs-pen{position:absolute;inset:0;z-index:4;touch-action:none;cursor:crosshair}
+.pbs-pen{position:absolute;inset:0;width:100%;height:100%;z-index:4;touch-action:none;cursor:crosshair}
 .pbs-meetbar{position:absolute;left:50%;transform:translateX(-50%);bottom:170px;z-index:9;display:flex;gap:6px;align-items:center;padding:6px}
 .pbs-meetbar button,.pbs-meetbar label{border:1px solid var(--line2);background:rgba(255,255,255,.05);border-radius:10px;padding:10px 16px;cursor:pointer;font-size:15px;display:flex;gap:8px;align-items:center}.pbs-meetbar button.on{background:#ffd23f;color:#16171a}
 .pbs.pbs-meet{font-size:16px}.pbs.pbs-meet .pbs-seg button{padding:10px 18px;font-size:16px}.pbs.pbs-meet .pbs-tools>button,.pbs.pbs-meet .pbs-mw>button{padding:10px 14px;font-size:16px}

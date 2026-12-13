@@ -46,7 +46,7 @@ function canEditRules(who){ return canApprove(who); }
 /* + PBSHELL: dollars on the 3D screen — GrayCo staff with estimate work only (a role, never a name; never a sub, supplier or customer) */
 function canSeePrices(who){ return canRead(who) && !who.isSub && !who.isSupplier && !who.isCustomer && !who.customer; }
 /* + PBSHELL: anything shared out (sub 3D page, exports) leaves with NO prices — keys dropped, "$1,234" in text replaced. Server-side. */
-var PRICE_KEYS = /^(unitprice|price|prices|pricesource|amount|amounts|total|totals|cost|costs|markup|markups|rate|rates|targetestimate|estimate|estimate3d|labor|laborhours|sell|margin|profit|overhead|budget)$/i;
+var PRICE_KEYS = /^(unitprice|price|prices|pricesource|suggested|priceapproved|pastprices|amount|amounts|total|totals|cost|costs|markup|markups|rate|rates|targetestimate|estimate|estimate3d|labor|laborhours|sell|margin|profit|overhead|budget)$/i;
 function noPriceText(t){ return s(t).replace(/(?:US)?\$\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:k|mm|m|K|M)\b)?/g, '[price removed]').replace(/\b\d[\d,]*(?:\.\d+)?\s?(?:dollars|usd)\b/gi, '[price removed]'); }
 function stripPrices(v, depth){
   depth = depth || 0; if (depth > 40 || v == null) return v;
@@ -57,6 +57,41 @@ function stripPrices(v, depth){
 }
 /* + PBSHELL: "customer prices" — OFF by default and not used anywhere yet (owner decision 12/11: our sell prices only, never costs) */
 function customerPricesOf(rec){ return !!(rec && rec.shareSettings && rec.shareSettings.customerPrices === true); }
+
+/* ── + ROUND 5: the pricing draft — a suggested unit price (from the Rate Book / Products / a past job's approved price) is
+   never a price until staff approve it (per line, or "Approve all suggested"); no source → it stays "price needed" ── */
+var PRICE_HIST_KEY = 'gc_autotakeoff_pricehist';
+function tradeTotal(mats){ var L = arr(mats); return L.length && L.every(function(m){ return m.unitPrice != null; }) ? Math.round(L.reduce(function(a, m){ return a + m.qty * m.unitPrice; }, 0) * 100) / 100 : null; }
+/* approve suggestions on one trade: idx = material indexes (null = all suggested) → { n, approved: [{ item, unit, unitPrice, source }] } */
+function approveSuggested(tr, idx, me, now){
+  var out = { n: 0, approved: [] }; if (!tr) return out;
+  arr(tr.materials).forEach(function(m, i){
+    if (!m || m.unitPrice != null || !m.suggested || !(+m.suggested.unitPrice > 0)) return;
+    if (idx && idx.indexOf(i) < 0) return;
+    m.unitPrice = Math.round(+m.suggested.unitPrice * 100) / 100; m.priceSource = 'approved — ' + s(m.suggested.source).slice(0, 140);
+    m.priceApproved = { by: s(me).slice(0, 120), at: s(now), from: s(m.suggested.source).slice(0, 140) }; delete m.suggested;
+    out.n++; out.approved.push({ item: s(m.item), unit: s(m.unit), unitPrice: m.unitPrice, source: m.priceApproved.from });
+  });
+  if (out.n) { tr.total = tradeTotal(tr.materials); tr.approved = null; }
+  return out;
+}
+/* a re-run keeps the prices staff approved on the same line (item + unit) */
+function carryApprovedPrices(prevTr, tr){
+  if (!prevTr || !tr) return 0; var n = 0;
+  arr(tr.materials).forEach(function(m){
+    var o = arr(prevTr.materials).find(function(x){ return x && x.priceApproved && s(x.item) === s(m.item) && s(x.unit) === s(m.unit) && x.unitPrice != null; });
+    if (m.unitPrice != null) { if (o && +o.unitPrice === +m.unitPrice) m.priceApproved = o.priceApproved; return; }
+    if (o) { m.unitPrice = o.unitPrice; m.priceSource = o.priceSource; m.priceApproved = o.priceApproved; delete m.suggested; n++; }
+  });
+  if (n) tr.total = tradeTotal(tr.materials);
+  return n;
+}
+/* the approved prices other jobs can be suggested from: [{ item, unit, unitPrice, job, jobName, at }] (newest first, ≤ 2000) */
+function addPriceHistory(list, approved, jobId, jobName, now){
+  var L = arr(list).slice();
+  arr(approved).forEach(function(a){ L = L.filter(function(x){ return !(x.job === jobId && x.item === a.item && x.unit === a.unit); }); L.unshift({ item: a.item, unit: a.unit, unitPrice: a.unitPrice, job: jobId, jobName: s(jobName).slice(0, 80), at: now }); });
+  return L.slice(0, 2000);
+}
 
 /* ── a list's numbers (approval is for these exact numbers) ── */
 function matSig(L){ return JSON.stringify(arr(L).map(function(m){ return [s(m.item), m.qty, s(m.unit), m.unitPrice == null ? null : +m.unitPrice]; })); }
@@ -307,7 +342,7 @@ function finishPricing(marks){
 /* the "Test plans" sandbox: one per person, never a project, never on a portal */
 function sandboxId(email){ var h = 5381, t = low(email); for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return 'sandbox_' + (h >>> 0).toString(36); }
 function isSandbox(jobId){ return /^sandbox_[a-z0-9]+$/.test(s(jobId)); }
-return { GAPS_KEY: GAPS_KEY, PROMOTED_KEY: PROMOTED_KEY, mergeGaps: mergeGaps, promote: promote, gapsMarkdown: gapsMarkdown, PREFIX: PREFIX, MARKS_PREFIX: MARKS_PREFIX, LIBRARY_KEY: LIBRARY_KEY, QUEUE_KEY: QUEUE_KEY, keyMarks: keyMarks, priorityOf: priorityOf, autoRunWanted: autoRunWanted, enqueue: enqueue, nextQueued: nextQueued,
+return { PRICE_HIST_KEY: PRICE_HIST_KEY, tradeTotal: tradeTotal, approveSuggested: approveSuggested, carryApprovedPrices: carryApprovedPrices, addPriceHistory: addPriceHistory, GAPS_KEY: GAPS_KEY, PROMOTED_KEY: PROMOTED_KEY, mergeGaps: mergeGaps, promote: promote, gapsMarkdown: gapsMarkdown, PREFIX: PREFIX, MARKS_PREFIX: MARKS_PREFIX, LIBRARY_KEY: LIBRARY_KEY, QUEUE_KEY: QUEUE_KEY, keyMarks: keyMarks, priorityOf: priorityOf, autoRunWanted: autoRunWanted, enqueue: enqueue, nextQueued: nextQueued,
   estimate3d: estimate3d, targetOk: targetOk, SUPPLIER_NOTICE: SUPPLIER_NOTICE, SUPPLIER_ACK: SUPPLIER_ACK, supplierView: supplierView, subShareOf: subShareOf, subMay: subMay, SUB_NOTE: SUB_NOTE, subModelView: subModelView,
   MARK_KINDS: MARK_KINDS, FINISH_SURFACES: FINISH_SURFACES, finishPricing: finishPricing, cleanMark: cleanMark, cleanGeom: cleanGeom, marksToManual: marksToManual, sandboxId: sandboxId, isSandbox: isSandbox,
    MODEL_PREFIX: MODEL_PREFIX, key3d: key3d, viewUrl: viewUrl, ACC_KEY: ACC_KEY, RULES_KEY: RULES_KEY, FIELDS: FIELDS, key: key, cleanId: cleanId, isInternalKey: isInternalKey, stripInternal: stripInternal,

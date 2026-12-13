@@ -52,7 +52,7 @@ function rates(){ try { var r = JSON.parse(localStorage.getItem('__est__gc_rates
 function pricesNow(){   /* the pricing order's sources the page holds (the Rate Book; Products when the page has them) — never a made-up price */
   var rb = rates().map(function(r){ return { type: low(r.type || r.kind) === 'labor' ? 'labor' : 'material', desc: s(r.desc || r.name || r.item), cost: +(r.cost != null ? r.cost : r.price != null ? r.price : r.rate), unit: s(r.unit), cat: s(r.cat || r.category), hoursPer: +r.hoursPer || 0 }; }).filter(function(r){ return r.desc && r.cost > 0; });
   var pr = arr(W.products || W._gcProducts).map(function(p){ return { name: s(p.name || p.desc), cost: +(p.cost != null ? p.cost : p.price), unit: s(p.unit) }; }).filter(function(p){ return p.name && p.cost > 0; });
-  return { rateBook: rb, products: pr };
+  return { rateBook: rb, products: pr, past: arr(S.pastPrices) };   /* + ROUND 5: other jobs' approved prices → suggestions only */
 }
 function rulesNow(M, server){
   var g = { waste: (W.waste && typeof W.waste === 'object') ? W.waste : null, trimWaste: W.trimWaste };
@@ -104,7 +104,7 @@ function run(jobId, src, opts){
 }
 function load(jobId, force){
   if (!force && S.rec[jobId] !== undefined) return Promise.resolve(S.rec[jobId]);
-  return fn({ action: 'get', jobId: jobId }).then(function(r){ if (r && r.ok) { S.rec[jobId] = r.record; S.can = r.can || S.can; S.score = r.score || S.score; } return S.rec[jobId]; });
+  return fn({ action: 'get', jobId: jobId }).then(function(r){ if (r && r.ok) { S.rec[jobId] = r.record; S.can = r.can || S.can; if (r.pastPrices) S.pastPrices = r.pastPrices; S.score = r.score || S.score; } return S.rec[jobId]; });
 }
 
 /* ── 🔎 where to find a priced-needed item: our own data first (Vendors with a matching category, past purchases naming the
@@ -259,7 +259,8 @@ function tradeHtml(jobId, k){
     return '<tr><td>' + esc(i.item) + (i.alt ? '<div class="muted">' + i.alt.map(function(a){ return esc((a.method || a.room) + ': ' + (a.qty == null ? '?' : a.qty)); }).join(' · ') + '</div>' : '') + (i.manual ? '<div class="muted">✎ ' + esc(i.manual.by) + (i.auto && i.auto.qty != null ? ' · auto said ' + n(i.auto.qty) : '') + '</div>' : '') + '</td>'
       + '<td class="q"><input inputmode="decimal" data-qty="' + esc(i.id) + '" value="' + (i.qty == null ? '' : esc(i.qty)) + '" placeholder="?" aria-label="Quantity"></td><td>' + esc(i.unit) + '</td><td>' + conf(i) + '</td><td class="muted">' + esc(i.ref) + '</td><td class="muted">' + esc(i.method) + '</td></tr>';
   }).join('');
-  var mats = arr(t.materials).map(function(m){ return '<tr><td>' + esc(m.item) + '</td><td>' + n(m.qty) + '</td><td>' + esc(m.unit) + '</td><td>' + (m.unitPrice == null ? '<span class="need">price needed</span>' : money(m.unitPrice)) + '</td><td>' + (m.unitPrice == null ? '' : money(m.unitPrice * m.qty)) + '</td><td class="muted">' + esc(m.priceSource || '') + '</td></tr>'; }).join('');
+  /* + ROUND 5: a suggested price shows as a suggestion with its source and an Approve button (staff with the approve role) */
+  var mats = arr(t.materials).map(function(m, mi){ var sg = m.unitPrice == null && m.suggested; return '<tr><td>' + esc(m.item) + '</td><td>' + n(m.qty) + '</td><td>' + esc(m.unit) + '</td><td>' + (sg ? '<span class="need">suggested ' + money(m.suggested.unitPrice) + '</span>' : m.unitPrice == null ? '<span class="need">Needs pricing</span>' : money(m.unitPrice)) + '</td><td>' + (m.unitPrice == null ? '' : money(m.unitPrice * m.qty)) + '</td><td class="muted">' + (sg ? 'suggested — source: ' + esc(m.suggested.source) + (can.approve ? ' <button class="gc-at-btn" data-p="papprove" data-t="' + k + '" data-i="' + mi + '">Approve</button>' : '') : esc(m.priceSource || '')) + '</td></tr>'; }).join('');
   var shared = r.supplierShare && r.supplierShare.trades && r.supplierShare.trades[k] && !r.supplierShare.trades[k].revoked;
   return '<div class="box"><h3>' + esc(TR[k] || k) + ' — quantities <span class="tag dr">' + arr(t.items).length + ' items · ' + (t.blank || 0) + ' blank</span></h3>'
     + '<table><thead><tr><th>Item</th><th>Qty</th><th>Unit</th><th>Source</th><th>Sheet</th><th>How</th></tr></thead><tbody>' + items + '</tbody></table>'
@@ -267,7 +268,7 @@ function tradeHtml(jobId, k){
     + (arr(t.flags).length ? '<ul class="fl" style="margin-top:8px">' + t.flags.map(function(f){ return '<li>⚑ ' + esc(f.text) + '</li>'; }).join('') + '</ul>' : '') + '</div>'
     + '<div class="box"><h3>Material list <span class="tag int">INTERNAL — never on the bid site, never to subs or customers</span>' + (ap ? '<span class="tag ok">✅ Approved · ' + esc(ap.by) + '</span>' : '<span class="tag dr">Draft — awaiting approval</span>') + (shared ? '<span class="tag ok">📤 Shared with suppliers (quantities only)</span>' : '') + '</h3>'
     + (mats ? '<table><thead><tr><th>Material</th><th>Qty</th><th>Unit</th><th>Unit price</th><th>Amount</th><th>Price from</th></tr></thead><tbody>' + mats + '</tbody></table>' : '<div class="muted">No material lines — the quantities it needs are blank (answer the questions) or this trade has no assembly rule yet.</div>')
-    + '<div class="row" style="margin-top:8px">' + (t.total != null ? '<span>Total <b>' + money(t.total) + '</b></span>' : '<span class="muted">No total — ' + (t.priceNeeded || 0) + ' line' + (t.priceNeeded === 1 ? '' : 's') + ' need a price (nothing is made up).</span>') + (t.laborHours ? '<span class="muted">Labor ' + n(t.laborHours.hours) + ' h — ' + esc(t.laborHours.from) + '</span>' : '<span class="muted">Labor: none (only from the Rate Book)</span>') + '</div>'
+    + '<div class="row" style="margin-top:8px">' + (t.total != null ? '<span>Total <b>' + money(t.total) + '</b></span>' : '<span class="muted">No total — ' + (t.priceNeeded || 0) + ' line' + (t.priceNeeded === 1 ? '' : 's') + ' need a price (nothing is made up).</span>') + (can.approve && t.priceSuggested ? '<button class="gc-at-btn" data-p="papprove" data-t="' + k + '">Approve all suggested (' + t.priceSuggested + ')</button>' : '') + (t.laborHours ? '<span class="muted">Labor ' + n(t.laborHours.hours) + ' h — ' + esc(t.laborHours.from) + '</span>' : '<span class="muted">Labor: none (only from the Rate Book)</span>') + '</div>'
     + '<div class="row" style="margin-top:8px">' + (can.approve ? (ap ? '<button class="gc-at-btn" data-p="unapprove" data-t="' + k + '">↩ Take back approval</button>' : '<button class="gc-at-btn pri" data-p="approve" data-t="' + k + '"' + (mats ? '' : ' disabled') + '>✅ Approve this list</button>')
       + (ap ? (shared ? '<button class="gc-at-btn" data-p="unshare" data-t="' + k + '">✕ Stop sharing with suppliers</button>' : '<button class="gc-at-btn" data-p="share" data-t="' + k + '">📤 Share with suppliers</button>') : '') : '<span class="muted">An Admin or an estimator approves material lists.</span>') + '</div></div>';
 }
@@ -417,6 +418,7 @@ function onPanel(e, jobId, p){
     if (!changed) return toast('Nothing changed.');
     return fn({ action: 'manual', jobId: jobId, trade: b.dataset.t, tradeRecord: t }).then(function(x){ return after(x, '✎ Saved — ' + changed + ' change' + (changed > 1 ? 's' : '') + ' (manual wins; approve the list again)'); });
   }
+  if (a === 'papprove') { var pb = { action: 'price-approve', jobId: jobId, trade: b.dataset.t }; if (b.dataset.i != null) pb.index = +b.dataset.i; return fn(pb).then(function(x){ return after(x, '✅ Price' + (x && x.approved > 1 ? 's' : '') + ' approved'); }); }
   if (a === 'approve' || a === 'unapprove') { var tr = r.trades[b.dataset.t]; return fn({ action: a, jobId: jobId, trade: b.dataset.t, sig: C.matSig(tr.materials) }).then(function(x){ return after(x, a === 'approve' ? '✅ Approved' : 'Approval taken back'); }); }
   if (a === 'share' || a === 'unshare') return fn({ action: a === 'share' ? 'share-suppliers' : 'unshare-suppliers', jobId: jobId, trade: b.dataset.t }).then(function(x){ return after(x, a === 'share' ? '📤 Suppliers can see the quantities (with the "do your own takeoff" notice)' : 'No longer shared'); });
   if (a === 'target') return fn({ action: 'target-approve', jobId: jobId, total: +b.dataset.total }).then(function(x){ return after(x, '🎯 Tentative target approved'); });

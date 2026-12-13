@@ -40,7 +40,10 @@ ok(rec.trades.flooring.flags.some(f => f.kind === 'price'), '"price needed" flag
 ok(Object.values(rec.trades).every(t => t.laborHours == null), 'no labor without a Rate Book labor line');
 const priced = AT.buildRecord(set1, { jobId: 'J1' }, AT.DEFAULT_RULES, { rateBook: [{ desc: 'LVP luxury vinyl plank', cost: 3.1, unit: 'SF', type: 'material' }] });
 const pm = priced.trades.flooring.materials.find(m => /LVP/.test(m.item));
-ok(pm && pm.unitPrice === 3.1 && /Rate Book/.test(pm.priceSource), 'Rate Book price used through the pricing order');
+ok(pm && pm.unitPrice == null && pm.suggested && pm.suggested.unitPrice === 3.1 && /^Rate Book LVP/.test(pm.suggested.source), 'ROUND 5: a Rate Book match is a suggestion (source named), never a price until approved');
+ok(priced.trades.flooring.total == null && priced.trades.flooring.flags.some(f => f.kind === 'priceDraft'), 'ROUND 5: a suggested price is not in the total; flagged "approve each line or Approve all suggested"');
+Object.values(priced.trades).forEach(t => C.approveSuggested(t, null, 'est@x', '2026-01-01T00:00:00Z'));   /* staff approve all suggested */
+ok(pm.unitPrice === 3.1 && /^approved — Rate Book/.test(pm.priceSource) && pm.priceApproved && pm.priceApproved.by === 'est@x' && !pm.suggested, 'ROUND 5: approving a suggestion makes it the price, with who approved it');
 // cross-check: a stated room SF that disagrees with the measured area → blank + flag, not picked
 const mm = JSON.parse(JSON.stringify(set1)); mm.spec.rooms[0].sf = '5';
 const mrec = AT.buildRecord(mm, { jobId: 'J2' });
@@ -562,6 +565,96 @@ globalThis.fetch = realFetch;
   ok(ro.project && ro.project.roughModel.detail === 'basic' && ro.project.levels[0].walls.length > 0 && ro.project.levels.every(L => !L.rooms.length) && !ro.project.roofs.length, 'rough model from one PDF page, Basic = walls + openings only');
   const ro2 = await R.roughFromPdf({ lib, data: G.houseOne().bytes, page: 2, detail: 'standard' });
   ok(ro2.project && ro2.project.levels[0].rooms.length > 0, 'rough model Standard adds rooms');
+}
+
+// ---------------------------------------------------------------- 11. ROUND 5: rooms, doors / windows, heights, finishes, symbols, pricing draft, meeting ink
+{
+  const VP = await import(PB + 'vectorplan.js'), PS = await import(PB + 'plansheets.js'), SY = await import(PB + 'symbols.js');
+  // room names: a two-line name, a unit tag, a junk tag, a guess by size
+  const tx = (fx, fy, text, h = 0.5) => ({ fx, fy, text, h, rot: 0 });
+  const rooms = [{ points: sq(0, 0, 14, 12) }, { points: sq(20, 0, 34, 12) }, { points: sq(40, 0, 44, 5) }, { points: sq(50, 0, 51, 0) && sq(50, 0, 66, 12) }];
+  VP.nameRoomsFromText(rooms, [tx(5, 5, 'PRIMARY'), tx(5, 5.6, 'BEDROOM'), tx(25, 5, 'UNIT'), tx(25, 5.9, '2825-3'), tx(41, 2, 'XB.1.2.1'), tx(55, 4, 'CLEAR')]);
+  ok(rooms[0].name === 'Primary Bedroom' && rooms[0].named, 'a name printed on two lines (PRIMARY / BEDROOM) is one room name');
+  ok(rooms[1].name === 'Unit 2825-3' && rooms[1].unit === '2825-3', 'a unit tag (UNIT + 2825-3) names the room and carries the unit number');
+  ok(rooms[2].name === 'Closet' && rooms[2].named === false && /no label/.test(rooms[2].nameGuess), 'a junk tag (XB.1.2.1) is not a name; a 20 SF space is guessed "Closet" for review');
+  ok(rooms[3].name === 'Room' && !rooms[3].named, 'a note (CLEAR) is not a name; a big unlabeled space stays "Room" (a question)');
+  // level marks: a value printed under the label's right end; the datum floor; a note is not a mark
+  const lm = PS.levelMarks([{ x: 1332, y: 572, w: 70, h: 9, text: 'SECOND FLOOR' }, { x: 1385, y: 582, w: 30, h: 9, text: `9' - 2"` }, { x: 1294, y: 655, w: 110, h: 9, text: 'FIRST FLOOR (280.00 FF)' }, { x: 1353, y: 491, w: 60, h: 9, text: 'Roof Bearing' }, { x: 1380, y: 501, w: 30, h: 9, text: `18' - 2"` }, { x: 900, y: 726, w: 90, h: 9, text: 'AREAS UNDER ROOF.' }, { x: 905, y: 736, w: 9, h: 9, text: `1'-0"` }]);
+  const hs = PS.levelHeights(lm);
+  ok(hs.get(1) && Math.abs(hs.get(1).f2f - 55 / 6) < 1e-6 && hs.get(2) && Math.abs(hs.get(2).f2f - 9) < 1e-6 && !lm.some(m => /UNDER/.test(m.name)), 'section marks → first floor 9\'-2" level to level (datum 0), second floor 9\'-0" to the roof bearing; a note is not a mark');
+  // door type schedule with a sideways DOOR # header, numbered notes "3) …", the not-in-scope note
+  const D = (x, y, text, rot = 0) => ({ x, y, text, w: text.length * 5, h: 9, rot });
+  const sched = [D(1661, 94, 'DOOR SCHEDULE'), D(1414, 116, 'DOOR'), D(1678, 116, 'FRAME'), D(1227, 155, 'DOOR #', -Math.PI / 2), D(1258, 152, 'HEIGHT'), D(1324, 152, 'WIDTH'), D(1389, 152, 'TYPE'), D(1434, 152, 'MATERIAL'), D(1623, 152, 'TYPE'), D(1672, 152, 'MATERIAL FINISH'), D(2162, 152, 'REMARKS'),
+    D(1193, 169, 'E1'), D(1265, 169, `6' - 8"`), D(1328, 169, `3' - 0"`), D(1401, 169, 'A'), D(1456, 169, 'HM'), D(1694, 169, 'HM'), D(2092, 169, '3,7'),
+    D(1193, 187, 'G1'), D(1265, 187, `6' - 8"`), D(1328, 187, `2' - 8"`),
+    D(1239, 395, '2) ALL INTERIOR [LABELED G1-5] NOT IN SCOPE OF THESE DOCUMENTS, FOR FRAMING PURPOSES ONLY'), D(1239, 414, '3) DOORS TO HAVE WEATHER STRIPPING'), D(1239, 472, '7) DOORS TO HAVE KICK PLATE')];
+  const rc = CM.readCommercial(sched);
+  ok(rc.doors.length === 2 && rc.doors[0].mark === 'E1' && rc.doors[0].width === `3' - 0"` && rc.doors[0].material === 'HM', 'a door schedule whose DOOR # header is printed sideways is read (E1 3\'-0" x 6\'-8" HM)');
+  ok(rc.remarks['7'] && /KICK/.test(rc.remarks['7']) && rc.scope.marks.join() === 'G1,G2,G3,G4,G5', 'numbered notes "7) …" are read; "LABELED G1-5 NOT IN SCOPE" → G1 … G5 framing only');
+  // window types legend (letters over elevations, words under them); "T = TEMPERED" is a key, not a type
+  const wt = CM.readWindowTypes([D(117, 90, 'WINDOW TYPES'), D(127, 131, 'T'), D(145, 131, '= TEMPERED GLAZING'), D(125, 153, 'NOTE: ALL EXTERIOR FRAMES SHALL'), D(223, 456, 'A'), D(395, 456, 'B'), D(180, 481, 'NAILFIN SINGLE HUNG'), D(348, 481, 'NAILFIN SLIDING')]);
+  eq(wt.map(w => w.mark + ':' + w.desc), ['A:NAILFIN SINGLE HUNG', 'B:NAILFIN SLIDING'], 'window types legend → A / B with their descriptions');
+  // a type schedule: each mark counted from its tags on the floor plans; G1 (not in scope) → a rough opening under Framing; window letters
+  // counted small (a grid bubble letter is bigger)
+  const plan = (n, lv, list) => ({ number: n, disc: 'A', kind: 'plan', level: lv, W: 2592, H: 1728, texts: list });
+  const tg = (x, text, h = 9.6) => ({ x, y: 700, w: 6, h, text });
+  const setR5 = { sheets: [{ number: 'A6.1', disc: 'A', kind: 'schedule', W: 2592, H: 1728, texts: sched }, { number: 'A7.1', disc: 'A', kind: 'detail', W: 2592, H: 1728, texts: [D(117, 90, 'WINDOW TYPES'), D(223, 456, 'A'), D(395, 456, 'B'), D(180, 481, 'NAILFIN SINGLE HUNG'), D(348, 481, 'NAILFIN SLIDING')] },
+    plan('A2.1', 1, [tg(400, 'E1'), tg(500, 'E1'), tg(600, 'G1'), tg(650, 'G1'), tg(700, 'G1'), tg(800, 'A'), tg(900, 'A'), tg(1000, 'B'), tg(1100, 'A', 18.9), tg(1200, 'a')]), plan('A2.2', 2, [tg(400, 'E1'), tg(600, 'G1'), tg(800, 'A')])], levels: [] };
+  const ct = CM.commercialTrades(setR5, []);
+  const e1 = ct.trades.doors.items.find(i => i.mark === 'E1'), g1 = ct.trades.framing.items.find(i => i.mark === 'G1'), wa = ct.trades.windows.items.find(i => i.mark === 'A'), wb = ct.trades.windows.items.find(i => i.mark === 'B');
+  ok(ct.C.typeSched && e1 && e1.qty === 3 && e1.confidence === 'yellow' && /floor 1: 2 \(A2\.1\), floor 2: 1 \(A2\.2\)/.test(e1.method), 'door type E1 = its tags on the floor plans (2 + 1), not one schedule row');
+  ok(g1 && g1.qty === 4 && /not in scope/.test(g1.item) && !ct.trades.doors.items.some(i => i.mark === 'G1'), 'G1 (not in scope per the note) → 4 rough openings under Framing, no door line');
+  ok(wa && wa.qty === 3 && wb && wb.qty === 1, 'window A = 3 small tags (the big grid letter and the lowercase title-strip letter are left out), B = 1');
+  const kick = ct.trades.doors.items.find(i => /Kick/.test(i.item)); ok(kick && kick.qty === 3, 'hardware from the numbered notes × the tag count (kick plates 3)');
+  // finishes: a general note instead of a finish schedule → primer per room; the other finishes flagged out of scope
+  const nf = JSON.parse(JSON.stringify(set1)); nf.spec.rooms = []; (nf.sheets || []).forEach(x => { if (x.commercial) x.commercial.rooms = []; });
+  const lvSheet = nf.sheets.find(x => x.number === nf.levels[0].sheet); lvSheet.texts.push({ x: 300, y: 1500, w: 600, h: 12, text: 'NOTE: CONTRACTOR TO PROVIDE 1 COAT OF PRIMER ON ALL INTERIOR WALLS. NO OTHER INTERIOR' }, { x: 320, y: 1528, w: 500, h: 12, text: 'FINISHES WITHIN UNITS ARE WITHIN SCOPE OF THIS PROJECT' });
+  const nfT = AT.tradesFromSet(nf, {}).trades, primer = nfT.paint.items.find(i => /^Primer/.test(i.item));
+  ok(primer && primer.qty > 0 && primer.perRoom.length > 0 && /1 coat/.test(primer.item) && nfT.flooring.flags.some(f => f.kind === 'scope') && !nfT.flooring.flags.some(f => f.kind === 'noSchedule'), 'a general note → primer SF per room (perimeter × height − openings); the other finishes flagged out of scope, not blank');
+  // no height anywhere → ONE "Confirm wall height" review item
+  const nh = JSON.parse(JSON.stringify(set1)); nh.levels.forEach(L => { L.heightSrc = 'standard (not on plans)'; });
+  const nhF = AT.tradesFromSet(nh, {}).trades.framing;
+  ok(nhF.items.filter(i => /Confirm wall height/.test(i.item)).length === 1 && !nhF.items.some(i => /^Wall height —/.test(i.item) && i.qty == null) && nhF.flags.filter(f => f.kind === 'height').length === 1, 'no wall height on the plans → one "Confirm wall height" review item, not a blank per level');
+  // symbols: the legend's filled dot and open ring, matched on a plan at the plan's own symbol size; typical unit views left out
+  const ringAt = (x, y, r) => Array.from({ length: 12 }, (_, i) => { const a0 = i / 12 * 2 * Math.PI, a1 = (i + 1) / 12 * 2 * Math.PI; return { x1: x + r * Math.cos(a0), y1: y + r * Math.sin(a0), x2: x + r * Math.cos(a1), y2: y + r * Math.sin(a1) }; });
+  const dotAt = (x, y, d, g) => ({ pts: [[x - d / 2, y - d / 2], [x + d / 2, y - d / 2], [x + d / 2, y + d / 2], [x - d / 2, y + d / 2]], g });
+  const legG = { segs: [...ringAt(378, 220, 2.9), ...ringAt(378, 242, 2.95)], fills: [dotAt(378, 220, 5.8, 0.3)], circles: [] };
+  const leg = SY.legendSymbols(SY.smallPrims(legG), [D(352, 196, 'SYMBOL'), D(513, 224, 'STANDARD COVERAGE QUICK RESPONSE RECESSED PENDENT'), D(516, 245, 'STANDARD COVERAGE QUICK RESPONSE BRASS UPRIGHT'), D(350, 268, 'NOTES:'), D(375, 283, 'CONTRACTOR SHALL COORDINATE ALL TEMPERATURE REQUIREMENTS')]);
+  eq(leg.map(e => e.kind), ['dot', 'ring'], 'SYMBOL legend rows → a filled dot (pendent) and an open ring (upright); the notes under the table are not symbols');
+  const heads = [[300, 300], [340, 300], [380, 300], [420, 320], [1800, 300], [1840, 300]], ups = [[500, 500], [540, 500], [1900, 400]];
+  const planG = { segs: [...heads.flatMap(([x, y]) => ringAt(x, y, 2.2)), ...ups.flatMap(([x, y]) => ringAt(x, y, 2.25))], fills: heads.map(([x, y]) => dotAt(x, y, 4.4, 0)), circles: [] };
+  const fpTexts = [{ x: 450, y: 800, w: 300, h: 13, text: '1ST FLOOR PLAN - FIRE PROTECTION' }, { x: 1750, y: 800, w: 300, h: 13, text: 'TYPICAL UNIT PLAN - FIRE PROTECTION' }];
+  const cnt = SY.countOnSheet(SY.smallPrims(planG), leg[0], { W: 2592, texts: fpTexts }, t => PS.levelFromText(t.toUpperCase()));
+  ok(cnt.n === 4 && Math.abs(cnt.size - 4.4) < 0.3 && cnt.byView.some(v => v.skipped && v.n === 2), 'pendent heads counted at the plan\'s symbol size (4.4 vs the legend\'s 5.8): 4 on the floor plan, the typical unit view left out');
+  const up = SY.countOnSheet(SY.smallPrims(planG), leg[1], { W: 2592, texts: fpTexts }, () => 1);
+  ok(up.n === 2, 'open rings (uprights) are the rings with no dot inside: 2 on the floor plan');
+  const symRec = AT.tradesFromSet(Object.assign(JSON.parse(JSON.stringify(set1)), { symbols: [{ disc: 'FP', desc: 'RECESSED PENDENT', kind: 'dot', legendSheet: 'FP0.1', n: 4, per: ['floor 1: 4 (FP1.1)'], sheets: ['FP1.1'], skipped: [] }, { disc: 'FP', desc: 'BRASS UPRIGHT', kind: 'ring', legendSheet: 'FP0.1', n: 2, per: ['floor 1: 2 (FP1.1)'], sheets: ['FP1.1'], skipped: [] }] }), {}).trades.fire.items;
+  ok(symRec.some(i => /pendent/i.test(i.item) && i.qty === 4 && i.confidence === 'yellow') && symRec.some(i => /upright/i.test(i.item) && i.qty == null && i.review && i.alt[0].qty === 2), 'a dot symbol is counted (🟡); a plain ring goes to review with its count shown, never filled in');
+  // pricing draft on the server: suggestions approved per line / all (Admin / estimator), kept on a re-run, remembered for other jobs
+  const sug = AT.buildRecord(set1, { jobId: 'J11' }, AT.DEFAULT_RULES, { rateBook: [{ desc: 'LVP luxury vinyl plank', cost: 3.1, unit: 'SF', type: 'material' }] });
+  const D11 = fakeDeps();
+  await LIB.act(D11, PM, { action: 'save', jobId: 'J11', record: JSON.parse(JSON.stringify(sug)) });
+  const s11 = (await LIB.act(D11, EST, { action: 'get', jobId: 'J11' })).record.trades.flooring, li = s11.materials.findIndex(m => m.suggested);
+  ok(li > -1 && s11.materials[li].unitPrice == null && s11.priceSuggested >= 1, 'the server keeps the suggestion as a suggestion (no price, counted as suggested)');
+  ok((await LIB.act(D11, PM, { action: 'price-approve', jobId: 'J11', trade: 'flooring', index: li })).ok === false, 'a PM cannot approve suggested prices');
+  const ap11 = await LIB.act(D11, EST, { action: 'price-approve', jobId: 'J11', trade: 'flooring', index: li, jobName: 'Fixture house' });
+  const m11 = ap11.record && ap11.record.trades.flooring.materials[li];
+  ok(ap11.ok && ap11.approved === 1 && m11.unitPrice === 3.1 && /^approved — Rate Book/.test(m11.priceSource) && m11.priceApproved.by === EST.email, 'an estimator approves one suggested line → it is the price, stamped by the server');
+  ok((await LIB.act(D11, EST, { action: 'price-approve', jobId: 'J11', all: true })).ok === false, '"Approve all suggested" with nothing left → nothing to approve');
+  await LIB.act(D11, PM, { action: 'save', jobId: 'J11', record: JSON.parse(JSON.stringify(sug)) });
+  const r11 = (await LIB.act(D11, EST, { action: 'get', jobId: 'J11' })).record.trades.flooring.materials[li];
+  ok(r11.unitPrice === 3.1 && r11.priceApproved, 'a re-run keeps the price staff approved on the same line');
+  await LIB.act(D11, PM, { action: 'save', jobId: 'J12', record: JSON.parse(JSON.stringify(sug)) });
+  const g12 = await LIB.act(D11, EST, { action: 'get', jobId: 'J12' });
+  ok(Array.isArray(g12.pastPrices) && g12.pastPrices.some(x => x.job === 'J11' && x.unitPrice === 3.1), 'other jobs see the approved price as a past-job source for suggestions');
+  const lm11 = sug.trades.flooring.materials[li], fromPast = AT.priceMaterial({ item: lm11.item, key: lm11.key, unit: lm11.unit }, { past: g12.pastPrices });
+  ok(fromPast.unitPrice == null && fromPast.suggested && /^Job Fixture house/.test(fromPast.suggested.source), 'a past job\'s approved price is offered as "suggested — source: Job <name>", never applied');
+  const noRole = await LIB.act(D11, { email: 'sub@x.test', role: 'Project manager', isSub: true }, { action: 'get', jobId: 'J12' });
+  ok(!noRole.pastPrices && !/"suggested"|"unitPrice"|"priceApproved"/.test(JSON.stringify((noRole.record || {}).trades || {})), 'without the price role: no suggestions, no past prices (server-side)');
+  ok(!('suggested' in C.stripPrices({ suggested: { unitPrice: 2 } })), 'stripPrices drops suggestions too');
+  // meeting ink: each pen stroke is laid on the model and saved as a drawing markup
+  const shs = fs.readFileSync(PB + 'pbshell.js', 'utf8');
+  ok(/function saveInk/.test(shs) && /M\._mk\('draw'/.test(shs) && /M\._commit\(/.test(shs) && /canEdit/.test(shs), 'meeting-mode pen strokes are saved to the job (a 3D drawing markup through the markups store, staff who may mark up only)');
 }
 
 // ---------------------------------------------------------------- 8. docs/PLANBUILDER-GAPS.md

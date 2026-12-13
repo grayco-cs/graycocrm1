@@ -90,7 +90,7 @@ export function keyTiles(record) {
   const dw = sum(x => x.k === 'drywall' && x.src === 'item' && /board/i.test(x.item || '') && /^SF$/i.test(x.unit || '')); if (dw != null) out.push({ id: 'dw', label: 'Drywall', value: dw, unit: 'SF' });
   const lf = sum(x => x.k === 'framing' && x.src === 'item' && /wall$/i.test(x.item || '') && /^LF$/i.test(x.unit || '')); if (lf != null) out.push({ id: 'walls', label: 'Walls', value: lf, unit: 'LF' });
   const fl = sum(x => x.k === 'flooring' && x.src === 'item' && /^SF$/i.test(x.unit || '')); if (fl != null) out.push({ id: 'floor', label: 'Flooring', value: fl, unit: 'SF' });
-  const dr = sum(x => x.k === 'doors' && x.src === 'item' && /total/i.test(x.item || '')); if (dr != null) out.push({ id: 'doors', label: 'Doors', value: dr, unit: 'EA' });
+  const dr = sum(x => x.k === 'doors' && x.src === 'item' && /total/i.test(x.item || '') && !/leaves/i.test(x.item || '')); if (dr != null) out.push({ id: 'doors', label: 'Doors', value: dr, unit: 'EA' });
   const wn = sum(x => x.k === 'windows' && x.src === 'item' && /total/i.test(x.item || '')); if (wn != null) out.push({ id: 'windows', label: 'Windows', value: wn, unit: 'EA' });
   return out;
 }
