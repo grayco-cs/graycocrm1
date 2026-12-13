@@ -572,8 +572,13 @@ export function tradesFromSet(set, opts = {}) {
     const box = ext0.length >= 4 ? footArea(P0, ext0) : null;
     const th = (fnd.flatMap(x => x.texts || []).map(t => s(t.text).toUpperCase().match(/(\d+(?:\.\d+)?)\s*"\s*(?:THICK\s*)?(?:CONC\.?|CONCRETE)?\s*SLAB/)).find(Boolean) || [])[1];
     const fref = fnd.map(x => x.number).join(', ');
-    if (pr) add(item('concrete', `Slab on grade — ${L0.name} (printed area)`, +pr[1].replace(/,/g, ''), 'SF', `${L0.sheet} / ${fref}`, `stated: “${pr[0]}” on ${L0.sheet}` + (th ? `; ${th}" thick (${fref})` : '; thickness: enter value'), 'blue', th ? { thicknessIn: +th } : {}));
-    else if (box) add(item('concrete', `Slab on grade — ${L0.name} (wall outline)`, r1(box), 'SF', `${L0.sheet} / ${fref}`, 'measured: inside the ground floor exterior walls' + (th ? `; ${th}" thick` : '; thickness: enter value'), 'yellow', th ? { thicknessIn: +th } : {}));
+    /* + PBSWEEP round 3: the measured outline is the quantity; a printed floor area is the cross-check (one review flag when >2% apart) */
+    const printed = pr ? +pr[1].replace(/,/g, '') : null, thx = th ? { thicknessIn: +th } : {}, thTxt = th ? `; ${th}" thick (${fref})` : '; thickness: enter value';
+    if (box) {
+      const alt = [{ method: 'measured inside the ground floor exterior walls', qty: r1(box) }]; if (printed) alt.push({ method: `printed on ${L0.sheet}: “${pr[0]}”`, qty: printed });
+      add(item('concrete', `Slab on grade — ${L0.name}`, r1(box), 'SF', `${L0.sheet} / ${fref}`, 'measured: inside the ground floor exterior walls' + (printed ? ` (printed ${printed} SF)` : '') + thTxt, 'yellow', { ...thx, alt }));
+      if (printed && Math.abs(box - printed) / printed > 0.02) fl('concrete', flag('slabCheck', `Slab: measured ${Math.round(box)} SF vs. ${printed} SF printed on ${L0.sheet} (${Math.round((box / printed - 1) * 100)}%) — check the outline.`, { review: true }));
+    } else if (printed) add(item('concrete', `Slab on grade — ${L0.name}`, null, 'SF', `${L0.sheet} / ${fref}`, `no exterior walls measured — printed ${printed} SF on ${L0.sheet}: confirm and enter value`, null, { alt: [{ method: 'printed', qty: printed }] }));
     const perim = ext0.reduce((a, w) => a + hyp(w.b.x - w.a.x, w.b.y - w.a.y), 0);
     if (perim > 0) add(item('concrete', 'Perimeter footing / turned-down slab edge', r1(perim), 'LF', `${L0.sheet} / ${fref}`, `measured: the ${L0.name} exterior walls (footing size per the foundation details: enter value)`, 'yellow'));
     fl('concrete', flag('foundation', `${fref}: the foundation plan's own footings, thickened bands, piers and pilasters are not measured — check them on the sheet.`));

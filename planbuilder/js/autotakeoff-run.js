@@ -50,9 +50,14 @@ export async function runAutoTakeoff(opts) {
     if (fix.length) {
       const box = P => { const pts = (P.walls || []).flatMap(w => [w.a, w.b]); return pts.length ? { x0: Math.min(...pts.map(p => p.x)), y0: Math.min(...pts.map(p => p.y)) } : null; };
       const b0 = box(base.plan);
-      fix.forEach(L => { const sh = sheets.find(x => x.number === L.sheet && x.view && x.level === L.n) || sheets.find(x => x.number === L.sheet && x.title && x.levelN === L.n); const b1 = box(L.plan); if (!sh || !b0 || !b1 || !Array.isArray(L.m)) return; sh.mAnswer = [L.m[0], L.m[1], L.m[2], L.m[3], L.m[4] + (b0.x0 - b1.x0), L.m[5] + (b0.y0 - b1.y0)]; sh.cornerAligned = true; });
+      const baseSh = sheets.find(x => x.number === base.sheet && x.i === base.page && (base.view == null || (x.view && x.view.n === base.view)));
+      fix.forEach(L => { const sh = sheets.find(x => x.number === L.sheet && x.view && x.level === L.n) || sheets.find(x => x.number === L.sheet && x.title && x.levelN === L.n); const b1 = box(L.plan); if (!sh || !b0 || !b1 || !Array.isArray(L.m)) return;
+        /* + PBSWEEP round 3: the centerline (℄) / grid marks both views print — the shift that lines most of them up (≥ 3) — beats the outline's corner (a cantilever or a deck moves the corner) */
+        const off = baseSh && Array.isArray(base.m) && markShift(clMarks(baseSh.texts), clMarks(sh.texts));
+        if (off) { const k = base.m[0]; sh.mAnswer = [base.m[0], base.m[1], base.m[2], base.m[3], base.m[4] - off.dx * k, base.m[5] - off.dy * k]; sh.marksAligned = off.n; return; }
+        sh.mAnswer = [L.m[0], L.m[1], L.m[2], L.m[3], L.m[4] + (b0.x0 - b1.x0), L.m[5] + (b0.y0 - b1.y0)]; sh.cornerAligned = true; });
       set = buildSet(sheets, opts.answers || {}, {});
-      set.levels.forEach(L => { if (L.alignBy === 'points' && sheets.some(x => x.cornerAligned && x.number === L.sheet && x.levelN === L.n)) L.alignBy = 'corner'; });
+      set.levels.forEach(L => { if (L.alignBy === 'points' && sheets.some(x => x.cornerAligned && x.number === L.sheet && x.levelN === L.n)) L.alignBy = 'corner'; else if (L.alignBy === 'points' && sheets.some(x => x.marksAligned && x.number === L.sheet && x.levelN === L.n)) L.alignBy = 'centerline marks'; });
     }
     set.pdfLayerCount = Object.keys(LN || {}).length;   /* the set's PDF layers (OCGs) — 0 when it has none */
     const ms = Date.now() - t0;
@@ -63,3 +68,18 @@ export async function runAutoTakeoff(opts) {
     if (WK) WK.terminate();
   }
 }
+
+/* + PBSWEEP round 3: centerline marks ℄ (a "C" and an "L" printed over each other, or the ℄ glyph) and grid bubbles' letters in
+   sheet points; the shift (dx, dy) from base marks to other marks agreed by the most pairs (≥ 3, within 2 pt) → { dx, dy, n } | null */
+export function clMarks(texts) {
+  const T = texts || [], out = [];
+  T.forEach(t => { const u = String(t.text || '').trim(); if (u === '℄' || u === '\u2104') out.push({ x: t.x, y: t.y }); else if (u === 'C') { const l = T.find(v => String(v.text || '').trim() === 'L' && Math.abs(v.x - t.x) < (t.h || 6) * 0.8 && Math.abs(v.y - t.y) < (t.h || 6) * 0.8); if (l) out.push({ x: (t.x + l.x) / 2, y: (t.y + l.y) / 2 }); } });
+  return out;
+}
+export function markShift(a, b) {
+  if (!a || !b || a.length < 3 || b.length < 3) return null;
+  let best = null;
+  a.forEach(p => b.forEach(q => { const dx = q.x - p.x, dy = q.y - p.y; let n = 0, sx = 0, sy = 0; a.forEach(p2 => { const hit = b.find(q2 => Math.abs(q2.x - p2.x - dx) < 2 && Math.abs(q2.y - p2.y - dy) < 2); if (hit) { n++; sx += hit.x - p2.x; sy += hit.y - p2.y; } }); if (!best || n > best.n) best = { dx: sx / n, dy: sy / n, n }; }));
+  return best && best.n >= 3 ? best : null;
+}
+
