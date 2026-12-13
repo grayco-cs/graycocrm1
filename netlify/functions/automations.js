@@ -1,6 +1,6 @@
 // netlify/functions/automations.js — patch AUTOPANEL: ⚙ Admin → ⚡ Automations (owner 11/02: "make sure nothing is
 // automatic in my CRM until I tell it to be auto").
-//   GET                                → { settings:{key:bool}, row, held, log, admin }   (any signed-in staff member)
+//   GET                                → { settings:{key:bool}, row, held, log, admin, srv }   (any signed-in staff member; srv = patch SRVJOBS server runs)
 //   POST { set: { key: bool, … } }     → admins only: switch automations ON / OFF (gc_kv "gc_automations"; who / when kept
 //                                        in its _log, newest first, 200 kept)
 //   POST { op: 'before' }              → admins only: "Turn on everything I had before" (every key ON)
@@ -116,12 +116,23 @@ exports.handler = async function(event){
   if (!who.ok) return J(who.statusCode, { error: who.error });
   if (!svcKey()) return J(500, { error: 'SUPABASE_SERVICE_KEY is not set on Netlify.' });
   if (event.httpMethod === 'GET') {
-    try { return J(200, view(await kvGet(AUTO.KEY), await kvGet(AUTO.HELD_KEY), who)); }
+    try {
+      const v = view(await kvGet(AUTO.KEY), await kvGet(AUTO.HELD_KEY), who);
+      try { const L = await kvGet('gc_srvjobs'); v.srv = (L && L.ran && typeof L.ran === 'object') ? L.ran : {}; } catch (e) { v.srv = {}; }   /* patch SRVJOBS: when the server last ran each moved job */
+      try { v.apply = await require('./_lib/srvapply.js').pending(); } catch (e) { v.apply = []; }   /* patch SRVJOBS: approved record changes for the page to apply */
+      return J(200, v);
+    }
     catch (e) { return J(502, { error: 'Could not read the automations: ' + s(e && e.message) }); }
   }
   if (event.httpMethod !== 'POST') return J(405, { error: 'Method not allowed' });
   let body; try { body = JSON.parse(event.body || '{}'); } catch (e) { return J(400, { error: 'Invalid JSON' }); }
   const now = new Date().toISOString();
+  /* patch SRVJOBS: the page claims an approved record change (one computer at a time), then reports it done */
+  if (body.op === 'apply_claim' || body.op === 'apply_done') {
+    const SA = require('./_lib/srvapply.js');
+    try { return J(200, body.op === 'apply_claim' ? await SA.claim(s(body.id), who) : await SA.done(s(body.id), who, body.result || {})); }
+    catch (e) { return J(502, { ok: false, error: 'Could not reach the list just now.' }); }
+  }
   /* the page's own held / ran records (any staff; counts only, never a switch) */
   if (body.op === 'held' || body.op === 'ran') {
     /* one { key, n, sample } or a batch: items [{ key, n, sample }] (held) / keys [key] (ran) */
