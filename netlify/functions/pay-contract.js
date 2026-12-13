@@ -16,7 +16,10 @@
 //   POST { action: 'effective', person, plan, date }     → the date this version takes effect
 //   POST { action: 'kind', person, plan, kind }          → 'replaces' (a full contract) | 'amends' (a raise letter: replaces only what it names)
 //   POST { action: 'archive' | 'restore', person, plan } → archived versions are kept and never used
-// ADMINS ONLY, by role (the gc_staff role / OWNER_EMAILS through _lib/staff-role.js) — never the office, a PM, crew, subs or customers.
+//   POST { action: 'tba', job, jobName, decision: 'assign' | 'skip' | 'clear', person, personName } → "Estimator TBA — owner assigns" (admins)
+// WHO (owner answer 1, 12/13): the admins and THE OFFICE (gc_staff role / profile office, the office rule in _lib/office-access.js, or the
+// payroll grant) see everything here and may add a paper to be read (preparing payroll). Confirm / set aside / fix / answer / effective date /
+// kind / archive and the Estimator-TBA decision are ADMINS ONLY (staff-role.js). Never a PM, crew, the Marketing Manager, subs or customers.
 // Store: service-only gc_lead_inbox_kv "gc_paycontract" { people: { <id>: { name, versions: [plan] } } } (compare-and-set).
 'use strict';
 const SR = require('./_lib/staff-role.js');
@@ -34,13 +37,17 @@ const NOKEY = 'server reader not set up (ANTHROPIC_API_KEY is not set on Netlify
 const MEDIA = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 const PID = /^[A-Za-z0-9_.:@-]{1,80}$/;
 
-/* ── who: an admin by role, active, never the Marketing Manager ── */
+/* ── who: 'admin' | 'office' | '' — by role, active, never the Marketing Manager ── */
 async function allowed(who){
-  if (!who || who.ok === false) return false;
-  if (who.marketing === true || low(who.role) === 'marketing') return false;
-  let row = null; try { row = await require('./_lib/office-access.js').staffRow(who.email); } catch (e) { row = null; }
-  if (row && (row.active === false || low(row.profile) === 'marketing' || row.mkt_active === true)) return false;
-  return SR.isAdmin(who) || !!(row && SR.isAdmin(Object.assign({}, row, { ok: true })));
+  if (!who || who.ok === false) return '';
+  if (who.marketing === true || low(who.role) === 'marketing') return '';
+  const OA = require('./_lib/office-access.js');
+  let row = null; try { row = await OA.staffRow(who.email); } catch (e) { row = null; }
+  if (row && (row.active === false || low(row.profile) === 'marketing' || row.mkt_active === true)) return '';
+  if (SR.isAdmin(who) || !!(row && SR.isAdmin(Object.assign({}, row, { ok: true })))) return 'admin';
+  if (row && row.payroll === true) return 'office';
+  try { if (await OA.officeOrAdmin(who, row !== null ? { row: row } : undefined)) return 'office'; } catch (e) {}
+  return '';
 }
 
 /* ── the file (the CRM's own file store, with the service key — as contract-read fetches it) ── */
@@ -73,7 +80,19 @@ const dbStore = {
   }
 };
 function store(){ return exports._store || dbStore; }
-function load(v){ const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {}; return { people: o.people && typeof o.people === 'object' ? o.people : {} }; }
+function load(v){ const o = v && typeof v === 'object' && !Array.isArray(v) ? v : {}; return { people: o.people && typeof o.people === 'object' ? o.people : {}, tba: o.tba && typeof o.tba === 'object' && !Array.isArray(o.tba) ? o.tba : {} }; }
+/* Estimator TBA — owner assigns (owner answer 2): an admin picks the person or skips; every change is kept in the job's history */
+const JID = /^[A-Za-z0-9_.:@-]{1,80}$/;
+function tba(st, b, who){
+  const job = s(b.job), d = s(b.decision); if (!JID.test(job)) return { err: 'bad', error: 'No job.' };
+  if (!/^(assign|skip|clear)$/.test(d)) return { err: 'bad', error: 'Pick the person or skip.' };
+  if (d === 'assign' && !PID.test(s(b.person))) return { err: 'bad', error: 'Pick the person.' };
+  const now = new Date().toISOString(), by = s(who.name) || s(who.email), cur = st.tba[job] || {};
+  const rec = { decision: d === 'clear' ? '' : d, person: d === 'assign' ? s(b.person) : '', personName: d === 'assign' ? clip(b.personName, 80) : '', jobName: clip(b.jobName, 120) || s(cur.jobName), by: by, at: now };
+  rec.history = arr(cur.history).concat([{ decision: d, person: rec.person, personName: rec.personName, by: by, at: now }]).slice(-50);
+  st.tba[job] = rec;
+  return { tba: rec, job: job };
+}
 async function getState(){ const cur = await store().read(); return load(cur.v); }
 async function cas(change){
   for (let i = 0; i < 6; i++) {
@@ -179,18 +198,21 @@ exports.handler = async function(event){
   if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers: JH, body: '' };
   const who = await (exports._auth || require('./portal.js')._core.gcStaffAuth)(event);
   if (!who || !who.ok) return J((who && who.statusCode) || 401, { ok: false, error: (who && who.error) || 'Sign in first.' });
-  if (!(await (exports._allowed || allowed)(who))) return J(403, { ok: false, error: 'Pay from contracts is for admins only.' });
+  const lvl = await (exports._allowed || allowed)(who);
+  if (!lvl) return J(403, { ok: false, error: 'Pay from contracts is for admins and the office only.' });
   const qs = event.queryStringParameters || {};
   try {
     if (event.httpMethod === 'GET') {
       if (qs.ping) return J(200, { ok: true, ready: AI().ready() });
       const st = await getState();
-      if (qs.all) { const out = {}; Object.keys(st.people).forEach(k => { out[k] = arr(st.people[k].versions); }); return J(200, { ok: true, people: out }); }
+      if (qs.all) { const out = {}; Object.keys(st.people).forEach(k => { out[k] = arr(st.people[k].versions); }); return J(200, { ok: true, people: out, tba: st.tba, canAct: lvl === 'admin' }); }
       const person = s(qs.person); if (!PID.test(person)) return J(400, { ok: false, error: 'No person.' });
-      return J(200, { ok: true, versions: arr(st.people[person] && st.people[person].versions) });
+      return J(200, { ok: true, versions: arr(st.people[person] && st.people[person].versions), canAct: lvl === 'admin' });
     }
     if (event.httpMethod !== 'POST') return J(405, { ok: false, error: 'GET or POST.' });
     let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Bad request' }); }
+    if (b.action !== 'read' && lvl !== 'admin') return J(403, { ok: false, error: 'Only an admin confirms or changes pay from a contract — the office can see it and add a paper.' });
+    if (b.action === 'tba') { const t = await cas(st => tba(st, b, who)); if (t.err) return J(CODE[t.err] || 400, { ok: false, error: t.error || t.err }); return J(200, { ok: true, job: t.job, tba: t.tba }); }
     const person = s(b.person); if (!PID.test(person)) return J(400, { ok: false, error: 'No person.' });
     if (b.action === 'read') {
       if (!/^sb:crm-files\/[0-9a-f]{64}\.[a-z0-9]{1,5}$/.test(s(b.ref))) return J(400, { ok: false, error: 'No file was sent.' });
@@ -214,4 +236,4 @@ exports.handler = async function(event){
     return J(200, { ok: true, plan: r.plan });
   } catch (e) { return J(503, { ok: false, error: 'Could not reach the pay store just now — try again.' }); }   /* never the pay, never the file, in an error */
 };
-exports._t = { allowed: allowed, read: read, act: act, fileBuf: fileBuf, TOOL: TOOL, PROMPT: PROMPT, NOKEY: NOKEY, KEY: KEY };
+exports._t = { allowed: allowed, read: read, act: act, tba: tba, fileBuf: fileBuf, TOOL: TOOL, PROMPT: PROMPT, NOKEY: NOKEY, KEY: KEY };

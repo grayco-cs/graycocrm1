@@ -8,7 +8,9 @@
      "How we pay <name> and why" — the confirmed rules, the words, the dates, the admin's answers.
    · Payroll → Run payroll, after Calculate: "💵 What the contract says" — the calculator (window._gcPayPlan.calc) per person: every pay line with
      its "why", pending commission with its trigger, what it could not figure, and a ⚠ warning when this payroll differs. It never changes payroll.
-   ADMINS ONLY, by role (window._gcPayrollIsAdmin — the database's role, never a name). No timers; the server is asked only when a screen opens or
+   WHO (owner answer 1, 12/13): admins AND the office see it all (window._gcPayrollCanSee — the payroll rule: admins + the office) and the
+   office may add a paper to be read (preparing payroll); ✅ Confirm / Set aside / ✏ Fix / answers / dates and the "Estimator TBA" decision are
+   for admins (window._gcPayrollIsAdmin — the database's role, never a name). No timers; the server is asked only when a screen opens or
    an admin taps. No pop-ups. */
 (function(){
 'use strict';
@@ -19,6 +21,7 @@ function num(v){ var x = parseFloat(String(v == null ? '' : v).replace(/[$,\s]/g
 function today(){ var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
 function PP(){ return W._gcPayPlan; }
 function isAdmin(){ try { return typeof W._gcPayrollIsAdmin === 'function' && !!W._gcPayrollIsAdmin(); } catch (e) { return false; } }
+function canSee(){ if (isAdmin()) return true; try { return (typeof W._gcPayrollCanSee === 'function' && !!W._gcPayrollCanSee()) || (typeof W._gcIsOfficeFull === 'function' && !!W._gcIsOfficeFull()); } catch (e) { return false; } }
 function api(method, q, body){
   return fetch(FN + (q ? '?' + q : ''), method === 'GET' ? { cache: 'no-store' } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
     .then(function(r){ return r.json().catch(function(){ return { ok: false, error: 'Bad answer (' + r.status + ')' }; }); }, function(){ return { ok: false, error: 'Cannot reach the server.' }; });
@@ -39,7 +42,7 @@ var ST = {};   /* per person: { versions, open (plan id), msg, fix (comp id) } *
 function personKey(p){ return s(p && (p.userId || p.id)); }
 function mount(el, prof){
   if (!el) return;
-  if (!isAdmin() || !PP()) { el.innerHTML = ''; return; }
+  if (!canSee() || !PP()) { el.innerHTML = ''; return; }
   var id = personKey(prof);
   if (!id) { el.innerHTML = '<div style="' + CSS.card + '"><b style="font-size:13px;">💵 Pay from contract</b><div style="' + CSS.sub + '">Link this payroll profile to a person on the people list first.</div></div>'; return; }
   var S = ST[id] = ST[id] || { versions: null };
@@ -76,26 +79,27 @@ function draw(el){
   wire(el);
 }
 function review(v, S){
-  var P = PP(), comps = v.components || [], qs = v.questions || [];
+  var P = PP(), comps = v.components || [], qs = v.questions || [], adm = isAdmin();
   var h = '<div data-pc-review style="margin-top:12px;border-top:1px solid #e2e8f0;padding-top:10px;">'
     + '<div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap;">'
     + '<div><div style="' + CSS.sub + 'font-weight:700;">VERSION ' + esc(v.version) + (v.file && v.file.name ? ' · ' + esc(v.file.name) : '') + '</div>'
     + (v.file && v.file.ref ? '<a href="#" data-pc-file-open="' + esc(v.file.ref) + '" style="font-size:12px;color:#2563eb;">📎 Open the paper</a>' : '') + (v.scan ? ' <span style="' + CSS.sub + '">(a scan — words could not be matched to the paper\'s text)</span>' : '') + '</div>'
-    + '<label style="' + CSS.sub + '">Takes effect<br><input type="date" data-pc-eff value="' + esc(v.effective || '') + '" style="' + CSS.inp + '"></label>'
-    + '<label style="' + CSS.sub + '">This paper<br><select data-pc-kind style="' + CSS.inp + '"><option value="replaces"' + (v.kind !== 'amends' ? ' selected' : '') + '>replaces all earlier pay</option><option value="amends"' + (v.kind === 'amends' ? ' selected' : '') + '>changes only the pay it names (raise letter)</option></select></label>'
-    + '<button data-pc-arch style="' + CSS.btn2 + '">' + (v.status === 'archived' ? '↩ Restore' : '🗄 Archive (kept, not used)') + '</button></div>'
+    + '<label style="' + CSS.sub + '">Takes effect<br><input type="date"' + (adm ? '' : ' disabled') + ' data-pc-eff value="' + esc(v.effective || '') + '" style="' + CSS.inp + '"></label>'
+    + '<label style="' + CSS.sub + '">This paper<br><select' + (adm ? '' : ' disabled') + ' data-pc-kind style="' + CSS.inp + '"><option value="replaces"' + (v.kind !== 'amends' ? ' selected' : '') + '>replaces all earlier pay</option><option value="amends"' + (v.kind === 'amends' ? ' selected' : '') + '>changes only the pay it names (raise letter)</option></select></label>'
+    + (adm ? '<button data-pc-arch style="' + CSS.btn2 + '">' + (v.status === 'archived' ? '↩ Restore' : '🗄 Archive (kept, not used)') + '</button>' : '') + '</div>'
+    + (adm ? '' : '<div data-pc-viewonly style="margin-top:6px;font-size:12px;color:#475569;">👁 You can see everything and add a paper; an admin confirms each part.</div>')
     + (!v.effective ? '<div style="margin-top:6px;font-size:12px;color:#92400e;">⚠ No effective date yet — this version is not used until it has one.</div>' : '');
   var open = qs.filter(function(q){ return !s(q.answer); }), done = qs.filter(function(q){ return s(q.answer); });
   if (qs.length) {
     h += '<div data-pc-questions style="margin-top:10px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:10px 12px;">'
       + '<b style="font-size:12px;color:#1d4ed8;">❓ Needs your answer' + (open.length ? ' (' + open.length + ')' : ' — all answered') + '</b>'
       + open.map(function(q){ var c = comps.find(function(x){ return x.id === q.compId; }); return '<div style="margin-top:8px;"><div style="font-size:12px;">' + esc(q.q) + (c ? ' <span style="' + CSS.sub + '">(' + esc(c.label) + ')</span>' : '') + '</div>'
-        + '<div style="display:flex;gap:6px;margin-top:4px;"><input data-pc-ans="' + esc(q.id) + '" placeholder="Your answer — saved with the contract" style="' + CSS.inp + 'flex:1;"><button data-pc-ans-save="' + esc(q.id) + '" style="' + CSS.btn + '">Save answer</button></div></div>'; }).join('')
+        + (!adm ? '<div style="' + CSS.sub + '">An admin answers this.</div>' : '<div style="display:flex;gap:6px;margin-top:4px;"><input data-pc-ans="' + esc(q.id) + '" placeholder="Your answer — saved with the contract" style="' + CSS.inp + 'flex:1;"><button data-pc-ans-save="' + esc(q.id) + '" style="' + CSS.btn + '">Save answer</button></div>') + '</div>'; }).join('')
       + done.map(function(q){ return '<div style="margin-top:6px;font-size:12px;color:#334155;">✓ ' + esc(q.q) + ' <b>→ ' + esc(q.answer) + '</b> <span style="' + CSS.sub + '">(' + esc(q.by) + ', ' + esc(s(q.at).slice(0, 10)) + ')</span></div>'; }).join('')
       + '</div>';
   }
   h += comps.map(function(c){
-    var q = P.openQuestion(c, v), canConfirm = !c.setAside && !(c.confirm && c.confirm.by) && c.state !== 'check' && !(c.state === 'conflict' && c.numbersOk === false);
+    var q = P.openQuestion(c, v), canConfirm = adm && !c.setAside && !(c.confirm && c.confirm.by) && c.state !== 'check' && !(c.state === 'conflict' && c.numbersOk === false);
     var row = '<div data-pc-comp="' + esc(c.id) + '" style="display:grid;grid-template-columns:minmax(220px,1fr) minmax(240px,1.2fr);gap:12px;margin-top:10px;padding:10px;border:1px solid ' + (c.state === 'conflict' && !c.setAside ? '#fca5a5' : '#e2e8f0') + ';border-radius:10px;' + (c.setAside ? 'opacity:.55;' : '') + '">'
       + '<div><div style="font-size:10px;font-weight:800;color:#64748b;text-transform:uppercase;">' + esc(P.TYPES[c.type] || c.type) + (c.effective || c.end ? ' · ' + esc(c.effective || '…') + ' → ' + esc(c.end || '…') : '') + '</div>'
       + '<div style="font-size:13px;font-weight:700;margin:2px 0;">' + esc(c.label) + '</div>'
@@ -107,9 +111,9 @@ function review(v, S){
       + (q ? '<div style="font-size:11px;color:#1d4ed8;margin-top:4px;">❓ Waits on your answer above</div>' : '')
       + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">'
       + (canConfirm ? '<button data-pc-confirm="' + esc(c.id) + '" style="' + CSS.btn + '">✅ Confirm — I read the words</button>' : '')
-      + (!c.setAside ? '<button data-pc-aside="' + esc(c.id) + '" style="' + CSS.btn2 + '">Set aside</button>' : '<button data-pc-unaside="' + esc(c.id) + '" style="' + CSS.btn2 + '">↩ Restore</button>')
-      + (c.type !== 'other' && c.type !== 'terms' && !c.setAside ? '<button data-pc-fix="' + esc(c.id) + '" style="' + CSS.btn2 + '">✏ Fix numbers</button>' : '')
-      + '</div>' + (S.fix === c.id ? fixBox(c) : '') + '</div>'
+      + (!adm ? '' : !c.setAside ? '<button data-pc-aside="' + esc(c.id) + '" style="' + CSS.btn2 + '">Set aside</button>' : '<button data-pc-unaside="' + esc(c.id) + '" style="' + CSS.btn2 + '">↩ Restore</button>')
+      + (adm && c.type !== 'other' && c.type !== 'terms' && !c.setAside ? '<button data-pc-fix="' + esc(c.id) + '" style="' + CSS.btn2 + '">✏ Fix numbers</button>' : '')
+      + '</div>' + (adm && S.fix === c.id ? fixBox(c) : '') + '</div>'
       + '<div><div style="font-size:10px;font-weight:800;color:#92400e;text-transform:uppercase;margin-bottom:3px;">The contract says' + (c.page ? ' · page ' + esc(c.page) : '') + '</div>'
       + '<div data-pc-quote style="' + CSS.quote + '">' + (c.quote ? esc(c.quote) : '<i>(no words quoted)</i>') + '</div></div></div>';
     return row;
@@ -154,14 +158,14 @@ function wire(el){
     Promise.resolve(W._gcStoreFile(file, { kind: 'doc', name: 'Pay contract — ' + s(ctx.prof.name) + ' — ' + file.name })).then(function(meta){
       if (!meta || !meta.ref) { say('⚠ The paper could not be saved.', '#fef2f2'); return; }
       return api('POST', '', { action: 'read', person: id, name: s(ctx.prof.name), ref: meta.ref, fileName: file.name }).then(function(r){
-        if (r && r.ok && r.plan) { setVersions(id, r.plan); say('Read. Check each part against the contract words, then ✅ Confirm it. Nothing is used for pay until you do.', '#eff6ff'); }
+        if (r && r.ok && r.plan) { setVersions(id, r.plan); say(isAdmin() ? 'Read. Check each part against the contract words, then ✅ Confirm it. Nothing is used for pay until you do.' : 'Read and saved. An admin checks each part against the words and confirms it — nothing is used for pay until then.', '#eff6ff'); }
         else say('⚠ ' + ((r && r.read && r.read.why) || (r && r.error) || 'Could not read it') + ' — the paper is saved; nothing was changed.', '#fef2f2');
       });
     }, function(){ say('⚠ The paper could not be saved.', '#fef2f2'); });
   };
   all('[data-pc-open]', function(b){ b.onclick = function(){ S.open = b.getAttribute('data-pc-open'); S.msg = null; S.fix = null; draw(el); }; });
   all('[data-pc-file-open]', function(a){ a.onclick = function(e){ e.preventDefault(); if (W._gcFileUrl) Promise.resolve(W._gcFileUrl(a.getAttribute('data-pc-file-open'))).then(function(u){ if (u) W.open(u, '_blank'); }); }; });
-  if (!open) return;
+  if (!open || !isAdmin()) return;
   var eff = q('[data-pc-eff]'); if (eff) eff.onchange = function(){ if (eff.value) post({ action: 'effective', plan: open.id, date: eff.value }, 'Effective date saved.'); };
   var kd = q('[data-pc-kind]'); if (kd) kd.onchange = function(){ post({ action: 'kind', plan: open.id, kind: kd.value }, 'Saved.'); };
   var ar = q('[data-pc-arch]'); if (ar) ar.onclick = function(){ post({ action: open.status === 'archived' ? 'restore' : 'archive', plan: open.id }, open.status === 'archived' ? 'Restored.' : 'Archived — kept, never used for pay.'); };
@@ -181,26 +185,23 @@ function wire(el){
 
 /* ── Run payroll: what the contract says, per person ── */
 var RUN = { people: null, manual: {} };
-function rolesOf(job, u){
-  var e = s(u && u.email).toLowerCase(), id = s(u && u.id), r = [];
-  function is(v){ v = s(v).toLowerCase(); return !!v && (v === e || v === id.toLowerCase()); }
-  if (is(job.pmEmail) || is(job.pmId) || is(job.pmUserId)) r.push('pm');
-  var soldFields = ['soldByEmail', 'soldById', 'salesRepEmail', 'salesRepId'], hasSold = soldFields.some(function(k){ return s(job[k]); });
-  if (soldFields.some(function(k){ return is(job[k]); }) || (!hasSold && (is(job.estimatorEmail) || is(job.estimatorId)))) r.push('sold');
-  return r;
-}
+/* the job's roles for a person — the estimator's commission follows the job's ESTIMATOR only, never sold-by (owner answer 2); a job with no
+   estimator counts for someone only after an admin assigns it ("Estimator TBA — owner assigns") */
+function rolesOf(job, u){ return PP().jobRoles(job, u, RUN.tba || {}); }
 function jobOf(p, pays, u){
   var contract = 0; try { contract = (typeof W._gcCountsAsContract === 'function' ? W._gcCountsAsContract(p) : true) ? num(p.contract || p.contractAmount) : 0; } catch (e) { contract = 0; }
-  var col = pays.filter(function(x){ return x && (x.pid === p.id || x.projectId === p.id) && num(x.amount || x.amt) > 0; }).map(function(x){ return { date: s(x.paidDate || x.collectedDate || x.date).slice(0, 10), amount: num(x.amount || x.amt) }; }).filter(function(x){ return x.date; }).sort(function(a, b){ return a.date < b.date ? -1 : 1; });
+  /* payments in, and refunds / chargebacks as negative amounts (they reverse commission paid as collected — owner answer 4) */
+  var col = pays.filter(function(x){ return x && (x.pid === p.id || x.projectId === p.id) && num(x.amount || x.amt) !== 0 && !x.deleted && !x.voided; }).map(function(x){ var a = num(x.amount || x.amt), neg = x.refund === true || /refund|chargeback|reversal|returned/i.test(s(x.type) + ' ' + s(x.kind)); return { date: s(x.paidDate || x.collectedDate || x.refundDate || x.date).slice(0, 10), amount: neg ? -Math.abs(a) : a }; }).filter(function(x){ return x.date; }).sort(function(a, b){ return a.date < b.date ? -1 : 1; });
   var run = 0, full = ''; col.forEach(function(x){ run += x.amount; if (!full && contract > 0 && run >= contract - 0.005) full = x.date; });
   var sg = p.contractSigned && p.contractSigned.at;
-  return { id: p.id, name: s(p.name), roles: u ? rolesOf(p, u) : [], contract: contract, gp: p.gp != null && p.gp !== '' ? num(p.gp) : (p.grossProfit != null && p.grossProfit !== '' ? num(p.grossProfit) : null),
+  var d = (RUN.tba || {})[p.id], noEst = !PP().hasEstimator(p);
+  return { id: p.id, name: s(p.name), roles: u ? rolesOf(p, u) : [], noEstimator: noEst, estimatorAssigned: noEst && d && d.decision === 'assign' ? { by: d.by, at: d.at } : null, contract: contract, gp: p.gp != null && p.gp !== '' ? num(p.gp) : (p.grossProfit != null && p.grossProfit !== '' ? num(p.grossProfit) : null),
     signedAt: s(p.contractSignedAt || p.signedAt || sg).slice(0, 10), completedAt: s(p.completedAt || p.completedDate).slice(0, 10), paidInFullAt: full, collections: col };
 }
 function runMount(out, ctx){
-  if (!out || !isAdmin() || !PP() || !ctx || !(ctx.lines || []).length) { if (out) out.innerHTML = ''; return; }
+  if (!out || !canSee() || !PP() || !ctx || !(ctx.lines || []).length) { if (out) out.innerHTML = ''; return; }
   out.innerHTML = '<div style="' + CSS.card + '"><b style="font-size:14px;">💵 What the contract says</b><div style="' + CSS.sub + '">Loading the confirmed contracts…</div></div>';
-  var getPeople = RUN.people && RUN.ref === ctx.lines ? Promise.resolve(RUN.people) : api('GET', 'all=1').then(function(r){ RUN.people = r && r.ok ? (r.people || {}) : {}; RUN.ref = ctx.lines; return RUN.people; });   /* asked again only after a new Calculate */
+  var getPeople = RUN.people && RUN.ref === ctx.lines ? Promise.resolve(RUN.people) : api('GET', 'all=1').then(function(r){ RUN.people = r && r.ok ? (r.people || {}) : {}; RUN.tba = r && r.ok ? (r.tba || {}) : {}; RUN.ref = ctx.lines; return RUN.people; });   /* asked again only after a new Calculate */
   getPeople.then(function(people){ return build(out, ctx, people); });
 }
 function build(out, ctx, people){
@@ -222,18 +223,42 @@ function build(out, ctx, people){
         var jobs = projects.map(function(p){ return jobOf(p, pays, u); });
         var inp = { from: from, to: to, days: (hrs.days || []).map(function(d){ return { date: d.date, hours: d.hours }; }), jobs: jobs.filter(function(j){ return j.roles.length; }), allJobs: jobs,
           miles: m.miles, nightsAway: m.nights, units: m.units ? [{ unit: m.unitKind || '', qty: m.units }] : [], metrics: m.metricName ? (function(o){ o[m.metricName] = m.metric; return o; })({}) : {}, drawBalance: m.drawBalance };
+        inp.payDate = ctx.payDate;
         var res = P.calc(vers, inp, { weekOf: wk, frequency: prof && prof.period });
         var warn = P.compare(res, { gross: L.gross }, prof);
-        return { L: L, pid: pid, res: res, warn: warn, needs: needsOf(vers, to) };
+        return { L: L, pid: pid, res: res, warn: warn, needs: needsOf(vers, to), adp: P.adpHandoff(res) };
       });
     }).filter(Boolean);
-    return Promise.all(rows).then(function(list){ draw2(out, ctx, list); });
+    var tbaList = P.estimatorTba(projects.map(function(p){ return jobOf(p, pays, null); }), from, to, RUN.tba || {});
+    return Promise.all(rows).then(function(list){ draw2(out, ctx, list, tbaList); });
   });
 }
 function needsOf(vers, d){ var p = PP().planAt(vers, d), n = {}; p.comps.forEach(function(c){ if (!PP().usable(c, c._v)) return; if (c.type === 'mileage') n.miles = 1; if (c.type === 'per_diem' && /night/.test(s(c.params.per))) n.nights = 1; if (c.type === 'piece_rate') { n.units = 1; n.unitKind = s(c.params.unit); } if (c.type === 'bonus' && /performance/.test(s(c.params.kind))) { n.metric = 1; n.metricName = s(c.params.target_metric); } if (c.type === 'draw' && c.params.recoverable === true) n.draw = 1; }); return n; }
-function draw2(out, ctx, list){
+function tbaHtml(tbaList){
+  if (!tbaList || !tbaList.length) return '';
+  var adm = isAdmin(), ppl = Object.keys(RUN.people || {}), users = ((W.__GC_PAY && typeof W.__GC_PAY.users === 'function' ? W.__GC_PAY.users() : (W._crm && W._crm.users)) || []);
+  var opts = ppl.map(function(id){ var u = users.find(function(x){ return x && s(x.id) === id; }); return '<option value="' + esc(id) + '">' + esc((u && u.name) || id) + '</option>'; }).join('');
+  return '<div data-pctba style="margin-top:12px;border:1px solid #fcd34d;border-radius:10px;background:#fffbeb;padding:10px 12px;">'
+    + '<b style="font-size:13px;color:#92400e;">⏳ Estimator TBA — owner assigns</b><div style="' + CSS.sub + '">These jobs have no estimator listed, so their commission is not paid to anyone until an admin picks the person or skips it. Never paid automatically, never to sold-by.</div>'
+    + tbaList.map(function(t){ var open = !t.decision;
+      return '<div data-pctba-job="' + esc(t.job) + '" style="margin-top:8px;padding-top:8px;border-top:1px solid #fde68a;font-size:12px;"><b>' + esc(t.name) + '</b> — ' + esc(t.why)
+        + '<div style="margin-top:2px;color:' + (open ? '#b45309' : '#334155') + ';">' + (open ? '⚠ ' : '✓ ') + esc(t.status) + '</div>'
+        + (adm ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;align-items:center;"><select data-pctba-person="' + esc(t.job) + '" style="' + CSS.inp + '"><option value="">— pick the person —</option>' + opts + '</select>'
+          + '<button data-pctba-assign="' + esc(t.job) + '" data-name="' + esc(t.name) + '" style="' + CSS.btn + '">Assign</button><button data-pctba-skip="' + esc(t.job) + '" data-name="' + esc(t.name) + '" style="' + CSS.btn2 + '">Skip — no commission</button>'
+          + (!open ? '<button data-pctba-clear="' + esc(t.job) + '" style="' + CSS.btn2 + '">↩ Undo</button>' : '') + '</div>' : '<div style="' + CSS.sub + '">Needs an admin decision.</div>') + '</div>'; }).join('')
+    + '<div data-pctba-msg style="' + CSS.sub + 'margin-top:6px;"></div></div>';
+}
+function adpHtml(a){
+  var P = PP(), parts = [];
+  if (a.regHours) parts.push('Reg ' + a.regHours + ' h'); if (a.otHours) parts.push('O/T ' + a.otHours + ' h'); if (a.days) parts.push(a.days + ' days ' + P.money(a.dayAmount));
+  if (a.salary) parts.push('Salary ' + P.money(a.salary)); if (a.commission) parts.push('Commission ' + P.money(a.commission)); if (a.bonus) parts.push('Bonus ' + P.money(a.bonus));
+  if (a.reimbursement) parts.push('Reimbursement ' + P.money(a.reimbursement)); if (a.allowance) parts.push('Allowance ' + P.money(a.allowance)); if (a.other) parts.push('Other ' + P.money(a.other));
+  return '<div data-pcrun-adp style="padding:6px 12px;border-top:1px solid #f1f5f9;font-size:12px;background:#f0fdf4;"><b>🏦 For the ADP hand-off:</b> ' + esc(parts.join(' · ') || 'nothing this check')
+    + (a.notes.length ? '<div style="' + CSS.sub + '">' + a.notes.map(esc).join(' · ') + '</div>' : '') + '<div style="' + CSS.sub + '">ADP pays — the CRM only figures it. Enter or check these on Payroll → 🏦 ADP hand-off.</div></div>';
+}
+function draw2(out, ctx, list, tbaList){
   var P = PP();
-  if (!list.length) { out.innerHTML = '<div style="' + CSS.card + '"><b style="font-size:14px;">💵 What the contract says</b><div style="' + CSS.sub + '">No one on this payroll has a confirmed contract yet (Payroll → Employees → a person → 💵 Pay from contract).</div></div>'; return; }
+  if (!list.length && !(tbaList || []).length) { out.innerHTML = '<div style="' + CSS.card + '"><b style="font-size:14px;">💵 What the contract says</b><div style="' + CSS.sub + '">No one on this payroll has a confirmed contract yet (Payroll → Employees → a person → 💵 Pay from contract).</div></div>'; return; }
   var h = '<div style="' + CSS.card + '" data-pcrun="1"><b style="font-size:14px;">💵 What the contract says — ' + esc(ctx.from) + ' → ' + esc(ctx.to) + '</b>'
     + '<div style="' + CSS.sub + '">From each person\'s confirmed contract, line by line, with the contract words. It shows, explains and warns — it never changes this payroll.</div>';
   list.forEach(function(x){
@@ -245,20 +270,31 @@ function draw2(out, ctx, list){
       + (r.lines.length ? '' : '<tr><td style="padding:6px 12px;color:#94a3b8;">No contract pay in this period.</td></tr>') + '</table>';
     if (r.pending.length) h += '<div style="padding:6px 12px;border-top:1px solid #f1f5f9;font-size:12px;"><b>⏳ Earned, not payable yet</b>' + r.pending.map(function(p){ return '<div style="margin-top:2px;">' + (p.amount != null ? esc(P.money(p.amount)) + ' — ' : '') + esc(p.trigger) + '</div>'; }).join('') + '</div>';
     if (r.notes.length) h += '<div style="padding:6px 12px;border-top:1px solid #f1f5f9;font-size:12px;color:#92400e;"><b>Could not figure:</b>' + r.notes.map(function(n){ return '<div>' + esc(n) + '</div>'; }).join('') + '</div>';
+    if ((r.info || []).length) h += '<div style="padding:6px 12px;border-top:1px solid #f1f5f9;font-size:12px;color:#334155;"><b>ℹ Monthly items</b>' + r.info.map(function(n){ return '<div>' + esc(n) + '</div>'; }).join('') + '</div>';
     if (r.drawBalance) h += '<div style="padding:6px 12px;font-size:12px;">Draw still owed back after this check: ' + esc(P.money(r.drawBalance)) + '</div>';
+    h += adpHtml(x.adp);
     var n = x.needs, inputs = [];
     if (n.miles) inputs.push(['miles', 'Miles', m.miles]); if (n.nights) inputs.push(['nights', 'Nights away', m.nights]); if (n.units) inputs.push(['units', (n.unitKind || 'Units') + ' done', m.units]);
     if (n.metric) inputs.push(['metric', n.metricName || 'Bonus target result', m.metric]); if (n.draw) inputs.push(['drawBalance', 'Draw owed back before this check', m.drawBalance]);
     if (inputs.length) h += '<div style="padding:6px 12px 10px;border-top:1px solid #f1f5f9;display:flex;gap:8px;flex-wrap:wrap;align-items:end;font-size:11px;">' + inputs.map(function(i){ return '<label style="' + CSS.sub + '">' + esc(i[1]) + '<br><input data-pcrun-in="' + esc(i[0]) + '" data-pid="' + esc(x.pid) + '" data-kind="' + esc(n.unitKind || '') + '" data-metric="' + esc(n.metricName || '') + '" inputmode="decimal" value="' + esc(i[2] == null ? '' : i[2]) + '" style="' + CSS.inp + 'width:90px;"></label>'; }).join('') + '<span style="' + CSS.sub + '">(not stored — for this check only)</span></div>';
     h += '</div>';
   });
-  out.innerHTML = h + '</div>';
+  out.innerHTML = h + tbaHtml(tbaList) + '</div>';
+  function tbaPost(body){ var m = out.querySelector('[data-pctba-msg]'); if (m) m.textContent = 'Saving…';
+    api('POST', '', Object.assign({ action: 'tba' }, body)).then(function(r){ if (r && r.ok) { RUN.tba = RUN.tba || {}; RUN.tba[r.job] = r.tba; build(out, ctx, RUN.people || {}); } else if (m) m.textContent = '⚠ ' + ((r && r.error) || 'Not saved'); }); }
+  if (isAdmin()) {
+    Array.prototype.forEach.call(out.querySelectorAll('[data-pctba-assign]'), function(b){ b.onclick = function(){ var j = b.getAttribute('data-pctba-assign'), sel = out.querySelector('[data-pctba-person="' + j + '"]'), pid = sel && sel.value;
+      if (!pid) { var m = out.querySelector('[data-pctba-msg]'); if (m) m.textContent = 'Pick the person first.'; return; }
+      tbaPost({ job: j, jobName: b.getAttribute('data-name'), decision: 'assign', person: pid, personName: sel.options[sel.selectedIndex].text }); }; });
+    Array.prototype.forEach.call(out.querySelectorAll('[data-pctba-skip]'), function(b){ b.onclick = function(){ tbaPost({ job: b.getAttribute('data-pctba-skip'), jobName: b.getAttribute('data-name'), decision: 'skip' }); }; });
+    Array.prototype.forEach.call(out.querySelectorAll('[data-pctba-clear]'), function(b){ b.onclick = function(){ tbaPost({ job: b.getAttribute('data-pctba-clear'), decision: 'clear' }); }; });
+  }
   Array.prototype.forEach.call(out.querySelectorAll('[data-pcrun-in]'), function(i){ i.onchange = function(){
     var pid = i.getAttribute('data-pid'), m = RUN.manual[pid] = RUN.manual[pid] || {}, k = i.getAttribute('data-pcrun-in'), v = s(i.value);
     m[k] = v === '' ? undefined : num(v); if (k === 'units') m.unitKind = i.getAttribute('data-kind'); if (k === 'metric') m.metricName = i.getAttribute('data-metric');
     build(out, ctx, RUN.people || {});
   }; });
 }
-W._gcPayContract = { mount: mount, runMount: runMount, _st: ST, _run: RUN, rolesOf: rolesOf, jobOf: jobOf };
+W._gcPayContract = { mount: mount, runMount: runMount, _st: ST, _run: RUN, rolesOf: rolesOf, jobOf: jobOf, canSee: canSee, isAdmin: isAdmin };
 })();
 </script>
