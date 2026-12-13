@@ -30,7 +30,7 @@ export const TRADES = [
   ['framing', 'Framing'], ['drywall', 'Drywall'], ['insulation', 'Insulation'], ['paint', 'Paint'], ['flooring', 'Flooring'],
   ['trim', 'Base & trim'], ['doors', 'Doors'], ['windows', 'Windows'], ['roofing', 'Roofing'], ['ceilings', 'ACT ceilings'], ['concrete', 'Concrete'],
   ['plumbing', 'Plumbing'], ['hvac', 'HVAC'], ['electrical', 'Electrical'], ['fire', 'Fire protection'], ['site', 'Site / civil'],
-  ['specialties', 'Specialties'], ['casework', 'Casework & tops'], ['stairs', 'Stairs, decks & railings']
+  ['specialties', 'Specialties'], ['siding', 'Siding & envelope'], ['casework', 'Casework & tops'], ['stairs', 'Stairs, decks & railings']
 ];
 export const TRADE_NAME = Object.fromEntries(TRADES);
 
@@ -47,7 +47,8 @@ export const DEFAULT_RULES = {
   trim: { stickFt: 16, wastePct: 10, casingSides: 2 },
   ceilings: { tileSF: 8, wastePct: 5 },
   insulation: { sfPerBag: 40, wastePct: 5 },
-  concrete: { wastePct: 5 }
+  concrete: { wastePct: 5 },
+  siding: { sheathOpeningPct: 50, headerBearingIn: 3 }
 };
 // which rules the Estimate Builder already keeps (read live on the page) vs. the ones only the Assembly rules editor keeps
 export const RULE_FROM_CALC = { 'drywall.wastePct': 'waste.dw', 'framing.wastePct': 'waste.fr', 'trim.wastePct': 'trimWaste' };
@@ -247,7 +248,7 @@ export function tradesFromSet(set, opts = {}) {
   const geomDoors = [], geomWins = [], unknownOpenings = [], allRooms = [];
   let extLF = 0, intLF = 0, wallSFext = 0, wallSFint = 0, openExt = 0, openInt = 0, hUnknownLF = 0, shortWalls = 0, stdHeightOpenings = 0;
   const tagTexts = { door: new Map(), window: new Map() };
-  const noHeight = [];
+  const noHeight = [], extByL = new Map(), tagOps = [];
   levels.forEach(L => {
     const P = L.plan || { walls: [], openings: [], rooms: [] }, ref = L.sheet;
     const scaleBad = L.scale && L.scale.mismatch;
@@ -264,7 +265,7 @@ export function tradesFromSet(set, opts = {}) {
     live.forEach(w => {
       const len = hyp(w.b.x - w.a.x, w.b.y - w.a.y), ext = exterior(P, w);
       if (w._q && w._q.length) shortWalls++;
-      if (ext) extLF += len; else intLF += len;
+      if (ext) { extLF += len; extByL.set(L.n, (extByL.get(L.n) || 0) + len); } else intLF += len;
       if (H) { if (ext) wallSFext += len * H; else wallSFint += len * H; } else hUnknownLF += len;
     });
     // openings
@@ -279,6 +280,10 @@ export function tradesFromSet(set, opts = {}) {
     // tags inside the building (all of them: the second method for the counts)
     const bx = set.baseBox || null, inside = p => !bx || (p.x > bx.x0 - 4 && p.x < bx.x1 + 4 && p.y > bx.y0 - 4 && p.y < bx.y1 + 4);
     tagged.filter(x => x.own || inside(x.p)).forEach(x => { const kind = doorMarks.has(x.t) ? 'door' : 'window'; tagTexts[kind].set(x.t, (tagTexts[kind].get(x.t) || 0) + 1); });
+    /* + PBSWEEP round 3: each size tag's opening, exterior when the wall nearest the tag is (windows always) — the siding's openings */
+    { const lw = P.walls.filter(w => !w.deleted); tagged.filter(x => x.own || inside(x.p)).forEach(x => { const kind = doorMarks.has(x.t) ? 'door' : 'window', row = (kind === 'door' ? doorMarks : winMarks).get(x.t); if (!row || !row.fromTags) return;
+      const z = parseSize(row.size); if (!z) return; let nw = null, nd = 1e9; lw.forEach(w => { const d = segDist(x.p, w.a, w.b); if (d < nd) { nd = d; nw = w; } });
+      tagOps.push({ level: L.n, kind, mark: x.t, w: z.w, h: z.h, leaves: row.leaves || 1, ext: kind === 'window' || (!!nw && nd < 6 && exterior(P, nw)) }); }); }
     P.openings.forEach(o => {
       const w = P.walls[o.wall]; const ext = w ? exterior(P, w) : false;
       const isUnknown = o.cased && !o.casedOk;
@@ -366,6 +371,50 @@ export function tradesFromSet(set, opts = {}) {
       if (rpl0 && !rpl) fl('roofing', flag('roofOutline', `${RP.number}: the outline read on the roof plan (${Math.round(rpl0.area)} SF) does not cover the ${top.name} (${Math.round(plan)} SF) — not used.`));
       if (!rpl) fl('roofing', flag('roofOutline', `The roof plan's outline is not measured yet: the area is the ${top.name} wall outline only — add overhangs, porch and deck roofs from ${sheets.filter(x => x.kind === 'roof').map(x => x.number).join(', ') || 'the roof plan'}.`));
     }
+  }
+
+  /* + PBSWEEP round 3: siding & envelope — the outside face of the exterior walls: each floor's exterior wall LF × its floor-to-floor
+     height (the top floor to its plate) + the gable ends from the roof plan's rake runs × the pitch; less the exterior openings and
+     the stone measured on the elevations. House wrap, wall sheathing and headers as the wall sections name them. */
+  if (levels.length && extLF > 0) {
+    const R = (opts.rules && opts.rules.siding) || DEFAULT_RULES.siding;
+    const aSheets = sheets.filter(x => x.disc === 'A' || !x.disc);
+    const sayA = (re, not) => { for (const x of aSheets) { const t = (x.texts || []).find(t => re.test(s(t.text)) && !(not && not.test(s(t.text)))); if (t) return { text: s(t.text).replace(/\s+/g, ' ').trim().slice(0, 80), sheet: x.number }; } return null; };
+    const ftIn = str => { const m = /(\d{1,2})'\s*-?\s*(\d{1,2})?"?/.exec(str || ''); return m ? +m[1] + (+m[2] || 0) / 12 : null; };
+    const hOut = levels.map((L, i) => { const H = L.height && !/standard|not on plans/i.test(s(L.heightSrc)) ? L.height : null; if (i === levels.length - 1) return H; const nx = levels[i + 1], d = nx && L.elev != null && nx.elev != null ? nx.elev - L.elev : null; if (d >= 7 && d <= 20) return d; const f = /floor to floor\s+([^ ]+)/i.exec(s(L.heightSrc)); return (f && ftIn(f[1])) || (H ? H : null); });
+    const hAll = hOut.every(h => h > 0);
+    const wallsSF = hAll ? levels.reduce((a, L, i) => a + (extByL.get(L.n) || 0) * hOut[i], 0) : null;
+    const RP = sheets.find(x => x.kind === 'roof' && x.roofPlan) || null, rp = set.roofPitch || null;
+    const runs = RP && RP.roofPlan.rakeRuns && RP.roofPlan.rakeRuns.length ? RP.roofPlan.rakeRuns : null, p = rp ? rp.rise / 12 : null;
+    const gableSF = runs && p ? runs.reduce((a, w) => a + w * w * p / 4, 0) : 0;
+    const gross = wallsSF != null ? wallsSF + gableSF : null;
+    const tagExt = tagOps.filter(o => o.ext), geomExt = geomDoors.concat(geomWins).filter(o => o.ext);
+    const extOps = tagExt.length ? tagExt.map(o => ({ level: o.level, mark: o.mark, width: o.w * (o.leaves || 1), area: o.w * (o.leaves || 1) * o.h, tag: true })).concat((() => { const pool = tagExt.slice(); return geomExt.filter(o => { if (o.mark) return false; const j = pool.findIndex(t => t.level === o.level && Math.abs(t.w * (t.leaves || 1) - (o.width || 0)) <= 0.5); if (j >= 0) { pool.splice(j, 1); return false; } return true; }); })()) : geomExt;   // tagged openings + the drawn ones no tag names (one a tag of its width on its floor already covers is not counted twice)
+    const schedWin = !tagExt.length && winRows.length && winRows.every(r => qtyOf(r.qty) != null && (parseSize(r.size) || (qtyOf(r.width) && qtyOf(r.height)))) ? winRows.reduce((a, r) => { const z = parseSize(r.size) || { w: qtyOf(r.width), h: qtyOf(r.height) }; return a + qtyOf(r.qty) * z.w * z.h; }, 0) : null;   // a window schedule with counts: every window is in an exterior wall
+    const opSF = schedWin != null ? schedWin + extOps.filter(o => !geomWins.includes(o)).reduce((a, o) => a + (o.area || 0), 0) : extOps.reduce((a, o) => a + (o.area || 0), 0);
+    const ven = sheets.filter(x => x.veneer && x.veneer.stoneSF > 0), stoneSF = ven.reduce((a, x) => a + x.veneer.stoneSF, 0);
+    const lvTxt = levels.map((L, i) => `${L.name} ${r1(extByL.get(L.n) || 0)} LF × ${hOut[i] ? r1(hOut[i]) : '?'}′`).join(' + ');
+    add(item('siding', 'Exterior wall area, gross (outside face, gable ends included)', gross != null ? Math.round(gross) : null, 'SF', levelRef + (RP ? ', ' + RP.number : ''),
+      gross != null ? `measured: ${lvTxt} (floor to floor; top floor to its plate)` + (gableSF ? ` + gable ends ${Math.round(gableSF)} SF (rake runs ${runs.join(', ')}′ on ${RP.number} at ${rp.rise}:12, overhangs included — slightly high)` : ' — gable ends not measured (no roof plan rakes / pitch): add them') : 'waits on the wall heights', gross != null ? 'yellow' : null));
+    add(item('siding', 'Exterior openings (doors + windows in exterior walls)', Math.round(opSF), 'SF', levelRef, schedWin != null ? `windows: the window schedule (QTY × size, ${Math.round(schedWin)} SF) + doors drawn in exterior walls` : tagExt.length ? `counted: ${tagExt.length} size tags at exterior walls (all windows; doors whose nearest wall is exterior) + ${extOps.length - tagExt.length} drawn openings in exterior walls with no tag (standard height) — check` : `measured: ${extOps.length} openings in exterior walls, width × scheduled / tagged height`, 'yellow'));
+    if (stoneSF) add(item('siding', 'Stone / masonry veneer (measured on the elevations)', Math.round(stoneSF), 'SF', ven.map(x => x.number).join(', '), `measured: the stone pattern drawn on ${ven.map(x => x.number + ' (' + x.veneer.views.filter(v => v.stoneSF).map(v => v.title.toLowerCase() + ' ' + v.stoneSF).join(', ') + ')').join('; ')} at 1-ft cells — openings inside it are counted as stone`, 'yellow'));
+    const sid = sayA(/(METAL|VINYL|HARDIE|FIBER\s*CEMENT|CEMENT|LAP|BOARD\s*(AND|&)\s*BATTEN|CEDAR|WOOD|LP|ENGINEERED)\b.*SIDING|SIDING\b.*(METAL|VINYL|LAP)/i, /STARTER|REF\.?|SEE |TRIM/i);
+    const net = gross != null ? Math.round(gross - opSF - stoneSF) : null;
+    add(item('siding', 'Siding' + (sid ? ' — ' + sid.text : ''), net, 'SF', sid ? sid.sheet : levelRef, net != null ? `derived: gross ${Math.round(gross)} − openings ${Math.round(opSF)}` + (stoneSF ? ` − stone ${Math.round(stoneSF)}` : '') + ' SF — no waste' : 'waits on the wall area', net != null ? 'yellow' : null));
+    const wrap = sayA(/HOUSE\s*WRAP|BUILDING\s*WRAP|TYVEK|WEATHER[-\s]*(RESISTIVE\s*)?BARRIER|\bWRB\b|WRAP\s+MEMBRANE/i);
+    if (wrap) add(item('siding', `House wrap — ${wrap.text}`, gross != null ? Math.round(gross) : null, 'SF', wrap.sheet, gross != null ? `named on ${wrap.sheet}; quantity = the gross wall area (openings not deducted — wrapped into them)` : 'waits on the wall area', gross != null ? 'yellow' : null));
+    const sh = sayA(/(EXT\.?|EXTERIOR|WALL)\s+SHEATHING|SHEATHING.*WALL/i, /ROOF|FLOOR|REF\b|NAIL/i);
+    if (sh) { const v = gross != null ? Math.round(gross - opSF * R.sheathOpeningPct / 100) : null;
+      add(item('siding', `Wall sheathing — ${sh.text}`, v, 'SF', sh.sheet, v != null ? `named on ${sh.sheet}; gross wall less ${R.sheathOpeningPct}% of the openings (offcuts)` : 'waits on the wall area', v != null ? 'yellow' : null)); }
+    const hd = (() => { for (const x of aSheets) for (const t of x.texts || []) { const m = /(\d)\s*-\s*2\s*X\s*(\d{1,2})\s*HEADER/i.exec(s(t.text)); if (m) return { plies: +m[1], size: '2x' + m[2], text: s(t.text).trim(), sheet: x.number }; } return null; })();
+    if (hd && extOps.length) {
+      const std = extOps.filter(o => (o.width || 0) <= 6.01), big = extOps.filter(o => (o.width || 0) > 6.01);
+      const lf = std.reduce((a, o) => a + ((o.width || 0) + 2 * R.headerBearingIn / 12) * hd.plies, 0);
+      add(item('siding', `Headers ${hd.plies}-${hd.size} (exterior openings to 6′)`, r1(lf), 'LF', hd.sheet, `“${hd.text}” on ${hd.sheet}: ${std.length} openings × (width + ${R.headerBearingIn}″ bearing each end) × ${hd.plies} plies — interior bearing-wall openings not included`, 'yellow', { openings: std.map(o => r1(o.width)) }));
+      if (big.length) add(item('siding', 'Engineered headers / beams (exterior openings over 6′)', big.length, 'EA', levelRef, `counted: openings ${big.map(o => r1(o.width) + '′').join(', ')} wide — size by the engineer / supplier`, 'yellow'));
+    }
+    if (!hAll) fl('siding', flag('height', 'The siding area waits on the wall heights (Confirm wall height).'));
+    if (sheets.some(x => x.kind === 'elevation' && !/INTERIOR/i.test(x.title || '')) && !ven.length && stoneLines(set).some(x => !/interior/.test(x.item))) fl('siding', flag('stone', 'Stone / masonry is named on the elevations but its pattern was not measured — subtract it from the siding by hand.'));
   }
 
   // ---- doors and windows: schedule vs. tags vs. swings / glass
@@ -602,7 +651,8 @@ export function tradesFromSet(set, opts = {}) {
   /* + AUTOTAKEOFF round 3: stone / brick veneer and wainscots named on the sheets — a blank line (the area is not measured here);
      the height only when a dimension is printed beside a "T.O. STONE" / "WAINSCOT" label, else it stays Needs info — never guessed */
   try { siteLines(set).forEach(x => x.flag ? fl(x.trade, flag(x.kind, x.flag)) : add(item(x.trade, x.item, x.qty, x.unit, x.ref, x.method, 'yellow', x.extra))); } catch (e) { /* none read */ }   /* + AUTOTAKEOFF round 4 */
-  try { stoneLines(set).forEach(x => add(item('specialties', x.item, null, 'SF', x.ref, x.method, null, { needsInfo: x.needsInfo, height: x.height }))); } catch (e) { /* no stone */ }
+  try { const venSF = sheets.reduce((a, x) => a + ((x.veneer && x.veneer.stoneSF) || 0), 0);   /* + PBSWEEP round 3: the stone measured on the elevations */
+    stoneLines(set).forEach(x => { const meas = venSF && /exterior/.test(x.item); add(item('specialties', x.item, meas ? Math.round(venSF) : null, 'SF', x.ref, meas ? 'measured: the stone pattern drawn on the exterior elevations (see Siding & envelope)' : x.method, meas ? 'yellow' : null, meas ? {} : { needsInfo: x.needsInfo, height: x.height })); }); } catch (e) { /* no stone */ }
   try { applyCommercial(T, set, xt); if (set.layers) placeTagged(set, T); } catch (e) { top.push(flag('commercial', 'The commercial schedules could not be merged: ' + s(e && e.message))); }
   // question ids for blank items (PlanBuilder shows them under ❓ Questions)
   TRADES.forEach(([k]) => T[k].items.forEach((it, i) => { it.id = k + ':' + i + ':' + low(it.item).replace(/[^a-z0-9]+/g, '-').slice(0, 40); if (it.qty == null) it.question = true; }));

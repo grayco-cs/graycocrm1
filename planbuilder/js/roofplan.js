@@ -2,7 +2,7 @@
 // seam / shingle hatch) closed into regions on a half-foot grid → the plan area; lines with roof on both sides are ridges (square
 // to the hatch) or hips / valleys (diagonal); outline edges parallel to the nearest ridge are eaves, the others rakes. The scale is
 // the note nearest the "ROOF PLAN" title. Pure: the tests run it in Node.
-//   readRoofPlan(geom, texts, W, H) → { ftPerPt, scaleLabel, area, eaveLF, rakeLF, ridgeLF, hipValleyLF, planes, box } | null
+//   readRoofPlan(geom, texts, W, H) → { ftPerPt, scaleLabel, area, eaveLF, rakeLF, ridgeLF, hipValleyLF, stepLF, rakeRuns (plan ft), box } | null
 
 import { scaleNotes } from './planscale.js';
 
@@ -60,14 +60,20 @@ export function readRoofPlan(geom, texts, W, H) {
     else if (one > N * 0.6) edges.push({ s, ft, u, hatch: hatched ? (side.par > side.sq ? 'rake' : 'eave') : null, mid: { x: (s.x1 + s.x2) / 2, y: (s.y1 + s.y2) / 2 } });
   });
   // eaves: square to the hatch beside them (no hatch: parallel to the nearest ridge; no ridge either: eaves)
-  let eave = 0, rake = 0;
+  let eave = 0, rake = 0; const rk = [];
   edges.forEach(e => {
-    if (e.hatch) { if (e.hatch === 'eave') eave += e.ft; else rake += e.ft; return; }
+    if (e.hatch) { if (e.hatch === 'eave') eave += e.ft; else { rake += e.ft; rk.push(e); } return; }
     const r = ridges.slice().sort((a, b) => dist(e.mid, a.s) - dist(e.mid, b.s))[0];
-    if (!r || Math.abs(e.u.x * r.u.x + e.u.y * r.u.y) > 0.9) eave += e.ft; else rake += e.ft;
+    if (!r || Math.abs(e.u.x * r.u.x + e.u.y * r.u.y) > 0.9) eave += e.ft; else { rake += e.ft; rk.push(e); }
   });
+  // rake runs: collinear rake pieces within a foot of each other joined — each run is half a gable end's width (for the gable wall area)
+  const runs = [];
+  rk.forEach(e => { const pr = { u: e.u, a: e.s.x1 * e.u.x + e.s.y1 * e.u.y, b: e.s.x2 * e.u.x + e.s.y2 * e.u.y, off: -e.s.x1 * e.u.y + e.s.y1 * e.u.x };
+    if (pr.a > pr.b) [pr.a, pr.b] = [pr.b, pr.a];
+    const r = runs.find(q => Math.abs(q.u.x * pr.u.x + q.u.y * pr.u.y) > 0.995 && Math.abs((-e.s.x1 * q.u.y + e.s.y1 * q.u.x) - q.off) < 0.5 / k && pr.a <= q.b + 1 / k && pr.b >= q.a - 1 / k);
+    if (r) { r.a = Math.min(r.a, pr.a); r.b = Math.max(r.b, pr.b); } else runs.push(pr); });
   const xs = segs.flatMap(s => [s.x1, s.x2]), ys = segs.flatMap(s => [s.y1, s.y2]);
-  return { ftPerPt: k, scaleLabel: note.label || '', area: Math.round(best.area * 10) / 10, eaveLF: r1(eave), rakeLF: r1(rake), ridgeLF: r1(ridges.reduce((a, r) => a + r.ft, 0)), hipValleyLF: r1(diag.reduce((a, r) => a + r.ft, 0)), stepLF: r1(steps.reduce((a, r) => a + r.ft, 0)),
+  return { ftPerPt: k, scaleLabel: note.label || '', area: Math.round(best.area * 10) / 10, eaveLF: r1(eave), rakeLF: r1(rake), ridgeLF: r1(ridges.reduce((a, r) => a + r.ft, 0)), hipValleyLF: r1(diag.reduce((a, r) => a + r.ft, 0)), stepLF: r1(steps.reduce((a, r) => a + r.ft, 0)), rakeRuns: runs.map(r => r1((r.b - r.a) * k)),
     box: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }, lines: segs.length };
 }
 const r1 = v => Math.round(v * 10) / 10;
