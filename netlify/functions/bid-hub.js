@@ -18,6 +18,8 @@
      POST {op:'invite', jobId, emails:[…] | all:true, trades:[…]}   one e-mail per sub (in Spanish when that is theirs)
      POST {op:'award', jobId, source, id, on}                  mark a sub bid awarded (or not)
      POST {op:'link', jobId, projectId, projectName}            the CRM project its awarded bids go into (patch BIDEST)
+     GET  ?level=<jobId>&trade=<t>  → ⚖ Level bids: the trade's bids × the scope checklist, plugs, the saved leveling (patch BIDLEVEL)
+     POST {op:'level', jobId, trade, ops:[…]}  the leveling's changes (patch BIDLEVEL, _lib/bidlevel.js)
      POST {op:'sweep'}            every estimator lead's draft bid job → PRIVATE (the backfill; never touches a public one)
    ========================================================================== */
 'use strict';
@@ -1723,6 +1725,7 @@ async function bhHandler(event){
         if (!jr && !s(q.subbids)) { const hit = await leadJob(s(q.lead)).catch(() => null); if (hit) { jobId = s(hit.id); jr = hit; } }   /* EVE1208: the lead's REAL bid job */
         return J(200, { ok: true, jobId, job: !!jr, bids: await subBids(jobId), held: await heldBids(jobId) /* patch BIDPDF2 */, sent: await sentScope(jobId), scopeReview: (jr && jr.scopeReview) || {}, scopeAsks: arr(jr && jr.scopeAsks).slice(-100) }, C);   /* patch BIDSCOPE: + the scope GrayCo sent · patch SUBSIMPLE: + reviewed lines, asks · EVE1208: job = is it a bid job yet */
       }
+      if (q.level) { const r = await require('./_lib/bidlevel.js').view(who, s(q.level), s(q.trade), subBids); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch BIDLEVEL: ⚖ Level bids (staff only — this whole function answers staff only) */
       if (q.portalcheck) { if (!who.admin && !who.estimator) return J(403, { error: 'Only an Owner or an estimator sees this.' }, C); return J(200, await portalCheck(), C); }   /* patch BIDFORM: 🔒 Portal check (read only) */
       if (q.posted) { const r = await postedView(who, s(q.posted)); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch BIDPOST */
       if (q.manage) { if (!who.canInvite && !(await posterRole(who, {}, await jobRow(s(q.manage)))))  return J(403, { error: 'Only an admin, an estimator or the office manages a bid job.' }, C); const r = await manageView(s(q.manage), who); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch SYS2 */
@@ -1747,6 +1750,7 @@ async function bhHandler(event){
     if (b.op === 'invite') r = who.canInviteSubs ? await invite(who, b) : { code: 403, error: SAY_INV };
     else if (b.op === 'visibility') r = await visibility(who, b);
     else if (b.op === 'award') r = await award(who, b);
+    else if (b.op === 'level') r = await require('./_lib/bidlevel.js').save(who, b);   /* patch BIDLEVEL: scope items / cell picks / plugs / notes (roles: canInviteSubs) */
     else if (b.op === 'applied') r = await applied(who, b);   /* patch AWARDSUB */
     else if (b.op === 'bidread') r = await bidRead(who, b);   /* patch SUBSIMPLE */
     else if (b.op === 'bidamount') r = await bidAmount(who, b);   /* patch BIDPDF3: ✎ Enter amount (from the bid PDF) */

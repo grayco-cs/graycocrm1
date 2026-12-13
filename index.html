@@ -252165,6 +252165,8 @@ W._gcBigPlans = { paint: paint, load: load, state: S, upload: upload, archive: a
 <script src="sub-match.js"></script>
 <script src="invite-fit.js"></script>   <!-- patch BIDINVITE2: who may be offered as a bid invitee, whole-trade matching (the server and the bid site use the same file) -->   <!-- patch SUBSYNC: the one sub matcher (the server requires the same file) -->
 <script src="threadwho-core.js"></script>   <!-- patch NOUNKNOWN: who a conversation is with (the server and the bid site use the same file) -->
+<script src="bidlevel-core.js"></script>   <!-- patch BIDLEVEL: ⚖ sub bid leveling — the shared rules (the server uses the same file) -->
+<script src="bidlevel-ui.js"></script>   <!-- patch BIDLEVEL: ⚖ Level bids (staff only) — window._gcBidLevel -->
 <script src="trades-core.js"></script>   <!-- patch SUBTRADES: the master trade list + service areas (the server and the bid site use the same file) -->
 <script src="subprice-core.js"></script>   <!-- patch SUBPRICE: what a sub does + their prices (the server and the bid site use the same file) -->
 <script id="gc-patch-bidsubs">
@@ -254772,7 +254774,7 @@ function draw(){
   else if (!UI.bids.length) h += '<div class="mut">No bids yet — they come in by ✉️ bids@, the 🏗 bid portal and the 🔨 sub portal.</div>';
   else { var gc0 = gapCount(UI.bids); h += '<div class="bepj' + (gc0 ? ' warn' : '') + '" data-be-gaps="' + gc0 + '">' + (gc0 ? '⚠ <b>' + gc0 + ' scope gap' + (gc0 === 1 ? '' : 's') + '</b> — a line one bid includes and another excludes or does not mention. Review each one below (📩 ask the sub, ✓ reviewed, ➕ add to our estimate).' : '✓ No open scope gaps between the bids.') + '</div>'; }
   if (UI.bids && UI.bids.length) group(UI.bids).forEach(function(g){
-    h += '<div class="betr" data-be-trade="' + esc(g.trade) + '"><b>' + esc(g.trade) + '</b><span class="mut">' + g.bids.length + ' bid' + (g.bids.length === 1 ? '' : 's') + (g.low != null ? ' · low ' + money(g.low) : '') + (g.awarded ? ' · 🏆 awarded' : '') + '</span></div>'
+    h += '<div class="betr" data-be-trade="' + esc(g.trade) + '"><b>' + esc(g.trade) + '</b><span class="mut">' + g.bids.length + ' bid' + (g.bids.length === 1 ? '' : 's') + (g.low != null ? ' · low ' + money(g.low) : '') + (g.awarded ? ' · 🏆 awarded' : '') + '</span>' + '<button type="button" class="b" data-lvl-open="1" data-job="' + esc(UI.jobId) + '" data-trade="' + esc(g.key === '~none' ? '' : g.trade) + '" title="Every bid side by side against the scope checklist, plugs for missing scope, the leveled totals (staff only)">⚖ Level bids</button>' /*BIDLEVEL*/ + '</div>'
       + '<div class="bewrap"><table><colgroup><col style="width:15%"><col style="width:10%"><col style="width:20%"><col style="width:13%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:12%"></colgroup><thead><tr><th>Sub</th><th>Amount</th><th>Scope / notes</th><th>Files</th><th>Came in</th><th>Status</th><th>Estimate</th><th></th></tr></thead><tbody>' + g.bids.map(function(b){
         var k = keyOf(b), ie = inEst(k), src = SRC[b.source] || SRC.portal, busy = UI.busy === k;
         var acts = (aw ? (b.awarded ? '<button type="button" class="b" data-be="unaward" data-k="' + esc(k) + '"' + (busy ? ' disabled' : '') + '>Undo award</button>' : '<button type="button" class="b gold" data-be="award" data-k="' + esc(k) + '"' + (busy ? ' disabled' : '') + '>🏆 Award</button>') : '')
