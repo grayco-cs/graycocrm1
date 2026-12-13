@@ -1,6 +1,6 @@
 # Missing from PlanBuilder — build plan
 
-Written 2026-12-11 by tools/tests/test_AUTOTAKEOFF.mjs from the plan sets it read (fixtures + the real sets when present).
+Written 2026-12-13 by tools/tests/test_AUTOTAKEOFF.mjs from the plan sets it read (fixtures + the real sets when present).
 Status: **new** → **auto-built** (the plans sized it: a parametric object was made) → **needs build** (not enough drawing) → **built** (promoted to the catalog by staff).
 Prices are never set here: a promoted type stays "price needed" until the Rate Book / catalog has one.
 
