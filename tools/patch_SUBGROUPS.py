@@ -16,8 +16,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', 'index.html')
 src = open(path, encoding='utf-8').read()
 MARK = '/* patch SUBGROUPS */'
+def stage2(src):
+    """patch SUBGROUPS2 (owner 12/11): the bid site's 👥 Sub groups saves rule groups, the auto-invite settings, staff fixes / archive /
+    merges in the SAME row (gc_kv gc_sub_groups). The CRM page now keeps every field it does not know when it saves a group, so its save
+    can never strip them; the 🏗 Bid portal → 👷 Subs list links to 👥 Sub groups; ✅ Approvals names the "sub_autoinvite" card."""
+    exec(open(os.path.join(HERE, 'subgroups2_patch.py'), encoding='utf-8').read(), {'src': src, 'OUT': OUT})
+    return OUT['src']
+OUT = {}
 if MARK in src or '__GC_PATCH_SUBGROUPS__' in src:
-    print('already patched')
+    if '/* patch SUBGROUPS2 */' in src:
+        print('already patched')
+        sys.exit(0)
+    src = stage2(src)
+    open(path, 'w', encoding='utf-8').write(src)
+    print('patched SUBGROUPS2')
     sys.exit(0)
 block = open(os.path.join(HERE, 'subgroups_block.js'), encoding='utf-8').read().rstrip('\n') + '\n'
 
@@ -63,5 +75,6 @@ rep("""(W._gcOpenSubCompliance ? '<button class="gcd1-btn" data-a="comp">🛡 Co
 # 5. the module, right after patch BIDINVITE2
 rep("""<script id="gc-patch-suggestinv">""", block + """<script id="gc-patch-suggestinv">""", 'module')
 
+src = stage2(src)   # patch SUBGROUPS2
 open(path, 'w', encoding='utf-8').write(src)
-print('patched SUBGROUPS')
+print('patched SUBGROUPS + SUBGROUPS2')

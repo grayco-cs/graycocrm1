@@ -413,6 +413,7 @@ async function postjob(who, b){
   await SP.upsertRows(rows, who.email);
   if (copied.length || arr(job.plansLinks).length) { try { await SP.notifyPlanRequests(job.id); } catch (e) {} }   /* patch PLANREQ */
   let apR = null; if (apAt) { try { apR = await APOST().after(asgBefore, job, apPoster, JASG_OPTS); } catch (e) { apR = null; } }   /* patch ADMINPOST */
+  if (!APOST().onPortal(asgBefore) && APOST().onPortal(job)) { try { await require('./_lib/subgroups.js').onPosted(job, who); } catch (e) {} }   /* patch SUBGROUPS2: auto-invite — nothing unless an Admin switched it on */
   try { await JASG().bidJob(asgBefore, job, who, Object.assign({}, JASG_OPTS, apR && apR.skip ? { skip: apR.skip } : {})); } catch (e) {}   /* patch ASSIGNNOTE: the PM / estimator put on it here → their 🔔 notice (+ a work-hours text), once (ADMINPOST: not twice) */
   /* patch PORTFORM: the details the one "put on the portal" form also takes (the same op 📂 Manage → 📝 Details saves) — only what changed */
   let det = null; if (b.details && typeof b.details === 'object') { const d = { jobId: job.id };

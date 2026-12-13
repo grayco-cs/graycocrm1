@@ -561,10 +561,14 @@ function make(d){
     const t = now();
     await loadPeople(src.users);
     const want = [];
-    candidates(src.leads, src.items, src.tombs).forEach(x => reminderKinds(x.bidDue, t).forEach(k => {
+    candidates(src.leads, src.items, src.tombs).forEach(x => { reminderKinds(x.bidDue, t).forEach(k => {
       if (k === 'eve' && !x.assigneeEmail && !(x.coEmails || []).length) return;   /* the day-before reminder is the assigned person's */
       want.push(Object.assign({}, x, { kind: k }));
-    }));
+    });
+      /* TEXTRULES 4 (owner 12/11): a Priority 10 bid due today AT A TIME gets its one morning text too (7 AM on, before it is due) — the text
+         only (no new e-mail); a date-only bid's text rides on the 8 AM "today" step */
+      if (x.lwBid && +x.prio === 10 && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s(x.bidDue)) && BD.wallToEpoch(s(x.bidDue)) > t && require('./textrules.js').bidDayText({ prio: x.prio, due: s(x.bidDue), step: 'today', now: t })) want.push(Object.assign({}, x, { kind: 'p10day' }));
+    });
     let mine = [];
     if (want.length) await kvCas(KA, v => {
       const st = loadState(v);
@@ -578,6 +582,7 @@ function make(d){
       /* 1 hour / today: the admins and the assigned person; the day before: the assigned person */
       const who = [x.assigneeEmail].concat(x.coEmails || []).filter(Boolean);   /* patch HOT2: + coAssignees */
       /* LEADWATCH: a bid invite's own due reminder by text to the Estimator role (the e-mail as before; whoever got the text gets no e-mail) */
+      if (x.kind === 'p10day') { let bt = null; try { bt = await require('./smsalert.js').bidDueText('today', x); } catch (e) { bt = { error: s(e && e.message) }; } out.list.push({ key: x.key, kind: x.kind, ok: true, text: bt && bt.sent, to: bt && bt.to }); continue; }   /* TEXTRULES 4: the text only */
       let bc = null; if (x.lwBid) { try { bc = await require('./smsalert.js').bidDueText(x.kind, x); } catch (e) { bc = null; } }
       const btx = bc && Array.isArray(bc.to) ? bc.to : [];
       const rpk = { kind: 'bids', assigned: [x.assigneeEmail].filter(Boolean) };   /* NOTIFYPROF: the second person (coEmails) only with their commercial-bid e-mails on */

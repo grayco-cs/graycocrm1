@@ -7,12 +7,20 @@
 //   two editors: a stale copy never wipes another's group; two saves at the same moment both land (CAS + retry); a blank cloud answer never
 //   writes. role gate: an estimator edits; a superintendent uses the groups but has no ➕ New group / ✏️ Groups.
 //   SHOTS=<dir>: the picker with group chips, the New group form, the editor.
+//   patch SUBGROUPS2 (bid site 👥 Sub groups: rule groups, cleanup, gaps, auto-invite default OFF) runs first in its own process
+//   (tools/tests/subgroups2_part.mjs); its PASS / FAIL lines count here. SHOTS adds the groups list, a group's members + preview, the cleanup
+//   list, the auto-invite switches and 👥 Invite a group.
 import path from 'path'; import fs from 'fs'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const W = await import('./qaa_world.mjs');
 const { DB, SBH } = W; const H = W.H;
 const BUILD = path.resolve(process.argv[2] || '.'), SHOTS = process.env.SHOTS || ''; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 700) : '')); };
+{ const { spawnSync } = await import('child_process'); const here = path.dirname(new URL(import.meta.url).pathname);
+  const P = spawnSync(process.execPath, [path.join(here, 'subgroups2_part.mjs'), BUILD], { encoding: 'utf8', env: process.env, timeout: 600000, maxBuffer: 1 << 26 });
+  const out = (P.stdout || '') + (P.stderr || ''); process.stdout.write(out);
+  out.split('\n').forEach(l => { if (/^PASS /.test(l)) R.push(true); else if (/^FAIL /.test(l)) R.push(false); });
+  if (!/SUBGROUPS2 \d+\/\d+/.test(out)) ok('SUBGROUPS2 part ran to the end', false, out.slice(-600)); }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 W.install();
 const F = W.fns(BUILD);

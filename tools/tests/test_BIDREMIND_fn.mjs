@@ -25,7 +25,14 @@ const deps = { now: () => NOW, kvCas: async (k, f) => { const v = f(JSON.parse(J
 /* owner 12/3: items for the same bid sent at the same time are ONE text (o.items) — the checks below look at each item (flattened) */
 const SENT = [];
 const flat = l => l.flatMap(o => (o.items && o.items.length ? o.items : [{ key: o.key, step: o.step }]).map(i => Object.assign({}, o, { key: i.key, step: i.step, group: o })));
-const runAt = async (day, hm, leads) => { NOW = at(day, hm); const n0 = TEXTS.length; await BR.run({ leads: leads || [lead], items: [] }, deps); const raw = TEXTS.slice(n0); SENT.push(...raw); return flat(raw); };
+/* TEXTRULES 4 (owner 12/11): a TEXT only the morning (7 AM on) a Priority 10 bid is due, to the estimator on it; every other step → a 🔔
+   (to the same people as the To-Do). runAt returns both — texts (bell: false) and bells (bell: true) — so the ladder checks see every step. */
+const BELLS = [];
+deps.bell = async (to, bl) => { BELLS.push({ to, bl }); return true; };
+const fromBell = b => { const p = b.bl.key.replace(/^bidreq:/, '').split('|'); return { key: p[0] + '|' + p[1], step: p[p.length - 1], only: b.to, text: b.bl.title, bell: true }; };
+const runAt = async (day, hm, leads) => { NOW = at(day, hm); const n0 = TEXTS.length, b0 = BELLS.length; await BR.run({ leads: leads || [lead], items: [] }, deps); const raw = TEXTS.slice(n0); SENT.push(...raw);
+  return flat(raw).map(o => Object.assign(o, { bell: false })).concat(BELLS.slice(b0).map(fromBell)); };
+const allSoFar = () => flat(TEXTS).length + BELLS.length;
 const kinds = l => l.map(x => x.key.split('|')[1] + ':' + x.step).sort();
 
 /* ── what the bid needs ── */
@@ -43,18 +50,21 @@ const earlyKinds = kinds(got.map(o => ({ key: o.key, step: o.step })));
 ok('6 7 days before, before 8 AM: each item gets only the step it is in now (pre-bid / prequal: 3 days, questions: 7 days)', JSON.stringify(earlyKinds) === JSON.stringify(['prebid:d3', 'prequal:d3', 'questions:d7']), earlyKinds);
 got = await runAt(addDays(D, -7), '08:05');
 ok('7 7 days before at 8 AM: the bond, the sealed delivery and the bid due (7 days); prequal moves to 1 day, questions to 3 days', JSON.stringify(kinds(got.map(o => ({ key: o.key, step: o.step })))) === JSON.stringify(['biddue:d7', 'bond:d7', 'prequal:d1', 'questions:d3', 'sealed:d7']), got.map(o => o.key + ' ' + o.step));
-ok('8 to the assigned estimator AND Owner 1 / Owner 2 (staff only)', got.length === 5 && got.every(o => o.only.join() === 'est@grayco-cs.com,owner1@grayco-cs.com,owner2@grayco-cs.com'), got.map(o => o.only));
-ok('9 the text: what, the bid, when, and a ✓ Done link', /(^GrayCo ⏰ |\n• )in 7 days: BID BOND — order it from the surety \(5% of the bid\)/m.test(got.find(o => /\|bond$/.test(o.key)).text) && got.every(o => /✓ Done: https:\/\/\S+bidremind_done=/.test(o.text)), got.map(o => o.text));
-const grp = got[0].group;
-ok('9b ONE text for the bid (not back-to-back texts): its 5 items listed, one ✓ Done link', got.every(o => o.group === grp) && grp.items.length === 5 && (grp.text.match(/^• /gm) || []).length === 5 && (grp.text.match(/bidremind_done=/g) || []).length === 1 && /^GrayCo ⏰ .+ · bid due /.test(grp.text) && /• in 7 days: BID BOND — order it from the surety \(5% of the bid\)/.test(grp.text), grp.text);
-const n9 = TEXTS.length; await runAt(addDays(D, -7), '09:15'); await runAt(addDays(D, -6), '12:00');
-ok('10 once only per step: later runs the same / next day send nothing new (no repeats)', TEXTS.length === n9 + 0 + (TEXTS.slice(n9).length) && !TEXTS.slice(n9).some(o => /\|(bond|sealed|biddue)$/.test(o.key)), TEXTS.slice(n9).map(o => o.key + ' ' + o.step));
-ok('11 a CRM To-Do with every item (for the same people)', TODOS.length === flat(TEXTS).length && TODOS.every(t => t.to.length === 3));
+ok('8 a 🔔 (no text 7 days out) to the assigned estimator AND Owner 1 / Owner 2 (staff only)', got.length === 5 && got.every(o => o.bell && o.only.join() === 'est@grayco-cs.com,owner1@grayco-cs.com,owner2@grayco-cs.com'), got.map(o => [o.bell, o.only]));
+ok('9 the 🔔: what, the bid, when', /^⏰ in 7 days: BID BOND — order it from the surety \(5% of the bid\)/.test(got.find(o => /\|bond$/.test(o.key)).text) && got.every(o => /Demo State Univ\. Lab Renovation|bid/.test(o.text)), got.map(o => o.text));
+ok('9b TEXTRULES: no text 7 days before the bid (texts: the morning a Priority 10 bid is due)', !got.some(o => !o.bell) && TEXTS.length === 0, TEXTS.map(o => o.text));
+const g10 = (await runAt(addDays(D, -7), '09:15')).concat(await runAt(addDays(D, -6), '12:00'));
+ok('10 once only per step: later runs the same / next day send nothing new (no repeats)', !g10.some(o => /\|(bond|sealed|biddue)$/.test(o.key)), g10.map(o => o.key + ' ' + o.step));
+ok('11 a CRM To-Do with every item (for the same people)', TODOS.length === allSoFar() && TODOS.every(t => t.to.length === 3), [TODOS.length, allSoFar()]);
 
 /* ✓ Done from the text link → that item stops */
-const link = flat(TEXTS).find(o => /\|sealed$/.test(o.key)).group.text.split('✓ Done: ')[1];
+/* the grouped text with its ✓ Done link: a copy of the bid on its due day (the one day it is texted) */
+const grpLead = JSON.parse(JSON.stringify(lead)); grpLead.id = 'L_GRP'; grpLead.leadExtra.planRoom.checklist = PR.checklist(F, []);
+const gGrp = (await runAt(D, '07:05', [grpLead])).filter(o => !o.bell);
+ok('11b the morning the Priority 10 bid is due: ONE text (its items for that day), to the estimator only', gGrp.length >= 2 && gGrp.every(o => o.group === gGrp[0].group && o.only.join() === 'est@grayco-cs.com') && /^GrayCo ⏰ .+ · bid due /.test(gGrp[0].group.text) && /• TODAY: BID BOND/.test(gGrp[0].group.text) && (gGrp[0].group.text.match(/bidremind_done=/g) || []).length === 1, gGrp.map(o => [o.key, o.only]));
+const link = gGrp.find(o => /\|sealed$/.test(o.key)).group.text.split('✓ Done: ')[1];
 const gtok = decodeURIComponent(/bidremind_done=([^\s]+)/.exec(link)[1]);
-ok('12a the grouped ✓ Done link is signed and names every item in the text', BR.keysOf(BR.checkToken(gtok)).indexOf('L_BOND|sealed') > -1 && BR.keysOf(BR.checkToken(gtok)).length === 5, BR.checkToken(gtok));
+ok('12a the grouped ✓ Done link is signed and names every item in the text', BR.keysOf(BR.checkToken(gtok)).indexOf('L_GRP|sealed') > -1 && BR.keysOf(BR.checkToken(gtok)).length === gGrp.length, BR.checkToken(gtok));
 const tok = decodeURIComponent(/bidremind_done=([^\s]+)/.exec(BR.doneLink('L_BOND|sealed'))[1]);
 ok('12 the ✓ Done link is signed (a changed one is refused)', BR.checkToken(tok) === 'L_BOND|sealed' && !BR.checkToken(tok.replace(/.$/, c => c === 'a' ? 'b' : 'a')) && !BR.checkToken('L_BOND|bond.000000000000000000000000'));
 await BR.markDone(BR.checkToken(tok), 'Demo Estimator', { kvCas: deps.kvCas, noTodo: true });
@@ -65,12 +75,12 @@ ok('13 3 days before: the bid due goes on; the sealed delivery (✓ Done tapped)
 /* the To-Do ticked done stops it too */
 TODOS.filter(t => /questions/.test(t.id)).forEach(t => { t.done = true; });
 got = await runAt(addDays(D, -5), '07:00');
-ok('14 a To-Do ticked done stops that item (the questions deadline); the MANDATORY pre-bid gets its morning-of at 7 AM', JSON.stringify(kinds(got.map(o => ({ key: o.key, step: o.step })))) === JSON.stringify(['prebid:day']) && /^GrayCo ⏰ TODAY: MANDATORY pre-bid/.test(got[0].text), got.map(o => o.key + ' ' + o.step));
+ok('14 a To-Do ticked done stops that item (the questions deadline); the MANDATORY pre-bid gets its morning-of at 7 AM', JSON.stringify(kinds(got.map(o => ({ key: o.key, step: o.step })))) === JSON.stringify(['prebid:day']) && got[0].bell && /^⏰ TODAY: MANDATORY pre-bid/.test(got[0].text), got.map(o => o.key + ' ' + o.step + ' ' + o.text));
 await runAt(addDays(D, -1), '08:05');
 got = await runAt(D, '06:55');
 ok('15 the bid due day before 7 AM: nothing (the morning-of waits for 7)', got.length === 0, got.map(o => o.key));
 got = await runAt(D, '07:00');
-ok('16 the bid due day at 7 AM: "TODAY: the BID is due" once', got.length === 1 && /\|biddue$/.test(got[0].key) && /TODAY: the BID is due to Demo State Univ\./.test(got[0].text), got.map(o => o.text));
+ok('16 the bid due day at 7 AM: "TODAY: the BID is due" — ONE text, to the estimator', got.length === 1 && !got[0].bell && got[0].only.join() === 'est@grayco-cs.com' && /\|biddue$/.test(got[0].key) && /TODAY: the BID is due to Demo State Univ\./.test(got[0].text), got.map(o => o.text));
 got = await runAt(D, '15:00');
 ok('17 after the due time: nothing', got.length === 0);
 
