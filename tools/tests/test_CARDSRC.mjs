@@ -40,6 +40,28 @@ ok(/^Invoice made by Demo PM Steve on Dec 10, 2026 in Invoices & Payments · car
 ok(/document reader from bill-0042\.pdf \(uploaded by Demo APM\)/.test(CS.madeBy({ madeBy: { kind: 'reader', file: 'bill-0042.pdf', uploadedBy: 'Demo APM' } }, null).text), 'document reader + file + uploader');
 ok(CS.madeBy({}, {}).text === 'Made by: not recorded' && /imported from QuickBooks/.test(CS.madeBy({ source: 'quickbooks' }, null).text), '"Made by: not recorded"; QuickBooks import');
 
+console.log('1b. a change order\'s invoice waits for the CO work (cardsrc-core.js)');
+{
+  const COS = [{ id: 'CO5', pid: 'P1', num: 'CO-1', desc: 'Extra outlets' }];
+  const iv = { id: 'INVC', type: 'client', pid: 'P1', invNum: 'GC-1005-CO-01', amt: 300, status: 'sent' };
+  let cw = CS.coWorkState(iv, COS);
+  ok(cw && cw.waiting && cw.coId === 'CO5' && /CO work not done yet — CO-01 “Extra outlets”/.test(cw.reason), 'CO invoice (found by its number) with the work not done → waiting', cw);
+  ok(CS.coWorkState({ id: 'X', type: 'client', pid: 'P1', coId: 'CO5', amt: 1 }, COS).waiting, 'found by coId too');
+  ok(CS.coWorkState({ id: 'Y', type: 'client', pid: 'P1', invNum: 'GC-1005', amt: 1 }, COS) === null, 'a normal invoice is not a CO invoice');
+  ok(CS.coWorkState(Object.assign({}, iv, { status: 'paid' }), COS) === null && CS.coWorkState(Object.assign({}, iv, { payments: [{ amt: 5 }] }), COS) === null, 'a paid / part-paid CO invoice is never pulled back');
+  cw = CS.coWorkState(iv, [Object.assign({}, COS[0], { workDone: { by: 'Demo PM Steve', at: ago(0) } })]);
+  ok(cw && cw.done && !cw.waiting && cw.how === 'marked', '"CO work done" on the change order → released', cw);
+  cw = CS.coWorkState(iv, [Object.assign({}, COS[0], { progress: 100, progress100At: new Date(Date.now() - 3 * 3600e3).toISOString() })]);
+  ok(cw && cw.waiting && cw.how === 'grace' && Date.parse(cw.until) >= Date.now() + 20 * 3600e3, 'CO progress 100 % three hours ago → still waiting (1-day grace)', cw);
+  cw = CS.coWorkState(iv, [Object.assign({}, COS[0], { progress: 100, progress100At: ago(2) })]);
+  ok(cw && cw.done && cw.how === 'progress', 'CO progress 100 % two days ago → released', cw);
+  const gu = CS.coGraceUntil(Date.parse('2026-12-14T03:00:00Z'));   /* 9 PM Central + 24 h = 9 PM → quiet hours → 7 AM */
+  ok(new Date(gu).toISOString() === '2026-12-15T13:00:00.000Z', 'the grace ending in the quiet hours waits to 7 AM Central (same as job billing)', new Date(gu).toISOString());
+  h = CS.holdFor(iv, null, { cos: COS });
+  ok(h && h.active && h.type === 'cowait' && !h.needsPerson, 'holdFor: a CO invoice not done is held as "cowait" (no Release hold)', h);
+  ok(CS.holdFor(null, { meta: { coWait: { waiting: true, reason: 'CO work not done yet — CO-01' } } }).type === 'cowait', 'the card\'s own snapshot (meta.coWait) holds it where the change orders are not at hand (inbox, 24 h rule)');
+}
+
 /* ── 2. the server ── */
 console.log('2. server: approve refused while held, Release hold, the inbox card, the 24 h rule');
 process.env.SUPABASE_URL = 'https://sb.test'; process.env.SUPABASE_SERVICE_KEY = 'svc-test'; process.env.CRM_URL = 'https://crm.test';
@@ -67,6 +89,11 @@ kvSet('gc_approval_queue', [
 kvSet('invs', [{ id: 'INVH', type: 'client', pid: 'P1', amt: 1250, createdBy: 'Demo PM Steve', created: ago(2) },
   { id: 'INVA', type: 'client', pid: 'P1', amt: 980, notes: 'SEND AFTER ' + FUT + ' per the customer', madeBy: { kind: 'person', name: 'Demo Office', where: 'Invoices & Payments', at: ago(1) } },
   { id: 'INVP', type: 'client', pid: 'P1', amt: 500, attachments: [{ name: 'SEND AFTER ' + PAST + ' - Invoice GC-1003.pdf' }] }]);
+kvSet('projects', [{ id: 'P1', name: 'Demo Job', client: 'Demo Customer', clientEmail: 'cust@example.test', pm: 'Demo PM Steve', status: 'active' }]);
+kvSet('changeOrders', [{ id: 'CO5', pid: 'P1', num: 'CO-1', desc: 'Extra outlets', status: 'approved' }, { id: 'CO6', pid: 'P1', num: 'CO-2', desc: 'Attic fan', status: 'approved' }]);
+{ const l = JSON.parse(KV.get('invs').value); l.push({ id: 'INVC', type: 'client', pid: 'P1', invNum: 'GC-1005-CO-01', amt: 300, status: 'sent', createdAt: new Date().toISOString(), date: new Date().toISOString().slice(0, 10) },
+  { id: 'INVD', type: 'client', pid: 'P1', invNum: 'GC-1005-CO-02', amt: 210, status: 'sent', createdAt: new Date().toISOString(), date: new Date().toISOString().slice(0, 10) }); kvSet('invs', l); }
+{ const l = JSON.parse(KV.get('gc_approval_queue').value); l.push(aqItem('appr_inv_C', { title: 'Invoice #GC-1005-CO-01 $300.00 to Demo Customer', meta: { invoiceId: 'INVC', by: 'server' } })); kvSet('gc_approval_queue', l); }
 const portal = require(path.join(FN, 'portal.js'));
 const ADMIN = { ok: true, email: 'demo-owner@grayco-cs.com', name: 'Demo Owner', admin: true, role: 'admin' };
 const aq = () => JSON.parse(KV.get('gc_approval_queue').value);
@@ -83,7 +110,23 @@ a = await portal._core.approvalAction({ op: 'approve', id: 'appr_inv_H' }, ADMIN
 ok(!(a.out && a.out.held), 'after the release Approve & send is no longer refused for the hold (the normal send path runs)', a.out);
 a = await portal._core.approvalAction({ op: 'approve', id: 'appr_inv_P' }, ADMIN);
 ok(!(a.out && a.out.held), 'a SEND AFTER date that has passed does not hold the card', a.out);
+/* patch CARDSRC: change-order invoices wait for the CO work */
+a = await portal._core.approvalAction({ op: 'approve', id: 'appr_inv_C' }, ADMIN);
+ok(a.status === 409 && a.out.held && a.out.hold.type === 'cowait' && /CO work not done yet/.test(a.out.error), 'Approve & send on a CO invoice whose work is not done → refused, nothing sent', a.out);
+a = await portal._core.approvalAction({ op: 'holdrelease', id: 'appr_inv_C' }, ADMIN);
+ok(a.status === 409 && /CO work done/.test(a.out.error), 'Release hold cannot skip the CO work', a.out);
+let qm = await portal._core.queueInvoiceMail('INVD', null);
+ok(qm.out && qm.out.queued === false && qm.out.coWait && !aq().some(x => x.id === 'appr_inv_INVD'), 'a new CO invoice (work not done) gets NO invoice e-mail card', qm.out);
+qm = await portal._core.queueInvoiceMail('INVC', null);
+ok(qm.out && qm.out.coWait && aq().find(x => x.id === 'appr_inv_C').meta.coWait.waiting === true && aq().find(x => x.id === 'appr_inv_C').status === 'waiting', 'the CO card made before the rule: kept (no delete), stamped "CO work not done yet"', aq().find(x => x.id === 'appr_inv_C').meta);
+{ const l = JSON.parse(KV.get('changeOrders').value); l[0].workDone = { by: 'Demo PM Steve', at: new Date().toISOString() }; kvSet('changeOrders', l); portal._core._reset && portal._core._reset(); }
+qm = await portal._core.queueInvoiceMail('INVC', null);
+ok(qm.out && qm.out.already && aq().find(x => x.id === 'appr_inv_C').meta.coWait === null, 'CO work done → the card\'s waiting snapshot is cleared (back in the send queue)', qm.out);
+a = await portal._core.approvalAction({ op: 'approve', id: 'appr_inv_C' }, ADMIN);
+ok(!(a.out && a.out.held), 'CO work done → Approve & send is no longer refused for the CO', a.out);
 const AA = require(path.join(FN, '_lib/autoappr.js'));
+ok(AA.excluded(aqItem('z2', { kind: 'invoice', title: 'Invoice CO', meta: { coWait: { waiting: true, reason: 'CO work not done yet — CO-02' } } }), AA.cfgOf({})) === 'hold', 'the 24 h rule never takes a CO invoice card that waits for the work');
+
 ok(AA.excluded(aqItem('z', { kind: 'lead_assign', title: 'DO NOT SEND — lead', meta: {} }), AA.cfgOf({})) === 'hold', 'the 24 h rule never takes a card with hold words');
 const IB = require(path.join(FN, '_lib/apprinbox.js'));
 const rawH = aqItem('appr_inv_X', { kind: 'payment_reminder', title: 'Reminder — Demo Customer', madeBy: { kind: 'automation', name: 'Payment reminders' }, attachments: [{ name: 'HOLD - Invoice GC-1009.pdf' }], meta: {} });
@@ -99,7 +142,16 @@ ok(/const hd = await holdForItem\(item\); if \(hd && hd\.active\) return \{ ok: 
 /* ── 3. the page ── */
 console.log('3. the page (harness)');
 const H = await import(pathToFileURL(process.env.GC_HARNESS || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_N.mjs').href);
-const { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor, onFn } = H;
+const { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor, onFn, storage } = H;
+/* patch CARDSRC2: real files in the stubbed company file store (sb:crm-files/<sha256>.<ext>) */
+const crypto = require('crypto');
+const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
+const PDF2 = Buffer.concat([PDF, Buffer.from('% the legacy copy\n')]);
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+const sha = b => crypto.createHash('sha256').update(b).digest('hex');
+const PDF_REF = 'sb:crm-files/' + sha(PDF) + '.pdf', PDF2_PATH = 'crm-files/' + sha(PDF2) + '.pdf', PNG_PATH = 'crm-files/' + sha(PNG) + '.png', GONE_REF = 'sb:crm-files/' + sha(Buffer.from('never uploaded')) + '.pdf';
+const SIGNED_EXPIRED = 'https://ieeonhpfahmwwecizdut.supabase.co/storage/v1/object/sign/' + PNG_PATH + '?token=expired.123';
+function putFiles(){ storage.set(PDF_REF.slice(3), { body: PDF, type: 'application/pdf', at: Date.now() }); storage.set(PNG_PATH, { body: PNG, type: 'image/png', at: Date.now() }); storage.set(PDF2_PATH, { body: PDF2, type: 'application/octet-stream', at: Date.now() }); }
 const OWNER = 'owner.cardsrc@grayco-cs.com';
 ACCOUNTS[OWNER] = { id: 'u-csown', name: 'Demo Owner CS', role: 'admin' };
 const pitem = (id, extra) => Object.assign(aqItem(id), { pm: 'Demo Owner CS', createdAt: ago(0.1), updatedAt: ago(0.1), adminSince: ago(0.1) }, extra);
@@ -107,16 +159,28 @@ function seed(){
   resetCloud();
   cset('users', [{ id: 'u1', name: 'Demo Owner CS', email: OWNER, role: 'Admin', payType: 'owner', active: true }, { id: 'u2', name: 'Demo PM Steve', email: 'demo-pm@grayco-cs.com', role: 'Project Manager', active: true }]);
   cset('projects', [{ id: 'P1', name: 'Demo Kitchen Job', client: 'Demo Customer', address: '10 Demo Rd, Memphis TN', autoPO: 'D101', status: 'active', pm: 'Demo Owner CS', contract: 1, type: 'Residential', createdAt: ago(30), updatedAt: ago(30) }]);
-  const invs = [{ id: 'INVH', type: 'client', pid: 'P1', invNum: 'GC-1001-CO-01', amt: 1250, status: 'sent', createdBy: 'Demo PM Steve', created: ago(2) },
-    { id: 'INVA', type: 'client', pid: 'P1', invNum: 'GC-1002-CO-01', amt: 980, status: 'sent', notes: 'SEND AFTER ' + FUT + ' per the customer', madeBy: { kind: 'reader', file: 'customer-po-77.pdf', uploadedBy: 'Demo PM Steve', at: ago(1) } },
-    { id: 'INVO', type: 'client', pid: 'P1', invNum: 'GC-1004', amt: 640, status: 'sent', madeBy: { kind: 'person', name: 'Demo PM Steve', where: 'Invoices & Payments', at: ago(1) } }];
+  const invs = [{ id: 'INVH', type: 'client', pid: 'P1', invNum: 'GC-1001', amt: 1250, status: 'sent', createdBy: 'Demo PM Steve', created: ago(2), attachments: [{ name: 'HOLD UNTIL WORK DONE - Invoice GC-1001-CO-01.pdf', ref: PDF_REF, type: 'application/pdf' }] },
+    { id: 'INVA', type: 'client', pid: 'P1', invNum: 'GC-1002', amt: 980, status: 'sent', notes: 'SEND AFTER ' + FUT + ' per the customer', madeBy: { kind: 'reader', file: 'customer-po-77.pdf', uploadedBy: 'Demo PM Steve', at: ago(1) } },
+    { id: 'INVO', type: 'client', pid: 'P1', invNum: 'GC-1004', amt: 640, status: 'sent', madeBy: { kind: 'person', name: 'Demo PM Steve', where: 'Invoices & Payments', at: ago(1) },
+      attachments: [{ name: 'A photo (data).png', data: 'data:image/png;base64,' + PNG.toString('base64'), type: 'image/png' },   /* patch CARDSRC2: every file shape */
+        { name: 'B bill (ref only).pdf', ref: PDF_REF, type: 'application/pdf' },
+        { name: 'C bill (legacy path)', storage_path: PDF2_PATH },
+        { name: 'D photo (expired signed link).png', url: SIGNED_EXPIRED },
+        { name: 'E bill (missing).pdf', ref: GONE_REF, type: 'application/pdf' },
+        { name: 'F photo (old session).png', data: 'blob:https://crm.test/0000-dead' }] },
+    { id: 'INVC', type: 'client', pid: 'P1', invNum: 'GC-1005-CO-01', amt: 300, status: 'sent', createdBy: 'Demo PM Steve', created: ago(0.5) },
+    { id: 'INVD', type: 'client', pid: 'P1', invNum: 'GC-1005-CO-02', amt: 210, status: 'sent', createdBy: 'Demo PM Steve', created: ago(0.5) }];
   cset('invs', invs); cset('invoices', invs);
   cset('gc_approval_queue', [
     pitem('appr_inv_H', { title: 'Invoice #GC-1001-CO-01 $1,250.00 to Demo Customer', meta: { invoiceId: 'INVH', by: 'server', amount: 1250 }, madeBy: { kind: 'automation', name: 'Invoice e-mail queueing', auto: 'invoice_email_queue' }, attachments: [{ name: 'HOLD UNTIL WORK DONE - Invoice GC-1001-CO-01.pdf', kind: 'pdf', invoiceId: 'INVH' }] }),
     pitem('appr_inv_A', { title: 'Invoice #GC-1002-CO-01 $980.00 to Demo Customer', meta: { invoiceId: 'INVA', by: 'server', amount: 980 }, attachments: [{ name: 'SEND AFTER ' + FUT + ' - Invoice GC-1002-CO-01.pdf', kind: 'pdf', invoiceId: 'INVA' }] }),
     pitem('appr_inv_O', { title: 'Invoice #GC-1004 $640.00 to Demo Customer', meta: { invoiceId: 'INVO', by: 'server', amount: 640 } }),
-    pitem('appr_misc_N', { kind: 'weekly_update_x', title: 'Weekly note to Demo Customer', meta: {} })]);
-  ['expenses', 'schedule', 'leads', 'subs', 'vendors', 'punch', 'customers', 'cos', 'changeOrders', 'estimates', 'projectDocs'].forEach(k => cset(k, []));
+    pitem('appr_misc_N', { kind: 'weekly_update_x', title: 'Weekly note to Demo Customer', meta: {} }),
+    pitem('appr_inv_C', { title: 'Invoice #GC-1005-CO-01 $300.00 to Demo Customer', meta: { invoiceId: 'INVC', by: 'server', amount: 300 }, madeBy: { kind: 'automation', name: 'Invoice e-mail queueing', auto: 'invoice_email_queue' } })]);
+  ['expenses', 'schedule', 'leads', 'subs', 'vendors', 'punch', 'customers', 'cos', 'estimates', 'projectDocs'].forEach(k => cset(k, []));
+  cset('changeOrders', [{ id: 'CO5', pid: 'P1', num: 'CO-1', desc: 'Extra outlets', amt: 300, status: 'approved', date: ago(1).slice(0, 10) }, { id: 'CO6', pid: 'P1', num: 'CO-2', desc: 'Attic fan', amt: 210, status: 'approved', date: ago(1).slice(0, 10) }]);
+  cset('cos', [{ id: 'CO5', pid: 'P1', num: 'CO-1', desc: 'Extra outlets', amt: 300, status: 'approved', date: ago(1).slice(0, 10) }, { id: 'CO6', pid: 'P1', num: 'CO-2', desc: 'Attic fan', amt: 210, status: 'approved', date: ago(1).slice(0, 10) }]);
+  putFiles();
 }
 const PORTAL_CALLS = [];
 onFn('portal', ({ body }) => {
@@ -167,6 +231,79 @@ try {
   ok(door && (door.held || door.none) && PORTAL_CALLS.filter(x => x === 'approve').length === pre, 'the shared approve door refuses a held card (nothing posted)', door);
   if (SHOTS) { await A.ev(k => { const e = document.querySelector('.apx-row[data-k="' + k + '"]'); if (e) e.scrollIntoView({ block: 'start' }); }, KH); await sleep(400); await p.screenshot({ path: path.join(SHOTS, 'desktop_approvals_hold_madeby.png') }); }
   if (SHOTS) { await phone(); await sleep(900); await A.ev(k => { const e = document.querySelector('.apx-row[data-k="' + k + '"]'); if (e) e.scrollIntoView({ block: 'start' }); }, KH); await sleep(400); await p.screenshot({ path: path.join(SHOTS, 'phone_approvals_hold_madeby.png') }); await desk(); await sleep(600); }
+  /* ── patch CARDSRC2: the file viewer (every file shape, fresh bytes, "File missing — upload again"), the hold in the viewer ── */
+  const view = () => A.ev(async () => {
+    const v = document.getElementById('apxd-view'); if (!v) return null;
+    const b = v.querySelector('.apxd-body'), im = b && b.querySelector('img.apxd-img'), fr = b && b.querySelector('iframe.apxd-frame');
+    let head = '';
+    if (fr) { try { const r = await fetch(fr.src); const u = new Uint8Array(await r.arrayBuffer()); head = String.fromCharCode.apply(null, Array.from(u.slice(0, 5))); } catch (e) { head = 'ERR ' + e.message; } }
+    return { title: (v.querySelector('.apxd-hd b') || {}).textContent || '', kind: b && b.getAttribute('data-apxf-kind'), shown: b && b.getAttribute('data-apxd-shown'), missing: !!(b && b.querySelector('[data-apxf-missing]')), missText: (b && b.querySelector('[data-apxf-missing]') || {}).textContent || '',
+      upBtn: !!(b && b.querySelector('[data-apxf-missing] [data-apxd-add]')), imgOk: !!(im && im.complete && im.naturalWidth > 0), brokenImg: !!(im && im.complete && im.naturalWidth === 0), frame: !!fr, head,
+      hold: (v.querySelector('.apxf-hold') || {}).textContent || '', approveOn: !!v.querySelector('[data-apxd-act="approve"]'), approveOff: !!v.querySelector('.apxd-act.approve[disabled]'), acts: [...v.querySelectorAll('.apxd-ft button')].map(x => (x.disabled ? '[off] ' : '') + x.textContent.trim()) };
+  });
+  const settle = async () => { for (let i = 0; i < 40; i++) { const s = await A.ev(() => { const b = document.querySelector('#apxd-view .apxd-body'); if (!b) return false; if (b.querySelector('[data-apxf-missing],[data-apxf-offline]')) return true; const im = b.querySelector('img.apxd-img'); if (im) return im.complete; return !!b.getAttribute('data-apxd-shown'); }); if (s) break; await sleep(150); } await sleep(250); return view(); };
+  const chip = async (k, i) => { await A.ev(() => { const x = document.querySelector('#apxd-view [data-apxd-close]'); if (x) x.click(); }); await sleep(200);
+    await A.ev(([k, i]) => { const b = document.querySelector('.apx-row[data-k="' + k + '"] .apxd-chip[data-apxd-i="' + i + '"]'); if (b) b.click(); }, [k, i]); return settle(); };
+  const vH = await chip(KH, 0); console.log('   viewer HOLD', JSON.stringify(vH));
+  ok(vH && vH.kind === 'pdf' && vH.frame && vH.head === '%PDF-' && !vH.brokenImg, 'HOLD card chip "HOLD UNTIL WORK DONE - Invoice …" (a ref-only file) opens its PDF in the viewer — no broken image', vH);
+  ok(vH && /On hold: HOLD UNTIL WORK DONE/.test(vH.hold) && !vH.approveOn && vH.approveOff, 'the viewer shows the hold banner and its Approve & send is off', vH);
+  if (SHOTS) { await desk(); await sleep(300); await p.screenshot({ path: path.join(SHOTS, 'desktop_viewer_hold_pdf.png') }); }
+  const shapes = [];
+  for (let i = 0; i < 6; i++) shapes.push(await chip(KO, i));
+  console.log('   shapes', JSON.stringify(shapes.map(x => x && { k: x.kind, m: x.missing, img: x.imgOk, head: x.head, s: x.shown })));
+  ok(shapes[0] && shapes[0].kind === 'img' && shapes[0].imgOk, 'data: picture → shown inline', shapes[0]);
+  ok(shapes[1] && shapes[1].kind === 'pdf' && shapes[1].head === '%PDF-', 'a file kept only under ref (no data) → its PDF in the viewer', shapes[1]);
+  ok(shapes[2] && shapes[2].kind === 'pdf' && shapes[2].head === '%PDF-', 'legacy storage path (no extension in the name) → the PDF, type read from the bytes', shapes[2]);
+  ok(shapes[3] && shapes[3].kind === 'img' && shapes[3].imgOk, 'an expired signed storage link → fetched fresh from the store, picture shown', shapes[3]);
+  ok(shapes[4] && shapes[4].missing && /File missing — upload again/.test(shapes[4].missText) && shapes[4].upBtn && !shapes[4].brokenImg, 'a file not in the store → "File missing — upload again" + ⬆ Upload again (no broken image)', shapes[4]);
+  ok(shapes[5] && shapes[5].missing && !shapes[5].brokenImg, 'a link from an old session → "File missing — upload again"', shapes[5]);
+  if (SHOTS) { await p.screenshot({ path: path.join(SHOTS, 'desktop_viewer_missing.png') }); await phone(); await sleep(700); await chip(KO, 4); await p.screenshot({ path: path.join(SHOTS, 'phone_viewer_missing.png') }); await chip(KO, 1); await p.screenshot({ path: path.join(SHOTS, 'phone_viewer_pdf.png') }); await desk(); await sleep(500); }
+  const again = await chip(KO, 1);
+  ok(again && again.kind === 'pdf' && again.head === '%PDF-', 'the same file opened a second time (after the viewer closed) still shows — a fresh link each look', again);
+  /* 📎 Attachments (n) and 📄 Open document go through the same viewer */
+  const attBtn = await A.ev(k => { const e = document.querySelector('.apx-row[data-k="' + k + '"]'); const b = e && [...e.querySelectorAll('button')].find(x => /^📎 Attachments \(\d+\)/.test(x.textContent.trim())); if (b) { document.querySelector('#apxd-view [data-apxd-close]') && document.querySelector('#apxd-view [data-apxd-close]').click(); b.click(); } return b ? b.textContent.trim() : ''; }, KO);
+  const vAtt = await settle();
+  ok(/Attachments \(6\)/.test(attBtn) && vAtt && vAtt.kind === 'img' && vAtt.imgOk && /Invoice/.test(vAtt.title), '📎 Attachments (6) opens the viewer on the first file (all six as tabs)', { attBtn, vAtt });
+  const od = await A.ev(() => { const st = window._gcFileDl && window._gcFileDl.resolve({ storagePath: 'crm-files/' + 'a'.repeat(64) + '.pdf' }); return { resolver: !!window._gcFileDl, st, apx: window._gcApxFile && window._gcApxFile.state() }; });
+  ok(od.resolver && od.st && od.st.kind === 'ref' && od.apx && od.apx.resolver && od.apx.missing >= 2, 'one shared resolver (filedl.js _gcFileDl) behind the viewer', od);
+  await A.ev(() => { const x = document.querySelector('#apxd-view [data-apxd-close]'); if (x) x.click(); });
+
+  /* ── patch CARDSRC: change-order invoices wait for the CO work ── */
+  await waitFor(A, () => { const l = (window._crm && (window._crm.invoices || window._crm.invs)) || []; const c = l.find(x => x && x.id === 'INVC'); return !!(c && c.status === 'draft' && c.coWait); }, null, 15000);
+  const dr = await A.ev(() => { const l = (window._crm && (window._crm.invoices || window._crm.invs)) || []; const g = id => { const x = l.find(y => y && y.id === id) || {}; return { st: x.status, was: x.coWaitWas, w: !!x.coWait }; }; return { C: g('INVC'), D: g('INVD'), O: g('INVO'), H: g('INVH') }; });
+  ok(dr.C.st === 'draft' && dr.C.was === 'sent' && dr.D.st === 'draft' && dr.O.st === 'sent' && dr.H.st === 'sent', 'CO invoices (work not done) became drafts (status kept to come back); other invoices untouched', dr);
+  await showCard(KO); await sleep(1200);
+  const cw = await A.ev(() => { const d = document.querySelector('details[data-csrc-cow]'); const main = [...document.querySelectorAll('.apx-list .apx-row')].filter(e => !e.closest('details[data-csrc-cow]')).map(e => e.getAttribute('data-k'));
+    const inG = d ? [...d.querySelectorAll('.apx-row')].map(e => ({ k: e.getAttribute('data-k'), banner: (e.querySelector('[data-csrc-cowait]') || {}).textContent || '', btns: [...e.querySelectorAll('.apx-bs button')].map(b => (b.disabled ? '[off] ' : '') + b.textContent.trim()), approve: !!e.querySelector('[data-apx-act$="|approve"]') })) : null;
+    return { summary: d ? d.querySelector('summary').textContent : '', open: d ? d.open : null, main, inG }; });
+  console.log('   CO group', JSON.stringify(cw));
+  const gC = cw.inG && cw.inG.find(x => x.k === 'ap2:appr_inv_C');
+  ok(cw.summary && /^⏳ Waiting — CO work not done yet \(\d\)/.test(cw.summary) && cw.open === false, 'a collapsed "⏳ Waiting — CO work not done yet (n)" group', cw.summary);
+  ok(!cw.main.includes('ap2:appr_inv_C') && !cw.main.includes('inv:INVC') && !cw.main.includes('inv:INVD'), 'the CO invoice cards are out of the send queue', cw.main);
+  ok(gC && /Waiting — CO work not done yet/.test(gC.banner) && !gC.approve && gC.btns.includes('[off] ⏳ Waiting — CO work not done') && gC.btns.includes('✅ CO work done → invoice now'), 'its card (kept, not deleted): banner, Approve & send off, "CO work done → invoice now"', gC);
+  ok((cw.inG || []).filter(x => x.k === 'inv:INVC').length === 0, 'one card per CO invoice in the group (no duplicate draft card)', cw.inG);
+  const doorC = await A.ev(() => Promise.resolve(window._gcApprovalAct ? window._gcApprovalAct('appr_inv_C', 'approve') : { none: true }));
+  ok(doorC && (doorC.coWait || doorC.none), 'the shared approve door refuses it too', doorC);
+  if (SHOTS) { await A.ev(() => { const d = document.querySelector('details[data-csrc-cow]'); if (d) { d.open = true; d.scrollIntoView({ block: 'start' }); } }); await sleep(500); await p.screenshot({ path: path.join(SHOTS, 'desktop_co_waiting_group.png') }); await phone(); await sleep(800); await A.ev(() => { const d = document.querySelector('details[data-csrc-cow]'); if (d) d.scrollIntoView({ block: 'start' }); }); await sleep(300); await p.screenshot({ path: path.join(SHOTS, 'phone_co_waiting_group.png') }); await desk(); await sleep(400); }
+  const q0 = PORTAL_CALLS.filter(x => x === 'queue').length;
+  await A.ev(() => { const d = document.querySelector('details[data-csrc-cow]'); if (d) d.open = true; const b = document.querySelector('[data-csrc-codone="ap2:appr_inv_C"]'); if (b) b.click(); });
+  await waitFor(A, () => { const l = (window._crm && (window._crm.invoices || window._crm.invs)) || []; const c = l.find(x => x && x.id === 'INVC'); return !!(c && c.status === 'sent'); }, null, 10000);
+  await sleep(800);
+  const afterC = await A.ev(() => { const l = (window._crm && (window._crm.invoices || window._crm.invs)) || []; const c = l.find(x => x && x.id === 'INVC') || {}; const co = ((window._crm && window._crm.changeOrders) || []).find(x => x && x.id === 'CO5') || {};
+    return { st: c.status, coWait: !!c.coWait, done: !!c.coWorkDone, coDone: !!co.workDone, by: co.workDoneBy || '', co6: !!(((window._crm && window._crm.changeOrders) || []).find(x => x && x.id === 'CO6') || {}).workDone }; });
+  ok(afterC.st === 'sent' && !afterC.coWait && afterC.coDone && afterC.by === 'Demo Owner CS' && !afterC.co6, '"CO work done → invoice now": CO-1 marked done (who), its invoice out of draft; CO-2 untouched', afterC);
+  ok(PORTAL_CALLS.filter(x => x === 'queue').length > q0 && !PORTAL_CALLS.includes('approve'), 'it asks for the normal invoice e-mail card (queue) — nothing approved or sent', PORTAL_CALLS);
+  await showCard('ap2:appr_inv_C'); await sleep(1200);
+  const cBack = await card('ap2:appr_inv_C');
+  const inGroup = await A.ev(() => !!document.querySelector('details[data-csrc-cow] .apx-row[data-k="ap2:appr_inv_C"]'));
+  ok(cBack && cBack.approveBtn && !inGroup && !/Waiting/.test(cBack.hold), 'the card is back in the send queue with Approve & send', { cBack, inGroup });
+  /* the job's COs tab: ✅ CO work done beside each change order */
+  await A.ev(() => { const sp = document.createElement('span'); sp.setAttribute('data-apxd-line', 'co|CO6'); sp.setAttribute('data-apxd-pid', 'P1'); sp.id = 'test-co6'; document.body.appendChild(sp); window._gcCardSrc.coRows(); });
+  const coBtn = await A.ev(() => { const b = document.querySelector('[data-csrc-codone="co:CO6"]'); const t = b ? b.textContent.trim() : ''; if (b) b.click(); return t; });
+  await waitFor(A, () => { const l = (window._crm && (window._crm.invoices || window._crm.invs)) || []; const c = l.find(x => x && x.id === 'INVD'); return !!(c && c.status === 'sent'); }, null, 10000);
+  const afterD = await A.ev(() => { window._gcCardSrc.coRows(); const l = (window._crm && (window._crm.invoices || window._crm.invs)) || []; const c = l.find(x => x && x.id === 'INVD') || {}; const n = document.querySelector('#test-co6 + [data-csrc-corow]'); return { st: c.status, row: n ? n.textContent.trim() : '' }; });
+  ok(coBtn === '✅ CO work done' && afterD.st === 'sent' && /✅ Work done · Demo Owner CS/.test(afterD.row), 'the change order row’s "✅ CO work done" releases its invoice and then says who marked it', { coBtn, afterD });
+
   /* Release hold */
   await A.ev(k => { const b = document.querySelector('[data-csrc-release="' + k + '"]'); if (b) b.click(); }, KH);
   await waitFor(A, () => { const l = (window._gcCustApprovals && window._gcCustApprovals().all) || []; const x = l.find(y => y.id === 'appr_inv_H'); return !!(x && x.holdRelease) || !!(window._gcCardSrc && !window._gcCardSrc.held({ key: 'ap2:appr_inv_H', src: 'queue', id: 'appr_inv_H' })); }, null, 15000);

@@ -118,8 +118,60 @@ function sourcesFor(rec, item){
   }
   var seen = {}; return out.filter(function(x){ var k = x.text; if (seen[k]) return false; seen[k] = 1; return true; });
 }
+/* ── patch CARDSRC (owner 12/14: "these are created change orders and they will be invoiced when done") ──
+   A change order's invoice is a DRAFT until the change order's work is done: a person taps "✅ CO work done" (PM / office / admin),
+   or the CO's own progress reaches 100 % and the 1-day grace has passed (the same grace as job billing, patch STAGESYNC: 24 h, and
+   when that ends in the quiet hours 7 PM–7 AM Central, at 7 AM). Until then: no invoice e-mail card, not billed / not in A/R.
+   The change order itself (the customer's signature) is not touched. */
+var CO_NUM_RE = /-CO-?0*(\d+)\s*$/i, CO_GRACE_MS = 24 * 3600e3;
+function num(v){ var x = parseFloat(String(v == null ? '' : v).replace(/[$,%\s]/g, '')); return isFinite(x) ? x : 0; }
+function cHour(ms){ try { var o = {}; new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(ms)).forEach(function(x){ o[x.type] = x.value; }); return { h: (+o.hour) % 24, m: +o.minute, sec: +o.second }; } catch (e) { var d = new Date(ms - 6 * 3600e3); return { h: d.getUTCHours(), m: d.getUTCMinutes(), sec: d.getUTCSeconds() }; } }
+function coGraceUntil(atMs){
+  var t = num(atMs) + CO_GRACE_MS, h = cHour(t).h;
+  if (!(h >= 19 || h < 7)) return t;
+  for (var i = 0; i < 60 && cHour(t).h !== 7; i++) t += 15 * 60e3;
+  var c = cHour(t); return t - (c.m * 60e3 + c.sec * 1e3) - (t % 1000);
+}
+function coNo(c){ var m = /(\d+)\s*$/.exec(s(c && (c.num || c.coNum || c.coNumber || c.number))); return m ? +m[1] : 0; }
+function invNo(inv){ return s(inv && (inv.invNum || inv.number || inv.invoiceNumber || inv.num)); }
+/* is this invoice a change order's? → { co (or null), coId, n } */
+function coLinkOf(inv, cos){
+  if (!inv || typeof inv !== 'object') return null;
+  if (/sub|vendor|bill|expense|cost/.test(low(inv.type))) return null;
+  var id = s(inv.coId || inv.changeOrderId || inv.fromCoId || (inv.co && typeof inv.co === 'object' ? inv.co.id : '')), m = CO_NUM_RE.exec(invNo(inv));
+  if (!id && !m && inv.isCO !== true && !/^(co|change_?order)$/i.test(s(inv.source || inv.kind))) return null;
+  var L = arr(cos), co = id ? L.filter(function(c){ return c && s(c.id) === id; })[0] || null : null;
+  if (!co && m) { var pid = s(inv.pid || inv.projectId || inv.jobId); co = L.filter(function(c){ return c && c.deleted !== true && s(c.pid || c.projectId) === pid && coNo(c) === +m[1]; })[0] || null; }
+  return { co: co, coId: id || s(co && co.id), n: m ? +m[1] : coNo(co) };
+}
+function coPct(c){ if (!c) return 0; var v = [c.progress, c.pct, c.percentComplete, c.pctComplete, c.complete].filter(function(x){ return x != null && x !== ''; })[0]; return num(v); }
+/* → null (not a CO invoice, or already billed) | { waiting, done, how, coId, label, reason, until } */
+function coWorkState(inv, cos, now){
+  var lk = coLinkOf(inv, cos); if (!lk) return null;
+  now = isFinite(now) ? +now : Date.now();
+  var st = low(inv.status);
+  if (!inv.coWait && (/paid|partial|void|deleted|cancel/.test(st) || arr(inv.payments).length || num(inv.paidAmt || inv.amtPaid) > 0 || inv.qbId || inv.qbKey || s(inv.sentAt || inv.emailedAt || inv.sentToCustomerAt))) return null;   /* already out the door: a record, never pulled back */
+  var co = lk.co, label = 'CO' + (lk.n ? '-' + (lk.n < 10 ? '0' : '') + lk.n : '') + (co && s(co.desc || co.title) ? ' “' + s(co.desc || co.title).slice(0, 60) + '”' : '');
+  var mk = (co && (co.workDone && typeof co.workDone === 'object' ? co.workDone : (co.workDoneAt ? { at: co.workDoneAt, by: s(co.workDoneBy) } : null))) || (inv.coWorkDone && typeof inv.coWorkDone === 'object' ? inv.coWorkDone : null);
+  if (mk) return { waiting: false, done: true, how: 'marked', by: s(mk.by), at: s(mk.at), coId: lk.coId, label: label };
+  if (co && coPct(co) >= 100) {
+    var at = Date.parse(s(co.progress100At || co.completedAt || co.progressAt || co.updatedAt));
+    var until = isFinite(at) ? coGraceUntil(at) : 0;
+    if (!until || now >= until) return { waiting: false, done: true, how: 'progress', coId: lk.coId, label: label };
+    return { waiting: true, done: false, how: 'grace', coId: lk.coId, label: label, until: new Date(until).toISOString(), reason: 'CO work not done yet — ' + label + ' reached 100 %; the invoice is made after the 1-day grace (' + shortDay(until) + ')' };
+  }
+  return { waiting: true, done: false, how: 'open', coId: lk.coId, label: label, reason: 'CO work not done yet — ' + label + ' is invoiced when its work is marked done' };
+}
+function coWaitHold(cw){
+  return { active: true, type: 'cowait', phrase: 'CO work not done yet', until: s(cw.until), reason: cw.reason, from: 'change order', text: '', sig: 'cowait', needsPerson: false, released: null, all: [], coWait: cw };
+}
 function holdFor(rec, item, opts){
   opts = Object.assign({}, opts || {});
+  /* patch CARDSRC: a change order's invoice waits for the CO work (live from the change orders when the caller has them, else the
+     card's own snapshot meta.coWait that the server keeps) */
+  var cw = Array.isArray(opts.cos) ? coWorkState(rec, opts.cos, opts.now) : null;
+  if (!Array.isArray(opts.cos) && item && item.meta && item.meta.coWait && item.meta.coWait.waiting) cw = item.meta.coWait;
+  if (cw && cw.waiting) return coWaitHold(cw);
   if (!opts.release && item && item.holdRelease) opts.release = item.holdRelease;
   if (!opts.ref) { var r = Date.parse(s((item && item.createdAt) || (rec && (rec.createdAt || rec.created || rec.date)))); if (isFinite(r)) opts.ref = r; }
   return holdOf(sourcesFor(rec, item), opts);
@@ -194,7 +246,7 @@ function madeBy(rec, item, ctx){
 }
 
 var API = { parseDay: parseDay, dayLabel: dayLabel, scan: scan, holdOf: holdOf, holdFor: holdFor, sourcesFor: sourcesFor, madeBy: madeBy, recLine: recLine, cardLine: cardLine,
-  AUTO_NAMES: AUTO_NAMES, WHERE_OF: WHERE_OF, cday: cday };
+  AUTO_NAMES: AUTO_NAMES, WHERE_OF: WHERE_OF, cday: cday, coLinkOf: coLinkOf, coWorkState: coWorkState, coGraceUntil: coGraceUntil, coWaitHold: coWaitHold };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 else root.GCCardSrc = API;
 })(typeof window !== 'undefined' ? window : this);

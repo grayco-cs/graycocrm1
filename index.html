@@ -103730,6 +103730,7 @@ window._gcNormalizeInvoice = function(inv){
     }
   }
 
+  if(inv.coWait && String(inv.status||'').toLowerCase()==='draft') return false;   /* patch CARDSRC2: a change order's invoice waits (draft) until the CO work is done */
   var before = inv.status+'|'+inv.due+'|'+inv.dueDate+'|'+inv.sentDate;
   var st=String(inv.status||'').toLowerCase();
 
@@ -181038,7 +181039,8 @@ function build0(){
     var dr = {}; xs.forEach(function(r){ if (r && r.drop) dr[s(r.drop)] = 1; }); if (Object.keys(dr).length) out = out.filter(function(r){ return !dr[s(r.key).replace(/#\d+$/, '')]; });   /* patch COIAPPR: the rich row replaces the plain set row */
     xs.forEach(add); } catch (e) { warn(e); } });
   if (sc.kind === 'office') pmOptRows(out, add, Q, now);   /* patch APOFFICE2 */
-  return { scope: sc, rows: coKeep(denyFilter(out)), now: now };   /* patch COLEAK2 */
+  var cwS = { rows: coKeep(denyFilter(out)), wait: [] }; try { if (W._gcCardSrc && W._gcCardSrc.coWaitSplit) cwS = W._gcCardSrc.coWaitSplit(cwS.rows); } catch (e) { warn(e); }   /* patch CARDSRC2: CO work not done yet */
+  return { scope: sc, rows: cwS.rows, coWait: cwS.wait, now: now };   /* patch COLEAK2 */
 }
 /* patch COLEAK2 (owner 11/12: Construction's approvals on the Mitigation pages): with one company picked, the Approvals tab rows and
    the set behind the badge / To-Do chip are that company's — a row on a job follows the job; a lead to assign follows the lead; an
@@ -181285,7 +181287,7 @@ function trimSet(r){
   var c = denyTodos();
   var total = 0, parts = [];
   Object.keys(r.groups).forEach(function(g){
-    r.groups[g] = arr(r.groups[g]).filter(function(x){ var k = bareKey(x && x.id), m = /^td:hot1:asg:(.+)$/.exec(k); if (m && typeof W._gcLeadsToAssign === 'function' && !asgOpen()[m[1]]) return false; return !(k && (c.open[k] || isGone(k))); });
+    r.groups[g] = arr(r.groups[g]).filter(function(x){ var k = bareKey(x && x.id), m = /^td:hot1:asg:(.+)$/.exec(k); if (m && typeof W._gcLeadsToAssign === 'function' && !asgOpen()[m[1]]) return false; return !(k && (c.open[k] || isGone(k) || (W._gcCardSrc && W._gcCardSrc.coWaitKey && W._gcCardSrc.coWaitKey(k)))); });   /* patch CARDSRC2: CO work not done yet — not counted */
     if (coOn()) r.groups[g] = r.groups[g].filter(function(x){ try { return keyOk(x && x.id); } catch (e) { return true; } });   /* patch COLEAK2 */   /* an assigned lead never comes back from the To-Do's last snapshot */
     var n = r.groups[g].length; total += n; if (n && LBLC[g]) parts.push(n + ' ' + (n === 1 ? LBLC[g][0] : LBLC[g][1]));
   });
@@ -182114,15 +182116,16 @@ function adProjDocs(){
   if (Date.now() - AD.docAt > 20000 && typeof W.idbGet === 'function') { AD.docAt = Date.now(); try { Promise.resolve(W.idbGet('projectDocs')).then(function(v){ if (Array.isArray(v)) AD.docs = v.filter(function(d){ return d && d.apxFor; }); }, function(){}); } catch (e) {} }
   return AD.docs;
 }
-function adIsSrc(v){ return typeof v === 'string' && /^(data:|https?:|blob:|sb:)/i.test(v.trim()); }
+function adIsSrc(v){ return typeof v === 'string' && (/^(data:|https?:|blob:|sb:)/i.test(v.trim()) || !!(W._gcApxFile && W._gcApxFile.isRef(v))); }   /* patch CARDSRC2 */
 function adTypeOf(name, type, src){ var t = low(type), n = low(name) + ' ' + low(String(src || '').slice(0, 40)); if (/pdf/.test(t) || /\.pdf\b|application\/pdf/.test(n)) return 'pdf'; if (/^image\//.test(t) || /\.(png|jpe?g|gif|webp|heic)\b|data:image\//.test(n)) return 'img'; return 'file'; }
 /* every file on a record: fileData / fileUrl / pdfUrl / receipt / photo …, and the attachments / files / docs lists */
 function adFromRec(rec, out){
   if (!rec || typeof rec !== 'object') return;
   var nm = s(rec.fileName || rec.filename || rec.pdfName);
   ['fileData', 'fileUrl', 'pdfUrl', 'pdf', 'receiptUrl', 'receipt', 'receiptPhoto', 'receiptImg', 'photo', 'imgData', 'imageUrl'].forEach(function(k){ var v = rec[k]; if (adIsSrc(v)) out.push({ name: nm || (/receipt/i.test(k) ? 'Receipt' : 'Document'), type: s(rec.fileType || rec.fileMime), src: s(v) }); else if (v && typeof v === 'object' && adIsSrc(v.ref || v.url || v.data)) out.push({ name: s(v.name) || nm || 'Document', type: s(v.type), src: s(v.ref || v.url || v.data) }); });
+  if (W._gcApxFile) W._gcApxFile.extra(rec, nm, out);   /* patch CARDSRC2: ref / storage path / signed link at the top of the record */
   var f = rec._files; if (f && typeof f === 'object') Object.keys(f).forEach(function(k){ var x = f[k]; if (x && adIsSrc(x.ref || x.url || x.data)) out.push({ name: s(x.name) || nm || 'Document', type: s(x.type), src: s(x.ref || x.url || x.data) }); });
-  [rec.attachments, rec.files, rec.docs, rec.documents, rec.receipts].forEach(function(l){ arr(l).forEach(function(x){ if (!x) return; if (adIsSrc(x)) { out.push({ name: 'Document', type: '', src: s(x) }); return; } var v = x.ref || x.url || x.data || x.src || x.fileData || x.href; if (adIsSrc(v)) out.push({ name: s(x.name || x.fileName || x.title) || 'Document', type: s(x.type || x.mime), src: s(v) }); }); });
+  [rec.attachments, rec.files, rec.docs, rec.documents, rec.receipts].forEach(function(l){ arr(l).forEach(function(x){ if (!x) return; if (adIsSrc(x)) { out.push({ name: 'Document', type: '', src: s(x) }); return; } var v = (W._gcApxFile ? W._gcApxFile.srcOf(x) : '') || x.ref || x.url || x.data || x.src || x.fileData || x.href; if (adIsSrc(v))   /* patch CARDSRC2 */ out.push({ name: s(x.name || x.fileName || x.title) || 'Document', type: s(x.type || x.mime), src: s(v) }); }); });
 }
 function adInvoice(id){ id = s(id); if (!id) return null; return arr(crm().invoices).filter(function(i){ return i && s(i.id) === id; })[0] || null; }
 function adExpense(id){ id = s(id); if (!id) return null; return arr(crm().expenses).filter(function(e){ return e && s(e.id) === id; })[0] || null; }
@@ -182142,7 +182145,7 @@ function adLineDocs(k, id){
   if (k === 'inv') { var iv = adInvoice(id); adFromRec(iv, out); var sp = adPdfs()[s(id)]; if (sp && adIsSrc(sp.data)) out.push({ name: s(sp.name) || 'Sub invoice PDF', type: s(sp.type), src: s(sp.data) }); }
   if (k === 'exp') adFromRec(adExpense(id), out);
   if (k === 'co') adFromRec(adCo(id), out);
-  adProjDocs().forEach(function(d){ if (d && !d.deleted && s(d.apxFor) === k + ':' + s(id) && adIsSrc(d.ref || d.data || d.url)) out.push({ name: s(d.name) || 'Document', type: s(d.type), src: s(d.ref || d.data || d.url) }); });
+  adProjDocs().forEach(function(d){ if (d && !d.deleted && s(d.apxFor) === k + ':' + s(id) && adIsSrc((W._gcApxFile && W._gcApxFile.srcOf(d)) || d.ref || d.data || d.url)) out.push({ name: s(d.name) || 'Document', type: s(d.type), src: s((W._gcApxFile && W._gcApxFile.srcOf(d)) || d.ref || d.data || d.url) }); });
   arr(AD.lineLocal[k + '|' + id]).forEach(function(x){ out.push(x); });
   var seen = {}; return out.filter(function(d){ if (seen[d.src]) return false; seen[d.src] = 1; return true; });
 }
@@ -182151,7 +182154,7 @@ function adDocs(r){
   var out = [];
   if (w.k === 'queue') { adFromRec(w.x, out); if (w.inv) out = out.concat(adLineDocs('inv', w.inv)); out = out.concat(odGate(w.x)); }   /* patch OPENDOC */
   else out = adLineDocs(w.k, w.id);
-  adProjDocs().forEach(function(d){ if (d && !d.deleted && s(d.apxFor) === s(r.key) && adIsSrc(d.ref || d.data || d.url)) out.push({ name: s(d.name) || 'Document', type: s(d.type), src: s(d.ref || d.data || d.url) }); });
+  adProjDocs().forEach(function(d){ if (d && !d.deleted && s(d.apxFor) === s(r.key) && adIsSrc((W._gcApxFile && W._gcApxFile.srcOf(d)) || d.ref || d.data || d.url)) out.push({ name: s(d.name) || 'Document', type: s(d.type), src: s((W._gcApxFile && W._gcApxFile.srcOf(d)) || d.ref || d.data || d.url) }); });
   arr(AD.local[r.key]).forEach(function(d){ out.push(d); });
   var seen = {}; return out.filter(function(d){ var k = d.src.length > 200 ? d.src.slice(0, 120) + d.src.length : d.src; if (seen[k]) return false; seen[k] = 1; return true; });
 }
@@ -182189,15 +182192,16 @@ function adDraw(docs, title, i){
   if (!v) { v = D.createElement('div'); v.id = 'apxd-view'; v.setAttribute('data-gc-keep', '1'); v.setAttribute('role', 'dialog'); v.setAttribute('aria-label', 'Document'); D.body.appendChild(v); }
   D.documentElement.classList.add('apxd-open');
   var x = docs[i] || docs[0], key = esc(ADV.key || '');
-  var acts = ADV.key && !ADV.line ? '<div class="apxd-acts">' + ['approve', 'note', 'deny'].map(function(a){ var b = D.querySelector('[data-apx-act$="|' + cssq(ADV.key) + '|' + a + '"]'); return b && !b.disabled ? '<button type="button" class="apxd-act ' + a + '" data-apxd-act="' + a + '">' + esc(b.textContent) + '</button>' : ''; }).join('') + '</div>' : '';
+  var acts = ADV.key && !ADV.line ? '<div class="apxd-acts">' + ['approve', 'note', 'deny'].map(function(a){ if (a === 'approve' && W._gcApxFile && W._gcApxFile.heldKey(ADV.key)) return W._gcApxFile.offBtn(ADV.key);   /* patch CARDSRC2 */ var b = D.querySelector('[data-apx-act$="|' + cssq(ADV.key) + '|' + a + '"]'); return b && !b.disabled ? '<button type="button" class="apxd-act ' + a + '" data-apxd-act="' + a + '">' + esc(b.textContent) + '</button>' : ''; }).join('') + '</div>' : '';
   v.innerHTML = '<div class="apxd-hd">' + (ADV.key && !ADV.line ? '<button type="button" class="apxd-back" data-od-back="' + key + '">↩ Back</button>' : '') /* patch OPENDOC */ + '<b>' + esc(title || 'Document') + '</b><button type="button" class="apxd-x" data-apxd-close="1" aria-label="Close">✕</button></div>'
     + (docs.length > 1 ? '<div class="apxd-tabs">' + docs.map(function(d, j){ return '<button type="button" class="apxd-tab' + (j === i ? ' on' : '') + '" data-apxd-tab="' + j + '">' + esc(d.name.length > 28 ? d.name.slice(0, 26) + '…' : d.name) + '</button>'; }).join('') + '</div>' : '')
+    + (W._gcApxFile ? W._gcApxFile.holdBar(ADV) : '')   /* patch CARDSRC2 */
     + '<div class="apxd-body"><div class="apxd-load">Opening ' + esc(x ? x.name : '') + '…</div></div>'
     + '<div class="apxd-ft">' + acts + '<button type="button" class="apxd-add2" data-apxd-add="' + key + '"' + (ADV.line ? ' data-apxd-line-add="' + esc(ADV.line.k + '|' + ADV.line.id) + '" data-apxd-pid="' + esc(ADV.line.pid) + '"' : '') + '>📎 Add another file</button></div>';
   if (!x) return;
   var body = v.querySelector('.apxd-body'), want = x.src;
-  adResolve(x.src).then(function(url){
-    if (!D.getElementById('apxd-view') || !body.isConnected) return;
+  (W._gcApxFile ? W._gcApxFile.render(body, x, ADV) : adResolve(x.src)).then(function(url){   /* patch CARDSRC2: fresh bytes, every shape, "File missing" */
+    if (url === false || !D.getElementById('apxd-view') || !body.isConnected) return;
     if (ADV.url && ADV.url !== url && /^blob:/.test(ADV.url)) { try { URL.revokeObjectURL(ADV.url); } catch (e) {} }
     ADV.url = url;
     var ty = adTypeOf(x.name, x.type, want);
@@ -182224,7 +182228,7 @@ function odAllDocs(){
 }
 function odFile(d){
   if (!d || d.deleted === true) return null;
-  var v = [d.ref, d.data, d.url, d.fileData, d.fileUrl, d.pdfUrl, d.src].filter(adIsSrc)[0];
+  var v = (W._gcApxFile ? W._gcApxFile.srcOf(d) : '') || [d.ref, d.data, d.url, d.fileData, d.fileUrl, d.pdfUrl, d.src].filter(adIsSrc)[0];   /* patch CARDSRC2 */
   return v ? { name: s(d.name || d.fileName || d.title) || 'Document', type: s(d.type || d.mime || d.fileType), src: s(v) } : null;
 }
 /* the thing a "Put in the customer portal" approval is about: meta.type d (a Files & Docs record) · l (the job's portal link) · g (its Google Doc) */
@@ -182456,6 +182460,7 @@ function tabHtml(){
   var lim = UI.lim || 25;   /* patch TODOPERF: the first 25, then "Show more" */
   h += list.length ? '<div class="apx-list">' + (ROWH = list.slice(0, lim).map(function(r){ return { k: r.key, h: rowHtml(r, now, 'tab') }; })).map(function(o){ return '<div class="apx-ri" data-ri="' + esc(o.k) + '" style="display:contents">' + o.h + '</div>'; }).join('')   /* APPRFAST2: one wrapper per card */ + '</div>' + (list.length > lim ? '<button type="button" class="apx-more" data-apx-more="1">Show more (' + (list.length - lim) + ')</button>' : '')
     : '<div class="apx-empty">' + (!UI.f ? '✓ Nothing is waiting on ' + (sc.preview ? 'them' : 'you') + ' right now.' : UI.f === 'office' ? '✓ Nothing is escalated to the office right now (an approval goes up after 24 hours with no answer).' : 'Nothing here.') + '</div>'   /* patch BTNFIX: Escalated says what it shows */;
+  if (B.coWait && B.coWait.length && W._gcCardSrc) h += W._gcCardSrc.coWaitGroup(B.coWait, function(r){ return rowHtml(r, now, 'cow'); });   /* patch CARDSRC2: ⏳ Waiting — CO work not done yet */
   h += sentBackHtml(sc);   /* APPRFAST2 + patch SENTBACK: ↩ Sent back — not sent yet */
   var rec = recent(sc, now), rh = ''; try { rh = W._gcApprHist ? W._gcApprHist.recentHtml(sc, now, rec) : ''; } catch (e) { warn(e); rh = ''; }   /* patch APPRHIST */
   if (rh) return h + rh + '</div>';
@@ -326673,6 +326678,7 @@ try { console.log('[GC] Xactimate / MICA buttons (patch XACTBTN): _gcXactBtn.sta
 <script src="apprinbox.js" defer></script>   <!-- patch APPRINBOX: the Approvals inbox -->
 <script src="opendoc.js" defer></script>   <!-- patch OPENDOC: template library in the staff palette; the viewer's Back -->
 <script src="cardsrc-core.js"></script><script src="cardsrc.js"></script>   <!-- patch CARDSRC --> Made by on every approval card; hold words stop Approve &amp; send -->
+<script src="apxfile.js"></script>   <!-- patch CARDSRC2 --> the Approvals viewer opens every file shape fresh; "File missing — upload again"; hold banner in the viewer -->
 <script id="gc-patch-statelic">
 /* __GC_PATCH_STATELIC__ — patch STATELIC (owner 12/11: "when making estimate in CRM make sure we have the correct license number for the
    correct state we are doing work in and the auto 3.5% contractor tax for MS jobs"; clarified: "the template in CRM will have all 3").

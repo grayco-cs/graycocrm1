@@ -2030,13 +2030,24 @@ async function queueInvoiceMail(invId, who, opts){
   if (!ij) return { status: 404, out: { ok: false, retry: true, error: 'The invoice (or its job) is not in the cloud yet.' } };
   const r = ij.r, p = ij.p;
   if (!jaAllows(data, p, 'invoiceEmail')) return { status: 200, out: { ok: true, off: 'invoiceEmail', queued: false, error: 'Invoice e-mails are turned off for this job (⚙ Automations).' } };   /* patch JA */
+  /* patch CARDSRC (owner 12/14): a change order's invoice is a draft until the CO work is done — no e-mail card; a card made before
+     this rule gets the "CO work not done yet" snapshot (it leaves the send queue; nothing is deleted) */
+  const cwN = coWaitOf(data, r);
+  if (cwN) {
+    const cur0 = await kvListRead(AQ_KEY);
+    const ids = cur0 ? cur0.list.filter(function(x){ return x && x.status === 'waiting' && (s(x.id) === 'appr_inv_' + s(r.id) || s((x.meta || {}).invoiceId) === s(r.id)); }).map(function(x){ return s(x.id); }) : [];
+    try { await coWaitStamp(ids, cwN); } catch (e) {}
+    return { status: 200, out: { ok: true, queued: false, coWait: cwN, cards: ids, error: cwN.reason + ' — no invoice e-mail card until then.' } };
+  }
   if (!isCustomerInvoice(r)) return { status: 400, out: { ok: false, notReady: true, error: 'A draft (or an invoice still in review) is not e-mailed.' } };
   try { await GL().loadCutoff(); } catch (e) {}
   if (GL().isOld(invSourceAt(r))) return { status: 200, out: { ok: true, queued: false, beforeGoLive: true, error: 'This invoice is dated before the go-live cutoff — it is never e-mailed automatically (it is in the customer portal).' } };   /* patch GOLIVE2 */
   const qid = 'appr_inv_' + s(r.id);
   const cur = await kvListRead(AQ_KEY);
-  if (cur && cur.list.some(function(x){ return s(x.id) === qid || (x.status !== 'rejected' && s((x.meta || {}).invoiceId) === s(r.id)); }))
+  if (cur && cur.list.some(function(x){ return s(x.id) === qid || (x.status !== 'rejected' && s((x.meta || {}).invoiceId) === s(r.id)); })) {
+    try { await coWaitStamp(cur.list.filter(function(x){ return x && x.status === 'waiting' && (s(x.id) === qid || s((x.meta || {}).invoiceId) === s(r.id)); }).map(function(x){ return s(x.id); }), null); } catch (e) {}   /* patch CARDSRC: the CO work is done → the card's "waiting" snapshot is cleared */
     return { status: 200, out: { ok: true, id: qid, already: true } };
+  }
   const view = await buildView(data, p);
   const to = s(view.customer.email) || AM().firstTo(data, p, '');   /* patch APEMAILS: or the account's accounts payable */
   if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(to)) {   /* patch CUSTREACH: no e-mail is fine when it goes to the portal (active) or by text */
@@ -2053,6 +2064,14 @@ async function queueInvoiceMail(invId, who, opts){
     madeBy: { kind: 'automation', name: 'Invoice e-mail queueing', auto: 'invoice_email_queue' } });
   return { status: q ? 200 : 502, out: { ok: !!q, id: qid, queued: !!q, title: title } };
 }
+/* patch CARDSRC: keep the cards' "CO work not done yet" snapshot (meta.coWait) in step — the inbox and the 24 h rule read it; nothing is sent */
+async function coWaitStamp(ids, cw){
+  if (!ids || !ids.length) return 0;
+  const want = cw ? { waiting: true, coId: s(cw.coId), label: s(cw.label), reason: s(cw.reason), until: s(cw.until), how: s(cw.how) } : null;
+  const r = await kvListUpdate(AQ_KEY, function(l){ let n = 0; l.forEach(function(x){ if (!x || ids.indexOf(s(x.id)) < 0 || x.status !== 'waiting') return; const had = (x.meta || {}).coWait || null; if (JSON.stringify(had) === JSON.stringify(want)) return; x.meta = Object.assign({}, x.meta || {}, { coWait: want }); n++; });
+    return n ? { list: l, check: function(){ return true; }, result: n } : null; });
+  return r && r.ok ? r.result || 0 : 0;
+}
 /* patch CARDSRC: an invoice's hold texts (its notes / description / attached file names) and its "made by" line, as kept on the card */
 function invCardSrc(r){
   let holdSrc = [], invMadeBy = '';
@@ -2065,10 +2084,13 @@ async function holdForItem(item, data){
   if (!item) return null;
   let rec = null;
   const invId = s((item.meta || {}).invoiceId);
-  if (invId) { try { const d = data || await crmData(false); rec = listOf(d, ['invs', 'invoices']).find(function(x){ return s(x && x.id) === invId; }) || null; } catch (e) { rec = null; } }
-  try { return CS().holdFor(rec, item); } catch (e) { return null; }
+  let cos = null;
+  if (invId) { try { const d = data || await crmData(false); rec = listOf(d, ['invs', 'invoices']).find(function(x){ return s(x && x.id) === invId; }) || null; cos = listOf(d, ['changeOrders', 'cos']); } catch (e) { rec = null; } }
+  try { return CS().holdFor(rec, item, cos ? { cos: cos } : null); } catch (e) { return null; }   /* patch CARDSRC: + a change order's invoice waits for the CO work */
 }
-function holdSay(h){ return 'On hold: ' + h.reason + (h.type === 'after' ? '. It is not sent before then.' : '. Not sent — a person taps \u201cRelease hold\u201d first.'); }
+function holdSay(h){ if (h.type === 'cowait') return h.reason + '. Not sent — tap \u201cCO work done \u2192 invoice now\u201d when the work is done.'; return 'On hold: ' + h.reason + (h.type === 'after' ? '. It is not sent before then.' : '. Not sent — a person taps \u201cRelease hold\u201d first.'); }
+/* patch CARDSRC: a change order's invoice still waiting for the CO work (→ the state, or null) */
+function coWaitOf(data, r){ try { const cw = CS().coWorkState(r, listOf(data, ['changeOrders', 'cos'])); return cw && cw.waiting ? cw : null; } catch (e) { return null; } }
 /* every new client invoice gets its e-mail approval (portal-reminders runs this every hour; the CRM asks at once) */
 async function queueNewInvoices(opts){
   opts = opts || {};
@@ -2081,6 +2103,7 @@ async function queueNewInvoices(opts){
   const out = { ok: true, queued: 0, skipped: 0 };
   for (const r of listOf(data, ['invs', 'invoices'])) {
     if (!invMailWanted(r) || have['appr_inv_' + s(r.id)] || have['inv:' + s(r.id)]) continue;
+    if (coWaitOf(data, r)) { out.coWait = (out.coWait || 0) + 1; continue; }   /* patch CARDSRC: a change order's invoice waits for the CO work */
     const q = await queueInvoiceMail(s(r.id), null, { data: data });
     if (q.out && q.out.queued) out.queued++; else out.skipped++;
   }
@@ -2088,9 +2111,10 @@ async function queueNewInvoices(opts){
   try {
     const invs = {}; listOf(data, ['invs', 'invoices']).forEach(function(r){ if (r && r.id) invs[s(r.id)] = r; });
     const fix = {}; cur.list.forEach(function(x){ const id = s((x.meta || {}).invoiceId); if (!x || x.status !== 'waiting' || !id || !invs[id]) return; const c = invCardSrc(invs[id]);
-      if (JSON.stringify(c.holdSrc) !== JSON.stringify(arr(x.meta.holdSrc)) || c.invMadeBy !== s(x.meta.invMadeBy)) fix[s(x.id)] = c; });
+      const cw = coWaitOf(data, invs[id]); c.coWait = cw ? { waiting: true, coId: s(cw.coId), label: s(cw.label), reason: s(cw.reason), until: s(cw.until), how: s(cw.how) } : null;
+      if (JSON.stringify(c.holdSrc) !== JSON.stringify(arr(x.meta.holdSrc)) || c.invMadeBy !== s(x.meta.invMadeBy) || JSON.stringify(c.coWait) !== JSON.stringify(x.meta.coWait || null)) fix[s(x.id)] = c; });
     if (Object.keys(fix).length) {
-      await kvListUpdate(AQ_KEY, function(l){ let n = 0; l.forEach(function(x){ const c = x && fix[s(x.id)]; if (!c || x.status !== 'waiting') return; x.meta = Object.assign({}, x.meta || {}, { holdSrc: c.holdSrc, invMadeBy: c.invMadeBy }); n++; });
+      await kvListUpdate(AQ_KEY, function(l){ let n = 0; l.forEach(function(x){ const c = x && fix[s(x.id)]; if (!c || x.status !== 'waiting') return; x.meta = Object.assign({}, x.meta || {}, { holdSrc: c.holdSrc, invMadeBy: c.invMadeBy, coWait: c.coWait }); n++; });
         return n ? { list: l, check: function(){ return true; } } : null; });
       out.holdRefreshed = Object.keys(fix).length;
     }
@@ -2955,6 +2979,7 @@ async function approvalAction(body, who){
   if (op === 'holdrelease') {
     const hd = await holdForItem(it0);
     if (!hd) return { status: 200, out: { ok: true, item: it0, hold: null } };
+    if (hd.active && hd.type === 'cowait') return { status: 409, out: { ok: false, hold: hd, error: hd.reason + ' — tap \u201cCO work done \u2192 invoice now\u201d when the work is done.' } };   /* patch CARDSRC */
     if (hd.active && !hd.needsPerson) return { status: 409, out: { ok: false, hold: hd, error: 'This one waits for its date (' + hd.reason + ') — it cannot be released early here.' } };
     const rr = await upd(function(x){ x.holdRelease = { sig: hd.sig, by: me.by, email: me.email, role: me.role, at: now, phrase: hd.phrase }; x.log = arr(x.log).concat([{ at: now, by: me.by, what: '\u25b6 Hold released (' + hd.phrase + ') — not sent; it still needs Approve & send' }]).slice(-30); }, function(z){ return !!(z.holdRelease && z.holdRelease.at === now); });
     if (!rr.ok || !rr.result) return { status: 409, out: { ok: false, error: 'Could not save it — look again.' } };
