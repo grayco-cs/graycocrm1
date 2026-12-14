@@ -78,7 +78,9 @@ function resolve(d, depth){
 var CHK = new Map(), CHKQ = [], CHKN = 0, STATS = { checks: 0, missing: 0, downloads: 0, opens: 0, fails: 0 };
 function sbUrl(){ var u = s(W.__GC_FILEDL_SB__); if (!u) { try { u = s(localStorage.getItem('grayco_sb_url')); } catch (e) {} } return (u || 'https://ieeonhpfahmwwecizdut.supabase.co').replace(/\/$/, ''); }
 function keyOf(d){ var r = resolve(d); return r.kind === 'ref' ? r.value : (s(d && d.id) ? 'id:' + s(d.id) : ''); }
-function stateOf(d){ var r = resolve(d); if (r.kind === 'none') return 'missing'; if (r.kind !== 'ref') return 'ok'; return CHK.get(r.value) || 'unknown'; }
+function archOf(d){ return d && d.fileArchive && typeof d.fileArchive === 'object' ? d.fileArchive : null; }   /* patch JOBARCHIVE: in the job ZIP (jobarchive-ui.js) */
+function archMsg(d){ var a = archOf(d); return (s(a && a.note) || 'Archived') + ' — ' + nameOf(d) + ' is in the job ZIP (📦 Archive / ♻ Restore from ZIP on the job).'; }
+function stateOf(d){ if (archOf(d)) return 'archived'; var r = resolve(d); if (r.kind === 'none') return 'missing'; if (r.kind !== 'ref') return 'ok'; return CHK.get(r.value) || 'unknown'; }
 function isMissing(d){ return stateOf(d) === 'missing'; }
 function setState(ref, st){ var was = CHK.get(ref); CHK.set(ref, st); if (st === 'missing' && was !== 'missing') STATS.missing++; SIG = ''; }
 function lookup(ref){
@@ -143,6 +145,7 @@ function saveBlob(b, name){
 }
 function missingMsg(d){ return 'File missing — upload again (' + nameOf(d) + ' is not in the company file storage).'; }
 function download(d){
+  if (archOf(d)) { toast(archMsg(d)); return Promise.resolve(false); }
   var r = resolve(d);
   if (r.kind === 'url') { STATS.downloads++; try { W.open(r.value, '_blank', 'noopener'); } catch (e) {} return Promise.resolve(true); }
   if (r.kind === 'none' || isMissing(d)) { toast(missingMsg(d)); SIG = ''; paint(); return Promise.resolve(false); }
@@ -155,6 +158,7 @@ function download(d){
   });
 }
 function open(d){
+  if (archOf(d)) { toast(archMsg(d)); return false; }
   var r = resolve(d);
   if (r.kind === 'none' || isMissing(d)) { toast(missingMsg(d)); SIG = ''; paint(); return false; }
   if (r.kind === 'url') { STATS.opens++; try { W.open(r.value, '_blank', 'noopener'); } catch (e) {} return true; }
@@ -306,6 +310,7 @@ function css(){
   st.textContent = '.gcfdl-miss{display:inline-flex;align-items:center;gap:6px;margin-left:8px;padding:1px 8px;border-radius:999px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:11px;font-weight:700;white-space:nowrap}' +
     '.gcfdl-miss button{border:1px solid #b91c1c;background:#fff;color:#b91c1c;border-radius:6px;padding:0 6px;font:700 11px inherit;cursor:pointer;min-height:20px}' +
     '[data-gcfdl-off]{opacity:.35;cursor:not-allowed!important}' +
+    '.gcfdl-arc{display:inline-flex;align-items:center;margin-left:8px;padding:1px 8px;border-radius:999px;background:#f5f3ff;border:1px solid #ddd6fe;color:#5b21b6;font-size:11px;font-weight:700;white-space:nowrap}' +
     '#gcfdl-bar{display:flex;flex-direction:column;gap:6px;margin:8px 0;font:13px/1.45 Inter,-apple-system,Segoe UI,Arial,sans-serif}' +
     '#gcfdl-bar .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;border-radius:10px;padding:8px 12px}' +
     '#gcfdl-bar .miss{background:#fef2f2;border:1px solid #fecaca;color:#7f1d1d}#gcfdl-bar .ct{background:#fffbeb;border:1px solid #fcd34d;color:#78350f}' +
@@ -326,6 +331,14 @@ function markRows(){
     var d = docById(el.getAttribute('data-gc-fdl-open')); if (!d) return;
     var st = stateOf(d); if (st === 'unknown') check(d).then(function(){ SIG = ''; });
     var row = rowOf(el), badge = row && row.querySelector('.gcfdl-miss'), dl = row && row.querySelector('button[title="Download"],button[data-gcfdl-off]');
+    var ab = row && row.querySelector('.gcfdl-arc');
+    if (st === 'archived') {   /* patch JOBARCHIVE */
+      if (badge) badge.remove();
+      if (!ab) { ab = D.createElement('span'); ab.className = 'gcfdl-arc'; ab.setAttribute('data-gcfdl-arc', s(d.id)); ab.textContent = '🗄 ' + (s(archOf(d).note) || 'Archived'); el.insertAdjacentElement('afterend', ab); }
+      if (dl && !dl.hasAttribute('data-gcfdl-off')) { dl.setAttribute('data-gcfdl-off', '1'); dl.setAttribute('aria-disabled', 'true'); dl.title = s(archOf(d).note) || 'Archived'; }
+      return;
+    }
+    if (ab) ab.remove();
     if (st === 'missing') {
       if (!badge) { badge = D.createElement('span'); badge.className = 'gcfdl-miss'; badge.setAttribute('data-gcfdl-miss', s(d.id));
         badge.innerHTML = 'File missing — upload again' + (typeof W._setProjectDocs === 'function' ? ' <button type="button" data-gcfdl-re="' + esc(d.id) + '">⬆ Upload again</button>' : '');
@@ -339,6 +352,7 @@ function markRows(){
   Array.prototype.forEach.call(D.querySelectorAll('a[data-gc-fdl-dl]'), function(a){
     var id = a.getAttribute('data-gc-fdl-dl'); if (!id) return; var d = docById(id); if (!d || d.link) return;
     var st = stateOf(d); if (st === 'unknown') check(d).then(function(){ SIG = ''; });
+    if (st === 'archived') { if (!a.hasAttribute('data-gcfdl-off')) { a.setAttribute('data-gcfdl-off', '1'); a.setAttribute('data-gcfdl-was', a.textContent); a.textContent = '🗄 ' + (s(archOf(d).note) || 'Archived'); a.style.color = '#5b21b6'; } return; }   /* patch JOBARCHIVE */
     var miss = st === 'missing', on = a.hasAttribute('data-gcfdl-off');
     if (miss && !on) { a.setAttribute('data-gcfdl-off', '1'); a.setAttribute('data-gcfdl-was', a.textContent); a.textContent = 'File missing — upload again'; a.style.color = '#b91c1c'; }
     else if (!miss && on) { a.removeAttribute('data-gcfdl-off'); a.textContent = a.getAttribute('data-gcfdl-was') || '⬇ Download'; a.style.color = ''; }
@@ -378,7 +392,7 @@ D.addEventListener('click', function(e){
   var b = t.closest('[data-gcfdl-re]'); if (b) { e.preventDefault(); e.stopPropagation(); reupload(b.getAttribute('data-gcfdl-re')); return; }
   b = t.closest('[data-gcfdl-ct]'); if (b) { var j = openJob(); if (j) readContract(j.id, b.getAttribute('data-gcfdl-ct')); return; }
   b = t.closest('[data-gcfdl-ctno]'); if (b) { var j2 = openJob(); if (j2) DISMISS[j2.id] = 1; SIG = ''; paint(); return; }
-  b = t.closest('[data-gcfdl-off]'); if (b) { e.preventDefault(); e.stopPropagation(); var id = b.getAttribute('data-gc-fdl-dl'); if (!id) { var r = b.closest('div'); var o = r && r.parentElement && r.parentElement.querySelector('[data-gc-fdl-open]'); id = o && o.getAttribute('data-gc-fdl-open'); } var d = id ? docById(id) : null; toast(d ? missingMsg(d) : 'File missing — upload again'); }
+  b = t.closest('[data-gcfdl-off]'); if (b) { e.preventDefault(); e.stopPropagation(); var id = b.getAttribute('data-gc-fdl-dl'); if (!id) { var r = b.closest('div'); var o = r && r.parentElement && r.parentElement.querySelector('[data-gc-fdl-open]'); id = o && o.getAttribute('data-gc-fdl-open'); } var d = id ? docById(id) : null; toast(d ? (archOf(d) ? archMsg(d) : missingMsg(d)) : 'File missing — upload again'); }
 }, true);
 SI.call(W, paint, 1500);   /* local only: the DOM; each file is looked up once per session */
 
