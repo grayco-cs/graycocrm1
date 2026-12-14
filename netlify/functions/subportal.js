@@ -480,8 +480,9 @@ async function apprHold(userId, jobId){
   if (!s(userId)) return [];
   let p = null; try { const r = await getRow('users', s(userId)); p = r && r.data; } catch (e) { p = null; }
   if (!p || p.role !== 'sub') return [];
+  const notAppr = p.approved !== true ? ['GrayCo approval of this sub\'s sign-up (✅ Approvals → Approve first)'] : [];   /* patch PORTALOPEN: they may bid before approval; award waits for it */
   let job = null; try { const jr = jobId ? await getRow('jobs', s(jobId)) : null; job = jr && jr.data; } catch (e) { job = null; }
-  try { return (await require('./_lib/paperwait.js').approvalHold(job || {}, pwDeps(s(userId), p), { profileMissing: stMustFinish(p) ? stMissing(p) : [] })).list; } catch (e) { return []; }
+  try { return notAppr.concat((await require('./_lib/paperwait.js').approvalHold(job || {}, pwDeps(s(userId), p), { profileMissing: stMustFinish(p) ? stMissing(p) : [] })).list); } catch (e) { return notAppr; }
 }
 async function papersMissing(userId, profile){
   let items = []; try { const r = await getRow('subdocs', userId); items = arr(r && r.data && r.data.items); } catch (e) { items = []; }
@@ -746,6 +747,14 @@ function signedInAt(tok){
     const ts = (Array.isArray(p.amr) ? p.amr : []).map(function(x){ return Number(x && x.timestamp) || 0; }).filter(Boolean);
     const t = ts.length ? Math.min.apply(null, ts) : Number(p.iat) || 0; return t ? t * 1000 : 0; } catch (e) { return 0; }
 }
+/* patch PORTALOPEN (owner 12/14, binding: "Make sure everyone can get on the portal tonight"): a sub who signed up and is NOT approved yet
+   still sees the jobs they were invited to (and open public jobs of their trade), opens / downloads / measures the plans and sends a bid
+   — the same as an approved sub. GrayCo's approval (and the papers) gate only awarding / accepting the bid (apprHold, both sites).
+   Kept out: a ⛔ blocked, denied / revoked, turned-off or previously removed account, and a sign-up whose e-mail is not confirmed.
+   Messages / questions to GrayCo still wait for approval (patch SUBSEC). */
+function pendingBidder(p){
+  return !!p && p.role === 'sub' && p.approved !== true && p.bidsRevoked !== true && !p.blockedSub && p.signinDisabled !== true && !p.prevRemoved && !svUnconfirmed(p) && okEmail(low(p.email));
+}
 function subAcctCheck(profile, t){
   if (profile.signinDisabled === true) throw Fail(401, 'This account is turned off. Please call GrayCo ' + OFFICE_PHONE + '.');
   const out = Date.parse(s(profile.signedOutAt));
@@ -783,7 +792,7 @@ async function whoAmI(event){
   }
   /* patch SUPPLIER: a supplier signs in the same way (isSub: the same account paths); isSupplier keeps the sub-only parts (labor bids,
      COI papers) away from them and gives them material quotes + their POs / bills */
-  return { email: t.email, uid: t.uid, staff: null, profile: profile, isAdmin: false, isSub: true, isSupplier: profile.role === 'supplier', approved: profile.approved === true };
+  return { email: t.email, uid: t.uid, staff: null, profile: profile, isAdmin: false, isSub: true, isSupplier: profile.role === 'supplier', approved: profile.approved === true, mayBid: profile.approved === true || pendingBidder(profile) };   /* patch PORTALOPEN */
 }
 /* patch PORTALTEAM (owner 11/23: "let their sign up be for everyone in their companies"): an ACTIVE team member of a bid-site company
    (_lib/portalteam.js, company 'sp:<profile id>') is that company here — its jobs, bids, papers, messages — with their own sign-in
@@ -807,7 +816,7 @@ async function teamWho(t, own){
   if (!comp || (comp.role !== 'sub' && comp.role !== 'supplier')) return null;
   if (comp.signinDisabled === true) throw Fail(401, 'This account is turned off. Please call GrayCo ' + OFFICE_PHONE + '.');
   const out = Date.parse(s(m.signedOutAt)); if (out && t.at && t.at < out - 2000) throw Fail(401, 'Please sign in again.');
-  return { email: t.email, uid: t.uid, staff: null, profile: comp, isAdmin: false, isSub: true, isSupplier: comp.role === 'supplier', approved: comp.approved === true,
+  return { email: t.email, uid: t.uid, staff: null, profile: comp, isAdmin: false, isSub: true, isSupplier: comp.role === 'supplier', approved: comp.approved === true, mayBid: comp.approved === true || pendingBidder(comp),   /* patch PORTALOPEN */
     member: { id: s(m.id), name: s(m.name), email: low(m.email), company: s(m.company) } };
 }
 /* ── patch SUBSEC (owner 12/10: "if I take someone out of the portal they are out for good") — _lib/subgone.js ── */
@@ -829,7 +838,7 @@ async function goneCut(old, who, why, on){
 const PENDING_OK = ['me', 'load', 'save', 'upload', 'signup-resubmit', 'subprice-hist', 'doc-expiry', 'paper-notes', 'paper-typed', 'translate', 'my-bidstate', 'notes-read', 'bid-note', 'bid-intent', 'my-work'];
 const PENDING_SAVE = /^(users|subdocs:[A-Za-z0-9_.:-]+)$/;
 function pendingGate(who, action, body){
-  if (who.isAdmin || !who.isSub || who.approved) return;
+  if (who.isAdmin || !who.isSub || who.approved || who.mayBid) return;   /* patch PORTALOPEN: a not-yet-approved sub may bid (award waits) */
   const no = Fail(403, 'Your account is waiting for GrayCo to approve it.');
   if (PENDING_OK.indexOf(action) < 0) throw no;
   if (action === 'save' && !PENDING_SAVE.test(s(body && body.key))) throw no;
@@ -906,7 +915,7 @@ async function subBlockAct(who, body){
 function needSub(who, approvedOnly){
   if (who.isAdmin) return;
   if (!who.isSub) throw Fail(403, 'This sign-in has no subcontractor portal account. Register first, or call GrayCo ' + OFFICE_PHONE + '.');
-  if (approvedOnly && !who.approved) throw Fail(403, 'Your account is waiting for GrayCo to approve it.');
+  if (approvedOnly && !who.approved && !who.mayBid) throw Fail(403, 'Your account is waiting for GrayCo to approve it.');
 }
 
 /* patch TRADEVIS (owner 11/23: "On the sub and bid portal only show jobs that have their trade requested or their trade in it … If there
@@ -947,7 +956,7 @@ async function subScope(who){
   try { (await require('./_lib/bidnote.js').emailJobsOf(who)).forEach(function(id){ invited.add(id); }); } catch (e) {}   /* patch BIDNOTE: a job their e-mailed bid is on is theirs to see (one login: bid site + sub portal) */
   const bidOn = new Set(myBids.map(function(r){ return r.job_id; }));
   const visible = {}, biddable = {}, late = {}, lateCand = [];
-  if (who.approved) {
+  if (who.approved || who.mayBid) {   /* patch PORTALOPEN */
     jobs.forEach(function(r){
       const j = r.data || {};
       if (isDraft(j) || isGone(j)) return;   /* patch SYS2: a deleted bid job is gone for every sub, even one who bid on it */
@@ -1222,7 +1231,7 @@ async function loadKey(who, key, ctx){
   if (key === 'planreqs') {   /* plans requests: GrayCo sees all, a sub only their own */
     if (who.isAdmin) return (await listRows([eq('collection', 'planreqs')])).map(function(r){ return r.data; });
     if (!who.profile) return [];
-    if (!who.approved) return [];
+    if (!who.approved && !who.mayBid) return [];   /* patch PORTALOPEN */
     return (await listRows([eq('collection', 'planreqs'), eq('user_id', who.profile.id)])).map(function(r){ return subReqView(r.data); });   /* patch PLANREQ: their own, never anyone else's */
   }
   if (key === 'intents') {   /* patch INVONCE: the subs' "Are you bidding?" answers — GrayCo staff only; a sub gets their own through my-bidstate, never anyone else's */
@@ -1738,7 +1747,7 @@ async function saveCollection(who, key, upsert, del, ctx){
         rows.push(rowFor('questions', q));
       }
     } else if (key === 'acks') {   /* patch SYS2: "I acknowledge addendum #n" — only for a published addendum of a job they may see */
-      if (!who.approved) throw Fail(403, 'Your account is waiting for GrayCo to approve it.');
+      if (!who.approved && !who.mayBid) throw Fail(403, 'Your account is waiting for GrayCo to approve it.');
       for (const x of upsert) {
         const jobId = s(x.jobId), n = parseInt(x.num, 10);
         const jr = sc.jobs[jobId]; if (!jr || !(n > 0)) continue;
@@ -4722,7 +4731,7 @@ async function spHandler(event) {
          tier (_lib/exec.js — gc_staff role admin, not an Executive; by role, never a name). Subs / suppliers are never Owners. */
       let bidOwner = false;
       if (who.isAdmin) { try { bidOwner = !!(await require('./_lib/exec.js').isOwner(who)); } catch (e) { bidOwner = false; } }
-      return J(200, { user: who.isAdmin ? who.profile : require('./_lib/signupdeny.js').subView(who.profile) /* patch DENYREASON: no staff names */, role: who.isAdmin ? 'admin' : (who.isSupplier ? 'supplier' : 'sub'), owner: bidOwner, team: who.member ? { member: who.member.name, email: who.member.email } : undefined, finish: fin.length ? { missing: fin } : undefined });   /* patch PORTALTEAM · SUBTRADES · BIDUPD */
+      return J(200, { user: who.isAdmin ? who.profile : Object.assign({}, require('./_lib/signupdeny.js').subView(who.profile) /* patch DENYREASON: no staff names */, { mayBid: !!who.mayBid }) /* patch PORTALOPEN */, role: who.isAdmin ? 'admin' : (who.isSupplier ? 'supplier' : 'sub'), owner: bidOwner, team: who.member ? { member: who.member.name, email: who.member.email } : undefined, finish: fin.length ? { missing: fin } : undefined });   /* patch PORTALTEAM · SUBTRADES · BIDUPD */
     }
     needSub(who, false);
     pendingGate(who, action, body);   /* patch SUBSEC: not approved yet → only its own profile / papers / waiting page */
@@ -4764,7 +4773,7 @@ async function spHandler(event) {
       const data = {};
       for (const k of keys) {
         if (stHeld && stJob(k)) { data[k] = []; continue; }
-        if (!who.isAdmin && !who.approved && !/^subdocs:|^users$/.test(k)) { data[k] = COLLECTIONS.indexOf(k) > -1 ? [] : null; continue; }
+        if (!who.isAdmin && !who.approved && !who.mayBid && !/^subdocs:|^users$/.test(k)) { data[k] = COLLECTIONS.indexOf(k) > -1 ? [] : null; continue; }
         data[k] = await loadKey(who, k, ctx);
       }
       if (keys.indexOf('jobs') > -1 && !stHeld) await sweepPlanRequests();
@@ -4801,7 +4810,7 @@ async function spHandler(event) {
     /* patch BIDREMIND2: ✋ I'm bidding / 🚫 Not bidding, and the sub's own bid-due reminders (🔔) */
     if (action === 'bid-intent' || action === 'my-bidstate' || action === 'notes-read') {
       if (who.isAdmin) return J(200, { ok: true, notes: [], intents: {} });
-      if (!who.profile || !who.approved) return J(403, { error: 'Your account is waiting for GrayCo to approve it.' });
+      if (!who.profile || (!who.approved && !who.mayBid)) return J(403, { error: 'Your account is waiting for GrayCo to approve it.' });   /* patch PORTALOPEN */
       const BI = require('./_lib/bidintent.js');
       if (action === 'notes-read') return J(200, await BI.markRead(who.profile.id, body.ids, low(who.profile.email || who.email)));   /* patch SUBQUIET: + notices kept by e-mail */
       const sc = await subScope(who);
@@ -4832,7 +4841,7 @@ async function spHandler(event) {
       if (who.isAdmin && !body.userId) return J(400, { error: 'Pick a subcontractor.' });
       const target = who.isAdmin ? (await getRow('users', s(body.userId)) || {}).data : who.profile;
       if (!target || (target.role !== 'sub' && target.role !== 'supplier')) return J(404, { error: 'No such subcontractor.' });
-      if (!who.isAdmin && !who.approved) return J(403, { error: 'Your account is waiting for GrayCo to approve it.' });
+      if (!who.isAdmin && !who.approved && !who.mayBid) return J(403, { error: 'Your account is waiting for GrayCo to approve it.' });
       if (target.role === 'supplier') return J(200, await supplierWork(target));   /* patch SUPPLIER: their POs + supplier bills */
       return J(200, await myWork(target));
     }
@@ -4958,7 +4967,7 @@ async function bidesJobs(who, ids, ctx){
   ids = (Array.isArray(ids) ? ids : []).map(s).filter(Boolean).slice(0, 60); if (!ids.length) return [];
   let rows;
   if (who.isAdmin) rows = await listRows([eq('collection', 'jobs'), inList('id', ids)]);
-  else { if (!who.approved) return []; const sc = ctx.scope || (ctx.scope = await subScope(who)); rows = ids.filter(function(id){ return sc.jobs[id]; }).map(function(id){ return sc.jobs[id]; }); }
+  else { if (!who.approved && !who.mayBid) return []; const sc = ctx.scope || (ctx.scope = await subScope(who)); rows = ids.filter(function(id){ return sc.jobs[id]; }).map(function(id){ return sc.jobs[id]; }); }
   rows = rows.filter(function(r){ return r && r.data && !isDraft(r.data) && !isGone(r.data); });
   const pi = await planItemsFor(rows.map(function(r){ return s(r.id || r.data.id); }));
   const tr = !who.isAdmin && who.profile && Array.isArray(who.profile.trades) ? who.profile.trades : [];
@@ -4969,6 +4978,7 @@ exports._hub = { phoneGateJobs: phoneGateJobs, viewerPreferred: viewerPreferred,
   requestPlans, planReqAct, planReqsFor, notifyPlanRequests, subReqView, planReqContacts, planAskContacts, subPlanContact, subPlanGate, requestJobPlans, jobPlanReqState, subBoss: async function(ctx){ return (await spCtx(ctx || {})).isBoss; }, SP_OFFICE, prOpen, plansCount, pmShown };   /* patch PLANREQ */   /* patch SYS2: + the Q&A save, the sub view, plans · patch SUBBIDS: + subScope / signAll / isDraft (the sub portal's 📋 Jobs to bid) */
 exports._hub.bidmanual = { bmRole, bmAccount, bmCustomer, bidParts, bidManual, bidInvite, bmInviteSend, bmLinkSignup, bmQuotePo, bidManualEdit, bidManualWithdraw, bidManualGone, bmGone };   /* patch BIDMANUAL */
 exports._hub.whoAmI = whoAmI;   /* patch SUBREVIEW: the portal's "open signed in" from the bid site checks the same sign-in rules */
+exports._hub.pendingBidder = pendingBidder;   /* patch PORTALOPEN */
 exports._hub.tradeFit = tradeFit; exports._hub.jobTrades = jobTrades;   /* patch TRADEVIS */
 Object.assign(exports._hub, { sfEmails, embRecords, embItems });   /* patch BIDNOTE */
 Object.assign(exports._hub, { fileUrl, noStaffFiles, staffSeesForms, planItemsNoStaff, apprHold });   /* + patch PLANDLHOT */   /* patch BIDFORM */

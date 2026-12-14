@@ -2423,10 +2423,29 @@ function pendPaint(main, d, load){
   box.appendChild(h('p', { id: 'pendWhy', text: t('pdWhy') }));
   box.appendChild(h('p', { class: 'muted', text: t('pdThen') }));
   box.appendChild(bidsSame());   /* patch BIDSSAME */
+  box.appendChild(pendBids());   /* patch PORTALOPEN */
   if (me.company || me.email) box.appendChild(h('div', { class: 'muted', id: 'pendWho', text: [me.company, me.email].filter(Boolean).join(' · ') + (me.createdAt ? ' · ' + t('pdSince', { d: dt(me.createdAt) }) : '') }));
   box.appendChild(h('div', { class: 'pd-btns' }, [callBtn, check]));
   box.appendChild(pendPapers(d, load));
   box.appendChild(pendContact(me, load));
+}
+/* patch PORTALOPEN (owner 12/14: "Make sure everyone can get on the portal tonight"): while GrayCo reviews the sign-up they can already
+   see the jobs they were invited to (and open public jobs), open / measure the plans and send a bid — on the bid site, signed in with
+   one tap (portal-access pend-bids: a one-time sign-in link, nothing e-mailed). GrayCo approves the account before a bid is awarded. */
+function pendBids(){
+  var es = LANG === 'es';
+  var cnt = h('span', { id: 'pendBidsN', text: '' });
+  var go = h('button', { type: 'button', class: 'btn gold', id: 'pendBidsGo', 'data-pend-bids': '1', text: es ? '📋 Ver mis trabajos y planos →' : '📋 Open my jobs & plans →', on: { click: function(){
+    busy(go, true);
+    pdCall('pend-bids', { open: true }).then(function(j){ if (j && j.url) window.location.href = j.url; else busy(go, false); },
+      function(e){ busy(go, false); if (!(e && e.quiet)) toast((e && e.message) || t('failed')); });
+  } } });
+  var box = h('div', { id: 'pendBids', 'data-pend-bids-box': '1', style: 'background:#ECFDF5;border:1px solid #A7F3D0;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;margin:10px 0' }, [
+    h('b', { text: es ? '✅ Ya puede licitar' : '✅ You can bid now' }),
+    h('span', { text: es ? 'Vea los trabajos a los que GrayCo lo invitó, abra y mida los planos y mande su oferta. GrayCo aprueba su cuenta (y sus papeles) antes de adjudicar una oferta.' : 'See the jobs GrayCo invited you to, open and measure the plans and send your bid. GrayCo approves your account (and papers) before a bid is awarded.' }),
+    cnt, go]);
+  pdCall('pend-bids').then(function(j){ var n = (j && j.jobs) || 0; cnt.textContent = n ? (es ? n + (n === 1 ? ' trabajo para licitar' : ' trabajos para licitar') : n + (n === 1 ? ' job to bid' : ' jobs to bid')) : (es ? 'Todavía no hay trabajos para usted — aparecerán aquí cuando GrayCo lo invite.' : 'No jobs for you yet — they show up when GrayCo invites you.'); }, function(){});
+  return box;
 }
 function pendPapers(d, load){
   var P = d.papers || {}, wrap = h('div', { id: 'pendPapers' }, [h('h2', { text: t('pdPapersT') }), h('p', { class: 'how', text: t('pdPapersWhy') })]);

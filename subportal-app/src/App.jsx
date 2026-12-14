@@ -11,6 +11,8 @@ import {
 // Records and files go through the portal's server function (it filters what each person sees)
 import { sget as _sget, sset as _sset, sdel as _sdel, sloadMany, COLLECTIONS, openFile, isPdfFile, uploadDataUrl,
   saveGeneration, savesPending, setSaveErrorHandler, rememberLoaded, uploadBlob, lastSaveError } from './storage.js';
+import { setPageViewer, setInfoHandler } from './storage.js';   // patch PREVIEWFIX
+import { viewInPage } from './inview.js';   // patch PREVIEWFIX: 📄 Open on a phone → the in-page viewer
 import { authToken, signIn as authSignIn, signUp as authSignUp, signOut as authSignOut, changePassword as authChangePw,
   checkPassword, getCurrentUser, inviteInfo as fetchInviteInfo, requestPasswordReset, takeRecoveryFromUrl, takeHandoffFromUrl, portalHandoffUrl, api, keepSignedIn, onSignedOut, hasSession } from './auth.js';
 import { EMBEDDED, COMPANY as CFG_COMPANY, PORTAL_URL } from './config.js';
@@ -1566,7 +1568,7 @@ function BidApp() {
     setLoading(true);
     try {
       setUser(u);
-      setView(prev => (u.role === 'sub' && !u.approved) ? 'mySettings' : (prev === 'subgroups' && u.role !== 'sub' ? 'subgroups' : 'jobs'));   /* patch SUBGROUPS2: keep ?view=subgroups through sign-in */
+      setView(prev => (u.role === 'sub' && !u.approved && !u.mayBid) ? 'mySettings' : (prev === 'subgroups' && u.role !== 'sub' ? 'subgroups' : 'jobs'));   /* patch SUBGROUPS2: keep ?view=subgroups through sign-in */
       setActiveJob(null);
       await loadAll(u);
     } catch (e) {
@@ -1600,6 +1602,7 @@ function BidApp() {
   }
   useEffect(() => {
     setSaveErrorHandler(msg => showToast(msg, 'error'));
+    setPageViewer(viewInPage); setInfoHandler(msg => showToast(msg));   /* patch PREVIEWFIX */
     (async () => {
       let rec = null;
       try {
@@ -1822,7 +1825,7 @@ function BidApp() {
   const isAdmin = user.role === 'admin';
 
   const isSupplier = user.role === 'supplier';   /* patch SUPPLIER */
-  const pendingApproval = (user.role === 'sub' || isSupplier) && !user.approved;
+  const pendingApproval = (user.role === 'sub' || isSupplier) && !user.approved && !user.mayBid;   /* patch PORTALOPEN: a not-yet-approved sub bids now; award waits for approval */
   const finishGate = false;   /* patch PLANDLHOT (owner 12/14: "Let everyone download the plans"): no full-page wall — FinBanner below (jobs, plans and bids stay open) */
   /* patch SUBUX: the "Your next steps" card (Open Jobs / My Documents) and where its buttons go */
   const rcHere = user.role === 'sub' && !impersonatedFrom && !finishGate && !activeJob && (view === 'jobs' || view === 'mySettings');
@@ -2027,7 +2030,12 @@ function BidApp() {
             <div style={{ maxWidth: 1280, margin: '0 auto' }}>{user.bidsRevoked ? t.bidsOff : t.pendingBanner}</div>
           </div>
         )}
-        {user.role === 'sub' && !EMBEDDED && !pendingApproval && (   /* patch SUBUX: not while GrayCo has not approved them yet */
+        {user.role === 'sub' && !user.approved && user.mayBid && !impersonatedFrom && (   /* patch PORTALOPEN */
+          <div id="bids-maybid" data-maybid="1" style={{ background: '#ECFDF5', color: '#065F46', padding: '10px 28px', fontSize: 13, fontWeight: 600, borderBottom: '1px solid #A7F3D0', lineHeight: 1.5 }}>
+            <div style={{ maxWidth: 1280, margin: '0 auto' }}>{lang === 'es' ? '✅ Ya puede ver sus trabajos, abrir y medir los planos y mandar su oferta. GrayCo aprueba su cuenta (y sus papeles) antes de adjudicar una oferta.' : '✅ You can see your jobs, open and measure the plans and send your bid now. GrayCo approves your account (and papers) before a bid is awarded.'}</div>
+          </div>
+        )}
+        {user.role === 'sub' && !EMBEDDED && !pendingApproval && user.approved && (   /* patch SUBUX: not while GrayCo has not approved them yet */
           <div id="portal-card" style={{ background: styles.navy, color: '#fff', padding: '10px 28px', fontSize: 13, lineHeight: 1.5 }}>
             <div style={{ maxWidth: 1280, margin: '0 auto', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
               <span>{t.portalCard}</span>

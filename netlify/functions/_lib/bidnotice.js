@@ -361,7 +361,7 @@ async function log(who, b){
 /* ── a sub: the notices for them (never anyone else's address, never who else got it) ── */
 async function mine(subWho, b){
   const H = D.hub(), p = subWho.profile || {}, me = s(p.id), email = low(p.email || subWho.email);
-  if (!me || !subWho.approved) return { ok: true, notices: [], news: [] };
+  if (!me || (!subWho.approved && !subWho.mayBid)) return { ok: true, notices: [], news: [] };
   const sc = await H.subScope(subWho);
   const H2 = function(f){ return H.listRows(f).catch(function(){ return []; }); };
   const [byMe, byMail, all] = await Promise.all([H2([H.eq('collection', 'bnsent'), H.eq('user_id', me)]), okEmail(email) ? H2([H.eq('collection', 'bnsent'), H.eq('email', email)]) : [], rowsOf('bnotices')]);

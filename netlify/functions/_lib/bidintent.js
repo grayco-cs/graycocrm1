@@ -27,7 +27,7 @@ function extraOf(intent, x){
 
 async function setIntent(who, sc, jobId, intent, via, extra){
   const H = SP(), me = s(who.profile && who.profile.id);
-  if (!who.approved) throw fail(403, 'Your account is waiting for GrayCo to approve it.');
+  if (!who.approved && !who.mayBid) throw fail(403, 'Your account is waiting for GrayCo to approve it.');   /* patch PORTALOPEN */
   intent = s(intent); if (INTENTS.indexOf(intent) < 0) throw fail(400, 'Bidding or not bidding?');
   if (!sc || !sc.jobs || !sc.jobs[s(jobId)]) throw fail(403, 'That job is not open to you.');
   const p = who.profile || {}, id = s(jobId) + '__' + me;

@@ -1169,6 +1169,12 @@ async function pendAction(event, action, body){
     await dbPost('sp_rows?on_conflict=key', [{ key: P.key, collection: 'users', id: P.id, user_id: P.id, email: low(prof.email), data: prof, updated_at: new Date().toISOString(), updated_by: low(prof.email) }], 'resolution=merge-duplicates,return=minimal');
     return { ok: true, kind: 'pending', state: 'pending', me: pendMe(prof) };
   }
+  if (action === 'pend-bids') {   /* patch PORTALOPEN: the jobs they may bid on now (invited / open public) → the bid site, signed in (one-time link, nothing e-mailed) */
+    const who = bidWho(P.prof); if (!who.mayBid) throw Fail(403, PEND_WAIT[L]);
+    let n = 0; try { n = Object.keys((await HUB().subScope(who)).jobs || {}).length; } catch (e) { n = 0; }
+    if (body.open !== true) return { ok: true, kind: 'pending', state: 'pending', jobs: n };
+    return { ok: true, kind: 'pending', state: 'pending', jobs: n, url: await bidsMagicUrl(P.prof, L === 'es') };
+  }
   if (action === 'pend-me') {
     const pap = (await withPapers([{ id: P.id, claimed: P.prof.papersClaimed }]))[0].papers;
     return { ok: true, kind: 'pending', state: 'pending', lang: L, me: pendMe(P.prof), papers: pap, message: PEND_WAIT[L],
@@ -2135,7 +2141,8 @@ async function bidProfileOf(sub){
   const all = await dbGet('sp_rows', 'select=id,data&collection=eq.users&order=key.asc');
   return all.map(function(x){ return x.data || {}; }).find(function(u){ return u.role === 'sub' && s(u.crmSubId) && s(u.crmSubId) === s(sub.id); }) || null;
 }
-function bidWho(p){ return { email: low(p.email), uid: s(p.authUserId), staff: null, profile: p, isAdmin: false, isSub: true, approved: p.approved === true && p.bidsRevoked !== true }; }
+function bidWho(p){ const ap = p.approved === true && p.bidsRevoked !== true; let pb = false; try { pb = !ap && HUB().pendingBidder(p); } catch (e) { pb = false; }
+  return { email: low(p.email), uid: s(p.authUserId), staff: null, profile: p, isAdmin: false, isSub: true, approved: ap, mayBid: ap || pb }; }   /* patch PORTALOPEN: a not-yet-approved sub may bid (award waits) */
 async function bidPapers(profileId, profile){
   const rows = await dbGet('sp_rows', 'select=id,data&key=' + eq('subdocs/' + profileId));
   let items = arr(rows[0] && rows[0].data && rows[0].data.items);
@@ -2171,7 +2178,7 @@ async function bidCtx(sub){
   const p = await bidProfileOf(sub);
   if (!p) return { linked: false, approved: false };
   const who = bidWho(p);
-  if (!who.approved) return { linked: true, approved: false, profile: p, who: who };
+  if (!who.mayBid) return { linked: true, approved: false, profile: p, who: who };   /* patch PORTALOPEN: approved, or signed up and not blocked / denied */
   const sc = await HUB().subScope(who);
   return { linked: true, approved: true, profile: p, who: who, sc: sc };
 }
@@ -3019,7 +3026,7 @@ exports.handler = async function (event) {
       if (!sess) { noteBad(ip, 'pub'); return notActive(headers, t0); }
       return reply(200, { ok: true, kind: sess.kind });
     }
-    if (action === 'pend-me' || action === 'pend-contact') {   /* patch SUBPEND: the pending session's only doors */
+    if (action === 'pend-me' || action === 'pend-contact' || action === 'pend-bids') {   /* patch SUBPEND: the pending session's only doors (+ PORTALOPEN pend-bids) */
       const r = await pendAction(event, action, body); if (!r) { noteBad(ip, 'pub'); return notActive(headers, t0); }
       return reply(200, r);
     }
@@ -3115,11 +3122,14 @@ async function pBidsOpen(ctx){
   const pick = mine.find(function(p){ return ident && hmac('e:' + low(p.email)) === ident; }) || mine.find(function(p){ return s(p.crmSubId) === s(sub.id); }) || mine[0];
   { let gh = null; try { gh = await GONE().hit({ profileId: pick.id, authUserId: pick.authUserId, email: low(pick.email), createdAt: s(pick.createdAt) || '0' }); } catch (e) { gh = null; }
     if (gh) throw Fail(403, 'This bid-site account is turned off. Call GrayCo ' + OFFICE_PHONE + '.'); }
+  return { ok: true, url: await bidsMagicUrl(pick, es) };
+}
+async function bidsMagicUrl(pick, es){   /* a one-time Supabase sign-in for THEIR bid-site account (admin generate_link 'magiclink' — nothing is e-mailed) */
   const r = await fetch(sbUrl() + '/auth/v1/admin/generate_link', { method: 'POST', headers: H(), body: JSON.stringify({ type: 'magiclink', email: low(pick.email) }) });
   let j = {}; try { j = await r.json(); } catch (e) {}
   const th = s(j.hashed_token || (j.properties && j.properties.hashed_token));
   if (!r.ok || !/^[A-Za-z0-9_-]{20,200}$/.test(th)) throw Fail(502, es ? 'No se pudo abrir el sitio de licitaciones ahora. Intente otra vez.' : 'The bid site could not be opened just now. Try again, or sign in there with your e-mail and password.');
-  return { ok: true, url: bidsBase() + '/#gch=' + encodeURIComponent(th) };
+  return bidsBase() + '/#gch=' + encodeURIComponent(th);
 }
 /* staff: ⛔ expired-COI holds on active jobs — list (any staff), override / end (admin by role, logged) */
 async function subHoldStaff(data, body, who, me){

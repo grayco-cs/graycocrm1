@@ -226,30 +226,54 @@ export function downloadUrl(url, name) {
  * Open or download a file the app holds: a picked / inline file is decoded and saved; a stored file opens / saves through a fresh
  * signed link (patch PLANDL). opt: { download, fileRef, jobId }.
  */
+/* patch PREVIEWFIX (field 12/14, a sub on an Android phone: "It will not do the preview"): Android Chrome / Samsung Internet have no
+   built-in PDF viewer — 📄 Open sent the phone to the signed PDF link (a download or a blank tab). On a phone (or any browser that says
+   navigator.pdfViewerEnabled === false) 📄 Open of a PDF or a picture opens the app's own in-page viewer instead (set by the app with
+   setPageViewer: src/inview.js → the 📐 plan viewer in view mode); never a blank tab. Desktop browsers keep their own PDF preview. */
+let pageViewer = null, onInfo = () => {};
+export function setPageViewer(fn) { pageViewer = fn; }
+export function setInfoHandler(fn) { onInfo = fn || (() => {}); }
+export function wantsPageViewer() {
+  try { const n = navigator, ua = String(n.userAgent || ''); return n.pdfViewerEnabled === false || /Android|iPhone|iPod|Mobile|SamsungBrowser/i.test(ua); } catch (e) { return false; }
+}
+export const pageViewable = name => /\.(pdf|png|jpe?g|gif|webp)$/i.test(String(name || '').trim());
+
 export function openFile(url, name, opt) {
   opt = opt || {};
   const u = String(url || '');
   if (!u && !opt.fileRef) return false;
+  const inPage = !opt.download && !!pageViewer && wantsPageViewer() && pageViewable(fixName(name, typeFor(name)));   /* patch PREVIEWFIX */
+  const view = (link, nm, dl) => { try { if (pageViewer(link, fixName(nm || name, typeFor(nm || name)), { dl, jobId: opt.jobId || fileJob() || '' })) return; } catch (e) { /* fall through */ } dl(); };
   /* patch PLANDL: a file kept in the record itself (data: link, bare base64, JSON-wrapped, double-encoded) → its real bytes, typed and named */
   if (u && !/^(https?|blob):/i.test(u)) {
     const b = decodeStored(u, name);
     if (!b) { onError(PDL_MISSING); return false; }
+    if (!opt.download && pageViewer && wantsPageViewer() && (inPage || /pdf|^image\/(png|jpe?g|gif|webp)/i.test(b.type || ''))) { view(URL.createObjectURL(b), fixName(name, b.type), () => saveBlob(b, name)); return true; }   /* patch PREVIEWFIX */
     saveBlob(b, name);
     return true;
   }
+  if (inPage && u.startsWith('blob:')) { view(u, name, () => openFile(u, name, { ...opt, download: true })); return true; }
   if (u.startsWith('blob:')) { const a = document.createElement('a'); a.href = u; a.download = fixName(name, typeFor(name)); document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 0); return true; }
   /* patch PLANDL: a bid-site stored file of the open job → a fresh link every click (server: the person may open it, it is there, its name) */
   const ref = opt.fileRef || fileRefOf(u), job = opt.jobId || fileJob();
   /* a DWG / ZIP / Office file cannot be shown in a browser tab — "open" saves it (no empty tab left behind on a phone) */
-  if (!opt.download && !/\.(pdf|png|jpe?g|gif|webp|txt)$/i.test(String(name || '').trim()) && (ref || /download=/.test(u))) opt = { ...opt, download: true };
+  if (!opt.download && !/\.(pdf|png|jpe?g|gif|webp|txt)$/i.test(String(name || '').trim()) && (ref || /download=/.test(u))) {
+    opt = { ...opt, download: true };
+    /* patch PREVIEWFIX: say why it saved instead of showing */
+    const nm = String(name || '').trim();
+    if (/\.[a-z0-9]{2,5}$/i.test(nm)) onInfo(curLangEs() ? '⬇ "' + nm + '" se descargó — se abre en AutoCAD o en una app de visor.' : '⬇ "' + nm + '" downloaded — opens in AutoCAD or a viewer app.');
+  }
+  const dlAgain = () => openFile(u, name, { ...opt, download: true });
   if (ref && job) {
     let w = null;
-    if (!opt.download) { try { w = window.open('', '_blank'); } catch (e) { w = null; } }   /* opened inside the tap, so a phone does not block it */
+    if (!opt.download && !inPage) { try { w = window.open('', '_blank'); } catch (e) { w = null; } }   /* opened inside the tap, so a phone does not block it */
     api('file-url', { jobId: job, fileRef: ref }).then(r => {
       const f = (r && r.file) || {};
+      if (inPage) { if (!f.url) { onError(PDL_MISSING); return; } view(f.url, f.name || name, dlAgain); return; }   /* patch PREVIEWFIX */
       goLink(opt.download ? f.downloadUrl : f.url, f.name || name, opt.download, w);
     }, e => {
       if (e && e.status === 410) { closeW(w); onError(PDL_MISSING); return; }
+      if (u && !signedExpired(u) && inPage) { view(u, name, dlAgain); return; }
       if (u && !signedExpired(u)) { goLink(opt.download ? downloadUrl(u, fixName(name, typeFor(name))) : u, name, opt.download, w); return; }
       /* patch PLANDLHOT: say the server's real reason (was always "link ran out" — a sub held back for an unfinished profile read that) */
       closeW(w); onError((e && e.status && e.message) || PDL_EXPIRED);
@@ -257,9 +281,11 @@ export function openFile(url, name, opt) {
     return true;
   }
   if (signedExpired(u)) { onError(PDL_EXPIRED); return false; }
+  if (inPage) { view(u, name, dlAgain); return true; }   /* patch PREVIEWFIX */
   goLink(opt.download ? downloadUrl(u, fixName(name, typeFor(name))) : u, name, opt.download, null);
   return true;
 }
+function curLangEs() { try { return localStorage.getItem('gc_lang') === 'es'; } catch (e) { return false; } }
 function closeW(w) { if (w) { try { w.close(); } catch (e) { /* gone */ } } }
 function goLink(link, name, dl, w) {
   if (!link) { closeW(w); onError(PDL_MISSING); return; }

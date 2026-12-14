@@ -10,11 +10,15 @@
        a color, a name and notes on each one. Export CSV and a PDF summary.
      · Saved through opts.save (the bid site: subportal.js action 'takeoffs' — per person + job + plan file; another sub never sees it).
        Saves 0.8 s after a change; a failed save waits for the next change or a tap on "retry" (no timers calling the server).
-   No popups (alert / confirm / prompt): everything is typed into the side panel. */
+   No popups (alert / confirm / prompt): everything is typed into the side panel.
+   patch PREVIEWFIX: opts.mode 'view' — the plain plan viewer 📄 Open uses on a phone (no PDF viewer in Android Chrome): no tools, no
+   panel; ✕ Close · sheets · ‹ n/N › · ⟳ · ⬇ Download (opts.onDownload) · 📐 Measure (opts.onMeasure). On a phone (or ≤ 4 GB memory) only
+   the sheet on screen is drawn, at most ~5 megapixels until they zoom in; a big PDF is read by ranges (no whole-file fetch). */
 (function () {
   'use strict';
   if (window.GCPlanMeasure) return;
   var C = function () { return window.GCPMCore; };
+  var LOWMEM = (function () { try { return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4); } catch (e) { return false; } })();
   var PDFJS_VER = '4.10.38', PDFJS_BASE = '/planbuilder/vendor/pdfjs/', PDFJS_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/';
   var COLORS = ['#2563EB', '#059669', '#DC2626', '#7C3AED', '#D97706', '#0891B2', '#DB2777', '#4B5563'];
   var DEFCOL = { line: '#2563EB', wall: '#7C3AED', perimeter: '#0891B2', area: '#059669', rect: '#059669', count: '#DC2626', note: '#A16207' };
@@ -31,7 +35,7 @@
       name: 'Name (groups the totals)', notes: 'Notes', color: 'Color', height: 'Height (ft) — enter value', pitch: 'Roof pitch (e.g. 6/12) — enter value', factor: 'Pitch factor',
       deduct: '− Add cut-out / deduct', deducts: 'Cut-outs', gross: 'Gross', net: 'Net', del: '🗑 Delete', done: 'Done', none: 'Nothing measured yet. Pick a tool below.',
       csv: '⬇ CSV', pdf: '⬇ PDF summary', byTool: 'Running totals', byName: 'By name', items: 'Every measurement', ortho: '⊾ 90°', undo: 'Undo', redo: 'Redo',
-      rotate: 'Rotate', fit: 'Fit', squares: 'squares', setFirst: 'Set this sheet\'s scale first (📐 Scale).', ea: 'EA', wallSf: 'wall', sloped: 'sloped', plan: 'plan' },
+      dl: '⬇ Download', measure: '📐 Measure', rotate: 'Rotate', fit: 'Fit', squares: 'squares', setFirst: 'Set this sheet\'s scale first (📐 Scale).', ea: 'EA', wallSf: 'wall', sloped: 'sloped', plan: 'plan' },
     es: { close: 'Cerrar', pan: 'Mover', line: 'Lineal', wall: 'Muro', perimeter: 'Perímetro', area: 'Área', roof: 'Techo', count: 'Contar', note: 'Nota', scale: 'Escala',
       sheets: 'Hojas', sheet: 'Hoja', totals: 'Totales', noScale: '⚠ Ponga escala', scaleOf: 'Escala', loading: 'Cargando plano…', loadErr: 'No se pudo abrir este plano.',
       saved: 'Guardado ✓', saving: 'Guardando…', saveErr: 'No guardado — toque para reintentar', readOnly: 'Solo lectura', private: 'Solo usted y GrayCo ven su medición.',
@@ -43,7 +47,7 @@
       name: 'Nombre (agrupa los totales)', notes: 'Notas', color: 'Color', height: 'Altura (pies) — ponga el valor', pitch: 'Pendiente (ej. 6/12) — ponga el valor', factor: 'Factor de pendiente',
       deduct: '− Agregar recorte', deducts: 'Recortes', gross: 'Bruto', net: 'Neto', del: '🗑 Borrar', done: 'Listo', none: 'Nada medido todavía. Escoja una herramienta abajo.',
       csv: '⬇ CSV', pdf: '⬇ Resumen PDF', byTool: 'Totales', byName: 'Por nombre', items: 'Todas las mediciones', ortho: '⊾ 90°', undo: 'Deshacer', redo: 'Rehacer',
-      rotate: 'Girar', fit: 'Ajustar', squares: 'cuadros', setFirst: 'Ponga primero la escala de esta hoja (📐 Escala).', ea: 'EA', wallSf: 'muro', sloped: 'inclinado', plan: 'plano' }
+      dl: '⬇ Descargar', measure: '📐 Medir', rotate: 'Girar', fit: 'Ajustar', squares: 'cuadros', setFirst: 'Ponga primero la escala de esta hoja (📐 Escala).', ea: 'EA', wallSf: 'muro', sloped: 'inclinado', plan: 'plano' }
   };
   var CSS = '' +
     '.gcpm{position:fixed;inset:0;z-index:3000;background:#fff;display:flex;flex-direction:column;font:14px Inter,system-ui,-apple-system,sans-serif;color:#0F172A;-webkit-text-size-adjust:100%}' +
@@ -107,13 +111,13 @@
     opts = opts || {};
     if (!C()) throw new Error('planmeasure-core.js is not loaded');
     if (!document.getElementById('gcpm-css')) document.head.appendChild(h('style', { id: 'gcpm-css', text: CSS }));
-    var t = L[opts.lang === 'es' ? 'es' : 'en'], file = opts.file || {}, RO = !!opts.readOnly, pdfMode = isPdf(file);
+    var VIEW = opts.mode === 'view', t = L[opts.lang === 'es' ? 'es' : 'en'], file = opts.file || {}, RO = !!opts.readOnly || VIEW, pdfMode = isPdf(file);
     var S = { doc: { v: 3, pages: {}, items: [] }, pg: 1, n: 1, view: { z: 1, x: 0, y: 0 }, tool: 'pan', pend: [], hover: null, sel: null, countId: null, deductFor: null,
       undo: [], redo: [], save: '', dirty: false, loaded: false, size: null, sizes: {}, texts: {}, sug: {}, ortho: false, panel: '', sideOpen: window.innerWidth > 820, calibPts: null };
     var pdf = null, img = null, renderTask = null, renderScale = 0, saveT = null, hiT = null, closed = false;
 
     /* ── the frame ── */
-    var root = h('div', { class: 'gcpm', 'data-planmeasure': '1', 'data-ro': RO ? '1' : '0' });
+    var root = h('div', { class: 'gcpm', 'data-planmeasure': '1', 'data-ro': RO ? '1' : '0', 'data-pm-mode': VIEW ? 'view' : 'measure' });
     var top = h('div', { class: 'gcpm-top' }), mid = h('div', { class: 'gcpm-mid' }), side = h('div', { class: 'gcpm-side' + (S.sideOpen ? '' : ' hide'), 'data-pm-sheets': '1' });
     var vp = h('div', { class: 'gcpm-vp', 'data-pm-viewport': '1' }), stage = h('div', { class: 'gcpm-stage' }), canvas = h('canvas'), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('class', 'gcpm-svg'); stage.appendChild(canvas); vp.appendChild(stage); vp.appendChild(svg);
@@ -125,7 +129,7 @@
     var msg = h('div', { class: 'gcpm-mute', style: 'padding:30px;text-align:center;position:absolute;inset:0', text: t.loading });
     vp.appendChild(msg); vp.appendChild(hint); vp.appendChild(sug); vp.appendChild(zoomBox);
     var panel = h('div', { class: 'gcpm-panel', 'data-pm-panel': '1' }), tools = h('div', { class: 'gcpm-tools', 'data-pm-tools': '1' });
-    mid.appendChild(side); mid.appendChild(vp); mid.appendChild(panel);
+    mid.appendChild(side); mid.appendChild(vp); if (!VIEW) mid.appendChild(panel);
     root.appendChild(top); root.appendChild(mid); if (!RO) root.appendChild(tools);
     (opts.mount || document.body).appendChild(root);
     var narrow = function () { return window.innerWidth <= 820; };
@@ -181,7 +185,7 @@
       if (!pdfMode) {
         img = new Image(); img.onload = function () { S.n = 1; S.sizes[1] = { w: img.naturalWidth, h: img.naturalHeight }; buildSheets(); showPage(1); }; img.onerror = fail; img.src = file.url; return;
       }
-      loadPdfJs(opts.pdfjsBase).then(function (lib) { return lib.getDocument({ url: file.url, isEvalSupported: false }).promise; }).then(function (d) {
+      loadPdfJs(opts.pdfjsBase).then(function (lib) { var o = { url: file.url, isEvalSupported: false }; if (LOWMEM || VIEW) { o.disableAutoFetch = true; o.disableStream = true; } return lib.getDocument(o).promise; }).then(function (d) {
         if (closed) return; pdf = d; S.n = d.numPages; buildSheets(); showPage(Math.min(S.pg, S.n));
       }).catch(fail);
     }
@@ -197,8 +201,8 @@
       S.pg = n; S.pend = []; S.sel = null; S.countId = null; S.deductFor = null; S.size = null; msg.style.display = ''; msg.className = 'gcpm-mute'; msg.textContent = t.loading;
       if (renderTask) try { renderTask.cancel(); } catch (e) {}
       var go = pdf ? pdf.getPage(n).then(function (page) {
-        var v1 = page.getViewport({ scale: 1 }); S.sizes[n] = S.size = { w: v1.width, h: v1.height }; S.page = page; renderScale = 0;
-        return renderAt(Math.min(3, Math.max(1, 2400 / Math.max(v1.width, v1.height))) * Math.min(2, window.devicePixelRatio || 1));
+        var v1 = page.getViewport({ scale: 1 }); S.sizes[n] = S.size = { w: v1.width, h: v1.height }; if (S.page && S.page !== page) try { S.page.cleanup(); } catch (e) {} S.page = page; renderScale = 0;
+        return renderAt(Math.min(3, Math.max(LOWMEM ? 0.5 : 1, (LOWMEM ? 1400 : 2400) / Math.max(v1.width, v1.height))) * Math.min(2, window.devicePixelRatio || 1));
       }) : Promise.resolve().then(function () {
         S.size = S.sizes[1]; canvas.width = S.size.w; canvas.height = S.size.h; canvas.getContext('2d').drawImage(img, 0, 0);
       });
@@ -207,14 +211,14 @@
     }
     function renderAt(rs) {
       var page = S.page; if (!page) return Promise.resolve();
-      var v1 = page.getViewport({ scale: 1 }), cap = Math.min(4096 / Math.max(v1.width, v1.height), Math.sqrt(16e6 / (v1.width * v1.height)));
+      var v1 = page.getViewport({ scale: 1 }), cap = Math.min((LOWMEM ? 3072 : 4096) / Math.max(v1.width, v1.height), Math.sqrt((LOWMEM ? 5e6 : 16e6) / (v1.width * v1.height)));   /* patch PREVIEWFIX: a phone keeps one ~5 MP sheet */
       rs = Math.min(rs, cap); if (Math.abs(rs - renderScale) < 0.05) return Promise.resolve();
       var vpo = page.getViewport({ scale: rs }), c2 = document.createElement('canvas');
       c2.width = Math.round(vpo.width); c2.height = Math.round(vpo.height);
       if (renderTask) try { renderTask.cancel(); } catch (e) {}
       renderTask = page.render({ canvasContext: c2.getContext('2d'), viewport: vpo });
       var me = renderTask;
-      return me.promise.then(function () { if (me !== renderTask) return; renderScale = rs; canvas.width = c2.width; canvas.height = c2.height; canvas.getContext('2d').drawImage(c2, 0, 0); });
+      return me.promise.then(function () { if (me !== renderTask) return; renderScale = rs; canvas.width = c2.width; canvas.height = c2.height; canvas.getContext('2d').drawImage(c2, 0, 0); c2.width = c2.height = 0; }, function (e) { c2.width = c2.height = 0; throw e; });
     }
     function hiRes() {   /* a sharper picture once zooming stops (this computer only; nothing is fetched) */
       if (!pdf || !S.page) return; clearTimeout(hiT);
@@ -274,12 +278,18 @@
       var pi = pageInfo();
       top.appendChild(h('button', { type: 'button', class: 'gcpm-b', 'data-pm-close': '1', text: '✕ ' + t.close, on: { click: close } }));
       top.appendChild(h('button', { type: 'button', class: 'gcpm-b' + (S.sideOpen ? ' on' : ''), 'data-pm-sidebtn': '1', title: t.sheets, text: '📄', on: { click: function () { toggleSide(); renderTop(); } } }));
-      top.appendChild(h('div', { class: 'gcpm-ttl' }, [h('b', { text: '📐 ' + (file.name || '') + (S.n > 1 ? ' · ' + sheetName(S.pg) : '') }), saveEl]));
-      renderSave();
+      top.appendChild(h('div', { class: 'gcpm-ttl' }, [h('b', { text: (VIEW ? '📄 ' : '📐 ') + (file.name || '') + (S.n > 1 ? ' · ' + sheetName(S.pg) : '') }), VIEW ? null : saveEl]));
+      if (!VIEW) renderSave();
       if (S.n > 1) {
         top.appendChild(h('button', { type: 'button', class: 'gcpm-b', 'aria-label': 'previous sheet', disabled: S.pg <= 1, text: '‹', on: { click: function () { showPage(S.pg - 1); } } }));
         top.appendChild(h('span', { 'data-pm-page': S.pg, style: 'font-weight:700', text: S.pg + '/' + S.n }));
         top.appendChild(h('button', { type: 'button', class: 'gcpm-b', 'aria-label': 'next sheet', disabled: S.pg >= S.n, text: '›', on: { click: function () { showPage(S.pg + 1); } } }));
+      }
+      if (VIEW) {   /* patch PREVIEWFIX: the plain viewer's buttons */
+        top.appendChild(h('button', { type: 'button', class: 'gcpm-b', 'data-pm-rot': '1', title: t.rotate, text: '⟳', on: { click: function () { rotate(90); } } }));
+        if (opts.onDownload) top.appendChild(h('button', { type: 'button', class: 'gcpm-b', 'data-pm-dl': '1', text: t.dl, on: { click: function () { opts.onDownload(); } } }));
+        if (opts.onMeasure) top.appendChild(h('button', { type: 'button', class: 'gcpm-b pri', 'data-pm-measure': '1', text: t.measure, on: { click: function () { opts.onMeasure(); } } }));
+        return;
       }
       top.appendChild(h('button', { type: 'button', class: 'gcpm-b' + (ppf() ? '' : ' gold'), 'data-pm-scalechip': ppf() ? pi.label : '', disabled: RO && !ppf(), text: ppf() ? t.scaleOf + ': ' + pi.label : t.noScale, on: { click: function () { if (!RO) pickTool('scale'); } } }));
       top.appendChild(h('button', { type: 'button', class: 'gcpm-b', 'data-pm-rot': '1', title: t.rotate, text: '⟳', on: { click: function () { rotate(90); } } }));
