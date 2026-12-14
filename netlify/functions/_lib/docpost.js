@@ -67,6 +67,7 @@ const NOJOB_KINDS = { coi: 1, w9: 1 };   /* a COI / W-9 belongs to the sub, not 
 const CUST_KINDS = { contract: 1, proposal: 1, warranty: 1 };
 const SIGN_KINDS = { lien: 1, sub_agreement: 1, change_order: 1, work_order: 1 };
 
+function b_kind(o){ return o && o.kind ? o.kind : ''; }
 function field(text, re){ const m = re.exec(text); return m ? s(m[1]).replace(/\s+/g, ' ').trim() : ''; }
 function parse(text, fileName){
   const t = s(text).replace(/\r/g, ''), all = s(fileName).replace(/[_]+/g, ' ') + '\n' + t;
@@ -78,12 +79,20 @@ function parse(text, fileName){
   const kinds = KINDS.filter(function(k){ return k[1].test(all); }).map(function(k){ return k[0]; });
   let kind = kinds[0] || 'other';
   /* "Change order" printed on a sub agreement's form list etc.: the file name wins when it names a kind */
-  const byName = KINDS.filter(function(k){ return k[1].test(s(fileName)); }).map(function(k){ return k[0]; })[0];
+  const byName = KINDS.filter(function(k){ return k[1].test(s(fileName).replace(/[_]+/g, ' ')); }).map(function(k){ return k[0]; })[0];   /* patch DOCCLASS: "GrayCo_Proposal" — an underscore is a word letter to \b */
   /* patch DOCFILL: the paper's own heading (its first lines after GrayCo's letterhead) names it before a word further down ("Scope of work:" on a contract) */
   const head = t.split('\n').map(function(l){ return l.trim(); }).filter(function(l){ return l && !/grayco|\b\d{3}[-.]\d{3}[-.]\d{4}\b|\b(TN|AR|MS)\s*#\s*\d/i.test(l); }).slice(0, 2).join('\n');
   const byTitle = KINDS.filter(function(k){ return k[1].test(head); }).map(function(k){ return k[0]; })[0];
   if (byTitle) kind = byTitle;
   if (byName) kind = byName;
+  /* patch DOCCLASS (owner 12/14: a GrayCo proposal was filed as a sub's scope): WHO the paper is from / to. GrayCo's own outgoing paper
+     (its name / letterhead + a customer signature block) is the customer's proposal / contract / change order — never Sub Docs; a paper
+     addressed to a sub (subcontract scope, sub PO, sub bid) is the sub's; both at once → the card asks (cls.conflict). */
+  let cls = null; try { cls = require('../../../docclass-core.js').side(fileName, t); } catch (e) { cls = null; }
+  let labelOver = '';
+  if (cls && cls.side === 'gc' && /^(scope|contract|proposal|other|sub_agreement|purchase_order|work_order|schedule)$/.test(kind)) { kind = cls.kind; labelOver = cls.kind === 'proposal' ? 'Customer proposal' : cls.kind === 'contract' ? 'Customer contract' : ''; }
+  else if (cls && cls.side === 'gc' && kind === 'change_order') labelOver = 'Customer change order';
+  else if (cls && cls.side === 'sub' && /^(scope|contract|proposal|other|purchase_order)$/.test(kind)) { kind = 'scope'; labelOver = cls.kind === 'bid' ? 'Sub bid' : cls.kind === 'po' ? 'Sub PO' : 'Sub scope'; }
   const lien = kind === 'lien' ? { cond: !/\bunconditional\b/i.test(all), final: /\bfinal\b/i.test(all) } : null;
   const amount = num(field(all, /\b(?:amount|sum|total|payment|price|contract\s+amount)\b[^$\n]{0,40}\$\s?([\d,]+(?:\.\d{2})?)/i) || field(all, /\$\s?([\d,]+\.\d{2})/));
   const date = field(all, /\b(?:date|dated|through|thru)\b[^0-9\n]{0,12}(\d{1,2}\/\d{1,2}\/\d{2,4}|\d{4}-\d{2}-\d{2})/i);
@@ -102,9 +111,9 @@ function parse(text, fileName){
     po: po, address: am ? am[0] : '', addrKey: am ? addrKey(am[0]) : '', claim: field(all, /\bclaim\s*(?:#|no\.?|number)?\s*[:#]?\s*([A-Z0-9-]{5,})/i),
     invNum: field(all, /\binvoice\s*(?:#|no\.?|number)\s*:?\s*([A-Z0-9-]{2,20})\b/i),
     names: { sub: field(t, /\b(?:sub-?contractor|claimant|company|vendor|from|bill\s+from|remit\s+to|insured)\s*(?:name)?\s*:\s*([^\n]{3,80})/i), customer: field(t, /\b(?:customer|owner|homeowner|client)\s*(?:name)?\s*:\s*([^\n]{3,80})/i) },
-    kind: kind, kinds: kinds, label: LABEL[kind] || 'Document', lien: lien, amount: amount || null, date: date,
+    kind: kind, kinds: kinds, label: labelOver || LABEL[kind] || 'Document', cls: cls, lien: lien, amount: amount || null, date: date,
     signed: /\/s\/\s*\S|\bsigned\s+by\s*:?\s*[A-Z][a-z]|\bdigitally\s+signed\b|\belectronically\s+signed\b/.test(t),
-    sideSub: /\bsub-?contractor\b/i.test(t), sideCust: /\b(home)?owner\b|\bcustomer\b/i.test(t),
+    sideSub: cls && cls.side === 'gc' ? false : /\bsub-?contractor\b/i.test(t), sideCust: cls && cls.side === 'sub' ? false : (cls && cls.side === 'gc') || /\b(home)?owner\b|\bcustomer\b/i.test(t),
     fromUs: fromUs(t), toUs: toUs(t),   /* patch DOCUNIFY: an invoice / pay application GrayCo issued (to its customer) vs one billed TO GrayCo (a sub / supplier) */
     text: t.length > 0
   };
@@ -164,12 +173,21 @@ function match(P, data, opts){
   if (kind === 'change_order') audience = P.sideSub && !P.sideCust ? 'sub' : P.sideCust && !P.sideSub ? 'customer' : (opts.subId ? 'sub' : '');
   if ((kind === 'invoice' || kind === 'pay_app') && P.fromUs) audience = 'customer';   /* patch DOCUNIFY: GrayCo's own invoice → the job's 💰 Invoices (the customer's) */
   if (P.std) audience = P.std.post.audience;   /* patch DOCNAMES: the type in the standard name says who it is for */
+  if (P.cls && !P.std && P.cls.side === 'sub' && kind === 'scope') audience = 'sub';   /* patch DOCCLASS: addressed to a sub */
+  if (P.cls && !P.std && P.cls.side === 'gc' && CUST_KINDS[kind]) audience = 'customer';   /* patch DOCCLASS: GrayCo's own paper → the customer's */
   if (opts.audience === 'sub' || opts.audience === 'customer') audience = opts.audience;
   /* patch SCOPERULE (owner 12/11): "a sub scope with subs' names is for subs, and a scope without sub names is for the portals for customers" —
      a scope of work that names none of our subs / suppliers (Subs + Vendors + the job's subs, a "Subcontractor:" / "Sub:" label) → the customer */
-  if (kind === 'scope' && audience === 'sub' && !s(opts.subId) && opts.audience !== 'sub' && !P.std) {
+  if (kind === 'scope' && audience === 'sub' && !s(opts.subId) && opts.audience !== 'sub' && !P.std && !(P.cls && P.cls.side === 'sub')) {
     try { const DSC = require('../../../docsuper-core.js'); const names = DSC.subNameList({ subs: data.subs, vendors: data.vendors }, p);
       if (!DSC.subNamed(opts.text || '', names) && !DSC.subLabel(opts.text || '') && !(s(P.names.sub) && DSC.subNamed(P.names.sub, names))) audience = 'customer'; } catch (e) {}
+  }
+  /* patch DOCCLASS: not sure who a paper is for → ask (one tap) instead of filing it by itself:
+     signals for BOTH GrayCo's customer paper and a sub's paper, or a scope of work with no sign of either side */
+  let unsure = '';
+  if (!P.std && !opts.audience && !s(b_kind(opts)) && P.cls) {
+    if (P.cls.conflict) unsure = 'conflict';
+    else if (kind === 'scope' && !P.cls.side && audience === 'customer') unsure = 'low';
   }
   /* the sub (sub papers; and who sent an invoice / COI / W-9) */
   let sub = { id: '', name: '', certain: false, why: '', candidates: [] };
@@ -191,7 +209,8 @@ function match(P, data, opts){
     }
   }
   const kindClear = !!P.std || kind !== 'other' && !(P.kinds.length > 1 && !SUB_KINDS[kind] && !CUST_KINDS[kind] && kind !== 'change_order' && kind !== 'plans' && kind !== 'addendum' && kind !== 'invoice' && kind !== 'pay_app' && kind !== 'permit' && kind !== 'purchase_order');
-  const dest = { job: true, sub: audience === 'sub', subs: audience === 'plans', customer: audience === 'customer' && kind !== 'invoice' && kind !== 'pay_app' };   /* patch DOCUNIFY: a customer invoice shows in the portal's Invoices (its PDF there), not twice */
+  const dest = { job: true, sub: audience === 'sub', subs: audience === 'plans', customer: audience === 'customer' && kind !== 'invoice' && kind !== 'pay_app' };
+  if (P.cls && !P.std && P.cls.side === 'gc' && !opts.audience) dest.customer = false;   /* patch DOCCLASS: GrayCo's own proposal / contract → 🔒 CRM only by default (👁 / 📣 can be picked: the GrayCo-offer exception) */   /* patch DOCUNIFY: a customer invoice shows in the portal's Invoices (its PDF there), not twice */
   const needsSign = !!SIGN_KINDS[kind] && audience !== 'customer' ? !P.signed : (audience === 'customer' && /^(contract|change_order)$/.test(kind) && !P.signed);
   /* the ONE question (the first thing not certain) */
   let question = null;
@@ -199,10 +218,11 @@ function match(P, data, opts){
     if (!sub.certain) question = { ask: 'Which sub is this for?', kind: 'sub', choices: sub.candidates.map(function(c){ return { id: c.id, label: c.name }; }) };
   }
   else if (!job.pid || !job.certain) question = { ask: 'Which job is this for?', kind: 'job', choices: job.candidates.map(function(c){ return { id: c.pid, label: c.name + (c.po ? ' · PO ' + c.po : '') + (c.address ? ' · ' + c.address : ''), why: c.why }; }) };
+  else if (unsure) question = { ask: 'Not sure — is this a:', kind: 'doctype', why: unsure === 'conflict' ? 'it has signs of both a customer paper and a sub’s paper' : 'a scope of work that names no sub and is not on GrayCo’s letterhead', choices: [{ id: 'contract', label: 'Customer contract' }, { id: 'sub_scope', label: 'Sub scope' }, { id: 'other', label: 'Other' }] };   /* patch DOCCLASS */
   else if (!kindClear) question = { ask: 'What is this paper?', kind: 'kind', choices: ['lien', 'sub_agreement', 'change_order', 'work_order', 'contract', 'plans', 'other'].map(function(k){ return { id: k, label: LABEL[k] || 'Other' }; }) };
   else if (!audience) question = { ask: 'Is this for the customer or for a sub?', kind: 'audience', choices: [{ id: 'customer', label: 'The customer' }].concat(p ? subsOnJob(p).slice(0, 2).map(function(x){ return { id: 'sub:' + x.id, label: x.name + ' (sub)' }; }) : [{ id: 'sub', label: 'A sub' }]) };
   else if (audience === 'sub' && !sub.certain) question = { ask: 'Which sub is this for?', kind: 'sub', choices: sub.candidates.map(function(c){ return { id: c.id, label: c.name }; }) };
-  return { noJob: noJob, invNum: P.invNum, vendor: P.names.sub, claim: P.claim, job: job, sub: sub, kind: kind, label: LABEL[kind] || 'Document', audience: audience, dest: dest, needsSign: !!needsSign, certain: !question, question: question,
+  return { noJob: noJob, invNum: P.invNum, vendor: P.names.sub, claim: P.claim, job: job, sub: sub, kind: kind, label: (P.kind === kind && P.label) || LABEL[kind] || 'Document', side: P.cls ? P.cls.side : '', sideWhy: P.cls ? P.cls.why : [], audience: audience, dest: dest, needsSign: !!needsSign, certain: !question, question: question,
     amount: P.amount, date: P.date, signed: P.signed, lien: P.lien, po: P.po, address: P.address };
 }
 /* ── patch DOCFILL (owner 12/3: "I thought if I upload all documents, contracts etc. it would read them and add contract value etc. in that job")
