@@ -15,7 +15,7 @@
    { invoiceId, pid }, archive_invoice { invoiceId, why } — archive only, never a delete. */
 'use strict';
 const KEY = 'gc_srv_apply';
-const OPS = ['create_invoice', 'mark_paid', 'set_expense_job', 'set_invoice_job', 'archive_invoice', 'post_expense', 'escalate_expense'];   /* round 3: expense 5-day rules */
+const OPS = ['create_invoice', 'mark_paid', 'set_expense_job', 'set_invoice_job', 'archive_invoice', 'post_expense', 'escalate_expense', 'set_billing'];   /* round 3: expense 5-day rules */   /* patch BILLMETHODS: set_billing { pid, setup } — a suggested billing setup a person approved (the page: _gcBillMethods.applyApproved) */
 const CLAIM_MS = 5 * 60e3;
 function s(v){ return v == null ? '' : String(v).trim(); }
 

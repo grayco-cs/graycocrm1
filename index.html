@@ -4932,6 +4932,7 @@ function srvApplyOne(a){
     T(function(){ try { if (W._gcQueueInvoiceApproval) W._gcQueueInvoiceApproval(inv); } catch (e) {} }, 400);   /* the customer send still waits for its own approval */
     return { ok: true, note: 'draft invoice made' };
   }
+  if (a.op === 'set_billing') { return W._gcBillMethods && W._gcBillMethods.applyApproved ? W._gcBillMethods.applyApproved(a) : null; }   /* patch BILLMETHODS-A1: a suggested billing setup a person approved */
   if (a.op === 'set_expense_job') { var x = srvRec(c.expenses, d.expenseId); if (!x) return null; if (String(x.pid || '') === String(d.pid)) return { ok: true, note: 'already on the job' };
     return srvPatch(W._setExpenses, d.expenseId, { pid: d.pid, jobLinkedAt: at, jobLinkedBy: by, jobLinkedHow: String(d.how || 'approved card'), updatedAt: at }) ? { ok: true } : null; }
   if (a.op === 'post_expense' || a.op === 'escalate_expense') return srvExpense(a, c, d, at, by);   /* round 3 */
@@ -4960,7 +4961,7 @@ function srvApply(list){
   if (!signedIn() || !Array.isArray(list) || !list.length || !W._crm) return;
   list.slice(0, 10).forEach(function(a){
     if (!a || !a.id || APPLYING[a.id]) return;
-    var probe = a.op === 'create_invoice' ? (a.data && a.data.invoice) : (/^(set_expense_job|post_expense|escalate_expense)$/.test(a.op) ? srvRec((W._crm || {}).expenses, (a.data || {}).expenseId) : srvRec((W._crm || {}).invoices, (a.data || {}).invoiceId));
+    var probe = a.op === 'set_billing' ? srvRec((W._crm || {}).projects, (a.data || {}).pid || a.pid) : /* patch BILLMETHODS-A2 */ a.op === 'create_invoice' ? (a.data && a.data.invoice) : (/^(set_expense_job|post_expense|escalate_expense)$/.test(a.op) ? srvRec((W._crm || {}).expenses, (a.data || {}).expenseId) : srvRec((W._crm || {}).invoices, (a.data || {}).invoiceId));
     if (!probe || (a.op === 'create_invoice' && typeof W._setInvoices !== 'function')) return;   /* not on this computer yet */
     APPLYING[a.id] = 1;
     call('POST', { op: 'apply_claim', id: a.id }).then(function(r){
@@ -178284,7 +178285,7 @@ function sovOf(p){
   });
   return lines;
 }
-function retPct(p){ var v = p.retainagePct; return v === 0 || v === '0' ? 0 : (isFinite(parseFloat(v)) ? Math.max(0, Math.min(50, parseFloat(v))) : (jobGroup(p) === 'commercial' ? 10 : 5)); }   /* LEGAL2-patch: 5% residential, 10% commercial */
+function retPct(p){ var v = p.retainagePct; return v === 0 || v === '0' ? 0 : (isFinite(parseFloat(v)) ? Math.max(0, Math.min(50, parseFloat(v))) : (W._gcBillCore ? W._gcBillCore.setupOf(p).retainage.work : 0)); }   /* LEGAL2-patch: 5% residential, 10% commercial */   /* patch BILLMETHODS-R1 (owner 12/14): retainage default NONE — the job's % or its billing setup's (the contract's) */
 function appsOf(p){ return arr(p.payApps).filter(function(x){ return x && x.id && !x.removed; }).sort(function(a, b){ return num(a.n) - num(b.n); }); }
 /* patch PORTALKIND2: the pay application document — 'aia' (AIA-style G702 / G703) or 'standard'; the job's choice, else this customer's
    last choice on another job, else AIA-style */
@@ -178313,9 +178314,20 @@ function calcApp(p, app, sovList){
   });
   var sum = function(k){ return r2(rows.reduce(function(t, r){ return t + r[k]; }, 0)); };
   var orig = r2(rows.filter(function(r){ return !r.co; }).reduce(function(t, r){ return t + r.C; }, 0)), cos = r2(rows.filter(function(r){ return r.co; }).reduce(function(t, r){ return t + r.C; }, 0));
-  var total = sum('G'), ret = r2(total * rp / 100), earned = r2(total - ret);
+  var total = sum('G'), ret = r2(total * rp / 100);
+  try {   /* patch BILLMETHODS-R2: retainage on work vs stored materials + reduced after 50 % (the billing setup); a % typed on this pay app wins */
+    var _bc = W._gcBillCore, _bs = _bc && _bc.setupOf(p);
+    if (_bs && !(app.retainagePct != null && app.retainagePct !== '' && num(app.retainagePct) !== num(_bs.retainage.work))) {
+      _bs.retainage.work = rp;
+      var _st = sum('F'), _rs = _bc.retainageSplit(_bs, r2(total - _st), _st, r2(orig + cos));
+      ret = _rs.total;
+      var _acc = 0; rows.forEach(function(r, i){ r.I = i === rows.length - 1 ? r2(ret - _acc) : r2((r.G - r.F) * _rs.workRate + r.F * _rs.storedRate); _acc = r2(_acc + r.I); });
+    }
+  } catch (_e) {}
+  var earned = r2(total - ret);
   var prevCert = r2(prev.reduce(function(t, a){ return t + num(a.due); }, 0));
-  return { rows: rows, rp: rp, l1: orig, l2: cos, l3: r2(orig + cos), l4: total, l5: ret, l6: earned, l7: prevCert, l8: r2(earned - prevCert), l9: r2(orig + cos - earned), stored: sum('F'), thisPeriod: sum('E') };
+  var storedRet = null; try { var _b2 = W._gcBillCore && W._gcBillCore.setupOf(p); if (_b2 && _b2.retainage.stored != null && _b2.retainage.stored !== rp && sum('F') > 0) storedRet = _b2.retainage.stored; } catch (_e2) {}   /* BILLMETHODS-P10 */
+  return { storedRet: storedRet, rows: rows, rp: rp, l1: orig, l2: cos, l3: r2(orig + cos), l4: total, l5: ret, l6: earned, l7: prevCert, l8: r2(earned - prevCert), l9: r2(orig + cos - earned), stored: sum('F'), thisPeriod: sum('E') };
 }
 function retainageHeld(p){
   var apps = appsOf(p).filter(function(a){ return a.status !== 'draft'; }); if (!apps.length) return 0;
@@ -178326,13 +178338,13 @@ function payAppPdf(p, app, c){
   if (payAppFmtOf(p, app) === 'standard') return payAppPdfStd(p, app, c);   /* patch PORTALKIND2 */
   return jsPdf().then(function(J){
     var doc = new J({ unit: 'pt', format: 'letter' }); try { if (W._gcStateLic) W._gcStateLic.setDocJob(p, 8000); } catch (e) {}   /* patch STATELIC */
-    pdfHead(doc, 'APPLICATION AND CERTIFICATE FOR PAYMENT (G702)', 'Application #' + app.n + ' · Period to ' + s(app.periodTo) + ' · ' + (W._gcPoTag2 ? W._gcPoTag2(p) : poTag(p)));   /* THEIRPO */
+    pdfHead(doc, 'APPLICATION AND CERTIFICATE FOR PAYMENT' /* patch BILLMETHODS-P1: GrayCo's own layout, no form numbers */, 'Application #' + app.n + (app.periodFrom ? ' · Period ' + s(app.periodFrom) + ' to ' : ' · Period to ') + s(app.periodTo) + ' · ' + (W._gcPoTag2 ? W._gcPoTag2(p) : poTag(p)));   /* THEIRPO */
     var y = 132; doc.setFontSize(10); doc.setFont('helvetica', 'normal');
     [['To (owner / GC):', s(p.client || p.customer)], ['Project:', s(p.name) + (p.address ? ' — ' + s(p.address) : '')], ['Contractor:', 'GrayCo Construction Services, LLC'], ['Application date:', s(app.date)]].concat(W._gcPoRows ? W._gcPoRows(p) : [])   /* THEIRPO: Our PO / Their PO / Their job # — the known ones */
       .forEach(function(r){ doc.setFont('helvetica', 'bold'); doc.text(r[0], 36, y); doc.setFont('helvetica', 'normal'); doc.text(doc.splitTextToSize(r[1] || '—', 420)[0] || '—', 150, y); y += 15; });
     y += 8;
-    var L = [['1. Original contract sum', c.l1], ['2. Net change by change orders', c.l2], ['3. Contract sum to date (1 + 2)', c.l3], ['4. Total completed & stored to date (G703 col. G)', c.l4],
-      ['5. Retainage (' + c.rp + '% of completed work & stored material)', c.l5], ['6. Total earned less retainage (4 − 5)', c.l6], ['7. Less previous certificates for payment', c.l7],
+    var L = [['1. Original contract sum', c.l1], ['2. Net change by change orders', c.l2], ['3. Contract sum to date (1 + 2)', c.l3], ['4. Total completed & stored to date (Continuation Sheet col. G)' /* BILLMETHODS-P3 */, c.l4],
+      ['5. Retainage (' + (c.storedRet != null ? c.rp + '% of completed work, ' + c.storedRet + '% of stored material' : c.rp + '% of completed work & stored material') + ')' /* BILLMETHODS-P4 */, c.l5], ['6. Total earned less retainage (4 − 5)', c.l6], ['7. Less previous certificates for payment', c.l7],
       ['8. CURRENT PAYMENT DUE', c.l8], ['9. Balance to finish, including retainage (3 − 6)', c.l9]];
     L.forEach(function(r, i){
       if (i === 7) { doc.setFillColor(255, 248, 225); doc.rect(32, y - 11, 548, 16, 'F'); doc.setFont('helvetica', 'bold'); } else doc.setFont('helvetica', 'normal');
@@ -178344,10 +178356,10 @@ function payAppPdf(p, app, c){
     if (!cos.length) { doc.text('No approved change orders.', 40, y); y += 14; }
     cos.slice(0, 12).forEach(function(r){ doc.text(doc.splitTextToSize(r.desc, 430)[0], 40, y); doc.text(money(r.C), 572, y, { align: 'right' }); y += 14; });
     y += 18; doc.setFontSize(9);
-    doc.text(doc.splitTextToSize('The undersigned Contractor certifies that to the best of the Contractor\'s knowledge, information and belief the Work covered by this Application for Payment has been completed in accordance with the Contract Documents, that all amounts have been paid by the Contractor for Work for which previous Certificates for Payment were issued and payments received from the Owner, and that current payment shown herein is now due.', 540), 36, y);
+    doc.text(doc.splitTextToSize('GrayCo Construction Services, LLC states that the work billed on this application was performed as described in our contract, that the amounts shown are correct to the best of our knowledge, that the work covered by our earlier applications has been paid for from the payments we received, and that the current payment shown above is now due. ', 540), 36, y);
     y += 52; doc.line(36, y, 270, y); doc.text('GrayCo Construction Services, LLC — authorized signature / date', 36, y + 12);
     /* G703 continuation sheet */
-    doc.addPage(); pdfHead(doc, 'CONTINUATION SHEET (G703)', 'Application #' + app.n + ' · Period to ' + s(app.periodTo) + ' · ' + (W._gcPoTag2 ? W._gcPoTag2(p) : poTag(p)));   /* THEIRPO */
+    doc.addPage(); pdfHead(doc, 'CONTINUATION SHEET' /* patch BILLMETHODS-P2 */, 'Application #' + app.n + (app.periodFrom ? ' · Period ' + s(app.periodFrom) + ' to ' : ' · Period to ') + s(app.periodTo) + ' · ' + (W._gcPoTag2 ? W._gcPoTag2(p) : poTag(p)));   /* THEIRPO */
     var cols = [['A', 30, 'Item'], ['B', 120, 'Description of work'], ['C', 62, 'Scheduled value'], ['D', 58, 'Previous apps'], ['E', 56, 'This period'], ['F', 52, 'Stored'], ['G', 62, 'Completed & stored'], ['%', 30, 'G/C'], ['H', 58, 'Balance'], ['I', 52, 'Retainage']];
     var x0 = 24; y = 126; doc.setFontSize(7); doc.setFont('helvetica', 'bold');
     var xs = []; var xx = x0; cols.forEach(function(cl){ xs.push(xx); doc.text(cl[0] + ' ' + cl[2], xx + 1, y, { maxWidth: cl[1] - 2 }); xx += cl[1]; });
@@ -178386,7 +178398,7 @@ function payAppPdfStd(p, app, c){
   });
 }
 function payAppHtml(p, app, c){
-  return '<p>Hello,</p><p>Attached is GrayCo Construction Services\' <b>Application for Payment #' + esc(app.n) + '</b> ' + (payAppFmtOf(p, app) === 'standard' ? '' : '(AIA G702 / G703) ') + 'for <b>' + esc(p.name) + '</b>, period to ' + esc(app.periodTo) + '.' + (function(){ var l = W._gcPoLine ? W._gcPoLine(p, true) : ''; return l ? ' ' + esc(l) + '.' : ''; })() + '</p>' +   /* THEIRPO */
+  return '<p>Hello,</p><p>Attached is GrayCo Construction Services\' <b>Application for Payment #' + esc(app.n) + '</b> ' + (payAppFmtOf(p, app) === 'standard' ? '' : '(AIA-style application and continuation sheet) ' /* BILLMETHODS-P6 */) + 'for <b>' + esc(p.name) + '</b>, period to ' + esc(app.periodTo) + '.' + (function(){ var l = W._gcPoLine ? W._gcPoLine(p, true) : ''; return l ? ' ' + esc(l) + '.' : ''; })() + '</p>' +   /* THEIRPO */
     '<table style="border-collapse:collapse;font:14px Arial,sans-serif"><tr><td style="padding:3px 12px 3px 0">Contract sum to date</td><td style="text-align:right"><b>' + money(c.l3) + '</b></td></tr>' +
     '<tr><td style="padding:3px 12px 3px 0">Completed &amp; stored to date</td><td style="text-align:right">' + money(c.l4) + '</td></tr>' +
     '<tr><td style="padding:3px 12px 3px 0">Retainage held (' + c.rp + '%)</td><td style="text-align:right">' + money(c.l5) + '</td></tr>' +
@@ -178409,12 +178421,12 @@ function openPayApps(pid){
     p = proj(pid) || p;
     var sov = sovOf(p), apps = appsOf(p), c = calcApp(p, draft, sov), locked = apps.some(function(a){ return a.status !== 'draft'; });
     var held = retainageHeld(p);
-    var h = '<h2>🏗 Pay applications — ' + esc(poTag(p)) + '</h2><div class="gc-a8-note">AIA G702 / G703 from the schedule of values. Change orders are added as lines once they are approved. Each pay app goes to the GC / owner only after ✅ Approvals (PM, then admin) — the PDF is attached. <b>Once approved, the pay app IS the invoice</b>: the CRM makes its invoice by itself (Money In, reminders) — never type a second one.<!-- MONEYREVIEW-PA --></div>';
+    var h = '<h2>🏗 Pay applications — ' + esc(poTag(p)) + '</h2><div class="gc-a8-note">AIA-style Application and Certificate for Payment + Continuation Sheet (GrayCo layout) from the schedule of values — the job’s 💳 Billing sets retainage (work / stored / after 50 %), terms and the customer’s own form.<!-- BILLMETHODS-P7 --> Change orders are added as lines once they are approved. Each pay app goes to the GC / owner only after ✅ Approvals (PM, then admin) — the PDF is attached. <b>Once approved, the pay app IS the invoice</b>: the CRM makes its invoice by itself (Money In, reminders) — never type a second one.<!-- MONEYREVIEW-PA --></div>';
     h += '<div class="gc-a8-note" data-a8-fmt-row="1"><label><b>Pay app document</b> <select data-a8fmt="1">' + ['aia', 'standard'].map(function(k){ return '<option value="' + k + '"' + (payAppFmtOf(p, draft) === k ? ' selected' : '') + '>' + esc(PAYFMT_L[k]) + '</option>'; }).join('') + '</select></label> — saved on this job; the GC / owner sees this one in their portal. A new job for this customer starts with their last choice.</div>';   /* patch PORTALKIND2 */
     h += '<div class="gc-a8-sum"><div><b>' + money(c.l3) + '</b><span>Contract sum to date</span></div><div><b>' + money(c.l1) + '</b><span>Original contract</span></div><div><b>' + money(c.l2) + '</b><span>Approved change orders</span></div>' +
       '<div><b>' + money(held) + '</b><span>Retainage held now' + (num(p.retainageBilled) ? ' (billed ' + money(p.retainageBilled) + ')' : '') + '</span></div><div><b>' + apps.filter(function(a){ return a.status !== 'draft'; }).length + '</b><span>Pay apps sent / queued</span></div></div>';
     h += '<h3>Pay application #' + esc(draft.n) + ' <span class="gc-a8-chip warn">draft</span></h3>' +
-      '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px"><label>Period to <input type="date" data-a8="periodTo" value="' + esc(draft.periodTo) + '"></label>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px"><label>Period from <input type="date" data-a8="periodFrom" value="' + esc(draft.periodFrom || '') + '"></label><!-- BILLMETHODS-P8 --><label>Period to <input type="date" data-a8="periodTo" value="' + esc(draft.periodTo) + '"></label>' +
       '<label>Retainage % <input class="p" type="number" min="0" max="50" step="0.5" data-a8="ret" value="' + esc(c.rp) + '"></label>' + (function(){ var tp = TP || (W._gcTheirPo ? W._gcTheirPo(p) : { our: s(p.autoPO || p.po), po: s(p.customerPO), job: s(p.customerJobNo) }); return '<label>Their PO # <input data-a8="theirPo" autocomplete="off" placeholder="GC / owner PO" value="' + esc(tp.po) + '"></label><label>Their job / contract # <input data-a8="theirJob" autocomplete="off" placeholder="optional" value="' + esc(tp.job) + '"></label><span class="gc-a8-chip" data-a8-ourpo="1">Our PO ' + esc(s(p.autoPO || p.po) || '—') + '</span>'; })() + '</div>';   /* THEIRPO */
     h += '<div class="gc-a8-tw"><table><thead><tr><th>#</th><th>Description of work</th><th class="n">Scheduled value</th><th class="n">Previous %</th><th class="n">% complete to date</th><th class="n">Stored $</th><th class="n">This period</th><th class="n">Completed &amp; stored</th><th class="n">Retainage</th></tr></thead><tbody>' +
       c.rows.map(function(r){ var l = sov.filter(function(x){ return x.id === r.id; })[0] || {};
@@ -178442,6 +178454,7 @@ function openPayApps(pid){
       draft.__sov = sov;
     });
     var pt = O.sh.querySelector('[data-a8="periodTo"]'); if (pt) draft.periodTo = pt.value || draft.periodTo;
+    var pf = O.sh.querySelector('[data-a8="periodFrom"]'); if (pf) draft.periodFrom = pf.value || '';   /* patch BILLMETHODS-P9 */
     var tpo = O.sh.querySelector('[data-a8="theirPo"]'), tpj = O.sh.querySelector('[data-a8="theirJob"]'); if (tpo || tpj) TP = { our: s(p.autoPO || p.po), po: tpo ? s(tpo.value) : '', job: tpj ? s(tpj.value) : '' };   /* THEIRPO */
     var rt = O.sh.querySelector('[data-a8="ret"]'); if (rt) draft.retainagePct = Math.max(0, Math.min(50, num(rt.value)));
     return edited;
@@ -179562,7 +179575,8 @@ function tv(){
    ════════════════════════════════════════════════════════════════════════════ */
 function barHtml(p, field){
   var h = '<b>🧰 Job tools</b>';
-  if (jobGroup(p) === 'commercial' || appsOf(p).length) { var held = retainageHeld(p); h += '<button type="button" data-a8b="payapps">🏗 Pay apps' + (appsOf(p).length ? ' (' + appsOf(p).filter(function(a){ return a.status !== 'draft'; }).length + ')' : '') + (held > 0 ? ' · ret. ' + money0(held) : '') + '</button>'; }
+  if (!field && W._gcBillMethods && W._gcBillMethods.moneyRole()) h += '<button type="button" data-a8b="billing">💳 Billing</button>';   /* patch BILLMETHODS-T1 */
+  if (jobGroup(p) === 'commercial' || appsOf(p).length || (W._gcBillMethods && W._gcBillMethods.usesPayApps(p))) { var held = retainageHeld(p); h += '<button type="button" data-a8b="payapps">🏗 Pay apps' + (appsOf(p).length ? ' (' + appsOf(p).filter(function(a){ return a.status !== 'draft'; }).length + ')' : '') + (held > 0 ? ' · ret. ' + money0(held) : '') + '</button>'; }
   if (jobAllows(p, 'equipment')) h += '<button type="button" data-a8b="equipment">🚛 Equipment (' + eqOf(p).filter(function(x){ return !x.pickedUp; }).length + ')</button>';
   var w = wtOf(p), wts = w && w.signed ? '<span class="gc-a8-chip ok">signed</span>' : w && w.sentAt ? '<span class="gc-a8-chip warn">sent</span>' : '';
   h += '<button type="button" data-a8b="walkthrough">🏁 Final walkthrough' + wts + '</button>';
@@ -179671,6 +179685,7 @@ D.addEventListener('click', function(e){
   var bar = b.closest('.gc-a8-bar'), pid = bar && bar.getAttribute('data-pid');
   var k = b.getAttribute('data-a8b');
   if (k === 'payapps') return openPayApps(pid);
+  if (k === 'billing') { if (W._gcBillMethods) W._gcBillMethods.open(pid); else toast('Reload the page and try again.'); return; }   /* patch BILLMETHODS-T2 */
   if (k === 'equipment') return openEquipment(pid);
   if (k === 'walkthrough') return openWalkthrough(pid);
   if (k === 'arrived' || k === 'done') { var p = proj(pid); if (p && crewState(p, k)) { toast('Already posted today at ' + clock(crewState(p, k)) + '.'); return; } return askCrew(pid, k); }
@@ -250634,6 +250649,7 @@ function run(o){
   if (!fill || !m || !m.job || !m.job.pid || !card || !canFill()) return Promise.resolve(null);
   if ((m.kind === 'invoice' || m.kind === 'pay_app') && fill.inv) return W._gcDocUnify && W._gcDocUnify.invoice ? W._gcDocUnify.invoice(o) : Promise.resolve(null);   /* patch DOCUNIFY: an invoice / pay application → 💰 Invoices */
   if (m.audience === 'sub') return Promise.resolve(null);   /* a sub's paper is the sub's cost, never the customer's contract */
+  try { if (fill.billing && W._gcBillMethods && W._gcBillMethods.suggest) { var _rc = o.rec || {}, _it = o.it || {}; setTimeout(function(){ W._gcBillMethods.suggest(String(m.job.pid), fill.billing, { file: s(_it.name), docId: s(_rc.id) }); }, 4000); } } catch (eBM) {}   /* patch BILLMETHODS-C3: the billing terms the paper states → a suggested setup on ✅ Approvals */
   var pid = String(m.job.pid), it = o.it || {}, rec = o.rec || {}, file = s(it.name) || 'the paper', kindLbl = m.label || 'The paper';
   var p0 = proj(pid) || o.p; if (!p0) return Promise.resolve(null);
   css();
@@ -292651,7 +292667,8 @@ async function readJob(p, docs, budget){
   for (var i = 0; i < L.length && budget.left > 0; i++) {
     var d = L[i]; budget.left--;
     try { var ev = estRead(d), ft = ev ? null : await fetchTextV(d), r = ev || readText(ft.t), via = ev ? 'est' : ft.via;   /* patch CAREADER */
-      try { if (ft && ft.t && W._gcWarranty && W._gcWarranty.termFor) wt = W._gcWarranty.termFor(s(p.id), ft.t, docName(d)) || wt; } catch (eW) { warn(eW); }   /* patch WARRANTY: the warranty term the contract states → the job, in the same write (never over a person's own entry; nothing when it states none) */
+      try { if (ft && ft.t && W._gcWarranty && W._gcWarranty.termFor) wt = W._gcWarranty.termFor(s(p.id), ft.t, docName(d)) || wt; } catch (eW) { warn(eW); }
+      try { if (ft && ft.t && W._gcBillMethods && W._gcBillMethods.fromContract) W._gcBillMethods.fromContract(s(p.id), d, ft.t); } catch (eB) { warn(eB); }   /* patch BILLMETHODS-C1: the billing terms it states → a suggested setup on ✅ Approvals (nothing applied) */   /* patch WARRANTY: the warranty term the contract states → the job, in the same write (never over a person's own entry; nothing when it states none) */
       got[s(d.id)] = r.unsure ? { u: 1, w: s(r.why).slice(0, 80), sig: r.sig ? 1 : 0, at: nowIso(), v: RV, via: via, cs: r.cands && r.cands.length ? r.cands.slice(0, 4) : undefined } : { a: r.amount, l: s(r.label).slice(0, 40), c: r.conf, sig: r.sig ? 1 : 0, at: nowIso(), v: RV, via: via }; n++; }
     catch (e) { warn(e); got[s(d.id)] = { u: 1, w: 'could not be fetched', at: nowIso(), retry: 1, v: RV }; n++; }
   }
@@ -293258,6 +293275,7 @@ function unsureBox(e, p, u){
 W._gcCAmt = { RV: RV, needRead: needRead, words: wordsNum, why: whyLine, run: run,   /* + patch CAREADER */ override: override, since: function(){ return SINCE; }, isNewJob: isNewJob, plan: function(p, docs){ return plan(p, docs || docsNow()); }, read: readText, cell: cell, breakdown: breakdown, use: use, keep: keep, undo: undo, markSigned: markSigned,
   typed: isTyped, counts: counts, kind: docKind, signedMark: docSignedMark, kick: kick, autoMoved: autoMoved, posted: posted, backfill: backfill, bf: function(){ return Object.assign({}, BF); }, panel: function(){ paintBF(true); }, wide: wide, state: function(){ return { busy: S.busy, runs: S.runs, last: S.last, errs: S.errs, lastRun: S.lastRun, docs: S.docs }; } };
 W._gcCAmt.projclean = { estFor: pcEstFor, estLink: pcEstLink, openEstimate: pcOpenEstimate, contractDoc: pcContractDoc, openContract: pcOpenContract, hasSigned: hasSigned };   /* patch PROJCLEAN */
+W._gcCAmt.fetchText = fetchTextV;   /* patch BILLMETHODS-C2: 💳 Billing → 📄 Read billing terms */
 W._gcCAmt.camt2 = { view: unsureView, use: useCand, enter: enterAmt, wordsNear: wordsNear, wordsVal: wordsVal, srv: function(){ return { left: SV.left, calls: SV.calls, pend: Object.keys(SV.pend) }; } };   /* patch CAMT2 */
 })();
 </script>
@@ -328216,3 +328234,4 @@ try { console.log('[GC] 🧰 PM job hub on the phone: Next up · This job · My 
 })(window, document);
 </script>
 <script src="moneyreview.js"></script>   <!-- patch MONEYREVIEW: pay app = the invoice, the Retainage tile, the bank payment file -->
+<script src="billmethods-core.js"></script><script src="billmethods.js"></script>   <!-- patch BILLMETHODS: every billing method per job, payments in, contract billing terms -->

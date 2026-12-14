@@ -315,6 +315,7 @@ async function jobDraws(ctx){
     if (n >= CAP) break;
     if (!s(p.id) || p.importedHistory || p.noAutomations || p.noSend || p.deleted || /lost|dead|cancel|archiv/i.test(s(p.status))) continue;
     if (p.auto && (p.auto.drawInvoices === false && p.auto.invoiceEmail === false)) continue;
+    if (p.billing && typeof p.billing === 'object' && s(p.billing.method)) continue;   /* patch BILLMETHODS: the job's own billing setup bills it (billmethods.js) — never two draw engines on one job */
     const contract = num(p.contract), pct = num(p.pct); if (!contract || !pct) continue;
     const sur = milestones(p).filter(function(m){ return pct >= m.at; }); if (!sur.length) continue;
     const top = sur[sur.length - 1], invId = 'INV_AUTO_' + p.id + '_' + top.at, cid = 'appr_draw_draft_' + p.id + '_' + top.at;

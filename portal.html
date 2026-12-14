@@ -1497,6 +1497,7 @@ function payAppsCard(){
 function payCommercial(){
   var m = V.money || {}, out = [payRetCard(), coSignCard()].filter(Boolean);
   var pac = payAppsCard(); if (pac) out.push(pac);
+  var bmc2 = billingCard(V.money || {}); if (bmc2) out.push(bmc2);   /* patch BILLMETHODS */
   /* ONE change order list (the server merged the CRM job's and the GC link's, each once); the total counts the approved / signed ones */
   var P = V.payApps, crmCos = m.changeOrders || [];
   var allCos = P && P.changeOrders ? P.changeOrders : crmCos.map(function(c){ return { title: c.title, amount: c.amount, date: c.date, status: 'approved', counted: true }; });
@@ -1532,6 +1533,19 @@ function payTermsCard(sc){
       : h('div', { class: 'muted', 'data-ps-next': '', text: 'Every payment on the schedule is made — thank you!' })]
     .concat((sc.rows || []).map(function(r){ return h('div', { class: 'line', 'data-ps-row': r.id }, [h('span', { text: r.label }), h('span', { class: 'pill ' + (PS_PILL[r.state] || 'skip'), text: r.state === 'paid' ? 'Paid' : r.state === 'due' ? 'Invoiced' : r.state === 'next' ? 'Next' : 'Later' })]); })));
 }
+/* patch BILLMETHODS: how this job is billed — the same numbers as GrayCo's Financial Summary (your bills, paid, balance, retainage held) */
+function billingCard(m){
+  var b = m && m.billing; if (!b || !(b.bills || []).length && !b.retainageHeld) return null;
+  var kids = [h('div', { class: 'muted', 'data-bm-how': '1', text: b.method + ' · ' + b.terms }),
+    h('div', { class: 'money' }, [
+      h('div', null, [h('span', { class: 'muted', text: 'Billed to date' }), h('b', { text: usd(b.billed) })]),
+      h('div', null, [h('span', { class: 'muted', text: 'Paid' }), h('b', { text: usd(b.paid) })]),
+      h('div', null, [h('span', { class: 'muted', text: 'Open balance' }), h('b', { text: usd(b.balance) })]),
+      h('div', null, [h('span', { class: 'muted', text: 'Retainage held' }), h('b', { text: usd(b.retainageHeld) })])])];
+  if (b.depositCreditLeft > 0) kids.push(h('div', { class: 'muted', text: 'Deposit still to be credited on later bills: ' + usd(b.depositCreditLeft) }));
+  (b.bills || []).forEach(function(x){ kids.push(h('div', { class: 'line', 'data-bm-bill': x.number }, [h('span', { text: (x.title || 'Bill') + (x.number ? ' · ' + x.number : '') + (x.due ? ' · due ' + dt(x.due) : x.payWhenPaid ? ' · due when the owner pays' : '') + (x.retainage ? ' · retainage ' + usd(x.retainage) : '') }), h('span', { text: x.balance > 0 ? usd(x.balance) + ' open of ' + usd(x.amount) : usd(x.amount) + ' paid' })])); });
+  return card('How you are billed', kids, 'bmBilling');
+}
 function pay(){
   if (V.commercial) return payCommercial();   /* patch PORTALKIND2 */
   if (V.insurance) return [payRetCard(), coSignCard()].filter(Boolean).concat(insPay());   /* patch INSP */   /* patch PORTALPAY: + the return message, change orders to sign */
@@ -1547,6 +1561,7 @@ function pay(){
       h('span', null, ['Pay by ', h('b', { text: 'check' }), ' made out to ' + coName() + ', or ', h('b', { text: 'cash' }), ' — hand it to your Project Manager' + (V.pm && V.pm.name ? ' (' + V.pm.name + ')' : '') + ', or ', h('b', { text: 'direct deposit' }), ' (call ' + OFFICE + ' or e-mail billing@grayco-cs.com for our bank details). Every payment shows on your ', h('b', { text: 'final invoice' }), '.'])].concat(payCardH()))   /* patch PAYDD + PAYCARD */
   ]));
   if (m.schedule && (m.schedule.rows || []).length) out.push(payTermsCard(m.schedule));   /* patch PAYTERMS */
+  var bmc = billingCard(m); if (bmc) out.push(bmc);   /* patch BILLMETHODS */
   var fi = m.finalInvoice;
   out.push(h('section', { class: 'card' }, [h('div', { class: 'row' }, [h('h2', { text: 'Final invoice' }), fi ? h('span', { class: 'pill ' + (fi.balance > 0 ? 'due' : 'ok'), text: fi.balance > 0 ? 'Balance ' + usd(fi.balance) : 'Paid — thank you!' }) : null]),
     fi ? h('div', { class: 'muted', text: (fi.number ? 'Invoice ' + fi.number + ' · ' : '') + dt(fi.date) + ' · ' + usd(fi.amount) }) : null,

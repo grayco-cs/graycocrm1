@@ -29,10 +29,12 @@ const PARTS = [
   { key: 'tax', lib: './_lib/taxalerts.js', when: function(c){ return c.hour >= 8 && c.hour < 20; }, marker: function(c){ return 'taxrun:' + c.ymd; } }
   /* patch MONEYREVIEW (owner 12/14): a job marked complete with retainage still held (from the customer or from subs) → one office To-Do card */
   ,{ key: 'retain', lib: './_lib/moneyreview.js', when: function(c){ return c.hour >= 7 && c.hour < 17; }, marker: function(c){ return 'retain:' + c.ymd; } }
+  /* patch BILLMETHODS (owner 12/14): the pay app / billing cut-off day of a job → an internal To-Do for its PM and the office (N days before + the day) */
+  ,{ key: 'billcut', lib: './_lib/billmethods.js', when: function(c){ return c.hour >= 7 && c.hour < 17; }, marker: function(c){ return 'billcut:' + c.ymd; } }
   /* AUTO-PARTS */
 ];
 /* patch AUTOPANEL: the ⚡ Automations switch of each part (an admin's forced run is a person's action) */
-const AUTO_KEY = { ar: 'ar_reminders', pay: 'payroll_check', lien: 'lien_waiver_requests', digest: 'approvals_digest', score: 'approvals_digest', apprnoon: 'approvals_digest', tax: 'tax_alerts', retain: 'office_todos' };
+const AUTO_KEY = { ar: 'ar_reminders', pay: 'payroll_check', lien: 'lien_waiver_requests', digest: 'approvals_digest', score: 'approvals_digest', apprnoon: 'approvals_digest', tax: 'tax_alerts', retain: 'office_todos', billcut: 'office_todos' };
 async function runParts(opts){
   opts = opts || {};
   await A.loadStaff();   /* patch OFFICEFIX: staff e-mail = @grayco-cs.com or a gc_staff staff e-mail (one read per run) */

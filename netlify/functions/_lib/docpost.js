@@ -276,6 +276,7 @@ function extract(text, fileName, P){
   }), function(v){ return coKey(v); });
   if (cl) out.client = cl;
   const sc = scopeOf(lines); if (sc) out.scope = sc;
+  try { const bd = require('../../../billmethods-core.js').detect(t); if (bd && bd.found.length) out.billing = { found: bd.found.slice(0, 20), setup: bd.setup, mandatory: bd.mandatory }; } catch (e) {}   /* patch BILLMETHODS: the billing requirements it states → a suggested setup on ✅ Approvals (the page) */
   return out;
 }
 /* ── patch DOCUNIFY (owner 12/3: "I entered a payment application and invoice into the documents; it should be creating the invoice in

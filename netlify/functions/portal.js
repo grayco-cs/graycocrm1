@@ -1173,7 +1173,8 @@ async function buildView(data, p, opts){
     pm: { name: clip(pmName, 60), phone: clip(pmUser.phone || pmUser.cell || pmUser.mobile || '', 40), email: clip(pmUser.email || '', 120) },
     money: { contract: contract, changeOrders: cos.map(function(c){ return { title: clip(c.desc || c.description || c.title || c.name || 'Change order', 120), amount: money(num(c.amt != null ? c.amt : (c.amount != null ? c.amount : c.total))), date: ymd(c.date || c.approvedDate || c.savedAt) }; }),
       invoices: invOut, payments: payments, paid: paid, due: due,
-      finalInvoice: invOut.filter(function(x){ return x.isFinal; }).slice(-1)[0] || null, schedule: paySched || undefined },   /* patch PAYTERMS: the payment schedule — what is due next */
+      finalInvoice: invOut.filter(function(x){ return x.isFinal; }).slice(-1)[0] || null, schedule: paySched || undefined,   /* patch PAYTERMS: the payment schedule — what is due next */
+      billing: (function(){ try { if (!p.billing && !arr(p.payApps).length) return undefined; const BC = require('../../billmethods-core.js'); return BC.portalView(BC.summary(p, invoices.filter(function(r){ return r.needsReview !== true; }), { cos: cos })) || undefined; } catch (e) { return undefined; } })() },   /* patch BILLMETHODS: how this job is billed — the customer's own bills, paid, balance, retainage held (the CRM's Financial Summary numbers; never costs, rates or fees) */
     posts: posts.map(function(x){ return { id: clip(x.id, 40), at: s(x.at).slice(0, 25), by: firstName(x.by), text: clip(x.text, 2000),
       photos: arr(x.files).map(function(f){ return signed[f.ref] || ''; }).filter(Boolean).slice(0, 12),
       weekly: x.src === 'weekly_update' || /^pp_aq_appr_weekly_/.test(s(x.id)) ? true : undefined }; }),   /* patch PORTALDEF: 📰 the weekly update is its own row in 🌐 Portal defaults */

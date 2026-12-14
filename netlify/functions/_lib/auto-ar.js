@@ -62,7 +62,7 @@ function letter(stage, o){
     '<p style="font-size:15px;line-height:1.5">How to pay: a <b>check</b> made out to GrayCo Construction Services, or <b>cash</b>, handed to ' + esc(o.pm || 'your Project Manager') + '. The invoice is attached and is always in your portal. Or <b>direct deposit</b> — call (901) 585-0944 or e-mail billing@grayco-cs.com for our bank details. Every way to pay (and card payments, once GrayCo takes them) is on the Payments tab of your portal.</p>' +
     '<p style="text-align:center;margin:20px 0"><a href="{{PORTAL_LINK}}" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:12px 20px;border-radius:10px;display:inline-block">See my invoices</a></p>' +
     '<p style="font-size:13px;color:#55626F">Questions? Call us at 901-585-0944.</p>' +
-    '<p style="font-size:12px;color:#55626F" data-gc-latefee="1">Payment terms: net 30 days from the invoice date. Balances unpaid after 30 days may accrue a late charge of 1.5% per month (18% annual percentage rate) on the past-due balance, or the maximum rate allowed by law, whichever is less (see your contract).</p>';   /* patch LEGAL3: the one late-fee wording */
+    '<p style="font-size:12px;color:#55626F" data-gc-latefee="1">Payment terms: ' + esc(o.terms || 'net 30 days from the invoice date') + '. Balances unpaid after 30 days may accrue a late charge of 1.5% per month (18% annual percentage rate) on the past-due balance, or the maximum rate allowed by law, whichever is less (see your contract).</p>';   /* patch LEGAL3: the one late-fee wording */
 }
 /* opts: { now } (tests). Returns a report. */
 async function run(opts){
@@ -117,7 +117,7 @@ async function run(opts){
       continue;
     }
     const first = firstCardOf(cur.list, invId), series = !!first && require('./autoappr.js').seriesMaySend(KIND, first);   /* patch MONEYREVIEW */
-    const o = { number: number, job: s(p.name) || 'your project', due: due, days: days, balance: bal, paid: Math.max(0, amt - bal), client: client, greet: require('./greetname.js').hi(p, data && data.customers), pm: pm && pm.name };
+    const o = { terms: p.billing ? (function(){ try { return require('../../../billmethods-core.js').termsText(require('../../../billmethods-core.js').setupOf(p)); } catch (e) { return ''; } })() : '', number: number, job: s(p.name) || 'your project', due: due, days: days, balance: bal,   /* patch BILLMETHODS: the job's own payment terms */ paid: Math.max(0, amt - bal), client: client, greet: require('./greetname.js').hi(p, data && data.customers), pm: pm && pm.name };
     const ok = await C.queueApproval({ id: qid, kind: KIND, pid: s(p.id), jobName: p.name, pm: null, officeOk: true, to: to,
       title: '⏰ Payment reminder (' + days + ' days late) — invoice #' + number + ' ' + usd(bal) + ' to ' + (client || to),
       subject: (last ? 'Past due: ' : step >= 1 ? 'Second reminder: ' : 'Friendly reminder: ') + 'GrayCo invoice #' + number + ' — ' + usd(bal),

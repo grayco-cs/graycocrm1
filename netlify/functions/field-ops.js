@@ -81,7 +81,8 @@ async function queueDoc(body, who){
     const id = 'appr_payapp_' + pid.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) + '_' + num;
     const ok = await C.queueApproval({ id: id, kind: 'pay_app', pid: pid, jobName: p.name, pm: C.pmOf(data, p), to: to, channel: 'email',
       title: clip(body.title, 120) || ('🏗 Pay application #' + num + ' — ' + clip(p.name, 80)), subject: subject, html: html,
-      attachments: [{ kind: 'file', ref: ref, name: fileName }], meta: { by: who.email, number: num, amount: Number(body.amount) || 0 } });
+      attachments: [{ kind: 'file', ref: ref, name: fileName }].concat((function(){ const f = p.billing && p.billing.customerForm; return f && /^sb:crm-files\/[0-9a-f]{64}\.(pdf|xlsx?|docx?)$/.test(s(f.ref)) && s(f.ref) !== ref ? [{ kind: 'file', ref: s(f.ref), name: clip(f.name, 120) || 'Customer pay application form' }] : []; })()),   /* patch BILLMETHODS: the customer's own required pay app form (the job's billing setup) goes along */
+      meta: { by: who.email, number: num, amount: Number(body.amount) || 0 } });
     return { status: ok ? 200 : 502, out: { ok: !!ok, id: id, queued: !!ok } };
   }
   if (kind === 'offer_letter') {
