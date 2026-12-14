@@ -195229,38 +195229,50 @@ function openInvite(jobId, pre){
   modal('<button type="button" class="b x" data-sys="close">✕</button><h3>✉️ Invite subs — ' + esc(j.title) + '</h3>' + (W._gcSuggestInv ? '<div style="margin:0 0 8px">' + W._gcSuggestInv.btn(jobId, j.title) + '</div>' : '')   /* patch SUGGESTINV */
     + '<p class="mut">Each sub gets their own e-mail (in Spanish when that is their language) with a private link to this job on bids.grayco-cs.com. Nobody sees who else was invited. ⭐ Preferred subs are first; ⛔ Do not use subs are never offered.'
     + (j.visibility === 'draft' ? ' <b>Inviting opens this draft as 🔒 private.</b>' : '') + '</p><div data-sys-inv class="mut">Loading the subs…</div>');
-  fn('bid-hub?subs=1&job=' + encodeURIComponent(jobId)).then(function(r){ INV.all = arr(r.subs); INV.subs = INV.all.filter(function(x){ return !x.dupOf && !x.noInvite; });   /* patch BIDINVITE2 */ INV.pre.forEach(function(e){ var x = INV.subs.filter(function(y){ return y.email === e; })[0]; if (x && x.invited) delete INV.pick[e]; }); drawInvite(); try { if (W._gcBidSubs && W._gcBidSubs.apply) W._gcBidSubs.apply(INV.all, 'picker'); } catch (e) { warn(e); } }, function(e){ var b = D.querySelector('#gcsys-modal [data-sys-inv]'); if (b) b.textContent = e.message; });
+  fn('bid-hub?subs=1&job=' + encodeURIComponent(jobId)).then(function(r){ INV.jobReach = r.reach || null; /* patch INVONCE */ INV.all = arr(r.subs); INV.subs = INV.all.filter(function(x){ return !x.dupOf && !x.noInvite; });   /* patch BIDINVITE2 */ INV.pre.forEach(function(e){ var x = INV.subs.filter(function(y){ return y.email === e; })[0]; if (x && x.invited) delete INV.pick[e]; }); drawInvite(); try { if (W._gcBidSubs && W._gcBidSubs.apply) W._gcBidSubs.apply(INV.all, 'picker'); } catch (e) { warn(e); } }, function(e){ var b = D.querySelector('#gcsys-modal [data-sys-inv]'); if (b) b.textContent = e.message; });
 }
 function invShown(){
   var ts = Object.keys(INV.trades);
-  return INV.subs.filter(function(x){ return !INV.fav || x.flag === 'preferred'; }).filter(function(x){ return !ts.length || tradesOf(x).some(function(t){ t = low(t); return ts.some(function(w){ return t.indexOf(w) > -1 || w.indexOf(t) > -1; }); }); });
+  var base = INV.subs.filter(function(x){ return !INV.fav || x.flag === 'preferred'; });
+  /* patch INVONCE (owner 12/14: "some of these aren't roofing subs"): strict — the sub's listed trade IS a picked trade (/invite-fit.js strictHit);
+     the old loose hits (a word in common) only under "Maybe (not listed as …)", never ticked */
+  var F = W._gcInviteFit, names = W._gcInvOnce ? W._gcInvOnce.tradeNames(INV) : ts;
+  var strict = function(x){ return F && F.strictHit ? F.strictHit(tradesOf(x), names) : tradesOf(x).some(function(t){ t = low(t); return ts.some(function(w){ return t === w; }); }); };
+  var loose = function(x){ return tradesOf(x).some(function(t){ t = low(t); return ts.some(function(w){ return t.indexOf(w) > -1 || w.indexOf(t) > -1; }); }) || ts.some(function(w){ return low(x.company).indexOf(w.replace(/ing$/, '')) > -1; }); };
+  var inT = !ts.length ? base : base.filter(strict);
+  inT.forEach(function(x){ x._maybe = undefined; });
+  var maybe = !ts.length ? [] : base.filter(function(x){ return !strict(x) && loose(x); });
+  maybe.forEach(function(x){ x._maybe = true; x._unk = undefined; });
+  INV.maybeN = maybe.length;
+  var kept = W._gcInvOnce ? W._gcInvOnce.keep(inT, INV) : inT;
+  return INV.showMaybe ? kept.concat(maybe) : kept;
 }
 function drawInvite(){
   var b = D.querySelector('#gcsys-modal [data-sys-inv]'); if (!b) return;
   b.className = '';
   var all = {}; INV.subs.forEach(function(x){ tradesOf(x).forEach(function(t){ all[low(t)] = t; }); }); Object.keys(INV.trades).forEach(function(t){ if (!all[t]) all[t] = t; });
   var list = invShown(), n = Object.keys(INV.pick).filter(function(e){ return INV.pick[e]; }).length;
-  b.innerHTML = (INV.subs.some(function(x){ return x.flag === 'preferred'; }) ? '<div class="chips" style="margin-bottom:4px"><button type="button" class="b' + (INV.fav ? ' on' : '') + '" data-sys="favonly" aria-pressed="' + (INV.fav ? 'true' : 'false') + '">⭐ Favorites (' + INV.subs.filter(function(x){ return x.flag === 'preferred'; }).length + ')</button></div>' : '') + '<div class="mut">Trades (tap to filter):</div><div class="chips">' + Object.keys(all).sort().map(function(t){ return '<button type="button" class="b' + (INV.trades[t] ? ' on' : '') + '" data-sys="trade" data-t="' + esc(t) + '">' + esc(all[t]) + '</button>'; }).join('') + '</div>'
+  b.innerHTML = (W._gcInvOnce ? W._gcInvOnce.bar(INV, list) + (INV.maybeN ? '<div style="margin:0 0 6px"><button type="button" class="b" data-sys="inv1maybe" aria-expanded="' + (INV.showMaybe ? 'true' : 'false') + '">' + (INV.showMaybe ? '▾' : '▸') + ' Maybe (not listed as ' + esc(W._gcInvOnce.tradeNames(INV).join(' / ')) + ') (' + INV.maybeN + ')</button></div>' : '') : '') /* patch INVONCE */ + (INV.subs.some(function(x){ return x.flag === 'preferred'; }) ? '<div class="chips" style="margin-bottom:4px"><button type="button" class="b' + (INV.fav ? ' on' : '') + '" data-sys="favonly" aria-pressed="' + (INV.fav ? 'true' : 'false') + '">⭐ Favorites (' + INV.subs.filter(function(x){ return x.flag === 'preferred'; }).length + ')</button></div>' : '') + '<div class="mut">Trades (tap to filter):</div><div class="chips">' + Object.keys(all).sort().map(function(t){ return '<button type="button" class="b' + (INV.trades[t] ? ' on' : '') + '" data-sys="trade" data-t="' + esc(t) + '">' + esc(all[t]) + '</button>'; }).join('') + '</div>'
     /* INVALL: tick / untick everyone shown */
-    + (list.filter(function(x){ return !x.invited; }).length ? '<div class="bar" style="margin:6px 0"><button type="button" class="b" data-sys="pickall">☑ Select all shown (' + list.filter(function(x){ return !x.invited; }).length + ')</button>' + (n ? '<button type="button" class="b" data-sys="picknone">☐ Clear (' + n + ')</button>' : '') + '</div>' : '')
+    + (list.filter(function(x){ return !x.invited && !x._unk && !x._maybe; }).length ? '<div class="bar" style="margin:6px 0"><button type="button" class="b" data-sys="pickall">☑ Select all shown (' + list.filter(function(x){ return !x.invited && !x._unk && !x._maybe; }).length + ')</button>' + (n ? '<button type="button" class="b" data-sys="picknone">☐ Clear (' + n + ')</button>' : '') + '</div>' : '')
     + '<div class="list">' + (list.length ? list.map(function(x, xi){
-      return (W._gcSubCo && W._gcSubCo.invHead ? W._gcSubCo.invHead(x, list, xi, INV) : '') + '<label class="row"' + (x.contactOf || (x.coId && xi > 0 && list[xi - 1].coId === x.coId) ? ' style="padding-left:22px"' : '') + '><input type="checkbox" data-sys="pick" data-e="' + esc(x.email) + '"' + (INV.pick[x.email] ? ' checked' : '') + (x.invited ? ' disabled' : '') + '>'
+      return (W._gcSubCo && W._gcSubCo.invHead ? W._gcSubCo.invHead(x, list, xi, INV) : '') + '<label class="row"' + (x.contactOf || (x.coId && xi > 0 && list[xi - 1].coId === x.coId) ? ' style="padding-left:22px"' : '') + '><input type="checkbox" data-sys="pick" data-e="' + esc(x.email) + '"' + (INV.pick[x.email] ? ' checked' : '') + (x.invited && !(W._gcInvOnce && W._gcInvOnce.canAdd(x, INV)) ? ' disabled' : '') + '>'
         + '<span style="flex:1"><b>' + (x.flag === 'preferred' ? '⭐ ' : '') + esc(x.company || x.name || x.email) + '</b> <span class="mut">' + esc([x.name !== x.company ? x.name : '', x.email + (Array.isArray(x.alsoEmails) && x.alsoEmails.length ? ' (+ ' + x.alsoEmails.join(', ') + ')' : '') /* patch SUBMERGE2 */, tradesOf(x).join(', ')].filter(Boolean).join(' · ')) + '</span></span>'
         + (x.lang === 'es' ? '<span class="pill draft" title="Gets the e-mail in Spanish">ES</span>' : '') + (x.grade ? '<span class="pill draft">' + esc(x.grade) + '</span>' : '')
         + (W._gcBpSubs && W._gcBpSubs.chips ? W._gcBpSubs.chips(x) : '')   /* patch SUBSYNC: the same 🏗 bid site / 📨 invited / 📎 papers as 👷 Subs */
         + (x.licNeeded && x.licNeeded.length ? '<span class="pill" data-gctl-inv="' + esc(x.email) + '" style="background:#FEF3C7;color:#92400E;border:1px solid #FCD34D" title="No license on file — Invite all skips them for these trades; ticking them invites them anyway">⚠ License needed: ' + esc(s(x.licNeededText)) + '</span>' : '')   /* patch TRADELIC */
-        + (x.invited ? '<span class="pill priv">Invited</span>' : '') + (W._gcInvHold ? W._gcInvHold.chip(x, INV.jobId) : '') + '</label>';   /* patch INVITEHOLD */
+        + (x.invited ? '<span class="pill priv">Invited</span>' : '') + (W._gcInvHold ? W._gcInvHold.chip(x, INV.jobId) : '') + (x._maybe ? '<span class="pill" style="background:#F1F5F9;color:#475569;border:1px dashed #94A3B8">Maybe — not listed as ' + esc(W._gcInvOnce ? W._gcInvOnce.tradeNames(INV).join(' / ') : '') + '</span>' : '') + (W._gcInvOnce ? W._gcInvOnce.rowNote(x, INV) : '') + '</label>';   /* patch INVONCE */   /* patch INVITEHOLD */
     }).join('') : '<div class="mut" style="padding:10px">No subs in these trades.</div>') + '</div>'
     + '<div style="margin:10px 0 4px"><b>Subs not listed yet?</b> <span class="mut">Paste their e-mails (one per line, or separated by commas). Each gets their own invite; the link makes their bid-site sign-in (their e-mail + a password they pick) already approved for this job.</span>'
     + '<textarea data-sys-paste rows="3" style="width:100%;box-sizing:border-box;margin-top:4px;font:inherit;padding:6px;border:1px solid #cbd5e1;border-radius:8px" placeholder="sub1@company.com, sub2@gmail.com">' + esc(INV.paste || '') + '</textarea></div>'
     + '<div class="bar"><button type="button" class="b pri" data-sys="send">✉️ Invite ' + n + ' picked + pasted</button>'
-    + (Object.keys(INV.trades).length ? '<button type="button" class="b" data-sys="sendtrades">Invite all subs in these trades (' + list.filter(function(x){ return !x.invited; }).length + ')</button>' : '')
+    + (Object.keys(INV.trades).length ? '<button type="button" class="b" data-sys="sendtrades">Invite all subs in these trades (' + (W._gcInvOnce ? W._gcInvOnce.count(INV, list.filter(function(x){ return !x._maybe; })) : list.filter(function(x){ return !x.invited; }).length) + ')</button>' : '')
     + (Object.keys(INV.trades).length ? '' : '<span class="mut" data-sys-needtrades>Pick the trades first — "Invite all" only invites the subs in the trades you pick.</span>') + '</div>';   /* patch BIDINVITE2: never everybody */
   b.insertAdjacentHTML('beforeend', invAskHtml()); var mInv = D.getElementById('gcsys-modal'); if (mInv) mInv.style.zIndex = '100400';   /* PORTFORM: the inline ask + the result; above any other sheet */
 }
 /* PORTFORM: asked inline (no confirm()), the result stays on the picker */
 function invAskHtml(){
-  return '<div data-sys-invask>' + (INV.ask ? '<div class="bar" style="background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:8px 10px;margin-top:6px;align-items:center"><span style="flex:1;min-width:180px;font-weight:600">' + esc(INV.ask.q) + '</span><button type="button" class="b pri" data-sys="invgo">Send</button><button type="button" class="b" data-sys="invno">Cancel</button></div>' : '') + '</div>'
+  return '<div data-sys-invask>' + (INV.ask ? '<div class="bar" style="background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:8px 10px;margin-top:6px;align-items:center"><span style="flex:1;min-width:180px;font-weight:600">' + esc(INV.ask.q) + (W._gcInvOnce ? W._gcInvOnce.askNotes() : '') + '</span><button type="button" class="b pri" data-sys="invgo">Send</button><button type="button" class="b" data-sys="invno">Cancel</button></div>' : '') + '</div>'
     + '<div data-sys-invmsg role="status" style="margin-top:6px;font-weight:600;color:' + (INV.bad ? '#b91c1c' : '#166534') + '">' + esc(INV.msg || '') + '</div>';
 }
 function invAsk(q, body){ INV.ask = { q: q, body: body }; INV.msg = ''; INV.bad = false; drawInvite(); }
@@ -195276,10 +195288,11 @@ function sendInvite(body){
     INV.busy = false;
     var m = r.invited ? '✉️ ' + (r.mailOff ? r.invited + ' sub' + (r.invited === 1 ? '' : 's') + ' invited — invite e-mails are switched off (Admin → 📧 Bid site e-mails)' : (+r.mailed || 0) + ' sub' + (+r.mailed === 1 ? '' : 's') + ' e-mailed' + (r.spanish ? ' (' + r.spanish + ' in Spanish)' : '') + (+r.mailed < +r.invited ? ' · ' + r.invited + ' invited' : '') + (+r.queued ? ' · ⏰ ' + r.queued + ' go at 7:00 AM (invites made after 6 PM wait for the morning)' : '')) : 'Nobody new to invite — ' + (r.skipped || 'everyone picked is already invited');
     if (r.licSkippedMsg || r.licWarnMsg) m += ' · ' + [r.licSkippedMsg, r.licWarnMsg].filter(Boolean).join(' ');   /* patch TRADELIC */
+    if (W._gcInvOnce && W._gcInvOnce.resultMsg(r)) { m = (r.invited ? m + ' · ' : '') + W._gcInvOnce.resultMsg(r); if (r.added || r.merged) { INV.pick = {}; INV.paste = ''; } }   /* patch INVONCE: trades added, no new message */
     if (r.invited) { INV.pick = {}; INV.paste = ''; }
     invSay(m, !r.invited); toast(m, !r.invited);
     loadJobs(true);
-    return fn('bid-hub?subs=1&job=' + encodeURIComponent(INV.jobId)).then(function(x){ INV.all = arr(x.subs); INV.subs = INV.all.filter(function(y){ return !y.dupOf && !y.noInvite; }); drawInvite(); }, function(){ drawInvite(); });
+    return fn('bid-hub?subs=1&job=' + encodeURIComponent(INV.jobId)).then(function(x){ INV.jobReach = x.reach || INV.jobReach || null; /* patch INVONCE */ INV.all = arr(x.subs); INV.subs = INV.all.filter(function(y){ return !y.dupOf && !y.noInvite; }); drawInvite(); }, function(){ drawInvite(); });
   }, function(e){ INV.busy = false; drawInvite(); invSay('Not sent: ' + s(e && e.message), true); toast(e.message, true); });
 }
 function setVis(jobId, mode, quiet){   /* quiet: the one-click pill — going private / posting a draft needs no confirm (patch PLANREQ-A) */
@@ -195353,9 +195366,11 @@ function onClick(ev){
   if (a === 'lead') return openLead(t.getAttribute('data-lead'));
   if (a === 'award' || a === 'unaward') return award(t, a === 'award');
   if (a === 'favonly') { INV.fav = !INV.fav; return drawInvite(); }   /* patch SUGGESTINV: ⭐ Favorites */
+  if (/^inv1(mode|mi|misave|st)$/.test(a) && W._gcInvOnce) { INV.ask = null; W._gcInvOnce.click(a, t, INV); return drawInvite(); }   /* patch INVONCE: Who to invite */
+  if (a === 'inv1maybe') { INV.showMaybe = !INV.showMaybe; return drawInvite(); }
   if (a === 'trade') { var k = t.getAttribute('data-t'); if (INV.trades[k]) delete INV.trades[k]; else INV.trades[k] = 1; return drawInvite(); }
-  if (a === 'pickco') { if (W._gcSubCo) W._gcSubCo.invPickCo(INV, s(t.getAttribute('data-keys')).split('|').filter(Boolean)); return drawInvite(); }   /* patch SUBCO */
-  if (a === 'pickall') { invShown().forEach(function(x){ if (!x.invited && x.email) INV.pick[x.email] = true; }); return drawInvite(); }   /* INVALL */
+  if (a === 'pickco') { if (W._gcInvOnce) W._gcInvOnce.pickCo(INV, s(t.getAttribute('data-keys')).split('|').filter(Boolean)); else if (W._gcSubCo) W._gcSubCo.invPickCo(INV, s(t.getAttribute('data-keys')).split('|').filter(Boolean)); return drawInvite(); }   /* patch INVONCE: the main contact only */   /* patch SUBCO */
+  if (a === 'pickall') { invShown().forEach(function(x){ if (!x.invited && x.email && !x._unk && !x._maybe) INV.pick[x.email] = true; }); return drawInvite(); }   /* patch INVONCE: never "Location unknown" / Maybe */   /* INVALL */
   if (a === 'picknone') { INV.pick = {}; return drawInvite(); }   /* INVALL */
   if (a === 'invgo') { var ak = INV.ask; if (!ak) return; return sendInvite(ak.body); }   /* PORTFORM */
   if (a === 'invno') { INV.ask = null; INV.msg = ''; return drawInvite(); }
@@ -195364,9 +195379,11 @@ function onClick(ev){
     var pasted = (raw.match(/[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || []).map(function(e){ return low(e); });
     var em = Object.keys(INV.pick).filter(function(e){ return INV.pick[e]; }).concat(pasted).filter(function(e, i, all){ return all.indexOf(e) === i; });
     if (!em.length) { invSay('Pick subs or paste their e-mails first.', true); return; }
-    return invAsk('Send ' + em.length + ' invite e-mail' + (em.length === 1 ? '' : 's') + (pasted.length ? ' (' + pasted.length + ' pasted)' : '') + '? Each sub gets their own.', { emails: em });   /* PORTFORM: inline, no confirm() */
+    var q1 = 'Send ' + em.length + ' invite e-mail' + (em.length === 1 ? '' : 's') + (pasted.length ? ' (' + pasted.length + ' pasted)' : '') + '? Each sub gets their own.', b1 = { emails: em, trades: Object.keys(INV.trades), tradeNames: W._gcInvOnce ? W._gcInvOnce.tradeNames(INV) : [], manual: pasted };   /* patch INVONCE: + the trades, the hand-added e-mails */
+    if (W._gcInvOnce) return W._gcInvOnce.preflight(fn, INV, b1, q1, invAsk);   /* patch INVONCE: "before sending" — a dry run, its notes in the ask */
+    return invAsk(q1, b1);   /* PORTFORM: inline, no confirm() */
   }
-  if (a === 'sendtrades') { var ts = Object.keys(INV.trades), nt = invShown().filter(function(x){ return !x.invited; }).length; if (!ts.length) { invSay('Pick the trades first.', true); return; } return invAsk('Send ' + nt + ' invite e-mail' + (nt === 1 ? '' : 's') + ' — every sub in ' + ts.join(', ') + ' not invited yet? Each gets their own.', { all: true, trades: ts }); }   /* PORTFORM */
+  if (a === 'sendtrades') { var ts = Object.keys(INV.trades), nt = invShown().filter(function(x){ return !x.invited; }).length; if (!ts.length) { invSay('Pick the trades first.', true); return; } var bt0 = { all: true, trades: ts, tradeNames: W._gcInvOnce ? W._gcInvOnce.tradeNames(INV) : ts, reach: INV.reach }, qt = 'Send ' + nt + ' invite e-mail' + (nt === 1 ? '' : 's') + ' — every sub in ' + ts.join(', ') + (INV.reach && INV.reach.mode === 'miles' ? ' within ' + INV.reach.miles + ' miles' : INV.reach && INV.reach.mode === 'states' ? ' in ' + INV.reach.states.join(', ') : '') + ' not invited yet? Each gets their own.'; if (W._gcInvOnce) return W._gcInvOnce.preflight(fn, INV, bt0, qt, invAsk); return invAsk(qt, bt0); }   /* PORTFORM */   /* patch INVONCE: the strict trade list + Who to invite, one message per sub
   if (a === 'sendall') { return invAsk('E-mail EVERY sub who is not invited yet (⛔ Do not use subs are skipped)? Each gets their own e-mail.', { all: true }); }
   if (a === 'tile') return tile(t.getAttribute('data-k'));
   /* patch SYS2 */
@@ -326605,7 +326622,8 @@ try { console.log('[GC] Xactimate / MICA buttons (patch XACTBTN): _gcXactBtn.sta
 <script src="statelic-core.js"></script>   <!-- patch STATELIC: shared with netlify/functions/_lib/statetax.js -->
 <script src="apprrisk-core.js"></script>   <!-- patch APPRINBOX: the one risk map, shared with netlify/functions/_lib/apprrisk.js -->
 <script src="apprinbox.js" defer></script>
-<script src="subreview.js" defer></script>   <!-- patch SUBREVIEW: sub & bid portal decisions (owner 12/14) -->   <!-- patch APPRINBOX: the Approvals inbox -->
+<script src="subreview.js" defer></script>
+<script src="invonce-ui.js" defer></script>   <!-- patch INVONCE: one invite per sub per job · Who to invite · approved subs only -->   <!-- patch SUBREVIEW: sub & bid portal decisions (owner 12/14) -->   <!-- patch APPRINBOX: the Approvals inbox -->
 <script id="gc-patch-statelic">
 /* __GC_PATCH_STATELIC__ — patch STATELIC (owner 12/11: "when making estimate in CRM make sure we have the correct license number for the
    correct state we are doing work in and the auto 3.5% contractor tax for MS jobs"; clarified: "the template in CRM will have all 3").

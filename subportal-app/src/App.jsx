@@ -30,7 +30,8 @@ import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEs
 import { WorkTypeChips, WorkTypePills, BidTypePick, KindHead, KindEmpty, splitKinds, isResidentialJob, cleanWorkTypes, PrefStars } from './BidKinds.jsx';   // patch BIDKINDS: commercial / residential bids, a sub's types of work
 import { SubGroupsPanel, GroupInvite } from './SubGroups.jsx';   // patch SUBGROUPS2: 👥 Sub groups (staff) + 👥 Invite a group on ✉️ Invite subs
 import { SuggestInv, FavStar, useFavs, favGroupOf, favGroupName } from './SuggestInv.jsx';
-import { PendingDocs, PendingSaid } from './SubApprDocs.jsx';   // patch SUBAPPRDOCS
+import { PendingDocs, PendingSaid } from './SubApprDocs.jsx';
+import { InvTrades, TradeAmounts, tradeAmountsOut, splitApproved, NotApprovedGroup } from './InvOnce.jsx';   // patch INVONCE   // patch SUBAPPRDOCS
 import { SubSubmittals } from './Submittals.jsx';   // patch SUBMITTALS: 📑 My submittals (this sub's own only)   // patch SUGGESTINV: 📨 Suggested invites (the CRM's list, one click sends through invite-send)
 import '../../threadwho-core.js';   // patch NOUNKNOWN: window._gcThreadWho — who a thread is with (never "Unknown"), the same rules as the server and the CRM
 import '../../invite-fit.js';   // patch BIDINVITE2: window._gcInviteFit — the same invitee / trade rules as the server and the CRM
@@ -2278,7 +2279,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
     if (!inviteParams) return;
     fetchInviteInfo(inviteParams.token, inviteParams.jobId).then(info => {
       if (!info || !info.ok) return;
-      setInviteInfo({ invite: { email: info.email }, job: { title: info.jobTitle } });
+      setInviteInfo({ invite: { email: info.email }, job: { title: info.jobTitle }, trades: Array.isArray(info.trades) ? info.trades : [] });   /* patch INVONCE */
       if (info.email) setForm(f => ({ ...f, email: f.email || info.email }));
       if (!modePicked.current) setMode('register');   /* patch INVITEMODE */
     });
@@ -2549,6 +2550,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
               <div style={{ fontFamily: styles.fontDisplay, fontSize: 17, fontWeight: 600, color: styles.navy, textTransform: 'uppercase' }}>
                 {inviteInfo.job?.title || Ls('GrayCo project', 'Proyecto de GrayCo')}
               </div>
+              {(inviteInfo.trades || []).length > 0 && <div style={{ marginTop: 8 }}><InvTrades trades={inviteInfo.trades} compact /></div>}   {/* patch INVONCE: every trade this invite is for */}
               {inviteInfo.invite.email && (
                 <div style={{ fontSize: 11, color: styles.text2, marginTop: 4 }}>
                   Invited email: <strong>{inviteInfo.invite.email}</strong> — use this email when signing up.
@@ -3282,6 +3284,7 @@ function JobCard({ t, job, user, users, onClick, myBidExists, bidCount }) {
         </div>
       )}
 
+      <InvTrades job={job} compact />   {/* patch INVONCE: the trades THEY were invited for */}
       {/* Role + trades sought — quick context for subs scanning the list */}
       {(job.grayCoRole || job.tradesSought) && (
         <div style={{
@@ -3709,6 +3712,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
   // Bid form starts from existing bid if there is one, otherwise blank.
   // If the sub navigates away mid-typing, their draft is loaded from storage on mount.
   const draftKey = `bid-draft:${job.id}:${user.id}`;
+  const [tradeAmts, setTradeAmts] = useState(() => (myBid && Array.isArray(myBid.tradeAmounts) ? myBid.tradeAmounts : []));   /* patch INVONCE: a price per invited trade */
   const [bidForm, setBidForm] = useState(() => {
     if (myBid) return { amount: myBid.amount == null ? '' : String(myBid.amount), scope: myBid.scope || '', notes: myBid.notes || '', inclusions: myBid.inclusions || '', exclusions: myBid.exclusions || '' };
     return { amount: '', scope: '', notes: '', inclusions: '', exclusions: '' };
@@ -3832,6 +3836,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
       scope: bidForm.scope, notes: bidForm.notes, inclusions: bidForm.inclusions || '', exclusions: bidForm.exclusions || '',
       docs: [...bidPdfs, ...bidDocs], lines: (job.bidForm || []).map(x => ({ id: x.id, amount: (bidLines[x.id] || {}).amount === '' || (bidLines[x.id] || {}).amount == null ? null : parseMoney((bidLines[x.id] || {}).amount), note: (bidLines[x.id] || {}).note || '' })),
       submittedAt: new Date().toISOString(),
+      ...(tradeAmts.length ? { tradeAmounts: tradeAmountsOut(tradeAmts) } : {}),   /* patch INVONCE */
       ...(wcEx ? { wcExempt: true } : {}),
       ...((attachTk ?? !!(myBid && myBid.takeoff)) ? { attachTakeoff: true } : (myBid && myBid.takeoff ? { attachTakeoff: false } : {})),   // patch MEASURE
     };
@@ -5042,6 +5047,8 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                   value={bidForm.amount}
                   onChange={e => { setBidErr(''); setBidMiss(m => m.filter(k => k !== 'amount')); setBidForm({ ...bidForm, amount: e.target.value }); }} />
               </Field>
+              <InvTrades job={job} />
+              <TradeAmounts job={job} value={tradeAmts} onChange={setTradeAmts} inputStyle={inputStyle} />   {/* patch INVONCE */}
               {(job.bidForm || []).length > 0 && (
                 <div data-bidform-lines="1" style={{ marginBottom: 14 }}>
                   <div style={{ fontSize: 12, fontWeight: 700, color: styles.text2, marginBottom: 6 }}>{t.bidFormLines}</div>
@@ -8177,6 +8184,8 @@ function igTrades(v) { return (Array.isArray(v) ? v : String(v || '').split(/\s*
 /* patch BIDINVITE2 (owner 12/4): whole trades (the CRM's canonical list, /invite-fit.js) — never a loose substring either way; and nobody who is
    a permit / government office or a rental / service vendor (dumpster, porta-john, equipment) is offered or bulk-invited */
 const IVF = () => (typeof window !== 'undefined' && window._gcInviteFit) || null;
+/* patch INVONCE: "Invite all <trade>" lists only subs whose listed trade IS that trade (the master list / its aliases) */
+function igStrict(trades, wanted) { const F = IVF(); return F && F.strictHit ? F.strictHit(trades, wanted) : igTradeHit(trades, wanted); }
 function igTradeHit(trades, wanted) { const F = IVF(); return F ? F.tradeHit(trades, wanted) : trades.some(tr => tradeMine(tr, wanted)); }
 /* patch TRADELIC: a sub's trades minus the licensed ones (Electrical / HVAC / new-construction Plumbing) it has no license on file for */
 function igLicFree(x) { const T = stTC(), need = (x && x.licNeeded) || []; if (!need.length || !T) return (x && x.trades) || []; return (x.trades || []).filter(tr => !T.canonOne(tr, window._gcTradesVocab || null).ids.some(id => need.indexOf(id) > -1)); }
@@ -8450,7 +8459,8 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
   function pickCo(d) { setCompany(d.name); if (d.email) setEmail(d.email); if (d.as) setAsWho(d.as); setCoOpen(false); }
   const [asWho, setAsWho] = useState('sub');   /* patch BIDSITE3: a sub or a supplier */
   const [busy, setBusy] = useState(false);
-  const jobInvites = invites.filter(i => i.jobId === job.id && invLive(i));   /* patch BIDINVITE2: a removed invite is archived — off this list */
+  const jobInvitesAll = invites.filter(i => i.jobId === job.id && invLive(i));   /* patch BIDINVITE2: a removed invite is archived — off this list */
+  const { ok: jobInvites, no: jobNotApproved } = splitApproved(jobInvitesAll);   /* patch INVONCE: not approved in the portal → "Not approved (N)", no Copy Link */
   const jobArchived = invites.filter(i => i.jobId === job.id && !invLive(i)).length;
   const [rmAsk, setRmAsk] = useState('');        /* patch BIDINVITE2: the inline "Remove? Yes / No" (was a blocking confirm) */
   const [rmBusy, setRmBusy] = useState('');
@@ -8572,7 +8582,7 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
         </div>
       )}
       {jobInvites.length === 0 ? (
-        <div style={{ fontSize: 12, color: styles.text2, fontStyle: 'italic' }}>
+        <div data-inv-none="1" style={{ fontSize: 12, color: styles.text2, fontStyle: 'italic' }}>
           {Ls('No invites yet.', 'Todavía no hay invitaciones.')}{jobArchived ? ' (' + jobArchived + ' ' + (t.invArchivedN || 'removed') + ')' : ''}
         </div>
       ) : (
@@ -8590,8 +8600,8 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
                 ⏰ {Ls('Sends', 'Sale')} {invHeldAt(inv)}
                 <button type="button" data-invite-now={inv.email} disabled={nowBusy === inv.id} onClick={() => sendInviteNow(inv.id)} style={{ background: styles.green, color: '#fff', border: 'none', borderRadius: 999, padding: '2px 8px', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>{nowBusy === inv.id ? '…' : Ls('Send now', 'Enviar ahora')}</button>
               </span> : null}
-              <button onClick={() => copyLink(inv)} title="Copy invite link" style={{
-                background: styles.navy, color: '#fff', border: 'none', cursor: 'pointer',
+              <button onClick={() => copyLink(inv)} data-invite-copy={inv.email} title="Copy invite link" style={{
+                background: '#fff', color: styles.text, border: `1px solid ${styles.border}`, cursor: 'pointer',   /* patch INVONCE: staff UI — no navy */
                 padding: '5px 10px', borderRadius: 4, fontSize: 11, fontWeight: 600,
               }}>{Ls('Copy Link', 'Copiar enlace')}</button>
               {rmAsk === inv.id ? (
@@ -8632,6 +8642,7 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
           </React.Fragment>))}
         </div>
       )}
+      <NotApprovedGroup list={jobNotApproved} api={api} showToast={showToast} onApproved={inv => archivedHere([{ ...inv, notApproved: undefined }])} />   {/* patch INVONCE */}
     </Card>
   );
 }
@@ -8676,7 +8687,7 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
       const company = c.company || c.name || '';
       const ppl = (c.contacts && c.contacts.length) ? c.contacts : [{ name: c.company && c.name !== c.company ? c.name : '', email: c.email || '', role: '' }];
       const co = { key: 'c:' + c.id, company, trades: (c.trades && c.trades.length) ? c.trades : igTrades(c.trade), flag: isResidentialJob(job) ? (c.flag === 'dnu' ? 'dnu' : c.flagRes || '') : (c.flag || ''), src: 'crm', kind: 'sub', people: [] };   /* patch BIDKINDS: 'preferred' = this job's group */
-      ppl.forEach((p, i) => { const e = ipLow(p.email); const pp = { key: co.key + ':' + i, name: p.name || '', role: p.role || '', email: ipMail(e) && !by[e] ? e : '', co };
+      ppl.forEach((p, i) => { const e = ipLow(p.email); const pp = { key: co.key + ':' + i, name: p.name || '', role: p.role || '', email: ipMail(e) && !by[e] ? e : '', co, foreign: !!p.foreign };   /* patch INVONCE */
         if (ipMail(e) && by[e]) return; if (pp.email) by[pp.email] = pp; co.people.push(pp); });
       if (co.people.length) out.push(co);
     });
@@ -8741,16 +8752,24 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
     if (!box || !dir) return [];
     if (box.kind === 'co') { const co = cos.find(c => c.key === box.key); return co ? co.people : []; }
     const rows = [];
-    cos.filter(co => igTradeHit(co.trades, [box.trade])).sort((a, b) => (a.flag === 'preferred' ? 0 : 1) - (b.flag === 'preferred' ? 0 : 1) || a.company.localeCompare(b.company)).forEach(co => co.people.forEach(p => rows.push(p)));
+    cos.filter(co => igStrict(co.trades, [box.trade])).sort((a, b) => (a.flag === 'preferred' ? 0 : 1) - (b.flag === 'preferred' ? 0 : 1) || a.company.localeCompare(b.company)).forEach(co => co.people.forEach(p => rows.push(p)));
     return rows;
   }, [box, dir, cos]);
+  /* patch INVONCE: "Maybe (not listed as <trade>)" — the company name says the trade, but its listed trades do not: shown apart, never ticked */
+  const maybeRows = React.useMemo(() => {
+    if (!box || box.kind !== 'trade' || !dir) return [];
+    const w = String(box.trade || '').toLowerCase().replace(/ing\b/, '').trim(); if (w.length < 3) return [];
+    const rows = []; cos.filter(co => !igStrict(co.trades, [box.trade]) && co.company.toLowerCase().indexOf(w) > -1).forEach(co => co.people.forEach(p => rows.push(p)));
+    return rows;
+  }, [box, dir, cos]);
+  const [maybeOpen, setMaybeOpen] = useState(false);
   const defTicks = React.useMemo(() => {   /* a trade: the first person at each company who can be invited; a company: nobody yet */
     const m = {}; if (!box || box.kind !== 'trade') return m;
     const seen = {}; boxRows.forEach(p => { if (stateOf(p) === 'ok' && !seen[p.co.key]) { seen[p.co.key] = 1; m[p.email] = true; } });
     return m;
   }, [box, boxRows, invitedHere, onJob]);
   const tk = ticks || defTicks;
-  const ticked = boxRows.filter(p => p.email && tk[p.email] && stateOf(p) === 'ok');
+  const ticked = boxRows.concat(maybeRows).filter(p => p.email && tk[p.email] && stateOf(p) === 'ok');   /* patch INVONCE: + a Maybe row ticked by hand */
   function boxAdd(all) { const n = add(all ? boxRows : ticked); setBox(null); setTicks(null); if (!n) setMsg(t.ipNoneNew || 'Nobody new to add.'); }
   async function send() {
     const list = tray.slice();
@@ -8851,12 +8870,17 @@ function InvitePick({ t, job, invites, setInvites, users, showToast }) {
                   <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: st === 'ok' ? 'pointer' : 'default' }}>
                     <input type="checkbox" data-ip-tick={p.email || p.key} disabled={st !== 'ok'} checked={st === 'ok' ? !!tk[p.email] : st !== 'nomail'}
                       onChange={() => setTicks({ ...tk, [p.email]: !tk[p.email] })} style={{ marginTop: 3, flexShrink: 0 }} />
-                    <span style={{ flex: 1, minWidth: 0 }}>{person(p, box.kind === 'trade')} {badge(st)}</span>
+                    <span style={{ flex: 1, minWidth: 0 }}>{person(p, box.kind === 'trade')} {badge(st)}{p.foreign ? <span data-ip-foreign={p.email} style={{ marginLeft: 6, background: '#FEF3C7', color: '#92400E', border: '1px solid #FCD34D', borderRadius: 999, padding: '1px 7px', fontSize: 11, fontWeight: 700 }}>⚠ {Ls('Contact may not belong to this company', 'Puede que este contacto no sea de esta empresa')}</span> : null}</span>
                   </label>
                   {st === 'nomail' && (nm[p.key] === undefined ? <button type="button" data-ip-nomail-open={p.key} onClick={() => setNm(m => ({ ...m, [p.key]: '' }))} style={{ border: 'none', background: 'transparent', color: styles.accentDk, fontWeight: 700, cursor: 'pointer', padding: '2px 0 0 24px', fontSize: 12 }}>＋ {t.ipAddMailFor || 'add an e-mail'}</button> : <div style={{ paddingLeft: 24 }}>{noMailBox(p)}</div>)}
                 </div>); })}
             </div>
           )}
+          {maybeRows.length > 0 && <div data-ip-maybe={maybeRows.length} style={{ marginTop: 6, border: `1px dashed ${styles.border}`, borderRadius: 6 }}>
+            <button type="button" data-ip-maybe-toggle="1" onClick={() => setMaybeOpen(!maybeOpen)} style={{ background: 'transparent', border: 'none', padding: '6px 8px', fontWeight: 700, cursor: 'pointer', fontSize: 12 }}>{maybeOpen ? '▾' : '▸'} {Ls('Maybe (not listed as', 'Quizás (no figura como')} {box.trade}) ({maybeRows.length})</button>
+            {maybeOpen && maybeRows.map(p => { const st = stateOf(p); return <label key={p.key} data-ip-maybe-row={p.email || p.key} style={{ display: 'flex', gap: 8, padding: '3px 8px', fontSize: 13 }}>
+              <input type="checkbox" disabled={st !== 'ok'} checked={st === 'ok' ? !!(ticks && ticks[p.email]) : false} onChange={() => setTicks({ ...tk, [p.email]: !tk[p.email] })} /> <span>{person(p, true)} <span style={{ color: styles.text2 }}>· {(p.co.trades || []).join(', ') || Ls('no trade on file', 'sin oficio')}</span></span></label>; })}
+          </div>}
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
             <button type="button" data-ip-boxadd="1" disabled={!ticked.length} onClick={() => boxAdd(false)} style={{ ...pill(true), opacity: ticked.length ? 1 : 0.5 }}>＋ {(t.ipAddTicked || 'Add the ticked') + ' (' + ticked.length + ')'}</button>
             {box.kind === 'co' && <button type="button" data-ip-coall="1" onClick={() => boxAdd(true)} style={pill(false)}>{t.ipAllCo || 'All at this company'}</button>}

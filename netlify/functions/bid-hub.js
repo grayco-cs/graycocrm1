@@ -651,6 +651,14 @@ function papersSum(raw, papers){
   return { w9: !!(r.w9 || fk(/w-?9/i) || has('w9')), coi: !!(r.coi || s(r.insExp || r.coiExp || r.glExp) || fk(/\bcoi\b|liabil/i) || has('coi')), coiExp: s(r.insExp || r.coiExp || r.glExp || r.insuranceExp) || expOf('coi'),
     wc: !!(r.wc || r.wcExempt || s(r.wcExp) || fk(/workers|\bwc\b/i) || has('wc')), wcExp: s(r.wcExp) || expOf('wc'), wcExempt: !!(r.wcExempt || P.some(p => p && p.kind === 'wc' && p.exempt)) };
 }
+function INO(){ return require('./_lib/invonce.js'); }   /* patch INVONCE */
+async function geoCache(){ try { const v = await L.kvGet('gc_geo_places'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } }   /* the Lead Inbox's free place cache (read only) */
+/* patch INVONCE: the job's place for "Within X miles" */
+async function jobReach(jobId){
+  const j = await jobRow(jobId).catch(() => null); if (!j) return null;
+  const cache = await geoCache(), ll = INO().llOf({ address: s(j.address || j.jobAddress || j.location), city: s(j.city), state: s(j.state), zip: s(j.zip), lat: j.lat, lng: j.lng }, cache);
+  return { ll: ll ? ll.map(v => Math.round(v * 1000) / 1000) : null, state: INO().placeParts({ address: s(j.address || j.location), city: s(j.city), state: s(j.state), zip: s(j.zip) }).state || '' };
+}
 function uniqTrades(l){ const seen = {}; return arr(l).map(s).filter(t => t && !seen[low(t)] && (seen[low(t)] = 1)); }
 async function subsList(jobId){
   let data = {}; try { data = await SP.crmData(); } catch (e) {}   /* the cache the next three read */
@@ -677,11 +685,17 @@ async function subsList(jobId){
     mOf[s(u.id)] = m; if (m.kind === 'strong' && !linkOf[s(m.rec.id)]) linkOf[s(m.rec.id)] = u;
   });
   const seen = {}, out = [];
+  /* patch INVONCE: every e-mail of a sign-up / CRM record that is NOT approved (pending, denied, archived) — never offered under any company */
+  const pendE = {}; try { arr((await crmLists()).users).forEach(x => { if (x && SP.okEmail(low(x.email))) pendE[low(x.email)] = 'staff'; }); } catch (e) {}   /* patch INVONCE: a GrayCo employee is never a sub row */
+  us.forEach(u => { if (u.role === 'admin' && SP.okEmail(low(u.email))) pendE[low(u.email)] = 'staff'; });
+  us.forEach(u => { if (/^(sub|supplier)$/.test(s(u.role)) && INO().statusOf(u) && SP.okEmail(low(u.email))) pendE[low(u.email)] = 1; });
+  ranked.forEach(c => { if (c.pending && SP.okEmail(c.email) && !us.some(u => low(u.email) === c.email && u.approved === true)) pendE[c.email] = 1; });
   ranked.forEach(c => {
     if (!SP.okEmail(c.email) || seen[c.email]) return; seen[c.email] = 1;
+    if (pendE[c.email]) { seen[c.email] = 0; return; }   /* patch INVONCE */
     if (c.flag === 'dnu') return;   /* ⛔ Do not use: never offered */
     const u = us.find(x => low(x.email) === c.email) || linkOf[s(c.id)], rr = rawById[c.id] || {};
-    if (c.pending && !(u && u.role === 'sub' && u.approved)) { seen[c.email] = 0; return; }   /* patch SUBAPPR: a sign-up GrayCo has not approved (pending / denied / archived) is never offered */
+    if ((c.pending && !(u && u.role === 'sub' && u.approved)) || INO().statusOf(u && /^(sub|supplier)$/.test(s(u.role)) ? u : null, u && /^(sub|supplier)$/.test(s(u.role)) ? null : rr)) { seen[c.email] = 0; return; }   /* patch INVONCE: + a bid-site account still pending / denied / archived (the CRM record looked fine) — approved only */   /* patch SUBAPPR: a sign-up GrayCo has not approved (pending / denied / archived) is never offered */
     const noInvite = IV.blocked(Object.assign({}, rr, { email: c.email, name: c.name, company: c.company || s(rr.company), trade: c.trade }));   /* patch BIDINVITE2: stays in the lists, never offered / bulk-invited */
     out.push({ noInvite: noInvite || undefined, email: c.email, name: c.name, company: c.company || (u && u.company) || '', trade: c.trade || (u && arr(u.trades)[0]) || '', trades: uniqTrades(arr(u && u.trades).concat(s(c.trade).split(/\s*[,;\/]\s*/))),
       flag: c.flag, flagRes: c.flagRes, grade: c.grade, score: c.score, lang: langOf(u, rr), onBidSite: !!(u && u.approved), invited: !!invited[c.email], invitedCount: invN[c.email] || 0, crmId: s(c.id), portalUserId: s(u && u.id), papers: arr(u && u.papersCrm).slice(0, 20),   /* patch SIGNUPPAPERS */
@@ -693,13 +707,17 @@ async function subsList(jobId){
       const pe = low(p.email);
       /* patch SUBMERGE2: the same person's other e-mail (two records merged: "Luis" + "Luis Cancino") is NOT its own row — it rides on the
          person's row (alsoEmails: an invite gives it the job's access too; the e-mail itself goes to the row's e-mail) */
-      const also = arr(p.alsoEmails).map(low).filter(x => SP.okEmail(x) && !seen[x] && x !== pe);
+      const also = arr(p.alsoEmails).map(low).filter(x => SP.okEmail(x) && !seen[x] && x !== pe && !pendE[x]);   /* patch INVONCE: + never a pending sign-up's e-mail */
       if (also.length && SP.okEmail(pe)) { const row = out.find(x => x.email === pe && x.coId === s(c.id)); if (row) { also.forEach(x => { seen[x] = 1; }); row.alsoEmails = arr(row.alsoEmails).concat(also); if (!row.onBidSite) row.onBidSite = also.some(x => us.some(u => low(u.email) === x && u.role === 'sub' && u.approved)); if (also.some(x => invited[x])) row.invited = true; return; } }
       if (!SP.okEmail(pe) || seen[pe]) return; seen[pe] = 1; also.forEach(x => { seen[x] = 1; });
       const pu = us.find(x => low(x.email) === pe), base = out[out.length - 1].email === c.email ? out[out.length - 1] : null;
+      /* patch INVONCE (owner 12/14: "Caleb not approved, shouldn't be here"): a contact whose own bid-site account is pending / denied / archived,
+         a supplier, or another company's account — or an e-mail of a pending sign-up / CRM record — is never a row under this company */
+      if (pendE[pe] || (pu && (INO().statusOf(pu) || pu.role === 'supplier' || (s(pu.crmSubId) && s(pu.crmSubId) !== s(c.id))))) return;
+      const foreign = SM.contactForeign ? SM.contactForeign(rr, pe) : false;
       out.push({ noInvite: noInvite || undefined, email: pe, name: p.name || s(pu && pu.name), company: c.company || c.name || '', trade: arr(p.trades)[0] || c.trade || '', trades: uniqTrades(arr(p.trades).length ? p.trades : (base ? base.trades : [])),
         flag: c.flag, flagRes: c.flagRes, grade: c.grade, score: c.score, lang: langOf(pu, rr), onBidSite: !!(pu && pu.approved), invited: !!invited[pe], invitedCount: invN[pe] || 0, crmId: s(c.id), portalUserId: s(pu && pu.id),
-        contact: p.name, phone: s(p.phone), coId: s(c.id), person: p.name, role: s(p.role), entity: s(p.entity), contactOf: s(c.id), pp: base ? base.pp : papersSum(rr, null), alsoEmails: also.length ? also : undefined /* patch SUBMERGE2 */ });
+        contact: p.name, phone: s(p.phone), coId: s(c.id), person: p.name, role: s(p.role), entity: s(p.entity), contactOf: s(c.id), foreign: foreign || undefined, pp: base ? base.pp : papersSum(rr, null), alsoEmails: also.length ? also : undefined /* patch SUBMERGE2 */ });
     });
   });
   us.filter(u => u.role === 'sub' && u.approved && SP.okEmail(low(u.email)) && !seen[low(u.email)]).forEach(u => {
@@ -713,6 +731,17 @@ async function subsList(jobId){
       contact: s(u.name), license: s(u.licenseNumbers), dba: s(u.dbaName), website: s(u.website), approvedAt: s(u.bidsApprovedAt), pp: papersSum(c, u.papersCrm),   /* BIDSUBS: what the CRM needs to add them */
       matchedBy: c ? (m.kind === 'strong' ? m.why : 'linked') : '', dupOf, sameSub: !c && m.kind === 'weak' ? m.cands.map(x => ({ id: s(x.rec.id), name: s(x.rec.name || x.rec.company), why: x.why })) : undefined });
   });
+  /* patch INVONCE: "Who to invite" reach — each row's place (lat / lng from the record / account, else the CRM's free place cache; never a
+     new lookup) and its state(s) (business address + service area) */
+  try { const cache = await geoCache(); const uById = {}; us.forEach(u => { if (u && u.id) uById[s(u.id)] = u; });
+    out.forEach(x => { const rr = rawById[s(x.crmId)] || {}, u = uById[s(x.portalUserId)] || {};
+      const src = Object.assign({}, { address: s(rr.address), city: s(rr.city), state: s(rr.state), zip: s(rr.zip), lat: rr.lat, lng: rr.lng }, x.address || x.city ? { address: x.address, city: x.city, state: x.state, zip: x.zip } : {});
+      let ll = INO().llOf(src, cache); if (!ll) ll = INO().llOf({ address: s(u.businessAddress), city: s(u.businessCity), state: s(u.businessState), zip: s(u.businessZip), lat: u.lat, lng: u.lng }, cache);
+      const sts = INO().uniq([INO().placeParts(src).state, INO().stateOf(u.businessState)].concat(arr(u.serviceAreas).map(a => (/^(tn|ms|ar|al|ky|mo|ga|la|tx)\b/i.exec(s(a)) || [])[0] || '').map(INO().stateOf), (s(rr.serviceArea || u.serviceArea).match(/\b(TN|MS|AR|AL|KY|MO|GA|LA|TX)\b/g) || []))).filter(Boolean);
+      if (ll) x.ll = ll.map(v => Math.round(v * 1000) / 1000); if (sts.length) x.states = sts; }); } catch (e) { console.warn('[bid-hub] reach', e.message); }
+  /* patch INVONCE: what this sub was already invited for on this job (their own row only) → "Already invited (Framing) — Drywall will be added" */
+  if (jobId) { const mineInv = inv.map(r => r.data || {}).filter(d => s(d.jobId) === s(jobId) && !d.archivedAt && !d.aliasOf);
+    out.forEach(x => { const r = INO().findRow(x, mineInv); if (r) { x.invited = true; x.invTrades = INO().invTrades(r); x.invSent = INO().sent(r); x.invHeld = INO().held(r) || undefined; } }); }
   out.forEach(x => { const h = heldOf[x.email]; if (h) Object.assign(x, h); });   /* patch INVITEHOLD: ⏰ Sends 7:00 AM + Send now on the row */
   /* patch TRADELIC: Electrical / HVAC / new-construction Plumbing with no license on file (the CRM record's license file, the papers copied
      from the bid site, the bid site's own My Documents; an expired one = none) → "⚠ License needed" on the row, and Invite all skips them
@@ -731,7 +760,8 @@ async function subsList(jobId){
   /* patch SUBBLOCK: a ⛔ blocked sub (its e-mail or its company domain) is never in the picker, Invite all or trade matching (the CRM
      ones already read as ⛔ Do not use — SP.crmSubs; this catches a bid-site account or a person at a blocked domain) */
   let bl = null; try { bl = await SBK().matcher(); } catch (e) { bl = null; }
-  return bl ? out.filter(x => !bl(x.email)) : out;
+  const out2 = out.filter(x => !/@grayco-cs\.com$/i.test(s(x.email)) && !pendE[low(x.email)]);   /* patch INVONCE: never staff, never an unapproved e-mail (any row kind) */
+  return bl ? out2.filter(x => !bl(x.email)) : out2;
 }
 /* patch SUGGESTINV (owner: "the CRM puts together the invite list and a person sends it with one click" — "dont auto email yet"): the
    📨 Suggested invites list for ONE bid job — read only (nothing is sent, saved or scheduled here). The rows are the invite picker's own
@@ -788,7 +818,7 @@ async function inviteNow(who, b){
    picked → NOBODY (was: everybody); a sub fits when one of its trades IS one of the job's — whole words, the CRM's canonical trades (_lib/invitable.js) */
 function tradeHit(sub, trades){
   if (!trades.length) return false;
-  return IV.tradeHit(arr(sub.trades).concat([sub.trade]), trades);
+  return (IV.strictHit || IV.tradeHit)(arr(sub.trades).concat([sub.trade]), trades);   /* patch INVONCE: strict — the sub's listed trade IS the trade (never a loose word) */
 }
 /* patch TRADELIC: the sub's trades without the licensed ones it has no license for (Invite all matches on these) */
 function licFree(sub){
@@ -798,17 +828,17 @@ function licFree(sub){
   return Object.assign({}, sub, { trades: keep, trade: '' });
 }
 function licWarnText(list){ return list.length ? '⚠ License needed — no license on file for ' + list.map(x => (x.company || x.email) + ' (' + x.trades + ')').join('; ') + '. Invited anyway; GrayCo should get their license before awarding.' : ''; }
-function inviteMail(job, link, es, contactLine){   /* patch BIDCONTACT: + the estimator (never the PM) while bidding */
+function inviteMail(job, link, es, contactLine, subTrades){   /* patch INVONCE: + subTrades = THIS sub's trades on the job */   /* patch BIDCONTACT: + the estimator (never the PM) while bidding */
   const title = s(job.title) || 'GrayCo job', due = s(job.bidDueDate) ? (s(job.bidDueDate) + (s(job.bidDueTime) ? ' ' + s(job.bidDueTime) : '')) : '';
   const tag = [s(job.poNumber), s(job.address)].filter(Boolean).join(' · ');
   const subject = (es ? 'Invitación a licitar — ' : 'Invitation to bid — ') + title + (tag ? ' — ' + tag : '') + (due ? (es ? ' · vence ' : ' · due ') + due : '');
   const lines = es ? [
     'GrayCo Construction Services le invita a licitar <b>' + SP.esc(title) + '</b>' + (s(job.address) ? ' (' + SP.esc(job.address) + ')' : '') + '.',
-    due ? 'Fecha límite de la oferta: <b>' + SP.esc(due) + '</b>.' : '', s(job.tradesSought) ? 'Oficios: ' + SP.esc(job.tradesSought) : '',
+    due ? 'Fecha límite de la oferta: <b>' + SP.esc(due) + '</b>.' : '', arr(subTrades).length ? '<b>' + SP.esc(INO().tradeLine(subTrades, true)) + '</b>' : s(job.tradesSought) ? 'Oficios: ' + SP.esc(job.tradesSought) : '',
     'Los planos, el alcance y el formulario de oferta están en el sitio de licitaciones de GrayCo. Si todavía no tiene cuenta, el enlace la crea ya ligada a este trabajo.', contactLine || ''
   ] : [
     'GrayCo Construction Services invites you to bid <b>' + SP.esc(title) + '</b>' + (s(job.address) ? ' (' + SP.esc(job.address) + ')' : '') + '.',
-    due ? 'Bids are due <b>' + SP.esc(due) + '</b>.' : '', s(job.tradesSought) ? 'Trades: ' + SP.esc(job.tradesSought) : '',
+    due ? 'Bids are due <b>' + SP.esc(due) + '</b>.' : '', arr(subTrades).length ? '<b>' + SP.esc(INO().tradeLine(subTrades, false)) + '</b>' : s(job.tradesSought) ? 'Trades: ' + SP.esc(job.tradesSought) : '',
     'Plans, scope and the bid form are on the GrayCo bid site. No account yet? The link makes one already linked to this job.', contactLine || ''
   ];
   return { subject: subject.slice(0, 240), html: SP.mailHtml(es ? 'Invitación a licitar' : 'Invitation to bid', lines.filter(Boolean), { href: link, label: es ? 'Ver el trabajo y licitar' : 'See the job and bid' }, SP.appTip ? SP.appTip(es) : '') };   /* patch A2HS */
@@ -826,6 +856,7 @@ async function invite(who, b){
   let licSkipped = [], licWarn = [];   /* patch TRADELIC */
   if (b.all) {
     targets = pool.filter(x => !x.dupOf && !x.noInvite && tradeHit(licFree(x), trades));   /* patch BIDINVITE2: never a permit office / rental vendor */   /* patch SUBSYNC: a bid-site account linked to a CRM sub is that sub (one e-mail) */   /* patch TRADELIC: not for a licensed trade without the license */
+    if (b.reach) { const jr = await jobReach(jobId).catch(() => null); targets = targets.filter(x => INO().reachOf(x, jr && jr.ll, b.reach) === 'in'); }   /* patch INVONCE: "Who to invite" — within X miles / these states / everyone; "Location unknown" never by Invite all */
     licSkipped = pool.filter(x => !x.dupOf && !x.noInvite && arr(x.licNeeded).length && !x.invited && tradeHit(x, trades) && !tradeHit(licFree(x), trades)).map(x => ({ email: x.email, company: x.company, trades: s(x.licNeededText) }));
   }
   else {
@@ -840,35 +871,80 @@ async function invite(who, b){
     targets = targets.filter(x => !bl(x.email));
   }
   if (blocked.length && !targets.length) return { code: 409, error: SBK().sayStaff(blocked), subBlocked: blocked.map(x => x.email) };
-  if (!b.resend) targets = targets.filter(x => !x.invited);
   targets = targets.slice(0, 300);
+  /* patch INVONCE: approved only — a sub picked from the list / Invite all must be approved in the portal (the server checks again); one staff
+     typed BY HAND (b.manual) is allowed: an approver (admin / estimator / this job's PM — canAward) sending it approves them; someone else's
+     hand-add goes out and they stay in Pending Approvals */
+  const manual = {}; arr(b.manual).map(low).filter(SP.okEmail).forEach(e => { manual[e] = 1; });
+  const accts = {}; (await users()).forEach(u => { if (/^(sub|supplier)$/.test(s(u.role)) && SP.okEmail(low(u.email))) accts[low(u.email)] = u; });
+  const crmPend = {}; (await crmRanked()).forEach(c => { if (c.pending && c.email) crmPend[c.email] = s(c.pending) === 'denied' ? 'denied' : 'pending'; });
+  const canApprove = await canAward(who, job);
+  const refused = [], approveNow = [], manualNotes = [];
+  targets = targets.filter(x => {
+    const e = low(x.email), st = INO().statusOf(accts[e] || null, null) || (accts[e] && accts[e].approved === true ? '' : crmPend[e] || '');
+    if (!st) return true;
+    if (!manual[e] || b.all) { refused.push({ email: e, status: st }); return false; }
+    x.manualStatus = st; manualNotes.push({ email: e, note: INO().manualSay(st, canApprove) }); if (canApprove) approveNow.push(x);
+    return true;
+  });
+  if (!b.all) targets.forEach(x => { if (manual[low(x.email)]) x.manual = true; });
+  if (!targets.length) return { ok: true, invited: 0, mailed: 0, skipped: refused.length ? 'not approved in the portal yet — approve them first, or add their e-mail by hand' : 'everyone picked is already invited (or there was no one in those trades)', refused: refused.length ? refused : undefined, licSkipped: licSkipped.length ? licSkipped : undefined };
   if (!b.all) {   /* patch TRADELIC: a person picked them — allowed, with a warning when the job's trades hit the licensed trade they have no license for */
     const jt = trades.length ? trades : arr(job.tradesSought).map(x => s(x && typeof x === 'object' ? x.trade : x)).concat(typeof job.tradesSought === 'string' ? tradeSplitTop(job.tradesSought, ',') : []).filter(Boolean);
     const TC = require('./_lib/trades.js');
     licWarn = targets.filter(x => arr(x.licNeeded).length && (!jt.length || IV.tradeHit(x.licNeeded.map(id => TC.label(id, 'en')), jt))).map(x => ({ email: x.email, company: x.company, trades: s(x.licNeededText) }));
   }
-  if (!targets.length) return { ok: true, invited: 0, mailed: 0, skipped: 'everyone picked is already invited (or there was no one in those trades)', licSkipped: licSkipped.length ? licSkipped : undefined };
+  const have = await SP.listRows([SP.eq('collection', 'invites'), SP.eq('job_id', jobId)]).catch(() => []);
+  const haveD = have.map(r => r.data || {}).filter(d => d && d.id);
+  const byEmail = {}; haveD.forEach(d => { if (!d.archivedAt) byEmail[low(d.email)] = d; });
+  /* patch INVONCE: one invite per sub — the picked trades ("Framing" today, "Drywall" tomorrow) go onto the ONE row; a sub already sent → added,
+     no new message; a waiting one → the same message re-written; several trades at once → one message listing them */
+  const tradeNames = arr(b.tradeNames).length ? arr(b.tradeNames).map(x => s(x).slice(0, 60)).filter(Boolean).slice(0, 20) : trades;
+  const plan = INO().plan(targets, haveD, tradeNames, { byHand: b.all ? {} : targets.reduce((m, x) => { m[low(x.email)] = 1; return m; }, {}), resend: !!b.resend });
+  if (b.dry) return { ok: true, dry: true, count: plan.filter(p => p.action === 'new' || p.action === 'resend').length, notes: plan.map(p => ({ email: p.email, action: p.action, note: INO().note(p) })).filter(x => x.note).concat(manualNotes.map(x => Object.assign({ action: 'manual' }, x))), refused: refused.length ? refused : undefined };   /* patch INVONCE: "before sending" — nothing written */
   if (job.draft === true || low(job.status) === 'draft' || BPX.autoOpened(job)) {   /* an invite opens a draft as PRIVATE: only invited subs see it (patch BIDAUTO: + a job the old automatic way opened — a person puts it on now) */
     Object.assign(job, { draft: false, visibility: 'private', status: /^(closed|won|lost|awarded)$/i.test(s(job.status)) ? job.status : 'open', openedPrivateAt: job.openedPrivateAt || nowIso(), openedBy: who.email, autoPrivate: false, personOpenedAt: job.personOpenedAt || nowIso(), personOpenedBy: who.email, updatedAt: nowIso() });
     await SP.upsertRows([SP.rowFor('jobs', job)], who.email);
   }
-  const have = await SP.listRows([SP.eq('collection', 'invites'), SP.eq('job_id', jobId)]).catch(() => []);
-  const byEmail = {}; have.forEach(r => { byEmail[low(r.email)] = r.data; });
-  const at = nowIso(), rows = [], sent = [];
-  for (const t of targets) {
-    const inv = byEmail[t.email] || { id: 'i_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex'), jobId, email: t.email, token: crypto.randomBytes(16).toString('hex'), createdAt: at, createdBy: who.email, createdByName: who.name || who.email, via: 'crm' };
-    if (!byEmail[t.email]) rows.push(SP.rowFor('invites', inv));
-    sent.push({ t, inv });
+  const at = nowIso(), rows = [], sent = [], added = [], merged = [], same = [];
+  const newId = () => 'i_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
+  for (const p of plan) {
+    const t = p.t;
+    if (p.action === 'dup') {   /* the same sub's other person: the job's access, no second message */
+      if (!byEmail[p.email]) { const inv = { id: newId(), jobId, email: p.email, token: crypto.randomBytes(16).toString('hex'), createdAt: at, createdBy: who.email, createdByName: who.name || who.email, via: 'crm', aliasOf: p.dupOf }; byEmail[p.email] = inv; rows.push(SP.rowFor('invites', inv)); }
+      continue;
+    }
+    const inv = p.inv ? Object.assign({}, p.inv) : { id: newId(), jobId, email: t.email, token: crypto.randomBytes(16).toString('hex'), createdAt: at, createdBy: who.email, createdByName: who.name || who.email, via: 'crm' };
+    inv.subKey = p.key; if (s(t.crmId)) inv.crmId = s(t.crmId); if (s(t.company)) inv.company = s(t.company).slice(0, 120);
+    if (p.all.length) inv.trades = p.all;
+    if (p.add.length) inv.tradeLog = arr(inv.tradeLog).concat([{ at, by: who.email, add: p.add }]).slice(-30);
+    if (t.manual) { inv.manual = true; inv.manualBy = who.email; }
+    if (t.manual && t.manualStatus) { if (canApprove) Object.assign(inv, { approveOnSignup: true, manualApproved: true, approvedBy: who.email, approvedByName: who.name || who.email }); else inv.approveOnSignup = false; }
+    else if (t.manual && !accts[low(t.email)]) { if (canApprove) Object.assign(inv, { approveOnSignup: true, approvedBy: who.email, approvedByName: who.name || who.email }); else if (!p.inv) inv.approveOnSignup = false; }   /* not in the portal: the invite is their portal invite */
+    byEmail[low(inv.email)] = inv;
+    if (p.action === 'same') { same.push({ email: p.email, trades: p.had }); if (JSON.stringify(inv) !== JSON.stringify(p.inv)) rows.push(SP.rowFor('invites', inv)); continue; }
+    rows.push(SP.rowFor('invites', inv));
+    if (p.action === 'add') { added.push({ email: p.email, add: p.add, trades: p.all }); continue; }
+    if (p.action === 'merge') merged.push({ email: p.email, add: p.add, trades: p.all });
+    sent.push({ t, inv, trades: p.all, merge: p.action === 'merge' });
   }
   /* patch SUBMERGE2: a merged sub's other e-mail(s) for the same person get the job's access too (they sign in to the bid site with either);
      the invite e-mail goes to the picked e-mail only (one recipient per send) */
   let alsoN = 0;
-  for (const t of targets) for (const ae of arr(t.alsoEmails).map(low).filter(SP.okEmail)) {
-    if (byEmail[ae] || ae === t.email) continue;
-    const inv = { id: 'i_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex'), jobId, email: ae, token: crypto.randomBytes(16).toString('hex'), createdAt: at, createdBy: who.email, createdByName: who.name || who.email, via: 'crm', aliasOf: t.email };
+  for (const x of sent) for (const ae of arr(x.t.alsoEmails).map(low).filter(SP.okEmail)) {
+    if (byEmail[ae] || ae === x.t.email) continue;
+    const inv = { id: newId(), jobId, email: ae, token: crypto.randomBytes(16).toString('hex'), createdAt: at, createdBy: who.email, createdByName: who.name || who.email, via: 'crm', aliasOf: x.t.email };
     byEmail[ae] = inv; rows.push(SP.rowFor('invites', inv)); alsoN++;
   }
   if (rows.length) await SP.upsertRows(rows, who.email);
+  /* patch INVONCE: an approver's hand-add of a pending / denied / archived portal sub approves them — logged who and how */
+  for (const x of approveNow) {
+    const a = accts[low(x.email)]; if (!a || !a.id) continue;
+    const st = INO().approvalStamp(who.email, who.name, jobId), nx = Object.assign({}, a, st, { approvedHistory: arr(a.approvedHistory).concat([{ at: st.approvedAt, by: who.email, via: st.approvedVia, was: x.manualStatus, jobId }]).slice(-20) });
+    delete nx.archivedAt; delete nx.removedAt; if (nx.active === false) nx.active = true;
+    try { await SP.upsertRows([SP.rowFor('users', nx)], who.email); logTo(job, who, '✅ ' + low(x.email) + ' ' + st.approvedNote + ' (was ' + x.manualStatus + ')'); } catch (e) { console.warn('[bid-hub] approve', e.message); }
+  }
+  if (approveNow.length) await saveJob(job, who).catch(() => {});
   let mailed = 0, es = 0, queued = 0, sendsAt = '';
   const BM = require('./_lib/bidmail.js'), sw = await BM.cfg();   /* patch BIDSITE3: Admin → 📧 Bid site e-mails → Invite e-mail */
   for (const x of sent) {   /* one e-mail per sub: nobody sees who else was invited */
@@ -876,13 +952,16 @@ async function invite(who, b){
     const isEs = x.t.lang === 'es'; if (isEs) es++;
     const link = SP.PORTAL_ORIGIN + '/?invite=' + x.inv.token + '&job=' + encodeURIComponent(jobId);
     let cl = ''; try { cl = SP.bidContactLine(await SP.bidContactFor(job), isEs); } catch (e) { cl = ''; }   /* patch BIDCONTACT */
-    const m = inviteMail(job, link, isEs, cl);
+    const m = inviteMail(job, link, isEs, cl, x.trades);   /* patch INVONCE: + their trades (theirs only) */
     m.subject = ((isEs ? 'GrayCo le invitó a ofertar: ' : 'GrayCo invited you to bid: ') + (s(job.title) || 'GrayCo project')).slice(0, 240);   /* patch BIDINVITE: the owner's subject */
     /* patch BIDINVITE: a sub e-mail, not a customer send — tagged 'trade', so ⏸ data-entry mode lets it go (and it is logged with every send) */
-    try { if (await require('./_lib/bidinvite.js').sendMail(x.t.email, m, { jobId: jobId, lang: isEs ? 'es' : 'en', inv: x.inv, link })) { mailed++; x.inv.mailedAt = nowIso(); } else if (x.inv.sendsAt) { queued++; sendsAt = x.inv.sendsAt; } } catch (e) {}   /* patch INVITEHOLD: 6 PM – 7 AM → 7:00 AM */   /* patch SUBQUIET: a sub we picked → urgent */
+    try { if (await require('./_lib/bidinvite.js').sendMail(x.t.email, m, { jobId: jobId, lang: isEs ? 'es' : 'en', inv: x.inv, link, merge: x.merge })) { mailed++; x.inv.mailedAt = nowIso(); } else if (x.inv.sendsAt) { queued++; sendsAt = x.inv.sendsAt; } } catch (e) {}   /* patch INVITEHOLD: 6 PM – 7 AM → 7:00 AM */   /* patch SUBQUIET: a sub we picked → urgent */
   }
   try { const st = sent.filter(x => x.inv.mailedAt || x.inv.sendsAt).map(x => SP.rowFor('invites', x.inv)); if (st.length) await SP.upsertRows(st, who.email); } catch (e) {}
-  return { ok: true, invited: rows.length - alsoN, alsoAccess: alsoN || undefined, mailed, queued, sendsAt, spanish: es, to: sent.length, visibility: job.draft ? 'draft' : (job.visibility || 'public'), mailOff: !sw.invite, subBlocked: blocked.length ? blocked.map(x => x.email) : undefined, subBlockedMsg: SBK().sayStaff(blocked) || undefined,
+  const newN = sent.filter(x => !x.merge).length;
+  const say = [added.length ? added.map(x => x.email + ': ' + x.add.join(', ') + ' added — no new message').join('; ') : '', merged.length ? merged.map(x => x.email + ': ' + x.add.join(', ') + ' added to the invite still waiting to send').join('; ') : '', refused.length ? refused.length + ' not invited — not approved in the portal yet' : ''].filter(Boolean).join(' · ');
+  return { ok: true, invited: newN, added: added.length ? added : undefined, merged: merged.length ? merged : undefined, same: same.length ? same : undefined, refused: refused.length ? refused : undefined, manualNotes: manualNotes.length ? manualNotes : undefined, approved: approveNow.length ? approveNow.map(x => low(x.email)) : undefined, onceMsg: say || undefined,
+    alsoAccess: alsoN || undefined, mailed, queued, sendsAt, spanish: es, to: sent.length, visibility: job.draft ? 'draft' : (job.visibility || 'public'), mailOff: !sw.invite, subBlocked: blocked.length ? blocked.map(x => x.email) : undefined, subBlockedMsg: SBK().sayStaff(blocked) || undefined,
     licSkipped: licSkipped.length ? licSkipped : undefined, licSkippedMsg: licSkipped.length ? '⚠ Not invited — no license on file: ' + licSkipped.map(x => (x.company || x.email) + ' (' + x.trades + ')').join('; ') + '. Invite them by hand if you must.' : undefined,
     licWarn: licWarn.length ? licWarn : undefined, licWarnMsg: licWarnText(licWarn) || undefined };   /* patch TRADELIC */
 }
@@ -1200,7 +1279,8 @@ async function audience(job){
     if (c && low(c.subFlag) === 'dnu') return;
     out[e] = { email: e, how, userId: u && u.approved ? s(u.id) : '', name: s((u && u.name) || (c && c.name)), company: s((u && u.company) || (c && (c.company || c.name))),
       trades: arr(u && u.trades).concat(c && (c.trade || c.cat) ? [s(c.trade || c.cat)] : []).map(s).filter(Boolean), lang: langOf(u, c) }; };
-  inv.forEach(r => add(r.email || (r.data && r.data.email), 'invited'));
+  require('./_lib/bidmail.js').onceList(inv).forEach(e => add(e, 'invited'));   /* patch INVONCE: one per sub per job — an alias / archived / second row of the same sub never a second e-mail */
+  inv.forEach(r => { const d = r.data || {}, o = out[low(d.email)]; if (o && arr(d.trades).length) o.trades = INO().uniq(o.trades.concat(d.trades)); });   /* + the trades they were invited for (an addendum to one trade reaches them) */
   bids.forEach(r => { if (r.data && (r.data.manual || r.data.withdrawn === true)) return; add(r.data && r.data.userEmail, 'bid'); });   /* patch MANUALBID: a bid GrayCo entered by hand puts no one on the job's mailings */
   if (s(job.visibility) === 'public' && !(job.draft === true)) us.filter(u => u.role === 'sub' && u.approved).forEach(u => add(u.email, 'public'));
   return Object.keys(out).map(k => out[k]);
@@ -1757,7 +1837,7 @@ async function bhHandler(event){
           me: { email: who.email, canBlock: who.canBlock, canUnblock: who.canUnblock } }, C);
       }
       if (q.suggest) { if (!who.canInviteSubs) return J(403, { error: SAY_INV }, C); const r = await suggestFor(s(q.suggest)); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch SUGGESTINV: 📨 Suggested invites (read only) */
-      if (q.subs) { if (!who.canInviteSubs) return J(403, { error: SAY_INV }, C); return J(200, { ok: true, subs: await subsList(s(q.job)) }, C); }
+      if (q.subs) { if (!who.canInviteSubs) return J(403, { error: SAY_INV }, C); return J(200, { ok: true, subs: await subsList(s(q.job)), reach: q.job ? await jobReach(s(q.job)).catch(() => null) : null /* patch INVONCE */ }, C); }
       return J(400, { error: 'What do you want?' }, C);
     }
     if (event.httpMethod !== 'POST') return J(405, { error: 'Method not allowed' }, C);
@@ -1832,7 +1912,7 @@ exports.handler = async function(event){
   }
   return res;
 };
-exports._test = { canAward, bidAmount, heldBids, bidReview, suggestFor, subStar, licFree, licWarnText, subBlock, subUnblock, bidItemRole, cleanBidItems, pmPicks, pmPick, fileVis, portalCheck, seesForms, visPick, tagJob, manageView, noticeMail, noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
+exports._test = { jobReach, canAward, bidAmount, heldBids, bidReview, suggestFor, subStar, licFree, licWarnText, subBlock, subUnblock, bidItemRole, cleanBidItems, pmPicks, pmPick, fileVis, portalCheck, seesForms, visPick, tagJob, manageView, noticeMail, noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}

@@ -81,7 +81,7 @@ function build(job, pool, o){
   const recOf = typeof o.recOf === 'function' ? o.recOf : () => null, userOf = typeof o.userOf === 'function' ? o.userOf : () => null;
   const hist = o.history && typeof o.history === 'object' ? o.history : {};
   const counts = { pool: 0, trade: 0, area: 0, invited: 0, inactive: 0, people: 0, license: 0 };
-  const rows0 = arr(pool).filter(x => x && x.email && !x.dupOf && !x.noInvite && x.flag !== 'dnu');
+  const rows0 = arr(pool).filter(x => x && x.email && !x.dupOf && !x.noInvite && x.flag !== 'dnu' && !x.unapproved && !/@grayco-cs\.com$/i.test(String(x.email)));   /* patch INVONCE: approved subs only, never staff */
   counts.pool = rows0.length;
   /* a company: its rows (coId; a bid-site account alone is its own) */
   const cos = {}, order = [];
@@ -96,9 +96,9 @@ function build(job, pool, o){
     const rec = recOf(main), u = userOf(main);
     if (inactive(rec) || (u && (u.approved === false || u.active === false || u.archivedAt))) { counts.inactive++; return; }
     const subTrades = []; list.forEach(x => arr(x.trades).concat([x.trade]).forEach(t => { t = s(t); if (t && subTrades.map(low).indexOf(low(t)) < 0) subTrades.push(t); }));
-    if (!IV().tradeHit(subTrades, want)) { counts.trade++; return; }
-    const hitJob = names.filter(t => IV().tradeHit(subTrades, [t]));
-    const hitSub = subTrades.filter(t => IV().tradeHit([t], want));
+    if (!(IV().strictHit || IV().tradeHit)(subTrades, want)) { counts.trade++; return; }   /* patch INVONCE: strict trade match
+    const hitJob = names.filter(t => (IV().strictHit || IV().tradeHit)(subTrades, [t]));
+    const hitSub = subTrades.filter(t => (IV().strictHit || IV().tradeHit)([t], want));
     const area = areaOf(job, rec, u, o.vocab);
     if (area === 'out') { counts.area++; return; }
     /* ⚠ a licensed trade without a license on file */

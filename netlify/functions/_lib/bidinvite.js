@@ -57,7 +57,7 @@ async function sendMail(to, m, o){
   o = o || {}; let ok = false, r = null; const inv = o.inv && typeof o.inv === 'object' ? o.inv : null;
   try {
     r = await require('./subnotify.js').send({ kind: o.kind || 'bid_invite', to: to, subject: m.subject, html: m.html, jobId: s(o.jobId), ctx: Object.assign({ picked: true }, o.ctx || {}), lang: o.lang,
-      inviteId: inv ? s(inv.id) : '', ref: inv ? 'inv|' + s(inv.id) : '', link: s(o.link) || (/href="(https:\/\/[^"]+)"/.exec(s(m.html)) || [])[1] || '',
+      inviteId: inv ? s(inv.id) : '', ref: inv ? 'inv|' + s(inv.id) : '', merge: !!o.merge,   /* patch INVONCE: a trade added to a waiting invite → that same message */ link: s(o.link) || (/href="(https:\/\/[^"]+)"/.exec(s(m.html)) || [])[1] || '',
       send: function(t2, sj, h){ return trade(() => SP().sendMail(t2, sj, h)); } });
     ok = !!r && r.mail === 'sent';
   } catch (e) { ok = false; }

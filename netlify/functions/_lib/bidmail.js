@@ -155,10 +155,18 @@ async function accepted(job, email, quote, extra){
   const ok = await SN().mail('award', email, m.subject, m.html, { jobId: s(job.id), lang: es ? 'es' : 'en', ref: 'award|' + s(job.id), send: function(to, sj, h){ return trade(function(){ return SP().sendMail(to, sj, h); }); } });   /* patch SUBQUIET: urgent */
   return { sent: !!ok };
 }
+/* patch INVONCE: the job's invite rows → ONE e-mail per sub (an alias row of the same sub's other e-mail, an archived row and a second row of the
+   same sub key are skipped) */
+function onceList(rows){
+  const seenK = {}, out = [];
+  (rows || []).forEach(function(r){ const d = (r && r.data) || {}, e = s(r.email || d.email).toLowerCase(); if (!e || d.archivedAt || d.aliasOf) return;
+    const k = s(d.subKey) || 'e:' + e; if (seenK[k]) return; seenK[k] = 1; out.push(e); });
+  return out;
+}
 async function addendum(job, a){
   const c = await cfg(); if (!c.addendum) return { sent: 0, off: true };
   const H = SP(), seen = {}, list = [];
-  (await H.listRows([H.eq('collection', 'invites'), H.eq('job_id', job.id)])).forEach(function(r){ const e = s(r.email).toLowerCase(); if (H.okEmail(e) && !seen[e]) { seen[e] = 1; list.push({ email: e, es: false }); } });
+  onceList(await H.listRows([H.eq('collection', 'invites'), H.eq('job_id', job.id)])).forEach(function(e){ if (H.okEmail(e) && !seen[e]) { seen[e] = 1; list.push({ email: e, es: false }); } });   /* patch INVONCE: one per sub per job (never per trade / per extra e-mail) */
   (await biddersOf(job.id)).forEach(function(x){ if (!seen[x.email]) { seen[x.email] = 1; list.push(x); } });
   const bidding = await biddingSet(job.id);
   return { sent: await sendEach(list, function(x){ return addendumMail(job, a, x.es); }, 'addendum', function(x){ return { bidding: !!bidding[x.email], scopeChanged: true, dueChanged: !!s(a && a.dueTo) }; }, job.id) };
@@ -236,4 +244,4 @@ async function dueReminders(opts){
   }
   return { sent: sent, notes: notes, jobs: jobs.length, list: out.slice(0, 50) };
 }
-module.exports = { biddingSet, LIST, DEFAULTS, cfg, save, clean, trade, inviteMail, acceptedMail, wonNotUsedMail, lostMail, addendumMail, dueSoonMail, noteText, chiDay, addDays, result, accepted, addendum, dueReminders, biddersOf };
+module.exports = { onceList, biddingSet, LIST, DEFAULTS, cfg, save, clean, trade, inviteMail, acceptedMail, wonNotUsedMail, lostMail, addendumMail, dueSoonMail, noteText, chiDay, addDays, result, accepted, addendum, dueReminders, biddersOf };

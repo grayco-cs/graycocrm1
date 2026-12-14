@@ -194,9 +194,12 @@ async function claim(ch, key, cap, today){
   return mine;
 }
 async function unclaim(ch, key, today){ try { await D.cas(function(v){ const st = load(v), cur = obj(st[ch][key]); if (cur.day !== today) return undefined; cur.n = Math.max(0, (Number(cur.n) || 1) - 1); st[ch][key] = cur; return st; }); } catch (e) {} }
-async function enqueue(item){
+async function enqueue(item, replace){
   try {
-    await D.cas(function(v){ const st = load(v); if (st.q.some(function(x){ return x.id === item.id; })) return undefined; st.q = st.q.concat([item]).slice(-1500); return st; });
+    await D.cas(function(v){ const st = load(v); const old = st.q.find(function(x){ return x.id === item.id; });
+      if (replace && !old) return undefined;   /* patch INVONCE: nothing waiting any more (it went) → never a second message */
+      if (old) { if (!replace || old.sending) return undefined; ['subject', 'html', 'title', 'body', 'link', 'lang'].forEach(function(k){ if (item[k] !== undefined) old[k] = item[k]; }); old.mergedAt = new Date(D.now()).toISOString(); return st; }   /* patch INVONCE: a trade added to a waiting invite re-writes that ONE message */
+      st.q = st.q.concat([item]).slice(-1500); return st; });
     return true;
   } catch (e) { return false; }
 }
@@ -251,7 +254,7 @@ async function send(n){
         const item = Object.assign({ id: 'q_' + hid(kind + '|' + e + '|' + subject + '|' + s(n.ref)), ch: 'mail', key: e, kind: kind, subject: subject, html: html.slice(0, 60000), title: title, body: body, link: s(n.link), at: new Date(t).toISOString(), lang: s(n.lang) }, held);
         /* quiet hours hold texts only — an urgent e-mail goes at once (the owner: "6 PM – 7 AM: no texts") */
         /* patch INVITEHOLD: … except a bid-site notice: its e-mail waits for 7:00 AM too (owner 12/10) */
-        if (bidHold) { res.push(await enqueue(Object.assign({}, item, { sendsAt: out.sendsAt, why: 'quiet' })) ? 'queued' : 'failed'); continue; }
+        if (bidHold || (n.merge && s(n.ref))) { res.push(await enqueue(Object.assign({}, item, { sendsAt: out.sendsAt, why: 'quiet' }), !!n.merge) ? 'queued' : 'failed'); continue; }   /* patch INVONCE: n.merge = the invite is still waiting → the same message, re-written */
         if (capOn && !(await ST.claimAud('sub', e, sset)).ok) { res.push('portal'); out.capped = true; continue; }   /* QUIETTEXT step B: over the sub's daily cap → portal only */
         if (!(await claim('mail', e, set.cap, today))) { res.push(await enqueue(item) ? 'queued' : 'failed'); continue; }
         let ok = false; try { ok = !!(await (n.send || D.sendMail)(e, subject, html)); } catch (x) { ok = false; }
@@ -307,6 +310,7 @@ const JOB_CHECK = { bid_invite: 1, bid_new_public: 1, plans_posted: 1, bid_due: 
 async function checkItem(x){
   if (s(x.inviteId)) { try { const inv = await D.invite(s(x.inviteId)); if (!inv) return 'invite removed'; if (inv.archivedAt) return 'invite removed'; } catch (e) {} }
   if (s(x.jobId) && JOB_CHECK[s(x.kind)]) { try { const j = await D.job(s(x.jobId)); if (!j) return 'bid job removed'; if (j.deleted === true || /^(deleted|archived)$/i.test(s(j.status)) || s(j.archivedAt)) return 'bid job removed'; } catch (e) {} }
+  try { const h = await require('./invonce.js').holdCheck(x, { invite: D.invite, account: accountOf }); if (h) return h; } catch (e) {}   /* patch INVONCE: a sub not approved in the portal → held */
   let hooks = CHECKS.slice(); try { const B = require('./subblock.js'); if (B && typeof B.holdCheck === 'function') hooks.push(B.holdCheck); } catch (e) {}   /* claude/subblock: a blocked sub */
   for (const fn of hooks) { let r = ''; try { r = s(await fn(Object.assign({}, x))); } catch (e) { r = ''; } if (r) return r; }
   return '';
@@ -338,15 +342,16 @@ async function stampInvites(items, patch){
 /* send one group (one channel, one sub): the checks, then ONE bundled e-mail / text → { ok, sent: [], cancelled: [] } */
 async function sendGroup(items, how){
   const go = [], cancelled = [];
-  for (const x of items) { const why = await checkItem(x); if (why) cancelled.push(Object.assign(x, { cancelled: why })); else go.push(x); }
-  if (!go.length) return { ok: true, sent: [], cancelled: cancelled, nothing: true };
+  const hold = [];
+  for (const x of items) { const why = await checkItem(x); if (/^hold:/.test(why)) hold.push(x); else if (why) cancelled.push(Object.assign(x, { cancelled: why })); else go.push(x); }   /* patch INVONCE: 'hold: …' stays queued */
+  if (!go.length) return { ok: true, sent: [], cancelled: cancelled, back: hold, held: hold.length, nothing: true };
   const ch = go[0].ch, key = go[0].key; let ok = false, optedOut = false;
   if (ch === 'text') {
     const optout = await D.optouts().catch(function(){ return {}; });
     if (optout[key] || optout['+1' + key] || optout['1' + key]) { ok = true; optedOut = true; }   /* STOP: never texted — taken off the queue (it is in the portal) */
     else { try { const r = await D.sendText(key, clip(go.map(function(x){ return x.text; }).join(' · '), 600)); ok = !!(r && r.ok); } catch (e) { ok = false; } }
   } else { const b = bundle(go); try { ok = !!(await D.sendMail(key, b.subject, b.html)); } catch (e) { ok = false; } }
-  return { ok: ok, sent: ok ? go : [], back: ok ? [] : go, cancelled: cancelled, optedOut: optedOut, how: how };
+  return { ok: ok, sent: ok ? go : [], back: (ok ? [] : go).concat(hold), held: hold.length || undefined, cancelled: cancelled, optedOut: optedOut, how: how };
 }
 function logLine(t, ch, r, how){
   return { at: new Date(t).toISOString(), ch: ch, n: r.sent.length, kinds: r.sent.map(function(x){ return x.kind; }).slice(0, 10), ids: r.sent.map(function(x){ return x.id; }).slice(0, 20),
@@ -397,12 +402,13 @@ async function sendNow(sel){
     const r = await sendGroup(groups[g], 'now');
     if (!r.nothing && !r.ok) { out.failed++; out.ok = false; }
     else if (!r.nothing && !r.optedOut) { if (groups[g][0].ch === 'text') out.texted++; else out.mailed++; }
-    r.cancelled.forEach(function(x){ out.cancelled.push(x.cancelled); });
+    r.cancelled.forEach(function(x){ out.cancelled.push(x.cancelled); }); if (r.held) out.held = (out.held || 0) + r.held;   /* patch INVONCE */
     await finish(r.sent.concat(r.cancelled), r.back || [], logLine(t, groups[g][0].ch, r, 'now'));
     if (r.sent.length) await stampInvites(r.sent, function(x){ return x.ch === 'text' ? { textedAt: new Date(D.now()).toISOString() } : { mailedAt: new Date(D.now()).toISOString(), how: 'now' }; });
     if (r.cancelled.length) await stampInvites(r.cancelled, function(x){ return { cancelled: x.cancelled }; });
   }
-  if (!out.mailed && !out.texted && out.cancelled.length) { out.ok = false; out.error = 'Not sent: ' + out.cancelled[0] + '.'; }
+  if (!out.mailed && !out.texted && out.held && !out.cancelled.length) { out.ok = false; out.error = 'Held: this sub is not approved in the portal yet — approve them first (or add them by hand as an approver).'; }
+  else if (!out.mailed && !out.texted && out.cancelled.length) { out.ok = false; out.error = 'Not sent: ' + out.cancelled[0] + '.'; }
   else if (!out.ok) out.error = 'It did not go out — it waits for 7:00 AM.';
   return out;
 }

@@ -96,7 +96,19 @@ function tradeHit(subTrades, jobTrades){
 }
 /* patch SUBTRADES: where the job is vs the sub's service area → 'in' | 'out' | 'unknown' (rank / flag only — never excludes anyone) */
 function areaFit(job, profile){ try { const TC = (root && root._gcTrades) || (typeof require === 'function' ? require('./trades-core.js') : null); return TC ? TC.areaFit(job, profile, root && root._gcTradesVocab) : 'unknown'; } catch (e) { return 'unknown'; } }
-const API = { blocked, WHY, tradeKeys, keysOf, tradeHit, areaFit };
+/* patch INVONCE (owner 12/14: "some of these aren't roofing subs"): the STRICT match for "Invite all <trade>" / the trade lists — a sub fits a
+   trade only when one of its listed trades IS that trade: the same master trade (/trades-core.js canonical ids, its aliases: "Roof repair" =
+   Roofing), else the same known trade word (the alias list above). A free word ("commercial", "repair", "incl") never matches, a company name
+   never counts. */
+function aliasKeys(list){ const out = new Set(); (Array.isArray(list) ? list : [list]).forEach(t => String(t || '').split(/\s*[,;\/|]\s*/).forEach(x => { low(x).split(/[^a-z0-9&\/-]+/).forEach(w => { if (ALIAS[w]) out.add(ALIAS[w]); }); })); return out; }
+function strictHit(subTrades, jobTrades){
+  const subs = (Array.isArray(subTrades) ? subTrades : [subTrades]).map(x => String(x || '').trim()).filter(Boolean), jobs = (Array.isArray(jobTrades) ? jobTrades : [jobTrades]).map(x => String(x || '').trim()).filter(Boolean);
+  if (!subs.length || !jobs.length) return false;
+  try { const TC = (root && root._gcTrades) || (typeof require === 'function' ? require('./trades-core.js') : null);
+    if (TC && TC.canon) { const V = root && root._gcTradesVocab, a = TC.canon(jobs, V).ids; if (a.length) return TC.same(subs, jobs, V); } } catch (e) {}
+  const j = aliasKeys(jobs); if (!j.size) return false; for (const k of aliasKeys(subs)) if (j.has(k)) return true; return false;
+}
+const API = { blocked, WHY, tradeKeys, keysOf, tradeHit, strictHit, aliasKeys, areaFit };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 if (root) root._gcInviteFit = API;
 })(typeof window !== 'undefined' ? window : null);
