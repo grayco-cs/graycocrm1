@@ -59,8 +59,8 @@ const KINDS = [
   ['scope_sent', 'Work', 0, 'Scope / PO / change order to review', 'A scope, PO or change order posted for them, or added to a job.'],
   ['sign_request', 'Work', 0, 'Paper to sign', 'A paper posted in their portal with ✍️ Needs signature.'],
   ['materials', 'Work', 0, 'Materials request', 'A materials request or answer.'],
-  ['paper_expired', 'Papers', 1, 'Paper expired (COI / WC / license / W-9)', 'Only once it has actually run out — they cannot be scheduled or paid.'],
-  ['paper_expiring', 'Papers', 0, 'Paper expiring soon', '30 / 14 / 7 / 3 days before — the portal banner says it until it has run out.'],
+  ['paper_expired', 'Papers', 1, 'Paper expiring in 7 days / expired (COI / WC / license / W-9)', 'Owner 12/14: 7 days before, on the day, then weekly while expired — e-mail + text (text only with Twilio). An expired COI on an active job: no new dates, pay held.'],
+  ['paper_expiring', 'Papers', 0, 'Paper expiring soon', '30 and 14 days before — a portal notice only (the banner says it until it is fixed).'],
   ['paper_denied', 'Papers', 0, 'Paper not accepted', 'GrayCo did not accept an uploaded COI / W-9.'],
   ['paper_request', 'Papers', 0, 'W-9 / COI request', 'A bid waiting on papers, or a request for a W-9 / COI.'],
   ['payment_problem', 'Pay', 1, 'Payment problem', 'Something stops their payment (an invoice sent back, a check problem).'],
@@ -113,7 +113,7 @@ function urgent(kind, ctx, set, ms){
   if (kind === 'bid_due') { const h = hoursTo(ctx, ms); return ctx.bidding === true && ctx.submitted !== true && h != null && h <= 24 && h > -1; }
   if (kind === 'addendum') return ctx.bidding === true && (ctx.scopeChanged === true || ctx.dueChanged === true);
   if (kind === 'schedule_change') { const h = hoursTo(ctx, ms); return h != null && h <= 72 && h > -24; }
-  if (kind === 'paper_expired') { const d = num(ctx.days); return d == null || d <= 0; }
+  if (kind === 'paper_expired') { const d = num(ctx.days); return d == null || d <= 7; }   /* patch SUBREVIEW: 7 days before, the day, weekly after */
   return true;
 }
 function why(kind, ctx, set, ms){

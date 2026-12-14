@@ -12,7 +12,7 @@ import {
 import { sget as _sget, sset as _sset, sdel as _sdel, sloadMany, COLLECTIONS, openFile, isPdfFile, uploadDataUrl,
   saveGeneration, savesPending, setSaveErrorHandler, rememberLoaded, uploadBlob, lastSaveError } from './storage.js';
 import { authToken, signIn as authSignIn, signUp as authSignUp, signOut as authSignOut, changePassword as authChangePw,
-  checkPassword, getCurrentUser, inviteInfo as fetchInviteInfo, requestPasswordReset, takeRecoveryFromUrl, api, keepSignedIn, onSignedOut, hasSession } from './auth.js';
+  checkPassword, getCurrentUser, inviteInfo as fetchInviteInfo, requestPasswordReset, takeRecoveryFromUrl, takeHandoffFromUrl, portalHandoffUrl, api, keepSignedIn, onSignedOut, hasSession } from './auth.js';
 import { EMBEDDED, COMPANY as CFG_COMPANY, PORTAL_URL } from './config.js';
 import logoUrl from './grayco-logo.png';
 import MeasureTool, { MeasureFromPortal, canMeasure } from './Measure.jsx';   // patch MEASURE
@@ -1567,6 +1567,11 @@ function BidApp() {
     (async () => {
       let rec = null;
       try {
+        /* patch SUBREVIEW: opened from the GrayCo Portal, already signed in (one-time #gch=) */
+        const ho = await takeHandoffFromUrl();
+        if (ho && ho.error) showToast(ho.error, 'error');
+      } catch (e) { console.warn('portal handoff failed', e); }
+      try {
         // Back from a "forgot password" e-mail?
         rec = await takeRecoveryFromUrl();
         if (rec && rec.error) showToast(rec.error, 'error');
@@ -1990,7 +1995,7 @@ function BidApp() {
           <div id="portal-card" style={{ background: styles.navy, color: '#fff', padding: '10px 28px', fontSize: 13, lineHeight: 1.5 }}>
             <div style={{ maxWidth: 1280, margin: '0 auto', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
               <span>{t.portalCard}</span>
-              <a href={PORTAL_URL + '/'} style={{ color: styles.accent, fontWeight: 700, display: 'inline-block', padding: '10px 0' }}>{t.portalOpen}</a>
+              <a href={PORTAL_URL + '/'} data-portal-handoff="1" onClick={async (e) => { e.preventDefault(); window.location.href = await portalHandoffUrl(PORTAL_URL + '/'); }} style={{ color: styles.accent, fontWeight: 700, display: 'inline-block', padding: '10px 0' }}>{t.portalOpen}</a>{/* patch SUBREVIEW: opens the portal already signed in */}
             </div>
           </div>
         )}

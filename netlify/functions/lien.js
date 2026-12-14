@@ -78,9 +78,12 @@ exports.handler = async function(event){
     return J(200, await L.request({ kind: b.final === false ? 'conditional' : 'final', pid: s(b.pid), sub: s(b.sub), subId: s(b.subId), amount: num(b.amount), through: b.through, by: who.name || who.email, again: b.again === true, viaApproval: b.viaApproval === true }, data));   /* patch OFFFEAT: viaApproval */
   }
   if (act === 'toggle') {
-    if (!admin && !office) return J(403, { ok: false, error: 'Only an admin or the office can change this.' });
     const kind = s(b.kind) === 'job' ? 'job' : 'sub', key = s(b.key);
     if (!key) return J(400, { ok: false, error: 'Which sub or job?' });
+    /* patch SUBREVIEW (owner 12/14): "Require lien waivers on this job" — an admin, the office, or the PM of THAT job (by role + the job's PM
+       assignment, never a name); the per-sub switch stays admin / office */
+    let pmOk = false; if (!admin && !office && kind === 'job') { try { const C = A.core(); pmOk = require('./_lib/jobpm.js').isJobPm(who, C.listOf(await C.crmData(true), ['projects']).find(function(p){ return s(p && p.id) === key; }), (await C.kvRead(['users'])).users); } catch (e) { pmOk = false; } }
+    if (!admin && !office && !pmOk) return J(403, { ok: false, error: kind === 'job' ? 'Only an admin, the office or this job’s PM can change this.' : 'Only an admin or the office can change this.' });
     const next = await L.toggle(kind, key, b.on === true, who);
     return next ? J(200, { ok: true, settings: next }) : J(502, { ok: false, error: 'Not saved — try again.' });
   }

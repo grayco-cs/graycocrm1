@@ -1315,7 +1315,7 @@ function payDateFor(recv){
   const d = new Date((ymd(recv) || new Date().toISOString().slice(0, 10)) + 'T12:00:00Z');
   const day = d.getUTCDay(), cut = new Date(d);
   if (day <= 3) cut.setUTCDate(d.getUTCDate() + (3 - day)); else cut.setUTCDate(d.getUTCDate() + (7 - day) + 3);
-  const pay = new Date(cut); pay.setUTCDate(cut.getUTCDate() + 2);   /* SUBHOME3 / SUBPAYWED: in by Wednesday → that Friday */
+  const pay = new Date(cut); pay.setUTCDate(cut.getUTCDate() + 9);   /* patch SUBREVIEW (owner 12/14): in by Wednesday → paid the NEXT week's Friday (was that Friday) — the same rule as _lib/subinv.js payRule */
   return pay.toISOString().slice(0, 10);
 }
 async function partnerInvoices(ctx){
@@ -1489,7 +1489,8 @@ async function pHome(ctx){
     invoices: inv.slice(0, 60), papers: papers, deniedPapers: denied.notices, typedPapers: denied.waiting, bids: await bidsState(sub),
     poGuard: await srHome(ctx),   /* patch POGUARD: 🧾 their receipts + ✏️ Add PO */
     signPapers: await SSG().forSub(sub, pids).catch(function(){ return []; }),   /* patch PORTALDOCS2: ✍️ Waiting for your signature (+ ✅ signed, ⬇ copy) — their own papers only */
-    payRule: 'wed-fri'
+    holds: await SH().forPartner(ctx).catch(function(){ return { coi: null, lien: [] }; }),   /* patch SUBREVIEW: ⛔ expired COI (no new dates, pay held) · 📝 lien waiver needed to get paid — their own jobs only */
+    payRule: 'wed-nextfri'
   };
 }
 /* patch X10: the sub's own schedule (60 days) and their busy days (the CRM's scheduler warns when a sub is booked on one) */
@@ -1742,7 +1743,8 @@ function SSCH(){ return require('./_lib/subsched.js'); }
 /* patch SCHEDSYNC: one schedule — the sub's 📅 Propose / 🚫 Can't be there / ✓ Confirm, the PM's ✅ Approve / 📅 Pick / ✖ Decline (_lib/schedsync.js) */
 function SY(){ return require('./_lib/schedsync.js'); }
 function syDeps(data){
-  return { jobOf: jobOf, pmOf: function(p){ return pmOf(data, p); }, addEvent: addEvent, msgInsert: function(){ return msgInsert.apply(null, arguments); }, rowIsSub: rowIsSub, data: data,
+  return { holdCheck: async function(subId){ const sb = subById(data, subId); if (sb) await SH().schedGuard(sb, arr(data.projects), 'en', function(c, m, x){ return Fail(c, 'This sub’s insurance certificate (COI) has expired — no new dates until a current one is on file. An admin can override it on the job page (logged).', x); }); },   /* patch SUBREVIEW */
+    jobOf: jobOf, pmOf: function(p){ return pmOf(data, p); }, addEvent: addEvent, msgInsert: function(){ return msgInsert.apply(null, arguments); }, rowIsSub: rowIsSub, data: data,
     kv: x10Lib(), core: function(){ return require('./portal.js')._core; }, today: todayCentral, Fail: Fail, crmData: function(){ return crmData(true); }, dbGet: dbGet, wall: function(t){ return require('./_lib/x10.js').wall(t); } };
 }
 function schedDeps(data){
@@ -1908,6 +1910,9 @@ async function partnerAction(action, body, ctx){
   if (action === 'p-bid-ask') return pBidAsk(sub, body);
   if (action === 'p-receipt') return pReceipt(ctx, body);         /* patch POGUARD: 🧾 Send a receipt / expense — with its PO (or "I don't know" → the No-PO alert) */
   if (action === 'p-receipt-po') return pReceiptPo(ctx, body);   /* patch POGUARD: ✏️ Add / fix the PO on their own receipt until it is approved */
+  /* patch SUBREVIEW (owner 12/14): an expired COI while on an active job → no NEW dates (cancel / confirm an existing day still work) */
+  if ((action === 'p-sched' && s(body.op) === 'save') || (action === 'p-sched-req' && (s(body.kind) === 'propose' || (s(body.kind) === 'cant' && s(body.date))))) await SH().schedGuard(sub, arr(ctx.data.projects), lang(sub.lang), Fail);
+  if (action === 'p-bids-open') return pBidsOpen(ctx);   /* patch SUBREVIEW: the same sign-in on the bid site */
   if (action === 'p-sched-req') return SY().partner(ctx, body, syDeps(ctx.data));   /* patch SCHEDSYNC */
   if (action === 'p-sched') return SSCH().partner(ctx, body, schedDeps(ctx.data));   /* patch SUBSCHED: 📅 My schedule for this job (list / save / cancel) */
   if (action === 'p-bid-zip') return pBidZip(sub, body);   /* patch SUBFLOW: ⬇ All plans (ZIP) */
@@ -2607,6 +2612,7 @@ async function staffAction(action, body, who){
     await dbPatch('gc_sub_link', 'token=' + eq(l.token), { sent_at: new Date().toISOString(), sent_via: 'email' });
     return { ok: true, sent: true, url: linkFor(l.token) };
   }
+  if (action === 's-sub-hold') return subHoldStaff(data, body, who, me);   /* patch SUBREVIEW: ⛔ expired-COI holds — list (staff) · override (admin, logged) */
   if (action === 's-sched-req') return SY().staff(body, who, me, syDeps(data));   /* patch SCHEDSYNC: the PM's decisions */
   if (action === 's-sched') return SSCH().staff(body, who, me, schedDeps(data));   /* patch SUBSCHED: the subs' own schedule entries (list) · ✅ confirm · 📨 ask to move */
   if (action === 's-ack') {
@@ -2929,6 +2935,15 @@ exports.handler = async function (event) {
       const r = await appStart(event); if (!r) { noteBad(ip, 'pub'); return notActive(headers, t0); }
       return reply(200, r);
     }
+    if (action === 'bids-handoff') {   /* patch SUBREVIEW: signed in on the bid site → a one-time code that opens the GrayCo Portal signed in */
+      if (limited(ip, 'pub')) return reply(429, { ok: false, error: 'Too many tries. Wait a few minutes.' });
+      return reply(200, await bidsHandoff(event));
+    }
+    if (action === 'sub-claim') {   /* patch SUBREVIEW: the portal trades that one-time code for the sub's own session */
+      if (limited(ip, 'pub')) return reply(429, { ok: false, error: 'Too many tries. Wait a few minutes.' });
+      const r = await subClaim(body); if (!r) { noteBad(ip, 'pub'); return notActive(headers, t0); }
+      return reply(200, r);
+    }
     if (action === 'app-claim') {   /* patch PORTALAPP: the installed app's first open trades the handoff for its own session */
       const r = await appClaim(body); if (!r) { noteBad(ip, 'pub'); return notActive(headers, t0); }
       return reply(200, r);
@@ -2984,6 +2999,82 @@ exports.handler = async function (event) {
     return reply(500, { ok: false, error: 'Something went wrong. Try again, or call GrayCo ' + OFFICE_PHONE + '.' });
   }
 };
+/* ═══ patch SUBREVIEW (owner 12/14) ═════════════════════════════════════════════════════════════════════════════════════════════
+   6. ONE sub sign-in for the portal and the bid site (both addresses stay). The credentials were already shared (the bid-site account
+      signs in here — subPasswordLogin); now the SESSION crosses too, both ways, with one-time codes and the existing checks:
+        · bids → portal: bidsHandoff — the bid site's own sign-in (subportal.js whoAmI: blocked / removed / turned-off accounts refused)
+          → subPortalAfterPassword (the same CRM-sub + active-link rules as a password sign-in) → a one-time 'handoff' row (5 minutes,
+          sub_id set; sessionOf never treats it as a session; appClaim only takes customer ones) → the portal's #sh=<code> →
+          subClaim: used once, the sub's link still on → their own partner session.
+        · portal → bids: pBidsOpen — the signed-in partner's OWN bid-site account (linked to this CRM sub; approved; not turned off /
+          removed) → a one-time Supabase sign-in (admin generate_link 'magiclink' — nothing is e-mailed; the service key stays on the
+          server) → the bid site's #gch=<token> → it trades it for its normal sign-in (subportal-app auth.js takeHandoffFromUrl).
+      No secret is in a file; a sub only ever reaches their own company. ── */
+function SH(){ return require('./_lib/subhold.js'); }
+const HANDOFF_MIN = 5;
+async function bidsHandoff(event){
+  let who; try { who = await require('./subportal.js')._hub.whoAmI(event); } catch (e) { throw Fail(e.status || 401, e.message || 'Please sign in.'); }
+  if (!who || who.isAdmin || !who.isSub || who.isSupplier || !who.profile || who.approved !== true) throw Fail(403, 'Your GrayCo Portal is not turned on yet. Call GrayCo ' + OFFICE_PHONE + '.');
+  const mail = low(who.email); if (!okEmail(mail)) throw Fail(403, 'Please sign in again.');
+  const data = await crmData(true);
+  const sp = await subPortalAfterPassword(data, mail);
+  if (!sp || sp.noPortal || !sp.sub) throw Fail(403, 'Your GrayCo Portal is not turned on yet. Call GrayCo ' + OFFICE_PHONE + '.');
+  const code = await sessionCreate('handoff', hmac('e:' + mail), s(sp.sub.id), sp.links, HANDOFF_MIN / 1440);
+  return { ok: true, url: portalBase() + '/#sh=' + code };
+}
+async function subClaim(body){
+  const h = s(body.h); if (!TOKEN_RE.test(h)) return null;
+  const row = (await dbGet('gc_portal_session', 'select=*&kind=eq.handoff&id=' + eq(sha(h))))[0];
+  if (!row || row.revoked === true || !s(row.sub_id) || Date.parse(row.expires_at) < Date.now()) return null;
+  const links = (Array.isArray(row.links) ? row.links : []).map(String).filter(function(t){ return TOKEN_RE.test(t); });
+  const live = links.length ? await dbGet('gc_sub_link', 'select=token,sub_id&revoked=eq.false&token=' + inq(links)) : [];
+  if (!live.some(function(x){ return s(x.sub_id) === s(row.sub_id); })) return null;
+  const used = await fetch(sbUrl() + '/rest/v1/gc_portal_session?revoked=eq.false&id=' + eq(row.id), { method: 'PATCH', headers: H({ Prefer: 'return=representation' }), body: JSON.stringify({ revoked: true, last_seen_at: new Date().toISOString() }) });
+  const got = used.ok ? await used.json().catch(function(){ return []; }) : [];
+  if (!Array.isArray(got) || !got.length) return null;   /* one use only */
+  let L0 = 'en'; try { L0 = lang((subById(await crmData(false), s(row.sub_id)) || {}).lang); } catch (e) {}
+  return { ok: true, kind: 'partner', lang: L0, session: await sessionCreate('partner', row.ident, s(row.sub_id), links) };
+}
+/* the signed-in partner's own bid-site account (sp_rows users, role sub, linked to THIS CRM sub) → a one-time bid-site sign-in */
+async function pBidsOpen(ctx){
+  if (ctx.preview) throw Fail(403, 'This is a preview — only the sub can do this from their own portal.');
+  const sub = ctx.sub, rows = await dbGet('sp_rows', 'select=data&collection=eq.users');
+  const mine = rows.map(function(r){ return r && r.data; }).filter(function(p){
+    if (!p || p.role !== 'sub' || p.approved !== true || p.signinDisabled === true || p.bidsRevoked === true || !okEmail(low(p.email))) return false;
+    if (s(p.crmSubId) === s(sub.id)) return true;
+    try { const c = crmSubOf(ctx.data, p); return !!(c && s(c.id) === s(sub.id)); } catch (e) { return false; }
+  });
+  const es = lang(sub.lang) === 'es';
+  if (!mine.length) return { ok: false, noAccount: true, url: bidsBase() + '/', error: es ? 'Su empresa todavía no tiene cuenta en el sitio de licitaciones — entre allí con este mismo correo y contraseña, o pida acceso.' : 'Your company has no bid-site account yet — sign in there with this same e-mail and password, or request access.' };
+  const ident = ctx.sess && ctx.sess.ident;
+  const pick = mine.find(function(p){ return ident && hmac('e:' + low(p.email)) === ident; }) || mine.find(function(p){ return s(p.crmSubId) === s(sub.id); }) || mine[0];
+  { let gh = null; try { gh = await GONE().hit({ profileId: pick.id, authUserId: pick.authUserId, email: low(pick.email), createdAt: s(pick.createdAt) || '0' }); } catch (e) { gh = null; }
+    if (gh) throw Fail(403, 'This bid-site account is turned off. Call GrayCo ' + OFFICE_PHONE + '.'); }
+  const r = await fetch(sbUrl() + '/auth/v1/admin/generate_link', { method: 'POST', headers: H(), body: JSON.stringify({ type: 'magiclink', email: low(pick.email) }) });
+  let j = {}; try { j = await r.json(); } catch (e) {}
+  const th = s(j.hashed_token || (j.properties && j.properties.hashed_token));
+  if (!r.ok || !/^[A-Za-z0-9_-]{20,200}$/.test(th)) throw Fail(502, es ? 'No se pudo abrir el sitio de licitaciones ahora. Intente otra vez.' : 'The bid site could not be opened just now. Try again, or sign in there with your e-mail and password.');
+  return { ok: true, url: bidsBase() + '/#gch=' + encodeURIComponent(th) };
+}
+/* staff: ⛔ expired-COI holds on active jobs — list (any staff), override / end (admin by role, logged) */
+async function subHoldStaff(data, body, who, me){
+  const ov = await SH().overrides(), op = s(body.op) || 'list';
+  if (op === 'list') {
+    const out = [];
+    crmSubs(data).forEach(function(sb){ const st = SH().state(sb, arr(data.projects), ov); if (st) out.push({ subId: s(sb.id), sub: s(sb.company || sb.name), exp: st.exp, jobs: st.jobs, held: st.blocked, overridden: st.overridden }); });
+    return { ok: true, holds: out, canOverride: isAdmin(who) };
+  }
+  if (op === 'override' || op === 'end') {
+    if (!isAdmin(who)) throw Fail(403, 'Only an admin can override an expired-COI hold.');
+    const sb = subById(data, s(body.subId)); if (!sb) throw Fail(404, 'That sub is not in the CRM.');
+    const why = clip(body.why, 300); if (op === 'override' && why.length < 3) throw Fail(400, 'Type a short reason (it is logged).');
+    const exp = SH().coiExp(sb); if (op === 'override' && !exp) throw Fail(400, 'This sub has no COI date on file.');
+    await SH().setOverride(sb, exp, op === 'override', { email: who.email, name: me }, why);
+    try { await require('./_lib/apprping.js').audit({ key: 'coihold:' + s(sb.id) + ':' + Date.now(), src: 'subhold', kind: 'COI hold', title: (op === 'override' ? 'Expired-COI hold overridden: ' : 'Expired-COI override ended: ') + s(sb.company || sb.name), decision: op === 'override' ? 'approved' : 'denied', by: me, email: low(who.email), role: 'admin', note: why }); } catch (e) {}
+    return { ok: true, op: op };
+  }
+  throw Fail(400, 'Bad request');
+}
 exports._core = { msgInsert: function(){ return msgInsert.apply(null, arguments); },   /* patch SUBTXT */
   /* patch PORTALTEXT2: has GrayCo written in this customer thread after `iso`? (the escalation's check before each step) */
   gcSince: async function(pid, iso){ const r = await dbGet('gc_portal_msg', 'select=id&project_id=' + eq(pid) + '&party=eq.c&side=eq.gc&created_at=gt.' + encodeURIComponent(s(iso)) + '&limit=1'); return Array.isArray(r) && r.length > 0; },
@@ -2997,6 +3088,7 @@ exports._docver = { subDocPick: subDocPick };
 exports._addr = { reset: function(){ ADDR_BAD.clear(); hits.clear(); kvCache = null; }, signin: function(b, ip){ return addrSignin(b, ip || 'test'); } };   /* patch ESTFLOW: tests */
 exports._subjobs = { rowLive: rowLive, subOnJob: subOnJob, schedSubPids: schedSubPids, schedOnJob: schedOnJob, rowIsSub: rowIsSub, subAliasIds: subAliasIds, previewAllowed: previewAllowed, cPreviewAllowed: cPreviewAllowed, previewRole: previewRole, custPreviewRole: custPreviewRole, previewOf: function(t, k){ return previewOf(t, k); }, weekendCT: weekendCT, PREVIEW_READ: PREVIEW_READ, CPREVIEW_READ: CPREVIEW_READ };   /* patch SUBJOBS: tests */   /* patch PORTALDOCS: tests */
 exports._sched = { schedFor: schedFor, bidJobsFor: bidJobsFor };
+exports._subreview = { payDateFor: payDateFor, bidsHandoff: function(e){ return bidsHandoff(e); }, subClaim: function(b){ return subClaim(b); }, pBidsOpen: function(c){ return pBidsOpen(c); }, subHoldStaff: function(){ return subHoldStaff.apply(null, arguments); }, partnerAction: function(){ return partnerAction.apply(null, arguments); } };   /* patch SUBREVIEW: tests */
 /* ═══ patch SUBPAPERS (owner 12/10: a sub added to a job → a sub agreement draft that waits on the PM's ✅ Approvals) ═══
    The CRM's gc:sub-added listener (Sub/Vendor table, ➕ Add to a job, award-on-win) calls s-scope-save with auto 'sub-added'. Staff roles
    only (admin / office / PM / APM — never a name). ONE per job + sub: none is made when any scope already exists for them on that job;

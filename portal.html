@@ -1832,7 +1832,16 @@ else signin();
    this app's own device session; an app opened with only the link gets one too (so "Sign out all devices" reaches it) */
 var hand = /(?:^#|&)h=([A-Za-z0-9_-]{43})(?:&|$)/.exec(location.hash || '');
 if (hand && !GCG) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} }
-if (APPMODE && !GCG && !PREVIEW && !session && hand) {
+/* patch SUBREVIEW (owner 12/14): one sub sign-in for both sites — the bid site's "Open my GrayCo Portal" carries a one-time code (#sh=…, 5 minutes,
+   used once) that the server trades for this sub's own session; a bad / used code just shows the normal sign-in */
+var shand = /(?:^#|&)sh=([A-Za-z0-9_-]{43})(?:&|$)/.exec(location.hash || '');
+if (shand && !GCG) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} }
+if (shand && !GCG && !PREVIEW) {
+  post(ACC, { action: 'sub-claim', h: shand[1] }).then(function(r){
+    if (r.data && r.data.ok && r.data.session) { session = r.data.session; token = ''; store('gc_portal_s', session); store('gc_portal_t', ''); }
+    boot();
+  }, boot);
+} else if (APPMODE && !GCG && !PREVIEW && !session && hand) {
   post(ACC, { action: 'app-claim', h: hand[1] }).then(function(r){
     if (r.data && r.data.ok && r.data.session) { session = r.data.session; token = ''; store('gc_portal_s', session); store('gc_portal_app', session); store('gc_portal_t', ''); }
     boot();

@@ -81,7 +81,7 @@ sub invoices and check-run settings the CRM already keeps; nothing new is stored
 "Pay schedule per sub" table or on the sub itself:
 
 - **Weekly** (pay terms "Paid Friday (sub rule)", the default for new subs): approved invoices entered by Wednesday
-  are paid that Friday. An invoice entered Thursday goes to the next Friday. An admin can change the cut-off day and
+  are paid the Friday of the following week. An invoice entered Thursday goes one Friday later (owner 12/14, SUBREVIEW). Only an admin can move one invoice up to the same-week Friday (logged). An admin can change the cut-off day and
   the pay day.
 - **Same as payroll (every 2 weeks)** (pay terms "Next pay run"): the sub's invoices are paid on the payroll pay
   date instead.

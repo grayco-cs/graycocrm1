@@ -19,11 +19,20 @@
    ("Expiry reminders sent: …"). A sub on an active job whose COI has expired → one in-CRM To-Do for the job's PM and the office
    (id SUBAUTO_COI_<sub>_<job>), ticked off by itself once a current COI is on file or the sub is off the job.
 
-   banner(sub, docs, pend, t) → the bid site's banner items (subportal.js action 'doc-expiry'). */
+   banner(sub, docs, pend, t) → the bid site's banner items (subportal.js action 'doc-expiry').
+
+   patch SUBREVIEW (owner 12/14) — THE ONE expiry-reminder system (the older coi_requests run in care11-scheduled.js and the CRM page's
+   own "insurance expiring" e-mail drafts are switched off):
+     · 30 and 14 days before → a notice in the sub's portal only (the bid site's banner + the GrayCo Portal's notice), no e-mail;
+     · 7 days before and on the day → an e-mail AND a text (the text only when Twilio is set up on Netlify; STOP honoured);
+     · then once a week while it stays expired.
+   Quiet hours: e-mails only Monday–Friday 8 AM–5 PM Central (this run); texts never in the 6 PM – 7 AM quiet hours (subnotify holds them
+   for 7 AM). Each step once; an upload waiting for GrayCo stops it; one e-mail per sub per day. */
 'use strict';
 const KEY = 'gc_sub_doc_expiry';
 const AUTO_KEY = 'sub_doc_expiry';
-const STEP_DAYS = [30, 14, 3, 0];
+const STEP_DAYS = [30, 14, 7, 0];   /* patch SUBREVIEW: 30 / 14 portal · 7 / 0 e-mail + text · weekly after */
+const PORTAL_STEPS = { d30: 1, d14: 1 };
 const MAX_WEEKS = 52;
 const PAPERS = [
   { k: 'coi', type: 'insurance_general', en: 'insurance', es: 'seguro', tag: 'COI' },
@@ -53,18 +62,18 @@ function businessHours(t){
   const h = +d.toLocaleString('en-US', { timeZone: 'America/Chicago', hour: '2-digit', hour12: false }) % 24;
   return wd !== 'Sat' && wd !== 'Sun' && h >= 8 && h < 17;
 }
-/* the step for a date `days` away: d30 / d14 / d3 / d0, then w1, w2 … once a week after it ran out; null = nothing due */
+/* the step for a date `days` away: d30 / d14 / d7 / d0, then w1, w2 … once a week after it ran out; null = nothing due */
 function stepOf(days){
   if (days == null || !isFinite(days) || days > 30) return null;
   if (days > 14) return 'd30';
-  if (days > 3) return 'd14';
-  if (days > 0) return 'd3';
+  if (days > 7) return 'd14';
+  if (days > 0) return 'd7';
   if (days === 0) return 'd0';
   const w = Math.floor(-days / 7);
   if (w === 0) return 'd0';
   return w > MAX_WEEKS ? null : 'w' + w;
 }
-function stepLabel(st){ return st === 'd30' ? '30 days before' : st === 'd14' ? '14 days before' : st === 'd3' ? '3 days before' : st === 'd0' ? 'on the day' : /^w\d+$/.test(st) ? 'expired, week ' + st.slice(1) : st; }
+function stepLabel(st){ return st === 'd30' ? '30 days before (portal)' : st === 'd14' ? '14 days before (portal)' : st === 'd7' ? '7 days before' : st === 'd3' ? '3 days before' : st === 'd0' ? 'on the day' : /^w\d+$/.test(st) ? 'expired, week ' + st.slice(1) : st; }
 
 /* ── who: CRM subs / suppliers, and bid-site sub / supplier accounts with no CRM record ── */
 function isSupplier(v){ return /supplier|material/i.test(s(v && v.cat) + ' ' + s(v && v.type)) || (v && v.isSupplier === true); }
@@ -136,7 +145,7 @@ function people(data, bidUsers, subdocs, crmSubOf, merges){
     if (!isTrade(v) || gone(v, merges) || seenCrm[s(v.id)] || !s(v.id)) return;
     seenCrm[s(v.id)] = 1;
     const u = byCrm[s(v.id)] || null;
-    out.push({ key: s(v.id), subId: s(v.id), bidId: s(u && u.id), name: s(v.company || v.name || v.contact), email: okEmail(v.email) ? low(v.email) : low(u && u.email),
+    out.push({ key: s(v.id), subId: s(v.id), bidId: s(u && u.id), name: s(v.company || v.name || v.contact), email: okEmail(v.email) ? low(v.email) : low(u && u.email), phone: s(v.cell || v.mobile || v.phone || (u && u.phone)),
       lang: v.lang === 'es' || (u && u.lang === 'es') ? 'es' : 'en', crm: v, docs: u ? arr(subdocs[s(u.id)]) : [], supplier: isSupplier(v) });
   });
   return out;
@@ -156,7 +165,7 @@ function due(list, state, pend, t, otherToday){
       const P = PAPERS.find(function(q){ return q.k === p.paper; });
       items.push({ paper: p.paper, type: p.type, label: x.lang === 'es' ? P.es : P.en, exp: p.exp, days: p.days, step: st, dkey: dkey });
     });
-    if (items.length) out.push({ key: x.key, subId: x.subId, bidId: x.bidId, name: x.name, email: x.email, lang: x.lang, items: items.sort(function(a, b){ return a.days - b.days; }) });
+    if (items.length) out.push({ key: x.key, subId: x.subId, bidId: x.bidId, name: x.name, email: x.email, phone: s(x.phone), lang: x.lang, items: items.sort(function(a, b){ return a.days - b.days; }) });
   });
   return out;
 }
@@ -262,7 +271,10 @@ async function run(deps){
     /* patch SUBQUIET: through the sub-notice gate — the bid site's banner already says it (portal); the e-mail only once a paper has
        actually run out (paper_expired, urgent); "expiring in N days" stays portal-only. Either way the step is done. */
     const minDays = Math.min.apply(null, x.items.map(function(i){ return i.days; }));
-    let g = null; try { g = await D.gate({ kind: minDays <= 0 ? 'paper_expired' : 'paper_expiring', ctx: { days: minDays }, to: x.email, subject: m.subject, html: m.html, link: m.link, portalDone: true, subId: x.subId, userId: x.bidId, lang: x.lang,
+    /* patch SUBREVIEW: 30 / 14 days → portal only; 7 days, the day and weekly after → e-mail + text (text only with Twilio set up) */
+    const loud = x.items.some(function(i){ return !PORTAL_STEPS[i.step]; });
+    const txt = loud && twilioOn() ? textOf(x) : '';
+    let g = null; try { g = await D.gate({ kind: loud ? 'paper_expired' : 'paper_expiring', ctx: { days: loud ? Math.min(minDays, 7) : minDays }, to: x.email, phone: txt ? x.phone : '', text: txt, subject: m.subject, html: m.html, link: m.link, portalDone: true, subId: x.subId, userId: x.bidId, lang: x.lang,
       ref: 'subauto|' + x.items.map(function(i){ return i.dkey; }).join(','), send: function(to, sj, h){ return subdoc(function(){ return D.send(to, sj, h); }); } }); } catch (e) { g = null; }
     if (!g || !require('./subnotify.js').handled(g)) { out.failed++; continue; }
     if (g.mail === 'sent') out.sent++; else if (g.mail === 'queued') out.queued = (out.queued || 0) + 1; else out.portalOnly = (out.portalOnly || 0) + 1;
@@ -282,6 +294,12 @@ async function run(deps){
   }
   return out;
 }
+/* patch SUBREVIEW: texts only when Twilio is set up (the keys stay in Netlify's settings — only their presence is checked) */
+function twilioOn(){ return !!(env('TWILIO_ACCOUNT_SID') && env('TWILIO_AUTH_TOKEN')); }
+function textOf(x){
+  const i = x.items[0], es = x.lang === 'es', late = i.days < 0;
+  return (es ? 'GrayCo: su ' + i.label + (late ? ' venció el ' : ' vence el ') + niceDay(i.exp, true) + '. Suba el nuevo: ' : 'GrayCo: your ' + i.label + (late ? ' expired on ' : ' expires on ') + niceDay(i.exp, false) + '. Upload the new one: ') + linkFor(i.type) + (es ? ' Responda STOP para no recibir textos.' : ' Reply STOP to opt out.');
+}
 /* the bid site: the signed-in sub's own banner items (deps from subportal.js) */
 async function forBidSite(who, deps){
   if (!who || who.isAdmin || !who.isSub || !who.profile) return { ok: true, items: [] };
@@ -291,4 +309,4 @@ async function forBidSite(who, deps){
   let pend = {}; try { pend = crm && deps.pending ? obj((await deps.pending([s(crm.id)]))[s(crm.id)]) : {}; } catch (e) { pend = {}; }
   return { ok: true, items: banner(crm, docs, pend, deps.now ? deps.now() : Date.now()) };
 }
-module.exports = { KEY, AUTO_KEY, PAPERS, STEP_DAYS, stepOf, stepLabel, businessHours, papersOf, banner, people, due, mail, linkFor, coiTodos, activeJob, onJob, run, forBidSite, todayCentral, daysUntil, isTrade };
+module.exports = { KEY, AUTO_KEY, PAPERS, STEP_DAYS, PORTAL_STEPS, twilioOn, textOf, stepOf, stepLabel, businessHours, papersOf, banner, people, due, mail, linkFor, coiTodos, activeJob, onJob, run, forBidSite, todayCentral, daysUntil, isTrade };

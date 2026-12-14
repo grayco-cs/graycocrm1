@@ -87,7 +87,9 @@ async function toggle(kind, key, on, who){
 }
 function onFor(st, subId, subName, pid){ return !!(isOn(st.jobs[s(pid)]) || isOn(st.subs[subKey(subId, subName)]) || (subName && isOn(st.subs[subKey('', subName)]))); }
 /* patch SUBPAPERS: ON by default for a commercial job (not turned off) — only for events after comSince (the caller checks the time) */
-function comOn(st, p){ return !!(st && st.comSince && isCommercial(p) && !(st.jobsOff || {})[s(p.id)]); }
+/* patch SUBREVIEW (owner 12/14): lien waivers are OFF by default for EVERY job, commercial too — the PM or an admin turns them on per job
+   (settings.jobs[pid]); a commercial job is no longer on by itself. isCommercial() stays for the CRM's hint ("commercial job — turn it on?"). */
+function comOn(st, p){ return false; }
 async function list(){ const C = A.core(); const cur = await C.kvListRead(KEY); return cur ? cur.list : null; }
 /* the sub's contact, from the CRM's subs / vendors lists */
 function subContact(data, subId, name){

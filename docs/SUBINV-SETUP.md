@@ -41,7 +41,7 @@ automatically."*
      the Friday after; the invoice's own due date / Net terms when they are later. No pay-when-paid. Retainage from the
      signed subcontract (shown on the invoice: retainage and the net check). **Nothing is paid without approval**: the
      check is drafted only when the invoice is approved.
-   - **📅 Pay date by hand** (patch PAYOVER, owner 12/11): an Admin or the Office can pay ONE invoice on another Friday — on the 🧾
+   - **📅 Pay date by hand** (patch PAYOVER, owner 12/11): an Admin or the Office can pay ONE invoice on a LATER Friday; only an **Admin** can move one EARLIER than the rule (e.g. same-week Friday — SUBREVIEW, owner 12/14; logged) — on the 🧾
      Match card, its ✅ Approvals card or in ▥ Invoices: *This Friday*, *Next Friday*, *Pick a date*, an optional reason. It is the
      invoice's `payDateOverride` (the pay list, the cash forecast / A-P and the check drafted on approval follow it; the server's
      `payDateFor` / `payDateOf` too). Shown as "📌 Pay date set by <title> — <reason>"; *↺ Back to the rule* puts the rule date back;

@@ -324,6 +324,7 @@ async function staff(body, who, me, deps){
   let to = cur.to;
   if (op === 'pick') { const d = s(body.date); if (!okDay(d)) throw deps.Fail(400, 'Pick the date.'); const e = s(body.end); to = { date: d, end: okDay(e) && e >= d ? e : addDays(d, span(cur.from.date, cur.from.end || cur.from.date)) }; }
   if (op === 'approve' && !to) throw deps.Fail(400, 'They did not propose a date — 📅 Pick another date instead.');
+  if (op !== 'decline' && cur.subId && deps.holdCheck) await deps.holdCheck(cur.subId);   /* patch SUBREVIEW: an expired COI on an active job → no new date for that sub */
   if (op === 'decline' && note.length < 3) throw deps.Fail(400, 'Type a short note for them (it goes to their portal thread).');
   const at = new Date().toISOString();
   let moved = null, old = null;

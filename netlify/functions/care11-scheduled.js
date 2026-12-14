@@ -18,7 +18,10 @@ exports.handler = async function(event){
   const CARE = require('./_lib/care11.js'), out = {};
   const OFF = require('./_lib/offfeat.js');   /* patch OFFFEAT: the office's lien-deadline / unsigned-CO To-Dos and the W-9 requests (all through ✅ Approvals) */
   const AUTO = require('./_lib/automations.js'), KEYS = { coi: 'coi_requests', warranty: 'warranty_checkup_offer', needs: 'we_need_reminders', office: 'office_todos' };   /* patch AUTOPANEL */
-  for (const [k, f] of [['coi', CARE.coiRun], ['warranty', CARE.warrRun], ['needs', CARE.needsRun], ['office', OFF.daily]]) {
+  /* patch SUBREVIEW (owner 12/14: ONE expiry-reminder system): the COI / paper reminders are sub-doc-expiry-scheduled.js only (_lib/subauto.js:
+     portal at 30 / 14 days, e-mail + text at 7 / 0, weekly after). The older coi_requests run here is off for good (kept in the code, never run). */
+  out.coi = { off: true, why: 'one system: sub_doc_expiry (owner 12/14)' };
+  for (const [k, f] of [['warranty', CARE.warrRun], ['needs', CARE.needsRun], ['office', OFF.daily]]) {
     try { out[k] = (await AUTO.gate(KEYS[k])) || await f(); } catch (e) { out[k] = { error: String(e && e.message || e).slice(0, 200) }; }
   }
   try { console.log('[care11]', JSON.stringify(out)); } catch (e) {}

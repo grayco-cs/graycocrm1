@@ -6,7 +6,7 @@
      invite       ON   "GrayCo invited you to bid: <project>" — at once when an admin clicks Invite (sub or supplier),
                        with their sign-in / sign-up link (no approval queue)
      accepted     ON   "Your bid was accepted" / "Your quote was accepted"
-     wonNotUsed   ON   "We won <project> — we did not use your bid this time"
+     wonNotUsed   OFF  (owner 12/14: never — no "not selected" notes to losing bidders; result('won') sends nothing)
      lost         OFF  "We did not win <project>" — NEVER sent unless an admin switches it on
      addendum     OFF  "Addendum #n posted: <project>"
      dueSoon      ON   "Bid due in 3 days / Bid due today: <project>" (bid-alerts.js, the scheduled run, mornings Central) — patch
@@ -26,7 +26,7 @@
 const LIST = [
   { k: 'invite', on: true, l: 'Invite e-mail', d: 'When an admin invites a sub or supplier to a bid job: "GrayCo invited you to bid: <project>" with their sign-in / sign-up link.' },
   { k: 'accepted', on: true, l: 'Your bid / quote was accepted', d: 'When GrayCo accepts a sub\'s bid or a supplier\'s quote (bid site or the CRM\'s 🏆 Award).' },
-  { k: 'wonNotUsed', on: true, l: 'We won the project — your bid was not used', d: 'When a job is marked WON: every other bidder / quoter hears, politely, with no prices or names.' },
+  { k: 'wonNotUsed', on: false, l: 'We won the project — your bid was not used (never sent)', d: 'Owner 12/14: GrayCo does not send "not selected" notes to losing bidders. This switch no longer sends anything.' },
   { k: 'lost', on: false, l: 'We did NOT win the project', d: 'When a job is marked LOST: every bidder / quoter hears. Off unless you turn it on.' },
   { k: 'addendum', on: false, l: 'Addendum posted', d: 'When an addendum is published on the bid site: the invited subs and everyone who bid.' },
   { k: 'dueSoon', on: true, l: 'Bid due reminders (3 days before + the due day)', d: 'Mornings, 3 days before the sub bid due date and on the day: every sub or supplier who said "I\'m bidding", opened the job or asked for its plans — not those who already bid or said "Not bidding". An e-mail and a 🔔 notice on the bid site and the sub portal.' }   /* patch BIDREMIND2 */
@@ -144,7 +144,7 @@ async function langOf(email){
 /* won / lost: wonNotUsed → the bidders NOT accepted; lost (only when switched on) → every bidder */
 async function result(job, kind){
   const c = await cfg();
-  if (kind === 'won' && !c.wonNotUsed) return { sent: 0, off: true };
+  if (kind === 'won') return { sent: 0, off: true, why: 'no "not selected" notes to losing bidders (owner 12/14)' };   /* patch SUBREVIEW: was c.wonNotUsed */
   if (kind === 'lost' && !c.lost) return { sent: 0, off: true };
   const list = (await biddersOf(job.id)).filter(function(x){ return kind === 'lost' || !x.accepted; });
   return { sent: await sendEach(list, function(x){ return kind === 'won' ? wonNotUsedMail(job, x.es) : lostMail(job, x.es); }, 'not_awarded', null, job.id) };

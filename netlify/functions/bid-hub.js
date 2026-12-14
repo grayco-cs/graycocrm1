@@ -206,6 +206,19 @@ async function bidItemRole(who){
   return '';
 }
 function cleanBidItems(v){ return arr(v).filter(x => x && s(x.trade)).slice(0, 30).map(x => ({ trade: s(x.trade).slice(0, 60), scope: s(x.scope).slice(0, 6000), lines: Math.max(0, Math.round(Number(x.lines) || 0)) })); }
+/* patch SUBREVIEW (owner 12/14, decision 8): who may 🏆 award a sub bid — an admin, an estimator, AND a PM on THEIR OWN job (by role + the
+   job's PM assignment — the bid job's pmEmail or its CRM project's PM — never by a name; _lib/jobpm.js) */
+async function canAward(who, job){
+  if (who.admin || who.estimator) return true;
+  if (!job) return false;
+  try {
+    const JP = require('./_lib/jobpm.js'), d = await crmLists(), users = arr(d.users);
+    if (!JP.pmRole(who, users)) return false;
+    if (JP.assigned(who, job, users)) return true;
+    const pid = s(job.crmProjectId), p = pid && arr(d.projects).find(x => x && s(x.id) === pid);
+    return !!(p && JP.assigned(who, p, users));
+  } catch (e) { return false; }
+}
 async function posterRole(who, ref, job){
   if (who.admin) return 'admin';
   if (who.estimator) return 'estimator';
@@ -906,10 +919,11 @@ async function link(who, b){
    🏆 Award (the CRM's confirm sheet) → the awarded sub gets ONE e-mail (EN / ES): the job, the trade, their amount, the PM
    (name / phone / e-mail), next steps (sub agreement / scope to sign in their GrayCo Portal) and — when there are scope
    gaps — "Please confirm these before we finalize: …". awardMailedAt is kept on the bid: a repeat award sends nothing
-   unless "Send again" (mailAgain). Never while data-entry mode is on (pause) or PORTAL_MAIL_OFF. An e-mailed bid from a
+   unless "Send again" (mailAgain). It goes in data-entry mode like a bid invite (owner 12/14 — a sub e-mail, tagged 'trade'; patch
+   BIDSITE3); PORTAL_MAIL_OFF still stops it. An e-mailed bid from a
    sub who has a bid-site profile (same e-mail) gets a copy in the bids collection (fromEmailBid), so their portal shows
-   🏆 Awarded. "Tell the other bidders they were not selected" (notifyOthers, off by default): a short polite e-mail,
-   no prices, no names. */
+   🏆 Awarded. Owner 12/14 (decision 5): NO "not selected" note to the other bidders — ever (notifyOthers is ignored); their bid only
+   shows "Not selected" on the bid list / their own portal. */
 const SUB_PORTAL = (function(){ const v = s(process.env.PORTAL_BASE_URL).replace(/\/$/, ''); return /^https:\/\//.test(v) ? v : 'https://portal.grayco-cs.com'; })();
 function money2(n){ n = Number(n); return isFinite(n) ? '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''; }
 function pmOf(b, who){
@@ -984,7 +998,7 @@ function awardsByJob(bidRows, mail, us){
 }
 /* op applied {jobId, source, id, state:'applied'|'reverted'|'cancelled', pid, rowId, auto}: the CRM put the sub on (or took them off) its job */
 async function applied(who, b){
-  if (!who.canPublic) return { code: 403, error: 'Only an admin or an estimator marks an award applied.' };
+  if (!who.canPublic && !(await canAward(who, await jobRow(b.jobId).catch(() => null)))) return { code: 403, error: 'Only an admin, an estimator or the job\'s PM marks an award applied.' };   /* patch SUBREVIEW */
   const id = s(b.id), st = s(b.state) || 'applied', at = nowIso(); if (!id) return { code: 400, error: 'Which bid?' };
   if (!/^(applied|reverted|cancelled)$/.test(st)) return { code: 400, error: 'Unknown state.' };
   const next = cur => { const o = Object.assign({}, cur && typeof cur === 'object' ? cur : {});
@@ -1004,9 +1018,9 @@ async function applied(who, b){
 }
 
 async function award(who, b){
-  if (!who.canPublic) return { code: 403, error: 'Only an admin or an estimator marks a sub bid awarded.' };
   const on = b.on !== false, id = s(b.id), at = nowIso(), src = s(b.source);
   const found = await jobRow(b.jobId).catch(() => null), job = found || { id: s(b.jobId), title: '' };
+  if (!(await canAward(who, found))) return { code: 403, error: 'Only an admin, an estimator or this job\'s PM can award a sub bid.' };   /* patch SUBREVIEW: + the PM of this job */
   let pm = pmOf(b, who), planC = null; const exclusions = cleanList(b.exclusions);
   /* patch SUBPLANS: the award e-mail / the sub's 🏆 never names an Owner / Admin / Executive (by role) as the PM — even when they are the
      job's PM or the one awarding (the fallback) → the office line; + who to ask about plans / scope (the estimator, else the office) */
@@ -1090,8 +1104,9 @@ async function award(who, b){
     await SP.upsertRows([SP.rowFor('bids', bid)].concat(others.map(function(o){ return SP.rowFor('bids', o); })), who.email);
     out.notSelected = on ? others.length : 0;
   }
-  /* "Tell the other bidders in this trade they were not selected" — only when ticked; no prices, no names */
-  if (on && b.notifyOthers) {
+  /* patch SUBREVIEW (owner 12/14): no "not selected" e-mail to the other bidders — the old notifyOthers tick is ignored */
+  if (on && b.notifyOthers) out.others = { mailed: 0, skipped: 'GrayCo does not send "not selected" notes (owner 12/14)' };
+  if (false) {
     out.others = { mailed: 0, skipped: '' };
     const gate = await mailGate(true);   /* patch BIDSITE3: a sub e-mail */
     if (gate) out.others.skipped = gate;
@@ -1718,12 +1733,13 @@ async function bhHandler(event){
         const all = (await jobsList()).filter(j => !j.deleted && (j.autoDraft || j.autoOpenedTouched));
         return J(200, { ok: true, autoOpened: all.length, nowDrafts: all.filter(j => j.autoDraft).length, subTouched: all.filter(j => j.autoOpenedTouched).map(j => ({ id: j.id, title: j.title, po: j.po, visibility: j.visibility, touch: j.subTouch })) }, C);
       }
-      if (q.jobs) return J(200, { ok: true, jobs: await jobsList(), me: { email: who.email, admin: who.admin, estimator: who.estimator, office: who.office, canInvite: who.canInvite, canInviteSubs: who.canInviteSubs, canStar: who.canStar, canPublic: who.canPublic, canBlock: who.canBlock, canUnblock: who.canUnblock } }, C);
+      if (q.jobs) { const jl = await jobsList(); let aj = null; if (!who.canPublic) { aj = []; for (const j of jl) { if (await canAward(who, j)) aj.push(s(j.id)); } }   /* patch SUBREVIEW: the jobs a PM may award on (their own) */
+        return J(200, { ok: true, jobs: jl, me: { email: who.email, admin: who.admin, estimator: who.estimator, office: who.office, canInvite: who.canInvite, canInviteSubs: who.canInviteSubs, canStar: who.canStar, canPublic: who.canPublic, canAwardJobs: aj, canBlock: who.canBlock, canUnblock: who.canUnblock } }, C); }
       if (q.subbids || q.lead) {
         let jobId = s(q.subbids) || L.portalApi().jobIdFor({ id: s(q.lead) });
         let jr = await jobRow(jobId).catch(() => null);
         if (!jr && !s(q.subbids)) { const hit = await leadJob(s(q.lead)).catch(() => null); if (hit) { jobId = s(hit.id); jr = hit; } }   /* EVE1208: the lead's REAL bid job */
-        return J(200, { ok: true, jobId, job: !!jr, bids: await subBids(jobId), held: await heldBids(jobId) /* patch BIDPDF2 */, sent: await sentScope(jobId), scopeReview: (jr && jr.scopeReview) || {}, scopeAsks: arr(jr && jr.scopeAsks).slice(-100) }, C);   /* patch BIDSCOPE: + the scope GrayCo sent · patch SUBSIMPLE: + reviewed lines, asks · EVE1208: job = is it a bid job yet */
+        return J(200, { ok: true, jobId, job: !!jr, canAward: await canAward(who, jr) /* patch SUBREVIEW */, bids: await subBids(jobId), held: await heldBids(jobId) /* patch BIDPDF2 */, sent: await sentScope(jobId), scopeReview: (jr && jr.scopeReview) || {}, scopeAsks: arr(jr && jr.scopeAsks).slice(-100) }, C);   /* patch BIDSCOPE: + the scope GrayCo sent · patch SUBSIMPLE: + reviewed lines, asks · EVE1208: job = is it a bid job yet */
       }
       if (q.level) { const r = await require('./_lib/bidlevel.js').view(who, s(q.level), s(q.trade), subBids); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch BIDLEVEL: ⚖ Level bids (staff only — this whole function answers staff only) */
       if (q.portalcheck) { if (!who.admin && !who.estimator) return J(403, { error: 'Only an Owner or an estimator sees this.' }, C); return J(200, await portalCheck(), C); }   /* patch BIDFORM: 🔒 Portal check (read only) */
@@ -1816,7 +1832,7 @@ exports.handler = async function(event){
   }
   return res;
 };
-exports._test = { bidAmount, heldBids, bidReview, suggestFor, subStar, licFree, licWarnText, subBlock, subUnblock, bidItemRole, cleanBidItems, pmPicks, pmPick, fileVis, portalCheck, seesForms, visPick, tagJob, manageView, noticeMail, noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
+exports._test = { canAward, bidAmount, heldBids, bidReview, suggestFor, subStar, licFree, licWarnText, subBlock, subUnblock, bidItemRole, cleanBidItems, pmPicks, pmPick, fileVis, portalCheck, seesForms, visPick, tagJob, manageView, noticeMail, noteToJob, emailRows, awardsByJob, applied, awSel, awCrm, addendum, addendumEdit, subReply, canAnswer, bidRead, scopeAsk, scopeReview, readOut, papersSum, postjob, unpost, cleanup, postedView, posterRole, autoAdded, postedOnPurpose, validDay, jobsList, sentScope, awardMail, notSelectedMail, mailGate, pmOf, link, fileOut, amountOf, subBids, subsList, jobsList, invite, visibility, award, sweep, inviteMail, whoIs, archive, restore, manageView, audience, noticeMail, planreq, details, dueChanged, bidding, duplicate, subNotice, tradesPicked, resort, resortCount };
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}

@@ -4711,10 +4711,10 @@ var ROWS = [
   /* ── sub sends (A) ── */
   ['sub_schedule_texts', 'sub', 'A', 0, 0, 'server', 'Sub schedule texts', '6 PM the evening before and about 1 h before each start. SUBQUIET (owner 12/9): through 📬 Urgent for subs — portal-only (the sub’s job thread) unless “Schedule reminder” is ticked there; never 6 PM–7 AM.'],
   ['sub_firstday_text', 'sub', 'A', 0, 0, 'server', 'Sub first-day text', 'A sub’s first-day text with the portal link. SUBQUIET (owner 12/9): through 📬 Urgent for subs — portal-only unless “Schedule reminder” is ticked there.'],
-  ['lien_waiver_requests', 'sub', 'A', 0, 0, 'both', 'Lien waiver requests', 'Waiver requests to subs (first needs approval, later ones go by themselves).'],
-  ['coi_requests', 'sub', 'A', 0, 1, 'server', 'Paper expiry reminders to subs (COI / WC / license / W-9)', 'Owner 12/4: 30 and 15 days before a dated paper runs out the sub sees a notice in their portal ("Your COI expires on <date> — upload the new one"), no e-mail. 7 days before, only if no new paper was uploaded: ONE text to the sub’s cell with a one-tap upload link (STOP honoured; no cell → one e-mail instead), weekdays only. An upload stops it all. Skips archived / merged subs. Sub send: goes in data-entry mode. Staff see a To-Do per paper. SUBQUIET (owner 12/9): through 📬 Urgent for subs — the 7-day text is portal-only now (not run out yet).'],   /* patch PAPERS1 (owner 11/20: "we keep up with dates, send reminders etc.") */   /* patch AUTOIDEAS B */
+  ['lien_waiver_requests', 'sub', 'A', 0, 1, 'both', 'Lien waiver requests', 'Owner 12/14: OFF for every job unless the PM or an admin turns it on for that job (meant for commercial jobs). On such a job each approved sub invoice puts a lien waiver in the sub’s portal to sign and the check waits until it is signed. Nothing happens on a job that is not turned on.'],   /* patch SUBREVIEW */
+  ['coi_requests', 'sub', 'A', 0, 0, 'server', 'Paper expiry reminders — old run (replaced)', 'Owner 12/14: replaced by “Sub document expiry reminders” (one system). This older run no longer sends anything.'],   /* patch SUBREVIEW */
   ['w9_requests', 'sub', 'C', 0, 0, 'server', 'W-9 requests', 'W-9 requests put on ✅ Approvals.'],
-  ['sub_doc_expiry', 'sub', 'A', 0, 1, 'server', 'Sub document expiry e-mails (COI / WC / license / W-9)', 'Owner 12/9: a sub or supplier whose insurance, workers’ comp, license or W-9 runs out gets an e-mail 30, 14, 3 and 0 days before, then weekly while it stays expired (English or Spanish), with a link to upload the new one on the bid portal; the bid portal shows a banner until it is fixed. One e-mail per sub per day, weekdays 8 AM–5 PM. Stops when a new paper is approved. Sub send: goes in data-entry mode. Staff: never texted — a line on the sub record, the expired list on Subs, and a To-Do for the PM and office when a sub with an expired COI is on an active job. SUBQUIET (owner 12/9): through 📬 Urgent for subs — “expiring in N days” is in the sub’s portal only; the e-mail goes once the paper has actually run out.'],   /* patch SUBAUTO */
+  ['sub_doc_expiry', 'sub', 'A', 0, 1, 'server', 'Sub document expiry reminders (COI / WC / license / W-9)', 'Owner 12/14 — the ONE reminder system: 30 and 14 days before a paper runs out a notice in the sub’s portal (no e-mail); 7 days before and on the day an e-mail plus a text (the text only when Twilio is set up; STOP honoured); then once a week while expired. E-mails weekdays 8 AM–5 PM, no texts in quiet hours. An expired COI while on an active job: no new schedule dates and pay held until a current one is on file (an admin can override, logged).'],   /* patch SUBREVIEW */
   /* ── record changes (C) ── */
   ['price_index_monthly', 'rec', 'C', 0, 0, 'server', 'Monthly price update (PPI)', 'On the 3rd, moves every Products price by the national Producer Price Index change.'],
   ['companycam_new_jobs', 'rec', 'C', 0, 0, 'both', 'CompanyCam "make new jobs"', 'A new 2026+ CompanyCam project becomes a Bidding job with its PM. This is how PM jobs arrive from CompanyCam — while it is OFF, new projects wait on the review list.'],
@@ -13729,7 +13729,7 @@ ${"═".repeat(40)}
 • Proof of current insurance (GL + WC) and W-9 required
 • All work to comply with local building codes
 • PO # ${j.autoPO||"TBD"} must appear on all invoices
-• Sub invoices: in by Wednesday, paid that Friday; later invoices the following Friday
+• Sub invoices: in by Wednesday, paid the Friday of the following week; later invoices the Friday after that
 • Retainage: Retainage is released within 15 days after Subcontractor's work is complete and accepted by GrayCo and Subcontractor delivers its final unconditional lien waiver and any required warranty/closeout documents.
 • Backcharges and Default: defective, untimely or unfinished work is backcharged after a 48-hour cure notice (24 hours for emergencies or safety) at actual cost plus a 15% administrative fee; delay damages and owner liquidated damages caused by the sub are passed through; deductions may be taken from any amount owed. See Backcharges and Default in the Master Subcontract (Section 9.4).
 • Send all invoices and pay requests to invoices@grayco-cs.com (include the job name/PO).
@@ -17693,7 +17693,7 @@ function BidManagerTab({ bidTrades, setBidTrades, matBids: matBidsProp, setMatBi
     const uniqueEmails = [...new Set(emails)];
     const subject = encodeURIComponent("INVITATION TO BID \u2014 Cordova Club Apartments (36 Units) \u2014 GrayCo Construction Services");
     const _tradeList = bidTrades.filter((t) => !t.ownCrew).map((t) => t.num + ". " + t.trade).join("\n");
-    const body = encodeURIComponent("INVITATION TO BID\nGrayCo Construction Services\nLicensed General Contractor \u2014 TN & MS\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\nTO: Qualified Subcontractors & Suppliers\nFROM: GrayCo Construction Services\nDATE: " + (/* @__PURE__ */ new Date()).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) + "\nRE: Request for Competitive Sealed Bids\n\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nPROJECT INFORMATION\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\nProject: Cordova Club Apartments \u2014 Full Renovation\nLocation: 7400 Cordova Club Drive, Bartlett, TN 38135\nScope: 36-Unit, 3-Building Apartment Complex \u2014 Brick Exterior\nContract Value: $6,500,000\nDuration: 62 Weeks (May 2026 \u2014 July 2027)\nOwner/GC: GrayCo Construction Services\n\nProject Contacts:\n  " + (window._gcRL?_gcRL("owner2","Owner",1):"Owner 2") + "\n  " + (window._gcRL?_gcRL("owner1","Owner/PM",1):"Owner 1") + "\n  " + (window._gcRL?_gcRL("super","Superintendent",0):"Superintendent") + "\n  " + (window._gcRL?_gcRL("apm","Assistant PM",0):"Assistant PM") + "\n  Email: office@grayco-cs.com\n  Website: grayco-cs.com\n\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nTRADES BEING BID\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n" + _tradeList + "\n\nPlease indicate which trade(s) you are bidding in your response.\n\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nBID REQUIREMENTS\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n1. SUBMISSION: All bids must be submitted to office@grayco-cs.com\n2. DEADLINE: Per project schedule \u2014 confirm with PM for your trade\n3. FORMAT: Line-item pricing required. No lump sum bids accepted.\n4. SCOPE: Your bid must clearly state inclusions and exclusions.\n5. VALIDITY: Bids must remain valid for 90 days from submission.\n6. REFERENCES: Minimum 3 comparable projects within last 3 years.\n\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nINSURANCE REQUIREMENTS (ALL SUBS)\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n\u2022 General Liability: $1,000,000 per occurrence / $2,000,000 aggregate\n\u2022 Workers Compensation: Statutory (required in Tennessee)\n\u2022 Auto Liability: $1,000,000 combined single limit\n\u2022 Umbrella/Excess: $2,000,000 minimum\n\u2022 Additional Insured: GrayCo Construction Services must be listed\n\u2022 Waiver of Subrogation: Required on all policies\n\u2022 COI must be provided prior to contract execution\n\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nBID PROCESS TIMELINE\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n\u2022 Plans & Specs Available: Upon request to office@grayco-cs.com\n\u2022 Pre-Bid Site Walk: Contact PM to schedule\n\u2022 RFI Deadline: 3 days before bid due date\n\u2022 Bid Leveling: Within 48 hours of bid receipt\n\u2022 Award Letters: Issued within 7 days of bid deadline\n\u2022 Executed Contracts + COIs Due: 14 days after award\n\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nSUBCONTRACT TERMS\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n\u2022 Payment Terms: Weekly \u2014 invoices received by Wednesday are paid that Friday; later invoices the following Friday\n\u2022 Retainage: 10% held. Retainage is released within 15 days after Subcontractor's work is complete and accepted by GrayCo and Subcontractor delivers its final unconditional lien waiver and any required warranty/closeout documents.\n\u2022 PO Number: Will be assigned \u2014 MUST appear on all invoices\n\u2022 Send all invoices and pay requests to invoices@grayco-cs.com (include the job name/PO)\n\u2022 Sub invoices due every Wednesday \u2014 payment processed Friday\n\u2022 Change orders require written approval BEFORE work begins\n\u2022 Davis-Bacon / Prevailing Wage: As applicable per contract\n\u2022 Backcharges and Default: defective, untimely or unfinished work is backcharged after a 48-hour cure notice (24 hours for emergencies or safety) at actual cost plus a 15% administrative fee; delay damages and owner liquidated damages caused by the sub are passed through; deductions may be taken from any amount owed. See Backcharges and Default in the Master Subcontract (Section 9.4).\n\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\nGrayCo Construction Services reserves the right to reject any or all bids,\nwaive informalities, and award the contract in the best interest of the project.\n\nWe look forward to your competitive bid.\n\nRespectfully,\n\n" + (window._gcRoleHolders?_gcRoleHolders.ownerNames(" & "):"The owners") + "\nOwners \u2014 GrayCo Construction Services\nOffice: (901) 585-0944\n" + (window._gcRL?_gcRL("owner2","",1):"Owner 2") + "\n" + (window._gcRL?_gcRL("owner1","",1):"Owner 1") + "\noffice@grayco-cs.com | grayco-cs.com\n");
+    const body = encodeURIComponent("INVITATION TO BID\nGrayCo Construction Services\nLicensed General Contractor \u2014 TN & MS\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\nTO: Qualified Subcontractors & Suppliers\nFROM: GrayCo Construction Services\nDATE: " + (/* @__PURE__ */ new Date()).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) + "\nRE: Request for Competitive Sealed Bids\n\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nPROJECT INFORMATION\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\nProject: Cordova Club Apartments \u2014 Full Renovation\nLocation: 7400 Cordova Club Drive, Bartlett, TN 38135\nScope: 36-Unit, 3-Building Apartment Complex \u2014 Brick Exterior\nContract Value: $6,500,000\nDuration: 62 Weeks (May 2026 \u2014 July 2027)\nOwner/GC: GrayCo Construction Services\n\nProject Contacts:\n  " + (window._gcRL?_gcRL("owner2","Owner",1):"Owner 2") + "\n  " + (window._gcRL?_gcRL("owner1","Owner/PM",1):"Owner 1") + "\n  " + (window._gcRL?_gcRL("super","Superintendent",0):"Superintendent") + "\n  " + (window._gcRL?_gcRL("apm","Assistant PM",0):"Assistant PM") + "\n  Email: office@grayco-cs.com\n  Website: grayco-cs.com\n\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nTRADES BEING BID\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n" + _tradeList + "\n\nPlease indicate which trade(s) you are bidding in your response.\n\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nBID REQUIREMENTS\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n1. SUBMISSION: All bids must be submitted to office@grayco-cs.com\n2. DEADLINE: Per project schedule \u2014 confirm with PM for your trade\n3. FORMAT: Line-item pricing required. No lump sum bids accepted.\n4. SCOPE: Your bid must clearly state inclusions and exclusions.\n5. VALIDITY: Bids must remain valid for 90 days from submission.\n6. REFERENCES: Minimum 3 comparable projects within last 3 years.\n\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nINSURANCE REQUIREMENTS (ALL SUBS)\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n\u2022 General Liability: $1,000,000 per occurrence / $2,000,000 aggregate\n\u2022 Workers Compensation: Statutory (required in Tennessee)\n\u2022 Auto Liability: $1,000,000 combined single limit\n\u2022 Umbrella/Excess: $2,000,000 minimum\n\u2022 Additional Insured: GrayCo Construction Services must be listed\n\u2022 Waiver of Subrogation: Required on all policies\n\u2022 COI must be provided prior to contract execution\n\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nBID PROCESS TIMELINE\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n\u2022 Plans & Specs Available: Upon request to office@grayco-cs.com\n\u2022 Pre-Bid Site Walk: Contact PM to schedule\n\u2022 RFI Deadline: 3 days before bid due date\n\u2022 Bid Leveling: Within 48 hours of bid receipt\n\u2022 Award Letters: Issued within 7 days of bid deadline\n\u2022 Executed Contracts + COIs Due: 14 days after award\n\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\nSUBCONTRACT TERMS\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\n\u2022 Payment Terms: Weekly \u2014 invoices received by Wednesday are paid the Friday of the following week; later invoices the Friday after that\n\u2022 Retainage: 10% held. Retainage is released within 15 days after Subcontractor's work is complete and accepted by GrayCo and Subcontractor delivers its final unconditional lien waiver and any required warranty/closeout documents.\n\u2022 PO Number: Will be assigned \u2014 MUST appear on all invoices\n\u2022 Send all invoices and pay requests to invoices@grayco-cs.com (include the job name/PO)\n\u2022 Sub invoices due every Wednesday \u2014 payment processed Friday\n\u2022 Change orders require written approval BEFORE work begins\n\u2022 Davis-Bacon / Prevailing Wage: As applicable per contract\n\u2022 Backcharges and Default: defective, untimely or unfinished work is backcharged after a 48-hour cure notice (24 hours for emergencies or safety) at actual cost plus a 15% administrative fee; delay damages and owner liquidated damages caused by the sub are passed through; deductions may be taken from any amount owed. See Backcharges and Default in the Master Subcontract (Section 9.4).\n\n\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\n\nGrayCo Construction Services reserves the right to reject any or all bids,\nwaive informalities, and award the contract in the best interest of the project.\n\nWe look forward to your competitive bid.\n\nRespectfully,\n\n" + (window._gcRoleHolders?_gcRoleHolders.ownerNames(" & "):"The owners") + "\nOwners \u2014 GrayCo Construction Services\nOffice: (901) 585-0944\n" + (window._gcRL?_gcRL("owner2","",1):"Owner 2") + "\n" + (window._gcRL?_gcRL("owner1","",1):"Owner 1") + "\noffice@grayco-cs.com | grayco-cs.com\n");
     window.open("mailto:office@grayco-cs.com?bcc=" + uniqueEmails.join(",") + "&subject=" + subject + "&body=" + body, "_blank");
   } }, "\u{1F4E7} Send ITB to All (", bidTrades.flatMap((t) => t.bids.filter((b) => b.email)).length, " subs)"), /* @__PURE__ */ React.createElement("div", { style: { marginLeft: "auto" } }, /* @__PURE__ */ React.createElement(Btn, { solid: true, color: T.green, onClick: () => setAddT((p) => !p) }, addT ? "\u2715 Cancel" : "+ Add Trade"))), addT && /* @__PURE__ */ React.createElement(Card, { accent: T.green }, /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: "60px 1fr 2fr auto", gap: 8 } }, /* @__PURE__ */ React.createElement(Input, { value: newT.num, onChange: (v) => setNewT((p) => ({ ...p, num: v })), placeholder: "#" }), /* @__PURE__ */ React.createElement(Input, { value: newT.trade, onChange: (v) => setNewT((p) => ({ ...p, trade: v })), placeholder: "Trade name *" }), /* @__PURE__ */ React.createElement(Input, { value: newT.scope, onChange: (v) => setNewT((p) => ({ ...p, scope: v })), placeholder: "Scope" }), /* @__PURE__ */ React.createElement(Btn, { solid: true, color: T.green, onClick: () => {
     if (!newT.trade.trim()) return;
@@ -18026,7 +18026,7 @@ ${"\u2501".repeat(50)}
 SUBCONTRACT TERMS SUMMARY
 ${"\u2501".repeat(50)}
 
-\u2022 Payment Terms: Weekly \u2014 invoices received by Wednesday are paid that Friday; later invoices the following Friday
+\u2022 Payment Terms: Weekly \u2014 invoices received by Wednesday are paid the Friday of the following week; later invoices the Friday after that
 \u2022 Retainage: 10% held. Retainage is released within 15 days after Subcontractor's work is complete and accepted by GrayCo and Subcontractor delivers its final unconditional lien waiver and any required warranty/closeout documents.
 \u2022 PO Number: Assigned at contract \u2014 MUST appear on all invoices
 \u2022 Send invoices to: invoices@grayco-cs.com (include the job name/PO)
@@ -25729,7 +25729,7 @@ var _insEmailsSent = JSON.parse(localStorage.getItem("_insEmailsSent") || "{}");
 setInterval(function() {
   var crm = window._crm;
   if (!crm || !crm.subs) return;
-  if (!(window._gcAutoOn && window._gcAutoOn('coi_requests'))) return;   /* patch AUTOPANEL */
+  return;   /* patch SUBREVIEW (owner 12/14): ONE expiry-reminder system — the server's sub_doc_expiry (portal 30 / 14, e-mail + text 7 / 0, weekly); this old draft maker is off */
   var now = new Date();
   crm.subs.forEach(function(s) {
     if (!s.email || !s.isSub) return;
@@ -47283,7 +47283,7 @@ function generateDoc(proj, estimates){
           '<li>Subcontractor responsible for own tools, equipment, and labor</li>',
           '<li>Certificate of insurance required prior to mobilization</li>',
           '<li>Signed W-9 required prior to first payment</li>',
-          '<li>Payment terms: weekly pay (invoices received by Wednesday are paid that Friday; later invoices the following Friday)</li><li>Send all invoices and pay requests to invoices@grayco-cs.com (include the job name/PO).</li>',
+          '<li>Payment terms: weekly pay (invoices received by Wednesday are paid the Friday of the following week; later invoices the Friday after that)</li><li>Send all invoices and pay requests to invoices@grayco-cs.com (include the job name/PO).</li>',
         '</ul>',
       '</div>',
 
@@ -50432,7 +50432,7 @@ function generateHTML(docId, filled){
       '<p style="font-size:10px;background:#fff3cd;padding:6px;border:1px solid #ffc107"><b>A completed, signed W-9 is required before your first payment. GrayCo issues 1099s for payments over $600/year. Send all invoices and pay requests to invoices@grayco-cs.com (include the job name/PO).</b></p>',
       '<table><tr><td><b>W-9 Status:</b> &nbsp; ☐ W-9 ATTACHED &nbsp; ☐ WILL SEND WITHIN 48 HOURS</td></tr></table>',
       '<div class="hdr">D — Acknowledgment &amp; Signature</div>',
-      '<p style="font-size:10px">By signing below, I confirm all information is accurate and I agree to comply with GrayCo\'s standards including insurance requirements, site safety rules, and payment terms (weekly pay: invoices received by Wednesday are paid that Friday; later invoices the following Friday). Send all invoices and pay requests to invoices@grayco-cs.com (include the job name/PO).</p>',
+      '<p style="font-size:10px">By signing below, I confirm all information is accurate and I agree to comply with GrayCo\'s standards including insurance requirements, site safety rules, and payment terms (weekly pay: invoices received by Wednesday are paid the Friday of the following week; later invoices the Friday after that). Send all invoices and pay requests to invoices@grayco-cs.com (include the job name/PO).</p>',
       sig2('SUBCONTRACTOR','GRAYCO CONSTRUCTION SERVICES — AUTHORIZED'),
       '<p style="font-size:9px;text-align:center;margin-top:8px;">'+gcContact()+'</p>',
     ].join(''), 'Sub Onboarding Packet');
@@ -50456,7 +50456,7 @@ function generateHTML(docId, filled){
         '<tr><td>☐</td><td>Maintain clean and safe work area at all times — debris removed daily</td></tr>'+
         '<tr><td>☐</td><td>Certificate of insurance on file before mobilization</td></tr>'+
         '<tr><td>☐</td><td>Signed W-9 on file before first payment</td></tr>'+
-        '<tr><td>☐</td><td>Payment terms: weekly pay (invoices received by Wednesday are paid that Friday; later invoices the following Friday). Send all invoices and pay requests to invoices@grayco-cs.com (include the job name/PO).</td></tr>'+
+        '<tr><td>☐</td><td>Payment terms: weekly pay (invoices received by Wednesday are paid the Friday of the following week; later invoices the Friday after that). Send all invoices and pay requests to invoices@grayco-cs.com (include the job name/PO).</td></tr>'+
         '<tr><td>☐</td><td>Hours on site: __________________ &nbsp; Other trades on site: __________________</td></tr>'+
       '</table>',
       '<div class="hdr">D — Signature</div>',
@@ -54390,7 +54390,7 @@ window.gcSubEmail = {
       'Sub Contract Amount:  '+fmt$(price),
       retNum>0 ? 'Retainage ('+retNum+'%):      '+fmt$(retAmt)+' (released within 15 days after your work is complete and accepted by GrayCo and you deliver your final unconditional lien waiver and any required warranty/closeout documents)' : 'Retainage:            None',
       retNum>0 ? 'Net Payable:          '+fmt$(netAmt) : '',
-      'Payment Terms:        Weekly: invoices received by Wednesday are paid that Friday; later invoices the following Friday (Pay ASAP when GrayCo marks it)',
+      'Payment Terms:        Weekly: invoices received by Wednesday are paid the Friday of the following week; later invoices the Friday after that (Pay ASAP when GrayCo marks it)',
       'Send invoices to:     invoices@grayco-cs.com (include the job name/PO)',
       '',
       'TERMS & CONDITIONS',
@@ -82625,7 +82625,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
       '<div style="color:#f0c451;font-weight:700;font-size:13px;margin-bottom:6px;">Draw / Payment Schedule</div>'+
       '<textarea id="_saDraw" placeholder="e.g. 25% at start, 25% at rough-in, 50% on completion. Or: paid in full on completion." style="width:100%;min-height:70px;padding:12px;border-radius:10px;border:1px solid #1e3a5f;background:#0a1628;color:#e2e8f0;font-size:14px;line-height:1.5;box-sizing:border-box;margin-bottom:12px;resize:vertical;"></textarea>'+
       '<div style="color:#f0c451;font-weight:700;font-size:13px;margin-bottom:6px;">Payment terms (optional)</div>'+
-      '<input id="_saTerms" placeholder="Leave blank for the standard GrayCo sub pay schedule (in by Wednesday: paid that Friday)" style="width:100%;padding:11px;border-radius:9px;border:1px solid #1e3a5f;background:#0a1628;color:#e2e8f0;font-size:14px;margin-bottom:18px;box-sizing:border-box;">'+
+      '<input id="_saTerms" placeholder="Leave blank for the standard GrayCo sub pay schedule (in by Wednesday: paid the Friday of the following week)" style="width:100%;padding:11px;border-radius:9px;border:1px solid #1e3a5f;background:#0a1628;color:#e2e8f0;font-size:14px;margin-bottom:18px;box-sizing:border-box;">'+
 
       '<button id="_saPdf" style="width:100%;padding:16px;border-radius:12px;border:none;background:#7c3aed;color:#fff;font-weight:800;font-size:16px;cursor:pointer;">\uD83D\uDCC4 Generate Agreement PDF</button>'+
       '<button id="_saCancel" style="width:100%;padding:11px;border-radius:9px;border:1px solid #1e3a5f;background:transparent;color:#8fa8c4;font-size:14px;cursor:pointer;margin-top:8px;">Cancel</button>';
@@ -82639,7 +82639,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
       var exc=document.getElementById('_saExc').value.trim();
       var draw=document.getElementById('_saDraw').value.trim();
       var price=parseFloat(document.getElementById('_saPrice').value)||0;
-      var terms=document.getElementById('_saTerms').value.trim()||'Payment follows Section 4 of the GrayCo Master Subcontract Agreement. An invoice GrayCo receives by Wednesday (11:59 p.m. Central) is paid that Friday; an invoice received Thursday through Sunday is paid the following Friday. GrayCo may mark an invoice Pay ASAP (placed on the next Friday pay list; GrayCo\'s normal approval still applies). ' + 'Retainage is released within 15 days after Subcontractor\'s work is complete and accepted by GrayCo and Subcontractor delivers its final unconditional lien waiver and any required warranty/closeout documents.';   /* CONSIST-patch / OWNER4-patch */
+      var terms=document.getElementById('_saTerms').value.trim()||'Payment follows Section 4 of the GrayCo Master Subcontract Agreement. An invoice GrayCo receives by Wednesday (11:59 p.m. Central) is paid the Friday of the following week; an invoice received Thursday through Sunday is paid the Friday after that. A GrayCo admin may move one invoice up to the same-week Friday (GrayCo\'s normal approval still applies). ' + 'Retainage is released within 15 days after Subcontractor\'s work is complete and accepted by GrayCo and Subcontractor delivers its final unconditional lien waiver and any required warranty/closeout documents.';   /* CONSIST-patch / OWNER4-patch */
       if(!subName){ alert('Enter the sub name.'); return; }
       if(!scope){ alert('Enter the scope of work.'); return; }
       if(price<=0){ alert('Enter the price.'); return; }
@@ -95254,7 +95254,7 @@ function exportTable(cfg, per, bank){
 }
 
 /* ── subs: the check run (gc_checkrun_settings + the sub invoices the CRM already keeps) ──────────────────── */
-var SUB_SCHED = { weekly: 'Weekly (in by Wednesday, paid that Friday)', payroll: 'Same as payroll (every 2 weeks)', manual: 'Per invoice / manual', terms: 'Its own terms (Net 30 …)' };
+var SUB_SCHED = { weekly: 'Weekly (in by Wednesday, paid the next week\'s Friday)', payroll: 'Same as payroll (every 2 weeks)', manual: 'Per invoice / manual', terms: 'Its own terms (Net 30 …)' };
 /* A sub's schedule IS its existing pay terms (sub record payTerms / gc_sub_pay_terms, window._gcSubTerms — the store the CRM
    already keeps): friday → weekly (the default), nextpayroll → same as payroll, manual → per invoice. Any other terms the
    office set (Net 30, on receipt …) keep the pay date the CRM already stamped on the invoice. */
@@ -95266,7 +95266,7 @@ function crsOf(raw){ var d = { cutoffDay: 3, payDay: 5, weeksAfter: 0, requireAp
 function weeklyPayDate(ds, crs){
   var day = dow(ds); if (day < 0) return '';
   var cut = day <= crs.cutoffDay ? addDays(ds, crs.cutoffDay - day) : addDays(ds, 7 - day + crs.cutoffDay);
-  return addDays(cut, (crs.payDay - crs.cutoffDay) + 7 * (crs.weeksAfter || 0));
+  return addDays(cut, (crs.payDay - crs.cutoffDay) + 7 * 1);   /* patch SUBREVIEW (owner 12/14): the NEXT week's pay day, whatever an old saved weeksAfter says */
 }
 function termsOfInv(inv){ return low(inv && inv.payTerms) || 'friday'; }   /* in the page: window._gcSubTerms */
 function enteredOf(inv){ return s(inv.recvDate || inv.date || inv.createdAt).slice(0, 10); }
@@ -95666,7 +95666,7 @@ async function renderSubs(body){
   var subs = subsList();
   body.innerHTML = (SR.msg ? '<div id="_srMsg" style="' + (SR.bad ? C.warn : C.ok) + '">' + esc(SR.msg) + '</div>' : '')
     + '<div style="' + C.card + '"><div style="' + C.h2 + '">🧾 Sub check run</div>'
-    + '<div style="' + C.sub + '">Subs are paid as vendors (1099) — never through ADP payroll and never on the ADP file. Approved sub invoices entered by ' + DN[crs.cutoffDay] + ' are paid that ' + DN[crs.payDay] + '. Subs set to "same as payroll" are paid on the payroll pay date instead.</div>'
+    + '<div style="' + C.sub + '">Subs are paid as vendors (1099) — never through ADP payroll and never on the ADP file. Approved sub invoices entered by ' + DN[crs.cutoffDay] + ' are paid the next week\'s ' + DN[crs.payDay] + '. Subs set to "same as payroll" are paid on the payroll pay date instead.</div>'
     + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;"><label style="font-size:11px;color:#6b7280;">Run date<br><select id="_srDate" style="' + C.inp + '">'
     + dates.map(function(d){ return '<option value="' + d.date + '"' + (d.date === SR.date ? ' selected' : '') + '>' + short(d.date) + ' ' + d.date + (d.kind === 'weekly' ? '' : d.kind === 'payroll' ? ' (payroll date)' : ' (weekly + payroll)') + '</option>'; }).join('') + '</select></label>'
     + (isAdmin() ? '<label style="font-size:11px;color:#6b7280;">Cut-off day<br>' + daySel('_srCut', crs.cutoffDay) + '</label><label style="font-size:11px;color:#6b7280;">Pay day<br>' + daySel('_srPay', crs.payDay) + '</label><button data-sr="saveRule" style="' + C.btn2 + '">Save rule</button>' : '')
@@ -97037,13 +97037,13 @@ window._gcPayDateFor = function(recvDate){
   else { cut.setDate(d.getDate() + (7-day) + s.cutoffDay); }              // next week's Wednesday
   // pay on the payday of the week after the cut-off
   var pay=new Date(cut);
-  pay.setDate(cut.getDate() + (s.payDay - s.cutoffDay) + 7*s.weeksAfter);
+  pay.setDate(cut.getDate() + (s.payDay - s.cutoffDay) + 7*1);   /* patch SUBREVIEW (owner 12/14): the NEXT week's Friday (sub invoices; commissions keep their own rule) */
   var made = (day<=s.cutoffDay);
   return {
     payDate: iso(pay),
     cutoff: iso(cut),
     madeCutoff: made,
-    rule: made ? 'in by Wed '+iso(cut).slice(5)+', paid that Friday'
+    rule: made ? 'in by Wed '+iso(cut).slice(5)+', paid the next week\'s Friday'
                : 'missed Wed '+iso(cut).slice(5)+' — rolls to the next cut-off'
   };
 };
@@ -97133,6 +97133,7 @@ window._gcChecksDue = async function(onDate){
                 job:(proj?proj.name:''), payDate:pd, overdue: pd<day,
                 approved: (st==='approved'), rule:iv.payDateRule||'' };
     var c = compliance(iv.sub);
+    try { if (window._gcSubPayHold) c = window._gcSubPayHold(iv, c) || c; } catch (e) {}   /* patch SUBREVIEW: ⛔ expired COI on an active job / 📝 lien waiver to sign */
     row.compliance = c.note;
     if(s.requireApproval && !row.approved){ row.why='not approved yet'; out.blocked.push(row); return; }
     if(s.requireCompliance && !c.ok){ row.why=c.note; out.blocked.push(row); return; }
@@ -97212,7 +97213,7 @@ window._gcOpenCheckRun = async function(forDate){
               +'<td style="'+td+'">'+(isAdmin?('<button data-pd="'+esc(r.id)+'" style="background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:5px 9px;font-size:11px;cursor:pointer;font-family:inherit;">Change date</button>'):'')+'</td></tr>';
           }).join('')
         )) : '')
-      +'<div style="margin-top:8px;font-size:11px;color:#64748b;">Invoices in by Wednesday are paid that Friday. An admin can move any single one with “Change date”.</div>'
+      +'<div style="margin-top:8px;font-size:11px;color:#64748b;">Invoices in by Wednesday are paid the Friday of the following week. Only an admin can move one up to the same-week Friday (logged).</div>'
     +'</div>';
   function section(title, inner){
     return '<div style="margin-bottom:16px;"><div style="font-size:13px;font-weight:800;margin-bottom:6px;">'+esc(title)+'</div>'+inner+'</div>';
@@ -194991,7 +194992,7 @@ function bidsTable(list, jobId, opts){
   /* patch BIDEST (owner: "show us by trade; if a trade has multiple, show the bids lowest first"): trades A→Z (no trade last), lowest first */
   order.sort(function(a, b){ return (a === 'Trade not given') - (b === 'Trade not given') || a.toLowerCase().localeCompare(b.toLowerCase()); });
   order.forEach(function(t){ by[t] = by[t].map(function(b, i){ return [b, i]; }).sort(function(x, y){ var a = x[0].amount, b = y[0].amount; return (a == null) - (b == null) || (a || 0) - (b || 0) || x[1] - y[1]; }).map(function(x){ return x[0]; }); });
-  var aw = canPublic();
+  var aw = canPublic() || !!(BP.me && Array.isArray(BP.me.canAwardJobs) && BP.me.canAwardJobs.indexOf(String(jobId)) > -1);   /* patch SUBREVIEW: + the PM on their own job (the server's list) */
   return '<table><thead><tr><th>Sub</th><th>Amount</th><th>Files</th><th>Received</th><th>From</th><th></th></tr></thead><tbody>' + order.map(function(t){
     var rows = by[t], lowAmt = Math.min.apply(null, rows.map(function(b){ return b.amount == null ? Infinity : b.amount; }));
     return '<tr class="trade"><td colspan="6">' + esc(t) + ' · ' + rows.length + ' bid' + (rows.length === 1 ? '' : 's') + '</td></tr>' + rows.map(function(b){
@@ -209953,6 +209954,7 @@ function logOf(iv, e){ return arr(iv.payOverLog).concat([e]).slice(-30); }
 function set(invId, date, why){
   if (!canSet()) return { ok: false, why: 'Only an Admin or the Office can change a pay date.' };
   var d = day(date); if (!d) return { ok: false, why: 'Pick a date.' };
+  if (W._gcSubPayEarlyOk && !W._gcSubPayEarlyOk(invOf(invId), d)) return { ok: false, why: 'Only an Admin can pay an invoice earlier than the rule (the same-week Friday). The Office can move it later.' };   /* patch SUBREVIEW (owner 12/14) */
   var t = title(), at = nowIso(), w = s(why).slice(0, 200);
   var p = write(invId, function(iv){
     var was = iv.payOver === true ? s(iv.payOverWas) : s(iv.payDateOverride);
@@ -209974,6 +209976,7 @@ function reset(invId){
 function stampNew(inv, o){
   if (!o || !day(o.date)) return inv;
   var rule = day(inv.payDateOverride) || day(inv.payDate);
+  if (rule && day(o.date) < rule && W._gcSubPayEarlyOk && !W._gcSubPayEarlyOk(inv, o.date)) return inv;   /* patch SUBREVIEW: earlier than the rule = an Admin only */
   inv.payOverWas = s(inv.payDateOverride); inv.payOver = true; inv.payDateAuto = inv.payDateAuto || rule; inv.payDateOverride = day(o.date); inv.payDate = day(o.date); inv.payOverRule = rule;
   inv.payOverBy = s(o.by); inv.payOverName = s(o.name); inv.payOverAt = s(o.at) || nowIso(); inv.payOverWhy = s(o.why);
   inv.payDateRule = '📌 set by ' + s(o.by) + (o.why ? ' — ' + s(o.why) : ''); inv.payOverLog = [{ date: inv.payDateOverride, by: s(o.by), name: s(o.name), at: inv.payOverAt, why: s(o.why), rule: rule }];
@@ -215948,7 +215951,7 @@ function subInvs(pid){
 }
 function onFor(subId, name, pid){ var st = S.settings || {}; return !!((st.jobs || {})[s(pid)] || (st.subs || {})[subKey(subId, name)] || (name && (st.subs || {})[subKey('', name)])); }
 /* patch SUBPAPERS: a commercial job is ON by default from settings.comSince (the server's start stamp) — never for one closed before it */
-function comOn(pid){
+function comOn(pid){ return false;   /* patch SUBREVIEW (owner 12/14): OFF by default for every job — the PM / an admin turns it on per job */
   var st = S.settings || {}, p = arr(crm().projects).filter(function(x){ return x && s(x.id) === s(pid); })[0];
   if (!st.comSince || !p || !(p.isCommercial === true || p.commercial === true) || (st.jobsOff || {})[s(pid)]) return false;
   var c = s(p.completedAt || p.completionDate || p.closeoutAt || p.substantialAt);
@@ -215969,7 +215972,7 @@ function status(pid){
   return { ok: !missing.length || !!ovr, missing: missing, override: ovr };
 }
 function panel(p){
-  if (!p || !(isAdmin() || isOffice())) return '';
+  if (!p || !(isAdmin() || isOffice() || (W._gcSubReview && W._gcSubReview.isJobPm(p)))) return '';   /* patch SUBREVIEW: + the PM of this job */
   var subs = {};
   subInvs(p.id).forEach(function(r){ var k = subKey(r.subId, r.sub); var b = subs[k] || (subs[k] = { sub: s(r.sub), subId: s(r.subId), amount: 0 }); b.amount += parseFloat(r.amt != null ? r.amt : r.amount) || 0; });
   var keys = Object.keys(subs); if (!keys.length) return '';
@@ -215983,8 +215986,8 @@ function panel(p){
       ' <label style="font-size:12px;cursor:pointer"><input type="checkbox" data-gclien-tog="sub" data-key="' + esc(k) + '"' + (subOn ? ' checked' : '') + '> Always ask this sub</label></div>';
   }).join('');
   return '<div data-gclien-panel style="border:1px solid #99f6e4;background:#f0fdfa;border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:12.5px">' +
-    '<b>📝 Sub lien waivers</b> <span style="color:#475569">' + (comOn(p.id) ? '— on by default for commercial jobs (untick to turn off)' : '— optional; off unless you turn it on') + '</span>' +
-    '<div style="margin-top:4px"><label style="cursor:pointer"><input type="checkbox" data-gclien-tog="job" data-key="' + esc(p.id) + '"' + (jobOn ? ' checked' : '') + '> Every sub on this job must sign one</label></div>' + rows +
+    '<b>📝 Sub lien waivers</b> <span style="color:#475569">' + ((p.isCommercial === true || p.commercial === true) && !jobOn ? '— off; this is a commercial job — tick below to require them' : '— off unless the PM or an admin turns it on (meant for commercial jobs)') + '</span>' +
+    '<div style="margin-top:4px"><label style="cursor:pointer"><input type="checkbox" data-gclien-tog="job" data-key="' + esc(p.id) + '"' + (jobOn ? ' checked' : '') + '> Require lien waivers on this job — each payment waits for the sub’s signed waiver (in their portal)</label></div>' + rows +
     (st && !st.ok && isAdmin() ? '<div style="margin-top:6px"><button type="button" data-gclien-ovr="' + esc(p.id) + '" style="border:1px solid #b45309;background:#fff;color:#92400e;border-radius:8px;padding:3px 9px;font-weight:700;cursor:pointer">Close the job without them</button></div>' : '') +
     (st && st.override ? '<div style="margin-top:4px;color:#92400e">Closed without waivers by ' + esc(st.override.by) + ' (' + esc(s(st.override.at).slice(0, 10)) + ')</div>' : '') + '</div>';
 }
@@ -216021,7 +216024,7 @@ function decorateChecks(){
     var on = onFor(r.subId, r.sub, r.pid), tag = '';
     if (done(w)) tag = '<span style="font-size:11px;color:#15803d;margin-left:6px">✅ lien waiver</span>';
     else if (w) tag = '<span style="font-size:11px;color:#64748b;margin-left:6px">waiver ' + esc(LABEL[w.status] || w.status) + '</span>';
-    else if (on) tag = '<span style="font-size:11px;color:#b45309;font-weight:700;margin-left:6px">⚠ no lien waiver yet</span>';
+    else if (on) tag = '<span style="font-size:11px;color:#b91c1c;font-weight:700;margin-left:6px">⛔ pay waits for the signed lien waiver</span>';   /* patch SUBREVIEW */
     var span = D.createElement('span');
     span.innerHTML = tag + (done(w) ? '' : ' <button type="button" data-gclien-req="inv" data-inv="' + esc(r.id || b.getAttribute('data-paid')) + '" data-sub="' + esc(r.sub || '') + '" style="background:#fff;border:1px solid #0f766e;color:#0f766e;border-radius:6px;padding:5px 9px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit">📝 Lien waiver</button>');
     if (!done(w) && W._gcPostDoc && W._gcPostDoc.canPost()) { var mk = D.createElement('button'); mk.type = 'button'; mk.setAttribute('data-gcpd-mkwaiver', s(r.id || b.getAttribute('data-paid')));   /* patch PORTALDOCS2 */
@@ -216040,7 +216043,7 @@ function decorateChecks(){
   }, 1500);
 })();
 W._gcLien = { load: load, status: status, panel: panel, request: request, toggle: toggle, state: function(){ return S; }, _t: { subInvs: subInvs, onFor: onFor, decorateChecks: decorateChecks, finalId: finalId } };
-ST.call(W, function(){ if (isAdmin() || isOffice()) load(true); }, 9000);
+ST.call(W, function(){ if (isAdmin() || isOffice() || (W._gcSubReview && W._gcSubReview.pmRole())) load(true); }, 9000);   /* patch SUBREVIEW: + PMs (their job's switch) — one read */
 RI.call(W, function(){ if (!D.hidden && (isAdmin() || isOffice())) load(false); }, 180e3);
 try { console.log('[GC] 📝 Sub lien waivers (optional, default off) armed (patch AUTO-LIEN)'); } catch (e) {}
 })();
@@ -216141,7 +216144,7 @@ function subs(){ return arr(crm().subs).concat(arr(crm().vendors)); }
 function iso(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function nextPayList(now){ var d = now ? new Date(now) : new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7)); return iso(d); }
 function me(){ var e = ''; try { e = low(localStorage.getItem('grayco_user') || ''); } catch (x) {} return arr(crm().users).filter(function(u){ return low(u.email) === e || low(u.name) === e; })[0] || null; }
-function canSet(){ var u = me(); return !!(u && (u.role === 'Admin' || low(u.payType) === 'owner' || /office/i.test(s(u.role)))); }
+function canSet(){ var u = me(); return !!(u && (u.role === 'Admin' || low(u.payType) === 'owner')); }   /* patch SUBREVIEW (owner 12/14): ⚡ Pay ASAP = the same-week Friday → an Admin only (was + the Office) */
 function who(){ var u = me(); return (u && u.name) || 'the office'; }
 function open(iv){ return iv && /sub/.test(low(iv.type)) && !/^(paid|rejected|void|deleted)$/.test(low(iv.status)) && !iv.deleted; }
 function isAsapId(id){ var iv = invs().filter(function(x){ return s(x.id) === s(id); })[0]; return !!(iv && (iv.payAsap === true || low(iv.urgency) === 'asap')); }
@@ -254846,7 +254849,7 @@ function shell(){
   return m.querySelector('.box');
 }
 function close(){ var m = D.getElementById('gcsys-modal'); if (m) m.remove(); UI.pick = null; UI.confirm = null; }
-function canAward(){ try { var A = W.__GC_AUTH__; if (A && A.isAdmin && A.isAdmin()) return true; } catch (e) {} try { var S = sys(), st = S && S.state ? S.state() : null; if (st && st.me && st.me.canPublic) return true; if (st && /estimat|^admin$/i.test(s(st.role))) return true; } catch (e) {} return false; }
+function canAward(){ try { var A = W.__GC_AUTH__; if (A && A.isAdmin && A.isAdmin()) return true; } catch (e) {} try { var S = sys(), st = S && S.state ? S.state() : null; if (st && st.me && st.me.canPublic) return true; if (st && st.me && Array.isArray(st.me.canAwardJobs) && st.me.canAwardJobs.indexOf(s(UI.jobId)) > -1) return true; if (st && /estimat|^admin$/i.test(s(st.role))) return true; } catch (e) {} return false; }   /* patch SUBREVIEW: + the PM on their own job */
 function open(jobId, lead){
   UI.jobId = s(jobId); UI.lead = s(lead); UI.bids = null; UI.err = ''; UI.pick = null;
   try { var S = sys(); if (S && S.bp && !arr(S.bp.jobs()).length) S.bp.load(false); } catch (e) {}   /* the job list (its lead, its project link) */
@@ -254965,7 +254968,7 @@ function confirmSheet(key, pid){
     + '<label for="gcbe-note"><b>Note for the PM</b> <span class="mut">(stays in the CRM)</span></label><textarea id="gcbe-note" data-be-note rows="2" placeholder="e.g. confirm the 200A panel is in their number"></textarea>'
     + (b.awardMailedAt ? '<label class="ck"><input type="checkbox" data-be-again> <span>✉️ Already e-mailed the award ' + esc(s(b.awardMailedAt).slice(0, 10)) + ' — <b>send again</b></span></label>'
       : '<label class="ck"><input type="checkbox" data-be-mail' + (b.source === 'manual' ? '' : ' checked') + '> <span>✉️ E-mail ' + esc(coName(b)) + ' the award' + (b.source === 'manual' ? ' <span class="mut" data-be-manualmail>(entered by GrayCo — off unless you tick it)</span>' : '') /* patch MANUALBID */ + '' + (b.email ? ' (' + esc(b.email) + ')' : ' — <b>no e-mail on this bid</b>') + (gaps.length ? ', asking them to confirm the ' + gaps.length + ' item' + (gaps.length === 1 ? '' : 's') + ' above' : '') + '</span></label>')
-    + (others ? '<label class="ck"><input type="checkbox" data-be-others> <span>Tell the other ' + others + ' bidder' + (others === 1 ? '' : 's') + ' in this trade they were not selected <span class="mut">(a short polite e-mail — no prices, no names)</span></span></label>' : '')
+    + ''   /* patch SUBREVIEW (owner 12/14): no "not selected" notes to the other bidders */
     + '<div class="bar"><button type="button" class="b gold" data-be="cfgo">🏆 Award</button><button type="button" class="b" data-be="cfcancel">Cancel</button></div></div>';
 }
 function confirmGo(){
@@ -326601,7 +326604,8 @@ try { console.log('[GC] Xactimate / MICA buttons (patch XACTBTN): _gcXactBtn.sta
 </script>
 <script src="statelic-core.js"></script>   <!-- patch STATELIC: shared with netlify/functions/_lib/statetax.js -->
 <script src="apprrisk-core.js"></script>   <!-- patch APPRINBOX: the one risk map, shared with netlify/functions/_lib/apprrisk.js -->
-<script src="apprinbox.js" defer></script>   <!-- patch APPRINBOX: the Approvals inbox -->
+<script src="apprinbox.js" defer></script>
+<script src="subreview.js" defer></script>   <!-- patch SUBREVIEW: sub & bid portal decisions (owner 12/14) -->   <!-- patch APPRINBOX: the Approvals inbox -->
 <script id="gc-patch-statelic">
 /* __GC_PATCH_STATELIC__ — patch STATELIC (owner 12/11: "when making estimate in CRM make sure we have the correct license number for the
    correct state we are doing work in and the auto 3.5% contractor tax for MS jobs"; clarified: "the template in CRM will have all 3").
