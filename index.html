@@ -133316,7 +133316,7 @@ function cardHtml(p, compact){
   h += '<label style="display:flex;align-items:center;gap:8px" title="Automatic: a GC job, a GC client account or a bid we made as the sub gets the GC style (no maintenance plans, My home, referral or review asks; commercial sub stages)">Portal style <select data-q="pstyle" style="flex:1;min-height:36px;border-radius:8px;border:1px solid #C9C2B2;font-size:14px">' +   /* patch GCPORTAL */
     [['', 'Automatic'], ['home', 'Homeowner'], ['gc', 'GC (we\u2019re the sub)']].map(function(o){ return '<option value="' + o[0] + '"' + (String(p.portalStyle || '') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>';
   h += '<label style="display:flex;align-items:center;gap:8px">Stage the customer sees <select data-q="stage" style="flex:1;min-height:36px;border-radius:8px;border:1px solid #C9C2B2;font-size:14px">' +
-      '<option value="auto"' + (stage === 'auto' ? ' selected' : '') + '>Automatic</option>' + STAGES.map(function(n, i){ return i < 3 && stage !== String(i) ? '' : '<option value="' + i + '"' + (stage === String(i) ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></label>' +   /* patch PORTALSEE: no sales steps */
+      '<option value="auto"' + (stage === 'auto' ? ' selected' : '') + '>Automatic' + (window.GCStageSyncCRM ? ' ' + esc(window.GCStageSyncCRM.autoLabel(p)) : '') + '</option>' + STAGES.map(function(n, i){ return i < 3 && stage !== String(i) ? '' : '<option value="' + i + '"' + (stage === String(i) ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></label>' +   /* patch PORTALSEE: no sales steps */
     '<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-q="pause"' + (p.portalRemindersPaused ? ' checked' : '') + ' style="width:22px;height:22px"> Pause automatic e-mails to this customer (payment reminders and "new in your portal" notes)</label>' +
     '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">' + (url ? '<button type="button" data-q="off" style="' + BTN + 'border-color:#b91c1c;color:#b91c1c">Turn link off</button>' : '<button type="button" data-q="make" style="' + BTN + '">Make the link</button>') + '<button type="button" data-q="new" style="' + BTN + '">New link</button></div>' +
     '<div style="color:#55626F;font-size:12px">Turning it off stops the old link at once. A new link replaces it (send the new one).</div>' +
@@ -133362,7 +133362,7 @@ function wire(el, pid){
     var t = ev.target, q = t && t.getAttribute && t.getAttribute('data-q');
     if (q === 'autosend') api({ action: 'settings', set: { autoSend: !!t.checked } }).then(function(r){ if (r.ok) { settings = r.data; toast(t.checked ? 'New customers get their portal link by e-mail automatically.' : 'Automatic portal e-mails are OFF for every job.', t.checked ? null : '#92400e'); } else { t.checked = !t.checked; toast('Could not change it: ' + (r.data.error || r.status), '#991b1b'); } });
     if (q === 'pstyle') saveProject(pid, function(x){ x.portalStyle = t.value === 'gc' || t.value === 'home' ? t.value : ''; }).then(function(){ toast('Portal style: ' + (t.value === 'gc' ? 'GC (we\u2019re the sub)' : t.value === 'home' ? 'Homeowner' : 'Automatic')); });   /* patch GCPORTAL */
-    if (q === 'stage') saveProject(pid, function(x){ x.portalStage = t.value === 'auto' ? '' : Number(t.value); }).then(function(){ toast('The customer now sees: ' + (t.value === 'auto' ? 'automatic stage' : STAGES[+t.value])); });
+    if (q === 'stage') saveProject(pid, function(x){ x.portalStage = t.value === 'auto' ? '' : Number(t.value); try { if (window.GCStageSyncCRM) Object.assign(x, window.GCStageSyncCRM.pick(x, x.portalStage)); } catch (e) {} /* patch STAGESYNC */ }).then(function(){ toast('The customer now sees: ' + (t.value === 'auto' ? 'automatic stage' : STAGES[+t.value])); });
     if (q === 'pause') saveProject(pid, function(x){ x.portalRemindersPaused = !!t.checked; }).then(function(){ toast(t.checked ? 'Payment reminders paused for this job.' : 'Payment reminders are on again.'); });
   });
 }
@@ -136930,7 +136930,9 @@ var PF = ['status','pct','pm','contract','name','client','address','type','start
           /* patch CONTRACTAMT: where the contract came from, its log, the admin's override, the estimate */
           'contractFrom', 'contractLog', 'contractSigned', 'contractOverride', 'contractSkip', 'contractKeep', 'contractDocReads', 'contractSignedAt', 'contractTypedAt', 'soldAt', 'estValue', 'estimateFrom',
           /* patch SIGNBOTH: the signed state and its ↩ Undo */
-          'contractStatus', 'contractSignedBy', 'contractSignedVia', 'paperSigned', 'contractSignUndone', 'contractSignUndoneAt', 'contractSignUndoneLog'];
+          'contractStatus', 'contractSignedBy', 'contractSignedVia', 'paperSigned', 'contractSignUndone', 'contractSignUndoneAt', 'contractSignUndoneLog',
+          /* patch STAGESYNC: the portal stage — a person's pick (+ the progress then), the stage at the last progress move, its log */
+          'portalStage', 'portalStagePct', 'stageSync', 'stageLog'];
 var PFS = {}; PF.forEach(function(f){ PFS[f] = 1; });
 var LSK = 'gc_field_edits';
 PF.push('bidStage', 'estPipe'); PFS.bidStage = PFS.estPipe = 1;
@@ -226735,7 +226737,7 @@ function detailsSec(p){
   return sec('details', '📝 Project details', 'What the customer sees at the top of their portal.',
     '<label class="pe-f"><span>Job name (the CRM and the portal)</span><input class="pe-i" data-f="name" value="' + esc(p.name) + '" maxlength="90"></label>' +
     '<label class="pe-f"><span>Job address</span><input class="pe-i" data-f="address" value="' + esc(p.address) + '" maxlength="160"></label>' +
-    '<label class="pe-f"><span>Stage the customer sees</span><select class="pe-i" data-f="stage"><option value="auto"' + (st === 'auto' ? ' selected' : '') + '>Automatic (from the job)</option>' + STAGES.map(function(n, i){ return i < 3 && st !== String(i) ? '' : '<option value="' + i + '"' + (st === String(i) ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></label>' +
+    '<label class="pe-f"><span>Stage the customer sees</span><select class="pe-i" data-f="stage"><option value="auto"' + (st === 'auto' ? ' selected' : '') + '>Automatic (from the job)' + (window.GCStageSyncCRM ? ' ' + esc(window.GCStageSyncCRM.autoLabel(p)) : '') + '</option>' + STAGES.map(function(n, i){ return i < 3 && st !== String(i) ? '' : '<option value="' + i + '"' + (st === String(i) ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></label>' +
     '<label class="pe-f"><span>About your project (scope summary the customer reads)</span><textarea class="pe-i" data-f="summary" maxlength="3000" placeholder="e.g. Full roof replacement with architectural shingles, new gutters on the front, and a kitchen remodel.">' + esc(sum) + '</textarea></label>' +
     '<button type="button" class="pe-b pri" data-pe="details-save" style="width:100%">Save details</button>');
 }
@@ -226992,7 +226994,7 @@ function onClick(e){
     var patch = {}, lines = [], texts = [];
     if (nm && nm !== s(p.name)) { patch.name = nm; lines.push('Job name: ' + nm); texts.push(nm); }
     if (ad !== s(p.address)) { patch.address = ad; lines.push('Address: ' + (ad || '(none)')); texts.push(ad); }
-    if (stg !== curSt) { patch.portalStage = stg === 'auto' ? '' : Number(stg); lines.push('Stage: ' + (stg === 'auto' ? 'automatic (from the job)' : STAGES[+stg])); }
+    if (stg !== curSt) { patch.portalStage = stg === 'auto' ? '' : Number(stg); try { if (window.GCStageSyncCRM) Object.assign(patch, window.GCStageSyncCRM.pick(p, patch.portalStage)); } catch (e) {} /* patch STAGESYNC */ lines.push('Stage: ' + (stg === 'auto' ? 'automatic (from the job)' : STAGES[+stg])); }
     if (sm !== curSum) { patch.portalSummary = { text: sm, at: nowIso(), by: me() }; lines.push(sm ? 'About your project: ' + sm : 'About your project: (taken off)'); texts.push(sm); }
     if (!lines.length) { toast('Nothing changed.'); return; }
     confirmVis(b, { lines: lines, texts: texts, save: function(){ return patchJob(pid, patch, 'customer portal: details'); }, done: 'Saved — ' + who + ' sees it in the portal.' });
@@ -328198,3 +328200,6 @@ var API = W._gcPmJob = { paint: paint, on: on, nexts: function(pid){ var p = pro
 try { console.log('[GC] 🧰 PM job hub on the phone: Next up · This job · My jobs what\'s next (patch PMFIELD2) — _gcPmJob.state()'); } catch (e) {}
 })(window, document);
 </script>
+<!-- __GC_PATCH_STAGESYNC__: the progress % moves the customer portal's stage — ONE rule with the portal (netlify/functions/portal.js) -->
+<script src="stagesync-core.js"></script>
+<script src="stagesync.js"></script>

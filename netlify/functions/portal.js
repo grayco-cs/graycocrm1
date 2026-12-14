@@ -491,7 +491,7 @@ function paySchedView(p, invoices, cos){
 function invFinal(r){ return r.isFinal === true || r.final === true || /^final/i.test(s(r.drawType)) || /^final/i.test(s(r.draw)); }
 /* patch AUT3: the job's real stage (the CRM moves it: status, the progress slider, schedule milestones) and the
    schedule-template steps the customer may see (p.schedPlan.steps with portal: true) */
-const AUT_STAGE = { signed: 4, materials: 4, in_progress: 5, inspection: 5, substantial: 6, complete: 7 };
+/* patch STAGESYNC: the CRM stage → portal place table moved to /stagesync-core.js (AUT_STAGE) */
 /* patch SCHEDPICK: a step is shown only when it is on the real schedule — a template SUGGESTION (draft) never reaches
    the customer. With the job's schedule rows (sched, already without suggestions) a step needs its row (tplTask); a
    step marked draft is never shown. */
@@ -646,42 +646,14 @@ function clientIsCompany(data, p){
   if (c && s(c.company) && low(c.company) === low(nm) && !s(c.firstName)) return true;
   return COMPANY_NAME.test(nm);
 }
-function gcStageOf(h, p, steps){
-  if (h <= 3) return 0;
-  if (h === 4) { const t = new Date().toISOString().slice(0, 10), st = ymd(p.startDate); return st || (steps && steps.length) ? 2 : 1; }
-  return Math.min(6, h - 2);
-}
+function gcStageOf(h, p, steps){ return SSC().gcIndex(h, p, steps); }   /* patch STAGESYNC: the shared mapping (stagesync-core.js gcIndex) */
+/* patch STAGESYNC: the stage is ONE shared rule (/stagesync-core.js — the CRM page loads the same file): the job's status / CRM stage,
+   its progress % (> 0 → In progress, 100 → Punch list / Final invoice, never Closed, never backward), a person's pick (wins until the
+   progress changes). Worked out on every read, so an old job shows the right place without any fix-up write. */
+function SSC(){ return require('../../stagesync-core.js'); }
 function stageOf(p, ctx){
-  const o = p.portalStage;
-  if (o != null && o !== '' && o !== 'auto') {
-    const i = typeof o === 'number' ? o : STAGES.map(low).indexOf(low(o));
-    if (i >= 0 && i < STAGES.length) return i;
-  }
-  if (AUT_STAGE[s(p.jobStage)] != null && !/lost|dead|cancel|complete|closed|done|paid/.test(low(p.status))) {   /* patch AUT3 */
-    const a = AUT_STAGE[s(p.jobStage)];
-    if (a === 7) { const f = ctx.invoices.filter(invFinal); return f.length && !f.some(function(r){ return invBalance(r) > 0; }) ? 8 : 7; }
-    return Math.max(a, ctx.openPunch ? 6 : 0);
-  }
-  const st = low(p.status);
   const finals = ctx.invoices.filter(invFinal);
-  const finalOpen = finals.some(function(r){ return invBalance(r) > 0; });
-  if (/complete|closed|done|paid/.test(st) || p.paidInFull === true) return finalOpen ? 7 : 8;
-  if (finals.length) return finalOpen ? 7 : 8;
-  if (/active|approved|progress|on_hold|hold|contract|scheduled/.test(st)) {
-    if (ctx.openPunch) return 6;
-    if (num(p.pct) >= 95) return 6;
-    const today = new Date().toISOString().slice(0, 10), start = ymd(p.startDate);
-    if (num(p.pct) > 0 || (start && start <= today)) return 5;
-    if (/approved|contract|scheduled/.test(st) || (start && start > today)) return 4;
-    return 5;
-  }
-  /* bidding / estimating / lead */
-  if (ctx.proposals > 0 || /estimat|sent|negotiat/.test(st)) return 3;
-  const ls = low(ctx.leadStage);
-  if (/estimate|negotiat/.test(ls)) return 3;
-  if (/site|visit|appoint/.test(ls) || p.appointmentAt || p.siteVisit) return 2;
-  if (/contact/.test(ls) || (Array.isArray(p.followUps) && p.followUps.length)) return 1;
-  return 0;
+  return SSC().stageOf(p, { finals: finals.length, finalOpen: finals.some(function(r){ return invBalance(r) > 0; }), openPunch: ctx.openPunch, proposals: ctx.proposals, leadStage: ctx.leadStage }).i;
 }
 
 /* ── THE WHITELIST: the only things a customer ever gets ───────────────────── */
@@ -1060,7 +1032,7 @@ async function buildView(data, p, opts){
   let sreqs = []; try { sreqs = arr(await signReqsList(data)).filter(function(q){ return s(q.pid) === pid; }); } catch (e) { sreqs = []; }   /* patch PORTALFIX3 */
   let exHide = {}; try { exHide = PSEC().execHidden(pdocs0, { reqs: sreqs, slot: function(d){ const sl = DV().slotOf(d); return sl ? sl.key : ''; } }); } catch (e) { exHide = {}; }   /* the signed-together version only */
   const pdocs = pdocs0.filter(function(d){ return !DV().hidden(dver, d.id) && !exHide[s(d.id)]; });
-  const openPunch = arr(data.punch).some(function(x){ return pidOf(x) === pid && !/complete|done|closed/.test(low(x.status)); });
+  const openPunch = require('../../stagesync-core.js').punchOpen(data.punch, pid);   /* patch STAGESYNC: the shared rule (a ticked item is done) */
   const lead = arr(data.leads).find(function(l){ return s(l.fromProjectId) === pid || pidOf(l) === pid; }) || null;
 
   const clientName = s(p.client || p.customer || p.clientName);
