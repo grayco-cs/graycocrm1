@@ -190,4 +190,6 @@ function text(buf, opt){
     return out.slice(0, opt.maxChars || 200000);
   } catch (e) { return ''; }
 }
-module.exports = { text, objects, ref };
+/* patch ESTFIX5: can these words be read? '' (a scan) or letters that make no words (a font with no letter map) → { ok: false, why } */
+function readable(t){ try { return require('../../../estfix-core.js').readability(t); } catch (e) { return { ok: !!String(t || '').trim(), why: '' }; } }
+module.exports = { text, objects, ref, readable };

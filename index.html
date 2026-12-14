@@ -329317,7 +329317,7 @@ W._gcPlanScopeAutoEst = function(){
   var doScope = !!(q('ca-scope') && q('ca-scope').checked), doReplace = !!(q('ca-replace') && q('ca-replace').checked);
   say('Reading your takeoff — prices only from your Rate Book, Products and Labor Rates…'); if (prev) prev.style.display = 'none'; if (btn) { btn.disabled = true; btn.textContent = 'Processing...'; }
   return fn('planscope', { op: 'autoest', input: input, jobName: jobName, book: book() }).then(function(r){
-    var made = arr(r.lines).map(function(l){ return { id: (typeof uid === 'function' ? uid() : 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)), desc: l.desc, cost: num(l.cost), qty: num(l.qty) || 1, cat: l.cat || 'General', type: l.type || 'other', mult: 'type', unit: l.unit || '', priceNeeded: !!l.priceNeeded,
+    var made = arr(r.lines).map(function(l){ return { id: (typeof uid === 'function' ? uid() : 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)), desc: l.desc, cost: num(l.cost), qty: num(l.qty) || 1, cat: l.cat || 'General', type: l.type || 'other', mult: 'type', unit: l.unit || '', priceNeeded: !!l.priceNeeded, reviewMark: l.mark || '⚠', reviewWhy: l.markWhy || '', suggested: l.suggested || null, qtyStated: l.qtyStated !== false, /* __GC_PATCH_ESTFIX5__ */
       calcNote: l.priceNeeded ? 'price needed — not in the Rate Book / Products / Labor Rates' : 'price from ' + (l.from || 'rate book') + ': ' + l.book }; });
     try { if (doReplace) lines.length = 0; made.forEach(function(l){ lines.push(l); }); } catch (e) { warn(e); }
     if (doScope && (r.scopeText || arr(r.inclusions).length || arr(r.exclusions).length)) { try {
@@ -329328,7 +329328,7 @@ W._gcPlanScopeAutoEst = function(){
     try { openSlots[activeSlot].lines = lines; } catch (e) {}
     var need = made.filter(function(l){ return l.priceNeeded; }).length;
     if (status) status.style.display = 'none';
-    if (prev) { prev.style.display = 'block'; prev.innerHTML = '<div class="suc"><strong>' + made.length + ' line items</strong> — ' + (made.length - need) + ' priced from your books, <b>' + need + ' price needed</b> ($0 until you price them).</div><div style="font-size:11px;color:var(--text2);margin-top:6px">No price is ever invented. Exclusions come only from your documents.</div>'; }
+    if (prev) { prev.style.display = 'block'; prev.innerHTML = '<div class="suc"><strong>' + made.length + ' line items</strong> — ' + (made.length - need) + ' priced from your books, <b>' + need + ' price needed</b> ($0 until you price them).</div><div style="font-size:11px;color:var(--text2);margin-top:6px">No price is ever invented. Exclusions come only from your documents.</div>'; } try { if (prev && W._gcEstFix5) W._gcEstFix5.preview(made, prev); } catch (e) { warn(e); }
     if (btn) { btn.disabled = false; btn.textContent = '🤖 Generate Again'; }
     try { if (typeof closeModal === 'function') closeModal('claude-auto-modal'); } catch (e) {}
     try { if (typeof goToEst === 'function') goToEst(); else if (typeof W.renderLines === 'function') W.renderLines(); } catch (e) { warn(e); }
@@ -329348,7 +329348,9 @@ try { console.log('[GC] patch PLANSCOPE: 📐 plans to bid — scopes from plans
 <script src="crmappr-ui.js" defer></script>   <!-- patch CRMATAPPR: crm@ e-mails are ✅ Approvals cards (Approve / Move to… / Note / Deny-archive) -->
 <script src="mailguard-ui.js" defer></script>   <!-- patch MAILGUARD: ⚙ Admin → 🛡 Security — mail & attack guard (quarantine, blocks, limits; Admins) -->
 <script src="estshape-core.js"></script>   <!-- patch ESTREVIEW: margins by job type, "20% margin (1.25×)", one estimate shape — shared with netlify/functions/_lib/estshape.js -->
-<script src="estreview.js"></script>   <!-- patch ESTREVIEW (__GC_PATCH_ESTREVIEW__) -->   <!-- patch FEATURES: gcFeature(id), hiding what is off, ⚙ Admin → 🧩 Plan & modules -->
+<script src="estreview.js"></script>
+<script src="estfix-core.js"></script>   <!-- patch ESTFIX5: shared estimate-review rules (window.GCEstFix) -->
+<script src="estfix5-ui.js"></script>   <!-- patch ESTFIX5: ✅ / ⚠ review of the 🤖 auto-estimate lines + "Use it" for a suggested sell price -->   <!-- patch ESTREVIEW (__GC_PATCH_ESTREVIEW__) -->   <!-- patch FEATURES: gcFeature(id), hiding what is off, ⚙ Admin → 🧩 Plan & modules -->
 <script id="gc-patch-phonefield">
 /* __GC_PATCH_PHONEFIELD__ (owner 12/12) — the 💎 menu on the phone / in Field view shows only the field things:
    • big tiles, each one an action the app already has, gated the way that action is gated (by role — never by a name):

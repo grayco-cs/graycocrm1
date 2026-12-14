@@ -56,6 +56,7 @@ function nowIso(t){ return new Date(t == null ? Date.now() : t).toISOString(); }
 function uid(p){ return p + '_' + crypto.randomBytes(5).toString('hex'); }
 function TC(){ return require('./trades.js'); }
 function TG(){ return require('./tradeguess.js'); }
+function EF(){ return require('../../../estfix-core.js'); }   /* patch ESTFIX5: stated quantities, templates, readability, the scope book */
 
 /* ── never a price, never labor (the scope a sub sees; the draft too) ── */
 const PRICE_RX = /[$€£]\s?-?\d|\b\d[\d,]*(\.\d+)?\s*(dollars|usd)\b|\b(unit\s*(price|cost)s?|prices?|pricing|costs?|budget|allowance\s*of\s*\d|markup|margin|overhead|profit|o\s?&\s?p|labor\s*(rates?|hours?|costs?)|man[- ]?hours?|crew[- ]?hours?|hourly|per\s*hour|\/\s?hr\b|wages?)\b/i;
@@ -165,7 +166,19 @@ function ruleRead(files){
     specSections(arr(f.pages).join('\n')).forEach(sec => { sections.push(Object.assign({ file: f.name }, sec)); let tl = []; try { tl = TG().tradesIn(sec.title); } catch (e) { tl = []; } (tl.length ? tl : arr(TG().CSI[sec.div]).slice(0, 1)).forEach(t => addT(t, sec.code + ' ' + sec.title)); });   /* the section's own title first ("GYPSUM BOARD" → Drywall), else the division's first trade — never the whole division */
   });
   const counts = []; scheds.forEach(sc => sc.counts.forEach(c => counts.push(c)));
-  return { sheets: sheets.slice(0, 600), index: index.slice(0, 300), sections: sections.slice(0, 200), schedules: scheds.map(x => ({ kind: x.kind, ref: x.ref, trade: x.trade, rows: x.rows.length })), counts, tradeRefs };
+  /* patch ESTFIX5: quantities PRINTED on the plans (building SF, parking SF / acres, "100 SF EIFS") — 🔵 stated, the sheet the source;
+     C-sheets → Site / civil; the templates the plans call for (site / civil, metal building, CMU, EIFS, the GC block) name their trades */
+  const pages = []; arr(files).forEach(f => arr(f.pages).forEach((pg, i) => { const sh = sheets.find(x => x.file === f.name && x.page === i + 1); pages.push({ sheet: (sh && sh.no) || (f.name + ' p' + (i + 1)), text: s(pg) }); }));
+  let stated = [], templates = [];
+  try {
+    const E = EF(); stated = E.statedQuantities(pages);
+    const TR = { gc: '', site: 'Sitework & earthwork', paving: 'Paving & asphalt', metal: 'Metal buildings (pre-engineered)', masonry: 'Masonry (CMU / brick)', eifs: 'EIFS & stucco' };
+    stated.forEach(q => { const sc = q.scope && E.SCOPE[q.scope]; const tr = q.kind === 'parking' ? TR.paving : q.kind === 'building' ? (q.scope === 'metal-kit' ? TR.metal : '') : sc ? sc.master : '';
+      if (tr) { addT(tr, q.ref); counts.push({ trade: master(tr), item: q.item.replace(/ \((stated on the plans|noted quantity)\)$/, ''), qty: q.qty, unit: q.unit, source: q.ref, conf: 'stated', quote: q.quote }); } });
+    templates = E.templatesFor({ text: pages.map(p => p.text).join('\n'), sheets: sheets.map(x => ({ number: x.no, disc: /^C/.test(x.no) ? 'C' : '', title: x.title })), stated });
+    templates.forEach(k => { if (TR[k]) addT(TR[k], 'plans (' + E.TEMPLATE_NAME[k] + ')'); });
+  } catch (e) { stated = []; templates = []; }
+  return { sheets: sheets.slice(0, 600), index: index.slice(0, 300), sections: sections.slice(0, 200), schedules: scheds.map(x => ({ kind: x.kind, ref: x.ref, trade: x.trade, rows: x.rows.length })), counts, tradeRefs, stated, templates };
 }
 
 /* ════════════ A. the AI part ════════════ */
@@ -208,7 +221,13 @@ function verifyCount(c, corpus){
 const BASE_CHECK = ['States every exclusion in writing', 'Covers all inclusions listed in this scope', 'Acknowledges every addendum issued'];
 const TRADE_CHECK = { drywall: ['Level of finish stated', 'Fire-rated assemblies per the drawings'], paint: ['Number of coats / system per the finish schedule'], flooring: ['Floor prep / leveling stated', 'Base included as scheduled'],
   'doors and hardware': ['Frames, doors and hardware per the door schedule'], electrical: ['Fixtures per the lighting fixture schedule', 'Permit and inspections'], 'plumbing new construction': ['Fixtures per the plumbing fixture schedule', 'Permit and inspections'],
-  hvac: ['Equipment per the mechanical schedule', 'Test and balance stated'], 'acoustic ceilings': ['Grid and tile per the reflected ceiling plan'] };
+  hvac: ['Equipment per the mechanical schedule', 'Test and balance stated'], 'acoustic ceilings': ['Grid and tile per the reflected ceiling plan'],
+  /* patch ESTFIX5: the templates the blind test missed */
+  sitework: ['Clearing, grading and erosion control per the civil sheets', 'Site utilities (storm / water / sewer) per the civil sheets', 'Testing / compaction stated'],
+  paving: ['Paving area / section per the civil sheets (stated SF / acres)', 'Curb, striping and signage stated'],
+  'metal buildings': ['Building kit per the stated size (building SF)', 'Wall / roof insulation stated', 'Erection, anchor bolts and sealed drawings stated'],
+  masonry: ['CMU walls per the plans (size, reinforcing, grout)', 'Lintels and control joints stated'],
+  eifs: ['EIFS patch / repair area per the plans (stated SF)', 'Color / texture match and sealant joints stated'] };
 function checklistFor(trade, counts){
   const k = norm(trade), extra = Object.keys(TRADE_CHECK).filter(x => k === x || k.indexOf(x) > -1).map(x => TRADE_CHECK[x]).reduce((a, b) => a.concat(b), []);
   const fromCounts = arr(counts).filter(c => c.qty != null && c.conf === 'stated').map(c => 'Covers all ' + c.qty + ' ' + low(c.item) + ' (' + c.source + ')');
@@ -446,7 +465,7 @@ function dayOf(ms){ try { return new Date(ms).toLocaleString('en-CA', { timeZone
    GC = the superintendent's monthly cost × the job's duration in months + the company's basic items (per month × months, or lump sum)
    + a cushion % (⚙ default 10 %, of the GC items — or of the job cost, the owner's choice, labelled). Nothing is invented: no rate →
    "needs rate", no duration → "needs duration", an unpriced item → "needs price" (left out of the total and listed). ════════════ */
-const GC_ITEMS = [['Dumpsters', 'month'], ['Portable toilet', 'month'], ['Temporary power & water', 'month'], ['Temporary fencing', 'lump'], ['Final clean', 'lump'],
+const GC_ITEMS = [['Preconstruction / project management', 'lump'], ['Mobilization', 'lump'], ['Demobilization', 'lump'], ['Dumpsters', 'month'],   /* patch ESTFIX5: the GC block */ ['Portable toilet', 'month'], ['Temporary power & water', 'month'], ['Temporary fencing', 'lump'], ['Final clean', 'lump'],
   ['Permits & fees', 'lump'], ['Insurance & bonds', 'lump'], ['Small tools', 'month'], ['Project signage', 'lump'], ['Travel', 'month']].map(x => ({ name: x[0], basis: x[1], price: null }));
 const GC_DEFAULT = { cushionPct: 10, cushionOn: 'gc', items: GC_ITEMS };
 /* PRIME or SUB (patch PRIMESUB — the same rule as the CRM's window._gcPrimeSub.of: a person's choice, else the stamped bidRole, else

@@ -55,7 +55,7 @@ const GROUPS = [
   { id: 'structure', en: 'Structure', es: 'Estructura', trades: [
     ['concrete', 'Concrete', 'Concreto'], ['masonry', 'Masonry (CMU / brick)', 'Albañilería (block / ladrillo)'],
     ['steel', 'Structural steel & misc. metals', 'Acero estructural y metales misceláneos'],
-    ['framing', 'Framing (wood)', 'Armazón de madera'], ['metal-framing', 'Metal framing', 'Estructura metálica'], ['trusses', 'Wood trusses', 'Armaduras de madera'] ] },
+    ['metal-building', 'Metal buildings (pre-engineered)', 'Edificios metálicos (preingeniería)'], ['framing', 'Framing (wood)', 'Armazón de madera'], ['metal-framing', 'Metal framing', 'Estructura metálica'], ['trusses', 'Wood trusses', 'Armaduras de madera'] ] },
   { id: 'exterior', en: 'Exterior', es: 'Exterior', trades: [
     ['shingle', 'Shingle roofing', 'Techos de teja asfáltica'], ['tpo', 'TPO roofing', 'Techos TPO'], ['epdm', 'EPDM roofing', 'Techos EPDM'],
     ['metal-roof', 'Metal roofing', 'Techos de metal'], ['gutters', 'Gutters', 'Canaletas'],
@@ -64,7 +64,7 @@ const GROUPS = [
     ['glass', 'Glass & storefronts', 'Vidrio y fachadas comerciales'],
     ['below-grade', 'Below-grade waterproofing', 'Impermeabilización bajo nivel'], ['air-barrier', 'Air barriers', 'Barreras de aire'],
     ['sealants', 'Caulking & sealants', 'Calafateo y selladores'], ['traffic-coating', 'Traffic coatings', 'Recubrimientos para tráfico'],
-    ['cementitious', 'Cementitious waterproofing', 'Impermeabilización cementosa'] ] },
+    ['cementitious', 'Cementitious waterproofing', 'Impermeabilización cementosa'], ['eifs', 'EIFS & stucco', 'EIFS y estuco'] ] },   /* patch ESTFIX5 */
   { id: 'interior', en: 'Interior', es: 'Interiores', trades: [
     ['insulation', 'Insulation', 'Aislamiento'], ['drywall', 'Drywall', 'Tablaroca'], ['ceilings', 'Acoustic ceilings', 'Plafones acústicos'],
     ['paint', 'Paint', 'Pintura'], ['flooring', 'Flooring', 'Pisos'], ['epoxy', 'Epoxy floors', 'Pisos epóxicos'], ['tile', 'Tile', 'Azulejo'],
@@ -114,6 +114,8 @@ const ALIASES = {
   'fencing': 'fencing', 'fence': 'fencing', 'fences': 'fencing', 'decks': 'fencing', 'deck': 'fencing', 'decking': 'fencing', 'fencing and decks': 'fencing', 'chain link': 'fencing', 'chain link fence': 'fencing', 'fencing and gates': 'fencing', 'gates': 'fencing',
   /* concrete & masonry */
   'concrete': 'concrete', 'flatwork': 'concrete', 'concrete flatwork': 'concrete', 'foundations': 'concrete', 'cement': 'concrete',
+  'metal building': 'metal-building', 'metal buildings': 'metal-building', 'pre engineered metal building': 'metal-building', 'pre engineered metal buildings': 'metal-building', 'pemb': 'metal-building', 'steel building': 'metal-building', 'metal building erection': 'metal-building',   /* patch ESTFIX5 */
+  'eifs': 'eifs', 'stucco': 'eifs', 'dryvit': 'eifs', 'eifs and stucco': 'eifs', 'exterior insulation and finish system': 'eifs',
   'masonry': 'masonry', 'cmu': 'masonry', 'block': 'masonry', 'brick': 'masonry', 'stone': 'masonry', 'masonry cmu brick': 'masonry', 'brick and block': 'masonry',
   'concrete and masonry': ['concrete', 'masonry'],
   /* structure */

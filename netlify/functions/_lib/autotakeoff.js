@@ -100,6 +100,10 @@ function cleanItem(i, trade){
   if (i.thicknessIn != null) o.thicknessIn = num(i.thicknessIn);
   if (i.found != null) o.found = num(i.found);
   if (i.question) o.question = true;
+  /* + ESTFIX5: the review mark, the scope type, a template line, a quantity stated on the plans */
+  if (i.mark === '✅' || i.mark === '⚠') { o.mark = i.mark; o.markWhy = clip(i.markWhy, 120); }
+  ['scope', 'template'].forEach(k => { if (i[k]) o[k] = clip(i[k], 30); });
+  if (i.stated) o.stated = true; if (i.info) o.info = true;
   if (i.method === 'manual') { o.method = 'manual'; o.manual = { by: clip(i.manual && i.manual.by, 120), at: clip(i.manual && i.manual.at, 30) }; if (i.manual && i.manual.note) o.manual.note = clip(i.manual.note, 300); if (i.auto) o.auto = { qty: num(i.auto.qty), method: clip(i.auto.method, 200), confidence: CONF.indexOf(i.auto.confidence) > -1 ? i.auto.confidence : null }; }
   return o;
 }
@@ -110,13 +114,17 @@ function cleanTrade(t, trade){
     ...(m && (m.unitPrice == null || !(num(m.unitPrice) > 0)) && m.suggested && num(m.suggested.unitPrice) > 0 ? { suggested: { unitPrice: Math.round(num(m.suggested.unitPrice) * 100) / 100, source: clip(m.suggested.source, 160) } } : {}) })).filter(m => m.item && m.qty != null);
   const need = materials.filter(m => m.unitPrice == null).length;
   const lh = t.laborHours && num(t.laborHours.hours) > 0 && /rate book/i.test(s(t.laborHours.from)) ? { hours: num(t.laborHours.hours), from: clip(t.laborHours.from, 160), per: clip(t.laborHours.per, 12) } : null;   /* labor only from the Rate Book */
-  return { items: arr(t.items).slice(0, 400).map(i => cleanItem(i, trade)).filter(Boolean), materials: materials,
+  /* + ESTFIX5: scope prices from the page are SUGGESTIONS (or "Price needed"); only the server's scope-approve makes one approved */
+  const scopePrices = arr(t.scopePrices).slice(0, 120).map(x => { if (!x || typeof x !== 'object' || !s(x.item)) return null;
+    const sg = x.suggested && typeof x.suggested === 'object' && num(x.suggested.amount) > 0 ? { mode: x.suggested.mode === 'unit' ? 'unit' : 'lump', unitPrice: num(x.suggested.unitPrice), lump: num(x.suggested.lump), amount: Math.round(num(x.suggested.amount) * 100) / 100, source: clip(x.suggested.source, 240), confidence: ['high', 'medium', 'low'].indexOf(x.suggested.confidence) > -1 ? x.suggested.confidence : 'low', note: clip(x.suggested.note, 160) } : null;
+    return Object.assign({ id: clip(x.id, 90), item: clip(x.item, 200), qty: x.qty == null ? null : num(x.qty), unit: clip(x.unit, 12), scope: clip(x.scope, 30), state: sg ? 'suggested' : 'needed', sellPrice: null, mark: '⚠', markWhy: sg ? 'price suggested — approve it' : 'Price needed' }, sg ? { suggested: sg } : { need: 'Price needed' }); }).filter(Boolean);
+  return { scopePrices: scopePrices, scopeTotal: null, items: arr(t.items).slice(0, 400).map(i => cleanItem(i, trade)).filter(Boolean), materials: materials,
     laborHours: lh, total: materials.length && !need ? Math.round(materials.reduce((a, m) => a + m.qty * m.unitPrice, 0) * 100) / 100 : null,
     approved: null, flags: arr(t.flags).slice(0, 60).map(f => ({ kind: clip(f && f.kind, 30), text: clip(f && f.text, 600) })) };
 }
 const KEEP = ['priceApprovals', 'accuracy', 'model3d', 'targetEstimate', 'supplierShare', 'subShare', 'approvals', 'targetLog', 'shareLog', 'shareSettings'];
 const ARCH = 'gc_autotakeoff_arch_';
-const TRADE_IDS = ['framing', 'drywall', 'insulation', 'paint', 'flooring', 'trim', 'doors', 'windows', 'ceilings', 'concrete', 'plumbing', 'hvac', 'electrical', 'fire', 'site', 'specialties', 'casework', 'stairs'];
+const TRADE_IDS = ['framing', 'drywall', 'insulation', 'paint', 'flooring', 'trim', 'doors', 'windows', 'ceilings', 'concrete', 'plumbing', 'hvac', 'electrical', 'fire', 'site', 'specialties', 'casework', 'stairs', 'gc', 'metal', 'masonry', 'eifs'];   /* + ESTFIX5 */
 function cleanRecord(r, jobId){
   r = r && typeof r === 'object' ? r : {};
   const trades = {};
@@ -128,6 +136,11 @@ function cleanRecord(r, jobId){
     rulesUsed: r.rulesUsed && typeof r.rulesUsed === 'object' ? cleanRules(r.rulesUsed) : null,
     finishLegend: arr(r.finishLegend).slice(0, 200).map(f => ({ code: clip(f && f.code, 16), label: clip(f && f.label, 200), desc: clip(f && f.desc, 120), mfr: clip(f && f.mfr, 80), product: clip(f && f.product, 160), type: clip(f && f.type, 40), look: clip(f && f.look, 30), field: clip(f && f.field, 16), sheet: clip(f && f.sheet, 20) })),
     gaps: arr(r.gaps).slice(0, 300).map(cleanGap).filter(Boolean),
+    /* + ESTFIX5: what the plans state / which sheets could not be read / the review counts */
+    facts: r.facts && typeof r.facts === 'object' ? { allUnreadable: !!r.facts.allUnreadable, unreadable: arr(r.facts.unreadable).slice(0, 200).map(u => ({ sheet: clip(u && u.sheet, 30), why: clip(u && u.why, 120) })), templates: arr(r.facts.templates).slice(0, 8).map(x => clip(x, 12)),
+      walls: r.facts.walls && typeof r.facts.walls === 'object' ? { metal: !!r.facts.walls.metal, cmu: !!r.facts.walls.cmu, eifs: !!r.facts.walls.eifs, notStud: !!r.facts.walls.notStud } : null,
+      stated: arr(r.facts.stated).slice(0, 60).map(q => ({ kind: clip(q && q.kind, 12), item: clip(q && q.item, 120), qty: num(q && q.qty), unit: clip(q && q.unit, 8), ref: clip(q && q.ref, 80), quote: clip(q && q.quote, 160) })) } : null,
+    review: r.review && typeof r.review === 'object' ? { sure: num(r.review.sure) || 0, check: num(r.review.check) || 0 } : null,
     needsPricing: arr(r.needsPricing).slice(0, 600).map(cleanNP).filter(Boolean),
     pdfLayers: r.pdfLayers && typeof r.pdfLayers === 'object' ? { total: num(r.pdfLayers.total) || 0,
       sheets: arr(r.pdfLayers.sheets).slice(0, 200).map(x => ({ sheet: clip(x && x.sheet, 20), title: clip(x && x.title, 80), layers: arr(x && x.layers).slice(0, 60).map(l => ({ name: clip(l && l.name, 60), lines: num(l && l.lines) || 0 })), wallLines: num(x && x.wallLines) || 0 })),
@@ -263,6 +276,15 @@ async function act(deps, who, body){
     if (type) { const r2 = await write(deps, C.PROMOTED_KEY, prev => ({ types: arr(prev && prev.types).filter(t => t.id !== type.id).concat([type]).slice(-1000), at: now })); if (!r2.ok) return r2; }
     return { ok: true, list: r.value.list, type: type };
   }
+  if (a === 'book-get') {   /* + ESTFIX5: the scope sell-price book (price role only — never a sub, a customer or the bid site) */
+    if (!can.prices) return deny('Prices are for GrayCo staff with the price role.');
+    const list = await require('./scopebook.js').list(deps); return { ok: true, list: list.slice(0, 3000), n: list.length };
+  }
+  if (a === 'book-build') {   /* + ESTFIX5: seed the book from every SENT estimate / proposal (Admin / estimator) */
+    if (!can.approve || !can.prices) return deny('Building the price book is for an Admin or an estimator.');
+    const r = await require('./scopebook.js').buildFromSent(deps, { readPdf: deps.readPdf || (ref => require('./estpdf.js').readPdf(ref)), maxPdfs: 40 });
+    return r.ok ? { ok: true, entries: r.entries, fromEstimates: r.fromEstimates, fromPdfs: r.fromPdfs, size: r.size } : { ok: false, code: 409, error: 'The price book is busy — try again.' };
+  }
   if (a === 'sandbox') return { ok: true, jobId: C.sandboxId(me), note: 'Your Test plans sandbox — never a project, never on a portal.' };
   const jobId = C.cleanId(body.jobId), key = C.key(jobId);
   if (!key) return { ok: false, code: 400, error: 'Which job?' };
@@ -289,6 +311,7 @@ async function act(deps, who, body){
     let pastPrices;   /* + ROUND 5: other jobs' approved prices → suggestions on the next run (the price role only) */
     if (can.prices) { try { const ph = await deps.kvGet(C.PRICE_HIST_KEY); pastPrices = arr(ph && ph.value && ph.value.list).filter(x => x && x.job !== jobId).slice(0, 600); } catch (e) { pastPrices = []; } }
     if (pastPrices) r.pastPrices = pastPrices;
+    if (can.prices) { try { r.scopeBook = (await require('./scopebook.js').list(deps)).slice(0, 1500); } catch (e) { r.scopeBook = []; } }   /* + ESTFIX5: the owner's sent-proposal scope prices (price role only) */
     return Object.assign(r, { can: can, me: s(who.name).slice(0, 80), score: (acc && acc.value && acc.value.score) || {}, schedule: schedule, settings: { customerPrices: C.customerPricesOf(r && r.record) } });
   }
   if (a === 'save') {
@@ -297,6 +320,7 @@ async function act(deps, who, body){
     const r = await write(deps, key, prev => {
       const out = C.keepManual(prev, inc);
       Object.keys(out.trades).forEach(k => { if (prev && prev.trades && prev.trades[k]) C.carryApprovedPrices(prev.trades[k], out.trades[k]); });   /* + ROUND 5: approved prices stay on a re-run */
+      Object.keys(out.trades).forEach(k => { if (prev && prev.trades && prev.trades[k]) C.carryScopePrices(prev.trades[k], out.trades[k]); });   /* + ESTFIX5: approved scope prices stay too */
       Object.keys(out.trades).forEach(k => { const o = prev && prev.trades && prev.trades[k], n = out.trades[k]; if (o && o.approved && verified(secret, jobId, k, o) && C.matSig(o.materials) === C.matSig(n.materials)) n.approved = o.approved; else n.approved = null; });
       KEEP.forEach(f => { if (prev && prev[f] != null) out[f] = prev[f]; });
       if (prev && Array.isArray(prev.needsPricing) && Array.isArray(out.needsPricing)) out.needsPricing = out.needsPricing.map(n => { const o = prev.needsPricing.find(x => x.trade === n.trade && x.item === n.item); return o ? Object.assign({}, n, { status: o.status, assignedTo: o.assignedTo, rateRef: o.rateRef || '' }) : n; });   /* a re-run keeps the review's statuses */
@@ -365,6 +389,25 @@ async function act(deps, who, body){
         const res = C.approveSuggested(tr, idx, me, now); got = got.concat(res.approved); });
       if (!got.length) return null;
       out.priceApprovals = arr(prev.priceApprovals).concat([{ by: me, at: now, n: got.length, trade: all ? 'all' : trade }]).slice(-200);
+      return out;
+    });
+    if (!r.ok) return got.length ? r : { ok: false, code: 409, error: 'Nothing suggested to approve.' };
+    if (got.length) await write(deps, C.PRICE_HIST_KEY, h => ({ list: C.addPriceHistory(h && h.list, got, jobId, s(body.jobName), now) })).catch(() => null);
+    return { ok: true, approved: got.length, record: view(r.value, secret, jobId) };
+  }
+  if (a === 'scope-approve') {   /* + ESTFIX5: approve suggested scope prices — one line ({ trade, id }) or all ({ all: true }); Admin / estimator with the price role */
+    if (!can.approve || !can.prices) return deny('Suggested scope prices are approved by an Admin or an estimator.');
+    const trade = s(body.trade), all = body.all === true;
+    if (!all && TRADE_IDS.indexOf(trade) < 0) return { ok: false, code: 400, error: 'Which trade?' };
+    let got = [];
+    const r = await write(deps, key, prev => {
+      if (!prev || !prev.trades) return null;
+      const out = JSON.parse(JSON.stringify(prev)); got = [];
+      (all ? Object.keys(out.trades) : [trade]).forEach(k => { const tr = out.trades[k]; if (!tr) return;
+        const ids = all || body.id == null ? null : [].concat(body.id).map(x => s(x));
+        got = got.concat(C.approveScope(tr, ids, me, now).approved); });
+      if (!got.length) return null;
+      out.priceApprovals = arr(prev.priceApprovals).concat([{ by: me, at: now, n: got.length, trade: all ? 'all' : trade, scope: true }]).slice(-200);
       return out;
     });
     if (!r.ok) return got.length ? r : { ok: false, code: 409, error: 'Nothing suggested to approve.' };

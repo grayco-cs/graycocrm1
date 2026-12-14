@@ -60,7 +60,24 @@ async function autoEst(w, b){
   const list = book.map((x, i) => (i + 1) + '. ' + x.desc + ' | ' + x.cat + ' | ' + x.unit + ' | ' + x.type).join('\n');
   const r = await require('./_lib/ai.js').ask({ tool: AE_TOOL, maxTokens: 4000, effort: 'low', timeoutMs: 24000, content: [{ type: 'text', text: AE_PROMPT + '\n\nPRICE BOOK (numbered):\n' + (list || '(empty)') + '\n\nPROJECT: ' + clip(b.jobName, 120) + '\n\nINPUT:\n' + input }] });
   if (!r.ok || !r.out) return { code: 502, error: s(r.why) || 'The reader gave no answer.' };
-  return Object.assign({ ok: true }, aeClean(r.out, book, input));
+  const out = aeClean(r.out, book, input);
+  let sb = []; try { sb = await (exports._t.scopeBook || (() => require('./_lib/scopebook.js').list(require('./_lib/autotakeoff.js').realDeps())))(); } catch (e) { sb = []; }
+  out.lines = aeScope(out.lines, sb, s(b.jobName));
+  return Object.assign({ ok: true }, out);
+}
+/* patch ESTFIX5: a line with no Rate Book price gets the owner's own sent-proposal price for that scope as a SUGGESTION (source + confidence;
+   used only when staff click "Use it" — it stays "price needed" until then); every line says ✅ (priced from the books + a stated
+   quantity) or ⚠ (guessed / missing) so the owner reviews only the ⚠ lines */
+function aeScope(lines, book, jobName){
+  const EF = require('../../estfix-core.js');
+  return arr(lines).map(l => {
+    const o = Object.assign({}, l);
+    if (o.priceNeeded && arr(book).length) { const sg = EF.priceScope({ item: s(o.desc).replace(/ — price needed$/, ''), qty: o.qtyStated ? o.qty : null, unit: o.unit }, book, { excludeJob: jobName });
+      if (sg) o.suggested = { mode: sg.mode, unitPrice: sg.unitPrice == null ? null : sg.unitPrice, amount: sg.amount, source: sg.source, confidence: sg.confidence, note: sg.note || '' }; }
+    const why = o.priceNeeded ? (o.suggested ? 'price suggested — approve it' : EF.PRICE_NEEDED) : !o.qtyStated ? 'quantity not stated — check' : '';
+    o.mark = why ? '⚠' : '✅'; o.markWhy = why || 'priced from ' + (s(o.from) || 'the rate book') + ', quantity stated';
+    return o;
+  });
 }
 
 exports.handler = async function(event){
@@ -100,4 +117,4 @@ exports.handler = async function(event){
     return r.code ? J(r.code, { error: r.error, estId: r.estId }, C) : J(200, r, C);
   } catch (e) { console.error('[planscope]', e && e.message); return J(500, { error: s(e && e.message) || 'failed' }, C); }
 };
-exports._t = { D, aeClean, autoEst, AE_TOOL, AE_PROMPT, canBuild };
+exports._t = { D, aeClean, aeScope, autoEst, AE_TOOL, AE_PROMPT, canBuild, scopeBook: null };

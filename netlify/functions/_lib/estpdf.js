@@ -66,17 +66,21 @@ async function record(core, e){
     if (out.status === 'sent' && !out.sentAt) out.sentAt = now;
     return { list: l.concat([out]).slice(-3000), check: function(l2){ return l2.some(function(y){ return y && y.id === out.id; }); }, result: out };
   });
-  return r && r.ok ? (r.result || out) : null;
+  const res = r && r.ok ? (r.result || out) : null;
+  /* patch ESTFIX5: what went out teaches the scope price book (the lines as staff left them) — best effort, never blocks the send */
+  if (res && res.status === 'sent' && !e.noLearn) { try { await require('./scopebook.js').learnSent(core, res); } catch (x) {} }
+  return res;
 }
 /* a held e-mail went out at 7 AM (cust-release.js / cust-quiet.js "Send now"): the version is sent NOW */
 async function markSent(core, id, how){
   if (!s(id)) return false;
-  const now = nowIso();
+  const now = nowIso(); let sentRow = null;
   const r = await core.kvListUpdate(KEY, function(l){
     const x = l.find(function(y){ return y && y.id === s(id); }); if (!x || x.status === 'sent') return null;
-    x.status = 'sent'; x.sentAt = now; x.releasedHow = s(how) || 'release'; x.updatedAt = now;
+    x.status = 'sent'; x.sentAt = now; x.releasedHow = s(how) || 'release'; x.updatedAt = now; sentRow = x;
     return { list: l, check: function(l2){ return l2.some(function(y){ return y && y.id === s(id) && y.status === 'sent'; }); } };
   });
+  if (r && r.ok && sentRow) { try { await require('./scopebook.js').learnSent(core, sentRow); } catch (x) {} }   /* patch ESTFIX5 */
   return !!(r && r.ok);
 }
 async function list(core){ try { const cur = await core.kvListRead(KEY); return cur ? cur.list : []; } catch (e) { return []; } }
