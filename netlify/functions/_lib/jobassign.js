@@ -182,24 +182,48 @@ async function leadNotice(lead, assigneeEmail, o){
 /* ── CRM jobs (gc_kv "projects"): the 10-minute alerts run compares each job's PM / estimator with what it saw last time ──
    The first run only takes note (nothing is sent for the PMs already on jobs). */
 function lastBy(p, field, name){ const l = arr(p.assignLog).filter(x => x && x.field === field && low(x.to) === low(name)); const e = l[l.length - 1]; return e && !e.auto ? s(e.by) : ''; }
+/* patch PMTEXTFIX (owner 12/14: texted "you are the Project Manager on …" for jobs he has run for months): only a REAL new assignment
+   is announced. Old rule: any job whose key was missing from `seen` (it re-entered the run after a status / archive / merge change,
+   or a run that could not read the people list wrote '' for everyone) or whose PM newly resolved to a staff e-mail was told.
+   New rule, per job and role:
+     • the resolved person changed from a DIFFERENT, non-empty person → announce;
+     • from empty / never seen → announce ONLY if the job's assignLog has a person-made (not auto) entry for that field naming this
+       person in the last 60 minutes, or the job itself was made in the last 24 hours;
+     • anything else (a job back from Closed / archived / merged, an id change, a name that now resolves, a backfill) → `seen` is
+       updated silently. An unresolved person ('') never overwrites a known one; a job still in the list (closed or archived) keeps its
+       `seen` entry; a run with no staff list changes nothing. Self-assignment and the told ledger (announce) are unchanged. */
+const RECENT_MS = 60 * 60 * 1000, NEWJOB_MS = 24 * 60 * 60 * 1000;
+function tms(v){ if (v == null || v === '') return 0; if (typeof v === 'number') return v < 1e12 ? v * 1000 : v; const d = Date.parse(v); return isNaN(d) ? 0 : d; }
+function recentLog(ix, p, field, email, now){
+  return arr(p.assignLog).some(x => x && x.field === field && !x.auto && !/^auto:/i.test(s(x.by)) && who(ix, x.to) === email && now - tms(x.at) <= RECENT_MS && tms(x.at) <= now + 5 * 60 * 1000);
+}
+function newJob(p, now){ const c = tms(p.createdAt || p.created || p.dateCreated); return !!c && now - c <= NEWJOB_MS && c <= now + 5 * 60 * 1000; }
 async function sweepCrm(projects, opts){
   opts = opts || {};
   if (!Array.isArray(projects)) { try { projects = arr((await core().kvRead(['projects'])).projects); } catch (e) { return { error: 'the CRM job list could not be read' }; } }
-  const ix = opts.ix || await index(), cur = {}, meta = {};
-  projects.forEach(p => { if (!p || !s(p.id) || p.deleted === true || p._deleted || CLOSED.test(s(p.status))) return;
+  const ix = opts.ix || await index(), cur = {}, meta = {}, ids = {}, now = _D.now();
+  if (!Object.keys(ix.byEmail || {}).length) return { error: 'the staff list could not be read — nothing changed', told: 0, texted: 0 };
+  projects.forEach(p => { if (!p || !s(p.id)) return; ids['crm:' + s(p.id)] = 1;
+    if (p.deleted === true || p._deleted || p.archived === true || s(p.mergedInto) || CLOSED.test(s(p.status))) return;
     [['pm', 'pm'], ['est', 'estimator']].forEach(([r, f]) => { const k = 'crm:' + s(p.id) + '|' + r; cur[k] = who(ix, p[f + 'Email']) || who(ix, p[f]); meta[k] = { p, r, f }; }); });
-  let boot = false, changed = [];
-  await _D.kvCas(KEY, v => { const st = obj(v); st.seen = obj(st.seen); changed = []; boot = !st.boot;
-    Object.keys(cur).forEach(k => { const was = st.seen[k]; if (!boot && was !== undefined && was !== cur[k] && cur[k]) changed.push(k); else if (!boot && was === undefined && cur[k]) changed.push(k); st.seen[k] = cur[k]; });
-    Object.keys(st.seen).forEach(k => { if (!(k in cur)) delete st.seen[k]; });
-    if (boot) st.boot = new Date(_D.now()).toISOString();
+  let boot = false, changed = [], quiet = 0;
+  await _D.kvCas(KEY, v => { const st = obj(v); st.seen = obj(st.seen); changed = []; quiet = 0; boot = !st.boot;
+    Object.keys(cur).forEach(k => { const was = s(st.seen[k]), c = cur[k]; if (!c) return;   /* unresolved: keep what we knew */
+      if (was === c) return;
+      if (!boot) { const m = meta[k];
+        if (was) changed.push(k);   /* a different person before */
+        else if (recentLog(ix, m.p, m.f === 'pm' ? 'pm' : 'estimator', c, now) || newJob(m.p, now)) changed.push(k);
+        else quiet++; }
+      st.seen[k] = c; });
+    Object.keys(st.seen).forEach(k => { if (!ids[k.split('|')[0]]) delete st.seen[k]; });   /* only a job gone from the list entirely */
+    if (boot) st.boot = new Date(now).toISOString();
     return st; });
   if (boot) return { first: true, told: 0, texted: 0 };
   const items = changed.map(k => { const m = meta[k], p = m.p, byN = m.f === 'pm' ? (lastBy(p, 'pm', p.pm) || s(p.pmAssignedBy)) : '';
     return { key: 'crm:' + s(p.id), role: m.r, email: cur[k], title: s(p.name || p.title), where: 'the job', due: dueOf(p.bidDue || p.bidDueDate), link: site() + '/#job=' + encodeURIComponent(s(p.id)),
       pid: s(p.id), by: who(ix, byN), byName: byN }; });
   const r = await announce(items, { ix });
-  return Object.assign({ changed: changed.length }, r);
+  return Object.assign({ changed: changed.length, quiet }, r);
 }
 
 /* ── patch PORTALSTAGE (owner 12/10): a lead's 👤 estimator invite and 🙋 self pick-up ──

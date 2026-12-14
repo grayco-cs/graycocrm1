@@ -11064,7 +11064,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.554-2026-12-14-r236 -->
+<!-- GrayCo CRM Build: 33.554-2026-12-14-r237 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -12042,7 +12042,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.554-2026-12-14-r236");
+  console.log("[GC] Build 33.554-2026-12-14-r237");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -12090,7 +12090,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.554-2026-12-14-r236"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.554-2026-12-14-r237"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -296382,7 +296382,7 @@ PB.propose = function(list, meta){
         oldCost: oldC, newCost: newC, source: c.source || {}, pbProductId: c.pbProductId || '', status: 'pending', createdAt: at, updatedAt: at, by: meName() };
     }).filter(Boolean);
     if (!rows.length) return { ok: true, n: 0, why: 'nothing changes' };
-    var up = rows.filter(function(r){ return r.oldCost != null && r.newCost > r.oldCost; }).length, down = rows.filter(function(r){ return r.oldCost != null && r.newCost < r.oldCost; }).length;
+    var up = rows.filter(function(r){ return pcPrice(r.oldCost) != null && pcPrice(r.newCost) != null && r.newCost > r.oldCost; }).length, down = rows.filter(function(r){ return pcPrice(r.oldCost) != null && pcPrice(r.newCost) != null && r.newCost < r.oldCost; }).length;   /* patch PMTEXTFIX */
     var created = PB.now();
     var batch = { type: 'batch', id: bid, kind: kind, label: meta.label || (kind === 'receipt' ? 'Receipt' : 'Online prices'), createdAt: at, updatedAt: at, notifyAt: new Date(workTime(created)).toISOString(), count: rows.length, up: up, down: down, fresh: rows.length - up - down, by: meName(), file: meta.file || null };
     return mutate(K_CHG, function(cur){
@@ -296464,15 +296464,20 @@ PB.approveAll = function(ids){ var r = []; return ids.reduce(function(p, id){ re
 /* To-Dos and notices: admins when a batch arrives (a weekend → Monday), the office + estimators after 48 h */
 function todoList(){ var l = []; try { l = JSON.parse(localStorage.getItem(K_OT) || '[]'); } catch (e) {} return Array.isArray(l) ? l : []; }
 function saveTodos(l){ try { localStorage.setItem(K_OT, JSON.stringify(l)); } catch (e) { return false; } try { if (W._gcApplySync) W._gcApplySync(K_OT, l); } catch (e) {} try { if (typeof W._gcOfficeTasksPush === 'function') W._gcOfficeTasksPush(); else if (typeof W._supaUpsertNow === 'function') W._supaUpsertNow(K_OT, JSON.stringify(l)); else if (typeof W._supaUpsert === 'function') W._supaUpsert(K_OT, l); } catch (e) {} try { if (W._gcTD2 && W._gcTD2.paint) W._gcTD2.paint(); } catch (e) {} return true; }
+/* patch PMTEXTFIX */ function pcPrice(v){ if (v == null || v === '') return null; var n = +v; return isFinite(n) && n >= 0.005 ? n : null; }   /* a real price (blank / 0 / missing → null) */
 function batchText(b, pend){
-  var up = pend.filter(function(c){ return c.oldCost != null && c.newCost > c.oldCost; }), dn = pend.filter(function(c){ return c.oldCost != null && c.newCost < c.oldCost; });
+  var real = pend.filter(function(c){ return pcPrice(c.oldCost) != null && pcPrice(c.newCost) != null; });
+  var up = real.filter(function(c){ return +c.newCost > +c.oldCost; }), dn = real.filter(function(c){ return +c.newCost < +c.oldCost; });
+  var gone = pend.filter(function(c){ return pcPrice(c.newCost) == null; }).length;   /* number → blank: "no price now", never a drop */
+  var nw = pend.filter(function(c){ return pcPrice(c.oldCost) == null && pcPrice(c.newCost) != null; }).length;   /* blank → number: a new price, never a rise */
   var pc = function(c){ return Math.round((c.newCost - c.oldCost) / c.oldCost * 100); };
   up.sort(function(a, b2){ return pc(b2) - pc(a); }); dn.sort(function(a, b2){ return pc(a) - pc(b2); });
-  var title = (b.kind === 'online' ? 'Monthly prices' : b.label || 'Price changes') + ': ' + pend.length + ' changed (' + up.length + ' up, ' + dn.length + ' down) — review';
+  var title = (b.kind === 'online' ? 'Monthly prices' : b.label || 'Price changes') + ': ' + (up.length + dn.length) + ' changed (' + up.length + ' up, ' + dn.length + ' down) — review';
   var bits = [];
   if (up.length) bits.push('Up most: ' + up.slice(0, 3).map(function(c){ return c.name + ' +' + pc(c) + '%'; }).join(', '));
   if (dn.length) bits.push('Down most: ' + dn.slice(0, 3).map(function(c){ return c.name + ' ' + pc(c) + '%'; }).join(', '));
-  var nw = pend.filter(function(c){ return c.oldCost == null; }).length; if (nw) bits.push(nw + ' with no price yet');
+  if (nw) bits.push(nw + ' with no price yet');
+  if (gone) bits.push(gone + ' with no price now');
   return { title: title, body: bits.join(' · ') };
 }
 function addTodo(id, who, b, txt){
@@ -296583,10 +296588,10 @@ function render(el){
     else {
       h += '<table><thead><tr><th>Item</th><th>Old</th><th>New</th><th>Change</th><th>Source</th><th>' + (UI.show === 'pending' ? 'Decide' : 'Decision') + '</th></tr></thead><tbody>';
       list.slice(0, 400).forEach(function(c){
-        var b = batchOf(cur, c.batchId), can = PB.canDecide(b), d = c.oldCost == null ? null : c.newCost - c.oldCost, pc = d == null || !c.oldCost ? null : Math.round(d / c.oldCost * 1000) / 10;
+        var b = batchOf(cur, c.batchId), can = PB.canDecide(b), d = pcPrice(c.oldCost) == null || pcPrice(c.newCost) == null ? null : c.newCost - c.oldCost, pc = d == null ? null : Math.round(d / c.oldCost * 1000) / 10;   /* patch PMTEXTFIX */
         h += '<tr data-pc-id="' + esc(c.id) + '"><td><b>' + esc(c.name) + '</b><div class="mut">' + esc(c.unit) + (c.cat ? ' · ' + esc(c.cat) : '') + (c.target && c.target.newRate ? ' · new Rate Book item' : '') + '</div></td>' +
           '<td>' + (c.oldCost == null ? '<span class="tag no">no price yet</span>' : money(c.oldCost)) + '</td><td><b>' + money(c.decided && c.decided.new != null ? c.decided.new : c.newCost) + '</b></td>' +
-          '<td>' + (d == null ? '→ ' + money(c.newCost) : '<span class="' + (d > 0 ? 'up' : 'dn') + '">' + (d > 0 ? '▲ +' : '▼ ') + money(Math.abs(d)).replace('$', d > 0 ? '$' : '-$') + ' (' + (pc > 0 ? '+' : '') + pc + '%)</span>') + '</td>' +
+          '<td>' + (d == null ? (pcPrice(c.newCost) == null ? '<span class="tag no">no price now</span>' : '→ ' + money(c.newCost)) : '<span class="' + (d > 0 ? 'up' : 'dn') + '">' + (d > 0 ? '▲ +' : '▼ ') + money(Math.abs(d)).replace('$', d > 0 ? '$' : '-$') + ' (' + (pc > 0 ? '+' : '') + pc + '%)</span>') + '</td>' +
           '<td class="mut src">' + srcText(c) + '</td><td class="dec">';
         if (c.status === 'pending') h += can ? '<button class="pri" data-pc-ok>✓ Approve</button><button data-pc-ed>✏ Edit then approve</button><button data-pc-no>✕ Reject</button>' : '<span class="mut">Admins decide' + (b && b.notifyAt ? ' until ' + new Date(Date.parse(b.notifyAt) + H48).toLocaleString() : '') + '</span>';
         else h += '<span class="tag ' + (c.status === 'approved' ? 'ok' : 'no') + '">' + esc(c.status) + '</span><div class="mut">' + esc(c.decided && c.decided.by || '') + (c.decided && c.decided.at ? ' · ' + esc(new Date(c.decided.at).toLocaleString()) : '') + (c.decided && c.decided.edited ? ' · edited' : '') + '</div>';

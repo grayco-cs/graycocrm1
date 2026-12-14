@@ -133,8 +133,13 @@ const forE = e => msgs().filter(m => (m.notify || []).some(n => n.e === e));
   W.H.cset('projects', [{ id: 'P1', name: 'Demo Dogwood Hall', pm: 'Demo Owner Two', status: 'Bidding', bidDue: '2026-12-22', assignLog: [{ field: 'pm', from: 'Demo PM', to: 'Demo Owner Two', by: 'Demo Owner', at: new Date(T).toISOString() }] }, { id: 'P2', name: 'Demo Elm Shop', pm: 'Demo PM Two', estimator: 'Demo Estimator', status: 'Active' }]);
   w = await JA.sweepCrm();
   const own2 = forE(OWN2).filter(x => x.pid === 'P1'), est2 = forE(EST).filter(x => x.pid === 'P2');
-  ok('H2 a CRM job\'s PM changed → the new PM: notice (job, role, bid due, #job link) + text; an estimator added → notice + text', own2.length === 1 && /Project Manager on the job “Demo Dogwood Hall”/.test(own2[0].text) && /bid due Tue 12\/22\/2026/.test(own2[0].text) && /#job=P1/.test(own2[0].text) && /assigned by Demo Owner/.test(own2[0].text)
-    && est2.length === 1 && to(OWN2).length === 2 && to(EST).length === 2 /* + C3's 7 AM new-lead text (patch ASSIGNTEXT) */, { w, own2, est2 });
+  /* patch PMTEXTFIX: an estimator added to an OLD job with no assignLog entry and no createdAt (a backfill / name that now resolves) stays silent */
+  ok('H2 a CRM job\'s PM changed → the new PM: notice (job, role, bid due, #job link) + text; an estimator added to an old job with no assignLog / createdAt → silent', own2.length === 1 && /Project Manager on the job “Demo Dogwood Hall”/.test(own2[0].text) && /bid due Tue 12\/22\/2026/.test(own2[0].text) && /#job=P1/.test(own2[0].text) && /assigned by Demo Owner/.test(own2[0].text)
+    && est2.length === 0 && to(OWN2).length === 2 && to(EST).length === 1 /* only C3's 7 AM new-lead text (patch ASSIGNTEXT) */ && w.quiet >= 1, { w, own2, est2 });
+  W.H.cset('projects', [{ id: 'P1', name: 'Demo Dogwood Hall', pm: 'Demo Owner Two', estimator: 'Demo Estimator', status: 'Bidding', bidDue: '2026-12-22', assignLog: [{ field: 'pm', from: 'Demo PM', to: 'Demo Owner Two', by: 'Demo Owner', at: new Date(T).toISOString() }, { field: 'estimator', to: 'Demo Estimator', by: 'Demo Owner', at: new Date(T - 10 * 60 * 1000).toISOString() }] }, { id: 'P2', name: 'Demo Elm Shop', pm: 'Demo PM Two', estimator: 'Demo Estimator', status: 'Active' }]);
+  w = await JA.sweepCrm();
+  { const e1 = forE(EST).filter(x => x.pid === 'P1');
+    ok('H2b an estimator added with a person-made assignLog entry 10 min ago → ONE notice + text; the PM is not told again', e1.length === 1 && /Estimator on the job “Demo Dogwood Hall”/.test(e1[0].text) && to(EST).length === 2 && forE(OWN2).filter(x => x.pid === 'P1').length === 1 && to(OWN2).length === 2, { w, e1 }); }
   w = await JA.sweepCrm();
   ok('H3 the next run → nothing again', forE(OWN2).filter(x => x.pid === 'P1').length === 1 && to(OWN2).length === 2, w);
   W.H.cset('projects', [{ id: 'P1', name: 'Demo Dogwood Hall', pm: 'Demo PM', status: 'Bidding', assignLog: [{ field: 'pm', to: 'Demo PM', by: 'Demo PM', at: new Date(T).toISOString() }] }, { id: 'P2', name: 'Demo Elm Shop', pm: 'Demo PM Two', estimator: 'Demo Estimator', status: 'Active' }]);
