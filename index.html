@@ -197292,7 +197292,7 @@ function paint(){
   var f = STATE.flag || {};
   var tip = (STATE.ends !== '' ? 'Data entry ends ' + (STATE.ends || 'Jan 1') + ' (12:00 AM Central — customer automations resume by themselves). ' : '') + 'Data-entry mode: nothing is sent to customers, subs or GCs. ' +   /* patch OWNERDEC */ (f.on ? ('On since ' + when(f.since || f.at) + (f.byName || f.by ? ' by ' + s(f.byName || f.by) : '') + (f.note ? ' \u00b7 ' + s(f.note) : ''))
                  : s(STATE.why || 'the switch could not be read, so the server is not sending (fail safe)')) + (isAdmin() ? ' \u2014 tap for details' : '');
-  var html = '\u23f8 Data entry is off' + (STATE.ends !== '' ? ' \u00b7 ends ' + esc(STATE.ends || 'Jan 1') : '');   /* patch OWNERDEC: "Data entry ends Jan 1" */
+  var html = '\u23f8 Automations paused' + (STATE.ends !== '' ? ' \u00b7 until ' + esc(STATE.ends || 'Jan 1') : '');   /* patch BADGEWORD */   /* patch OWNERDEC: "Data entry ends Jan 1" */
   if (!b) {
     b = D.createElement('div'); b.id = 'gcp-banner'; b.setAttribute('data-gc-keep', '1'); b.setAttribute('role', 'status');
     b.addEventListener('click', function(){ if (isAdmin()) open(); });   /* patch PAUSESMALL: admins tap it for the switch and details */
