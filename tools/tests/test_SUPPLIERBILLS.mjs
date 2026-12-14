@@ -58,7 +58,7 @@ try {
   console.log('B. Owner — the Accounts grid');
   const O = await H.computer('OWNER', { build: BUILD }); W.push(O);
   await H.signIn(O, OWNER, 9000);
-  await H.waitFor(O, () => (window._crm && window._crm.vendors || []).length >= 10 && window._gcSB && window._gcOpenSupplierBills ? 1 : 0, null, 60000);
+  await H.waitFor(O, () => (window._crm && window._crm.vendors || []).some(v => v && v.name === 'Portal Lumber Demo') && window._gcSB && window._gcOpenSupplierBills ? 1 : 0, null, 60000);
   await sleep(1500);
   await open(O);
   let cs = await cards(O), nm = cs.map(x => x.n).sort();
@@ -105,7 +105,7 @@ try {
   console.log('D. A staff member (not office)');
   const S = await H.computer('STAFF', { build: BUILD }); W.push(S);
   await H.signIn(S, STAFF, 9000);
-  await H.waitFor(S, () => (window._crm && window._crm.vendors || []).length >= 10 && window._gcSB && window._gcOpenSupplierBills ? 1 : 0, null, 60000);
+  await H.waitFor(S, () => (window._crm && window._crm.vendors || []).some(v => v && v.name === 'Portal Lumber Demo') && window._gcSB && window._gcOpenSupplierBills ? 1 : 0, null, 60000);
   await sleep(1500); await open(S);
   const sc = await cards(S), add = await S.ev(() => !!document.querySelector('#_sbOv [data-sb-act="addacct"]'));
   ok(sc.length >= 3 && !sc.some(x => x.menu) && !add, 'staff: sees the suppliers, no ⋯ and no ＋ Add supplier account', { sc, add });
