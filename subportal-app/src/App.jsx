@@ -10,7 +10,7 @@ import {
 
 // Records and files go through the portal's server function (it filters what each person sees)
 import { sget as _sget, sset as _sset, sdel as _sdel, sloadMany, COLLECTIONS, openFile, isPdfFile, uploadDataUrl,
-  saveGeneration, savesPending, setSaveErrorHandler, rememberLoaded, uploadBlob, lastSaveError, bigPrefetch, bigOk } from './storage.js';
+  saveGeneration, savesPending, setSaveErrorHandler, rememberLoaded, uploadBlob, lastSaveError, bigPrefetch, bigOk, expandBig, planTag } from './storage.js';
 import { authToken, signIn as authSignIn, signUp as authSignUp, signOut as authSignOut, changePassword as authChangePw,
   checkPassword, getCurrentUser, inviteInfo as fetchInviteInfo, requestPasswordReset, takeRecoveryFromUrl, takeHandoffFromUrl, portalHandoffUrl, api, keepSignedIn, onSignedOut, hasSession } from './auth.js';
 import { EMBEDDED, COMPANY as CFG_COMPANY, PORTAL_URL } from './config.js';
@@ -3506,6 +3506,7 @@ function AddendumPost({ t, job, showToast, prefill, onClose, setJobs, onPlain })
     setBusy(true); setErr('');
     try {
       const out = [];
+      list = await expandBig(list, m => showToast(m));   /* patch PLANSPLIT */
       bigPrefetch(list);   /* patch BIGUPLOAD: the big ones start now, two at a time */
       for (const f of list) {
         if (!ALL_RE.test(f.name)) { setErr(f.name + ' ' + t.badType); continue; }
@@ -3573,6 +3574,7 @@ function AddendumEdit({ t, job, a, showToast, setJobs, onClose }) {
     setBusy(true); setErr('');
     try {
       const out = [];
+      list = await expandBig(list, m => showToast(m));   /* patch PLANSPLIT */
       bigPrefetch(list);   /* patch BIGUPLOAD: the big ones start now, two at a time */
       for (const f of list) {
         if (!ALL_RE.test(f.name)) { setErr(f.name + ' ' + t.badType); continue; }
@@ -3668,12 +3670,13 @@ function PlansRequests({ t, job, user, isAdmin, showToast, onAdded, onLink, onAd
     setBusy(true);
     try {
       let added = [], scoped = [], skipped = [], told = 0, adds = [];
+      files = await expandBig(files, m => showToast(m));   /* patch PLANSPLIT: big plans → loadable parts */
       bigPrefetch(files);   /* patch BIGUPLOAD */
       for (const f of files) {
         if (!ALL_RE.test(f.name)) { skipped.push(f.name + ' ' + t.badType); continue; }   /* patch SUBFLOW: say why (was only the name) */
         if (f.size > 50 * 1024 * 1024 && !bigOk()) { skipped.push(f.name + ' ' + t.tooBig); continue; }   /* patch BIGUPLOAD */
         const path = await uploadBlob(f, f.name);
-        const r = await api('plans-import', { jobId: job.id, fileRef: path, name: f.name, size: f.size });
+        const r = await api('plans-import', { jobId: job.id, fileRef: path, name: f.name, size: f.size, planSet: planTag(f) });
         adds = adds.concat(r.addenda || []);   /* patch SUBFLOW: a file named as an addendum is not filed with the plans — the 📎 Post addendum box opens with it */
         added = added.concat(r.added || []); scoped = scoped.concat(r.scoped || []); skipped = skipped.concat((r.skipped || []).map(x => x.name + ' (' + x.why + ')')); told += r.notified || 0;
       }
@@ -5887,8 +5890,9 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView, onOpen }) {
   const pmWaits = !!(link && !me.owner && form.pmId && form.pmId !== crmPmId);   /* the PORTFORM rule: not an Owner → waits for an Owner */
 
   async function handleFiles(e) {
-    const files = Array.from(e.target.files);
+    let files = Array.from(e.target.files);
     if (files.length === 0) return;
+    files = await expandBig(files, m => showToast(m));   /* patch PLANSPLIT */
     // Plans go to the private bucket: 50 MB each at most
     const MAX_PROTOTYPE_SIZE = MAX_FILE;
     const newPlans = [];

@@ -98,6 +98,8 @@ const web = http.createServer(async (req, res) => {
     const r = await FN.handler({ httpMethod: req.method, headers: req.headers, body: b });
     res.writeHead(r.statusCode, r.headers); return res.end(r.body);
   }
+  if (u.pathname === '/split.html') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end('<!doctype html><html><head><meta charset="utf-8"><title>split</title></head><body><input type="file" id="f" multiple><script src="/plansplit.js"></script></body></html>'); }
+  if (/^\/(plansplit\.js|vendor\/(pdf-lib-1\.17\.1|jszip-3\.10\.1)\.min\.js)$/.test(u.pathname)) { res.writeHead(200, { 'Content-Type': 'text/javascript' }); return res.end(fs.readFileSync(path.join(ROOT, u.pathname.slice(1)))); }
   if (u.pathname === '/bigupload.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); return res.end(fs.readFileSync(path.join(ROOT, 'bigupload.js'))); }
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(PAGE);
 });
@@ -280,6 +282,64 @@ console.log('4. the hooks');
   } else ok(/copyBig/.test(fs.readFileSync(path.join(ROOT, 'netlify/functions/_lib/bid-portal.js'), 'utf8')), 'Put on bid portal: big files use the in-store copy');
   const spj = fs.readFileSync(path.join(ROOT, 'netlify/functions/subportal.js'), 'utf8');
   ok(/const bigZip = ext === 'zip' && Number\(body\.size\) > MAX_FILE;/.test(spj) && /PLAN_EXT\[ext\] \|\| 'application\/zip'/.test(spj), 'a ZIP over 50 MB is kept as one plan file (not unpacked in a function)');
+}
+
+console.log('5. PLANSPLIT: a 150 MB, 60-sheet PDF split in the browser before upload');
+{
+  const PL = require(path.join(ROOT, 'vendor/pdf-lib-1.17.1.min.js')), JZ = require(path.join(ROOT, 'vendor/jszip-3.10.1.min.js'));
+  const DIR = fs.mkdtempSync(path.join('/dev/shm', 'plansplit-'));
+  async function genPdf(file, sheets, perMB){
+    const doc = await PL.PDFDocument.create(), font = await doc.embedFont(PL.StandardFonts.Helvetica);
+    for (let n = 1; n <= sheets; n++) {
+      const pg = doc.addPage([2592, 1728]); pg.drawText('SHEET ' + n, { x: 100, y: 1600, size: 60, font });
+      const body = Buffer.alloc(Math.round(perMB * MB)); body.write('% SHEET ' + n + '\n'); for (let o = 12; o < body.length; o += 64) { const h = crypto.randomBytes(30).toString('hex'); body.write('%' + h + '\n', o, 'latin1'); }
+      const ref = doc.context.register(doc.context.stream(body)); pg.node.addContentStream(ref);
+    }
+    const bytes = await doc.save({ useObjectStreams: false }); fs.writeFileSync(file, bytes); return bytes.length;
+  }
+  const big = path.join(DIR, 'Clarendon MOB Full Set.pdf'), sz = await genPdf(big, 60, 2.5);
+  ok(sz > 150 * MB && sz < 160 * MB, 'made a ' + Math.round(sz / MB) + ' MB, 60-sheet PDF');
+  const specs = path.join(DIR, 'Specs.pdf'); await genPdf(specs, 19, 2.5);
+  const small = path.join(DIR, 'A-101.pdf'); await genPdf(small, 1, 0.1);
+  const z = new JZ(); z.file('Plans/A-101.pdf', fs.readFileSync(small)); z.file('Specs.pdf', fs.readFileSync(specs)); z.file('__MACOSX/._Specs.pdf', 'x');
+  const zipf = path.join(DIR, 'Bid set.zip'); fs.writeFileSync(zipf, await z.generateAsync({ type: 'nodebuffer', compression: 'STORE' }));
+  const browser2 = await chromium.launch();
+  try {
+    const pg = await (await browser2.newContext()).newPage(); const errs = []; pg.on('pageerror', e => errs.push(e.message));
+    await pg.goto(WEB + '/split.html'); await pg.waitForFunction(() => !!window.GCPlanSplit);
+    await pg.setInputFiles('#f', [big, zipf]);
+    const t0 = Date.now();
+    const R = await pg.evaluate(async () => {
+      const says = []; const parts = await window.GCPlanSplit.expand(document.getElementById('f').files, t => says.push(t));
+      const out = [];
+      for (const f of parts) {
+        const info = { name: f.name, size: f.size, tag: window.GCPlanSplit.tagOf(f), sheets: [] };
+        if (/\.pdf$/i.test(f.name)) { const d = await window.PDFLib.PDFDocument.load(await f.arrayBuffer());
+          for (const p of d.getPages()) { const c = p.node.Contents(); const arr = c instanceof window.PDFLib.PDFArray ? c.asArray() : [c]; let txt = '';
+            for (const r of arr) { const st = d.context.lookup(r); const b = st.contents || st.getContents(); txt += new TextDecoder('latin1').decode(b.slice(0, 40)); }
+            const m = /% SHEET (\d+)/.exec(txt); info.sheets.push(m ? +m[1] : 0); } }
+        out.push(info);
+      }
+      return { says, out };
+    });
+    const secs = Math.round((Date.now() - t0) / 1000);
+    const setParts = R.out.filter(x => x.tag && x.tag.name === 'Clarendon MOB Full Set.pdf'), N = setParts.length;
+    const allSheets = [].concat(...setParts.map(x => x.sheets));
+    ok(N >= 4 && setParts.every(x => x.size < 40 * MB), 'split into ' + N + ' parts, each under 40 MB (' + secs + ' s)', setParts.map(x => Math.round(x.size / MB)));
+    ok(allSheets.length === 60 && allSheets.every((v, i) => v === i + 1), 'whole sheets, all 60, in order', allSheets);
+    const re = /^Clarendon MOB Full Set \(part (\d+) of (\d+), sheets (\d+)–(\d+)\)\.pdf$/;
+    ok(setParts.every((x, i) => { const m = re.exec(x.name); return m && +m[1] === i + 1 && +m[2] === N && +m[3] === x.sheets[0] && +m[4] === x.sheets[x.sheets.length - 1] && x.tag.part === i + 1 && x.tag.of === N && x.tag.id === setParts[0].tag.id; }),
+      'named "<name> (part i of N, sheets a–b).pdf", one plan-set tag, in order', setParts.map(x => x.name));
+    ok(setParts.every(x => x.size <= 45 * MB) && setParts.every(x => !(x.size > BU.MIN.bid)), 'every part goes through the EXISTING normal upload (≤ 45 MB — the resumable path is not used)');
+    const fromZip = R.out.filter(x => !x.tag || x.tag.name === 'Specs.pdf');
+    ok(fromZip.some(x => x.name === 'A-101.pdf') && fromZip.filter(x => x.tag && x.tag.name === 'Specs.pdf').length >= 2 && !R.out.some(x => /MACOSX|^\._/.test(x.name)) && fromZip.every(x => x.size < 40 * MB),
+      'a ZIP over 45 MB is unpacked in the browser; its big PDF is split too; Mac extras skipped', fromZip.map(x => x.name + ' ' + Math.round(x.size / MB)));
+    ok(R.says.some(t => /^Splitting Clarendon MOB Full Set\.pdf… \d+\/\d+ parts$/.test(t)) && R.says.some(t => /Uploading…$/.test(t)) && R.says.some(t => /^Unpacking Bid set\.zip/.test(t)), 'progress: "Splitting… 3/7 parts", "Unpacking…", "· Uploading…"', R.says.slice(-4));
+    ok(!errs.length, 'no page errors while splitting', errs);
+  } finally { await browser2.close(); fs.rmSync(DIR, { recursive: true, force: true }); }
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'), app = fs.readFileSync(path.join(ROOT, 'subportal-app/src/App.jsx'), 'utf8'), spj = fs.readFileSync(path.join(ROOT, 'netlify/functions/subportal.js'), 'utf8');
+  ok((html.match(/patch PLANSPLIT: big plans → loadable parts first/g) || []).length === 2 && /GCPlanSplit\.expand\(files, function\(t\)\{ toast\(t\); \}\)/.test(html) && html.includes('<script src="plansplit.js"></script>'), 'CRM: 📢 Put on bid portal, the bid portal dialog, the bid queue and 📂 Manage split before the normal upload');
+  ok((app.match(/expandBig\(/g) || []).length >= 4 && /planSet: planTag\(f\)/.test(app) && /planSet: ps/.test(spj), 'bid app source + plans-import keep the parts as one plan set (planSet tag)');
 }
 
 sb.close(); web.close();

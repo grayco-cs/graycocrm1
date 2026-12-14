@@ -2429,7 +2429,8 @@ async function plansImport(who, body){
     }
   } else if (PLAN_EXT[ext] || bigZip) {
     let buf = null; if ((Number(body.size) || 0) <= 20 * 1024 * 1024 && !body.sort && !body.kind && /^(pdf|docx|xlsx|xlsm|pptx|txt|csv|rtf)$/.test(ext)) { try { buf = await storageGet(ref); } catch (e) { buf = null; } }
-    place({ name: name, size: Number(body.size) || 0, type: PLAN_EXT[ext] || 'application/zip', fileRef: ref, category: s(body.category).slice(0, 80) || 'Plans', at: new Date().toISOString(), by: who.email }, sortOf(body, name, name, buf));
+    const ps = body.planSet && typeof body.planSet === 'object' && /^ps_[a-z0-9]{4,30}$/.test(s(body.planSet.id)) ? { id: s(body.planSet.id), name: s(body.planSet.name).slice(0, 160), part: Math.max(1, Number(body.planSet.part) || 1), of: Math.max(1, Number(body.planSet.of) || 1), sheets: arr(body.planSet.sheets).slice(0, 2).map(Number) } : null;   /* patch PLANSPLIT: a part of a split plan set (kept together, in order) */
+    place(Object.assign({ name: name, size: Number(body.size) || 0, type: PLAN_EXT[ext] || 'application/zip', fileRef: ref, category: s(body.category).slice(0, 80) || 'Plans', at: new Date().toISOString(), by: who.email }, ps ? { planSet: ps } : {}), sortOf(body, name, name, buf));
   } else throw Fail(400, 'That kind of file can not go on a bid job (' + (ext || 'no extension') + '). PDF, pictures, Word, Excel, PowerPoint, text, DWG / DXF or a ZIP.');
   if (added.length) {
     /* the same name twice (A1.pdf in two folders): the folder goes in front, so each one is its own download */
@@ -2437,7 +2438,7 @@ async function plansImport(who, body){
     added.forEach(function(x){ if (names[low(x.name)] && x.category && x.category !== 'Plans') x.name = x.category.split(' / ').pop() + ' — ' + x.name; names[low(x.name)] = 1; });
     await upsertRows([{ collection: 'plans', id: jobId, job_id: jobId, data: { items: have.concat(added) } }], who.email);
     /* the job record lists the plans too (name / size / type / category / trades — what the bid site shows) */
-    jd.plans = arr(jd.plans).concat(added.map(function(x){ return { name: x.name, size: x.size, type: x.type, category: x.category, trades: x.trades || [] }; }));
+    jd.plans = arr(jd.plans).concat(added.map(function(x){ return Object.assign({ name: x.name, size: x.size, type: x.type, category: x.category, trades: x.trades || [] }, x.planSet ? { planSet: x.planSet } : {}); }));   /* patch PLANSPLIT: + the plan-set tag */
   }
   toScope.forEach(function(x){   /* a scope file → each trade it is for (a new trade box when the job has none yet) */
     x.trades.forEach(function(tr){

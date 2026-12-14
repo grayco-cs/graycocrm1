@@ -152718,6 +152718,7 @@ function pickPlans(jobId){
 }
 async function uploadPlans(jobId, files){
   var added = 0, told = 0, left = [];
+  if (window.GCPlanSplit && !files.__split) { try { files = await window.GCPlanSplit.expand(files, function(t){ toast(t); }); } catch (e) {} files.__split = true; }   /* patch PLANSPLIT */
   toast('Uploading plans…');
   if (window.GCBigUpload) window.GCBigUpload.prefetch(files, 'bid');   /* patch BIGUPLOAD: big files start now, two at a time */
   for (var i = 0; i < files.length; i++) {
@@ -152732,7 +152733,7 @@ async function uploadPlans(jobId, files){
     var k = ''; try { k = localStorage.getItem('grayco_sb_key') || ''; } catch (e) {}
     var put = big ? { ok: true } : await window.fetch(up.data.url, { method: 'PUT', headers: Object.assign({ 'Content-Type': f.type || 'application/octet-stream', 'x-upsert': 'false' }, k ? { apikey: k } : {}), body: f }).catch(function(){ return null; });
     if (!put || !put.ok) { toast('Could not upload ' + f.name, true); return; }
-    var r = await bidApi({ action: 'plans-import', jobId: jobId, fileRef: up.data.path, name: f.name, size: f.size });
+    var r = await bidApi({ action: 'plans-import', jobId: jobId, fileRef: up.data.path, name: f.name, size: f.size, planSet: window.GCPlanSplit ? window.GCPlanSplit.tagOf(f) : null });
     if (!r.ok) { toast(r.data.error || 'Not added', true); return; }
     added += (r.data.added || []).length; told += r.data.notified || 0; (r.data.skipped || []).forEach(function(x){ left.push(x.name); }); if ((r.data.addenda || []).length && window._gcSubflow) await window._gcSubflow.addenda(jobId, r.data.addenda);   /* SUBFLOW: an addendum goes under 📎 Addenda */
   }
@@ -196805,6 +196806,7 @@ function val(k){ var x = D.querySelector('#gcsys2 [data-k="' + k + '"]'); return
 async function uploadPlans(files, force){
   var left = [], got = 0;
   if (!files.length) return;
+  if (W.GCPlanSplit && !files.__split) { try { files = await W.GCPlanSplit.expand(files, function(t){ toast(t); }); } catch (e) {} files.__split = true; }   /* patch PLANSPLIT */
   toast('Uploading ' + files.length + ' file' + (files.length === 1 ? '' : 's') + '…');
   if (W.GCBigUpload) W.GCBigUpload.prefetch(files, 'bid');   /* patch BIGUPLOAD */
   for (var i = 0; i < files.length; i++) {
@@ -196815,7 +196817,7 @@ async function uploadPlans(files, force){
       var ref = await putFile(f);
       var g = await bidApi({ action: 'plans-guess', fileRef: ref, name: f.name, size: f.size }).catch(function(){ return { files: [{ key: f.name, name: f.name, kind: 'plans', trades: [], why: '' }] }; });
       var fl = arr(g.files); if (force) fl.forEach(function(x){ x.kind = force.kind; x.trades = force.trades.slice(); x.why = 'added on the ' + force.trades[0] + ' scope'; });
-      RV.items.push({ ref: ref, name: f.name, size: f.size, zip: !!g.zip, files: fl }); got++;
+      RV.items.push({ ref: ref, name: f.name, size: f.size, zip: !!g.zip, files: fl, planSet: W.GCPlanSplit ? W.GCPlanSplit.tagOf(f) : null }); got++;
     } catch (e) { toast(e.message, true); left.push(f.name); }
   }
   if (left.length) toast('Left out: ' + left.slice(0, 3).join(', '), true);
@@ -196830,7 +196832,7 @@ async function saveReview(){
   readReview();
   var cat = val('pcat') || 'Plans', ver = val('pver'), dt = val('pdate'), added = 0, scoped = 0, items = RV.items.slice(); RV.items = [];
   for (var i = 0; i < items.length; i++) {
-    var it = items[i], body = { action: 'plans-import', jobId: M.jobId, fileRef: it.ref, name: it.name, size: it.size, category: cat };
+    var it = items[i], body = { action: 'plans-import', jobId: M.jobId, fileRef: it.ref, name: it.name, size: it.size, category: cat, planSet: it.planSet || null };
     if (it.zip) { body.sort = {}; it.files.forEach(function(f){ body.sort[f.key] = { kind: f.kind, trades: arr(f.trades) }; }); }
     else { body.kind = (it.files[0] || {}).kind || 'plans'; body.trades = arr((it.files[0] || {}).trades); }
     try {
@@ -252909,7 +252911,8 @@ try { console.log('[GC] 🏷 Document names (patch DOCNAMES) — gcDocName({ job
 <script src="docclass-core.js"></script>   <!-- patch DOCCLASS: who a paper is from / to (shared with netlify/functions/_lib/docpost.js) -->
 <script src="docclass-ui.js" defer></script>   <!-- patch DOCCLASS: 📂 Folder / Move to… / 🔎 Re-check filing / a sub's company papers -->   <!-- patch DOCSUPER: shared with netlify/functions/portal.js -->
 <script src="bigplans-core.js"></script>
-<script src="bigupload.js"></script>   <!-- patch BIGUPLOAD: plans of any size, straight to Supabase in 6 MB pieces (resumable) -->   <!-- patch BIGPLANS: shared with netlify/functions/_lib/bigplans.js -->
+<script src="bigupload.js"></script>
+<script src="plansplit.js"></script>   <!-- patch PLANSPLIT: a PDF over 40 MB → parts under 40 MB (whole sheets), a ZIP over 45 MB → its files -->   <!-- patch BIGUPLOAD: plans of any size, straight to Supabase in 6 MB pieces (resumable) -->   <!-- patch BIGPLANS: shared with netlify/functions/_lib/bigplans.js -->
 <script src="autotakeoff-core.js"></script>   <!-- patch AUTOTAKEOFF: shared with netlify/functions/_lib/autotakeoff.js -->
 <script src="autotakeoff-ui.js"></script>   <!-- patch AUTOTAKEOFF: ⚡ Auto takeoff (staff only) -->
 <script src="submittal-core.js"></script>   <!-- patch SUBMITTALS: the submittal log rules, shared with netlify/functions/_lib/submittals.js -->
@@ -258646,6 +258649,7 @@ function saveDoc(c, meta, name, type, size){
 var UP_RE = /\.(pdf|png|jpe?g|heic|heif|webp|tiff?|dwg|dxf|zip|docx?|xlsx?)$/i;
 function upload(list){
   var c = UI.c, files = Array.prototype.slice.call(list || []); if (!files.length) return Promise.resolve(0);
+  if (W.GCPlanSplit && !list.__split) return W.GCPlanSplit.expand(files, upMsg).then(function(fs){ fs.__split = true; return upload(fs); }, function(){ list.__split = true; return upload(list); });   /* patch PLANSPLIT: big plans → loadable parts first */
   if (typeof W._gcStoreFile !== 'function') { upMsg('File storage is not ready on this computer — paste a 🔗 link instead.'); return Promise.resolve(0); }
   keepTicks(); var n = 0, left = []; if (W.GCBigUpload) W.GCBigUpload.prefetch(files, 'crm');   /* patch BIGUPLOAD */
   upMsg('⏳ Uploading ' + files.length + ' file' + (files.length === 1 ? '' : 's') + '…');
@@ -288536,6 +288540,7 @@ var UP_RE = /\.(pdf|png|jpe?g|heic|heif|webp|tiff?|dwg|dxf|zip|docx?|xlsx?)$/i;
 function upMsg(t){ var b = box(), x = b && b.querySelector('[data-nb-upmsg]'); if (x) x.textContent = t; }
 function upload(list){
   var files = Array.prototype.slice.call(list || []); if (!files.length) return Promise.resolve(0);
+  if (W.GCPlanSplit && !list.__split) return W.GCPlanSplit.expand(files, upMsg).then(function(fs){ fs.__split = true; return upload(fs); }, function(){ list.__split = true; return upload(list); });   /* patch PLANSPLIT: big plans → loadable parts first */
   if (typeof W._gcStoreFile !== 'function') { upMsg('File storage is not ready on this device — add a Drive / Dropbox link instead.'); return Promise.resolve(0); }
   var n = 0, left = []; if (W.GCBigUpload) W.GCBigUpload.prefetch(files, 'crm');   /* patch BIGUPLOAD */ upMsg('⏳ Uploading ' + files.length + ' file' + (files.length === 1 ? '' : 's') + '…');
   return files.reduce(function(p, f){ return p.then(function(){

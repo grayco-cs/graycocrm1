@@ -74,6 +74,14 @@ export function bigReady(size) { const B = bigUp(); if (!B) return false; if (!b
 /** Start the big files of a pick now (two at a time); a later uploadBlob of the same File gets the same upload. */
 export function bigPrefetch(files) { if (bigReady()) window.GCBigUpload.prefetch(files, 'bid'); }
 export function bigOk() { return bigReady(); }
+/* patch PLANSPLIT (owner 12/14, binding): staff — a PDF over 40 MB is split here into parts under 40 MB (whole sheets, in order,
+   "<name> (part 1 of N, sheets 1–18).pdf"), a ZIP over 45 MB is unpacked; every part then goes up the normal way (/plansplit.js). */
+export async function expandBig(files, say) {
+  const list = Array.from(files || []);
+  try { if (window.__gcBidStaff === true && window.GCPlanSplit) return await window.GCPlanSplit.expand(list, say); } catch (e) { /* as picked */ }
+  return list;
+}
+export function planTag(f) { try { return window.GCPlanSplit ? window.GCPlanSplit.tagOf(f) : null; } catch (e) { return null; } }
 export async function uploadBlob(blob, name) {
   if (bigReady(blob && blob.size) && (!name || name === blob.name)) return (await window.GCBigUpload.bid(blob)).fileRef;
   const type = (blob.type && blob.type !== 'application/octet-stream' ? blob.type : '') || typeFor(name) || 'application/octet-stream';   // patch PLANDL: a DWG / ZIP the browser gives no type gets its real one
