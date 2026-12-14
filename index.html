@@ -325611,7 +325611,7 @@ try { console.log('[GC] 📅 Schedule reader — job files → 📋 Tentative (p
        work ticked for you) → each chosen job's picked entries and everything after them move +1 work day (the cascade), logged on the
        job as a delay with the reason "Weather day" (the super's schedule lists it). Preview first, ↩ Undo after.
    6 · 🚗 Drive time — for each person's timed stops on a day: "≈ N min drive · Leave by h:mm" and ⚠ when back-to-back entries leave less
-       time than the drive. Straight-line distance × 1.4 at 35 mph, always marked "≈". Map points come only from what the CRM already
+       time than the drive. patch DRIVETIMES (owner 12/14): drivetimes.js — My Schedule only, my route stops only, from my home address, road drive times (server drive-time.js), "≈ estimate" until that is set up. Map points come only from what the CRM already
        looked up (the job's / entry's own lat-lng, the map's and the leads' saved look-ups, the office's) — no new look-up, no new timer
        that calls the cloud; worked out when the page paints.
    7 · 📱 Sub reminder texts — the sub's own "Text me schedule reminders" switch (bid portal → My Settings, default OFF) is shown on the
@@ -326063,16 +326063,19 @@ function paintBar(){
 }
 function paintDrive(force){
   var bar = D.getElementById('gc-sp-bar'), card = D.getElementById('gc-sp-drive');
-  if (!bar || !DRV.open) { if (card) card.remove(); return; }
+  var DT = W._gcDriveTimes, mineOn = !DT || DT.personal(), dbtn = bar && bar.querySelector('[data-sp-drvopen]');   /* patch DRIVETIMES: only on my own schedule */
+  if (dbtn && dbtn.style.display !== (mineOn ? '' : 'none')) dbtn.style.display = mineOn ? '' : 'none';
+  if (!bar || !DRV.open || !mineOn) { if (card) card.remove(); return; }
   if (!DRV.day) DRV.day = today();
-  var data = driveDay(DRV.day), sig = DRV.day + JSON.stringify(data.map(function(P){ return [P.person, P.stops.map(function(x){ return [x.id, x.start, x.drive, x.leaveBy, x.tight]; })]; }));
+  var data = DT ? [] : driveDay(DRV.day), sig = DT ? 'dt:' + DT.sig(DRV.day) : DRV.day + JSON.stringify(data.map(function(P){ return [P.person, P.stops.map(function(x){ return [x.id, x.start, x.drive, x.leaveBy, x.tight]; })]; }));
   if (!card) { card = D.createElement('div'); card.id = 'gc-sp-drive'; card.setAttribute('data-gc-keep', '1');
     card.addEventListener('click', function(e){ var b = e.target.closest ? e.target.closest('[data-sp-dd]') : null; if (!b) return; DRV.day = addCal(DRV.day, +b.getAttribute('data-sp-dd')); paintDrive(true); });
     card.addEventListener('change', function(e){ if (e.target && e.target.hasAttribute('data-sp-dday') && d10(e.target.value)) { DRV.day = e.target.value; paintDrive(true); } });
   }
   if (card.previousElementSibling !== bar) bar.parentNode.insertBefore(card, bar.nextSibling);
   if (!force && card.__sig === sig) return; card.__sig = sig;
-  card.innerHTML = '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><b>🚗 Drive times</b><button type="button" data-sp-dd="-1">◀</button><input type="date" data-sp-dday value="' + esc(DRV.day) + '"><button type="button" data-sp-dd="1">▶</button><span class="mut">≈ estimate: straight-line distance × 1.4 at 35 mph, from the map points already in the CRM. Each person’s timed stops.</span></div>' +
+  if (DT) { card.innerHTML = DT.cardHtml(DRV.day); return; }   /* patch DRIVETIMES */
+  card.innerHTML = '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><b>🚗 Drive times</b><button type="button" data-sp-dd="-1">◀</button><input type="date" data-sp-dday value="' + esc(DRV.day) + '"><button type="button" data-sp-dd="1">▶</button><span class="mut">≈ estimate</span></div>' +
     (data.length ? data.map(function(P){ return '<div class="per" data-sp-person="' + esc(P.person) + '"><b>👤 ' + esc(P.person) + '</b>' + P.stops.map(function(x){ return '<div class="st" data-sp-stop="' + esc(x.id) + '">' + esc(hm(x.start)) + ' ' + esc(x.t) + (x.place.job ? ' — ' + esc(x.place.job) : '') + (x.place.addr ? ' <span class="mut">' + esc(x.place.addr.split(',')[0]) + '</span>' : '') + '<br><span>' + driveLine(x) + '</span></div>'; }).join('') + '</div>'; }).join('') : '<div class="mut" data-sp-drvnone>No timed stops with a person on ' + esc(md(DRV.day)) + '.</div>');
 }
 /* the Schedule list's rows: ⚠ crew chips and 🚗 leave-by on the matching entries (date + title + job) */
@@ -326091,10 +326094,7 @@ function paintList(){
     var ex = cand.filter(function(r){ return low(r.title) === tt; }), rs = ex.length ? ex : cand.sort(function(x, y){ return s(y.title).length - s(x.title).length; }).slice(0, 1);
     var html = '';
     rs.forEach(function(r){ (C.idx[s(r.id)] || []).filter(function(c){ return c.day === day; }).forEach(function(c){ html += '<span class="gc-sp-chip" data-sp-crew="' + esc(r.id) + '" title="' + esc(crewText(c)) + ' — a warning only">⚠ ' + esc(c.sub) + ' double-booked (' + c.n + ' jobs, ' + c.crews + ' crew' + (c.crews === 1 ? '' : 's') + ')</span>'; }); });
-    if (rs.length && tmin(rs[0].time) != null) {
-      if (!drive[day]) { drive[day] = {}; driveDay(day).forEach(function(P){ P.stops.forEach(function(x){ drive[day][x.id] = x; }); }); }
-      var x = drive[day][s(rs[0].id)]; if (x && x.drive != null) html += '<span class="gc-sp-lv' + (x.tight ? ' bad' : '') + '" data-sp-leave="' + esc(rs[0].id) + '" title="≈ straight-line × 1.4 at 35 mph">🚗 Leave by ' + esc(hm(x.leaveBy)) + (x.tight ? ' · ⚠ too tight' : '') + '</span>';
-    }
+    if (rs.length && W._gcDriveTimes) html += W._gcDriveTimes.listChip(rs[0], day);   /* __GC_PATCH_DRIVETIMES__: my own view + my route stops only, from home, road times */
     var have = tds[iT].querySelector('.gc-sp-cell');
     if (!html) { if (have) have.remove(); return; }
     if (have && have.__h === html) return;
@@ -326228,7 +326228,8 @@ function tick(){
 SI.call(W, tick, 1500);   /* the page only — no cloud call */
 
 W._gcSchedPlus = { locked: lockWhy, planMove: planMove, planDrag: planDrag, applyMoves: applyMoves, undo: undo, planWeather: planWeather, crewConflicts: crewConflicts, crewsOf: crewsOf, crewFor: crewFor,
-  driveDay: driveDay, driveMin: driveMin, miles: miles, tplFromJob: tplFromJob, tplDates: tplDates, tplSave: tplSave, tplApply: tplApply, tplArchive: tplArchive, tplLoad: tplLoad, templates: templates,
+  driveDay: driveDay, driveMin: driveMin, miles: miles, placeOf: placeOf, tmin: tmin, hm: hm,   /* patch DRIVETIMES */
+  tplFromJob: tplFromJob, tplDates: tplDates, tplSave: tplSave, tplApply: tplApply, tplArchive: tplArchive, tplLoad: tplLoad, templates: templates,
   openDrag: openDrag, openWeather: openWeather, openDrive: function(day){ DRV.open = true; if (d10(day)) DRV.day = day; paintBar(); paintDrive(true); return !!D.getElementById('gc-sp-drive'); }, close: panelClose, outdoor: function(t){ return OUTDOOR_RX.test(s(t)); },
   addWork: addWork, workDiff: workDiff, canUse: canUse, tick: tick, state: function(){ return { panel: PN.kind, tpl: { n: (TPL.list || []).length, pick: TPL.pick, preview: TPL.preview ? TPL.preview.length : 0 }, crews: crewIndex().list.length, drive: DRV }; } };
 try { console.log('[GC] 📅 Schedule plus — templates, drag, crews, weather day, drive time (patch SCHEDPLUS) — _gcSchedPlus.state()'); } catch (e) {}
@@ -328202,3 +328203,4 @@ try { console.log('[GC] 🧰 PM job hub on the phone: Next up · This job · My 
 })(window, document);
 </script>
 <script src="filedl.js" defer></script>   <!-- patch FILEDL: job file rows open / download whatever their record shape -->
+<script src="drivetimes.js" defer></script>   <!-- __GC_PATCH_DRIVETIMES__: drive times on My Schedule only, from home, road times -->

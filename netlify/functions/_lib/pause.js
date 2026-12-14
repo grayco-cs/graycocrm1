@@ -31,7 +31,8 @@ const ALLOW_WRITE_HOSTS = [
   /^api\.anthropic\.com$/i, /^api\.openai\.com$/i, /^api\.deepgram\.com$/i,
   /(^|\.)companycam\.com$/i, /^developer\.api\.autodesk\.com$/i, /(^|\.)tracerfy\.com$/i,
   /^challenges\.cloudflare\.com$/i, /^oauth2\.googleapis\.com$/i, /^accounts\.google\.com$/i, /^www\.googleapis\.com$/i,
-  /^solar\.googleapis\.com$/i, /^tile\.googleapis\.com$/i, /^maps\.googleapis\.com$/i, /^oauth\.platform\.intuit\.com$/i,
+  /^solar\.googleapis\.com$/i, /^tile\.googleapis\.com$/i, /^routes\.googleapis\.com$/i,   /* patch DRIVETIMES: road drive times — a POST that only reads */
+  /^maps\.googleapis\.com$/i, /^oauth\.platform\.intuit\.com$/i,
   /^www\.linkedin\.com$/i, /^tools\.brightlocal\.com$/i, /^api\.bls\.gov$/i,   /* patch PRICEUP: BLS price index — a POST that only reads */
   /^localhost$/i, /^127\.0\.0\.1$/i
 ];
