@@ -13,7 +13,10 @@
 'use strict';
 const crypto = require('crypto');
 
-const TYPES = ['line', 'rect', 'area', 'count', 'note'];
+/* patch PLANMEASURE: + wall / perimeter, area cut-outs (deducts), roof pitch, a color, a sheet's rotation / sheet number / where its scale
+   came from; the math is the viewer's own planmeasure-core.js (one formula for the page, the CSV and these totals). */
+const PM = require('../../../planmeasure-core.js');
+const TYPES = ['line', 'wall', 'perimeter', 'rect', 'area', 'count', 'note'];
 const MAX_ITEMS = 1500, MAX_PTS = 400;
 function s(v){ return v == null ? '' : String(v); }
 function n(v){ const x = Number(v); return isFinite(x) ? x : 0; }
@@ -26,7 +29,12 @@ function clean(doc, file){
   const pages = {};
   Object.keys(doc.pages || {}).slice(0, 500).forEach(function(k){
     const pg = Math.round(n(k)); const p = doc.pages[k] || {};
-    if (pg >= 1 && n(p.ppf) > 0 && n(p.ppf) < 1e6) pages[pg] = { ppf: n(p.ppf), label: clip(p.label, 40) };
+    if (!(pg >= 1)) return;
+    const o = {};
+    if (n(p.ppf) > 0 && n(p.ppf) < 1e6) { o.ppf = n(p.ppf); o.label = clip(p.label, 60); if (p.src) o.src = clip(p.src, 20); }
+    if ([90, 180, 270].indexOf(n(p.rot)) >= 0) o.rot = n(p.rot);
+    if (p.sheet) o.sheet = clip(p.sheet, 30);
+    if (Object.keys(o).length) pages[pg] = o;
   });
   const items = (Array.isArray(doc.items) ? doc.items : []).slice(0, MAX_ITEMS).map(function(m){
     if (!m || TYPES.indexOf(m.type) < 0) return null;
@@ -37,38 +45,18 @@ function clean(doc, file){
     if (n(m.height) > 0) o.height = Math.min(1000, n(m.height));
     if (n(m.depth) > 0) o.depth = Math.min(1000, n(m.depth));
     if (m.type === 'note') o.text = clip(m.text, 1000);
+    if (/^#[0-9a-f]{6}$/i.test(s(m.color))) o.color = s(m.color);
+    if ((m.type === 'area' || m.type === 'rect') && m.pitch != null) o.pitch = clip(m.pitch, 20);
+    if ((m.type === 'area' || m.type === 'rect') && Array.isArray(m.deducts)) o.deducts = m.deducts.slice(0, 50).map(function(d){ return (Array.isArray(d) ? d : []).slice(0, MAX_PTS).map(function(p){ return [Math.round(n(p && p[0]) * 100) / 100, Math.round(n(p && p[1]) * 100) / 100]; }); }).filter(function(d){ return d.length >= 3; });
     if (m.at) o.at = clip(m.at, 30);
     return o;
   }).filter(Boolean);
-  return { v: 2, file: { name: clip(file && file.name, 200), type: clip(file && file.type, 60) }, pages: pages, items: items };
+  return { v: 3, file: { name: clip(file && file.name, 200), type: clip(file && file.type, 60) }, pages: pages, items: items };
 }
 
-/* ── the math (the bid site's page uses the same formulas) ── */
-function dist(a, b){ return Math.hypot(b[0] - a[0], b[1] - a[1]); }
-function pathLen(p){ let t = 0; for (let i = 1; i < p.length; i++) t += dist(p[i - 1], p[i]); return t; }
-function ringPts(m){ if (m.type !== 'rect') return m.pts; const a = m.pts[0], b = m.pts[1] || a; return [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]]; }
-function areaPx(p){ let t = 0; for (let i = 0; i < p.length; i++) { const j = (i + 1) % p.length; t += p[i][0] * p[j][1] - p[j][0] * p[i][1]; } return Math.abs(t) / 2; }
-function qty(m, ppf){
-  if (m.type === 'count') return { ea: m.pts.length };
-  if (m.type === 'note' || !(ppf > 0)) return {};
-  if (m.type === 'line') { const lf = pathLen(m.pts) / ppf; const o = { lf: lf }; if (m.height) o.wallSf = lf * m.height; return o; }
-  const r = ringPts(m); if (r.length < 3) return {};
-  const sf = areaPx(r) / (ppf * ppf), lf = (pathLen(r) + dist(r[r.length - 1], r[0])) / ppf;
-  const o = { sf: sf, lf: lf }; if (m.depth) o.cy = sf * m.depth / 12 / 27; return o;
-}
-const DEF = { line: 'Line', rect: 'Area', area: 'Area', count: 'Count' };
-/* totals grouped by name + unit, over one or more takeoff docs */
-function totals(docs){
-  const g = {}, order = [];
-  function add(name, unit, v, note){ if (!(v > 0)) return; const k = name.toLowerCase() + '|' + unit; if (!g[k]) { g[k] = { name: name, unit: unit, qty: 0, n: 0, notes: [] }; order.push(k); } g[k].qty += v; g[k].n++; if (note && g[k].notes.length < 5) g[k].notes.push(note); }
-  (docs || []).forEach(function(d){ (d.items || []).forEach(function(m){
-    const ppf = d.pages && d.pages[m.page] && d.pages[m.page].ppf, q = qty(m, ppf), nm = s(m.name).trim() || DEF[m.type] || '';
-    if (m.type === 'line') { add(nm, 'LF', q.lf, m.note); add(nm + ' (wall)', 'SF', q.wallSf); }
-    else if (m.type === 'rect' || m.type === 'area') { add(nm, 'SF', q.sf, m.note); add(nm + ' (perimeter)', 'LF', q.lf); add(nm, 'CY', q.cy); }
-    else if (m.type === 'count') add(nm, 'EA', q.ea, m.note);
-  }); });
-  return order.map(function(k){ const x = g[k]; return { name: x.name, unit: x.unit, qty: Math.round(x.qty * (x.unit === 'EA' ? 1 : 100)) / (x.unit === 'EA' ? 1 : 100), n: x.n, notes: x.notes }; });
-}
+/* ── the math: planmeasure-core.js (the viewer's own; wall / perimeter / cut-outs / roof pitch included) ── */
+function qty(m, ppf){ return PM.measure(m, ppf); }
+function totals(docs){ return PM.totals(docs || []); }
 function summaryText(rows){ return rows.map(function(r){ return '• ' + r.name + ': ' + r.qty.toLocaleString('en-US') + ' ' + r.unit + (r.notes.length ? ' — ' + r.notes.join('; ').slice(0, 200) : ''); }).join('\n'); }
 
 /* ── a measure ticket: portal.grayco-cs.com → the bid site's measure tool for one CRM plan file (no bid-site sign-in needed).

@@ -3997,6 +3997,8 @@ async function takeoffsAct(who, body){
     if (who.isSupplier) throw Fail(403, 'Subcontractors only.');
     const jobId = s(body.jobId); if (!okId(jobId)) throw Fail(400, 'Pick a job.');
     owner = who.isAdmin ? 'gc' : who.profile.id; job = jobId;
+    /* patch PLANMEASURE: GrayCo staff look at one sub's takeoff on the bid — read-only (get / job), never saved over */
+    if (who.isAdmin && body.sub != null) { if (!okId(s(body.sub)) || /^(gc|crm\.)/.test(s(body.sub))) throw Fail(400, 'Pick a sub.'); if (op !== 'get' && op !== 'job') throw Fail(403, 'A sub\'s takeoff is read-only for GrayCo.'); owner = s(body.sub); }
     if (!who.isAdmin) { const sc = await subScope(who); if (!sc.jobs[jobId]) throw Fail(403, 'That job is not open to you.'); body._job = sc.jobs[jobId].data; }
     if (op !== 'job') {
       file = { name: s(body.file && body.file.name).slice(0, 200), type: s(body.file && body.file.type).slice(0, 60) };
@@ -4889,6 +4891,7 @@ Object.assign(exports._hub, { schedKvUpd });   /* patch PREBID: the pre-bid meet
 Object.assign(exports._hub, { signAll });   /* patch BIDPDF3: 📊 All bids opens a bid-site bid PDF (a signed link, staff only) */
 Object.assign(exports._hub, { subBlockApply, subBlockUndo, subBlockAct, sbkWho });   /* patch SUBBLOCK */
 exports._pick = { pickPeople, pickMark, pickCheck, pickLoad, pickWants, staffUsers };   /* patch PICKROLES (tests) */
-exports._atGate = { kvRead: kvRead, atShared: atShared };   /* patch AUTOTAKEOFF: tests (the internal-only gate) */
+exports._atGate = { kvRead: kvRead, atShared: atShared };
+exports._pm = { takeoffsAct: takeoffsAct };   /* patch PLANMEASURE: tests (who may read / save which takeoff) */   /* patch AUTOTAKEOFF: tests (the internal-only gate) */
 /* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
 exports.handler = require('./_lib/pubguard.js').wrap('subportal', exports.handler, { preset: 'portal' });
