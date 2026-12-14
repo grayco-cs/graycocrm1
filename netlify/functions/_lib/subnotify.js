@@ -48,6 +48,7 @@ const KINDS = [
   ['plans_posted', 'Bids', 0, 'Plans / bid items posted', 'Plans or bid items added to a job they asked about.'],
   ['bid_due', 'Bids', 1, 'Bid due reminder', 'Only when the bid is due within 24 hours AND the sub said "I\'m bidding" AND has not sent a bid.'],
   ['addendum', 'Bids', 1, 'Addendum / due date changed', 'Only when it changes the scope or the due date AND the sub is bidding (said "I\'m bidding" or already bid).'],
+  ['bid_intent', 'Bids', 1, 'Are you bidding? (one nudge)', 'patch INVONCE: once per sub per bid job — downloaded and no answer (2 days after the first download or 5 days before due, whichever first), or only viewed with the bid due within 7 days. Three one-tap answer links. Never after the due date or once they answered.'],
   ['bid_update', 'Bids', 0, 'Bid job update', 'A general update on a bid job (details, bidding closed / open).'],
   ['qa_answer', 'Bids', 0, 'Question answered', 'GrayCo\'s answer to a bid question (to every bidder or to the one who asked).'],
   ['bid_note', 'Bids', 0, 'Note / question on their bid', 'GrayCo asks about a scope line or comments on their bid.'],

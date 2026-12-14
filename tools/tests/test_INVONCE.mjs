@@ -180,6 +180,84 @@ const dir = await call({ action: 'crm-subs', contacts: true, jobId: 'J1' }, 't-a
 const dirMail = JSON.stringify(dir.j.subs || []);
 ok('E5 the bid site\'s invite search: no pending sign-up\'s e-mail under another company; staff never listed', dir.code === 200 && !dirMail.includes('caleb@otherco.example') && !/grayco-cs\.com/.test(dirMail), dir.j.error || '');
 
+console.log('G. "Are you bidding?" (bid intent + the one nudge)');
+const BI = require(path.join(ROOT, 'netlify/functions/_lib/bidintent.js'));
+const AUTO = require(path.join(ROOT, 'netlify/functions/_lib/automations.js'));
+const BIF = require(path.join(ROOT, 'netlify/functions/bid-intent.js'));
+ok('G1 bid_intent_nudge registered, ON by default; its sub notice kind is a bid notice (quiet hours hold it)', AUTO.BY.bid_intent_nudge && AUTO.BY.bid_intent_nudge.defaultOn === true && SN.BY.bid_intent && SN.BY.bid_intent.group === 'Bids');
+{ const d = Date.parse('2027-02-01T12:00:00Z'), due = d + 10 * 864e5, h = 3600e3;
+  ok('G2 the timing rule: downloaded → 2 days after the first download or 5 days before due (first); viewed only → 7 days before due; neither → never',
+    BI.nudgeAt({ dueMs: due, firstDownload: d }) === d + 2 * 864e5 && BI.nudgeAt({ dueMs: d + 4 * 864e5, firstDownload: d }) === d - 864e5 && BI.nudgeAt({ dueMs: due, firstView: d }) === due - 7 * 864e5 && BI.nudgeAt({ dueMs: due }) === null && !!h); }
+const NOW = SN._D.now(), dayOf = ms => new Date(ms - 6 * 3600e3).toISOString().slice(0, 10), agoIso = dd => new Date(NOW - dd * 864e5).toISOString();
+putRow('users', 'u_delta', Object.assign({}, uBase, { id: 'u_delta', authUserId: 'auth-delta', email: 'bids@deltaframe.example', name: 'Dee Example', company: 'Delta Framing', trades: ['Framing'], phone: '9015550101' }), { user_id: 'u_delta', email: 'bids@deltaframe.example' });
+putRow('users', 'u_far', Object.assign({}, uBase, { id: 'u_far', authUserId: 'auth-far', email: 'office@fardrywall.example', name: 'Fay Example', company: 'Far Away Drywall', trades: ['Drywall'] }), { user_id: 'u_far', email: 'office@fardrywall.example' });
+const mkJob = (id, days, extra) => putRow('jobs', id, Object.assign({ id, title: 'Demo ' + id + ' Package', address: '1 Sample Way, Memphis, TN 38103', zip: '38103', status: 'open', visibility: 'public', tradesSought: 'Framing, Drywall', bidDueDate: dayOf(NOW + days * 864e5), createdAt: agoIso(5) }, extra || {}));
+const WHO = { u_both: ['Ben Sample', 'Bluff City Interiors'], u_delta: ['Dee Example', 'Delta Framing'], u_far: ['Fay Example', 'Far Away Drywall'] };
+const act = (job, uid, kind, ago) => putRow('activity', 'a_' + job + '_' + uid + '_' + kind, { id: 'a_' + job + '_' + uid + '_' + kind, jobId: job, userId: uid, userName: WHO[uid][0], userCompany: WHO[uid][1], kind, at: agoIso(ago) }, { job_id: job, user_id: uid });
+mkJob('J5', 10); act('J5', 'u_both', 'download', 3); act('J5', 'u_both', 'view', 3); act('J5', 'u_delta', 'view', 1); act('J5', 'u_far', 'view', 2);
+const SENT = []; const send0 = SN.send; SN.send = async n => { SENT.push(n); return send0(n); };
+MAIL.length = 0; QST = null;
+let sw = await BI.nudgeSweep();
+const nm = MAIL.filter(m => /Are you bidding/.test(m.subject));
+ok('G3 downloaded 3 days ago, no answer → ONE e-mail with three one-tap links; only viewed, due in 10 days → nothing', nm.length === 1 && nm[0].to === 'est@bluffcity.example' && (nm[0].html.match(/\/\.netlify\/functions\/bid-intent\?t=/g) || []).length === 3 && /Yes, I&#39;m bidding|Yes, I'm bidding/.test(nm[0].html) && /No, not this one/.test(nm[0].html) && /Not sure yet/.test(nm[0].html), { sw, to: MAIL.map(m => m.to) });
+ok('G4 it names no other sub and no price', !/deltaframe|fardrywall|Delta Framing|Far Away|\$\s?\d/.test(nm[0] ? nm[0].html : 'x'));
+ok('G5 no Twilio → no text asked for', SENT.length === 1 && !SENT[0].phone && !SENT[0].text);
+MAIL.length = 0; sw = await BI.nudgeSweep();
+ok('G6 the next run → nothing (max one nudge per sub per bid)', MAIL.length === 0 && sw.sent === 0, sw);
+const lnk = (nm[0] ? nm[0].html : '').match(/bid-intent\?t=([^"&<]+)/g) || [], tokOf = i => decodeURIComponent(lnk[i].split('t=')[1]);
+const tokNo = lnk.map((x, i) => tokOf(i)).find(k => (BI.readToken(k) || {}).intent === 'no');
+const pg = await BIF.handler({ httpMethod: 'GET', queryStringParameters: { t: tokNo } });
+const afterGet = rowsOf('intents').some(r => r.data.jobId === 'J5' && r.data.userId === 'u_both');
+const pRes = await BIF.handler({ httpMethod: 'POST', body: JSON.stringify({ t: tokNo }) });
+const pWhy = await BIF.handler({ httpMethod: 'POST', body: JSON.stringify({ t: tokNo, reason: 'far' }) });
+const intJ5 = rowsOf('intents').map(r => r.data).find(d => d.jobId === 'J5' && d.userId === 'u_both');
+const badTok = await BIF.handler({ httpMethod: 'POST', body: JSON.stringify({ t: tokNo.slice(0, -2) + (tokNo.slice(-2) === 'AA' ? 'BB' : 'AA') }) });
+ok('G7 one tap, no sign-in: the page records it by a POST (a link scanner\'s GET saves nothing); the reason is optional; a changed token is refused',
+  pg.statusCode === 200 && /Saving your answer/.test(pg.body) && !afterGet && pRes.statusCode === 200 && intJ5 && intJ5.intent === 'no' && intJ5.reason === 'far' && intJ5.via === 'link' && badTok.statusCode === 400, { p: pRes.body, intJ5, bad: badTok.statusCode });
+/* viewed only, due within 7 days → nudged; answered → never; past due → never */
+mkJob('J6', 5); act('J6', 'u_delta', 'view', 1);
+mkJob('J7', 10); act('J7', 'u_far', 'download', 4); putRow('intents', 'J7__u_far', { id: 'J7__u_far', jobId: 'J7', userId: 'u_far', intent: 'yes', at: agoIso(1) }, { job_id: 'J7', user_id: 'u_far' });
+mkJob('J8', -1); act('J8', 'u_far', 'download', 6);
+process.env.TWILIO_ACCOUNT_SID = 'AC-test-not-real'; DB.rows.find(r => r.key === 'users/u_delta').data.smsOptIn = true;
+MAIL.length = 0; SENT.length = 0; sw = await BI.nudgeSweep();
+ok('G8 only viewed but due in 5 days → nudged; answered "yes" → not; past the due date → not', MAIL.filter(m => /Are you bidding/.test(m.subject)).map(m => m.to).join() === 'bids@deltaframe.example' && SENT.every(n => n.jobId === 'J6'), { to: MAIL.map(m => m.to), sw });
+ok('G9 Twilio set up AND the sub opted in → the text goes with it (three links in it)', SENT.length === 1 && SENT[0].phone === '9015550101' && (String(SENT[0].text).match(/bid-intent\?t=/g) || []).length === 3);
+delete process.env.TWILIO_ACCOUNT_SID;
+/* quiet hours → the nudge waits for 7 AM (queued, not sent) */
+SN._D.now = () => CST(19, 30); SN._reset(); QST = null; MAIL.length = 0;
+mkJob('J9', 9); act('J9', 'u_far', 'download', 3);
+sw = await BI.nudgeSweep();
+const q9 = ((QST && QST.q) || []).filter(x => x.kind === 'bid_intent');
+ok('G10 7:30 PM → no e-mail now; it waits in the queue for 7 AM (and still counts as the one nudge)', MAIL.length === 0 && q9.length === 1 && !!rowsOf('duenotes').find(r => r.id === 'bin__J9__u_far'), { q: (QST && QST.q || []).map(x => x.kind), sw });
+SN._D.now = () => CST(10, 0); SN._reset(); QST = null; SN.send = send0;
+/* the sub sees only their own answer; staff see everyone's */
+TOK['t-delta'] = 'bids@deltaframe.example'; ACC['bids@deltaframe.example'] = { id: 'auth-delta' };
+putRow('intents', 'J5__u_delta', { id: 'J5__u_delta', jobId: 'J5', userId: 'u_delta', userEmail: 'bids@deltaframe.example', intent: 'yes', expectedBy: dayOf(NOW + 6 * 864e5), at: agoIso(0) }, { job_id: 'J5', user_id: 'u_delta', email: 'bids@deltaframe.example' });
+const subI = await call({ action: 'load', keys: ['intents'] }, 't-delta'), subS = await call({ action: 'my-bidstate' }, 't-delta');
+const stfI = await call({ action: 'load', keys: ['intents'] }, 't-adm');
+const j5 = ((stfI.j.data || {}).intents || []).filter(x => x.jobId === 'J5');
+ok('G11 a sub never gets anyone else\'s answer (load intents → none; my-bidstate → only their own)', ((subI.j.data || {}).intents || []).length === 0 && Object.keys((subS.j.intentInfo) || {}).every(k => (subS.j.intentInfo[k] || {}).intent) && !JSON.stringify(subS.j).includes('far') && (subS.j.intentInfo || {}).J5 && subS.j.intentInfo.J5.intent === 'yes', { subI: subI.j, subS: subS.j.intentInfo });
+ok('G12 staff get each answer with its reason / expected date', j5.some(x => x.userId === 'u_both' && x.intent === 'no' && x.reason === 'far') && j5.some(x => x.userId === 'u_delta' && x.intent === 'yes' && x.expectedBy), j5);
+const ch = await call({ action: 'bid-intent', jobId: 'J5', intent: 'maybe' }, 't-delta');
+ok('G13 the answer can be changed later (yes → not sure yet)', ch.j.ok && rowsOf('intents').find(r => r.id === 'J5__u_delta').data.intent === 'maybe', ch.j);
+await call({ action: 'bid-intent', jobId: 'J5', intent: 'yes', expectedBy: dayOf(NOW + 6 * 864e5) }, 't-delta');
+
+console.log('H. bid-site manual adds = approval (approvers only)');
+putRow('users', 'u_pend2', Object.assign({}, uBase, { id: 'u_pend2', authUserId: 'auth-p2', approved: false, email: 'two@pendtwo.example', name: 'Pia Pending', company: 'Pend Two Drywall', trades: ['Drywall'] }), { user_id: 'u_pend2', email: 'two@pendtwo.example' });
+putRow('users', 'u_pend3', Object.assign({}, uBase, { id: 'u_pend3', authUserId: 'auth-p3', approved: false, email: 'three@pendthree.example', name: 'Pol Pending', company: 'Pend Three Drywall', trades: ['Drywall'] }), { user_id: 'u_pend3', email: 'three@pendthree.example' });
+ACC['office@staff.example'] = { id: 'auth-office' }; TOK['t-off'] = 'office@staff.example';
+putRow('users', 'u_off', { id: 'u_off', authUserId: 'auth-office', role: 'admin', approved: true, email: 'office@staff.example', name: 'Demo Office' }, { user_id: 'u_off', email: 'office@staff.example' });
+MAIL.length = 0;
+let h1 = await call({ action: 'invite-send', jobId: 'J1', emails: ['two@pendtwo.example'] }, 't-adm');
+const p2 = rowsOf('users').find(x => x.id === 'u_pend2').data;
+ok('H1 an admin types a pending sub\'s e-mail on the bid site → sent, and they are approved "by … via manual bid invite"', h1.code === 200 && MAIL.length === 1 && p2.approved === true && p2.approvedVia === 'manual bid invite' && /via manual bid invite/.test(p2.approvedNote) && (h1.j.approved || []).includes('two@pendtwo.example'), { h1: h1.j.error || h1.j.approved, p2: p2.approvedNote });
+let h2 = await call({ action: 'invite-send', jobId: 'J1', emails: ['three@pendthree.example', 'newbie@freshsub.example'] }, 't-off');
+const p3 = rowsOf('users').find(x => x.id === 'u_pend3').data, nb = invOf('J1', 'newbie@freshsub.example')[0], i3 = invOf('J1', 'three@pendthree.example')[0];
+ok('H2 the office (not an approver) does the same → sent, but they stay pending (their invite never approves them)', h2.code === 200 && p3.approved === false && i3 && i3.approveOnSignup === false && i3.manual === true && nb && nb.approveOnSignup === false, { e: h2.j.error, p3: p3.approved, i3, nb });
+let h3 = await call({ action: 'invite-send', jobId: 'J1', emails: ['brandnew2@freshsub.example'] }, 't-adm');
+const nb2 = invOf('J1', 'brandnew2@freshsub.example')[0];
+ok('H3 an admin\'s hand-add of someone new → their invite approves them on sign-up (who is kept)', h3.code === 200 && nb2 && nb2.approveOnSignup === true && nb2.approvedBy === 'bidadmin@staff.example', nb2);
+
 /* ── the screens ── */
 console.log('F. the screens (Chromium)');
 const { chromium } = require('playwright');
@@ -217,22 +295,30 @@ const errs = [];
     await p.click('#gcsys-modal [data-sys="send"]');
     await p.waitForSelector('#gcsys-modal [data-inv1-asknotes]', { timeout: 15000 }).catch(() => {});
     const txt = await p.evaluate(() => document.querySelector('#gcsys-modal').innerText);
+    const picks = await p.$$eval('#gcsys-modal [data-sys="pick"][data-e]', l => l.map(x => x.getAttribute('data-e')));
     const fit = await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
     if (SHOTS) await p.screenshot({ path: path.join(SHOTS, name), fullPage: true });
     await ctx.close();
-    return { txt, fit };
+    return { txt, fit, picks };
   };
   const d = await shot(1440, 1000, 'invonce_staff_desktop.png');
   ok('F1 staff send screen: "Already invited (Framing) — Drywall will be added, no new message"; "Who to invite" + "N subs match"; Location unknown listed apart', /Already invited \(Framing\) — Drywall will be added, no new message/.test(d.txt) && /Who to invite/.test(d.txt) && /\d+ subs? match/.test(d.txt) && /Location unknown/.test(d.txt), d.txt.slice(0, 1500));
-  ok('F2 no foreign contact (a pending sign-up), no employee in the picker', !/otherco|grayco-cs|staff\.example/.test(d.txt));
+  /* F2 was a false alarm: the modal's own help text says "a private link to this job on bids.grayco-cs.com", which the old /grayco-cs/ text
+     check matched. The check is now on what really matters — every person row (data-e) and any staff / pending e-mail address in the text. */
+  /* who must never be a row: every bid-site account NOT approved at this moment (pending sub D5 / denied E4 / H1 were approved by the steps
+     above on purpose, so they are fine now) + staff / employees */
+  const notOk = rowsOf('users').map(r => r.data).filter(u => /^(sub|supplier)$/.test(u.role) && u.approved !== true).map(u => u.email);
+  ok('F2 no foreign contact (a pending sign-up), no employee in the picker', d.picks.length > 0 && notOk.includes('caleb@otherco.example') && notOk.includes('three@pendthree.example') && !d.picks.some(e => notOk.includes(e) || /@grayco-cs\.com|staff\.example/.test(e)) && !/caleb@otherco|three@pendthree|@grayco-cs\.com|@staff\.example|Caleb Example/.test(d.txt), { picks: d.picks, notOk });
   const m = await shot(390, 844, 'invonce_staff_phone.png', true);
   ok('F3 phone 390: fits, same note', m.fit && /Drywall will be added, no new message/.test(m.txt));
 }
 /* F4 the bid site: the sub's job list shows both trades */
 {
-  const sp = async (w, h, name, mobile) => {
+  const sp = async (w, h, name, mobile, o) => {
+    o = o || {};
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, isMobile: !!mobile, hasTouch: !!mobile, serviceWorkers: 'block' });
-    await ctx.addInitScript(() => { try { localStorage.setItem('gc_auth_v1', JSON.stringify({ access_token: 't-both', refresh_token: 'r-both', expires_at: Math.floor(Date.now() / 1000) + 3600, email: 'est@bluffcity.example', uid: 'auth-both', role: 'sub', roleKnown: true, validatedAt: Date.now() })); } catch (e) {} });
+    const au = o.auth || { access_token: 't-both', refresh_token: 'r-both', email: 'est@bluffcity.example', uid: 'auth-both', role: 'sub' };
+    await ctx.addInitScript(a => { try { localStorage.setItem('gc_auth_v1', JSON.stringify(Object.assign({ expires_at: Math.floor(Date.now() / 1000) + 3600, roleKnown: true, validatedAt: Date.now() }, a))); } catch (e) {} }, au);
     const p = await ctx.newPage(); p.on('pageerror', e => errs.push('bids: ' + e.message));
     await p.route('**/*', async rt => { const rq = rt.request(), u = new URL(rq.url());
       if (u.host === 'sb.test' || /supabase\.co$/.test(u.host)) { if (rq.method() === 'OPTIONS') return rt.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } }); const x = await sbFetch('https://sb.test' + u.pathname + u.search, { method: rq.method(), headers: rq.headers(), body: rq.postData() }); return rt.fulfill({ status: x.status, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: await x.text() }); }
@@ -243,8 +329,10 @@ const errs = [];
       if (fs.existsSync(f) && fs.statSync(f).isFile()) return rt.fulfill({ path: f });
       if (fs.existsSync(f2) && fs.statSync(f2).isFile()) return rt.fulfill({ path: f2 });
       return rt.fulfill({ status: 404, body: '' }); });
-    await p.goto('https://bids.test/');
+    await p.goto('https://bids.test/' + (o.q || ''));
+    if (o.run) { const r = await o.run(p).catch(e => ({ err: String(e && e.message || e).slice(0, 300) })); const fit = await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1); if (SHOTS) await p.screenshot({ path: path.join(SHOTS, name), fullPage: false }); await ctx.close(); return Object.assign({ fit }, r); }
     const got = await p.waitForSelector('[data-inv-trades]', { timeout: 30000 }).catch(() => null);
+    if (got) await got.scrollIntoViewIfNeeded().catch(() => {});
     const v = got ? await got.getAttribute('data-inv-trades') : '';
     const fit = await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
     if (SHOTS) await p.screenshot({ path: path.join(SHOTS, name), fullPage: false });
@@ -254,6 +342,22 @@ const errs = [];
   ok('F4 the sub\'s bid portal lists both invited trades (Framing, Drywall)', a.v === 'Framing|Drywall', a);
   const b = await sp(390, 844, 'invonce_sub_phone.png', true);
   ok('F5 phone 390: the same, fits', b.v === 'Framing|Drywall' && b.fit, b);
+  /* F7 the sub opens a job → "Are you bidding this?" at the top; "No" → the optional reasons; the plans are not blocked */
+  const ask = async p => { const el = await p.waitForSelector('[data-bidintent="J4"]', { timeout: 30000 }); await el.scrollIntoViewIfNeeded(); const txt = await el.innerText();
+    return { txt }; };
+  const c1 = await sp(1440, 1000, 'invonce_intent_ask_desktop.png', false, { q: '?open=J4', run: ask });
+  ok('F7 the sub\'s job page asks "Are you bidding this?" [Yes, I\'m bidding] [No, not this one] [Not sure yet]', /Are you bidding this\?/.test(c1.txt || '') && /Yes, I.m bidding/.test(c1.txt) && /No, not this one/.test(c1.txt) && /Not sure yet/.test(c1.txt), c1);
+  const c2 = await sp(390, 844, 'invonce_intent_no_phone.png', true, { q: '?open=J4', run: async p => { await ask(p); await p.click('[data-bidintent-no="J4"]'); const r = await p.waitForSelector('[data-bidintent-reasons="J4"]', { timeout: 10000 }); await r.scrollIntoViewIfNeeded(); return { txt: await (await p.$('[data-bidintent="J4"]')).innerText() }; } });
+  ok('F8 phone: "No, not this one" saved, the optional reasons offered, fits; the answer can be changed', /Not bidding this one/.test(c2.txt || '') && /Too far/.test(c2.txt) && /Change/.test(c2.txt) && c2.fit && rowsOf('intents').find(r => r.id === 'J4__u_both').data.intent === 'no', c2);
+  /* F9 staff: the job's activity cards — badges next to views / downloads, the summary, "Not bidding" at the bottom */
+  const staffRun = async p => { const s = await p.waitForSelector('[data-bi-summary]', { timeout: 30000 }); await s.scrollIntoViewIfNeeded(); const sum = await s.innerText();
+    const badges = await p.$$eval('[data-bi-badge]', l => l.map(x => x.getAttribute('data-bi-badge') + '|' + x.innerText)); return { sum, badges }; };
+  const ADM = { access_token: 't-adm', refresh_token: 'r-adm', email: 'bidadmin@staff.example', uid: 'auth-bidadmin', role: 'admin' };
+  const s1 = await sp(1440, 1000, 'invonce_intent_staff_desktop.png', false, { q: '?open=J5', auth: ADM, run: staffRun });
+  ok('F9 staff card badges: "Bidding · by <date>" (green), "Not bidding · too far" (gray), "No answer"; summary "Bidding 1 · Not bidding 1 · No answer 1"; not bidding last',
+    /Bidding 1 · Not bidding 1 · No answer 1/.test(s1.sum || '') && (s1.badges || []).some(b => /^yes\|Bidding · by \d{4}-/.test(b)) && (s1.badges || []).some(b => b === 'no|Not bidding · too far') && (s1.badges || []).some(b => b === 'none|No answer') && /^no\|/.test((s1.badges || []).slice(-1)[0] || ''), s1);
+  const s2 = await sp(390, 844, 'invonce_intent_staff_phone.png', true, { q: '?open=J5', auth: ADM, run: staffRun });
+  ok('F10 staff phone 390: the same, fits', /Bidding 1/.test(s2.sum || '') && s2.fit, s2);
 }
 await browser.close();
 ok('F6 no page errors, no dialogs', !errs.length, errs);

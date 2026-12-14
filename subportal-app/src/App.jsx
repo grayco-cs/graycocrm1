@@ -2805,7 +2805,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
    reminders (the same ones e-mailed by the morning run, netlify/functions/_lib/bidmail.js dueReminders) on top of the job list. */
 const BRS = { v: { notes: [], intents: {} }, subs: new Set(), at: 0 };
 function brSet(v) { BRS.v = v; BRS.subs.forEach(f => f(v)); }
-function brLoad(force) { if (!force && Date.now() - BRS.at < 30000) return Promise.resolve(BRS.v); BRS.at = Date.now(); return api('my-bidstate', {}).then(r => { brSet({ notes: (r && r.notes) || [], intents: (r && r.intents) || {} }); return BRS.v; }).catch(() => BRS.v); }
+function brLoad(force) { if (!force && Date.now() - BRS.at < 30000) return Promise.resolve(BRS.v); BRS.at = Date.now(); return api('my-bidstate', {}).then(r => { brSet({ notes: (r && r.notes) || [], intents: (r && r.intents) || {}, intentInfo: (r && r.intentInfo) || {} }); return BRS.v; }).catch(() => BRS.v); }
 function useBidState(on) { const [v, setV] = useState(BRS.v); useEffect(() => { BRS.subs.add(setV); if (on) brLoad(); return () => { BRS.subs.delete(setV); }; }, [on]); return v; }
 function BidReminders({ t, user, jobs, onOpen }) {
   const st = useBidState(user.role !== 'admin');
@@ -2825,17 +2825,45 @@ function BidReminders({ t, user, jobs, onOpen }) {
     </div>
   );
 }
+/* patch INVONCE (owner: "people that view it and especially download it to say if they are bidding or not"): at the top of the job —
+   "Are you bidding this?" [Yes, I'm bidding] [No, not this one] [Not sure yet]; "No" takes an optional reason, "Yes" an optional expected-by
+   date. Changeable any time; it never blocks the plans. Only their own answer is ever shown. */
+const BI_REASONS = [['busy', 'Too busy', 'Muy ocupado'], ['far', 'Too far', 'Muy lejos'], ['trade', 'Not my trade', 'No es mi oficio'], ['big', 'Too big', 'Muy grande'], ['other', 'Other', 'Otro']];
 function BidIntent({ t, job, showToast }) {
   const st = useBidState(true);
-  const v = (st.intents || {})[job.id] || '';
-  const note = (st.notes || []).find(n => n.jobId === job.id && !n.readAt);
-  async function set(x) { try { await api('bid-intent', { jobId: job.id, intent: x }); brSet({ ...BRS.v, intents: { ...BRS.v.intents, [job.id]: x } }); showToast(t.brSaved); } catch (e) { showToast(e.message, 'error'); } }
+  const info = (st.intentInfo || {})[job.id] || {};
+  const v = info.intent || (st.intents || {})[job.id] || '';
+  const [edit, setEdit] = useState(false);
+  const [exp, setExp] = useState('');
+  const note = (st.notes || []).find(n => n.jobId === job.id && !n.readAt && n.kind !== 'bid_intent');
+  async function set(x, extra) {
+    try { const r = await api('bid-intent', { jobId: job.id, intent: x, ...(extra || {}) });
+      const ni = { intent: x, reason: r && r.reason, expectedBy: r && r.expectedBy };
+      brSet({ ...BRS.v, intents: { ...BRS.v.intents, [job.id]: x }, intentInfo: { ...(BRS.v.intentInfo || {}), [job.id]: ni } }); setEdit(false); showToast(t.brSaved);
+    } catch (e) { showToast(e.message, 'error'); } }
+  const chip = { fontSize: 13, padding: '6px 10px', borderRadius: 999, border: `1px solid ${styles.border}`, background: '#fff', cursor: 'pointer', color: styles.text };
+  const said = v === 'yes' ? Ls("✋ You're bidding this", '✋ Usted va a ofertar') + (info.expectedBy ? Ls(' · expected by ', ' · para el ') + info.expectedBy : '')
+    : v === 'no' ? Ls('🚫 Not bidding this one', '🚫 No va a ofertar este') + (info.reason ? ' · ' + ((BI_REASONS.find(r => r[0] === info.reason) || [])[T.es === t ? 2 : 1] || '') : '')
+    : v === 'maybe' ? Ls('🤔 Not sure yet', '🤔 Todavía no sabe') : '';
   return (
     <div data-bidintent={job.id} style={{ marginBottom: 18, padding: 12, borderRadius: 10, border: `1px solid ${styles.border}`, background: styles.surface }}>
       {note && <div data-bidreminder-job={job.id} style={{ fontWeight: 700, color: '#B45309', marginBottom: 8 }}>🔔 {note.title} — {note.body}</div>}
-      {v ? <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}><b data-bidintent-is={v}>{v === 'yes' ? t.brYouBid : t.brYouNot}</b><Btn size="sm" variant="ghost" data-bidintent-change={job.id} onClick={() => set('')}>{t.brChange}</Btn></div>
-        : <><div style={{ fontSize: 14, marginBottom: 8 }}>{t.brAsk}</div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><Btn size="sm" data-bidintent-yes={job.id} onClick={() => set('yes')}>{t.brBidding}</Btn><Btn size="sm" variant="ghost" data-bidintent-no={job.id} onClick={() => set('no')}>{t.brNot}</Btn></div></>}
+      {v && !edit ? <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <b data-bidintent-is={v}>{said}</b>
+          <Btn size="sm" variant="ghost" data-bidintent-change={job.id} onClick={() => setEdit(true)}>{t.brChange}</Btn>
+          {v === 'yes' && !info.expectedBy && <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}>{Ls('Expected by (optional)', 'Para cuándo (opcional)')}
+            <input type="date" data-bidintent-date={job.id} value={exp} onChange={e => setExp(e.target.value)} style={{ padding: 4, borderRadius: 6, border: `1px solid ${styles.border}` }} />
+            {exp && <Btn size="sm" data-bidintent-datesave={job.id} onClick={() => set('yes', { expectedBy: exp })}>{Ls('Save', 'Guardar')}</Btn>}</span>}
+          {v === 'no' && !info.reason && <span data-bidintent-reasons={job.id} style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', fontSize: 13 }}>{Ls('Why not? (optional)', '¿Por qué no? (opcional)')}
+            {BI_REASONS.map(r => <button key={r[0]} type="button" data-bidintent-reason={r[0]} style={chip} onClick={() => set('no', { reason: r[0] })}>{T.es === t ? r[2] : r[1]}</button>)}</span>}
+        </div>
+        : <><div style={{ fontSize: 15, fontWeight: 700, marginBottom: 8 }}>{Ls('Are you bidding this?', '¿Va a ofertar este trabajo?')}</div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Btn size="sm" data-bidintent-yes={job.id} onClick={() => set('yes')}>{Ls("Yes, I'm bidding", 'Sí, voy a ofertar')}</Btn>
+            <Btn size="sm" variant="ghost" data-bidintent-no={job.id} onClick={() => set('no')}>{Ls('No, not this one', 'No, este no')}</Btn>
+            <Btn size="sm" variant="ghost" data-bidintent-maybe={job.id} onClick={() => set('maybe')}>{Ls('Not sure yet', 'Todavía no sé')}</Btn>
+          </div>
+          <div style={{ fontSize: 12, color: styles.text2, marginTop: 6 }}>{Ls('The plans stay open either way. You can change this later.', 'Los planos siguen abiertos. Puede cambiar esto después.')}</div></>}
     </div>
   );
 }
@@ -8497,6 +8525,8 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
       setEmail(''); setCompany('');
       showToast(r.mailed ? t.inviteMailed + ' (' + r.mailed + ')' + invQueuedNote(r.queued) : (r.queued ? '✉️' + invQueuedNote(r.queued) : t.inviteNotMailed));   /* patch INVITEHOLD */
       if (r.licWarnMsg) showToast(r.licWarnMsg, 'error');   /* patch TRADELIC: invited by hand without a license on file — said, not blocked */
+      if (r.approved && r.approved.length) showToast(Ls('Approved in the portal by your manual invite: ', 'Aprobado en el portal por su invitación manual: ') + r.approved.join(', '));   /* patch INVONCE */
+      if (r.addedOnly && r.addedOnly.length) showToast(Ls('Already invited — the trade was added, no new message', 'Ya invitado — se agregó el oficio, sin mensaje nuevo'));   /* patch INVONCE */
     } catch (e) { showToast(e.message || Ls('Could not send the invite.', 'No se pudo enviar la invitación.'), 'error'); }
     setBusy(false);
   }
@@ -9453,8 +9483,19 @@ function BidSrc({ b, job }) {
   );
 }
 function emailBidTag(b) { const f = b && b.fwdBy; return f ? Ls('✉ forwarded by ', '✉ reenviado por ') + (f.name || f.email) : '✉ e-mailed'; }
+/* patch INVONCE: the staff card's bid-intent badge — "Bidding" (green, + expected date) · "Not bidding" (gray, + reason) · "No answer" */
+const BI_WHY = { busy: 'busy', far: 'too far', trade: 'not my trade', big: 'too big', other: 'other' };
+function BiBadge({ x }) {
+  const i = x && x.intent;
+  const st = i === 'yes' ? { color: '#065F46', background: '#DCFCE7' } : i === 'no' ? { color: '#334155', background: '#E2E8F0' } : { color: '#92400E', background: '#FEF3C7' };
+  const txt = i === 'yes' ? Ls('Bidding', 'Oferta') + (x.expectedBy ? ' · ' + Ls('by ', 'para ') + x.expectedBy : '') : i === 'no' ? Ls('Not bidding', 'No oferta') + (x.reason ? ' · ' + (BI_WHY[x.reason] || '') : '') : i === 'maybe' ? Ls('Not sure yet', 'No sabe aún') : Ls('No answer', 'Sin respuesta');
+  return <span data-bi-badge={i || 'none'} style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, ...st }}>{txt}</span>;
+}
 function ActivityPanel({ t, job, activity, bids, users, me, canEnter, onPut, onGone, showToast }) {   /* patch MANUALBID: + enter / edit / withdraw bids here */
   const [mbOpen, setMbOpen] = useState('');   /* 'card:<userId>' | 'other' */
+  /* patch INVONCE: each sub's "Are you bidding?" answer (staff only — the server gives it to GrayCo staff alone); read once when the panel opens */
+  const [bint, setBint] = useState({});
+  useEffect(() => { let off = false; api('load', { keys: ['intents'] }).then(r => { if (off) return; const m = {}; ((r && r.data && r.data.intents) || []).forEach(x => { if (x && x.jobId === job.id) m[x.userId] = x; }); setBint(m); }).catch(() => {}); return () => { off = true; }; }, [job.id]);
   const jobActivity = activity.filter(a => a.jobId === job.id)
     .sort((a, b) => new Date(b.at) - new Date(a.at));
 
@@ -9487,8 +9528,9 @@ function ActivityPanel({ t, job, activity, bids, users, me, canEnter, onPut, onG
   Object.keys(bidsByCard).forEach(k => { if (bySub[k]) return; const b0 = bidsByCard[k][0];
     bySub[k] = { userId: k, userName: b0.contactName || b0.userName || '', userCompany: b0.userCompany, views: 0, downloads: 0, downloadedPlans: new Set(), firstAt: b0.submittedAt || b0.enteredAt, lastAt: b0.submittedAt || b0.enteredAt || new Date().toISOString(), noActivity: true, onPortal: !!b0.userId }; });
 
-  // Sort subs by most recent activity
-  const subSummaries = Object.values(bySub).sort((a, b) => new Date(b.lastAt) - new Date(a.lastAt));
+  // Sort subs by most recent activity — patch INVONCE: "Not bidding" subs drop to the bottom
+  const subSummaries = Object.values(bySub).sort((a, b) => ((bint[a.userId] || {}).intent === 'no') - ((bint[b.userId] || {}).intent === 'no') || new Date(b.lastAt) - new Date(a.lastAt));
+  const biCount = { yes: 0, no: 0, none: 0 }; subSummaries.forEach(x => { const i = (bint[x.userId] || {}).intent; if (i === 'yes') biCount.yes++; else if (i === 'no') biCount.no++; else biCount.none++; });
 
   function timeAgo(iso) {
     const s = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
@@ -9527,6 +9569,7 @@ function ActivityPanel({ t, job, activity, bids, users, me, canEnter, onPut, onG
         </div>
       ) : (
         <>
+          <div data-bi-summary="1" style={{ fontSize: 13, fontWeight: 600, color: styles.text, marginBottom: 8 }}>{Ls('Bidding', 'Ofertan')} {biCount.yes} · {Ls('Not bidding', 'No ofertan')} {biCount.no} · {Ls('No answer', 'Sin respuesta')} {biCount.none}</div>
           {/* PER-SUB SUMMARY */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
             {subSummaries.map(s => {
@@ -9588,6 +9631,7 @@ function ActivityPanel({ t, job, activity, bids, users, me, canEnter, onPut, onG
                         <span style={{ color: styles.text3 }}> ({s.downloadedPlans.size} {Ls('unique', 'distintos')})</span>
                       )}
                     </span>
+                    <BiBadge x={bint[s.userId]} />
                     <span style={{ marginLeft: 'auto', color: styles.text3, fontSize: 11 }}>
                       {Ls('last:', 'última:')} {timeAgo(s.lastAt)}
                     </span>

@@ -1189,6 +1189,10 @@ async function loadKey(who, key, ctx){
     if (!who.approved) return [];
     return (await listRows([eq('collection', 'planreqs'), eq('user_id', who.profile.id)])).map(function(r){ return subReqView(r.data); });   /* patch PLANREQ: their own, never anyone else's */
   }
+  if (key === 'intents') {   /* patch INVONCE: the subs' "Are you bidding?" answers — GrayCo staff only; a sub gets their own through my-bidstate, never anyone else's */
+    if (!who.isAdmin) return [];
+    return require('./_lib/bidintent.js').staffView((await listRows([eq('collection', 'intents')])).map(function(r){ return r.data; }));
+  }
   if (COLLECTIONS.indexOf(key) > -1) {
     if (who.isAdmin) {
       if (key === 'users') { const us = await staffUsers(), se = await seniorEst(ctx);   /* patch BIDEST: who the Senior Estimator is (the edit form's default) */
@@ -3561,6 +3565,15 @@ function limited(ip, max){
    B. 📧 Invite (a sub or a supplier) on a bid job → the invite e-mail goes out AT ONCE (no approval queue): "GrayCo invited you to bid:
       <project>" with their sign-in link (an account already) or their sign-up link (the invite token: approved on sign-up, linked to
       the job; ?as=supplier opens the supplier sign-up). Its switch: Admin → 📧 Bid site e-mails → Invite e-mail (on). */
+/* patch INVONCE: who may approve through a manual invite on the bid site — the CRM's own rule (bid-hub canAward: an admin, an estimator, a PM
+   on their own job), by role from gc_staff / the CRM people list, never a name */
+async function invCanApprove(who, job){
+  try {
+    const r = await staffRolesOf(who, null), role = s(who.staff && who.staff.role);
+    const admin = !!r.admin || require('./_lib/staff-role.js').isAdmin({ role: role, email: who.email }, s(process.env.LEAD_ADMINS));
+    return !!(await require('./bid-hub.js')._test.canAward({ email: low(who.email), name: s(who.staff && who.staff.name), role: role, admin: admin, estimator: !!r.estimator }, job));
+  } catch (e) { return false; }
+}
 async function inviteSend(who, body){
   if (!who.isAdmin) throw Fail(403, 'GrayCo staff only.');
   const jobId = s(body.jobId), jr = okId(jobId) ? await getRow('jobs', jobId) : null;
@@ -3605,7 +3618,7 @@ async function inviteSend(who, body){
   /* patch INVONCE: approved only — a bulk / group invite never reaches a bid-site account that is pending / denied / archived; one typed by hand goes
      (marked manual; it does not approve them here) · one invite per sub per job: already sent → the trade is added, no second e-mail */
   const INO = require('./_lib/invonce.js'), onceTr = (Array.isArray(body.trades) ? body.trades : []).map(function(x){ return s(x).slice(0, 60); }).filter(Boolean).slice(0, 20);
-  const notApproved = [], addedOnly = [];
+  const notApproved = [], addedOnly = [], approveNow = []; let canApprove = null;
   for (let i = emails.length - 1; i >= 0; i--) { const st = INO.statusOf(accts[emails[i]] || null, null); if (st && body.skipDnu) { notApproved.push({ email: emails[i], status: st }); emails.splice(i, 1); } }
   for (const e of emails) {
     const acct = accts[e], sup = acct ? acct.role === 'supplier' : asSup;
@@ -3615,6 +3628,13 @@ async function inviteSend(who, body){
     }
     const inv = Object.assign({}, have[e] || { id: 'i_' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex'), jobId: jobId, email: e, token: crypto.randomBytes(16).toString('hex'), createdAt: at, createdBy: who.email, via: 'bidsite' }, { as: sup ? 'supplier' : 'sub' }, coName ? { company: coName } : {});
     { const all = INO.uniq(INO.invTrades(inv).concat(onceTr)); if (all.length) inv.trades = all; if (!body.skipDnu) { inv.manual = true; inv.manualBy = who.email; } }   /* patch INVONCE */
+    if (!body.skipDnu) {   /* patch INVONCE (owner: a manual invite is his approval override): an approver's hand-add approves — now (a pending / denied / archived account) or on sign-up (someone new); anyone else's stays pending */
+      const st = acct ? INO.statusOf(acct, null) : '';
+      if (canApprove === null) canApprove = await invCanApprove(who, jr.data);
+      if (acct && st) { if (canApprove) approveNow.push({ acct: acct, was: st }); else inv.approveOnSignup = false; }
+      else if (!acct) { if (canApprove) Object.assign(inv, { approveOnSignup: true, approvedBy: who.email, approvedByName: s(who.staff && who.staff.name) || s(who.profile && who.profile.name) || who.email }); else inv.approveOnSignup = false; }
+      if (acct && st && canApprove) Object.assign(inv, { manualApproved: true, approvedBy: who.email });
+    }
     if (sw.invite) {
       const link = acct ? PORTAL_ORIGIN + '/' : PORTAL_ORIGIN + '/?invite=' + inv.token + '&job=' + encodeURIComponent(jobId) + (sup ? '&as=supplier' : '');
       const m = BM.inviteMail(jr.data, link, !!(acct && acct.lang === 'es'), sup, !!acct, bidContactLine(await fpContact(await bidContactFor(jr.data), e, jr.data), !!(acct && acct.lang === 'es')));   /* patch BIDCONTACT · FAVPHONE: the phone only to a ⭐ Preferred sub */
@@ -3628,7 +3648,17 @@ async function inviteSend(who, body){
     await upsertRows([rowFor('jobs', Object.assign({}, jr.data, { draft: false, visibility: 'private', status: isDraft(jr.data) ? 'open' : jr.data.status, openedPrivateAt: jr.data.openedPrivateAt || at, openedBy: who.email, autoPrivate: false, personOpenedAt: jr.data.personOpenedAt || at, personOpenedBy: who.email, updatedAt: at }))], who.email);
   }
   await upsertRows(rows, who.email);
-  return { ok: true, invites: out, mailed: mailed, queued: queued, sendsAt: sendsAt, mailOff: !sw.invite, addedOnly: addedOnly.length ? addedOnly : undefined, notApproved: notApproved.length ? notApproved : undefined,   /* patch INVONCE */ skippedDnu: skippedDnu, skippedBlocked: skippedBlocked, subBlocked: subBlocked.map(function(x){ return x.email; }), subBlockedMsg: SBK().sayStaff(subBlocked) || undefined,
+  /* patch INVONCE: the approver's hand-adds approved — "approved by <staff> via manual bid invite" on the account (+ its history) and the job's log */
+  const approved = [];
+  for (const x of approveNow) {
+    const nm = s(who.staff && who.staff.name) || s(who.profile && who.profile.name) || who.email, stp = INO.approvalStamp(who.email, nm, jobId);
+    const nx = Object.assign({}, x.acct, stp, { approvedHistory: arr(x.acct.approvedHistory).concat([{ at: stp.approvedAt, by: who.email, via: stp.approvedVia, was: x.was, jobId: jobId }]).slice(-20) });
+    delete nx.archivedAt; delete nx.removedAt; if (nx.active === false) nx.active = true;
+    try { await upsertRows([rowFor('users', nx)], who.email); approved.push(low(x.acct.email)); } catch (e) { console.warn('[subportal] manual approve', e.message); }
+  }
+  if (approved.length) { try { const j2 = (await getRow('jobs', jobId)) || jr; const lg = arr(j2.data.log).concat(approved.map(function(e){ return { at: new Date().toISOString(), by: who.email, what: '✅ ' + e + ' approved by ' + (s(who.staff && who.staff.name) || who.email) + ' via manual bid invite' }; })).slice(-200);
+    await upsertRows([rowFor('jobs', Object.assign({}, j2.data, { log: lg }))], who.email); await PSUBS().mark('profile'); } catch (e) {} }
+  return { ok: true, invites: out, mailed: mailed, queued: queued, sendsAt: sendsAt, mailOff: !sw.invite, approved: approved.length ? approved : undefined, addedOnly: addedOnly.length ? addedOnly : undefined, notApproved: notApproved.length ? notApproved : undefined,   /* patch INVONCE */ skippedDnu: skippedDnu, skippedBlocked: skippedBlocked, subBlocked: subBlocked.map(function(x){ return x.email; }), subBlockedMsg: SBK().sayStaff(subBlocked) || undefined,
     licSkipped: licSkipped.length ? licSkipped : undefined, licSkippedMsg: licSkipped.length ? '⚠ Not invited — no license on file: ' + licSkipped.map(function(x){ return (x.company || x.email) + ' (' + x.trades + ')'; }).join('; ') : undefined,
     licWarn: licWarn.length ? licWarn : undefined, licWarnMsg: licWarn.length ? require('./bid-hub.js')._test.licWarnText(licWarn) : undefined };   /* patch TRADELIC */
 }
@@ -4707,7 +4737,7 @@ async function spHandler(event) {
       const BI = require('./_lib/bidintent.js');
       if (action === 'notes-read') return J(200, await BI.markRead(who.profile.id, body.ids, low(who.profile.email || who.email)));   /* patch SUBQUIET: + notices kept by e-mail */
       const sc = await subScope(who);
-      if (action === 'bid-intent') { try { return J(200, await BI.setIntent(who, sc, s(body.jobId), body.intent, 'bidsite')); } catch (e) { return J(e.status || 500, { error: e.message }); } }
+      if (action === 'bid-intent') { try { return J(200, await BI.setIntent(who, sc, s(body.jobId), body.intent, 'bidsite', { reason: body.reason, reasonText: body.reasonText, expectedBy: body.expectedBy })); } catch (e) { return J(e.status || 500, { error: e.message }); } }
       return J(200, Object.assign({ ok: true }, await BI.stateOf(who.profile.id, Object.keys(sc.jobs), low(who.profile.email || who.email))));
     }
     if (action === 'plans-zip') return J(200, await plansZip(who, body, ctx));
