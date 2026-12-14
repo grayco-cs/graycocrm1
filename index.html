@@ -180970,12 +180970,14 @@ function openChecksHere(){
 function rowOther(o, mine, now){
   var key = s(o.id).replace(/^td:/, ''), it = td2Items().filter(function(x){ return x && x.key === key; })[0] || {};
   var p = proj(it.pid), act = o.act || it.act;
+  try { if (W._gcOpenCoAppr) act = W._gcOpenCoAppr.act(act); } catch (e) { warn(e); }   /* patch OPENCOAPPR */ /* a to-do action given as code (a string) runs, like in the To-Do */
   if (/check\(s\) to (sign|write)|waiting on owner signature|^write check/i.test(s(o.title || it.title)) && typeof W._gcOpenCheckApprovals === 'function') act = { l: (act && act.l) || 'Open checks', f: openChecksHere };   /* patch CHECKOPEN */
-  return { key: 'td:' + key, id: key, src: 'other', kind: 'todo', kindL: 'To-Do approval', icon: '✅', title: s(o.title || it.title) + (o.sub ? ' — ' + s(o.sub) : ''),
+  var ocaR = { key: 'td:' + key, id: key, src: 'other', kind: 'todo', kindL: 'To-Do approval', icon: '✅', title: s(o.title || it.title) + (o.sub ? ' — ' + s(o.sub) : ''),
     pid: s(it.pid), job: jobLine(p, ''), pm: s(p && p.pm), step: 'me', waits: 'You', since: Date.parse(it.created || it.at || 0) || 0, clock: '', amount: num(it.amount), mine: mine, escalated: false, chain: '',
     approve: act && act.f ? { l: '✅ ' + (s(act.l).replace(/^✅\s*/, '') || 'Approve'), f: function(){ try { act.f(); } catch (e) { warn(e); } } } : null,
     open: act && act.f ? { l: 'Open', f: function(){ try { act.f(); } catch (e) { warn(e); } } } : null, doc: null,
     edit: editForOther(o, it, act) };
+  return W._gcOpenCoAppr ? W._gcOpenCoAppr.row(ocaR, o, it) : ocaR;   /* patch OPENCOAPPR */ /* ✏️ Open change order = the change order + its PDF */
 }
 function cssq(v){ return String(v).replace(/["\\]/g, '\\$&'); }
 
@@ -181758,6 +181760,7 @@ function goBack(){
 }
 function editForQueue(x, invId, inv){
   var m = x.meta || {}, pid = s(x.jobId || x.pid), k = s(x.kind), ref = s(m.refId || m.estId || m.estimateId);
+  try { if (W._gcOpenCoAppr && W._gcOpenCoAppr.queueIsCo(x, inv)) return W._gcOpenCoAppr.queueEdit(x); } catch (e) { warn(e); }   /* patch OPENCOAPPR */
   if (k === 'portal_publish' && m.type === 'e' && ref) return { l: '✏️ Open estimate', f: function(){ goAway('ap2:' + x.id, function(){ call('_gcOpenEstimateInBuilder', ref) || call('_gcOpenEstimateDetail', ref); }); } };
   if (m.estId || m.estimateId) return { l: '✏️ Open estimate', f: function(){ goAway('ap2:' + x.id, function(){ call('_gcOpenEstimateInBuilder', ref) || call('_gcOpenEstimateDetail', ref); }); } };
   if (inv) return { l: '✏️ Open invoice' + (inv.invNum ? ' ' + s(inv.invNum) : ''), form: 'inv', invId: invId };
@@ -328202,3 +328205,4 @@ try { console.log('[GC] 🧰 PM job hub on the phone: Next up · This job · My 
 })(window, document);
 </script>
 <script src="filedl.js" defer></script>   <!-- patch FILEDL: job file rows open / download whatever their record shape -->
+<script src="opencoappr.js" defer></script>   <!-- patch OPENCOAPPR: Approvals "Open change order" opens the change order + its PDF -->
