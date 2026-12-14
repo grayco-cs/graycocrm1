@@ -262,6 +262,7 @@ async function onInbound(mail){
     x.mids.push(mid); x.status = 'received'; x.receivedAt = x.receivedAt || iso(); x.matchedBy = m.by; x.log.push({ at: iso(), by: 'Agent e-mail', what: 'COI received (matched by ' + m.by + ')' });
     x0[i] = x; out = x; return x0;
   });
+  if (out) { try { await require('./gcdocs.js').onCoiReceived(out); } catch (e) {} }   /* patch GCDOCS: a COI the GC paperwork asked for → that customer's portal */
   return { hit: true, matched: true, id: m.req.id, by: m.by, files: files.length, request: pub(out) };
 }
 

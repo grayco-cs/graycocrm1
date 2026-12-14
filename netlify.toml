@@ -861,3 +861,8 @@
 # quarter end (Admin approval on 💎 → 📦 Archive) — only while Google Drive is connected. Job data is never removed.
 [functions."jobarchive-scheduled"]
   schedule = "23 14 * * *"
+
+# patch GCDOCS (owner 12/14): GC paperwork — a newly approved GC job / signed proposal → COI request to OUR insurance agent,
+# W-9 in that customer's portal, schedule of values draft on ✅ Approvals (once per job); COI not back in 2 business days → card
+[functions."gcdocs-scheduled"]
+  schedule = "4,19,34,49 * * * *"
