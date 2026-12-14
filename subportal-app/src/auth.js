@@ -21,6 +21,7 @@ const KEY = 'gc_auth_v1';
    else gets the new version silently when they leave the page. */
 function markOwner(me) {
   try { window.__gcBidOwner = !!(me && me.user && me.role === 'admin' && me.owner === true); window.dispatchEvent(new Event('gc-bid-owner')); } catch (e) { /* ignore */ }
+  try { window.__gcBidStaff = !!(me && me.user && me.role === 'admin'); } catch (e) { /* ignore */ }   /* patch BIGUPLOAD: GrayCo staff get the big uploader */
 }
 
 function low(v) { return String(v == null ? '' : v).trim().toLowerCase(); }

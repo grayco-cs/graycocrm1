@@ -2385,11 +2385,12 @@ function sortOf(body, key, name, buf){
 async function plansGuess(who, body){   /* staff: what each file (or each file inside a ZIP) looks like, before it is saved */
   const ref = s(body.fileRef), name = s(body.name) || ref.split('/').pop(), ext = extOf(name);
   if (!/^staff\/[A-Za-z0-9._\/-]{3,300}$/.test(ref) || ref.indexOf('..') > -1) throw Fail(400, 'Upload the file first.');
-  if (ext === 'zip') {
+  const bigZip = ext === 'zip' && Number(body.size) > MAX_FILE;   /* patch BIGUPLOAD: a ZIP over 50 MB stays one file (a function cannot unpack it) */
+  if (ext === 'zip' && !bigZip) {
     const z = unzip(await storageGet(ref));
     return { ok: true, zip: true, files: z.files.map(function(f){ const key = (f.folder ? f.folder + '/' : '') + f.name, g = sortOf({}, key, f.name, f.data); return { key: key, name: f.name, folder: f.folder, size: f.data.length, kind: g.kind, trades: g.trades, why: g.why }; }), skipped: z.skipped };
   }
-  if (!PLAN_EXT[ext]) throw Fail(400, 'That kind of file can not go on a bid job: ' + name);
+  if (!PLAN_EXT[ext] && !bigZip) throw Fail(400, 'That kind of file can not go on a bid job: ' + name);
   let buf = null; if ((Number(body.size) || 0) <= 20 * 1024 * 1024 && /^(pdf|docx|xlsx|xlsm|pptx|txt|csv|rtf)$/.test(ext)) { try { buf = await storageGet(ref); } catch (e) { buf = null; } }
   const g = sortOf({}, name, name, buf);
   return { ok: true, zip: false, files: [{ key: name, name: name, folder: '', size: Number(body.size) || 0, kind: g.kind, trades: g.trades, why: g.why }] };
@@ -2414,7 +2415,8 @@ async function plansImport(who, body){
     if (srt.kind === 'scope') item.category = 'Scope — all subs';   /* patch PLANREQ-I: a scope for every sub, with the plans */
     added.push(item);
   };
-  if (ext === 'zip') {
+  const bigZip = ext === 'zip' && Number(body.size) > MAX_FILE;   /* patch BIGUPLOAD: a ZIP over 50 MB (uploaded in pieces) is kept as ONE plan file — a function cannot unpack it */
+  if (ext === 'zip' && !bigZip) {
     const z = unzip(await storageGet(ref));
     skipped.push.apply(skipped, z.skipped);
     for (const f of z.files) {
@@ -2425,9 +2427,9 @@ async function plansImport(who, body){
       known[sha] = 1;
       place({ name: f.name, size: f.data.length, type: PLAN_EXT[f.ext], fileRef: path, category: f.folder || 'Plans', sha: sha, from: name, at: new Date().toISOString(), by: who.email }, sortOf(body, key, f.name, f.data));
     }
-  } else if (PLAN_EXT[ext]) {
+  } else if (PLAN_EXT[ext] || bigZip) {
     let buf = null; if ((Number(body.size) || 0) <= 20 * 1024 * 1024 && !body.sort && !body.kind && /^(pdf|docx|xlsx|xlsm|pptx|txt|csv|rtf)$/.test(ext)) { try { buf = await storageGet(ref); } catch (e) { buf = null; } }
-    place({ name: name, size: Number(body.size) || 0, type: PLAN_EXT[ext], fileRef: ref, category: s(body.category).slice(0, 80) || 'Plans', at: new Date().toISOString(), by: who.email }, sortOf(body, name, name, buf));
+    place({ name: name, size: Number(body.size) || 0, type: PLAN_EXT[ext] || 'application/zip', fileRef: ref, category: s(body.category).slice(0, 80) || 'Plans', at: new Date().toISOString(), by: who.email }, sortOf(body, name, name, buf));
   } else throw Fail(400, 'That kind of file can not go on a bid job (' + (ext || 'no extension') + '). PDF, pictures, Word, Excel, PowerPoint, text, DWG / DXF or a ZIP.');
   if (added.length) {
     /* the same name twice (A1.pdf in two folders): the folder goes in front, so each one is its own download */
