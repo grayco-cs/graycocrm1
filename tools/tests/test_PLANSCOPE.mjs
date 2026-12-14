@@ -249,7 +249,7 @@ let vs = await call('est', 'GET', null, { job: 'job_sub' });
 ok('P5 a sub-role job: autoDraft.markup false, role sub, GC off — the bid is just by trade', vs.autoDraft.markup === false && vs.role === 'sub' && vs.gc.on === false && vs.autoDraft.view === 'trade', { m: vs.autoDraft.markup, role: vs.role, gc: vs.gc });
 ROWS[key('jobs', 'job_prime')] = Object.assign(JSON.parse(JSON.stringify(JOB)), { id: 'job_prime', grayCoRole: 'gc', ourDue: '2027-03-01' });
 let vp = await call('est', 'GET', null, { job: 'job_prime' });
-ok('P6 unknown role (no lead) → treated as prime: markup on, GC on, roleUnknown chip', vp.autoDraft.markup === true && vp.gc.on === true && vp.autoDraft.roleUnknown === true);
+ok('P6 unknown role (no lead) → ESTFIX6 rule D: GC off + one "Are we the prime?" ask, markup on, roleUnknown chip', vp.autoDraft.markup === true && vp.gc.on === false && vp.gc.ask === true && vp.autoDraft.roleUnknown === true, vp.gc);
 ROWS[key('jobs', 'job_ins')] = Object.assign(JSON.parse(JSON.stringify(JOB)), { id: 'job_ins', projectType: 'Insurance restoration', ourDue: '2027-03-01' });
 let vi = await call('est', 'GET', null, { job: 'job_ins' });
 ok('P7 insurance → no auto estimate draft: "Estimated in Xactimate" with a link', vi.autoDraft.skip === 'xactimate' && vi.autoDraft.rows.length === 0 && /#insurance/.test(vi.autoDraft.link) && vi.gc.on === false);

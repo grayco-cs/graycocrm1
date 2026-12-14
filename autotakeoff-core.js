@@ -92,27 +92,7 @@ function addPriceHistory(list, approved, jobId, jobName, now){
   arr(approved).forEach(function(a){ L = L.filter(function(x){ return !(x.job === jobId && x.item === a.item && x.unit === a.unit); }); var e = { item: a.item, unit: a.unit, unitPrice: a.unitPrice, job: jobId, jobName: s(jobName).slice(0, 80), at: now }; if (a.scope) { e.scope = s(a.scope); e.kind = s(a.kind) || 'unit'; } L.unshift(e); });   /* + ESTFIX5: a scope price keeps its scope type */
   return L.slice(0, 2000);
 }
-/* + ESTFIX5: approve suggested SCOPE prices on one trade (ids = scope line ids, null = all suggested) → { n, approved: [{ item, unit, unitPrice, scope, kind }] }.
-   The suggestion becomes the line's sell price only here (server-side, the price role); "Price needed" lines stay as they are. */
-function approveScope(tr, ids, me, now){
-  var out = { n: 0, approved: [] }; if (!tr) return out;
-  arr(tr.scopePrices).forEach(function(x){
-    if (!x || x.state !== 'suggested' || !x.suggested || !(+x.suggested.amount > 0)) return;
-    if (ids && ids.indexOf(s(x.id)) < 0) return;
-    x.sellPrice = Math.round(+x.suggested.amount * 100) / 100; x.state = 'approved'; x.mark = '✅'; x.markWhy = 'price approved';
-    x.priceApproved = { by: s(me).slice(0, 120), at: s(now), from: s(x.suggested.source).slice(0, 200), mode: s(x.suggested.mode) };
-    out.n++; out.approved.push({ item: s(x.item), unit: s(x.suggested.mode === 'unit' ? x.unit : 'LS'), unitPrice: x.suggested.mode === 'unit' ? +x.suggested.unitPrice : x.sellPrice, scope: s(x.scope), kind: s(x.suggested.mode) === 'unit' ? 'unit' : 'lump' });
-  });
-  if (out.n) { var L = arr(tr.scopePrices); tr.scopeTotal = L.length && L.every(function(x){ return x.state === 'approved'; }) ? Math.round(L.reduce(function(a, x){ return a + (+x.sellPrice || 0); }, 0) * 100) / 100 : null; }
-  return out;
-}
-/* a re-run keeps the scope prices staff approved on the same line (item + unit + qty) */
-function carryScopePrices(prevTr, tr){
-  if (!prevTr || !tr) return 0; var n = 0;
-  arr(tr.scopePrices).forEach(function(x){ var o = arr(prevTr.scopePrices).find(function(y){ return y && y.state === 'approved' && s(y.item) === s(x.item) && s(y.unit) === s(x.unit) && (y.qty == null ? null : +y.qty) === (x.qty == null ? null : +x.qty); });
-    if (o) { x.state = 'approved'; x.sellPrice = o.sellPrice; x.priceApproved = o.priceApproved; x.suggested = o.suggested; x.mark = '✅'; x.markWhy = 'price approved'; delete x.need; n++; } });
-  return n;
-}
+/* (+ ESTFIX5's scope-price approval was removed by patch ESTFIX6 — owner 12/14: no price book from past proposals.) */
 
 /* ── a list's numbers (approval is for these exact numbers) ── */
 function matSig(L){ return JSON.stringify(arr(L).map(function(m){ return [s(m.item), m.qty, s(m.unit), m.unitPrice == null ? null : +m.unitPrice]; })); }
@@ -363,7 +343,7 @@ function finishPricing(marks){
 /* the "Test plans" sandbox: one per person, never a project, never on a portal */
 function sandboxId(email){ var h = 5381, t = low(email); for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return 'sandbox_' + (h >>> 0).toString(36); }
 function isSandbox(jobId){ return /^sandbox_[a-z0-9]+$/.test(s(jobId)); }
-return { approveScope: approveScope, carryScopePrices: carryScopePrices, SCOPEBOOK_KEY: 'gc_autotakeoff_scopebook', PRICE_HIST_KEY: PRICE_HIST_KEY, tradeTotal: tradeTotal, approveSuggested: approveSuggested, carryApprovedPrices: carryApprovedPrices, addPriceHistory: addPriceHistory, GAPS_KEY: GAPS_KEY, PROMOTED_KEY: PROMOTED_KEY, mergeGaps: mergeGaps, promote: promote, gapsMarkdown: gapsMarkdown, PREFIX: PREFIX, MARKS_PREFIX: MARKS_PREFIX, LIBRARY_KEY: LIBRARY_KEY, QUEUE_KEY: QUEUE_KEY, keyMarks: keyMarks, priorityOf: priorityOf, autoRunWanted: autoRunWanted, enqueue: enqueue, nextQueued: nextQueued,
+return { SCOPEBOOK_KEY: 'gc_autotakeoff_scopebook', PRICE_HIST_KEY: PRICE_HIST_KEY, tradeTotal: tradeTotal, approveSuggested: approveSuggested, carryApprovedPrices: carryApprovedPrices, addPriceHistory: addPriceHistory, GAPS_KEY: GAPS_KEY, PROMOTED_KEY: PROMOTED_KEY, mergeGaps: mergeGaps, promote: promote, gapsMarkdown: gapsMarkdown, PREFIX: PREFIX, MARKS_PREFIX: MARKS_PREFIX, LIBRARY_KEY: LIBRARY_KEY, QUEUE_KEY: QUEUE_KEY, keyMarks: keyMarks, priorityOf: priorityOf, autoRunWanted: autoRunWanted, enqueue: enqueue, nextQueued: nextQueued,
   estimate3d: estimate3d, targetOk: targetOk, SUPPLIER_NOTICE: SUPPLIER_NOTICE, SUPPLIER_ACK: SUPPLIER_ACK, supplierView: supplierView, subShareOf: subShareOf, subMay: subMay, SUB_NOTE: SUB_NOTE, subModelView: subModelView,
   MARK_KINDS: MARK_KINDS, FINISH_SURFACES: FINISH_SURFACES, finishPricing: finishPricing, cleanMark: cleanMark, cleanGeom: cleanGeom, marksToManual: marksToManual, sandboxId: sandboxId, isSandbox: isSandbox,
    MODEL_PREFIX: MODEL_PREFIX, key3d: key3d, viewUrl: viewUrl, ACC_KEY: ACC_KEY, RULES_KEY: RULES_KEY, FIELDS: FIELDS, key: key, cleanId: cleanId, isInternalKey: isInternalKey, stripInternal: stripInternal,

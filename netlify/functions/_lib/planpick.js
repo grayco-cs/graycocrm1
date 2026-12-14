@@ -193,7 +193,19 @@ function setCookies(res){
 }
 function session(site, deps){
   const env = envOf(deps);
-  return { site, deps, jar: {}, n: 0, last: 0, pauseMs: deps.pauseMs != null ? deps.pauseMs : 600, robots: null, loggedIn: false, state: '', env, t0: Date.now(), errors: 0 };
+  const S = { site, deps, jar: {}, n: 0, last: 0, pauseMs: deps.pauseMs != null ? deps.pauseMs : 600, robots: null, loggedIn: false, state: '', env, t0: Date.now(), errors: 0 };
+  /* patch PLANACCESS: a session kept from an earlier run (_lib/ppsess.js, server-only, encrypted) → start signed in with its cookies */
+  const kept = deps && deps.jars && deps.jars[site.key];
+  if (kept && typeof kept === 'object' && Object.keys(kept).length && !isLinkOnly(site)) { S.jar = Object.assign({}, kept); S.loggedIn = true; S.restored = true; }
+  return S;
+}
+/* patch PLANACCESS: the kept session expired (the site sent us back to its sign-in page) → sign in again ONCE with the stored login */
+async function relogin(S){
+  if (!S || !S.restored || S.relogged) return null;
+  S.relogged = true; S.restored = false; S.jar = {}; S.loggedIn = false; S.state = ''; S.msg = '';
+  const lg = await login(S); S.msg = lg.msg;
+  if (lg.state !== 'ok') { S.reloginFailed = true; S.dropJar = true; }
+  return lg;
 }
 function cookieHeader(S){ return Object.keys(S.jar).map(k => k + '=' + S.jar[k]).join('; '); }
 function keepCookies(S, res){ setCookies(res).forEach(c => { const m = /^\s*([^=;\s]+)=([^;]*)/.exec(c); if (!m) return; if (/max-age=0\b|expires=thu, 01 jan 1970/i.test(c) || m[2] === 'deleted') delete S.jar[m[1]]; else S.jar[m[1]] = m[2]; }); }
@@ -401,7 +413,9 @@ async function listOpen(site, deps){
   for (let pg = 0; pg < 5 && url; pg++) {
     if (hostOf(url) !== hostOf(origin)) break;
     if (!R.allows(pathOf(url))) { if (!pg) { out.state = 'robots'; out.msg = site.name + '’s robots.txt keeps its project list off limits — not read.'; } break; }
-    const r = await req(S, url); const w = wallOf(r, S); if (w) { S.state = w.stop && w.state !== 'error' ? w.state : S.state; return Object.assign(out, { state: w.state, msg: w.msg }); }
+    let r = await req(S, url), w = wallOf(r, S);
+    if (w && w.state === 'badlogin' && S.restored) { const lg = await relogin(S); if (lg && lg.state !== 'ok') return Object.assign(out, { state: lg.state, msg: lg.msg, relogin: 'failed' }); if (lg) { r = await req(S, url); w = wallOf(r, S); } }   /* patch PLANACCESS */
+    if (w) { S.state = w.stop && w.state !== 'error' ? w.state : S.state; return Object.assign(out, { state: w.state, msg: w.msg }); }
     const P = parseProjects(r.text, r.finalUrl || url); out.pages++;
     let fresh = 0; P.projects.forEach(x => { if (!ids[x.id]) { ids[x.id] = 1; fresh++; out.projects.push(x); } });
     if (!fresh) break;
@@ -463,7 +477,8 @@ async function pickup(item, deps){
   const S = deps.sessions[site.key] || (deps.sessions[site.key] = session(site, deps));
   if (S.state && S.state !== 'ok') return { state: S.state, site: site.name, siteKey: site.key, msg: S.msg || 'Stopped earlier this run.', files: [], listed: [] };
   if (!S.loggedIn) { const lg = await login(S); S.msg = lg.msg; if (lg.state !== 'ok') return { state: lg.state, site: site.name, siteKey: site.key, msg: lg.msg, files: [], listed: [] }; }
-  const L = await listProject(S, so.url);
+  let L = await listProject(S, so.url);
+  if (L.state === 'badlogin' && S.restored) { const lg = await relogin(S); if (lg && lg.state !== 'ok') return { state: lg.state, site: site.name, siteKey: site.key, msg: lg.msg, files: [], listed: [], relogin: 'failed' }; if (lg) L = await listProject(S, so.url); }   /* patch PLANACCESS */
   const out = { state: 'ok', site: site.name, siteKey: site.key, signedIn: true, msg: 'Signed in to ' + site.name + ' ✓', files: [], listed: [], skipped: 0, dups: 0, url: so.url };
   if (L.state !== 'ok') { S.state = L.stop && L.state !== 'planholder' ? L.state : S.state; S.msg = L.msg; out.state = L.state; out.msg = L.msg; if (L.state === 'planholder') out.ownerNote = { kind: 'planholder', site: site.name, siteKey: site.key, url: so.url, text: 'Register GrayCo as plan holder on ' + site.name + '?' }; return out; }
   const budget = deps.budgetMs || 600000, have = arr(deps.have).slice();
@@ -573,4 +588,4 @@ function canSeeStaff(who, item){
 }
 function visibleFiles(files, who, item){ const ok = canSeeStaff(who, item); return arr(files).filter(f => ok || !isStaffOnly(f)); }
 
-module.exports = { isLinkOnly, linkOnlyMsg, siteOfLinks, listOpen, parseProjects, listUrl, sites, siteFor, status, credsOf, srcOf, fixHint, needs, classify, labelOf, robotsAll, pickup, login, listProject, parseRows, parseLinks, mailLinks, isPlanMail, refOf, matchLead, fromMail, canSeeStaff, visibleFiles, isStaffOnly, scrub, LIM, _t: { session, req, loginBody, passwordForm, sheetOf, addendumOf, fetchOne, normT, preBidOf } };   /* + patch PREBID */
+module.exports = { isLinkOnly, linkOnlyMsg, siteOfLinks, listOpen, parseProjects, listUrl, sites, siteFor, status, credsOf, srcOf, fixHint, needs, classify, labelOf, robotsAll, pickup, login, relogin, listProject, parseRows, parseLinks, mailLinks, isPlanMail, refOf, matchLead, fromMail, canSeeStaff, visibleFiles, isStaffOnly, scrub, LIM, _t: { session, req, loginBody, passwordForm, sheetOf, addendumOf, fetchOne, normT, preBidOf } };   /* + patch PREBID */

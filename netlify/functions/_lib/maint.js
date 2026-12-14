@@ -194,6 +194,9 @@ function tierOf(c){ const t = low(c && c.tier); return TIERS[t] ? t : 'bronze'; 
 function bestTier(list){ let b = 'bronze'; arr(list).forEach(function(c){ const t = tierOf(c); if (TIERS[t].priority < TIERS[b].priority) b = t; }); return b; }
 function discounted(price, tier, tiers){ const d = (tiers || tiersOf(null))[tierOf({ tier: tier })].discount; return { discount: d, net: Math.round(num(price) * (100 - d)) / 100 }; }
 function itemsOf(v, def, max){ const l = arr(v); return (l.length ? l : def).slice(0, max || 30).map(function(x, i){ return { id: s(x.id) || 'x' + i, name: s(x.name).slice(0, 100) || 'Item', price: Math.max(0, Math.round(num(x.price) * 100) / 100), contents: s(x.contents).slice(0, 600) }; }); }
+/* patch PLANBUILDERFIX: a kit's price counts only when staff entered it — a kit still at the built-in sample price (PRODUCTS) is "price needed" */
+function kitsOf(v){ return itemsOf(v, PRODUCTS, 20).map(function(k, i){ const raw = arr(v)[i] || {}, d = PRODUCTS.find(function(x){ return x.id === k.id; });
+  return Object.assign(k, { priceSet: k.price > 0 && (raw.priceSet === true || !d || k.price !== d.price) }); }); }
 function templatesOf(v){ const o = v && typeof v === 'object' ? v : {}, out = {}; Object.keys(TEMPLATES).forEach(function(k){ const x = o[k] && typeof o[k] === 'object' ? o[k] : {}; out[k] = { name: TEMPLATES[k].name, subject: s(x.subject || TEMPLATES[k].subject).slice(0, 200), body: s(x.body || TEMPLATES[k].body).slice(0, 4000) }; }); return out; }
 /* the next visit after one is done, by the plan's frequency (a winter plan: on call again next December) */
 function nextFrom(freq, at){ return freq === 'winter' ? (function(){ const d = new Date(at || Date.now()); const m = d.getUTCMonth(); return m === 11 || m <= 1 ? '' : d.getUTCFullYear() + '-12-01'; })() : nextYear(at, Math.round(12 / (FREQ_N[freq] || 1))); }
@@ -270,7 +273,7 @@ function settingsOf(v){
   });
   const offerOn = Array.isArray(o.offerOn) && o.offerOn.length ? o.offerOn.map(low).filter(Boolean) : ['residential', 'insurance'];
   const addOns = ADDONS.map(function(d){ const x = arr(o.addOns).find(function(y){ return s(y.id) === d.id; }) || {}; const pr = x.price != null && s(x.price) !== '' ? num(x.price) : d.price; return Object.assign({}, d, { price: Math.max(0, pr), name: s(x.name || d.name).slice(0, 80), priceSet: d.priceSet === true || x.priceSet === true || (x.price != null && num(x.price) !== d.price) }); });
-  return { plans: plans, offerOn: offerOn, catalog: CATALOG_V, known: DEFAULT_PLANS.map(function(d){ return d.id; }), tiers: tiersOf(o.tiers), addOns: addOns, letters: o.letters && typeof o.letters === 'object' ? o.letters : {}, products: itemsOf(o.products, PRODUCTS, 20), unitPrices: itemsOf(o.unitPrices, UNIT_PRICES, 40),
+  return { plans: plans, offerOn: offerOn, catalog: CATALOG_V, known: DEFAULT_PLANS.map(function(d){ return d.id; }), tiers: tiersOf(o.tiers), addOns: addOns, letters: o.letters && typeof o.letters === 'object' ? o.letters : {}, products: kitsOf(o.products),   /* patch PLANBUILDERFIX: priceSet = a staff-entered kit price (never the built-in sample) */ unitPrices: itemsOf(o.unitPrices, UNIT_PRICES, 40),
     templates: templatesOf(o.templates), commercialFirst: o.commercialFirst === true,
     handymanTasks: (Array.isArray(o.handymanTasks) && o.handymanTasks.length ? o.handymanTasks : HANDYMAN_TASKS).map(s).filter(Boolean).slice(0, 40).map(function(x){ return x.slice(0, 100); }),
     monthly: (function(v){ const out = {}; ['residential', 'commercial'].forEach(function(m){ out[m] = {}; ['bronze', 'silver', 'gold'].forEach(function(k){ const x = v && v[m] && v[m][k]; out[m][k] = x != null && s(x) !== '' ? Math.max(0, num(x)) : MONTHLY[m][k]; }); }); return out; })(o.monthly),

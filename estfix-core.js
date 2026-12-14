@@ -1,13 +1,10 @@
 /* patch ESTFIX5 — the estimate-review fixes the blind test of the automated estimating asked for (owner 12/14), shared by the CRM
    page (window.GCEstFix), PlanBuilder's auto takeoff (planbuilder/js/autotakeoff.js) and the server (module.exports):
-     1. the SCOPE SELL-PRICE BOOK from the owner's own SENT proposals / estimates: scopeOf(text) names the scope type; bookAdd keeps
-        the lines; priceScope(item, book) suggests a price ONLY by matching a prior sent line of the same scope type — lump sum per scope
-        (labor in it, as the owner prices) or per unit where that proposal stated units — with its source ("from your <job> proposal,
-        <date>") and a confidence. It is a SUGGESTION: never a price until staff approve it. No match → null → "Price needed".
+     1. (the scope sell-price book from sent proposals was REMOVED by patch ESTFIX6 — owner 12/14: no price book from past estimates.)
      2. statedQuantities(pages): quantities PRINTED on the plans (building SF / floor area, parking SF / acres, "100 SF EIFS") — the
         sheet is the source; nothing measured, nothing guessed.
      3. TEMPLATES: site / civil, metal building (kit, insulation, erection), CMU, EIFS patch / repair, the GC block (precon /
-        management, mobilization, demob / clean-up). Template lines carry a quantity only when the plans state one (else blank).
+        management, mobilization, demob / clean-up — only when GrayCo is the PRIME, patch ESTFIX6). Template lines carry a quantity only when the plans state one (else blank).
      4. readability(text): empty or garbled (bad font map) page text → "⚠ Unreadable plans — scan/OCR needed", never a silent 0.
      5. isSentence(text) (legend / notes noise), wallSystems(text) (CMU / metal building / EIFS before stud rules), inLegend().
      review: markOf(item) → '✅' sure (stated with a source, or a person's number / approved price) · '⚠' guessed or missing.
@@ -87,8 +84,11 @@ function inLegend(t, texts){
     var hx = h.cx != null ? h.cx : h.x, hy = h.cy != null ? h.cy : h.y; return y > hy && y - hy < 320 && Math.abs(x - hx) < 260; });
 }
 /* the exterior wall system the set states (before any stud rule) */
+/* + ESTFIX6: a line that says by others / existing / NIC / future does not call for its work */
+var NEG = /\b(BY\s+OTHERS|BY\s+OWNER|BY\s+TENANT|N\.?I\.?C\.?|NOT\s+IN\s+(THE\s+)?CONTRACT|NOT\s+INCLUDED|EXISTING|\(E\)|FUTURE|OFOI|OFCI)\b/i;
+function liveText(text){ return s(text).split(/\n+/).filter(function(l){ return !NEG.test(l); }).join('\n'); }
 function wallSystems(text){
-  var T = s(text).toUpperCase();
+  var T = liveText(text).toUpperCase();
   var o = { metal: /PRE-?ENGINEERED\s+(METAL|STEEL)\s+BUILDING|METAL\s+BUILDING\s+(SYSTEM|MANUFACTURER|SUPPLIER|PACKAGE)|\bPEMB\b|\b\d[\d,]*\s*S\.?F\.?\s+(PRE-?ENGINEERED\s+)?METAL\s+BUILDING|METAL\s+WALL\s+PANELS?|\bR-PANEL\b|\bPBR\s+PANEL|\bWALL\s+GIRTS?\b/.test(T),
     cmu: /\b\d{1,2}"\s*CMU\b|\bCMU\s+(WALL|BLOCK)|CONCRETE\s+MASONRY\s+UNITS?|\bBLOCK\s+WALL\b|\bCMU\b/.test(T),
     eifs: /\bEIFS\b|EXTERIOR\s+INSULATION\s+(AND|&)\s+FINISH|\bDRYVIT\b/.test(T),
@@ -120,6 +120,7 @@ function statedQuantities(pages){
     var sheet = s(pg.sheet) || 'plans';
     s(pg.text).split(/\n+/).forEach(function(line){
       var L = line.replace(/\s+/g, ' ').trim(); if (L.length < 5 || L.length > 400) return;
+      if (NEG.test(L) && !/\b(BUILDING|BLDG|FLOOR)\s+AREA\b/i.test(L)) return;   /* + ESTFIX6: "EXISTING 2,000 SF PAVING TO REMAIN" is not our quantity */
       var m, i, done = false;
       for (i = 0; i < RX_BLDG.length && !done; i++) if ((m = RX_BLDG[i].exec(L))) { var q = num(m[1]); if (q >= 100 && q < 2e6) { put({ kind: 'building', scope: /METAL|STEEL|PRE-?ENG/i.test(L) ? 'metal-kit' : '', trade: 'gc', item: 'Building area (stated on the plans)', qty: q, unit: 'SF', ref: sheet, quote: L.slice(0, 140) }); done = true; } }
       for (i = 0; i < RX_PARK.length; i++) if ((m = RX_PARK[i].exec(L))) { var qp = num(m[1]), u = unitTxt(m[2]); if (qp > 0 && (u !== 'SF' || qp >= 100)) { put({ kind: 'parking', scope: 'paving', trade: 'site', item: 'Parking / paving area (stated on the plans)', qty: qp, unit: u, ref: sheet, quote: L.slice(0, 140), sf: u === 'AC' ? Math.round(qp * 43560) : qp }); done = true; break; } }
@@ -154,8 +155,9 @@ function templatesFor(o){
   if (W.metal || st.some(function(q){ return q.scope === 'metal-kit'; })) out.push('metal');
   if (W.cmu) out.push('masonry');
   if (W.eifs || st.some(function(q){ return q.scope === 'eifs'; })) out.push('eifs');
-  /* the GC block (precon / mobilization / demob) on a commercial set: civil / structural / MEP sheets, a scope template, or the caller says so */
-  if (o.commercial || out.length || sh.some(function(x){ return /^(C|S|M|E|P|FP)$/.test(s(x.disc)); }) || st.some(function(q){ return q.kind === 'building'; })) out.unshift('gc');
+  /* + ESTFIX6 (owner 12/14): the GC block (precon / mobilization / demob) ONLY when GrayCo is the PRIME on the bid (o.role === 'prime').
+     Unknown role → no GC lines (the caller shows "⚠ Are we the prime? Add GC items"); a sub bid → never. */
+  if (o.role === 'prime') out.unshift('gc');
   return out;
 }
 /* template → lines: [{ trade, scope, item, qty|null, unit, from: 'template' | stated ref, method, confidence }] */
@@ -173,70 +175,11 @@ function templateLines(key, stated){
   });
 }
 
-/* ── 1. the scope sell-price book ── an entry: { scope, desc, kind: 'lump' | 'unit', qty, unit, sell (the line's amount), unitSell,
-   job, jobName, date, estId, src } — kept newest first, ≤ 3000 ── */
-var BOOK_KEY = 'gc_autotakeoff_scopebook';   /* the gc_autotakeoff prefix: staff-only (autotakeoff-core isInternalKey), never a portal */
-var SKIP_LINE = /\b(sub-?total|total|tax|deposit|retainage|balance|payment|discount|grand|draw|invoice|amount\s+due|price\s+valid|terms)\b/i;
-/* a sent proposal's words → its priced lines ("Metal building erection ...... $12,345.00", "Parking 43,560 SF @ $4.10/SF") */
-function proposalLines(text){
-  var out = [];
-  s(text).split(/\n+/).forEach(function(line){
-    var L = line.replace(/\s+/g, ' ').trim(), m = /^(.{3,400}?)[\s.\-–—:]*\$\s?(\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d+(?:\.\d{2})?)\s*$/.exec(L); if (!m) return;
-    var desc = m[1].replace(/[\s.\-–—:]+$/, '').trim(), sell = num(m[2]); if (!(sell > 0) || SKIP_LINE.test(desc) || desc.length < 3) return;
-    var u = new RegExp(Q_NUM + '\\s*(' + Q_SF + '|L\\.?F\\.?|S\\.?Y\\.?|C\\.?Y\\.?|EA|AC(?:RES?)?)\\b', 'i').exec(desc), at = /@\s*\$\s?(\d+(?:\.\d+)?)\s*\/?\s*(SF|LF|SY|CY|EA|AC)?/i.exec(desc);
-    var qty = u ? num(u[1]) : null, unit = u ? unitTxt(u[2]) : 'LS';
-    out.push({ desc: desc.replace(/@\s*\$\s?[\d.,]+\s*\/?\s*\w*/, '').trim().slice(0, 160), sell: sell, qty: qty, unit: unit, unitSell: qty > 0 ? r2(at ? num(at[1]) : sell / qty) : null, kind: qty > 0 ? 'unit' : 'lump' });
-  });
-  return out;
-}
-/* an estimate's lines → the customer-facing amount of each line (only an amount the estimate states — never cost × a guessed markup) */
-function linesFromEstimate(est){
-  var e = est || {}, L = arr(e.lines).length ? e.lines : arr(e.items).length ? e.items : arr(e.lineItems).length ? e.lineItems : arr(e.rows);
-  var mult = num(e.markupMult || (e.settings && e.settings.markupMult));
-  return arr(L).map(function(l){
-    if (!l || typeof l !== 'object') return null;
-    var desc = s(l.desc || l.name || l.item || l.description), qty = num(l.qty), sell = num(l.charge != null ? l.charge : l.sell != null ? l.sell : l.amount != null ? l.amount : l.total != null ? l.total : null);
-    if (sell == null && l.mult && l.mult !== 'type' && num(l.mult) > 0 && num(l.cost) > 0) sell = r2(num(l.cost) * (qty || 1) * num(l.mult));   /* the line's own stated multiplier */
-    if (sell == null && mult > 0 && num(l.cost) > 0) sell = r2(num(l.cost) * (qty || 1) * mult);
-    if (!desc || !(sell > 0)) return null;
-    var unit = unitOf(l.unit || ''), unitLine = qty > 0 && unit && !/^(LS|EA|HR|HOUR|HRS|)$/.test(unit);
-    return { desc: ((l.cat && !/^general$/i.test(s(l.cat)) ? s(l.cat) + ': ' : '') + desc).slice(0, 160), sell: sell, qty: unitLine ? qty : null, unit: unitLine ? unit : 'LS', unitSell: unitLine ? r2(sell / qty) : null, kind: unitLine ? 'unit' : 'lump' };
-  }).filter(Boolean);
-}
-/* lines of one sent proposal → book entries (each scope once as a lump sum + every per-unit line), meta { job, jobName, date, estId, src } */
-function bookEntries(lines, meta){
-  meta = meta || {}; var out = [], by = {};
-  arr(lines).forEach(function(l){
-    var sc = scopeOf(l.desc); if (!sc) return;
-    var base = { scope: sc.key, job: s(meta.job), jobName: s(meta.jobName).slice(0, 80), date: s(meta.date).slice(0, 10), estId: s(meta.estId), src: s(meta.src) || 'proposal' };
-    if (l.kind === 'unit' && l.unitSell > 0) out.push(Object.assign({ desc: s(l.desc).slice(0, 160), kind: 'unit', qty: l.qty, unit: unitOf(l.unit), sell: l.sell, unitSell: l.unitSell }, base));
-    var g = by[sc.key] || (by[sc.key] = Object.assign({ desc: '', kind: 'lump', qty: null, unit: 'LS', sell: 0, unitSell: null, parts: [] }, base));
-    g.sell = r2(g.sell + l.sell); g.parts.push(s(l.desc).slice(0, 60));
-  });
-  Object.keys(by).forEach(function(k){ var g = by[k]; g.desc = g.parts.slice(0, 4).join(' + ').slice(0, 160); delete g.parts; out.push(g); });
-  return out;
-}
-function bookAdd(list, entries){
-  var L = arr(list).slice();
-  arr(entries).forEach(function(e){ if (!e || !e.scope || !(e.sell > 0)) return; L = L.filter(function(x){ return !(x.job === e.job && x.estId === e.estId && x.scope === e.scope && x.kind === e.kind && x.desc === e.desc); }); L.unshift(e); });
-  return L.slice(0, 3000);
-}
-function words(t){ return low(t).replace(/[^a-z0-9]+/g, ' ').split(' ').filter(function(w){ return w.length > 2 && !/^(and|the|for|with|new|all|per|lump|sum|sf|lf|of)$/.test(w); }); }
-function overlap(a, b){ var A = words(a), B = {}; words(b).forEach(function(w){ B[w] = 1; }); if (!A.length) return 0; return A.filter(function(w){ return B[w]; }).length / A.length; }
-function srcText(e){ return 'from your ' + (s(e.jobName) || 'past') + ' ' + (e.src === 'estimate' ? 'estimate' : 'proposal') + (e.date ? ', ' + e.date : ''); }
-/* item { item, qty, unit, scope? } + book → { mode: 'unit' | 'lump', unitPrice?, lump?, amount, source, confidence: 'high'|'medium'|'low', entry, needsApproval } | null */
-function priceScope(it, book, opt){
-  opt = opt || {}; var sc = it && it.scope && SCOPE[it.scope] ? SCOPE[it.scope] : scopeOf(it && it.item); if (!sc) return null;
-  var c = arr(book).filter(function(e){ return e && e.scope === sc.key && e.sell > 0 && (!opt.excludeJob || (e.job !== opt.excludeJob && e.jobName !== opt.excludeJob)); });
-  if (!c.length) return null;
-  var rank = function(L){ return L.map(function(e){ return { e: e, o: overlap(it.item, e.desc) }; }).sort(function(a, b){ return b.o - a.o || s(b.e.date).localeCompare(s(a.e.date)); })[0]; };
-  var u = unitOf(it.unit), q = +it.qty;
-  if (q > 0 && u && u !== 'LS') { var bu = rank(c.filter(function(e){ return e.kind === 'unit' && unitOf(e.unit) === u && e.unitSell > 0; }));
-    if (bu) return { mode: 'unit', unitPrice: r2(bu.e.unitSell), amount: r2(bu.e.unitSell * q), source: srcText(bu.e) + ' — ' + s(bu.e.desc).slice(0, 80) + ' (' + bu.e.unitSell + '/' + u + ')', confidence: bu.o >= 0.5 ? 'high' : 'medium', entry: bu.e, needsApproval: true }; }
-  var bl = rank(c.filter(function(e){ return e.kind === 'lump'; })); if (!bl) return null;
-  return { mode: 'lump', lump: r2(bl.e.sell), amount: r2(bl.e.sell), source: srcText(bl.e) + ' — ' + s(bl.e.desc).slice(0, 80) + ' (lump sum, labor included)', confidence: bl.o >= 0.5 ? 'medium' : 'low', note: 'a lump sum from another job — check the size before you approve', entry: bl.e, needsApproval: true };
-}
-var PRICE_NEEDED = 'Price needed';
+/* ── 1. (removed by patch ESTFIX6, owner 12/14: NO price book from past estimates / proposals.) The stored book (gc_kv BOOK_KEY) is kept
+   untouched — never read, never added to, never suggested from. Prices come only from GrayCo's own books / the material price search
+   (/estfix6-core.js). ── */
+var BOOK_KEY = 'gc_autotakeoff_scopebook';
+var PRICE_NEEDED = 'Price needed', SUB_NEEDED = '🔎 Sub needed';
 
 /* ── review marks: ✅ sure (with its source) · ⚠ guessed or missing ── */
 function markOf(it, price){
@@ -246,11 +189,11 @@ function markOf(it, price){
   else if (it.confidence === 'manual') why = '';
   else if (it.confidence === 'yellow') why = /^template/.test(s(it.method)) ? 'template line — confirm it is in scope' : 'measured / derived — check';
   else why = 'not sure';
-  if (!why && price) { if (price.state === 'needed') why = 'price needed'; else if (price.state === 'suggested') why = 'price suggested — approve it'; }
+  if (!why && price) { if (price.state === 'sub') why = SUB_NEEDED; else if (price.state === 'needed') why = 'price needed'; }   /* + ESTFIX6: labor → a sub quote; never a suggestion */
   return why ? { mark: '⚠', why: why } : { mark: '✅', why: it.confidence === 'manual' ? 'entered by staff' : 'stated on ' + s(it.ref) };
 }
 
 return { SCOPES: SCOPES, SCOPE: SCOPE, scopeOf: scopeOf, unitOf: unitOf, readability: readability, UNREADABLE: UNREADABLE, isSentence: isSentence, normDesc: normDesc, inLegend: inLegend,
   wallSystems: wallSystems, statedQuantities: statedQuantities, TEMPLATES: TEMPLATES, TEMPLATE_NAME: TEMPLATE_NAME, templatesFor: templatesFor, templateLines: templateLines,
-  BOOK_KEY: BOOK_KEY, proposalLines: proposalLines, linesFromEstimate: linesFromEstimate, bookEntries: bookEntries, bookAdd: bookAdd, priceScope: priceScope, PRICE_NEEDED: PRICE_NEEDED, overlap: overlap, markOf: markOf };
+  BOOK_KEY: BOOK_KEY, PRICE_NEEDED: PRICE_NEEDED, SUB_NEEDED: SUB_NEEDED, markOf: markOf, liveText: liveText };
 });

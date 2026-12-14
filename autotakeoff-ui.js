@@ -51,9 +51,11 @@ function mods(){
 function rates(){ try { var r = JSON.parse(localStorage.getItem('__est__gc_rates_v3') || localStorage.getItem('gc_rates_v3') || 'null'); if (Array.isArray(r)) return r; } catch (e) {} try { if (W._gcGetRates) return W._gcGetRates() || []; } catch (e) {} return []; }
 function pricesNow(){   /* the pricing order's sources the page holds (the Rate Book; Products when the page has them) — never a made-up price */
   var rb = rates().map(function(r){ return { type: low(r.type || r.kind) === 'labor' ? 'labor' : 'material', desc: s(r.desc || r.name || r.item), cost: +(r.cost != null ? r.cost : r.price != null ? r.price : r.rate), unit: s(r.unit), cat: s(r.cat || r.category), hoursPer: +r.hoursPer || 0 }; }).filter(function(r){ return r.desc && r.cost > 0; });
-  var pr = arr(W.products || W._gcProducts).map(function(p){ return { name: s(p.name || p.desc), cost: +(p.cost != null ? p.cost : p.price), unit: s(p.unit) }; }).filter(function(p){ return p.name && p.cost > 0; });
-  return { rateBook: rb, products: pr, past: arr(S.pastPrices), scopeBook: arr(S.scopeBook) };   /* + ROUND 5: other jobs' approved prices → suggestions only · + ESTFIX5: the owner's sent-proposal scope prices */
+  var pr = arr(W.products || W._gcProducts).map(function(p){ return { name: s(p.name || p.desc), cost: +(p.cost != null ? p.cost : p.price), unit: s(p.unit), store: s(p.store || p.vendor || p.supplier), date: s(p.priceDate || p.updatedAt || p.date || p.at).slice(0, 10) }; }).filter(function(p){ return p.name && p.cost > 0; });
+  return { rateBook: rb, products: pr };   /* + ESTFIX6 (owner 12/14): only our own books — no past-job prices, no sent-proposal price book */
 }
+/* + ESTFIX6: the open lead's bid role (PRIMESUB: a person's choice, else the stamped role) — 'prime' | 'sub' | '' (unknown) */
+function roleNow(){ try { var l = openProject(); var r = l ? (W._gcPrimeSub && W._gcPrimeSub.of ? W._gcPrimeSub.of(l) : l.bidRole) : ''; r = low(r); return r === 'prime' || r === 'sub' ? r : ''; } catch (e) { return ''; } }
 function rulesNow(M, server){
   var g = { waste: (W.waste && typeof W.waste === 'object') ? W.waste : null, trimWaste: W.trimWaste };
   return M.at.mergeRules(M.at.DEFAULT_RULES, M.at.rulesFromCalculators(g), server || {});
@@ -73,7 +75,7 @@ function run(jobId, src, opts){
       if (!bytes.length) throw new Error('The file is empty.');
       if (String.fromCharCode.apply(null, bytes.slice(0, 5)) !== '%PDF-') throw new Error('That is not a PDF plan set.');
       return M.run.runAutoTakeoff({ lib: M.lib, data: bytes, worker: true, rules: rules, prices: pricesNow(),
-        meta: { jobId: jobId, planFiles: [s(src.id) || s(src.name) || 'upload'], by: me(), types: types },
+        meta: { jobId: jobId, planFiles: [s(src.id) || s(src.name) || 'upload'], by: me(), types: types, role: roleNow() },   /* + ESTFIX6: prime / sub decides the GC block */
         onPage: function(ph, i, k, sh){ setProg(jobId, { f: ph === 1 ? 0.35 * i / k : 0.35 + 0.6 * i / k, say: (ph === 1 ? 'Reading text ' : 'Reading drawings ') + i + ' / ' + k + (sh && sh.number ? ' · ' + sh.number : '') + (sh && sh.scan ? ' · scanned page — couldn\'t read lines' : '') }); } })
         .then(function(out){
           if (out.cancelled) throw new Error('Stopped.');
@@ -104,7 +106,7 @@ function run(jobId, src, opts){
 }
 function load(jobId, force){
   if (!force && S.rec[jobId] !== undefined) return Promise.resolve(S.rec[jobId]);
-  return fn({ action: 'get', jobId: jobId }).then(function(r){ if (r && r.ok) { S.rec[jobId] = r.record; S.can = r.can || S.can; if (r.pastPrices) S.pastPrices = r.pastPrices; if (r.scopeBook) S.scopeBook = r.scopeBook; S.score = r.score || S.score; } return S.rec[jobId]; });
+  return fn({ action: 'get', jobId: jobId }).then(function(r){ if (r && r.ok) { S.rec[jobId] = r.record; S.can = r.can || S.can; S.score = r.score || S.score; } return S.rec[jobId]; });
 }
 
 /* ── 🔎 where to find a priced-needed item: our own data first (Vendors with a matching category, past purchases naming the
@@ -255,18 +257,19 @@ D.addEventListener('keydown', function(e){ if (e.key !== 'Escape') return; var o
 function conf(i){ return i.confidence === 'blue' ? '<span class="cf">🔵 plans</span>' : i.confidence === 'yellow' ? '<span class="cf">🟡 measured</span>' : i.confidence === 'manual' ? '<span class="cf">✎ manual</span>' : '<span class="cf n">blank</span>'; }
 /* + ESTFIX5: ✅ sure (stated with its source / entered by staff / price approved) · ⚠ guessed or missing — the owner reviews only ⚠ */
 function mark(x){ return x && x.mark === '✅' ? '<span class="mk ok" title="' + esc(x.markWhy || 'sure') + '">✅</span>' : '<span class="mk wn" title="' + esc((x && x.markWhy) || 'check') + '">⚠</span>'; }
+/* + ESTFIX6 (owner 12/14): how each scope line is priced — material from your own books (Rate Book / Products / price list, source +
+   date, in the material list below) · labor / install → 🔎 Sub needed (no number; request sub quotes) · GC → scope only, staff price it.
+   Nothing is ever suggested from another job's estimate or proposal. */
 function scopeHtml(jobId, k){
-  var t = S.rec[jobId].trades[k], L = arr(t.scopePrices), can = S.can || {}; if (!L.length) return '';
-  var sug = L.filter(function(x){ return x.state === 'suggested'; }).length;
-  var rows = L.map(function(x){ var sg = x.suggested || {};
+  var t = S.rec[jobId].trades[k], L = arr(t.scopePrices); if (!L.length) return '';
+  var subs = L.filter(function(x){ return x.state === 'sub'; }).length;
+  var rows = L.map(function(x){
     return '<tr><td>' + mark(x) + '</td><td>' + esc(x.item) + (x.qty != null ? ' <span class="muted">' + n(x.qty) + ' ' + esc(x.unit) + '</span>' : '') + '</td><td>'
-      + (x.state === 'approved' ? '<b>' + money(x.sellPrice) + '</b>' : x.state === 'suggested' ? '<span class="need">suggested ' + money(sg.amount) + (sg.mode === 'unit' ? ' (' + money(sg.unitPrice) + '/' + esc(x.unit) + ')' : ' lump sum') + '</span>' : '<span class="need">Price needed</span>') + '</td>'
-      + '<td class="muted">' + esc(x.state === 'approved' ? 'approved by ' + ((x.priceApproved || {}).by || '') + ' — ' + ((x.priceApproved || {}).from || '') : sg.source || 'no sent proposal of this scope type yet') + (sg.confidence && x.state !== 'approved' ? ' · confidence ' + esc(sg.confidence) : '') + (sg.note && x.state !== 'approved' ? ' · ' + esc(sg.note) : '') + '</td>'
-      + '<td>' + (x.state === 'suggested' && can.approve ? '<button class="gc-at-btn" data-p="sapprove" data-t="' + k + '" data-id="' + esc(x.id) + '">Approve</button>' : '') + '</td></tr>'; }).join('');
-  return '<div class="box"><h3>Scope prices <span class="tag int">INTERNAL — staff only</span><span class="tag dr">from your own sent proposals</span></h3>'
-    + '<div class="muted">Lump sum per scope (labor in it) or per unit where your proposal stated units — matched only to past SENT lines of the same scope type. A suggestion is not used until it is approved; no match → “Price needed”.</div>'
-    + '<table style="margin-top:8px"><thead><tr><th></th><th>Scope line</th><th>Sell price</th><th>From</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>'
-    + (sug && can.approve ? '<div class="row" style="margin-top:8px"><button class="gc-at-btn" data-p="sapprove" data-t="' + k + '">Approve all suggested (' + sug + ')</button></div>' : '') + '</div>';
+      + (x.state === 'sub' ? '<span class="need">🔎 Sub needed</span>' : x.state === 'gc' ? '<span class="need">Scope only — staff price</span>' : '<span class="muted">material — see the material list (your books, with source + date)</span>') + '</td></tr>'; }).join('');
+  return '<div class="box"><h3>Scope lines — how each is priced <span class="tag int">INTERNAL — staff only</span></h3>'
+    + '<div class="muted">Material: only your Rate Book / Products / price list (or a price saved from the 🔍 web price search). Labor / install: never priced here — a sub\'s quote fills it.</div>'
+    + '<table style="margin-top:8px"><thead><tr><th></th><th>Scope line</th><th>Priced by</th></tr></thead><tbody>' + rows + '</tbody></table>'
+    + (subs ? '<div class="row" style="margin-top:8px"><button class="gc-at-btn" data-p="subreq" data-t="' + k + '">📢 Request sub quotes (' + subs + ')</button><span class="muted">opens 📢 Put on bid portal → ✉️ Invite subs for this job</span></div>' : '') + '</div>';
 }
 function tradeHtml(jobId, k){
   var r = S.rec[jobId], t = r.trades[k], can = S.can || {}, ap = t.approved;
@@ -398,10 +401,11 @@ function rpaint(){
     + '<button data-tab=":np" class="' + (S.tab === ':np' ? 'on' : '') + '">🔎 Needs pricing <span class="b">' + arr(r.needsPricing).filter(function(x){ return x.status !== 'priced'; }).length + '</span></button><button data-tab=":gaps" class="' + (S.tab === ':gaps' ? 'on' : '') + '">🧩 Build plan</button>'
     + (r.pdfLayers ? '<button data-tab=":lay" class="' + (S.tab === ':lay' ? 'on' : '') + '">📑 PDF layers</button>' : '')
     + '<button data-tab=":est" class="' + (S.tab === ':est' ? 'on' : '') + '">🧊 3D estimate</button><button data-tab=":share" class="' + (S.tab === ':share' ? 'on' : '') + '">👁 Subs</button><button data-tab=":rules" class="' + (S.tab === ':rules' ? 'on' : '') + '">⚙ Rules</button><button data-tab=":acc" class="' + (S.tab === ':acc' ? 'on' : '') + '">🎯 Accuracy</button>';
-  var flags = arr(r.flags).filter(function(f){ return f.kind !== 'unreadable'; }).map(function(f){ return '<li>⚑ ' + esc(f.text) + '</li>'; }).join('');
+  var flags = arr(r.flags).filter(function(f){ return f.kind !== 'unreadable' && f.kind !== 'gcAsk'; }).map(function(f){ return '<li>⚑ ' + esc(f.text) + '</li>'; }).join('');
   /* + ESTFIX5: unreadable sheets in a banner (never a silent 0 trades) + the review count */
   var unr = arr(r.flags).filter(function(f){ return f.kind === 'unreadable'; }), rv = r.review || {};
   var banner = (unr.length ? '<div class="unr" role="alert">' + unr.map(function(f){ return esc(f.text); }).join('<br>') + '</div>' : '')
+    + (r.facts && r.facts.gcAsk ? '<div class="row" style="margin-top:6px"><button class="gc-at-btn" data-p="gcprime">⚠ Are we the prime? Add GC items</button><span class="muted">No precon / mobilization / demob lines until the lead says GrayCo is the prime.</span></div>' : '')   /* + ESTFIX6 */
     + (rv.sure != null ? '<div class="row" style="margin-top:6px"><span class="tag ok">✅ ' + (rv.sure || 0) + ' sure (with source)</span><span class="tag dr">⚠ ' + (rv.check || 0) + ' to review</span><span class="muted">Review only the ⚠ lines.</span></div>' : '');
   var head = '<div class="box"><div class="row"><span class="muted">Read ' + esc(s(r.at).slice(0, 16).replace('T', ' ')) + ' · ' + esc(r.source && r.source.sheets) + ' sheets · ' + esc(r.source && r.source.levels) + ' levels · ' + esc(arr(r.questions).length) + ' questions</span>'
     + (r.model3d && r.model3d.ref ? '<button class="gc-at-btn" data-p="3d">🧊 View 3D</button><button class="gc-at-btn" data-p="pb">✎ Open in PlanBuilder</button>' : '') + '<button class="gc-at-btn" data-p="rerun">⚡ Run again</button></div>'
@@ -439,7 +443,8 @@ function onPanel(e, jobId, p){
     if (!changed) return toast('Nothing changed.');
     return fn({ action: 'manual', jobId: jobId, trade: b.dataset.t, tradeRecord: t }).then(function(x){ return after(x, '✎ Saved — ' + changed + ' change' + (changed > 1 ? 's' : '') + ' (manual wins; approve the list again)'); });
   }
-  if (a === 'sapprove') { var sb = { action: 'scope-approve', jobId: jobId, trade: b.dataset.t }; if (b.dataset.id) sb.id = b.dataset.id; return fn(sb).then(function(x){ return after(x, '✅ Scope price' + (x && x.approved > 1 ? 's' : '') + ' approved'); }); }   /* + ESTFIX5 */
+  if (a === 'subreq') { try { if (W._gcEstFix6 && W._gcEstFix6.requestSubs) return W._gcEstFix6.requestSubs({ pid: jobId, trade: TR[b.dataset.t] || b.dataset.t }); if (W._gcBidPost && W._gcBidPost.open) return W._gcBidPost.open({ pid: jobId }); } catch (x) {} return toast('Open the job and use 📢 Put on bid portal.'); }   /* + ESTFIX6 */
+  if (a === 'gcprime') { var op = openProject(), lid = op && (op.leadId || op.id); if (!(W._gcPrimeSub && W._gcPrimeSub.set) || !lid) return toast('Mark the lead 🏛 Prime on the lead first.'); return W._gcPrimeSub.set(lid, 'prime').then(function(ok){ if (ok) toast('🏛 Marked PRIME — ⚡ Run again to add the GC items'); }); }   /* + ESTFIX6 */   /* + ESTFIX5 */
   if (a === 'papprove') { var pb = { action: 'price-approve', jobId: jobId, trade: b.dataset.t }; if (b.dataset.i != null) pb.index = +b.dataset.i; return fn(pb).then(function(x){ return after(x, '✅ Price' + (x && x.approved > 1 ? 's' : '') + ' approved'); }); }
   if (a === 'approve' || a === 'unapprove') { var tr = r.trades[b.dataset.t]; return fn({ action: a, jobId: jobId, trade: b.dataset.t, sig: C.matSig(tr.materials) }).then(function(x){ return after(x, a === 'approve' ? '✅ Approved' : 'Approval taken back'); }); }
   if (a === 'share' || a === 'unshare') return fn({ action: a === 'share' ? 'share-suppliers' : 'unshare-suppliers', jobId: jobId, trade: b.dataset.t }).then(function(x){ return after(x, a === 'share' ? '📤 Suppliers can see the quantities (with the "do your own takeoff" notice)' : 'No longer shared'); });

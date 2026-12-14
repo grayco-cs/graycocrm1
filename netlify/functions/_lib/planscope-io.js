@@ -136,12 +136,16 @@ function planFiles(items){
   return cur.sort((a, b) => (/spec/i.test(s(b.category)) - /spec/i.test(s(a.category))) || ((b.current === true) - (a.current === true))).slice(0, LIMITS.files);
 }
 /* kicked by the 📐 button (planscope.js → bid-inbox-background, or inline when there is no background) */
+/* opt.dry (patch ESTFIX6 — the admin 🧪 Accuracy check): read + rules + AI exactly as a build, but NOTHING is saved (the job's drafts and
+   status stay as they are) — the drafts come back for scoring only */
 async function build(jobId, opt){
-  opt = opt || {}; const by = s(opt.by) || 'staff', t0 = _D.now();
+  opt = opt || {}; const by = s(opt.by) || 'staff', t0 = _D.now(), dry = opt.dry === true;
   const job = await _D.jobRow(jobId); if (!job) return { code: 404, error: 'No such bid job.' };
-  const set = await settings(), ps = await rowOf(jobId);
+  const set = await settings(), ps = dry ? { jobId: s(jobId), status: 'idle', drafts: [] } : await rowOf(jobId);
   ps.status = 'running'; ps.startedAt = new Date(t0).toISOString(); ps.by = by; ps.why = '';
-  await saveRow(ps, by);
+  if (!dry) await saveRow(ps, by);
+  /* patch ESTFIX6: the bid role (PRIMESUB on the job's CRM lead) — the GC block only when GrayCo is the prime */
+  let role = ''; try { let lead = null; if (s(job.crmLeadId) && _D.kvRead) { const pp = await _D.kvRead(['leads']); const L = Array.isArray(pp && pp.leads) ? pp.leads : arr(obj(pp && pp.leads).v); lead = L.find(l => l && s(l.id) === s(job.crmLeadId)) || null; } role = P.roleOf(job, lead); } catch (e) { role = ''; }
   const run = { files: [], pages: 0, chars: 0, aiCalls: 0, scans: 0, bytes: 0, capped: false, limits: LIMITS };
   try {
     const items = planFiles(await _D.plansOf(jobId));
@@ -168,7 +172,7 @@ async function build(jobId, opt){
       files.push({ name: s(f.name), category: s(f.category), pages });
       run.files.push({ name: f.name, read: via, pages: pages.length });
     }
-    const rule = P.ruleRead(files), sheetsBy = {}; rule.sheets.forEach(sh => { sheetsBy[sh.file + '#' + sh.page] = sh; });
+    const rule = P.ruleRead(files, { role }), sheetsBy = {}; rule.sheets.forEach(sh => { sheetsBy[sh.file + '#' + sh.page] = sh; });
     const ck = P.chunksOf(files, sheetsBy); run.chars = ck.chars; if (ck.capped) run.capped = true;
     const corpus = P.squash(files.map(f => f.pages.join('\n')).join('\n'));
     const ai = []; let aiWhy = '';
@@ -182,13 +186,14 @@ async function build(jobId, opt){
     } else if (ck.chunks.length) aiWhy = 'the AI reader is not set up (ANTHROPIC_API_KEY) — rules only';
     const jobTrades = s(job.tradesSought).split(/\s*[,;]\s*/).filter(Boolean).concat(arr(job.tradeScopes).map(x => s(x && x.trade)));
     const old = {}; arr(ps.drafts).forEach(d => { if (d && d.editedBy) old[P.norm(d.trade)] = d; });   /* a draft staff edited is kept as they left it */
-    ps.drafts = P.mergeDrafts(rule, ai, jobTrades, set, corpus).map(d => old[P.norm(d.trade)] && old[P.norm(d.trade)].status !== 'published' ? Object.assign({}, old[P.norm(d.trade)], { selfPerform: d.selfPerform }) : d);
+    ps.drafts = P.mergeDrafts(rule, ai, dry ? [] : jobTrades, set, corpus).map(d => !dry && old[P.norm(d.trade)] && old[P.norm(d.trade)].status !== 'published' ? Object.assign({}, old[P.norm(d.trade)], { selfPerform: d.selfPerform }) : d);
+    ps.questions = arr(rule.questions).slice(0, 40); ps.role = role; ps.gcAsk = !role;   /* patch ESTFIX6 */
     const unr = arr(run.unreadable), UNR = require('../../../estfix-core.js').UNREADABLE, unrTxt = unr.length ? UNR + ': ' + unr.map(u => u.name).slice(0, 8).join(', ') + (unr.length > 8 ? ' …' : '') : '';
     Object.assign(ps, { status: files.length ? 'draft' : 'error', why: files.length ? [unrTxt, aiWhy].filter(Boolean).join(' · ') : (unrTxt || 'No plan / spec PDF with words on this job yet — upload the plans on the bid site (📐 Plans & specs).'), finishedAt: new Date(_D.now()).toISOString(),
       run, sheets: rule.sheets.slice(0, 400), index: rule.index, sections: rule.sections, schedules: rule.schedules, stated: arr(rule.stated).slice(0, 60), templates: arr(rule.templates), unreadable: unr.slice(0, 40) });   /* patch ESTFIX5 */
   } catch (e) { Object.assign(ps, { status: 'error', why: clip(e && e.message, 200) || 'failed', run, finishedAt: new Date(_D.now()).toISOString() }); }
-  await saveRow(ps, by);
-  return { ok: ps.status !== 'error', status: ps.status, why: ps.why, run: ps.run, drafts: ps.drafts };
+  if (!dry) await saveRow(ps, by);
+  return { ok: ps.status !== 'error', status: ps.status, why: ps.why, run: ps.run, drafts: ps.drafts, stated: arr(ps.stated), questions: arr(ps.questions), dry };
 }
 
 /* ── staff edits / publish / picks / adopt ── */

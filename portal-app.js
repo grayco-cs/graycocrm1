@@ -1214,8 +1214,8 @@ function myJobRow(j){
 Object.assign(L.en, { wcP: 'Workers’ comp certificate', licP: 'Contractor license' });   /* patch PAPERS1 */
 Object.assign(L.es, { wcP: 'Certificado de compensación al trabajador', licP: 'Licencia de contratista' });
 /* patch MEASURE: 📐 Measure — a PDF / picture plan opens in the bid site's measure tool (scale, LF / SF / EA, notes; saved to them) */
-Object.assign(L.en, { measureBtn: '📐 Measure', measureErr: 'The measure tool could not open. Try again.' });
-Object.assign(L.es, { measureBtn: '📐 Medir', measureErr: 'No se pudo abrir la herramienta de medir. Intente otra vez.' });
+Object.assign(L.en, { measureBtn: '📐 Open & measure', measureErr: 'The measure tool could not open. Try again.' });
+Object.assign(L.es, { measureBtn: '📐 Abrir y medir', measureErr: 'No se pudo abrir la herramienta de medir. Intente otra vez.' });
 function measureBtn(pid, f){
   if (!pid || !/pdf|image/.test(f.type || '')) return null;
   return h('button', { type: 'button', class: 'btn', 'data-measure': f.name, text: t('measureBtn'), on: { click: function(){

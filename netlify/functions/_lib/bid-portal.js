@@ -102,19 +102,23 @@ function make(d){
   /* a crm-files object → subportal-files (same bytes, path staff/lead-inbox/<sha>-<name>) */
   async function copyFile(f){
     const m = /^sb:crm-files\/(.+)$/.exec(s(f.ref)); if (!m) return null;
-    const dest = 'staff/lead-inbox/' + s(f.hash || m[1].split('.')[0]).slice(0, 24) + '-' + safeName(f.name);
+    /* patch PLANDL: the copy is named with the file's real extension (from the CRM ref "<sha>.pdf" when the CRM document's name has none —
+       "Architectural Drawings" downloaded as a file no computer could open) and stored with a real MIME type (the CRM document's `type`
+       is often "pdf" / "Plans" / empty — it was handed to the file store as the Content-Type, and a DWG was listed as application/pdf) */
+    const PDL = require('./plandl.js'), name = PDL.fixName(f.name, f.ref, f.type), type = PDL.fixType(f.type, name, f.ref);
+    const dest = 'staff/lead-inbox/' + s(f.hash || m[1].split('.')[0]).slice(0, 24) + '-' + safeName(name);
     try {
       const g = await fetch(sbUrl() + '/storage/v1/object/' + SRC_BUCKET + '/' + m[1].split('/').map(encodeURIComponent).join('/'), { headers: svcH() });
       if (!g.ok) return { name: f.name, why: 'could not read it from the CRM files (' + g.status + ')' };
       const buf = Buffer.from(await g.arrayBuffer());
       if (buf.length > MAX_COPY) return { name: f.name, why: 'over 50 MB' };
       const p = await fetch(sbUrl() + '/storage/v1/object/' + BUCKET + '/' + dest.split('/').map(encodeURIComponent).join('/'), { method: 'POST',
-        headers: svcH({ 'Content-Type': f.type || 'application/octet-stream', 'x-upsert': 'true' }), body: buf });
+        headers: svcH({ 'Content-Type': type, 'x-upsert': 'true' }), body: buf });
       if (!p.ok && p.status !== 409) {
         const t = await p.text().catch(() => '');
         return { name: f.name, why: /bucket/i.test(t) && /not.?found/i.test(t) ? 'the bid portal file bucket is not set up yet' : 'upload failed (' + p.status + ')' };
       }
-      return { name: s(f.name) || 'plan.pdf', size: f.size || buf.length, type: f.type || 'application/pdf', fileRef: dest, kind: f.kind || 'plans', fromLead: true };
+      return { name: name, size: buf.length || f.size, type: type, fileRef: dest, kind: f.kind || 'plans', fromLead: true };
     } catch (e) { return { name: f.name, why: 'storage unreachable' }; }
   }
 
