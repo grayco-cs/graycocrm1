@@ -25,6 +25,7 @@
 
 import { api } from './auth.js';
 import { SB_ANON } from './config.js';
+import { decodeStored, saveBlob, fixName, typeFor, fileRefOf, signedExpired, fileJob, MISSING as PDL_MISSING, EXPIRED as PDL_EXPIRED } from './plandl.js';   // patch PLANDL
 
 export const COLLECTIONS = ['users', 'jobs', 'bids', 'estimates', 'activity', 'messages', 'invites', 'links', 'questions', 'acks', 'mquotes'];   // patch SUPPLIER: mquotes = a supplier's material quote   // patch SYS2: acks = "I acknowledge addendum #n"
 
@@ -66,7 +67,7 @@ function dataUrlToBlob(dataUrl) {
  * Upload one file (a File/Blob) to the private bucket. Returns its fileRef.
  */
 export async function uploadBlob(blob, name) {
-  const type = blob.type || 'application/octet-stream';
+  const type = (blob.type && blob.type !== 'application/octet-stream' ? blob.type : '') || typeFor(name) || 'application/octet-stream';   // patch PLANDL: a DWG / ZIP the browser gives no type gets its real one
   const up = await api('upload', { name: name || 'file', type, size: blob.size });
   let r;
   try {
@@ -222,26 +223,52 @@ export function downloadUrl(url, name) {
 }
 
 /**
- * Open or download a file the app holds: a picked file ("data:…") downloads;
- * a stored file opens its signed link in a new tab.
+ * Open or download a file the app holds: a picked / inline file is decoded and saved; a stored file opens / saves through a fresh
+ * signed link (patch PLANDL). opt: { download, fileRef, jobId }.
  */
 export function openFile(url, name, opt) {
-  if (!url) return false;
-  const a = document.createElement('a');
-  if (opt && opt.download && !url.startsWith('data:') && !url.startsWith('blob:')) {
-    /* patch PDFOPEN: "⬇ Download" — the file store answers this link with Content-Disposition: attachment (its download= parameter),
-       so the file saves instead of opening; the page stays where it is */
-    a.href = downloadUrl(url, name); a.download = name || 'file'; a.rel = 'noopener';
-    document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 0);
+  opt = opt || {};
+  const u = String(url || '');
+  if (!u && !opt.fileRef) return false;
+  /* patch PLANDL: a file kept in the record itself (data: link, bare base64, JSON-wrapped, double-encoded) → its real bytes, typed and named */
+  if (u && !/^(https?|blob):/i.test(u)) {
+    const b = decodeStored(u, name);
+    if (!b) { onError(PDL_MISSING); return false; }
+    saveBlob(b, name);
     return true;
   }
-  a.href = url;
-  if (url.startsWith('data:') || url.startsWith('blob:')) a.download = name || 'file';
-  else { a.target = '_blank'; a.rel = 'noopener'; }
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => a.remove(), 0);
+  if (u.startsWith('blob:')) { const a = document.createElement('a'); a.href = u; a.download = fixName(name, typeFor(name)); document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 0); return true; }
+  /* patch PLANDL: a bid-site stored file of the open job → a fresh link every click (server: the person may open it, it is there, its name) */
+  const ref = opt.fileRef || fileRefOf(u), job = opt.jobId || fileJob();
+  /* a DWG / ZIP / Office file cannot be shown in a browser tab — "open" saves it (no empty tab left behind on a phone) */
+  if (!opt.download && !/\.(pdf|png|jpe?g|gif|webp|txt)$/i.test(String(name || '').trim()) && (ref || /download=/.test(u))) opt = { ...opt, download: true };
+  if (ref && job) {
+    let w = null;
+    if (!opt.download) { try { w = window.open('', '_blank'); } catch (e) { w = null; } }   /* opened inside the tap, so a phone does not block it */
+    api('file-url', { jobId: job, fileRef: ref }).then(r => {
+      const f = (r && r.file) || {};
+      goLink(opt.download ? f.downloadUrl : f.url, f.name || name, opt.download, w);
+    }, e => {
+      if (e && e.status === 410) { closeW(w); onError(PDL_MISSING); return; }
+      if (u && !signedExpired(u)) { goLink(opt.download ? downloadUrl(u, fixName(name, typeFor(name))) : u, name, opt.download, w); return; }
+      closeW(w); onError(PDL_EXPIRED);
+    });
+    return true;
+  }
+  if (signedExpired(u)) { onError(PDL_EXPIRED); return false; }
+  goLink(opt.download ? downloadUrl(u, fixName(name, typeFor(name))) : u, name, opt.download, null);
   return true;
+}
+function closeW(w) { if (w) { try { w.close(); } catch (e) { /* gone */ } } }
+function goLink(link, name, dl, w) {
+  if (!link) { closeW(w); onError(PDL_MISSING); return; }
+  if (w && !dl) { try { w.location.href = link; return; } catch (e) { closeW(w); } }
+  const a = document.createElement('a');
+  a.href = link; a.rel = 'noopener';
+  /* patch PDFOPEN: "⬇ Download" — the file store answers this link with Content-Disposition: attachment (its download= parameter),
+     so the file saves instead of opening; the page stays where it is */
+  if (dl) a.download = fixName(name, typeFor(name)); else a.target = '_blank';
+  document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 0);
 }
 
 /** Record what a load returned as the starting point for later saves (used by the timed refresh). */

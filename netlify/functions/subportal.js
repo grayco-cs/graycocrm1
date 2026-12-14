@@ -253,11 +253,35 @@ async function fileUrl(who, body, ctx){
     list = subPlans(await plansOf(jobId), job).concat(BFL().filesOf(Object.assign({}, v, { plans: [] }), []).map(function(x){ return x.f; })); }
   const f = list.find(function(x){ return x && s(x.fileRef) === ref; });
   if (!f) throw Fail(404, 'No such file.');
+  /* patch PLANDL: is the file really in the store, what is it? (first 16 bytes: its size, stored type and real kind) → the download
+     name always ends in the real extension, the type is a real MIME type, and a missing / empty file says so (410) instead of
+     handing out a link that downloads an error page under the plan's name. A fresh link on every click (the bid app asks each time). */
+  const pr = await probeFile(ref);
+  if (pr.missing) throw Fail(410, PDL().MISSING);
   const one = { name: s(f.name), type: s(f.type), fileRef: ref };
   await signAll(one);
   if (!/^https:\/\//.test(s(one.dataUrl))) throw Fail(404, 'No such file.');
+  const ext = PDL().extOf(one.name) && PDL().TYPES[PDL().extOf(one.name)] ? '' : (PDL().refExt(ref) || PDL().extFromType(one.type) || pr.sniff || PDL().extFromType(pr.type));
+  const name = PDL().fixName(one.name, ext ? 'x.' + ext : ref, one.type), type = PDL().fixType(pr.sniff ? PDL().TYPES[pr.sniff] : one.type, name, ref);
+  const dl = one.dataUrl + (/\?/.test(one.dataUrl) ? '&' : '?') + 'download=' + encodeURIComponent(name);
+  /* the file store serves the type it was saved with — when that is not the real type, "Open" also gets the attachment link (a browser
+     would otherwise save it under the store's name with no extension) */
+  const inlineOk = !!pr.type && PDL().validMime(pr.type) && s(pr.type).split(';')[0].toLowerCase() === type;
   /* patch PDFOPEN: url opens (the file store shows a PDF inline); downloadUrl is the same signed link served as an attachment */
-  return { ok: true, file: { name: one.name, type: one.type, url: one.dataUrl, downloadUrl: one.dataUrl + (/\?/.test(one.dataUrl) ? '&' : '?') + 'download=' + encodeURIComponent(one.name.replace(/[\r\n"]+/g, ' ') || 'file') } };
+  return { ok: true, file: { name: name, type: type, size: pr.size || Number(f.size) || 0, url: inlineOk ? one.dataUrl : dl, downloadUrl: dl, inline: inlineOk, expiresIn: SIGN_SECS } };
+}
+function PDL(){ return require('./_lib/plandl.js'); }
+/* patch PLANDL: the first bytes of a stored file (bucket subportal-files) — { missing, size, type, sniff } */
+async function probeFile(ref){
+  let r = null;
+  try { r = await fetch(sbUrl() + '/storage/v1/object/' + BUCKET + '/' + s(ref).split('/').map(encodeURIComponent).join('/'), { headers: H({ Range: 'bytes=0-15' }) }); } catch (e) { return { missing: false, size: 0, type: '', sniff: '' }; }   /* the store unreachable: not "missing" */
+  if (r.status === 404) return { missing: true };
+  if (r.status === 400) { let j = null; try { j = await r.json(); } catch (e) { j = null; } return /404|not.?found/i.test(s(j && (j.statusCode + ' ' + j.error + ' ' + j.message))) ? { missing: true } : { missing: false, size: 0, type: '', sniff: '' }; }   /* the file store answers a missing object 400 { statusCode: '404' } */
+  if (!r.ok) return { missing: false, size: 0, type: '', sniff: '' };
+  let b = null; try { b = Buffer.from(await r.arrayBuffer()); } catch (e) { b = Buffer.alloc(0); }
+  const cr = /\/(\d+)\s*$/.exec(s(r.headers.get('content-range'))), size = cr ? Number(cr[1]) : Number(r.headers.get('content-length')) || b.length;
+  if (!size || !b.length) return { missing: true };
+  return { missing: false, size: size, type: s(r.headers.get('content-type')), sniff: PDL().sniffExt(b) };
 }
 /* patch SCHEDPLUS (owner 12/11: "if we turn it on but default it off on their profiles on bid portal"): the sub's own "Text me schedule
    reminders" switch is copied to the sub-text settings (gc_sub_texts subs[<CRM sub id>].self) for the linked CRM sub record; the clock
@@ -2806,8 +2830,9 @@ function zipBuild(files){
   files.forEach(function(f){
     let nm = s(f.name).replace(/[\\/:*?"<>|]+/g, '_') || 'plan'; const k = nm.toLowerCase(); if (seen[k]) { const m = /^(.*?)(\.[^.]*)?$/.exec(nm); nm = m[1] + ' (' + (++seen[k]) + ')' + (m[2] || ''); } else seen[k] = 1;
     const name = Buffer.from((s(f.folder) ? s(f.folder).replace(/[\\/:*?"<>|]+/g, '_') + '/' : '') + nm, 'utf8'), data = f.buf, c = crc32(data);
-    const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(0x0800, 6); lh.writeUInt32LE(c, 14); lh.writeUInt32LE(data.length, 18); lh.writeUInt32LE(data.length, 22); lh.writeUInt16LE(name.length, 26);
-    const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(0x0800, 8); ch.writeUInt32LE(c, 16); ch.writeUInt32LE(data.length, 20); ch.writeUInt32LE(data.length, 24); ch.writeUInt16LE(name.length, 28); ch.writeUInt32LE(off, 42);
+    const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(0x0800, 6); lh.writeUInt32LE(c, 14); lh.writeUInt32LE(data.length, 18); lh.writeUInt32LE(data.length, 22); lh.writeUInt16LE(name.length, 26); lh.writeUInt16LE(0x21, 12);   /* patch PLANDL: a valid date (1980-01-01) — some unzip tools refuse day 0 */
+   
+    const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(0x0800, 8); ch.writeUInt32LE(c, 16); ch.writeUInt32LE(data.length, 20); ch.writeUInt32LE(data.length, 24); ch.writeUInt16LE(name.length, 28); ch.writeUInt32LE(off, 42); ch.writeUInt16LE(0x21, 14);
     parts.push(lh, name, data); central.push(ch, name); off += 30 + name.length + data.length;
   });
   const cd = Buffer.concat(central), e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(files.length, 8); e.writeUInt16LE(files.length, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(off, 16);
@@ -2827,13 +2852,23 @@ async function plansZip(who, body, ctx){
   if (!items.length) throw Fail(404, 'No plan files on this job yet.');
   const total = items.reduce(function(t, f){ return t + (Number(f.size) || 0); }, 0);
   if (total > ZIP_MAX) throw Fail(413, 'The plan set is too big for one ZIP (' + Math.round(total / 1048576) + ' MB) — download the files one by one.');
-  const key = crypto.createHash('sha256').update(items.map(function(f){ return s(f.fileRef); }).join('|')).digest('hex').slice(0, 24);
+  /* patch PLANDL: every entry is named with its real extension (a plan copied from the CRM kept a name like "Architectural Drawings");
+     the key carries the names too, so a ZIP built before with extension-less entries is not handed out again */
+  items = items.map(function(f){ return Object.assign({}, f, { name: PDL().fixName(f.name, PDL().extOf(f.name) && PDL().TYPES[PDL().extOf(f.name)] ? '' : (PDL().refExt(f.fileRef) ? f.fileRef : 'x.' + (PDL().extFromType(f.type) || '')), f.type) }); });
+  const key = crypto.createHash('sha256').update('plandl2|' + items.map(function(f){ return s(f.fileRef) + '>' + s(f.name); }).join('|')).digest('hex').slice(0, 24);
   const path = 'zips/' + jobId + '-' + key + '.zip', name = (s(job.title) || 'GrayCo plans').replace(/[^A-Za-z0-9 ._-]+/g, '').trim().slice(0, 80) + ' - plans.zip';
   const sign = async function(){ const r = await fetch(sbUrl() + '/storage/v1/object/sign/' + BUCKET, { method: 'POST', headers: H(), body: JSON.stringify({ expiresIn: SIGN_SECS, paths: [path] }) }); const l = r.ok ? await r.json() : []; const x = Array.isArray(l) ? l[0] : null; return x && x.signedURL && !x.error ? sbUrl() + '/storage/v1' + x.signedURL + (/\?/.test(x.signedURL) ? '&' : '?') + 'download=' + encodeURIComponent(name) : ''; };
   let have = false; try { const r = await fetch(sbUrl() + '/storage/v1/object/' + BUCKET + '/' + path.split('/').map(encodeURIComponent).join('/'), { method: 'HEAD', headers: H() }); have = r.ok; } catch (e) { have = false; }
   if (!have) {
     const files = [];
-    for (const f of items) { let b = null; try { b = await storageGet(f.fileRef); } catch (e) { b = null; } if (!b) throw Fail(502, 'Could not read ' + s(f.name) + ' — try again.'); files.push({ name: f.name, folder: s(f.category) && !/^plans?$/i.test(s(f.category)) ? f.category : '', buf: b }); }
+    const missing = [];
+    for (const f of items) { let b = null; try { b = await storageGet(f.fileRef); } catch (e) { b = null; }
+      /* patch PLANDL: a file not in the store (or empty) is listed in the ZIP's "MISSING FILES" note, never put in as an error page */
+      if (!b || !b.length || PDL().looksLikeError(b.slice(0, 64), '') && !PDL().sniffExt(b)) { missing.push(s(f.name)); continue; }
+      if (!PDL().extOf(f.name) || !PDL().TYPES[PDL().extOf(f.name)]) { const e = PDL().sniffExt(b); if (e) f.name = f.name + '.' + e; }
+      files.push({ name: f.name, folder: s(f.category) && !/^plans?$/i.test(s(f.category)) ? f.category : '', buf: b }); }
+    if (!files.length) throw Fail(410, PDL().MISSING);
+    if (missing.length) files.push({ name: 'MISSING FILES - ask GrayCo.txt', folder: '', buf: Buffer.from('These plan files are listed on the job but are missing from GrayCo\'s file storage. Ask GrayCo to post them again:\r\n\r\n' + missing.map(function(n){ return ' - ' + n; }).join('\r\n') + '\r\n', 'utf8') });
     await storagePut(path, zipBuild(files), 'application/zip');
   }
   const url = await sign(); if (!url) throw Fail(502, 'Could not make the download link — try again.');
@@ -4852,6 +4887,7 @@ exports.handler = async function (event) {
 };
 /* patch SYS: the CRM's 🏗 Bid portal tab (bid-hub.js) works on the same rows with the same helpers — one copy of each */
 exports._errlog = { serverError, clientError, ceLog };   /* patch ERRDIGEST: bid-hub.js logs its own 5xx through the same path */
+exports._plandl = { fileUrl: fileUrl, plansZip: plansZip, zipBuild: zipBuild, probeFile: probeFile };   /* patch PLANDL: tests */
 exports._docver = { myWork: function(pr){ return myWork(pr); } };   /* patch PORTALDOCS: tests */
 exports._sv = { svUnconfirmed, svConfirm, svResend, SV_MSG, svConfirmCode, svUrl };   /* patch SUBREACCT: + svUrl */   /* + patch LATECODE */   /* SIGNUPVERIFY: portal-access / sub-accounts / tests */
 exports._subprice = { spMay, spStrip, SP_FIELDS };   /* patch SUBPRICE: tests */

@@ -25,6 +25,7 @@ import { teRows, teApply, teBidsFor, teSuggest, teSplitTop } from './tradeEdit.j
 import { PlanScopeStaff, PsSubScope, psSections } from './PlanScope.jsx';
 import { PsOfferCard, offersFor, offersLoose } from './PsOffer.jsx';   // patch PSOFFER: GrayCo's 💲 offer to THIS sub for one trade (Accept / Counter / Decline)   // patch PLANSCOPE: 📐 scopes from plans · coverage (staff) + the sub's sectioned scope view
 import { psNoPlans, psMailto } from './plansSoon.js';   // patch PLANSSOON   // patch TRADEEDIT: the job page's trade scopes card (staff)
+import { setFileJob } from './plandl.js';   // patch PLANDL: fresh, named, typed plan downloads
 import { TradeChips as StTradeChips, AreaPicker, areaHas, areaOut, areaFrom, tradesPickedFrom, tradesOut, FinishProfile, finishMissing, AreaFlag, TC as stTC, useTradeList } from './SubTrades.jsx';   // patch SUBTRADES: the master trade list, the service-area picker, "Finish your profile"
 import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEstimateRefs, spFilter, spSignupErr, spRowsOut, spTermsOut, spBlankRow } from './SubPrice.jsx';   // patch SUBPRICE: what a sub does + their prices
 import { WorkTypeChips, WorkTypePills, BidTypePick, KindHead, KindEmpty, splitKinds, isResidentialJob, cleanWorkTypes, PrefStars } from './BidKinds.jsx';   // patch BIDKINDS: commercial / residential bids, a sub's types of work
@@ -3785,6 +3786,8 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
   const [attachTk, setAttachTk] = useState(null);
   useEffect(() => { if (user.role !== 'sub' || tkSum) return; api('takeoffs', { op: 'job', jobId: job.id }).then(r => setTkSum(r.totals || []), () => setTkSum([])); }, [job.id, tkSum]); // eslint-disable-line
 
+  /* patch PLANDL: files opened on this job get a fresh link from the server each click (storage.js openFile) */
+  useEffect(() => { setFileJob(job.id); return () => setFileJob(''); }, [job.id]);
   // Lazy-load the plan binaries when the job is opened (not in the list)
   useEffect(() => {
     (async () => {
@@ -3815,13 +3818,14 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
 
   async function downloadPlan(plan, dl) {   /* patch PDFOPEN: dl → ⬇ Download (saved as a file), else 📄 Open */
     // Find the hydrated plan (with dataUrl) by filename match
-    let dataUrl = plan.dataUrl;
-    if (!dataUrl && fullPlans) {
+    let dataUrl = plan.dataUrl, fileRef = plan.fileRef;
+    if ((!dataUrl || !fileRef) && fullPlans) {
       const hydrated = fullPlans.find(p => p.name === plan.name);
-      dataUrl = hydrated?.dataUrl;
+      dataUrl = dataUrl || hydrated?.dataUrl; fileRef = fileRef || hydrated?.fileRef;
     }
-    if (!dataUrl) { showToast(t === T.es ? 'El archivo del plano no está disponible' : 'Plan file not available', 'error'); return; }
-    openFile(dataUrl, plan.name, dl ? { download: true } : undefined);
+    /* patch PLANDL: a stored plan gets a fresh link each click (openFile → file-url); a missing one says so */
+    if (!dataUrl && !fileRef) { showToast(t === T.es ? 'Falta el archivo — pregunte a GrayCo.' : 'File missing — ask GrayCo.', 'error'); return; }
+    openFile(dataUrl, plan.name, { download: !!dl, fileRef: fileRef || undefined, jobId: job.id });
     logDownload(plan.name);  // track for admin activity view
   }
 
