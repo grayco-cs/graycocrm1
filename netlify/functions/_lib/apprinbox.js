@@ -136,6 +136,12 @@ function toCard(it, now, viewerRole){
   c.batchable = server && rk.level === 'low';
   if (staff && it.amt > 0) c.amount = Math.round(it.amt * 100) / 100;
   if (raw.onHold) c.held = true;
+  /* patch CARDSRC: "Made by" (who / what made the item and the card) and hold words — a card on hold is never in "Approve all" */
+  try { const CS = require('../../../cardsrc-core.js');
+    if (src === 'ap2' || raw.madeBy || raw.meta) c.madeBy = CS.madeBy(null, raw).text;
+    const hd = src === 'ap2' ? CS.holdFor(null, raw) : null;
+    if (hd) { c.hold = { active: hd.active, type: hd.type, reason: hd.reason, needsPerson: hd.needsPerson, released: hd.released, until: hd.until }; if (hd.active) c.batchable = false; }
+  } catch (e) {}
   return c;
 }
 

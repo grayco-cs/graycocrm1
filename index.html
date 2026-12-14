@@ -181361,7 +181361,7 @@ W.addEventListener('gc-lead-assigned', function(ev){ var d = ev && ev.detail; if
    assign). Routine = tickable and tier Routine (anything that goes to a customer is tier Soon or ASAP, never here). */
 function afLid(r){ var m = /^td:hot1:asg:(.+)$/.exec(bareKey(r && r.key)); return m ? m[1] : ''; }
 function afAsg(r){ return !!(r && r.approve && afLid(r) && canAssignHere()); }
-function afTick(r){ return !!(r && r.mine && r.approve && (r.approve.mode || afAsg(r)) && !PEND[r.key] && !DONE[r.key]); }
+function afTick(r){ return !!(r && r.mine && r.approve && (r.approve.mode || afAsg(r)) && !PEND[r.key] && !DONE[r.key]) && !(W._gcCardSrc && W._gcCardSrc.held(r)); }   /* patch CARDSRC: a card on hold is never bulk-approved */
 function afRoutine(r){ return afTick(r) && !!W._gcApprovalTier && (W._gcApprovalTier(r) || {}).t === 2; }
 function afDefault(r){ try { return typeof W._gcHot1Default === 'function' ? s(W._gcHot1Default(afLid(r))) : ''; } catch (e) { return ''; } }
 function afBulkNote(){
@@ -181676,6 +181676,7 @@ function commit(r){
 }
 function inlineApprove(r){
   if (!r || !r.approve || PEND[r.key] || DONE[r.key]) return false;
+  if (W._gcCardSrc && W._gcCardSrc.held(r)) { toast('⛔ On hold — Approve & send is off (Release hold, or wait for the date).'); return false; }   /* patch CARDSRC */
   if (adBlock(r)) { toast('📎 Attach the document first (Admin setting: approvals need a document).'); return false; }   /* patch APPRDOC */
   if (r.approve.mode === 'confirm' && !CONF[r.key]) { CONF[r.key] = 1; paintSoon(); return true; }
   delete CONF[r.key];
@@ -182066,7 +182067,8 @@ function btns(r, where){
   }
   if (r.approve && !r.approve.mode && /^td:hot1:asg:/.test(r.key) && canAssignHere()) { var r0 = r; r = Object.assign({}, r, { approve: { l: r.approve.l, f: function(el){ assignHere(r0, el); } } }); }   /* patch APPRCOUNT */
   h += apLeadBox(r);   /* APPRLEAD */
-  if (r.approve && adBlock(r)) h += '<button type="button" class="apx-b go" disabled title="Admin setting: approvals need a document">✅ Approve — attach the document first</button>';   /* patch APPRDOC: the require setting */
+  if (r.approve && W._gcCardSrc && W._gcCardSrc.held(r)) h += W._gcCardSrc.btnHtml(r);   /* patch CARDSRC: on hold — Approve & send is off */
+  else if (r.approve && adBlock(r)) h += '<button type="button" class="apx-b go" disabled title="Admin setting: approvals need a document">✅ Approve — attach the document first</button>';   /* patch APPRDOC: the require setting */
   else h += b('approve', r.approve ? { l: busy[r.id] ? 'Working…' : r.approve.l, f: r.approve.mode ? function(){ inlineApprove(r); } : r.approve.f } : null, 'go');
   h += b('note', { l: '📝 Note', f: function(){ NOTEBOX[r.key] = 1; paintBox(); var i = D.querySelector('[data-apx-note-in="' + cssq(r.key) + '"]'); if (i) try { i.focus(); } catch (e) {} else { paintSoon(); later(function(){ var j = D.querySelector('[data-apx-note-in="' + cssq(r.key) + '"]'); if (j) try { j.focus(); } catch (e) {} }, 300); } } }, 'op');   /* patch APXNOTE */
   if (r.approve && r.src !== 'pay' && r.src !== 'mat' && r.src !== 'bp' && r.src !== 'coi' && denyTo(r) !== null) h += b('deny', { l: '✕ Deny', f: function(){ quickDeny(r); } }, 'dn');   /* patch APPRCOUNT: denies on the click (reason optional, 10-s undo) */
@@ -182372,6 +182374,7 @@ function rowHtml(r, now, where){
     + (W._gcApprovalChip ? W._gcApprovalChip(r) : '')   /* patch APPRORDER */
     + '<div class="apx-t">' + r.icon + ' <span class="apx-kl">' + esc(r.kindL) + '</span> · ' + esc(r.title) + '</div>'
     + (r.job ? '<div class="apx-j">🏗 ' + esc(r.job) + '</div>' : '')
+    + (W._gcCardSrc ? W._gcCardSrc.rowHtml(r) : '')   /* patch CARDSRC: On hold banner + Made by */
     + (r.src === 'queue' && W._gcApprSay && r.approve ? (function(){ var x = null; try { x = queue().filter(function(y){ return s(y.id) === s(r.id); })[0]; } catch (e) {} var t = x ? W._gcApprSay(x, /Approve & send|portal/.test(s(r.approve.l))) : ''; return t ? '<div class="apx-say" style="font-size:13px;color:#0f172a;background:#f1f5f9;border-radius:8px;padding:6px 8px;margin:4px 0">' + esc(t) + '</div>' : ''; })() : '')   /* patch APPTCONF */
     + apmLine(r)   /* patch APPRPM */
     + adStrip(r, where)   /* patch APPRDOC: the document on the card */
@@ -216113,7 +216116,7 @@ var ROUTINE = { payment_reminder: 1, final_reminder: 1, appt_confirm: 1, appt_re
 function s(v){ return v == null ? '' : String(v).trim(); }
 function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
 function mine(){ try { return W._gcAp2Items ? W._gcAp2Items() : []; } catch (e) { return []; } }
-function routine(){ return mine().filter(function(x){ return x && ROUTINE[x.kind] && x.status === 'waiting'; }); }
+function routine(){ return mine().filter(function(x){ return x && ROUTINE[x.kind] && x.status === 'waiting' && !(W._gcCardSrc && W._gcCardSrc.held({ key: 'ap2:' + s(x.id), src: 'queue', id: s(x.id) })); }); }   /* patch CARDSRC: held cards stay out of Approve all routine */
 function toast(t){ var d = D.createElement('div'); d.textContent = t; d.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#0f2440;color:#fff;padding:10px 16px;border-radius:10px;z-index:2147483600;font:600 14px Arial;max-width:90vw'; D.body.appendChild(d); ST.call(W, function(){ d.remove(); }, 5000); }
 /* 1. the deep link */
 var WANT = '', since = 0;
@@ -326669,6 +326672,7 @@ try { console.log('[GC] Xactimate / MICA buttons (patch XACTBTN): _gcXactBtn.sta
 <script src="apprrisk-core.js"></script>   <!-- patch APPRINBOX: the one risk map, shared with netlify/functions/_lib/apprrisk.js -->
 <script src="apprinbox.js" defer></script>   <!-- patch APPRINBOX: the Approvals inbox -->
 <script src="opendoc.js" defer></script>   <!-- patch OPENDOC: template library in the staff palette; the viewer's Back -->
+<script src="cardsrc-core.js"></script><script src="cardsrc.js"></script>   <!-- patch CARDSRC --> Made by on every approval card; hold words stop Approve &amp; send -->
 <script id="gc-patch-statelic">
 /* __GC_PATCH_STATELIC__ — patch STATELIC (owner 12/11: "when making estimate in CRM make sure we have the correct license number for the
    correct state we are doing work in and the auto 3.5% contractor tax for MS jobs"; clarified: "the template in CRM will have all 3").

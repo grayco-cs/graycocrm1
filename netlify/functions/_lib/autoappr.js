@@ -104,6 +104,7 @@ function flagsOf(x){ return arr(x && x.flags).map(function(f){ return low(f && t
 function excluded(x, cfg){
   const c = cfgOf(cfg), k = low(x && x.kind), m = (x && x.meta) || {}, fl = flagsOf(x), t = s(x && x.title);
   if (x && x.onHold) return 'hold';
+  try { const hd = require('../../../cardsrc-core.js').holdFor(null, x); if (hd && hd.active) return 'hold'; } catch (e) {}   /* patch CARDSRC: hold words in a file name / the invoice notes */
   if (/thank_?you|review_req/.test(k)) return 'review';   /* patch GOLIVE2 */
   if (k === 'lead_first_contact') return 'late';           /* patch GOLIVE2 */
   if (k === 'record_fix') return 'record';                 /* patch SRVJOBS: a record change (paid / archive / job link) — always a person */

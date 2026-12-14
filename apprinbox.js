@@ -71,7 +71,9 @@ function css(){
     '#gc-inbox-toast button{border:1px solid #059669;color:#065f46;background:#ecfdf5;border-radius:8px;padding:7px 12px;font-weight:800;cursor:pointer}',
     '#gc-inbox .ib-rule{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;margin-bottom:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}',
     '#gc-inbox .ib-rule b{flex:1;min-width:160px}#gc-inbox .ib-rule input[type=number]{width:64px;padding:5px;border:1px solid #d1d5db;border-radius:6px}',
-    '#gc-inbox .ib-note{font-size:12.5px;color:#4b5563;margin:0 0 10px}'
+    '#gc-inbox .ib-note{font-size:12.5px;color:#4b5563;margin:0 0 10px}',
+    '#gc-inbox .ib-made{font-size:12px;color:#4b5563;margin:4px 0}',
+    '#gc-inbox .ib-hold{border-radius:8px;padding:7px 10px;margin:6px 0;font-weight:700;font-size:13px}#gc-inbox .ib-hold.red{background:#fee2e2;color:#991b1b;border:1px solid #fca5a5}#gc-inbox .ib-hold.amber{background:#fef3c7;color:#92400e;border:1px solid #fcd34d}'
   ].join('\n');
   D.head.appendChild(st);
 }
@@ -118,6 +120,7 @@ function outbox(){ return arr(lsGet(OUTBOX, [])); }
 function saveOut(l){ lsSet(OUTBOX, l.slice(-50)); }
 function decide(c, op){
   if (S.pending[c.key]) return;
+  if (op === 'approve' && c.hold && c.hold.active) { toast('On hold: ' + s(c.hold.reason)); return; }   /* patch CARDSRC */
   var rec = { key: c.key, op: op, at: Date.now(), device: device() };
   S.pending[c.key] = rec; S.gone[c.key] = true; saveOut(outbox().concat([rec])); paint();
   var word = op === 'approve' ? 'Approved' : op === 'reject' ? 'Not approved' : op === 'nosend' ? 'Approved — not sent' : 'On hold';
@@ -189,12 +192,26 @@ function cardHtml(c){
   h += '<div class="ib-ct">' + esc(c.title) + '</div>' + (c.sub ? '<div class="ib-cs">' + esc(c.sub) + '</div>' : '');
   h += '<div class="ib-m">' + riskChip(c.risk) + (c.riskWhy ? '<span class="ib-g">' + esc(c.riskWhy) + '</span>' : '') + (c.amount ? '<span class="ib-g">' + esc(money(c.amount)) + '</span>' : '') + (c.waitH != null ? '<span class="ib-g">' + esc(waited(c.waitH)) + '</span>' : '') + (c.held ? '<span class="ib-g">⏸ on hold</span>' : '') + (c.coverFor ? '<span class="ib-g">covering for ' + esc(c.coverFor) + '</span>' : '') + (S.tab === 'all' && c.mine === false ? '<span class="ib-g">waits on someone else</span>' : '') + '</div>';
   h += '<div class="ib-on"><b>On approve:</b> ' + esc(c.onApprove) + (c.where ? ' · <span style="color:#6b7280">in ' + esc(c.where) + '</span>' : '') + '</div>';
+  h += holdHtml(c) + (c.madeBy ? '<div class="ib-made" data-ib-made>' + esc(c.madeBy) + '</div>' : '');   /* patch CARDSRC */
+  var held = !!(c.hold && c.hold.active);
   h += '<div class="ib-bs">';
-  if (c.risk === 'high') h += '<button type="button" class="ib-btn go" data-ib-review="' + esc(c.key) + '">Review (one at a time)</button>';
+  if (held) h += '<button type="button" class="ib-btn go" disabled title="On hold">⛔ On hold — not sent</button>' + (c.hold.needsPerson && c.src === 'ap2' ? '<button type="button" class="ib-btn" data-ib-release="' + esc(c.key) + '">▶ Release hold</button>' : '');
+  else if (c.risk === 'high') h += '<button type="button" class="ib-btn go" data-ib-review="' + esc(c.key) + '">Review (one at a time)</button>';
   else if (c.act === 'server') h += '<button type="button" class="ib-btn go" data-ib-ok="' + esc(c.key) + '">✅ Approve</button>';
   h += '<button type="button" class="ib-btn" data-ib-open="' + esc(c.key) + '">📄 Open</button>';
   if (c.act === 'server' && c.risk !== 'high') h += (c.src === 'ap2' && c.audience !== 'internal' ? '<button type="button" class="ib-btn" data-ib-nosend="' + esc(c.key) + '">Approve — don\'t send</button>' : '') + '<button type="button" class="ib-btn no" data-ib-no="' + esc(c.key) + '">Not approved</button>';
   return h + '</div></div>';
+}
+/* patch CARDSRC: the hold banner (red: HOLD / DO NOT SEND, a person releases it; amber: SEND AFTER <date>, waits for the day) */
+function holdHtml(c){
+  var hd = c.hold; if (!hd) return '';
+  if (!hd.active) return hd.released ? '<div class="ib-made">▶ Hold released by ' + esc(hd.released.by) + ' — still needs Approve</div>' : (hd.type === 'after' ? '<div class="ib-made">' + esc(hd.reason.replace(/ — it can go from .*/, '')) + ' — the date has passed</div>' : '');
+  return '<div class="ib-hold ' + (hd.type === 'after' ? 'amber' : 'red') + '" data-ib-hold>⛔ On hold: ' + esc(hd.reason) + '</div>';
+}
+function releaseHold(c){
+  W.fetch('/.netlify/functions/portal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'approval', op: 'holdrelease', id: s(c.key).replace(/^ap2:/, '') }), cache: 'no-store' })
+    .then(function(r){ return r.json().catch(function(){ return {}; }); }, function(){ return { error: 'No internet' }; })
+    .then(function(j){ if (!j || !j.ok) { toast('Not released: ' + s(j && j.error || 'try again')); return; } toast('Hold released — nothing was sent. It still needs Approve.'); load(); });
 }
 function rulesHtml(){
   var r = S.rules;
@@ -230,7 +247,8 @@ function sheetHtml(){
     h += '<h3>' + esc(c.title) + '</h3>' + (c.sub ? '<div class="ib-cs">' + esc(c.sub) + '</div>' : '') + '<div class="ib-m">' + riskChip(c.risk) + '<span class="ib-g">' + esc(c.riskWhy) + '</span>' + (c.amount ? '<span class="ib-g">' + esc(money(c.amount)) + '</span>' : '') + '</div>';
     h += '<div class="ib-on"><b>On approve:</b> ' + esc(c.onApprove) + '</div><p class="ib-note">High risk: look at the real document before you approve it.</p>';
     h += '<div class="ib-bs"><button type="button" class="ib-btn" data-ib-open="' + esc(c.key) + '">📄 Open the document' + (c.where ? ' (' + esc(c.where) + ')' : '') + '</button>';
-    if (c.act === 'server') h += '<button type="button" class="ib-btn go" data-ib-ok="' + esc(c.key) + '">✅ Approve</button><button type="button" class="ib-btn no" data-ib-no="' + esc(c.key) + '">Not approved</button>';
+    h = h.replace('<div class="ib-bs">', holdHtml(c) + (c.madeBy ? '<div class="ib-made">' + esc(c.madeBy) + '</div>' : '') + '<div class="ib-bs">');   /* patch CARDSRC */
+    if (c.act === 'server') h += (c.hold && c.hold.active ? '<button type="button" class="ib-btn go" disabled>⛔ On hold — not sent</button>' : '<button type="button" class="ib-btn go" data-ib-ok="' + esc(c.key) + '">✅ Approve</button>') + '<button type="button" class="ib-btn no" data-ib-no="' + esc(c.key) + '">Not approved</button>';
     h += '<button type="button" class="ib-btn" data-ib-sheetx>Close</button></div>';
   }
   return h + '</div></div>';
@@ -274,6 +292,7 @@ function onClick(e){
   if (g('data-ib-no') && (c = find(g('data-ib-no')))) { S.sheet = null; return decide(c, 'reject'); }
   if (g('data-ib-nosend') && (c = find(g('data-ib-nosend')))) return decide(c, 'nosend');
   if (g('data-ib-review') && (c = find(g('data-ib-review')))) return sheetCard(c);
+  if (g('data-ib-release') && (c = find(g('data-ib-release')))) return releaseHold(c);   /* patch CARDSRC */
   if (g('data-ib-open') && (c = find(g('data-ib-open')))) { S.sheet = null; return openReal(c); }
   if (g('data-ib-pauseall') != null) return saveRule({ paused: g('data-ib-pauseall') === '1' });
   if (t.hasAttribute('data-ib-rsave')) { var row = t.closest('[data-ib-rule]'), q = function(sel){ return row.querySelector(sel); };

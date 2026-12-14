@@ -111,6 +111,7 @@ const JA = require('./_lib/job-auto.js');   /* patch JA: the job's automations (
 function AM(){ return require('./_lib/apmail.js'); }   /* patch APEMAILS: money mail TO accounts payable, the client in CC */
 function CQ(){ return require('./_lib/custquiet.js'); }   /* patch CUSTQUIET: customer quiet hours 7 PM–7 AM Central */
 function GL(){ return require('./_lib/golive.js'); }
+function CS(){ return require('../../cardsrc-core.js'); }   /* patch CARDSRC: Made by + hold words (shared with the CRM page) */
 function CR(){ return require('./_lib/custreach.js'); }   /* patch CUSTREACH: how the customer hears from us — portal (active), text or e-mail */   /* patch GOLIVE2: the go-live cutoff — nothing dated before it is e-mailed / texted */
 function VP(){ return require('./_lib/visitportal.js'); }   /* patch VISITPORTAL: the first visit (the job's lead, every CompanyCam project, 🔒 staff only) */
 /* patch CUSTQUIET: an approved item that goes to a customer / sub / GC waits for 7 AM in the window; a staff-only one does not */
@@ -928,7 +929,7 @@ async function gateQueue(data, p, pending){
     const ok = await queueApproval({ id: g.aq, kind: 'portal_publish', pid: pid, jobName: s(p.name), pm: pm, to: '', channel: 'portal',
       title: '📄 Put in the customer portal — ' + label + ': ' + clip(g.title || label, 90),
       subject: 'Show in ' + cust + '’s portal: ' + clip(g.title || label, 120), html: html, attachments: [],
-      meta: { gateKey: g.id, type: g.type, refId: g.refId, urgency: 'soon' } });
+      meta: { gateKey: g.id, type: g.type, refId: g.refId, urgency: 'soon' }, madeBy: { kind: 'automation', name: 'Customer portal check', auto: 'portal_publish' } });   /* patch CARDSRC */
     if (ok) n++;
   }
   return n;
@@ -2044,12 +2045,30 @@ async function queueInvoiceMail(invId, who, opts){
   }
   const doc = invoiceDoc(data, p, r);
   const title = 'Invoice #' + doc.number + ' ' + usd(doc.total) + ' to ' + (doc.client || to);
+  const csInv = invCardSrc(r);   /* patch CARDSRC: the invoice's own hold words + who made it, kept on the card */
   const q = await queueApproval({ id: qid, kind: 'invoice', pid: s(p.id), jobName: p.name, pm: pmOf(data, p), to: to, title: title,
     subject: 'Invoice #' + doc.number + ' from GrayCo Construction Services \u2014 ' + usd(doc.balance || doc.total),
     html: invoiceMailHtml(doc, doc.pmPhone), attachments: [{ name: 'Invoice ' + doc.number + ' (the CRM\u2019s invoice — opens in any browser, Download PDF inside)', kind: 'pdf', invoiceId: s(r.id) }],   /* patch CUSTPORTAL */
-    meta: { invoiceId: s(r.id), invoiceNumber: doc.number, amount: doc.total, balance: doc.balance, isFinal: doc.isFinal, by: who && who.email || 'server', sourceAt: isFinite(invSourceAt(r)) ? new Date(invSourceAt(r)).toISOString() : '' } });
+    meta: { invoiceId: s(r.id), invoiceNumber: doc.number, amount: doc.total, balance: doc.balance, isFinal: doc.isFinal, by: who && who.email || 'server', sourceAt: isFinite(invSourceAt(r)) ? new Date(invSourceAt(r)).toISOString() : '', holdSrc: csInv.holdSrc, invMadeBy: csInv.invMadeBy },
+    madeBy: { kind: 'automation', name: 'Invoice e-mail queueing', auto: 'invoice_email_queue' } });
   return { status: q ? 200 : 502, out: { ok: !!q, id: qid, queued: !!q, title: title } };
 }
+/* patch CARDSRC: an invoice's hold texts (its notes / description / attached file names) and its "made by" line, as kept on the card */
+function invCardSrc(r){
+  let holdSrc = [], invMadeBy = '';
+  try { holdSrc = CS().sourcesFor(r, null).slice(0, 20); } catch (e) { holdSrc = []; }
+  try { invMadeBy = CS().recLine(r, { where: 'Invoices & Payments' }); } catch (e) { invMadeBy = ''; }
+  return { holdSrc: holdSrc, invMadeBy: invMadeBy };
+}
+/* patch CARDSRC: is this card on hold right now? (the card's own texts + its invoice as it is in the cloud now) — never sends */
+async function holdForItem(item, data){
+  if (!item) return null;
+  let rec = null;
+  const invId = s((item.meta || {}).invoiceId);
+  if (invId) { try { const d = data || await crmData(false); rec = listOf(d, ['invs', 'invoices']).find(function(x){ return s(x && x.id) === invId; }) || null; } catch (e) { rec = null; } }
+  try { return CS().holdFor(rec, item); } catch (e) { return null; }
+}
+function holdSay(h){ return 'On hold: ' + h.reason + (h.type === 'after' ? '. It is not sent before then.' : '. Not sent — a person taps \u201cRelease hold\u201d first.'); }
 /* every new client invoice gets its e-mail approval (portal-reminders runs this every hour; the CRM asks at once) */
 async function queueNewInvoices(opts){
   opts = opts || {};
@@ -2065,6 +2084,17 @@ async function queueNewInvoices(opts){
     const q = await queueInvoiceMail(s(r.id), null, { data: data });
     if (q.out && q.out.queued) out.queued++; else out.skipped++;
   }
+  /* patch CARDSRC: a waiting invoice card keeps its invoice's hold words / made-by line up to date (the Approvals inbox reads them; nothing is sent) */
+  try {
+    const invs = {}; listOf(data, ['invs', 'invoices']).forEach(function(r){ if (r && r.id) invs[s(r.id)] = r; });
+    const fix = {}; cur.list.forEach(function(x){ const id = s((x.meta || {}).invoiceId); if (!x || x.status !== 'waiting' || !id || !invs[id]) return; const c = invCardSrc(invs[id]);
+      if (JSON.stringify(c.holdSrc) !== JSON.stringify(arr(x.meta.holdSrc)) || c.invMadeBy !== s(x.meta.invMadeBy)) fix[s(x.id)] = c; });
+    if (Object.keys(fix).length) {
+      await kvListUpdate(AQ_KEY, function(l){ let n = 0; l.forEach(function(x){ const c = x && fix[s(x.id)]; if (!c || x.status !== 'waiting') return; x.meta = Object.assign({}, x.meta || {}, { holdSrc: c.holdSrc, invMadeBy: c.invMadeBy }); n++; });
+        return n ? { list: l, check: function(){ return true; } } : null; });
+      out.holdRefreshed = Object.keys(fix).length;
+    }
+  } catch (e) {}
   return out;
 }
 /* the thank-you's newsletter part (only for someone still on GrayCo News) */
@@ -2223,6 +2253,9 @@ async function queueApproval(o){
   const item = { id: s(o.id), kind: o.kind, title: s(o.title), jobId: s(o.pid), jobName: s(o.jobName), pm: o.pm ? o.pm.name : '', pmEmail: o.pm ? o.pm.email : '', channel: o.channel || 'email',
     to: s(o.to), subject: s(o.subject), html: s(o.html), text: htmlText(o.html), attachments: o.attachments || [], steps: steps, step: steps[0], approvals: [],
     status: 'waiting', createdAt: now, updatedAt: now, meta: o.meta || {} };
+  /* patch CARDSRC: who / what made this card — a person (o.madeBy / meta.by is a staff e-mail) or the automation by name */
+  item.madeBy = o.madeBy && typeof o.madeBy === 'object' ? { kind: s(o.madeBy.kind) || 'automation', name: clip(o.madeBy.name, 80), auto: clip(o.madeBy.auto, 60), at: now }
+    : (/@/.test(s((o.meta || {}).by)) ? { kind: 'person', name: s((o.meta || {}).byName) || s(o.meta.by), at: now } : { kind: 'automation', name: CS().AUTO_NAMES[s(o.kind)] || '', auto: s(o.kind), at: now });
   if (Array.isArray(o.toMore) && o.toMore.length) item.toMore = o.toMore.slice(0, 10);   /* patch APEMAILS: the other AP addresses */
   if (Array.isArray(o.cc) && o.cc.length) item.cc = o.cc.slice(0, 10);
   if (o.apAuto) item.apAuto = o.apAuto;
@@ -2317,6 +2350,8 @@ async function reachSend(item, now){
   return rc.route === 'portal' ? { ok: true, posted: true, via: 'portal', push: res.push || null } : { ok: true, via: 'text' };
 }
 async function aqSend(item, now){
+  /* patch CARDSRC: hold words (HOLD / HOLD UNTIL … / DO NOT SEND / SEND AFTER <date>) in the invoice's notes or a file name — never sent while on hold */
+  { const hd = await holdForItem(item); if (hd && hd.active) return { ok: false, held: true, hold: hd, error: holdSay(hd) }; }
   /* patch GOLIVE2 JANUARY: a time-sensitive card (an appointment notice, the 1-hour reminder) past its deadline is never sent late */
   const exp = Date.parse(s(item && item.meta && item.meta.expiresAt));
   if (isFinite(exp) && Date.parse(s(now) || new Date().toISOString()) >= exp) return { ok: false, expired: true, error: 'Expired — ' + (s(item.meta.expireWhy) || 'its time passed') + '. Not sent (never sent late).' };
@@ -2916,6 +2951,16 @@ async function approvalAction(body, who){
     if (op === 'lsdone') return require('./_lib/leadsrcq.js').done(it0, body, who, { admin: admin, upd: upd });
     return { status: 400, out: { ok: false, leadSource: true, error: 'Answer this one with its own buttons (✅ GrayCo lead / 👤 own lead).' } };
   }
+  /* patch CARDSRC: "Release hold" — a person (who may approve this card) lifts a HOLD / DO NOT SEND; a SEND AFTER date waits for its day */
+  if (op === 'holdrelease') {
+    const hd = await holdForItem(it0);
+    if (!hd) return { status: 200, out: { ok: true, item: it0, hold: null } };
+    if (hd.active && !hd.needsPerson) return { status: 409, out: { ok: false, hold: hd, error: 'This one waits for its date (' + hd.reason + ') — it cannot be released early here.' } };
+    const rr = await upd(function(x){ x.holdRelease = { sig: hd.sig, by: me.by, email: me.email, role: me.role, at: now, phrase: hd.phrase }; x.log = arr(x.log).concat([{ at: now, by: me.by, what: '\u25b6 Hold released (' + hd.phrase + ') — not sent; it still needs Approve & send' }]).slice(-30); }, function(z){ return !!(z.holdRelease && z.holdRelease.at === now); });
+    if (!rr.ok || !rr.result) return { status: 409, out: { ok: false, error: 'Could not save it — look again.' } };
+    return { status: 200, out: { ok: true, released: true, sent: false, item: rr.result, hold: await holdForItem(rr.result) } };
+  }
+  if (op === 'approve' && body.noSend !== true) { const hd = await holdForItem(it0); if (hd && hd.active) return { status: 409, out: { ok: false, held: true, hold: hd, error: holdSay(hd) } }; }   /* patch CARDSRC */
   if (op === 'reject') {
     if (body.sendBack === true && s(body.reason).length < 3) return { status: 400, out: { ok: false, needsReason: true, error: 'A send-back needs a reason — say what needs fixing.' } };   /* patch APPRFAST */
     const r = await upd(function(x){ if (x.status !== 'waiting' && !stale) return false; x.status = 'rejected'; x.rejectedBy = me.by; x.rejectedEmail = me.email; x.rejectedAt = now; x.reason = clip(body.reason, 500); }, function(z){ return z.status === 'rejected'; });
