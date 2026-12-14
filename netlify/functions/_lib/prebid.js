@@ -62,6 +62,7 @@ const _D = {
     const r = await S.staffDirect(ph, body, { email, link, ctx: { type: 'prebid' } });
     return r && r.ok && !r.held ? { sent: 1 } : { sent: 0, why: r && r.held ? 'quiet hours' : s(r && (r.why || r.error)) || 'not sent' };
   },
+  keep: async () => { try { return obj((await SP().kvRead(['gc_lead_keep'])).gc_lead_keep); } catch (e) { return {}; } },   /* P10SCHED */
   tasks: async () => { try { return arr((await SP().kvRead(['gc_office_tasks'])).gc_office_tasks); } catch (e) { return []; } },
   todo: async (task) => {
     const r = await SP().kvListUpd('gc_office_tasks', l => { const i = l.findIndex(y => y && s(y.id) === task.id);
@@ -120,21 +121,35 @@ function leadKey(id){ id = s(id); return /^LI-/.test(id) ? 'LEADIN-' + id.slice(
 function closedRec(x){ return !x || x.deleted === true || x._deleted || x.converted || x.notBidding || x.noBid || x.archived === true || s(x.mergedInto) || [x.stage, x.status, x.bidStatus, x.inboxState].some(v => CLOSED.test(s(v))); }
 function liveJob(j){ if (!j || typeof j !== 'object' || !s(j.id)) return false; if (/^(archived|deleted|closed|awarded|cancell?ed)$/i.test(s(j.status)) || s(j.archivedAt) || j.deleted === true) return false; return true; }
 
+/* ── P10SCHED (owner 12/14): "only priority 10s should be showing on my auto schedule". The bid's priority (1–10; the lead's own
+   stamp or the pages' person-set record gc_lead_keep — the newest wins, _lib/prio10.js) and whether an owner already answered the
+   pre-bid (I'm going / Not going — lead.preBidGoing.answers for this meeting time, patch PREBIDGO). ── */
+function prioN(v){ const n = Math.round(+v); return n >= 1 && n <= 10 ? n : 0; }
+function prioOfRec(l, keep){ try { return require('./prio10.js').prioOf(l, keep || {}).v || 0; } catch (e) { return prioN(l && l.priority); } }
+function answered(g){
+  if (!g || !g.m) return false; const a = obj(obj(g.going).answers), at = s(g.m.at);
+  return Object.keys(a).some(k => { const x = obj(a[k]); return typeof x.going === 'boolean' && (!s(x.for) || s(x.for) === at); });
+}
+/* the owner seat gets the auto pre-bid row only for a Priority 10 bid — or one an owner already answered (that row stays) */
+function ownerSeatOk(g){ return !!g && (g.prio === 10 || answered(g)); }
+
 /* the groups: one per bid (a CRM lead, a Lead Inbox item not in the CRM yet, a bid job — a job linked to a lead joins its lead) */
 function groupsOf(src, ix){
   const W = JA().who, out = [], by = {}, haveLead = {}, haveInbox = {};
   const add = (gk, g) => { if (by[gk]) return by[gk]; by[gk] = g; out.push(g); return g; };
   arr(src.leads).forEach(l => { if (l && l.id) { haveLead[s(l.id)] = 1; if (l.inboxId) haveInbox[s(l.inboxId)] = 1; } });
   arr(src.leads).forEach(l => { if (!l || !s(l.id) || closedRec(l)) return;
-    add('lead:' + s(l.id), { gk: 'lead:' + s(l.id), leadId: s(l.id), title: s(l.name || l.title), m: PB.of(l, { ref: l.inboxAt || l.createdAt }), est: W(ix, l.estimatorEmail) || W(ix, l.estimator), pm: W(ix, l.pmEmail) || W(ix, l.pm), jobIds: [] }); });
+    add('lead:' + s(l.id), { gk: 'lead:' + s(l.id), leadId: s(l.id), title: s(l.name || l.title), m: PB.of(l, { ref: l.inboxAt || l.createdAt }), est: W(ix, l.estimatorEmail) || W(ix, l.estimator), pm: W(ix, l.pmEmail) || W(ix, l.pm), jobIds: [],
+      prio: prioOfRec(l, src.keep), going: obj(l.preBidGoing) }); });   /* P10SCHED */
   arr(src.items).forEach(it => { if (!it || it.stub || !s(it.id) || haveInbox[s(it.id)] || closedRec(it) || /^(dismissed|merged)$/i.test(s(it.status))) return; const lid = leadKey(it.id); if (haveLead[lid]) return;
-    add('lead:' + lid, { gk: 'lead:' + lid, leadId: lid, title: s(it.title), m: PB.of(it, { ref: it.receivedAt }), est: W(ix, it.estimatorEmail) || W(ix, it.estimator), pm: W(ix, it.pmEmail) || W(ix, it.pm), jobIds: [] }); });
+    add('lead:' + lid, { gk: 'lead:' + lid, leadId: lid, title: s(it.title), m: PB.of(it, { ref: it.receivedAt }), est: W(ix, it.estimatorEmail) || W(ix, it.estimator), pm: W(ix, it.pmEmail) || W(ix, it.pm), jobIds: [],
+      prio: prioOfRec(it, src.keep), going: obj(it.preBidGoing) }); });   /* P10SCHED */
   arr(src.jobs).forEach(j => { if (!liveJob(j)) return;
     const lid = s(j.crmLeadId) ? leadKey(j.crmLeadId) : '', gk = lid && by['lead:' + lid] ? 'lead:' + lid : 'bid:' + s(j.id);
     let pm = '', est = ''; try { const c = obj(j.contacts); pm = W(ix, j.pmEmail) || W(ix, j.pmId) || W(ix, c.pmEmail) || W(ix, c.pmName); est = W(ix, j.estimatorId) || W(ix, c.estEmail) || W(ix, c.estName); } catch (e) {}
     const g = by[gk];
     if (g) { g.jobIds.push(s(j.id)); g.jobPm = g.jobPm || pm; g.jobEst = g.jobEst || est; if (!g.m) { g.m = PB.of(j, { job: true, parse: false }); } return; }
-    add(gk, { gk, leadId: '', jobId: s(j.id), title: s(j.title), m: PB.of(j, { job: true, parse: false }), est, pm, jobIds: [s(j.id)] });
+    add(gk, { gk, leadId: '', jobId: s(j.id), title: s(j.title), m: PB.of(j, { job: true, parse: false }), est, pm, jobIds: [s(j.id)], prio: prioN(j.priority), going: obj(j.preBidGoing) });   /* P10SCHED */
   });
   return out;
 }
@@ -280,7 +295,7 @@ function schedWant(groups, ix, owner2, t, owner1){
     /* one row per person (deduped): the PM, the estimator — except the Owner 1 seat when only the estimator (Owner 1 assigns and
        estimates; Owner 2 covers the meetings) — and the Owner 2 seat. By seat / role, never by name. */
     const who = {}, add = (e, r) => { if (e && ix.byEmail[e]) who[e] = (who[e] || []).concat([r]); };
-    add(pm, 'pm'); if (!(o1 && est === o1 && pm !== o1)) add(est, 'est'); add(o2, 'owner2');
+    add(pm, 'pm'); if (!(o1 && est === o1 && pm !== o1)) add(est, 'est'); if (ownerSeatOk(g)) add(o2, 'owner2');   /* P10SCHED: the owner seat — Priority 10 only (the PM / estimator rows are unchanged) */
     const at = s(g.m.at), date = at.slice(0, 10), time = /T(\d{2}:\d{2})/.test(at) ? at.slice(11, 16) : '', link = linkFor(g), mand = g.m.mandatory === true;
     for (const e of Object.keys(who)) {
       const name = s(ix.byEmail[e].name) || e, roles = who[e];
@@ -289,7 +304,7 @@ function schedWant(groups, ix, owner2, t, owner1){
         notes: (mand ? '⚠ MANDATORY pre-bid meeting. ' : 'Pre-bid meeting. ') + (s(g.m.where) ? 'Where: ' + clip(g.m.where, 160) + '. ' : '') + 'On your schedule as ' + roles.map(r => r === 'owner2' ? 'Owner 2' : r === 'pm' ? 'the PM' : 'the estimator').join(' and ') + '. Open the ' + (g.leadId ? 'lead' : 'bid job') + ': ' + link,
         link, leadId: g.leadId || '', bidJobId: g.jobId || (g.jobIds[0] || ''), assignee: name, assigneeEmail: e, schedFor: name, vendor: '',
         notify: false, portal: false, internal: true, staffOnly: true, customerVisible: false, draft: false, scope: 'company', source: SCHED_SRC,
-        prebidKey: g.gk, prebidFor: roles, preBidAt: at };
+        prebidKey: g.gk, prebidFor: roles, preBidAt: at, prebidPrio: g.prio || 0 };   /* P10SCHED: the page hides an owner-seat row below 10 */
       row.prebidSig = JSON.stringify([row.date, row.time, row.title, row.address, row.mandatory, row.assignee, row.link, roles, row.mandState, row.mandSays]);
       out.push({ id: schedId(g.gk, e), gk: g.gk, e, row });
     }
@@ -308,7 +323,10 @@ function schedMutate(list, want, opts){
     wantIds[w.id] = 1;
     if (tombs['schedule:' + w.id]) { res.kept++; continue; }   /* a person deleted it in the CRM */
     const i = w.id in ix ? ix[w.id] : -1, prev = i > -1 ? list[i] : null, gone = !!(prev && (prev.deleted === true || prev.archived === true));
-    if (prev && !gone && s(prev.prebidSig) === w.row.prebidSig) continue;   /* as it was (a person's edit of the row keeps its stamp: left alone until the meeting changes) */
+    if (prev && !gone && s(prev.prebidSig) === w.row.prebidSig) {   /* P10SCHED: only the priority stamp changed → that field alone (a person's edit stays) */
+      if ((+prev.prebidPrio || 0) !== (+w.row.prebidPrio || 0)) { list[i] = Object.assign({}, prev, { prebidPrio: w.row.prebidPrio, updatedAt: at, savedAt: at }); res.updated++; }
+      continue;
+    }   /* as it was (a person's edit of the row keeps its stamp: left alone until the meeting changes) */
     if (prev && gone && !ours(prev) && s(prev.preBidAt) === w.row.preBidAt) { res.kept++; continue; }   /* a person took it off; the meeting is the same */
     const row = Object.assign({}, prev || { id: w.id, createdAt: at, createdBy: SCHED_BY }, w.row, { by: SCHED_BY, acceptedBy: SCHED_BY, updatedAt: at, savedAt: at });
     ['deleted', 'archived', 'archivedAt', 'archivedBy', 'archivedWhy'].forEach(k => { delete row[k]; });
@@ -317,8 +335,8 @@ function schedMutate(list, want, opts){
   }
   list.forEach((r, i) => {
     if (!r || s(r.source) !== SCHED_SRC || !s(r.prebidKey) || wantIds[s(r.id)] || r.deleted === true || r.archived === true || !scope(s(r.prebidKey))) return;
-    const still = want.some(w => w.gk === s(r.prebidKey));
-    list[i] = Object.assign({}, r, { deleted: true, archived: true, archivedAt: at, archivedBy: SCHED_BY, archivedWhy: still ? 'reassigned — the pre-bid meeting moved to the new PM / estimator' : 'the pre-bid meeting was cleared, or the lead / bid closed', updatedAt: at, savedAt: at });
+    const still = want.some(w => w.gk === s(r.prebidKey)), lowP = !!obj(opts.lowPrio)[s(r.prebidKey)] && arr(r.prebidFor).indexOf('owner2') > -1;   /* P10SCHED */
+    list[i] = Object.assign({}, r, { deleted: true, archived: true, archivedAt: at, archivedBy: SCHED_BY, archivedWhy: lowP ? 'the bid is no longer Priority 10 — the owners’ schedule shows Priority 10 pre-bids only' : still ? 'reassigned — the pre-bid meeting moved to the new PM / estimator' : 'the pre-bid meeting was cleared, or the lead / bid closed', updatedAt: at, savedAt: at });
     res.archived++;
   });
   if (!res.added && !res.updated && !res.archived) return null;
@@ -334,16 +352,18 @@ async function schedule(src, opts){
   const ix = opts.ix || await _D.index();
   let pp = {}; try { pp = await _D.people(); } catch (e) { pp = {}; }
   const seats = await seatsOf(pp), owner2 = seats.owner2;
+  if (!src.keep) { try { src = Object.assign({}, src, { keep: await _D.keep() }); } catch (e) {} }   /* P10SCHED: the pages' person-set priority */
   const all = groupsOf(src, ix), only = Array.isArray(opts.only) ? opts.only : null;
   const groups = only ? all.filter(g => only.indexOf(g.gk) > -1) : all;
   const want = schedWant(groups, ix, owner2, t, seats.owner1);
+  const lowPrio = {}; groups.forEach(g => { if (g.m && s(g.m.at) && !PB.passed(g.m, t) && !ownerSeatOk(g)) lowPrio[g.gk] = 1; });   /* P10SCHED */
   const live = {}; want.forEach(w => { live[w.gk] = 1; });
   const passed = {}; all.forEach(g => { if (g.m && s(g.m.at) && PB.passed(g.m, t)) passed[g.gk] = 1; });
   /* a full run decides every bid's rows (an empty lead list — a failed read — decides none); one record: only that bid, only when it has a meeting to come */
   const full = !only && (arr(src.leads).length > 0 || arr(src.items).length > 0);
-  const scope = only ? gk => !!live[gk] : full ? gk => !passed[gk] : () => false;
+  const scope = only ? gk => !!live[gk] || !!lowPrio[gk] : full ? gk => !passed[gk] : () => false;   /* P10SCHED: one record dropped below 10 → its owner-seat row is decided too */
   if (!want.length && !full) return Object.assign(out, { owner2: owner2 ? 'set' : 'empty' });
-  let r = null; try { r = await _D.schedUpd(list => { const m = schedMutate(list, want, { at: new Date(t).toISOString(), tombs: src.tombs, scope }); if (m) Object.assign(out, m.result); return m; }); } catch (e) { r = { ok: false, why: s(e && e.message) }; }
+  let r = null; try { r = await _D.schedUpd(list => { const m = schedMutate(list, want, { at: new Date(t).toISOString(), tombs: src.tombs, scope, lowPrio }); if (m) Object.assign(out, m.result); return m; }); } catch (e) { r = { ok: false, why: s(e && e.message) }; }
   if (r && r.ok === false) out.error = s(r.why || r.error) || 'not written';
   return Object.assign(out, { meetings: Object.keys(live).length, owner2: owner2 ? 'set' : 'empty' });
 }
@@ -356,4 +376,4 @@ async function scheduleJob(job, opts){ job = obj(job); if (!s(job.id)) return { 
 function view(rec, opt){ const m = PB.of(rec, opt); return m ? Object.assign({}, m, { banner: PB.banner(m), passed: PB.passed(m, _D.now()) }) : null; }
 
 module.exports = { KEY, PB, fillItem, mergeItem, fromMail, groupsOf, stepsAt, prevWorkDay, whenLabel, noticeOf, textOf, todoId, sweep, view, _D,
-  SCHED_BY, schedId, schedWant, schedMutate, schedule, scheduleLead, scheduleJob, assigneeOf, pmOf, estOf };   /* + the pre-bid meeting on the schedules (owner 12/10) */
+  SCHED_BY, schedId, schedWant, schedMutate, schedule, scheduleLead, scheduleJob, assigneeOf, pmOf, estOf, ownerSeatOk, answered };   /* + the pre-bid meeting on the schedules (owner 12/10) */

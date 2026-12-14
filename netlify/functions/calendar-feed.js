@@ -142,6 +142,7 @@ exports.handler = async function(event){
   const sched = await getSchedule();
 
   let items = Array.isArray(sched) ? sched : [];
+  items = items.filter(function(it){ return it && it.deleted !== true && it.archived !== true; });   /* P10SCHED: an archived row (e.g. an owner pre-bid below Priority 10) is not on the phone calendar */
   if(who){
     items = items.filter(function(it){
       if(!it) return false;

@@ -318017,6 +318017,7 @@ try { console.log('[GC] 🚶 Pre-bid meetings: the banner on the lead / bid job,
    · a bid that only the server knows (the bid portal job's site walk, a Lead Inbox item not in the CRM yet) comes from the pre-bid
      rows the server already writes on the schedule (_lib/prebid.js, source "prebid") — shown once, for both owners;
    · Priority 10 leads: "Bid due: <job>" as an FYI line (not a meeting) on both owners' schedules.
+   · P10SCHED (owner 12/14): the pre-bid rows too are Priority 10 only (an answered pre-bid stays); below 10 they stay on the lead list.
    DERIVED, never saved: the rows are worked out from the leads each time the Schedule shows (nothing is written to the schedule list,
    so a re-run never doubles one; the date moved on the lead → the row moves; the lead lost / no-bid / archived / converted → gone).
    A person's own schedule items are never touched. The owners are a ROLE (Admin / owner in the staff list) — no names in the code.
@@ -318068,18 +318069,27 @@ function meetingOf(l){
   return /^\d{4}-\d{2}-\d{2}/.test(at) ? { at: at.slice(0, 16), where: s(l.preBidLocation), mandatory: l.preBidMandatory === true } : null;
 }
 function split(at){ at = s(at); var m = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}))?/.exec(at); return m ? { date: m[1], time: m[2] || '' } : null; }
+/* P10SCHED v1 */
+/* P10SCHED (owner 12/14): "only priority 10s should be showing on my auto schedule" — the owners' auto rows are Priority 10 only;
+   a pre-bid an owner already answered (I'm going / Not going for this meeting time, patch PREBIDGO) stays. */
+function answeredLead(l, m){ if (!l || !m) return false; var a = (l.preBidGoing && typeof l.preBidGoing === 'object') ? l.preBidGoing.answers : null; if (!a || typeof a !== 'object') return false;
+  return Object.keys(a).some(function(k){ var x = a[k] || {}; return typeof x.going === 'boolean' && (!s(x.for) || s(x.for) === s(m.at)); }); }
+/* the server's row for the Owner 2 seat only (not the PM / estimator): shown only when the bid is a 10 (or answered) */
+function seatOnly(r){ var f = arr(r && r.prebidFor); return f.length > 0 && f.every(function(x){ return x === 'owner2'; }); }
+function lowSeat(r){ if (!isServerRow(r) || !seatOnly(r)) return false; var k = rowKey(r); if (k in MEMO.ok) return !MEMO.ok[k]; return +r.prebidPrio !== 10; }
 function jobName(l){ return clip(l.name || l.title || l.projectName || l.client || 'bid', 90); }
 function addrOf(l){ return s(l.address || l.siteAddress || l.jobAddress || l.projectAddress || l.location); }
 
 /* ── the derived rows ── */
-var MEMO = { leads: null, sched: null, users: null, at: 0, rows: [], sig: '', ver: 0 };
+var MEMO = { leads: null, sched: null, users: null, at: 0, rows: [], sig: '', ver: 0, ok: {} };
 function base(o){
   return Object.assign({ pid: '', vendor: '', scope: 'company', type: 'meeting', by: BY, createdBy: BY, endTime: '', notes: '',
     _gcDerived: true, _gcBoth: true, readOnly: true }, o);
 }
 function fromLead(l, out){
   var m = meetingOf(l), p = prio(l), lid = leadKey(l.id), name = jobName(l);
-  if (m && m.at) {
+  MEMO.ok['lead:' + lid] = p === 10 || answeredLead(l, m);   /* P10SCHED */
+  if (m && m.at && (p === 10 || answeredLead(l, m))) {
     var d = split(m.at);
     if (d) {
       var mand = m.mandatory === true;   /* MANDFIX v1 */ // the bid's words (or a staff correction) decide — a Priority 9–10 lead is not "mandatory"
@@ -318104,7 +318114,9 @@ function fromServer(sched, haveLead, closedIds, out){
   var seen = {};
   arr(sched).forEach(function(r){
     if (!isServerRow(r) || r.deleted === true || r.archived === true) return;
-    var k = rowKey(r); if (seen[k] || haveLead[k] || closedIds[k]) return; seen[k] = 1;
+    var k = rowKey(r); if (seen[k] || haveLead[k] || closedIds[k]) return;
+    if (+r.prebidPrio !== 10) return;   /* P10SCHED: owners' schedule — Priority 10 bids only */
+    seen[k] = 1;
     var d = split(r.date + (r.time ? 'T' + r.time : '')); if (!d) return;
     var mst = s(r.mandState), mand = mst === 'mandatory';   /* MANDFIX: an older row's bare "(MANDATORY)" is not trusted */
     var name = clip(s(r.title).replace(/^Pre-bid meeting\s*[—-]\s*/i, '').replace(/\s*\(MANDATORY\)\s*$/i, '') || 'bid', 90);
@@ -318119,7 +318131,7 @@ function refresh(sched){
   var now = Date.now(), cl = crm().leads, us = crm().users;
   if (MEMO.sched === sched && MEMO.leads === cl && MEMO.users === us && now - MEMO.at < 3000) return MEMO.rows;
   MEMO.sched = sched; MEMO.leads = cl; MEMO.users = us; MEMO.at = now;
-  var out = [], haveLead = {}, closedIds = {};
+  var out = [], haveLead = {}, closedIds = {}; MEMO.ok = {};
   try {
     leads().forEach(function(l){
       if (!l || !s(l.id)) return;
@@ -318145,6 +318157,7 @@ function withWho(rows, U, who){
 /* the Schedule's list for a tab: + the derived rows; the server's own pre-bid rows for the same bid are shown once (as the derived row) */
 function mix(list, U, who, sched){
   list = arr(list);
+  try { refresh(sched); list = list.filter(function(r){ return !lowSeat(r); }); } catch (e) { warn(e); }   /* P10SCHED */
   if (!show(U, who)) return list;
   var D = refresh(sched), keys = {};
   if (!D.length) return list;
@@ -318157,9 +318170,9 @@ function extra(U, who, sched, pidF){
     if (pidF || W._gcSchedJobFilter || !show(U, who)) return 0;
     var pf = arr(W._gcSchedPersonFilter);
     if (pf.length && !(U === 'mine' && pf.indexOf(who) > -1)) return 0;
-    var D = refresh(sched), keys = {}; if (!D.length) return 0;
+    var D = refresh(sched), keys = {};
     D.forEach(function(r){ keys[r.key] = 1; });
-    var hid = arr(sched).filter(function(r){ return isServerRow(r) && keys[rowKey(r)] && (U === 'all' || r.assignee === who || r.by === who); }).length;
+    var hid = arr(sched).filter(function(r){ return isServerRow(r) && r.deleted !== true && (keys[rowKey(r)] || lowSeat(r)) && (U === 'all' || r.assignee === who || r.by === who); }).length;   /* P10SCHED */
     return D.length - hid;
   } catch (e) { warn(e); return 0; }
 }
@@ -318193,6 +318206,7 @@ W._gcPrebidSched = {
   ver: function(sched){ refresh(sched); return MEMO.ver; },
   rows: function(sched){ return refresh(sched === undefined ? MEMO.sched : sched).slice(); },
   mix: mix, extra: extra, cell: cell, rowClick: rowClick, open: open, owners: owners, isOwner: isOwner,
+  lowSeat: function(r, sched){ try { if (sched !== undefined) refresh(sched); return lowSeat(r); } catch (e) { return false; } },   /* P10SCHED */
   /* the year tabs: only real years (a mistyped date such as "0226-…" made a "226" tab) */
   years: function(list){ var y = {}; arr(list).forEach(function(r){ var d = s(r && r.date), n = d ? parseInt(d.slice(0, 4), 10) : new Date().getFullYear(); if (n >= 2000 && n <= 2099) y[n] = 1; }); return Object.keys(y).map(Number); },
   _reset: function(){ MEMO.at = 0; MEMO.sched = null; }
@@ -318622,6 +318636,7 @@ function personal(S0, name, email, from, to){
   var inR = function(x){ var d = d10(x); return !!d && (!from || d >= from) && (!to || d <= to); };
   var out = arr(S0).filter(function(x){
     if (!x || x.deleted === true || !inR(x)) return false;
+    try { var P10 = W._gcPrebidSched; if (P10 && P10.lowSeat && P10.lowSeat(x, S0)) return false; } catch (e) {}   /* P10SCHED */
     var nm = named(x, name, email), pid = jobOf(x);
     if ((x.scope === 'personal' || x.personal === true) && !nm) return false;
     if (nm) return true;
