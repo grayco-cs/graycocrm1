@@ -116,9 +116,106 @@ function placeIn(w){
   if (p.length < 3 || /^(?:that|which|this|least|this time|which time|the time)\b/i.test(p)) return '';
   return clip(p, 160);
 }
-var NEG_RE = /\bnon[\s-]?mandatory\b|\bnot\s+(?:be\s+)?(?:mandatory|required)\b|\bno\s+(?:mandatory|required)\b|\boptional\b|\bencouraged\b|\brecommended\b|\bis\s+not\s+a\s+(?:bidding\s+)?requirement\b/i;
-var POS_RE = /\bmandatory\b|\battendance\s+(?:is\s+|shall\s+be\s+|will\s+be\s+)?required\b|\bis\s+required\b|\brequired\b/i;
-function mandatoryIn(t){ t = s(t); if (NEG_RE.test(t) && !/\brequired\s+to\s+attend\b|\battendance\s+(?:is\s+)?required\b/i.test(t.replace(/not\s+required|non-?mandatory/ig, ''))) return false; return POS_RE.test(t); }
+/* ── MANDFIX: is the pre-bid meeting / site visit ITSELF mandatory? (owner: "make sure if they're mandatory or not before posting that")
+   Read clause by clause. A clause counts only when it is about the meeting / walk / attendance — "mandatory forms", "a bid bond is
+   required", "the bid form is mandatory" say nothing about the meeting. Inside one document: "non-mandatory" / "not mandatory" /
+   "not required" beats "mandatory", which beats a soft "optional / encouraged / recommended". Across documents the later one wins
+   (Addendum 2 over Addendum 1 over the invitation).
+   mandWhy(text) → { state: 'mandatory' | 'optional' | '', says: the sentence }                                              ── */
+var MEET_RE = /\b(?:pre[\s-]?bid|pre[\s-]?proposal|pre[\s-]?submittal|pre[\s-]?construction\s+(?:bid\s+)?(?:meeting|conference)|site[\s-]+(?:walk|visit|inspection|tour|meeting)|job[\s-]?walk|walk[\s-]?through|(?:bidders?'?|bid|scope)\s+(?:meeting|conference)|conference|meeting|attend\w*|walk)\b/i;
+var NOT_THE_MEET = /\b(?:forms?|documents?|bonds?|insurance|licen[cs]es?|submittals?|affidavits?|certificat\w*|registrations?|sign[\s-]?in|pre[\s-]?qualif\w*|questions?|rfis?|addend\w*|wage|e-?verify|plan\s+holders?|deposit)\b/i;
+var NEG_HARD = /\bno\s+longer\s+(?:mandatory|required|compulsory)\b|\bmandatory(?:\s+(?:pre[\s-]?bid|pre[\s-]?proposal|site\s+(?:visit|walk)|job\s+walk|meeting|conference|attendance))?\s*[:?]\s*(?:no|n|false|none)\b|\bneither\b[^.;]{0,140}\b(?:requirement|required|mandatory)\b|\bnon[\s-]?mandatory\b|\bnot\s+(?:be\s+)?(?:mandatory|compulsory|required)\b|\bnot\s+a\s+(?:mandatory|required)\b|\bnot\s+(?:a\s+)?(?:bidding\s+|bid\s+)?(?:requirement|prerequisite)\b|\bno\s+(?:mandatory|required)\b|\bis\s+not\s+required\b|\bnot\s+required\s+to\s+attend\b|\bneed\s+not\s+attend\b|\bwill\s+not\s+(?:be\s+)?(?:disqualif\w*|held\s+against)|\bnot\s+(?:be\s+)?(?:a\s+)?(?:cause|grounds?|reason)\s+for\s+(?:disqualif|reject)/i;
+var NEG_SOFT = /\boptional\b|\bvoluntary\b|\b(?:strongly\s+|highly\s+)?(?:encouraged|recommended|suggested|advised|invited)\b|\bwelcome\s+to\s+attend\b|\bmay\s+attend\b|\bif\s+(?:desired|interested)\b/i;
+var POS_RE2 = new RegExp([
+  '\\bmandatory(?:\\s+(?:pre[\\s-]?bid|pre[\\s-]?proposal|site\\s+(?:visit|walk)|job\\s+walk|meeting|conference|attendance))?\\s*[:?]\\s*(?:yes|y|true)\\b',
+  '\\bmandatory\\s*[:\\-–(]?\\s*(?:pre[\\s-]?bid|pre[\\s-]?proposal|pre[\\s-]?submittal|site|job[\\s-]?walk|walk|bidders?|bid|scope|conference|meeting|attendance|on[\\s-]?site)',
+  '(?:pre[\\s-]?bid|pre[\\s-]?proposal|site\\s+(?:walk|visit|inspection|tour)|job[\\s-]?walk|walk[\\s-]?through|conference|meeting)\\s*[:\\-–]?\\s*\\(?\\s*mandatory\\b',
+  '\\b(?:attendance|meeting|conference|walk|visit|tour|pre[\\s-]?bid)\\b[^.;]{0,60}?\\b(?:is|are|shall\\s+be|will\\s+be|be)\\s+(?:(?:now|also|still|hereby|considered|strictly|absolutely)\\s+)*(?:mandatory|compulsory|required)\\b',
+  '\\battendance\\s+(?:is\\s+)?(?:(?:now|also|still|strictly)\\s+)?(?:mandatory|compulsory|required)\\b',
+  '\\b(?:mandatory|required|compulsory)\\s+(?:attendance|to\\s+attend)\\b',
+  '\\b(?:must|shall|are\\s+required\\s+to|is\\s+required\\s+to)\\s+(?:be\\s+)?(?:attend|present|represented)',
+  '\\b(?:bids?|proposals?|bidders?|contractors?|firms?)\\b[^.;]{0,60}\\bnot\\s+(?:be\\s+)?(?:accepted|considered|eligible|opened)\\b[^.;]{0,80}\\b(?:attend|present|represented|sign(?:ed)?[\\s-]?in)',
+  '\\bonly\\s+(?:those\\s+)?(?:bidders?|contractors?|firms?)\\s+(?:who|that)\\s+(?:attend|are\\s+present|sign)',
+  '\\bfail(?:ure|s|ing)?\\s+to\\s+attend\\b[^.;]{0,120}\\b(?:disqualif\\w*|reject\\w*|non-?responsive|not\\s+(?:be\\s+)?(?:accepted|considered|eligible))',
+  '\\b(?:disqualif\\w*|reject\\w*|non-?responsive)\\b[^.;]{0,80}\\b(?:not|fail\\w*\\s+to)\\s+attend'
+].join('|'), 'i');
+function sentencesOf(t){
+  t = String(t == null ? '' : t).replace(/\r/g, '');
+  /* keep "a.m." / "No." / "St." inside their sentence */
+  var safe = t.replace(/\b([ap])\.\s?m\./gi, function(x){ return x.replace(/\./g, '\u2024'); }).replace(/\b(No|St|Ave|Rd|Dr|Blvd|Ste|Bldg|Rm|Mr|Ms|Mrs|Inc|Co|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec|p|pp|pg)\.(?=\s)/g, '$1\u2024');
+  return safe.split(/(?<=[.!?])\s+|\n+|\s+\u2022\s+|\s{3,}/).map(function(x){ return one(x.replace(/\u2024/g, '.')); }).filter(Boolean);
+}
+function clausesOf(st){ return st.split(/;|\s+but\s+|,\s+however,?\s+|\s+however,\s+|\s+(?:—|–)\s+|,\s+and\s+(?=(?:a|an|the|all|bid|proposal|insurance|bonds?)\b)/i).map(one).filter(Boolean); }
+function aboutMeeting(c){
+  if (!MEET_RE.test(c)) return false;
+  /* "mandatory forms … at the meeting": the mandatory word belongs to the forms */
+  var m = /\b(?:mandatory|required|compulsory)\s+([a-z\- ]{0,24})/i.exec(c);
+  if (m && NOT_THE_MEET.test(m[1]) && !/\b(?:attend|pre[\s-]?bid|site|walk|conference|meeting)/i.test(m[1])) return 'other';
+  return true;
+}
+function mandWhy(text){
+  var ss = sentencesOf(text), hard = null, pos = null, soft = null, prevMeet = false;
+  for (var i = 0; i < ss.length; i++) {
+    var sent = ss[i], cl = clausesOf(sent);
+    for (var j = 0; j < cl.length; j++) {
+      var c = cl[j], about = aboutMeeting(c);
+      /* "Pre-Bid Conference: Jan 5, 10 AM … / Mandatory." — a bare one-word line right after the meeting line belongs to it */
+      if (!about && prevMeet && /^\(?\s*(?:mandatory|non[\s-]?mandatory|optional|not\s+mandatory|attendance\s+(?:is\s+)?(?:mandatory|required|optional))\s*\)?\.?$/i.test(c)) about = true;
+      if (about === 'other') { if (NEG_HARD.test(c) && /\b(?:pre[\s-]?bid|site|walk|conference|meeting|attend)/i.test(c)) { if (!hard) hard = sent; } continue; }
+      if (!about) continue;
+      if (NEG_HARD.test(c)) { if (!hard) hard = sent; continue; }
+      if (POS_RE2.test(c) || (/^\(?\s*mandatory\s*\)?\.?$/i.test(c) && prevMeet)) { if (!pos) pos = sent; continue; }
+      if (/\bmandatory\b/i.test(c) && /\b(?:pre[\s-]?bid|pre[\s-]?proposal|site\s+(?:walk|visit)|job[\s-]?walk|walk[\s-]?through)\b/i.test(c) && !NOT_THE_MEET.test(c)) { if (!pos) pos = sent; continue; }
+      if (NEG_SOFT.test(c)) { if (!soft) soft = sent; continue; }
+    }
+    prevMeet = MEET_RE.test(sent) && /\b(?:pre[\s-]?bid|pre[\s-]?proposal|site|walk|conference|meeting)\b/i.test(sent);
+  }
+  if (hard) return { state: 'optional', says: clip(hard, 260) };
+  if (pos) return { state: 'mandatory', says: clip(pos, 260) };
+  if (soft) return { state: 'optional', says: clip(soft, 260) };
+  return { state: '', says: '' };
+}
+function mandatoryIn(t){ return mandWhy(t).state === 'mandatory'; }
+/* our own generated lines are not evidence ("Pre-bid meeting is MANDATORY." that the inbox reader added itself) */
+var OWN_LINE = /^(?:⚠\s*)?(?:pre-bid meeting is mandatory\.?|mandatory pre-bid meeting\b.*|pre-bid meeting\s*[—-].*\(mandatory\)\s*)$/i;
+function ownLine(t){ return OWN_LINE.test(one(t)) || /^Entered by\b/i.test(one(t)); }
+function addNo(t){ var m = /\baddend(?:um|a)\s*(?:no\.?|number|#)?\s*(\d{1,3})/i.exec(s(t)); return m ? +m[1] : 0; }
+/* the documents a record carries, oldest first (an addendum after the invitation, a higher addendum after a lower one) */
+function docsOf(r){
+  r = obj(r); var pr = prOf(r), F = obj(pr.fields), sn = obj(pr.sourceSnippets), out = [];
+  var add = function(text, from){ text = s(text).split(/\n+/).filter(function(x){ return !ownLine(x); }).join('\n'); if (!s(text)) return; out.push({ text: s(text), from: s(from) }); };
+  var w = obj(r.siteWalk);
+  [r.description, r.scope, r.bidInstructions, r.specifications, r.details, r.summary, r.dueSnippet].forEach(function(v){ add(Array.isArray(v) ? v.map(s).join('\n') : v, 'The bid'); });
+  (Array.isArray(r.notes) ? r.notes : [r.notes]).forEach(function(v){ add(typeof v === 'string' ? v : s(obj(v).text), 'Lead notes'); });
+  arr(r.emails).forEach(function(e){ if (e && s(e.snippet)) add(e.snippet, 'E-mail' + (s(e.subject) ? ': ' + clip(e.subject, 80) : '')); });
+  arr(r.matchNotes).forEach(function(v){ add(v, 'Lead notes'); });
+  if (s(F.siteVisit)) add(F.siteVisit, 'Plan room');
+  var pbF = obj(F.preBid); if (s(pbF.text)) add(pbF.text, s(pbF.saysFrom) || 'Plan room');
+  if (sn.preBid && s(sn.preBid.text)) add(sn.preBid.text, s(sn.preBid.from) || 'Plan room');
+  if (s(w.source) && !/^Bid portal job/i.test(s(w.source))) add(w.source, 'Bid job — site walk');
+  if (s(r.preBidSource)) add(r.preBidSource, s(r.preBidSourceFrom) || (/^E-mail/i.test(s(r.preBidSource)) ? '' : 'The bid e-mail / documents'));
+  /* the words a reader kept on the record: { text, from } or a list of them */
+  [].concat(r.preBidSays || [], w.says || []).forEach(function(x){ x = obj(x); add(x.text, x.from); });
+  arr(F.addenda).concat(arr(F.addendaText)).concat(arr(r.addenda)).forEach(function(v){ var t = typeof v === 'string' ? v : s(obj(v).text); var n = addNo(t) || addNo(obj(v).name); add(t, s(obj(v).from) || s(obj(v).name) || (n ? 'Addendum ' + n : 'Addendum')); });
+  /* oldest first: an addendum after everything else, by its number */
+  return out.map(function(d, i){ var n = addNo(d.from) || (/^addend/i.test(d.from) ? addNo(d.text) : 0); return { text: d.text, from: d.from, k: /addend/i.test(d.from) ? 1000 + (n || 999) : i }; })
+    .sort(function(a, b){ return a.k - b.k; });
+}
+/* the verdict for a record: { state: 'mandatory' | 'optional' | 'unknown', says, from, by, at, fixed } */
+function mandOf(r){
+  r = obj(r); var fix = obj(r.preBidMandFix || obj(r.siteWalk).mandFix);
+  if (fix.v === 'mandatory' || fix.v === 'optional') return { state: fix.v, says: s(fix.says), from: 'Corrected by ' + (s(fix.by) || 'staff'), by: s(fix.by), at: s(fix.at), fixed: true };
+  var w = obj(r.siteWalk);
+  if (s(r.preBidBy) && /^Entered by/i.test(s(r.preBidSource)) && r.preBidMandatory === true) return { state: 'mandatory', says: '', from: 'Set by ' + s(r.preBidBy), by: s(r.preBidBy), at: s(r.preBidSetAt), fixed: true };
+  if (s(w.by) && w.mandatory === true && !('preBid' in r)) return { state: 'mandatory', says: '', from: 'Set by ' + s(w.by), by: s(w.by), at: '', fixed: true };
+  var best = null;
+  docsOf(r).forEach(function(d){ var v = mandWhy(d.text); if (v.state) best = { state: v.state, says: v.says, from: d.from, by: '', at: '', fixed: false }; });
+  if (best && s(r.preBidBy) && r.preBidMandatory !== true && best.state === 'mandatory') return { state: 'unknown', says: '', from: 'Set by ' + s(r.preBidBy) + ' (not marked mandatory)', by: s(r.preBidBy), at: '', fixed: true };
+  return best || { state: 'unknown', says: '', from: '', by: '', at: '', fixed: false };
+}
+function mandText(v){ v = obj(v); return v.state === 'mandatory' ? '⚠ MANDATORY' : v.state === 'optional' ? 'Pre-bid (optional)' : 'Pre-bid (not stated)'; }
+function mandTip(v){ v = obj(v); var w = v.says ? 'Says: “' + v.says + '”' + (v.from ? ' — ' + v.from : '') : v.from ? v.from : 'The bid documents we have do not say whether the pre-bid is mandatory.'; if (v.fixed && v.says && v.from && !/^Says/.test(w)) w += ' — ' + v.from; return w; }
+function withMand(r, m){ if (!m) return m; var v = mandOf(r); if (m.from === 'text' && m.mandState && v.state === 'unknown') v = { state: m.mandState, says: m.says || '', from: m.saysFrom || 'The bid', fixed: false }; m.mandatory = v.state === 'mandatory'; m.mandState = v.state; m.says = v.says; m.saysFrom = v.from; m.mandFixed = !!v.fixed; m.mandBy = v.by || ''; return m; }
 
 /* parse(text, { ref }) → the first pre-bid meeting with a date, or null */
 function parse(text, opt){
@@ -150,7 +247,7 @@ function parse(text, opt){
     var nextS = t.slice(sentEnd, sentEnd + 160).split(/\.\s|\n/)[0];   /* the next sentence counts only when it is about attending this meeting */
     var mWords = lead + ' ' + t.slice(x.i, sentEnd) + ' ' + (/\b(?:attend\w*|meeting|conference|pre[\s-]?bid|walk|visit)\b/i.test(nextS) ? nextS : '');
     var src = clip(t.slice(s0, Math.min(t.length, Math.max(sentEnd, x.end + Math.min(win.length, 220)))), 300);
-    var hit = { at: at, where: placeIn(win) || placeIn(lead), mandatory: mandatoryIn(mWords), source: src, tz: tz.toUpperCase() };
+    var mw = mandWhy(mWords), hit = { at: at, where: placeIn(win) || placeIn(lead), mandatory: mw.state === 'mandatory', mandState: mw.state || 'unknown', says: mw.says, source: src, tz: tz.toUpperCase() };
     var score = (/meeting|conference|walk|visit/i.test(x.k + ' ' + win.slice(0, 30)) ? 2 : 0) + (at.length > 10 ? 1 : 0) + (hit.where ? 1 : 0);
     if (!best || score > best.score) best = { score: score, hit: hit };
     if (score >= 4) break;
@@ -171,7 +268,8 @@ function textOf(r){
   arr(F.addenda).forEach(function(v){ parts.push(s(v)); });
   return parts.filter(Boolean).join('\n');
 }
-function of(r, opt){
+function of(r, opt){ return withMand(obj(r), of0(r, opt)); }
+function of0(r, opt){
   opt = opt || {}; r = obj(r); if (!Object.keys(r).length) return null;
   /* a bid portal job: its site walk */
   if (opt.job || (r.siteWalk && typeof r.siteWalk === 'object' && !('preBid' in r))) {
@@ -200,9 +298,9 @@ function fmt(at){
   if (m[4]) { var h = +m[4]; out += ' ' + ((h % 12) || 12) + ':' + m[5] + (h < 12 ? ' AM' : ' PM'); }
   return out;
 }
-function banner(m){ m = obj(m); if (!m.at) return ''; return (m.mandatory ? '⚠ Mandatory pre-bid ' : '🚶 Pre-bid meeting ') + fmt(m.at) + (s(m.where) ? ' — ' + clip(m.where, 120) : ''); }
+function banner(m){ m = obj(m); if (!m.at) return ''; return (m.mandatory ? '⚠ Mandatory pre-bid ' : '🚶 Pre-bid meeting ' + (m.mandState === 'optional' ? '(optional) ' : m.mandState === 'unknown' ? '(mandatory? not stated) ' : '')) + fmt(m.at) + (s(m.where) ? ' — ' + clip(m.where, 120) : ''); }
 function notice(m, job){ m = obj(m); return (m.mandatory ? '⚠ MANDATORY pre-bid meeting — ' : '🚶 Pre-bid meeting — ') + clip(job || 'a bid', 120) + ' — ' + fmt(m.at) + (s(m.where) ? ' @ ' + clip(m.where, 120) : ''); }
 function passed(m, ms){ var t = epochOf(obj(m).at); return !isFinite(t) || t <= (ms == null ? Date.now() : ms); }
 function key(m){ m = obj(m); return s(m.at); }
-return { TZ: TZ, parse: parse, of: of, textOf: textOf, fmt: fmt, banner: banner, notice: notice, passed: passed, epochOf: epochOf, dayOf: dayOf, key: key, day10: day10, mandatoryIn: mandatoryIn, toCentral: toCentral, wallIn: wallIn, partsIn: partsIn };
+return { TZ: TZ, parse: parse, of: of, textOf: textOf, fmt: fmt, banner: banner, notice: notice, passed: passed, epochOf: epochOf, dayOf: dayOf, key: key, day10: day10, mandatoryIn: mandatoryIn, mandWhy: mandWhy, mandOf: mandOf, mandText: mandText, mandTip: mandTip, docsOf: docsOf, toCentral: toCentral, wallIn: wallIn, partsIn: partsIn };
 });

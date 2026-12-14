@@ -83,21 +83,26 @@ function fillItem(it, m, opt){
     let ch = false;
     if (cur.length === 10 && s(m.at).length > 10) { it.preBid = s(m.at); it.preBidAuto = s(m.at); ch = true; }
     if (!s(it.preBidLocation) && s(m.where)) { it.preBidLocation = clip(m.where, 240); ch = true; }
-    if (m.mandatory === true && it.preBidMandatory !== true) { it.preBidMandatory = true; ch = true; }
+    /* MANDFIX: a newer reading that clearly says mandatory / optional replaces the older one (an addendum can drop "mandatory") */
+    const ms = m.mandState === 'mandatory' || m.mandState === 'optional' ? m.mandState === 'mandatory' : (m.mandatory === true ? true : null);
+    if (ms !== null && (it.preBidMandatory === true) !== ms) { it.preBidMandatory = ms; ch = true; }
+    if (s(m.says)) { const said = arr(it.preBidSays).filter(x => x && s(x.text) !== s(m.says)); said.push({ text: clip(m.says, 300), from: clip(opt.from || (opt.addendum ? 'Addendum' : 'Bid e-mail'), 120), at: new Date(_D.now()).toISOString() }); it.preBidSays = said.slice(-6); ch = true; }
     if (ch && !s(it.preBidSource)) it.preBidSource = clip(opt.source || m.source, 300);
     return ch;
   }
   if (cur === s(m.at) && s(it.preBidLocation) === clip(m.where, 240) && (it.preBidMandatory === true) === (m.mandatory === true)) return false;
   it.preBid = s(m.at); it.preBidAuto = s(m.at); it.preBidLocation = clip(m.where, 240); it.preBidMandatory = m.mandatory === true;
   it.preBidSource = clip(opt.source || m.source, 300); it.preBidFoundAt = new Date(_D.now()).toISOString();
+  if (s(m.says)) it.preBidSays = arr(it.preBidSays).filter(x => x && s(x.text) !== s(m.says)).concat([{ text: clip(m.says, 300), from: clip(opt.from || (opt.addendum ? 'Addendum' : 'Bid e-mail'), 120), at: it.preBidFoundAt }]).slice(-6);   /* MANDFIX */
   return true;
 }
 /* bid-inbox merge: what a new e-mail / addendum says about the meeting → the item. → true when it changed */
 function mergeItem(hit, rec, t){
   if (!hit || !rec || !s(rec.preBid)) return false;
-  const m = { at: s(rec.preBid), where: s(rec.preBidLocation), mandatory: rec.preBidMandatory === true, source: s(rec.preBidSource) };
+  const said = arr(rec.preBidSays).slice(-1)[0] || {};
+  const m = { at: s(rec.preBid), where: s(rec.preBidLocation), mandatory: rec.preBidMandatory === true, source: s(rec.preBidSource), mandState: s(rec.preBidMandState), says: s(said.text) };   /* + MANDFIX */
   const before = [s(hit.preBid), s(hit.preBidLocation), hit.preBidMandatory === true].join('|');
-  const ch = fillItem(hit, m, { addendum: !!rec.addendum && s(hit.preBid) !== m.at, source: m.source });
+  const ch = fillItem(hit, m, { addendum: !!rec.addendum && s(hit.preBid) !== m.at, source: m.source, from: s(said.from) });
   if (ch && rec.addendum && before.split('|')[0] && before.split('|')[0] !== s(hit.preBid))
     hit.history = arr(hit.history).concat([{ at: t || new Date(_D.now()).toISOString(), type: 'prebid', text: ('🚶 Pre-bid ' + PB.fmt(before.split('|')[0]) + ' → ' + PB.fmt(hit.preBid) + ' (Addendum #' + rec.addendum + ')').slice(0, 300) }]).slice(-40);
   return ch;
@@ -280,12 +285,12 @@ function schedWant(groups, ix, owner2, t, owner1){
     for (const e of Object.keys(who)) {
       const name = s(ix.byEmail[e].name) || e, roles = who[e];
       const row = { pid: '', date, time, endTime: plusHour(time), type: 'meeting', title: 'Pre-bid meeting — ' + clip(g.title || 'bid', 90) + (mand ? ' (MANDATORY)' : ''),
-        address: clip(g.m.where, 240), mandatory: mand,
+        address: clip(g.m.where, 240), mandatory: mand, mandState: s(g.m.mandState) || (mand ? 'mandatory' : 'unknown'), mandSays: clip(g.m.says, 300), mandFrom: clip(g.m.saysFrom, 120),   /* MANDFIX */
         notes: (mand ? '⚠ MANDATORY pre-bid meeting. ' : 'Pre-bid meeting. ') + (s(g.m.where) ? 'Where: ' + clip(g.m.where, 160) + '. ' : '') + 'On your schedule as ' + roles.map(r => r === 'owner2' ? 'Owner 2' : r === 'pm' ? 'the PM' : 'the estimator').join(' and ') + '. Open the ' + (g.leadId ? 'lead' : 'bid job') + ': ' + link,
         link, leadId: g.leadId || '', bidJobId: g.jobId || (g.jobIds[0] || ''), assignee: name, assigneeEmail: e, schedFor: name, vendor: '',
         notify: false, portal: false, internal: true, staffOnly: true, customerVisible: false, draft: false, scope: 'company', source: SCHED_SRC,
         prebidKey: g.gk, prebidFor: roles, preBidAt: at };
-      row.prebidSig = JSON.stringify([row.date, row.time, row.title, row.address, row.mandatory, row.assignee, row.link, roles]);
+      row.prebidSig = JSON.stringify([row.date, row.time, row.title, row.address, row.mandatory, row.assignee, row.link, roles, row.mandState, row.mandSays]);
       out.push({ id: schedId(g.gk, e), gk: g.gk, e, row });
     }
   }

@@ -140866,7 +140866,7 @@ function fromItem(it, prev){
     if (pm && id !== pd && !newer) { l.bidDue = pd; l.bidDueWas = s(prev.bidDueWas); return; }   /* the person's date stays (and its own stamp) */
     l.bidDue = id; l.bidDueWas = s(it.bidDueWas);
     if (pm && id !== pd) { l.bidDueAt = s(it.bidDueAt); l.bidDueBy = s(it.bidDueBy) || 'Lead Inbox'; if (Number(it.bidDueAddendum) > 0 && !it.bidDueManual) l.bidDueVia = 'addendum'; else delete l.bidDueVia; }   /* stamped as the inbox's change, never with the old person's time */
-  })(); if (!(prev && (s(prev.preBidBy) || prev.preBidCleared === true))) { l.preBid = s(it.preBid); if (s(it.preBidSource)) l.preBidSource = s(it.preBidSource).slice(0, 300); if (s(it.preBidFoundAt)) l.preBidFoundAt = s(it.preBidFoundAt); if (s(it.preBid) && typeof it.preBidMandatory === 'boolean' && s(prev && prev.preBid) !== s(it.preBid)) { l.preBidMandatory = it.preBidMandatory; if (s(it.preBidLocation)) l.preBidLocation = s(it.preBidLocation); } }   /* patch PREBID: a person's pre-bid stays */ l.bidNumber = s(it.bidNumber);
+  })(); if (!(prev && (s(prev.preBidBy) || prev.preBidCleared === true))) { l.preBid = s(it.preBid); if (s(it.preBidSource)) l.preBidSource = s(it.preBidSource).slice(0, 300); if (s(it.preBidFoundAt)) l.preBidFoundAt = s(it.preBidFoundAt); if (s(it.preBid) && typeof it.preBidMandatory === 'boolean' && s(prev && prev.preBid) !== s(it.preBid)) { l.preBidMandatory = it.preBidMandatory; if (s(it.preBidLocation)) l.preBidLocation = s(it.preBidLocation); } }   /* patch PREBID: a person's pre-bid stays */ if (Array.isArray(it.preBidSays) && it.preBidSays.length) l.preBidSays = it.preBidSays.slice(-6); if (it.preBidMandFix && !(prev && prev.preBidMandFix && String(prev.preBidMandFix.at || '') > String(it.preBidMandFix.at || ''))) l.preBidMandFix = it.preBidMandFix;   /* MANDFIX */ l.bidNumber = s(it.bidNumber);
   ['dueToCompany', 'dueToContact', 'dueToEmail', 'dueToPhone', 'submitMethod', 'submitWhere'].forEach(function(f){ if (!s(l[f]) && s(it[f])) l[f] = s(it[f]); });   /* LA: who it is due to */
   if (s(it.dueSnippet) && !(prev && prev.bidDueManual)) l.dueSnippet = s(it.dueSnippet).slice(0, 300);   /* patch DUESEEN: the e-mail's words for the due date */
   if (it.estimator) { l.estimator = s(it.estimator); l.estimatorEmail = s(it.estimatorEmail); }
@@ -283605,7 +283605,7 @@ function todoItems(){
     var q = s(l.questionsDue || F.questionsDue).slice(0, 10), pb = s(l.preBid || pbOf(F)).slice(0, 10);
     if (/^\d{4}-\d{2}-\d{2}$/.test(q) && q >= today && q <= soon && !out.some(function(x){ return x.key === 'planroom:q:' + l.id; })) out.push({ key: 'planroom:q:' + l.id, cat: 'leads', prio: q <= today ? 'high' : 'med', due: q, pid: '', title: '❓ Questions / RFIs due ' + fmt(s(l.questionsDue || F.questionsDue)) + ' — ' + s(l.name || l.title),
       sub: '📐 From the plan room · send questions before the deadline', who: who, vis: who.length ? 'who' : 'company', act: { l: 'Open lead', f: function(){ try { W._gcOpenLead(l.id); } catch (e) {} } } });
-    if (/^\d{4}-\d{2}-\d{2}$/.test(pb) && pb >= today && pb <= soon) { var m = (l.preBidMandatory === true || (F.preBid && F.preBid.mandatory === true)); out.push({ key: 'planroom:pb:' + l.id, cat: 'leads', prio: m ? 'high' : 'med', due: pb, pid: '', title: '🚶 ' + (m ? 'MANDATORY ' : '') + 'pre-bid / site walk ' + fmt(s(l.preBid || pbOf(F))) + ' — ' + s(l.name || l.title),
+    if (/^\d{4}-\d{2}-\d{2}$/.test(pb) && pb >= today && pb <= soon) { var m = (function(){ try { var V = W._gcPreBidCore && W._gcPreBidCore.mandOf(l); if (V) return V.state === 'mandatory'; } catch (e) {} return false; })(); /* MANDFIX */ out.push({ key: 'planroom:pb:' + l.id, cat: 'leads', prio: m ? 'high' : 'med', due: pb, pid: '', title: '🚶 ' + (m ? 'MANDATORY ' : '') + 'pre-bid / site walk ' + fmt(s(l.preBid || pbOf(F))) + ' — ' + s(l.name || l.title),
       sub: s(l.preBidLocation || (F.preBid && F.preBid.place)), who: who, vis: who.length ? 'who' : 'company', act: { l: 'Open lead', f: function(){ try { W._gcOpenLead(l.id); } catch (e) {} } } }); }
   });
   TD = { at: Date.now(), v: out };
@@ -285332,7 +285332,7 @@ function datesOf(l){
   var pr = prOf(l), F = obj(pr.fields), out = [], name = s(l.name || l.title || l.client || 'Bid');
   var bid = when(l.bidDue) || when(F.bidDue);
   var pbv = obj(F.preBid), pb = when(l.preBid) || (s(pbv.date) ? when(pbv) : null) || when(l.preBidDate);
-  var mand = l.preBidMandatory === true || pbv.mandatory === true, place = s(l.preBidLocation || pbv.place);
+  var mand = (function(){ try { var V = W._gcPreBidCore && W._gcPreBidCore.mandOf(l); if (V) return V.state === 'mandatory'; } catch (e) {} return false; })(), place = s(l.preBidLocation || pbv.place);   /* MANDFIX */
   if (pb) out.push({ kind: 'prebid', w: pb, title: '🚶 ' + (mand ? 'MANDATORY ' : '') + 'Pre-bid / site walk — ' + name, where: place || s(l.address) });
   var q = when(l.questionsDue) || when(F.questionsDue);
   if (q) out.push({ kind: 'questions', w: q, title: '❓ Questions / RFIs due — ' + name, where: '' });
@@ -317839,6 +317839,7 @@ try { console.log('[GC] ✏️ Edit before sending: papers, PDFs, Word files —
 })(window);
 </script>
 <script src="prebid-core.js"></script>   <!-- patch PREBID: the pre-bid meeting reader (the server's alerts use the same file) -->
+<script src="mandfix.js"></script>   <!-- patch MANDFIX: mandatory only when the words say so; the sentence on hover; staff correction -->
 <script id="gc-patch-prebid">
 /* ============================================================================
    GrayCo — PRE-BID MEETINGS ON THE LEAD AND THE BID JOB (patch PREBID).
@@ -317916,8 +317917,9 @@ function bannerHtml(m, ctx){
   h = '<div class="gcpb' + (old ? ' old' : m.mandatory ? '' : ' nm') + '" role="' + (old ? 'note' : 'alert') + '" data-gcpb-k="' + esc(ctx.key) + '" data-gcpb-m="' + (m.mandatory ? '1' : '0') + '">'
     + '<div class="t">' + esc(old ? '🚶 Pre-bid was ' + C.fmt(m.at) + (m.where ? ' — ' + m.where : '') + ' (passed)' : C.banner(m)) + '</div>'
     + (s(m.source) && !old ? '<div class="src">From: “' + esc(s(m.source).slice(0, 260)) + '”</div>' : '')
+    + (!old ? '<div class="src" data-gcpb-says="' + esc(m.mandState || '') + '">' + (s(m.says) ? 'Says: “' + esc(s(m.says).slice(0, 260)) + '”' + (s(m.saysFrom) ? ' — ' + esc(m.saysFrom) : '') : s(m.saysFrom) ? esc(m.saysFrom) : 'Mandatory? The bid documents we have do not say.') + '</div>' : '')   /* MANDFIX */
     + (s(m.by) ? '<div class="who">Set by ' + esc(m.by) + '</div>' : ctx.job && ctx.viaLead ? '<div class="who">From the linked lead — fix it there</div>' : '')
-    + (ctx.lead ? '<div class="bt"><button type="button" data-gcpb="edit">✏️ Edit</button><button type="button" data-gcpb="clear">✕ Clear</button></div>' : '')
+    + (ctx.lead ? '<div class="bt"><button type="button" data-gcpb="edit">✏️ Edit</button><button type="button" data-gcpb="clear">✕ Clear</button>' + (!old ? '<button type="button" data-gcpb="mand" data-gc-mand="' + esc(m.mandState || '') + '">Mandatory?</button>' : '') + '</div>' : '')
     + '</div>';
   return h;
 }
@@ -317977,6 +317979,7 @@ function paintLead(force){
 function act(k, box){
   var id = openLeadId(), key = 'lead:' + id; if (!id) return;
   if (k === 'edit' || k === 'add') { UI.edit = key; UI.err = ''; return paint(true); }
+  if (k === 'mand') { try { if (W._gcMandFix) W._gcMandFix.open({ leadId: id, _gcKind: 'prebid' }, box && box.querySelector('[data-gcpb="mand"]')); } catch (e) { warn(e); } return; }   /* MANDFIX */
   if (k === 'cancel') { UI.edit = ''; UI.err = ''; return paint(true); }
   if (k === 'save') return saveEdit(id, box);
   if (k === 'clear') return clearIt(id);
@@ -318079,9 +318082,10 @@ function fromLead(l, out){
   if (m && m.at) {
     var d = split(m.at);
     if (d) {
-      var mand = m.mandatory === true || p >= 9;
+      var mand = m.mandatory === true;   /* MANDFIX v1 */ // the bid's words (or a staff correction) decide — a Priority 9–10 lead is not "mandatory"
       out.push(base({ id: 'PBS_' + lid + '_prebid', key: 'lead:' + lid, leadId: s(l.id), bidJobId: '', date: d.date, time: d.time,
         title: 'Pre-bid: ' + name, address: clip(s(m.where) || addrOf(l), 240), mandatory: mand, _gcMand: mand, _gcRecMand: m.mandatory === true, _gcPrio: p,
+        _gcMandState: s(m.mandState) || (mand ? 'mandatory' : 'unknown'), _gcSays: s(m.says), _gcSaysFrom: s(m.saysFrom),
         notes: (mand ? '⚠ MANDATORY pre-bid meeting' : 'Pre-bid meeting') + (s(m.where) ? ' — ' + clip(m.where, 160) : '') + (p ? ' · Priority ' + p : ''),
         _gcKind: 'prebid', _gcColor: mand ? '#dc2626' : '#d97706', _gcBg: mand ? '#fef2f2' : '#fffbeb' }));
     }
@@ -318102,10 +318106,11 @@ function fromServer(sched, haveLead, closedIds, out){
     if (!isServerRow(r) || r.deleted === true || r.archived === true) return;
     var k = rowKey(r); if (seen[k] || haveLead[k] || closedIds[k]) return; seen[k] = 1;
     var d = split(r.date + (r.time ? 'T' + r.time : '')); if (!d) return;
-    var mand = r.mandatory === true || /\(MANDATORY\)\s*$/.test(s(r.title));
+    var mst = s(r.mandState), mand = mst === 'mandatory';   /* MANDFIX: an older row's bare "(MANDATORY)" is not trusted */
     var name = clip(s(r.title).replace(/^Pre-bid meeting\s*[—-]\s*/i, '').replace(/\s*\(MANDATORY\)\s*$/i, '') || 'bid', 90);
     out.push(base({ id: 'PBS_' + k.replace(/[^A-Za-z0-9_-]/g, '_') + '_prebid', key: k, leadId: s(r.leadId), bidJobId: s(r.bidJobId), link: s(r.link),
       date: d.date, time: d.time, title: 'Pre-bid: ' + name, address: clip(r.address, 240), mandatory: mand, _gcMand: mand, _gcRecMand: mand,
+      _gcMandState: mst === 'mandatory' || mst === 'optional' ? mst : 'unknown', _gcSays: s(r.mandSays), _gcSaysFrom: s(r.mandFrom),
       notes: (mand ? '⚠ MANDATORY pre-bid meeting' : 'Pre-bid meeting') + (s(r.address) ? ' — ' + clip(r.address, 160) : ''),
       _gcKind: 'prebid', _gcColor: mand ? '#dc2626' : '#d97706', _gcBg: mand ? '#fef2f2' : '#fffbeb' }));
   });
@@ -318127,7 +318132,7 @@ function refresh(sched){
     fromServer(sched || [], haveLead, closedIds, out);
   } catch (e) { warn(e); }
   out.sort(function(a, b){ return (a.date + a.time).localeCompare(b.date + b.time); });
-  var sig = out.map(function(r){ return [r.id, r.date, r.time, r.title, r.address, r._gcMand ? 1 : 0].join('|'); }).join('\n');
+  var sig = out.map(function(r){ return [r.id, r.date, r.time, r.title, r.address, r._gcMand ? 1 : 0, r._gcMandState, r._gcSaysFrom].join('|'); }).join('\n');
   if (sig !== MEMO.sig) { MEMO.sig = sig; MEMO.ver++; }
   MEMO.rows = out;
   return out;
@@ -318177,7 +318182,8 @@ function sty(str){ var o = {}; str.split(';').forEach(function(p){ var i = p.ind
 function cell(e, r){
   var kids = [e.jsx('b', { 'data-gc-pbs-open': r.id, role: 'link', title: r.leadId ? 'Open the lead' : 'Open the bid job', style: { cursor: 'pointer', textDecoration: 'underline', textDecorationStyle: 'dotted', color: r._gcFyi ? '#475569' : 'inherit', fontStyle: r._gcFyi ? 'italic' : 'normal' },
     onClick: function(ev){ try { ev.stopPropagation(); } catch (x) {} open(r); }, children: r.title }, 't')];
-  if (r._gcMand) kids.push(pill(e, 'mand', '⚠ MANDATORY', sty(PILL + ';background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5'), r._gcRecMand ? 'The bid says attendance is mandatory' : 'Priority ' + r._gcPrio + ' lead'));
+  if (r._gcKind === 'prebid') { var MF = W._gcMandFix; if (MF && MF.pill) { try { kids.push(MF.pill(e, r, PILL, sty)); } catch (x) { warn(x); } }
+    else kids.push(pill(e, r._gcMand ? 'mand' : 'unk', r._gcMand ? '⚠ MANDATORY' : r._gcMandState === 'optional' ? 'Pre-bid (optional)' : 'Pre-bid (not stated)', sty(PILL + (r._gcMand ? ';background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5' : ';background:#f8fafc;color:#64748b;border:1px dashed #cbd5e1')), r._gcSays ? 'Says: “' + r._gcSays + '”' + (r._gcSaysFrom ? ' — ' + r._gcSaysFrom : '') : 'Not stated in the bid documents')); }
   if (r._gcFyi) kids.push(pill(e, 'fyi', 'FYI · not a meeting', sty(PILL + ';background:#f1f5f9;color:#64748b;border:1px dashed #cbd5e1')));
   kids.push(pill(e, 'both', '👥 Both owners', sty(PILL + ';background:#f5f3ff;color:#6d28d9;border:1px solid #ddd6fe'), 'On both owners’ schedules' + (r._gcOwners ? ': ' + r._gcOwners : '') + ' — from the ' + (r.leadId ? 'lead' : 'bid job') + ', updates itself'));
   return e.jsxs('span', { 'data-gc-pbs': r._gcKind, children: kids });
