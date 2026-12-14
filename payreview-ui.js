@@ -213,7 +213,7 @@ function wrapComm(){
       if (PLANS.adminOnly ? !PLANS.onFile[pid] : CORE.commissionSource(vers, PP, to) !== 'contract') return cp.apply(this, arguments);
       var users = (W._crm && W._crm.users) || [], u = users.filter(function(x){ return x && s(x.id) === pid; })[0] || null;
       var pays = []; try { pays = await W.idbGet('projectPayments'); } catch (e) {} pays = Array.isArray(pays) ? pays : [];
-      var jobs = ((W._crm && W._crm.projects) || []).map(function(p){ return PC.jobOf(p, pays, u); });
+      var jobs = ((W._crm && W._crm.projects) || []).map(function(p){ var j = PC.jobOf(p, pays, u); if (j) j.pmCloseoutAt = CORE.pmCloseoutAt ? CORE.pmCloseoutAt(p) : ''; return j; });   /* PMCLOSEOUT */
       var c;
       if (PLANS.adminOnly) {   /* CONTRACTADMIN (owner 12/14): not an admin — the server figures the contract commission and sends the amounts only */
         var rr = await W.fetch('/.netlify/functions/pay-contract', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'commission', person: pid, from: from, to: to,
@@ -221,7 +221,7 @@ function wrapComm(){
         if (!(rr && rr.ok)) { var why = '⚠ The contract commission could not be figured just now (the server did not answer) — try again before you approve.'; return { total: 0, earned: 0, alreadyOnACheck: 0, source: 'contract', detail: [], notes: [why], note: why }; }   /* never the old calculator for a contract person */
         c = rr.commission; if (!c || c.source !== 'contract') return cp.apply(this, arguments);
       } else c = CORE.commissionPlan({ versions: vers, payplan: PP, from: from, to: to, jobs: jobs.filter(function(j){ return (j.roles || []).length; }), allJobs: jobs });
-      return { total: c.total, earned: c.total, alreadyOnACheck: 0, source: 'contract', detail: c.lines.map(function(l){ return { job: l.job, commission: l.amount, why: l.why }; }), notes: c.notes,
+      return { total: c.total, earned: c.total, alreadyOnACheck: 0, source: 'contract', waiting: c.waiting || [], waitingTotal: c.waitingTotal || 0, detail: c.lines.map(function(l){ return { job: l.job, commission: l.amount, why: l.why }; }), notes: c.notes,
         note: (c.total ? money(c.total) + ' of commission this period from the confirmed contract (paid when the customer pays)' + (c.contractHidden ? ' — ' + CORE.CONTRACT_HIDDEN : '') : 'no contract commission payable this period') + (c.notes.length ? ' — ' + c.notes.join(' · ') : '') };
     } catch (e) { return cp.apply(this, arguments); }
   };

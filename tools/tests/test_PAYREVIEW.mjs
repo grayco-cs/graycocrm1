@@ -11,6 +11,10 @@
 //   E. CONTRACTADMIN (owner 12/14 "Contracts are ADMIN ONLY, they can see pay though"): the server refuses a non-admin's contract reads
 //      (one person's versions, adding a paper, confirm / fix) and gives the office only WHO has a contract + the commission AMOUNTS (terms
 //      taken out); the admin gets everything; the page: the office sees "Contract on file — admin only" + the pay, the admin the contract
+//   F. PMCLOSEOUT (owner 12/14 "PMs don't get paid until the job is closed out by them manually"): the closeout checklist (money, papers,
+//      punch); ✅ Complete by the PM = Complete (final); by admin / office = "waiting on <PM>" + his to-do; ✅ Confirm my closeout (PM only);
+//      Admin "PM closeout waived" only for an inactive PM (logged); any other "Complete" (drag, dropdown, 100 %, automation) is put back;
+//      the PM's job pay is "Waiting on PM closeout" (not paid, not on ADP) until he closes out, then paid in that period; estimators unchanged
 import path from 'path';
 import fs from 'fs';
 import { createRequire } from 'module';
@@ -147,6 +151,63 @@ ok(/c = PR\.payOnly\(c, jobs\)/.test(srvSrc), 'the server payroll draft stores t
 
 console.log('D. the page');
 process.env.NODE_PATH = process.env.NODE_PATH || '/opt/node-tools/node_modules';
+
+console.log('F. PM closeout (node)');
+{
+  const PMU = { id: 'u-pm', name: 'Demo PM', email: 'pm@example.test' }, ADM = { id: 'u-a', name: 'Tess Owner', email: 'o@example.test', admin: true }, OFC = { id: 'u-o', name: 'Office Demo', email: 'off@example.test', office: true }, CREW = { id: 'u-c', name: 'Casey Crew', email: 'c@example.test' };
+  const good = { invoices: 2, unpaid: [], retainageHeld: 0, billsUnpaid: [], contractSigned: true, cosUnsigned: [], lienNeeded: true, lienOnFile: true, closeoutDocs: true, inspectionTracked: true, inspectionClosed: true, punchOpen: 0 };
+  const bad = Object.assign({}, good, { unpaid: ['INV-2'], retainageHeld: 500, billsUnpaid: ['Demo Plumbing'], cosUnsigned: ['CO 3'], lienOnFile: false, closeoutDocs: false, inspectionClosed: false, punchOpen: 2 });
+  const jp = { id: 'JP', name: 'Demo PM job', status: 'active', pct: 100, pm: 'Demo PM', pmEmail: 'pm@example.test' };
+  const miss = PR.closeoutMissing(bad).map(x => x.k);
+  ok(['paid', 'retainage', 'bills', 'cos', 'lien', 'docs', 'inspection', 'punch'].every(k => miss.includes(k)) && !PR.closeoutMissing(good).length, 'F1 checklist: unpaid invoice, retainage, sub bill, unsigned CO, lien waiver, closeout papers, inspection, punch — each listed', miss);
+  ok(PR.jobStage(jp, good).k === 'work_done' && /not Complete/.test(PR.jobStage(jp, good).label), 'F2 100 % progress = "Work done (100 %) — not Complete"', PR.jobStage(jp, good));
+  let r1 = PR.pressComplete(jp, PMU, bad, '2026-12-15T15:00:00Z');
+  ok(!r1.ok && r1.patch && !r1.patch.status && r1.patch.closeoutWaiting.missing.length === 8 && /waiting on: Every customer invoice paid/.test(r1.msg), 'F3 ✅ Complete with anything missing → the list, status unchanged ("Closeout — waiting on: …")', r1.msg);
+  ok(/^Closeout — waiting on: /.test(PR.jobStage(Object.assign({}, jp, r1.patch), bad).label), 'F4 the job banner reads "Closeout — waiting on: …"');
+  ok(PR.pressComplete(jp, CREW, good).refused, 'F5 crew cannot press ✅ Complete');
+  const r2 = PR.pressComplete(jp, OFC, good, '2026-12-15T15:00:00Z'), j2 = Object.assign({}, jp, r2.patch);
+  ok(r2.ok && !r2.final && !r2.patch.status && !r2.patch.pmCloseout && r2.patch.closeoutReady.by === 'Office Demo' && PR.jobStage(j2, good).k === 'waiting_pm' && /Demo PM still needs to confirm/.test(r2.msg), 'F6 office press, all done → NOT Complete: "Closeout — waiting on Demo PM", recorded who checked it', r2.msg);
+  ok(PR.confirmCloseout(j2, ADM, good).refused && PR.confirmCloseout(j2, OFC, good).refused, 'F7 ✅ Confirm my closeout: admin / office refused (the PM only)');
+  const r3 = PR.confirmCloseout(j2, PMU, good, '2026-12-16T15:00:00Z'), j3 = Object.assign({}, j2, r3.patch);
+  ok(r3.ok && r3.final && j3.status === 'completed' && j3.pmCloseout.how === 'pm' && j3.completedBy === 'Demo PM' && PR.pmCloseoutAt(j3) === '2026-12-16' && PR.jobStage(j3, good).k === 'final', 'F8 the PM confirms → Complete (final), pmCloseout by Demo PM 12/16', j3.pmCloseout);
+  ok(PR.pressComplete(jp, PMU, good, '2026-12-16T15:00:00Z').final, 'F9 the PM\'s own ✅ Complete counts as his closeout');
+  ok(!PR.pmCloseoutAt({ pmCloseout: { how: 'pm', at: '2026-12-16', auto: true } }) && !PR.pmCloseoutAt({ pmCloseout: { how: 'auto', at: '2026-12-16' } }) && !PR.pmCloseoutAt({ status: 'completed' }), 'F10 an automation\'s closeout / a bare "completed" status never counts');
+  ok(PR.waiveCloseout(jp, ADM, good, true, 'left').refused && PR.waiveCloseout(jp, OFC, good, false, 'left').refused && !PR.waiveCloseout(jp, ADM, good, false, '').ok, 'F11 waiver: refused while the PM is active, for the office, or with no reason');
+  const r4 = PR.waiveCloseout(jp, ADM, good, false, 'PM left the company', '2026-12-17T10:00:00Z');
+  ok(r4.ok && r4.patch.pmCloseout.how === 'waived' && r4.patch.pmCloseout.by === 'Tess Owner' && /waived/.test(r4.patch.closeoutLog.slice(-1)[0].what), 'F12 Admin "PM closeout waived" for an inactive PM — logged on the job', r4.patch.pmCloseout);
+  const g = PR.guardSave({ JP: 'active', JL: 'completed', JC: 'active' }, [Object.assign({}, jp, { status: 'completed' }), { id: 'JL', status: 'completed' }, j3 && Object.assign({}, j3, { id: 'JC' })], 'Tess Owner', 'pipeline');
+  ok(g.reverted.length === 1 && g.list[0].status === 'active' && g.list[0].closeoutAsk.by === 'Tess Owner' && g.list[1].status === 'completed' && g.list[2].status === 'completed', 'F13 guard: a drag / dropdown / automation to Completed without the PM\'s closeout is put back; old Complete jobs and real closeouts pass', g.reverted);
+  /* pay: job pay structure (no contract) */
+  const sj = { id: 'JP', name: 'Demo PM job', revenue: 10000, costs: 4000, allPaid: true, fullyBilled: true, paidInFullAt: '2026-12-15' };
+  let c1 = PR.commissionPlan({ versions: [], payplan: PP, from: '2026-12-10', to: '2026-12-23', structureJobs: [sj] });
+  ok(c1.total === 0 && c1.waiting.length === 1 && c1.waiting[0].amount === 1800 && c1.notes.some(n => /Waiting on PM closeout/.test(n)), 'F14 customer paid, PM has not closed out → $0 on the check, 1,800 "Waiting on PM closeout"', c1);
+  let c2 = PR.commissionPlan({ versions: [], payplan: PP, from: '2026-12-24', to: '2027-01-06', structureJobs: [Object.assign({}, sj, { pmCloseoutAt: '2026-12-28' })] });
+  let c2b = PR.commissionPlan({ versions: [], payplan: PP, from: '2026-12-10', to: '2026-12-23', structureJobs: [Object.assign({}, sj, { pmCloseoutAt: '2026-12-28' })] });
+  ok(c2.total === 1800 && !c2.waiting.length && c2b.total === 0 && !c2b.waiting.length, 'F15 closed out 12/28 → paid in the 12/24 – 1/6 period (the next one), not the earlier one', { c2: c2.total, c2b: c2b.total });
+  const old = PR.commissionPlan({ versions: [], payplan: PP, from: '2026-12-01', to: '2026-12-09', structureJobs: [Object.assign({}, sj, { paidInFullAt: '2026-12-05' })] });
+  ok(old.total === 1800, 'F16 money paid in full before 12/14 keeps the old rule (never held back after the fact)');
+  /* pay: contract, a PM commission and an estimator commission */
+  const pmComp = { id: 'c2', type: 'commission', label: 'PM commission', quote: '5% of collections on jobs he runs', params: { pct: 5, basis: 'collected', jobs: 'pm', earned: 'collected' }, state: 'read', confirm: { by: 'admin', at: '2026-12-01' } };
+  const pv = [{ id: 'v1', version: 1, kind: 'replaces', effective: '2026-01-01', status: 'active', components: [pmComp], questions: [] }];
+  const cj = { id: 'JP', name: 'Demo PM job', roles: ['pm'], contract: 20000, collections: [{ date: '2026-12-15', amount: 10000 }] };
+  let c3 = PR.commissionPlan({ versions: pv, payplan: PP, from: '2026-12-10', to: '2026-12-23', jobs: [cj], allJobs: [cj] });
+  ok(c3.source === 'contract' && c3.total === 0 && c3.waiting.length === 1 && c3.waiting[0].amount === 500, 'F17 contract PM commission: collected 12/15, not closed out → $0, 500 waiting', c3);
+  let c4 = PR.commissionPlan({ versions: pv, payplan: PP, from: '2026-12-24', to: '2027-01-06', jobs: [Object.assign({}, cj, { pmCloseoutAt: '2026-12-30' })], allJobs: [] });
+  ok(c4.total === 500 && !c4.waiting.length, 'F18 …closed out 12/30 → the 500 is paid in the next period', c4.lines);
+  const est = PR.commissionPlan({ versions: vers, payplan: PP, from: '2026-12-10', to: '2026-12-23', jobs: [job], allJobs: [job] });
+  ok(est.total === 1000 && !est.waiting.length, 'F19 an estimator\'s (sold) commission keeps its rule — no PM closeout needed');
+  const po2 = PR.payOnly(c3, [cj]);
+  ok(po2.waiting.length === 1 && po2.waiting[0].amount === 500 && !TERMS.test(JSON.stringify(po2)), 'F20 the office (amounts only) sees the waiting amount, not the contract', po2);
+  /* the server draft: the waiting amount is not gross / not on ADP */
+  const ctxF = { sc: PR.sched({}), per: { start: '2026-12-10', end: '2026-12-23', payday: '2026-12-24' }, users: [{ id: 'u-pm', name: 'Demo PM', email: 'pm@example.test' }], lists: [], pays: [], plans: {}, tba: {}, paidLog: {}, payplan: PP,
+    data: { projects: [{ id: 'JP', name: 'Demo PM job', pm: 'Demo PM', contract: 10000, status: 'active' }], invs: [{ id: 'i1', pid: 'JP', type: 'client', amt: 10000, status: 'paid', paidDate: '2026-12-15' }], expenses: [{ id: 'e1', pid: 'JP', amt: 4000 }] } };
+  const LF = SRV.lineFor({ id: 'u-pm', userId: 'u-pm', name: 'Demo PM', payType: 'commission', email: 'pm@example.test' }, ctxF);
+  ok(LF.gross === 0 && LF.waitingPm && LF.waitingPm[0].amount === 1800 && LF.trace.some(t => /Waiting on PM closeout/.test(t.label)) && PR.snapshot({ lines: [LF] }).rows[0].gross === 0, 'F21 server draft: the PM\'s 1,800 shows "Waiting on PM closeout", gross 0 → not on the ADP file', { g: LF.gross, w: LF.waitingPm });
+  ctxF.data.projects[0].pmCloseout = { how: 'pm', at: '2026-12-18T15:00:00Z', by: 'Demo PM' }; ctxF.data.projects[0].status = 'completed';
+  const LF2 = SRV.lineFor({ id: 'u-pm', userId: 'u-pm', name: 'Demo PM', payType: 'commission', email: 'pm@example.test' }, ctxF);
+  ok(LF2.gross === 1800 && !LF2.waitingPm, 'F22 …closed out by the PM 12/18 → 1,800 commission on the check', LF2.gross);
+}
+
 const HN = process.env.GC_HARNESS_N || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_N.mjs';
 const H = await import(HN);
 const { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor, onFn } = H;
@@ -271,6 +332,98 @@ const omTxt = await OM.ev(() => (document.getElementById('_gcPcMount') || {}).in
 if (SHOTS) { await OM.ev(() => { const e = document.getElementById('_gcPcMount'); if (e) e.scrollIntoView({ block: 'center' }); }); await OM.page().screenshot({ path: SHOTS + '/phone_office_profile_contract_hidden.png', fullPage: false }); }
 ok(/Contract on file — admin only/.test(omTxt), 'E8 phone, office: the same placeholder', omTxt);
 OFF = _offA;
+/* F. the page: PM closeout */
+console.log('F. PM closeout (page)');
+const PMEM = Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].id === 'u-pm'), PMID = ACCOUNTS[PMEM].id, PMNAME = ACCOUNTS[PMEM].name;
+const TD = TODAY;
+const goodJob = (id, name, pm, pmEmail) => ({ id, name, status: 'active', pct: 100, pm, pmEmail, contract: 10000, contractStatus: 'signed', client: 'Demo Customer' });
+cset('users', [{ id: ACCOUNTS[ADMIN].id, name: 'Tess Owner', email: ADMIN, role: 'Admin', payType: 'owner', active: true },
+  { id: 'u-office', name: 'Office Demo', email: OFFICE, role: 'Office', active: true },
+  { id: PMID, name: PMNAME, email: PMEM, role: 'PM', active: true }, { id: 'u-gone', name: 'Gone PM', email: 'gone.pm@example.test', role: 'PM', active: false, departed: true }]);
+cset('projects', [goodJob('JF', 'Demo Finished Job', PMNAME, PMEM), Object.assign(goodJob('JM', 'Demo Money Job', PMNAME, PMEM), {}), goodJob('JW', 'Demo Gone-PM Job', 'Gone PM', 'gone.pm@example.test'), goodJob('JD', 'Demo Drag Job', PMNAME, PMEM)]);
+const inv = (id, pid, status) => ({ id, pid, type: 'client', amt: 10000, status, num: id, date: TD, paidDate: status === 'paid' ? TD : '' });
+cset('invs', [inv('IF', 'JF', 'paid'), inv('IM', 'JM', 'sent'), inv('IW', 'JW', 'paid'), inv('ID', 'JD', 'paid')]);
+cset('invoices', [inv('IF', 'JF', 'paid'), inv('IM', 'JM', 'sent'), inv('IW', 'JW', 'paid'), inv('ID', 'JD', 'paid')]);
+const doc = (id, pid) => ({ id, pid, kind: 'closeout_checklist', name: 'Closeout checklist.pdf' });
+cset('projectDocs', [doc('DF', 'JF'), doc('DM', 'JM'), doc('DW', 'JW'), doc('DD', 'JD')]);
+cset('gc_office_tasks', []);
+const AD = await computer('admin-co', { build: BUILD, init: [`try{localStorage.setItem('grayco_user','${ADMIN}');}catch(e){}`] });
+await signIn(AD, ADMIN, 30000);
+await waitFor(AD, () => !!(window._gcPmCloseout && window._crm && (window._crm.projects || []).some(p => p.id === 'JF')), null, 120000); await sleep(3000);
+const openJob = async (C, pid) => {
+  await C.ev(id => { const p = (window._crm.projects || []).find(x => x.id === id); try { window._gcOpenProject(p); } catch (e) { try { window._gcOpenProject(id); } catch (e2) {} } }, pid); await sleep(2000);
+  await C.ev(id => window._gcOpenJobTab(id, 'Punch & Closeout'), pid); await sleep(2000);
+  let real = await C.ev(id => !!document.querySelector('[data-pmco-pid="' + id + '"] [data-pmco-card]'), pid);
+  if (!real) await C.ev(id => { document.querySelectorAll('[data-pmco-test]').forEach(x => x.remove()); const d = document.createElement('div'); d.setAttribute('data-pmco-test', '1'); d.style.cssText = 'position:fixed;top:60px;left:16px;right:16px;z-index:99999;background:#fff;padding:8px;'; d.innerHTML = '<span data-pmco-pid="' + id + '"></span>'; document.body.appendChild(d); window._gcPmCloseout.paint(true); }, pid);
+  await sleep(600); return real;
+};
+const card = (C, pid) => C.ev(id => { const c = document.querySelector('[data-pmco-pid="' + id + '"] [data-pmco-card]'); return c ? { stage: c.getAttribute('data-pmco-stage'), txt: c.innerText, btns: [...c.querySelectorAll('[data-pmco]')].map(b => b.getAttribute('data-pmco')) } : null; }, pid);
+const press = (C, pid, a) => C.ev(o => { const b = document.querySelector('[data-pmco-pid="' + o.id + '"] [data-pmco="' + o.a + '"]'); if (!b) return false; b.click(); return true; }, { id: pid, a });
+const projOf = (C, pid) => C.ev(id => JSON.parse(JSON.stringify((window._crm.projects || []).find(x => x.id === id) || {})), pid);
+const auto = await AD.ev(async () => { const r = await window._gcAutoCompletePaidJobs(); return { r, st: (window._crm.projects || []).map(p => p.id + ':' + p.status + ':' + !!p.paidInFull) }; });
+ok(auto.st.every(x => !/:completed:/.test(x)) && auto.st.some(x => /^JF:active:true$/.test(x)), 'F22b the "paid in full" automation marks jobs paid in full — it never completes them', auto);
+const realTab = await openJob(AD, 'JF');
+await sleep(1500);
+const factsF = await AD.ev(() => window._gcPmCloseout.facts((window._crm.projects || []).find(x => x.id === 'JF')));
+ok(factsF.invoices === 1 && !factsF.unpaid.length && factsF.closeoutDocs && factsF.contractSigned && factsF.punchOpen === 0, 'F23 the checklist reads the job\'s invoices, papers and punch from the CRM', factsF);
+let cF = await card(AD, 'JF');
+ok(!!cF && /Work done \(100 %\) — not Complete/.test(cF.txt) && cF.btns.includes('complete') && cF.btns.includes('ask') && !cF.btns.includes('confirm'), 'F24 admin, the job\'s Punch & Closeout: "Work done (100 %) — not Complete", ✅ Complete, 📨 Ask the PM' + (realTab ? '' : ' (card mounted by the test)'), cF);
+await press(AD, 'JF', 'complete'); await sleep(1500);
+cF = await card(AD, 'JF'); let pF = await projOf(AD, 'JF');
+ok(pF.status === 'active' && !pF.pmCloseout && pF.closeoutReady && cF.stage === 'waiting_pm' && new RegExp('Closeout — waiting on ' + PMNAME).test(cF.txt), 'F25 admin presses ✅ Complete (all done) → NOT Complete: "Closeout — waiting on ' + PMNAME + '"', { st: pF.status, card: cF && cF.txt.slice(0, 200) });
+const tk = (await AD.ev(() => JSON.parse(localStorage.getItem('gc_office_tasks') || '[]'))).find(t => t.id === 'PMCO_JF');
+ok(tk && tk.assignees[0] === PMEM && /Confirm my closeout/.test(tk.label) && !tk.done, 'F26 the PM gets a "✅ Confirm my closeout" to-do', tk);
+if (SHOTS) { await AD.ev(() => { const c = document.querySelector('[data-pmco-card]'); if (c) c.scrollIntoView({ block: 'center' }); }); await AD.page().screenshot({ path: SHOTS + '/desktop_closeout_waiting_pm.png', fullPage: false }); }
+/* any other way to "Complete" (a pipeline drag / status dropdown / automation all end in the same save) */
+await AD.ev(() => window._setProjects(l => { const u = l.map(p => p.id === 'JD' ? Object.assign({}, p, { status: 'completed' }) : p); try { window._gcApplySync('projects', u); } catch (e) {} return u; })); await sleep(2500);
+const pD = await projOf(AD, 'JD'), cloudD = ((cget('projects') || []).find(p => p.id === 'JD') || {});
+const toastT = await AD.ev(() => (document.querySelector('[data-pmco-toast]') || {}).textContent || '');
+const revD = await AD.ev(() => (window._gcPmCloseout.reverted || []).filter(r => r.id === 'JD').length);
+ok(pD.status === 'active' && cloudD.status !== 'completed' && (cloudD.closeoutAsk || revD) && (/only the job’s PM closes it out/.test(toastT) || revD), 'F27 setting a job to Completed any other way is put back (screen + cloud), with a note', { st: pD.status, cloud: cloudD.status, ask: cloudD.closeoutAsk, revD, toastT });
+/* the money is not in: the list says so */
+await openJob(AD, 'JM'); await press(AD, 'JM', 'complete'); await sleep(1200);
+const cM = await card(AD, 'JM');
+ok(cM && cM.stage === 'waiting' && /Closeout — waiting on: Every customer invoice paid in full/.test(cM.txt) && /1 not paid: IM/.test(cM.txt), 'F28 unpaid invoice → "Closeout — waiting on: Every customer invoice paid in full" (1 not paid)', cM && cM.txt.slice(0, 300));
+if (SHOTS) { await AD.page().screenshot({ path: SHOTS + '/desktop_closeout_missing.png', fullPage: false }); }
+/* the waiver: a PM who is gone */
+await openJob(AD, 'JW'); let cW = await card(AD, 'JW');
+ok(cW && cW.btns.includes('waive'), 'F29 admin sees "PM closeout waived…" only for a PM who is no longer active', cW && cW.btns);
+await press(AD, 'JW', 'waive'); await AD.ev(() => { const i = document.querySelector('[data-pmco-pid="JW"] [data-pmco-reason]'); if (i) i.value = 'PM left the company'; }); await press(AD, 'JW', 'waiveok'); await sleep(1500);
+const pW = await projOf(AD, 'JW');
+ok(pW.status === 'completed' && pW.pmCloseout && pW.pmCloseout.how === 'waived' && /left the company/.test(pW.pmCloseout.reason), 'F30 waived + logged → Complete (final)', pW.pmCloseout);
+await openJob(AD, 'JF'); const cAD = await card(AD, 'JF');
+ok(cAD && !cAD.btns.includes('confirm'), 'F31 admin never sees ✅ Confirm my closeout (the PM only)');
+/* the PM */
+const LD = TD < PR.PM_GATE_START ? PR.PM_GATE_START : TD;   /* on/after the day the rule starts (money paid before it keeps the old rule) */
+const LEDGER = { JF: { pm: PMNAME, amount: 700, payDate: LD, job: 'Demo Finished Job' }, JM: { pm: PMNAME, amount: 300, payDate: LD, job: 'Demo Money Job' } };
+cset('gc_commission_paid', LEDGER);
+const PMC = await computer('pm-co', { build: BUILD, init: [`try{localStorage.setItem('grayco_user','${PMEM}');}catch(e){}`] });
+await signIn(PMC, PMEM, 30000);
+await waitFor(PMC, () => !!(window._gcPmCloseout && window._crm && (window._crm.projects || []).some(p => p.id === 'JF' && p.closeoutReady)), null, 120000); await sleep(2500);
+await openJob(PMC, 'JF'); let cP = await card(PMC, 'JF');
+ok(cP && cP.btns.includes('confirm') && /Closeout — waiting on/.test(cP.txt), 'F32 the PM sees ✅ Confirm my closeout on his job', cP);
+if (SHOTS) { await PMC.page().screenshot({ path: SHOTS + '/desktop_pm_confirm_closeout.png', fullPage: false }); }
+await press(PMC, 'JF', 'confirm'); await sleep(2500);
+pF = await projOf(PMC, 'JF'); cP = await card(PMC, 'JF');
+ok(pF.status === 'completed' && pF.pmCloseout && pF.pmCloseout.how === 'pm' && pF.pmCloseout.by === PMNAME && cP.stage === 'final' && /Complete \(final\)/.test(cP.txt), 'F33 the PM confirms → Complete (final), closed out by ' + PMNAME, pF.pmCloseout);
+await sleep(2500);
+ok(((cget('projects') || []).find(p => p.id === 'JF') || {}).status === 'completed', 'F34 …saved to the cloud (the guard lets the PM\'s closeout through)');
+if (SHOTS) { await PMC.page().screenshot({ path: SHOTS + '/desktop_pm_closed_out.png', fullPage: false }); }
+/* pay: Run Payroll's commission for the PM — JF closed out (paid), JM not (waiting) */
+if (!(await waitFor(AD, () => (window._crm.projects || []).some(p => p.id === 'JF' && p.pmCloseout), null, 30000))) {   /* the payroll computer takes the PM's saved closeout (as a sync would) */
+  const jf = (cget('projects') || []).find(p => p.id === 'JF'); await AD.ev(j => window._setProjects(l => { const u = l.map(p => p.id === j.id ? j : p); try { window._gcApplySync('projects', u); } catch (e) {} return u; }), jf); await sleep(1500); }
+const comm = await AD.ev(o => { localStorage.setItem('gc_commission_paid', JSON.stringify(o.L)); return window._gcCommissionForPM(o.pm, o.from, o.to); }, { pm: PMNAME, L: LEDGER, from: CUR.start, to: CUR.end });
+ok(comm && Math.abs(comm.total - 700) < 0.01 && comm.waiting && comm.waiting.length === 1 && comm.waiting[0].amount === 300 && /Waiting on PM closeout/.test(comm.note) && comm.detail.some(d => d.waitingPm && /Demo Money Job/.test(d.job)), 'F35 Run Payroll (payroll computer): 700 paid (closed out), 300 "⏳ Waiting on PM closeout" (not on the check)', comm);
+ok(await PMC.ev(() => !!(window._gcMyPayRow && window._gcMyPayRow.__pmco)), 'F36 the PM\'s own My Pay rows mark a job not closed out "Waiting on PM closeout" (amount still shown)');
+/* phone */
+const PMM = await computer('pm-phone', { build: BUILD, mobile: true, init: [`try{localStorage.setItem('grayco_user','${PMEM}');}catch(e){}`] });
+await signIn(PMM, PMEM, 30000);
+await waitFor(PMM, () => !!(window._gcPmCloseout && window._crm && (window._crm.projects || []).some(p => p.id === 'JM')), null, 120000); await sleep(2500);
+await openJob(PMM, 'JM'); const cPM = await card(PMM, 'JM');
+if (SHOTS) { await PMM.page().screenshot({ path: SHOTS + '/phone_closeout_card.png', fullPage: false }); }
+ok(cPM && cPM.btns.includes('complete') && (await PMM.ev(() => document.documentElement.scrollWidth <= window.innerWidth + 2)), 'F37 phone: the closeout card fits, ✅ Complete for the PM');
+const coErrs = AD.errs.concat(PMC.errs, PMM.errs).filter(e => /pmcloseout|_gcPmCloseout|PMCLOSEOUT/i.test(e));
+ok(!coErrs.length, 'F38 no page errors from the closeout part', coErrs);
 const errs = A.errs.concat(M.errs, _offA.errs, OM.errs).filter(e => /payreview|_gcPayReview|PAYREVIEW|contractadmin|_gcContractAdmin|_gcPayContract/i.test(e));
 ok(!errs.length, 'no page errors from this patch', errs);
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

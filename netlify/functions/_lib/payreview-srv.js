@@ -81,7 +81,8 @@ function jobOf(p, pays, u, P, tba){
   const d = (tba || {})[p.id], noEst = !P.hasEstimator(p);
   return { id: s(p.id), name: s(p.name), roles: u ? P.jobRoles(p, u, tba || {}) : [], noEstimator: noEst, estimatorAssigned: noEst && d && d.decision === 'assign' ? { by: d.by, at: d.at } : null,
     contract: contract, gp: p.gp != null && p.gp !== '' ? n2(p.gp) : (p.grossProfit != null && p.grossProfit !== '' ? n2(p.grossProfit) : null),
-    signedAt: s(p.contractSignedAt || p.signedAt).slice(0, 10), completedAt: s(p.completedAt || p.completedDate).slice(0, 10), paidInFullAt: full, collections: col };
+    signedAt: s(p.contractSignedAt || p.signedAt).slice(0, 10), completedAt: s(p.completedAt || p.completedDate).slice(0, 10), paidInFullAt: full, collections: col,
+    pmCloseoutAt: PR.pmCloseoutAt(p) };   /* PMCLOSEOUT: the PM's own closeout releases the PM's job pay */
 }
 /* the job pay structure inputs for a PM's jobs (no contract): billed, costs, every client invoice paid, fully billed */
 function structureJobs(prof, u, data, paidLog){
@@ -93,7 +94,8 @@ function structureJobs(prof, u, data, paidLog){
     const paidDates = ci.map(function(iv){ return s(iv.paidDate).slice(0, 10); }).filter(Boolean).sort();
     const log = obj(paidLog)[p.id];
     return { id: s(p.id), name: s(p.name), revenue: billed, costs: costs, overhead: u && u.ownOverhead, split: u && u.ownSplit, allPaid: ci.length > 0 && ci.every(function(iv){ return low(iv.status) === 'paid'; }),
-      fullyBilled: contract > 0 && billed >= contract - 1, unlocked: p._commissionUnlocked !== false, paidInFullAt: paidDates[paidDates.length - 1] || '', alreadyPaid: !!(log && n2(log.amount != null ? log.amount : log.amt) > 0) };
+      fullyBilled: contract > 0 && billed >= contract - 1, unlocked: p._commissionUnlocked !== false, paidInFullAt: paidDates[paidDates.length - 1] || '', alreadyPaid: !!(log && n2(log.amount != null ? log.amount : log.amt) > 0),
+      pmCloseoutAt: PR.pmCloseoutAt(p) };   /* PMCLOSEOUT */
   });
 }
 
@@ -124,12 +126,13 @@ function lineFor(prof, ctx){
   if (pt === 'commission' || pt === 'salary_commission') {
     const vers = arr(obj(ctx.plans)[L.empId] && obj(ctx.plans)[L.empId].versions);
     const P = ctx.payplan, jobs = arr(ctx.data.projects).map(function(p){ return jobOf(p, ctx.pays, u, P, ctx.tba); });
-    const c = PR.commissionPlan({ versions: vers, payplan: P, from: per.start, to: per.end, payDate: per.payday, jobs: jobs.filter(function(j){ return j.roles.length; }), allJobs: jobs,
+    let c = PR.commissionPlan({ versions: vers, payplan: P, from: per.start, to: per.end, payDate: per.payday, jobs: jobs.filter(function(j){ return j.roles.length; }), allJobs: jobs,
       structureJobs: structureJobs(prof, u, ctx.data, ctx.paidLog), weekOf: function(d){ return PR.workweekOf(sc, d); } });
     if (PR.payOnly) c = PR.payOnly(c, jobs);   /* CONTRACTADMIN (owner 12/14): the run shows the pay, never the contract's terms (office + ADP see runs) */
     if (c.total) add('Commission', c.total, { source: c.source });
     trace.push({ label: 'Commission (' + (c.source === 'contract' ? 'confirmed contract' : 'job pay structure') + ')', detail: c.lines.map(function(l){ return l.why; }).join(' · ') || 'none payable this period (paid when the customer pays)' });
     c.notes.forEach(function(n){ flags.push(n); });
+    if (c.waiting && c.waiting.length) { L.waitingPm = c.waiting.map(function(w){ return { job: w.job, name: w.name, amount: w.amount }; }); trace.push({ label: '⏳ ' + PR.WAIT_PM + ' (not on this check, not on the ADP file)', detail: c.waiting.map(function(w){ return (w.name || w.job) + ' ' + PR.money(w.amount); }).join(' · ') }); }   /* PMCLOSEOUT */
   }
   if (pt === 'day_rate') flags.push('Day-rate worker — open 💵 Payroll → Run Payroll to count the days (not figured by the server)');
   if (!pt) flags.push('Pay type not set (Payroll → Employees)');

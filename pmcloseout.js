@@ -1,0 +1,290 @@
+/* ============================================================================
+   GrayCo — PM CLOSEOUT (patch PMCLOSEOUT, owner 12/14)   /pmcloseout.js
+   "PMs don't get paid until the job is closed out by them manually."
+   The rules: /payreview-core.js (window._gcPayReviewCore, section 8 — the server requires the same file).
+
+   1. The job's Punch & Closeout tab gets a closeout card: the job's stage ("Work done (100 %)", "Closeout — waiting on: …",
+      "Closeout — waiting on <PM> to close out", "Complete (final)"), the checklist (every customer invoice paid incl. retainage, every
+      sub / vendor bill paid, signed contract, signed change orders, lien waivers when the job needs them, closeout / warranty papers,
+      final inspection / permit where tracked, punch list done) and:
+        · ✅ Complete — the job's PM, an admin or the office. Anything missing → the list, the job stays "Closeout — waiting on: …".
+          The PM's press = his closeout → Complete (final). An admin / office press records who checked it and leaves the job
+          "Closeout — waiting on <PM>"; the PM gets a "✅ Confirm my closeout" to-do.
+        · ✅ Confirm my closeout — the job's PM only.
+        · PM closeout waived — Admin only, only when the job's PM is no longer active, with a reason; logged on the job.
+        · 📨 Ask the PM to close out — adds the PM's to-do.
+   2. Every save of the jobs list goes through guardSave: a job set to Complete / Completed / Closed any other way (pipeline drag, status
+      dropdowns, bulk edits, 100 %, automations, stage sync) is put back and marked "asked" — the PM's to-do; nothing auto-completes.
+   3. Payroll: a PM's job pay for a job the PM has not closed out shows "⏳ Waiting on PM closeout" (Run Payroll, the PM's My Pay) and
+      is not on the check / ADP file; once closed out it rides on the next pay period. Estimators / sales keep their rule.
+   By role and job assignment, never by name. No timers that reach the cloud, nothing sent to a customer, no pop-up dialogs.
+   ============================================================================ */
+(function(){
+'use strict';
+var W = window, D = document;
+if (W.__GC_PMCLOSEOUT__) return; W.__GC_PMCLOSEOUT__ = true;
+var CORE = W._gcPayReviewCore; if (!CORE || !CORE.pressComplete) { try { console.warn('[GC] PMCLOSEOUT: payreview-core.js did not load'); } catch (e) {} return; }
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function n2(v){ var x = parseFloat(String(v == null ? '' : v).replace(/[$,]/g, '')); return isFinite(x) ? x : 0; }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function money(v){ return CORE.money(v); }
+function C(){ return W._crm || {}; }
+function ymd(v){ return s(v).slice(0, 10); }
+
+/* ── who is signed in ── */
+function myEmail(){ try { var e = W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email(); if (e) return low(e); } catch (e) {} try { return low(localStorage.getItem('grayco_user')); } catch (e) { return ''; } }
+function me(){
+  var e = myEmail(), u = arr(C().users).filter(function(x){ return e && low(x.email) === e; })[0] || {};
+  var role = low(u.role), admin = false;
+  try { admin = !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (x) {}
+  admin = admin || u.admin === true || /^(admin|administrator|owner)/.test(role);
+  var mkt = u.marketing === true || role === 'marketing';
+  var office = !mkt && (u.office === true || /^office/.test(role) || low(u.profile) === 'office' || e.indexOf('office@') === 0);
+  return { id: s(u.id), name: s(u.name) || e, email: e, admin: admin && !mkt, office: office, role: role, active: u.active !== false };
+}
+function userByName(nm){ nm = low(nm); return arr(C().users).filter(function(u){ return nm && low(u.name) === nm; })[0] || null; }
+function pmUser(p){
+  var L = arr(C().users), e = low(p && p.pmEmail), id = low(p && (p.pmId || p.pmUserId));
+  return L.filter(function(u){ return (e && low(u.email) === e) || (id && low(u.id) === id); })[0] || userByName(CORE.pmNameOf(p));
+}
+function pmActive(p){ var u = pmUser(p); return !!(u && u.active !== false && !u.departed && !u.terminated && !u.archived); }
+function proj(pid){ pid = s(pid); return arr(C().projects).filter(function(x){ return s(x.id) === pid; })[0] || (W._gcCurrentJob && s(W._gcCurrentJob.id) === pid ? W._gcCurrentJob : null); }
+
+/* ── the checklist facts for one job, from what the CRM already has ── */
+var PAID = /^(paid|paid in full|closed)$/i, VOID = /void|cancel|deleted|declin|reject|archiv/i;
+function invs(){ var c = C(), a = arr(c.invoices), b = arr(c.invs), seen = {}, out = []; a.concat(b).forEach(function(i){ var k = s(i.id) || JSON.stringify(i).slice(0, 80); if (seen[k]) return; seen[k] = 1; out.push(i); }); return out; }
+var DOCS = { list: [], at: 0, busy: false };
+function loadDocs(){ if (DOCS.busy || Date.now() - DOCS.at < 5000 || !W.idbGet) return; DOCS.busy = true;
+  Promise.resolve(W.idbGet('projectDocs')).then(function(l){ DOCS.list = arr(l); DOCS.at = Date.now(); DOCS.busy = false; paint(true); }, function(){ DOCS.busy = false; DOCS.at = Date.now(); }); }
+function docsOf(pid){ return arr(C().projectDocs).concat(DOCS.list).filter(function(d){ return s(d.pid) === s(pid) && !d.deleted && !d.archived; }); }
+function punchOf(pid){
+  var L = []; try { var P2 = W._gcPunch2; L = P2 && P2.list ? arr(P2.list()) : []; } catch (e) {}
+  if (!L.length) L = arr(C().punch); L = L.concat(arr(C().punchlist));
+  return L.filter(function(x){ return s(x.pid || x.projectId || x.jobId) === s(pid) && x.deleted !== true && x.archived !== true && !x.removed; });
+}
+function punchOpen(x){ return !x.done && !/^(done|complete|completed|closed|fixed)$/i.test(s(x.status)); }
+function facts(p){
+  var pid = s(p.id), L = invs().filter(function(i){ return s(i.pid) === pid && !VOID.test(s(i.status)) && !i.archived; });
+  var cl = L.filter(function(i){ return i.type === 'client' || (!i.type && !i.vendor && !i.sub); });
+  var bills = L.filter(function(i){ return i.type === 'sub' || i.type === 'bill' || i.type === 'vendor' || i.type === 'supplier'; });
+  var ret = cl.reduce(function(t, i){ var r = n2(i.retainage || i.retainageAmt || i.retainageHeld); return t + (r > 0 && !(i.retainageReleased || i.retainagePaid || i.retainageCollected) ? r : 0); }, 0) + n2(p.retainageHeld);
+  var dk = docsOf(pid), kinds = dk.map(function(d){ return low(d.kind) + ' ' + low(d.name || d.title || d.fileName); });
+  var hasK = function(rx){ return kinds.some(function(k){ return rx.test(k); }); };
+  var cos = arr(C().changeOrders).filter(function(c){ return s(c.pid || c.projectId) === pid; }).concat(arr(p.cos)).concat(arr(p.changeOrders));
+  var seen = {}; cos = cos.filter(function(c){ var k = s(c.id) || s(c.name); if (seen[k]) return false; seen[k] = 1; return !VOID.test(s(c.status)); });
+  var permits = arr(p.permits);
+  return {
+    invoices: cl.length, unpaid: cl.filter(function(i){ return !PAID.test(s(i.status)); }).map(function(i){ return s(i.num || i.number || i.name || i.id); }),
+    retainageHeld: Math.round(ret * 100) / 100,
+    billsUnpaid: bills.filter(function(i){ return !PAID.test(s(i.status)); }).map(function(i){ return s(i.vendor || i.sub || i.subName || i.name || i.id); }),
+    contractSigned: low(p.contractStatus) === 'signed' || !!s(p.contractSignedAt) || hasK(/contract|subagreement/) && hasK(/signed/) || dk.some(function(d){ return /contract/.test(low(d.kind)) && (d.signed || d.signedAt); }),
+    cosUnsigned: cos.filter(function(c){ return !/^(approved|signed|executed|paid|complete|completed)$/i.test(s(c.status)) && !c.signedAt && !c.signed; }).map(function(c){ return s(c.name || c.title || c.num || c.id); }),
+    lienNeeded: !!p.needsLienWaiver, lienOnFile: hasK(/lien|waiver/),
+    closeoutDocs: hasK(/closeout|warranty/),
+    inspectionTracked: permits.length > 0, inspectionClosed: permits.length > 0 && permits.every(function(x){ return /closed|final|passed|approved|complete/i.test(s(x.status)); }),
+    punchOpen: punchOf(pid).filter(punchOpen).length
+  };
+}
+
+/* ── saving the job (the same path as the other job fields; the guard lets a real closeout through) ── */
+function saveJob(pid, patch){
+  var apply = function(list){ return (list || []).map(function(x){ if (!x || s(x.id) !== s(pid)) return x; var y = Object.assign({}, x, patch, { updatedAt: new Date().toISOString() }); Object.keys(patch).forEach(function(k){ if (patch[k] === null) delete y[k]; }); return y; }); };
+  var done = false;
+  if (W._setProjects) { try { W._setProjects(function(list){ var u = apply(list); try { if (W._gcApplySync) W._gcApplySync('projects', u); } catch (e) {} done = true; return u; }); } catch (e) {} }
+  if (!done) { var u = apply(arr(C().projects)); try { if (W._gcApplySync) W._gcApplySync('projects', u); else if (W.idbSet) W.idbSet('projects', u); } catch (e) {} try { if (W._crm) W._crm.projects = u; } catch (e) {} }
+  try { var p = proj(pid); if (p) { Object.assign(p, patch); Object.keys(patch).forEach(function(k){ if (patch[k] === null) delete p[k]; }); } } catch (e) {}
+  try { if (patch.status) PREV[s(pid)] = patch.status; } catch (e) {}
+}
+
+/* ── the PM's to-do (gc_office_tasks, the same list the to-dos read) ── */
+function tasks(){ try { var l = JSON.parse(localStorage.getItem('gc_office_tasks') || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; } }
+function saveTasks(l){ try { localStorage.setItem('gc_office_tasks', JSON.stringify(l)); } catch (e) {} try { if (W._gcApplySync) W._gcApplySync('gc_office_tasks', l); } catch (e) {} try { if (typeof W._gcOfficeTasksPush === 'function') W._gcOfficeTasksPush(); } catch (e) {} }
+function askPm(p, why){
+  var pm = pmUser(p), nm = CORE.pmNameOf(p) || (pm && pm.name) || '', l = tasks(), id = 'PMCO_' + s(p.id), at = new Date().toISOString(), m = me();
+  var t = l.filter(function(x){ return x && x.id === id; })[0];
+  var rec = { id: id, kind: 'assigned', pmCloseoutFor: s(p.id), pid: s(p.id), label: '✅ Confirm my closeout — ' + s(p.name || 'job'), note: s(why) + ' Open the job → Punch & Closeout → ✅ Confirm my closeout. Your pay for this job waits on it.',
+    assignees: pm && pm.email ? [low(pm.email)] : [], assignee: nm, personal: true, shared: false, self: false, prio: 'high', addedBy: m.name || 'CRM', addedByEmail: m.email, addedAt: at, updatedAt: at, done: false };
+  if (t) { if (!t.done) return t; Object.assign(t, rec); } else l.push(rec);
+  saveTasks(l); return rec;
+}
+function closeTask(pid){ var l = tasks(), ch = false; l.forEach(function(t){ if (t && t.id === 'PMCO_' + s(pid) && !t.done) { t.done = true; t.doneAt = new Date().toISOString(); t.updatedAt = t.doneAt; t.resolution = 'PM closed out the job'; ch = true; } }); if (ch) saveTasks(l); }
+
+/* ── toast (in-page) ── */
+function toast(msg, bad){
+  var el = D.getElementById('_pmcoToast'); if (!el) { el = D.createElement('div'); el.id = '_pmcoToast'; el.setAttribute('data-pmco-toast', '1'); D.body.appendChild(el); }
+  el.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:min(560px,calc(100vw - 32px));z-index:100000;padding:10px 14px;border-radius:10px;font:600 13px/1.4 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.18);'
+    + (bad ? 'background:#fffbeb;color:#92400e;border:1px solid #fcd34d;' : 'background:#ecfdf5;color:#065f46;border:1px solid #6ee7b7;');
+  el.textContent = msg; el.style.display = 'block'; clearTimeout(el._t); el._t = ST.call(W, function(){ el.style.display = 'none'; }, 7000);
+}
+
+/* ── 2. the guard on every jobs-list save ── */
+var PREV = {}, SEEDED = false;
+function seed(list){ arr(list).forEach(function(p){ if (p.id != null) PREV[s(p.id)] = s(p.status); }); SEEDED = true; }
+try { if (W.idbGet) Promise.resolve(W.idbGet('projects')).then(function(l){ if (!SEEDED) seed(l); }, function(){}); } catch (e) {}
+var REVERTED = [];
+function guardValue(value, via){
+  if (!SEEDED) { seed(arr(C().projects)); }
+  var isStr = typeof value === 'string', list = value;
+  if (isStr) { try { list = JSON.parse(value); } catch (e) { return value; } }
+  if (!Array.isArray(list)) return value;
+  var m = me(), g = CORE.guardSave(PREV, list, m.name || 'the CRM', via);
+  if (g.reverted.length) {
+    g.reverted.forEach(function(r){
+      REVERTED.push(Object.assign({ at: new Date().toISOString(), via: via }, r));
+      var p = g.list.filter(function(x){ return x && s(x.id) === r.id; })[0];
+      if (p) { try { askPm(p, (m.name || 'Someone') + ' set it to "' + r.to + '".'); } catch (e) {} }
+    });
+    var names = g.reverted.map(function(r){ return r.name || r.id; }).join(', ');
+    try { toast('“' + names + '” stays in Closeout — only the job’s PM closes it out (✅ Complete on Punch & Closeout). ' + (g.reverted[0].pm ? g.reverted[0].pm + ' got a to-do.' : ''), true); } catch (e) {}
+    /* the screen too (once — the second pass has nothing to put back) */
+    var ids = {}; g.reverted.forEach(function(r){ ids[r.id] = r.from; });
+    try { arr(C().projects).forEach(function(x){ if (ids[s(x.id)] !== undefined && CORE.isDone(x.status) && !CORE.pmCloseoutAt(x)) x.status = ids[s(x.id)]; }); } catch (e) {}
+    ST.call(W, function(){ try { if (W._setProjects) W._setProjects(function(l){ return (l || []).map(function(x){ return x && ids[s(x.id)] !== undefined && CORE.isDone(x.status) && !CORE.pmCloseoutAt(x) ? Object.assign({}, x, { status: ids[s(x.id)] }) : x; }); }); } catch (e) {} }, 0);
+  }
+  g.list.forEach(function(p){ if (p && p.id != null) PREV[s(p.id)] = s(p.status); });
+  return isStr ? JSON.stringify(g.list) : g.list;
+}
+function wrapKey(name){
+  var f = W[name]; if (typeof f !== 'function' || f.__pmco) return;
+  var w = function(key, value){ if (key === 'projects') { try { value = guardValue(value, name); } catch (e) {} } return f.apply(this, [key, value].concat([].slice.call(arguments, 2))); };
+  Object.keys(f).forEach(function(k){ try { w[k] = f[k]; } catch (e) {} });
+  w.__pmco = true; w.__orig = f; W[name] = w;
+}
+function wrapAll(){ ['_gcApplySync', '_supaUpsert', '_supaUpsertNow', 'idbSet'].forEach(wrapKey); }
+wrapAll(); ST.call(W, wrapAll, 3000); ST.call(W, wrapAll, 12000);   /* once more after late scripts wrap them (no cloud polling) */
+
+/* ── 1. the closeout card on the job (Punch & Closeout) ── */
+function btn(a, label, tone, extra){ var bg = tone === 'go' ? '#16a34a' : tone === 'warn' ? '#b45309' : '#fff', fg = tone ? '#fff' : '#1f2937';
+  return '<button type="button" data-pmco="' + a + '"' + (extra || '') + ' style="padding:7px 12px;border-radius:8px;border:1px solid ' + (tone ? bg : '#d1d5db') + ';background:' + bg + ';color:' + fg + ';font-weight:700;font-size:12px;cursor:pointer;">' + label + '</button>'; }
+function cardHtml(pid){
+  var p = proj(pid); if (!p) return '';
+  var f = facts(p), list = CORE.closeoutChecklist(f), st = CORE.jobStage(p, f), m = me(), isPm = CORE.isJobPm(m, p), pmN = CORE.pmNameOf(p) || 'the PM';
+  var fin = st.k === 'final', may = isPm || m.admin || m.office, act = pmActive(p);
+  var tone = fin ? 'background:#ecfdf5;border:1px solid #6ee7b7;color:#065f46;' : st.k === 'waiting_pm' || st.k === 'legacy' ? 'background:#fffbeb;border:1px solid #fcd34d;color:#92400e;' : 'background:#f8fafc;border:1px solid #e5e7eb;color:#1f2937;';
+  var h = '<div data-pmco-card="' + esc(pid) + '" data-pmco-stage="' + esc(st.k) + '" style="width:100%;box-sizing:border-box;border-radius:10px;padding:10px 12px;margin:6px 0 2px;' + tone + '">'
+    + '<div data-pmco-banner="1" style="font-weight:800;font-size:13px;">' + (fin ? '✅ ' : '🏁 ') + esc(st.label) + '</div>'
+    + (st.note ? '<div style="font-size:12px;margin-top:2px;">' + esc(st.note) + '</div>' : '')
+    + (st.k === 'legacy' && p.completedBy ? '<div data-pmco-note="1" style="font-size:12px;margin-top:2px;">Marked complete by ' + esc(p.completedBy) + ' — ' + esc(pmN) + ' still needs to confirm closeout to be paid.</div>' : '')
+    + (p.closeoutAsk && !fin ? '<div style="font-size:11px;margin-top:2px;">' + esc(p.closeoutAsk.by) + ' tried to set it to “' + esc(p.closeoutAsk.wanted) + '” ' + esc(ymd(p.closeoutAsk.at)) + ' — it stays in Closeout until ' + esc(pmN) + ' closes it out.</div>' : '');
+  if (!fin) h += '<ul data-pmco-list="1" style="list-style:none;padding:0;margin:6px 0;font-size:12px;columns:2 260px;">' + list.map(function(x){ return '<li data-pmco-item="' + x.k + '" data-ok="' + (x.ok ? 1 : 0) + '" style="margin:2px 0;break-inside:avoid;">' + (x.ok ? '✓ ' : '✗ ') + '<b>' + esc(x.l) + '</b>' + (x.why ? ' <span style="color:#b45309;">— ' + esc(x.why) + '</span>' : '') + '</li>'; }).join('') + '</ul>';
+  h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">';
+  if (!fin && may && !(st.k === 'waiting_pm' && !isPm)) h += btn('complete', '✅ Complete', 'go');
+  if (!fin && isPm && (st.k === 'waiting_pm' || st.k === 'legacy' || p.closeoutAsk)) h += btn('confirm', '✅ Confirm my closeout', 'go');
+  if (!fin && !isPm && (m.admin || m.office)) h += btn('ask', '📨 Ask ' + esc(pmN) + ' to close out');
+  if (!fin && m.admin && !act) h += btn('waive', 'PM closeout waived…', 'warn');
+  h += '</div><div data-pmco-msg="1" style="font-size:12px;margin-top:6px;"></div>'
+    + '<div data-pmco-waive="1" style="display:none;margin-top:6px;font-size:12px;">' + esc(pmN) + ' is no longer active. Why is the PM closeout waived? (logged on the job)<br><input data-pmco-reason="1" style="width:min(420px,100%);padding:6px;border:1px solid #d1d5db;border-radius:6px;margin:4px 0;"> ' + btn('waiveok', 'Waive and complete', 'warn') + '</div>'
+    + (fin || !may ? '' : '<div style="font-size:10px;color:#6b7280;margin-top:4px;">100 % progress means the work is done — the job is Complete (final) only when this list is done and ' + esc(pmN) + ' closes it out (that is also what releases the PM’s pay for it).</div>')
+    + '</div>';
+  return h;
+}
+function act(box, pid, a){
+  var p = proj(pid); if (!p) return; var m = me(), f = facts(p), r = null, msg = box.querySelector('[data-pmco-msg]');
+  if (a === 'complete') r = CORE.pressComplete(p, m, f);
+  else if (a === 'confirm') r = CORE.confirmCloseout(p, m, f);
+  else if (a === 'ask') { askPm(p, (m.name || 'The office') + ' asked you to close out the job.'); toast('📨 ' + (CORE.pmNameOf(p) || 'The PM') + ' got a “✅ Confirm my closeout” to-do.'); return; }
+  else if (a === 'waive') { var w = box.querySelector('[data-pmco-waive]'); if (w) w.style.display = 'block'; return; }
+  else if (a === 'waiveok') { var why = s((box.querySelector('[data-pmco-reason]') || {}).value); r = CORE.waiveCloseout(p, m, f, pmActive(p), why); }
+  if (!r) return;
+  if (r.patch) saveJob(pid, r.patch);
+  if (r.ok && r.final) closeTask(pid);
+  if (r.ok && !r.final && r.patch) askPm(p, 'The closeout checklist passed (' + (m.name || 'office') + ').');
+  if (msg) { msg.textContent = r.msg; msg.style.color = r.ok ? '#065f46' : '#92400e'; }
+  toast(r.msg, !r.ok);
+  ST.call(W, function(){ paint(true); if (msg && !r.ok) { var b2 = D.querySelector('[data-pmco-card="' + pid + '"] [data-pmco-msg]'); if (b2) { b2.textContent = r.msg; b2.style.color = '#92400e'; } } }, 60);
+}
+function fill(sp, force){
+  var pid = sp.getAttribute('data-pmco-pid'); if (!pid) return; loadDocs();
+  var p = proj(pid), sig = p ? [p.status, p.pct, JSON.stringify(p.pmCloseout || ''), JSON.stringify(p.closeoutReady || ''), JSON.stringify(p.closeoutAsk || ''), invs().length, arr(C().projectDocs).length + DOCS.list.length, myEmail()].join('|') : '';
+  if (!force && sp.__sig === sig) return; sp.__sig = sig;
+  sp.style.display = 'block'; sp.style.width = '100%';
+  sp.innerHTML = cardHtml(pid);
+  Array.prototype.forEach.call(sp.querySelectorAll('[data-pmco]'), function(b){ b.onclick = function(ev){ ev.preventDefault(); ev.stopPropagation(); act(sp, pid, b.getAttribute('data-pmco')); }; });
+}
+function paint(force){ Array.prototype.forEach.call(D.querySelectorAll('[data-pmco-pid]'), function(sp){ try { fill(sp, force); } catch (e) {} }); }
+var pend = false;
+try { new MutationObserver(function(){ if (pend) return; pend = true; ST.call(W, function(){ pend = false; paint(false); }, 250); }).observe(D.body || D.documentElement, { childList: true, subtree: true }); } catch (e) {}
+
+/* ── 3. payroll: the PM's job pay waits on the PM's closeout ── */
+/* the page's commission ledger (gc_commission_paid: { pid: { pm, amount, payDate } }) → the same gate as the core */
+function ledgerGate(who, from, to){
+  var out = { removed: 0, added: 0, waiting: [], moved: [] }, w = low(who), led = {};
+  try { led = JSON.parse(localStorage.getItem('gc_commission_paid') || '{}') || {}; } catch (e) {}
+  Object.keys(led).forEach(function(pid){
+    var e = led[pid]; if (!e || low(e.pm || e.who) !== w) return;
+    var p = proj(pid); if (!p || low(CORE.pmNameOf(p)) !== w) return;   /* only the job's PM is gated */
+    var d = ymd(e.payDate || e.at || e.date), amt = n2(e.amount != null ? e.amount : e.amt); if (!d || d < CORE.PM_GATE_START || !amt) return;
+    var at = CORE.pmCloseoutAt(p), inWin = d >= ymd(from) && d <= ymd(to);
+    if (!at) { if (d <= ymd(to)) out.waiting.push({ job: pid, name: s(p.name || e.job || pid), amount: amt }); if (inWin) out.removed += amt; return; }
+    if (at > d) { var inWin2 = at >= ymd(from) && at <= ymd(to); if (inWin && !inWin2) out.removed += amt; if (!inWin && inWin2) { out.added += amt; out.moved.push({ job: pid, name: s(p.name || pid), amount: amt, at: at }); } }
+  });
+  return out;
+}
+function decorate(r, who, from, to){
+  if (!r || typeof r !== 'object') return r;
+  if (r.source !== 'contract') {
+    var g = ledgerGate(who, from, to);
+    if (g.removed || g.added || g.waiting.length) {
+      var earned = Math.max(0, n2(r.earned != null ? r.earned : r.total) - g.removed + g.added), paid = n2(r.alreadyOnACheck);
+      r.earned = Math.round(earned * 100) / 100; r.total = Math.round(Math.max(0, earned - paid) * 100) / 100;
+      var wj = {}; g.waiting.forEach(function(x){ wj[low(x.name)] = 1; wj[low(x.job)] = 1; });
+      r.detail = arr(r.detail).filter(function(d){ return !wj[low(d.job)]; }).concat(g.moved.map(function(x){ return { job: x.name + ' (PM closed out ' + x.at + ')', commission: x.amount }; }));
+      r.note = r.total ? money(r.total) + ' of commission this period' + (paid ? ' (after ' + money(paid) + ' already on a check)' : '') : 'no commission payable this period';
+      r.waiting = g.waiting; r.waitingTotal = Math.round(g.waiting.reduce(function(t, x){ return t + x.amount; }, 0) * 100) / 100;
+    }
+  }
+  var wt = arr(r.waiting);
+  if (wt.length) {
+    r.detail = arr(r.detail).concat(wt.map(function(x){ return { job: '⏳ ' + CORE.WAIT_PM + ': ' + (x.name || x.job) + ' ' + money(x.amount) + ' (not on this check)', commission: 0, waitingPm: true }; }));
+    var t = '⏳ ' + CORE.WAIT_PM + ' ' + money(r.waitingTotal || wt.reduce(function(a, x){ return a + n2(x.amount); }, 0)) + ' (' + wt.map(function(x){ return x.name || x.job; }).join(', ') + ') — not on this check or the ADP file';
+    r.note = s(r.note) ? s(r.note) + ' — ' + t : t;
+  }
+  return r;
+}
+function wrapComm(){
+  var cp = W._gcCommissionForPM; if (typeof cp !== 'function' || cp.__pmco) return;
+  var w = async function(who, from, to){ var r = await cp.apply(this, arguments); try { return decorate(r, who, from, to); } catch (e) { return r; } };
+  Object.keys(cp).forEach(function(k){ try { w[k] = cp[k]; } catch (e) {} });
+  w.__pmco = true; w.__prOne = cp.__prOne; w.__noOwnerComm = cp.__noOwnerComm; W._gcCommissionForPM = w;
+}
+/* the PM's own My Pay rows: the amount stays visible, marked waiting */
+function wrapMyPay(){
+  var f = W._gcMyPayRow; if (typeof f !== 'function' || f.__pmco) return;
+  var w = function(job, user){ var r = f.apply(this, arguments); try {
+    if (r && job && user && CORE.isJobPm(user, job) && !CORE.pmCloseoutAt(job) && n2(r.pay) > 0) { r.payNote = (s(r.payNote) ? s(r.payNote) + ' · ' : '') + '⏳ ' + CORE.WAIT_PM + ' — press ✅ Confirm my closeout on the job (Punch & Closeout) to be paid'; r.waitingPm = true; }
+  } catch (e) {} return r; };
+  w.__pmco = true; W._gcMyPayRow = w;
+}
+/* the "paid in full" heartbeat (window._gcAutoCompletePaidJobs) used to set a paid job to Completed by itself. Owner 12/14: no automation
+   completes a job — it now only marks the job paid in full (paidInFull / paidInFullAt) and still works out the PM's commission
+   (it waits on his closeout in payroll). */
+function replaceAutoComplete(){
+  var f = W._gcAutoCompletePaidJobs; if (typeof f !== 'function' || f.__pmco) return;
+  var w = async function(){
+    var L = []; try { L = W._gcJobsPaidInFull ? arr(W._gcJobsPaidInFull()) : []; } catch (e) {}
+    L = L.filter(function(p){ return !CORE.isDone(p.status) && !/bid|lead|lost|cancel/i.test(s(p.status)) && p.paidInFull !== true; });
+    if (!L.length) return { completed: [], queued: 0, paidInFull: [] };
+    var day = new Date().toISOString().slice(0, 10), ids = {}; L.forEach(function(p){ ids[s(p.id)] = 1; });
+    saveMany(ids, { paidInFull: true, paidInFullAt: day });
+    var q = 0; for (var i = 0; i < L.length; i++) { try { if (W._gcQueueCommissionForJob) { var r = await W._gcQueueCommissionForJob(L[i].id); if (r && r.ok !== false) q++; } } catch (e) {} }
+    return { completed: [], queued: q, paidInFull: L.map(function(p){ return s(p.name || p.id); }), note: 'Paid in full — the job stays open until its PM closes it out (✅ Complete).' };
+  };
+  w.__pmco = true; w.__orig = f; W._gcAutoCompletePaidJobs = w;
+}
+function saveMany(ids, patch){
+  var apply = function(list){ return (list || []).map(function(x){ return x && ids[s(x.id)] ? Object.assign({}, x, patch, { updatedAt: new Date().toISOString() }) : x; }); };
+  var done = false;
+  if (W._setProjects) { try { W._setProjects(function(list){ var u = apply(list); try { if (W._gcApplySync) W._gcApplySync('projects', u); } catch (e) {} done = true; return u; }); } catch (e) {} }
+  if (!done) { var u = apply(arr(C().projects)); try { if (W._gcApplySync) W._gcApplySync('projects', u); } catch (e) {} }
+  try { arr(C().projects).forEach(function(x){ if (ids[s(x.id)]) Object.assign(x, patch); }); } catch (e) {}
+}
+replaceAutoComplete();
+function wrapPay(){ wrapComm(); wrapMyPay(); replaceAutoComplete(); }
+wrapPay(); ST.call(W, wrapPay, 4000); ST.call(W, wrapPay, 9000);   /* after PAYREVIEW's own wrap (2.5 s) */
+
+W._gcPmCloseout = { facts: facts, cardHtml: cardHtml, paint: paint, guardValue: guardValue, ledgerGate: ledgerGate, decorate: decorate, askPm: askPm, me: me, pmActive: pmActive, reverted: REVERTED, _prev: PREV, core: CORE };
+try { console.log('[GC] ✅ PM closeout: the PM’s own closeout makes a job Complete and releases the PM’s job pay (patch PMCLOSEOUT)'); } catch (e) {}
+})();
