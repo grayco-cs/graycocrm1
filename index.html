@@ -11064,7 +11064,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.554-2026-12-14-r235 -->
+<!-- GrayCo CRM Build: 33.554-2026-12-14-r236 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -12042,7 +12042,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.554-2026-12-14-r235");
+  console.log("[GC] Build 33.554-2026-12-14-r236");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -12090,7 +12090,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.554-2026-12-14-r235"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.554-2026-12-14-r236"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -180707,6 +180707,8 @@ function maintSummary(p){
   return { cls: 'mt', text: '<b>🛠 Maintenance plans</b> · offered in the customer portal (' + esc(plansFor(p).map(function(x){ return x.name; }).join(', ')) + ')', btn: 'Quote' };
 }
 function openMaint(pid){   /* patch MAINTPLANS: every plan in the catalog, pick one or more, one Send quote */
+  if (W._gcPlanBuilderFromJob && W._gcPlanBuilderFromJob(pid)) return;   /* patch PLANBUILDERFIX: the one plan builder (🛠 Maintenance) */
+  var PBX = function(){ try { return !!(W._gcPlanBuilderFromJob && W._gcMaintTab && W._gcMaintCanSee && W._gcMaintCanSee()); } catch (e) { return false; } };
   var p = proj(pid) || { id: pid, name: 'Job' };
   var O = overlay('🛠 Maintenance — ' + s(p.name), 'Pick one or more plans for this home and set each yearly price. Send quote: the customer sees every plan you picked in their portal and signs there. The “your quote is ready” e-mail and each yearly invoice wait on ✅ Approvals.');
   var pick = {}, price = {};
@@ -180718,6 +180720,7 @@ function openMaint(pid){   /* patch MAINTPLANS: every plan in the catalog, pick 
     var cs = MT.contracts.filter(function(c){ return s(c.pid) === s(pid); });
     var plans = arr(MT.settings && MT.settings.plans).filter(function(x){ return x.on !== false && x.freq !== 'once' && (showAll || (x.market === 'commercial' ? 'commercial' : 'residential') === mk); }).slice();
     cs.forEach(function(c){ if (!plans.some(function(x){ return x.id === c.planId; }) && !/^(cancelled|declined)$/.test(s(c.status))) plans.push({ id: c.planId, name: c.planName, includes: s(c.includes), freq: s(c.freq) || 'yearly', price: 0 }); });
+    if (PBX()) plans = plans.filter(function(pl){ var c = active(cs, pl.id); return c && c.status === 'signed'; });   /* patch PLANBUILDERFIX: quoting is in the Plan builder */
     return { cs: cs, plans: plans };
   }
   function picked(){
@@ -180758,6 +180761,9 @@ function openMaint(pid){   /* patch MAINTPLANS: every plan in the catalog, pick 
       '<div class="gcx9-row" style="position:sticky;bottom:0;background:#fff;padding:10px 0;border-top:1px solid #e2e8f0"><button type="button" class="gcx9-btn g" data-sendq="1"' + (n ? '' : ' disabled') + '>Send quote' + (n ? ' (' + n + (n === 1 ? ' plan' : ' plans') + ')' : '') + '</button>' +
       '<span class="gcx9-mut">' + (n ? 'Total ' + esc(usd(picked().reduce(function(t, x){ return t + x.price; }, 0))) + ' / year. ' : 'Tick the plans for this home. ') + 'The customer sees every plan you picked in their portal and signs there.</span></div>';
   }
+  var paint0 = paint; paint = function(){ paint0(); if (!PBX()) return;   /* patch PLANBUILDERFIX */
+    try { var al = O.body.querySelector('[data-allplans]'), q = O.body.querySelector('[data-sendq]'), r = q && q.closest('.gcx9-row'); if (al && al.closest('.gcx9-row')) al.closest('.gcx9-row').remove();
+      if (r) r.innerHTML = '<button type="button" class="gcx9-btn g" data-pbopen="1">🏗 Quote more plans in the Plan builder</button>'; } catch (e) {} };
   O.body.addEventListener('change', function(e){
     var t = e.target; if (!t || !t.getAttribute) return;
     if (t.hasAttribute('data-pick')) { pick[t.getAttribute('data-pick')] = !!t.checked; paint(); }
@@ -180774,6 +180780,7 @@ function openMaint(pid){   /* patch MAINTPLANS: every plan in the catalog, pick 
     var b = t.closest('button'); if (!b || b.disabled) return;
     var body = null;
     if (b.hasAttribute('data-allplans')) { showAll = !showAll; paint(); return; }
+    if (b.hasAttribute('data-pbopen')) { W._gcPlanBuilderFromJob(pid, true); return; }   /* patch PLANBUILDERFIX */
     if (b.hasAttribute('data-sendq')) {
       var L = picked(); if (!L.length) { toast('Tick at least one plan.', true); return; }
       var bad = L.filter(function(x){ return !(x.price > 0); })[0]; if (bad) { toast('Enter the yearly price for the ' + bad.pl.name + '.', true); return; }
@@ -228184,8 +228191,9 @@ function secActive(){
   var LG = arr(S.d.ledger), ledg = LG.length ? '<div class="card" data-ledger="1"><b>💵 Commission ledger</b> <span class="mut">(credited as each payment is collected; reversed if the customer cancels within 3 months)</span><table><tr><th>Date</th><th>Seller</th><th>Plan</th><th>Period</th><th>Payment</th><th>Commission</th></tr>' +
     LG.map(function(x){ var cc = arr(S.d.contracts).filter(function(y){ return y.id === x.contractId; })[0] || {}; return '<tr' + (x.amount < 0 ? ' style="color:#b91c1c"' : '') + '><td>' + esc(x.at) + '</td><td>' + esc(x.seller || '—') + '</td><td>' + esc(cc.planName || '') + '</td><td>' + esc(x.period) + '</td><td>' + (x.payment ? esc(usd(x.payment)) : '') + '</td><td><b>' + esc(usd(x.amount)) + '</b> <span class="mut">' + esc(x.rule) + '</span></td></tr>'; }).join('') + '</table></div>' : '';
   var head = Object.keys(byS).length ? '<div class="card" data-comm="1"><b>💵 PM commission on plans</b> <span class="mut">(self-performed: 50% of revenue − costs · subbed: 15% overhead off the revenue, then 50% of what is left after the sub\'s estimate)</span>' + Object.keys(byS).map(function(k){ return '<div>' + esc(k) + ': ' + byS[k].n + ' plan(s) · <b>' + esc(usd(byS[k].pm)) + '</b> / year' + (byS[k].unk ? ' <span class="mut">(' + byS[k].unk + ' without costs yet)</span>' : '') + '</div>'; }).join('') + '</div>' : '';
-  if (!L.length) return '<div class="card mut">No signed plans yet. Build one in 🏗 Plan builder, or quote plans on a job (🛠 Maintenance on the job).</div>';
-  return head + ledg + L.map(function(x){
+  var PW = W._gcPlanBuilder ? W._gcPlanBuilder.waiting(PBK()) : '';   /* patch PLANBUILDERFIX: plans waiting for the customer to sign */
+  if (!L.length) return PW + '<div class="card mut">No signed plans yet. Make one in 🏗 Plan builder.</div>';
+  return PW + head + ledg + L.map(function(x){
     var cm = (S.d.commission || {})[x.c.id], ar = (S.d.area || {})[String(x.c.pid)];
     var c = x.c, p = x.p, last = arr(c.visits).slice(-1)[0], inv = arr(c.invoices).slice(-1)[0], k = cls(x.next), pri = arr(S.d.priority).some(function(e){ return e.pid === String(c.pid) && e.emergency; });
     return '<div class="card ' + k + '" data-cid="' + esc(c.id) + '"><div class="row" style="justify-content:space-between"><span><b>' + esc(s(p.address) || s(p.name)) + '</b> · ' + esc(s(p.client) || '') + ' — ' + esc(c.planName) +
@@ -228218,7 +228226,10 @@ function secSched(){
   return h + (V.length ? '' : '<div class="card mut">Nothing on the Maintenance Schedule yet — visits are added when a plan is signed.</div>');
 }
 /* ── 🏗 the plan builder: property → services → tier → review → send to sign ── */
+/* patch PLANBUILDERFIX: the builder is maintbuild.js (window._gcPlanBuilder); this tab hands it its helpers */
+function PBK(){ return { S: S, settings: settings, projects: projects, proj: proj, planById: planById, fn: fn, toast: toast, paint: paint, load: load, newProject: newProject }; }
 function secBuild(){
+  if (W._gcPlanBuilder) return W._gcPlanBuilder.html(PBK());   /* patch PLANBUILDERFIX */
   var B = S.B || (S.B = { step: 1, pid: '', market: 'commercial', picks: {}, tier: 'bronze', portfolioId: '', kits: {}, np: {} });
   var h = '<div class="row">' + ['1 Property', '2 Services', '3 Tier & extras', '4 Review & send'].map(function(x, i){ return '<span class="chip' + (B.step === i + 1 ? ' on' : '') + '">' + x + '</span>'; }).join('') + '</div><div class="card" data-build="1">';
   if (B.step === 1) {
@@ -228388,6 +228399,7 @@ function b64Blob(b64){ var bin = atob(b64), u = new Uint8Array(bin.length); for 
 function onClick(e){
   var t = e.target; if (!t || !t.closest) return;
   var sec = t.closest('[data-sec]'); if (sec) { S.sec = sec.getAttribute('data-sec'); paint(); return; }
+  if (S.sec === 'build' && W._gcPlanBuilder && W._gcPlanBuilder.click(e, PBK())) return;   /* patch PLANBUILDERFIX */
   var st = t.closest('[data-stage]'); if (st) { S.stage = st.getAttribute('data-stage'); paint(); return; }
   var mk = t.closest('[data-mkt]'); if (mk) { S.mkt = mk.getAttribute('data-mkt'); paint(); return; }
   var bm = t.closest('[data-bm]'); if (bm) { S.B.market = bm.getAttribute('data-bm'); paint(); return; }
@@ -228453,6 +228465,7 @@ function onClick(e){
 }
 function onChange(e){
   var t = e.target; if (!t || !t.getAttribute) return;
+  if (S.sec === 'build' && W._gcPlanBuilder && W._gcPlanBuilder.change(e, PBK())) return;   /* patch PLANBUILDERFIX */
   if (t.hasAttribute('data-f')) { S.f[t.getAttribute('data-f')] = t.value; paint(); return; }
   if (t.hasAttribute('data-tier')) { var cid = t.closest('[data-cid]').getAttribute('data-cid'), c = arr(S.d.contracts).filter(function(x){ return x.id === cid; })[0]; fn({ action: 'tier', pid: c.pid, tier: t.value }).then(function(j){ after(j, 'Tier: ' + tierName(t.value)); }); return; }
   if (t.hasAttribute('data-pstage')) { var id = t.closest('[data-pr]').getAttribute('data-pr'); fn({ action: 'prospect-save', prospect: { id: id, stage: t.value }, log: 'Stage → ' + t.value }).then(function(j){ after(j, 'Stage: ' + t.value); }); return; }
@@ -228562,11 +228575,13 @@ W._gcMaintBlurb = function(kind, j){
     'Sign up in your GrayCo Portal (Home → Maintenance plans) or call (901) 585-0944.</div>';
 };
 W._gcMaintTab = {
-  mount: function(el){ if (!el) return; if (S.el === el && el.firstChild) return; S.el = el; el.addEventListener('click', onClick); el.addEventListener('change', onChange); paint(); load(); },
-  go: function(sec){ S.sec = sec; paint(); }, state: function(){ return S; }, reload: load
+  mount: function(el){ if (!el) return; if (S.el === el && el.firstChild) return; S.el = el; el.addEventListener('click', onClick); el.addEventListener('change', onChange); el.addEventListener('input', function(e){ if (S.sec === 'build' && W._gcPlanBuilder) W._gcPlanBuilder.input(e, PBK()); }); paint(); load(); },
+  go: function(sec){ S.sec = sec; paint(); }, state: function(){ return S; }, reload: load,
+  build: function(pid, o){ if (W._gcPlanBuilder) W._gcPlanBuilder.start(PBK(), Object.assign({ pid: pid }, o || {})); else { S.B = null; S.sec = 'build'; paint(); } }   /* patch PLANBUILDERFIX */
 };
 })();
 </script>
+<script src="maintbuild.js" defer></script>   <!-- __GC_PATCH_PLANBUILDERFIX__: the 🏗 Plan builder (Maintenance) — one screen at a time, staff prices only -->
 <script id="gc-patch-estpdf">
 /* patch ESTPDF */
 /* __GC_PATCH_ESTPDF__ ═══════════════════════════════════════════════════════════════════════════════════════════
@@ -330613,6 +330628,7 @@ W._gcPayContract = { mount: mount, runMount: runMount, _st: ST, _run: RUN, roles
 <script src="stagesync-core.js"></script>
 <script src="stagesync.js"></script>
 <script src="leadassign.js" id="gc-patch-leadassign"></script>   <!-- patch LEADASSIGN: a person's assignment wins; On Portal = really on the bid portal -->
+<script src="planaccess.js" id="gc-patch-planaccess" defer></script>   <!-- PLANACCESS (owner 12/14): plan room logins for PMs / APMs / estimators — Copy login / Copy password on a click, Team access, stay signed in -->
 <script id="gc-patch-schedtools">
 /* __GC_PATCH_SCHEDTOOLS__ — patch SCHEDTOOLS (owner 12/14, Schedule page: "these should be buttons down below all the schedule
    stuff — the buttons and crew capacity, whatever that is").

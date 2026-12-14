@@ -91,6 +91,21 @@ function unseal(siteKey, enc){
   } catch (e) { return null; }
 }
 
+/* patch PLANACCESS: the same key for other server-only secrets (the plan rooms' session cookies) — bound to their own label */
+function sealWith(aad, o){
+  const k = encKey(); if (!k) return null;
+  const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', k, iv); c.setAAD(Buffer.from(String(aad), 'utf8'));
+  const ct = Buffer.concat([c.update(JSON.stringify(o), 'utf8'), c.final()]);
+  return { v: 1, alg: 'AES-256-GCM', kid: kidOf(k), iv: iv.toString('base64'), tag: c.getAuthTag().toString('base64'), ct: ct.toString('base64') };
+}
+function unsealWith(aad, enc){
+  try {
+    const k = encKey(); if (!k || !enc || enc.v !== 1 || enc.kid !== kidOf(k)) return null;
+    const d = crypto.createDecipheriv('aes-256-gcm', k, Buffer.from(enc.iv, 'base64')); d.setAAD(Buffer.from(String(aad), 'utf8')); d.setAuthTag(Buffer.from(enc.tag, 'base64'));
+    return JSON.parse(Buffer.concat([d.update(Buffer.from(enc.ct, 'base64')), d.final()]).toString('utf8'));
+  } catch (e) { return null; }
+}
+
 /* "jo…@example.com" / "jo…" — the first 2 characters and the domain, nothing more */
 function mask(login){ const l = s(login), at = l.indexOf('@'); const head = (at >= 0 ? l.slice(0, at) : l).slice(0, 2); return head + '…' + (at >= 0 ? l.slice(at) : ''); }
 function hostOf(u){ try { return low(new URL(u).hostname).replace(/^www\./, ''); } catch (e) { return ''; } }
@@ -134,7 +149,8 @@ function rooms(rec, opt){
       if (opt.decrypt) { const c = unseal(k, x.enc); if (c) out.logins[k] = Object.assign(c, { src: 'crm' }); else out.bad[k] = true; }
       else if (opt.check && !unseal(k, x.enc)) out.bad[k] = true;
     }
-    out.meta[k] = { userMask: s(x.userMask), savedAt: s(x.savedAt), savedBy: s(x.savedBy), addedBy: s(x.addedBy), custom: !!x.custom, test: x.test ? { state: s(x.test.state), msg: s(x.test.msg), at: s(x.test.at) } : null, removedAt: s(x.removedAt), removedBy: s(x.removedBy) };
+    out.meta[k] = { userMask: s(x.userMask), savedAt: s(x.savedAt), savedBy: s(x.savedBy), addedBy: s(x.addedBy), custom: !!x.custom, test: x.test ? { state: s(x.test.state), msg: s(x.test.msg), at: s(x.test.at) } : null, removedAt: s(x.removedAt), removedBy: s(x.removedBy),
+      team: arr(x.team).map(low).filter(Boolean), auto: x.auto && x.auto.state ? { state: s(x.auto.state), msg: s(x.auto.msg), at: s(x.auto.at) } : null };   /* patch PLANACCESS */
   });
   return out;
 }
@@ -168,6 +184,31 @@ async function noteTest(key, state, msg, who){
   return change(rec => { const x = obj(rec.sites[key]); if (!x.enc && !x.custom) { logLine(rec, 'tested', key, who, { result: s(state) }); return {}; } x.test = { state: s(state), msg: s(msg).slice(0, 200), at: new Date(_D.now()).toISOString(), by: s(who && who.title) || 'Staff' }; rec.sites[key] = x; logLine(rec, 'tested', key, who, { result: s(state) }); return {}; });
 }
 /* the log for the page: titles and times only (no e-mail, no value) */
-function logOf(rec){ return arr(clean(rec).log).slice(-40).reverse().map(l => ({ at: s(l.at), op: s(l.op), key: s(l.key), by: s(l.by), site: s(l.site), result: s(l.result) })); }
+function logOf(rec){ return arr(clean(rec).log).filter(l => !l.use).slice(-40).reverse().map(l => ({ at: s(l.at), op: s(l.op), key: s(l.key), by: s(l.by), site: s(l.site), result: s(l.result) })); }
 
-module.exports = { TABLE, KEY, _D, load, rooms, save, remove, noteTest, logOf, mask, keyFor, hostOf, _t: { seal, unseal, encKey, kidOf } };
+/* ── patch PLANACCESS (owner 12/14: "Make sure all PMs and estimators that need to get into our plan rooms for plans or for sending bids in
+   can get in and stay signed in"). A person's Copy login / Copy password is logged here BEFORE the value leaves the server (who: name +
+   title, when, which plan room, login or password — never the value); the last 300 log lines are kept as before. ── */
+function logUse(key, field, who){
+  key = s(key).toUpperCase();
+  return change(rec => { logLine(rec, field === 'pass' ? 'copied password' : 'copied login', key, who, { use: true, name: s(who && who.name).slice(0, 80) }); return {}; });
+}
+/* how many copies this person made in the last hour (a limit, so a stolen sign-in cannot drain every password) */
+function useCount(rec, email, ms){ const t0 = _D.now() - (ms || 3600000), e = low(email); return arr(clean(rec).log).filter(l => l.use && low(l.byEmail) === e && Date.parse(s(l.at)) >= t0).length; }
+/* the copies for an Admin: who / when / which plan room / what (never a value) */
+function useLogOf(rec){ return arr(clean(rec).log).filter(l => l.use).slice(-60).reverse().map(l => ({ at: s(l.at), op: s(l.op), key: s(l.key), by: s(l.name) || s(l.by), title: s(l.by) })); }
+/* "Team access": which staff have their own account on a per-person plan room (BuildingConnected, PlanHub, ConstructConnect …) */
+async function setTeam(key, emails, who){
+  key = s(key).toUpperCase(); if (!/^[A-Z0-9]{1,20}$/.test(key)) return { ok: false, why: 'Bad plan room.' };
+  const list = arr(emails).map(low).filter(e => /^[^@\s]+@[^@\s]+$/.test(e)).filter((e, i, a) => a.indexOf(e) === i).slice(0, 60);
+  return change(rec => { const x = obj(rec.sites[key]); x.team = list; x.teamAt = new Date(_D.now()).toISOString(); x.teamBy = s(who && who.title) || 'Staff'; rec.sites[key] = x; logLine(rec, 'team access', key, who, { result: list.length + ' with own account' }); return { team: list }; });
+}
+/* the CRM's own automatic sign-in failed (or works again): kept on the plan room for the Admin card — written only when it changes */
+async function noteAuto(key, state, msg){
+  key = s(key).toUpperCase(); if (!/^[A-Z0-9]{1,20}$/.test(key)) return { ok: false };
+  const L = await load(); if (!L.ok) return L; const had = obj(obj(L.rec.sites[key]).auto);
+  if (state === 'ok' ? !had.state : (had.state === s(state) && s(had.at).slice(0, 10) === new Date(_D.now()).toISOString().slice(0, 10))) return { ok: true, unchanged: true };
+  return change(rec => { const x = obj(rec.sites[key]); if (state === 'ok') delete x.auto; else x.auto = { state: s(state), msg: s(msg).slice(0, 200), at: new Date(_D.now()).toISOString() }; rec.sites[key] = x; return {}; });
+}
+
+module.exports = { TABLE, KEY, _D, load, rooms, save, remove, noteTest, logOf, mask, keyFor, hostOf, logUse, useCount, useLogOf, setTeam, noteAuto, sealWith, unsealWith, _t: { seal, unseal, encKey, kidOf } };

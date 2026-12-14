@@ -25,6 +25,7 @@ import { teRows, teApply, teBidsFor, teSuggest, teSplitTop } from './tradeEdit.j
 import { PlanScopeStaff, PsSubScope, psSections } from './PlanScope.jsx';
 import { PsOfferCard, offersFor, offersLoose } from './PsOffer.jsx';   // patch PSOFFER: GrayCo's 💲 offer to THIS sub for one trade (Accept / Counter / Decline)   // patch PLANSCOPE: 📐 scopes from plans · coverage (staff) + the sub's sectioned scope view
 import { psNoPlans, psMailto } from './plansSoon.js';   // patch PLANSSOON   // patch TRADEEDIT: the job page's trade scopes card (staff)
+import { setFileJob } from './plandl.js';   // patch PLANDL: fresh, named, typed plan downloads
 import { TradeChips as StTradeChips, AreaPicker, areaHas, areaOut, areaFrom, tradesPickedFrom, tradesOut, FinishProfile, finishMissing, AreaFlag, TC as stTC, useTradeList } from './SubTrades.jsx';   // patch SUBTRADES: the master trade list, the service-area picker, "Finish your profile"
 import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEstimateRefs, spFilter, spSignupErr, spRowsOut, spTermsOut, spBlankRow } from './SubPrice.jsx';   // patch SUBPRICE: what a sub does + their prices
 import { WorkTypeChips, WorkTypePills, BidTypePick, KindHead, KindEmpty, splitKinds, isResidentialJob, cleanWorkTypes, PrefStars } from './BidKinds.jsx';   // patch BIDKINDS: commercial / residential bids, a sub's types of work
@@ -230,7 +231,7 @@ const T = {
     tradeNamePlaceholder: 'e.g. Drywall, Framing, Roofing',
     tradeScopePlaceholder: 'What this trade covers on this specific project…',
     // Takeoff / measure tool
-    measure: 'Measure',
+    measure: 'Open & measure',   // patch PLANMEASURE
     takeoff: 'Takeoff',
     setScale: 'Set Scale',
     measureLine: 'Line', measureRect: 'Rectangle', measurePoly: 'Area (Polygon)',
@@ -561,7 +562,7 @@ const T = {
     removeTradeScope: 'Eliminar',
     tradeNamePlaceholder: 'ej. Tabla Roca, Estructura, Techado',
     tradeScopePlaceholder: 'Qué cubre esta especialidad en este proyecto…',
-    measure: 'Medir', takeoff: 'Medición',
+    measure: 'Abrir y medir', takeoff: 'Medición',
     setScale: 'Configurar Escala',
     undo: 'Deshacer', clearAll: 'Borrar Todo',
     scaleNotSet: 'Escala no configurada. Haga clic en "Configurar Escala", elija dos puntos y escriba la distancia real.',
@@ -3782,9 +3783,20 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
   const [takeoffPlan, setTakeoffPlan] = useState(null);  // currently-open takeoff modal
   /* patch MEASURE: the totals of their saved takeoffs on this job (📐 Attach my takeoff to the bid) */
   const [tkSum, setTkSum] = useState(null);
+  /* patch PLANMEASURE: GrayCo staff open a sub's own takeoff on this bid — read-only ({ sub, name, plans, plan }) */
+  const [tkView, setTkView] = useState(null);
+  const openSubTk = (b) => {
+    api('takeoffs', { op: 'job', jobId: job.id, sub: b.userId }).then(r => {
+      const plans = (r.plans || []).filter(p => p.file && p.file.name);
+      if (!plans.length) { showToast(Ls('This sub has no saved takeoff on this job.', 'Este sub no tiene medición guardada en este trabajo.'), 'error'); return; }
+      setTkView({ sub: b.userId, name: b.userCompany || b.userName || '', plans, plan: plans.length === 1 ? plans[0].file.name : null });
+    }, e => showToast(e.message || 'Error', 'error'));
+  };
   const [attachTk, setAttachTk] = useState(null);
   useEffect(() => { if (user.role !== 'sub' || tkSum) return; api('takeoffs', { op: 'job', jobId: job.id }).then(r => setTkSum(r.totals || []), () => setTkSum([])); }, [job.id, tkSum]); // eslint-disable-line
 
+  /* patch PLANDL: files opened on this job get a fresh link from the server each click (storage.js openFile) */
+  useEffect(() => { setFileJob(job.id); return () => setFileJob(''); }, [job.id]);
   // Lazy-load the plan binaries when the job is opened (not in the list)
   useEffect(() => {
     (async () => {
@@ -3815,13 +3827,14 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
 
   async function downloadPlan(plan, dl) {   /* patch PDFOPEN: dl → ⬇ Download (saved as a file), else 📄 Open */
     // Find the hydrated plan (with dataUrl) by filename match
-    let dataUrl = plan.dataUrl;
-    if (!dataUrl && fullPlans) {
+    let dataUrl = plan.dataUrl, fileRef = plan.fileRef;
+    if ((!dataUrl || !fileRef) && fullPlans) {
       const hydrated = fullPlans.find(p => p.name === plan.name);
-      dataUrl = hydrated?.dataUrl;
+      dataUrl = dataUrl || hydrated?.dataUrl; fileRef = fileRef || hydrated?.fileRef;
     }
-    if (!dataUrl) { showToast(t === T.es ? 'El archivo del plano no está disponible' : 'Plan file not available', 'error'); return; }
-    openFile(dataUrl, plan.name, dl ? { download: true } : undefined);
+    /* patch PLANDL: a stored plan gets a fresh link each click (openFile → file-url); a missing one says so */
+    if (!dataUrl && !fileRef) { showToast(t === T.es ? 'Falta el archivo — pregunte a GrayCo.' : 'File missing — ask GrayCo.', 'error'); return; }
+    openFile(dataUrl, plan.name, { download: !!dl, fileRef: fileRef || undefined, jobId: job.id });
     logDownload(plan.name);  // track for admin activity view
   }
 
@@ -4811,7 +4824,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                       {isAdmin && <VisToggle t={t} item={plan} kind="plan" onChange={v => setVis('plans', plan, v)} />}
                       {/* Takeoff button — only shown for PDF plans */}
                       {canMeasure(plan) && user.role !== 'supplier' && (
-                        <Btn size="sm" variant="ghost" onClick={() => {
+                        <Btn size="sm" variant="ghost" data-plan-measure={i} onClick={() => {
                           // Pull the plan with its dataUrl (hydrated version)
                           const hydrated = (fullPlans || []).find(p => p.name === plan.name) || plan;
                           if (!hydrated.dataUrl) {
@@ -4853,6 +4866,24 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
               </div>
             </Card>
           )}
+
+          {/* patch PLANMEASURE: a sub's takeoff, read-only for GrayCo — pick the plan file when there are several */}
+          {tkView && !tkView.plan && (
+            <div data-tkview-pick="1" style={{ position: 'fixed', inset: 0, zIndex: 2990, background: 'rgba(15,23,42,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+              <Card style={{ maxWidth: 440, width: '100%' }}>
+                <h3 style={sectionTitleStyle}>📐 {Ls('Takeoff by', 'Medición de')} {tkView.name}</h3>
+                {tkView.plans.map(p => <div key={p.file.name} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '6px 0', borderBottom: `1px solid ${styles.border}` }}>
+                  <span style={{ flex: 1, fontSize: 14 }}>{p.file.name}<span style={{ color: styles.text2, fontSize: 12 }}>{(p.totals || []).slice(0, 3).map(r => ` · ${r.name} ${Number(r.qty).toLocaleString('en-US')} ${r.unit}`).join('')}</span></span>
+                  <Btn size="sm" data-tkview-open={p.file.name} onClick={() => setTkView({ ...tkView, plan: p.file.name })}>{Ls('Open', 'Abrir')}</Btn></div>)}
+                <div style={{ marginTop: 10 }}><Btn size="sm" variant="ghost" onClick={() => setTkView(null)}>{Ls('Close', 'Cerrar')}</Btn></div>
+              </Card>
+            </div>
+          )}
+          {tkView && tkView.plan && (() => {
+            const pl = (fullPlans || []).find(p => p.name === tkView.plan) || (job.plans || []).find(p => p.name === tkView.plan) || { name: tkView.plan };
+            return <MeasureTool file={{ name: tkView.plan, type: pl.type || '', url: pl.dataUrl || pl.url || '' }} jobId={job.id} sub={tkView.sub} readOnly staff
+              ownerLabel={Ls('takeoff by ', 'medición de ') + tkView.name} lang={t === T.es ? 'es' : 'en'} onClose={() => setTkView(null)} />;
+          })()}
 
           {/* TAKEOFF MODAL */}
           {takeoffPlan && (
@@ -4928,6 +4959,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                     {b.scope && !(b.source === 'email' && b.quote) && <div style={{ fontSize: 13, marginTop: 8 }}><strong>{Ls('Scope:', 'Alcance:')}</strong> {b.scope}</div>}
                     {b.notes && <div style={{ fontSize: 13, marginTop: 4, color: styles.text2 }}><strong>{Ls('Notes:', 'Notas:')}</strong> {b.notes}</div>}
                     {(b.takeoff || []).length > 0 && <div data-bid-tk={b.id} style={{ fontSize: 13, marginTop: 4, color: styles.text2 }}><strong>{Ls('📐 Takeoff:', '📐 Medición:')}</strong> {b.takeoff.map(r => `${r.name} ${Number(r.qty).toLocaleString('en-US')} ${r.unit}`).join(' · ')}</div>}
+                    {isAdmin && b.userId && b.source !== 'manual' && b.source !== 'email' && <div style={{ marginTop: 4 }}><Btn size="sm" variant="ghost" data-bid-tkview={b.id} onClick={() => openSubTk(b)}>📐 {Ls('View takeoff (read-only)', 'Ver medición (solo lectura)')}</Btn></div>}   {/* patch PLANMEASURE */}
                     {b.docs && b.docs.length > 0 && (
                       <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
                         <div style={{ fontSize: 11, fontWeight: 700, color: styles.text2, letterSpacing: '-0.005em' }}>

@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+"""patch PLANMEASURE: the bid site (subportal/index.html) loads the rebuilt app bundle that opens the new plan viewer
+(📐 Open & measure → /planmeasure.js + /planmeasure-core.js). Only the module script's file name changes; every other line
+of the page (legal, honeypot, the version check) stays exactly as it is. Idempotent: a second run prints "already patched"."""
+import os, re, sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PAGE = os.path.join(ROOT, 'subportal', 'index.html')
+NEW = 'index-QOKppWUF.js'   # subportal-app `npm run build` with patch PLANMEASURE (Measure.jsx → planmeasure.js)
+
+def main():
+    if not os.path.exists(os.path.join(ROOT, 'subportal', 'assets', NEW)):
+        sys.exit('missing subportal/assets/' + NEW + ' — run npm run build in subportal-app first')
+    s = open(PAGE, encoding='utf-8').read()
+    if ('./assets/' + NEW) in s:
+        print('PLANMEASURE: already patched'); return
+    pat = re.compile(r'(<script type="module" crossorigin src="\./assets/)(index-[A-Za-z0-9_-]+\.js)(">)')
+    if len(pat.findall(s)) != 1:
+        sys.exit('PLANMEASURE: expected exactly one bundle script in subportal/index.html')
+    s = pat.sub(lambda m: m.group(1) + NEW + m.group(3), s)
+    open(PAGE, 'w', encoding='utf-8').write(s)
+    print('PLANMEASURE: patched subportal/index.html → ' + NEW)
+
+if __name__ == '__main__':
+    main()
