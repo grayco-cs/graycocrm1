@@ -69405,8 +69405,25 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
   var SYS_T=/^\s*(📋\s*)?(review bid|bid review|pre-?bid|bid due|bid date)\b/i;
   function lc(v){ return String(v==null?'':v).trim().toLowerCase(); }
   function me(){ var e=''; try{ var A=window.__GC_AUTH__, em=A&&A.email; e=lc(typeof em==='function'?em():em); }catch(x){} var n=''; try{ ((window._crm&&window._crm.users)||[]).forEach(function(u){ if(u&&e&&lc(u.email)===e) n=lc(u.name); }); }catch(x){} return { e:e, n:n }; }
+  /* __GC_PATCH_NOJOBFIX__ (owner 12/14): bid / lead links, system sources, automation authors, deadlines / to-dos: never asked about;
+     a row is asked about once (this device) and "Skip" is remembered per row */
+  var SYS_BY=/^(bid review|bid coverage|pre-?bid meetings?|planscope|automation|automations|system|server|auto|bid watch|sam\.gov|bid board)/i;
+  function lsGet(k){ try{ return JSON.parse(localStorage.getItem(k)||'{}')||{}; }catch(x){ return {}; } }
+  function lsMark(k,id){ try{ var o=lsGet(k); o[id]=Date.now(); var ks=Object.keys(o); if(ks.length>400){ ks.sort(function(a,b){return o[a]-o[b];}).slice(0,ks.length-400).forEach(function(x){ delete o[x]; }); } localStorage.setItem(k, JSON.stringify(o)); }catch(x){} }
+  function skipped(s){ return !!(s&&s.id&&(s.noJobOk===true||lsGet('gc_nojob_skip')[s.id])); }
+  function sysRow(s){
+    if(!s) return true;
+    if(s.pid||s.projectId||s.jobId||s.project||s.projectName||s.leadId||s.lead||s.bidJobId||s.bidId||s.prebidKey||s.link||s.bidKey||s.bid||s.opportunityId||s.samId) return true;
+    if(s.source && !/^(manual|self)$/i.test(String(s.source))) return true;
+    if(s.auto===true||s._autoBookend||s.internal===true||s.staffOnly===true||s.type==='fyi'||s._gcFyi||s.system===true||s.automation) return true;
+    if(/^(deadline|todo|to-do|task)$/i.test(String(s.kind||''))||s.deadline||s.isDeadline||s.todo===true) return true;
+    if(SYS_T.test(String(s.title||s.task||''))) return true;
+    if(SYS_BY.test(String(s.createdBy||s.by||'').trim())) return true;
+    return false;
+  }
   function handMade(s){
     if(!s||!s.id||s.deleted||s.archived||s.virtual) return false;
+    if(sysRow(s)||skipped(s)||lsGet('gc_nojob_asked')[s.id]) return false;
     if(s.pid||s.projectId||s.jobId||s.project||s.projectName||s.leadId||s.lead||s.bidJobId||s.bidId||s.prebidKey||s.link||s.bidKey) return false;
     if(s.source && !/^(manual|self)$/i.test(String(s.source))) return false;
     if(s.auto===true||s._autoBookend||s.internal===true||s.staffOnly===true||s.type==='fyi'||s._gcFyi) return false;
@@ -69426,16 +69443,45 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
   }
   function note(item){
     var old=document.getElementById('gc-nojob-note'); if(old) old.remove();
+    lsMark('gc_nojob_asked', item.id);   /* NOJOBFIX: once per row */
     var title=item.title||item.task||'this schedule item';
-    var n=document.createElement('div'); n.id='gc-nojob-note'; n.setAttribute('role','status'); n.setAttribute('data-gc-keep','1');
-    n.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--gc-pu-tabs,0px) + 16px);z-index:100080;background:#fff;color:#111827;border:1px solid #e5e7eb;border-left:4px solid #f59e0b;box-shadow:0 6px 18px rgba(15,23,42,.15);border-radius:10px;padding:10px 12px;font:13px Inter,-apple-system,sans-serif;max-width:min(420px,calc(100% - 32px));display:flex;gap:10px;align-items:center';
-    n.innerHTML='<span style="flex:1">“'+esc(title)+'” has no job linked.</span>'+(window._gcOpenFixSchedule?'<button type="button" data-nj-fix style="border:0;background:#eff6ff;color:#1d4ed8;font-weight:700;border-radius:8px;padding:6px 10px;cursor:pointer">Link a job</button>':'')+'<button type="button" data-nj-ok aria-label="Dismiss" style="border:0;background:#f3f4f6;color:#111827;border-radius:8px;padding:6px 10px;cursor:pointer">OK</button>';
+    var n=document.createElement('div'); n.id='gc-nojob-note'; n.setAttribute('role','dialog'); n.setAttribute('aria-label','No job linked'); n.setAttribute('data-gc-keep','1');
+    n.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--gc-pu-tabs,0px) + 16px);z-index:100080;background:#fff;color:#111827;border:1px solid #e5e7eb;border-left:4px solid #f59e0b;box-shadow:0 10px 28px rgba(15,23,42,.18);border-radius:12px;padding:12px 14px;font:13px Inter,-apple-system,sans-serif;width:min(440px,calc(100% - 32px));box-sizing:border-box';
+    var B='border-radius:8px;padding:7px 11px;cursor:pointer;font:600 13px Inter,-apple-system,sans-serif;';
+    n.innerHTML='<div style="font-weight:700;font-size:14px;margin-bottom:2px">No job linked</div>'
+      +'<div style="color:#4b5563;margin-bottom:10px">“'+esc(title)+'” isn’t tied to a job. Create one for it, link it to a job, or skip if it doesn’t need one.</div>'
+      +'<div data-nj-form hidden style="margin-bottom:10px"><input data-nj-name type="text" aria-label="Project name" style="width:100%;box-sizing:border-box;border:1px solid #d1d5db;border-radius:8px;padding:8px 10px;font:13px Inter,-apple-system,sans-serif;color:#111827;background:#fff"><div data-nj-msg style="color:#b45309;font-size:12px;margin-top:4px" hidden></div></div>'
+      +'<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">'
+      +(window._gcCreateProjectFromSchedule?'<button type="button" data-nj-create style="'+B+'border:0;background:#16a34a;color:#fff">Create project</button>':'')
+      +(window._gcOpenFixSchedule?'<button type="button" data-nj-fix style="'+B+'border:1px solid #bfdbfe;background:#eff6ff;color:#1d4ed8">Link a job</button>':'')
+      +'<button type="button" data-nj-skip style="'+B+'border:1px solid #e5e7eb;background:#f9fafb;color:#374151">Skip — no job needed</button></div>';
     document.body.appendChild(n);
-    n.addEventListener('click', function(e){ var t=e.target; if(!t||!t.closest) return; if(t.closest('[data-nj-fix]')){ n.remove(); try{ window._gcOpenFixSchedule(); }catch(x){} } else if(t.closest('[data-nj-ok]')) n.remove(); });
-    setTimeout(function(){ try{ n.remove(); }catch(x){} }, 10000);
+    var tmo=setTimeout(function(){ try{ if(!n.contains(document.activeElement)) n.remove(); }catch(x){} }, 15000);
+    function close(){ clearTimeout(tmo); n.remove(); }
+    function skip(){ lsMark('gc_nojob_skip', item.id); try{ item.noJobOk=true; }catch(x){} close(); }
+    n.addEventListener('click', function(e){ var t=e.target; if(!t||!t.closest) return;
+      if(t.closest('[data-nj-skip]')) return skip();
+      if(t.closest('[data-nj-fix]')){ close(); try{ window._gcOpenFixSchedule(); }catch(x){} return; }
+      if(t.closest('[data-nj-create]')){
+        clearTimeout(tmo);
+        var f=n.querySelector('[data-nj-form]'), inp=n.querySelector('[data-nj-name]'), msg=n.querySelector('[data-nj-msg]');
+        if(f.hidden){ f.hidden=false; inp.value=String(title).replace(/^(meeting|mtg|call)\s*[-:]?\s*/i,'')||title; inp.focus(); inp.select(); t.closest('[data-nj-create]').textContent='Create'; return; }
+        var nm=inp.value.trim(); if(!nm){ msg.textContent='Enter a project name.'; msg.hidden=false; inp.focus(); return; }
+        try{ window._gcCreateProjectFromSchedule(nm, null); }catch(x){}
+        lsMark('gc_nojob_skip', item.id); close();
+      }
+    });
+    n.addEventListener('keydown', function(e){ if(e.key==='Escape') skip(); else if(e.key==='Enter'&&e.target&&e.target.matches&&e.target.matches('[data-nj-name]')){ var c=n.querySelector('[data-nj-create]'); if(c) c.click(); } });
   }
+  /* NOJOBFIX: a stale old full-screen box (a saved copy of an older build) comes down the moment it appears — watches only the
+     page's own top-level children, no timers, no cloud */
+  function killOld(el){ try{ if(el&&el.nodeType===1&&el.querySelector&&el.querySelector('#_npNo,#_npYes')) el.remove(); }catch(x){} }
+  function sweepOld(){ try{ Array.prototype.slice.call(document.body?document.body.children:[]).forEach(killOld); }catch(x){} }
+  function nativeMO(){ try{ var g=new window.MutationObserver(function(){}), n=g._n||g, K=n.constructor; while(K&&Object.getPrototypeOf(K)&&Object.getPrototypeOf(K)!==Function.prototype) K=Object.getPrototypeOf(K); try{ if(g.disconnect) g.disconnect(); }catch(x){} return typeof K==='function'&&K.prototype&&K.prototype.observe?K:window.MutationObserver; }catch(x){ return window.MutationObserver; } }   /* the page's observer governors hold callbacks back while someone is busy */
+  try{ var MO=nativeMO(), mo=new MO(function(ms){ ms.forEach(function(m){ Array.prototype.forEach.call(m.addedNodes||[], killOld); }); });
+    if(document.body){ mo.observe(document.body,{childList:true}); sweepOld(); } else document.addEventListener('DOMContentLoaded', function(){ mo.observe(document.body,{childList:true}); sweepOld(); }); }catch(x){}
   function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
-  window._gcNoJobCheck = { handMade: handMade };
+  window._gcNoJobCheck = { handMade: handMade, sysRow: sysRow, skipped: skipped };
   console.log('[GC] Schedule "no job linked" note (after your own save only) ready — patch PHONEFIELD.');
 })();
 </script>
@@ -89251,7 +89297,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
   // tab but NEVER on a project's Schedule tab. Expose a quick fixer.
   window._gcOrphanSchedule = function(){
     var sched=((window._crm&&window._crm.schedule)||[]);
-    return sched.filter(function(e){ return e && e.date && !e.pid; });
+    var C=window._gcNoJobCheck; return sched.filter(function(e){ return e && e.date && !e.pid && !e.deleted && !e.archived && !(C && (C.sysRow(e) || C.skipped(e))); });   /* NOJOBFIX: bid / lead / system rows and skipped rows are not orphans */
   };
 
   // Reassign an orphan entry to a job (sets pid) and sync everywhere.
@@ -89272,34 +89318,34 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
     var orphans=window._gcOrphanSchedule();
     var projs=((window._crm&&window._crm.projects)||[]).slice().sort(function(a,b){return (a.name||'').localeCompare(b.name||'');});
     var ov=document.createElement('div');
-    ov.style.cssText='position:fixed;inset:0;z-index:100096;background:rgba(6,12,20,0.94);display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto;font-family:Inter,-apple-system,sans-serif;';
+    ov.style.cssText='position:fixed;inset:0;z-index:100096;background:rgba(17,24,39,0.45);display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto;font-family:Inter,-apple-system,sans-serif;';
     var card=document.createElement('div');
-    card.style.cssText='background:#0f2440;border:1px solid #1e3a5f;border-radius:16px;max-width:560px;width:100%;padding:22px;margin-top:12px;';
+    card.style.cssText='background:#fff;color:#111827;box-shadow:0 20px 50px rgba(15,23,42,.25);border:1px solid #e5e7eb;border-radius:16px;max-width:560px;width:100%;padding:22px;margin-top:12px;';
     ov.appendChild(card); document.body.appendChild(ov);
     ov.addEventListener('click',function(e){ if(e.target===ov) ov.remove(); });
     function projOpts(sel){ return '<option value="">— pick a job —</option>'+projs.map(function(p){ return '<option value="'+p.id+'">'+(p.name||'Job').replace(/</g,'&lt;')+'</option>'; }).join(''); }
     function render(){
       orphans=window._gcOrphanSchedule();
       card.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'
-        +'<h2 style="margin:0;color:#fff;font-size:18px;font-weight:800;">\uD83D\uDCC5 Fix schedule items with no job</h2>'
-        +'<button id="_fxClose" style="background:#1e3a5f;color:#cbd5e1;border:none;border-radius:16px;width:32px;height:32px;font-size:16px;cursor:pointer;">\u2715</button></div>'
-        +'<div style="color:#8fa8c4;font-size:12.5px;margin-bottom:14px;">These items show in the main Schedule but not on any project. Assign each to a job so it shows on that project\u2019s Schedule tab.</div>'
+        +'<h2 style="margin:0;color:#111827;font-size:18px;font-weight:800;">\uD83D\uDCC5 Fix schedule items with no job</h2>'
+        +'<button id="_fxClose" style="background:#f3f4f6;color:#374151;border:none;border-radius:16px;width:32px;height:32px;font-size:16px;cursor:pointer;">\u2715</button></div>'
+        +'<div style="color:#4b5563;font-size:12.5px;margin-bottom:14px;">These items show in the main Schedule but not on any project. Assign each to a job so it shows on that project\u2019s Schedule tab.</div>'
         + (orphans.length? orphans.map(function(e){
-            return '<div style="background:#0a1628;border:1px solid #1e3a5f;border-radius:10px;padding:11px;margin-bottom:9px;">'
-              +'<div style="color:#e2e8f0;font-weight:700;font-size:14px;">'+((e.title||e.task||'Work')).replace(/</g,'&lt;')+'</div>'
-              +'<div style="color:#8fa8c4;font-size:12px;margin:2px 0 8px;">'+(e.date||'')+(e.vendor?(' \u00b7 '+e.vendor):'')+'</div>'
-              +'<div style="display:flex;gap:8px;"><select data-eid="'+e.id+'" class="_fxSel" style="flex:1;padding:9px;border-radius:8px;background:#0f2440;color:#e2e8f0;border:1px solid #2563eb;font-size:14px;">'+projOpts()+'</select>'
+            return '<div style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;padding:11px;margin-bottom:9px;">'
+              +'<div style="color:#111827;font-weight:700;font-size:14px;">'+((e.title||e.task||'Work')).replace(/</g,'&lt;')+'</div>'
+              +'<div style="color:#6b7280;font-size:12px;margin:2px 0 8px;">'+(e.date||'')+(e.vendor?(' \u00b7 '+e.vendor):'')+'</div>'
+              +'<div style="display:flex;gap:8px;"><select data-eid="'+e.id+'" class="_fxSel" style="flex:1;padding:9px;border-radius:8px;background:#fff;color:#111827;border:1px solid #d1d5db;font-size:14px;">'+projOpts()+'</select>'
               +'<button data-eid="'+e.id+'" class="_fxAssign" style="padding:9px 14px;border-radius:8px;border:none;background:#16a34a;color:#fff;font-weight:800;font-size:13px;cursor:pointer;">Assign</button></div>'
             +'</div>';
           }).join('')
-          : '<div style="color:#86efac;background:rgba(22,163,74,0.1);border:1px solid rgba(22,163,74,0.3);border-radius:10px;padding:16px;text-align:center;">\u2705 No orphan schedule items \u2014 every entry is tied to a job.</div>');
+          : '<div style="color:#166534;background:#f0fdf4;border:1px solid rgba(22,163,74,0.3);border-radius:10px;padding:16px;text-align:center;">\u2705 No orphan schedule items \u2014 every entry is tied to a job.</div>');
       var cl=card.querySelector('#_fxClose'); if(cl) cl.onclick=function(){ ov.remove(); };
       Array.prototype.forEach.call(card.querySelectorAll('._fxAssign'), function(btn){
         btn.onclick=async function(){
           var eid=btn.getAttribute('data-eid');
           var sel=card.querySelector('._fxSel[data-eid="'+eid+'"]');
           var pid=sel?sel.value:'';
-          if(!pid){ alert('Pick a job first.'); return; }
+          if(!pid){ if(sel){ sel.style.borderColor='#f59e0b'; sel.focus(); var w=sel.parentNode.parentNode.querySelector('._fxMsg'); if(!w){ w=document.createElement('div'); w.className='_fxMsg'; w.style.cssText='color:#b45309;font-size:12px;margin-top:6px'; w.textContent='Pick a job first.'; sel.parentNode.parentNode.appendChild(w); } } return; }   /* NOJOBFIX: in-page, no browser dialog */
           await window._gcAssignScheduleJob(eid, pid);
           setTimeout(render, 200);
         };

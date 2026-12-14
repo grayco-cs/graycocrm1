@@ -358,14 +358,15 @@ async function sweep(src, opts){
         list = arr(list).slice(); let ch = 0; const ids = {}; list.forEach((x, i) => { if (x && s(x.id)) ids[s(x.id)] = i; });
         want.forEach(w => {
           const id = schedId(w.job.id, w.email), name = s(ix.byEmail[w.email] && ix.byEmail[w.email].name) || w.email;
-          const row = { id, pid: '', date: w.day, time: '08:00', endTime: '09:00', type: 'meeting', title: clip('📋 Review bid: ' + (s(w.job.title) || 'bid job') + ' — due ' + w.due, 160),
+          const row = { id, pid: '', date: w.day, time: '08:00', endTime: '09:00', type: 'reminder', kind: 'deadline', todo: true, deadline: w.due, crew: false, system: true, title:   /* patch NOJOBFIX: a deadline / to-do on the bid, not a crew meeting */
+            clip('📋 Review bid: ' + (s(w.job.title) || 'bid job') + ' — due ' + w.due, 160),
             notes: 'The auto estimate draft is ready for review (sub bids + our prices + markup). Open: ' + reviewLink(w.job) + ' — on your schedule as ' + w.why + '.', link: reviewLink(w.job), bidJobId: s(w.job.id),
             assignee: name, assigneeEmail: w.email, schedFor: name, notify: false, portal: false, internal: true, staffOnly: true, customerVisible: false, scope: 'company', source: SCHED_SRC, by: SCHED_BY };
           row.sig = JSON.stringify([row.date, row.title, row.assigneeEmail, row.link]);
           const i = id in ids ? ids[id] : -1, prev = i > -1 ? list[i] : null;
           if (prev && (prev.deleted === true || prev.archived === true) && s(prev.sig) === row.sig) return;   /* a person took it off */
           if (prev && (prev.deleted === true || prev.archived === true) && s(prev.title) === row.title && low(prev.assigneeEmail) === low(row.assigneeEmail)) return;   /* patch PHONEFIELD: same due, only the review-day rule moved it — still off */
-          if (prev && s(prev.sig) === row.sig) return;
+          if (prev && s(prev.sig) === row.sig && s(prev.kind) === 'deadline') return;   /* patch NOJOBFIX: an old "meeting" row becomes the deadline once */
           const nx = Object.assign({}, prev || { createdAt: at, createdBy: SCHED_BY }, row, { updatedAt: at, savedAt: at });
           if (i > -1) list[i] = nx; else { ids[id] = list.length; list.push(nx); }
           ch++;
