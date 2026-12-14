@@ -45,4 +45,21 @@ ok(!r.ok, 'after 10 wrong codes even the right code is refused (an Admin unlocks
 MG._reset(); await MG.unblock(MG.bkey('acct', 'pm.sam@grayco-cs.com'), 't'); await MG.block('acct', 'pm.sam@grayco-cs.com', 'test', 'pm');
 codes = []; await MG.unlockStart('pm.sam@grayco-cs.com', { send: (to, c) => codes.push(c) }); await MG.unlockFinish('pm.sam@grayco-cs.com', '000000');
 r = await MG.unlockFinish('pm.sam@grayco-cs.com', codes[0]); ok(r.ok, 'a person who mistypes once still unlocks with the right code', r);
+console.log('3 — public pages: busy use slowed first, blocked only on clear abuse');
+MODE = 'nosql'; MG._reset();
+const PG = require(path.join(build, 'netlify/functions/_lib/pubguard.js'));
+let T = Date.parse('2026-12-14T15:00:00Z'); MG.D.now = () => T;
+const inner = async () => ({ statusCode: 200, body: '{"ok":true}' });
+const up = PG.wrap('sub-photos', inner, { preset: 'upload' });
+const ev = ip => ({ httpMethod: 'POST', headers: { 'x-nf-client-connection-ip': ip, 'user-agent': 'phone', 'content-type': 'application/json' }, body: JSON.stringify({ action: 'upload', name: 'p.jpg', data: 'x' }) });
+let sc = { 200: 0, 429: 0 }, blocked = false;
+for (let i = 0; i < 900; i++) { T += 3000; const r = await up(ev('10.0.0.7')); sc[r.statusCode] = (sc[r.statusCode] || 0) + 1; if (/blocked/.test(r.body)) blocked = true; }
+ok(!blocked && !(await MG.isBlocked('ip', '10.0.0.7')), 'a sub uploading 900 photos from one phone in 45 minutes is never blocked', sc);
+ok(sc[429] > 0, 'over the hourly limit it is slowed (429 + wait), not blocked', sc);
+const fm = PG.wrap('lead-intake', inner, { preset: 'form' });
+let slowed = 0, blk = false;
+for (let i = 0; i < 400; i++) { T += 1000; const r = await fm(ev('10.0.0.8')); if (r.statusCode === 429 && !/blocked/.test(r.body)) slowed++; if (/blocked/.test(r.body)) { blk = true; break; } }
+ok(slowed > 0 && !blk, 'a form over its hourly limit (400 in ~7 min) is slowed first, not blocked', { slowed, blk });
+for (let i = 0; i < 800 && !blk; i++) { T += 200; const r = await fm(ev('10.0.0.8')); if (/blocked/.test(r.body)) blk = true; }
+ok(blk && !!(await MG.isBlocked('ip', '10.0.0.8')), 'clear abuse (several times the hourly limit) blocks until an Admin reviews');
 console.log('\n' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

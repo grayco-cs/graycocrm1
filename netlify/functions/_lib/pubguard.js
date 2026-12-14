@@ -90,12 +90,17 @@ function wrap(name, handler, opts){
       try {
         const lim = st.pub, af = hdr(event, 'authorization') ? 5 : 1;   /* a signed-in person (staff at the office share one IP): 5× room, still a limit */
         const nMin = await MG.D.hit('pm:' + name + ':' + MG.h(fp), 60), nHour = await MG.D.hit('ph:' + name + ':' + MG.h(ip), 3600);
-        if (nMin > lim.perIpMin * P.min * 3 * af || nHour > lim.perIpHour * P.hour * af) {
-          await MG.block('ip', ip, 'Too many requests to ' + name + ' (' + (nMin > lim.perIpMin * P.min * 3 * af ? nMin + ' a minute' : nHour + ' an hour') + ')', 'IP on ' + name);
+        /* patch NIGHTAPPR (owner: "Normal busy use is slowed first, and blocked only on clear abuse."): over the minute OR the hour
+           limit → slowed (429 + Retry-After); blocked until an Admin reviews only at clear abuse — 3× the minute limit or 5× the hour
+           limit (uploads, e.g. a sub sending hundreds of photos from one phone: 4× more room again before any block). */
+        const U = P.upload ? 4 : 1, minCap = lim.perIpMin * P.min * af, hourCap = lim.perIpHour * P.hour * af;
+        if (nMin > minCap * 3 * U || nHour > hourCap * 5 * U) {
+          await MG.block('ip', ip, 'Too many requests to ' + name + ' (' + (nMin > minCap * 3 * U ? nMin + ' a minute' : nHour + ' an hour') + ')', 'IP on ' + name);
           await MG.incident('pub-flood', name, 'Request flood on ' + name + ' — the IP is blocked', 'high');
           return J(429, { ok: false, blocked: true, error: 'Too many requests from this connection. Please call the office.' }, { 'Retry-After': '3600' });
         }
-        if (nMin > lim.perIpMin * P.min * af) return J(429, { ok: false, error: 'Please wait a minute and try again.' }, { 'Retry-After': '60' });
+        if (nMin > minCap) return J(429, { ok: false, error: 'Please wait a minute and try again.' }, { 'Retry-After': '60' });
+        if (nHour > hourCap) { try { await MG.incident('pub-slow', name, 'Busy connection slowed on ' + name + ' (over ' + hourCap + ' an hour — not blocked)', 'info'); } catch (e) {} return J(429, { ok: false, slowed: true, error: 'Lots of activity from this connection — please wait a few minutes and try again.' }, { 'Retry-After': '600' }); }   /* patch NIGHTAPPR: the hour limit slows first */
         if (P.login && LOGIN_ACTIONS.test(action)) {
           const who = emailsIn(body)[0] || low(body.phone || '').replace(/\D/g, '').slice(-10);
           if (who && await MG.isBlocked('acct', who)) {
