@@ -134,13 +134,14 @@ ok(after.find(v => v.id === p2.id).log.length >= 4, 'B15 every admin step is log
 /* owner answer 1: the office sees it all and may add a paper (prepares payroll); deciding stays with the admins */
 for (const k of ['office', 'officeadmin']) {
   const g1 = await call(k, 'GET', null, { person: 'u-demo' }), ga = await call(k, 'GET', null, { all: '1' });
-  ok(g1.code === 200 && g1.j.versions.length === 2 && g1.j.canAct === false && ga.code === 200 && ga.j.people['u-demo'], 'E1 ' + k + ' sees the contracts and pay plans (view only: canAct false)', [g1.code, ga.code]);
+  /* CONTRACTADMIN (owner 12/14, replaces answer 1): contracts are admin only — the office gets 403 on a contract, the list without contracts */
+  ok(g1.code === 403 && ga.code === 200 && ga.j.adminOnly === true && !Object.keys(ga.j.people || {}).length, 'E1 ' + k + ' cannot open a contract (admin only); the list has no contracts', [g1.code, ga.code]);
   const cf3 = await call(k, 'POST', { action: 'confirm', person: 'u-demo', plan: p2.id, comp: cid2('Rate') }), fx3 = await call(k, 'POST', { action: 'fix', person: 'u-demo', plan: p2.id, comp: cid2('Rate'), params: { rate: 99 }, note: 'x' });
   const tb3 = await call(k, 'POST', { action: 'tba', job: 'J9', decision: 'skip' });
   ok(cf3.code === 403 && fx3.code === 403 && tb3.code === 403, 'E2 ' + k + ' cannot confirm, fix or decide an Estimator TBA (403)', [cf3.code, fx3.code, tb3.code]);
 }
 const ofr = await call('office', 'POST', { action: 'read', person: 'u-office', name: 'Demo Worker 2', ref: REF, fileName: 'Offer.pdf' });
-ok(ofr.code === 200 && ofr.j.plan && ofr.j.plan.components.every(c => !c.confirm), 'E3 the office adds a paper → read as a draft; nothing confirmed (an admin confirms)', ofr.code);
+ok(ofr.code === 403, 'E3 the office cannot add a contract paper (CONTRACTADMIN: admins only)', ofr.code);
 ok((await call('admin', 'GET', null, { all: '1' })).j.canAct === true, 'E4 an admin gets canAct true');
 /* owner answer 2: the TBA decision (admin) is kept with its history */
 const tb1 = await call('admin', 'POST', { action: 'tba', job: 'J9', jobName: 'Demo Fence', decision: 'assign', person: 'u-demo', personName: 'Demo Worker' });

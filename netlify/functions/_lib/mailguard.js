@@ -294,7 +294,11 @@ async function quarantine(src, data, mail, box, reason, code, v){
     reason: s(reason).slice(0, 200), code: code, files: mail ? (mail.files || []).length : (Array.isArray(d.attachments) ? d.attachments.length : 0), auth: v ? { spf: v.spf, dkim: v.dkim, dmarc: v.dmarc, arc: v.arcDmarc } : null,
     evt: { email_id: s(d.email_id || d.id), from: d.from, to: d.to, cc: d.cc, subject: s(d.subject).slice(0, 300), created_at: s(d.created_at) }, status: 'held' };
   let dup = false;
-  try { await D.cas(KEYS.q, cur => { const l = list(cur); if (l.some(x => x.id === id)) { dup = true; return undefined; } return l.concat([rec]).slice(-Q_MAX); }); } catch (e) {}
+  let stored = false;
+  try { const w = await D.cas(KEYS.q, cur => { const l = list(cur); if (l.some(x => x.id === id)) { dup = true; return undefined; } return l.concat([rec]).slice(-Q_MAX); }); stored = !!(w && w.ok); } catch (e) { stored = false; }
+  /* patch NIGHTAPPR: the hold could not be written (database down / busy) → answer 503 so the e-mail is retried (📬 Mail received
+     shows it as failed with a re-run) — never a 200 "quarantined" for an e-mail that was not kept anywhere (it would be lost). */
+  if (!stored && !dup) { try { console.log('[mailguard] hold not saved — asking for a retry'); } catch (e) {} return { status: 503, body: { ok: false, inbox: box, guard: code, error: 'could not save this held e-mail yet — retry' } }; }
   if (!dup) { const n = await D.hit('mq:all', 3600); if (n === 50) await incident('quarantine-burst', 'all', '50+ e-mails quarantined in one hour', 'high'); }
   return { status: 200, body: { ok: true, inbox: box, quarantined: true, guard: code, why: reason } };
 }
@@ -532,7 +536,7 @@ async function unlockStart(email, deps){
   if (!(await teamSet()).has(email)) return SAME;
   const k = bkey('acct', email), b = await blocks(true); if (!b[k] || b[k].lifted) return SAME;
   const code = String(crypto.randomInt(100000, 1000000)), exp = new Date(D.now() + 15 * 60000).toISOString();
-  await D.cas(KEYS.blocks, cur => { const o = obj(cur); if (!o[k]) return undefined; o[k].code = crypto.createHash('sha256').update(code + k).digest('hex'); o[k].codeExp = exp; o[k].codeTries = 0; return o; });
+  await D.cas(KEYS.blocks, cur => { const o = obj(cur); if (!o[k]) return undefined; o[k].code = crypto.createHash('sha256').update(code + k).digest('hex'); o[k].codeExp = exp; o[k].codeTries = o[k].codeTries || 0; return o; });   /* patch NIGHTAPPR: wrong tries add up across new codes (asking for a new code no longer resets them) */
   BLK = null;
   const send = (deps && deps.send) || (async (to, c) => { const key = env('RESEND_API_KEY'); if (!key) return false;
     return require('./custquiet.js').run('reply', () => globalThis.fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
@@ -544,7 +548,7 @@ async function unlockFinish(email, code, ip){
   email = low(email); const k = bkey('acct', email), b = await blocks(true), x = b[k];
   const bad = { ok: false, error: 'That code is not right or has expired.' };
   if (!x || x.lifted || !x.code || !(await teamSet()).has(email)) return bad;
-  if (Date.parse(x.codeExp) < D.now() || (x.codeTries || 0) >= 5) return bad;
+  if (Date.parse(x.codeExp) < D.now() || (x.codeTries || 0) >= 10) return bad;   /* patch NIGHTAPPR: 10 wrong codes in all → an Admin unlocks it */
   if (crypto.createHash('sha256').update(s(code).replace(/\D/g, '') + k).digest('hex') !== x.code) { await D.cas(KEYS.blocks, cur => { const o = obj(cur); if (!o[k]) return undefined; o[k].codeTries = (o[k].codeTries || 0) + 1; return o; }); BLK = null; return bad; }
   await unblock(k, 'self-unlock (code to the staff e-mail)');
   await incident('self-unlock', k, 'A staff account unlocked itself with an e-mailed code (the IP that failed stays blocked)', 'medium');
