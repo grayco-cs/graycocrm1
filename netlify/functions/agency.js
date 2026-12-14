@@ -149,3 +149,5 @@ exports.handler = async function(event){
   } catch (e) { return reply(500, headers, { ok: false, error: 'The marketing portal hit a problem: ' + String(e && e.message || e).slice(0, 200) }); }
 };
 exports._test = { limited: limited, reset: function(){ HITS.clear(); } };
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('agency', exports.handler, { preset: 'portal' });

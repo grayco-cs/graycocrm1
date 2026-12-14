@@ -330,3 +330,5 @@ exports.handler = async function(event){
 exports._core = { validate: subByToken, jobsForSub: jobsForSub, photosForSub: photosForSub, uploadForSub: uploadForSub, jobPhotos: jobPhotos,
   sharedOf: sharedOf, subsOf: subsOf, custOf: custOf, subPhotoCustomerOk: subPhotoCustomerOk, assigned: assigned, SIGN_SECS: SIGN_SECS, CHECK_MS: 1500,
   _reset: function(){ kvCache = null; ccCache.clear(); hits.clear(); } };
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('sub-photos', exports.handler, { preset: 'upload' });

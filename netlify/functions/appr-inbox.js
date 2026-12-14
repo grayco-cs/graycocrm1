@@ -20,7 +20,7 @@ async function act(body, who){
   if (op === 'act') return IB().act(who, Object.assign({}, body, { op: s(body.decision) }));   /* decision: approve | reject | hold | nosend */
   if (op === 'batch') return IB().batch(who, body);
   if (op === 'report') return { status: 200, out: await IB().report(who, body.items) };
-  if (op === 'add') { const c = Object.assign({}, body.card || {}, { src: 'server', handler: '' }); return { status: 200, out: await IB().addCard(c) }; }   /* the page may not name a server handler */
+  if (op === 'add') { const c = Object.assign({}, body.card || {}, { src: 'server', handler: s(body.card && body.card.kind) === 'sched_sub_move' ? 'jobboard-appr.js' : '' }); return { status: 200, out: await IB().addCard(c) }; }   /* the page may not name a server handler (patch JOBBOARD: a Job board sub date change gets its own — it re-checks the role and applies only the change saved on the rows) */
   if (op === 'rules') {
     const r = await IB().rulesGet();
     let log = []; try { const v = (await IB().D.kvRead([IB().RLOG]))[IB().RLOG]; log = (typeof v === 'string' ? JSON.parse(v) : v) || []; } catch (e) { log = []; }

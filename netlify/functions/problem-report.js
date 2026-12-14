@@ -224,3 +224,5 @@ exports.handler = async function(event){
   return J(200, { ok: true, id: id, told: told ? { to: arr(told.pushed).length + arr(told.texted).length, held: arr(told.held).length } : null });
 };
 exports._test = { cleanReport, scrub, originOk, MEM, setNotify: f => { NOTIFY = f || notifyStaff; }, LIMITS: { MAX_BYTES, MAX_SHOT, MIN_GAP, DAY_MAX, NEW_DEV_MAX, NOTIFY_DAY_MAX } };
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('problem-report', exports.handler, { preset: 'form' });

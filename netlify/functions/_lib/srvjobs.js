@@ -41,8 +41,9 @@ const PROP_QUIET = 10 * 60e3;           /* the page waits 10 quiet minutes after
 const BOOT = '2026-10-24';              /* the page's proposal-maker start (estimates started before it never get one) */
 const WHO = { ok: true, email: 'automation@grayco-cs.com', name: 'CRM (server job)', role: 'system', server: true };
 const KEYS = ['supplier_po_drafts', 'proposal_maker', 'thank_you_queue', 'appt_confirmations',
-  'progress_autodraw', 'auto_mark_paid', 'expense_job_autofill', 'legacy_po_route', 'dup_invoice_delete', 'expense_autopost'];   /* round 2/3: record changes → draft cards */
-const NOT_CUSTOMER = { progress_autodraw: 1, auto_mark_paid: 1, expense_job_autofill: 1, legacy_po_route: 1, dup_invoice_delete: 1, expense_autopost: 1 };   /* internal cards: built in data-entry mode too */
+  'progress_autodraw', 'auto_mark_paid', 'expense_job_autofill', 'legacy_po_route', 'dup_invoice_delete', 'expense_autopost',   /* round 2/3: record changes → draft cards */
+  'onesource_check'];   /* patch ONESOURCE: the daily 🧮 Data check (_lib/onesource.js) — staff To-Do + report only */
+const NOT_CUSTOMER = { onesource_check: 1, progress_autodraw: 1, auto_mark_paid: 1, expense_job_autofill: 1, legacy_po_route: 1, dup_invoice_delete: 1, expense_autopost: 1 };   /* internal cards: built in data-entry mode too */
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -229,18 +230,27 @@ const NOT_CUST = /^(personal|reminder|sub_work|delivery)$/i;
 function isCustomerItem(r, p){
   if (!r || !r.id || !r.pid || !p) return false;
   if (r.customerVisible === false || r.notify === false) return false;
+  /* patch SCHEDREVIEW: a sub's work row (their portal days, a row with a sub / vendor on it) is never a customer appointment */
+  try { const SY = require('./schedsync.js'); if (SY.subAssigned(r) && r.notify !== true && r.customerVisible !== true) return false; } catch (e) {}
   if (r.notify === true || (r.portal === true && r.notifyCustomer === true)) return true;
   if (NOT_CUST.test(s(r.type))) return false;
   if (/lost|dead|cancel|complete|closed/.test(low(p.status))) return false;
   return CUST_TYPES.test(s(r.type)) || CUST_WORDS.test(s(r.title));
 }
-function what(r){ const t = s(r.title).replace(/^.*?—\s*/, ''); return t || ({ inspection: 'Inspection', meeting: 'Meeting', appointment: 'Appointment', work: 'Work day' })[low(r.type)] || 'Appointment'; }
+let CUR_NAMES = [];   /* patch SCHEDREVIEW: the names never to show the customer (the job's subs / vendors / staff), set per job in jobAppts */
+function what(r, names){
+  let t = s(r.title).replace(/^.*?—\s*/, '');
+  try { t = require('./schedsync.js').neutral(t, names || CUR_NAMES); } catch (e) {}   /* patch SCHEDREVIEW: never a sub / crew name */
+  t = t.replace(/\$\s?[\d,]+(\.\d+)?/g, '').replace(/\s+/g, ' ').trim();   /* patch SCHEDREVIEW: never a price */
+  return t || ({ inspection: 'Inspection', meeting: 'Meeting', appointment: 'Appointment', work: 'Work day' })[low(r.type)] || 'Appointment';
+}
 function windowOf(r){
   const t = s(r.time); if (!/^\d{1,2}:\d{2}/.test(t)) return 'during the day (your PM will text when the crew is on the way)';
   const h = +t.split(':')[0], m = t.split(':')[1].slice(0, 2); let end = (h + 2) + ':' + m;
   if (/^\d{1,2}:\d{2}/.test(s(r.endTime))) { const eh = +s(r.endTime).split(':')[0]; if (eh > h && eh - h <= 3) end = s(r.endTime); }
   return 'between ' + niceTime(t) + ' and ' + niceTime(end);
 }
+function pmNameOf(p){ return s(p && (p.pm || p.projectManager)); }
 function apptHtml(kind, r, p, pm){
   const addr = s(r.address) || s(p.address), phone = s(pm && pm.phone) || '(901) 585-0944';
   const lead = kind === 'appt_reminder' ? 'A quick reminder: we will see you <b>tomorrow, ' + esc(niceDate(r.date)) + '</b>.' : 'This confirms your appointment with GrayCo on <b>' + esc(niceDate(r.date)) + '</b>.';
@@ -261,19 +271,20 @@ async function jobAppts(ctx){
     const sig = s(r.date) + ' ' + s(r.time); next[r.id] = sig;
     const p = arr(data.projects).find(function(x){ return s(x.id) === s(r.pid); });
     if (!isCustomerItem(r, p) || !/^\d{4}-\d{2}-\d{2}/.test(s(r.date)) || s(r.date).slice(0, 10) < today) continue;
+    try { CUR_NAMES = require('./schedsync.js').otherNames(p, data, null).concat(arr(data.users).map(function(u){ return s(u.name); }).filter(function(n){ return n.length >= 3 && !(pmNameOf(p) && low(n) === low(pmNameOf(p))); })); } catch (e) { CUR_NAMES = []; }   /* patch SCHEDREVIEW */
     if (firstLook) { out.learned++; continue; }
     if (n >= CAP) { next[r.id] = seen[r.id]; continue; }   /* the rest next run */
     const pm = C.pmOf(data, p), day = s(r.date).slice(0, 10).replace(/-/g, '');
     if (seen[r.id] !== sig && s(r.date).slice(0, 10) <= horizon) {   /* made or moved (or now within 14 days) */
       n++;
-      const q = await C.approvalAction({ op: 'queue', kind: 'appt_confirm', projectId: p.id, sourceAt: s(r.updatedAt || r.createdAt), apptAt: sig, ref: r.id + '_' + day + s(r.time).replace(/\D/g, ''),
+      const q = await C.approvalAction({ op: 'queue', kind: 'appt_confirm', autoAppt: true, projectId: p.id, sourceAt: s(r.updatedAt || r.createdAt), apptAt: sig, ref: r.id + '_' + day + s(r.time).replace(/\D/g, ''),
         title: '📅 Confirm ' + what(r) + ' — ' + s(p.name) + ' (' + niceDate(r.date) + ')', subject: 'Confirmed: ' + what(r) + ' on ' + niceDate(r.date) + ' — GrayCo', html: apptHtml('appt_confirm', r, p, pm) }, WHO);
       if (q && q.out && q.out.ok) out.confirm++;
     }
     const rk = r.id + '_' + day;
     if (s(r.date).slice(0, 10) === tomorrow && c.hour >= 16 && !isDone(L, 'appt_reminder', rk)) {
       n++;
-      const q = await C.approvalAction({ op: 'queue', kind: 'appt_reminder', projectId: p.id, ref: rk, title: '⏰ Reminder: ' + what(r) + ' tomorrow — ' + s(p.name),
+      const q = await C.approvalAction({ op: 'queue', kind: 'appt_reminder', autoAppt: true, projectId: p.id, ref: rk, title: '⏰ Reminder: ' + what(r) + ' tomorrow — ' + s(p.name),
         subject: 'Reminder: GrayCo ' + what(r).toLowerCase() + ' tomorrow (' + niceDate(r.date) + ')', html: apptHtml('appt_reminder', r, p, pm) }, WHO);
       if (q && q.out && q.out.ok) out.remind++;
       markDone(L, 'appt_reminder', rk, ctx.iso);
@@ -315,6 +326,8 @@ async function jobDraws(ctx){
     if (n >= CAP) break;
     if (!s(p.id) || p.importedHistory || p.noAutomations || p.noSend || p.deleted || /lost|dead|cancel|archiv/i.test(s(p.status))) continue;
     if (p.auto && (p.auto.drawInvoices === false && p.auto.invoiceEmail === false)) continue;
+    if (p.billing && typeof p.billing === 'object' && s(p.billing.method)) continue;   /* patch BILLMETHODS: the job's own billing setup bills it (billmethods.js) — never two draw engines on one job */
+    if (require('../../../stagesync-core.js').graceActive(p, Date.now())) continue;   /* patch STAGESYNC: the 1-day grace after a progress jump (Undo / Send now / Hold on the job) */
     const contract = num(p.contract), pct = num(p.pct); if (!contract || !pct) continue;
     const sur = milestones(p).filter(function(m){ return pct >= m.at; }); if (!sur.length) continue;
     const top = sur[sur.length - 1], invId = 'INV_AUTO_' + p.id + '_' + top.at, cid = 'appr_draw_draft_' + p.id + '_' + top.at;
@@ -442,7 +455,16 @@ async function jobExpensePost(ctx){
   return out;
 }
 
-const JOBS = { supplier_po_drafts: jobPOs, proposal_maker: jobProposals, thank_you_queue: jobThanks, appt_confirmations: jobAppts,
+/* patch ONESOURCE: the daily 🧮 Data check — once a Central day, from 4 AM (before the 7 AM alert); flags only, never a change */
+async function jobOneSource(ctx){
+  const c = central(ctx.now), key = 'onesource_check';
+  if (c.hour < 4) return { skipped: 'before 4 AM Central' };
+  if (isDone(ctx.L, key, c.ymd)) return { skipped: 'ran today' };
+  const out = await require('./onesource.js').run(ctx.C, { now: ctx.now });
+  if (out && out.ok) markDone(ctx.L, key, c.ymd, ctx.iso);
+  return out;
+}
+const JOBS = { onesource_check: jobOneSource, supplier_po_drafts: jobPOs, proposal_maker: jobProposals, thank_you_queue: jobThanks, appt_confirmations: jobAppts,
   progress_autodraw: jobDraws, auto_mark_paid: jobMarkPaid, expense_job_autofill: jobExpenseJob, legacy_po_route: jobInvoiceJob, dup_invoice_delete: jobDupInvoices, expense_autopost: jobExpensePost };
 
 /* one run of every job: OFF → held; data-entry mode → nothing; else the job; then the ledger once */

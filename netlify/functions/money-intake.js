@@ -314,6 +314,10 @@ exports.handler = async function (event) {
   /* QuickBooks webhook — signed by Intuit, not by a key */
   if (qs.qb === '1' || qs.qb === 'true' || h['intuit-signature']) {
     if (!qbSignatureOk(raw, h['intuit-signature'])) return J(401, { error: 'Bad QuickBooks signature.' });
+    /* patch POPAPER (QBRETIRE, owner 12/13): QuickBooks sync is retired — a verified Intuit event is answered 200 (so Intuit stops retrying)
+       and NOT queued. The e-mail intake below (bills@ / invoices@ / receipts@ and the keyed companies) is unchanged. */
+    let qbOn = false; try { qbOn = await require('./_lib/features.js').isOn('quickbooks'); } catch (e) { qbOn = false; }
+    if (!qbOn) return J(200, { ok: true, queued: 0, retired: true, note: 'QuickBooks sync is retired — event ignored' });
     let body; try { body = JSON.parse(raw || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }); }
     const recs = readQbEvents(body);
     if (!recs.length) return J(200, { ok: true, queued: 0, note: 'nothing money-related in this event' });

@@ -1,0 +1,267 @@
+/* ============================================================================
+   GrayCo — ONE SOURCE: portal and CRM read the same records, and the 🧮 Data check (patch ONESOURCE, owner 12/14).   /onesource.js
+   Loaded at the end of index.html after /onesource-core.js (tools/patch_ONESOURCE.py).
+
+   1. JOB FOLDERS (Files & Docs → Documents): each folder also lists the job's CRM-made papers, read only, marked "from the CRM"
+      (nothing is copied or stored): Invoices ← the job's invoices (number, date, amount, paid / unpaid, 👁 PDF from the CRM's own
+      invoice PDF maker), Change Orders, Contracts (signed contract / accepted proposal), Bid Responses and Insurance Certs (staff
+      only — sub data is never in a customer portal), Receipts. "In portal" on what the customer's portal shows (the portal uses
+      the SAME invoice rule, /onesource-core.js). Folder counts include them; 📎 Upload works as before.
+   2. JOB BANNER: when the job page draws its money strip, a "🧮 Data check" tile says how many things don't match (portal ↔ CRM,
+      totals, contract, payments …) — tap → each one with what is off and the fix (a person does it; money is never changed here).
+   3. ⚙ Admin → 🧮 Data check: the company-wide list (open flags by severity: what is off, where, fix). Also #onesource (the 7 AM
+      alert's link) and the Office To-Do "Open data check". Computed on this page from the CRM's lists + a one-time read of the
+      server's daily report (no timer, no polling).
+   Console: _gcOneSrc.state()
+   ========================================================================== */
+(function (W, D) {
+'use strict';
+if (!W || !D || W._gcOneSrc) return;
+var C = W.GCOneSrc; if (!C) { try { console.warn('[GC ONESOURCE] onesource-core.js did not load'); } catch (e) {} return; }
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout;
+function later(f, ms){ return ST.call(W, f, ms || 0); }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+var usd = C._u.usd;
+function crm(){ return W._crm || {}; }
+function warn(e){ try { console.warn('[GC ONESOURCE]', e && e.message || e); } catch (x) {} }
+function toast(m){
+  try { if (typeof W.showToast === 'function') { W.showToast(m); return; } } catch (e) {}
+  try { var t = D.createElement('div'); t.setAttribute('data-gc-keep', '1'); t.setAttribute('data-os-toast', '1'); t.textContent = m;
+    t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483600;background:#1f2937;color:#fff;padding:10px 16px;border-radius:10px;font:600 13px system-ui,sans-serif;max-width:92vw';
+    D.body.appendChild(t); later(function(){ t.remove(); }, 3500); } catch (e) {}
+}
+function role(){ try { return W._gcRP && W._gcRP.role ? low(W._gcRP.role()) : ''; } catch (e) { return ''; } }
+function outsider(){ return /^(sub|subcontractor|customer|client|vendor)/.test(role()); }
+function me(){ var c = crm(); return c.currentUser || c.user || {}; }
+function isAdminish(){ var r = low(me().role) || role(); try { if (W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()) return true; } catch (e) {} return /admin|office|owner/.test(r) || low(me().payType) === 'owner'; }
+
+/* ── the data: the CRM's lists + a one-time read of what the page does not keep (no timer) ── */
+var EXTRA = { report: null, timesheets: null, payrollRuns: null, gc_portal_payments: null, gc_sign_requests: null, at: 0, busy: false };
+function creds(){ var u = '', k = ''; try { u = (W.localStorage.getItem('grayco_sb_url') || 'https://ieeonhpfahmwwecizdut.supabase.co').replace(/\/$/, ''); k = W.localStorage.getItem('grayco_sb_key') || ''; } catch (e) {} return { u: u, k: k }; }
+function kvVal(v){ if (typeof v === 'string') { try { return JSON.parse(v); } catch (e) { return null; } } return v; }
+function pull(force){
+  if (EXTRA.busy || (!force && Date.now() - EXTRA.at < 300000)) return Promise.resolve(false);
+  var c = creds(); if (!c.u || !c.k || typeof W.fetch !== 'function') return Promise.resolve(false);
+  EXTRA.busy = true;
+  var keys = ['gc_onesource_report', 'timesheets', 'payrollRuns', 'gc_portal_payments', 'gc_sign_requests'];
+  return W.fetch(c.u + '/rest/v1/gc_kv?select=key,value&key=in.(' + keys.map(function(k){ return '%22' + k + '%22'; }).join(',') + ')', { headers: { apikey: c.k, Authorization: 'Bearer ' + c.k }, cache: 'no-store' })
+    .then(function(r){ return r.ok ? r.json() : []; }).then(function(rows){
+      EXTRA.busy = false; EXTRA.at = Date.now();
+      (Array.isArray(rows) ? rows : []).forEach(function(r){ var v = kvVal(r.value); if (r.key === 'gc_onesource_report') EXTRA.report = arr(v)[0] || null; else EXTRA[r.key] = arr(v); });
+      CACHE = {}; return true;
+    }, function(){ EXTRA.busy = false; return false; });
+}
+function data(){
+  var c = crm();
+  return C.norm({ projects: c.projects, invoices: c.invoices, invs: c.invs, changeOrders: c.changeOrders, cos: c.cos, expenses: c.expenses, projectDocs: c.projectDocs, estimates: c.estimates,
+    subs: c.subs, projectPayments: c.projectPayments, customers: c.customers, gc_deleted_projects: c.gc_deleted_projects,
+    payrollRuns: EXTRA.payrollRuns || c.payrollRuns, timesheets: EXTRA.timesheets || c.timesheets, gc_portal_payments: EXTRA.gc_portal_payments, gc_sign_requests: EXTRA.gc_sign_requests });
+}
+var CACHE = {};
+function sigNow(){ var c = crm(); return [arr(c.projects).length, arr(c.invoices).length, arr(c.invs).length, arr(c.expenses).length, arr(c.changeOrders).length, arr(c.projectDocs).length, arr(c.subs).length, EXTRA.at, Math.floor(Date.now() / 4000)].join('|'); }
+function cached(k, f){ var sg = sigNow(); if (CACHE[k] && CACHE[k].sg === sg) return CACHE[k].v; var v = f(); CACHE[k] = { sg: sg, v: v }; return v; }
+try { W.addEventListener('gc-sync-updated', function(){ CACHE = {}; }); } catch (e) {}
+function projOf(j){ var pid = s(j && (j.id || j)); return arr(crm().projects).filter(function(p){ return s(p.id) === pid; })[0] || (j && typeof j === 'object' ? j : null); }
+function rowsFor(j){ var p = projOf(j); if (!p || outsider()) return null; return cached('rows:' + s(p.id), function(){ return C.folderRows(data(), p, { staff: true }); }); }
+function flagsFor(j){ var p = projOf(j); if (!p || outsider()) return []; return cached('flags:' + s(p.id), function(){
+  var mine = C.jobFlags(data(), p), have = {}; mine.forEach(function(f){ have[f.id] = 1; });
+  arr(EXTRA.report && EXTRA.report.flags).forEach(function(f){ if (f.where && s(f.where.pid) === s(p.id) && !have[f.id]) { have[f.id] = 1; mine.push(f); } });   /* the server's flags for this job (e.g. payroll / bills it read) */
+  return mine; }); }
+
+/* ── 1 · the folders ── */
+function count(j, cat){ var r = rowsFor(j); if (!r) return 0; if (cat) return (r[cat] || []).length; return Object.keys(r).reduce(function(t, k){ return t + r[k].length; }, 0); }
+var CHIP = 'display:inline-block;border-radius:6px;padding:0 6px;font-size:10px;font-weight:700;margin-left:4px;';
+function rowHtml(r){
+  var st = r.status ? '<span style="' + CHIP + (r.paid || /signed|accepted|good|posted/i.test(r.status) ? 'background:#dcfce7;color:#166534' : /expired|no coi|unpaid/i.test(r.status) ? 'background:#fee2e2;color:#991b1b' : 'background:#fef3c7;color:#92400e') + '">' + esc(r.status) + '</span>' : '';
+  var pt = r.staffOnly ? '<span style="' + CHIP + 'background:#f3f4f6;color:#374151" title="Staff only — never in a customer portal">Staff only</span>' : r.inPortal ? '<span data-os-inportal="1" style="' + CHIP + 'background:#e0f2fe;color:#075985" title="The customer sees this in their portal">In portal</span>' : '<span style="' + CHIP + 'background:#f3f4f6;color:#6b7280">Not in portal</span>';
+  var link = r.kind === 'invoice' && r.linked === false ? '<span style="' + CHIP + 'background:#fee2e2;color:#991b1b" title="Matches this job only by name — see 🧮 Data check">not linked</span>' : '';
+  return '<div data-os-row="' + esc(r.key) + '" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid #eef0f3;font-size:12px">' +
+    '<div style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(r.title) + '"><b>' + esc(r.title) + '</b>' +
+    '<span style="' + CHIP + 'background:#ede9fe;color:#5b21b6" title="Made in the CRM — read only, nothing copied">from the CRM</span>' + st + pt + link +
+    '<span style="color:#6b7280;margin-left:6px;font-size:10px">' + esc(r.date || '') + (r.amount != null && r.amount !== '' ? ' · ' + esc(usd(r.amount)) : '') + '</span></div>' +
+    '<button type="button" data-os-open="' + esc(r.key) + '" title="View" style="background:none;border:none;cursor:pointer;font-size:12px;color:#2563eb">👁</button></div>';
+}
+function mount(el, j, cat){
+  if (!el) return;
+  var r = rowsFor(j), list = r ? (r[cat] || []) : [];
+  var html = list.map(rowHtml).join('');
+  if (el.__osHtml === html) return;
+  el.__osHtml = html; el.innerHTML = html; el.setAttribute('data-os-n', String(list.length));
+  el.onclick = function(ev){
+    var b = ev.target && ev.target.closest ? ev.target.closest('[data-os-open]') : null; if (!b) return;
+    ev.stopPropagation(); var k = b.getAttribute('data-os-open'), row = list.filter(function(x){ return x.key === k; })[0]; if (row) act(row.open || {});
+  };
+}
+
+/* ── fix / open actions — a person taps; nothing here changes money ── */
+function act(a){
+  a = a || {};
+  try {
+    if (a.act === 'invoicePdf') { if (typeof W._gcViewInvoicePDF === 'function') return W._gcViewInvoicePDF(a.id, a.pid); if (typeof W.gcOpenInvoicePDF === 'function') return W.gcOpenInvoicePDF(a.id); return toast('The invoice PDF maker is not loaded yet.'); }
+    if (a.act === 'url') return W.open(a.url, '_blank', 'noopener');
+    if (a.act === 'data') { var x = arr(crm().expenses).filter(function(e){ return s(e.id) === s(a.id); })[0]; if (x && typeof W._viewFile === 'function') return W._viewFile(x.receiptData, x.receiptName || 'Receipt'); return go('expenses'); }
+    if (a.act === 'subCoi') { if (typeof W._gcOpenSubCOI === 'function') return Promise.resolve(W._gcOpenSubCOI(a.id || a.name)).then(function(ok){ if (ok === false) toast('No COI file on this sub yet.'); }); return go('subs'); }
+    if (a.act === 'estimate') { if (crm().openEst) return crm().openEst(a.id); return job(a.pid); }
+    if (a.act === 'job') { closeAll(); return a.tab === 'docs' && typeof W._navToJobDocs === 'function' ? W._navToJobDocs(a.pid) : job(a.pid); }
+    if (a.act === 'view') { closeAll(); return go(a.view); }
+    if (a.act === 'contract') { closeAll(); if (W._gcMoneyStrip && W._gcMoneyStrip.contract) return W._gcMoneyStrip.contract(a.pid); return job(a.pid); }
+    if (a.act === 'jobsPair') return pair(a.pids || []);
+    if (a.act === 'dupMerge' || a.act === 'dupUnmerge') { if (!W._gcDupJob) return toast('Reload the page and try again.'); return a.act === 'dupMerge' ? W._gcDupJob.openMerge(a.pids || []) : W._gcDupJob.unmerge(a.pid); }   /* patch DUPJOB5 */
+    if (a.act === 'linkInvoice') return confirmBox('Link this invoice to the job?', 'It stays exactly as it is (same amount, same status) — it just gets this job’s id, so the job’s money, folders and reports count it like the portal does.', function(){ linkInvoice(a.id, a.pid); });
+    if (a.act === 'portalStageAuto') return confirmBox('Let the portal follow the job?', 'The customer’s progress tracker goes back to Auto: it follows the job’s status and % complete. No message is sent.', function(){ stageAuto(a.pid); });
+  } catch (e) { warn(e); toast('Could not open that — ' + (e && e.message || e)); }
+}
+/* two (or more) jobs side by side — renumber / rename them yourself in each job (nothing is changed here) */
+function pair(pids){
+  var ps = pids.map(function(id){ return projOf(id); }).filter(Boolean); if (!ps.length) return;
+  var F = [['PO / job #', function(p){ return p.autoPO || p.po; }], ['Status', function(p){ return p.status; }], ['Customer', function(p){ return p.client || p.customerName; }], ['Address', function(p){ return p.address || p.jobAddress; }], ['PM', function(p){ return p.pm; }], ['Created', function(p){ return s(p.created || p.createdAt).slice(0, 10); }],
+    ['Invoices', function(p){ return String(C.folderRows(data(), p, { staff: true }).Invoices.length); }]];
+  var cols = ps.map(function(p){ return '<div data-os-paircol="' + esc(p.id) + '" style="flex:1;min-width:220px;border:1px solid #e5e7eb;border-radius:9px;padding:10px"><b>' + esc(p.name) + '</b>' +
+    F.map(function(f){ return '<div style="font-size:13px;margin-top:4px"><span style="color:#6b7280">' + esc(f[0]) + ':</span> ' + esc(f[1](p) || '—') + '</div>'; }).join('') +
+    '<button class="gc-os-b" data-os-job="' + esc(p.id) + '">Open this job to renumber / rename ›</button></div>'; }).join('');
+  var ov = shell('pair', 'Jobs side by side', 'Same PO / job number or the same name. Open the one to change and renumber or rename it there — nothing is changed here.', '<div style="display:flex;gap:10px;flex-wrap:wrap">' + cols + '</div>');
+  wire(ov, []);
+}
+function job(pid){ if (typeof W._navToJob === 'function') W._navToJob(pid); }
+function go(v){ if (typeof W._setView === 'function') W._setView(v); }
+function linkInvoice(id, pid){
+  var setI = W._setInvoices; if (typeof setI !== 'function') return toast('Reload the page and try again.');
+  var now = new Date().toISOString(), who = s(me().name) || 'CRM';
+  setI(function(l){ return (l || []).map(function(r){ return r && s(r.id) === s(id) && !s(r.pid) ? Object.assign({}, r, { pid: pid, linkedBy: who + ' (Data check)', linkedAt: now, updatedAt: now }) : r; }); });
+  S.acted.push({ op: 'link', id: id, pid: pid, at: now }); CACHE = {}; toast('Linked to the job.'); later(repaint, 300);
+}
+function stageAuto(pid){
+  var setP = W._setProjects; if (typeof setP !== 'function') return toast('Reload the page and try again.');
+  var now = new Date().toISOString();
+  setP(function(l){ return (l || []).map(function(p){ return p && s(p.id) === s(pid) ? Object.assign({}, p, { portalStage: 'auto', updatedAt: now }) : p; }); });
+  S.acted.push({ op: 'stage', pid: pid, at: now }); CACHE = {}; toast('The portal follows the job again.'); later(repaint, 300);
+}
+
+/* ── modal bits ── */
+function css(){
+  if (D.getElementById('gc-os-css')) return;
+  var st = D.createElement('style'); st.id = 'gc-os-css';
+  st.textContent = [
+    '.gc-os-ov{position:fixed;inset:0;z-index:2147483200;background:rgba(17,24,39,.45);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#111827}',
+    '.gc-os-w{background:#fff;border-radius:12px;width:100%;max-width:760px;max-height:calc(100vh - 32px);overflow-y:auto;box-shadow:0 10px 40px rgba(0,0,0,.25);box-sizing:border-box;padding:16px}',
+    '.gc-os-top{display:flex;align-items:flex-start;gap:10px}.gc-os-w h3{margin:0;font-size:17px;flex:1;min-width:0}',
+    '.gc-os-sub{color:#4b5563;font-size:13px;margin:4px 0 12px}',
+    '.gc-os-f{border:1px solid #e5e7eb;border-left:4px solid #f59e0b;border-radius:9px;padding:10px 11px;margin-bottom:8px}',
+    '.gc-os-f.high{border-left-color:#dc2626}.gc-os-f.low{border-left-color:#9ca3af}',
+    '.gc-os-what{word-break:break-word}.gc-os-where{color:#4b5563;font-size:12.5px;margin-top:3px}',
+    '.gc-os-k{display:inline-block;border-radius:6px;padding:0 6px;font-weight:700;font-size:11px;margin-right:6px;text-transform:uppercase}',
+    '.gc-os-k.high{background:#fee2e2;color:#991b1b}.gc-os-k.med{background:#fef3c7;color:#92400e}.gc-os-k.low{background:#f3f4f6;color:#374151}',
+    '.gc-os-b{background:#fff;color:#166534;border:1px solid #86efac;border-radius:7px;padding:5px 10px;font:inherit;font-size:13px;font-weight:700;cursor:pointer;margin-top:6px}',
+    '.gc-os-x{background:none;border:none;font-size:20px;cursor:pointer;color:#6b7280;line-height:1}',
+    '.gc-os-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}.gc-os-tabs button{border:1px solid #d1d5db;background:#fff;border-radius:999px;padding:3px 10px;font:inherit;font-size:12.5px;cursor:pointer}',
+    '.gc-os-tabs button.on{background:#166534;color:#fff;border-color:#166534}',
+    '.gc-os-h{font-weight:800;font-size:13px;margin:12px 0 6px;color:#374151}',
+    '@media (max-width:480px){.gc-os-ov{padding:0;align-items:stretch}.gc-os-w{max-height:100vh;border-radius:0}}'
+  ].join('\n');
+  D.head.appendChild(st);
+}
+function closeAll(){ arr(Array.prototype.slice.call(D.querySelectorAll('.gc-os-ov'))).forEach(function(x){ x.remove(); }); }
+try { D.addEventListener('keydown', function(ev){ if (ev.key === 'Escape') closeAll(); }); } catch (e) {}
+function shell(id, title, sub, body){
+  css(); closeAll();
+  var ov = D.createElement('div'); ov.className = 'gc-os-ov'; ov.setAttribute('data-gc-keep', '1'); ov.setAttribute('data-os-modal', id);
+  ov.innerHTML = '<div class="gc-os-w" role="dialog" aria-label="' + esc(title) + '"><div class="gc-os-top"><h3>' + esc(title) + '</h3><button class="gc-os-x" data-os-x="1" aria-label="Close">×</button></div><div class="gc-os-sub">' + sub + '</div><div data-os-body="1">' + body + '</div></div>';
+  ov.addEventListener('click', function(ev){ if (ev.target === ov || (ev.target.closest && ev.target.closest('[data-os-x]'))) ov.remove(); });
+  D.body.appendChild(ov); return ov;
+}
+function confirmBox(title, text, yes){
+  css();
+  var ov = D.createElement('div'); ov.className = 'gc-os-ov'; ov.setAttribute('data-gc-keep', '1'); ov.setAttribute('data-os-confirm', '1'); ov.style.zIndex = '2147483300';
+  ov.innerHTML = '<div class="gc-os-w" style="max-width:440px"><h3 style="margin:0 0 6px">' + esc(title) + '</h3><div class="gc-os-sub">' + esc(text) + '</div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="gc-os-b" data-os-no="1" style="color:#374151;border-color:#d1d5db">Cancel</button><button class="gc-os-b" data-os-yes="1">Yes, do it</button></div></div>';
+  ov.addEventListener('click', function(ev){ var t = ev.target; if (t === ov || (t.closest && t.closest('[data-os-no]'))) return ov.remove(); if (t.closest && t.closest('[data-os-yes]')) { ov.remove(); try { yes(); } catch (e) { warn(e); } } });
+  D.body.appendChild(ov);
+}
+function flagHtml(f, i, showJob){
+  var w = f.where || {};
+  var where = [showJob && w.name ? '📁 ' + esc(w.name) + (w.po ? ' (PO ' + esc(w.po) + ')' : '') : '', w.kind ? esc(w.kind) : '', f.area ? esc(f.area.toUpperCase()) : ''].filter(Boolean).join(' · ');
+  return '<div class="gc-os-f ' + esc(f.sev) + '" data-os-flag="' + esc(f.code) + '" data-os-key="' + esc(f.key || '') + '"><div class="gc-os-what"><span class="gc-os-k ' + esc(f.sev) + '">' + (f.sev === 'med' ? 'medium' : esc(f.sev)) + '</span>' + esc(f.what) + '</div>' +
+    (where ? '<div class="gc-os-where">' + where + '</div>' : '') +
+    (f.fix ? '<button class="gc-os-b" data-os-fix="' + i + '">' + esc(f.fix.label) + ' ›</button>' : '') +
+    (showJob && w.pid && !(f.fix && f.fix.act === 'job') ? ' <button class="gc-os-b" data-os-job="' + esc(w.pid) + '" style="color:#374151;border-color:#d1d5db">Open the job</button>' : '') + '</div>';
+}
+function wire(ov, flags){
+  ov.addEventListener('click', function(ev){
+    var b = ev.target && ev.target.closest ? ev.target.closest('[data-os-fix],[data-os-job]') : null; if (!b) return;
+    if (b.hasAttribute('data-os-job')) { closeAll(); return job(b.getAttribute('data-os-job')); }
+    var f = flags[+b.getAttribute('data-os-fix')]; if (f && f.fix) act(f.fix);
+  });
+}
+
+/* ── 2 · the job banner (a tile in the job's money strip; /moneystrip.js asks for it) ── */
+var S = { opened: 0, admin: 0, acted: [], tiles: 0 };
+function tile(j){
+  if (!j || !j.id || outsider()) return null;
+  var f = flagsFor(j); if (!f.length) return null;
+  var hi = f.filter(function(x){ return x.sev === 'high'; }).length, R = W.React, txt = f.length + ' thing' + (f.length === 1 ? '' : 's') + ' don’t match';
+  S.tiles++;
+  var v = R && R.createElement ? R.createElement('button', { type: 'button', 'data-gc-os': 'tile', title: 'Portal ↔ CRM and money cross-check — tap for each one and its fix',
+    style: { background: 'none', border: 'none', padding: 0, margin: 0, font: 'inherit', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline', textDecorationStyle: 'dotted', textUnderlineOffset: 3, color: hi ? '#b91c1c' : '#b45309', fontSize: 14 },
+    onClick: function(ev){ try { ev.stopPropagation(); ev.preventDefault(); } catch (x) {} openJob(j.id); } }, txt + ' ›') : txt;
+  return { l: '🧮 Data check', v: v, h: hi ? hi + ' high · portal ↔ CRM · money' : 'portal ↔ CRM · money', c: hi ? '#b91c1c' : '#b45309', gcMS: 'onesrc' };
+}
+function openJob(pid){
+  var p = projOf(pid); if (!p) return;
+  pull(false).then(function(ch){ if (ch && D.querySelector('[data-os-modal="job"]')) openJob(pid); });
+  var flags = flagsFor(p); S.opened++;
+  var ov = shell('job', '🧮 Data check — ' + s(p.name), 'What doesn’t match between this job, its customer portal and its money. Each one says what is off and how to fix it — nothing is changed until you do it.',
+    flags.length ? flags.map(function(f, i){ return flagHtml(f, i, false); }).join('') : '<p data-os-clean="1">✅ Everything matches: the portal and the CRM show the same invoices, and the totals add up.</p>');
+  wire(ov, flags);
+}
+function repaint(){
+  try { if (W.__GC_REFRESH_UI__) W.__GC_REFRESH_UI__(); } catch (e) {}
+  var m = D.querySelector('[data-os-modal]'); if (!m) return;
+  var id = m.getAttribute('data-os-modal'); if (id === 'admin') openAll();
+}
+
+/* ── 3 · ⚙ Admin → 🧮 Data check (company-wide) ── */
+var AREAS = { all: 'All', portal: 'Portal ↔ CRM', job: 'Jobs · duplicates', ar: 'Customers / A/R', ap: 'Sub bills / A/P', costs: 'Costs', company: 'Wrong company', payroll: 'Payroll' };
+var VIEW = { area: 'all' };
+function allFlags(){ return cached('all', function(){ var r = C.checkAll(data(), {}); var have = {}; r.flags.forEach(function(f){ have[f.id] = 1; });
+  arr(EXTRA.report && EXTRA.report.flags).forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } });
+  try { arr(W._gcDupJob && W._gcDupJob.undoFlags()).forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } }); } catch (e) {}   /* patch DUPJOB5: merges of the last 7 days → ↩ Undo */
+  return r; }); }
+function openAll(){
+  if (outsider()) return;
+  S.admin++;
+  var r = allFlags(), list = r.flags.filter(function(f){ return VIEW.area === 'all' || f.area === VIEW.area; });
+  var tabs = Object.keys(AREAS).map(function(k){ var n = k === 'all' ? r.flags.length : r.flags.filter(function(f){ return f.area === k; }).length; return n || k === 'all' ? '<button data-os-area="' + k + '" class="' + (VIEW.area === k ? 'on' : '') + '">' + esc(AREAS[k]) + ' ' + n + '</button>' : ''; }).join('');
+  var srv = EXTRA.report && EXTRA.report.at ? 'Server check: ' + esc(new Date(EXTRA.report.at).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + ' (daily).' : 'The server checks once a day (⚡ Automations → Daily 🧮 Data check).';
+  var body = '<div class="gc-os-tabs">' + tabs + '</div>' + (list.length ? ['high', 'med', 'low'].map(function(sv){
+    var g = list.filter(function(f){ return f.sev === sv; }); if (!g.length) return '';
+    return '<div class="gc-os-h">' + (sv === 'high' ? '🔴 High' : sv === 'med' ? '🟠 Medium' : '⚪ Low') + ' · ' + g.length + '</div>' + g.map(function(f){ return flagHtml(f, list.indexOf(f), true); }).join('');
+  }).join('') : '<p data-os-clean="1">✅ Nothing open here.</p>');
+  var ov = shell('admin', '🧮 Data check', '<b data-os-total="' + r.counts.total + '">' + r.counts.total + ' open</b> — ' + r.counts.high + ' high · ' + r.counts.med + ' medium · ' + r.counts.low + ' low. Portal ↔ CRM, invoices, payments, sub bills, costs, companies and payroll hours, cross-checked. Nothing is changed by itself — each fix is yours. ' + srv, body);
+  wire(ov, list);
+  ov.addEventListener('click', function(ev){ var b = ev.target && ev.target.closest ? ev.target.closest('[data-os-area]') : null; if (!b) return; VIEW.area = b.getAttribute('data-os-area'); openAll(); });
+  pull(false).then(function(ch){ if (ch && D.querySelector('[data-os-modal="admin"]')) openAll(); });
+}
+/* the card on ⚙ Admin, right under the settings hub (the page is React: a node we add is put back when it is drawn again) */
+function adminCard(){
+  var hub = D.getElementById('gc-adm-hub'); if (!hub || !hub.parentNode || D.getElementById('gc-os-admin') || outsider() || !isAdminish()) return;
+  var r = allFlags(), el = D.createElement('div'); el.id = 'gc-os-admin'; el.setAttribute('data-gc-keep', '1');
+  el.style.cssText = 'border:1px solid #e5e7eb;border-left:4px solid ' + (r.counts.high ? '#dc2626' : r.counts.total ? '#f59e0b' : '#16a34a') + ';border-radius:10px;padding:12px 14px;margin:10px 0;background:#fff;font:14px/1.4 system-ui,sans-serif;display:flex;gap:10px;align-items:center;flex-wrap:wrap';
+  el.innerHTML = '<div style="flex:1;min-width:200px"><b>🧮 Data check</b><div style="color:#4b5563;font-size:13px">' + (r.counts.total ? r.counts.total + ' thing' + (r.counts.total === 1 ? '' : 's') + ' don’t match or add up (' + r.counts.high + ' high)' : 'Everything matches') + ' — portal ↔ CRM and the books, checked every day.</div></div><button class="gc-os-b" data-os-openall="1" style="margin:0">Open 🧮 Data check ›</button>';
+  css(); el.addEventListener('click', function(ev){ if (ev.target.closest && ev.target.closest('[data-os-openall]')) openAll(); });
+  hub.parentNode.insertBefore(el, hub.nextSibling);
+}
+var pend = false;
+function soon(){ if (pend) return; pend = true; later(function(){ pend = false; try { adminCard(); } catch (e) { warn(e); } }, 400); }
+try { new W.MutationObserver(function(){ if (D.getElementById('gc-adm-hub') && !D.getElementById('gc-os-admin')) soon(); }).observe(D.documentElement, { childList: true, subtree: true }); } catch (e) {}
+function hash(){ if (/^#onesource\b/.test(s(W.location && W.location.hash))) later(function(){ if (arr(crm().projects).length || Date.now() - T0 > 15000) openAll(); else hash(); }, 800); }
+var T0 = Date.now();
+try { W.addEventListener('hashchange', hash); } catch (e) {}
+hash();
+
+W._gcOpenOneSrc = openAll;
+function openArea(a, key){ VIEW.area = AREAS[a] ? a : 'all'; openAll(); if (key) later(function(){ var el = D.querySelector('[data-os-key="' + String(key).replace(/"/g, '') + '"]'); if (el) { el.scrollIntoView({ block: 'center' }); el.style.boxShadow = '0 0 0 3px #fcd34d'; } }, 60); }   /* patch DUPJOB5: the Projects row's "possible duplicate" chip */   /* the Office To-Do "🧮 Open data check" */
+W._gcOneSrc = { core: C, count: count, mount: mount, rows: rowsFor, flags: flagsFor, tile: tile, openJob: openJob, openAll: openAll, openArea: openArea, clear: function(){ CACHE = {}; }, act: act, pull: pull, all: allFlags,
+  state: function(){ return { opened: S.opened, admin: S.admin, tiles: S.tiles, acted: S.acted.slice(-20), report: EXTRA.report ? { at: EXTRA.report.at, counts: EXTRA.report.counts } : null }; } };
+})(typeof window !== 'undefined' ? window : null, typeof document !== 'undefined' ? document : null);

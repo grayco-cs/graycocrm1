@@ -216,6 +216,19 @@ function portalRec(a, at){
   portalMerge(rec, a, at);
   return rec;
 }
+/* patch INVONCE: the e-mail's domain is not one the record already uses (its e-mails / contacts / website); free-mail never counts as "the same" */
+var FREE_RX = /^(gmail|yahoo|hotmail|outlook|aol|icloud|live|msn|comcast|att|bellsouth|me|ymail|protonmail)\./;
+function domOf(e){ var m = /@([^@\s>]+)$/.exec(low(e)); return m ? m[1] : ''; }
+function recDomains(r){ var out = []; [r && r.email, r && r.contactEmail, r && r.repEmail].concat(arr(r && r.contacts).map(function(c){ return c && c.email; })).forEach(function(e){ var d = domOf(e); if (d && !FREE_RX.test(d) && out.indexOf(d) < 0) out.push(d); });
+  var w = low(r && (r.web || r.website)).replace(/^https?:\/\//, '').replace(/^www\./, '').split(/[\/?#]/)[0]; if (w && out.indexOf(w) < 0) out.push(w); return out; }
+function foreignDomain(e, r){ var d = domOf(e); if (!d) return false; var ds = recDomains(r); if (!ds.length) return false; return ds.indexOf(d) < 0; }
+/* patch INVONCE: a contact whose (non-free) e-mail domain none of the company's OTHER e-mails / website use → "Contact may not belong to this company" */
+function contactForeign(r, email){
+  var e = low(email), d = domOf(e); if (!d || FREE_RX.test(d)) return false;
+  var o = Object.assign({}, r || {}); ['email', 'contactEmail', 'repEmail'].forEach(function(k){ if (low(o[k]) === e) o[k] = ''; });
+  o.contacts = arr(o.contacts).filter(function(c){ return c && low(c.email) !== e && arr(c.alsoEmails).map(low).indexOf(e) < 0; });
+  var ds = recDomains(o); return ds.length > 0 && ds.indexOf(d) < 0;
+}
 function portalApply(feed, list, opts){
   opts = opts || {}; var at = opts.at || new Date().toISOString(), tomb = opts.tomb || function(){ return false; };
   var cur = arr(list).filter(function(r){ return r && s(r.id); }), out = { add: [], upd: {}, changes: [], review: [] };
@@ -227,6 +240,10 @@ function portalApply(feed, list, opts){
     var c = live.filter(function(r){ return (s(a.crmSubId) && s(r.id) === s(a.crmSubId)) || s(r.id) === al || (pu && s(r.bidPortalUserId) === pu) || arr(r.portalAliases).indexOf(al) > -1; })[0] || null;
     if (!c) {
       var m = match({ email: e, phone: a.phone, company: a.company, dba: a.dba, name: a.contact, contact: a.contact, city: a.city, state: a.state, portalUserId: pu }, live, { decisions: opts.decisions || {} });
+      /* patch INVONCE (owner 12/14: "Caleb not approved, shouldn't be here"): a sign-up that matched ONLY by company name is not merged into
+         that record (its e-mail became a contact of an approved company) when it is not approved, or its e-mail domain is not the record's — a
+         "Same sub?" review instead; nothing already saved is changed */
+      if (m.kind === 'strong' && m.why === 'company name' && (s(a.status) !== 'approved' || foreignDomain(e, m.rec))) { out.review.push({ email: e, company: s(a.company), cands: [{ id: s(m.rec.id), name: s(m.rec.name || m.rec.company), why: 'company name only' + (s(a.status) !== 'approved' ? ' (not approved)' : '') }] }); return; }
       if (m.kind === 'strong') c = m.rec;
       else if (m.kind === 'weak') { out.review.push({ email: e, company: s(a.company), cands: m.cands.map(function(x){ return { id: s(x.rec.id), name: s(x.rec.name || x.rec.company), why: x.why }; }) }); return; }
     }
@@ -696,7 +713,7 @@ function coPlan(list, opts){
 var API = { portalApply: portalApply, portalMerge: portalMerge, portalRec: portalRec, portalBlock: portalBlock, match: match, merge: merge, normCo: normCo, phone10: phone10, emailsOf: emailsOf, phonesOf: phonesOf, keyOf: keyOf, sbpId: sbpId, similarCo: similarCo,
   dupPlan: dupPlan, relate: relate, dupSignals: dupSignals, nearEmail: nearEmail, fullerContact: fullerContact, samePersonName: samePersonName, emailCore: emailCore,   /* patch SUBMERGE2 */
   mergeSubs: mergeSubs, undoMerge: undoMerge, resplit: resplit, papersOf: papersOf, staffOnly: staffOnly, resolve: resolve, resolveName: resolveName, mergedIdsOf: mergedIdsOf, fileSig: fileSig, pairKey: pairKey,   /* patch SUBMERGE */
-  peopleOf: peopleOf, coItems: coItems, coSearch: coSearch, coPlan: coPlan, coRelate: coRelate, freeMail: freeMail, domainOf: domainOf, tradesOfRec: tradesOfRec };   /* patch SUBCO */
+  peopleOf: peopleOf, coItems: coItems, coSearch: coSearch, coPlan: coPlan, coRelate: coRelate, freeMail: freeMail, domainOf: domainOf, tradesOfRec: tradesOfRec, foreignDomain: foreignDomain, contactForeign: contactForeign };   /* patch INVONCE */   /* patch SUBCO */
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 if (root) root._gcSubMatch = API;
 })(typeof window !== 'undefined' ? window : null);

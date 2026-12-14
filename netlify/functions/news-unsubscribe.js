@@ -80,3 +80,5 @@ exports.handler = async function(event){
   return { statusCode: 405, headers: { 'Content-Type': 'text/plain' }, body: 'Method not allowed' };
 };
 exports._news = news;
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('news-unsubscribe', exports.handler, { preset: 'form' });

@@ -245,6 +245,14 @@ async function findCustomer(f){
     if (ph.length === 10 && ps.indexOf(ph) >= 0) return 'phone';
     return '';
   };
+  /* patch DUPJOB5: an OPEN job of the same customer (same phone / e-mail, no other site address or last name — /dupjob-core.js, the rule the
+     CRM page's job guard and the Data check use) → this lead is tied to that job (leadExtra.attachToPid): the CRM links it there with a note,
+     and no second job is made from it. A finished job only links the customer (a repeat customer gets a new job). */
+  try {
+    const DJ = require('../../dupjob-core.js'), liveJobs = arr(d.projects).filter(p => p && p.id && !dead[s(p.id)] && p.deleted !== true);
+    const m = DJ.match({ id: '', name: f.name, client: f.name, phone: f.phone, email: f.email, address: fullAddr(f), company: f.company, type: f.type === 'commercial' ? 'Commercial' : '' }, liveJobs);
+    if (m.outcome === 'sure' && m.job) return { pid: s(m.job.id), job: s(m.job.name), client: s(m.job.client), pm: s(m.job.pm), by: m.by.filter(b => b !== 'intake').join(' + ') || 'phone', jobs: 1, open: true, attach: true, po: DJ.po(m.job) };
+  } catch (e) {}
   const jobs = arr(d.projects).filter(p => p && p.id && !dead[s(p.id)] && p.deleted !== true).map(p => ({ p, by: hit(p) })).filter(x => x.by)
     .sort((a, b) => s(b.p.updatedAt || b.p.created).localeCompare(s(a.p.updatedAt || a.p.created)));
   if (jobs.length) { const p = jobs[0].p; return { pid: s(p.id), job: s(p.name), client: s(p.client), pm: s(p.pm), by: jobs[0].by, jobs: jobs.length }; }
@@ -340,6 +348,7 @@ async function fileLead(f, extra){
   const leadExtra = { websiteLead: true, websiteForm: T.label, websiteType: f.type, leadSource: src, owner: 'GrayCo', commissionSource: 'grayco', grayCoLead: true,
     contactName: f.name, receivedAt: at, unassigned: true };
   if (cust) Object.assign(leadExtra, { existingCustomer: true, customerPid: cust.pid || '', customerJob: cust.job || '', customerName: cust.client || '', customerMatch: cust.by });
+  if (cust && cust.attach && cust.pid) { leadExtra.attachToPid = cust.pid; notes.push('🔗 OPEN JOB for this customer: ' + cust.job + (cust.po ? ' (' + cust.po + ')' : '') + ' — this ' + (extra.formLabel || T.label).toLowerCase() + ' is added to that job; no second job is made from it.'); }   /* patch DUPJOB5 */
   if (extra.roofQuote) leadExtra.roofQuote = extra.roofQuote;
   try { const said = require('./_lib/leadmsg.js').shared(f); if (Object.keys(said).length) leadExtra.said = said; } catch (e) {}   /* patch LEADMAILMSG: everything the customer typed, in full (never carrier / claim #) */
   if (f.howHeard) { try { const MX = require('./_lib/maint.js'); leadExtra.howHeard = MX.heardNorm(f.howHeard); } catch (e) { leadExtra.howHeard = clip(f.howHeard, 60); } }   /* patch X9: "How did you hear about us?" */
@@ -911,3 +920,5 @@ exports._test = { firstReply, FIRST_REPLY, bulk, staffLead, fieldsOf, splitAddre
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('website-intake', exports.handler, { preset: 'form' });

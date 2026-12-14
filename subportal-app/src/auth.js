@@ -349,6 +349,33 @@ export async function takeRecoveryFromUrl() {
 }
 
 /**
+ * patch SUBREVIEW (owner 12/14): ONE sub sign-in for portal.grayco-cs.com and bids.grayco-cs.com.
+ * "Open the bid site" in the GrayCo Portal comes here with #gch=<one-time token> (made on the server for this sub's OWN bid-site
+ * account; nothing is e-mailed). Trade it for the normal sign-in, then the page goes on as usual. A used / old token → the sign-in.
+ */
+export async function takeHandoffFromUrl() {
+  const m = /(?:^#|&)gch=([A-Za-z0-9_%-]{20,260})(?:&|$)/.exec(window.location.hash || '');
+  if (!m) return null;
+  try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) { /* ignore */ }
+  let th = ''; try { th = decodeURIComponent(m[1]); } catch (e) { return { error: 'That link did not work. Please sign in.' }; }
+  const r = await authPost('verify', { type: 'magiclink', token_hash: th });
+  if (!(r.ok && r.json.access_token && r.json.refresh_token)) return { error: 'That link was already used or ran out. Please sign in with your e-mail and password.' };
+  store(fromAuth(r.json, null));
+  return { handoff: true };
+}
+
+/** patch SUBREVIEW: "Open my GrayCo Portal" — already signed in there (a one-time code from the server); falls back to the plain address */
+export async function portalHandoffUrl(fallback) {
+  try {
+    const s = await token();
+    const r = await fetch('/.netlify/functions/portal-access', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + s.access_token }, body: JSON.stringify({ action: 'bids-handoff' }) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j && j.ok && /^https:\/\/[^\s]+#sh=[A-Za-z0-9_-]{43}$/.test(String(j.url || ''))) return j.url;
+  } catch (e) { /* signed out / offline: the plain address */ }
+  return fallback;
+}
+
+/**
  * Return the currently signed-in user's portal profile, or null.
  */
 export async function getCurrentUser() {

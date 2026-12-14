@@ -279,6 +279,11 @@ const MUST = ['bidDue', 'address', 'scope'];
 function srcLabel(src){ return src.kind === 'pdf' ? src.name + (src.page ? ' p.' + src.page : '') : src.kind === 'link' ? 'Link: ' + src.name + (src.page ? ' p.' + src.page : '') : src.kind === 'ai' ? 'E-mail (read)' : 'E-mail'; }
 function fillFrom(f, F, src){ Object.keys(F).forEach(k => {
   const nv = { v: F[k].v, src: srcLabel(src), kind: src.kind, text: F[k].text };
+  /* patch BIDDATE: two documents that give different bid dates — kept so the lead says "⚠ Check bid date" */
+  if (k === 'bidDue' && f[k] && f[k].v && nv.v && s(f[k].v.date) && s(nv.v.date) && s(f[k].v.date) !== s(nv.v.date)) {
+    const cs = f[k].conflicts = Array.isArray(f[k].conflicts) ? f[k].conflicts : [];
+    if (cs.length < 4 && !cs.some(c => c.day === s(nv.v.date))) cs.push({ day: s(nv.v.date), doc: nv.src, text: clip(s(nv.text), 240) });
+  }
   if (f[k] == null) f[k] = nv;
   else if (/^(bidDue|rfiDue|preBid|siteVisit|start|completion|award)$/.test(k) && f[k].v && nv.v && !s(f[k].v.time) && s(nv.v.time) && s(f[k].v.date) === s(nv.v.date)) f[k] = Object.assign(nv, { also: f[k].src });   /* the same day, now with its time */
 }); }
@@ -364,6 +369,12 @@ async function build(mail, recs, deps){
     if (rec.estValue == null && v('estValue')) rec.estValue = v('estValue').n;
     if (!s(rec.bidDue) && v('bidDue') && v('bidDue').at) { rec.bidDue = v('bidDue').at; rec.dueSnippet = s(f.bidDue.text).slice(0, 300); }
     else if (s(rec.bidDue).length === 10 && v('bidDue') && s(v('bidDue').at).slice(0, 10) === s(rec.bidDue) && s(v('bidDue').at).length > 10) { rec.bidDue = v('bidDue').at; rec.dueTimeStated = true; rec.dueSnippet = s(f.bidDue.text).slice(0, 300); }   /* the time the ITB gives for the day the e-mail named */
+    /* patch BIDDATE: the bid date's words + document, and documents that disagree with it */
+    if (s(rec.bidDue) && f.bidDue) { try { const C = require('../../../biddate-core.js'), ck = Object.assign({ flags: [], sentence: '', doc: '', readAt: ref, alts: [] }, rec.bidDueCheck || {});
+      if (!s(ck.sentence) && s(f.bidDue.text)) ck.sentence = s(f.bidDue.text); if (!s(ck.doc) || (/^E-mail/.test(ck.doc) && f.bidDue.kind !== 'email' && f.bidDue.kind !== 'ai' && s(f.bidDue.v && f.bidDue.v.date) === s(rec.bidDue).slice(0, 10))) ck.doc = s(f.bidDue.src);
+      const day = s(rec.bidDue).slice(0, 10), alts = arr(f.bidDue.conflicts).concat(s(f.bidDue.v && f.bidDue.v.date) && s(f.bidDue.v.date) !== day ? [{ day: s(f.bidDue.v.date), doc: f.bidDue.src, text: clip(s(f.bidDue.text), 240) }] : []).filter(c => c.day !== day);
+      if (alts.length) { ck.alts = arr(ck.alts).concat(alts).slice(0, 4); if (ck.flags.indexOf('conflict') < 0) ck.flags = ck.flags.concat(['conflict']); }
+      rec.bidDueCheck = C.readRecord(Object.assign(ck, { at: at })); } catch (e) {} }
     if (!s(rec.questionsDue) && v('rfiDue') && v('rfiDue').at) rec.questionsDue = v('rfiDue').at;
     if (!s(rec.preBid) && v('preBid') && v('preBid').at) { rec.preBid = v('preBid').at; rec.preBidLocation = s(v('preBid').place); if (typeof v('preBid').mandatory === 'boolean') rec.preBidMandatory = v('preBid').mandatory; rec.preBidSource = s(f.preBid.text).slice(0, 300) || f.preBid.src; rec.preBidFoundAt = at; rec.preBidAuto = rec.preBid; }
     if (!s(rec.preBid) && v('siteVisit') && v('siteVisit').at) { rec.preBid = v('siteVisit').at; rec.preBidLocation = s(v('siteVisit').place); if (typeof v('siteVisit').mandatory === 'boolean') rec.preBidMandatory = v('siteVisit').mandatory; rec.preBidSource = 'Site visit: ' + s(f.siteVisit.text).slice(0, 280); rec.preBidFoundAt = at; rec.preBidAuto = rec.preBid; }

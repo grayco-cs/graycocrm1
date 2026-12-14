@@ -639,3 +639,5 @@ exports._sel = { choicesOf: choicesOf, titleOf: titleOf, stateOf: stateOf, clean
 Object.assign(exports._sel, { gcStaffAuth: gcStaffAuth, gcCors: gcCors, gcHeader: gcHeader, kvRead: kvRead, findProject: findProject, carrierWords: carrierWords, scrubText: scrubText,
   signRefs: signRefs, uploadPdf: uploadPdf, tokenRow: tokenRow, sessionLinkRow: sessionLinkRow, ipOf: ipOf, limited: limited, noteBad: noteBad, tooManyWrites: tooManyWrites,
   central: central, resend: resend, mailShell: mailShell, svcKey: svcKey, TOKEN_RE: TOKEN_RE, OFFICE_PHONE: OFFICE_PHONE, NOT_ACTIVE: NOT_ACTIVE, MIN_FAIL_MS: MIN_FAIL_MS });
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('selections', exports.handler, { preset: 'portal' });

@@ -346,3 +346,5 @@ exports.handler = async function(event){
   } catch (e) { return J(503, { ok: false, error: 'The lobby could not be loaded right now.' }); }
 };
 exports._test = { coOf: coOf, coKey: coKey, cleaner: cleaner, build: build, musicUrl: musicUrl, reset: function(){ CACHE = { key: '', at: 0, body: null }; RL.clear(); WX = { at: 0, v: null }; } };
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('lobby', exports.handler, { preset: 'portal' });

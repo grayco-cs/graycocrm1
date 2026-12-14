@@ -370,7 +370,7 @@ var DESIGNS = { p5: 'GrayCo 5-page proposal', simple: 'Simple estimate', uploade
 function designDefault(p, e){
   if (isUploadPdf(e)) return 'uploaded';
   var g = ''; try { g = W._gcJA ? W._gcJA.groupOf(p || {}) : ''; } catch (x) {}
-  var d = S.designs && S.designs[g]; return d === 'p5' || d === 'simple' ? d : 'simple';
+  return 'simple';   /* patch ESTREVIEW: the 5-page layout is retired (a saved "p5" group default reads as the standard) */
 }
 function isUploadPdf(e){ return !!(e && isPdfRef(e.sourceRef) && /upload|email/i.test(s(e.source)) && /pdf/i.test(s(e.sourceType) + ' ' + s(e.sourceRef))); }
 /* → { blob, name, how } or null (no PDF → no send) */
@@ -633,7 +633,7 @@ function designHtml(p, e){
   var d = designDefault(p, e), g = ''; try { g = W._gcJA ? W._gcJA.groupOf(p || {}) : ''; } catch (x) {}
   var opt = function(v, l){ return '<option value="' + v + '"' + (d === v ? ' selected' : '') + '>' + l + '</option>'; };
   return '<label for="gcep-design">PDF design</label><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select id="gcep-design" data-design style="flex:1;min-width:220px">' +
-    opt('p5', '📘 GrayCo 5-page proposal (cover, scope, estimate, schedule, warranty, contact)') + opt('simple', '📄 Simple estimate') + (isUploadPdf(e) ? opt('uploaded', '📎 The uploaded estimate PDF (as it is)') : '') +
+    opt('simple', '📄 GrayCo standard proposal') +   /* patch ESTREVIEW: the 5-page layout is retired from the picker (old sent copies stay viewable) */ (isUploadPdf(e) ? opt('uploaded', '📎 The uploaded estimate PDF (as it is)') : '') +
     opt('upload', '📤 Upload the one I sent (text / Google Docs)') + '</select><button type="button" class="gcep-sm" data-dprev>👁 Preview</button>' +
     (realAdmin() && g ? '<button type="button" class="gcep-sm" data-ddef data-g="' + esc(g) + '">⚙ Default for ' + esc(g) + ' jobs</button>' : '') + '</div>';
 }
@@ -645,7 +645,7 @@ function wireDesign(ov, p, e, toUpload){
     makePdf(e, d).then(function(r){ pv.disabled = false; pv.textContent = '👁 Preview'; if (!r || !r.blob) { toast('That PDF could not be made here — try the other design.', true); return; } var u = URL.createObjectURL(r.blob); S.lastPreview = u; W.open(u, '_blank'); });
   };
   var df = ov.querySelector('[data-ddef]'); if (df) df.onclick = function(){
-    var g = df.getAttribute('data-g'), v = sel.value; if (!/^(p5|simple)$/.test(v)) { toast('Pick the 5-page proposal or the simple estimate first.', true); return; }
+    var g = df.getAttribute('data-g'), v = sel.value; if (!/^(simple)$/.test(v)) { toast('Pick the GrayCo standard proposal first.', true); return; }
     S.designs = Object.assign({}, S.designs || {}, { [g]: v, updatedAt: nowIso(), by: meName() });
     kvWrite('gc_estpdf_design', S.designs).then(function(ok){ toast(ok ? '⚙ New ' + g + ' jobs now default to: ' + DESIGNS[v] : 'Could not save the default — try again.', !ok); });
   };
@@ -837,7 +837,7 @@ function paintSlot(el, estId, pid){
       h += '<span class="gcep-ns">Not sent yet</span><button type="button" class="gcep-sm" data-ep="send">📤 Send estimate</button><button type="button" class="gcep-sm" data-ep="upsent">📎 Upload the estimate I sent</button>';
       if (isUploadPdf(e)) h += '<button type="button" class="gcep-sm" data-ep="upl">📄 Uploaded PDF</button>';
     }
-    h += '<button type="button" class="gcep-sm" data-ep="p5">📘 Make proposal</button><button type="button" class="gcep-sm" data-ep="edit">✏ Open estimate</button>';
+    h += '<button type="button" class="gcep-sm" data-ep="edit">✏ Open estimate</button>';   /* patch ESTREVIEW: 📘 Make proposal (the 5-page layout) retired */
     var dr = draftsFor(e)[0];
     if (dr) h += '<div class="w" style="flex-basis:100%">✎ Unsaved changes from ' + esc(fmtDay(stampOf(dr))) + ' — <button type="button" class="gcep-sm" data-ep="dopen" data-d="' + esc(dr.id) + '">Open</button> <button type="button" class="gcep-sm" data-ep="ddisc" data-d="' + esc(dr.id) + '">Discard</button></div>';
     if (el.__h === h) return; el.__h = h;

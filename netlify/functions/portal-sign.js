@@ -2,14 +2,14 @@
 // GrayCo — EVERY SIGNATURE IN THE CUSTOMER'S PORTAL, ESTIMATE FOLLOW-UPS, REFERRALS (patch AUTO5).
 //
 // Owner 10/21: "the job is probably already a job if we send an estimate out anyway … but I do want all signatures
-// to be in their portal." "All change orders need a signature." Estimate nudges on day 2, 5 and 10 — only the first
-// one needs approval. "Contact your PM about our referral program."
+// to be in their portal." "All change orders need a signature." Estimate follow-ups: TEXTS on day 3 and 7 (_lib/estfollow.js),
+// ALWAYS an ✅ Approvals card (owner decision 12/13, patch ESTREVIEW). "Contact your PM about our referral program."
 //
 // The papers waiting for a customer's signature live in ONE shared list, gc_kv "gc_sign_requests" (JSON text,
 // changed only through portal.js kvListUpdate, so no save is ever lost). The CRM reads it (patch AUTO5) and does the
-// rest on the job: estimate / contract signed → the job is signed (AUT3 kickoff: schedule from the job type's
-// template, deposit invoice draft → approval); change order signed → the CO is approved; the signed copy goes into
-// the job's documents.
+// rest on the job: estimate / contract signed → the job is signed, and (patch ESTREVIEW) three ✅ Approvals cards for the
+// PM: deposit invoice draft, welcome note, draft schedule from the job type's template (_lib/estkickoff.js — nothing is
+// sent or scheduled until approved); change order signed → the CO is approved; the signed copy goes into the job's documents.
 //
 // STAFF (signed in to the CRM + on gc_staff — the same inline check as every function):
 //   POST {action:'request', projectId, kind, refId, title, amount, lines, docRef|url, note, auto}
@@ -89,7 +89,7 @@ function signedName(p, r, at){
   } catch (e) { return ''; }
 }
 const SIGN_SECS = 3600, MIN_FAIL_MS = 250, DAY = 86400e3;
-const FU_DAYS = [2, 5, 10];   /* owner: nudges on day 2, 5 and 10 until signed or declined */
+const FU_DAYS = [2, 5, 10];   /* the OLD e-mail nudges (disabled — runFollowupsMail, kept for the record); the live follow-ups are texts on day 3 and 7 (_lib/estfollow.js) */
 const COMMON_CARRIERS = /\b(state\s*farm|allstate|usaa|liberty\s*mutual|nationwide|travelers|progressive|american\s*family|erie\s*insurance|chubb|the\s*hartford|auto[\s-]*owners|safeco|geico|homesite|metlife|amica|tennessee\s*farmers|farmers\s*insurance|farm\s*bureau|shelter\s*insurance|cincinnati\s*insurance|universal\s*property|citizens\s*property|kemper|hippo\s*insurance|foremost|assurant|american\s*strategic|asi\s*insurance|stillwater)\b/gi;
 
 function s(v){ return v == null ? '' : String(v).trim(); }
@@ -208,6 +208,7 @@ function jobTag(p, T){
 /* ── the shared list ── */
 async function readReqs(){ const cur = await core().kvListRead(KEY); return cur ? cur.list : null; }
 function apprId(r){ return 'appr_sign_' + r.id; }
+const SEND_GATE_FROM = '2026-12-14T00:00:00.000Z';   /* patch ESTREVIEW: proposals posted from here on show only after Send is approved */
 async function approvals(){
   let l = []; try { const cur = await core().kvListRead(core().AQ_KEY); l = cur ? cur.list : []; } catch (e) { l = []; }
   try { l.__gate = await core().gateGet(null); } catch (e) {}   /* patch ESTPDF: a paper already e-mailed from the CRM shows once its portal approval is given */
@@ -218,7 +219,15 @@ function apprOf(list, r){ return list.find(function(x){ return x && s(x.id) === 
 function visible(r, aq){
   if (!r || r.status === 'void') return false;
   if (r.status !== 'pending') return true;
-  if (r.portalOnly === true || r.portalNow === true) return true;   /* patch ESTFLOW (owner 12/4: "it goes to the portal automatically"): posted to the portal at once; any e-mail still waits on ✅ Approvals */
+  if (r.portalOnly === true || r.portalNow === true) {   /* patch ESTFLOW: posted to the portal at once … */
+    /* patch ESTREVIEW (owner decision 4): a PROPOSAL (kind estimate) shows only after its Send is approved — the "please sign" e-mail
+       approved and sent, or the portal gate approved for that estimate. Other papers (kind doc) and the ones posted before this rule
+       (SEND_GATE_FROM) keep showing as before. */
+    if (s(r.kind) !== 'estimate' || s(r.createdAt) < SEND_GATE_FROM) return true;
+    const a0 = apprOf(aq, r); if (a0 && a0.status === 'sent') return true;
+    const G0 = aq && aq.__gate, k0 = 'e:' + s(r.refId);
+    return !!(G0 && G0.ok && G0.map[k0] && G0.map[k0].st === 'approved');
+  }
   if (r.mailed === true) {   /* patch ESTPDF: e-mailed by the estimator from the CRM — in the portal once "Put in the customer portal" is approved */
     const G = aq && aq.__gate, k = s(r.gateKey);
     return !!(G && G.ok && k && ((G.map[k] && G.map[k].st === 'approved') || (G.gf[s(r.pid)] && G.gf[s(r.pid)][k])));
@@ -579,6 +588,9 @@ async function sign(event, pid, body){
   /* patch SMSCONSENT: the answer is enforced at once (the SMS state); the CRM also writes it onto the job and the customer when it applies this signature */
   if (smsC) { try { await SC.record(smsC, [p.clientPhone, p.phone, p.customerPhone]); } catch (e) {} }
   if (smsM) { try { await SC.record(smsM, [p.clientPhone, p.phone, p.customerPhone], 'marketing'); } catch (e) {} }   /* patch SMSC2 */
+  /* patch ESTREVIEW (owner decision 3): an estimate / contract signed → deposit invoice draft + welcome note + draft schedule, three
+     ✅ Approvals cards for the PM (nothing sent or scheduled until approved; made in data-entry mode too) — _lib/estkickoff.js */
+  if (r.kind === 'estimate' || r.kind === 'contract') { try { await require('./_lib/estkickoff.js').onSigned({ data: data, p: p, r: r, at: at }); } catch (e) { try { console.log('[portal-sign] kickoff cards: ' + (e && e.message)); } catch (x) {} } }
   /* tell the people: the office (a to-do), the PM (an e-mail), the customer (their copy, at once — owner rule) */
   const pm = pmFull(data, p), jobName = T(p.name) || 'the job';
   const refused = picks ? chs.filter(function(c){ return picks[s(c.id)] === 'no'; }).map(function(c){ return T(c.n); }) : [];   /* patch SDS */
@@ -652,7 +664,7 @@ async function refer(event, pid, body){
   return { status: 200, out: { ok: true, pmTold: !!to } };
 }
 
-/* ── SCHEDULED: estimate follow-ups (day 2, 5, 10; only the first one needs approval — like AP3) ── */
+/* ── SCHEDULED: estimate follow-ups — now TEXTS on day 3 and 7, always an ✅ Approvals card (_lib/estfollow.js). The old day 2 / 5 / 10 e-mail code below is disabled, kept for the record. ── */
 const PIPE = /^(bidding|quoted|submitted|proposal|estimate sent|estimating|estimate|lead|pending|negotiat\w*|sent)$/i;
 const SIGNED_ST = /^(active|approved|in.?progress|scheduled|contract|signed|sold|won|complete|completed|closed|done|on_hold)$/i;
 const DEAD = /lost|dead|cancel|declin|no.?bid|not.?bidding/i;
@@ -827,8 +839,10 @@ exports.handler = async function(event){
     return reply(r.status, headers, r.out);
   } catch (e) { return reply(500, headers, { ok: false, error: 'Something went wrong — please call GrayCo ' + OFFICE_PHONE + '.' }); }
 };
-exports._ps = { requestMany: requestMany, request: request, sendFromPm: sendFromPm, pausedAnswer: pausedAnswer, papersHash: papersHash, HELD_SAY: HELD_SAY,   /* patch PORTALFIX */
+exports._ps = { visible: visible, requestMany: requestMany, request: request, sendFromPm: sendFromPm, pausedAnswer: pausedAnswer, papersHash: papersHash, HELD_SAY: HELD_SAY,   /* patch PORTALFIX */
   toSignCounts: toSignCounts, pushSignNew: pushSignNew, centralWeekday: centralWeekday,   /* patch PORTALFIX2 */
   runFollowups: runFollowups, runFollowupsMail: runFollowupsMail, visible: visible, signedCopyPdf: signedCopyPdf, KEY: KEY, FU_KEY: FU_KEY, FU_DAYS: FU_DAYS, KINDS: KINDS, _reset: function(){ hits.clear(); writes.clear(); } };
 
 /* LEGAL2-patch */
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('portal-sign', exports.handler, { preset: 'portal' });

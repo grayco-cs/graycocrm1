@@ -26,7 +26,7 @@ function call(body, keep){
     .then(function(r){ return r.text().then(function(t){ var j = {}; try { j = JSON.parse(t); } catch (e) { j = { error: t.slice(0, 200) }; } j.__status = r.status; return j; }); }, function(e){ return { error: 'No internet', offline: true, __status: 0 }; });
 }
 
-var S = { open: false, tab: 'mine', risk: 'all', data: null, loading: false, err: '', pending: {}, gone: {}, want: '', rules: null, sheet: null };
+var S = { job: null, open: false, tab: 'mine', risk: 'all', data: null, loading: false, err: '', pending: {}, gone: {}, want: '', rules: null, sheet: null };
 
 /* ── styles (house neutral — no navy) ── */
 function css(){
@@ -71,7 +71,9 @@ function css(){
     '#gc-inbox-toast button{border:1px solid #059669;color:#065f46;background:#ecfdf5;border-radius:8px;padding:7px 12px;font-weight:800;cursor:pointer}',
     '#gc-inbox .ib-rule{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;margin-bottom:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}',
     '#gc-inbox .ib-rule b{flex:1;min-width:160px}#gc-inbox .ib-rule input[type=number]{width:64px;padding:5px;border:1px solid #d1d5db;border-radius:6px}',
-    '#gc-inbox .ib-note{font-size:12.5px;color:#4b5563;margin:0 0 10px}'
+    '#gc-inbox .ib-note{font-size:12.5px;color:#4b5563;margin:0 0 10px}',
+    '#gc-inbox .ib-made{font-size:12px;color:#4b5563;margin:4px 0}',
+    '#gc-inbox .ib-hold{border-radius:8px;padding:7px 10px;margin:6px 0;font-weight:700;font-size:13px}#gc-inbox .ib-hold.red{background:#fee2e2;color:#991b1b;border:1px solid #fca5a5}#gc-inbox .ib-hold.amber{background:#fef3c7;color:#92400e;border:1px solid #fcd34d}'
   ].join('\n');
   D.head.appendChild(st);
 }
@@ -101,7 +103,13 @@ function load(){
 }
 function cards(){
   var d = S.data || {}, l = S.tab === 'all' && d.all ? d.all : arr(d.cards);
-  return l.filter(function(c){ return !S.gone[c.key]; });
+  return l.filter(function(c){ return !S.gone[c.key] && (!S.job || onJob(c)); });
+}
+/* patch MONEYSTRIP: "📥 Approvals inbox — this job" from the job's money strip — only that job's cards (by their record, else the job's name) */
+function onJob(c){
+  var j = S.job, k = s(c.key).replace(/#\d+$/, ''), id = k.split(':').slice(1).join(':');
+  if (arr(j.keys).indexOf(k) >= 0 || (id && arr(j.ids).indexOf(id) >= 0) || (s(c.pid) && s(c.pid) === s(j.pid))) return true;
+  var nm = s(j.name).toLowerCase(); return nm.length >= 3 && (s(c.title) + ' ' + s(c.sub) + ' ' + s(c.job)).toLowerCase().indexOf(nm) >= 0;
 }
 function afterLoad(){
   if (!S.want) return;
@@ -118,6 +126,7 @@ function outbox(){ return arr(lsGet(OUTBOX, [])); }
 function saveOut(l){ lsSet(OUTBOX, l.slice(-50)); }
 function decide(c, op){
   if (S.pending[c.key]) return;
+  if (op === 'approve' && c.hold && c.hold.active) { toast('On hold: ' + s(c.hold.reason)); return; }   /* patch CARDSRC */
   var rec = { key: c.key, op: op, at: Date.now(), device: device() };
   S.pending[c.key] = rec; S.gone[c.key] = true; saveOut(outbox().concat([rec])); paint();
   var word = op === 'approve' ? 'Approved' : op === 'reject' ? 'Not approved' : op === 'nosend' ? 'Approved — not sent' : 'On hold';
@@ -189,13 +198,44 @@ function cardHtml(c){
   var h = '<div class="ib-c r-' + esc(c.risk) + (S.pending[c.key] ? ' pend' : '') + '" data-k="' + esc(c.key) + '">';
   h += '<div class="ib-ct">' + esc(c.title) + '</div>' + (c.sub ? '<div class="ib-cs">' + esc(c.sub) + '</div>' : '');
   h += '<div class="ib-m">' + riskChip(c.risk) + (c.riskWhy ? '<span class="ib-g">' + esc(c.riskWhy) + '</span>' : '') + (c.amount ? '<span class="ib-g">' + esc(money(c.amount)) + '</span>' : '') + (c.waitH != null ? '<span class="ib-g">' + esc(waited(c.waitH)) + '</span>' : '') + (c.held ? '<span class="ib-g">⏸ on hold</span>' : '') + (c.coverFor ? '<span class="ib-g">covering for ' + esc(c.coverFor) + '</span>' : '') + (S.tab === 'all' && c.mine === false ? '<span class="ib-g">waits on someone else</span>' : '') + '</div>';
+  if (c.nudge) return h + nudgeBtns(c) + '</div>';   /* NUDGEPM */
   h += '<div class="ib-on"><b>On approve:</b> ' + esc(c.onApprove) + (c.where ? ' · <span style="color:#6b7280">in ' + esc(c.where) + '</span>' : '') + '</div>';
+  h += holdHtml(c) + (c.madeBy ? '<div class="ib-made" data-ib-made>' + esc(c.madeBy) + '</div>' : '');   /* patch CARDSRC */
+  var held = !!(c.hold && c.hold.active);
   h += '<div class="ib-bs">';
-  if (c.risk === 'high') h += '<button type="button" class="ib-btn go" data-ib-review="' + esc(c.key) + '">Review (one at a time)</button>';
+  if (held) h += '<button type="button" class="ib-btn go" disabled title="On hold">⛔ On hold — not sent</button>' + (c.hold.needsPerson && c.src === 'ap2' ? '<button type="button" class="ib-btn" data-ib-release="' + esc(c.key) + '">▶ Release hold</button>' : '');
+  else if (c.risk === 'high') h += '<button type="button" class="ib-btn go" data-ib-review="' + esc(c.key) + '">Review (one at a time)</button>';
   else if (c.act === 'server') h += '<button type="button" class="ib-btn go" data-ib-ok="' + esc(c.key) + '">✅ Approve</button>';
   h += '<button type="button" class="ib-btn" data-ib-open="' + esc(c.key) + '">📄 Open</button>';
+  if (c.kind === 'supplier_po' && W._gcPoPaper) h += '<button type="button" class="ib-btn" data-popaper="appr" data-id="' + esc(c.key) + '">📄 PO paper</button>';   /* patch POPAPER: the PO as the supplier will get it (PDF attached on approve) */
   if (c.act === 'server' && c.risk !== 'high') h += (c.src === 'ap2' && c.audience !== 'internal' ? '<button type="button" class="ib-btn" data-ib-nosend="' + esc(c.key) + '">Approve — don\'t send</button>' : '') + '<button type="button" class="ib-btn no" data-ib-no="' + esc(c.key) + '">Not approved</button>';
   return h + '</div></div>';
+}
+/* patch CARDSRC: the hold banner (red: HOLD / DO NOT SEND, a person releases it; amber: SEND AFTER <date>, waits for the day) */
+function holdHtml(c){
+  var hd = c.hold; if (!hd) return '';
+  if (!hd.active) return hd.released ? '<div class="ib-made">▶ Hold released by ' + esc(hd.released.by) + ' — still needs Approve</div>' : (hd.type === 'after' ? '<div class="ib-made">' + esc(hd.reason.replace(/ — it can go from .*/, '')) + ' — the date has passed</div>' : '');
+  return '<div class="ib-hold ' + (hd.type === 'after' ? 'amber' : 'red') + '" data-ib-hold>⛔ On hold: ' + esc(hd.reason) + '</div>';
+}
+function releaseHold(c){
+  W.fetch('/.netlify/functions/portal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'approval', op: 'holdrelease', id: s(c.key).replace(/^ap2:/, '') }), cache: 'no-store' })
+    .then(function(r){ return r.json().catch(function(){ return {}; }); }, function(){ return { error: 'No internet' }; })
+    .then(function(j){ if (!j || !j.ok) { toast('Not released: ' + s(j && j.error || 'try again')); return; } toast('Hold released — nothing was sent. It still needs Approve.'); load(); });
+}
+/* NUDGEPM: a 🔔 nudge about a lead (netlify/functions/_lib/leadnudge.js) — 📞 Call / ✓ Mark contacted / Open, no approve wording */
+function nudgeBtns(c){
+  var n = c.nudge || {}, ph = s(n.phone).replace(/\D/g, '');
+  return '<div class="ib-bs">' + (ph.length >= 10 ? '<a class="ib-btn go" style="text-decoration:none;display:inline-flex;align-items:center" href="tel:' + esc(ph) + '">📞 Call ' + esc(n.lead || 'them') + '</a>' : '')
+    + '<button type="button" class="ib-btn" data-ib-nudgedone="' + esc(c.key) + '">✓ Mark contacted</button><button type="button" class="ib-btn" data-ib-open="' + esc(c.key) + '">📄 Open the lead</button></div>';
+}
+function nudgeDone(c, b){
+  var id = s(c.nudge && c.nudge.leadId), H = W._gcLeadsHub, p = false;
+  if (b) { b.disabled = true; b.textContent = 'Saving…'; }
+  try { p = H && typeof H.markContacted === 'function' ? H.markContacted(id) : false; } catch (e) { p = false; }
+  return Promise.resolve(p).then(function(ok){
+    if (!ok && !(H && typeof H.markContacted === 'function')) { toast('Open the lead to mark it contacted.'); return openReal(c); }
+    S.gone[c.key] = true; paint(); call({ op: 'act', key: c.key, decision: 'approve', device: device() });
+  });
 }
 function rulesHtml(){
   var r = S.rules;
@@ -231,7 +271,8 @@ function sheetHtml(){
     h += '<h3>' + esc(c.title) + '</h3>' + (c.sub ? '<div class="ib-cs">' + esc(c.sub) + '</div>' : '') + '<div class="ib-m">' + riskChip(c.risk) + '<span class="ib-g">' + esc(c.riskWhy) + '</span>' + (c.amount ? '<span class="ib-g">' + esc(money(c.amount)) + '</span>' : '') + '</div>';
     h += '<div class="ib-on"><b>On approve:</b> ' + esc(c.onApprove) + '</div><p class="ib-note">High risk: look at the real document before you approve it.</p>';
     h += '<div class="ib-bs"><button type="button" class="ib-btn" data-ib-open="' + esc(c.key) + '">📄 Open the document' + (c.where ? ' (' + esc(c.where) + ')' : '') + '</button>';
-    if (c.act === 'server') h += '<button type="button" class="ib-btn go" data-ib-ok="' + esc(c.key) + '">✅ Approve</button><button type="button" class="ib-btn no" data-ib-no="' + esc(c.key) + '">Not approved</button>';
+    h = h.replace('<div class="ib-bs">', holdHtml(c) + (c.madeBy ? '<div class="ib-made">' + esc(c.madeBy) + '</div>' : '') + '<div class="ib-bs">');   /* patch CARDSRC */
+    if (c.act === 'server') h += (c.hold && c.hold.active ? '<button type="button" class="ib-btn go" disabled>⛔ On hold — not sent</button>' : '<button type="button" class="ib-btn go" data-ib-ok="' + esc(c.key) + '">✅ Approve</button>') + '<button type="button" class="ib-btn no" data-ib-no="' + esc(c.key) + '">Not approved</button>';
     h += '<button type="button" class="ib-btn" data-ib-sheetx>Close</button></div>';
   }
   return h + '</div></div>';
@@ -248,6 +289,7 @@ function paint(){
   h += '<div class="ib-role">' + (d.roleLabel ? 'Your screen: <b>' + esc(d.roleLabel) + '</b> · ' : '') + 'Everything that needs a person, in one place.</div>';
   h += '<div class="ib-tabs"><button type="button" class="ib-tab' + (S.tab === 'mine' ? ' on' : '') + '" data-ib-tab="mine">Waiting on me' + (d.counts ? ' (' + arr(d.cards).filter(function(c){ return !S.gone[c.key]; }).length + ')' : '') + '</button>'
     + (admin ? '<button type="button" class="ib-tab' + (S.tab === 'all' ? ' on' : '') + '" data-ib-tab="all">Everything</button><button type="button" class="ib-tab' + (S.tab === 'rules' ? ' on' : '') + '" data-ib-tab="rules">⚙ Auto-approve rules</button>' : '') + '</div></div><div class="ib-b">';
+  if (S.job && S.tab !== 'rules') h += '<div class="ib-batch" data-ib-jobf="' + esc(S.job.pid) + '"><span>Only this job: <b>' + esc(S.job.name || 'this job') + '</b></span><button type="button" class="ib-btn" data-ib-alljobs>Show every job</button></div>';   /* patch MONEYSTRIP */
   if (S.tab === 'rules') h += rulesHtml();
   else if (S.loading && !S.data) h += '<div class="ib-empty">Loading…</div>';
   else if (S.err) h += '<div class="ib-empty" style="color:#b91c1c">' + esc(S.err) + '</div>';
@@ -264,6 +306,7 @@ function onClick(e){
   var t = e.target.closest ? e.target.closest('button,input,[data-ib-sheetbg]') : null; if (!t) return;
   var g = function(a){ return t.getAttribute(a); };
   if (t.hasAttribute('data-ib-close')) return close();
+  if (t.hasAttribute('data-ib-alljobs')) { S.job = null; paint(); return; }   /* patch MONEYSTRIP */
   if (g('data-ib-tab')) { S.tab = g('data-ib-tab'); if (S.tab === 'rules') loadRules(); else load(); paint(); return; }
   if (g('data-ib-risk')) { S.risk = g('data-ib-risk'); paint(); return; }
   if (t.hasAttribute('data-ib-batch')) return batchOpen();
@@ -275,7 +318,9 @@ function onClick(e){
   if (g('data-ib-no') && (c = find(g('data-ib-no')))) { S.sheet = null; return decide(c, 'reject'); }
   if (g('data-ib-nosend') && (c = find(g('data-ib-nosend')))) return decide(c, 'nosend');
   if (g('data-ib-review') && (c = find(g('data-ib-review')))) return sheetCard(c);
+  if (g('data-ib-release') && (c = find(g('data-ib-release')))) return releaseHold(c);   /* patch CARDSRC */
   if (g('data-ib-open') && (c = find(g('data-ib-open')))) { S.sheet = null; return openReal(c); }
+  if (g('data-ib-nudgedone') && (c = find(g('data-ib-nudgedone')))) return nudgeDone(c, t);   /* NUDGEPM */
   if (g('data-ib-pauseall') != null) return saveRule({ paused: g('data-ib-pauseall') === '1' });
   if (t.hasAttribute('data-ib-rsave')) { var row = t.closest('[data-ib-rule]'), q = function(sel){ return row.querySelector(sel); };
     return saveRule({ kind: row.getAttribute('data-ib-rule'), on: q('[data-ib-ron]').checked, cap: q('[data-ib-rcap]').value, waitH: q('[data-ib-rwait]').value, customerOk: q('[data-ib-rcust]') ? q('[data-ib-rcust]').checked : undefined, rulePaused: q('[data-ib-rpause]') ? q('[data-ib-rpause]').checked : undefined }); }
@@ -283,8 +328,8 @@ function onClick(e){
 function loadRules(){ S.rules = null; call({ op: 'rules' }).then(function(j){ S.rules = j && j.ok ? j : { admin: false }; paint(); }); }
 function saveRule(b){ call(Object.assign({ op: 'rules_set' }, b)).then(function(j){ if (!j || !j.ok) { toast('Not saved: ' + s(j && j.error)); return; } toast('Saved.'); loadRules(); }); }
 
-function open(key){ S.open = true; if (key) S.want = key; if (S.tab === 'rules') S.tab = 'mine'; paint(); load(); report(); flush(); }
-function close(){ S.open = false; S.sheet = null; var b = D.getElementById('gc-inbox'); if (b) b.remove(); if (/^#inbox/.test(location.hash || '')) { try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {} } }
+function open(key, opt){ S.job = opt && opt.job && typeof opt.job === 'object' ? { pid: s(opt.job.pid), name: s(opt.job.name), keys: arr(opt.job.keys).map(s), ids: arr(opt.job.ids).map(s) } : null; S.open = true; if (key) S.want = key; if (S.tab === 'rules') S.tab = 'mine'; paint(); load(); report(); flush(); }
+function close(){ S.job = null; S.open = false; S.sheet = null; var b = D.getElementById('gc-inbox'); if (b) b.remove(); if (/^#inbox/.test(location.hash || '')) { try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {} } }
 
 /* the CRM page's own approvals → kept on the server (event-driven, at most every 5 minutes; no timer) */
 var REP = { sig: '', at: 0 };

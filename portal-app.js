@@ -27,7 +27,7 @@ var L = {
     pct: '% done', postProgress: 'Post progress', progressNote: 'What got done today', noProgress: 'No progress posted yet.',
     noPunch: 'No punch items for you on this job.', markDone: 'Mark done with a photo', isDone: 'Done', due: 'due',
     newInvoice: '🧾 Send an invoice', amount: 'Amount', invNum: 'Your invoice #', againstScope: 'For', whole: 'This job', invFile: 'Invoice (PDF or photo)', invNote: 'Note (optional)',
-    payRule: 'Invoices in by Wednesday are paid the Friday of the following week; later invoices are paid the Friday after that. GrayCo may mark an invoice Pay ASAP. Send invoices to invoices@grayco-cs.com (include the job name/PO).', stSubmitted: 'Submitted', stApproved: 'Approved', stScheduled: 'Scheduled for Friday pay', stPaid: 'Paid', stDeclined: 'Not approved — call the office', noInvoices: 'No invoices yet.', payOn: 'pay date', paidOn: 'paid',
+    payRule: 'Invoices in by Wednesday are paid the Friday of the following week; later invoices are paid the Friday after that. Only a GrayCo admin can move one invoice up to that same week’s Friday. Send invoices to invoices@grayco-cs.com (include the job name/PO).', stSubmitted: 'Submitted', stApproved: 'Approved', stScheduled: 'Scheduled for Friday pay', stPaid: 'Paid', stDeclined: 'Not approved — call the office', noInvoices: 'No invoices yet.', payOn: 'pay date', paidOn: 'paid',
     lien: 'A signed lien waiver is required for this job. Upload it under Papers.',
     msgPh: 'Write a message', noMsgs: 'No messages yet. Write to your Project Manager here.', read: 'Read', sentM: 'Sent', attach: '📎 Photo / file',
     w9: 'W-9', coi: 'Insurance certificate (COI)', agreement: 'Agreement with GrayCo', lienW: 'Lien waivers', onFile: 'On file', missing: 'Not on file', sentFile: 'Sent — GrayCo is filing it', expires: 'Expires', expired: 'Expired', upload: 'Upload', uploadNew: 'Upload new', expDate: 'Date it runs out', language: 'Language', score: 'Your GrayCo scorecard', scoreShow: 'Show my scorecard', scoreHide: 'Hide', scoreTips: 'How to raise it', scoreNote: 'From your on-time work, punch items, callbacks, paperwork and your PM\u2019s rating. Only you and GrayCo see it.',
@@ -55,7 +55,7 @@ var L = {
     pct: '% hecho', postProgress: 'Publicar avance', progressNote: 'Lo que se hizo hoy', noProgress: 'Todavía no hay avance publicado.',
     noPunch: 'No tiene pendientes en este trabajo.', markDone: 'Marcar hecho con una foto', isDone: 'Hecho', due: 'para el',
     newInvoice: '🧾 Enviar una factura', amount: 'Monto', invNum: 'Su factura #', againstScope: 'Por', whole: 'Este trabajo', invFile: 'Factura (PDF o foto)', invNote: 'Nota (opcional)',
-    payRule: 'Las facturas recibidas antes del miércoles se pagan el viernes de la semana siguiente; las demás, el viernes posterior. GrayCo puede marcar una factura como Pay ASAP. Envíe las facturas a invoices@grayco-cs.com (con el nombre del trabajo y el PO).', stSubmitted: 'Enviada', stApproved: 'Aprobada', stScheduled: 'Programada para el pago del viernes', stPaid: 'Pagada', stDeclined: 'No aprobada — llame a la oficina', noInvoices: 'Todavía no hay facturas.', payOn: 'fecha de pago', paidOn: 'pagada',
+    payRule: 'Las facturas recibidas hasta el miércoles se pagan el viernes de la semana siguiente; las demás, el viernes posterior. Solo un administrador de GrayCo puede adelantar una factura al viernes de esa misma semana. Envíe las facturas a invoices@grayco-cs.com (con el nombre del trabajo y el PO).', stSubmitted: 'Enviada', stApproved: 'Aprobada', stScheduled: 'Programada para el pago del viernes', stPaid: 'Pagada', stDeclined: 'No aprobada — llame a la oficina', noInvoices: 'Todavía no hay facturas.', payOn: 'fecha de pago', paidOn: 'pagada',
     lien: 'Este trabajo requiere una renuncia de gravamen (lien waiver) firmada. Súbala en Papeles.',
     msgPh: 'Escriba un mensaje', noMsgs: 'Todavía no hay mensajes. Escríbale a su Gerente de Proyecto aquí.', read: 'Leído', sentM: 'Enviado', attach: '📎 Foto / archivo',
     w9: 'W-9', coi: 'Certificado de seguro (COI)', agreement: 'Acuerdo con GrayCo', lienW: 'Renuncias de gravamen', onFile: 'En archivo', missing: 'No está en archivo', sentFile: 'Enviado — GrayCo lo está archivando', expires: 'Vence', expired: 'Vencido', upload: 'Subir', uploadNew: 'Subir nuevo', expDate: 'Fecha en que vence', language: 'Idioma', score: 'Su calificación con GrayCo', scoreShow: 'Ver mi calificación', scoreHide: 'Ocultar', scoreTips: 'Cómo subirla', scoreNote: 'Según trabajos a tiempo, pendientes, llamadas de garantía, papeles y la calificación de su gerente. Solo usted y GrayCo la ven.',
@@ -767,6 +767,7 @@ function home(){
      the small 📲 line. The bid list lives in the Bids tab. */
   ssCss();
   var v = HOME, out = [];
+  var hb = holdCard(); if (hb) out.push(hb);   /* patch SUBREVIEW: ⛔ expired COI / 📝 lien waiver needed — first */
   var sp = spCard(); if (sp) out.push(sp);   /* patch PORTALDOCS2: ✍️ Waiting for your signature — at the top */
   var ts = tsCard(); if (ts) out.push(ts);
   var today = v.today || [], tIds = today.map(function(x){ return x.id; }), jIds = (v.jobs || []).map(function(j){ return j.id; });
@@ -780,13 +781,35 @@ function home(){
     .concat(today.map(function(x){ return todayCard(x, needs.filter(function(n){ return jobNeed(n) && n.pid === x.id; }).map(function(n){ return needRow(n, true); })); }))
     .concat(today.length ? [] : [h('div', { class: 'muted', text: t('noToday') })])
     .concat(loose.length || pgN.length ? [h('div', { class: 'ss-needs', 'data-needs': '1' }, pgN.concat(loose.map(function(n){ return needRow(n); })))] : [])));
+  var tmc = tomorrowCard(); if (tmc) out.push(tmc);   /* patch SCHEDREVIEW: the evening reminder is this portal notice now */
   var G = jobGroups(v.jobs || []), cur = G.now.concat(G.next);
   out.push(h('section', { class: 'card myjobs', 'data-myjobs': '1' }, [h('h2', { text: t('ssMyJobs') + (cur.length ? ' (' + cur.length + ')' : '') })]
     .concat(cur.length ? cur.map(myJobRow) : [h('div', { class: 'empty', text: t('noJobs') })])
     .concat(G.done.length ? [h('div', { class: 'ss-doneh', 'data-jobs-done': String(G.done.length), text: t('jobsDone') + ' (' + G.done.length + ')' })].concat(G.done.map(myJobRow)) : [])));
   var pm = cur[0] ? cur[0].pm : (v.jobs || [])[0] && v.jobs[0].pm;
   out.push(contactCard(pm && pm.name && pm.name !== 'GrayCo office' ? t('pm') : t('office'), pm ? pm.name : t('office'), pm ? pm.phone : OFFICE, pm ? pm.email : 'office@grayco-cs.com'));
+  if (HOME && HOME.bids && HOME.bids.state === 'approved') out.push(bidSiteCard());   /* patch SUBREVIEW: the bid site, already signed in */
   return out;
+}
+/* patch SUBREVIEW (owner 12/14): 2. an expired COI on an active job — no new dates and pay on hold until a current one is on file;
+   7. a job where GrayCo needs a signed lien waiver with each payment. Their own jobs only (the server's holds). */
+function holdCard(){
+  var hd = (HOME && HOME.holds) || {}, es = LANG === 'es', kids = [];
+  if (hd.coi && hd.coi.held) kids.push(h('div', { 'data-hold': 'coi', style: 'background:#FEE2E2;border:2px solid #DC2626;color:#7F1D1D;border-radius:12px;padding:12px 14px;margin-bottom:8px' }, [
+    h('b', { text: es ? '⛔ Su certificado de seguro (COI) venció el ' + dt(hd.coi.exp) : '⛔ Your insurance certificate (COI) expired on ' + dt(hd.coi.exp) }),
+    h('div', { style: 'margin-top:4px', text: es ? 'Mientras tanto no se pueden poner fechas nuevas y sus pagos están en espera' + (hd.coi.jobs && hd.coi.jobs.length ? ' (' + hd.coi.jobs.join(', ') + ')' : '') + '. Suba el certificado vigente en Papeles; GrayCo lo confirma y todo sigue.' : 'Until a current certificate is on file, new schedule dates are on hold and your pay is on hold' + (hd.coi.jobs && hd.coi.jobs.length ? ' (' + hd.coi.jobs.join(', ') + ')' : '') + '. Upload the current certificate under Papers — once GrayCo confirms it, everything goes on.' })]));
+  (hd.lien || []).forEach(function(j){ kids.push(h('div', { 'data-hold': 'lien', style: 'background:#FEF3C7;border:1px solid #D97706;color:#78350F;border-radius:12px;padding:10px 14px;margin-bottom:8px' }, [
+    h('b', { text: (es ? '📝 Exención de gravamen requerida — ' : '📝 Lien waiver required — ') + (j.job || '') }),
+    h('div', { style: 'margin-top:4px', text: es ? 'En este trabajo cada pago espera su exención de gravamen firmada. Fírmela aquí en su portal (✍️ Para firmar) cuando aparezca.' : 'On this job each payment waits for your signed lien waiver. Sign it here in your portal (✍️ To sign) when it shows up.' })])); });
+  return kids.length ? h('section', { class: 'card', 'data-holds': '1' }, kids) : null;
+}
+function bidSiteCard(){
+  var es = LANG === 'es', msg = h('div', { class: 'muted', style: 'margin-top:6px' });
+  var b = h('button', { type: 'button', class: 'btn', 'data-bids-open': '1', text: es ? '🏗 Abrir el sitio de licitaciones (ya con su sesión)' : '🏗 Open the bid site (already signed in)', on: { click: function(){
+    b.disabled = true; msg.textContent = '';
+    api('p-bids-open', {}).then(function(r){ if (r && r.url) location.href = r.url; else b.disabled = false; }, function(e){ b.disabled = false; msg.textContent = (e && e.message) || t('failed'); });
+  } } });
+  return h('section', { class: 'card', 'data-bids-card': '1' }, [h('div', { class: 'muted', text: es ? 'Licitaciones: el mismo correo y contraseña en bids.grayco-cs.com.' : 'Bidding: the same e-mail and password work on bids.grayco-cs.com.' }), b, msg]);
 }
 function jobGroups(list){
   var today = todayYmd(), G = { now: [], next: [], done: [] };
@@ -1066,7 +1089,7 @@ function makeInvoiceSheet(pid0){
 Object.assign(L.en, { ssSched: 'Schedule', ssBids: 'Bids', ssMyJobs: '🏠 My jobs', ssToSign: '✍ To sign', ssSignCo: 'Change order', ssSignScope: 'Sub agreement', ssSignBtn: 'Review & sign ›', ssSignQ: 'you asked a question',
   ssPmL: 'Your PM', ssScopeL: 'Your scope', ssSigned: 'Signed ✓', ssNotSigned: 'To sign', ssDocsL: 'Plans & documents', ssDocsNone: 'No plans posted yet — tap 📄 Request plans on the job.', ssDocsLoading: 'Loading plans…',
   ssOpenJob: '📂 Everything on this job', ssMsgs: '💬 Messages', ssInvBtn: '💵 Invoice this job', ssBidBtn: '🔨 Jobs open for bids', ssBidHide: 'Hide jobs to bid', ssBidJoin: '🔨 Bid on GrayCo jobs',
-  ssHowPaid: '💵 How to get paid', ssStep1: 'Pick your job.', ssStep2: 'Upload your invoice (PDF or a photo) — or tap ⚡ Quick invoice and just type the amount.', ssStep3: 'Invoices in by Wednesday are paid the following Friday.', ssStep4: 'Watch it here: Submitted → Approved → Scheduled → Paid.',
+  ssHowPaid: '💵 How to get paid', ssStep1: 'Pick your job.', ssStep2: 'Upload your invoice (PDF or a photo) — or tap ⚡ Quick invoice and just type the amount.', ssStep3: 'Invoices in by Wednesday are paid the Friday of the following week.', ssStep4: 'Watch it here: Submitted → Approved → Scheduled → Paid.',
   ssOrEmail: 'Or e-mail it to', ssUpload: '📄 Upload an invoice', ssUploadHint: 'Have an invoice already? Send the PDF or a photo of it.', ssQuick: '⚡ Quick invoice', ssQuickHint: 'No invoice? Type the amount (e.g. $300 for this job) — we make the invoice for you.',
   ssNeedFile: 'Pick your invoice file (PDF or a photo) first.', ssQiTitle: '⚡ Quick invoice', ssQiAmt: 'Amount ($)', ssQiNote: 'What it is for (optional)', ssQiNotePh: 'e.g. Drywall hang — 1st floor', ssQiSend: '📨 Send invoice',
   ssQiNeed: 'Type the amount — more than $0.', ssQiWork: 'Work on', ssQiDone: 'Invoice sent to GrayCo', ssQiKeep: 'Save this PDF for your records:', ssQiOk: 'Done',
@@ -1076,7 +1099,7 @@ Object.assign(L.en, { ssSched: 'Schedule', ssBids: 'Bids', ssMyJobs: '🏠 My jo
 Object.assign(L.es, { ssSched: 'Horario', ssBids: 'Ofertas', ssMyJobs: '🏠 Mis trabajos', ssToSign: '✍ Para firmar', ssSignCo: 'Orden de cambio', ssSignScope: 'Acuerdo de subcontrato', ssSignBtn: 'Revisar y firmar ›', ssSignQ: 'usted hizo una pregunta',
   ssPmL: 'Su gerente', ssScopeL: 'Su alcance', ssSigned: 'Firmado ✓', ssNotSigned: 'Para firmar', ssDocsL: 'Planos y documentos', ssDocsNone: 'Todavía no hay planos — toque 📄 Pedir planos en el trabajo.', ssDocsLoading: 'Cargando planos…',
   ssOpenJob: '📂 Todo de este trabajo', ssMsgs: '💬 Mensajes', ssInvBtn: '💵 Facturar este trabajo', ssBidBtn: '🔨 Trabajos para ofertar', ssBidHide: 'Ocultar trabajos para ofertar', ssBidJoin: '🔨 Ofertar en trabajos GrayCo',
-  ssHowPaid: '💵 Cómo cobrar', ssStep1: 'Escoja su trabajo.', ssStep2: 'Suba su factura (PDF o una foto) — o toque ⚡ Factura rápida y solo escriba el monto.', ssStep3: 'Las facturas recibidas hasta el miércoles se pagan el viernes siguiente.', ssStep4: 'Sígala aquí: Enviada → Aprobada → Programada → Pagada.',
+  ssHowPaid: '💵 Cómo cobrar', ssStep1: 'Escoja su trabajo.', ssStep2: 'Suba su factura (PDF o una foto) — o toque ⚡ Factura rápida y solo escriba el monto.', ssStep3: 'Las facturas recibidas hasta el miércoles se pagan el viernes de la semana siguiente.', ssStep4: 'Sígala aquí: Enviada → Aprobada → Programada → Pagada.',
   ssOrEmail: 'O envíela a', ssUpload: '📄 Subir una factura', ssUploadHint: '¿Ya tiene factura? Envíe el PDF o una foto.', ssQuick: '⚡ Factura rápida', ssQuickHint: '¿No tiene factura? Escriba el monto (ej. $300 por este trabajo) — nosotros hacemos la factura.',
   ssNeedFile: 'Primero escoja el archivo de su factura (PDF o foto).', ssQiTitle: '⚡ Factura rápida', ssQiAmt: 'Monto ($)', ssQiNote: 'Para qué es (opcional)', ssQiNotePh: 'ej. Colgar drywall — 1er piso', ssQiSend: '📨 Enviar factura',
   ssQiNeed: 'Escriba el monto — más de $0.', ssQiWork: 'Trabajo en', ssQiDone: 'Factura enviada a GrayCo', ssQiKeep: 'Guarde este PDF para sus registros:', ssQiOk: 'Listo',
@@ -1228,6 +1251,7 @@ function schedTab(){
   var G = jobGroups(HOME.jobs || []), cur = G.now.concat(G.next);
   out.push(card(t('ssJobDates'), cur.length ? cur.map(function(j){ return h('div', { class: 'line' }, [h('span', { text: j.name }), h('span', { text: [j.start ? t('starts') + ' ' + dt(j.start) : '', j.end ? t('ends') + ' ' + dt(j.end) : ''].filter(Boolean).join(' · ') || t('ssNoDates') })]); }) : [h('div', { class: 'empty', text: t('noJobs') })]));
   out.push(card(t('avail'), [h('button', { type: 'button', class: 'btn', text: '📅 ' + t('availBtn'), on: { click: availSheet } })]));   /* patch X10 */
+  out.push(textOptCard());   /* patch SCHEDREVIEW: the sub's own opt-in for schedule texts */
   return out;
 }
 function isPdfFile(f){ return !!f && (/pdf/i.test(f.type || '') || /\.pdf$/i.test(f.name || '')); }
@@ -2112,16 +2136,52 @@ function signup(opts){
    page (Overview). The sub adds entries (start, end or number of days, Sat/Sun or not, start time, task prefilled with their trade, crew,
    notes; the job's address and PO go with it, read-only) → GrayCo's company schedule by itself (portal-access p-sched; _lib/subsched.js).
    Change / cancel until the first day starts. ── */
-Object.assign(L.en, { msT: '📅 My schedule for this job', msHow: 'Pick the days you will work this job. GrayCo\'s company schedule updates by itself, and your PM is told.', msAdd: '➕ Add my days', msNone: 'No days entered yet.',
+Object.assign(L.en, { msT: '📅 My schedule for this job', msHow: 'Pick the days you will work this job. Your PM approves them before they go on GrayCo\'s schedule.', msAdd: '➕ Add my days', msNone: 'No days entered yet.',
   msStart: 'First day', msEnd: 'Last day', msOr: 'or number of work days', msWknd: 'Include Saturday / Sunday', msTime: 'Start time (optional)', msTask: 'Task — what you will do', msCrew: 'Crew size (optional)', msNotes: 'Notes (optional)',
-  msSave: 'Save to GrayCo\'s schedule', msSaved: 'Saved — it is on GrayCo\'s schedule', msUpd: 'Updated — GrayCo\'s schedule moved with it', msCanc: 'Cancelled — those days came off GrayCo\'s schedule', msEdit: '✏️ Change', msCancel: '✕ Cancel these days',
-  msCancelQ: 'Take these days off GrayCo\'s schedule?', msCancelSure: 'Yes — take these days off', msLocked: '🔒 Started — message your PM to change it', msConf: '✅ Confirmed by GrayCo', msWait: '⏳ On GrayCo\'s schedule — waiting for your PM to confirm', msMove: '📨 GrayCo asks you to move this:',
+  msSave: 'Send to my PM for approval', msSaved: 'Sent — waiting for your PM to approve', msUpd: 'Sent — the change waits for your PM to approve', msCanc: 'Sent — your PM will approve taking these days off', msEdit: '✏️ Change', msCancel: '✕ Cancel these days',
+  msCancelQ: 'Take these days off GrayCo\'s schedule?', msCancelSure: 'Yes — take these days off', msLocked: '🔒 Started — message your PM to change it', msConf: '✅ Approved — on GrayCo\'s schedule', msWait: '✅ On GrayCo\'s schedule', msMove: '📨 GrayCo asks you to move this:',
   msDays: '{n} days', msDay: '1 day', msCrewN: 'Crew of {n}', msAddrPo: 'Goes with it (from the job):', msEditT: 'Change my days', msNewT: 'Add my days', msFrom: 'from', msPick: 'Pick the first day.' });
-Object.assign(L.es, { msT: '📅 Mi horario para este trabajo', msHow: 'Escoja los días que va a trabajar en este trabajo. El calendario de GrayCo se actualiza solo y su PM recibe el aviso.', msAdd: '➕ Agregar mis días', msNone: 'Todavía no ha puesto días.',
+Object.assign(L.es, { msT: '📅 Mi horario para este trabajo', msHow: 'Escoja los días que va a trabajar en este trabajo. Su PM los aprueba antes de que entren al calendario de GrayCo.', msAdd: '➕ Agregar mis días', msNone: 'Todavía no ha puesto días.',
   msStart: 'Primer día', msEnd: 'Último día', msOr: 'o número de días de trabajo', msWknd: 'Incluir sábado / domingo', msTime: 'Hora de inicio (opcional)', msTask: 'Tarea — lo que va a hacer', msCrew: 'Tamaño del equipo (opcional)', msNotes: 'Notas (opcional)',
-  msSave: 'Guardar en el calendario de GrayCo', msSaved: 'Guardado — está en el calendario de GrayCo', msUpd: 'Cambiado — el calendario de GrayCo se movió también', msCanc: 'Cancelado — esos días salieron del calendario de GrayCo', msEdit: '✏️ Cambiar', msCancel: '✕ Cancelar estos días',
-  msCancelQ: '¿Quitar estos días del calendario de GrayCo?', msCancelSure: 'Sí — quitar estos días', msLocked: '🔒 Ya empezó — mándele un mensaje a su PM para cambiarlo', msConf: '✅ Confirmado por GrayCo', msWait: '⏳ En el calendario de GrayCo — esperando que su PM confirme', msMove: '📨 GrayCo le pide mover esto:',
+  msSave: 'Mandar a mi PM para aprobar', msSaved: 'Enviado — esperando que su PM lo apruebe', msUpd: 'Enviado — el cambio espera la aprobación de su PM', msCanc: 'Enviado — su PM aprobará quitar estos días', msEdit: '✏️ Cambiar', msCancel: '✕ Cancelar estos días',
+  msCancelQ: '¿Quitar estos días del calendario de GrayCo?', msCancelSure: 'Sí — quitar estos días', msLocked: '🔒 Ya empezó — mándele un mensaje a su PM para cambiarlo', msConf: '✅ Aprobado — en el calendario de GrayCo', msWait: '✅ En el calendario de GrayCo', msMove: '📨 GrayCo le pide mover esto:',
   msDays: '{n} días', msDay: '1 día', msCrewN: 'Equipo de {n}', msAddrPo: 'Va con esto (del trabajo):', msEditT: 'Cambiar mis días', msNewT: 'Agregar mis días', msFrom: 'desde', msPick: 'Escoja el primer día.' });
+/* patch SCHEDREVIEW (owner 12/13): every pick / change waits for the PM — "⏳ Pending" until approved; nothing is on GrayCo's schedule before */
+Object.assign(L.en, { srPend: '⏳ Pending — waiting for your PM to approve. Not on GrayCo\'s schedule yet.', srChg: '⏳ Change pending — your PM approves it first. Until then your approved days stay:', srCanc: '⏳ Cancel pending — your PM approves it first. Until then these days stay on the schedule.',
+  srDecl: '✖ Not approved by your PM:', srDeclHow: 'Change the days and send them again, or message your PM.', tmT: '📅 Tomorrow', tmNone: 'Nothing on GrayCo\'s schedule for you tomorrow.', tmHow: 'Your work on GrayCo\'s schedule for tomorrow. Can\'t make it? Tap the job and use "Can\'t make it / running late".',
+  toT: '📱 Schedule text reminders', toHow: 'Get a text about an hour before each scheduled start. Off unless you turn it on. Never between 6 PM and 7 AM. Reply STOP any time to stop.', toOn: 'Text me schedule reminders', toSaved: 'Saved', toNotReady: 'GrayCo\'s texting is not set up yet — your choice is saved and texts start once it is.', toBlocked: 'GrayCo turned schedule texts off for your company — ask your PM.' });
+Object.assign(L.es, { srPend: '⏳ Pendiente — esperando que su PM lo apruebe. Todavía no está en el calendario de GrayCo.', srChg: '⏳ Cambio pendiente — su PM lo aprueba primero. Mientras tanto sus días aprobados se quedan:', srCanc: '⏳ Cancelación pendiente — su PM la aprueba primero. Mientras tanto estos días siguen en el calendario.',
+  srDecl: '✖ Su PM no lo aprobó:', srDeclHow: 'Cambie los días y mándelos otra vez, o escríbale a su PM.', tmT: '📅 Mañana', tmNone: 'Nada para usted en el calendario de GrayCo mañana.', tmHow: 'Su trabajo en el calendario de GrayCo para mañana. ¿No puede ir? Abra el trabajo y use "No puedo ir / voy tarde".',
+  toT: '📱 Recordatorios por texto', toHow: 'Reciba un texto como una hora antes de cada inicio programado. Apagado a menos que lo prenda. Nunca entre 6 PM y 7 AM. Responda STOP para parar.', toOn: 'Mandarme recordatorios por texto', toSaved: 'Guardado', toNotReady: 'Los textos de GrayCo todavía no están listos — su opción queda guardada y empiezan cuando estén.', toBlocked: 'GrayCo apagó los textos para su compañía — pregúntele a su PM.' });
+function srState(e){
+  var box = 'background:#fffbeb;color:#78350f;border-left:3px solid #d97706';
+  if (e.appr === 'pending') return h('div', { class: 'how', 'data-ms-state': 'pending', style: box, text: t('srPend') });
+  if (e.appr === 'declined') return h('div', { class: 'how', 'data-ms-state': 'declined', style: 'background:#fef2f2;color:#7f1d1d;border-left:3px solid #dc2626' }, [h('b', { text: t('srDecl') }), h('div', { text: (e.declined && e.declined.note) || '' }), h('div', { class: 'muted', text: t('srDeclHow') })]);
+  if (e.prop && e.prop.cancel) return h('div', { class: 'how', 'data-ms-state': 'cancel-pending', style: box, text: t('srCanc') });
+  if (e.prop) return h('div', { class: 'how', 'data-ms-state': 'change-pending', style: box }, [h('div', { text: t('srChg') + ' ' + msLine(e) }), h('div', { text: '→ ' + msLine(e.prop) })]);
+  return null;
+}
+function tomorrowCard(){
+  var T = HOME && HOME.tomorrow; if (!T || !T.day) return null;
+  var L2 = T.items || [];
+  return h('section', { class: 'card', 'data-tomorrow': T.day }, [h('h2', { text: t('tmT') + ' · ' + dts(T.day) }), h('div', { class: 'muted', text: L2.length ? t('tmHow') : t('tmNone') })].concat(L2.map(function(x){
+    return h('div', { class: 'post', 'data-tm-item': x.id }, [h('div', { class: 'row' }, [h('b', { text: x.job }), x.time ? h('span', { class: 'muted', text: x.time }) : null]), x.title ? h('div', { text: x.title }) : null,
+      x.address ? h('div', null, [h('span', { text: x.address }), ' ', x.maps ? h('a', { href: x.maps, target: '_blank', rel: 'noopener', class: 'lnk', text: '📍 ' + t('maps') }) : null]) : null,
+      h('button', { type: 'button', class: 'lnk', text: t('open') + ' ›', on: { click: function(){ openJob(x.pid, 'scope'); } } })]);
+  })));
+}
+function textOptCard(){
+  var O = (HOME && HOME.textOpt) || { on: false, ready: false };
+  var cb = h('input', { type: 'checkbox', id: 'toOn' }); cb.checked = !!O.on; if (O.blocked) cb.disabled = true;
+  var msg = h('div', { class: 'muted', id: 'toMsg', role: 'status', text: O.blocked ? t('toBlocked') : (O.on && !O.ready ? t('toNotReady') : '') });
+  cb.addEventListener('change', function(){
+    cb.disabled = true;
+    api('p-textopt', { on: cb.checked }).then(function(r){ cb.disabled = false; if (HOME) HOME.textOpt = r.textOpt; cb.checked = !!(r.textOpt && r.textOpt.on); msg.textContent = r.textOpt && r.textOpt.on && !r.textOpt.ready ? t('toNotReady') : ''; toast(t('toSaved')); },
+      function(x){ cb.disabled = false; cb.checked = !cb.checked; toast(x.message, true); });
+  });
+  return h('section', { class: 'card', id: 'textOpt', 'data-text-opt': O.on ? 'on' : 'off' }, [h('h2', { text: t('toT') }), h('div', { class: 'muted', text: t('toHow') }),
+    h('label', { class: 'fld', style: 'flex-direction:row;align-items:center;gap:8px;margin-top:8px' }, [cb, h('span', { text: t('toOn') })]), msg]);
+}
 function msTime(v){ var m = /^(\d{2}):(\d{2})$/.exec(String(v || '')); if (!m) return ''; var hr = +m[1], ap = hr >= 12 ? 'PM' : 'AM'; hr = hr % 12 || 12; return hr + ':' + m[2] + ' ' + ap; }
 function msLine(e){ var n = (e.days || []).length; return dts(e.start) + (e.end && e.end !== e.start ? ' – ' + dts(e.end) : '') + ' · ' + (n === 1 ? t('msDay') : t('msDays', { n: n })) + (e.time ? ' · ' + t('msFrom') + ' ' + msTime(e.time) : ''); }
 function mySchedCard(){
@@ -2131,7 +2191,7 @@ function mySchedCard(){
   if (!list.length) kids.push(h('div', { class: 'empty', id: 'msNone', text: t('msNone') }));
   list.forEach(function(e){
     var st = e.moveAsk ? h('div', { class: 'how', 'data-ms-move': e.id, style: 'background:#fff7ed;color:#7c2d12;border-left:3px solid #f97316' }, [h('b', { text: t('msMove') }), h('div', { text: e.moveAsk.text })])
-      : h('div', { class: 'muted', 'data-ms-state': e.confirmed ? 'confirmed' : 'waiting', text: e.confirmed ? t('msConf') : t('msWait') });
+      : srState(e) || h('div', { class: 'muted', 'data-ms-state': e.confirmed ? 'confirmed' : 'waiting', text: e.confirmed ? t('msConf') : t('msWait') });
     var acts = e.editable ? h('div', { class: 'btns' }, [h('button', { type: 'button', class: 'btn', 'data-ms-edit': e.id, text: t('msEdit'), on: { click: function(){ msForm(e); } } }),
       h('button', { type: 'button', class: 'btn', 'data-ms-cancel': e.id, text: t('msCancel'), on: { click: function(ev){ msCancel(e, ev.currentTarget); } } })]) : h('div', { class: 'muted', 'data-ms-locked': e.id, text: t('msLocked') });
     kids.push(h('div', { class: 'post', 'data-ms-entry': e.id }, [h('div', { class: 'row' }, [h('b', { text: e.task }), e.crew ? h('span', { class: 'pill now', text: t('msCrewN', { n: e.crew }) }) : null]),

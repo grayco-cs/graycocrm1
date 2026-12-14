@@ -182,6 +182,17 @@ async function op(who, body){
   const o = s(body.op);
   const R = function(code, out){ return { code: code, out: out }; };
 
+  /* patch PAYREVIEW: the server's payroll drafts (service-only store) — payroll staff only; gross pay and hours, never bank data */
+  if (o === 'payDrafts') {
+    if (!canPayroll(who)) return R(403, { ok: false, error: 'Payroll is for admins and the payroll office.' });
+    let list = []; try { list = await require('./_lib/payreview-srv.js').drafts(); } catch (e) { return R(200, { ok: false, error: 'Could not read the server drafts — try again.' }); }
+    return R(200, { ok: true, drafts: list });
+  }
+  if (o === 'payDraftApplied') {
+    if (!canPayroll(who)) return R(403, { ok: false, error: 'Payroll is for admins and the payroll office.' });
+    let hit = false; try { hit = await require('./_lib/payreview-srv.js').markApplied(s(body.draftId).slice(0, 80), { by: who.email, runId: s(body.runId).slice(0, 80) }); } catch (e) {}
+    return R(200, { ok: true, marked: hit });
+  }
   if (o === 'status') {
     const b = await bankReady();
     return R(200, { ok: true, bank: { ready: b.ready, missing: b.missing, reason: b.reason || '' }, api: apiState(),

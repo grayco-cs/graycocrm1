@@ -9,6 +9,9 @@
 //     operational texts (they carry no prices and nothing about customers).
 //   State (gc_lead_inbox_kv "gc_sub_confirm"): { rows: { <rowId>|<day>: { subId, sub, pid, job, title, day, start,
 //     phone, eveAt, mornAt, status: 'sent'|'confirmed'|'issue', confirmedAt, issueAt, reply, noReplyAt } } }
+//   patch SCHEDREVIEW (owner 12/13): NO evening text (the sub portal's 📅 Tomorrow notice replaces it); the morning check goes only to a
+//     sub who turned "Text me schedule reminders" on themselves (sub portal → Schedule, or the bid portal), when Twilio is set up,
+//     never 6 PM–7 AM, never in ⏸ data-entry mode, STOP always wins. The staff switch is no longer needed (staffOff blocks one sub).
 //   patch SCHEDPLUS (owner 12/11): also the sub's own "Text me schedule reminders" (bid portal profile, default OFF, mirrored here as
 //     subs[id].self) — no schedule text unless BOTH the staff switch and the sub's own switch are on; subs: never 6 PM–7 AM.
 //   Texts (Central time; sub-texts-scheduled.js every 15 minutes):
@@ -21,6 +24,7 @@
 //   The sub portal's "Can't make it / running late" (portal-access.js p-late) → the same PM alert.
 'use strict';
 const SETTINGS_KEY = 'gc_sub_texts', STATE_KEY = 'gc_sub_confirm', TZ = 'America/Chicago';
+const EVENING_TEXT = false;   /* patch SCHEDREVIEW: the evening reminder is a portal notice only */
 const DEFAULT_START = '08:00', MORNING_LEAD_MIN = 60, WINDOW_MIN = 20, REPLY_HOURS = 36, KEEP_DAYS = 10;
 const YES = /^\s*(y|ye|yes|yep|yup|yeah|ya|ok|okay|k|confirm(ed)?|on my way|omw|here|i'?m here|at (the )?job|👍|👍🏻|👍🏼|👍🏽|👍🏾|👍🏿|✅|✔️?)\s*[.!]*\s*$/i;
 
@@ -61,7 +65,8 @@ function settings(v){
   Object.keys(o.subs && typeof o.subs === 'object' ? o.subs : {}).forEach(id => {
     const x = o.subs[id] || {}; if (!/^[A-Za-z0-9_.:-]{1,90}$/.test(id)) return;
     subs[id] = { on: x.on === true, phone: phone10(x.phone).length === 10 ? phone10(x.phone) : '', by: s(x.by).slice(0, 120), at: s(x.at).slice(0, 40) };
-    if (x.firstOff === true) subs[id].firstOff = true;   /* patch SUBPHOTOS: an admin turned the first-day portal text off for this sub */
+    if (x.firstOff === true) subs[id].firstOff = true;
+    if (x.staffOff === true) subs[id].staffOff = true;   /* patch SCHEDREVIEW: staff blocked schedule texts for this sub */   /* patch SUBPHOTOS: an admin turned the first-day portal text off for this sub */
     if (x.self === true) { subs[id].self = true; subs[id].selfAt = s(x.selfAt).slice(0, 40); } else if (x.selfAt) subs[id].selfAt = s(x.selfAt).slice(0, 40);   /* patch SCHEDPLUS: the sub's own "Text me schedule reminders" (bid portal), default off */
   });
   return { subs };
@@ -111,13 +116,14 @@ function due(data, set, st, nowMs){
   arr(data.schedule).filter(rowLive).forEach(x => {
     const pid = pidOf(x), p = jobs[pid]; if (!p || dead[pid] || !jobSigned(p)) return;
     const sub = subOfRow(x, subs); if (!sub) return;
-    const cfg = set.subs[s(sub.id)]; if (!cfg || !cfg.on || cfg.self !== true) return;   /* patch SCHEDPLUS: the staff switch AND the sub's own switch (bid portal, default off) */
+    const cfg = set.subs[s(sub.id)]; if (!cfg || cfg.self !== true || cfg.staffOff === true) return;   /* patch SCHEDREVIEW (owner 12/13, decision 6): the sub's OWN opt-in (sub portal / bid portal, default off) is the switch; texting must be set up (sub-texts.js); staff can still block one sub (staffOff) */
     const phone = subPhone(sub, set); if (!phone) return;
     const first = ymd(x.date), last = ymd(x.endDateSch || x.endDate || x.date) || first; if (!first) return;
     const start = parseTime(x.time); const startMin = start == null ? parseTime(DEFAULT_START) : start;
     const base = { subId: s(sub.id), sub: s(sub.company || sub.name), pid, job: s(p.name), address: s(p.address || p.jobAddress).split(',')[0], title: clip(s(x.title || x.type || 'work'), 80), phone, start: startMin, pm: s(p.pm || p.projectManager) };
-    /* evening before the FIRST day — the 5 PM hour (patch SCHEDPLUS: never 6 PM–7 AM for subs) */
-    if (first === tomorrow && c.min >= 17 * 60 && c.min < 18 * 60) {
+    /* evening before the FIRST day — patch SCHEDREVIEW (owner 12/13, decision 5): NO evening text any more; the sub portal shows it as the
+       "📅 Tomorrow" notice instead (portal-access pHome tomorrow). Kept off here so nothing goes in the evening. */
+    if (EVENING_TEXT && first === tomorrow && c.min >= 17 * 60 && c.min < 18 * 60) {
       const key = rowKey(x) + '|' + first, rec = st.rows[key] || {};
       if (!rec.eveAt) out.push({ kind: 'evening', key, rec: Object.assign({}, base, { day: first }),
         text: 'GrayCo: you\'re scheduled at ' + (base.address || base.job) + ' tomorrow ' + hhmm(startMin) + ' for ' + base.title + '. Reply Y to confirm, or text us if anything changes. Reply STOP to opt out.' });   /* patch LEGAL3: STOP wording on every schedule text */

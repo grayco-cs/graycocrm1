@@ -78,13 +78,15 @@ function fmtDue(d, t){
   const m = /^(\d{1,2}):(\d{2})/.exec(s(t)); if (m) { const h = +m[1] % 24; out += ' ' + ((h % 12) || 12) + ':' + m[2] + (h < 12 ? ' AM' : ' PM'); }
   return out;
 }
+/* patch BIDDATE: a machine-read date that looks wrong (past when read, a weekend / holiday, no year, unlabelled, documents disagree) is not stated as fact */
+function dueDoubt(rec){ try { return require('../../../biddate-core.js').check(rec, { now: _D.now() }).flag; } catch (e) { return false; } }
 function dueOf(due){ due = s(due); const m = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{1,2}:\d{2}))?/.exec(due); return m ? fmtDue(m[1], m[2]) : ''; }
 function noticeText(it, name){
   return '📌 @' + name + ' — you are the ' + ROLE[it.role] + ' on ' + (it.where ? it.where + ' ' : '') + '“' + clip(it.title || 'a job', 120) + '”'
-    + ' · ' + (it.due ? 'bid due ' + it.due : 'no bid due date yet') + (it.byName ? ' · assigned by ' + clip(it.byName, 40) : '') + '. ' + (it.said ? 'They said: ' + it.said + ' ' : '') + 'Open: ' + it.link;   /* LEADINFO: a lead — what the customer said */
+    + ' · ' + (it.dueCheck ? '⚠ bid date needs checking' : it.due ? 'bid due ' + it.due : 'no bid due date yet') + (it.byName ? ' · assigned by ' + clip(it.byName, 40) : '') + '. ' + (it.said ? 'They said: ' + it.said + ' ' : '') + 'Open: ' + it.link;   /* LEADINFO: a lead — what the customer said */
 }
 function textBody(it){
-  const head = 'GrayCo: you are the ' + ROLE[it.role] + ' on ', tail = (it.due ? ' — bid due ' + it.due : '') + (it.byName ? ' (by ' + clip(it.byName.split(/\s+/)[0], 20) + ')' : '') + ' — open: ' + bare(it.link);
+  const head = 'GrayCo: you are the ' + ROLE[it.role] + ' on ', tail = (it.dueCheck ? ' — bid date needs checking' : it.due ? ' — bid due ' + it.due : '') + (it.byName ? ' (by ' + clip(it.byName.split(/\s+/)[0], 20) + ')' : '') + ' — open: ' + bare(it.link);
   return head + clip(it.title || 'a job', Math.max(20, Math.min(90, MAX - head.length - tail.length))) + tail;
 }
 
@@ -113,6 +115,8 @@ async function announce(items, opts){
       pid: s(it.pid) || it.key, authorId: 'job-assign', authorName: 'Job assignments', text: noticeText(it, name), tags: [uid || e],
       mentions: [{ id: uid, e, n: name }], notify: [{ id: uid, e, n: name, why: 'mention' }], at, source: 'job-assign', link: it.link, role: ROLE[it.role] };
     if (it.bidJobId) msg.bidJobId = s(it.bidJobId);
+    if (s(it.leadId)) { msg.leadId = s(it.leadId); msg.onLead = s(it.leadId); }   /* patch BIDDATE: a lead's notice files on the lead's thread (not "Unsorted — pick a job") */
+    if (it.dueCheck) msg.dueCheck = true;
     try { rec.notice = await _D.post(msg); } catch (er) { rec.notice = false; }
     if (rec.notice) out.told++;
     /* the text: work hours only — outside them nothing is sent and nothing is held */
@@ -156,7 +160,7 @@ async function bidJob(old, job, actor, opts){
   const due = s(job.ourDue) ? fmtDue(job.ourDue, job.ourDueTime) : fmtDue(job.bidDueDate, job.bidDueTime);
   let link = 'https://bids.grayco-cs.com/?open=' + encodeURIComponent(s(job.id)); try { link = require('../subportal.js')._hub.PORTAL_ORIGIN + '/?open=' + encodeURIComponent(s(job.id)); } catch (e) {}
   const base = { key: threadOf(job), title: s(job.title), where: 'the bid portal job', due, link, pid: s(job.crmProjectId) || s(job.crmLeadId) || ('bidjob:' + s(job.id)),
-    by: low(actor && actor.email), byName: s(actor && (actor.name || actor.email)), bidJobId: s(job.id) };
+    by: low(actor && actor.email), byName: s(actor && (actor.name || actor.email)), bidJobId: s(job.id), leadId: !s(job.crmProjectId) && s(job.crmLeadId) ? s(job.crmLeadId) : '' };   /* patch BIDDATE */
   const items = ['pm', 'est'].filter(r => ch[r]).map(r => Object.assign({}, base, { role: r, email: ch[r], noText: true }));   /* patch ASSIGNTEXT: the text is the "new lead" text below, not textBody */
   const res = await announce(items, { ix, skip: opts.skip });
   try { res.assignText = await assignTexts(old && typeof old === 'object' ? old : null, job, actor, Object.assign({}, opts, { ix, link, due })); } catch (e) { res.assignText = { error: s(e && e.message) }; }   /* patch ASSIGNTEXT */   /* patch ADMINPOST: opts.skip = { email: true } — told in the admin-post notice */
@@ -169,7 +173,7 @@ async function leadNotice(lead, assigneeEmail, o){
   lead = obj(lead); o = o || {}; const id = s(lead.id); if (!id || !s(assigneeEmail)) return { told: 0 };
   const est = !!s(lead.estimator) && (low(lead.estimatorEmail) === low(assigneeEmail) || !s(lead.pm) || o.est === true);
   const link = site() + '/#leads&lead=' + encodeURIComponent(/^LI-/.test(id) ? 'LEADIN-' + id.slice(3) : id);
-  const res = await announce([{ key: 'lead:' + id, role: est ? 'est' : 'pm', email: low(assigneeEmail), title: s(lead.name || lead.title), where: 'the lead', due: dueOf(lead.bidDue || lead.bidDueDate),
+  const res = await announce([{ key: 'lead:' + id, role: est ? 'est' : 'pm', email: low(assigneeEmail), title: s(lead.name || lead.title), where: 'the lead', due: dueOf(lead.bidDue || lead.bidDueDate), dueCheck: dueDoubt(lead), leadId: id,
     link, pid: id, by: low(o.by), byName: s(o.byName || lead.assignedBy), noText: true, said: (() => { try { return require('./leadinfo.js').short(lead, 240); } catch (e) { return ''; } })() }]);   /* LEADINFO */
   try { res.preBidSchedule = await require('./prebid.js').scheduleLead(lead); } catch (e) {}   /* patch PREBID (owner 12/10): its pre-bid meeting → the assignee's + Owner 2's schedule (no message) */
   return res;
@@ -226,9 +230,9 @@ async function leadInvite(lead, email, actor, opts){
   let first = false; try { first = await onceFor('lead:' + id + '|invite|' + e, e); } catch (er) { return Object.assign(out, { why: 'the ledger could not be written' }); }
   if (!first) return Object.assign(out, { why: 'already invited' });
   const t = _D.now(), at = new Date(t).toISOString(), p = ix.byEmail[e], uid = s(ix.uid[e]), link = leadLink(id), title = clip(lead.name || lead.title || 'a lead', 120);
-  const byName = clip(s(actor.name) || (ix.byEmail[by] && ix.byEmail[by].name) || '', 40), due = dueOf(lead.bidDue || lead.bidDueDate);
-  const msg = { id: msgId('M_INV_', id + '|' + e + '|' + at), pid: id, authorId: 'job-assign', authorName: 'Job assignments',
-    text: '🙋 @' + p.name + ' — ' + (byName ? byName + ' invites you' : 'you are invited') + ' to estimate the lead “' + title + '” · ' + (due ? 'bid due ' + due : 'no bid due date yet') + '. Open the lead and tap ✅ Accept to be its estimator: ' + link,
+  const byName = clip(s(actor.name) || (ix.byEmail[by] && ix.byEmail[by].name) || '', 40), due = dueOf(lead.bidDue || lead.bidDueDate), dueCheck = dueDoubt(lead);   /* patch BIDDATE */
+  const msg = { id: msgId('M_INV_', id + '|' + e + '|' + at), pid: id, leadId: id, onLead: id, authorId: 'job-assign', authorName: 'Job assignments',
+    text: '🙋 @' + p.name + ' — ' + (byName ? byName + ' invites you' : 'you are invited') + ' to estimate the lead “' + title + '” · ' + (dueCheck && due ? '⚠ bid date needs checking' : due ? 'bid due ' + due : 'no bid due date yet') + '. Open the lead and tap ✅ Accept to be its estimator: ' + link,
     tags: [uid || e], mentions: [{ id: uid, e, n: p.name }], notify: [{ id: uid, e, n: p.name, why: 'mention' }], at, source: 'job-assign', link, role: ROLE.est };
   try { if (await _D.post(msg)) out.told = 1; } catch (er) {}
   let target = 'assignee'; try { target = (await _D.target()) || 'assignee'; } catch (er) {}
@@ -250,7 +254,7 @@ async function leadPickup(lead, actor, opts){
   if (!first) return Object.assign(out, { why: 'already told' });
   const at = new Date(_D.now()).toISOString(), link = leadLink(id), name = clip(s(actor.name) || (ix.byEmail[by] && ix.byEmail[by].name) || by || 'Someone', 40);
   const ppl = admins.map(e => ({ id: s(ix.uid[e]), e, n: ix.byEmail[e].name }));
-  const msg = { id: msgId('M_PICK_', id + '|' + by + '|' + at), pid: id, authorId: 'job-assign', authorName: 'Job assignments',
+  const msg = { id: msgId('M_PICK_', id + '|' + by + '|' + at), pid: id, leadId: id, onLead: id,   /* patch BIDDATE: on the lead's thread */ authorId: 'job-assign', authorName: 'Job assignments',
     text: '🙋 ' + name + ' picked up the lead “' + clip(lead.name || lead.title || 'a lead', 120) + '” as its estimator (nobody was assigned in time). ' + ppl.map(x => '@' + x.n).join(' ') + ' · Open: ' + link,
     tags: ppl.map(x => x.id || x.e), mentions: ppl, notify: ppl.map(x => Object.assign({}, x, { why: 'mention' })), at, source: 'job-assign', link, role: ROLE.est };
   try { if (await _D.post(msg)) out.told = ppl.length; } catch (er) {}

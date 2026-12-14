@@ -191,3 +191,5 @@ exports.handler = async function(event){
   catch (e) { return reply(500, headers, { ok: false, error: 'Something went wrong — please call GrayCo ' + SEL.OFFICE_PHONE + '.' }); }
 };
 exports._wt = { wtOf: wtOf, signedFor: signedFor, view: view, sign: sign, requestSign: requestSign, loadJob: loadJob, RESP_KEY: RESP_KEY };
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('walkthrough', exports.handler, { preset: 'portal' });

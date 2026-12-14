@@ -45,3 +45,5 @@ exports.handler = async function(event){
   }
 };
 exports._PR = PR;
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('portal-req', exports.handler, { preset: 'portal' });

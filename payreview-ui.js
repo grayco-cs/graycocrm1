@@ -1,0 +1,238 @@
+/* ============================================================================
+   GrayCo — PAYROLL & TIME, ADP PAYS (patch PAYREVIEW, owner decisions 12/14, review 7)   /payreview-ui.js
+   The rules: /payreview-core.js (window._gcPayReviewCore — the server requires the same file, netlify/functions/_lib/payreview.js).
+
+   What this page part does (no timers of its own; nothing polls the cloud; nothing is sent to anyone):
+     1. EVERY 2 WEEKS: the CRM's pay-period helpers (_gcPayPeriodFor, _gcPayPeriodContaining, _gcCurrentPayPeriod, _gcNextPayPeriod,
+        _gcCommissionWindow, _gcPayApprove) answer with the biweekly schedule — Run Payroll, Enter by hand, the ADP hand-off, the sub
+        check run and the server all agree. The first period start date is an Admin setting (Payroll → Settings), "confirm with ADP".
+     2. ADP gets gross pay and hours only: the Run Payroll screen hides the CRM's withholding / net columns (ADP figures them).
+     3. The ADP sheet is taken from the APPROVED run's frozen snapshot (run.adpSnapshot, taken when the run is approved) — never rebuilt.
+     4. One ADP file per company code; each employee is mapped to a company (ADP file settings, admin); unmapped → the download is blocked
+        with the list.
+     5. Payroll → 🏦 ADP hand-off → "Server payroll drafts": the server's draft (6 AM the day after the cut-off), every line and how it was
+        figured; approving its ✅ Approvals card saves it here as the approved run (window._gcPayReviewApply, through srvapply).
+     7. Commission: one calculator — a confirmed contract's terms (paid when the customer pays, even when the paper says "earned when
+        completed": a note says so), otherwise the job pay structure.
+   Who: payroll (admins + the payroll office) by role, never by name.
+   ============================================================================ */
+(function(){
+'use strict';
+var W = window;
+if (W.__GC_PAYREVIEW__) return; W.__GC_PAYREVIEW__ = true;
+var CORE = W._gcPayReviewCore; if (!CORE) { try { console.warn('[GC] PAYREVIEW: payreview-core.js did not load'); } catch (e) {} return; }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function n2(v){ var x = parseFloat(String(v == null ? '' : v).replace(/[$,]/g, '')); return isFinite(x) ? x : 0; }
+function r2(v){ return Math.round(n2(v) * 100) / 100; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function money(v){ return '$' + n2(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function lsGet(k){ try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
+function lsSet(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+function P(){ return W.__GC_PAY || null; }
+function canSee(){ try { return !!(P() && P().canSee()); } catch (e) { return false; } }
+function isAdmin(){ try { return !!(P() && P().isAdmin()); } catch (e) { return false; } }
+function todayC(){ try { var o = {}; new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()).forEach(function(p){ o[p.type] = p.value; }); return o.year + '-' + o.month + '-' + o.day; } catch (e) { return new Date().toISOString().slice(0, 10); } }
+
+/* ── 1. the schedule (synchronous: the copy of payrollSettings this computer keeps — gc_pay_schedule + gc_pay_anchor) ── */
+function setNow(){ return Object.assign({}, lsGet('gc_pay_schedule') || {}, lsGet('gc_pay_anchor') || {}); }
+function sched(){ return CORE.sched(setNow()); }
+function adjust(d){ try { return W._gcPayDateAdjust ? W._gcPayDateAdjust(d) : d; } catch (e) { return d; } }
+function shape(p){ return { id: p.id, start: p.start, end: p.end, payday: p.payday, nominal: p.nominal, frequency: 'biweekly', label: p.label, weeks: p.weeks }; }
+function remember(set){ if (set && typeof set === 'object') lsSet('gc_pay_anchor', { payAnchorStart: s(set.payAnchorStart), payAnchorConfirmed: set.payAnchorConfirmed === true }); }
+W._gcPayPeriodFor = function(ds){ return shape(CORE.periodFor(sched(), s(ds).slice(0, 10) || todayC(), adjust)); };
+W._gcPayPeriodContaining = function(ds){ return shape(CORE.periodContaining(sched(), s(ds).slice(0, 10) || todayC(), adjust)); };
+W._gcCurrentPayPeriod = function(){ return W._gcPayPeriodFor(todayC()); };
+W._gcNextPayPeriod = function(){ var c = CORE.periodFor(sched(), todayC(), adjust); return shape(CORE.periodAt(sched(), c.k + 1, adjust)); };
+/* commission rides on the period the customer's payment came in (paid when the customer pays) */
+W._gcCommissionWindow = function(from, to){ return { from: from, to: to }; };
+W._gcPayApprove = function(day){
+  var t = s(day).slice(0, 10) || todayC(), per = CORE.periodFor(sched(), t, adjust), PD = W._gcPayDay || {};
+  var ap = PD.prevBizDay ? PD.prevBizDay(per.payday) : CORE.addDays(per.payday, -1), wd = function(d){ return PD.wdName ? PD.wdName(d) : d; };
+  return { today: ap === t, approveDay: ap, payday: per.payday, nominal: per.nominal, moved: per.payday !== per.nominal, why: per.payday !== per.nominal && PD.why ? PD.why(per.nominal) : '', approveWd: wd(ap), payWd: wd(per.payday), isPayDay: per.payday === t };
+};
+W._gcSetPayrollAnchor = function(){ try { console.log('[GC] Payroll is every 2 weeks — set the first period start in 💵 Payroll → Settings (admin).'); } catch (e) {} };
+/* the copy of the anchor this computer keeps, refreshed when payroll settings load (once, like the schedule's own copy) */
+(W.__GC_NATIVE_SETTIMEOUT__ || setTimeout)(function(){ try { if (P() && P().settings) P().settings().then(remember, function(){}); } catch (e) {} }, 1800);
+
+/* Payroll → Settings: the first period start (admin) */
+function settingsRowHtml(set, CSS){
+  var sc = CORE.sched(set || {}), td = (CSS && CSS.td) || 'padding:6px 8px;', inp = (CSS && CSS.inp) || '';
+  return '<tr data-pr-anchor-row="1"><td style="' + td + '"><b>Pay period — first period start date</b><div style="font-size:10px;color:#94a3b8;">Payroll is every 2 weeks (owner 12/14). Periods run 14 days from this date (two work weeks; overtime is per work week). ' + esc(sc.label) + '.</div>'
+    + (sc.note ? '<div data-pr-anchor-note="1" style="font-size:11px;color:#b45309;font-weight:700;margin-top:3px;">⚠ ' + esc(sc.note) + '</div>' : '') + '</td>'
+    + '<td style="' + td + '"><input type="date" data-pr-anchor="1" value="' + esc(sc.anchor) + '" style="' + inp + '"' + (isAdmin() ? '' : ' disabled') + '>'
+    + ' <label style="font-size:11px;"><input type="checkbox" data-pr-anchor-ok="1"' + (sc.confirmed ? ' checked' : '') + (isAdmin() ? '' : ' disabled') + '> Confirmed with ADP</label>'
+    + (isAdmin() ? '' : '<div style="font-size:10px;color:#94a3b8;">Only an admin changes it.</div>') + '</td></tr>';
+}
+function readSettings(body, out){
+  if (!isAdmin()) return out;
+  var a = body.querySelector('[data-pr-anchor]'), ok = body.querySelector('[data-pr-anchor-ok]');
+  if (a && /^\d{4}-\d{2}-\d{2}$/.test(s(a.value))) { out.payAnchorStart = s(a.value); out.payAnchorConfirmed = !!(ok && ok.checked); }
+  remember(out); return out;
+}
+
+/* ── 2. gross pay + hours only ── */
+function grossOnly(){ var v = lsGet('gc_pay_gross_only'); return v !== false; }
+function grossOnlyNote(){ return '<div data-pr-grossonly="1" style="background:#ecfdf5;border:1px solid #6ee7b7;color:#065f46;border-radius:10px;padding:10px 14px;font-size:12px;margin-bottom:14px;">🏦 <b>ADP figures taxes, deductions and net pay.</b> The CRM hands ADP gross pay and hours only (regular / overtime per work week, per company code) — its own withholding estimate is not used.</div>'; }
+try { var st = document.createElement('style'); st.textContent = 'body.gc-pr-gross table[data-pr-lines] th:nth-child(n+4):nth-child(-n+8),body.gc-pr-gross table[data-pr-lines] td:nth-child(n+4):nth-child(-n+8){display:none}'; document.head.appendChild(st);
+  if (grossOnly()) document.body.classList.add('gc-pr-gross'); } catch (e) {}
+
+/* ── 3. the frozen snapshot ── */
+function freeze(run){ try { if (run && /^(approved|paid)$/.test(s(run.status))) run.adpSnapshot = CORE.snapshot(run); } catch (e) {} return run; }
+/* ADP sheet rows: the approved run's snapshot; office notes / "on file" ticks are kept (the numbers never change here) */
+async function adpBuild(per, cfg){
+  var runs = []; try { runs = await P().runs(); } catch (e) {}
+  var run = CORE.approvedRunFor(runs, { start: per.start, end: per.end, payDate: per.payDate });
+  per.fromRun = run ? s(run.id) : ''; per.snapAt = ''; per.snapLate = false; per.snapStale = false;
+  if (!run) return [];
+  var snap = run.adpSnapshot; if (!snap || !(snap.rows || []).length) { snap = CORE.snapshot(run); per.snapLate = true; }
+  per.snapAt = s(snap.at); per.snapStale = CORE.snapshotStale(run);
+  var old = {}; (per.rows || []).forEach(function(r){ if (r) old[r.key] = r; });
+  return CORE.adpRows(snap, cfg).map(function(r){ var o = old[r.key]; if (o) { r.notes = s(o.notes); if (o.include === false) r.include = false; if (s(o.fileNo) && !r.fileNo) r.fileNo = s(o.fileNo); } return r; });
+}
+function periodNote(per){
+  if (!per.fromRun) return '<div data-pr-norun="1" style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:8px;padding:8px 10px;font-size:12px;margin:8px 0;">No APPROVED payroll run for this period yet. The ADP numbers come only from the run the office / an owner approved — approve the server\'s draft card (✅ Approvals) or a run in 💵 Payroll → Approvals, then open this again.</div>';
+  return '<div data-pr-fromrun="' + esc(per.fromRun) + '" style="background:#ecfdf5;border:1px solid #6ee7b7;color:#065f46;border-radius:8px;padding:8px 10px;font-size:12px;margin:8px 0;">Numbers from the approved run <b>' + esc(per.fromRun) + '</b>' + (per.snapAt ? ' (frozen ' + esc(per.snapAt.slice(0, 16).replace('T', ' ')) + ')' : '') + ' — not recalculated. Gross pay and hours only; ADP does taxes.'
+    + (per.snapLate ? ' (approved before the snapshot rule — taken from its saved lines)' : '') + (per.snapStale ? ' <b>⚠ The run was reopened after it was approved — approve it again to refresh these numbers.</b>' : '') + '</div>';
+}
+
+/* ── 4. one file per company code ── */
+function companiesHtml(cfg, people, C){
+  var cos = CORE.companies(cfg), map = cfg.companyOf || {}, inp = (C && C.inp) || '';
+  return '<div data-pr-companies="1" style="margin-top:12px;"><div style="font-size:12px;font-weight:700;">Companies (one ADP file per company code)</div>'
+    + '<div style="font-size:11px;color:#6b7280;margin:2px 0 6px;">Each LLC has its own ADP company code — confirm them with ADP. Every employee on the file must be mapped to a company, or the download is blocked.</div>'
+    + '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px;">'
+    + cos.map(function(c){ return '<label style="font-size:11px;color:#6b7280;">' + esc(c.name) + ' — ADP company code<br><input data-prco-code="' + esc(c.id) + '" value="' + esc(c.coCode) + '" style="' + inp + 'width:120px;"></label>'; }).join('') + '</div>'
+    + '<div style="margin-top:8px;font-size:12px;font-weight:700;">Company per employee</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px;">'
+    + (people || []).map(function(pp){ return '<label style="font-size:11px;color:#6b7280;">' + esc(pp.name) + '<br><select data-prco-emp="' + esc(pp.key) + '" style="' + inp + '"><option value="">— pick —</option>'
+      + cos.map(function(c){ return '<option value="' + esc(c.id) + '"' + (s(map[pp.key]) === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</select></label>'; }).join('') + '</div></div>';
+}
+function readCompanies(body, cfg){
+  var cos = CORE.companies(cfg);
+  Array.prototype.forEach.call(body.querySelectorAll('[data-prco-code]'), function(i){ var c = cos.find(function(x){ return x.id === i.getAttribute('data-prco-code'); }); if (c) c.coCode = s(i.value); });
+  cfg.companies = cos;
+  var map = Object.assign({}, cfg.companyOf || {});
+  Array.prototype.forEach.call(body.querySelectorAll('[data-prco-emp]'), function(sel){ var k = sel.getAttribute('data-prco-emp'); if (s(sel.value)) map[k] = s(sel.value); else delete map[k]; });
+  cfg.companyOf = map; return cfg;
+}
+/* the download: one file per company code (blocked with a clear list when someone is unmapped / a code is missing) */
+function adpFiles(cfg, per, bank, exportTable){
+  if (!per.fromRun) return { blocked: 'No approved run for this period — the ADP file is made only from the approved run.' };
+  var sp = CORE.splitByCompany(per.rows, cfg);
+  if (!sp.ok) return { blocked: 'The ADP files were not made. ' + (sp.why || 'Nobody is on the file.') };
+  var files = [], rows = [[]], skipped = (per.rows || []).filter(function(r){ return r && !r.include; }).map(function(r){ return { name: r.name, why: r.why || 'left out' }; });
+  sp.groups.forEach(function(g){
+    var c2 = Object.assign({}, cfg, { coCode: g.coCode }), t = exportTable(c2, Object.assign({}, per, { rows: g.rows }), bank);
+    t.fileName = t.fileName.replace(/\.csv$/i, '') + (t.fileName.indexOf(g.coCode) >= 0 ? '' : '_' + g.coCode) + '.csv';
+    files.push({ fileName: t.fileName, csv: t.csv, company: g.company, coCode: g.coCode, lines: t.rows.length - 1 }); rows = rows.concat(t.rows.slice(1));
+  });
+  return { files: files, rows: rows, skipped: skipped, fileName: files.map(function(f){ return f.fileName; }).join(', '), csv: '' };
+}
+function adpSched(){ var sc = sched(), p0 = CORE.periodAt(sc, 0, null); return { freq: 'biweekly', anchorPayDate: p0.nominal, lagDays: sc.payLagDays }; }
+function scheduleCardHtml(cfg, C){
+  var sc = sched();
+  return '<div data-pr-sched="1" style="' + ((C && C.card) || '') + '"><div style="' + ((C && C.h2) || '') + '">Pay schedule</div>'
+    + '<div style="' + ((C && C.sub) || '') + '"><b>' + esc(sc.label) + '</b>, paid by ADP direct deposit. First period starts ' + esc(sc.anchor) + '. The CRM, Run Payroll, the server\'s draft and this hand-off all use this schedule.'
+    + (sc.note ? ' <b data-pr-sched-note="1" style="color:#b45309;">⚠ ' + esc(sc.note) + '</b>' : ' <span style="color:#065f46;">Confirmed with ADP.</span>') + ' An admin changes it in 💵 Payroll → Settings.</div></div>';
+}
+
+/* ── 5. the server's payroll drafts (payroll staff; read through the payroll-only adp function) ── */
+var DR = { list: null, err: '', open: {} };
+function post(body){
+  return W.fetch('/.netlify/functions/adp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' })
+    .then(function(r){ return r.json().catch(function(){ return { ok: false, error: 'The server answered ' + r.status + '.' }; }); }, function(){ return { ok: false, error: 'Cannot reach the server.' }; });
+}
+function draftsHtml(){ return canSee() ? '<div id="_prDrafts" data-pr-drafts="1"></div>' : ''; }
+function drawDrafts(box){
+  var C = 'background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:14px 16px;margin-bottom:12px;color:#1f2937;';
+  var th = 'padding:6px 8px;text-align:left;font-size:10px;font-weight:700;color:#6b7280;text-transform:uppercase;border-bottom:1px solid #e5e7eb;white-space:nowrap;', td = 'padding:6px 8px;font-size:12px;border-bottom:1px solid #f3f4f6;vertical-align:top;';
+  if (DR.list == null) { box.innerHTML = '<div style="' + C + '"><b>Server payroll drafts</b><div style="font-size:12px;color:#6b7280;">Loading…</div></div>'; return; }
+  var list = DR.list || [];
+  box.innerHTML = '<div style="' + C + '"><div style="font-size:15px;font-weight:800;margin:0 0 4px;">🖥 Server payroll drafts</div>'
+    + '<div style="font-size:12px;color:#6b7280;margin-bottom:8px;">The server figures each period at 6 AM the day after the cut-off — gross pay and hours only (ADP does taxes). Approve its card on ✅ Approvals and it becomes the approved run the ADP files are made from.</div>'
+    + (DR.err ? '<div style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:8px;padding:8px 10px;font-size:12px;">' + esc(DR.err) + '</div>' : '')
+    + (!list.length && !DR.err ? '<div data-pr-nodrafts="1" style="font-size:12px;color:#6b7280;">No server draft yet. The next one is made the morning after ' + esc(CORE.periodFor(sched(), todayC(), adjust).end) + '.</div>' : '')
+    + list.map(function(d){
+      var r = d.run || {}, open = !!DR.open[d.id];
+      return '<div data-pr-draft="' + esc(d.id) + '" style="border:1px solid #e5e7eb;border-radius:8px;padding:8px 10px;margin-top:8px;">'
+        + '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;"><div><b>' + esc(r.from) + ' → ' + esc(r.to) + '</b> · pay date ' + esc(r.payDate) + ' · ' + (r.lines || []).length + ' people · '
+        + (d.applied ? '<span style="color:#16a34a;font-weight:700;">approved → saved as run ' + esc(d.applied.runId || d.id) + '</span>' : '<span style="color:#b45309;font-weight:700;">waiting on ✅ Approvals</span>') + '</div>'
+        + '<button data-pr-dopen="' + esc(d.id) + '" style="padding:6px 10px;border-radius:7px;border:1px solid #d1d5db;background:#fff;font-size:12px;cursor:pointer;">' + (open ? 'Hide lines' : 'Show lines') + '</button></div>'
+        + (r.anchorNote ? '<div style="font-size:11px;color:#b45309;margin-top:4px;">⚠ ' + esc(r.anchorNote) + '</div>' : '')
+        + (open ? '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;margin-top:6px;"><thead><tr>' + ['Employee', 'Pay type', 'Reg hrs', 'OT / 1.5× hrs', 'Gross', 'How', 'Check'].map(function(h){ return '<th style="' + th + '">' + h + '</th>'; }).join('') + '</tr></thead><tbody>'
+          + (r.lines || []).map(function(L){ return '<tr data-pr-dline="' + esc(L.empId || L.name) + '"><td style="' + td + '"><b>' + esc(L.name) + '</b></td><td style="' + td + '">' + esc(L.payType || '—') + '</td><td style="' + td + '">' + (n2(L.hours) ? r2(L.hours).toFixed(2) : '') + '</td><td style="' + td + '">' + (n2(L.otHours) ? r2(L.otHours).toFixed(2) : '') + '</td>'
+            + '<td style="' + td + '"><b>' + money(L.gross) + '</b></td><td style="' + td + 'font-size:11px;color:#374151;">' + esc((L.grossParts || []).map(function(p){ return p.label + ' ' + money(p.amount) + (p.hours ? ' (' + p.hours + ' h × ' + money(p.rate) + ')' : ''); }).concat((L.trace || []).map(function(t){ return t.label + ': ' + t.detail; })).join(' · ')) + '</td>'
+            + '<td style="' + td + 'font-size:11px;color:#b45309;">' + esc((L.flags || []).join('; ')) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '')
+        + '</div>';
+    }).join('') + '</div>';
+  Array.prototype.forEach.call(box.querySelectorAll('[data-pr-dopen]'), function(b){ b.onclick = function(){ var k = b.getAttribute('data-pr-dopen'); DR.open[k] = !DR.open[k]; drawDrafts(box); }; });
+}
+function draftsMount(body){
+  var box = body && body.querySelector('#_prDrafts'); if (!box) return;
+  drawDrafts(box);
+  if (DR.list != null && DR.at && Date.now() - DR.at < 60e3) return;   /* read when the tab is opened, at most once a minute — no timer */
+  post({ op: 'payDrafts' }).then(function(r){ DR.at = Date.now(); DR.list = r && r.ok ? (r.drafts || []) : []; DR.err = r && r.ok ? '' : ((r && r.error) || 'Could not read the server drafts.'); var b2 = document.getElementById('_prDrafts'); if (b2) drawDrafts(b2); });
+}
+/* the approved card → the approved run (srvapply op create_payroll_run; this computer must be a payroll computer) */
+W._gcPayReviewApply = async function(a){
+  if (!canSee() || !P()) return null;
+  var id = s(a && a.data && a.data.draftId); if (!id) return { ok: false, note: 'no draft id' };
+  var r = await post({ op: 'payDrafts' }); if (!r || !r.ok) return null;
+  var d = (r.drafts || []).filter(function(x){ return x && x.id === id; })[0]; if (!d || !d.run) return { ok: false, note: 'the draft is not on the server any more' };
+  var all = await P().runs(); all = Array.isArray(all) ? all : [];
+  if (all.some(function(x){ return x && x.id === id; })) { post({ op: 'payDraftApplied', draftId: id, runId: id }); return { ok: true, note: 'already saved' }; }
+  var at = new Date().toISOString(), run = JSON.parse(JSON.stringify(d.run));
+  run.status = 'approved'; run.approvedBy = 'Approved card' + (a.approvedBy ? ' (' + s(a.approvedBy) + ')' : ''); run.approvedAt = s(a.approvedAt) || at; run.approvedVia = 'card ' + s(a.card); run.updatedAt = at;
+  (run.lines || []).forEach(function(L){ L.status = 'approved'; });
+  freeze(run);
+  all = all.filter(function(x){ return !(x && x.auto === true && s(x.status) === 'draft' && s(x.id).indexOf('PRauto_') !== 0 && s(x.payDate).slice(0, 10) === s(run.payDate)); });
+  all.push(run); await P().saveRuns(all);
+  post({ op: 'payDraftApplied', draftId: id, runId: run.id });
+  return { ok: true, note: 'payroll run ' + run.id + ' saved as approved (ADP snapshot frozen)' };
+};
+
+/* ── 7. commission: one calculator ── */
+var PLANS = { at: 0, people: null };
+function plans(){
+  if (PLANS.people && Date.now() - PLANS.at < 5 * 60e3) return Promise.resolve(PLANS.people);
+  return W.fetch('/.netlify/functions/pay-contract?all=1', { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(j){ PLANS.at = Date.now(); PLANS.people = j && j.ok ? (j.people || {}) : {}; PLANS.tba = j && j.tba || {}; PLANS.adminOnly = !!(j && j.adminOnly); PLANS.onFile = j && j.onFile || {}; return PLANS.people; }, function(){ return {}; });
+}
+function wrapPlan(){
+  var PP = W._gcPayPlan; if (!PP || PP.__prWrapped) return !!PP;
+  var calc = PP.calc, rule = PP.ruleText;
+  PP.calc = function(versions, inp, opts){ return calc(CORE.withCompanyRule(versions), inp, opts); };
+  if (typeof rule === 'function') PP.ruleText = function(c){ var t = rule.apply(this, arguments), n = CORE.contractNote(c); return n ? t + ' — ⚠ ' + CORE.COMPANY_RULE : t; };
+  PP.__prWrapped = true; return true;
+}
+function wrapComm(){
+  var cp = W._gcCommissionForPM; if (typeof cp !== 'function' || cp.__prOne) return;
+  var one = async function(pmName, from, to){
+    try {
+      var PP = W._gcPayPlan, PC = W._gcPayContract; if (!PP || !PC) return cp.apply(this, arguments);
+      var people = await plans(), profs = await P().profiles(), nm = s(pmName).toLowerCase();
+      var prof = (profs || []).filter(function(p){ return p && s(p.name).toLowerCase() === nm; })[0], pid = prof ? s(prof.userId || prof.id) : '', vers = people[pid] || [];
+      if (PLANS.adminOnly ? !PLANS.onFile[pid] : CORE.commissionSource(vers, PP, to) !== 'contract') return cp.apply(this, arguments);
+      var users = (W._crm && W._crm.users) || [], u = users.filter(function(x){ return x && s(x.id) === pid; })[0] || null;
+      var pays = []; try { pays = await W.idbGet('projectPayments'); } catch (e) {} pays = Array.isArray(pays) ? pays : [];
+      var jobs = ((W._crm && W._crm.projects) || []).map(function(p){ var j = PC.jobOf(p, pays, u); if (j) j.pmCloseoutAt = CORE.pmCloseoutAt ? CORE.pmCloseoutAt(p) : ''; return j; });   /* PMCLOSEOUT */
+      var c;
+      if (PLANS.adminOnly) {   /* CONTRACTADMIN (owner 12/14): not an admin — the server figures the contract commission and sends the amounts only */
+        var rr = await W.fetch('/.netlify/functions/pay-contract', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'commission', person: pid, from: from, to: to,
+          jobs: jobs.filter(function(j){ return (j.roles || []).length; }), allJobs: jobs }) }).then(function(r){ return r.json(); }, function(){ return null; }).catch(function(){ return null; });
+        if (!(rr && rr.ok)) { var why = '⚠ The contract commission could not be figured just now (the server did not answer) — try again before you approve.'; return { total: 0, earned: 0, alreadyOnACheck: 0, source: 'contract', detail: [], notes: [why], note: why }; }   /* never the old calculator for a contract person */
+        c = rr.commission; if (!c || c.source !== 'contract') return cp.apply(this, arguments);
+      } else c = CORE.commissionPlan({ versions: vers, payplan: PP, from: from, to: to, jobs: jobs.filter(function(j){ return (j.roles || []).length; }), allJobs: jobs });
+      return { total: c.total, earned: c.total, alreadyOnACheck: 0, source: 'contract', waiting: c.waiting || [], waitingTotal: c.waitingTotal || 0, detail: c.lines.map(function(l){ return { job: l.job, commission: l.amount, why: l.why }; }), notes: c.notes,
+        note: (c.total ? money(c.total) + ' of commission this period from the confirmed contract (paid when the customer pays)' + (c.contractHidden ? ' — ' + CORE.CONTRACT_HIDDEN : '') : 'no contract commission payable this period') + (c.notes.length ? ' — ' + c.notes.join(' · ') : '') };
+    } catch (e) { return cp.apply(this, arguments); }
+  };
+  Object.keys(cp).forEach(function(k){ one[k] = cp[k]; });
+  one.__prOne = true; one.__noOwnerComm = cp.__noOwnerComm; W._gcCommissionForPM = one;
+}
+wrapPlan(); wrapComm();
+(W.__GC_NATIVE_SETTIMEOUT__ || setTimeout)(function(){ wrapPlan(); wrapComm(); }, 2500);   /* once more after late scripts wrap it */
+
+W._gcPayReview = { sched: sched, settingsRowHtml: settingsRowHtml, readSettings: readSettings, grossOnly: grossOnly, grossOnlyNote: grossOnlyNote, freeze: freeze,
+  adpBuild: adpBuild, periodNote: periodNote, companiesHtml: companiesHtml, readCompanies: readCompanies, adpFiles: adpFiles, adpSched: adpSched, scheduleCardHtml: scheduleCardHtml,
+  draftsHtml: draftsHtml, draftsMount: draftsMount, _dr: DR, core: CORE };
+try { console.log('[GC] 💵 Payroll every 2 weeks; ADP gets gross + hours from the approved run (patch PAYREVIEW)'); } catch (e) {}
+})();

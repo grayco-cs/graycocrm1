@@ -78,10 +78,16 @@ var MODULES = [
   { id: 'warranty', name: 'Warranty & callbacks', tier: 'pro',
     desc: 'Warranty registrations, callbacks, maintenance plans',
     tabs: ['warranties', 'maint'], jobTabs: ['warranties'], entry: ['⛨ Warranties', '🛠 Maintenance', 'job → Warranties'] },
-  { id: 'accounting', name: 'Accounting & QuickBooks', tier: 'pro',
-    desc: 'Expenses, card transactions, P&L, reports, tax center, QuickBooks sync',
-    tabs: ['expenses', 'cctrans', 'taxcenter', 'pnl', 'reports', 'qbimport'], jobTabs: ['expenses'], server: ['qb-proxy'],
-    entry: ['⊞ Expenses', '📊 Accounting', '📊 QuickBooks', 'P&L / reports'] },
+  { id: 'accounting', name: 'Accounting', tier: 'pro',
+    desc: 'Expenses, card transactions, P&L, reports, tax center (money e-mails: bills@, invoices@, receipts@)',
+    tabs: ['expenses', 'cctrans', 'taxcenter', 'pnl', 'reports'], jobTabs: ['expenses'],
+    entry: ['⊞ Expenses', '📊 Accounting', 'P&L / reports'] },
+  /* patch POPAPER (QBRETIRE, owner 12/13: "QuickBooks sync we won't need from now on, it's just old"): RETIRED — off for every company,
+     whatever the plan record says; no switch turns it back on. Old QuickBooks numbers already on records stay visible (read-only). */
+  { id: 'quickbooks', name: 'QuickBooks sync', tier: 'pro', retired: { on: '2026-12-13', by: 'owner', note: 'retired — owner 12/13' },
+    desc: 'QuickBooks Online connect, sync, CSV import, the QuickBooks ↔ CRM check (retired — history stays read-only on records)',
+    tabs: ['qbimport'], server: ['qb-proxy', 'qb-files', 'qb-callback'],
+    entry: ['📊 QuickBooks tab', '💎 → Import from QuickBooks (CSV)', '💎 → QuickBooks ↔ CRM', '⚙ → Integrations → QuickBooks'] },
   { id: 'costcodes', name: 'Cost codes & job costing', tier: 'pro',
     desc: 'Cost codes on expenses / POs, budget vs. actual per job',
     tabs: [], entry: ['job → budget vs. actual', 'expense / PO cost codes'] },
@@ -148,6 +154,7 @@ function why(rec, id){
   var m = BY[s(id)];
   if (!m) return 'unknown';
   if (m.core) return 'core';
+  if (m.retired) return 'retired';   /* patch POPAPER (QBRETIRE): off, whatever the record says */
   var r = norm(rec); if (!r) return 'norecord';
   if (typeof r.modules[m.id] === 'boolean') return 'switch';
   if (r.default_on) return 'all';
@@ -171,16 +178,17 @@ function apply(rec, change){
   if (c.tier != null && RANK[low(c.tier)]) out.tier = low(c.tier);
   if (typeof c.default_on === 'boolean') out.default_on = c.default_on;
   var m = obj(c.modules);
-  Object.keys(m).forEach(function(k){ if (!BY[k] || BY[k].core) return; if (m[k] === null) delete out.modules[k]; else if (typeof m[k] === 'boolean') out.modules[k] = m[k]; });
+  Object.keys(m).forEach(function(k){ if (!BY[k] || BY[k].core || BY[k].retired) return; if (m[k] === null) delete out.modules[k]; else if (typeof m[k] === 'boolean') out.modules[k] = m[k]; });
   return out;
 }
+function retiredList(){ return MODULES.filter(function(m){ return !!m.retired; }).map(function(m){ return m.id; }); }
 function summary(rec){
   var r = norm(rec);
-  if (!r) return { on: MODULES.length, off: 0, label: 'everything on (no plan record yet)' };
+  if (!r) { var rt = retiredList().length; return { on: MODULES.length - rt, off: rt, label: 'everything on (no plan record yet)' + (rt ? ' · ' + rt + ' retired' : '') }; }
   var off = offList(r).length;
   return { on: MODULES.length - off, off: off, label: (tier(r.tier) || {}).t + (r.default_on ? ' · everything on' : '') + (off ? ' · ' + off + ' off' : '') };
 }
 
 return { COMPANY: COMPANY, TIERS: TIERS, RANK: RANK, MODULES: MODULES, mod: mod, tier: tier, norm: norm, why: why, isOn: isOn, offList: offList,
-  tabModule: tabModule, tabOn: tabOn, jobTabOn: jobTabOn, serverModule: serverModule, apply: apply, summary: summary };
+  tabModule: tabModule, tabOn: tabOn, jobTabOn: jobTabOn, serverModule: serverModule, apply: apply, summary: summary, retiredList: retiredList };
 });

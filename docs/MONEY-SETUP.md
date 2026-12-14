@@ -115,3 +115,11 @@ These are also on the admins' To-Do under 🔧 Owner setup → *Accounting — s
 - **Portfolios** (one property manager, many buildings) can take one combined invoice a month.
 - **Commission** on plans: see TEAM-ROLES.md → Maintenance plans. Mark an invoice paid (🛠 Maintenance → Active plans → ✓ paid) to credit it.
 - Sales tax and QuickBooks items: not set up for plans (owner: skip).
+
+## Job money decisions (owner 12/14, patch MONEYREVIEW)
+- **Sub ACH:** Payroll → 🧾 Sub check run → **🏦 Bank payment file (CSV)** — the approved bills of the run, one row per sub (payee name, CRM sub id, amount, pay date, memo). No sub bank details are kept in the CRM; the bank pays the payee it already has. Then mark each line paid with the bank ref.
+- **Sub bill stuck with a PM:** after **48 hours** it goes to the office (by role) with an internal note to the PM; pushes wait for the staff quiet hours (`_lib/moneyreview.js`, run by `approval-escalate.js`).
+- **Pay app = the invoice:** when a pay app is approved, the CRM makes (or links / updates) its invoice by itself (`moneyreview.js`, id `INV_PA_…`, `payAppId`). Never type a second one.
+- **Retainage:** the job's money tiles show retainage owed to us and held for subs; a job marked complete with retainage gets one "💵 Release retainage" office To-Do.
+- **Past-due reminders:** OFF until data-entry mode ends Jan 1 2027. Then the office approves the FIRST reminder per invoice; the later ones for that invoice go by themselves (`_lib/autoappr.js` SERIES_AUTO `payment_reminder`), customer quiet hours apply.
+- **Portal card / bank payments** are booked on the invoice (partialPaid) and Money In now counts a partly paid invoice correctly.

@@ -62,7 +62,7 @@ Supabase → **Authentication** → **URL Configuration** → **Redirect URLs** 
 
 **From a job:** open the job → **👷 Subs & portal messages** (desk) or the **👷 Subs & messages** tile (field) → the sub → **🔗 Portal link** → **E-mail it**, **💬 Text from my phone**, or **Copy link**. **Turn the link off** signs out every phone they used at once (and their portal sign-in stops working). **Make the link** again gives them a new one.
 
-The link looks like `portal.grayco-cs.com/#t=…` — one per sub company. The first time it opens on a new phone, GrayCo e-mails the sub a 6-digit code (by text once Twilio is set up); after that the phone is remembered. (An owner can turn this check off: `portal-access` `s-settings` → `deviceCode: off`.) Subs can also sign in at portal.grayco-cs.com with their bid-site e-mail and password, or "Forgot password? E-mail me a code".
+The link looks like `portal.grayco-cs.com/#t=…` — one per sub company. The first time it opens on a new phone, GrayCo e-mails the sub a 6-digit code (by text once Twilio is set up); after that the phone is remembered. (An owner can turn this check off: `portal-access` `s-settings` → `deviceCode: off`.) Subs can also sign in at portal.grayco-cs.com with their bid-site e-mail and password, or "Forgot password? E-mail me a code". **One sign-in, both sites (SUBREVIEW):** the bid site's portal card and the portal's **🏗 Open the bid site** button carry the sub across signed in (a one-time, 5-minute pass for their own company only; no passwords in links). Both addresses stay.
 
 ## What the PM does in the Sub hub
 
@@ -86,7 +86,7 @@ Within a minute any open CRM computer (desk or field) files it with the CRM's ow
 | W-9, insurance certificate (with expiry), agreement, lien waiver | the sub's record (w9 / coi + **insExp** / subAgreement / lien) — the Dashboard's "Insurance Expiring" uses it |
 | scope accepted / question | the job's sub row, the job's updates and Messages |
 
-Their pay status follows the CRM: Submitted → Approved → Scheduled for Friday pay → Paid (with dates). Invoices in by Wednesday are paid the following Friday.
+Their pay status follows the CRM: Submitted → Approved → Scheduled for Friday pay → Paid (with dates). Invoices in by Wednesday are paid the **next week's Friday** (in Wed 12/16 → paid Fri 12/25). Only an admin can move one invoice up to that week's Friday (logged). Pay is held while the sub's insurance certificate is expired on an active job, and — on jobs where a PM / admin turned lien waivers on — until the signed lien waiver is in (patch SUBREVIEW, owner 12/14).
 
 ## The bid site invite
 
@@ -112,7 +112,7 @@ The CRM's 📥 Lead Inbox (patch LD2) turns each new bid opportunity into a **dr
     - each sub gets their own e-mail, in Spanish when that is their language, with the job, address and due date in the subject;
     - nobody sees who else was invited;
     - inviting on a draft opens it as private.
-- **📨 Sub bids** is ONE list per job, from all three doors: ✉️ e-mailed to bids@, 🏗 the bid portal, 🔨 the sub portal. It is grouped by trade with the low bid in green, and an admin or estimator can **🏆 Mark awarded**. The same list is in each lead's drawer under 🏗 Sub bid portal.
+- **📨 Sub bids** is ONE list per job, from all three doors: ✉️ e-mailed to bids@, 🏗 the bid portal, 🔨 the sub portal. It is grouped by trade with the low bid in green, and an admin, an estimator, or the PM assigned to that job can **🏆 Mark awarded** (role + job assignment, never by name). The award e-mail goes even in data-entry mode; losing bidders get **no** "not selected" note. The same list is in each lead's drawer under 🏗 Sub bid portal.
 - **🧭 GrayCo Systems** (Admin, Office; a short one for the Estimator) has a tile for every portal, site and app:
   - the bid site, sub portal and customer / GC portal (pick a job), RoofScout, GrayCo Photos, CompanyCam;
   - the website and News, and the partner / roof check / giveaway / coupon pages;
@@ -221,7 +221,9 @@ Both sign-ins and the sub portal have an **English / Español** toggle, remember
   - A paper a sub adds in the bid site's **My Documents** is copied into the CRM's files and sent to the CRM like one from portal.grayco-cs.com → **Papers**: the CRM files it on the sub, and it waits in **✅ Approvals → 📄 COI / W-9 to confirm** (sub-doc-read.js).
   - The bid site's My Documents shows what the CRM has when it is newer (**✓ On file with GrayCo**, read-only, no 🗑), and the "papers before you bid" check counts it (bid site and the portal's Bids tab).
   - The portal's Papers tab now also has **Workers' comp certificate** and **Contractor license** (with their dates).
-- **Reminders to the sub** (automation `coi_requests`, now "Paper expiry reminders to subs", ON): an e-mail **and** a text with a one-tap link to their portal's Papers, for each dated paper (COI, workers' comp unless exempt, license) at **30, 14 and 7 days** before, **the day** it runs out, then **once a week** after (12 weeks). Each milestone goes once and is logged (gc_coi_req_state). These are sub sends (`trade`): ⏸ data-entry mode lets them go. One reminder covers all of a sub's due papers.
+- **Reminders to the sub — ONE system (SUBREVIEW, owner 12/14; automation `sub_doc_expiry`):** a portal notice at **30 and 14 days**; an e-mail + a text (text only once Twilio is set up) at **7 days** and **the day** it runs out; then **once a week** after. Texts wait for quiet hours to end. The older `coi_requests` run is off (kept, never runs).
+- **Expired insurance on an active job:** the sub cannot add NEW schedule dates and their pay is held until a current certificate is on file; the sub's portal and the job page show a red banner. An admin can override (reason required, logged).
+- *(old wording, replaced)* `coi_requests`: an e-mail **and** a text at 30, 14 and 7 days before, the day, then weekly (12 weeks). Each milestone goes once and is logged (gc_coi_req_state). These are sub sends (`trade`): ⏸ data-entry mode lets them go. One reminder covers all of a sub's due papers.
 - **Staff** still see it: one To-Do per sub, paper and date ("🛡 WC expiring: …"), ticked off by itself when a newer date is on file; the uploaded paper in ✅ Approvals.
 - **⚠ Expired** shows on the sub's card (Subs tab → Sub portal, and the Subs table's insurance / WC dates) and on the job's sub list (👷 Subs & portal messages).
 - Test: `tools/tests/test_SUBPAPERS.mjs`.

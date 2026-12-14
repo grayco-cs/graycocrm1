@@ -166,3 +166,5 @@ exports.handler = async function (event) {
   return { statusCode: 200, headers, body: JSON.stringify({ ok: true, message: NEUTRAL }) };
 };
 exports._test = { NEUTRAL, hk, mem, crmUrl, LIMIT_EMAIL, LIMIT_IP };
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('password-reset', exports.handler, { preset: 'login' });

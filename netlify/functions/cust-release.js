@@ -38,6 +38,8 @@ async function runRelease(opts){
   const out = { ok: true, welcome };
   try { out.queue = await CQ.release({}); } catch (e) { out.queue = { error: s(e && e.message || e) }; }
   try { out.approvals = await core().releaseScheduled({}); } catch (e) { out.approvals = { error: s(e && e.message || e) }; }
+  /* patch SCHEDREVIEW: approved 🌧 weather-day notes for customers that waited for data-entry mode to end (only while their dates are still ahead) */
+  try { out.wxNotes = await require('./_lib/schedreview.js').releaseHeld(); } catch (e) { out.wxNotes = { error: s(e && e.message || e) }; }
   if (out.queue && out.queue.notices) { try { out.notices = (await AUTO.gate('portal_docs_notice')) || await core().notifyAll({}); } catch (e) { out.notices = { error: s(e && e.message || e) }; } }
   return out;
 }

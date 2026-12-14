@@ -73,6 +73,10 @@
 [functions."appr-ping-scheduled"]
   schedule = "*/5 * * * *"
 
+# patch MAILGUARD: 🛡 Security — hourly; sends the 7 AM (Central) digest to Admins when something happened, and the Sunday 8 AM summary card
+[functions."mailguard-scheduled"]
+  schedule = "17 * * * *"
+
 # Weekly customer update (patch AUTAI, docs/AUTOMATIONS-AUTAI.md): Friday 2 PM Central. Netlify's clock is UTC, so it
 # runs at 19:00 and 20:00 UTC on Fridays and only the run that is 2 PM in Memphis drafts (daylight saving or not).
 # Each active job with the portal and its weekly-update switch on gets ONE draft on the approvals list for its PM.
@@ -624,6 +628,13 @@
   status = 200
   force = true
 
+# patch MAILGUARD (r232): the honeypot script from the site root — the host catch-all below would answer it with the page HTML
+[[redirects]]
+  from = "https://portal.grayco-cs.com/gc-hp.js"
+  to = "/gc-hp.js"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "https://portal.grayco-cs.com/img/grayco-logo-white.png"
   to = "/img/grayco-logo-white.png"
@@ -692,6 +703,13 @@
 [[redirects]]
   from = "https://bids.grayco-cs.com/gc-address.js"
   to = "/gc-address.js"
+  status = 200
+  force = true
+
+# patch MAILGUARD (r232): the honeypot script from the site root — the host catch-all below would answer it with the page HTML
+[[redirects]]
+  from = "https://bids.grayco-cs.com/gc-hp.js"
+  to = "/gc-hp.js"
   status = 200
   force = true
 
@@ -823,3 +841,9 @@
 # fresh (< 2 h) the CRM page's own copy of these stands down (index.html patch SRVJOBS).
 [functions."srvjobs-scheduled"]
   schedule = "4,19,34,49 * * * *"
+
+# patch JOBARCHIVE: the quarterly archive of finished jobs' FILES into the company Google Drive (_lib/jobarchive.js). Once a day at
+# 14:23 UTC (8:23 AM CST / 9:23 AM CDT, office hours) the background run makes the quarter's batch on / after the 5th day after a
+# quarter end (Admin approval on 💎 → 📦 Archive) — only while Google Drive is connected. Job data is never removed.
+[functions."jobarchive-scheduled"]
+  schedule = "23 14 * * *"

@@ -93,11 +93,15 @@ async function queue(body, who, I){
       if (prior) auto = 'first one approved by ' + s(((prior.approvals || []).filter(function(a){ return !a.auto; }).slice(-1)[0] || {}).by);
     }
   }
+  /* patch SCHEDREVIEW (owner 12/13, decision 7 — this customer message kind approved explicitly): the server's appointment confirmations /
+     4 PM day-before reminders (_lib/srvjobs.js, switch appt_confirmations: OFF until the Jan 1 go-live turns it on) go by themselves — still
+     held in the customer quiet hours (scheduled for 7 AM below), never in data-entry mode (pause.js), never on a commercial job unless turned on */
+  if (K.appt && body.autoAppt === true && who && who.server === true) auto = 'appointment confirmations — automatic (owner approved 12/13)';
   /* patch GOLIVE2 JANUARY (owner 12/4): in January nothing goes by itself — the appointment message waits on ✅ Approvals like the
      rest, and carries the appointment time as its deadline (not approved by then → expired, never sent late). Without a time
      (only the day) the deadline is 12:00 AM that day. */
   let GLq = null; try { GLq = require('./golive.js'); await GLq.loadCutoff(); } catch (e) { GLq = null; }
-  if (auto && GLq && GLq.inJanuary()) auto = false;
+  if (auto && GLq && GLq.inJanuary() && !(body.autoAppt === true && who && who.server === true)) auto = false;   /* patch SCHEDREVIEW: the owner's 12/13 decision ("then automatic") is newer than the January rule for this one kind */
   let expiresAt;
   if (K.appt && GLq) {
     const ap = s(body.apptAt).split(/\s+/), d0 = /^\d{4}-\d{2}-\d{2}$/.test(ap[0]) ? ap[0] : (day ? day.slice(0, 4) + '-' + day.slice(4, 6) + '-' + day.slice(6, 8) : '');

@@ -19,6 +19,7 @@ async function queue(body, who, o){
   if (kind === LC.KIND) {
     const p = body.proposal && typeof body.proposal === 'object' ? body.proposal : null;
     if (!p || !/^(company|self)$/.test(s(p.proposed))) return { status: 400, out: { ok: false, error: 'No proposal.' } };
+    if (p.auto && s(p.proposed) === 'company' && body.recheck !== true) return { status: 200, out: { ok: true, queued: false, auto: true, why: s(p.auto.why) } };   /* patch LEADSRC-AUTO: a confident GrayCo lead is never a question */
     const c = LC.cardFor(job, Object.assign({}, p, LC.matchesFor(p, false)), { recheck: body.recheck === true, stamp: body.recheck === true ? new Date().toISOString() : '' });   /* subjects / mailboxes are never stored on the card */
     item = { id: c.id, kind: kind, title: c.title, pid: pid, jobName: c.jobName, pm: null, to: '', channel: 'decision', subject: c.subject, html: '', attachments: [],
       meta: Object.assign(c.meta, { by: s(who && (who.name || who.email)) }), priority: 'normal' };
@@ -43,6 +44,7 @@ async function done(it0, body, who, o){
     if (x.status !== 'waiting') return false;
     x.status = 'recorded'; x.recordOnly = true; x.recordedBy = by; x.recordedEmail = s(who.email).toLowerCase(); x.recordedAt = now;
     x.decision = { choice: choice, by: by, at: now, note: s(body.note).slice(0, 300) };
+    if (body.auto === true && choice === 'company') { x.decision.by = 'auto: company channel ' + s(body.channel).slice(0, 60); x.decision.auto = true; x.decision.clearedOn = by; x.recordedBy = x.decision.by; }   /* patch LEADSRC-AUTO */
     x.approvals = arr(x.approvals).concat([{ step: x.step, by: by, email: s(who.email).toLowerCase(), role: 'admin', at: now, decision: choice }]);
   }, function(z){ return z.status === 'recorded' && z.recordedAt === now; });
   if (!r.ok || !r.result || r.result.status !== 'recorded') return { status: 409, out: { ok: false, error: 'Someone already answered this one — look again.', item: r.result } };

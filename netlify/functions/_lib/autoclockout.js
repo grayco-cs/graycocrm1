@@ -31,14 +31,22 @@
      Text number has outByText: true on the entry and a row in "gc_text_clockout_log_<yyyy-mm>". Their word beats this file:
      an entry clocked out by text is never auto clocked out, never "put back" to an auto time, and gets no morning note; a
      stale page writing over it is put back to the texted time (at most 5 times). Only an office edit (manual) beats it.
+   PATCH PAYREVIEW (owner decision 12/14, review 7 #6 — replaces "at the last activity"): no CRM activity AFTER 5 PM → clocked out AT
+     5:00 PM (decided once the idle minutes after 5 PM have passed, or the next morning for yesterday) and a "⏱ Check clock-out" card goes
+     on ✅ Approvals for the office (_lib/payreview-srv.js clockoutReview). Someone who clocked in at / after 5 PM is NEVER clocked out —
+     a card only (the next morning, if still open); someone with CRM activity after 5 PM is not clocked out either (card the next morning).
+     No activity row at all that day counts as "no activity after 5 PM" (the card lets the office fix it). The rule: _lib/payreview.js forgotOut.
    ============================================================================ */
 'use strict';
+const PR = require('./payreview.js');
 const TZ = 'America/Chicago';
 const LOG_KEY = 'gc_auto_clockout_log', TEXT_LOG = 'gc_text_clockout_log', TS_KEY = 'timesheets', TC_PFX = 'gc_timeclock_', ACT_PFX = 'gc_activity_';
 const END_MIN = 17 * 60, DEF_IDLE = 30, NOTE_HM = '06:00', NOTE_END = '12:00', MAX_RESTORE = 5;
 function logKey(day){ return LOG_KEY + '_' + s(day).slice(0, 7); }   /* one row a month: small to read every 2 minutes */
 function textLogKey(day){ return TEXT_LOG + '_' + s(day).slice(0, 7); }   /* patch TEXTOUT: the clock-outs texted in (archived, never purged) */
 const WHY = 'auto clock-out (left after 5 PM)';
+const FLAG_KEY = 'gc_clockout_flags';   /* patch PAYREVIEW: the flag-only entries already put on a card (one row a month, archived) */
+function flagKey(day){ return FLAG_KEY + '_' + s(day).slice(0, 7); }
 const NOT_HOURLY = { salary: 1, owner: 1, owner_draw: 1, commission: 1, salary_commission: 1, overhead_split: 1, revenue_pct: 1, custom: 1, day_rate: 1 };
 
 function s(v){ return v == null ? '' : String(v).trim(); }
@@ -174,11 +182,11 @@ function make(deps){
     if (day !== today && day !== addDays(today, -1)) return null;      /* today and yesterday only — older days are the office's */
     if (day === today && nowMin < END_MIN) return null;                /* before 5 PM nothing happens */
     const last = await actMin(day, person.email);
-    if (last == null) return { skip: 'no-activity' };
-    if (day === today && nowMin - last < D.idleMin) return { skip: 'active' };
-    const inMin = toMin(e.actualIn || e.clockIn);
-    const out = Math.max(roundUpHalf(last), isFinite(inMin) ? inMin : 0);   /* owner 12/9: last CRM activity rounded UP to the next half hour (4:10 → 4:30, 4:30 → 5:00) */
-    return { out: hmOf(out), last: hmOf(last) };
+    /* patch PAYREVIEW (owner 12/14): no activity after 5 PM → out AT 5:00 PM + an office card; clocked in at / after 5 PM or worked late → card only */
+    const d = PR.forgotOut(e, last, today, nowMin, D.idleMin);
+    if (!d) return { skip: last != null && last >= END_MIN ? 'active' : 'wait' };
+    if (d.flagOnly) return { flagOnly: d.flagOnly, why: d.why, last: last == null ? '' : hmOf(last) };
+    return { out: d.out, last: last == null ? '' : hmOf(last), why: d.why };
   }
 
   async function logRead(days, keyOf){
@@ -194,8 +202,9 @@ function make(deps){
       for (const r of fresh) {
         const id = 'autoout_' + r.date + '_' + s(r.id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
         const task = { id: id, kind: 'auto_clockout', label: '⏱ You were clocked out automatically at ' + ampm(r.out) + ' — fix it if that\'s wrong',
-          note: dayLabel(r.date) + ': you were still clocked in after 5 PM with no CRM activity for ' + (r.idleMin || DEF_IDLE) + ' minutes, so the time clock clocked you out at ' + ampm(r.out) +
-            (r.last && r.last !== r.out ? ' (your last CRM activity was ' + ampm(r.last) + ', rounded up to the next half hour)' : '') + '. If that is wrong, tell the office the right time — they fix it in 🕐 Timesheets.',
+          note: dayLabel(r.date) + (r.rule === '5pm' ? ': you were still clocked in after 5 PM with no CRM activity after 5 PM, so the time clock clocked you out at ' + ampm(r.out) + ' (the office was asked to check it)'
+            : ': you were still clocked in after 5 PM with no CRM activity for ' + (r.idleMin || DEF_IDLE) + ' minutes, so the time clock clocked you out at ' + ampm(r.out) +
+            (r.last && r.last !== r.out ? ' (your last CRM activity was ' + ampm(r.last) + ', rounded up to the next half hour)' : '')) + '. If that is wrong, tell the office the right time — they fix it in 🕐 Timesheets.',
           assignees: [r.email], assignee: r.name, forUser: r.email, personal: true, shared: false, due: today, addedBy: 'CRM (automatic)', addedAt: at, createdAt: at, updatedAt: at, done: false, entryId: r.id, entryDate: r.date };
         let okT = false; try { const x = await deps.todo(task); okT = !!(x && x.ok); } catch (e) {}
         if (!okT) continue;
@@ -240,7 +249,7 @@ function make(deps){
     if (texted.length) await textGuard(D, texted, at, rep);
     if (!inWin) { await notes(w, today, at, rep); rep.idle = true; return rep; }
     /* 1. open entries of hourly people */
-    const due = [];
+    const due = [], flags = [];   /* patch PAYREVIEW: flags = never clocked out, a card only */
     for (const L of D.lists) for (const e of L.list) {
       if (!isOpen(e) || e.outByText || byText[s(e.id)]) continue;   /* patch TEXTOUT: their texted clock-out stands (textGuard puts it back) */
       const person = ownerOf(L, L.key, e, D.hourly); if (!person) continue;
@@ -249,7 +258,8 @@ function make(deps){
       if (!d) continue;
       if (d.skip === 'active') { rep.active++; continue; }
       if (d.skip) { rep.noActivity++; continue; }
-      if (!due.some(function(x){ return x.id === s(e.id); })) due.push({ id: s(e.id), e: e, person: person, out: d.out, last: d.last });
+      if (d.flagOnly) { if (!flags.some(function(x){ return x.id === s(e.id); })) flags.push({ id: s(e.id), e: e, person: person, flag: d.flagOnly, why: d.why }); continue; }   /* patch PAYREVIEW */
+      if (!due.some(function(x){ return x.id === s(e.id); })) due.push({ id: s(e.id), e: e, person: person, out: d.out, last: d.last, why: d.why });
     }
     /* 2. auto clock-outs put on before that a stale page wrote over */
     const log = await logRead([today, yday]);
@@ -280,10 +290,23 @@ function make(deps){
       rep.out++;
       await deps.logCas(logKey(x.e.date), function(v){
         const l = arr(v), i = l.findIndex(function(r){ return r && r.id === x.id && r.date === x.e.date; });
-        const rec = { id: x.id, email: low(x.person.email), name: s(x.person.name), date: s(x.e.date), clockIn: s(x.e.clockIn), out: x.out, last: x.last, idleMin: D.idleMin, at: at, where: where };
+        const rec = { id: x.id, email: low(x.person.email), name: s(x.person.name), date: s(x.e.date), clockIn: s(x.e.clockIn), out: x.out, last: x.last, idleMin: D.idleMin, at: at, where: where, rule: '5pm' };
         if (i >= 0) l[i] = Object.assign({}, l[i], rec, { restored: (+l[i].restored || 0) + 1 }); else l.push(rec);
         return l;
       });
+      /* patch PAYREVIEW: the office checks it (one card per entry — the card's fixed id keeps it to one) */
+      if (deps.card) { try { if (await deps.card({ id: x.id, email: x.person.email, name: x.person.name, date: s(x.e.date), clockIn: s(x.e.clockIn), out: x.out, flag: 'auto_5pm', why: x.why || 'no CRM activity after 5 PM' })) rep.cards = (rep.cards || 0) + 1; } catch (e) {} }
+    }
+    /* patch PAYREVIEW: never clocked out (clocked in at / after 5 PM, or worked late) — a card for the office, once */
+    if (flags.length && deps.card) {
+      const seen = arr(await deps.logGet(flagKey(today))).concat(arr(await deps.logGet(flagKey(yday))));
+      for (const f of flags) {
+        if (seen.some(function(r){ return r && r.id === f.id && r.date === s(f.e.date); })) continue;
+        let ok = false; try { ok = await deps.card({ id: f.id, email: f.person.email, name: f.person.name, date: s(f.e.date), clockIn: s(f.e.clockIn), out: '', flag: f.flag, why: f.why }); } catch (e) {}
+        if (!ok) continue;
+        rep.flagged = (rep.flagged || 0) + 1;
+        await deps.logCas(flagKey(today), function(v){ const l = arr(v); l.push({ id: f.id, date: s(f.e.date), email: low(f.person.email), flag: f.flag, at: at }); return l; });
+      }
     }
     for (const f of fix) {
       if (f.kind === 'restore') {

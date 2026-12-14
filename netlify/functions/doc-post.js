@@ -72,7 +72,7 @@ async function readOne(it, b, data, getBuf){
   const tx = await textOf(f.buf, f.ext, it.mime);
   const P = DP.parse(tx.text, it.name);
   if (s(b.kind) && (DP.LABEL[s(b.kind)] || s(b.kind) === 'other')) { P.kind = s(b.kind); P.kinds = [P.kind]; P.label = DP.LABEL[P.kind] || 'Document'; }   /* the person answered "What is this paper?" / ➕ Make a document */
-  let M = DP.match(P, data, { pid: b.pid, subId: b.subId, text: tx.text + '\n' + s(it.name), audience: b.audience });
+  let M = DP.match(P, data, { pid: b.pid, subId: b.subId, text: tx.text + '\n' + s(it.name), audience: b.audience, kind: s(b.kind) });   /* patch DOCCLASS: + kind (a person's answer is never asked again) */
   try { M = coRoute(M, it, tx.text, b); } catch (e) {}   /* patch COFILES: a company paper (résumé, company contract, …) → 🏢 Company files, never a job */
   let fill = null;
   try { if (M.audience !== 'sub' && !M.company) fill = DP.extract(tx.text, it.name, P); } catch (e) { fill = null; }   /* a sub's change order / work order is never the customer's contract */

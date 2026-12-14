@@ -21,14 +21,20 @@
 //   9. a paid commission is never changed: a re-check + own lead → an adjustment card (+$1,150.00) → Add → a check for the difference;
 //      an unpaid one is worked out again (the old working archived); no pop-ups
 //  11. an Admin's own-lead credit on an existing job → GrayCo (no card, no commission change); own lead refused for an Admin
+//  13. patch LEADSRC-AUTO (owner 12/14: "why is this a question, it's from our website"): node — company channels decided automatically
+//      (website / mkt-public, missed call, bids@ inbox, plan room, LSA, RoofScout, made from a website lead), the ambiguous ones still asked
+//      (a team member made it, a PM's own mailbox, an earlier lead a PM brought in, a PM's claim); the server never queues a card for an
+//      automatic one; a waiting card closes through lsdone marked auto (Owner / Admin only). browser — a new website job is GrayCo at once,
+//      no card, its commission counted ($3,600.00); a card already waiting is cleared as auto; a PM-made one is still asked (and says why);
+//      ✏️ Change source (Owner / Admin) → own lead $4,750.00, logged. Screenshots desktop 1440 + phone 390.
 //  12. 📊 Lead scoreboard → 📋 Leads given to PMs (Owner / Admin): rows, per-PM totals, ⚠ no touch 3+ days, PM / date filters (screenshot)
 import path from 'path'; import fs from 'fs'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const BUILD = path.resolve(process.argv[2] || '.'), NODE_ONLY = process.argv.includes('--node-only');
-const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
+const SP = '/tmp/claude-0/s/056645135592/scratchpad';
 const H = await import(process.env.GC_HARNESS || SP + '/wN/harness_N.mjs');
 const { cset, cget, cloud, resetCloud, sleep } = H;
-const SHOTS = process.env.SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/shots_leadsrc';
+const SHOTS = process.env.SHOTS || '/tmp/claude-0/s/056645135592/scratchpad/leadsrc';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 900) : '')); };
 
 /* ── hand-worked commission (Demo PM's default structure: GrayCo lead 15% overhead / 40% to the PM; own lead 12.5% / 50%) ──
@@ -218,6 +224,42 @@ ok('5g. per-PM totals: Demo PM given 3, contacted 3, appointment 2, signed 1, cl
 const hr2 = LC.handedRows({ now: NOW, users: USERS, pm: 'Demo PM', from: iso(NOW - 2 * DAY).slice(0, 10), leads: [{ id: 'HA', pm: 'Demo PM', assignedAt: D20, source: 'Plan room' }, { id: 'HC', pm: 'Demo PM', assignedAt: D1 }, { id: 'HE', pm: 'Demo Estimator', assignedAt: D1 }] });
 ok('5h. filter by PM and date range; no source column unless admin', hr2.rows.length === 1 && hr2.rows[0].id === 'HC' && !('source' in hr2.rows[0]), hr2.rows);
 
+/* 13. patch LEADSRC-AUTO — node */
+{
+  const mk = (j, creator, who) => fn(who || ADMIN, { action: 'propose', job: Object.assign({ createdAt: D1 }, j), creator: creator || '', at: D1 }).then(r => r.body.proposal);
+  const WEB = { id: 'W1', name: 'Commercial bid inquiry — Demo Builders Co — Nashville', source: 'Website (grayco-cs.com)', type: 'Commercial', company: 'Demo Builders Co', phone: '615-555-0101' };
+  let a1 = await mk(WEB);
+  const s1 = LC.stampFields(WEB, a1, { on: true, now: NOW });
+  ok('13a. a website "Commercial bid inquiry" no one on the team made → GrayCo lead automatically (no card): decided "auto: company channel website form", not pending', a1 && a1.proposed === 'company' && a1.auto && a1.auto.channel === 'website form' && /automatic/.test(a1.label) &&
+    s1.leadSrcCheck.state === 'confirmed' && s1.leadSrcCheck.decided.by === 'auto: company channel website form' && s1.commissionSource === 'company' && s1.leadSrcCheck.auto.channel === 'website form' && !LC.isPending(Object.assign({}, WEB, s1), { on: true, since: D3 }) && s1.leadSrcCheck.log.some(x => x.by === 'auto: company channel website form'), { a1, s1 });
+  const ch = {};
+  for (const [k, j] of [['mkt', { source: 'mkt-public' }], ['call', { origin: 'missed-call' }], ['bids', { origin: 'email', mailbox: 'bids@grayco-cs.com' }], ['plan', { source: 'BuildingConnected' }],
+    ['lsa', { source: 'Google LSA', leadExtra: { mkSource: 'Google Ads', leadSource: 'Google LSA' } }], ['rs', { rsLeadId: 'RS9' }]]) { const r = await mk(Object.assign({ id: 'W_' + k, name: 'Sample ' + k, address: (k.length * 7) + ' Chan Rd 38017' }, j)); ch[k] = r && r.auto ? r.auto.channel : 'ASK: ' + (r && r.ask); }
+  ok('13b. every company channel is automatic: mkt-public, missed call, bids@ inbox, plan room / bid board, ads / LSA, RoofScout', ch.mkt === 'website form' && ch.call === 'company phone' && ch.bids === 'company e-mail' && ch.plan === 'plan room / bid board' && ch.lsa === 'ads / Google LSA' && ch.rs === 'RoofScout', ch);
+  cset('leads', (cget('leads') || []).concat([{ id: 'LW_SRC', name: 'Sample Web Lead', source: 'Website (grayco-cs.com)', websiteLead: true, createdAt: D1 }]));
+  const a2 = await mk({ id: 'W2', name: 'Sample From Lead', fromLeadId: 'LW_SRC', address: '61 Lead Ln 38017' });
+  ok('13c. a job made from a website lead (same moment) is automatic too', a2 && a2.auto && a2.auto.channel === 'website form', a2);
+  const b1 = await mk(Object.assign({}, WEB, { id: 'W3' }), 'Demo PM', PM);
+  const b2 = await mk({ id: 'W4', name: 'Sample PM Mailbox', origin: 'email', mailbox: 'pm@grayco-cs.com', address: '62 Box Ln 38017' });
+  cset('leads', (cget('leads') || []).concat([{ id: 'LPM_OWN', name: 'Sample PM Own Lead', phone: '615-555-0177', pm: 'Demo PM', leadOwner: 'Demo PM', ownLead: true, createdAt: D20 }]));
+  const b3 = await mk({ id: 'W5', name: 'Sample Brought In', source: 'Website (grayco-cs.com)', phone: '(615) 555-0177' });
+  const b4 = await mk({ id: 'W6', name: 'Sample Claimed', source: 'Website (grayco-cs.com)', address: '63 Claim Ln 38017', ownLeadClaim: { pm: 'Demo PM', state: 'pending' } });
+  ok('13d. still asked: a team member made it / a PM\'s own mailbox / an earlier lead a PM brought in / the PM claims it — each says why', [b1, b2, b3, b4].every(x => x && !x.auto) && /Demo PM \(a team member\) made or entered it by hand/.test(b1.ask) && /Demo PM’s own e-mail/.test(b2.ask) && /Demo PM brought in/.test(b3.ask) && /claims it/.test(b4.ask), [b1, b2, b3, b4].map(x => x && { p: x.proposed, auto: x.auto, ask: x.ask }));
+  const c4 = LC.cardFor({ id: 'W5', name: 'x' }, b3, {});
+  ok('13e. the card of an asked one carries the reason (and which PM the earlier lead belongs to)', c4.meta.ask === b3.ask && c4.meta.matches.some(m => m.own === 'Demo PM'), c4.meta);
+  const nq = list().length;
+  const q13 = await C.approvalAction({ op: 'queue', kind: 'lead_source', projectId: 'W1', job: { id: 'W1', name: WEB.name }, proposal: a1 }, { email: PM, role: 'staff', name: 'Demo PM' });
+  ok('13f. the server never queues a card for an automatic GrayCo lead', q13.status === 200 && q13.out.auto === true && q13.out.queued === false && list().length === nq && !list().some(x => x.jobId === 'W1'), q13);
+  const old = Object.assign({}, a1); delete old.auto;   /* a card made before this rule */
+  await C.approvalAction({ op: 'queue', kind: 'lead_source', projectId: 'W7', job: { id: 'W7', name: 'Sample Waiting Web' }, proposal: old }, { email: PM, role: 'staff', name: 'Demo PM' });
+  const z1 = await C.approvalAction({ op: 'lsdone', id: 'appr_leadsrc_W7', choice: 'company', auto: true, channel: 'website form' }, { email: PM, role: 'staff', name: 'Demo PM' });
+  const z2 = await C.approvalAction({ op: 'lsdone', id: 'appr_leadsrc_W7', choice: 'company', auto: true, channel: 'website form', note: 'auto: company channel website form' }, { email: ADMIN, role: 'admin', name: 'Wesley Johnson' });
+  const w7 = list().find(x => x.id === 'appr_leadsrc_W7');
+  ok('13g. a waiting card that meets the rule closes through the normal door (lsdone), marked auto; a PM cannot close it', z1.status === 403 && z2.status === 200 && w7.status === 'recorded' && w7.decision.auto === true && w7.decision.by === 'auto: company channel website form' && w7.decision.clearedOn === 'Wesley Johnson', { z1, w7 });
+  const lg = await fn(PM, { action: 'decision', entry: { job: 'W1', action: 'auto', to: 'company', matched: 'auto: company channel website form' } }), lo = await fn(PM, { action: 'decision', entry: { job: 'W1', action: 'override', to: 'self' } });
+  ok('13h. the automatic answer is logged from any page; an override line only by the Owner / Admin', lg.code === 200 && lo.code === 403 && (cget(LC.LOG_KEY) || []).some(x => x.job === 'W1' && x.action === 'auto'), { lg, lo });
+}
+
 if (NODE_ONLY) { const f = R.filter(x => !x).length; console.log((f ? 'FAILED ' : 'ALL PASS ') + (R.length - f) + '/' + R.length); process.exit(f ? 1 : 0); }
 
 /* ═════ browser ═════ */
@@ -232,6 +274,10 @@ cset('projects', [
   Object.assign({ id: 'P_PAID', name: 'Sample Paid Job', createdAt: D60, createdBy: 'Demo PM', commissionSource: 'company', address: '8 Paid Ct 38017', autoPO: 'T204' }, base),
   Object.assign({ id: 'P_UNPAID', name: 'Sample Unpaid Job', createdAt: D60, createdBy: 'Demo PM', commissionSource: 'company', address: '9 Unpaid Ct 38017', autoPO: 'T205' }, base),
   Object.assign({}, base, { id: 'P_OWNER', name: 'Sample Outdoor Area', createdAt: D60, createdBy: 'Wesley Johnson', pm: 'Wesley Johnson', leadOwner: 'Wesley Johnson', ownLead: true, commissionSource: 'self', address: '3 Owner Ct 38017', autoPO: 'T206' }),
+  Object.assign({}, base, { id: 'P_WEB', name: 'Commercial bid inquiry — Demo Builders Co — Nashville', createdAt: D1, source: 'Website (grayco-cs.com)', type: 'Commercial', company: 'Demo Builders Co', phone: '615-555-0101', address: '40 Demo Pike, Nashville TN 37203', autoPO: 'T208' }),
+  Object.assign({}, base, { id: 'P_PMWEB', name: 'Sample PM Typed Website Job', createdAt: D1, createdBy: 'Demo PM', source: 'Website (grayco-cs.com)', address: '41 Typed Pike 38017', autoPO: 'T209' }),
+  Object.assign({}, base, { id: 'P_WAIT', name: 'Sample Missed Call Job', createdAt: D1, origin: 'missed-call', phone: '615-555-0123', autoPO: 'T210',
+    leadSrcCheck: { v: 1, state: 'pending', at: D1, creator: '', creatorKind: 'system', proposed: 'company', owner: '', label: 'GrayCo lead — not made by a person on the team', why: 'no earlier record; no team member made it', first: null, matches: [], evidence: [], mailChecked: true, cardId: 'appr_leadsrc_P_WAIT', log: [{ at: D1, by: 'auto', action: 'proposed', to: 'company' }] } }),
   Object.assign({}, base, { id: 'P_SIGNED', name: 'Sample Signed Job', createdAt: D20, leadId: 'LG_B', contractAmount: 25000, commissionSource: 'company', address: '4 Signed Ct 38017', autoPO: 'T207' })]);
 cset('leads', [{ id: 'LG_A', name: 'Sample Stale Lead', pm: 'Demo PM', assignedAt: D20, createdAt: D20, stage: 'New Lead', source: 'Plan room', activity: [{ type: 'call', at: iso(NOW - 19 * DAY), text: 'called' }] },
   { id: 'LG_B', name: 'Sample Signed Lead', pm: 'Demo PM', assignedAt: D20, createdAt: D20, stage: 'Won', jobId: 'P_SIGNED' },
@@ -242,6 +288,7 @@ const COMMISSION = {
   P_UNPAID: { pm: 'Demo PM', amount: GRAY, source: 'gray', revenue: REV, msTax: 0, expenses: EXP, checkId: 'CHK_UNPAID', at: D20 } };
 const CHECKS = [{ id: 'CHK_PAID', status: 'written', amount: GRAY, type: 'commission', emp: 'Demo PM', jobId: 'P_PAID' }, { id: 'CHK_UNPAID', status: 'entered', amount: GRAY, type: 'commission', emp: 'Demo PM', jobId: 'P_UNPAID' }];
 cset('gc_commission_paid', COMMISSION); cset('gc_check_queue', CHECKS);
+await C.approvalAction({ op: 'queue', kind: 'lead_source', projectId: 'P_WAIT', job: { id: 'P_WAIT', name: 'Sample Missed Call Job' }, proposal: { proposed: 'company', creator: '', creatorKind: 'system', label: 'GrayCo lead — not made by a person on the team', why: 'no earlier record; no team member made it', first: null, matches: [], evidence: [], mailChecked: true } }, { email: PM, role: 'staff', name: 'Demo PM' });   /* a card made before LEADSRC-AUTO */
 const whoOf = e => { const a = H.ACCOUNTS[e] || {}; return { email: e, name: a.name, role: a.role === 'staff' ? 'staff' : a.role }; };
 H.onFn('portal', async ({ body, A }) => {
   if (body && body.action === 'approval') { const o = await C.approvalAction(body, whoOf(A.name)); return { status: o.status, body: o.out }; }
@@ -249,7 +296,7 @@ H.onFn('portal', async ({ body, A }) => {
 });
 H.onFn('lead-source', async ({ body, query, method, A }) => { const r = await LSF.handler(ev(A.name, method, method === 'POST' ? body : null, query)); return { status: r.statusCode, body: r.body }; });
 const errsOf = A => A.errs.filter(e => !/ResizeObserver|Script error|Failed to load resource/.test(e));
-const A = await H.computer(ADMIN, { build: BUILD });
+const A = await H.computer(ADMIN, { build: BUILD, dsf: 2 });
 await H.signIn(A, ADMIN, 20000); await sleep(4000);
 await H.waitFor(A, () => !!(window._gcLeadChk && window._gcLeadScore && document.readyState === 'complete'), null, 120000); await sleep(3000);
 await A.ev(([c, q]) => { localStorage.setItem('gc_commission_paid', JSON.stringify(c)); localStorage.setItem('gc_check_queue', JSON.stringify(q)); }, [COMMISSION, CHECKS]);
@@ -262,7 +309,7 @@ const st6 = await H.waitFor(A, () => { const P = (window._crm.projects || []); c
 ok('6a. a new job by a PM with no match anywhere (CRM + company e-mail) → pending "Demo PM’s own lead (proposed)" with a card', st6 && st6.n.state === 'pending' && st6.n.proposed === 'self' && st6.n.label === 'Demo PM’s own lead (proposed)' && st6.n.mailChecked === true, st6 && st6.n);
 ok('6b. a new job whose phone a customer already had → pending "GrayCo lead — first seen … via customer record"', st6 && st6.c.state === 'pending' && st6.c.proposed === 'company' && st6.c.label === 'GrayCo lead — first seen ' + LC.ymd(D30) + ' via customer record', st6 && st6.c);
 ok('6c. history is not recomputed: the job made before the check keeps its values (own lead, no check, no card)', st6 && st6.old === null && st6.oldSrc === 'self', st6 && { old: st6.old, src: st6.oldSrc });
-const cards6 = list().filter(x => x.kind === 'lead_source');
+const cards6 = list().filter(x => x.kind === 'lead_source' && /^P_(NEW|GC)$/.test(x.jobId));
 ok('6d. two lead_source cards on ✅ Approvals, waiting, at the admin step', cards6.length === 2 && cards6.every(x => x.status === 'waiting' && x.step === 'admin'), cards6.map(x => [x.id, x.status, x.step]));
 const at6 = await A.ev(() => window._gcLeadSrc2 && window._gcLeadSrc2.atCreate ? window._gcLeadSrc2.atCreate({ id: 'P_TYPED', name: 'Typed now', address: '1 Typed Way 38017' }, 'job', 'test') : null);
 ok('6e. a job an Admin makes on this page (LEADSRC2 atCreate) is a GrayCo lead at once — no card (owner rule)', at6 && at6.leadSrcCheck && at6.leadSrcCheck.state === 'confirmed' && at6.leadSrcCheck.ownerRule === true && at6.commissionSource === 'company', at6 && at6.leadSrcCheck);
@@ -306,7 +353,7 @@ ok('8d. ✅ GrayCo lead confirmed → $3,600.00 (by hand)', m8.gray === GRAY, m8
 ok('8e. the decision is on the job (commissionSource, confirmed, by the admin, its log proposed → decided)', m8.n.cs === 'self' && m8.n.st === 'confirmed' && m8.n.by === 'Wesley Johnson' && m8.n.log[0] === 'proposed' && m8.n.log[m8.n.log.length - 1] === 'decided' && m8.c.cs === 'company', m8);
 await sleep(800);
 const dlog = cget(LC.LOG_KEY) || [];
-ok('8f. the server archive has the decided lines (who, old → new, what matched) and the cards are recorded', dlog.filter(x => x.action === 'decided').length === 2 && dlog.some(x => x.job === 'P_GC' && x.to === 'company' && /customer record/.test(x.matched)) && list().filter(x => x.kind === 'lead_source' && x.status === 'recorded').length === 2, dlog.slice(-4));
+ok('8f. the server archive has the decided lines (who, old → new, what matched) and the cards are recorded', dlog.filter(x => x.action === 'decided').length === 2 && dlog.some(x => x.job === 'P_GC' && x.to === 'company' && /customer record/.test(x.matched)) && list().filter(x => x.kind === 'lead_source' && x.status === 'recorded' && /^P_(NEW|GC)$/.test(x.jobId)).length === 2, dlog.slice(-4));
 
 /* 9. paid / unpaid commissions */
 const r9 = await A.ev(() => window._gcLeadChk.recheck('P_PAID'));
@@ -351,6 +398,49 @@ await A.ev(([d]) => { const b = document.querySelector('#gc-lsc-ov [data-lsg-box
 const f12b = await A.ev(() => [...document.querySelectorAll('#gc-lsc-ov [data-lsg-row]')].map(r => r.getAttribute('data-lsg-row')));
 ok('12c. filter by PM (Demo Estimator → the lost lead) and by date (last 2 days → the appointment)', f12.join() === 'LG_E' && f12b.join() === 'LG_C', { f12, f12b });
 await A.ev(() => window._gcLeadScore.close());
+
+/* 13. patch LEADSRC-AUTO — the page */
+{
+  const w = await H.waitFor(A, () => { const P = window._crm.projects, g = id => P.find(p => p.id === id) || {}; const a = g('P_WEB').leadSrcCheck, b = g('P_WAIT').leadSrcCheck, c = g('P_PMWEB').leadSrcCheck;
+    return a && a.state === 'confirmed' && b && b.state === 'confirmed' && c && c.cardId ? { a, b, c, cs: g('P_WEB').commissionSource } : null; }, null, 60000);
+  const cWeb = list().filter(x => x.jobId === 'P_WEB'), cWait = list().find(x => x.id === 'appr_leadsrc_P_WAIT'), cPm = list().find(x => x.jobId === 'P_PMWEB');
+  ok('13i. a new website job no one on the team made: GrayCo lead at once (auto: company channel website form), no card on ✅ Approvals', w && w.a.decided.by === 'auto: company channel website form' && w.a.auto && w.cs === 'company' && cWeb.length === 0, { w: w && w.a, cWeb });
+  ok('13j. a card already waiting that meets the rule is closed as auto (normal card door), the job decided "auto: company channel company phone"', w && w.b.decided.by === 'auto: company channel company phone' && cWait && cWait.status === 'recorded' && cWait.decision.auto === true, { b: w && w.b, cWait });
+  ok('13k. a website job a PM typed in is still asked, and the card says why', w && w.c.state === 'pending' && cPm && cPm.status === 'waiting' && /Demo PM \(a team member\) made or entered it by hand/.test(cPm.meta.ask), { c: w && w.c, cPm });
+  const m13 = await A.ev(async ([REV, EXP]) => { const c = window._gcCalcCommission({ pm: 'Demo PM', source: 'self', revenue: REV, expenses: EXP, jobId: 'P_WEB' }); return { share: c.pmShare, gated: !!c.gated, pend: window._gcLeadChk.pending(window._crm.projects.find(p => p.id === 'P_WEB')), st: window._gcLeadChk.statusText(window._crm.projects.find(p => p.id === 'P_WEB')).t }; }, [REV, EXP]);
+  ok('13l. its money counts right away: GrayCo lead $3,600.00 (by hand), not pending; the job line says "automatic"', m13.share === GRAY && !m13.gated && m13.pend === false && /GrayCo lead — automatic: came in via website form/.test(m13.st), m13);
+  await A.ev(() => { try { window._gcApprovalsRefresh(); } catch (e) {} window._setView('approvals'); });
+  const ask = await H.waitFor(A, () => { const b = document.querySelector('[data-gcls-card="appr_leadsrc_P_PMWEB"] [data-gcls-ask]'); return b ? b.textContent : null; }, null, 30000);
+  ok('13m. the asked card on screen: "Asked because Demo PM (a team member) made or entered it by hand."', ask && /Asked because Demo PM \(a team member\) made or entered it by hand/.test(ask), ask);
+  await A.page().locator('[data-gcls-card="appr_leadsrc_P_PMWEB"]').evaluate(e => (e.closest('._apCard,._ap2Card,[data-ap],.apx-row') || e).scrollIntoView({ block: 'start' }));
+  await sleep(300); await A.page().screenshot({ path: path.join(SHOTS, 'desktop_asked_card.png') });
+  const dz = await A.ev(() => { const b = document.querySelector('[data-gcls-card="appr_leadsrc_P_WAIT"]'); return b ? (b.querySelector('[data-gcls-auto]') || {}).textContent || b.textContent : 'not on the list'; });
+  ok('13n. the cleared card shows "✓ GrayCo lead — auto: company channel company phone" (or has left the waiting list)', /auto: company channel company phone|not on the list/.test(dz), dz);
+  await A.ev(() => window._gcLeadChk.openChange('P_WEB'));
+  await sleep(400); await A.page().screenshot({ path: path.join(SHOTS, 'desktop_change_source.png') });
+  const ch = await A.ev(() => { const o = document.getElementById('gcls-chg'); o.querySelector('[data-c-note]').value = 'Demo PM brought this customer in'; o.querySelector('[data-c="self"]').click(); return o.textContent.slice(0, 300); });
+  const cs = await H.waitFor(A, () => { const s = document.querySelector('#gcls-chg [data-c-say]'); return s && /Saved: own lead/.test(s.textContent) ? s.textContent : null; }, null, 20000);
+  await sleep(800);
+  const o13 = await A.ev(([REV, EXP]) => { const j = window._crm.projects.find(p => p.id === 'P_WEB'); return { cs: j.commissionSource, owner: j.leadOwner, by: j.leadSrcCheck.decided.by, note: j.leadSrcCheck.decided.note, log: j.leadSrcCheck.log.map(x => x.by + ':' + x.action),
+    share: window._gcCalcCommission({ pm: 'Demo PM', source: 'gray', revenue: REV, expenses: EXP, jobId: 'P_WEB' }).pmShare }; }, [REV, EXP]);
+  const lg13 = (cget(LC.LOG_KEY) || []).filter(x => x.job === 'P_WEB').map(x => x.action);
+  ok('13o. ✏️ Change source (Owner / Admin): own lead → $4,750.00 (by hand), logged on the job and in the archive (auto, then one override line)', cs && o13.cs === 'self' && o13.owner === 'Demo PM' && o13.by === 'Wesley Johnson' && /^Change source: Demo PM brought/.test(o13.note) && o13.share === OWN && lg13.join() === 'auto,override', { ch, o13, lg13 });
+  await A.page().screenshot({ path: path.join(SHOTS, 'desktop_change_source_saved.png') });
+  await A.ev(() => { const o = document.getElementById('gcls-chg'); if (o) o.remove(); });
+  /* phone (390 wide) */
+  const B = await H.computer(ADMIN, { build: BUILD, mobile: true, dsf: 2 });
+  await H.signIn(B, ADMIN, 20000);
+  await H.waitFor(B, () => !!(window._gcLeadChk && document.readyState === 'complete'), null, 120000); await sleep(3000);
+  await B.ev(() => { try { window._gcApprovalsRefresh(); } catch (e) {} window._setView('approvals'); });
+  const pc = await H.waitFor(B, () => document.querySelector('[data-gcls-card="appr_leadsrc_P_PMWEB"]') ? true : null, null, 40000);
+  if (pc) { await B.page().locator('[data-gcls-card="appr_leadsrc_P_PMWEB"]').evaluate(e => (e.closest('._apCard,._ap2Card,[data-ap],.apx-row') || e).scrollIntoView({ block: 'start' })); await sleep(300); }
+  await B.page().screenshot({ path: path.join(SHOTS, 'phone_asked_card.png') });
+  await B.ev(() => window._gcLeadChk.openChange('P_WAIT')); await sleep(400);
+  await B.page().screenshot({ path: path.join(SHOTS, 'phone_change_source.png') });
+  const wide = await B.ev(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+  ok('13p. phone: the asked card and ✏️ Change source fit 390 wide; no pop-ups, no page errors', !!pc && wide && B.dialogs.length === 0 && errsOf(B).length === 0, { pc, wide, d: B.dialogs, e: errsOf(B).slice(0, 5) });
+  await B.close();
+}
 
 /* 10. the switch on the page: the Owner / Admin's panel has it */
 const p10 = await A.ev(() => { const p = window._gcLeadChk.open(); return { toggle: !!p.querySelector('[data-a="toggle"]'), txt: p.textContent }; });

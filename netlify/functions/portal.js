@@ -41,6 +41,7 @@
    (Kept inline in every function on purpose: each function is bundled alone.) */
 require('./_lib/pause').install();   /* patch PAUSE: data-entry mode — every outbound send is checked here first */
 const SCHEDVIS = require('./_lib/schedvis.js');   /* patch SCHEDPICK */
+const JOBLOC = require('./_lib/jobloc.js');   /* patch JOBLOC: the job's own site address — never the customer's / another job's */
 const GC_SB_DEFAULT_URL = 'https://ieeonhpfahmwwecizdut.supabase.co';
 /* the PUBLIC anon key (it is already in index.html — not a secret) */
 const GC_SB_DEFAULT_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImllZW9uaHBmYWhtd3dlY2l6ZHV0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzMyNTU2MDgsImV4cCI6MjA4ODgzMTYwOH0.imxBPB0xD4LKy40smBWSUq27iwpCy6fEOMtVx8Cu8ls';
@@ -111,6 +112,7 @@ const JA = require('./_lib/job-auto.js');   /* patch JA: the job's automations (
 function AM(){ return require('./_lib/apmail.js'); }   /* patch APEMAILS: money mail TO accounts payable, the client in CC */
 function CQ(){ return require('./_lib/custquiet.js'); }   /* patch CUSTQUIET: customer quiet hours 7 PM–7 AM Central */
 function GL(){ return require('./_lib/golive.js'); }
+function CS(){ return require('../../cardsrc-core.js'); }   /* patch CARDSRC: Made by + hold words (shared with the CRM page) */
 function CR(){ return require('./_lib/custreach.js'); }   /* patch CUSTREACH: how the customer hears from us — portal (active), text or e-mail */   /* patch GOLIVE2: the go-live cutoff — nothing dated before it is e-mailed / texted */
 function VP(){ return require('./_lib/visitportal.js'); }   /* patch VISITPORTAL: the first visit (the job's lead, every CompanyCam project, 🔒 staff only) */
 /* patch CUSTQUIET: an approved item that goes to a customer / sub / GC waits for 7 AM in the window; a staff-only one does not */
@@ -153,6 +155,7 @@ function ymd(v){
 function clip(v, n){ const t = s(v); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
 function firstName(v){ return s(v).split(/\s+/)[0] || ''; }
 function GN(){ return require('./_lib/greetname.js'); }   /* patch GREETCO: who a message is addressed to (never a split company name) */
+function OS1(){ return require('../../onesource-core.js'); }   /* patch ONESOURCE: portal and CRM read the same invoice records with the same rule */
 function pidOf(r){ return s(r && (r.pid || r.projectId || r.jobId || r.project_id)); }
 function arr(v){
   if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } }
@@ -425,25 +428,12 @@ function gdocInfo(u){
 }
 
 /* ── where the job is (the customer's progress tracker) ───────────────────── */
-function isCustomerInvoice(r){
-  const ty = low(r.type);
-  if (r.needsReview === true || r.reviewHold === true || ty === 'client-review') return false;
-  if (/sub|vendor|bill|expense|cost/.test(ty)) return false;
-  if (ty && !/client|customer|draw|progress|final|invoice/.test(ty)) return false;
-  if (!ty && (r.sub || r.subId || r.vendor)) return false;
-  if (/draft|pm_review|void|deleted|declined|denied|cancel/.test(low(r.status))) return false;
-  if (r._pmDenied === true || r.deleted === true) return false;
-  return true;
-}
+function isCustomerInvoice(r){ return OS1().inv.isCustomer(r); }   /* patch ONESOURCE: the one rule (/onesource-core.js), the CRM job folders use the same */
 /* patch AP2 — every client invoice made in the CRM is in the customer's portal, with its PDF.
    The number the CRM prints (invoice number, else INV-<PO>, else INV-<last 6 of the id>); what the customer
    sees as its state: Approved / Sent / Due / Overdue / Paid (a draft or one in PM review is not shown). */
-function invNumber(r){
-  const n = s(r.invNum || r.num || r.number || r.docNumber || r.qbNum);
-  if (n) return clip(n, 30);
-  return s(r.po) ? clip('INV-' + s(r.po), 30) : 'INV-' + s(r.id).slice(-6);
-}
-function invAmount(r){ return money(num(r.amt != null ? r.amt : (r.amount != null ? r.amount : r.total))); }
+function invNumber(r){ return OS1().inv.number(r); }   /* patch ONESOURCE */
+function invAmount(r){ return OS1().inv.amount(r); }   /* patch ONESOURCE */
 function invCustStatus(r, bal, today){
   const st = low(r.status);
   if (bal <= 0 && (invPaid(r) || invAmount(r) > 0)) return 'Paid';
@@ -454,21 +444,9 @@ function invCustStatus(r, bal, today){
   if (/approv/.test(st) || r.approved === true || r._approvedAt) return 'Approved';
   return 'Due';
 }
-function invOfProject(r, p){
-  const pid = pidOf(r);
-  if (pid) return pid === s(p.id);
-  const nm = low(r.projectName || r.project || r.jobName);
-  return !!(nm && nm === low(p.name));
-}
-function invPaid(r){ return /paid/.test(low(r.status)) && !/unpaid|partial/.test(low(r.status)) || r.paidInFull === true; }
-function invBalance(r){
-  if (invPaid(r)) return 0;
-  const amt = num(r.amt != null ? r.amt : (r.amount != null ? r.amount : r.total));
-  if (r.openBalance != null && r.openBalance !== '' && isFinite(num(r.openBalance))) return money(num(r.openBalance));
-  if (r.balance != null && r.balance !== '') return money(num(r.balance));
-  const paid = typeof r.paid === 'number' ? r.paid : num(r.amountPaid || r.paidAmount || r.partialPaid || r.paidAmt);   /* patch PORTALQA: the CRM's payment ledger writes partialPaid */
-  return money(Math.max(0, amt - paid));
-}
+function invOfProject(r, p){ return OS1().inv.ofJob(r, p); }   /* patch ONESOURCE: the CRM job folder and the Data check read the same match */
+function invPaid(r){ return OS1().inv.paid(r); }   /* patch ONESOURCE */
+function invBalance(r){ return OS1().inv.balance(r); }   /* patch ONESOURCE */
 /* patch PAYTERMS (owner 12/9): the job's payment schedule from its signed proposal (the same math as the CRM — _lib/payterms.js): each payment,
    its state from the invoices the customer can see (never a draft), what is due next; approved change orders move the remaining payments.
    A contract billed by pay applications (G702) or retainage: not shown (the contract wins). */
@@ -491,7 +469,7 @@ function paySchedView(p, invoices, cos){
 function invFinal(r){ return r.isFinal === true || r.final === true || /^final/i.test(s(r.drawType)) || /^final/i.test(s(r.draw)); }
 /* patch AUT3: the job's real stage (the CRM moves it: status, the progress slider, schedule milestones) and the
    schedule-template steps the customer may see (p.schedPlan.steps with portal: true) */
-const AUT_STAGE = { signed: 4, materials: 4, in_progress: 5, inspection: 5, substantial: 6, complete: 7 };
+/* patch STAGESYNC: the CRM stage → portal place table moved to /stagesync-core.js (AUT_STAGE) */
 /* patch SCHEDPICK: a step is shown only when it is on the real schedule — a template SUGGESTION (draft) never reaches
    the customer. With the job's schedule rows (sched, already without suggestions) a step needs its row (tplTask); a
    step marked draft is never shown. */
@@ -646,42 +624,14 @@ function clientIsCompany(data, p){
   if (c && s(c.company) && low(c.company) === low(nm) && !s(c.firstName)) return true;
   return COMPANY_NAME.test(nm);
 }
-function gcStageOf(h, p, steps){
-  if (h <= 3) return 0;
-  if (h === 4) { const t = new Date().toISOString().slice(0, 10), st = ymd(p.startDate); return st || (steps && steps.length) ? 2 : 1; }
-  return Math.min(6, h - 2);
-}
+function gcStageOf(h, p, steps){ return SSC().gcIndex(h, p, steps); }   /* patch STAGESYNC: the shared mapping (stagesync-core.js gcIndex) */
+/* patch STAGESYNC: the stage is ONE shared rule (/stagesync-core.js — the CRM page loads the same file): the job's status / CRM stage,
+   its progress % (> 0 → In progress, 100 → Punch list / Final invoice, never Closed, never backward), a person's pick (wins until the
+   progress changes). Worked out on every read, so an old job shows the right place without any fix-up write. */
+function SSC(){ return require('../../stagesync-core.js'); }
 function stageOf(p, ctx){
-  const o = p.portalStage;
-  if (o != null && o !== '' && o !== 'auto') {
-    const i = typeof o === 'number' ? o : STAGES.map(low).indexOf(low(o));
-    if (i >= 0 && i < STAGES.length) return i;
-  }
-  if (AUT_STAGE[s(p.jobStage)] != null && !/lost|dead|cancel|complete|closed|done|paid/.test(low(p.status))) {   /* patch AUT3 */
-    const a = AUT_STAGE[s(p.jobStage)];
-    if (a === 7) { const f = ctx.invoices.filter(invFinal); return f.length && !f.some(function(r){ return invBalance(r) > 0; }) ? 8 : 7; }
-    return Math.max(a, ctx.openPunch ? 6 : 0);
-  }
-  const st = low(p.status);
   const finals = ctx.invoices.filter(invFinal);
-  const finalOpen = finals.some(function(r){ return invBalance(r) > 0; });
-  if (/complete|closed|done|paid/.test(st) || p.paidInFull === true) return finalOpen ? 7 : 8;
-  if (finals.length) return finalOpen ? 7 : 8;
-  if (/active|approved|progress|on_hold|hold|contract|scheduled/.test(st)) {
-    if (ctx.openPunch) return 6;
-    if (num(p.pct) >= 95) return 6;
-    const today = new Date().toISOString().slice(0, 10), start = ymd(p.startDate);
-    if (num(p.pct) > 0 || (start && start <= today)) return 5;
-    if (/approved|contract|scheduled/.test(st) || (start && start > today)) return 4;
-    return 5;
-  }
-  /* bidding / estimating / lead */
-  if (ctx.proposals > 0 || /estimat|sent|negotiat/.test(st)) return 3;
-  const ls = low(ctx.leadStage);
-  if (/estimate|negotiat/.test(ls)) return 3;
-  if (/site|visit|appoint/.test(ls) || p.appointmentAt || p.siteVisit) return 2;
-  if (/contact/.test(ls) || (Array.isArray(p.followUps) && p.followUps.length)) return 1;
-  return 0;
+  return SSC().stageOf(p, { finals: finals.length, finalOpen: finals.some(function(r){ return invBalance(r) > 0; }), openPunch: ctx.openPunch, proposals: ctx.proposals, leadStage: ctx.leadStage }).i;
 }
 
 /* ── THE WHITELIST: the only things a customer ever gets ───────────────────── */
@@ -890,6 +840,7 @@ function staffLiveDoc(key, rec){
 }
 function gateAllows(G, p, key, rec, pending, info){
   if (gateExempt(p, key, rec)) return true;   /* the insurance Work Authorization (owner, 10/24) */
+  try { if (!historyJob(p) && require('./_lib/portalpapers.js').crmMade(key, rec)) { const gc = G || GATE_LAST, ec = gc && gc.ok ? gc.map[key] : null; if (!(ec && /rejected|recorded/.test(s(ec.st)))) return true; } } catch (e) {}   /* patch PORTALREVIEW (owner 12/13): a paper the CRM made shows by itself; a person's ✕ still wins */
   if (staffLiveDoc(key, rec)) {   /* patch PORTALPOL */
     const g0 = G || GATE_LAST, e0 = g0 && g0.ok ? g0.map[key] : null;
     if (!e0 || !/rejected|recorded/.test(s(e0.st)) || s(e0.decidedAt || e0.at) < s(rec.portalLiveAt || '')) return true;
@@ -928,7 +879,7 @@ async function gateQueue(data, p, pending){
     const ok = await queueApproval({ id: g.aq, kind: 'portal_publish', pid: pid, jobName: s(p.name), pm: pm, to: '', channel: 'portal',
       title: '📄 Put in the customer portal — ' + label + ': ' + clip(g.title || label, 90),
       subject: 'Show in ' + cust + '’s portal: ' + clip(g.title || label, 120), html: html, attachments: [],
-      meta: { gateKey: g.id, type: g.type, refId: g.refId, urgency: 'soon' } });
+      meta: { gateKey: g.id, type: g.type, refId: g.refId, urgency: 'soon' }, madeBy: { kind: 'automation', name: 'Customer portal check', auto: 'portal_publish' } });   /* patch CARDSRC */
     if (ok) n++;
   }
   return n;
@@ -1060,7 +1011,7 @@ async function buildView(data, p, opts){
   let sreqs = []; try { sreqs = arr(await signReqsList(data)).filter(function(q){ return s(q.pid) === pid; }); } catch (e) { sreqs = []; }   /* patch PORTALFIX3 */
   let exHide = {}; try { exHide = PSEC().execHidden(pdocs0, { reqs: sreqs, slot: function(d){ const sl = DV().slotOf(d); return sl ? sl.key : ''; } }); } catch (e) { exHide = {}; }   /* the signed-together version only */
   const pdocs = pdocs0.filter(function(d){ return !DV().hidden(dver, d.id) && !exHide[s(d.id)]; });
-  const openPunch = arr(data.punch).some(function(x){ return pidOf(x) === pid && !/complete|done|closed/.test(low(x.status)); });
+  const openPunch = require('../../stagesync-core.js').punchOpen(data.punch, pid);   /* patch STAGESYNC: the shared rule (a ticked item is done) */
   const lead = arr(data.leads).find(function(l){ return s(l.fromProjectId) === pid || pidOf(l) === pid; }) || null;
 
   const clientName = s(p.client || p.customer || p.clientName);
@@ -1169,11 +1120,12 @@ async function buildView(data, p, opts){
       address: clip(p.address || p.jobAddress || cust.address, 160),
       phone: clip(p.clientPhone || p.customerPhone || p.phone || cust.phone, 40),
       email: clip(p.clientEmail || p.customerEmail || p.email || cust.email, 120) },
-    job: { name: clip(p.name, 90), address: clip(p.address || p.jobAddress, 160), po: clip(p.autoPO || p.po, 20), stage: stage, stageName: STAGES[stage], stages: STAGES, steps: custSteps(p, schedNow, users), estDone: custTimeline(p, schedNow, users).estDone, color: SYN().jobColor(p.id) },   /* patch SCHEDSYNC: + estimated completion, the job's color */   /* patch PORTALSCHED: + the posted schedule rows */
+    job: { name: clip(p.name, 90), address: clip(JOBLOC.siteOf(p), 160), place: clip(JOBLOC.placeOf(p), 120) /* patch JOBLOC: the header's location line */, po: clip(p.autoPO || p.po, 20), stage: stage, stageName: STAGES[stage], stages: STAGES, steps: custSteps(p, schedNow, users), estDone: custTimeline(p, schedNow, users).estDone, color: SYN().jobColor(p.id) },   /* patch SCHEDSYNC: + estimated completion, the job's color */   /* patch PORTALSCHED: + the posted schedule rows */
     pm: { name: clip(pmName, 60), phone: clip(pmUser.phone || pmUser.cell || pmUser.mobile || '', 40), email: clip(pmUser.email || '', 120) },
     money: { contract: contract, changeOrders: cos.map(function(c){ return { title: clip(c.desc || c.description || c.title || c.name || 'Change order', 120), amount: money(num(c.amt != null ? c.amt : (c.amount != null ? c.amount : c.total))), date: ymd(c.date || c.approvedDate || c.savedAt) }; }),
       invoices: invOut, payments: payments, paid: paid, due: due,
-      finalInvoice: invOut.filter(function(x){ return x.isFinal; }).slice(-1)[0] || null, schedule: paySched || undefined },   /* patch PAYTERMS: the payment schedule — what is due next */
+      finalInvoice: invOut.filter(function(x){ return x.isFinal; }).slice(-1)[0] || null, schedule: paySched || undefined,   /* patch PAYTERMS: the payment schedule — what is due next */
+      billing: (function(){ try { if (!p.billing && !arr(p.payApps).length) return undefined; const BC = require('../../billmethods-core.js'); return BC.portalView(BC.summary(p, invoices.filter(function(r){ return r.needsReview !== true; }), { cos: cos })) || undefined; } catch (e) { return undefined; } })() },   /* patch BILLMETHODS: how this job is billed — the customer's own bills, paid, balance, retainage held (the CRM's Financial Summary numbers; never costs, rates or fees) */
     posts: posts.map(function(x){ return { id: clip(x.id, 40), at: s(x.at).slice(0, 25), by: firstName(x.by), text: clip(x.text, 2000),
       photos: arr(x.files).map(function(f){ return signed[f.ref] || ''; }).filter(Boolean).slice(0, 12),
       weekly: x.src === 'weekly_update' || /^pp_aq_appr_weekly_/.test(s(x.id)) ? true : undefined }; }),   /* patch PORTALDEF: 📰 the weekly update is its own row in 🌐 Portal defaults */
@@ -1239,8 +1191,8 @@ async function buildView(data, p, opts){
 
 /* ── patch CLAIMHELP: "🛡 Your insurance claim" (netlify/functions/_lib/claimhelp.js) ─────────────────────────
    Only on an insurance / restoration / mitigation job whose feature "Insurance claim help steps" is on (job.features;
-   ON by default for those jobs). The portal reads ONLY the published version (gc_kv gc_claim_help). Owner rule: the
-   carrier's name NEVER reaches this section — whatever "Show carrier name" says — nor a TPA / adjusting company. */
+   ON by default for those jobs). The portal reads ONLY the published version (gc_kv gc_claim_help). Owner rule (INSREVIEW 12/13, replaces
+   the old "never"): the homeowner ALWAYS sees their own insurance company's name here; a TPA / program / adjusting company never. */
 function CH(){ return require('./_lib/claimhelp.js'); }
 function chWords(data, p){
   const c = insClaim(data, p.id) || {};
@@ -1391,8 +1343,9 @@ async function estViewed(p, estId){
    the claim timeline (instead of the 9 job steps), its papers grouped by kind, and the money the insurance
    way. Regular and commercial jobs get exactly what they got before (no view.insurance at all).
    Owner rules kept here:
-   • the carrier's name never reaches the customer ("your insurance company") unless the PM turns on
-     — owner 11/01: NEVER, the "Show carrier name to customer" switch has no effect any more;
+   • the carrier's name: owner decision 12/13 (INSREVIEW) — the homeowner ALWAYS sees their own insurance company's name (no switch;
+     the old "hidden unless the PM turns it on" / "never" rules are gone). A TPA / program / adjusting company still reads
+     "your insurance company";
    • the adjuster's name and phone — owner 11/01: shown by default when entered; project.portalShowAdjuster false hides them;
    • internal papers (GrayCo-vs-carrier compare, margins / O&P / costs, sub scopes, anything marked internal)
      are NEVER shown, even if someone ticked them;
@@ -1435,7 +1388,7 @@ function insWords(data, p){
      companies still read "your insurance company" */
   return portalInsWords(data, p).concat([require('./_lib/owncarrier.js').exceptOwn(COMMON_CARRIERS, ownCarriers(data, p))]);
 }
-/* the rule before 11/20 (every carrier name replaced) — kept for reference, not used */
+/* the rule before 11/20 (every carrier name replaced) — kept for reference, NOT USED (INSREVIEW 12/13: own carrier always shown) */
 function insWordsHideAll(data, p){
   const c = insClaim(data, p.id) || {}, out = [];
   const showCarrier = false;   /* owner 11/01 (CLAIMWORDS): never — whatever the job's / ⚡ Automations' switch says */
@@ -2019,6 +1972,7 @@ function invMailWanted(r){
   if (isHistoryInvoice(r)) return false;   /* patch LCLEAN */
   if (/pending|ready_for_review/.test(low(r.status)) || r._autoDrafted === true && /draft/.test(low(r.status))) return false;
   if (/quickbooks|^qb/i.test(s(r.source)) || r.qbId || r.qbKey) return false;
+  if (s(r.source) === 'pay-app' && s(r.payAppId)) return false;   /* patch MONEYREVIEW: the invoice the CRM made from an approved pay app — the pay app already went out with its PDF */
   const made = s(r.createdAt || r.created || r.savedAt || r.date).slice(0, 10);
   return !!made && made >= INV_MAIL_SINCE;
 }
@@ -2029,13 +1983,24 @@ async function queueInvoiceMail(invId, who, opts){
   if (!ij) return { status: 404, out: { ok: false, retry: true, error: 'The invoice (or its job) is not in the cloud yet.' } };
   const r = ij.r, p = ij.p;
   if (!jaAllows(data, p, 'invoiceEmail')) return { status: 200, out: { ok: true, off: 'invoiceEmail', queued: false, error: 'Invoice e-mails are turned off for this job (⚙ Automations).' } };   /* patch JA */
+  /* patch CARDSRC (owner 12/14): a change order's invoice is a draft until the CO work is done — no e-mail card; a card made before
+     this rule gets the "CO work not done yet" snapshot (it leaves the send queue; nothing is deleted) */
+  const cwN = coWaitOf(data, r);
+  if (cwN) {
+    const cur0 = await kvListRead(AQ_KEY);
+    const ids = cur0 ? cur0.list.filter(function(x){ return x && x.status === 'waiting' && (s(x.id) === 'appr_inv_' + s(r.id) || s((x.meta || {}).invoiceId) === s(r.id)); }).map(function(x){ return s(x.id); }) : [];
+    try { await coWaitStamp(ids, cwN); } catch (e) {}
+    return { status: 200, out: { ok: true, queued: false, coWait: cwN, cards: ids, error: cwN.reason + ' — no invoice e-mail card until then.' } };
+  }
   if (!isCustomerInvoice(r)) return { status: 400, out: { ok: false, notReady: true, error: 'A draft (or an invoice still in review) is not e-mailed.' } };
   try { await GL().loadCutoff(); } catch (e) {}
   if (GL().isOld(invSourceAt(r))) return { status: 200, out: { ok: true, queued: false, beforeGoLive: true, error: 'This invoice is dated before the go-live cutoff — it is never e-mailed automatically (it is in the customer portal).' } };   /* patch GOLIVE2 */
   const qid = 'appr_inv_' + s(r.id);
   const cur = await kvListRead(AQ_KEY);
-  if (cur && cur.list.some(function(x){ return s(x.id) === qid || (x.status !== 'rejected' && s((x.meta || {}).invoiceId) === s(r.id)); }))
+  if (cur && cur.list.some(function(x){ return s(x.id) === qid || (x.status !== 'rejected' && s((x.meta || {}).invoiceId) === s(r.id)); })) {
+    try { await coWaitStamp(cur.list.filter(function(x){ return x && x.status === 'waiting' && (s(x.id) === qid || s((x.meta || {}).invoiceId) === s(r.id)); }).map(function(x){ return s(x.id); }), null); } catch (e) {}   /* patch CARDSRC: the CO work is done → the card's "waiting" snapshot is cleared */
     return { status: 200, out: { ok: true, id: qid, already: true } };
+  }
   const view = await buildView(data, p);
   const to = s(view.customer.email) || AM().firstTo(data, p, '');   /* patch APEMAILS: or the account's accounts payable */
   if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(to)) {   /* patch CUSTREACH: no e-mail is fine when it goes to the portal (active) or by text */
@@ -2044,12 +2009,41 @@ async function queueInvoiceMail(invId, who, opts){
   }
   const doc = invoiceDoc(data, p, r);
   const title = 'Invoice #' + doc.number + ' ' + usd(doc.total) + ' to ' + (doc.client || to);
+  const csInv = invCardSrc(r);   /* patch CARDSRC: the invoice's own hold words + who made it, kept on the card */
   const q = await queueApproval({ id: qid, kind: 'invoice', pid: s(p.id), jobName: p.name, pm: pmOf(data, p), to: to, title: title,
     subject: 'Invoice #' + doc.number + ' from GrayCo Construction Services \u2014 ' + usd(doc.balance || doc.total),
     html: invoiceMailHtml(doc, doc.pmPhone), attachments: [{ name: 'Invoice ' + doc.number + ' (the CRM\u2019s invoice — opens in any browser, Download PDF inside)', kind: 'pdf', invoiceId: s(r.id) }],   /* patch CUSTPORTAL */
-    meta: { invoiceId: s(r.id), invoiceNumber: doc.number, amount: doc.total, balance: doc.balance, isFinal: doc.isFinal, by: who && who.email || 'server', sourceAt: isFinite(invSourceAt(r)) ? new Date(invSourceAt(r)).toISOString() : '' } });
+    meta: { invoiceId: s(r.id), invoiceNumber: doc.number, amount: doc.total, balance: doc.balance, isFinal: doc.isFinal, by: who && who.email || 'server', sourceAt: isFinite(invSourceAt(r)) ? new Date(invSourceAt(r)).toISOString() : '', holdSrc: csInv.holdSrc, invMadeBy: csInv.invMadeBy },
+    madeBy: { kind: 'automation', name: 'Invoice e-mail queueing', auto: 'invoice_email_queue' } });
   return { status: q ? 200 : 502, out: { ok: !!q, id: qid, queued: !!q, title: title } };
 }
+/* patch CARDSRC: keep the cards' "CO work not done yet" snapshot (meta.coWait) in step — the inbox and the 24 h rule read it; nothing is sent */
+async function coWaitStamp(ids, cw){
+  if (!ids || !ids.length) return 0;
+  const want = cw ? { waiting: true, coId: s(cw.coId), label: s(cw.label), reason: s(cw.reason), until: s(cw.until), how: s(cw.how) } : null;
+  const r = await kvListUpdate(AQ_KEY, function(l){ let n = 0; l.forEach(function(x){ if (!x || ids.indexOf(s(x.id)) < 0 || x.status !== 'waiting') return; const had = (x.meta || {}).coWait || null; if (JSON.stringify(had) === JSON.stringify(want)) return; x.meta = Object.assign({}, x.meta || {}, { coWait: want }); n++; });
+    return n ? { list: l, check: function(){ return true; }, result: n } : null; });
+  return r && r.ok ? r.result || 0 : 0;
+}
+/* patch CARDSRC: an invoice's hold texts (its notes / description / attached file names) and its "made by" line, as kept on the card */
+function invCardSrc(r){
+  let holdSrc = [], invMadeBy = '';
+  try { holdSrc = CS().sourcesFor(r, null).slice(0, 20); } catch (e) { holdSrc = []; }
+  try { invMadeBy = CS().recLine(r, { where: 'Invoices & Payments' }); } catch (e) { invMadeBy = ''; }
+  return { holdSrc: holdSrc, invMadeBy: invMadeBy };
+}
+/* patch CARDSRC: is this card on hold right now? (the card's own texts + its invoice as it is in the cloud now) — never sends */
+async function holdForItem(item, data){
+  if (!item) return null;
+  let rec = null;
+  const invId = s((item.meta || {}).invoiceId);
+  let cos = null;
+  if (invId) { try { const d = data || await crmData(false); rec = listOf(d, ['invs', 'invoices']).find(function(x){ return s(x && x.id) === invId; }) || null; cos = listOf(d, ['changeOrders', 'cos']); } catch (e) { rec = null; } }
+  try { return CS().holdFor(rec, item, cos ? { cos: cos } : null); } catch (e) { return null; }   /* patch CARDSRC: + a change order's invoice waits for the CO work */
+}
+function holdSay(h){ if (h.type === 'cowait') return h.reason + '. Not sent — tap \u201cCO work done \u2192 invoice now\u201d when the work is done.'; return 'On hold: ' + h.reason + (h.type === 'after' ? '. It is not sent before then.' : '. Not sent — a person taps \u201cRelease hold\u201d first.'); }
+/* patch CARDSRC: a change order's invoice still waiting for the CO work (→ the state, or null) */
+function coWaitOf(data, r){ try { const cw = CS().coWorkState(r, listOf(data, ['changeOrders', 'cos'])); return cw && cw.waiting ? cw : null; } catch (e) { return null; } }
 /* every new client invoice gets its e-mail approval (portal-reminders runs this every hour; the CRM asks at once) */
 async function queueNewInvoices(opts){
   opts = opts || {};
@@ -2062,9 +2056,22 @@ async function queueNewInvoices(opts){
   const out = { ok: true, queued: 0, skipped: 0 };
   for (const r of listOf(data, ['invs', 'invoices'])) {
     if (!invMailWanted(r) || have['appr_inv_' + s(r.id)] || have['inv:' + s(r.id)]) continue;
+    if (coWaitOf(data, r)) { out.coWait = (out.coWait || 0) + 1; continue; }   /* patch CARDSRC: a change order's invoice waits for the CO work */
     const q = await queueInvoiceMail(s(r.id), null, { data: data });
     if (q.out && q.out.queued) out.queued++; else out.skipped++;
   }
+  /* patch CARDSRC: a waiting invoice card keeps its invoice's hold words / made-by line up to date (the Approvals inbox reads them; nothing is sent) */
+  try {
+    const invs = {}; listOf(data, ['invs', 'invoices']).forEach(function(r){ if (r && r.id) invs[s(r.id)] = r; });
+    const fix = {}; cur.list.forEach(function(x){ const id = s((x.meta || {}).invoiceId); if (!x || x.status !== 'waiting' || !id || !invs[id]) return; const c = invCardSrc(invs[id]);
+      const cw = coWaitOf(data, invs[id]); c.coWait = cw ? { waiting: true, coId: s(cw.coId), label: s(cw.label), reason: s(cw.reason), until: s(cw.until), how: s(cw.how) } : null;
+      if (JSON.stringify(c.holdSrc) !== JSON.stringify(arr(x.meta.holdSrc)) || c.invMadeBy !== s(x.meta.invMadeBy) || JSON.stringify(c.coWait) !== JSON.stringify(x.meta.coWait || null)) fix[s(x.id)] = c; });
+    if (Object.keys(fix).length) {
+      await kvListUpdate(AQ_KEY, function(l){ let n = 0; l.forEach(function(x){ const c = x && fix[s(x.id)]; if (!c || x.status !== 'waiting') return; x.meta = Object.assign({}, x.meta || {}, { holdSrc: c.holdSrc, invMadeBy: c.invMadeBy, coWait: c.coWait }); n++; });
+        return n ? { list: l, check: function(){ return true; } } : null; });
+      out.holdRefreshed = Object.keys(fix).length;
+    }
+  } catch (e) {}
   return out;
 }
 /* the thank-you's newsletter part (only for someone still on GrayCo News) */
@@ -2089,7 +2096,11 @@ const LINK_PH = '{{PORTAL_LINK}}';
 const AQ_RANK = { waiting: 0, scheduled: 1, sending: 1, approved: 2, rejected: 3, sent: 4 };   /* patch CUSTQUIET: scheduled (approved, waits for 7 AM) */
 const MONEY_KIND = /final|invoice|lien|waiver|contract|thank_you|pay_app/;   /* patch AP2: 'invoice' = the invoice PDF e-mail */   /* PM, then an admin (owner: the thank-you e-mail too) */
 const AUTO_OK = { signed_copy: 1, receipt: 1 };   /* the exceptions: these still go out by themselves */
-function approvalNeeded(kind){ return needsApproval() && !AUTO_OK[kind]; }
+/* patch PORTALREVIEW (owner 12/13, Review 4 decision 2: "automatic"): from the go-live (Jan 1, when data-entry mode ends) the new-job
+   portal link e-mail goes by itself — no approval card each time (also in January). Before the go-live it never goes (sendLink). Quiet
+   hours still hold it for 7 AM (custquiet through pause.js), STOP / consent / the job's switches still apply. */
+function inviteAutoLive(){ try { return require('./_lib/golive.js').live(); } catch (e) { return false; } }
+function approvalNeeded(kind){ if (kind === 'portal_link' && inviteAutoLive()) return false; return needsApproval() && !AUTO_OK[kind]; }
 function aqDone(st){ return st === 'sent' || st === 'rejected'; }
 function aqPick(a, b){
   if (aqDone(a.status) !== aqDone(b.status)) return aqDone(a.status) ? a : b;
@@ -2223,6 +2234,9 @@ async function queueApproval(o){
   const item = { id: s(o.id), kind: o.kind, title: s(o.title), jobId: s(o.pid), jobName: s(o.jobName), pm: o.pm ? o.pm.name : '', pmEmail: o.pm ? o.pm.email : '', channel: o.channel || 'email',
     to: s(o.to), subject: s(o.subject), html: s(o.html), text: htmlText(o.html), attachments: o.attachments || [], steps: steps, step: steps[0], approvals: [],
     status: 'waiting', createdAt: now, updatedAt: now, meta: o.meta || {} };
+  /* patch CARDSRC: who / what made this card — a person (o.madeBy / meta.by is a staff e-mail) or the automation by name */
+  item.madeBy = o.madeBy && typeof o.madeBy === 'object' ? { kind: s(o.madeBy.kind) || 'automation', name: clip(o.madeBy.name, 80), auto: clip(o.madeBy.auto, 60), at: now }
+    : (/@/.test(s((o.meta || {}).by)) ? { kind: 'person', name: s((o.meta || {}).byName) || s(o.meta.by), at: now } : { kind: 'automation', name: CS().AUTO_NAMES[s(o.kind)] || '', auto: s(o.kind), at: now });
   if (Array.isArray(o.toMore) && o.toMore.length) item.toMore = o.toMore.slice(0, 10);   /* patch APEMAILS: the other AP addresses */
   if (Array.isArray(o.cc) && o.cc.length) item.cc = o.cc.slice(0, 10);
   if (o.apAuto) item.apAuto = o.apAuto;
@@ -2317,6 +2331,8 @@ async function reachSend(item, now){
   return rc.route === 'portal' ? { ok: true, posted: true, via: 'portal', push: res.push || null } : { ok: true, via: 'text' };
 }
 async function aqSend(item, now){
+  /* patch CARDSRC: hold words (HOLD / HOLD UNTIL … / DO NOT SEND / SEND AFTER <date>) in the invoice's notes or a file name — never sent while on hold */
+  { const hd = await holdForItem(item); if (hd && hd.active) return { ok: false, held: true, hold: hd, error: holdSay(hd) }; }
   /* patch GOLIVE2 JANUARY: a time-sensitive card (an appointment notice, the 1-hour reminder) past its deadline is never sent late */
   const exp = Date.parse(s(item && item.meta && item.meta.expiresAt));
   if (isFinite(exp) && Date.parse(s(now) || new Date().toISOString()) >= exp) return { ok: false, expired: true, error: 'Expired — ' + (s(item.meta.expireWhy) || 'its time passed') + '. Not sent (never sent late).' };
@@ -2335,6 +2351,9 @@ async function aqSend1(item, now){
   return G.withSource(src, function(){ return aqSend0(item, now); }, s(item.kind));
 }
 async function aqSend0(item, now){
+  if (item && /^(pay_draft|clockout_review)$/.test(s(item.kind))) return require('./_lib/payreview-srv.js').onApproved(item, now);   /* patch PAYREVIEW: the payroll draft / a clock-out check — nothing is sent */
+  let poPaper = null;   /* patch POPAPER: an approved supplier PO goes with its PDF (blank qty / already sent → refused, nothing sent) */
+  if (item && s(item.kind) === 'supplier_po') { poPaper = await require('./_lib/po-send.js').before(exports._core, item); if (!poPaper.ok) return poPaper; if (poPaper.skip) poPaper = null; else if (poPaper.html) { item.html = poPaper.html; item.subject = poPaper.subject; } }
   if (item && /^(draw_draft|record_fix)$/.test(s(item.kind))) return require('./_lib/srvapply.js').onApproved(item, now);   /* patch SRVJOBS: an approved record change — the CRM page applies it, nothing is sent */
   if (item && s(item.kind) === 'bid_review') return require('./_lib/bidreview.js').onApproved(item, now);   /* patch BIDPDF2: ✅ Include a bid with no PDF — nothing is sent to anyone */
   if (item && item.meta && (item.meta.january === true || item.meta.autoCard) && item.meta.replay) return janReplay(item, now);   /* patch GOLIVE2 JANUARY; APPRINBOX: the always-card customer messages */
@@ -2417,6 +2436,7 @@ async function aqSend0(item, now){
       });
     } catch (e) { return { ok: false, error: 'Could not make the invoice PDF (' + clip(e && e.message || e, 80) + ').' }; }
   }
+  if (poPaper && poPaper.att) payload.attachments = (payload.attachments || []).concat([poPaper.att]);   /* patch POPAPER: the PO PDF (supplier copy) */
   /* patch W9AUTO: GrayCo's signed W-9, dated the day it goes out (_lib/w9auto.js) */
   if ((item.attachments || []).some(function(a){ return a && a.kind === 'w9dated'; })) {
     try { payload.attachments = (payload.attachments || []).concat([await require('./_lib/w9auto.js').attachment()]); }
@@ -2470,6 +2490,7 @@ async function aqSend0(item, now){
     if (item.kind === 'final_invoice' && m.invoiceId) await patchMail(m.invoiceId, { first_sent_at: now, last_reminder_at: now, last_result: 'sent' });
     if (item.kind === 'final_reminder' && m.invoiceId) await patchMail(m.invoiceId, { reminders: num(m.reminders) || 1, last_reminder_at: now, last_result: 'reminded' });
   } catch (e) {}
+  if (poPaper) { try { await require('./_lib/po-send.js').after(exports._core, item, now, poPaper); } catch (e) {} }   /* patch POPAPER: PO → sent, its PDF kept for the job's documents */
   return { ok: true };
 }
 /* patch AP2: an approver's edits (To, CC, subject, body / text message), recorded with who and when */
@@ -2916,6 +2937,17 @@ async function approvalAction(body, who){
     if (op === 'lsdone') return require('./_lib/leadsrcq.js').done(it0, body, who, { admin: admin, upd: upd });
     return { status: 400, out: { ok: false, leadSource: true, error: 'Answer this one with its own buttons (✅ GrayCo lead / 👤 own lead).' } };
   }
+  /* patch CARDSRC: "Release hold" — a person (who may approve this card) lifts a HOLD / DO NOT SEND; a SEND AFTER date waits for its day */
+  if (op === 'holdrelease') {
+    const hd = await holdForItem(it0);
+    if (!hd) return { status: 200, out: { ok: true, item: it0, hold: null } };
+    if (hd.active && hd.type === 'cowait') return { status: 409, out: { ok: false, hold: hd, error: hd.reason + ' — tap \u201cCO work done \u2192 invoice now\u201d when the work is done.' } };   /* patch CARDSRC */
+    if (hd.active && !hd.needsPerson) return { status: 409, out: { ok: false, hold: hd, error: 'This one waits for its date (' + hd.reason + ') — it cannot be released early here.' } };
+    const rr = await upd(function(x){ x.holdRelease = { sig: hd.sig, by: me.by, email: me.email, role: me.role, at: now, phrase: hd.phrase }; x.log = arr(x.log).concat([{ at: now, by: me.by, what: '\u25b6 Hold released (' + hd.phrase + ') — not sent; it still needs Approve & send' }]).slice(-30); }, function(z){ return !!(z.holdRelease && z.holdRelease.at === now); });
+    if (!rr.ok || !rr.result) return { status: 409, out: { ok: false, error: 'Could not save it — look again.' } };
+    return { status: 200, out: { ok: true, released: true, sent: false, item: rr.result, hold: await holdForItem(rr.result) } };
+  }
+  if (op === 'approve' && body.noSend !== true) { const hd = await holdForItem(it0); if (hd && hd.active) return { status: 409, out: { ok: false, held: true, hold: hd, error: holdSay(hd) } }; }   /* patch CARDSRC */
   if (op === 'reject') {
     if (body.sendBack === true && s(body.reason).length < 3) return { status: 400, out: { ok: false, needsReason: true, error: 'A send-back needs a reason — say what needs fixing.' } };   /* patch APPRFAST */
     const r = await upd(function(x){ if (x.status !== 'waiting' && !stale) return false; x.status = 'rejected'; x.rejectedBy = me.by; x.rejectedEmail = me.email; x.rejectedAt = now; x.reason = clip(body.reason, 500); }, function(z){ return z.status === 'rejected'; });
@@ -3441,7 +3473,7 @@ function starterFirst(data, p){
   return st.word ? { word: st.word, co: st.co, toString: function(){ return st.word; } } : '';
 }
 const PW_SAID = /Your password is (your first name|the first word of your company name)/;
-function pwSentence(first){ return first ? (first.co ? 'Your password is the first word of your company name: ' : 'Your password is your first name: ') + s(first) + ' (you can change it after you sign in).' : ''; }
+function pwSentence(first){ return first ? (first.co ? 'Your password is the first word of your company name: ' : 'Your password is your first name: ') + s(first) + ' (you will pick your own password the first time you sign in).' : ''; }
 function withPwLine(html, first){
   html = s(html);
   if (!first || PW_SAID.test(html)) return html;
@@ -3462,7 +3494,7 @@ function linkMailHtml(v, link, first){
     '<p style="font-size:15px;line-height:1.5">Thank you for choosing GrayCo! This is your <b>GrayCo Portal</b>, your own private project page. See your project\u2019s progress and updates from ' + esc(v.pm.name || 'your Project Manager') + ', job photos, every document (proposal, contract, change orders, invoices, warranty) and your payments, all in one place, on your phone or computer. Nothing to download: the button opens it, and your phone remembers you after that (you can also add it to your home screen like an app).</p>'   /* patch CUSTPORTAL: it said "No app or password needed" next to the password line below */ +
     '<p style="text-align:center;margin:22px 0"><a href="' + esc(link) + '" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:13px 22px;border-radius:10px;display:inline-block">Open my GrayCo Portal</a></p>' +
     /* 33.151: the login too (owner rule): user name = this e-mail, starter password = the first name */
-    '<p style="font-size:14px;line-height:1.5;background:#F6F3EC;border-radius:8px;padding:10px 12px">Or sign in at <b>' + esc(PORTAL_HOST) + '</b> · E-mail: <b>' + esc(v.customer.email) + '</b> · ' + (first ? (first.co ? 'Your password is the first word of your company name: <b>' : 'Your password is your first name: <b>') + esc(first) + '</b> (you can change it after you sign in).' : 'Password: <b>your first name</b> (you can change it after you sign in).') + '</p>' +   /* patch CUSTPORTAL */
+    '<p style="font-size:14px;line-height:1.5;background:#F6F3EC;border-radius:8px;padding:10px 12px">Or sign in at <b>' + esc(PORTAL_HOST) + '</b> · E-mail: <b>' + esc(v.customer.email) + '</b> · ' + (first ? (first.co ? 'Your password is the first word of your company name: <b>' : 'Your password is your first name: <b>') + esc(first) + '</b> (you will pick your own password the first time you sign in).' : 'Password: <b>your first name</b> (you will pick your own password the first time you sign in).') + '</p>' +   /* patch CUSTPORTAL */
     '<p style="font-size:14px;line-height:1.5;background:#F6F3EC;border-radius:8px;padding:10px 12px">📲 Tip: add it to your phone\'s home screen and it works like an app — iPhone: Share → Add to Home Screen; Android: ⋮ → Install app.</p>' +   /* patch A2HS: the home-screen tip */
     '<p style="font-size:13px;color:#55626F">Keep this e-mail — the button is your personal link and always opens your portal (' + PORTAL_HOST + '). Questions? Call us at ' + OFFICE_PHONE + '.</p></div></div>';
 }
@@ -3471,6 +3503,8 @@ async function sendLink(pid, event, who){
   if (!st.autoSend) return { ok: true, skipped: 'auto-send is turned off' };
   /* patch AUTOPANEL: the new-job portal link e-mail is an ⚡ Automations switch (default OFF) */
   if (!(await require('./_lib/automations.js').isOn('portal_invite_email'))) return Object.assign({ ok: true, skipped: 'new-job portal link e-mail is switched off in ⚡ Automations' }, await require('./_lib/automations.js').held('portal_invite_email', 1, [s(pid)]));
+  try { await require('./_lib/golive.js').loadCutoff(); } catch (e) {}
+  if (!inviteAutoLive()) return Object.assign({ ok: true, skipped: 'new-job portal link e-mail waits for the go-live (data-entry mode ends Jan 1)' }, await require('./_lib/automations.js').held('portal_invite_email', 1, [s(pid)]));   /* patch PORTALREVIEW: OFF until data-entry mode ends, whatever the switch says */
   const now = Date.now();
   const data = await crmData(true);
   const p = findProject(data, pid);
@@ -3959,7 +3993,7 @@ async function signOutDevices(pid){
   const toks = (await r.json()).map(function(x){ return s(x.token); }).filter(function(x){ return TOKEN_RE.test(x); });
   let n = 0;
   for (const tk of toks) {
-    const w = await fetch(sbUrl() + '/rest/v1/gc_portal_session?revoked=eq.false&kind=in.(customer,handoff)&links=cs.' + encodeURIComponent(JSON.stringify([tk])), { method: 'PATCH', headers: H({ Prefer: 'return=representation' }), body: JSON.stringify({ revoked: true }) });
+    const w = await fetch(sbUrl() + '/rest/v1/gc_portal_session?revoked=eq.false&kind=in.(customer,handoff,pwchange)&links=cs.' + encodeURIComponent(JSON.stringify([tk])), { method: 'PATCH', headers: H({ Prefer: 'return=representation' }), body: JSON.stringify({ revoked: true }) });
     if (!w.ok) throw new Error('gc_portal_session write ' + w.status);
     try { n += (await w.json()).length || 0; } catch (e) {}
   }
@@ -4368,3 +4402,5 @@ exports._estin = { estinEstHidden: estinEstHidden, estinDocHidden: estinDocHidde
 exports._sched = { portalSteps: portalSteps, custSteps: custSteps, custTimeline: custTimeline, custStepsAll: custStepsAll, rowTitle: rowTitle, rowShown: rowShown };   /* patch SCHEDSYNC: + custTimeline */   /* patch PORTALSCHED: + custSteps */   /* patch VOICESCHED: tests */
 exports._warrantyTest = { warrantyOf: warrantyOf, invoiceMailHtml: invoiceMailHtml };   /* patch WARRANTY / THEIRPO (tests) */
 exports._atGate = { kvRead: kvRead };   /* patch AUTOTAKEOFF: tests (the internal-only gate) */
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('portal', exports.handler, { preset: 'portal' });

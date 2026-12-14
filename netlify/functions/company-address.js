@@ -55,3 +55,5 @@ exports.handler = async function(event){
   return J(200, { ok: true, address: B.companyAddress(), config: view() });
 };
 exports._test = { D, isOwner, okAddr, view };
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('company-address', exports.handler, { preset: 'open' });

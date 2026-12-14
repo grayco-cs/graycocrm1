@@ -18,7 +18,14 @@
      ✕ Not received. Only the office / an admin decides (portal-pay.js ?decide=1, signed in): Confirm → status "paid" (method Venmo /
      Check) and the CRM books it exactly like a Stripe payment (patch PORTALPAY's bookPays: ledger row, invoice Paid / Partly paid);
      Not received → "not_received". Nothing here e-mails or texts the customer.
-   Tests: tools/tests/test_PAYOPTS_fn.mjs, tools/tests/test_PAYOPTS.mjs */
+   Tests: tools/tests/test_PAYOPTS_fn.mjs, tools/tests/test_PAYOPTS.mjs
+   patch PORTALREVIEW (owner 12/13, Review 4):
+     · decision 6 — VENMO IS REMOVED as a way to pay: publicOf never returns it, a new "I paid with Venmo" report is refused, "Allow
+       Venmo" on a job can no longer be turned on and a save always stores venmo.on = false. ARCHIVE, NEVER PURGE: the stored handle,
+       the per-job venmoJobs records and every Venmo payment already reported / confirmed stay readable (ledger, receipts, the office
+       can still ✓ Confirm / ✕ Not received a report that was waiting).
+     · decision 5 — the optional CARD fee (surcharge): .surcharge = { on, pct, states } (_lib/cardfee.js — OFF by default, only in the
+       ticked states, card only, bank free, max 3 %). */
 'use strict';
 const crypto = require('crypto');
 
@@ -51,25 +58,26 @@ function companyAddress(){ const B = brand(); try { return s(B && B.companyAddre
 
 /* ── the setting ── */
 function handleOf(v){ return s(v).replace(/^@+/, '').replace(/^https?:\/\/(www\.)?venmo\.com\/(u\/)?/i, '').replace(/[/?#].*$/, ''); }
-function defaults(){ return { stripe: { on: true }, venmo: { on: false, handle: '' }, check: { on: true, payTo: '', address: '', note: '' }, venmoJobs: {} }; }
+function defaults(){ return { stripe: { on: true }, venmo: { on: false, handle: '' }, check: { on: true, payTo: '', address: '', note: '' }, venmoJobs: {}, surcharge: CF().norm(null) }; }
+function CF(){ return require('./cardfee.js'); }   /* patch PORTALREVIEW: the card fee rules */
+const VENMO_REMOVED = true;   /* patch PORTALREVIEW (owner 12/13): Venmo removed — kept readable, never offered */
 const PID_RE = /^[A-Za-z0-9_.:-]{1,90}$/;
 function jobsOf(v){ const o = obj(v), out = {}; Object.keys(o).forEach(function(k){ const x = obj(o[k]); if (PID_RE.test(k) && x.on !== false) out[k] = { by: clip(x.by, 80), at: s(x.at).slice(0, 40) }; }); return out; }
 /* normalize whatever is stored (never trusts the shape) */
 function norm(v){
   v = obj(v); const d = defaults(), st = obj(v.stripe), ve = obj(v.venmo), ch = obj(v.check);
   const h = handleOf(ve.handle);
-  return { stripe: { on: st.on !== false }, venmo: { on: ve.on === true && HANDLE_RE.test(h), handle: HANDLE_RE.test(h) ? h : '' },
+  return { stripe: { on: st.on !== false }, venmo: { on: !VENMO_REMOVED && ve.on === true && HANDLE_RE.test(h), handle: HANDLE_RE.test(h) ? h : '', removed: VENMO_REMOVED || undefined },   /* PORTALREVIEW: the handle stays readable (archive) */
     check: { on: ch.on !== false, payTo: clip(ch.payTo, 120), address: clip(ch.address, 200), note: clip(ch.note, 300) },
-    venmoJobs: jobsOf(v.venmoJobs), by: low(v.by).slice(0, 120), at: s(v.at).slice(0, 40) };
+    venmoJobs: jobsOf(v.venmoJobs), surcharge: CF().norm(v.surcharge), by: low(v.by).slice(0, 120), at: s(v.at).slice(0, 40) };
 }
 /* an Owner's save: validated — a bad handle is refused (never saved half right) */
 function clean(b){
-  b = obj(b); const ve = obj(b.venmo), ch = obj(b.check), st = obj(b.stripe);
-  const raw = s(ve.handle), h = handleOf(raw);
-  if (raw && !HANDLE_RE.test(h)) return { ok: false, error: 'The Venmo handle looks wrong — type it like @GrayCo-Construction (5–30 letters, numbers, - or _).' };
-  if (ve.on === true && !h) return { ok: false, error: 'Type the Venmo business handle (like @GrayCo-Construction) to turn Venmo on.' };
-  const set = { stripe: { on: st.on !== false }, venmo: { on: ve.on === true, handle: h },
-    check: { on: ch.on !== false, payTo: clip(ch.payTo, 120), address: clip(ch.address, 200), note: clip(ch.note, 300) } };
+  b = obj(b); const ch = obj(b.check), st = obj(b.stripe);
+  /* patch PORTALREVIEW: Venmo is removed — whatever the page sends, it is saved OFF; the stored handle is kept as it was (save() below) */
+  const sc = CF().clean(b.surcharge == null ? null : obj(b.surcharge)); if (!sc.ok) return sc;
+  const set = { stripe: { on: st.on !== false }, venmo: { on: false },
+    check: { on: ch.on !== false, payTo: clip(ch.payTo, 120), address: clip(ch.address, 200), note: clip(ch.note, 300) }, surcharge: sc.set };
   return { ok: true, set: set };
 }
 async function settings(force){
@@ -80,13 +88,14 @@ async function settings(force){
 async function save(b, by){
   const c = clean(b); if (!c.ok) return c;
   let v = null;
-  await _D.kvCas(KEY, function(cur){ v = Object.assign({}, c.set, { venmoJobs: jobsOf(obj(cur).venmoJobs), by: low(by).slice(0, 120), at: iso() }); return v; });   /* the per-job switches stay */
+  await _D.kvCas(KEY, function(cur){ const ov = obj(obj(cur).venmo); v = Object.assign({}, c.set, { venmo: { on: false, handle: s(ov.handle) }, venmoJobs: jobsOf(obj(cur).venmoJobs), by: low(by).slice(0, 120), at: iso() }); return v; });   /* the per-job switches stay; PORTALREVIEW: the Venmo handle is archived, never wiped */
   CACHE = { at: _D.now(), v: norm(v) };
   return { ok: true, set: norm(v) };
 }
 /* "Allow Venmo" on ONE job — the office / an admin (the caller checks the role); who + when kept */
 async function setJob(pid, on, who){
   pid = s(pid); if (!PID_RE.test(pid)) return { ok: false, error: 'Bad job id.' };
+  if (on && VENMO_REMOVED) return { ok: false, removed: true, error: 'Venmo was removed as a way to pay (owner 12/13). Customers can pay by card, bank account or check.' };   /* patch PORTALREVIEW */
   let v = null; const by = s(who && (who.name || who.email)).slice(0, 80) || 'Office';
   await _D.kvCas(KEY, function(cur){
     const n = Object.assign({}, obj(cur)); const j = jobsOf(n.venmoJobs);
@@ -102,13 +111,13 @@ function publicOf(set, pid){
   set = set || norm(null);
   const allowed = !!(pid && set.venmoJobs[s(pid)]);   /* Venmo only on a job the office allowed — never by default */
   return { stripe: set.stripe.on !== false,
-    venmo: set.venmo.on && set.venmo.handle && allowed ? { handle: set.venmo.handle } : null,
+    venmo: !VENMO_REMOVED && set.venmo.on && set.venmo.handle && allowed ? { handle: set.venmo.handle } : null,   /* patch PORTALREVIEW: never */
     check: set.check.on ? { payTo: set.check.payTo || companyName(), address: set.check.address || companyAddress(), note: set.check.note } : null };
 }
 /* the Owner's page: everything + the defaults the empty fields fall back to */
 function staffView(set){
   const jobs = Object.keys(set.venmoJobs).map(function(k){ return { pid: k, by: set.venmoJobs[k].by, at: set.venmoJobs[k].at }; });
-  return { settings: { stripe: set.stripe, venmo: set.venmo, check: set.check }, venmoJobs: jobs, by: set.by, at: set.at, defaults: { payTo: companyName(), address: companyAddress() }, phone: OFFICE_PHONE };
+  return { settings: { stripe: set.stripe, venmo: set.venmo, check: set.check, surcharge: set.surcharge }, venmoRemoved: VENMO_REMOVED, cardFeeMax: CF().MAX_PCT, venmoJobs: jobs, by: set.by, at: set.at, defaults: { payTo: companyName(), address: companyAddress() }, phone: OFFICE_PHONE };
 }
 
 /* ── the Venmo link for one invoice ──
@@ -135,7 +144,7 @@ async function report(ctx, body, p, inv, e, opts){
   opts = opts || {};
   const method = s(body.method); if (!MANUAL[method]) return { status: 400, out: { ok: false, error: 'Bad request' } };
   const pub = opts.pub || publicOf(await settings(), p && p.id);
-  if (method === 'venmo' && !pub.venmo) return { status: 409, out: { ok: false, error: 'Venmo is not offered right now. Please call us at ' + OFFICE_PHONE + '.' } };
+  if (method === 'venmo' && (VENMO_REMOVED || !pub.venmo)) return { status: 409, out: { ok: false, error: 'Venmo is not offered. Please pay by card, bank account or check, or call us at ' + OFFICE_PHONE + '.' } };   /* patch PORTALREVIEW */
   if (method === 'check' && !pub.check) return { status: 409, out: { ok: false, error: 'Please call us at ' + OFFICE_PHONE + '.' } };
   const amount = money(body.amount);
   if (!(amount > 0)) return { status: 400, out: { ok: false, error: 'Type the amount you paid.' } };
@@ -206,6 +215,6 @@ function waiting(list){
   });
 }
 
-module.exports = { KEY: KEY, LEDGER: LEDGER, MANUAL: MANUAL, HANDLE_RE: HANDLE_RE, handleOf: handleOf, defaults: defaults, norm: norm, clean: clean, settings: settings, save: save,
+module.exports = { VENMO_REMOVED: VENMO_REMOVED, KEY: KEY, LEDGER: LEDGER, MANUAL: MANUAL, HANDLE_RE: HANDLE_RE, handleOf: handleOf, defaults: defaults, norm: norm, clean: clean, settings: settings, save: save,
   publicOf: publicOf, staffView: staffView, setJob: setJob, jobView: jobView, venmoNote: venmoNote, venmoUrl: venmoUrl, isReport: isReport, pendingFor: pendingFor, report: report, sayOf: sayOf, decide: decide, waiting: waiting,
   _D: _D, _reset: function(){ CACHE = null; } };

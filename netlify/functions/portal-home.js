@@ -58,7 +58,7 @@ async function profile(data, p, words){
   tickets.filter(function(t){ return pids.indexOf(s(t.pid)) >= 0 && !t.deleted; }).forEach(function(t){ history.push({ date: s(t.createdAt).slice(0, 10), what: 'Service request: ' + clip(t.text, 140), status: s(t.status) }); });
   plans.forEach(function(pl){ pl.visits.forEach(function(d){ history.push({ date: d, what: pl.name + ' — maintenance visit', status: 'done' }); }); });
   history.sort(function(a, b){ return a.date < b.date ? 1 : -1; });
-  const out = { ok: true, stage: Number(view.job && view.job.stage) || 0, address: clip(p.address || p.jobAddress, 160), fields: fields, labels: X10.HOME_FIELDS, jobs: jobOut, photos: photos, plans: plans, history: history.slice(0, 30) };
+  const out = { ok: true, stage: Number(view.job && view.job.stage) || 0, address: clip(require('./_lib/jobloc.js').siteOf(p), 160) /* patch JOBLOC */, fields: fields, labels: X10.HOME_FIELDS, jobs: jobOut, photos: photos, plans: plans, history: history.slice(0, 30) };
   return C.scrub(out, words);
 }
 async function storeVideo(dataUrl){
@@ -113,3 +113,5 @@ exports.handler = async function(event){
   } catch (e) { if (process.env.X10_DEBUG) console.error(e); return reply(500, headers, { ok: false, error: 'Something went wrong — please call GrayCo ' + C.OFFICE_PHONE + '.' }); }
 };
 exports._test = { homeJobs: homeJobs, profile: profile };
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('portal-home', exports.handler, { preset: 'portal' });

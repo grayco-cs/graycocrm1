@@ -31,7 +31,8 @@ const ALLOW_WRITE_HOSTS = [
   /^api\.anthropic\.com$/i, /^api\.openai\.com$/i, /^api\.deepgram\.com$/i,
   /(^|\.)companycam\.com$/i, /^developer\.api\.autodesk\.com$/i, /(^|\.)tracerfy\.com$/i,
   /^challenges\.cloudflare\.com$/i, /^oauth2\.googleapis\.com$/i, /^accounts\.google\.com$/i, /^www\.googleapis\.com$/i,
-  /^solar\.googleapis\.com$/i, /^tile\.googleapis\.com$/i, /^maps\.googleapis\.com$/i, /^oauth\.platform\.intuit\.com$/i,
+  /^solar\.googleapis\.com$/i, /^tile\.googleapis\.com$/i, /^routes\.googleapis\.com$/i,   /* patch DRIVETIMES: road drive times — a POST that only reads */
+  /^maps\.googleapis\.com$/i, /^oauth\.platform\.intuit\.com$/i,
   /^www\.linkedin\.com$/i, /^tools\.brightlocal\.com$/i, /^api\.bls\.gov$/i,   /* patch PRICEUP: BLS price index — a POST that only reads */
   /^localhost$/i, /^127\.0\.0\.1$/i
 ];
@@ -197,6 +198,12 @@ async function guardedFetch(raw, url, opts){
   const target = url && typeof url === 'object' && url.url ? url.url : url;
   let o = opts || (url && typeof url === 'object' && url.method ? { method: url.method } : undefined);
   let c = classify(target, o); const lk = sendKind(target, o);
+  /* patch MAILGUARD: an AI reader called while an inbound e-mail / public request is handled → the reader budget (over → 429, the caller
+     falls back to its plain rules) */
+  if (o && s(o.method).toUpperCase() === 'POST' && /^https:\/\/api\.(anthropic|openai)\.com\//i.test(s(target))) {
+    let MGr = null; try { MGr = require('./mailguard.js'); } catch (e) { MGr = null; }
+    if (MGr && MGr.ctxKind()) { let ok = { ok: true }; try { ok = await MGr.readerTake(bodyText(o)); } catch (e) {} if (!ok.ok) { const bj = JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message: 'GrayCo reader budget: ' + ok.why } }); return typeof Response === 'function' ? new Response(bj, { status: 429, headers: { 'Content-Type': 'application/json', 'x-gc-guard': '1' } }) : { ok: false, status: 429, headers: { get: function(){ return null; } }, json: async function(){ return JSON.parse(bj); }, text: async function(){ return bj; } }; } }
+  }
   /* patch OFFICEFIX: an e-mail to staff at a personal address (a gc_staff row) still goes while paused — one cached read */
   if (c && c.mail && await isPaused()) { try { await staffMail().load(); c = classify(target, o); } catch (e) {} }
   /* patch AUTOPANEL: safety keeps working in data-entry mode — a text or call (Twilio) that the sender tagged with
@@ -256,6 +263,17 @@ async function guardedFetch(raw, url, opts){
       let g = null; try { g = await CP.guard(lk, o); } catch (e) { g = null; }
       if (g && g.fake) { await logSend(lk, o, 'blocked', g.fake); return g.fake; }
       if (g && g.opts) { o = g.opts; opts = g.opts; }
+    }
+  }
+  /* patch MAILGUARD: 🛡 the outbound guard — at most N automatic messages to one address a day, a system-wide hourly cap, loops pause
+     their automation, a bounce storm pauses automatic sends (_lib/mailguard.js). Staff-only mail and emergencies are never touched. */
+  if (lk) {
+    let MGo = null; try { MGo = require('./mailguard.js'); } catch (e) { MGo = null; }
+    if (MGo) {
+      let GLo = null; try { GLo = require('./golive.js'); } catch (e) { GLo = null; }
+      const so = lk === 'email' ? staffOnly(bodyJson(o)) : lk === 'batch' ? (function(l){ return Array.isArray(l) && l.length > 0 && l.every(staffOnly); })(bodyJson(o)) : false;
+      let g = null; try { g = await MGo.outGuard(lk, o, { tag: safetyTag(), auto: GLo && GLo.autoOf ? GLo.autoOf() : null, staffOnly: so }); } catch (e) { g = null; }
+      if (g && g.fake) { try { console.log('[mailguard] outbound skipped (' + g.why + ')'); } catch (e) {} await logSend(lk, o, 'skipped: guard (' + g.why + ')', g.fake); return g.fake; }
     }
   }
   /* patch GOLIVE2 JANUARY (owner 12/4: "first month january i want everything automatic to go to approvals"): from the cutoff to

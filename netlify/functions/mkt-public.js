@@ -75,3 +75,5 @@ exports.handler = async function(event){
   } catch (e) { return J(event, 503, { ok: false, error: 'We could not do that right now — please call (901) 585-0944.' }); }
 };
 exports._test = { limited, reset: () => HITS.clear() };
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('mkt-public', exports.handler, { preset: 'form' });

@@ -10,8 +10,8 @@ Patch BB was built on 33.144 and never merged. BB2 puts it on the current CRM wi
   - Opening a claim on a job takes the job's existing INSP fields and checks into the claim.
   - The 🛡 Insurance portal panel on the job shows the claim's values and saves what is typed there on the claim.
   - The customer portal (`portal.js`) reads the claim first.
-  - The customer-facing switches stay on the job: **Show carrier name to customer** (default OFF), show adjuster, the claim step the customer sees.
-  - A job with a claim gets the portal's insurance view. The carrier, program / TPA and adjusting companies of every claim on the job are always replaced by "your insurance company", unless the PM turns the carrier on.
+  - The customer-facing switches stay on the job: show adjuster, the claim step the customer sees. **The homeowner always sees their own insurance company's name** (owner decision 12/13, INSREVIEW — there is no switch any more).
+  - A job with a claim gets the portal's insurance view. The program / TPA and adjusting companies of every claim on the job are always replaced by "your insurance company"; the customer's own carrier is shown.
 - **💧 Mitigation tab.** It holds the same claims, filtered to the drying jobs (scope mitigation, a water / fire / mold job type, or any drying data). It shows active drying jobs, equipment out, readings due today, dry standard met and stalled points. Each job opens on its Drying tab. It is the Mitigation Manager's home (patch RP).
 - **Milestones.** Every claim has a milestones list with dates: FNOL, first contact, site inspected, estimate uploaded / approved, work authorization, mitigation start / complete, rebuild start / complete, certificate of completion, final invoice, paid. Each date is filled from the claim, or set with "✓ Done now". SLA milestones turn green, amber or red. The claim also has a program job # and an adjuster meeting date.
 - **More board KPIs.** Late SLAs, supplements pending ($ approved vs asked), deductibles collected, and A/R by carrier / program.
@@ -26,7 +26,7 @@ Patch BB was built on 33.144 and never merged. BB2 puts it on the current CRM wi
     - The claim panel: carrier, claim #, policy #, program / TPA, date and cause of loss, mitigation or reconstruction, deductible, field and desk adjusters, mortgage company.
     - The money: line items, tax, O&P, RCV, depreciation (recoverable and non-recoverable), ACV, deductible, the first check, supplements, the carrier total once depreciation is released, and paid to date. It also shows **what the carrier still owes and what the homeowner owes**.
     - Checks and payments, including checks that are waiting on a mortgage-company endorsement.
-    - Cycle times, the 30 % insurance margin (cost budget) and the 5-year warranty.
+    - Cycle times, the insurance margin — **40 % target, alert under 30 %** (cost budget; read from the shared estimate-type config) — and the 5-year warranty.
   - **Estimate**
     - Upload the Xactimate **PDF**: Claude reads it into lines, rooms and totals. You can also upload an **ESX**, which is read in the browser when it can be read reliably.
     - Each upload becomes a new version. The first one is the original and later ones are supplements.
@@ -50,7 +50,7 @@ Patch BB was built on 33.144 and never merged. BB2 puts it on the current CRM wi
 | `gc_integration_sent` | Written by the server: item ids that were already sent, so nothing goes out twice. |
 | `gc_xact_imports` | Written by the server: the result of each PDF read (the last 10). |
 
-The **customer portal never shows the carrier**. `portal.js` scrubs the claim's carrier, program / TPA and adjusting company from everything the customer sees, and it already scrubs the job's own carrier field. The portal's view is a whitelist, so claim numbers, adjusters and claim money are never sent to the customer at all. A job with a claim gets the **5-year** insurance / restoration warranty.
+The **customer portal always shows the homeowner's own insurance company** (owner decision 12/13). `portal.js` scrubs the claim's program / TPA and adjusting company (and any other carrier's name) from everything the customer sees. The portal's view is a whitelist, so claim numbers, adjusters and claim money are never sent to the customer at all. A job with a claim gets the **5-year** insurance / restoration warranty.
 
 ## Server functions (Netlify)
 
@@ -89,7 +89,7 @@ The button is on the claim header, on the Estimate tab, in easy mode and on the 
 - **Matching.** (1) Xactimate category + selector (e.g. RFG 300S), same room first. (2) Description similarity (abbreviations and synonyms handled), plus unit (SQ = 100 SF, SY = 9 SF) and room. (3) Optional **🤖 AI match** of the leftovers through `/.netlify/functions/claude-proxy` with `claude-sonnet-4-6` (one of the proxy's allowed models). Only the line text, quantity, unit and unit price are sent — never the customer's name, address, claim # or the carrier. A match under 75 % is shown as a **possible match** to confirm or split.
 - **The result.** First the totals of both sides (RCV, depreciation, ACV, O&P, tax, deductible, ACV − deductible) and "Carrier is $X lower". Then **Missing from carrier**, **Carrier only**, **Quantity differences** (with "waste % differs?" for 3–20 % on SQ/SF/LF), **Price differences**, **O&P / tax / depreciation** (O&P not included, non-recoverable depreciation, summary-level tax and O&P) and **Matched the same**. Every line's $ difference adds up exactly to the RCV difference. Views by room and by trade, biggest $ first or A–Z. On a phone the lines are stacked cards with 48 px buttons.
 - **PM actions per line.** 📝 note, 📷 photo (GrayCo Photos on the job when that patch is there, otherwise a file), **Request in supplement**, **Accept carrier**.
-- **Build supplement request.** A PDF with the GrayCo logo and `TN License #85034 BCB · AR License #0486990627 · MS License #27769`: the requested items with qty, price, reason, photo references and the total requested. It is saved in crm-files and on the claim's Documents (internal; in the job's Files & Docs it is `portalShare: false`). It is then prepared as an e-mail to the adjuster and waits for the **PM, then an owner** in 📋 Approvals.
+- **Build supplement request.** A PDF with the GrayCo logo and `TN License #85034 BCB · AR License #0486990627 · MS License #27769`: the requested items with qty, price, reason, photo references and the total requested. It is saved in crm-files and on the claim's Documents (internal; in the job's Files & Docs it is `portalShare: false`). It is then prepared as an e-mail to the adjuster and waits for the **claim's PM** in 📋 Approvals (owner decision 12/13: the PM alone, any amount).
 - **Saved on the claim** (`claim.compares`, with a history of every save; `claim.supplements`), synced like the rest of the claim. The board card shows "⚖ Carrier $X under". Nothing from the compare ever reaches the customer portal.
 
 ## Easy mode and the field tools
@@ -107,20 +107,21 @@ The button is on the claim header, on the Estimate tab, in easy mode and on the 
 - **Required photos** per job type and phase, missing ones in red (GrayCo Photos when present, otherwise a camera / file pick).
 - **Timers.** Contact (1 h), on site (4 h), estimate (48 h, per program in settings) and the adjuster follow-up (every 7 days). Overdue ones turn red, go to the Next step card and to the board card.
 - **Money.** Checks with payer, mailed / received / deposited and two-party endorsement; the depreciation recovery steps.
-- **Papers.** Work authorization, Direction to pay, Equipment responsibility, Mold disclosure, Certificate of completion — PDFs with the logo and license line. They go out for e-sign when the portal has e-sign (`window._gcPortalESign`); this build does not, so they are printed to sign and the signed copy is added. **No assignment of benefits form**: state rules differ (TN / AR / MS) — have a lawyer check one first.
+- **Papers.** Work authorization, Direction to pay, Equipment responsibility, Mold disclosure, Certificate of completion — PDFs with the logo and license line. **✍ Send to sign in the portal** (owner decision 12/13): the existing portal signing (typed name + drawn signature). Sending puts the e-mail to the homeowner on ✅ Approvals for the claim's PM; the signed PDF comes back onto the claim (refId `<paper>_<claim id>`) and is e-mailed to the homeowner. **🖨 Print instead** stays as the fallback. **No assignment of benefits form**: state rules differ (TN / AR / MS) — have a lawyer check one first.
 - **Contents** (item, room, photo, qty, condition, box #, clean / replace / storage), **contacts** (adjusters and carriers built from every claim, with history; "Use" puts one on a claim) and the one-tap **claim package** PDF (photos report, drying report, compare / supplement, signed papers).
 - **Auto-fill.** A Xactimate PDF fills the empty claim fields (insured, address, carrier, claim #, policy #, date of loss, adjuster name / e-mail / phone, deductible) and says "Filled from the estimate" until the PM taps ✓.
 
 ## Mail in and out
 
 **Owner rule: nothing goes to a carrier without approval.** Everything is prepared automatically and waits in **📋 Approvals** (also counted on the CRM's green 📋 APPROVE button, which opens it):
-- notes (not marked Internal), status changes, photo batches (one per hour), drying reports → the claim's **PM** (an owner may approve these too);
-- GrayCo estimate versions, supplement requests, invoices, the completion package (certificate of completion + depreciation request) → the **PM, then an owner** (Wesley or Nick; not the same person twice);
+- **prepared by themselves** (owner decision 12/13): status changes, supplement requests, invoices (+ the completion package and GrayCo estimate versions). **Only when the PM taps ✉ Send to carrier:** notes, photos (no more hourly photo batches), drying reports and other papers;
+- notes, photos, status changes, drying reports and **supplement requests** → the claim's **PM** (an owner may approve these too);
+- GrayCo estimate versions, invoices, the completion package (certificate of completion + depreciation request) → the **PM, then an owner** (Wesley or Nick; not the same person twice);
 - one tap on **Approve & send** sends it at once and logs it in the journal; **Stop** means it is never sent;
 - the first e-mail to a new address asks once whether the address is right; internal notes, costs and margins never go out; at most 40 e-mails per claim an hour; failed sends retry ("✕ not sent — retry").
 Per claim (Sync tab): who gets the updates (adjuster, desk adjuster, DASH job e-mail, TPA, or anyone from the contacts) and "Prepare updates for the carrier automatically" (on by default). DASH and XactAnalysis still use their API adapters when their keys exist.
 
-**Mail in** is automatic. A matched e-mail lands on the claim's journal (from, subject, text, files); photos go to the claim's photos, letters and invoices to Documents; a **Xactimate PDF or ESX is imported as a new carrier version** and compared with GrayCo's latest, the compare is posted to the journal and the Next step becomes "Carrier sent a revised estimate: review the compare". The facts Claude read (approved amount, depreciation, payment and check #, a re-inspection date, items the adjuster asks for) are **one-tap suggestions**; no money field changes without the tap. Matching: claim # (98 %), DASH / XactAnalysis id (95 %), policy # (90 %), insured + address (85 %), the adjuster's address (72 %, and "not sure" when the adjuster has two open claims). Under 80 % it waits in **📥 Claim mail to match** for the office.
+**Mail in** is automatic and now done **on the server** (patch INSREVIEW, `_lib/claimfile.js`): a matched e-mail lands on the claim's journal (from, subject, text, files) even when no CRM is open; photos go to the claim's photos, letters and invoices to Documents; a **Xactimate PDF or ESX is imported as a new carrier version** and compared with GrayCo's latest (this part still runs in the CRM when it is next open — the estimate reader and the compare engine live in the page), the compare is posted to the journal and the Next step becomes "Carrier sent a revised estimate: review the compare". The facts Claude read (approved amount, depreciation, payment and check #, a re-inspection date, items the adjuster asks for) are **one-tap suggestions**; no money field changes without the tap. Matching: claim # (98 %), DASH / XactAnalysis id (95 %), policy # (90 %), insured + address (85 %), the adjuster's address (72 %, and "not sure" when the adjuster has two open claims). Under 80 % it waits in **📥 Claim mail to match** for the office.
 
 ### Owner setup checklist (once, about 20 minutes; Resend Receiving is already set up for the bill inbox)
 1. **Google Admin → Groups → claims@grayco-cs.com → Members → Add** `claims@in.grayco-cs.com` (an external member). Every e-mail to claims@ is then copied to the CRM — no Gmail filter. If the group does not take outside mail, set **Who can post** to "Anyone on the web".
@@ -133,3 +134,8 @@ Per claim (Sync tab): who gets the updates (adjuster, desk adjuster, DASH job e-
 
 ## Console (more)
 `_gcClaims.compare.run(claim, carrierId, graycoId)` · `_gcClaims.approvals.list(true)` · `_gcClaims.approvals.approve(refId)` · `_gcClaims.inbox.toMatch()` · `_gcClaims.p2.equipmentPlan(claim)` · `_gcClaims.p2.gpp(70, 50)`
+
+## Owner decisions 12/13 (patch INSREVIEW)
+
+- **Adjuster follow-ups every 7 days** (⚡ switch `adjuster_followups`, OFF until data-entry mode ends Jan 1): the first follow-up per claim (per thing asked: supplement / depreciation) is an ✅ Approvals card for the PM. Once a person approved it, the later ones go every 7 days by themselves while the claim stays unanswered; they stop when the adjuster replies (claims@ mail on the claim) or the claim moves. This is the one per-kind series exception in `_lib/autoappr.js` (`SERIES_AUTO`, `seriesMaySend`) and its page copy (`window._gcAutoAp`).
+- **DASH / XactAnalysis:** no API work; e-mail stays. The claim-help text keeps its DRAFT label (the owner sent it to his lawyer).

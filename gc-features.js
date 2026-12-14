@@ -31,7 +31,7 @@ var ST = { plan: cached ? F.norm(cached.plan) : null, table: cached ? cached.tab
 function on(id){ try { return F.isOn(ST.plan, id); } catch (e) { return true; } }
 W.gcFeature = on;
 W.gcFeatureTab = function(v){ try { return F.tabOn(ST.plan, v); } catch (e) { return true; } };
-W.gcFeatureMenu = function(list){ try { if (!ST.plan) return list; return arr(list).filter(function(g){ return !g || F.tabOn(ST.plan, g.id); }); } catch (e) { return list; } };
+W.gcFeatureMenu = function(list){ try {   /* patch POPAPER: a retired module hides with no plan record too */ return arr(list).filter(function(g){ return !g || F.tabOn(ST.plan, g.id); }); } catch (e) { return list; } };
 W.gcFeatureJobTabs = function(list){ try { if (!ST.plan) return list; return arr(list).filter(function(t){ return !t || F.jobTabOn(ST.plan, t.id); }); } catch (e) { return list; } };
 W.gcFeatureViewOk = W.gcFeatureTab;
 
@@ -48,13 +48,13 @@ W.gcFeatureRefused = function(v){ var m = F.mod(F.tabModule(v)); toast((m ? m.na
       not wrap it again around this one ── */
 function wrapAllowed(){
   var f = W._gcViewAllowed; if (typeof f !== 'function' || f.__ft) return;
-  var w = function(v){ try { if (ST.plan && !F.tabOn(ST.plan, v)) return false; } catch (e) {} return f.apply(this, arguments); };
+  var w = function(v){ try { if (!F.tabOn(ST.plan, v)) return false; } catch (e) {} return f.apply(this, arguments); };
   Object.keys(f).forEach(function(k){ if (/^__/.test(k)) w[k] = f[k]; });
   w.__ft = true; W._gcViewAllowed = w;
 }
 function wrapRefused(){
   var f = W._gcViewRefused; if (typeof f !== 'function' || f.__ft) return;
-  var w = function(v){ try { if (ST.plan && !F.tabOn(ST.plan, v)) return W.gcFeatureRefused(v); } catch (e) {} return f.apply(this, arguments); };
+  var w = function(v){ try { if (!F.tabOn(ST.plan, v)) return W.gcFeatureRefused(v); } catch (e) {} return f.apply(this, arguments); };
   Object.keys(f).forEach(function(k){ if (/^__/.test(k)) w[k] = f[k]; });
   w.__ft = true; W._gcViewRefused = w;
 }
@@ -94,7 +94,7 @@ function sweep(){
   var a = D.querySelector('aside'); if (!a) return;
   Array.prototype.forEach.call(a.querySelectorAll('button[draggable="true"],a[draggable="true"],[data-gc-navtab]'), function(b){
     var id = fiberKey(b) || s(b.getAttribute('data-gc-navtab')); if (!id) return;
-    var off = !!ST.plan && !F.tabOn(ST.plan, id);
+    var off = !F.tabOn(ST.plan, id);
     if (off && b.getAttribute('data-gcft-off') !== '1') { b.setAttribute('data-gcft-off', '1'); b.style.setProperty('display', 'none', 'important'); }
     else if (!off && b.getAttribute('data-gcft-off') === '1') { b.removeAttribute('data-gcft-off'); b.style.removeProperty('display'); }
   });
@@ -153,12 +153,12 @@ function whyText(id){
   var w = F.why(ST.plan, id);
   return { core: 'Always on — the base CRM', norecord: 'On — no plan record yet (everything on)', all: 'On — “Everything on” is set for this company',
     tier: 'On — included in the ' + ((F.tier(ST.plan && ST.plan.tier) || {}).t || '') + ' plan', nottier: 'Off — not in the ' + ((F.tier(ST.plan && ST.plan.tier) || {}).t || '') + ' plan',
-    switch: (on(id) ? 'On' : 'Off') + ' — switched by an Owner' }[w] || '';
+    switch: (on(id) ? 'On' : 'Off') + ' — switched by an Owner', retired: 'Off — ' + s((F.mod(id) || {}).retired && F.mod(id).retired.note) + ' (stays off; old records keep their QuickBooks numbers)' }[w] || '';
 }
 function row(m, edit){
   var isOn = on(m.id), w = F.why(ST.plan, m.id), busy = ST.busy === m.id;
   var tiers = '<span class="gcft-tier ' + (m.core ? 'core' : m.tier) + '">' + (m.core ? 'Base' : esc((F.tier(m.tier) || {}).t)) + '</span>' + (m.addon ? '<span class="gcft-tier addon">Add-on</span>' : '');
-  var sw = m.core ? '<button type="button" class="gcft-sw on" disabled aria-label="' + esc(m.name) + ' always on"></button>'
+  var sw = m.retired ? '<span class="gcft-tier">Retired</span>' : m.core ? '<button type="button" class="gcft-sw on" disabled aria-label="' + esc(m.name) + ' always on"></button>'
     : '<button type="button" class="gcft-sw' + (isOn ? ' on' : '') + '" data-gcft-sw="' + esc(m.id) + '" role="switch" aria-checked="' + isOn + '" aria-label="' + esc(m.name) + '"' + (edit && !busy ? '' : ' disabled') + '></button>';
   var ask = ST.ask === m.id ? '<div class="gcft-ask">Turn off <b>' + esc(m.name) + '</b> for everyone? Its tabs and buttons are hidden (nothing is deleted).<button type="button" class="gcft-b red" data-gcft-yes="' + esc(m.id) + '">Turn off</button><button type="button" class="gcft-b" data-gcft-no="1">Cancel</button></div>' : '';
   return '<div class="gcft-row' + (isOn ? '' : ' off') + '" data-gcft-row="' + esc(m.id) + '"><div class="tx"><div class="nm">' + esc(m.name) + tiers + '</div><div class="d">' + esc(m.desc) + '</div>'

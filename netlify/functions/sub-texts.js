@@ -87,7 +87,8 @@ async function SNtext(kind, phone, text, from, ref){
 async function run(opts){
   opts = opts || {};
   const set = await getSettings();
-  if (!Object.keys(set.subs).some(k => set.subs[k].on)) return { skipped: 'no sub has schedule texts on' };
+  if (!Object.keys(set.subs).some(k => set.subs[k].self === true)) return { skipped: 'no sub has turned schedule texts on' };   /* patch SCHEDREVIEW: the sub's own opt-in */
+  if (!MC().ready()) return { skipped: 'texting (Twilio) is not set up' };   /* patch SCHEDREVIEW: texts only once Twilio is configured */
   const data = await crm(), st = await getState(), list = U.due(data, set, st, now());
   const out = { due: list.length, sent: 0, alerts: 0, skipped: [] };
   if (!list.length) return out;
@@ -106,7 +107,8 @@ async function run(opts){
     if (!U.quietOk(d.kind, now())) { out.skipped.push(d.key + ': quiet hours'); continue; }
     /* patch SUBQUIET: a schedule reminder is portal-only unless the Owner put it on 📬 Urgent for subs — it lands in the sub's portal thread
        for the job (no text), marked 'portal' so the PM gets no "hasn't confirmed" alert for a text that never went */
-    if (!(await SNurgent('schedule_reminder'))) {
+    const optedIn = (set.subs[s(d.rec.subId)] || {}).self === true;   /* patch SCHEDREVIEW: the sub asked for these texts themselves */
+    if (!optedIn && !(await SNurgent('schedule_reminder'))) {
       let mineP = false;
       await patchState(st2 => { const r = st2.rows[d.key] = Object.assign({}, d.rec, st2.rows[d.key] || {}); const f = d.kind === 'evening' ? 'eveAt' : 'mornAt'; if (r[f]) return undefined; r[f] = nowIso(); if (!r.status) r.status = 'portal'; mineP = true; return true; });
       if (mineP) { try { await require('./portal-access.js')._core.msgInsert(s(d.rec.pid), 's:' + s(d.rec.subId), 'gc', 'GrayCo', '📅 ' + d.text, [], { notify: false }); } catch (e) {} out.portal = (out.portal || 0) + 1; }

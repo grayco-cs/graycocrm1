@@ -285,7 +285,7 @@ function liteItem(x){
   ['id', 'status', 'rev', 'title', 'source', 'sourceKind', 'type', 'origin', 'websiteLead', 'websiteForm', 'address', 'city', 'state', 'zip', 'bidDue', 'bidDueWas', 'preBid', 'preBidLocation', 'preBidMandatory',
    'bidNumber', 'gc', 'owner', 'scope', 'estValue', 'contact', 'pm', 'pmEmail', 'estimator', 'estimatorEmail', 'pid', 'leadId', 'hold', 'flag', 'addendumCount', 'needsReview', 'rawRef', 'portal',
    'bidRole', 'bidRoleWhy', 'dueToCompany', 'dueToContact', 'dueToEmail', 'dueToPhone', 'submitMethod', 'submitWhere', 'dueSnippet', 'receivedAt', 'updatedAt', 'importedAt', 'assignedBy', 'assignedAt',
-   'autoAssignedAt', 'leadExtra', 'alsoOn', 'questionsDue', 'planRoom', 'planPick', 'bidFull', 'geoLat', 'geoLng', 'notFit', 'bidDueAt', 'bidDueBy', 'bidDueManual', 'bidDueAddendum', 'preBidSource', 'preBidFoundAt', 'preBidAuto', 'preBidSays', 'preBidMandFix'].forEach(k =>   /* + patch DUEFIX: who set the date, when */ { if (x[k] !== undefined && x[k] !== null && x[k] !== '') o[k] = x[k]; });
+   'autoAssignedAt', 'leadExtra', 'alsoOn', 'questionsDue', 'planRoom', 'planPick', 'bidFull', 'geoLat', 'geoLng', 'notFit', 'bidDueAt', 'bidDueBy', 'bidDueManual', 'bidDueAddendum', 'preBidSource', 'preBidFoundAt', 'preBidAuto', 'preBidSays', 'preBidMandFix', 'bidDueCheck', 'bidDueConfirmed'].forEach(k =>   /* + patch BIDDATE */   /* + patch DUEFIX: who set the date, when */ { if (x[k] !== undefined && x[k] !== null && x[k] !== '') o[k] = x[k]; });
   o.trades = arr(x.trades).slice(0, 40); o.notes = arr(x.notes).slice(-8);   /* patch BIDMERGE: 40 trades (was 12) */
   if (arr(x.gcs).length) o.gcs = arr(x.gcs).slice(0, 40);   /* patch BIDMERGE: every GC on the project */
   if (arr(x.history).length) o.history = arr(x.history).slice(-20);   /* patch BIDMERGE: the quiet "+1 GC" lines */
@@ -792,14 +792,15 @@ function upsert(items, rec){
        quoting the original date) put the item's OLD bid date back over the date a person set — and kept the person's stamp, so the lead
        and the bid site job took it as a newer person's change. Now only a NEW addendum with a date that has not passed moves it; it is
        stamped as the addendum's own change (bidDueAt / bidDueBy / bidDueAddendum), logged on the item, and staff are told. */
-    const may = rec.bidDue && rec.bidDue !== hit.bidDue ? DSY.addendumMay(hit, rec) : null;
+    let may = rec.bidDue && rec.bidDue !== hit.bidDue ? DSY.addendumMay(hit, rec) : null;
+    if (may && may.ok && hit.bidDueManual) may = { ok: false, why: 'a person set or confirmed the bid date — check this addendum on the lead', staff: true };   /* patch BIDDATE (owner 12/14): a staff correction always wins */
     hit.addenda = arr(hit.addenda); if (!hit.addenda.some(a => a.n === rec.addendum)) hit.addenda.push({ n: rec.addendum, at: t, subject: rec.sourceRef || '' });
     hit.addendumCount = Math.max(hit.addendumCount || 0, rec.addendum);
     hit.flag = 'Addendum #' + hit.addendumCount + ' received';
     if (may && may.ok) { dueMove = { from: s(hit.bidDue), to: s(rec.bidDue), why: 'Addendum #' + rec.addendum, manual: !!hit.bidDueManual };
-      hit.bidDueWas = hit.bidDue; hit.bidDue = rec.bidDue; hit.bidDueAt = t; hit.bidDueBy = 'Addendum #' + rec.addendum; hit.bidDueAddendum = rec.addendum; hit.flag += ' — bid date changed';
+      hit.bidDueWas = hit.bidDue; hit.bidDue = rec.bidDue; hit.bidDueAt = t; hit.bidDueBy = 'Addendum #' + rec.addendum; hit.bidDueAddendum = rec.addendum; if (rec.bidDueCheck) hit.bidDueCheck = rec.bidDueCheck; else delete hit.bidDueCheck;   /* patch BIDDATE: the addendum's own words */ hit.flag += ' — bid date changed';
       hit.history = arr(hit.history).concat([{ at: t, type: 'due', text: ('📅 Bid due ' + (dueMove.from || 'none') + ' → ' + dueMove.to + ' (Addendum #' + rec.addendum + ')' + (dueMove.manual ? ' — replaces the date a person set' : '')).slice(0, 300) }]).slice(-40); }
-    else if (may) hit.history = arr(hit.history).concat([{ at: t, type: 'due', text: ('📅 Kept bid due ' + (s(hit.bidDue) || 'none') + ' — Addendum #' + rec.addendum + ' says ' + s(rec.bidDue) + ' (' + may.why + ')').slice(0, 300) }]).slice(-40);
+    else if (may) { if (may.staff) hit.flag += ' — says bid due ' + s(rec.bidDue).replace('T', ' ') + ': check it'; } if (may && !may.ok) hit.history = arr(hit.history).concat([{ at: t, type: 'due', text: ('📅 Kept bid due ' + (s(hit.bidDue) || 'none') + ' — Addendum #' + rec.addendum + ' says ' + s(rec.bidDue) + ' (' + may.why + ')').slice(0, 300) }]).slice(-40);
   } else if (rec.bidDue && (!hit.bidDue || (s(hit.bidDue).length === 10 && rec.bidDue.length > 10 && rec.bidDue.slice(0, 10) === hit.bidDue && !hit.bidDueManual))) hit.bidDue = rec.bidDue;   /* LA: a later notice gives the time */
   try { PBX().mergeItem(hit, rec, t); } catch (e) {}   /* patch PREBID: a blank meeting gets this one; a NEW addendum's meeting replaces one the reading set (never a person's) */
   fill(hit, rec, ['owner', 'gc', 'address', 'city', 'state', 'zip', 'preBid', 'preBidLocation', 'scope', 'bidNumber', 'contact', 'estValue', 'rawRef',
@@ -887,7 +888,7 @@ function recordsFrom(mail, ai, links, hint, stored, rawRef, pj){
       id: itemId((mail.id || mail.messageId || mail.subject + mail.date) + '|' + i + '|' + normTitle(title)),
       title: title.slice(0, 200), source, sourceKind: ai.kind || (ai.ok ? '' : 'unread'), sourceRef: mail.subject.slice(0, 200),
       type, owner: s(L.owner), gc: s(L.gc_name), address: s(L.address), city: s(L.city), state: s(L.state).toUpperCase().slice(0, 2), zip: s(L.zip),
-      bidDue, dueSnippet, dueTimeStated: !!seen.timeStated, dueToCompany: dueTo.company, dueToContact: dueTo.contact, dueToEmail: dueTo.email, dueToPhone: dueTo.phone, submitMethod: dueTo.method, submitWhere: dueTo.where,
+      bidDue, dueSnippet, dueTimeStated: !!seen.timeStated, bidDueCheck: bidDue ? (() => { try { return require('../../biddate-core.js').readRecord({ flags: seen.flags, sentence: dueSnippet, doc: 'E-mail: ' + s(mail.subject).slice(0, 120), readAt: ref, label: seen.label, alts: seen.alts, at: nowIso() }); } catch (e) { return undefined; } })() : undefined,   /* patch BIDDATE: the words + the document, and what makes the date doubtful */ dueToCompany: dueTo.company, dueToContact: dueTo.contact, dueToEmail: dueTo.email, dueToPhone: dueTo.phone, submitMethod: dueTo.method, submitWhere: dueTo.where,
       preBid: dueOf(L.prebid_date, L.prebid_time), preBidLocation: s(L.prebid_location), preBidMandatory: !!L.prebid_mandatory,
       trades: arr(L.trades).map(s).filter(Boolean).slice(0, 12), scope: s(L.scope_summary).slice(0, 600), bidNumber: s(L.bid_number),
       contact: { name: s(L.contact_name), email: low(L.contact_email), phone: phone(L.contact_phone) },
@@ -1158,9 +1159,9 @@ function outcomeOf(r){
   if (b.inbox === 'crm') {   /* patch CRMINBOX */
     if (b.ignored) return { stored: false, what: 'ignored: ' + s(b.ignored).slice(0, 140) };
     if (b.notice) return { stored: true, what: 'saved: Google group notice' };
-    if (b.already) return { stored: true, what: 'already in 📥 Sent to CRM (' + s(b.id) + ')' };
+    if (b.already) return { stored: true, what: 'already an ✅ Approvals card (' + s(b.id) + ')' };   /* patch CRMATAPPR */
     if (b.status === 'dup') return { stored: true, what: 'kept once: ' + s(b.dupOf && b.dupOf.why).slice(0, 120) };
-    return { stored: true, what: 'waiting for review: ✅ Approvals → 📥 Sent to CRM (crm@) — looks like ' + s(b.cat) };
+    return { stored: true, what: 'waiting for review: an ✅ Approvals card (crm@) — looks like ' + s(b.cat) };   /* patch CRMATAPPR */
   }
   if (b.inbox === 'leads') return { stored: true, what: 'saved: lead' };
   if (b.inbox) return { stored: true, what: 'saved: ' + s(b.inbox) };
@@ -1194,7 +1195,9 @@ async function mailRecv(evt, r, opts){
 async function processEvent(evt, opts){
   let r;
   opts = opts || {}; opts._w9mail = null;   /* patch W9AUTO: the e-mail as read, for the W-9 request check below */
-  try { r = await processEventCore(evt, opts); }
+  const MGd = require('./_lib/mailguard.js');   /* patch MAILGUARD: 🛡 the mail guard — a held e-mail an Admin released comes back signed and skips it */
+  opts.mgRelease = opts.mgRelease || MGd.releaseOk(evt);
+  try { r = await MGd.within('inbound', () => processEventCore(evt, opts)); }   /* patch MAILGUARD: AI readers count against the reader budget */
   catch (e) { r = { status: 503, body: { ok: false, error: 'could not handle this e-mail yet (' + s(e && e.message).slice(0, 160) + ') — retry' } }; }   /* patch MAILFIX: a throw is an outcome too */
   try { await mailRecv(evt, r, opts); } catch (e) {}   /* patch MAILFIX: 📬 Mail received */
   try { await require('./_lib/mailcenter.js').log(evt, r, { kvCas }); } catch (e) {}
@@ -1211,7 +1214,9 @@ async function processEventCore(evt, opts){
   const data = (evt && (evt.data || evt)) || {};
   /* mail plainly for the bill or claim inbox (same webhook) is not even downloaded */
   if (otherInbox(data)) return { status: 200, body: { ok: true, ignored: 'not addressed to the bid inbox' } };
+  if (!opts.mgRelease) { const g = await require('./_lib/mailguard.js').pre(data, 'bid'); if (g) return g; }   /* patch MAILGUARD: blocked sender / paused address / flood → quarantine (nothing downloaded) */
   const mail = await readMail(data);
+  if (!opts.mgRelease) { let rc = []; try { rc = recipients(mail, data); } catch (e) { rc = []; } const g = await require('./_lib/mailguard.js').post(data, mail, rc, 'bid'); if (g) return g; }   /* patch MAILGUARD: crm@ team + SPF/DKIM/DMARC, known senders, file caps + repeats */
   opts._w9mail = mail;   /* patch W9AUTO */
   /* patch INVMAIL: a Google routing-rule copy of mail to the owners (Owner 1 / Owner 2) / office@ (envelope: invoicecopy@in.grayco-cs.com) — only the
      invoice detector reads it (an invoice → the invoices@ intake, a receipt → the receipts flow, unsure → 📥 Possible invoices from
@@ -2587,6 +2592,7 @@ function applyAct(items, b, who){
     ['dueToCompany', 'dueToContact', 'dueToEmail', 'dueToPhone', 'submitMethod', 'submitWhere'].forEach(k => { if (b[k] != null) it[k] = s(b[k]).slice(0, 200); });
     if (b.dueUnknown != null) it.dueUnknown = !!b.dueUnknown;
     if (v !== s(it.bidDue)) { it.bidDueWas = s(it.bidDue); it.bidDue = v; it.bidDueBy = who.email; it.bidDueAt = t; it.bidDueManual = true; }
+    if (b.confirmed === true && v && v === s(it.bidDue)) { it.bidDueManual = true; it.bidDueConfirmed = { due: v, by: s(who.email), at: t }; }   /* patch BIDDATE: ✓ a person confirmed the date — it stays (nothing read later overwrites it) */
   }
   else return { err: 'unknown action' };
   it.updatedAt = t; it.rev = (it.rev || 1) + 1;
@@ -2871,7 +2877,7 @@ exports.handler = async function(event){
     const CI = require('./_lib/crminbox.js');
     if (event.httpMethod === 'GET') { try { return J(200, Object.assign({ ok: true }, await CI.summary()), C); } catch (e) { return J(502, { error: 'Could not read the crm@ list.' }, C); } }
     let b = {}; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
-    if (!/^(file|attach|archive|reopen)$/.test(s(b.op)) || !s(b.id)) return J(400, { error: 'Say what to do with one card.' }, C);
+    if (!/^(file|attach|archive|reopen|move|docsdone)$/.test(s(b.op)) || !s(b.id))   /* patch CRMATAPPR: + move / docsdone */ return J(400, { error: 'Say what to do with one card.' }, C);
     try { const r = await CI.act(b, { email: who.email, name: who.name }, { storeFile }); let sm = null; try { sm = await CI.summary(); } catch (e) {} return J(r.ok ? 200 : (r.code || 400), Object.assign({}, r, sm ? { crm: sm } : {}), C); }
     catch (e) { return J(503, { error: 'Could not save that yet (' + s(e && e.message).slice(0, 120) + ') — try again.' }, C); }
   }

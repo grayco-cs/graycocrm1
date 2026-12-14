@@ -2,8 +2,9 @@
    GrayCo — ESTIMATE FOLLOW-UP TEXTS (patch GOLIVE2).   netlify/functions/_lib/estfollow.js
 
    Owner 12/4: estimate follow-ups become TEXTS at 3 and 7 days after the estimate or contract was sent, while it is still
-   unsigned. They replace the old day 2 / 5 / 10 e-mails (portal-sign.js runFollowups now runs this). Automatic, no approval card
-   (owner-approved).
+   unsigned. They replace the old e-mail nudges (portal-sign.js runFollowups now runs this).
+   patch ESTREVIEW (owner decision 12/13): EVERY follow-up text is a ✅ Approvals card (golive.alwaysCardOf('estimate_followup')) — a
+   person sends or dismisses it, and the Feb 1 24-hour auto-approve never takes it (autoappr.js 'estfollow').
      · Only estimates / contracts SENT on or after the go-live cutoff (_lib/golive.js isOld) — nothing from before it, ever.
      · From the GrayCo / PM local number through the one Twilio path: smsalert.sendC(phone, text, 'customer') — so ⏸ data-entry
        mode, the 🔕 contact switches and the go-live guard (pause.js) apply; STOP, "declined texts" and 🔕 are also checked here
@@ -14,8 +15,7 @@
        the first text could go (no cell number until then), only the day-7 text goes — never two at once.
      · Stops for good when the job is signed / lost / deleted, the request is signed / declined / void, or follow-ups are paused
        on the job (estFollowupsPaused / portalRemindersPaused).
-     · January (owner 12/4, golive.inJanuary): the text becomes a ✅ Approvals card instead (a person sends or dismisses it);
-       from Feb 1 they go by themselves.
+     · January and after (patch ESTREVIEW): the text is always a ✅ Approvals card (a person sends or dismisses it) — never by itself.
      · Wording (short, portal link, the PM picked by ROLE — the job's PM, else the Senior PM, else the office — never by name):
        "Hi <first>, just checking in on your GrayCo estimate for <job>. You can review and sign it here: <portal link>.
         Questions? Reply here or call <PM> at <PM work phone>."

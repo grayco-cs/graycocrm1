@@ -129,7 +129,7 @@ const LABELS = [
   [1, /\bdue\b/gi]
 ];
 /* never the bid date: a pre-bid meeting, a walk-through, the questions / RFI deadline, a registration */
-const NOT_BID = /(pre-?\s*bid|pre-?\s*proposal|walk-?\s*through|walkthrough|site\s+visit|job\s+walk|questions?|rfis?\b|inquir|clarification|registration|pre-?qual|substitution|addend\w*\s+(?:will|issued)|invoice|payment|balance|amount)[^\n.;]{0,40}$/i;
+const NOT_BID = /(pre-?\s*bid|pre-?\s*proposal|walk-?\s*through|walkthrough|site\s+visit|job\s+walk|questions?|rfis?\b|inquir|clarification|registration|pre-?qual|substitution|addend\w*\s+(?:will|issued)|invoice|payment|balance|amount|plan\s+date|drawings?\s+date|date\s+issued|issue\s+date|revision\s+date|document\s+date)[^\n.;]{0,40}$/i;
 function candidates(text, ref){
   const out = [];
   LABELS.forEach(([pri, re]) => {
@@ -162,7 +162,9 @@ function pick(c){
   c.sort((a, b) => (b.pri - a.pri) || ((b.time ? 1 : 0) - (a.time ? 1 : 0)) || (a.at - b.at));
   const x = c[0];
   const due = toCentral(x.date, x.time, x.tz);
-  return { due, date: due.slice(0, 10), time: due.length > 10 ? due.slice(11) : '', tz: x.tz, label: x.label, at: x.at, written: x.date + (x.time ? ' ' + x.time + (x.tz ? ' ' + x.tz.toUpperCase() : '') : '') };
+  /* patch BIDDATE: other strongly-labelled dates that disagree (the e-mail says two bid dates), whether the year was written, how strong the label was */
+  const alts = c.filter(y => y.pri >= 3 && y.date !== x.date).map(y => ({ day: y.date, doc: 'the same text', text: y.label })).filter((y, i, a) => a.findIndex(z => z.day === y.day) === i).slice(0, 3);
+  return { due, date: due.slice(0, 10), time: due.length > 10 ? due.slice(11) : '', tz: x.tz, label: x.label, at: x.at, written: x.date + (x.time ? ' ' + x.time + (x.tz ? ' ' + x.tz.toUpperCase() : '') : ''), noYear: !!x.noYear, pri: x.pri, alts };
 }
 function findDue(text, opt){
   opt = opt || {};
@@ -244,12 +246,17 @@ function checkAi(text, aiDue, tx){
   if (s(tx.due)) {
     const ai = s(aiDue), due = merge(ai && ai.slice(0, 10) === s(tx.due).slice(0, 10) ? ai : '', tx);
     const keepT = due.length > 10 && (due === s(tx.due) || timeWritten(t, due.slice(11)));
-    return { due: keepT ? due : due.slice(0, 10), snippet: snippetAt(t, (function(){ const d0 = dayWritten(t, s(tx.due).slice(0, 10)); return d0 >= 0 ? d0 : tx.at; })()), from: 'text', timeStated: keepT };
+    const fl = [];   /* patch BIDDATE: what makes this reading doubtful (biddate-core.js words them) */
+    if (tx.noYear) fl.push('noYear'); if (tx.pri != null && tx.pri < 3) fl.push('unlabeled'); if (arr(tx.alts).length) fl.push('conflict');
+    return { due: keepT ? due : due.slice(0, 10), snippet: snippetAt(t, (function(){ if (tx.at >= 0 && s(tx.label) && t.substr(tx.at, s(tx.label).length).replace(/\s+/g, ' ').toLowerCase() === s(tx.label).toLowerCase()) return tx.at; /* BIDDATE: the labelled sentence itself */ const d0 = dayWritten(t, s(tx.due).slice(0, 10)); return d0 >= 0 ? d0 : tx.at; })()), from: 'text', timeStated: keepT, flags: fl, label: s(tx.label), alts: arr(tx.alts) };
   }
   const ai = s(aiDue); if (!/^\d{4}-\d{2}-\d{2}/.test(ai)) return { due: '', snippet: '', from: '' };
   const at = dayWritten(t, ai.slice(0, 10)); if (at < 0) return { due: '', snippet: '', from: 'ai-not-in-text' };
   const tm = ai.length > 10 ? ai.slice(11, 16) : '';
   const ok = tm && timeWritten(t.slice(Math.max(0, at - 80), at + 160), tm);
-  return { due: ok ? ai.slice(0, 16) : ai.slice(0, 10), snippet: snippetAt(t, at), from: 'ai', timeStated: !!ok };
+  /* patch BIDDATE: the AI's date with no bid label found in the text — the words around it decide whether it is doubtful */
+  const sn = snippetAt(t, at); let fl = []; try { fl = require('../../../biddate-core.js').contextFlags(t.slice(Math.max(0, at - 90), at + 40)); } catch (e) { fl = ['unlabeled']; }
+  return { due: ok ? ai.slice(0, 16) : ai.slice(0, 10), snippet: sn, from: 'ai', timeStated: !!ok, flags: fl };
 }
+function arr(v){ return Array.isArray(v) ? v : []; }
 module.exports = { checkAi, dayWritten, timeWritten, snippetAt, findDue, findDueFor, findSubmit, merge, wallToEpoch, epochToWall, nowWall, fmtDue, toCentral, TZ, _t: { dateIn, timeIn, candidates, clean } };

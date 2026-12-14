@@ -218,6 +218,18 @@ async function noticeIssues(deps, data, issues){
   return made;
 }
 
+/* patch SCHEDREVIEW (owner 12/13, decision 2): a sub's change request is also ONE card on the Approvals inbox (the job's PM). With a
+   proposed date, Approve there moves the row (the same staff 'approve' below, handler _lib/schedreview.js); without one, the card opens
+   the job (📅 Pick another date / ✖ Decline there). Deciding in the job closes the card. */
+async function reqCard(deps, q, p){
+  let pm = null; try { pm = deps.pmOf(p); } catch (x) {}
+  const pmEmail = pm && /@/.test(s(pm.email)) ? low(pm.email) : '';
+  return require('./apprinbox.js').addCard({ key: 'schedreq:' + q.id, kind: 'sub_sched_change', title: clip(q.flag.replace(/^⚠ /, '📅 '), 160), sub: clip((q.job || '') + (q.reason ? ' · ' + q.reason : ''), 120), jobId: s(q.pid),
+    roles: pmEmail ? ['pm'] : ['pm', 'admin'], pmEmail: pmEmail, link: '#job=' + encodeURIComponent(s(q.pid)), where: 'Job → 📅 Schedule changes',
+    onApprove: q.to ? 'Moves the entry to ' + md(q.to.date) + ' on the company schedule and tells the sub in their portal' : 'No date proposed — open the job → 📅 Schedule changes to pick a date or decline',
+    handler: q.to ? 'schedreview.js' : '', meta: { what: 'schedreq', reqId: q.id } });
+}
+
 /* ── the sub: p-sched-req { projectId, rowId, kind: propose | cant | confirm, date?, end?, reason?, lang } ── */
 async function partner(ctx, body, deps){
   body = body || {};
@@ -261,6 +273,7 @@ async function partner(ctx, body, deps){
     try { await deps.addEvent('schedreq', sub, s(p.id), { reqId: q.id, kind: kind, rowId: q.rowId, from: q.from, to: q.to, reason: reason, flag: q.flag }); } catch (x) {}
     if (kind !== 'confirm') {
       try { await tellPm(deps, q, p); } catch (x) {}
+      try { await reqCard(deps, q, p); } catch (x) {}   /* patch SCHEDREVIEW: the PM's Approvals card */
       try { await deps.msgInsert(p.id, 's:' + sub.id, 'them', s(sub.contact || sub.name), (L === 'es' ? '📅 Cambio pedido: ' : '📅 Change asked: ') + q.flag.replace(/^⚠ /, '') + (reason ? ' — ' + reason : ''), [], { notify: false }); } catch (x) {}
     }
   }
@@ -324,6 +337,7 @@ async function staff(body, who, me, deps){
   let to = cur.to;
   if (op === 'pick') { const d = s(body.date); if (!okDay(d)) throw deps.Fail(400, 'Pick the date.'); const e = s(body.end); to = { date: d, end: okDay(e) && e >= d ? e : addDays(d, span(cur.from.date, cur.from.end || cur.from.date)) }; }
   if (op === 'approve' && !to) throw deps.Fail(400, 'They did not propose a date — 📅 Pick another date instead.');
+  if (op !== 'decline' && cur.subId && deps.holdCheck) await deps.holdCheck(cur.subId);   /* patch SUBREVIEW: an expired COI on an active job → no new date for that sub */
   if (op === 'decline' && note.length < 3) throw deps.Fail(400, 'Type a short note for them (it goes to their portal thread).');
   const at = new Date().toISOString();
   let moved = null, old = null;
@@ -345,6 +359,7 @@ async function staff(body, who, me, deps){
     q.status = op === 'decline' ? 'declined' : 'approved'; q.decidedBy = me; q.decidedAt = at; q.note = note; if (op !== 'decline') q.final = to; q.how = op; done = Object.assign({}, q); return v; });
   if (!done) throw deps.Fail(409, 'That change was already decided.');
   await todoDone(core, 'schedreq_' + id, me);
+  if (!body.fromCard) { try { await require('./apprinbox.js').resolveCard('schedreq:' + id, op === 'decline' ? 'rejected' : 'approved', 'decided in 📅 Schedule changes', me); } catch (e) {} }   /* patch SCHEDREVIEW */
   /* the sub / customer is told in their portal thread (no e-mail or text to a sub on a weekend — the thread only) */
   const es = cur.lang === 'es', dd = to ? md(to.date) + (to.end && to.end !== to.date ? '–' + md(to.end) : '') : '';
   const words = op === 'decline' ? (es ? '📅 GrayCo no aprobó el cambio de "' : '📅 GrayCo did not approve the change to "') + cur.title + '" (' + md(cur.from.date) + (es ? '): ' : '): ') + note + (es ? ' — el día se queda igual.' : ' — the day stays as it was.')
@@ -410,4 +425,4 @@ async function missedRun(deps){
 }
 
 module.exports = { KEY, PALETTE, jobColor, isKey, fromSub, subAssigned, custVisible, defaultCustVisible, modeOf, jobActive, isTent, live, custWindow, isCompletion, subView, flagText, issuesOf, noticeIssues,
-  partner, customer, staff, missedRun, moveRow, neutral, md, addDays, todoFor, histArchive, histOld, HIST, HIST_ARCH, HIST_LIVE_DAYS, HIST_LIVE_MAX };
+  partner, customer, staff, missedRun, reqCard, otherNames, moveRow, neutral, md, addDays, todoFor, histArchive, histOld, HIST, HIST_ARCH, HIST_LIVE_DAYS, HIST_LIVE_MAX };

@@ -553,7 +553,9 @@ function applyToItem(it, pr, opt){
   const bd = s(F.bidDue);
   if (/^\d{4}-\d{2}-\d{2}/.test(bd) && !it.bidDueManual) {
     if (s(it.bidDue).length === 10 && bd.slice(0, 10) === s(it.bidDue) && bd.length > 10) { it.bidDue = bd; it.planRoomSet = Object.assign({}, it.planRoomSet || {}, { bidDue: bd }); ch.push('bidDue time'); }
-    else setOwned(it, 'bidDue', bd, ch, 'bidDue', by);
+    else { const n0 = ch.length; setOwned(it, 'bidDue', bd, ch, 'bidDue', by);
+      /* patch BIDDATE: the plan room's words for the date it set (a person's own save is theirs: no check) */
+      if (ch.length > n0 && !by) { try { const sn = it.planRoom.sourceSnippets && it.planRoom.sourceSnippets.bidDue; it.bidDueCheck = require('../../../biddate-core.js').readRecord({ flags: [], sentence: s((sn && sn.text) || F.bidDueText), doc: '📐 Plan room' + (sn && sn.from ? ' — ' + s(sn.from) : ''), readAt: new Date().toISOString(), at: new Date().toISOString() }); } catch (e) {} } }
   }
   if (/^\d{4}-\d{2}-\d{2}/.test(s(F.questionsDue))) setOwned(it, 'questionsDue', s(F.questionsDue), ch, 'questionsDue', by);
   if (!s(it.bidNumber) && s(F.bidNumber)) { it.bidNumber = s(F.bidNumber).slice(0, 80); ch.push('bidNumber'); }

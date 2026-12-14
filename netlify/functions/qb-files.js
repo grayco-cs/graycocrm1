@@ -223,3 +223,4 @@ exports.handler = async function(event){
   }
 };
 module.exports._test = { findTxn: findTxn, txnInfo: txnInfo, ENTITY: ENTITY };
+exports.handler = require('./_lib/features.js').gate('quickbooks', exports.handler);   /* patch POPAPER (QBRETIRE, owner 12/13): QuickBooks sync retired — refused */

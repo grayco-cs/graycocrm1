@@ -5,7 +5,7 @@
      · get(user)  — the safe copy; an old gc_kv copy is moved over and deleted the first time it is read.
      · set(user)  — writes the safe copy (and removes any gc_kv copy). Only before that table exists does it fall back
                     to gc_kv; docs/google-tokens.sql then makes those rows unreadable to every browser.
-     · list()     — every connected person (gcal-sync), moving old copies on the way.
+     · list()     — every connected person (was gcal-sync — removed by patch SCHEDREVIEW: Google Calendar is one-way, the phone calendar feed), moving old copies on the way.
      · status()   — for the admin panel: where tokens live and whether docs/google-tokens.sql still has to run.
    The browser never sees a token: only "connected ✓ / not connected". */
 'use strict';

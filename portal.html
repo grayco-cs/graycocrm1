@@ -286,6 +286,7 @@ ul.tips{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;fo
 </style>
 <script src="/legal2.js"></script>   <!-- LEGAL2-patch: in the head so it is loaded before the signing code runs -->
 <script src="/portal-claimhelp.js"></script>   <!-- patch CLAIMHELP: "🛡 Your insurance claim" (insurance / restoration / mitigation jobs) -->
+<script src="/gc-hp.js" defer></script>   <!-- patch MAILGUARD: the hidden honeypot field (robots fill it; the server blocks them) -->
 </head>
 <body>
 <div class="wrap">
@@ -323,7 +324,7 @@ var FN = '/.netlify/functions/portal';
 var ACC = '/.netlify/functions/portal-access';
 var OFFICE = '901-585-0944';
 /* patch PAYCARD: "We do not take credit cards yet" — or, once an admin saves a pay link in the CRM, 💳 Pay by credit card */
-function payCardH(){ if (V && V.payNow && V.payNow.on) return [h('span', { style: 'display:block;margin-top:8px', 'data-pp-online': '1' }, [h('b', { text: '💳 Pay online: ' }), 'card or bank account (ACH) — tap ', h('b', { text: 'Pay now' }), ' on an invoice below. You pay the amount due, no extra fee.'])];   /* patch PORTALPAY */
+function payCardH(){ if (V && V.payNow && V.payNow.on) return [h('span', { style: 'display:block;margin-top:8px', 'data-pp-online': '1' }, [h('b', { text: '💳 Pay online: ' }), 'card or bank account (ACH) — tap ', h('b', { text: 'Pay now' }), (V.payNow.cardFee && V.payNow.cardFee.card ? ' on an invoice below. Bank account: no fee. Card: a ' + V.payNow.cardFee.card.pct + '% card fee is added — you see it before you pay.' : ' on an invoice below. You pay the amount due, no extra fee.')])];   /* patch PORTALREVIEW: the card fee, said up front */   /* patch PORTALPAY */
   var c = V && V.payCard; if (!(c && /^https:\/\//.test(c.url || ''))) return [h('span', { class: 'muted', style: 'display:block;margin-top:6px', text: 'We do not take credit cards yet.' })];
   return [h('span', { style: 'display:block;margin-top:8px' }, [h('b', { text: 'We accept credit cards. ' }), c.note ? c.note + ' ' : '']), h('a', { class: 'btn', href: c.url, target: '_blank', rel: 'noopener', style: 'display:inline-block;margin-top:6px', text: '💳 Pay by credit card' })]; }
 var V = null, PHOTOS = null, TAB = 'home', token = '', session = '', JOBS = null, PID = '', MSGS = null, UNREAD = 0, UNREADQ = 0;
@@ -336,7 +337,7 @@ var S = {
     notActive: 'This link is not active — call GrayCo ' + OFFICE, msgPh: 'Write a message to your GrayCo team', send: 'Send', noMsgs: 'No messages yet. Write to your Project Manager here.', you: 'You', read: 'Read', sentM: 'Sent',
     yourTeam: 'your GrayCo team', loadFail: 'We could not load your job just now. Check your signal and try again, or call GrayCo ' + OFFICE + '.', photosAll: 'Every photo of your job', seeAll: 'See your job photos',
     allProjects: '‹ All projects', emailL: 'E-mail or mobile number', pwL: 'Password', pwHint: 'New here? Your password is your first name — for a company, the first word of the company name.', forgot: 'Forgot password? E-mail me a code', sendReset: '📧 E-mail me a reset link', back2: '‹ Back to sign in',
-    ownPw: 'Make your own password', ownPwNote: 'You signed in with your starter password. You can pick your own password (8 or more characters) — or keep using the starter one.', newPw: 'New password', savePw: 'Save password', later: 'Not now', pwSaved: 'Your password is saved.', setPwT: 'Set your own password', setPwNote: 'You signed in with the starting password GrayCo gave you. Before you go on, pick your own password — 8 or more characters. You will use it from now on.', setPw2: 'Type it again', setPwGo: 'Save and continue', setPwShort: 'Use at least 8 characters.', setPwSame: 'The two passwords do not match.', setPwStarter: 'Pick a password that is not the starting one.', signupBtn: 'New subcontractor? Create your account' },
+    ownPw: 'Make your own password', ownPwNote: 'You signed in with your starter password. You can pick your own password (8 or more characters) — or keep using the starter one.', newPw: 'New password', savePw: 'Save password', later: 'Not now', pwSaved: 'Your password is saved.', setPwT: 'Set your own password', setPwNote: 'You signed in with the starting password GrayCo gave you. Before you go on, pick your own password — 8 or more characters, not your first name. You will use it from now on.', setPw2: 'Type it again', setPwGo: 'Save and continue', setPwShort: 'Use at least 8 characters.', setPwSame: 'The two passwords do not match.', setPwStarter: 'Pick a password that is not the starting one (not your first name).', signupBtn: 'New subcontractor? Create your account' },
   es: { title: 'Portal GrayCo', welcome: 'Bienvenido a su Portal GrayCo', openLink: 'Entre con su correo (o número de celular) y contraseña — o abra el enlace que le enviamos.', who: 'Correo o número de celular', sendCode: 'Enviarme un código',
     codeNote: 'Enviamos un código de 6 dígitos al correo que tenemos de usted (los mensajes de texto llegarán pronto). Sirve por 10 minutos.', codeSent: 'Si eso está en el archivo de GrayCo, le llega un código de 6 dígitos (o, para una cuenta nueva de subcontratista, un enlace para elegir una contraseña nueva). Revise su correo.',
     code: 'Código de 6 dígitos', signIn: 'Entrar', other: 'Usar otro correo o número', resend: 'Enviar un código nuevo', badCode: 'Ese código no es correcto o ya venció. Pida uno nuevo.', wait: 'Demasiados intentos. Espere unos minutos.',
@@ -345,7 +346,7 @@ var S = {
     notActive: 'Este enlace no está activo — llame a GrayCo ' + OFFICE, msgPh: 'Escriba un mensaje a su equipo de GrayCo', send: 'Enviar', noMsgs: 'Todavía no hay mensajes. Escríbale a su Gerente de Proyecto aquí.', you: 'Usted', read: 'Leído', sentM: 'Enviado',
     yourTeam: 'su equipo de GrayCo', loadFail: 'No pudimos cargar su trabajo. Revise su señal e intente otra vez, o llame a GrayCo ' + OFFICE + '.', photosAll: 'Todas las fotos de su trabajo', seeAll: 'Ver las fotos de su trabajo',
     allProjects: '‹ Todos los proyectos', emailL: 'Correo o número de celular', pwL: 'Contraseña', pwHint: '¿Primera vez? Su contraseña es su primer nombre — para una empresa, la primera palabra del nombre de la empresa.', forgot: '¿Olvidó la contraseña? Envíenme un código', sendReset: '📧 Envíenme un enlace para cambiarla', back2: '‹ Volver a entrar',
-    ownPw: 'Cree su propia contraseña', ownPwNote: 'Entró con su contraseña inicial. Puede escoger su propia contraseña (8 caracteres o más) — o seguir usando la inicial.', newPw: 'Contraseña nueva', savePw: 'Guardar contraseña', later: 'Ahora no', pwSaved: 'Su contraseña quedó guardada.', setPwT: 'Cree su propia contraseña', setPwNote: 'Entró con la contraseña inicial que GrayCo le dio. Antes de seguir, escoja su propia contraseña — 8 caracteres o más. La usará de ahora en adelante.', setPw2: 'Escríbala otra vez', setPwGo: 'Guardar y seguir', setPwShort: 'Use 8 caracteres o más.', setPwSame: 'Las dos contraseñas no son iguales.', setPwStarter: 'Escoja una contraseña distinta a la inicial.', signupBtn: '¿Subcontratista nuevo? Cree su cuenta' }
+    ownPw: 'Cree su propia contraseña', ownPwNote: 'Entró con su contraseña inicial. Puede escoger su propia contraseña (8 caracteres o más) — o seguir usando la inicial.', newPw: 'Contraseña nueva', savePw: 'Guardar contraseña', later: 'Ahora no', pwSaved: 'Su contraseña quedó guardada.', setPwT: 'Cree su propia contraseña', setPwNote: 'Entró con la contraseña inicial que GrayCo le dio. Antes de seguir, escoja su propia contraseña — 8 caracteres o más, que no sea su nombre. La usará de ahora en adelante.', setPw2: 'Escríbala otra vez', setPwGo: 'Guardar y seguir', setPwShort: 'Use 8 caracteres o más.', setPwSame: 'Las dos contraseñas no son iguales.', setPwStarter: 'Escoja una contraseña distinta a la inicial.', signupBtn: '¿Subcontratista nuevo? Cree su cuenta' }
 };
 var LANG = 'en';
 try { LANG = localStorage.getItem('gc_lang') === 'es' ? 'es' : 'en'; } catch (e) {}
@@ -763,7 +764,7 @@ function loadView(){
     try { var SHW = V.show || {}; ['plans', 'heard', 'review', 'referral', 'project', 'myhome', 'super', 'pay', 'photos', 'docs', 'checklist', 'updates', 'needs', 'choices', 'msgs'].forEach(function(k){ document.body.classList.toggle('ps-off-' + k, SHW[k] === false); });   /* patch PORTALDEF: + msgs (⚙ Admin → 🌐 Portal defaults) */
       document.body.classList.toggle('ps-com', SHW.commercial === true); if (SHW[TAB] === false && /^(pay|photos|docs)$/.test(TAB)) TAB = 'home'; } catch (e) {}   /* patch PORTALSEE: what this customer sees; ps-com = "property" words */
     $('jobName').textContent = j.name || 'Your project';
-    $('jobSub').textContent = [j.address, j.po ? 'Job ' + j.po : ''].filter(Boolean).join(' · ');
+    $('jobSub').textContent = [j.place || j.address, j.po ? 'Job ' + j.po : ''].filter(Boolean).join(' · ');   /* patch JOBLOC: THIS job's site ("City ST", else the site text) — the server never sends the customer's / another job's address */
     $('hello').hidden = false; $('tabs').hidden = false;
     if (PAYRET && !PAYRET_SEEN && !(V.show && V.show.pay === false)) { PAYRET_SEEN = true; TAB = 'pay'; payReturn(); }   /* patch PORTALPAY */
     if (PREVIEW && !$('pvbar')) document.querySelector('.wrap').insertBefore(h('div', { class: 'pvbar', id: 'pvbar', text: 'Preview — exactly what the customer sees. Opening it here does not count as the customer opening it.' }), $('main'));   /* patch INSP */
@@ -893,7 +894,7 @@ function reviewCard(){
    sign-in — this inline step, before anything else. No pop-up, no "Not now", nothing else on the page until it is saved; it
    comes back after a reload until it is. A password the person made themselves never gets this (the server says mustChange). ── */
 var GAVE_PW = '';   /* the starting password just typed — in memory only, to refuse it as the "new" one; never stored */
-function mustSetPw(){ var v = ''; try { v = localStorage.getItem('gc_portal_must') || ''; } catch (e) {} return v === '1'; }
+function mustSetPw(){ var v = '', st = ''; try { v = localStorage.getItem('gc_portal_must') || ''; st = localStorage.getItem('gc_portal_starter') || ''; } catch (e) {} return v === '1' || st === '1'; }   /* patch PORTALREVIEW (owner 12/13): a phone still signed in with the starter from before is forced too (no more "Later") */
 function setPwStep(){
   $('tabs').hidden = true; $('hello').hidden = true; $('signOut').hidden = !session;
   var main = $('main'); main.innerHTML = '';
@@ -1326,9 +1327,9 @@ function payBox(x){
   if (e && e.state === 'reported') return box;
   if (!(P && P.on && e && e.pay > 0)) { if (P && P.paused) box.appendChild(h('div', { class: 'pp-msg muted', text: poT('paused') })); if (PO_.opts.length) PO_.opts.forEach(function(n){ box.appendChild(n); }); else box.appendChild(h('div', { class: 'pp-msg muted', 'data-pp-check': '1', text: 'Pay by check or call us at ' + OFFICE + '.' })); return box; }
   var msg = h('div', { class: 'pp-msg', role: 'status' }), pick = h('div', { class: 'pp-pick', hidden: true }), busy = false;
-  var now = h('button', { type: 'button', class: 'btn gold', 'data-pp-now': x.id, disabled: PREVIEW, title: PREVIEW ? 'Preview — only the customer can pay' : null, text: '💳 Pay now · ' + usd(e.pay), on: { click: function(){ pick.hidden = !pick.hidden; msg.textContent = pick.hidden ? '' : 'How would you like to pay ' + usd(e.pay) + '? No extra fee.'; } } });
+  var now = h('button', { type: 'button', class: 'btn gold', 'data-pp-now': x.id, disabled: PREVIEW, title: PREVIEW ? 'Preview — only the customer can pay' : null, text: '💳 Pay now · ' + usd(e.pay), on: { click: function(){ pick.hidden = !pick.hidden; msg.textContent = pick.hidden ? '' : (e.cardFee ? 'How would you like to pay ' + usd(e.pay) + '? Bank account: no fee. Card: ' + usd(e.cardFee.fee) + ' card fee (' + e.cardFee.pct + '%) — ' + usd(e.cardFee.total) + ' in all.' : 'How would you like to pay ' + usd(e.pay) + '? No extra fee.'); } } });   /* patch PORTALREVIEW: the card fee BEFORE paying */
   (P.methods || []).forEach(function(m){
-    pick.appendChild(h('button', { type: 'button', class: 'btn', 'data-pp-m': m.id, disabled: PREVIEW, text: (m.id === 'ach' ? '🏦 ' : '💳 ') + m.label, on: { click: function(){
+    pick.appendChild(h('button', { type: 'button', class: 'btn', 'data-pp-m': m.id, disabled: PREVIEW, 'data-pp-fee': m.id === 'card' && e.cardFee ? String(e.cardFee.fee) : null, text: (m.id === 'ach' ? '🏦 ' : '💳 ') + m.label + (m.id === 'card' && e.cardFee ? ' · ' + usd(e.cardFee.total) + ' (+' + e.cardFee.pct + '% card fee)' : (m.id === 'ach' && e.cardFee ? ' · ' + usd(e.pay) + ' (no fee)' : '')), on: { click: function(){
       if (busy || PREVIEW) return; busy = true; msg.className = 'pp-msg'; msg.textContent = 'Opening the secure payment page…';
       ppPost({ action: 'checkout', invoiceId: x.id, method: m.id }).then(function(r){
         var j = r.data || {};
@@ -1494,9 +1495,23 @@ function payAppsCard(){
   });
   return card('💵 ' + (es ? 'Solicitudes de pago' : 'Pay applications'), kids, 'gcPayApps');
 }
+/* patch MONEYSTRIP-P1 (owner 12/14: "where do those numbers come from?"): Paid so far / Balance due now come from the job's
+   invoices — say so, with a tap to list them. Only the customer's own invoices (already listed below); nothing staff-only. */
+function moneySrc(m){
+  var inv = (m && m.invoices) || [], kids = [];
+  var tot = inv.reduce(function(t, x){ return t + (Number(x.amount) || 0); }, 0);
+  if (!(m && m.contract) && tot > 0) kids.push(h('div', { class: 'muted', 'data-ms-nocontract': '1', text: 'Contract amount not entered yet — invoiced so far ' + usd(tot) + '.' }));
+  if (!inv.length) return kids.length ? h('div', { 'data-ms-src': '0' }, kids) : null;
+  var list = h('div', { 'data-ms-srclist': '1', hidden: true }, inv.map(function(x){ return h('div', { class: 'line' }, [h('span', { text: (x.number ? '#' + x.number + ' · ' : '') + (x.date ? dt(x.date) : '') + (x.balance > 0 ? ' · ' + usd(x.balance) + ' due' : ' · paid') }), h('span', { text: usd(x.amount) })]); }));
+  var btn = h('button', { type: 'button', class: 'btn', 'data-ms-srcbtn': '1', style: 'padding:2px 10px;font-size:13px;margin-left:6px', text: 'Show them', on: { click: function(){ list.hidden = !list.hidden; btn.textContent = list.hidden ? 'Show them' : 'Hide'; } } });
+  kids.push(h('div', { class: 'muted', 'data-ms-src': String(inv.length) }, ['Paid so far and Balance due now come from ' + inv.length + ' invoice' + (inv.length === 1 ? '' : 's') + ' (paid + unpaid).', btn]));
+  kids.push(list);
+  return h('div', null, kids);
+}
 function payCommercial(){
   var m = V.money || {}, out = [payRetCard(), coSignCard()].filter(Boolean);
   var pac = payAppsCard(); if (pac) out.push(pac);
+  var bmc2 = billingCard(V.money || {}); if (bmc2) out.push(bmc2);   /* patch BILLMETHODS */
   /* ONE change order list (the server merged the CRM job's and the GC link's, each once); the total counts the approved / signed ones */
   var P = V.payApps, crmCos = m.changeOrders || [];
   var allCos = P && P.changeOrders ? P.changeOrders : crmCos.map(function(c){ return { title: c.title, amount: c.amount, date: c.date, status: 'approved', counted: true }; });
@@ -1512,6 +1527,7 @@ function payCommercial(){
       h('div', null, [h('span', { class: 'muted', text: 'Change orders' }), h('b', { 'data-pa-co-money': '1', text: usd(coTot) })]),
       h('div', null, [h('span', { class: 'muted', text: 'Contract to date' }), h('b', { 'data-pa-ctd': '1', text: m.contract ? usd((Number(m.contract) || 0) + coTot) : '—' })])
     ]),
+    moneySrc(m),   /* MONEYSTRIP-P2 */
     h('div', { class: 'how', 'data-pa-how': '1' }, [h('b', { text: 'How to pay' }),
       h('span', null, ['By check made out to ' + coName() + ', or ACH / direct deposit (call ' + OFFICE + ' or e-mail billing@grayco-cs.com for our bank details and W-9).'])].concat(V.payNow && V.payNow.on ? payCardH() : [])),
     h('div', { class: 'muted' }, ['Billing questions, lien waivers, sworn statements: ', h('a', { href: 'mailto:billing@grayco-cs.com', text: 'billing@grayco-cs.com' }), ' · ', h('a', { href: 'tel:9015850944', text: '(901) 585-0944' })])]));
@@ -1532,6 +1548,19 @@ function payTermsCard(sc){
       : h('div', { class: 'muted', 'data-ps-next': '', text: 'Every payment on the schedule is made — thank you!' })]
     .concat((sc.rows || []).map(function(r){ return h('div', { class: 'line', 'data-ps-row': r.id }, [h('span', { text: r.label }), h('span', { class: 'pill ' + (PS_PILL[r.state] || 'skip'), text: r.state === 'paid' ? 'Paid' : r.state === 'due' ? 'Invoiced' : r.state === 'next' ? 'Next' : 'Later' })]); })));
 }
+/* patch BILLMETHODS: how this job is billed — the same numbers as GrayCo's Financial Summary (your bills, paid, balance, retainage held) */
+function billingCard(m){
+  var b = m && m.billing; if (!b || !(b.bills || []).length && !b.retainageHeld) return null;
+  var kids = [h('div', { class: 'muted', 'data-bm-how': '1', text: b.method + ' · ' + b.terms }),
+    h('div', { class: 'money' }, [
+      h('div', null, [h('span', { class: 'muted', text: 'Billed to date' }), h('b', { text: usd(b.billed) })]),
+      h('div', null, [h('span', { class: 'muted', text: 'Paid' }), h('b', { text: usd(b.paid) })]),
+      h('div', null, [h('span', { class: 'muted', text: 'Open balance' }), h('b', { text: usd(b.balance) })]),
+      h('div', null, [h('span', { class: 'muted', text: 'Retainage held' }), h('b', { text: usd(b.retainageHeld) })])])];
+  if (b.depositCreditLeft > 0) kids.push(h('div', { class: 'muted', text: 'Deposit still to be credited on later bills: ' + usd(b.depositCreditLeft) }));
+  (b.bills || []).forEach(function(x){ kids.push(h('div', { class: 'line', 'data-bm-bill': x.number }, [h('span', { text: (x.title || 'Bill') + (x.number ? ' · ' + x.number : '') + (x.due ? ' · due ' + dt(x.due) : x.payWhenPaid ? ' · due when the owner pays' : '') + (x.retainage ? ' · retainage ' + usd(x.retainage) : '') }), h('span', { text: x.balance > 0 ? usd(x.balance) + ' open of ' + usd(x.amount) : usd(x.amount) + ' paid' })])); });
+  return card('How you are billed', kids, 'bmBilling');
+}
 function pay(){
   if (V.commercial) return payCommercial();   /* patch PORTALKIND2 */
   if (V.insurance) return [payRetCard(), coSignCard()].filter(Boolean).concat(insPay());   /* patch INSP */   /* patch PORTALPAY: + the return message, change orders to sign */
@@ -1543,10 +1572,12 @@ function pay(){
       h('div', null, [h('span', { class: 'muted', text: 'Balance due now' }), h('b', { text: usd(m.due) })]),
       h('div', null, [h('span', { class: 'muted', text: 'Change orders' }), h('b', { text: usd((m.changeOrders || []).reduce(function(t, c){ return t + (Number(c.amount) || 0); }, 0)) })])
     ]),
+    moneySrc(m),   /* MONEYSTRIP-P3 */
     h('div', { class: 'how' }, [h('b', { text: 'How to pay' }),
       h('span', null, ['Pay by ', h('b', { text: 'check' }), ' made out to ' + coName() + ', or ', h('b', { text: 'cash' }), ' — hand it to your Project Manager' + (V.pm && V.pm.name ? ' (' + V.pm.name + ')' : '') + ', or ', h('b', { text: 'direct deposit' }), ' (call ' + OFFICE + ' or e-mail billing@grayco-cs.com for our bank details). Every payment shows on your ', h('b', { text: 'final invoice' }), '.'])].concat(payCardH()))   /* patch PAYDD + PAYCARD */
   ]));
   if (m.schedule && (m.schedule.rows || []).length) out.push(payTermsCard(m.schedule));   /* patch PAYTERMS */
+  var bmc = billingCard(m); if (bmc) out.push(bmc);   /* patch BILLMETHODS */
   var fi = m.finalInvoice;
   out.push(h('section', { class: 'card' }, [h('div', { class: 'row' }, [h('h2', { text: 'Final invoice' }), fi ? h('span', { class: 'pill ' + (fi.balance > 0 ? 'due' : 'ok'), text: fi.balance > 0 ? 'Balance ' + usd(fi.balance) : 'Paid — thank you!' }) : null]),
     fi ? h('div', { class: 'muted', text: (fi.number ? 'Invoice ' + fi.number + ' · ' : '') + dt(fi.date) + ' · ' + usd(fi.amount) }) : null,
@@ -1832,7 +1863,16 @@ else signin();
    this app's own device session; an app opened with only the link gets one too (so "Sign out all devices" reaches it) */
 var hand = /(?:^#|&)h=([A-Za-z0-9_-]{43})(?:&|$)/.exec(location.hash || '');
 if (hand && !GCG) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} }
-if (APPMODE && !GCG && !PREVIEW && !session && hand) {
+/* patch SUBREVIEW (owner 12/14): one sub sign-in for both sites — the bid site's "Open my GrayCo Portal" carries a one-time code (#sh=…, 5 minutes,
+   used once) that the server trades for this sub's own session; a bad / used code just shows the normal sign-in */
+var shand = /(?:^#|&)sh=([A-Za-z0-9_-]{43})(?:&|$)/.exec(location.hash || '');
+if (shand && !GCG) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} }
+if (shand && !GCG && !PREVIEW) {
+  post(ACC, { action: 'sub-claim', h: shand[1] }).then(function(r){
+    if (r.data && r.data.ok && r.data.session) { session = r.data.session; token = ''; store('gc_portal_s', session); store('gc_portal_t', ''); }
+    boot();
+  }, boot);
+} else if (APPMODE && !GCG && !PREVIEW && !session && hand) {
   post(ACC, { action: 'app-claim', h: hand[1] }).then(function(r){
     if (r.data && r.data.ok && r.data.session) { session = r.data.session; token = ''; store('gc_portal_s', session); store('gc_portal_app', session); store('gc_portal_t', ''); }
     boot();
@@ -2888,7 +2928,7 @@ function gcDraw(){
   var v = G.v; if (!v) return;
   $('hi').textContent = v.company ? v.company + ' · GrayCo project page' : 'GrayCo project page';
   $('jobName').textContent = v.job.name || 'Your project';
-  $('jobSub').textContent = [v.job.po ? 'PO ' + v.job.po : '', v.job.address].filter(Boolean).join(' · ');
+  $('jobSub').textContent = [v.job.po ? 'PO ' + v.job.po : '', v.job.place || v.job.address].filter(Boolean).join(' · ');   /* patch JOBLOC */
   $('hello').hidden = false;
   var main = $('main'); main.innerHTML = '';
   if (PREVIEW_ANY) main.appendChild(h('div', { class: 'muted', text: 'Preview — this is what the GC sees.' }));

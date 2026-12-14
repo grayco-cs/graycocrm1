@@ -136,6 +136,13 @@ function toCard(it, now, viewerRole){
   c.batchable = server && rk.level === 'low';
   if (staff && it.amt > 0) c.amount = Math.round(it.amt * 100) / 100;
   if (raw.onHold) c.held = true;
+  /* patch CARDSRC: "Made by" (who / what made the item and the card) and hold words — a card on hold is never in "Approve all" */
+  try { const CS = require('../../../cardsrc-core.js');
+    if (src === 'ap2' || raw.madeBy || raw.meta) c.madeBy = CS.madeBy(null, raw).text;
+    const hd = src === 'ap2' ? CS.holdFor(null, raw) : null;
+    if (hd) { c.hold = { active: hd.active, type: hd.type, reason: hd.reason, needsPerson: hd.needsPerson, released: hd.released, until: hd.until }; if (hd.active) c.batchable = false; }
+  } catch (e) {}
+  if (c.kind === 'lead_nudge' && raw.meta && staff) { const m = raw.meta; c.nudge = { leadId: s(m.leadId), lead: clip(m.lead, 60), phone: s(m.phone).replace(/\D/g, '').slice(0, 11), note: clip(m.note, 120), by: clip(m.by, 60), age: clip(m.age, 20) }; }   /* NUDGEPM: 📞 Call / ✓ Mark contacted on the card */
   return c;
 }
 
@@ -220,8 +227,10 @@ function routeCard(c, by){
 async function extraItems(data, now){
   const out = [], by = peopleByRole(data);
   let kv = {}; try { kv = await D.kvRead([CARDS, 'gc_cc_review', 'leads']); } catch (e) { kv = {}; }
+  const nudgeDone = {}; try { const LW = require('./lead-watch.js'); list(kv.leads).forEach(function(l){ if (l && l.id && LW.contacted(l)) nudgeDone[s(l.id)] = 1; }); } catch (e) {}   /* NUDGEPM: a nudge leaves the inbox once the lead is contacted */
   list(kv[CARDS]).forEach(function(c){
     if (c.status !== 'waiting') return;
+    if (c.kind === 'lead_nudge' && nudgeDone[s(obj(c.meta).leadId)]) return;
     out.push({ to: routeCard(c, by), it: { key: c.key, title: c.title, sub: c.sub, onApprove: c.onApprove, where: c.where, hashLink: c.link, amt: c.amount, risk: c.risk, raw: Object.assign({ kind: c.kind, createdAt: c.createdAt, risk: c.risk }, c.meta ? { meta: c.meta } : {}) } });
   });
   list(kv.gc_cc_review).forEach(function(x){

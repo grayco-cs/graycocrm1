@@ -1,4 +1,4 @@
-/* ═══ patch LEADSRC (__GC_PATCH_LEADSRC_CHECK__) ═══ the owner's lead-source check (12/10).
+/* ═══ patch LEADSRC (__GC_PATCH_LEADSRC_CHECK__) ═══ (+ patch LEADSRC-AUTO __GC_PATCH_LEADSRC_AUTO__, owner 12/14: a confident GrayCo lead is never a question) the owner's lead-source check (12/10).
    Owner: "Make sure any lead in our CRM that we give to a PM or anyone counts as a GrayCo lead … Only jobs that are not anywhere in our
    system are automatically that PM's lead. I do want to qualify leads for a couple of months until we know this is working correctly.
    When it comes to money, P&L and commissions, it needs to be exactly right to use." The rule is window.GCLeadCheck
@@ -79,7 +79,7 @@ function localProposal(j, creator){
   return LC.propose(j, { records: LC.collect(stores()), mail: [], mailChecked: false, users: users(), creator: who, creatorUser: u, at: LC.bornAt(j) || Date.now() });
 }
 function slimJob(j){ var o = {}; ['id', 'name', 'client', 'clientName', 'customer', 'company', 'address', 'jobAddress', 'city', 'zip', 'phone', 'clientPhone', 'email', 'clientEmail', 'type', 'jobType', 'leadKind', 'bidRole', 'gc', 'isCommercial',
-  'createdAt', 'created', 'createdBy', 'createdByPm', 'leadId', 'customerId', 'inboxId', 'leadInboxId', 'websiteLead', 'rsLeadId', 'partnerId', 'origin', 'source', 'commissionSource'].forEach(function(k){ if (j && j[k] != null && typeof j[k] !== 'object') o[k] = j[k]; });
+  'createdAt', 'created', 'createdBy', 'createdByPm', 'leadId', 'customerId', 'inboxId', 'leadInboxId', 'websiteLead', 'rsLeadId', 'partnerId', 'origin', 'source', 'commissionSource', 'sourceKind', 'leadSource', 'channel', 'websiteForm', 'fromLeadId', 'sourceLeadId', 'mailbox', 'inboxMailbox', 'toNumber', 'calledNumber'].forEach(function(k){ if (j && j[k] != null && typeof j[k] !== 'object') o[k] = j[k]; });
   if (j && j.contact && typeof j.contact === 'object') o.contact = { name: j.contact.name, phone: j.contact.phone, email: j.contact.email }; return o; }
 
 /* ── saving a job through the CRM's own list (the history added, like PMTRACK) ── */
@@ -108,7 +108,7 @@ function stampNew(j, creator){
   var c = cfgNow(); if (!c || !c.since || born(j) < LC.ms(c.since)) return j;   /* made before the check: it keeps its values */
   try {
     var p = localProposal(j, creator);
-    var o = Object.assign({}, j, LC.stampFields(j, p, { on: c.on, now: Date.now() }));
+    var o = Object.assign({}, j, LC.stampFields(j, p, { on: c.on, now: Date.now(), noAuto: !!c.on }));   /* patch LEADSRC-AUTO: the server's full answer decides an automatic one */
     if (!c.on) return o;   /* the check is off: the rule decided at once (logged on the job) */
     ST.call(W, function(){ refine(s(o.id), creator); }, 400);
     return o;
@@ -122,10 +122,11 @@ function refine(id, creator){
   var cr = s(creator) || s(j0.leadSrcCheck.creator) || creatorOf(j0);
   post('lead-source', { action: 'propose', job: slimJob(j0), creator: cr, at: j0.leadSrcCheck.at && born(j0) ? new Date(born(j0)).toISOString() : '' }).then(function(r){
     var p = r && r.ok && r.proposal ? r.proposal : null, j = job(id); if (!j || !j.leadSrcCheck) return null;
+    if (p && p.auto && p.proposed === 'company') return autoDecide(id, p, null);   /* patch LEADSRC-AUTO: never a question */
     if (p) {
       var cur = j.leadSrcCheck, again = LC.stampFields(j, p, { on: true, now: Date.now() }).leadSrcCheck;
       saveJob(id, function(q){ q.leadSrcCheck = Object.assign({}, cur, { proposed: again.proposed, owner: again.owner, label: again.label, why: again.why, first: again.first, matches: again.matches, evidence: again.evidence,
-        mailChecked: again.mailChecked, log: arr(cur.log).concat([{ at: nowIso(), by: 'auto', action: 'proposed', from: cur.proposed, to: again.proposed, owner: again.owner, matched: 'the server checked every store' + (again.mailChecked ? ' and the company e-mail' : '') + ': ' + again.why }]) }); return q; },
+        mailChecked: again.mailChecked, ask: s(p.ask), log: arr(cur.log).concat([{ at: nowIso(), by: 'auto', action: 'proposed', from: cur.proposed, to: again.proposed, owner: again.owner, matched: 'the server checked every store' + (again.mailChecked ? ' and the company e-mail' : '') + ': ' + again.why }]) }); return q; },
         { auto: 'lead-source check (server)', why: again.label });
     }
     var j2 = job(id) || j, lc = j2.leadSrcCheck;
@@ -153,7 +154,46 @@ function sweepNew(){
     return n;
   } catch (e) { return 0; }
 }
-var SW_T = 0; function sweepSoon(){ if (SW_T) return; SW_T = ST.call(W, function(){ SW_T = 0; sweepNew(); ownerSweep(); }, 1500); }
+var SW_T = 0; function sweepSoon(){ if (SW_T) return; SW_T = ST.call(W, function(){ SW_T = 0; sweepNew(); ownerSweep(); autoSweep(); }, 1500); }
+
+/* ══ patch LEADSRC-AUTO (owner 12/14: "why is this a question, it's from our website") ══
+   The server's answer says "auto" only when it came in through a company channel, no team member made it and nothing ties it to a person
+   (window.GCLeadCheck.autoOf). Then the job is decided GrayCo lead at once — logged "auto: company channel <name>", no card, its commission /
+   P&L line / PM pay counted right away. A card already waiting for such a job is closed through the normal ✅ Approvals door (op lsdone,
+   marked auto) from an Owner / Admin's page. The Owner / Admin can still change it on the job ("Change source", logged). */
+function autoDecide(id, p, card){
+  var j = job(id); if (!j) return Promise.resolve({ ok: false });
+  var lc0 = j.leadSrcCheck && typeof j.leadSrcCheck === 'object' ? j.leadSrcCheck : { v: 1, log: [] };
+  if (lc0.state === 'confirmed' && !(card && card.status === 'waiting')) return Promise.resolve({ ok: true, already: true });
+  var ch = s(p.auto && p.auto.channel), by = 'auto: company channel ' + ch, t = Date.now();
+  var cur = Object.assign({}, lc0, { state: 'pending', proposed: 'company', owner: '', label: s(p.label), why: s(p.why), first: p.first || lc0.first || null,
+    matches: arr(p.matches).map(function(m){ return { store: m.store, channel: m.channel, id: m.id, at: m.at, via: m.via }; }), mailChecked: !!p.mailChecked });
+  var d = lc0.state === 'confirmed' ? null : LC.decisionFields(Object.assign({}, j, { leadSrcCheck: cur }), 'company', { name: by }, t, s(p.auto && p.auto.why));
+  if (d) {
+    d.fields.leadSrcCheck.auto = { channel: ch, at: new Date(t).toISOString() };
+    saveJob(id, function(q){ return Object.assign(q, d.fields); }, { auto: by, why: 'Lead source: GrayCo lead (' + by + ')' });
+    logDecision(Object.assign({}, d.entry, { action: 'auto', by: by, note: s(p.auto && p.auto.why) }));
+  }
+  var cid = s((card && card.id) || lc0.cardId), c = card || (cid ? itemOf(cid) : null);
+  var closing = cid && (!c || c.status === 'waiting') && me().admin && W._gcApprovalAct ? Promise.resolve(W._gcApprovalAct(cid, 'lsdone', { choice: 'company', auto: true, channel: ch, note: by })) : Promise.resolve(null);   /* the server answers only a waiting card */
+  return closing.then(function(r){ try { if (W._gcApprovalsRefresh) W._gcApprovalsRefresh(); } catch (e) {} return { ok: true, auto: true, channel: ch, card: r }; });
+}
+/* the jobs still waiting (cards made before this rule): asked once per page opening, Owner / Admin's page only, when the lists change */
+var AUTO_SEEN = {};
+function autoSweep(){
+  try {
+    var m = me(); if (!m.admin) return 0; var n = 0;
+    projects().forEach(function(j){
+      var lc = j && j.leadSrcCheck; if (!j || !j.id || j.deleted || !lc || lc.state !== 'pending' || AUTO_SEEN[j.id]) return;
+      AUTO_SEEN[j.id] = 1; n++;
+      var id = s(j.id), cr = s(lc.creator) || creatorOf(j);
+      post('lead-source', { action: 'propose', job: slimJob(j), creator: cr, at: born(j) ? new Date(born(j)).toISOString() : '' }).then(function(r){
+        var p = r && r.ok && r.proposal; if (p && p.auto && p.proposed === 'company') return autoDecide(id, p, lc.cardId ? itemOf(lc.cardId) : null);
+      });
+    });
+    return n;
+  } catch (e) { return 0; }
+}
 
 /* owner 12/10 ("any lead from nick or grayco means grayco leads" · "nick or wesley / admins … we dont get commission so make it grayco lead"):
    a job credited as the own lead of an Owner / Admin (by ROLE; the Owner 1 / 2 seats are admins) or of GrayCo itself is mapped to a GrayCo
@@ -272,7 +312,7 @@ function moneyAfter(j, choice, m){
   return Promise.resolve(eff);
 }
 /* choice 'company' | 'self'; card = the ✅ Approvals item (or null from the panel) */
-function decide(jobId, choice, card, note){
+function decide(jobId, choice, card, note, opt){
   var m = me(); if (!m.admin) return Promise.resolve({ ok: false, error: 'Only the Owner / Admin role decides a lead source.' });
   if (!/^(company|self)$/.test(choice)) return Promise.resolve({ ok: false, error: 'GrayCo lead or own lead?' });
   var j = job(jobId); if (!j) return Promise.resolve({ ok: false, error: 'The job is not on this computer’s list yet — try again in a moment.' });
@@ -286,7 +326,7 @@ function decide(jobId, choice, card, note){
   var d = LC.decisionFields(j, choice, m.u.name ? m.u : { name: m.name }, Date.now(), note);
   var before = job(jobId);
   saveJob(jobId, function(q){ return Object.assign(q, d.fields); }, { by: m.name, why: 'Lead source: ' + (choice === 'self' ? d.fields.leadOwner + '’s own lead' : 'GrayCo lead') + ' (owner’s check)' });
-  logDecision(d.entry);
+  logDecision(opt && opt.override ? Object.assign({}, d.entry, { action: 'override' }) : d.entry);   /* patch LEADSRC-AUTO: ✏️ Change source is one "override" line */
   var closing = card && card.id && W._gcApprovalAct ? Promise.resolve(W._gcApprovalAct(card.id, 'lsdone', { choice: choice, note: s(note) })) : Promise.resolve(null);
   return closing.then(function(){ return moneyAfter(Object.assign({}, before, d.fields), choice, m); }).then(function(money){ return { ok: true, fields: d.fields, money: money }; });
 }
@@ -362,11 +402,12 @@ function cardBlock(x){
     var pmName = s(cm.pmName || cm.owner || cm.creator) || 'the PM';
     h += '<div><b>' + (cm.proposed === 'company' ? '🏢 Proposed: GrayCo lead' : '👤 Proposed: ' + esc(s(cm.owner)) + '’s own lead') + '</b>' + (cm.recheck ? ' <span class="gcls-mut">(🔎 re-check of an existing job — nothing changed yet)</span>' : '') + '</div>' +
       '<div class="gcls-mut">' + esc(cm.label) + ' · ' + esc(cm.why) + (cm.mailChecked ? ' · company e-mail checked' : ' · company e-mail not checked') + '</div>' +
+      (cm.ask ? '<div class="gcls-mut" data-gcls-ask>Asked because ' + esc(cm.ask) + '.</div>' : '') +
       '<div class="gcls-mut">' + esc(PEND) + ': its commission, P&amp;L line and PM pay stay out of payable totals until you answer.</div>';
     if (wait && m.admin) h += '<button type="button" class="gcls-b go" data-gcls-do="company">✅ GrayCo lead</button>' + (LC.isOwnerPerson(pmName, users(), []) ? '' : '<button type="button" class="gcls-b own" data-gcls-do="self">👤 ' + esc(pmName) + '’s own lead</button>');
     h += '<button type="button" class="gcls-b" data-gcls-do="matches">🔎 Show matches (' + (arr(cm.matches).length + arr(cm.evidence).length) + ')</button><div data-gcls-matches></div>';
   }
-  if (!wait) h += '<div class="gcls-ok">✓ ' + esc(x.decision ? (x.decision.choice === 'self' ? 'own lead' : x.decision.choice === 'company' ? 'GrayCo lead' : x.decision.choice) + ' — ' + x.decision.by : s(x.status)) + '</div>';
+  if (!wait) h += '<div class="gcls-ok"' + (x.decision && x.decision.auto ? ' data-gcls-auto' : '') + '>✓ ' + esc(x.decision ? (x.decision.choice === 'self' ? 'own lead' : x.decision.choice === 'company' ? 'GrayCo lead' : x.decision.choice) + ' — ' + x.decision.by : s(x.status)) + '</div>';
   else if (!m.admin) h += '<div class="gcls-mut">The Owner / Admin answers this one.</div>';
   return h + '<div data-gcls-say></div></div>';
 }
@@ -415,7 +456,8 @@ try { new MutationObserver(function(){ if (MO_T) return; MO_T = ST.call(W, funct
 function statusText(j){
   var lc = j && j.leadSrcCheck;
   if (lc && lc.state === 'pending') return { pend: true, t: PEND + ' — proposed: ' + s(lc.label) };
-  if (lc && lc.decided) return { t: (lc.decided.source === 'self' ? '👤 ' + s(lc.decided.owner) + '’s own lead' : '🏢 GrayCo lead') + ' — confirmed by ' + s(lc.decided.by) + ' ' + LC.ymd(lc.decided.at) };
+  if (lc && lc.decided && lc.auto && lc.decided.source === 'company' && /^auto: company channel/.test(s(lc.decided.by))) return { auto: true, t: '🏢 GrayCo lead — automatic: came in via ' + s(lc.auto.channel) + ', no team member made it ' + LC.ymd(lc.decided.at) };   /* patch LEADSRC-AUTO */
+  if (lc && lc.decided) return { t: (lc.decided.source === 'self' ? '👤 ' + s(lc.decided.owner) + '’s own lead' : '🏢 GrayCo lead') + ' — ' + (/^auto/.test(s(lc.decided.by)) ? '' : 'confirmed by ') + s(lc.decided.by) + ' ' + LC.ymd(lc.decided.at) };
   if (pending(j)) return { pend: true, t: PEND + ' — being checked' };
   var st = LC.storedOf(j); return { t: (st === 'self' ? '👤 Own lead' : st === 'company' ? '🏢 GrayCo lead' : 'Lead source not set') + ' (set before the lead-source check)' };
 }
@@ -429,11 +471,46 @@ function wrapUnder(){
       var st = statusText(base), m = me(), kids = [e.jsx('span', { 'data-gcls-line': s(base.id), style: st.pend ? { background: '#fef3c7', color: '#92400e', borderRadius: 999, padding: '2px 9px', fontWeight: 800 } : { fontWeight: 700 }, children: st.t })];
       if (m.admin) kids.push(e.jsx('button', { type: 'button', 'data-gcls-recheck': s(base.id), style: { marginLeft: 8, fontSize: 11.5, padding: '4px 10px', borderRadius: 8, border: '1px solid #94a3b8', background: '#fff', color: '#111827', fontWeight: 800, cursor: 'pointer', minHeight: 30 },
         onClick: function(ev){ var t = ev.currentTarget; t.disabled = true; t.textContent = 'Checking…'; recheck(base.id).then(function(r){ t.textContent = r && r.ok ? '✓ Card on ✅ Approvals' : '⚠ ' + ((r && r.error) || 'try again'); }); }, children: '🔎 Re-check' }));
+      if (m.admin && !st.pend) kids.push(e.jsx('button', { type: 'button', 'data-gcls-change': s(base.id), style: { marginLeft: 8, fontSize: 11.5, padding: '4px 10px', borderRadius: 8, border: '1px solid #0f766e', background: '#fff', color: '#0f766e', fontWeight: 800, cursor: 'pointer', minHeight: 30 },
+        onClick: function(){ openChange(s(base.id)); }, children: '✏️ Change source' }));   /* patch LEADSRC-AUTO: the owner's override, logged */
       var mine = e.jsx('div', { 'data-gcls-under': s(base.id), style: { marginTop: 6, fontSize: 12, color: '#374151' }, children: kids });
       return a ? e.jsxs('div', { children: [a, mine] }) : mine;
     } catch (x) { return a; }
   };
   P.under.__leadsrc = true; return true;
+}
+
+/* patch LEADSRC-AUTO: ✏️ Change source (Owner / Admin) — GrayCo lead or the PM's own lead, with a note; logged (job history + gc_leadsrc_decisions),
+   a paid commission is never changed silently (an adjustment card, as with any decision). In-page modal, no pop-ups. */
+function openChange(id){
+  css(); var old = D.getElementById('gcls-chg'); if (old) old.remove();
+  var j = job(id), m = me(); if (!j || !m.admin) return null;
+  var lc = j.leadSrcCheck || {}, cur = lc.decided ? lc.decided.source : LC.storedOf(j), pmN = s(lc.owner || (lc.decided && lc.decided.owner) || j.pm || j.createdBy) || 'the PM';
+  var log = arr(lc.log).slice(-4).reverse();
+  var ov = D.createElement('div'); ov.id = 'gcls-chg'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Change lead source');
+  ov.style.cssText = 'position:fixed;inset:0;z-index:100260;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box';
+  ov.innerHTML = '<div class="gcls-box" style="background:#fff;max-width:480px;width:100%;max-height:90vh;overflow:auto;margin:0">' +
+    '<button type="button" class="gcls-x" data-c="close" aria-label="Close">✕</button><div style="font-size:16px;font-weight:800;margin-bottom:4px">✏️ Change lead source</div>' +
+    '<div class="gcls-mut"><b>' + esc(j.name || j.id) + '</b> · now: ' + esc(statusText(j).t) + '</div>' +
+    '<div style="margin-top:8px"><button type="button" class="gcls-b go" data-c="company"' + (cur === 'company' ? ' disabled' : '') + '>🏢 GrayCo lead</button>' +
+    (LC.isOwnerPerson(pmN, users(), []) ? '' : '<button type="button" class="gcls-b own" data-c="self"' + (cur === 'self' ? ' disabled' : '') + '>👤 ' + esc(pmN) + '’s own lead</button>') + '</div>' +
+    '<label class="gcls-mut" style="display:block;margin-top:8px">Why (kept in the log)<textarea data-c-note rows="2" style="width:100%;box-sizing:border-box;margin-top:4px;border:1px solid #cbd5e1;border-radius:8px;padding:6px;font:14px Arial,sans-serif"></textarea></label>' +
+    '<div class="gcls-mut" style="margin-top:6px">A commission already paid is never changed silently — an adjustment waits on ✅ Approvals.</div>' +
+    (log.length ? '<div class="gcls-mut" style="margin-top:8px"><b>Log</b></div><ul class="gcls-ul" data-c-log>' + log.map(function(x){ return '<li>' + esc(LC.ymd(x.at)) + ' · ' + esc(x.by) + ' · ' + esc(x.action) + (x.to ? ' → ' + esc(x.to === 'self' ? 'own lead' : x.to === 'company' ? 'GrayCo lead' : x.to) : '') + (x.note ? ' — ' + esc(x.note) : '') + '</li>'; }).join('') + '</ul>' : '') +
+    '<div data-c-say></div></div>';
+  ov.addEventListener('click', function(ev){
+    var b = ev.target && ev.target.closest && ev.target.closest('[data-c]'); if (!b) { if (ev.target === ov) ov.remove(); return; }
+    var a = b.getAttribute('data-c'); if (a === 'close') { ov.remove(); return; }
+    var note = s((ov.querySelector('[data-c-note]') || {}).value), say = ov.querySelector('[data-c-say]');
+    Array.prototype.forEach.call(ov.querySelectorAll('.gcls-b'), function(z){ z.disabled = true; });
+    var lcN = (job(id) || {}).leadSrcCheck, card = lcN && lcN.cardId ? itemOf(lcN.cardId) : null;
+    decide(id, a, card && card.status === 'waiting' ? card : null, 'Change source' + (note ? ': ' + note : ''), { override: true }).then(function(r){
+      if (!r || !r.ok) { say.className = 'gcls-msg'; say.textContent = (r && r.error) || 'Not saved — try again.'; Array.prototype.forEach.call(ov.querySelectorAll('.gcls-b'), function(z){ z.disabled = false; }); return; }
+      say.className = 'gcls-ok'; say.textContent = '✓ Saved: ' + (a === 'self' ? 'own lead' : 'GrayCo lead') + ' — logged.' + (r.money && r.money.action === 'adjust' ? ' The commission was already paid — an adjustment waits on ✅ Approvals.' : r.money && r.money.action === 'recalc' ? ' The unpaid commission is worked out again.' : '');
+      var ln = D.querySelector('[data-gcls-line="' + id + '"]'); if (ln) ln.textContent = statusText(job(id) || {}).t;
+    });
+  });
+  D.body.appendChild(ov); return ov;
 }
 
 /* ══ 6. the panel: the switch + the jobs waiting ══ */
@@ -516,11 +593,11 @@ function lgEnsure(){
 /* ── start ── */
 function start(){ wrapAll(); wrapTag(); wrapCreate(); wrapUnder(); }
 start();
-D.addEventListener('DOMContentLoaded', start); W.addEventListener('load', function(){ start(); ST.call(W, function(){ loadCfg().then(function(){ sweepNew(); ownerSweep(); }); }, 2500); });
+D.addEventListener('DOMContentLoaded', start); W.addEventListener('load', function(){ start(); ST.call(W, function(){ loadCfg().then(function(){ sweepNew(); ownerSweep(); autoSweep(); }); }, 2500); });
 try { if (W.__GC_ON_CHANGE__) W.__GC_ON_CHANGE__(sweepSoon); } catch (e) {}
 D.addEventListener('visibilitychange', function(){ if (!D.hidden) sweepSoon(); });
 
-W._gcLeadChk = { cfg: function(){ return CFG; }, loadCfg: loadCfg, setCfg: setCfg, pending: pending, stampNew: stampNew, refine: refine, sweep: sweepNew, ownerSweep: ownerSweep, decide: decide, adjust: adjust, recheck: recheck,
+W._gcLeadChk = { cfg: function(){ return CFG; }, loadCfg: loadCfg, setCfg: setCfg, pending: pending, stampNew: stampNew, refine: refine, sweep: sweepNew, ownerSweep: ownerSweep, decide: decide, adjust: adjust, recheck: recheck, autoDecide: autoDecide, autoSweep: autoSweep, openChange: openChange, statusText: statusText,
   localProposal: localProposal, pendingJobs: pendingJobs, handed: lgData, handedPaint: lgPaint, handedSet: function(o){ Object.assign(LG, o || {}); lgPaint(); return lgData(); }, open: openPanel, decorate: decorate, wrapAll: wrapAll, me: me, moneyAfter: moneyAfter };
 try { console.log('[GC] 🏷 Lead-source check (patch LEADSRC) — _gcLeadChk'); } catch (e) {}
 })();

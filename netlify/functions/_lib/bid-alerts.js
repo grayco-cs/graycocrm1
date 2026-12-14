@@ -67,7 +67,8 @@ function make(d){
   const fmtDue = due => BD.fmtDue(due);
   const dueTxt = due => due ? 'Bid due ' + fmtDue(due) : 'Bid due date: NOT FOUND — add it';
   /* "Bid due Thu Nov 5 2:00 PM to Montgomery Martin Contractors" (LA: when it is due AND who it is due to) */
-  const dueLine = x => dueTxt(x.bidDue) + (x.bidDue && x.dueToCompany ? ' to ' + x.dueToCompany : '');
+  const dueLine = x => (x.dueDoubt && x.bidDue ? 'Bid date needs checking — confirm it on the lead' : dueTxt(x.bidDue) + (x.bidDue && x.dueToCompany ? ' to ' + x.dueToCompany : ''));   /* patch BIDDATE: a doubtful date is not stated as fact */
+  const doubt = it => { try { return require('../../../biddate-core.js').check(it || {}, { now: now() }).flag; } catch (e) { return false; } };
   const METHOD = { email: 'by e-mail', portal: 'on the portal', sealed: 'sealed bid, delivered', in_person: 'in person', other: '' };
   function cap(t){ t = s(t); return t ? t[0].toUpperCase() + t.slice(1) : ''; }
   /* one lead as the alerts see it */
@@ -76,7 +77,7 @@ function make(d){
     const id = s(it.id), key = s(it.key || it.leadId) || (/^LI-/.test(id) ? 'LEADIN-' + id.slice(3) : id);
     const assignee = s(it.pm) || s(it.estimator), assigneeEmail = low(s(it.pm) && s(it.pm) !== s(it.estimator) ? it.pmEmail : (it.pmEmail || it.estimatorEmail));
     return { id, key, title: s(it.title || it.name).slice(0, 200) || 'New lead', source: s(it.source || o.source), type: s(it.type || it.leadKind),
-      bidDue: s(it.bidDue), city: s(it.city), state: s(it.state), gc: s(it.gc), detail: s(it.detail).slice(0, 300),
+      bidDue: s(it.bidDue), dueDoubt: doubt(it), city: s(it.city), state: s(it.state), gc: s(it.gc), detail: s(it.detail).slice(0, 300),   /* patch BIDDATE */
       dueToCompany: s(it.dueToCompany), dueToContact: s(it.dueToContact), dueToEmail: s(it.dueToEmail), dueToPhone: s(it.dueToPhone), submitMethod: s(it.submitMethod), submitWhere: s(it.submitWhere),
       dueUnknown: !!it.dueUnknown, assignee, assigneeEmail: GONE[low(assignee)] || (assigneeEmail && GONE[assigneeEmail]) ? '' : (assigneeEmail || emailOf(assignee)), assignedBy: s(it.assignedBy),   /* patch PMG: never to someone who has left */
       coEmails: require('./lead-roles.js').coList(it).map(c => low(c && c.email)).filter(e => e && !GONE[e]),   /* patch HOT2: the second person on the lead; patch SPAMROLE: the Senior Roofing PM only on a roofing bid */
@@ -175,7 +176,7 @@ function make(d){
       + (x.assignee ? '<br><span style="font-size:13px;color:#555"><b>Assigned to:</b> ' + esc(x.assignee) + '</span>' : '')
       + (x.link ? '<br><a href="' + esc(x.link) + '" style="font-size:13px;color:#241968">Plans / details</a>' : '') + '</td>'
       + '<td style="padding:8px 10px;border-bottom:1px solid #eee;white-space:nowrap;font-weight:700;color:' + (!x.bidDue ? '#b45309' : late ? '#b91c1c' : '#333') + '">'
-      + (x.bidDue ? 'Bid due<br>' + esc(fmtDue(x.bidDue)) : 'Bid due date:<br>NOT FOUND — add it') + '</td></tr>';
+      + (x.bidDue && x.dueDoubt ? 'Bid date:<br>⚠ needs checking' : x.bidDue ? 'Bid due<br>' + esc(fmtDue(x.bidDue)) : 'Bid due date:<br>NOT FOUND — add it') + '</td></tr>';
   }
   /* patch WEB: a website lead — who, how to reach them, what they asked for; no bid-due column */
   function webRowHtml(x){
@@ -220,7 +221,7 @@ function make(d){
   function mailRemind(x, kind){
     const clock = fmtDue(x.bidDue).replace(/^\w+ \w+ \d+ /, ''), to = x.dueToCompany ? ' to ' + x.dueToCompany : '';
     const when = kind === 'today' ? 'today (' + fmtDue(x.bidDue) + ', no time given)' : kind === 'eve' ? 'tomorrow, ' + fmtDue(x.bidDue) + (x.bidDue.length > 10 ? ' Central' : '') : 'at ' + clock + ' Central (' + fmtDue(x.bidDue) + ')';
-    const subject = (kind === 'today' ? '⏰ Bid due TODAY: ' + x.title + to : kind === 'eve' ? '⏰ Bid due tomorrow: ' + x.title + ' — ' + fmtDue(x.bidDue) + to : '⏰ Bid due in 1 hour: ' + x.title + ' — ' + clock + to).slice(0, 250);
+    const subject = (x.dueDoubt ? '⚠ (bid date needs checking) ' : '') + (kind === 'today' ? '⏰ Bid due TODAY: ' + x.title + to : kind === 'eve' ? '⏰ Bid due tomorrow: ' + x.title + ' — ' + fmtDue(x.bidDue) + to : '⏰ Bid due in 1 hour: ' + x.title + ' — ' + clock + to).slice(0, 250);
     const html = frame('GrayCo — bid due ' + (kind === 'today' ? 'today' : kind === 'eve' ? 'tomorrow' : 'in 1 hour'), 'The bid for this lead is due <b>' + esc(when) + '</b>' + (to ? ' <b>' + esc(to) + '</b>' : '') + '.', rowHtml(x), FOOT);
     const text = subject + '\n\n' + x.title + ' — bid due ' + when + (x.source ? '\nFrom ' + x.source : '') + (x.link ? '\n' + x.link : '') + '\n\nOpen Leads: ' + site() + '/#leads';
     return { subject, html, text, leadKey: x.key, push: { title: subject.slice(0, 100), body: (x.title + ' — ' + dueTxt(x.bidDue)).slice(0, 180), tag: 'lead-due-' + x.key } };
@@ -765,7 +766,7 @@ function make(d){
   /* ── "Assigned to you": a lead given to an estimator / PM (in the CRM, or entered by hand for them) ── */
   function mailAssigned(x){
     const subject = ('Assigned to you: ' + x.title + ' — ' + dueLine(x)).slice(0, 250);
-    const html = frame('GrayCo — a lead assigned to you', 'This lead is assigned to you' + (x.assignedBy ? ' by ' + esc(x.assignedBy) : '') + '. ' + (x.bidDue ? 'The bid is due <b>' + esc(fmtDue(x.bidDue)) + '</b>' + (x.dueToCompany ? ' to <b>' + esc(x.dueToCompany) + '</b>' : '') + '.' : '<b>No bid due date yet — add it on the lead.</b>'), rowHtml(x), FOOT);
+    const html = frame('GrayCo — a lead assigned to you', 'This lead is assigned to you' + (x.assignedBy ? ' by ' + esc(x.assignedBy) : '') + '. ' + (x.bidDue && x.dueDoubt ? '<b>⚠ The bid date needs checking</b> — confirm or correct it on the lead' : x.bidDue ? 'The bid is due <b>' + esc(fmtDue(x.bidDue)) + '</b>' + (x.dueToCompany ? ' to <b>' + esc(x.dueToCompany) + '</b>' : '') + '.' : '<b>No bid due date yet — add it on the lead.</b>'), rowHtml(x), FOOT);
     return { leadKey: x.key, subject, html, text: subject + '\n\n' + x.title + ' — ' + dueLine(x) + '\n' + site() + '/#leads', push: { title: subject.slice(0, 100), body: x.said2 ? pb([x], '') : (x.title + ' — ' + dueLine(x)).slice(0, 180), tag: 'lead-asg-' + x.key } };   /* LEADINFO */
   }
   async function notifyAssigned(lead, o){

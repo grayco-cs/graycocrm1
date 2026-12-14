@@ -55,3 +55,5 @@ exports.handler = async function(event){
     return J(r.ok ? 200 : 400, Object.assign(r, { canEdit }), C);
   } catch (e) { return J(503, { ok: false, error: 'Could not reach the list just now — try again.' }, C); }
 };
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('contact-pref', exports.handler, { preset: 'form' });

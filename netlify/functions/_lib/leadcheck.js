@@ -199,6 +199,7 @@ function collect(stores){
       if (store === 'calls' && (r.voicemail === true || /voicemail/i.test(s(r.type) + ' ' + s(r.kind)))) st = 'voicemails';
       out.push({ store: st, channel: channelOf(st, r), id: s(r.id || r.key || r.sid || r.callSid || r.callId), at: bornAt(r), by: s(r.createdBy || r.addedBy || r.enteredBy),
         own: OWNABLE[st] ? ownerOf(r) : '', intake: !OWNABLE[st] || !!(r.inboxId || r.websiteLead || r.grayCoLead === true || r.rsLeadId || r.partnerId),
+        src: srcText(r), mailbox: low(r.mailbox || r.inboxMailbox || r.toMailbox || (r.leadExtra && r.leadExtra.mailbox)),   /* patch LEADSRC-AUTO */
         idn: idn, name: s(r.name || r.title || r.client || r.company || r.contactName).slice(0, 60), gone: r.deleted === true || r.archived === true || /^(lost|archived|dead|junk)$/i.test(s(r.status) || s(r.stage)) });
     });
   });
@@ -251,6 +252,7 @@ function matchJob(job, ctx){
     if (!r.at || !at || r.at >= at - SLACK) return;   /* only what was in the CRM BEFORE it was made */
     var via = viaOf(me, r, commercial, me.addrs); if (!via.length) return;
     var m = { store: r.store, channel: r.channel, id: r.id, at: iso(r.at), via: via, name: r.name, gone: !!r.gone };
+    if (r.own) m.own = r.own; if (r.by) m.by = r.by; if (r.intake) m.intake = true; if (r.src) m.src = r.src;   /* patch LEADSRC-AUTO */
     if (creator && r.own && samePerson(r.own, creator)) { m.why = 'the creator’s own earlier lead'; evidence.push(m); return; }
     if (creator && !r.intake && samePerson(r.by, creator) && at - r.at < SAME_INTAKE && !r.own) { m.why = 'typed in by the creator for this same job'; evidence.push(m); return; }
     matches.push(m);
@@ -314,8 +316,97 @@ function intakeOf(j){
   return '';
 }
 
+/* ── patch LEADSRC-AUTO (owner 12/14 on a website "Commercial bid inquiry" card: "why is this a question, it's from our website") ──
+   A GrayCo lead is decided AUTOMATICALLY — no card, logged "auto: company channel <name>", in money totals at once — only when ALL hold:
+     · it came in through a COMPANY channel: website form (website-intake / mkt-public), company phone / missed call / text to the company
+       number, a company inbox (leads@ / bids@ / info@ / office@ …), plan room / bid board, ads / Google LSA, RoofScout, the Lead Inbox;
+     · no team member made it (no creator, or a system / intake name — not a person on the team list);
+     · nothing ties it to a person: no PM claim / own-lead credit on it, no earlier lead / contact a team member brought in or typed in by
+       hand, not a team member's personal mailbox or phone, no e-mail found only in a team member's own mailbox.
+   Anything else stays a question for the Owner / Admin (the card says why). Gated by ROLE / RECORD, never a person's name. */
+var CHAN_RX = [
+  [/roof ?scout/, 'RoofScout'],
+  [/\blsa\b|local services|google ads?\b|adwords|\bppc\b|facebook ads?|meta ads?|\bads?\b|paid search|marketing campaign/, 'ads / Google LSA'],
+  [/website|web ?form|website-intake|mkt-public|grayco-cs\.com|\bweb\b|online form|free estimate request|commercial bid inquiry|storm \/ insurance damage|maintenance plan sign-up|report a problem/, 'website form'],
+  [/plan ?room|bid ?board|bid ?watch|bid-?site|plan ?scan|dodge|building ?connected|planhub|isqft|construct ?connect|bid invitation|\binvitation\b|\bwatch\b|\bbid\b/, 'plan room / bid board'],
+  [/missed[ -]?call|call ?rail|voicemail|company phone|phone call|\bphone\b|\bcall\b|\bvoice\b|\bsms\b|text message|\btext\b/, 'company phone'],
+  [/\b(leads|bids|bid|info|office|estimating|estimates|sales|contact|hello)@|company e-?mail|lead inbox|\bemail\b|\be-mail\b/, 'company e-mail'] ];
+var BOT_NAME = /^(system|auto|automatic|website|web|web form|intake|zapier|import|importer|server|crm|roofscout|callrail|lsa|google|bid ?watch|bid inbox|lead inbox|grayco photos|companycam)\b/i;
+function srcText(r){ var x = r || {}, ex = x.leadExtra && typeof x.leadExtra === 'object' ? x.leadExtra : {};
+  return low([x.origin, x.sourceKind, x.source, x.leadSource, x.channel, x.sourceChannel, x.websiteForm, ex.leadSource, ex.mkSource, ex.websiteForm].map(function(v){ return typeof v === 'object' ? '' : s(v); }).join(' | ')); }
+var NOT_CHAN = /referr|self-generated|self generated|own lead|word of mouth|yard sign|walk-?in|friend|family|door ?knock|canvass|repeat customer|personal/;
+function chanOfText(t){ t = low(t); if (NOT_CHAN.test(t)) return ''; for (var i = 0; i < CHAN_RX.length; i++) if (CHAN_RX[i][0].test(t)) return CHAN_RX[i][1]; return ''; }
+var FORM_TITLE = /^(free estimate request|storm \/ insurance damage|commercial bid inquiry|maintenance plan sign-up|report a problem)\b/i;
+/* the company channel the job itself came in through ('' = none on the record) */
+function companyChannel(j, records){
+  if (!j) return '';
+  var ex = j.leadExtra && typeof j.leadExtra === 'object' ? j.leadExtra : {};
+  if (j.rsLeadId || /^LEAD_RS_/.test(s(j.id))) return 'RoofScout';
+  if (ex.lsaCheck || /\blsa\b|local services/.test(srcText(j))) return 'ads / Google LSA';
+  if (j.websiteLead === true || ex.websiteLead === true || FORM_TITLE.test(s(j.name)) || FORM_TITLE.test(s(j.title))) return 'website form';
+  var c = chanOfText(srcText(j)); if (c) return c;
+  if (j.inboxId || j.leadInboxId) return 'company e-mail';
+  /* the lead it was made from (same moment, so the matcher's "before" window skips it): its channel, if nobody on the team typed it in */
+  var lids = [j.fromLeadId, j.leadId, j.sourceLeadId, j.convertedFrom, j.leadInboxId].map(s).filter(Boolean);
+  for (var i = 0; lids.length && i < arr(records).length; i++) { var r = records[i];
+    if (!r || lids.indexOf(s(r.id)) < 0 || !/^(leads|archivedLeads|inbox|calls|voicemails|texts|webforms|lsa|planroom|bids)$/.test(r.store)) continue;
+    if (r.own) continue;
+    var rc = chanOfText(r.src) || (r.intake ? (/^(calls|voicemails|texts)$/.test(r.store) ? 'company phone' : r.store === 'inbox' ? 'company e-mail' : /^(planroom|bids)$/.test(r.store) ? 'plan room / bid board' : r.store === 'lsa' ? 'ads / Google LSA' : 'website form') : '');
+    if (rc) return rc; }
+  return '';
+}
+function userByEmail(users, e){ e = low(e); return e ? arr(users).filter(function(u){ return u && low(u.email) === e; })[0] || null : null; }
+function userByPhone(users, p){ var k = phoneKey(p); return k ? arr(users).filter(function(u){ return u && [u.phone, u.cell, u.mobile, u.workPhone].some(function(x){ return phoneKey(x) === k; }); })[0] || null : null; }
+/* a team member (not an Owner / Admin, not the office — they are the company) */
+function teamPerson(users, name, seats){ var u = userFor(users, name); if (!u) return null; return kindOf(u) === 'office' || isOwnerPerson(u.name, users, seats) ? null : u; }
+/* → '' (nothing ties it to a person) | why it does */
+function tieOf(j, M, ctx){
+  var users = ctx.users, seats = ctx.seats, ex = j.leadExtra && typeof j.leadExtra === 'object' ? j.leadExtra : {};
+  var c = j.ownLeadClaim; if (c && /^(pending|confirmed)$/.test(s(c.state)) && s(c.pm)) return s(c.pm) + ' claims it as his own lead';
+  if (storedOf(j) === 'self') { var w = leadPersonOf(j); if (!isOwnerPerson(w, users, seats)) return 'it is credited as ' + (w || 'a PM') + '’s own lead'; }
+  var lp = s(j.leadOwner || j.broughtInBy); if (lp && !isOwnerPerson(lp, users, seats)) return 'it is credited to ' + lp;
+  var box = low(j.mailbox || j.inboxMailbox || j.toMailbox || ex.mailbox), bu = userByEmail(users, box);
+  if (bu && kindOf(bu) !== 'office' && !isOwnerPerson(bu.name, users, seats)) return 'it came to ' + s(bu.name) + '’s own e-mail';
+  var pu = userByPhone(users, j.toNumber || j.calledNumber || j.trackingNumber || j.inboundNumber || ex.toNumber || ex.calledNumber);
+  if (pu && kindOf(pu) !== 'office' && !isOwnerPerson(pu.name, users, seats)) return 'it came to ' + s(pu.name) + '’s own phone';
+  var why = '';
+  arr(M.matches).some(function(m){
+    if (m.own && !isOwnerPerson(m.own, users, seats)) { why = 'it matches an earlier ' + s(m.channel) + ' that ' + s(m.own) + ' brought in'; m.tie = why; return true; }
+    var bp = m.by && !m.intake ? teamPerson(users, m.by, seats) : null;
+    if (bp) { why = 'it matches an earlier ' + s(m.channel) + ' ' + s(bp.name) + ' entered by hand'; m.tie = why; return true; }
+    if (m.store === 'mail') { var bx = s(m.mailbox).split(/,\s*/).filter(Boolean);
+      if (bx.length && bx.every(function(b){ var u = userByEmail(users, b); return u && kindOf(u) !== 'office' && !isOwnerPerson(u.name, users, seats); })) { why = 'an earlier e-mail is only in ' + s(userByEmail(users, bx[0]).name) + '’s own mailbox'; m.tie = why; return true; } }
+    return false; });
+  if (why) return why;
+  var ev = arr(M.evidence).filter(function(m){ return m.pmOwnMail || m.own; })[0];
+  return ev ? 'an earlier record belongs to ' + (s(ev.own) || 'a team member') : '';
+}
+/* → { auto:true, channel, why } | { auto:false, ask } */
+function autoOf(j, M, ctx, creator, u){
+  if (creator && (u || !BOT_NAME.test(creator))) return { auto: false, ask: (u ? creator + ' (a team member)' : creator) + ' made or entered it by hand' };
+  var ch = companyChannel(j, ctx.records);
+  if (!ch) { var f = arr(M.matches)[0]; if (f && f.intake && !f.own) ch = chanOfText(f.src) || chanOfText(f.channel); }
+  if (!ch) return { auto: false, ask: 'it did not come in through a company channel the CRM knows' };
+  var tie = tieOf(j, M, ctx); if (tie) return { auto: false, ask: tie, channel: ch };
+  return { auto: true, channel: ch, why: 'auto: company channel ' + ch + ' · no team member made it · nothing ties it to a person' };
+}
+
 /* → { proposed:'company'|'self', owner, creator, creatorKind, label, why, first, matches, evidence, at } */
 function propose(job, ctx){
+  var p0 = propose0(job, ctx);   /* patch LEADSRC-AUTO */
+  if (p0.ownerRule) return p0;
+  try {
+    ctx = ctx || {};
+    var j = job || {}, u = ctx.creatorUser || userFor(ctx.users, ctx.creator), creator = s(u ? u.name : ctx.creator);
+    var M = { matches: p0.matches, evidence: p0.evidence };
+    var a = autoOf(j, M, ctx, creator, u);
+    if (a.auto && p0.proposed === 'company') return Object.assign(p0, { auto: { channel: a.channel, why: a.why }, first: p0.first || { at: p0.at, channel: a.channel },
+      label: 'GrayCo lead — came in via ' + a.channel + ' (automatic)', why: a.why });
+    if (a.auto) a = { auto: false, ask: 'the rule found no company record' };
+    return Object.assign(p0, { ask: a.ask });
+  } catch (e) { return p0; }
+}
+function propose0(job, ctx){
   ctx = ctx || {};
   var j = job || {}, at = ms(ctx.at) || bornAt(j), u = ctx.creatorUser || userFor(ctx.users, ctx.creator), creator = s(u ? u.name : ctx.creator), kind = ctx.creatorKind || kindOf(u);
   var M = matchJob(j, { records: ctx.records, mail: ctx.mail, at: at, creator: creator, creatorEmail: low(ctx.creatorEmail || (u && u.email)) });
@@ -370,14 +461,15 @@ function storedOf(j){
   return '';
 }
 function slimMatch(m){ var o = { store: s(m.store), channel: s(m.channel), id: s(m.id).slice(0, 120), at: s(m.at), via: arr(m.via).slice(0, 4) };
-  if (m.name) o.name = s(m.name).slice(0, 60); if (m.mailbox) o.mailbox = s(m.mailbox).slice(0, 160); if (m.subject) o.subject = s(m.subject).slice(0, 160); if (m.why) o.why = s(m.why); if (m.pmOwnMail) o.pmOwnMail = true; if (m.gone) o.gone = true; return o; }
+  if (m.name) o.name = s(m.name).slice(0, 60); if (m.mailbox) o.mailbox = s(m.mailbox).slice(0, 160); if (m.subject) o.subject = s(m.subject).slice(0, 160); if (m.why) o.why = s(m.why); if (m.pmOwnMail) o.pmOwnMail = true; if (m.gone) o.gone = true; if (m.own) o.own = s(m.own).slice(0, 60); if (m.tie) o.tie = s(m.tie).slice(0, 160); return o; }
 function summary(p){ return p ? (p.proposed === 'company' ? 'GrayCo lead' : (p.owner + '’s own lead')) + ' — ' + s(p.why) : ''; }
 /* the fields a new job gets: pending while the check is ON; otherwise decided at once by the rule (logged as automatic) */
 function stampFields(job, p, o){
   o = o || {}; var t = iso(o.now) || new Date(0).toISOString();
   var lc = { v: 1, state: o.on === false ? 'confirmed' : 'pending', at: t, creator: s(p.creator), creatorKind: s(p.creatorKind), proposed: p.proposed, owner: s(p.owner), label: s(p.label), why: s(p.why),
-    first: p.first || null, matches: arr(p.matches).map(slimMatch), evidence: arr(p.evidence).map(slimMatch), mailChecked: !!p.mailChecked, cardId: '',
+    first: p.first || null, matches: arr(p.matches).map(slimMatch), evidence: arr(p.evidence).map(slimMatch), mailChecked: !!p.mailChecked, cardId: '', ask: s(p.ask),
     log: [{ at: t, by: 'auto', action: 'proposed', from: storedOf(job) || '', to: p.proposed, owner: s(p.owner), matched: summary(p) }] };
+  if (p.auto && p.proposed === 'company' && !o.noAuto) { var da = decisionFields(Object.assign({}, job, { leadSrcCheck: lc }), 'company', { name: 'auto: company channel ' + s(p.auto.channel) }, t, s(p.auto.why)); da.fields.leadSrcCheck.auto = { channel: s(p.auto.channel), at: t }; return da.fields; }   /* patch LEADSRC-AUTO: never a card */
   if (p.ownerRule) { var d0 = decisionFields(Object.assign({}, job, { leadSrcCheck: lc }), 'company', { name: 'auto (owner / admin rule)' }, t, s(p.why)); d0.fields.leadSrcCheck.ownerRule = true; return d0.fields; }   /* owner 12/10: never a card */
   if (o.on === false) {
     var d = decisionFields(Object.assign({}, job, { leadSrcCheck: lc }), p.proposed === 'self' ? 'self' : 'company', { name: 'auto (check off)' }, t, 'the check was off: the rule decided');
@@ -414,7 +506,7 @@ function cardFor(job, p, o){
   return { id: id, kind: KIND, title: 'Confirm lead source: ' + (s(j.name) || s(j.id)) + ' — Proposed: ' + what, pid: s(j.id), jobName: s(j.name),
     subject: 'Confirm lead source', html: '', channel: 'decision',
     meta: { leadSource: true, adminOnly: true, recheck: re, proposed: p.proposed, owner: s(p.owner), creator: s(p.creator), creatorKind: s(p.creatorKind), label: s(p.label), why: s(p.why),
-      first: p.first || null, matches: arr(p.matches).map(slimMatch), evidence: arr(p.evidence).map(slimMatch), mailChecked: !!p.mailChecked, pmName: who, stored: storedOf(j) } };
+      first: p.first || null, matches: arr(p.matches).map(slimMatch), evidence: arr(p.evidence).map(slimMatch), mailChecked: !!p.mailChecked, pmName: who, stored: storedOf(j), ask: s(p.ask) } };
 }
 /* what a person may see of a match: subjects / mailboxes only for the Owner / Admin role; never a message body */
 function matchesFor(card, admin){
@@ -528,7 +620,7 @@ var DAY_MS = 864e5;
 
 var API = { KEY: KEY, LOG_KEY: LOG_KEY, ADJ_KEY: ADJ_KEY, KIND: KIND, ADJ_KIND: ADJ_KIND, PENDING_TEXT: PENDING_TEXT, STORES: STORES,
   phoneKey: phoneKey, emailKey: emailKey, phonesIn: phonesIn, addrKey: addrKey, sameAddr: sameAddr, addrInText: addrInText, nameKey: nameKey, sameName: sameName, isCommercial: isCommercial,
-  idnOf: idnOf, bornAt: bornAt, collect: collect, collectMail: collectMail, listOf: listOf, matchJob: matchJob, propose: propose, intakeOf: intakeOf,
+  idnOf: idnOf, bornAt: bornAt, collect: collect, collectMail: collectMail, listOf: listOf, matchJob: matchJob, propose: propose, intakeOf: intakeOf, companyChannel: companyChannel, autoOf: autoOf, tieOf: tieOf, chanOfText: chanOfText,
   isAdminOwner: isAdminOwner, isOffice: isOffice, isOwnerPerson: isOwnerPerson, leadPersonOf: leadPersonOf, ownerRule: ownerRule, ownerFields: ownerFields, isPm: isPm, kindOf: kindOf, userFor: userFor,
   cfgOf: cfgOf, setSwitch: setSwitch, initCfg: initCfg, isPending: isPending, storedOf: storedOf, stampFields: stampFields, decisionFields: decisionFields, canDecide: canDecide,
   cardFor: cardFor, matchesFor: matchesFor, commissionEffect: commissionEffect, adjustmentLine: adjustmentLine, payableTotal: payableTotal, handedRows: handedRows, lastTouchOf: lastTouchOf, stageOfLead: stageOfLead, STALE_DAYS: STALE_DAYS, ymd: ymd, ms: ms, r2: r2 };
