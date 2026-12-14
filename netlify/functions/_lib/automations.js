@@ -116,7 +116,7 @@ var ROWS = [
   ['we_need_reminders', 'cust', 'A', 0, 0, 'server', '"We need from you" reminders', 'Insurance / adjuster paperwork only (claim papers, adjuster info, insurance papers, codes) — day 3 reminder on Approvals; day 7 sent by itself. Colors / photos / selections stay in the portal only. Only requests opened on / after the go-live cutoff.'],
   ['mkt_report_external', 'cust', 'A', 0, 0, 'server', 'Marketing report to the agency', 'Monthly marketing report to the outside agency and the report list.'],
   ['referral_credits', 'cust', 'C', 0, 0, 'server', 'Referral credit queueing', 'A referred job’s first payment puts a credit proposal on ✅ Approvals.'],
-  ['ar_reminders', 'cust', 'C', 0, 0, 'server', 'Past-due reminders (AUTO-AR)', 'Past-due reminders put on ✅ Approvals.'],
+  ['ar_reminders', 'cust', 'C', 0, 0, 'server', 'Past-due reminders (AUTO-AR)', 'Past-due reminders. Owner 12/14 (MONEYREVIEW): OFF until data-entry mode ends Jan 1 (the go-live turns it on). Then the office approves the FIRST reminder of each invoice on ✅ Approvals; the later ones for that invoice go by themselves (customer quiet hours apply) while it stays unpaid.'],
   ['text_auto_answers', 'cust', 'A', 0, 0, 'server', 'Text auto-answers', 'Automatic replies to customers’ texts (rules, hours). STOP / HELP always answer.'],
   ['portal_gate_queue', 'cust', 'C', 0, 0, 'server', 'New portal items → Approvals', 'New portal papers / photos / certificates are put on ✅ Approvals before the customer sees them. OFF: they stay hidden, not queued.'],
   ['portal_invite_email', 'cust', 'C', 0, 0, 'both', 'New-job portal link e-mail', 'Every new job’s portal link e-mail is queued.'],

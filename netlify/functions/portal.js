@@ -2019,6 +2019,7 @@ function invMailWanted(r){
   if (isHistoryInvoice(r)) return false;   /* patch LCLEAN */
   if (/pending|ready_for_review/.test(low(r.status)) || r._autoDrafted === true && /draft/.test(low(r.status))) return false;
   if (/quickbooks|^qb/i.test(s(r.source)) || r.qbId || r.qbKey) return false;
+  if (s(r.source) === 'pay-app' && s(r.payAppId)) return false;   /* patch MONEYREVIEW: the invoice the CRM made from an approved pay app — the pay app already went out with its PDF */
   const made = s(r.createdAt || r.created || r.savedAt || r.date).slice(0, 10);
   return !!made && made >= INV_MAIL_SINCE;
 }

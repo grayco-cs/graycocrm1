@@ -1,0 +1,196 @@
+/* ============================================================================
+   GrayCo — JOB MONEY, the owner's decisions on Review 6 (patch MONEYREVIEW, owner 12/14).   /moneyreview.js
+   Page half (the server half is netlify/functions/_lib/moneyreview.js; index.html patch MONEYREVIEW loads this file).
+
+   1. SUB ACH (decision 1): Payroll → 🧾 Sub check run → "🏦 Bank payment file (CSV)" builds the file the bank's bulk-payment / ACH
+      upload takes, from the APPROVED sub bills of that run only: one row per sub (payee name as the bank has it, the CRM's sub id,
+      amount, pay date, memo with the invoice numbers). The amount is what is owed now — retainage held on a bill stays held.
+      No sub bank details are kept in the CRM: the bank matches the payee it already has. QuickBooks bill-pay is gone.
+   2. PAY APP = THE INVOICE (decision 3): when a pay app's ✅ Approvals card is approved (sent / scheduled), the CRM makes — or
+      updates — its customer invoice by itself: id INV_PA_<job>_<pay app>, payAppId on it, amount = the pay app's current payment
+      due, source 'pay-app' (the pay app already went out with its PDF — portal.js invMailWanted makes no second e-mail). An invoice the office already typed for the
+      same job and the exact same amount, not tied to any pay app, is LINKED instead of a second one being made — so Money In,
+      the cash forecast and the AR reminders count it once. A pay app marked paid marks its invoice paid.
+      Runs after the lists arrive / the approvals change ("gc-sync-updated", "gc-approvals-changed") and when the job tiles draw —
+      never on a timer. The ids are fixed, so two computers doing it at once make the same one invoice.
+   3. RETAINAGE (decision 4): the job's money tiles get a "Retainage" tile — held from the customer on the pay apps (receivable,
+      less what was billed) and held back from subs on their bills (payable, until released). Same math as the server
+      (_lib/moneyreview.js retainageOf); the server puts the release reminder card on the office To-Do when the job is complete.
+   Staff screens only. Nothing here contacts a customer, a sub or a GC.
+   ========================================================================== */
+(function (W, D) {
+'use strict';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function n2(v){ var x = parseFloat(String(v == null ? '' : v).replace(/[$,\s]/g, '')); return isFinite(x) ? x : 0; }
+function r2(v){ return Math.round(n2(v) * 100) / 100; }
+function money(v){ var x = r2(v); return (x < 0 ? '−' : '') + '$' + Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function day(v){ var t = s(v); if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10); var d = new Date(t); if (isNaN(d.getTime())) return ''; try { return d.toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); } catch (e) { return d.toISOString().slice(0, 10); } }
+function addDays(ds, n){ var d = new Date(ds + 'T12:00:00Z'); if (isNaN(d.getTime())) return ''; d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function csvCell(v){ var t = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; }
+function isVoid(iv){ return /void|denied|rejected|cancel|deleted/.test(low(iv && iv.status)) || !!(iv && iv.deleted === true); }
+function isPaid(iv){ return /^paid$/.test(low(iv && iv.status)) || !!(iv && iv.paid === true); }
+
+/* ── pure core (the test loads this file in node too) ─────────────────────── */
+function sentApps(p){ return arr(p && p.payApps).filter(function(a){ return a.id && !a.removed && a.status !== 'draft'; }).sort(function(a, b){ return n2(a.n) - n2(b.n); }); }
+function retainageOf(p, invs){
+  var apps = sentApps(p), last = apps[apps.length - 1];
+  var heldIn = last ? Math.max(0, r2(n2(last.retainage) - n2(p.retainageBilled))) : 0;
+  var pid = s(p && p.id), heldOut = 0, bySub = {};
+  arr(invs).forEach(function(iv){
+    if (low(iv.type) !== 'sub' || s(iv.pid || iv.projectId) !== pid || isVoid(iv) || iv.retainageReleased) return;
+    var rt = r2(iv.retainage); if (!(rt > 0)) return;
+    heldOut = r2(heldOut + rt); var nm = s(iv.sub || iv.vendor) || 'Sub'; bySub[nm] = r2((bySub[nm] || 0) + rt);
+  });
+  return { receivable: heldIn, billed: r2(p && p.retainageBilled), payable: heldOut, bySub: bySub };
+}
+/* the approval card ids a pay app can have (field-ops.js / gcp.js) */
+function cardIdsOf(p, a){
+  var pid = s(p.id), n = s(a.n).replace(/[^0-9]/g, '').slice(0, 4) || '1', out = [];
+  if (s(a.approvalId)) out.push(s(a.approvalId));
+  out.push('appr_payapp_' + pid.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) + '_' + n);
+  out.push('appr_gcp_pa_AIA_' + pid.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) + '_' + n);
+  return out;
+}
+var APPROVED = { sent: 1, scheduled: 1, sending: 1 };
+function approvedCard(p, a, cards){
+  var ids = cardIdsOf(p, a);
+  for (var i = 0; i < ids.length; i++) { var c = cards[ids[i]]; if (c && APPROVED[low(c.status)]) return c; }
+  return null;
+}
+function invIdFor(p, a){ return 'INV_PA_' + s(p.id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) + '_' + s(a.id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40); }
+/* what to do with one approved / paid pay app → { op: 'none' | 'make' | 'update' | 'link', id, inv?, patch? } */
+function planFor(p, a, card, invs){
+  var due = r2(a.due != null ? a.due : a.amount), pid = s(p.id);
+  var mine = arr(invs).filter(function(iv){ return s(iv.payAppId) === s(a.id) && s(iv.pid || iv.projectId) === pid && !isVoid(iv); })[0];
+  if (mine) {
+    var patch = {};
+    if (!isPaid(mine) && due > 0 && Math.abs(r2(mine.amt != null ? mine.amt : mine.amount) - due) > 0.004 && s(mine.source) === 'pay-app') { patch.amt = due; patch.amount = due; }
+    if (a.status === 'paid' && !isPaid(mine)) { patch.status = 'paid'; patch.paidDate = day(a.paidAt) || day(new Date().toISOString()); }
+    return Object.keys(patch).length ? { op: 'update', id: s(mine.id), patch: patch } : { op: 'none', id: s(mine.id) };
+  }
+  if (!(due > 0)) return { op: 'none' };
+  var typed = arr(invs).filter(function(iv){
+    if (s(iv.pid || iv.projectId) !== pid || !/^(client|customer)$/.test(low(iv.type)) || isVoid(iv) || s(iv.payAppId)) return false;
+    return Math.abs(r2(iv.amt != null ? iv.amt : iv.amount) - due) < 0.005;
+  })[0];
+  if (typed) {
+    var lp = { payAppId: s(a.id), payApp: s(a.n), payAppLinked: 'auto — same job and amount (owner 12/14: the pay app IS the invoice)' };
+    if (a.status === 'paid' && !isPaid(typed)) { lp.status = 'paid'; lp.paidDate = day(a.paidAt) || day(new Date().toISOString()); }
+    return { op: 'link', id: s(typed.id), patch: lp };
+  }
+  var d = day(card && (card.sentAt || card.updatedAt)) || day(a.queuedAt) || day(new Date().toISOString());
+  var inv = { id: invIdFor(p, a), pid: pid, type: 'client', drawType: 'Pay app', payAppId: s(a.id), payApp: s(a.n),
+    client: s(p.client || p.customer), customer: s(p.client || p.customer), po: s(p.autoPO || p.po), autoPO: s(p.autoPO || p.po), project: s(p.name),
+    desc: 'Pay application #' + s(a.n) + (a.periodTo ? ' — period to ' + s(a.periodTo) : '') + ' — ' + s(p.name), amt: due, amount: due,
+    retainage: r2(a.retainage), completedToDate: r2(a.completed), date: d, invoiceDate: d, due: addDays(d, 30), dueDate: addDays(d, 30),
+    status: a.status === 'paid' ? 'paid' : 'sent', sentAt: s(card && card.sentAt) || '', source: 'pay-app', fileRef: s(a.ref),
+    createdBy: 'Pay app approved (MONEYREVIEW)', created: d, createdAt: new Date().toISOString() };
+  if (a.status === 'paid') inv.paidDate = day(a.paidAt) || d;
+  return { op: 'make', id: inv.id, inv: inv };
+}
+function plans(projects, invs, cardList){
+  var cards = {}; arr(cardList).forEach(function(c){ if (s(c.id)) cards[s(c.id)] = c; });
+  var out = [];
+  arr(projects).forEach(function(p){
+    if (!p.id || p.deleted) return;
+    sentApps(p).forEach(function(a){
+      var card = approvedCard(p, a, cards);
+      if (!card && a.status !== 'paid') return;       /* not approved yet: nothing (the pay app is not money owed until it went out) */
+      var pl = planFor(p, a, card, invs.concat(out.filter(function(x){ return x.inv; }).map(function(x){ return x.inv; })));
+      if (pl.op !== 'none') { pl.pid = s(p.id); pl.app = s(a.id); out.push(pl); }
+    });
+  });
+  return out;
+}
+/* the bank's bulk-payment (ACH) upload: approved bills of the run, one row per sub */
+function approvedInv(iv){
+  if (!iv) return false;
+  try { if (typeof W._gcInvoiceApproved === 'function') return !!W._gcInvoiceApproved(iv); } catch (e) {}
+  return /^(approved|ready)$/.test(low(iv.status)) || iv.approved === true || !!iv.approvedAt;
+}
+function bankFile(run, invs){
+  var byId = {}; arr(invs).forEach(function(iv){ if (s(iv.id)) byId[s(iv.id)] = iv; });
+  var subs = {}, order = [], left = [];
+  arr(run && run.lines).forEach(function(l){
+    var iv = byId[s(l.id)];
+    if (!iv || !approvedInv(iv) || isPaid(iv)) { left.push({ sub: s(l.sub), amt: r2(l.amt), why: !iv ? 'bill not found' : isPaid(iv) ? 'already paid' : 'not approved yet' }); return; }
+    var gross = r2(iv.amt != null ? iv.amt : l.amt), ret = r2(iv.retainage), net = iv.netPayable != null && s(iv.netPayable) !== '' ? r2(iv.netPayable) : r2(gross - ret);
+    if (!(net > 0)) { left.push({ sub: s(l.sub), amt: gross, why: 'nothing owed now (retainage)' }); return; }
+    var key = low(l.sub) || s(iv.subId);   /* one payee per sub name (the bank's payee); the CRM sub id from any of its bills */
+    if (!subs[key]) { subs[key] = { payee: s(l.sub), id: s(iv.subId), amount: 0, invs: [], ret: 0 }; order.push(key); }
+    var r = subs[key]; if (!r.id && s(iv.subId)) r.id = s(iv.subId); r.amount = r2(r.amount + net); r.ret = r2(r.ret + ret); r.invs.push(s(iv.invNum || l.invNum) || s(iv.id).slice(-6));
+  });
+  var rows = [['Payee name', 'Payee ID', 'Amount', 'Payment date', 'Memo', 'Reference']];
+  var total = 0;
+  order.forEach(function(k, i){
+    var r = subs[k]; total = r2(total + r.amount);
+    rows.push([r.payee, r.id, r.amount.toFixed(2), s(run.date), ('GrayCo inv ' + r.invs.join(', ') + (r.ret ? ' (retainage ' + r.ret.toFixed(2) + ' held)' : '')).slice(0, 80), 'GC' + s(run.date).replace(/-/g, '') + '-' + (i + 1)]);
+  });
+  return { csv: rows.map(function(l){ return l.map(csvCell).join(','); }).join('\r\n') + '\r\n', payees: order.length, total: total, left: left };
+}
+var core = { retainageOf: retainageOf, cardIdsOf: cardIdsOf, approvedCard: approvedCard, invIdFor: invIdFor, planFor: planFor, plans: plans, bankFile: bankFile, csvCell: csvCell };
+if (typeof module !== 'undefined' && module.exports) { module.exports = core; }
+if (!W || !D) return;
+if (W._gcMoneyReview) return;
+
+/* ── the page ─────────────────────────────────────────────────────────────── */
+function crm(){ return W._crm || {}; }
+function invsNow(){ var c = crm(); return arr(c.invoices || c.invs); }
+function cardsNow(){
+  var l = [];
+  try { if (typeof W._gcCustApprovals === 'function') l = arr(W._gcCustApprovals().all); } catch (e) {}
+  try { var ls = JSON.parse(localStorage.getItem('gc_approval_queue') || '[]'); if (Array.isArray(ls)) l = l.concat(arr(ls)); } catch (e) {}
+  return l;
+}
+var ST = { runs: 0, made: 0, linked: 0, updated: 0, last: '' };
+function signedIn(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return false; } }
+function syncPayApps(){
+  if (typeof W._setInvoices !== 'function' || !signedIn()) return 0;
+  var ps = arr(crm().projects); if (!ps.length) return 0;
+  var todo = plans(ps, invsNow(), cardsNow()); ST.runs++;
+  if (!todo.length) return 0;
+  W._setInvoices(function(prev){
+    var L = Array.isArray(prev) ? prev.slice() : [], have = {};
+    L.forEach(function(x, i){ if (x && x.id != null) have[s(x.id)] = i; });
+    todo.forEach(function(t){
+      if (t.op === 'make') { if (have[t.id] == null) { L.push(t.inv); have[t.id] = L.length - 1; ST.made++; } return; }
+      var i = have[t.id]; if (i == null) return;
+      L[i] = Object.assign({}, L[i], t.patch, { updatedAt: new Date().toISOString(), updatedBy: 'Pay app (MONEYREVIEW)' });
+      if (t.op === 'link') ST.linked++; else ST.updated++;
+    });
+    return L;
+  });
+  ST.last = new Date().toISOString();
+  try { console.log('[GC] 🏗 Pay app → invoice: ' + todo.length + ' change(s) (patch MONEYREVIEW)'); } catch (e) {}
+  return todo.length;
+}
+var soonT = null;
+function soon(){ if (soonT) return; soonT = setTimeout(function(){ soonT = null; try { syncPayApps(); } catch (e) {} try { wrapTiles(); } catch (e) {} }, 1500); }
+
+/* the job's money tiles: + Retainage */
+function wrapTiles(){
+  var f = W._gcJobMoneyTiles; if (typeof f !== 'function') return false; if (f.__gcMR) return true;
+  var w = function(j, kt, ue, u, canSee){
+    var t = f.apply(this, arguments);
+    try {
+      if (canSee !== false && j && j.id && Array.isArray(t) && !t.some(function(x){ return x && x.l === 'Retainage'; })) {
+        var R = retainageOf(j, invsNow());
+        if (R.receivable > 0 || R.payable > 0 || R.billed > 0) {
+          var v = []; if (R.receivable > 0) v.push(money(R.receivable) + ' owed to us'); if (R.payable > 0) v.push(money(R.payable) + ' we hold for subs'); if (!v.length) v.push('billed ' + money(R.billed));
+          t.push({ l: 'Retainage', v: v.join(' · '), h: 'held on pay apps / sub bills — release reminder when the job is complete' });
+        }
+      }
+    } catch (e) {}
+    return t;
+  };
+  for (var k in f) { if (k.slice(0, 2) === '__') w[k] = f[k]; }
+  w.__gcMR = true; W._gcJobMoneyTiles = w; soon(); return true;
+}
+
+W._gcMoneyReview = { core: core, sync: syncPayApps, bankFile: function(run, invs){ return bankFile(run, invs || invsNow()); }, retainage: function(p){ return retainageOf(p, invsNow()); }, state: function(){ return Object.assign({}, ST); } };
+try { W.addEventListener('gc-sync-updated', soon); W.addEventListener('gc-approvals-changed', soon); } catch (e) {}
+if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', soon); else soon();
+try { console.log('[GC] 💵 Job money (patch MONEYREVIEW): pay app = the invoice · retainage tile · bank payment file — _gcMoneyReview.state()'); } catch (e) {}
+})(typeof window !== 'undefined' ? window : null, typeof document !== 'undefined' ? document : null);

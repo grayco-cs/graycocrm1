@@ -8,7 +8,14 @@
    Never for: a paid invoice (a partly paid one is reminded for what is still open), an invoice imported or entered as
    history, a QuickBooks copy, a draft / in-review invoice, a job whose customer e-mails are paused (Customer portal →
    More → Pause automatic e-mails), a history job, a job whose ⏰ Payment reminders switch is off (⚙ Automations), or
-   while ⏸ Data-entry mode is on. One item per invoice per step (7 / 15 / 30); while one waits, the next is not added. */
+   while ⏸ Data-entry mode is on. One item per invoice per step (7 / 15 / 30); while one waits, the next is not added.
+   patch MONEYREVIEW (owner 12/14, Review 6 decision 5): OFF until data-entry mode ends Jan 1 2027 (the go-live turns ar_reminders on).
+   Then the office approves the FIRST reminder of each invoice (an ✅ Approvals card, as before); once a PERSON approved and sent it, the
+   later steps of that same invoice go by themselves — the explicit per-kind allowlist entry payment_reminder in _lib/autoappr.js
+   SERIES_AUTO / seriesMaySend (a 24 h auto-approval or an auto-approve rule never starts a series; a first card not approved → the
+   later ones wait for a person again). They still go through ✅ Approvals' own send (portal.js ruleSendOne): logged on the card,
+   held by the customer quiet hours (7 PM–7 AM → 7 AM), data-entry mode. An invoice the CRM made from an approved pay app (source
+   'pay-app', payAppId — the pay app IS the invoice) is reminded like any other. */
 'use strict';
 const A = require('./auto-common.js');
 const { s, low, num, usd, arr, ymd, esc, clip, pidOf, okEmail, daysBetween } = A;
@@ -29,6 +36,10 @@ function historyJob(p){ return p.importedHistory === true || p.noSend === true |
    as any invoice: on ✅ Approvals only, never on its own, held in data-entry mode (paused() above), weekends held by the approvals'
    own rules. A real history import (importedHistory / historyOnly / dated before AP2) is still never reminded. */
 function docMade(r){ return !!(r && s(r.source) === 'document' && r.fromDoc && typeof r.fromDoc === 'object' && r.importedHistory !== true && r.historyOnly !== true && !(s(r.date).slice(0, 10) && s(r.date).slice(0, 10) < '2026-10-21')); }
+/* patch MONEYREVIEW: the invoice the CRM made when a pay app was approved (source 'pay-app') is reminded like any invoice */
+function payAppMade(r){ return !!(r && s(r.source) === 'pay-app' && s(r.payAppId) && r.importedHistory !== true && r.historyOnly !== true); }
+/* patch MONEYREVIEW: the series rule — the FIRST auto-ar card of this invoice (the earliest one made) */
+function firstCardOf(list, invId){ return arr(list).filter(function(x){ return x.kind === KIND && s((x.meta || {}).invoiceId) === s(invId) && s((x.meta || {}).by) === 'auto-ar'; }).sort(function(a, b){ return s(a.createdAt).localeCompare(s(b.createdAt)); })[0] || null; }
 function qbCopy(r){ return /quickbooks|^qb/i.test(s(r.source)) || !!r.qbId || !!r.qbKey; }
 function custEmail(data, p){
   const e = s(p.clientEmail || p.customerEmail || p.email); if (okEmail(e)) return low(e);
@@ -69,7 +80,7 @@ async function run(opts){
   const invs = C.listOf(data, ['invs', 'invoices']);
   for (const r of invs) {
     const invId = s(r.id); if (!invId) continue;
-    if (!C.isCustomerInvoice(r) || isFinal(r) || (C.isHistoryInvoice(r) && !docMade(r)) || r.recordOnly === true || qbCopy(r)) continue;   /* OWNERDEC: an invoice the CRM made from a paper is reminded too */
+    if (!C.isCustomerInvoice(r) || isFinal(r) || (C.isHistoryInvoice(r) && !docMade(r) && !payAppMade(r)) || r.recordOnly === true || qbCopy(r)) continue;   /* OWNERDEC: an invoice the CRM made from a paper is reminded too */
     if (r.apprNoSend && typeof r.apprNoSend === 'object') continue;   /* APPRNOSEND: its e-mail was approved without sending — no reminders follow */
     if (/pending|ready_for_review/.test(low(r.status))) continue;
     const bal = C.invBalance(r); if (!(bal > 0)) continue;
@@ -105,14 +116,23 @@ async function run(opts){
         note: (p.name || '') + ' · ' + usd(bal) + ' open. Add the customer e-mail on the job, or remind them by phone.' })) rep.noEmail++;
       continue;
     }
+    const first = firstCardOf(cur.list, invId), series = !!first && require('./autoappr.js').seriesMaySend(KIND, first);   /* patch MONEYREVIEW */
     const o = { number: number, job: s(p.name) || 'your project', due: due, days: days, balance: bal, paid: Math.max(0, amt - bal), client: client, greet: require('./greetname.js').hi(p, data && data.customers), pm: pm && pm.name };
     const ok = await C.queueApproval({ id: qid, kind: KIND, pid: s(p.id), jobName: p.name, pm: null, officeOk: true, to: to,
       title: '⏰ Payment reminder (' + days + ' days late) — invoice #' + number + ' ' + usd(bal) + ' to ' + (client || to),
       subject: (last ? 'Past due: ' : step >= 1 ? 'Second reminder: ' : 'Friendly reminder: ') + 'GrayCo invoice #' + number + ' — ' + usd(bal),
       html: letter(STAGES[step], o), attachments: [{ name: 'GrayCo Invoice ' + number + '.pdf', kind: 'pdf', invoiceId: invId }],
-      meta: { invoiceId: invId, invoiceNumber: number, stage: stage, step: step + 1, final: last, cadence: stages.join('/'), commercial: isCommercialJob(p), daysLate: days, balance: bal, pmName: pm ? pm.name : '', by: 'auto-ar', sourceAt: isFinite(srcAt) ? new Date(srcAt).toISOString() : '' } });
+      meta: { invoiceId: invId, invoiceNumber: number, stage: stage, step: step + 1, final: last, cadence: stages.join('/'), commercial: isCommercialJob(p), daysLate: days, balance: bal, pmName: pm ? pm.name : '', by: 'auto-ar', sourceAt: isFinite(srcAt) ? new Date(srcAt).toISOString() : '', series: 'payment_reminder', seriesFirst: first ? s(first.id) : '',
+        note: first ? '' : 'The FIRST reminder for this invoice needs your approval. After you approve it, the later reminders for this invoice go by themselves (quiet hours apply) while it stays unpaid.' } });
     if (ok) { rep.queued++; ids[qid] = 1; waitingFor[invId] = 1; }
+    /* patch MONEYREVIEW: a later step of a series a person started → sent through Approvals' own send (logged, quiet hours) */
+    if (ok && series && !opts.noSeries) {
+      try {
+        const r = await (opts.ruleSend || C.ruleSendOne)(qid, { ok: function(x){ return x && x.status === 'waiting' && x.kind === KIND; }, note: 'Sent by itself — a later reminder of a series the office approved (first: ' + s(first.id) + ')', rule: 'series:payment_reminder' });
+        if (r && (r.ok || r.scheduled)) rep.series = (rep.series || 0) + 1;
+      } catch (e) { rep.seriesFailed = (rep.seriesFailed || 0) + 1; }
+    }
   }
   return rep;
 }
-module.exports = { run, stageFor, stagesFor, isCommercialJob, letter, docMade, STAGES, STAGES_COM, CALL_DAYS, KIND };
+module.exports = { run, stageFor, stagesFor, isCommercialJob, letter, docMade, payAppMade, firstCardOf, STAGES, STAGES_COM, CALL_DAYS, KIND };

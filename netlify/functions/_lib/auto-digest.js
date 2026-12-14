@@ -60,15 +60,15 @@ async function collect(now){
   });
   /* patch SUBINV (owner 10/27): JOB COSTS (sub invoices, job expenses / receipts) go to the job's PM; after 24 hours without
      the PM — or at once when the job has no PM — to the OFFICE. An admin gets one only as that job's PM — never as the extra / default approver. */
-  const jobCost = function(pmName, since, it){
-    const e0 = byName[low(pmName)], e = e0 && pmTakes(e0) ? e0 : '', late = since && now - since >= 24 * 3600e3;
+  const jobCost = function(pmName, since, it, lateMs){   /* patch MONEYREVIEW (owner 12/14): a SUB BILL moves to the office after 48 h (lateMs); expenses keep 24 h */
+    const e0 = byName[low(pmName)], e = e0 && pmTakes(e0) ? e0 : '', late = since && now - since >= (lateMs || 24 * 3600e3);
     if (e) add(e, it);
     if (!e || late) officeCosts.forEach(function(x){ add(x, it); }); else optional();   /* patch APOFFICE2: sooner = optional for the office (a count line) */
   };
   arr(extra.gc_sub_approvals).forEach(function(a){
     if (!a || a.status !== 'pending_pm') return;
     const it = { key: 'sub:' + s(a.id || a.invId), title: '👷 Sub invoice ' + usd(a.amt) + ' from ' + (s(a.sub) || 'a sub'), sub: s(a.jobName || a.pmName), link: base + '/#apx=' + encodeURIComponent('sub:' + s(a.id || a.invId)),   /* AWAY: opens that one */ raw: { kind: 'sub_invoice', urgency: a.urgency, createdAt: a.createdAt } };
-    jobCost(a.pmName, +a.createdAt || Date.parse(a.createdAt) || 0, it);
+    jobCost(a.pmName, +a.createdAt || Date.parse(a.createdAt) || 0, it, 48 * 3600e3);
     moneyAdd(it, a.amt);   /* NOTIFYROUTE */
   });
   arr(extra.gc_expense_approvals).forEach(function(a){

@@ -4698,7 +4698,7 @@ var ROWS = [
   ['we_need_reminders', 'cust', 'A', 0, 0, 'server', '"We need from you" reminders', 'Insurance / adjuster paperwork only (claim papers, adjuster info, insurance papers, codes) — day 3 reminder on Approvals; day 7 sent by itself. Colors / photos / selections stay in the portal only. Only requests opened on / after the go-live cutoff.'],
   ['mkt_report_external', 'cust', 'A', 0, 0, 'server', 'Marketing report to the agency', 'Monthly marketing report to the outside agency and the report list.'],
   ['referral_credits', 'cust', 'C', 0, 0, 'server', 'Referral credit queueing', 'A referred job’s first payment puts a credit proposal on ✅ Approvals.'],
-  ['ar_reminders', 'cust', 'C', 0, 0, 'server', 'Past-due reminders (AUTO-AR)', 'Past-due reminders put on ✅ Approvals.'],
+  ['ar_reminders', 'cust', 'C', 0, 0, 'server', 'Past-due reminders (AUTO-AR)', 'Past-due reminders. Owner 12/14 (MONEYREVIEW): OFF until data-entry mode ends Jan 1 (the go-live turns it on). Then the office approves the FIRST reminder of each invoice on ✅ Approvals; the later ones for that invoice go by themselves (customer quiet hours apply) while it stays unpaid.'],
   ['text_auto_answers', 'cust', 'A', 0, 0, 'server', 'Text auto-answers', 'Automatic replies to customers’ texts (rules, hours). STOP / HELP always answer.'],
   ['portal_gate_queue', 'cust', 'C', 0, 0, 'server', 'New portal items → Approvals', 'New portal papers / photos / certificates are put on ✅ Approvals before the customer sees them. OFF: they stay hidden, not queued.'],
   ['portal_invite_email', 'cust', 'C', 0, 0, 'both', 'New-job portal link e-mail', 'Every new job’s portal link e-mail is queued.'],
@@ -95674,8 +95674,9 @@ async function renderSubs(body){
     + '<div style="' + C.card + '" data-sr-run="' + esc(run.date) + '"><div style="' + C.h2 + '">' + run.lines.length + ' invoice' + (run.lines.length === 1 ? '' : 's') + ' · ' + money(run.total) + ' — pay ' + esc(run.date) + '</div>'
     + tbl(['Sub', 'Invoice', 'Entered', 'Schedule', 'Amount', 'Paid with'], run.lines.map(function(l){
         return '<tr data-sr-line="' + esc(l.id) + '"><td style="' + C.td + '"><b>' + esc(l.sub) + '</b>' + (l.late ? ' <b style="color:#b45309;">late</b>' : '') + '</td><td style="' + C.td + '">' + esc(l.invNum || '—') + '</td><td style="' + C.td + '">' + esc(l.entered) + '</td><td style="' + C.td + '">' + esc(l.schedule) + '</td>'
-          + '<td style="' + C.td + 'text-align:right;font-weight:700;">' + money(l.amt) + '</td><td style="' + C.td + 'white-space:nowrap;"><select data-srvia="' + esc(l.id) + '" style="' + C.inp + '"><option value="check">Check #</option><option value="ach">ACH ref</option><option value="qb">QuickBooks bill-pay ref</option></select> <input data-srref="' + esc(l.id) + '" placeholder="number / ref" style="' + C.inp + 'width:100px;"> <button data-sr="paid" data-id="' + esc(l.id) + '" style="' + C.btn + '">Mark paid</button></td></tr>'; }).join(''))
-    + '<div style="margin-top:8px;display:flex;gap:8px;"><button data-sr="csv" style="' + C.btn2 + '">Download list (CSV for checks / ACH / QuickBooks)</button></div></div>'
+          + '<td style="' + C.td + 'text-align:right;font-weight:700;">' + money(l.amt) + '</td><td style="' + C.td + 'white-space:nowrap;"><select data-srvia="' + esc(l.id) + '" style="' + C.inp + '"><option value="check">Check #</option><option value="ach">ACH ref</option><option value="bank">Bank file ref</option></select><!-- MONEYREVIEW-B1 --> <input data-srref="' + esc(l.id) + '" placeholder="number / ref" style="' + C.inp + 'width:100px;"> <button data-sr="paid" data-id="' + esc(l.id) + '" style="' + C.btn + '">Mark paid</button></td></tr>'; }).join(''))
+    + '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;"><button data-sr="csv" style="' + C.btn2 + '">Download list (CSV for checks)</button><button data-sr="bank" style="' + C.btn2 + '">🏦 Bank payment file (CSV)</button></div>'
+    + '<div style="' + C.sub + 'margin-top:6px;">Bank payment file: the approved bills of this run only, one row per sub, for the bank\'s bulk payment / ACH upload. No sub bank details are kept in the CRM — the bank pays the payee it already has. Retainage held on a bill stays held.<!-- MONEYREVIEW-B2 --></div></div>'
     + (run.held.length ? '<div style="' + C.card + '"><div style="' + C.h2 + '">Held back</div>' + tbl(['Sub', 'Entered', 'Amount', 'Why'], run.held.map(function(l){ return '<tr><td style="' + C.td + '">' + esc(l.sub) + '</td><td style="' + C.td + '">' + esc(l.entered) + '</td><td style="' + C.td + '">' + money(l.amt) + '</td><td style="' + C.td + 'color:#b45309;">' + esc(l.why) + '</td></tr>'; }).join('')) + '</div>' : '')
     + payNowCard(run, crs)
     + '<div style="' + C.card + '"><div style="' + C.h2 + '">Pay schedule per sub</div><div style="' + C.sub + '">New subs are weekly. Admin or office can change it.</div>'
@@ -95711,6 +95712,14 @@ async function srAct(a, b, body, run, crs){
     SR.msg = bad || ('Pay schedule saved for ' + n + ' sub' + (n === 1 ? '' : 's') + '.'); SR.bad = !!bad; return renderSubs(body);
   }
   if (a === 'csv') { download('sub-check-run-' + run.date + '.csv', subRunCsv(run)); SR.msg = 'Downloaded the list for ' + run.date + '.'; return renderSubs(body); }
+  if (a === 'bank') {   /* patch MONEYREVIEW-B3 (owner 12/14, Review 6 decision 1): the bank's ACH upload from the approved bills (moneyreview.js) */
+    var bf = W._gcMoneyReview && W._gcMoneyReview.bankFile ? W._gcMoneyReview.bankFile(run, invs()) : null;
+    if (!bf) { SR.msg = 'Reload the page and try again.'; SR.bad = true; return renderSubs(body); }
+    if (!bf.payees) { SR.msg = 'No approved bills in this run yet' + (bf.left.length ? ' (' + bf.left.length + ' waiting: ' + bf.left.slice(0, 3).map(function(x){ return x.sub + ' — ' + x.why; }).join('; ') + ')' : '') + '.'; SR.bad = true; return renderSubs(body); }
+    download('bank-payments-' + run.date + '.csv', bf.csv);
+    SR.msg = 'Bank payment file for ' + run.date + ': ' + bf.payees + ' sub' + (bf.payees === 1 ? '' : 's') + ', ' + money(bf.total) + (bf.left.length ? ' — left out ' + bf.left.length + ': ' + bf.left.slice(0, 3).map(function(x){ return x.sub + ' (' + x.why + ')'; }).join(', ') : '') + '. Upload it in the bank, then mark each line paid with the bank ref.';
+    return renderSubs(body);
+  }
   if (a === 'paid') {
     var id = b.getAttribute('data-id'), ref = s((body.querySelector('[data-srref="' + id + '"]') || {}).value), via = s((body.querySelector('[data-srvia="' + id + '"]') || {}).value) || 'check';
     setInv(id, { status: 'paid', paid: true, paidDate: today(), checkNo: via === 'check' ? ref : '', payRef: ref, paidVia: via, paidBy: me(), paidRun: run.date });
@@ -130751,6 +130760,8 @@ var RULES = {
     if(low(iv.status)==='paid' || iv.paid===true) return a;
     /* patch ACCT-4: a partial payment kept on the invoice itself (amountPaid / QuickBooks open balance) */
     var pd=n2(iv.amountPaid); if(pd>0) return Math.min(pd, a);
+    /* patch MONEYREVIEW-P1: the CRM's payment ledger / the portal's card and bank payments (bookPays) write partialPaid on a partly paid invoice */
+    var pp=n2(iv.partialPaid); if(pp>0 && !/^paid$/.test(low(iv.status))) return Math.min(pp, a);
     if(iv.openBalance!=null && iv.openBalance!=='' && /partial/.test(low(iv.status))){ var ob=n2(iv.openBalance); if(ob>=0 && ob<a) return r2(a-ob); }
     return 0;
   },
@@ -178398,7 +178409,7 @@ function openPayApps(pid){
     p = proj(pid) || p;
     var sov = sovOf(p), apps = appsOf(p), c = calcApp(p, draft, sov), locked = apps.some(function(a){ return a.status !== 'draft'; });
     var held = retainageHeld(p);
-    var h = '<h2>🏗 Pay applications — ' + esc(poTag(p)) + '</h2><div class="gc-a8-note">AIA G702 / G703 from the schedule of values. Change orders are added as lines once they are approved. Each pay app goes to the GC / owner only after ✅ Approvals (PM, then admin) — the PDF is attached.</div>';
+    var h = '<h2>🏗 Pay applications — ' + esc(poTag(p)) + '</h2><div class="gc-a8-note">AIA G702 / G703 from the schedule of values. Change orders are added as lines once they are approved. Each pay app goes to the GC / owner only after ✅ Approvals (PM, then admin) — the PDF is attached. <b>Once approved, the pay app IS the invoice</b>: the CRM makes its invoice by itself (Money In, reminders) — never type a second one.<!-- MONEYREVIEW-PA --></div>';
     h += '<div class="gc-a8-note" data-a8-fmt-row="1"><label><b>Pay app document</b> <select data-a8fmt="1">' + ['aia', 'standard'].map(function(k){ return '<option value="' + k + '"' + (payAppFmtOf(p, draft) === k ? ' selected' : '') + '>' + esc(PAYFMT_L[k]) + '</option>'; }).join('') + '</select></label> — saved on this job; the GC / owner sees this one in their portal. A new job for this customer starts with their last choice.</div>';   /* patch PORTALKIND2 */
     h += '<div class="gc-a8-sum"><div><b>' + money(c.l3) + '</b><span>Contract sum to date</span></div><div><b>' + money(c.l1) + '</b><span>Original contract</span></div><div><b>' + money(c.l2) + '</b><span>Approved change orders</span></div>' +
       '<div><b>' + money(held) + '</b><span>Retainage held now' + (num(p.retainageBilled) ? ' (billed ' + money(p.retainageBilled) + ')' : '') + '</span></div><div><b>' + apps.filter(function(a){ return a.status !== 'draft'; }).length + '</b><span>Pay apps sent / queued</span></div></div>';
@@ -209549,7 +209560,7 @@ try { console.log('[GC] Google Docs → CRM armed (patch GDOCS)'); } catch (e) {
      · match / dup / link / review → ✅ Approvals "🧾 Match this invoice" (top 3 jobs + a picker), "Possible duplicate",
                      "🔗 Open this invoice link" — the office books it or sets it aside. Done ones: gc_kv "gc_mail_money_done".
    JOB-COST APPROVAL ROUTING (owner 10/27): sub invoices and job expenses are asked of the job's PM; after 24 hours without
-   the PM (or at once when the job has no PM) of the OFFICE. An admin is asked only when he is that job's PM (owner: "some job
+   the PM (or at once when the job has no PM) of the OFFICE. MONEYREVIEW-E2 (owner 12/14): a SUB BILL waits 48 hours for the PM. An admin is asked only when he is that job's PM (owner: "some job
    costs are definitely me or Nick because we will be the PM"), never as the extra / default approver; he can still approve any.
    patch OWNERTODO's makeInvoices calls take() / post(). API: window._gcSubInv = { take, post, load, items, place, dismiss,
    open, route } */
@@ -209831,7 +209842,7 @@ function routeGroups(g){
   g.subinv = lsList('gc_sub_approvals').filter(function(a){
     if (a.status !== 'pending_pm') return false;
     var pm = low(a.pmName), mine = pm && pm === mn;
-    return mine || (off && (!pm || now - since(a.createdAt) >= DAY));   /* patch APOFFICE2: sooner = optional, behind "👷 PM approvals" */
+    return mine || (off && (!pm || now - since(a.createdAt) >= 2 * DAY));   /* patch APOFFICE2: sooner = optional, behind "👷 PM approvals" */   /* patch MONEYREVIEW-E1 (owner 12/14): a sub bill → the office after 48 h (the server hands it off with a note to the PM: _lib/moneyreview.js) */
   }).map(function(a){ return { id: 'sub:' + s(a.invId || a.id), title: s(a.sub || a.subName) }; });
   g.expense = lsList('gc_expense_approvals').filter(function(a){
     if (a.status !== 'pending_pm' && a.status !== 'escalated') return false;
@@ -209865,7 +209876,7 @@ function route(){
 function tick(){ try { hookItems(); route(); } catch (e) {} }
 tick(); RI.call(W, tick, 2000);
 W._gcSubInv = { ownPaper: ownPaper, /*GCINVFIX*/ take: take, post: post, add: addInvoice,   /* patch BULKDROP2: a person's drop books its own invoice */ load: load, items: items, place: place, dismiss: dismiss, open: open, route: route, routeGroups: routeGroups, state: function(){ return S; } };
-try { console.log('[GC] 🧾 Sub invoices e-mailed in are booked by themselves; job-cost approvals: PM → office after 24 h; sooner from 👷 PM approvals (patch SUBINV, APOFFICE2)'); } catch (e) {}
+try { console.log('[GC] 🧾 Sub invoices e-mailed in are booked by themselves; job-cost approvals: PM → office after 48 h (sub bills, MONEYREVIEW-E3) / 24 h (expenses); sooner from 👷 PM approvals (patch SUBINV, APOFFICE2)'); } catch (e) {}
 })();
 </script>
 <script id="gc-patch-payover">
@@ -211710,7 +211721,7 @@ var SETUP = [
   { id: 'acct_mkt', t: 'Set the marketing sources and monthly budgets', how: '📣 Marketing → 📊 Dashboard → ad spend: one line per source per month (Google Ads, Facebook/Instagram, Angi…) — or let card charges to those vendors count by themselves (category Advertising/Marketing). Make sure every lead has its Source filled in, so cost per lead and per won job are right.' },
   { id: 'acct_open', t: 'Enter opening balances (Jan 1, 2026)', how: '💎 → 🏦 Bank Accounts → each account → opening balance on 1/1/2026 from the December 2025 bank statement. 💎 → 💳 Credit cards → each card → the balance owed on 1/1/2026.' },
   { id: 'acct_qb25', t: 'Import 2025 from QuickBooks (history)', how: 'First 💎 → ⏸ Data-entry mode → on. QuickBooks → Reports → Transaction Detail by Account (Jan 1 – Dec 31 2025) → Export → CSV; also Invoice List and Bill List. CRM → 💎 → 📥 Import from QuickBooks (CSV) → tick "Import as history" → choose each file. Then ▶ Resume sending.' },
-  { id: 'acct_qbmail', t: 'QuickBooks: send GrayCo a copy of every invoice', how: 'QuickBooks → ⚙ → Account and settings → Sales → Messages → Edit → "Email me a copy" / Bcc new invoices to: invoices@grayco-cs.com → Save. Every invoice e-mailed from QuickBooks then shows up in ▥ Invoices on its job (the same invoice # is never added twice).' },
+  /* MONEYREVIEW-Q1 (owner 12/13–12/14): the "QuickBooks: send GrayCo a copy of every invoice" step is gone — QuickBooks is retired */
   { id: 'acct_mail', t: 'Invoices sent to anyone\'s e-mail reach the CRM', how: 'Turn on 🌐 All GrayCo e-mail (docs/EMAIL-ALL.md) — the CRM then reads office@, billing@, the owners\' and the PMs\' inboxes for invoices. Or the Google routing rule in docs/MONEY-SETUP.md (Admin console → Gmail → Routing → "Also deliver to" invoices@in.grayco-cs.com).' }
 ];
 function hookSetup(){
@@ -245881,7 +245892,7 @@ var CAP_INFO = {
   "payroll.view.owner": ["Payroll", "See owners’ own pay and draws"],
   "approvals.customer": ["Approvals", "Approve customer e-mails / texts / invoices / portal / proposals (office kinds, final)"],
   "approvals.pmstep": ["Approvals", "The PM step on jobs I manage"],
-  "approvals.costs": ["Approvals", "Job costs after 24 h or with no PM"],
+  "approvals.costs": ["Approvals", "Job costs (sub bills after 48 h, expenses after 24 h) or with no PM"],   /* MONEYREVIEW-E4 */
   "approvals.admin": ["Approvals", "Admin-step approvals (price changes, change orders, staff / money)"],
   "approvals.payroll": ["Approvals", "Approve payroll runs"],
   "approvals.feed": ["Approvals", "CRM approvals: time off, sub sign-ups, checks, lead assignments, overrides"],
@@ -246060,7 +246071,7 @@ var AREA_TEXT = { leads: 'Leads / bids', jobs: 'Jobs', money: 'Money', people: '
 var APPROVAL_TEXT = {
   'approvals.admin': 'Admin-step approvals (price changes, change orders, staff / money decisions)',
   'approvals.customer': 'Customer e-mails & texts, invoices, portal, proposals',
-  'approvals.costs': 'Job costs (sub invoices, expenses) after 24 h or with no PM',
+  'approvals.costs': 'Job costs (sub bills after 48 h, expenses after 24 h) or with no PM',   /* MONEYREVIEW-E5 */
   'approvals.pmstep': 'The PM step on jobs they manage',
   'approvals.payroll': 'Payroll runs',
   'approvals.feed': 'CRM approvals (time off, sub sign-ups, checks, lead assignments …)',
@@ -262479,7 +262490,13 @@ try { var st = D.createElement('style'); st.id = 'gc-autoap-css'; st.textContent
 
 W._gcAutoApRowHtml = rowHtml;
 W._gcAutoApBanner = banner;
-W._gcAutoAp = { cfg: cfg, cfgOf: cfgOf, load: load, dueAt: dueAt, excluded: excluded, whenL: whenL, startMs: startMs, businessShift: businessShift, active: active, atCentral: atCentral,
+/* INSREVIEW-X — page copy of _lib/autoappr.js SERIES_AUTO / seriesMaySend: the ONE per-kind series exception (an explicit allowlist, not a
+   general rule). adjuster_followup: after a PERSON approved the first follow-up of a claim, the later 7-day follow-ups of that claim go by
+   themselves while the adjuster has not answered. A 24 h auto-approval or an auto-approve rule never starts a series. */
+var SERIES_AUTO = Object.freeze({ adjuster_followup: 'Adjuster follow-ups (every 7 days): only the first one per claim needs approval; the rest go by themselves while the adjuster has not answered', payment_reminder: 'Past-due invoice reminders: the office approves the FIRST reminder per invoice; the later steps of that invoice go by themselves (customer quiet hours; data-entry mode holds all of them until Jan 1)' });   /* patch MONEYREVIEW (owner 12/14, Review 6 decision 5): + payment_reminder (_lib/auto-ar.js) */
+function personApproved(x){ if (!x || typeof x !== 'object' || s(x.status) !== 'sent' || x.autoApproved) return false; var ap = arr(x.approvals); if (!ap.length) return false; return !ap.some(function(a){ return !a || a.auto === true || low(a.role) === 'auto' || /auto-?approved/i.test(s(a.by)); }); }
+function seriesMaySend(kind, firstCard){ var k = low(kind); if (!Object.prototype.hasOwnProperty.call(SERIES_AUTO, k)) return false; if (!firstCard || low(firstCard.kind) !== k) return false; return personApproved(firstCard); }
+W._gcAutoAp = { SERIES_AUTO: SERIES_AUTO, seriesMaySend: seriesMaySend, personApproved: personApproved, cfg: cfg, cfgOf: cfgOf, load: load, dueAt: dueAt, excluded: excluded, whenL: whenL, startMs: startMs, businessShift: businessShift, active: active, atCentral: atCentral,
   hold: function(id){ return act(id, 'hold'); }, unhold: function(id){ return act(id, 'unhold'); }, rowHtml: rowHtml, banner: banner, state: function(){ return S; } };
 [2500, 8000, 20000].forEach(function(ms){ later(function(){ addAdmin(); if (!S.ok) load(); }, ms); });
 RI.call(W, function(){ if (D.hidden) return; addAdmin(); if (!S.ok || Date.now() - S.at > 15 * 60e3) load(); }, 60000);
@@ -328198,3 +328215,4 @@ var API = W._gcPmJob = { paint: paint, on: on, nexts: function(pid){ var p = pro
 try { console.log('[GC] 🧰 PM job hub on the phone: Next up · This job · My jobs what\'s next (patch PMFIELD2) — _gcPmJob.state()'); } catch (e) {}
 })(window, document);
 </script>
+<script src="moneyreview.js"></script>   <!-- patch MONEYREVIEW: pay app = the invoice, the Retainage tile, the bank payment file -->

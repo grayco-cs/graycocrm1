@@ -3,7 +3,9 @@
 // patch AUTOAPPROVE: the same run also sends what waited 24 h with no answer (from the start date; _lib/autoappr.js, docs/AUTOAPPROVE.md).
 // Every 15 minutes (netlify.toml): an approval item waiting at the ADMIN step for 24 hours is escalated to the
 // office (portal.js escalateDue: the office may approve it from then on; the admins still can). The admins and the
-// office are told once (office to-do, CRM notice, phone push). PM-step items are never escalated.
+// office are told once (office to-do, CRM notice, phone push). PM-step items: a card marked pmEsc (SUBCONTACT / PORTALREQ) goes to the
+// office after 24 h (portal.js escalateDue); patch MONEYREVIEW (owner 12/14, Review 6 decision 2): a SUB BILL waiting on the job's PM for
+// 48 hours moves to the office (by role) with an internal note to the PM — _lib/moneyreview.js subBillEsc; pushes keep the staff quiet hours.
 // Netlify does not let anyone call a scheduled function by its URL in production; as a second lock any call that
 // is not the scheduler must come from a signed-in admin.
 require('./_lib/pause').install();   /* patch PAUSE: data-entry mode — every outbound send is checked here first */
@@ -75,6 +77,7 @@ exports.handler = async function (event) {
   try {
     const AUTO = require('./_lib/automations.js');   /* patch AUTOPANEL */
     const out = (await AUTO.gate('approval_escalation')) ? { ok: true, held: 'approval_escalation' } : await portal._core.escalateDue({});
+    try { out.subBills = await require('./_lib/moneyreview.js').subBillEsc({}); } catch (e) { out.subBills = { ok: false, error: String(e && e.message || e).slice(0, 120) }; }   /* patch MONEYREVIEW: a sub bill 48 h at the PM step → the office (owner decision — not behind the approval_escalation switch) */
     try { out.apprClear = await portal._core.apprSweep({}); } catch (e) { out.apprClear = { ok: false, error: String(e && e.message || e).slice(0, 120) }; }   /* patch APPRCLEAR: a decided item's escalation To-Do / notices close; an admin's lost "don't approve" is recorded (nothing is sent) */
     try { out.portalGate = (await AUTO.gate('portal_gate_queue')) || await gateScanIfChanged(); } catch (e) { out.portalGate = { ok: false, error: String(e && e.message || e).slice(0, 120) }; }   /* patch PORTALGATE: new portal things → ✅ Approvals (patch AUTOFIX-GATE: only when something changed) */
     try { out.autoEmails = await require('./_lib/autoemail.js').tick({}); } catch (e) { out.autoEmails = { ok: false, error: String(e && e.message || e).slice(0, 120) }; }   /* patch APPRSEND: ✉️ Auto e-mails that fire → drafts on ✅ Approvals */
