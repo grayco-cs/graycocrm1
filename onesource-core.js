@@ -32,6 +32,7 @@ function ymd(v){ var t = s(v); if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(
 function pidOf(r){ return s(r && (r.pid || r.projectId || r.jobId || r.project_id)); }
 function h32(t){ t = String(t || ''); var h = 2166136261; for (var i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
 function addrKey(a){ return low(a).replace(/\b(street|st|avenue|ave|road|rd|drive|dr|lane|ln|court|ct|boulevard|blvd|place|pl|cove|cv|circle|cir|highway|hwy|parkway|pkwy|suite|ste|apt|unit|usa|united states)\b\.?/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim(); }
+function dupCore(){ try { if (typeof window !== 'undefined' && window.GCDupJob) return window.GCDupJob; } catch (e) {} try { if (typeof module !== 'undefined' && module.exports && typeof require === 'function') return require('./dupjob-core.js'); } catch (e) {} return null; }   /* patch DUPJOB5 */
 function listOf(data, keys){ var seen = {}, out = []; keys.forEach(function(k){ arr(data && data[k]).forEach(function(r){ var id = s(r.id); if (id && seen[id]) return; if (id) seen[id] = 1; out.push(r); }); }); return out; }
 
 var STAGES = ['Lead', 'Contacted', 'Appointment booked', 'Estimate sent', 'Contract signed + scheduled', 'In progress', 'Punch list', 'Final invoice', 'Closed'];
@@ -287,6 +288,14 @@ function companyFlags(data, opts){
       out.push(flag('med', 'job', kind === 'po' ? 'dup_po' : 'dup_name', l.length + ' jobs share the same ' + (kind === 'po' ? 'PO / job number “' + clip(l[0].autoPO || l[0].po, 20) + '”' : 'name “' + clip(l[0].name, 60) + '”') + ': ' + l.map(function(p){ return clip(p.name, 40) + (s(p.autoPO || p.po) ? ' (' + s(p.autoPO || p.po) + ')' : '') + ' — ' + (s(p.status) || '—'); }).join(' · ') + '. ' + (kind === 'po' ? 'Renumber one so bills, POs and payments land on the right job.' : 'Rename one so nobody picks the wrong job.'),
         jobWhere(l[0], { kind: 'jobs' }), { label: 'Open both side by side', act: 'jobsPair', pids: l.map(function(p){ return s(p.id); }) }, k));
     });
+  });
+  /* patch DUPJOB5: open jobs that look like ONE customer — the same phone (last 10 digits), e-mail or site address (never two different
+     site addresses; a person's "not the same job" is remembered on the jobs) → "Merge…": a person picks the job to keep (dupjob-core.js) */
+  var DJ = dupCore();
+  if (DJ) DJ.groups(D.projects).forEach(function(gr){
+    var l = gr.recs;
+    out.push(flag(gr.sure ? 'med' : 'low', 'job', 'dup_contact', l.length + ' open jobs look like the same customer (same ' + DJ.byText(gr.by) + '): ' + l.map(function(p){ return clip(p.name, 40) + (s(p.autoPO || p.po) ? ' (' + s(p.autoPO || p.po) + ')' : '') + ' — ' + (s(p.status) || '—'); }).join(' · ') + '. Merge them into one job (pick the one to keep), or say they are different jobs.',
+      jobWhere(gr.keep || l[0], { kind: 'jobs' }), { label: 'Merge…', act: 'dupMerge', pids: gr.pids }, gr.key));
   });
   /* duplicates: bills (same sub + amount + date, or same sub + number), customer invoices (same number), expenses (vendor + amount + date) */
   var seen = {};

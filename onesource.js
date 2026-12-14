@@ -109,6 +109,7 @@ function act(a){
     if (a.act === 'view') { closeAll(); return go(a.view); }
     if (a.act === 'contract') { closeAll(); if (W._gcMoneyStrip && W._gcMoneyStrip.contract) return W._gcMoneyStrip.contract(a.pid); return job(a.pid); }
     if (a.act === 'jobsPair') return pair(a.pids || []);
+    if (a.act === 'dupMerge' || a.act === 'dupUnmerge') { if (!W._gcDupJob) return toast('Reload the page and try again.'); return a.act === 'dupMerge' ? W._gcDupJob.openMerge(a.pids || []) : W._gcDupJob.unmerge(a.pid); }   /* patch DUPJOB5 */
     if (a.act === 'linkInvoice') return confirmBox('Link this invoice to the job?', 'It stays exactly as it is (same amount, same status) — it just gets this job’s id, so the job’s money, folders and reports count it like the portal does.', function(){ linkInvoice(a.id, a.pid); });
     if (a.act === 'portalStageAuto') return confirmBox('Let the portal follow the job?', 'The customer’s progress tracker goes back to Auto: it follows the job’s status and % complete. No message is sent.', function(){ stageAuto(a.pid); });
   } catch (e) { warn(e); toast('Could not open that — ' + (e && e.message || e)); }
@@ -181,7 +182,7 @@ function confirmBox(title, text, yes){
 function flagHtml(f, i, showJob){
   var w = f.where || {};
   var where = [showJob && w.name ? '📁 ' + esc(w.name) + (w.po ? ' (PO ' + esc(w.po) + ')' : '') : '', w.kind ? esc(w.kind) : '', f.area ? esc(f.area.toUpperCase()) : ''].filter(Boolean).join(' · ');
-  return '<div class="gc-os-f ' + esc(f.sev) + '" data-os-flag="' + esc(f.code) + '"><div class="gc-os-what"><span class="gc-os-k ' + esc(f.sev) + '">' + (f.sev === 'med' ? 'medium' : esc(f.sev)) + '</span>' + esc(f.what) + '</div>' +
+  return '<div class="gc-os-f ' + esc(f.sev) + '" data-os-flag="' + esc(f.code) + '" data-os-key="' + esc(f.key || '') + '"><div class="gc-os-what"><span class="gc-os-k ' + esc(f.sev) + '">' + (f.sev === 'med' ? 'medium' : esc(f.sev)) + '</span>' + esc(f.what) + '</div>' +
     (where ? '<div class="gc-os-where">' + where + '</div>' : '') +
     (f.fix ? '<button class="gc-os-b" data-os-fix="' + i + '">' + esc(f.fix.label) + ' ›</button>' : '') +
     (showJob && w.pid && !(f.fix && f.fix.act === 'job') ? ' <button class="gc-os-b" data-os-job="' + esc(w.pid) + '" style="color:#374151;border-color:#d1d5db">Open the job</button>' : '') + '</div>';
@@ -221,10 +222,11 @@ function repaint(){
 }
 
 /* ── 3 · ⚙ Admin → 🧮 Data check (company-wide) ── */
-var AREAS = { all: 'All', portal: 'Portal ↔ CRM', job: 'Job totals', ar: 'Customers / A/R', ap: 'Sub bills / A/P', costs: 'Costs', company: 'Wrong company', payroll: 'Payroll' };
+var AREAS = { all: 'All', portal: 'Portal ↔ CRM', job: 'Jobs · duplicates', ar: 'Customers / A/R', ap: 'Sub bills / A/P', costs: 'Costs', company: 'Wrong company', payroll: 'Payroll' };
 var VIEW = { area: 'all' };
 function allFlags(){ return cached('all', function(){ var r = C.checkAll(data(), {}); var have = {}; r.flags.forEach(function(f){ have[f.id] = 1; });
   arr(EXTRA.report && EXTRA.report.flags).forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } });
+  try { arr(W._gcDupJob && W._gcDupJob.undoFlags()).forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } }); } catch (e) {}   /* patch DUPJOB5: merges of the last 7 days → ↩ Undo */
   return r; }); }
 function openAll(){
   if (outsider()) return;
@@ -258,7 +260,8 @@ var T0 = Date.now();
 try { W.addEventListener('hashchange', hash); } catch (e) {}
 hash();
 
-W._gcOpenOneSrc = openAll;   /* the Office To-Do "🧮 Open data check" */
-W._gcOneSrc = { core: C, count: count, mount: mount, rows: rowsFor, flags: flagsFor, tile: tile, openJob: openJob, openAll: openAll, act: act, pull: pull, all: allFlags,
+W._gcOpenOneSrc = openAll;
+function openArea(a, key){ VIEW.area = AREAS[a] ? a : 'all'; openAll(); if (key) later(function(){ var el = D.querySelector('[data-os-key="' + String(key).replace(/"/g, '') + '"]'); if (el) { el.scrollIntoView({ block: 'center' }); el.style.boxShadow = '0 0 0 3px #fcd34d'; } }, 60); }   /* patch DUPJOB5: the Projects row's "possible duplicate" chip */   /* the Office To-Do "🧮 Open data check" */
+W._gcOneSrc = { core: C, count: count, mount: mount, rows: rowsFor, flags: flagsFor, tile: tile, openJob: openJob, openAll: openAll, openArea: openArea, clear: function(){ CACHE = {}; }, act: act, pull: pull, all: allFlags,
   state: function(){ return { opened: S.opened, admin: S.admin, tiles: S.tiles, acted: S.acted.slice(-20), report: EXTRA.report ? { at: EXTRA.report.at, counts: EXTRA.report.counts } : null }; } };
 })(typeof window !== 'undefined' ? window : null, typeof document !== 'undefined' ? document : null);
