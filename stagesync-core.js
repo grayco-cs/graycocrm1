@@ -153,7 +153,61 @@ function onPick(p, i, by){
   return { portalStagePct: pct, stageSync: { i: i, name: STAGES[i], pct: pct, at: at, by: s(by) || 'person' },
     stageLog: arr(p && p.stageLog).concat([{ at: at, by: s(by), to: STAGES[i], pct: pct, why: 'set by a person' }]).slice(-40) };
 }
-return { STAGES: STAGES, GC_STAGES: GC_STAGES, AUT_STAGE: AUT_STAGE, IN_PROGRESS: IN_PROGRESS, PUNCH: PUNCH, FINAL: FINAL, CLOSED: CLOSED,
+/* ── patch STAGESYNC (owner add-on 12/14): a 1-day grace before progress-triggered billing ──
+   When the progress rises past a billing point (a draw milestone or 100 %), the draw / final invoice — drafting it, its approval
+   card, the portal, any customer notice — waits 24 h; when that lands in the customer quiet hours (7 PM–7 AM Central) it waits to
+   7 AM. project.billGrace = { state: 'wait' | 'hold' | 'released' | 'cancelled', from, pct, point, at, until, by, byEmail, … }.
+   Dragging back below the point cancels it; Hold keeps it until a person presses Send now / Undo. After it the job bills exactly as
+   it did before (the same switches, the same approvals). */
+var GRACE_MS = 24 * 3600e3, QUIET_FROM = 19, QUIET_TO = 7, TZ = 'America/Chicago';
+function centralParts(ms){
+  try {
+    var o = {}; new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      .formatToParts(new Date(ms)).forEach(function(x){ o[x.type] = x.value; });
+    return { h: (+o.hour) % 24, m: +o.minute, sec: +o.second };
+  } catch (e) { var d = new Date(ms - 6 * 3600e3); return { h: d.getUTCHours(), m: d.getUTCMinutes(), sec: d.getUTCSeconds() }; }
+}
+function quiet(ms){ var h = centralParts(ms).h; return h >= QUIET_FROM || h < QUIET_TO; }
+function graceUntil(atMs){
+  var t = num(atMs) + GRACE_MS;
+  if (!quiet(t)) return t;
+  for (var i = 0; i < 60 && centralParts(t).h !== QUIET_TO; i++) t += 15 * 60e3;   /* to the 7 o'clock hour, Central */
+  var c = centralParts(t); return t - (c.m * 60e3 + c.sec * 1e3) - (t % 1000);
+}
+function drawPoints(p){
+  var raw = String(p && p.drawSchedule || '').split('/').map(function(x){ return parseFloat(String(x).replace('%', '')); }).filter(function(n){ return n > 0; });
+  var sum = raw.reduce(function(a, b){ return a + b; }, 0); if (!raw.length || Math.abs(sum - 100) > 0.51) raw = [50, 50], sum = 100;
+  var cum = 0; return raw.map(function(x){ cum += x; return Math.round(cum / sum * 100); });
+}
+/* the billing points crossed going up from → to (the caller may add the CRM's own milestones) */
+function pointsCrossed(p, from, to, extra){
+  var pts = drawPoints(p).concat(arr(extra).map(function(m){ return Math.round(num(m && typeof m === 'object' ? m.at : m)); })).concat([100]);
+  return pts.filter(function(x, i, l){ return x > 0 && x <= 100 && l.indexOf(x) === i && from < x && to >= x; }).sort(function(a, b){ return a - b; });
+}
+function billable(p){ return !!p && (num(p.contract) > 0 || !!p.drawPlan) && !p.importedHistory && !p.noAutomations; }
+function graceActive(p, now){
+  var g = p && p.billGrace; if (!g || typeof g !== 'object') return false;
+  if (g.state === 'hold') return true;
+  return g.state === 'wait' && num(now == null ? Date.now() : now) < Date.parse(g.until || 0);
+}
+function graceDue(p, now){ var g = p && p.billGrace; return !!(g && g.state === 'wait' && num(now == null ? Date.now() : now) >= Date.parse(g.until || 0)); }
+/* the progress moved from → to: { billGrace } to save, or null (nothing to hold / nothing changes) */
+function graceOnMove(p, from, to, opt){
+  opt = opt || {}; from = num(from); to = num(to);
+  var now = num(opt.now) || Date.now(), g = p && p.billGrace, live = !!(g && (g.state === 'hold' || g.state === 'wait'));
+  if (live && to < from) {
+    var base = num(g.from), left = pointsCrossed(p, base, to, opt.milestones);
+    if (!left.length) return { billGrace: Object.assign({}, g, { state: 'cancelled', pct: to, endedAt: new Date(now).toISOString(), endedBy: s(opt.by), why: 'progress back to ' + to + '%' }) };
+    return { billGrace: Object.assign({}, g, { pct: to, point: left[0], top: to >= 100 ? 100 : left[left.length - 1] }) };
+  }
+  if (!(to > from) || !billable(p)) return null;
+  var crossed = pointsCrossed(p, from, to, opt.milestones); if (!crossed.length) return null;
+  var start = live ? num(g.from) : from, point = live ? Math.min(num(g.point) || 100, crossed[0]) : crossed[0];
+  return { billGrace: { state: live && g.state === 'hold' ? 'hold' : 'wait', from: start, pct: to, point: point, top: Math.max(to >= 100 ? 100 : crossed[crossed.length - 1], live ? num(g.top) : 0),
+    at: new Date(now).toISOString(), until: new Date(graceUntil(now)).toISOString(), by: s(opt.by), byEmail: s(opt.email) } };
+}
+return { GRACE_MS: GRACE_MS, graceUntil: graceUntil, quiet: quiet, pointsCrossed: pointsCrossed, graceActive: graceActive, graceDue: graceDue, graceOnMove: graceOnMove, billable: billable,
+  STAGES: STAGES, GC_STAGES: GC_STAGES, AUT_STAGE: AUT_STAGE, IN_PROGRESS: IN_PROGRESS, PUNCH: PUNCH, FINAL: FINAL, CLOSED: CLOSED,
   pctOf: pctOf, fromProgress: fromProgress, pickOf: pickOf, punchOpen: punchOpen, baseIndex: baseIndex, stageOf: stageOf, gcIndex: gcIndex,
   onProgress: onProgress, onPick: onPick };
 });

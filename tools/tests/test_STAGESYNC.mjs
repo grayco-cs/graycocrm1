@@ -9,6 +9,10 @@
      C the CRM (offline harness_N.mjs, made-up data): 📈 Update Progress to 90 % → the job is saved at once with the stage (stageSync)
        + a log line, "Automatic — now: In progress" in ✏️ Edit portal; dragging back to 0 % keeps In progress; no customer message;
        no page error; screenshots
+     D the 1-day billing grace (owner add-on): 40 % → 100 % on a billed job → no invoice, the job page shows "100% — final invoice
+       goes out <when> · Undo / Send now / Hold"; Undo cancels (back to 40 %, nothing drafted); Hold keeps it; Send now drafts the
+       final invoice exactly as before; a grace that is over is released by the person who started it (never in quiet hours);
+       the server's draw job skips a job in its grace
    Screenshots → $STAGESYNC_SHOTS (default /tmp/claude-0/s/056645135592/scratchpad/stagesync). Made-up data only. */
 import fs from 'fs';
 import path from 'path';
@@ -63,6 +67,20 @@ await t('a person\'s pick wins until the progress changes; an old pick (no %) is
   assert.strictEqual(st({ status: 'active', pct: 60, portalStage: 7 }).name, 'Final invoice', 'old later pick stays');
   const back = C.onPick({ status: 'active', pct: 100 }, 5, 'x');
   assert.strictEqual(st(Object.assign({ status: 'active', pct: 100, portalStage: 5 }, back)).name, 'In progress', 'a person may set it back');
+});
+
+await t('the billing grace: 24 h, quiet hours wait to 7 AM Central, below the point cancels, the server draw job skips it', async () => {
+  const ct = ms => new Date(ms).toLocaleString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit', hour12: false });
+  const d = Date.parse('2026-12-14T15:00:00Z'); assert.strictEqual(C.graceUntil(d) - d, 24 * 3600e3, 'a day');
+  assert.strictEqual(ct(C.graceUntil(Date.parse('2026-12-14T03:00:00Z'))), '07:00', 'ends at 9 PM → 7 AM');
+  const p = { contract: 10000, drawSchedule: '50/50' };
+  const g = C.graceOnMove(p, 40, 100, { now: d, by: 'Demo PM' });
+  assert.ok(g && g.billGrace.state === 'wait' && g.billGrace.point === 50 && g.billGrace.top === 100, JSON.stringify(g));
+  assert.ok(C.graceActive(Object.assign({}, p, g), d + 3600e3) && !C.graceActive(Object.assign({}, p, g), d + 25 * 3600e3));
+  assert.strictEqual(C.graceOnMove(Object.assign({}, p, g), 100, 40, {}).billGrace.state, 'cancelled');
+  assert.strictEqual(C.graceOnMove(p, 10, 30, {}), null, 'no billing point crossed'); assert.strictEqual(C.graceOnMove({ contract: 0 }, 40, 100, {}), null, 'nothing to bill');
+  const SJ = fs.readFileSync(path.join(ROOT, 'netlify/functions/_lib/srvjobs.js'), 'utf8');
+  assert.ok(/stagesync-core\.js'\)\.graceActive\(p, Date\.now\(\)\)\) continue;/.test(SJ), 'the server draw job skips a job in its grace');
 });
 
 /* ═════════ B. the portal server ═════════ */
@@ -123,13 +141,17 @@ if (!process.argv.includes('--no-browser')) {
   console.log('C. the CRM (offline harness)');
   const H = await import(pathToFileURL(HARNESS).href);
   const ADMIN = Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].id === 'u-wesley');
-  const ago = d => new Date(Date.now() - d * 864e5).toISOString();
+  const ago = d => new Date(W.realNow() - d * 864e5).toISOString();
   H.resetCloud();
   H.cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: ADMIN, role: 'Admin', payType: 'owner', active: true }, { id: 'u2', name: 'Demo PM', role: 'Project Manager', active: true }]);
   H.cset('projects', [
     { id: 'PCOM', autoPO: 'C901', name: 'Sample Distribution Center — TI', client: 'Sample Builders Construction LLC', address: '400 Demo Industrial Pkwy, Memphis, TN', type: 'Commercial', portalStyle: 'gc', pm: 'Demo PM',
       status: 'active', jobStage: 'signed', pct: 0, startDate: '2099-01-05', contract: 0, portalUrl: 'https://portal.grayco-cs.com/#t=' + 'S'.repeat(43), created: '2026-12-01', updatedAt: ago(2) },
-    { id: 'PRES', autoPO: 'C902', name: 'Sample Kitchen', client: 'Sample Homeowner', address: '12 Demo Ln', type: 'Kitchen', pm: 'Demo PM', status: 'active', pct: 30, updatedAt: ago(3) }]);
+    { id: 'PRES', autoPO: 'C902', name: 'Sample Kitchen', client: 'Sample Homeowner', address: '12 Demo Ln', type: 'Kitchen', pm: 'Demo PM', status: 'active', pct: 30, updatedAt: ago(3) },
+    { id: 'PFIN', autoPO: 'C903', name: 'Sample Bath Remodel', client: 'Sample Owner Two', address: '14 Demo Ln', type: 'Bath', pm: 'Demo PM', status: 'active', pct: 40, contract: 10000, drawSchedule: '50/50', created: '2026-12-01', updatedAt: ago(3) },
+    { id: 'PEXP', autoPO: 'C904', name: 'Sample Porch', client: 'Sample Owner Three', address: '16 Demo Ln', type: 'Porch', pm: 'Demo PM', status: 'active', pct: 100, contract: 4000, drawSchedule: '100', created: '2026-12-01', updatedAt: ago(3),
+      billGrace: { state: 'wait', from: 60, pct: 100, point: 100, top: 100, at: ago(1.2), until: ago(0.2), by: 'Wesley Johnson', byEmail: ADMIN, ts: ago(1.2) } }]);
+  H.onFn('automations', ({ method }) => method === 'GET' ? { ok: true, settings: {}, row: { progress_autodraw: true }, admin: true, log: [], held: {}, srv: {} } : { ok: true });
   ['customers', 'subs', 'vendors', 'schedule', 'projectDocs', 'punch', 'estimates', 'invs', 'expenses', 'leads'].forEach(k => H.cset(k, []));
   const cproj = id => ((H.cget('projects') || []).find(p => p.id === id) || {});
   const A = await H.computer('Desk', { build: ROOT });
@@ -173,7 +195,52 @@ if (!process.argv.includes('--no-browser')) {
       assert.deepStrictEqual(sent.map(f => f.name + ':' + ((f.body && f.body.action) || '')), []);
       assert.deepStrictEqual(A.errs, []);
     });
-    await t('phone: the 📈 Update Progress screen + the note (screenshot)', async () => {
+    const invsOf = pid => A.ev(id => (window._crm.invoices || []).filter(r => r && r.pid === id && r.type === 'client').map(r => ({ id: r.id, drawType: r.drawType, amt: r.amt, status: r.status })), pid);
+    const bar = () => A.ev(() => { const b = document.querySelector('#_gcJobDash .gcss-bar[data-gs-bar]'); return b ? b.textContent : ''; });
+    const openDash = async pid => { await A.ev(id => { document.querySelectorAll('#_gcJobDash,._gcSheetOv,.gcji-page,#gcpe').forEach(o => o.remove()); window._gcJobDashboard(id); }, pid); await H.waitFor(A, () => !!document.getElementById('_gcJobDash'), null, 15000); };
+    await t('D grace: 40 % → 100 % on a billed job → nothing drafted; the job page says when the final invoice goes out (screenshot)', async () => {
+      assert.ok(await H.waitFor(A, () => !!(window._gcAutoOn && window._gcAutoOn('progress_autodraw')), null, 30000), 'the progress-billing switch is ON in this world');
+      await A.ev(() => window._gcSetProjectPct('PFIN', 100)); await sleep(4000);
+      assert.deepStrictEqual(await invsOf('PFIN'), [], 'no invoice during the grace');
+      let p = {}; for (let i = 0; i < 60; i++) { p = cproj('PFIN'); if (p.billGrace) break; await sleep(500); }
+      assert.ok(p.billGrace && p.billGrace.state === 'wait' && +p.pct === 100, JSON.stringify(p.billGrace));
+      const left = Date.parse(p.billGrace.until) - W.realNow();   /* the portal world moved node's Date.now(); the browser runs on the real clock */ assert.ok(left > 23.9 * 3600e3 && left < 34 * 3600e3, 'a day (or to 7 AM) ' + p.billGrace.until);
+      assert.strictEqual(await A.ev(() => window.GCStageSyncCRM.stats().heldCalls > 0), true, 'the billing asked and was held');
+      await openDash('PFIN'); await H.waitFor(A, () => !!document.querySelector('#_gcJobDash .gcss-bar[data-gs-bar]'), null, 8000);
+      const b = await bar(); assert.ok(/100% — final invoice goes out .*Undo.*Send now.*Hold/.test(b), b);
+      await A.ev(() => { const g = document.getElementById('gcss-gt'); if (g) g.style.display = 'none'; });
+      await sleep(400); await A.page().screenshot({ path: path.join(SHOTS, 'crm_desktop_grace_job_page.png') });
+    });
+    await t('D grace: Undo → back to 40 %, cancelled, nothing drafted', async () => {
+      await A.page().click('#_gcJobDash .gcss-bar[data-gs-bar] [data-gs="undo"]'); await sleep(3000);
+      let p = {}; for (let i = 0; i < 60; i++) { p = cproj('PFIN'); if (+p.pct === 40 && p.billGrace && p.billGrace.state === 'cancelled') break; await sleep(500); }
+      assert.strictEqual(+p.pct, 40); assert.strictEqual(p.billGrace.state, 'cancelled', JSON.stringify(p.billGrace));
+      assert.deepStrictEqual(await invsOf('PFIN'), []);
+    });
+    await t('D grace: 100 % again → Hold → Send now drafts the final invoice exactly as before (a draft, for approval)', async () => {
+      await A.ev(() => window._gcSetProjectPct('PFIN', 100)); await sleep(1500);
+      await openDash('PFIN'); await H.waitFor(A, () => !!document.querySelector('#_gcJobDash .gcss-bar[data-gs-bar] [data-gs="hold"]'), null, 8000);
+      await A.page().click('#_gcJobDash .gcss-bar[data-gs-bar] [data-gs="hold"]'); await sleep(1500);
+      assert.ok(/on hold/.test(await bar()), await bar());
+      assert.deepStrictEqual(await invsOf('PFIN'), [], 'nothing while on hold');
+      await A.page().click('#_gcJobDash .gcss-bar[data-gs-bar] [data-gs="send"]'); await sleep(3000);
+      const l = await invsOf('PFIN'); assert.ok(l.length === 1 && l[0].status === 'draft' && +l[0].amt === 10000 && /Final/.test(l[0].drawType), JSON.stringify(l));
+      let p = {}; for (let i = 0; i < 60; i++) { p = cproj('PFIN'); if (p.billGrace && p.billGrace.state === 'released') break; await sleep(500); }
+      assert.strictEqual(p.billGrace.state, 'released'); assert.ok(!/complete|closed/i.test(p.status), 'no Complete / Closed status');
+      assert.strictEqual(await bar(), '', 'the line is gone');
+    });
+    await t('D grace: a grace that is over is released by the person who started it — never in the quiet hours', async () => {
+      const quietNow = C.quiet(W.realNow());
+      await A.ev(() => window.GCStageSyncCRM.tick()); await sleep(2500);
+      let l = await invsOf('PEXP');
+      if (quietNow) { assert.deepStrictEqual(l, [], 'quiet hours: it waits'); await A.ev(() => window.GCStageSyncCRM.release('PEXP', 'grace over (test, out of quiet hours)')); await sleep(2500); l = await invsOf('PEXP'); }
+      assert.ok(l.length === 1 && l[0].status === 'draft' && +l[0].amt === 4000, JSON.stringify(l));
+      const sent = A.fn.filter(f => f.body && /^(send|notify|sendLink|notifyDocs|text|sms|email)$/i.test(f.body.action || ''));
+      assert.deepStrictEqual(sent.map(f => f.name), [], 'nothing sent to a customer');
+      assert.deepStrictEqual(A.errs, []);
+    });
+  } finally { await A.close().catch(() => {}); }
+  await t('phone: the 📈 Update Progress screen + the note (screenshot)', async () => {
       const P = await H.computer('Phone', { build: ROOT, mobile: true });
       try {
         assert.ok(await H.signIn(P, ADMIN, 20000));
@@ -189,7 +256,6 @@ if (!process.argv.includes('--no-browser')) {
         assert.deepStrictEqual(P.errs, []);
       } finally { await P.close().catch(() => {}); }
     });
-  } finally { await A.close().catch(() => {}); }
 }
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

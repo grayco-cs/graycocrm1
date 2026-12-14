@@ -25851,6 +25851,7 @@ setInterval(function() {
   crm.projects.forEach(function(p) {
     if (p.status !== "active" || !p.contract) return;
     if ((window._gcInvLink&&window._gcInvLink.isPastJob&&window._gcInvLink.isPastJob(p))) return;   /* INVLINK-D1: a past job is billed in QuickBooks only */
+    if (window.GCStageSyncCRM && window.GCStageSyncCRM.graceHeld(p.id)) return;   /* patch STAGESYNC: the 1-day grace after a progress jump */
     // Use the SAME validated schedule as the %-drag billing system (falls back to 50/50
     // for a blank/invalid drawSchedule) instead of trusting the raw field directly — a
     // stray or malformed schedule (e.g. a lone "100") used to let this cron bill the
@@ -79502,7 +79503,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
       document.getElementById('_fpSave').onclick=function(){
         if(window._gcSetProjectPct){ window._gcSetProjectPct(j.id, newPct); }
         ov.remove();
-        setTimeout(function(){ (window._gcStageNote?window._gcStageNote.alert:alert)('\u2705 '+(j.name||'Job')+' updated to '+newPct+'% complete.'+(newPct>pct?' Next draw invoice drafted for the office.':'')); }, 100);
+        setTimeout(function(){ (window._gcStageNote?window._gcStageNote.alert:alert)('\u2705 '+(j.name||'Job')+' updated to '+newPct+'% complete.'+(newPct>pct?((window.GCStageSyncCRM&&window.GCStageSyncCRM.graceLine(window.GCStageSyncCRM.graceOf(j.id)))?' Billing waits 1 day: '+window.GCStageSyncCRM.graceLine(window.GCStageSyncCRM.graceOf(j.id))+' (Undo / Send now / Hold on the job).':' Next draw invoice drafted for the office.'):'')); }, 100);
       };
     }
 
@@ -136932,7 +136933,7 @@ var PF = ['status','pct','pm','contract','name','client','address','type','start
           /* patch SIGNBOTH: the signed state and its ↩ Undo */
           'contractStatus', 'contractSignedBy', 'contractSignedVia', 'paperSigned', 'contractSignUndone', 'contractSignUndoneAt', 'contractSignUndoneLog',
           /* patch STAGESYNC: the portal stage — a person's pick (+ the progress then), the stage at the last progress move, its log */
-          'portalStage', 'portalStagePct', 'stageSync', 'stageLog'];
+          'portalStage', 'portalStagePct', 'stageSync', 'stageLog', 'billGrace'];
 var PFS = {}; PF.forEach(function(f){ PFS[f] = 1; });
 var LSK = 'gc_field_edits';
 PF.push('bidStage', 'estPipe'); PFS.bidStage = PFS.estPipe = 1;
