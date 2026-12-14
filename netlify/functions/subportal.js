@@ -475,6 +475,14 @@ function pwDeps(me, p){ let crm = null; const crmOf = async function(){ if (!crm
   return { items: async function(){ let it = []; try { const r = await getRow('subdocs', me); it = arr(r && r.data && r.data.items); } catch (e) { it = []; } return it.concat(await crmOf()); },
   wcRequired: async function(){ return (await crmOf()).wcRequired === true; },
   getRow: getRow, listRows: listRows, eq: eq, upsertRows: upsertRows, sendMail: sendMail, mailHtml: mailHtml, bidsUrl: PORTAL_ORIGIN }; }
+/* patch PLANDLHOT: what still stops GrayCo approving this sub's bid on this job ([] = nothing; a supplier / staff / unknown user → []) */
+async function apprHold(userId, jobId){
+  if (!s(userId)) return [];
+  let p = null; try { const r = await getRow('users', s(userId)); p = r && r.data; } catch (e) { p = null; }
+  if (!p || p.role !== 'sub') return [];
+  let job = null; try { const jr = jobId ? await getRow('jobs', s(jobId)) : null; job = jr && jr.data; } catch (e) { job = null; }
+  try { return (await require('./_lib/paperwait.js').approvalHold(job || {}, pwDeps(s(userId), p), { profileMissing: stMustFinish(p) ? stMissing(p) : [] })).list; } catch (e) { return []; }
+}
 async function papersMissing(userId, profile){
   let items = []; try { const r = await getRow('subdocs', userId); items = arr(r && r.data && r.data.items); } catch (e) { items = []; }
   if (profile) items = mergeCrm(items, await crmPapersOf(profile).catch(function(){ return []; }));   /* patch PAPERS1 */
@@ -1480,7 +1488,9 @@ async function saveCollection(who, key, upsert, del, ctx){
           if (st === 'accepted' && old.status !== 'accepted' && !old.acceptMailedAt && okEmail(low(old.userEmail))) { rec.acceptMailedAt = new Date().toISOString(); notes.push({ kind: 'accepted-mail', email: low(old.userEmail), jobId: s(old.jobId), quote: true }); }   /* patch BIDSITE3 C */
           rows.push(rowFor('mquotes', rec));
         }
-      } else upsert.forEach(function(rec){
+      } else { const phHold = {};   /* patch PLANDLHOT: a bid accepted here → is the sub's paperwork / profile complete? (worked out before the save) */
+        if (key === 'bids') { for (const r of upsert) { const o = r && existing[r.id] && existing[r.id].data; if (o && r.accepted === true && o.accepted !== true) phHold[r.id] = await apprHold(s(o.userId), s(o.jobId)); } }
+        upsert.forEach(function(rec){
         if (key === 'jobs') {   /* patch LD2: a draft stays a draft until "Publish to bid portal" */
           const old = existing[rec.id] && existing[rec.id].data;
           if (old && bfHide[rec.id]) keepStaffJobFiles(rec, old);   /* patch BIDFORM: staff who were not shown a job's bid forms never save them away */
@@ -1563,13 +1573,14 @@ async function saveCollection(who, key, upsert, del, ctx){
           /* patch BIDMANUAL: which parts were accepted is the server's (Accept → bid-parts); the old one-button yes / no makes every part follow */
           if (old) { ['partState', 'acceptLog', 'accept', 'acceptedAmount', 'crmAwardedAt', 'crmAwardedBy', 'autoAward', 'appliedToJob', /* patch AWARDSUB: GrayCo's award / the CRM job link are the server's */ 'partial', 'fileAmounts', 'source', 'manual', 'enteredBy', 'enteredAt', 'invite', 'inviteLog', 'acceptMails', 'linkedAt', 'linkedVia', 'pdfReview', 'pdfReviewLog', 'amountStaff', 'amountLog', 'archivedAt', 'archivedBy', 'archivedWhy' /* patch BIDPDF2: the estimator's decision is the server's */].concat(MB_KEEP).forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });
             const yes = rec.accepted === true, no = rec.rejected === true;
+            if (yes && !(old.accepted === true)) { const ph = phHold[rec.id] || []; if (ph.length) throw Fail(409, '⚠ Paperwork missing: ' + ph.join(', ') + '. This bid cannot be approved until it is on file — tap 📨 Request papers.', { paperHold: ph }); }   /* patch PLANDLHOT */
             if (yes && !(old.accepted === true) && BRV().held(old)) throw Fail(409, BRV().pending(old) ? 'This bid has no PDF — it needs the estimator\'s OK (✅ Approvals) before it can be accepted.' : 'This bid was not included (no PDF).');   /* patch BIDPDF2 */
             if (yes !== (old.accepted === true) || no !== (old.rejected === true)) { const keep = { acceptedAt: rec.acceptedAt, acceptedBy: rec.acceptedBy, rejectedAt: rec.rejectedAt, rejectedBy: rec.rejectedBy };
               BPT().setAll(rec, 'bids', yes ? 'accepted' : no ? 'declined' : 'open', { email: who.email, name: s(who.profile && who.profile.name) }, new Date().toISOString(), 'the whole bid (one button)'); Object.assign(rec, keep); } }
           if (rec.accepted === true && !(old && old.accepted === true) && !rec.awardMailedAt && !(old && old.manual) /* patch MANUALBID: a bid GrayCo entered by hand never e-mails the sub by itself */ && okEmail(low(rec.userEmail || (old && old.userEmail)))) { rec.awardMailedAt = new Date().toISOString(); notes.push({ kind: 'accepted-mail', email: low(rec.userEmail || old.userEmail), jobId: s(rec.jobId || (old && old.jobId)), quote: false }); }
         }
         rows.push(rowFor(key, rec));
-      });
+      }); }   /* patch PLANDLHOT: the phHold block */
       dropKeys = del.filter(function(id){ return existing[id] && !((key === 'bids' || key === 'mquotes') && existing[id].data && existing[id].data.manual) && !(key === 'bids' && BRV().held(existing[id].data)); }).map(function(id){ return key + '/' + id; });   /* patch MANUALBID: a manual bid is withdrawn (archived), never deleted */
       if (key === 'invites') {   /* patch BIDINVITE2: an invite is archived, never purged */
         dropKeys.forEach(function(k){ const d = existing[k.slice('invites/'.length)] && existing[k.slice('invites/'.length)].data; if (d && !d.archivedAt) rows.push(rowFor('invites', Object.assign({}, d, { archivedAt: new Date().toISOString(), archivedBy: who.email, archivedWhy: 'removed on the bid site' }))); });
@@ -1626,7 +1637,7 @@ async function saveCollection(who, key, upsert, del, ctx){
       del.forEach(function(id){ const old = existing[id]; if (who.isSupplier && old && old.user_id === me && s(old.data.status || 'submitted') === 'submitted') dropKeys.push('mquotes/' + id); });
     } else if (key === 'bids') {
       /* PAPERS (owner 11/11: "have to have valid credentials in the portal before a bid is accepted"): the server checks too, not only the page */
-      const pwNotes = upsert.length ? (await require('./_lib/paperwait.js').gate(who, p, upsert, sc, pwDeps(me, p))) || {} : {};   /* patch DENYNOTE: a valid W-9 / COI / WC for this job (not expired, not running out before it is due, not denied) — else the words, the draft kept, the sub told once a day, ⏳ on GrayCo's Activity card (was: papersMissing) */
+      const pwNotes = upsert.length ? (await require('./_lib/paperwait.js').gate(who, p, upsert, sc, Object.assign(pwDeps(me, p), { soft: true }))) || {} : {};   /* patch DENYNOTE: a valid W-9 / COI / WC for this job (not expired, not running out before it is due, not denied) — else the words, the draft kept, the sub told once a day, ⏳ on GrayCo's Activity card (was: papersMissing) */
       for (const x of upsert) {
         const old = existing[x.id];
         if (old && old.user_id !== me) continue;
@@ -4198,6 +4209,7 @@ async function bidParts(who, b){
   const job = await bmJob(row.data.jobId), perm = await bmRole(who, job); if (!perm.can) throw Fail(403, perm.why);
   if (b.preview) return { ok: true, parts: BPT().view(row.data, kind), summary: BPT().summary(row.data, kind) };   /* the picker */
   if (kind === 'bids' && b.accept && BRV().held(row.data)) throw Fail(409, BRV().pending(row.data) ? 'This bid has no PDF — it needs the estimator\'s OK (✅ Approvals) before it can be accepted.' : 'This bid was not included (no PDF).');   /* patch BIDPDF2 */
+  if (kind === 'bids' && b.accept) { const ph = await apprHold(s(row.data.userId), s(row.data.jobId)); if (ph.length) throw Fail(409, '⚠ Paperwork missing: ' + ph.join(', ') + '. This bid cannot be approved until it is on file — tap 📨 Request papers.', { paperHold: ph }); }   /* patch PLANDLHOT (owner 12/14) */
   const by = { email: who.email, name: s(who.profile && who.profile.name) || who.email };
   const r = BPT().decide(row.data, kind, { accept: b.accept, decline: b.decline, reopen: b.reopen, amounts: b.amounts, reason: b.reason }, by);
   if (!r.ok) throw Fail(400, r.error);
@@ -4845,6 +4857,30 @@ async function spHandler(event) {
     if (action === 'invite-approve') return J(200, await inviteApprove(who, body));   /* patch INVONCE: ✅ Approve on a "Not approved" invite row */
     if (action === 'invite-sendnow') return J(200, await inviteSendNow(who, body));   /* patch INVITEHOLD: ⏰ Send now on a held invite (admin) */   /* patch BIDINVITE2: ✕ on an invite row — archived, the link stops working */
     if (action === 'invite-clean') return J(200, await inviteClean(who, body));       /* patch BIDINVITE2: 🧹 remove the invites that don't fit the job's trades */
+    /* patch PLANDLHOT: the staff bid view — whose paperwork / profile still stops approval on this job, and 📨 Request papers (the existing
+       "your bid needs your papers" notice through the sub-notice gate: quiet hours, opt-outs, once per sub per job per day) */
+    /* patch PLANDLHOT: 🙏 Resend invites — apology (Admins / Owners by role; nothing goes until Send is pressed) — _lib/apology.js */
+    if (action === 'apology-invites') { if (!who.isAdmin || !(await sgRole(who)).admin) return J(403, { error: 'Admins only.' });
+      const AP = require('./_lib/apology.js');
+      const d = { listRows: listRows, eq: eq, getRow: getRow, upsertRows: upsertRows, now: function(){ return Date.now(); },
+        staffEmails: async function(){ return new Set((await staffList()).map(function(x){ return low(x.email); })); },
+        isCustomer: async function(e){ try { return !!(await bmCustomer(low(e))); } catch (er) { return false; } },
+        jobOpen: function(j){ return !isDraft(j) && !isGone(j) && !dueOver(j); },
+        link: function(inv){ return inv && s(inv.token) && !inv.usedAt ? PORTAL_ORIGIN + '/?invite=' + s(inv.token) + '&job=' + encodeURIComponent(s(inv.jobId)) + (s(inv.as) === 'supplier' ? '&as=supplier' : '') : PORTAL_ORIGIN + '/'; },
+        send: function(n){ return require('./_lib/subnotify.js').send(n); },
+        optedOut: async function(ph){ try { const st = await require('./missed-call.js')._test.stateGet(); return !!((st && st.optout) || {})[ph]; } catch (er) { return true; } } };
+      if (body.op === 'send') return J(200, await AP.sendAll(d, who.email));
+      return J(200, AP.view(await AP.list(d))); }
+    if (action === 'bid-paperhold') { if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' }); const jobId = s(body.jobId); if (!okId(jobId)) return J(400, { error: 'Pick a job.' });
+      const out = {}; for (const r of (await listRows([eq('collection', 'bids'), eq('job_id', jobId)])).slice(0, 80)) { const d = r.data || {}; if (d.accepted || d.rejected || d.withdrawn) continue; const ph = await apprHold(s(d.userId), jobId); if (ph.length) out[s(d.id || r.id)] = ph; }
+      return J(200, { ok: true, holds: out }); }
+    if (action === 'bid-papers-ask') { if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' }); const row = okId(s(body.bidId)) ? await getRow('bids', s(body.bidId)) : null; if (!row) return J(404, { error: 'No such bid.' });
+      const d = row.data || {}, ur = await getRow('users', s(d.userId)), p = ur && ur.data; if (!p || p.role !== 'sub') return J(404, { error: 'This bid has no sub account to ask.' });
+      const jr = await getRow('jobs', s(d.jobId)), job = (jr && jr.data) || { id: s(d.jobId) }, PW = require('./_lib/paperwait.js');
+      const h = await PW.approvalHold(job, pwDeps(s(p.id), p), { profileMissing: stMustFinish(p) ? stMissing(p) : [] });
+      if (!h.list.length) return J(200, { ok: true, nothing: true });
+      const r = h.papers.length ? await PW.notify(p, job, h.papers, pwDeps(s(p.id), p)) : { mailed: false, texted: false };
+      return J(200, { ok: true, asked: h.list, mailed: !!r.mailed, texted: !!r.texted, gate: s(r.gate) }); }
     if (action === 'bid-perm' || action === 'bid-parts' || action === 'bid-manual' || action === 'bid-invite' || action === 'bid-acct' || action === 'bid-manual-edit' || action === 'bid-manual-withdraw' || action === 'bid-manual-gone' || action === 'email-bid-quote' || action === 'email-bid-move') {   /* patch BIDMANUAL */   /* patch MAILQUOTE2: + email-bid-move */   /* patch MAILQUOTE: + email-bid-quote */
       if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });
       if (action === 'bid-perm') { const pr = await bmRole(who, await bmJob(body.jobId)); return J(200, { ok: true, can: pr.can, role: pr.role, why: pr.why || '', trades: BPT().TRADES, via: BPT().VIA }); }
@@ -4932,7 +4968,7 @@ exports._hub.bidmanual = { bmRole, bmAccount, bmCustomer, bidParts, bidManual, b
 exports._hub.whoAmI = whoAmI;   /* patch SUBREVIEW: the portal's "open signed in" from the bid site checks the same sign-in rules */
 exports._hub.tradeFit = tradeFit; exports._hub.jobTrades = jobTrades;   /* patch TRADEVIS */
 Object.assign(exports._hub, { sfEmails, embRecords, embItems });   /* patch BIDNOTE */
-Object.assign(exports._hub, { fileUrl, noStaffFiles, staffSeesForms, planItemsNoStaff });   /* patch BIDFORM */
+Object.assign(exports._hub, { fileUrl, noStaffFiles, staffSeesForms, planItemsNoStaff, apprHold });   /* + patch PLANDLHOT */   /* patch BIDFORM */
 Object.assign(exports._hub, { addendumNum, sfTell, sfDone, sfPing, sfPid, dueOver, dueAt, onTheirList, plansZip, zipBuild, planReqAct, toCrmThread, crmSubFor });   /* patch SUBFLOW */
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */

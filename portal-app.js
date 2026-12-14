@@ -709,7 +709,7 @@ function bidSheet(j){
   else {
     if (j.lateBid) sec.push(h('div', { class: 'how', 'data-bidlate': j.id, text: t('sfLateOk') }));   /* patch LATEBID: past due, on their list → a ⏰ late bid */
     sec.push(papersBox(docs, D.url));
-    var blocked = !docs.ok;
+    var blocked = false;   /* patch PLANDLHOT: papers missing → the bid still goes in (papersBox says GrayCo needs them to approve it) */
     var amt = h('input', { class: 'inp', id: 'bidAmt', type: 'number', inputmode: 'decimal', min: '0', step: '0.01', disabled: blocked, placeholder: '0.00' });
     var nt = h('textarea', { class: 'inp', id: 'bidNotes', rows: '4', maxlength: '4000', disabled: blocked });
     var bf = ((j.details || {}).bidForm || []), have = {}; ((b && b.lines) || []).forEach(function(l){ have[l.id] = l; });   /* patch PLANREQ-E: the bid form's line items */

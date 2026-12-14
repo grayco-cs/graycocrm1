@@ -103,6 +103,7 @@ async function gate(who, p, upsert, sc, d){
     const all = problems(items, job.bidDueDate, opts), P = blockers(all);
     if (jobId) notes[jobId] = flags(items, all, opts);
     if (!P.length) continue;
+    if (d.soft) { if (jobId) notes[jobId] = ['⚠ Paperwork missing: ' + short(P) + ' — the bid cannot be approved until it is on file'].concat(notes[jobId] || []); continue; }   /* patch PLANDLHOT: the bid goes in; GrayCo's approval waits */
     if (!first) first = P;
     if (jobId && byJob[jobId] && sc && sc.biddable && sc.biddable[jobId]) { try { await keep(who, p, jobId, job, byJob[jobId], P, d); } catch (e) { console.warn('[paperwait] keep', e && e.message); } }
   }
@@ -122,10 +123,10 @@ async function keep(who, p, jobId, job, x, P, d){
 }
 async function notify(p, job, P, d){
   const CQ = require('./custquiet.js'), link = s(d.bidsUrl) || 'https://bids.grayco-cs.com';
-  const line = 'GrayCo couldn\'t take your bid for ' + (s(job.title) || 'the job') + ' — we need a valid ' + papersList(P) + ' on file (' + P.map(what).join('; ') + '). Upload it here: ' + link;
+  const line = 'GrayCo can\'t approve your bid for ' + (s(job.title) || 'the job') + ' — we need a valid ' + papersList(P) + ' on file (' + P.map(what).join('; ') + '). Upload it here: ' + link;
   const out = { mailed: false, texted: false };
   if (s(p.email) && d.sendMail) {
-    const html = d.mailHtml ? d.mailHtml('Your bid needs your papers', [line.replace(/ Upload it here: \S+$/, '.'), 'Your bid is kept as a draft — once your papers are on file, send it with one tap on the bid site.'], { href: link, label: 'Upload my papers' })
+    const html = d.mailHtml ? d.mailHtml('Your bid needs your papers to be approved', [line.replace(/ Upload it here: \S+$/, '.'), 'Your bid is in — GrayCo can approve it as soon as your papers are on file.'], { href: link, label: 'Upload my papers' })
       : '<p>' + line + '</p>';
     /* patch SUBQUIET: through the sub-notice gate — the bid site shows the refusal and the waiting draft (portal); e-mail only when urgent */
     const g = await require('./subnotify.js').send({ kind: 'paper_request', to: s(p.email), subject: 'GrayCo: your bid needs a valid ' + papersList(P), html: html, portalDone: true, jobId: s(job.id), userId: s(p.id), ref: 'paperwait|' + s(job.id),
@@ -165,4 +166,15 @@ async function send(who, p, jobId, d){
     { collection: 'activity', id: 'pw_' + id, user_id: s(p.id), job_id: s(w.jobId), data: { id: 'pw_' + id, jobId: s(w.jobId), userId: s(p.id), userName: s(p.name), userCompany: s(p.company), kind: 'paperwait', done: true, why: s(w.why), at: now } }], who.email || 'bid site');
   return { ok: true, bidId: x.id, jobId: s(w.jobId) };
 }
-module.exports = { problems: problems, blockers: blockers, flags: flags, day10: day10, isWcExempt: isWcExempt, message: message, short: short, gate: gate, waitingFor: waitingFor, send: send, notify: notify, what: what };
+/* patch PLANDLHOT (owner 12/14: "They just can't be approved for their bid without paperwork but they can still bid"): what still stops GrayCo
+   from approving / awarding this sub's bid — the papers valid for the job (the same rules as before: W-9, COI, WC when required) and, for a sub
+   approved from SUBTRADES on, the unfinished profile. d = pwDeps-like { items(), wcRequired() }, extra = { profileMissing: [] }. → ['W-9 missing', …] */
+async function approvalHold(job, d, extra){
+  const items = await d.items();
+  let req = false; try { req = (job && job.wcRequired === true) || (d.wcRequired ? (await d.wcRequired()) === true : false); } catch (e) { req = false; }
+  const P = blockers(problems(items, job && job.bidDueDate, { wcRequired: req, wcClaim: false }));
+  const out = P.map(function(p){ return p.paper + ' ' + (p.state === 'expires' ? 'runs out before the due date' : p.state === 'denied' ? 'not accepted' : p.state); });
+  arr(extra && extra.profileMissing).forEach(function(m){ out.push(m === 'description' ? 'profile: what the company does' : m === 'serviceArea' ? 'profile: service area' : 'profile: ' + m); });
+  return { list: out, papers: P };
+}
+module.exports = { approvalHold: approvalHold, problems: problems, blockers: blockers, flags: flags, day10: day10, isWcExempt: isWcExempt, message: message, short: short, gate: gate, waitingFor: waitingFor, send: send, notify: notify, what: what };

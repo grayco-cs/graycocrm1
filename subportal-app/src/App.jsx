@@ -376,7 +376,7 @@ const T = {
     docInsWC: 'Workers Comp Insurance', docInsAuto: 'Auto Insurance',
     docLicense: 'Contractor License', docOther: 'Other',
     docsRequired: 'Required to bid:',
-    docsBidBlocked: 'You cannot submit a bid until your documents are current. Please update your documents in "My Documents".',
+    docsBidBlocked: 'You can send your bid now — GrayCo can approve it once your documents are current. Please update them in "My Documents".',   /* patch PLANDLHOT */
     docsMissing: 'Missing or expired required documents',
     viewSubDocs: 'View Documents', subDocuments: 'Subcontractor Documents',
     noDocsYet: 'No documents uploaded yet.',
@@ -695,7 +695,7 @@ const T = {
     docInsWC: 'Seguro de Compensación Laboral', docInsAuto: 'Seguro de Auto',
     docLicense: 'Licencia de Contratista', docOther: 'Otro',
     docsRequired: 'Requerido para ofertar:',
-    docsBidBlocked: 'No puede enviar una oferta hasta que sus documentos estén vigentes. Por favor actualice sus documentos en "Mis Documentos".',
+    docsBidBlocked: 'Puede enviar su oferta ya — GrayCo puede aprobarla cuando sus documentos estén vigentes. Por favor actualícelos en "Mis Documentos".',
     docsMissing: 'Documentos requeridos faltantes o vencidos',
     viewSubDocs: 'Ver Documentos', subDocuments: 'Documentos del Subcontratista',
     noDocsYet: 'Aún no hay documentos subidos.',
@@ -1179,6 +1179,24 @@ input:focus, textarea:focus, select:focus { outline: 2px solid ${styles.accent};
 /* ============================================================
    REUSABLE UI
    ============================================================ */
+/* patch PLANDLHOT (owner 12/14): 🙏 Resend invites — apology. Admins only (the server checks the role); lists the subs / suppliers invited in the
+   last 7 days per job, shows the message, and sends nothing until Send is pressed (once per person per job, ever). Hidden when nothing is waiting. */
+function ApologyCard({ showToast }) {
+  const [d, setD] = useState(null), [busy, setBusy] = useState(false), [open, setOpen] = useState(false);
+  const load = () => api('apology-invites', { op: 'list' }).then(setD, () => setD(null));
+  useEffect(() => { load(); }, []);   // eslint-disable-line
+  if (!d || !d.ok || !d.waiting) return null;
+  return <div data-apology="1" style={{ border: '2px solid #F59E0B', background: '#FFFBEB', borderRadius: 12, padding: 16, marginBottom: 16 }}>
+    <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 4 }}>🙏 Resend invites — apology</div>
+    <div style={{ fontSize: 13, color: '#78350F', marginBottom: 8 }}>{d.waiting} people invited in the last {d.days} days still get it — {d.jobs.map(j => `${j.job} (${j.waiting})`).join(' · ')}. Never to staff or customers; texts wait for 7 AM; each person once per job.</div>
+    <div data-apology-preview="1" style={{ fontSize: 13, background: '#fff', border: '1px solid #FCD34D', borderRadius: 8, padding: 10, whiteSpace: 'pre-wrap', marginBottom: 8 }}>{d.preview}</div>
+    {open && <div data-apology-list="1" style={{ fontSize: 12, maxHeight: 220, overflow: 'auto', marginBottom: 8 }}>{d.people.map(p => <div key={p.email + p.jobId}>{p.sent ? '✓ ' : '• '}{p.company || p.email} — {p.job}</div>)}</div>}
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      <Btn size="sm" data-apology-send="1" disabled={busy} onClick={async () => { setBusy(true); try { const r = await api('apology-invites', { op: 'send' }); showToast(`Sent ${r.sent} · waiting for 7 AM ${r.queued} · portal only ${r.skipped}${r.failed ? ' · failed ' + r.failed : ''}`); await load(); } catch (e) { showToast(e.message, 'error'); } setBusy(false); }}>{busy ? 'Sending…' : `Send to ${d.waiting}`}</Btn>
+      <Btn size="sm" variant="ghost" onClick={() => setOpen(!open)}>{open ? 'Hide list' : 'Who gets it'}</Btn>
+    </div>
+  </div>;
+}
 /* patch PLANDLHOT: "Finish your profile" is a dismissible banner (was a full-page wall that also hid jobs and plans); the form opens in place */
 function FinBanner({ user, showToast, onDone }) {
   const es = savedLang() === 'es';
@@ -2043,6 +2061,7 @@ function BidApp() {
               setView={v => { setActiveJob(null); setView(v); }} />   /* patch BIDSITEOK: "My Documents" from a job's bid form opened nothing (the job stayed on screen) */
           ) : (
             <>
+              {isAdmin && view === 'jobs' && <ApologyCard showToast={showToast} />}   {/* patch PLANDLHOT */}
               {rcHere && <ReadyChecklist key={'rc-' + user.id} t={t} user={user} docs={subDocs[user.id]} pending={pendingApproval} onGo={rcGo} />}   {/* patch SUBUX */}
               {view === 'jobs' && user && (user.role === 'sub' || user.role === 'supplier') && !(user.trades || []).filter(Boolean).length && !impersonatedFrom &&
                 <TradeNeed t={t} showToast={showToast} onSave={tr => { setUsers(users.map(u => u.id === user.id ? { ...u, trades: tr } : u)); setUser({ ...user, trades: tr }); }} />}   {/* patch TRADENEED */}
@@ -4138,6 +4157,8 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
   const [bmAdd, setBmAdd] = useState(false);
   const [bmNoteM, setBmNoteM] = useState({});
   const [bmCan, setBmCan] = useState(true);
+  const [paperHold, setPaperHold] = useState({});   /* patch PLANDLHOT: bidId → what still stops approval */
+  useEffect(() => { if (!isAdmin) return; let on = true; api('bid-paperhold', { jobId: job.id }).then(r => { if (on) setPaperHold((r && r.holds) || {}); }).catch(() => {}); return () => { on = false; }; }, [job.id, bids.length]);
   useEffect(() => { if (!isAdmin) return; let on = true; api('bid-perm', { jobId: job.id }).then(r => { if (on) setBmCan(!!r.can); }).catch(() => {}); return () => { on = false; }; }, [job.id]);
   function bmPut(rec) { setBids(list => list.some(b => b.id === rec.id) ? list.map(b => b.id === rec.id ? rec : b) : [...list, rec]); }
   function bmSyncEst(bid) {
@@ -5024,6 +5045,10 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                       </div>
                     )}
 
+                    {paperHold[b.id] && !b.accepted && !b.rejected && <div data-paperhold={b.id} style={{ marginTop: 10, padding: '8px 10px', borderRadius: 8, background: '#FEF3C7', border: '1px solid #F59E0B', fontSize: 13, color: '#78350F', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <span style={{ flex: '1 1 220px' }}>⚠ {Ls('Paperwork missing: ', 'Faltan papeles: ')}{paperHold[b.id].join(', ')} — {Ls('this bid cannot be approved until it is on file.', 'esta oferta no se puede aprobar hasta tenerlos.')}</span>
+                      <Btn size="sm" variant="ghost" data-paperask={b.id} onClick={async () => { try { const r = await api('bid-papers-ask', { bidId: b.id }); showToast(r.nothing ? Ls('Their papers are complete now.', 'Sus papeles ya están completos.') : Ls('Papers requested', 'Papeles solicitados') + (r.mailed ? ' — ' + Ls('e-mailed', 'por correo') : '') + (r.texted ? ' · ' + Ls('texted', 'por texto') : '')); } catch (e) { showToast(e.message, 'error'); } }}>📨 {Ls('Request papers', 'Pedir papeles')}</Btn>
+                    </div>}   {/* patch PLANDLHOT (owner 12/14): bids go in without papers; approval waits for them */}
                     {bmCan && <div style={{ marginTop: 10, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       {b.partial && <Btn size="sm" variant="success" data-bid-more={b.id} onClick={() => setBmPick(bmPick === b.id ? null : b.id)}>{Ls('Accept more / change', 'Aceptar más / cambiar')}</Btn>}
                       {!b.accepted && !b.rejected && !(b.pdfReview && /^(pending_review|not_included)$/.test(b.pdfReview.state)) && (   /* patch BIDPDF2: the estimator decides first (✅ Approvals) */

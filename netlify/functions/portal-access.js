@@ -2360,7 +2360,7 @@ async function pBidSave(sub, body){
   if (prev && (prev.accepted || prev.rejected)) throw Fail(409, 'This bid has already been decided by GrayCo and can no longer be changed.');
   if (!sc.biddable[jobId]) throw Fail(403, 'This job is not open for bids.');
   const docs = await bidPapers(me, c.profile);
-  if (!docs.ok) throw papersFail(docs);
+  /* patch PLANDLHOT (owner 12/14: "they can still bid"): missing papers no longer stop the bid — GrayCo cannot approve it until they are on file */
   const rec = prev ? { id: s(prev.id), jobId: jobId, amount: amount, notes: clip(body.notes, 4000), scope: s(prev.scope), docs: arr(prev.docs), submittedAt: prev.submittedAt }
                    : { id: 'b_' + Date.now().toString(36) + crypto.randomBytes(6).toString('hex'), jobId: jobId, amount: amount, notes: clip(body.notes, 4000), scope: '', docs: [], via: 'portal' };   /* patch SUBFLOW: + via */
   /* patch BIDMULTI: the trade they bid (one of the job's trades, else theirs), what is included / not included, their files */

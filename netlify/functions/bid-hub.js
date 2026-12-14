@@ -1157,6 +1157,7 @@ async function award(who, b){
     const row = await SP.getRow('bids', id); if (!row || (s(b.jobId) && row.job_id !== s(b.jobId))) return { code: 404, error: 'No such sub bid.' };
     const d = row.data || {}, email = low(d.userEmail) || low((us.find(u => s(u.id) === s(d.userId)) || {}).email);
     if (on && d.withdrawn === true) return { code: 409, error: 'That bid was withdrawn — restore it on the bid site first.' };   /* patch MANUALBID */
+    if (on) { const ph = await SP.apprHold(s(d.userId), s(row.job_id)); if (ph.length) return { code: 409, error: '⚠ Paperwork missing: ' + ph.join(', ') + '. This bid cannot be awarded until it is on file — tap 📨 Request papers.', paperHold: ph }; }   /* patch PLANDLHOT (owner 12/14) */
     if (on && require('./_lib/bidreview.js').held(d)) return { code: 409, error: require('./_lib/bidreview.js').pending(d) ? 'This bid has no PDF — the estimator must ✅ Include it first.' : 'This bid was not included (no PDF).' };   /* patch BIDPDF2 */
     if (d.manual && b.mail !== true) wantMail = false;   /* patch MANUALBID: a bid GrayCo entered by hand → the award e-mail only when a person ticks it */
     awardedTrade = s(d.trade); awardedEmail = email;
