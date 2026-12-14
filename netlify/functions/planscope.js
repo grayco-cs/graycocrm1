@@ -12,7 +12,13 @@
      POST {op:'gc', jobId, gc}                  General conditions inputs (super rate, duration, item prices, on / off)
      POST {op:'adopt', jobId, estId, estName}   the CRM made a real estimate from the review — the auto draft stops pointing at nothing
      POST {op:'settings', …}                    ⚙ trades our crews do, flag %s, scope rules, GC template (Owners / admins)
-     POST {op:'autoest', input, jobName, book}  the Estimate builder's 🤖 auto-estimate: only Rate Book / Products / Labor Rates prices
+     POST {op:'autoest', input, jobName, book}  the Estimate builder's 🤖 auto-estimate: material prices only from the Rate Book / Products /
+                                                Price Log / supplier price lists / the web price search (source + date); labor → 🔎 Sub needed
+                                                (patch ESTFIX6 — never a labor price, never another job's price)
+     POST {op:'accuracy', jobIds, proposal, label}  🧪 Accuracy check (Owners / admins): the live Plans → Scopes reader on past bid jobs
+                                                (a DRY build — nothing saved on the job, nothing posted or sent) vs. the proposal's scope
+                                                lines (words only, amounts dropped) → scope % / quantity hits / false extras, kept for the trend
+     GET  ?accuracy=1                           the saved 🧪 runs (Owners / admins)
    ========================================================================== */
 'use strict';
 require('./_lib/pause').install();
@@ -48,7 +54,7 @@ function aeClean(out, book, input){
   const lines = arr(o.lines).map(l => { l = obj(l); const desc = clip(P.scrub(l.desc), 200); if (!desc) return null;
     const i = Number.isInteger(l.book) ? l.book : null, e = i != null && i >= 1 && i <= B.length ? B[i - 1] : null;
     const qty = typeof l.qty === 'number' && l.qty > 0 && l.qty < 1e6 ? l.qty : null;
-    return e ? { desc, cost: +e.cost || 0, qty: qty || 1, unit: s(e.unit) || s(l.unit), cat: s(e.cat) || s(l.cat) || 'General', type: s(e.type) || s(l.type) || 'material', book: s(e.desc), from: s(e.from) || 'rate book', priceNeeded: !(+e.cost > 0), qtyStated: qty != null }
+    return e ? { desc, cost: +e.cost || 0, qty: qty || 1, unit: s(e.unit) || s(l.unit), cat: s(e.cat) || s(l.cat) || 'General', type: s(e.type) || s(l.type) || 'material', book: s(e.desc), from: s(e.from) || 'rate book', date: s(e.date), store: s(e.store), aiType: s(l.type), priceNeeded: !(+e.cost > 0), qtyStated: qty != null }
       : { desc: desc + ' — price needed', cost: 0, qty: qty || 1, unit: s(l.unit), cat: s(l.cat) || 'General', type: ['material', 'labor', 'sub', 'equipment', 'other'].indexOf(s(l.type)) > -1 ? s(l.type) : 'other', book: '', from: '', priceNeeded: true, qtyStated: qty != null }; }).filter(Boolean).slice(0, 200);
   const exclusions = arr(o.exclusions).filter(x => x && s(x.quote) && P.squash(x.quote).length >= 4 && src.indexOf(P.squash(x.quote)) > -1).map(x => clip(P.scrub(x.text || x.quote), 200)).filter(Boolean);
   return { jobName: clip(o.jobName, 120), scopeText: P.scrub(o.scopeText).slice(0, 6000), inclusions: arr(o.inclusions).map(x => clip(P.scrub(x), 200)).filter(Boolean).slice(0, 40), exclusions, lines };
@@ -56,11 +62,46 @@ function aeClean(out, book, input){
 async function autoEst(w, b){
   if (!canBuild(w) && !w.ok) return { code: 403, error: 'GrayCo staff only.' };
   const input = s(b.input).slice(0, 50000); if (!input) return { code: 400, error: 'Paste a scope, takeoff, or project description first.' };
-  const book = arr(b.book).slice(0, 400).map(x => ({ desc: clip(x && x.desc, 120), cost: +(x && x.cost) || 0, unit: clip(x && x.unit, 20), cat: clip(x && x.cat, 40), type: clip(x && x.type, 20), from: clip(x && x.from, 30) })).filter(x => x.desc);
+  /* patch ESTFIX6: only GrayCo's own MATERIAL prices (Rate Book / Products / Price Log / supplier price list / web price search) — a labor
+     rate is never matched (labor → 🔎 Sub needed), a past job's / proposal's price is never accepted */
+  const book = require('../../estfix6-core.js').cleanBook(arr(b.book).slice(0, 400));
   const list = book.map((x, i) => (i + 1) + '. ' + x.desc + ' | ' + x.cat + ' | ' + x.unit + ' | ' + x.type).join('\n');
   const r = await require('./_lib/ai.js').ask({ tool: AE_TOOL, maxTokens: 4000, effort: 'low', timeoutMs: 24000, content: [{ type: 'text', text: AE_PROMPT + '\n\nPRICE BOOK (numbered):\n' + (list || '(empty)') + '\n\nPROJECT: ' + clip(b.jobName, 120) + '\n\nINPUT:\n' + input }] });
   if (!r.ok || !r.out) return { code: 502, error: s(r.why) || 'The reader gave no answer.' };
-  return Object.assign({ ok: true }, aeClean(r.out, book, input));
+  const out = aeClean(r.out, book, input);
+  out.lines = aeScope(out.lines);
+  return Object.assign({ ok: true }, out);
+}
+/* patch ESTFIX6 (owner 12/14, replaces ESTFIX5's sent-proposal suggestions): labor / install / sub-trade lines are "🔎 Sub needed" (no
+   price — a sub's quote fills it); a mixed "furnish and install" line splits into material + labor; a material line keeps ONLY a price
+   from our own books (Rate Book / Products / Price Log / supplier price list / web price search) with its source + date; ✅ / ⚠ per line */
+function aeScope(lines){ return require('../../estfix6-core.js').classify(lines); }
+
+/* ── 🧪 Accuracy check (patch ESTFIX6): Owners / admins only. No prices compared, nothing posted, nothing sent. ── */
+const ACC_KIND = 'estbench', ACC_ID = 'runs';
+function qtysOf(text){ const out = []; s(text).replace(/(?:US)?\$\s?[\d,]+(?:\.\d+)?/g, ' ').replace(/(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*(SF|S\.F\.|SQ\.?\s?FT|LF|SY|CY|AC(?:RES?)?|EA)\b/gi, (m, n, u) => { out.push({ qty: +n.replace(/,/g, ''), unit: u.toUpperCase().replace(/[^A-Z]/g, '').replace(/^SQFT$/, 'SF').replace(/^ACRES?$/, 'AC') }); return m; }); return out.slice(0, 60); }
+async function accuracy(w, b){
+  if (!w.admin) return { code: 403, error: 'The 🧪 Accuracy check is for Owners / admins.' };
+  const E6 = require('../../estfix6-core.js'), ids = arr(b.jobIds).map(x => s(x)).filter(Boolean).slice(0, 3), ptxt = s(b.proposal).slice(0, 20000);
+  if (!ids.length) return { code: 400, error: 'Pick a past bid folder.' };
+  if (!ptxt) return { code: 400, error: 'Pick the proposal to compare with.' };
+  const expected = { scopes: E6.proposalScopes(ptxt), quantities: qtysOf(ptxt) };
+  const jobs = [];
+  for (const id of ids) {
+    const r = await IO.build(id, { by: s(w.name || w.email), dry: true });
+    if (r.code) { jobs.push({ jobId: id, error: r.error }); continue; }
+    const kept = arr(r.drafts).filter(d => d && !d.question);
+    const got = { scopes: kept.map(d => d.trade), quantities: kept.flatMap(d => arr(d.counts).filter(c => c.qty != null).map(c => ({ item: c.item, qty: c.qty, unit: c.unit }))).concat(arr(r.stated).map(q => ({ item: q.item, qty: q.qty, unit: q.unit }))) };
+    const sc = E6.scoreBench(expected, got);
+    jobs.push({ jobId: id, status: s(r.status), why: clip(r.why, 200), scopePct: sc.scopePct, scopeHits: sc.scopeHits, scopeTotal: sc.scopeTotal, qtyHits: sc.qtyHits, qtyTotal: sc.qtyTotal, falseExtras: sc.falseExtras.slice(0, 20), missing: sc.missing.slice(0, 20), questions: arr(r.questions).length, aiCalls: r.run && r.run.aiCalls || 0 });
+  }
+  const run = { id: 'acc_' + Date.now().toString(36), at: new Date().toISOString(), by: s(w.name || w.email).slice(0, 80), label: clip(b.label, 120), jobs };
+  try { const cur = await IO._D.getRow(ACC_KIND, ACC_ID); const list = arr(cur && cur.data && cur.data.list).concat([run]).slice(-200); await IO._D.putRow(ACC_KIND, ACC_ID, { list }, null, s(w.email)); } catch (e) { run.saveError = 'not saved for the trend'; }
+  return { ok: true, run };
+}
+async function accuracyList(w){
+  if (!w.admin) return { code: 403, error: 'The 🧪 Accuracy check is for Owners / admins.' };
+  try { const cur = await IO._D.getRow(ACC_KIND, ACC_ID); return { ok: true, list: arr(cur && cur.data && cur.data.list).slice(-50) }; } catch (e) { return { ok: true, list: [] }; }
 }
 
 exports.handler = async function(event){
@@ -74,12 +115,14 @@ exports.handler = async function(event){
       if (q.offers) { const r = await require('./_lib/psoffer.js').staffView(w, s(q.offers), s(q.trades).split('|').filter(Boolean)); return J(r.code || 200, r.code ? { error: r.error } : r, C); }   /* patch PSOFFER */
       if (q.targets) return J(200, await IO.targets(s(q.targets).split(','), w), C);
       if (q.settings) return J(200, { ok: true, settings: await IO.settings(), master: P.masterList() }, C);
+      if (q.accuracy) { const r = await accuracyList(w); return J(r.code || 200, r.code ? { error: r.error } : r, C); }   /* patch ESTFIX6 */
       if (!s(q.job)) return J(400, { error: 'Which bid job?' }, C);
       const r = await IO.view(s(q.job), w); return J(r.code || 200, r.code ? { error: r.error } : r, C);
     }
     let b = {}; try { b = JSON.parse(event.body || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
     let r;
     if (b.op === 'autoest') r = await autoEst(w, b);
+    else if (b.op === 'accuracy') r = await accuracy(w, b);   /* patch ESTFIX6: Owners / admins (checked there) */
     else if (b.op === 'settings') r = await IO.saveSettings(w, b);
     else if (!s(b.jobId)) r = { code: 400, error: 'Which bid job?' };
     else if (/^offer(-withdraw|-notify)?$/.test(s(b.op))) { const O = require('./_lib/psoffer.js');   /* patch PSOFFER: an Owner / admin or an estimator only (checked there) */
@@ -100,4 +143,4 @@ exports.handler = async function(event){
     return r.code ? J(r.code, { error: r.error, estId: r.estId }, C) : J(200, r, C);
   } catch (e) { console.error('[planscope]', e && e.message); return J(500, { error: s(e && e.message) || 'failed' }, C); }
 };
-exports._t = { D, aeClean, autoEst, AE_TOOL, AE_PROMPT, canBuild };
+exports._t = { D, aeClean, aeScope, autoEst, accuracy, accuracyList, qtysOf, AE_TOOL, AE_PROMPT, canBuild };

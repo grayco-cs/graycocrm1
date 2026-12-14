@@ -15,7 +15,8 @@
 const zlib = require('zlib');
 function s(v){ return v == null ? '' : String(v); }
 const TRADES = [
-  ['site ?work|sitework|site prep|grading|earthwork|excavat|erosion', 'Sitework'], ['concrete|flatwork|foundation|footing|slab', 'Concrete'], ['framing|carpentry|rough carp', 'Framing'],
+  ['pre-?engineered|metal building|steel building|\\bpemb\\b', 'Metal buildings (pre-engineered)'], ['\\beifs\\b|stucco|dryvit|exterior insulation and finish', 'EIFS & stucco'],   /* patch ESTFIX5 */
+  ['paving|asphalt|parking lot', 'Paving & asphalt'], ['site ?work|sitework|site prep|grading|earthwork|excavat|erosion|civil', 'Sitework'], ['concrete|flatwork|foundation|footing|slab', 'Concrete'], ['framing|carpentry|rough carp', 'Framing'],
   ['roof', 'Roofing'], ['drywall|sheetrock|gypsum', 'Drywall'], ['electric', 'Electrical'], ['plumb', 'Plumbing'], ['hvac|mechanical|heating|air condition|ductwork', 'HVAC'],
   ['paint|coating', 'Paint'], ['tile', 'Tile'], ['flooring|floor finish|floor cover|carpet|\\blvp\\b|vinyl plank|\\bvct\\b', 'Flooring'], ['ceiling|\\bact\\b|acoustical', 'Ceilings'], ['demo(lition)?\\b|tear ?out', 'Demolition'],
   ['insulat', 'Insulation'], ['masonry|brick|\\bcmu\\b|stone', 'Masonry'], ['door|hardware|window|glaz|storefront', 'Windows & Doors'], ['cabinet|millwork|countertop|casework', 'Cabinets'],
@@ -24,9 +25,9 @@ const TRADES = [
 /* CSI MasterFormat divisions → bid trades */
 const CSI = { '02': ['Demolition'], '03': ['Concrete'], '04': ['Masonry'], '06': ['Framing', 'Cabinets'], '07': ['Roofing', 'Insulation', 'Siding'], '08': ['Windows & Doors'],
   '09': ['Drywall', 'Paint', 'Flooring', 'Tile', 'Ceilings'], '12': ['Cabinets'], '21': ['Fire protection'], '22': ['Plumbing'], '23': ['HVAC'], '26': ['Electrical'], '27': ['Electrical'],
-  '28': ['Electrical'], '31': ['Concrete'], '32': ['Landscaping'] };
+  '28': ['Electrical'], '13': ['Metal buildings (pre-engineered)'], '31': ['Sitework'], '32': ['Paving & asphalt', 'Landscaping'], '33': ['Sitework'] };   /* patch ESTFIX5: 13 34 19 metal buildings · 31 earthwork · 32 paving · 33 utilities */
 /* drawing sheet prefixes */
-const SHEET = { E: ['Electrical'], P: ['Plumbing'], M: ['HVAC'], H: ['HVAC'], FP: ['Fire protection'], F: ['Fire protection'], S: ['Concrete'], L: ['Landscaping'], D: ['Demolition'], AD: ['Demolition'], ID: ['Flooring', 'Paint'] };
+const SHEET = { C: ['Sitework'], CS: ['Sitework'], CG: ['Sitework'], CU: ['Sitework'], E: ['Electrical'],   /* patch ESTFIX5: C-sheets → Site / civil */ P: ['Plumbing'], M: ['HVAC'], H: ['HVAC'], FP: ['Fire protection'], F: ['Fire protection'], S: ['Concrete'], L: ['Landscaping'], D: ['Demolition'], AD: ['Demolition'], ID: ['Flooring', 'Paint'] };
 const EXT = { pdf: 1, png: 1, jpg: 1, jpeg: 1, gif: 1, webp: 1, tif: 1, tiff: 1, heic: 1, heif: 1, bmp: 1, doc: 1, docx: 1, xls: 1, xlsx: 1, xlsm: 1, csv: 1, ppt: 1, pptx: 1, txt: 1, rtf: 1, dwg: 1, dxf: 1, dwf: 1, zip: 1 };
 const TYPES = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', tif: 'image/tiff', tiff: 'image/tiff', heic: 'image/heic', heif: 'image/heif', bmp: 'image/bmp',
   doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

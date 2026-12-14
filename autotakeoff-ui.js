@@ -34,7 +34,7 @@ function toast(m){ try { if (typeof W._gcToast === 'function') return W._gcToast
   t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:1000090;background:#1d1f23;color:#fff;padding:10px 16px;border-radius:10px;font:600 14px Inter,Arial,sans-serif;max-width:92vw;box-shadow:0 8px 24px rgba(0,0,0,.3)'; D.body.appendChild(t); NST(function(){ t.remove(); }, 3800); }
 function staffish(){ try { var r = low(typeof W._gcRoleOf === 'function' ? W._gcRoleOf() : (W._gcRP && W._gcRP.role && W._gcRP.role())); return !/^marketing|^customer|^sub\b/.test(r); } catch (e) { return true; } }
 
-var TR = { framing: 'Framing', drywall: 'Drywall', insulation: 'Insulation', paint: 'Paint', flooring: 'Flooring', trim: 'Base & trim', doors: 'Doors', windows: 'Windows', ceilings: 'ACT ceilings', concrete: 'Concrete', plumbing: 'Plumbing', hvac: 'HVAC', electrical: 'Electrical', fire: 'Fire protection', site: 'Site', specialties: 'Specialties', casework: 'Casework & tops' };
+var TR = { framing: 'Framing', drywall: 'Drywall', insulation: 'Insulation', paint: 'Paint', flooring: 'Flooring', trim: 'Base & trim', doors: 'Doors', windows: 'Windows', ceilings: 'ACT ceilings', concrete: 'Concrete', plumbing: 'Plumbing', hvac: 'HVAC', electrical: 'Electrical', fire: 'Fire protection', site: 'Site', specialties: 'Specialties', casework: 'Casework & tops', stairs: 'Stairs & decks', gc: 'General conditions', metal: 'Metal building', masonry: 'CMU / masonry', eifs: 'EIFS' };   /* + ESTFIX5 */
 var S = { rec: {}, can: {}, score: {}, busy: {}, prog: {}, open: null, tab: '', queueAt: 0 };
 var RUNKEY = 'gc_autotakeoff_run';   /* a run in progress — a reloaded tab says so and offers to run it again (per device) */
 
@@ -51,9 +51,11 @@ function mods(){
 function rates(){ try { var r = JSON.parse(localStorage.getItem('__est__gc_rates_v3') || localStorage.getItem('gc_rates_v3') || 'null'); if (Array.isArray(r)) return r; } catch (e) {} try { if (W._gcGetRates) return W._gcGetRates() || []; } catch (e) {} return []; }
 function pricesNow(){   /* the pricing order's sources the page holds (the Rate Book; Products when the page has them) — never a made-up price */
   var rb = rates().map(function(r){ return { type: low(r.type || r.kind) === 'labor' ? 'labor' : 'material', desc: s(r.desc || r.name || r.item), cost: +(r.cost != null ? r.cost : r.price != null ? r.price : r.rate), unit: s(r.unit), cat: s(r.cat || r.category), hoursPer: +r.hoursPer || 0 }; }).filter(function(r){ return r.desc && r.cost > 0; });
-  var pr = arr(W.products || W._gcProducts).map(function(p){ return { name: s(p.name || p.desc), cost: +(p.cost != null ? p.cost : p.price), unit: s(p.unit) }; }).filter(function(p){ return p.name && p.cost > 0; });
-  return { rateBook: rb, products: pr, past: arr(S.pastPrices) };   /* + ROUND 5: other jobs' approved prices → suggestions only */
+  var pr = arr(W.products || W._gcProducts).map(function(p){ return { name: s(p.name || p.desc), cost: +(p.cost != null ? p.cost : p.price), unit: s(p.unit), store: s(p.store || p.vendor || p.supplier), date: s(p.priceDate || p.updatedAt || p.date || p.at).slice(0, 10) }; }).filter(function(p){ return p.name && p.cost > 0; });
+  return { rateBook: rb, products: pr };   /* + ESTFIX6 (owner 12/14): only our own books — no past-job prices, no sent-proposal price book */
 }
+/* + ESTFIX6: the open lead's bid role (PRIMESUB: a person's choice, else the stamped role) — 'prime' | 'sub' | '' (unknown) */
+function roleNow(){ try { var l = openProject(); var r = l ? (W._gcPrimeSub && W._gcPrimeSub.of ? W._gcPrimeSub.of(l) : l.bidRole) : ''; r = low(r); return r === 'prime' || r === 'sub' ? r : ''; } catch (e) { return ''; } }
 function rulesNow(M, server){
   var g = { waste: (W.waste && typeof W.waste === 'object') ? W.waste : null, trimWaste: W.trimWaste };
   return M.at.mergeRules(M.at.DEFAULT_RULES, M.at.rulesFromCalculators(g), server || {});
@@ -73,7 +75,7 @@ function run(jobId, src, opts){
       if (!bytes.length) throw new Error('The file is empty.');
       if (String.fromCharCode.apply(null, bytes.slice(0, 5)) !== '%PDF-') throw new Error('That is not a PDF plan set.');
       return M.run.runAutoTakeoff({ lib: M.lib, data: bytes, worker: true, rules: rules, prices: pricesNow(),
-        meta: { jobId: jobId, planFiles: [s(src.id) || s(src.name) || 'upload'], by: me(), types: types },
+        meta: { jobId: jobId, planFiles: [s(src.id) || s(src.name) || 'upload'], by: me(), types: types, role: roleNow() },   /* + ESTFIX6: prime / sub decides the GC block */
         onPage: function(ph, i, k, sh){ setProg(jobId, { f: ph === 1 ? 0.35 * i / k : 0.35 + 0.6 * i / k, say: (ph === 1 ? 'Reading text ' : 'Reading drawings ') + i + ' / ' + k + (sh && sh.number ? ' · ' + sh.number : '') + (sh && sh.scan ? ' · scanned page — couldn\'t read lines' : '') }); } })
         .then(function(out){
           if (out.cancelled) throw new Error('Stopped.');
@@ -104,7 +106,7 @@ function run(jobId, src, opts){
 }
 function load(jobId, force){
   if (!force && S.rec[jobId] !== undefined) return Promise.resolve(S.rec[jobId]);
-  return fn({ action: 'get', jobId: jobId }).then(function(r){ if (r && r.ok) { S.rec[jobId] = r.record; S.can = r.can || S.can; if (r.pastPrices) S.pastPrices = r.pastPrices; S.score = r.score || S.score; } return S.rec[jobId]; });
+  return fn({ action: 'get', jobId: jobId }).then(function(r){ if (r && r.ok) { S.rec[jobId] = r.record; S.can = r.can || S.can; S.score = r.score || S.score; } return S.rec[jobId]; });
 }
 
 /* ── 🔎 where to find a priced-needed item: our own data first (Vendors with a matching category, past purchases naming the
@@ -192,7 +194,7 @@ var CSS = '#gc-at-card{margin:8px 0;background:#fff;border:1px solid #e2e5e8;bor
  + '#gc-at-panel h3{margin:0 0 8px;font-size:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}#gc-at-panel h3 .tag{font-size:11px;font-weight:700;border-radius:99px;padding:2px 8px}'
  + '.tag.int{background:#fdecea;color:#9b1c1c}.tag.dr{background:#fff4d6;color:#7a5600}.tag.ok{background:#e3f5ec;color:#16613f}'
  + '#gc-at-panel table{width:100%;border-collapse:collapse;font-size:12.5px}#gc-at-panel th{text-align:left;font-size:11px;color:#6b7280;font-weight:700;border-bottom:1px solid #e5e7eb;padding:5px 6px}#gc-at-panel td{border-bottom:1px solid #f0f1f3;padding:5px 6px;vertical-align:top}'
- + '#gc-at-panel td.q input{width:90px;border:1px solid #d5d9dd;border-radius:6px;padding:3px 6px;font:inherit}#gc-at-panel .cf{white-space:nowrap;font-weight:600}#gc-at-panel .cf.n{color:#b0279f}#gc-at-panel .need{color:#b0279f;font-weight:700}'
+ + '#gc-at-panel td.q input{width:90px;border:1px solid #d5d9dd;border-radius:6px;padding:3px 6px;font:inherit}#gc-at-panel .cf{white-space:nowrap;font-weight:600}#gc-at-panel .mk{font-size:13px}#gc-at-panel .unr{margin-top:8px;padding:10px 12px;border-radius:8px;background:#fff4e5;border:1px solid #f0b46a;color:#7a4300;font-weight:700}#gc-at-panel .cf.n{color:#b0279f}#gc-at-panel .need{color:#b0279f;font-weight:700}'
  + '#gc-at-panel .fl{margin:0;padding-left:18px;font-size:12px;color:#8a4b00}#gc-at-panel .muted{color:#6b7280;font-size:12px}#gc-at-panel .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}'
  + '#gc-at-panel .rules{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}#gc-at-panel .rules label{display:grid;gap:3px;font-size:12px;color:#4b5563}#gc-at-panel .rules input{border:1px solid #d5d9dd;border-radius:6px;padding:5px 7px;font:inherit}'
  + '#gc-at-panel .big{font-size:22px;font-weight:800}#gc-at-3d{position:fixed;inset:0;z-index:1000060;background:#0e0f12}#gc-at-3d iframe{border:0;width:100%;height:100%}#gc-at-3d .x{position:absolute;top:10px;right:12px;z-index:2;border:1px solid rgba(255,255,255,.18);background:rgba(24,25,29,.8);color:#eee;border-radius:10px;padding:6px 12px;cursor:pointer;font:600 13px Inter,Arial,sans-serif}'
@@ -253,19 +255,37 @@ D.addEventListener('keydown', function(e){ if (e.key !== 'Escape') return; var o
 
 /* ── the panel ── */
 function conf(i){ return i.confidence === 'blue' ? '<span class="cf">🔵 plans</span>' : i.confidence === 'yellow' ? '<span class="cf">🟡 measured</span>' : i.confidence === 'manual' ? '<span class="cf">✎ manual</span>' : '<span class="cf n">blank</span>'; }
+/* + ESTFIX5: ✅ sure (stated with its source / entered by staff / price approved) · ⚠ guessed or missing — the owner reviews only ⚠ */
+function mark(x){ return x && x.mark === '✅' ? '<span class="mk ok" title="' + esc(x.markWhy || 'sure') + '">✅</span>' : '<span class="mk wn" title="' + esc((x && x.markWhy) || 'check') + '">⚠</span>'; }
+/* + ESTFIX6 (owner 12/14): how each scope line is priced — material from your own books (Rate Book / Products / price list, source +
+   date, in the material list below) · labor / install → 🔎 Sub needed (no number; request sub quotes) · GC → scope only, staff price it.
+   Nothing is ever suggested from another job's estimate or proposal. */
+function scopeHtml(jobId, k){
+  var t = S.rec[jobId].trades[k], L = arr(t.scopePrices); if (!L.length) return '';
+  var subs = L.filter(function(x){ return x.state === 'sub'; }).length;
+  var rows = L.map(function(x){
+    return '<tr><td>' + mark(x) + '</td><td>' + esc(x.item) + (x.qty != null ? ' <span class="muted">' + n(x.qty) + ' ' + esc(x.unit) + '</span>' : '') + '</td><td>'
+      + (x.state === 'sub' ? '<span class="need">🔎 Sub needed</span>' : x.state === 'gc' ? '<span class="need">Scope only — staff price</span>' : '<span class="muted">material — see the material list (your books, with source + date)</span>') + '</td></tr>'; }).join('');
+  return '<div class="box"><h3>Scope lines — how each is priced <span class="tag int">INTERNAL — staff only</span></h3>'
+    + '<div class="muted">Material: only your Rate Book / Products / price list (or a price saved from the 🔍 web price search). Labor / install: never priced here — a sub\'s quote fills it.</div>'
+    + '<table style="margin-top:8px"><thead><tr><th></th><th>Scope line</th><th>Priced by</th></tr></thead><tbody>' + rows + '</tbody></table>'
+    + (subs ? '<div class="row" style="margin-top:8px"><button class="gc-at-btn" data-p="subreq" data-t="' + k + '">📢 Request sub quotes (' + subs + ')</button><span class="muted">opens 📢 Put on bid portal → ✉️ Invite subs for this job</span></div>' : '') + '</div>';
+}
 function tradeHtml(jobId, k){
   var r = S.rec[jobId], t = r.trades[k], can = S.can || {}, ap = t.approved;
   var items = arr(t.items).map(function(i){
-    return '<tr><td>' + esc(i.item) + (i.alt ? '<div class="muted">' + i.alt.map(function(a){ return esc((a.method || a.room) + ': ' + (a.qty == null ? '?' : a.qty)); }).join(' · ') + '</div>' : '') + (i.manual ? '<div class="muted">✎ ' + esc(i.manual.by) + (i.auto && i.auto.qty != null ? ' · auto said ' + n(i.auto.qty) : '') + '</div>' : '') + '</td>'
+    return '<tr><td>' + mark(i) + ' ' + esc(i.item) + (i.alt ? '<div class="muted">' + i.alt.map(function(a){ return esc((a.method || a.room) + ': ' + (a.qty == null ? '?' : a.qty)); }).join(' · ') + '</div>' : '') + (i.manual ? '<div class="muted">✎ ' + esc(i.manual.by) + (i.auto && i.auto.qty != null ? ' · auto said ' + n(i.auto.qty) : '') + '</div>' : '') + '</td>'
       + '<td class="q"><input inputmode="decimal" data-qty="' + esc(i.id) + '" value="' + (i.qty == null ? '' : esc(i.qty)) + '" placeholder="?" aria-label="Quantity"></td><td>' + esc(i.unit) + '</td><td>' + conf(i) + '</td><td class="muted">' + esc(i.ref) + '</td><td class="muted">' + esc(i.method) + '</td></tr>';
   }).join('');
   /* + ROUND 5: a suggested price shows as a suggestion with its source and an Approve button (staff with the approve role) */
   var mats = arr(t.materials).map(function(m, mi){ var sg = m.unitPrice == null && m.suggested; return '<tr><td>' + esc(m.item) + '</td><td>' + n(m.qty) + '</td><td>' + esc(m.unit) + '</td><td>' + (sg ? '<span class="need">suggested ' + money(m.suggested.unitPrice) + '</span>' : m.unitPrice == null ? '<span class="need">Needs pricing</span>' : money(m.unitPrice)) + '</td><td>' + (m.unitPrice == null ? '' : money(m.unitPrice * m.qty)) + '</td><td class="muted">' + (sg ? 'suggested — source: ' + esc(m.suggested.source) + (can.approve ? ' <button class="gc-at-btn" data-p="papprove" data-t="' + k + '" data-i="' + mi + '">Approve</button>' : '') : esc(m.priceSource || '')) + '</td></tr>'; }).join('');
   var shared = r.supplierShare && r.supplierShare.trades && r.supplierShare.trades[k] && !r.supplierShare.trades[k].revoked;
-  return '<div class="box"><h3>' + esc(TR[k] || k) + ' — quantities <span class="tag dr">' + arr(t.items).length + ' items · ' + (t.blank || 0) + ' blank</span></h3>'
+  var chk = arr(t.items).filter(function(i){ return i.mark !== '✅'; }).length;
+  return '<div class="box"><h3>' + esc(TR[k] || k) + ' — quantities <span class="tag dr">' + arr(t.items).length + ' items · ' + (t.blank || 0) + ' blank · ⚠ ' + chk + ' to review</span></h3>'
     + '<table><thead><tr><th>Item</th><th>Qty</th><th>Unit</th><th>Source</th><th>Sheet</th><th>How</th></tr></thead><tbody>' + items + '</tbody></table>'
     + '<div class="row" style="margin-top:8px"><button class="gc-at-btn" data-p="savequ" data-t="' + k + '">✎ Save my changes (manual wins)</button><span class="muted">A changed quantity is kept as method “manual” — a re-run never overwrites it. The material list is worked out again on the next run.</span></div>'
     + (arr(t.flags).length ? '<ul class="fl" style="margin-top:8px">' + t.flags.map(function(f){ return '<li>⚑ ' + esc(f.text) + '</li>'; }).join('') + '</ul>' : '') + '</div>'
+    + scopeHtml(jobId, k)
     + '<div class="box"><h3>Material list <span class="tag int">INTERNAL — never on the bid site, never to subs or customers</span>' + (ap ? '<span class="tag ok">✅ Approved · ' + esc(ap.by) + '</span>' : '<span class="tag dr">Draft — awaiting approval</span>') + (shared ? '<span class="tag ok">📤 Shared with suppliers (quantities only)</span>' : '') + '</h3>'
     + (mats ? '<table><thead><tr><th>Material</th><th>Qty</th><th>Unit</th><th>Unit price</th><th>Amount</th><th>Price from</th></tr></thead><tbody>' + mats + '</tbody></table>' : '<div class="muted">No material lines — the quantities it needs are blank (answer the questions) or this trade has no assembly rule yet.</div>')
     + '<div class="row" style="margin-top:8px">' + (t.total != null ? '<span>Total <b>' + money(t.total) + '</b></span>' : '<span class="muted">No total — ' + (t.priceNeeded || 0) + ' line' + (t.priceNeeded === 1 ? '' : 's') + ' need a price (nothing is made up).</span>') + (can.approve && t.priceSuggested ? '<button class="gc-at-btn" data-p="papprove" data-t="' + k + '">Approve all suggested (' + t.priceSuggested + ')</button>' : '') + (t.laborHours ? '<span class="muted">Labor ' + n(t.laborHours.hours) + ' h — ' + esc(t.laborHours.from) + '</span>' : '<span class="muted">Labor: none (only from the Rate Book)</span>') + '</div>'
@@ -381,10 +401,15 @@ function rpaint(){
     + '<button data-tab=":np" class="' + (S.tab === ':np' ? 'on' : '') + '">🔎 Needs pricing <span class="b">' + arr(r.needsPricing).filter(function(x){ return x.status !== 'priced'; }).length + '</span></button><button data-tab=":gaps" class="' + (S.tab === ':gaps' ? 'on' : '') + '">🧩 Build plan</button>'
     + (r.pdfLayers ? '<button data-tab=":lay" class="' + (S.tab === ':lay' ? 'on' : '') + '">📑 PDF layers</button>' : '')
     + '<button data-tab=":est" class="' + (S.tab === ':est' ? 'on' : '') + '">🧊 3D estimate</button><button data-tab=":share" class="' + (S.tab === ':share' ? 'on' : '') + '">👁 Subs</button><button data-tab=":rules" class="' + (S.tab === ':rules' ? 'on' : '') + '">⚙ Rules</button><button data-tab=":acc" class="' + (S.tab === ':acc' ? 'on' : '') + '">🎯 Accuracy</button>';
-  var flags = arr(r.flags).map(function(f){ return '<li>⚑ ' + esc(f.text) + '</li>'; }).join('');
+  var flags = arr(r.flags).filter(function(f){ return f.kind !== 'unreadable' && f.kind !== 'gcAsk'; }).map(function(f){ return '<li>⚑ ' + esc(f.text) + '</li>'; }).join('');
+  /* + ESTFIX5: unreadable sheets in a banner (never a silent 0 trades) + the review count */
+  var unr = arr(r.flags).filter(function(f){ return f.kind === 'unreadable'; }), rv = r.review || {};
+  var banner = (unr.length ? '<div class="unr" role="alert">' + unr.map(function(f){ return esc(f.text); }).join('<br>') + '</div>' : '')
+    + (r.facts && r.facts.gcAsk ? '<div class="row" style="margin-top:6px"><button class="gc-at-btn" data-p="gcprime">⚠ Are we the prime? Add GC items</button><span class="muted">No precon / mobilization / demob lines until the lead says GrayCo is the prime.</span></div>' : '')   /* + ESTFIX6 */
+    + (rv.sure != null ? '<div class="row" style="margin-top:6px"><span class="tag ok">✅ ' + (rv.sure || 0) + ' sure (with source)</span><span class="tag dr">⚠ ' + (rv.check || 0) + ' to review</span><span class="muted">Review only the ⚠ lines.</span></div>' : '');
   var head = '<div class="box"><div class="row"><span class="muted">Read ' + esc(s(r.at).slice(0, 16).replace('T', ' ')) + ' · ' + esc(r.source && r.source.sheets) + ' sheets · ' + esc(r.source && r.source.levels) + ' levels · ' + esc(arr(r.questions).length) + ' questions</span>'
     + (r.model3d && r.model3d.ref ? '<button class="gc-at-btn" data-p="3d">🧊 View 3D</button><button class="gc-at-btn" data-p="pb">✎ Open in PlanBuilder</button>' : '') + '<button class="gc-at-btn" data-p="rerun">⚡ Run again</button></div>'
-    + '<div class="muted" style="margin-top:6px">🔵 read straight from a schedule / note · 🟡 measured from the drawing at its scale · ✎ entered by hand · <b style="color:#b0279f">blank</b> = not known → a question in PlanBuilder (never guessed)</div>' + (flags ? '<ul class="fl" style="margin-top:6px">' + flags + '</ul>' : '') + '</div>';
+    + '<div class="muted" style="margin-top:6px">🔵 read straight from a schedule / note · 🟡 measured from the drawing at its scale · ✎ entered by hand · <b style="color:#b0279f">blank</b> = not known → a question in PlanBuilder (never guessed)</div>' + banner + (flags ? '<ul class="fl" style="margin-top:6px">' + flags + '</ul>' : '') + '</div>';
   body.innerHTML = head + (S.tab === ':np' ? npHtml(jobId) : S.tab === ':gaps' ? gapsHtml() : S.tab === ':lay' ? layersHtml(jobId) : S.tab === ':est' ? estimateHtml(jobId) : S.tab === ':share' ? shareHtml(jobId) : S.tab === ':rules' ? rulesHtml() : S.tab === ':acc' ? accHtml(jobId) : tradeHtml(jobId, S.tab));
 }
 function open(jobId, opts){
@@ -418,6 +443,8 @@ function onPanel(e, jobId, p){
     if (!changed) return toast('Nothing changed.');
     return fn({ action: 'manual', jobId: jobId, trade: b.dataset.t, tradeRecord: t }).then(function(x){ return after(x, '✎ Saved — ' + changed + ' change' + (changed > 1 ? 's' : '') + ' (manual wins; approve the list again)'); });
   }
+  if (a === 'subreq') { try { if (W._gcEstFix6 && W._gcEstFix6.requestSubs) return W._gcEstFix6.requestSubs({ pid: jobId, trade: TR[b.dataset.t] || b.dataset.t }); if (W._gcBidPost && W._gcBidPost.open) return W._gcBidPost.open({ pid: jobId }); } catch (x) {} return toast('Open the job and use 📢 Put on bid portal.'); }   /* + ESTFIX6 */
+  if (a === 'gcprime') { var op = openProject(), lid = op && (op.leadId || op.id); if (!(W._gcPrimeSub && W._gcPrimeSub.set) || !lid) return toast('Mark the lead 🏛 Prime on the lead first.'); return W._gcPrimeSub.set(lid, 'prime').then(function(ok){ if (ok) toast('🏛 Marked PRIME — ⚡ Run again to add the GC items'); }); }   /* + ESTFIX6 */   /* + ESTFIX5 */
   if (a === 'papprove') { var pb = { action: 'price-approve', jobId: jobId, trade: b.dataset.t }; if (b.dataset.i != null) pb.index = +b.dataset.i; return fn(pb).then(function(x){ return after(x, '✅ Price' + (x && x.approved > 1 ? 's' : '') + ' approved'); }); }
   if (a === 'approve' || a === 'unapprove') { var tr = r.trades[b.dataset.t]; return fn({ action: a, jobId: jobId, trade: b.dataset.t, sig: C.matSig(tr.materials) }).then(function(x){ return after(x, a === 'approve' ? '✅ Approved' : 'Approval taken back'); }); }
   if (a === 'share' || a === 'unshare') return fn({ action: a === 'share' ? 'share-suppliers' : 'unshare-suppliers', jobId: jobId, trade: b.dataset.t }).then(function(x){ return after(x, a === 'share' ? '📤 Suppliers can see the quantities (with the "do your own takeoff" notice)' : 'No longer shared'); });

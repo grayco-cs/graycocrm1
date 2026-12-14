@@ -115,6 +115,12 @@ function staffOnly(mail){
   return all.every(function(a){ const d = a.split('@')[1] || ''; return STAFF_DOMAIN.test(d) || staffMail().isStaffEmail(a); });
 }
 function staffMail(){ return require('./staff-mail.js'); }
+/* patch GCDOCS: a COI request to OUR insurance agent (custquiet tag 'insurer'): exactly ONE outside address (the agent), the rest ours */
+function insurerOnly(mail){
+  const all = addrList(mail && mail.to).concat(addrList(mail && mail.cc), addrList(mail && mail.bcc));
+  const out = all.filter(function(a){ return !STAFF_DOMAIN.test(a.split('@')[1] || ''); });
+  return out.length === 1 && addrList(mail && mail.to).indexOf(out[0]) >= 0;
+}
 function bodyText(opts){ const b = opts && opts.body; return typeof b === 'string' ? b : (b && typeof b.toString === 'function' && !(b instanceof ArrayBuffer) ? s(b) : ''); }
 function bodyJson(opts){ try { return JSON.parse(bodyText(opts)); } catch (e) { return null; } }
 
@@ -213,6 +219,7 @@ async function guardedFetch(raw, url, opts){
   /* patch RESETMAIL (owner 11/13: a sub's "Forgot password" never arrived): a sign-in code or password-reset link the person
      just asked for (tagged custquiet.run('reply', …)) is e-mailed in data-entry mode too — it is not GrayCo reaching out. */
   if (c && c.mail && safetyTag() === 'subdoc' && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (a denied COI / W-9, to that sub)'); } catch (e) {} c = null; }   /* patch SUBDOCDENY */
+  if (c && c.mail && safetyTag() === 'insurer' && insurerOnly(bodyJson(o)) && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (COI request to our insurance agent)'); } catch (e) {} c = null; }   /* patch GCDOCS: to OUR insurer, not a customer */
   if (c && c.mail && safetyTag() === 'reply' && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (sign-in / reset the person asked for)'); } catch (e) {} c = null; }
   /* patch BIDINVITE (owner 11/20: "I need to be able to send links right now to subs to sign up for the portal, with data entry still on"):
      a bid invite / sign-up link to a SUB or SUPPLIER (tagged custquiet.run('trade', …) — bid-hub invite / signuplink, subportal invite-send)

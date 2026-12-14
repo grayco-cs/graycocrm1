@@ -200,6 +200,7 @@ async function gcView(data, p, opts){
   let schedRows = data && Array.isArray(data.schedule) ? data.schedule : null;   /* patch PORTALSCHED: the plan steps are checked against the real schedule */
   if (!schedRows) { try { schedRows = arr((await C.kvRead(['schedule'])).schedule); } catch (e) { schedRows = []; } }
   const docs = docsForGc(await companyDocs());   /* patch COMPANYDOCS: only the ones marked "share with GCs" */
+  try { (await require('./gcdocs.js').gcDocs(p.id)).forEach(function(d){ docs.push(d); }); } catch (e) {}   /* patch GCDOCS: this job's own W-9 / COI / schedule of values */
   const out = {
     ok: true, kind: 'gc', office: { phone: OFFICE_PHONE },
     company: gcCompany(data, p),
@@ -416,7 +417,8 @@ async function fileAttachment(ref, name){
   if (buf.length > 15 * 1024 * 1024) throw new Error('the file is too big to attach');
   return { filename: clip(name || ('GrayCo ' + m[1].slice(-12)), 120), content: buf.toString('base64') };
 }
-async function onApproved(item){
+async function onApproved(item, now){
+  if (item && (item.kind === 'gcp_sov' || item.kind === 'gcp_paper')) return require('./gcdocs.js').onApproved(item, now);   /* patch GCDOCS */
   const m = item.meta || {}, C = core();
   let data = {}; try { data = await C.crmData(true); } catch (e) {}
   const p = m.pid ? C.findProject(data, m.pid) : null;

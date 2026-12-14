@@ -165,6 +165,18 @@ function readFromDoc(pid, docId){
 /* an approved suggestion (srvapply op set_billing) — a setup a person saved after the suggestion wins */
 function applyApproved(a){
   var d = (a && a.data) || {}, p = proj(d.pid || a.pid); if (!p) return null;
+  /* patch GCDOCS: an approved schedule of values (🛡 GC paperwork) → the job's schedule of values for pay apps; the billing setup is not touched.
+     A job that already bills pay apps keeps its lines (a person changes them in 🏗 Pay apps). */
+  if (d.sovOnly) {
+    var live = (Array.isArray(p.sov) ? p.sov : []).filter(function(x){ return x && x.id && !x.removed; });
+    if (live.length && (Array.isArray(p.payApps) ? p.payApps : []).some(function(x){ return x && !x.removed; })) return { ok: true, note: 'the job already bills pay apps — its schedule of values is kept' };
+    var lines = (Array.isArray(d.sov) ? d.sov : []).filter(function(x){ return x && x.id && isFinite(parseFloat(x.value)); }).map(function(x){ return { id: s(x.id), desc: s(x.desc).slice(0, 120), value: Math.round(parseFloat(x.value) * 100) / 100, co: false, from: 'gcdocs' }; });
+    if (!lines.length) return { ok: false, note: 'no lines' };
+    var sp = { sov: lines, sovApprovedAt: s(d.at) || nowIso(), sovApprovedBy: s(a.approvedBy) || 'approved card' };
+    if (d.retainagePct != null && isFinite(parseFloat(d.retainagePct)) && (p.retainagePct == null || p.retainagePct === '')) sp.retainagePct = parseFloat(d.retainagePct);
+    patchJob(p.id, sp, 'schedule of values approved').catch(warn);
+    return { ok: true, note: 'schedule of values set (' + lines.length + ' lines)' };
+  }
   if (p.billing && s(p.billing.setAt) && Date.parse(p.billing.setAt) > Date.parse(s(d.at) || 0) && !p.billing.source) return { ok: true, note: 'a person set the billing after the suggestion — kept' };
   var b = C.clean(d.setup || {}); b.source = { file: s(d.file), docId: s(d.docId), at: s(d.at), by: s(a.approvedBy) || 'approved card' }; b.setAt = nowIso(); b.setBy = s(a.approvedBy) || 'approved card';
   if (p.billing && p.billing.seen100At) b.seen100At = p.billing.seen100At;

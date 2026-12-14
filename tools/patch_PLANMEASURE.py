@@ -6,7 +6,7 @@ import os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAGE = os.path.join(ROOT, 'subportal', 'index.html')
-NEW = 'index-DtDTRNhU.js'   # subportal-app `npm run build` with patch PLANMEASURE + PLANDLHOT (plans never held for an unfinished profile, fresh links, browser ZIP) + approval gate, apology card
+NEW = 'index-vk_SUIv_.js'   # subportal-app `npm run build` (r240: + BIDNOTICE job mark, new trades) with patch PLANMEASURE + PLANDLHOT (plans never held for an unfinished profile, fresh links, browser ZIP) + approval gate, apology card
 
 def main():
     if not os.path.exists(os.path.join(ROOT, 'subportal', 'assets', NEW)):

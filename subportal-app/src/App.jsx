@@ -4246,6 +4246,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
       <Btn variant="ghost" size="sm" icon={ChevronLeft} onClick={onBack} style={{ marginBottom: 20 }}>
         {t.back}
       </Btn>
+      <div data-bn-job={job.id} />   {/* patch BIDNOTICE: 📣 notices / Notice to bidders mount (bidnotice-ui.js) */}
       {user.role === 'sub' && <BnSubBanner job={job} lang={t === T.es ? 'es' : 'en'} showToast={showToast} />}   {/* patch BIDNOTE: GrayCo's notes on their bid + Reply + Update my bid */}
 
       {/* EDIT JOB PANEL — shown as an overlay card when editing */}

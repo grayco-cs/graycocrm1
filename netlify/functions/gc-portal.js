@@ -175,6 +175,11 @@ exports.handler = async function(event){
         const list = (await C.grayCoPhotos(p.id, recs || [])).concat(cc).sort(function(a, x){ return a.at < x.at ? 1 : -1; });
         return reply(200, headers, { ok: true, photos: list });
       }
+      if (action === 'gc-doc' && /^gcd_/.test(s(b.id))) {   /* patch GCDOCS: this job's own W-9 / COI / schedule of values */
+        const f = await require('./_lib/gcdocs.js').gcDocFile(p.id, s(b.id));
+        if (!f) return reply(404, headers, { ok: false, error: 'That document is not available.' });
+        return reply(200, headers, { ok: true, url: await G.docSigned(f.ref), name: f.name });
+      }
       if (action === 'gc-doc') {
         const d = (await G.companyDocs()).find(function(x){ return x.id === s(b.id); });
         if (!d || !G.docShared(d)) return reply(404, headers, { ok: false, error: 'That document is not available.' });   /* patch COMPANYDOCS: only "share with GCs" */

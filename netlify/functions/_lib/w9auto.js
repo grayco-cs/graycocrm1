@@ -41,6 +41,7 @@ const PDF = require('./w9pdf.js');
 
 const TZ = 'America/Chicago';
 const STATE = 'gc_w9_dated_state', CFG = 'gc_w9_dated_cfg', INFO = 'gc_w9_info', KIND = 'w9_reply', ATT = 'w9dated';
+const SIG = 'gc_w9_signature';   /* patch GCDOCS: GrayCo's W-9 signature (strokes, 0–1 box units), service-only */
 const BLANK = 'w9/GrayCo-W-9-4ad8a7807c2d45df.pdf';
 const MISSING = 'GrayCo’s W-9 needs a detail the CRM does not have yet — an admin or the office enters it once on the W-9 card.';
 const UNSIGNED = 'unsigned — sign before sending';
@@ -84,7 +85,16 @@ const _D = {
   payroll: async function(){ try { const v = (await C().kvRead(['payrollSettings'])).payrollSettings; return obj(v); } catch (e) { return {}; } },
   /* a GrayCo signature saved in the CRM (strokes, 0–1 box units) — the CRM keeps none today (contracts and proposals leave
      GrayCo's line blank), so this is null and the W-9 stays unsigned. Never made up. */
-  signature: async function(){ return null; },
+  signature: async function(){   /* patch GCDOCS: an admin's drawn signature (gc-docs.js w9sign), kept ONLY in the service-only table (never gc_kv) */
+    try { const r = await fetch(L().sbUrl() + '/rest/v1/gc_lead_inbox_kv?select=value&key=eq.' + encodeURIComponent(SIG), { headers: L().svcH() }); if (!r.ok) return null;
+      const rows = await r.json(); const v = Array.isArray(rows) && rows[0] ? obj(rows[0].value) : {}; return Array.isArray(v.strokes) && v.strokes.length ? { strokes: v.strokes, by: s(v.by), at: s(v.at) } : null; } catch (e) { return null; }
+  },
+  sigPut: async function(v){
+    const r = await fetch(L().sbUrl() + '/rest/v1/gc_lead_inbox_kv?on_conflict=key', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }, L().svcH()),
+      body: JSON.stringify({ key: SIG, value: v, updated_at: new Date(_D.now()).toISOString() }) });
+    if (!r.ok) throw new Error('the private store did not take it (' + r.status + ')');
+    return true;
+  },
   blank: async function(){
     if (BLANK_BUF) return BLANK_BUF;
     for (const f of blankPaths()) { try { const b = fs.readFileSync(f); if (b.length > 1000) return (BLANK_BUF = b); } catch (e) {} }
@@ -361,6 +371,14 @@ async function onPortal(o){
     quote: d.quote, auto: true, by: 'CRM (portal request)', pid: o.pid, jobName: o.jobName }));
 }
 
-module.exports = { detect, newPart, queueReply, onInbound, onPortal, dated, attachment, portalRef, base, cfg, cfgSet, canSee, isGrayCoW9, today, mdy, nice, fileName,
+/* patch GCDOCS: an admin draws GrayCo's signature once (strokes in 0–1 box units); the next W-9 carries it */
+async function sigSet(strokes, who){
+  const clean = (Array.isArray(strokes) ? strokes : []).slice(0, 60).map(function(x){ return (Array.isArray(x) ? x : []).slice(0, 400).filter(function(p){ return Array.isArray(p) && isFinite(p[0]) && isFinite(p[1]); }).map(function(p){ return [Math.round(Math.max(0, Math.min(1, +p[0])) * 1000) / 1000, Math.round(Math.max(0, Math.min(1, +p[1])) * 1000) / 1000]; }); }).filter(function(x){ return x.length > 1; });
+  if (clean.length < 1) return { ok: false, error: 'Sign in the box first.' };
+  try { await _D.sigPut({ strokes: clean, by: s(who && who.email), at: new Date(_D.now()).toISOString() }); } catch (e) { return { ok: false, error: 'Could not save the signature — try again.' }; }
+  try { await _D.kvPut(STATE, {}); } catch (e) {}
+  return { ok: true };
+}
+module.exports = { sigSet, SIG, detect, newPart, queueReply, onInbound, onPortal, dated, attachment, portalRef, base, cfg, cfgSet, canSee, isGrayCoW9, today, mdy, nice, fileName,
   info, infoSet, pub, mask, layout, SPOT, ENTITIES, UNSIGNED, BLANK, missingText,
   KIND, ATT, STATE, CFG, INFO, MISSING, _D, _reset: function(){ MEM = null; BLANK_BUF = null; } };

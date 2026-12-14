@@ -15,6 +15,8 @@
 
 const s = v => (v == null ? '' : String(v)).trim();
 const up = v => s(v).toUpperCase();
+/* + ESTFIX5: a schedule / legend row that is a NOTE (a sentence: "CONTRACTOR SHALL VERIFY …") is not an item */
+export const noteLike = t => { const x = s(t), w = x.split(/\s+/).filter(Boolean).length; return /\b(SHALL|CONTRACTOR|VERIFY|REFER\s+TO|SEE\s+(SHEET|DETAIL|SPEC)|COORDINATE|UNLESS\s+OTHERWISE|PROVIDE\s+ALL|ALL\s+WORK)\b/i.test(x) || (w >= 6 && /[.;]$/.test(x)) || w >= 16; };
 const norm = v => s(v).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 export const CODE_RE = /^[A-Z]{1,6}-\d{1,3}[A-Z]?$/;
 const MARK_RE = /^[A-Z]?\d{1,4}[A-Z]?(\.\d{1,2})?[A-Z]?$/;
@@ -588,7 +590,7 @@ export function placeTagged(set, trades) {
   const KIND = it => it.trade === 'electrical' ? (/panel/.test(it.look || '') ? 'panel' : 'light') : it.trade === 'plumbing' ? 'fixture' : it.trade === 'fire' ? 'head' : /diffuser/.test(it.look || '') ? 'diffuser' : 'unit';
   const LD = { hvac: 'M', plumbing: 'P', electrical: 'E', fire: 'FP' }; let n = 0;
   Object.values(trades).forEach(t => (t.items || []).forEach(it => {
-    if (!it.at || !it.at.length || !LD[it.trade]) return;
+    if (!it.at || !it.at.length || !LD[it.trade] || noteLike(String(it.item || '').replace(/^.*? — /, ''))) return;   /* + ESTFIX5: a note is never placed */
     const L = set.layers[LD[it.trade]] = set.layers[LD[it.trade]] || { disc: LD[it.trade], items: [], sheets: [], counts: {}, notes: [] };
     const f = set.footprint;
     it.at.forEach(p => { if (f && (p.x < f.x0 || p.x > f.x1 || p.y < f.y0 || p.y > f.y1)) return; if (L.items.some(o => o.tag === it.tag && Math.hypot(o.x - p.x, o.y - p.y) < 1.5)) return; L.items.push({ type: KIND(it), x: p.x, y: p.y, level: p.level, sheet: p.sheet, tag: it.tag, typeId: it.type || '', label: it.item, fromSchedule: true }); n++; });
@@ -689,7 +691,8 @@ export function applyCommercial(T, set, extra = []) {
   }
   if (C.typeSched) reconcileOpenings(B, trades, C, set);
   else if ((C.windowTypes || []).length && trades.windows) reconcileOpenings(B, trades, C, set, true);
-  Object.entries(trades).forEach(([k, t]) => { B(k).items.push(...t.items); B(k).flags.push(...t.flags); });
+  Object.entries(trades).forEach(([k, t]) => { const keep = t.items.filter(i => !noteLike(String(i.item || '').replace(/^.*? — /, ''))); B(k).items.push(...keep); B(k).flags.push(...t.flags);
+    if (keep.length < t.items.length) B(k).flags.push({ kind: 'legend', text: `${t.items.length - keep.length} schedule row${t.items.length - keep.length > 1 ? 's' : ''} read as a note (a sentence) — left out.` }); });   /* + ESTFIX5 */
   // finish codes → names / types
   const key = C.finishKey; if (!Object.keys(key).length) return { C };
   ['flooring', 'trim', 'paint', 'ceilings', 'drywall'].forEach(k => (T[k] ? T[k].items : []).forEach(it => {
@@ -744,7 +747,7 @@ function reconcileOpenings(B, trades, C, set, winOnly = false) {
 /** the finish legend for the 3D panel / the auto takeoff panel: [{ code, label, desc, mfr, product, type, look, field, sheet }] */
 export function finishLegend(set, extra = []) {
   const key = commercialOf(set).finishKey;
-  return Object.values(key).map(k => { const t = typeOf(k.desc + ' ' + (k.product || ''), 'finish', extra); return { code: k.code, label: finishOf(k.code, key, extra).label, desc: k.desc, mfr: k.mfr, product: k.product, type: t ? t.id : '', look: t ? t.look : '', field: t ? t.field : '', sheet: k.sheet }; });
+  return Object.values(key).filter(k => !noteLike(k.desc)).map(k => { const t = typeOf(k.desc + ' ' + (k.product || ''), 'finish', extra);   /* + ESTFIX5: notes are not finishes */ return { code: k.code, label: finishOf(k.code, key, extra).label, desc: k.desc, mfr: k.mfr, product: k.product, type: t ? t.id : '', look: t ? t.look : '', field: t ? t.field : '', sheet: k.sheet }; });
 }
 
 // ---------------------------------------------------------------- 🔎 Needs pricing (brand + what it is + where to find it)

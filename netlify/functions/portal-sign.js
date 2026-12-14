@@ -591,6 +591,8 @@ async function sign(event, pid, body){
   /* patch ESTREVIEW (owner decision 3): an estimate / contract signed → deposit invoice draft + welcome note + draft schedule, three
      ✅ Approvals cards for the PM (nothing sent or scheduled until approved; made in data-entry mode too) — _lib/estkickoff.js */
   if (r.kind === 'estimate' || r.kind === 'contract') { try { await require('./_lib/estkickoff.js').onSigned({ data: data, p: p, r: r, at: at }); } catch (e) { try { console.log('[portal-sign] kickoff cards: ' + (e && e.message)); } catch (x) {} } }
+  /* patch GCDOCS: a signed proposal → COI request to OUR insurer, W-9 in this customer's portal, schedule of values draft (once per job) */
+  if (r.kind === 'estimate' || r.kind === 'contract') { try { await require('./_lib/gcdocs.js').trigger({ data: data, p: p, why: 'proposal_signed' }); } catch (e) { try { console.log('[portal-sign] gc paperwork: ' + (e && e.message)); } catch (x) {} } }
   /* tell the people: the office (a to-do), the PM (an e-mail), the customer (their copy, at once — owner rule) */
   const pm = pmFull(data, p), jobName = T(p.name) || 'the job';
   const refused = picks ? chs.filter(function(c){ return picks[s(c.id)] === 'no'; }).map(function(c){ return T(c.n); }) : [];   /* patch SDS */

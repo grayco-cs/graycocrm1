@@ -18,6 +18,12 @@
 // unless the owner's Rate Book gives hours); a price is never made up (unpriced → unitPrice null, "price needed").
 
 import { placeTagged, applyCommercial, finishResolver, needsPricing, finishLegend, gapsOf } from './commercial.js';
+/* + ESTFIX5: the shared estimate-review rules (/estfix-core.js — a UMD file: the page / worker get self.GCEstFix, Node the CommonJS export) */
+import * as EFNS from '../../estfix-core.js';
+const EF = (typeof self !== 'undefined' && self.GCEstFix) || (EFNS && EFNS.default) || EFNS;
+/* + ESTFIX6: the owner's pricing + accuracy rules (/estfix6-core.js): labor → 🔎 Sub needed, GC block only when prime, cited scope lines */
+import * as E6NS from '../../estfix6-core.js';
+const E6 = (typeof self !== 'undefined' && self.GCEstFix6) || (E6NS && E6NS.default) || E6NS;
 
 export const VERSION = 1;
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100, hyp = Math.hypot;
@@ -29,7 +35,8 @@ export const TRADES = [
   ['framing', 'Framing'], ['drywall', 'Drywall'], ['insulation', 'Insulation'], ['paint', 'Paint'], ['flooring', 'Flooring'],
   ['trim', 'Base & trim'], ['doors', 'Doors'], ['windows', 'Windows'], ['ceilings', 'ACT ceilings'], ['concrete', 'Concrete'],
   ['plumbing', 'Plumbing'], ['hvac', 'HVAC'], ['electrical', 'Electrical'], ['fire', 'Fire protection'], ['site', 'Site / civil'],
-  ['specialties', 'Specialties'], ['casework', 'Casework & tops'], ['stairs', 'Stairs, decks & railings']
+  ['specialties', 'Specialties'], ['casework', 'Casework & tops'], ['stairs', 'Stairs, decks & railings'],
+  ['gc', 'General conditions'], ['metal', 'Metal building'], ['masonry', 'CMU / masonry'], ['eifs', 'EIFS']   /* + ESTFIX5 templates */
 ];
 export const TRADE_NAME = Object.fromEntries(TRADES);
 
@@ -139,6 +146,8 @@ export function stoneLines(set) {
   const kinds = new Map();
   (set.sheets || []).forEach(sh => { const T = sh.texts || [];
     T.forEach(t => { const m = /\b(CULTURED STONE|NATURAL (?:THIN )?STONE|THIN STONE|STONE VENEER|MANUFACTURED STONE|BRICK VENEER|STONE WAINSCOT)\b/i.exec(String(t.text || '')); if (!m) return;
+      if (EF.inLegend(t, T) || /LEGEND|SYMBOL/i.test(String(sh.title || ''))) return;
+      if (sh.disc === 'C' || EF.isSentence(t.text) || /CRUSHED|BEDDING|BACKFILL|AGGREGATE|GRAVEL|RIP-?\s?RAP|LIMESTONE/i.test(String(t.text || ''))) return;   /* + ESTFIX5: "crushed or natural stone" in a civil / pipe-bedding note is not a veneer */   /* + ESTFIX5: a hatch / material legend names every material it COULD use — no veneer from a legend alone */
       const k = m[1].toUpperCase(), e = kinds.get(k) || { name: k, sheets: new Set(), interior: false }; e.sheets.add(sh.number || '?'); if (/HEARTH|FIREPLACE|INTERIOR/i.test(String(sh.title || '') + ' ' + T.filter(q => Math.hypot((q.cx ?? q.x) - (t.cx ?? t.x), (q.cy ?? q.y) - (t.cy ?? t.y)) < 50).map(q => q.text).join(' '))) e.interior = true; kinds.set(k, e); });
   });
   if (!kinds.size) return [];
@@ -152,6 +161,25 @@ export function stoneLines(set) {
     needsInfo: e.interior ? 'the surround size (an interior elevation dimension)' : height ? 'the wall lengths that get stone (elevations)' : 'the stone height — no T.O. STONE / wainscot height is printed' }));
 }
 const flag = (kind, text, extra) => Object.assign({ kind, text }, extra || {});
+/* + ESTFIX5: one sheet's words as printed lines (text runs on the same baseline joined, top to bottom) — what the stated-quantity
+   and readability rules read */
+export function sheetLines(sh) {
+  const T = (sh && sh.texts || []).filter(t => s(t.text) && !t.rot).slice().sort((a, b) => (a.y - b.y) || (a.x - b.x)), rows = [];
+  T.forEach(t => { const r = rows.length ? rows[rows.length - 1] : null; if (r && Math.abs(r.y - t.y) <= Math.max(1.5, (t.h || 8) * 0.45)) r.parts.push(t); else rows.push({ y: t.y, parts: [t] }); });
+  return rows.map(r => r.parts.sort((a, b) => a.x - b.x).map(t => s(t.text)).join(' ')).join('\n');
+}
+/** + ESTFIX5: what a set states and which sheets cannot be read → { pages, unreadable: [{sheet, why}], allUnreadable, walls, stated, templates } */
+export function setFacts(set, role) {
+  const sheets = set.sheets || [], pages = sheets.map(sh => ({ sheet: s(sh.number) || 'page ' + ((sh.i ?? 0) + 1), text: sheetLines(sh), sh }));
+  const unreadable = pages.map(p => { const r = EF.readability(p.text); return p.sh.scan && !r.ok ? { sheet: p.sheet, why: 'a scanned picture (no words in the PDF)' } : !r.ok && (/garbled/.test(r.why) || !s(p.text)) ? { sheet: p.sheet, why: r.why } : null; }).filter(Boolean);
+  const all = pages.map(p => p.text).join('\n'), stated = EF.statedQuantities(pages.filter(p => EF.readability(p.text).ok));
+  const walls = EF.wallSystems(all);
+  /* + ESTFIX6: the GC block only when GrayCo is the PRIME (role); unknown → no GC lines + "⚠ Are we the prime? Add GC items" */
+  const gc = E6.gcDecision(role), commercial = sheets.some(x => /^(C|S|M|E|P|FP)$/.test(s(x.disc))) || stated.some(q => q.kind === 'building');
+  return { pages, unreadable, allUnreadable: !pages.length || unreadable.length === pages.length, walls, stated, gyp: E6.statesGyp(all), all,
+    gcAsk: gc.ask && commercial && unreadable.length !== pages.length, role: gc.role,
+    templates: unreadable.length === pages.length ? [] : EF.templatesFor({ text: all, sheets: sheets.map(x => ({ number: x.number, disc: x.disc, title: x.title })), stated, role: gc.role }) };
+}
 
 /**
  * set: planreader.buildSet(...) output. opts: { answers }. → { trades: { <trade>: { items, flags } }, flags, questions, levels }
@@ -166,7 +194,11 @@ export function tradesFromSet(set, opts = {}) {
   const sp = set.spec || { rooms: [], doors: [], windows: [] };
   const sheets = set.sheets || [];
   const levels = set.levels || [];
-  if (!levels.length) fl(null, flag('noPlan', (set.cantRead && set.cantRead[0]) || 'No floor plan could be read from this set — nothing was measured.'));
+  /* + ESTFIX5: scanned / garbled sheets are said out loud ("⚠ Unreadable plans — scan/OCR needed"), never a silent 0 trades */
+  const FX = setFacts(set, opts.role != null ? opts.role : set.role);
+  if (FX.unreadable.length) fl(null, flag('unreadable', `${EF.UNREADABLE}: ${FX.allUnreadable ? 'no sheet of this set has readable words' : FX.unreadable.length + ' of ' + FX.pages.length + ' sheets have no readable words'} — ${FX.unreadable.slice(0, 12).map(u => u.sheet + ' (' + u.why + ')').join('; ')}${FX.unreadable.length > 12 ? ' …' : ''}. Nothing is taken off those sheets; OCR them (or upload a text PDF) and run it again.`, { sheets: FX.unreadable.map(u => u.sheet).slice(0, 200), all: FX.allUnreadable }));
+  if (FX.gcAsk) fl(null, flag('gcAsk', `${E6.GC_ASK} — the bid role (prime / sub) is not set on the lead, so no precon / mobilization / demob lines were added.`));   /* + ESTFIX6 */
+  if (!levels.length && !FX.allUnreadable) fl(null, flag('noPlan', (set.cantRead && set.cantRead[0]) || 'No floor plan could be read from this set — nothing was measured.'));
 
   // the schedules (blue when a row states a count)
   const doorRows = sp.doors.filter(r => r.mark), winRows = sp.windows.filter(r => r.mark);
@@ -247,6 +279,23 @@ export function tradesFromSet(set, opts = {}) {
     const dwWall = hOk ? wallSFint * 2 + wallSFext - openInt * 2 - openExt : null;
     add(item('drywall', 'Wall board (both faces of interior walls, inside face of exterior walls, less openings)', dwWall, 'SF', levelRef, 'measured: wall LF × stated height − openings' + (hOk ? '' : WAIT_H), 'yellow'));
     add(item('insulation', 'Exterior wall insulation (less openings)', hOk ? wallSFext - openExt : null, 'SF', levelRef, 'measured: exterior wall LF × stated height − openings' + (hOk ? '' : WAIT_H), 'yellow', { note: 'insulated exterior walls assumed — check the wall types' }));
+    /* + ESTFIX5: the wall system the plans state comes BEFORE the stud rules — metal building panels / CMU exterior walls are not
+       stud framed (and a metal building's wall insulation comes with its package) */
+    if (FX.walls.notStud) {
+      const sys = FX.walls.metal ? 'metal building wall panels' : 'CMU', tr = FX.walls.metal ? 'metal' : 'masonry', ex = T.framing.items.find(i => i.item === 'Exterior wall');
+      if (ex) { T.framing.items.splice(T.framing.items.indexOf(ex), 1); add(Object.assign({}, ex, { trade: tr, item: `Exterior wall length — ${sys} (not stud framed)`, method: ex.method + ' — the plans call the exterior walls ' + sys })); }
+      const dwi = T.drywall.items.find(i => /^Wall board/.test(i.item)); if (dwi) Object.assign(dwi, { item: 'Wall board (both faces of interior walls, less openings)', qty: hOk ? r1(Math.max(0, wallSFint * 2 - openInt * 2)) : null, method: 'measured: interior wall LF × stated height − openings (the exterior walls are ' + sys + ')' + (hOk ? '' : WAIT_H) });
+      if (FX.walls.metal) { T.insulation.items = T.insulation.items.filter(i => !/^Exterior wall insulation/.test(i.item)); fl('insulation', flag('walls', 'Exterior wall insulation is part of the metal building package (see Metal building) — not taken off as batts.')); }
+      fl('framing', flag('walls', `The plans call the exterior walls ${sys}${FX.walls.eifs ? ' (with EIFS)' : ''} — exterior studs / plates are not taken off; only interior walls are framed.`));
+      /* + ESTFIX6 (blind test: drywall on a metal building + CMU wash building): with that wall system and NO gypsum / stud words on
+         the documents, interior walls are not assumed to be studs + drywall — a ⚠ question, not a line */
+      if (!FX.gyp) {
+        const iw = T.framing.items.find(i => i.item === 'Interior wall'), lf = iw && iw.qty;
+        T.framing.items = T.framing.items.filter(i => i.item !== 'Interior wall');
+        T.drywall.items = T.drywall.items.filter(i => !/^Wall board/.test(i.item));
+        fl(null, flag('question', `⚠ Question: the plans state ${sys}${FX.walls.cmu && FX.walls.metal ? ' and CMU' : ''} and never call for gypsum board or studs — ${lf ? 'the ' + lf + ' LF of interior walls measured are' : 'interior walls are'} not taken off as stud + drywall. What are the interior walls?`, { sheet: levelRef }));
+      }
+    }
     if (stdHeightOpenings) fl('drywall', flag('openingHeight', `${stdHeightOpenings} opening${stdHeightOpenings > 1 ? 's have' : ' has'} no scheduled size — a standard height (doors 6'-8", windows 4'-0") was taken off the wall area.`));
   }
 
@@ -390,7 +439,20 @@ export function tradesFromSet(set, opts = {}) {
   /* + ROUND 5: symbols counted from the discipline's own SYMBOL legend — a filled dot matched by size is counted (🟡); an open
      ring / circle is a common shape, so its count goes to review (blank with the count shown); other line work is not counted */
   const SYM_TRADE = { FP: 'fire', P: 'plumbing', E: 'electrical', M: 'hvac' }, symDisc = new Set();
-  (set.symbols || []).forEach(x => {
+  /* + ESTFIX5: legend noise — a legend row that is a sentence (a note) is not a symbol; the same symbol in two legends (the gas line on
+     the plumbing AND the mechanical legend) is counted ONCE (the discipline whose trade it names, else the bigger count) */
+  const symOnce = new Map();
+  (set.symbols || []).filter(x => x && s(x.desc) && !EF.isSentence(x.desc)).forEach(x => { const k = EF.normDesc(x.desc), o = symOnce.get(k), sc = EF.scopeOf(x.desc);
+    const better = !o || (sc && SYM_TRADE[x.disc] === sc.trade && SYM_TRADE[o.disc] !== sc.trade) || (!(sc && SYM_TRADE[o.disc] === sc.trade) && (x.n || 0) > (o.n || 0));
+    if (better) { if (o) x = Object.assign({}, x, { alsoIn: [o.legendSheet].concat(o.alsoIn || []) }); symOnce.set(k, x); } else symOnce.set(k, Object.assign({}, o, { alsoIn: (o.alsoIn || []).concat([x.legendSheet]) })); });
+  const symDropped = (set.symbols || []).length - symOnce.size; if (symDropped > 0) fl(null, flag('legend', `${symDropped} legend row${symDropped > 1 ? 's' : ''} left out — a note / sentence, or the same symbol on a second legend (counted once).`));
+  const symSig = new Map();   /* + ESTFIX5: two legend rows matched to the SAME marks (same shape, same count, same sheets) cannot both be right — count once, the other to review */
+  [...symOnce.values()].forEach(x => {
+    const sig = x.kind === 'dot' && x.n ? [x.disc, x.n, (x.per || []).join(',')].join('|') : '';
+    if (sig && symSig.has(sig)) { symDisc.add(x.disc); const tr0 = SYM_TRADE[x.disc], nm = x.desc.charAt(0) + x.desc.slice(1).toLowerCase();
+      add(item(tr0, nm, null, 'EA', [x.legendSheet, ...x.sheets].join(' / '), `the same ${x.n} marks also matched "${symSig.get(sig)}" — counted once there; count this one by hand`, null, { symbol: true, review: true, alt: [{ method: 'the same marks as ' + symSig.get(sig), qty: x.n }] }));
+      fl(tr0, flag('legend', `"${nm}" and "${symSig.get(sig)}" matched the same ${x.n} marks — counted once (not ${x.n} + ${x.n}).`)); return; }
+    if (sig) symSig.set(sig, x.desc.charAt(0) + x.desc.slice(1).toLowerCase());
     symDisc.add(x.disc); const tr = SYM_TRADE[x.disc], name = x.desc.charAt(0) + x.desc.slice(1).toLowerCase(), ref = [x.legendSheet, ...x.sheets].join(' / ');
     const skip = x.skipped.length ? `; left out (they repeat a floor): ${x.skipped.join(', ')}` : '';
     if (x.kind === 'dot' && x.n) add(item(tr, name, x.n, 'EA', ref, `legend symbol (${x.legendSheet}) matched on the plans by shape and size: ${x.per.join(', ')}${skip}`, 'yellow', { symbol: true }));
@@ -402,7 +464,9 @@ export function tradesFromSet(set, opts = {}) {
   const heads = cnt('FP', 'head'); if (heads.length && !(set.symbols || []).some(x => x.disc === 'FP' && x.n)) add(item('fire', 'Sprinkler head', heads.length, 'EA', refs('FP'), 'counted: head symbols on the fire protection sheets', 'yellow'));
   const cols = cnt('S', 'column'); if (cols.length) add(item('concrete', 'Column (footing locations)', cols.length, 'EA', refs('S') || levelRef, 'counted: columns in the drawing', 'yellow'));
   const ftg = cnt('S', 'footing'); if (ftg.length) { const unsized = ftg.filter(f => !f.size); add(item('concrete', 'Spread footing', ftg.length, 'EA', refs('S'), 'counted: footing marks on the foundation plan', 'yellow')); if (unsized.length) fl('concrete', flag('footing', `${unsized.length} footing${unsized.length > 1 ? 's have' : ' has'} no size in a footing schedule.`)); }
-  if (Lr.S && Lr.S.slab) {
+  const slabSaid = FX.pages.some(p => p.text.split('\n').some(l => /\bSLAB\b/i.test(l) && !E6.negated(l)));   /* + ESTFIX6: "SLAB BY OTHERS" / "EXISTING SLAB" is not ours */
+  if (Lr.S && Lr.S.slab && !slabSaid && FX.pages.some(p => /\bSLAB\b/i.test(p.text))) fl(null, flag('question', '⚠ Question: the only slab notes say by others / existing — no slab taken off. Is any slab in our scope?'));
+  if (Lr.S && Lr.S.slab && (slabSaid || !FX.pages.some(p => /\bSLAB\b/i.test(p.text)))) {
     const area = allRooms.filter(r => r.level === (levels[0] && levels[0].n)).reduce((a, r) => a + r.area, 0);
     add(item('concrete', `Slab on grade ${Lr.S.slab}" (first floor rooms)`, area || null, 'SF', refs('S'), 'thickness stated on the structural sheets × first floor room areas', 'yellow', { thicknessIn: Lr.S.slab }));
   }
@@ -413,10 +477,21 @@ export function tradesFromSet(set, opts = {}) {
      the height only when a dimension is printed beside a "T.O. STONE" / "WAINSCOT" label, else it stays Needs info — never guessed */
   try { siteLines(set).forEach(x => x.flag ? fl(x.trade, flag(x.kind, x.flag)) : add(item(x.trade, x.item, x.qty, x.unit, x.ref, x.method, 'yellow', x.extra))); } catch (e) { /* none read */ }   /* + AUTOTAKEOFF round 4 */
   try { stoneLines(set).forEach(x => add(item('specialties', x.item, null, 'SF', x.ref, x.method, null, { needsInfo: x.needsInfo, height: x.height }))); } catch (e) { /* no stone */ }
+  /* + ESTFIX5: quantities printed on the plans (🔵 with the sheet) and the scope templates the set calls for (site / civil, metal
+     building, CMU, EIFS, the GC block) — a template line has a quantity only when the plans state one, else it is blank ("enter value") */
+  try {
+    const bl = FX.stated.find(q => q.kind === 'building');
+    if (bl) add(item('gc', 'Building area (stated on the plans)', bl.qty, bl.unit, bl.ref, `stated on ${bl.ref}: “${bl.quote}”`, 'blue', { stated: true, info: true }));
+    const tl = FX.templates.flatMap(k => EF.templateLines(k, FX.stated)), used = new Set(tl.filter(x => x.qty != null && x.unit !== 'LS').map(x => x.scope));
+    FX.stated.filter(q => q.kind === 'noted' && !used.has(q.scope)).forEach(q => add(item(q.trade, q.item, q.qty, q.unit, q.ref, `stated on ${q.ref}: “${q.quote}”`, 'blue', { stated: true, scope: q.scope })));
+    tl.forEach(x => add(item(x.trade, x.item, x.qty, x.unit, x.ref, x.method, x.confidence, { scope: x.scope, template: x.template })));
+    if (FX.templates.length > 1) fl(null, flag('templates', `Scope templates added from what the plans show: ${FX.templates.map(k => EF.TEMPLATE_NAME[k]).join(', ')} — blank lines need a value; material lines are priced from your books, labor lines need a sub quote (🔎 Sub needed).`));
+  } catch (e) { top.push(flag('templates', 'The scope templates could not be added: ' + s(e && e.message))); }
   try { applyCommercial(T, set, xt); if (set.layers) placeTagged(set, T); } catch (e) { top.push(flag('commercial', 'The commercial schedules could not be merged: ' + s(e && e.message))); }
   // question ids for blank items (PlanBuilder shows them under ❓ Questions)
   TRADES.forEach(([k]) => T[k].items.forEach((it, i) => { it.id = k + ':' + i + ':' + low(it.item).replace(/[^a-z0-9]+/g, '-').slice(0, 40); if (it.qty == null) it.question = true; }));
-  return { trades: T, flags: top, questions: (set.questions || []).filter(q => q.answer == null).map(q => ({ id: q.id, kind: q.kind, sheet: q.sheet, text: q.text })), rooms: allRooms.length, levels: levels.length };
+  return { trades: T, flags: top, questions: (set.questions || []).filter(q => q.answer == null).map(q => ({ id: q.id, kind: q.kind, sheet: q.sheet, text: q.text })), rooms: allRooms.length, levels: levels.length,
+    facts: { unreadable: FX.unreadable, allUnreadable: FX.allUnreadable, walls: FX.walls, stated: FX.stated, templates: FX.templates, gcAsk: FX.gcAsk, role: FX.role } };
 }
 
 // ---------------------------------------------------------------- materials from quantities + rules
@@ -501,16 +576,18 @@ function bestLine(m, lines, priceOf) {
   });
   return best;
 }
-export const PRICE_ORDER = ['typed for this plan', 'CRM Rate Book', 'CRM Products', 'past job', 'catalog price', 'price list'];
+export const PRICE_ORDER = ['typed for this plan', 'CRM Rate Book', 'CRM Products', 'catalog price', 'price list'];   /* + ESTFIX6: no past-job prices */
 /* + ROUND 5: the pricing DRAFT — only a price typed for this plan is a price; a match in the Rate Book / Products / a past job's
    approved line / the catalog / a price list is a SUGGESTION ("suggested — source: …") that staff approve per line or all at
    once (server-side, the price role). No match → "price needed", never a made-up number. */
 export function suggestPrice(m, src = {}) {
-  const rb = bestLine(m, (src.rateBook || []).filter(r => !r.type || r.type === 'material'), l => +l.cost); if (rb) return { unitPrice: r2(+rb.cost), source: 'Rate Book ' + s(rb.desc) };
-  const pr = bestLine(m, src.products, l => +l.cost); if (pr) return { unitPrice: r2(+pr.cost), source: 'Products ' + s(pr.name) };
-  const pj = bestLine(m, (src.past || []).map(x => ({ ...x, desc: x.item })), l => +l.unitPrice); if (pj) return { unitPrice: r2(+pj.unitPrice), source: 'Job ' + s(pj.jobName || pj.job) + ' (' + s(pj.item) + ')' };
-  const ca = bestLine(m, (src.catalog || []).filter(p => !p.placeholder), l => +l.price); if (ca) return { unitPrice: r2(+ca.price), source: 'Catalog ' + s(ca.name) };
-  const li = bestLine(m, src.list, l => +l.price); if (li) return { unitPrice: r2(+li.price), source: 'Price list ' + s(li.desc) };
+  /* + ESTFIX6 (owner 12/14): only GrayCo's own prices (Rate Book, Products — incl. prices saved from the web price search —, the catalog,
+     a supplier price list) with the source and its date; never a past job's price */
+  const dt = e => { const d = s(e && (e.date || e.updatedAt || e.priceDate || e.at)).slice(0, 10); return d ? ', ' + d : ', date not recorded'; };
+  const rb = bestLine(m, (src.rateBook || []).filter(r => !r.type || r.type === 'material'), l => +l.cost); if (rb) return { unitPrice: r2(+rb.cost), source: 'Rate Book ' + s(rb.desc) + dt(rb) };
+  const pr = bestLine(m, src.products, l => +l.cost); if (pr) return { unitPrice: r2(+pr.cost), source: 'Products ' + s(pr.name) + (s(pr.store || pr.vendor) ? ' (' + s(pr.store || pr.vendor) + ')' : '') + dt(pr) };
+  const ca = bestLine(m, (src.catalog || []).filter(p => !p.placeholder), l => +l.price); if (ca) return { unitPrice: r2(+ca.price), source: 'Catalog ' + s(ca.name) + dt(ca) };
+  const li = bestLine(m, src.list, l => +l.price); if (li) return { unitPrice: r2(+li.price), source: 'Price list ' + s(li.desc) + dt(li) };
   return null;
 }
 export function priceMaterial(m, src = {}) {
@@ -532,10 +609,31 @@ export function tradeRecord(trade, part, rules, prices) {
   const priced = materials.map(m => Object.assign({ item: m.item, qty: m.qty, unit: m.unit }, priceMaterial(m, prices), { basis: m.basis, key: m.key }));
   const need = priced.filter(m => m.unitPrice == null).length, sug = priced.filter(m => m.unitPrice == null && m.suggested).length;
   const flags = part.flags.slice();
-  if (sug) flags.push(flag('priceDraft', `${sug} material price${sug > 1 ? 's are' : ' is'} suggested (Rate Book / Products / past jobs) — approve each line or “Approve all suggested”.`));
-  if (need - sug > 0) flags.push(flag('price', `${need - sug} material${need - sug > 1 ? 's need' : ' needs'} a price (no match in the plan, the CRM Rate Book / Products, past jobs, the catalog or a price list).`));
+  if (sug) flags.push(flag('priceDraft', `${sug} material price${sug > 1 ? 's are' : ' is'} suggested (Rate Book / Products / price list) — approve each line or “Approve all suggested”.`));
+  if (need - sug > 0) flags.push(flag('price', `${need - sug} material${need - sug > 1 ? 's need' : ' needs'} a price (no match in the plan, the CRM Rate Book / Products, the catalog or a price list) — 🔍 find a material price.`));
   if (skipped.length) flags.push(flag('blank', `${skipped.length} quantit${skipped.length > 1 ? 'ies are' : 'y is'} blank and not in the material list until answered: ${skipped.join('; ')}.`));
-  return { items: part.items, materials: priced, laborHours: laborFromRateBook(trade, part.items, prices && prices.rateBook), total: priced.length && !need ? r2(priced.reduce((a, m) => a + m.qty * m.unitPrice, 0)) : null, approved: null, flags };
+  const sp = scopePricesFor(trade, part.items, prices);   /* + ESTFIX5 */
+  const subN = sp.filter(x => x.state === 'sub').length;   /* + ESTFIX6 */
+  if (subN) flags.push(flag('subNeeded', `${subN} labor / install line${subN > 1 ? 's' : ''}: ${E6.SUB_NEEDED} — never priced here; request sub quotes (📢 Put on bid portal → ✉️ Invite subs).`));
+  return { items: part.items, materials: priced, laborHours: laborFromRateBook(trade, part.items, prices && prices.rateBook), total: priced.length && !need ? r2(priced.reduce((a, m) => a + m.qty * m.unitPrice, 0)) : null, approved: null, flags, scopePrices: sp, scopeTotal: null };
+}
+/* + ESTFIX6 (owner 12/14, replaces ESTFIX5's sent-proposal price suggestions): each scope line says HOW it is priced —
+   'material' (its materials come from the trade's material list: Rate Book / Products / price list, with source + date),
+   'sub' (labor / install / a sub trade: "🔎 Sub needed", no number — a sub's quote fills it), 'gc' (scope only; staff price it).
+   A mixed line ("Metal building insulation" = material + install) is two lines. Nothing is ever suggested from another job. */
+const SCOPE_LINE_TRADES = new Set(['gc', 'site', 'metal', 'masonry', 'eifs']);
+const TEMPLATE_KIND = { 'metal-kit': 'material', 'metal-insulation': 'mixed', 'metal-erection': 'labor', precon: 'gc', mobilization: 'gc', demob: 'gc', cmu: 'mixed', eifs: 'labor', paving: 'mixed', site: 'labor' };
+export function scopePricesFor(trade, items, prices) {
+  const out = [];
+  const one = (id, name, qty, unit, scope, kind) => {
+    const k = kind || E6.kindOf(name);
+    if (k === 'mixed') { one(id + ':m', name + ' — material', qty, unit, scope, 'material'); one(id + ':l', name + ' — labor / install', qty, unit, scope, 'labor'); return; }
+    out.push({ id, item: name, qty: qty == null ? null : qty, unit, scope: scope || ((EF.scopeOf(name) || {}).key) || '', kind: k, state: k === 'material' ? 'material' : k === 'gc' ? 'gc' : 'sub', sellPrice: null,
+      need: k === 'material' ? '' : k === 'gc' ? 'staff price' : E6.SUB_NEEDED });
+  };
+  if (SCOPE_LINE_TRADES.has(trade)) (items || []).filter(i => !i.info && !/^Exterior wall length/.test(i.item)).forEach(i => one(i.id || i.item, i.item, i.qty, i.unit, i.scope, TEMPLATE_KIND[i.scope]));
+  else if ((items || []).length) one(trade + ':scope', (TRADE_NAME[trade] || trade) + ' — labor / install', null, 'LS', (EF.scopeOf(TRADE_NAME[trade] || trade) || {}).key, 'labor');
+  return out;
 }
 /** buildSet output → the whole record. meta: { jobId, planFiles, by, at, ms, sheets } */
 export function buildRecord(set, meta = {}, rules = DEFAULT_RULES, prices = {}) {
@@ -551,6 +649,19 @@ export function buildRecord(set, meta = {}, rules = DEFAULT_RULES, prices = {}) 
       return { sheet: s(x.number), title: s(x.title).slice(0, 80), layers: Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 60).map(([n, c]) => ({ name: n, lines: c })), wallLines: (x.ocWalls || []).length }; }),
     levels: (set.levels || []).map(L => ({ level: s(L.name), sheet: s(L.sheet), wallsFrom: s(L.plan && L.plan.wallsFrom) || 'the floor plan’s line weights (the plan has no PDF layers)', check: L.wallCheck || null })) };
   try { rec.finishLegend = finishLegend(set, xt); rec.gaps = gapsOf(set, meta, xt); rec.needsPricing = needsPricing(rec, set, xt); } catch (e) { rec.flags.push(flag('commercial', 'Finish legend / gaps / pricing review not built: ' + s(e && e.message))); }
+  /* + ESTFIX5: the review — every line ✅ (sure, with its source) or ⚠ (guessed / missing): the owner reviews only the ⚠ lines */
+  markRecord(rec);
+  if (T.facts) rec.facts = { unreadable: T.facts.unreadable.slice(0, 200), allUnreadable: !!T.facts.allUnreadable, walls: T.facts.walls, stated: T.facts.stated.slice(0, 60), templates: T.facts.templates, gcAsk: !!T.facts.gcAsk, role: T.facts.role || '' };
+  return rec;
+}
+/** + ESTFIX5: ✅ / ⚠ on every item and scope price line; rec.review = { sure, check } */
+export function markRecord(rec) {
+  let sure = 0, check = 0;
+  Object.values(rec.trades || {}).forEach(tr => {
+    (tr.items || []).forEach(it => { const m = EF.markOf(it); it.mark = m.mark; it.markWhy = m.why; if (m.mark === '✅') sure++; else check++; });
+    (tr.scopePrices || []).forEach(x => { x.mark = '⚠'; x.markWhy = x.state === 'sub' ? E6.SUB_NEEDED : x.state === 'gc' ? 'GC line — scope only; staff price it' : 'material — priced from the material list'; });   /* + ESTFIX6 */
+  });
+  rec.review = { sure, check };
   return rec;
 }
 /** recompute a trade's materials after its items changed (manual edits): approvals drop (the numbers changed). */

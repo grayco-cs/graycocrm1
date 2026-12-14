@@ -1,0 +1,11 @@
+{
+  "_note": "patch ESTFIX6 — saved floors per fixture (start = what the bench reached on 2026-12-14). Raise them as accuracy improves; never lower one to make a release pass. Target: scope >= 90 %, 0 false extras.",
+  "wood-frame-residential": { "scopePct": 100, "qtyHits": 1, "maxFalseExtras": 0 },
+  "commercial-ti": { "scopePct": 100, "qtyHits": 1, "maxFalseExtras": 0 },
+  "metal-building-cmu": { "scopePct": 100, "qtyHits": 2, "maxFalseExtras": 0 },
+  "site-civil-paving": { "scopePct": 100, "qtyHits": 2, "maxFalseExtras": 0 },
+  "eifs-rfp-scanned": { "scopePct": 100, "qtyHits": 0, "maxFalseExtras": 0, "unreadable": true },
+  "roofing-reroof": { "scopePct": 100, "qtyHits": 1, "maxFalseExtras": 0 },
+  "mep-heavy": { "scopePct": 100, "qtyHits": 2, "maxFalseExtras": 0 },
+  "demo-only": { "scopePct": 100, "qtyHits": 0, "maxFalseExtras": 0 }
+}

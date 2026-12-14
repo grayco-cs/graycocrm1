@@ -1175,6 +1175,7 @@ async function buildView(data, p, opts){
     await companyDocsInto(view);   /* patch PORTALKIND2: the block moved into companyDocsInto (also for a commercial customer on the homeowner style) */
   }
   if (!style.gc) { try { if (commercialKind(data, p)) await companyDocsInto(view); } catch (e) {} }   /* patch PORTALKIND2: the welcome promises a GC / commercial customer our COI and W-9 */
+  try { await require('./_lib/gcdocs.js').portalInto(view, p); } catch (e) {}   /* patch GCDOCS: this job's own W-9 / COI / approved schedule of values (only this job's portal) */
   /* patch PORTALPOL (owner 11/19: "we can show the name of their insurance company; we also get claim number etc."): the customer's own
      carrier is no longer replaced; a TPA / program / adjusting company still reads "your insurance company" */
   if (style.gc) { delete view.job.insurance; return scrub(view, carrierWords(p).concat(claimWords(data, pid, false), portalInsWords(data, p))); }   /* patch PORTALKIND: no "🛡 Your insurance claim" for a GC (the GC is not the insured) */   /* PORTALPOL: a GC (we are the sub) is not the insured — its page stays as it was, no carrier */

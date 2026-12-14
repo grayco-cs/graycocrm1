@@ -93,18 +93,18 @@ const d4 = await reg('old4@demo.test', { lang: 'es' });
 ok('D1 an old page (no boxes): 400 with a clear message naming both fields, code profile_required; nothing made', d1.code === 400 && /What your company does/.test(d1.j.error) && /service area/.test(d1.j.error) && d1.j.code === 'profile_required' && d1.j.missing.join() === 'description,serviceArea' && rowsOf('users').length === n0 && !ACC['old1@demo.test'], d1);
 ok('D2 the description alone is not enough (service area missing) and the area alone is not enough', d2.code === 400 && d2.j.missing.join() === 'serviceArea' && d3.code === 400 && d3.j.missing.join() === 'description', [d2.j, d3.j]);
 ok('D3 the message is Spanish for a Spanish sign-up', d4.code === 400 && /Qué hace su compañía/.test(d4.j.error) && /área de servicio/.test(d4.j.error), d4.j);
-const d5 = await reg('new1@demo.test', { description: DESC, serviceAreas: ['shelby', 'desoto', 'bogus'], travelMiles: 60, trades: ['Drywall', 'Stucco', 'Insurance claims'] });
+const d5 = await reg('new1@demo.test', { description: DESC, serviceAreas: ['shelby', 'desoto', 'bogus'], travelMiles: 60, trades: ['Drywall', 'Murals', 'Insurance claims'] });
 const p5 = rowData('users/' + (rowsOf('users').find(r => r.email === 'new1@demo.test') || {}).id);
-ok('D4 with both: signed up (ok); the picker\'s areas kept (unknown ids dropped), travel miles, the area text written; Insurance → services tag; typed "Stucco" kept on the sub',
-  d5.code === 200 && d5.j.ok && !!p5 && p5.serviceAreas.join() === 'shelby,desoto' && p5.travelMiles === 60 && /Shelby County/.test(p5.serviceArea) && p5.services.includes('Insurance claims') && p5.trades.includes('Stucco'), p5);
-const d6 = await reg('new2@demo.test', { description: DESC, serviceArea: 'within 50 miles of Memphis', trades: ['stucco'] });
+ok('D4 with both: signed up (ok); the picker\'s areas kept (unknown ids dropped), travel miles, the area text written; Insurance → services tag; typed "Murals" kept on the sub',
+  d5.code === 200 && d5.j.ok && !!p5 && p5.serviceAreas.join() === 'shelby,desoto' && p5.travelMiles === 60 && /Shelby County/.test(p5.serviceArea) && p5.services.includes('Insurance claims') && p5.trades.includes('Murals'), p5);
+const d6 = await reg('new2@demo.test', { description: DESC, serviceArea: 'within 50 miles of Memphis', trades: ['murals'] });
 const d7 = await reg('sup1@demo.test', { acctType: 'supplier', description: 'We sell drywall, metal studs and ceiling grid with jobsite delivery in Memphis.', serviceArea: 'Timbuktu county', trades: ['Lumber'] });
 ok('D5 "Will travel" text counts as a service area; a supplier needs both too (and signs up with them)', d6.code === 200 && d6.j.ok && d7.code === 200 && d7.j.ok, [d6.j, d7.j]);
 
 /* ── E. review: one item per typed value, the office decides ── */
 const items = () => rowsOf('trade-review').map(r => r.data);
-const st = items().find(x => x.kind === 'trade' && x.norm === 'stucco');
-ok('E1 "Stucco" / "stucco" typed by two subs → ONE review item with count 2 (not a button)', !!st && st.count === 2 && st.status === 'open' && !((await call(null, { action: 'trade-list' })).j.trades || []).includes('Stucco'), items());
+const st = items().find(x => x.kind === 'trade' && x.norm === 'murals');
+ok('E1 "Murals" / "murals" typed by two subs → ONE review item with count 2 (not a button)', !!st && st.count === 2 && st.status === 'open' && !((await call(null, { action: 'trade-list' })).j.trades || []).includes('Murals'), items());
 ok('E2 an unknown service area ("Timbuktu county") → its own review item (kind area)', items().some(x => x.kind === 'area' && /timbuktu/.test(x.norm)), items().map(x => x.kind + ':' + x.norm));
 const lo = await crm(TOFF, { action: 'trades-review' });
 ok('E3 the office lists them in its Approvals (mine, route office)', lo.code === 200 && lo.j.as === 'office' && lo.j.mine === true && lo.j.route === 'office' && lo.j.items.some(x => x.id === st.id), lo.j);
@@ -114,8 +114,8 @@ const dp = await crm(TPM, { action: 'trades-decide', id: st.id, op: 'ignore' });
 ok('E5 a PM cannot decide either (403), nothing changed', dp.code === 403 && rowData('trade-review/' + st.id).status === 'open');
 const dm = await crm(TOFF, { action: 'trades-decide', id: st.id, op: 'map', to: ['drywall'] });
 const st2 = rowData('trade-review/' + st.id), V1 = rowData('trade-vocab/vocab');
-ok('E6 office → Map to existing (Drywall): the alias is added, the item closed and logged with who', dm.code === 200 && st2.status === 'mapped' && st2.decided.by === OFF && st2.decided.as === 'office' && st2.log.length === 1 && V1.aliases.stucco.ids[0] === 'drywall' && V1.log.some(l => l.by === OFF && l.op === 'map'), [dm.j, st2]);
-ok('E7 after Map the subs who typed it match that trade (Stucco sub ↔ Drywall jobs); the text stays on the sub', T.same(['Stucco'], ['Drywall'], V1) && p5.trades.includes('Stucco'));
+ok('E6 office → Map to existing (Drywall): the alias is added, the item closed and logged with who', dm.code === 200 && st2.status === 'mapped' && st2.decided.by === OFF && st2.decided.as === 'office' && st2.log.length === 1 && V1.aliases.murals.ids[0] === 'drywall' && V1.log.some(l => l.by === OFF && l.op === 'map'), [dm.j, st2]);
+ok('E7 after Map the subs who typed it match that trade (Murals sub ↔ Drywall jobs); the text stays on the sub', T.same(['Murals'], ['Drywall'], V1) && p5.trades.includes('Murals'));
 await reg('new3@demo.test', { description: DESC, serviceArea: 'Shelby', trades: ['Pressure grouting'] });
 await reg('new4@demo.test', { description: DESC, serviceArea: 'Shelby', trades: ['Glass blocks art'] });
 const ia = items().find(x => x.norm === 'pressure grouting'), ig = items().find(x => x.norm === 'glass blocks art');

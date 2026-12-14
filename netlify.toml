@@ -740,6 +740,13 @@
   status = 200
   force = true
 
+# patch BIDNOTICE: the 📣 notice-to-bidders page script, served from the site root on the bid site too
+[[redirects]]
+  from = "https://bids.grayco-cs.com/bidnotice-ui.js"
+  to = "/bidnotice-ui.js"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "https://bids.grayco-cs.com/planmeasure-core.js"
   to = "/planmeasure-core.js"
@@ -848,6 +855,10 @@
 [functions."sub-notify-scheduled"]
   schedule = "2 * * * *"
 
+# patch BIDNOTICE: 📣 notices to bidders — finishes a send whose page was closed, and sends quiet-hours notices at 7 AM (only notices a person pressed Send on)
+[functions."bid-notice-scheduled"]
+  schedule = "9 * * * *"
+
 # patch SRVJOBS: page-only automations moved to the server (_lib/srvjobs.js) — supplier PO drafts, the proposal maker (own-PDF
 # estimates), the job-complete thank-you card, appointment confirmations + day-before reminders; round 2: draw invoice drafts,
 # mark-paid / job-link / duplicate-archive cards (approved → applied by the CRM, _lib/srvapply.js). Every 15 minutes, nights and
@@ -861,3 +872,8 @@
 # quarter end (Admin approval on 💎 → 📦 Archive) — only while Google Drive is connected. Job data is never removed.
 [functions."jobarchive-scheduled"]
   schedule = "23 14 * * *"
+
+# patch GCDOCS (owner 12/14): GC paperwork — a newly approved GC job / signed proposal → COI request to OUR insurance agent,
+# W-9 in that customer's portal, schedule of values draft on ✅ Approvals (once per job); COI not back in 2 business days → card
+[functions."gcdocs-scheduled"]
+  schedule = "4,19,34,49 * * * *"

@@ -17,6 +17,8 @@ import { readCommercial } from './commercial.js';
 import { smallPrims, hasSymbolLegend, legendSymbols, countOnSheet } from './symbols.js';   /* + ROUND 5 */   /* + AUTOTAKEOFF: commercial schedules (opening / finish key / … SCHEDULE) */
 import { normalizePlan, findRooms } from './planimport.js';
 import { readCasework, readDecks, readStairs } from './casework.js';   /* + AUTOTAKEOFF round 4 */
+import * as EFNS from '../../estfix-core.js';   /* + ESTFIX5: readability (scans / garbled font text) */
+const EF = (typeof self !== 'undefined' && self.GCEstFix) || (EFNS && EFNS.default) || EFNS;
 
 const hyp = Math.hypot;
 export function hashText(t) { let h = 5381; t = String(t); for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
@@ -131,6 +133,8 @@ export function buildSet(sheets, answers = {}, opts = {}) {
   live.forEach(s => {
     if (!s.idSure) { const q = Q(questions, { kind: 'sheet', sheet: 'page ' + s.i, page: s.i, upload: s.upload, text: `Page ${s.i}: no sheet number found in a title block. Which discipline is it?`, suggestion: { label: `${DISC_NAME[s.disc] || 'Architectural'} (${s.kind})`, value: s.disc }, choices: ['A', 'S', 'C', 'M', 'P', 'E', 'FP', 'L', 'G'].map(d => ({ label: DISC_NAME[d], value: d })) }); if (q && answers[q.id]) s.disc = answers[q.id]; }
     if (s.scan) cantRead.push(`${s.number || 'Page ' + s.i}: a scanned picture — read it with “Read as a picture” (walls only; type the overall width).`);
+    /* + ESTFIX5: words that are there but make no sense (a font with no letter map) are as unreadable as a scan — said, never silent */
+    else { try { const r = EF.readability((s.texts || []).map(t => t.text).join(' ')); if (!r.ok && /garbled/.test(r.why)) { s.unreadable = r.why; cantRead.push(`${s.number || 'Page ' + s.i}: ${EF.UNREADABLE} — ${r.why}.`); } } catch (e) { /* keep going */ } }
   });
   // floor plans → levels
   const plans = live.filter(s => s.disc === 'A' && s.kind === 'plan');
