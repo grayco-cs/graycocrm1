@@ -125,7 +125,11 @@ function classify(url, opts){
   }
   return null;
 }
+/* patch PHONETEXT: a person's "Schedule for 8 AM" — the text waits in this same queue until that moment (cust-release, every 10 min) */
+function holdUntil(){ const c = ctx(), t = Date.parse(s(c && c.meta && c.meta.holdUntil)); return isFinite(t) ? t : 0; }
 function decide(url, opts, ms){
+  const hu = holdUntil(), t0 = ms == null ? now() : ms;
+  if (hu > t0 && tag() !== 'override') { const c0 = classify(url, opts); if (c0 && c0.kind === 'sms') return c0; }
   if (off()) return null;
   const c = classify(url, opts); if (!c) return null;
   if (allowed()) return null;
@@ -188,7 +192,7 @@ function newId(){ return 'cq_' + now().toString(36) + Math.random().toString(36)
 async function hold(c, extra){
   const t = now(), c0 = ctx(), meta = Object.assign({}, (c0 && c0.meta) || {}, (extra && extra.meta) || {});
   const item = { id: newId(), kind: c.kind, to: s(c.to).slice(0, 300), from: s(c.from).slice(0, 40), body: c.kind === 'sms' ? s(c.body).slice(0, 1600) : undefined,
-    payload: c.kind === 'sms' ? undefined : c.payload, heldAt: iso(t), releaseAt: iso(nextRelease(t)), status: 'held', tries: 0, meta: meta };
+    payload: c.kind === 'sms' ? undefined : c.payload, heldAt: iso(t), releaseAt: iso(Math.max(quiet(t) ? nextRelease(t) : 0, Date.parse(s(meta.holdUntil)) || 0) || nextRelease(t)), status: 'held', tries: 0, meta: meta };   /* patch PHONETEXT: holdUntil (never before 7 AM Central) */
   await cas(st => { st.items.push(item); return true; });
   return { id: item.id, releaseAt: item.releaseAt };
 }
@@ -245,7 +249,8 @@ async function sendClaimed(claimed, how){
   for (const x of claimed.sort((a, b) => s(a.heldAt).localeCompare(s(b.heldAt)) || s(a.id).localeCompare(s(b.id)))) {
     /* patch GOLIVE2: a send held before the go-live cutoff is never released after it (pause.js refuses it: "skipped: before go-live") */
     let GLs = null; try { GLs = require('./golive.js'); } catch (e) { GLs = null; }
-    let r; try { r = await run(how, () => GLs ? GLs.withSource(x.heldAt, () => sender(x), 'held send') : sender(x)); } catch (e) { r = { ok: false, retry: false, error: s(e && e.message) }; }
+    const how1 = how === 'release' && x.meta && x.meta.manual ? 'manual' : how;   /* patch PHONETEXT: a person's own scheduled text is still theirs at release (data-entry mode lets it go) */
+    let r; try { r = await run(how1, () => GLs ? GLs.withSource(x.heldAt, () => sender(x), 'held send') : sender(x)); } catch (e) { r = { ok: false, retry: false, error: s(e && e.message) }; }
     await cas(st => {
       const y = st.items.find(z => z.id === x.id); if (!y || y.claim !== x.claim) return false;
       y.tries = (y.tries || 0) + 1;

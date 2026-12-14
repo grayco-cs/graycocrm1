@@ -20,7 +20,7 @@ async function jobMsgReleased(item, how){
   const at = new Date().toISOString();
   await core().kvListUpdate('gc_job_messages', function(l){
     const m = l.find(function(x){ return x && s(x.id) === mid; }); if (!m || !m.heldUntil) return null;
-    m.authorName = s(m.authorName).replace(/ · ⏰ Scheduled 7:00 AM$/, ''); delete m.heldUntil; m.releasedAt = at; if (how === 'override') m.sentNow = true;
+    m.authorName = s(m.authorName).replace(/ · ⏰ Scheduled [^·]*$/, '');   /* patch PHONETEXT: also "Scheduled 8:00 AM Eastern" */ delete m.heldUntil; m.releasedAt = at; if (how === 'override') m.sentNow = true;
     return { list: l, check: function(l2){ const z = l2.find(function(x){ return x && s(x.id) === mid; }); return !!(z && !z.heldUntil); } };
   });
 }
