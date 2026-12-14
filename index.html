@@ -44460,17 +44460,21 @@ window.__gcAlertNav = _gcAlertNavTo;
 
 // Best-effort: after a job opens, click its inner tab by matching label text
 window._gcOpenJobTab = function(pid, jobTab){
-  var labels = { expenses:['Expenses','Accounting','Costs','P&L'], invoices:['Invoices','Billing'], docs:['Docs','Documents'], subs:['Subs','Subcontractors','Vendors'], schedule:['Schedule'], changeorders:['Change Orders','COs'] };
-  var wants = labels[jobTab] || [jobTab];
+  /* patch OPENDOC: the open job's own tab by its exact name ("Expenses (3)" counts), never a menu item that only CONTAINS the
+     word (the old "contains Docs" click opened the menu's "Forms & Docs" — the template library) and never a link */
+  var labels = { expenses:['Expenses','Accounting','Costs','P&L'], invoices:['Invoices','Billing'], docs:['Docs','Documents','Files & Docs'], subs:['Subs','Subcontractors','Vendors'], schedule:['Schedule'], changeorders:['Change Orders','COs'] };
+  var norm = function(t){ return String(t||'').toLowerCase().replace(/\(\s*\d+\s*\)/g,' ').replace(/[^a-z0-9&]+/g,' ').replace(/\s+\d+\s*$/,'').trim(); };
+  var wants = (labels[jobTab] || [jobTab]).map(norm);
+  var NOT = 'nav, aside, [role=navigation], [class*=sidebar], [class*=Sidebar], [id*=sidebar], .apx, [class*=apx-], #apxd-view, #gc-inbox, #gc-doclib-box, #gc-doclib-overlay, #gc-forms-nav-mount, #gc-forms-lib-btn';
   var tries = 0;
   (function attempt(){
     tries++;
-    var btns = document.querySelectorAll('button, [role=tab], .tab, a');
     var hit = null;
-    btns.forEach(function(b){
-      if(hit) return;
-      var t = (b.textContent||'').trim();
-      for(var i=0;i<wants.length;i++){ if(t && t.toLowerCase().indexOf(wants[i].toLowerCase())>=0){ hit=b; break; } }
+    document.querySelectorAll('button, [role=tab], .tab').forEach(function(b){
+      if(hit || !b.getClientRects().length) return;
+      try{ if(b.closest(NOT)) return; }catch(e){}
+      var t = norm(b.textContent);
+      if(t && wants.indexOf(t) >= 0) hit = b;
     });
     if(hit){ hit.click(); return; }
     if(tries < 12) setTimeout(attempt, 250);
@@ -180919,7 +180923,7 @@ function rowQueue(x, mine, now){
     step: step, waits: waits, since: since, clock: clock, amount: amt, mine: mine, escalated: step === 'office' && !orOff, chain: chain,
     approve: x.status === 'waiting' && (mine || realAdmin() || ap4Takes(x) || (x.step === 'pm' && isOfficePerson() && !ap4AdminOnly(x))) ? { l: x.kind === 'portal_publish' ? '✅ Approve — put in portal' : (realAdmin() || lastStep) ? '✅ Approve & send' : '✅ Approve → Owner 1 / Owner 2', mode: (x.kind === 'portal_publish' || realAdmin() || lastStep) ? 'confirm' : 'defer', what: x.kind === 'portal_publish' ? 'This puts it in the customer’s portal.' : (realAdmin() || lastStep) ? 'This sends it to ' + (s(x.to) || 'the customer') + '.' : '', f: function(){ return approveQueue(x.id); } } : null,
     open: { l: 'Open / Edit', f: function(){ if (!call('_gcAp2Preview', x.id)) call('_gcOpenApprovals'); } }, edit: editForQueue(x, invId, inv),
-    doc: invId ? { l: '🧾 Invoice PDF', f: function(){ call('_gcViewInvoicePDF', invId, s(x.jobId || x.pid)); } } : { l: x.channel === 'crm' ? '📄 Details' : x.channel === 'sms' ? '💬 The text' : '✉️ The e-mail', f: function(){ if (!call('_gcAp2Preview', x.id)) call('_gcOpenApprovals'); } } };
+    doc: invId ? { l: '🧾 Invoice PDF', f: function(){ odInv('ap2:' + x.id, invId, s(x.jobId || x.pid)); } } : { l: x.channel === 'crm' || x.channel === 'portal' /* patch OPENDOC */ ? '📄 Details' : x.channel === 'sms' ? '💬 The text' : '✉️ The e-mail', f: function(){ if (!call('_gcAp2Preview', x.id)) call('_gcOpenApprovals'); } } };
 }
 /* INVJOB: QuickBooks hands names / memos over HTML-escaped ("A&amp;Z Demo Supply LLC"); the card escapes them again → "R&amp;D" on screen */
 function unEnt(v){ return s(v).replace(/&(amp|lt|gt|quot|#39|#x27|apos);/g, function(m, k){ return { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", '#x27': "'", apos: "'" }[k]; }); }
@@ -180941,7 +180945,7 @@ function rowInv(iv, mine, now){
     amount: num(iv.amt || iv.amount), mine: mine, escalated: false, chain: '',
     approve: mine || adminLike() ? { l: '✅ Approve', mode: adminLike() ? 'confirm' : 'defer', what: adminLike() ? 'This sends invoice ' + (iv.invNum ? '#' + s(iv.invNum) + ' ' : '') + 'for ' + money(iv.amt || iv.amount) + ' to the customer.' : '', f: function(){ return call('_gcApproveInvoice', id, myName(), adminLike()); } } : null,
     open: { l: 'Open / Edit', f: function(){ panelAt('[data-inv="' + cssq(id) + '"]'); } }, edit: { l: '✏️ Open invoice' + (iv.invNum ? ' ' + s(iv.invNum) : ''), form: 'inv' },
-    doc: { l: '🧾 Invoice PDF', f: function(){ call('_gcViewInvoicePDF', id, s(iv.pid)); } } };
+    doc: { l: '🧾 Invoice PDF', f: function(){ odInv('inv:' + id, id, s(iv.pid)); } } };   /* patch OPENDOC */
 }
 function rowEq(e, mine, now){
   var p = proj(e.pid), id = s(e.id);
@@ -181760,7 +181764,7 @@ function editForQueue(x, invId, inv){
   if (m.estId || m.estimateId) return { l: '✏️ Open estimate', f: function(){ goAway('ap2:' + x.id, function(){ call('_gcOpenEstimateInBuilder', ref) || call('_gcOpenEstimateDetail', ref); }); } };
   if (inv) return { l: '✏️ Open invoice' + (inv.invNum ? ' ' + s(inv.invNum) : ''), form: 'inv', invId: invId };
   if (/^(co|change_order)$/.test(k) || m.coId) return { l: '✏️ Open change order', f: function(){ goAway('ap2:' + x.id, function(){ openJob(pid); later(function(){ call('_gcOpenJobTab', pid, 'changeorders'); }, 700); }); } };
-  if (k === 'portal_publish' && (m.type === 'd' || m.type === 'g' || m.type === 'l')) return { l: '✏️ Open document', f: function(){ goAway('ap2:' + x.id, function(){ openJob(pid); later(function(){ call('_gcOpenJobTab', pid, 'docs'); }, 700); }); } };
+  if (k === 'portal_publish' && (m.type === 'd' || m.type === 'g' || m.type === 'l')) return { l: '📄 Open document', od: 1, f: function(){ odOpen(x); } };   /* patch OPENDOC: the card's own file, beside the card (was: the job page + a blind "Docs" click → the template library) */
   if (m.leadId) return { l: '✏️ Open lead', f: function(){ goAway('ap2:' + x.id, function(){ call('_gcOpenLead', s(m.leadId)); }); } };
   return { l: x.channel === 'sms' ? '✏️ Open text' : /post|announce/.test(k) ? '✏️ Open post' : '✏️ Open e-mail', f: function(){ if (!call('_gcAp2Preview', x.id)) call('_gcOpenApprovals'); } };
 }
@@ -182068,7 +182072,7 @@ function btns(r, where){
   if (r.approve && r.src !== 'pay' && r.src !== 'mat' && r.src !== 'bp' && r.src !== 'coi' && denyTo(r) !== null) h += b('deny', { l: '✕ Deny', f: function(){ quickDeny(r); } }, 'dn');   /* patch APPRCOUNT: denies on the click (reason optional, 10-s undo) */
   h += b('coideny', r.coiDeny, 'dn');   /* patch SUBDOCDENY: ✕ Deny on a sub COI / W-9 to confirm */
   /* patch APXNOTE: a customer message waiting here can be edited before it goes (the existing message editor) */
-  var sendEdit = r.src === 'queue' && typeof W._gcAp2Preview === 'function' && r.approve && !PEND[r.key];
+  var sendEdit = r.src === 'queue' && typeof W._gcAp2Preview === 'function' && r.approve && !PEND[r.key] && r.kind !== 'portal_publish';   /* patch OPENDOC: nothing is sent — no "Edit before sending" */
   if (sendEdit && r.edit && !r.edit.form && /^✏️ Open (e-mail|text|post)$/.test(s(r.edit.l))) h += b('edit', { l: '✏️ Edit before sending', f: r.edit.f }, 'ed');
   else if (r.edit) { h += b('edit', r.edit.form ? { l: r.edit.l, f: function(){ EDIT = EDIT.key === r.key ? { key: '' } : { key: r.key }; paintBox(); } } : r.edit, 'ed');   /* patch INLINEAPPR: ✏️ the item itself */
     if (sendEdit) h += b('sendedit', { l: '✏️ Edit before sending', f: function(){ try { W._gcAp2Preview(r.id); } catch (e) { warn(e); } } }, 'ed'); }
@@ -182143,7 +182147,7 @@ function adLineDocs(k, id){
 function adDocs(r){
   var w = adWhat(r); if (!w) return [];
   var out = [];
-  if (w.k === 'queue') { adFromRec(w.x, out); if (w.inv) out = out.concat(adLineDocs('inv', w.inv)); }
+  if (w.k === 'queue') { adFromRec(w.x, out); if (w.inv) out = out.concat(adLineDocs('inv', w.inv)); out = out.concat(odGate(w.x)); }   /* patch OPENDOC */
   else out = adLineDocs(w.k, w.id);
   adProjDocs().forEach(function(d){ if (d && !d.deleted && s(d.apxFor) === s(r.key) && adIsSrc(d.ref || d.data || d.url)) out.push({ name: s(d.name) || 'Document', type: s(d.type), src: s(d.ref || d.data || d.url) }); });
   arr(AD.local[r.key]).forEach(function(d){ out.push(d); });
@@ -182164,7 +182168,7 @@ function adRow(r){
   var o = Object.assign({}, r), id = w.id;
   if (o.edit && o.edit.form && /^✏️? ?Open /.test(s(o.edit.l))) o.edit = Object.assign({}, o.edit, { l: '✏ Edit' });
   if (w.k !== 'queue') o.view = { l: '📄 Open ' + w.noun, f: function(){ adOpen(r.key); } };
-  else if (adDocs(r).length) o.view = { l: '📎 Attachments (' + adDocs(r).length + ')', f: function(){ adOpen(r.key); } };
+  else if (adDocs(r).length && !(r.edit && r.edit.od)) /* patch OPENDOC: "📄 Open document" is the file */ o.view = { l: '📎 Attachments (' + adDocs(r).length + ')', f: function(){ adOpen(r.key); } };
   if (r.src === 'sub') o.doc = { l: '📄 Our sub-invoice form', f: function(){ call('_gcViewInvoicePDF', id, s(r.pid)); } };
   return o;
 }
@@ -182184,7 +182188,7 @@ function adDraw(docs, title, i){
   D.documentElement.classList.add('apxd-open');
   var x = docs[i] || docs[0], key = esc(ADV.key || '');
   var acts = ADV.key && !ADV.line ? '<div class="apxd-acts">' + ['approve', 'note', 'deny'].map(function(a){ var b = D.querySelector('[data-apx-act$="|' + cssq(ADV.key) + '|' + a + '"]'); return b && !b.disabled ? '<button type="button" class="apxd-act ' + a + '" data-apxd-act="' + a + '">' + esc(b.textContent) + '</button>' : ''; }).join('') + '</div>' : '';
-  v.innerHTML = '<div class="apxd-hd"><b>' + esc(title || 'Document') + '</b><button type="button" class="apxd-x" data-apxd-close="1" aria-label="Close">✕</button></div>'
+  v.innerHTML = '<div class="apxd-hd">' + (ADV.key && !ADV.line ? '<button type="button" class="apxd-back" data-od-back="' + key + '">↩ Back</button>' : '') /* patch OPENDOC */ + '<b>' + esc(title || 'Document') + '</b><button type="button" class="apxd-x" data-apxd-close="1" aria-label="Close">✕</button></div>'
     + (docs.length > 1 ? '<div class="apxd-tabs">' + docs.map(function(d, j){ return '<button type="button" class="apxd-tab' + (j === i ? ' on' : '') + '" data-apxd-tab="' + j + '">' + esc(d.name.length > 28 ? d.name.slice(0, 26) + '…' : d.name) + '</button>'; }).join('') + '</div>' : '')
     + '<div class="apxd-body"><div class="apxd-load">Opening ' + esc(x ? x.name : '') + '…</div></div>'
     + '<div class="apxd-ft">' + acts + '<button type="button" class="apxd-add2" data-apxd-add="' + key + '"' + (ADV.line ? ' data-apxd-line-add="' + esc(ADV.line.k + '|' + ADV.line.id) + '" data-apxd-pid="' + esc(ADV.line.pid) + '"' : '') + '>📎 Add another file</button></div>';
@@ -182199,7 +182203,8 @@ function adDraw(docs, title, i){
       : ty === 'pdf' ? '<iframe class="apxd-frame" title="' + esc(x.name) + '" src="' + esc(url) + '"></iframe>'
       : '<div class="apxd-load">This file cannot be shown here. <a href="' + esc(url) + '" target="_blank" rel="noopener">Open ' + esc(x.name) + '</a></div>';
     body.setAttribute('data-apxd-shown', esc(x.name));
-  }, function(e){ body.innerHTML = '<div class="apxd-load">Could not open ' + esc(x.name) + ' (' + esc(e && e.message || 'error') + ').</div>'; });
+  }, function(e){ if (e && e.kind === 'missing') { body.innerHTML = '<div class="apxd-load" data-od-missing="1">File not found — ' + esc(x.name) + '</div>'; return; }   /* patch OPENDOC */
+    body.innerHTML = '<div class="apxd-load">Could not open ' + esc(x.name) + ' (' + esc(e && e.message || 'error') + ').</div>'; });
 }
 function adOpen(key, i){
   var r = adRowFor(key); if (!r) return false;
@@ -182209,6 +182214,51 @@ function adOpen(key, i){
   adDraw(d, (r.kindL ? r.kindL + ' — ' : '') + s(r.title || ''), ADV.i);
   return true;
 }
+/* patch OPENDOC — "📄 Open document" = the card's own file, in the viewer beside the card (no screen change; ↩ Back = the same card) */
+var OD = { all: null, at: 0 };
+function odAllDocs(){
+  if (Date.now() - OD.at > 20000 && typeof W.idbGet === 'function') { OD.at = Date.now(); try { Promise.resolve(W.idbGet('projectDocs')).then(function(v){ if (Array.isArray(v)) { var had = !!OD.all; OD.all = v; if (!had) { fresh(); paintSoon(); } } }, function(){}); } catch (e) {} }
+  return OD.all || [];
+}
+function odFile(d){
+  if (!d || d.deleted === true) return null;
+  var v = [d.ref, d.data, d.url, d.fileData, d.fileUrl, d.pdfUrl, d.src].filter(adIsSrc)[0];
+  return v ? { name: s(d.name || d.fileName || d.title) || 'Document', type: s(d.type || d.mime || d.fileType), src: s(v) } : null;
+}
+/* the thing a "Put in the customer portal" approval is about: meta.type d (a Files & Docs record) · l (the job's portal link) · g (its Google Doc) */
+function odGate(x){
+  var out = []; if (!x || s(x.kind) !== 'portal_publish') return out;
+  var m = x.meta || {}, t = s(m.type), ref = s(m.refId), p = proj(x.jobId || x.pid) || {};
+  if (t === 'd' && ref) { var d = arr(crm().projectDocs).concat(odAllDocs()).filter(function(z){ return z && s(z.id) === ref; })[0], f = odFile(d); if (f) out.push(f); }
+  if (t === 'l' && ref) { var l = arr(p.portalLinks).filter(function(z){ return z && s(z.id) === ref; })[0]; if (l && /^https?:/i.test(s(l.url))) out.push({ name: s(l.title) || 'Link', type: '', src: s(l.url) }); }
+  if (t === 'g' && /^https?:/i.test(s(p.gdocUrl))) out.push({ name: 'Proposal (Google Doc)', type: '', src: s(p.gdocUrl) });
+  return out;
+}
+function odMissing(key){
+  var r = adRowFor(key) || { key: key };
+  ADV.key = s(key); ADV.i = 0; ADV.line = null;
+  adDraw([], (r.kindL ? r.kindL + ' — ' : '') + s(r.title || ''), 0);
+  var b = D.querySelector('#apxd-view .apxd-body'); if (b) b.innerHTML = '<div class="apxd-load" data-od-missing="1">File not found</div>';
+  return true;
+}
+function odOpen(x){
+  var key = 'ap2:' + s(x && x.id), r = adRowFor(key) || { key: key, src: 'queue', id: s(x && x.id) };
+  if (adDocs(r).length) return adOpen(key);
+  if (s(((x || {}).meta || {}).type) === 'd' && !OD.all && typeof W.idbGet === 'function') {   /* the job's Files & Docs not read yet on this computer */
+    Promise.resolve(W.idbGet('projectDocs')).then(function(v){ if (Array.isArray(v)) { OD.all = v; OD.at = Date.now(); } if (adDocs(r).length) adOpen(key); else odMissing(key); }, function(){ odMissing(key); });
+    return true;
+  }
+  return odMissing(key);
+}
+/* 🧾 Invoice PDF: an invoice this computer does not have → File not found (never a browser alert) */
+function odInv(key, id, pid){ if (!adInvoice(id)) return odMissing(key); call('_gcViewInvoicePDF', id, pid); return true; }
+D.addEventListener('click', function(ev){
+  var b = ev.target && ev.target.closest && ev.target.closest('[data-od-back]'); if (!b) return;
+  ev.preventDefault(); ev.stopPropagation();
+  var k = s(b.getAttribute('data-od-back')); adClose();
+  var el = D.querySelector('.apx-row[data-k="' + cssq(k) + '"]');
+  if (el) { try { el.scrollIntoView({ block: 'center' }); } catch (e) {} el.classList.add('apx-flash'); later(function(){ el.classList.remove('apx-flash'); }, 2500); }
+}, true);
 /* a job-page line (exp | inv | co + id) */
 function adOpenLine(k, id, pid, i){
   var d = adLineDocs(k, id); if (!d.length) { adAttachLine(k, id, pid); return; }
@@ -296980,6 +297030,7 @@ function mayRun(g){
   return g.ests.some(function(e){ return low(authorOf(e)) === me || low(e._draftBy) === me; });
 }
 var BUSY = false, QUIET = false;
+var WAIT = { m: {} };   /* patch OPENDOC: estimates that would make a NEW Pipeline job — waiting for a person's ➕ Add to Pipeline */
 /* patch DUPFIX: one group → link / make; `guard` (the fresh re-check) runs right before a job is made — without it the job is queued */
 function step(g, opt, bf, out, guard){
   var pl = plan(g, g.priced ? opt : Object.assign({}, opt, { force: true }));
@@ -296995,6 +297046,7 @@ function step(g, opt, bf, out, guard){
     return;
   }
   if (pl.act === 'make') {
+    if (!opt.explicit) { WAIT.m[fixedId(g)] = { id: fixedId(g), name: s(g.name || g.client) || 'Estimate', total: g.total, at: nowIso() }; out.waiting = (out.waiting || 0) + 1; return; }   /* patch OPENDOC: the background pass never makes a job */
     if (!guard) { out.queue.push(g); return; }
     var why = guard(g); if (why) { STATS.raceSkipped = (STATS.raceSkipped || 0) + 1; STATS.lastRace = why; return; }
     var j = make(g, bf && g.at < SINCE ? 'backfill' : 'auto');
@@ -297006,6 +297058,7 @@ function run(opt){
   if (BUSY || !signedIn() || !projects().length || typeof W._gcxPatchJob !== 'function') return null;
   BUSY = true; STATS.runs++; STATS.lastRun = nowIso();
   var out = { made: [], linked: [], dead: 0, real: 0, queue: [] };
+  if (!opt.explicit) WAIT.m = {};   /* patch OPENDOC: rebuilt on every pass */
   var bf = !!opt.backfill;
   try {
     groups().forEach(function(g){
@@ -297057,6 +297110,17 @@ function recheck(Q, opt, bf){
   MAKING = MAKING.then(go, go);
   return MAKING;
 }
+/* patch OPENDOC: ➕ Add to Pipeline — a person's tap (the 🧾 panel); the same fresh re-check (DUPFIX) right before the job is made */
+function addNow(id){
+  id = s(id); var g = groups().filter(function(x){ return fixedId(x) === id; })[0];
+  if (!g || BUSY) return Promise.resolve(null);
+  var out = { made: [], linked: [], dead: 0, real: 0, queue: [] };
+  try { step(g, { explicit: true, force: true }, false, out, null); } catch (e) { warn(e); }
+  delete WAIT.m[id];
+  if (!out.queue.length) { paintPanel(); return Promise.resolve(out); }
+  return recheck(out.queue, { explicit: true, force: true }, false).then(function(r){ paintPanel(); return r; });
+}
+function waiting(){ return Object.keys(WAIT.m).map(function(k){ return WAIT.m[k]; }); }
 /* one estimate (the builders' "📁 Create Project (Bidding)", a save, the estimate PDF): its job id or null — synchronous */
 function forEstimate(est, opt){
   opt = opt || {};
@@ -297155,13 +297219,14 @@ function panel(open){
     el.addEventListener('click', function(ev){
       var t = ev.target.closest && ev.target.closest('[data-ep]'); if (!t) return;
       var k = t.getAttribute('data-ep'), pid = t.getAttribute('data-pid');
-      if (k === 'x') el.remove(); else if (k === 'undo') undo(pid); else if (k === 'restore') restore(pid);
+      if (k === 'x') el.remove(); else if (k === 'undo') undo(pid); else if (k === 'restore') restore(pid); else if (k === 'add') addNow(t.getAttribute('data-id'));   /* patch OPENDOC */
     });
     D.body.appendChild(el);
   }
   var L = log().slice(0, 60), b = 'style="border:1px solid #cbd5e1;background:#f8fafc;border-radius:6px;padding:2px 8px;font:600 12px inherit;cursor:pointer;color:#1f2937"';
   el.innerHTML = '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>🧾 Jobs made from estimates</b><button type="button" data-ep="x" ' + b + '>✕</button></div>' +
-    '<div style="color:#475569;margin:3px 0 6px">A priced estimate (a draft too) puts its job in Pipeline. ↩ Undo archives the job — never deleted.</div>' +
+    '<div style="color:#475569;margin:3px 0 6px">A priced estimate goes to Pipeline when you save it in the builder or tap ➕ Add to Pipeline — never by itself in the background. ↩ Undo archives the job — never deleted.</div>' +   /* patch OPENDOC */
+    (waiting().length ? '<div data-ep-wait="1" style="margin:0 0 6px;padding:6px 8px;border:1px solid #e5e7eb;border-radius:8px;background:#f9fafb"><b>Waiting — add to Pipeline? (' + waiting().length + ')</b>' + waiting().slice(0, 30).map(function(w){ return '<div style="display:flex;gap:8px;align-items:center;padding:4px 0;border-top:1px solid #f1f5f9"><div style="flex:1;min-width:0">' + esc(w.name) + ' · Est. ' + esc(money(w.total)) + '</div><button type="button" data-ep="add" data-id="' + esc(w.id) + '" ' + b + '>➕ Add to Pipeline</button></div>'; }).join('') + '</div>' : '') +
     (L.length ? L.map(function(x){
       var gone = x.archived || x.undone;
       return '<div data-ep-row="' + esc(x.pid) + '" style="border-top:1px solid #f1f5f9;padding:5px 0;display:flex;gap:8px;align-items:flex-start"><div style="flex:1;min-width:0"><b>' + esc(x.name) + '</b> · Est. ' + esc(money(x.total)) +
@@ -297227,7 +297292,8 @@ function wrapTiles(){
 (function tw(n){ if (!wrapTiles() && n < 60) later(function(){ tw(n + 1); }, 500); })(0);
 W._gcEstPipe = { run: function(o){ EMEMO.sig = ''; return run(o); }, forEstimate: forEstimate, wants: wants, groups: function(){ return groups(); }, plan: function(g, o){ return plan(g, o); },
   backfill: function(force){ EMEMO.sig = ''; return backfill(force); }, undo: undo, restore: restore, setNeg: setNeg, chip: chip, stageTile: stageTile, log: log, panel: function(){ panel(true); },
-  totalOf: totalOf, fixedId: fixedId, since: function(){ return SINCE; }, stats: function(){ return Object.assign({ boot: BOOT.done }, STATS); } };
+  totalOf: totalOf, fixedId: fixedId, since: function(){ return SINCE; }, stats: function(){ return Object.assign({ boot: BOOT.done }, STATS); },
+  waiting: waiting, addNow: addNow };   /* patch OPENDOC */
 try { console.log('[GC] 🧾 A priced estimate (a draft too) puts its job in Pipeline — one job per estimate group, Est. $ only, ↩ Undo archives (patch ESTPIPE) — _gcEstPipe.stats()'); } catch (e) {}
 })(window);
 </script>
@@ -326602,6 +326668,7 @@ try { console.log('[GC] Xactimate / MICA buttons (patch XACTBTN): _gcXactBtn.sta
 <script src="statelic-core.js"></script>   <!-- patch STATELIC: shared with netlify/functions/_lib/statetax.js -->
 <script src="apprrisk-core.js"></script>   <!-- patch APPRINBOX: the one risk map, shared with netlify/functions/_lib/apprrisk.js -->
 <script src="apprinbox.js" defer></script>   <!-- patch APPRINBOX: the Approvals inbox -->
+<script src="opendoc.js" defer></script>   <!-- patch OPENDOC: template library in the staff palette; the viewer's Back -->
 <script id="gc-patch-statelic">
 /* __GC_PATCH_STATELIC__ — patch STATELIC (owner 12/11: "when making estimate in CRM make sure we have the correct license number for the
    correct state we are doing work in and the auto 3.5% contractor tax for MS jobs"; clarified: "the template in CRM will have all 3").
