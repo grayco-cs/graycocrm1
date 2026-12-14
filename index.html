@@ -182065,7 +182065,7 @@ function btns(r, where){
   if (r.approve && adBlock(r)) h += '<button type="button" class="apx-b go" disabled title="Admin setting: approvals need a document">✅ Approve — attach the document first</button>';   /* patch APPRDOC: the require setting */
   else h += b('approve', r.approve ? { l: busy[r.id] ? 'Working…' : r.approve.l, f: r.approve.mode ? function(){ inlineApprove(r); } : r.approve.f } : null, 'go');
   h += b('note', { l: '📝 Note', f: function(){ NOTEBOX[r.key] = 1; paintBox(); var i = D.querySelector('[data-apx-note-in="' + cssq(r.key) + '"]'); if (i) try { i.focus(); } catch (e) {} else { paintSoon(); later(function(){ var j = D.querySelector('[data-apx-note-in="' + cssq(r.key) + '"]'); if (j) try { j.focus(); } catch (e) {} }, 300); } } }, 'op');   /* patch APXNOTE */
-  if (r.approve && r.src !== 'pay' && r.src !== 'mat' && r.src !== 'bp' && r.src !== 'coi' && denyTo(r) !== null) h += b('deny', { l: '✕ Deny', f: function(){ quickDeny(r); } }, 'dn');   /* patch APPRCOUNT: denies on the click (reason optional, 10-s undo) */
+  if (r.approve && r.src !== 'pay' && r.src !== 'mat' && r.src !== 'bp' && r.src !== 'coi' && r.src !== 'crm' /* patch CRMATAPPR: its own Deny / archive */ && denyTo(r) !== null) h += b('deny', { l: '✕ Deny', f: function(){ quickDeny(r); } }, 'dn');   /* patch APPRCOUNT: denies on the click (reason optional, 10-s undo) */
   h += b('coideny', r.coiDeny, 'dn');   /* patch SUBDOCDENY: ✕ Deny on a sub COI / W-9 to confirm */
   /* patch APXNOTE: a customer message waiting here can be edited before it goes (the existing message editor) */
   var sendEdit = r.src === 'queue' && typeof W._gcAp2Preview === 'function' && r.approve && !PEND[r.key];
@@ -182325,6 +182325,7 @@ function rowHtml(r, now, where){
     + (r.src === 'queue' && W._gcApprSay && r.approve ? (function(){ var x = null; try { x = queue().filter(function(y){ return s(y.id) === s(r.id); })[0]; } catch (e) {} var t = x ? W._gcApprSay(x, /Approve & send|portal/.test(s(r.approve.l))) : ''; return t ? '<div class="apx-say" style="font-size:13px;color:#0f172a;background:#f1f5f9;border-radius:8px;padding:6px 8px;margin:4px 0">' + esc(t) + '</div>' : ''; })() : '')   /* patch APPTCONF */
     + apmLine(r)   /* patch APPRPM */
     + adStrip(r, where)   /* patch APPRDOC: the document on the card */
+    + (r.src === 'crm' && W._gcCrmApprRow ? W._gcCrmApprRow(r, where) : '')   /* patch CRMATAPPR: a crm@ e-mail — the guess, the files, Move to… */
     + (W._gcDenyDocsRow ? W._gcDenyDocsRow(r, where) : '')   /* DENYREASON: a sub sign-up's papers (staff only) */
     + apxNotesHtml(r)   /* patch APXNOTE */
     + (W._gcPayOverRow ? W._gcPayOverRow(r) : '')   /* patch PAYOVER: Pays … · 📅 Pay date (Admin / Office) */
@@ -210567,7 +210568,7 @@ function apxRows(sc){
       approve: null, open: { l: '📥 Review — File / Attach / Archive', f: function(){ openCard(x.id); } }, edit: null, doc: null };
   });
 }
-W._gcApxExtra = arr(W._gcApxExtra); W._gcApxExtra.push(apxRows);
+W._gcApxExtra = arr(W._gcApxExtra); W._gcApxExtra.push(function(sc, now){ return W._gcCrmAppr ? W._gcCrmAppr.rows(sc, now) : apxRows(sc); });   /* patch CRMATAPPR: the full card */
 
 /* ── the cards ── */
 function who(p){ p = p || {}; return s(p.name) ? s(p.name) + ' <' + s(p.email) + '>' : s(p.email) || '?'; }
@@ -210707,7 +210708,7 @@ var A = null, B = null;
 function place(el, parent, before){ if (el.parentNode !== parent || el.nextSibling !== before) parent.insertBefore(el, before); }
 function mount(){
   wrapSet();
-  if (M.denied || !allowed()) { els.forEach(function(w){ if (w.parentNode) w.parentNode.removeChild(w); }); return; }
+  if (M.denied || !allowed() || W._gcCrmAppr) { els.forEach(function(w){ if (w.parentNode) w.parentNode.removeChild(w); }); return; }   /* patch CRMATAPPR: no panel — each e-mail is an ✅ Approvals card */
   var apx = D.getElementById('gc-apx-mount');
   if (apx && apx.parentNode && (apx.offsetParent || apx.getClientRects().length)) { if (!A) { A = make(); els.push(A); } place(A, apx.parentNode, apx); }
   else if (A && A.isConnected) A.parentNode.removeChild(A);
@@ -210718,7 +210719,7 @@ function mount(){
 }
 RI.call(W, function(){ try { mount(); } catch (e) {} }, 1500);   /* the page only — never a cloud read */
 if (W.__gcCrmFeed) { try { feed(W.__gcCrmFeed); } catch (e) {} }
-W._gcCrmInbox = { feed: feed, load: load, state: function(){ return M; }, open: openCard, allowed: allowed, mount: mount };
+W._gcCrmInbox = { feed: feed, load: load, state: function(){ return M; }, open: openCard, allowed: allowed, mount: mount, api: api, cat: cat, addDocs: addDocs };   /* patch CRMATAPPR: + api / cat / addDocs */
 try { console.log('[GC] 📥 Sent to CRM (crm@) review queue (patch CRMINBOX)'); } catch (e) {}
 })();
 </script>
@@ -327366,6 +327367,7 @@ try { console.log('[GC] patch PLANSCOPE: 📐 plans to bid — scopes from plans
 
 <script src="features-core.js"></script>   <!-- patch FEATURES: the module registry + the on/off rule (the server requires the same file) -->
 <script src="gc-features.js"></script>   <!-- patch FEATURES: gcFeature(id), hiding what is off, ⚙ Admin → 🧩 Plan & modules -->
+<script src="crmappr-ui.js" defer></script>   <!-- patch CRMATAPPR: crm@ e-mails are ✅ Approvals cards (Approve / Move to… / Note / Deny-archive) -->
 <script src="mailguard-ui.js" defer></script>   <!-- patch MAILGUARD: ⚙ Admin → 🛡 Security — mail & attack guard (quarantine, blocks, limits; Admins) -->
 <script id="gc-patch-phonefield">
 /* __GC_PATCH_PHONEFIELD__ (owner 12/12) — the 💎 menu on the phone / in Field view shows only the field things:

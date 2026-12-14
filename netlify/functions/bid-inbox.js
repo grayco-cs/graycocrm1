@@ -1158,9 +1158,9 @@ function outcomeOf(r){
   if (b.inbox === 'crm') {   /* patch CRMINBOX */
     if (b.ignored) return { stored: false, what: 'ignored: ' + s(b.ignored).slice(0, 140) };
     if (b.notice) return { stored: true, what: 'saved: Google group notice' };
-    if (b.already) return { stored: true, what: 'already in 📥 Sent to CRM (' + s(b.id) + ')' };
+    if (b.already) return { stored: true, what: 'already an ✅ Approvals card (' + s(b.id) + ')' };   /* patch CRMATAPPR */
     if (b.status === 'dup') return { stored: true, what: 'kept once: ' + s(b.dupOf && b.dupOf.why).slice(0, 120) };
-    return { stored: true, what: 'waiting for review: ✅ Approvals → 📥 Sent to CRM (crm@) — looks like ' + s(b.cat) };
+    return { stored: true, what: 'waiting for review: an ✅ Approvals card (crm@) — looks like ' + s(b.cat) };   /* patch CRMATAPPR */
   }
   if (b.inbox === 'leads') return { stored: true, what: 'saved: lead' };
   if (b.inbox) return { stored: true, what: 'saved: ' + s(b.inbox) };
@@ -2875,7 +2875,7 @@ exports.handler = async function(event){
     const CI = require('./_lib/crminbox.js');
     if (event.httpMethod === 'GET') { try { return J(200, Object.assign({ ok: true }, await CI.summary()), C); } catch (e) { return J(502, { error: 'Could not read the crm@ list.' }, C); } }
     let b = {}; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
-    if (!/^(file|attach|archive|reopen)$/.test(s(b.op)) || !s(b.id)) return J(400, { error: 'Say what to do with one card.' }, C);
+    if (!/^(file|attach|archive|reopen|move|docsdone)$/.test(s(b.op)) || !s(b.id))   /* patch CRMATAPPR: + move / docsdone */ return J(400, { error: 'Say what to do with one card.' }, C);
     try { const r = await CI.act(b, { email: who.email, name: who.name }, { storeFile }); let sm = null; try { sm = await CI.summary(); } catch (e) {} return J(r.ok ? 200 : (r.code || 400), Object.assign({}, r, sm ? { crm: sm } : {}), C); }
     catch (e) { return J(503, { error: 'Could not save that yet (' + s(e && e.message).slice(0, 120) + ') — try again.' }, C); }
   }

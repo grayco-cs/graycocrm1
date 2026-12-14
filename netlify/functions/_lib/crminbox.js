@@ -223,18 +223,31 @@ async function take(mail, o){
   else if (kept) { rec.status = 'dup'; rec.dupOf = { where: kept.kind === 'receipt' ? 'receipts@' : 'invoices@', id: s(kept.id), why: 'already in the CRM (' + (kept.kind === 'receipt' ? 'receipts' : 'invoices') + ')' }; }
   let added = false;
   await store(o).cas(KEY, v => { const l = arr(v); if (l.some(y => y && y.id === id)) return undefined; added = true; return compact(l.concat([rec])); });
-  return { ok: true, id, cat: c.cat, status: rec.status, added, files: files.length, dupOf: rec.dupOf || null };
+  /* patch CRMATAPPR: the e-mail is an ✅ Approvals card now (the normal card path) — no separate crm@ panel */
+  let carded = false;
+  if (added && rec.status === 'open') { try { const r = await (o.addCard ? o.addCard(rec, data) : require('./crmappr.js').card(rec, data)); carded = !!(r && r.ok); } catch (e) { carded = false; } }
+  return { ok: true, id, cat: c.cat, status: rec.status, added, carded, files: files.length, dupOf: rec.dupOf || null };
 }
 
 /* ── what the page shows (no raw body) ── */
 function view(x){
   return { id: x.id, at: x.at, sent: x.sent, status: x.status, by: x.by || null, from: x.from || {}, subject: x.subject, preview: x.preview,
     files: arr(x.files).map(f => ({ name: f.name, type: f.type, size: f.size, ref: f.ref })), skipped: arr(x.skipped),
-    sug: x.sug || { cat: 'other' }, match: x.match || {}, again: x.again || 0, filed: x.filed || null, archived: x.archived || null, dupOf: x.dupOf || null };
+    sug: x.sug || { cat: 'other' }, match: x.match || {}, again: x.again || 0, filed: x.filed || null, archived: x.archived || null, dupOf: x.dupOf || null,
+    guess: x.status === 'open' ? guessOf(x) : undefined };   /* patch CRMATAPPR: "Looks like: … → …" */
 }
+let GUESS_DATA = null;
+function guessOf(x){ try { return require('./crmappr.js').guess(x, GUESS_DATA || {}); } catch (e) { return null; } }
 function openOf(l){ return arr(l).filter(x => x && x.status === 'open'); }
 async function summary(o){
+  o = o || {};
   const l = await list(o), open = openOf(l);
+  /* patch CRMATAPPR: the subs list for the guess, and old waiting e-mails get their ✅ Approvals card (a card only) */
+  GUESS_DATA = null;
+  if (open.length) {
+    try { GUESS_DATA = (o.crmData ? await o.crmData() : await core().kvRead(['subs'])) || {}; } catch (e) { GUESS_DATA = {}; }
+    if (o.ensure !== false) { try { await (o.ensureCards ? o.ensureCards(open, GUESS_DATA) : require('./crmappr.js').ensure(open, GUESS_DATA)); } catch (e) {} }
+  }
   const done = arr(l).filter(x => x && (x.status === 'filed' || x.status === 'archived')).sort((a, b) => s((b.filed || b.archived || {}).at).localeCompare(s((a.filed || a.archived || {}).at))).slice(0, 10);
   return { open: open.length, items: open.slice().sort((a, b) => s(b.at).localeCompare(s(a.at))).slice(0, 80).map(view), done: done.map(view), cats: Object.keys(CATS).map(k => ({ k, l: CATS[k].l, i: CATS[k].i, to: CATS[k].to })), at: nowIso() };
 }
@@ -257,14 +270,17 @@ async function act(b, who, o){
   if (!rec) return { ok: false, code: 404, error: 'That e-mail is not on the list any more.' };
   const by = s(who && (who.name || who.email)).slice(0, 120), t = nowIso();
   if (op === 'reopen') { if (rec.status !== 'archived') return { ok: false, code: 409, error: 'Only an archived card can be brought back.' }; await mark(rec.id, x => { x.status = 'open'; x.reopened = { at: t, by }; }, o); return { ok: true, status: 'open' }; }
+  if (op === 'docsdone') { await mark(rec.id, x => { if (x.filed && x.filed.docs) { x.filed.docs.pending = false; x.filed.docs.at = t; x.filed.docs.by = by; } }, o); return { ok: true, status: rec.status }; }   /* patch CRMATAPPR: the page put the files on the job / sub */
   if (rec.status !== 'open') return { ok: true, already: true, status: rec.status, filed: rec.filed || null };
-  if (op === 'archive') { await mark(rec.id, x => { x.status = 'archived'; x.archived = { at: t, by, why: s(b.why).slice(0, 200) || 'not needed' }; }, o); return { ok: true, status: 'archived' }; }
+  if (op === 'archive') { await mark(rec.id, x => { x.status = 'archived'; x.archived = { at: t, by, why: s(b.why).slice(0, 200) || 'not needed' }; }, o); await cardDone(rec.id, 'rejected', 'archived: ' + (s(b.why).slice(0, 120) || 'not needed'), by, o); return { ok: true, status: 'archived' }; }
+  if (op === 'move') return move(rec, b, who, o);   /* patch CRMATAPPR: Approve — file it there / Move to… */
   if (op === 'attach') {
     const pid = s(b.pid); if (!pid) return { ok: false, code: 400, error: 'Pick the job first.' };
     let data = {}; try { data = (o.crmData ? await o.crmData() : await core().kvRead(['projects'])) || {}; } catch (e) {}
     const p = arr(data.projects).find(x => x && s(x.id) === pid); if (!p) return { ok: false, code: 404, error: 'That job is not in the CRM.' };
     const r = await attachTo(rec, pid, who, o);
     await mark(rec.id, x => { x.status = 'filed'; x.filed = { cat: 'attach', at: t, by, pid, job: s(p.name), result: { added: !!r.added } }; }, o);
+    await cardDone(rec.id, 'done', 'attached to ' + s(p.name), by, o);
     return { ok: true, status: 'filed', pid, job: s(p.name), files: arr(rec.files).map(f => ({ name: f.name, type: f.type, size: f.size, ref: f.ref, sha: f.sha })) };
   }
   if (op !== 'file') return { ok: false, code: 400, error: 'Unknown action.' };
@@ -279,7 +295,36 @@ async function act(b, who, o){
   const res = await fileAs(cat, mail, rec, who, o);
   if (!res.ok) return res;
   await mark(rec.id, x => { x.status = 'filed'; x.filed = { cat, at: t, by, result: res.result }; }, o);
+  await cardDone(rec.id, 'done', 'filed as ' + CATS[cat].l, by, o);
   return { ok: true, status: 'filed', cat, result: res.result };
+}
+/* ── patch CRMATAPPR: Approve — file it there / Move to… (b.to = { kind: 'cat', cat } | { kind: 'jobdoc', pid, folder } | { kind: 'subdoc', subId, subKind }) ── */
+const FOLDER_OK = /^(Contracts|Change Orders|Sub Docs|Invoices|Receipts|Insurance Certs|Lien Waivers|Plans\/Drawings|Permits|Warranty Docs|Specs|Photos|Other)$/;
+async function cardDone(id, status, why, by, o){ try { if (o && o.cardDone) return await o.cardDone(id, status, why, by); return await require('./crmappr.js').done(id, status, why, by); } catch (e) { return null; } }
+async function move(rec, b, who, o){
+  const to = (b && b.to) || {}, by = s(who && (who.name || who.email)).slice(0, 120), t = nowIso();
+  const filesOut = () => arr(rec.files).map(f => ({ name: f.name, type: f.type, size: f.size, ref: f.ref, sha: f.sha }));
+  if (to.kind === 'cat') return act({ op: 'file', id: rec.id, cat: s(to.cat) }, who, o);
+  let data = {}; try { data = (o.crmData ? await o.crmData() : await core().kvRead(['projects', 'subs'])) || {}; } catch (e) { data = {}; }
+  if (to.kind === 'jobdoc') {
+    const pid = s(to.pid); if (!pid) return { ok: false, code: 400, error: 'Pick the job first.' };
+    const folder = FOLDER_OK.test(s(to.folder)) ? s(to.folder) : 'Other';
+    const p = arr(data.projects).find(x => x && s(x.id) === pid); if (!p) return { ok: false, code: 404, error: 'That job is not in the CRM.' };
+    const r = await attachTo(rec, pid, who, o);
+    const docs = arr(rec.files).length ? { pending: true, pid, folder } : null;
+    await mark(rec.id, x => { x.status = 'filed'; x.filed = { cat: 'jobdoc', at: t, by, pid, job: s(p.name), folder, docs, result: { added: !!(r && r.added) } }; }, o);
+    await cardDone(rec.id, 'done', 'filed on ' + s(p.name) + ' → ' + folder, by, o);
+    return { ok: true, status: 'filed', pid, job: s(p.name), folder, files: filesOut() };
+  }
+  if (to.kind === 'subdoc') {
+    const sid = s(to.subId); if (!sid) return { ok: false, code: 400, error: 'Pick the sub first.' };
+    const sb = arr(data.subs).find(x => x && s(x.id) === sid && !x.deleted); if (!sb) return { ok: false, code: 404, error: 'That sub is not in the CRM.' };
+    const kind = /^(coi|wc|w9|license|agreement|insurance|other)$/.test(s(to.subKind)) ? s(to.subKind) : 'other', name = s(sb.company || sb.companyName || sb.name);
+    await mark(rec.id, x => { x.status = 'filed'; x.filed = { cat: 'subdoc', at: t, by, subId: sid, sub: name, subKind: kind, docs: arr(rec.files).length ? { pending: true, subId: sid, subKind: kind } : null }; }, o);
+    await cardDone(rec.id, 'done', 'filed on ' + name + '\'s documents', by, o);
+    return { ok: true, status: 'filed', subId: sid, sub: name, subKind: kind, files: filesOut() };
+  }
+  return { ok: false, code: 400, error: 'Pick where it goes (a record type, a job folder or a sub).' };
 }
 async function mark(id, fn, o){ await store(o).cas(KEY, v => { const l = arr(v), x = l.find(y => y && y.id === id); if (!x) return undefined; fn(x); return l; }); }
 /* the result in a few words (ids only — never the body) */
@@ -323,4 +368,4 @@ async function attachTo(rec, pid, who, o){
   return C.add(pid, entry);
 }
 
-module.exports = { KEY, CATS, ORDER, addrs, forCrm, alsoTo, unwrap, realFile, matchOf, classify, take, list, summary, view, act, mailOf, fileAs, attachTo, idOf };
+module.exports = { move, KEY, CATS, ORDER, addrs, forCrm, alsoTo, unwrap, realFile, matchOf, classify, take, list, summary, view, act, mailOf, fileAs, attachTo, idOf };
