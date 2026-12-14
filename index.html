@@ -145879,6 +145879,34 @@ function projectsTable(){
   }
   return null;
 }
+/* patch ONEMAIL (ROWICONS): one small icon group under the PO on each Projects row: 💬 messages, 📸 GrayCo Photos, ★ markers.
+   Only nodes our scripts add are moved (never React's own); the 🛡 claim-stage chip is hidden on rows (job page keeps it). */
+window._gcRowIcons = window._gcRowIcons || (function(){
+  var STAR = /^[★☆⭐](️)?$/;
+  function css(){ if (document.getElementById('gc-rowicons-css')) return; var st = document.createElement('style'); st.id = 'gc-rowicons-css';
+    st.textContent = 'html #root table[data-gcx-projects] .gcbb-badge,html #root tbody>tr[data-pid]>td .gcbb-badge{display:none!important}'
+      + 'html #root .gc-rowicons{display:block;margin-top:3px;white-space:nowrap;text-align:center;line-height:1}html #root .gc-rowicons:empty{display:none}'
+      + 'html #root .gc-rowicons>*{display:inline-block!important;vertical-align:middle;margin:0 2px!important}'
+      + 'html #root .gc-rowicons>.gcu-rowcam{border:none!important;background:transparent!important;padding:0!important;font-size:14px!important;line-height:1!important}'
+      + 'html #root .gc-rowicons>.__gcListMsgBtn{font-size:14px}';
+    (document.head || document.documentElement).appendChild(st); }
+  function react(n){ for (var k in n) if (k.indexOf('__react') === 0) return true; return false; }
+  function grp(tr){
+    var c0 = tr && tr.cells && tr.cells[0]; if (!c0) return null; css();
+    var g = c0.querySelector(':scope > .gc-rowicons');
+    if (!g) { g = document.createElement('span'); g.className = 'gc-rowicons'; g.setAttribute('data-gc-keep', '1'); c0.appendChild(g); }
+    var m = tr.querySelector('.__gcListMsgBtn'); if (m && m.parentNode !== g) g.insertBefore(m, g.firstChild);
+    return g;
+  }
+  function place(tr, b){ var g = grp(tr); if (!g) return null; var m = g.querySelector('.__gcListMsgBtn'); if (b.parentNode !== g || (m && b.previousSibling !== m)) g.insertBefore(b, m ? m.nextSibling : g.firstChild); return g; }
+  function anchor(tr){ var g = grp(tr); return g ? (g.querySelector('.gcu-rowcam') || g.querySelector('.__gcListMsgBtn')) : null; }
+  function sweep(tr){   /* any other ★ a script put elsewhere in the row (never a React node) joins the group */
+    var g = grp(tr); if (!g) return;
+    var ns = tr.querySelectorAll('span,i,b,button');
+    for (var i = 0; i < ns.length; i++) { var n = ns[i]; if (g.contains(n) || n.children.length || react(n) || !STAR.test(String(n.textContent || '').trim())) continue; g.appendChild(n); }
+  }
+  return { group: grp, place: place, anchor: anchor, sweep: sweep };
+})();
 function deskRows(){
   var v = ''; try { v = localStorage.getItem('grayco_view') || ''; } catch (e) {}
   if (v !== 'projects' || (window._gcOpenProject && window._gcOpenProject.id)) return;
@@ -145890,10 +145918,10 @@ function deskRows(){
     var tr = rows[i], c0 = tr.cells[0], c1 = tr.cells[1]; if (!c1 || tr.cells.length < 5) continue;
     var chip = c0 && c0.querySelector('span'), po = chip ? low(chip.textContent) : '';
     var nm = c1.querySelector('b') || c1, n = low(nm.textContent).replace(/📸/g, '').trim();
-    var id = tr.getAttribute('data-pid') || (po && byPO[po]) || byName[n] || ''; var b = c1.querySelector('.gcu-rowcam');   /* patch ROWFIX: the row's id first */
+    var id = tr.getAttribute('data-pid') || (po && byPO[po]) || byName[n] || ''; var b = tr.querySelector('.gcu-rowcam');   /* patch ROWFIX: the row's id first; ONEMAIL: it sits under the PO now */
     if (!id) { if (b) b.remove(); continue; }
-    if (b && b.getAttribute('data-gcu-open') === String(id)) continue;
-    if (!b) { b = document.createElement('button'); b.type = 'button'; b.className = 'gcu-rowcam'; b.textContent = '📸'; b.style.cssText = 'margin-left:6px;border:1px solid #d5d7e3;background:#fff;border-radius:6px;padding:1px 6px;font-size:13px;line-height:18px;cursor:pointer;vertical-align:middle'; c1.appendChild(b); }
+    if (b && b.getAttribute('data-gcu-open') === String(id)) { try { window._gcRowIcons.place(tr, b); window._gcRowIcons.sweep(tr); } catch (e) {} continue; }   /* ONEMAIL */
+    if (!b) { b = document.createElement('button'); b.type = 'button'; b.className = 'gcu-rowcam'; b.textContent = '📸'; b.style.cssText = 'margin-left:6px;border:1px solid #d5d7e3;background:#fff;border-radius:6px;padding:1px 6px;font-size:13px;line-height:18px;cursor:pointer;vertical-align:middle'; try { window._gcRowIcons.place(tr, b); window._gcRowIcons.sweep(tr); } catch (e) { c1.appendChild(b); } }   /* ONEMAIL: next to the 💬 under the PO */
     b.setAttribute('data-gcu-open', String(id)); b.title = 'Open in GrayCo Photos'; b.setAttribute('aria-label', 'Open ' + s(nm.textContent) + ' in GrayCo Photos');
   }
 }
@@ -150544,8 +150572,12 @@ function peopleByName(){
   function add(name, email, kind){ var n = low(name), e = low(email); if(n.length < 3 || !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(e) || by[n]) return; by[n] = { email: e, kind: kind }; }
   (c.subs || []).forEach(function(x){ if(x) add(x.name || x.company, x.email || x.contactEmail, 'sub'); });
   (c.vendors || []).forEach(function(x){ if(x) add(x.name || x.company, x.email || x.contactEmail, 'vendor'); });
-  (leadsList() || []).forEach(function(x){ if(x) add(x.name || x.client || x.title, x.email || x.contactEmail || x.clientEmail, 'lead'); });
+  (leadsList() || []).forEach(function(x){ if(x) add(x.name || x.client || (x.contact && x.contact.name), x.email || x.contactEmail || x.clientEmail || (x.contact && x.contact.email), 'lead'); });   /* patch ONEMAIL — a lead's title is not a person */
   (c.customers || []).forEach(function(x){ if(x) add(x.name || x.company, x.email, 'customer'); });
+  /* ONEMAIL: each job's client contact -> that job's e-mail; job titles that are not their client's name are never names */
+  var titles = {};
+  (c.projects || []).forEach(function(p){ if(!p) return; var t = low(p.name); if(t && t !== low(p.client)) titles[t] = 1; var em = low(p.clientEmail || p.customerEmail), n = low(p.client); if(n.length >= 3 && /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(em) && !by[n]) by[n] = { email: em, kind: 'customer', pid: p.id, customer: p.client }; });
+  Object.keys(titles).forEach(function(t){ delete by[t]; });
   people = by; peopleAt = Date.now(); return by;
 }
 /* 1. every e-mail address shown as text, and every sub / vendor / lead / customer name shown on a card */
@@ -150562,7 +150594,7 @@ function scanText(){
     var m = EM.exec(el.textContent || '');
     if(!m){
       var pr = by[low(el.textContent)]; if(!pr || el.children.length || el.closest(SKIP) || !el.offsetParent) return;
-      if(seen) seen.add(el); add.push([el, pr.email, { about: pr.kind }]); return;
+      if(seen) seen.add(el); add.push([el, pr.email, pr.pid ? { pid: pr.pid, customer: pr.customer, about: 'job' } : { about: pr.kind }]); return;   /* ONEMAIL */
     }
     if(el.children.length) return;                                   /* only a plain text holder */
     if(el.closest(SKIP) || !el.offsetParent) return;
@@ -257823,7 +257855,7 @@ function wpPaint(){
     var tr = btns[i].closest ? btns[i].closest('tr') : null; if (!tr) continue;
     var pid = s(tr.getAttribute('data-pid') || btns[i].getAttribute('data-pid')), q = by[pid], nm = q ? s(q.name) : '', b = null;
     if (q) { var bs = tr.querySelectorAll('td > b'); for (var k = 0; k < bs.length; k++) if (s(bs[k].textContent) === nm) { b = bs[k]; break; } }
-    wpAfter(b, pid, !!(q && b && wpStar(q)), tr);
+    var an = (W._gcRowIcons && W._gcRowIcons.anchor(tr)) || b; wpAfter(an, pid, !!(q && b && an && wpStar(q)), tr);   /* ONEMAIL: the ★ in the row's icon group under the PO */
   }
 }
 W._gcWonPost = { won: wpWon, on: wpOn, star: wpStar, paint: wpPaint, onSet: wpOnSet, state: function(){ return Object.assign({ stars: D.querySelectorAll('[data-gc-wonpost-star]').length, moves: W._gcTopSlots ? W._gcTopSlots.moves : null }, WPST); } };
