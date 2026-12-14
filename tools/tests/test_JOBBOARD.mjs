@@ -17,7 +17,10 @@ process.env.NODE_PATH = process.env.NODE_PATH || '/opt/node-tools/node_modules';
 const { chromium } = createRequire(process.env.NODE_PATH + '/')('playwright');
 const _launch = chromium.launch.bind(chromium);
 chromium.launch = async (...a) => { const b = await _launch(...a); const nc = b.newContext.bind(b); b.newContext = o => nc(Object.assign({}, o, { deviceScaleFactor: 2 })); return b; };
-const { computer, sleep, waitFor, resetCloud, cset, cget, signIn } = await import(pathToFileURL(HARNESS).href);
+const { computer, sleep, waitFor, resetCloud, cset, cget, signIn, onFn } = await import(pathToFileURL(HARNESS).href);
+/* the Approvals inbox function (APPRINBOX): every call the board makes is recorded */
+const IBCALLS = [];
+onFn('appr-inbox', q => { let b = q.body; if (typeof b === 'string') { try { b = JSON.parse(b); } catch (e) { b = {}; } } IBCALLS.push(b || {}); return { ok: true, key: b && b.card ? b.card.key : b && b.key, status: 'approved' }; });
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_JOBBOARD.mjs <dir with index.html>'); process.exit(2); }
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -123,6 +126,10 @@ try {
   r = await row(A, 'S1');
   ok(r && r.date.slice(0, 10) === d(0) && r.pend && r.pend.status === 'waiting_pm' && r.pend.date === d(1), 'a sub’s new dates wait for the PM (dates unchanged)', r);
   ok(await A.ev(() => [...document.querySelectorAll('#gc-jb .ghost')].some(g => /waiting for PM/.test(g.textContent))), '⏳ ghost bar "waiting for PM" on the board');
+  await sleep(500);
+  const add = IBCALLS.find(b => b.op === 'add' && b.card && b.card.kind === 'sched_sub_move');
+  ok(add && /^card:jbmove:P1:S1:/.test(add.card.key) && /Made by Demo Owner/.test(add.card.sub) && add.card.roles.includes('pm') && add.card.pmEmail === PM && r.pend.cardKey === add.card.key && add.card.meta.ids[0] === 'S1',
+    'one Approvals card for the job’s PM ("Made by" line, key saved on the waiting change)', add && add.card);
   /* the sub's own portal day never moves */
   bb = await barBox(p, 'Roofing');
   ok(bb && !bb.can, 'a sub’s own portal day is not draggable', bb);
@@ -157,7 +164,7 @@ try {
 
 /* the phone is another device: it starts from the cloud copy with the admin's waiting sub change on it (each harness browser has its own
    page; the admin's save above is checked on the admin's page) */
-cset('schedule', (cget('schedule') || []).map(r => r.id === 'S1' ? Object.assign({}, r, { pendingMove: { status: 'waiting_pm', date: d(1), end: d(3), from: d(0), fromEnd: d(2), by: 'Demo Owner', at: new Date().toISOString(), via: 'job board' } }) : r));
+cset('schedule', (cget('schedule') || []).map(r => r.id === 'S1' ? Object.assign({}, r, { pendingMove: { status: 'waiting_pm', date: d(1), end: d(3), from: d(0), fromEnd: d(2), by: 'Demo Owner', at: new Date().toISOString(), via: 'job board', cardKey: 'card:jbmove:P1:S1:test' } }) : r));
 /* ═════ phone (iPhone, field mode), the job's PM: the same board as a full-screen sheet ═════ */
 const B = await computer('JOBBOARD-B', { build, mobile: true });
 try {
@@ -187,6 +194,8 @@ try {
   if (/Approve/.test(st)) { await p.tap('#gc-jb-card [data-jb-c="ok"]'); await sleep(700); }
   const r = await row(B, 'S1');
   ok(r && r.date.slice(0, 10) === d(1) && r.end === d(3) && !r.pend, '✅ Approve applies the sub’s new dates', r);
+  await sleep(400);
+  ok(IBCALLS.some(b => b.op === 'act' && b.key === 'card:jbmove:P1:S1:test' && b.decision === 'approve'), 'deciding on the board closes the Approvals card too', IBCALLS.filter(b => b.op === 'act'));
   /* card ◀ ▶ on a phone (own job, crew) */
   bb = await barBox(p, 'Dry-in'); await p.touchscreen.tap(bb.x + Math.min(30, bb.w / 2), bb.y + bb.h / 2); await sleep(500);
   const before = await row(B, 'S2');
@@ -203,6 +212,25 @@ try {
   ok(!(await B.ev(() => !!document.getElementById('gc-jb-sheet'))), '✕ Close closes the board');
   ok(!(await B.ev(() => window.__gcJbErr || '')), 'no script error (phone)');
 } finally { await Promise.race([B.close().catch(() => {}), sleep(5000)]); }
+/* ═════ the server side: Approve / Decline in the Approvals inbox (netlify/functions/_lib/jobboard-appr.js) ═════ */
+{
+  const req = createRequire(import.meta.url);
+  const H = req('../../netlify/functions/_lib/jobboard-appr.js');
+  const P = [{ id: 'P1', name: 'Sample Roof Replacement', pm: 'Demo PM' }, { id: 'P9', name: 'No PM job', pm: '' }];
+  ok(H.mayDecide('admin', 'Demo Owner', P[0]) === '' && H.mayDecide('pm', 'Demo PM', P[0]) === '' && H.mayDecide('apm', 'Demo PM', P[0]) === '', 'server: admin any job, PM / APM on their own');
+  ok(!!H.mayDecide('pm', 'Other PM', P[0]) && !!H.mayDecide('office', 'Office Demo', P[0]) && H.mayDecide('office', 'Office Demo', P[1]) === '' && !!H.mayDecide('crew', 'Crew One', P[1]), 'server: another PM no, the office only when the job has no PM, crew never');
+  let SCH = [{ id: 'S1', pid: 'P1', title: 'Tear-off', date: '2026-12-14', endDateSch: '2026-12-16', vendor: 'Demo Roofing', pendingMove: { status: 'waiting_pm', date: '2026-12-15', end: '2026-12-17', by: 'Demo Owner', at: 'x', cardKey: 'card:k' } }, { id: 'S2', pid: 'P1', date: '2026-12-20' }];
+  H.D.core = () => ({ kvRead: async () => ({ users: [{ name: 'Demo PM', email: PM, role: 'Project Manager' }, { name: 'Other PM', email: 'other.pm@grayco-cs.com', role: 'Project Manager' }], projects: P }),
+    kvListUpdate: async (k, f) => { const m = f(JSON.parse(JSON.stringify(SCH))); if (m && m.list) SCH = m.list; return { ok: true, result: m && m.result }; } });
+  const card = { key: 'card:k', meta: { pid: 'P1', ids: ['S1'] } };
+  let o = await H.onInboxDecision(card, 'approved', { email: 'other.pm@grayco-cs.com' });
+  ok(!o.ok && SCH[0].date === '2026-12-14' && SCH[0].pendingMove, 'server: another PM’s Approve changes nothing', o);
+  o = await H.onInboxDecision(card, 'approved', { email: PM });
+  ok(o.ok && SCH[0].date === '2026-12-15' && SCH[0].endDateSch === '2026-12-17' && !SCH[0].pendingMove && SCH[0].lastDateChange.status === 'approved' && SCH[1].date === '2026-12-20', 'server: the PM’s Approve in the inbox applies the waiting dates', SCH[0]);
+  SCH[0].pendingMove = { status: 'waiting_pm', date: '2026-12-21', end: '', by: 'Demo Owner', at: 'y' };
+  o = await H.onInboxDecision(card, 'rejected', { email: 'x@grayco-cs.com', admin: true });
+  ok(o.ok && SCH[0].date === '2026-12-15' && !SCH[0].pendingMove && SCH[0].lastDateChange.status === 'declined', 'server: an admin’s Decline keeps the dates', SCH[0]);
+}
 ok(dialogs.length === 0, 'no alert / confirm / prompt', dialogs);
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

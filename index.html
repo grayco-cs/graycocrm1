@@ -328361,7 +328361,9 @@ W._gcSchedTools = { paint: paint, items: items, open: open, close: close };
      right end to change its length (desktop); on a phone the card has ◀ ▶ day buttons. Admins / the office anywhere, a PM / APM on
      their own jobs (by role, never by name). A completed / locked entry never moves; a sub's own portal day is moved by asking
      the sub (📅 Sub schedules → 📨 Ask to move). A change to a SUB's dates by anyone but the job's PM / APM waits for that PM
-     ("⏳ waiting for PM": the dates stay until the PM taps ✅ Approve) — DECISIONS #3 Q2. Nobody is texted or e-mailed by this
+     ("⏳ waiting for PM": the dates stay until approved) — DECISIONS #3 Q2 — and makes ONE Approvals card for the job's PM
+     (APPRINBOX op add, kind sched_sub_move, "Made by" line; Approve / Decline there runs _lib/jobboard-appr.js, deciding on the board
+     closes the card). Who decides: an admin on any job, a PM / APM on their own jobs, the office only when the job has no PM. Nobody is texted or e-mailed by this
      board; never a customer. No prices. Page-only: reads the CRM's schedule in memory, never polls the cloud.
    API: window._gcJobBoard = { state(), jobs(), bars(), real(row), open(pid), view(v), commit(key, a2, b2), approve(key), decline(key) } */
 (function(W){
@@ -328407,8 +328409,31 @@ function pmName(p){ return s(p && (p.pm || p.projectManager)); }
 function onJob(p, nm){ var n = low(nm); return !!(p && n && (namesOf(pmName(p)).indexOf(n) >= 0 || namesOf(p.apm).indexOf(n) >= 0 || namesOf(p.assistantPm).indexOf(n) >= 0)); }
 function isJobPm(p){ return !!myEmail() && onJob(p, myName()); }
 function canEdit(p){ return !!myEmail() && !!p && (adminOffice() || (pmRole() && isJobPm(p))); }
-/* the job's PM / APM approves a sub's date change; a job with no PM → an admin / the office */
-function canApprove(p){ return !!p && (isJobPm(p) || (!pmName(p) && adminOffice())); }
+/* who decides a waiting sub date change (owner 12/14): an Owner / Admin on ANY job; a PM / APM on their own jobs; the office only
+   when the job has no PM — by role, never by name (the server's _lib/jobboard-appr.js checks the same) */
+function isAdmin(){
+  try { if (W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()) return true; } catch (e) {}
+  var u = meU(); return /^admin|owner/i.test(role()) || !!(u && (low(u.payType) === 'owner' || /^admin|owner/i.test(s(u.role))));
+}
+function isOffice(){ var u = meU(); return /office|account|bookkeep/i.test(role()) || !!(u && /office|account|bookkeep/i.test(s(u.role))); }
+function canApprove(p){ return !!p && !!myEmail() && (isAdmin() || (pmRole() && isJobPm(p)) || (!pmName(p) && isOffice())); }
+/* ── the Approvals card (APPRINBOX: appr-inbox.js op add / act) — internal only; its pushes follow the inbox's own quiet hours ── */
+var FN_IB = '/.netlify/functions/appr-inbox';
+function ibCall(body){
+  try { return W.fetch(FN_IB, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' })
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ j.__status = r.status; return j; }); }, function(){ return { ok: false, offline: true }; }); }
+  catch (e) { return Promise.resolve({ ok: false }); }
+}
+function emailOf(name){ var n = low(name); var u = arr(crm().users).filter(function(x){ return n && low(x.name) === n; })[0]; return low(u && u.email); }
+function cardKeyOf(b){ return 'card:jbmove:' + s(b.pid).replace(/[^A-Za-z0-9_.-]/g, '') + ':' + s(b.ids[0]).replace(/[^A-Za-z0-9_.-]/g, '') + ':' + Date.now().toString(36); }
+function addCard(key, b, p, a2, b2, by){
+  var pm = pmName(p), sb = (b.who || '').replace(/^Sub:\s*/, '');
+  return ibCall({ op: 'add', card: { key: key, kind: 'sched_sub_move', title: 'Sub dates: ' + b.title + ' → ' + md(a2) + (b2 && b2 !== a2 ? ' – ' + md(b2) : ''),
+    sub: s(p && p.name) + (sb ? ' · ' + sb : '') + ' · was ' + md(b.a) + (b.b !== b.a ? ' – ' + md(b.b) : '') + ' · Made by ' + by,
+    jobId: s(b.pid), roles: pm ? ['pm', 'apm', 'admin'] : ['admin', 'office'], pmEmail: pm ? emailOf(pm) : '', risk: 'medium',
+    onApprove: 'Moves ' + (sb || 'the sub') + '’s dates on the schedule (Decline keeps them). Nobody is told automatically.', where: '📊 Job board', link: '#job=' + s(b.pid).replace(/[^A-Za-z0-9_.-]/g, ''),
+    meta: { pid: s(b.pid), ids: b.ids.slice(0, 200), madeBy: by, from: b.a, fromEnd: b.b, to: a2, toEnd: b2 } } });
+}
 
 /* ═════ real schedule entries (same rule as NOAUTOACTIVE — never a suggestion or an automatic marker) ═════ */
 var NA_AUTO_BY = /^(auto|automations?|automatic|system|template|crm|job (start|end) date)$/i;
@@ -328475,7 +328500,7 @@ function bars(){
     return { key: k, pid: b.pid, ids: b.rows.map(function(r){ return s(r.id); }), rows: b.rows, title: t, who: whoOf(r0), sub: !!subName(r0) || !!s(r0.schedSubId || r0.subId), a: a, b: e,
       multi: b.rows.length > 1, ms: a === e && (/inspection|milestone|delivery/.test(typ) || MS_RX.test(t)), color: colorOf(r0, t), tent: r0.scope === 'tentative' || r0.tentative === true,
       lock: locks.completed ? 'completed' : locks.locked ? 'locked' : locks.sub ? 'sub' : '', pend: pend ? { a: pa, b: pb, by: s(pend.by), at: s(pend.at) } : null,
-      by: b.rows.map(function(r){ return [s(r.assignee), s(r.by), s(r.schedFor)]; }) };
+      by: b.rows.map(function(r){ return [s(r.assignee), s(r.by), s(r.schedFor)]; }), cardKey: pend ? s(pend.cardKey) : '' };
   });
   MEMO = { sig: key2, bars: out }; return out;
 }
@@ -328711,7 +328736,9 @@ function commit(key, a2, b2){
   moves.forEach(function(m){ map[m.id] = m; });
   if (b.sub && !isJobPm(p)) {
     /* a sub's dates: waits for the job's PM (DECISIONS #3 Q2) — the dates stay until the PM approves */
-    writeSched(function(list){ return list.map(function(r){ var m = r && map[s(r.id)]; if (!m || pidOf(r) !== b.pid) return r; return Object.assign({}, r, { pendingMove: { status: 'waiting_pm', date: m.a2, end: m.b2, from: m.a, fromEnd: m.b, by: by, at: at, via: 'job board' }, updatedAt: at }); }); }, 'sub date change waits for the PM');
+    var ck = cardKeyOf(b);
+    writeSched(function(list){ return list.map(function(r){ var m = r && map[s(r.id)]; if (!m || pidOf(r) !== b.pid) return r; return Object.assign({}, r, { pendingMove: { status: 'waiting_pm', date: m.a2, end: m.b2, from: m.a, fromEnd: m.b, by: by, at: at, via: 'job board', cardKey: ck }, updatedAt: at }); }); }, 'sub date change waits for the PM');
+    S.lastCard = addCard(ck, b, p, a2, b2, by);   /* one Approvals card for the job's PM (the board and the inbox both decide it) */
     toast('⏳ Sent to ' + (pmName(p) || 'the PM') + ' — ' + b.title + ' keeps its dates until the PM approves. Nobody else is told.');
     paint(); return { ok: true, pending: true };
   }
@@ -328733,7 +328760,7 @@ function undoLast(){
 }
 function decide(key, yes){
   var b = barByKey(key); if (!b || !b.pend) return false; var p = proj(b.pid);
-  if (!canApprove(p)) { toast('Only this job’s PM / APM approves a sub’s new dates.'); return false; }
+  if (!canApprove(p)) { toast('Only an admin or this job’s PM / APM (the office when the job has no PM) decides a sub’s new dates.'); return false; }
   var at = nowIso(), by = myName(), ids = {}; b.ids.forEach(function(id){ ids[id] = 1; });
   writeSched(function(list){ return list.map(function(r){
     if (!r || !ids[s(r.id)] || !r.pendingMove) return r;
@@ -328741,6 +328768,7 @@ function decide(key, yes){
     var o = Object.assign({}, r, { pendingMove: null, lastDateChange: rec, updatedAt: at });
     if (yes) { o.date = d10(m.date) + s(r.date).slice(10); o.endDateSch = d10(m.end); o.movedBy = by; o.movedAt = at; }
     return o; }); }, yes ? 'sub date change approved' : 'sub date change declined');
+  if (b.cardKey) S.lastCard = ibCall({ op: 'act', key: b.cardKey, decision: yes ? 'approve' : 'reject', device: 'job board' });   /* the Approvals card closes too */
   toast(yes ? '✅ Approved — ' + b.title + ' moved to ' + md(b.pend.a) + '.' : '✖ Declined — ' + b.title + ' keeps its dates.');
   S.card = yes ? key : ''; paint(); return true;
 }
