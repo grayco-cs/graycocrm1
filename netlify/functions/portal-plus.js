@@ -401,7 +401,8 @@ async function staffAct(body, who){
     const pm = pmOf(A.data, p), to = custEmail(p), words = carrierWords(p), job = scrub(p.name, words) || 'your job';
     const line = function(c){ return esc(c.planName) + ' — <b>' + esc(usd(c.price)) + ' per year</b> or ' + esc(usd(M.monthlyOf(c))) + ' a month (' + esc(M.freqLabel(c.freq).toLowerCase()) + ')' + (arr(c.addOns).length ? ' incl. ' + esc(c.addOns.map(function(x){ return x.name; }).join(', ')) : '') +
       (c.handyman ? '<br>🔧 Handyman Day × ' + c.handyman.days + ' (8 AM – 5 PM; materials extra): ' + esc(c.handyman.tasks.concat(c.handyman.other).join(', ')) + '. <i>' + esc(M.HANDYMAN_NOTE) + '</i>' : ''); };
-    const kits = (Array.isArray(body.products) ? body.products : []).map(function(x){ const d = (A.settings.products || []).find(function(y){ return y.id === s(x && x.id); }); return d ? { name: d.name, qty: Math.max(1, Math.min(50, parseInt(x.qty, 10) || 1)), price: d.price, contents: d.contents } : null; }).filter(Boolean);
+    const kits = (Array.isArray(body.products) ? body.products : []).map(function(x){ const d = (A.settings.products || []).find(function(y){ return y.id === s(x && x.id); }); const typed = money(x && x.price), pr = d && d.priceSet ? d.price : (typed > 0 && typed <= 100000 ? typed : 0);   /* patch PLANBUILDERFIX: staff prices only, never the sample */
+      return d && pr > 0 ? { name: d.name, qty: Math.max(1, Math.min(50, parseInt(x.qty, 10) || 1)), price: pr, contents: d.contents } : null; }).filter(Boolean);
     const total = money(done.reduce(function(t, c){ return t + money(c.price); }, 0));
     let queued = false;
     if (okEmail(to)) {

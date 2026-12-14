@@ -109,7 +109,10 @@ function lines(K, B){
     return { planId: id, name: x.name, freq: k.freq || x.freq, base: base, addOns: ao, price: Math.round((base + ao.reduce(function(t, a){ return t + a.price; }, 0)) * 100) / 100, missing: miss, costEst: num(x.costEst) };
   });
 }
-function kitLines(K, B){ return arr(K.settings().products).filter(function(k){ return num(B.kits[k.id]) > 0 && num(k.price) > 0; }).map(function(k){ var q = Math.max(1, Math.min(50, Math.round(num(B.kits[k.id])))); return { id: k.id, name: k.name, qty: q, price: num(k.price), total: Math.round(num(k.price) * q * 100) / 100 }; }); }
+/* kits: a staff-entered price only (settings priceSet, or typed here); the built-in sample price is never used */
+function kitPrice(B, k){ var v = B.kitp && B.kitp[k.id]; if (v != null && s(v) !== '') return num(v); return staffPrice(k); }
+function kitLines(K, B){ return arr(K.settings().products).filter(function(k){ return num(B.kits[k.id]) > 0 && kitPrice(B, k) > 0; }).map(function(k){ var q = Math.max(1, Math.min(50, Math.round(num(B.kits[k.id])))), p = kitPrice(B, k); return { id: k.id, name: k.name, qty: q, price: p, total: Math.round(p * q * 100) / 100 }; }); }
+function kitsMissing(K, B){ return arr(K.settings().products).filter(function(k){ return num(B.kits[k.id]) > 0 && !(kitPrice(B, k) > 0); }).map(function(k){ return k.name; }); }
 function yearTotal(K, B){ return Math.round((lines(K, B).reduce(function(t, x){ return t + x.price; }, 0) + hdTotal(K, B)) * 100) / 100; }
 function monthOf(n){ return Math.ceil(num(n) / 12 * 100) / 100; }
 
@@ -185,10 +188,12 @@ function step3(K, B){
   var T = K.settings().tiers || {}, pop = s(K.settings().popularTier) || 'silver';
   var h = '<h2>Which plan level?</h2><p class="pbhelp">The level sets the member discount on repairs. Every plan customer starts at Bronze.</p><div class="pblv">' + LEVELS.map(function(t){ var x = T[t] || {};
     return '<button type="button" data-pblv="' + t + '"' + (B.tier === t ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '><b>' + (B.tier === t ? '✓ ' : '') + lvName(t) + (pop === t ? ' <span class="pbinfo">Most popular</span>' : '') + '</b>' + (num(x.discount) ? num(x.discount) + '% off repairs' : 'No repair discount') + (s(x.visits) ? '<br><span class="pbmut">' + esc(x.visits) + '</span>' : '') + (s(x.note) ? '<br><span class="pbmut">' + esc(x.note) + '</span>' : '') + '</button>'; }).join('') + '</div>';
-  var kits = arr(K.settings().products).filter(function(k){ return num(k.price) > 0; }), pfs = arr(K.S.d && K.S.d.portfolios);
+  var kits = arr(K.settings().products), pfs = arr(K.S.d && K.S.d.portfolios);
   if (kits.length || pfs.length) {
     h += '<div class="pbbox"><b>Optional extras</b>';
-    if (kits.length) h += '<div class="pbmut" style="margin-top:4px">Kits — a one-time purchase, listed in the customer’s e-mail:</div>' + kits.map(function(k){ return '<div class="pbrow"><label>How many <input type="number" min="0" max="50" data-pbkit="' + esc(k.id) + '" value="' + esc(num(B.kits[k.id]) || 0) + '" style="width:80px"></label> ' + esc(k.name) + ' <span class="pbmut">' + esc(usd(k.price)) + ' each</span></div>'; }).join('');
+    if (kits.length) h += '<div class="pbmut" style="margin-top:4px">Kits — a one-time purchase, listed in the customer’s e-mail:</div>' + kits.map(function(k){ var sp = staffPrice(k), kv = B.kitp && B.kitp[k.id] != null ? s(B.kitp[k.id]) : (sp > 0 ? String(sp) : '');
+      return '<div class="pbrow" data-pbkitrow="' + esc(k.id) + '"><label>How many <input type="number" min="0" max="50" data-pbkit="' + esc(k.id) + '" value="' + esc(num(B.kits[k.id]) || 0) + '" style="width:80px"></label> ' + esc(k.name) +
+        ' <label>$ each <input type="number" min="0" step="0.01" inputmode="decimal" data-pbkitp="' + esc(k.id) + '" value="' + esc(kv) + '" placeholder="Price needed" style="width:110px"></label><span data-pbkitneed="' + esc(k.id) + '">' + (kitPrice(B, k) > 0 ? '' : '<span class="pbneed">Price needed</span>') + '</span></div>'; }).join('');
     if (pfs.length) h += '<div class="pbrow"><label>Part of a property manager’s group (optional)<br><select data-pbpf="1"><option value="">— none —</option>' + pfs.map(function(p){ return '<option value="' + esc(p.id) + '"' + (p.id === B.portfolioId ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('') + '</select></label></div>';
     h += '</div>'; }
   return h + foot(B, '<button type="button" class="pbbtn main" data-pb="next">Next</button>');
@@ -244,7 +249,7 @@ function next(K, B){
     if (B.area && B.area.known && B.area.snowOk === false && !B.snowOk && L.some(function(x){ return /snow/i.test(x.name); })) return K.toast('Check the snow-area warning first.', true);
     return setStep(K, B, 3);
   }
-  if (B.step === 3) return setStep(K, B, 4);
+  if (B.step === 3) { var km = kitsMissing(K, B); if (km.length) return K.toast('Price needed for the kit: ' + km.join(', ') + ' (or set how many to 0).', true); return setStep(K, B, 4); }
 }
 function save(K, B){
   var L = lines(K, B); if (!L.length || B.busy) return;
@@ -257,7 +262,7 @@ function save(K, B){
   K.paint();
   var body = { action: 'quote-many', pid: B.pid, tier: B.tier, portfolioId: B.portfolioId || undefined,
     items: L.map(function(x, i){ return { planId: x.planId, price: x.price, freq: x.freq, addOns: x.addOns.map(function(a){ return { id: a.id, price: a.price }; }).concat(i === 0 && B.hd.on ? [{ id: 'handyman', qty: B.hd.days, tasks: Object.keys(B.hd.tasks).filter(function(t){ return B.hd.tasks[t]; }), other: s(B.hd.other).split(/\n+/).map(s).filter(Boolean) }] : []) }; }),
-    products: kitLines(K, B).map(function(k){ return { id: k.id, qty: k.qty }; }) };
+    products: kitLines(K, B).map(function(k){ return { id: k.id, qty: k.qty, price: k.price }; }) };
   var tries = 0, where = place(K, B), tot = yearTotal(K, B);
   (function go(){
     tries++;
@@ -311,6 +316,7 @@ function input(e, K){
   if (t.hasAttribute('data-pbaop')) { var q = g('data-pbaop').split('|'), k = B.picks[q[0]] = B.picks[q[0]] || {}; k.aop = k.aop || {}; k.aop[q[1]] = t.value; refreshTotals(K, B); return true; }
   if (t.hasAttribute('data-pbhddays')) { B.hd.days = Math.max(1, Math.min(12, Math.round(num(t.value)) || 1)); refreshTotals(K, B); return true; }
   if (t.hasAttribute('data-pbhdo')) { B.hd.other = t.value; return true; }
+  if (t.hasAttribute('data-pbkitp')) { var kid = g('data-pbkitp'); B.kitp = B.kitp || {}; B.kitp[kid] = t.value; var kn = D.querySelector('#gcpb [data-pbkitneed="' + kid + '"]'); if (kn) kn.innerHTML = num(t.value) > 0 ? '' : '<span class="pbneed">Price needed</span>'; return true; }
   if (t.hasAttribute('data-pbkit')) { B.kits[g('data-pbkit')] = Math.max(0, Math.min(50, Math.round(num(t.value)))); return true; }
   return false;
 }
