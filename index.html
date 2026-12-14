@@ -10452,7 +10452,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.554-2026-12-14-r231 -->
+<!-- GrayCo CRM Build: 33.554-2026-12-14-r232 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -11430,7 +11430,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.554-2026-12-14-r231");
+  console.log("[GC] Build 33.554-2026-12-14-r232");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -11478,7 +11478,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.554-2026-12-14-r231"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.554-2026-12-14-r232"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -55612,7 +55612,7 @@ window._gcAutoSaveToCRM = async function(est, triggerType){
         name: _jobName,
         client: est.gc || '',
         address: est.address || '',
-        status: 'estimating',
+        status: 'bidding',   /* patch ESTLOOP: Bidding until an estimate is posted */
         contract: 0,   /* patch EST: no contract until the job is signed */
         bidAmount: parseFloat(est.totalCharge || 0) || 0, bidEstId: est.id, bidAt: new Date().toISOString(),
         pm: '',   // unassigned - admin/office assigns the PM (alerted below if left blank)
@@ -284238,6 +284238,23 @@ st.textContent = '@media (min-width:641px){'
   + '#root table[data-gcx-projects]>tbody>tr>td:nth-child(2)[data-gcw]{min-width:200px}'
   + '#root table.gc-fit>tbody>tr>td[data-gcw] button{white-space:nowrap}'
   + '#root table.gc-fit [data-gcopt]{display:none!important}'
+  + '#root table.gc-fit[data-gcoff*="|1|"]>tbody>tr>td:nth-child(1),#root table.gc-fit[data-gcoff*="|1|"]>thead>tr>th:nth-child(1){display:none!important}'
+  + '#root table.gc-fit[data-gcoff*="|2|"]>tbody>tr>td:nth-child(2),#root table.gc-fit[data-gcoff*="|2|"]>thead>tr>th:nth-child(2){display:none!important}'
+  + '#root table.gc-fit[data-gcoff*="|3|"]>tbody>tr>td:nth-child(3),#root table.gc-fit[data-gcoff*="|3|"]>thead>tr>th:nth-child(3){display:none!important}'
+  + '#root table.gc-fit[data-gcoff*="|4|"]>tbody>tr>td:nth-child(4),#root table.gc-fit[data-gcoff*="|4|"]>thead>tr>th:nth-child(4){display:none!important}'
+  + '#root table.gc-fit[data-gcoff*="|5|"]>tbody>tr>td:nth-child(5),#root table.gc-fit[data-gcoff*="|5|"]>thead>tr>th:nth-child(5){display:none!important}'
+  + '#root table.gc-fit[data-gcoff*="|6|"]>tbody>tr>td:nth-child(6),#root table.gc-fit[data-gcoff*="|6|"]>thead>tr>th:nth-child(6){display:none!important}'
+  + '#root table.gc-fit[data-gcoff*="|7|"]>tbody>tr>td:nth-child(7),#root table.gc-fit[data-gcoff*="|7|"]>thead>tr>th:nth-child(7){display:none!important}'
+  + '#root table.gc-fit[data-gcoff*="|8|"]>tbody>tr>td:nth-child(8),#root table.gc-fit[data-gcoff*="|8|"]>thead>tr>th:nth-child(8){display:none!important}'
+  + '#root table.gc-fit[data-gcoff*="|9|"]>tbody>tr>td:nth-child(9),#root table.gc-fit[data-gcoff*="|9|"]>thead>tr>th:nth-child(9){display:none!important}'
+  + '#root table.gc-fit[data-gcoff*="|10|"]>tbody>tr>td:nth-child(10),#root table.gc-fit[data-gcoff*="|10|"]>thead>tr>th:nth-child(10){display:none!important}'
+  + '#root table.gc-fit[data-gcoff*="|11|"]>tbody>tr>td:nth-child(11),#root table.gc-fit[data-gcoff*="|11|"]>thead>tr>th:nth-child(11){display:none!important}'
+  + '#root table.gc-fit[data-gcoff*="|12|"]>tbody>tr>td:nth-child(12),#root table.gc-fit[data-gcoff*="|12|"]>thead>tr>th:nth-child(12){display:none!important}'
+  + '#root table.gc-fit[data-gcoff*="|13|"]>tbody>tr>td:nth-child(13),#root table.gc-fit[data-gcoff*="|13|"]>thead>tr>th:nth-child(13){display:none!important}'
+  + '#root table.gc-fit[data-gcoff*="|14|"]>tbody>tr>td:nth-child(14),#root table.gc-fit[data-gcoff*="|14|"]>thead>tr>th:nth-child(14){display:none!important}'
+  + '#root table.gc-fit[data-gcoff*="|15|"]>tbody>tr>td:nth-child(15),#root table.gc-fit[data-gcoff*="|15|"]>thead>tr>th:nth-child(15){display:none!important}'
+  + '#root table.gc-fit[data-gcoff*="|16|"]>tbody>tr>td:nth-child(16),#root table.gc-fit[data-gcoff*="|16|"]>thead>tr>th:nth-child(16){display:none!important}'
+  /* patch ESTLOOP: the hidden columns live on the table (data-gcoff) — a row drawn after the last tick is hidden too, no shifted cells */
   + '._gcRz{display:none!important}'
   + '#root table' + T3 + '{table-layout:fixed!important;width:var(--gccwt)!important;min-width:100%!important;max-width:none!important}'
   + '#root table' + T3 + '>thead>tr>th:nth-child(n){width:var(--gccw,auto)!important;max-width:none!important;min-width:0!important}'
@@ -284279,6 +284296,7 @@ function wrapCols(t){   /* mark the cells of the columns that may wrap at spaces
   if (!t.classList.contains('gc-fit')) return;
   var hs = ths(t), box = t.parentElement ? t.parentElement.clientWidth : 9999, pj = t.hasAttribute('data-gcx-projects');
   var on = hs.map(function(th){ return WRAP.test(ckey(th)); }), off = hs.map(function(th){ return pj && (OPT[ckey(th)] || 0) > box; });
+  var offs = off.map(function(o, i){ return o ? '|' + (i + 1) + '|' : ''; }).join(''); if ((t.getAttribute('data-gcoff') || '') !== offs) { if (offs) t.setAttribute('data-gcoff', offs); else t.removeAttribute('data-gcoff'); }   /* patch ESTLOOP */
   hs.forEach(function(th, i){ mark(th, 'data-gcopt', off[i]); });
   [].forEach.call(t.querySelectorAll(':scope>tbody>tr'), function(tr){ var cs = tr.children; if (cs.length !== on.length) return;
     for (var i = 0; i < cs.length; i++) { mark(cs[i], 'data-gcw', on[i]); mark(cs[i], 'data-gcopt', off[i]); } });
@@ -296945,6 +296963,7 @@ function plan(g, opt){
   if (why) return { act: 'none', why: why };
   var dx = dupJob(g);   /* patch DUPFIX: the estimate already has a live job (named, its own link, its lead, the same customer + address) */
   if (dx) { STATS.dupFound = (STATS.dupFound || 0) + 1; if (isDeadJob(dx.job)) return { act: 'dead', job: dx.job, dup: dx.why }; if (!isPipeJob(dx.job)) return { act: 'real', job: dx.job, dup: dx.why }; return { act: 'link', job: dx.job, dup: dx.why }; }
+  if (dead('projects', fixedId(g)) || (!(opt && opt.person) && W._gcEstLoop && W._gcEstLoop.declined(g))) { STATS.declined = (STATS.declined || 0) + 1; return { act: 'dead' }; }   /* patch ESTLOOP: undone / removed / not approved → never again */
   return { act: 'make' };
 }
 /* patch DUPFIX: the live job an estimate group already has (window._gcDupFixCore.existingJob) — on this screen's jobs, or on `list` */
@@ -296997,7 +297016,7 @@ function linkEsts(g, pid){
   try { if (W._crm && Array.isArray(W._crm.estimates)) { W._crm.estimates = W._crm.estimates.map(f); QUIET = true; try { if (W._gcApplySync) W._gcApplySync('estimates', W._crm.estimates); } finally { QUIET = false; } } } catch (e) { warn(e); }
   try { if (W.idbGet && W.idbSet) Promise.resolve(W.idbGet('estimates')).then(function(list){ if (!Array.isArray(list)) return; QUIET = true; try { W.idbSet('estimates', list.map(f)); } finally { QUIET = false; } }, function(){}); } catch (e) { warn(e); }
   g.ests.forEach(function(e){ if (ids[s(e.id)]) { try { e.pid = pid; } catch (x) {} } });
-  STATS.estLinked += n; EMEMO.sig = '';
+  STATS.estLinked += n; EMEMO.sig = ''; OWNW = Date.now();   /* patch ESTLOOP: our own estimate write does not kick another pass */
   return n;
 }
 function typeOf(g){
@@ -297010,15 +297029,16 @@ function typeOf(g){
 function make(g, via){
   if (typeof W._gcSelfAddJob !== 'function') return null;
   var id = fixedId(g), at = nowIso(), me = who().name || 'CRM', e = g.priced || g.latest;
+  var _st = (W._gcEstLoop && W._gcEstLoop.posted(g.ests)) ? 'estimating' : 'bidding';   /* patch ESTLOOP: Bidding until an estimate is posted */
   var po = W._gcClientFix ? W._gcClientFix.leadPO(g) : '';   /* patch CLIENTFIX: the lead's / bid's PO first */
   if (!po) try { var used = projects().map(function(p){ return p.autoPO || p.po; }).filter(Boolean); if (typeof W.nextPO === 'function') po = s(W.nextPO(used)); } catch (x) {}
   var extra = {
-    id: id, status: 'estimating', contract: 0, estValue: g.total, estimateFrom: estFrom(g), estimateId: s(e.id), estimateIds: g.ids.slice(0, 60),
+    id: id, status: _st, contract: 0, estValue: g.total, estimateFrom: estFrom(g), estimateId: s(e.id), estimateIds: g.ids.slice(0, 60),
     estimator: g.author || '', leadId: g.leadId || '', source: g.plan ? 'PlanBuilder estimate' : 'Estimate Builder', createdFrom: 'estimate',
     keepAsJob: true,
     estPipe: { made: { at: at, by: me, via: via, estId: s(e.id), estName: nameOf(e) || s(e.num) || s(e.id), total: g.total, versions: g.ids.length },
       ids: g.ids.slice(0, 60), latestId: s(e.id), total: g.total, sent: g.sent, versions: versions(g), at: at },
-    statusLog: [{ from: '', to: 'estimating', at: at, why: 'a priced estimate (' + (nameOf(e) || s(e.id)) + ')', by: 'auto' }]
+    statusLog: [{ from: '', to: _st, at: at, why: (_st === 'bidding' ? 'made from an estimate (Bidding until an estimate is posted)' : 'a posted estimate') + ' (' + (nameOf(e) || s(e.id)) + ')', by: 'auto' }]
   };
   if (po) extra.autoPO = po;
   var j = null;
@@ -297039,7 +297059,45 @@ function mayRun(g){
   var me = low(w.name); if (!me) return false;
   return g.ests.some(function(e){ return low(authorOf(e)) === me || low(e._draftBy) === me; });
 }
-var BUSY = false, QUIET = false;
+var BUSY = false, QUIET = false, OWNW = 0;   /* patch ESTLOOP */
+/* patch ESTLOOP (owner 12/14): a Pipeline job shows Bidding until an estimate is POSTED for it. A job a robot moved to
+   Estimating (the last status entry is an automatic one) with no posted estimate goes back to Bidding; a status a person set
+   is never touched. Runs with ESTPIPE (no timer); each job at most once per page load. */
+var BIDDONE = {};
+function autoEst(p){
+  var L = arr(p.statusLog), last = L[L.length - 1];
+  if (last) return low(last.to) === 'estimating' && (low(last.by) === 'auto' || /estimate was started|priced estimate|first appointment booked/i.test(s(last.why)));
+  return !!(epOf(p).made || low(p.createdFrom) === 'estimate' || s(p.bidEstId));
+}
+function bidFix(){
+  if (!W._gcEstLoop || !who().desk || !arr(crm().estimates).length) return 0;
+  var E = allEsts(), byPid = {}, byId = {}, n = 0, at = nowIso();
+  E.forEach(function(e){ byId[s(e.id)] = e; var p = pidOf(e); if (p) (byPid[p] = byPid[p] || []).push(e); });
+  projects().forEach(function(p){
+    var id = s(p && p.id); if (!id || BIDDONE[id] || stOf(p) !== 'estimating' || isDeadJob(p)) return;
+    if (W._gcAutoStage && W._gcAutoStage.history && W._gcAutoStage.history(p)) return;
+    if (!autoEst(p) || epOf(p).sent || s(p.proposalSentAt)) return;
+    var ests = (byPid[id] || []).concat((Array.isArray(p.estimateIds) ? p.estimateIds : []).map(function(x){ return byId[s(x)]; }).filter(Boolean));
+    if (W._gcEstLoop.posted(ests)) return;
+    BIDDONE[id] = 1; n++;
+    patchJob(id, { status: 'bidding', statusLog: arr(p.statusLog).concat([{ from: 'estimating', to: 'bidding', at: at, why: 'no estimate posted yet (Bidding until an estimate is posted)', by: 'auto' }]).slice(-50) }, 'Bidding (no estimate posted yet)');
+  });
+  STATS.toBidding = (STATS.toBidding || 0) + n;
+  return n;
+}
+/* patch ESTLOOP: the estimate's job was deleted / archived (the cloud's copy, a tombstone) → declined for good */
+function goneIn(g, cloud){
+  var id = fixedId(g);
+  var gone = arr(cloud).filter(function(p){ return (s(p.id) === id || (Array.isArray(p.estimateIds) && p.estimateIds.some(function(x){ return g.ids.indexOf(s(x)) >= 0; }))) && (p.deleted === true || p._deleted === true || p.archived === true || DEADST.test(low(p.status))); })[0];
+  if (!gone && !dead('projects', id)) return false;
+  if (W._gcEstLoop) W._gcEstLoop.decline(g.ids, 'its job was removed or archived');
+  return true;
+}
+/* before a card is suggested: one fresh read of the cloud's jobs (only for estimates not suggested yet) */
+function cloudCheck(L){ return freshJobs().then(function(F){ if (!F.ok) return null; PIDX.len = -1; return L.filter(function(g){ return !goneIn(g, F.list) && !dupJob(g, F.list); }); }); }
+/* patch ESTLOOP: an approved "add to Pipeline?" card → its job (once, with the fresh re-check) */
+function groupByKey(key){ EMEMO.sig = ''; var id = s(key).replace(/^card:estpipe:/, ''); return groups().filter(function(g){ return (W._gcEstLoop && W._gcEstLoop.keyOf(g) === key) || g.ids.indexOf(id) >= 0; })[0] || null; }
+function approveKey(key){ var g = groupByKey(key); if (!g) return Promise.resolve(null); var pl = plan(g, { force: true, person: true }); if (pl.act !== 'make') return Promise.resolve(null); return recheck([g], { approved: true }, false); }
 /* patch DUPFIX: one group → link / make; `guard` (the fresh re-check) runs right before a job is made — without it the job is queued */
 function step(g, opt, bf, out, guard){
   var pl = plan(g, g.priced ? opt : Object.assign({}, opt, { force: true }));
@@ -297057,8 +297115,9 @@ function step(g, opt, bf, out, guard){
   if (pl.act === 'make') {
     if (!guard) { out.queue.push(g); return; }
     var why = guard(g); if (why) { STATS.raceSkipped = (STATS.raceSkipped || 0) + 1; STATS.lastRace = why; return; }
-    var j = make(g, bf && g.at < SINCE ? 'backfill' : 'auto');
-    if (j) { out.made.push(s(j.id)); linkEsts(g, s(j.id)); }
+    if (!W._gcEstLoop || W._gcEstLoop.declined(g) || W._gcEstLoop.done(g)) return;   /* patch ESTLOOP: at most once per estimate */
+    var j = make(g, opt.approved ? 'approved' : (bf && g.at < SINCE ? 'backfill' : 'auto'));
+    if (j) { W._gcEstLoop.markDone(g, s(j.id)); out.made.push(s(j.id)); linkEsts(g, s(j.id)); }
   }
 }
 function run(opt){
@@ -297077,7 +297136,8 @@ function run(opt){
   } catch (e) { STATS.err = s(e && e.message || e); warn(e); }
   BUSY = false;
   var Q = out.queue; delete out.queue;
-  if (Q.length) out.pending = recheck(Q, opt, bf);   /* patch DUPFIX */
+  if (Q.length) out.pending = W._gcEstLoop ? W._gcEstLoop.gate(Q, function(L){ return recheck(L, Object.assign({}, opt, { approved: true }), bf); }, { suggest: !bf, check: cloudCheck }) : Promise.resolve(null);   /* patch ESTLOOP: a card in ✅ Approvals, the job only once approved */
+  if (!bf) { try { bidFix(); } catch (e) { warn(e); } }   /* patch ESTLOOP */
   return out;
 }
 /* patch DUPFIX: the freshest jobs right before a job is made — this screen's and the cloud's (one read, only when a job is about to
@@ -297102,14 +297162,15 @@ function recheck(Q, opt, bf){
         var guard = function(g){
           if (!F.ok) return 'the cloud could not be read — tried again on the next save';
           var id = fixedId(g);
-          if (cloud.some(function(p){ return s(p.id) === id && p.deleted !== true; })) return 'another computer made it (' + id + ')';
+          if (cloud.some(function(p){ return s(p.id) === id && p.deleted !== true && p.archived !== true; })) return 'another computer made it (' + id + ')';
+          if (goneIn(g, cloud)) return 'declined — its job was removed or archived';   /* patch ESTLOOP: a deleted copy never lets it be made again */
           var dx = dupJob(g, cloud); if (dx) return 'another computer has it: ' + dx.why;
           return '';
         };
         Q.forEach(function(g){ try { if (mayRun(g)) step(g, opt, bf, res, guard); } catch (e) { warn(e); } });
       } catch (e) { STATS.err = s(e && e.message || e); warn(e); }
       BUSY = false;
-      if (res.made.length) { PIDX.len = -1; try { if (W.GC && W.GC.toast && !opt.silent) W.GC.toast('🧾 ' + res.made.length + ' estimate' + (res.made.length === 1 ? '' : 's') + ' added to Pipeline (Projects)', 'ok'); } catch (e) {} }
+      if (res.made.length) { PIDX.len = -1; try { var _tn = W._gcEstLoop ? W._gcEstLoop.toastOnce(res.made).length : 0; if (_tn && W.GC && W.GC.toast && !opt.silent) W.GC.toast('🧾 ' + _tn + ' estimate' + (_tn === 1 ? '' : 's') + ' added to Pipeline (Projects)', 'ok'); } catch (e) {} }   /* patch ESTLOOP: once per job */
       delete res.queue;
       return res;
     });
@@ -297125,7 +297186,7 @@ function forEstimate(est, opt){
     if (s(est.id)) RECENT[s(est.id)] = 1;
     var list = allEsts().filter(function(e){ return s(e.id) !== s(est.id); }).concat([est]);
     var g = groups(list).filter(function(x){ return x.ids.indexOf(s(est.id)) >= 0; })[0]; if (!g) return null;
-    var pl = plan(g, { force: !!opt.force || !!(W._gcClientFix && W._gcClientFix.started(g)) });
+    var pl = plan(g, { force: !!opt.force || !!(W._gcClientFix && W._gcClientFix.started(g)), person: !!opt.force });
     if (pl.act === 'link' || ((pl.act === 'none') && pl.job && isPipeJob(pl.job))) {
       var _te = W._gcClientFix ? W._gcClientFix.toEstimating(pl.job, g) : null;   /* patch CLIENTFIX: Bidding → Estimating, in the same write as the link */
       if (!ours(pl.job, g)) { if (_te) patchJob(pl.job.id, _te, 'Estimating (an estimate was started)'); if (pl.dup) linkEsts(g, s(pl.job.id)); return s(pl.job.id); }
@@ -297134,13 +297195,15 @@ function forEstimate(est, opt){
     }
     if (pl.act === 'real') { if (pl.dup) linkEsts(g, s(pl.job.id)); return s(pl.job.id); }   /* a real-work job: the estimate belongs to it (nothing changed on the job); patch DUPFIX: the estimate's link */
     if (pl.act !== 'make') return null;
-    var j = make(g, opt.force ? 'button' : 'auto'); if (!j) return null;
+    if (!opt.force) { if (W._gcEstLoop) W._gcEstLoop.gate([g], function(L){ return recheck(L, { approved: true }, false); }, { check: cloudCheck }); return null; }   /* patch ESTLOOP: a save only suggests the job (✅ Approvals) */
+    var j = make(g, 'button'); if (!j) return null;
     linkEsts(g, s(j.id));
     return s(j.id);
   } catch (e) { warn(e); return null; }
 }
 /* the old builder's save: make the job without asking when the rule says so (no confirm) */
-function wants(est){ try { if (!est) return false; var g = groups(allEsts().filter(function(e){ return s(e.id) !== s(est.id); }).concat([est])).filter(function(x){ return x.ids.indexOf(s(est.id)) >= 0; })[0]; return !!g && plan(g).act === 'make'; } catch (e) { return false; } }
+function wants(est){ return false; }   /* patch ESTLOOP: a save never makes a job by itself */
+function wantsOld(est){ try { if (!est) return false; var g = groups(allEsts().filter(function(e){ return s(e.id) !== s(est.id); }).concat([est])).filter(function(x){ return x.ids.indexOf(s(est.id)) >= 0; })[0]; return !!g && plan(g).act === 'make'; } catch (e) { return false; } }
 
 /* ── backfill: once per computer (Owner / office / estimator) ── */
 function bfDone(){ try { return !!localStorage.getItem(BF_KEY); } catch (e) { return true; } }
@@ -297166,6 +297229,7 @@ function undo(pid){
   if (!canUndo()) return Promise.resolve(false);
   var at = nowIso(), by = who().name || who().email;
   var ep = Object.assign({}, epOf(p), { undone: { at: at, by: by } });
+  try { if (W._gcEstLoop) W._gcEstLoop.decline([].concat(Array.isArray(p.estimateIds) ? p.estimateIds : [], epOf(p).ids || [], epOf(p).made && epOf(p).made.estId ? [epOf(p).made.estId] : []), 'Undo by ' + by); } catch (e) {}   /* patch ESTLOOP: never made again */
   return patchJob(pid, { archived: true, archivedAt: at, archivedBy: by, archivedWhy: 'Undo — made from an estimate (estimate → Pipeline)', estPipe: ep }, 'Undo: job made from an estimate').then(function(ok){
     try { if (ok && W.GC && W.GC.toast) W.GC.toast('↩ ' + s(p.name) + ' archived (not deleted) — ↺ Restore in 🧾 Jobs made from estimates', 'ok'); } catch (e) {}
     paintPanel(); return ok;
@@ -297196,7 +297260,7 @@ function chip(jt, e){
        the job page (Bid stage tile); ↩ Undo of a job made from an estimate is in 💎 → 🧾 Jobs made from estimates. */
     void neg; void may;
     if (sent) kids.push(e.jsx('span', { key: 's', 'data-gc-ep-sent': '1', title: 'An estimate of this job was sent', style: Object.assign({}, PILL, { background: '#e0f2fe', color: '#075985', border: '1px solid #7dd3fc' }), children: '📤 Bid sent' }));
-    else if ((epOf(jt).made || epOf(jt).ids) && stOf(jt) !== 'estimating') kids.push(e.jsx('span', { key: 'd', 'data-gc-ep-est': '1', title: 'Estimating — draft estimate(s), not sent yet', style: Object.assign({}, PILL, { background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1' }), children: 'Estimating' }));
+    else if (false && (epOf(jt).made || epOf(jt).ids) && stOf(jt) !== 'estimating') kids.push(e.jsx('span', { key: 'd', 'data-gc-ep-est': '1', title: 'Estimating — draft estimate(s), not sent yet', style: Object.assign({}, PILL, { background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1' }), children: 'Estimating' }));
     /* patch PROJCLEAN */   // no 🤝 / ↩ buttons on the list
     try { var cfp = W._gcClientFix && W._gcClientFix.pill(jt, e); if (cfp) kids.push(cfp); } catch (x) {}   /* patch CLIENTFIX: Pick client ▾ */
     if (!kids.length) return null;
@@ -297250,7 +297314,7 @@ function kick(ms){
 }
 function wrapOne(name, keyArg){
   var f = W[name]; if (typeof f !== 'function' || f.__gcEP) return !!(f && f.__gcEP);
-  var w = function(k){ var r = f.apply(this, arguments); try { if (!QUIET && k === 'estimates') kick(); } catch (e) {} return r; };
+  var w = function(k){ var r = f.apply(this, arguments); try { if (!QUIET && k === 'estimates' && Date.now() - OWNW > 6000) kick(); } catch (e) {} return r; };   /* patch ESTLOOP */
   try { Object.keys(f).forEach(function(k){ if (!(k in w)) w[k] = f[k]; }); } catch (e) {}
   w.__gcEP = 1; W[name] = w; return true;
 }
@@ -297287,7 +297351,8 @@ function wrapTiles(){
 (function tw(n){ if (!wrapTiles() && n < 60) later(function(){ tw(n + 1); }, 500); })(0);
 W._gcEstPipe = { run: function(o){ EMEMO.sig = ''; return run(o); }, forEstimate: forEstimate, wants: wants, groups: function(){ return groups(); }, plan: function(g, o){ return plan(g, o); },
   backfill: function(force){ EMEMO.sig = ''; return backfill(force); }, undo: undo, restore: restore, setNeg: setNeg, chip: chip, stageTile: stageTile, log: log, panel: function(){ panel(true); },
-  totalOf: totalOf, fixedId: fixedId, since: function(){ return SINCE; }, stats: function(){ return Object.assign({ boot: BOOT.done }, STATS); } };
+  totalOf: totalOf, fixedId: fixedId, since: function(){ return SINCE; }, stats: function(){ return Object.assign({ boot: BOOT.done }, STATS); },
+  approve: approveKey, groupByKey: groupByKey, bidFix: bidFix };   /* patch ESTLOOP */
 try { console.log('[GC] 🧾 A priced estimate (a draft too) puts its job in Pipeline — one job per estimate group, Est. $ only, ↩ Undo archives (patch ESTPIPE) — _gcEstPipe.stats()'); } catch (e) {}
 })(window);
 </script>
@@ -297832,6 +297897,7 @@ function toEstimating(job, g, patchJob){
   try {
     if (!job || !/^bidding$/i.test(s(job.status)) || job.archived || job.deleted) return null;
     if (W._gcAutoStage && W._gcAutoStage.history(job)) return null;   /* patch AUTOSTAGE: imported / data-entry history keeps its stage */
+    if (!(W._gcEstLoop && W._gcEstLoop.posted(g && g.ests))) return null;   /* patch ESTLOOP: Bidding until an estimate is posted */
     if (!g || !arr(g.ests).length || (g.at || 0) < START) return null;   /* an estimate started after the release (no mass move of older jobs) */
     var at = nowIso();
     var patch = { status: 'estimating', statusLog: arr(job.statusLog).concat([{ from: s(job.status), to: 'estimating', at: at, why: 'an estimate was started (' + s(g.name || g.ids && g.ids[0]) + ')', by: 'auto' }]).slice(-50) };
@@ -321643,7 +321709,7 @@ function jobFields(p, l, v, at, by){
   if (ph10(v.phone)) put('clientPhone', tidy(v.phone)); if (okEmail(v.email)) put('clientEmail', s(v.email));
   if (okStreet(v.street)) { put('address', joinAddr(v)); put('street', v.street); put('city', v.city); put('state', s(v.state).toUpperCase()); put('zip', v.zip); }
   if (s(v.trade)) { put('trade', v.trade); put('workType', v.trade); if (k !== 'insurance') put('type', v.trade); }
-  if (/^(bidding|lead|new|)$/i.test(s(p.status))) { put('status', 'estimating'); ch.statusLog = arr(p.statusLog).concat([{ from: s(p.status), to: 'estimating', at: at, by: by, why: 'first appointment booked from the lead (✅ Before you book)' }]); }
+  if (/^(lead|new|)$/i.test(s(p.status))) { put('status', 'bidding'); ch.statusLog = arr(p.statusLog).concat([{ from: s(p.status), to: 'bidding', at: at, by: by, why: 'first appointment booked from the lead (✅ Before you book) — Bidding until an estimate is posted' }]); }   /* patch ESTLOOP */
   if (ownLeadOf(l)) OWNF.forEach(function(f){ if (l[f] != null && p[f] == null) ch[f] = l[f]; });
   else if (p.graycoOrigin !== true && !ownLeadOf(p)) ch.graycoOrigin = true;
   if (!s(p.createdVia)) ch.createdVia = 'lead appointment';
@@ -326683,6 +326749,7 @@ try { console.log('[GC] Xactimate / MICA buttons (patch XACTBTN): _gcXactBtn.sta
 <script src="statelic-core.js"></script>   <!-- patch STATELIC: shared with netlify/functions/_lib/statetax.js -->
 <script src="apprrisk-core.js"></script>   <!-- patch APPRINBOX: the one risk map, shared with netlify/functions/_lib/apprrisk.js -->
 <script src="apprinbox.js" defer></script>   <!-- patch APPRINBOX: the Approvals inbox -->
+<script src="estloop.js"></script>   <!-- patch ESTLOOP: estimate → Pipeline only through ✅ Approvals; Bidding until an estimate is posted -->
 <script src="rowfix.js"></script>   <!-- patch ROWFIX: Projects rows, their decorations and clicks resolve by job id -->
 <script id="gc-patch-statelic">
 /* __GC_PATCH_STATELIC__ — patch STATELIC (owner 12/11: "when making estimate in CRM make sure we have the correct license number for the

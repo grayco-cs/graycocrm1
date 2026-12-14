@@ -126,7 +126,9 @@ function boot(){
   if (!MO && D.body) MO = nativeMO();
   var root = D.getElementById('root'); if (!root || !MO) { if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', boot); return; }
   var t = null;
-  new MO(function(){ if (t) return; t = (W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout).call(W, function(){ t = null; watch(); }, 50); }).observe(root, { childList: true, subtree: true });
+  new MO(function(){ if (t || D.hidden) return; t = (W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout).call(W, function(){ t = null; watch(); }, 300); }).observe(root, { childList: true, subtree: true });   /* ROWFIXLITE: 300ms batch (was 50ms), paused while the tab is hidden (speed) */
+  D.addEventListener('visibilitychange', function(){ if (!D.hidden) watch(); });
+  W.addEventListener('hashchange', function(){ (W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout).call(W, watch, 300); });
   watch();
 }
 boot();

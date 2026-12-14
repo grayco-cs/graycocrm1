@@ -142,6 +142,7 @@ function send(rec){
     if (j.open) { delete S.gone[rec.key]; paint(); toast(j.error || 'Open it to approve it.'); return; }
     if (!j.ok && !j.already && !j.gone) { delete S.gone[rec.key]; paint(); toast('Not done: ' + s(j.error || 'try again')); return; }
     if (S.data) ['cards', 'all'].forEach(function(k){ if (S.data[k]) S.data[k] = S.data[k].filter(function(c){ return c.key !== rec.key; }); });
+    try { if (j.ok && !j.already) W.dispatchEvent(new CustomEvent('gc-inbox-decided', { detail: { key: rec.key, op: rec.op, status: s(j.status) } })); } catch (e) {}   /* patch ESTLOOP: the page's own code acts on its card (estimate → Pipeline) */
     paint();
   });
 }

@@ -8,6 +8,7 @@
 //   add {card}                  (staff) add a card from the CRM page (server code calls _lib/apprinbox.js addCard directly)
 //   rules                       the opt-in auto-approve rules + the kinds they may cover + the last log lines
 //   rules_set {kind?, on?, cap?, waitH?, customerOk?, rulePaused?, paused?}   (Owner / Admin) never a High kind
+//   card_status {keys}          (staff) the status of these generic cards ('' none, waiting, approved, rejected, held, done, stale) — patch ESTLOOP
 require('./_lib/pause').install();   /* data-entry mode — every outbound send is checked first */
 const portal = require('./portal.js');
 const IB = () => require('./_lib/apprinbox.js');
@@ -27,6 +28,14 @@ async function act(body, who){
     return { status: 200, out: { ok: true, admin: !!who.admin, rules: r, kinds: IB().ruleKinds(seen), log: Array.isArray(log) ? log.slice(-40).reverse() : [] } };
   }
   if (op === 'rules_set') return IB().rulesSet(who, body);
+  if (op === 'card_status') {   /* patch ESTLOOP: the decisions on these generic cards (the page acts on its own approved / not approved cards) */
+    const keys = (Array.isArray(body.keys) ? body.keys : []).slice(0, 100).map(s).filter(function(k){ return /^card:[A-Za-z0-9_.:|@-]{1,160}$/.test(k); });
+    const cur = keys.length ? await IB().D.kvListRead(IB().CARDS) : { list: [] };
+    if (!cur) return { status: 502, out: { ok: false, error: 'Could not read the approvals — try again.' } };
+    const by = {}; (cur.list || []).forEach(function(c){ if (c && c.key) by[c.key] = s(c.status); });
+    const statuses = {}; keys.forEach(function(k){ statuses[k] = by[k] || ''; });
+    return { status: 200, out: { ok: true, statuses: statuses } };
+  }
   return { status: 400, out: { ok: false, error: 'Bad request' } };
 }
 exports._act = act;
