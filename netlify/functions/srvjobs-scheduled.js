@@ -6,6 +6,8 @@
 require('./_lib/pause').install();   /* patch PAUSE: data-entry mode — every outbound send is checked here first */
 exports.handler = async function(){
   let out; try { out = await require('./_lib/srvjobs.js').run(); } catch (e) { out = { ok: false, error: String(e && e.message || e).slice(0, 200) }; }
+  /* patch PAYREVIEW (owner 12/14): the payroll draft, 6 AM Central the day after each cut-off (every 2 weeks) — one Approvals card */
+  try { out.payroll = await require('./_lib/payreview-srv.js').run(); } catch (e) { out.payroll = { error: String(e && e.message || e).slice(0, 200) }; }
   try { console.log('[srvjobs] ' + JSON.stringify(out).slice(0, 900)); } catch (e) {}
   return { statusCode: 200, body: JSON.stringify(out) };
 };

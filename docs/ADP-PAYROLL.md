@@ -3,13 +3,41 @@
 ADP runs GrayCo's payroll: it works out taxes and withholding and pays everyone by direct deposit, every 2 weeks.
 The CRM gathers each period's hours and pay inputs, the office checks them, and they go to ADP.
 
+## The owner's rules (12/14, patch PAYREVIEW)
+
+1. **Every 2 weeks.** The CRM and ADP use the same schedule: 14-day periods made of two work weeks (Thursday–Wednesday by
+   default, the Wednesday 11:59 PM cut-off), paid that Friday (the business day before, on a weekend or bank holiday).
+   Overtime is 1.5× over 40 hours **in each work week** — never over the 14 days. The **first period start date** is an
+   Admin setting: **💵 Payroll → Settings → Pay period — first period start date**. Until an admin sets it, the CRM uses
+   **Thu 2026-12-10** (the period that was current when this was built) and shows "confirm with ADP". **Confirm the date
+   with ADP, then tick "Confirmed with ADP".**
+2. **ADP gets gross pay and hours only** — regular / overtime hours (per work week), salary, commission, bonus, day rate.
+   ADP does all taxes and deductions; the CRM's own withholding / net columns are hidden on Run Payroll.
+3. **The ADP numbers come from the approved run** — a frozen snapshot taken the moment the office or an owner approves it.
+   The hand-off never recalculates. If an admin reopens and edits a run, approve it again to refresh the snapshot.
+4. **One ADP file per company code.** In **ADP file settings → Companies**, enter the ADP company code of each LLC
+   (Construction, Mitigation, Environmental) and pick each employee's company. Anyone not mapped (or a company without a
+   code) blocks the download, with the list of names.
+5. **The server builds the draft** at 6 AM Central the day after each cut-off, even with nobody logged in, and puts one
+   **💵 Payroll draft** card on ✅ Approvals (office or owner). The lines are under **🏦 ADP hand-off → Server payroll drafts**.
+   Approving the card makes it the approved run. (⚡ Automations: "Payroll draft by the server".)
+6. **Forgotten clock-out:** an hourly person still clocked in after 5 PM with no CRM activity after 5 PM is clocked out at
+   **5:00 PM** and the office gets a **⏱ Check clock-out** card. Someone who clocked in after 5 PM is never clocked out —
+   flagged only.
+7. **Commission: one calculator.** A confirmed contract's terms when there are any, otherwise the job pay structure
+   (15% overhead, 40% split by default). It is **payable when the customer pays**, even if a contract says "earned when
+   completed" — such contracts show a note.
+
+**Check with ADP / your CPA:** class / training hours in an overtime week may need a blended overtime rate; the draft flags
+anyone with class hours and no class rate.
+
 ## How to upload a period to ADP (one page)
 
-1. **Payroll → 🏦 ADP hand-off → Open** the period. Each row is one employee: regular hours and overtime from the
-   time clock, day-rate days, commission from collected payments, the PM year-end bonus. Type in bonuses,
-   reimbursements and notes. Anything missing shows as a **flag**. Fix the number, or write a note on the row.
+1. **Payroll → 🏦 ADP hand-off → Open** the period. Each row is one employee, taken from the **approved payroll run**
+   (regular hours and overtime, day-rate days, salary, commission, bonus) — the numbers are not typed over here. Write
+   notes; anything missing shows as a **flag**. Fix it in the run (and approve again), or write a note on the row.
 2. Click **Mark Ready**. The sheet is locked from then on. **Back to Draft** unlocks it.
-3. Click **Download ADP file**. The file is a CSV in ADP's pay-data import layout:
+3. Click **Download ADP file** — one file per company code. Each file is a CSV in ADP's pay-data import layout:
    `Co Code, Batch ID, File #, Reg Hours, O/T Hours, Earnings 3 Code, Earnings 3 Amount, Earnings 4 …, Earnings 5 …`.
    An employee with more than three kinds of extra pay gets a second line with the same File #.
 4. Upload it to ADP:
@@ -21,7 +49,7 @@ The CRM gathers each period's hours and pay inputs, the office checks them, and 
 
 Before the first upload, confirm these with the ADP rep and enter them under **ADP file settings** (admin):
 
-- the **company code**;
+- the **company code** of each of the three companies, and which company each employee is on;
 - the **earnings codes** for day rate, commission, bonus and reimbursement;
 - each employee's **ADP file number**;
 - the file name ADP expects (the default is `PR{co}EPI.csv`);

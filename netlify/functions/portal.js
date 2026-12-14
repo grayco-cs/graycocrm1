@@ -2335,6 +2335,7 @@ async function aqSend1(item, now){
   return G.withSource(src, function(){ return aqSend0(item, now); }, s(item.kind));
 }
 async function aqSend0(item, now){
+  if (item && /^(pay_draft|clockout_review)$/.test(s(item.kind))) return require('./_lib/payreview-srv.js').onApproved(item, now);   /* patch PAYREVIEW: the payroll draft / a clock-out check — nothing is sent */
   if (item && /^(draw_draft|record_fix)$/.test(s(item.kind))) return require('./_lib/srvapply.js').onApproved(item, now);   /* patch SRVJOBS: an approved record change — the CRM page applies it, nothing is sent */
   if (item && s(item.kind) === 'bid_review') return require('./_lib/bidreview.js').onApproved(item, now);   /* patch BIDPDF2: ✅ Include a bid with no PDF — nothing is sent to anyone */
   if (item && item.meta && (item.meta.january === true || item.meta.autoCard) && item.meta.replay) return janReplay(item, now);   /* patch GOLIVE2 JANUARY; APPRINBOX: the always-card customer messages */

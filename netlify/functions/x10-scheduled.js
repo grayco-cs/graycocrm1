@@ -130,6 +130,7 @@ async function myDataMonthly(data){
 function autoClockOut(){
   const AUTO = require('./_lib/automations.js');
   return require('./_lib/autoclockout.js').make({ now: now, sb: L().sb, logGet: L().kvGet, logCas: L().kvCas,
+    card: function(rec){ return require('./_lib/payreview-srv.js').clockoutReview(rec); },   /* patch PAYREVIEW: the office's ⏱ Check clock-out card */
     isOn: function(){ return AUTO.isOn('auto_clockout'); }, held: function(n, sample){ return AUTO.held('auto_clockout', n, sample); },
     todo: function(task){ const has = function(l){ return l.some(function(x){ return x && s(x.id) === task.id; }); };
       return C().kvListUpdate('gc_office_tasks', function(l){ return has(l) ? null : { list: l.concat([task]), check: has }; }); } }).run();

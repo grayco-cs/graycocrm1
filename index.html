@@ -5314,7 +5314,8 @@ var ROWS = [
   ['bid_watch', 'rec', 'C', 0, 1, 'server', 'Public bid watch', 'Reads public bid listings; makes CRM leads and draft bid-portal jobs.'],   /* BIDWATCHON (owner 11/9: are we scanning all public bid websites) */
   ['bid_portal_drafts', 'rec', 'C', 0, 1, 'server', 'Bid-portal drafts', 'Creates the draft bid-portal jobs that waited for the portal.'],   /* BPDRAFTSON (owner 11/9: yes turn on bid portal drafts) */
   ['x10_code_wipe', 'rec', 'C', 0, 0, 'server', 'Access-code wipe', 'Deletes the stored door / gate codes of closed jobs.'],
-  ['auto_clockout', 'rec', 'C', 0, 1, 'server', 'Auto clock-out after 5 PM', 'An hourly person still clocked in after 5 PM Central with no CRM activity for 30 minutes (Payroll → Settings) is clocked out at their last activity, marked "auto clock-out (left after 5 PM)"; a To-Do of their own the next morning. Never texts or e-mails.'],   /* STAYIN (owner 12/9) */
+  ['auto_clockout', 'rec', 'C', 0, 1, 'server', 'Auto clock-out after 5 PM', 'An hourly person still clocked in after 5 PM Central with no CRM activity after 5 PM (checked 30 minutes after, Payroll → Settings) is clocked out AT 5:00 PM, marked "auto clock-out (left after 5 PM)", and a ⏱ Check clock-out card goes to the office; a To-Do of their own the next morning. Someone who clocked in at / after 5 PM (or worked late) is never clocked out — flagged only. Never texts or e-mails.'],   /* STAYIN (owner 12/9); PAYREVIEW (owner 12/14): 5:00 PM + office card */
+  ['payroll_server_draft', 'rec', 'C', 0, 1, 'server', 'Payroll draft by the server (every 2 weeks)', 'At 6 AM Central the day after each pay-period cut-off the server figures the payroll draft (hours, overtime per work week, salary, commission paid when the customer pays — gross pay and hours only; ADP does taxes) and puts ONE card on ✅ Approvals for the office / an owner. Nothing is paid or sent.'],   /* PAYREVIEW (owner 12/14) */
   ['invoice_autopost', 'rec', 'C', 0, 0, 'page', 'Invoice 1-day auto-post', 'A client draft waiting 24 h is approved by itself → sent (shows in the portal). Owner decision 12/13: stays OFF — it sends to a customer without a person approving it. Never part of “turn on everything”.', 0, 1],
   ['expense_autopost', 'rec', 'C', 0, 0, 'page', 'Expense 5-day auto-post', 'Matched expenses are posted to the job P&L after 5 days; unmatched ones escalated.'],
   ['progress_autodraw', 'rec', 'C', 0, 0, 'page', 'Progress-slider auto-draw', 'Dragging progress past a draw milestone makes a draw invoice.'],
@@ -5546,13 +5547,16 @@ function srvApply(list){
   list.slice(0, 10).forEach(function(a){
     if (!a || !a.id || APPLYING[a.id]) return;
     var probe = a.op === 'create_invoice' ? (a.data && a.data.invoice) : (/^(set_expense_job|post_expense|escalate_expense)$/.test(a.op) ? srvRec((W._crm || {}).expenses, (a.data || {}).expenseId) : srvRec((W._crm || {}).invoices, (a.data || {}).invoiceId));
+    if (a.op === 'create_payroll_run') probe = (typeof W._gcPayReviewApply === 'function' && W.__GC_PAY && W.__GC_PAY.canSee && W.__GC_PAY.canSee()) ? a : null;   /* patch PAYREVIEW: payroll computers only */
     if (!probe || (a.op === 'create_invoice' && typeof W._setInvoices !== 'function')) return;   /* not on this computer yet */
     APPLYING[a.id] = 1;
     call('POST', { op: 'apply_claim', id: a.id }).then(function(r){
       if (!r || !r.ok) { delete APPLYING[a.id]; return; }
-      var res = null; try { res = srvApplyOne(r.item || a); } catch (e) { res = { ok: false, note: String(e && e.message || e) }; }
+      var res = null, it = r.item || a; try { res = it.op === 'create_payroll_run' ? W._gcPayReviewApply(it) : srvApplyOne(it); } catch (e) { res = { ok: false, note: String(e && e.message || e) }; }   /* patch PAYREVIEW: may be a promise */
+      return Promise.resolve(res).then(function(x){ return x; }, function(e){ return { ok: false, note: String(e && e.message || e) }; }).then(function(res){
       if (!res) res = { ok: false, note: 'the record is not on this computer' };
       return call('POST', { op: 'apply_done', id: a.id, result: res }).then(function(){ delete APPLYING[a.id]; try { console.log('[GC] ✅ approved change ' + a.op + ': ' + (res.note || (res.ok ? 'done' : 'failed'))); } catch (e) {} });
+      });
     }, function(){ delete APPLYING[a.id]; });
   });
 }
@@ -81171,7 +81175,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     var _allPaid=clientInvs.length>0 && clientInvs.every(function(iv){return (iv.status||'').toLowerCase()==='paid';});
     var _fullyBilled = revenue>0 ? (_billed >= revenue - 1) : false;
     var _complete = _pct>=100 || (job.status||'').toLowerCase()==='completed' || (job.status||'').toLowerCase()==='closed';
-    var paid = _allPaid && _fullyBilled && _complete && (job._commissionUnlocked!==false);
+    var paid = window._gcPayReviewCore ? window._gcPayReviewCore.commissionPayable({ allPaid:_allPaid, fullyBilled:_fullyBilled, complete:_complete, unlocked:(job._commissionUnlocked!==false) }) : (_allPaid && _fullyBilled && _complete && (job._commissionUnlocked!==false));   /* patch PAYREVIEW (owner 12/14): payable when the customer pays */
     return { pay:pay, revenue:revenue, profit:profit, ready:paid };
   }
 
@@ -93707,11 +93711,11 @@ async function profiles(){
       // (owner 10/24). Anyone on the company default moves to weekly: the old forced every-2-weeks, nothing,
       // or the "Bi-Weekly" the add-person form filled in by itself. A schedule picked on the Employees tab
       // from now on (periodExplicit) stays, and so does a monthly / twice-a-month Pay Frequency in Team.
-      if(p.period!=='weekly' && p.periodExplicit!==true && (!p.period || p.period==='biweekly')){
+      if(p.period!=='biweekly' && p.periodExplicit!==true && (!p.period || p.period==='weekly')){   /* patch PAYREVIEW (owner 12/14): every 2 weeks */
         var _wu=users().find(function(x){ return x && ((p.userId && x.id===p.userId) || x.name===p.name); });
         var _wf=_wu && String(_wu.payFreq||'').toLowerCase();
-        if(_wf && _wf!=='biweekly' && PERIODS[_wf]){ if(p.period!==_wf){ p.period=_wf; _migChanged=true; } }
-        else { p.period='weekly'; _migChanged=true; }
+        if(_wf && _wf!=='weekly' && _wf!=='biweekly' && PERIODS[_wf]){ if(p.period!==_wf){ p.period=_wf; _migChanged=true; } }
+        else { p.period='biweekly'; p.updatedAt=new Date().toISOString(); _migChanged=true; }   /* patch PAYREVIEW */
       }
       /* patch PMG: no salary is forced by a person's name — Admin → 👥 Team roles → Pay structure templates */
       /* patch EST4: a one-time pay set-up that matched a person by name was here; each person's pay settings are kept in the data */
@@ -94633,7 +94637,7 @@ async function renderRun(body){
       + '<div style="'+CSS.sub+'margin-top:8px;"><b>'+((window._gcPaySchedule&&window._gcPaySchedule().label)||'Payroll is every week, paid Friday')+'</b> (Payroll → Settings). Hours come from Timesheets for the work week · commission is the commission due that Friday by the Wednesday cut-off · salary follows the run’s length (a week = 1/52). Nothing is paid until it is approved.</div>'
     + '</div>'
     + '<div id="_pOut"></div>';
-  function _wk(back){ var c=window._gcCurrentPayPeriod&&window._gcCurrentPayPeriod(); if(c&&back) c=window._gcPayPeriodFor(P.addDays(c.payday,-7)); if(c&&c.start){ S.from=c.start; S.to=c.end; S.payDate=c.payday; } S.lines=null; renderRun(body); }   /* patch AUTO-PAYWEEK */
+  function _wk(back){ var c=window._gcCurrentPayPeriod&&window._gcCurrentPayPeriod(); if(c&&back) c=window._gcPayPeriodFor(P.addDays(c.payday,-14)); if(c&&c.start){ S.from=c.start; S.to=c.end; S.payDate=c.payday; } S.lines=null; renderRun(body); }   /* patch AUTO-PAYWEEK */
   body.querySelector('#_pQuick1').onclick=function(){ _wk(false); };
   body.querySelector('#_pQuick2').onclick=function(){ _wk(true); };
   body.querySelector('#_pCalc').onclick=async function(){
@@ -94712,7 +94716,7 @@ function drawLines(out){
           +'<button id="_pSubmit" style="'+CSS.btn+'">'+(P.isAdmin()?'Submit for approval':'Send to admin for approval')+'</button>'
         +'</div>'
       +'</div>'
-      +'<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;">'
+      +'<div style="overflow-x:auto;"><table data-pr-lines="1" style="width:100%;border-collapse:collapse;">'   /* patch PAYREVIEW: columns 4–8 (withholding, net) hidden — ADP figures them */
       +'<thead><tr style="background:#f8fafc;">'
         +'<th style="'+CSS.th+'">Employee</th><th style="'+CSS.th+'text-align:right;">Hours</th>'
         +'<th style="'+CSS.th+'text-align:right;">Gross</th><th style="'+CSS.th+'text-align:right;">Federal</th>'
@@ -94729,7 +94733,7 @@ function drawLines(out){
         +'</tfoot>'
       +'</table></div>'
     +'</div>'
-    + employerCard(t)
+    + ((window._gcPayReview && window._gcPayReview.grossOnly()) ? window._gcPayReview.grossOnlyNote() : employerCard(t))   /* patch PAYREVIEW */
     + '<div id="_gcPcRun"></div>';   /* patch PAYCONTRACT: 💵 What the contract says (admins only — shows, explains, warns; never changes a line) */
   try{ if(window._gcPayContract) window._gcPayContract.runMount(out.querySelector('#_gcPcRun'), { from:S.from, to:S.to, payDate:S.payDate, lines:S.lines }); }catch(_pcE){}
   Array.prototype.forEach.call(out.querySelectorAll('[data-math]'), function(b){
@@ -94976,6 +94980,7 @@ async function approveRun(runId, _la){   /* patch LINEAPPR */
   r.status='approved'; r.approvedBy=P.me(); r.approvedAt=new Date().toISOString(); r.totals=t;
   var _pe2Skip=false; if(r.reopenedForEdit && !(String(r.reapprovedAt||'')>String(r.reopenedForEdit))){ r.reapprovedAt=r.approvedAt; if(r.reopenedFrom==='paid'){ r.status='paid'; live.forEach(function(L){ L.status='paid'; }); } _pe2Skip=!r.reopenBooked;   /* patch PAYEDIT2 */
     r.history=(Array.isArray(r.history)?r.history:[]).concat([{ at:r.approvedAt, by:r.approvedBy, action:'approved again', note:'after edit (reopened '+String(r.reopenedForEdit).slice(0,10)+')' }]); r.reopenedForEdit=''; r.reopenBooked=false; }
+  try{ if(window._gcPayReview) window._gcPayReview.freeze(r); }catch(_prE){}   /* patch PAYREVIEW: the ADP snapshot (never rebuilt) */
   await P.saveRuns(all);
   try{ if(P.replaceDrafts) await P.replaceDrafts(live); }catch(_rpE){}   /* patch PAYREPLACE */
   if(!_pe2Skip) try{ await postToBooks(r, live, t); }catch(e){ console.warn('payroll posting', e); }
@@ -95162,14 +95167,15 @@ async function renderSettings(body){
       +row('companyName','Company name on stubs',s.companyName,'')
       +row('companyAddr','Company address on stubs',s.companyAddr,'')
       +row('ein','EIN',s.ein,'Shown on pay stubs')
-      +row('autoOutIdleMin','Auto clock-out: minutes idle after 5 PM',(s.autoOutIdleMin>0?s.autoOutIdleMin:30),'Hourly staff still clocked in after 5 PM Central with no CRM activity this many minutes are clocked out at their last activity (marked auto clock-out; 10–240, default 30)')   /* patch STAYIN */
+      +row('autoOutIdleMin','Auto clock-out: minutes idle after 5 PM',(s.autoOutIdleMin>0?s.autoOutIdleMin:30),'Hourly staff still clocked in after 5 PM Central with no CRM activity after 5 PM are clocked out AT 5:00 PM once this many minutes have passed, and the office gets a ⏱ Check clock-out card (owner 12/14). Someone who clocked in after 5 PM is never clocked out. 10–240, default 30')   /* patch STAYIN */
       +(function(){ var sc=window._gcPayScheduleFrom(s), cur=sc.weekStartDay+'|'+sc.payLagDays;   /* patch PAYWEEK: one company pay schedule */
           var opts=[['4|2','Work week Thursday–Wednesday, paid that Friday (default)'],['1|5','Work week Monday–Sunday, paid the Friday after']];
           if(!opts.some(function(o){ return o[0]===cur; })) opts.push([cur, sc.label]);
-          return '<tr><td style="'+CSS.td+'"><b>Pay schedule</b><div style="font-size:10px;color:#94a3b8;">Payroll is every week. Run Payroll, Enter a week by hand, the automatic draft, timesheet hours and overtime weeks all use this week and check date. Runs already saved keep their dates.</div></td>'
+          return '<tr><td style="'+CSS.td+'"><b>Pay schedule</b><div style="font-size:10px;color:#94a3b8;">Payroll is every 2 weeks (owner 12/14): two of these work weeks per check; overtime is per work week. Run Payroll, Enter by hand, the server draft, timesheet hours and the ADP hand-off all use it. Runs already saved keep their dates.</div></td>'
             +'<td style="'+CSS.td+'"><select data-paysched="1" style="'+CSS.inp+'width:330px;">'
             +opts.map(function(o){ return '<option value="'+o[0]+'"'+(cur===o[0]?' selected':'')+'>'+o[1]+'</option>'; }).join('')
             +'</select></td></tr>'; })()
+      +(window._gcPayReview ? window._gcPayReview.settingsRowHtml(s, CSS) : '')   /* patch PAYREVIEW: the first period start date (admin) */
     +'</table>'
     +'<button id="_setSave" style="'+CSS.btn+'margin-top:10px;">Save settings</button>'
     +'<div style="margin-top:10px;font-size:11px;color:#64748b;border-top:1px dashed #e2e8f0;padding-top:8px;">'
@@ -95183,6 +95189,7 @@ async function renderSettings(body){
       out[k] = (['companyName','companyAddr','ein'].indexOf(k)>=0) ? v : n2(v);
     });
     var _ps=body.querySelector('[data-paysched]'); if(_ps && window._gcPaySetSchedule){ var _pv=_ps.value.split('|'); var _sc=window._gcPaySetSchedule({weekStartDay:+_pv[0], payLagDays:+_pv[1]}); out.weekStartDay=_sc.weekStartDay; out.payLagDays=_sc.payLagDays; out.hoursCutoffDay=_sc.endDay; }   /* patch PAYWEEK */
+    try{ if(window._gcPayReview) window._gcPayReview.readSettings(body, out); }catch(_prE){}   /* patch PAYREVIEW */
     await P.saveSettings(out); alert('Payroll settings saved.'); render();   /* patch AUTO-PAYWEEK */
   };
 }
@@ -95735,6 +95742,7 @@ function cfgOf(set){
   c.freq = a.freq === 'weekly' ? 'weekly' : 'biweekly';
   c.lagDays = (a.lagDays != null && a.lagDays !== '' && n2(a.lagDays) >= 0 && n2(a.lagDays) <= 13) ? Math.round(n2(a.lagDays)) : DEFAULTS.lagDays;
   c.includeBank = a.includeBank === true;
+  try { if (W._gcPayReview && W._gcPayReview.adpSched) Object.assign(c, W._gcPayReview.adpSched()); } catch (e) {}   /* patch PAYREVIEW: the CRM's every-2-weeks schedule */
   return c;
 }
 function periodLen(cfg){ return cfg.freq === 'weekly' ? 7 : 14; }
@@ -95949,7 +95957,8 @@ var ST = { view: 'list', perId: '', status: null, bank: null, bankErr: '', audit
 function say(m, bad){ ST.msg = m; ST.msgBad = !!bad; }
 function msgHtml(){ return ST.msg ? '<div id="_adpMsg" style="' + (ST.msgBad ? C.warn : C.ok) + '">' + esc(ST.msg) + '</div>' : ''; }
 
-async function build(per, cfg){
+async function build(per, cfg){ if (W._gcPayReview && W._gcPayReview.adpBuild) return W._gcPayReview.adpBuild(per, cfg); return build0(per, cfg); }   /* patch PAYREVIEW: the approved run's frozen snapshot, never rebuilt */
+async function build0(per, cfg){
   var p = P(), set = await p.settings(), runs = [];
   try { runs = await p.runs(); } catch (e) {}
   var profs = (await p.profiles()).filter(function(x){ return x && x.active !== false; });
@@ -95992,13 +96001,15 @@ async function render(body){
     + (isAdmin() ? fileCard(cfg) : '')
     + guideCard();
   wire(body, cfg);
+  try { if (W._gcPayReview) W._gcPayReview.draftsMount(body); } catch (e) {}   /* patch PAYREVIEW: the server's payroll drafts */
 }
 function perRow(p, cur){
   return '<tr data-adp-per="' + esc(p.id) + '"' + (cur ? ' style="background:#f0fdfa;"' : '') + '><td style="' + C.td + '">' + short(p.start) + ' → ' + short(p.end) + (cur ? ' <b style="color:#0d9488;">current</b>' : '') + '</td>'
     + '<td style="' + C.td + '">' + esc(p.payDate) + '</td><td style="' + C.td + '">' + chip(p.status || 'draft') + '</td>'
-    + '<td style="' + C.td + '"><button data-adp="open" data-id="' + esc(p.id) + '" data-pay="' + esc(p.payDate) + '" style="' + C.btn2 + '">Open</button></td></tr>';
+    + '<td style="' + C.td + '"><button data-adp="open" data-id="' + esc(p.id) + '" data-pay="' + esc(p.nominal || p.payDate) + '" style="' + C.btn2 + '">Open</button></td></tr>';
 }
-function scheduleCard(cfg){
+function scheduleCard(cfg){ if (W._gcPayReview && W._gcPayReview.scheduleCardHtml) return W._gcPayReview.scheduleCardHtml(cfg, C) + W._gcPayReview.draftsHtml(); return scheduleCard0(cfg); }   /* patch PAYREVIEW */
+function scheduleCard0(cfg){
   var a = isAdmin(), dis = a ? '' : ' disabled';
   return '<div style="' + C.card + '"><div style="' + C.h2 + '">Pay schedule</div>'
     + '<div style="' + C.sub + '">' + (cfg.freq === 'weekly' ? 'Every week' : 'Every 2 weeks') + ', paid by ADP direct deposit. '
@@ -96058,6 +96069,7 @@ function fileCard(cfg){
     + '<div style="margin-top:10px;font-size:12px;font-weight:700;">ADP file # per employee</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px;">'
     + people.map(function(pp){ return '<label style="font-size:11px;color:#6b7280;">' + esc(pp.name) + '<br><input data-fileno="' + esc(pp.key) + '" value="' + esc(cfg.fileNos[pp.key] || '') + '" style="' + C.inp + 'width:120px;"></label>'; }).join('')
     + '</div>'
+    + (W._gcPayReview ? W._gcPayReview.companiesHtml(cfg, people, C) : '')   /* patch PAYREVIEW: one file per company code */
     + '<label style="display:block;margin-top:10px;font-size:12px;"><input type="checkbox" id="_adpIncBank"' + (cfg.includeBank ? ' checked' : '') + '> Put bank (direct deposit) info in the export file</label>'
     + '<div style="' + C.warn + '">ADP usually keeps direct deposit info on its own side, so this is OFF by default. When it is on, the file holds full account numbers: download it only to upload to ADP, never e-mail it, and delete it from the computer right after.</div>'
     + '<button data-adp="saveFile" style="' + C.btn + '">Save file settings</button></div>';
@@ -96081,8 +96093,9 @@ async function renderPeriod(body, cfg){
   var cols = [['regHours', 'Reg hrs'], ['otHours', 'OT hrs'], ['days', 'Day-rate days'], ['dayAmount', 'Day-rate $'], ['commission', 'Commission'], ['bonus', 'Bonus'], ['reimbursement', 'Reimburse']];
   body.innerHTML = msgHtml() + '<div style="' + C.card + '" data-adp-period="' + esc(per.id) + '">'
     + '<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center;"><div><div style="' + C.h2 + '">' + short(per.start) + ' → ' + short(per.end) + ' · pay date ' + esc(per.payDate) + ' ' + chip(per.status) + '</div>'
-    + '<div style="' + C.sub + '">Batch ' + esc(batchIdFor(cfg, per)) + '. Hours come from the time clock, days from the clock / daily logs / schedule, commission from collected payments. ' + (edit ? 'Change any number; the CRM keeps what you typed when you pull again.' : 'Locked — move it back to Draft to change it.') + '</div></div>'
+    + '<div style="' + C.sub + '">Batch ' + esc(batchIdFor(cfg, per)) + '. Every number comes from the approved payroll run (frozen when it was approved) — gross pay and hours only. ' + (edit ? 'Write notes or untick someone; to change a number, fix the run and approve it again.' : 'Locked — move it back to Draft to change it.') + '</div></div>'
     + '<button data-adp="back" style="' + C.btn2 + '">← All periods</button></div>'
+    + (W._gcPayReview ? W._gcPayReview.periodNote(per) : '')   /* patch PAYREVIEW */
     + (open.length ? '<div data-adp-flags="' + open.length + '" style="' + C.warn + '">' + open.length + ' row' + (open.length === 1 ? '' : 's') + ' flagged. Fix the number or write a note on the row before marking Ready.</div>' : '')
     + '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><thead><tr><th style="' + C.th + '">On file</th><th style="' + C.th + '">Employee</th><th style="' + C.th + '">ADP file #</th>'
     + cols.map(function(c){ return '<th style="' + C.th + '">' + c[1] + '</th>'; }).join('') + '<th style="' + C.th + '">Notes</th><th style="' + C.th + '">Flags</th></tr></thead><tbody>'
@@ -96091,12 +96104,12 @@ async function renderPeriod(body, cfg){
       return '<tr data-adp-row="' + esc(r.key) + '"' + (r.include ? '' : ' style="opacity:.55;"') + '><td style="' + C.td + '"><input type="checkbox" data-inc="' + i + '"' + (r.include ? ' checked' : '') + (edit ? '' : ' disabled') + '></td>'
         + '<td style="' + C.td + '"><b>' + esc(r.name) + '</b><div style="font-size:10px;color:#6b7280;">' + esc(r.payType || 'no pay type') + (r.salary ? ' · salary ' + money(r.salary) + ' (ADP pays it)' : '') + (r.setHours ? ' · set hours, no clock-ins' : '') + (r.why ? ' · ' + esc(r.why) : '') + '</div></td>'
         + cell(i, 'fileNo', r.fileNo, edit, 80)
-        + cols.map(function(c){ return cell(i, c[0], n2(r[c[0]]) ? r2(r[c[0]]) : '', edit, 70); }).join('')
+        + cols.map(function(c){ return cell(i, c[0], n2(r[c[0]]) ? r2(r[c[0]]) : '', edit && !r.fromRun, 70); }).join('')   /* patch PAYREVIEW: the approved numbers are not typed over */
         + cell(i, 'notes', r.notes, edit, 150)
         + '<td style="' + C.td + 'color:#b45309;font-size:11px;" data-adp-rowflags>' + esc(fl.join('; ')) + '</td></tr>';
     }).join('') + '</tbody></table></div>'
     + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">'
-    + (edit ? '<button data-adp="save" style="' + C.btn2 + '">Save changes</button><button data-adp="pull" style="' + C.btn2 + '">Pull again from the CRM</button>' : '')
+    + (edit ? '<button data-adp="save" style="' + C.btn2 + '">Save changes</button><button data-adp="pull" style="' + C.btn2 + '">Reload from the approved run</button>' : '')
     + (per.status === 'draft' ? '<button data-adp="to" data-to="ready" style="' + C.btn + '"' + (open.length ? ' disabled title="Clear the flags first"' : '') + '>Mark Ready</button>' : '')
     + (per.status === 'ready' ? '<button data-adp="to" data-to="draft" style="' + C.btn2 + '">Back to Draft</button>' : '')
     + (per.status === 'ready' || per.status === 'sent' ? '<button data-adp="download" style="' + C.btn + '">Download ADP file</button>' : '')
@@ -96153,6 +96166,7 @@ async function act(a, b, body, cfg){
       Array.prototype.forEach.call(body.querySelectorAll('[data-cfg]'), function(i){ var p = i.getAttribute('data-cfg').split('.'); if (p.length === 2) cfg[p[0]][p[1]] = s(i.value); else cfg[p[0]] = s(i.value); });
       Array.prototype.forEach.call(body.querySelectorAll('[data-fileno]'), function(i){ var k = i.getAttribute('data-fileno'); if (s(i.value)) cfg.fileNos[k] = s(i.value); else delete cfg.fileNos[k]; });
       cfg.includeBank = !!body.querySelector('#_adpIncBank').checked;
+      if (W._gcPayReview) W._gcPayReview.readCompanies(body, cfg);   /* patch PAYREVIEW */
       await saveCfg(cfg); say('ADP file settings saved.'); return render(body);
     }
     if (a === 'loadBank') { return loadBank(body); }
@@ -96177,7 +96191,7 @@ async function act(a, b, body, cfg){
 
     var per = ST.per; if (!per) return;
     if (a === 'save' || a === 'pull' || a === 'to') { if (per.status === 'draft') readRows(body, per); }
-    if (a === 'pull') { per.rows = await build(per, cfg); await savePer(cfg, per); say('Pulled again from the CRM; your typed changes were kept.'); return render(body); }
+    if (a === 'pull') { per.rows = await build(per, cfg); await savePer(cfg, per); say('Reloaded from the approved run; your notes were kept.'); return render(body); }
     if (a === 'save') { await savePer(cfg, per); say('Saved.'); return render(body); }
     if (a === 'to') {
       var to = b.getAttribute('data-to');
@@ -96194,8 +96208,10 @@ async function act(a, b, body, cfg){
         if (!bx.ok) { say((bx.error || 'Could not read bank info') + ' — the file was not made.', true); return render(body); }
         bank = {}; bx.accounts.forEach(function(x){ bank[x.empKey] = x; });
       }
-      var t = exportTable(cfg, per, bank); bank = null;
-      download(t.fileName, t.csv);
+      if (W._gcPayReview) cfg = await loadCfg();   /* patch PAYREVIEW: the latest company codes (another computer may have set them) */
+      var t = (W._gcPayReview && W._gcPayReview.adpFiles) ? W._gcPayReview.adpFiles(cfg, per, bank, exportTable) : exportTable(cfg, per, bank); bank = null;   /* patch PAYREVIEW: one file per company code */
+      if (t.blocked) { say(t.blocked, true); return render(body); }
+      (t.files || [t]).forEach(function(f){ download(f.fileName, f.csv); });
       cfg = await loadCfg(); cfg.sendLog.push({ at: new Date().toISOString(), by: me(), period: per.id, file: t.fileName, rows: t.rows.length - 1, bank: !!cfg.includeBank }); await saveCfg(cfg);
       say('Downloaded ' + t.fileName + ' (' + (t.rows.length - 1) + ' lines' + (t.skipped.length ? '; left out: ' + t.skipped.map(function(x){ return x.name; }).join(', ') : '') + '). Upload it to ADP, then mark it sent.');
       return render(body);
@@ -102275,7 +102291,7 @@ window._gcPayApprove = function(day){
   window._gcCurrentPayPeriod=function(){ return window._gcPayPeriodFor(ymd(new Date())); };
   window._gcNextPayPeriod=function(){
     var c=window._gcCurrentPayPeriod();
-    return window._gcPayPeriodFor(ymd(new Date(d(c.payday).getTime()+7*86400000)));
+    return window._gcPayPeriodFor(ymd(new Date(d(c.payday).getTime()+14*86400000)));
   };
   // Which commission a run carries: the commission whose pay Friday falls on the
   // run's own payday(s) — so a weekly run has exactly that Friday's commission and
@@ -102393,7 +102409,7 @@ window._gcPayApprove = function(day){
     var users=window.__GC_LIVE('users',window.__GC_NE(window._crm&&window._crm.users)||await window.idbGet('users')||[]);
     var people=users.filter(function(u){ return u && u.active!==false && u.name; });
     var cur=window._gcCurrentPayPeriod();
-    var prevEnd=new Date(d(cur.payday).getTime()-7*86400000);
+    var prevEnd=new Date(d(cur.payday).getTime()-14*86400000);   /* patch PAYREVIEW: every 2 weeks */
     var prev=window._gcPayPeriodFor(ymd(prevEnd));
 
     var ov=document.createElement('div');
@@ -103432,7 +103448,7 @@ window._gcPayApprove = function(day){
       return u.active!==false;
     });
     var cur=window._gcCurrentPayPeriod?window._gcCurrentPayPeriod():{label:'',payday:''};
-    var prev=cur.end?window._gcPayPeriodFor(new Date(new Date(cur.end+'T12:00:00').getTime()-7*86400000).toISOString().slice(0,10)):cur;
+    var prev=cur.end?window._gcPayPeriodFor(new Date(new Date(cur.end+'T12:00:00').getTime()-14*86400000).toISOString().slice(0,10)):cur;
 
     var ov=document.createElement('div');
     ov.style.cssText='position:fixed;inset:0;z-index:2147483500;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;font-family:Arial,sans-serif;padding:16px';
@@ -103444,7 +103460,7 @@ window._gcPayApprove = function(day){
           +'<select id="_pr_period" style="width:100%;padding:9px;border:1px solid #ccd;border-radius:7px;font-size:13px">'
             /* 33.133: the last eight periods, newest first, so four weeks (or four months) of missed
                runs can be entered one after another — it used to offer only last period and this one */
-            +(function(){ var opts=[]; try{ var end=cur.end?new Date(cur.end+'T12:00:00'):new Date(); for(var i=1;i<=8;i++){ var pp=window._gcPayPeriodFor(new Date(end.getTime()-7*86400000*i).toISOString().slice(0,10)); if(pp&&pp.label) opts.push('<option value="'+pp.label+'|'+pp.payday+'"'+(i===1?' selected':'')+'>'+pp.label+' (paid '+pp.payday+')</option>'); } }catch(e){} return opts.join(''); })()
+            +(function(){ var opts=[]; try{ var end=cur.end?new Date(cur.end+'T12:00:00'):new Date(); for(var i=1;i<=8;i++){ var pp=window._gcPayPeriodFor(new Date(end.getTime()-14*86400000*i).toISOString().slice(0,10)); if(pp&&pp.label) opts.push('<option value="'+pp.label+'|'+pp.payday+'"'+(i===1?' selected':'')+'>'+pp.label+' (paid '+pp.payday+')</option>'); } }catch(e){} return opts.join(''); })()
             +'<option value="'+cur.label+'|'+cur.payday+'">'+cur.label+' (paid '+cur.payday+') — this period</option>'
           +'</select></div>'
         +'<div style="flex:1;min-width:150px"><label style="font-size:11px;font-weight:700">Check date</label>'
@@ -105872,8 +105888,8 @@ window._gcNextPayrollDate = function(from){
       if(c && c.payday){
         var f=String(from||today());
         if(c.payday>=f) return c.payday;
-        try{ var _nx=window._gcPayPeriodFor(plusDays(c.nominal||c.payday, 7)); if(_nx&&_nx.payday) return _nx.payday; }catch(_e){}   /* OWNANS: the next week's (moved) pay date */
-        return plusDays(c.payday, 7);            // pay runs are weekly (patch AUTO-PAYWEEK)
+        try{ var _nx=window._gcPayPeriodFor(plusDays(c.nominal||c.payday, 14)); if(_nx&&_nx.payday) return _nx.payday; }catch(_e){}   /* OWNANS: the next week's (moved) pay date */
+        return plusDays(c.payday, 14);            // pay runs are every 2 weeks (patch PAYREVIEW) (patch AUTO-PAYWEEK)
       }
     }
   }catch(e){}
@@ -122147,6 +122163,7 @@ window._gcApprovePayrollRun = async function(runId, opts){
      `updatedAt`. A change it cannot see in those is silently dropped, and the
      save appears to succeed. Anything that edits a run stamps this. */
   run.updatedAt = new Date().toISOString();
+  try{ if(window._gcPayReview) window._gcPayReview.freeze(run); }catch(_prE){}   /* patch PAYREVIEW: the ADP snapshot (never rebuilt) */
   if(may.as==='office'){
     run.approvedByOffice = true;
     run.needsOwnerReview = true;               /* the owners' list picks this up */
@@ -139842,7 +139859,7 @@ function officeMe(){ if(isAdmin()) return false; var u = myUser(); return myEmai
 window._gcApOfficeMe = officeMe;
 /* patch APOFFICE4 (owner 10/30): every customer / outside-facing approval is the office's own at once, at any step, and her
    approval is final; owner money / permission kinds never are. Same lists as netlify/functions/_lib/office-kinds.js. */
-var AP4K_OFFICE = ["portal_publish","portal_link","portal_docs","portal_post","weekly_update","sub_contact","gcp_link","invoice","final_invoice","final_reminder","payment_reminder","invoice_statement","maint_invoice","pay_app","gcp_payapp_invoice","proposal_send","sign_contract","contract","estimate_followup","maint_quote","selection_sign","walkthrough_sign","gcp_co_contract","document","thank_you","review_request","lead_first_contact","welcome","next_steps","appt_confirm","appt_reminder","closeout","checkup","progress_update","anniversary","warranty_check","cneeds_remind","winback","mail_followup","brain_email","maintenance","applicant_reply","lien_waiver","sub_lien_request","bp_notice","gcp_coi","gcp_inspect","mkt_campaign","newsletter","social_post","soc_week","mkt_neighbor","mkt_event","mkt_giveaway","mkt_outreach","mkt_page","lead_assign","assign_estimator","assign_pm","sub_doc_request","gcp_co_nudge","sign_co_nudge","maint_outreach","maint_repair","maint_reminder","preq_change","preq_project","preq_reply","preq_decline","portal_signup","w9_reply","lead_good_text","customer_welcome"];   /* patch OFFFIX1: lead assignment is office work */
+var AP4K_OFFICE = ["portal_publish","portal_link","portal_docs","portal_post","weekly_update","sub_contact","gcp_link","invoice","final_invoice","final_reminder","payment_reminder","invoice_statement","maint_invoice","pay_app","gcp_payapp_invoice","proposal_send","sign_contract","contract","estimate_followup","maint_quote","selection_sign","walkthrough_sign","gcp_co_contract","document","thank_you","review_request","lead_first_contact","welcome","next_steps","appt_confirm","appt_reminder","closeout","checkup","progress_update","anniversary","warranty_check","cneeds_remind","winback","mail_followup","brain_email","maintenance","applicant_reply","lien_waiver","sub_lien_request","bp_notice","gcp_coi","gcp_inspect","mkt_campaign","newsletter","social_post","soc_week","mkt_neighbor","mkt_event","mkt_giveaway","mkt_outreach","mkt_page","lead_assign","assign_estimator","assign_pm","sub_doc_request","gcp_co_nudge","sign_co_nudge","maint_outreach","maint_repair","maint_reminder","preq_change","preq_project","preq_reply","preq_decline","portal_signup","w9_reply","lead_good_text","customer_welcome","pay_draft","clockout_review"];   /* patch PAYREVIEW */   /* patch OFFFIX1: lead assignment is office work */
 var AP4K_ADMIN = ["lead_source","lead_source_adj","offer_letter","refcredit","refgift","mkt_payout","mkt_ad","mkt_addraft","mkt_experiment","mkt_feature"];
 var AP4K_ADMIN_RE = /payroll|pay_?run|pay_?stub|paycheck|pay_?week|pay_?change|pay_?rate|raise|wage|bank|cash|owner_?draw|^draw|delete|merge|staff|access|permission|role|override/, AP4K_PREFIX = /^sign_[a-z0-9_]+$/;
 function ap4kKind(x){ return low(x && typeof x === 'object' ? x.kind : x); }
@@ -216443,6 +216460,7 @@ function exists(all, payday, per){
 /* the running draft the CRM keeps current by itself (index.html, "kept up to date on its own") */
 function live(r){ return r && r.auto === true && String(r.status || '') === 'draft' && String(r.id || '').indexOf('PRauto_') !== 0; }
 async function draft(force, now){
+  if (!force) return { skipped: 'the server makes the payroll draft now (6 AM the day after the cut-off, every 2 weeks — patch PAYREVIEW)' };
   var P = W.__GC_PAY; if (!P || busy) return { skipped: 'payroll is not ready on this computer' };
   if (!(P.isAdmin() || P.isOffice())) return { skipped: 'only an admin or office computer makes the draft' };
   var c = central(now);
@@ -222747,7 +222765,7 @@ function thisWeek(){
 }
 function lastWeek(){
   var c = thisWeek();
-  try{ var p = W._gcPayPeriodFor && W._gcPayPeriodFor(addDays(c.payday,-7)); if(p && p.end) return p; }catch(e){}
+  try{ var p = W._gcPayPeriodFor && W._gcPayPeriodFor(addDays(c.payday,-14)); if(p && p.end) return p; }catch(e){}
   return weekOf(addDays(c.end,-7));
 }
 /* the week a saved run is for (runs from every screen: from/to, or the older period / payday shape) */
@@ -329087,3 +329105,5 @@ function draw2(out, ctx, list, tbaList){
 W._gcPayContract = { mount: mount, runMount: runMount, _st: ST, _run: RUN, rolesOf: rolesOf, jobOf: jobOf, canSee: canSee, isAdmin: isAdmin };
 })();
 </script>
+<script src="payreview-core.js"></script>   <!-- PAYREVIEW: the payroll rules (the server requires the same file) -->
+<script src="payreview-ui.js" id="gc-patch-payreview"></script>   <!-- PAYREVIEW: every 2 weeks, ADP gross + hours from the approved run, one file per company -->
