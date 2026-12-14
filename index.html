@@ -190926,8 +190926,8 @@ function logAct(l, type, text){ var a = arr(l.activity).slice(), e = { type: typ
 /* patch HOT2: each person (and an admin's "View as Estimator") keeps their own view; an estimator starts on 📐 Bids */
 function uiKey(){ return 'gc_leads_ui_v2:' + (myEmail() || 'me') + ':' + (amEstimator() ? 'est' : 'all'); }
 function loadUI(){   /* patch LEADSUI: every visit (and reload) opens on 📋 List and All — no filter, sort or view is remembered */
-  return { _k: uiKey(), v: 'list', who: '', src: '', type: '', stage: '', due: '', un: false, q: '', sort: 'born', dir: -1, open: '', cal: '', classic: false, closed: false, preset: 'all', exp: false, prio: '', role: '',
-    k: '', wk: false, d7: false, nc: false, mi: 0, lsort: amEstimator() ? 'born' : 'due', ldir: amEstimator() ? -1 : 1, imp: false, arch: false };   /* an estimator: newest bid first (HOT2), any header re-sorts */
+  return { _k: uiKey(), v: 'list', who: '', src: '', type: '', stage: '', due: '', un: false, q: '', sort: 'prio', dir: -1, open: '', cal: '', classic: false, closed: false, preset: 'all', exp: false, prio: '', role: '',
+    k: '', wk: false, d7: false, nc: false, mi: 0, lsort: 'prio', ldir: -1, imp: false, arch: false, ch: '' };   /* patch LEADPRIO: everyone (every role) opens on ⭐ priority 10 first, then bid due soonest, then newest; no remembered channel filter; any header re-sorts until the next visit */
 }
 var UI = loadUI();
 function syncUI(){ if (UI._k !== uiKey()) { UI = loadUI(); HUB_SIG = ''; } }
@@ -191335,8 +191335,9 @@ function lcSorted(list){
     if (FRESH && k === 'due' && (a.fr || b.fr)) { if (a.fr !== b.fr) return b.fr - a.fr; var ta = s(a.l.inboxAt || a.l.receivedAt || a.l.createdAt), tb = s(b.l.inboxAt || b.l.receivedAt || b.l.createdAt); if (ta !== tb) return ta < tb ? 1 : -1; }
     if (k === 'due') { var c0 = tie(a, b); return dir < 0 && !lcBlank(a.kk) && !lcBlank(b.kk) && a.kk !== b.kk ? -c0 : c0; }
     var x = a.kk, y = b.kk, bx = lcBlank(x), by = lcBlank(y);
-    if (bx || by) return bx && by ? tie(a, b) : bx ? 1 : -1;
-    return (x < y ? -1 : x > y ? 1 : 0) * dir || tie(a, b); });
+    var tie2 = k === 'prio' ? function(a, b){ return importance(a.l, b.l) || tie(a, b); } : tie;   /* patch LEADPRIO: same priority → bid due soonest, then newest */
+    if (bx || by) return bx && by ? tie2(a, b) : bx ? 1 : -1;
+    return (x < y ? -1 : x > y ? 1 : 0) * dir || tie2(a, b); });
   return rows;
 }
 var LC_TF = {};
