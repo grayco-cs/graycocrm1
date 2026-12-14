@@ -996,6 +996,7 @@ async function leads(list, raw, isEm){
     if (bidInv) {   /* LEADWATCH: the estimator's bid text — the project, who it is for, when it is due; no customer name ("Unknown") */
       const due = s(x.bidDue || r.bidDue), to = s(x.dueToCompany || r.dueToCompany || r.gc || x.gc || r.owner), where = [s(r.city || x.city), s(r.state || x.state)].filter(Boolean).join(', ');
       let dueS = ''; try { dueS = due ? require('./bid-due.js').fmtDue(due) : ''; } catch (e) { dueS = due; }
+      if (dueS && dueDoubt(Object.assign({}, r, x, { bidDue: due }))) dueS = 'date needs checking';   /* patch BIDDATE: a doubtful date is not stated as fact */
       if (bidRole !== 'prime') { out.push({ bid: true, role: bidRole || 'unmarked', crmOnly: true }); continue; }
       const bcode = lsaCode(x.id), bm = asgMenu(r, x, ppA, 'estimator');   /* LEADSADM: the estimators to assign it to */
       const bt = 'GrayCo PRIME BID ' + bcode + ': ' + clip(s(x.title || r.title || r.name) || 'new bid', 70) + (to ? ' for ' + clip(to, 40) : '') + (where ? ' · ' + clip(where, 30) : '') + (dueS ? ' · due ' + dueS : ' · due date not found — add it') + ' (' + clip(s(r.source || x.source) || 'Lead Inbox', 30) + ') ' + link + lsaHint(bcode) + asgTxt(bcode, bm);
@@ -1730,9 +1731,9 @@ async function assigned(x, raw, ctx){
    is not texted. Once per assignment: bid-alerts.js notifyAssigned decides (st.asgText). */
 function asgLine(x, raw){
   const l = obj(raw), city = s(x.city || l.city) || (/,\s*([^,\d][^,]*?)\s*,\s*[A-Z]{2}\b/.exec(s(l.address)) || [])[1] || '';
-  let due = s(x.bidDue || l.bidDue); if (due) { try { due = require('./bid-due.js').fmtDue(due); } catch (e) {} }
+  let due = s(x.bidDue || l.bidDue); const dd = due && dueDoubt(Object.assign({}, l, x, { bidDue: due })); if (due) { try { due = require('./bid-due.js').fmtDue(due); } catch (e) {} }   /* patch BIDDATE */
   const link = s(x.link) || lwLink(s(x.key || x.id));   /* patch ASSIGNTEXT: a bid portal job's own link */
-  const head = 'GrayCo: new lead assigned to you' + (x.co ? ' (you are the second person on it)' : '') + (s(x.roleTxt) ? ' — ' + s(x.roleTxt) : '') + ' — ', tail = (due ? ' — bid due ' + clip(due, 40) : '') + ' — open: ' + link;
+  const head = 'GrayCo: new lead assigned to you' + (x.co ? ' (you are the second person on it)' : '') + (s(x.roleTxt) ? ' — ' + s(x.roleTxt) : '') + ' — ', tail = (dd ? ' — bid date needs checking' : due ? ' — bid due ' + clip(due, 40) : '') + ' — open: ' + link;
   const room = Math.max(20, MAX - head.length - tail.length - (city ? city.length + 2 : 0));
   return head + clip(s(x.title) || 'New lead', Math.min(70, room)) + (city ? ', ' + clip(city, 30) : '') + tail;
 }
@@ -1849,10 +1850,13 @@ async function speedText(kind, x){
   return notify({ type: 'lead', text, body: () => text, link: site() + '/#leads', only, thread: 'stl:' + kind + ':' + id, leadId: id, hold: true, sqOnly: true,
     lsa: code && /^unasg/.test(kind) ? { leadId: s(l.inboxId), code, name: w.nm, phone: w.ph, link: '', said: '', em: false, isLsa: false, fu: true, label, codeOnly: true, adminsOnly: true } : undefined });
 }
+/* patch BIDDATE: a machine-read date that looks wrong (biddate-core.js) */
+function dueDoubt(rec){ try { return require('../../../biddate-core.js').check(rec || {}, { now: now() }).flag; } catch (e) { return false; } }
 async function bidDueText(kind, x){
   x = obj(x); if (low(x.bidRole) !== 'prime') return { skipped: 'not a prime bid (sub / unmarked bids: the CRM only)' };   /* LEADWATCH owner decision */
   const est = await estimatorsFor({}, x); if (!est.length) return { skipped: 'no estimator' };
-  let due = s(x.bidDue); try { due = require('./bid-due.js').fmtDue(due); } catch (e) {}
+  let due = s(x.bidDue); const dd = dueDoubt(x); try { due = require('./bid-due.js').fmtDue(due); } catch (e) {}
+  if (dd) due += ' (bid date needs checking — confirm it on the lead)';   /* patch BIDDATE */
   const when = kind === '1h' ? 'IN 1 HOUR' : kind === 'today' ? 'TODAY' : 'TOMORROW', to = s(x.dueToCompany || x.gc);
   const text = 'GrayCo ⏰ BID DUE ' + when + ': ' + clip(s(x.title) || 'bid', 70) + ' — ' + due + (to ? ' to ' + clip(to, 40) : '') + (x.submitMethod ? ' (' + clip(s(x.submitMethod) + (x.submitWhere ? ': ' + s(x.submitWhere) : ''), 40) + ')' : '') + ' ' + lwLink(s(x.key || x.id));
   /* BIDTEXTP10 (owner 12/9): the text only for a Priority 10 lead (x.prio, read on this run). Otherwise no text — a dry run names who

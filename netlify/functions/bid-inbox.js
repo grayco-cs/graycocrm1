@@ -285,7 +285,7 @@ function liteItem(x){
   ['id', 'status', 'rev', 'title', 'source', 'sourceKind', 'type', 'origin', 'websiteLead', 'websiteForm', 'address', 'city', 'state', 'zip', 'bidDue', 'bidDueWas', 'preBid', 'preBidLocation', 'preBidMandatory',
    'bidNumber', 'gc', 'owner', 'scope', 'estValue', 'contact', 'pm', 'pmEmail', 'estimator', 'estimatorEmail', 'pid', 'leadId', 'hold', 'flag', 'addendumCount', 'needsReview', 'rawRef', 'portal',
    'bidRole', 'bidRoleWhy', 'dueToCompany', 'dueToContact', 'dueToEmail', 'dueToPhone', 'submitMethod', 'submitWhere', 'dueSnippet', 'receivedAt', 'updatedAt', 'importedAt', 'assignedBy', 'assignedAt',
-   'autoAssignedAt', 'leadExtra', 'alsoOn', 'questionsDue', 'planRoom', 'planPick', 'bidFull', 'geoLat', 'geoLng', 'notFit', 'bidDueAt', 'bidDueBy', 'bidDueManual', 'bidDueAddendum', 'preBidSource', 'preBidFoundAt', 'preBidAuto', 'preBidSays', 'preBidMandFix'].forEach(k =>   /* + patch DUEFIX: who set the date, when */ { if (x[k] !== undefined && x[k] !== null && x[k] !== '') o[k] = x[k]; });
+   'autoAssignedAt', 'leadExtra', 'alsoOn', 'questionsDue', 'planRoom', 'planPick', 'bidFull', 'geoLat', 'geoLng', 'notFit', 'bidDueAt', 'bidDueBy', 'bidDueManual', 'bidDueAddendum', 'preBidSource', 'preBidFoundAt', 'preBidAuto', 'preBidSays', 'preBidMandFix', 'bidDueCheck', 'bidDueConfirmed'].forEach(k =>   /* + patch BIDDATE */   /* + patch DUEFIX: who set the date, when */ { if (x[k] !== undefined && x[k] !== null && x[k] !== '') o[k] = x[k]; });
   o.trades = arr(x.trades).slice(0, 40); o.notes = arr(x.notes).slice(-8);   /* patch BIDMERGE: 40 trades (was 12) */
   if (arr(x.gcs).length) o.gcs = arr(x.gcs).slice(0, 40);   /* patch BIDMERGE: every GC on the project */
   if (arr(x.history).length) o.history = arr(x.history).slice(-20);   /* patch BIDMERGE: the quiet "+1 GC" lines */
@@ -792,14 +792,15 @@ function upsert(items, rec){
        quoting the original date) put the item's OLD bid date back over the date a person set — and kept the person's stamp, so the lead
        and the bid site job took it as a newer person's change. Now only a NEW addendum with a date that has not passed moves it; it is
        stamped as the addendum's own change (bidDueAt / bidDueBy / bidDueAddendum), logged on the item, and staff are told. */
-    const may = rec.bidDue && rec.bidDue !== hit.bidDue ? DSY.addendumMay(hit, rec) : null;
+    let may = rec.bidDue && rec.bidDue !== hit.bidDue ? DSY.addendumMay(hit, rec) : null;
+    if (may && may.ok && hit.bidDueManual) may = { ok: false, why: 'a person set or confirmed the bid date — check this addendum on the lead', staff: true };   /* patch BIDDATE (owner 12/14): a staff correction always wins */
     hit.addenda = arr(hit.addenda); if (!hit.addenda.some(a => a.n === rec.addendum)) hit.addenda.push({ n: rec.addendum, at: t, subject: rec.sourceRef || '' });
     hit.addendumCount = Math.max(hit.addendumCount || 0, rec.addendum);
     hit.flag = 'Addendum #' + hit.addendumCount + ' received';
     if (may && may.ok) { dueMove = { from: s(hit.bidDue), to: s(rec.bidDue), why: 'Addendum #' + rec.addendum, manual: !!hit.bidDueManual };
-      hit.bidDueWas = hit.bidDue; hit.bidDue = rec.bidDue; hit.bidDueAt = t; hit.bidDueBy = 'Addendum #' + rec.addendum; hit.bidDueAddendum = rec.addendum; hit.flag += ' — bid date changed';
+      hit.bidDueWas = hit.bidDue; hit.bidDue = rec.bidDue; hit.bidDueAt = t; hit.bidDueBy = 'Addendum #' + rec.addendum; hit.bidDueAddendum = rec.addendum; if (rec.bidDueCheck) hit.bidDueCheck = rec.bidDueCheck; else delete hit.bidDueCheck;   /* patch BIDDATE: the addendum's own words */ hit.flag += ' — bid date changed';
       hit.history = arr(hit.history).concat([{ at: t, type: 'due', text: ('📅 Bid due ' + (dueMove.from || 'none') + ' → ' + dueMove.to + ' (Addendum #' + rec.addendum + ')' + (dueMove.manual ? ' — replaces the date a person set' : '')).slice(0, 300) }]).slice(-40); }
-    else if (may) hit.history = arr(hit.history).concat([{ at: t, type: 'due', text: ('📅 Kept bid due ' + (s(hit.bidDue) || 'none') + ' — Addendum #' + rec.addendum + ' says ' + s(rec.bidDue) + ' (' + may.why + ')').slice(0, 300) }]).slice(-40);
+    else if (may) { if (may.staff) hit.flag += ' — says bid due ' + s(rec.bidDue).replace('T', ' ') + ': check it'; } if (may && !may.ok) hit.history = arr(hit.history).concat([{ at: t, type: 'due', text: ('📅 Kept bid due ' + (s(hit.bidDue) || 'none') + ' — Addendum #' + rec.addendum + ' says ' + s(rec.bidDue) + ' (' + may.why + ')').slice(0, 300) }]).slice(-40);
   } else if (rec.bidDue && (!hit.bidDue || (s(hit.bidDue).length === 10 && rec.bidDue.length > 10 && rec.bidDue.slice(0, 10) === hit.bidDue && !hit.bidDueManual))) hit.bidDue = rec.bidDue;   /* LA: a later notice gives the time */
   try { PBX().mergeItem(hit, rec, t); } catch (e) {}   /* patch PREBID: a blank meeting gets this one; a NEW addendum's meeting replaces one the reading set (never a person's) */
   fill(hit, rec, ['owner', 'gc', 'address', 'city', 'state', 'zip', 'preBid', 'preBidLocation', 'scope', 'bidNumber', 'contact', 'estValue', 'rawRef',
@@ -887,7 +888,7 @@ function recordsFrom(mail, ai, links, hint, stored, rawRef, pj){
       id: itemId((mail.id || mail.messageId || mail.subject + mail.date) + '|' + i + '|' + normTitle(title)),
       title: title.slice(0, 200), source, sourceKind: ai.kind || (ai.ok ? '' : 'unread'), sourceRef: mail.subject.slice(0, 200),
       type, owner: s(L.owner), gc: s(L.gc_name), address: s(L.address), city: s(L.city), state: s(L.state).toUpperCase().slice(0, 2), zip: s(L.zip),
-      bidDue, dueSnippet, dueTimeStated: !!seen.timeStated, dueToCompany: dueTo.company, dueToContact: dueTo.contact, dueToEmail: dueTo.email, dueToPhone: dueTo.phone, submitMethod: dueTo.method, submitWhere: dueTo.where,
+      bidDue, dueSnippet, dueTimeStated: !!seen.timeStated, bidDueCheck: bidDue ? (() => { try { return require('../../biddate-core.js').readRecord({ flags: seen.flags, sentence: dueSnippet, doc: 'E-mail: ' + s(mail.subject).slice(0, 120), readAt: ref, label: seen.label, alts: seen.alts, at: nowIso() }); } catch (e) { return undefined; } })() : undefined,   /* patch BIDDATE: the words + the document, and what makes the date doubtful */ dueToCompany: dueTo.company, dueToContact: dueTo.contact, dueToEmail: dueTo.email, dueToPhone: dueTo.phone, submitMethod: dueTo.method, submitWhere: dueTo.where,
       preBid: dueOf(L.prebid_date, L.prebid_time), preBidLocation: s(L.prebid_location), preBidMandatory: !!L.prebid_mandatory,
       trades: arr(L.trades).map(s).filter(Boolean).slice(0, 12), scope: s(L.scope_summary).slice(0, 600), bidNumber: s(L.bid_number),
       contact: { name: s(L.contact_name), email: low(L.contact_email), phone: phone(L.contact_phone) },
@@ -2587,6 +2588,7 @@ function applyAct(items, b, who){
     ['dueToCompany', 'dueToContact', 'dueToEmail', 'dueToPhone', 'submitMethod', 'submitWhere'].forEach(k => { if (b[k] != null) it[k] = s(b[k]).slice(0, 200); });
     if (b.dueUnknown != null) it.dueUnknown = !!b.dueUnknown;
     if (v !== s(it.bidDue)) { it.bidDueWas = s(it.bidDue); it.bidDue = v; it.bidDueBy = who.email; it.bidDueAt = t; it.bidDueManual = true; }
+    if (b.confirmed === true && v && v === s(it.bidDue)) { it.bidDueManual = true; it.bidDueConfirmed = { due: v, by: s(who.email), at: t }; }   /* patch BIDDATE: ✓ a person confirmed the date — it stays (nothing read later overwrites it) */
   }
   else return { err: 'unknown action' };
   it.updatedAt = t; it.rev = (it.rev || 1) + 1;

@@ -140875,6 +140875,8 @@ function fromItem(it, prev){
   })(); if (!(prev && (s(prev.preBidBy) || prev.preBidCleared === true))) { l.preBid = s(it.preBid); if (s(it.preBidSource)) l.preBidSource = s(it.preBidSource).slice(0, 300); if (s(it.preBidFoundAt)) l.preBidFoundAt = s(it.preBidFoundAt); if (s(it.preBid) && typeof it.preBidMandatory === 'boolean' && s(prev && prev.preBid) !== s(it.preBid)) { l.preBidMandatory = it.preBidMandatory; if (s(it.preBidLocation)) l.preBidLocation = s(it.preBidLocation); } }   /* patch PREBID: a person's pre-bid stays */ if (Array.isArray(it.preBidSays) && it.preBidSays.length) l.preBidSays = it.preBidSays.slice(-6); if (it.preBidMandFix && !(prev && prev.preBidMandFix && String(prev.preBidMandFix.at || '') > String(it.preBidMandFix.at || ''))) l.preBidMandFix = it.preBidMandFix;   /* MANDFIX */ l.bidNumber = s(it.bidNumber);
   ['dueToCompany', 'dueToContact', 'dueToEmail', 'dueToPhone', 'submitMethod', 'submitWhere'].forEach(function(f){ if (!s(l[f]) && s(it[f])) l[f] = s(it[f]); });   /* LA: who it is due to */
   if (s(it.dueSnippet) && !(prev && prev.bidDueManual)) l.dueSnippet = s(it.dueSnippet).slice(0, 300);   /* patch DUESEEN: the e-mail's words for the due date */
+  if (it.bidDueCheck && typeof it.bidDueCheck === 'object' && !(prev && prev.bidDueManual)) l.bidDueCheck = it.bidDueCheck;   /* BIDDATE v1 */ /* the bid date's words, document and doubts */
+  if (it.bidDueConfirmed && s(it.bidDueConfirmed.due) === s(l.bidDue) && !(prev && prev.bidDueConfirmed && s(prev.bidDueConfirmed.at) > s(it.bidDueConfirmed.at))) l.bidDueConfirmed = it.bidDueConfirmed;
   if (it.estimator) { l.estimator = s(it.estimator); l.estimatorEmail = s(it.estimatorEmail); }
   l.gc = s(it.gc); l.owner = s(it.owner); l.city = s(it.city); l.state = s(it.state); l.trades = arr(it.trades).slice(0, 12); l.scope = s(it.scope);
   l.plansLinks = arr(it.plansLinks).map(function(x){ var y = { url: x.url, label: x.label, board: x.board }; if (x.gc) y.gc = x.gc; if (x.what) y.what = x.what; return y; }).slice(0, 25);   /* patch BIDGCS: + whose / what */
@@ -141597,8 +141599,9 @@ function card(l){
     + (l.inboxFlag ? '<span class="tg t-flag">' + esc(l.inboxFlag) + '</span>' : '') + (arr(l.alsoOn).length ? '<span class="tg t-also">also on ' + esc(l.alsoOn.join(', ')) + '</span>' : '')
     + (l.needsReview ? '<span class="tg t-flag">needs a look</span>' : '') + '</div>'
     + '<div class="ttl">' + esc(l.name) + '</div>' + (where ? '<div class="sub">' + esc(where) + '</div>' : '')
-    + (l.websiteLead && typeof window._gcWebCardLine === 'function' ? window._gcWebCardLine(l) : '<div class="due ' + c.cls + '">⏱ ' + esc(c.txt) + (s(l.bidDue).length === 10 ? ' · time not stated' : '') + (l.bidDueWas ? ' <span class="sub">(was ' + esc(fmtWhen(l.bidDueWas)) + ')</span>' : '') + (window._gcLA && window._gcLA.edit ? ' <button class="b" data-a="editdue" title="Correct the bid due date" style="padding:2px 8px;font-size:12px">✏️ ' + (l.bidDue ? 'Fix' : 'Add it') + '</button>' : '') + '</div>'
+    + (l.websiteLead && typeof window._gcWebCardLine === 'function' ? window._gcWebCardLine(l) : '<div class="due ' + c.cls + '">⏱ ' + esc(window._gcBidDate ? window._gcBidDate.dueTxt(l, c.txt) : c.txt) + (s(l.bidDue).length === 10 ? ' · time not stated' : '') + (l.bidDueWas ? ' <span class="sub">(was ' + esc(fmtWhen(l.bidDueWas)) + ')</span>' : '') + (window._gcLA && window._gcLA.edit ? ' <button class="b" data-a="editdue" title="Correct the bid due date" style="padding:2px 8px;font-size:12px">✏️ ' + (l.bidDue ? 'Fix' : 'Add it') + '</button>' : '') + '</div>'
       + (s(l.dueSnippet) ? '<div class="sub" style="font-style:italic">found in the e-mail: “' + esc(s(l.dueSnippet).slice(0, 170)) + '”</div>' : ''))   /* patch WEB; /* patch DUESEEN: time not stated / the e-mail's words / ✏️ fix it */
+    + (window._gcBidDate && !l.websiteLead ? window._gcBidDate.html(l) : '')   /* BIDDATE: ⚠ Check bid date */
     + (l.preBid ? '<div class="sub">Pre-bid: ' + esc(fmtWhen(l.preBid)) + '</div>' : '')
     + (arr(l.trades).length || l.bidNumber ? '<div class="sub">' + esc([arr(l.trades).join(', '), l.bidNumber && 'Bid # ' + l.bidNumber].filter(Boolean).join(' · ')) + '</div>' : '')
     + (l.contactName || l.phone || l.email ? '<div class="sub">👤 ' + esc([l.contactName, l.phone, l.email].filter(Boolean).join(' · ')) + '</div>' : '')
@@ -141785,10 +141788,10 @@ function lxPane(l, ix, n){
   var gcLine = [l.gc && 'GC: ' + l.gc, l.owner && l.owner !== l.gc && 'Owner: ' + l.owner].filter(Boolean).join(' · ');
   var addr = s(l.address) || [l.city, l.state].filter(Boolean).join(', ');
   var due = rs ? '' : (l.websiteLead && typeof window._gcWebCardLine === 'function' ? window._gcWebCardLine(l)
-    : '<div class="due ' + c.cls + '">⏱ ' + esc(c.txt) + (s(l.bidDue).length === 10 ? ' · time not stated' : '') + (l.bidDueWas ? ' <span class="sub">(was ' + esc(fmtWhen(l.bidDueWas)) + ')</span>' : '') + (window._gcLA && window._gcLA.edit ? ' <button type="button" class="b" data-a="editdue" title="Correct the bid due date" style="padding:2px 8px;font-size:12px;min-height:28px">✏️ ' + (l.bidDue ? 'Fix' : 'Add it') + '</button>' : '') + '</div>');
+    : '<div class="due ' + c.cls + '">⏱ ' + esc(window._gcBidDate ? window._gcBidDate.dueTxt(l, c.txt) : c.txt) + (s(l.bidDue).length === 10 ? ' · time not stated' : '') + (l.bidDueWas ? ' <span class="sub">(was ' + esc(fmtWhen(l.bidDueWas)) + ')</span>' : '') + (window._gcLA && window._gcLA.edit ? ' <button type="button" class="b" data-a="editdue" title="Correct the bid due date" style="padding:2px 8px;font-size:12px;min-height:28px">✏️ ' + (l.bidDue ? 'Fix' : 'Add it') + '</button>' : '') + '</div>');
   var top = '<div class="px-top"><div class="tags">' + chips + '</div><h3 class="ttl">' + esc(l.name) + '</h3>'
     + (gcLine ? '<div class="sub">' + esc(gcLine) + '</div>' : '') + (addr ? '<div class="sub">📍 ' + esc(addr) + '</div>' : '')
-    + due + (l.preBid ? '<div class="sub">Pre-bid: ' + esc(fmtWhen(l.preBid)) + '</div>' : '') + '</div>';
+    + due + (window._gcBidDate && !rs && !l.websiteLead ? window._gcBidDate.html(l) : '') + (l.preBid ? '<div class="sub">Pre-bid: ' + esc(fmtWhen(l.preBid)) + '</div>' : '') + '</div>';
   var acts;
   if (rs) acts = '<div class="acts"><a class="b pri" href="' + esc(l.rsUrl || ('/roofscout/#lead=' + encodeURIComponent(l.rsLeadId || ''))) + '" target="_blank" rel="noopener">Open in RoofScout ↗</a>'
     + (admin ? '<button type="button" class="b gold" data-a="assign">' + (l.pm ? 'Change PM' : 'Assign PM') + '</button><button type="button" class="b no" data-a="dismiss">Not interested</button>' : '') + '</div>';
@@ -141816,6 +141819,7 @@ function lxPane(l, ix, n){
     + (!rs && window._gcBidMerge ? window._gcBidMerge.paneHtml(l) : '')   /* patch BIDMERGE */
     + (!rs && window._gcBidFull ? window._gcBidFull.paneHtml(l) : '')   /* patch BIDFULL: 📋 Bid info */
     + (lk && (lk.main || lk.more) ? '<section class="px-sec"><h4>Links</h4>' + (lk.main ? '<div class="docs">' + lk.main + '</div>' : '') + lk.more + '</section>' : '')
+    + (window._gcBidDate && !rs ? window._gcBidDate.leadMsgsHtml(l) : '')   /* BIDDATE: 💬 Messages on this lead */
     + why
     + (!rs && boardOnly(l) ? '<div class="note">Plans are behind the board\'s sign-in, so they can\'t be fetched automatically. Open the board and download them, then drop them below — or forward the plans e-mail to leads@grayco-cs.com.</div>' : '')
     + (!rs && arr(l.matchNotes).length ? '<div class="note">' + esc(arr(l.matchNotes).join('\n')) + '</div>' : '')
@@ -150090,6 +150094,19 @@ function saveDue(id, due, notBidding, more){
     return okd;
   });
 }
+/* patch BIDDATE: ✓ It's right — the date stays as it is, as a person's date (bidDueManual + bidDueConfirmed) */
+function confirmDue(id){
+  var who = myName() || myEmail() || 'GrayCo', at = nowIso(), inboxId = '', due = '';
+  if (!findLead(id)) peekLeads();
+  return setLeads(function(list){
+    var i = -1; list.forEach(function(l, k){ if (l && l.id === id) i = k; }); if (i < 0) return null;
+    var l = Object.assign({}, list[i]); due = s(l.bidDue); if (!due) return null;
+    inboxId = s((typeof W._gcOwnInboxId === 'function' ? W._gcOwnInboxId(l) : s(l.inboxId)));
+    l.bidDueConfirmed = { due: due, by: who, at: at }; l.bidDueManual = true; l.bidDueBy = who; l.bidDueAt = at;
+    l.activity = (Array.isArray(l.activity) ? l.activity : []).concat([{ at: at, by: who, type: 'note', text: '✓ Bid date confirmed: ' + due.replace('T', ' ') }]).slice(-200);
+    l.updatedAt = l.savedAt = at; list[i] = l; return list;
+  }).then(function(ok){ if (ok && inboxId && due) tellInbox(inboxId, due, { confirmed: true }); return ok; });
+}
 /* the form / editor rule: a due date AND who it is due to — or "Unknown yet" */
 function dueProblem(due, company, unknown){
   if (unknown) return '';
@@ -150479,7 +150496,7 @@ function start(){
   later(peekLeads, 1500);
 }
 W._gcLA = {
-  onLeads: onLeads, cell: cell, isNew: isNew, newTag: newTag, sort: sort, edit: function(id, anchor){ if (!anchor && typeof W._gcOpenLead === 'function') { try { W._gcOpenLead(id); return true; } catch (e) {} } return edit(id, anchor); },   /* patch OFFFIX3: Open on a lead (no anchor) opens the lead, the bid-due chips keep the editor */ saveDue: saveDue, chip: chipOf, fmtDue: fmtDue,
+  onLeads: onLeads, cell: cell, isNew: isNew, newTag: newTag, sort: sort, edit: function(id, anchor){ if (!anchor && typeof W._gcOpenLead === 'function') { try { W._gcOpenLead(id); return true; } catch (e) {} } return edit(id, anchor); },   /* patch OFFFIX3: Open on a lead (no anchor) opens the lead, the bid-due chips keep the editor */ saveDue: saveDue, confirmDue: confirmDue, chip: chipOf, fmtDue: fmtDue,
   setDue: function(id, due){ if (!findLead(id)) peekLeads(); var l = findLead(id); if (!l) return Promise.resolve(false); return saveDue(id, s(due).slice(0, 16), !!l.notBidding, {}); },   /* patch BIDDUE */
   formOk: formOk, estimator: estimator, editEstimator: editEstimator, setStatus: setStatus, stats: function(name){ return stats(bidsOf(name || myName())); }, bids: function(name){ return bidsOf(name || myName()).map(function(l){ return l.id; }); },
   dashboard: function(name){ dashFor = s(name); mountDash(); return dashShown(); }, estimators: estimators,
@@ -173935,6 +173952,7 @@ function drawMessages(){
   try { if (W._gcCo && W._gcCo.passJob) list = list.filter(function(p){ return W._gcCo.passJob(p); }); } catch (e) {}   /* patch LEADCO2 (owner 11/12, Mitigation picked: "shouldn't have messages"): only the picked company's jobs */
   list.sort(function(a, b){ return un(b) - un(a) || ((W._gcJobMsgLast ? W._gcJobMsgLast(b.id) : 0) - (W._gcJobMsgLast ? W._gcJobMsgLast(a.id) : 0)) || s(a.name).localeCompare(s(b.name)); });
   var html = list.slice(0, 80).map(function(p){ var n = un(p); return '<button type="button" class="row" data-pid="' + esc(p.id) + '"><span>' + (W._gcJobLabel ? W._gcJobLabel(p, { html: true }) : '<b>' + esc(p.name || p.address) + '</b>') + '<div class="m">' + esc([p.client ? 'Customer: ' + p.client : '', p.pm ? 'PM ' + p.pm : ''].filter(Boolean).join(' · ')) + '</div></span>' + (n ? '<span class="un">' + n + '</span>' : '') + '</button>'; }).join('') || '<div class="gc-rp-empty">No jobs match.</div>';
+  if (W._gcBidDate && W._gcBidDate.leadThreadsHtml && !q) { try { html = W._gcBidDate.leadThreadsHtml() + html; } catch (e) {} }   /* BIDDATE: 📋 Lead threads */
   if (W._gcMsgUnsortedHtml && !q && (!W._gcCo || /^(all|construction)$/.test(W._gcCo.filter()))) html = W._gcMsgUnsortedHtml() + html;   /* patch COLEAK2: texts not on a job yet are Construction's (the main line) */
   if (W._gcJobMsgForYouHtml && !q) html = W._gcJobMsgForYouHtml() + html;   /* patch JOBMENTION: 🔔 For you */
   var l = box.querySelector('.list'); if (l.getAttribute('data-sig') !== html) { l.innerHTML = html; l.setAttribute('data-sig', html); }
@@ -190456,7 +190474,8 @@ function lcDue(l, r, now){
   var t = r.k.due; if (lcBlank(t)) return '<span class="gcl-dash">—</span>';
   var h = (t - now) / 36e5, raw = s(l.bidDue), timed = raw.length > 10;
   return '<span class="gcl-due' + (h < 0 ? ' od' : h < 72 ? ' soon' : '') + '" data-due="' + (h < 0 ? 'overdue' : h < 72 ? 'soon' : 'later') + '" title="Bid due ' + esc(raw.replace('T', ' ')) + (timed ? '' : ' (no time given)') + (h < 0 ? ' — overdue' : '') + '">' + esc(shortDay(t) + (timed ? ' ' + lcTime(t) : '')) + '</span>'
-    + (timed ? '' : '<div class="gclu-nt">time not stated</div>');
+    + (timed ? '' : '<div class="gclu-nt">time not stated</div>')
+    + (W._gcBidDate && W._gcBidDate.check(l).flag ? '<div class="gclu-nt" data-gcbd-row="1" style="color:#b45309;font-weight:700">⚠ Check bid date</div>' : '');   /* BIDDATE */
 }
 function lcPrio(l){
   var p = prioOf(l), can = canPrio(l), cls = p >= 8 ? 'p-hi' : p >= 5 ? 'p-md' : p ? 'p-lo' : 'p-no';
@@ -191194,6 +191213,7 @@ function drawerHtml(l){
     + '</section>'
     + (bidOn ? '<section><h4>⏰ Bid</h4>'   /* patch LEADBULK: a bid only */
     + (dueKv ? dueKv[0] : '') + (s(l.bidDue) ? '<div class="note">Due date ' + dueFrom(l) + (s(l.bidDue).length <= 10 ? ' · time not stated' : '') + '</div>' : '')
+    + (W._gcBidDate ? W._gcBidDate.html(l) : '')   /* BIDDATE: ⚠ Check bid date — the words, the document, ✓ It's right / ✏️ Correct it */
     + (W._gcBidGcs ? W._gcBidGcs.bidToHtml(l, inboxOf(l), bc.sure ? bc.sure.concat(bc.unsure) : bc.names, bc.txt) : '<div class="kv"><span>Bid to:</span> ' + (bc.names.length > 1 ? '🏢 ' + esc(bc.names.length + ' GCs: ' + bc.names.join(' · ')) : esc(bc.txt || '—')) + '</div>')   /* patch BIDGCS */
     + (prRow ? prRow[0] : '')
     + (d != null ? '<div class="kv"><span>Distance:</span> 📍 ' + esc(miTxt(d)) + ' from ' + (GEO.from === 'me' ? 'my location' : 'the office') + '</div>' : '')
@@ -191202,6 +191222,7 @@ function drawerHtml(l){
     + '</section>' : '')
     + '<section><h4>Contact</h4>' + secBody(con) + '</section>'
     + '<section><h4>📝 Notes & activity</h4>' + (notes ? '<div class="gclu-notes">' + esc(notes.slice(-2000)) + '</div>' : '<div class="note">No notes yet.</div>') + '<div class="row"><button type="button" class="b" data-d="lognote">📝 Add a note / log a call</button></div>' + secBody(act) + '</section>'
+    + (W._gcBidDate ? W._gcBidDate.leadMsgsHtml(l) : '')   /* BIDDATE: 💬 Messages on this lead */
     + '<section class="gclu-s-more"><details><summary><b>More on this lead</b> — details, sub bid portal, estimate &amp; job</summary>'
     + (bidOn ? '' : (d != null ? '<div class="kv"><span>Distance:</span> 📍 ' + esc(miTxt(d)) + ' from ' + (GEO.from === 'me' ? 'my location' : 'the office') + '</div>' : '') + '<div class="gclu-plans"><div class="kv"><span>Plans & links:</span></div>' + secBody(pl) + '</div>')   /* patch LEADBULK */
     + '<div class="gclu-ov">' + ovRest + (edit ? '<div class="row">' + edit[0] + '</div>' : '') + '</div>'
@@ -191750,7 +191771,7 @@ function drawerHtml0(l){
     + (W._gcContactPref ? W._gcContactPref.slot({ kind: 'lead', id: s(l.id), name: s(c.name) || s(l.name || l.title), email: s(c.email), phone: s(c.phone) }) : '')   /* patch OWNERDEC: 🔕 */
     + '<button type="button" class="b" data-d="lognote">📝 Log a call / note</button>' + (typeof W._gcCustomer360 === 'function' ? '<button type="button" class="b" data-d="cust">👤 Customer</button>' : '') + (typeof W._gcVisitNotes === 'function' ? '<button type="button" class="b" data-d="visit">🎤 Visit notes (talk or type)</button>' : '') + '</div><div class="note gcll-cap">' + LL_CAP + (c.email ? ' <button type="button" class="gcll-lnk" data-d="llcheck">↻ Check for e-mail</button>' : '') + '</div>' + llStrip(l, c) + '</section>'   /* patch LEADLOG */
     /* bid info */
-    + '<section><h4>⏰ Bid</h4><div class="kv"><span>Due:</span> ' + (s(l.bidDue) ? esc(s(l.bidDue).replace('T', ' ')) + ' ' + dueChip(l) : '<b style="color:#b45309">NOT FOUND — add it</b>') + '</div>'
+    + '<section><h4>⏰ Bid</h4><div class="kv"><span>Due:</span> ' + (s(l.bidDue) ? (W._gcBidDate && W._gcBidDate.check(l).flag ? '<b style="color:#b45309">' + esc(W._gcBidDate.dueTxt(l, '')) + '</b>' : esc(s(l.bidDue).replace('T', ' ')) + ' ' + dueChip(l)) : '<b style="color:#b45309">NOT FOUND — add it</b>') + '</div>'   /* BIDDATE */
     + '<div class="kv"><span>Due to:</span> ' + esc([l.dueToCompany, l.dueToContact, l.dueToEmail, l.dueToPhone].filter(Boolean).join(' · ') || '—') + (l.submitMethod ? ' — ' + esc(l.submitMethod) : '') + '</div>'
     + (l.bidNumber || it.bidNumber ? '<div class="kv"><span>Bid #:</span> ' + esc(l.bidNumber || it.bidNumber) + '</div>' : '')
     + '<div class="row"><input type="datetime-local" data-d="due" value="' + esc(s(l.bidDue).length > 10 ? s(l.bidDue).slice(0, 16) : s(l.bidDue) ? s(l.bidDue) + 'T14:00' : '') + '" aria-label="Bid due"><input type="text" data-d="dueto" placeholder="Due to (company)" value="' + esc(l.dueToCompany) + '"><button type="button" class="b" data-d="savedue">Save</button></div></section>'
@@ -191980,7 +192001,8 @@ function drawerClick(ev){
   if (k === 'savedue') {
     var d = D.querySelector('#gcl-drawer [data-d="due"]'), to = D.querySelector('#gcl-drawer [data-d="dueto"]');
     var v = s(d && d.value), comp = s(to && to.value).trim();
-    patchLead(l.id, function(x){ x.bidDue = v ? v.slice(0, 16) : ''; x.dueToCompany = comp; if (v && comp) x.dueUnknown = false; }).then(function(ok){ toast(ok ? 'Bid due saved — the reminders follow it' : 'Could not save'); if (ok && l.inboxId) fn('bid-inbox?act=1', { body: { op: 'due', id: l.inboxId, bidDue: v ? v.slice(0, 16) : '', dueToCompany: comp } }).catch(function(){}); openDrawer(l.id); redraw(); });
+    patchLead(l.id, function(x){ if (s(x.bidDue) !== (v ? v.slice(0, 16) : '')) { if (s(x.bidDue)) x.bidDueWas = s(x.bidDue); x.bidDueManual = true; x.bidDueBy = (function(){ try { var u = W.meUser && W.meUser(); return s(u && (u.name || u.email)) || 'GrayCo'; } catch (e) { return 'GrayCo'; } })(); x.bidDueAt = new Date().toISOString(); }   /* BIDDATE: a staff correction is a person's date — it wins, nothing read later overwrites it */
+      x.bidDue = v ? v.slice(0, 16) : ''; x.dueToCompany = comp; if (v && comp) x.dueUnknown = false; }).then(function(ok){ toast(ok ? 'Bid due saved — the reminders follow it' : 'Could not save'); if (ok && l.inboxId) fn('bid-inbox?act=1', { body: { op: 'due', id: l.inboxId, bidDue: v ? v.slice(0, 16) : '', dueToCompany: comp } }).catch(function(){}); openDrawer(l.id); redraw(); });
     return;
   }
   if (k === 'file') { var f = plansOf(l).files[+t.getAttribute('data-i')]; if (f && typeof W._gcDownloadRef === 'function') { try { W._gcDownloadRef(f.ref, f.name); } catch (e) { toast('Could not open the file'); } } else toast('The file viewer is still loading — try again in a moment'); return; }
@@ -196225,7 +196247,7 @@ W._gcJobMsgLast = function(pid){
 W._gcMsgUnsorted = function(){
   var ids = {}; projects().forEach(function(p){ ids[s(p.id)] = 1; });
   if (!Object.keys(ids).length) return [];   /* the job list is not loaded yet: nothing is "unsorted" */
-  return msgs().filter(function(m){ return m && m.id && !m.deleted && !s(m.onLead) && (!s(m.pid) || !ids[s(m.pid)]); });   /* patch UNSORTLEAD */
+  return msgs().filter(function(m){ return m && m.id && !m.deleted && !s(m.onLead) && (!s(m.pid) || !ids[s(m.pid)]) && !(W._gcMsgLeadOf && W._gcMsgLeadOf(m)); });   /* patch UNSORTLEAD; BIDDATE: a lead's message is on the lead's thread */
 };
 /* patch UNSORTLEAD: the lead a text belongs to (by phone) */
 var GC_NO = '9015828255';
@@ -196290,15 +196312,16 @@ D.addEventListener('click', function(ev){
 }, true);
 W._gcMsgUnsortedHtml = function(){
   var u = W._gcMsgUnsorted(); if (!u.length) return '';
-  var opts = projects().slice().sort(function(a, b){ return W._gcJobTag(a).localeCompare(W._gcJobTag(b)); })
-    .map(function(p){ return '<option value="' + esc(p.id) + '">' + esc(W._gcJobTag(p) + (p.client ? ' — ' + p.client : '')) + '</option>'; }).join('');
+  var opts = '<optgroup label="Jobs">' + projects().slice().sort(function(a, b){ return W._gcJobTag(a).localeCompare(W._gcJobTag(b)); })
+    .map(function(p){ return '<option value="' + esc(p.id) + '">' + esc(W._gcJobTag(p) + (p.client ? ' — ' + p.client : '')) + '</option>'; }).join('') + '</optgroup>'
+    + (W._gcBidDate && W._gcBidDate.leadOpts ? W._gcBidDate.leadOpts() : '');   /* BIDDATE: leads too */
   return '<div class="gc-qa-unsorted" style="background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:10px 12px;margin:0 0 10px">'
-    + '<b style="color:#9a3412">📥 Unsorted — pick a job (' + u.length + ')</b><div style="font-size:12px;color:#7c2d12;margin:2px 0 8px">These messages were saved without a job (or their job was deleted). Pick the right job so they show on its thread.</div>'
+    + '<b style="color:#9a3412">📥 Unsorted — pick a job or lead (' + u.length + ')</b><div style="font-size:12px;color:#7c2d12;margin:2px 0 8px">These messages were saved without a job (or their job was deleted). Pick the right job (or lead) so they show on its thread.</div>'
     + u.slice(0, 40).map(function(m){
       return '<div class="gc-qa-urow" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 0;border-top:1px solid #fde7d0">'
         + '<div style="flex:1 1 220px;min-width:0;font-size:13px"><b>' + esc(W._gcMsgWho ? W._gcMsgWho(m) : (m.authorName || 'Message')) + '</b> <span style="color:#64748b;font-size:11px">' + esc(s(m.at).slice(0, 10)) + '</span><div style="overflow-wrap:anywhere">' + esc(s(m.text).slice(0, 240)) + '</div></div>'
-        + '<select data-qa-pick="' + esc(m.id) + '" style="max-width:100%;padding:6px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px"><option value="">Pick a job…</option>' + opts + '</select>'
-        + '<button type="button" data-qa-move="' + esc(m.id) + '" style="padding:6px 10px;border:0;border-radius:6px;background:#1b1640;color:#fff;font-weight:700;cursor:pointer">Move</button>'
+        + '<select data-qa-pick="' + esc(m.id) + '" style="max-width:100%;padding:6px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px"><option value="">Pick a job or lead…</option>' + opts + '</select>'
+        + '<button type="button" data-qa-move="' + esc(m.id) + '" style="padding:6px 10px;border:0;border-radius:6px;background:#c2410c;color:#fff;font-weight:700;cursor:pointer">Move</button>'
         + leadBtns(m) + '</div>';
     }).join('') + '</div>';
 };
@@ -196328,6 +196351,7 @@ D.addEventListener('click', function(ev){
   var id = b.getAttribute('data-qa-move'), row = b.closest('.gc-qa-urow'), sel = row && row.querySelector('[data-qa-pick]'), pid = sel && sel.value;
   if (!pid) { try { sel.focus(); } catch (e) {} return; }
   b.disabled = true; b.textContent = 'Moving…';
+  if (/^lead:/.test(pid)) { patchMsg(id, { onLead: pid.slice(5), onLeadAt: new Date().toISOString() }).then(function(){ if (row) row.remove(); }); return; }   /* BIDDATE: onto a lead's thread */
   W._gcMsgMove(id, pid).then(function(){ if (row) row.remove(); });
 }, true);
 /* ── printed / PDF letterhead, CENTERED (owner 10/22: "always center the headers with company name and logos"):
@@ -317900,6 +317924,8 @@ try { console.log('[GC] ✏️ Edit before sending: papers, PDFs, Word files —
 </script>
 <script src="prebid-core.js"></script>   <!-- patch PREBID: the pre-bid meeting reader (the server's alerts use the same file) -->
 <script src="mandfix.js"></script>   <!-- patch MANDFIX: mandatory only when the words say so; the sentence on hover; staff correction -->
+<script src="biddate-core.js"></script>   <!-- patch BIDDATE: is this bid date right? (the server's messages use the same file) -->
+<script src="biddate.js"></script>   <!-- patch BIDDATE: ⚠ Check bid date on the lead; lead messages on the lead's thread -->
 <script id="gc-patch-prebid">
 /* ============================================================================
    GrayCo — PRE-BID MEETINGS ON THE LEAD AND THE BID JOB (patch PREBID).
