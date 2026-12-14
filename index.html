@@ -243968,13 +243968,13 @@ W._gcJp2 = { paint: paint, groups: function(){ return GROUPS.map(function(g){ re
    Every other panel in #gc-job-widgets (🧭 Steps & papers, 🦺 Safety docs, 📏 Measure / Plans, 💵 Payment schedule, …)
    stays where its own patch draws it but is hidden there, and gets a button in the 🧰 Job tools row (a small count badge
    when something is missing / due). The button opens that same panel as a side drawer (a sheet from the bottom on a phone);
-   ✕ / Esc / a tap outside closes it. Nothing a panel does changes — only where it shows. Past 4 buttons → ⋯ More.
+   ✕ / Esc / a tap outside closes it. Nothing a panel does changes — only where it shows. Every button shows in the row (it wraps); no ⋯ More (JOBPAGE2's ⋯ More is flattened, 📄 Papers / 🎬 Media too at ≤ 3).
+   The Project Info / Financial Summary table always stays on the page.
    API: window._gcJtb = { paint(), items(), open(key), close(), keep } */
 (function(W){
 'use strict';
 if (W.__GC_PATCH_JOBTOOLSBTN__) return; W.__GC_PATCH_JOBTOOLSBTN__ = true;
 var D = W.document, SI = W.__GC_NATIVE_SETINTERVAL__ || W.__GC_RAW_SETINTERVAL__ || W.setInterval;
-var INLINE = 4;
 function s(v){ return v == null ? '' : String(v).replace(/\s+/g, ' ').trim(); }
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function field(){ return D.documentElement.classList.contains('_fieldmode'); }
@@ -243986,6 +243986,8 @@ var NAMES = [['#gc-js', '🧭 Steps & papers'], ['#gcsf-job', '🦺 Safety docs'
   ['.gcx10-jobbar', '🏠 Home & codes'], ['.gcgp-bar', '🏗 GC portal'], ['.gcsp-bar', '📋 Templates'], ['#gc-bidgc', '🏗 Bidding to'], ['.gcsrc-line', '🏷 Lead source'],
   ['#gc-jd', '📑 Paperwork'], ['.bks', '✍️ Needs signing'], ['#gc-bp-card', '🗂 Plan files'], ['.gcacct', '🧾 Accounting']];
 var FIRST = ['#gc-js', '#gcsf-job'];
+/* owner 12/14: the job's info table (Project Info / Financial Summary) always stays on the page */
+function INFO(el){ return [].some.call(el.querySelectorAll('b,h2,h3,h4,strong'), function(h){ return /^(Project Info|Financial Summary)$/i.test(s(h.textContent)); }); }
 function css(){
   if (D.getElementById('gcjtb-css')) return;
   var st = D.createElement('style'); st.id = 'gcjtb-css'; st.setAttribute('data-gc-keep', '1');
@@ -243999,7 +244001,6 @@ function css(){
     + '#gcjtb-now button:hover{border-color:#7c3aed;color:#7c3aed}'
     + '.gcjp2-tools button[data-jtb-k] .gcjtb-n{display:inline-block;margin-left:6px;min-width:18px;padding:0 5px;border-radius:999px;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;font:800 11px Inter,Arial,sans-serif;line-height:16px;text-align:center}'
     + '.gcjp2-tools button[data-jtb-k].bad .gcjtb-n{background:#fee2e2;color:#991b1b;border-color:#fca5a5}'
-    + '.gcjp2-tools button[data-jtb-more][aria-expanded="true"]{background:#7c3aed;border-color:#7c3aed;color:#fff}'
     + '#gcjtb-bd{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:2147482990}'
     + '#gcjtb-head{position:fixed;top:0;right:0;width:min(780px,100vw);height:52px;box-sizing:border-box;display:flex;align-items:center;gap:10px;padding:0 12px 0 16px;background:#fff;border-bottom:1px solid #e2e8f0;z-index:2147482992;font:800 16px Inter,Arial,sans-serif;color:#0f172a;box-shadow:-12px 0 30px rgba(15,23,42,.18)}'
     + '#gcjtb-head .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#gcjtb-head button{border:1px solid #cbd5e1;background:#fff;color:#0f172a;border-radius:8px;padding:6px 12px;font:700 13px Inter,Arial,sans-serif;cursor:pointer;min-height:36px}'
@@ -244038,7 +244039,7 @@ function items(){
   var out = [];
   [].forEach.call(b.children, function(el, i){
     if (el.matches(KEEP) || el.hasAttribute('hidden') || el.style.display === 'none') { el.classList.remove('gcjtb-dock'); return; }
-    if (!s(el.textContent)) return;
+    if (!s(el.textContent) || INFO(el)) { el.classList.remove('gcjtb-dock'); return; }
     var key = keyOf(el) || ('@' + i); el.setAttribute('data-jtb', key); el.classList.add('gcjtb-dock');
     var at = attention(el, key), o = { key: key, el: el, name: nameOf(el, key), n: at.n, bad: at.bad, warn: at.warn, pos: i };
     out.push(o);
@@ -244049,23 +244050,26 @@ function items(){
 }
 function btn(o){ return '<button type="button" data-jtb-k="' + esc(o.key) + '"' + (o.bad ? ' class="bad"' : '') + ' title="Open ' + esc(o.name.replace(/^\S+\s/, '')) + '">' + esc(o.name) + (o.n ? '<span class="gcjtb-n">' + o.n + '</span>' : '') + '</button>'; }
 function frag(html){ var t = D.createElement('template'); t.innerHTML = html; return t.content; }
+/* owner 12/14: no ⋯ More — its tools are direct buttons; 📄 Papers ▾ / 🎬 Media ▾ too when they hold 3 or fewer */
+function flatten(bar){
+  [].forEach.call(bar.querySelectorAll(':scope > [data-jp2-g]'), function(g){
+    var k = g.getAttribute('data-jp2-g'), pn = bar.querySelector(':scope > [data-jp2-panel="' + k + '"]');
+    var bs = pn ? [].filter.call(pn.children, function(x){ return x.tagName === 'BUTTON' && !x.hasAttribute('data-jtb-k'); }) : [];
+    if (k !== 'more' && bs.length > 3) return;
+    var f = D.createDocumentFragment(); bs.forEach(function(x){ f.appendChild(x); });
+    bar.insertBefore(f, g); g.remove(); if (pn) pn.remove();
+  });
+}
 function paintRow(bar, list){
-  var inl = list.slice(0, list.length > INLINE + 1 ? INLINE : list.length), more = list.slice(inl.length);
-  var jMore = bar.querySelector('[data-jp2-panel="more"]');
-  var sig = list.map(function(o){ return o.key + ':' + o.name + ':' + o.n + ':' + o.bad; }).join('|') + '#' + !!jMore;
-  var nB = bar.querySelectorAll('[data-jtb-k]').length;
-  if (bar.__jtbSig === sig && nB === list.length && (!more.length || jMore || bar.querySelector('[data-jtb-more]'))) return;
-  [].forEach.call(bar.querySelectorAll('[data-jtb-k],[data-jtb-more],[data-jtb-panel]'), function(x){ x.remove(); });
+  flatten(bar);
+  var sig = list.map(function(o){ return o.key + ':' + o.name + ':' + o.n + ':' + o.bad; }).join('|');
+  var nB = bar.querySelectorAll(':scope > [data-jtb-k]').length;
+  if (bar.__jtbSig === sig && nB === list.length) return;
+  [].forEach.call(bar.querySelectorAll('[data-jtb-k]'), function(x){ x.remove(); });
   bar.__jtbSig = sig;
   if (!list.length) return;
   var at = bar.querySelector(':scope > [data-jp2-g]') || bar.querySelector(':scope > .gcjp2-panel');
-  var h = inl.map(btn).join('');
-  if (more.length && !jMore) h += '<button type="button" data-jtb-more="1" aria-expanded="' + (bar.__jtbMore ? 'true' : 'false') + '">⋯ More tools ▾</button>';
-  bar.insertBefore(frag(h), at);
-  if (more.length) {
-    if (jMore) jMore.appendChild(frag(more.map(btn).join('')));
-    else bar.appendChild(frag('<div class="gcjp2-panel" data-jtb-panel="1"' + (bar.__jtbMore ? '' : ' hidden') + '>' + more.map(btn).join('') + '</div>'));
-  }
+  bar.insertBefore(frag(list.map(btn).join('')), at);   /* every panel's button in the row (wraps) — no overflow */
 }
 /* the one compact "needs action now" area under the row */
 function nextStep(list){
@@ -244140,9 +244144,8 @@ function watch(){ var b = box(); if (b === OBOX) return; if (OBS) { try { OBS.di
   try { OBS = new MO(function(){ paint(); }); OBS.observe(b, { childList: true }); var bar = D.getElementById('gc-jp2-tools'); if (bar) OBS.observe(bar, { childList: true }); } catch (e) {} }
 function tick(){ try { if (D.hidden) return; watch(); var bar = D.getElementById('gc-jp2-tools'); if (bar && OBS && bar.__jtbObs !== OBS) { bar.__jtbObs = OBS; try { OBS.observe(bar, { childList: true }); } catch (e) {} } paint(); } catch (e) {} }
 D.addEventListener('click', function(e){
-  var t = e.target && e.target.closest ? e.target.closest('[data-jtb-k],[data-jtb-more],[data-jtb-act],[data-jtb-done]') : null; if (!t) return;
+  var t = e.target && e.target.closest ? e.target.closest('[data-jtb-k],[data-jtb-act],[data-jtb-done]') : null; if (!t) return;
   e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation();
-  if (t.hasAttribute('data-jtb-more')) { var bar = D.getElementById('gc-jp2-tools'); if (!bar) return; bar.__jtbMore = !bar.__jtbMore; t.setAttribute('aria-expanded', bar.__jtbMore ? 'true' : 'false'); var pn = bar.querySelector('[data-jtb-panel]'); if (pn) pn.hidden = !bar.__jtbMore; return; }
   if (t.hasAttribute('data-jtb-k')) { open(t.getAttribute('data-jtb-k')); return; }
   /* the next-step line: the same buttons as the step's own row in 🧭 Steps & papers */
   var r = t.closest('[data-jtb-step]'), js = D.getElementById('gc-js'); if (!r || !js) return;
