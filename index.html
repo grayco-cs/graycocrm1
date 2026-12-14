@@ -250151,6 +250151,7 @@ function sheet(title){
   css();
   var old = D.getElementById('gcpd-sheet'); if (old) old.remove();
   var ov = D.createElement('div'); ov.className = 'gcpd-ov'; ov.id = 'gcpd-sheet'; ov.setAttribute('data-gc-keep', '1'); ov.setAttribute('data-gcnav-ignore', '1');
+  ov.style.cssText = 'position:fixed;inset:0;z-index:100070;display:flex;align-items:center;justify-content:center;background:rgba(6,12,20,.55)';   /* patch POSTFILESMODAL: never the bottom of the page */
   ov.innerHTML = '<div class="gcpd-in" role="dialog" aria-label="' + esc(title) + '"><div class="gcpd-hd"><b>' + esc(title) + '</b><button type="button" class="gcpd-btn gcpd-x" data-x aria-label="Close">✕</button></div><div class="gcpd-bd"></div></div>';
   ov.querySelector('[data-x]').onclick = function(){ ov.remove(); };
   D.body.appendChild(ov);
@@ -328198,4 +328199,5 @@ var API = W._gcPmJob = { paint: paint, on: on, nexts: function(pid){ var p = pro
 try { console.log('[GC] 🧰 PM job hub on the phone: Next up · This job · My jobs what\'s next (patch PMFIELD2) — _gcPmJob.state()'); } catch (e) {}
 })(window, document);
 </script>
-<script src="filedl.js" defer></script>   <!-- patch FILEDL: job file rows open / download whatever their record shape -->
+<script src="filedl.js" defer></script>
+<script src="postfilesmodal.js" defer></script>   <!-- patch POSTFILESMODAL: 📄 Post job files is a real centered pop-up (Esc / backdrop / ✕) -->   <!-- patch FILEDL: job file rows open / download whatever their record shape -->
