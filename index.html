@@ -141578,7 +141578,7 @@ function fromItem(it, prev){
   if (s(it.dueSnippet) && !(prev && prev.bidDueManual)) l.dueSnippet = s(it.dueSnippet).slice(0, 300);   /* patch DUESEEN: the e-mail's words for the due date */
   if (it.bidDueCheck && typeof it.bidDueCheck === 'object' && !(prev && prev.bidDueManual)) l.bidDueCheck = it.bidDueCheck;   /* BIDDATE v1 */ /* the bid date's words, document and doubts */
   if (it.bidDueConfirmed && s(it.bidDueConfirmed.due) === s(l.bidDue) && !(prev && prev.bidDueConfirmed && s(prev.bidDueConfirmed.at) > s(it.bidDueConfirmed.at))) l.bidDueConfirmed = it.bidDueConfirmed;
-  if (it.estimator) { l.estimator = s(it.estimator); l.estimatorEmail = s(it.estimatorEmail); }
+  if (it.estimator && !(window._gcLeadAsg && window._gcLeadAsg.keepOnImport(prev, it))) { l.estimator = s(it.estimator); l.estimatorEmail = s(it.estimatorEmail); }   /* patch LEADASSIGN: a person's assignment stays */
   l.gc = s(it.gc); l.owner = s(it.owner); l.city = s(it.city); l.state = s(it.state); l.trades = arr(it.trades).slice(0, 12); l.scope = s(it.scope);
   l.plansLinks = arr(it.plansLinks).map(function(x){ var y = { url: x.url, label: x.label, board: x.board }; if (x.gc) y.gc = x.gc; if (x.what) y.what = x.what; return y; }).slice(0, 25);   /* patch BIDGCS: + whose / what */
   var mineDocs = arr(prev && prev.docs).filter(function(d){ return d && d.addedBy; });   /* files a person dropped on the lead stay */
@@ -190636,7 +190636,8 @@ function inboxItems(){ var raw = null; try { raw = localStorage.getItem('gc_ldi_
 function inboxOf(l){ var id = s(l && l.inboxId); if (!id) return null; inboxItems(); return IB_C.by[id] || null; }
 var STAGES = ['New Lead', 'Contacted', 'Site Visit', 'On Portal', 'Estimating', 'Estimate Sent', 'Negotiating', 'Won', 'Lost'];   /* patch PORTALSTAGE: + On Portal, Estimating */
 var STAGE_IC = { 'New Lead': '🆕', 'Contacted': '📞', 'Site Visit': '📍', 'On Portal': '📢', 'Estimating': '📐', 'Estimate Sent': '📤', 'Negotiating': '🤝', 'Won': '🏆', 'Lost': '✖' };
-function stageOf(l){ var st = s(l.stage); if (STAGES.indexOf(st) >= 0) return st; if (/^(new|lead|)$/i.test(st)) return 'New Lead'; if (/won/i.test(st)) return 'Won'; if (/lost|dead|no ?bid|declin/i.test(st)) return 'Lost'; if (/estimating/i.test(st)) return 'Estimating'; if (/portal/i.test(st)) return 'On Portal'; if (/submit|sent|bid/i.test(st)) return 'Estimate Sent'; return 'Contacted'; }
+function stageOf(l){ var st0 = stageOf0(l); try { if (W._gcLeadAsg) return W._gcLeadAsg.stage(l, st0); } catch (e) {} return st0; }   /* patch LEADASSIGN: On Portal = really on the bid portal */
+function stageOf0(l){ var st = s(l.stage); if (STAGES.indexOf(st) >= 0) return st; if (/^(new|lead|)$/i.test(st)) return 'New Lead'; if (/won/i.test(st)) return 'Won'; if (/lost|dead|no ?bid|declin/i.test(st)) return 'Lost'; if (/estimating/i.test(st)) return 'Estimating'; if (/portal/i.test(st)) return 'On Portal'; if (/submit|sent|bid/i.test(st)) return 'Estimate Sent'; return 'Contacted'; }
 function closed(l){ var st = stageOf(l); return st === 'Won' || st === 'Lost' || l.converted || l.notBidding; }
 /* patch HOT2 (owner 10/22): bids for the estimator; closed / lost / not bidding / expired hidden unless asked for */
 function isBidL(l){ var k = s(l && l.id) + '|' + s(l && (l.updatedAt || l.savedAt)) + '|' + s(l && l.leadKind) + '|' + s(l && l.type) + '|' + s(l && l.source); var v = ISB_M[k]; if (v !== undefined) return v; if (++ISB_N > 6000) { ISB_M = {}; ISB_N = 0; } return (ISB_M[k] = isBidL0(l)); }   /* patch LEADSUI: remembered per lead version */
@@ -190649,7 +190650,7 @@ function receivedMs(l){ var t = Date.parse(s(l.receivedAt || (l.leadExtra && l.l
 function amEstimator(){ try { if (W._gcRP && typeof W._gcRP.role === 'function') return W._gcRP.role() === 'Estimator'; } catch (e) {} return isEstimatorMe(); }
 var SD_C = {}, SD_N = 0;   /* patch LEADPERF-1 */
 function shortDay(ms){ if (!ms) return ''; var k = String(ms); if (SD_C[k] !== undefined) return SD_C[k]; if (++SD_N > 2000) { SD_C = {}; SD_N = 0; } return (SD_C[k] = new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })); }
-function assignee(l){ return s(l.pm || l.estimator || l.apm); }
+function assignee(l){ try { if (W._gcLeadAsg && l) return W._gcLeadAsg.who(l); } catch (e) {} return s(l.pm || l.estimator || l.apm); }   /* patch LEADASSIGN: a person's assignment wins */
 /* ── patch HOT2 (owner 10/22): Priority 1–10 on every lead (10 = most important) ── */
 function prioOf(l){ var p = Math.round(+(l && l.priority)); return p >= 1 && p <= 10 ? p : 0; }
 function canPrio(l){ return isAdmin() || (amEstimator() && isBidL(l)); }   /* admins on any lead; an estimator on bids */
@@ -190824,6 +190825,7 @@ function myScope(){
   var v = scopeForLabel(label, myName(), myEmail()); v.label = label; SCOPE_MEMO = { at: Date.now(), key: key, v: v }; return v;
 }
 function mineL(l){ var me = low(myName()), em = myEmail(), hit = function(v){ v = low(v); return !!v && (v === me || v === em); };
+  try { var _ai = W._gcLeadAsg ? W._gcLeadAsg.info(l) : null; if (_ai && (_ai.src === 'event' || _ai.src === 'manual')) return hit(_ai.who) || hit(l.apm) || hit(W._gcLeadAsg.emailOf(_ai.who)); } catch (e) {}   /* patch LEADASSIGN */
   return [l.pm, l.estimator, l.apm, l.assignee, l.assignedTo, l.pmEmail, l.estimatorEmail].some(hit) || ((W._gcLeadRoles && W._gcLeadRoles.coList) ? W._gcLeadRoles.coList(l) : arr(l.coAssignees)).some(function(c){ return c && (hit(c.name) || hit(c.email)); }); }   /* patch SPAMROLE */
 function inScopeFor(l, sc){
   if (!l) return false; if (sc.kind === 'all') return true; if (mineL(l)) return true;
@@ -191282,7 +191284,7 @@ function lcBidTo(l, role){
 function heldOf(l){ try { return !assignee(l) && W._gcLeadHold && W._gcLeadHold.isHeld && W._gcLeadHold.isHeld(l) ? W._gcLeadHold.chip(l) : ''; } catch (e) { return ''; } }
 /* patch LEADHOLD's other chip: "👤 <PM>’s own lead" (a lead the PM brought in himself) */
 function ownOf(l){ try { if (!W._gcLeadHold || !W._gcLeadHold.chip || (W._gcLeadHold.isHeld && W._gcLeadHold.isHeld(l))) return ''; return s(W._gcLeadHold.chip(l)); } catch (e) { return ''; } }
-function lcSig(l){ return [l.updatedAt, l.savedAt, l.stage, l.status, l.bidDue, l.priority, l.bidRole, l.name, l.title, l.address, l.city, l.source, l.leadSource, l.dueToCompany, l.gc, l.owner, typeof l.company === 'string' ? l.company : '', typeof l.client === 'string' ? l.client : '', l.inboxRev, l.pm, l.estimator, l.apm, l.hold && l.hold.state, l.hold && l.hold.until, l.leadOwner, l.commissionSource, GEO.ver, GEO.from, s(l.notes).length, l.lastNote && l.lastNote.at].join('|'); }
+function lcSig(l){ return [l.updatedAt, l.savedAt, l.stage, l.status, l.bidDue, l.priority, l.bidRole, l.name, l.title, l.address, l.city, l.source, l.leadSource, l.dueToCompany, l.gc, l.owner, typeof l.company === 'string' ? l.company : '', typeof l.client === 'string' ? l.client : '', l.inboxRev, l.pm, l.estimator, l.apm, l.assignedTo, l.assignedToAt, Array.isArray(l.activity) ? l.activity.length : 0, W._gcLeadAsg ? W._gcLeadAsg.ver() : 0, /* patch LEADASSIGN */ l.hold && l.hold.state, l.hold && l.hold.until, l.leadOwner, l.commissionSource, GEO.ver, GEO.from, s(l.notes).length, l.lastNote && l.lastNote.at].join('|'); }
 function lcRow(l){
   var id = s(l.id), sig = lcSig(l), r = LC_ROW[id];
   if (r && r.sig === sig) return r;
@@ -191362,7 +191364,7 @@ function lcWho(l, r){
   var hasEst = !!en && !!(W._gcEstimateOf && W._gcEstimateOf({ leadId: l.id }));   /* an estimate is in progress on this lead */
   return (asg ? '<button type="button" class="gclu-who" data-gcl-asg="' + esc(l.id) + '" title="Assign this lead">' + inner + '</button>' : inner) + (own ? '<div class="gclu-own">' + own + '</div>' : '')
     + (hasEst ? '<div class="gclu-nt" data-lead-estimating="' + esc(l.id) + '" style="color:#6d28d9;font-weight:700">📐 Estimating: ' + esc(en) + '</div>' : '')
-    + (function(){ var e2 = s(l.estimator).trim(), p2 = s(l.pm).trim(); return e2 && p2 && low(e2) !== low(p2) && low(r.who) === low(p2) && !(hasEst && low(en) === low(e2)) ? '<div class="gclu-nt" data-lead-est2="' + esc(l.id) + '">📐 Estimator: ' + esc(e2) + '</div>' : ''; })()   /* PORTFORM: estimator + PM both show */
+    + (function(){ var e2 = W._gcLeadAsg ? W._gcLeadAsg.info(l).est : s(l.estimator).trim(), p2 = r.who; /* patch LEADASSIGN */ return e2 && p2 && low(e2) !== low(p2) && !(hasEst && low(en) === low(e2)) ? '<div class="gclu-nt" data-lead-est2="' + esc(l.id) + '">📐 Estimator: ' + esc(e2) + '</div>' : ''; })()   /* PORTFORM: estimator + PM both show */
     + (l.pmPending && s(l.pmPending.name).trim() ? '<div class="gclu-nt" data-lead-pmpending="' + esc(l.id) + '" style="color:#92400e">⏳ PM pending approval: ' + esc(l.pmPending.name) + '</div>' : '');
 }
 function lcRowHtml(l, r, bc, del, now){
@@ -191379,7 +191381,7 @@ function lcRowHtml(l, r, bc, del, now){
     + (bc.names.length > 1 ? '<td class="c-bidto" title="' + esc('Bid to ' + bc.names.length + ' GCs: ' + bc.names.join(' · ')) + '"><button type="button" class="gcl-gcs" data-gcl-gcs="' + esc(l.id) + '" data-names="' + esc(JSON.stringify(bc.names)) + '">🏢 ' + esc(bc.txt) + '</button></td>' : cell('bidto', bc.txt, bc.txt))
     + '<td class="c-role">' + (r.role === 'prime' ? '🏛 Prime' : r.role === 'sub' ? '🔧 Sub' : '<span class="gcl-dash">—</span>') + '</td>'   /* patch PRIMESORT */
     + '<td class="c-src">' + chanBadge(l) + '</td>'   /* patch LEADSRC */
-    + '<td class="c-stage">' + (STAGE_IC[r.stage] || '') + ' ' + esc(r.stage) + '</td>'
+    + '<td class="c-stage">' + (STAGE_IC[r.stage] || '') + ' ' + esc(r.stage) + (W._gcLeadAsg ? W._gcLeadAsg.postNote(l, r.stage) : '') /* patch LEADASSIGN */ + '</td>'
     + '<td class="c-who">' + lcWho(l, r) + '</td>'
     + '<td class="c-dist">' + (r.d != null ? esc(miTxt(r.d)) : '<span class="gcl-dash">—</span>') + '</td>'
     + (del ? '<td class="gcl-tc"><button type="button" class="gcl-del" data-gcl-del="' + id + '" title="Delete this lead" aria-label="Delete this lead">🗑</button></td>' : '')
@@ -191725,7 +191727,7 @@ var ES_STAGE = 'Estimating', ES_FROM = { 'New Lead': 1, 'Contacted': 1, 'Site Vi
 var ES_SENT = /^(sent|submitted|estimate sent|approved|accepted|signed|won|final|awarded|contract|lost|declined)/i;   /* ESTPDF's "sent" */
 var ES_GONE = /archiv|void|cancel|delet|template|supersed|merged|duplicate/i;
 var PS = { at: 0, busy: false, n: 0, ne: 0, last: null };
-function psJobOn(j){ return !!j && !!s(j.id) && !j.deleted && !j.archived && !j.draft && !j.autoDraft && low(j.visibility) !== 'draft'; }
+function psJobOn(j){ return !!j && !!s(j.id) && !j.deleted && !j.archived && !j.draft && !j.autoDraft && low(j.visibility) !== 'draft' && !/archiv|delet|closed|cancel|void/.test(low(j.status)) && !(W._gcLeadAsg && !W._gcLeadAsg.jobLive(j)); }   /* patch LEADASSIGN: + status archived */
 /* the lead's CRM jobs (its own pid / projectId / convertedTo, a job made from it) */
 function psPids(l, projs){
   var pids = {}, lid = s(l.id);
@@ -192102,7 +192104,7 @@ function drawerHtml(l){
     + '</details></section>';
 }
 W._gcLeadNC = { contacted: contacted, shut: shut, imported: importedL, stage: stageOf, needs: ncNeeds };   /* patch NCFIX: + needs (the one "needs contacting" rule) */   /* patch OFFICETAB: the "Not contacted" test, for the Office tab's PM board */
-W._gcLeadsUI = { model: function(){ var m = model(); return { n: m.list.length, cnt: m.cnt }; }, rows: function(){ return modelRows().map(function(x){ return x.l.id; }); }, kind: kindOf, dist: distOf, clear: function(){ clearFilters(); redraw(); }, ui: function(){ return UI; } };
+W._gcLeadsUI = { redraw: function(){ redraw(); }, portalBack: function(id, st, jobId){ var at = nowIso(); return patchLead(id, function(l){ if (s(l.stage) !== 'On Portal') return false; l.stage = st; l.stageChangedAt = at; l.portalOffAt = at; l.portalOffJob = s(jobId); var h = arr(l.stageHistory).slice(); h.push({ from: 'On Portal', to: st, at: at, by: myName(), jobId: s(jobId), why: 'taken off the bid portal' }); l.stageHistory = h.slice(-60); }); } /* patch LEADASSIGN: the screen's own save (shows at once) */, model: function(){ var m = model(); return { n: m.list.length, cnt: m.cnt }; }, rows: function(){ return modelRows().map(function(x){ return x.l.id; }); }, kind: kindOf, dist: distOf, clear: function(){ clearFilters(); redraw(); }, ui: function(){ return UI; } };
 
 function css2(){
   if (D.getElementById('gc-leadsui-css')) return;
@@ -192401,10 +192403,10 @@ function markContacted(id){
 }
 function assign(id, name){
   var at = nowIso();
-  return patchLead(id, function(l){ var commercial = isBidL(l); if (commercial && ((!l.pm && !/won/i.test(s(l.stage))) || !(W._gcBidRole && W._gcBidRole.admin()))) l.estimator = name; else l.pm = name;   /* patch BIDROLE: on a bid only an admin sets the PM (after Won) */ if (commercial) delete l.autoAssignedAt;   /* patch HOT2 */ l.assignedAt = at; l.assignedBy = myName(); try { if (W._gcLeadSrc2 && s(l.pm) === s(name)) W._gcLeadSrc2.handOut(l, name, ''); } catch (e) {} /*LEADSRC2*/ logAct(l, 'assign', 'Assigned to ' + name); try { if (W._gcAsgText) W._gcAsgText.stamp(l, name, myName()); } catch (e) {} /* ASGTEXT */ })
+  return patchLead(id, function(l){ var commercial = isBidL(l); if (commercial && ((!l.pm && !/won/i.test(s(l.stage))) || !(W._gcBidRole && W._gcBidRole.admin()))) l.estimator = name; else l.pm = name;   /* patch BIDROLE: on a bid only an admin sets the PM (after Won) */ if (commercial) delete l.autoAssignedAt;   /* patch HOT2 */ l.assignedAt = at; l.assignedBy = myName(); try { if (W._gcLeadAsg) { var _f = s(l.pm) === s(name) ? 'pm' : 'estimator', _em = W._gcLeadAsg.emailOf(name); if (_em) l[_f + 'Email'] = _em; W._gcLeadAsg.stamp(l, name, _em, myName(), at); } } catch (e) {}   /* patch LEADASSIGN */ try { if (W._gcLeadSrc2 && s(l.pm) === s(name)) W._gcLeadSrc2.handOut(l, name, ''); } catch (e) {} /*LEADSRC2*/ logAct(l, 'assign', 'Assigned to ' + name); try { if (W._gcAsgText) W._gcAsgText.stamp(l, name, myName()); } catch (e) {} /* ASGTEXT */ })
     .then(function(ok){
       toast(ok ? 'Assigned to ' + name : 'Could not save — try again');
-      if (ok) { var l = leads().filter(function(x){ return x.id === id; })[0]; if (l) fn('bid-inbox?notify=1', { body: { lead: l, manual: true } })   /* ASGTEXT: a person's assignment — the assignee is texted */.then(function(r){ try { if (W._gcNoCellNote) W._gcNoCellNote(r, name); } catch (e) {} }).catch(function(){});   /* patch NOTIFYPROF */ if (W._gcLeadHold) W._gcLeadHold.picked(id, name); try { W.dispatchEvent(new CustomEvent('gc-lead-assigned', { detail: { id: id, to: name } })); } catch (e) {} }   /* patch APPRCOUNT */   /* patch LEADHOLD */
+      if (ok) { var l = leads().filter(function(x){ return x.id === id; })[0]; try { if (l && s(l.inboxId) && W._gcLeadInbox && W._gcLeadInbox.act && W._gcBidRole && W._gcBidRole.admin && W._gcBidRole.admin()) { var _e = s(l.estimator) === s(name) && s(l.pm) !== s(name); W._gcLeadInbox.act({ id: l.inboxId, op: 'assigned', pm: name, leadId: l.id, as: _e ? 'estimator' : '', email: _e ? s(l.estimatorEmail) : '' }); } } catch (e) {}   /* patch LEADASSIGN: the Lead Inbox item gets the person too */ if (l) fn('bid-inbox?notify=1', { body: { lead: l, manual: true } })   /* ASGTEXT: a person's assignment — the assignee is texted */.then(function(r){ try { if (W._gcNoCellNote) W._gcNoCellNote(r, name); } catch (e) {} }).catch(function(){});   /* patch NOTIFYPROF */ if (W._gcLeadHold) W._gcLeadHold.picked(id, name); try { W.dispatchEvent(new CustomEvent('gc-lead-assigned', { detail: { id: id, to: name } })); } catch (e) {} }   /* patch APPRCOUNT */   /* patch LEADHOLD */
       redraw(); return ok;
     });
 }
@@ -196261,7 +196263,7 @@ function onClick(ev){
   if (a === 'closebid' || a === 'reopenbid') { var cj = jobOf(job); if (a === 'closebid' && !W.confirm('⏸ Close bidding on "' + cj.title + '"?\n\nThe job stays visible to the subs, but no new bids or changes are taken. They are told on the bid site (the e-mail waits on ✅ Approvals).')) return;
     return fn('bid-hub', { op: 'bidding', jobId: job, close: a === 'closebid' }).then(function(){ toast(a === 'closebid' ? '⏸ Bidding closed — the job stays visible' : '▶ Bidding reopened'); loadJobs(true); }, function(e){ toast(e.message, true); }); }
   if (a === 'takeoff') { var oj = jobOf(job); if (!W.confirm('🗄 Archive "' + oj.title + '"?\n\nIt comes off the bid portal (no sub sees it); nothing is deleted — put it back any time from 🗄 Archived.')) return;
-    return fn('bid-hub', { op: 'unpost', jobId: job }).then(function(){ toast('🗄 Archived — restore from 🗄 Archived'); loadJobs(true); freshFrame(); }, function(e){ toast(e.message, true); }); }
+    return fn('bid-hub', { op: 'unpost', jobId: job }).then(function(){ try { if (window._gcLeadAsg) window._gcLeadAsg.portalOff(job, ''); } catch (e) {} /* patch LEADASSIGN */ toast('🗄 Archived — restore from 🗄 Archived'); loadJobs(true); freshFrame(); }, function(e){ toast(e.message, true); }); }
   if (a === 'lead') return openLead(t.getAttribute('data-lead'));
   if (a === 'award' || a === 'unaward') return award(t, a === 'award');
   if (a === 'favonly') { INV.fav = !INV.fav; return drawInvite(); }   /* patch SUGGESTINV: ⭐ Favorites */
@@ -258421,7 +258423,7 @@ var JOBS = { at: 0, list: null, busy: null };
 function jobs(force){
   if (!force && JOBS.list && Date.now() - JOBS.at < 120000) return Promise.resolve(JOBS.list);
   if (JOBS.busy) return JOBS.busy;
-  JOBS.busy = fn('bid-hub?jobs=1').then(function(r){ JOBS.list = arr(r && r.jobs); JOBS.at = Date.now(); JOBS.busy = null; QA.at = 0; try { if (W._gcPortalStage) W._gcPortalStage.soon(); } catch (e) {} /* patch PORTALSTAGE */ return JOBS.list; }, function(e){ JOBS.busy = null; warn(e); return JOBS.list || []; });
+  JOBS.busy = fn('bid-hub?jobs=1').then(function(r){ JOBS.list = arr(r && r.jobs); JOBS.at = Date.now(); JOBS.busy = null; try { if (W._gcLeadsUI && W._gcLeadsUI.redraw && D.getElementById('gc-leads-hub')) W._gcLeadsUI.redraw(); } catch (e) {} /* patch LEADASSIGN */ QA.at = 0; try { if (W._gcPortalStage) W._gcPortalStage.soon(); } catch (e) {} /* patch PORTALSTAGE */ return JOBS.list; }, function(e){ JOBS.busy = null; warn(e); return JOBS.list || []; });
   return JOBS.busy;
 }
 function postedFor(c){
@@ -258732,10 +258734,10 @@ function remember(c, r){
   } catch (e) { warn(e); }
 }
 function unpost(){
-  var J = UI.job; if (!J || !J.id) return;
+  var J = UI.job, LID = UI.c && UI.c.leadId; if (!J || !J.id) return;   /* patch LEADASSIGN: + the lead */
   var ub = D.querySelector('#gcbp-modal [data-bp="unpost"]'), ue = D.querySelector('#gcbp-modal [data-bp-err]');   /* PORTFORM: asked inline — no confirm() */
   if (ub && !ub.__sure) { ub.__sure = 1; ub.textContent = 'Tap again to take it off'; if (ue) ue.textContent = 'Subs stop seeing it. Nothing is deleted: it moves to 🗄 Archived, and 📢 Put on bid portal puts it back.'; return; }
-  return fn('bid-hub', { op: 'unpost', jobId: J.id }).then(function(){ close(); toast('Taken off the bid portal (🗄 Archived)'); JOBS.at = 0; jobs(true).then(paint); try { if (W._gcSys && W._gcSys.bp) { W._gcSys.bp.load(true); if (W._gcSys.bp.freshFrame) W._gcSys.bp.freshFrame(); } } catch (e) {} }, function(e){ toast(e.message, true); });
+  return fn('bid-hub', { op: 'unpost', jobId: J.id }).then(function(){ try { if (W._gcLeadAsg) W._gcLeadAsg.portalOff(J.id, LID); } catch (e) {} /* patch LEADASSIGN */ close(); toast('Taken off the bid portal (🗄 Archived)'); JOBS.at = 0; jobs(true).then(paint); try { if (W._gcSys && W._gcSys.bp) { W._gcSys.bp.load(true); if (W._gcSys.bp.freshFrame) W._gcSys.bp.freshFrame(); } } catch (e) {} }, function(e){ toast(e.message, true); });
 }
 function onClick(ev){
   var t = ev.target && ev.target.closest ? ev.target.closest('[data-bp]') : null; if (!t) return;
@@ -259050,7 +259052,7 @@ function p10Banner(box, c, job){
   var head = box.firstElementChild; box.insertBefore(n, head ? head.nextSibling : box.firstChild);
 }
 W._gcPrio10 = { MSG: P10.MSG, blocked: p10Blocked, prio: p10Prio, admin: p10Admin, banner: p10Banner };
-W._gcBidPost = { ctx: ctxOf, upload: upload, filesUI: function(){ return UI.files.slice(); }, bulk: bulkPost, canBulk: function(){ return isAdmin() || isEst() || /office/i.test(role()); }, open: open, close: close, canPost: function(c){ return canPost(ctxOf(c)); }, jobs: jobs, paint: paint, todo: function(){ QA.at = 0; return todoItems(); }, trades: tradeList, tradeGroups: tradeGroups, tradeChips: tradeChips,   /* patch SITETRADES */
+W._gcBidPost = { jobsNow: function(){ return JOBS.list; } /* patch LEADASSIGN */, ctx: ctxOf, upload: upload, filesUI: function(){ return UI.files.slice(); }, bulk: bulkPost, canBulk: function(){ return isAdmin() || isEst() || /office/i.test(role()); }, open: open, close: close, canPost: function(c){ return canPost(ctxOf(c)); }, jobs: jobs, paint: paint, todo: function(){ QA.at = 0; return todoItems(); }, trades: tradeList, tradeGroups: tradeGroups, tradeChips: tradeChips,   /* patch SITETRADES */
   state: function(){ return { jobs: JOBS.list ? JOBS.list.length : null, at: JOBS.at, admin: isAdmin(), est: isEst(), me: myEmail(), name: myName(), ticks: TICK }; } };
 try { console.log('[GC] patch BIDPOST: 📢 Put on bid portal (estimate / job / lead; admin, estimator, the job\'s PM) — nothing goes on by itself — _gcBidPost.state()'); } catch (e) {}
 })(window);
@@ -261480,7 +261482,7 @@ function apply(l){
   if (!l || !l.id) return false; var r = find(l); if (!r) return false; var f = r.f || {}, ch = false, x;
   if ((x = f.prio) && prioN(x.v) && tms(x.at) > tms(l.prioritySetAt) && prioN(l.priority) !== x.v) { l.priority = x.v; l.prioritySetAt = x.at; if (x.by) l.prioritySetBy = x.by; ch = true; }
   if ((x = f.stage) && s(x.v) && tms(x.at) > tms(l.stageChangedAt) && s(l.stage) !== x.v) { l.stage = x.v; l.stageChangedAt = x.at; ch = true; }
-  if ((x = f.asg) && x.v && tms(x.at) > tms(l.assignedAt)) { var v = x.v; if (s(l.pm) !== v.pm || s(l.estimator) !== v.estimator) { ['pm', 'pmEmail', 'estimator', 'estimatorEmail', 'assignedBy'].forEach(function(k){ if (v[k]) l[k] = v[k]; else delete l[k]; }); l.assignedAt = x.at; if (l.inboxState === 'new') l.inboxState = 'assigned'; ch = true; } }
+  if ((x = f.asg) && x.v && (tms(x.at) > tms(l.assignedAt) || (tms(x.at) === tms(l.assignedAt) && !/^(auto|lead inbox|grayco)/i.test(s(l.assignedBy))))) {   /* patch LEADASSIGN */ var v = x.v; if (s(l.pm) !== v.pm || s(l.estimator) !== v.estimator) { ['pm', 'pmEmail', 'estimator', 'estimatorEmail', 'assignedBy'].forEach(function(k){ if (v[k]) l[k] = v[k]; else delete l[k]; }); l.assignedAt = x.at; if (l.inboxState === 'new') l.inboxState = 'assigned'; ch = true; } }
   if ((x = f.also) && tms(x.at) > tms(l.alsoCosAt) && JSON.stringify(arr(l.alsoCos)) !== JSON.stringify(arr(x.v))) { l.alsoCos = arr(x.v).slice(); l.alsoCosAt = x.at; ch = true; }
   if ((x = f.co) && x.v && !s(l.companyIdBy) && s(l.companyId) !== x.v.companyId) { l.companyId = x.v.companyId; l.companyIdBy = x.v.companyIdBy; ch = true; }
   if ((x = f.src) && x.v && tms(x.at) > tms(l.sourceSetAt) && s(l.sourceChannel) !== x.v.sourceChannel) { l.sourceChannel = x.v.sourceChannel; if (x.v.source) l.source = x.v.source; l.sourceSetAt = x.at; if (x.by) l.sourceSetBy = x.by; ch = true; }
@@ -330610,6 +330612,7 @@ W._gcPayContract = { mount: mount, runMount: runMount, _st: ST, _run: RUN, roles
 <!-- __GC_PATCH_STAGESYNC__: the progress % moves the customer portal's stage — ONE rule with the portal (netlify/functions/portal.js) -->
 <script src="stagesync-core.js"></script>
 <script src="stagesync.js"></script>
+<script src="leadassign.js" id="gc-patch-leadassign"></script>   <!-- patch LEADASSIGN: a person's assignment wins; On Portal = really on the bid portal -->
 <script id="gc-patch-schedtools">
 /* __GC_PATCH_SCHEDTOOLS__ — patch SCHEDTOOLS (owner 12/14, Schedule page: "these should be buttons down below all the schedule
    stuff — the buttons and crew capacity, whatever that is").
