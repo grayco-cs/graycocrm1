@@ -2047,6 +2047,25 @@ function ppDeps(extra){ return Object.assign({ fetch: exports._fetch || fetch, e
    decrypt only for a sign-in. The table missing / unreadable → Netlify only (nothing is saved anywhere else). */
 function PPLG(){ return require('./_lib/pplogin.js'); }
 function PPA(){ return require('./_lib/ppalert.js'); }
+/* patch PLANACCESS: the plan rooms' session cookies kept between runs (_lib/ppsess.js — server-only, encrypted); a kept session that expired
+   signs in again once with the stored login (planpick.js relogin); a refused sign-in → ONE "⚠ Sign-in failed for <site> — check the password"
+   per plan room per day (ppalert site|KEY|day) and the Admin card on 📐 Plan rooms (pplogin noteAuto). Rides on the existing runs only. */
+function PPS(){ return require('./_lib/ppsess.js'); }
+async function ppJars(){ try { return (await PPS().load()).jars || {}; } catch (e) { return {}; } }
+async function ppKeepSessions(sessions, E, sender){
+  const out = { kept: [], failed: [] };
+  try { const r = await PPS().save(sessions); out.kept = arr(r && r.kept); } catch (e) {}
+  for (const k of Object.keys(sessions || {})) {
+    const S = sessions[k]; if (!S || !S.site) continue;
+    const meta = (E && E.rooms && E.rooms.meta && E.rooms.meta[k]) || {};
+    if (S.state === 'badlogin') {
+      out.failed.push(k);
+      try { await PPLG().noteAuto(k, 'badlogin', '⚠ Sign-in failed for ' + s(S.site.name) + ' — check the password'); } catch (e) {}
+      try { await PPA().notify({ kind: 'site', siteKey: k, siteName: s(S.site.name), state: 'badlogin', msg: s(S.msg) }, sender); } catch (e) {}   /* deduped: one per plan room per day */
+    } else if (S.loggedIn && meta.auto) { try { await PPLG().noteAuto(k, 'ok'); } catch (e) {} }
+  }
+  return out;
+}
 async function ppEnv(decrypt){ const E = k => env(k); try { const L = await PPLG().load(); if (L.ok) E.rooms = PPLG().rooms(L.rec, { decrypt: !!decrypt, check: !decrypt }); else E.roomsWhy = L.why; } catch (e) { E.roomsWhy = 'Could not read the plan-room logins.'; } return E; }
 /* the plan-pickup alerts for one lead's result (never stops the pickup) */
 async function ppAlerts(it, r, prev, sender){ const out = []; try { for (const ev of PPA().eventsOf(it, r, prev)) { try { out.push(await PPA().notify(ev, sender)); } catch (e) {} } } catch (e) {} return out; }
@@ -2109,7 +2128,7 @@ async function ppPreBid(itemId, r){
 async function planPickRun(ids, opt){
   opt = opt || {}; if (env('PLANPICK_OFF') === '1') return { off: true };
   const dl = +opt.deadline || 0, left = dl ? Math.max(15000, dl - Date.now()) : 0;   /* patch PLANFIX2: one deadline for the whole run (the background function stops at 15 minutes) */
-  const items = arr(await kvGet(KV)), out = { checked: 0, added: 0, states: {} }, deps = ppDeps({ budgetMs: left ? Math.min(opt.budgetMs || 600000, left) : (opt.budgetMs || 600000), by: s(opt.by) || 'Plan pickup', env: opt.env || await ppEnv(true) }); deps.sessions = {};
+  const items = arr(await kvGet(KV)), out = { checked: 0, added: 0, states: {} }, deps = ppDeps({ budgetMs: left ? Math.min(opt.budgetMs || 600000, left) : (opt.budgetMs || 600000), by: s(opt.by) || 'Plan pickup', env: opt.env || await ppEnv(true) }); deps.sessions = {}; deps.jars = opt.jars || await ppJars();   /* patch PLANACCESS */
   const list = arr(ids).map(s).slice(0, 40);
   for (const id of list) {
     if (dl && Date.now() > dl - Math.min(20000, (opt.budgetMs || 600000) / 4)) { out.more = list.slice(list.indexOf(id)); break; }   /* patch PLANFIX2: the rest wait for the next run */
@@ -2125,6 +2144,7 @@ async function planPickRun(ids, opt){
     if (opt.ready !== false) { const rd = await ppReady(it, r); if (rd) { out.ready = out.ready || {}; out.ready[id] = rd.state || rd.error; } }   /* patch PPLOGIN: 📢 Ready to post */
     out.checked++; out.added += arr(r.files).length; out.states[id] = r.state;
   }
+  out.sessions = await ppKeepSessions(deps.sessions, deps.env, opt.sender);   /* patch PLANACCESS */
   return out;
 }
 /* the nightly look for new addenda: open bids, bid date not passed, a plan room with a login.
@@ -2206,7 +2226,7 @@ async function ppListRecords(opt){
   const now = exports._now ? exports._now() : Date.now(), today = ppCentralDay(now), E = opt.env || await ppEnv(true);
   const sites = PPL().sites(E).filter(st => (st.kind === 'repro' || s(st.list)) && PPL().srcOf(st, E));
   if (!sites.length) return out;
-  const deps = ppDeps({ env: E, budgetMs: opt.budgetMs || 300000 }); deps.sessions = opt.sessions || {};
+  const deps = ppDeps({ env: E, budgetMs: opt.budgetMs || 300000 }); deps.sessions = opt.sessions || {}; deps.jars = await ppJars();   /* patch PLANACCESS */
   const items = arr(await kvGet(KV)), seen = Object.assign({}, (await kvGet(KV_PPLIST)) || {}), jobs = await ppPortalJobs(), cand = [];
   for (const site of sites) {
     let r; try { r = await PPL().listOpen(site, deps); } catch (e) { r = { state: 'error', msg: s(e && e.message).slice(0, 160), projects: [] }; }
@@ -2225,6 +2245,7 @@ async function ppListRecords(opt){
     }
     Object.keys(mine).forEach(k => { if (mine[k] < new Date(now - 400 * 864e5).toISOString().slice(0, 10)) delete mine[k]; });
   }
+  out.sessions = await ppKeepSessions(deps.sessions, E, opt.sender);   /* patch PLANACCESS */
   /* the same distance rule as the public plan rooms */
   if (cand.length) {
     let settings = DEFAULT_SETTINGS; try { settings = Object.assign({}, DEFAULT_SETTINGS, (await kvGet(KV_SET)) || {}); } catch (e) {}
@@ -2343,6 +2364,7 @@ async function planPickApi(event, qs, C){
   if (event.httpMethod === 'GET') {
     if (qs.ready) { if (!(R.owner || R.exec || R.office || R.estimator)) return J(403, { error: 'Owners, executives, the office and estimators only.' }, C);   /* patch PPLOGIN: 📢 Ready to post */
       try { return J(200, { ok: true, drafts: await PPR().list(Object.assign({}, R, { email: who.email, name: who.name }), ppReadyCtx()) }, C); } catch (e) { return J(500, { error: 'Could not read the drafts.' }, C); } }
+    if (qs.rooms) return ppRoomsApi(qs, who, R, E, C);   /* patch PLANACCESS: 📐 Plan rooms for the people who use them */
     if (qs.admin) {
       if (!R.adm) return J(403, { error: 'Only an Admin opens the 📐 plan rooms — ask an admin.', askAdmin: true }, C);   /* patch BIDFULL: the plan-room list (sign-in pages, logins' state) — the Admin role only */
       let log = []; if (can.change) { try { const L = await PPLG().load(); if (L.ok) log = PPLG().logOf(L.rec); } catch (e) {} }
@@ -2441,8 +2463,56 @@ async function ppLeadsOn(key, E, firstId){
   if (firstId && ids.indexOf(firstId) > 0) { ids.splice(ids.indexOf(firstId), 1); ids.unshift(firstId); }
   return ids.slice(0, 25);
 }
+/* ── patch PLANACCESS (owner 12/14: "Make sure all PMs and estimators that need to get into our plan rooms for plans or for sending bids in
+   can get in and stay signed in to those plan rooms"). WHO, by ROLE (never a name): Admins (and Owners / executives) add / change / remove as
+   before; PMs, APMs and estimators (and Admins) USE a saved login — 📐 Plan rooms list (Leads, a lead, the bid job's plan links): Open sign-in
+   page, Copy login, Copy password. The value comes from the server only on that click (op room.reveal), is logged BEFORE it leaves (name,
+   title, when, plan room, login or password — never the value), at most 40 copies per person per hour, never in a list answer. Office,
+   field, subs and customers: no (a sub / customer is not on the staff list at all — staffAuth refuses them). "Team access" (admin): which
+   staff have their own account on a per-person plan room (BuildingConnected, PlanHub, ConstructConnect …). ── */
+const PP_TEAM = { BC: 1, PLANHUB: 1, CCONNECT: 1, PROCORE: 1, DODGE: 1 };
+function ppUse(R){ return !!(R && (R.adm || R.owner || R.exec || R.pm || R.estimator)); }
+async function ppStaffList(){
+  let users = []; try { users = arr(await (exports._test.ppUsers || (async () => arr((await require('./portal.js')._core.kvRead(['users'])).users)))()); } catch (e) { users = []; }
+  return users.filter(u => u && s(u.email) && u.active !== false && !u.terminated && !u.disabled).map(u => ({ email: low(u.email), name: s(u.name).slice(0, 80) || low(u.email).split('@')[0], role: s(u.title || u.role).slice(0, 40), u }));
+}
+function ppTeamRole(u){ let pm = false; try { const PE = require('./_lib/people.js'); pm = PE.isPm(u) || PE.isApm(u); } catch (e) {} return pm || /estimat|project ?manager|\bapm\b|\bpm\b|admin|owner/i.test([u.role, u.profile, u.title].map(s).join(' ')); }
+async function ppRoomsApi(qs, who, R, E, C){
+  if (!ppUse(R)) return J(403, { error: 'Plan room logins are for PMs, APMs, estimators and Admins.' }, C);
+  const P = PPL(), RM = E.rooms || {}, meta = RM.meta || {}, saved = RM.saved || {}, bad = RM.bad || {};
+  const staff = await ppStaffList(), nameOf = e => { const x = staff.find(p => p.email === e); return x ? x.name : e.split('@')[0]; };
+  const sites = P.status(E).map(x => { const m = meta[x.key] || {}, has = x.src === 'crm' || x.src === 'env' || (x.kind === 'linkonly' && !!saved[x.key] && !bad[x.key]);
+    return { key: x.key, name: x.name, kind: x.kind, login: x.login, custom: !!x.custom, saved: has, userMask: has ? s(x.userMask) : '', teamSite: !!PP_TEAM[x.key],
+      team: arr(m.team).map(e => ({ email: R.adm ? e : '', name: nameOf(e), me: e === low(who.email) })), fail: m.auto && m.auto.state === 'badlogin' ? { at: s(m.auto.at), msg: s(m.auto.msg) } : null }; });
+  let match = ''; if (s(qs.url)) { const so = P.siteFor(s(qs.url), E); if (so) match = so.key; }
+  const out = { ok: true, sites, match, can: { use: true, admin: !!R.adm }, roomsWhy: s(E.roomsWhy), tip: 'Tick “Keep me signed in” / “Remember me” on the site.' };
+  if (R.adm) {
+    try { const L = await PPLG().load(); out.uses = L.ok ? PPLG().useLogOf(L.rec) : []; } catch (e) { out.uses = []; }
+    out.staff = staff.filter(p => ppTeamRole(p.u)).map(p => ({ email: p.email, name: p.name, role: p.role }));
+  }
+  return J(200, out, C);
+}
 async function ppLoginApi(op, b, who, R, can, C){
-  const P = PPL(), L = PPLG(), me = { email: who.email, title: R.title };
+  const P = PPL(), L = PPLG(), me = { email: who.email, title: R.title, name: s(who.name) };
+  if (op === 'room.reveal') {   /* patch PLANACCESS: Copy login / Copy password — one value, on a click, logged first */
+    if (!ppUse(R)) return J(403, { error: 'Plan room logins are for PMs, APMs, estimators and Admins.' }, C);
+    const key = s(b.key).toUpperCase(), field = b.field === 'pass' ? 'pass' : b.field === 'user' ? 'user' : '';
+    if (!/^[A-Z0-9]{1,20}$/.test(key) || !field) return J(400, { error: 'Which plan room, login or password?' }, C);
+    const E3 = await ppEnv(true), site = P.sites(E3).find(x => x.key === key); if (!site) return J(404, { error: 'No such plan room.' }, C);
+    let c = E3.rooms && E3.rooms.logins && E3.rooms.logins[key]; if (!(c && s(c.user) && s(c.pass))) c = env(site.userVar) && env(site.passVar) ? { user: env(site.userVar), pass: env(site.passVar) } : null;
+    if (!c) return J(404, { error: 'No login saved for ' + site.name + ' yet — ask an admin to add it in 📐 Plan rooms.' }, C);
+    const L0 = await L.load(); if (!L0.ok) return J(503, { error: L0.why }, C);
+    if (L.useCount(L0.rec, who.email) >= 40) return J(429, { error: 'That is a lot of copies this hour — try again later (an Admin can see the copy log).' }, C);
+    const lg = await L.logUse(key, field, me); if (!lg.ok) return J(503, { error: 'Could not log the copy just now — try again.' }, C);   /* every copy is logged, or nothing leaves */
+    return J(200, { ok: true, key, field, site: site.name, value: field === 'pass' ? c.pass : c.user }, Object.assign({ Pragma: 'no-cache' }, C));
+  }
+  if (op === 'room.team') {   /* patch PLANACCESS: Team access checklist — Admin only */
+    if (!R.adm) return J(403, { error: 'Only an Admin changes Team access.' }, C);
+    const key = s(b.key).toUpperCase(), E4 = await ppEnv(false); if (!P.sites(E4).some(x => x.key === key)) return J(404, { error: 'No such plan room.' }, C);
+    const staff = (await ppStaffList()).map(p => p.email), list = arr(b.emails).map(low).filter(e => staff.indexOf(e) >= 0);
+    const r = await L.setTeam(key, list, me); if (!r.ok) return J(/SQL/.test(s(r.why)) ? 503 : 400, { error: r.why }, C);
+    return J(200, { ok: true, key, team: r.team }, C);
+  }
   if (op === 'room.request') {
     if (!(can.request || can.add)) return J(403, { error: 'Staff only.' }, C);
     const id = s(b.id).slice(0, 100), it = id ? arr(await kvGet(KV)).find(x => x && x.id === id) : null;
@@ -2468,15 +2538,15 @@ async function ppLoginApi(op, b, who, R, can, C){
         custom = { custom: true, name: s(b.name).replace(/[<>]/g, '').slice(0, 80) || host + ' plan room', login: x.href, hosts: [host].concat(lhost && lhost !== host ? [lhost] : []), kind: repro && repro.ok && repro.kind === 'repro' ? 'repro' : 'generic' };
         site = { key, name: custom.name }; }
     }
-    if (P.isLinkOnly(site)) return J(400, { error: site.name + ' is link only: ' + s(site.blocked) + ' No login is kept for it.' }, C);   /* patch PLANFIX2 */
+    const linkOnly = P.isLinkOnly(site);   /* patch PLANACCESS: a link-only plan room (PlanHub, BuildingConnected) keeps GrayCo's shared login for PEOPLE to copy; the CRM still never signs in there (credsOf) */
     const src = site.userVar ? P.srcOf(site, E) : '';
     if (src && !can.change) return J(403, { error: 'A login is already saved for ' + site.name + '. Only an Admin changes or removes it.' }, C);
     const sv = await L.save(site.key, custom, user, pass, me);
     if (!sv.ok) return J(sv.code || (/SQL/.test(sv.why) ? 503 : 400), { error: sv.why }, C);
     /* the plans: this lead and every open lead on the same plan room, right away (alerts as usual) */
-    const E2 = await ppEnv(false), id = s(b.id).slice(0, 100); await bfRooms(E2); const ids = await ppLeadsOn(site.key, E2, id);   /* patch BIDFULL: the bids' "🔐 Docs need site login" → "📐 saved login" */
+    const E2 = await ppEnv(false), id = s(b.id).slice(0, 100); await bfRooms(E2); const ids = linkOnly ? [] : await ppLeadsOn(site.key, E2, id);   /* patch BIDFULL: the bids' "🔐 Docs need site login" → "📐 saved login" */
     let started = 0, pseudo = null;
-    if (!ids.length && s(b.leadId) && ppUrlOk(b.leadUrl)) { const pid = 'crm:' + s(b.leadId).slice(0, 80); pseudo = { [pid]: { id: pid, leadId: s(b.leadId).slice(0, 80), title: s(b.title).slice(0, 200), plansLinks: [{ url: ppUrlOk(b.leadUrl).href }] } }; }
+    if (!ids.length && !linkOnly && s(b.leadId) && ppUrlOk(b.leadUrl)) { const pid = 'crm:' + s(b.leadId).slice(0, 80); pseudo = { [pid]: { id: pid, leadId: s(b.leadId).slice(0, 80), title: s(b.title).slice(0, 200), plansLinks: [{ url: ppUrlOk(b.leadUrl).href }] } }; }
     if (ids.length && await handOff(JSON.stringify({ type: 'planpick.run', ids, by: s(who.name) || who.email }))) started = ids.length;
     else if (ids.length || pseudo) { try { const rr = await planPickRun(ids.length ? ids.slice(0, 3) : Object.keys(pseudo), { by: s(who.name) || who.email, budgetMs: 20000, pseudo, sender: null }); started = rr.checked || 0; } catch (e) {} }
     const row = ppSitesView(P.status(E2)).find(x => x.key === site.key) || null;
