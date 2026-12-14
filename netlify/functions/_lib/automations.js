@@ -71,6 +71,7 @@ var ROWS = [
   /* ── staff alerts ── */
   ['bid_alerts_staff', 'staff', 'B', 0, 1, 'server', 'Bid-due and speed-to-lead alerts', '"Bid due in 1 h / today / tomorrow", "assign this lead", "reach out", RoofScout lead mail.'],
   ['data_check', 'staff', 'B', 0, 1, 'server', 'Nightly data check', 'Keeps ONE Office To-Do of missing data; 7 AM alert to admins and office.'],
+  ['onesource_check', 'staff', 'B', 0, 1, 'server', 'Daily 🧮 Data check (portal ↔ CRM, accounting)', 'Once a day: portal vs CRM invoices, totals that do not add up, duplicate bills, unpaid approved bills, payroll hours vs time clock … ONE Office To-Do + ⚙ Admin → 🧮 Data check. Never changes a record.'],   /* patch ONESOURCE */
   ['company_docs_expiry', 'staff', 'B', 0, 1, 'server', 'Company documents expiring', 'COI, W-9 or license expiring: admins e-mailed and an Office To-Do.'],
   ['field_dispatch', 'staff', 'B', 0, 1, 'server', '7 AM field dispatch', 'E-mail and push to each superintendent with today’s jobs.'],
   ['field_staff_nudges', 'staff', 'B', 0, 1, 'server', 'Mortgage-check and warranty-ticket nudges', 'The PM is nudged about a stuck mortgage check; admins about a ticket unanswered 48 h.'],

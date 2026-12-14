@@ -41,8 +41,9 @@ const PROP_QUIET = 10 * 60e3;           /* the page waits 10 quiet minutes after
 const BOOT = '2026-10-24';              /* the page's proposal-maker start (estimates started before it never get one) */
 const WHO = { ok: true, email: 'automation@grayco-cs.com', name: 'CRM (server job)', role: 'system', server: true };
 const KEYS = ['supplier_po_drafts', 'proposal_maker', 'thank_you_queue', 'appt_confirmations',
-  'progress_autodraw', 'auto_mark_paid', 'expense_job_autofill', 'legacy_po_route', 'dup_invoice_delete', 'expense_autopost'];   /* round 2/3: record changes → draft cards */
-const NOT_CUSTOMER = { progress_autodraw: 1, auto_mark_paid: 1, expense_job_autofill: 1, legacy_po_route: 1, dup_invoice_delete: 1, expense_autopost: 1 };   /* internal cards: built in data-entry mode too */
+  'progress_autodraw', 'auto_mark_paid', 'expense_job_autofill', 'legacy_po_route', 'dup_invoice_delete', 'expense_autopost',   /* round 2/3: record changes → draft cards */
+  'onesource_check'];   /* patch ONESOURCE: the daily 🧮 Data check (_lib/onesource.js) — staff To-Do + report only */
+const NOT_CUSTOMER = { onesource_check: 1, progress_autodraw: 1, auto_mark_paid: 1, expense_job_autofill: 1, legacy_po_route: 1, dup_invoice_delete: 1, expense_autopost: 1 };   /* internal cards: built in data-entry mode too */
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -442,7 +443,16 @@ async function jobExpensePost(ctx){
   return out;
 }
 
-const JOBS = { supplier_po_drafts: jobPOs, proposal_maker: jobProposals, thank_you_queue: jobThanks, appt_confirmations: jobAppts,
+/* patch ONESOURCE: the daily 🧮 Data check — once a Central day, from 4 AM (before the 7 AM alert); flags only, never a change */
+async function jobOneSource(ctx){
+  const c = central(ctx.now), key = 'onesource_check';
+  if (c.hour < 4) return { skipped: 'before 4 AM Central' };
+  if (isDone(ctx.L, key, c.ymd)) return { skipped: 'ran today' };
+  const out = await require('./onesource.js').run(ctx.C, { now: ctx.now });
+  if (out && out.ok) markDone(ctx.L, key, c.ymd, ctx.iso);
+  return out;
+}
+const JOBS = { onesource_check: jobOneSource, supplier_po_drafts: jobPOs, proposal_maker: jobProposals, thank_you_queue: jobThanks, appt_confirmations: jobAppts,
   progress_autodraw: jobDraws, auto_mark_paid: jobMarkPaid, expense_job_autofill: jobExpenseJob, legacy_po_route: jobInvoiceJob, dup_invoice_delete: jobDupInvoices, expense_autopost: jobExpensePost };
 
 /* one run of every job: OFF → held; data-entry mode → nothing; else the job; then the ledger once */

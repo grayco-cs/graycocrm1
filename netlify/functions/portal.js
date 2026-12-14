@@ -153,6 +153,7 @@ function ymd(v){
 function clip(v, n){ const t = s(v); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
 function firstName(v){ return s(v).split(/\s+/)[0] || ''; }
 function GN(){ return require('./_lib/greetname.js'); }   /* patch GREETCO: who a message is addressed to (never a split company name) */
+function OS1(){ return require('../../onesource-core.js'); }   /* patch ONESOURCE: portal and CRM read the same invoice records with the same rule */
 function pidOf(r){ return s(r && (r.pid || r.projectId || r.jobId || r.project_id)); }
 function arr(v){
   if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } }
@@ -425,25 +426,12 @@ function gdocInfo(u){
 }
 
 /* ── where the job is (the customer's progress tracker) ───────────────────── */
-function isCustomerInvoice(r){
-  const ty = low(r.type);
-  if (r.needsReview === true || r.reviewHold === true || ty === 'client-review') return false;
-  if (/sub|vendor|bill|expense|cost/.test(ty)) return false;
-  if (ty && !/client|customer|draw|progress|final|invoice/.test(ty)) return false;
-  if (!ty && (r.sub || r.subId || r.vendor)) return false;
-  if (/draft|pm_review|void|deleted|declined|denied|cancel/.test(low(r.status))) return false;
-  if (r._pmDenied === true || r.deleted === true) return false;
-  return true;
-}
+function isCustomerInvoice(r){ return OS1().inv.isCustomer(r); }   /* patch ONESOURCE: the one rule (/onesource-core.js), the CRM job folders use the same */
 /* patch AP2 — every client invoice made in the CRM is in the customer's portal, with its PDF.
    The number the CRM prints (invoice number, else INV-<PO>, else INV-<last 6 of the id>); what the customer
    sees as its state: Approved / Sent / Due / Overdue / Paid (a draft or one in PM review is not shown). */
-function invNumber(r){
-  const n = s(r.invNum || r.num || r.number || r.docNumber || r.qbNum);
-  if (n) return clip(n, 30);
-  return s(r.po) ? clip('INV-' + s(r.po), 30) : 'INV-' + s(r.id).slice(-6);
-}
-function invAmount(r){ return money(num(r.amt != null ? r.amt : (r.amount != null ? r.amount : r.total))); }
+function invNumber(r){ return OS1().inv.number(r); }   /* patch ONESOURCE */
+function invAmount(r){ return OS1().inv.amount(r); }   /* patch ONESOURCE */
 function invCustStatus(r, bal, today){
   const st = low(r.status);
   if (bal <= 0 && (invPaid(r) || invAmount(r) > 0)) return 'Paid';
@@ -454,21 +442,9 @@ function invCustStatus(r, bal, today){
   if (/approv/.test(st) || r.approved === true || r._approvedAt) return 'Approved';
   return 'Due';
 }
-function invOfProject(r, p){
-  const pid = pidOf(r);
-  if (pid) return pid === s(p.id);
-  const nm = low(r.projectName || r.project || r.jobName);
-  return !!(nm && nm === low(p.name));
-}
-function invPaid(r){ return /paid/.test(low(r.status)) && !/unpaid|partial/.test(low(r.status)) || r.paidInFull === true; }
-function invBalance(r){
-  if (invPaid(r)) return 0;
-  const amt = num(r.amt != null ? r.amt : (r.amount != null ? r.amount : r.total));
-  if (r.openBalance != null && r.openBalance !== '' && isFinite(num(r.openBalance))) return money(num(r.openBalance));
-  if (r.balance != null && r.balance !== '') return money(num(r.balance));
-  const paid = typeof r.paid === 'number' ? r.paid : num(r.amountPaid || r.paidAmount || r.partialPaid || r.paidAmt);   /* patch PORTALQA: the CRM's payment ledger writes partialPaid */
-  return money(Math.max(0, amt - paid));
-}
+function invOfProject(r, p){ return OS1().inv.ofJob(r, p); }   /* patch ONESOURCE: the CRM job folder and the Data check read the same match */
+function invPaid(r){ return OS1().inv.paid(r); }   /* patch ONESOURCE */
+function invBalance(r){ return OS1().inv.balance(r); }   /* patch ONESOURCE */
 /* patch PAYTERMS (owner 12/9): the job's payment schedule from its signed proposal (the same math as the CRM — _lib/payterms.js): each payment,
    its state from the invoices the customer can see (never a draft), what is due next; approved change orders move the remaining payments.
    A contract billed by pay applications (G702) or retainage: not shown (the contract wins). */

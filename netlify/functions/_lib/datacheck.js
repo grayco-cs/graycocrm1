@@ -181,6 +181,7 @@ function alertHtml(full, base){
     (items ? '<p style="margin:10px 0 4px"><b>Most missing</b></p><ul style="padding-left:18px;margin:0">' + items + '</ul>' : '') +
     (jobs ? '<p style="margin:12px 0 4px"><b>Most missing first</b></p><ul style="padding-left:18px;margin:0">' + jobs + '</ul>' : '') +
     (full.leads.length ? '<p style="font-size:13px;color:#55626F">📥 ' + full.leads.length + ' open lead' + (full.leads.length === 1 ? '' : 's') + ' missing who it is assigned to, the source or the next step.</p>' : '') +
+    (full.onesrc && full.onesrc.n ? '<p style="margin:12px 0" data-onesrc="1">🧮 <b>Data check:</b> ' + full.onesrc.n + ' thing' + (full.onesrc.n === 1 ? '' : 's') + ' don’t match or add up' + (full.onesrc.high ? ' (' + full.onesrc.high + ' high)' : '') + ' — <a href="' + esc(base + '/#onesource') + '">open the list</a>.</p>' : '') +   /* patch ONESOURCE: count + link only */
     '<p><a href="' + esc(link) + '" style="display:inline-block;background:#0F1D2F;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:bold">Open 🧾 Missing job data</a></p>' +
     '<p style="font-size:12px;color:#55626F">Nothing was changed or filled in. An item that does not apply to a job can be marked “N/A for this job” on the board. Turn this e-mail or the phone push off on the board (🔔 My morning alert).</p>');
 }
@@ -202,6 +203,7 @@ async function morning(core, opts){
   if (!(await A.once('datafull:' + c.ymd))) return { skipped: 'done already', needInfo: full.needInfo };
   let users = {}; try { users = await core.crmData(true); } catch (e) { users = data; }
   let to = core.adminEmails(users).concat(core.officeEmails(users)).map(low).filter(A.staffEmail).filter(function(e, i, a){ return a.indexOf(e) === i; });
+  try { full.onesrc = await require('./onesource.js').countOf(core); } catch (e) { full.onesrc = null; }   /* patch ONESOURCE */
   const prefs = await prefsOf(core), base = A.crmBase(), text = alertText(full), html = alertHtml(full, base);
   /* OWNWEEK (owner 12/9): no e-mail / push to the Owners — the office (and the Executive tier) keep it, the in-app alert below is the
      notice; the Owners see it in the Friday update */

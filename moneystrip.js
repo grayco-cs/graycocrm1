@@ -171,6 +171,8 @@ function fix(t, j, kt, ue, u, canSee){
       return x;
     });
   }
+  /* patch ONESOURCE: the job's 🧮 Data check tile (portal ↔ CRM, money) — /onesource.js; the people who may see the job's money */
+  try { if (S.can[pid] && W._gcOneSrc && !t.some(function(x){ return x && x.gcMS === 'onesrc'; })) { var os = W._gcOneSrc.tile(p); if (os) t.push(os); } } catch (e) { warn(e); }
   return t;
 }
 
