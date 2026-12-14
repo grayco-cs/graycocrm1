@@ -292997,7 +292997,7 @@ function cell(jt, at, e, u, ue){
   if (o.unsure && !(c > 0)) kids.push(unsureBox(e, p, o.unsure));   /* patch CAMT2: the reason on screen, ✅ Use it, Enter amount */
   if (o.hint === 'add' && !(c > 0) && !o.unsure && !isPipe(p)) {   /* a hint only: nothing is changed by itself */
     kids.push(e.jsx('div', { 'data-gc-ca-hint': '1', style: { fontSize: 10, color: '#b45309' }, title: 'No contract amount on this job — upload the signed contract or type the amount on the job', children: '❓ add contract amount' }));
-    if (isStaffMoney() && W._gcPostDoc && typeof W._gcPostDoc.open === 'function') kids.push(btn(e, '📄 Upload', 'Put the signed contract on this job (its total becomes the contract)', function(){ try { W._gcPostDoc.open({ pid: p.id }); } catch (x) { warn(x); } }, { 'data-gc-ca-up': '1' }));
+    if (isStaffMoney()) kids.push(btn(e, '📄 Upload', 'Upload the signed contract (PDF or a photo) — it goes in this job\'s Contracts folder and its amount is read for you to confirm', function(){ /* patch CUPLOAD */ try { if (W._gcCUpload) { W._gcCUpload.pick(p.id); return; } if (W._gcPostDoc && typeof W._gcPostDoc.open === 'function') W._gcPostDoc.open({ pid: p.id }); } catch (x) { warn(x); } }, { 'data-gc-ca-up': '1' }));
     if (isStaffMoney() && typeof W._navToJob === 'function') kids.push(btn(e, '✏️ Type it', 'Open the job to type the contract amount', function(){ try { W._navToJob(p.id); } catch (x) { warn(x); } }, { 'data-gc-ca-type': '1' }));
   }
   if (o.ovr) kids.push(e.jsx('div', { 'data-gc-ca-ovr': o.ovr.state, style: { fontSize: 9, color: grey }, title: 'Set by ' + s(o.ovr.by) + ' ' + s(o.ovr.at).slice(0, 10), children: o.ovr.state === 'signed' ? '🔒 signed (admin)' : '🔒 preliminary (admin)' }));
@@ -328199,3 +328199,4 @@ try { console.log('[GC] 🧰 PM job hub on the phone: Next up · This job · My 
 })(window, document);
 </script>
 <script src="filedl.js" defer></script>   <!-- patch FILEDL: job file rows open / download whatever their record shape -->
+<script src="cupload.js" defer></script>   <!-- patch CUPLOAD: Projects list 📄 Upload → file picker → Contracts → read the amount → confirm -->
