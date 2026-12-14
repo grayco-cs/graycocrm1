@@ -285,10 +285,10 @@ async function handle(event){
   }
   if (b.action === 'decision') {   /* the archive of every lead-source decision (who, when, what matched, old → new) */
     const en = obj(b.entry), act = s(en.action);
-    if (act !== 'proposed' && act !== 'card' && !isAdmin(who)) return J(event, 403, { ok: false, error: 'Only the Owner / Admin role decides a lead source.' });
+    if (act !== 'proposed' && act !== 'card' && act !== 'auto' /* patch LEADSRC-AUTO: the rule's own answer, from any page */ && !isAdmin(who)) return J(event, 403, { ok: false, error: 'Only the Owner / Admin role decides a lead source.' });
     const line = { at: new Date().toISOString(), by: s(who.name) || who.email, email: who.email, job: s(en.job).slice(0, 80), name: s(en.name).slice(0, 160), action: act.slice(0, 20),
       from: s(en.from).slice(0, 20), to: s(en.to).slice(0, 20), owner: s(en.owner).slice(0, 80), matched: s(en.matched).slice(0, 400), note: s(en.note).slice(0, 300), adj: en.adj && typeof en.adj === 'object' ? en.adj : undefined };
-    if (!line.job || !/^(proposed|card|decided|recheck|adjust|adjust-ok|adjust-no|recalc|owner)$/.test(line.action)) return J(event, 400, { ok: false, error: 'A decision line needs a job and an action.' });
+    if (!line.job || !/^(proposed|card|decided|recheck|adjust|adjust-ok|adjust-no|recalc|owner|auto|override)$/.test(line.action)) return J(event, 400, { ok: false, error: 'A decision line needs a job and an action.' });
     await appendDecision(line);
     return J(event, 200, { ok: true, entry: line });
   }
