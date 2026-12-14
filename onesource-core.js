@@ -275,6 +275,19 @@ function companyFlags(data, opts){
   opts = opts || {}; var D = N(data), out = [], now = opts.now || Date.now(), today = new Date(now).toISOString().slice(0, 10);
   var byPid = {}; D.projects.forEach(function(p){ byPid[s(p.id)] = p; });
   function W0(r, kind){ var p = byPid[pidOf(r)]; return p ? jobWhere(p, { kind: kind, id: s(r.id) }) : { kind: kind, id: s(r.id), name: '' }; }
+  /* the same PO / job number, or the very same name, on two jobs → open both side by side (renumber / rename by hand) */
+  ['po', 'name'].forEach(function(kind){
+    var g = {};
+    D.projects.filter(function(p){ return !DEAD.test(s(p.status)) && p.archived !== true; }).forEach(function(p){
+      var k = kind === 'po' ? low(p.autoPO || p.po).replace(/\s+/g, '') : low(p.name).replace(/\s+/g, ' ');
+      if (k) (g[k] = g[k] || []).push(p);
+    });
+    Object.keys(g).forEach(function(k){
+      var l = g[k]; if (l.length < 2) return;
+      out.push(flag('med', 'job', kind === 'po' ? 'dup_po' : 'dup_name', l.length + ' jobs share the same ' + (kind === 'po' ? 'PO / job number “' + clip(l[0].autoPO || l[0].po, 20) + '”' : 'name “' + clip(l[0].name, 60) + '”') + ': ' + l.map(function(p){ return clip(p.name, 40) + (s(p.autoPO || p.po) ? ' (' + s(p.autoPO || p.po) + ')' : '') + ' — ' + (s(p.status) || '—'); }).join(' · ') + '. ' + (kind === 'po' ? 'Renumber one so bills, POs and payments land on the right job.' : 'Rename one so nobody picks the wrong job.'),
+        jobWhere(l[0], { kind: 'jobs' }), { label: 'Open both side by side', act: 'jobsPair', pids: l.map(function(p){ return s(p.id); }) }, k));
+    });
+  });
   /* duplicates: bills (same sub + amount + date, or same sub + number), customer invoices (same number), expenses (vendor + amount + date) */
   var seen = {};
   D.invs.filter(function(r){ return !isDeadInv(r); }).forEach(function(r){

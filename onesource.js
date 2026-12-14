@@ -108,9 +108,21 @@ function act(a){
     if (a.act === 'job') { closeAll(); return a.tab === 'docs' && typeof W._navToJobDocs === 'function' ? W._navToJobDocs(a.pid) : job(a.pid); }
     if (a.act === 'view') { closeAll(); return go(a.view); }
     if (a.act === 'contract') { closeAll(); if (W._gcMoneyStrip && W._gcMoneyStrip.contract) return W._gcMoneyStrip.contract(a.pid); return job(a.pid); }
+    if (a.act === 'jobsPair') return pair(a.pids || []);
     if (a.act === 'linkInvoice') return confirmBox('Link this invoice to the job?', 'It stays exactly as it is (same amount, same status) — it just gets this job’s id, so the job’s money, folders and reports count it like the portal does.', function(){ linkInvoice(a.id, a.pid); });
     if (a.act === 'portalStageAuto') return confirmBox('Let the portal follow the job?', 'The customer’s progress tracker goes back to Auto: it follows the job’s status and % complete. No message is sent.', function(){ stageAuto(a.pid); });
   } catch (e) { warn(e); toast('Could not open that — ' + (e && e.message || e)); }
+}
+/* two (or more) jobs side by side — renumber / rename them yourself in each job (nothing is changed here) */
+function pair(pids){
+  var ps = pids.map(function(id){ return projOf(id); }).filter(Boolean); if (!ps.length) return;
+  var F = [['PO / job #', function(p){ return p.autoPO || p.po; }], ['Status', function(p){ return p.status; }], ['Customer', function(p){ return p.client || p.customerName; }], ['Address', function(p){ return p.address || p.jobAddress; }], ['PM', function(p){ return p.pm; }], ['Created', function(p){ return s(p.created || p.createdAt).slice(0, 10); }],
+    ['Invoices', function(p){ return String(C.folderRows(data(), p, { staff: true }).Invoices.length); }]];
+  var cols = ps.map(function(p){ return '<div data-os-paircol="' + esc(p.id) + '" style="flex:1;min-width:220px;border:1px solid #e5e7eb;border-radius:9px;padding:10px"><b>' + esc(p.name) + '</b>' +
+    F.map(function(f){ return '<div style="font-size:13px;margin-top:4px"><span style="color:#6b7280">' + esc(f[0]) + ':</span> ' + esc(f[1](p) || '—') + '</div>'; }).join('') +
+    '<button class="gc-os-b" data-os-job="' + esc(p.id) + '">Open this job to renumber / rename ›</button></div>'; }).join('');
+  var ov = shell('pair', 'Jobs side by side', 'Same PO / job number or the same name. Open the one to change and renumber or rename it there — nothing is changed here.', '<div style="display:flex;gap:10px;flex-wrap:wrap">' + cols + '</div>');
+  wire(ov, []);
 }
 function job(pid){ if (typeof W._navToJob === 'function') W._navToJob(pid); }
 function go(v){ if (typeof W._setView === 'function') W._setView(v); }

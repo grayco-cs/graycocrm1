@@ -19,7 +19,7 @@ const J1 = { id: 'J1', name: 'Sample Kitchen Remodel', autoPO: 'S101', status: '
   subs: [{ id: 'r1', name: 'Sample Electric LLC', subId: 'SUB1', trade: 'Electrical', bidAmt: 2000, status: 'Awarded', selected: true }, { id: 'r2', name: 'Other Bidder Co', trade: 'Electrical', bidAmt: 2600, status: 'Bidding' }] };
 const J2 = { id: 'J2', name: 'Sample Roof Closed', status: 'complete', contract: 0, address: '200 Sample Ave', jobAddress: '999 Different Rd', companyId: 'construction', closedAt: '2026-11-15' };
 const DATA = {
-  projects: [J1, J2],
+  projects: [J1, J2, { id: 'J3', name: 'Sample Roof Closed', autoPO: 'S101', status: 'active', address: '300 Sample Blvd' }],
   invoices: [
     { id: 'I1', pid: 'J1', type: 'client', invNum: '1001', amt: 4000, status: 'paid', date: '2026-11-05' },
     { id: 'I2', projectName: 'Sample Kitchen Remodel', type: 'client', invNum: '1002', amt: 3000, status: 'sent', date: '2026-11-20' },
@@ -62,6 +62,8 @@ ok(['no_contract_invoiced', 'closed_open_ar', 'closed_open_ap', 'co_not_billed',
 ok(codes(C.jobFlags(Object.assign({}, DATA, { projectDocs: [{ id: 'D1', pid: 'J2', cat: 'Contracts', name: 'Signed contract.pdf' }] }), J2)).includes('signed_no_amount'), 'A13 signed contract file present but amount blank');
 const cf = codes(C.companyFlags(DATA, { now: Date.parse('2026-12-14T12:00:00Z') }));
 ok(cf.includes('dup_bill') && cf.includes('approved_unpaid') && cf.includes('paid_twice') && cf.includes('no_job_no_co') && cf.includes('payroll_hours'), 'A14 company-wide: duplicate bill, approved but not paid, paid twice, expense with no job / company, payroll hours vs time clock', cf);
+{ const dp = C.companyFlags(DATA, {}).filter(f => f.code === 'dup_po' || f.code === 'dup_name');
+  ok(dp.length === 2 && dp.every(f => f.fix.act === 'jobsPair' && f.fix.pids.length === 2) && dp.find(f => f.code === 'dup_po').fix.pids.join() === 'J1,J3', 'A17 two jobs with the same PO / the same name → "Open both side by side"', dp.map(f => f.what)); }
 const all = C.checkAll(DATA, { now: Date.parse('2026-12-14T12:00:00Z') });
 ok(all.counts.total === all.flags.length && all.flags[0].sev === 'high' && all.flags.every(f => f.what && f.fix && f.fix.label), 'A15 every flag says what is off and a fix; high first', all.counts);
 const before = JSON.stringify(DATA); C.checkAll(DATA, {}); C.folderRows(DATA, J1, {});
@@ -211,6 +213,9 @@ async function run(width){
   await pg.click('[data-os-area="ap"]'); const ap = await pg.$$eval('[data-os-flag]', els => els.map(e => e.getAttribute('data-os-flag')));
   ok(ap.length && ap.includes('dup_bill'), 'E14 ' + tag + ': filter by area (sub bills / A/P)', ap);
   if (SHOTS) { await pg.click('[data-os-area="all"]'); await pg.screenshot({ path: path.join(SHOTS, tag + '_3_admin_datacheck.png') }); }
+  await pg.click('[data-os-area="job"]'); await pg.click('[data-os-flag="dup_po"] [data-os-fix]'); await pg.waitForSelector('[data-os-modal="pair"]');
+  ok((await pg.$$('[data-os-paircol]')).length === 2 && (await pg.evaluate(() => window._crm.projects.map(p => p.autoPO).join())) === 'S101,,S101', 'E17 ' + tag + ': both jobs open side by side; nothing renumbered by itself');
+  if (SHOTS) await pg.screenshot({ path: path.join(SHOTS, tag + '_4_jobs_side_by_side.png') });
   ok(!(await pg.evaluate(() => window.__popup)), 'E15 ' + tag + ': no alert / confirm / prompt');
   await ctx.close();
 }
