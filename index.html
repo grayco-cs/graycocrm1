@@ -185207,6 +185207,8 @@ function menuEl(anchor, items){
   m.style.top = (r.bottom + h + 8 > innerHeight ? Math.max(8, r.top - h - 6) : r.bottom + 6) + 'px';
   m.addEventListener('click', function(ev){ var b = ev.target.closest('button[data-i]'); if (!b) return; var it = items[+b.getAttribute('data-i')]; m.remove(); try { it[1](); } catch (e) { warn(e); } });
   later(function(){ D.addEventListener('pointerdown', function off(ev){ if (!m.contains(ev.target) && ev.target !== anchor) { m.remove(); D.removeEventListener('pointerdown', off, true); } }, true); }, 0);
+  /* EST3MENUESC */ var esc3 = function(ev){ if (!m.isConnected) { D.removeEventListener('keydown', esc3, true); return; } if (ev.key === 'Escape') { m.remove(); D.removeEventListener('keydown', esc3, true); } }; D.addEventListener('keydown', esc3, true);
+  var gone3 = function(){ if (!anchor.isConnected || !anchor.getClientRects().length) { m.remove(); return; } if (m.isConnected) W.requestAnimationFrame(function(){ later(gone3, 400); }); }; later(gone3, 400);
 }
 function call(fn){ return function(){ intent(); var f = W[fn]; if (typeof f === 'function') f(); else toast('Not available on this computer yet.'); }; }
 function editMore(anchor){
