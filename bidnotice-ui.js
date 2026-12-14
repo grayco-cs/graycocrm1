@@ -117,7 +117,7 @@ function draw(){
   } else h += '<label class="row"><input type="checkbox" data-k="banner"' + (C.banner ? ' checked' : '') + '> Show it as a news banner on the bid site home for every bidder</label>';
   if (C.prog) {
     var p = C.prog;
-    h += '<div class="sum" data-bn-progress>' + (p.status === 'scheduled' ? '⏰ Quiet hours — saved. It goes out at ' + esc(when(p.sendsAt)) + ' (7:00 AM).' : p.status === 'sent' ? '✅ Sent to ' + p.sent + ' ' + (p.sent === 1 ? 'person' : 'people') + (p.skipped ? ' (' + p.skipped + ' skipped — already sent or opted out)' : '') + (p.failed ? ' · ' + p.failed + ' did not go' : '') + '.'
+    h += '<div class="sum" data-bn-progress>' + (p.status === 'scheduled' ? '⏰ Quiet hours — saved. It goes out at ' + esc(when(p.sendsAt)) + ' (7:00 AM).' + (admin ? ' <button type="button" class="b go" data-a="sendnow" data-bn-sendnow="' + esc(p.id) + '">✉️ Send now instead</button> <span class="mut">(e-mail only; texts always wait for 7 AM)</span>' : '') : p.status === 'sent' ? '✅ Sent to ' + p.sent + ' ' + (p.sent === 1 ? 'person' : 'people') + (p.skipped ? ' (' + p.skipped + ' skipped — already sent or opted out)' : '') + (p.failed ? ' · ' + p.failed + ' did not go' : '') + '.'
       : '✉️ Sending… ' + p.sent + ' of ' + p.total + (p.capped ? ' — the hourly limit is reached; the rest go out automatically over the next hours.' : p.busy ? ' — another send of this notice is running; the rest go out automatically.' : '')) + (p.addendum ? ' Addendum #' + esc(p.addendum.num) + ' is on the job.' : '') + '</div>';
   } else if (C.pv) {
     h += '<h4>3 · Preview — what a bidder gets</h4><div class="mut">Subject: <b>' + esc(C.pv.subject) + '</b></div><iframe data-bn-preview title="E-mail preview" sandbox=""></iframe>'
@@ -184,6 +184,7 @@ function onClick(ev){
     return;
   }
   if (a === 'send') { doSend(+b.getAttribute('data-n')); return; }
+  if (a === 'sendnow') { b.disabled = true; doSend(0, b.getAttribute('data-bn-sendnow')); return; }
 }
 async function upload(fs){
   if (!C || !fs.length) return; var me = C; me.uploading = true; draw();
@@ -199,11 +200,11 @@ async function upload(fs){
   }
   me.uploading = false; me.pv = null; if (C === me) draw();
 }
-async function doSend(expect){
+async function doSend(expect, nowId){
   var me = C; if (!me) return;
   var btn = D.querySelector('#gcbn [data-a="send"]'); if (btn) btn.disabled = true;
   try {
-    var r = await api(Object.assign({ op: 'send', expect: expect }, draftBody()));
+    var r = nowId ? Object.assign({}, me.prog || {}, await api({ op: 'sendnow', id: nowId })) : await api(Object.assign({ op: 'send', expect: expect }, draftBody()));
     me.prog = r; draw();
     while (C === me && r.status === 'sending' && r.left > 0 && !r.capped && !r.busy) {
       var n = await api({ op: 'continue', id: r.id }); n.addendum = r.addendum; r = Object.assign({}, r, n); if (C === me) { me.prog = r; draw(); }

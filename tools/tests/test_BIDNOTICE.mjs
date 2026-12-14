@@ -145,6 +145,10 @@ ok('D1 the unsubscribe link records it (a tampered link does not); next list lea
 MAIL.length = 0; QUIET = Date.now() + 5 * 3600e3;
 const q1 = await call('tok-admin', { op: 'send', scope: 'job', jobId: 'J1', subject: 'Bid date reminder', body: 'Bids are due soon.', filter: { cats: ['bidding'] }, expect: 1 });
 ok('D2 quiet hours: saved for 7 AM, nothing sent now', q1.status === 'scheduled' && !!q1.sendsAt && MAIL.length === 0, q1);
+const q2 = await call('tok-admin', { op: 'send', scope: 'job', jobId: 'J1', subject: 'Walk tomorrow', body: 'See you at 9.', filter: { cats: ['bidding'] }, expect: 1 });
+const qn1 = await call('tok-pm', { op: 'sendnow', id: q2.id }), qMail = MAIL.length, qn2 = await call('tok-admin', { op: 'sendnow', id: q2.id });
+ok('D2b quiet hours: an Admin\'s "Send now" sends it now (a PM cannot — 403)', q2.status === 'scheduled' && qn1._code === 403 && qMail === 0 && qn2.status === 'sent' && MAIL.length === 1, [q2.status, qn1._code, qn2.status, MAIL.length]);
+MAIL.length = 0;
 QUIET = 0; let sw = await BN.runBatch(q1.id);
 ok('D3 before 7 AM the hourly run still waits', sw.status === 'scheduled' && MAIL.length === 0, sw);
 const nq = rowsOf('bnotices').find(r => r.id === q1.id); nq.data.sendsAt = new Date(Date.now() - 1000).toISOString();
@@ -162,7 +166,7 @@ const portal = await call('tok-admin', { op: 'send', scope: 'portal', subject: '
 ok('E3 Admin portal-wide notice goes', portal.status === 'sent' && portal.sent >= 4, portal);
 const m1 = await call('tok-u1', { op: 'mine', jobId: 'J1' }), m3 = await call('tok-u3', { op: 'mine', jobId: 'J1' }), m2 = await call('tok-u2', { op: 'mine', jobId: 'J1' }), m8 = await call('tok-u8', { op: 'mine' });
 const subj = l => (l.notices || []).map(n => n.subject);
-ok('E4 Alpha (got all three) sees them on the job; the addendum is listed', subj(m1).length === 3 && (m1.notices.find(n => n.addendum) || {}).addendum.num === 1, subj(m1));
+ok('E4 Alpha (got all four) sees them on the job; the addendum is listed', subj(m1).length === 4 && (m1.notices.find(n => n.addendum) || {}).addendum.num === 1, subj(m1));
 ok('E5 Gamma ("not bidding", not e-mailed) sees only the job-wide one ("show on the job page") — not the walk notice', subj(m3).join() === 'Revised door hardware', subj(m3));
 ok('E6 Beta (invited, got the first) sees that + the job-wide one', subj(m2).sort().join('|') === 'Pre-bid walk moved to Friday|Revised door hardware', subj(m2));
 ok('E7 Hotel Masonry (cannot see this private job) sees no job notice, but the bid-site news banner', subj(m8).length === 0 && (m8.news || []).some(n => n.subject === 'Office closed Dec 24–25'), m8);

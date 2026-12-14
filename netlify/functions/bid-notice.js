@@ -82,6 +82,7 @@ exports.handler = async function(event){
       }
       return J(200, Object.assign({ ok: true, id: d.id }, await BN.runBatch(d.id)));
     }
+    if (op === 'sendnow') return J(200, Object.assign({ ok: true, id: s(b.id) }, await BN.sendNow(who, s(b.id))));   /* Admin: skip the 7 AM hold */
     if (op === 'log') return J(200, await BN.log(who, b));
     return J(400, { error: 'Unknown op.' });
   } catch (e) {

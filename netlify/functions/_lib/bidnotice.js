@@ -291,9 +291,9 @@ async function runBatch(id, opts){
   const left = function(){ return { status: n.status, sent: n.sent, failed: n.failed, skipped: n.skipped, total: n.total, left: arr(n.queue).length, sendsAt: n.sendsAt || undefined }; };
   if (n.status !== 'sending' && n.status !== 'scheduled') return left();
   const t0 = D.now();
-  const until = await D.quietUntil(t0);
+  const until = n.sendNow ? 0 : await D.quietUntil(t0);   /* an Admin's "Send now" skips the 7 AM hold (e-mail only — nothing here texts) */
   if (until) { if (n.status !== 'scheduled' || !n.sendsAt) { n.status = 'scheduled'; n.sendsAt = new Date(until).toISOString(); await saveNotice(n); } return left(); }
-  if (n.status === 'scheduled' && n.sendsAt && Date.parse(n.sendsAt) > t0) return left();
+  if (n.status === 'scheduled' && !n.sendNow && n.sendsAt && Date.parse(n.sendsAt) > t0) return left();
   if (n.lockAt && t0 - Date.parse(n.lockAt) < LOCK_MS && n.lockBy !== opts.tag) return Object.assign(left(), { busy: true });
   const tag = opts.tag || ('r' + t0.toString(36) + crypto.randomBytes(2).toString('hex'));
   n.status = 'sending'; n.lockAt = new Date(t0).toISOString(); n.lockBy = tag; await saveNotice(n);
@@ -324,6 +324,14 @@ async function runBatch(id, opts){
   await saveNotice(n);
   if (!n.queue.length && n.addendum && n.addendum.num) await D.markAddendum(n.jobId, n.addendum.num, { status: 'sent', sentAt: n.doneAt, n: n.sent, via: '📣 notice to bidders' });
   return Object.assign(left(), room <= 0 && n.queue.length ? { capped: true } : {});
+}
+/* an Admin's "Send now" on a notice held for 7 AM (quiet hours): it goes now — e-mail only */
+async function sendNow(who, id){
+  if (!who || !who.admin) throw fail(403, 'Only an Admin sends a quiet-hours notice right away.');
+  const n = await getNotice(id); if (!n) throw fail(404, 'No such notice.');
+  if (n.status !== 'scheduled') return runBatch(id);
+  n.sendNow = { by: low(who.email), at: nowIso() }; n.status = 'sending'; n.sendsAt = ''; await saveNotice(n);
+  return runBatch(id);
 }
 /* the hourly run: every notice still sending / due */
 async function sweep(){
@@ -384,5 +392,5 @@ async function unsubscribe(tok){
   return { ok: true };
 }
 
-module.exports = { CATS, CAT_LABEL, BATCH, HOUR_CAP, PORTAL, D, canJob, canPortal, onJob, cleanFilter, matches, audience, view, csv, mailFor, preview, send, runBatch, sweep, log, mine,
+module.exports = { CATS, CAT_LABEL, BATCH, HOUR_CAP, PORTAL, D, canJob, canPortal, onJob, cleanFilter, matches, audience, view, csv, mailFor, preview, send, sendNow, runBatch, sweep, log, mine,
   unsubToken, readUnsub, unsubscribe, jobPeople, portalPeople };
