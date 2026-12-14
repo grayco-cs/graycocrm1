@@ -189,7 +189,8 @@ var MAIN = [
   ['data-pmf-a="appt"', '📅', 'New appointment', 'Estimate · inspection · walkthrough'],
   ['data-pmf-a="work"', '🛠', 'Schedule crew / sub', 'A crew or sub on a job'],
   ['data-pmf-a="msgs"', '💬', 'Messages', 'Customers · subs · the team'],
-  ['data-ra-a="speak"', '🎤', 'Speak', 'Say it — pick the job, it goes in the CRM', 'gc-fs-wide']
+  ['data-ra-a="speak"', '🎤', 'Speak', 'Say it — pick the job, it goes in the CRM'],
+  ['data-pmf-a="bidportal"', '🏗', 'Bid portal', 'My bid jobs · due dates · edit']   /* PHONEBIDEDIT */
 ];
 var DROP = /^(speak|paste|pastejob|certs|log|todo|sendest|bidportal|punch|appr|msgs|camera|receipt|sched|viewas)$/;
 function tile(attr, ic, l, sm, cls){ return '<button type="button" class="gc-pmf-t gc-fs-t' + (cls ? ' ' + cls : '') + '" ' + attr + '><span class="e">' + ic + '</span><span class="l">' + esc(l) + '</span>' + (sm ? '<small>' + esc(sm) + '</small>' : '') + '</button>'; }
@@ -221,7 +222,7 @@ function homeHtml(a, h){
   var showSend = has('sendest') || !!(W._gcEstPdf && W._gcEstPdf.openSend);
   var more = mbtn('data-fs-a="wo"', '🧰', 'Work order') + mbtn('data-fs-a="log"', '📒', 'Daily log') + mbtn('data-vl-open=""', '🎤', 'Talk my daily log') + /* VOICELOG */ mbtn('data-ra-a="todo"', '☑', 'To-dos', cnt('[data-ra-a="todo"]')) +
     mbtn('data-ra-a="punch"', '☐', 'Punch item') + mbtn('data-pmf-a="fu"', '📞', 'Follow-ups', fu ? String(fu) : '') +
-    (showSend ? mbtn('data-ra-a="sendest"', '📤', 'Send a PDF estimate') : '') + (showBid ? mbtn('data-pmf-a="bidportal"', '🏗', 'Bid portal') : '') +
+    (showSend ? mbtn('data-ra-a="sendest"', '📤', 'Send a PDF estimate') : '') + '' /* PHONEBIDEDIT: 🏗 Bid portal is a Home tile now */ +
     mbtn('data-fs-a="nums"', '📊', 'My week numbers') + mbtn('data-df-home="board"', '🧾', 'Jobs missing info');
   /* the role's own extra buttons (💧 Drying, 🛡 Claim info, 🧪 Lab results …) stay, under More */
   if (x) Array.prototype.forEach.call(x.querySelectorAll('button'), function(b){ var id = b.getAttribute('data-ra-a') || b.getAttribute('data-pmf-a') || ''; if (!id || DROP.test(id)) return; more += b.outerHTML; });

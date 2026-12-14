@@ -15,12 +15,13 @@ MARK = '/* PHONEBIDEDIT */'
 if MARK in s:
     print('PHONEBIDEDIT already patched'); sys.exit(0)
 
+PAIRS = []
 def rep(old, new, cnt=1):
     global s
     n = s.count(old)
     if n != cnt:
         print('PHONEBIDEDIT: anchor found %d times (want %d): %s' % (n, cnt, old[:90])); sys.exit(1)
-    s = s.replace(old, new)
+    s = s.replace(old, new); PAIRS.append((old, new))
 
 # 1. the simple Home: 🎤 Speak + 🏗 Bid portal side by side; Bid portal out of ➕ More
 rep("""  ['data-ra-a="speak"', '🎤', 'Speak', 'Say it — pick the job, it goes in the CRM', 'gc-fs-wide']
@@ -121,4 +122,16 @@ rep("""  est:    ['speak', 'sendest', 'newcust', 'bids', 'visit', 'myleads', 'qu
 rep("""  var b = t.closest('#_gcJobPick.gc-fh .gc-pmf-t[data-pmf-a]'); if (!b) return '';""",
     """  var b = t.closest('#_gcJobPick.gc-fh .gc-pmf-t[data-pmf-a]'); if (!b) return t.closest('#_gcJobPick.gc-fh [data-ra-a="bidportal"]') ? 'bidportal' : '';   /* PHONEBIDEDIT: the estimator's Home tile too */""")
 open(p, 'w', encoding='utf-8').write(s)
+# the patch blocks' source files (tests compare the page's block to them): the same changes where they apply
+import os
+here = os.path.dirname(os.path.abspath(__file__))
+for f in ('phonesimple.js', 'fieldsimple.js', 'roleapps.js'):
+    fp = os.path.join(here, f)
+    if not os.path.exists(fp): continue
+    src = open(fp, encoding='utf-8').read()
+    if MARK in src: continue
+    n0 = 0
+    for old, new in PAIRS:
+        if src.count(old) == 1: src = src.replace(old, new); n0 += 1
+    if n0: open(fp, 'w', encoding='utf-8').write(src); print('  + tools/' + f + ' (' + str(n0) + ' changes)')
 print('PHONEBIDEDIT patched')

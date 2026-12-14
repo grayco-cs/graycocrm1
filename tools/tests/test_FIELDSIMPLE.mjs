@@ -166,7 +166,7 @@ const home = await c.ev(() => {
   const small = [...r.querySelectorAll('[data-fs-main] > button')].filter(b => b.getBoundingClientRect().height < 44).length;
   return { main, more, secs, first: r.firstElementChild && r.firstElementChild.textContent.trim().slice(0, 20), small, need: [...r.querySelectorAll('.gc-pmf-need > *')].map(b => b.className) };
 });
-ok(home.main.join('|') === 'Update a job|Add photos|Snap a receipt|New estimate|Add documents|New appointment|Schedule crew / sub|Messages|Speak', 'the 9 main buttons, in order', home.main);
+ok(home.main.join('|') === 'Update a job|Add photos|Snap a receipt|New estimate|Add documents|New appointment|Schedule crew / sub|Messages|Speak|Bid portal', 'the main buttons, in order (PHONEBIDEDIT 12/14: + 🏗 Bid portal)', home.main);
 ok(/today/i.test(home.first || ''), 'Today is on top', home.first);
 ok(home.small === 0, 'every main button is at least 44 px tall');
 ok(['Work order', 'Daily log', 'To-dos', 'Punch item', 'Follow-ups', 'My week numbers', 'Jobs missing info'].every(x => home.more.includes(x)) && home.more.includes('Send a PDF estimate'), '➕ More: Work order, Daily log, To-dos, Punch item, Follow-ups, Send a PDF estimate, Bid portal, My week numbers, Jobs missing info', home.more);
