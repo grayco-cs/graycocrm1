@@ -1,15 +1,17 @@
-/* jobarchive-ui.js — patch JOBARCHIVE: the CRM page side of the quarterly archive of finished jobs' FILES (owner 12/14).
-   · 💎 → 📦 Archive (Admins and the office; approving / "Archive this job now" / Send again: Admins only — by role):
-       Waiting for approval (the quarter's batch: jobs, file counts, sizes; hold a job back; ✅ Approve), Upcoming (the date each job
-       becomes eligible; 📦 Archive this job now when it is past 3 months and nothing is open), Sent / downloaded, Archived, Skipped
-       (with the reasons), and the history.
-   · On a job page: one line under Files & Docs — when its files leave the CRM, or "Archived <date> — in <PM>'s job ZIP" with
-     ♻ Restore from ZIP (upload the ZIP, or several parts; the files are matched to the archived records through manifest.csv and
-     each goes back into its folder).
-   · Marks: once a job is archived, an Admin / office session marks its file records (projectDocs.fileArchive = { at, note, pm })
-     through the page's own save path; the records themselves (name, folder, size, who / when) are never removed.
-   Talks to /.netlify/functions/jobarchive only when the 📦 Archive page opens or a job is opened (once per job per session); the
-   1.5 s paint is local only. No pop-up dialogs. Console: _gcJobArchive.state() */
+/* jobarchive-ui.js — patch JOBARCHIVE: the CRM page side of the quarterly archive of finished jobs' FILES into the company Google
+   Drive (owner 12/14, revised).
+   · 💎 → 📦 Archive (Admins and the office; approving / "Archive this job now" / Try again: Admins; 🔌 Connect Google Drive: Owners —
+     by role): the Drive connection, Waiting for approval (the quarter's batch: jobs, file counts, sizes; hold a job back; ✅ Approve),
+     Upcoming (the date each job becomes eligible; 📦 Archive this job now past 3 months with nothing open), Working, Archived (with
+     the Drive folder), Skipped (with the reasons) and the history. Drive not connected → "Connect Google Drive"; nothing is archived.
+   · On a job page: one line under Files & Docs — when its files leave the CRM, or "Archived <date> — Google Drive" with 📁 Drive
+     folder (staff only), ♻ Restore (the job ZIP uploaded, or pulled straight from Drive; matched through manifest.csv, each file back
+     in its folder; or single files back into their records).
+   · Marks: once a job is archived, an Admin / office session marks its file records (projectDocs.fileArchive = { at, note, link,
+     kept }) through the page's own save path; the records (name, folder, size, who / when) are never removed. Portal papers stay in
+     CRM storage (kept: true) and still open.
+   Talks to the server only when 📦 Archive opens or a job is opened (once per job per session); the 1.5 s paint is local only.
+   No pop-up dialogs. Console: _gcJobArchive.state() */
 (function(W, D){
 'use strict';
 if (W._gcJobArchive) return;
@@ -32,8 +34,8 @@ function isOffice(){ try { if (typeof W._gcIsOfficeFull === 'function' && W._gcI
 function isPm(){ return /project manager|\bpm\b|\bapm\b|assistant p/i.test(role()); }
 function staffOk(){ return isAdmin() || isOffice(); }
 function token(){ try { var x = W.__GC_AUTH__ && W.__GC_AUTH__.session && W.__GC_AUTH__.session(); if (x && x.access_token) return x.access_token; } catch (e) {} try { return (JSON.parse(localStorage.getItem('gc_auth_v1') || 'null') || {}).access_token || ''; } catch (e) { return ''; } }
-function api(body){
-  return W.fetch('/.netlify/functions/jobarchive', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token() }, body: JSON.stringify(body), cache: 'no-store' })
+function api(body, fn){
+  return W.fetch('/.netlify/functions/' + (fn || 'jobarchive'), { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token() }, body: JSON.stringify(body), cache: 'no-store' })
     .then(function(r){ return r.json().catch(function(){ return { ok: false, error: 'HTTP ' + r.status }; }); }, function(){ return { ok: false, error: 'Cannot reach the server — check the connection.' }; });
 }
 
@@ -50,6 +52,7 @@ function css(){
     '.gcja-b{min-height:36px;border:1px solid #d6dbe3;background:#fff;color:#1f2937;border-radius:8px;padding:6px 12px;font:600 13px Inter,Arial,sans-serif;cursor:pointer}.gcja-b.pri{background:#b45309;border-color:#b45309;color:#fff}.gcja-b.go{background:#15803d;border-color:#15803d;color:#fff}.gcja-b:disabled{opacity:.55;cursor:default}' +
     '.gcja-card{border:2px solid #f59e0b;background:#fffbeb;border-radius:12px;padding:12px 14px}.gcja-card .acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}' +
     '.gcja-pill{display:inline-block;border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:700;background:#eef2f6;color:#334155;white-space:nowrap}.gcja-pill.g{background:#dcfce7;color:#166534}.gcja-pill.a{background:#fef3c7;color:#92400e}.gcja-pill.r{background:#fee2e2;color:#991b1b}' +
+    '#gcja-page .drv{display:flex;flex-wrap:wrap;gap:8px;align-items:center}#gcja-page .drv.ok{background:#f0fdf4;border-color:#bbf7d0}#gcja-page .drv.off{background:#fff7ed;border-color:#fdba74}#gcja-page .drv .mut{flex:1 1 100%}' +
     '#gcja-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0;padding:8px 12px;border-radius:10px;background:#f1f5f9;border:1px solid #e2e8f0;font:13px/1.45 Inter,Arial,sans-serif;color:#1f2937}#gcja-bar span{flex:1 1 240px;min-width:0;overflow-wrap:anywhere}#gcja-bar.arc{background:#f5f3ff;border-color:#ddd6fe}' +
     '#gcja-modal{position:fixed;inset:0;z-index:2147483300;background:rgba(15,23,42,.45);display:flex;align-items:flex-start;justify-content:center;padding:60px 16px;box-sizing:border-box;overflow:auto}#gcja-modal .box{background:#fff;color:#14202e;border-radius:14px;width:min(560px,100%);padding:18px;box-sizing:border-box;font:14px/1.5 Inter,Arial,sans-serif}#gcja-modal h3{margin:0 0 8px;font-size:16px}' +
     '@media (max-width:640px){#gcja-page .wrap{padding:12px 16px}#gcja-page table,#gcja-page tbody,#gcja-page tr,#gcja-page td{display:block;width:100%;box-sizing:border-box}#gcja-page thead{display:none}#gcja-page tr{border-bottom:1px solid #e3e6ea;padding:6px 0}#gcja-page td{border:0;padding:2px 0}}';
@@ -61,8 +64,8 @@ var S = { list: null, busy: false, hold: {}, jobs: {}, jobBusy: {} };
 function size(n){ return C.fmtSize(n || 0); }
 function stateLabel(e){
   if (!e) return '';
-  var m = { waiting: ['Waiting for approval', 'a'], approved: ['Approved — building the ZIP', 'a'], building: ['Building the ZIP', 'a'], sent: ['Link sent — not downloaded yet', 'a'], downloaded: ['Downloaded — checking, then removing', 'g'],
-    archived: ['Archived', 'g'], expired: ['Link expired — nothing removed', 'r'], failed: ['Failed', 'r'], skipped: ['Skipped', 'r'], held: ['Held back', ''], restored: ['Restored from ZIP', 'g'] }[e.state] || [e.state, ''];
+  var m = { waiting: ['Waiting for approval', 'a'], approved: ['Approved — filing to Google Drive', 'a'], building: ['Filing to Google Drive', 'a'],
+    archived: ['Archived — Google Drive', 'g'], failed: ['Not archived', 'r'], skipped: ['Skipped', 'r'], held: ['Held back', ''], restored: ['Restored', 'g'] }[e.state] || [e.state, ''];
   return '<span class="gcja-pill ' + m[1] + '">' + esc(m[0]) + '</span>';
 }
 function jobCell(x){ return '<b>' + esc([x.po, x.name].filter(Boolean).join(' ') || x.pid) + '</b>' + (x.pm ? '<div class="mut">PM: ' + esc(x.pm) + '</div>' : ''); }
@@ -70,9 +73,12 @@ function render(){
   var pg = D.getElementById('gcja-page'); if (!pg) return;
   var L = S.list, adm = isAdmin();
   var h = '<div class="wrap"><header><h1>📦 Archive — finished jobs’ files</h1><button type="button" class="gcja-b" data-gcja-close>✕ Close</button></header>' +
-    '<p class="sub">Each quarter the files of finished jobs (PM closed out, fully paid, nothing open, at least 3 months ago) go into one ZIP per job for the PM. Files leave online storage only after the ZIP was downloaded and checked. Every job record and file name stays in the CRM.</p>';
+    '<p class="sub">Each quarter the files of finished jobs (PM closed out, fully paid, nothing open, at least 3 months ago) go into one ZIP per job in the company Google Drive (GrayCo Job Archives/&lt;year&gt;/&lt;job&gt;). After the Drive copy is checked they leave CRM storage — papers shown in the customer portal stay. Every job record and file name stays in the CRM.</p>';
   if (!L) { pg.innerHTML = h + '<section><p class="empty">' + (S.busy ? 'Loading…' : esc(S.err || 'Could not load.')) + '</p></section></div>'; return; }
-  var run = L.run || {};
+  var run = L.run || {}, dv = L.drive || {};
+  h += dv.connected ? '<section data-gcja-drive class="drv ok"><b>✅ Google Drive connected</b>' + (dv.account ? ' — ' + esc(dv.account) : '') + (L.owner ? ' <button type="button" class="gcja-b" data-gcja-drvoff>Disconnect</button>' : '') + '</section>'
+    : '<section data-gcja-drive class="drv off"><b>🔌 Connect Google Drive</b><div class="mut">Nothing is archived until the company Google Drive is connected (an Owner signs in with Google once; the CRM only sees the folders it makes).' + (dv.setup ? ' ' + esc(dv.setup) : '') + '</div>' +
+      (L.owner ? '<button type="button" class="gcja-b pri" data-gcja-drvon>🔌 Connect Google Drive</button>' : '<div class="mut">Ask an Owner to connect it.</div>') + '</section>';
   h += '<p class="sub">Last quarter end: <b>' + day(run.quarterEnd) + '</b> · quarterly run on <b>' + day(run.runOn) + '</b>' + (L.batches && L.batches[run.quarter] ? ' (done)' : '') + '.</p>';
   /* waiting: the approval card */
   var w = arr(L.waiting);
@@ -80,27 +86,26 @@ function render(){
   if (!w.length) h += '<p class="empty">Nothing is waiting.</p>';
   else {
     var tf = 0, tb = 0; w.forEach(function(x){ tf += +(x.entry && x.entry.files) || 0; tb += +(x.entry && x.entry.bytes) || 0; });
-    h += '<div class="gcja-card" data-gcja-card><b>' + w.length + ' job(s) · ' + tf + ' files · ' + size(tb) + '</b><div class="mut">Approve to build each job’s ZIP and e-mail its PM a private 30-day link. Untick a job to hold it back (it stays in the CRM).</div>' +
+    h += '<div class="gcja-card" data-gcja-card><b>' + w.length + ' job(s) · ' + tf + ' files · ' + size(tb) + '</b><div class="mut">Approve to file each job\u2019s ZIP in Google Drive; after the Drive copy checks out its files leave CRM storage (customer-portal papers stay). Untick a job to hold it back.</div>' +
       '<table><thead><tr><th></th><th>Job</th><th>Finished</th><th>Files</th><th>Size</th></tr></thead><tbody>' + w.map(function(x){ var e = x.entry || {};
         return '<tr><td><input type="checkbox" data-gcja-pick="' + esc(x.pid) + '"' + (S.hold[x.pid] ? '' : ' checked') + (adm ? '' : ' disabled') + ' aria-label="Include"></td><td>' + jobCell(x) + '</td><td>' + day(x.finished) + '</td><td>' + (e.files || 0) + '</td><td>' + size(e.bytes) + '</td></tr>'; }).join('') + '</tbody></table>' +
-      '<div class="acts">' + (adm ? '<button type="button" class="gcja-b go" data-gcja-approve="' + esc((w[0].entry || {}).batch || '') + '">✅ Approve the archive</button>' : '<span class="mut">Only an Admin can approve.</span>') + '</div></div>';
+      '<div class="acts">' + (adm ? '<button type="button" class="gcja-b go" data-gcja-approve="' + esc((w[0].entry || {}).batch || '') + '"' + (dv.connected ? '' : ' disabled') + '>✅ Approve the archive</button>' + (dv.connected ? '' : '<span class="mut">Connect Google Drive first.</span>') : '<span class="mut">Only an Admin can approve.</span>') + '</div></div>';
   }
   h += '</section>';
   /* upcoming */
   var u = arr(L.upcoming);
   h += '<section data-gcja-sec="upcoming"><h2>🗓 Upcoming <span class="n">' + u.length + '</span></h2>' + (u.length ? '<table><thead><tr><th>Job</th><th>Finished</th><th>Eligible on</th><th></th></tr></thead><tbody>' + u.map(function(x){
     return '<tr><td>' + jobCell(x) + '</td><td>' + day(x.finished) + '</td><td><b>' + day(x.runOn) + '</b><div class="mut">3 months: ' + day(x.threeMonths) + ' → quarter end + 5 days</div>' + (x.blockers && x.blockers.length ? '<div class="why">Open: ' + esc(x.blockers.join('; ')) + '</div>' : '') + '</td><td>' +
-      (adm && x.nowOk ? '<button type="button" class="gcja-b pri" data-gcja-now="' + esc(x.pid) + '">📦 Archive this job now</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="empty">No closed-out job is coming up.</p>') + '</section>';
-  /* sent / downloaded */
-  var sn = arr(L.sent);
-  h += '<section data-gcja-sec="sent"><h2>📨 Sent / downloaded <span class="n">' + sn.length + '</span></h2>' + (sn.length ? '<table><thead><tr><th>Job</th><th>Status</th><th>Sent to</th><th>Downloads</th><th></th></tr></thead><tbody>' + sn.map(function(x){ var e = x.entry || {};
-    return '<tr><td>' + jobCell(x) + '</td><td>' + stateLabel(e) + (e.error ? '<div class="why">' + esc(e.error) + '</div>' : '') + (e.sentAt ? '<div class="mut">Sent ' + day(e.sentAt) + ' · link until ' + day(e.expiresAt) + (e.remindedAt ? ' · reminded ' + day(e.remindedAt) : '') + '</div>' : '') + '</td><td>' + esc(arr(e.to).join(', ') || '—') + (e.pmGone ? '<div class="mut">PM no longer active → Admins</div>' : '') + '</td><td>' +
-      (arr(e.downloads).length ? arr(e.downloads).slice(-3).map(function(d){ return day(d.at) + (d.by ? ' (' + esc(d.by) + ')' : ''); }).join('<br>') : '<span class="mut">none yet</span>') + '</td><td>' +
-      (adm && /^(expired|failed)$/.test(e.state) ? '<button type="button" class="gcja-b" data-gcja-resend="' + esc(x.pid) + '">↻ Send again</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="empty">Nothing out right now.</p>') + '</section>';
+      (adm && x.nowOk && dv.connected ? '<button type="button" class="gcja-b pri" data-gcja-now="' + esc(x.pid) + '">📦 Archive this job now</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="empty">No closed-out job is coming up.</p>') + '</section>';
+  /* working */
+  var sn = arr(L.working);
+  h += '<section data-gcja-sec="working"><h2>⚙ Working <span class="n">' + sn.length + '</span></h2>' + (sn.length ? '<table><thead><tr><th>Job</th><th>Status</th><th></th></tr></thead><tbody>' + sn.map(function(x){ var e = x.entry || {};
+    return '<tr><td>' + jobCell(x) + '</td><td>' + stateLabel(e) + (e.error ? '<div class="why">' + esc(e.error) + ' — nothing was removed.</div>' : '') + (e.approvedAt ? '<div class="mut">Approved ' + day(e.approvedAt) + (e.approvedBy ? ' by ' + esc(e.approvedBy) : '') + '</div>' : '') + '</td><td>' +
+      (adm && e.state === 'failed' && dv.connected ? '<button type="button" class="gcja-b" data-gcja-retry="' + esc(x.pid) + '">↻ Try again</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="empty">Nothing in progress.</p>') + '</section>';
   /* archived */
   var ar = arr(L.archived);
   h += '<section data-gcja-sec="archived"><h2>🗄 Archived <span class="n">' + ar.length + '</span></h2>' + (ar.length ? '<table><thead><tr><th>Job</th><th>Archived</th><th>Files</th></tr></thead><tbody>' + ar.map(function(x){ var e = x.entry || {};
-    return '<tr><td>' + jobCell(x) + '</td><td>' + stateLabel(e) + '<div class="mut">' + esc(e.note || '') + '</div></td><td>' + (e.files || 0) + ' (' + size(e.bytes) + ')' + (e.keptShared ? '<div class="mut">' + e.keptShared + ' kept (used elsewhere)</div>' : '') + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="empty">No job archived yet.</p>') + '</section>';
+    return '<tr><td>' + jobCell(x) + '</td><td>' + stateLabel(e) + '<div class="mut">' + esc(e.note || '') + '</div>' + (e.folderUrl ? '<a href="' + esc(e.folderUrl) + '" target="_blank" rel="noopener">📁 ' + esc(e.folderPath || 'Drive folder') + '</a>' : '') + '</td><td>' + (e.files || 0) + ' (' + size(e.bytes) + ')' + (e.keptPortal ? '<div class="mut">' + e.keptPortal + ' kept in the CRM (customer portal)</div>' : '') + (e.keptShared ? '<div class="mut">' + e.keptShared + ' kept (used elsewhere)</div>' : '') + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="empty">No job archived yet.</p>') + '</section>';
   /* skipped */
   var sk = arr(L.skipped);
   h += '<section data-gcja-sec="skipped"><h2>⏭ Skipped <span class="n">' + sk.length + '</span></h2>' + (sk.length ? '<table><thead><tr><th>Job</th><th>Why (re-checked every run)</th></tr></thead><tbody>' + sk.map(function(x){
@@ -110,7 +115,8 @@ function render(){
 }
 function load(){
   S.busy = true; render();
-  return api({ action: 'list' }).then(function(r){ S.busy = false; if (!r || !r.ok) { S.list = null; S.err = (r && r.error) || 'Could not load.'; render(); return; } S.list = r; render(); applyMarks(r.marks || {}); });
+  return Promise.all([api({ action: 'list' }), api({ op: 'status' }, 'jobarchive-drive')]).then(function(rr){ var r = rr[0], d = rr[1] || {}; S.busy = false; if (!r || !r.ok) { S.list = null; S.err = (r && r.error) || 'Could not load.'; render(); return; }
+    r.owner = !!d.owner; S.list = r; render(); applyMarks(r.marks || {}); });
 }
 function openPage(){
   if (!staffOk()) { toast('The 📦 Archive page is for Admins and the office.'); return; }
@@ -124,9 +130,10 @@ function closePage(){ var pg = D.getElementById('gcja-page'); if (pg) pg.remove(
 function applyMarks(marks){
   if (typeof W._setProjectDocs !== 'function') return;
   Object.keys(marks).forEach(function(pid){
-    var m = marks[pid] || {}, ids = arr(m.ids).map(String), mark = { at: s(m.at), note: s(m.note), pm: s(m.pm) };
-    var put = function(l){ return arr(l).map(function(x){ if (!x || ids.indexOf(String(x.id)) < 0 || x.fileArchive) return x; var n = Object.assign({}, x, { fileArchive: mark });
-      if (/^data:/i.test(s(n.data))) n.data = '';   /* the inline bytes are in the job ZIP now */
+    var m = marks[pid] || {}, kept = {}, ids = arr(m.ids).map(function(x){ var id = String(x && x.id != null ? x.id : x); if (x && x.kept) kept[id] = 1; return id; });
+    var put = function(l){ return arr(l).map(function(x){ if (!x || ids.indexOf(String(x.id)) < 0 || x.fileArchive) return x;
+      var n = Object.assign({}, x, { fileArchive: { at: s(m.at), note: s(m.note) + (kept[String(x.id)] ? ' (still in the customer portal)' : ''), link: s(m.link), kept: !!kept[String(x.id)] } });
+      if (!kept[String(x.id)] && /^data:/i.test(s(n.data))) n.data = '';   /* the inline bytes are in Google Drive now */
       return n; }); };
     try { W._setProjectDocs(function(prev){ return put(prev); }); if (W._crm) W._crm.projectDocs = put(crm().projectDocs); } catch (e) { warn(e); return; }
     api({ action: 'marked', pid: pid });
@@ -150,8 +157,9 @@ function paint(){
     if (!j || !st || !(staffOk() || isPm())) { if (bar) bar.remove(); return; }
     var info = jobInfo(String(j.id)); if (!info || !info.ok) { if (bar) bar.remove(); return; }
     var e = info.entry, html = '', cls = '';
-    if (e && /^(archived)$/.test(e.state)) { cls = 'arc'; html = '<span>🗄 <b>' + esc(e.note || 'Archived') + '</b>. The file list stays here; the files are in the job ZIP.</span><button type="button" class="gcja-b" data-gcja-restore="' + esc(j.id) + '">♻ Restore from ZIP</button>'; }
-    else if (e && /^(sent|downloaded|approved|building)$/.test(e.state)) html = '<span>📦 File archive: ' + stateLabel(e) + (e.sentAt ? ' · link sent ' + day(e.sentAt) : '') + '. Files stay in the CRM until the ZIP is downloaded.</span>';
+    if (e && /^(archived)$/.test(e.state)) { cls = 'arc'; html = '<span>🗄 <b>' + esc(e.note || 'Archived') + '</b>. The file list stays here' + (e.keptPortal ? '; ' + e.keptPortal + ' customer-portal paper(s) are still in the CRM' : '') + '.</span>' +
+      (e.folderUrl ? '<a class="gcja-b" href="' + esc(e.folderUrl) + '" target="_blank" rel="noopener" style="text-decoration:none">📁 Drive folder</a>' : '') + '<button type="button" class="gcja-b" data-gcja-restore="' + esc(j.id) + '">♻ Restore</button>'; }
+    else if (e && /^(approved|building)$/.test(e.state)) html = '<span>📦 File archive: ' + stateLabel(e) + '. Files stay in the CRM until the Google Drive copy checks out.</span>';
     else if (e && e.state === 'waiting') html = '<span>📦 This job’s files are in the quarterly archive waiting for Admin approval.</span>';
     else if (e && e.state === 'restored') html = '<span>♻ Files restored from the job ZIP.</span>';
     else if (info.runOn) html = '<span>📦 Files leave the CRM around <b>' + day(info.runOn) + '</b> (3 months after the job finished ' + day(info.finished) + ', rounded to the quarter end) — into one ZIP for the PM.' + (info.blockers.length ? ' <span class="why" style="color:#9a3412">Still open: ' + esc(info.blockers.join('; ')) + '.</span>' : '') + '</span>' +
@@ -176,9 +184,41 @@ function hex(buf){ return Array.prototype.map.call(new Uint8Array(buf), function
 function modal(title, body){ css(); var m = D.getElementById('gcja-modal'); if (m) m.remove(); m = D.createElement('div'); m.id = 'gcja-modal'; m.setAttribute('data-gc-keep', '1'); m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true');
   m.innerHTML = '<div class="box"><h3>' + esc(title) + '</h3><div data-gcja-mbody>' + body + '</div></div>'; D.body.appendChild(m); m.addEventListener('click', function(e){ if (e.target === m) m.remove(); }); return m.querySelector('[data-gcja-mbody]'); }
 function restore(pid){
-  var body = modal('♻ Restore from ZIP', '<p>Pick the job’s ZIP (or all its parts). Each file is matched to its archived record through manifest.csv and put back in its folder.</p><input type="file" accept=".zip,application/zip" multiple data-gcja-zipin><div class="mut" data-gcja-msg style="margin-top:8px"></div><div style="display:flex;justify-content:flex-end;margin-top:10px"><button type="button" class="gcja-b" data-gcja-mclose>Close</button></div>');
-  var inp = body.querySelector('[data-gcja-zipin]'), msg = body.querySelector('[data-gcja-msg]');
-  inp.onchange = function(){ var files = [].slice.call(inp.files || []); if (!files.length) return; msg.textContent = 'Reading…'; restoreFiles(pid, files, function(t){ msg.innerHTML = t; }); };
+  var body = modal('♻ Restore', '<p><b>From the job ZIP</b> — pull it straight from Google Drive, or upload the ZIP (or all its parts). Each file is matched to its archived record through manifest.csv and put back in its folder.</p>' +
+    '<div data-gcja-pulls class="mut">Looking up the Drive copy…</div><p style="margin:10px 0 4px"><label>Upload ZIP: <input type="file" accept=".zip,application/zip" multiple data-gcja-zipin></label></p>' +
+    '<p style="margin:14px 0 4px"><b>Single files</b> — upload one file back into its record:</p><div data-gcja-singles class="mut">…</div>' +
+    '<div class="mut" data-gcja-msg style="margin-top:8px"></div><div style="display:flex;justify-content:flex-end;margin-top:10px"><button type="button" class="gcja-b" data-gcja-mclose>Close</button></div>');
+  var inp = body.querySelector('[data-gcja-zipin]'), msg = body.querySelector('[data-gcja-msg]'), say = function(t){ msg.innerHTML = t; };
+  inp.onchange = function(){ var files = [].slice.call(inp.files || []); if (!files.length) return; say('Reading…'); restoreFiles(pid, files, say); };
+  api({ action: 'restore-list', pid: pid }).then(function(r){
+    var pulls = body.querySelector('[data-gcja-pulls]'), singles = body.querySelector('[data-gcja-singles]');
+    if (!r || !r.ok) { pulls.textContent = (r && r.error) || 'Could not read the archived list.'; singles.textContent = ''; return; }
+    pulls.innerHTML = arr(r.parts).length ? arr(r.parts).map(function(x, i){ return '<button type="button" class="gcja-b" data-gcja-pull="' + (i + 1) + '">⬇ Pull ' + esc(x.name) + ' from Google Drive (' + C.fmtSize(x.size) + ')</button>'; }).join(' ') : 'No ZIP on file.';
+    singles.innerHTML = arr(r.files).length ? '<table style="width:100%;font-size:13px">' + arr(r.files).slice(0, 200).map(function(f){ return '<tr><td>' + esc(f.folder) + ' / <b>' + esc(f.name) + '</b></td><td style="text-align:right"><button type="button" class="gcja-b" data-gcja-one="' + esc(f.id) + '">⬆ Upload</button></td></tr>'; }).join('') + '</table>' : 'Every file is back.';
+    [].forEach.call(pulls.querySelectorAll('[data-gcja-pull]'), function(b){ b.onclick = function(){ b.disabled = true; say('Getting the ZIP from Google Drive…');
+      api({ action: 'restore-pull', pid: pid, part: +b.getAttribute('data-gcja-pull') }).then(function(x){ if (!x || !x.ok) throw new Error((x && x.error) || 'could not get it');
+        return W.fetch(x.url).then(function(rr){ return rr.blob(); }).then(function(bl){ return restoreFiles(pid, [new File([bl], x.name, { type: 'application/zip' })], say); });
+      }).catch(function(e){ b.disabled = false; say('Could not: ' + esc(s(e && e.message))); }); }; });
+    [].forEach.call(singles.querySelectorAll('[data-gcja-one]'), function(b){ b.onclick = function(){ var f = arr(r.files).filter(function(x){ return String(x.id) === b.getAttribute('data-gcja-one'); })[0]; if (f) putOne(pid, f, b, say); }; });
+  });
+}
+/* one file back into its record (a different file than the archived one is allowed; the page says so) */
+function putOne(pid, f, btn, say, picked){
+  function go(file){
+    btn.disabled = true; say('Uploading ' + esc(file.name) + '…');
+    return file.arrayBuffer().then(function(ab){ return (W.crypto && W.crypto.subtle ? W.crypto.subtle.digest('SHA-256', ab).then(hex) : Promise.resolve('')); }).then(function(h){
+      if (typeof W._gcStoreFile !== 'function') throw new Error('the file store is not ready — reload the CRM');
+      return Promise.resolve(W._gcStoreFile(file, { kind: f.kind === 'photo' ? 'photo' : 'doc', pid: pid, name: f.name })).then(function(meta){
+        if (!meta || !meta.ref) throw new Error('the file store did not answer');
+        if (typeof W._setProjectDocs === 'function') W._setProjectDocs(function(prev){ return arr(prev).map(function(x){ if (!x || String(x.id) !== String(f.id)) return x; var n = Object.assign({}, x, { ref: meta.ref, data: meta.ref, size: meta.size || x.size, restoredFromZipAt: new Date().toISOString() }); delete n.fileArchive; return n; }); });
+        return api({ action: 'restored', pid: pid, ids: [f.id] }).then(function(){ btn.textContent = '✅ Back'; delete S.jobs[pid]; SIG = ''; say('✅ ' + esc(f.name) + ' is back' + (f.sha256 && h && h !== f.sha256 ? ' (a different file than the one archived)' : '') + '.'); });
+      });
+    }).catch(function(e){ btn.disabled = false; say('Could not: ' + esc(s(e && e.message))); });
+  }
+  if (picked) return go(picked);
+  var inp = D.createElement('input'); inp.type = 'file'; inp.style.display = 'none'; inp.setAttribute('data-gcja-onein', String(f.id));
+  inp.onchange = function(){ var file = inp.files && inp.files[0]; inp.remove(); if (file) go(file); };
+  D.body.appendChild(inp); inp.click();
 }
 function restoreFiles(pid, files, say){
   var recs = null, done = [], skipped = [];
@@ -237,10 +277,12 @@ D.addEventListener('click', function(e){
   b = t.closest('[data-gcja-mclose]'); if (b) { var m = D.getElementById('gcja-modal'); if (m) m.remove(); return; }
   b = t.closest('[data-gcja-pick]'); if (b) { var id = b.getAttribute('data-gcja-pick'); if (b.checked) delete S.hold[id]; else S.hold[id] = 1; return; }
   b = t.closest('[data-gcja-approve]'); if (b) { b.disabled = true; b.textContent = 'Approving…';
-    api({ action: 'approve', batch: b.getAttribute('data-gcja-approve'), exclude: Object.keys(S.hold) }).then(function(r){ if (r && r.ok) toast('✅ Approved: ' + arr(r.approved).length + ' job(s). Each PM gets the link when the ZIP is ready.'); else toast('Could not approve: ' + s(r && r.error)); load(); }); return; }
+    api({ action: 'approve', batch: b.getAttribute('data-gcja-approve'), exclude: Object.keys(S.hold) }).then(function(r){ if (r && r.ok) toast('✅ Approved: ' + arr(r.approved).length + ' job(s) are being filed to Google Drive.'); else toast('Could not approve: ' + s(r && r.error)); load(); }); return; }
   b = t.closest('[data-gcja-now]'); if (b) { var pid = b.getAttribute('data-gcja-now'); b.disabled = true; b.textContent = 'Starting…';
-    api({ action: 'now', pid: pid }).then(function(r){ if (r && r.ok) toast('📦 Building the job ZIP — the PM gets the link when it is ready.'); else { toast(s(r && r.error) || 'Could not start.'); b.disabled = false; b.textContent = '📦 Archive this job now'; } delete S.jobs[pid]; SIG = ''; if (D.getElementById('gcja-page')) load(); }); return; }
-  b = t.closest('[data-gcja-resend]'); if (b) { b.disabled = true; api({ action: 'resend', pid: b.getAttribute('data-gcja-resend') }).then(function(r){ toast(r && r.ok ? '↻ Building the ZIP again.' : 'Could not: ' + s(r && r.error)); load(); }); return; }
+    api({ action: 'now', pid: pid }).then(function(r){ if (r && r.ok) toast('📦 Filing the job ZIP to Google Drive — its files leave CRM storage once the Drive copy checks out.'); else { toast(s(r && r.error) || 'Could not start.'); b.disabled = false; b.textContent = '📦 Archive this job now'; } delete S.jobs[pid]; SIG = ''; if (D.getElementById('gcja-page')) load(); }); return; }
+  b = t.closest('[data-gcja-retry]'); if (b) { b.disabled = true; api({ action: 'retry', pid: b.getAttribute('data-gcja-retry') }).then(function(r){ toast(r && r.ok ? '↻ Filing to Google Drive again.' : 'Could not: ' + s(r && r.error)); load(); }); return; }
+  b = t.closest('[data-gcja-drvon]'); if (b) { b.disabled = true; api({ op: 'start' }, 'jobarchive-drive').then(function(r){ b.disabled = false; if (r && r.ok && r.url) { var w = W.open(r.url, '_blank', 'noopener'); if (!w) W.location.href = r.url; toast('Sign in with Google in the new tab, then come back and reopen 📦 Archive.'); } else toast(s(r && r.error) || 'Could not start the Google sign-in.'); }); return; }
+  b = t.closest('[data-gcja-drvoff]'); if (b) { b.disabled = true; api({ op: 'disconnect' }, 'jobarchive-drive').then(function(r){ toast(r && r.ok ? 'Google Drive disconnected — nothing is archived until it is connected again.' : s(r && r.error)); load(); }); return; }
   b = t.closest('[data-gcja-restore]'); if (b) { restore(b.getAttribute('data-gcja-restore')); return; }
 }, false);
 
@@ -262,7 +304,7 @@ D.addEventListener('gc-hub-open', function(ev){
 if (/^#jobarchive$/.test(W.location.hash)) later(openPage, 1500);
 
 SI.call(W, paint, 1500);   /* local only (the DOM); each job is asked about once per session */
-W._gcJobArchive = { open: openPage, close: closePage, load: load, paint: function(){ SIG = ''; paint(); }, restoreFiles: restoreFiles, applyMarks: applyMarks,
+W._gcJobArchive = { putOne: putOne, open: openPage, close: closePage, load: load, paint: function(){ SIG = ''; paint(); }, restoreFiles: restoreFiles, applyMarks: applyMarks,
   state: function(){ return { list: !!S.list, jobs: Object.keys(S.jobs), admin: isAdmin(), office: isOffice() }; } };
 try { console.log('[GC] 📦 Quarterly archive of finished jobs’ files (patch JOBARCHIVE) — _gcJobArchive.state()'); } catch (e) {}
 })(window, document);

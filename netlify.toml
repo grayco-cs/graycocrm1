@@ -824,9 +824,8 @@
 [functions."srvjobs-scheduled"]
   schedule = "4,19,34,49 * * * *"
 
-# patch JOBARCHIVE: the quarterly archive of finished jobs' FILES (_lib/jobarchive.js). Once a day at 14:23 UTC (8:23 AM CST /
-# 9:23 AM CDT — inside office hours, so the staff e-mails are not held for quiet hours) the background run makes the quarter's
-# batch on / after the 5th day after a quarter end (Admin approval on 💎 → 📦 Archive), sends 14-day reminders, verifies and
-# removes the files of jobs whose ZIP was downloaded, and deletes 30-day-old temporary ZIPs. Job data is never removed.
+# patch JOBARCHIVE: the quarterly archive of finished jobs' FILES into the company Google Drive (_lib/jobarchive.js). Once a day at
+# 14:23 UTC (8:23 AM CST / 9:23 AM CDT, office hours) the background run makes the quarter's batch on / after the 5th day after a
+# quarter end (Admin approval on 💎 → 📦 Archive) — only while Google Drive is connected. Job data is never removed.
 [functions."jobarchive-scheduled"]
   schedule = "23 14 * * *"

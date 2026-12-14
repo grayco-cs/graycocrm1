@@ -4,7 +4,8 @@
    WHAT "FINISHED" MEANS (owner): a job is final only when the PM has closed it out (✅ Close out job — the PM's manual closeout,
    or an Admin waiver) AND all money is paid, papers signed, punch done and nothing else is open. The archive clock starts at the
    later of the closeout date and the last payment date.
-     closeoutOf(p) reads the closeout record: p.closeout.{at|date} (claude/payreview), else p.closedOutAt / p.closeoutAt /
+     closeoutOf(p) reads the closeout record: p.pmCloseout.at (claude/payreview ✅ Close out job; how 'waived' = Admin waiver),
+     else p.pmCloseoutAt / p.closeout.{at|date}, else p.closedOutAt / p.closeoutAt /
      p.pmCloseoutAt / p.closeoutDate; an Admin waiver p.closeoutWaived = { at, by } counts too. No closeout → never eligible.
    TIMING: finished + 3 months, rounded UP to the next quarter end (Mar 31 / Jun 30 / Sep 30 / Dec 31), + 5 days' grace.
    BLOCKERS (re-checked at every step): status not Complete/Closed, no closeout, not fully paid, open client invoices, unpaid /
@@ -17,7 +18,7 @@
   if (typeof window !== 'undefined') window.GCJobArchive = api;
 })(this, function(){
 'use strict';
-var GRACE_DAYS = 5, MONTHS = 3, LINK_DAYS = 30, REMIND_DAYS = 14, ZIP_KEEP_DAYS = 30;
+var GRACE_DAYS = 5, MONTHS = 3;
 var FOLDERS = ['Plans', 'Contracts', 'Permits', 'Sub Docs', 'Receipts', 'Change Orders', 'Invoices', 'Insurance Certs', 'Bid Responses', 'Warranty', 'Specs', 'Photos', 'Other'];
 
 function s(v){ return v == null ? '' : String(v).trim(); }
@@ -59,7 +60,9 @@ function currentRun(today){ var qe = prevQuarterEnd(today); return { quarterEnd:
 /* ── the job ── */
 function closeoutOf(p){
   p = p || {};
-  var c = obj(p.closeout), at = ymd(c.at || c.date || c.closedAt || p.closedOutAt || p.closeoutAt || p.pmCloseoutAt || p.closeoutDate);
+  var pc = obj(p.pmCloseout);   /* claude/payreview PMCLOSEOUT: { at, by, how: 'pm' | 'waived', reason } */
+  if (ymd(pc.at) && !/undo|reopen|cancel/i.test(s(pc.how))) return { at: ymd(pc.at), by: s(pc.by), how: /waiv/i.test(s(pc.how)) ? 'waived' : 'pm' };
+  var c = obj(p.closeout), at = ymd(p.pmCloseoutAt || c.at || c.date || c.closedAt || p.closedOutAt || p.closeoutAt || p.closeoutDate);
   if (at) return { at: at, by: s(c.by || p.closedOutBy || p.closeoutBy), how: 'pm' };
   var w = obj(p.closeoutWaived); if (ymd(w.at) && s(w.by)) return { at: ymd(w.at), by: s(w.by), how: 'waived' };
   return null;
@@ -180,19 +183,11 @@ function matchRestore(manifest, entryPaths, records){
   return { matched: matched, unmatched: unmatched, missing: arr(records).filter(function(r){ return !used[s(r.id)]; }) };
 }
 
-/* ── who gets the link ── */
+/* ── the Admins (approval notice) ── */
 function activeUser(u){ return !!u && u.active !== false && u.departed !== true && u.fired !== true && u.deleted !== true && !/^(terminated|inactive|former|departed|fired)$/i.test(s(u.status)); }
 function okEmail(e){ return /^[^@\s,;<>"]+@[^@\s,;<>"]+\.[a-z]{2,}$/i.test(s(e)); }
 function isAdminUser(u){ return /^admin$/i.test(s(u && u.role)) || low(u && u.payType) === 'owner'; }
 function admins(users){ return arr(users).filter(function(u){ return activeUser(u) && isAdminUser(u) && okEmail(u.email); }).map(function(u){ return { name: s(u.name), email: low(u.email) }; }); }
-/* the job's PM if still an active employee with an e-mail, else the Admins → { to: [{name,email}], cc: [...], pmGone, pmName } */
-function recipients(p, users){
-  var key = s(p && (p.pmEmail || p.pmId || p.pm || p.projectManager)), U = arr(users), k = low(key);
-  var u = k ? U.filter(function(x){ return s(x.id) === key || low(x.email) === k || low(x.name) === k || (p.pm && low(x.name) === low(p.pm)); })[0] : null;
-  var A = admins(U);
-  if (u && activeUser(u) && okEmail(u.email)) return { to: [{ name: s(u.name), email: low(u.email) }], cc: A.filter(function(a){ return a.email !== low(u.email); }), pmGone: false, pmName: s(u.name) };
-  return { to: A, cc: [], pmGone: true, pmName: s(p && (p.pm || p.projectManager)) || '' };
-}
 
 /* ── the Admin page buckets (ledger = gc_kv gc_jobarchive) ── */
 function buckets(L, projects, data, today){
@@ -201,7 +196,7 @@ function buckets(L, projects, data, today){
     if (!p || p.deleted || p._deleted) return;
     var e = jobs[s(p.id)], ev = evaluate(p, data, today);
     if (e && /^(waiting)$/.test(e.state)) return out.waiting.push(Object.assign({}, ev, { entry: e }));
-    if (e && /^(approved|building|sent|downloaded|failed|expired)$/.test(e.state)) return out.sent.push(Object.assign({}, ev, { entry: e }));
+    if (e && /^(approved|building|failed)$/.test(e.state)) return out.sent.push(Object.assign({}, ev, { entry: e }));
     if (e && /^(archived|restored)$/.test(e.state)) return out.archived.push(Object.assign({}, ev, { entry: e }));
     if (e && e.state === 'skipped' && ev.blockers.length) return out.skipped.push(Object.assign({}, ev, { entry: e }));
     if (!ev.sched) return;   /* not closed out: not on the list at all */
@@ -212,11 +207,11 @@ function buckets(L, projects, data, today){
   return out;
 }
 function fmtSize(n){ n = num(n); if (n < 1024) return n + ' B'; if (n < 1048576) return (n / 1024).toFixed(0) + ' KB'; if (n < 1073741824) return (n / 1048576).toFixed(1) + ' MB'; return (n / 1073741824).toFixed(2) + ' GB'; }
-function archivedNote(at, pmName){ return 'Archived ' + ymd(at) + ' — in ' + (s(pmName) ? s(pmName) + '’s' : 'the') + ' job ZIP'; }
+function archivedNote(at){ return 'Archived ' + ymd(at) + ' — Google Drive'; }
 
-return { GRACE_DAYS: GRACE_DAYS, MONTHS: MONTHS, LINK_DAYS: LINK_DAYS, REMIND_DAYS: REMIND_DAYS, ZIP_KEEP_DAYS: ZIP_KEEP_DAYS, FOLDERS: FOLDERS,
+return { GRACE_DAYS: GRACE_DAYS, MONTHS: MONTHS, FOLDERS: FOLDERS,
   ymd: ymd, addMonths: addMonths, addDays: addDays, daysBetween: daysBetween, quarterEnd: quarterEnd, prevQuarterEnd: prevQuarterEnd, quarterId: quarterId, schedule: schedule, currentRun: currentRun,
   closeoutOf: closeoutOf, lastPayment: lastPayment, finishedOf: finishedOf, blockers: blockers, evaluate: evaluate,
   folderOf: folderOf, where: where, jobFiles: jobFiles, manifestCsv: manifestCsv, parseManifest: parseManifest, parseCsv: parseCsv, matchRestore: matchRestore,
-  recipients: recipients, admins: admins, buckets: buckets, fmtSize: fmtSize, archivedNote: archivedNote, nameOf: nameOf };
+  admins: admins, buckets: buckets, fmtSize: fmtSize, archivedNote: archivedNote, nameOf: nameOf };
 });

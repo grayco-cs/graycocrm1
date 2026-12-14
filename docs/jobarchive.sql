@@ -1,4 +1,6 @@
--- docs/jobarchive.sql — patch JOBARCHIVE: the private bucket that holds the temporary job ZIPs (30 days).
+-- docs/jobarchive.sql — patch JOBARCHIVE: the private bucket for "Restore from ZIP → pull from Google Drive" (a 10-minute private
+-- copy of the job ZIP, deleted the next day). The archive itself goes to Google Drive; the Drive sign-in is sealed in the existing
+-- server-only table gc_lead_inbox_kv (docs/lead-inbox.sql).
 -- Safe to run twice. Only the server (service key) reads / writes it; staff and the public get nothing here
 -- (no storage policy is created for crm-archive, and Row Level Security on storage.objects stays on).
 -- The archive's state lives in the existing gc_kv table (keys gc_jobarchive and gc_jobarchive__<job id>).

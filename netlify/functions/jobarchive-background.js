@@ -1,5 +1,5 @@
-// netlify/functions/jobarchive-background.js — patch JOBARCHIVE: the long work (up to 15 minutes): the daily tick (quarterly
-// batch, 14-day reminders, verify-then-remove after a download, 30-day ZIP clean-up) and building approved jobs' ZIPs.
+// netlify/functions/jobarchive-background.js — patch JOBARCHIVE: the long work (up to 15 minutes): the daily tick (the quarterly
+// batch for Admin approval) and filing approved jobs' ZIPs to Google Drive (verify, then remove from CRM storage).
 // Started only by jobarchive-scheduled.js / jobarchive.js with a signature made from the server's own key.
 'use strict';
 require('./_lib/pause').install();   /* data-entry mode: every outbound send is checked here first */

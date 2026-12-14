@@ -78,8 +78,8 @@ function resolve(d, depth){
 var CHK = new Map(), CHKQ = [], CHKN = 0, STATS = { checks: 0, missing: 0, downloads: 0, opens: 0, fails: 0 };
 function sbUrl(){ var u = s(W.__GC_FILEDL_SB__); if (!u) { try { u = s(localStorage.getItem('grayco_sb_url')); } catch (e) {} } return (u || 'https://ieeonhpfahmwwecizdut.supabase.co').replace(/\/$/, ''); }
 function keyOf(d){ var r = resolve(d); return r.kind === 'ref' ? r.value : (s(d && d.id) ? 'id:' + s(d.id) : ''); }
-function archOf(d){ return d && d.fileArchive && typeof d.fileArchive === 'object' ? d.fileArchive : null; }   /* patch JOBARCHIVE: in the job ZIP (jobarchive-ui.js) */
-function archMsg(d){ var a = archOf(d); return (s(a && a.note) || 'Archived') + ' — ' + nameOf(d) + ' is in the job ZIP (📦 Archive / ♻ Restore from ZIP on the job).'; }
+function archOf(d){ return d && d.fileArchive && typeof d.fileArchive === 'object' && !d.fileArchive.kept ? d.fileArchive : null; }   /* patch JOBARCHIVE: in Google Drive (jobarchive-ui.js); a portal paper (kept) still opens */
+function archMsg(d){ var a = archOf(d); return (s(a && a.note) || 'Archived') + ' — ' + nameOf(d) + ' is in the job\u2019s Google Drive folder (♻ Restore on the job puts it back).'; }
 function stateOf(d){ if (archOf(d)) return 'archived'; var r = resolve(d); if (r.kind === 'none') return 'missing'; if (r.kind !== 'ref') return 'ok'; return CHK.get(r.value) || 'unknown'; }
 function isMissing(d){ return stateOf(d) === 'missing'; }
 function setState(ref, st){ var was = CHK.get(ref); CHK.set(ref, st); if (st === 'missing' && was !== 'missing') STATS.missing++; SIG = ''; }
