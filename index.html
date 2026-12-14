@@ -91749,6 +91749,7 @@ window._gcForceFixSchedule = async function(silent){
   // Add a "Word Doc" button next to the estimate action buttons when the builder is open.
   function addBtn(){
     try{
+      try{ var _wb=document.getElementById('_gcWordDocBtn'); if(_wb&&_wb.parentNode) _wb.parentNode.removeChild(_wb); }catch(_e){} return; /* patch NOWORDBTN: owner does not want the Word Doc button */
       if(document.getElementById('_gcWordDocBtn')) return;
       // find the "Generate Proposal" button to sit beside
       var btns=document.querySelectorAll('button');
