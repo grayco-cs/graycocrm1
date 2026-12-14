@@ -154847,7 +154847,9 @@ function stripeRow(){
 function html(){
   if (S.denied) return '<div class="gc-po"><p><b>Only an Owner or an admin can open this.</b> The office confirms customer-reported payments from the To-Do.</p></div>';
   if (!S.data) return '<div class="gc-po"><p>' + (S.err ? '<span class="msg bad">' + esc(S.err) + '</span>' : 'Loading…') + '</p></div>';
-  var d = S.data, st = d.settings || {}, ve = st.venmo || {}, ch = st.check || {}, df = d.defaults || {};
+  var d = S.data, st = d.settings || {}, ve = st.venmo || {}, ch, df = d.defaults || {};
+  if (S.draft) st = { stripe: S.draft.stripe, surcharge: S.draft.surcharge, check: S.draft.check, venmo: ve };   /* patch PORTALREVIEW: unsaved edits survive a repaint */
+  ch = st.check || {};
   var sc = st.surcharge || {}, scSt = arr(sc.states), scMax = d.cardFeeMax || 3;   /* patch PORTALREVIEW */
   var h = '<div class="gc-po" data-po-box="1" data-pr-box="__GC_PATCH_PORTALREVIEW__"><p>What customers see under each open invoice in the portal. ' + (sc.on ? 'Bank payments are free; a card fee of ' + esc(sc.pct) + '% is added in ' + esc(scSt.join(', ')) + ' only.' : 'GrayCo pays every fee — the customer pays the invoice amount, no card fee.') + '</p>';
   h += '<h4>💳 Card + bank account (Stripe)</h4><div class="card">' + stripeRow()
@@ -154894,7 +154896,7 @@ function read(box){
     check: { on: f('checkOn').checked, payTo: s(f('payTo').value), address: s(f('address').value), note: s(f('note').value) } };
 }
 function say(t, bad){ S.msg = t; S.msgBad = !!bad; paint(); }
-function render(box){ css(); BOX = box; box.__h = ''; S.msg = ''; paint(); load(); }
+function render(box){ css(); BOX = box; box.__h = ''; S.msg = ''; S.draft = null; paint(); load(); }   /* patch PORTALREVIEW: reopening starts from the saved settings */
 
 /* ── the office decides: ✓ Confirm received / ✕ Not received ── */
 function decide(id, verdict, done){
@@ -154981,13 +154983,13 @@ D.addEventListener('click', function(e){
     var v = read(BOX), hi = BOX.querySelector('[data-po-f="handle"]'), hm = BOX.querySelector('[data-po-hmsg]');
     var fp = parseFloat(String(v.surcharge.pct).replace(/[%\s]/g, '')), fm = BOX.querySelector('[data-po-feemsg]');   /* patch PORTALREVIEW: the card fee, checked here and on the server */
     var t1 = !(fp > 0 && fp <= ((S.data && S.data.cardFeeMax) || 3)) ? 'The card fee must be more than 0% and at most ' + ((S.data && S.data.cardFeeMax) || 3) + '%.' : (v.surcharge.on && !v.surcharge.states.length ? 'Tick at least one state where a card fee is allowed — or leave the card fee off.' : '');
-    if (t1) { if (fm) { fm.textContent = t1; fm.className = 'note bad'; } var mm = BOX.querySelector('[data-po-msg]'); if (mm) { mm.textContent = t1; mm.className = 'msg bad'; } return; }   /* in place — a repaint would lose what was just ticked */
+    if (t1) { if (fm) { fm.textContent = t1; fm.className = 'note bad'; } S.draft = v; S.msg = t1; S.msgBad = true; var mm = BOX.querySelector('[data-po-msg]'); if (mm) { mm.textContent = t1; mm.className = 'msg bad'; } return; }   /* in place — and the draft keeps what was just ticked if anything repaints */
     if (fm) { fm.textContent = ''; fm.className = 'note'; }
-    say('Saving…');
+    S.draft = v; say('Saving…');   /* patch PORTALREVIEW: the draft keeps the form as typed while saving / after a refusal */
     api('POST', 'opts=1', v).then(function(j){
-      if (j.__s === 403) { S.denied = true; paint(); return; }
-      if (!j || !j.ok) { say(s(j && j.error) || 'Not saved — try again.', true); return; }
-      S.data = j; say('✓ Saved — the portal shows the new choices.');
+      if (j.__s === 403) { S.denied = true; S.draft = null; paint(); return; }
+      if (!j || !j.ok) { var te = s(j && j.error) || 'Not saved — try again.'; say(te, true); var fe = /fee|state|%/i.test(te) && BOX && BOX.querySelector('[data-po-feemsg]'); if (fe) { fe.textContent = te; fe.className = 'note bad'; } return; }
+      S.draft = null; S.data = j; say('✓ Saved — the portal shows the new choices.');
     });
   }
 }, true);

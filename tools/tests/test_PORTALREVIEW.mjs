@@ -14,6 +14,7 @@ import fs from 'fs'; import path from 'path'; import crypto from 'crypto'; impor
 const require = createRequire(import.meta.url);
 const build = path.resolve(process.argv[2] || path.join(path.dirname(new URL(import.meta.url).pathname), '../..'));
 const SHOTS = process.argv[3] || '';
+const REFUSE = { once: false };   /* one server refusal, for the Admin re-render check */
 if (!process.env.PLAYWRIGHT_DIR) { try { process.env.PLAYWRIGHT_DIR = require.resolve('playwright'); } catch (e) { process.env.PLAYWRIGHT_DIR = '/opt/node-tools/node_modules/playwright/index.js'; } }
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 700) : '')); } };
 const FN = path.join(build, 'netlify', 'functions');
@@ -236,7 +237,8 @@ console.log('C. the pages (desktop 1440 + phone 390)');
         const u = new URL(r.request().url()), m = r.request().method();
         if (u.searchParams.get('ping')) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, ready: true, mode: 'test', missing: [] }) });
         if (u.searchParams.get('reported')) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, waiting: [] }) });
-        if (u.searchParams.get('opts')) { if (m === 'POST') { const sv = await PO.save(JSON.parse(r.request().postData() || '{}'), 'admin.sample@grayco-cs.com'); if (!sv.ok) return r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify(sv) }); }
+        if (u.searchParams.get('opts')) { if (m === 'POST' && REFUSE.once) { REFUSE.once = false; return r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'The card fee is not allowed for that state yet.' }) }); }
+          if (m === 'POST') { const sv = await PO.save(JSON.parse(r.request().postData() || '{}'), 'admin.sample@grayco-cs.com'); if (!sv.ok) return r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify(sv) }); }
           return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(Object.assign({ ok: true }, PO.staffView(await PO.settings(true)))) }); }
         return r.fulfill({ status: 400, body: '{}' });
       });
@@ -248,7 +250,12 @@ console.log('C. the pages (desktop 1440 + phone 390)');
       await p3.waitForFunction(() => /at least one state/.test((document.querySelector('[data-po-msg]') || {}).textContent || ''), null, { timeout: 5000 }).catch(() => {});
       const m1 = await p3.evaluate(() => document.querySelector('[data-po-msg]').textContent);
       ok(/at least one state/.test(m1), kind + ': turning it on with no state ticked → asked to tick a state (in the page)', m1);
-      await p3.check('[data-po-st="TN"]'); await p3.click('[data-po-act="save"]');
+      /* the re-render after a server refusal keeps what was typed / ticked */
+      await p3.check('[data-po-st="TN"]'); await p3.fill('[data-po-f="feePct"]', '2.5'); REFUSE.once = true; await p3.click('[data-po-act="save"]');
+      await p3.waitForFunction(() => /not allowed/.test((document.querySelector('[data-po-msg]') || {}).textContent || ''), null, { timeout: 5000 }).catch(() => {});
+      const kept = await p3.evaluate(() => ({ on: document.querySelector('[data-po-f="feeOn"]').checked, tn: document.querySelector('[data-po-st="TN"]').checked, pct: document.querySelector('[data-po-f="feePct"]').value, msg: document.querySelector('[data-po-msg]').textContent, fm: document.querySelector('[data-po-feemsg]').textContent }));
+      ok(kept.on && kept.tn && kept.pct === '2.5' && /not allowed/.test(kept.msg) && /not allowed/.test(kept.fm), kind + ': a refused save keeps the ticks and the % as typed (no reset to the saved settings)', kept);
+      await p3.fill('[data-po-f="feePct"]', '3'); await p3.click('[data-po-act="save"]');
       await p3.waitForFunction(() => /Saved/.test((document.querySelector('[data-po-msg]') || {}).textContent || ''), null, { timeout: 8000 }).catch(() => {});
       ok(POKV.v.surcharge && POKV.v.surcharge.on === true && POKV.v.surcharge.states.join() === 'TN' && POKV.v.venmo.handle === 'GrayCo-Sample', kind + ': saved: card fee on for TN; the old Venmo handle kept', POKV.v);
       if (kind === 'phone') ok(ad.wide <= 1, 'phone: no sideways scroll in Admin', ad.wide);
