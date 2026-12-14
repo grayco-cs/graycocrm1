@@ -285268,6 +285268,7 @@ var F = function(e, Re, job, set, upd){
   var C = W._gcCo, L = W._gcCoLink;
   if (!base || typeof upd !== 'function' || !C || !L || typeof L.part !== 'function' || !admin() || !job || !job.id || !C.jobById(job.id)) return base;
   var own = s(job.companyId) && C.valid(job.companyId) ? job.companyId : C.ofJob(job);
+  return base; /* patch NOPART: owner removed the part buttons from Edit Project */
   if (own !== 'construction') return base;
   var btn = { border: '1px solid #cbd5e1', background: '#fff', borderRadius: 999, padding: '3px 10px', font: '700 12px Inter,Arial,sans-serif', cursor: 'pointer', color: '#334155' };
   var kids = [e.jsx('div', { key: 'help', style: { flex: '1 1 100%', font: '12px Inter,Arial,sans-serif', color: '#64748b' }, children: 'Part of this job is mitigation or environmental work? Make a linked job under that company so its money stays separate. Photos are shared.' }), e.jsx('span', { key: 'billl', style: { font: '700 12px Inter,Arial,sans-serif', color: '#334155' }, children: 'Billed to:' }), e.jsx('input', { key: 'bill', 'data-co-partbill': '1', defaultValue: C.get(own).legal || '', placeholder: 'Who pays for that work (usually GrayCo Construction)', title: 'Billed to: who the new job bills (patch PARTLABEL)', style: { flex: '1 1 180px', minWidth: 140, padding: '4px 8px', border: '1px solid #cbd5e1', borderRadius: 6, font: '12px Inter,Arial,sans-serif' } })];
