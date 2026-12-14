@@ -1966,6 +1966,7 @@ async function partnerAction(action, body, ctx){
   if (action === 'p-sched-req') return SY().partner(ctx, body, syDeps(ctx.data));   /* patch SCHEDSYNC */
   if (action === 'p-sched') return SSCH().partner(ctx, body, schedDeps(ctx.data));   /* patch SUBSCHED: 📅 My schedule for this job (list / save / cancel) */
   if (action === 'p-textopt') return pTextOpt(ctx, body);   /* patch SCHEDREVIEW: 📱 "Text me schedule reminders" — the sub's own opt-in */
+  if (action === 'p-bid-file') return pBidFile(sub, body);   /* patch PLANDLHOT: one plan / scope / addendum file — a fresh link on every tap */
   if (action === 'p-bid-zip') return pBidZip(sub, body);   /* patch SUBFLOW: ⬇ All plans (ZIP) */
   if (action === 'p-plan-request') return pPlanRequest(ctx, body);   /* patch SUBPLANS: 📄 Request plans on an awarded job with none shared */
   if (action === 'p-bid-request') return pBidRequest(sub, body);   /* patch PLANREQ: 📩 Request plans / more info */           /* patch BIDPOST: ❓ Ask a question about a job */         /* patch SUBBIDS: send / update their bid (papers first) */
@@ -2263,6 +2264,19 @@ async function pBidAsk(sub, body){   /* patch BIDPOST: a sub's question → the 
   if (!after) throw Fail(502, 'The question could not be sent. Try again.');
   return { ok: true, id: id };
 }
+/* patch PLANDLHOT: the portal's plan / scope / addendum buttons ask for a fresh link on each tap (subportal.js fileUrl: may this sub open it, is it in
+   the store, its real name + type) — the page's own links ran out after 8 hours and a stored file with a wrong type ("pdf") opened as junk */
+async function pBidFile(sub, body){
+  const jobId = bidJobId(body.jobId); if (!jobId) throw Fail(400, 'Pick a job.');
+  const ref = s(body.fileRef); if (!ref || ref.length > 400) throw Fail(404, 'No such file.');
+  const c = await bidCtx(sub);
+  if (!c.linked) throw Fail(403, 'Join GrayCo bids first (📋 Jobs to bid on Home).');
+  if (!c.approved) throw Fail(403, 'Your company is waiting for GrayCo to approve it for bids.');
+  if (!c.sc.jobs[jobId]) throw Fail(403, 'That job is not open to you.');
+  const r = await HUB().fileUrl(c.who, { jobId: jobId, fileRef: ref }, { scope: c.sc });
+  const f = (r && r.file) || {};
+  return { ok: true, name: s(f.name), url: body.download === true ? s(f.downloadUrl) : s(f.url), size: Number(f.size) || 0 };
+}
 async function pBidZip(sub, body){   /* patch SUBFLOW: every plan file of a bid job this sub may open, in one ZIP (subportal.js plansZip) */
   const jobId = bidJobId(body.jobId); if (!jobId) throw Fail(400, 'Pick a job.');
   const c = await bidCtx(sub);
@@ -2270,7 +2284,7 @@ async function pBidZip(sub, body){   /* patch SUBFLOW: every plan file of a bid 
   if (!c.approved) throw Fail(403, 'Your company is waiting for GrayCo to approve it for bids.');
   if (!c.sc.jobs[jobId]) throw Fail(403, 'That job is not open to you.');
   const r = await HUB().plansZip(c.who, { jobId: jobId }, { scope: c.sc });
-  return { ok: true, url: r.url, name: r.name, files: r.files };
+  return { ok: true, url: r.url, name: r.name, files: r.files, list: r.list };   /* patch PLANDLHOT: a big set → the page builds the ZIP */
 }
 /* patch SUBPLANS: 📄 Request plans on a job of theirs that has no plans / documents shared with subs → the estimator's (else the office's)
    🔔 notice + To-Do + a 💬 Job Messages post (subportal.js requestJobPlans) — one open request per sub per job; no text, no e-mail */

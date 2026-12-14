@@ -25,7 +25,7 @@ import { teRows, teApply, teBidsFor, teSuggest, teSplitTop } from './tradeEdit.j
 import { PlanScopeStaff, PsSubScope, psSections } from './PlanScope.jsx';
 import { PsOfferCard, offersFor, offersLoose } from './PsOffer.jsx';   // patch PSOFFER: GrayCo's 💲 offer to THIS sub for one trade (Accept / Counter / Decline)   // patch PLANSCOPE: 📐 scopes from plans · coverage (staff) + the sub's sectioned scope view
 import { psNoPlans, psMailto } from './plansSoon.js';   // patch PLANSSOON   // patch TRADEEDIT: the job page's trade scopes card (staff)
-import { setFileJob } from './plandl.js';   // patch PLANDL: fresh, named, typed plan downloads
+import { setFileJob, zipInBrowser, saveBlob } from './plandl.js';   // patch PLANDL: fresh, named, typed plan downloads
 import { TradeChips as StTradeChips, AreaPicker, areaHas, areaOut, areaFrom, tradesPickedFrom, tradesOut, FinishProfile, finishMissing, AreaFlag, TC as stTC, useTradeList } from './SubTrades.jsx';   // patch SUBTRADES: the master trade list, the service-area picker, "Finish your profile"
 import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEstimateRefs, spFilter, spSignupErr, spRowsOut, spTermsOut, spBlankRow } from './SubPrice.jsx';   // patch SUBPRICE: what a sub does + their prices
 import { WorkTypeChips, WorkTypePills, BidTypePick, KindHead, KindEmpty, splitKinds, isResidentialJob, cleanWorkTypes, PrefStars } from './BidKinds.jsx';   // patch BIDKINDS: commercial / residential bids, a sub's types of work
@@ -1179,6 +1179,20 @@ input:focus, textarea:focus, select:focus { outline: 2px solid ${styles.accent};
 /* ============================================================
    REUSABLE UI
    ============================================================ */
+/* patch PLANDLHOT: "Finish your profile" is a dismissible banner (was a full-page wall that also hid jobs and plans); the form opens in place */
+function FinBanner({ user, showToast, onDone }) {
+  const es = savedLang() === 'es';
+  const [hide, setHide] = useState(() => { try { return sessionStorage.getItem('gcFinHide') === '1'; } catch (e) { return false; } });
+  const [open, setOpen] = useState(false);
+  if (open) return <div data-fin-open="1" style={{ padding: '16px 16px 0' }}><FinishProfile user={user} showToast={showToast} onDone={u2 => { setOpen(false); onDone(u2); }} />
+    <div style={{ textAlign: 'center', marginTop: 8 }}><button type="button" onClick={() => setOpen(false)} style={{ border: 'none', background: 'none', color: '#475569', fontWeight: 600, cursor: 'pointer' }}>{es ? 'Más tarde' : 'Later'}</button></div></div>;
+  if (hide) return null;
+  return <div data-fin-banner="1" role="status" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', background: '#FEF3C7', borderBottom: '1px solid #F59E0B', padding: '10px 16px', fontSize: 14, color: '#78350F' }}>
+    <span style={{ flex: '1 1 240px' }}>✅ {es ? 'Complete su perfil y sus papeles para que su oferta pueda ser aprobada. Puede ver trabajos, descargar planos y licitar ya.' : 'Finish your profile and papers so your bid can be approved. You can see jobs, download plans and bid right now.'}</span>
+    <button type="button" data-fin-go="1" onClick={() => setOpen(true)} style={{ border: 'none', borderRadius: 8, background: '#B45309', color: '#fff', fontWeight: 700, padding: '8px 12px', cursor: 'pointer' }}>{es ? 'Completar perfil' : 'Finish profile'}</button>
+    <button type="button" data-fin-x="1" aria-label="Close" onClick={() => { setHide(true); try { sessionStorage.setItem('gcFinHide', '1'); } catch (e) { /* private mode */ } }} style={{ border: 'none', background: 'none', fontSize: 18, cursor: 'pointer', color: '#78350F' }}>✕</button>
+  </div>;
+}
 /* patch PDFOPEN: a PDF gets 📄 Open (inline in the browser) + ⬇ Download (served as an attachment); any other file keeps its own button */
 function PdfBtns({ t, f, url, onUse, children }) {
   if (!url || !isPdfFile(f)) return children;
@@ -1790,7 +1804,7 @@ function BidApp() {
 
   const isSupplier = user.role === 'supplier';   /* patch SUPPLIER */
   const pendingApproval = (user.role === 'sub' || isSupplier) && !user.approved;
-  const finishGate = !impersonatedFrom && finishMissing(user).length > 0;
+  const finishGate = false;   /* patch PLANDLHOT (owner 12/14: "Let everyone download the plans"): no full-page wall — FinBanner below (jobs, plans and bids stay open) */
   /* patch SUBUX: the "Your next steps" card (Open Jobs / My Documents) and where its buttons go */
   const rcHere = user.role === 'sub' && !impersonatedFrom && !finishGate && !activeJob && (view === 'jobs' || view === 'mySettings');
   const rcOn = rcHere && rcShowing(user, subDocs[user.id], rcPapers);
@@ -2010,6 +2024,7 @@ function BidApp() {
         {(user.role === 'sub' || user.role === 'supplier') && !impersonatedFrom && <DocExpiry lang={lang} docsKey={(subDocs[user.id] || []).map(d => d.id + (d.rejected ? 'x' : '')).join(',')}
           onUpload={ty => { setDocOpen(ty); setActiveJob(null); setView('mySettings'); try { window.scrollTo(0, 0); } catch (e) { /* ignore */ } }} />}   {/* patch SUBAUTO */}
         {!impersonatedFrom && <BidsA2hs lang={lang} user={user} />}   {/* patch A2HS */}
+        {!impersonatedFrom && finishMissing(user).length > 0 && <FinBanner user={user} showToast={showToast} onDone={u2 => { setUser(u2); setUsers(users.map(x => x.id === u2.id ? { ...x, ...u2 } : x)); showToast(Ls('Thanks — your profile is finished.', 'Gracias — su perfil está completo.')); }} />}   {/* patch PLANDLHOT */}
         {/* MAIN CONTENT */}
         <main className="main-pad" style={{ flex: 1, maxWidth: 1280, margin: '0 auto', padding: '40px 28px', width: '100%' }}>
           {finishGate ? (
@@ -3819,7 +3834,12 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
     setZipBusy(true);
     try {
       const r = await api('plans-zip', { jobId: job.id });
-      if (w) { try { w.location = r.url; } catch (e) { openFile(r.url, r.name); } } else openFile(r.url, r.name);
+      if (r && Array.isArray(r.list)) {   /* patch PLANDLHOT: a big plan set — the ZIP is built here, straight from the file store */
+        if (w) { try { w.close(); } catch (e) { /* gone */ } }
+        const blob = await zipInBrowser(r.list);
+        if (!blob) throw new Error(t === T.es ? 'Falta el archivo — pregunte a GrayCo.' : 'File missing — ask GrayCo.');
+        saveBlob(blob, r.name || 'GrayCo plans.zip');
+      } else if (w) { try { w.location = r.url; } catch (e) { openFile(r.url, r.name); } } else openFile(r.url, r.name);
       logDownload('All plans (ZIP)');
     } catch (e) { if (w) { try { w.close(); } catch (x) {} } showToast((e && e.message) || (t === T.es ? 'No se pudo hacer el ZIP' : 'Could not make the ZIP'), 'error'); }
     setZipBusy(false);
@@ -4700,7 +4720,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
                           {a.files.map((f, i) => (
                             <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                            <a href={f.dataUrl} target="_blank" rel="noopener" onClick={() => logDownload(f.name)}
+                            <a href={f.dataUrl} target="_blank" rel="noopener" data-add-open={i} onClick={e => { e.preventDefault(); openFile(f.dataUrl, f.name, { fileRef: f.fileRef || undefined, jobId: job.id }); logDownload(f.name); }}   /* patch PLANDLHOT: a fresh link (the page's ran out after an hour) */
                               style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: styles.accent, fontWeight: 600, textDecoration: 'none' }}>
                               <FileText size={14} /> {f.name}
                             </a>
@@ -4831,6 +4851,9 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                             showToast(t === T.es ? 'El plano aún no ha cargado. Intente de nuevo en un momento.' : 'Plan not yet loaded. Try again in a moment.', 'error');
                             return;
                           }
+                          /* patch PLANDLHOT: the viewer gets a FRESH link (the page's own one ran out an hour after the job opened → "could not load") */
+                          if (hydrated.fileRef) { api('file-url', { jobId: job.id, fileRef: hydrated.fileRef }).then(r => setTakeoffPlan({ ...hydrated, dataUrl: (r && r.file && r.file.url) || hydrated.dataUrl }),
+                            e => { if (e && e.status && e.status !== 404) showToast(e.message, 'error'); else setTakeoffPlan(hydrated); }); return; }
                           setTakeoffPlan(hydrated);
                         }}>
                           📐 {t.measure}

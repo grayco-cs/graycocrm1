@@ -251,7 +251,8 @@ export function openFile(url, name, opt) {
     }, e => {
       if (e && e.status === 410) { closeW(w); onError(PDL_MISSING); return; }
       if (u && !signedExpired(u)) { goLink(opt.download ? downloadUrl(u, fixName(name, typeFor(name))) : u, name, opt.download, w); return; }
-      closeW(w); onError(PDL_EXPIRED);
+      /* patch PLANDLHOT: say the server's real reason (was always "link ran out" — a sub held back for an unfinished profile read that) */
+      closeW(w); onError((e && e.status && e.message) || PDL_EXPIRED);
     });
     return true;
   }

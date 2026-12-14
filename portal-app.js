@@ -551,12 +551,49 @@ function papersBox(docs, url){
     h('div', { class: 'btns' }, [url ? h('a', { class: 'btn', href: url, target: '_blank', rel: 'noopener', text: '📄 ' + t('papersOpen') }) : null, h('button', { type: 'button', class: 'btn', text: t('papers'), on: { click: function(){ var s = document.querySelector('.sheet .x'); if (s) s.click(); goTab('papers'); } } })])]);
 }
 /* patch SUBFLOW: every plan file of the job in one ZIP (a phone opened only the first of several) — the server builds it, a link back */
+/* patch PLANDLHOT: a bid job's file button (data-pfile = the job) → a fresh link from the server on every tap (p-bid-file); the window opens inside
+   the tap so a phone does not block it; the server's own words when it cannot (missing file, not shared) */
+function pfileRef(u){ var m = /\/storage\/v1\/object\/sign\/subportal-files\/([^?#]+)/.exec(String(u || '')); if (!m) return ''; try { return m[1].split('/').map(decodeURIComponent).join('/'); } catch (e) { return m[1]; } }
+document.addEventListener('click', function(ev){
+  var a = ev.target && ev.target.closest ? ev.target.closest('a[data-pfile]') : null; if (!a) return;
+  var ref = pfileRef(a.getAttribute('href')); if (!ref) return;
+  ev.preventDefault();
+  var dl = a.getAttribute('data-pfile-dl') === '1', w = null;
+  if (!dl) { try { w = window.open('', '_blank'); } catch (e) { w = null; } }
+  api('p-bid-file', { jobId: a.getAttribute('data-pfile'), fileRef: ref, download: dl }).then(function(r){
+    if (!r || !r.url) { if (w) try { w.close(); } catch (e) {} toast(LANG === 'es' ? 'Falta el archivo — pregunte a GrayCo.' : 'File missing — ask GrayCo.', true); return; }
+    if (w) { try { w.location.href = r.url; return; } catch (e) { try { w.close(); } catch (x) {} } }
+    var x = document.createElement('a'); x.href = r.url; x.rel = 'noopener'; if (!dl) x.target = '_blank'; document.body.appendChild(x); x.click(); setTimeout(function(){ x.remove(); }, 0);
+  }, function(e){ if (w) try { w.close(); } catch (x) {} toast((e && e.message) || t('failed'), true); });
+}, true);
+/* patch PLANDLHOT: a big plan set's ZIP, built here from fresh signed links (the server cannot zip 60–150 MB in a function) — stored entries */
+function pzipBuild(list){
+  var T = new Uint32Array(256); for (var q = 0; q < 256; q++) { var c = q; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; T[q] = c >>> 0; }
+  function crc(b){ var r = 0xFFFFFFFF; for (var i = 0; i < b.length; i++) r = T[(r ^ b[i]) & 0xFF] ^ (r >>> 8); return (r ^ 0xFFFFFFFF) >>> 0; }
+  var parts = [], cen = [], off = 0, n = 0, miss = [], enc = new TextEncoder(), seen = {};
+  function add(nm, d){ var name = enc.encode(nm), c = crc(d), lh = new DataView(new ArrayBuffer(30)), ch = new DataView(new ArrayBuffer(46));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(12, 0x21, true); lh.setUint32(14, c, true); lh.setUint32(18, d.length, true); lh.setUint32(22, d.length, true); lh.setUint16(26, name.length, true);
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(14, 0x21, true); ch.setUint32(16, c, true); ch.setUint32(20, d.length, true); ch.setUint32(24, d.length, true); ch.setUint16(28, name.length, true); ch.setUint32(42, off, true);
+    parts.push(lh.buffer, name, d); cen.push(ch.buffer, name); off += 30 + name.length + d.length; n++; }
+  return (list || []).reduce(function(p, f){ return p.then(function(){
+    var nm = String(f.name || 'plan').replace(/[\\/:*?"<>|]+/g, '_'), key = (f.folder || '') + '/' + nm.toLowerCase();
+    if (seen[key]) { var m = /^(.*?)(\.[^.]*)?$/.exec(nm); nm = m[1] + ' (' + (++seen[key]) + ')' + (m[2] || ''); } else seen[key] = 1;
+    return (f.url ? fetch(f.url).then(function(r){ return r.ok ? r.arrayBuffer() : null; }) : Promise.resolve(null)).catch(function(){ return null; }).then(function(ab){
+      var d = ab ? new Uint8Array(ab) : null, head = d ? String.fromCharCode.apply(null, Array.prototype.slice.call(d, 0, 64)).trim().toLowerCase() : '';
+      if (!d || !d.length || (d.length < 400 && /^(\{\s*"(statuscode|error|message)"|<!doctype html|<html)/.test(head))) { miss.push(f.name); return; }
+      add((f.folder ? String(f.folder).replace(/[\\/:*?"<>|]+/g, '_') + '/' : '') + nm, d); }); }); }, Promise.resolve()).then(function(){
+    if (!n) return null;
+    if (miss.length) add('MISSING FILES - ask GrayCo.txt', enc.encode('These plan files are listed on the job but did not download. Ask GrayCo to post them again:\r\n\r\n' + miss.map(function(x){ return ' - ' + x; }).join('\r\n') + '\r\n'));
+    var len = 0; cen.forEach(function(x){ len += x.byteLength; }); var e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, n, true); e.setUint16(10, n, true); e.setUint32(12, len, true); e.setUint32(16, off, true);
+    return new Blob(parts.concat(cen, [e.buffer]), { type: 'application/zip' }); });
+}
 function zipBtn(j){
   if ((j.plans || []).length < 2) return null;
   var b = h('button', { type: 'button', class: 'btn sm', 'data-bidzip': j.id, text: t('sfZip'), on: { click: function(){
     var w = null; try { w = window.open('', '_blank'); } catch (e) {}
     busy(b, true); b.textContent = t('sfZipBusy');
-    api('p-bid-zip', { jobId: j.id }).then(function(r){ busy(b, false); b.textContent = t('sfZip'); if (w) { try { w.location = r.url; return; } catch (e) {} } var a = h('a', { href: r.url, target: '_blank', rel: 'noopener' }); document.body.appendChild(a); a.click(); a.remove(); },
+    api('p-bid-zip', { jobId: j.id }).then(function(r){ if (r && r.list) { if (w) try { w.close(); } catch (e) {} return pzipBuild(r.list).then(function(blob){ busy(b, false); b.textContent = t('sfZip'); if (!blob) { toast(LANG === 'es' ? 'Falta el archivo — pregunte a GrayCo.' : 'File missing — ask GrayCo.', true); return; } var u = URL.createObjectURL(blob), x = h('a', { href: u, download: r.name || 'GrayCo plans.zip' }); document.body.appendChild(x); x.click(); x.remove(); setTimeout(function(){ URL.revokeObjectURL(u); }, 60000); }); }   /* patch PLANDLHOT */ busy(b, false); b.textContent = t('sfZip'); if (w) { try { w.location = r.url; return; } catch (e) {} } var a = h('a', { href: r.url, target: '_blank', rel: 'noopener' }); document.body.appendChild(a); a.click(); a.remove(); },
       function(e){ busy(b, false); b.textContent = t('sfZip'); if (w) try { w.close(); } catch (x2) {} toast(e.message, true); }); } } });
   return h('div', { class: 'row', style: 'justify-content:flex-start;margin:6px 0' }, [b]);
 }
@@ -644,12 +681,12 @@ function bidSheet(j){
   kids.push(h('dl', { class: 'info' }, [j.bidDueDate ? h('dt', { text: t('bidDue') }) : null, j.bidDueDate ? h('dd', { 'data-biddue': j.id, text: dueText(j.bidDueDate).replace(t('bidDue') + ' ', '') + (j.bidDueTime ? ' · ' + j.bidDueTime : '') }) : null,
     j.tradesSought ? h('dt', { text: t('tradesLbl') }) : null, j.tradesSought ? h('dd', { text: j.tradesSought }) : null]));
   (j.tradeScopes || []).forEach(function(x){ kids.push(h('div', { class: 'box', 'data-tradescope': x.trade || '' }, [h('b', { text: t('yourTradeScope') + (x.trade ? ' — ' + x.trade : '') }), x.scope ? h('p', { class: 'pre', text: x.scope }) : null].concat((x.files || []).map(function(f){   /* patch PLANREQ-C: the trade's scope files */
-    return h('div', { class: 'doc', 'data-scopefile': f.name }, [h('span', { text: /pdf/.test(f.type) ? '📄' : /image/.test(f.type) ? '🖼️' : /sheet|excel|csv/.test(f.type) ? '📊' : /word/.test(f.type) ? '📝' : '📎' }), h('span', { class: 'grow' }, [h('span', { class: 'n', text: f.name })]), h('a', { class: 'btn', href: f.url, target: '_blank', rel: 'noopener', text: t('open') })]); })))); });
+    return h('div', { class: 'doc', 'data-scopefile': f.name }, [h('span', { text: /pdf/.test(f.type) ? '📄' : /image/.test(f.type) ? '🖼️' : /sheet|excel|csv/.test(f.type) ? '📊' : /word/.test(f.type) ? '📝' : '📎' }), h('span', { class: 'grow' }, [h('span', { class: 'n', text: f.name })]), h('a', { class: 'btn', href: f.url, target: '_blank', rel: 'noopener', 'data-pfile': j.id, text: t('open') })]); })))); });
   [['scopeLbl', j.scope], ['specsLbl', j.specifications], ['notesLbl', j.notes]].forEach(function(r){ if (r[1]) kids.push(h('div', { class: 'box' }, [h('b', { text: t(r[0]) }), h('p', { class: 'pre', text: r[1] })])); });
   if ((j.plansLinks || []).length || (j.plans || []).length) kids.push(h('div', { class: 'box', 'data-bidplans': '1' }, [h('b', { text: t('plansLbl') }), planLinks(j), zipBtn(j)].concat((j.plans || []).map(function(f){
-    return h('div', { class: 'doc' }, [h('span', { text: /pdf/.test(f.type) ? '📄' : /image/.test(f.type) ? '🖼️' : '📎' }), h('span', { class: 'grow' }, [h('span', { class: 'n', text: f.name }), f.category ? h('span', { class: 'muted', text: f.category }) : null]), h('a', { class: 'btn', href: f.url, target: '_blank', rel: 'noopener', text: t('open') })]); }))));
+    return h('div', { class: 'doc' }, [h('span', { text: /pdf/.test(f.type) ? '📄' : /image/.test(f.type) ? '🖼️' : '📎' }), h('span', { class: 'grow' }, [h('span', { class: 'n', text: f.name }), f.category ? h('span', { class: 'muted', text: f.category }) : null]), h('a', { class: 'btn', href: f.url, target: '_blank', rel: 'noopener', 'data-pfile': j.id, text: t('open') }), h('a', { class: 'btn sm', href: f.url, rel: 'noopener', 'data-pfile': j.id, 'data-pfile-dl': '1', text: '⬇' })]); }))));
   if ((j.addenda || []).length) kids.push(h('div', { class: 'box', 'data-bidaddenda': j.id }, [h('b', { text: '📎 ' + t('sfAddenda') })].concat(j.addenda.map(function(a){   /* patch SUBFLOW: the job's addenda, as on the bid site */
-    return h('div', { class: 'doc', 'data-addendum': a.num, style: 'flex-direction:column;align-items:flex-start' }, [h('b', { text: t('sfAddN') + a.num + (a.title ? ' — ' + a.title : '') + (a.date ? ' · ' + dt(a.date) : '') }), a.updatedAt ? h('span', { class: 'muted', 'data-addupd': a.num, text: '✎ ' + t('sfAddUpd') + ' ' + dt(a.updatedAt) }) : null, a.dueTo ? h('span', { class: 'muted', text: '⏰ ' + t('sfDueTo') + ' ' + a.dueTo }) : null, a.dueTo && j.bidDueDate && String(a.dueTo).slice(0, 10) !== j.bidDueDate ? h('b', { 'data-nowdue': a.num, text: '📅 ' + t('sfNowDue') + ' ' + dt(j.bidDueDate) }) : null,   /* patch ADDEDIT: the job's due date moved after the addendum */ a.text ? h('p', { class: 'pre', text: a.text }) : null].concat(a.files.map(function(f){ return h('a', { class: 'btn sm', href: f.url, target: '_blank', rel: 'noopener', text: '📄 ' + f.name }); }))); }))));
+    return h('div', { class: 'doc', 'data-addendum': a.num, style: 'flex-direction:column;align-items:flex-start' }, [h('b', { text: t('sfAddN') + a.num + (a.title ? ' — ' + a.title : '') + (a.date ? ' · ' + dt(a.date) : '') }), a.updatedAt ? h('span', { class: 'muted', 'data-addupd': a.num, text: '✎ ' + t('sfAddUpd') + ' ' + dt(a.updatedAt) }) : null, a.dueTo ? h('span', { class: 'muted', text: '⏰ ' + t('sfDueTo') + ' ' + a.dueTo }) : null, a.dueTo && j.bidDueDate && String(a.dueTo).slice(0, 10) !== j.bidDueDate ? h('b', { 'data-nowdue': a.num, text: '📅 ' + t('sfNowDue') + ' ' + dt(j.bidDueDate) }) : null,   /* patch ADDEDIT: the job's due date moved after the addendum */ a.text ? h('p', { class: 'pre', text: a.text }) : null].concat(a.files.map(function(f){ return h('a', { class: 'btn sm', href: f.url, target: '_blank', rel: 'noopener', 'data-pfile': j.id, text: '📄 ' + f.name }); }))); }))));
   var prb = planReqBox(j); if (prb) kids.push(prb);   /* patch PLANREQ */
   var sec = [h('div', { class: 'row' }, [h('h2', { text: t('yourBid') }), bidPill(j)])];
   if (b) sec.push(h('div', { class: 'mybid' }, [h('b', { text: usd(b.amount) }), h('span', { class: 'muted', text: t('bidSentOn', { d: dt(b.submittedAt) }) + (b.updatedAt && b.updatedAt.slice(0, 16) !== String(b.submittedAt || '').slice(0, 16) ? ' · ' + t('bidUpdOn', { d: dt(b.updatedAt) }) : '') })]));

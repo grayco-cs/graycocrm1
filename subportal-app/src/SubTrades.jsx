@@ -21,15 +21,15 @@ const inp = { width: '100%', boxSizing: 'border-box', padding: '9px 10px', fontS
 const W = {
   en: { other: 'Other trade(s) not on the list — type them here (GrayCo reviews new ones)', areaOther: 'Somewhere else? Type it (GrayCo reviews new ones)', travel: 'Will travel', miles: 'miles from', milesPh: 'e.g. 60',
     areaNeed: 'Pick where you work (at least one area, or "Will travel").', areaLabel: 'Service area — where you work', areaHint: 'Tap every area you cover.',
-    finT: '✅ Finish your profile', finWhy: 'GrayCo approved your account. Before you see jobs and bid, tell us what your company does and where you work. It takes a minute.',
+    finT: '✅ Finish your profile', finWhy: 'GrayCo approved your account. Tell us what your company does and where you work so your bids can be approved. It takes a minute.',
     finTrades: 'Your trade(s) — pick them on GrayCo\'s list', finLoose: 'Some of the trades you typed before are not on GrayCo\'s list: {t}. Pick the closest ones below (what you typed is kept).',
-    finSave: 'Save and see jobs', finSaving: 'Saving…', finPrices: 'Your prices are optional, but they help GrayCo send you the right jobs.', finNeed: 'Please fill in: {f}.', descW: 'what your company does', areaW: 'your service area',
+    finSave: 'Save', finSaving: 'Saving…', finPrices: 'Your prices are optional, but they help GrayCo send you the right jobs.', finNeed: 'Please fill in: {f}.', descW: 'what your company does', areaW: 'your service area',
     tradeW: 'at least one trade', inArea: '📍 In your service area', outArea: '📍 Outside your service area', inAreaS: '📍 in area', outAreaS: 'outside area' },
   es: { other: 'Otro(s) oficio(s) que no están en la lista — escríbalos aquí (GrayCo revisa los nuevos)', areaOther: '¿Otro lugar? Escríbalo (GrayCo revisa los nuevos)', travel: 'Viajo', miles: 'millas desde', milesPh: 'ej. 60',
     areaNeed: 'Escoja dónde trabaja (al menos un área, o "Viajo").', areaLabel: 'Área de servicio — dónde trabaja', areaHint: 'Toque todas las áreas que cubre.',
-    finT: '✅ Complete su perfil', finWhy: 'GrayCo aprobó su cuenta. Antes de ver trabajos y licitar, díganos qué hace su compañía y dónde trabaja. Toma un minuto.',
+    finT: '✅ Complete su perfil', finWhy: 'GrayCo aprobó su cuenta. Díganos qué hace su compañía y dónde trabaja para que sus ofertas puedan ser aprobadas. Toma un minuto.',
     finTrades: 'Su(s) oficio(s) — escójalos en la lista de GrayCo', finLoose: 'Algunos oficios que escribió antes no están en la lista de GrayCo: {t}. Escoja los más parecidos abajo (lo que escribió se guarda).',
-    finSave: 'Guardar y ver trabajos', finSaving: 'Guardando…', finPrices: 'Sus precios son opcionales, pero ayudan a GrayCo a enviarle los trabajos correctos.', finNeed: 'Por favor complete: {f}.', descW: 'qué hace su compañía', areaW: 'su área de servicio',
+    finSave: 'Guardar', finSaving: 'Guardando…', finPrices: 'Sus precios son opcionales, pero ayudan a GrayCo a enviarle los trabajos correctos.', finNeed: 'Por favor complete: {f}.', descW: 'qué hace su compañía', areaW: 'su área de servicio',
     tradeW: 'al menos un oficio', inArea: '📍 En su área de servicio', outArea: '📍 Fuera de su área de servicio', inAreaS: '📍 en su área', outAreaS: 'fuera de su área' }
 };
 export function stW() { return W[curLang() === 'es' ? 'es' : 'en']; }

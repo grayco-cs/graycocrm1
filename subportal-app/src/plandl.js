@@ -109,3 +109,41 @@ let curJob = '';
 /** The job the person has open (its files get a fresh link through file-url). */
 export function setFileJob(id) { curJob = str(id); }
 export function fileJob() { return curJob; }
+
+/* patch PLANDLHOT: ⬇ All plans (ZIP) for a big plan set — the server hands back fresh signed links (it cannot zip 60–150 MB inside a function);
+   the page fetches each file straight from the file store and builds a stored (uncompressed) ZIP as a Blob. A file that does not come back is
+   listed in "MISSING FILES - ask GrayCo.txt", never put in as an error page. */
+let CRC_T = null;
+function crc32(buf, c0) {
+  if (!CRC_T) { CRC_T = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; CRC_T[n] = c >>> 0; } }
+  let r = (c0 === undefined ? 0 : c0) ^ 0xFFFFFFFF;
+  for (let i = 0; i < buf.length; i++) r = CRC_T[(r ^ buf[i]) & 0xFF] ^ (r >>> 8);
+  return (r ^ 0xFFFFFFFF) >>> 0;
+}
+export async function zipInBrowser(list, onStep) {
+  const parts = [], central = [], seen = {}, missing = [], enc = new TextEncoder();
+  let off = 0, n = 0;
+  const add = (nm, data) => {
+    const name = enc.encode(nm), c = crc32(data);
+    const lh = new DataView(new ArrayBuffer(30)); lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(12, 0x21, true);
+    lh.setUint32(14, c, true); lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true);
+    const ch = new DataView(new ArrayBuffer(46)); ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(14, 0x21, true);
+    ch.setUint32(16, c, true); ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true); ch.setUint32(42, off, true);
+    parts.push(lh.buffer, name, data); central.push(ch.buffer, name); off += 30 + name.length + data.length; n++;
+  };
+  for (const f of (list || [])) {
+    let nm = String(f.name || 'plan').replace(/[\\/:*?"<>|]+/g, '_'); const k = (f.folder || '') + '/' + nm.toLowerCase();
+    if (seen[k]) { const m = /^(.*?)(\.[^.]*)?$/.exec(nm); nm = m[1] + ' (' + (++seen[k]) + ')' + (m[2] || ''); } else seen[k] = 1;
+    let data = null;
+    try { if (f.url) { const r = await fetch(f.url); if (r.ok) data = new Uint8Array(await r.arrayBuffer()); } } catch (e) { data = null; }
+    if (!data || !data.length || (data.length < 400 && looksErr(data))) { missing.push(f.name); continue; }
+    add((f.folder ? String(f.folder).replace(/[\\/:*?"<>|]+/g, '_') + '/' : '') + nm, data);
+    if (onStep) onStep(n, list.length);
+  }
+  if (!n) return null;
+  if (missing.length) add('MISSING FILES - ask GrayCo.txt', enc.encode('These plan files are listed on the job but did not download. Ask GrayCo to post them again:\r\n\r\n' + missing.map(x => ' - ' + x).join('\r\n') + '\r\n'));
+  let cdLen = 0; central.forEach(x => { cdLen += x.byteLength; });
+  const e = new DataView(new ArrayBuffer(22)); e.setUint32(0, 0x06054b50, true); e.setUint16(8, n, true); e.setUint16(10, n, true); e.setUint32(12, cdLen, true); e.setUint32(16, off, true);
+  return new Blob(parts.concat(central, [e.buffer]), { type: 'application/zip' });
+}
+function looksErr(b) { const h = String.fromCharCode.apply(null, Array.prototype.slice.call(b, 0, 64)).trim().toLowerCase(); return /^(\{\s*"(statuscode|error|message)"|<!doctype html|<html)/.test(h); }

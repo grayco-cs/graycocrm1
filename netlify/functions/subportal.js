@@ -120,7 +120,11 @@ function subJobView(j, trades, planItems){
     v.contacts = c;
   }
   const mine = (Array.isArray(trades) ? trades : []).map(function(x){ return low(x); }).filter(Boolean);   /* arr() keeps objects only */
-  if (Array.isArray(v.tradeScopes) && mine.length) v.tradeScopes = v.tradeScopes.filter(function(ts){ const t = low(ts && ts.trade); return !t || mine.some(function(m){ return t.indexOf(m) > -1 || m.indexOf(t) > -1; }); });
+  /* patch PLANDLHOT (a Septic sub on the Belltower job: "I can not get septic to load"): the job's trade names ("Septic") and the sub's master-list
+     trade ("Civil & underground utilities") rarely share a word, so the filter left the sub with NO scope and its files refused (404). Only their
+     trades' scopes when one matches; none matches → every trade's scope (GrayCo's own scope text, never another sub's data). */
+  if (Array.isArray(v.tradeScopes) && mine.length) { const tsMine = v.tradeScopes.filter(function(ts){ const t = low(ts && ts.trade); return !t || mine.some(function(m){ return t.indexOf(m) > -1 || m.indexOf(t) > -1; }); });
+    if (tsMine.some(function(ts){ return s(ts && ts.trade) && (s(ts.scope) || (Array.isArray(ts.files) && ts.files.length)); })) v.tradeScopes = tsMine; }
   if (Array.isArray(v.tradeScopes)) v.tradeScopes = v.tradeScopes.map(function(ts){ return pick(ts, ['id', 'trade', 'scope', 'files', 'closed']); })   /* patch TRADEEDIT: + closed ("Closed for new bids") · patch PLANREQ-C: + the trade's scope files */
     .filter(function(ts){ return s(ts.scope) || (Array.isArray(ts.files) && ts.files.length); });   /* patch QAA: a trade with no scope written yet is not an empty box on the sub's page (the trades are listed under "We are bidding") */
   if (Array.isArray(v.addenda)) v.addenda = v.addenda.filter(function(a){ return a && a.publishedAt; }).map(function(a){ return pick(a, ['num', 'date', 'title', 'text', 'files', 'dueFrom', 'dueTo', 'publishedAt', 'updatedAt']); });   /* patch ADDEDIT: + updatedAt ("Updated <date>"; never its history) */
@@ -2824,6 +2828,7 @@ function dueOver(j, nowMs){ const t = dueAt(j); return !!t && (nowMs || Date.now
 /* patch SUBFLOW: "⬇ All plans (ZIP)" — every plan file the sub may open on the job, in one ZIP (a phone opened only the first of several
    files). Built once per set of files (kept in the bucket under zips/), a signed 8-hour link back. Stored (no compression: plans are PDFs). */
 const ZIP_MAX = 150 * 1024 * 1024;
+const ZIP_FN_MAX = 20 * 1024 * 1024, ZIP_BROWSER_MAX = 1200 * 1024 * 1024;   /* patch PLANDLHOT: over 20 MB the page builds the ZIP (see plansZip) */
 function crc32(buf){ let c, r = 0xFFFFFFFF; if (!crc32.T) { crc32.T = []; for (let n = 0; n < 256; n++) { c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; crc32.T[n] = c >>> 0; } } for (let i = 0; i < buf.length; i++) r = crc32.T[(r ^ buf[i]) & 0xFF] ^ (r >>> 8); return (r ^ 0xFFFFFFFF) >>> 0; }
 function zipBuild(files){
   const parts = [], central = []; let off = 0; const seen = {};
@@ -2851,6 +2856,18 @@ async function plansZip(who, body, ctx){
   items = items.filter(function(f){ return f && s(f.fileRef); }).slice(0, 300);
   if (!items.length) throw Fail(404, 'No plan files on this job yet.');
   const total = items.reduce(function(t, f){ return t + (Number(f.size) || 0); }, 0);
+  /* patch PLANDLHOT: a big plan set is NOT zipped in this function — fetching + re-uploading 60–150 MB does not fit the function's ~10 s / the
+     file store's 50 MB upload limit (the sub saw "Could not make the ZIP" / a timeout). Over ZIP_FN_MAX (or asked by a page that can) the answer
+     is the list of fresh signed links and the page builds the ZIP itself, straight from the file store. */
+  if (total > ZIP_FN_MAX || body.list === true || items.some(function(f){ return !(Number(f.size) > 0); })) {   /* a size not known (a plan copied from the CRM is saved with size 0) → the page builds it */
+    if (total > ZIP_BROWSER_MAX) throw Fail(413, 'The plan set is too big for one ZIP (' + Math.round(total / 1048576) + ' MB) — download the files one by one.');
+    const L = items.map(function(f){ const ext = PDL().extOf(f.name) && PDL().TYPES[PDL().extOf(f.name)] ? '' : (PDL().refExt(f.fileRef) || PDL().extFromType(f.type));
+      return { name: PDL().fixName(f.name, ext ? 'x.' + ext : f.fileRef, f.type), folder: s(f.category) && !/^plans?$/i.test(s(f.category)) ? s(f.category) : '', size: Number(f.size) || 0, fileRef: s(f.fileRef) }; });
+    await signAll(L);
+    const nameZ = (s(job.title) || 'GrayCo plans').replace(/[^A-Za-z0-9 ._-]+/g, '').trim().slice(0, 80) + ' - plans.zip';
+    if (!who.isAdmin) { try { await upsertRows([rowFor('activity', { id: 'a_zip_' + crypto.randomBytes(5).toString('hex'), jobId: jobId, userId: who.profile.id, userName: s(who.profile.name), userCompany: s(who.profile.company), kind: 'download', planName: 'All plans (ZIP)', at: new Date().toISOString() })], who.email); } catch (e) {} }
+    return { ok: true, name: nameZ, files: L.length, size: total, list: L.map(function(f){ return { name: f.name, folder: f.folder, size: f.size, url: /^https:\/\//.test(s(f.dataUrl)) ? f.dataUrl : '' }; }) };
+  }
   if (total > ZIP_MAX) throw Fail(413, 'The plan set is too big for one ZIP (' + Math.round(total / 1048576) + ' MB) — download the files one by one.');
   /* patch PLANDL: every entry is named with its real extension (a plan copied from the CRM kept a name like "Architectural Drawings");
      the key carries the names too, so a ZIP built before with extension-less entries is not handed out again */
@@ -4729,7 +4746,9 @@ async function spHandler(event) {
       /* patch SUBTRADES: no job list / bids until the profile is finished — only job keys asked → 428 finish_profile; mixed with the
          profile keys → those keys come back empty with the same code (the profile still loads, so the step can show) */
       const stJob = function(k){ return /^(jobs|bids|mquotes|invites|questions|estimates|messages|activity|acks|links)$/.test(k); };
-      let stHeld = null; try { stGate(who); } catch (e) { if (keys.every(stJob)) throw e; stHeld = e.extra; }
+      /* patch PLANDLHOT (owner 12/14: "Let everyone download the plans"): an unfinished profile never holds the job list back any more —
+         the step is a dismissible banner ("me" still says finish) */
+      const stHeld = null;
       const data = {};
       for (const k of keys) {
         if (stHeld && stJob(k)) { data[k] = []; continue; }
@@ -4741,7 +4760,7 @@ async function spHandler(event) {
     }
     if (action === 'save') {
       const key = s(body.key);
-      if (['bids', 'mquotes', 'questions', 'acks', 'estimates'].indexOf(key) > -1) stGate(who);   /* patch SUBTRADES: "Finish your profile" first */
+      /* patch PLANDLHOT: bids / quotes / questions / acknowledgements go in with an unfinished profile (GrayCo's approval checks it) */
       if (COLLECTIONS.indexOf(key) > -1) { const out = await saveCollection(who, key, body.upsert, body.del, ctx); if (ctx.stQueue) await TRV().queueFrom(ctx.stQueue); if (ctx.stSelf) await stSelfMirror(ctx.stSelf); return J(200, out); }
       if (KEYED.indexOf(key.split(':')[0]) > -1) { const out = await saveKeyed(who, key, body.value === undefined ? null : body.value, ctx); if (ctx.afterSave) { try { await ctx.afterSave(); } catch (e) { console.warn('[subportal] plans ready', e.message); } } return J(200, out); }
       return J(400, { error: 'Unknown record: ' + key });
@@ -4765,7 +4784,7 @@ async function spHandler(event) {
       if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });
       return J(200, await plansImport(who, body));
     }
-    if (['request-plans', 'bid-intent', 'plans-zip', 'file-url', 'bid-note', 'my-work'].indexOf(action) > -1) stGate(who);   /* patch SUBTRADES */
+    /* patch PLANDLHOT: plans, plan requests, ZIPs, bid intent / notes are never held for an unfinished profile (was stGate → 428) */
     if (action === 'request-plans') return J(200, await requestPlans(who, body, ctx));
     /* patch BIDREMIND2: ✋ I'm bidding / 🚫 Not bidding, and the sub's own bid-due reminders (🔔) */
     if (action === 'bid-intent' || action === 'my-bidstate' || action === 'notes-read') {
