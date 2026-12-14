@@ -121,7 +121,7 @@ async function keep(who, p, jobId, job, x, P, d){
     { collection: 'activity', id: 'pw_' + id, user_id: me, job_id: jobId, data: { id: 'pw_' + id, jobId: jobId, userId: me, userName: s(p.name), userCompany: s(p.company), kind: 'paperwait', why: short(P), at: now } }], who.email || 'bid site');
   if (tell) { try { await notify(p, job, P, d); } catch (e) { console.warn('[paperwait] notify', e && e.message); } }
 }
-async function notify(p, job, P, d){
+async function notify(p, job, P, d, o){   /* o.ask (patch PLANDLHOT): GrayCo pressed 📨 Request papers → also the sub's portal notice */
   const CQ = require('./custquiet.js'), link = s(d.bidsUrl) || 'https://bids.grayco-cs.com';
   const line = 'GrayCo can\'t approve your bid for ' + (s(job.title) || 'the job') + ' — we need a valid ' + papersList(P) + ' on file (' + P.map(what).join('; ') + '). Upload it here: ' + link;
   const out = { mailed: false, texted: false };
@@ -129,7 +129,7 @@ async function notify(p, job, P, d){
     const html = d.mailHtml ? d.mailHtml('Your bid needs your papers to be approved', [line.replace(/ Upload it here: \S+$/, '.'), 'Your bid is in — GrayCo can approve it as soon as your papers are on file.'], { href: link, label: 'Upload my papers' })
       : '<p>' + line + '</p>';
     /* patch SUBQUIET: through the sub-notice gate — the bid site shows the refusal and the waiting draft (portal); e-mail only when urgent */
-    const g = await require('./subnotify.js').send({ kind: 'paper_request', to: s(p.email), subject: 'GrayCo: your bid needs a valid ' + papersList(P), html: html, portalDone: true, jobId: s(job.id), userId: s(p.id), ref: 'paperwait|' + s(job.id),
+    const g = await require('./subnotify.js').send({ kind: 'paper_request', to: s(p.email), subject: 'GrayCo: your bid needs a valid ' + papersList(P), html: html, portalDone: !(o && o.ask), jobId: s(job.id), userId: s(p.id), ref: 'paperwait|' + s(job.id),
       send: function(to, sj, h){ return CQ.run('subdoc', function(){ return d.sendMail(to, sj, h); }); } });
     out.mailed = g.mail === 'sent'; out.gate = g.mail;
   }

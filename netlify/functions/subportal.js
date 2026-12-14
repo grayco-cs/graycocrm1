@@ -4869,7 +4869,7 @@ async function spHandler(event) {
         link: function(inv){ return inv && s(inv.token) && !inv.usedAt ? PORTAL_ORIGIN + '/?invite=' + s(inv.token) + '&job=' + encodeURIComponent(s(inv.jobId)) + (s(inv.as) === 'supplier' ? '&as=supplier' : '') : PORTAL_ORIGIN + '/'; },
         send: function(n){ return require('./_lib/subnotify.js').send(n); },
         optedOut: async function(ph){ try { const st = await require('./missed-call.js')._test.stateGet(); return !!((st && st.optout) || {})[ph]; } catch (er) { return true; } } };
-      if (body.op === 'send') return J(200, await AP.sendAll(d, who.email));
+      if (body.op === 'send' || body.op === 'retry') return J(200, await AP.sendAll(d, who.email, body.op === 'retry'));
       return J(200, AP.view(await AP.list(d))); }
     if (action === 'bid-paperhold') { if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' }); const jobId = s(body.jobId); if (!okId(jobId)) return J(400, { error: 'Pick a job.' });
       const out = {}; for (const r of (await listRows([eq('collection', 'bids'), eq('job_id', jobId)])).slice(0, 80)) { const d = r.data || {}; if (d.accepted || d.rejected || d.withdrawn) continue; const ph = await apprHold(s(d.userId), jobId); if (ph.length) out[s(d.id || r.id)] = ph; }
@@ -4879,7 +4879,10 @@ async function spHandler(event) {
       const jr = await getRow('jobs', s(d.jobId)), job = (jr && jr.data) || { id: s(d.jobId) }, PW = require('./_lib/paperwait.js');
       const h = await PW.approvalHold(job, pwDeps(s(p.id), p), { profileMissing: stMustFinish(p) ? stMissing(p) : [] });
       if (!h.list.length) return J(200, { ok: true, nothing: true });
-      const r = h.papers.length ? await PW.notify(p, job, h.papers, pwDeps(s(p.id), p)) : { mailed: false, texted: false };
+      const day = new Date(Date.now() - 6 * 3600e3).toISOString().slice(0, 10), askId = s(p.id) + '--' + s(d.jobId) + '--' + day;   /* once per sub per job per day */
+      if (await getRow('paperask', askId)) return J(200, { ok: true, asked: h.list, already: true, mailed: false, texted: false });
+      await upsertRows([{ collection: 'paperask', id: askId, user_id: s(p.id), job_id: s(d.jobId), data: { id: askId, by: who.email, at: new Date().toISOString(), what: h.list } }], who.email);
+      const r = h.papers.length ? await PW.notify(p, job, h.papers, pwDeps(s(p.id), p), { ask: true }) : { mailed: false, texted: false };
       return J(200, { ok: true, asked: h.list, mailed: !!r.mailed, texted: !!r.texted, gate: s(r.gate) }); }
     if (action === 'bid-perm' || action === 'bid-parts' || action === 'bid-manual' || action === 'bid-invite' || action === 'bid-acct' || action === 'bid-manual-edit' || action === 'bid-manual-withdraw' || action === 'bid-manual-gone' || action === 'email-bid-quote' || action === 'email-bid-move') {   /* patch BIDMANUAL */   /* patch MAILQUOTE2: + email-bid-move */   /* patch MAILQUOTE: + email-bid-quote */
       if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });

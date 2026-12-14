@@ -1185,14 +1185,15 @@ function ApologyCard({ showToast }) {
   const [d, setD] = useState(null), [busy, setBusy] = useState(false), [open, setOpen] = useState(false);
   const load = () => api('apology-invites', { op: 'list' }).then(setD, () => setD(null));
   useEffect(() => { load(); }, []);   // eslint-disable-line
-  if (!d || !d.ok || !d.waiting) return null;
+  if (!d || !d.ok || (!d.waiting && !d.failed)) return null;
   return <div data-apology="1" style={{ border: '2px solid #F59E0B', background: '#FFFBEB', borderRadius: 12, padding: 16, marginBottom: 16 }}>
     <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 4 }}>🙏 Resend invites — apology</div>
     <div style={{ fontSize: 13, color: '#78350F', marginBottom: 8 }}>{d.waiting} people invited in the last {d.days} days still get it — {d.jobs.map(j => `${j.job} (${j.waiting})`).join(' · ')}. Never to staff or customers; texts wait for 7 AM; each person once per job.</div>
     <div data-apology-preview="1" style={{ fontSize: 13, background: '#fff', border: '1px solid #FCD34D', borderRadius: 8, padding: 10, whiteSpace: 'pre-wrap', marginBottom: 8 }}>{d.preview}</div>
-    {open && <div data-apology-list="1" style={{ fontSize: 12, maxHeight: 220, overflow: 'auto', marginBottom: 8 }}>{d.people.map(p => <div key={p.email + p.jobId}>{p.sent ? '✓ ' : '• '}{p.company || p.email} — {p.job}</div>)}</div>}
+    {open && <div data-apology-list="1" style={{ fontSize: 12, maxHeight: 220, overflow: 'auto', marginBottom: 8 }}>{d.people.map(p => <div key={p.email + p.jobId}>{p.sent ? '✓ ' : p.failed ? '✕ ' : '• '}{p.company || p.email} — {p.job}</div>)}</div>}
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-      <Btn size="sm" data-apology-send="1" disabled={busy} onClick={async () => { setBusy(true); try { const r = await api('apology-invites', { op: 'send' }); showToast(`Sent ${r.sent} · waiting for 7 AM ${r.queued} · portal only ${r.skipped}${r.failed ? ' · failed ' + r.failed : ''}`); await load(); } catch (e) { showToast(e.message, 'error'); } setBusy(false); }}>{busy ? 'Sending…' : `Send to ${d.waiting}`}</Btn>
+      {d.waiting > 0 && <Btn size="sm" data-apology-send="1" disabled={busy} onClick={async () => { setBusy(true); try { const r = await api('apology-invites', { op: 'send' }); showToast(`Sent ${r.sent} · waiting for 7 AM ${r.queued} · portal only ${r.skipped}${r.failed ? ' · failed ' + r.failed : ''}`); await load(); } catch (e) { showToast(e.message, 'error'); } setBusy(false); }}>{busy ? 'Sending…' : `Send to ${d.waiting}`}</Btn>}
+      {d.failed > 0 && <Btn size="sm" variant="ghost" data-apology-retry="1" disabled={busy} onClick={async () => { setBusy(true); try { const r = await api('apology-invites', { op: 'retry' }); showToast(`Sent ${r.sent} · waiting for 7 AM ${r.queued}${r.failed ? ' · failed again ' + r.failed : ''}`); await load(); } catch (e) { showToast(e.message, 'error'); } setBusy(false); }}>{`Retry failed (${d.failed})`}</Btn>}
       <Btn size="sm" variant="ghost" onClick={() => setOpen(!open)}>{open ? 'Hide list' : 'Who gets it'}</Btn>
     </div>
   </div>;
@@ -5047,7 +5048,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
 
                     {paperHold[b.id] && !b.accepted && !b.rejected && <div data-paperhold={b.id} style={{ marginTop: 10, padding: '8px 10px', borderRadius: 8, background: '#FEF3C7', border: '1px solid #F59E0B', fontSize: 13, color: '#78350F', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                       <span style={{ flex: '1 1 220px' }}>⚠ {Ls('Paperwork missing: ', 'Faltan papeles: ')}{paperHold[b.id].join(', ')} — {Ls('this bid cannot be approved until it is on file.', 'esta oferta no se puede aprobar hasta tenerlos.')}</span>
-                      <Btn size="sm" variant="ghost" data-paperask={b.id} onClick={async () => { try { const r = await api('bid-papers-ask', { bidId: b.id }); showToast(r.nothing ? Ls('Their papers are complete now.', 'Sus papeles ya están completos.') : Ls('Papers requested', 'Papeles solicitados') + (r.mailed ? ' — ' + Ls('e-mailed', 'por correo') : '') + (r.texted ? ' · ' + Ls('texted', 'por texto') : '')); } catch (e) { showToast(e.message, 'error'); } }}>📨 {Ls('Request papers', 'Pedir papeles')}</Btn>
+                      <Btn size="sm" variant="ghost" data-paperask={b.id} onClick={async () => { try { const r = await api('bid-papers-ask', { bidId: b.id }); showToast(r.nothing ? Ls('Their papers are complete now.', 'Sus papeles ya están completos.') : r.already ? Ls('Already asked today.', 'Ya se pidió hoy.') : Ls('Papers requested', 'Papeles solicitados') + (r.mailed ? ' — ' + Ls('e-mailed', 'por correo') : '') + (r.texted ? ' · ' + Ls('texted', 'por texto') : '')); } catch (e) { showToast(e.message, 'error'); } }}>📨 {Ls('Request papers', 'Pedir papeles')}</Btn>
                     </div>}   {/* patch PLANDLHOT (owner 12/14): bids go in without papers; approval waits for them */}
                     {bmCan && <div style={{ marginTop: 10, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       {b.partial && <Btn size="sm" variant="success" data-bid-more={b.id} onClick={() => setBmPick(bmPick === b.id ? null : b.id)}>{Ls('Accept more / change', 'Aceptar más / cambiar')}</Btn>}
@@ -7584,7 +7585,7 @@ function ReadyChecklist({ t, user, docs, pending, onGo }) {
       <div style={{ fontWeight: 800, fontSize: 17, color: styles.text }}>{es ? 'Sus próximos pasos' : 'Your next steps'} <span style={{ fontWeight: 600, fontSize: 14, color: styles.text2 }}>· {st.done} {es ? 'de 3 listos' : 'of 3 done'}</span></div>
       <div style={{ fontSize: 14, color: styles.text2, marginTop: 2 }}>{pending
         ? (es ? 'GrayCo está revisando su cuenta. Mientras tanto, termine estos pasos — así puede licitar en cuanto lo aprueben.' : 'GrayCo is reviewing your account. Meanwhile, finish these steps — then you can bid as soon as you are approved.')
-        : (es ? 'Termine estos 3 pasos para poder enviar ofertas.' : 'Finish these 3 steps so your bids can go through.')}</div>
+        : (es ? 'Termine estos 3 pasos para que GrayCo pueda aprobar sus ofertas.' : 'Finish these 3 steps so GrayCo can approve your bids.')}</div>
       <div style={{ marginTop: 10 }}>
         {rows.map((r, i) => (
           <div key={r.k} data-ready-step={r.k} data-ready-ok={r.ok ? '1' : '0'} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '10px 0', borderTop: i ? `1px solid ${styles.border}` : 'none' }}>
@@ -7738,7 +7739,7 @@ const DN_W = {
     autoPolicy: 'Auto policy # (if any)', autoCsl: 'Auto — combined single limit ($)', eff: 'Effective date', exp: 'Expiration date', agent: 'Agent name', agentPhone: 'Agent phone', holder: 'Is GrayCo listed as certificate holder / additional insured?', yes: 'Yes', no: 'No', pick: '— pick one —',
     legalName: 'Legal name (as on your tax return)', businessName: 'Business name / DBA (if different)', taxClass: 'Tax classification', address: 'Address, city, state, ZIP', tinType: 'Tax ID type', tin: 'Tax ID number (9 digits)', tinWhy: 'Kept private — GrayCo shows only the last 4.',
     signName: 'Type your full name to sign', signDate: 'Date', send: 'Send to GrayCo', cancel: 'Cancel', sending: 'Sending…',
-    pMissing: '⚠ Your {p} is missing — bids can\'t go through until it\'s updated.', pExpired: '⚠ Your {p} expired {d} — bids can\'t go through until it\'s updated.', pDenied: '⚠ GrayCo couldn\'t accept your {p} — bids can\'t go through until it\'s updated.',
+    pMissing: '⚠ Your {p} is missing — GrayCo can\'t approve your bids until it\'s updated (you can still bid).', pExpired: '⚠ Your {p} expired {d} — GrayCo can\'t approve your bids until it\'s updated (you can still bid).', pDenied: '⚠ GrayCo couldn\'t accept your {p} — GrayCo can\'t approve your bids until it\'s updated (you can still bid).',
     wait: '⏳ Your bid for {j} is kept as a draft — it can\'t go through until GrayCo has a valid {p} on file.', ready: '✓ Your papers are on file — your bid for {j} is ready to send.', sendBid: '📨 Send my bid', pUp: '📷 Upload it', sent: '✓ Your bid for {j} was sent to GrayCo.',
     pWarn: 'ℹ No current workers\' comp on file — your bids still go through. If you have employees, upload your WC certificate; if you\'re exempt (sole proprietor, no employees), upload your exemption or tick "I\'m exempt" on the bid form.' },
   es: { head: '⚠ GrayCo no pudo aceptar su {p} ({f}, {d})', up: '📷 Subir una copia más clara', type: '✍ Escribirlo a mano', ok: '✓ GrayCo recibió el {p} que escribió{m} — lo van a revisar.', note: 'GrayCo revisa lo que escriba antes de que cuente.',
@@ -7746,7 +7747,7 @@ const DN_W = {
     autoPolicy: 'Póliza de auto # (si tiene)', autoCsl: 'Auto — límite combinado ($)', eff: 'Fecha de inicio', exp: 'Fecha de vencimiento', agent: 'Nombre del agente', agentPhone: 'Teléfono del agente', holder: '¿GrayCo aparece como titular del certificado / asegurado adicional?', yes: 'Sí', no: 'No', pick: '— escoja —',
     legalName: 'Nombre legal (como en su declaración de impuestos)', businessName: 'Nombre del negocio / DBA (si es diferente)', taxClass: 'Clasificación de impuestos', address: 'Dirección, ciudad, estado, código postal', tinType: 'Tipo de número de impuestos', tin: 'Número de impuestos (9 dígitos)', tinWhy: 'Privado — GrayCo muestra solo los últimos 4.',
     signName: 'Escriba su nombre completo para firmar', signDate: 'Fecha', send: 'Enviar a GrayCo', cancel: 'Cancelar', sending: 'Enviando…',
-    pMissing: '⚠ Falta su {p} — sus ofertas no pueden pasar hasta que lo actualice.', pExpired: '⚠ Su {p} venció el {d} — sus ofertas no pueden pasar hasta que lo actualice.', pDenied: '⚠ GrayCo no pudo aceptar su {p} — sus ofertas no pueden pasar hasta que lo actualice.',
+    pMissing: '⚠ Falta su {p} — GrayCo no puede aprobar sus ofertas hasta que lo actualice (puede licitar igual).', pExpired: '⚠ Su {p} venció el {d} — GrayCo no puede aprobar sus ofertas hasta que lo actualice (puede licitar igual).', pDenied: '⚠ GrayCo no pudo aceptar su {p} — GrayCo no puede aprobar sus ofertas hasta que lo actualice (puede licitar igual).',
     wait: '⏳ Su oferta para {j} está guardada como borrador — no puede pasar hasta que GrayCo tenga un {p} válido.', ready: '✓ Sus documentos están en archivo — su oferta para {j} está lista.', sendBid: '📨 Enviar mi oferta', pUp: '📷 Subirlo', sent: '✓ Su oferta para {j} se envió a GrayCo.',
     pWarn: 'ℹ No tenemos compensación de trabajadores vigente — sus ofertas sí pasan. Si tiene empleados, suba su certificado; si está exento (dueño único, sin empleados), suba su exención o marque "Estoy exento" en la oferta.' },
 };
@@ -8082,7 +8083,7 @@ function SubSettings({ t, user, subDocs, setSubDocs, bids, jobs, showToast, onSa
           padding: '12px 16px', marginBottom: 16, fontSize: 13, color: styles.red,
           display: 'flex', alignItems: 'center', gap: 8,
         }}>
-          <AlertCircle size={16} style={{ flex: '0 0 16px' }} /> <span data-docs-missing="1"><strong>{Ls('Needed before your bids go through:', 'Falta para que sus ofertas pasen:')}</strong> {ssBad.join(', ')}</span>
+          <AlertCircle size={16} style={{ flex: '0 0 16px' }} /> <span data-docs-missing="1"><strong>{Ls('Needed before GrayCo can approve your bids:', 'Falta para que GrayCo apruebe sus ofertas:')}</strong> {ssBad.join(', ')}</span>
         </div>
       )}
 

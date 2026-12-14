@@ -9,7 +9,8 @@
         (valid ZIP, same bytes, a missing file listed) — 60 MB set
      E. the paperwork check refused the BID → the bid goes in (soft) and APPROVAL waits: apprHold lists "W-9 missing" etc.
      F. 🙏 apology: never staff / customers, only the last 7 days, one per person per job, a second Send sends nothing
-     G. portal: plan / scope / addendum buttons ask p-bid-file for a fresh link (source + server action present) */
+     G. portal: plan / scope / addendum buttons ask p-bid-file for a fresh link (source + server action present)
+     F2. a failed apology send is recorded failed and retried (Retry failed), only successes count · H. the 🙏 card on the CRM's ✅ Approvals */
 import { createRequire } from 'module';
 import assert from 'assert';
 import fs from 'fs'; import path from 'path'; import http from 'http'; import https from 'https'; import crypto from 'crypto'; import os from 'os';
@@ -120,6 +121,22 @@ await t('F. 🙏 apology: staff / customers / old invites / archived skipped; on
   assert.strictEqual(r2.sent, 0); assert.strictEqual(r2.already, 2); assert.strictEqual(sent.length, 2);
   assert.ok(/action === 'apology-invites'\) \{ if \(!who\.isAdmin \|\| !\(await sgRole\(who\)\)\.admin\)/.test(SRC), 'Admins only');
 });
+await t('F2. 🙏 a FAILED send is not marked done: recorded failed, "Retry failed (1)" sends it; once sent, never again', async () => {
+  const AP = require(path.join(ROOT, 'netlify/functions/_lib/apology.js'));
+  const now = Date.now(), led = new Map(), sent = []; let fail = true;
+  const inv = [{ id: 'j1', jobId: JOB.id, email: 'x@sub.test', createdAt: new Date(now - 864e5).toISOString() }, { id: 'j2', jobId: JOB.id, email: 'y@sub.test', createdAt: new Date(now - 864e5).toISOString() }];
+  const d = { listRows: async () => inv.map(x => ({ data: x })), eq: () => '', now: () => now, getRow: async (c, id) => c === 'jobs' ? { data: JOB } : c === 'apology' ? (led.get(id) || null) : null,
+    upsertRows: async rows => rows.forEach(r => led.set(r.id, r)), staffEmails: async () => new Set(), isCustomer: async () => false, jobOpen: () => true, link: () => 'https://bids.grayco-cs.com/', optedOut: async () => false,
+    send: async n => { sent.push(n.to); return n.to === 'y@sub.test' && fail ? { mail: 'failed', text: 'none' } : { mail: 'sent', text: 'none' }; } };
+  const r1 = await AP.sendAll(d, 'a');
+  assert.strictEqual(r1.sent, 1); assert.strictEqual(r1.failed, 1);
+  let L = await AP.list(d); assert.strictEqual(L.waiting, 0); assert.strictEqual(L.failed, 1); assert.ok(L.people.find(p => p.email === 'y@sub.test').failed);
+  const r2 = await AP.sendAll(d, 'a'); assert.strictEqual(r2.sent + r2.failed, 0, 'a plain Send does not resend the failed one');
+  fail = false; const r3 = await AP.sendAll(d, 'a', true); assert.strictEqual(r3.sent, 1);
+  L = await AP.list(d); assert.strictEqual(L.failed, 0); assert.strictEqual(L.waiting, 0);
+  const r4 = await AP.sendAll(d, 'a', true); assert.strictEqual(r4.sent, 0); assert.deepStrictEqual(sent, ['x@sub.test', 'y@sub.test', 'y@sub.test']);
+  assert.ok(/body\.op === 'retry'/.test(SRC));
+});
 await t('G. portal: plan / scope / addendum buttons ask for a fresh link (p-bid-file → fileUrl); papers no longer stop a portal bid', async () => {
   const PA = fs.readFileSync(path.join(ROOT, 'netlify/functions/portal-access.js'), 'utf8'), APP = fs.readFileSync(path.join(ROOT, 'portal-app.js'), 'utf8');
   assert.ok(/action === 'p-bid-file'\) return pBidFile/.test(PA) && /HUB\(\)\.fileUrl\(c\.who/.test(PA));
@@ -162,6 +179,23 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1440, height: 900 
   });
   await ctx.close();
 }
+await t('H. CRM ✅ Approvals: the 🙏 card shows for an Admin (Send to N + Retry failed (N) + the preview); a 403 (not an Admin) → no card; the tag is in index.html', async () => {
+  const IDX = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'); assert.ok(/<script src="apology-crm\.js" id="gc-patch-apology" defer><\/script>/.test(IDX));
+  const JS = fs.readFileSync(path.join(ROOT, 'apology-crm.js'), 'utf8');
+  for (const admin of [true, false]) {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } }), page = await ctx.newPage(); const calls = [];
+    await page.route('**/crm-test/**', r => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><body><div id="_gcApprOv"><div class="_apList"><div>other card</div></div></div><script>' + JS + '</script>' }));
+    await page.route('**/.netlify/functions/subportal', r => { const b = JSON.parse(r.request().postData() || '{}'); calls.push(b.op);
+      if (!admin) return r.fulfill({ status: 403, contentType: 'application/json', body: '{"error":"Admins only."}' });
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b.op === 'list' ? { ok: true, days: 7, waiting: 3, failed: 1, jobs: [{ job: 'Belltower Hunting Club', waiting: 3 }], people: [], preview: 'Sorry — some of you couldn\'t download or open our plans this week.' } : { ok: true, sent: 3, queued: 0, skipped: 0, failed: 0 }) }); });
+    await page.goto('https://crm.test/crm-test/'); await page.waitForTimeout(800);
+    const c = await page.evaluate(() => { const x = document.querySelector('[data-apology]'); return x ? { t: x.innerText, first: x.parentNode.firstElementChild === x } : null; });
+    if (admin) { assert.ok(c && /Send to 3/.test(c.t) && /Retry failed \(1\)/.test(c.t) && /Sorry — some of you/.test(c.t) && c.first, JSON.stringify(c)); assert.deepStrictEqual(calls, ['list'], 'nothing sent on open');
+      await page.click('[data-apology-send]'); await page.waitForTimeout(500); assert.ok(calls.includes('send')); }
+    else assert.strictEqual(c, null);
+    await ctx.close();
+  }
+});
 await browser.close(); sb.close(); web.close();
 console.log('\nPLANDLHOT: ' + passed + ' passed, ' + failed + ' failed' + (failed ? '' : ' — all good'));
 process.exit(failed ? 1 : 0);

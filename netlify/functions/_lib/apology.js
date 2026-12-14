@@ -4,7 +4,8 @@
      · through the sub-notice gate (_lib/subnotify.js send): the e-mail path every invite uses (mail guard, the daily cap, the 7 AM hold),
        texts never in quiet hours (queued for the morning), text opt-outs (STOP list) skipped
      · never to GrayCo staff or to a customer; archived invites and jobs no longer on the bid site are skipped
-     · one per person per job, never twice: ledger rows sp_rows collection 'apology' (id = person + job); a second Send skips them
+     · one per person per job, never twice: ledger rows sp_rows collection 'apology' (id = person + job); a second Send skips them. Only a send
+       that went (sent / queued for 7 AM / on their portal) counts — a FAILED one is recorded as failed and "Retry failed (N)" sends it again
    deps: { listRows, eq, getRow, upsertRows, staffEmails() → Set, isCustomer(email), jobOpen(job), link(inv), send(n), optedOut(phone10), now() } */
 'use strict';
 const crypto = require('crypto');
@@ -48,22 +49,22 @@ async function list(d){
     if (await d.isCustomer(e)) continue;
     out.push({ jobId: jobId, job: s(jobs[jobId].title), email: e, company: s(x.company), as: s(x.as) === 'supplier' ? 'supplier' : 'sub', phone: s(x.phone), invite: x, ledger: ledgerId(e, jobId) });
   }
-  const done = {}; for (const o of out) { try { if (await d.getRow('apology', o.ledger)) done[o.ledger] = 1; } catch (er) {} }
-  out.forEach(function(o){ o.sent = !!done[o.ledger]; });
+  const st = {}; for (const o of out) { try { const r = await d.getRow('apology', o.ledger); if (r) st[o.ledger] = s((r.data || r).state) || 'sent'; } catch (er) {} }
+  out.forEach(function(o){ o.failed = st[o.ledger] === 'failed'; o.sent = !!st[o.ledger] && !o.failed; });
   const perJob = {}; out.forEach(function(o){ const p = perJob[o.jobId] || (perJob[o.jobId] = { jobId: o.jobId, job: o.job, due: dueText(jobs[o.jobId]), people: 0, waiting: 0 }); p.people++; if (!o.sent) p.waiting++; });
   const first = out.find(function(o){ return !o.sent; }) || out[0];
-  return { ok: true, days: DAYS, people: out, jobs: Object.keys(perJob).map(function(k){ return perJob[k]; }), waiting: out.filter(function(o){ return !o.sent; }).length,
+  return { ok: true, days: DAYS, people: out, jobs: Object.keys(perJob).map(function(k){ return perJob[k]; }), waiting: out.filter(function(o){ return !o.sent && !o.failed; }).length, failed: out.filter(function(o){ return o.failed; }).length,
     preview: first ? message(jobs[first.jobId], d.link(first.invite)) : message({ title: '<job>', bidDueDate: '' }, 'https://bids.grayco-cs.com/'), _jobs: jobs };
 }
-function view(L){ const o = Object.assign({}, L); delete o._jobs; o.people = L.people.map(function(p){ return { jobId: p.jobId, job: p.job, email: p.email, company: p.company, as: p.as, sent: p.sent }; }); return o; }
+function view(L){ const o = Object.assign({}, L); delete o._jobs; o.people = L.people.map(function(p){ return { jobId: p.jobId, job: p.job, email: p.email, company: p.company, as: p.as, sent: p.sent, failed: p.failed }; }); return o; }
 /* Send — only on an Admin's press; each person + job once, ever */
-async function sendAll(d, by){
+async function sendAll(d, by, retry){   /* retry = true: only the ones that failed before */
   const L = await list(d), res = { ok: true, sent: 0, skipped: 0, queued: 0, failed: 0, already: 0 };
   for (const o of L.people) {
-    if (o.sent) { res.already++; continue; }
+    if (o.sent || (!retry && o.failed) || (retry && !o.failed)) { res.already++; continue; }
     const job = L._jobs[o.jobId], link = d.link(o.invite);
     /* claim the ledger first — a double press never sends twice */
-    try { if (await d.getRow('apology', o.ledger)) { res.already++; continue; } } catch (e) {}
+    try { const cur = await d.getRow('apology', o.ledger); if (cur && !(retry && s((cur.data || cur).state) === 'failed')) { res.already++; continue; } } catch (e) {}
     await d.upsertRows([{ collection: 'apology', id: o.ledger, job_id: o.jobId, email: o.email, data: { id: o.ledger, jobId: o.jobId, email: o.email, by: s(by), at: new Date(d.now()).toISOString(), state: 'sending' } }], s(by) || 'apology');
     const ph = s(o.phone).replace(/\D/g, '').replace(/^1(\d{10})$/, '$1');
     const textOk = ph.length === 10 && !(await d.optedOut(ph));
