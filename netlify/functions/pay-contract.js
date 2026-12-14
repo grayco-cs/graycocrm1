@@ -17,13 +17,21 @@
 //   POST { action: 'kind', person, plan, kind }          → 'replaces' (a full contract) | 'amends' (a raise letter: replaces only what it names)
 //   POST { action: 'archive' | 'restore', person, plan } → archived versions are kept and never used
 //   POST { action: 'tba', job, jobName, decision: 'assign' | 'skip' | 'clear', person, personName } → "Estimator TBA — owner assigns" (admins)
-// WHO (owner answer 1, 12/13): the admins and THE OFFICE (gc_staff role / profile office, the office rule in _lib/office-access.js, or the
+// WHO — CONTRACTADMIN (owner 12/14, replaces answer 1 for contracts): "Contracts are ADMIN ONLY, they can see pay though." Only an ADMIN
+// (by role) reads a contract (its versions, words, terms, file), adds a paper, or changes anything here. The office / payroll grant gets:
+//   GET ?all=1 → { ok, adminOnly: true, people: {}, onFile: { <id>: true }, tba }  (who HAS a contract — never what it says)
+//   POST { action: 'commission', person, from, to, payDate, jobs, allJobs } → the commission AMOUNTS per job from the confirmed contract,
+//        figured here on the server (_lib/payreview.js commissionPlan), with the terms taken out (payOnly). Admins get the full lines.
+//   GET ?person=… and every other POST → 403 "Contracts are admin only."
+// (was) WHO (owner answer 1, 12/13): the admins and THE OFFICE (gc_staff role / profile office, the office rule in _lib/office-access.js, or the
 // payroll grant) see everything here and may add a paper to be read (preparing payroll). Confirm / set aside / fix / answer / effective date /
 // kind / archive and the Estimator-TBA decision are ADMINS ONLY (staff-role.js). Never a PM, crew, the Marketing Manager, subs or customers.
 // Store: service-only gc_lead_inbox_kv "gc_paycontract" { people: { <id>: { name, versions: [plan] } } } (compare-and-set).
 'use strict';
 const SR = require('./_lib/staff-role.js');
 const PP = require('./_lib/payplan.js');
+const PRC = require('./_lib/payreview.js');   /* CONTRACTADMIN: the one commission calculator + payOnly */
+const ADMIN_ONLY = 'Contracts are admin only — the office sees the pay (Run Payroll, ADP hand-off), not the contract.';
 function env(k){ return String(process.env[k] == null ? '' : process.env[k]).trim(); }
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -199,19 +207,29 @@ exports.handler = async function(event){
   const who = await (exports._auth || require('./portal.js')._core.gcStaffAuth)(event);
   if (!who || !who.ok) return J((who && who.statusCode) || 401, { ok: false, error: (who && who.error) || 'Sign in first.' });
   const lvl = await (exports._allowed || allowed)(who);
-  if (!lvl) return J(403, { ok: false, error: 'Pay from contracts is for admins and the office only.' });
+  if (!lvl) return J(403, { ok: false, error: 'Contracts are admin only.' });
   const qs = event.queryStringParameters || {};
   try {
     if (event.httpMethod === 'GET') {
       if (qs.ping) return J(200, { ok: true, ready: AI().ready() });
       const st = await getState();
+      if (qs.all && lvl !== 'admin') { const on = {}; Object.keys(st.people).forEach(k => { if (arr(st.people[k].versions).some(v => v && v.status !== 'archived')) on[k] = true; }); return J(200, { ok: true, adminOnly: true, people: {}, onFile: on, tba: st.tba, canAct: false }); }   /* CONTRACTADMIN */
       if (qs.all) { const out = {}; Object.keys(st.people).forEach(k => { out[k] = arr(st.people[k].versions); }); return J(200, { ok: true, people: out, tba: st.tba, canAct: lvl === 'admin' }); }
+      if (lvl !== 'admin') return J(403, { ok: false, adminOnly: true, error: ADMIN_ONLY });   /* CONTRACTADMIN: one person's contract — admins only */
       const person = s(qs.person); if (!PID.test(person)) return J(400, { ok: false, error: 'No person.' });
       return J(200, { ok: true, versions: arr(st.people[person] && st.people[person].versions), canAct: lvl === 'admin' });
     }
     if (event.httpMethod !== 'POST') return J(405, { ok: false, error: 'GET or POST.' });
     let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Bad request' }); }
-    if (b.action !== 'read' && lvl !== 'admin') return J(403, { ok: false, error: 'Only an admin confirms or changes pay from a contract — the office can see it and add a paper.' });
+    if (b.action === 'commission') {   /* CONTRACTADMIN: the pay from the contract, figured here — the office never gets the contract */
+      const person = s(b.person); if (!PID.test(person)) return J(400, { ok: false, error: 'No person.' });
+      const from = s(b.from).slice(0, 10), to = s(b.to).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return J(400, { ok: false, error: 'No pay period.' });
+      const jobs = arr(b.jobs).slice(0, 5000), allJobs = arr(b.allJobs).slice(0, 5000);
+      const st = await getState(), vers = arr(st.people[person] && st.people[person].versions);
+      const c = PRC.commissionPlan({ versions: vers, payplan: PP, from: from, to: to, payDate: s(b.payDate).slice(0, 10), jobs: jobs, allJobs: allJobs });
+      return J(200, { ok: true, commission: lvl === 'admin' ? c : PRC.payOnly(c, allJobs) });
+    }
+    if (lvl !== 'admin') return J(403, { ok: false, adminOnly: true, error: ADMIN_ONLY });   /* CONTRACTADMIN (owner 12/14): adding a paper, confirming, fixing terms — admins only */
     if (b.action === 'tba') { const t = await cas(st => tba(st, b, who)); if (t.err) return J(CODE[t.err] || 400, { ok: false, error: t.error || t.err }); return J(200, { ok: true, job: t.job, tba: t.tba }); }
     const person = s(b.person); if (!PID.test(person)) return J(400, { ok: false, error: 'No person.' });
     if (b.action === 'read') {

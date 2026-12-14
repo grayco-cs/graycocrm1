@@ -194,7 +194,7 @@ W._gcPayReviewApply = async function(a){
 var PLANS = { at: 0, people: null };
 function plans(){
   if (PLANS.people && Date.now() - PLANS.at < 5 * 60e3) return Promise.resolve(PLANS.people);
-  return W.fetch('/.netlify/functions/pay-contract?all=1', { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(j){ PLANS.at = Date.now(); PLANS.people = j && j.ok ? (j.people || {}) : {}; PLANS.tba = j && j.tba || {}; return PLANS.people; }, function(){ return {}; });
+  return W.fetch('/.netlify/functions/pay-contract?all=1', { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(j){ PLANS.at = Date.now(); PLANS.people = j && j.ok ? (j.people || {}) : {}; PLANS.tba = j && j.tba || {}; PLANS.adminOnly = !!(j && j.adminOnly); PLANS.onFile = j && j.onFile || {}; return PLANS.people; }, function(){ return {}; });
 }
 function wrapPlan(){
   var PP = W._gcPayPlan; if (!PP || PP.__prWrapped) return !!PP;
@@ -210,13 +210,19 @@ function wrapComm(){
       var PP = W._gcPayPlan, PC = W._gcPayContract; if (!PP || !PC) return cp.apply(this, arguments);
       var people = await plans(), profs = await P().profiles(), nm = s(pmName).toLowerCase();
       var prof = (profs || []).filter(function(p){ return p && s(p.name).toLowerCase() === nm; })[0], pid = prof ? s(prof.userId || prof.id) : '', vers = people[pid] || [];
-      if (CORE.commissionSource(vers, PP, to) !== 'contract') return cp.apply(this, arguments);
+      if (PLANS.adminOnly ? !PLANS.onFile[pid] : CORE.commissionSource(vers, PP, to) !== 'contract') return cp.apply(this, arguments);
       var users = (W._crm && W._crm.users) || [], u = users.filter(function(x){ return x && s(x.id) === pid; })[0] || null;
       var pays = []; try { pays = await W.idbGet('projectPayments'); } catch (e) {} pays = Array.isArray(pays) ? pays : [];
       var jobs = ((W._crm && W._crm.projects) || []).map(function(p){ return PC.jobOf(p, pays, u); });
-      var c = CORE.commissionPlan({ versions: vers, payplan: PP, from: from, to: to, jobs: jobs.filter(function(j){ return (j.roles || []).length; }), allJobs: jobs });
+      var c;
+      if (PLANS.adminOnly) {   /* CONTRACTADMIN (owner 12/14): not an admin — the server figures the contract commission and sends the amounts only */
+        var rr = await W.fetch('/.netlify/functions/pay-contract', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'commission', person: pid, from: from, to: to,
+          jobs: jobs.filter(function(j){ return (j.roles || []).length; }), allJobs: jobs }) }).then(function(r){ return r.json(); }, function(){ return null; }).catch(function(){ return null; });
+        if (!(rr && rr.ok)) { var why = '⚠ The contract commission could not be figured just now (the server did not answer) — try again before you approve.'; return { total: 0, earned: 0, alreadyOnACheck: 0, source: 'contract', detail: [], notes: [why], note: why }; }   /* never the old calculator for a contract person */
+        c = rr.commission; if (!c || c.source !== 'contract') return cp.apply(this, arguments);
+      } else c = CORE.commissionPlan({ versions: vers, payplan: PP, from: from, to: to, jobs: jobs.filter(function(j){ return (j.roles || []).length; }), allJobs: jobs });
       return { total: c.total, earned: c.total, alreadyOnACheck: 0, source: 'contract', detail: c.lines.map(function(l){ return { job: l.job, commission: l.amount, why: l.why }; }), notes: c.notes,
-        note: (c.total ? money(c.total) + ' of commission this period from the confirmed contract (paid when the customer pays)' : 'no contract commission payable this period') + (c.notes.length ? ' — ' + c.notes.join(' · ') : '') };
+        note: (c.total ? money(c.total) + ' of commission this period from the confirmed contract (paid when the customer pays)' + (c.contractHidden ? ' — ' + CORE.CONTRACT_HIDDEN : '') : 'no contract commission payable this period') + (c.notes.length ? ' — ' + c.notes.join(' · ') : '') };
     } catch (e) { return cp.apply(this, arguments); }
   };
   Object.keys(cp).forEach(function(k){ one[k] = cp[k]; });

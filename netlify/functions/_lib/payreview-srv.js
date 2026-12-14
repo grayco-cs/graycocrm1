@@ -126,6 +126,7 @@ function lineFor(prof, ctx){
     const P = ctx.payplan, jobs = arr(ctx.data.projects).map(function(p){ return jobOf(p, ctx.pays, u, P, ctx.tba); });
     const c = PR.commissionPlan({ versions: vers, payplan: P, from: per.start, to: per.end, payDate: per.payday, jobs: jobs.filter(function(j){ return j.roles.length; }), allJobs: jobs,
       structureJobs: structureJobs(prof, u, ctx.data, ctx.paidLog), weekOf: function(d){ return PR.workweekOf(sc, d); } });
+    if (PR.payOnly) c = PR.payOnly(c, jobs);   /* CONTRACTADMIN (owner 12/14): the run shows the pay, never the contract's terms (office + ADP see runs) */
     if (c.total) add('Commission', c.total, { source: c.source });
     trace.push({ label: 'Commission (' + (c.source === 'contract' ? 'confirmed contract' : 'job pay structure') + ')', detail: c.lines.map(function(l){ return l.why; }).join(' · ') || 'none payable this period (paid when the customer pays)' });
     c.notes.forEach(function(n){ flags.push(n); });

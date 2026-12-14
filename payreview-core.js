@@ -260,11 +260,26 @@ function splitByCompany(rows, cfg){
   return { ok: !unmapped.length && !noCode.length && list.length > 0, groups: list, unmapped: unmapped, noCode: noCode, why: why.join(' ') };
 }
 
+/* CONTRACTADMIN (owner 12/14: "Contracts are ADMIN ONLY, they can see pay though"): a commission plan with the contract taken out —
+   the amounts per job stay (pay), the contract's words / terms / notes go (the "why" of a contract line quotes its terms). The job pay
+   structure (no contract) is not a contract and is kept as it is. jobs: [{ id, name }] for the job names. */
+var CONTRACT_HIDDEN = 'Contract on file — admin only';
+function payOnly(c, jobs){
+  c = c || {}; if (c.source !== 'contract') return c;
+  var nm = {}; arr(jobs).forEach(function(j){ if (j && j.id != null) nm[s(j.id)] = s(j.name) || s(j.id); });
+  var notes = Array.isArray(c.notes) ? c.notes.map(s) : [], extra = notes.filter(function(n){ return n && n.indexOf(COMPANY_RULE) < 0; }).length;
+  return { source: 'contract', contractHidden: true, total: r2(c.total),
+    lines: arr(c.lines).map(function(l){ var j = s(l.job); return { job: j, amount: r2(l.amount), why: (nm[j] || j || 'Commission') + ': ' + money(l.amount) + ' (' + CONTRACT_HIDDEN + ')' }; }),
+    pending: arr(c.pending).map(function(p){ return { amount: p && p.amount != null ? r2(p.amount) : null, trigger: 'waiting on the customer’s payment' }; }),
+    notes: (notes.some(function(n){ return n.indexOf(COMPANY_RULE) >= 0; }) ? [COMPANY_RULE] : [])
+      .concat(extra ? [extra + ' contract item(s) need an admin to look (' + CONTRACT_HIDDEN + ')'] : []) };
+}
+
 var API = { REF_DAY: REF_DAY, FREQ: FREQ, LEN: LEN, PER_YEAR: PER_YEAR, END_MIN: END_MIN, COMPANIES: COMPANIES, COMPANY_RULE: COMPANY_RULE,
   weekly: weekly, defaultAnchor: defaultAnchor, sched: sched, periodAt: periodAt, periodFor: periodFor, periodContaining: periodContaining, workweekOf: workweekOf, draftDue: draftDue,
   rowHours: rowHours, weekSplit: weekSplit, hours: hours, rateAsOf: rateAsOf, forgotOut: forgotOut, hm: hm,
   contractComms: contractComms, commissionSource: commissionSource, companyTiming: companyTiming, contractNote: contractNote, withCompanyRule: withCompanyRule,
-  jobStructure: jobStructure, commissionPayable: commissionPayable, commissionPlan: commissionPlan,
+  jobStructure: jobStructure, commissionPayable: commissionPayable, commissionPlan: commissionPlan, payOnly: payOnly, CONTRACT_HIDDEN: CONTRACT_HIDDEN,
   snapRow: snapRow, snapshot: snapshot, approvedRunFor: approvedRunFor, adpRows: adpRows, snapshotStale: snapshotStale, companies: companies, splitByCompany: splitByCompany,
   addDays: addDays, dow: dow, money: money };
 if (root) root._gcPayReviewCore = API;
