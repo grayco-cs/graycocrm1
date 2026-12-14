@@ -30,6 +30,7 @@ import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEs
 import { WorkTypeChips, WorkTypePills, BidTypePick, KindHead, KindEmpty, splitKinds, isResidentialJob, cleanWorkTypes, PrefStars } from './BidKinds.jsx';   // patch BIDKINDS: commercial / residential bids, a sub's types of work
 import { SubGroupsPanel, GroupInvite } from './SubGroups.jsx';   // patch SUBGROUPS2: 👥 Sub groups (staff) + 👥 Invite a group on ✉️ Invite subs
 import { SuggestInv, FavStar, useFavs, favGroupOf, favGroupName } from './SuggestInv.jsx';
+import { PendingDocs, PendingSaid } from './SubApprDocs.jsx';   // patch SUBAPPRDOCS
 import { SubSubmittals } from './Submittals.jsx';   // patch SUBMITTALS: 📑 My submittals (this sub's own only)   // patch SUGGESTINV: 📨 Suggested invites (the CRM's list, one click sends through invite-send)
 import '../../threadwho-core.js';   // patch NOUNKNOWN: window._gcThreadWho — who a thread is with (never "Unknown"), the same rules as the server and the CRM
 import '../../invite-fit.js';   // patch BIDINVITE2: window._gcInviteFit — the same invitee / trade rules as the server and the CRM
@@ -2057,7 +2058,7 @@ function BidApp() {
               {view === 'archive' && <PlanArchive t={t} jobs={jobs}
                 onOpen={setActiveJob} />}
               {view === 'pending' && <PendingSubs t={t} users={users} setUsers={setUsers}
-                showToast={showToast} />}
+                subDocs={subDocs} showToast={showToast} />}   {/* patch SUBAPPRDOCS: their files + what they told us */}
               {view === 'subs' && <ApprovedSubs t={t} users={users} setUsers={setUsers}
                 subDocs={subDocs} showToast={showToast} bids={bids} jobs={jobs} />}
               {view === 'team' && <TeamPage t={t} users={users} setUsers={setUsers}
@@ -6856,7 +6857,7 @@ function AllBids({ t, bids, jobs, users, onOpen }) {
 /* ============================================================
    PENDING SUBS (admin)
    ============================================================ */
-function PendingSubs({ t, users, setUsers, showToast }) {
+function PendingSubs({ t, users, setUsers, subDocs, showToast }) {
   const pending = users.filter(u => (u.role === 'sub' || u.role === 'supplier') && !u.approved);   /* patch SUPPLIER: suppliers are approved here too */
   if (pending.length === 0) {
     return <EmptyState icon={UserCheck} message={t.noPending} />;
@@ -6902,6 +6903,8 @@ function PendingSubs({ t, users, setUsers, showToast }) {
                 <AskBtn variant="danger" icon={X} data-deny={u.id} q={Ls('Deny this request?', '¿Rechazar esta solicitud?')} yes={Ls('Yes, deny', 'Sí, rechazar')} onYes={() => deny(u.id)}>{t.deny}</AskBtn>
               </div>
             </div>
+            <PendingDocs u={u} docs={(subDocs || {})[u.id] || []} />   {/* patch SUBAPPRDOCS: 📎 every file they uploaded (in-page viewer) */}
+            <PendingSaid u={u} docs={(subDocs || {})[u.id] || []} />   {/* patch SUBAPPRDOCS: 💬 every sign-up answer / note, read-only */}
           </Card>
         ))}
       </div>
