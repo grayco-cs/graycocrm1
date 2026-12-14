@@ -188,6 +188,7 @@ function cardHtml(c){
   var h = '<div class="ib-c r-' + esc(c.risk) + (S.pending[c.key] ? ' pend' : '') + '" data-k="' + esc(c.key) + '">';
   h += '<div class="ib-ct">' + esc(c.title) + '</div>' + (c.sub ? '<div class="ib-cs">' + esc(c.sub) + '</div>' : '');
   h += '<div class="ib-m">' + riskChip(c.risk) + (c.riskWhy ? '<span class="ib-g">' + esc(c.riskWhy) + '</span>' : '') + (c.amount ? '<span class="ib-g">' + esc(money(c.amount)) + '</span>' : '') + (c.waitH != null ? '<span class="ib-g">' + esc(waited(c.waitH)) + '</span>' : '') + (c.held ? '<span class="ib-g">⏸ on hold</span>' : '') + (c.coverFor ? '<span class="ib-g">covering for ' + esc(c.coverFor) + '</span>' : '') + (S.tab === 'all' && c.mine === false ? '<span class="ib-g">waits on someone else</span>' : '') + '</div>';
+  if (c.nudge) return h + nudgeBtns(c) + '</div>';   /* NUDGEPM */
   h += '<div class="ib-on"><b>On approve:</b> ' + esc(c.onApprove) + (c.where ? ' · <span style="color:#6b7280">in ' + esc(c.where) + '</span>' : '') + '</div>';
   h += '<div class="ib-bs">';
   if (c.risk === 'high') h += '<button type="button" class="ib-btn go" data-ib-review="' + esc(c.key) + '">Review (one at a time)</button>';
@@ -195,6 +196,21 @@ function cardHtml(c){
   h += '<button type="button" class="ib-btn" data-ib-open="' + esc(c.key) + '">📄 Open</button>';
   if (c.act === 'server' && c.risk !== 'high') h += (c.src === 'ap2' && c.audience !== 'internal' ? '<button type="button" class="ib-btn" data-ib-nosend="' + esc(c.key) + '">Approve — don\'t send</button>' : '') + '<button type="button" class="ib-btn no" data-ib-no="' + esc(c.key) + '">Not approved</button>';
   return h + '</div></div>';
+}
+/* NUDGEPM: a 🔔 nudge about a lead (netlify/functions/_lib/leadnudge.js) — 📞 Call / ✓ Mark contacted / Open, no approve wording */
+function nudgeBtns(c){
+  var n = c.nudge || {}, ph = s(n.phone).replace(/\D/g, '');
+  return '<div class="ib-bs">' + (ph.length >= 10 ? '<a class="ib-btn go" style="text-decoration:none;display:inline-flex;align-items:center" href="tel:' + esc(ph) + '">📞 Call ' + esc(n.lead || 'them') + '</a>' : '')
+    + '<button type="button" class="ib-btn" data-ib-nudgedone="' + esc(c.key) + '">✓ Mark contacted</button><button type="button" class="ib-btn" data-ib-open="' + esc(c.key) + '">📄 Open the lead</button></div>';
+}
+function nudgeDone(c, b){
+  var id = s(c.nudge && c.nudge.leadId), H = W._gcLeadsHub, p = false;
+  if (b) { b.disabled = true; b.textContent = 'Saving…'; }
+  try { p = H && typeof H.markContacted === 'function' ? H.markContacted(id) : false; } catch (e) { p = false; }
+  return Promise.resolve(p).then(function(ok){
+    if (!ok && !(H && typeof H.markContacted === 'function')) { toast('Open the lead to mark it contacted.'); return openReal(c); }
+    S.gone[c.key] = true; paint(); call({ op: 'act', key: c.key, decision: 'approve', device: device() });
+  });
 }
 function rulesHtml(){
   var r = S.rules;
@@ -275,6 +291,7 @@ function onClick(e){
   if (g('data-ib-nosend') && (c = find(g('data-ib-nosend')))) return decide(c, 'nosend');
   if (g('data-ib-review') && (c = find(g('data-ib-review')))) return sheetCard(c);
   if (g('data-ib-open') && (c = find(g('data-ib-open')))) { S.sheet = null; return openReal(c); }
+  if (g('data-ib-nudgedone') && (c = find(g('data-ib-nudgedone')))) return nudgeDone(c, t);   /* NUDGEPM */
   if (g('data-ib-pauseall') != null) return saveRule({ paused: g('data-ib-pauseall') === '1' });
   if (t.hasAttribute('data-ib-rsave')) { var row = t.closest('[data-ib-rule]'), q = function(sel){ return row.querySelector(sel); };
     return saveRule({ kind: row.getAttribute('data-ib-rule'), on: q('[data-ib-ron]').checked, cap: q('[data-ib-rcap]').value, waitH: q('[data-ib-rwait]').value, customerOk: q('[data-ib-rcust]') ? q('[data-ib-rcust]').checked : undefined, rulePaused: q('[data-ib-rpause]') ? q('[data-ib-rpause]').checked : undefined }); }
