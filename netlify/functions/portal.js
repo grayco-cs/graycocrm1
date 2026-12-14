@@ -41,6 +41,7 @@
    (Kept inline in every function on purpose: each function is bundled alone.) */
 require('./_lib/pause').install();   /* patch PAUSE: data-entry mode — every outbound send is checked here first */
 const SCHEDVIS = require('./_lib/schedvis.js');   /* patch SCHEDPICK */
+const JOBLOC = require('./_lib/jobloc.js');   /* patch JOBLOC: the job's own site address — never the customer's / another job's */
 const GC_SB_DEFAULT_URL = 'https://ieeonhpfahmwwecizdut.supabase.co';
 /* the PUBLIC anon key (it is already in index.html — not a secret) */
 const GC_SB_DEFAULT_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImllZW9uaHBmYWhtd3dlY2l6ZHV0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzMyNTU2MDgsImV4cCI6MjA4ODgzMTYwOH0.imxBPB0xD4LKy40smBWSUq27iwpCy6fEOMtVx8Cu8ls';
@@ -1169,7 +1170,7 @@ async function buildView(data, p, opts){
       address: clip(p.address || p.jobAddress || cust.address, 160),
       phone: clip(p.clientPhone || p.customerPhone || p.phone || cust.phone, 40),
       email: clip(p.clientEmail || p.customerEmail || p.email || cust.email, 120) },
-    job: { name: clip(p.name, 90), address: clip(p.address || p.jobAddress, 160), po: clip(p.autoPO || p.po, 20), stage: stage, stageName: STAGES[stage], stages: STAGES, steps: custSteps(p, schedNow, users), estDone: custTimeline(p, schedNow, users).estDone, color: SYN().jobColor(p.id) },   /* patch SCHEDSYNC: + estimated completion, the job's color */   /* patch PORTALSCHED: + the posted schedule rows */
+    job: { name: clip(p.name, 90), address: clip(JOBLOC.siteOf(p), 160), place: clip(JOBLOC.placeOf(p), 120) /* patch JOBLOC: the header's location line */, po: clip(p.autoPO || p.po, 20), stage: stage, stageName: STAGES[stage], stages: STAGES, steps: custSteps(p, schedNow, users), estDone: custTimeline(p, schedNow, users).estDone, color: SYN().jobColor(p.id) },   /* patch SCHEDSYNC: + estimated completion, the job's color */   /* patch PORTALSCHED: + the posted schedule rows */
     pm: { name: clip(pmName, 60), phone: clip(pmUser.phone || pmUser.cell || pmUser.mobile || '', 40), email: clip(pmUser.email || '', 120) },
     money: { contract: contract, changeOrders: cos.map(function(c){ return { title: clip(c.desc || c.description || c.title || c.name || 'Change order', 120), amount: money(num(c.amt != null ? c.amt : (c.amount != null ? c.amount : c.total))), date: ymd(c.date || c.approvedDate || c.savedAt) }; }),
       invoices: invOut, payments: payments, paid: paid, due: due,

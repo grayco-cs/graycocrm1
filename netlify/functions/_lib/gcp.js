@@ -203,7 +203,7 @@ async function gcView(data, p, opts){
   const out = {
     ok: true, kind: 'gc', office: { phone: OFFICE_PHONE },
     company: gcCompany(data, p),
-    job: { name: v.job.name, po: v.job.po, address: v.job.address, stage: v.job.stage, stageName: v.job.stageName, steps: (C.portalSteps ? C.portalSteps(p, schedRows) : v.job.steps) },   /* patch PORTALSCHED: the plan steps only — the GC portal lists the schedule rows itself (schedule) */
+    job: { name: v.job.name, po: v.job.po, address: v.job.address, place: v.job.place /* patch JOBLOC */, stage: v.job.stage, stageName: v.job.stageName, steps: (C.portalSteps ? C.portalSteps(p, schedRows) : v.job.steps) },   /* patch PORTALSCHED: the plan steps only — the GC portal lists the schedule rows itself (schedule) */
     pm: v.pm,
     schedule: (await scheduleOf(p.id)).filter(function(x){ return p.portalInspections !== false || !x.insp; }).map(function(x){ return { title: x.title, date: x.date, end: x.end }; }),   /* patch INSPECT2: the job's switch hides its inspection items too */
     updates: arr(v.posts).map(function(x){ return { at: x.at, by: x.by, text: x.text, photos: x.photos, weekly: x.weekly }; }),   /* patch PORTALDEF: + weekly (its own row in 🌐 Portal defaults) */
@@ -703,7 +703,7 @@ function simplePdf(lines){
 async function registryPdf(data, p){
   const C = core(), view = await C.buildView(data, p), w = view.warranty || {}, mfr = mfrOf(p), BR = require('./brand.js').BRAND;
   const L2 = [{ t: 'WARRANTY REGISTRY', size: 18, bold: true, gap: 14 },
-    { t: 'Customer: ' + (view.customer.name || ''), bold: true }, { t: 'Property: ' + (view.job.address || view.customer.address || '') }, { t: 'Project: ' + (view.job.name || '') + (view.job.po ? '   ·   PO ' + view.job.po : ''), gap: 12 },
+    { t: 'Customer: ' + (view.customer.name || ''), bold: true }, { t: 'Property: ' + (view.job.address || '') /* patch JOBLOC: the job site only — never the customer's own address */ }, { t: 'Project: ' + (view.job.name || '') + (view.job.po ? '   ·   PO ' + view.job.po : ''), gap: 12 },
     { t: 'GrayCo workmanship warranty', size: 13, bold: true }, { t: (w.title || '') + '.' }, { t: 'Starts: ' + (w.start || 'on completion') + '     Ends: ' + (w.end || '—'), gap: 6 },
     { t: 'GrayCo warrants its workmanship on this project for the period above: 5 years on all roofing and on insurance / restoration work, 1 year on all other work. If something we did is not right, call us at ' + BR.phone + ' or use "Report an issue" in your GrayCo portal.', size: 10, gap: 12 }];
   if (mfr) L2.push({ t: 'Manufacturer warranty', size: 13, bold: true }, { t: 'Manufacturer: ' + mfr.name + (mfr.product ? ' — ' + mfr.product : '') }, { t: 'Registration: ' + (mfr.status === 'registered' ? 'registered' + (mfr.number ? ' #' + mfr.number : '') : 'being registered by GrayCo') + (mfr.years ? '   ·   Term: ' + mfr.years : ''), gap: 12 });

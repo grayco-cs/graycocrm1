@@ -763,7 +763,7 @@ function loadView(){
     try { var SHW = V.show || {}; ['plans', 'heard', 'review', 'referral', 'project', 'myhome', 'super', 'pay', 'photos', 'docs', 'checklist', 'updates', 'needs', 'choices', 'msgs'].forEach(function(k){ document.body.classList.toggle('ps-off-' + k, SHW[k] === false); });   /* patch PORTALDEF: + msgs (⚙ Admin → 🌐 Portal defaults) */
       document.body.classList.toggle('ps-com', SHW.commercial === true); if (SHW[TAB] === false && /^(pay|photos|docs)$/.test(TAB)) TAB = 'home'; } catch (e) {}   /* patch PORTALSEE: what this customer sees; ps-com = "property" words */
     $('jobName').textContent = j.name || 'Your project';
-    $('jobSub').textContent = [j.address, j.po ? 'Job ' + j.po : ''].filter(Boolean).join(' · ');
+    $('jobSub').textContent = [j.place || j.address, j.po ? 'Job ' + j.po : ''].filter(Boolean).join(' · ');   /* patch JOBLOC: THIS job's site ("City ST", else the site text) — the server never sends the customer's / another job's address */
     $('hello').hidden = false; $('tabs').hidden = false;
     if (PAYRET && !PAYRET_SEEN && !(V.show && V.show.pay === false)) { PAYRET_SEEN = true; TAB = 'pay'; payReturn(); }   /* patch PORTALPAY */
     if (PREVIEW && !$('pvbar')) document.querySelector('.wrap').insertBefore(h('div', { class: 'pvbar', id: 'pvbar', text: 'Preview — exactly what the customer sees. Opening it here does not count as the customer opening it.' }), $('main'));   /* patch INSP */
@@ -2888,7 +2888,7 @@ function gcDraw(){
   var v = G.v; if (!v) return;
   $('hi').textContent = v.company ? v.company + ' · GrayCo project page' : 'GrayCo project page';
   $('jobName').textContent = v.job.name || 'Your project';
-  $('jobSub').textContent = [v.job.po ? 'PO ' + v.job.po : '', v.job.address].filter(Boolean).join(' · ');
+  $('jobSub').textContent = [v.job.po ? 'PO ' + v.job.po : '', v.job.place || v.job.address].filter(Boolean).join(' · ');   /* patch JOBLOC */
   $('hello').hidden = false;
   var main = $('main'); main.innerHTML = '';
   if (PREVIEW_ANY) main.appendChild(h('div', { class: 'muted', text: 'Preview — this is what the GC sees.' }));

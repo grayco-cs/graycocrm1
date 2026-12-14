@@ -1474,7 +1474,7 @@ async function pHome(ctx){
     me: { name: s(sub.contact) || s(sub.name), company: s(sub.company || sub.name), trade: s(sub.trade || sub.cat) },
     office: { phone: OFFICE_PHONE, email: OFFICE_EMAIL },
     jobs: ctx.jobs.map(function(p){ const r = rowFor(p, sub); const pm = pmGate(pmOf(data, p));   /* patch SUBPLANS */
-      return { id: s(p.id), name: s(p.name), address: s(p.address), maps: SW().mapsOf(p.address), po: SW().poOf(p), status: s(r.status) || 'Awarded', start: ymd(r.startDate || p.startDate), end: ymd(r.endDate || p.endDate),
+      return { id: s(p.id), name: s(p.name), address: s(JL().siteOf(p)), maps: SW().mapsOf(JL().siteOf(p)) /* patch JOBLOC */, po: SW().poOf(p), status: s(r.status) || 'Awarded', start: ymd(r.startDate || p.startDate), end: ymd(r.endDate || p.endDate),
         pct: num(r.pct), unread: unread[s(p.id)] || 0,
         scopes: ctx.scopes.filter(function(x){ return s(x.project_id) === s(p.id); }).map(function(x){ const o = scopeOut(x, {}); return { id: o.id, kind: o.kind, title: o.title, total: o.total, status: o.status }; }),   /* patch SUBSIMPLE: their scope / COs on the job card */
         newScope: scopes.some(function(x){ return x.status === 'new' && s((ctx.scopes.find(function(y){ return s(y.id) === x.id; }) || {}).project_id) === s(p.id); }), pm: pm }; }),
@@ -1551,7 +1551,7 @@ async function pJob(ctx, pid){
   const inv = (await partnerInvoices(ctx)).filter(function(x){ return x.pid === s(p.id); });
   const out = {
     ok: true,
-    job: { id: s(p.id), name: s(p.name), address: s(p.address), maps: s(p.address) ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(s(p.address)) : '',
+    job: { id: s(p.id), name: s(p.name), address: s(JL().siteOf(p)), maps: s(JL().siteOf(p)) ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(s(JL().siteOf(p))) : '',   /* patch JOBLOC */
       po: SW().poOf(p), status: s(r.status) || 'Awarded', start: ymd(r.startDate || p.startDate), end: ymd(r.endDate || p.endDate), pct: num(r.pct),
       site: { gate: clip(site.gate, 200), parking: clip(site.parking, 300), hours: clip(site.hours, 200), dumpster: clip(site.dumpster, 300), power: clip(site.power, 300), water: clip(site.water, 300), notes: clip(site.notes, 2000) },
       /* patch SUBPHOTOS (owner 10/30): the customer's name and phone on every job the sub is on (ctx.jobs = assigned only); e-mail still needs the PM's switch */
@@ -1636,6 +1636,7 @@ function jobTagOf(data, pid){
 }
 /* patch SUBPHOTOS: the sub's photos on a job, the invoice photo rule, today's jobs (rules: _lib/subwork.js) */
 function SW(){ return require('./_lib/subwork.js'); }
+function JL(){ return require('./_lib/jobloc.js'); }   /* patch JOBLOC: the job's own site address (never the customer's / another job's) */
 async function photoState(ctx, p){
   if (ctx.sub && ctx.sub.staff1099 === true) return { ok: true, need: 0, have: 0, days: 0 };   /* patch SUP1099: his job photos are in the CRM (GrayCo Field) */
   const kv = await kvRead(['gc_photos']);
@@ -2378,7 +2379,7 @@ async function customerAction(action, body, pids, event){
     let schedP = projects; try { const ok = []; for (const p of projects) { if ((await pdAllows(data, p, event, body)).a.schedule) ok.push(p); } schedP = ok; } catch (e) { schedP = projects; }   /* patch PORTALDEF: a job whose schedule this person may not see is left out of the 2-week list */
     const unread = await unreadFor(projects.map(function(p){ return s(p.id); }), 'c');
     let qs = {}; try { qs = await questionsFor(projects.map(function(p){ return s(p.id); })); } catch (e) { qs = {}; }   /* patch PORTALPOL: "💬 1 new question from GrayCo" */
-    return { ok: true, kind: 'customer', jobs: projects.map(function(p){ return { id: s(p.id), name: s(p.name), address: s(p.address), unread: unread[s(p.id)] || 0, questions: qs[s(p.id)] || 0, color: SY().jobColor(p.id) }; }), sched2w: cSched2w(data, schedP) };   /* patch SCHEDSYNC: + the combined 2-week schedule, each job's color */
+    return { ok: true, kind: 'customer', jobs: projects.map(function(p){ return { id: s(p.id), name: s(p.name), address: s(JL().siteOf(p)), place: JL().placeOf(p) /* patch JOBLOC */, unread: unread[s(p.id)] || 0, questions: qs[s(p.id)] || 0, color: SY().jobColor(p.id) }; }), sched2w: cSched2w(data, schedP) };   /* patch SCHEDSYNC: + the combined 2-week schedule, each job's color */
   }
   const pid = s(body.projectId) || (projects.length === 1 ? s(projects[0].id) : '');
   const p = projects.find(function(x){ return s(x.id) === pid; });
