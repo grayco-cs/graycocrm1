@@ -120,7 +120,10 @@ function nudgeAt(o){
   if (o.firstView != null) return due - 7 * 864e5;   /* only viewed: within 7 days of due */
   return null;
 }
-function textOptIn(u){ u = u || {}; return u.smsOptIn === true || u.textOptIn === true || u.textsOk === true || !!(u.smsConsent && /^(yes|true)$/i.test(s(u.smsConsent.status || u.smsConsent))); }
+/* the sub's OWN text opt-in — the same switch as schedule texts (claude/schedreview: 📱 "Text me schedule reminders" in the sub / bid portal):
+   gc_sub_texts.subs[<CRM sub id>].self === true, and staff have not turned that sub off (staffOff). No other field. */
+function textOptIn(u, set){ const c = set && set.subs && set.subs[s(u && u.crmSubId)]; return !!(c && c.self === true && c.staffOff !== true); }
+function textPhone(u, set){ const c = (set && set.subs && set.subs[s(u && u.crmSubId)]) || {}; return s(c.phone) || s(u && (u.phone || u.cell || u.mobile)); }
 function nudgeMail(j, links, es){
   const H = SP(), M = require('./bidmail.js'), title = s(j.title) || (es ? 'el trabajo' : 'the job');
   const due = s(j.bidDueDate).slice(0, 10);
@@ -144,6 +147,7 @@ async function nudgeSweep(opts){
   if (!jobs.length) return { sent: 0, jobs: 0 };
   const users = {}; (await H.listRows([H.eq('collection', 'users')])).forEach(function(r){ users[s(r.id)] = r.data || {}; });
   const twilio = !!s(process.env.TWILIO_ACCOUNT_SID);
+  let tset = null; if (twilio) { try { const U = require('./subtxt.js'); tset = U.settings(await require('../bid-inbox.js')._lib.kvGet(U.SETTINGS_KEY)); } catch (e) { tset = null; } }
   let sent = 0; const out = [];
   for (const j of jobs) {
     const due = dueMs(j);
@@ -164,7 +168,7 @@ async function nudgeSweep(opts){
       if (await H.getRow('duenotes', id)) continue;   /* one nudge per sub per bid job, ever */
       const es = u.lang === 'es', exp = due + 864e5;
       const links = { yes: answerUrl(j.id, uid, 'yes', exp), no: answerUrl(j.id, uid, 'no', exp), maybe: answerUrl(j.id, uid, 'maybe', exp) };
-      const m = nudgeMail(j, links, es), ph = twilio && textOptIn(u) ? s(u.phone || u.cell || u.mobile) : '';
+      const m = nudgeMail(j, links, es), ph = twilio && textOptIn(u, tset) ? textPhone(u, tset) : '';
       let r = null; try { r = await SN.send({ kind: 'bid_intent', to: low(u.email), subject: m.subject, html: m.html, title: m.subject, body: es ? '¿Va a ofertar este trabajo?' : 'Are you bidding this job?', phone: ph || undefined, text: ph ? m.text : undefined,
         jobId: s(j.id), userId: uid, lang: es ? 'es' : 'en', portalDone: true, ref: 'bin|' + s(j.id), ctx: {}, send: function(to, sj, h){ return M.trade(function(){ return H.sendMail(to, sj, h); }); } }); } catch (e) { r = null; }
       if (!SN.handled(r)) continue;

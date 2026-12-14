@@ -218,7 +218,7 @@ ok('G7 one tap, no sign-in: the page records it by a POST (a link scanner\'s GET
 mkJob('J6', 5); act('J6', 'u_delta', 'view', 1);
 mkJob('J7', 10); act('J7', 'u_far', 'download', 4); putRow('intents', 'J7__u_far', { id: 'J7__u_far', jobId: 'J7', userId: 'u_far', intent: 'yes', at: agoIso(1) }, { job_id: 'J7', user_id: 'u_far' });
 mkJob('J8', -1); act('J8', 'u_far', 'download', 6);
-process.env.TWILIO_ACCOUNT_SID = 'AC-test-not-real'; DB.rows.find(r => r.key === 'users/u_delta').data.smsOptIn = true;
+process.env.TWILIO_ACCOUNT_SID = 'AC-test-not-real'; DB.rows.find(r => r.key === 'users/u_delta').data.crmSubId = 's_frame'; DB.kv.set('gc_sub_texts', { subs: { s_frame: { self: true, phone: '9015550101' } } });   /* the sub's own opt-in (the schedule-texts switch) */
 MAIL.length = 0; SENT.length = 0; sw = await BI.nudgeSweep();
 ok('G8 only viewed but due in 5 days → nudged; answered "yes" → not; past the due date → not', MAIL.filter(m => /Are you bidding/.test(m.subject)).map(m => m.to).join() === 'bids@deltaframe.example' && SENT.every(n => n.jobId === 'J6'), { to: MAIL.map(m => m.to), sw });
 ok('G9 Twilio set up AND the sub opted in → the text goes with it (three links in it)', SENT.length === 1 && SENT[0].phone === '9015550101' && (String(SENT[0].text).match(/bid-intent\?t=/g) || []).length === 3);
