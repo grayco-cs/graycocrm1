@@ -285270,16 +285270,16 @@ var F = function(e, Re, job, set, upd){
   var own = s(job.companyId) && C.valid(job.companyId) ? job.companyId : C.ofJob(job);
   if (own !== 'construction') return base;
   var btn = { border: '1px solid #cbd5e1', background: '#fff', borderRadius: 999, padding: '3px 10px', font: '700 12px Inter,Arial,sans-serif', cursor: 'pointer', color: '#334155' };
-  var kids = [e.jsx('input', { key: 'bill', 'data-co-partbill': '1', defaultValue: C.get(own).legal || '', placeholder: 'Bill the part to (contractor)', title: 'Who the new part is billed to', style: { flex: '1 1 180px', minWidth: 140, padding: '4px 8px', border: '1px solid #cbd5e1', borderRadius: 6, font: '12px Inter,Arial,sans-serif' } })];
+  var kids = [e.jsx('div', { key: 'help', style: { flex: '1 1 100%', font: '12px Inter,Arial,sans-serif', color: '#64748b' }, children: 'Part of this job is mitigation or environmental work? Make a linked job under that company so its money stays separate. Photos are shared.' }), e.jsx('span', { key: 'billl', style: { font: '700 12px Inter,Arial,sans-serif', color: '#334155' }, children: 'Billed to:' }), e.jsx('input', { key: 'bill', 'data-co-partbill': '1', defaultValue: C.get(own).legal || '', placeholder: 'Who pays for that work (usually GrayCo Construction)', title: 'Billed to: who the new job bills (patch PARTLABEL)', style: { flex: '1 1 180px', minWidth: 140, padding: '4px 8px', border: '1px solid #cbd5e1', borderRadius: 6, font: '12px Inter,Arial,sans-serif' } })];
   C.list().forEach(function(c){ if (c.id === 'construction') return;
-    kids.push(e.jsx('button', { key: c.id, type: 'button', 'data-co-editpart': c.id, title: 'A new ' + c.short + ' job for its share of this work, billed to the contractor', style: btn,
+    kids.push(e.jsx('button', { key: c.id, type: 'button', 'data-co-editpart': c.id, title: 'Makes a separate ' + c.short + ' job, linked to this one, for the ' + c.short.toLowerCase() + ' share of the work, so its money and books stay with ' + c.short, style: btn,
       onClick: function(ev){
         var box = ev.currentTarget.parentElement, inp = box && box.querySelector('[data-co-partbill]'), bill = s(inp && inp.value) || (C.get(own).legal || '');
         var id = L.part(job.id, c.id, bill); if (!id) return;
         upd(function(q){ var sw = arr(q.sharedWith).slice(); if (sw.indexOf(c.id) < 0) sw.push(c.id); return Object.assign({}, q, { sharedWith: sw, parts: arr(q.parts).concat([id]) }); });
-      }, children: '➕ ' + c.short + ' part' }));
+      }, children: '＋ New ' + c.short + ' job' }));
   });
-  return e.jsxs('div', { style: { display: 'contents' }, children: [base, e.jsx(Re, { l: 'Add a part', children: e.jsx('div', { 'data-co-editparts': s(job.id), style: { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', minHeight: 30 }, children: kids }) })] });
+  return e.jsxs('div', { style: { display: 'contents' }, children: [base, e.jsx(Re, { l: 'Split work to another company', children: e.jsx('div', { 'data-co-editparts': s(job.id), style: { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', minHeight: 30 }, children: kids }) })] });
 };
 F.__sb = 1; W._gcCoShareField = F;
 })(window);
