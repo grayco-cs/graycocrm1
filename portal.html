@@ -1494,6 +1494,19 @@ function payAppsCard(){
   });
   return card('💵 ' + (es ? 'Solicitudes de pago' : 'Pay applications'), kids, 'gcPayApps');
 }
+/* patch MONEYSTRIP-P1 (owner 12/14: "where do those numbers come from?"): Paid so far / Balance due now come from the job's
+   invoices — say so, with a tap to list them. Only the customer's own invoices (already listed below); nothing staff-only. */
+function moneySrc(m){
+  var inv = (m && m.invoices) || [], kids = [];
+  var tot = inv.reduce(function(t, x){ return t + (Number(x.amount) || 0); }, 0);
+  if (!(m && m.contract) && tot > 0) kids.push(h('div', { class: 'muted', 'data-ms-nocontract': '1', text: 'Contract amount not entered yet — invoiced so far ' + usd(tot) + '.' }));
+  if (!inv.length) return kids.length ? h('div', { 'data-ms-src': '0' }, kids) : null;
+  var list = h('div', { 'data-ms-srclist': '1', hidden: true }, inv.map(function(x){ return h('div', { class: 'line' }, [h('span', { text: (x.number ? '#' + x.number + ' · ' : '') + (x.date ? dt(x.date) : '') + (x.balance > 0 ? ' · ' + usd(x.balance) + ' due' : ' · paid') }), h('span', { text: usd(x.amount) })]); }));
+  var btn = h('button', { type: 'button', class: 'btn', 'data-ms-srcbtn': '1', style: 'padding:2px 10px;font-size:13px;margin-left:6px', text: 'Show them', on: { click: function(){ list.hidden = !list.hidden; btn.textContent = list.hidden ? 'Show them' : 'Hide'; } } });
+  kids.push(h('div', { class: 'muted', 'data-ms-src': String(inv.length) }, ['Paid so far and Balance due now come from ' + inv.length + ' invoice' + (inv.length === 1 ? '' : 's') + ' (paid + unpaid).', btn]));
+  kids.push(list);
+  return h('div', null, kids);
+}
 function payCommercial(){
   var m = V.money || {}, out = [payRetCard(), coSignCard()].filter(Boolean);
   var pac = payAppsCard(); if (pac) out.push(pac);
@@ -1512,6 +1525,7 @@ function payCommercial(){
       h('div', null, [h('span', { class: 'muted', text: 'Change orders' }), h('b', { 'data-pa-co-money': '1', text: usd(coTot) })]),
       h('div', null, [h('span', { class: 'muted', text: 'Contract to date' }), h('b', { 'data-pa-ctd': '1', text: m.contract ? usd((Number(m.contract) || 0) + coTot) : '—' })])
     ]),
+    moneySrc(m),   /* MONEYSTRIP-P2 */
     h('div', { class: 'how', 'data-pa-how': '1' }, [h('b', { text: 'How to pay' }),
       h('span', null, ['By check made out to ' + coName() + ', or ACH / direct deposit (call ' + OFFICE + ' or e-mail billing@grayco-cs.com for our bank details and W-9).'])].concat(V.payNow && V.payNow.on ? payCardH() : [])),
     h('div', { class: 'muted' }, ['Billing questions, lien waivers, sworn statements: ', h('a', { href: 'mailto:billing@grayco-cs.com', text: 'billing@grayco-cs.com' }), ' · ', h('a', { href: 'tel:9015850944', text: '(901) 585-0944' })])]));
@@ -1543,6 +1557,7 @@ function pay(){
       h('div', null, [h('span', { class: 'muted', text: 'Balance due now' }), h('b', { text: usd(m.due) })]),
       h('div', null, [h('span', { class: 'muted', text: 'Change orders' }), h('b', { text: usd((m.changeOrders || []).reduce(function(t, c){ return t + (Number(c.amount) || 0); }, 0)) })])
     ]),
+    moneySrc(m),   /* MONEYSTRIP-P3 */
     h('div', { class: 'how' }, [h('b', { text: 'How to pay' }),
       h('span', null, ['Pay by ', h('b', { text: 'check' }), ' made out to ' + coName() + ', or ', h('b', { text: 'cash' }), ' — hand it to your Project Manager' + (V.pm && V.pm.name ? ' (' + V.pm.name + ')' : '') + ', or ', h('b', { text: 'direct deposit' }), ' (call ' + OFFICE + ' or e-mail billing@grayco-cs.com for our bank details). Every payment shows on your ', h('b', { text: 'final invoice' }), '.'])].concat(payCardH()))   /* patch PAYDD + PAYCARD */
   ]));

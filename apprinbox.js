@@ -26,7 +26,7 @@ function call(body, keep){
     .then(function(r){ return r.text().then(function(t){ var j = {}; try { j = JSON.parse(t); } catch (e) { j = { error: t.slice(0, 200) }; } j.__status = r.status; return j; }); }, function(e){ return { error: 'No internet', offline: true, __status: 0 }; });
 }
 
-var S = { open: false, tab: 'mine', risk: 'all', data: null, loading: false, err: '', pending: {}, gone: {}, want: '', rules: null, sheet: null };
+var S = { job: null, open: false, tab: 'mine', risk: 'all', data: null, loading: false, err: '', pending: {}, gone: {}, want: '', rules: null, sheet: null };
 
 /* ── styles (house neutral — no navy) ── */
 function css(){
@@ -101,7 +101,13 @@ function load(){
 }
 function cards(){
   var d = S.data || {}, l = S.tab === 'all' && d.all ? d.all : arr(d.cards);
-  return l.filter(function(c){ return !S.gone[c.key]; });
+  return l.filter(function(c){ return !S.gone[c.key] && (!S.job || onJob(c)); });
+}
+/* patch MONEYSTRIP: "📥 Approvals inbox — this job" from the job's money strip — only that job's cards (by their record, else the job's name) */
+function onJob(c){
+  var j = S.job, k = s(c.key).replace(/#\d+$/, ''), id = k.split(':').slice(1).join(':');
+  if (arr(j.keys).indexOf(k) >= 0 || (id && arr(j.ids).indexOf(id) >= 0) || (s(c.pid) && s(c.pid) === s(j.pid))) return true;
+  var nm = s(j.name).toLowerCase(); return nm.length >= 3 && (s(c.title) + ' ' + s(c.sub) + ' ' + s(c.job)).toLowerCase().indexOf(nm) >= 0;
 }
 function afterLoad(){
   if (!S.want) return;
@@ -247,6 +253,7 @@ function paint(){
   h += '<div class="ib-role">' + (d.roleLabel ? 'Your screen: <b>' + esc(d.roleLabel) + '</b> · ' : '') + 'Everything that needs a person, in one place.</div>';
   h += '<div class="ib-tabs"><button type="button" class="ib-tab' + (S.tab === 'mine' ? ' on' : '') + '" data-ib-tab="mine">Waiting on me' + (d.counts ? ' (' + arr(d.cards).filter(function(c){ return !S.gone[c.key]; }).length + ')' : '') + '</button>'
     + (admin ? '<button type="button" class="ib-tab' + (S.tab === 'all' ? ' on' : '') + '" data-ib-tab="all">Everything</button><button type="button" class="ib-tab' + (S.tab === 'rules' ? ' on' : '') + '" data-ib-tab="rules">⚙ Auto-approve rules</button>' : '') + '</div></div><div class="ib-b">';
+  if (S.job && S.tab !== 'rules') h += '<div class="ib-batch" data-ib-jobf="' + esc(S.job.pid) + '"><span>Only this job: <b>' + esc(S.job.name || 'this job') + '</b></span><button type="button" class="ib-btn" data-ib-alljobs>Show every job</button></div>';   /* patch MONEYSTRIP */
   if (S.tab === 'rules') h += rulesHtml();
   else if (S.loading && !S.data) h += '<div class="ib-empty">Loading…</div>';
   else if (S.err) h += '<div class="ib-empty" style="color:#b91c1c">' + esc(S.err) + '</div>';
@@ -263,6 +270,7 @@ function onClick(e){
   var t = e.target.closest ? e.target.closest('button,input,[data-ib-sheetbg]') : null; if (!t) return;
   var g = function(a){ return t.getAttribute(a); };
   if (t.hasAttribute('data-ib-close')) return close();
+  if (t.hasAttribute('data-ib-alljobs')) { S.job = null; paint(); return; }   /* patch MONEYSTRIP */
   if (g('data-ib-tab')) { S.tab = g('data-ib-tab'); if (S.tab === 'rules') loadRules(); else load(); paint(); return; }
   if (g('data-ib-risk')) { S.risk = g('data-ib-risk'); paint(); return; }
   if (t.hasAttribute('data-ib-batch')) return batchOpen();
@@ -282,8 +290,8 @@ function onClick(e){
 function loadRules(){ S.rules = null; call({ op: 'rules' }).then(function(j){ S.rules = j && j.ok ? j : { admin: false }; paint(); }); }
 function saveRule(b){ call(Object.assign({ op: 'rules_set' }, b)).then(function(j){ if (!j || !j.ok) { toast('Not saved: ' + s(j && j.error)); return; } toast('Saved.'); loadRules(); }); }
 
-function open(key){ S.open = true; if (key) S.want = key; if (S.tab === 'rules') S.tab = 'mine'; paint(); load(); report(); flush(); }
-function close(){ S.open = false; S.sheet = null; var b = D.getElementById('gc-inbox'); if (b) b.remove(); if (/^#inbox/.test(location.hash || '')) { try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {} } }
+function open(key, opt){ S.job = opt && opt.job && typeof opt.job === 'object' ? { pid: s(opt.job.pid), name: s(opt.job.name), keys: arr(opt.job.keys).map(s), ids: arr(opt.job.ids).map(s) } : null; S.open = true; if (key) S.want = key; if (S.tab === 'rules') S.tab = 'mine'; paint(); load(); report(); flush(); }
+function close(){ S.job = null; S.open = false; S.sheet = null; var b = D.getElementById('gc-inbox'); if (b) b.remove(); if (/^#inbox/.test(location.hash || '')) { try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {} } }
 
 /* the CRM page's own approvals → kept on the server (event-driven, at most every 5 minutes; no timer) */
 var REP = { sig: '', at: 0 };
