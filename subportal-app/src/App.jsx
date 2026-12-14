@@ -10,7 +10,7 @@ import {
 
 // Records and files go through the portal's server function (it filters what each person sees)
 import { sget as _sget, sset as _sset, sdel as _sdel, sloadMany, COLLECTIONS, openFile, isPdfFile, uploadDataUrl,
-  saveGeneration, savesPending, setSaveErrorHandler, rememberLoaded, uploadBlob, lastSaveError } from './storage.js';
+  saveGeneration, savesPending, setSaveErrorHandler, rememberLoaded, uploadBlob, lastSaveError, bigPrefetch, bigOk } from './storage.js';
 import { authToken, signIn as authSignIn, signUp as authSignUp, signOut as authSignOut, changePassword as authChangePw,
   checkPassword, getCurrentUser, inviteInfo as fetchInviteInfo, requestPasswordReset, takeRecoveryFromUrl, takeHandoffFromUrl, portalHandoffUrl, api, keepSignedIn, onSignedOut, hasSession } from './auth.js';
 import { EMBEDDED, COMPANY as CFG_COMPANY, PORTAL_URL } from './config.js';
@@ -157,7 +157,7 @@ const T = {
     summary: 'Summary',
     bidNumber: 'Bid', subTotal: 'Subtotal',
     // Visibility, invites, won jobs, tracking
-    visibility: 'Visibility', public: 'Public', private: 'Private', bidFormLines: 'Price each line GrayCo asks for', biddingClosed: 'Bidding is closed on this job — GrayCo is not taking new bids or changes.', dTitle: 'Bid details', dProjectType: 'Project type', dOwnerGc: 'Bidding to', dSiteWalk: 'Site walk / pre-bid', dMandatory: 'mandatory', dStart: 'Start / duration', dRequirements: 'Requirements', dAlternates: 'Alternates', dUnitPrices: 'Unit prices requested', dContacts: 'Contacts', dEstimator: 'Estimator', dInstructions: 'How to bid', reqBond: 'Bond', reqPrevailing: 'Prevailing wage / Davis-Bacon', reqPayroll: 'Certified payroll', reqCoi: 'COI', reqLicenses: 'Licenses', dueEdit: 'Bid due', dueSave: 'Save', noDue: 'No due date', yourTrade: 'Your trade', tradeScopeFiles: 'Scope files for this trade', attachHintAll: 'Any file: PDF, Word, Excel, pictures, DWG, ZIP — up to 50 MB each.', scopeWord: 'scope', specsWord: 'Specs', visToPublic: 'Click to make it public — every approved sub will see it', visToPrivate: 'Click to make it private — invited subs only', visConfirmPublic: 'Make this job PUBLIC? Every approved sub will see it and can bid.',
+    visibility: 'Visibility', public: 'Public', private: 'Private', bidFormLines: 'Price each line GrayCo asks for', biddingClosed: 'Bidding is closed on this job — GrayCo is not taking new bids or changes.', dTitle: 'Bid details', dProjectType: 'Project type', dOwnerGc: 'Bidding to', dSiteWalk: 'Site walk / pre-bid', dMandatory: 'mandatory', dStart: 'Start / duration', dRequirements: 'Requirements', dAlternates: 'Alternates', dUnitPrices: 'Unit prices requested', dContacts: 'Contacts', dEstimator: 'Estimator', dInstructions: 'How to bid', reqBond: 'Bond', reqPrevailing: 'Prevailing wage / Davis-Bacon', reqPayroll: 'Certified payroll', reqCoi: 'COI', reqLicenses: 'Licenses', dueEdit: 'Bid due', dueSave: 'Save', noDue: 'No due date', yourTrade: 'Your trade', tradeScopeFiles: 'Scope files for this trade', attachHintAll: 'Any file: PDF, Word, Excel, pictures, DWG, ZIP — any size (big files go up in pieces and pick up where they stopped).', scopeWord: 'scope', specsWord: 'Specs', visToPublic: 'Click to make it public — every approved sub will see it', visToPrivate: 'Click to make it private — invited subs only', visConfirmPublic: 'Make this job PUBLIC? Every approved sub will see it and can bid.',
     publicHint: 'All approved subs can see this job.',
     privateHint: 'Only invited subs can see this job.',
     inviteSubs: 'Invite Subs', inviteByEmail: 'Invite by Email',
@@ -175,7 +175,7 @@ const T = {
     prSent: 'Request sent — the job\'s PM / estimator will get back to you.', prOpen: 'Request sent {d}', prWaiting: 'GrayCo\'s PM / estimator has it — you will hear back here and by e-mail.', prPosted: 'Plans are now posted — see them below.',
     prAnswered: 'GrayCo answered', prSentNote: 'GrayCo sent what you asked for', prAgain: '📩 Ask for something else', prAdminTitle: '📩 Plan / info requests', prAdminNone: 'No requests yet.', prAdminOpen: 'open', prAdminClosed: 'closed', prAdminHow: 'Answer them in the CRM: 🏗 Bid portal → 📂 Manage → 💬 Q&A. Adding plans or a plan link here closes them and tells each sub.',
     plansAsked: 'Request sent — we will e-mail you when the plans are ready.', plansAskedNote: 'Plans requested — we will e-mail you as soon as they are here.', plansReadyNote: 'The plans are ready (we e-mailed you).',
-    plansRequestedBy: 'Plans requested by {n} sub(s)', plansAllTold: 'all told', uploadPlansZip: 'Upload plans, specs or scopes', plansUploading: 'Uploading…', plansZipHint: 'Any file — PDF, Word, Excel, PowerPoint, pictures, DWG, or a ZIP (unpacked; folders become categories) — up to 50 MB each. Each file is sorted by trade: a scope goes on its trade, a sheet like E-101 is linked to Electrical.',
+    plansRequestedBy: 'Plans requested by {n} sub(s)', plansAllTold: 'all told', uploadPlansZip: 'Upload plans, specs or scopes', plansUploading: 'Uploading…', plansZipHint: 'Any file — PDF, Word, Excel, PowerPoint, pictures, DWG, or a ZIP (unpacked; folders become categories; a ZIP over 50 MB is kept as one file) — any size: big plan sets go up in pieces, with a progress bar, and pick up where they stopped. Each file is sorted by trade: a scope goes on its trade, a sheet like E-101 is linked to Electrical.',
     plansUploaded: '{n} plan file(s) added.', plansTold: '{n} sub(s) e-mailed that the plans are ready.', plansSkipped: 'left out',
     acctTypeQ: 'I am signing up as', acctSub: 'Subcontractor (labor)', acctSupplier: 'Supplier / vendor (materials)', supplierL: 'Supplier',
     materialsTap: 'Materials you supply — tap all that fit', myQuotes: 'My Quotes', approvedSuppliers: 'Suppliers', materialList: 'Materials to quote',
@@ -286,7 +286,7 @@ const T = {
     signupBusinessDetails: 'Business Details',
     signupOptionalInfo: 'Optional but Helpful',
     signupDocsInfo: 'Company Documents',
-    openPlans: 'Open plans', linkNeed: 'Paste the share link.', linkBad: 'That is not a link.', linkAdded: 'Plan link added — subs see "Open plans ↗".', driveBig: 'Upload big file to Google Drive', linkOr: 'Or paste a Drive / Dropbox link', linkBig: 'Over 50 MB? Paste a Drive/Dropbox link', linkLabelPh: 'Name (e.g. Full plan set)', linkAddBtn: 'Add plan link',
+    openPlans: 'Open plans', linkNeed: 'Paste the share link.', linkBad: 'That is not a link.', linkAdded: 'Plan link added — subs see "Open plans ↗".', driveBig: 'Upload big file to Google Drive', linkOr: 'Or paste a Drive / Dropbox link', linkBig: 'Or paste a Drive / Dropbox link', linkLabelPh: 'Name (e.g. Full plan set)', linkAddBtn: 'Add plan link',
     svTitle: '✉️ Confirm your sign-up', svBody: 'We sent a link to {e} — tap it to confirm (it works for 24 hours). If you gave a cell number, GrayCo also texted you a 6-digit code.', svCodeLbl: 'Got the GrayCo text? Type the code:', svCodeBtn: 'Confirm with the code', svCodeNeed: 'Type the 6 digits from the text.', svCodeBad: 'That code is not right or has run out. Tap Resend for a new one, or use the link in the e-mail.', svDone: 'Confirmed — sign in.', svResend: 'Resend link', svResendBoth: 'Resend link + code', svSent: 'Sent — check your e-mail (and the spam folder).', svSentBoth: 'Sent — check your e-mail and your texts.',   /* patch LATECODE */
     lateBid: 'Late bid', lateBidOk: 'The bid due date has passed. Because you saved this job or started your bid before then (✋ I’m bidding, a draft, a question or request), you can still send or change your bid — GrayCo sees it marked ⏰ Late bid.', pastDueTab: '⏰ Past due', openTab: 'Open', jobNotFound: 'That job was not found.',   /* patch LATEBID */
     noDueDate: 'No due date', archivedJobs: 'Archived', showArchived: 'Show archived', hideArchived: 'Hide archived', archivedBadge: 'Archived',
@@ -493,7 +493,7 @@ const T = {
     summary: 'Resumen',
     bidNumber: 'Oferta', subTotal: 'Subtotal',
     // Visibility, invites, won jobs, tracking
-    visibility: 'Visibilidad', public: 'Público', private: 'Privado', bidFormLines: 'Ponga precio a cada línea que pide GrayCo', biddingClosed: 'Las ofertas están cerradas — GrayCo no recibe ofertas ni cambios nuevos.', dTitle: 'Detalles de la oferta', dProjectType: 'Tipo de proyecto', dOwnerGc: 'Ofertamos a', dSiteWalk: 'Visita / reunión previa', dMandatory: 'obligatoria', dStart: 'Inicio / duración', dRequirements: 'Requisitos', dAlternates: 'Alternativas', dUnitPrices: 'Precios unitarios', dContacts: 'Contactos', dEstimator: 'Estimador', dInstructions: 'Cómo ofertar', reqBond: 'Fianza', reqPrevailing: 'Salario prevaleciente / Davis-Bacon', reqPayroll: 'Nómina certificada', reqCoi: 'COI', reqLicenses: 'Licencias', dueEdit: 'Fecha límite', dueSave: 'Guardar', noDue: 'Sin fecha límite', yourTrade: 'Su oficio', tradeScopeFiles: 'Archivos del alcance de este oficio', attachHintAll: 'Cualquier archivo: PDF, Word, Excel, fotos, DWG, ZIP — hasta 50 MB cada uno.', scopeWord: 'alcance', specsWord: 'Especificaciones', visToPublic: 'Clic para hacerlo público — todos los subcontratistas aprobados lo verán', visToPrivate: 'Clic para hacerlo privado — solo los invitados', visConfirmPublic: '¿Hacer este trabajo PÚBLICO? Todos los subcontratistas aprobados lo verán y podrán licitar.',
+    visibility: 'Visibilidad', public: 'Público', private: 'Privado', bidFormLines: 'Ponga precio a cada línea que pide GrayCo', biddingClosed: 'Las ofertas están cerradas — GrayCo no recibe ofertas ni cambios nuevos.', dTitle: 'Detalles de la oferta', dProjectType: 'Tipo de proyecto', dOwnerGc: 'Ofertamos a', dSiteWalk: 'Visita / reunión previa', dMandatory: 'obligatoria', dStart: 'Inicio / duración', dRequirements: 'Requisitos', dAlternates: 'Alternativas', dUnitPrices: 'Precios unitarios', dContacts: 'Contactos', dEstimator: 'Estimador', dInstructions: 'Cómo ofertar', reqBond: 'Fianza', reqPrevailing: 'Salario prevaleciente / Davis-Bacon', reqPayroll: 'Nómina certificada', reqCoi: 'COI', reqLicenses: 'Licencias', dueEdit: 'Fecha límite', dueSave: 'Guardar', noDue: 'Sin fecha límite', yourTrade: 'Su oficio', tradeScopeFiles: 'Archivos del alcance de este oficio', attachHintAll: 'Cualquier archivo: PDF, Word, Excel, fotos, DWG, ZIP — de cualquier tamaño (los grandes suben por partes y siguen donde quedaron).', scopeWord: 'alcance', specsWord: 'Especificaciones', visToPublic: 'Clic para hacerlo público — todos los subcontratistas aprobados lo verán', visToPrivate: 'Clic para hacerlo privado — solo los invitados', visConfirmPublic: '¿Hacer este trabajo PÚBLICO? Todos los subcontratistas aprobados lo verán y podrán licitar.',
     publicHint: 'Todos los subcontratistas aprobados pueden ver este trabajo.',
     privateHint: 'Solo los subcontratistas invitados pueden ver este trabajo.',
     inviteSubs: 'Invitar Subs', inviteByEmail: 'Invitar por Email',
@@ -511,7 +511,7 @@ const T = {
     prSent: 'Pedido enviado — el gerente / estimador del trabajo le responderá.', prOpen: 'Pedido enviado {d}', prWaiting: 'El gerente / estimador de GrayCo lo tiene — le responderán aquí y por correo.', prPosted: 'Los planos ya están publicados — véalos abajo.',
     prAnswered: 'GrayCo contestó', prSentNote: 'GrayCo le envió lo que pidió', prAgain: '📩 Pedir otra cosa', prAdminTitle: '📩 Pedidos de planos / información', prAdminNone: 'Aún no hay pedidos.', prAdminOpen: 'abierto', prAdminClosed: 'cerrado', prAdminHow: 'Contéstelos en el CRM: 🏗 Bid portal → 📂 Manage → 💬 Q&A. Subir planos o un enlace aquí los cierra y avisa a cada subcontratista.',
     plansAsked: 'Pedido enviado — le avisaremos por correo cuando estén los planos.', plansAskedNote: 'Planos pedidos — le avisaremos por correo en cuanto estén.', plansReadyNote: 'Los planos ya están (le enviamos un correo).',
-    plansRequestedBy: 'Planos pedidos por {n} subcontratista(s)', plansAllTold: 'todos avisados', uploadPlansZip: 'Subir planos, especificaciones o alcances', plansUploading: 'Subiendo…', plansZipHint: 'Cualquier archivo — PDF, Word, Excel, PowerPoint, fotos, DWG o un ZIP (se separa; las carpetas son categorías) — hasta 50 MB cada uno. Cada archivo se ordena por oficio.',
+    plansRequestedBy: 'Planos pedidos por {n} subcontratista(s)', plansAllTold: 'todos avisados', uploadPlansZip: 'Subir planos, especificaciones o alcances', plansUploading: 'Subiendo…', plansZipHint: 'Cualquier archivo — PDF, Word, Excel, PowerPoint, fotos, DWG o un ZIP (se separa; las carpetas son categorías; un ZIP de más de 50 MB queda como un archivo) — de cualquier tamaño: los planos grandes suben por partes y siguen donde quedaron. Cada archivo se ordena por oficio.',
     plansUploaded: '{n} plano(s) agregados.', plansTold: '{n} subcontratista(s) avisados.', plansSkipped: 'no incluidos',
     acctTypeQ: 'Me registro como', acctSub: 'Subcontratista (mano de obra)', acctSupplier: 'Proveedor (materiales)', supplierL: 'Proveedor',
     materialsTap: 'Materiales que suministra — toque todos los que apliquen', myQuotes: 'Mis cotizaciones', approvedSuppliers: 'Proveedores', materialList: 'Materiales a cotizar',
@@ -608,7 +608,7 @@ const T = {
     signupBusinessDetails: 'Detalles del Negocio',
     signupOptionalInfo: 'Opcional pero Útil',
     signupDocsInfo: 'Documentos de la Compañía',
-    openPlans: 'Abrir planos', linkNeed: 'Pegue el enlace.', linkBad: 'Eso no es un enlace.', linkAdded: 'Enlace agregado — los subcontratistas ven "Abrir planos ↗".', driveBig: 'Subir archivo grande a Google Drive', linkOr: 'O pegue un enlace de Drive / Dropbox', linkBig: '¿Más de 50 MB? Pegue un enlace de Drive/Dropbox', linkLabelPh: 'Nombre (p. ej. Juego completo)', linkAddBtn: 'Agregar enlace',
+    openPlans: 'Abrir planos', linkNeed: 'Pegue el enlace.', linkBad: 'Eso no es un enlace.', linkAdded: 'Enlace agregado — los subcontratistas ven "Abrir planos ↗".', driveBig: 'Subir archivo grande a Google Drive', linkOr: 'O pegue un enlace de Drive / Dropbox', linkBig: 'O pegue un enlace de Drive / Dropbox', linkLabelPh: 'Nombre (p. ej. Juego completo)', linkAddBtn: 'Agregar enlace',
     svTitle: '✉️ Confirme su registro', svBody: 'Le enviamos un enlace a {e} — tóquelo para confirmar (sirve por 24 horas). Si dio un número de celular, GrayCo también le mandó un código de 6 dígitos por texto.', svCodeLbl: '¿Recibió el texto de GrayCo? Escriba el código:', svCodeBtn: 'Confirmar con el código', svCodeNeed: 'Escriba los 6 dígitos del texto.', svCodeBad: 'Ese código no es correcto o ya venció. Toque Reenviar para uno nuevo, o use el enlace del correo.', svDone: 'Confirmado — inicie sesión.', svResend: 'Reenviar el enlace', svResendBoth: 'Reenviar enlace + código', svSent: 'Enviado — revise su correo (y la carpeta de spam).', svSentBoth: 'Enviado — revise su correo y sus textos.',   /* patch LATECODE */
     lateBid: 'Oferta tardía', lateBidOk: 'La fecha límite ya pasó. Como usted guardó este trabajo o empezó su oferta antes (✋ Voy a ofertar, un borrador, una pregunta o solicitud), todavía puede enviar o cambiar su oferta — GrayCo la ve marcada ⏰ Oferta tardía.', pastDueTab: '⏰ Vencidos', openTab: 'Abiertos', jobNotFound: 'No se encontró ese trabajo.',   /* patch LATEBID */
     noDueDate: 'Sin fecha límite', archivedJobs: 'Archivados', showArchived: 'Ver archivados', hideArchived: 'Ocultar archivados', archivedBadge: 'Archivado',
@@ -734,7 +734,7 @@ function newId(prefix) {
    ============================================================ */
 async function savePlansFor(jobId, plans) {
   // Only save if there are plans with actual binary data
-  const withData = (plans || []).filter(p => p.dataUrl);
+  const withData = (plans || []).filter(p => p.dataUrl || p.fileRef);   /* patch BIGUPLOAD: a big plan uploaded in pieces has its fileRef already */
   if (withData.length === 0) { await sdel(`plans:${jobId}`); return; }
   await sset(`plans:${jobId}`, withData);
 }
@@ -1677,7 +1677,7 @@ function BidApp() {
     (async () => {
       try {
         for (const job of jobs) {
-          if (job.plans && job.plans.some(p => p.dataUrl && p.dataUrl.startsWith('data:'))) {
+          if (job.plans && job.plans.some(p => (p.dataUrl && p.dataUrl.startsWith('data:')) || (p.fileRef && !p.dataUrl))) {   /* patch BIGUPLOAD */
             await savePlansFor(job.id, job.plans);
           }
         }
@@ -3463,7 +3463,7 @@ function PlanLinkBox({ t, job, showToast, onLink }) {
         <input ref={bigRef} type="file" accept={ACCEPT_ALL} style={{ display: 'none' }} data-plans="bigfile" onChange={e => big((e.target.files || [])[0])} />
         <Btn data-plans="drive" disabled={!!busy} onClick={() => bigRef.current && bigRef.current.click()}>{busy ? (t.plansUploading + ' ' + busy) : '☁ ' + (t.driveBig || 'Upload big file to Google Drive')}</Btn>
       </div>}
-      <div style={{ fontSize: 12, fontWeight: 700, color: styles.text2, marginBottom: 6 }} data-plans="linkhint">{drive ? (t.linkOr || 'Or paste a Drive / Dropbox link') : (t.linkBig || 'Over 50 MB? Paste a Drive/Dropbox link')}</div>
+      <div style={{ fontSize: 12, fontWeight: 700, color: styles.text2, marginBottom: 6 }} data-plans="linkhint">{drive ? (t.linkOr || 'Or paste a Drive / Dropbox link') : (t.linkBig || 'Or paste a Drive / Dropbox link')}</div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         <input style={{ ...inputStyle, flex: '2 1 220px' }} data-plans="linkurl" placeholder={Ls('https://drive.google.com/…  or  https://www.dropbox.com/…', 'https://drive.google.com/…  o  https://www.dropbox.com/…')} value={url} onChange={e => setUrl(e.target.value)} />
         <input style={{ ...inputStyle, flex: '1 1 140px' }} data-plans="linklabel" placeholder={t.linkLabelPh || 'Name (e.g. Full plan set)'} value={label} onChange={e => setLabel(e.target.value)} />
@@ -3506,9 +3506,10 @@ function AddendumPost({ t, job, showToast, prefill, onClose, setJobs, onPlain })
     setBusy(true); setErr('');
     try {
       const out = [];
+      bigPrefetch(list);   /* patch BIGUPLOAD: the big ones start now, two at a time */
       for (const f of list) {
         if (!ALL_RE.test(f.name)) { setErr(f.name + ' ' + t.badType); continue; }
-        if (f.size > 50 * 1024 * 1024) { setErr(f.name + ' ' + t.tooBig); continue; }
+        if (f.size > 50 * 1024 * 1024 && !bigOk()) { setErr(f.name + ' ' + t.tooBig); continue; }   /* patch BIGUPLOAD: staff — any size */
         out.push({ name: f.name, size: f.size, type: f.type || 'application/octet-stream', fileRef: await uploadBlob(f, f.name) });
       }
       setFiles(fs => fs.concat(out));
@@ -3572,9 +3573,10 @@ function AddendumEdit({ t, job, a, showToast, setJobs, onClose }) {
     setBusy(true); setErr('');
     try {
       const out = [];
+      bigPrefetch(list);   /* patch BIGUPLOAD: the big ones start now, two at a time */
       for (const f of list) {
         if (!ALL_RE.test(f.name)) { setErr(f.name + ' ' + t.badType); continue; }
-        if (f.size > 50 * 1024 * 1024) { setErr(f.name + ' ' + t.tooBig); continue; }
+        if (f.size > 50 * 1024 * 1024 && !bigOk()) { setErr(f.name + ' ' + t.tooBig); continue; }   /* patch BIGUPLOAD: staff — any size */
         out.push({ name: f.name, size: f.size, type: f.type || 'application/octet-stream', fileRef: await uploadBlob(f, f.name) });
       }
       setFiles(fs => fs.concat(out));
@@ -3666,9 +3668,10 @@ function PlansRequests({ t, job, user, isAdmin, showToast, onAdded, onLink, onAd
     setBusy(true);
     try {
       let added = [], scoped = [], skipped = [], told = 0, adds = [];
+      bigPrefetch(files);   /* patch BIGUPLOAD */
       for (const f of files) {
         if (!ALL_RE.test(f.name)) { skipped.push(f.name + ' ' + t.badType); continue; }   /* patch SUBFLOW: say why (was only the name) */
-        if (f.size > 50 * 1024 * 1024) { skipped.push(f.name + ' ' + t.tooBig); continue; }
+        if (f.size > 50 * 1024 * 1024 && !bigOk()) { skipped.push(f.name + ' ' + t.tooBig); continue; }   /* patch BIGUPLOAD */
         const path = await uploadBlob(f, f.name);
         const r = await api('plans-import', { jobId: job.id, fileRef: path, name: f.name, size: f.size });
         adds = adds.concat(r.addenda || []);   /* patch SUBFLOW: a file named as an addendum is not filed with the plans — the 📎 Post addendum box opens with it */
@@ -5890,8 +5893,10 @@ function AddJob({ t, jobs, setJobs, user, users, showToast, setView, onOpen }) {
     const newPlans = [];
     let skippedTooBig = 0;
     let skippedFailed = 0;
+    bigPrefetch(files);   /* patch BIGUPLOAD: staff — a big plan goes up now in pieces (resumable), the job keeps its fileRef */
     for (const f of files) {
       try {
+        if (bigOk() && f.size > 20 * 1024 * 1024) { newPlans.push(await window.GCBigUpload.bid(f)); continue; }
         if (f.size > MAX_PROTOTYPE_SIZE) {
           skippedTooBig++;
           continue;
