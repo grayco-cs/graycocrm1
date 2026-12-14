@@ -132,7 +132,7 @@ window.T = { openFile, setFileJob, signedExpired, api };`);
 const bundle = await esbuild.build({ entryPoints: [entry], bundle: true, write: false, format: 'esm', target: 'es2020',
   plugins: [{ name: 'mock', setup(b){
     b.onResolve({ filter: /^\.\/auth\.js$|^gc-auth-mock$/ }, () => ({ path: 'gc-auth-mock', namespace: 'mock' }));
-    b.onLoad({ filter: /.*/, namespace: 'mock' }, () => ({ contents: `export async function api(action, payload){ const r = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, action }) });
+    b.onLoad({ filter: /.*/, namespace: 'mock' }, () => ({ contents: `export async function authToken(){ return null; } export async function api(action, payload){ const r = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, action }) });
       window.__apiBytes = (window.__apiBytes || 0) + Number(r.headers.get('content-length') || 0); const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'failed'); e.status = r.status; throw e; } return j; }`, loader: 'js' }));
   } }] });
 const JS = bundle.outputFiles[0].text;

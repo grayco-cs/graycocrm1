@@ -23,7 +23,7 @@
  * ============================================================
  */
 
-import { api } from './auth.js';
+import { api, authToken } from './auth.js';
 import { SB_ANON } from './config.js';
 import { decodeStored, saveBlob, fixName, typeFor, fileRefOf, signedExpired, fileJob, MISSING as PDL_MISSING, EXPIRED as PDL_EXPIRED } from './plandl.js';   // patch PLANDL
 
@@ -66,7 +66,24 @@ function dataUrlToBlob(dataUrl) {
 /**
  * Upload one file (a File/Blob) to the private bucket. Returns its fileRef.
  */
+/* patch BIGUPLOAD: GrayCo staff — a file over 45 MB goes straight to the bucket in 6 MB pieces (/bigupload.js: resumable, a progress bar,
+   pause / resume, two at a time, any size); the same fileRef comes back. Subs keep the one-step upload (50 MB, checked by the server). */
+function bigUp() { try { return window.__gcBidStaff === true && window.GCBigUpload && typeof window.GCBigUpload.bid === 'function' ? window.GCBigUpload : null; } catch (e) { return null; } }
+let bigTok = false;
+export function bigReady(size) { const B = bigUp(); if (!B) return false; if (!bigTok && B.configure) { B.configure({ token: authToken }); bigTok = true; } return size == null || size > B.MIN.bid; }
+/** Start the big files of a pick now (two at a time); a later uploadBlob of the same File gets the same upload. */
+export function bigPrefetch(files) { if (bigReady()) window.GCBigUpload.prefetch(files, 'bid'); }
+export function bigOk() { return bigReady(); }
+/* patch PLANSPLIT (owner 12/14, binding): staff — a PDF over 40 MB is split here into parts under 40 MB (whole sheets, in order,
+   "<name> (part 1 of N, sheets 1–18).pdf"), a ZIP over 45 MB is unpacked; every part then goes up the normal way (/plansplit.js). */
+export async function expandBig(files, say) {
+  const list = Array.from(files || []);
+  try { if (window.__gcBidStaff === true && window.GCPlanSplit) return await window.GCPlanSplit.expand(list, say); } catch (e) { /* as picked */ }
+  return list;
+}
+export function planTag(f) { try { return window.GCPlanSplit ? window.GCPlanSplit.tagOf(f) : null; } catch (e) { return null; } }
 export async function uploadBlob(blob, name) {
+  if (bigReady(blob && blob.size) && (!name || name === blob.name)) return (await window.GCBigUpload.bid(blob)).fileRef;
   const type = (blob.type && blob.type !== 'application/octet-stream' ? blob.type : '') || typeFor(name) || 'application/octet-stream';   // patch PLANDL: a DWG / ZIP the browser gives no type gets its real one
   const up = await api('upload', { name: name || 'file', type, size: blob.size });
   let r;

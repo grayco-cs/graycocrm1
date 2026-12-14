@@ -107,9 +107,14 @@ function make(d){
        is often "pdf" / "Plans" / empty — it was handed to the file store as the Content-Type, and a DWG was listed as application/pdf) */
     const PDL = require('./plandl.js'), name = PDL.fixName(f.name, f.ref, f.type), type = PDL.fixType(f.type, name, f.ref);
     const dest = 'staff/lead-inbox/' + s(f.hash || m[1].split('.')[0]).slice(0, 24) + '-' + safeName(name);
+    /* patch BIGUPLOAD: a plan set over 50 MB (now uploaded straight to Supabase in pieces) is copied INSIDE the file store, never through here */
+    const big = async function(n){ const ok = await require('./bigupload.js').copyBig({ sbUrl: sbUrl, H: svcH, fetch: function(a, b){ return fetch(a, b); } }, SRC_BUCKET, m[1], BUCKET, dest);
+      return ok ? { name: name, size: n || Number(f.size) || 0, type: type, fileRef: dest, kind: f.kind || 'plans', fromLead: true } : { name: f.name, why: 'the big file could not be copied inside the file store' }; };
     try {
+      if (Number(f.size) > MAX_COPY) return await big(Number(f.size));
       const g = await fetch(sbUrl() + '/storage/v1/object/' + SRC_BUCKET + '/' + m[1].split('/').map(encodeURIComponent).join('/'), { headers: svcH() });
       if (!g.ok) return { name: f.name, why: 'could not read it from the CRM files (' + g.status + ')' };
+      { const len = Number(g.headers && g.headers.get && g.headers.get('content-length')) || 0; if (len > MAX_COPY) { try { if (g.body && g.body.cancel) g.body.cancel(); } catch (e) {} return await big(len); } }
       const buf = Buffer.from(await g.arrayBuffer());
       if (buf.length > MAX_COPY) return { name: f.name, why: 'over 50 MB' };
       const p = await fetch(sbUrl() + '/storage/v1/object/' + BUCKET + '/' + dest.split('/').map(encodeURIComponent).join('/'), { method: 'POST',

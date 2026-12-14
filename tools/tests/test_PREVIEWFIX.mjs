@@ -100,7 +100,7 @@ const bundle = await esbuild.build({ entryPoints: [entry], bundle: true, write: 
   nodePaths: [path.join(ROOT, 'subportal-app/node_modules')],
   plugins: [{ name: 'mock', setup(b) {
     b.onResolve({ filter: /^\.\/auth\.js$/ }, () => ({ path: 'gc-auth-mock', namespace: 'mock' }));
-    b.onLoad({ filter: /.*/, namespace: 'mock' }, () => ({ contents: `export async function api(action, payload){ const r = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, action }) });
+    b.onLoad({ filter: /.*/, namespace: 'mock' }, () => ({ contents: `export async function authToken(){ return null; } export async function api(action, payload){ const r = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...payload, action }) });
       const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'failed'); e.status = r.status; throw e; } return j; }`, loader: 'js' }));
   } }] });
 const JS = bundle.outputFiles[0].text;

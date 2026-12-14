@@ -153,7 +153,7 @@ window.__errs = []; setSaveErrorHandler(m => window.__errs.push(m));
 window.T = { openFile, setFileJob, zipInBrowser };`);
 const bundle = await esbuild.build({ entryPoints: [entry], bundle: true, write: false, format: 'esm', target: 'es2020', plugins: [{ name: 'mock', setup(b){
   b.onResolve({ filter: /^\.\/auth\.js$/ }, () => ({ path: 'auth', namespace: 'mock' }));
-  b.onLoad({ filter: /.*/, namespace: 'mock' }, () => ({ contents: `export async function api(action, payload){ const e = new Error('Finish your profile first: what your company does. Open My Profile → Finish your profile.'); e.status = 428; throw e; }`, loader: 'js' })); } }] });
+  b.onLoad({ filter: /.*/, namespace: 'mock' }, () => ({ contents: `export async function authToken(){ return null; } export async function api(action, payload){ const e = new Error('Finish your profile first: what your company does. Open My Profile → Finish your profile.'); e.status = 428; throw e; }`, loader: 'js' })); } }] });
 const web = http.createServer((req, res) => { if (req.url === '/app.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); return res.end(bundle.outputFiles[0].text); }
   res.writeHead(200, { 'Content-Type': 'text/html' }); res.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body><h1>Plans</h1><script type="module" src="/app.js"></script>'); });
 await new Promise(r => web.listen(0, '127.0.0.1', r));
