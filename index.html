@@ -177574,7 +177574,7 @@ function applyContract(r){
     var _typed = !!(q.contractOverride || (num(q.contract) > 0 && (!W._gcCAmt || W._gcCAmt.typed(q))));   /* patch CONTRACTAMT: a typed contract or an admin's override wins */
     if (num(r.amount) > 0) q.contractSigned = { amount: Math.round(num(r.amount) * 100) / 100, at: s(r.signed.at), by: s(r.signed.name) + ' (customer portal)', rid: s(r.id), title: s(r.title), file: s(r.signed.docName) || s(r.title), was: { contract: num(q.contract), status: s(q.status), contractFrom: q.contractFrom || null, contractSignedAt: q.contractSignedAt === s(r.signed.at) ? '' : s(q.contractSignedAt), contractStatus: q.contractSignedAt === s(r.signed.at) ? '' : 'signed', soldAt: s(q.soldAt) } };
     if (!_typed && num(r.amount) > 0) { q.contract = Math.round(num(r.amount) * 100) / 100; q.contractSetFrom = { estId: s(r.refId), amount: q.contract, at: s(r.signed.at), how: 'signed in the customer portal' }; }
-    if (PIPE.test(s(q.status)) && !/lost|dead|cancel/i.test(s(q.status)) && !q.contractOverride) { var __sgP = (W._gcAutoStage ? W._gcAutoStage.signedStage(q) : 'active'); /* patch AUTOSTAGE */ q.statusLog = (Array.isArray(q.statusLog) ? q.statusLog : []).concat([{ from: s(q.status), to: __sgP, at: nowIso(), why: 'signed in the customer portal', by: 'auto' }]).slice(-30); /* patch CONTRACTAMT: STATUSAUTO, no pop-up */ q.status = __sgP; q.statusChangedAt = nowIso(); q.soldAt = q.soldAt || s(r.signed.at); try { if (W._gcAD) W._gcAD.autoTodo(q); } catch (_ade) {} }   /* patch ACTIVEDATES */
+    if (PIPE.test(s(q.status)) && !/lost|dead|cancel/i.test(s(q.status)) && !q.contractOverride) { var __sgP = (W._gcAutoStage ? W._gcAutoStage.signedStage(q) : 'approved'); /* patch AUTOSTAGE */ q.statusLog = (Array.isArray(q.statusLog) ? q.statusLog : []).concat([{ from: s(q.status), to: __sgP, at: nowIso(), why: 'signed in the customer portal', by: 'auto' }]).slice(-30); /* patch CONTRACTAMT: STATUSAUTO, no pop-up */ q.status = __sgP; q.statusChangedAt = nowIso(); q.soldAt = q.soldAt || s(r.signed.at); try { if (W._gcAD) W._gcAD.autoTodo(q); } catch (_ade) {} }   /* patch ACTIVEDATES */
     A.jobNote(q, '✍️ ' + s(r.signed.name) + ' signed the ' + low(KIND_LABEL[r.kind]) + ' “' + s(r.title) + '” in the customer portal' + (num(r.amount) ? ' (' + money(r.amount) + ')' : '') + '.');
   }).then(function(saved){
     if (!saved) return false;
@@ -244966,7 +244966,7 @@ function next(p, E){
   var st = low(p.status) || 'bidding', i = ORDER.indexOf(st); if (i < 0) return null;   /* on_hold, completed, lost, anything else: hands off */
   var mine = estsFor(p, E), pct = parseFloat(p.pct != null ? p.pct : p.progress) || 0, start = s(p.startDate).slice(0, 10);
   var to = null, why = '';
-  if (i < 3 && (pct > 0 || (start && start <= today() && i >= 2))) { to = 'active'; why = pct > 0 ? 'progress is ' + pct + ' %' : 'the start date ' + start + ' came'; }
+  if (i < 3 && pct > 0) { to = 'active'; why = 'progress is ' + pct + ' %'; }   /* patch NOAUTOACTIVE: a start date that came is not work */
   else if (i < 2 && signed(p, mine)) { to = 'approved'; why = signed(p, mine); }
   else if (i < 1 && mine.length) { to = 'estimating'; why = 'an estimate was started in the CRM'; }
   if (to === 'active' && i < 2 && !signed(p, mine) && pct <= 0) to = null;   /* a bid with a start date is not started work */
@@ -292600,7 +292600,7 @@ function entry(p, how, src, now, by){
 async function apply(p, o, by){
   var pid = s(p.id);
   if (o.act === 'fill') {
-    var t = o.top, st = isPipe(p) ? (W._gcAutoStage ? W._gcAutoStage.signedStage(p) : 'active') : s(p.status), now = { contract: t.amount, status: st };   /* patch AUTOSTAGE */
+    var t = o.top, st = isPipe(p) ? (W._gcAutoStage ? W._gcAutoStage.signedStage(p) : 'approved') : s(p.status), now = { contract: t.amount, status: st };   /* patch AUTOSTAGE */
     var old = wide(p) && !isNewEvent(t.at) && t.via !== 'post';   /* BACKFILL: a paper signed before the release, on a real-work job */
     var e = entry(p, old ? 'backfill' : 'signed', t, now, by); if (old) e.why = 'auto: past signed paper';
     if (t.kind === 'portal' && !p.contractFrom && p.contractSigned && p.contractSigned.was) e.was = Object.assign({}, e.was, p.contractSigned.was);
@@ -292611,7 +292611,7 @@ async function apply(p, o, by){
     return (await patchJob(pid, patch, 'Contract ' + money(t.amount) + ' from ' + t.file)) ? e : null;
   }
   if (o.act === 'green') {
-    var sg2 = (W._gcAutoStage ? W._gcAutoStage.signedStage(p) : 'active');   /* patch AUTOSTAGE */
+    var sg2 = (W._gcAutoStage ? W._gcAutoStage.signedStage(p) : 'approved');   /* patch AUTOSTAGE */
     var e2 = entry(p, 'signed-no-amount', o.unsure || o.signed[0], { contract: curContract(p), status: sg2 }, by);
     return (await patchJob(pid, { status: sg2, statusChangedAt: e2.at, statusLog: stLog(p, sg2, 'signed paper on the job'), contractSignedAt: s(p.contractSignedAt) || s((o.signed[0] || {}).at) || e2.at, contractLog: logOf(p).concat([e2]) }, 'signed paper on the job')) ? e2 : null;
   }
@@ -292803,7 +292803,7 @@ function kick(){
 async function use(pid){
   var p = projById(pid); if (!p || !isStaffMoney()) return false;
   var docs = await docsList(), o = plan(p, docs); if (!o.top) return false;
-  var sgU = isPipe(p) ? (W._gcAutoStage ? W._gcAutoStage.signedStage(p) : 'active') : s(p.status);   /* patch AUTOSTAGE */
+  var sgU = isPipe(p) ? (W._gcAutoStage ? W._gcAutoStage.signedStage(p) : 'approved') : s(p.status);   /* patch AUTOSTAGE */
   var e = entry(p, 'used', o.top, { contract: o.top.amount, status: sgU });
   var patch = { contract: o.top.amount, contractTypedAt: null, contractKeep: null, contractFrom: { kind: o.top.kind, file: o.top.file, docId: s(o.top.docId), estId: s(o.top.estId), rid: s(o.top.rid), amount: o.top.amount, at: e.at, by: e.by, via: 'contractamt' }, contractLog: logOf(p).concat([e]) };
   if (isPipe(p)) { patch.status = sgU; patch.statusChangedAt = e.at; patch.statusLog = stLog(p, sgU, 'signed papers used'); }
@@ -293276,6 +293276,10 @@ W._gcCAmt.camt2 = { view: unsureView, use: useCand, enter: enterAmt, wordsNear: 
       afterwards (contractTypedAt / a person's edit of the contract), never signed — is the job's price, not a signed contract: shown, "preliminary — not counted", until it is signed, typed, or the job is approved.
    It runs on the computer of an admin, the office, a PM / APM or an estimator (by role): once when the CRM has loaded, and when
    an estimate is saved, a signature comes in (the job / the papers are saved) or the schedule is saved. No timer reaches the cloud.
+   patch NOAUTOACTIVE (owner 12/14): Active only from a REAL schedule entry linked by the job's id (never a template
+   suggestion, the automatic Start / Finish milestone, an automations row, a cancelled / declined / undated row, a bid
+   review) or progress above 0 % — a start date that came is not work. A status a person picked is moved only by work
+   scheduled after it. An automatic Active whose schedule entries are all gone (progress 0) goes back where it was.
    Console: _gcAutoStage.plan(job) · .price(job) · .why(id) · .run() · .last() ── */
 (function(){
 'use strict';
@@ -293420,13 +293424,53 @@ function unsignedNew(p){
 }
 
 /* ── the schedule: work, not a meeting ── */
-var NOT_WORK_T = /^(meeting|appointment|appt|reminder|inspection|estimate|estimating|walk|site[ _-]?walk|pre[ _-]?bid|prebid|consult|call|follow[ _-]?up|note|todo)$/;
-var NOT_WORK_TITLE = /\bpre[ -]?bid\b|\bestimate\b|\bsite[ -]?walk|\bwalk[ -]?through\b|\bbid walk\b|\bmeasure|\bconsult|\binspection\b|\bmeeting\b|🚶/i;
+var NOT_WORK_T = /^(meeting|appointment|appt|reminder|inspection|estimate|estimating|walk|site[ _-]?walk|pre[ _-]?bid|prebid|consult|call|follow[ _-]?up|note|todo|bid|bid[ _-]?review|review|task|fyi)$/;   /* patch NOAUTOACTIVE */
+var NOT_WORK_TITLE = /\bbids?\b|\breview\b|\bpre[ -]?bid\b|\bestimate\b|\bsite[ -]?walk|\bwalk[ -]?through\b|\bbid walk\b|\bmeasure|\bconsult|\binspection\b|\bmeeting\b|🚶/i;
 var WORK_T = /^(work|work[ _-]?day|crew|sub|subcontractor|labor|install|installation|production|job|start)$/;
 function schedAll(){ var m = pass(); if (!m.S) { var a = arr(crm().schedule); m.S = a.length ? a : arr(S.sched); } return m.S; }
+/* patch NOAUTOACTIVE: rows that are NOT a real schedule entry — a template suggestion (draft, not added on the job), a row
+   the CRM made by itself (the job's own Start / Finish milestone, even when its _autoBookend marker was lost in a sync,
+   automations / system rows), an archived / declined / removed row, a row with no date */
+var NA_AUTO_BY = /^(auto|automations?|automatic|system|template|crm|job (start|end) date)$/i;
+function notReal(x){
+  if (x.archived === true || x._isDraft === true || x.suggested === true || x.draft === true) return true;
+  if (/declin|removed|archiv|reject|deleted|cancel|void/i.test(s(x.status))) return true;
+  try { if (W._gcSchedDraft && W._gcSchedDraft(x)) return true; } catch (e) {}
+  if (x._auto === true || x.auto === true || x.autoMade === true) return true;
+  var accepted = x.draft === false || !!s(x.acceptedBy);
+  if (!accepted && (NA_AUTO_BY.test(s(x.by)) || NA_AUTO_BY.test(s(x.createdBy)))) return true;
+  if (/from the job.s (start|end) date/i.test(s(x.notes))) return true;
+  if (/^milestone$/i.test(s(x.type || x.kind)) && /^\s*(start|finish)\s*[\u2014\u2013-]/i.test(s(x.title || x.name))) return true;
+  if (!ymd(x.date || x.start || x.startDate)) return true;
+  return false;
+}
+/* when a schedule row was made (its own stamp, or the time in its SCH… id) */
+function rowAt(x){
+  var t = Math.max(ts(x.createdAt), ts(x.created), ts(x.addedAt), ts(x.acceptedAt));
+  if (!t) { var m = /^SCH([0-9a-z]{8})/i.exec(s(x.id)); if (m) { var n = parseInt(m[1], 36); if (n > 1.5e12 && n < 4e12) t = n; } }
+  return t;
+}
+function autoBy(b){ return /^(auto|gate|hazgate|hazard)$/i.test(s(b)) || /\bauto|automatic|robot|system|\bcrm\b/i.test(s(b)); }
+/* the job's current status was set by a person (the status picker's stamp is newer than the CRM's last automatic move) → its time */
+function manualAt(p){
+  var fe = p && p._fe && p._fe.status; if (!fe || typeof fe !== 'object' || autoBy(fe.by)) return 0;
+  var f = ts(fe.at); if (!f) return 0;
+  var a = 0; arr(p.statusLog).forEach(function(x){ if (x && autoBy(x.by)) a = Math.max(a, ts(x.at)); });
+  return f >= a ? f : 0;
+}
+/* a person's status: only schedule entries made after it move the job on */
+function afterManual(p, rows){ var m = manualAt(p); return m ? arr(rows).filter(function(x){ return rowAt(x) > m; }) : rows; }
+/* the CRM's own move to Active from the schedule (never a person's) — the last status change */
+function autoActiveMove(p){
+  var L = arr(p && p.statusLog), x = L[L.length - 1];
+  if (!x || !autoBy(x.by) || low(x.to) !== low(p.status) || !/^work is scheduled/i.test(s(x.why))) return null;
+  if (manualAt(p) > ts(x.at)) return null;
+  return x;
+}
 function isWork(x){
   if (!x || typeof x !== 'object' || x.deleted === true || x._deleted === true || /cancel|void|deleted/i.test(s(x.status))) return false;
   if (x._autoBookend) return false;   /* the job's own Start / Finish rows (made from its dates) — not a PM scheduling work */
+  if (notReal(x)) return false;   /* patch NOAUTOACTIVE */
   var t = low(x.type || x.kind || x.cat), ti = s(x.title || x.name);
   if (NOT_WORK_T.test(t) || NOT_WORK_TITLE.test(ti)) return false;
   if (WORK_T.test(t)) return true;
@@ -293449,16 +293493,25 @@ function plan(p){
   var sg = sigOf(p), work = workOf(p), pct = num(p.pct != null && p.pct !== '' ? p.pct : p.progress), start = ymd(p.startDate);
   var to = null, why = '';
   if (r < 3) {
-    var _dw = W._gcDupFixCore ? W._gcDupFixCore.stageWork(work, !!sg, r) : work;   /* patch DUPFIX: unsigned + bidding / estimating: a person's crew / sub work days only, never a Start milestone */
+    var _dw = W._gcDupFixCore ? W._gcDupFixCore.stageWork(work, !!sg, r) : work; _dw = afterManual(p, _dw);   /* patch NOAUTOACTIVE: a person's status — only work scheduled after it */   /* patch DUPFIX: unsigned + bidding / estimating: a person's crew / sub work days only, never a Start milestone */
     if (_dw.length) { to = 'active'; why = 'work is scheduled: ' + workLine(_dw[0]); }
     else if (pct > 0) { to = 'active'; why = 'progress is ' + pct + ' %'; }
-    else if (sg && start && start <= today()) { to = 'active'; why = 'the start date ' + start + ' came on a signed job'; }
+    /* patch NOAUTOACTIVE: a start date that came is not a schedule entry — the job stays Approved */
     if (to === 'active' && hazBlocked(p)) { to = null; why = ''; }   /* DOCAUTO2: lead / asbestos / mold papers first */
   }
   if (!to && r < 2 && sg) { to = 'approved'; why = sg.why; }
   if (!to && r < 1) { var L = linked(p); if (L.length) { L.sort(function(a, b){ return estAt(b).localeCompare(estAt(a)); }); to = 'estimating'; why = 'an estimate was saved for the job (' + estName(L[0]) + ')'; } }
   var o = null;
   if (to && TO_RANK[to] > r) o = { pid: s(p.id), from: s(p.status || p.stage), to: to, why: why };
+  /* patch NOAUTOACTIVE: the CRM moved it to Active from the schedule, every entry is gone now, progress 0 → back */
+  if (!o && r === 3 && !(pct > 0) && schedAll().length) {
+    var _am = autoActiveMove(p);
+    if (_am) {
+      var _fr = rankOf({ status: _am.from }), _back = _fr >= 0 && _fr < 3 ? s(_am.from) : 'approved';
+      var _left = W._gcDupFixCore ? W._gcDupFixCore.stageWork(work, !!sg, _fr) : work;
+      if (!_left.length) o = { pid: s(p.id), from: s(p.status || p.stage), to: _back, why: 'no work on the schedule any more (progress 0 %)', back: true };
+    }
+  }
   /* signed, no contract amount: the signed amount is the contract */
   if (sg && sg.amount > 0 && !(curContract(p) > 0) && !p.contractOverride && (r >= 2 || (o && TO_RANK[o.to] >= 2)) && !camtWill(p, sg)) {
     o = o || { pid: s(p.id), from: s(p.status || p.stage), to: '', why: '' };
@@ -311198,7 +311251,7 @@ function mark(pid, k, info){
     if (!s(p.contractSignedVia)) patch.contractSignedVia = 'paper';
     if (rec.ref) patch.contractSignedDoc = rec.ref;
     if (!dead && PIPE.test(s(p.status)) && !p.contractOverride) {   /* STATUSAUTO: the move the portal signature makes, logged, no pop-up */
-      var __sgD = (W._gcAutoStage ? W._gcAutoStage.signedStage(p) : 'active');   /* patch AUTOSTAGE */
+      var __sgD = (W._gcAutoStage ? W._gcAutoStage.signedStage(p) : 'approved');   /* patch AUTOSTAGE */
       patch.status = __sgD; patch.statusChangedAt = at; if (!s(p.soldAt)) patch.soldAt = at;
       patch.statusLog = arr(p.statusLog).concat([{ from: s(p.status), to: __sgD, at: at, why: 'signed paper posted: ' + file, by: 'auto' }]).slice(-30);
     }
