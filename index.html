@@ -79468,7 +79468,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
       var html='<button id="_fpBack" style="background:transparent;border:none;color:#8fa8c4;font-size:14px;cursor:pointer;padding:0;margin-bottom:12px;">\u2190 All jobs</button>'+
         '<div style="color:#fff;font-size:20px;font-weight:800;margin-bottom:2px;">'+(j.name||'Job')+'</div>'+
         '<div style="color:#8fa8c4;font-size:13px;margin-bottom:8px;">'+(j.address||'')+'</div>'+
-        '<div style="display:flex;gap:8px;align-items:center;margin-bottom:14px;flex-wrap:wrap;">'+((j.autoPO||j.po)?('<span style="background:#1e3a5f;color:#f0c451;font-weight:800;font-size:13px;padding:5px 12px;border-radius:8px;">PO '+(j.autoPO||j.po)+'</span>'):'')+'<button onclick="if(window._gcOpenJobProfile)window._gcOpenJobProfile(\''+j.id+'\')" style="background:#2563eb;color:#fff;border:none;font-size:12px;font-weight:700;padding:6px 12px;border-radius:8px;cursor:pointer;">\uD83D\uDCCB Job Info</button>'+((window._gcCompanyCamUrl&&window._gcCompanyCamUrl(j))?('<button onclick="window.open(\''+window._gcCompanyCamUrl(j)+'\',\'_blank\')" style="background:#0891b2;color:#fff;border:none;font-size:12px;font-weight:700;padding:6px 12px;border-radius:8px;cursor:pointer;">\uD83D\uDCF7 CompanyCam</button>'):'')+'</div>'+
+        '<div style="display:flex;gap:8px;align-items:center;margin-bottom:14px;flex-wrap:wrap;">'+((j.autoPO||j.po)?('<span style="background:#1e3a5f;color:#f0c451;font-weight:800;font-size:13px;padding:5px 12px;border-radius:8px;">PO '+(j.autoPO||j.po)+'</span>'):'')+'<button onclick="if(window._gcOpenJobProfile)window._gcOpenJobProfile(\''+j.id+'\')" style="background:#2563eb;color:#fff;border:none;font-size:12px;font-weight:700;padding:6px 12px;border-radius:8px;cursor:pointer;">\uD83D\uDCCB Job Info</button>'+''/* patch MAILBYARC: no CompanyCam button */+'</div>'+
 
         '<div style="text-align:center;margin-bottom:8px;"><span id="_fpPctBig" style="color:#22c55e;font-size:56px;font-weight:900;line-height:1;">'+pct+'</span><span style="color:#22c55e;font-size:28px;font-weight:800;">%</span></div>'+
         '<div style="color:#8fa8c4;font-size:13px;text-align:center;margin-bottom:16px;">complete</div>'+
@@ -100873,7 +100873,7 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
         +'style="background:#16a34a;color:#fff;border:none;cursor:pointer;padding:6px 13px;border-radius:7px;'
         +'font-size:12px;font-weight:800;font-family:inherit">📸 Open in GrayCo Photos</button>'
         +(_cpOk?window._gcSubJobs.custBtnHtml(proj):'')   /* patch SUBJOBS: 🏠 Customer portal */
-        +(url?('<a href="'+url+'" target="_blank" rel="noreferrer" style="font-size:11px;color:#64748b;text-decoration:underline">CompanyCam ↗</a>'):'');   /* patch DIAMOND: no "Every photo of this job" caption (owner: "we know") */
+        ;   /* patch MAILBYARC: no CompanyCam link on the job (owner: "we use GrayCo Photos") */   /* patch DIAMOND: no "Every photo of this job" caption (owner: "we know") */
       if(h1.parentElement) h1.parentElement.insertBefore(row, h1.nextSibling);
     }catch(e){}
   }
@@ -145100,7 +145100,7 @@ function infoHtml(it, list){
     '<span><b>Team</b> ' + esc(Object.keys(tm).slice(0, 6).map(function(n){ return short(n) + (tm[n] ? ' (' + tm[n] + ')' : ''); }).join(', ') || '—') + '</span>' +
     (it.kind === 'job' ? '<span><b>Customer portal</b> ' + (p.portalUrl && !p.portalOff ? 'on' : 'off') + ' · ' + st.shared + ' photo' + (st.shared === 1 ? '' : 's') + ' shown to the customer</span>' : '') +
     '<span><b>Photos</b> ' + st.total + ' — ' + TAGS.map(function(t){ return t + ' ' + st.byTag[t]; }).join(' · ') + '</span>' +
-    '<span><b>CompanyCam</b> ' + (ccOn() ? (it.ccId ? 'linked (project ' + esc(it.ccId) + ') · <a href="https://app.companycam.com/projects/' + esc(it.ccId) + '" target="_blank" rel="noopener" style="font-size:13px">CompanyCam ↗</a>' : 'not linked to this job') : 'not connected — GrayCo Photos works on its own') + '</span>' +
+    '<span><b>CompanyCam</b> ' + (ccOn() ? (it.ccId ? 'linked (project ' + esc(it.ccId) + ')' /* patch MAILBYARC: no CompanyCam link */ : 'not linked to this job') : 'not connected — GrayCo Photos works on its own') + '</span>' +
     '<span><b>Sub portal</b> ' + st.subs + ' photo' + (st.subs === 1 ? '' : 's') + ' shown to subs on this job</span></div></div>';
 }
 function chatHtml(list, empty){
@@ -150581,15 +150581,31 @@ function deskJob(){
       else { if(have) have.remove(); continue; }   /* never another job's ✉️ under this header */
     }
     var to = job.clientEmail || job.customerEmail || '';
-    if(have && have.getAttribute('data-pid') === String(job.id)) continue;
+    if(!have) have = document.querySelector('main .gc-toprow > ._gcJobMailBtn');   /* patch MAILBYARC: it lives by 📦 Archive job */
+    if(have && have.getAttribute('data-pid') === String(job.id)) { placeMail(); continue; }
     if(have) have.remove();
     var b = document.createElement('button'); b.type = 'button'; b.className = '_gcJobMailBtn'; b.setAttribute('data-pid', String(job.id));
-    b.textContent = '✉️ E-mail ' + (window.gcGreetName.who(job) || 'the customer');   /* patch GREETCO: "✉️ E-mail Head Start", never "Head" */
+    b.textContent = '✉️ Email'; b.title = 'E-mail ' + (window.gcGreetName.who(job) || 'the customer'); b.setAttribute('aria-label', b.title);   /* patch GREETCO + MAILBYARC: the name is in the tooltip only (owner: just "✉️ Email") */
     b.style.cssText = 'margin:6px 0;padding:6px 12px;border-radius:8px;border:none;background:#2563eb;color:#fff;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit';
     (function(job, to){ b.onclick = function(e){ e.stopPropagation(); compose({ to: to, pid: job.id, customer: job.client, about: 'job' }); }; })(job, to);
-    par.appendChild(b);
+    par.appendChild(b); placeMail();
   }
 }
+/* __GC_PATCH_MAILBYARC__: ✉️ Email goes in the job's top button row, right after 📦 Archive job (no Archive → end of the row);
+   it moves only when out of place, so the paint loops never trade places. No top row → it stays under the title. */
+function placeMail(row){
+  try{
+    var b = document.querySelector('main ._gcJobMailBtn'); if(!b) return 0;
+    if(!row || !row.isConnected) row = document.querySelector('main .gc-toprow');
+    if(!row || !row.isConnected) return 0;
+    var ar = document.getElementById('gc-bp-arcbtn'), moved = 0;
+    if(ar && ar.parentNode === row){ if(ar.nextSibling !== b){ row.insertBefore(b, ar.nextSibling); moved = 1; } }
+    else if(b.parentNode !== row || row.lastElementChild !== b){ row.appendChild(b); moved = 1; }
+    if(!b.classList.contains('gc-bp-topbtn')){ b.classList.add('gc-bp-topbtn'); b.style.cssText = ''; }
+    return moved;
+  }catch(e){ return 0; }
+}
+window._gcJobMailPlace = placeMail;
 /* 3. the field job list cards */
 function fieldCards(){
   var items = document.querySelectorAll('#_gcJobPick ._jpItem');
@@ -252222,7 +252238,7 @@ function openArc(){ S.open.arc = true; paint(true); var x = D.querySelector('#gc
    36 px high, 13 px bold, 8 px corners, centered (each keeps its own colors and what it does); on a phone the row wraps under the title. ── */
 var TOPCSS = '.gc-jobhead .gc-toprow{display:flex!important;flex-wrap:wrap!important;gap:6px!important;align-items:center!important;justify-content:flex-end!important;margin-top:4px}'
   + '.gc-jobhead .gc-toprow>button,.gc-jobhead .gc-toprow>label,.gc-jobhead .gc-toprow>a,.gc-jobhead ._gcJobMailBtn{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:5px;box-sizing:border-box!important;height:36px!important;min-height:36px!important;max-height:36px!important;padding:0 12px!important;margin:0!important;font:700 13px/1.1 Inter,-apple-system,system-ui,Arial,sans-serif!important;border-radius:8px!important;white-space:nowrap!important;vertical-align:middle!important;align-self:center!important;cursor:pointer;text-decoration:none}'
-  + '.gc-jobhead ._gcJobMailBtn{margin:6px 0!important}'
+  + '.gc-jobhead ._gcJobMailBtn{margin:6px 0!important}.gc-jobhead .gc-toprow>._gcJobMailBtn{margin:0!important}'   /* patch MAILBYARC */
   + '.gc-jobhead .gc-bp-topbtn{background:#fff;color:#0b1a2e;border:1px solid #d5dbe5}.gc-jobhead .gc-bp-topbtn:hover{background:#f8fafc}.gc-jobhead .gc-bp-topbtn:focus-within{outline:2px solid #2563eb;outline-offset:1px}'
   + '@media (max-width:700px){.gc-jobhead{flex-wrap:wrap!important;gap:8px!important}.gc-jobhead>.gc-toprow-col{flex:1 1 100%!important;text-align:left!important}.gc-jobhead .gc-toprow{justify-content:flex-start!important}}';
 W._gcBpTopRowPaint = function(){ try { var op = W._gcOpenProject; topRow(op && op.id ? String(op.id) : ''); } catch (e) {} };   /* patch JOBTOP2: JOBTOP's dress() runs it when the header first appears */
@@ -252245,6 +252261,7 @@ function topRow(pid){
   else { if (up.parentNode !== row || ed.nextSibling !== up) row.insertBefore(up, ed.nextSibling);
   if (ar && (ar.parentNode !== row || up.nextSibling !== ar)) row.insertBefore(ar, up.nextSibling); }
   if (W._gcCoiReq) W._gcCoiReq.jobTop(row, pid);   /* patch COIREQ: 🛡 Request a COI at the end of the row */
+  if (W._gcJobMailPlace) W._gcJobMailPlace(row);   /* patch MAILBYARC: ✉️ Email right after 📦 Archive job */
 }
 function fileById(pid, id){ return arr((S.data[pid] || {}).files).filter(function(f){ return f.id === id; })[0]; }
 function wire(el, pid){
