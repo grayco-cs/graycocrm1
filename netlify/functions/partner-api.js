@@ -359,3 +359,5 @@ exports.handler = async function(event){
   return J(r.code, r.body);
 };
 exports._test = { instructions, readLead, newKey, sha, expired, whichKey, KEYS_KV, SCOPES };
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('partner-api', exports.handler, { preset: 'form' });

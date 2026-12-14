@@ -832,3 +832,5 @@ exports._ps = { requestMany: requestMany, request: request, sendFromPm: sendFrom
   runFollowups: runFollowups, runFollowupsMail: runFollowupsMail, visible: visible, signedCopyPdf: signedCopyPdf, KEY: KEY, FU_KEY: FU_KEY, FU_DAYS: FU_DAYS, KINDS: KINDS, _reset: function(){ hits.clear(); writes.clear(); } };
 
 /* LEGAL2-patch */
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('portal-sign', exports.handler, { preset: 'portal' });

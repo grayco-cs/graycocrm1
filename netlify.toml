@@ -73,6 +73,10 @@
 [functions."appr-ping-scheduled"]
   schedule = "*/5 * * * *"
 
+# patch MAILGUARD: 🛡 Security — hourly; sends the 7 AM (Central) digest to Admins when something happened, and the Sunday 8 AM summary card
+[functions."mailguard-scheduled"]
+  schedule = "17 * * * *"
+
 # Weekly customer update (patch AUTAI, docs/AUTOMATIONS-AUTAI.md): Friday 2 PM Central. Netlify's clock is UTC, so it
 # runs at 19:00 and 20:00 UTC on Fridays and only the run that is 2 PM in Memphis drafts (daylight saving or not).
 # Each active job with the portal and its weekly-update switch on gets ONE draft on the approvals list for its PM.

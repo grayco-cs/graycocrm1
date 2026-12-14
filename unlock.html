@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Unlock my account — GrayCo</title>
+<style>
+:root{--bg:#f6f4ef;--card:#fff;--ink:#1f2937;--mut:#64748b;--line:#e2dccd;--ok:#15803d;--bad:#b91c1c;--btn:#b45309}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:420px;margin:40px auto;padding:0 16px}.c{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px}
+h1{font-size:20px;margin:0 0 6px}p{color:var(--mut);margin:0 0 14px}label{display:block;font-weight:600;margin:12px 0 4px}
+input{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;font-size:16px}button{margin-top:14px;width:100%;padding:12px;border:0;border-radius:10px;background:var(--btn);color:#fff;font-weight:700;font-size:16px;cursor:pointer}
+button[disabled]{opacity:.6}.m{margin-top:12px;font-weight:600}.m.ok{color:var(--ok)}.m.bad{color:var(--bad)}
+</style></head><body><main><div class="c">
+<h1>🔓 Unlock my GrayCo account</h1>
+<p>For GrayCo staff whose account was locked after too many wrong sign-in tries. A code goes to your own GrayCo e-mail. Anyone else: please call the office or ask an Admin.</p>
+<form id="f1"><label for="e">Your GrayCo e-mail</label><input id="e" type="email" autocomplete="username" required placeholder="name@grayco-cs.com"><button id="b1">E-mail me a code</button></form>
+<form id="f2" hidden><label for="c">The 6-digit code</label><input id="c" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required><button id="b2">Unlock</button></form>
+<div id="m" class="m" role="status"></div>
+</div></main>
+<script src="/gc-hp.js" defer></script>
+<script>
+(function(){
+var FN = '/.netlify/functions/mailguard', m = document.getElementById('m');
+function say(t, ok){ m.textContent = t; m.className = 'm ' + (ok ? 'ok' : 'bad'); }
+function post(b){ return fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(function(r){ return r.json().catch(function(){ return { ok: false, error: 'No answer — try again.' }; }); }, function(){ return { ok: false, error: 'No connection — try again.' }; }); }
+document.getElementById('f1').addEventListener('submit', function(ev){ ev.preventDefault(); var b = document.getElementById('b1'); b.disabled = true;
+  post({ op: 'unlock-start', email: document.getElementById('e').value }).then(function(r){ b.disabled = false; say(r.say || r.error || 'Done.', !!r.ok); if (r.ok) document.getElementById('f2').hidden = false; }); });
+document.getElementById('f2').addEventListener('submit', function(ev){ ev.preventDefault(); var b = document.getElementById('b2'); b.disabled = true;
+  post({ op: 'unlock', email: document.getElementById('e').value, code: document.getElementById('c').value }).then(function(r){ b.disabled = false; say(r.say || r.error || 'Done.', !!r.ok); }); });
+})();
+</script></body></html>

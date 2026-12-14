@@ -113,3 +113,5 @@ exports.handler = async function(event){
   } catch (e) { if (process.env.X10_DEBUG) console.error(e); return reply(500, headers, { ok: false, error: 'Something went wrong — please call GrayCo ' + C.OFFICE_PHONE + '.' }); }
 };
 exports._test = { homeJobs: homeJobs, profile: profile };
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('portal-home', exports.handler, { preset: 'portal' });

@@ -243,3 +243,5 @@ exports.handler = async function(event){
   return reply(200, headers, view);
 };
 exports._reset = function(){ hits.clear(); };
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('photo-report', exports.handler, { preset: 'open' });

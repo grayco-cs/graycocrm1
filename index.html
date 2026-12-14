@@ -327366,6 +327366,7 @@ try { console.log('[GC] patch PLANSCOPE: 📐 plans to bid — scopes from plans
 
 <script src="features-core.js"></script>   <!-- patch FEATURES: the module registry + the on/off rule (the server requires the same file) -->
 <script src="gc-features.js"></script>   <!-- patch FEATURES: gcFeature(id), hiding what is off, ⚙ Admin → 🧩 Plan & modules -->
+<script src="mailguard-ui.js" defer></script>   <!-- patch MAILGUARD: ⚙ Admin → 🛡 Security — mail & attack guard (quarantine, blocks, limits; Admins) -->
 <script id="gc-patch-phonefield">
 /* __GC_PATCH_PHONEFIELD__ (owner 12/12) — the 💎 menu on the phone / in Field view shows only the field things:
    • big tiles, each one an action the app already has, gated the way that action is gated (by role — never by a name):

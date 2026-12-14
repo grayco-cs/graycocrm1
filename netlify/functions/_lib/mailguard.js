@@ -1,0 +1,556 @@
+/* netlify/functions/_lib/mailguard.js — patch MAILGUARD: 🛡 the mail & attack guard (owner 12/14).
+
+   Owner: "Things to crm@ e-mail can only be actual GrayCo employees' e-mails, and if there is some type of bombardment of e-mails
+   to anyone's address (AI or anything) stop the e-mails. If someone got our invoices@ and sent 1000 invoices it would clog up our
+   CRM and hurt our business. We need to take precautions for hacking and people and AI doing things to our open CRM."
+   + "Admin should be alerted of any attacks" → ONE 7 AM digest (America/Chicago) to every Admin, only when something happened, and a
+     Sunday 8 AM "Security summary" card. No real-time / night alerts (setting breakQuiet exists, default OFF).
+   + "BLOCK automatically from every angle without waiting for a human" — an offender (IP / fingerprint, sender, domain, a non-staff
+     account) stays blocked until an Admin taps Unblock in ⚙ Admin → 🛡 Security (no timeouts). A STAFF account locked by failed logins
+     can unlock itself with a code e-mailed to its own GrayCo address (/unlock.html); the IP that failed stays blocked. No other bypass
+     (recovery lines for a full lock-out are at the end of docs/mailguard.sql). Conservative thresholds: a known / approved sender or a
+     GrayCo person is quarantined / slowed first and blocked only on clear abuse (several times the limit).
+
+   WHAT IT GUARDS (each caller is one line in an existing file):
+     inbound mail   bid-inbox.js processEvent (crm@, invoices@, receipts@, bids@, leads@, orders@, estimates@, the Google routing copies)
+                    and claim-inbox.js (claims@):  pre(data) before anything is downloaded, post(data, mail, recipients) after.
+                      crm@ / estimates@ ('team')  only an ACTIVE GrayCo team member (gc_staff / the CRM's users list) whose message PASSES
+                                                  SPF / DKIM / DMARC (the receiving provider's Authentication-Results, or Google's ARC
+                                                  verdict for the group hop). Anything else → quarantine log, not processed, no reply.
+                      invoices@ receipts@ orders@ claims@ bids@ ('known')  a sender the CRM knows (subs, vendors, suppliers, customers,
+                                                  claims' adjusters, approved senders, the plan-room domains for bids@) → normal; an
+                                                  unknown sender → 🛡 Quarantine — review (one tap "Approve sender" → known from then on).
+                                                  Never a bill / record from an unknown sender.
+                      leads@ and the rest ('open') flood rules only (leads come from the public).
+                    Spoofed From (DMARC fail, or SPF fail with no DKIM pass) → quarantine everywhere.
+                    Floods: > senderHour from one sender (5× for a known sender / team member before a block) → that sender is
+                    BLOCKED (quarantined from then on); > boxHour to one address → that address is PAUSED (everything to it waits in
+                    quarantine) until an Admin resumes it; > allHour in total → every address paused.
+                    Per message: at most maxFiles attachments, maxFileMB each, maxTotalMB in all (the rest are dropped, noted);
+                    the same file (SHA-256) already received in another e-mail within dedupeDays → that file is ignored; an e-mail
+                    whose files were ALL already received (invoices@ / receipts@ / claims@ / bids@) is ignored.
+     readers / AI   pause.js: an AI call (api.anthropic.com / api.openai.com) made while an inbound e-mail or a public request is
+                    being handled counts against reader.pagesHour / pagesDay (pages estimated from the documents sent). Over budget →
+                    the call is refused with 429 (the callers fall back to their plain rules) and the incident is noted.
+     outbound       pause.js: an outside e-mail / text: at most out.perAddrDay automatic (or public-triggered) messages to one address a
+                    day, out.perAddrDayAll of any kind; more than out.allHour outside sends in an hour → automatic sends PAUSED until an
+                    Admin resumes; one automation kind tripping the per-address cap 3× in an hour → THAT automation paused until
+                    reviewed; a bounce storm (> out.bounceHour bounces / complaints an hour, mail-events.js) → automatic sends paused.
+     public pages   _lib/pubguard.js (wraps the public functions): blocked IPs / fingerprints refused, oversized / malformed bodies
+                    refused early, honeypot → bot blocked, disposable e-mail domains refused on sign-ups, per-IP limits → block,
+                    failed logins → account + IP blocked, server-error spikes noted.
+   STORE   gc_guard_kv (docs/mailguard.sql: private, service key only) — falls back to gc_kv until the SQL runs. Keys:
+           mg_settings · mg_state { paused, outPaused, autoPaused, lastDigest, lastWeekly } · mg_blocks { key: block } ·
+           mg_quarantine [ … ] · mg_incidents [ … ] · mg_known [ … ].
+   COUNTS  gc_guard_hit() (atomic, shared by every instance); until the SQL runs, per instance.
+   Nothing here prints an e-mail address, a subject or a body to the logs. */
+'use strict';
+const crypto = require('crypto');
+const KEYS = { set: 'mg_settings', state: 'mg_state', blocks: 'mg_blocks', q: 'mg_quarantine', inc: 'mg_incidents', known: 'mg_known' };
+const Q_MAX = 1500, INC_MAX = 600, KNOWN_MAX = 3000;
+const PLAN_ROOMS = ['buildingconnected.com', 'autodesk.com', 'planhub.com', 'isqft.com', 'constructconnect.com', 'bidclerk.com', 'procore.com', 'smartbidnet.com',
+  'pipelinesuite.com', 'bidmail.com', 'plangrid.com', 'dodgeprojects.com', 'construction.com', 'bluebeam.com', 'blueprintreprographics.com', 'arcdocuments.com', 'e-arc.com',
+  'sam.gov', 'bidnetdirect.com', 'demandstar.com', 'bonfirehub.com', 'questcdn.com', 'planetbids.com', 'bidsync.com', 'periscopeholdings.com', 'bidexpress.com'];
+const DEF = {
+  on: true,
+  mail: { senderHour: 20, knownMult: 5, boxHour: 100, allHour: 400, maxFiles: 10, maxFileMB: 25, maxTotalMB: 50, dedupeDays: 30, noVerdict: 'quarantine',
+          boxes: { crm: 'team', estimates: 'team', invoices: 'known', receipts: 'known', orders: 'known', claims: 'known', bids: 'known', leads: 'open', other: 'open' },
+          knownDomains: PLAN_ROOMS.slice() },
+  reader: { pagesHour: 150, pagesDay: 600 },
+  out: { perAddrDay: 3, perAddrDayAll: 12, allHour: 300, bounceHour: 25 },
+  pub: { perIpMin: 20, perIpHour: 200, loginFails: 20, ipLoginFails: 50, bodyKB: 512, uploadMB: 15, errSpike: 25 },
+  alerts: { digestHour: 7, weekly: true, breakQuiet: false }
+};
+const BOXES = ['crm', 'estimates', 'invoices', 'receipts', 'orders', 'claims', 'bids', 'leads'];
+const BOX_RE = { crm: /^crm@/, estimates: /^estimates@/, invoices: /^(invoices|bills|billing)@/, receipts: /^receipts@/, orders: /^orders@/, claims: /^claims@/, bids: /^bids@/, leads: /^leads@/ };
+const FREE = /@(gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|aol|icloud|me|mac|comcast|att|sbcglobal|bellsouth|verizon|protonmail|proton|gmx|mail|zoho|yandex|charter|cox)\.[a-z.]+$/i;
+
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function obj(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+function list(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = []; } } return Array.isArray(v) ? v.filter(x => x && typeof x === 'object') : []; }
+function h(v){ return crypto.createHash('sha256').update(low(v)).digest('hex').slice(0, 24); }
+function emailOf(x){ x = low(x && typeof x === 'object' ? (x.email || x.address) : x); const m = /<([^>]+)>/.exec(x); return (m ? m[1] : x).trim(); }
+function nameOf(x){ if (x && typeof x === 'object') return s(x.name).slice(0, 80); const m = /^\s*"?([^"<]*)"?\s*</.exec(s(x)); return m ? s(m[1]).slice(0, 80) : ''; }
+function domOf(e){ return low(e).split('@')[1] || ''; }
+function num(v, d, lo, hi){ const n = Math.round(Number(v)); return isFinite(n) && n >= lo && n <= hi ? n : d; }
+function env(k){ return s(process.env[k]); }
+function sbUrl(){ return (env('SUPABASE_URL') || 'https://ieeonhpfahmwwecizdut.supabase.co').replace(/\/$/, ''); }
+function sbKey(){ return env('SUPABASE_SERVICE_KEY') || env('SUPABASE_SERVICE_ROLE_KEY'); }
+function rawFetch(){ const f = globalThis.fetch; return (f && f.__gcRaw) || f; }
+function chicago(ms){
+  try { const p = {}; new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit', hour: 'numeric', hour12: false, weekday: 'short' }).formatToParts(new Date(ms)).forEach(x => { p[x.type] = x.value; });
+    return { day: p.year + '-' + p.month + '-' + p.day, hour: parseInt(p.hour, 10) % 24, wd: p.weekday }; }
+  catch (e) { const d = new Date(ms - 6 * 3600e3); return { day: d.toISOString().slice(0, 10), hour: d.getUTCHours(), wd: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getUTCDay()] }; }
+}
+
+/* ── the request context (an inbound e-mail / a public request) — pause.js reads it for the reader budget and the outbound caps ── */
+let ALS = null; try { ALS = new (require('async_hooks').AsyncLocalStorage)(); } catch (e) { ALS = null; }
+function within(kind, fn){ return ALS ? ALS.run({ kind: kind }, fn) : fn(); }
+function ctxKind(){ const c = ALS && ALS.getStore(); return c ? c.kind : ''; }
+
+/* ── the store (tests swap D) ── */
+const MEM = { kv: {}, hits: {} };
+let TABLE = null, TABLE_AT = 0, HITS_RPC = null;
+const D = {
+  now: () => Date.now(),
+  async sb(path, opts){ const k = sbKey(); if (!k) throw new Error('no service key'); opts = opts || {};
+    return rawFetch()(sbUrl() + '/rest/v1/' + path, Object.assign({}, opts, { headers: Object.assign({ apikey: k, Authorization: 'Bearer ' + k, 'Content-Type': 'application/json' }, opts.headers || {}) })); },
+  async table(){
+    if (TABLE && D.now() - TABLE_AT < 300000) return TABLE;
+    const r = await D.sb('gc_guard_kv?select=key&limit=1');
+    if (r.ok) TABLE = 'gc_guard_kv'; else if (r.status === 404 || r.status === 400) TABLE = 'gc_kv'; else throw new Error('database unavailable (' + r.status + ')');
+    TABLE_AT = D.now(); return TABLE;
+  },
+  async read(key){ const T = await D.table(); const r = await D.sb(T + '?select=value,updated_at&key=eq.' + encodeURIComponent(key)); if (!r.ok) throw new Error('read ' + r.status);
+    const rows = await r.json(); const row = Array.isArray(rows) && rows[0]; let v = row ? row.value : null; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
+    return { exists: !!row, v: v, at: row ? s(row.updated_at) : '' }; },
+  async cas(key, fn){
+    const T = await D.table();
+    for (let i = 0; i < 6; i++) {
+      const cur = await D.read(key), next = fn(cur.v == null ? null : JSON.parse(JSON.stringify(cur.v)));
+      if (next === undefined) return { ok: true, unchanged: true, value: cur.v };
+      const at = new Date().toISOString(); let r;
+      if (cur.exists) { r = await D.sb(T + '?key=eq.' + encodeURIComponent(key) + '&updated_at=eq.' + encodeURIComponent(cur.at), { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ value: next, updated_at: at }) });
+        if (r.ok) { const rows = await r.json().catch(() => []); if (Array.isArray(rows) && rows.length) return { ok: true, value: next }; } }
+      else { r = await D.sb(T, { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ key: key, value: next, updated_at: at }) }); if (r.ok) return { ok: true, value: next }; }
+    }
+    return { ok: false };
+  },
+  /* one atomic counter step: the count in this window (win seconds) after adding n */
+  async hit(k, win, n){
+    n = n == null ? 1 : n;
+    if (HITS_RPC !== false && sbKey()) {
+      try { const r = await D.sb('rpc/gc_guard_hit', { method: 'POST', body: JSON.stringify({ p_k: k, p_win: win, p_n: n }) });
+        if (r.ok) { HITS_RPC = true; const v = await r.json(); return Number(v) || 0; }
+        if (r.status === 404) HITS_RPC = false; } catch (e) {}
+    }
+    const b = Math.floor(D.now() / 1000 / win), mk = k + '|' + b; MEM.hits[mk] = (MEM.hits[mk] || 0) + n; return MEM.hits[mk];
+  },
+  /* the people: active team e-mails (gc_staff + the CRM's users list) and the Admins */
+  async people(){
+    let users = [], staff = [];
+    try { const r = await D.sb('gc_kv?select=value&key=eq.users'); if (r.ok) { const rows = await r.json(); users = list(rows && rows[0] && rows[0].value); } } catch (e) {}
+    try { const r = await D.sb('gc_staff?select=*'); if (r.ok) staff = list(await r.json()); } catch (e) {}
+    return { users, staff };
+  },
+  /* the e-mail addresses the CRM's own lists hold (subs, vendors, suppliers, customers, claims) — scraped, never shown */
+  async crmEmails(keys){
+    const out = new Set();
+    try { const r = await D.sb('gc_kv?select=key,value&key=in.(' + keys.map(encodeURIComponent).join(',') + ')'); if (r.ok) { const rows = await r.json();
+      (Array.isArray(rows) ? rows : []).forEach(row => { (JSON.stringify(row.value || '').match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi) || []).forEach(e => out.add(low(e))); }); } } catch (e) {}
+    return out;
+  },
+  /* the digest's delivery: an Approvals card + phone push + e-mail to every Admin (by role) */
+  async deliver(admins, d){
+    const out = { card: false, push: 0, mail: 0 };
+    try { const r = await require('./apprinbox.js').addCard({ key: d.key, kind: d.kind || 'security_digest', title: d.title, sub: d.sub, roles: ['admin'], risk: 'high', link: '#gcadm=mailguard', where: '⚙ Admin → 🛡 Security', onApprove: 'Marks it reviewed' }); out.card = !!(r && r.ok); } catch (e) {}
+    if (d.push !== false && admins.length) {
+      try { const p = await require('./staffpush.js').send(admins, { title: d.title, body: d.sub, url: '/#gcadm=mailguard', tag: 'gc-security' }, { noQuiet: !!d.noQuiet }); out.push = p && Array.isArray(p.to) ? p.to.length : 0; } catch (e) {}
+      try { const A = require('./auto-common.js'); const r = await A.staffMail(admins, d.title, A.shell(d.title, d.html || ('<p>' + A.esc(d.sub) + '</p>')), { noQuiet: !!d.noQuiet }); out.mail = r && r.ok ? admins.length : 0; } catch (e) {}
+    }
+    return out;
+  }
+};
+
+/* ── settings ── */
+function clean(v){
+  const o = obj(v), m = obj(o.mail), r = obj(o.reader), ou = obj(o.out), p = obj(o.pub), a = obj(o.alerts), bx = obj(m.boxes);
+  const boxes = {}; Object.keys(DEF.mail.boxes).forEach(k => { const x = low(bx[k]); boxes[k] = /^(team|known|open)$/.test(x) ? x : DEF.mail.boxes[k]; });
+  boxes.crm = 'team';   /* the owner's rule: crm@ is GrayCo people only — not a setting */
+  const kd = Array.isArray(m.knownDomains) ? m.knownDomains.map(low).map(x => x.replace(/^@/, '')).filter(x => /^[a-z0-9.-]+\.[a-z]{2,}$/.test(x) && !FREE.test('@' + x)).slice(0, 200) : DEF.mail.knownDomains.slice();
+  return {
+    on: o.on !== false,
+    mail: { senderHour: num(m.senderHour, DEF.mail.senderHour, 3, 1000), knownMult: num(m.knownMult, DEF.mail.knownMult, 1, 50), boxHour: num(m.boxHour, DEF.mail.boxHour, 10, 10000), allHour: num(m.allHour, DEF.mail.allHour, 20, 50000),
+      maxFiles: num(m.maxFiles, DEF.mail.maxFiles, 1, 40), maxFileMB: num(m.maxFileMB, DEF.mail.maxFileMB, 1, 40), maxTotalMB: num(m.maxTotalMB, DEF.mail.maxTotalMB, 1, 200), dedupeDays: num(m.dedupeDays, DEF.mail.dedupeDays, 1, 365),
+      noVerdict: m.noVerdict === 'allow' ? 'allow' : 'quarantine', boxes: boxes, knownDomains: kd },
+    reader: { pagesHour: num(r.pagesHour, DEF.reader.pagesHour, 5, 100000), pagesDay: num(r.pagesDay, DEF.reader.pagesDay, 10, 1000000) },
+    out: { perAddrDay: num(ou.perAddrDay, DEF.out.perAddrDay, 1, 100), perAddrDayAll: num(ou.perAddrDayAll, DEF.out.perAddrDayAll, 1, 500), allHour: num(ou.allHour, DEF.out.allHour, 10, 100000), bounceHour: num(ou.bounceHour, DEF.out.bounceHour, 3, 10000) },
+    pub: { perIpMin: num(p.perIpMin, DEF.pub.perIpMin, 3, 1000), perIpHour: num(p.perIpHour, DEF.pub.perIpHour, 10, 100000), loginFails: num(p.loginFails, DEF.pub.loginFails, 3, 500), ipLoginFails: num(p.ipLoginFails, DEF.pub.ipLoginFails, 5, 5000),
+      bodyKB: num(p.bodyKB, DEF.pub.bodyKB, 16, 8192), uploadMB: num(p.uploadMB, DEF.pub.uploadMB, 1, 50), errSpike: num(p.errSpike, DEF.pub.errSpike, 3, 10000) },
+    alerts: { digestHour: num(a.digestHour, DEF.alerts.digestHour, 0, 23), weekly: a.weekly !== false, breakQuiet: a.breakQuiet === true }
+  };
+}
+let SET = null, SET_AT = 0, BLK = null, BLK_AT = 0, ST = null, ST_AT = 0;
+async function settings(fresh){ if (!fresh && SET && D.now() - SET_AT < 60000) return SET; try { SET = clean((await D.read(KEYS.set)).v); } catch (e) { SET = SET || clean(null); } SET_AT = D.now(); return SET; }
+async function saveSettings(v, by){ const c = clean(v); const r = await D.cas(KEYS.set, () => Object.assign({}, c, { by: s(by).slice(0, 80), at: new Date(D.now()).toISOString() })); SET = c; SET_AT = D.now(); return r.ok ? c : null; }
+async function state(fresh){ if (!fresh && ST && D.now() - ST_AT < 15000) return ST; try { ST = obj((await D.read(KEYS.state)).v); } catch (e) { ST = ST || {}; } ST_AT = D.now(); return ST; }
+async function setState(fn){ const r = await D.cas(KEYS.state, v => { const o = obj(v), was = JSON.stringify(o); fn(o); return JSON.stringify(o) === was ? undefined : o; }); ST = null; return r; }   /* fn changes o in place; no change → nothing written */
+
+/* ── blocks: for good, until an Admin unblocks (key = kind:hash) ── */
+async function blocks(fresh){ if (!fresh && BLK && D.now() - BLK_AT < 15000) return BLK; try { BLK = obj((await D.read(KEYS.blocks)).v); } catch (e) { BLK = BLK || {}; } BLK_AT = D.now(); return BLK; }
+function bkey(kind, v){ return kind + ':' + h(v); }
+async function isBlocked(kind, v){ if (!v) return null; const b = await blocks(); const x = b[bkey(kind, v)]; return x && !x.lifted ? x : null; }
+async function block(kind, v, why, label){
+  if (!v) return null;
+  const k = bkey(kind, v), at = new Date(D.now()).toISOString();
+  let made = false;
+  await D.cas(KEYS.blocks, cur => { const o = obj(cur); if (o[k] && !o[k].lifted) { o[k].hits = (o[k].hits || 1) + 1; o[k].last = at; return o; }
+    made = true; o[k] = { kind: kind, label: s(label || '').slice(0, 120), why: s(why).slice(0, 200), at: at, last: at, hits: 1 }; return o; });
+  BLK = null;
+  if (made) await incident('block-' + kind, k, (kind === 'acct' ? 'Account locked' : 'Blocked ' + ({ ip: 'IP address', fp: 'device', sender: 'e-mail sender', domain: 'e-mail domain' }[kind] || kind)) + ' — ' + s(why).slice(0, 120), 'high');
+  return k;
+}
+async function unblock(k, by){
+  let hit = false;
+  await D.cas(KEYS.blocks, cur => { const o = obj(cur); if (!o[k]) return undefined; hit = true; const x = o[k]; delete o[k];
+    o['_lifted_' + Date.now().toString(36)] = Object.assign({}, x, { lifted: true, liftedBy: s(by).slice(0, 80), liftedAt: new Date(D.now()).toISOString(), was: k });
+    /* keep at most 200 lifted records (archived, not purged from the log: each lift is also an incident line) */
+    const lifted = Object.keys(o).filter(z => /^_lifted_/.test(z)).sort(); lifted.slice(0, Math.max(0, lifted.length - 200)).forEach(z => { delete o[z]; });
+    return o; });
+  BLK = null;
+  if (hit) await incident('unblock', k, 'Unblocked by an Admin', 'info', { reviewed: true });
+  return hit;
+}
+
+/* ── incidents: one per thing per day, the count grows (grouped, never one alert per hit) ── */
+async function incident(kind, key, label, sev, extra){
+  const day = chicago(D.now()).day, id = kind + ':' + s(key).slice(0, 60) + ':' + day, at = new Date(D.now()).toISOString();
+  try {
+    await D.cas(KEYS.inc, cur => { const l = list(cur); const x = l.find(y => y.id === id);
+      if (x) { x.count = (x.count || 1) + 1; x.last = at; return l; }
+      return l.concat([Object.assign({ id: id, kind: kind, label: s(label).slice(0, 200), sev: sev || 'medium', count: 1, first: at, last: at, day: day }, extra || {})]).slice(-INC_MAX); });
+  } catch (e) {}
+  try { console.log('[mailguard] ' + JSON.stringify({ incident: kind, sev: sev || 'medium' })); } catch (e) {}
+  if (sev === 'critical') { const st = await settings(); if (st.alerts.breakQuiet) { try { await alertNow(label); } catch (e) {} } }
+}
+async function alertNow(label){ const a = await adminEmails(); if (a.length) await D.deliver(a, { key: 'sec:now:' + chicago(D.now()).day + ':' + h(label).slice(0, 8), kind: 'security_alert', title: '🛡 Security: ' + s(label).slice(0, 90), sub: 'Open ⚙ Admin → 🛡 Security', noQuiet: true }); }
+
+/* ── who ── */
+let PPL = null, PPL_AT = 0;
+async function people(){ if (PPL && D.now() - PPL_AT < 300000) return PPL; const p = await D.people(); PPL = p; PPL_AT = D.now(); return p; }
+function activeUser(u){ try { return require('./people.js').isActive(u); } catch (e) { return u.active !== false && !u.departed; } }
+async function teamSet(){
+  const p = await people(), set = new Set(), off = new Set();
+  list(p.staff).forEach(r => { const e = low(r.email); if (!e) return; if (r.active === false) off.add(e); else set.add(e); });
+  list(p.users).forEach(u => { const e = low(u.email); if (e && /@([a-z0-9-]+\.)*grayco-cs\.com$/.test(e) && activeUser(u) && !off.has(e)) set.add(e); });
+  return set;
+}
+async function adminEmails(){
+  const p = await people(), out = new Set(), off = new Set();
+  list(p.staff).forEach(r => { const e = low(r.email); if (!e) return; if (r.active === false) { off.add(e); return; } if (low(r.role) === 'admin') out.add(e); });
+  list(p.users).forEach(u => { const e = low(u.email); if (e && /^admin$/i.test(s(u.role)) && activeUser(u) && !off.has(e)) out.add(e); });
+  return Array.from(out).filter(e => !off.has(e) && /@/.test(e));
+}
+
+/* ── which address an e-mail is for ── */
+function boxOf(recips){
+  const all = (recips || []).map(emailOf).filter(Boolean).filter(e => /@(in\.)?grayco-cs\.com$/.test(e));
+  for (const b of BOXES) if (all.some(e => BOX_RE[b].test(e))) return b;
+  return 'other';
+}
+/* the receiving provider's verdict (Authentication-Results; ARC for a Google group hop) */
+function verdict(headers){
+  const H = headers || {}, get = k => { const v = H[k] != null ? H[k] : H[k.toLowerCase()]; return Array.isArray(v) ? v.join(' ; ') : s(v); };
+  const ar = get('authentication-results'), arc = get('arc-authentication-results'), rs = get('received-spf');
+  const pick = (txt, m) => { const x = new RegExp('\\b' + m + '\\s*=\\s*([a-z]+)', 'i').exec(txt); return x ? low(x[1]) : ''; };
+  const out = { spf: pick(ar, 'spf') || (rs ? low(rs.split(/\s/)[0]) : ''), dkim: pick(ar, 'dkim'), dmarc: pick(ar, 'dmarc'), arcDmarc: pick(arc, 'dmarc'), arcDkim: pick(arc, 'dkim'), any: !!(ar || arc || rs) };
+  const fromDom = (/header\.from\s*=\s*([a-z0-9.-]+)/i.exec(ar) || [])[1] || '', dkimDom = (/header\.d\s*=\s*([a-z0-9.-]+)/i.exec(ar) || [])[1] || '';
+  out.fromDom = low(fromDom); out.dkimDom = low(dkimDom);
+  return out;
+}
+function passes(v, from){
+  const dom = domOf(from), aligned = d => !!d && (d === dom || dom.endsWith('.' + d) || d.endsWith('.' + dom));
+  if (v.dmarc === 'pass') return true;
+  if (v.dkim === 'pass' && aligned(v.dkimDom)) return true;
+  if (v.arcDmarc === 'pass' && !v.dmarc) return true;   /* the group hop: Google's own verdict of the original message */
+  return false;
+}
+function spoofed(v){ return v.dmarc === 'fail' || (v.spf === 'fail' && v.dkim !== 'pass' && v.arcDmarc !== 'pass'); }
+
+/* ── known senders (per address) ── */
+let KN = null, KN_AT = 0, CRMK = {}, CRMK_AT = {};
+async function knownList(fresh){ if (!fresh && KN && D.now() - KN_AT < 60000) return KN; try { KN = list((await D.read(KEYS.known)).v); } catch (e) { KN = KN || []; } KN_AT = D.now(); return KN; }
+const CRM_KEYS = { invoices: ['subs', 'vendors', 'gc_supplier_accounts'], receipts: ['subs', 'vendors', 'gc_supplier_accounts'], orders: ['subs', 'vendors', 'gc_supplier_accounts'],
+  claims: ['gc_claims', 'customers', 'subs', 'vendors'], bids: ['subs', 'vendors', 'gc_supplier_accounts', 'gc_bid_bidders'] };
+async function isKnown(email, box){
+  email = low(email); const dom = domOf(email); if (!email || !dom) return false;
+  if ((await teamSet()).has(email)) return true;
+  const st = await settings();
+  if (box === 'bids' && st.mail.knownDomains.some(d => dom === d || dom.endsWith('.' + d))) return true;
+  if (box === 'claims' && st.mail.knownDomains.some(d => dom === d || dom.endsWith('.' + d))) return true;
+  const kn = await knownList();
+  if (kn.some(k => (k.v === email || (k.v === '@' + dom && !FREE.test(email))) && (!Array.isArray(k.boxes) || k.boxes.indexOf('*') >= 0 || k.boxes.indexOf(box) >= 0))) return true;
+  const keys = CRM_KEYS[box]; if (!keys) return false;
+  if (!CRMK[box] || D.now() - (CRMK_AT[box] || 0) > 600000) { CRMK[box] = await D.crmEmails(keys); CRMK_AT[box] = D.now(); }
+  const set = CRMK[box]; if (set.has(email)) return true;
+  if (!FREE.test(email) && !/grayco-cs\.com$/.test(dom)) { for (const e of set) if (domOf(e) === dom) return true; }
+  return false;
+}
+async function addKnown(email, box, by){
+  email = low(email); if (!/@/.test(email)) return false;
+  await D.cas(KEYS.known, cur => { const l = list(cur); const x = l.find(k => k.v === email); if (x) { if (Array.isArray(x.boxes) && x.boxes.indexOf(box) < 0) x.boxes.push(box); return l; }
+    return l.concat([{ v: email, boxes: [box || '*'], by: s(by).slice(0, 80), at: new Date(D.now()).toISOString() }]).slice(-KNOWN_MAX); });
+  KN = null; return true;
+}
+
+/* ── quarantine ── */
+function relToken(id){ return crypto.createHmac('sha256', 'mailguard-release:' + (env('RESEND_INBOUND_SECRET') || env('BID_INBOUND_SECRET') || sbKey() || 'x')).update(s(id)).digest('hex').slice(0, 32); }
+function releaseOk(evt){ return !!(evt && evt.mgRelease && evt.mgTok && s(evt.mgTok) === relToken(evt.mgRelease)); }
+async function quarantine(src, data, mail, box, reason, code, v){
+  const d = data || {}, from = mail ? mail.from : { email: emailOf(d.from), name: nameOf(d.from) };
+  const id = 'Q-' + h((s(d.email_id || d.id) || '') + '|' + emailOf(from) + '|' + s(d.subject || (mail && mail.subject)) + '|' + s(d.created_at)).slice(0, 18);
+  const rec = { id: id, at: new Date(D.now()).toISOString(), src: src, box: box, from: emailOf(from).slice(0, 200), fromName: s(from && from.name).slice(0, 80), subject: s((mail && mail.subject) || d.subject).slice(0, 160),
+    reason: s(reason).slice(0, 200), code: code, files: mail ? (mail.files || []).length : (Array.isArray(d.attachments) ? d.attachments.length : 0), auth: v ? { spf: v.spf, dkim: v.dkim, dmarc: v.dmarc, arc: v.arcDmarc } : null,
+    evt: { email_id: s(d.email_id || d.id), from: d.from, to: d.to, cc: d.cc, subject: s(d.subject).slice(0, 300), created_at: s(d.created_at) }, status: 'held' };
+  let dup = false;
+  try { await D.cas(KEYS.q, cur => { const l = list(cur); if (l.some(x => x.id === id)) { dup = true; return undefined; } return l.concat([rec]).slice(-Q_MAX); }); } catch (e) {}
+  if (!dup) { const n = await D.hit('mq:all', 3600); if (n === 50) await incident('quarantine-burst', 'all', '50+ e-mails quarantined in one hour', 'high'); }
+  return { status: 200, body: { ok: true, inbox: box, quarantined: true, guard: code, why: reason } };
+}
+
+/* ── inbound, before anything is downloaded ── */
+async function pre(data, src){
+  let st; try { st = await settings(); } catch (e) { return null; }
+  if (!st.on) return null;
+  const d = data || {}, from = emailOf(d.from), box = src === 'claims' ? 'claims' : boxOf([].concat(d.to || [], d.cc || []));
+  try {
+    if (await isBlocked('sender', from)) return await quarantine(src, d, null, box, 'Blocked sender (an Admin can unblock it in 🛡 Security)', 'blocked');
+    if (from && !FREE.test(from) && await isBlocked('domain', domOf(from))) return await quarantine(src, d, null, box, 'Blocked e-mail domain', 'blocked');
+    const S = await state();
+    if (S.paused && (S.paused[box] || S.paused.all)) return await quarantine(src, d, null, box, 'This address is paused after a flood — waiting for an Admin to resume it', 'paused');
+    const n1 = from ? await D.hit('ms:' + h(from), 3600) : 0, n2 = await D.hit('mb:' + box, 3600), n3 = await D.hit('ma', 3600);
+    if (n3 > st.mail.allHour) { await setState(o => { o.paused = obj(o.paused); if (o.paused.all) return undefined; o.paused.all = { at: new Date(D.now()).toISOString(), why: n3 + ' e-mails in one hour (limit ' + st.mail.allHour + ')' }; });
+      await incident('mail-flood-all', 'all', 'Mail flood — every CRM address paused (' + st.mail.allHour + '+ e-mails / hour)', 'critical'); return await quarantine(src, d, null, box, 'Mail flood — all addresses paused', 'flood'); }
+    if (n1 > st.mail.senderHour) {
+      const known = await isKnown(from, box).catch(() => false);
+      if (!known || n1 > st.mail.senderHour * st.mail.knownMult) { await block('sender', from, n1 + ' e-mails in one hour', from); return await quarantine(src, d, null, box, 'Too many e-mails from this sender — blocked until an Admin reviews', 'flood'); }
+      await incident('mail-slow-known', h(from), 'A known sender passed ' + st.mail.senderHour + ' e-mails / hour — held for review', 'medium');
+      return await quarantine(src, d, null, box, 'A known sender sent more than ' + st.mail.senderHour + ' e-mails this hour — held for review (not blocked)', 'slow');
+    }
+    if (n2 > st.mail.boxHour) { await setState(o => { o.paused = obj(o.paused); if (o.paused[box]) return undefined; o.paused[box] = { at: new Date(D.now()).toISOString(), why: n2 + ' e-mails in one hour (limit ' + st.mail.boxHour + ')' }; });
+      await incident('mail-flood-box', box, 'Mail flood to ' + box + '@ — paused until an Admin resumes it', 'critical'); return await quarantine(src, d, null, box, 'Mail flood to this address — paused', 'flood'); }
+  } catch (e) { try { console.log('[mailguard] pre check skipped: ' + s(e && e.message).slice(0, 80)); } catch (x) {} }
+  return null;
+}
+/* ── inbound, after the e-mail is read (headers, attachments) ── */
+async function post(data, mail, recips, src){
+  let st; try { st = await settings(); } catch (e) { return null; }
+  if (!st.on || !mail) return null;
+  const from = emailOf(mail.from), box = src === 'claims' ? 'claims' : boxOf((recips && recips.length ? recips : [].concat(data && data.to || [], data && data.cc || [])));
+  const pol = st.mail.boxes[box] || 'open', v = verdict(mail.headers);
+  try {
+    if (spoofed(v)) { await incident('spoof', box, 'Spoofed sender rejected (' + box + '@)', box === 'crm' ? 'high' : 'medium'); return await quarantine(src, data, mail, box, 'Failed SPF / DKIM / DMARC — the From address looks forged', 'spoof', v); }
+    if (pol === 'team') {
+      const team = await teamSet();
+      if (!team.has(from)) { await incident('crm-outsider', box, box + '@: e-mail from someone not on the GrayCo team (dropped)', 'medium'); return await quarantine(src, data, mail, box, 'Not an active GrayCo team member — ' + box + '@ takes only GrayCo people', 'not-team', v); }
+      if (!passes(v, from) && !(st.mail.noVerdict === 'allow' && !v.any)) { await incident('crm-unverified', box, box + '@: a GrayCo address that did not pass SPF / DKIM / DMARC', 'high'); return await quarantine(src, data, mail, box, v.any ? 'Did not pass SPF / DKIM / DMARC' : 'No SPF / DKIM / DMARC verdict from the mail provider', 'unverified', v); }
+    } else if (pol === 'known') {
+      if (!(await isKnown(from, box))) return await quarantine(src, data, mail, box, 'Unknown sender — review (Approve sender once and it is known from then on)', 'unknown', v);
+    }
+    /* per message: attachment caps + the same file only once */
+    const files = Array.isArray(mail.files) ? mail.files : [], keep = [], skipped = Array.isArray(mail.skipped) ? mail.skipped : (mail.skipped = []);
+    let total = 0, dups = 0;
+    for (const f of files) {
+      const size = f && f.buf ? f.buf.length : +(f && f.size) || 0;
+      if (keep.length >= st.mail.maxFiles) { skipped.push({ name: s(f.name), why: 'more than ' + st.mail.maxFiles + ' files in one e-mail (🛡 guard)' }); continue; }
+      if (size > st.mail.maxFileMB * 1048576) { skipped.push({ name: s(f.name), why: 'over ' + st.mail.maxFileMB + ' MB (🛡 guard)' }); continue; }
+      if (total + size > st.mail.maxTotalMB * 1048576) { skipped.push({ name: s(f.name), why: 'over ' + st.mail.maxTotalMB + ' MB in one e-mail (🛡 guard)' }); continue; }
+      if (f && f.buf) {
+        const fh = crypto.createHash('sha256').update(f.buf).digest('hex'), mid = s(mail.id || mail.messageId || (data && data.email_id)) || 'x';
+        const win = st.mail.dedupeDays * 86400, nAll = await D.hit('mf:' + fh.slice(0, 40), win), nThis = await D.hit('mfm:' + fh.slice(0, 32) + ':' + h(mid).slice(0, 12), win);
+        if (nAll > nThis) { dups++; skipped.push({ name: s(f.name), why: 'the same file was already received (🛡 guard)' }); continue; }
+      }
+      total += size; keep.push(f);
+    }
+    mail.files = keep;
+    if (files.length && !keep.length && dups && /^(invoices|receipts|claims|bids)$/.test(box)) { await incident('dup-files', box, 'Repeated files ignored (' + box + '@)', 'info'); return { status: 200, body: { ok: true, inbox: box, ignored: 'every file was already received (🛡 guard)', guard: 'dup' } }; }
+  } catch (e) { try { console.log('[mailguard] post check skipped: ' + s(e && e.message).slice(0, 80)); } catch (x) {} }
+  return null;
+}
+
+/* ── the reader / AI budget (pause.js, inside an inbound / public request) ── */
+function pagesOf(bodyText){
+  let j = null; try { j = JSON.parse(bodyText); } catch (e) { return 1; }
+  let pages = 0;
+  const walk = c => { if (!c || typeof c !== 'object') return; if (Array.isArray(c)) { c.forEach(walk); return; }
+    if (c.type === 'document' && c.source && c.source.data) pages += Math.max(1, Math.round(s(c.source.data).length * 0.75 / 80000));
+    else if (c.type === 'image' || c.type === 'image_url' || c.type === 'input_image') pages += 1;
+    if (c.content) walk(c.content); if (c.messages) walk(c.messages); };
+  walk(j && j.messages ? j.messages : j);
+  return Math.max(1, pages);
+}
+async function readerTake(bodyText){
+  const kind = ctxKind(); if (!kind) return { ok: true };
+  let st; try { st = await settings(); } catch (e) { return { ok: true }; }
+  if (!st.on) return { ok: true };
+  const p = pagesOf(bodyText);
+  try {
+    const hr = await D.hit('rp:h', 3600, p), dy = await D.hit('rp:d', 86400, p);
+    if (dy > st.reader.pagesDay) { await incident('reader-budget-day', 'day', 'Reader / AI daily page budget reached (' + st.reader.pagesDay + ') — readers stopped until tomorrow', 'high'); return { ok: false, why: 'daily reader budget reached' }; }
+    if (hr > st.reader.pagesHour) { await incident('reader-budget-hour', 'hour', 'Reader / AI hourly page budget reached (' + st.reader.pagesHour + ')', 'medium'); return { ok: false, why: 'hourly reader budget reached' }; }
+  } catch (e) {}
+  return { ok: true };
+}
+
+/* ── outbound (pause.js, after the data-entry / blocked-sub / contact-pref checks) ── */
+function outAddrs(lk, o){
+  let b = null; try { b = typeof o.body === 'string' ? (lk === 'sms' ? null : JSON.parse(o.body)) : null; } catch (e) { b = null; }
+  if (lk === 'sms') { const p = new URLSearchParams(typeof o.body === 'string' ? o.body : ''); const to = s(p.get('To')).replace(/\D/g, '').slice(-10); return to ? ['tel:' + to] : []; }
+  const one = m => [].concat(m && m.to || [], m && m.cc || [], m && m.bcc || []).map(emailOf).filter(Boolean);
+  return lk === 'batch' && Array.isArray(b) ? [].concat.apply([], b.map(one)) : one(b);
+}
+function fakeOut(lk, why){
+  const body = lk === 'sms' ? { sid: 'SMguard' + Date.now().toString(36), status: 'skipped', skipped: why } : lk === 'batch' ? { data: [{ id: 'guard-' + Date.now().toString(36) }], skipped: why } : { id: 'guard-' + Date.now().toString(36), skipped: why };
+  const headers = { 'Content-Type': 'application/json', 'x-gc-guard': '1' };
+  if (typeof Response === 'function') return new Response(JSON.stringify(body), { status: lk === 'sms' ? 201 : 200, headers: headers });
+  return { ok: true, status: 200, headers: { get: k => headers[k] || null }, json: async () => body, text: async () => JSON.stringify(body) };
+}
+/* info: { tag, auto (golive.autoOf()), staffOnly } → null (send) | { fake } (skip) */
+async function outGuard(lk, o, info){
+  info = info || {};
+  if (!lk || info.staffOnly || info.tag === 'emergency' || info.tag === 'staff') return null;
+  let st; try { st = await settings(); } catch (e) { return null; }
+  if (!st.on) return null;
+  const autoKind = info.auto ? s(info.auto.kind) || 'automatic' : '', triggered = !!(autoKind || info.tag === 'reply' || ctxKind());
+  try {
+    const S = await state();
+    if (triggered && S.outPaused) return { fake: fakeOut(lk, 'automatic sends paused by the guard (🛡 Security)'), why: 'out paused' };
+    if (autoKind && S.autoPaused && S.autoPaused[autoKind]) return { fake: fakeOut(lk, 'this automation is paused by the guard'), why: 'automation paused' };
+    const addrs = outAddrs(lk, o).filter(a => !/@([a-z0-9-]+\.)*grayco-cs\.com$/.test(a));
+    if (!addrs.length) return null;
+    const nAll = await D.hit('oa', 3600, 1);
+    if (nAll > st.out.allHour && triggered) {
+      await setState(x => { if (x.outPaused) return undefined; x.outPaused = { at: new Date(D.now()).toISOString(), why: nAll + ' outside messages in one hour (limit ' + st.out.allHour + ')' }; });
+      await incident('out-flood', 'all', 'Outbound flood — automatic sends paused until an Admin resumes them', 'critical');
+      return { fake: fakeOut(lk, 'outbound flood — paused'), why: 'out flood' };
+    }
+    for (const a of addrs) {
+      const nAny = await D.hit('od:' + h(a), 86400), nAuto = triggered ? await D.hit('odt:' + h(a), 86400) : 0;
+      if ((triggered && nAuto > st.out.perAddrDay) || nAny > st.out.perAddrDayAll) {
+        await incident('out-cap', h(a), 'Too many messages to one address today — further sends to it skipped', 'medium');
+        if (autoKind) { const t = await D.hit('otrip:' + autoKind, 3600); if (t >= 3) { await setState(x => { x.autoPaused = obj(x.autoPaused); if (x.autoPaused[autoKind]) return undefined; x.autoPaused[autoKind] = { at: new Date(D.now()).toISOString(), why: 'hit the per-address cap 3 times in an hour (a loop?)' }; });
+          await incident('auto-loop', autoKind, 'Automation "' + autoKind + '" paused — it kept messaging the same people (a loop?)', 'critical'); } }
+        return { fake: fakeOut(lk, 'daily limit to this address reached (🛡 guard)'), why: 'per-address cap' };
+      }
+    }
+  } catch (e) {}
+  return null;
+}
+/* mail-events.js: a bounce / complaint storm pauses automatic sends */
+async function onDelivery(evt){
+  const t = low(evt && evt.type); if (!/bounced|complained/.test(t)) return null;
+  let st; try { st = await settings(); } catch (e) { return null; }
+  const n = await D.hit('ob', 3600);
+  if (n > st.out.bounceHour) {
+    await setState(x => { if (x.outPaused) return undefined; x.outPaused = { at: new Date(D.now()).toISOString(), why: n + ' bounces / complaints in one hour' }; });
+    await incident('bounce-storm', 'all', 'Bounce storm — automatic sends paused until an Admin resumes them', 'critical');
+    return { paused: true };
+  }
+  return { n: n };
+}
+
+/* ── the 7 AM digest + the Sunday 8 AM summary (mailguard-scheduled.js, hourly) ── */
+function digestHtml(incs, blk, held){
+  const A = require('./auto-common.js');
+  const rows = incs.map(x => '<li>' + A.esc(x.label) + (x.count > 1 ? ' <b>×' + x.count + '</b>' : '') + '</li>').join('');
+  return '<p>The guard blocked these on its own — nothing waits on you to stay safe. Review and unblock anything that was a mistake in <b>⚙ Admin → 🛡 Security</b>.</p>'
+    + (rows ? '<ul style="padding-left:18px">' + rows + '</ul>' : '') + '<p>Active blocks: <b>' + blk + '</b> · E-mails in quarantine: <b>' + held + '</b></p>';
+}
+async function tick(opts){
+  opts = opts || {};
+  const now = opts.now == null ? D.now() : opts.now, c = chicago(now), st = await settings(true), S = await state(true), out = { ok: true };
+  const incs = list((await D.read(KEYS.inc)).v), b = obj((await D.read(KEYS.blocks)).v), q = list((await D.read(KEYS.q)).v);
+  const nBlk = Object.keys(b).filter(k => !/^_lifted_/.test(k)).length, held = q.filter(x => x.status === 'held').length;
+  if (c.hour === st.alerts.digestHour && S.lastDigest !== c.day) {
+    const since = s(S.lastDigestAt) || new Date(now - 864e5).toISOString();
+    const fresh = incs.filter(x => s(x.last) > since && x.sev !== 'info');
+    await setState(o => { o.lastDigest = c.day; o.lastDigestAt = new Date(now).toISOString(); });
+    if (fresh.length) {
+      const a = await adminEmails();
+      const crit = fresh.filter(x => x.sev === 'critical' || x.sev === 'high').length;
+      const title = '🛡 Security: ' + fresh.length + ' incident' + (fresh.length === 1 ? '' : 's') + ' overnight' + (crit ? ' (' + crit + ' serious)' : '');
+      const sub = fresh.slice(0, 3).map(x => x.label.slice(0, 60) + (x.count > 1 ? ' ×' + x.count : '')).join(' · ') + ' · ' + nBlk + ' blocked · ' + held + ' in quarantine';
+      out.digest = await D.deliver(a, { key: 'sec:digest:' + c.day, kind: 'security_digest', title: title, sub: sub, html: digestHtml(fresh, nBlk, held) });
+      out.digest.incidents = fresh.length;
+    } else out.digest = { incidents: 0, sent: false };
+  }
+  if (st.alerts.weekly && c.wd === 'Sun' && c.hour === 8 && S.lastWeekly !== c.day) {
+    const wk = incs.filter(x => Date.parse(x.last) > now - 7 * 864e5 && x.sev !== 'info');
+    await setState(o => { o.lastWeekly = c.day; });
+    const a = await adminEmails();
+    out.weekly = await D.deliver(a, { key: 'sec:weekly:' + c.day, kind: 'security_summary', title: '🛡 Security summary — ' + wk.length + ' incident' + (wk.length === 1 ? '' : 's') + ' this week',
+      sub: (wk.length ? wk.slice(0, 4).map(x => x.label.slice(0, 50)).join(' · ') + ' · ' : 'Nothing got through. ') + nBlk + ' blocked · ' + held + ' in quarantine', push: false });
+    out.weekly.incidents = wk.length;
+  }
+  return out;
+}
+
+/* ── Admin → 🛡 Security ── */
+async function view(){
+  const st = await settings(true), S = await state(true), b = await blocks(true);
+  let tbl = ''; try { tbl = await D.table(); } catch (e) { tbl = ''; }
+  const q = list((await D.read(KEYS.q).catch(() => ({ v: [] }))).v), incs = list((await D.read(KEYS.inc).catch(() => ({ v: [] }))).v), kn = await knownList(true);
+  const act = Object.keys(b).filter(k => !/^_lifted_/.test(k)).map(k => Object.assign({ key: k }, b[k])).sort((x, y) => s(y.at) < s(x.at) ? -1 : 1);
+  return { ok: true, sqlReady: tbl === 'gc_guard_kv' && HITS_RPC !== false, table: tbl, settings: st, defaults: clean(null),
+    paused: obj(S.paused), outPaused: S.outPaused || null, autoPaused: obj(S.autoPaused), lastDigest: s(S.lastDigest),
+    blocks: act.slice(0, 500), quarantine: q.filter(x => x.status === 'held').slice(-400).reverse().map(x => { const y = Object.assign({}, x); delete y.evt; return y; }),
+    reviewed: q.filter(x => x.status !== 'held').slice(-60).reverse().map(x => ({ id: x.id, at: x.at, box: x.box, from: x.from, subject: x.subject, status: x.status, by: x.by })),
+    incidents: incs.filter(x => Date.parse(x.last) > D.now() - 14 * 864e5).reverse().slice(0, 200), known: kn.length };
+}
+async function qTake(id, status, by){
+  let rec = null;
+  await D.cas(KEYS.q, cur => { const l = list(cur); const x = l.find(y => y.id === id); if (!x || x.status !== 'held') return undefined; x.status = status; x.by = s(by).slice(0, 80); x.doneAt = new Date(D.now()).toISOString(); rec = JSON.parse(JSON.stringify(x)); return l; });
+  return rec;
+}
+/* release one held e-mail: back through the normal intake, the guard skipped for it (signed, so a webhook cannot fake it) */
+async function release(rec, deps){
+  const evt = { type: 'email.received', data: rec.evt || {}, mgRelease: rec.id, mgTok: relToken(rec.id) };
+  if (deps && deps.run) return deps.run(rec, evt);
+  if (rec.src === 'claims') { const CI = require('../claim-inbox.js'); if (CI._handOff && await CI._handOff(JSON.stringify(evt))) return { queued: true }; const r = await CI._test.processEvent(evt); return { status: r.status }; }
+  const L = require('../bid-inbox.js')._lib; if (await L.handOffJson(evt)) return { queued: true };
+  const r = await require('../bid-inbox.js')._test.processEvent(evt, {}); return { status: r.status };
+}
+async function act(b, who, deps){
+  const by = s(who && (who.name || who.email)) || 'Admin', op = s(b && b.op);
+  if (op === 'approve' || op === 'release') {
+    const rec = await qTake(s(b.id), op === 'approve' ? 'approved' : 'released', by); if (!rec) return { ok: false, error: 'Already handled (or not found).' };
+    if (op === 'approve' && rec.box !== 'crm' && rec.box !== 'estimates' && rec.code !== 'spoof') { await addKnown(rec.from, rec.box, by); await unblock(bkey('sender', rec.from), by); }
+    let r = null; try { r = await release(rec, deps); } catch (e) { r = { error: s(e && e.message).slice(0, 120) }; }
+    return { ok: true, released: r };
+  }
+  if (op === 'archive') { const rec = await qTake(s(b.id), 'archived', by); return { ok: !!rec, error: rec ? undefined : 'Already handled.' }; }
+  if (op === 'block-sender') { const rec = list((await D.read(KEYS.q)).v).find(x => x.id === s(b.id)); if (!rec) return { ok: false, error: 'Not found.' }; await block(b.domain ? 'domain' : 'sender', b.domain ? domOf(rec.from) : rec.from, 'Blocked by an Admin', b.domain ? '@' + domOf(rec.from) : rec.from); await qTake(rec.id, 'archived', by); return { ok: true }; }
+  if (op === 'unblock') return { ok: await unblock(s(b.key), by) };
+  if (op === 'resume') {
+    const what = s(b.what);
+    await setState(o => { if (what === 'out') { o.outPaused = null; } else if (/^auto:/.test(what)) { o.autoPaused = obj(o.autoPaused); delete o.autoPaused[what.slice(5)]; } else { o.paused = obj(o.paused); delete o.paused[what]; } });
+    await incident('resume', what, 'Resumed by an Admin: ' + what, 'info', { reviewed: true });
+    return { ok: true };
+  }
+  if (op === 'save') { const c = await saveSettings(b.settings, by); return c ? { ok: true, settings: c } : { ok: false, error: 'Could not save — try again.' }; }
+  if (op === 'known-add') { const e = low(b.email); if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(e)) return { ok: false, error: 'Enter an e-mail address.' }; await addKnown(e, BOXES.indexOf(s(b.box)) >= 0 ? s(b.box) : '*', by); return { ok: true }; }
+  return { ok: false, error: 'Unknown action.' };
+}
+
+/* ── a STAFF account locked by failed logins can unlock itself with a code e-mailed to its own GrayCo address (owner 12/14).
+   The attacking IP stays blocked until an Admin reviews. Anyone else (customers, subs, unknown) waits for an Admin. Always the same
+   answer, so this cannot be used to learn who is locked. ── */
+const SAME = { ok: true, say: 'If that is a locked GrayCo staff account, a code is on its way to that GrayCo e-mail.' };
+async function unlockStart(email, deps){
+  email = low(email); if (!/^[^@\s]+@([a-z0-9-]+\.)*grayco-cs\.com$/.test(email)) return SAME;
+  if (!(await teamSet()).has(email)) return SAME;
+  const k = bkey('acct', email), b = await blocks(true); if (!b[k] || b[k].lifted) return SAME;
+  const code = String(crypto.randomInt(100000, 1000000)), exp = new Date(D.now() + 15 * 60000).toISOString();
+  await D.cas(KEYS.blocks, cur => { const o = obj(cur); if (!o[k]) return undefined; o[k].code = crypto.createHash('sha256').update(code + k).digest('hex'); o[k].codeExp = exp; o[k].codeTries = 0; return o; });
+  BLK = null;
+  const send = (deps && deps.send) || (async (to, c) => { const key = env('RESEND_API_KEY'); if (!key) return false;
+    return require('./custquiet.js').run('reply', () => globalThis.fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: 'GrayCo CRM <noreply@grayco-cs.com>', to: [to], subject: 'Your GrayCo unlock code', html: '<p>Your account was locked after too many wrong sign-in tries.</p><p>Unlock code: <b style="font-size:20px">' + c + '</b> (15 minutes).</p><p>If this was not you, tell an Admin — someone may be trying your password.</p>', headers: { 'X-GrayCo-CRM': 'mailguard', 'X-GC-Private': '1' } }) })); });
+  try { await send(email, code); } catch (e) {}
+  return SAME;
+}
+async function unlockFinish(email, code, ip){
+  email = low(email); const k = bkey('acct', email), b = await blocks(true), x = b[k];
+  const bad = { ok: false, error: 'That code is not right or has expired.' };
+  if (!x || x.lifted || !x.code || !(await teamSet()).has(email)) return bad;
+  if (Date.parse(x.codeExp) < D.now() || (x.codeTries || 0) >= 5) return bad;
+  if (crypto.createHash('sha256').update(s(code).replace(/\D/g, '') + k).digest('hex') !== x.code) { await D.cas(KEYS.blocks, cur => { const o = obj(cur); if (!o[k]) return undefined; o[k].codeTries = (o[k].codeTries || 0) + 1; return o; }); BLK = null; return bad; }
+  await unblock(k, 'self-unlock (code to the staff e-mail)');
+  await incident('self-unlock', k, 'A staff account unlocked itself with an e-mailed code (the IP that failed stays blocked)', 'medium');
+  return { ok: true, say: 'Unlocked — sign in again.' };
+}
+
+function _reset(){ SET = null; BLK = null; ST = null; KN = null; PPL = null; CRMK = {}; CRMK_AT = {}; TABLE = null; HITS_RPC = null; MEM.kv = {}; MEM.hits = {}; }
+module.exports = { KEYS, DEF, D, MEM, clean, settings, saveSettings, state, blocks, isBlocked, block, unblock, bkey, incident, boxOf, verdict, passes, spoofed, isKnown, addKnown, teamSet, adminEmails,
+  pre, post, quarantine, unlockStart, unlockFinish, releaseOk, relToken, within, ctxKind, pagesOf, readerTake, outGuard, onDelivery, tick, view, act, chicago, h, emailOf, _reset };

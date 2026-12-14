@@ -42,3 +42,5 @@ exports.handler = async function(event){
     return J(405, { ok: false, error: 'Method not allowed.' });
   } catch (e) { return J(503, { ok: false, error: 'Could not reach GrayCo just now — try again.' }); }
 };
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('hire-profile', exports.handler, { preset: 'form' });

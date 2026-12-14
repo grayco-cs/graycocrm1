@@ -531,3 +531,5 @@ async function combinedSend(item, now, A){
 }
 exports._x9 = { hdBook: hdBook, repairOk: repairOk, ask: ask, resendStaff: function(o){ return resend(Object.assign({ from: 'GrayCo CRM <noreply@grayco-cs.com>' }, o)); }, view: view, heard: heard, request: request, sign: sign, decline: decline, staffAct: staffAct, maintInvoiceSend: maintInvoiceSend, readAll: readAll, planPdf: planPdf, _reset: function(){ hits.clear(); writes.clear(); } };
 exports.maintInvoiceSend = maintInvoiceSend;
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('portal-plus', exports.handler, { preset: 'portal' });

@@ -31,6 +31,7 @@ exports.handler = async function(event){
   if (!secret) return J(503, { ok: false, error: 'Not set up yet (RESEND_EVENTS_SECRET on Netlify).' });
   if (!svixOk(raw, hdrs(event), secret)) return J(401, { ok: false, error: 'Not signed by Resend.' });
   let evt; try { evt = JSON.parse(raw); } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }); }
+  try { await require('./_lib/mailguard.js').onDelivery(evt); } catch (e) {}   /* patch MAILGUARD: a bounce / complaint storm pauses automatic sends */
   try { return J(200, await require('./_lib/sentlog.js').onDelivery(evt)); }
   catch (e) { return J(503, { ok: false, error: 'Busy — retry (' + s(e && e.message) + ').' }); }
 };

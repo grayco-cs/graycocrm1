@@ -192,10 +192,15 @@ function classify(f, i, facts){
 /* ── the whole job ── */
 async function processEvent(evt){
   if (s(evt && evt.type) && s(evt.type) !== 'email.received') return { status: 200, body: { ok: true, ignored: 'event ' + evt.type } };
-  const data = (evt && (evt.data || evt)) || {}, mail = await readMail(data);
-  if (!forClaims(mail, data)) return { status: 200, body: { ok: true, ignored: 'not addressed to the claim inbox' } };
-  const own = ownOrAuto(mail); if (own) return { status: 200, body: { ok: true, ignored: own } };
-  return fromMail(mail);
+  const MG = require('./_lib/mailguard.js'), rel = MG.releaseOk(evt);   /* patch MAILGUARD: 🛡 claims@ — known senders only, floods quarantined; a released e-mail skips it */
+  const data = (evt && (evt.data || evt)) || {};
+  return MG.within('inbound', async () => {
+    const mail = await readMail(data);
+    if (!forClaims(mail, data)) return { status: 200, body: { ok: true, ignored: 'not addressed to the claim inbox' } };
+    const own = ownOrAuto(mail); if (own) return { status: 200, body: { ok: true, ignored: own } };
+    if (!rel) { const g = (await MG.pre(data, 'claims')) || (await MG.post(data, mail, [], 'claims')); if (g) return g; }
+    return fromMail(mail);
+  });
 }
 /* patch CRMINBOX: the claims@ intake for an e-mail already read (a crm@ card filed as "Insurance / claim" by the office) — the same
    steps as an e-mail to claims@: files kept, facts read, matched to a claim, a new assignment becomes an insurance lead */
@@ -253,3 +258,4 @@ exports.backgroundHandler = async function(event){
 };
 exports._test = { svixOk, matchClaim, forClaims, ownOrAuto, classify, readMail, processEvent, TOOL };
 exports.fromMail = fromMail;   /* patch CRMINBOX */
+exports._handOff = handOff;   /* patch MAILGUARD: a released e-mail goes to the background half */

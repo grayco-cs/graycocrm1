@@ -4801,3 +4801,5 @@ Object.assign(exports._hub, { signAll });   /* patch BIDPDF3: 📊 All bids open
 Object.assign(exports._hub, { subBlockApply, subBlockUndo, subBlockAct, sbkWho });   /* patch SUBBLOCK */
 exports._pick = { pickPeople, pickMark, pickCheck, pickLoad, pickWants, staffUsers };   /* patch PICKROLES (tests) */
 exports._atGate = { kvRead: kvRead, atShared: atShared };   /* patch AUTOTAKEOFF: tests (the internal-only gate) */
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('subportal', exports.handler, { preset: 'portal' });

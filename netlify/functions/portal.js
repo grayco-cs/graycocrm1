@@ -4368,3 +4368,5 @@ exports._estin = { estinEstHidden: estinEstHidden, estinDocHidden: estinDocHidde
 exports._sched = { portalSteps: portalSteps, custSteps: custSteps, custTimeline: custTimeline, custStepsAll: custStepsAll, rowTitle: rowTitle, rowShown: rowShown };   /* patch SCHEDSYNC: + custTimeline */   /* patch PORTALSCHED: + custSteps */   /* patch VOICESCHED: tests */
 exports._warrantyTest = { warrantyOf: warrantyOf, invoiceMailHtml: invoiceMailHtml };   /* patch WARRANTY / THEIRPO (tests) */
 exports._atGate = { kvRead: kvRead };   /* patch AUTOTAKEOFF: tests (the internal-only gate) */
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('portal', exports.handler, { preset: 'portal' });

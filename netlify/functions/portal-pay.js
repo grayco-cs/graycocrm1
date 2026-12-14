@@ -116,3 +116,5 @@ async function staff(event, qs, headers){
 }
 exports._pp = PP;
 exports._reset = function(){ writes.clear(); };   /* tests */
+/* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
+exports.handler = require('./_lib/pubguard.js').wrap('portal-pay', exports.handler, { preset: 'portal' });

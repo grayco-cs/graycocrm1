@@ -1194,7 +1194,9 @@ async function mailRecv(evt, r, opts){
 async function processEvent(evt, opts){
   let r;
   opts = opts || {}; opts._w9mail = null;   /* patch W9AUTO: the e-mail as read, for the W-9 request check below */
-  try { r = await processEventCore(evt, opts); }
+  const MGd = require('./_lib/mailguard.js');   /* patch MAILGUARD: 🛡 the mail guard — a held e-mail an Admin released comes back signed and skips it */
+  opts.mgRelease = opts.mgRelease || MGd.releaseOk(evt);
+  try { r = await MGd.within('inbound', () => processEventCore(evt, opts)); }   /* patch MAILGUARD: AI readers count against the reader budget */
   catch (e) { r = { status: 503, body: { ok: false, error: 'could not handle this e-mail yet (' + s(e && e.message).slice(0, 160) + ') — retry' } }; }   /* patch MAILFIX: a throw is an outcome too */
   try { await mailRecv(evt, r, opts); } catch (e) {}   /* patch MAILFIX: 📬 Mail received */
   try { await require('./_lib/mailcenter.js').log(evt, r, { kvCas }); } catch (e) {}
@@ -1211,7 +1213,9 @@ async function processEventCore(evt, opts){
   const data = (evt && (evt.data || evt)) || {};
   /* mail plainly for the bill or claim inbox (same webhook) is not even downloaded */
   if (otherInbox(data)) return { status: 200, body: { ok: true, ignored: 'not addressed to the bid inbox' } };
+  if (!opts.mgRelease) { const g = await require('./_lib/mailguard.js').pre(data, 'bid'); if (g) return g; }   /* patch MAILGUARD: blocked sender / paused address / flood → quarantine (nothing downloaded) */
   const mail = await readMail(data);
+  if (!opts.mgRelease) { let rc = []; try { rc = recipients(mail, data); } catch (e) { rc = []; } const g = await require('./_lib/mailguard.js').post(data, mail, rc, 'bid'); if (g) return g; }   /* patch MAILGUARD: crm@ team + SPF/DKIM/DMARC, known senders, file caps + repeats */
   opts._w9mail = mail;   /* patch W9AUTO */
   /* patch INVMAIL: a Google routing-rule copy of mail to the owners (Owner 1 / Owner 2) / office@ (envelope: invoicecopy@in.grayco-cs.com) — only the
      invoice detector reads it (an invoice → the invoices@ intake, a receipt → the receipts flow, unsure → 📥 Possible invoices from
