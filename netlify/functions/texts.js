@@ -12,6 +12,8 @@
 //   GET/POST ?fieldcall=1 → staff: 📞 call a job's customer from the GrayCo number (patch FIELDCALL, _lib/fieldcall.js)
 //   GET  ?fromfor=1&to= → staff: the number a text to this person would go out on ("Sending from (662) …", patch LOCALNUMS)
 //   GET/POST ?localnums=1 → admins: 📱 Local text numbers (state, area codes, Twilio number, label — numbers only)
+//   GET  ?phonetext=1&to= → staff: patch PHONETEXT — the 💬 Text box's check (set up?, STOP / declined, From number); POST ?send=1 with
+//                      { manual: true, rec, anyway?, schedule: '8am'? } = a person's own text from a phone link (passes data-entry mode)
 //   GET  ?callchain=1 → admins: 📞 Call order (patch CALLCHAIN, _lib/callorder.js): the saved order (or the defaults), the
 //                      people with a phone, who would ring now, the last 50 calls (patch CALLSCREEN: menu answer, outcome);
 //                      POST ?callchain=1 { settings } → save it (order, ring seconds, screening, blocked numbers)
@@ -52,8 +54,11 @@ async function send(who, b){
   if (!text) return { code: 400, body: { ok: false, error: 'Type the text first.' } };
   if (pid && !/^[A-Za-z0-9_.:-]{1,80}$/.test(pid)) return { code: 400, body: { ok: false, error: 'Bad job id.' } };
   if (!MC().ready()) return { code: 409, body: { ok: false, error: 'Texting is not set up yet (Netlify TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM).' } };
+  /* patch PHONETEXT: a person tapped 💬 Text from GrayCo number on a phone link and Send — a manual text, not an automation, so
+     data-entry mode does not stop it (owner 12/14); STOP / consent / quiet hours below still apply. */
+  const manual = b.manual === true && !b.marketing;
   let paused = true; try { paused = await require('./_lib/pause').isPaused(); } catch (e) {}
-  if (paused) return { code: 409, body: { ok: false, paused: true, error: '⏸ Data-entry mode is on — no texts go out until an admin turns it off.' } };
+  if (paused && !manual) return { code: 409, body: { ok: false, paused: true, error: '⏸ Data-entry mode is on — no texts go out until an admin turns it off.' } };
   const st = await MC().stateGet();
   /* patch SMSCONSENT: STOP (below) wins over everything; then a customer who declined on the contract is refused; marketing needs Yes; subs are not customers */
   if (!st.optout[to]) {
@@ -68,13 +73,27 @@ async function send(who, b){
      held at the send itself) and the answer says so. A text to a staff cell goes now; an admin's sendNow (emergency) goes now. */
   const CQ = require('./_lib/custquiet.js');
   const staffTo = staffPhone(CD, to), override = b.sendNow === true && !!who.admin;
+  /* patch PHONETEXT: 8 PM – 8 AM in THEIR time → ask first ("send anyway" / "schedule for 8 AM"); the page asks before it sends */
+  let ptHold = 0, ptTz = '';
+  if (manual && !staffTo) {
+    const PT = require('../../phonetext-core.js'), rec = b.rec && typeof b.rec === 'object' ? b.rec : {};
+    ptTz = PT.tzFor({ phone: to, address: s(rec.address), state: s(rec.state) });
+    const tnow = typeof exports._now === 'function' ? exports._now() : Date.now();
+    if (b.schedule === '8am') ptHold = PT.next8am(ptTz, tnow);
+    else if (!b.anyway && !override && PT.isLate(ptTz, tnow)) return { code: 409, body: { ok: false, late: true, tz: ptTz, theirTime: PT.timeLabel(ptTz, tnow), at8: new Date(PT.next8am(ptTz, tnow)).toISOString(), error: 'It\'s late for them (' + PT.timeLabel(ptTz, tnow) + ' ' + PT.zoneLabel(ptTz) + ') — send anyway or schedule for 8 AM.' } };
+  }
+  const rec0 = manual && b.rec && typeof b.rec === 'object' ? { kind: ['job', 'customer', 'lead', 'sub', 'vendor'].indexOf(s(b.rec.kind)) > -1 ? s(b.rec.kind) : '', id: s(b.rec.id).slice(0, 80), name: s(b.rec.name).slice(0, 80) } : null;
   const set = await getSettings(), pk = await pickFrom(to, purpose, set, !!staffTo), from = pk.from;   /* patch LOCALNUMS: the customer's local number (area code first, then sticky), else as before */
   const at = nowIso(), id = 'SMSO_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  const r = await CQ.run(override ? 'override' : staffTo ? 'staff' : 'customer', () => MC().sendSms(to, text, from), { jobMsgId: id, by: low(who.email) });
+  const cqMeta = { jobMsgId: id, by: low(who.email) }; if (manual) cqMeta.manual = true; if (ptHold) cqMeta.holdUntil = new Date(ptHold).toISOString();   /* patch PHONETEXT: "schedule for 8 AM" */
+  const r = await CQ.run(override ? 'override' : staffTo ? 'staff' : manual ? 'manual' : 'customer', () => MC().sendSms(to, text, from), cqMeta);
   if (!r.ok) return { code: 502, body: { ok: false, error: 'Twilio did not send it' + (r.status ? ' (' + r.status + ')' : r.why ? ' (' + r.why + ')' : '') + '.' } };
   try { await LNS().afterSend(to, pk); } catch (e) {}   /* patch LOCALNUMS: this customer stays on this number */
   const held = r.held || null;
-  const msg = { id, pid, authorId: low(who.email), authorName: s(who.name || who.email) + ' 📱 (text to ' + S.tidy(to) + ')' + (held ? ' · ⏰ Scheduled 7:00 AM' : ''), text, tags: [], at, source: 'sms', channel: 'sms', dir: 'out', smsTo: to, smsFromNum: RT.phone10(from), purpose };
+  let heldSay = ' · ⏰ Scheduled 7:00 AM';
+  if (held && ptHold) { try { const PT = require('../../phonetext-core.js'); heldSay = ' · ⏰ Scheduled ' + PT.timeLabel(ptTz, Date.parse(held.releaseAt)) + ' ' + PT.zoneLabel(ptTz); } catch (e) {} }
+  const msg = { id, pid, authorId: low(who.email), authorName: s(who.name || who.email) + ' 📱 (text to ' + S.tidy(to) + ')' + (held ? heldSay : ''), text, tags: [], at, source: 'sms', channel: 'sms', dir: 'out', smsTo: to, smsFromNum: RT.phone10(from), purpose };
+  if (manual) { msg.manual = true; msg.via = 'phonetext'; if (rec0 && rec0.kind) { msg.recKind = rec0.kind; msg.recId = rec0.id; msg.recName = rec0.name; } if (purpose === 'subs' || (rec0 && /^(sub|vendor)$/.test(rec0.kind))) msg.staffOnly = true; }   /* patch PHONETEXT: which record; a sub's text is staff-only */
   if (pk.local) msg.viaLocal = require('./_lib/localnums.js').via(pk.number);   /* patch LOCALNUMS */
   if (held) { msg.heldUntil = held.releaseAt; msg.cqId = held.id; }
   try { await MC().stateCas(x => { x.lastOut = x.lastOut && typeof x.lastOut === 'object' ? x.lastOut : {}; x.lastOut[to] = { email: low(who.email), name: s(who.name), pid, at }; return true; }); } catch (e) {}   /* patch SMSROUTE: their reply comes back to this employee */
@@ -82,7 +101,26 @@ async function send(who, b){
   try { await core().kvListUpdate('gc_job_messages', l => has(l) ? null : { list: l.concat([msg]), check: has }); } catch (e) {}
   try { await require('./_lib/textlead.js').onOutbound({ ph: to, text, who: s(who.name || who.email), id }); } catch (e) {}   /* patch TEXTLEAD: on the lead's conversation too */
   if (pid) { try { await require('./_lib/comms.js').addMessage(pid, { id: 'sms_' + id, kind: 'text', dir: 'out', at, from: s(who.email), fromName: s(who.name), to: [S.tidy(to)], text }); } catch (e) {} }
-  return { code: 200, body: held ? { ok: true, id, message: msg, held: true, scheduled: true, releaseAt: held.releaseAt, cqId: held.id, say: CQ.SAY } : { ok: true, id, message: msg } };
+  return { code: 200, body: held ? { ok: true, id, message: msg, held: true, scheduled: true, releaseAt: held.releaseAt, cqId: held.id, say: ptHold ? 'Scheduled for ' + heldSay.replace(/^ · ⏰ Scheduled /, '') + ' (their time)' : CQ.SAY } : { ok: true, id, message: msg } };
+}
+/* patch PHONETEXT: what the 💬 Text box needs before it opens — texting set up?, STOP / declined, the From number. Numbers only, never a key. */
+async function phoneTextInfo(who, to){
+  to = S.phone10(to);
+  const ready = MC().ready();
+  let paused = true; try { paused = await require('./_lib/pause').isPaused(); } catch (e) {}
+  const out = { ok: true, ready, paused, manualPassesPause: true, to: to.length === 10 ? S.tidy(to) : '', optedOut: false, blocked: '', from: '', fromLabel: '' };
+  if (!ready) { out.setup = 'Texting not set up yet — Admin → Connections'; return out; }
+  if (to.length !== 10) return out;
+  try { const st = await MC().stateGet(); out.optedOut = !!(st && st.optout && st.optout[to]);
+    if (!out.optedOut) {
+      let CD = null; try { CD = await core().kvRead(['subs', 'vendors', 'projects', 'customers', 'leads', 'users']); } catch (e) {}
+      const RT = require('./_lib/smsroute.js'); let purpose = 'customers'; try { purpose = CD ? RT.purposeFor(CD, to) : 'customers'; } catch (e) {}
+      out.purpose = purpose;
+      if (purpose !== 'subs') { const SC = require('./_lib/smsconsent.js'), cst = SC.statusFor(CD || {}, to, st.consent); const why = SC.refusal(cst, false, ''); if (why) out.blocked = why; }
+      try { const pk = await pickFrom(to, purpose, await getSettings(), staffPhone(CD, to)); const LN = require('./_lib/localnums.js'); out.from = LN.tidy(pk.number); out.fromLabel = LN.label(pk); } catch (e) {}
+    }
+  } catch (e) {}
+  return out;
 }
 /* patch LOCALNUMS: the store (gc_kv "gc_sms_local" + the sticky map) and the From for a person's text to a customer:
    subs, billing / insurance / other lines and staff cells keep their own number; customers and leads get the local number */
@@ -190,6 +228,7 @@ exports.handler = async function(event){
       let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
       const r = await shareText(who, b); return J(r.code, r.body, C);
     }
+    if (m === 'GET' && qs.phonetext) return J(200, await phoneTextInfo(who, qs.to), C);   /* patch PHONETEXT */
     if (m === 'POST' && qs.send) {
       let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
       const r = await send(who, b); return J(r.code, r.body, C);
@@ -425,7 +464,7 @@ exports.handler = async function(event){
     return J(400, { ok: false, error: 'Bad request.' }, C);
   } catch (e) { return J(503, { ok: false, error: 'Texting is busy — try again (' + s(e && e.message) + ').' }, C); }
 };
-exports._t = { send, number, staffPhone, pickFrom, shareText };   /* patch FIELDSIMPLE: + shareText */
+exports._t = { send, number, staffPhone, pickFrom, shareText, phoneTextInfo };   /* patch PHONETEXT: + phoneTextInfo */   /* patch FIELDSIMPLE: + shareText */
 /* patch OWNERDEC C: a text to a person whose texts are switched off → 409 "send anyway?" (inline on the page); "Yes" sends again with
    contactOffOk: true and goes through (logged) */
 { const _handler = exports.handler, CP = require('./_lib/contactpref.js');

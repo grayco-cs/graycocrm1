@@ -46,7 +46,7 @@ function autoEnded(v, now){
   const set = Date.parse(s(v.at) || s(v.since)); return !isFinite(set) || set < ENDS_AT;
 }
 /* patch AUTOPANEL: the custquiet tags that pass data-entry mode for texts / calls (see guardedFetch) */
-const PASS_TAGS = { staff: 1, emergency: 1, reply: 1, subdoc: 1 };   /* patch SUBDOCDENY: 'subdoc' = a COI / W-9 we denied, told to that sub (texts and e-mails) */
+const PASS_TAGS = { staff: 1, emergency: 1, reply: 1, subdoc: 1, manual: 1 };   /* patch PHONETEXT: 'manual' = a staff member typed this one text and tapped Send (texts.js send, b.manual) — not an automation (owner 12/14) */   /* patch SUBDOCDENY: 'subdoc' = a COI / W-9 we denied, told to that sub (texts and e-mails) */
 /* AWAY: the phone push services. Found 11/16: "staff web-push is allowed" (above) was not true — a push host was an unknown
    host, so every push was skipped in data-entry mode. Now a push tagged 'staff' (_lib/staffpush.js: only ever staff phones)
    goes; any other push (the customer app) stays skipped. */
@@ -226,7 +226,7 @@ async function guardedFetch(raw, url, opts){
      (nothing retries it) and logged "skipped: before go-live". Staff sends are never touched. */
   if (lk) {
     let GL = null; try { GL = require('./golive.js'); } catch (e) { GL = null; }
-    if (GL && GL.sourceOf() && safetyTag() !== 'staff') {
+    if (GL && GL.sourceOf() && safetyTag() !== 'staff' && safetyTag() !== 'manual') {   /* patch PHONETEXT: a person's own text is not "from the past" */
       const staffMailOnly = lk === 'email' ? staffOnly(bodyJson(o)) : lk === 'batch' ? (function(l){ return Array.isArray(l) && l.length > 0 && l.every(staffOnly); })(bodyJson(o)) : false;
       let why = ''; if (!staffMailOnly) { try { why = await GL.refuseSend(); } catch (e) { why = ''; } }
       if (why) {

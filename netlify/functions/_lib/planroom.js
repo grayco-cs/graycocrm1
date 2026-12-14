@@ -302,8 +302,11 @@ function fieldsFromText(parts, page, ref){
   }
   if (pt.date) { pb.date = pt.date; pb.time = pt.time || pb.time; if (!pb.text) pb.text = 'Prebid Date: ' + pg.table['prebid date']; }
   const pbAll = [pb.text].concat(pbSent).concat(findSent(all, /\b(pre-?\s*bid|site (walk|visit)|walk-?\s*through)\b[^.]{0,120}\b(mandatory|requirement|required|encouraged|optional)\b|\b(mandatory|requirement|required|encouraged|optional)\b[^.]{0,120}\b(pre-?\s*bid|site (walk|visit)|walk-?\s*through)\b/i, 3)).join(' ');
-  if (/\bnon-?\s*mandatory\b|\bnot mandatory\b|\bnot a (bidding )?requirement\b|\boptional\b|\bneither the pre-?bid[^.]{0,80}is a bidding requirement/i.test(pbAll)) pb.mandatory = false;
-  else if (/\bmandatory\b|\battendance (is )?required\b|\bmust attend\b/i.test(pbAll)) pb.mandatory = true;
+  /* MANDFIX: mandatory only when the words say the meeting / walk ITSELF is mandatory ("mandatory forms", "not mandatory but
+     encouraged" are not); the sentence and the page it came from are kept, so the CRM can show "Says: '…' — <doc>" */
+  { let mw = { state: '', says: '' }; try { mw = require('../../../prebid-core.js').mandWhy(pbAll); } catch (e) {}
+    pb.mandatory = mw.state === 'mandatory' ? true : mw.state === 'optional' ? false : null;
+    if (mw.says) { pb.says = mw.says; pb.saysFrom = fromOf(new RegExp(mw.says.slice(0, 40).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')); } }
   if (pb.date || pb.text) { F.preBid = pb; snip('preBid', pb.text, fromOf(/pre-?bid|site (walk|visit)/i)); }
   const sv = findSent(all, /\bsite visits?\b[^.]{0,80}\b(scheduled|available|by appointment|contact)/i, 1)[0];
   if (sv) { F.siteVisit = clip(sv, 300); snip('siteVisit', sv); }
