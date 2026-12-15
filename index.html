@@ -276627,7 +276627,7 @@ function fieldPaint(){
     var h = '';
     if (M.length) {
       h += '<div class="fh-sec"><span>' + (W._gcPapers ? esc(W._gcPapers.head(M)) : 'Needs you · 📑 ' + M.length + ' paper' + (M.length === 1 ? '' : 's') + ' to send') + '</span></div>';   /* PAPERS: suggested */
-      h += M.slice(0, 6).map(function(z){ return '<div class="fh-ap" data-ep-pid="' + esc(z.p.id) + '" data-ep-k="' + esc(z.x.k) + '" style="display:flex;gap:8px;align-items:center"><div class="t" style="flex:1;min-width:0"><b>' + esc(z.x.label.split(' — ')[0]) + ' · ' + esc(z.p.name) + '</b>' + (W._gcPapers ? W._gcPapers.rowDue(z) : '<span style="display:block;font-size:12.5px;color:' + (z.d.over ? '#b91c1c' : '#475569') + '">' + (z.d.date ? (z.d.over ? 'OVERDUE — was due ' : 'Due ') + esc(nice(z.d.date)) : 'Due ' + esc(z.d.txt)) + (z.esc ? ' · office' : '') + '</span>') + '</div><button type="button" data-ep-fa="send" style="min-height:44px;border-radius:10px;border:0;background:#241968;color:#fff;font-weight:800;padding:0 12px">' + (EP.TO[EP.meta(z.x).to] && EP.TO[EP.meta(z.x).to].filing ? '🏛 File' : EP.TO[EP.meta(z.x).to] && EP.TO[EP.meta(z.x).to].internal ? '✓ Do it' : '📤 Send') + '</button></div>'; }).join('');
+      h += M.slice(0, 6).map(function(z){ return '<div class="fh-ap" data-ep-pid="' + esc(z.p.id) + '" data-ep-k="' + esc(z.x.k) + '" style="display:flex;gap:8px;align-items:center"><div class="t" style="flex:1;min-width:0"><b>' + esc(z.x.label.split(' — ')[0]) + ' · ' + esc(z.p.name) + '</b>' + (W._gcPapers ? W._gcPapers.rowDue(z) : '<span style="display:block;font-size:12.5px;color:' + (z.d.over ? '#b91c1c' : '#475569') + '">' + (z.d.date ? (z.d.over ? 'OVERDUE — was due ' : 'Due ') + esc(nice(z.d.date)) : 'Due ' + esc(z.d.txt)) + (z.esc ? ' · office' : '') + '</span>') + '</div><button type="button" data-ep-fa="send" style="min-height:44px;border-radius:10px;border:0;background:#2563eb;color:#fff;font-weight:800;padding:0 12px">' + (EP.TO[EP.meta(z.x).to] && EP.TO[EP.meta(z.x).to].filing ? '🏛 File' : EP.TO[EP.meta(z.x).to] && EP.TO[EP.meta(z.x).to].internal ? '✓ Do it' : '📤 Send') + '</button></div>'; }).join('');
       if (M.length > 6) h += '<div class="fh-empty">+ ' + (M.length - 6) + ' more on the jobs\' 📑 Paperwork</div>';
     }
     h += '<button type="button" data-ep-fa="certs" style="display:flex;align-items:center;gap:8px;width:100%;min-height:46px;margin:8px 0;border:1px solid #e5e7eb;border-radius:12px;background:#fff;padding:8px 12px;font-weight:700;color:#0f172a">📜 My certifications (' + C.length + ')' + (bad ? ' <span style="color:#b91c1c">· ' + bad + ' expired</span>' : '') + '</button>';
@@ -282484,7 +282484,15 @@ function dropped(p, x){ return !!(x && older(p) && !turnedOn(p) && !basic(p, x) 
 function itemState(p, x){ return dropped(p, x) ? { done: true, na: true, older: true, txt: 'Not needed (older job)' } : null; }
 
 /* ── 2 · routing: the PM first, then the office, then the admins ── */
-function live(p){ return !!p && !p.deleted && !p.archived && !GONE.test(s(p.status)) && !(older(p) && FINISHED.test(s(p.status))); }
+/* patch PAPERLOST: lost on the job or on its lead (Lost / No bid / not bidding) — a lead reopened to a live stage is live again */
+var LOSTW = /^(lost|no.?bid|not.?bidding|declined|dead|cancel)/i;
+function leadLost(p){ var id = s(p.leadId || p.fromLeadId); if (!id) return false; var L = null;
+  try { L = arr(W.__gcLeadsLive).concat(arr(W._crm && W._crm.leads)).find(function(l){ return l && s(l.id) === id; }) || null; } catch (e) { L = null; }
+  if (!L) return false; var st = s(L.stage);
+  if (/^won|^signed|^active|^contract/i.test(st) || (st && !LOSTW.test(st) && (s(L.reopenedAt) || arr(L.reopenHistory).length))) return false;   /* won, or reopened (↺ Reopen) → live */
+  return LOSTW.test(st) || LOSTW.test(s(L.bidStatus)) || LOSTW.test(s(L.status)) || L.notBidding === true || L.noBid === true; }
+function jobLost(p){ return LOSTW.test(s(p.bidStatus)) || LOSTW.test(s(p.outcome)) || LOSTW.test(s(p.stage)) || (!!s(p.lostAt) && !s(p.reopenedAt) && !s(p.signedAt) && !s(p.wonAt)) || leadLost(p); }
+function live(p){ return !!p && !p.deleted && !p.archived && !GONE.test(s(p.status)) && !(older(p) && FINISHED.test(s(p.status))) && !jobLost(p); }
 function legacy(p){ return older(p) && !turnedOn(p); }
 /* 0 = the PM only · 1 = + the office · 2 = + the admins */
 function tier(p, z){
