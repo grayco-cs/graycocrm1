@@ -22,7 +22,7 @@ const ES = require(path.join(BUILD, 'bid-es.js'));
 const G = T.groups(null);
 const SIX = ['site', 'structure', 'exterior', 'interior', 'mep', 'specialty'];
 ok('A1 six groups in order (Site & civil · Structure · Exterior · Interior · MEP · Specialty & restoration) + Suppliers last', G.map(g => g.id).join() === SIX.concat(['supply']).join() && G[0].en === 'Site & civil' && G[5].en === 'Specialty & restoration', G.map(g => g.id));
-const want = { site: ['Clearing & tree removal', 'Sitework & earthwork', 'Erosion control', 'Civil & underground utilities', 'Paving & asphalt', 'Fencing & decks', 'Landscaping', 'Demolition'],
+const want = { site: ['Clearing & tree removal', 'Sitework & earthwork', 'Erosion control', 'Civil & underground utilities', 'Septic', 'Paving & asphalt', 'Fencing & decks', 'Landscaping', 'Demolition'],
   structure: ['Concrete', 'Structural steel & misc. metals', 'Framing (wood)'], exterior: ['Windows & doors', 'Glass & storefronts', 'Shingle roofing'],
   interior: ['Finish carpentry & millwork', 'Doors & hardware', 'Drywall', 'Paint'], mep: ['Electrical', 'Plumbing — general (service & repair)', 'Plumbing — new construction', 'HVAC',   /* patch TRADELIC: Plumbing split */ 'Fire protection', 'Low voltage & data', 'Elevators'],
   specialty: ['Specialties (toilet accessories & signage)', 'Mitigation', 'Abatement', 'Cleaning'] };
