@@ -508,7 +508,7 @@ function filesSheet(pid, kind){
     var b = e.target.closest && e.target.closest('[data-fs-d]'); if (!b || b.disabled || b.closest('.gc-fs-sheet') !== o) return;
     var a = b.getAttribute('data-fs-d'), row = b.closest('[data-fs-key]'), key = row ? row.getAttribute('data-fs-key') : '', it = FSV.items.filter(function(x){ return x.key === key; })[0];
     if (a === 'add') { o.remove(); W._gcPostDoc.open({ pid: s(pid), field: true }); return; }
-    if (a === 'cam') { o.remove(); if (W._gcPhotos && W._gcPhotos.open) W._gcPhotos.open(s(pid)); return; }
+    if (a === 'cam') { o.remove(); if (W._gcPhotos && W._gcPhotos.open) W._gcPhotos.open(s(pid), { camera: true }); return; }   /* patch ROLEDAY: "Take photos" = the camera, not the gallery */
     if (a === 'zip') return zipOf(o, p, FSV.items.filter(function(x){ return x.file && !x.big; }), 'all');
     if (a === 'ptap' && it) { var c = row.querySelector('[data-fs-ck]'); c.checked = !c.checked; FSV.sel[key] = c.checked; row.classList.toggle('on', c.checked); selPaint(o); return; }
     if (a === 'sdl') { var L = selected(); if (L.length === 1) return dlDoc(o, L[0]); return zipOf(o, p, L.filter(function(x){ return x.file && !x.big; }), 'sel'); }
