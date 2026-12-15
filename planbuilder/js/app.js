@@ -25,6 +25,7 @@ import { installWater } from './waterui.js';
 import { ask, tell } from './ask.js';
 import { FEATURES } from './features.js';
 import { installLayersUI } from './layersui.js';
+import { installEasy } from './pbeasy.js';   // patch PBEASY: start page, setup questions, photo → remodel, pop out 3D, walk-through
 // owner 12/7: water / fire damage (mitigation) is hidden until it is good (features.js); the code stays
 const mitOn = t => FEATURES.mitigation && isRestoration(t);
 const MIT_TEMPLATES = ['waterdmg', 'waterdry'];
@@ -78,9 +79,10 @@ const app = {
     installEB(this);    // patch PBEST: the plan's estimate in the CRM's Estimate Builder, plans in the CRM's cloud
     installPlanSet(this);   // plan sets: sheets, layers, questions (after installEB: it wraps the estimate panel)
     installLayersUI(this);   // ▤ Layers (show / hide, opacity, X-ray) and 💲 Pricing by layer (layersui.js)
+    try { installEasy(this); } catch (e) { console.warn('PBEASY', e); }   // patch PBEASY (pbeasy.js)
     if (gateNeeded()) { $('#btn-signout').hidden = false; $('#signout-who').textContent = signedInEmail(); }
     setTimeout(() => this.cleanupCheck(), 1500);
-    if (!p) this.toast('Started with the Ranch sample. 📁 Projects → New to start a blank or another template.');
+    if (!p && !(this.easy && document.getElementById('pbe-start'))) this.toast('Started with the Ranch sample. 📁 Projects → New to start a blank or another template.');
   },
 
   // A plan made by an import ("in a new plan") while the open plan is tied to a CRM job stays tied to that job: the

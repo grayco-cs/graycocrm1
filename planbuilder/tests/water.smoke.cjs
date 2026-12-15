@@ -26,7 +26,7 @@ const FX = path.join(__dirname, 'fixtures');
   const jsClick = sel => ev(s => document.querySelector(s).click(), sel);
   const today = () => ev(() => [...document.querySelectorAll('#wd-bar button')].find(b => b.textContent === 'Today').click());
   const files = async (fn, names) => { const [fc] = await Promise.all([p.waitForEvent('filechooser'), fn()]); await fc.setFiles(names.map(n => path.join(FX, n))); };
-  await p.goto(process.env.PB_URL || 'http://localhost:8765/planbuilder/');
+  await p.goto(process.env.PB_URL || 'http://localhost:8765/planbuilder/?nostart=1');
   await p.waitForFunction(() => window.PlanBuilder && window.PlanBuilder.project);
 
   // ===== 1) marking a job by hand: the water damage ranch (no files at all) =====

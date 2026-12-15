@@ -4,7 +4,7 @@
 //   node planbuilder/tests/crm.smoke.cjs [screenshot-dir]
 const { chromium } = require('playwright');
 const assert = require('assert');
-const URL = process.env.PB_URL || 'http://localhost:8765/planbuilder/';
+const URL = process.env.PB_URL || 'http://localhost:8765/planbuilder/?nostart=1';   // pbeasy: no start page
 const shots = process.argv[2];
 
 (async () => {
