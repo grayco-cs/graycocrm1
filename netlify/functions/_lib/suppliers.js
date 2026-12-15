@@ -437,18 +437,45 @@ function check(input){
   links.forEach(function(l){ var d = INV.filter(function(x){ return x.id === l.a; })[0], x = EX[l.b]; if (!d || !x || !(d.amount > 0) || cents(d.amount) === cents(x.amount)) return;
     add({ type: 'amt', ref: d.id + '|' + x.id, acct: d.acct, amount: d.amount, title: 'Invoice #' + (d.invNo || '?') + ' says ' + money(d.amount) + ', the CRM has ' + money(x.amount), detail: 'Linked because: ' + l.why + '. Job: ' + (jobName(x.pid) || 'none'), fix: { action: 'setAmount', exp: x.id, amount: d.amount, label: 'Use the invoice amount ' + money(d.amount) + ' on the cost' } }); });
   /* (e) the statement: missing invoices, credits, the balance */
+  /* patch SAMEBUY: a statement line for a ticket already PAID (card / cash / check at the counter, or marked paid) → ⚠ don't pay it again;
+     a line whose amount differs from its ticket → ⚠ amount differs */
+  function paidLine(l, x, sure){
+    var ps = payStatus(x.e, true), when = s(x.e.paidAt).slice(0, 10) || x.date;
+    add({ type: 'paid', ref: l.id + '|' + x.id, acct: l.acct, amount: l.amount, title: '⚠ Already paid — #' + (l.invNo || x.invNo || '?') + ' (' + money(l.amount) + ') on the ' + (byId[l.acct] || {}).name + ' statement was paid ' + when + ' (' + (x.pay.label || ps.paidWith || 'paid') + ')',
+      detail: 'Do not pay it again on this statement' + (sure ? '' : ' (matched by the same amount and date — check it)') + '. Job: ' + (jobName(x.pid) || 'none') + '.', fix: { action: 'ack', label: 'Checked — left out of the payment' } });
+  }
   SL.forEach(function(l){
     if (l.payment) return;
+    var lk = (linked[l.id] || []).map(function(o){ return EX[o]; }).filter(function(x){ return x && !x.card; });
+    if (!l.credit && lk.length) {
+      var px = lk.filter(function(x){ return payStatus(x.e, true).k === 'paid'; })[0];
+      if (px) { paidLine(l, px, true); return; }
+      lk.forEach(function(x){ if (cents(x.amount) !== cents(l.amount)) add({ type: 'amt', ref: l.id + '|' + x.id, acct: l.acct, amount: l.amount, title: 'Statement line #' + l.invNo + ' says ' + money(l.amount) + ', the CRM has ' + money(x.amount), detail: 'The same ticket # on the ' + l.stmt.stmtDate + ' statement. Job: ' + (jobName(x.pid) || 'none') + '. Check which is right before paying.', fix: { action: 'ack', label: 'Checked' } }); });
+    }
     if ((linked[l.id] || []).length) return;
     var near = EXP.filter(function(x){ return x.acct === l.acct && !x.card && cents(x.amount) === cents(l.amount) && Math.abs(days(x.date, l.date)) <= 3 && !billed(x); });
+    if (near.length && !l.credit && payStatus(near[0].e, true).k === 'paid') return paidLine(l, near[0], false);   /* patch SAMEBUY */
     if (near.length && !l.credit) return add({ type: 'link', ref: l.id + '|' + near[0].id, acct: l.acct, amount: l.amount, title: 'Is statement line #' + l.invNo + ' (' + money(l.amount) + ', ' + l.date + ') the ticket in the CRM from ' + near[0].date + '?', detail: 'Job: ' + (jobName(near[0].pid) || 'none') + '. Linking marks the ticket billed (no second cost).', fix: { action: 'link', a: l.id, b: near[0].id, label: 'Yes — link them' } });
     if (l.credit) {
       var applied = EXP.some(function(x){ return x.acct === l.acct && x.amount < 0 && cents(-x.amount) === cents(-l.amount); });
+      var rx = EXP.filter(function(x){ return x.acct === l.acct && x.amount < 0 && cents(-x.amount) === cents(-l.amount) && !(linked[x.id] || []).some(function(o){ return /^SL:/.test(o); }); })[0];
+      if (rx) link(l.id, rx.id, 'the return in the CRM (same credit amount)', true);   /* patch SAMEBUY: the credit ↔ the CRM's return */
       if (!applied) add({ type: 'credit', ref: l.id, acct: l.acct, amount: l.amount, title: 'Credit / return ' + money(l.amount) + ' (#' + l.invNo + ') is not applied in the CRM', detail: 'On the ' + l.stmt.stmtDate + ' statement. Apply it on the job of the return in 🧾 Supplier statement.', fix: { action: 'ack', label: 'Mark it applied' } });
       return;
     }
     add({ type: 'stmtmiss', ref: l.id, acct: l.acct, amount: l.amount, title: '📨 Missing invoice — #' + l.invNo + ' (' + money(l.amount) + ', ' + l.date + ') is on the ' + (byId[l.acct] || {}).name + ' statement but not in the CRM',
       detail: 'The e-mail never reached invoices@ (or was missed). Ask ' + (byId[l.acct] || {}).name + ' to resend it, or forward it to invoices@grayco-cs.com.', fix: { action: 'asked', label: 'Mark: asked ' + (byId[l.acct] || {}).name + ' to resend it' } });
+  });
+  /* patch SAMEBUY: the same # twice on one statement (a double charge); a return in the CRM not credited on a later statement */
+  STM.forEach(function(st){ var seen = {}; SL.forEach(function(l){ if (l.stmt !== st || l.payment || !l.k) return; var k = l.k + (l.credit ? '|c' : '|d');
+    if (seen[k]) add({ type: 'stmtdup', ref: l.id, acct: l.acct, amount: l.amount, title: '⚠ Charged twice? #' + l.invNo + ' (' + money(l.amount) + ') is on the ' + st.stmtDate + ' statement twice', detail: 'Pay it once; ask ' + (byId[l.acct] || {}).name + ' to take the second line off.', fix: { action: 'asked', label: 'Mark: asked ' + (byId[l.acct] || {}).name + ' about it' } });
+    else seen[k] = l; }); });
+  EXP.forEach(function(x){
+    if (x.card || !(x.amount < 0)) return;
+    if ((linked[x.id] || []).some(function(o){ return /^SL:/.test(o); })) return;
+    var later = STM.filter(function(st){ return st.acct === x.acct && days(x.date, st.stmtDate) >= 3; })[0]; if (!later) return;
+    add({ type: 'nocredit', ref: x.id, acct: x.acct, amount: x.amount, title: '⚠ Credit not applied — the ' + money(x.amount) + ' return (' + x.date + (x.invNo ? ', #' + x.invNo : '') + ') is not credited on the ' + later.stmtDate + ' ' + (byId[x.acct] || {}).name + ' statement',
+      detail: 'Take it off what we pay, and ask ' + (byId[x.acct] || {}).name + ' to apply the credit. Job: ' + (jobName(x.pid) || 'none') + '.', fix: { action: 'asked', label: 'Mark: asked ' + (byId[x.acct] || {}).name + ' to apply it' } });
   });
   /* (f) a charge ticket not billed: its statement came and it is not on it (or 45+ days, no invoice) */
   EXP.forEach(function(x){
@@ -520,7 +547,7 @@ function check(input){
     j.lines.push({ id: x.id, acct: x.acct, acctName: (byId[x.acct] || {}).name, date: x.date, amount: x.amount, invNo: x.invNo, status: ps.k, chip: ps.chip }); j.total = r2(j.total + x.amount); if (ps.k === 'owed' || ps.k === 'billed') j.owed = r2(j.owed + x.amount); });
   return { accounts: sums, issues: issues, links: links, byJob: byJob, today: today, counts: { invoices: INV.length, statements: STM.length, tickets: EXP.filter(function(x){ return !x.card; }).length, orders: ORD.length } };
 }
-var ORDER = { stmtmiss: 1, nojob: 2, both: 3, dup: 4, amt: 5, noexp: 6, link: 7, noinv: 8, credit: 9, stmtbal: 10, cardnostmt: 11, closed: 12, reimburse: 13, tender: 14, look: 15 };
+var ORDER = { paid: 1, stmtdup: 3, nocredit: 8, stmtmiss: 1, nojob: 2, both: 3, dup: 4, amt: 5, noexp: 6, link: 7, noinv: 8, credit: 9, stmtbal: 10, cardnostmt: 11, closed: 12, reimburse: 13, tender: 14, look: 15 };
 
 var API = { DEFAULTS: DEFAULTS, SETUP: SETUP, accounts: accounts, cleanAccount: cleanAccount, accountFor: accountFor, domainOf: domainOf, tender: tender, paidOf: paidOf, payStatus: payStatus, isCardLine: isCardLine,
   classify: classify, readFields: readFields, stmtLines: stmtLines, tag: tag, tagRec: tagRec, check: check, canSee: canSee, setupFor: setupFor, invKey: invKey, isOwn: isOwn, stripOwn: stripOwn, last4: last4, money: money };

@@ -49,6 +49,20 @@ function candidate(r){
    receipt word, a file from a sub or supplier on the CRM's lists, a sender someone marked "sends invoices"), and the whole message is
    judged by the invoice detector (_lib/invmail.js) → the invoices@ intake, the receipts flow or 📥 Possible invoices from e-mail. */
 function IM(){ return require('./invmail.js'); }
+/* patch ALLRECEIPTS (owner 12/15: "I need all receipts we get emailed to go directly into the CRM from all Grayco emails"): EVERY mailbox the
+   CRM syncs also feeds RECEIPTS (a store / supplier / vendor receipt straight in; an unknown sender's receipt in but flagged ❓ Maybe personal;
+   newsletters, password / shipping notices, bank statements, payroll, GrayCo's own receipts / a customer's payment to GrayCo skipped —
+   _lib/allreceipts.js). MONEY_RECEIPT_ALL=0 → the old behaviour (receipts from office@ / the watched mailboxes only). */
+function AR(){ return require('./allreceipts.js'); }
+let RCTX = { at: 0, v: null };
+async function rcptCtx(C){
+  if (RCTX.v && Date.now() - RCTX.at < 300000) return RCTX.v;
+  let d = {}; try { d = (await C.kvRead(['subs', 'vendors', 'ccw_suppliers', 'gc_supplier_accounts'])) || {}; } catch (e) { d = {}; }
+  let known = function(){ return false; }; try { known = IM().knownIndex(d); } catch (e) {}
+  let accounts = null; try { accounts = require('./suppliers.js').accounts((d && d.gc_supplier_accounts) || {}); } catch (e) { accounts = null; }
+  RCTX = { at: Date.now(), v: { knownEmail: known, accounts: accounts || undefined } };
+  return RCTX.v;
+}
 let KNOWN = { at: 0, fn: null };
 async function invCtx(C){
   const ctx = { senders: {}, knownEmail: null };
@@ -59,12 +73,14 @@ async function invCtx(C){
 async function queue(box, rows, deps){
   box = low(box);
   const full = moneyBoxes().indexOf(box) >= 0, watched = IM().boxes().indexOf(box) >= 0;
-  if (!full && !watched && !invoiceAll()) return 0;
+  const rAll = AR().on();   /* patch ALLRECEIPTS */
+  if (!full && !watched && !invoiceAll() && !rAll) return 0;
   const C = (deps && deps.core) || core();
+  let rctx = null; if (rAll) { try { rctx = await rcptCtx(C); } catch (e) { rctx = {}; } }
   let ctx = null;
   if (watched) { try { await IM().markSeen([box], 'gmail', deps && deps.kv ? { kv: deps.kv } : undefined); } catch (e) {} try { ctx = await invCtx(C); } catch (e) { ctx = {}; } }
   const since = Date.now() - Math.max(1, parseInt(env('MONEY_MAILBOX_DAYS') || '3', 10)) * 864e5;   /* the first look reads 30 days of mail: only the newest days become invoices */
-  const add = arr(rows).filter(function(r){ return (watched && IM().rowCandidate(r, ctx) || (full ? candidate(r) : invoiceCandidate(r))) && !(Date.parse(r.at) < since); }).map(function(r){ const q = { key: box + ':' + r.id, box: box, id: s(r.id), mid: s(r.mid), subject: s(r.subject).slice(0, 160), at: new Date().toISOString() }; if (watched) q.inv = true; else if (!full) q.invOnly = true; return q; });
+  const add = arr(rows).filter(function(r){ return (watched && IM().rowCandidate(r, ctx) || (full ? candidate(r) : ((watched || invoiceAll()) && invoiceCandidate(r))) || (rAll && AR().rowCandidate(r, rctx))) && !(Date.parse(r.at) < since); }).map(function(r){ const q = { key: box + ':' + r.id, box: box, id: s(r.id), mid: s(r.mid), subject: s(r.subject).slice(0, 160), at: new Date().toISOString() }; if (watched) q.inv = true; else if (!full) q.invOnly = true; return q; });
   if (!add.length) return 0;
   let n = 0;
   const w = await C.kvListUpdate(QKEY, function(l){
@@ -158,7 +174,16 @@ async function drain(opts){
       out.read++;
       const fwd = /^\s*(fwd?|fw)\s*:/i.test(mail.subject);
       let inv = null;
-      if (q.inv) {   /* patch INVMAIL: a watched mailbox (Owner 1 / Owner 2 / office@) — the invoice detector decides */
+      /* patch ALLRECEIPTS: a receipt (any mailbox) → the receipts flow; not a GrayCo purchase → skipped; anything else → the old road */
+      let ar = null;
+      if (AR().on()) { try { ar = AR().judge(mail, Object.assign({ moneyBox: moneyBoxes().indexOf(q.box) >= 0 }, await rcptCtx(C))); } catch (e) { ar = null; } }
+      if (ar && ar.verdict === 'receipt') {
+        let cameTo = [q.box]; try { if (q.inv) cameTo = cameTo.concat(IM().watchedIn(mail, [])); } catch (e) {}
+        inv = Object.assign({ allReceipts: ar.why }, await MM.fromEmail(mail, 'receipt', moneyDeps(storeFile, { via: q.box + ' mailbox', cameTo: cameTo, maybePersonal: !!ar.maybePersonal, bodyReceipt: true, receiptWhy: ar.why })));
+        if (!inv.kind) inv.kind = 'receipt';
+      } else if (ar && ar.verdict === 'bank') inv = await MM.fromEmail(mail, 'statement', moneyDeps(storeFile, { via: q.box + ' mailbox', cameTo: [q.box], bank: true }));   /* patch SAMEBUY */
+      else if (ar && ar.verdict === 'skip') inv = { ignored: 'not a GrayCo purchase (' + ar.why + ')' };
+      if (!inv && q.inv) {   /* patch INVMAIL: a watched mailbox (Owner 1 / Owner 2 / office@) — the invoice detector decides */
         inv = await IM().take(mail, { boxes: [q.box].concat(IM().watchedIn(mail, [])), road: 'gmail', via: q.box + ' mailbox', storeFile: storeFile, gmail: { box: q.box, id: q.id },
           moneyDeps: function(extra){ return moneyDeps(storeFile, extra); } });
         if (inv && inv.invmail === 'ignore' && moneyBoxes().indexOf(q.box) >= 0 && !/GrayCo|CRM|newsletter|automatic|bounce|bid/i.test(s(inv.ignored)) && FA.looksLikeOrder(mail)) inv = Object.assign({ kind: 'order' }, await FA.fromEmail(mail));   /* office@ still takes supplier orders */
@@ -185,4 +210,9 @@ async function drain(opts){
   }
   return out;
 }
-module.exports = { queue, drain, candidate, invoiceCandidate, invoiceAll, mailOf, moneyBoxes, moneyDeps, driveExporter, QKEY };
+/* patch SAMEBUY2: the server's same-purchase pass over the kept e-mailed / dropped money (called from the scheduled mail sync — no new timer) */
+async function sameSweep(opts){
+  opts = opts || {};
+  return require('./money-mail.js').sameSweep(opts.deps || moneyDeps(null, {}));
+}
+module.exports = { sameSweep, queue, drain, candidate, invoiceCandidate, invoiceAll, mailOf, moneyBoxes, moneyDeps, driveExporter, QKEY };

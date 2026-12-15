@@ -86,7 +86,7 @@ function poFromText(text, list){
 function placed(item, data){
   const L = jobs(data);
   if (s(item.pid) && L.some(function(p){ return s(p.id) === s(item.pid); })) return { pid: s(item.pid), how: 'job' };
-  if (s(item.po)) { const j = jobByPo(item.po, L); if (j) return { pid: s(j.id), how: 'po' }; }
+  if (s(item.po) && !/^(personal|return)$/.test(s(item.kind0))) { const j = jobByPo(item.po, L); if (j) return { pid: s(j.id), how: 'po' }; }   /* patch ALLRECEIPTS: maybe personal / a return waits for a person even with a PO */
   return null;
 }
 
@@ -152,7 +152,8 @@ function suggest(item, data){
 /* ── the alert ── */
 function idOf(key){ return 'PG' + hash(key, 14); }
 function whoLine(by){ return s(by && by.name) || s(by && by.email) || 'someone'; }
-function headOf(a){ return '🧾 No PO — ' + whoLine(a.by) + (a.by && a.by.kind === 'sub' ? ' (sub)' : '') + ', ' + money(a.amt) + ', ' + (s(a.vendor) || 'a store') + ', ' + niceDay(a.date); }
+function headOf(a){ if (a && a.kind0 === 'return') return '↩ Return to place — ' + whoLine(a.by) + ', ' + money(a.amt) + ', ' + (s(a.vendor) || 'a store') + ', ' + niceDay(a.date); if (a && a.kind0 === 'personal') return '❓ Receipt — maybe personal — ' + whoLine(a.by) + ', ' + money(a.amt) + ', ' + (s(a.vendor) || 'a store') + ', ' + niceDay(a.date); if (a && a.kind0 === 'unsure') return '🧾 Receipt needs a job — ' + whoLine(a.by) + ', ' + money(a.amt) + ', ' + (s(a.vendor) || 'a store') + ', ' + niceDay(a.date);   /* patch ALLRECEIPTS */
+  return '🧾 No PO — ' + whoLine(a.by) + (a.by && a.by.kind === 'sub' ? ' (sub)' : '') + ', ' + money(a.amt) + ', ' + (s(a.vendor) || 'a store') + ', ' + niceDay(a.date); }
 function askText(a){ return 'What PO is this receipt for? ' + money(a.amt) + ' at ' + (s(a.vendor) || 'the store') + ' on ' + niceDay(a.date) + '.'; }
 function make(item, data, at){
   const by = item.by || {};
@@ -160,6 +161,11 @@ function make(item, data, at){
     by: { kind: /^(crew|pm|sub|office|admin)$/.test(s(by.kind)) ? s(by.kind) : (by.email ? 'crew' : 'unknown'), name: clip(by.name, 80), email: low(by.email).slice(0, 120), subId: clip(by.subId, 90) },
     amt: Math.round(num(item.amt) * 100) / 100, vendor: clip(item.vendor, 80), date: ymd(item.date) || central(Date.parse(at) || Date.now()), po: clip(item.po, 40),
     merchantAddr: clip(item.merchantAddr, 160), at: at, status: 'open', sug: suggest(item, data) };
+  /* patch ALLRECEIPTS: an e-mailed receipt's own matcher candidates (PO / address / job name, subinv analyze) come first */
+  const sg0 = arr(item.sug0).filter(function(g){ return g && s(g.pid) && jobById(data, g.pid); }).slice(0, 3).map(function(g){ const p = jobById(data, g.pid); return { pid: s(g.pid), name: s(p.name || g.name), po: poOf(p), pm: s(p.pm || p.projectManager), conf: Math.min(95, num(g.conf) || 60), why: clip(g.why, 160) || 'the receipt\'s best match' }; });
+  if (sg0.length) a.sug = sg0.concat(a.sug.filter(function(g){ return !sg0.some(function(x){ return x.pid === g.pid; }); })).slice(0, 4);
+  if (/^(return|personal|unsure)$/.test(s(item.kind0))) a.kind0 = s(item.kind0);
+  if (item.box) a.box = clip(item.box, 120);
   a.badPo = !!a.po;   /* a PO was written but it is no job's */
   return a;
 }
@@ -211,12 +217,23 @@ async function tellSub(deps, a, text){
 /* OWNWEEK (owner 12/9: "no-PO … no e-mail / push to Owners; in the CRM for the office"): the Owner tier is taken off the admins' push (the
    Executive tier keeps it); the To-Do is in the CRM; an Owner's OWN receipt still reaches them (own work) */
 function noOwners(data, list){ let own = []; try { own = require('./ownweek.js').ownerTier(data && data.users, data && (data.gc_staff || data.staff)); } catch (e) { own = []; } return (list || []).filter(function(e){ return own.indexOf(low(e)) < 0; }); }
+function quietKind(a){ return !!a && /^(personal|return)$/.test(s(a.kind0)); }   /* patch SAMEBUY2 */
 /* a new alert → the notices (one each), or the person's daily digest past N */
 async function notify(deps, a, dgN){
   const data = deps.data || {}, at = new Date(nowMs(deps)).toISOString(), core = deps.core || {};
   let office = [], admins = []; try { office = core.officeEmails(data) || []; } catch (e) {} try { admins = noOwners(data, core.adminEmails(data) || []); } catch (e) {}
   const pm = pmFor(a, data, core), N = digestN(), out = { tasks: [], push: 0, sub: false, mode: dgN > N ? 'digest' : 'single' };
   const staffKind = a.by.kind !== 'sub' && a.by.kind !== 'unknown';
+  /* patch SAMEBUY2 (owner decision 12/15): ❓ maybe personal / ↩ a return → the office To-Do + the CRM 🔔 notice (office + admins, not the
+     Owner tier) — NO phone push, nothing to the PM, the sender or a sub */
+  if (quietKind(a)) {
+    const t0 = taskOf('poguard_' + a.id, headOf(a), noteOf(a), a, at);
+    if (await todo(deps, t0)) out.tasks.push(t0.id);
+    out.bell = 0;
+    try { const to = Array.from(new Set(office.concat(admins).map(low).filter(function(e){ return /@/.test(e); })));
+      if (to.length) { const r = await (deps.bell || require('./stafftext.js').bell)(to, { kind: 'po_guard', key: 'poguard_' + a.id, title: headOf(a), body: sugLine(a) }); out.bell = (r && r.added ? r.added.length : 0); } } catch (e) {}
+    return out;
+  }
   if (dgN <= N) {
     const t1 = taskOf('poguard_' + a.id, headOf(a), noteOf(a), a, at);
     if (await todo(deps, t1)) out.tasks.push(t1.id);
@@ -274,6 +291,7 @@ async function flag(items, deps){
     fresh.forEach(function(it){
       const id = idOf(it.key); if (st.list[id]) return;   /* one alert per receipt, ever */
       const a = make(it, data, at), pk = personKey(a), dk = pk + '|' + central(Date.parse(at));
+      if (quietKind(a)) { a.mode = 'single'; a.dgN = 0; st.list[id] = a; made.push(a); return; }   /* patch SAMEBUY2: maybe personal / a return — its own To-Do + 🔔, never in a digest */
       const g = st.dg[dk] = st.dg[dk] || { n: 0, ids: [] }; g.n++; g.ids.push(id);
       a.dg = dk; a.mode = g.n > digestN() ? 'digest' : 'single'; a.dgN = g.n;
       st.list[id] = a; made.push(a); if (a.mode === 'digest') dgk[dk] = 1;
@@ -377,7 +395,11 @@ function mailItem(rec, data){
   const ur = require('./roles.js').gateText(u && u.role, data);   /* patch ROLEADMIN: a created role reads as its base */
   const by = u ? { kind: /project manager|\bpm\b/i.test(require('./apmrole.js').gateText(ur)) ? 'pm' : /office/i.test(ur) ? 'office' : /admin/i.test(ur) ? 'admin' : 'crew', name: s(u.name), email: from }
     : sb ? { kind: 'sub', name: s(sb.company || sb.name), subId: s(sb.id), email: from } : { kind: 'unknown', name: s(rec.fromName) || from, email: '' };
-  return { key: 'mail:' + s(rec.id), src: 'mail', mailId: s(rec.id), amt: num(rd.total), vendor: s(rd.vendor) || s(rec.fromName), date: ymd(rd.date) || ymd(rec.at), po: s(rec.po || rd.po), pid: '', by: by, merchantAddr: s(rd.vendorAddress || rd.storeAddress) };
+  /* patch ALLRECEIPTS: the matcher's candidates, and why it waits (a return, maybe personal, a PO that found no sure job) */
+  const box = (Array.isArray(rec.cameTo) ? rec.cameTo : []).map(low).filter(function(e){ return !/^(receipts|invoices)@/.test(e); })[0] || '';
+  const kind0 = rec.ret ? 'return' : rec.maybePersonal ? 'personal' : (s(rec.po || rd.po) && arr(si.top).length) ? 'unsure' : '';
+  return { key: 'mail:' + s(rec.id), src: 'mail', mailId: s(rec.id), amt: num(rd.total), vendor: s(rd.vendor) || s(rec.fromName), date: ymd(rd.invoiceDate || rd.date) || ymd(rec.at), po: s(rec.po || rd.po), pid: '', by: by, merchantAddr: s(rd.vendorAddress || rd.storeAddress),
+    sug0: arr(si.top).length ? si.top : (si.suggested ? [si.suggested] : []), kind0: kind0, box: box };
 }
 async function flagMail(rec, opts){
   opts = opts || {};
