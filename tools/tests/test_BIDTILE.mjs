@@ -55,11 +55,11 @@ try {
   const allowed = await p.ev(() => typeof window._gcViewAllowed !== 'function' || !!window._gcViewAllowed('bidportal'));
   const TP = await tiles(p);
   console.log('    PM may open the Bid portal: ' + allowed + '; PM tiles: ' + JSON.stringify(TP));
-  ok(TP.some(t => /Bid portal/.test(t)) === allowed, 'PM: the small Bid portal tile follows what the role may open', { allowed, TP });
+  ok(!TP.some(t => /Bid portal/.test(t)), 'PM (PHONEBIDEDIT 12/14): Bid portal is not a small tile under ➕ More — it is a big Home tile', { allowed, TP });
   const BP = await big(p); console.log('    PM big tiles: ' + JSON.stringify(BP));
   /* FIELDSIMPLE 34bc2fc / r131 7aed324 (owner 12/5): the PM phone Home is 9 big buttons, in this order; no ⏱ Clock in */
-  const PM9 = ['Update a job', 'Add photos', 'Snap a receipt', 'New estimate', 'Add documents', 'New appointment', 'Schedule crew / sub', 'Messages', 'Speak'];
-  ok(JSON.stringify(BP) === JSON.stringify(PM9) && !BP.some(t => /Clock/.test(t)), 'PM (BIDTILE2 → FIELDSIMPLE): 💬 Messages is one of the 9 big Home buttons, no ⏱ Clock in', BP);
+  const PM9 = ['Update a job', 'Add photos', 'Snap a receipt', 'New estimate', 'Add documents', 'New appointment', 'Schedule crew / sub', 'Messages', 'Speak', 'Bid portal'];   /* PHONEBIDEDIT (owner 12/14): + 🏗 Bid portal (PMs / APMs) */
+  ok(JSON.stringify(BP) === JSON.stringify(PM9) && !BP.some(t => /Clock/.test(t)), 'PM (BIDTILE2 → FIELDSIMPLE → PHONEBIDEDIT): 💬 Messages and 🏗 Bid portal are big Home buttons, no ⏱ Clock in', BP);
   const e1 = p.errs.length;
   await p.ev(() => document.querySelector('#_gcJobPick .gc-pmf-q [data-pmf-a="msgs"]').click()); await sleep(1500);
   const opened2 = await p.ev(() => ({ sheet: !!document.querySelector('.gc-ra-sheet,.gc-fh-sheet,.gc-pmf-sheet,._gcSheetOv'), txt: document.body.innerText.slice(0, 160) }));

@@ -230,13 +230,16 @@ async function posterRole(who, ref, job){
   if (who.estimator) return 'estimator';
   if (who.office) return 'office';   /* patch SUBAUTO (owner 12/9): the office posts / edits bid-portal jobs too (a ready draft, 📢 Put on bid portal, Manage) */
   if (job && (low(job.postedBy) === who.email || low(job.pmEmail) === who.email)) return 'poster';
+  if (job && job.contacts && (low(job.contacts.pmEmail) === who.email || low(job.contacts.estEmail) === who.email)) return 'poster';   /* BIDAPMEDIT */
   const d = await crmLists(), me = arr(d.users).find(u => u && low(u.email) === who.email);
   const names = [low(me && me.name), low(who.name), who.email].filter(Boolean);
   const pid = s(ref.pid) || s(job && job.crmProjectId), leadId = s(ref.leadId) || s(job && job.crmLeadId);
   const p = pid && arr(d.projects).find(x => x && s(x.id) === pid);
   if (p && (names.indexOf(low(p.pm)) > -1 || low(p.pmEmail) === who.email)) return 'pm';
+  if (p && (names.indexOf(low(p.apm)) > -1 || names.indexOf(low(p.assistantPm)) > -1 || low(p.apmEmail) === who.email)) return 'pm';   /* BIDAPMEDIT: the job's APM */
   const l = leadId && arr(d.leads).find(x => x && s(x.id) === leadId);
-  if (l && (names.indexOf(low(l.pm)) > -1 || names.indexOf(low(l.estimator)) > -1 || low(l.pmEmail) === who.email || low(l.estimatorEmail) === who.email)) return 'pm';   /* patch SUBAUTO: + the bid's estimator by e-mail */
+  if (l && (names.indexOf(low(l.pm)) > -1 || names.indexOf(low(l.estimator)) > -1 || low(l.pmEmail) === who.email || low(l.estimatorEmail) === who.email)) return 'pm';
+  if (l && (names.indexOf(low(l.apm)) > -1 || names.indexOf(low(l.assistantPm)) > -1 || low(l.apmEmail) === who.email)) return 'pm';   /* BIDAPMEDIT: the lead's APM */   /* patch SUBAUTO: + the bid's estimator by e-mail */
   return '';
 }
 /* patch DRIVECHECK: does this Google Drive / Docs link open for anyone (no sign-in)? → { ok, open: true | false | null, why } */

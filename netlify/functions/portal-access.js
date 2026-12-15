@@ -2718,7 +2718,12 @@ async function staffAction(action, body, who){
     if (!okEmail(to)) throw Fail(400, 'This sub has no e-mail on file. Use Text or Copy link.');
     const l = await subLinkCreate(sid, sub.name, me);
     const L = MAIL[lang(body.lang || sub.lang)];
-    const res = await sendMail(to, L.linkSubj, mailHtml(L.linkHead, L.linkBody, '', { href: linkFor(l.token), label: L.linkBtn }, L.appTip), { kind: 'portal', subId: sid });   /* patch SUBREPLY */
+    /* GIVESUB: 🤝 Give to a sub — the e-mail names the job they were given (only when they are on it) */
+    let subj = L.linkSubj, head = L.linkHead;
+    const gpid = s(body.projectId); if (okId(gpid)) { const gp = liveProjects(data).find(function(x){ return s(x.id) === gpid; });
+      if (gp && arr(gp.subs).some(function(r){ return rowIsSub(r, sub) && rowLive(r); })) { const tag = jobTagOf(data, gpid) || s(SS().job(gp).name); const es = lang(body.lang || sub.lang) === 'es';
+        subj = (es ? 'GrayCo le dio un trabajo: ' : 'GrayCo gave you a job: ') + clip(tag || 'a GrayCo job', 90); head = es ? 'Tiene un nuevo trabajo con GrayCo' : 'You have a new job with GrayCo'; } }
+    const res = await sendMail(to, subj, mailHtml(head, L.linkBody, '', { href: linkFor(l.token), label: L.linkBtn }, L.appTip), { kind: 'portal', subId: sid });   /* patch SUBREPLY */
     if (!res.ok) throw Fail(502, res.skipped === 'no-key' ? 'E-mail is not set up on Netlify (RESEND_API_KEY). Use Text or Copy link.' : 'The e-mail did not go out. Try again, or use Text / Copy link.');
     await dbPatch('gc_sub_link', 'token=' + eq(l.token), { sent_at: new Date().toISOString(), sent_via: 'email' });
     return { ok: true, sent: true, url: linkFor(l.token) };
