@@ -33352,7 +33352,7 @@ function _gcTypeBadge(){var el=qs('ej-type');if(!el)return;var s=openSlots[activ
   if(!s._typeSet&&!s._savedEstId){var p=_gcLinkedProject();var t=p?((function(){try{return (window._gcJobIsInsurance&&window._gcJobIsInsurance(p))||(window._gcIsInsuranceJob&&window._gcIsInsuranceJob(p))||p.isInsurance||p.claimNumber;}catch(e){return false;}})()?'Insurance':_gcJobTypeOf(p.type||p.jobType||p.category)):'';if(!t&&window._gcEstTypes){try{t=window._gcEstTypes.fromLead();}catch(_le){}}if(t){s._typeSet=true;setTimeout(function(){window._gcSetJobType(t,false);},0);}}
   var b=qs('ej-type-badge');if(!b)return;var cm=_gcComMult(),jm=parseFloat(jobMult);
   b.textContent=(function(L){return useOvr?('Override — '+L(ovrMult)):jobMult==='mat'?('By line type (Settings)'+(el.value==='Insurance'?' — insurance is usually priced in Xactimate':'')):s._pinned?(L(jm)+' as saved'):(el.value==='Commercial'&&Math.abs(jm-cm)<1e-9)?(L(cm)+' commercial'):(L(jm)+' set by hand');})(window._gcEstShape?window._gcEstShape.label:function(m){return 'x'+(+m).toFixed(2);});   /* patch ESTREVIEW: margin + multiplier */try{_gcLargeHint(b);}catch(_e){}try{window._gcEstTypes&&window._gcEstTypes.badge(b);}catch(_e){}}
-function renderSummary(){try{try{_gcAutoComMargin();}catch(_e){}try{window._gcEstTypes&&window._gcEstTypes.autoMargin();}catch(_e){}try{_gcTypeBadge();}catch(_e){}
+function renderSummary(){try{try{window._gcLowBid&&window._gcLowBid.watch();}catch(_lb){}/* patch LOWBID */try{_gcAutoComMargin();}catch(_e){}try{window._gcEstTypes&&window._gcEstTypes.autoMargin();}catch(_e){}try{_gcTypeBadge();}catch(_e){}
   const cont=qs('est-summary');
   if(!lines.length){cont.innerHTML='';return;}
   const unpriced=lines.filter(l=>l.cost===0&&l.qty>0&&(l.type||'labor')!=='sub');
@@ -35502,7 +35502,7 @@ function doSave(update){
       if(_versions.length>50) _versions=_versions.slice(_versions.length-50);
     }
     var _carry={};
-    ['fromPlan','pbPlanName','pbWritten','pbDeleted','pbArchived','pbTotals','pbSyncedAt','leadId',/* patch PBEST */'pid','estBuilderId','pdf','pdfDocId','pdfId','pdfName','pdfAt','_sentAt','sentAt','sentTo','createdAt','firstSavedAt','source','_proposalDocId','proposalDocId','contractId','jobId','winner','won','_winner','pm','pmName','pmEmail','proposalTemplate','propTerms','payTerms','drawPlan','clientPhone'].forEach(function(k){ if(_prev[k]!==undefined && est[k]===undefined) _carry[k]=_prev[k]; });   /* patch ESTMATH2 */
+    ['lowBidLog','lowBidSF',/* patch LOWBID */'fromPlan','pbPlanName','pbWritten','pbDeleted','pbArchived','pbTotals','pbSyncedAt','leadId',/* patch PBEST */'pid','estBuilderId','pdf','pdfDocId','pdfId','pdfName','pdfAt','_sentAt','sentAt','sentTo','createdAt','firstSavedAt','source','_proposalDocId','proposalDocId','contractId','jobId','winner','won','_winner','pm','pmName','pmEmail','proposalTemplate','propTerms','payTerms','drawPlan','clientPhone'].forEach(function(k){ if(_prev[k]!==undefined && est[k]===undefined) _carry[k]=_prev[k]; });   /* patch ESTMATH2 */
     Object.assign(est, _carry);
     est.versions=_versions;
     est.versionNo=_versions.length+1;
@@ -35513,6 +35513,7 @@ function doSave(update){
     estimates.unshift(est);
   }
   est.jobType=(qs('ej-type')||{}).value||'';est.savedAt=new Date().toISOString();est.updatedAt=est.savedAt;   /* patch EST */
+  try{ if(window._gcLowBid&&window._gcLowBid.onSave) window._gcLowBid.onSave(est,_slot); }catch(_lb){}   /* patch LOWBID: the job size + the sent-anyway log stay with the estimate */
   try{ if(window._gcEstTpl&&window._gcEstTpl.onSave) window._gcEstTpl.onSave(est); }catch(_pt){}   /* patch FIELDDOCS: 📄 Proposal template */
   try{ if(window._gcPropTerms&&window._gcPropTerms.onSave) window._gcPropTerms.onSave(est); }catch(_pr){}   /* patch ESTFLOW: 📋 terms, payment terms, draws, customer phone */
   try{ var _efE=est; setTimeout(function(){ try{ if(window._gcEstFlow&&window._gcEstFlow.onSave) window._gcEstFlow.onSave(_efE); }catch(_ef){} }, 0); }catch(_ef0){}   /* patch ESTFLOW: the job's portal gets the saved estimate (portal only, nothing sent) */
@@ -151143,7 +151144,7 @@ function saveDue(id, due, notBidding, more){
     DUE_FIELDS.forEach(function(f){ if (more[f] != null) { l[f] = s(more[f]); sent[f] = l[f]; } });
     if (more.dueUnknown != null) { if (more.dueUnknown) l.dueUnknown = true; else delete l.dueUnknown; sent.dueUnknown = !!more.dueUnknown; }
     if (notBidding) { l.notBidding = true; l.notBiddingBy = who; l.notBiddingAt = at; } else if (l.notBidding) { delete l.notBidding; delete l.notBiddingBy; delete l.notBiddingAt; }
-    ['bidStatus', 'submittedAt', 'bidAmount', 'stage', 'wonAt', 'lostAt', 'estimateStartedAt'].forEach(function(f){ if (more[f] != null) l[f] = more[f]; });
+    ['bidStatus', 'submittedAt', 'bidAmount', 'stage', 'wonAt', 'lostAt', 'estimateStartedAt', 'lowBidLog' /* patch LOWBID */].forEach(function(f){ if (more[f] != null) l[f] = more[f]; });
     if (more.__reopen && W._gcLeadReopen) { W._gcLeadReopen.apply(l, more.__reopen, who, at); if (more.bidStatus != null) l.bidStatus = more.bidStatus; }   /* patch REOPENLEAD */
     l.updatedAt = l.savedAt = at; changed = true;
     list[i] = l; return list;
@@ -151446,8 +151447,10 @@ function mountDash(){
   var html = dashHtml(person);
   if (cur.getAttribute('data-sig') !== html) { cur.innerHTML = html; cur.setAttribute('data-sig', html); cur.setAttribute('data-person', person); }
 }
-function setStatus(id, st){
+function setStatus(id, st, _lb){
+  if (st === 'Submitted' && !_lb && W._gcLowBid && W._gcLowBid.gateManual) { var _l0 = findLead(id) || {}, _a0 = amountOf(_l0); if (_a0 > 0) return W._gcLowBid.gateManual({ lead: _l0, amount: _a0, action: 'submitted' }, function(en){ setStatus(id, st, en || true); }, { back: function(){ try { var _sel = document.querySelector('#gc-la-dash tr[data-id="' + (W.CSS && CSS.escape ? CSS.escape(id) : id) + '"] .gc-la-st'); if (_sel) _sel.value = statusOf(findLead(id) || {}); } catch (e) {} } }); }   /* patch LOWBID */
   var at = nowIso(), more = { bidStatus: st };
+  if (_lb && _lb.at) more.lowBidLog = arr((findLead(id) || {}).lowBidLog).concat([_lb]).slice(-50);   /* patch LOWBID: sent anyway — who, when, why, which flags */
   if (st === 'Submitted') more.submittedAt = (findLead(id) || {}).submittedAt || at;
   if (st === 'Won') { more.stage = 'Won'; more.wonAt = at; } else if (st === 'Lost') { more.stage = 'Lost'; more.lostAt = at; }
   var l = findLead(id) || {};
@@ -151460,7 +151463,7 @@ function markSubmitted(id, anchor){
   var p = openPop('<div class="hd"><span>✅ Bid submitted</span><button type="button" class="x" data-x aria-label="Close">✕</button></div><div class="nm">' + esc(l.name) + '</div>'
     + '<label>Bid amount ($)<input type="number" step="0.01" min="0" class="gc-la-amt" value="' + esc(l.bidAmount || l.estVal || '') + '"></label>'
     + '<div class="ft"><button type="button" class="pri" data-save>Mark submitted</button><button type="button" data-x>Cancel</button></div>', 'Mark the bid submitted', anchor, 200);
-  p.querySelector('[data-save]').onclick = function(){ var v = s(p.querySelector('.gc-la-amt').value); closePop(); var more = { bidStatus: 'Submitted', submittedAt: nowIso() }; if (v) more.bidAmount = parseFloat(v) || 0; saveDue(id, s(l.bidDue), false, more).then(function(){ note(s(l.name) + ': submitted' + (v ? ' (' + money(+v) + ')' : '')); mountDash(); }); };
+  p.querySelector('[data-save]').onclick = function(){ var v = s(p.querySelector('.gc-la-amt').value); closePop(); var go = function(en){ var more = { bidStatus: 'Submitted', submittedAt: nowIso() }; if (v) more.bidAmount = parseFloat(v) || 0; if (en && en.at) more.lowBidLog = arr(l.lowBidLog).concat([en]).slice(-50); saveDue(id, s(l.bidDue), false, more).then(function(){ note(s(l.name) + ': submitted' + (v ? ' (' + money(+v) + ')' : '')); mountDash(); }); }; if (v && parseFloat(v) > 0 && W._gcLowBid && W._gcLowBid.gateManual) W._gcLowBid.gateManual({ lead: l, amount: parseFloat(v), action: 'manual' }, go); else go(null); };   /* patch LOWBID: a typed bid amount is checked against similar past jobs */
 }
 function openLead(id){
   try { if (W._setView) W._setView('leads'); } catch (e) {}
@@ -230011,6 +230014,7 @@ function openSend(estId, opts){
   q('[data-x]').onclick = function(){ ov.remove(); };
   wireDesign(ov, p, e, function(){ ov.remove(); openUpload(estId, opts); });
   q('[data-send]').onclick = function(){
+    if (W._gcLowBid && W._gcLowBid.gate && !ov.__lbOk) { var _lbSync = true, _lbNow = false; W._gcLowBid.gate({ est: e, action: 'send' }, function(){ if (_lbSync) { _lbNow = true; return; } ov.__lbOk = true; q('[data-send]').click(); }); _lbSync = false; if (!_lbNow) return; }   /* patch LOWBID: a low bid is warned about first (never blocked); no flags → sends straight on */
     var b = q('[data-send]'); b.disabled = true;
     var o = { to: s(q('[data-to]').value), cc: s(q('[data-cc]').value), subject: s(q('[data-subj]').value), body: String(q('[data-body]').value || ''), portal: true, features: readFeatures(ov), design: s(q('[data-design]').value) || 'simple', fromEmail: q('[data-from]') ? s(q('[data-from]').value) : '' };
     send(e.id, o, msg).then(function(r){ if (r && r.ok) { later(function(){ ov.remove(); }, 1200); if (typeof opts.after === 'function') opts.after(r); } else b.disabled = false; }, function(err){ b.disabled = false; msg(s(err && err.message) || 'Not sent — try again.', true); });
@@ -307105,7 +307109,8 @@ function save(mode){
   var why = ready(mode === 'send'); if (why) { status(why, 'warn'); return Promise.resolve(null); }
   Object.keys(st.editing).forEach(function(k){ var a = key(k), L = st.sections[a[0]] && st.sections[a[0]].lines[a[1]]; if (L && !s(L.t)) st.sections[a[0]].lines.splice(a[1], 1); });
   st.editing = {};
-  var e = build(mode); put(e); st.id = e.id; st.dirty = false;
+  var e = build(mode); if (st.__lbLog && st.__lbLog.at) { e.lowBidLog = arr(e.lowBidLog).concat([st.__lbLog]).slice(-50); st.__lbLog = null; }   /* patch LOWBID */
+  put(e); st.id = e.id; st.dirty = false;
   return seen(e.id).then(function(ok){
     if (!ok) { status('Not saved — try 💾 Save again.', 'warn'); return null; }
     if (mode !== 'send') { paint(); status(navigator.onLine === false ? 'Saved ✓ on this phone — it goes to the office when you have signal.' : 'Saved ✓', 'ok'); }
@@ -307117,6 +307122,7 @@ function send(){
   var why = ready(true); if (why) { status(why, 'warn'); return; }
   if (paused()) { save('draft').then(function(e){ if (e) status('Saved ✓ — Data-entry mode is on: nothing goes to customers right now, so it was not sent. Press 📤 Send again once sending is resumed.', 'warn'); }); return; }
   var EI = W._gcEstin; if (!EI || typeof EI.process !== 'function') { save('draft').then(function(e){ if (e) status('Saved ✓ — sending is not on this device yet; the office can send it from 📐 Estimates.', 'warn'); }); return; }
+  if (W._gcLowBid && W._gcLowBid.gate && !st.__lbOk) { var _e0 = null; try { _e0 = build('draft'); } catch (_x) {} if (_e0) return W._gcLowBid.gate({ est: _e0, action: 'send' }, function(en){ st.__lbLog = en || null; st.__lbOk = true; try { send(); } finally { st.__lbOk = false; } }); }   /* patch LOWBID */
   st.busy = true; var b = D.querySelector('#gc-qe [data-qe="send"]'); if (b) { b.disabled = true; b.textContent = 'Saving and making the proposal…'; }
   var fin = function(t, cls){ st.busy = false; paint(); status(t, cls); };
   st.busy = false;
@@ -330496,6 +330502,8 @@ try { console.log('[GC] Xactimate / MICA buttons (patch XACTBTN): _gcXactBtn.sta
 <script src="schedreview.js" defer></script>   <!-- __GC_PATCH_SCHEDREVIEW__: forecast, weather-day note, sub picks wait for the PM, remembered schedule view -->
 <script src="estloop.js"></script>   <!-- patch ESTLOOP: estimate → Pipeline only through ✅ Approvals; Bidding until an estimate is posted -->
 <script src="rowfix.js"></script>   <!-- patch ROWFIX: Projects rows, their decorations and clicks resolve by job id -->
+<script src="lowbid-core.js"></script>   <!-- patch LOWBID: low-bid rules + the thresholds block (pure; the test uses the same file) -->
+<script src="lowbid-ui.js"></script>   <!-- patch LOWBID (__GC_PATCH_LOWBID__): 📉 Low-bid check in the builder, the warning sheet before send / submit / a typed bid amount, 🔎 Check past bids -->
 <script id="gc-patch-statelic">
 /* __GC_PATCH_STATELIC__ — patch STATELIC (owner 12/11: "when making estimate in CRM make sure we have the correct license number for the
    correct state we are doing work in and the auto 3.5% contractor tax for MS jobs"; clarified: "the template in CRM will have all 3").
