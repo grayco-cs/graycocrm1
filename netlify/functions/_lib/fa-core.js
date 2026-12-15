@@ -185,7 +185,13 @@ function subScore(sub, data, now){
 /* ── 5. SUPPLIER ORDERS ─────────────────────────────────────────────────────── */
 var SUPPLIERS = [
   [/abc ?supply|abcsupply/i, 'ABC Supply'], [/srs ?distribution|srsdistribution|suncoast|heritage/i, 'SRS Distribution'], [/beacon|becn/i, 'Beacon'],
-  [/home ?depot|homedepot/i, 'The Home Depot'], [/lowe'?s/i, "Lowe's"], [/84 ?lumber/i, '84 Lumber'], [/ferguson/i, 'Ferguson'], [/sherwin/i, 'Sherwin-Williams'], [/gulfeagle|gulf eagle/i, 'Gulfeagle']
+  [/home ?depot|homedepot/i, 'The Home Depot'], [/lowe'?s/i, "Lowe's"], [/84 ?lumber/i, '84 Lumber'], [/ferguson/i, 'Ferguson'], [/sherwin/i, 'Sherwin-Williams'], [/gulfeagle|gulf eagle/i, 'Gulfeagle'],
+  /* patch OWNERANS (owner 12/15: "National supply houses are suppliers") — the national supply houses that were missing */
+  [/builders ?first ?source|bldr\.com/i, 'Builders FirstSource'], [/hajoca/i, 'Hajoca'], [/winsupply|win supply/i, 'Winsupply'], [/johnstone ?supply|johnstonesupply/i, 'Johnstone Supply'],
+  [/graybar/i, 'Graybar'], [/consolidated electrical|@ced[a-z0-9-]*\.(?:com|net)\b|\bced (?:electrical|supply)\b/i, 'CED'], [/grainger/i, 'Grainger'], [/fastenal/i, 'Fastenal'],
+  [/rexel/i, 'Rexel'], [/city electric supply|cityelectricsupply/i, 'City Electric Supply'], [/carrier enterprise|carrierenterprise/i, 'Carrier Enterprise'], [/hd ?supply|hdsupply/i, 'HD Supply'],
+  [/white ?cap|whitecap\.com/i, 'White Cap'], [/lansing building|lansingbp/i, 'Lansing Building Products'], [/l ?& ?w supply|lwsupply/i, 'L&W Supply'], [/menards/i, 'Menards'],
+  [/floor ?(?:&|and) ?decor|flooranddecor/i, 'Floor & Decor'], [/mccoy'?s/i, "McCoy's"], [/daltile/i, 'Daltile'], [/watsco/i, 'Watsco'], [/r\.? ?e\.? ?michel|remichel/i, 'R.E. Michel']
 ];
 var MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12 };
 function parseDateWords(t, now){
