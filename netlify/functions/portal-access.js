@@ -10,7 +10,8 @@
 //   device-start / device-verify {code}    first open of a sub link on a new phone: a 6-digit code
 //   signin-start    {who}                  e-mail or mobile → a 6-digit code (only to an address on file;
 //                                          the same answer whether or not it is on file)
-//   signin-verify   {who, code}            → { kind, session } (30 days on that device)
+//   signin-verify   {who, code}            → { kind, session } (a year on that device, sliding from each use — STAYSIGNEDIN)
+//   keep-set / keep-restore / keep-forget  patch STAYSIGNEDIN: the device's sealed HttpOnly backup of its session (_lib/staykeep.js)
 //   signout         {}                     ends this device's session
 // CUSTOMER (link code or customer session):  c-jobs, c-msgs {projectId}, c-send {projectId, text}
 // SUB (sub session):                          p-home, p-job, p-scope, p-upload, p-invoice, p-photos-add,
@@ -96,6 +97,10 @@ const NOT_ACTIVE = 'This link is not active — call GrayCo ' + OFFICE_PHONE;
    from each use (touchSession), so a sub who opens the portal now and then is never signed out by a date — only by Sign out, by
    the office turning their link off (subLinkRevoke: every device ends) or by not opening it for a whole SUB_DAYS. */
 const SUB_DAYS = 365;
+/* patch STAYSIGNEDIN (owner 12/15: "Make sure everyone that signs in once stays signed in"): a customer's device session lasts
+   CUST_DAYS and slides from each use like a sub's (it was 30 days from the sign-in in a browser tab — the installed app already
+   had a year). Sessions made before this were 30-day rows: the next use moves them to a year from then (touchSession). */
+const CUST_DAYS = 365;
 const SESSION_DAYS = 30, CODE_MIN = 10, CODE_TRIES = 5, MIN_FAIL_MS = 250, SIGN_SECS = 3600;
 const MAX_UPLOAD = 4.5 * 1024 * 1024;
 const KV_KEYS = ['gc_senior_pm', 'projects', 'subs', 'vendors', 'users', 'invs', 'invoices', 'punch', 'schedule', 'projectDocs', 'customers',
@@ -599,7 +604,7 @@ async function photosCode(sub, jobIds){
 async function sessionCreate(kind, ident, subId, links, days){
   const token = newToken(), now = Date.now();
   await dbPost('gc_portal_session', { id: sha(token), kind: kind, ident: ident || null, sub_id: subId || null, links: links || [],
-    created_at: new Date(now).toISOString(), expires_at: new Date(now + (days || (kind === 'partner' ? SUB_DAYS : SESSION_DAYS)) * 86400e3).toISOString(), revoked: false });   /* patch SUBSESS */
+    created_at: new Date(now).toISOString(), expires_at: new Date(now + (days || (kind === 'partner' ? SUB_DAYS : kind === 'customer' ? CUST_DAYS : SESSION_DAYS)) * 86400e3).toISOString(), revoked: false });   /* patch SUBSESS */   /* patch STAYSIGNEDIN: a customer a year */
   return token;
 }
 /* patch PORTALAPP (owner 10/30: "When they open directly from there the portal keeps password and sign in so they don't
@@ -656,10 +661,39 @@ async function sessionOf(token){
   touchSession(row);
   return { kind: 'customer', pids: live.map(function(x){ return s(x.project_id); }), id: row.id, ident: row.ident || null };   /* patch PORTALTEAM */
 }
+/* patch STAYSIGNEDIN: the device's backup copy of its session (see _lib/staykeep.js). The copy is only ever handed back to a page
+   of this site, and only while the session is still good by the SAME check every call makes (sessionOf / the pending door):
+   signed out, turned off, archived, run out → nothing comes back and the copy is removed. */
+const KEEP_COOKIE = 'gc_pkeep', KEEP_PATH = '/.netlify/functions/portal-access';
+function SK(){ return require('./_lib/staykeep.js'); }
+async function keepCheck(tok){
+  if (!TOKEN_RE.test(s(tok))) return null;
+  const sess = await sessionOf(tok);
+  if (sess) return sess.kind;
+  const pend = await pendRow({ headers: { 'x-portal-session': tok } }).catch(function(){ return null; });
+  return pend ? 'pending' : null;
+}
+async function keepAction(event, action){
+  const sk = SK(), clear = sk.clearCookies(KEEP_COOKIE, KEEP_PATH);
+  if (action === 'keep-forget') return { cookie: clear, body: { ok: true } };
+  if (!sk.sameSite(event, origins())) return { body: { ok: false } };
+  if (action === 'keep-set') {
+    const tok = s(gcHeader(event, 'x-portal-session'));
+    const kind = await keepCheck(tok);
+    if (!kind) return { cookie: clear, body: { ok: false } };
+    const v = sk.seal({ t: tok, at: Date.now() });
+    return v ? { cookie: sk.setCookies(KEEP_COOKIE, KEEP_PATH, v), body: { ok: true, kind: kind } } : { body: { ok: false } };
+  }
+  const got = sk.unseal(sk.cookieOf(event, KEEP_COOKIE));
+  if (!got || !TOKEN_RE.test(s(got.t))) return { cookie: sk.cookieOf(event, KEEP_COOKIE) ? clear : null, body: { ok: false } };
+  const kind = await keepCheck(got.t);
+  if (!kind) return { cookie: clear, body: { ok: false } };
+  return { cookie: sk.setCookies(KEEP_COOKIE, KEEP_PATH, sk.seal({ t: got.t, at: Date.now() })), body: { ok: true, session: got.t, kind: kind } };
+}
 function touchSession(row){
   if (row.last_seen_at && Date.now() - Date.parse(row.last_seen_at) < 15 * 60e3) return;
   const now = Date.now(), patch = { last_seen_at: new Date(now).toISOString() };
-  if (row.kind === 'customer' && appSession(row)) { patch.expires_at = new Date(now + APP_DAYS * 86400e3).toISOString(); }   /* patch PORTALAPP: the app's session slides a year from each open */
+  if (row.kind === 'customer') { patch.expires_at = new Date(now + (appSession(row) ? APP_DAYS : CUST_DAYS) * 86400e3).toISOString(); }   /* patch PORTALAPP: the app's session slides a year from each open */   /* patch STAYSIGNEDIN: every customer session slides (an old 30-day row too) */
   if (row.kind === 'partner') { patch.expires_at = new Date(now + SUB_DAYS * 86400e3).toISOString(); }   /* patch SUBSESS: a sub's device slides too */
   dbPatch('gc_portal_session', 'id=' + eq(row.id), patch).catch(function(){});
 }
@@ -3005,7 +3039,11 @@ exports.handler = async function (event) {
     if (action === 'signout') {
       const tok = s(gcHeader(event, 'x-portal-session'));
       if (TOKEN_RE.test(tok)) await dbPatch('gc_portal_session', 'id=' + eq(sha(tok)), { revoked: true });
-      return reply(200, { ok: true });
+      return { statusCode: 200, headers: headers, multiValueHeaders: { 'Set-Cookie': SK().clearCookies(KEEP_COOKIE, KEEP_PATH) }, body: JSON.stringify({ ok: true }) };   /* patch STAYSIGNEDIN: and the device's backup */
+    }
+    if (action === 'keep-set' || action === 'keep-restore' || action === 'keep-forget') {   /* patch STAYSIGNEDIN: the device's backup copy */
+      const r = await keepAction(event, action);
+      return Object.assign({ statusCode: 200, headers: headers, body: JSON.stringify(r.body) }, r.cookie ? { multiValueHeaders: { 'Set-Cookie': r.cookie } } : {});
     }
     if (action === 'c-app') {   /* patch PORTALAPP: "Add to Home Screen" — this device's long session + the install's one-time handoff */
       const r = await appStart(event); if (!r) { noteBad(ip, 'pub'); return notActive(headers, t0); }
