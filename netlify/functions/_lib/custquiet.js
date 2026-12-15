@@ -27,6 +27,7 @@
      reply      — what the customer asked for that moment: a sign-in code, the HELP answer the carriers require
      override   — an admin's "Send now (emergency)" for one item
      release    — the 7 AM release itself
+     manual     — a text a staff member typed and sent by hand from the CRM (patch OWNERANS, owner 12/15); still logged
    CUST_QUIET_OFF=1 on Netlify turns the hold off (everything then sends at once, as before).
    ========================================================================== */
 'use strict';
@@ -35,7 +36,7 @@ const START_H = 19, END_H = 7;
 const KEY = 'gc_cust_quiet';
 const KEEP_MS = 4 * 86400000, STALE_MS = 10 * 60000, MAX_TRIES = 3, MAX_ITEMS = 2000;
 const SAY = '⏰ Scheduled for 7:00 AM — customers don\'t get posts or texts 7 PM–7 AM';
-const ALLOW = { staff: 1, emergency: 1, reply: 1, override: 1, release: 1 };
+const ALLOW = { staff: 1, emergency: 1, reply: 1, override: 1, release: 1, manual: 1 };   /* patch OWNERANS (owner 12/15: "Manual texts can go after 7, yes, but we do most auto"): a text a person typed and sent by hand (texts.js send) goes now — a "schedule for 8 AM" (holdUntil) still waits; every automated send keeps the 7 PM–7 AM hold */
 const STAFF_DOMAIN = /(^|\.)grayco-cs\.com$/i;
 
 function s(v){ return v == null ? '' : String(v).trim(); }

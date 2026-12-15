@@ -175,7 +175,7 @@ world();
   ok(SMS.length === n0 && r.reply && r.reply.held && r.replyHeldUntil === '2026-10-30T12:00:00.000Z', '10 PM: the automatic answer (lead auto-reply) to an ordinary text is queued for 7 AM', r && { reply: r.reply, held: r.replyHeldUntil, noReply: r.noReply });
 }
 
-console.log('— staff alerts are unaffected; manual texts to customers wait; the admin override —');
+console.log('— staff alerts are unaffected; a text typed by hand goes now (owner 12/15); automated customer texts wait; the admin override —');
 world();
 {
   at('2026-10-30T04:00:00Z');   /* 11 PM CDT */
@@ -183,24 +183,27 @@ world();
   ok(r && r.ok && !r.held && SMS.length === 1, '11 PM: a staff cell alert (smsalert) goes now');
   r = await TX._t.send({ email: 'steven.test@grayco-cs.com', name: 'Steven Park' }, { to: '9015550100', text: 'call me when you can' });
   ok(r.code === 200 && !r.body.held && SMS.length === 2, '11 PM: a text from the CRM to a staff member\'s cell goes now', r.body);
+  /* patch OWNERANS (owner 12/15: "Manual texts can go after 7, yes, but we do most auto") */
   r = await TX._t.send({ email: 'steven.test@grayco-cs.com', name: 'Steven Park' }, { to: '9015551234', text: 'Your shingles arrive tomorrow', pid: 'PJ1' });
-  ok(r.code === 200 && r.body.held === true && r.body.say === CQ.SAY && SMS.length === 2, '11 PM: a text to the customer is queued; the answer carries the sentence', r.body);
+  ok(r.code === 200 && !r.body.held && SMS.length === 3 && SMS[2].Body.indexOf('Your shingles arrive tomorrow') === 0, '11 PM: a text a person typed to the customer goes now (manual — not held)', r.body);
   const mid = r.body.id;
   const jm = () => (getKv('gc_job_messages') || []).find(x => x.id === mid) || {};
-  ok(/⏰ Scheduled 7:00 AM/.test(jm().authorName) && jm().heldUntil === '2026-10-30T12:00:00.000Z', 'Job Messages shows it as "⏰ Scheduled 7:00 AM" until it goes', jm());
-  r = await TX._t.send({ email: 'steven.test@grayco-cs.com', name: 'Steven Park', admin: false }, { to: '9015551234', text: 'pm tries sendNow', sendNow: true });
-  ok(r.body.held === true && SMS.length === 2, 'a non-admin\'s sendNow is ignored — still queued');
+  ok(jm().id === mid && !/Scheduled/.test(jm().authorName) && !jm().heldUntil, 'it is logged on Job Messages as sent (no "Scheduled 7:00 AM")', jm());
+  /* an automated customer text (the same send, not by hand) still waits */
+  r = await CQ.run('customer', () => MC._test.sendSms('9015551234', 'automated reminder one', '+19015550000'));
+  ok(r && r.held && SMS.length === 3, '11 PM: an AUTOMATED customer text is still queued for 7:00 AM', r);
+  r = await CQ.run('customer', () => MC._test.sendSms('9015551234', 'automated reminder two', '+19015550000'));
+  ok(r && r.held && SMS.length === 3, '… a second one too');
   r = await TX._t.send({ email: 'wes.test@grayco-cs.com', name: 'Wes Admin', admin: true }, { to: '9015551234', text: 'admin emergency text', sendNow: true });
-  ok(!r.body.held && SMS.length === 3 && SMS[2].Body.indexOf('admin emergency text') === 0, 'an admin\'s "Send now (emergency)" text goes at once');
+  ok(!r.body.held && SMS.length === 4 && SMS[3].Body.indexOf('admin emergency text') === 0, 'an admin\'s "Send now (emergency)" text goes at once');
   const held = queue().filter(x => x.status === 'held');
   r = await CQ.sendNow(held[1].id);
-  ok(r.ok && SMS.length === 4 && SMS[3].Body.indexOf('pm tries sendNow') === 0 && queue().find(x => x.id === held[1].id).status === 'sent', 'an admin\'s Send now on one held text sends that one only');
+  ok(r.ok && SMS.length === 5 && SMS[4].Body.indexOf('automated reminder two') === 0 && queue().find(x => x.id === held[1].id).status === 'sent', 'an admin\'s Send now on one held text sends that one only');
   at('2026-10-30T12:00:00Z');
   const rep = await REL._t.runRelease({});
-  ok(rep.queue.sent === 1 && SMS.length === 5 && SMS[4].Body.indexOf('Your shingles arrive tomorrow') === 0, '7:00 AM: the queued customer text goes (once)', rep);
-  ok(!jm().heldUntil && !/Scheduled/.test(jm().authorName) && jm().releasedAt, 'its Job Messages line loses "Scheduled 7:00 AM"', jm());
+  ok(rep.queue.sent === 1 && SMS.length === 6 && SMS[5].Body.indexOf('automated reminder one') === 0, '7:00 AM: the queued automated text goes (once)', rep);
   await REL._t.runRelease({});
-  ok(SMS.length === 5, 'a second release sends nothing');
+  ok(SMS.length === 6, 'a second release sends nothing');
 }
 
 console.log('— approvals: scheduled for 7 AM, released once; admin-only "Send now" —');

@@ -92,7 +92,7 @@ ok(r.code === 200 && r.body.held && sent[0] && sent[0].held && sent[0].meta.hold
 ok(/Scheduled 8:00 AM Central/.test(kvMsgs.find(x => x.id === r.body.id).authorName), 'server: the message shows "Scheduled 8:00 AM Central"');
 sent.length = 0;
 r = await TX._t.send(who, { to: '6015550101', text: 'Hi Mary', pid: 'P1', manual: true, anyway: true });
-ok(r.code === 200 && sent.length === 1 && sent[0].tag === 'manual' && sent[0].held, 'server: Send anyway at night → still held by the company 7 PM–7 AM rule', sent[0]);
+ok(r.code === 200 && sent.length === 1 && sent[0].tag === 'manual' && !sent[0].held && !r.body.held, 'server: Send anyway at night → goes now (owner 12/15: "Manual texts can go after 7" — patch OWNERANS)', sent[0]);
 NOW = T10C; sent.length = 0;
 r = await TX._t.send(who, { to: '6015550103', text: 'Rick, call me', manual: true, purpose: 'subs', rec: { kind: 'sub', id: 'S1', name: 'Rick Hall' } });
 const ms = kvMsgs.find(x => x.id === r.body.id);
