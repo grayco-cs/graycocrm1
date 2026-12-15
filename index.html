@@ -258632,10 +258632,13 @@ function open(c0){
    private crm-files storage, a reference only — never base64 in a record), saved on the lead's / job's documents, ticked to share */
 /* patch DRIVECHECK: a Google Drive link that is Restricted gets "Request access" for subs — say so on its row */
 var DCK = {};
+/* patch DRIVEOPEN: what the post did to the Drive links (toast) */
+W._gcDriveSaid = function(r){ var d = (r && r.drive) || []; if (!d.length) return ''; var ok = d.filter(function(x){ return x.opened; }).length, no = d.filter(function(x){ return !x.opened; });
+  return (ok ? ' · 🔓 ' + ok + ' Drive link(s) opened for subs' : '') + (no.length ? ' · ⚠ still restricted in Drive: ' + no.map(function(x){ return x.label; }).join(', ') + ' (Share → Anyone with the link → Viewer)' : ''); };
 function dckPaint(){ var m = D.getElementById('gcbp-modal'); if (!m) return; m.querySelectorAll('[data-bp-file]').forEach(function(x){ var f = UI.files[+x.getAttribute('data-bp-file')]; if (!f || !f.link || !DCK[f.link]) return; var r = DCK[f.link], lab = x.closest('label'); if (!lab) return;
   var el = lab.querySelector('[data-bp-dck]'); if (!el) { el = D.createElement('div'); el.setAttribute('data-bp-dck', '1'); el.style.cssText = 'font-size:12px;margin:2px 0 0 24px;'; lab.appendChild(el); }
   if (r.busy) { el.textContent = 'Checking the Drive link…'; el.style.color = '#6b7280'; }
-  else if (r.open === false) { el.textContent = '⚠ Restricted in Google Drive — subs will get "Request access". In Drive: Share → General access → Anyone with the link → Viewer.'; el.style.color = '#b45309'; el.style.fontWeight = '700'; el.setAttribute('data-bp-dck', 'restricted'); }
+  else if (r.open === false) { el.textContent = '🔓 Restricted in Google Drive now — the CRM opens it to anyone with the link (view only) when you post.';   /* patch DRIVEOPEN */ el.style.color = '#b45309'; el.style.fontWeight = '700'; el.setAttribute('data-bp-dck', 'restricted'); }
   else if (r.open === true) { el.textContent = '✓ Opens for anyone with the link'; el.style.color = '#15803d'; el.style.fontWeight = ''; el.setAttribute('data-bp-dck', 'open'); }
   else el.textContent = ''; }); }
 function filesBox(){
@@ -258766,7 +258769,7 @@ function post(){
   return fn('bid-hub', body).then(function(r){ return W._gcBidInvite ? W._gcBidInvite.send(r, ivEm) : r; }).then(function(r){
     try { if (UI.pf) UI.pf.assign(r); } catch (e) { warn(e); }   /* PORTFORM: estimator / PM → the lead / job */
     close(); W._gcSheetDraft(dkey(c)).clear();   /* patch UPDSAFE: posted — the draft is done */
-    toast((r.created ? '📢 On the bid portal — ' : '💾 Bid portal job saved — ') + (r.visibility === 'public' ? '🌐 public' : '🔒 private') + (W._gcBidInvite ? W._gcBidInvite.said(r) : '') + (r.files ? ' · ' + r.files + ' file(s) shared' : '') + (arr(r.notCopied).length ? ' · not copied: ' + r.notCopied.map(function(x){ return x.name; }).join(', ') : ''));
+    toast((r.created ? '📢 On the bid portal — ' : '💾 Bid portal job saved — ') + (r.visibility === 'public' ? '🌐 public' : '🔒 private') + (W._gcBidInvite ? W._gcBidInvite.said(r) : '') + (r.files ? ' · ' + r.files + ' file(s) shared' : '') + (W._gcDriveSaid ? W._gcDriveSaid(r) : '') + (arr(r.notCopied).length ? ' · not copied: ' + r.notCopied.map(function(x){ return x.name; }).join(', ') : ''));
     remember(c, r);
     JOBS.at = 0; jobs(true).then(paint);
     try { if (W._gcSys && W._gcSys.bp) { W._gcSys.bp.load(true); if (W._gcSys.bp.freshFrame) W._gcSys.bp.freshFrame(); } } catch (e) {}
@@ -288601,7 +288604,7 @@ function save(){
     try { if (F.pf) F.pf.assign(r); } catch (e) { warn(e); }   /* PORTFORM */
     try { if (p && W._gcBidEst && W._gcBidEst.link) W._gcBidEst.link(r.jobId, s(p.id)); } catch (e) { warn(e); }
     close();
-    toast('📢 On the bid portal — ' + (r.visibility === 'public' ? '🌐 public' : '🔒 private') + (r.files ? ' · ' + r.files + ' file(s) shared' : '') + (arr(r.notCopied).length ? ' · not copied: ' + r.notCopied.map(function(x){ return x.name; }).join(', ') : '') + (W._gcBidInvite ? W._gcBidInvite.said(r) : '') + (r.inv ? '' : ' — invite subs in 📂 Manage'));
+    toast('📢 On the bid portal — ' + (r.visibility === 'public' ? '🌐 public' : '🔒 private') + (r.files ? ' · ' + r.files + ' file(s) shared' : '') + (W._gcDriveSaid ? W._gcDriveSaid(r) : '') + (arr(r.notCopied).length ? ' · not copied: ' + r.notCopied.map(function(x){ return x.name; }).join(', ') : '') + (W._gcBidInvite ? W._gcBidInvite.said(r) : '') + (r.inv ? '' : ' — invite subs in 📂 Manage'));
     try { var B = BPo(); if (B && B.jobs) B.jobs(true); } catch (e) {}
     try { if (W._gcSys && W._gcSys.bp) { W._gcSys.bp.load(true); if (W._gcSys.bp.freshFrame) W._gcSys.bp.freshFrame(); } } catch (e) {}
     try { if (W._gcSys2 && W._gcSys2.open) W._gcSys2.open(r.jobId, 'details'); } catch (e) { warn(e); }

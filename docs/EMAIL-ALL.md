@@ -36,6 +36,8 @@ e-mail to a job. Each job and customer page gets a **📧 All e-mail** button th
    Delegation → Add new**:
    - Client ID: the number from step 4
    - OAuth scopes: `https://www.googleapis.com/auth/gmail.readonly`
+     (for 🔓 Drive links that open for subs by themselves, patch DRIVEOPEN: also add `https://www.googleapis.com/auth/drive`,
+     comma-separated with the others already there)
    - **Authorize**.
 6. **Netlify** → the CRM site → **Site configuration → Environment variables** (scope **Functions**, value for **Production**):
    - `GOOGLE_SA_EMAIL` = the service account's e-mail (…@….iam.gserviceaccount.com)
