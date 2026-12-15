@@ -60,6 +60,22 @@ try {
   ok(h1 && h1.log, 'he runs a job: the PM tiles he gets are still there (📒 Daily log) — only Send estimate left', h1 && h1.tiles);
   ok(h1 && /New estimate/.test(h1.ne) && /screenshot/.test(h1.ne), '📐 New estimate is on Home and says what it takes (notes · screenshot · file → our template)', h1 && h1.ne);
   ok(h1 && h1.openSend === 'function', 'sending an estimate still exists (the estimate\'s own 📤 Send estimate — _gcEstPdf.openSend kept)', h1 && h1.openSend);
+  /* patch HOMETILES (owner 12/14): no big ☑ To-dos / 🧲 Leads cards on top; ☑ To-dos where ▦ All systems was, All systems where 📤 Send estimate was */
+  const h2 = await A.ev(() => { const w = document.querySelector('#_gcJobPick .fh-wrap'), top = w && w.querySelector(':scope > .gc-fs-drive');
+    const x = [...document.querySelectorAll('#_gcJobPick .gc-pmf-x > [data-ra-a]')];
+    return { top: top ? top.innerText.replace(/\s+/g, ' ') : '', grid: x.map(b => b.getAttribute('data-ra-a')), todo: (x.find(b => b.getAttribute('data-ra-a') === 'todo') || {}).innerText || '' }; });
+  ok(!/Leads/.test(h2.top) && !/open/.test(h2.top), 'no big "🧲 Leads — N open" card on top (the 📥 Leads tile stays)', h2);
+  ok(!/To-dos/.test(h2.top), 'no big "☑ To-dos" card on top', h2);
+  /* before: leads · speak · systems · addjob · todo · log · sendest  →  after: leads · speak · todo · addjob · log · systems */
+  ok(h2.grid.slice(0, 6).join() === 'leads,speak,todo,addjob,log,systems', 'the grid: ☑ To-dos at All systems\' old place (3rd), ▦ All systems at Send estimate\' old place (after 📒 Daily log)', h2.grid);
+  ok(/To-dos/.test(h2.todo) && /(\d+ due now|Big list)/.test(h2.todo), 'the ☑ To-dos tile carries the card\'s count ("N due now")', h2.todo);
+  await pg.locator('#_gcJobPick .gc-pmf-x [data-ra-a="todo"]').first().tap(); await sleep(600);
+  const tdOpen = await A.ev(() => !!(document.getElementById('gc-fs-sh') && document.querySelector('#gc-fs-sh [data-fs-tdin]')));
+  ok(tdOpen, 'tapping ☑ To-dos opens the to-do list (the card\'s list)', tdOpen);
+  await A.ev(() => { document.querySelectorAll('#gc-fs-sh,.gc-fs-sheet,._gcSheetOv').forEach(o => o.remove()); }); await sleep(300);
+  await pg.evaluate(() => { const g = document.querySelector('#_gcJobPick .gc-pmf-x'); if (g) g.scrollIntoView({ block: 'center' }); }); await sleep(200);
+  await pg.screenshot({ path: path.join(SHOTS, 'hometiles_admin_home_grid.png') });
+  await pg.evaluate(() => { const w = document.querySelector('#_gcJobPick'); if (w) w.scrollTop = 0; window.scrollTo(0, 0); }); await sleep(200);
   await pg.screenshot({ path: path.join(SHOTS, 'estany_1_home.png') });
 
   console.log('2. (a) pasted phone notes — the server reader down');

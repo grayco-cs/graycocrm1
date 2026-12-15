@@ -231324,7 +231324,7 @@ function insJobs(){ return myJobs().some(function(p){ return kindOf(p) === 'ins'
 function mitJobsMine(){ return myJobs().some(function(p){ try { return W._gcCo && W._gcCo.ofJob(p) === 'mitigation'; } catch (e) { return false; } }); }
 function extrasOf(a, k){
   var L = [];
-  if (a === 'admin') L = ['leads', 'speak', 'systems', 'addjob', 'todo']   /* BIDTILE2: 🏗 Bid portal is the big tile */   /* SPEAKTILE: 🎤 Speak where 👁 View as… was (View as… is in 💎) */.concat(alsoPm() ? ['log'] : []);   /* patch ESTANY (owner 12/14): no 📤 Send estimate tile — 📐 New estimate makes it, the estimate itself sends it */   /* 🧾 Snap a receipt: a quick action */   /* 💵 Money: ☰ More (owner 11/16) */
+  if (a === 'admin') L = ['leads', 'speak', 'todo', 'addjob']   /* BIDTILE2: 🏗 Bid portal is the big tile */   /* SPEAKTILE: 🎤 Speak where 👁 View as… was (View as… is in 💎) */.concat(alsoPm() ? ['log'] : []).concat(['systems']);   /* patch HOMETILES (__GC_PATCH_HOMETILES__, owner 12/14): ☑ To-dos where ▦ All systems was, All systems where 📤 Send estimate was */   /* patch ESTANY (owner 12/14): no 📤 Send estimate tile — 📐 New estimate makes it, the estimate itself sends it */   /* 🧾 Snap a receipt: a quick action */   /* 💵 Money: ☰ More (owner 11/16) */
   else if (a === 'pm') L = ['speak', 'log', 'todo', 'bidportal'];   /* patch ESTANY: 📤 Send estimate is inside the estimate (and ☰ More) */   /* BIDTILE: shown only when the role may open the Bid portal */   /* SPEAKTILE: 🎤 Speak */   /* ☐ Punch list: on each job page; 💬 Messages: on each job page */
   else if (a === 'mit' || a === 'dual') L = ['emerg', 'drying', 'equip'].concat(insJobs() ? ['tpa'] : []);   /* owner 11/16: 🚨 new losses · 💧 readings due · 🌀 equipment out · 📆 TPA (insurance) — the drying / env tools are on each job page */
   else if (a === 'env') L = ['emerg'];   /* 🚨 Emergency leads (trauma / biohazard calls included — no "trauma" button, owner 11/16) + 🧪 lab results · 📋 paperwork · 🚧 blocked (below) */
@@ -231485,7 +231485,7 @@ function dashHtml(a, h0){
     return '<button type="button" class="gc-pmf-t" data-pmf-a="' + q[0] + '"><span class="e">' + q[1] + '</span><span class="l">' + esc(l) + '</span>' + (sm ? '<small>' + esc(sm) + '</small>' : '') + '</button>';
   }).join('') + '</div>';
   var extra = extrasOf(a, k), papers = a === 'env' || a === 'dual' ? papersDue() : null;
-  if (extra.length || papers) h += '<div class="gc-ra-q gc-pmf-x" data-app="' + a + '" data-n="' + (extra.length + (papers ? 3 : 0)) + '">' + extra.map(function(id){ return k.tileHtml(id, 'gc-ra-qb'); }).join('') +
+  if (extra.length || papers) h += '<div class="gc-ra-q gc-pmf-x" data-app="' + a + '" data-n="' + (extra.length + (papers ? 3 : 0)) + '">' + extra.map(function(id){ if (id === 'todo' && a === 'admin' && typeof W._gcFsTodoDue === 'function') { var tdn = 0; try { tdn = +W._gcFsTodoDue() || 0; } catch (e) {} return '<button type="button" class="gc-ra-qb" data-ra-a="todo" data-ht-todo="1"><span class="e">☑</span><span class="l">To-dos</span><small class="gc-ra-sub">' + (tdn ? tdn + ' due now' : 'Big list') + '</small></button>'; }   /* patch HOMETILES: the old top card's count */ return k.tileHtml(id, 'gc-ra-qb'); }).join('') +
     (papers ? envTile('labs', '🧪', 'Lab results pending', labsPending().length) + envTile('papers', '📋', 'Paperwork waiting', papers.length) + envTile('blocked', '🚧', 'Blocked from starting', blockedJobs().length) : '') + '</div>';
   /* 3. Needs you */
   var AP = apprList(), FU = followUps(), JM = jmList(), n = AP.length;
@@ -233617,10 +233617,13 @@ function driveHtml(){
     (tel ? '<a href="tel:' + tel + '" data-fs-dr="call">📞 Call<small>' + esc(s(p.client) || fmtPhone(tel)) + '</small></a>' : '<button type="button" class="dis" data-fs-dr="call">📞 Call<small>' + (ns ? 'No phone on the job' : 'No stop to call') + '</small></button>') +
     '<button type="button" data-ra-a="speak" data-fs-dr="voice">🎤 Voice note<small>Say it — it goes in the CRM</small></button>' +
     '<button type="button" data-fs-dr="appr">✅ Approvals<small>' + (appr ? appr + ' waiting' : 'Nothing waiting') + '</small></button></div>' +
-    '<div class="g g2"><button type="button" data-fs-dr="todo">☑ To-dos<small>' + (tdn ? tdn + ' due now' : 'Big list') + '</small></button><button type="button" data-fs-dr="leads">🧲 Leads<small>' + ldn + ' open</small></button>' + (W._gcDriveMode ? W._gcDriveMode.routeTile() : '') + '</div>';
+    (realAdmin() ? (W._gcDriveMode && W._gcDriveMode.routeTile() ? '<div class="g g2">' + W._gcDriveMode.routeTile() + '</div>' : '')   /* patch HOMETILES: the admin's ☑ / 🧲 are tiles below */
+      : '<div class="g g2"><button type="button" data-fs-dr="todo">☑ To-dos<small>' + (tdn ? tdn + ' due now' : 'Big list') + '</small></button><button type="button" data-fs-dr="leads">🧲 Leads<small>' + ldn + ' open</small></button>' + (W._gcDriveMode ? W._gcDriveMode.routeTile() : '') + '</div>');
 }
 /* patch STALEAPP: Drive mode off (the default) — ☑ To-dos and 🧲 Leads stay on the admin Home as two small rows (✅ Approvals is in the bar) */
-function offHtml(){ var tc = tdCountsM(), tdn = tc ? (tc.over || 0) + (tc.today || 0) : 0; return '<div class="g g2"><button type="button" data-fs-dr="todo">☑ To-dos<small>' + (tdn ? tdn + ' due now' : 'Big list') + '</small></button><button type="button" data-fs-dr="leads">🧲 Leads<small>' + leadsN() + ' open</small></button></div>'; }
+W._gcFsTodoDue = function(){ var tc = tdCountsM(); return tc ? (tc.over || 0) + (tc.today || 0) : 0; };   /* patch HOMETILES: the ☑ To-dos tile's count */
+function offHtml(){ if (realAdmin()) return '';   /* patch HOMETILES (owner 12/14): no big ☑ To-dos / 🧲 Leads cards on the admin Home — ☑ To-dos is a tile, 📥 Leads is a tile */
+  var tc = tdCountsM(), tdn = tc ? (tc.over || 0) + (tc.today || 0) : 0; return '<div class="g g2"><button type="button" data-fs-dr="todo">☑ To-dos<small>' + (tdn ? tdn + ' due now' : 'Big list') + '</small></button><button type="button" data-fs-dr="leads">🧲 Leads<small>' + leadsN() + ' open</small></button></div>'; }
 /* patch STALEAPP (lag): the open-leads count is worked out again only when the leads list or the filter changed (it was every paint) */
 var LDN = { l: null, n: 0, f: '', at: 0 };
 function leadsN(){ var L = null; try { L = C2().leads; } catch (e) {} var len = Array.isArray(L) ? L.length : -1; if (LDN.l === L && LDN.len === len && LDN.f === LDV.f && Date.now() - LDN.at < 60000) return LDN.n; LDN.n = leadsOf().length; LDN.l = L; LDN.len = len; LDN.f = LDV.f; LDN.at = Date.now(); return LDN.n; }
