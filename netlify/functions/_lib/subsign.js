@@ -79,21 +79,22 @@ function mailHtml(rec, link){
     '<p style="font-size:13px;color:#55626F">Questions? Reply to this e-mail or call the office at 901-585-0944.</p>');
 }
 /* patch SUBQUIET: an automatic notice through the sub-notice gate — the paper is in their portal already; the e-mail only when urgent */
-async function gateMail(to, subject, html, kind){
+async function gateMail(to, subject, html, kind, rec){
   let g = null;
-  try { g = await require('./subnotify.js').send({ kind: kind || 'sign_request', to: to, subject: subject, html: html, portalDone: true, ref: 'subsign|' + subject,
+  try { g = await require('./subnotify.js').send({ kind: kind || 'sign_request', to: to, subject: subject, html: html, portalDone: true, ref: 'subsign|' + subject, jobId: s(rec && rec.pid), subId: s(rec && rec.subId),   /* patch SUBREPLY: the reply address of that job + sub */
     send: async function(t2, sj, h){ const r = await sendMail(t2, sj, h); return !!(r && r.ok); } }); } catch (e) { return { ok: false, error: s(e && e.message) }; }
   if (g.mail === 'sent') return { ok: true };
   if (g.mail === 'queued') return { ok: true, queued: true };
   if (g.mail === 'portal') return { ok: false, portal: true, error: 'In their portal — no e-mail (not on the urgent list).' };
   return { ok: false, error: 'The e-mail did not go out.' };
 }
-async function sendMail(to, subject, html){
+async function sendMail(to, subject, html, ro){
   if (await A.paused()) return { ok: false, held: 'paused', error: 'Data-entry mode is on — nothing is sent to subs.' };
   const key = s(process.env.RESEND_API_KEY); if (!key || s(process.env.PORTAL_MAIL_OFF) === '1') return { ok: false, error: 'E-mail is not set up (RESEND_API_KEY).' };
   try {
     const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: OFFICE_FROM, reply_to: 'office@grayco-cs.com', to: [to], subject: clip(subject, 200), html: require('./brand.js').shell(html, { sender: false }), headers: { 'X-GrayCo-CRM': 'sub-sign' } }) });
+      /* patch SUBREPLY: a sub's paper to sign comes From GrayCo Portal <portal@>; replies go to the CRM (that job's sub thread / subs@in), not office@ */
+      body: JSON.stringify(await (async function(){ const SR = require('./subreply.js'), so = SR.opts(Object.assign({ kind: 'portal' }, SR.current(), ro || {}), subject); return { from: SR.fromFor(so.kind), reply_to: await SR.replyTo(so, [to]), to: [to], subject: clip(subject, 200), html: require('./brand.js').shell(html, { sender: false }), headers: { 'X-GrayCo-CRM': 'sub-sign' } }; })()) });
     return r.ok ? { ok: true } : { ok: false, error: 'The e-mail did not go out (' + r.status + ').' };
   } catch (e) { return { ok: false, error: 'The e-mail did not go out (no answer).' }; }
 }
@@ -125,7 +126,7 @@ async function notify(rec){
       meta: { subSignId: rec.id, sub: rec.sub, by: s(rec.by) || 'CRM' } });
     return { state: ok ? 'waiting_approval' : 'error' };
   }
-  const sent = await gateMail(rec.subEmail, subject, html, 'sign_request');   /* patch SUBQUIET */
+  const sent = await gateMail(rec.subEmail, subject, html, 'sign_request', rec);   /* patch SUBQUIET */
   return sent.ok ? { state: 'sent', at: new Date().toISOString(), queued: sent.queued || undefined } : sent.portal ? { state: 'portal', at: new Date().toISOString() } : { state: sent.held ? 'held_paused' : 'error', error: sent.error };
 }
 /* ✅ Approvals approved the first paper to a sub: send it (portal.js approvalAction) */
@@ -133,7 +134,7 @@ async function onApproved(item){
   const id = s((item.meta || {}).subSignId), l = await list() || [], rec = l.find(function(x){ return s(x.id) === id; });
   if (!rec) return { ok: false, error: 'That paper is no longer in the list.' };
   if (rec.status !== 'pending') return { ok: true, skipped: rec.status };
-  const sent = await sendMail(s(item.to) || rec.subEmail, s(item.subject), s(item.html));
+  const sent = await sendMail(s(item.to) || rec.subEmail, s(item.subject), s(item.html), { pid: s(rec.pid), subId: s(rec.subId) });   /* patch SUBREPLY */
   if (!sent.ok) return sent;
   await patch(id, function(x){ x.mail = { state: 'sent', at: new Date().toISOString(), via: 'approval' }; });
   await flushHeld();   /* the ones held behind this first one */
@@ -276,7 +277,7 @@ async function afterSign(rec, name){
       note: 'Signed in the GrayCo Portal by ' + name + '. The signed copy is on the job’s documents (the CRM files it) and in the sub’s portal.' });
   } catch (e) {}
   if (rec.kind === 'safety_ack') return;   /* patch SUBPAPERS: portal only — no "Signed" e-mail for the safety acknowledgment */
-  try { if (okEmail(rec.subEmail) && !(await A.paused())) await gateMail(rec.subEmail, 'Signed — ' + rec.title, A.shell('✅ Signed', '<p>Thank you — <b>' + esc(rec.title) + '</b> for <b>' + esc(rec.jobName) + '</b> is signed.</p><p>Your signed copy is in your GrayCo Portal (✍️ Papers → ⬇ Download signed copy) any time.</p>')); } catch (e) {}
+  try { if (okEmail(rec.subEmail) && !(await A.paused())) await gateMail(rec.subEmail, 'Signed — ' + rec.title, A.shell('✅ Signed', '<p>Thank you — <b>' + esc(rec.title) + '</b> for <b>' + esc(rec.jobName) + '</b> is signed.</p><p>Your signed copy is in your GrayCo Portal (✍️ Papers → ⬇ Download signed copy) any time.</p>'), 'sign_request', rec); } catch (e) {}
 }
 /* ⬇ the signed copy (or the paper itself) — this sub's own only */
 async function fileRef(sub, id, which){

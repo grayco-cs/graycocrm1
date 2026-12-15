@@ -223,6 +223,8 @@ async function send(n){
   if (pm === 'off') { out.why = 'off in 📱 Texts & e-mails — no e-mail / text (their portal list still shows it)'; pm = 'bell'; out.mode = 'off'; }   /* a sub's portal is their own inbox, not outreach */
   /* patch INVITEHOLD: what a held item carries (the invite / bid job it is for — checked again before it goes) */
   const held = {}; if (s(n.jobId)) held.jobId = s(n.jobId); if (s(n.inviteId)) held.inviteId = s(n.inviteId);
+  if (s(n.subId)) held.subId = s(n.subId); if (s(n.userId)) held.userId = s(n.userId);   /* patch SUBREPLY: who it is for (the reply address of a held e-mail) */
+  const SR = require('./subreply.js'), mctx = SR.ctxForNotice(n, bidKind(kind));   /* patch SUBREPLY: From bids@ / portal@ + the reply address the CRM reads */
   const bidHold = !trans && bidKind(kind) && quiet(t, set) && s(process.env.SUB_BID_HOLD_OFF) !== '1';   /* SUB_BID_HOLD_OFF=1 (Netlify): the bid-site e-mail hold is off — e-mails go at once, as before */
   out.sendsAt = new Date(nextOpen(t, set)).toISOString();   /* quiet → this / next 7 AM; capped (one e-mail a day) → tomorrow's 7 AM */
   /* 1. the portal, always (the transactional ones answer the person's own request — nothing to keep) */
@@ -247,7 +249,7 @@ async function send(n){
   if (emails.length && subject && html) {
     if (!mailWant) out.mail = 'portal';
     else if (trans) {
-      let ok = false; try { ok = !!(await (n.send || D.sendMail)(emails.length === 1 ? emails[0] : emails, subject, html)); } catch (e) { ok = false; }
+      let ok = false; try { ok = !!(await SR.within(mctx, function(){ return (n.send || D.sendMail)(emails.length === 1 ? emails[0] : emails, subject, html); })); } catch (e) { ok = false; }
       out.mail = ok ? 'sent' : 'failed';
     } else {
       const res = [];
@@ -258,7 +260,7 @@ async function send(n){
         if (bidHold || (n.merge && s(n.ref))) { res.push(await enqueue(Object.assign({}, item, { sendsAt: out.sendsAt, why: 'quiet' }), !!n.merge) ? 'queued' : 'failed'); continue; }   /* patch INVONCE: n.merge = the invite is still waiting → the same message, re-written */
         if (capOn && !(await ST.claimAud('sub', e, sset)).ok) { res.push('portal'); out.capped = true; continue; }   /* QUIETTEXT step B: over the sub's daily cap → portal only */
         if (!(await claim('mail', e, set.cap, today))) { res.push(await enqueue(item) ? 'queued' : 'failed'); continue; }
-        let ok = false; try { ok = !!(await (n.send || D.sendMail)(e, subject, html)); } catch (x) { ok = false; }
+        let ok = false; try { ok = !!(await SR.within(mctx, function(){ return (n.send || D.sendMail)(e, subject, html); })); } catch (x) { ok = false; }
         if (!ok) await unclaim('mail', e, today);
         res.push(ok ? 'sent' : 'failed');
       }
@@ -351,8 +353,13 @@ async function sendGroup(items, how){
     const optout = await D.optouts().catch(function(){ return {}; });
     if (optout[key] || optout['+1' + key] || optout['1' + key]) { ok = true; optedOut = true; }   /* STOP: never texted — taken off the queue (it is in the portal) */
     else { try { const r = await D.sendText(key, clip(go.map(function(x){ return x.text; }).join(' · '), 600)); ok = !!(r && r.ok); } catch (e) { ok = false; } }
-  } else { const b = bundle(go); try { ok = !!(await D.sendMail(key, b.subject, b.html)); } catch (e) { ok = false; } }
+  } else { const b = bundle(go); try { ok = !!(await require('./subreply.js').within(groupCtx(go), function(){ return D.sendMail(key, b.subject, b.html); })); } catch (e) { ok = false; } }
   return { ok: ok, sent: ok ? go : [], back: (ok ? [] : go).concat(hold), held: hold.length || undefined, cancelled: cancelled, optedOut: optedOut, how: how };
+}
+/* patch SUBREPLY: a bundled e-mail — bids@ when every item is a bid notice; the job's reply address when they are all for one job + sub */
+function groupCtx(go){
+  const allBid = go.every(function(x){ return bidKind(x.kind); }), one = function(k){ const v = s(go[0][k]); return v && go.every(function(x){ return s(x[k]) === v; }) ? v : ''; };
+  return allBid ? { kind: 'bids', bidJob: one('jobId'), bidUser: one('userId') } : { kind: 'portal', pid: go.every(function(x){ return !bidKind(x.kind); }) ? one('jobId') : '', subId: one('subId') };
 }
 function logLine(t, ch, r, how){
   return { at: new Date(t).toISOString(), ch: ch, n: r.sent.length, kinds: r.sent.map(function(x){ return x.kind; }).slice(0, 10), ids: r.sent.map(function(x){ return x.id; }).slice(0, 20),

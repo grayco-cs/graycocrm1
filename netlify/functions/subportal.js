@@ -2239,14 +2239,19 @@ function mailHtml(title, lines, button, tip){
    urgent. SNm → true when an e-mail went out now; SNh → true when it is handled (sent, waiting for the morning, or kept in the portal) */
 function SNm(kind, to, o, subject, html){ return require('./_lib/subnotify.js').mail(kind, to, subject, html, Object.assign({ send: function(t2, sj, h){ return require('./_lib/custquiet.js').run('trade', function(){ return sendMail(t2, sj, h); }); } }, o || {})); }
 async function SNh(kind, to, o, subject, html){ const SN = require('./_lib/subnotify.js'); return SN.handled(await SN.send(Object.assign({ kind: kind, to: to, subject: subject, html: html, send: function(t2, sj, h){ return require('./_lib/custquiet.js').run('trade', function(){ return sendMail(t2, sj, h); }); } }, o || {}))); }
-async function sendMail(to, subject, html){
+/* patch SUBREPLY (owner: "the bids come from bids and … their portals come from portal. All replies … go to CRM"): opts = { kind: 'bids' |
+   'portal', pid + subId (a CRM job + sub) | bidJob + bidUser (a bid-site job + account) } — else the sub-notice gate's context, else the
+   subject. From GrayCo Bids <bids@> / GrayCo Portal <portal@>; Reply-To sub+<token>@in.grayco-cs.com (that job's thread) or
+   subs@in.grayco-cs.com — never a person's mailbox or replies@ (staff-only alerts keep the old Reply-To). _lib/subreply.js */
+async function sendMail(to, subject, html, opts){
   const key = s(process.env.RESEND_API_KEY);
   to = (Array.isArray(to) ? to : [to]).map(low).filter(okEmail);
   to = Array.from(new Set(to));
   if (!key || mailOff() || !to.length) return false;
+  const SR = require('./_lib/subreply.js'), so = SR.opts(opts, subject);
   const r = await fetch('https://api.resend.com/emails', { method: 'POST',
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: 'GrayCo Construction Services <portal@grayco-cs.com>' /* MAILHEAD */, reply_to: (String(process.env.REPLY_TO_ADMIN || '').trim() || 'replies@grayco-cs.com'), to: to, subject: require('./_lib/mailtag.js').tag(subject, to, 'subs bids'), html: html }) });
+    body: JSON.stringify({ from: SR.fromFor(so.kind) /* MAILHEAD · SUBREPLY */, reply_to: await SR.replyTo(so, to), to: to, subject: require('./_lib/mailtag.js').tag(subject, to, 'subs bids'), html: html }) });
   return r.ok;
 }
 /* patch RESETMAIL (owner 11/13: "the link didn't send to one guy for forgot password … fix this right now"): the bid site's
@@ -4122,6 +4127,24 @@ async function toCrmThread(prof, job, m, contacts){
   const id = await PAX()._core.msgInsert(pid, 's:' + s(sub.id), 'them', s(prof.name || prof.company).slice(0, 80), s(m.body).slice(0, 3900) + files, [], tell.length ? { tell: tell } : undefined);
   return id || true;
 }
+/* patch SUBREPLY: a bidder's e-mail reply (to sub+b<job>.<account>@in.grayco-cs.com) → their message on that bid job, exactly as if they
+   typed it on the bid site (the CRM job thread when the bid job has one, the PM / estimator by the same rules). The account must be an
+   approved one (the bid site's own rule for messages); else { ok: false } and bid-inbox keeps it in the CRM 📥 Unsorted messages. */
+async function subReplyIn(jobId, userId, o){
+  o = o || {};
+  const jr = await getRow('jobs', s(jobId)); if (!jr || !jr.data) return { ok: false, why: 'the bid job is gone' };
+  const ur = await getRow('users', s(userId)), p = ur && ur.data; if (!p) return { ok: false, why: 'no bid-site account' };
+  if (p.approved !== true || p.bidsRevoked === true) return { ok: false, why: 'the account is not approved' };
+  const id = 'eml_' + s(o.id).replace(/[^a-z0-9]/gi, '').slice(-24);
+  if (await getRow('messages', id)) return { ok: true, already: true };
+  const flag = low(o.from) && low(o.from) !== low(p.email) ? '⚠️ Sender not on file (' + low(o.from) + ') — not this account\'s e-mail.\n' : '';
+  const files = arr(o.files).map(function(f){ return s(f && f.name); }).filter(Boolean);
+  const m = { id: id, jobId: s(jobId), senderId: s(p.id || userId), senderName: s(p.name), senderCompany: s(p.company), senderRole: 'sub', recipientSubId: null,
+    body: (flag + '✉️ ' + s(o.text) + (files.length ? '\n📎 ' + files.join(', ') + ' (e-mailed — kept in the CRM files)' : '')).slice(0, 5000), at: new Date().toISOString(), readBy: [s(p.id || userId)], graycoRecipients: [], via: 'email' };
+  await upsertRows([rowFor('messages', m)], 'e-mail reply');
+  try { await notify({ kind: 'message-from-sub', msg: m, job: jr.data, prof: p }); } catch (e) {}
+  return { ok: true, id: id, flagged: !!flag, crm: !!s(jr.data.crmProjectId) };
+}
 async function crmReplies(who, sc){
   const map = {}; Object.keys(sc.jobs).forEach(function(id){ const j = sc.jobs[id].data || {}; if (s(j.crmProjectId)) map[s(j.crmProjectId)] = id; });
   const pids = Object.keys(map); if (!pids.length) return [];
@@ -4981,6 +5004,7 @@ exports._hub = { phoneGateJobs: phoneGateJobs, viewerPreferred: viewerPreferred,
   requestPlans, planReqAct, planReqsFor, notifyPlanRequests, subReqView, planReqContacts, planAskContacts, subPlanContact, subPlanGate, requestJobPlans, jobPlanReqState, subBoss: async function(ctx){ return (await spCtx(ctx || {})).isBoss; }, SP_OFFICE, prOpen, plansCount, pmShown };   /* patch PLANREQ */   /* patch SYS2: + the Q&A save, the sub view, plans · patch SUBBIDS: + subScope / signAll / isDraft (the sub portal's 📋 Jobs to bid) */
 exports._hub.bidmanual = { bmRole, bmAccount, bmCustomer, bidParts, bidManual, bidInvite, bmInviteSend, bmLinkSignup, bmQuotePo, bidManualEdit, bidManualWithdraw, bidManualGone, bmGone };   /* patch BIDMANUAL */
 exports._hub.whoAmI = whoAmI;   /* patch SUBREVIEW: the portal's "open signed in" from the bid site checks the same sign-in rules */
+exports._hub.subReplyIn = subReplyIn;   /* patch SUBREPLY */
 exports._hub.pendingBidder = pendingBidder;   /* patch PORTALOPEN */
 exports._hub.tradeFit = tradeFit; exports._hub.jobTrades = jobTrades;   /* patch TRADEVIS */
 Object.assign(exports._hub, { sfEmails, embRecords, embItems });   /* patch BIDNOTE */

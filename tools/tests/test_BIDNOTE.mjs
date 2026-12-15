@@ -119,7 +119,7 @@ try {
   const dn = rowData('duenotes/bidnote__' + BT + '__u_ann');
   ok('A2 🔔 a notification for Ann (the bid site + the sub portal read it): "GrayCo asked about your bid: …"', !!dn && /GrayCo asked about your bid/.test(dn.title) && /corner bead/.test(dn.body) && !dn.readAt, dn);
   const am = mailTo(SUBS.ann.email).slice(), at = smsTo(SUBS.ann.phone);
-  ok('A3 ONE e-mail to Ann: "[Bid #P…]" in the subject, replies go to bids@, a link to the job on the bid site', am.length === 1 && /\[Bid #P[0-9A-F]{7}\]/.test(am[0].subject) && am[0].reply_to === 'bids@grayco-cs.com' && /bids\.test\/\?open=j_belltower_demo/.test(am[0].html), am.map(m => [m.subject, m.reply_to]));
+  ok('A3 ONE e-mail to Ann: "[Bid #P…]" in the subject, replies go to bids@in (the CRM), a link to the job on the bid site', am.length === 1 && /\[Bid #P[0-9A-F]{7}\]/.test(am[0].subject) && am[0].reply_to === 'bids@in.grayco-cs.com' /* patch SUBREPLY: straight to the CRM's bid inbox */ && /bids\.test\/\?open=j_belltower_demo/.test(am[0].html), am.map(m => [m.subject, m.reply_to]));
   ok('A4 ONE text to Ann (the note + the link, STOP line)', at.length === 1 && /corner bead/.test(at[0].Body) && /STOP/.test(at[0].Body), at);
   const a2 = await note('add', OT, { id: 'b_ann', text: 'Also: does it include the soffits?' });
   ok('A5 a second note within 10 minutes → on the bid + the 🔔, NO second e-mail / text (one message)', a2.code === 200 && a2.b.sent.deduped === true && mailTo(SUBS.ann.email).length === 1 && smsTo(SUBS.ann.phone).length === 1 && /soffits/.test(rowData('duenotes/bidnote__' + BT + '__u_ann').body), a2.b);

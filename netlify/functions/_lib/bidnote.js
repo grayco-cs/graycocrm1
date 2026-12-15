@@ -117,14 +117,15 @@ async function subOf(b, users){
 }
 
 /* ── the sub hears: 🔔 + one e-mail + one text per sub per job in 10 minutes ── */
-function replyTo(){ return s(process.env.BIDNOTE_REPLY_TO) || 'bids@grayco-cs.com'; }
+/* patch SUBREPLY: the reply goes straight to the CRM's bid inbox (bids@in — the same [Bid #] route as before) and not through the bids@ group's people */
+function replyTo(){ return s(process.env.BIDNOTE_REPLY_TO) || 'bids@in.grayco-cs.com'; }
 async function sendMailTo(to, subject, html){
   const key = s(process.env.RESEND_API_KEY);
   const off = process.env.PORTAL_MAIL_OFF === '1' || process.env.PORTAL_MAIL_OFF === 'true';
   if (!key || off || !H().okEmail(to)) return false;
   let subj = subject; try { subj = require('./mailtag.js').tag(subject, [to], 'subs bids'); } catch (e) {}
   const r = await trade(function(){ return fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: 'GrayCo Construction Services <portal@grayco-cs.com>', reply_to: replyTo(), to: [to], subject: subj, html: html, headers: { 'X-GrayCo-CRM': 'bid-note' } }) }); });
+    body: JSON.stringify({ from: require('./subreply.js').fromFor('bids') /* patch SUBREPLY: bid mail From GrayCo Bids <bids@> */, reply_to: replyTo(), to: [to], subject: subj, html: html, headers: { 'X-GrayCo-CRM': 'bid-note' } }) }); });
   return !!(r && r.ok);
 }
 async function inviteLinkFor(job, email, by){

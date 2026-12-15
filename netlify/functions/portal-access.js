@@ -498,13 +498,16 @@ function mailHtml(head, body, big, button, tip){   /* patch A2HS: tip = one smal
     (tip ? '<p style="font-size:14px;line-height:1.5;background:#F6F3EC;border-radius:8px;padding:10px 12px">📲 ' + esc(tip) + '</p>' : '') +
     '<p style="font-size:12px;color:#55626F">GrayCo Construction Services · TN #85034 BCB · AR #0486990627 · MS #27769</p></div></div>';
 }
-async function sendMail(to, subject, html){
+async function sendMail(to, subject, html, mo){
   const key = s(process.env.RESEND_API_KEY);
   to = (Array.isArray(to) ? to : [to]).map(low).filter(okEmail);
   if (!key || mailOff() || !to.length) return { ok: false, skipped: !key ? 'no-key' : (mailOff() ? 'mail-off' : 'no-address') };
+  /* patch SUBREPLY: SUB mail (a caller that names it, or a send inside the sub-notice gate) → From by kind + a Reply-To the CRM reads
+     (sub+<job.sub>@in / subs@in — _lib/subreply.js); everything else here (customers, staff) keeps the old sender and Reply-To */
+  const SR = require('./_lib/subreply.js'), subMail = !!((mo && mo.kind) || SR.current().kind), so = subMail ? SR.opts(Object.assign({ kind: 'portal' }, SR.current(), mo || {}), subject) : null;
   try {
     const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: 'GrayCo Portal <portal@grayco-cs.com>', reply_to: (String(process.env.REPLY_TO_ADMIN || '').trim() || 'replies@grayco-cs.com'), to: to, subject: subject, html: html }) });
+      body: JSON.stringify({ from: so ? SR.fromFor(so.kind) : 'GrayCo Portal <portal@grayco-cs.com>', reply_to: so ? await SR.replyTo(so, to) : (String(process.env.REPLY_TO_ADMIN || '').trim() || 'replies@grayco-cs.com'), to: to, subject: subject, html: html }) });
     return { ok: r.ok, status: r.status };
   } catch (e) { return { ok: false }; }
 }
@@ -751,7 +754,7 @@ async function signinStart(body, ip){
     }
     if (texted && id.kind === 'phone') { /* typed their number: the text is the answer (as before) */ }
     else if (id.kind === 'phone' && m.kind !== 'partner' && textReady()) await require('./_lib/custquiet.js').run('reply', () => sendText(id.value, 'GrayCo Portal code: ' + code + ' (10 min)'));   /* patch CUSTQUIET: a sign-in code they just asked for goes at once */
-    else if (id.kind === 'email' || okEmail(m.email)) await require('./_lib/custquiet.js').run('reply', () => sendMail(id.kind === 'email' ? id.value : m.email, L.codeSubj, mailHtml(L.codeHead, L.codeBody, code)));   /* patch RESETMAIL: goes in data-entry mode too */
+    else if (id.kind === 'email' || okEmail(m.email)) await require('./_lib/custquiet.js').run('reply', () => sendMail(id.kind === 'email' ? id.value : m.email, L.codeSubj, mailHtml(L.codeHead, L.codeBody, code), m.kind === 'partner' ? { kind: 'portal', subId: s(m.sub && m.sub.id) } : undefined));   /* patch SUBREPLY: a sub's code → portal mail (customers unchanged) */   /* patch RESETMAIL: goes in data-entry mode too */
     else {
       /* no texting yet and no e-mail on file: the code waits in the CRM for the PM to text it from their phone */
       await dbPatch('gc_portal_code', 'id=' + eq(rid), { relay: { phone: id.value, code: code, pids: m.pids || [], who: m.name || '' } });
@@ -782,11 +785,11 @@ async function subResetMail(email){
   const link = s(j.action_link || (j.properties && j.properties.action_link));
   if (!r.ok || !link) return false;
   const es = prof.lang === 'es';
-  return require('./_lib/custquiet.js').run('reply', function(){ return sendMail(email, es ? 'Cambie su contraseña de GrayCo' : 'Reset your GrayCo password',
+  return require('./_lib/custquiet.js').run('reply', function(){ return require('./_lib/subreply.js').within({ kind: 'portal' }, function(){ return sendMail(email, es ? 'Cambie su contraseña de GrayCo' : 'Reset your GrayCo password',
     mailHtml(es ? 'Cambiar la contraseña' : 'Reset your password',
       es ? 'Toque el botón para elegir una contraseña nueva (sirve una vez). Luego entre en portal.grayco-cs.com con su correo y la contraseña nueva.'
          : 'Tap the button to choose a new password (the link works once). Then sign in at portal.grayco-cs.com with your e-mail and the new password.',
-      '', { href: link, label: es ? 'Elegir una contraseña nueva' : 'Choose a new password' })); });
+      '', { href: link, label: es ? 'Elegir una contraseña nueva' : 'Choose a new password' })); }); });   /* patch SUBREPLY: a bid-site account (sub) — portal mail */
 }
 /* ── patch ESTFLOW: sign in with the JOB ADDRESS + one proof (owner 12/4: "customers can sign in with their address and their job will
    already be in there, no approval needed"). _lib/addrsign.js has the rules: the address (number + street, loosely) AND the last 4 of
@@ -1228,7 +1231,7 @@ async function deviceStart(event){
   const L = MAIL[lang(sub.lang)];
   /* patch LATECODE: the cell on their record by GrayCo text (STOP / limits in _lib/codetext.js) AND the e-mail, as the screen says */
   let texted = false; try { texted = (await require('./_lib/codetext.js').sendCode(sub.phone, code, { lang: lang(sub.lang), min: CODE_MIN })).ok; } catch (e) { texted = false; }
-  if (okEmail(low(sub.email)) || !texted) await require('./_lib/custquiet.js').run('reply', () => sendMail(sub.email, L.codeSubj, mailHtml(L.codeHead, L.codeBody, code)));   /* patch RESETMAIL */
+  if (okEmail(low(sub.email)) || !texted) await require('./_lib/custquiet.js').run('reply', () => sendMail(sub.email, L.codeSubj, mailHtml(L.codeHead, L.codeBody, code), { kind: 'portal', subId: s(sub.id) }));   /* patch SUBREPLY */   /* patch RESETMAIL */
   return { ok: true, sent: true, to: maskEmail(sub.email) };
 }
 async function deviceVerify(event, body){
@@ -2679,7 +2682,7 @@ async function staffAction(action, body, who){
     if (!okEmail(to)) throw Fail(400, 'This sub has no e-mail on file. Use Text or Copy link.');
     const l = await subLinkCreate(sid, sub.name, me);
     const L = MAIL[lang(body.lang || sub.lang)];
-    const res = await sendMail(to, L.linkSubj, mailHtml(L.linkHead, L.linkBody, '', { href: linkFor(l.token), label: L.linkBtn }, L.appTip));
+    const res = await sendMail(to, L.linkSubj, mailHtml(L.linkHead, L.linkBody, '', { href: linkFor(l.token), label: L.linkBtn }, L.appTip), { kind: 'portal', subId: sid });   /* patch SUBREPLY */
     if (!res.ok) throw Fail(502, res.skipped === 'no-key' ? 'E-mail is not set up on Netlify (RESEND_API_KEY). Use Text or Copy link.' : 'The e-mail did not go out. Try again, or use Text / Copy link.');
     await dbPatch('gc_sub_link', 'token=' + eq(l.token), { sent_at: new Date().toISOString(), sent_via: 'email' });
     return { ok: true, sent: true, url: linkFor(l.token) };
@@ -2708,7 +2711,7 @@ async function staffAction(action, body, who){
       if (body.preview === true) return { ok: true, preview: { to: okEmail(low(pf0.email)) ? low(pf0.email) : '', subject: w.subject, html: html, lang: lg, email: dn.email } };   /* nothing is written or sent */
       let mail = { ok: false, skipped: 'staff chose not to e-mail' };
       if (dn.email && !okEmail(low(pf0.email))) mail = { ok: false, skipped: 'no e-mail on the sign-up' };
-      else if (dn.email) { const res = await require('./_lib/custquiet.js').run('reply', () => sendMail(pf0.email, w.subject, html)); mail = Object.assign({}, res || { ok: false }); }   /* the same sender as the approval e-mail; it answers their own sign-up */
+      else if (dn.email) { const res = await require('./_lib/custquiet.js').run('reply', () => sendMail(pf0.email, w.subject, html, { kind: 'portal' })); mail = Object.assign({}, res || { ok: false }); }   /* the same sender as the approval e-mail; it answers their own sign-up */
       mail.lang = lg;
       const prof = SD.record(pf0, dn, me, who.email, mail, now);
       await dbPost('sp_rows?on_conflict=key', [{ key: r.key, collection: 'users', id: r.id, user_id: r.id, email: low(prof.email), data: prof, updated_at: now, updated_by: who.email }], 'resolution=merge-duplicates,return=minimal');
@@ -2725,7 +2728,7 @@ async function staffAction(action, body, who){
     if (ok) {   /* patch BPFAST: the papers copy and the approval e-mail run side by side (the Approve click waited for both, one after the other) */
       const L = MAIL[lang(prof.lang)];
       await Promise.all([ (async function(){ try { prof.papersCrm = await papersToCrm(r.id); if (prof.papersCrm.length) await dbPost('sp_rows?on_conflict=key', [{ key: r.key, collection: 'users', id: r.id, user_id: r.id, email: low(prof.email), data: prof, updated_at: new Date().toISOString(), updated_by: who.email }], 'resolution=merge-duplicates,return=minimal'); } catch (e) {} })(),   /* patch SIGNUPPAPERS: the papers go with them into the CRM's Subs */
-        already ? Promise.resolve(null) : require('./_lib/custquiet.js').run('reply', () => sendMail(prof.email, L.approvedSubj, mailHtml(L.approvedSubj, L.approvedBody, '', { href: portalBase(), label: L.approvedBtn }, L.appTip))) ]);   /* patch SIGNUPNOTE: the approval e-mail answers their sign-up — goes in data-entry mode too */   /* SUBSIGNUP: already in — no e-mail */
+        already ? Promise.resolve(null) : require('./_lib/custquiet.js').run('reply', () => sendMail(prof.email, L.approvedSubj, mailHtml(L.approvedSubj, L.approvedBody, '', { href: portalBase(), label: L.approvedBtn }, L.appTip), { kind: 'portal' })) ]);   /* patch SIGNUPNOTE: the approval e-mail answers their sign-up — goes in data-entry mode too */   /* SUBSIGNUP: already in — no e-mail */
     }
     return { ok: true, approved: ok, checked: ok && already };
   }
@@ -3160,6 +3163,8 @@ exports._core = { msgInsert: function(){ return msgInsert.apply(null, arguments)
 exports._a2hs = { mailHtml: mailHtml, MAIL: MAIL };   /* patch A2HS: tests (the home-screen tip in the sub link / approval e-mails) */
 exports._portalpol = { CMN: CMN, questionsFor: questionsFor, custMsgNotify: custMsgNotify };   /* patch PORTALPOL: tests */
 exports._docver = { subDocPick: subDocPick };
+/* patch SUBREPLY: a sub's e-mail reply to subs@in.grayco-cs.com goes on its job when the sub has exactly one (the jobs its portal shows) */
+exports._subreply = { sendMail: function(){ return sendMail.apply(null, arguments); }, subJobs: function(data, sub){ const sp = schedSubPids(data, sub); return liveProjects(data).filter(function(p){ return subOnJob(p, sub, null) || schedOnJob(p, sub, sp); }); } };
 exports._addr = { reset: function(){ ADDR_BAD.clear(); hits.clear(); kvCache = null; }, signin: function(b, ip){ return addrSignin(b, ip || 'test'); } };   /* patch ESTFLOW: tests */
 exports._subjobs = { rowLive: rowLive, subOnJob: subOnJob, schedSubPids: schedSubPids, schedOnJob: schedOnJob, rowIsSub: rowIsSub, subAliasIds: subAliasIds, previewAllowed: previewAllowed, cPreviewAllowed: cPreviewAllowed, previewRole: previewRole, custPreviewRole: custPreviewRole, previewOf: function(t, k){ return previewOf(t, k); }, weekendCT: weekendCT, PREVIEW_READ: PREVIEW_READ, CPREVIEW_READ: CPREVIEW_READ };   /* patch SUBJOBS: tests */   /* patch PORTALDOCS: tests */
 exports._sched = { schedFor: schedFor, bidJobsFor: bidJobsFor, tomorrowFor: function(){ return tomorrowFor.apply(null, arguments); } };
