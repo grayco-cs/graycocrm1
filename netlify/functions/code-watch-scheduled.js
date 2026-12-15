@@ -45,6 +45,7 @@ async function queueCard(c){
 }
 async function run(){
   if (await D.isPaused()) return { held: 'data-entry mode' };
+  try { const AUTO = D.auto || require('./_lib/automations.js'); if (!(await AUTO.isOn('code_watch_monthly'))) { const h = await AUTO.held('code_watch_monthly', 1, ['the monthly code-page check']); return { held: h.held || 'switched off' }; } } catch (e) {}   /* patch ELECCALC: the 🤖 Automations switch */
   const nowIso = new Date(D.now()).toISOString();
   const store = obj(await D.kvGet(KV));
   const targets = CP.watchTargets(store), results = [];
