@@ -89,6 +89,8 @@ function world(){
   SG._reset();
 }
 const nothingSent = () => !SMS.length && !CALLS.length && !MAIL.length && !approvals().length && !inbox().length;
+/* patch SUBSIGNUP (owner 12/15): a new sub with an e-mail gets ONE portal sign-up invite (from portal@) — nothing else */
+const onlyInvite = to => !SMS.length && !CALLS.length && !approvals().length && !inbox().length && MAIL.length === 1 && [].concat(MAIL[0].to).join() === to && /portal@grayco-cs\.com/.test(MAIL[0].from) && /sign up/i.test(MAIL[0].subject);
 
 (async () => {
   console.log('— 1. why the two passed, and the classifier');
@@ -100,7 +102,7 @@ const nothingSent = () => !SMS.length && !CALLS.length && !MAIL.length && !appro
   world();
   let r = await web({ type: 'estimate', name: 'David Wilson', phone: '(323) 286-0872', email: 'dwilson@example-steel.test', message: WILSON, page: 'https://grayco-cs.com/contact' });
   ok(r.statusCode === 200 && JSON.parse(r.body).received, 'the visitor sees "received"');
-  ok(nothingSent(), 'no NEW LEAD text, no approval (lead_first_contact), no lead, no e-mail', { sms: SMS.map(x => x.Body), a: approvals().map(x => x.kind), i: inbox().length });
+  ok(onlyInvite('dwilson@example-steel.test'), 'no NEW LEAD text, no approval (lead_first_contact), no lead; only the portal sign-up invite e-mail (patch SUBSIGNUP)', { sms: SMS.map(x => x.Body), a: approvals().map(x => x.kind), i: inbox().length });
   let st = store(), it = st.list[0];
   ok(st.list.length === 1 && it.kind === 'sub' && it.status === 'sub' && !it.hidden && it.refile && st.counts.subs === 1, 'kept as a sub / supplier (status sub, visible)', it);
   let a = await api('tok-owner', 'GET', { list: '1' });
@@ -142,7 +144,7 @@ const nothingSent = () => !SMS.length && !CALLS.length && !MAIL.length && !appro
   const SWISS = "Hi GrayCo Construction Services team,\nFollowing up on the note we sent through your website last month. If you have any steel jobs coming up, we'd be glad to help with:\n- Structural and misc. steel shop drawings (stairs, railings, platforms)\n- Steel take-offs and estimates\nJust reply to david@example-drafting.test and we'll send a price and turnaround the same day.\nThanks,\nDavid Wilson\nExample Drafting\nProject location: Brooklyn";
   world();
   r = await web({ type: 'commercial', name: 'David Wilson', company: 'Example Drafting', phone: '(323) 555-0872', email: 'david@example-drafting.test', message: SWISS, city: 'Brooklyn', page: 'https://grayco-cs.com/contact' });
-  ok(r.statusCode === 200 && nothingSent() && store().list.some(x => x.kind === 'sub' && x.status === 'sub'), 'the website commercial form → 🤝 Subs & suppliers, no lead, nobody texted', { sms: SMS.map(x => x.Body), i: inbox().map(x => x.title), s: store().list });
+  ok(r.statusCode === 200 && onlyInvite('david@example-drafting.test') && store().list.some(x => x.kind === 'sub' && x.status === 'sub'), 'the website commercial form → 🤝 Subs & suppliers, no lead, nobody texted', { sms: SMS.map(x => x.Body), i: inbox().map(x => x.title), s: store().list });
   world();
   const LIW = { id: 'LI-sw1', status: 'new', title: 'Commercial bid inquiry — Example Drafting — Brooklyn', type: 'commercial', source: 'Website (grayco-cs.com)', contact: { name: 'David Wilson', phone: '(323) 555-0872', email: 'david@example-drafting.test' }, leadExtra: { said: { message: SWISS, company: 'Example Drafting' }, websiteLead: true, websiteForm: 'Commercial bid inquiry' } };
   setKv('gc_lead_inbox', [LIW]);

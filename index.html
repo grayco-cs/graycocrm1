@@ -201318,16 +201318,20 @@ function itemHtml(x, done){
     + '</div>';
 }
 /* patch SUBPITCH: a sub / supplier looking for work — 📨 invite to the bid site (their own e-mail / text app), a customer after all, or done */
-var BIDSITE = 'https://bids.grayco-cs.com/';
+/* patch SUBSIGNUP (owner 12/15): sign up on portal.grayco-cs.com (not bids). An item with an e-mail → the server e-mails the invite from
+   portal@grayco-cs.com (salesblock ?act=invite; never a staff mailbox / mailto:); a new sub is invited automatically. No e-mail → a text. */
+var BIDSITE = 'https://portal.grayco-cs.com/?signup=sub';
 function inviteHref(x){
-  var msg = 'Hi' + (x.name ? ' ' + s(x.name).split(/\s+/)[0] : '') + ', thanks for reaching out to GrayCo Construction Services. Please sign up on our bid site so we can invite you to bid on upcoming jobs: ' + BIDSITE;
-  if (x.email) return 'mailto:' + encodeURIComponent(x.email) + '?subject=' + encodeURIComponent('GrayCo bid site — sign up to get bid invitations') + '&body=' + encodeURIComponent(msg);
+  var msg = 'Hi' + (x.name ? ' ' + s(x.name).split(/\s+/)[0] : '') + ', thanks for reaching out to GrayCo Construction Services. Please sign up on the GrayCo portal so we can invite you to bid on upcoming jobs: ' + BIDSITE;
+  if (x.email) return '';
   if (d10(x.phone).length === 10) return 'sms:+1' + d10(x.phone) + '?&body=' + encodeURIComponent(msg);
   return '';
 }
 function subBtns(x){
   var h = inviteHref(x);
-  return (h ? '<a class="gcsb-btn go" style="text-decoration:none;display:inline-block" href="' + esc(h) + '" target="_blank" rel="noopener">📨 Invite to bid site</a>' : '')
+  return (x.email ? (x.invitedAt ? '<span class="gcsb-chip" title="Portal sign-up invite e-mailed' + (x.invitedBy ? ' by ' + esc(x.invitedBy) : '') + '">📨 Invited ' + esc(when(x.invitedAt)) + '</span>'
+      : '<button type="button" class="gcsb-btn go" data-a="invite" data-gcsb-invite="' + esc(x.id) + '">📨 Invite to portal</button>')
+    : h ? '<a class="gcsb-btn go" style="text-decoration:none;display:inline-block" href="' + esc(h) + '" target="_blank" rel="noopener">📨 Invite to portal</a>' : '')
     + (x.canLead ? '<button type="button" class="gcsb-btn" data-a="notspam">Actually a customer lead → make lead</button>' : '')
     + ((x.phone || x.email) ? '<button type="button" class="gcsb-btn stop" data-a="block">🚫 Block</button>' : '')
     + '<button type="button" class="gcsb-btn" data-a="dismiss">Done</button>';
@@ -201351,6 +201355,13 @@ function openList(){
     if (a === 'notspam') j('?act=notspam', { id: id }).then(function(o){ done(o, '✅ Made a lead — it is in the Lead Inbox now.'); try { if (o && o.ok && W._gcLeadInbox && W._gcLeadInbox.refresh) W._gcLeadInbox.refresh(); } catch (er) {} });
     else if (a === 'block') block({ phone: x.phone, email: x.email }, id).then(function(o){ done(o || { ok: false }, ''); if (!o) b.disabled = false; });
     else if (a === 'dismiss') j('?act=dismiss', { id: id }).then(function(o){ done(o, 'Dismissed.'); });
+    else if (a === 'invite') j('?act=invite', { id: id }).then(function(o){   /* patch SUBSIGNUP: the server e-mails it (from portal@) */
+      b.disabled = false; o = o || {};
+      if (o.sent) { toast('📨 Sign-up invite sent to ' + s(o.email || x.email)); load(ov); }
+      else if (o.already) { toast('Already invited' + (o.at ? ' ' + when(o.at) : '')); load(ov); }
+      else if (o.hasAccount) toast('They already have a GrayCo portal account');
+      else toast(s(o.error) || 'Not sent.', true);
+    });
   });
   load(ov);
 }

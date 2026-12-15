@@ -14,6 +14,8 @@
 //   "Done" = dismiss); ?count=1 → { held, subs }.
 // patch SPAM2 (owner 12/8): ?count=1 → + screened (pitches / job seekers screened out, a count only); ?list=1 → + screenedN;
 //   ?list=1&screened=1 → + screened: [the newest 60] (Leads → 🧹 Sales & spam → 🔒 Screened out, "Actually a lead" = notspam).
+// patch SUBSIGNUP (owner 12/15): POST ?act=invite { id } → the portal sign-up invite e-mail (_lib/subsignup.js; once per address ever)
+//   → { ok, sent, already, hasAccount, error }. A new sub is invited automatically (salesguard hold()); items carry invitedAt / invitedBy.
 'use strict';
 require('./_lib/pause').install();   /* patch PAUSE: data-entry mode — every outbound send is checked here first */
 const SGL = require('./_lib/salesguard.js');
@@ -98,6 +100,11 @@ exports.handler = async function(event){
     if (act === 'unblock') {
       const block = await G().unblock({ phone: b.phone, email: b.email, domain: b.domain }, who.email);
       return J(200, { ok: true, block }, C);
+    }
+    if (act === 'invite') {   /* patch SUBSIGNUP: 📨 Invite to portal — the server e-mails the sign-up invite from portal@ (never a staff mailbox) */
+      const item = await findItem(); if (!item) return J(404, { ok: false, error: 'Not found — refresh the list.' }, C);
+      const r = await require('./_lib/subsignup.js').send(item, who.email, { guard: G() });
+      return J(r.ok || r.already || r.hasAccount ? 200 : (r.blocked || r.skipped ? 409 : 503), Object.assign({ ok: !!r.ok, sent: !!r.sent, already: !!r.already, hasAccount: !!r.hasAccount }, r), C);
     }
     if (act === 'notspam' || act === 'dismiss') {
       const item = await findItem(); if (!item) return J(404, { ok: false, error: 'Not found — refresh the list.' }, C);
