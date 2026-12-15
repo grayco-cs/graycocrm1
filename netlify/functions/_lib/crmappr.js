@@ -123,6 +123,7 @@ function cardFor(rec, g){
     title: ('From ' + who(st) + ' via crm@: ' + (s(rec.subject) || '(no subject)')).slice(0, 160),
     sub: ('Looks like: ' + g.look).slice(0, 120),
     jobId: g.to && g.to.pid ? g.to.pid : '', roles: ['admin', 'office'],
+    skip: st.email ? [low(st.email)] : [],   /* patch OWNERANS (owner 12/15: "If they forwarded to CRM it's in CRM"): the card stays in ✅ Approvals; the person who forwarded it is never pinged / digested about it */
     onApprove: ready(g.to) ? ('Files it: ' + g.look).slice(0, 200) : 'Pick where it goes first (Move to… on the card)',
     where: '✅ Approvals', link: '#apx=' + encodeURIComponent(keyOf(rec.id)).replace(/%3A/g, ':'),
     risk: money ? 'high' : 'medium',
