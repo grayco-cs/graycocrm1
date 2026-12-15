@@ -4239,6 +4239,7 @@ try {
 } catch (e) { try { console.warn('[GC] BOOTWATCH not installed:', e && e.message || e); } catch (x) {} }
 })();
 </script>
+<script src="portalhealth-ui.js" id="gc-patch-portalwatch" defer></script>   <!-- PORTALWATCH (owner 12/15): ⚙ Admin settings → 🌐 Portal health — what failed for subs on the bid site / portal, ✓ Fixed -->
 <script id="gc-patch-saves-lsheld">
 /* SAVES: a write this computer's full localStorage refuses is still what THIS page reads back.
    Measured (test_SAVES_fail.mjs, localStorage filled the way a real office PC is: gc_tombstones alone is bigger than the

@@ -635,6 +635,13 @@
   status = 200
   force = true
 
+# patch PORTALWATCH (owner 12/15): the failure watch the portal pages load (/portalwatch.js — reports to /.netlify/functions/portalwatch)
+[[redirects]]
+  from = "https://portal.grayco-cs.com/portalwatch.js"
+  to = "/portalwatch.js"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "https://portal.grayco-cs.com/img/grayco-logo-white.png"
   to = "/img/grayco-logo-white.png"
@@ -751,6 +758,13 @@
 [[redirects]]
   from = "https://bids.grayco-cs.com/bidnotice-ui.js"
   to = "/bidnotice-ui.js"
+  status = 200
+  force = true
+
+# patch PORTALWATCH (owner 12/15): the failure watch the portal pages load (/portalwatch.js — reports to /.netlify/functions/portalwatch)
+[[redirects]]
+  from = "https://bids.grayco-cs.com/portalwatch.js"
+  to = "/portalwatch.js"
   status = 200
   force = true
 
