@@ -13,6 +13,9 @@
   7. "Yes hide QuickBooks wording": with QuickBooks retired (window.__GC_QB_RETIRED__), the QB # badges on invoices / expenses / Approvals
      read "Acct #…" with an "Accounting …" tooltip; the copy toast says "Copied accounting #"; the "Open it in QuickBooks?" question box
      is gone (no confirm). Numbers, search and copy are unchanged; nothing on a record is rewritten.
+  9. "retainage is by job, different for everyone" (+ "defaults to ZERO on every job"): window._gcJobRetPct(p) — the job's own Retainage %
+     (project.retainagePct, else its 💵 billing setup's work %), blank = 0. The GC project page's pay app (was 5 % / 10 % by job type) and
+     the sub contract's retainage (was 10 % for any commercial-looking job) use it; retPct() no longer builds a setup for a job that has none.
 Every step is guarded by its own new text; a second run prints "already patched".
 """
 import os, sys
@@ -47,6 +50,15 @@ STEPS = [
   ('7 QBWORD decorate',
    "    sp.title = 'QuickBooks #' + num + ' — click to copy'; sp.textContent = 'QB #' + num; el.appendChild(sp);",
    "    sp.title = qbW() + ' #' + num + ' — click to copy'; sp.textContent = qbL('QB #' + num); el.appendChild(sp);   /* patch OWNERANS */"),
+  ('9 RETAIN pay app GC page',
+   "    var ret = Math.round(((Number(p.retainagePct) || (/residential|insur|restor|home|roof|water|fire/i.test(String(p.type || p.jobType || '')) ? 5 : 10))) * 100) / 100;   /* LEGAL2-patch */",
+   '    var ret = Math.round((window._gcJobRetPct ? window._gcJobRetPct(p) : (Number(p.retainagePct) || 0)) * 100) / 100;   /* LEGAL2-patch · patch OWNERANS (owner 12/15: "retainage is by job, different for everyone"): this job\'s own Retainage %, blank = 0 — never a 5 % / 10 % default by job type */'),
+  ('9 RETAIN sub contract',
+   "function retainageFor(p){ return /commercial|\\bti\\b|new construction|tenant/i.test(s(p.type) + ' ' + s(p.name)) ? 10 : 0; }",
+   '/* patch OWNERANS (owner 12/15: "retainage is by job, different for everyone" — "defaults to ZERO on every job"): the job\'s own Retainage %\n   (its billing setup / project.retainagePct), blank = 0 %. Never a company-wide default (was 10 % for any commercial-looking job). */\nfunction retainageFor(p){ return window._gcJobRetPct ? window._gcJobRetPct(p) : (isFinite(parseFloat(p && p.retainagePct)) ? Math.max(0, Math.min(50, parseFloat(p.retainagePct))) : 0); }'),
+  ('9 RETAIN one rule',
+   "function retPct(p){ var v = p.retainagePct; return v === 0 || v === '0' ? 0 : (isFinite(parseFloat(v)) ? Math.max(0, Math.min(50, parseFloat(v))) : (W._gcBillCore ? W._gcBillCore.setupOf(p).retainage.work : 0)); }",
+   "function retPct(p){ var v = p.retainagePct; return v === 0 || v === '0' ? 0 : (isFinite(parseFloat(v)) ? Math.max(0, Math.min(50, parseFloat(v))) : (W._gcBillCore && p.billing ? W._gcBillCore.setupOf(p).retainage.work : 0)); }\n/* patch OWNERANS: ONE rule for a job's retainage % — that job's Retainage % (project.retainagePct, else its own 💵 billing setup), blank = 0 */\nW._gcJobRetPct = function(p){ p = p || {}; var v = p.retainagePct; if (v != null && v !== '' && isFinite(parseFloat(v))) return Math.max(0, Math.min(50, parseFloat(v)));\n  var b = p.billing && typeof p.billing === 'object' && p.billing.retainage && typeof p.billing.retainage === 'object' ? p.billing.retainage.work : null; return b != null && b !== '' && isFinite(parseFloat(b)) ? Math.max(0, Math.min(50, parseFloat(b))) : 0; };"),
 ]
 
 REGIONS = [

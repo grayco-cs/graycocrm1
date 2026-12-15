@@ -168452,7 +168452,9 @@ function datesFor(p, name, trade){
   var en = l.map(function(r){ return s(r.endDate || r.date).slice(0, 10); }).filter(Boolean).sort().slice(-1)[0];
   return { start: st, end: en };
 }
-function retainageFor(p){ return /commercial|\bti\b|new construction|tenant/i.test(s(p.type) + ' ' + s(p.name)) ? 10 : 0; }
+/* patch OWNERANS (owner 12/15: "retainage is by job, different for everyone" — "defaults to ZERO on every job"): the job's own Retainage %
+   (its billing setup / project.retainagePct), blank = 0 %. Never a company-wide default (was 10 % for any commercial-looking job). */
+function retainageFor(p){ return window._gcJobRetPct ? window._gcJobRetPct(p) : (isFinite(parseFloat(p && p.retainagePct)) ? Math.max(0, Math.min(50, parseFloat(p.retainagePct))) : 0); }
 function prefill(job, name){
   var p = A.proj(job) || job; if (!p || !s(name)) return null;
   var sub = subRec(name) || {}, bid = bidFor(p, name) || {};
@@ -179145,7 +179147,10 @@ function sovOf(p){
   });
   return lines;
 }
-function retPct(p){ var v = p.retainagePct; return v === 0 || v === '0' ? 0 : (isFinite(parseFloat(v)) ? Math.max(0, Math.min(50, parseFloat(v))) : (W._gcBillCore ? W._gcBillCore.setupOf(p).retainage.work : 0)); }   /* LEGAL2-patch: 5% residential, 10% commercial */   /* patch BILLMETHODS-R1 (owner 12/14): retainage default NONE — the job's % or its billing setup's (the contract's) */
+function retPct(p){ var v = p.retainagePct; return v === 0 || v === '0' ? 0 : (isFinite(parseFloat(v)) ? Math.max(0, Math.min(50, parseFloat(v))) : (W._gcBillCore && p.billing ? W._gcBillCore.setupOf(p).retainage.work : 0)); }
+/* patch OWNERANS: ONE rule for a job's retainage % — that job's Retainage % (project.retainagePct, else its own 💵 billing setup), blank = 0 */
+W._gcJobRetPct = function(p){ p = p || {}; var v = p.retainagePct; if (v != null && v !== '' && isFinite(parseFloat(v))) return Math.max(0, Math.min(50, parseFloat(v)));
+  var b = p.billing && typeof p.billing === 'object' && p.billing.retainage && typeof p.billing.retainage === 'object' ? p.billing.retainage.work : null; return b != null && b !== '' && isFinite(parseFloat(b)) ? Math.max(0, Math.min(50, parseFloat(b))) : 0; };   /* LEGAL2-patch: 5% residential, 10% commercial */   /* patch BILLMETHODS-R1 (owner 12/14): retainage default NONE — the job's % or its billing setup's (the contract's) */
 function appsOf(p){ return arr(p.payApps).filter(function(x){ return x && x.id && !x.removed; }).sort(function(a, b){ return num(a.n) - num(b.n); }); }
 /* patch PORTALKIND2: the pay application document — 'aia' (AIA-style G702 / G703) or 'standard'; the job's choice, else this customer's
    last choice on another job, else AIA-style */
@@ -184619,7 +184624,7 @@ function paint(){
   var reqs = cos.filter(function(c){ return c.status === 'requested'; }).length, openR = rfis.filter(function(r){ return r.status === 'open'; }).length;
   h += '<div class="f" style="margin-top:14px">' + [['pay', '💵 Pay apps (' + pays.filter(function(x){ return x.status !== 'void'; }).length + ')'], ['co', '📝 Change orders' + (reqs ? ' · ' + reqs + ' to price' : '')], ['rfi', '❓ RFIs' + (openR ? ' · ' + openR + ' open' : '')], ['log', '🕑 What happened']].map(function(t){ return '<button type="button" class="' + (P.tab === t[0] ? '' : 'g') + '" data-g="tab" data-t="' + t[0] + '">' + esc(t[1]) + '</button>'; }).join('') + '</div>';
   if (P.tab === 'pay') {
-    var ret = Math.round(((Number(p.retainagePct) || (/residential|insur|restor|home|roof|water|fire/i.test(String(p.type || p.jobType || '')) ? 5 : 10))) * 100) / 100;   /* LEGAL2-patch */
+    var ret = Math.round((window._gcJobRetPct ? window._gcJobRetPct(p) : (Number(p.retainagePct) || 0)) * 100) / 100;   /* LEGAL2-patch · patch OWNERANS (owner 12/15: "retainage is by job, different for everyone"): this job's own Retainage %, blank = 0 — never a 5 % / 10 % default by job type */
     h += '<div class="box"><b>＋ Send a pay app</b><div class="w">Build it with <b>🧰 Job tools → 🏗 Pay apps</b> (AIA G702/G703 — on a GC job it comes here by itself), or upload your own PDF here. It goes on ✅ Approvals (PM, then an admin), then to the GC’s billing contact with the PDF and an “Approve” link.</div>'
       + '<div class="f" style="margin-top:6px"><label>Pay app #<input type="text" id="gcgp-pn" style="width:70px" value="' + esc(String((S.seq && S.seq.pa || 0) + 1)) + '"></label><label>Period<input type="text" id="gcgp-pp" placeholder="e.g. Oct 1–31" style="width:130px"></label><label>Amount this period<input type="number" id="gcgp-pa" step="0.01" style="width:130px"></label><label>Retainage %<input type="number" id="gcgp-pr" step="0.5" value="' + ret + '" style="width:80px"></label><label>Retainage held $<input type="number" id="gcgp-ph" step="0.01" style="width:120px"></label><label>PDF<input type="file" id="gcgp-pf" accept="application/pdf"></label></div>'
       + '<textarea id="gcgp-pnote" maxlength="600" placeholder="Note to the GC (optional)" style="margin-top:6px"></textarea><div style="margin-top:6px"><button type="button" data-g="padd"' + (P.busy ? ' disabled' : '') + '>Send for approval</button></div></div>';
