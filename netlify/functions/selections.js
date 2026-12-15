@@ -90,7 +90,9 @@ function firstName(v){ return s(v).split(/\s+/)[0] || ''; }
 function GN(){ return require('./_lib/greetname.js'); }   /* patch GREETCO: who a message is addressed to (never a split company name) */
 function mailOff(){ return process.env.PORTAL_MAIL_OFF === '1' || process.env.PORTAL_MAIL_OFF === 'true'; }
 function okEmail(v){ return /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(s(v)); }
-function portalCore(){ return require('./portal.js')._core; }   /* the approvals list, the office to-dos, the shared-list writer */
+function portalCore(){ return require('./portal.js')._core; }
+function PCH(){ return require('./_lib/portalchoices.js'); }   /* patch PORTALCHOICES */
+const PC_PUBLIC = ['pc-view', 'pc-submit', 'pc-change'];   /* the approvals list, the office to-dos, the shared-list writer */
 
 /* ── the CRM's records in gc_kv (a big list may be in pieces: <key>__manifest + <key>__chunkN, newer wins) ── */
 async function kvRead(keys){
@@ -616,7 +618,16 @@ exports.handler = async function(event){
     catch (e) { return reply(500, headers, { ok: false, error: 'Could not queue it: ' + clip(e && e.message || e, 120) }); }
   }
 
-  if (['view', 'pick', 'sign'].indexOf(action) < 0) return reply(400, headers, { ok: false, error: 'Bad request' });
+  /* patch PORTALCHOICES: 🎨 choices by category (_lib/portalchoices.js) — staff: the state, lock / unlock (by role) */
+  if (action === 'pc-state' || action === 'pc-lock' || action === 'pc-unlock') {
+    const who = await gcStaffAuth(event);
+    if (!who.ok) return reply(who.statusCode, headers, { ok: false, error: who.error });
+    if (!svcKey()) return reply(500, headers, { ok: false, error: 'Server setting missing: SUPABASE_SERVICE_KEY.' });
+    try { const r = await PCH().staff(body, who); return reply(r.status, headers, r.out); }
+    catch (e) { return reply(500, headers, { ok: false, error: 'Could not do it: ' + clip(e && e.message || e, 120) }); }
+  }
+  const isPc = PC_PUBLIC.indexOf(action) > -1;
+  if (['view', 'pick', 'sign'].indexOf(action) < 0 && !isPc) return reply(400, headers, { ok: false, error: 'Bad request' });
   const ip = ipOf(event);
   if (limited(ip)) { await sleep(MIN_FAIL_MS); return reply(429, headers, { ok: false, error: 'Too many tries. Please call GrayCo ' + OFFICE_PHONE + '.' }); }
   const token = s(gcHeader(event, 'x-portal-token')), sess = s(gcHeader(event, 'x-portal-session'));
@@ -625,11 +636,18 @@ exports.handler = async function(event){
   try { row = TOKEN_RE.test(token) ? await tokenRow(token) : await sessionLinkRow(sess, s(body.projectId)); } catch (e) {}
   if (!row || row.revoked === true) { noteBad(ip); return notActive(headers, t0); }
   let J = null;
-  try { J = await loadJob(s(row.project_id)); } catch (e) { return reply(503, headers, { ok: false, error: 'We could not load your selections just now. Please try again in a minute, or call GrayCo ' + OFFICE_PHONE + '.' }); }
+  try { J = isPc ? await PCH().loadJob(s(row.project_id)) : await loadJob(s(row.project_id)); } catch (e) { return reply(503, headers, { ok: false, error: 'We could not load your selections just now. Please try again in a minute, or call GrayCo ' + OFFICE_PHONE + '.' }); }
   if (!J) return notActive(headers, t0);
+  if (action === 'pc-view') return reply(200, headers, (await require('./_lib/portalcfg.js').hiddenFor(s(row.project_id), 'choices')) ? { ok: true, items: [], counts: { total: 0 } } : Object.assign(await PCH().view(J), jaPick(J) ? {} : { pickOff: true }));   /* patch PORTALCHOICES */
   if (action === 'view') return reply(200, headers, (await require('./_lib/portalcfg.js').hiddenFor(s(row.project_id), 'choices')) ? { ok: true, items: [], docs: [] } : await view(J));   /* patch PORTALJOB */
   if (body.preview === true) return reply(403, headers, { ok: false, error: 'Preview — only the customer can pick or sign.' });
   if (tooManyWrites(row.token)) return reply(429, headers, { ok: false, error: 'Too many tries. Please call GrayCo ' + OFFICE_PHONE + '.' });
+  if (isPc) {   /* patch PORTALCHOICES: submit (changeable until locked) / a change request on a locked choice */
+    if (await require('./_lib/portalcfg.js').hiddenFor(s(row.project_id), 'choices')) return reply(403, headers, { ok: false, error: 'Choices are not open on this job — call your Project Manager.' });
+    if (action === 'pc-submit' && !jaPick(J)) return reply(403, headers, { ok: false, pickOff: true, error: 'Your Project Manager picks the selections with you for this job — call ' + OFFICE_PHONE + '.' });
+    try { const r = action === 'pc-submit' ? await PCH().submit(event, J, body) : await PCH().change(event, J, body); return reply(r.status, headers, r.out); }
+    catch (e) { return reply(500, headers, { ok: false, error: 'Something went wrong — please call GrayCo ' + OFFICE_PHONE + '.' }); }
+  }
   try { const r = await record(event, row, body, J, action); return reply(r.status, headers, r.out); }
   catch (e) { return reply(500, headers, { ok: false, error: 'Something went wrong — please call GrayCo ' + OFFICE_PHONE + '.' }); }
 };

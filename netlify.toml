@@ -595,6 +595,19 @@
   status = 200
   force = true
 
+# patch PORTALCHOICES: portal.html loads portalchoices-core.js + portal-choices.js (🎨 Choices for your project) — before the catch-all below
+[[redirects]]
+  from = "https://portal.grayco-cs.com/portalchoices-core.js"
+  to = "/portalchoices-core.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/portal-choices.js"
+  to = "/portal-choices.js"
+  status = 200
+  force = true
+
 # patch PORTALTEAM: portal.html loads portal-team.js (👥 My team / Household on the customer portal) — before the catch-all below
 [[redirects]]
   from = "https://portal.grayco-cs.com/portal-team.js"

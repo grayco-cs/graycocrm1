@@ -43,6 +43,8 @@ const OFFICE_KINDS = [
   'maint_outreach', 'maint_repair', 'maint_reminder',
   /* PORTALREQ: a customer's / GC's portal request (its card), our reply and our "not possible" note in their portal */
   'preq_change', 'preq_project', 'preq_reply', 'preq_decline',
+  /* PORTALCHOICES: "🎨 Customer submitted choices" — approving locks them (nothing is sent) */
+  'pchoice_submit',
   /* PORTALSIGNUP: a portal sign-up matched to a job by name + address — let them in (or another job / deny) */
   'portal_signup',
   /* W9AUTO: a reply to a company that asked for GrayCo's W-9 (the W-9 dated the day it goes out) */
