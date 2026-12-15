@@ -273,9 +273,9 @@
   function listCsv(list) { return toCsv(listRows(list)); }
   function listLines(list, opt) {
     opt = opt || {}; var lines = [];
-    lines.push(['B', 'My material list' + (opt.job ? ' — ' + opt.job : '')]);
+    lines.push(['B', (opt.title || 'My material list') + (opt.job ? ' — ' + opt.job : '')]);
     if (opt.who) lines.push(['', opt.who]);
-    lines.push(['', 'Made ' + (opt.date || new Date().toISOString().slice(0, 10)) + ' · your own quantities (waste % added where you set it)']);
+    lines.push(['', 'Made ' + (opt.date || new Date().toISOString().slice(0, 10)) + ' · ' + (opt.sub || 'your own quantities (waste % added where you set it)')]);
     lines.push(['', '']);
     (list && list.rows || []).forEach(function (r, i) { var sr = r.src || {};
       lines.push(['', (i + 1) + '. ' + (r.item || '(no name)') + ': ' + num(+r.qty || 0) + ' ' + (r.unit || '') + (+r.waste ? '  + ' + r.waste + '% waste = ' + num(withWaste(r)) + ' ' + (r.unit || '') : '')]);
@@ -297,9 +297,9 @@
   }
   function notesCsv(docs) { return toCsv(notesRows(docs)); }
   function notesPdf(docs, list, opt) {
-    opt = opt || {}; var lines = [['B', 'My plan notes' + (opt.job ? ' — ' + opt.job : '')]];
+    opt = opt || {}; var lines = [['B', (opt.title || 'My plan notes') + (opt.job ? ' — ' + opt.job : '')]];
     if (opt.who) lines.push(['', opt.who]);
-    lines.push(['', 'Made ' + (opt.date || new Date().toISOString().slice(0, 10)) + ' · your notes, markups and measurements (no plan sheets)']);
+    lines.push(['', 'Made ' + (opt.date || new Date().toISOString().slice(0, 10)) + ' · ' + (opt.sub || 'your notes, markups and measurements (no plan sheets)')]);
     var any = false;
     (docs || []).forEach(function (d) { var its = d && d.items || []; if (!its.length) return; any = true;
       lines.push(['', '']); lines.push(['B', (d.file && d.file.name) || 'Plan']);

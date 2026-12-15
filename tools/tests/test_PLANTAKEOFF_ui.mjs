@@ -5,7 +5,8 @@
 // shown ("— from the sheet"), a 40 ft wall measures 40 ft at 1/4" and at 1/8" and after zooming, NTS → calibrate first, several scales →
 // pick, resized → flagged; area → material list (SF, waste %), labels, highlight, note, drag to move a point / the whole measurement,
 // a corrected scale recomputes; downloads: plans · plans with my notes (pdf-lib, markups drawn on + summary + list) · my notes only (PDF,
-// CSV) · my material list (PDF, CSV); the ⬇ Scopes panel on a bid job page.
+// CSV) · my material list (PDF, CSV); the ⬇ Scopes panel on a bid job page; no who-sees-it line anywhere in the viewer (owner 12/15).
+// patch SUBTKVIEW: the CRM's 📐 Their takeoff on 📊 All bids (read only; desktop + phone; a person the server refuses sees nothing).
 import { createRequire } from 'module'; import fs from 'fs'; import http from 'http'; import path from 'path'; import { fileURLToPath } from 'url';
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -49,10 +50,33 @@ const JOBPAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="vi
 <body style="margin:0;font-family:Inter,Arial"><div style="padding:16px"><h2>Made-up Clinic</h2><div class="fade-in"><button data-zip="1" style="padding:8px 12px">⬇ All plans (ZIP)</button></div></div>
 <script>window.addEventListener('load', function () { fetch('/.netlify/functions/subportal', { method: 'POST', body: JSON.stringify({ action: 'takeoffs', op: 'job', jobId: 'J1' }) }); });</script></body></html>`;
 let PACKASK = [];
+/* patch SUBTKVIEW: the CRM side — a stand-in 📊 All bids sheet + the bid-hub answers (the real role check is in test_PLANTAKEOFF_fn) */
+const TKDOC = { pages: { 1: { ppf: 18, label: '1/4"=1\'-0"', sheet: 'A-101', src: 'sheet', ok: true } }, items: [
+  { id: 'a1', page: 1, type: 'area', pts: [[400, 400], [1120, 400], [1120, 760], [400, 760]], name: 'LVP — unit 2 living', ppf: 18, scale: '1/4"=1\'-0"' },
+  { id: 'l1', page: 1, type: 'line', pts: [[400, 400], [1120, 400]], name: 'Base — north wall', ppf: 18, scale: '1/4"=1\'-0"' },
+  { id: 'h1', page: 1, type: 'highlight', pts: [[1200, 400], [1400, 500]], text: 'Floor prep by others?' },
+  { id: 'n1', page: 1, type: 'note', pts: [[600, 600]], text: 'Transition at the door', note: 'match sample' }] };
+const TKVIEW = { ok: true, jobId: 'J1', readOnly: true, sub: { id: 'subA', company: 'Sample Flooring Co.', name: 'Pat Example', email: 'pat@flooring.example' },
+  docs: [{ file: { name: 'A-101 Floor plan.pdf', type: 'application/pdf' }, pages: TKDOC.pages, items: TKDOC.items, updatedAt: '2026-12-15T15:00:00Z' }],
+  matList: { rows: [{ id: 'r1', item: 'LVP — unit 2 living', qty: 800, unit: 'SF', waste: 10, notes: 'match sample', src: { file: 'A-101 Floor plan.pdf', page: 1, label: 'A-101' } }, { id: 'r2', item: 'Transition strips', qty: 6, unit: 'EA', waste: 0, notes: '' }],
+    notes: 'Ask GC about the floor prep.\nUnits 2 and 4 first.', updatedAt: '2026-12-15T15:05:00Z' } };
+const BHASK = [];
+const CRMPAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>crm</title>
+<script src="/planmeasure-core.js"></script><script src="/subtakeoff-ui.js"></script></head><body style="margin:0;font-family:Inter,Arial;background:#fff">
+<div id="box" style="padding:12px 16px;max-width:1100px"><h3>📊 All bids — Made-up Clinic</h3><div class="bepj" data-be-proj="P1">📁 Awarded bids go into the estimate of <b>Made-up Clinic</b></div>
+<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%"><tbody>
+<tr data-be-bid="k1"><td style="padding:6px"><b>Sample Flooring Co.</b><div>pat@flooring.example</div></td><td style="padding:6px">Flooring</td><td style="padding:6px"><div class="acts"><button>🏆 Award</button></div></td></tr>
+<tr data-be-bid="k2"><td style="padding:6px"><b>Other Tile Co.</b><div>sam@tile.example</div></td><td style="padding:6px">Tile</td><td style="padding:6px"><div class="acts"><button>🏆 Award</button></div></td></tr></tbody></table></div></div>
+<script>window.addEventListener('load', function () { window._gcSubTk.paint(document.getElementById('box'), 'J1'); });</script></body></html>`;
 const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript' };
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   if (u.pathname === '/__pt.html') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end(HARNESS); }
+  if (u.pathname === '/__crm.html') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end(CRMPAGE.replace("'J1'", "'" + (u.searchParams.get('job') || 'J1') + "'")); }
+  if (u.pathname === '/.netlify/functions/bid-hub') { BHASK.push({ method: req.method, q: u.search });
+    if (u.searchParams.get('subtakeoffs') === 'DENY') { res.writeHead(403, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'Only an Owner / admin, an Executive, the office, an estimator or this job\'s PM sees the subs\' takeoffs.' })); }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify(u.searchParams.get('sub') ? TKVIEW : { ok: true, jobId: 'J1', subs: [{ id: 'subA', company: 'Sample Flooring Co.', email: 'pat@flooring.example', files: 1, items: 4, rows: 2, notes: true, updatedAt: '2026-12-15T15:05:00Z' }] })); }
   if (u.pathname === '/__job.html') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end(JOBPAGE); }
   const m = /^\/plan-(\w)\.pdf$/.exec(u.pathname); if (m && PLANS[m[1]]) { res.writeHead(200, { 'Content-Type': 'application/pdf' }); return res.end(PLANS[m[1]]); }
   if (u.pathname === '/__store') { const k = u.searchParams.get('f');
@@ -60,7 +84,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(STORE[k] || LIST ? Object.assign({ pages: {}, items: [] }, STORE[k] || {}, { matList: LIST || { rows: [], notes: '' } }) : null)); }
   if (u.pathname === '/.netlify/functions/subportal') { let b = ''; req.on('data', c => b += c); req.on('end', () => { const j = JSON.parse(b || '{}'); PACKASK.push(j);
     res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(j.action === 'scope-pack' ? PACK : j.action === 'file-url' ? { ok: true, file: { downloadUrl: '/plan-q.pdf' } } : { ok: true })); }); return; }
-  const allowed = ['/planmeasure.js', '/planmeasure-core.js', '/scopedl.js', '/vendor/pdf-lib-1.17.1.min.js', '/planbuilder/vendor/pdfjs/pdf.min.mjs', '/planbuilder/vendor/pdfjs/pdf.worker.min.mjs'];
+  const allowed = ['/planmeasure.js', '/planmeasure-core.js', '/scopedl.js', '/subtakeoff-ui.js', '/vendor/pdf-lib-1.17.1.min.js', '/planbuilder/vendor/pdfjs/pdf.min.mjs', '/planbuilder/vendor/pdfjs/pdf.worker.min.mjs'];
   if (!allowed.includes(u.pathname)) { res.writeHead(404); return res.end(); }
   res.writeHead(200, { 'Content-Type': TYPES[path.extname(u.pathname)] || 'application/octet-stream' }); fs.createReadStream(ROOT + u.pathname).pipe(res);
 });
@@ -121,6 +145,8 @@ await page.fill('[data-pm-jobnotes]', 'Ask GC about the floor prep.\nUnits 2 and
 await page.waitForFunction(() => window.__h.state().save === 'saved', null, { timeout: 5000 }).catch(() => {});
 ok(LIST && LIST.rows.length === 2 && LIST.rows[0].waste === 10 && LIST.rows[1].qty === 6 && /floor prep/.test(LIST.notes), 'the list + job notes are saved (only when changed)', LIST);
 await page.screenshot({ path: SHOTS + '/desktop_2_material_list.png' });
+const PRIV = /Only you|never see|Only you and GrayCo|Other subs/i;
+ok(!PRIV.test(await page.evaluate(() => document.body.innerText)), 'material list: plain labels, no who-sees-it line (no "Only you", no "never see")');
 await page.click('[data-pm-listbtn]');
 // highlight + note
 await page.click('[data-pm-tool="highlight"]'); await clickPts(page, [[1300, 300], [1700, 600]]);
@@ -212,6 +238,7 @@ await page.screenshot({ path: SHOTS + '/phone_2_measure.png' });
 await page.tap('[data-pm-done]');
 await page.tap('[data-pm-listbtn]'); await page.waitForTimeout(150); await page.screenshot({ path: SHOTS + '/phone_3_material_list.png' });
 await page.tap('[data-pm-dlbtn]'); await page.waitForTimeout(150); await page.screenshot({ path: SHOTS + '/phone_4_downloads.png' });
+ok(!PRIV.test(await page.evaluate(() => document.body.innerText)), 'phone downloads panel: no who-sees-it line');
 ok(await page.locator('[data-pm-dlx]').count() === 6, 'phone: the 6 downloads (plans · with my notes · my notes PDF / CSV · list PDF / CSV)');
 const ow = await page.evaluate(() => document.documentElement.scrollWidth); ok(ow <= 392, 'phone: no sideways scroll (' + ow + ')');
 await ctx.close();
@@ -227,6 +254,38 @@ const [dl] = await Promise.all([jp.waitForEvent('download'), jp.tap('[data-scope
 ok(/Scopes\.pdf$/.test(dl.suggestedFilename()), 'the scopes PDF downloads');
 await jp.screenshot({ path: SHOTS + '/phone_5_scopes.png' });
 await c2.close();
+
+// ── patch SUBTKVIEW: the CRM's 📐 Their takeoff (desktop + phone)
+for (const vp of [{ name: 'desktop', v: { width: 1366, height: 860 } }, { name: 'phone', v: { width: 390, height: 844 }, mobile: true }]) {
+  const c3 = await browser.newContext({ viewport: vp.v, isMobile: !!vp.mobile, hasTouch: !!vp.mobile, deviceScaleFactor: vp.mobile ? 2 : 1 }); const cp = await c3.newPage();
+  cp.on('pageerror', e => errors.push(String(e))); cp.on('dialog', d3 => { errors.push('dialog'); d3.dismiss(); });
+  BHASK.length = 0;
+  await cp.goto(BASE + '/__crm.html'); await cp.waitForSelector('[data-subtk-bar="J1"] [data-subtk-open="subA"]', { timeout: 10000 });
+  ok(await cp.locator('tr[data-be-bid="k1"] [data-subtk-row="subA"]').count() === 1 && await cp.locator('tr[data-be-bid="k2"] [data-subtk-row]').count() === 0, vp.name + ': "📐 Their takeoff" on the bid row of the sub who has one (not on the others)');
+  if (vp.mobile) await cp.tap('tr[data-be-bid="k1"] [data-subtk-row]'); else await cp.click('tr[data-be-bid="k1"] [data-subtk-row]');
+  await cp.waitForSelector('#gc-subtk [data-subtk-list]', { timeout: 10000 });
+  const txt = await cp.textContent('#gc-subtk');
+  ok(/Their takeoff — Sample Flooring Co\./.test(txt) && /Read only/.test(txt), vp.name + ': 📐 Their takeoff — the sub, marked 🔒 Read only');
+  ok(await cp.locator('#gc-subtk [data-subtk-item]').count() === 4 && /800 sq ft|800 SF/i.test(txt) && /40' ?0?"?/.test(txt) && /1\/4"=1'-0"/.test(txt) && /LVP — unit 2 living/.test(txt) && /Base — north wall/.test(txt), vp.name + ': measurements with labels, quantities and the scale each was measured at', txt.slice(0, 400));
+  ok(/Floor prep by others\?/.test(txt) && /Transition at the door/.test(txt) && /Highlight/.test(txt) && /Note/.test(txt), vp.name + ': highlights and text notes');
+  ok(/Ask GC about the floor prep\./.test(txt) && /880 SF/.test(txt) && /10%/.test(txt) && /Transition strips/.test(txt), vp.name + ': job notes + material list (10 % waste → 880 SF)');
+  ok(await cp.locator('#gc-subtk input, #gc-subtk textarea, #gc-subtk select, #gc-subtk [contenteditable]').count() === 0, vp.name + ': nothing to edit (read only)');
+  for (const x of ['notes', 'notescsv', 'list', 'listcsv']) { if (vp.mobile) await cp.tap('[data-subtk-x="' + x + '"]'); else await cp.click('[data-subtk-x="' + x + '"]'); }
+  const lastDl = await cp.evaluate(() => window.__gcSubTkLast);
+  ok(lastDl && /Sample Flooring Co\. - Made-up Clinic - material list\.csv|Sample Flooring Co\. - bid job - material list\.csv/.test(lastDl.name) && /"880"/.test(lastDl.text), vp.name + ': ⬇ notes PDF / CSV and material list PDF / CSV', lastDl && lastDl.name);
+  ok(BHASK.every(a => a.method === 'GET'), vp.name + ': only reads (GET) — nothing saved, nothing stamped', BHASK);
+  if (vp.mobile) { const w3 = await cp.evaluate(() => Math.max(document.documentElement.scrollWidth, document.getElementById('gc-subtk').scrollWidth)); ok(w3 <= 392, 'phone: no sideways scroll (' + w3 + ')'); }
+  await cp.screenshot({ path: SHOTS + '/' + vp.name + '_crm_their_takeoff.png' });
+  await cp.evaluate(() => { document.getElementById('gc-subtk').scrollTop = 99999; }); await cp.waitForTimeout(100);
+  await cp.screenshot({ path: SHOTS + '/' + vp.name + '_crm_their_takeoff_list.png' });
+  await cp.click('[data-subtk="close"]'); ok(!(await cp.locator('#gc-subtk').count()), vp.name + ': ✕ closes');
+  await cp.screenshot({ path: SHOTS + '/' + vp.name + '_crm_all_bids_bar.png' });
+  await c3.close();
+}
+{ const c4 = await browser.newContext({ viewport: { width: 1366, height: 860 } }); const dp = await c4.newPage(); dp.on('pageerror', e => errors.push(String(e)));
+  await dp.goto(BASE + '/__crm.html?job=DENY'); await dp.waitForTimeout(800);
+  ok(await dp.locator('[data-subtk-bar], [data-subtk-row]').count() === 0, 'a person the server refuses (a PM not on the job, …): nothing shown on 📊 All bids');
+  await c4.close(); }
 
 ok(errors.length === 0, 'no page errors / dialogs', errors);
 await browser.close(); server.close();

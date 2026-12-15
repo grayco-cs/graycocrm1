@@ -253483,6 +253483,8 @@ W._gcBigPlans = { paint: paint, load: load, state: S, upload: upload, archive: a
 <script src="threadwho-core.js"></script>   <!-- patch NOUNKNOWN: who a conversation is with (the server and the bid site use the same file) -->
 <script src="bidlevel-core.js"></script>   <!-- patch BIDLEVEL: ⚖ sub bid leveling — the shared rules (the server uses the same file) -->
 <script src="bidlevel-ui.js"></script>   <!-- patch BIDLEVEL: ⚖ Level bids (staff only) — window._gcBidLevel -->
+<script src="planmeasure-core.js"></script>   <!-- patch SUBTKVIEW: the plan-measure math + PDF / CSV (the bid site uses the same file) -->
+<script src="subtakeoff-ui.js"></script>   <!-- patch SUBTKVIEW: 📐 Their takeoff on 📊 All bids (staff by role, read only) — window._gcSubTk -->
 <script src="trades-core.js"></script>   <!-- patch SUBTRADES: the master trade list + service areas (the server and the bid site use the same file) -->
 <script src="subprice-core.js"></script>   <!-- patch SUBPRICE: what a sub does + their prices (the server and the bid site use the same file) -->
 <script id="gc-patch-bidsubs">
@@ -256110,6 +256112,7 @@ function draw(){
   try { if (W._gcBidNote && UI.bids) W._gcBidNote.decorateBe(box, UI.bids, UI.jobId, keyOf); } catch (e) {}
   try { if (W._gcBidHeld && UI.bids) W._gcBidHeld.paint(box, UI.held, UI.jobId); } catch (e) {}
   try { if (W._gcBidAmt && UI.bids) W._gcBidAmt.wire(box, UI.bids, UI.jobId); } catch (e) {}   /* patch BIDPDF3: 📎 See PDF / ✎ Enter amount */   /* patch BIDPDF2: ⏳ Needs estimator OK */   /* patch BIDNOTE: 💬 comment / ask the sub under each bid */
+  try { if (W._gcSubTk && UI.jobId) W._gcSubTk.paint(box, UI.jobId); } catch (e) {}   /* patch SUBTKVIEW: 📐 the subs' own takeoffs (staff by role, read only) */
 }
 /* 📋 the scope side by side: every item × every bid, differences on top */
 function scopeTable(g){

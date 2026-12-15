@@ -4156,7 +4156,7 @@ async function takeoffsAct(who, body){
   const id = T.rowId(owner, job, T.fileKey(file.name));
   if (op === 'get') { const r = await getRow('takeoffs', id);
     /* patch PLANTAKEOFF: the person's OWN material list + job notes (matlists) and their other plan files' notes / measurements (for "my notes
-       only") ride along on their own takeoff — never when GrayCo staff look at a sub's takeoff (body.sub): the material list stays the sub's */
+       only") ride along on their own takeoff — not on the bid site's staff look at a sub's takeoff (body.sub); staff see the list in the CRM (bid-hub ?subtakeoffs=, patch SUBTKVIEW) */
     if (!(who && who.isAdmin && body.sub != null)) {
       const got = await Promise.all([getRow('matlists', T.listId(owner, job)).catch(function(){ return null; }), listRows([eq('collection', 'takeoffs'), eq('user_id', owner), eq('job_id', job)]).catch(function(){ return []; })]);
       const doc = Object.assign({ v: 3, file: file, pages: {}, items: [] }, r ? r.data : {}), fk = T.fileKey(file.name);
@@ -4178,6 +4178,35 @@ async function takeoffsAct(who, body){
     return { ok: true, saved: d.items.length, updatedAt: d.updatedAt, totals: T.totals([d]) };
   }
   throw Fail(400, 'Unknown takeoff step.');
+}
+
+/* patch SUBTKVIEW (owner 12/15): GrayCo staff see each sub's own takeoff work on a bid job in the CRM (bid-hub ?subtakeoffs=, gated there
+   by role: owners / admins / executives, the office, estimators, the job's PM). READ ONLY: nothing here writes, logs or stamps anything,
+   so viewing leaves no trace the sub can see. Only sub accounts' rows (never GrayCo's own 'gc' / 'crm.*' takeoffs); no prices exist here. */
+async function tkStaffView(jobId, subId){
+  jobId = s(jobId); subId = s(subId); const T = TK();
+  if (!okId(jobId)) throw Fail(400, 'Which bid job?');
+  const isSubId = function(u){ return okId(u) && !/^(gc|crm\.)/.test(u); };
+  const who1 = async function(u){ const r = await getRow('users', u).catch(function(){ return null; }); const d = (r && r.data) || {};
+    return { id: u, name: s(d.name), company: s(d.company), email: s(d.email), trades: Array.isArray(d.trades) ? d.trades.map(s).slice(0, 12) : [] }; };
+  if (!subId) {
+    const rows = await Promise.all([listRows([eq('collection', 'takeoffs'), eq('job_id', jobId)]), listRows([eq('collection', 'matlists'), eq('job_id', jobId)])]);
+    const by = {};
+    rows[0].forEach(function(r){ const u = s(r.user_id); if (!isSubId(u)) return; const d = r.data || {}; const b = by[u] = by[u] || { files: 0, items: 0, rows: 0, notes: false, updatedAt: '' };
+      b.files++; b.items += Array.isArray(d.items) ? d.items.length : 0; if (s(d.updatedAt) > b.updatedAt) b.updatedAt = s(d.updatedAt); });
+    rows[1].forEach(function(r){ const u = s(r.user_id); if (!isSubId(u)) return; const d = r.data || {}; const b = by[u] = by[u] || { files: 0, items: 0, rows: 0, notes: false, updatedAt: '' };
+      b.rows = Array.isArray(d.rows) ? d.rows.length : 0; b.notes = !!s(d.notes); if (s(d.updatedAt) > b.updatedAt) b.updatedAt = s(d.updatedAt); });
+    const ids = Object.keys(by).filter(function(u){ const b = by[u]; return b.items || b.rows || b.notes; }).slice(0, 200);
+    const subs = await Promise.all(ids.map(async function(u){ return Object.assign(await who1(u), by[u]); }));
+    return { ok: true, jobId: jobId, subs: subs.sort(function(a, b){ return s(b.updatedAt).localeCompare(s(a.updatedAt)); }) };
+  }
+  if (!isSubId(subId)) throw Fail(400, 'Pick a sub.');
+  const got = await Promise.all([listRows([eq('collection', 'takeoffs'), eq('user_id', subId), eq('job_id', jobId)]), getRow('matlists', T.listId(subId, jobId)).catch(function(){ return null; }), who1(subId)]);
+  const docs = got[0].map(function(r){ return r.data || {}; }).filter(function(d){ return d.file && Array.isArray(d.items); })
+    .map(function(d){ return { file: { name: s(d.file.name), type: s(d.file.type) }, pages: d.pages || {}, items: d.items, updatedAt: s(d.updatedAt) }; })
+    .sort(function(a, b){ return a.file.name.localeCompare(b.file.name); });
+  const L = got[1] && got[1].data ? got[1].data : { v: 1, rows: [], notes: '' };
+  return { ok: true, jobId: jobId, sub: got[2], docs: docs, matList: { rows: Array.isArray(L.rows) ? L.rows : [], notes: s(L.notes), updatedAt: s(L.updatedAt) }, readOnly: true };
 }
 
 /* patch SUBMSG (owner 11/20): the bid site's Messages and the CRM job's messages are one conversation.
@@ -5073,6 +5102,7 @@ exports._hub = { storagePut: function(){ return storagePut.apply(null, arguments
   appTip: appTip, autoOpened: autoOpened, crmPapersOf: function(){ return crmPapersOf.apply(null, arguments); }, mergeCrm: mergeCrm, kvListUpd, matReqsOpen, matReqDecide, inviteSend, withSupplierMaterials, noPrices, crmSiteWalkPush, poSync, poData, poView, poLink, poCands, poCacheClear: function(){ poCache = null; kvCache = null; }, kvRead, listRows, eq, inList, getRow, upsertRows, rowFor, crmSubs, crmData, crmSubList, sendMail, mailHtml, esc, okEmail, PORTAL_ORIGIN, saveCollection, isGone, subJobView, subPlans, plansOf, subScope, signAll, isDraft, papersMissing, plansImport, plansGuess, bidLines,
   requestPlans, planReqAct, planReqsFor, notifyPlanRequests, subReqView, planReqContacts, planAskContacts, subPlanContact, subPlanGate, requestJobPlans, jobPlanReqState, subBoss: async function(ctx){ return (await spCtx(ctx || {})).isBoss; }, SP_OFFICE, prOpen, plansCount, pmShown };   /* patch PLANREQ */   /* patch SYS2: + the Q&A save, the sub view, plans · patch SUBBIDS: + subScope / signAll / isDraft (the sub portal's 📋 Jobs to bid) */
 exports._hub.bidmanual = { bmRole, bmAccount, bmCustomer, bidParts, bidManual, bidInvite, bmInviteSend, bmLinkSignup, bmQuotePo, bidManualEdit, bidManualWithdraw, bidManualGone, bmGone };   /* patch BIDMANUAL */
+exports._hub.tkStaffView = tkStaffView;   /* patch SUBTKVIEW */
 exports._hub.whoAmI = whoAmI;   /* patch SUBREVIEW: the portal's "open signed in" from the bid site checks the same sign-in rules */
 exports._hub.subReplyIn = subReplyIn;   /* patch SUBREPLY */
 exports._hub.pendingBidder = pendingBidder;   /* patch PORTALOPEN */

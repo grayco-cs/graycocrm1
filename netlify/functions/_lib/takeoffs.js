@@ -9,7 +9,7 @@
             height, depth, text } ], updatedAt, by }
      ppf = page units (PDF points / image pixels) per real foot; type = line (LF) · rect / area (SF + perimeter LF) · count (EA) · note.
      height (ft) on a line → wall SF = LF × height · depth (in) on an area → CY = SF × depth ÷ 12 ÷ 27.
-   Nothing here holds a price. A takeoff is private to its owner; the server never lists one owner's takeoffs to another. */
+   Nothing here holds a price. The server never lists one sub's takeoffs to another sub; GrayCo staff see them read-only by role (patch SUBTKVIEW). */
 'use strict';
 const crypto = require('crypto');
 

@@ -43,7 +43,7 @@
   var L = {
     en: { close: 'Close', pan: 'Pan', line: 'Linear', wall: 'Wall', perimeter: 'Perimeter', area: 'Area', roof: 'Roof', count: 'Count', note: 'Note', scale: 'Scale',
       sheets: 'Sheets', sheet: 'Sheet', totals: 'Totals', noScale: '⚠ Set scale', scaleOf: 'Scale', loading: 'Loading plan…', loadErr: 'This plan could not be opened.',
-      saved: 'Saved ✓', saving: 'Saving…', saveErr: 'Not saved — tap to retry', readOnly: 'Read-only', private: 'Only you and GrayCo see your takeoff.',
+      saved: 'Saved ✓', saving: 'Saving…', saveErr: 'Not saved — tap to retry', readOnly: 'Read-only',
       found: 'Scale found on this sheet:', use: '✓ Use it', other: 'Choose another', pickScale: 'Pick the sheet scale', arch: 'Architectural', eng: 'Engineering', custom: 'Custom',
       customHint: 'Paper inches = real feet', setIt: 'Set scale', calib: 'Measure a known length', calibHint: 'Click both ends of a dimension you know (a wall with a number on it).',
       calib2: 'Now click the other end.', realLen: 'Real length (e.g. 100\' or 12\' 4 3/8")', allSheets: 'Also use on sheets with no scale yet', current: 'This sheet:',
@@ -53,7 +53,7 @@
       deduct: '− Add cut-out / deduct', deducts: 'Cut-outs', gross: 'Gross', net: 'Net', del: '🗑 Delete', done: 'Done', none: 'Nothing measured yet. Pick a tool below.',
       csv: '⬇ CSV', pdf: '⬇ PDF summary', byTool: 'Running totals', byName: 'By name', items: 'Every measurement', ortho: '⊾ 90°', undo: 'Undo', redo: 'Redo',
       dl: '⬇ Download', measure: '📐 Measure', rotate: 'Rotate', fit: 'Fit', squares: 'squares', setFirst: 'Set this sheet\'s scale first (📐 Scale).', ea: 'EA', wallSf: 'wall', sloped: 'sloped', plan: 'plan',
-      highlight: 'Highlight', tapHighlight: 'Tap one corner, then the opposite corner.', text: 'Text', list: 'My material list', listBtn: '📋 List', listPriv: 'Only you see your material list and notes.',
+      highlight: 'Highlight', tapHighlight: 'Tap one corner, then the opposite corner.', text: 'Text', list: 'My material list', listBtn: '📋 List',
       item: 'Item / material', qty: 'Qty', unit: 'Unit', waste: 'Waste %', withWaste: 'with waste', addRow: '+ Add a row', jobNotes: 'My notes for this job', toList: '📋 Add to my material list', onList: '📋 Update on my material list',
       added: 'Added to your material list', from: 'from', noRows: 'Nothing on your list yet. Add a row, or open a measurement and tap "Add to my material list".',
       dls: 'Downloads', dlBtn: '⬇', dlPlans: '⬇ Plans (no notes)', dlMarked: '⬇ Plans with my notes (PDF)', dlNotes: '⬇ My notes only (PDF)', dlNotesCsv: '⬇ My notes only (CSV)', dlList: '⬇ My material list (PDF)', dlListCsv: '⬇ My material list (CSV)',
@@ -63,7 +63,7 @@
       resized: 'is not a standard plan sheet size — the PDF may have been resized, so the printed scale may be off. Check it against a known dimension.', check: '📏 Check with a known dimension', usedScale: 'Measured at' },
     es: { close: 'Cerrar', pan: 'Mover', line: 'Lineal', wall: 'Muro', perimeter: 'Perímetro', area: 'Área', roof: 'Techo', count: 'Contar', note: 'Nota', scale: 'Escala',
       sheets: 'Hojas', sheet: 'Hoja', totals: 'Totales', noScale: '⚠ Ponga escala', scaleOf: 'Escala', loading: 'Cargando plano…', loadErr: 'No se pudo abrir este plano.',
-      saved: 'Guardado ✓', saving: 'Guardando…', saveErr: 'No guardado — toque para reintentar', readOnly: 'Solo lectura', private: 'Solo usted y GrayCo ven su medición.',
+      saved: 'Guardado ✓', saving: 'Guardando…', saveErr: 'No guardado — toque para reintentar', readOnly: 'Solo lectura',
       found: 'Escala encontrada en la hoja:', use: '✓ Usarla', other: 'Escoger otra', pickScale: 'Escoja la escala de la hoja', arch: 'Arquitectónica', eng: 'Ingeniería', custom: 'Otra',
       customHint: 'Pulgadas en papel = pies reales', setIt: 'Poner escala', calib: 'Medir un largo conocido', calibHint: 'Haga clic en los dos extremos de una medida que conoce.',
       calib2: 'Ahora el otro extremo.', realLen: 'Largo real (ej. 100\' o 12\' 4 3/8")', allSheets: 'Usar también en hojas sin escala', current: 'Esta hoja:',
@@ -73,7 +73,7 @@
       deduct: '− Agregar recorte', deducts: 'Recortes', gross: 'Bruto', net: 'Neto', del: '🗑 Borrar', done: 'Listo', none: 'Nada medido todavía. Escoja una herramienta abajo.',
       csv: '⬇ CSV', pdf: '⬇ Resumen PDF', byTool: 'Totales', byName: 'Por nombre', items: 'Todas las mediciones', ortho: '⊾ 90°', undo: 'Deshacer', redo: 'Rehacer',
       dl: '⬇ Descargar', measure: '📐 Medir', rotate: 'Girar', fit: 'Ajustar', squares: 'cuadros', setFirst: 'Ponga primero la escala de esta hoja (📐 Escala).', ea: 'EA', wallSf: 'muro', sloped: 'inclinado', plan: 'plano',
-      highlight: 'Resaltar', tapHighlight: 'Toque una esquina y luego la esquina opuesta.', text: 'Texto', list: 'Mi lista de materiales', listBtn: '📋 Lista', listPriv: 'Solo usted ve su lista de materiales y sus notas.',
+      highlight: 'Resaltar', tapHighlight: 'Toque una esquina y luego la esquina opuesta.', text: 'Texto', list: 'Mi lista de materiales', listBtn: '📋 Lista',
       item: 'Artículo / material', qty: 'Cant.', unit: 'Unidad', waste: 'Desperdicio %', withWaste: 'con desperdicio', addRow: '+ Agregar fila', jobNotes: 'Mis notas de este trabajo', toList: '📋 Agregar a mi lista de materiales', onList: '📋 Actualizar en mi lista',
       added: 'Agregado a su lista de materiales', from: 'de', noRows: 'Su lista está vacía. Agregue una fila, o abra una medición y toque "Agregar a mi lista de materiales".',
       dls: 'Descargas', dlBtn: '⬇', dlPlans: '⬇ Planos (sin notas)', dlMarked: '⬇ Planos con mis notas (PDF)', dlNotes: '⬇ Solo mis notas (PDF)', dlNotesCsv: '⬇ Solo mis notas (CSV)', dlList: '⬇ Mi lista de materiales (PDF)', dlListCsv: '⬇ Mi lista de materiales (CSV)',
@@ -326,7 +326,7 @@
     var saveEl = h('span', { 'data-pm-save': '' });
     function renderSave() {
       saveEl.setAttribute('data-pm-save', S.save || '');
-      saveEl.textContent = RO ? '🔒 ' + t.readOnly + (opts.ownerLabel ? ' — ' + opts.ownerLabel : '') : S.save === 'saved' ? t.saved : S.save === 'saving' ? t.saving : S.save === 'err' ? t.saveErr : (opts.staff ? (opts.staffNote || '') : t.private);
+      saveEl.textContent = RO ? '🔒 ' + t.readOnly + (opts.ownerLabel ? ' — ' + opts.ownerLabel : '') : S.save === 'saved' ? t.saved : S.save === 'saving' ? t.saving : S.save === 'err' ? t.saveErr : (opts.staff ? (opts.staffNote || '') : '');
       saveEl.style.cursor = S.save === 'err' ? 'pointer' : ''; saveEl.style.color = S.save === 'err' ? '#B91C1C' : '';
     }
     saveEl.addEventListener('click', function () { if (S.save === 'err') { S.dirty = true; doSave(); } });
@@ -703,7 +703,6 @@
       var L = S.list, F = C();
       if (narrow()) panel.appendChild(h('div', { style: 'text-align:right' }, [h('button', { type: 'button', class: 'gcpm-b', text: '✕', on: { click: function () { S.panel = ''; renderPanel(); renderTop(); } } })]));
       panel.appendChild(h('h4', { text: '📋 ' + t.list }));
-      panel.appendChild(h('div', { class: 'gcpm-mute', style: 'margin-bottom:6px', text: '🔒 ' + t.listPriv }));
       if (!L.rows.length) panel.appendChild(h('div', { class: 'gcpm-mute', 'data-pm-listempty': '1', text: t.noRows }));
       L.rows.forEach(function (r, i) {
         var tot = h('span', { class: 'gcpm-mute', 'data-pm-lwaste': r.id });
@@ -740,7 +739,6 @@
       panel.appendChild(b('notes', t.dlNotes, dlNotes));
       panel.appendChild(b('notescsv', t.dlNotesCsv, dlNotesCsv));
       if (S.list) { panel.appendChild(b('list', t.dlList, dlListPdf)); panel.appendChild(b('listcsv', t.dlListCsv, dlListCsv)); }
-      panel.appendChild(h('div', { class: 'gcpm-mute', style: 'margin-top:6px', text: RO ? '' : '🔒 ' + t.listPriv }));
     }
     function jobName() { return opts.jobName || ''; }
     function allDocs() { var cur = docOut(); cur.file = { name: file.name, type: file.type || '' }; return [cur].concat((S.jobDocs || []).map(function (d) { var p2 = JSON.parse(JSON.stringify(d.pages || {})); return { file: d.file, pages: p2, items: d.items || [] }; })); }

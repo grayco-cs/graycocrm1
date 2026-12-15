@@ -5,7 +5,9 @@
 //      the same version not copied twice, a newer Drive version re-copied (old archived), the public download + Google's virus-scan page,
 //      refused → link kept + staff log, link taken off → copies hidden at once and archived, staff 🗑 → not copied back.
 //   2. the hand-off: signed background run (bad signature 403), a sub's load hands off / runs inline time-boxed.
-//   3. takeoffs: the sub's material list + job notes saved with their takeoff, private (another sub / GrayCo staff never get it), scale kept.
+//   3. takeoffs: the sub's material list + job notes saved with their takeoff (another sub never gets it), scale kept.
+//   5. SUBTKVIEW (owner 12/15): GrayCo staff see each sub's takeoff + list in the CRM, read only, by role (admin / exec / office / estimator / the job's PM);
+//      a PM not on the job, a sub, another sub: no. The portal says nothing about who sees a takeoff.
 //   4. scope pack: the sub's own scopes as PDFs + files (no bid form, no staff-only file, no $).
 import { createRequire } from 'module'; import path from 'path'; import crypto from 'crypto'; import fs from 'fs'; import { fileURLToPath } from 'url';
 const require = createRequire(import.meta.url);
@@ -198,7 +200,7 @@ ok(g.doc.matList.rows.length === 1, 'a save from another open plan (list not cha
 const gB = await PM.takeoffsAct(subB, { op: 'get', jobId: 'J1', file: fileA });
 ok(gB.doc === null, 'sub B gets nothing of sub A\'s (no takeoff, no list, no notes)', gB);
 const gS = await PM.takeoffsAct(staff, { op: 'get', jobId: 'J1', file: fileA, sub: 'subA' });
-ok(gS.doc && gS.doc.items.length === 2 && gS.doc.matList === undefined && gS.doc.jobDocs === undefined, 'GrayCo staff looking at sub A\'s takeoff (read-only) never get their material list / notes');
+ok(gS.doc && gS.doc.items.length === 2 && gS.doc.matList === undefined && gS.doc.jobDocs === undefined, 'the bid site\'s staff look at sub A\'s takeoff stays takeoff-only, read-only (the list is shown in the CRM\'s 📐 Their takeoff)');
 let err = ''; try { await PM.takeoffsAct(staff, { op: 'put', jobId: 'J1', file: fileA, sub: 'subA', doc: docA }); } catch (e) { err = e.message; }
 ok(/read-only/.test(err), 'and can not save over it');
 ok(!SPT.match(/'matlists'/g).some(() => false) && !/COLLECTIONS = \[[^\]]*matlists/.test(SPT) && !/KEYED = \[[^\]]*matlists/.test(SPT), 'material lists are not a loadable key (only takeoffs reads them, for their owner)');
@@ -239,8 +241,43 @@ put('plans', 'JT', { items: [{ name: 'T.pdf', type: 'application/pdf', fileRef: 
 const gC = await PM.takeoffsAct(freshSub, { op: 'get', jobId: 'JT', file: { name: 'T.pdf', type: 'application/pdf' } });
 ok(gC.doc === null, 'a sub\'s takeoff tools start empty — nothing pre-filled from GrayCo\'s takeoff (no measurements, no material list)', gC);
 
+/* ── 5. SUBTKVIEW: the subs' takeoffs in the CRM (staff by role, read only) ── */
+const KV5 = { users: [{ email: 'pm.on@grayco.test', name: 'Made-up PM One', role: 'Project Manager', active: true }, { email: 'pm.off@grayco.test', name: 'Made-up PM Two', role: 'Project Manager', active: true },
+  { email: 'super@grayco.test', name: 'Made-up Super', role: 'Superintendent', active: true }], projects: [], leads: [] };
+const f5 = globalThis.fetch;
+globalThis.fetch = async (u, o = {}) => { const url = new URL(String(u)); if (url.pathname.endsWith('/gc_kv')) { const want = /in\.\((.*)\)/.exec(decodeURIComponent(url.search))[1].split(',').map(x => x.replace(/"/g, ''));
+  return R(200, want.filter(k => KV5[k]).map(k => ({ key: k, value: KV5[k], updated_at: '2026-12-15T00:00:00Z' }))); } return f5(u, o); };
+put('users', 'subA', { id: 'subA', role: 'sub', email: 'a@sub.test', company: 'Made-up Floors LLC', name: 'Ann Example' });
+put('users', 'subB', { id: 'subB', role: 'sub', email: 'b@sub.test', company: 'Other Floors Co' });
+const BHM = require(ROOT + '/netlify/functions/bid-hub.js'), may = BHM._test.mayTakeoffs;
+const jobPm = Object.assign({}, job3, { pmEmail: 'pm.on@grayco.test' });
+const roles = { admin: { email: 'own@grayco.test', admin: true }, exec: { email: 'ex@grayco.test', tier: 'executive' }, office: { email: 'office@grayco.test', office: true }, est: { email: 'est@grayco.test', estimator: true },
+  pmOn: { email: 'pm.on@grayco.test', role: 'staff' }, pmOff: { email: 'pm.off@grayco.test', role: 'staff' }, sup: { email: 'super@grayco.test', role: 'staff', pmEmail: 'super@grayco.test' } };
+const seen = {}; for (const k in roles) seen[k] = await may(roles[k], jobPm);
+ok(seen.admin && seen.exec && seen.office && seen.est, 'Owners / admins, Executives, the office and estimators see the subs\' takeoffs', seen);
+ok(seen.pmOn === true, 'the job\'s own PM (role + the job\'s PM assignment) sees them', seen);
+ok(seen.pmOff === false && seen.sup === false, 'a PM not on the job, a superintendent: no', seen);
+ok(/if \(q\.subtakeoffs\)[\s\S]{0,400}mayTakeoffs\(who, jt\)[\s\S]{0,300}tkStaffView/.test(BH) && /const who = await whoIs\(event\); if \(!who\.ok\)/.test(BH), 'bid-hub ?subtakeoffs= checks the role before reading (bid-hub answers GrayCo staff sign-ins only — a sub\'s sign-in is refused)');
+ok(!/subtakeoffs|tkStaffView/.test(SPT.replace(/async function tkStaffView[\s\S]*?\n}\n/, '').replace(/exports\._hub\.tkStaffView = tkStaffView;/, '').replace(/\/\*[\s\S]*?\*\//g, '')), 'the bid site (subs, other subs) has no way to call it: no subportal action reads another person\'s takeoff list');
+const vl = await HUB.tkStaffView('J1');
+ok(vl.ok && vl.subs.length === 1 && vl.subs[0].id === 'subA' && vl.subs[0].company === 'Made-up Floors LLC' && vl.subs[0].items === 3 && vl.subs[0].rows === 1 && vl.subs[0].notes === true, 'the job\'s list: the subs who measured / kept a list (company, counts)', vl.subs);
+const vs = await HUB.tkStaffView('J1', 'subA'), vsTxt = JSON.stringify(vs);
+ok(vs.readOnly && vs.docs.length === 2 && vs.docs.find(d => d.file.name === 'A-Arch Set.pdf').items.find(i => i.id === 'm1').scale === '1/4"=1\'' && vs.docs.find(d => d.file.name === 'A-Arch Set.pdf').pages[1].label === '1/4"=1\'', 'one sub: every plan file\'s measurements with labels and the scale used', vs.docs.map(d => d.file.name));
+ok(/Check with GC/.test(vsTxt) && /Gate code at office/.test(vsTxt) && vs.matList.notes === 'Ask about transitions\nSecond line' && vs.matList.rows[0].waste === 10 && vs.matList.rows[0].qty === 200, 'highlights / text notes, job notes and the material list (with waste %)');
+ok(!/"gc"|crm\./.test(JSON.stringify(vl.subs.map(x => x.id))) && (await HUB.tkStaffView('J1', 'subB')).docs.length === 0, 'only that sub\'s own rows (another sub\'s view is empty here; GrayCo\'s own takeoffs never listed)');
+let e5 = ''; try { await HUB.tkStaffView('J1', 'gc'); } catch (e) { e5 = String(e.status); } ok(e5 === '400', 'GrayCo\'s own takeoff is not a "sub" here');
+const before5 = JSON.stringify([...DB.entries()]); await HUB.tkStaffView('J1'); await HUB.tkStaffView('J1', 'subA');
+ok(JSON.stringify([...DB.entries()]) === before5 && !/upsertRows|staffLog|audit/.test((SPT.match(/async function tkStaffView[\s\S]*?\n}\n/) || [''])[0]), 'viewing writes nothing (no stamp, no log the sub could see)');
+const C5 = require(ROOT + '/planmeasure-core.js'), lp = C5.listPdf(vs.matList, { title: 'Made-up Floors LLC — material list', job: 'X' }), np = C5.notesPdf(vs.docs, vs.matList, { title: 'Made-up Floors LLC — plan notes' });
+ok(lp.startsWith('%PDF-1.4') && lp.includes('Made-up Floors LLC - material list') && /220/.test(lp) && np.includes('Made-up Floors LLC - plan notes') && np.includes('Check with GC') && C5.listCsv(vs.matList).includes('"220"') && C5.notesCsv(vs.docs).includes('Gate code at office'), 'staff downloads: notes PDF / CSV and material list PDF / CSV (waste added: 200 SF + 10 % = 220)');
+const UIJS = fs.readFileSync(ROOT + '/subtakeoff-ui.js', 'utf8'), IDX = fs.readFileSync(ROOT + '/index.html', 'utf8');
+ok(IDX.includes('<script src="subtakeoff-ui.js"></script>') && IDX.includes('<script src="planmeasure-core.js"></script>') && /W\._gcSubTk\.paint\(box, UI\.jobId\)/.test(IDX) && /subtakeoffs=/.test(UIJS) && !/method: 'POST'|op: '/.test(UIJS), 'CRM: 📐 Their takeoff on 📊 All bids, GET only (no save)');
+const PMJS = fs.readFileSync(ROOT + '/planmeasure.js', 'utf8'), SDL = fs.readFileSync(ROOT + '/scopedl.js', 'utf8');
+ok(!/Only you|never see|Only you and GrayCo|Solo usted|nunca ve|listPriv/.test(PMJS.replace(/\/\*[\s\S]*?\*\//g, '')) && !/Only you|never see/.test(SDL), 'the portal says nothing about who sees a takeoff / list / notes (no "Only you", no "never see")');
+globalThis.fetch = f5;
+
 /* ── rules ── */
-const NEW = ['netlify/functions/_lib/drivepdf.js', 'netlify/functions/drivepdf-background.js', 'scopedl.js', 'planmeasure.js', 'planmeasure-core.js'].map(f => fs.readFileSync(ROOT + '/' + f, 'utf8')).join('\n');
+const NEW = ['netlify/functions/_lib/drivepdf.js', 'netlify/functions/drivepdf-background.js', 'scopedl.js', 'subtakeoff-ui.js', 'planmeasure.js', 'planmeasure-core.js'].map(f => fs.readFileSync(ROOT + '/' + f, 'utf8')).join('\n');
 ok(!/\b(alert|confirm|prompt)\s*\(/.test(NEW.replace(/\/\*[\s\S]*?\*\//g, '')) && !/setInterval\s*\(/.test(NEW), 'no alert / confirm / prompt, no interval timers');
 ok(!/claude-|sonnet|opus|haiku/i.test(NEW) && !/BEGIN (RSA )?PRIVATE KEY/.test(NEW), 'no model names, no keys in the files');
 console.log('\n' + (fail ? 'FAIL' : 'PASS') + ' PLANTAKEOFF_fn ' + pass + '/' + (pass + fail)); process.exit(fail ? 1 : 0);
