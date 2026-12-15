@@ -2194,6 +2194,7 @@ async function pBidJobs(sub){
   sc.myBids.forEach(function(r){ if (s(r.user_id) === s(c.profile.id)) mine[s(r.job_id)] = r.data || {}; });
   let bnT = {}; try { bnT = await require('./_lib/bidnote.js').portalMine(c.who, sc, mine); } catch (e) { bnT = {}; }   /* patch BIDNOTE: GrayCo's notes on their bid; their e-mailed bid shows as theirs */
   const ids = Object.keys(sc.jobs);
+  try { await require('./_lib/driveopen.js').sweep(ids.map(function(id){ return sc.jobs[id].data; }), 4000); } catch (e) {}   /* patch DRIVEOPEN3: subs on portal.grayco-cs.com (📋 Jobs to bid) — their jobs' Drive links open for anyone with the link, like the bid site */
   const plans = {}, planRaw = {};   /* patch BIDFORM */
   if (ids.length) {
     const H2 = HUB(), rows = await H2.listRows([H2.eq('collection', 'plans'), H2.inList('id', ids)]);
