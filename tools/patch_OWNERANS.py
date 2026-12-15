@@ -7,6 +7,9 @@
      (the master list itself is /trades-core.js — loaded by the page, not inlined).
   3. "Pre-bid alerts for priority 10": ⚙ 🔔 Who gets alerts gets "🚶 Pre-bid alerts — only for bids at priority [10 … 1]" (saved with the
      rest as prebidMin, _lib/route.js; default 10 = the top priority; 1 = every bid). "Back to the defaults" → 10.
+  6. "Sure we can do the undo on emails 10 seconds": the CRM's ✉️ New e-mail box (window._gcCompose) waits 10 s with a "Sending… Undo"
+     toast before it posts to send-email; Undo reopens the e-mail unsent; leaving / hiding the page sends it at once (keepalive). The
+     block is tools/ownerans_mailundo_block.js (the region from "q('._cmSend').onclick" up to the focus line is replaced with it).
 Every step is guarded by its own new text; a second run prints "already patched".
 """
 import os, sys
@@ -34,9 +37,26 @@ STEPS = [
    "save({ targets: {}, bigMoney: d0.bigDefault || 5000, prebidMin: d0.prebidMinDefault || 10 }"),
 ]
 
+REGIONS = [
+  ('6 COMPOSE mail undo', "  q('._cmSend').onclick = function(){\n",
+   "  ST.call(window, function(){ var f = o.to ? q('._cmBody') : q('._cmTo'); try{ f.focus(); }catch(e){} }, 50);\n",
+   'tools/ownerans_mailundo_block.js', 'patch OWNERANS (owner 12/15: "Sure we can do the undo on emails 10 seconds")'),
+]
+
 def main():
     src = open(path, encoding='utf-8').read()
     done = 0
+    for name, a, b, rel, mark in REGIONS:
+        block = open(os.path.join(ROOT, rel), encoding='utf-8').read()
+        if not block.endswith('\n'): block += '\n'
+        if mark in src:
+            continue
+        assert src.count(a) == 1 and src.count(b) == 1, name
+        i = src.index(a); j = src.index(b)
+        assert i < j and j - i < 6000, name
+        src = src[:i] + block + src[j:]
+        done += 1
+        print('patched: ' + name)
     for name, old, new in STEPS:
         if new in src:
             continue
