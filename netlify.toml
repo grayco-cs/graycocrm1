@@ -303,6 +303,18 @@
   status = 404
   force = true
 
+# The Claude memory file and settings (how we work, owner decisions) are not public
+[[redirects]]
+  from = "/CLAUDE.md"
+  to = "/404-not-public"
+  status = 404
+  force = true
+[[redirects]]
+  from = "/.claude/*"
+  to = "/404-not-public"
+  status = 404
+  force = true
+
 # patch TRAIN2: the training videos are staff-only (function training-video); the old public address answers 404
 [[redirects]]
   from = "/training/*"

@@ -1,0 +1,55 @@
+# GrayCo CRM — memory for Claude sessions
+
+Read this first. It is the owner's standing instructions; they hold in every session. Never put secrets, keys, e-mails, phone numbers,
+tax IDs, bank/card numbers or live amounts in this file.
+
+## The business and the sites
+- GrayCo Construction Services (Memphis area; also GrayCo Mitigation and GrayCo Environmental). Owner: Wesley (Admin). Owner 2: Nick (Admin).
+- crm.grayco-cs.com: the staff CRM (index.html). portal.grayco-cs.com: customers and subs (portal.html, portal-app.js).
+  bids.grayco-cs.com: the sub bid site (built from subportal-app/ into subportal/).
+- Server code: netlify/functions/ (Netlify, publish = "."; every repo file is public unless netlify.toml answers 404 for it).
+- Database: Supabase. Never read or write live data from a session; tests use made-up data only.
+
+## How the owner wants to work
+- "Everything automated; PMs are the faces who talk to people and approve." Do the busy work; ask the owner only real decisions,
+  short and plain (yes/no or one line). Fix errors quietly; talk about features and decisions.
+- Usage must stay low: few, meaningful checks. Each new test runs once, plus one rerun on failure.
+- Say "live" only when it is live and checked. Screenshots before anything goes live.
+- Push to main (= live) only with the owner's OK for that change.
+
+## Product rules (never break)
+- Gate by ROLE, never by a person's name. Archive, never purge or delete.
+- Never contact customers automatically or in a new way unless the owner approved it. Data-entry mode pauses customer
+  automations until 2027-01-01 (welcome texts and portal invites go out only as admin/office approval cards).
+- Quiet hours: employees 6 PM–7 AM, owners until 9 PM. Manual texts are exempt.
+- Prices, margins and all takeoff data are staff-only. Never show sub data to customers or to other subs.
+  Bid info is for the company only (never how or where we bid).
+- Never invent labor, prices or quantities: unknown = "Needs info", labor = "Sub needed", prices only from the Rate Book /
+  Products (else "price needed"). Past job prices are NOT our prices.
+- Supers see no money (contract, invoices, COs). Admins and office close out any job; PMs close their own.
+- Licensed trades (Electrical, HVAC, new-construction Plumbing): never block sign-up; block the AWARD until the license is on file.
+- Staff UI: no navy, no alert()/confirm()/prompt(). No new browser timers that call the cloud (server scheduled functions are fine).
+- No model names in code, UI or commits. No secrets in files; never print keys. Never ask the owner to paste tokens in chat.
+
+## How code changes are made
+- index.html is changed only by idempotent `tools/patch_X.py` scripts (a second run says "already patched"). If a block has a
+  `tools/*.js` word-for-word copy, update both. `index.html` must carry `netlify/functions/_lib/automations.js` word for word
+  (tools/patch_AUTOREGSYNC.py).
+- Bid site: edit subportal-app/src, build to a temp folder, copy only new `assets/index-*.js` into subportal/assets (old bundles stay),
+  then point subportal/index.html at it with tools/patch_PLANMEASURE.py (update its NEW name).
+- Checks before a push: the syntax checker on index.html (0 bad), `node --check` on changed JS, a secret scan, the relevant tests
+  (NODE_PATH=/opt/node22/lib/node_modules, TZ=America/Chicago). Never run tools/tests/test_SUBINV.mjs.
+- Release: version `33.554-<date>-rNNN` in index.html (every place) and version.txt; push HEAD:main only when origin/main is an
+  ancestor; then wait for crm.grayco-cs.com/version.txt to show it and run one live check (CRM desktop + phone, portal, bids).
+- Git: work on claude/* branches; no bare `git stash`; no PRs; GitHub only via `gh api` (REST).
+
+## Owner decisions worth remembering
+- Drive links open for anyone automatically; sub scopes are materials only; staff see subs' takeoffs silently; subs keep 50 MB uploads.
+- All receipts go into the CRM (unsure → office notification); no double counting; retainage per job, default 0.
+- Non-hourly staff, subs and customers stay signed in; hourly staff sign in as today.
+- Septic is its own trade. Pre-bid alerts for priority 10 only. Hide QuickBooks wording. No bug-report button.
+- Store prices (Home Depot, Lowe's and listed suppliers) are checked monthly; changes over 10% wait in Approvals.
+- Electrical calculator defaults OK'd: 20 A general receptacles, a 20 A circuit per bathroom, smoke alarms on their own circuit.
+- Plan builder "Send to Estimate Builder": one estimate with a section per trade.
+- Marketing tab tools are for the Marketing Manager and admins; nothing posts by itself.
+- Setup list (owner to-dos) lives in the claude.ai artifact the owner uses each morning; one-time CRM clicks become ✅ Approvals cards.
