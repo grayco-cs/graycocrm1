@@ -150591,7 +150591,7 @@ W._gcAppLeadNote = function(){
   } catch (e) {}
 };
 /* expired: the bid date went by over a week ago and it was never submitted */
-function expiredBid(l){ var ms = dueMs(l && l.bidDue); return !!(l && validDue(l.bidDue) && isFinite(ms) && Date.now() - ms > 0 /*LEADPASTDUE*/ && !/submit|won|lost/i.test(s(l.bidStatus) + ' ' + s(l.stage))); }
+function expiredBid(l){ var ms = dueMs(l && l.bidDue); return !!(l && validDue(l.bidDue) && isFinite(ms) && Date.now() - ms > 0 /*LEADPASTDUE*/ && !/submit|won|lost/i.test(s(l.bidStatus) + ' ' + s(l.stage)) && !(W._gcLeadReopen && W._gcLeadReopen.waivesDue(l, ms))); }   /* patch REOPENLEAD */
 W._gcBidExpired = expiredBid;
 W._gcLaLeads = function(){ return arr(LEADS); };   /* patch HOT2: the leads LA already holds, for 🧮 Estimating's count */
 var STATUSES = ['Reviewing', 'Estimating', 'Submitted', 'Won', 'Lost', 'No bid'];
@@ -150813,7 +150813,7 @@ function saveDue(id, due, notBidding, more){
     var i = -1; list.forEach(function(l, k){ if (l && l.id === id) i = k; }); if (i < 0) return null;
     var l = Object.assign({}, list[i]); was = s(l.bidDue); inboxId = s((typeof W._gcOwnInboxId === 'function' ? W._gcOwnInboxId(l) : s(l.inboxId)));   /* patch LEADFIX-1b */
     var same = s(l.bidDue) === due && !!l.notBidding === !!notBidding && DUE_FIELDS.every(function(f){ return more[f] == null || s(l[f]) === s(more[f]); }) && (more.dueUnknown == null || !!l.dueUnknown === !!more.dueUnknown) && (more.bidStatus == null || s(l.bidStatus) === s(more.bidStatus));
-    if (same) return null;
+    if (same && !more.__reopen) return null;   /* patch REOPENLEAD */
     if (s(l.bidDue) !== due) {
       if (l.inboxId && !l.bidDueManual) l.bidDueInboxWas = s(l.bidDue);   /* LD2's import keeps a typed date unless the inbox's own date changes */
       if (s(l.bidDue)) l.bidDueWas = s(l.bidDue);
@@ -150823,6 +150823,7 @@ function saveDue(id, due, notBidding, more){
     if (more.dueUnknown != null) { if (more.dueUnknown) l.dueUnknown = true; else delete l.dueUnknown; sent.dueUnknown = !!more.dueUnknown; }
     if (notBidding) { l.notBidding = true; l.notBiddingBy = who; l.notBiddingAt = at; } else if (l.notBidding) { delete l.notBidding; delete l.notBiddingBy; delete l.notBiddingAt; }
     ['bidStatus', 'submittedAt', 'bidAmount', 'stage', 'wonAt', 'lostAt', 'estimateStartedAt'].forEach(function(f){ if (more[f] != null) l[f] = more[f]; });
+    if (more.__reopen && W._gcLeadReopen) { W._gcLeadReopen.apply(l, more.__reopen, who, at); if (more.bidStatus != null) l.bidStatus = more.bidStatus; }   /* patch REOPENLEAD */
     l.updatedAt = l.savedAt = at; changed = true;
     list[i] = l; return list;
   }).then(function(okd){
@@ -151129,7 +151130,9 @@ function setStatus(id, st){
   if (st === 'Submitted') more.submittedAt = (findLead(id) || {}).submittedAt || at;
   if (st === 'Won') { more.stage = 'Won'; more.wonAt = at; } else if (st === 'Lost') { more.stage = 'Lost'; more.lostAt = at; }
   var l = findLead(id) || {};
-  return saveDue(id, s(l.bidDue), st === 'No bid', more).then(function(){ note(s(l.name) + ': ' + st); mountDash(); });
+  var RO = W._gcLeadReopen, reo = !!(RO && /^(Reviewing|Estimating|Submitted)$/.test(st) && RO.lostish(l)), b0 = reo ? JSON.parse(JSON.stringify(l)) : null;   /* patch REOPENLEAD: a lost bid set back to an open status reopens */
+  if (reo) more.__reopen = RO.stageForBid(st, l);
+  return saveDue(id, s(l.bidDue), st === 'No bid', more).then(function(okd){ note(s(l.name) + ': ' + (reo ? '↺ reopened — ' : '') + st); mountDash(); if (reo && okd) { try { RO.after(b0, more.__reopen, { by: myName() || myEmail() }); } catch (e) {} } });
 }
 function markSubmitted(id, anchor){
   var l = findLead(id); if (!l) return;
@@ -190662,7 +190665,7 @@ function closed(l){ var st = stageOf(l); return st === 'Won' || st === 'Lost' ||
 function isBidL(l){ var k = s(l && l.id) + '|' + s(l && (l.updatedAt || l.savedAt)) + '|' + s(l && l.leadKind) + '|' + s(l && l.type) + '|' + s(l && l.source); var v = ISB_M[k]; if (v !== undefined) return v; if (++ISB_N > 6000) { ISB_M = {}; ISB_N = 0; } return (ISB_M[k] = isBidL0(l)); }   /* patch LEADSUI: remembered per lead version */
 var ISB_M = {}, ISB_N = 0;
 function isBidL0(l){ try { if (typeof W._gcIsBidLead === 'function') return !!W._gcIsBidLead(l); } catch (e) {} return /commercial|industrial|government/.test(typeOf(l)); }
-function expired(l){ if (!l || closed(l)) return false; try { if (typeof W._gcBidExpired === 'function') return !!W._gcBidExpired(l); } catch (e) {} var t = dueMs(l); return isFinite(t) && Date.now() - t > 0 && !/submit/i.test(s(l.bidStatus)); }
+function expired(l){ if (!l || closed(l)) return false; try { if (typeof W._gcBidExpired === 'function') return !!W._gcBidExpired(l); } catch (e) {} var t = dueMs(l); return isFinite(t) && Date.now() - t > 0 && !/submit/i.test(s(l.bidStatus)) && !(W._gcLeadReopen && W._gcLeadReopen.waivesDue(l, t)); }   /* patch REOPENLEAD */
 var SHUT_HOT2 = /^(won|lost|dead|deleted|declined|not\s*bidding|no\s*bid|archived|cancell?ed|closed|dismissed|converted)$/i;
 function shut(l){ return closed(l) || !!(l.noBid || l.dismissed) || [l.status, l.inboxState, l.bidStatus].some(function(v){ return SHUT_HOT2.test(s(v)); }) || expired(l); }
 function receivedMs(l){ var t = Date.parse(s(l.receivedAt || (l.leadExtra && l.leadExtra.receivedAt) || l.createdAt || l.created || l.dateAdded || l.date)); return isFinite(t) ? t : 0; }
@@ -192096,6 +192099,7 @@ function drawerHtml(l){
   return hd
     + (W._gcBidCoi ? W._gcBidCoi.panel(l, bc) : '')   /* patch BIDCOI */
     + '<section class="gclu-s-status"><h4>Status</h4>' + qnBox(l.id) + (function(n){ return n ? '<div class="note gclu-lastn">Latest note: ' + esc(s(n.text).slice(0, 300)) + (n.by || n.at ? ' <i>— ' + esc([s(n.by), n.at ? new Date(n.at).toLocaleString() : ''].filter(Boolean).join(', ')) + '</i>' : '') + '</div>' : ''; })(lastNote(l))
+    + reopenBar(l)   /* patch REOPENLEAD */
     + '<div class="row"><span class="kv"><span>Stage:</span></span><select data-d="stage" aria-label="Stage">' + STAGES.map(function(st){ return '<option' + (st === stageOf(l) ? ' selected' : '') + '>' + st + '</option>'; }).join('') + '</select>'
     + '<button type="button" class="b gold" data-d="won">🏆 Won</button><button type="button" class="b red" data-d="lost">✖ Lost</button>' + (!contacted(l) && !closed(l) ? '<button type="button" class="b" data-d="contacted">✅ Contacted</button>' : '') + '</div>'
     + seBox(l)   /* patch PORTALSTAGE */
@@ -192402,18 +192406,25 @@ function bind(hub){
 }
 
 /* ── actions ──────────────────────────────────────────────────────────────── */
-function moveStage(id, st, reason){
+function moveStage(id, st, reason, extra){   /* patch REOPENLEAD: + extra { portalJob } (the bid portal job a Lost deletes) */
   if (STAGES.indexOf(st) < 0) return Promise.resolve(false);
   if ((st === 'Lost') && reason == null) { var r = W.prompt('Why was it lost? (price, timing, went with someone else, not bidding…)', ''); if (r == null) { redraw(); return Promise.resolve(false); } reason = r; }
-  var at = nowIso();
+  var at = nowIso(), RO = W._gcLeadReopen, b0 = null;   /* patch REOPENLEAD: a person moving a lead with Lost marks to an open stage reopens it everywhere */
+  try { b0 = rawLeads().filter(function(x){ return x && x.id === id; })[0] || null; b0 = b0 ? JSON.parse(JSON.stringify(b0)) : null; } catch (e) { b0 = null; }
+  var reo = !!(RO && b0 && st !== 'Lost' && st !== 'Won' && RO.lostish(b0));
   return patchLead(id, function(l){
-    if (stageOf(l) === st) return false;
+    var ro1 = reo && RO.lostish(l);
+    if (stageOf(l) === st && !ro1) return false;
+    if (ro1) { RO.apply(l, st, myName() || myEmail(), at); if (st !== 'New Lead' && !s(l.contactedAt)) { l.contactedAt = at; l.contactedBy = myName(); } return; }
     var from = stageOf(l); l.stage = st; l.stageChangedAt = at;
     if (st !== 'New Lead' && !s(l.contactedAt)) { l.contactedAt = at; l.contactedBy = myName(); }
+    if (st === 'Lost') { if (s(l.status) && !/^(lost|dead|declined)$/i.test(s(l.status))) l.statusBeforeLost = s(l.status); if (s(l.bidStatus) && !/lost|no ?bid|won/i.test(s(l.bidStatus))) l.bidStatusBeforeLost = s(l.bidStatus); if (extra && s(extra.portalJob)) l.lostPortalJob = s(extra.portalJob); }   /* patch REOPENLEAD */
     if (st === 'Lost') { l.lostReason = s(reason).slice(0, 300); l.lostAt = at; }
     if (st === 'Won') l.wonAt = at;
     var h = arr(l.stageHistory).slice(); h.push({ from: from, to: st, at: at, by: myName() }); l.stageHistory = h.slice(-60);
-  }).then(function(ok){ toast(ok ? 'Moved to ' + st : 'Could not save — try again'); redraw(); if (UI.open === id) openDrawer(id); if (ok && st === 'Won' && W._gcBidRole) { try { W._gcBidRole.wonAsk(id); } catch (e) {} }   /* patch BIDROLE */ return ok; });
+  }).then(function(ok){ toast(ok ? (reo ? '↺ Reopened — ' + st : 'Moved to ' + st) : 'Could not save — try again'); redraw(); if (UI.open === id) openDrawer(id);
+    if (ok && reo) { try { RO.after(b0, st, { by: myName() || myEmail(), patch: function(f){ return patchLead(id, f); } }).then(function(n){ if (n && n.length) toast('↺ Reopened — ' + n.join(' · ')); redraw(); }); } catch (e) { warn(e); } }   /* patch REOPENLEAD */
+    if (ok && st === 'Won' && W._gcBidRole) { try { W._gcBidRole.wonAsk(id); } catch (e) {} }   /* patch BIDROLE */ return ok; });
 }
 function markContacted(id){
   var at = nowIso();
@@ -192643,6 +192654,7 @@ function drawerHtml0(l){
         return '<div class="kv"><span data-gc-lb-row="1">☢️ Environmental:</span> ' + (adm ? '<label style="cursor:pointer"><input type="checkbox" data-d="alsoenv"' + (on ? ' checked' : '') + '> Also show on Environmental</label>' : (on ? 'also on the Environmental Leads page' : '—')) + (on ? ' ' + C.bothChip(l) : '') + '</div>'; } catch (e) { return ''; } })()
     + (function(){ var ed = false; try { ed = isAdmin() || officeAsg() || myScope().why === 'office'; } catch (e) {} var raw = s(l.source || l.leadSource);   /* patch LEADSRC: how it came in (office / admin can change it) */
         return '<div class="kv"><span>📡 Came in:</span> ' + chanBadge(l, true) + (raw ? ' <span class="note">' + esc(raw) + '</span>' : '') + (ed ? ' <select data-d="srcch" aria-label="How the lead came in"><option value="">✎ change…</option>' + CHANS.filter(function(c){ return c[0] !== 'unknown'; }).map(function(c){ return '<option value="' + c[0] + '">' + c[1] + ' ' + esc(c[2]) + '</option>'; }).join('') + '</select>' : '') + '</div>'; })()
+    + reopenBar(l)   /* patch REOPENLEAD */
     + '<div class="row"><select data-d="stage" aria-label="Stage">' + STAGES.map(function(st){ return '<option' + (st === stageOf(l) ? ' selected' : '') + '>' + st + '</option>'; }).join('') + '</select>'
     + (!contacted(l) && !closed(l) ? '<button type="button" class="b" data-d="contacted">✅ Contacted</button>' : '')
     + '<button type="button" class="b gold" data-d="won">🏆 Won</button><button type="button" class="b red" data-d="lost">✖ Lost</button>' + (classicRow(l.id) ? '<button type="button" class="b" data-d="editfull" title="Name, phone, e-mail, address, type, value … — the full lead form">✏️ Edit details</button><button type="button" class="b red" data-d="delfull">🗑 Delete…</button>' : '') + '</div>'   /* patch HOT2b */
@@ -192711,6 +192723,16 @@ function openDrawer(id){
   var llF = llFocus(d), top = d.scrollTop, html = drawerHtml(l), nob = !showBid(l); held(function(){ d.innerHTML = html; try { if (W._gcLeadSrc2) W._gcLeadSrc2.paintDrawer(d, l); } catch (e) {} /*LEADSRC2*/ if (nob) d.setAttribute('data-gcl-nobid', '1'); else d.removeAttribute('data-gcl-nobid'); }); d.scrollTop = top; llRefocus(d, llF);   /* patch LEADBULK: 🏢 Bidding to hides with ⏰ Bid */
 }
 function cur(){ return leads().filter(function(x){ return x.id === UI.open; })[0] || null; }
+function reopenBar(l){   /* patch REOPENLEAD: open by stage, closed by its other marks */
+  try {
+    var RO = W._gcLeadReopen, st = stageOf(l); if (!RO || st === 'Lost' || st === 'Won' || !RO.lostish(l)) return '';
+    var why = [/^(lost|dead|declined|not\s*bidding|no\s*bid|dismissed)$/i.test(s(l.bidStatus)) && 'bid status ' + s(l.bidStatus), /^(lost|dead|declined|not\s*bidding|no\s*bid|dismissed)$/i.test(s(l.status)) && 'status ' + s(l.status),
+      l.notBidding && 'not bidding', l.noBid && 'no bid', l.dismissed && 'dismissed', /^(lost|dead|declined|dismissed)$/i.test(s(l.inboxState)) && 'inbox ' + s(l.inboxState)].filter(Boolean).join(', ');
+    return '<div class="row gcl-reopenbar" data-gcl-reopenbar="1" style="background:#fef3c7;border:1px solid #f59e0b;color:#78350f;border-radius:8px;padding:8px 10px;gap:8px;align-items:center;flex-wrap:wrap">'
+      + '<span>⚠️ Stage is <b>' + esc(st) + '</b> but this lead still carries Lost marks (' + esc(why || 'lost') + ') — it is hidden from the Leads list, Estimating and alerts.</span>'
+      + '<button type="button" class="b" data-d="reopenfix" style="background:#fff;color:#78350f;border:1px solid #d97706;font-weight:700">↺ Reopen fully</button></div>';
+  } catch (e) { return ''; }
+}
 function drawerChange(ev){
   var t = ev.target, k = t.getAttribute('data-d'), l = cur(); if (!l) return;
   if (k === 'stage') moveStage(l.id, t.value);
@@ -192884,6 +192906,7 @@ function drawerClick(ev){
   if (k === 'editfull' || k === 'delfull') { var rb = classicRow(l.id, k === 'editfull' ? /✏/ : /🗑/); if (!rb) { toast('Not ready yet — try again in a moment.'); return; } closeDrawer(); rb.click(); if (k === 'editfull') later(function(){ focusForm(); }, 250); return; }   /* patch HOT2b */
   if (k === 'prio') { setPriority(l.id, +t.getAttribute('data-gcl-prio')).then(function(){ openDrawer(l.id); }); return; }   /* patch HOT2 */
   if (k === 'contacted') { markContacted(l.id).then(function(){ openDrawer(l.id); redraw(); }); return; }
+  if (k === 'reopenfix') { var st0 = stageOf(l), RO0 = W._gcLeadReopen; moveStage(l.id, RO0 && RO0.OPEN.indexOf(st0) > -1 ? st0 : 'Contacted'); return; }   /* patch REOPENLEAD */
   if (k === 'won') { moveStage(l.id, 'Won'); return; }
   if (k === 'lost') { moveStage(l.id, 'Lost'); return; }
   if (k === 'log') { llTap(l, t.getAttribute('data-k')); return; }   /* patch LEADLOG: logged + ✅ Contacted; the strip on the way back */
@@ -196120,7 +196143,7 @@ function doDelete(ids, markLead){
       ids.map(jobOf).forEach(function(j){ var lid = s(j.leadId); if (!lid) return;
         var l = (function(L, k){ var B = W._gcLeadByInbox; var hit = typeof B === 'function' ? B(L, k) : null; if (hit) return [hit]; return L.filter(function(x){ return x && ('crm:' + x.id === k || x.id === k || x.id === 'LEADIN-' + String(k || '').replace(/^LI-/, '')); }); })(arr((W._crm || {}).leads), lid)[0];   /* patch LEADFIX-1b: the item's own lead, never another lead holding its inbox id */
         var id = l ? l.id : /^crm:/.test(lid) ? lid.slice(4) : '';
-        if (id) { try { W._gcLeadsHub.moveStage(id, 'Lost', 'Not bidding (bid job deleted)'); } catch (e) { warn(e); } } });
+        if (id) { try { W._gcLeadsHub.moveStage(id, 'Lost', 'Not bidding (bid job deleted)', { portalJob: s(j.id) }); } catch (e) { warn(e); } } });   /* patch REOPENLEAD */
     }
     toast('🗑 ' + r.deleted + ' bid job' + (r.deleted === 1 ? '' : 's') + ' deleted — restore from 🗑 Deleted for 30 days');
     loadJobs(true);
@@ -330681,6 +330704,7 @@ W._gcPayContract = { mount: mount, runMount: runMount, _st: ST, _run: RUN, roles
 <script src="stagesync-core.js"></script>
 <script src="stagesync.js"></script>
 <script src="leadassign.js" id="gc-patch-leadassign"></script>   <!-- patch LEADASSIGN: a person's assignment wins; On Portal = really on the bid portal -->
+<script src="reopenlead.js" id="gc-patch-reopenlead"></script>   <!-- patch REOPENLEAD: reopening a lost lead clears every Lost mark (history kept) -->
 <script src="planaccess.js" id="gc-patch-planaccess" defer></script>   <!-- PLANACCESS (owner 12/14): plan room logins for PMs / APMs / estimators — Copy login / Copy password on a click, Team access, stay signed in -->
 <script src="apology-crm.js" id="gc-patch-apology" defer></script>   <!-- PLANDLHOT (owner 12/14): ✅ Approvals — 🙏 Resend invites — apology (Admins; nothing sends until Send) -->
 <script id="gc-patch-schedtools">
