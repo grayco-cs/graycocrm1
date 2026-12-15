@@ -314682,7 +314682,7 @@ function groups(){
     g.lines.push(l); if (l.bidItem.pick && !l.bidItem.inPick) g.pick = l.bidItem.pick; if (l.bidItem.jobId) g.jobId = l.bidItem.jobId; });
   return Object.keys(out).sort().map(function(k){ return out[k]; });
 }
-function scopeText(g){ return g.lines.map(function(l){ var b = l.bidItem || {}, q = num(b.qty0) || num(l.qty); return '• ' + s(l.desc).replace(/^❓\s*/, '').replace(/\s+—\s+price needed.*$/, '') + (q ? ' — ' + q.toLocaleString('en-US') + ' ' + s(b.unit0 || l.unit || '').replace(/^per\s+/i, '') : ''); }).join('\n'); }
+function scopeText(g){ return g.lines.map(function(l){ return '• ' + s(l.desc).replace(/^❓\s*/, '').replace(/\s+—\s+price needed.*$/, ''); }).join('\n'); }   /* patch NOTAKEOFF: the work and materials only — our quantities (takeoff) stay internal */
 /* pick a sub bid for a trade: one lump sum on the trade's first line, the type's margin on top; the other lines of the trade are "in the bid" */
 function pickBid(trade, bid){
   var g = groups().filter(function(x){ return low(x.trade) === low(trade); })[0]; if (!g) return { ok: false, error: 'No bid item for ' + trade + '.' };

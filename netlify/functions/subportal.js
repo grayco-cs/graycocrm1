@@ -146,6 +146,7 @@ function subJobView(j, trades, planItems){
   /* patch BIDSITE3 (owner 11/20: "never show GrayCo pricing to subs/suppliers"): no GrayCo price / cost / margin field on a job ever leaves */
   GC_PRICE_FIELDS.forEach(function(k){ delete v[k]; }); delete v.resultMailed; delete v.dueReminderAt;
   if (v.materialList) v.materialList = noPrices(v.materialList);
+  try { require('./_lib/notakeoff.js').forSub(v, j); } catch (e) {} delete v.bidItemsPosted; delete v.scopeFromBidItems;   /* patch NOTAKEOFF: a scope the CRM made never shows GrayCo's takeoff quantities to a sub */
   return v;
 }
 /* patch BIDSITE3: GrayCo's own pricing fields (an estimate's value, a budget, our bid …) — never on what a sub / supplier gets */
