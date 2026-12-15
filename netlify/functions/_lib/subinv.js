@@ -456,6 +456,9 @@ function payeeKind(rec, vendor){
 function supplierRows(list){ return arr(list).filter(function(x){ return s(x.n || x.name); }).map(function(x){ return { id: s(x.id), name: s(x.n || x.name), email: s(x.e || x.email), phone: s(x.p || x.phone), isSub: false, _supplier: true }; }); }
 /* a receipt / supplier bill already on the expense list: same amount within 3 days and the same vendor, or the same invoice # */
 function findExpDup(o){
+  /* patch SAMEBUY: the one same-purchase check first (the same e-mail, the same receipt file, the same receipt / order / invoice # from the vendor) */
+  try { const hit = require('./samebuy.js').find({ id: 'new', vendor: o.vendor, amt: o.total, date: o.date, invNum: o.invoiceNumber, files: (o.files || []).map(function(f){ return { sha: f && (f.hash || f.sha), ref: f && f.ref }; }), mailId: o.mailId }, o.expenses);
+    if (hit.sure) return { expId: hit.sure.id, why: 'the same purchase is already in Expenses (' + hit.sure.why + ')', same: true }; } catch (e) {}
   const amt = cents(o.total), k = invKey(o.invoiceNumber);
   for (const e of arr(o.expenses)) {
     if (e.deleted || /rejected|void/.test(low(e.status))) continue;
@@ -807,7 +810,7 @@ async function analyze(mail, files, deps){
   const subRec = sub ? payees.find(function(x){ return s(x.id) === sub.id; }) : null;
   const retPct = proj ? retainageFor(proj, subRec || (sub ? { id: sub.id, name: sub.name, retainagePct: sub.retainagePct } : null)) : 0;
   const retainage = read.retainage > 0 ? read.retainage : (retPct ? r2(read.total * retPct / 100) : 0);
-  const expDup = read.total > 0 && payKind === 'supplier' ? findExpDup({ invoiceNumber: read.invoiceNumber, total: read.total, vendor: (sub && sub.name) || read.vendor || who.name, date: read.invoiceDate || recvDate, expenses: data.expenses }) : null;
+  const expDup = read.total > 0 && payKind === 'supplier' ? findExpDup({ invoiceNumber: read.invoiceNumber, total: read.total, vendor: (sub && sub.name) || read.vendor || who.name, date: read.invoiceDate || recvDate, expenses: data.expenses, files: papers, mailId: s(deps.selfId) }) : null;   /* patch SAMEBUY: + the files, the e-mail */
   const dup = expDup || (read.total > 0 && payKind !== 'client' ? findDup({ invoiceNumber: read.invoiceNumber, total: read.total, address: read.jobAddress, pid: job && (jm.certain || (Array.isArray(job.basis) && job.basis.indexOf('address') >= 0)) ? job.pid : ''   /* MATCHOK: the likely job by its address still flags a duplicate (a check, not a filing) */ , subId: sub && sub.conf >= 80 ? sub.id : '', subName: (sub && sub.name) || read.vendor,
     fromEmail: who.email, recvDate: recvDate, invoices: arr(data.invs).concat(arr(data.invoices)), mailList: deps.mailList, selfId: deps.selfId }) : null)
     || (read.total > 0 && payKind === 'client' ? clientDup(read, arr(data.invs).concat(arr(data.invoices))) : null);

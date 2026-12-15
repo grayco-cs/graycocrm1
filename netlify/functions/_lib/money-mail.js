@@ -138,6 +138,9 @@ async function fromEmail(mail, kind, deps){
   /* patch ACCTSIMPLE: a supplier's monthly STATEMENT (ABC Supply and the like) is kept as kind 'statement' — never read as a new
      bill (a statement only groups bills the CRM already has: no cost counted twice). The CRM makes a DRAFT supplier statement
      from it (Accounting → 🧾 Supplier statements, "📧 from e-mail") and matches each line to its bill / job (_lib/stmt-read.js). */
+  /* patch SAMEBUY: a bank / company card statement — kept as kind 'statement' (rec.bank), NEVER booked; each line is matched to the expense /
+     receipt / return already in the CRM (✓) or marked ❓ no receipt (→ the office's notice) */
+  if (kind === 'statement' && deps.bank) { try { await bankFill(rec, keep, list, deps); } catch (e) { rec.bank = true; rec.stmt = { bank: true, lines: [], err: s(e && e.message).slice(0, 80) }; } }
   if (kind === 'sub_invoice' && !deps.noStatement) {
     try {
       let stx = '';
@@ -200,7 +203,7 @@ async function fromEmail(mail, kind, deps){
     let accts = {}; try { accts = deps.supAccounts ? (await deps.supAccounts()) || {} : {}; } catch (e) { accts = {}; }
     let ftx = ''; for (const f of keep) { const k = SI().kindOf(f.name, f.type); if (/^(pdf|csv|txt)$/.test(k)) { try { ftx += '\n' + s(SI().textOf(f.buf, k)); } catch (e) {} } if (ftx.length > 60000) break; }
     const t = SUP.tag(mail, { accounts: SUP.accounts(accts), kind: kind === 'statement' ? 'statement' : kind === 'receipt' ? 'receipt' : '', read: rec.si && rec.si.read, fileText: ftx.slice(0, 60000), at: rec.at });
-    if (t) { if (kind === 'statement' && t.balance == null && rec.stmt && rec.stmt.total != null) t.balance = rec.stmt.total; rec.sup = t; }
+    if (t && !rec.bank) { if (kind === 'statement' && t.balance == null && rec.stmt && rec.stmt.total != null) t.balance = rec.stmt.total; rec.sup = t; }
   } catch (e) {}
   /* patch INVMAIL: the same invoice already came in another way (invoices@ and the owners' / office@'s mailbox) → noted on that one */
   if (rec.si && !deps.rerun) { const twin = sameInvoice(list, rec, done); if (twin) { await noteCame(deps, s(twin.id), cameTo, via0, mid0); return { ok: true, kind: kind, id: s(twin.id), already: true, sameInvoiceAs: s(twin.id), cameTo: cameTo }; } }
@@ -214,9 +217,59 @@ async function fromEmail(mail, kind, deps){
   });
   if (!w.ok) throw new Error('could not save it (' + (w.error || 'busy') + ')');
   if (twin2) return { ok: true, kind: kind, id: twin2, already: true, sameAs: twin2, cameTo: cameTo };
+  if (!w.unchanged && kind === 'statement') { try { await stmtNotice(rec, list, deps); } catch (e) {} }   /* patch SAMEBUY: 🔔 the office: what the statement check found */
   if (pgFlag && !w.unchanged) { try { await (deps.poGuard || require('./poguard.js').flagMail)(rec, deps.quiet ? { deps: { quiet: true } } : {}); } catch (e) {} }   /* patch POGUARD: never stops the intake */
   return { ok: true, kind: kind, id: id, files: files.length, statement: kind === 'statement' || undefined, noPo: pgFlag || undefined, already: !!w.unchanged, cameTo: cameTo, route: rec.si ? rec.si.route : undefined, why: rec.si ? rec.si.why : undefined,
     jobId: rec.si && rec.si.job ? s(rec.si.job.pid) : undefined, job: rec.si && rec.si.job ? s(rec.si.job.name || rec.si.job.address).slice(0, 80) : undefined };
+}
+/* ── patch SAMEBUY: bank / card statements and the supplier statement check ── */
+async function officeTodo(deps, task){
+  if (!deps || !deps.kvListUpdate) return false;
+  const at = new Date().toISOString();
+  task = Object.assign({ urgency: 'today', addedBy: 'Statement check', addedAt: at, createdAt: at, updatedAt: at, done: false }, task);
+  try { const r = await deps.kvListUpdate('gc_office_tasks', function(l){
+    const i = l.findIndex(function(x){ return x && s(x.id) === task.id; });
+    if (i > -1) { if (l[i].label === task.label && l[i].note === task.note) return null; const c = l.slice(); c[i] = Object.assign({}, l[i], { label: task.label, note: task.note, done: false, updatedAt: at }); return { list: c, check: function(l2){ return l2.some(function(x){ return x && s(x.id) === task.id && x.label === task.label; }); } }; }
+    return { list: l.concat([task]), check: function(l2){ return l2.some(function(x){ return x && s(x.id) === task.id; }); } }; });
+    return !!(r && r.ok); } catch (e) { return false; }
+}
+function moneyTxt(n){ const v = Math.round(num(n) * 100) / 100; return (v < 0 ? '-$' : '$') + Math.abs(v).toFixed(2); }
+async function bankFill(rec, keep, list, deps){
+  const SB = require('./samebuy.js');
+  let txt = ''; for (const f of keep) { const k = SI().kindOf(f.name, f.type); if (/^(pdf|csv|txt|xlsx|xls)$/.test(k)) { try { txt += '\n' + s(SI().textOf(f.buf, k)); } catch (e) {} } if (txt.length > 200000) break; }
+  let data = {}; try { data = deps.crmData ? (await deps.crmData()) || {} : {}; } catch (e) { data = {}; }
+  const waiting = list.filter(function(x){ return x && x.kind === 'receipt' && x.si && x.si.read && x.si.read.total > 0; }).map(function(x){ return { id: s(x.id), vendor: s(x.si.read.vendor) || x.fromName, amt: x.ret ? -x.si.read.total : x.si.read.total, date: s(x.si.read.invoiceDate) || s(x.at).slice(0, 10), mailId: s(x.id), status: 'e-mailed' }; });
+  const exps = (Array.isArray(data.expenses) ? data.expenses : []);
+  const booked = {}; exps.forEach(function(e){ if (e && e.mailId) booked[s(e.mailId)] = 1; });
+  const lines = SB.matchBank(SB.bankLines(txt), exps.concat(waiting.filter(function(w){ return !booked[w.id]; })));
+  const dates = lines.map(function(l){ return l.date; }).filter(Boolean).sort();
+  rec.kind = 'statement'; rec.bank = true;
+  rec.stmt = { bank: true, text: txt.slice(0, 40000), lines: lines.slice(0, 300), stmtDate: dates[dates.length - 1] || s(rec.at).slice(0, 10), vendor: rec.fromName || rec.from, at: rec.at,
+    total: Math.round(lines.filter(function(l){ return !l.payment; }).reduce(function(t, l){ return t + l.amount; }, 0) * 100) / 100,
+    counts: { match: lines.filter(function(l){ return l.status === 'match' || l.status === 'refund'; }).length, none: lines.filter(function(l){ return l.status === 'none'; }).length, refundNone: lines.filter(function(l){ return l.status === 'refund-none'; }).length } };
+}
+async function stmtNotice(rec, list, deps){
+  if (rec.bank) {
+    const st = rec.stmt || {}, miss = (st.lines || []).filter(function(l){ return l.status === 'none' || l.status === 'refund-none'; });
+    if (!miss.length) return;
+    await officeTodo(deps, { id: 'bankstmt_' + s(rec.id), kind: 'bank_statement', mailId: s(rec.id),
+      label: '🏦 ' + (s(st.vendor) || 'Card / bank') + ' statement — ' + miss.length + ' line' + (miss.length === 1 ? '' : 's') + ' with no receipt in the CRM',
+      note: miss.slice(0, 12).map(function(l){ return '• ' + l.date + ' ' + l.desc + ' ' + moneyTxt(l.amount) + (l.status === 'refund-none' ? ' (refund / credit — no return in the CRM)' : ' (receipt missing)'); }).join('\n') + '\nNothing was booked from the statement. Add the receipt (📧 Receipts e-mailed in / 💳 receipt reader) — the line matches it by itself.' });
+    return;
+  }
+  const t = rec.sup; if (!t || !t.acct) return;
+  const SUP = require('./suppliers.js');
+  let accts = {}, data = {}, done = {};
+  try { accts = deps.supAccounts ? (await deps.supAccounts()) || {} : {}; } catch (e) {}
+  try { data = deps.crmData ? (await deps.crmData()) || {} : {}; } catch (e) {}
+  try { done = deps.doneRead ? (await deps.doneRead()) || {} : {}; } catch (e) {}
+  const res = SUP.check({ accounts: accts, mail: list.filter(function(x){ return x && s(x.id) !== s(rec.id); }).concat([rec]), done: done, expenses: data.expenses, projects: data.projects, orders: data.gc_orders });
+  const iss = (res.issues || []).filter(function(i){ return i.acct === t.acct && !i.asked && /^(stmtmiss|amt|paid|stmtdup|credit|nocredit|noinv|dup|both|stmtbal|link)$/.test(i.type); });
+  const name = s(t.acctName) || s(rec.fromName) || 'Supplier';
+  rec.stmtCheck = { acct: t.acct, issues: iss.length };
+  await officeTodo(deps, { id: 'supstmt_' + s(rec.id), kind: 'supplier_statement', mailId: s(rec.id),
+    label: '🧾 ' + name + ' statement — ' + (iss.length ? iss.length + ' issue' + (iss.length === 1 ? '' : 's') : 'everything matches ✓'),
+    note: (iss.length ? iss.slice(0, 10).map(function(i){ return '• ' + s(i.title); }).join('\n') + '\n' : '') + 'Accounting → 🧾 Supplier statements (📧 from e-mail): tick what we are paying this month (already-paid lines are left out), then mark it paid. Nothing is paid or sent by the CRM.' });
 }
 /* ── patch ALLRECEIPTS: the store receipt's fields, returns, the job-name match, why it was placed ── */
 const RET_SUBJ = /\b(returns?|returned|refunds?|refunded|store\s+credit|credit\s+memo|merchandise\s+credit)\b/i;
@@ -249,6 +302,10 @@ function receiptFill(rec, keep, body, list, data, selfId){
     else { if (si.route === 'dup' || si.route === 'book') si.suggested = si.job || null; si.route = 'match'; si.certain = false; si.why = '↩ A return / refund' + (origNo ? ' of #' + origNo : '') + ' — the original purchase was not found: place it on its job (it lowers that job\'s cost)'; }
     return;
   }
+  /* patch SAMEBUY: the one same-purchase check again with the store receipt's own order # (a photo of it snapped in the app, a drop, QuickBooks …) */
+  try { const hit = require('./samebuy.js').find({ id: 'new', vendor: read.vendor || rec.fromName, amt: read.total, date: read.invoiceDate, invNum: read.invoiceNumber, files: rec.files, mailId: rec.id }, data.expenses);
+    if (hit.sure && si.route !== 'dup') { si.dup = { expId: hit.sure.id, why: 'the same purchase is already in Expenses (' + hit.sure.why + ')', same: true }; si.route = 'dup'; si.why = si.dup.why; return; }
+    if (hit.sure && si.dup && si.dup.expId === hit.sure.id) { si.dup.same = true; si.dup.why = 'the same purchase is already in Expenses (' + hit.sure.why + ')'; si.why = si.dup.why; return; } } catch (e) {}
   if (si.route === 'match' && read.total > 0) { const r2 = Object.assign({}, read, poAndName(read)); nameMatch(si, r2, data); }
 }
 function placedBy(si){
@@ -464,4 +521,4 @@ function setType(list, id, payee, who){
   return { ok: true, list: l, rec: x };
 }
 module.exports = { setType, fromEmail, seenFile, kindOf, mailId, midKey, cameToOf, sameInvoice, noteCame, receiptAddrs, invoiceAddrs, kindFromWords, fromDrop, dropId, dropRead, nameMatch, sameFile, KEY, DONE_KEY: 'gc_mail_money_done',
-  pmOld, pmOwn, pmFix, pmRecheck, receiptFill, placedBy };   /* patch GCINVFIX */
+  pmOld, pmOwn, pmFix, pmRecheck, receiptFill, placedBy, bankFill, stmtNotice };   /* patch GCINVFIX */

@@ -71,6 +71,7 @@ function rowCandidate(r, ctx){
   if (SHIP.test(subj) && !RCPT.test(subj)) return false;
   if (RCPT.test(subj)) return true;
   if (r.att && RCPT.test(snip)) return true;
+  if (r.att && BANK_FROM.test(s(r.from) + ' ' + s(r.fromName)) && /statement|activity|transactions/i.test(subj)) return true;   /* patch SAMEBUY: a bank / card statement file */
   const k = knownOf(r.from, '', ctx);
   if (k && (ORDER.test(subj) || RCPT.test(snip))) return true;
   return false;
@@ -112,6 +113,12 @@ function judge(mail, ctx){
   const files = arr(mail.files), names = files.map(function(f){ return s(f.name); }).join(' | ');
   const papers = files.filter(function(f){ const k = SI().kindOf(f.name, f.type); if (k === 'image' && (f.size || (f.buf && f.buf.length) || 0) < 20 * 1024 && /^(image|logo|outlook|signature|icon)/i.test(s(f.name))) return false; return k === 'pdf' || k === 'image'; });
   const rcptWord = RCPT.test(subject) || /receipt/i.test(names) || RCPT.test(body.slice(0, 1500));
+  if (BANK_FROM.test(who.email + ' ' + who.name) && BANK_SUBJ.test(subject) && !rcptWord) {
+    /* patch SAMEBUY (owner 12/15: "Bank statements can go in as a statement"): a statement FILE → kept as a statement (never booked);
+       an alert / "your statement is ready" with nothing to read → skipped */
+    if (files.some(function(f){ return /^(pdf|csv|xlsx|xls|txt)$/.test(SI().kindOf(f.name, f.type)); }) && /statement|activity|transactions/i.test(subject + ' ' + names)) return R('bank', 'a bank / card statement (kept as a statement, never booked)');
+    return R('skip', 'a bank / card statement or alert');
+  }
   /* invoices stay with the invoice road (invmail / money-mail sub_invoice) */
   if (INVOICE.test(subject) && !/\breceipt\b/i.test(subject)) return R('none', 'an invoice / statement (the invoice road)');
   if (files.some(function(f){ return FILE_INV.test(s(f.name)); }) && !/receipt/i.test(names)) return R('none', 'an invoice file (the invoice road)');
@@ -122,7 +129,6 @@ function judge(mail, ctx){
   if (/\b(payment|receipt)\b[^\n]{0,40}\b(to|for)\s+gray\s*co\b/i.test(subject) || /\bpaid\s+gray\s*co\b/i.test(subject)) return R('skip', 'a payment to GrayCo (not a purchase)');
   if (PASSWORD.test(subject)) return R('skip', 'a password / sign-in notice');
   if (PAYROLL.test(subject + ' ' + hayWho)) return R('skip', 'payroll');
-  if (BANK_FROM.test(hayWho) && BANK_SUBJ.test(subject) && !rcptWord) return R('skip', 'a bank / card statement or alert');
   if (SHIP.test(subject) && !RCPT.test(subject)) return R('skip', 'a shipping / delivery notice only');
   const hasMoney = MONEY.test(body), hasNo = ORDER_NO.test(subject + '\n' + body);
   const bulk = !!(H['list-unsubscribe'] || /^(bulk|list|junk)$/i.test(s(H.precedence)) || ESP.test(who.email + ' ' + s(H['list-id']) + ' ' + s(H['x-mailer']) + ' ' + s(H['return-path'])) || BULK_FROM.test(who.email));

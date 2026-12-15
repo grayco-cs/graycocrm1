@@ -864,18 +864,45 @@ function check(input){
   links.forEach(function(l){ var d = INV.filter(function(x){ return x.id === l.a; })[0], x = EX[l.b]; if (!d || !x || !(d.amount > 0) || cents(d.amount) === cents(x.amount)) return;
     add({ type: 'amt', ref: d.id + '|' + x.id, acct: d.acct, amount: d.amount, title: 'Invoice #' + (d.invNo || '?') + ' says ' + money(d.amount) + ', the CRM has ' + money(x.amount), detail: 'Linked because: ' + l.why + '. Job: ' + (jobName(x.pid) || 'none'), fix: { action: 'setAmount', exp: x.id, amount: d.amount, label: 'Use the invoice amount ' + money(d.amount) + ' on the cost' } }); });
   /* (e) the statement: missing invoices, credits, the balance */
+  /* patch SAMEBUY: a statement line for a ticket already PAID (card / cash / check at the counter, or marked paid) → ⚠ don't pay it again;
+     a line whose amount differs from its ticket → ⚠ amount differs */
+  function paidLine(l, x, sure){
+    var ps = payStatus(x.e, true), when = s(x.e.paidAt).slice(0, 10) || x.date;
+    add({ type: 'paid', ref: l.id + '|' + x.id, acct: l.acct, amount: l.amount, title: '⚠ Already paid — #' + (l.invNo || x.invNo || '?') + ' (' + money(l.amount) + ') on the ' + (byId[l.acct] || {}).name + ' statement was paid ' + when + ' (' + (x.pay.label || ps.paidWith || 'paid') + ')',
+      detail: 'Do not pay it again on this statement' + (sure ? '' : ' (matched by the same amount and date — check it)') + '. Job: ' + (jobName(x.pid) || 'none') + '.', fix: { action: 'ack', label: 'Checked — left out of the payment' } });
+  }
   SL.forEach(function(l){
     if (l.payment) return;
+    var lk = (linked[l.id] || []).map(function(o){ return EX[o]; }).filter(function(x){ return x && !x.card; });
+    if (!l.credit && lk.length) {
+      var px = lk.filter(function(x){ return payStatus(x.e, true).k === 'paid'; })[0];
+      if (px) { paidLine(l, px, true); return; }
+      lk.forEach(function(x){ if (cents(x.amount) !== cents(l.amount)) add({ type: 'amt', ref: l.id + '|' + x.id, acct: l.acct, amount: l.amount, title: 'Statement line #' + l.invNo + ' says ' + money(l.amount) + ', the CRM has ' + money(x.amount), detail: 'The same ticket # on the ' + l.stmt.stmtDate + ' statement. Job: ' + (jobName(x.pid) || 'none') + '. Check which is right before paying.', fix: { action: 'ack', label: 'Checked' } }); });
+    }
     if ((linked[l.id] || []).length) return;
     var near = EXP.filter(function(x){ return x.acct === l.acct && !x.card && cents(x.amount) === cents(l.amount) && Math.abs(days(x.date, l.date)) <= 3 && !billed(x); });
+    if (near.length && !l.credit && payStatus(near[0].e, true).k === 'paid') return paidLine(l, near[0], false);   /* patch SAMEBUY */
     if (near.length && !l.credit) return add({ type: 'link', ref: l.id + '|' + near[0].id, acct: l.acct, amount: l.amount, title: 'Is statement line #' + l.invNo + ' (' + money(l.amount) + ', ' + l.date + ') the ticket in the CRM from ' + near[0].date + '?', detail: 'Job: ' + (jobName(near[0].pid) || 'none') + '. Linking marks the ticket billed (no second cost).', fix: { action: 'link', a: l.id, b: near[0].id, label: 'Yes — link them' } });
     if (l.credit) {
       var applied = EXP.some(function(x){ return x.acct === l.acct && x.amount < 0 && cents(-x.amount) === cents(-l.amount); });
+      var rx = EXP.filter(function(x){ return x.acct === l.acct && x.amount < 0 && cents(-x.amount) === cents(-l.amount) && !(linked[x.id] || []).some(function(o){ return /^SL:/.test(o); }); })[0];
+      if (rx) link(l.id, rx.id, 'the return in the CRM (same credit amount)', true);   /* patch SAMEBUY: the credit ↔ the CRM's return */
       if (!applied) add({ type: 'credit', ref: l.id, acct: l.acct, amount: l.amount, title: 'Credit / return ' + money(l.amount) + ' (#' + l.invNo + ') is not applied in the CRM', detail: 'On the ' + l.stmt.stmtDate + ' statement. Apply it on the job of the return in 🧾 Supplier statement.', fix: { action: 'ack', label: 'Mark it applied' } });
       return;
     }
     add({ type: 'stmtmiss', ref: l.id, acct: l.acct, amount: l.amount, title: '📨 Missing invoice — #' + l.invNo + ' (' + money(l.amount) + ', ' + l.date + ') is on the ' + (byId[l.acct] || {}).name + ' statement but not in the CRM',
       detail: 'The e-mail never reached invoices@ (or was missed). Ask ' + (byId[l.acct] || {}).name + ' to resend it, or forward it to invoices@grayco-cs.com.', fix: { action: 'asked', label: 'Mark: asked ' + (byId[l.acct] || {}).name + ' to resend it' } });
+  });
+  /* patch SAMEBUY: the same # twice on one statement (a double charge); a return in the CRM not credited on a later statement */
+  STM.forEach(function(st){ var seen = {}; SL.forEach(function(l){ if (l.stmt !== st || l.payment || !l.k) return; var k = l.k + (l.credit ? '|c' : '|d');
+    if (seen[k]) add({ type: 'stmtdup', ref: l.id, acct: l.acct, amount: l.amount, title: '⚠ Charged twice? #' + l.invNo + ' (' + money(l.amount) + ') is on the ' + st.stmtDate + ' statement twice', detail: 'Pay it once; ask ' + (byId[l.acct] || {}).name + ' to take the second line off.', fix: { action: 'asked', label: 'Mark: asked ' + (byId[l.acct] || {}).name + ' about it' } });
+    else seen[k] = l; }); });
+  EXP.forEach(function(x){
+    if (x.card || !(x.amount < 0)) return;
+    if ((linked[x.id] || []).some(function(o){ return /^SL:/.test(o); })) return;
+    var later = STM.filter(function(st){ return st.acct === x.acct && days(x.date, st.stmtDate) >= 3; })[0]; if (!later) return;
+    add({ type: 'nocredit', ref: x.id, acct: x.acct, amount: x.amount, title: '⚠ Credit not applied — the ' + money(x.amount) + ' return (' + x.date + (x.invNo ? ', #' + x.invNo : '') + ') is not credited on the ' + later.stmtDate + ' ' + (byId[x.acct] || {}).name + ' statement',
+      detail: 'Take it off what we pay, and ask ' + (byId[x.acct] || {}).name + ' to apply the credit. Job: ' + (jobName(x.pid) || 'none') + '.', fix: { action: 'asked', label: 'Mark: asked ' + (byId[x.acct] || {}).name + ' to apply it' } });
   });
   /* (f) a charge ticket not billed: its statement came and it is not on it (or 45+ days, no invoice) */
   EXP.forEach(function(x){
@@ -947,12 +974,159 @@ function check(input){
     j.lines.push({ id: x.id, acct: x.acct, acctName: (byId[x.acct] || {}).name, date: x.date, amount: x.amount, invNo: x.invNo, status: ps.k, chip: ps.chip }); j.total = r2(j.total + x.amount); if (ps.k === 'owed' || ps.k === 'billed') j.owed = r2(j.owed + x.amount); });
   return { accounts: sums, issues: issues, links: links, byJob: byJob, today: today, counts: { invoices: INV.length, statements: STM.length, tickets: EXP.filter(function(x){ return !x.card; }).length, orders: ORD.length } };
 }
-var ORDER = { stmtmiss: 1, nojob: 2, both: 3, dup: 4, amt: 5, noexp: 6, link: 7, noinv: 8, credit: 9, stmtbal: 10, cardnostmt: 11, closed: 12, reimburse: 13, tender: 14, look: 15 };
+var ORDER = { paid: 1, stmtdup: 3, nocredit: 8, stmtmiss: 1, nojob: 2, both: 3, dup: 4, amt: 5, noexp: 6, link: 7, noinv: 8, credit: 9, stmtbal: 10, cardnostmt: 11, closed: 12, reimburse: 13, tender: 14, look: 15 };
 
 var API = { DEFAULTS: DEFAULTS, SETUP: SETUP, accounts: accounts, cleanAccount: cleanAccount, accountFor: accountFor, domainOf: domainOf, tender: tender, paidOf: paidOf, payStatus: payStatus, isCardLine: isCardLine,
   classify: classify, readFields: readFields, stmtLines: stmtLines, tag: tag, tagRec: tagRec, check: check, canSee: canSee, setupFor: setupFor, invKey: invKey, isOwn: isOwn, stripOwn: stripOwn, last4: last4, money: money };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 else if (root) root._gcSuppliers = API;
+})(typeof window !== 'undefined' ? window : this);
+</script>
+<script id="gc-patch-samebuy">
+/* netlify/functions/_lib/samebuy.js — patch SAMEBUY (owner 12/15: "we should always watch out for if we paid the receipt if it's on our account
+   too we can't double pay or double count expenses because of any conflicting tools" + "Also marks any returns").
+
+   ONE purchase can reach the CRM many ways: a store receipt e-mail (any GrayCo mailbox, receipts@), a photo snapped in the app (💳 receipt reader /
+   GrayCo Field 🧾 Log Expense), a 📥 dropped file, the QuickBooks sync, a supplier invoice, a supplier's monthly statement line, a company card /
+   bank statement line. THE one duplicate check every road uses (same(), find(), sweep()):
+     sure  = the same e-mail (mailId) · the same receipt file (SHA-256 / stored ref) with the same amount · the same receipt / order / invoice #
+             from the same vendor (amount equal or missing) → "same purchase": linked, never booked or counted twice;
+     maybe = the same vendor + the same amount (± tax rounding: a cent or two, or the pre-tax subtotal) + a date within 3 days → flagged for
+             the office ("⚠ Same purchase?"), never dropped silently.
+   A return / refund (a negative amount) is never "the same" as a purchase (it is linked to it as its return instead).
+   Bank / card statements: bankLines(text) reads each line (date, description, amount; refunds / credits negative; payments apart) and
+   matchBank(lines, expenses) marks each one ✓ the expense it is / ↩ the return it is / ❓ no receipt — a statement line NEVER makes an expense.
+
+   ONE file, two homes (like suppliers.js): money-mail.js / subinv.js require() it; tools/patch_SAMEBUY.py inlines the same text in index.html as
+   <script id="gc-patch-samebuy"> → window._gcSameBuy (the 📧 Receipts screen's ⚠ Same purchase? list and the CRM's same-purchase sweep). Pure: no I/O. */
+(function(root){
+'use strict';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function num(v){ if (typeof v === 'number') return isFinite(v) ? v : 0; var t = s(v).replace(/[−–]/g, '-'), neg = /^\(.*\)$/.test(t) || /^-/.test(t) || /CR$/i.test(t); var n = parseFloat(t.replace(/[^0-9.]/g, '')); return isFinite(n) ? (neg ? -n : n) : 0; }
+function cents(v){ return Math.round(num(v) * 100); }
+function ymd(t){ var m; t = s(t); if ((m = /\b(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t))) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2); if ((m = /\b(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})\b/.exec(t))) return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + ('0' + m[1]).slice(-2) + '-' + ('0' + m[2]).slice(-2); return ''; }
+function days(a, b){ var x = Date.parse(s(a).slice(0, 10)), y = Date.parse(s(b).slice(0, 10)); return isFinite(x) && isFinite(y) ? Math.abs(Math.round((y - x) / 864e5)) : NaN; }
+/* an invoice / ticket / order number however it is printed ("INV# 0012345-00" = "12345"; "H0101-202020" = "H0101202020") */
+function invKey(v){ var k = s(v).toUpperCase().replace(/[^A-Z0-9-]/g, '').replace(/-0{1,3}$/, '').replace(/-/g, ''); k = k.replace(/^([A-Z]*)0+(\d)/, '$1$2'); return k.length >= 3 && /\d/.test(k) ? k : ''; }
+var STORES = [[/home\s*depot|homedepot|\bthd\b/i, 'homedepot'], [/\blowe'?s\b/i, 'lowes'], [/farrell[\s-]*calhoun/i, 'farrell'], [/\bferguson\b(?!\s+r(?:oa)?d\b)/i, 'ferguson'], [/sherwin/i, 'sherwin'],
+  [/abc\s*supply|abcsupply/i, 'abc'], [/srs\s*distribution/i, 'srs'], [/\bbeacon\b/i, 'beacon'], [/84\s*lumber/i, '84lumber'], [/gulf\s*eagle/i, 'gulfeagle'], [/menards/i, 'menards'], [/walmart|wal-mart/i, 'walmart'], [/amazon|amzn/i, 'amazon']];
+var STOP = /^(the|inc|llc|co|company|corp|supply|supplies|store|stores|pro|of|and|usa|us|online|com|www|pos|purchase|debit|credit|card|sq|tst|paypal)$/;
+/* a vendor however it is written → one key ("THE HOME DEPOT #0999" = "Home Depot Pro" = "homedepot") */
+function vendorKey(v){
+  var t = s(v); if (!t) return '';
+  for (var i = 0; i < STORES.length; i++) if (STORES[i][0].test(t)) return STORES[i][1];
+  var w = low(t).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(function(x){ return x.length >= 3 && !STOP.test(x) && !/^\d+$/.test(x); });
+  return w.slice(0, 2).join(' ');
+}
+function vendorSame(a, b){ if (!a || !b) return false; if (a === b) return true; var x = a.split(' ')[0], y = b.split(' ')[0]; return x.length >= 4 && x === y; }
+function fileKey(v){ var t = s(v); var m = /([0-9a-f]{64})/i.exec(t); return m ? low(m[1]) : (/^sb:|^https?:/.test(t) ? t : ''); }
+/* any record (an expense, an e-mailed receipt's read, a statement line) → what the check compares */
+function norm(e){
+  e = e || {};
+  var r = e.si && e.si.read ? e.si.read : e.read && typeof e.read === 'object' ? e.read : {};
+  var amt = e.amt != null && s(e.amt) !== '' ? num(e.amt) : e.amount != null && s(e.amount) !== '' ? num(e.amount) : num(r.total);
+  if (e.isReturn === true || e.ret) amt = -Math.abs(amt);
+  var nos = [e.invNum, e.ticketNo, e.ref, e.orderNo, e.receiptNo, e.invoiceNumber, e.invNo, r.invoiceNumber, e.sup && e.sup.invoiceNo, e.sup && e.sup.orderNo].map(invKey).filter(function(k, i, l){ return k && l.indexOf(k) === i; });
+  var files = [e.receipt, e.sha, e.srcSha, e.fileData].concat(arr(e.files).map(function(f){ return f.sha || f.ref; })).map(fileKey).filter(function(k, i, l){ return k && l.indexOf(k) === i; });
+  return { id: s(e.id), vendor: vendorKey(e.vendor || e.payee || e.sub || e.aiVendor || r.vendor || e.fromName || e.desc), amt: Math.round(amt * 100) / 100, date: ymd(e.date || r.invoiceDate || e.at), nos: nos, files: files,
+    mailId: s(e.mailId || (/^MM-/.test(s(e.id)) ? e.id : '')), ret: amt < 0 };
+}
+/* amounts that are the same purchase: equal within 2¢, or one is the pre-tax subtotal of the other (5–10% sales tax) */
+function amtClose(a, b){
+  var x = Math.abs(num(a)), y = Math.abs(num(b)); if (!(x > 0) || !(y > 0)) return false;
+  if (Math.abs(x - y) <= 0.02) return true;
+  var hi = Math.max(x, y), lo = Math.min(x, y), r = hi / lo; return r >= 1.05 && r <= 1.10 && hi - lo <= 500;
+}
+/* two records → { level: 'sure' | 'maybe' | '', why } */
+function same(a0, b0){
+  var a = a0 && a0.nos ? a0 : norm(a0), b = b0 && b0.nos ? b0 : norm(b0), no = { level: '', why: '' };
+  if (!a.id && !b.id) return no; if (a.id && a.id === b.id) return no;
+  if ((a.amt < 0) !== (b.amt < 0) && a.amt && b.amt) return no;   /* a return is never the purchase itself */
+  if (a.mailId && a.mailId === b.mailId) return { level: 'sure', why: 'booked from the same e-mail' };
+  var eqAmt = !a.amt || !b.amt || Math.abs(Math.abs(a.amt) - Math.abs(b.amt)) <= 0.02;
+  var f = a.files.filter(function(k){ return b.files.indexOf(k) >= 0; })[0];
+  if (f && eqAmt) return { level: 'sure', why: 'the same receipt file' };
+  var n = a.nos.filter(function(k){ return b.nos.indexOf(k) >= 0; })[0];
+  var vs = vendorSame(a.vendor, b.vendor);
+  if (n && (vs || !a.vendor || !b.vendor) && (eqAmt || amtClose(a.amt, b.amt))) return { level: 'sure', why: 'the same receipt / invoice # ' + n };
+  if (vs && amtClose(a.amt, b.amt) && days(a.date, b.date) <= 3) return { level: 'maybe', why: 'the same vendor, amount' + (Math.abs(Math.abs(a.amt) - Math.abs(b.amt)) > 0.02 ? ' (± tax)' : '') + ' and date' };
+  return no;
+}
+var DEADST = /^(void|voided|deleted|denied|rejected|archived|duplicate)$/i;
+function live(e){ return e && s(e.id) && e.deleted !== true && e._deleted !== true && e.archived !== true && !e._dupOf && !DEADST.test(s(e.status)) && !/^(payment|mpo|cardpayment|income)$/i.test(s(e.type)); }
+/* item vs a list of expenses → { sure: { id, why } | null, maybe: [{ id, why }] } */
+function find(item, list){
+  var a = norm(item), out = { sure: null, maybe: [] };
+  arr(list).forEach(function(e){ if (!live(e)) return; var r = same(a, norm(e)); if (r.level === 'sure' && !out.sure) out.sure = { id: s(e.id), why: r.why }; else if (r.level === 'maybe') out.maybe.push({ id: s(e.id), why: r.why }); });
+  return out;
+}
+/* every live expense against the others: the LATER copy of a sure pair is archived (kept, linked to the first: _dupOf), a maybe pair flagged.
+   A pair a person marked "not the same" (e.notSameAs) is left alone. → { archive: [{ id, keep, why }], flag: [{ id, other, why }] } */
+function order(e){ return s(e.enteredAt || e.createdAt || e.addedAt || e.at || e.date) + '|' + s(e.id); }
+function sweep(list){
+  var L = arr(list).filter(live).sort(function(a, b){ return order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0; });
+  var N = L.map(norm), gone = {}, out = { archive: [], flag: [] }, flagged = {};
+  for (var i = 0; i < L.length; i++) {
+    if (gone[N[i].id]) continue;
+    for (var j = i + 1; j < L.length; j++) {
+      if (gone[N[j].id]) continue;
+      var not = [].concat(L[i].notSameAs || [], L[j].notSameAs || []).map(s);
+      if (not.indexOf(N[i].id) >= 0 || not.indexOf(N[j].id) >= 0) continue;
+      var r = same(N[i], N[j]);
+      if (r.level === 'sure') { gone[N[j].id] = 1; out.archive.push({ id: N[j].id, keep: N[i].id, why: r.why }); }
+      else if (r.level === 'maybe' && !flagged[N[j].id] && s(L[j].maybeDupOf) !== N[i].id) { flagged[N[j].id] = 1; out.flag.push({ id: N[j].id, other: N[i].id, why: r.why }); }
+    }
+  }
+  return out;
+}
+
+/* ── bank / company card statements ── */
+var PAYLINE = /\b(payment\s*(-|–)?\s*thank\s*you|autopay|payment\s+received|online\s+payment|balance\s+forward|previous\s+balance|new\s+balance|interest\s+charge|minimum\s+payment|beginning\s+balance|ending\s+balance|total\s+(purchases|credits|payments))\b/i;
+var REFUND = /\b(refund|return|credit|reversal|merchandise\s+credit)\b/i;
+/* text → [{ date, desc, amount (refunds / credits negative), refund, payment }] */
+function bankLines(text){
+  var out = [];
+  s(text).split(/\r?\n/).forEach(function(raw){
+    var t = s(raw); if (!t) return;
+    var dm = /^(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?|\d{4}-\d{2}-\d{2})\s+(?:\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\s+)?(.+?)\s+(-?\(?\$?\s?-?[\d,]+\.\d{2}\)?(?:\s?CR)?)\s*$/i.exec(t);
+    if (!dm) return;
+    var desc = s(dm[2]), amt = num(dm[3]), refund = amt < 0 || /CR\s*$/i.test(dm[3]) || REFUND.test(desc), payment = PAYLINE.test(desc);
+    if (refund) amt = -Math.abs(amt);
+    var d = dm[1]; if (/^\d{1,2}\/\d{1,2}$/.test(d)) d = d + '/' + new Date().getFullYear();
+    out.push({ date: ymd(d), desc: desc.slice(0, 120), amount: Math.round(amt * 100) / 100, refund: refund && !payment, payment: payment });
+  });
+  return out.slice(0, 400);
+}
+/* each line → { status: 'match' | 'refund' | 'none' | 'refund-none' | 'payment', expId, why } — never an expense of its own */
+function matchBank(lines, expenses){
+  var used = {}, L = arr(expenses).filter(live);
+  return arr(lines).map(function(l){
+    var o = Object.assign({}, l);
+    if (l.payment) { o.status = 'payment'; o.why = 'a payment to the card / bank (not a purchase)'; return o; }
+    var lv = vendorKey(l.desc), best = null, bestScore = 0;
+    L.forEach(function(e){
+      if (used[e.id]) return; var n = norm(e);
+      if ((n.amt < 0) !== (l.amount < 0)) return;
+      if (Math.abs(Math.abs(n.amt) - Math.abs(l.amount)) > 0.02) return;
+      var dd = days(n.date, l.date); if (!(dd <= 5)) return;
+      var sc = 50 + (vendorSame(lv, n.vendor) ? 40 : 0) + (5 - dd);
+      if (sc > bestScore) { best = e; bestScore = sc; }
+    });
+    if (best && bestScore >= 50) {
+      used[best.id] = 1; o.expId = s(best.id);
+      o.status = l.amount < 0 ? 'refund' : 'match';
+      o.why = (l.amount < 0 ? '↩ the return already in the CRM' : '✓ matches the receipt / expense already in the CRM') + (bestScore >= 90 ? '' : ' (same amount and date — check the vendor)');
+      o.sure = bestScore >= 90;
+    } else { o.status = l.amount < 0 ? 'refund-none' : 'none'; o.why = l.amount < 0 ? '❓ a refund / credit with no return in the CRM' : '❓ no receipt in the CRM for this charge'; }
+    return o;
+  });
+}
+
+var API = { norm: norm, same: same, find: find, sweep: sweep, live: live, amtClose: amtClose, vendorKey: vendorKey, invKey: invKey, bankLines: bankLines, matchBank: matchBank };
+if (typeof module !== 'undefined' && module.exports) module.exports = API;
+else if (root) root._gcSameBuy = API;
 })(typeof window !== 'undefined' ? window : this);
 </script>
 <script id="gc-patch-payback">
@@ -212062,6 +212236,48 @@ function arMove(expId, pid){
   return true;
 }
 var AR_TAB = 'wait';
+/* patch SAMEBUY: the one same-purchase check over every expense, whatever tool booked it */
+var SB_AT = 0;
+function sbExp(id){ return arr(crm().expenses).filter(function(e){ return e && s(e.id) === s(id); })[0] || null; }
+function sbList(){ var B = W._gcSameBuy; if (!B) return [];
+  return arr(crm().expenses).filter(function(e){ if (!e || e.deleted) return false;
+    if (e._dupOf && e.sameBuy && !e.sameBuy.ok) return true;   /* archived by the check: shown so a person can undo it */
+    return !!s(e.maybeDupOf) && B.live(e) && arr(e.notSameAs).map(s).indexOf(s(e.maybeDupOf)) < 0 && !!sbExp(e.maybeDupOf); }); }
+function sbSet(id, f){ if (typeof W._setExpenses !== 'function') return false; W._setExpenses(function(prev){ return (Array.isArray(prev) ? prev : []).map(function(e){ return e && s(e.id) === s(id) ? f(e) : e; }); }); try { if (W._gcPushAll) later(function(){ W._gcPushAll(); }, 900); } catch (er) {} return true; }
+function sbSweep(){
+  var B = W._gcSameBuy; if (!B || typeof W._setExpenses !== 'function' || !moneyPerson() || Date.now() - SB_AT < 30000) return;
+  SB_AT = Date.now();
+  var r = B.sweep(arr(crm().expenses)), auto = !!(W._gcAutoOn && W._gcAutoOn('mailed_invoice_booking'));
+  if (!auto) { r.flag = r.flag.concat(r.archive.map(function(x){ return { id: x.id, other: x.keep, why: x.why + ' (sure)' }; })); r.archive = []; }
+  if (!r.archive.length && !r.flag.length) return;
+  var A = {}, F = {}, K = {}, at = nowIso();
+  r.archive.forEach(function(x){ A[x.id] = x; (K[x.keep] = K[x.keep] || []).push(x); }); r.flag.forEach(function(x){ F[x.id] = x; });
+  var ch = false;
+  W._setExpenses(function(prev){ return (Array.isArray(prev) ? prev : []).map(function(e){ if (!e) return e; var id = s(e.id);
+    if (A[id]) { ch = true; return Object.assign({}, e, { archived: true, _dupOf: A[id].keep, statusWas: s(e.status), status: 'duplicate', sameBuy: { keep: A[id].keep, why: A[id].why, at: at, by: 'same-purchase check' }, updatedAt: at }); }
+    if (K[id]) { ch = true; return Object.assign({}, e, { sameAs: arr(e.sameAs).concat(K[id].map(function(x){ return { id: x.id, why: x.why, at: at }; })).slice(-20), updatedAt: at }); }
+    if (F[id] && s(e.maybeDupOf) !== F[id].other) { ch = true; return Object.assign({}, e, { maybeDupOf: F[id].other, maybeDupWhy: F[id].why, updatedAt: at }); }
+    return e; }); });
+  try { if (ch && W._gcPushAll) later(function(){ W._gcPushAll(); }, 900); } catch (er) {}
+}
+function sbLine(e){ var p = projects().filter(function(q){ return s(q.id) === s(e && e.pid); })[0]; return e ? esc(s(e.vendor || e.payee) || 'expense') + ' · ' + (num0(e.amt) < 0 ? '−$' : '$') + Math.abs(num0(e.amt)).toFixed(2) + ' · ' + esc(s(e.date).slice(0, 10)) + ' · ' + (p ? esc(s(p.name)) : 'no job') + ' · ' + esc(s(e.source || e.by).slice(0, 40)) : '—'; }
+function num0(v){ var n = parseFloat(String(v == null ? '' : v).replace(/[^0-9.\-]/g, '')); return isFinite(n) ? n : 0; }
+function sbRow(e, i){
+  var other = sbExp(e._dupOf || e.maybeDupOf), arch = !!e._dupOf;
+  return '<div class="gc-mm-row" data-i="' + i + '"><div style="font-weight:600">' + (arch ? '🔗 Linked as the same purchase (archived)' : '⚠ Same purchase?') + '</div>' +
+    '<div style="font-size:12.5px;margin-top:4px">This: ' + sbLine(e) + '</div><div style="font-size:12.5px">' + (arch ? 'Kept: ' : 'Already in the CRM: ') + sbLine(other) + '</div>' +
+    '<div style="font-size:12px;color:#92400e;margin-top:2px">' + esc(s(arch ? e.sameBuy && e.sameBuy.why : e.maybeDupWhy)) + '</div>' +
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' + (arch ? '<button type="button" class="gcx-b" data-sb-undo>↩ Not the same — restore</button><button type="button" class="gcx-b gcx-p" data-sb-ok>✓ Right</button>' :
+      '<button type="button" class="gcx-b gcx-p" data-sb-yes>Same purchase — archive this one</button><button type="button" class="gcx-b" data-sb-no>Not the same</button>') + '</div><div data-mm-msg style="font-size:12.5px;margin-top:4px"></div></div>';
+}
+function sbClick(ev, e, row){
+  var who = myName(), at = nowIso(), msg = row.querySelector('[data-mm-msg]');
+  if (ev.target.closest('[data-sb-yes]')) { var k = s(e.maybeDupOf); sbSet(e.id, function(x){ return Object.assign({}, x, { archived: true, _dupOf: k, statusWas: s(x.status), status: 'duplicate', sameBuy: { keep: k, why: s(x.maybeDupWhy), at: at, by: who, ok: true }, updatedAt: at }); }); row.innerHTML = '<div style="color:#15803d;font-weight:700">✓ Linked as the same purchase — archived (kept, not counted twice)</div>'; return true; }
+  if (ev.target.closest('[data-sb-no]')) { var o = s(e.maybeDupOf); sbSet(e.id, function(x){ return Object.assign({}, x, { notSameAs: arr(x.notSameAs).concat([o]).slice(-20), maybeDupOf: '', maybeDupWhy: '', updatedAt: at }); }); sbSet(o, function(x){ return Object.assign({}, x, { notSameAs: arr(x.notSameAs).concat([s(e.id)]).slice(-20), updatedAt: at }); }); row.innerHTML = '<div style="color:#15803d;font-weight:700">✓ Not the same — both stay</div>'; return true; }
+  if (ev.target.closest('[data-sb-undo]')) { var kp = s(e._dupOf); sbSet(e.id, function(x){ var y = Object.assign({}, x, { archived: false, _dupOf: '', status: s(x.statusWas) || 'pending', notSameAs: arr(x.notSameAs).concat([kp]).slice(-20), sameBuy: Object.assign({}, x.sameBuy || {}, { undone: at, undoneBy: who, ok: true }), updatedAt: at }); return y; }); sbSet(kp, function(x){ return Object.assign({}, x, { notSameAs: arr(x.notSameAs).concat([s(e.id)]).slice(-20), updatedAt: at }); }); row.innerHTML = '<div style="color:#15803d;font-weight:700">↩ Restored — both are counted</div>'; return true; }
+  if (ev.target.closest('[data-sb-ok]')) { sbSet(e.id, function(x){ return Object.assign({}, x, { sameBuy: Object.assign({}, x.sameBuy || {}, { ok: true, okBy: who, okAt: at }), updatedAt: at }); }); row.innerHTML = '<div style="color:#15803d;font-weight:700">✓ Kept as one purchase</div>'; return true; }
+  return false;
+}
 function arLists(){
   var all = MM.list.filter(function(x){ return x && x.kind === 'receipt'; });
   var wait = all.filter(function(x){ var d = MM.done[x.id]; return !(d && d.done) && !arExp(x); });
@@ -212072,13 +212288,13 @@ function arLists(){
 function openReceipts(){
   var old = D.querySelector('.gc-mm-ov'); if (old) old.remove();
   var ov = D.createElement('div'); ov.className = 'gc-mm-ov'; ov.setAttribute('data-gc-keep', '1'); ov.setAttribute('data-gc-linked', '1');
-  var LS = arLists(), L = AR_TAB === 'arch' ? LS.arch : AR_TAB === 'placed' ? LS.placed : LS.wait;
+  var LS = arLists(), SBL = sbList(), L = AR_TAB === 'same' ? SBL : AR_TAB === 'arch' ? LS.arch : AR_TAB === 'placed' ? LS.placed : LS.wait;   /*SAMEBUY*/
   var tab = function(k, label, n){ return '<button type="button" data-ar-tab="' + k + '" style="padding:5px 10px;border-radius:999px;border:1px solid ' + (AR_TAB === k ? '#0f766e;background:#0f766e;color:#fff' : '#cbd5e1;background:#fff;color:#0f172a') + ';font-weight:700;cursor:pointer;font-size:12.5px">' + label + ' (' + n + ')</button>'; };
   var chip = function(t, bg, fg){ return '<span style="display:inline-block;font-size:11.5px;font-weight:700;padding:1px 7px;border-radius:999px;background:' + bg + ';color:' + fg + ';margin-right:4px">' + t + '</span>'; };
   ov.innerHTML = '<div class="gc-mm-card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:16px">📧 Receipts e-mailed in (' + LS.wait.length + ')</b><button type="button" data-mm-x style="border:none;background:none;font-size:18px;cursor:pointer" aria-label="Close">✕</button></div>' +
     '<div style="font-size:12.5px;color:#475569;margin-top:4px">Sent to receipts@ or caught in a GrayCo mailbox. A sure PO / address / job name is placed on its job by itself (pending approval); the rest wait here — read it, pick its job, then ✅ Confirm. Nothing is sent to anyone.</div>' +
-    '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px" data-ar-tabs>' + tab('wait', 'Waiting', LS.wait.length) + tab('placed', 'Placed', LS.placed.length) + tab('arch', '🚫 Archived', LS.arch.length) + '</div>' +
-    L.map(function(x, i){ var si = x.si || {}, f = arr(x.files)[0] || {}, from = arFrom(x), d = MM.done[x.id] || {};
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px" data-ar-tabs>' + tab('wait', 'Waiting', LS.wait.length) + tab('placed', 'Placed', LS.placed.length) + tab('arch', '🚫 Archived', LS.arch.length) + (SBL.length || AR_TAB === 'same' ? tab('same', '⚠ Same purchase?', SBL.length) : '') + '</div>' +
+    L.map(function(x, i){ if (AR_TAB === 'same') return sbRow(x, i); var si = x.si || {}, f = arr(x.files)[0] || {}, from = arFrom(x), d = MM.done[x.id] || {};
       var sel = si.job && (si.route === 'book' || si.certain) ? s(si.job.pid) : (arr(si.top)[0] && arr(si.top)[0].conf >= 60 ? s(arr(si.top)[0].pid) : (si.suggested ? s(si.suggested.pid) : ''));
       if (!sel) { var p0 = poMatch(x.subject + ' ' + x.text); if (p0) sel = s(p0.id); }
       var amt = si.read && si.read.total > 0 ? ' · ' + (x.ret ? '−' : '') + '$' + (+si.read.total).toFixed(2) : '';
@@ -212101,6 +212317,7 @@ function openReceipts(){
     if (ev.target === ov || (ev.target.closest && ev.target.closest('[data-mm-x]'))) { ov.remove(); return; }
     var tb = ev.target.closest && ev.target.closest('[data-ar-tab]'); if (tb) { AR_TAB = tb.getAttribute('data-ar-tab'); openReceipts(); return; }
     var row = ev.target.closest && ev.target.closest('.gc-mm-row'); if (!row) return;
+    if (AR_TAB === 'same') { sbClick(ev, L[+row.getAttribute('data-i')], row); return; }
     var x = L[+row.getAttribute('data-i')], f = arr(x.files)[0] || {}, form = row.querySelector('[data-mm-form]'), msg = row.querySelector('[data-mm-msg]');
     var q = function(k){ return row.querySelector('[data-f="' + k + '"]'); };
     if (ev.target.closest('[data-mm-file]')) { try { if (W._gcOpenRef) W._gcOpenRef(f.ref, f.name); } catch (e) {} return; }
@@ -212150,13 +212367,14 @@ function loop(){
     if (D.hidden) return;
     var on = !!D.getElementById('_todoMount');
     paint();
+    try { sbSweep(); } catch (e) {}   /*SAMEBUY*/
     if (on && moneyPerson() && Date.now() - lastPull > 600000) { lastPull = Date.now(); pull(); }
     else paintMM();   /* patch OFFICEFIX: also off To-Do, so the receipts chip leaves with it */
   } catch (e) { try { console.warn('[GC] patch OWNERTODO', e); } catch (x) {} }
 }
 RI.call(W, loop, 1500); later(loop, 3000);
 W._gcOwnerSetup = { items: ITEMS, groups: GROUPS, state: function(){ return { done: OS.done, checks: OS.checks, left: left() }; }, stateOf: stateOf, refresh: refresh, tick: tick, paint: function(){ OS.sig = ''; paint(); } };
-W._gcMoneyMail = { arFrom: arFrom, arMove: arMove, arLists: arLists, pull: pull, receipts: receipts, invoicesMade: function(){ return MM.made; }, makeInvoices: makeInvoices, open: openReceipts, state: function(){ return MM; } };
+W._gcMoneyMail = { sbSweep: sbSweep, sbList: sbList, arFrom: arFrom, arMove: arMove, arLists: arLists, pull: pull, receipts: receipts, invoicesMade: function(){ return MM.made; }, makeInvoices: makeInvoices, open: openReceipts, state: function(){ return MM; } };
 try { console.log('[GC] 🔧 Owner setup on the admins\' To-Do · 📧 receipts@ / invoices@ (patch OWNERTODO)'); } catch (e) {}
 })();
 </script>
@@ -308812,7 +309030,7 @@ function mailedStatements(force){
   var fetchL = W._gcMoneyMailFetch ? W._gcMoneyMailFetch(kvGet) : Promise.all([kvGet('gc_mail_money'), kvGet('gc_mail_money_done')]);
   return Promise.resolve(fetchL).then(function(r){
     var have = {}; arr(SS.list()).forEach(function(x){ if (x.origin && x.origin.mailId) have[x.origin.mailId] = 1; });
-    var todo = arr(r && r[0]).filter(function(x){ return x.kind === 'statement' && x.stmt && !have[x.id] && !(obj(r[1])[x.id] && obj(r[1])[x.id].skip); }).slice(0, 10), made = 0;
+    var todo = arr(r && r[0]).filter(function(x){ return x.kind === 'statement' && x.stmt && !x.bank /*SAMEBUY*/ && !have[x.id] && !(obj(r[1])[x.id] && obj(r[1])[x.id].skip); }).slice(0, 10), made = 0;
     return todo.reduce(function(p, x){ return p.then(function(){
       var v = guessVendor(x.stmt.text) || vendorByEmail(x.from) || s(x.fromName);
       return SS.read({ supplier: v, stmtDate: s(x.stmt.stmtDate), text: s(x.stmt.text), origin: { how: 'email', at: s(x.at), mailId: s(x.id), from: s(x.from), file: s((arr(x.files)[0] || {}).name), fileRef: s((arr(x.files)[0] || {}).ref) } }).then(function(res){

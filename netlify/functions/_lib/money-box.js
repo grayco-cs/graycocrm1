@@ -181,7 +181,8 @@ async function drain(opts){
         let cameTo = [q.box]; try { if (q.inv) cameTo = cameTo.concat(IM().watchedIn(mail, [])); } catch (e) {}
         inv = Object.assign({ allReceipts: ar.why }, await MM.fromEmail(mail, 'receipt', moneyDeps(storeFile, { via: q.box + ' mailbox', cameTo: cameTo, maybePersonal: !!ar.maybePersonal, bodyReceipt: true, receiptWhy: ar.why })));
         if (!inv.kind) inv.kind = 'receipt';
-      } else if (ar && ar.verdict === 'skip') inv = { ignored: 'not a GrayCo purchase (' + ar.why + ')' };
+      } else if (ar && ar.verdict === 'bank') inv = await MM.fromEmail(mail, 'statement', moneyDeps(storeFile, { via: q.box + ' mailbox', cameTo: [q.box], bank: true }));   /* patch SAMEBUY */
+      else if (ar && ar.verdict === 'skip') inv = { ignored: 'not a GrayCo purchase (' + ar.why + ')' };
       if (!inv && q.inv) {   /* patch INVMAIL: a watched mailbox (Owner 1 / Owner 2 / office@) — the invoice detector decides */
         inv = await IM().take(mail, { boxes: [q.box].concat(IM().watchedIn(mail, [])), road: 'gmail', via: q.box + ' mailbox', storeFile: storeFile, gmail: { box: q.box, id: q.id },
           moneyDeps: function(extra){ return moneyDeps(storeFile, extra); } });
