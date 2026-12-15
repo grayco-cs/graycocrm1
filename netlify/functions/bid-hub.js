@@ -1080,6 +1080,8 @@ async function mailGate(trade){
   try { if (await require('./_lib/pause').isPaused()) return 'data-entry mode is on — nothing goes out'; } catch (e) { return 'data-entry mode could not be checked — nothing goes out'; }
   return '';
 }
+/* patch NIGHTPORTAL: the same send, answering 'sent' | 'queued' (quiet hours: it goes in the morning) | 'portal' | 'failed' — the award says which */
+async function sendOneState(to, m, kind, o){ o = o || {}; try { const r = await require('./_lib/subnotify.js').send(Object.assign({ send: (t2, sj, h) => require('./_lib/bidmail.js').trade(() => SP.sendMail(t2, sj, h)) }, o, { kind: kind || 'bid_update', to: to, subject: m.subject, html: m.html })); return s(r && r.mail) || 'failed'; } catch (e) { return 'failed'; } }
 async function sendOne(to, m, kind, o){ o = o || {}; try { return !!(await require('./_lib/subnotify.js').mail(kind || 'bid_update', to, m.subject, m.html, Object.assign({ send: (t2, sj, h) => require('./_lib/bidmail.js').trade(() => SP.sendMail(t2, sj, h)) }, o))); } catch (e) { return false; } }   /* patch BIDSITE3: tagged 'trade' · patch SUBQUIET: through the sub-notice gate (portal always, e-mail only when urgent) */
 
 /* ── patch AWARDSUB (owner 12/3: "add awarded subs to the job automatically"; "we can accept bids, but that doesn't mean award —
@@ -1150,8 +1152,9 @@ async function award(who, b){
     if (!(await require('./_lib/bidmail.js').cfg()).accepted) return { sent: false, skipped: 'switched off (Admin → 📧 Bid site e-mails → Your bid / quote was accepted)' };   /* patch BIDSITE3 */
     const gate = await mailGate(true); if (gate) return { sent: false, skipped: gate };
     const es = (await langFor(email)) === 'es', m = awardMail({ job, trade, amount, pm, exclusions, po: awardPo, plan: planC }, es);
-    const ok = await sendOne(low(email), m, 'award', { jobId: s(job.id), lang: es ? 'es' : 'en', ref: 'award|' + s(job.id) + '|' + low(trade) });   /* patch SUBQUIET: urgent */
-    return ok ? { sent: true, to: low(email), lang: es ? 'es' : 'en', mailedAt: at } : { sent: false, skipped: 'the e-mail could not be sent' };
+    const st = await sendOneState(low(email), m, 'award', { jobId: s(job.id), lang: es ? 'es' : 'en', ref: 'award|' + s(job.id) + '|' + low(trade) });   /* patch SUBQUIET: urgent */
+    if (st === 'queued') return { sent: false, queued: true, to: low(email), skipped: 'quiet hours — the award e-mail goes out at 7 AM (it is queued, nothing to resend)' };   /* patch NIGHTPORTAL: queued is not "could not be sent" */
+    return st === 'sent' ? { sent: true, to: low(email), lang: es ? 'es' : 'en', mailedAt: at } : { sent: false, skipped: 'the e-mail could not be sent' };
   }
   let awardedTrade = '', awardedEmail = '';
   if (src === 'email') {
