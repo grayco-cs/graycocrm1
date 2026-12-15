@@ -65,6 +65,7 @@ const _D = {
     return r && r.ok ? { sent: 1, held: !!r.held } : { sent: 0, why: s(r && (r.why || r.error)) || 'not sent' };
   },
   schedUpd: mutate => SP().schedKvUpd(mutate),
+  handOff: o => require('../bid-inbox.js')._lib.handOffJson(o),   /* patch SPECMATS: the automatic read runs in the background */
   takeoff: async jobId => {   /* phase 2 (claude/autotakeoff): the module, else its gc_kv row; absent → null (never an error) */
     try { const T = optReq('./autotakeoff.js'); if (T && typeof T.autotakeoffFor === 'function') return (await T.autotakeoffFor(jobId)) || null; } catch (e) {}
     try { const k = 'gc_autotakeoff_' + s(jobId), v = obj(await SP().kvRead([k]))[k]; return v && typeof v === 'object' ? v : null; } catch (e) { return null; }
@@ -95,7 +96,7 @@ function m3dOut(m){ if (!m) return { ready: false, why: '3D not ready — plans 
 async function settings(){
   let d = {}; try { const r = await _D.getRow('settings', P.SET_ID); d = obj(r && r.data); } catch (e) { d = {}; }
   return { selfPerform: arr(d.selfPerform).map(x => clip(x, 60)).filter(Boolean), lowPct: +d.lowPct > 0 ? +d.lowPct : 25, highPct: +d.highPct > 0 ? +d.highPct : 40,
-    rules: obj(d.rules), gc: Object.assign({}, P.GC_DEFAULT, obj(d.gc)), by: s(d.by), at: s(d.at) };
+    rules: obj(d.rules), gc: Object.assign({}, P.GC_DEFAULT, obj(d.gc)), by: s(d.by), at: s(d.at), specAuto: d.specAuto !== false };   /* patch SPECMATS: ⚙ the automatic materials read (on) */
 }
 function cleanRules(R){
   const out = {}; Object.keys(obj(R)).slice(0, 80).forEach(k => { const t = P.master(k); if (!t) return; const r = obj(R[k]);
@@ -111,6 +112,7 @@ async function saveSettings(who, b){
   if (b.lowPct != null) next.lowPct = Math.max(5, Math.min(90, +b.lowPct || 25));
   if (b.highPct != null) next.highPct = Math.max(5, Math.min(300, +b.highPct || 40));
   if (b.rules) next.rules = cleanRules(b.rules);
+  if (typeof b.specAuto === 'boolean') next.specAuto = b.specAuto;   /* patch SPECMATS */
   if (b.gc) { const g = obj(b.gc); next.gc = { cushionPct: Math.max(0, Math.min(50, isFinite(+g.cushionPct) ? +g.cushionPct : 10)), cushionOn: g.cushionOn === 'job' ? 'job' : 'gc',
     items: arr(g.items).map(x => ({ name: clip(x && x.name, 60), basis: x && x.basis === 'lump' ? 'lump' : 'month', price: x && x.price != null && +x.price > 0 ? Math.round(+x.price * 100) / 100 : null })).filter(x => x.name).slice(0, 40) }; }
   await _D.putRow('settings', P.SET_ID, next, null, who.email);
@@ -135,6 +137,16 @@ function planFiles(items){
   const cur = l.filter(f => f.current !== false);
   return cur.sort((a, b) => (/spec/i.test(s(b.category)) - /spec/i.test(s(a.category))) || ((b.current === true) - (a.current === true))).slice(0, LIMITS.files);
 }
+/* patch SPECMATS: the published addenda's PDF files (the newest first, ≤ 4) — read like the plans, each line marked with its addendum */
+function addendaFiles(job){
+  const out = [];
+  arr(job && job.addenda).filter(a => a && a.publishedAt).sort((a, b) => (Number(b.num) || 0) - (Number(a.num) || 0)).forEach(a => arr(a.files).forEach(f => {
+    if (f && s(f.fileRef) && isPdf(f) && out.length < 4) out.push({ name: s(f.name) || ('Addendum ' + a.num + '.pdf'), fileRef: s(f.fileRef), type: s(f.type), category: 'Addendum', addendum: Number(a.num) || 0 }); }));
+  return out;
+}
+function withAddenda(items, job){ const have = {}; arr(items).forEach(f => { have[s(f.fileRef)] = 1; }); return arr(items).concat(addendaFiles(job).filter(f => !have[f.fileRef])).slice(0, LIMITS.files + 4); }
+/* the plan set a read covers (file + size) — a different set → specAuto reads again */
+function planSig(items){ return crypto.createHash('sha1').update(arr(items).map(f => s(f.fileRef) + '|' + (Number(f.size) || 0)).sort().join('\n')).digest('hex').slice(0, 16); }
 /* kicked by the 📐 button (planscope.js → bid-inbox-background, or inline when there is no background) */
 /* opt.dry (patch ESTFIX6 — the admin 🧪 Accuracy check): read + rules + AI exactly as a build, but NOTHING is saved (the job's drafts and
    status stay as they are) — the drafts come back for scoring only */
@@ -142,13 +154,19 @@ async function build(jobId, opt){
   opt = opt || {}; const by = s(opt.by) || 'staff', t0 = _D.now(), dry = opt.dry === true;
   const job = await _D.jobRow(jobId); if (!job) return { code: 404, error: 'No such bid job.' };
   const set = await settings(), ps = dry ? { jobId: s(jobId), status: 'idle', drafts: [] } : await rowOf(jobId);
-  ps.status = 'running'; ps.startedAt = new Date(t0).toISOString(); ps.by = by; ps.why = '';
-  if (!dry) await saveRow(ps, by);
+  /* patch SPECMATS: an AUTOMATIC re-read (new plans / an addendum — specAuto) on a job whose scopes were already drafted refreshes only the
+     specified materials: the drafts, their status and the review stay exactly as staff left them */
+  const keep = !dry && opt.auto === true && arr(ps.drafts).length > 0;
+  if (keep) { const cur = await rowOf(jobId); cur.specRunning = new Date(t0).toISOString(); await saveRow(cur, by); }
+  else { ps.status = 'running'; ps.startedAt = new Date(t0).toISOString(); ps.by = by; ps.why = '';
+  if (!dry) await saveRow(ps, by); }
   /* patch ESTFIX6: the bid role (PRIMESUB on the job's CRM lead) — the GC block only when GrayCo is the prime */
   let role = ''; try { let lead = null; if (s(job.crmLeadId) && _D.kvRead) { const pp = await _D.kvRead(['leads']); const L = Array.isArray(pp && pp.leads) ? pp.leads : arr(obj(pp && pp.leads).v); lead = L.find(l => l && s(l.id) === s(job.crmLeadId)) || null; } role = P.roleOf(job, lead); } catch (e) { role = ''; }
   const run = { files: [], pages: 0, chars: 0, aiCalls: 0, scans: 0, bytes: 0, capped: false, limits: LIMITS };
+  let specRead = null; const KEEP = { keep: true };
   try {
-    const items = planFiles(await _D.plansOf(jobId));
+    const items = withAddenda(planFiles(await _D.plansOf(jobId)), job);   /* patch SPECMATS: + the published addenda's PDFs (≤ 4) */
+    run.planSig = planSig(items);
     const files = [];
     for (const f of items) {
       if (run.bytes >= LIMITS.totalBytes) { run.files.push({ name: f.name, read: 'skipped', why: 'over the ' + Math.round(LIMITS.totalBytes / 1048576) + ' MB a run reads' }); run.capped = true; continue; }
@@ -169,7 +187,7 @@ async function build(jobId, opt){
       let pages = s(text).split(/\f/).map(x => x.trim());
       if (run.pages + pages.length > LIMITS.pages) { pages = pages.slice(0, Math.max(0, LIMITS.pages - run.pages)); run.capped = true; }
       run.pages += pages.length;
-      files.push({ name: s(f.name), category: s(f.category), pages });
+      files.push(Object.assign({ name: s(f.name), category: s(f.category), pages }, f.addendum ? { addendum: f.addendum } : {}));
       run.files.push({ name: f.name, read: via, pages: pages.length });
     }
     const rule = P.ruleRead(files, { role }), sheetsBy = {}; rule.sheets.forEach(sh => { sheetsBy[sh.file + '#' + sh.page] = sh; });
@@ -184,6 +202,9 @@ async function build(jobId, opt){
         if (r && r.ok && r.out && Array.isArray(r.out.trades)) r.out.trades.forEach(x => ai.push(x)); else aiWhy = s(r && r.why) || 'no answer';
       }
     } else if (ck.chunks.length) aiWhy = 'the AI reader is not set up (ANTHROPIC_API_KEY) — rules only';
+    /* patch SPECMATS: the specified materials — the rules, then the AI lines whose words are in the documents */
+    try { const SM = require('./specmats.js'); specRead = { at: new Date(_D.now()).toISOString(), lines: SM.merge(SM.ruleRead(files, sheetsBy), SM.fromAi(ai, files.map(f => f.pages.join('\n')).join('\n')), ps.specMats, P.latestAddendum(job)), planSig: run.planSig }; } catch (e) { specRead = null; console.error('[planscope] specmats', e && e.message); }
+    if (keep) throw KEEP;
     const jobTrades = s(job.tradesSought).split(/\s*[,;]\s*/).filter(Boolean).concat(arr(job.tradeScopes).map(x => s(x && x.trade)));
     const old = {}; arr(ps.drafts).forEach(d => { if (d && d.editedBy) old[P.norm(d.trade)] = d; });   /* a draft staff edited is kept as they left it */
     ps.drafts = P.mergeDrafts(rule, ai, dry ? [] : jobTrades, set, corpus).map(d => !dry && old[P.norm(d.trade)] && old[P.norm(d.trade)].status !== 'published' ? Object.assign({}, old[P.norm(d.trade)], { selfPerform: d.selfPerform }) : d);
@@ -191,9 +212,16 @@ async function build(jobId, opt){
     const unr = arr(run.unreadable), UNR = require('../../../estfix-core.js').UNREADABLE, unrTxt = unr.length ? UNR + ': ' + unr.map(u => u.name).slice(0, 8).join(', ') + (unr.length > 8 ? ' …' : '') : '';
     Object.assign(ps, { status: files.length ? 'draft' : 'error', why: files.length ? [unrTxt, aiWhy].filter(Boolean).join(' · ') : (unrTxt || 'No plan / spec PDF with words on this job yet — upload the plans on the bid site (📐 Plans & specs).'), finishedAt: new Date(_D.now()).toISOString(),
       run, sheets: rule.sheets.slice(0, 400), index: rule.index, sections: rule.sections, schedules: rule.schedules, stated: arr(rule.stated).slice(0, 60), templates: arr(rule.templates), unreadable: unr.slice(0, 40) });   /* patch ESTFIX5 */
-  } catch (e) { Object.assign(ps, { status: 'error', why: clip(e && e.message, 200) || 'failed', run, finishedAt: new Date(_D.now()).toISOString() }); }
-  if (!dry) await saveRow(ps, by);
-  return { ok: ps.status !== 'error', status: ps.status, why: ps.why, run: ps.run, drafts: ps.drafts, stated: arr(ps.stated), questions: arr(ps.questions), dry };
+  } catch (e) { if (e !== KEEP) Object.assign(ps, { status: 'error', why: clip(e && e.message, 200) || 'failed', run, finishedAt: new Date(_D.now()).toISOString() }); }
+  if (dry) return { ok: ps.status !== 'error', status: ps.status, why: ps.why, run: ps.run, drafts: ps.drafts, stated: arr(ps.stated), questions: arr(ps.questions), dry, specMats: specRead };
+  /* patch SPECMATS: the latest row's staff edits / auto counters are kept (a person may have edited while the plans were read) */
+  const cur = await rowOf(jobId), out = keep ? cur : Object.assign(ps, { specEdits: cur.specEdits, autoRuns: cur.autoRuns, autoAt: cur.autoAt });
+  delete out.specRunning;
+  if (specRead) { out.specMats = specRead; out.planSig = run.planSig; }
+  out.specRun = { at: new Date(_D.now()).toISOString(), by, auto: opt.auto === true, files: run.files.length, pages: run.pages, aiCalls: run.aiCalls, lines: specRead ? specRead.lines.length : 0 };
+  await saveRow(out, by);
+  if (specRead) { try { await pushJob(jobId, out); } catch (e) { console.error('[planscope] specmats push', e && e.message); } }
+  return { ok: out.status !== 'error', status: out.status, why: out.why, run: keep ? run : out.run, drafts: out.drafts, stated: arr(out.stated), questions: arr(out.questions), dry, specMats: arr(obj(out.specMats).lines).length };
 }
 
 /* ── staff edits / publish / picks / adopt ── */
@@ -214,6 +242,64 @@ async function publishNow(who, b){
   try { const np = require('../bid-inbox.js')._lib.portalApi()._noPrices; r.job.tradeScopes.forEach(x => { if (x.mode === 'claude') x.scope = np(x.scope); }); } catch (e) {}
   await _D.saveJob(r.job, who.email); await saveRow(r.ps, who.email);
   return { ok: true, published: r.published, tradeScopes: r.job.tradeScopes, tradesSought: r.job.tradesSought };
+}
+
+/* ════════════ patch SPECMATS: the specified materials — staff list, hide / edit, the copy on the job for the subs, the automatic read ════════════ */
+function SM(){ return require('./specmats.js'); }
+/* the job's copy (job.specMats) — only rewritten when it changed; the bid site's save never takes it from a page (subportal.js) */
+async function pushJob(jobId, ps){
+  const job = await _D.jobRow(jobId); if (!job) return { ok: false };
+  const next = SM().forJob(ps.specMats, ps.specEdits, s(obj(ps.specMats).at));
+  const had = obj(job.specMats), same = JSON.stringify(arr(had.trades)) === JSON.stringify(next.trades);
+  if (same) return { ok: true, changed: false };
+  if (!next.trades.length && !arr(had.trades).length) return { ok: true, changed: false };
+  job.specMats = next; await _D.saveJob(job, 'specmats');
+  return { ok: true, changed: true };
+}
+async function specView(jobId){
+  const ps = await rowOf(jobId), sm = obj(ps.specMats);
+  return { ok: true, at: s(sm.at), running: !!ps.specRunning || ps.status === 'running', run: ps.specRun || null, lines: SM().staffList(sm, ps.specEdits), auto: (await settings()).specAuto !== false };
+}
+/* b: { jobId, id, hidden?: bool, item?, spec?, ref?, subs?, trade?, reset?: true } — hide / show / edit one line; reset = back to the read */
+async function specSave(who, b){
+  const ps = await rowOf(b.jobId), id = s(b.id), line = arr(obj(ps.specMats).lines).find(l => l && l.id === id);
+  if (!line) return { code: 404, error: 'That line is not on the list any more — read the plans again.' };
+  const at = new Date(_D.now()).toISOString(), E = Object.assign({}, obj(ps.specEdits)), name = who.name || who.email;
+  if (b.reset === true) delete E[id];
+  else { const prev = obj(E[id]), e = SM().cleanEdit(b, name, at); const nx = Object.assign({}, prev, e); if (b.hidden === false) delete nx.hidden; E[id] = nx;
+    E[id].log = arr(prev.log).concat([{ at, by: name, what: b.hidden === true ? 'hidden' : b.hidden === false ? 'shown' : 'edited' }]).slice(-20); }
+  ps.specEdits = E; await saveRow(ps, who.email);
+  let pushed = null; try { pushed = await pushJob(b.jobId, ps); } catch (e) { pushed = { ok: false, why: s(e && e.message) }; }
+  return { ok: true, lines: SM().staffList(ps.specMats, ps.specEdits), pushed };
+}
+/* the automatic read (bid-alerts.js, the existing 10-minute run — no new schedule): a live bid job whose plan set / addenda changed since the
+   last read gets ONE read in the background. Cost: ≤ 5 jobs looked at and ≤ 2 reads started per run, the job left alone for 5 minutes first
+   (uploads settle), 30 minutes between reads of one job, ≤ 8 automatic reads per job (then the 📐 button), bidding jobs only. ⚙ specAuto:false stops it. */
+const SPEC_KEY = 'gc_specmats_seen';
+async function specAuto(src){
+  src = src || {}; const t = _D.now(), at = new Date(t).toISOString(), out = { looked: 0, started: 0, list: [] };
+  const set = await settings(); if (set.specAuto === false) return { off: true };
+  let jobs = arr(src.jobs); if (!jobs.length) { try { jobs = (await _D.listRows([_D.eq('collection', 'jobs')])).map(r => r && r.data).filter(Boolean); } catch (e) { jobs = []; } }
+  let seen = {}; try { let v = obj(await _D.kvRead([SPEC_KEY]))[SPEC_KEY]; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = {}; } } seen = obj(obj(v).seen); } catch (e) { seen = {}; }
+  const due = j => { const d = P.subDueAt(j); return !d || d > t - 864e5; };
+  const cand = jobs.filter(j => liveJob(j) && due(j) && (arr(j.plans).length || arr(j.addenda).some(a => a && a.publishedAt && arr(a.files).length)) && s(seen[s(j.id)]) !== s(j.updatedAt) && (!j.updatedAt || t - Date.parse(j.updatedAt) > 5 * 60e3));
+  const mark = {};
+  for (const j of cand.slice(0, 5)) {
+    out.looked++;
+    const ps = await rowOf(j.id);
+    if ((ps.status === 'running' && t - Date.parse(ps.startedAt || 0) < 15 * 60e3) || (ps.specRunning && t - Date.parse(ps.specRunning) < 15 * 60e3)) continue;
+    let items = []; try { items = withAddenda(planFiles(await _D.plansOf(j.id)), j); } catch (e) { items = []; }
+    if (!items.length || planSig(items) === s(ps.planSig)) { mark[s(j.id)] = s(j.updatedAt); out.list.push({ job: s(j.id), read: false, why: items.length ? 'already read' : 'no plan PDF' }); continue; }
+    if ((+ps.autoRuns || 0) >= 8) { mark[s(j.id)] = s(j.updatedAt); out.list.push({ job: s(j.id), read: false, why: 'automatic reads used up — 📐 to read again' }); continue; }
+    if (ps.autoAt && t - Date.parse(ps.autoAt) < 30 * 60e3) continue;
+    if (out.started >= 2) break;
+    let bg = false; try { bg = await _D.handOff({ type: 'planscope.build', jobId: s(j.id), by: 'Plans read (automatic)', auto: true }); } catch (e) { bg = false; }
+    if (!bg) { out.list.push({ job: s(j.id), read: false, why: 'no background reader' }); break; }
+    ps.autoAt = at; ps.autoRuns = (+ps.autoRuns || 0) + 1; await saveRow(ps, 'specmats');
+    mark[s(j.id)] = s(j.updatedAt); out.started++; out.list.push({ job: s(j.id), read: true });
+  }
+  if (Object.keys(mark).length) { try { await _D.kvCas(SPEC_KEY, v => { const st = obj(v); st.seen = Object.assign({}, obj(st.seen), mark); const ids = Object.keys(st.seen); if (ids.length > 600) ids.slice(0, ids.length - 600).forEach(k => delete st.seen[k]); return st; }); } catch (e) {} }
+  return out;
 }
 
 /* ════════════ B / D. the view: coverage, auto draft, GC ════════════ */
@@ -395,4 +481,4 @@ async function sweep(src, opts){
   return out;
 }
 
-module.exports = { _D, m3dOut, targetOut, targets, settings, saveSettings, rowOf, saveRow, build, saveDrafts, publishNow, context, view, pick, gcSave, adopt, sweep, estimatorOf, planFiles, reviewLink, schedId, SCHED_SRC, reviewDay, redateRows };
+module.exports = { pushJob, specView, specSave, specAuto, addendaFiles, planSig, SPEC_KEY, _D, m3dOut, targetOut, targets, settings, saveSettings, rowOf, saveRow, build, saveDrafts, publishNow, context, view, pick, gcSave, adopt, sweep, estimatorOf, planFiles, reviewLink, schedId, SCHED_SRC, reviewDay, redateRows };

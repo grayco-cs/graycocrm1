@@ -147,6 +147,7 @@ function subJobView(j, trades, planItems){
   GC_PRICE_FIELDS.forEach(function(k){ delete v[k]; }); delete v.resultMailed; delete v.dueReminderAt;
   if (v.materialList) v.materialList = noPrices(v.materialList);
   try { require('./_lib/notakeoff.js').forSub(v, j); } catch (e) {} delete v.bidItemsPosted; delete v.scopeFromBidItems;   /* patch NOTAKEOFF: a scope the CRM made never shows GrayCo's takeoff quantities to a sub */
+  try { require('./_lib/specmats.js').forSub(v, j, mine); } catch (e) { delete v.specMats; delete v.specMaterials; }   /* patch SPECMATS: the materials the plans specify, for their trades (in the scope's place when none is written) */
   return v;
 }
 /* patch BIDSITE3: GrayCo's own pricing fields (an estimate's value, a budget, our bid …) — never on what a sub / supplier gets */
@@ -1505,6 +1506,7 @@ async function saveCollection(who, key, upsert, del, ctx){
         if (key === 'jobs') {   /* patch LD2: a draft stays a draft until "Publish to bid portal" */
           const old = existing[rec.id] && existing[rec.id].data;
           if (old && bfHide[rec.id]) keepStaffJobFiles(rec, old);   /* patch BIDFORM: staff who were not shown a job's bid forms never save them away */
+          if (old && old.specMats !== undefined) rec.specMats = old.specMats; else delete rec.specMats;   /* patch SPECMATS: the server's (the plan read + staff edits in the CRM) — never from a page */
           const publish = rec._publish === true; delete rec._publish;
           const resPub = rec._resPublic === true; delete rec._resPublic;   /* patch BIDKINDS: staff picked 🌐 Public for a new residential job */
           if (old) ['leadInbox', 'specDocs', 'sourceLink', 'createdBy', 'createdByName', 'createdAt', 'resultMailed', 'dueReminderAt', 'dueSetAt', 'dueSetBy', 'dueSetVia', 'dueNotify', 'dueAutoAt'].forEach(function(k){ if (rec[k] === undefined && old[k] !== undefined) rec[k] = old[k]; });   /* + patch BIDSITE3: the e-mail stamps */

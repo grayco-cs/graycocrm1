@@ -225,7 +225,8 @@ const TOOL = { name: 'plan_scopes', description: 'Per-trade draft bid scopes rea
     exclusions: { type: 'array', items: { type: 'object', properties: { text: { type: 'string' }, ref: { type: 'string' } }, required: ['text'] }, description: 'Work the documents say is by others / not in contract / by owner (NIC, OFCI) — only what the documents say.' },
     refs: { type: 'array', items: { type: 'object', properties: { ref: { type: 'string' }, what: { type: 'string' } }, required: ['ref'] } },
     counts: { type: 'array', items: { type: 'object', properties: { item: { type: 'string' }, qty: { type: ['number', 'null'] }, unit: { type: 'string' }, source: { type: 'string', description: 'sheet / schedule / spec where the number is written' }, basis: { type: 'string', enum: ['stated', 'derived', 'unknown'] }, quote: { type: 'string', description: 'the exact words from the document that state the number' } }, required: ['item', 'basis'] } },
-    checklist: { type: 'array', items: { type: 'string' }, description: 'What a sub\'s bid for this trade must cover / state to be complete.' } }, required: ['trade'] } } }, required: ['trades'] } };
+    checklist: { type: 'array', items: { type: 'string' }, description: 'What a sub\'s bid for this trade must cover / state to be complete.' },
+    specMaterials: require('./specmats.js').AI_SCHEMA }, required: ['trade'] } } }, required: ['trades'] } };   /* patch SPECMATS: the specified materials, same call */
 const PROMPT = 'You are helping a general contractor turn plans and specifications into bid scopes for subcontractors. Read the document text below ' +
   '(pages are marked [file · page · sheet]) and call plan_scopes with one entry per trade that has work in these documents.\n' +
   'RULES — follow every one:\n' +
@@ -234,7 +235,7 @@ const PROMPT = 'You are helping a general contractor turn plans and specificatio
   '3. counts: ONLY numbers written in the documents (a schedule, a table, a note that states a quantity). basis "stated" with the exact quote that states it; "derived" only when you added up stated numbers (say so in quote); otherwise basis "unknown" and qty null. NEVER estimate, scale or guess a quantity. No material lists, no takeoff.\n' +
   '4. NEVER write a price, a cost, a dollar amount, labor hours, labor rates or crew sizes.\n' +
   '5. checklist: what that trade\'s bid must cover or state (items, schedule references, alternates, submittals, testing, warranty) — from the documents.\n' +
-  '6. If the documents do not mention something, leave it out.';
+  '6. If the documents do not mention something, leave it out.\n' + require('./specmats.js').AI_RULE;   /* patch SPECMATS */
 function chunksOf(files, sheetsBy){
   const parts = [];
   arr(files).forEach(f => arr(f.pages).forEach((pg, i) => { const sh = sheetsBy[f.name + '#' + (i + 1)]; const t = s(pg).slice(0, LIMITS.pageChars); if (t) parts.push('[' + f.name + ' · p' + (i + 1) + (sh && sh.no ? ' · ' + sh.no + (sh.title ? ' ' + sh.title : '') : '') + ']\n' + t); }));
@@ -607,5 +608,5 @@ function reviewTotals(subtotal, gc, mult, tax){
 }
 
 module.exports = { stateOf, stateTax, reviewTotals, roleOf, isInsurance, oursOf, GC_DEFAULT, GC_ITEMS, gcApplies, monthsOf, superMonthly, generalConditions, LIMITS, KIND, SET_ID, ALERT_KEY, DEFAULTS, s, low, arr, obj, clip, norm, scrub, hasPrice, master, masterList, tmatch, selfPerf, ruleFor,
-  sheetOf, sheetIndex, specSections, schedules, ruleRead, TOOL, PROMPT, chunksOf, verifyCount, squash, checklistFor, mergeDrafts, applyRules, scopeText, cleanDraft, publish,
+  specWords, sheetOf, sheetIndex, specSections, schedules, ruleRead, TOOL, PROMPT, chunksOf, verifyCount, squash, checklistFor, mergeDrafts, applyRules, scopeText, cleanDraft, publish,
   keyWords, overlap, checkBid, coverage, latestAddendum, flags, alertContent, autoDraft, ourDueAt, subDueAt, dayOf, money, keyOf };

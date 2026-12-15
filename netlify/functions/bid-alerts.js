@@ -87,6 +87,9 @@ async function run(){
   /* patch PLANSCOPE: bid coverage alerts (sub bids due passed · 2 days before our due) to the job's estimator (else Owner 1), the auto estimate
      draft "Ready for review" 3 days before our due + the 📋 Review bid row on that person's schedule — once each (_lib/planscope-io.js sweep) */
   if (staffOn) { try { const crm = crm0 || await crmLeads(); out.planScope = await require('./_lib/planscope-io.js').sweep({ leads: crm.leads }); } catch (e) { out.planScope = { error: L.s(e && e.message) }; } }
+  /* patch SPECMATS: a bid job's plans / addenda changed → the plans are read again in the background, so the subs see the current specified
+     materials (≤ 2 reads a run, 30 minutes apart per job; ⚙ specAuto off stops it — _lib/planscope-io.js specAuto). Sends nothing. */
+  try { out.specMats = await require('./_lib/planscope-io.js').specAuto(); } catch (e) { out.specMats = { error: L.s(e && e.message) }; }
   return out;
 }
 exports.handler = async function(){
