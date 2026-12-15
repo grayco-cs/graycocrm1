@@ -11072,7 +11072,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.554-2026-12-15-r247 -->
+<!-- GrayCo CRM Build: 33.554-2026-12-15-r248 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -12050,7 +12050,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.554-2026-12-15-r247");
+  console.log("[GC] Build 33.554-2026-12-15-r248");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -12098,7 +12098,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.554-2026-12-15-r247"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.554-2026-12-15-r248"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -253484,6 +253484,8 @@ W._gcBigPlans = { paint: paint, load: load, state: S, upload: upload, archive: a
 <script src="threadwho-core.js"></script>   <!-- patch NOUNKNOWN: who a conversation is with (the server and the bid site use the same file) -->
 <script src="bidlevel-core.js"></script>   <!-- patch BIDLEVEL: ⚖ sub bid leveling — the shared rules (the server uses the same file) -->
 <script src="bidlevel-ui.js"></script>   <!-- patch BIDLEVEL: ⚖ Level bids (staff only) — window._gcBidLevel -->
+<script src="planmeasure-core.js"></script>   <!-- patch SUBTKVIEW: the plan-measure math + PDF / CSV (the bid site uses the same file) -->
+<script src="subtakeoff-ui.js"></script>   <!-- patch SUBTKVIEW: 📐 Their takeoff on 📊 All bids (staff by role, read only) — window._gcSubTk -->
 <script src="trades-core.js"></script>   <!-- patch SUBTRADES: the master trade list + service areas (the server and the bid site use the same file) -->
 <script src="subprice-core.js"></script>   <!-- patch SUBPRICE: what a sub does + their prices (the server and the bid site use the same file) -->
 <script id="gc-patch-bidsubs">
@@ -256111,6 +256113,7 @@ function draw(){
   try { if (W._gcBidNote && UI.bids) W._gcBidNote.decorateBe(box, UI.bids, UI.jobId, keyOf); } catch (e) {}
   try { if (W._gcBidHeld && UI.bids) W._gcBidHeld.paint(box, UI.held, UI.jobId); } catch (e) {}
   try { if (W._gcBidAmt && UI.bids) W._gcBidAmt.wire(box, UI.bids, UI.jobId); } catch (e) {}   /* patch BIDPDF3: 📎 See PDF / ✎ Enter amount */   /* patch BIDPDF2: ⏳ Needs estimator OK */   /* patch BIDNOTE: 💬 comment / ask the sub under each bid */
+  try { if (W._gcSubTk && UI.jobId) W._gcSubTk.paint(box, UI.jobId); } catch (e) {}   /* patch SUBTKVIEW: 📐 the subs' own takeoffs (staff by role, read only) */
 }
 /* 📋 the scope side by side: every item × every bid, differences on top */
 function scopeTable(g){
