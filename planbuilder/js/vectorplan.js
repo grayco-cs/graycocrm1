@@ -181,7 +181,12 @@ export function readFloorPlan(geom, texts, k, W, H, opts = {}) {
   // + AUTOTAKEOFF: a few heavy lines that pair (a match line, a cut-section mark, a heavy outline) are not the wall weight when a
   // lighter class pairs up five times as much: the walls are the class that pairs most (found on a commercial CD set)
   let byPairs = false;
-  if (good.length > 1) { const most = good.slice().sort((a, b) => b.pair - a.pair)[0]; if (most.w !== wTop && good[0].pair < most.pair * 0.25) { wTop = most.w; byPairs = true; } }
+  /* + PBSWEEP: a heavy class that is a sliver of the drawing (a few cut / match lines) is not the top; and the top class is
+     weighed with its neighbours (walls drawn 0.7 + 0.5 for faces / sheathing) — else hatch / furniture at the thinnest weight,
+     which pairs a lot, was taken for the walls and the real walls were lost */
+  const goodLen = good.reduce((a, c) => a + c.len, 0), solid = good.filter(c => c.len >= goodLen * 0.03);
+  if (solid.length && solid[0] !== good[0]) wTop = solid[0].w;
+  if (solid.length > 1) { const most = solid.slice().sort((a, b) => b.pair - a.pair)[0], grp = solid.filter(c => Math.abs(c.w - wTop) <= wTop * 0.35).reduce((a, c) => a + c.pair, 0); if (most.w !== wTop && grp < most.pair * 0.25) { wTop = most.w; byPairs = true; } }
   // (then only the weights next to it: the heavier callout / match lines and the lighter tag boxes stay out)
   const wallW = new Set(classes.filter(c => (byPairs ? Math.abs(c.w - wTop) <= wTop * 0.35 : c.w >= wTop * 0.6) && (c.pair / Math.max(c.len, 1e-9) >= 0.3 || c.w === wTop)).map(c => c.w));
   const uniform = classes.length <= 1 || classes.every(c => wallW.has(c.w));
@@ -389,7 +394,7 @@ const NOTWORD = /\b(AFF|A\.F\.F|CLG|SCALE|PLAN|SEE|TYP|NOTE|ELEV|SECTION|DETAIL|
  *  + ROUND 5: a name printed on two lines (PRIMARY / BEDROOM) is one name; a unit tag (UNIT + 2825-3) names the room it sits in;
  *  notes that are not names (CLEAR, LINE OF, ALIGN, REF., EXISTING …) are skipped; a room with no label is named by its size /
  *  shape only as a guess the review confirms (nameGuess) — "Room" is left only when even that is unclear. */
-const NOT_NAME = /^(clear|align|line of|ref\.?|refrig\.?|existing|balcony|above|below|typ\.?|unit|bay window.*|eq\.?|dn|up|open to below|ds w\/.*|splash.*|block.*)$/i;
+const NOT_NAME = /^(clear|align|line of|ref\.?|refrig\.?|existing|balcony|above|below|typ\.?|unit|bay window.*|eq\.?|dn|up|open to below|ds w\/.*|splash.*|block.*|dw|d\.w\.|fridge|range|oven|w\/d|washer|dryer|pair\b.*|\(.*|.*\)|\d+\s*sf|.*h\.\s*h\.?|.*\bohd|slider|shelves|gate|sim\.?|cedar post|hose bib|slope|to drain|railing|.*lockers?|\d+\s*(x|")\s*\d*.*|wood\/?\s*metal.*|full depth|height|window sill)$/i;   // + PBSWEEP: appliances, finishes "(LVT)", tags and notes are not room names
 const UNIT_NO = /^\d{2,5}-\d{1,3}[A-Z]?$/;
 export function nameRoomsFromText(rooms, texts) {
   const inPoly = (x, y, pts) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; };
@@ -412,7 +417,7 @@ export function nameRoomsFromText(rooms, texts) {
     const words = joinLines(inside.filter(ok));
     words.sort((a, b) => (ROOMWORD.test(b.text) - ROOMWORD.test(a.text)) || b.h - a.h);
     const pick = words[0];
-    const no = inside.filter(t => /^\d{2,4}[A-Z]?$/.test(t.text)).sort((a, b) => (pick ? hyp(a.fx - pick.fx, a.fy - pick.fy) - hyp(b.fx - pick.fx, b.fy - pick.fy) : 0))[0];
+    const no = inside.filter(t => /^\d{2,4}[A-Z]?$/.test(t.text) && !/^[1-9][0-9][3-8][068]$/.test(t.text)).sort((a, b) => (pick ? hyp(a.fx - pick.fx, a.fy - pick.fy) - hyp(b.fx - pick.fx, b.fy - pick.fy) : 0))[0];
     if (pick && (!no || hyp(no.fx - pick.fx, no.fy - pick.fy) < 6)) r.no = no ? no.text : '';
     else if (no) r.no = no.text;
     const unit = unitTags.find(u => inPoly(u.fx, u.fy, r.points));

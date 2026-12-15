@@ -4,7 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GrayCo PlanBuilder 3D</title>
-  <script>/* patch AUTOTAKEOFF: ?autotakeoff=<job> → the job's auto 3D model with markups */ if (/[?&]autotakeoff=/.test(location.search)) location.replace('autotakeoff.html' + location.search);</script>
+  <script>/* patch AUTOTAKEOFF: ?autotakeoff=<job> → the job's auto 3D model with markups */ if (/[?&]autotakeoff=/.test(location.search)) location.replace('autotakeoff.html' + location.search);
+    /* + PBSWEEP: a submittal's "Open in PlanBuilder" (?plan=bp:…&job=<job>&submittal=<id>[&element=<id>]) → the job's 3D model with the
+       submittal pins; a job with no 3D model comes back here with &pins3d=0 and opens the plan set as before */
+    else if (/[?&]submittal=/.test(location.search) && /[?&]job=/.test(location.search) && !/[?&]pins3d=0/.test(location.search)) location.replace('autotakeoff.html' + location.search);</script>
   <link rel="icon" type="image/png" href="img/favicon-64.png">
   <link rel="apple-touch-icon" href="img/icon-180.png">
   <meta name="theme-color" content="#0b0d10">

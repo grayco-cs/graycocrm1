@@ -29,14 +29,15 @@ export const VERSION = 1;
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100, hyp = Math.hypot;
 const s = v => (v == null ? '' : String(v)).trim();
 const low = v => s(v).toLowerCase();
+const titleCase = v => s(v).toLowerCase().replace(/(^|[\s(/-])([a-z])/g, (m, a, b) => a + b.toUpperCase());
 const normName = v => low(v).replace(/\broom\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
 
 export const TRADES = [
   ['framing', 'Framing'], ['drywall', 'Drywall'], ['insulation', 'Insulation'], ['paint', 'Paint'], ['flooring', 'Flooring'],
-  ['trim', 'Base & trim'], ['doors', 'Doors'], ['windows', 'Windows'], ['ceilings', 'ACT ceilings'], ['concrete', 'Concrete'],
+  ['trim', 'Base & trim'], ['doors', 'Doors'], ['windows', 'Windows'], ['roofing', 'Roofing'], ['ceilings', 'ACT ceilings'], ['concrete', 'Concrete'],
   ['plumbing', 'Plumbing'], ['hvac', 'HVAC'], ['electrical', 'Electrical'], ['fire', 'Fire protection'], ['site', 'Site / civil'],
-  ['specialties', 'Specialties'], ['casework', 'Casework & tops'], ['stairs', 'Stairs, decks & railings'],
-  ['gc', 'General conditions'], ['metal', 'Metal building'], ['masonry', 'CMU / masonry'], ['eifs', 'EIFS']   /* + ESTFIX5 templates */
+  ['specialties', 'Specialties'], ['siding', 'Siding & envelope'], ['casework', 'Casework & tops'], ['stairs', 'Stairs, decks & railings'],
+  ['gc', 'General conditions'], ['metal', 'Metal building'], ['masonry', 'CMU / masonry'], ['eifs', 'EIFS']   /* + ESTFIX5 templates, + PBSWEEP siding */
 ];
 export const TRADE_NAME = Object.fromEntries(TRADES);
 
@@ -53,7 +54,9 @@ export const DEFAULT_RULES = {
   trim: { stickFt: 16, wastePct: 10, casingSides: 2 },
   ceilings: { tileSF: 8, wastePct: 5 },
   insulation: { sfPerBag: 40, wastePct: 5 },
-  concrete: { wastePct: 5 }
+  concrete: { wastePct: 5 },
+  siding: { sheathOpeningPct: 50, headerBearingIn: 3 },
+  casework: { counterDepthIn: 25.5, vanityDepthIn: 22, islandDepthIn: 42 }
 };
 // which rules the Estimate Builder already keeps (read live on the page) vs. the ones only the Assembly rules editor keeps
 export const RULE_FROM_CALC = { 'drywall.wastePct': 'waste.dw', 'framing.wastePct': 'waste.fr', 'trim.wastePct': 'trimWaste' };
@@ -97,6 +100,14 @@ function exterior(P, w) {
   const L = hyp(w.b.x - w.a.x, w.b.y - w.a.y) || 1, n = { x: -(w.b.y - w.a.y) / L, y: (w.b.x - w.a.x) / L }, m = { x: (w.a.x + w.b.x) / 2, y: (w.a.y + w.b.y) / 2 }, o = (w.t || 0.4) / 2 + 0.6;
   return P.outside(m.x + n.x * o, m.y + n.y * o) !== P.outside(m.x - n.x * o, m.y - n.y * o);
 }
+/* + PBSWEEP: the floor area inside a level's exterior walls (its outside test sampled on a grid), else the walls' box */
+function footArea(P, ext) {
+  const xs = ext.flatMap(w => [w.a.x, w.b.x]), ys = ext.flatMap(w => [w.a.y, w.b.y]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  if (typeof P.outside !== 'function') return (x1 - x0) * (y1 - y0);
+  const st = Math.max(0.5, Math.sqrt((x1 - x0) * (y1 - y0) / 40000)); let n = 0;
+  for (let x = x0 + st / 2; x < x1; x += st) for (let y = y0 + st / 2; y < y1; y += st) if (!P.outside(x, y)) n++;
+  return n * st * st;
+}
 function parseSize(t) {
   const v = s(t).replace(/[″]/g, '"').replace(/[′]/g, "'");
   const ftin = x => { const m = String(x).trim().match(/^(\d+)\s*'?\s*[-\s]?\s*(\d+(?:\.\d+)?)?\s*"?$/); return m ? +m[1] + (m[2] ? +m[2] / 12 : 0) : NaN; };
@@ -106,6 +117,56 @@ function parseSize(t) {
 }
 const qtyOf = v => { const n = parseFloat(s(v).replace(/[^0-9.]/g, '')); return isFinite(n) && n > 0 ? n : null; };
 const STD_DOOR_H = 6 + 8 / 12, STD_WIN_H = 4;
+/* + PBSWEEP: room labels as printed on a plan with no finish schedule — the name (bigger text), its number "105" or area
+   "186 SF" under it, and the floor finish in brackets under that "(SEALED CONC.)" (one run or split over two).
+   → [{ name, no, sf, finish, x, y }] (sheet points). Pure: the tests run it. */
+export function roomLabels(texts) {
+  const T = (texts || []).map(t => ({ t, u: s(t.text).toUpperCase().replace(/\s+/g, ' ').trim() }));
+  const below = (a, re, maxDy) => T.filter(o => o.t !== a.t && re.test(o.u) && o.t.y > a.t.y + 0.5 && o.t.y - a.t.y < maxDy && Math.abs((o.t.x) - (a.t.x)) < Math.max(40, (a.t.h || 10) * 4)).sort((p, q) => p.t.y - q.t.y)[0];
+  const NUM = /^\d{3}[A-Z]?$/, SF = /^\d{2,5}\s*(SF|S\.F\.|SQ\.?\s*FT\.?)$/;
+  const isName = o => /^[A-Z][A-Z0-9 \/&.'-]{1,26}$/.test(o.u) && /[A-Z]{3,}/.test(o.u) && !/:|\bPLAN\b|\bFLOOR\b|\bSCALE\b|\bSF\b|\bLEVEL\b/.test(o.u) && !/^(SLIDER|SLOPE|TO DRAIN|GATE|SIM|TYP\.?|RAILING|HEIGHT|SHELVES|METAL|WOOD\/?|REMOVABLE|CLOSETS|CABINS|ARCHITECTURAL|REVISED)$/.test(o.u);
+  // the label height: names with a room number / area under them
+  const hs = T.filter(o => isName(o) && (below(o, NUM, (o.t.h || 10) * 2.2) || below(o, SF, (o.t.h || 10) * 2.2))).map(o => o.t.h || 10);
+  if (!hs.length) return [];
+  const H = hs.sort((a, b) => a - b)[hs.length >> 1];
+  const out = [];
+  T.forEach(o => {
+    if (!isName(o) || Math.abs((o.t.h || 10) - H) > H * 0.12) return;
+    const no = below(o, NUM, H * 2.2), sf = below(o, SF, H * 2.2), f0 = below(o, /^\(/, H * 3.6);
+    if (!no && !sf && !f0) return;
+    let finish = '';
+    if (f0) { finish = f0.u; if (!/\)$/.test(finish)) { const nx = T.find(x => x !== f0 && /\)$/.test(x.u) && Math.abs(x.t.y - f0.t.y) < (f0.t.h || 8) * 1.6 && x.t.x > f0.t.x - 2 && x.t.x - f0.t.x < 140); if (nx) finish += ' ' + nx.u; } finish = finish.replace(/^\(|\)$/g, '').trim(); }
+    if (/^\d|^OPEN TO|^WOOD STAIR/.test(finish)) finish = finish && /^WOOD STAIR/.test(finish) ? finish : '';
+    out.push({ name: o.u, no: no ? no.u : '', sf: sf ? parseFloat(sf.u) : null, finish, x: o.t.cx ?? o.t.x, y: o.t.cy ?? o.t.y });
+  });
+  return out;
+}
+/* + PBSWEEP: size tags printed at each opening when the set has no door / window schedule — "3068" (3'-0" × 6'-8"),
+   "10080 OHD", "12080" over "SLIDER", "PAIR 2868", a window "4040" with its head height "7'-0" H.H." under it.
+   → [{ mark, kind: 'door'|'window', type, size, w, h, leaves, x, y }] (sheet points). Pure: the tests run it. */
+export function planSizeTags(texts) {
+  const T = (texts || []).map(t => ({ t, u: s(t.text).toUpperCase().replace(/\s+/g, ' ').trim() }));
+  const fi = (f, i) => `${f}'-${i}"`;
+  const out = [];
+  T.forEach(({ t, u }) => {
+    const m = u.match(/^(PAIR\s+(?:OF\s+)?)?(\d{4,5})(?:\s+(OHD|O\.H\.D\.|SLIDER|SLIDING|SGD|BARN|POCKET|BIFOLD|BI-FOLD))?$/); if (!m) return;
+    const d = m[2], wf = +d.slice(0, d.length - 3), wi = +d[d.length - 3], hf = +d[d.length - 2], hi = +d[d.length - 1];
+    if (!(wf >= 1 && wf <= 20 && wi < 12 && hf >= 2 && hf <= 12 && hi < 12) || wf + wi / 12 < 1.3) return;   // a 2'-0" minimum height, 1'-4" width
+    const w = wf + wi / 12, h = hf + hi / 12;
+    // a qualifier printed on the run just under the number ("12080" / "SLIDER") and a head height ("7'-0" H.H.") right by it
+    const by = T.filter(o => o.t !== t && Math.abs((o.t.y) - (t.y)) < (t.h || 8) * 2.2 && o.t.y >= t.y - 1 && Math.abs((o.t.x) - (t.x)) < (t.h || 8) * 2);
+    let q = m[3] || ''; const qb = by.find(o => /^(OHD|O\.H\.D\.|SLIDER|SLIDING|SGD|BARN|POCKET|BIFOLD|BI-FOLD)$/.test(o.u)); if (!q && qb) q = qb.u;
+    const hh = by.some(o => /H\.\s*H\.?$|HEAD\s*(HT|HEIGHT)/.test(o.u));
+    const pair = !!m[1];
+    const ohd = /^O\.?H\.?D/.test(q), slider = /SLID|SGD/.test(q);
+    const kind = (pair || ohd || slider || q) ? 'door' : hh ? 'window' : h >= 6.6 ? 'door' : 'window';
+    const type = ohd ? 'overhead door' : slider ? 'sliding door' : pair ? 'pair of doors' : q ? q.toLowerCase() + ' door' : kind === 'door' ? 'single door' : 'window';
+    const mark = (pair ? 'PAIR ' : '') + d + (ohd ? ' OHD' : slider ? ' SLIDER' : q && !ohd && !slider ? ' ' + q : '');
+    out.push({ mark, kind, type, size: `${fi(wf, wi)} x ${fi(hf, hi)}`, w, h, leaves: pair ? 2 : 1, x: t.cx ?? t.x, y: t.cy ?? t.y });
+  });
+  return out;
+}
+
 
 // ---------------------------------------------------------------- items
 function item(trade, name, qty, unit, ref, method, confidence, extra) {
@@ -126,6 +187,15 @@ export function siteLines(set) {
     if (c.counterLF != null) out.push({ trade: 'casework', item: `Countertop / base cabinets — ${tc(c.title.toLowerCase())}`, qty: c.counterLF, unit: 'LF', ref, method: how });
     if (c.upperLF != null) out.push({ trade: 'casework', item: `Upper cabinets — ${tc(c.title.toLowerCase())}`, qty: c.upperLF, unit: 'LF', ref, method: how });
   });
+  /* + PBSWEEP round 3: countertop area — each counter run's drawn length × a standard depth (the casework rule: 25½" base, 22" vanity,
+     42" island — check against the plan), the top's material as printed on the interior elevations */
+  { const runs = (set.casework || []).filter(c => c.counted !== false && c.counterLF > 0), D = DEFAULT_RULES.casework;
+    if (runs.length) {
+      const mat = (() => { for (const sh of set.sheets || []) for (const t of sh.texts || []) { const m = /\b(QUARTZ|GRANITE|MARBLE|LAMINATE|SOLID[-\s]SURFACE|BUTCHER\s*BLOCK|CONCRETE\s+COUNTERTOP|STAINLESS\s+(?:STEEL\s+)?(?:TOP|COUNTER))\b/i.exec(String(t.text || '')); if (m && /COUNTER|TOP|QUARTZ|GRANITE/i.test(String(t.text))) return { name: tc(m[1].toLowerCase()), sheet: sh.number }; } return null; })();
+      const depth = c => /VANITY|BATH|LAV|POWDER/i.test(c.title) ? D.vanityDepthIn : /ISLAND|PENINSULA/i.test(c.title) ? D.islandDepthIn : D.counterDepthIn;
+      const sf = runs.reduce((a, c) => a + c.counterLF * depth(c) / 12, 0);
+      out.push({ trade: 'casework', item: 'Countertop area' + (mat ? ' — ' + mat.name : ''), qty: Math.round(sf * 10) / 10, unit: 'SF', ref: [...new Set(runs.map(c => c.sheet))].join(', '),
+        method: `derived: ${runs.map(c => tc(c.title.toLowerCase()) + ' ' + c.counterLF + ' LF × ' + depth(c) + '″').join(' + ')} — standard depths (casework rule), splashes / sills not included — check against the plan` + (mat ? ` (${mat.name} named on ${mat.sheet})` : '') }); } }
   const A = set.autoSite || { decks: [], stairs: [] };
   A.decks.forEach(d => {
     const ref = `${d.sheet} ${d.levelName}`;
@@ -134,9 +204,9 @@ export function siteLines(set) {
     else out.push({ trade: 'stairs', kind: 'railing', flag: `${d.sheet}: no railing lines found along the ${d.label.toLowerCase()} — check whether it has a railing.` });
   });
   A.stairs.forEach(s => {
-    const ref = `${s.sheet} ${s.levelName}`, w = `${s.widthFt}' wide`;
-    out.push({ trade: 'stairs', item: `Stair risers — ${w}, ${s.treadIn}" treads`, qty: s.risers, unit: 'EA', ref, method: `counted: ${s.lines} tread lines drawn in plan (a riser at each; check the top / bottom)` + (s.alsoOn.length ? ' — the same stair on the other floor’s plan is not counted again' : ''), extra: { treads: s.treads, runFt: s.runFt } });
-    out.push({ trade: 'stairs', item: `Stair treads — ${w}`, qty: s.treads, unit: 'EA', ref, method: `counted: the spaces between the ${s.lines} tread lines drawn in plan` });
+    const ref = `${s.sheet} ${s.levelName}`, w = `${s.widthFt}' wide`, where = s.inside === true ? 'Interior stair' : s.inside === false ? 'Exterior / deck stair' : 'Stair';   /* + PBSWEEP round 3: interior vs. exterior */
+    out.push({ trade: 'stairs', item: `${where} risers — ${s.levelName}, ${w}, ${s.treadIn}" treads`, qty: s.risers, unit: 'EA', ref, method: `counted: ${s.lines} tread lines drawn in plan (a riser at each; check the top / bottom)` + (s.alsoOn.length ? ' — the same stair on the other floor’s plan is not counted again' : ''), extra: { treads: s.treads, runFt: s.runFt } });
+    out.push({ trade: 'stairs', item: `${where} treads — ${s.levelName}, ${w}`, qty: s.treads, unit: 'EA', ref, method: `counted: the spaces between the ${s.lines} tread lines drawn in plan` });
   });
   return out;
 }
@@ -201,7 +271,18 @@ export function tradesFromSet(set, opts = {}) {
   if (!levels.length && !FX.allUnreadable) fl(null, flag('noPlan', (set.cantRead && set.cantRead[0]) || 'No floor plan could be read from this set — nothing was measured.'));
 
   // the schedules (blue when a row states a count)
-  const doorRows = sp.doors.filter(r => r.mark), winRows = sp.windows.filter(r => r.mark);
+  let doorRows = sp.doors.filter(r => r.mark), winRows = sp.windows.filter(r => r.mark);
+  /* + PBSWEEP: no schedule for a kind → the size tags on the floor plans are its marks (counted per tag, yellow) */
+  const sheetOfLevel = L => sheets.find(x => x.number === L.sheet && (L.page == null || x.i === L.page) && (L.view == null || (x.view && x.view.n === L.view))) || sheets.find(x => x.number === L.sheet && (L.page == null || x.i === L.page)) || sheets.find(x => x.number === L.sheet);   /* + PBSWEEP: a level drawn as one view of a two-plan sheet reads that view's texts */
+  const sizeTags = new Map();   // level n → tags
+  if (!doorRows.length || !winRows.length) {
+    const rows = { door: new Map(), window: new Map() };
+    levels.forEach(L => { const sh = sheetOfLevel(L); const tags = planSizeTags((sh && sh.texts) || []).filter(g => g.kind === 'door' ? !doorRows.length : !winRows.length); sizeTags.set(L.n, tags);
+      tags.forEach(g => { const r = rows[g.kind].get(g.mark); if (r) { if (!r.sheet.split(', ').includes(L.sheet)) r.sheet += ', ' + L.sheet; return; } rows[g.kind].set(g.mark, { mark: g.mark, size: g.size, type: g.type, leaves: g.leaves, sheet: L.sheet, fromTags: true }); }); });
+    const nTags = [...sizeTags.values()].reduce((a, v) => a + v.length, 0); if (nTags < 4) { sizeTags.clear(); rows.door.clear(); rows.window.clear(); }   // a stray number or two is not a tagging system
+    if (!doorRows.length) doorRows = [...rows.door.values()];
+    if (!winRows.length) winRows = [...rows.window.values()];
+  }
   const markSet = rows => new Map(rows.map(r => [s(r.mark).toUpperCase(), r]));
   const doorMarks = markSet(doorRows), winMarks = markSet(winRows);
 
@@ -209,11 +290,11 @@ export function tradesFromSet(set, opts = {}) {
   const geomDoors = [], geomWins = [], unknownOpenings = [], allRooms = [];
   let extLF = 0, intLF = 0, wallSFext = 0, wallSFint = 0, openExt = 0, openInt = 0, hUnknownLF = 0, shortWalls = 0, stdHeightOpenings = 0;
   const tagTexts = { door: new Map(), window: new Map() };
-  const noHeight = [];
+  const noHeight = [], extByL = new Map(), tagOps = [];
   levels.forEach(L => {
     const P = L.plan || { walls: [], openings: [], rooms: [] }, ref = L.sheet;
     const scaleBad = L.scale && L.scale.mismatch;
-    const sheet = sheets.find(x => x.number === L.sheet && (L.page == null || x.i === L.page)) || sheets.find(x => x.number === L.sheet);
+    const sheet = sheetOfLevel(L);
     const heightKnown = !!L.height && !/standard|not on plans/i.test(s(L.heightSrc));
     const H = heightKnown ? L.height : null;
     if (scaleBad) { fl(null, flag('scale', `${ref}: the scale note and the dimensions disagree — nothing on ${L.name} is measured until the scale question is answered.`, { sheet: ref })); return; }
@@ -226,7 +307,7 @@ export function tradesFromSet(set, opts = {}) {
     live.forEach(w => {
       const len = hyp(w.b.x - w.a.x, w.b.y - w.a.y), ext = exterior(P, w);
       if (w._q && w._q.length) shortWalls++;
-      if (ext) extLF += len; else intLF += len;
+      if (ext) { extLF += len; extByL.set(L.n, (extByL.get(L.n) || 0) + len); } else intLF += len;
       if (H) { if (ext) wallSFext += len * H; else wallSFint += len * H; } else hUnknownLF += len;
     });
     // openings
@@ -235,10 +316,16 @@ export function tradesFromSet(set, opts = {}) {
     // a room number printed in the room ("101") is not a door tag "101": text inside a room with that number, away from its walls, is left out
     const inPoly = (p, pts) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; };
     const roomNo = (t, p) => P.rooms.some(r => r.no && s(r.no).toUpperCase() === t && r.points && inPoly(p, r.points) && Math.min(...r.points.map((q, i) => segDist(p, q, r.points[(i + 1) % r.points.length]))) > 3);
-    const tagged = texts.map(t => ({ t: s(t.text).toUpperCase(), p: m ? xf(m, t.cx ?? t.x, t.cy ?? t.y) : null })).filter(x => x.p && (doorMarks.has(x.t) || winMarks.has(x.t)) && !roomNo(x.t, x.p));
+    const tagged = texts.map(t => ({ t: s(t.text).toUpperCase(), p: m ? xf(m, t.cx ?? t.x, t.cy ?? t.y) : null })).filter(x => x.p && (doorMarks.has(x.t) || winMarks.has(x.t)) && !roomNo(x.t, x.p) && !(doorMarks.get(x.t) || winMarks.get(x.t)).fromTags);
+    const sized = (sizeTags.get(L.n) || []).map(g => ({ t: g.mark, p: m ? xf(m, g.x, g.y) : null, own: true })).filter(x => x.p);   // + PBSWEEP: size tags, counted on their own plan view
+    tagged.push(...sized);
     // tags inside the building (all of them: the second method for the counts)
     const bx = set.baseBox || null, inside = p => !bx || (p.x > bx.x0 - 4 && p.x < bx.x1 + 4 && p.y > bx.y0 - 4 && p.y < bx.y1 + 4);
-    tagged.filter(x => inside(x.p)).forEach(x => { const kind = doorMarks.has(x.t) ? 'door' : 'window'; tagTexts[kind].set(x.t, (tagTexts[kind].get(x.t) || 0) + 1); });
+    tagged.filter(x => x.own || inside(x.p)).forEach(x => { const kind = doorMarks.has(x.t) ? 'door' : 'window'; tagTexts[kind].set(x.t, (tagTexts[kind].get(x.t) || 0) + 1); });
+    /* + PBSWEEP round 3: each size tag's opening, exterior when the wall nearest the tag is (windows always) — the siding's openings */
+    { const lw = P.walls.filter(w => !w.deleted); tagged.filter(x => x.own || inside(x.p)).forEach(x => { const kind = doorMarks.has(x.t) ? 'door' : 'window', row = (kind === 'door' ? doorMarks : winMarks).get(x.t); if (!row || !row.fromTags) return;
+      const z = parseSize(row.size); if (!z) return; let nw = null, nd = 1e9; lw.forEach(w => { const d = segDist(x.p, w.a, w.b); if (d < nd) { nd = d; nw = w; } });
+      tagOps.push({ level: L.n, kind, mark: x.t, w: z.w, h: z.h, leaves: row.leaves || 1, ext: kind === 'window' || (!!nw && nd < 6 && exterior(P, nw)) }); }); }
     P.openings.forEach(o => {
       const w = P.walls[o.wall]; const ext = w ? exterior(P, w) : false;
       const isUnknown = o.cased && !o.casedOk;
@@ -274,7 +361,10 @@ export function tradesFromSet(set, opts = {}) {
   if (levels.length) {
     add(item('framing', 'Exterior wall', extLF, 'LF', levelRef, 'measured: wall lines in the vector drawing at scale', 'yellow'));
     add(item('framing', 'Interior wall', intLF, 'LF', levelRef, 'measured: wall lines in the vector drawing at scale (built-ins / casework drawn as double lines can be counted as walls — check)', 'yellow'));
-    add(item('framing', 'Doors + windows (framed openings)', geomDoors.length + geomWins.length, 'EA', levelRef, 'counted: swings / glass lines in the drawing', 'yellow'));
+    { const tagN = [...tagTexts.door.values(), ...tagTexts.window.values()].reduce((a, b) => a + b, 0), tagOnly = [...doorMarks.values(), ...winMarks.values()].some(r => r.fromTags);
+      const kindN = (marks, tags, geom) => { const rows = [...marks.values()]; return rows.length && rows.every(r => r.fromTags) ? Math.max(geom.length, [...tags.values()].reduce((a, b) => a + b, 0)) : geom.length; };
+      const n = kindN(doorMarks, tagTexts.door, geomDoors) + kindN(winMarks, tagTexts.window, geomWins);   /* + PBSWEEP: the size tags count openings the drawing missed */
+      add(item('framing', 'Doors + windows (framed openings)', n, 'EA', levelRef, tagOnly && n !== geomDoors.length + geomWins.length ? 'counted: door / window size tags on the plan where there is no schedule (drawing: ' + (geomDoors.length + geomWins.length) + ')' : 'counted: swings / glass lines in the drawing', 'yellow')); }
     const hOk = hUnknownLF === 0;
     const dwWall = hOk ? wallSFint * 2 + wallSFext - openInt * 2 - openExt : null;
     add(item('drywall', 'Wall board (both faces of interior walls, inside face of exterior walls, less openings)', dwWall, 'SF', levelRef, 'measured: wall LF × stated height − openings' + (hOk ? '' : WAIT_H), 'yellow'));
@@ -299,6 +389,93 @@ export function tradesFromSet(set, opts = {}) {
     if (stdHeightOpenings) fl('drywall', flag('openingHeight', `${stdHeightOpenings} opening${stdHeightOpenings > 1 ? 's have' : ' has'} no scheduled size — a standard height (doors 6'-8", windows 4'-0") was taken off the wall area.`));
   }
 
+  /* + PBSWEEP: roofing — the printed pitch × the top floor's outline (the roof plan's own outline, overhangs and porch roofs are
+     not measured: flagged), and the roof assembly as printed in the notes (standing seam, underlayment, sheathing, drip edge,
+     ridge vent) — each a line with its quantity where it follows from the area, else "enter value" */
+  if (levels.length) {
+    const top = levels[levels.length - 1], P = top.plan || { walls: [] }, ext = (P.walls || []).filter(w => !w.deleted && exterior(P, w));
+    const roofSheets = sheets.filter(x => x.kind === 'roof' || (x.disc === 'A' && ['section', 'elevation'].includes(x.kind) && !/INTERIOR/i.test(x.title || '')));
+    const said = re => { for (const x of roofSheets) { const t = (x.texts || []).find(t => re.test(s(t.text))); if (t) return { text: s(t.text).replace(/\s+/g, ' ').slice(0, 80), sheet: x.number }; } return null; };
+    const rp = set.roofPitch || null, hasRoofPlan = sheets.some(x => x.kind === 'roof');
+    if (rp || hasRoofPlan) {
+      const xs = ext.flatMap(w => [w.a.x, w.b.x]), ys = ext.flatMap(w => [w.a.y, w.b.y]);
+      const wd = xs.length ? Math.max(...xs) - Math.min(...xs) : 0, dp = ys.length ? Math.max(...ys) - Math.min(...ys) : 0, plan = ext.length >= 4 ? footArea(P, ext) : null;
+      const sf = rp ? Math.sqrt(1 + (rp.rise / 12) ** 2) : null, ref = rp ? rp.sheet : top.sheet;
+      if (rp) add(item('roofing', `Roof pitch ${rp.rise}:12`, rp.rise, 'IN/FT', rp.sheet, `stated: “${rp.text}” on ${rp.sheet}` + (rp.others && rp.others.length ? ` (also printed: ${rp.others.map(r => r + ':12').join(', ')} — porch / ceiling slopes)` : ''), 'blue'));
+      else add(item('roofing', 'Roof pitch', null, 'IN/FT', top.sheet, 'no slope printed — enter value', null, { review: true }));
+      /* + PBSWEEP round 3: the roof plan's own outline (overhangs, porch / deck roofs) when it was read; else the top floor's walls */
+      const RP = (sheets.find(x => x.kind === 'roof' && x.roofPlan) || {}), rpl0 = RP.roofPlan || null, rpl = rpl0 && (!plan || (rpl0.area >= plan * 0.85 && rpl0.area <= plan * 2.5)) ? rpl0 : null;   // a roof outline smaller than the floor below is a misread (a detail / partial roof)
+      const areaPlan = rpl ? rpl.area : plan;
+      if (rpl) add(item('roofing', 'Roof plan area (roof plan outline, overhangs and porch roofs included)', r1(rpl.area), 'SF', RP.number, `measured: the roof outline on ${RP.number} at ${rpl.scaleLabel}` + (plan ? ` (the ${top.name} walls enclose ${r1(plan)} SF)` : ''), 'yellow'));
+      else add(item('roofing', `Roof plan area over the ${top.name} walls (no overhangs or porch roofs)`, plan ? r1(plan) : null, 'SF', top.sheet, plan ? `measured: inside the ${top.name} exterior walls (${r1(wd)}′ × ${r1(dp)}′ overall) — overhangs, porch and deck roofs on the roof plan are NOT included (check the roof plan)` : 'no exterior walls read — enter value', plan ? 'yellow' : null));
+      const surf = areaPlan && sf ? areaPlan * sf : null;
+      add(item('roofing', 'Roof surface (plan area × slope factor)', surf ? r1(surf) : null, 'SF', ref, surf ? `derived: ${r1(areaPlan)} SF × ${sf.toFixed(3)} (${rp.rise}:12) — no waste` + (rp.others && rp.others.length ? `; other slopes printed (${rp.others.map(r => r + ':12').join(', ')}) taken at ${rp.rise}:12 — check` : '') : 'waits on the roof area and pitch', surf ? 'yellow' : null));
+      add(item('roofing', 'Roofing squares (surface ÷ 100, no waste)', surf ? r1(surf / 100) : null, 'SQ', ref, surf ? 'derived from the roof surface' : 'waits on the roof surface', surf ? 'yellow' : null));
+      if (rpl) {
+        add(item('roofing', 'Eaves', rpl.eaveLF, 'LF', RP.number, 'measured: roof outline edges square to the seams / courses', 'yellow'));
+        add(item('roofing', 'Rakes (sloped length)', sf ? r1(rpl.rakeLF * sf) : null, 'LF', RP.number, sf ? `measured: ${rpl.rakeLF} LF on plan × ${sf.toFixed(3)}` : 'waits on the pitch', sf ? 'yellow' : null));
+        add(item('roofing', 'Ridge', rpl.ridgeLF, 'LF', RP.number, 'measured: lines with roof on both sides, square to the seams', 'yellow'));
+        if (rpl.hipValleyLF) add(item('roofing', 'Hips / valleys (plan length)', rpl.hipValleyLF, 'LF', RP.number, 'measured: diagonal lines with roof on both sides (plan length — the true length is longer)', 'yellow'));
+        if (rpl.stepLF) add(item('roofing', 'Roof-to-roof / step lines', rpl.stepLF, 'LF', RP.number, 'measured: a lower roof meeting a higher one (flashing)', 'yellow'));
+      }
+      const cover = said(/STANDING\s+SEAM|METAL\s+ROOF|SHINGLE|TPO|EPDM|MODIFIED\s+BIT/i), under = said(/UNDERLAYMENT|ICE\s*(&|AND)\s*WATER|SELF[-\s]ADHER|FELT/i), sheath = said(/(ROOF\s+)?SHEATHING|O\.?S\.?B|PLYWOOD/i), drip = said(/DRIP\s+EDGE/i), vent = said(/RIDGE\s+VENT/i);
+      if (cover && under && cover.text === under.text) { const m = cover.text.match(/^(.*?)\s+ON\s+(.*)$/i); if (m) { cover.text = m[1]; under.text = m[2]; } }
+      else if (cover) cover.text = cover.text.replace(/\s+ON\s+.*$/i, '');
+      if (cover) add(item('roofing', `Roof covering — ${cover.text}`, surf ? r1(surf / 100) : null, 'SQ', cover.sheet, `named on ${cover.sheet}; quantity = roofing squares` + (surf ? '' : ' (enter value)'), surf ? 'yellow' : null));
+      if (under) add(item('roofing', `Underlayment — ${under.text}`, surf ? r1(surf / 100) : null, 'SQ', under.sheet, `named on ${under.sheet}; quantity = roofing squares` + (surf ? '' : ' (enter value)'), surf ? 'yellow' : null));
+      if (sheath) add(item('roofing', `Roof sheathing — ${sheath.text}`, surf ? r1(surf) : null, 'SF', sheath.sheet, `named on ${sheath.sheet}; quantity = roof surface` + (surf ? '' : ' (enter value)'), surf ? 'yellow' : null));
+      if (drip && rpl) add(item('roofing', `Drip edge — ${drip.text}`, sf ? r1(rpl.eaveLF + rpl.rakeLF * sf) : null, 'LF', drip.sheet, sf ? 'eaves + sloped rakes from the roof plan' : 'waits on the pitch', sf ? 'yellow' : null));
+      else if (drip) add(item('roofing', `Drip edge — ${drip.text}`, plan ? r1(2 * (wd + dp)) : null, 'LF', drip.sheet, plan ? `the outline's perimeter ${r1(2 * (wd + dp))} LF (eaves + rakes on plan, rakes not sloped, no overhangs) — check` : 'enter value', plan ? 'yellow' : null));
+      if (vent) add(item('roofing', `Ridge vent — ${vent.text}`, rpl ? rpl.ridgeLF : null, 'LF', vent.sheet, rpl ? 'the ridge length on the roof plan' : 'ridge length not measured from the roof plan — enter value', rpl ? 'yellow' : null));
+      if (rpl0 && !rpl) fl('roofing', flag('roofOutline', `${RP.number}: the outline read on the roof plan (${Math.round(rpl0.area)} SF) does not cover the ${top.name} (${Math.round(plan)} SF) — not used.`));
+      if (!rpl) fl('roofing', flag('roofOutline', `The roof plan's outline is not measured yet: the area is the ${top.name} wall outline only — add overhangs, porch and deck roofs from ${sheets.filter(x => x.kind === 'roof').map(x => x.number).join(', ') || 'the roof plan'}.`));
+    }
+  }
+
+  /* + PBSWEEP round 3: siding & envelope — the outside face of the exterior walls: each floor's exterior wall LF × its floor-to-floor
+     height (the top floor to its plate) + the gable ends from the roof plan's rake runs × the pitch; less the exterior openings and
+     the stone measured on the elevations. House wrap, wall sheathing and headers as the wall sections name them. */
+  if (levels.length && extLF > 0) {
+    const R = (opts.rules && opts.rules.siding) || DEFAULT_RULES.siding;
+    const aSheets = sheets.filter(x => x.disc === 'A' || !x.disc);
+    const sayA = (re, not) => { for (const x of aSheets) { const t = (x.texts || []).find(t => re.test(s(t.text)) && !(not && not.test(s(t.text)))); if (t) return { text: s(t.text).replace(/\s+/g, ' ').trim().slice(0, 80), sheet: x.number }; } return null; };
+    const ftIn = str => { const m = /(\d{1,2})'\s*-?\s*(\d{1,2})?"?/.exec(str || ''); return m ? +m[1] + (+m[2] || 0) / 12 : null; };
+    const hOut = levels.map((L, i) => { const H = L.height && !/standard|not on plans/i.test(s(L.heightSrc)) ? L.height : null; if (i === levels.length - 1) return H; const nx = levels[i + 1], d = nx && L.elev != null && nx.elev != null ? nx.elev - L.elev : null; if (d >= 7 && d <= 20) return d; const f = /floor to floor\s+([^ ]+)/i.exec(s(L.heightSrc)); return (f && ftIn(f[1])) || (H ? H : null); });
+    const hAll = hOut.every(h => h > 0);
+    const wallsSF = hAll ? levels.reduce((a, L, i) => a + (extByL.get(L.n) || 0) * hOut[i], 0) : null;
+    const RP = sheets.find(x => x.kind === 'roof' && x.roofPlan) || null, rp = set.roofPitch || null;
+    const runs = RP && RP.roofPlan.rakeRuns && RP.roofPlan.rakeRuns.length ? RP.roofPlan.rakeRuns : null, p = rp ? rp.rise / 12 : null;
+    const gableSF = runs && p ? runs.reduce((a, w) => a + w * w * p / 4, 0) : 0;
+    const gross = wallsSF != null ? wallsSF + gableSF : null;
+    const tagExt = tagOps.filter(o => o.ext), geomExt = geomDoors.concat(geomWins).filter(o => o.ext);
+    const extOps = tagExt.length ? tagExt.map(o => ({ level: o.level, mark: o.mark, width: o.w * (o.leaves || 1), area: o.w * (o.leaves || 1) * o.h, tag: true })).concat((() => { const pool = tagExt.slice(); return geomExt.filter(o => { if (o.mark) return false; const j = pool.findIndex(t => t.level === o.level && Math.abs(t.w * (t.leaves || 1) - (o.width || 0)) <= 0.5); if (j >= 0) { pool.splice(j, 1); return false; } return true; }); })()) : geomExt;   // tagged openings + the drawn ones no tag names (one a tag of its width on its floor already covers is not counted twice)
+    const schedWin = !tagExt.length && winRows.length && winRows.every(r => qtyOf(r.qty) != null && (parseSize(r.size) || (qtyOf(r.width) && qtyOf(r.height)))) ? winRows.reduce((a, r) => { const z = parseSize(r.size) || { w: qtyOf(r.width), h: qtyOf(r.height) }; return a + qtyOf(r.qty) * z.w * z.h; }, 0) : null;   // a window schedule with counts: every window is in an exterior wall
+    const opSF = schedWin != null ? schedWin + extOps.filter(o => !geomWins.includes(o)).reduce((a, o) => a + (o.area || 0), 0) : extOps.reduce((a, o) => a + (o.area || 0), 0);
+    const ven = sheets.filter(x => x.veneer && x.veneer.stoneSF > 0), stoneSF = ven.reduce((a, x) => a + x.veneer.stoneSF, 0);
+    const lvTxt = levels.map((L, i) => `${L.name} ${r1(extByL.get(L.n) || 0)} LF × ${hOut[i] ? r1(hOut[i]) : '?'}′`).join(' + ');
+    add(item('siding', 'Exterior wall area, gross (outside face, gable ends included)', gross != null ? Math.round(gross) : null, 'SF', levelRef + (RP ? ', ' + RP.number : ''),
+      gross != null ? `measured: ${lvTxt} (floor to floor; top floor to its plate)` + (gableSF ? ` + gable ends ${Math.round(gableSF)} SF (rake runs ${runs.join(', ')}′ on ${RP.number} at ${rp.rise}:12, overhangs included — slightly high)` : ' — gable ends not measured (no roof plan rakes / pitch): add them') : 'waits on the wall heights', gross != null ? 'yellow' : null));
+    add(item('siding', 'Exterior openings (doors + windows in exterior walls)', Math.round(opSF), 'SF', levelRef, schedWin != null ? `windows: the window schedule (QTY × size, ${Math.round(schedWin)} SF) + doors drawn in exterior walls` : tagExt.length ? `counted: ${tagExt.length} size tags at exterior walls (all windows; doors whose nearest wall is exterior) + ${extOps.length - tagExt.length} drawn openings in exterior walls with no tag (standard height) — check` : `measured: ${extOps.length} openings in exterior walls, width × scheduled / tagged height`, 'yellow'));
+    if (stoneSF) add(item('siding', 'Stone / masonry veneer (measured on the elevations)', Math.round(stoneSF), 'SF', ven.map(x => x.number).join(', '), `measured: the stone pattern drawn on ${ven.map(x => x.number + ' (' + x.veneer.views.filter(v => v.stoneSF).map(v => v.title.toLowerCase() + ' ' + v.stoneSF).join(', ') + ')').join('; ')} at 1-ft cells — openings inside it are counted as stone`, 'yellow'));
+    const sid = sayA(/(METAL|VINYL|HARDIE|FIBER\s*CEMENT|CEMENT|LAP|BOARD\s*(AND|&)\s*BATTEN|CEDAR|WOOD|LP|ENGINEERED)\b.*SIDING|SIDING\b.*(METAL|VINYL|LAP)/i, /STARTER|REF\.?|SEE |TRIM/i);
+    const net = gross != null ? Math.round(gross - opSF - stoneSF) : null;
+    add(item('siding', 'Siding' + (sid ? ' — ' + sid.text : ''), net, 'SF', sid ? sid.sheet : levelRef, net != null ? `derived: gross ${Math.round(gross)} − openings ${Math.round(opSF)}` + (stoneSF ? ` − stone ${Math.round(stoneSF)}` : '') + ' SF — no waste' : 'waits on the wall area', net != null ? 'yellow' : null));
+    const wrap = sayA(/HOUSE\s*WRAP|BUILDING\s*WRAP|TYVEK|WEATHER[-\s]*(RESISTIVE\s*)?BARRIER|\bWRB\b|WRAP\s+MEMBRANE/i);
+    if (wrap) add(item('siding', `House wrap — ${wrap.text}`, gross != null ? Math.round(gross) : null, 'SF', wrap.sheet, gross != null ? `named on ${wrap.sheet}; quantity = the gross wall area (openings not deducted — wrapped into them)` : 'waits on the wall area', gross != null ? 'yellow' : null));
+    const sh = sayA(/(EXT\.?|EXTERIOR|WALL)\s+SHEATHING|SHEATHING.*WALL/i, /ROOF|FLOOR|REF\b|NAIL/i);
+    if (sh) { const v = gross != null ? Math.round(gross - opSF * R.sheathOpeningPct / 100) : null;
+      add(item('siding', `Wall sheathing — ${sh.text}`, v, 'SF', sh.sheet, v != null ? `named on ${sh.sheet}; gross wall less ${R.sheathOpeningPct}% of the openings (offcuts)` : 'waits on the wall area', v != null ? 'yellow' : null)); }
+    const hd = (() => { for (const x of aSheets) for (const t of x.texts || []) { const m = /(\d)\s*-\s*2\s*X\s*(\d{1,2})\s*HEADER/i.exec(s(t.text)); if (m) return { plies: +m[1], size: '2x' + m[2], text: s(t.text).trim(), sheet: x.number }; } return null; })();
+    if (hd && extOps.length) {
+      const std = extOps.filter(o => (o.width || 0) <= 6.01), big = extOps.filter(o => (o.width || 0) > 6.01);
+      const lf = std.reduce((a, o) => a + ((o.width || 0) + 2 * R.headerBearingIn / 12) * hd.plies, 0);
+      add(item('siding', `Headers ${hd.plies}-${hd.size} (exterior openings to 6′)`, r1(lf), 'LF', hd.sheet, `“${hd.text}” on ${hd.sheet}: ${std.length} openings × (width + ${R.headerBearingIn}″ bearing each end) × ${hd.plies} plies — interior bearing-wall openings not included`, 'yellow', { openings: std.map(o => r1(o.width)) }));
+      if (big.length) add(item('siding', 'Engineered headers / beams (exterior openings over 6′)', big.length, 'EA', levelRef, `counted: openings ${big.map(o => r1(o.width) + '′').join(', ')} wide — size by the engineer / supplier`, 'yellow'));
+    }
+    if (!hAll) fl('siding', flag('height', 'The siding area waits on the wall heights (Confirm wall height).'));
+    if (sheets.some(x => x.kind === 'elevation' && !/INTERIOR/i.test(x.title || '')) && !ven.length && stoneLines(set).some(x => !/interior/.test(x.item))) fl('siding', flag('stone', 'Stone / masonry is named on the elevations but its pattern was not measured — subtract it from the siding by hand.'));
+  }
+
   // ---- doors and windows: schedule vs. tags vs. swings / glass
   const openingTrade = (trade, kind, rows, marks, geom, tags) => {
     const label = kind === 'door' ? 'Door' : 'Window';
@@ -309,13 +486,20 @@ export function tradesFromSet(set, opts = {}) {
       const alt = [{ method: `${kind === 'door' ? 'door swings' : 'glass lines'} in the drawing tagged ${mark}`, qty: geomN }, { method: `tags "${mark}" on the plan`, qty: tagN }];
       if (sq != null) alt.unshift({ method: 'schedule QTY column', qty: sq });
       const vals = [...new Set(alt.map(a => a.qty))];
+      if (row.fromTags) { add(item(trade, name, tagN, 'EA', row.sheet, `counted: size tag “${mark}” on the plan (no ${kind} schedule)` + (row.leaves > 1 ? ' — each is a pair (2 leaves)' : ''), 'yellow', { alt, mark, size: row.size || '', leaves: row.leaves || 1, fromTags: true })); return; }
       if (vals.length > 1) {
         add(item(trade, name, null, 'EA', row.sheet, 'cross-check failed', null, { alt, mark }));
         fl(trade, flag('mismatch', `${label} ${mark}: ${alt.map(a => a.method + ' = ' + a.qty).join(', ')} — they disagree, left blank (answer it in PlanBuilder).`, { mark, sheet: row.sheet }));
       } else if (sq != null) add(item(trade, name, sq, 'EA', row.sheet, 'schedule QTY column (matches the plan)', 'blue', { alt, mark, size: row.size || '' }));
       else add(item(trade, name, geomN, 'EA', row.sheet + (levelRef ? ' / ' + levelRef : ''), `counted on the plan: tag ${mark} + ${kind === 'door' ? 'swing' : 'glass'} in the drawing`, 'yellow', { alt, mark, size: row.size || '' }));
     });
-    const untagged = geom.filter(g => !g.mark);
+    const untagged = geom.filter(g => !g.mark), byTags = rows.length && rows.every(r => r.fromTags);
+    if (byTags) {   /* + PBSWEEP: counted from size tags — the drawing's swings / glass lines are a check, not the count */
+      const tagTotal = [...tags.values()].reduce((a, b) => a + b, 0), leaves = rows.reduce((a, r) => a + (tags.get(s(r.mark).toUpperCase()) || 0) * (r.leaves || 1), 0);
+      add(item(trade, `${label}s — total`, tagTotal, 'EA', levelRef, `counted: size tags on the plan (no ${kind} schedule)` + (leaves !== tagTotal ? ` — ${leaves} leaves` : ''), 'yellow', { alt: [{ method: 'size tags on the plan', qty: tagTotal }, { method: kind === 'door' ? 'door swings in the drawing' : 'glass lines in the drawing', qty: geom.length }], total: true, fromTags: true }));
+      if (geom.length > tagTotal) fl(trade, flag('untagged', `${geom.length - tagTotal} more ${kind} symbol${geom.length - tagTotal > 1 ? 's' : ''} drawn than size tags printed — check for untagged ${kind}s.`));
+      return;
+    }
     if (untagged.length) {
       add(item(trade, `${label}s with no tag on the plan`, null, 'EA', levelRef, 'type unknown', null, { found: untagged.length }));
       fl(trade, flag('untagged', `${untagged.length} ${kind}${untagged.length > 1 ? 's' : ''} drawn with no ${kind} tag — size / type unknown, left blank.`));
@@ -334,7 +518,9 @@ export function tradesFromSet(set, opts = {}) {
     openingTrade('doors', 'door', doorRows, doorMarks, geomDoors, tagTexts.door);
     openingTrade('windows', 'window', winRows, winMarks, geomWins, tagTexts.window);
     if (!doorRows.length && geomDoors.length) fl('doors', flag('noSchedule', 'No door schedule was read — doors are counted from the drawing only (types / sizes unknown).'));
+    else if (doorRows.length && doorRows.every(r => r.fromTags)) fl('doors', flag('noSchedule', 'No door schedule was read — doors are counted from the size tags on the plan (3068 = 3\'-0" × 6\'-8"); hardware / type to confirm.'));
     if (!winRows.length && geomWins.length) fl('windows', flag('noSchedule', 'No window schedule was read — windows are counted from the drawing only.'));
+    else if (winRows.length && winRows.every(r => r.fromTags)) fl('windows', flag('noSchedule', 'No window schedule was read — windows are counted from the size tags on the plan (4060 = 4\'-0" × 6\'-0"); type / glazing to confirm.'));
     if (unknownOpenings.length) { add(item('doors', 'Openings with nothing drawn (door? cased? window?)', null, 'EA', levelRef, 'a Question in PlanBuilder', null, { found: unknownOpenings.length })); fl('doors', flag('opening', `${unknownOpenings.length} gap${unknownOpenings.length > 1 ? 's' : ''} in walls with no swing or glass — left blank until answered.`)); }
   }
 
@@ -351,7 +537,21 @@ export function tradesFromSet(set, opts = {}) {
     if (openTag.length) fl('flooring', flag('rooms', `${openTag.length} room${openTag.length > 1 ? 's are' : ' is'} tagged on the plan but the outline did not close (doors / openings not read): ${openTag.slice(0, 40).map(x => x.no + ' ' + x.name).join(', ')} — finishes for these are left blank.`, { rows: openTag.map(x => x.no) }));
     if (notOnSched.length) fl('flooring', flag('rooms', `${notOnSched.length} room${notOnSched.length > 1 ? 's' : ''} on the plan ${notOnSched.length > 1 ? 'are' : 'is'} not on the room finish schedule: ${notOnSched.map(r => r.name || 'unnamed').join(', ')} — finishes left blank.`, { rooms: notOnSched.map(r => r.name) }));
     if (notOnPlan.length) fl('flooring', flag('rooms', `${notOnPlan.length} finish schedule row${notOnPlan.length > 1 ? 's are' : ' is'} not a room on the plans read: ${notOnPlan.map(x => x.name || x.no).join(', ')}.`, { rows: notOnPlan.map(x => x.name || x.no) }));
-  } else if (levels.length && allRooms.length) fl('flooring', flag('noSchedule', 'No room finish schedule was read — floor, base, wall and ceiling finishes are left blank.'));
+  } else if (levels.length && (allRooms.length || levels.length)) {
+    /* + PBSWEEP: no finish schedule — the finishes printed under the room names "(LVT)" are the floor finishes; the area is the
+       printed "186 SF", else the measured room of that name, else blank (enter value) */
+    const labs = []; levels.forEach(L => { const sh = sheetOfLevel(L); roomLabels((sh && sh.texts) || []).forEach(r => labs.push({ ...r, level: L.n, sheet: L.sheet })); });
+    const byF = new Map(); labs.filter(r => r.finish).forEach(r => { const k = r.finish; (byF.get(k) || byF.set(k, []).get(k)).push(r); });
+    byF.forEach((rs, f) => {
+      const per = rs.map(r => { const m = allRooms.find(a => a.level === r.level && normName(a.name) === normName(r.name) && a.area > 0); return { r, sf: r.sf != null ? r.sf : m ? Math.round(m.area) : null, src: r.sf != null ? 'printed' : m ? 'measured' : '' }; });
+      const miss = per.filter(x => x.sf == null), names = rs.map(r => titleCase(r.name) + (r.no ? ' ' + r.no : ''));
+      add(item('flooring', `Floor — ${f}`, miss.length ? null : per.reduce((a, x) => a + x.sf, 0), 'SF', [...new Set(rs.map(r => r.sheet))].join(', '), `finish printed under the room name on the plan (no finish schedule): ${names.join(', ')}` + (miss.length ? ` — no area printed or measured for ${miss.map(x => titleCase(x.r.name)).join(', ')}: enter value` : ` — areas ${per.every(x => x.src === 'printed') ? 'printed on the plan' : 'printed / measured'}`), miss.length ? null : 'yellow', { finish: f, rooms: names, fromLabels: true }));
+    });
+    if (byF.size) fl('flooring', flag('noSchedule', `No room finish schedule was read — floor finishes are read from the brackets under the room names (${[...byF.keys()].join(', ')}); base, wall and ceiling finishes are left blank.`));
+    else if (allRooms.length) fl('flooring', flag('noSchedule', 'No room finish schedule was read — floor, base, wall and ceiling finishes are left blank.'));
+    const wallNotes = [...new Set(levels.flatMap(L => { const sh = sheetOfLevel(L), T = (sh && sh.texts) || []; return T.filter(t => /^FULL HEIGHT\b/i.test(s(t.text))).map(t => { const nx = T.filter(u => u !== t && u.y > t.y && u.y - t.y < (t.h || 8) * 2.6 && Math.abs(u.x - t.x) < 40).sort((a, b) => a.y - b.y).slice(0, 2).map(u => s(u.text)); return [s(t.text), ...nx].join(' ').toUpperCase().replace(/\s+/g, ' ').replace(/(ALL WALLS).*/, '$1'); }); }))];
+    if (wallNotes.length) fl('paint', flag('wallFinish', `Wall finishes printed on the plan: ${wallNotes.join('; ')} — area to measure per room (not a paint wall).`));
+  }
   // stated room area vs. measured: disagree → that room is blank
   const areaOf = r => { const row = roomRow.get(r), st = row ? qtyOf(row.sf) : null; if (st == null) return { v: r.area, c: 'yellow' }; if (Math.abs(st - r.area) / Math.max(1, st) <= 0.05) return { v: st, c: 'blue' }; return { v: null, c: null, alt: [{ method: 'room finish schedule SF', qty: st }, { method: 'measured on the plan', qty: r1(r.area) }] }; };
   const groups = (trade, field, unit, fn, filter) => {
@@ -416,8 +616,37 @@ export function tradesFromSet(set, opts = {}) {
     });
     gyp.forEach((g, txt) => add(item('drywall', `Ceiling board — ${txt}`, g.bad.length ? null : g.qty, 'SF', g.sheet, g.bad.length ? 'cross-check failed' : 'room areas measured on the plan × ceiling finish', g.bad.length ? null : g.conf, { rooms: g.rooms, alt: g.bad.length ? g.bad : undefined })));
     act.forEach((g, txt) => add(item('ceilings', `ACT ceiling — ${txt}`, g.bad.length ? null : g.qty, 'SF', g.sheet, g.bad.length ? 'cross-check failed' : 'room areas measured on the plan × ceiling type', g.bad.length ? null : g.conf, { rooms: g.rooms, alt: g.bad.length ? g.bad : undefined })));
+    const rcDone = !finScopeOut && !gyp.size && !act.size ? ceilingsFromRcp(none) : false;
     if (none.length && finScopeOut) fl('drywall', flag('ceiling', `${none.length} rooms have no ceiling finish on a schedule or the RCP — finishes are out of scope per ${finScopeOut.sheet}; ceiling board, if any, is on the RCP / sections (check).`));
-    else if (none.length) { add(item('drywall', 'Ceilings with no finish on the schedule / RCP', null, 'SF', levelRef, 'not on the plans', null, { rooms: none.map(r => r.name) })); fl('drywall', flag('ceiling', `${none.length} room${none.length > 1 ? 's have' : ' has'} no ceiling finish on the schedule or an RCP: ${none.map(r => r.name || 'unnamed').join(', ')} — left blank.`)); }
+    else if (none.length && !rcDone) { add(item('drywall', 'Ceilings with no finish on the schedule / RCP', null, 'SF', levelRef, 'not on the plans', null, { rooms: none.map(r => r.name) })); fl('drywall', flag('ceiling', `${none.length} room${none.length > 1 ? 's have' : ' has'} no ceiling finish on the schedule or an RCP: ${none.map(r => r.name || 'unnamed').join(', ')} — left blank.`)); }
+  }
+  /* + PBSWEEP round 3: an RCP drawn for a floor with no ceiling types on it, and gypsum board named on the sections → that floor's
+     ceiling is board: the area inside its exterior walls, less storm shelters / safe rooms (a concrete lid); a garage on its own line
+     (fire-rated board where rooms are above — confirm); the top floor's ceiling slope (a smaller ratio printed under the roof's on
+     a section: a scissor / vaulted ceiling) as a slope factor. */
+  function ceilingsFromRcp(none) {
+    const rcps = sheets.filter(x => x.kind === 'rcp'); if (!rcps.length) return false;
+    let gypT = null; for (const x of sheets.filter(x => ['section', 'detail', 'rcp', 'roof'].includes(x.kind))) { const t = (x.texts || []).find(t => /GYP|DRYWALL|\bGWB\b|SHEETROCK/i.test(s(t.text))); if (t) { gypT = { text: s(t.text).trim().slice(0, 60), sheet: x.number }; break; } }
+    if (!gypT) return false;
+    const rp = set.roofPitch, slopeRe = /^\s*(\d{1,2}(?:\.\d+)?)\s*(?:"|IN\.?)?\s*(?::|\/)\s*(?:12|1\s*'\s*-?\s*0\s*"?)\s*"?\s*$/i;
+    let cs = null;
+    if (rp) sheets.filter(x => x.kind === 'section').forEach(x => { const T = (x.texts || []).map(t => ({ t, m: slopeRe.exec(s(t.text)) })).filter(o => o.m); T.filter(o => +o.m[1] === rp.rise).forEach(r => { T.forEach(o => { const v = +o.m[1], dy = (o.t.cy ?? o.t.y) - (r.t.cy ?? r.t.y), dx = Math.abs((o.t.cx ?? o.t.x) - (r.t.cx ?? r.t.x)); if (!cs && v > 0 && v < rp.rise && dy > 0 && dy < 300 && dx < 200) cs = { rise: v, sheet: x.number, text: s(o.t.text).trim() }; }); }); });
+    let done = 0;
+    levels.forEach((L, i) => {
+      const P = L.plan; if (!P || !P.walls) return; const ext = P.walls.filter(w => !w.deleted && exterior(P, w)); if (ext.length < 4) return;
+      const rcp = rcps.find(x => normName(x.title).includes(normName(L.name).replace(/ floor$/, ''))) || (rcps.length === 1 ? rcps[0] : rcps.length === levels.length ? rcps.filter(x => !rcps.some(y => y !== x && normName(y.title).includes(normName(L.name).replace(/ floor$/, ''))))[i] || null : null);   // one RCP per floor, in order (GROUND FLOOR = First floor)
+      const mine = none.filter(r => r.level === L.n), any = allRooms.some(r => r.level === L.n); if (!rcp || (any && !mine.length)) return;   // a floor whose rooms have no ceiling type, or no rooms read at all
+      const A = footArea(P, ext); if (!(A > 0)) return;
+      const rooms = allRooms.filter(r => r.level === L.n), gar = rooms.filter(r => /GARAGE/i.test(r.name)), lid = rooms.filter(r => /SHELTER|SAFE\s*ROOM/i.test(r.name));
+      const gA = gar.reduce((a, r) => a + r.area, 0), lA = lid.reduce((a, r) => a + r.area, 0), top = i === levels.length - 1;
+      const f = top && cs ? Math.sqrt(1 + (cs.rise / 12) ** 2) : 1, net = (A - gA - lA) * f;
+      add(item('drywall', `Ceiling board — ${L.name}` + (gA ? ' (less the garage)' : ''), Math.round(net), 'SF', `${rcp.number}, ${gypT.sheet}` + (f > 1 ? ', ' + cs.sheet : ''),
+        `measured: inside the ${L.name} exterior walls ${Math.round(A)} SF` + (gA ? ` − garage ${Math.round(gA)}` : '') + (lA ? ` − ${lid.map(r => r.name.toLowerCase()).join(', ')} ${Math.round(lA)} (concrete lid)` : '') + (f > 1 ? ` × ${f.toFixed(3)} (ceiling slope “${cs.text}” on ${cs.sheet})` : '') + ` — no ceiling type on ${rcp.number}; “${gypT.text}” on ${gypT.sheet}`, 'yellow', { level: L.n }));
+      if (gA) add(item('drywall', `Ceiling board — garage (${L.name})`, Math.round(gA), 'SF', rcp.number, 'measured: the garage room on the plan — fire-rated board (5/8" Type X) where rooms are above: confirm', 'yellow', { level: L.n }));
+      done++;
+    });
+    if (done) fl('drywall', flag('ceiling', `Ceilings: no ceiling types on the RCP — board taken over each floor inside its exterior walls (“${gypT.text}” on ${gypT.sheet})` + (cs ? `, the top floor at its ${cs.rise}:12 ceiling slope` : '') + ' — check soffits, open-to-below and the garage rating.'));
+    return done > 0;
   }
 
   // ---- the other disciplines (layers): counts from the drawing
@@ -461,6 +690,40 @@ export function tradesFromSet(set, opts = {}) {
   });
   ['P', 'E', 'FP'].forEach(d => { if (symDisc.has(d) || !sheets.some(x => x.disc === d && ['mep', 'plan'].includes(x.kind))) return; const tr = SYM_TRADE[d];
     if (!T[tr].items.length) fl(tr, flag('symbols', `No symbol legend was found on the ${d} sheets — ${d === 'P' ? 'fixtures' : d === 'E' ? 'devices / lights / panels' : 'sprinkler heads'} are not counted from symbols (review the sheets).`)); });
+  /* + PBSWEEP: no symbol legend — the devices / fixtures named by a printed label are counted from the labels (GFI, CTOP., 220,
+     3WAY, FAN, ELEC WATER HEATER, HOSE BIB, FURNACE …): yellow and marked for review; plain symbols with no label (duplex
+     outlets, single-pole switches, toilets, sinks) are not counted — said in a flag */
+  try {
+    const LAB = [
+      ['electrical', 'GFI receptacle', /\bGFI\b/, x => x.disc === 'E' && !/^220\b/.test(x.u)],
+      ['electrical', '220V receptacle', /^220\b/, x => x.disc === 'E'],
+      ['electrical', 'Countertop receptacle (CTOP)', /^C\.?TOP\.?$/, x => x.disc === 'E'],
+      ['electrical', '3-way switch', /^3\s*-?\s*WAY$/, x => x.disc === 'E' || x.kind === 'rcp'],
+      ['electrical', 'Ceiling fan / light', /^FAN\s*\/\s*(LIGHT)?$/, x => x.kind === 'rcp' || x.disc === 'E'],
+      ['electrical', 'Fan (labelled FAN — ceiling / exhaust)', /^(CEILING\s+)?FAN$/, x => x.kind === 'rcp' || x.disc === 'E'],
+      ['plumbing', 'Water heater', /WATER\s+HEATER$|^ELEC(TRIC)?\.?\s+WATER$|^(ELEC\.?\s+)?W\.?H\.?$/, x => x.levelSheet],
+      ['plumbing', 'Hose bib', /^HOSE\s+BIBB?$/, x => x.levelSheet],
+      ['plumbing', 'Floor / trench drain (labelled)', /^(FLOOR|TRENCH)\s+DRAIN$|^F\.?D\.?$/, x => x.levelSheet || x.disc === 'P'],
+      ['hvac', 'Furnace / air handler', /^(FURNACE|AHU|AIR\s+HANDLER)(\s*\d+)?$/, x => x.levelSheet || x.disc === 'M'],
+    ];
+    const lvSheets = new Set(levels.map(L => sheetOfLevel(L)).filter(Boolean));
+    const pool = sheets.filter(x => lvSheets.has(x) || (x.disc === 'E' && ['mep', 'plan'].includes(x.kind)) || x.kind === 'rcp' || (x.disc === 'P' && x.kind === 'mep') || (x.disc === 'M' && x.kind === 'mep'));
+    LAB.forEach(([tr, name, re, ok]) => {
+      if (T[tr].items.some(i => i.symbol)) return;   // a legend already counted this trade
+      const per = [];
+      pool.forEach(x => { const ctx = { disc: x.disc, kind: x.kind, levelSheet: lvSheets.has(x) }; let n = 0; (x.texts || []).forEach(t => { const u = s(t.text).toUpperCase().replace(/\s+/g, ' ').trim(); if (u.length <= 40 && re.test(u) && ok({ ...ctx, u })) n++; }); if (n) per.push({ sheet: x.number + (x.view ? ' ' + (x.title || '').replace(/\s*-\s*POWER PLAN|REFLECTED CEILING PLAN\s*-\s*/g, '').trim() : ''), n }); });
+      const n = per.reduce((a, p) => a + p.n, 0); if (!n) return;
+      add(item(tr, name, n, 'EA', [...new Set(per.map(p => p.sheet.split(' ')[0]))].join(', '), `counted: printed labels on the plans (${per.map(p => p.sheet + ': ' + p.n).join(', ')}) — no symbol legend, so confirm the count`, 'yellow', { review: true, fromLabels: true }));
+    });
+    if (T.electrical.items.some(i => i.fromLabels)) fl('electrical', flag('symbols', 'No symbol legend: only devices with a printed label (GFI, CTOP., 220, 3WAY, FAN) are counted — plain duplex outlets, switches and light fixtures drawn without a label are not counted (review the power plan and RCP).'));
+        /* + PBSWEEP round 3: toilets / lavatories / sinks / tubs read from their drawn shapes on the floor plans (a "check" count) */
+    const fx = { toilet: [], lav: [], tub: [] }; let fxSeen = false;
+    if (!T.plumbing.items.some(i => i.symbol)) levels.forEach(L => { const x = sheetOfLevel(L); if (!x || !x.fixtures) return; fxSeen = true; Object.keys(fx).forEach(kd => { if (x.fixtures[kd]) fx[kd].push(L.name + ' ' + x.fixtures[kd]); }); });
+    const fxN = kd => fx[kd].reduce((a, t) => a + +t.split(' ').pop(), 0);
+    [['toilet', 'Toilet (drawn symbol: bowl + tank)'], ['lav', 'Lavatory / sink (drawn bowl)'], ['tub', 'Bathtub (drawn basin)']].forEach(([kd, name]) => { if (fxN(kd)) add(item('plumbing', name, fxN(kd), 'EA', levelRef, `counted: the shapes drawn on the floor plans (${fx[kd].join(', ')}) — check the count (a faucet / shower valve drawn round can count as a bowl; a toilet drawn without a tank is not counted)`, 'yellow', { review: true, fromShapes: true })); });
+    if (fxSeen && (fxN('toilet') || fxN('lav'))) fl('plumbing', flag('symbols', 'Toilets, lavatories / sinks and tubs are counted from their drawn shapes (check); showers, square sinks and fixtures in elevations only are not counted — check the plans.'));
+    else if (T.plumbing.items.some(i => i.fromLabels)) fl('plumbing', flag('symbols', 'Plumbing fixtures drawn as symbols (toilets, sinks, showers, tubs) are not counted — only labelled items (water heater, hose bibs, drains). Count the fixtures on the plans.'));
+  } catch (e) { /* no labels read */ }
   const heads = cnt('FP', 'head'); if (heads.length && !(set.symbols || []).some(x => x.disc === 'FP' && x.n)) add(item('fire', 'Sprinkler head', heads.length, 'EA', refs('FP'), 'counted: head symbols on the fire protection sheets', 'yellow'));
   const cols = cnt('S', 'column'); if (cols.length) add(item('concrete', 'Column (footing locations)', cols.length, 'EA', refs('S') || levelRef, 'counted: columns in the drawing', 'yellow'));
   const ftg = cnt('S', 'footing'); if (ftg.length) { const unsized = ftg.filter(f => !f.size); add(item('concrete', 'Spread footing', ftg.length, 'EA', refs('S'), 'counted: footing marks on the foundation plan', 'yellow')); if (unsized.length) fl('concrete', flag('footing', `${unsized.length} footing${unsized.length > 1 ? 's have' : ' has'} no size in a footing schedule.`)); }
@@ -470,13 +733,55 @@ export function tradesFromSet(set, opts = {}) {
     const area = allRooms.filter(r => r.level === (levels[0] && levels[0].n)).reduce((a, r) => a + r.area, 0);
     add(item('concrete', `Slab on grade ${Lr.S.slab}" (first floor rooms)`, area || null, 'SF', refs('S'), 'thickness stated on the structural sheets × first floor room areas', 'yellow', { thicknessIn: Lr.S.slab }));
   }
+  /* + PBSWEEP: a foundation plan with no slab note on a structural sheet (the architect's foundation plan) — the slab is the
+     ground floor's printed area ("GROUND FLOOR: 2800 SF"), else its measured wall outline; the perimeter footing runs along its
+     exterior walls. Thickness / footing size are left to enter (never guessed). */
+  const fnd = sheets.filter(x => x.kind === 'foundation');
+  if (fnd.length && levels.length && !(Lr.S && Lr.S.slab)) {
+    const L0 = levels[0], P0 = L0.plan || { walls: [] }, sh0 = sheetOfLevel(L0), ext0 = (P0.walls || []).filter(w => !w.deleted && exterior(P0, w));
+    const pr = ((sh0 && sh0.texts) || []).map(t => s(t.text).toUpperCase().match(/^(?:GROUND|FIRST|1ST|MAIN)\s+(?:FLOOR|LEVEL)\s*:?\s*([\d,]{3,6})\s*(?:SF|S\.F\.|SQ\.?\s*FT)/)).find(Boolean);
+    const box = ext0.length >= 4 ? footArea(P0, ext0) : null;
+    const th = (fnd.flatMap(x => x.texts || []).map(t => s(t.text).toUpperCase().match(/(\d+(?:\.\d+)?)\s*"\s*(?:THICK\s*)?(?:CONC\.?|CONCRETE)?\s*SLAB/)).find(Boolean) || [])[1];
+    const fref = fnd.map(x => x.number).join(', ');
+    /* + PBSWEEP round 3: the measured outline is the quantity; a printed floor area is the cross-check (one review flag when >2% apart) */
+    const printed = pr ? +pr[1].replace(/,/g, '') : null, thx = th ? { thicknessIn: +th } : {}, thTxt = th ? `; ${th}" thick (${fref})` : '; thickness: enter value';
+    if (box) {
+      const alt = [{ method: 'measured inside the ground floor exterior walls', qty: r1(box) }]; if (printed) alt.push({ method: `printed on ${L0.sheet}: “${pr[0]}”`, qty: printed });
+      add(item('concrete', `Slab on grade — ${L0.name}`, r1(box), 'SF', `${L0.sheet} / ${fref}`, 'measured: inside the ground floor exterior walls' + (printed ? ` (printed ${printed} SF)` : '') + thTxt, 'yellow', { ...thx, alt }));
+      if (printed && Math.abs(box - printed) / printed > 0.02) fl('concrete', flag('slabCheck', `Slab: measured ${Math.round(box)} SF vs. ${printed} SF printed on ${L0.sheet} (${Math.round((box / printed - 1) * 100)}%) — check the outline.`, { review: true }));
+    } else if (printed) add(item('concrete', `Slab on grade — ${L0.name}`, null, 'SF', `${L0.sheet} / ${fref}`, `no exterior walls measured — printed ${printed} SF on ${L0.sheet}: confirm and enter value`, null, { alt: [{ method: 'printed', qty: printed }] }));
+    const perim = ext0.reduce((a, w) => a + hyp(w.b.x - w.a.x, w.b.y - w.a.y), 0);
+    if (perim > 0) add(item('concrete', 'Perimeter footing / turned-down slab edge', r1(perim), 'LF', `${L0.sheet} / ${fref}`, `measured: the ${L0.name} exterior walls (footing size per the foundation details: enter value)`, 'yellow'));
+    fl('concrete', flag('foundation', `${fref}: the foundation plan's own footings, thickened bands, piers and pilasters are not measured — check them on the sheet.`));
+  }
   const paving = cnt('C', 'paving'); if (paving.length) add(item('site', 'Paving', paving.reduce((a, p) => a + (p.area || 0), 0), 'SF', refs('C'), 'measured: paving outlines on the site plan', 'yellow'));
   if (Lr.C && Lr.C.counts && Lr.C.counts.parking) add(item('site', 'Parking spaces', Lr.C.counts.parking, 'EA', refs('C'), 'stated count on the site plan', 'blue'));
 
   /* + AUTOTAKEOFF round 3: stone / brick veneer and wainscots named on the sheets — a blank line (the area is not measured here);
      the height only when a dimension is printed beside a "T.O. STONE" / "WAINSCOT" label, else it stays Needs info — never guessed */
   try { siteLines(set).forEach(x => x.flag ? fl(x.trade, flag(x.kind, x.flag)) : add(item(x.trade, x.item, x.qty, x.unit, x.ref, x.method, 'yellow', x.extra))); } catch (e) { /* none read */ }   /* + AUTOTAKEOFF round 4 */
-  try { stoneLines(set).forEach(x => add(item('specialties', x.item, null, 'SF', x.ref, x.method, null, { needsInfo: x.needsInfo, height: x.height }))); } catch (e) { /* no stone */ }
+  /* + PBSWEEP round 3: named items — posts drawn as squares of their labelled size, beams / fireplace inserts / storm-shelter doors /
+     a concrete shelter as their labels name them (labels wrapped onto two or three lines joined). Counts are "check" quantities. */
+  try {
+    const posts = levels.map(L => ({ L, p: (sheetOfLevel(L) || {}).posts })).filter(o => o.p && o.p.n);
+    if (posts.length) { const best = posts.slice().sort((a, b) => b.p.n - a.p.n)[0];
+      add(item('specialties', `Posts ${best.p.size} (drawn as ${best.p.size}" squares)`, best.p.n, 'EA', best.L.sheet, `counted: squares of the labelled post size on the ${best.L.name} plan (${posts.map(o => o.L.name + ' ' + o.p.n).join(', ')}; the most on one floor — posts running past a floor are drawn on each) — check, and the lengths`, 'yellow', { review: true })); }
+    const joined = []; sheets.forEach(x => { const T = x.texts || []; T.forEach(t => { const below = T.filter(q => q !== t && Math.abs(q.x - t.x) < 30 && q.y > t.y && q.y - t.y < 30).sort((a, b) => a.y - b.y); joined.push({ sheet: x, kind: x.kind, text: [t, ...below.slice(0, 2)].map(q => s(q.text).trim()).join(' ').replace(/\s+/g, ' '), first: s(t.text).trim() }); }); });
+    const NAMED = [
+      ['Beam', /\b(\d{1,2}\s*[xX]\s*\d{1,2})\s+(R\.?\s?C\.|ROUGH\s+CEDAR\b|GLULAM\b|LVL\b|PSL\b|CEDAR\b|TIMBER\b)[^;]*?\bBEAMS?\b(,?\s*STAINED)?/i, true],
+      ['Fireplace insert', /\b(WOOD\s+FIREPLACE\s*(INSERT)?|(GAS\s+)?FIREPLACE\s+INSERT|INSERT\s*-\s*FIREPLACE)\b/i, false],
+      ['Storm shelter door', /\b(\d{4}\s+)?HM\s+STORM\s+SHELTER\s+DOOR\b|\bSTORM\s+SHELTER\s+DOOR\b/i, true],
+      ['Storm shelter (cast-in-place concrete)', /\bCAST\s+IN\s+PLACE\s+CONCRETE\s+SHELTER\b|\bCONCRETE\s+(STORM\s+)?SHELTER\b/i, null]];
+    NAMED.forEach(([name, re, count]) => {
+      const hits = joined.filter(j => { const m = re.exec(j.text); return m && j.text.indexOf(m[0]) < j.first.length + 1; });   // the label starts on its first line (no double counting the wrapped lines)
+      if (!hits.length) return; const m = re.exec(hits[0].text), ref = [...new Set(hits.map(h => h.sheet.number))].join(', ');
+      const uniq = [...new Map(hits.map(h => [h.sheet.number + '|' + h.text, h])).values()].filter((h, i, a) => !a.some((o, j) => j !== i && o.sheet === h.sheet && o.text.length > h.text.length && o.text.includes(h.text.slice(0, 12))));   // a wrapped label's later lines are not another label
+      if (count === null) add(item('specialties', `${name} — “${m[0]}”`, null, 'CY', ref, 'named on the plans; walls / lid not measured — enter value', null, { needsInfo: 'the shelter walls and lid (a section / detail)' }));
+      else add(item('specialties', `${name} — ${m[0]}`, count ? uniq.length : 1, 'EA', ref, count ? `counted: labels on the sheets (${uniq.length}) — check` : `named on ${ref} — 1 assumed per label group, check`, 'yellow', { review: true }));
+    });
+  } catch (e) { /* no named items */ }
+  try { const venSF = sheets.reduce((a, x) => a + ((x.veneer && x.veneer.stoneSF) || 0), 0);   /* + PBSWEEP round 3: the stone measured on the elevations */
+    stoneLines(set).forEach(x => { const meas = venSF && /exterior/.test(x.item); add(item('specialties', x.item, meas ? Math.round(venSF) : null, 'SF', x.ref, meas ? 'measured: the stone pattern drawn on the exterior elevations (see Siding & envelope)' : x.method, meas ? 'yellow' : null, meas ? {} : { needsInfo: x.needsInfo, height: x.height })); }); } catch (e) { /* no stone */ }
   /* + ESTFIX5: quantities printed on the plans (🔵 with the sheet) and the scope templates the set calls for (site / civil, metal
      building, CMU, EIFS, the GC block) — a template line has a quantity only when the plans state one, else it is blank ("enter value") */
   try {
@@ -554,6 +859,9 @@ export function materialsFor(trade, items, rules = DEFAULT_RULES) {
   } else if (trade === 'concrete') {
     const c = R.concrete;
     items.filter(i => usable(i) && i.thicknessIn).forEach(i => push(mat(`Concrete for ${i.item} (CY)`, i.qty * i.thicknessIn / 12 / 27 * (1 + c.wastePct / 100), 'CY', `${i.qty} SF × ${i.thicknessIn}" ÷ 12 ÷ 27 × (1 + ${c.wastePct}%)`, 'concrete'), i.id));
+  } else if (trade === 'roofing') {   /* + PBSWEEP: the named roof assembly, no waste added (the estimator adds it) */
+    items.filter(i => usable(i) && /^(Roof covering|Underlayment|Roof sheathing|Drip edge)/.test(i.item)).forEach(i => { const sh = /^Roof sheathing/.test(i.item);
+      push(mat(i.item, sh ? i.qty / 32 : i.qty, sh ? 'SHEET' : i.unit, sh ? `${r1(i.qty)} SF ÷ 32 SF per 4×8 sheet (no waste)` : 'as measured (no waste)', low(i.item)), i.id); });
   } else {
     // counts (fixtures, units, lights, heads …) are the material list as they are: one each
     items.filter(i => usable(i) && i.unit === 'EA').forEach(i => push(mat(i.item, i.qty, 'EA', 'one each (counted)', low(i.item)), i.id));

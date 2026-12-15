@@ -197,7 +197,7 @@ var CSS = '#gc-at-card{margin:8px 0;background:#fff;border:1px solid #e2e5e8;bor
  + '#gc-at-panel td.q input{width:90px;border:1px solid #d5d9dd;border-radius:6px;padding:3px 6px;font:inherit}#gc-at-panel .cf{white-space:nowrap;font-weight:600}#gc-at-panel .mk{font-size:13px}#gc-at-panel .unr{margin-top:8px;padding:10px 12px;border-radius:8px;background:#fff4e5;border:1px solid #f0b46a;color:#7a4300;font-weight:700}#gc-at-panel .cf.n{color:#b0279f}#gc-at-panel .need{color:#b0279f;font-weight:700}'
  + '#gc-at-panel .fl{margin:0;padding-left:18px;font-size:12px;color:#8a4b00}#gc-at-panel .muted{color:#6b7280;font-size:12px}#gc-at-panel .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}'
  + '#gc-at-panel .rules{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}#gc-at-panel .rules label{display:grid;gap:3px;font-size:12px;color:#4b5563}#gc-at-panel .rules input{border:1px solid #d5d9dd;border-radius:6px;padding:5px 7px;font:inherit}'
- + '#gc-at-panel .big{font-size:22px;font-weight:800}#gc-at-3d{position:fixed;inset:0;z-index:1000060;background:#0e0f12}#gc-at-3d iframe{border:0;width:100%;height:100%}#gc-at-3d .x{position:absolute;top:10px;right:12px;z-index:2;border:1px solid rgba(255,255,255,.18);background:rgba(24,25,29,.8);color:#eee;border-radius:10px;padding:6px 12px;cursor:pointer;font:600 13px Inter,Arial,sans-serif}'
+ + '#gc-at-panel .big{font-size:22px;font-weight:800}#gc-at-3d{position:fixed;inset:0;z-index:1000060;background:#0e0f12}#gc-at-3d iframe{border:0;width:100%;height:100%}#gc-at-3d .x{position:absolute;top:calc(6px + env(safe-area-inset-top,0px));right:12px;z-index:2;border:1px solid rgba(255,255,255,.18);background:rgba(24,25,29,.8);color:#eee;border-radius:10px;padding:6px 12px;cursor:pointer;font:600 13px Inter,Arial,sans-serif}'
  + '@media (max-width:640px){#gc-at-panel .sh{width:100%}#gc-at-panel td.q input{width:70px}}';
 function css(){ if (D.getElementById('gc-at-css')) return; var st = D.createElement('style'); st.id = 'gc-at-css'; st.textContent = CSS; D.head.appendChild(st); }
 function cardHtml(jobId){
@@ -245,7 +245,7 @@ function wire(el, pid){
 function open3d(jobId){
   jobId = C.cleanId(jobId); if (!jobId) return;
   var url = C.viewUrl(jobId, '3d'), o = D.getElementById('gc-at-3d'); if (o) o.remove();
-  o = D.createElement('div'); o.id = 'gc-at-3d'; o.setAttribute('data-gc-keep', '1');
+  o = D.createElement('div'); o.id = 'gc-at-3d'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('data-gc-pu-own', '1');   /* + PBSWEEP: its own full-screen page on a phone (the CRM's page header covered its ✕) */
   o.innerHTML = '<button class="x" aria-label="Close 3D">✕ Close</button><iframe title="3D model" src="' + esc(url) + '" allow="fullscreen"></iframe>';
   D.body.appendChild(o); css();
   o.querySelector('.x').onclick = function(){ o.remove(); };

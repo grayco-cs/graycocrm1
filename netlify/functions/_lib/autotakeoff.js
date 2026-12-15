@@ -127,7 +127,7 @@ function cleanTrade(t, trade){
 }
 const KEEP = ['priceApprovals', 'accuracy', 'model3d', 'targetEstimate', 'supplierShare', 'subShare', 'approvals', 'targetLog', 'shareLog', 'shareSettings'];
 const ARCH = 'gc_autotakeoff_arch_';
-const TRADE_IDS = ['framing', 'drywall', 'insulation', 'paint', 'flooring', 'trim', 'doors', 'windows', 'ceilings', 'concrete', 'plumbing', 'hvac', 'electrical', 'fire', 'site', 'specialties', 'casework', 'stairs', 'gc', 'metal', 'masonry', 'eifs'];   /* + ESTFIX5 */
+const TRADE_IDS = ['framing', 'drywall', 'insulation', 'paint', 'flooring', 'trim', 'doors', 'windows', 'roofing', 'ceilings', 'concrete', 'plumbing', 'hvac', 'electrical', 'fire', 'site', 'specialties', 'siding', 'casework', 'stairs', 'gc', 'metal', 'masonry', 'eifs'];   /* + ESTFIX5, + PBSWEEP roofing / siding */
 function cleanRecord(r, jobId){
   r = r && typeof r === 'object' ? r : {};
   const trades = {};

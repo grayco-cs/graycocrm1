@@ -43,6 +43,7 @@ const st = document.createElement('style'); st.textContent = T3D_CSS; document.h
 let pdfLib = null; const lib = async () => pdfLib || (pdfLib = await import('./vendor/pdfjs/pdf.min.mjs').then(m => { m.GlobalWorkerOptions.workerSrc = './vendor/pdfjs/pdf.worker.min.mjs'; return m; }));
 await requireSignIn();
 document.body.classList.remove('locked');
+try { if (window.top !== window) document.querySelector('.at-top').style.paddingRight = '104px'; } catch (e) { /* framed elsewhere */ }   /* + PBSWEEP: in the CRM's 🧊 View 3D the CRM's ✕ Close sits top-right — keep the PlanBuilder link clear of it */
 const today = new Date().toISOString().slice(0, 10);
 function show(project, record, o) {
   msg('');
@@ -68,22 +69,43 @@ if (q.get('rough') === '1') {   /* 🧱 rough model from one sheet / photo — n
 async function openJob() {
 if (!jobId) { msg('Which job? Open the 3D model from the job’s ⚡ Auto takeoff in the CRM.'); throw new Error('no job'); }
 const [m, g, mk] = await Promise.all([api('model-get'), api('get'), api('marks-list')]).catch(() => [{ ok: false, error: 'Could not reach GrayCo. Check the internet connection.' }, {}, {}]);
+if ((!m || !m.ok || !m.plan || !m.plan.data) && q.get('submittal') && q.get('plan')) { location.replace('./' + location.search + '&pins3d=0'); throw new Error('no model — plan set'); }   /* + PBSWEEP */
 if (!m || !m.ok || !m.plan || !m.plan.data) { msg((m && m.error) || 'No 3D model for this job yet — run ⚡ Auto takeoff on its plan set.'); throw new Error('no model'); }
 const project = m.plan.data, record = (g && g.record) || { trades: {} }, can = (g && g.can) || {};
 document.getElementById('st').textContent = (m.plan.updatedAt ? 'Model of ' + String(m.plan.updatedAt).slice(0, 10) : '') + ' · ' + (project.levels || []).length + ' level' + ((project.levels || []).length === 1 ? '' : 's');
 // the plan set (📐 Plan sets in the CRM): a signed link, opened with range requests the first time a sheet is asked for
-let doc = null;
-async function loadPdf() {
-  if (doc) return doc; const id = (record.planFiles || [])[0]; if (!id) return null;
+let doc = null, docAsk = null;
+async function loadPdf() { return doc || (docAsk = docAsk || openPdf().then(d => (doc = d), () => null).finally(() => { docAsk = null; })); }
+async function openPdf() {
+  const id = (record.planFiles || [])[0]; if (!id) return null;
   const r = await fetch('/.netlify/functions/bigplans', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token() }, body: JSON.stringify({ action: 'sign', id }) }).then(x => x.json()).catch(() => null);
   const url = r && (r.url || r.signedUrl); if (!url) return null;
-  const L = await lib(); doc = await L.getDocument({ url, verbosity: 0, disableAutoFetch: true, rangeChunkSize: 1 << 20 }).promise; return doc;
+  const L = await lib(); return L.getDocument({ url, verbosity: 0, disableAutoFetch: true, rangeChunkSize: 1 << 20 }).promise;
 }
 const shell = show(project, record, { title: project.name || m.plan.name || 'Auto 3D model', prices: !!can.prices, schedule: (g && g.schedule) || [], rev: (record.runs || []).length || '', loadPdf });
 const marks = new Markups(shell.v, { api, canEdit: !!can.run, marks: (mk && mk.marks) || [], me: (g && g.me) || 'you' });
 shell.setMarkups(marks);
 window.__at.marks = marks;
-if (q.get('view') && q.get('view') !== '3d') shell.setView(q.get('view'));
+/* + PBSWEEP: ?view= is one of the shell's views; "edit" (the CRM's ✎ Open in PlanBuilder) opens with the ✏️ markups on for staff who mark up */
+const vw = q.get('view') || '';
+if (/^(iso|top|front|side)$/.test(vw)) shell.setView(vw);
+else if (vw === 'edit' && can.run) document.querySelector('.pbs').classList.add('pbs-marks-on');
+/* + PBSWEEP: the job's submittal pins (📑 Submittals → 📍 Plan pins) in 3D — ?submittal=<id> flies to that one; staff only (this page) */
+if (q.get('submittal') || q.get('pins') === '1') showPins().catch(() => shell.toast('Could not read the submittal pins.'));
+async function showPins() {
+  const r = await fetch('/.netlify/functions/submittals', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token() }, body: JSON.stringify({ op: 'pins', projectId: jobId }) }).then(x => x.json()).catch(() => null);
+  if (!r || !r.ok) { shell.toast((r && r.error) || 'Could not read the submittal pins.'); return; }
+  const { placePins } = await import('./js/subpins.js');
+  const want = String(q.get('submittal') || ''), el = String(q.get('element') || '');
+  const pins = (r.pins || []).map(p => (p.id === want && el && p.pin && !p.pin.elementId ? Object.assign({}, p, { pin: Object.assign({}, p.pin, { elementId: el }) }) : p));
+  const out = await placePins(project, pins, { planFile: (record.planFiles || [])[0] || '', pageSize: async pg => { const d = await loadPdf(); if (!d) return null; const vp = (await d.getPage(pg)).getViewport({ scale: 1 }); return { w: vp.width, h: vp.height }; } });
+  shell.setPins(out.placed, want);
+  window.__at.pins = out;
+  const me = out.placed.find(p => p.id === want), miss = out.missed.find(p => p.id === want);
+  shell.toast(me ? '📍 ' + [me.label, me.title].filter(Boolean).join(' · ') + ' — ' + out.placed.length + ' submittal pin' + (out.placed.length === 1 ? '' : 's') + ' on the model'
+    : miss ? '📍 ' + (miss.label || 'This submittal') + ' is not on the 3D model (' + miss.why + ') — open it on the sheet in the CRM.'
+    : out.placed.length + ' submittal pin' + (out.placed.length === 1 ? '' : 's') + ' on the model' + (out.missed.length ? ' · ' + out.missed.length + ' not on a 3D floor plan' : ''), 6000);
+}
 window.__ready = true;
 }
 </script></body></html>

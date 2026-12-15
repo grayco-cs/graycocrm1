@@ -9,6 +9,9 @@
 // The page-by-page work (pdf.js) is in planset.js; this module is plain functions, also run by the tests in Node.
 
 import { geometryFromOps, textRuns, isScan, setLayerNames, layerNamesOf } from './pdfvector.js';
+import { readRoofPlan } from './roofplan.js';
+import { readElevationVeneer } from './elevwalls.js';
+import { fixtureShapes, squaresOfSize } from './fixtures.js';
 import { sheetScale, scaleLabel, parseDim } from './planscale.js';
 import { sheetIdentity, sheetIndex, levelMarks, levelHeights, ceilingTags, levelName, levelFromText, DISC_NAME } from './plansheets.js';
 import { readFloorPlan, readDisciplineSheet, findGrid, alignByGrid, alignByOutline, xf, titleCase } from './vectorplan.js';
@@ -47,7 +50,7 @@ export function useIndex(sheets) {
 }
 /** Which sheets need their drawing read (pass 2). */
 const SYM_DISC = ['P', 'E', 'FP', 'M'];
-export function needsGeometry(s) { return s.disc !== 'G' && ((SYM_DISC.includes(s.disc) && hasSymbolLegend(s.texts)) || (GEOM_KINDS.has(s.kind) && s.kind !== 'roof') || (s.kind === 'elevation' && /INTERIOR|CASEWORK|MILLWORK|CABINET|KITCHEN/i.test(s.title || ''))); }   /* + AUTOTAKEOFF round 4: interior elevations for casework */
+export function needsGeometry(s) { return s.disc !== 'G' && ((SYM_DISC.includes(s.disc) && hasSymbolLegend(s.texts)) || GEOM_KINDS.has(s.kind) || (s.kind === 'elevation' && /INTERIOR|CASEWORK|MILLWORK|CABINET|KITCHEN/i.test(s.title || '')) || (s.kind === 'elevation' && s.disc === 'A' && /EXTERIOR|ELEVATIONS?$/i.test(s.title || '') && !/INTERIOR/i.test(s.title || ''))); }   /* + PBSWEEP round 3: exterior elevations → stone veneer */   /* + AUTOTAKEOFF round 4: interior elevations for casework */
 
 // ---------------------------------------------------------------- pass 2: one sheet's drawing
 export function sheetGeometry(s, fnArray, argsArray, OPS, vt) { return sheetFromGeom(s, geometryFromOps(fnArray, argsArray, OPS, vt)); }
@@ -60,7 +63,9 @@ export function sheetFromGeom(s, geom) {
       if (['mep', 'plan'].includes(s.kind)) s.prims = smallPrims(geom); } catch (e) { /* no symbols read */ }
     if (s.legend && !GEOM_KINDS.has(s.kind)) return s;   // a legend / schedule sheet: nothing else to read from its drawing
   }
-  if (s.kind === 'elevation') { if (!s.scan) try { s.casework = readCasework(s, geom); } catch (e) { /* no casework read */ } return s; }   /* + AUTOTAKEOFF round 4: interior elevations → casework runs */
+  if (s.kind === 'roof') { if (!s.scan) try { const r = readRoofPlan(geom, s.texts, s.W, s.H); if (r) s.roofPlan = r; } catch (e) { /* no roof outline read */ } return s; }   /* + PBSWEEP round 3: the roof plan's outline, ridges, eaves, rakes */
+  if (s.kind === 'elevation') { if (!s.scan && !/INTERIOR/i.test(s.title || '') && /EXTERIOR|ELEVATIONS?$/i.test(s.title || '')) { try { const v = readElevationVeneer(geom, s.texts, s.W, s.H); if (v) s.veneer = v; } catch (e) { /* no veneer read */ } return s; }   /* + PBSWEEP round 3 */
+    if (!s.scan) try { s.casework = readCasework(s, geom); } catch (e) { /* no casework read */ } return s; }   /* + AUTOTAKEOFF round 4: interior elevations → casework runs */
   // the scale: the note nearest the heavy drawing
   const heavy = geom.segs.filter(g => g.w >= 1); const near = heavy.length ? { x: heavy.reduce((a, g) => a + g.x1, 0) / heavy.length, y: heavy.reduce((a, g) => a + g.y1, 0) / heavy.length } : null;
   s.scale = sheetScale(s.texts, geom.segs, near);
@@ -74,6 +79,8 @@ export function sheetFromGeom(s, geom) {
   if (s.disc === 'A' && (s.kind === 'plan' || s.kind === 'demo')) s.plan = readFloorPlan(pl && pl.wallSegs >= 50 ? { ...geom, segs: planSegs(geom) } : geom, s.texts, k, s.W, s.H);
   if (s.plan && pl && pl.wallSegs >= 50) s.plan.byLayers = true;
   if (s.disc === 'A' && s.kind === 'plan') try { s.decks = readDecks(s.texts, geom, k); s.stairs = readStairs(geom, k); } catch (e) { /* none read */ }   /* + AUTOTAKEOFF round 4 */
+  if (s.disc === 'A' && s.kind === 'plan') try { s.fixtures = fixtureShapes(geom, k, s.W, s.H).counts; } catch (e) { /* none read */ }   /* + PBSWEEP round 3: toilets / sinks drawn as symbols */
+  if (s.disc === 'A' && s.kind === 'plan') try { const T = s.texts || [], lab = T.map(t => { const up = T.find(q => q !== t && Math.abs((q.x) - (t.x)) < 30 && (t.y - q.y) > 0 && (t.y - q.y) < 16); return /\b(\d{1,2})\s*[X×]\s*(\d{1,2})\b.*\b(POST|COLUMN)S?\b/i.exec((up ? up.text + ' ' : '') + String(t.text || '')); }).find(m => m && m[1] === m[2]);   /* a label wrapped onto two lines */ if (lab) s.posts = { size: lab[1] + 'x' + lab[2], n: squaresOfSize(geom, k, +lab[1] / 12, s.W).length }; } catch (e) { /* none read */ }   /* + PBSWEEP round 3: posts drawn as squares of the labelled size */
   if (s.disc !== 'A' && s.disc !== 'G' && pl && pl.wallSegs >= 200 && ['mep', 'plan', 'enlarged'].includes(s.kind)) {   /* the architect's walls as this sheet's background */
     try { const lp = readFloorPlan({ ...geom, segs: planSegs(geom) }, [], k, s.W, s.H); if (lp && lp.walls.length >= 20) { delete lp.outside; s.layerPlan = lp; } } catch (e) { /* keep the sheet without it */ }
   }
@@ -81,6 +88,7 @@ export function sheetFromGeom(s, geom) {
   if (s.disc !== 'A' && s.disc !== 'G' && s.disc !== 'C' && s.disc !== 'L' && ['mep', 'plan', 'enlarged', 'structural', 'foundation', 'framing'].includes(s.kind)) s.bgLines = s.layerPlan ? s.layerPlan.walls.map(w => [w.a.x, w.a.y, w.b.x, w.b.y]) : longLines(geom, k);
   if (s.disc === 'A' && s.kind === 'rcp') { s.ceil = ceilingTags(s.texts); s.box = outlineBox(geom, k, s.W, s.H); }
   else if (s.disc !== 'A' && s.disc !== 'G') s.layer = readDisciplineSheet(s.disc, s.kind, geom, s.texts, k, s.W, s.H);
+  else if (s.disc === 'A' && s.kind === 'foundation') s.layer = readDisciplineSheet('S', s.kind, geom, s.texts, k, s.W, s.H);   /* + PBSWEEP: the architect's foundation plan feeds the structure layer */
   if (s.disc !== 'A' || s.kind !== 'plan') s.box = s.box || outlineBox(geom, k, s.W, s.H);
   return s;
 }
@@ -226,6 +234,8 @@ export function buildSet(sheets, answers = {}, opts = {}) {
     try { const P = levels.map(L => L.plan), acc = P.map(() => []); for (let pass = 0; pass < 8; pass++) { const tr = trimDangling(P); if (!tr.some(x => x.length)) break; tr.forEach((x, i) => acc[i].push(...x)); } levels.forEach((L, i) => { if (acc[i].length) L.notPlacedTrim = acc[i]; }); }   /* until nothing changes: a chain of strays peels off end by end; a closed outline has no loose end */ catch (e) { /* keep the walls */ }
     out.footprint = footprintOf(levels.map(L => L.plan));
     if (out.footprint) levels.forEach(L => { L.notPlaced = parkOutside(L.plan, out.footprint, L.sheet.number); L.notPlaced.push(...dropHatch(L.plan, L.sheet.number)); if (L.notPlacedTrim) L.notPlaced.push(...L.notPlacedTrim.map(x => ({ ...x, sheet: L.sheet.number }))); });
+    try { levels.forEach(L => { const r = openAir(L); if (r.length) (L.notPlaced = L.notPlaced || []).push(...r); }); } catch (e) { /* none */ }   /* + PBSWEEP round 3 */
+    try { levels.forEach(L => { const r = dimensionWalls(L); if (r.length) (L.notPlaced = L.notPlaced || []).push(...r); }); } catch (e) { /* none */ }   /* + PBSWEEP round 3: dimension strings paired into walls */
     /* + AUTOTAKEOFF round 4: rooms found again on the walls as they now stand (layer walls filtered, loose ends cut, strays parked),
        with gaps up to a wall thickness and door gaps closed; names carried over from the plan read */
     out.roomsClosed = levels.map(L => { if (!L.plan.byLayers && !L.notPlacedTrim) return null; try { return { level: L.name, ...reroom(L.plan, L.oldRooms || [], L.sheet.m) }; } catch (e) { return null; } }).filter(Boolean);
@@ -239,8 +249,13 @@ export function buildSet(sheets, answers = {}, opts = {}) {
         (sh.decks || []).forEach(d => { const [x0, y0, x1, y1] = d.box; out.autoSite.decks.push({ li: levels.indexOf(L), level: L.n, levelName: L.name, sheet: sh.number, label: d.label, sf: d.sf, railLF: d.railLF, spacing: d.spacing, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(q => F(m, q[0], q[1])), rails: (d.rails || []).map(r => [F(m, r[0], r[1]), F(m, r[2], r[3])]) }); });
         (sh.stairs || []).forEach(st => { const [x0, y0, x1, y1] = st.box, pts = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(q => F(m, q[0], q[1])), c = { x: pts.reduce((a, q) => a + q.x, 0) / 4, y: pts.reduce((a, q) => a + q.y, 0) / 4 };
           const dup = seen.find(o => Math.abs(o.c.x - c.x) < 1.5 && Math.abs(o.c.y - c.y) < 1.5 && o.lines === st.lines);   /* the same stair drawn on both floors' plans */
-          const row = { li: levels.indexOf(L), level: L.n, levelName: L.name, sheet: sh.number, risers: st.risers, treads: st.treads, widthFt: st.widthFt, runFt: st.runFt, treadIn: st.treadIn, pts, c, lines: st.lines, alsoOn: [] };
+          const row = { li: levels.indexOf(L), level: L.n, levelName: L.name, sheet: sh.number, risers: st.risers, treads: st.treads, widthFt: st.widthFt, runFt: st.runFt, treadIn: st.treadIn, pts, c, lines: st.lines, alsoOn: [], inside: (() => { try { if (!L.plan || typeof L.plan.outside !== 'function') return null; if (!L.plan.outside(c.x, c.y)) return true; const B = extentOf(L.plan.walls.filter(w => !w.deleted), -1), inOpen = (L.plan.openAir || []).some(r => r.points && r.points.length > 2 && ptInPoly(c, r.points)); return !!B && inExtent(c, B) && !inOpen; } catch (e) { return null; } })() };   /* an open-to-below stair well reads as outside the walls: inside the walls' extent (and not on a porch / deck) counts as interior */   /* + PBSWEEP round 3: inside the walls = an interior stair */
           if (dup) dup.alsoOn.push(L.n); else { seen.push(row); out.autoSite.stairs.push(row); } }); });
+      /* + PBSWEEP round 3: one stair drawn on two floors' plans with a different number of treads showing (cut by the plan's cut line):
+         boxes that overlap on different floors, the same width → one stair, the fuller drawing kept */
+      { const S = out.autoSite.stairs, box = st => { const xs = st.pts.map(q => q.x), ys = st.pts.map(q => q.y); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+        for (let i = S.length - 1; i >= 0; i--) { const a = S[i], A = box(a); const j = S.findIndex((b, jj) => jj !== i && b.level !== a.level && b.widthFt === a.widthFt && b.risers >= a.risers && (() => { const B = box(b); return A[0] < B[2] && B[0] < A[2] && A[1] < B[3] && B[1] < A[3]; })());
+          if (j >= 0) { S[j].alsoOn.push(a.level); S.splice(i, 1); } } }
       out.casework = live.filter(s => s.casework && s.casework.length).flatMap(s => s.casework);
     } catch (e) { /* nothing more read */ }
     // heights: sections / elevations, then notes; never a silent default
@@ -250,11 +265,14 @@ export function buildSet(sheets, answers = {}, opts = {}) {
     const byName = new Map(); marks.forEach(m => { const k = m.name.toUpperCase(); (byName.get(k) || byName.set(k, []).get(k)).push(m); });
     byName.forEach((list, name) => { const vals = [...new Set(list.map(m => m.elev.toFixed(3)))]; if (vals.length > 1) Q(questions, { kind: 'conflict', sheet: list.map(m => m.sheet).join(' / '), key: name, text: `“${name}” is at different elevations on different sheets: ${list.map(m => m.sheet + ' says ' + fmt(m.elev)).join(', ')}.`, suggestion: { label: fmt(list[0].elev) + ' (' + list[0].sheet + ')', value: list[0].elev }, choices: list.map(m => ({ label: fmt(m.elev) + ' (' + m.sheet + ')', value: m.elev })) }); });
     const note = noteCeiling(live);
+    const secC0 = sectionCeiling(live.filter(s => s.disc === 'A' && ['section', 'elevation'].includes(s.kind)));   /* + PBSWEEP */
     levels.forEach((L, i) => {
       const h = hs.get(L.n), top = i === levels.length - 1;
       let height = null, src = '';
       if (h && h.f2f) { height = top ? h.f2f : h.f2f - 1; src = `${h.f2f === height ? 'floor to top' : 'floor to floor ' + fmt(h.f2f) + ' less 1′ of floor framing'} (sections / elevations)`; L.elev = h.elev; }
       else if (note) { height = note.h; src = `general note on ${note.sheet} (“${note.text}”)`; }
+      /* + PBSWEEP: a printed CEILING HEIGHT on the section beats "floor to floor less 1′" (the walls stop at the ceiling plate) */
+      if (secC0 && secC0.level === L.n && (!height || /less 1/.test(src)) && (!h || !h.f2f || secC0.h < h.f2f)) { height = secC0.h; src = `ceiling height printed on ${secC0.sheet} (“${secC0.text}”)`; if (h) L.elev = h.elev; }
       let q = null;
       if (!height) q = Q(questions, { kind: 'height', sheet: L.sheet.number, key: 'L' + L.n, text: `${L.name}: no wall / ceiling height is given on the plans (no section, elevation, RCP or note with it).`, suggestion: { label: `9'-0" (standard, not on plans)`, value: 9 }, input: 'length', affects: [{ level: L.n }] });
       const a = q && answers[q.id];
@@ -308,12 +326,13 @@ export function buildSet(sheets, answers = {}, opts = {}) {
     try { out.symbols = symbolCounts(live); } catch (e) { out.symbols = []; }   /* + ROUND 5 */
     // + AUTOTAKEOFF round 3: walls cross-checked against the wall layers of the other sheets of the same level (lined up on the grid)
     levels.forEach(L => { if (L.plan.byLayers) return; L.wallCheck = confirmWalls(L, live.filter(s => s.ocWalls && s.m && s !== L.sheet && (s.level ?? (levels[0] && levels[0].n)) === L.n)); });
-    out.levels = levels.map(L => ({ notPlaced: L.notPlaced || [], n: L.n, name: L.name, sheet: L.sheet.number, page: L.sheet.i, height: L.height, heightSrc: L.heightSrc, ceiling: L.ceiling || null, wallCheck: L.wallCheck || null, doubtful: L.doubtful || [], elev: L.elev, alignBy: L.alignBy, plan: L.plan, m: L.sheet.m, confidence: L.sheet.plan.confidence, scale: L.sheet.scale }));
+    out.levels = levels.map(L => ({ notPlaced: L.notPlaced || [], n: L.n, name: L.name, sheet: L.sheet.number, page: L.sheet.i, view: L.sheet.view ? L.sheet.view.n : null, height: L.height, heightSrc: L.heightSrc, ceiling: L.ceiling || null, wallCheck: L.wallCheck || null, doubtful: L.doubtful || [], elev: L.elev, alignBy: L.alignBy, plan: L.plan, m: L.sheet.m, confidence: L.sheet.plan.confidence, scale: L.sheet.scale }));
   } else if (opts.frame) {
     // a discipline upload added to a job whose architectural plans were read before: line it up with them
     out.grid = opts.frame.grid; out.baseBox = opts.frame.baseBox;
     out.layers = buildLayers(live, [], opts.frame.grid, opts.frame.baseBox, questions, answers);
   } else if (!plans.length) cantRead.push('No floor plan sheet was found in this set (titles with “FLOOR PLAN” / “LEVEL n PLAN”). Pick the plan sheet in the list.');
+  try { out.roofPitch = roofPitchFrom(live); } catch (e) { out.roofPitch = null; }   /* + PBSWEEP: for the roofing trade */
   // schedule rows / notes with no manufacturer named: ask once per kind
   specQuestions(out, questions, answers);
   // what is used from the plans vs. the standards
@@ -323,6 +342,36 @@ export function buildSet(sheets, answers = {}, opts = {}) {
 }
 const fmt = v => { if (!isFinite(v)) return '?'; let ft = Math.floor(v + 1e-9), i = Math.round((v - ft) * 12 * 8) / 8; if (i >= 12) { ft++; i -= 12; } return `${ft}'-${+i.toFixed(3)}"`; };
 export { fmt as fmtFt };
+/* + PBSWEEP round 3: a covered porch / deck drawn closed by its posts, beams and railings is not floor area: a closed space with a
+   deck / porch / post / railing label (and no plain room name) counts as outside — its railings / beam lines (outside on both
+   sides now) are dropped, the wall between it and the house becomes exterior. → the parked list */
+function openAir(L) {
+  const P = L.plan, s = L.sheet, m = s && s.m; if (!P || !m || !P.rooms || !P.rooms.length || typeof P.outside !== 'function') return [];
+  const T = (s.texts || []).map(t => ({ u: String(t.text || '').toUpperCase(), p: { x: m[0] * (t.cx ?? t.x) + m[2] * (t.cy ?? t.y) + m[4], y: m[1] * (t.cx ?? t.x) + m[3] * (t.cy ?? t.y) + m[5] } }));
+  const OPEN = /\bDECK(ING)?\b|\bPORCH\b|\bPATIO\b|\bBALCONY\b|\bVERANDA|CEDAR\s+POST|\bPOSTS?\b|\bRAILING\b/, ROOMY = /\b(BED|BATH|KITCHEN|LIVING|DINING|GARAGE|OFFICE|CLOSET|LAUNDRY|SHOP|ENTRY|HALL|MECH|GEAR|STOR|ROOM)/;
+  const open = P.rooms.filter(r => r.points && r.points.length >= 3 && (OPEN.test(String(r.name || '').toUpperCase()) || (() => { const ins = T.filter(t => inPoly(t.p, r.points)); return ins.some(t => OPEN.test(t.u)) && !ins.some(t => ROOMY.test(t.u) && !OPEN.test(t.u)) && !ins.some(t => /\bSTAIR|OPEN\s+TO\s+BELOW|\bUP\b|\bDN\b|\bDOWN\b/.test(t.u)); })()));
+  /* a porch / deck reaches the outside: a candidate with outside nowhere along its edge (a stair well with a railing) is not open air */
+  for (let i = open.length - 1; i >= 0; i--) { const pts = open[i].points; let touch = false; for (let j = 0; j < pts.length && !touch; j++) { const a = pts[j], b = pts[(j + 1) % pts.length], c = centroidOf(pts); for (let t = 0.05; t < 1 && !touch; t += 0.1) { const x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t, d = Math.hypot(x - c.x, y - c.y) || 1; if (P.outside(x + (x - c.x) / d * 1.2, y + (y - c.y) / d * 1.2)) touch = true; } } if (!touch) open.splice(i, 1); }
+  if (!open.length) return [];
+  const inOpen = p => open.some(r => inPoly(p, r.points)), out0 = P.outside, out = [];
+  P.outside = (x, y) => out0(x, y) || inOpen({ x, y });
+  // each wall sampled along its length: the stretches with open air on one side and outside on the other are railings / beams
+  // (a house wall running on past the house along the deck is cut where the deck starts)
+  const keep = [], owner = [];
+  P.walls.forEach((w, i) => { const L0 = hyp(w.b.x - w.a.x, w.b.y - w.a.y) || 1, n = { x: -(w.b.y - w.a.y) / L0, y: (w.b.x - w.a.x) / L0 }, o = (w.t || 0.4) / 2 + 0.6;
+    const N = Math.max(2, Math.ceil(L0 / 0.5)), rail = [];
+    for (let j = 0; j < N; j++) { const f = (j + 0.5) / N, c = { x: w.a.x + (w.b.x - w.a.x) * f, y: w.a.y + (w.b.y - w.a.y) * f }, p1 = { x: c.x + n.x * o, y: c.y + n.y * o }, p2 = { x: c.x - n.x * o, y: c.y - n.y * o };
+      rail.push(P.outside(p1.x, p1.y) && P.outside(p2.x, p2.y) && (inOpen(p1) || inOpen(p2))); }
+    let j = 0; while (j < N) { let k = j; while (k < N && rail[k] === rail[j]) k++; const f0 = j / N, f1 = k / N, seg = { ...w, a: { x: w.a.x + (w.b.x - w.a.x) * f0, y: w.a.y + (w.b.y - w.a.y) * f0 }, b: { x: w.a.x + (w.b.x - w.a.x) * f1, y: w.a.y + (w.b.y - w.a.y) * f1 } };
+      if (rail[j]) out.push({ type: 'wall', length: Math.round((f1 - f0) * L0 * 10) / 10, sheet: s.number, why: 'a porch / deck railing or beam line (open air on both sides)' });
+      else if ((f1 - f0) * L0 >= 0.3) { owner.push({ i, f0, f1 }); keep.push(seg); }
+      j = k; } });
+  const where = o => { const w = P.walls[o.wall]; if (!w || !o.at) return -1; const L0 = hyp(w.b.x - w.a.x, w.b.y - w.a.y) || 1, f = ((o.at.x - w.a.x) * (w.b.x - w.a.x) + (o.at.y - w.a.y) * (w.b.y - w.a.y)) / (L0 * L0); let best = -1, bd = 1.5 / L0; owner.forEach((q, qi) => { if (q.i !== o.wall) return; const d = f < q.f0 ? q.f0 - f : f > q.f1 ? f - q.f1 : 0; if (d <= bd) { bd = d; best = qi; } }); return best; };
+  P.openings = (P.openings || []).map(o => ({ ...o, wall: where(o) })).filter(o => o.wall >= 0); P.walls = keep;
+  P.rooms = P.rooms.filter(r => { if (!open.includes(r)) return true; out.push({ type: 'room', name: r.name || 'porch / deck', sheet: s.number, why: 'a porch / deck (open air) — not floor area' }); return false; });
+  P.openAir = open.map(r => ({ points: r.points, name: r.name || '' }));
+  return out;
+}
 function inPoly(p, pts) { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; }
 function distToSeg(p, w) { const dx = w.b.x - w.a.x, dy = w.b.y - w.a.y, L2 = dx * dx + dy * dy || 1e-9, t = Math.max(0, Math.min(1, ((p.x - w.a.x) * dx + (p.y - w.a.y) * dy) / L2)); return hyp(p.x - w.a.x - dx * t, p.y - w.a.y - dy * t); }
 function isExteriorish(P, w) { if (!P.outside) return false; const L = hyp(w.b.x - w.a.x, w.b.y - w.a.y) || 1, n = { x: -(w.b.y - w.a.y) / L, y: (w.b.x - w.a.x) / L }, m = { x: (w.a.x + w.b.x) / 2, y: (w.a.y + w.b.y) / 2 }, o = (w.t || 0.4) / 2 + 0.6; return P.outside(m.x + n.x * o, m.y + n.y * o) !== P.outside(m.x - n.x * o, m.y - n.y * o); }
@@ -435,7 +484,7 @@ function buildLayers(sheets, levels, gridFt, baseBox, questions, answers, foot) 
   const lvOf = s => { const n = s.level; if (s.kind === 'foundation') return levels.length ? levels[0].n : 1; if (n == null) return /ROOF/i.test(s.title) ? 'roof' : (levels.length ? levels[0].n : 1); return n; };
   const fits = alignPlan(sheets.filter(s => s.layer && s.layer.disc !== 'A' && !s.mAnswer), levels, gridFt, lvOf);
   sheets.filter(s => s.layer && s.layer.disc !== 'A').forEach(s => {
-    const k = s.scale.ftPerPt, d = s.disc;
+    const k = s.scale.ftPerPt, d = s.layer.disc || s.disc;
     let a = null;
     if (s.mAnswer) a = { m: s.mAnswer, by: 'points' };
     /* + AUTOTAKEOFF round 4: the walls / grid decision made for every sheet up front (alignPlan) */
@@ -621,7 +670,8 @@ export function roofPitchFrom(sheets) {
   (sheets || []).forEach(s => {
     const roofy = /ROOF|ELEVATION|SECTION/i.test(String(s.title || '')), T = s.texts || [];
     T.forEach((t, i) => {
-      const m = re.exec(String(t.text || '')); if (!m) return; const rise = +m[1]; if (!(rise >= 1 && rise <= 24)) return;
+      /* + PBSWEEP: the rise per foot written as inches over a foot — 8" / 1'-0" (not a drawing scale: those use "=") */
+      const m = re.exec(String(t.text || '')) || /^\s*(\d{1,2}(?:\.\d+)?)\s*(?:"|''|IN\.?)\s*\/\s*(?:1\s*'\s*-?\s*0\s*"?|12\s*")\s*$/i.exec(String(t.text || '')); if (!m) return; const rise = +m[1]; if (!(rise >= 1 && rise <= 24)) return;
       const near = /ROOF|PITCH|SLOPE/i.test(t.text) || T.slice(Math.max(0, i - 3), i + 4).some(q => /ROOF|PITCH|SLOPE/i.test(q.text) && Math.hypot((q.cx ?? q.x) - (t.cx ?? t.x), (q.cy ?? q.y) - (t.cy ?? t.y)) < 120);
       if (!roofy && !near) return; const v = votes.get(rise) || { rise, n: 0, sheet: s.number, text: String(t.text).trim().slice(0, 60) }; v.n++; votes.set(rise, v);
     });
@@ -786,3 +836,25 @@ export function diffSheets(oldS, newS) {
   return { added, removed, changed, same };
 }
 export { scaleLabel, titleCase, matchProduct };
+
+function ptInPoly(p, pts) { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; }
+
+function centroidOf(pts) { return { x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length }; }
+
+/* + PBSWEEP round 3: a "wall" running along a dimension string — four or more feet-inch dimension texts sitting on its line (within
+   1.6 ft of its face, between its ends) and no door / window on it — is a dimension line paired with a floor-pattern / furniture line, not a
+   wall. Parked as "not placed". */
+function dimensionWalls(L) {
+  const P = L.plan, s = L.sheet, m = s && s.m; if (!P || !m || !P.walls || !P.walls.length) return [];
+  const DIM = /^\s*\d{1,3}'\s*-?\s*\d{1,2}(\s+\d\/\d)?"\s*$/;
+  const D = (s.texts || []).filter(t => DIM.test(String(t.text || ''))).map(t => ({ x: m[0] * (t.cx ?? t.x) + m[2] * (t.cy ?? t.y) + m[4], y: m[1] * (t.cx ?? t.x) + m[3] * (t.cy ?? t.y) + m[5] }));
+  if (D.length < 3) return [];
+  const used = new Set((P.openings || []).map(o => o.wall)), drop = new Set(), out = [];
+  P.walls.forEach((w, i) => { if (used.has(i)) return; const L0 = hyp(w.b.x - w.a.x, w.b.y - w.a.y); if (L0 < 6) return;
+    const n = D.filter(p => { const t = ((p.x - w.a.x) * (w.b.x - w.a.x) + (p.y - w.a.y) * (w.b.y - w.a.y)) / (L0 * L0); return t > 0.02 && t < 0.98 && segDist(p, w.a, w.b) <= (w.t || 0.4) / 2 + 1.6; }).length;
+    if (n >= 4 && !used.has(i)) { drop.add(i); out.push({ type: 'wall', length: Math.round(L0 * 10) / 10, sheet: s.number, why: `a dimension line (${n} dimensions along it), not a wall`, a: w.a, b: w.b }); } });
+  if (!drop.size) return out;
+  const map = new Map(); P.walls.forEach((w, i) => { if (!drop.has(i)) map.set(i, map.size); });
+  P.walls = P.walls.filter((w, i) => !drop.has(i)); P.openings = (P.openings || []).filter(o => map.has(o.wall)).map(o => ({ ...o, wall: map.get(o.wall) }));
+  return out;
+}
