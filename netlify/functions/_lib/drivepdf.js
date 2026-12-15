@@ -92,7 +92,7 @@ async function listVia(t, fid){
   };
   (await ls(fid)).forEach(f => { if (f.mimeType === FOLDER) sub.push(f); else files.push(f); });
   for (const f of sub.slice(0, 10)) { if (files.length >= FOLDER_CAP * 2) break; (await ls(f.id)).forEach(x => { if (x.mimeType !== FOLDER) files.push(Object.assign({}, x, { folder: s(f.name) })); }); }
-  return files.filter(f => f.mimeType === 'application/pdf' || GDOC[f.mimeType]).slice(0, FOLDER_CAP);
+  const seen = {}; return files.filter(f => (f.mimeType === 'application/pdf' || GDOC[f.mimeType]) && !seen[f.id] && (seen[f.id] = 1)).slice(0, FOLDER_CAP);
 }
 async function filesOf(t0, hints){
   for (const k of await tokens(hints)) {

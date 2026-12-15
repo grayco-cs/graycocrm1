@@ -242,6 +242,39 @@ async function atShared(who, body, action, t){   /* t: tests only — { scope, d
   return r;
 }
 
+/* patch PLANTAKEOFF (owner 12/15: "Subs can also download any scope we have made"): every scope GrayCo made that THIS sub may see on a job —
+   the job scope, each trade's scope (their trades — subJobView's rule; suppliers: supplierJobView), the scope documents — as PDFs (all in one +
+   one per trade, made here from GrayCo's own scope text with any $ amount taken out) and the original scope files (each opened through
+   file-url, which checks it again). Built from what the sub's own job view already holds: never a bid form, a staff-only file, a price or
+   another sub's anything. */
+async function scopePack(who, body, ctx){
+  const jobId = s(body.jobId); if (!okId(jobId)) throw Fail(404, 'No such job.');
+  let v;
+  if (who.isAdmin) { const jr = await getRow('jobs', jobId); if (!jr) throw Fail(404, 'No such job.'); v = subJobView(noStaffFiles(jr.data), []); }
+  else {
+    needSub(who, true);
+    const sc = ctx.scope || (ctx.scope = await subScope(who)); if (!sc.jobs[jobId]) throw Fail(404, 'No such job.');
+    const j = sc.jobs[jobId].data, tr = who.profile && Array.isArray(who.profile.trades) ? who.profile.trades : [];
+    const myTr = arr(sc.invites).filter(function(r){ return s(r.job_id) === jobId && r.data && !r.data.archivedAt; }).reduce(function(a, r){ return a.concat(Array.isArray(r.data.trades) ? r.data.trades.map(s) : []); }, []);
+    v = who.isSupplier ? supplierJobView(j) : subJobView(j, tr.concat(myTr));
+  }
+  const V = SV(), B = BFL(), okF = function(f){ return f && s(f.fileRef) && V.visible(f, 'scope') && !B.staffOnly(f, 'scope'); };
+  const fileOf = function(f){ return { name: s(f.name).slice(0, 200), fileRef: s(f.fileRef), size: Number(f.size) || 0 }; };
+  const title = s(v.title || v.name || v.jobName) || 'Bid job';
+  const trades = arr(v.tradeScopes).filter(function(ts){ return s(ts.scope) || arr(ts.files).some(okF); }).map(function(ts){ return { trade: s(ts.trade) || 'Scope', text: noPrices(ts.scope), files: arr(ts.files).filter(okF).map(fileOf) }; });
+  const jobScope = noPrices(v.scope), docs = arr(v.scopeDocs).filter(okF).map(fileOf);
+  const PM = require('../../planmeasure-core.js'), day = new Date().toISOString().slice(0, 10);
+  const lines = function(list, withJob){ const L = [['B', 'Scope of work — ' + title], ['', 'From GrayCo Construction Services · ' + day]];
+    if (withJob && jobScope) { L.push(['', '']); L.push(['B', 'Job scope']); jobScope.split('\n').forEach(function(x){ L.push(['', x]); }); }
+    list.forEach(function(ts){ L.push(['', '']); L.push(['B', ts.trade]); (ts.text || '(see the attached scope file)').split('\n').forEach(function(x){ L.push(['', x]); }); if (ts.files.length) L.push(['', 'Files: ' + ts.files.map(function(f){ return f.name; }).join(', ')]); });
+    if (withJob && docs.length) { L.push(['', '']); L.push(['B', 'Scope documents']); docs.forEach(function(f){ L.push(['', f.name]); }); }
+    return L; };
+  const b64 = function(t){ return Buffer.from(t, 'latin1').toString('base64'); }, safeN = function(t){ return s(t).replace(/[^\w .-]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'scope'; };
+  const pdfs = [];
+  if (jobScope || trades.length) pdfs.push({ name: 'Scopes - ' + safeN(title) + '.pdf', label: 'all', pdf: b64(PM.makePdf(lines(trades, true))) });
+  if (trades.length > 1) trades.forEach(function(ts){ pdfs.push({ name: 'Scope - ' + safeN(ts.trade) + ' - ' + safeN(title) + '.pdf', label: ts.trade, pdf: b64(PM.makePdf(lines([ts], false))) }); });
+  return { ok: true, jobId: jobId, title: title, jobScope: jobScope, trades: trades, docs: docs, pdfs: pdfs };
+}
 async function fileUrl(who, body, ctx){
   const jobId = s(body.jobId), ref = s(body.fileRef);
   if (!okId(jobId) || !ref || /\.\./.test(ref)) throw Fail(404, 'No such file.');
@@ -4865,6 +4898,7 @@ async function spHandler(event) {
       return J(200, Object.assign({ ok: true }, await BI.stateOf(who.profile.id, Object.keys(sc.jobs), low(who.profile.email || who.email))));
     }
     if (action === 'plans-zip') return J(200, await plansZip(who, body, ctx));
+    if (action === 'scope-pack') return J(200, await scopePack(who, body, ctx));   /* patch PLANTAKEOFF: ⬇ Scopes */
     if (action === 'file-url') return J(200, await fileUrl(who, body, ctx));   /* patch BIDFORM: one file's link — 404 for a file the person may not open */   /* patch SUBFLOW: ⬇ All plans (ZIP) */
     if (action === 'addendum-post') {   /* patch SUBFLOW: 📎 Post addendum on the bid site — the CRM's own rule and code (bid-hub op addendum: who may, the number, the e-mail on ✅ Approvals / held in ⏸) */
       if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });
@@ -5044,6 +5078,6 @@ Object.assign(exports._hub, { signAll });   /* patch BIDPDF3: 📊 All bids open
 Object.assign(exports._hub, { subBlockApply, subBlockUndo, subBlockAct, sbkWho });   /* patch SUBBLOCK */
 exports._pick = { pickPeople, pickMark, pickCheck, pickLoad, pickWants, staffUsers };   /* patch PICKROLES (tests) */
 exports._atGate = { kvRead: kvRead, atShared: atShared };
-exports._pm = { takeoffsAct: takeoffsAct };   /* patch PLANMEASURE: tests (who may read / save which takeoff) */   /* patch AUTOTAKEOFF: tests (the internal-only gate) */
+exports._pm = { takeoffsAct: takeoffsAct, scopePack: scopePack };   /* patch PLANMEASURE: tests (who may read / save which takeoff) */   /* patch AUTOTAKEOFF: tests (the internal-only gate) */
 /* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
 exports.handler = require('./_lib/pubguard.js').wrap('subportal', exports.handler, { preset: 'portal' });
