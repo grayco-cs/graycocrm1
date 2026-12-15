@@ -154,6 +154,7 @@ async function mmOps(op, body, who, headers){
   if (op === 'mm_jobs') { const data = await M.crmData(['projects', 'gc_photos']), doc = await M.readDoc(); return reply(200, headers, { ok: true, jobs: MM.jobs(data, doc), photos: MM.photos(data, doc) }); }   /* built safe: no customer, no money, no house number */
   if (op === 'mm_jobsfull') { const data = await M.crmData(['projects', 'gc_photos', 'gc_deleted_projects']); return reply(200, headers, { ok: true, jobs: MM.jobsFull(data), photos: MM.photosAll(data) }); }   /* MMJOBS */
   if (op === 'mm_team') { const data = await M.crmData(['projects', 'schedule', 'gc_deleted_projects']); const f = String(body.from || '').slice(0, 10), t2 = String(body.to || '').slice(0, 10); return reply(200, headers, { ok: true, items: MM.teamSchedule(data, f, t2) }); }   /* MMJOBS */
+  if (op === 'ba_picks') return reply(200, headers, Object.assign({ ok: true }, await require('./_lib/bapicks.js').load({ M: M })));   /* patch BAPICKS: built safe — city + job tail, no customer, address or money */
   if (op === 'mm_file') {
     const ref = String(body.ref || ''); const data = await M.crmData(['projects', 'gc_photos', 'gc_deleted_projects']), doc = await M.readDoc();
     let testi = []; try { testi = (await require('./bid-inbox.js')._lib.kvGet('gc_x10_testimonials')) || []; } catch (e) {}
@@ -276,6 +277,7 @@ exports.handler = async function(event){
         .map(function(t){ return { id: t.id, pid: t.pid, first: String(t.name || '').split(/\s+/)[0], city: t.city, text: t.text, video: t.video && t.video.ref ? t.video.ref : '', at: t.at }; });
       return reply(200, headers, { ok: true, tags: tags, testimonials: testi });
     }
+    if (op === 'ba_picks') { if (!office) return reply(403, headers, { ok: false, error: 'Before / after picks: the Marketing Manager, the office and admins.' }); return reply(200, headers, Object.assign({ ok: true }, await require('./_lib/bapicks.js').load({ M: M }))); }   /* patch BAPICKS */
     if (op === 'ideas') { if (!admin) return reply(403, headers, { ok: false, error: 'Ideas & experiments: the Marketing Manager and admins.' }); return reply(200, headers, await ideasView(who, true, body.month)); }   /* patch MM */
     if (op === 'feature_requests') { if (!admin) return reply(403, headers, { ok: false, error: 'Admins only.' }); let v = []; try { v = (await M.kvRow(M.FEATURE_KEY)).v || []; } catch (e) {} return reply(200, headers, { ok: true, list: Array.isArray(v) ? v : [] }); }
     if (op === 'my_leads_admin' || op === 'mm_website') {   /* patch MM: the same views for the office / admins (they may see everything anyway) */

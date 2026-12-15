@@ -220,9 +220,13 @@ function peopleByRole(data){
   arr(data && data.users).forEach(function(u){ if (!u || u.active === false || !staffEmail(u.email)) return; const r = roleOf({ admin: /^admin$/i.test(s(u.role)) || low(u.payType) === 'owner', role: '' }, u); by[r].push(low(u.email)); });
   return by;
 }
-function routeCard(c, by){
+function routeCard(c, by, now){
   let to = [];
-  arr(c.roles).forEach(function(r){ if (r === 'pm' && c.pmEmail) to.push(c.pmEmail); else to = to.concat(by[r] || []); });
+  /* patch WEBEDIT: meta.alsoAfter = { at, roles } — still waiting at that time, the card goes to these roles too (e.g. the office
+     after 24 hours when no admin decided); the first roles keep it */
+  const later = c.meta && c.meta.alsoAfter, lt = later ? Date.parse(later.at) : NaN;
+  const roles = arr(c.roles).concat(!isNaN(lt) && (now || D.now()) >= lt ? arr(later.roles).map(low).filter(function(r){ return ROLES.indexOf(r) >= 0; }) : []);
+  roles.forEach(function(r){ if (r === 'pm' && c.pmEmail) to.push(c.pmEmail); else to = to.concat(by[r] || []); });
   const skip = arr(c.skip).map(low);   /* patch OWNERANS */
   return to.concat(arr(c.emails)).filter(function(e, i, a){ return e && a.indexOf(e) === i && skip.indexOf(low(e)) < 0; });
 }
@@ -233,7 +237,7 @@ async function extraItems(data, now){
   list(kv[CARDS]).forEach(function(c){
     if (c.status !== 'waiting') return;
     if (c.kind === 'lead_nudge' && nudgeDone[s(obj(c.meta).leadId)]) return;
-    out.push({ to: routeCard(c, by), it: { key: c.key, title: c.title, sub: c.sub, onApprove: c.onApprove, where: c.where, hashLink: c.link, amt: c.amount, risk: c.risk, raw: Object.assign({ kind: c.kind, createdAt: c.createdAt, risk: c.risk }, c.meta ? { meta: c.meta } : {}) } });
+    out.push({ to: routeCard(c, by, now), it: { key: c.key, title: c.title, sub: c.sub, onApprove: c.onApprove, where: c.where, hashLink: c.link, amt: c.amount, risk: c.risk, raw: Object.assign({ kind: c.kind, createdAt: c.createdAt, risk: c.risk }, c.meta ? { meta: c.meta } : {}) } });
   });
   list(kv.gc_cc_review).forEach(function(x){
     if (x.kind !== 'link' && x.kind !== 'new' && x.kind !== 'pm') return;
