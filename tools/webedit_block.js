@@ -183,12 +183,11 @@ function sugList(name){
     if (m === 12 || m <= 2) A.push({ text: 'Frozen or burst pipe? Our water team answers emergencies 24/7.', link: '/water-damage-restoration', linkLabel: 'Water damage help', start: start, end: endOf(2) });
     if (m >= 3 && m <= 6) A.push({ text: 'Storm damage? We work with your insurance adjuster from first inspection to final walk-through.', link: '/insurance-restoration', linkLabel: 'Storm and insurance help', start: start, end: endOf(6) });
     if (m >= 7 && m <= 9) A.push({ text: 'Leak or AC overflow? Our water team answers emergencies 24/7.', link: '/water-damage-restoration', linkLabel: 'Water damage help', start: start, end: endOf(9) });
-    if (m >= 10 && m <= 11) A.push({ text: 'Planning a remodel for next year? Get a free estimate now.', link: '/contact', linkLabel: 'Free estimate', start: start, end: endOf(11) });
+    if (m >= 10 && m <= 11) A.push({ text: 'Planning a remodel for next year? Now is the time to get on our schedule.', link: '/contact', linkLabel: 'Contact us', start: start, end: endOf(11) });
     A.push({ text: 'We are closed for the holiday — water emergencies still answered 24/7.', link: '/contact', linkLabel: 'Contact us', start: start, end: start });
     return A;
   }
   if (name === 'offers') return [
-    { title: 'Free estimates on remodels', offer: 'Free estimate', text: 'Kitchens, baths, additions and more — we come out, measure and give you a straight number.', code: '', terms: '', start: start, end: endOf(m === 12 ? 1 : m + 1), image: '' },
     { title: (m === 12 || m <= 2 ? 'Winter' : m <= 5 ? 'Spring' : m <= 8 ? 'Summer' : 'Fall') + ' special', offer: '', text: '', code: '', terms: 'One per household. Cannot be combined with other offers.', start: start, end: endOf(m <= 2 || m === 12 ? 2 : m <= 5 ? 5 : m <= 8 ? 8 : 11), image: '' }];
   if (name === 'articles') return [{ title: 'Project update: ', date: start, until: '', tag: 'On the job', image: '', summary: '', body: '' }];
   return [];
