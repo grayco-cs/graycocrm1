@@ -166,9 +166,15 @@ console.log('F. PM closeout (node)');
   ok(/^Closeout — waiting on: /.test(PR.jobStage(Object.assign({}, jp, r1.patch), bad).label), 'F4 the job banner reads "Closeout — waiting on: …"');
   ok(PR.pressComplete(jp, CREW, good).refused, 'F5 crew cannot press ✅ Complete');
   const r2 = PR.pressComplete(jp, OFC, good, '2026-12-15T15:00:00Z'), j2 = Object.assign({}, jp, r2.patch);
-  ok(r2.ok && !r2.final && !r2.patch.status && !r2.patch.pmCloseout && r2.patch.closeoutReady.by === 'Office Demo' && PR.jobStage(j2, good).k === 'waiting_pm' && /Demo PM still needs to confirm/.test(r2.msg), 'F6 office press, all done → NOT Complete: "Closeout — waiting on Demo PM", recorded who checked it', r2.msg);
-  ok(PR.confirmCloseout(j2, ADM, good).refused && PR.confirmCloseout(j2, OFC, good).refused, 'F7 ✅ Confirm my closeout: admin / office refused (the PM only)');
-  const r3 = PR.confirmCloseout(j2, PMU, good, '2026-12-16T15:00:00Z'), j3 = Object.assign({}, j2, r3.patch);
+  ok(r2.ok && r2.final && r2.patch.status === 'completed' && r2.patch.pmCloseout.how === 'staff' && r2.patch.pmCloseout.role === 'office' && r2.patch.completedBy === 'Office Demo' && PR.pmCloseoutAt(j2) === '2026-12-15' && PR.jobStage(j2, good).k === 'final', 'F6 STAFFCLOSE: the office presses ✅ Complete, all done → Complete (final), closed out by the office', r2.msg);
+  const r2b = PR.pressComplete(jp, ADM, bad, '2026-12-15T15:00:00Z');
+  ok(!r2b.ok && !r2b.patch.status, 'F6b admin presses ✅ Complete with things open → the list first, not closed', r2b.msg);
+  const r2c = PR.pressComplete(jp, ADM, bad, '2026-12-15T15:00:00Z', true);
+  ok(r2c.ok && r2c.final && r2c.patch.pmCloseout.how === 'staff' && r2c.patch.pmCloseout.forced && r2c.patch.pmCloseout.open.length === 8 && /still open/.test(r2c.patch.closeoutLog.slice(-1)[0].what), 'F6c admin "Close out anyway" → Complete (final), what was open is logged', r2c.patch.pmCloseout);
+  ok(!PR.pressComplete(jp, PMU, bad, '2026-12-15T15:00:00Z', true).ok && PR.pressComplete(jp, CREW, bad, '', true).refused, 'F6d "anyway" is admin / office only (the PM and crew cannot force it)');
+  const j2w = Object.assign({}, jp, { closeoutReady: { at: '2026-12-15', by: 'Office Demo' } });
+  ok(PR.confirmCloseout(j2w, ADM, good).refused && PR.confirmCloseout(j2w, OFC, good).refused, 'F7 ✅ Confirm my closeout: admin / office refused (the PM only)');
+  const r3 = PR.confirmCloseout(j2w, PMU, good, '2026-12-16T15:00:00Z'), j3 = Object.assign({}, j2w, r3.patch);
   ok(r3.ok && r3.final && j3.status === 'completed' && j3.pmCloseout.how === 'pm' && j3.completedBy === 'Demo PM' && PR.pmCloseoutAt(j3) === '2026-12-16' && PR.jobStage(j3, good).k === 'final', 'F8 the PM confirms → Complete (final), pmCloseout by Demo PM 12/16', j3.pmCloseout);
   ok(PR.pressComplete(jp, PMU, good, '2026-12-16T15:00:00Z').final, 'F9 the PM\'s own ✅ Complete counts as his closeout');
   ok(!PR.pmCloseoutAt({ pmCloseout: { how: 'pm', at: '2026-12-16', auto: true } }) && !PR.pmCloseoutAt({ pmCloseout: { how: 'auto', at: '2026-12-16' } }) && !PR.pmCloseoutAt({ status: 'completed' }), 'F10 an automation\'s closeout / a bare "completed" status never counts');
@@ -177,6 +183,9 @@ console.log('F. PM closeout (node)');
   ok(r4.ok && r4.patch.pmCloseout.how === 'waived' && r4.patch.pmCloseout.by === 'Tess Owner' && /waived/.test(r4.patch.closeoutLog.slice(-1)[0].what), 'F12 Admin "PM closeout waived" for an inactive PM — logged on the job', r4.patch.pmCloseout);
   const g = PR.guardSave({ JP: 'active', JL: 'completed', JC: 'active' }, [Object.assign({}, jp, { status: 'completed' }), { id: 'JL', status: 'completed' }, j3 && Object.assign({}, j3, { id: 'JC' })], 'Tess Owner', 'pipeline');
   ok(g.reverted.length === 1 && g.list[0].status === 'active' && g.list[0].closeoutAsk.by === 'Tess Owner' && g.list[1].status === 'completed' && g.list[2].status === 'completed', 'F13 guard: a drag / dropdown / automation to Completed without the PM\'s closeout is put back; old Complete jobs and real closeouts pass', g.reverted);
+  const gs = PR.guardSave({ JP: 'active' }, [Object.assign({}, jp, { status: 'completed' })], 'Tess Owner', 'status dropdown', '2026-12-15T15:00:00Z', { role: 'admin', id: 'U1' });
+  ok(!gs.reverted.length && gs.list[0].status === 'completed' && gs.list[0].pmCloseout.how === 'staff' && PR.pmCloseoutAt(gs.list[0]) === '2026-12-15', 'F13b STAFFCLOSE: an admin / the office setting Completed themselves closes it out (not put back)', gs.list[0].pmCloseout);
+  ok(PR.guardSave({ JP: 'active' }, [Object.assign({}, jp, { status: 'completed' })], 'x', 'auto', '', { role: 'pm' }).reverted.length === 1, 'F13c anyone else (or an automation) still gets put back');
   /* pay: job pay structure (no contract) */
   const sj = { id: 'JP', name: 'Demo PM job', revenue: 10000, costs: 4000, allPaid: true, fullyBilled: true, paidInFullAt: '2026-12-15' };
   let c1 = PR.commissionPlan({ versions: [], payplan: PP, from: '2026-12-10', to: '2026-12-23', structureJobs: [sj] });
@@ -368,18 +377,19 @@ const factsF = await AD.ev(() => window._gcPmCloseout.facts((window._crm.project
 ok(factsF.invoices === 1 && !factsF.unpaid.length && factsF.closeoutDocs && factsF.contractSigned && factsF.punchOpen === 0, 'F23 the checklist reads the job\'s invoices, papers and punch from the CRM', factsF);
 let cF = await card(AD, 'JF');
 ok(!!cF && /Work done \(100 %\) — not Complete/.test(cF.txt) && cF.btns.includes('complete') && cF.btns.includes('ask') && !cF.btns.includes('confirm'), 'F24 admin, the job\'s Punch & Closeout: "Work done (100 %) — not Complete", ✅ Complete, 📨 Ask the PM' + (realTab ? '' : ' (card mounted by the test)'), cF);
-await press(AD, 'JF', 'complete'); await sleep(1500);
-cF = await card(AD, 'JF'); let pF = await projOf(AD, 'JF');
-ok(pF.status === 'active' && !pF.pmCloseout && pF.closeoutReady && cF.stage === 'waiting_pm' && new RegExp('Closeout — waiting on ' + PMNAME).test(cF.txt), 'F25 admin presses ✅ Complete (all done) → NOT Complete: "Closeout — waiting on ' + PMNAME + '"', { st: pF.status, card: cF && cF.txt.slice(0, 200) });
-const tk = (await AD.ev(() => JSON.parse(localStorage.getItem('gc_office_tasks') || '[]'))).find(t => t.id === 'PMCO_JF');
-ok(tk && tk.assignees[0] === PMEM && /Confirm my closeout/.test(tk.label) && !tk.done, 'F26 the PM gets a "✅ Confirm my closeout" to-do', tk);
+await openJob(AD, 'JD'); await sleep(800); await press(AD, 'JD', 'complete'); await sleep(1500);
+let cJD = await card(AD, 'JD'), pJD = await projOf(AD, 'JD');
+ok(pJD.status === 'completed' && pJD.pmCloseout && pJD.pmCloseout.how === 'staff' && cJD && cJD.stage === 'final', 'F25 STAFFCLOSE: admin presses ✅ Complete (all done) → Complete (final), closed out by the admin', { st: pJD.status, co: pJD.pmCloseout, card: cJD && cJD.txt.slice(0, 200) });
+const tk = (await AD.ev(() => JSON.parse(localStorage.getItem('gc_office_tasks') || '[]'))).find(t => t.id === 'PMCO_JD');
+ok(!tk || tk.done, 'F26 no "Confirm my closeout" to-do for the PM after an admin closes it out', tk);
+await openJob(AD, 'JF'); await sleep(800); let pF;
 if (SHOTS) { await AD.ev(() => { const c = document.querySelector('[data-pmco-card]'); if (c) c.scrollIntoView({ block: 'center' }); }); await AD.page().screenshot({ path: SHOTS + '/desktop_closeout_waiting_pm.png', fullPage: false }); }
 /* any other way to "Complete" (a pipeline drag / status dropdown / automation all end in the same save) */
-await AD.ev(() => window._setProjects(l => { const u = l.map(p => p.id === 'JD' ? Object.assign({}, p, { status: 'completed' }) : p); try { window._gcApplySync('projects', u); } catch (e) {} return u; })); await sleep(2500);
-const pD = await projOf(AD, 'JD'), cloudD = ((cget('projects') || []).find(p => p.id === 'JD') || {});
+await AD.ev(() => window._setProjects(l => { const u = l.map(p => p.id === 'JF' ? Object.assign({}, p, { status: 'completed' }) : p); try { window._gcApplySync('projects', u); } catch (e) {} return u; })); await sleep(2500);
+const pD = await projOf(AD, 'JF'), cloudD = ((cget('projects') || []).find(p => p.id === 'JF') || {});
 const toastT = await AD.ev(() => (document.querySelector('[data-pmco-toast]') || {}).textContent || '');
-const revD = await AD.ev(() => (window._gcPmCloseout.reverted || []).filter(r => r.id === 'JD').length);
-ok(pD.status === 'active' && cloudD.status !== 'completed' && (cloudD.closeoutAsk || revD) && (/only the job’s PM closes it out/.test(toastT) || revD), 'F27 setting a job to Completed any other way is put back (screen + cloud), with a note', { st: pD.status, cloud: cloudD.status, ask: cloudD.closeoutAsk, revD, toastT });
+const revD = await AD.ev(() => (window._gcPmCloseout.reverted || []).filter(r => r.id === 'JF').length);
+ok(pD.status === 'active' && cloudD.status !== 'completed' && (cloudD.closeoutAsk || revD) && (/the job’s PM, an admin or the office closes it out/.test(toastT) || revD), 'F27 an automation (no click) setting a job to Completed is put back (screen + cloud), with a note', { st: pD.status, cloud: cloudD.status, ask: cloudD.closeoutAsk, revD, toastT });
 /* the money is not in: the list says so */
 await openJob(AD, 'JM'); await press(AD, 'JM', 'complete'); await sleep(1200);
 const cM = await card(AD, 'JM');
@@ -399,7 +409,7 @@ const LEDGER = { JF: { pm: PMNAME, amount: 700, payDate: LD, job: 'Demo Finished
 cset('gc_commission_paid', LEDGER);
 const PMC = await computer('pm-co', { build: BUILD, init: [`try{localStorage.setItem('grayco_user','${PMEM}');}catch(e){}`] });
 await signIn(PMC, PMEM, 30000);
-await waitFor(PMC, () => !!(window._gcPmCloseout && window._crm && (window._crm.projects || []).some(p => p.id === 'JF' && p.closeoutReady)), null, 120000); await sleep(2500);
+await waitFor(PMC, () => !!(window._gcPmCloseout && window._crm && (window._crm.projects || []).some(p => p.id === 'JF' && (p.closeoutReady || p.closeoutAsk))), null, 120000); await sleep(2500);
 await openJob(PMC, 'JF'); let cP = await card(PMC, 'JF');
 ok(cP && cP.btns.includes('confirm') && /Closeout — waiting on/.test(cP.txt), 'F32 the PM sees ✅ Confirm my closeout on his job', cP);
 if (SHOTS) { await PMC.page().screenshot({ path: SHOTS + '/desktop_pm_confirm_closeout.png', fullPage: false }); }

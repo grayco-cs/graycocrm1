@@ -236,7 +236,7 @@ function isJobPm(u, p){
 /* the PM's closeout date ('' = not closed out). Only a PM press / confirm, or an Admin's waiver, counts — never an automation. */
 function pmCloseoutAt(p){
   var c = p && p.pmCloseout; if (!c || typeof c !== 'object' || c.auto === true || c.undone) return '';
-  if (c.how !== 'pm' && c.how !== 'waived') return '';
+  if (c.how !== 'pm' && c.how !== 'waived' && c.how !== 'staff') return '';   /* STAFFCLOSE (owner 12/15): an admin / the office may close out any job */
   return d10(c.at);
 }
 /* the closeout checklist from facts the page / server gathers about one job:
@@ -273,12 +273,21 @@ function logLine(p, line){ return arr(p && p.closeoutLog).concat([line]).slice(-
 /* ✅ Complete pressed. who: { name, id, email, admin, office } (the signed-in person), facts as closeoutChecklist, now ISO.
    → { ok, final, patch, missing, msg }. Only the job's PM's press makes it Complete (final); an admin / office press after the checklist
    passes records closeoutReady and leaves the job "Closeout — waiting on <PM>". */
-function pressComplete(p, who, f, now){
+function pressComplete(p, who, f, now, force){
   p = p || {}; who = who || {}; now = s(now) || new Date().toISOString();
   var pm = isJobPm(who, p), may = pm || who.admin === true || who.office === true, by = s(who.name) || low(who.email);
   if (!may) return { ok: false, refused: true, msg: 'Only the job’s PM, an admin or the office can press ✅ Complete.' };
   if (pmCloseoutAt(p) && isDone(p.status)) return { ok: true, final: true, already: true, patch: null, msg: 'Already Complete (final).' };
-  var miss = closeoutMissing(f);
+  var miss = closeoutMissing(f), staff = !pm && (who.admin === true || who.office === true);
+  /* STAFFCLOSE (owner 12/15: "admin can closeout anything they want … office can closeout too"): an admin / the office closes out any
+     job — the checklist passing, or "Close out anyway" (force) with what was still open logged; the PM closes out their own */
+  if (staff && (!miss.length || force === true)) {
+    var dayS = now.slice(0, 10), roleS = who.admin ? 'admin' : 'office', openS = miss.map(function(x){ return x.l; });
+    return { ok: true, final: true, patch: { status: 'completed', completionDate: p.completionDate || dayS, completedAt: p.completedAt || now, completedBy: by, completedById: s(who.id), completedByRole: roleS,
+      pmCloseout: { how: 'staff', role: roleS, at: now, by: by, byId: s(who.id), byEmail: low(who.email), forced: miss.length ? true : undefined, open: miss.length ? openS : undefined }, closeoutWaiting: null, closeoutAsk: null,
+      closeoutLog: logLine(p, { at: now, by: by, what: 'closed out by ' + roleS + ' — ✅ Complete (final)' + (miss.length ? '; still open: ' + openS.join(', ') : '') }) },
+      msg: '✅ Complete — closed out by ' + by + (miss.length ? ' (still open: ' + openS.join(', ') + ')' : '') + '.' };
+  }
   if (miss.length) return { ok: false, missing: miss, patch: { closeoutWaiting: { at: now, by: by, missing: miss.map(function(x){ return x.l; }) }, closeoutLog: logLine(p, { at: now, by: by, what: 'pressed ✅ Complete — waiting on: ' + miss.map(function(x){ return x.l; }).join(', ') }) },
     msg: 'Not complete yet — waiting on: ' + miss.map(function(x){ return x.l + (x.why ? ' (' + x.why + ')' : ''); }).join('; ') };
   if (pm) {
@@ -310,11 +319,14 @@ function waiveCloseout(p, who, f, pmActive, reason, now){
 /* every save of the jobs list: a job newly set to Complete / Completed / Closed WITHOUT the PM's closeout is put back to what it was
    (pipeline drag, status dropdowns, bulk edits, 100 %, automations, stage sync) and marked closeoutAsk — the PM's to-do.
    prev: { id: status } as last saved. → { list, reverted: [{ id, name, from, to, pm }] } */
-function guardSave(prev, list, who, via, now){
+function guardSave(prev, list, who, via, now, staff){
   prev = prev || {}; now = s(now) || new Date().toISOString(); var reverted = [];
   var out = (Array.isArray(list) ? list : []).map(function(p){
     if (!p || typeof p !== 'object' || !p.id || !isDone(p.status)) return p;
     var was = prev[s(p.id)]; if (was === undefined || isDone(was) || pmCloseoutAt(p) || p.importedHistory === true) return p;   /* old jobs loaded from QuickBooks history are not new completions */
+    /* STAFFCLOSE: an admin / the office setting it Complete themselves (a person's own action, not an automation) closes it out */
+    if (staff && typeof staff === 'object' && (staff.role === 'admin' || staff.role === 'office')) return Object.assign({}, p, { completedBy: p.completedBy || s(who), completedByRole: staff.role, completedAt: p.completedAt || now,
+      pmCloseout: { how: 'staff', role: staff.role, at: now, by: s(who), byId: s(staff.id), via: s(via) || 'save' }, closeoutAsk: null, closeoutLog: logLine(p, { at: now, by: s(who), what: 'set to “' + s(p.status) + '” by ' + staff.role + ' — closed out' }), updatedAt: now });
     reverted.push({ id: s(p.id), name: s(p.name), from: was, to: s(p.status), pm: pmNameOf(p) });
     return Object.assign({}, p, { status: was, closeoutAsk: { at: now, by: s(who) || 'the CRM', via: s(via) || 'save', wanted: s(p.status) }, updatedAt: now });
   });
