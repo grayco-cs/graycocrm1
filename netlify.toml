@@ -868,6 +868,12 @@
 [functions."price-index-monthly"]
   schedule = "0 12 3 * *"
 
+# patch STOREPRICES (owner 2026-12-15: "Yes use Home Depot and Lowe's prices monthly", then every supplier with online prices):
+# the 1st of each month, 10:23 UTC = 4:23 AM Central in winter (5:23 AM in summer). Each linked item's public product page is read
+# once, a few seconds apart; a blocked page keeps the last price ("couldn't refresh"); a change over 10% waits in ✅ Approvals as ONE card.
+[functions."store-prices-scheduled"]
+  schedule = "23 10 1 * *"
+
 # patch X12: AI photo tags (stage / damage / materials) for new GrayCo Photos + CompanyCam photos.
 # Dormant without ANTHROPIC_API_KEY; at most PHOTO_TAG_DAILY_MAX a day (default 300).
 [functions."photo-tag"]

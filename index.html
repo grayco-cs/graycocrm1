@@ -5483,6 +5483,7 @@ var ROWS = [
   ['sub_doc_expiry', 'sub', 'A', 0, 1, 'server', 'Sub document expiry reminders (COI / WC / license / W-9)', 'Owner 12/14 — the ONE reminder system: 30 and 14 days before a paper runs out a notice in the sub’s portal (no e-mail); 7 days before and on the day an e-mail plus a text (the text only when Twilio is set up; STOP honoured); then once a week while expired. E-mails weekdays 8 AM–5 PM, no texts in quiet hours. An expired COI while on an active job: no new schedule dates and pay held until a current one is on file (an admin can override, logged).'],   /* patch SUBREVIEW */
   /* ── record changes (C) ── */
   ['price_index_monthly', 'rec', 'C', 0, 0, 'server', 'Monthly price update (PPI)', 'On the 3rd, moves every Products price by the national Producer Price Index change.'],
+  ['store_prices_monthly', 'rec', 'C', 0, 1, 'server', 'Monthly supplier prices (Home Depot, Lowe\'s …)', 'On the 1st, reads each linked supplier product page once; changes over 10% wait in Approvals, smaller ones apply and are logged (owner 12/15: yes).'],
   ['companycam_new_jobs', 'rec', 'C', 0, 0, 'both', 'CompanyCam "make new jobs"', 'A new 2026+ CompanyCam project becomes a Bidding job with its PM. This is how PM jobs arrive from CompanyCam — while it is OFF, new projects wait on the review list.'],
   ['approval_escalation', 'rec', 'C', 0, 0, 'server', 'Approval escalation', 'An admin-step approval waiting 24 h becomes approvable by the office.'],
   /* CUSTTEXT2 (owner 11/19, later the same day — replaces NOCUSTTEXT's one OFF switch "lead_customer_autotext"): "if the lead is good, a PM will
@@ -330791,6 +330792,7 @@ try { console.log('[GC] Xactimate / MICA buttons (patch XACTBTN): _gcXactBtn.sta
 <script src="rowfix.js"></script>   <!-- patch ROWFIX: Projects rows, their decorations and clicks resolve by job id -->
 <script src="lowbid-core.js"></script>   <!-- patch LOWBID: low-bid rules + the thresholds block (pure; the test uses the same file) -->
 <script src="lowbid-ui.js"></script>   <!-- patch LOWBID (__GC_PATCH_LOWBID__): 📉 Low-bid check in the builder, the warning sheet before send / submit / a typed bid amount, 🔎 Check past bids -->
+<script src="storeprices-core.js"></script><script src="choices-catalog.js"></script><script src="storeprices-ui.js" defer></script>   <!-- patch STOREPRICES (__GC_PATCH_STOREPRICES__): 🏬 supplier prices (source + date, monthly, >10% → ✅ Approvals), the choices catalog, supplier-account To-Dos — staff only, by role -->
 <script id="gc-patch-statelic">
 /* __GC_PATCH_STATELIC__ — patch STATELIC (owner 12/11: "when making estimate in CRM make sure we have the correct license number for the
    correct state we are doing work in and the auto 3.5% contractor tax for MS jobs"; clarified: "the template in CRM will have all 3").
