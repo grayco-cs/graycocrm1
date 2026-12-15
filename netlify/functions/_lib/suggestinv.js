@@ -96,7 +96,7 @@ function build(job, pool, o){
     const rec = recOf(main), u = userOf(main);
     if (inactive(rec) || (u && (u.approved === false || u.active === false || u.archivedAt))) { counts.inactive++; return; }
     const subTrades = []; list.forEach(x => arr(x.trades).concat([x.trade]).forEach(t => { t = s(t); if (t && subTrades.map(low).indexOf(low(t)) < 0) subTrades.push(t); }));
-    if (!(IV().strictHit || IV().tradeHit)(subTrades, want)) { counts.trade++; return; }   /* patch INVONCE: strict trade match
+    if (!(IV().strictHit || IV().tradeHit)(subTrades, want)) { counts.trade++; return; }   /* patch INVONCE: strict trade match */
     const hitJob = names.filter(t => (IV().strictHit || IV().tradeHit)(subTrades, [t]));
     const hitSub = subTrades.filter(t => (IV().strictHit || IV().tradeHit)([t], want));
     const area = areaOf(job, rec, u, o.vocab);
