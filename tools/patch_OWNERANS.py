@@ -16,6 +16,9 @@
   9. "retainage is by job, different for everyone" (+ "defaults to ZERO on every job"): window._gcJobRetPct(p) — the job's own Retainage %
      (project.retainagePct, else its 💵 billing setup's work %), blank = 0. The GC project page's pay app (was 5 % / 10 % by job type) and
      the sub contract's retainage (was 10 % for any commercial-looking job) use it; retPct() no longer builds a setup for a job that has none.
+  10. Superintendent line — "show a spot to fill in the general conditions pricing": the 📐 review's 🏗 General conditions (tools/planscope.js,
+     the same lines word for word) always shows fill-in fields — each GC line's price (Superintendent $ / month, the items) and the months;
+     blank = "$0 needs a price". The server (_lib/planscope.js superMonthly) no longer pulls Team pay / labor rates.
 Every step is guarded by its own new text; a second run prints "already patched".
 """
 import os, sys
@@ -59,6 +62,15 @@ STEPS = [
   ('9 RETAIN one rule',
    "function retPct(p){ var v = p.retainagePct; return v === 0 || v === '0' ? 0 : (isFinite(parseFloat(v)) ? Math.max(0, Math.min(50, parseFloat(v))) : (W._gcBillCore ? W._gcBillCore.setupOf(p).retainage.work : 0)); }",
    "function retPct(p){ var v = p.retainagePct; return v === 0 || v === '0' ? 0 : (isFinite(parseFloat(v)) ? Math.max(0, Math.min(50, parseFloat(v))) : (W._gcBillCore && p.billing ? W._gcBillCore.setupOf(p).retainage.work : 0)); }\n/* patch OWNERANS: ONE rule for a job's retainage % — that job's Retainage % (project.retainagePct, else its own 💵 billing setup), blank = 0 */\nW._gcJobRetPct = function(p){ p = p || {}; var v = p.retainagePct; if (v != null && v !== '' && isFinite(parseFloat(v))) return Math.max(0, Math.min(50, parseFloat(v)));\n  var b = p.billing && typeof p.billing === 'object' && p.billing.retainage && typeof p.billing.retainage === 'object' ? p.billing.retainage.work : null; return b != null && b !== '' && isFinite(parseFloat(b)) ? Math.max(0, Math.min(50, parseFloat(b))) : 0; };"),
+  ('10 GC fill-in price',
+   '    var price = ST.edit ? \'<input type="number" min="0" step="1" style="width:100px" data-psc-gci="\' + esc(l.name) + \'" value="\' + (l.price != null ? l.price : \'\') + \'" aria-label="\' + esc(l.name) + \' price">\' : (l.price != null ? money(l.price) + (l.basis === \'month\' ? \'/mo\' : \' lump\') : \'\');',
+   '    /* patch OWNERANS (owner 12/15, the Superintendent line: "show a spot to fill in the general conditions pricing"): every GC line is a\n       fill-in field, always (not only in ✎ edit) — Superintendent $ / month, each item\'s price; blank = $0 and "needs a price" */\n    var price = \'<input type="number" min="0" step="1" inputmode="decimal" placeholder="fill in" style="width:100px" data-psc-gci="\' + esc(l.name) + \'" value="\' + (l.price != null ? l.price : \'\') + \'" aria-label="\' + esc(l.name) + (l.basis === \'month\' ? \' $ per month\' : \' price\') + \'">\' + (l.basis === \'month\' ? \' <span class="sm mut">/mo</span>\' : \'\');'),
+  ('10 GC $0 needs a price',
+   '\'</td><td class="r">\' + (l.amount != null ? money(l.amount) : \'<span class="pill yel">\' + esc(l.needs) + \'</span>\') + \'</td></tr>\';',
+   '\'</td><td class="r">\' + (l.amount != null ? money(l.amount) : \'$0 <span class="pill yel">\' + esc(l.needs) + \'</span>\') + \'</td></tr>\';'),
+  ('10 GC months fill-in',
+   '    + (ST.edit ? \' · months <input type="number" min="0" step="0.5" style="width:70px" data-psc-gc="months" aria-label="Duration in months"> · super $/mo <input type="number" min="0" step="1" style="width:100px" data-psc-gc="superMonthly" aria-label="Super monthly cost">\' : \'\') + \'</span></div>\'',
+   '    + \' · months <input type="number" min="0" step="0.5" inputmode="decimal" placeholder="fill in" style="width:70px" data-psc-gc="months" value="\' + (d.months != null ? d.months : \'\') + \'" aria-label="Duration in months">\' + \'</span></div>\'   /* patch OWNERANS: always a fill-in (the super $ / month is on its line) */'),
 ]
 
 REGIONS = [
