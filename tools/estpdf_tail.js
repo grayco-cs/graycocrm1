@@ -688,6 +688,7 @@ function openSend(estId, opts){
   q('[data-x]').onclick = function(){ ov.remove(); };
   wireDesign(ov, p, e, function(){ ov.remove(); openUpload(estId, opts); });
   q('[data-send]').onclick = function(){
+    if (W._gcLowBid && W._gcLowBid.gate && !ov.__lbOk) { var _lbSync = true, _lbNow = false; W._gcLowBid.gate({ est: e, action: 'send' }, function(){ if (_lbSync) { _lbNow = true; return; } ov.__lbOk = true; q('[data-send]').click(); }); _lbSync = false; if (!_lbNow) return; }   /* patch LOWBID: a low bid is warned about first (never blocked); no flags → sends straight on */
     var b = q('[data-send]'); b.disabled = true;
     var o = { to: s(q('[data-to]').value), cc: s(q('[data-cc]').value), subject: s(q('[data-subj]').value), body: String(q('[data-body]').value || ''), portal: true, features: readFeatures(ov), design: s(q('[data-design]').value) || 'simple' };
     send(e.id, o, msg).then(function(r){ if (r && r.ok) { later(function(){ ov.remove(); }, 1200); if (typeof opts.after === 'function') opts.after(r); } else b.disabled = false; }, function(err){ b.disabled = false; msg(s(err && err.message) || 'Not sent — try again.', true); });
