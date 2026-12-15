@@ -4981,6 +4981,9 @@ async function spHandler(event) {
     }
     if (action === 'paper-notes' || action === 'paper-typed') return J(200, await require('./_lib/denynote.js').bidSite(who, body, action, Object.assign({ getRow: getRow }, who.profile && !who.isAdmin ? pwDeps(who.profile.id, who.profile) : {})));   /* patch DENYNOTE: ⚠ a COI / W-9 GrayCo denied + ✍ Enter it by hand (the signed-in sub's own company only) */
     if (action === 'takeoffs') return J(200, await takeoffsAct(who, body));   /* patch MEASURE */
+    /* patch NIGHTPORTAL: the bid app's 🧊 3D probe runs on every job a sub opens — "not shared" (most jobs: no CRM link / no 3D) is an
+       answer (shared: false), not a 404 that portal watch reported to the CRM as a sub failure each time */
+    if (action === 'shared-model3d' && body && body.probe === true && who.isSub && !who.isAdmin && !who.isSupplier) { try { return J(200, await atShared(who, body, action)); } catch (e) { if (e && (e.status === 403 || e.status === 404)) return J(200, { ok: true, shared: false }); throw e; } }
     if (action === 'shared-takeoff' || action === 'shared-model3d') return J(200, await atShared(who, body, action));   /* patch AUTOTAKEOFF: supplier takeoff / sub 3D (allow-listed) */
     if (action === 'invite-send') return J(200, await inviteSend(who, body));
     if (action === 'invite-suggest') return J(200, await inviteSuggest(who, body));
