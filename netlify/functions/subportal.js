@@ -148,6 +148,16 @@ function subJobView(j, trades, planItems){
   GC_PRICE_FIELDS.forEach(function(k){ delete v[k]; }); delete v.resultMailed; delete v.dueReminderAt;
   if (v.materialList) v.materialList = noPrices(v.materialList);
   try { require('./_lib/notakeoff.js').forSub(v, j); } catch (e) {} delete v.bidItemsPosted; delete v.scopeFromBidItems;   /* patch NOTAKEOFF: a scope the CRM made never shows GrayCo's takeoff quantities to a sub */
+  return noGcTakeoff(v);
+}
+/* patch PLANTAKEOFF (owner 12/15: "All takeoff data from our plan builder or auto estimate builder is internal"): GrayCo's own takeoff /
+   auto-takeoff / estimate fields never ride on a job a sub or supplier gets (the posted scope text, files and materials list stay) */
+const GC_TAKEOFF_FIELDS = ['autotakeoff', 'autoTakeoff', '_autotakeoff', 'internalMaterials', 'takeoffMaterials', 'takeoff', 'takeoffs', 'gcTakeoff', 'aiTakeoff',
+  'autoEstimate', 'estimateLines', 'estimateItems', 'estLines', 'estimate', 'estimateId', 'planBuilder', 'pbPlan', 'pbPlanId', 'pbModel', 'model3d', 'quantities'];
+function noGcTakeoff(v){
+  if (!v || typeof v !== 'object') return v;
+  GC_TAKEOFF_FIELDS.forEach(function(k){ delete v[k]; });
+  if (Array.isArray(v.tradeScopes)) v.tradeScopes = v.tradeScopes.map(function(ts){ if (!ts || typeof ts !== 'object') return ts; const o = Object.assign({}, ts); GC_TAKEOFF_FIELDS.forEach(function(k){ delete o[k]; }); return o; });
   return v;
 }
 /* patch BIDSITE3: GrayCo's own pricing fields (an estimate's value, a budget, our bid …) — never on what a sub / supplier gets */
@@ -155,6 +165,7 @@ const GC_PRICE_FIELDS = ['estValue', 'estimatedValue', 'estimateValue', 'estimat
 /* a dollar amount typed into a list a sub / supplier sees ("4 RTUs @ $9,000") is taken out */
 function noPrices(t){ return s(t).replace(/(@\s*)?\$\s?\d[\d,]*(\.\d+)?(\s*(ea|each|\/\s*\w+))?/gi, '').replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+$/gm, '').slice(0, 20000); }
 function SV(){ return require('./_lib/subvis.js'); }
+function DPF(){ return require('./_lib/drivepdf.js'); }   /* patch PLANTAKEOFF: Google Drive links → PDF copies on the plan list */
 function PSO(){ return require('./_lib/psoffer.js'); }   /* patch PSOFFER: GrayCo's offer to one sub for one trade */
 /* patch BIDCONTACT: the job is won (the PM is the subs' contact from then on); while bidding / estimating it is not */
 function pmShown(j){ const st = low(j && j.status); return st === 'won' || st === 'awarded' || st === 'active' || st === 'in progress' || !!(j && (j.wonAt || j.awardedAt)); }
@@ -162,6 +173,7 @@ function pmShown(j){ const st = low(j && j.status); return st === 'won' || st ==
 function subPlans(items, job){
   const meta = arr(job && job.plans);
   return arr(items).filter(function(f){
+    if (f && f.drive && !DPF().srcVisible(f, job)) return false;   /* patch PLANTAKEOFF: a Drive copy only while its link is on the job and a sub's (_lib/subvis.js) */
     const m = meta.find(function(x){ return s(x.name) === s(f.name); });
     const flag = m && typeof m.subsVisible === 'boolean' ? m.subsVisible : f.subsVisible;
     return SV().visible(Object.assign({}, f, { subsVisible: flag, category: s(f.category) || s(m && m.category), vis: s(f.vis) || s(m && m.vis) }), 'plan');   /* patch BIDFORM: + 🔒 staff only (a bid form) */
@@ -242,6 +254,44 @@ async function atShared(who, body, action, t){   /* t: tests only — { scope, d
   return r;
 }
 
+/* patch PLANTAKEOFF (owner 12/15: "Subs can also download any scope we have made"): every scope GrayCo made that THIS sub may see on a job —
+   the job scope, each trade's scope (their trades — subJobView's rule; suppliers: supplierJobView), the scope documents — as PDFs (all in one +
+   one per trade, made here from GrayCo's own scope text with any $ amount taken out) and the original scope files (each opened through
+   file-url, which checks it again). Built from what the sub's own job view already holds: never a bid form, a staff-only file, a price or
+   another sub's anything. Owner 12/15: "All takeoff data from our plan builder or auto estimate builder is internal" — the scope TEXT and the
+   scope FILES GrayCo posted only: GrayCo's takeoff / auto-takeoff / estimate fields are stripped first, a takeoff / PlanBuilder / material-list
+   file is never in it, and a quantity with a takeoff unit typed into the text ("1,250 SF", "Qty: 12") is taken out like a price. */
+function noQty(t){ return s(t).replace(/\b(qty|quantity)\s*[:=]?\s*\d[\d,]*(\.\d+)?/gi, '').replace(/\b\d[\d,]*(\.\d+)?\s*(sq\.?\s*ft|square\s+feet|sf|lin\.?\s*ft|linear\s+feet|lf|sy|cy|squares?|sq|ea|each|pcs?)\b\.?/gi, '').replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+$/gm, ''); }
+const TAKEOFFISH = /takeoff|take-off|plan\s*builder|auto.?estimate|auto.?takeoff|material\s*list|quantit(y|ies)\s*(sheet|report)|estimate\s*(lines|detail|breakdown)/i;
+async function scopePack(who, body, ctx){
+  const jobId = s(body.jobId); if (!okId(jobId)) throw Fail(404, 'No such job.');
+  let v;
+  const ATS = function(j){ try { return require('../../autotakeoff-core.js').stripInternal(j); } catch (e) { return j; } };   /* GrayCo's takeoff data never */
+  if (who.isAdmin) { const jr = await getRow('jobs', jobId); if (!jr) throw Fail(404, 'No such job.'); v = subJobView(ATS(noStaffFiles(jr.data)), []); }
+  else {
+    needSub(who, true);
+    const sc = ctx.scope || (ctx.scope = await subScope(who)); if (!sc.jobs[jobId]) throw Fail(404, 'No such job.');
+    const j = sc.jobs[jobId].data, tr = who.profile && Array.isArray(who.profile.trades) ? who.profile.trades : [];
+    const myTr = arr(sc.invites).filter(function(r){ return s(r.job_id) === jobId && r.data && !r.data.archivedAt; }).reduce(function(a, r){ return a.concat(Array.isArray(r.data.trades) ? r.data.trades.map(s) : []); }, []);
+    v = who.isSupplier ? supplierJobView(ATS(j)) : subJobView(ATS(j), tr.concat(myTr));
+  }
+  const V = SV(), B = BFL(), okF = function(f){ return f && s(f.fileRef) && V.visible(f, 'scope') && !B.staffOnly(f, 'scope') && !TAKEOFFISH.test(s(f.name) + ' ' + s(f.category) + ' ' + s(f.kind)); };
+  const fileOf = function(f){ return { name: s(f.name).slice(0, 200), fileRef: s(f.fileRef), size: Number(f.size) || 0 }; };
+  const title = s(v.title || v.name || v.jobName) || 'Bid job';
+  const trades = arr(v.tradeScopes).filter(function(ts){ return s(ts.scope) || arr(ts.files).some(okF); }).map(function(ts){ return { trade: s(ts.trade) || 'Scope', text: noQty(noPrices(ts.scope)), files: arr(ts.files).filter(okF).map(fileOf) }; });
+  const jobScope = noQty(noPrices(v.scope)), docs = arr(v.scopeDocs).filter(okF).map(fileOf);
+  const PM = require('../../planmeasure-core.js'), day = new Date().toISOString().slice(0, 10);
+  const lines = function(list, withJob){ const L = [['B', 'Scope of work — ' + title], ['', 'From GrayCo Construction Services · ' + day]];
+    if (withJob && jobScope) { L.push(['', '']); L.push(['B', 'Job scope']); jobScope.split('\n').forEach(function(x){ L.push(['', x]); }); }
+    list.forEach(function(ts){ L.push(['', '']); L.push(['B', ts.trade]); (ts.text || '(see the attached scope file)').split('\n').forEach(function(x){ L.push(['', x]); }); if (ts.files.length) L.push(['', 'Files: ' + ts.files.map(function(f){ return f.name; }).join(', ')]); });
+    if (withJob && docs.length) { L.push(['', '']); L.push(['B', 'Scope documents']); docs.forEach(function(f){ L.push(['', f.name]); }); }
+    return L; };
+  const b64 = function(t){ return Buffer.from(t, 'latin1').toString('base64'); }, safeN = function(t){ return s(t).replace(/[^\w .-]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'scope'; };
+  const pdfs = [];
+  if (jobScope || trades.length) pdfs.push({ name: 'Scopes - ' + safeN(title) + '.pdf', label: 'all', pdf: b64(PM.makePdf(lines(trades, true))) });
+  if (trades.length > 1) trades.forEach(function(ts){ pdfs.push({ name: 'Scope - ' + safeN(ts.trade) + ' - ' + safeN(title) + '.pdf', label: ts.trade, pdf: b64(PM.makePdf(lines([ts], false))) }); });
+  return { ok: true, jobId: jobId, title: title, jobScope: jobScope, trades: trades, docs: docs, pdfs: pdfs };
+}
 async function fileUrl(who, body, ctx){
   const jobId = s(body.jobId), ref = s(body.fileRef);
   if (!okId(jobId) || !ref || /\.\./.test(ref)) throw Fail(404, 'No such file.');
@@ -1294,7 +1344,7 @@ async function loadKey(who, key, ctx){
     if (key === 'jobs') { const tr = who.profile && Array.isArray(who.profile.trades) ? who.profile.trades : [];   /* patch SYS2 */
       const ps = await poSync(Object.keys(sc.jobs).map(function(id){ return sc.jobs[id].data; }), { noAssign: true, by: 'bidpo-sync' });   /* patch BIDPO: the CRM's PO (never a new one from a sub's load) */
       const pi = await planItemsFor(Object.keys(sc.jobs));   /* patch BIDFORM: the plan list's own 🔒 marks */
-      try { await require('./_lib/driveopen.js').sweep(Object.keys(sc.jobs).map(function(id){ return sc.jobs[id].data; }), 4000); } catch (e) {}   /* patch DRIVEOPEN2: their jobs' Drive links open for anyone with the link */
+      try { const jl = Object.keys(sc.jobs).map(function(id){ return sc.jobs[id].data; }); await Promise.all([require('./_lib/driveopen.js').sweep(jl, 4000), DPF().lazy(jl, 3000).catch(function(){ return []; })]); } catch (e) {}   /* patch PLANTAKEOFF: + their jobs' Drive links copied to PDFs (handed off; the page waits ≤ 3 s) */   /* patch DRIVEOPEN2: their jobs' Drive links open for anyone with the link */
       let psoBy = {}; try { psoBy = PSO().forSub(await PSO()._D.ofSub(sc.me), sc.me); } catch (e) { psoBy = {}; }   /* patch PSOFFER: GrayCo's 💲 offers to THIS sub (allow-listed; their own trade only) */
       return phoneGateJobs(await withSupplierMaterials((await estFill(ps.jobs, ctx)).map(function(j){   /* patch CONTACTPHONE2: no admin's phone */   /* patch BIDEST: the Senior Estimator next to the PM · patch BIDSITE3: + supplier materials */
         const myTr = require('./_lib/invonce.js').uniq([].concat.apply([], sc.invites.filter(function(r){ return s(r.job_id) === s(j.id) && r.data && !r.data.archivedAt; }).map(function(r){ return (Array.isArray(r.data.trades) ? r.data.trades : []).map(s); })));   /* patch INVONCE: every trade their company was invited for on this job */
@@ -1327,6 +1377,7 @@ async function loadKey(who, key, ctx){
   }
   if (head === 'plans' && parts.length === 2) {
     if (!who.isAdmin) { const sc = ctx.scope || (ctx.scope = await subScope(who)); if (!sc.jobs[parts[1]]) return [];
+      try { await DPF().lazy([sc.jobs[parts[1]].data], 3000); } catch (e) {}   /* patch PLANTAKEOFF: a missing / old Drive PDF copy → made now (≤ 3 s; the rest on a later load) */
       const r0 = await getRow('plans', parts[1]); return r0 ? subPlans(r0.data.items, sc.jobs[parts[1]].data) : []; }   /* patch BIDVIS */
     const r = await getRow('plans', parts[1]);
     if (r) { const jr = await getRow('jobs', parts[1]).catch(function(){ return null; }); if (jr && !(await staffSeesForms(who, jr.data, ctx))) return planItemsNoStaff(r.data.items, jr.data); }   /* patch BIDFORM */
@@ -1800,6 +1851,8 @@ async function saveKeyed(who, key, value, ctx){
     if (!who.isAdmin) throw Fail(403, 'GrayCo staff only.');
     let items = arr(value);
     try { const jr = await getRow('jobs', parts[1]); if (jr && !(await staffSeesForms(who, jr.data, ctx))) items = keepStaffItems(items, arr(((await getRow('plans', parts[1])) || { data: {} }).data.items), 'plan', jr.data); } catch (e) {}   /* patch BIDFORM: never dropped by someone who could not see them */
+    try { const oldI = arr(((await getRow('plans', parts[1])) || { data: {} }).data.items), have = {}; items.forEach(function(f){ if (f && f.drive) have[s(f.drive.id)] = 1; });
+      const back = oldI.filter(function(f){ return f && f.drive && !have[s(f.drive.id)]; }); if (back.length) { items = items.concat(back); if (value == null) value = items; } } catch (e) {}   /* patch PLANTAKEOFF: a Drive copy made while this list was open is never dropped by its save (bid-hub 📂 Manage 🗑 archives one) */
     row = { collection: 'plans', id: parts[1], job_id: parts[1], data: { items: items } };
     ctx.afterSave = function(){ return notifyPlanRequests(parts[1]); };   /* plans saved in the bid site: whoever asked hears */
   } else if (head === 'subdocs' && parts.length === 2 && okId(parts[1])) {
@@ -4104,15 +4157,59 @@ async function takeoffsAct(who, body){
     return { ok: true, plans: rows.map(function(d){ return { file: d.file, totals: T.totals([d]), updatedAt: d.updatedAt }; }), totals: T.totals(rows) };
   }
   const id = T.rowId(owner, job, T.fileKey(file.name));
-  if (op === 'get') { const r = await getRow('takeoffs', id); return { ok: true, doc: r ? r.data : null }; }
+  if (op === 'get') { const r = await getRow('takeoffs', id);
+    /* patch PLANTAKEOFF: the person's OWN material list + job notes (matlists) and their other plan files' notes / measurements (for "my notes
+       only") ride along on their own takeoff — not on the bid site's staff look at a sub's takeoff (body.sub); staff see the list in the CRM (bid-hub ?subtakeoffs=, patch SUBTKVIEW) */
+    if (!(who && who.isAdmin && body.sub != null)) {
+      const got = await Promise.all([getRow('matlists', T.listId(owner, job)).catch(function(){ return null; }), listRows([eq('collection', 'takeoffs'), eq('user_id', owner), eq('job_id', job)]).catch(function(){ return []; })]);
+      const doc = Object.assign({ v: 3, file: file, pages: {}, items: [] }, r ? r.data : {}), fk = T.fileKey(file.name);
+      doc.matList = got[0] && got[0].data ? got[0].data : { v: 1, rows: [], notes: '' };
+      doc.jobDocs = got[1].map(function(x){ return x.data || {}; }).filter(function(d){ return d.file && T.fileKey(d.file.name) !== fk && Array.isArray(d.items) && d.items.length; }).slice(0, 60)
+        .map(function(d){ return { file: { name: s(d.file.name), type: s(d.file.type) }, pages: d.pages || {}, items: d.items }; });
+      return { ok: true, doc: r || (got[0] && got[0].data) || doc.jobDocs.length ? doc : null };   /* nothing of theirs yet → null (as before) */
+    }
+    return { ok: true, doc: r ? r.data : null }; }
   if (op === 'put') {
     const d = T.clean(body.doc, file);
     d.updatedAt = new Date().toISOString(); d.by = tk ? 'portal' : who.email;
     if (JSON.stringify(d).length > MAX_ROW) throw Fail(413, 'This takeoff is too big to save. Split it over another plan file.');
     await upsertRows([{ collection: 'takeoffs', id: id, user_id: owner, job_id: job, data: d }], tk ? 'portal:' + tk.s : who.email);
+    const ml = body.doc && body.doc.matList;   /* patch PLANTAKEOFF: their material list / job notes, saved only when they changed it here */
+    if (ml && typeof ml === 'object' && ml.dirty === true) { const L = T.cleanList(ml); L.updatedAt = d.updatedAt; L.by = d.by;
+      if (JSON.stringify(L).length > MAX_ROW) throw Fail(413, 'This material list is too big to save.');
+      await upsertRows([{ collection: 'matlists', id: T.listId(owner, job), user_id: owner, job_id: job, data: L }], tk ? 'portal:' + tk.s : who.email); }
     return { ok: true, saved: d.items.length, updatedAt: d.updatedAt, totals: T.totals([d]) };
   }
   throw Fail(400, 'Unknown takeoff step.');
+}
+
+/* patch SUBTKVIEW (owner 12/15): GrayCo staff see each sub's own takeoff work on a bid job in the CRM (bid-hub ?subtakeoffs=, gated there
+   by role: owners / admins / executives, the office, estimators, the job's PM). READ ONLY: nothing here writes, logs or stamps anything,
+   so viewing leaves no trace the sub can see. Only sub accounts' rows (never GrayCo's own 'gc' / 'crm.*' takeoffs); no prices exist here. */
+async function tkStaffView(jobId, subId){
+  jobId = s(jobId); subId = s(subId); const T = TK();
+  if (!okId(jobId)) throw Fail(400, 'Which bid job?');
+  const isSubId = function(u){ return okId(u) && !/^(gc|crm\.)/.test(u); };
+  const who1 = async function(u){ const r = await getRow('users', u).catch(function(){ return null; }); const d = (r && r.data) || {};
+    return { id: u, name: s(d.name), company: s(d.company), email: s(d.email), trades: Array.isArray(d.trades) ? d.trades.map(s).slice(0, 12) : [] }; };
+  if (!subId) {
+    const rows = await Promise.all([listRows([eq('collection', 'takeoffs'), eq('job_id', jobId)]), listRows([eq('collection', 'matlists'), eq('job_id', jobId)])]);
+    const by = {};
+    rows[0].forEach(function(r){ const u = s(r.user_id); if (!isSubId(u)) return; const d = r.data || {}; const b = by[u] = by[u] || { files: 0, items: 0, rows: 0, notes: false, updatedAt: '' };
+      b.files++; b.items += Array.isArray(d.items) ? d.items.length : 0; if (s(d.updatedAt) > b.updatedAt) b.updatedAt = s(d.updatedAt); });
+    rows[1].forEach(function(r){ const u = s(r.user_id); if (!isSubId(u)) return; const d = r.data || {}; const b = by[u] = by[u] || { files: 0, items: 0, rows: 0, notes: false, updatedAt: '' };
+      b.rows = Array.isArray(d.rows) ? d.rows.length : 0; b.notes = !!s(d.notes); if (s(d.updatedAt) > b.updatedAt) b.updatedAt = s(d.updatedAt); });
+    const ids = Object.keys(by).filter(function(u){ const b = by[u]; return b.items || b.rows || b.notes; }).slice(0, 200);
+    const subs = await Promise.all(ids.map(async function(u){ return Object.assign(await who1(u), by[u]); }));
+    return { ok: true, jobId: jobId, subs: subs.sort(function(a, b){ return s(b.updatedAt).localeCompare(s(a.updatedAt)); }) };
+  }
+  if (!isSubId(subId)) throw Fail(400, 'Pick a sub.');
+  const got = await Promise.all([listRows([eq('collection', 'takeoffs'), eq('user_id', subId), eq('job_id', jobId)]), getRow('matlists', T.listId(subId, jobId)).catch(function(){ return null; }), who1(subId)]);
+  const docs = got[0].map(function(r){ return r.data || {}; }).filter(function(d){ return d.file && Array.isArray(d.items); })
+    .map(function(d){ return { file: { name: s(d.file.name), type: s(d.file.type) }, pages: d.pages || {}, items: d.items, updatedAt: s(d.updatedAt) }; })
+    .sort(function(a, b){ return a.file.name.localeCompare(b.file.name); });
+  const L = got[1] && got[1].data ? got[1].data : { v: 1, rows: [], notes: '' };
+  return { ok: true, jobId: jobId, sub: got[2], docs: docs, matList: { rows: Array.isArray(L.rows) ? L.rows : [], notes: s(L.notes), updatedAt: s(L.updatedAt) }, readOnly: true };
 }
 
 /* patch SUBMSG (owner 11/20): the bid site's Messages and the CRM job's messages are one conversation.
@@ -4848,6 +4945,7 @@ async function spHandler(event) {
       return J(200, Object.assign({ ok: true }, await BI.stateOf(who.profile.id, Object.keys(sc.jobs), low(who.profile.email || who.email))));
     }
     if (action === 'plans-zip') return J(200, await plansZip(who, body, ctx));
+    if (action === 'scope-pack') return J(200, await scopePack(who, body, ctx));   /* patch PLANTAKEOFF: ⬇ Scopes */
     if (action === 'file-url') return J(200, await fileUrl(who, body, ctx));   /* patch BIDFORM: one file's link — 404 for a file the person may not open */   /* patch SUBFLOW: ⬇ All plans (ZIP) */
     if (action === 'addendum-post') {   /* patch SUBFLOW: 📎 Post addendum on the bid site — the CRM's own rule and code (bid-hub op addendum: who may, the number, the e-mail on ✅ Approvals / held in ⏸) */
       if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });
@@ -5003,10 +5101,11 @@ async function bidesJobs(who, ids, ctx){
   const tr = !who.isAdmin && who.profile && Array.isArray(who.profile.trades) ? who.profile.trades : [];
   return rows.map(function(r){ const id = s(r.id || r.data.id); return { id: id, full: r.data, view: who.isSupplier ? supplierJobView(r.data, pi[id]) : subJobView(r.data, tr, pi[id]) }; });
 }
-exports._hub = { phoneGateJobs: phoneGateJobs, viewerPreferred: viewerPreferred, favStripJob: favStripJob, favStripUsers: favStripUsers, viewerOf: viewerOf,   /* patch FAVPHONE */   /* patch CONTACTPHONE2: portal-access gates its sub job views the same way */
+exports._hub = { storagePut: function(){ return storagePut.apply(null, arguments); }, phoneGateJobs: phoneGateJobs, viewerPreferred: viewerPreferred, favStripJob: favStripJob, favStripUsers: favStripUsers, viewerOf: viewerOf,   /* patch FAVPHONE */   /* patch CONTACTPHONE2: portal-access gates its sub job views the same way */
   appTip: appTip, autoOpened: autoOpened, crmPapersOf: function(){ return crmPapersOf.apply(null, arguments); }, mergeCrm: mergeCrm, kvListUpd, matReqsOpen, matReqDecide, inviteSend, withSupplierMaterials, noPrices, crmSiteWalkPush, poSync, poData, poView, poLink, poCands, poCacheClear: function(){ poCache = null; kvCache = null; }, kvRead, listRows, eq, inList, getRow, upsertRows, rowFor, crmSubs, crmData, crmSubList, sendMail, mailHtml, esc, okEmail, PORTAL_ORIGIN, saveCollection, isGone, subJobView, subPlans, plansOf, subScope, signAll, isDraft, papersMissing, plansImport, plansGuess, bidLines,
   requestPlans, planReqAct, planReqsFor, notifyPlanRequests, subReqView, planReqContacts, planAskContacts, subPlanContact, subPlanGate, requestJobPlans, jobPlanReqState, subBoss: async function(ctx){ return (await spCtx(ctx || {})).isBoss; }, SP_OFFICE, prOpen, plansCount, pmShown };   /* patch PLANREQ */   /* patch SYS2: + the Q&A save, the sub view, plans · patch SUBBIDS: + subScope / signAll / isDraft (the sub portal's 📋 Jobs to bid) */
 exports._hub.bidmanual = { bmRole, bmAccount, bmCustomer, bidParts, bidManual, bidInvite, bmInviteSend, bmLinkSignup, bmQuotePo, bidManualEdit, bidManualWithdraw, bidManualGone, bmGone };   /* patch BIDMANUAL */
+exports._hub.tkStaffView = tkStaffView;   /* patch SUBTKVIEW */
 exports._hub.whoAmI = whoAmI;   /* patch SUBREVIEW: the portal's "open signed in" from the bid site checks the same sign-in rules */
 exports._hub.subReplyIn = subReplyIn;   /* patch SUBREPLY */
 exports._hub.pendingBidder = pendingBidder;   /* patch PORTALOPEN */
@@ -5027,6 +5126,6 @@ Object.assign(exports._hub, { signAll });   /* patch BIDPDF3: 📊 All bids open
 Object.assign(exports._hub, { subBlockApply, subBlockUndo, subBlockAct, sbkWho });   /* patch SUBBLOCK */
 exports._pick = { pickPeople, pickMark, pickCheck, pickLoad, pickWants, staffUsers };   /* patch PICKROLES (tests) */
 exports._atGate = { kvRead: kvRead, atShared: atShared };
-exports._pm = { takeoffsAct: takeoffsAct };   /* patch PLANMEASURE: tests (who may read / save which takeoff) */   /* patch AUTOTAKEOFF: tests (the internal-only gate) */
+exports._pm = { takeoffsAct: takeoffsAct, scopePack: scopePack };   /* patch PLANMEASURE: tests (who may read / save which takeoff) */   /* patch AUTOTAKEOFF: tests (the internal-only gate) */
 /* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */
 exports.handler = require('./_lib/pubguard.js').wrap('subportal', exports.handler, { preset: 'portal' });

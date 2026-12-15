@@ -219,6 +219,12 @@ async function canAward(who, job){
     return !!(p && JP.assigned(who, p, users));
   } catch (e) { return false; }
 }
+/* patch SUBTKVIEW: who sees the subs' takeoffs on a bid job — by ROLE (Owners / admins, Executives, the office, estimators) or the job's own PM
+   (role + the job's PM assignment, _lib/jobpm.js via canAward); never by a person's name */
+async function mayTakeoffs(who, job){
+  if (who.admin || who.exec || who.tier === 'executive' || who.office || who.estimator) return true;
+  return !!job && await canAward(who, job);
+}
 async function posterRole(who, ref, job){
   if (who.admin) return 'admin';
   if (who.estimator) return 'estimator';
@@ -452,6 +458,7 @@ async function postjob(who, b){
   await SP.upsertRows(rows, who.email);
   if (copied.length || arr(job.plansLinks).length) { try { await SP.notifyPlanRequests(job.id); } catch (e) {} }   /* patch PLANREQ */
   const drive = await driveOpen(job, who);   /* patch DRIVEOPEN */
+  try { await require('./_lib/drivepdf.js').onPosted(job); } catch (e) {}   /* patch PLANTAKEOFF: its Drive links → PDF copies for subs (background) */
   let apR = null; if (apAt) { try { apR = await APOST().after(asgBefore, job, apPoster, JASG_OPTS); } catch (e) { apR = null; } }   /* patch ADMINPOST */
   if (!APOST().onPortal(asgBefore) && APOST().onPortal(job)) { try { await require('./_lib/subgroups.js').onPosted(job, who); } catch (e) {} }   /* patch SUBGROUPS2: auto-invite — nothing unless an Admin switched it on */
   try { await JASG().bidJob(asgBefore, job, who, Object.assign({}, JASG_OPTS, apR && apR.skip ? { skip: apR.skip } : {})); } catch (e) {}   /* patch ASSIGNNOTE: the PM / estimator put on it here → their 🔔 notice (+ a work-hours text), once (ADMINPOST: not twice) */
@@ -1350,6 +1357,7 @@ async function plans(who, b){
     await saveJob(job, who);
     let told = 0; try { told = await SP.notifyPlanRequests(job.id); } catch (e) {}   /* patch PLANREQ: whoever asked for plans hears */
     const drive = await driveOpen(job, who);   /* patch DRIVEOPEN */
+    try { await require('./_lib/drivepdf.js').onPosted(job); } catch (e) {}   /* patch PLANTAKEOFF: the new Drive link → a PDF copy for subs */
     return { ok: true, told, drive: drive.length ? drive : undefined };
   }
   const link = arr(job.plansLinks).find(x => x && x.id === ref);
@@ -1370,6 +1378,8 @@ async function plans(who, b){
     if (b.current === false) it.current = false;
   }
   await SP.upsertRows([{ collection: 'plans', id: job.id, job_id: job.id, data: { items: list } }], who.email);
+  if (b.remove && it.drive) { try { const D = require('./_lib/drivepdf.js').realDeps(), st = Object.assign({ links: {}, archive: [], log: [] }, (await D.getState(job.id)) || {});
+    st.archive = arr(st.archive).concat([{ item: it, at, why: 'taken off by ' + s(who.email), dismissed: true }]); await D.putState(job.id, st); } catch (e) {} }   /* patch PLANTAKEOFF: a Drive PDF copy taken off → archived; that version is not copied back */
   if (Array.isArray(b.trades) && !b.remove) { it.trades = b.trades.map(x => s(x).slice(0, 60)).filter(Boolean).slice(0, 8); if (b.kind === 'specs' || b.kind === 'plans') it.category = b.kind === 'specs' ? 'Specs' : (it.category === 'Specs' ? 'Plans' : it.category); }   /* patch PLANREQ-C: re-file a plan / spec by trade */
   job.plans = list.map(x => ({ name: x.name, size: x.size, type: x.type, category: x.category, version: x.version || '', date: x.date || '', current: !!x.current, trades: arr(x.trades).length ? x.trades : undefined, vis: s(x.vis) || undefined }));   /* what the bid site lists · patch BIDFORM: + vis */
   logTo(job, who, (b.remove ? '🗑 Plan removed: ' : b.current ? '⭐ Marked current: ' : '✏️ Plan changed: ') + s(it.name) + (it.version ? ' (' + it.version + ')' : ''));
@@ -1848,6 +1858,11 @@ async function bhHandler(event){
         if (!jr && !s(q.subbids)) { const hit = await leadJob(s(q.lead)).catch(() => null); if (hit) { jobId = s(hit.id); jr = hit; } }   /* EVE1208: the lead's REAL bid job */
         return J(200, { ok: true, jobId, job: !!jr, canAward: await canAward(who, jr) /* patch SUBREVIEW */, bids: await subBids(jobId), held: await heldBids(jobId) /* patch BIDPDF2 */, sent: await sentScope(jobId), scopeReview: (jr && jr.scopeReview) || {}, scopeAsks: arr(jr && jr.scopeAsks).slice(-100) }, C);   /* patch BIDSCOPE: + the scope GrayCo sent · patch SUBSIMPLE: + reviewed lines, asks · EVE1208: job = is it a bid job yet */
       }
+      if (q.subtakeoffs) {   /* patch SUBTKVIEW (owner 12/15): 📐 a sub's own takeoff on this bid job — read only, staff by role (as for sub bids) */
+        const jt = await jobRow(s(q.subtakeoffs)).catch(() => null); if (!jt) return J(404, { error: 'No such bid job.' }, C);
+        if (!(await mayTakeoffs(who, jt))) return J(403, { error: 'Only an Owner / admin, an Executive, the office, an estimator or this job\'s PM sees the subs\' takeoffs.' }, C);
+        return J(200, await SP.tkStaffView(s(jt.id), s(q.sub)), C);
+      }
       if (q.level) { const r = await require('./_lib/bidlevel.js').view(who, s(q.level), s(q.trade), subBids); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch BIDLEVEL: ⚖ Level bids (staff only — this whole function answers staff only) */
       if (q.portalcheck) { if (!who.admin && !who.estimator) return J(403, { error: 'Only an Owner or an estimator sees this.' }, C); return J(200, await portalCheck(), C); }   /* patch BIDFORM: 🔒 Portal check (read only) */
       if (q.posted) { const r = await postedView(who, s(q.posted)); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch BIDPOST */
@@ -1949,4 +1964,5 @@ exports._test.postStatus = postStatus; exports._test.takesSubBids = takesSubBids
 exports._test.tradeSplit = tradeSplit;
 exports._test.queueNotice = queueNotice;   /* patch PSOFFER: "Notify them" about an offer — the same ✅ Approvals e-mail path, one sub */   /* patch TRADEEDIT (tests) */
 exports._ops = { postjob, addendum };   /* patch PPLOGIN: 📢 Ready to post (bid-inbox) posts through the same postjob / addendum */
+exports._test.mayTakeoffs = mayTakeoffs;   /* patch SUBTKVIEW (tests) */
 exports._test.linkCheck = linkCheck;   /* patch DRIVECHECK (tests) */

@@ -91,4 +91,4 @@ async function sweep(jobs, ms){
   if (!run.length) return [];
   return Promise.race([Promise.all(run), new Promise(res => setTimeout(() => res([]), ms || 4000))]);
 }
-module.exports = { fileIdOf, open, openJob, sweep, _tok: TOK, _seen: SEEN };
+module.exports = { fileIdOf, open, openJob, sweep, saToken, driveSa, wsSa, _tok: TOK, _seen: SEEN };   /* patch PLANTAKEOFF: + the sign-in helpers (_lib/drivepdf.js reads the same files) */

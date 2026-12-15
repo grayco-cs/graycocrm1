@@ -775,6 +775,13 @@
   status = 200
   force = true
 
+# patch PLANTAKEOFF: ⬇ Scopes on a bid job, served from the site root on the bid site too
+[[redirects]]
+  from = "https://bids.grayco-cs.com/scopedl.js"
+  to = "/scopedl.js"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "https://bids.grayco-cs.com/planmeasure-core.js"
   to = "/planmeasure-core.js"

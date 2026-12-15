@@ -9,14 +9,14 @@
             height, depth, text } ], updatedAt, by }
      ppf = page units (PDF points / image pixels) per real foot; type = line (LF) · rect / area (SF + perimeter LF) · count (EA) · note.
      height (ft) on a line → wall SF = LF × height · depth (in) on an area → CY = SF × depth ÷ 12 ÷ 27.
-   Nothing here holds a price. A takeoff is private to its owner; the server never lists one owner's takeoffs to another. */
+   Nothing here holds a price. The server never lists one sub's takeoffs to another sub; GrayCo staff see them read-only by role (patch SUBTKVIEW). */
 'use strict';
 const crypto = require('crypto');
 
 /* patch PLANMEASURE: + wall / perimeter, area cut-outs (deducts), roof pitch, a color, a sheet's rotation / sheet number / where its scale
    came from; the math is the viewer's own planmeasure-core.js (one formula for the page, the CSV and these totals). */
 const PM = require('../../../planmeasure-core.js');
-const TYPES = ['line', 'wall', 'perimeter', 'rect', 'area', 'count', 'note'];
+const TYPES = ['line', 'wall', 'perimeter', 'rect', 'area', 'count', 'note', 'highlight'];   /* patch PLANTAKEOFF: + highlight (a marked box with a note) */
 const MAX_ITEMS = 1500, MAX_PTS = 400;
 function s(v){ return v == null ? '' : String(v); }
 function n(v){ const x = Number(v); return isFinite(x) ? x : 0; }
@@ -34,6 +34,7 @@ function clean(doc, file){
     if (n(p.ppf) > 0 && n(p.ppf) < 1e6) { o.ppf = n(p.ppf); o.label = clip(p.label, 60); if (p.src) o.src = clip(p.src, 20); }
     if ([90, 180, 270].indexOf(n(p.rot)) >= 0) o.rot = n(p.rot);
     if (p.sheet) o.sheet = clip(p.sheet, 30);
+    if (o.ppf && p.ok === true) o.ok = true;   /* patch PLANTAKEOFF: the person confirmed / set this sheet's scale */
     if (Object.keys(o).length) pages[pg] = o;
   });
   const items = (Array.isArray(doc.items) ? doc.items : []).slice(0, MAX_ITEMS).map(function(m){
@@ -44,8 +45,9 @@ function clean(doc, file){
       name: clip(m.name, 80), note: clip(m.note, 1000) };
     if (n(m.height) > 0) o.height = Math.min(1000, n(m.height));
     if (n(m.depth) > 0) o.depth = Math.min(1000, n(m.depth));
-    if (m.type === 'note') o.text = clip(m.text, 1000);
+    if (m.type === 'note' || m.type === 'highlight') o.text = clip(m.text, 1000);
     if (/^#[0-9a-f]{6}$/i.test(s(m.color))) o.color = s(m.color);
+    if (n(m.ppf) > 0 && n(m.ppf) < 1e6) { o.ppf = n(m.ppf); o.scale = clip(m.scale, 60); }   /* patch PLANTAKEOFF: the scale it was measured with */
     if ((m.type === 'area' || m.type === 'rect') && m.pitch != null) o.pitch = clip(m.pitch, 20);
     if ((m.type === 'area' || m.type === 'rect') && Array.isArray(m.deducts)) o.deducts = m.deducts.slice(0, 50).map(function(d){ return (Array.isArray(d) ? d : []).slice(0, MAX_PTS).map(function(p){ return [Math.round(n(p && p[0]) * 100) / 100, Math.round(n(p && p[1]) * 100) / 100]; }); }).filter(function(d){ return d.length >= 3; });
     if (m.at) o.at = clip(m.at, 30);
@@ -75,4 +77,20 @@ function read(t){
   if (!o || !(o.e > Date.now()) || !o.s || !o.p || !o.r) return null;
   return o;
 }
-module.exports = { clean, qty, totals, summaryText, fileKey, rowId, mint, read, TYPES };
+/* patch PLANTAKEOFF (owner 12/15: "keep their own takeoffs of their materials … make a material list / notes"): the sub's own material list
+   for a job — rows they typed or sent from a measurement (item, quantity, unit, waste %, notes, where it came from) + free notes for the job.
+   One per person + job (collection 'matlists', id <owner>:<job>). Their own numbers: nothing here is worked out, priced or shown to anyone else. */
+const UNITS = ['LF', 'SF', 'SY', 'SQ', 'CY', 'EA', 'BOX', 'ROLL', 'GAL', 'BAG', 'SHEET', 'PC', 'LB', 'TON', 'HR', 'LS', 'OTHER'];
+function cleanList(v){
+  v = v && typeof v === 'object' ? v : {};
+  const rows = (Array.isArray(v.rows) ? v.rows : []).slice(0, 500).map(function(r){
+    if (!r || typeof r !== 'object') return null;
+    const o = { id: clip(r.id, 40) || 'r' + crypto.randomBytes(4).toString('hex'), item: clip(r.item, 160), qty: Math.round(n(r.qty) * 1000) / 1000, unit: UNITS.indexOf(s(r.unit).toUpperCase()) > -1 ? s(r.unit).toUpperCase() : clip(r.unit, 12),
+      waste: Math.max(0, Math.min(100, Math.round(n(r.waste) * 10) / 10)), notes: s(r.notes).replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').slice(0, 600) };
+    if (r.src && typeof r.src === 'object') o.src = { file: clip(r.src.file, 200), page: Math.max(1, Math.round(n(r.src.page)) || 1), mid: clip(r.src.mid, 40), label: clip(r.src.label, 120) };
+    return o.item || o.qty || o.notes ? o : null;
+  }).filter(Boolean);
+  return { v: 1, rows: rows, notes: s(v.notes).replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').slice(0, 8000) };   /* line breaks kept */
+}
+function listId(owner, job){ return [owner, job, 'list'].join(':'); }
+module.exports = { clean, qty, totals, summaryText, fileKey, rowId, mint, read, TYPES, cleanList, listId, UNITS };
