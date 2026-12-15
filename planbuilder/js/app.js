@@ -26,6 +26,7 @@ import { ask, tell } from './ask.js';
 import { FEATURES } from './features.js';
 import { installLayersUI } from './layersui.js';
 import { installEasy } from './pbeasy.js';   // patch PBEASY: start page, setup questions, photo → remodel, pop out 3D, walk-through
+import { installTrades } from './pbtrades.js';   // patch PBTRADES: all trades → Estimate Builder drafts, trades + choices in 3D
 // owner 12/7: water / fire damage (mitigation) is hidden until it is good (features.js); the code stays
 const mitOn = t => FEATURES.mitigation && isRestoration(t);
 const MIT_TEMPLATES = ['waterdmg', 'waterdry'];
@@ -80,6 +81,7 @@ const app = {
     installPlanSet(this);   // plan sets: sheets, layers, questions (after installEB: it wraps the estimate panel)
     installLayersUI(this);   // ▤ Layers (show / hide, opacity, X-ray) and 💲 Pricing by layer (layersui.js)
     try { installEasy(this); } catch (e) { console.warn('PBEASY', e); }   // patch PBEASY (pbeasy.js)
+    try { installTrades(this); } catch (e) { console.warn('PBTRADES', e); }   // patch PBTRADES (pbtrades.js)
     if (gateNeeded()) { $('#btn-signout').hidden = false; $('#signout-who').textContent = signedInEmail(); }
     setTimeout(() => this.cleanupCheck(), 1500);
     if (!p && !(this.easy && document.getElementById('pbe-start'))) this.toast('Started with the Ranch sample. 📁 Projects → New to start a blank or another template.');

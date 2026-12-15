@@ -130,7 +130,7 @@ export function installEasy(app) {
     if (what === 'more') {
       const m = body.querySelector('[data-more]'); m.hidden = !m.hidden; btn.setAttribute('aria-expanded', String(!m.hidden));
       if (!m.hidden && !m.innerHTML) {
-        const tools = [['templates', '📁 Templates & all projects'], ['file', '📂 Open a job from computer'], ['setup', '❓ Setup questions'], ['remodel', '🔨 Remodel mode (mark changes)'], ['eb', '📋 Estimate Builder'], ['catalog', '📦 Catalog & prices'], ['standards', '📐 Build standards'], ['studio', '🏢 Studio (systems & budget)']];
+        const tools = [['templates', '📁 Templates & all projects'], ['file', '📂 Open a job from computer'], ['setup', '❓ Setup questions'], ['remodel', '🔨 Remodel mode (mark changes)'], ['eb', '📋 Estimate Builder'], ['trades', '📤 Send to Estimate Builder — all trades'], ['catalog', '📦 Catalog & prices'], ['standards', '📐 Build standards'], ['studio', '🏢 Studio (systems & budget)']];
         m.innerHTML = `<div class="pbe-chips">${tools.map(([k, l]) => `<button type="button" class="pbe-chip" data-tool="${k}">${l}</button>`).join('')}</div>`;
         m.onclick = e => { const t = e.target.closest('[data-tool]'); if (!t) return; close('pbe-start'); moreTool(t.dataset.tool); };
       }
@@ -160,6 +160,7 @@ export function installEasy(app) {
     else if (k === 'setup') openSetup({});
     else if (k === 'remodel') remodelOn(true);
     else if (k === 'eb') { const b = document.getElementById('btn-pbm-eb'); if (b) b.click(); else app.toast('The Estimate Builder opens when PlanBuilder runs from the CRM.'); }
+    else if (k === 'trades') { if (app.trades) app.trades.open(); }   // patch PBTRADES
     else if (k === 'catalog') app.showCatalog();
     else if (k === 'standards') app.showStandards();
     else if (k === 'studio') app.setView('studio');
@@ -503,7 +504,7 @@ export function installEasy(app) {
       ${S.kTyped ? `<div class="pbe-st ok" data-scale-typed>Scale set from ${esc(S.scaleFrom || S.dimText)} — ${S.plan ? Math.round(S.plan.rooms.reduce((a, r) => a + r.area, 0)) : 0} SF traced.</div>` : ''}</div></div>
       <div class="pbe-sec"><div class="pbe-h">3. Check the walls</div><p class="pbe-help" style="margin:0 0 6px">Orange = a wall it traced. Tap a wrong one to drop it (tap again to keep it).</p><canvas class="pbe-cv" data-pcv width="${S.canvas.width}" height="${S.canvas.height}" aria-label="The plan picture with the traced walls"></canvas>
       <div class="pbe-st" data-found>${plan ? `${plan.walls.length - S.removed.size} walls · ${plan.openings.filter(o => o.type === 'door').length} doors · ${plan.openings.filter(o => o.type === 'window').length} windows · ${plan.rooms.length} rooms` : `${S.px.walls.length} walls traced — set the scale to size them`}</div></div>
-      <div class="pbe-acts"><button type="button" class="pbe-b pri wide" data-use ${plan ? '' : 'disabled'}>🔨 Use it as the existing plan (remodel)</button><button type="button" class="pbe-b wide" data-use-new ${plan ? '' : 'disabled'}>Use it as a new plan</button></div>`;
+      <div class="pbe-acts"><button type="button" class="pbe-b pri wide" data-use ${plan ? '' : 'disabled'}>🔨 Use it as the existing plan (remodel)</button><button type="button" class="pbe-b wide" data-use-new ${plan ? '' : 'disabled'}>Use it as a new plan</button>${app.trades && !app.customer ? `<button type="button" class="pbe-b go wide price-only" data-use-trades ${plan ? '' : 'disabled'}>📤 Use it as a new plan → all trades to the Estimate Builder</button>` : ''}</div>`;
     drawPhoto();
     w.onclick = e => {
       const t = e.target.closest('[data-turn]'); if (t) { S.turn = (S.turn + +t.dataset.turn + 360) % 360; S.kOk = false; trace(); return; }
@@ -511,6 +512,7 @@ export function installEasy(app) {
       if (e.target.closest('[data-tap]')) { const d = PH.parseDimPair(w.querySelector('[data-dim]').value); if (!d) { app.toast('Type a size like 10\'6" x 12\'8".'); return; } S.dimText = w.querySelector('[data-dim]').value.trim(); S.tapDim = d; S.tapping = true; app.toast('Now tap that room on the picture.'); return; }
       if (e.target.closest('[data-gridset]')) { const ft = parseFtIn(w.querySelector('[data-gridft]').value); if (!(ft > 0)) { app.toast('Type the size of one square, like 1\' or 6".'); return; } S.gridFt = fmtFtIn(ft); S.k = ft / S.grid; S.kTyped = true; S.kOk = true; S.scaleFrom = 'grid squares of ' + S.gridFt; paintPhoto(); return; }
       if (e.target.closest('[data-use]')) { usePhoto(true); return; }
+      if (e.target.closest('[data-use-trades]')) { usePhoto(false); close('pbe-setup'); if (app.trades) app.trades.open(); return; }   // patch PBTRADES: a pencil sketch → every trade
       if (e.target.closest('[data-use-new]')) { usePhoto(false); }
     };
     const cv = w.querySelector('[data-pcv]');
@@ -660,6 +662,12 @@ export function installEasy(app) {
     body.innerHTML = `<div class="pbe-sec">${list.length ? `<ol class="pbe-ch">${list.map(c => `<li>${esc(c.text)}${c.note ? ` <span class="lab">· ${esc(c.note)}</span>` : ''} <span class="lab">· labor: ${esc(c.labor)} · price: from the Rate Book only</span></li>`).join('')}</ol>` : '<p class="pbe-note">No changes marked yet. Tap a wall, room or door on the plan.</p>'}</div>
       ${need.length ? `<div class="pbe-sec"><div class="pbe-need"><b>Needs info (${need.length})</b><ul>${need.map(n => `<li>${esc(n.label)}</li>`).join('')}</ul></div><button type="button" class="pbe-lnk" data-rq>❓ Answer the remodel questions</button></div>` : ''}`;
     const rq = body.querySelector('[data-rq]'); if (rq) rq.onclick = () => { close('pbe-changes'); remodelAct('qs'); };
+    if (app.trades && !app.customer) {   // patch PBTRADES: the remodel → a draft per trade (demolition included)
+      const sec = document.createElement('div'); sec.className = 'pbe-sec price-only';
+      sec.innerHTML = '<button type="button" class="pbe-b go" style="width:100%" data-trades>📤 Send to Estimate Builder — all trades</button>';
+      sec.querySelector('[data-trades]').onclick = () => { close('pbe-changes'); app.trades.open(); };
+      body.append(sec);
+    }
   }
   E.changesSheet = changesSheet;
 
