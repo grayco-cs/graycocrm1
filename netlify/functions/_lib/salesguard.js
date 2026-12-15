@@ -381,14 +381,15 @@ function make(d){
     cache = cleanBlock(v); cacheAt = now(); return cache;
   }
   /* one decision → the log (+ the counts); never throws */
-  async function record(entry, held){
+  async function record(entry, held, out){   /* patch SUBSIGNUP: out.added = true when `held` was new */
     const at = iso(), day = at.slice(0, 10);
     const e = Object.assign({ at }, entry); ['text', 'why'].forEach(k => { if (e[k]) e[k] = clip(e[k], k === 'text' ? 160 : 300); });
     try { console.log('[salesblock] ' + e.decision + ' · ' + (e.via || '') + ' · ' + (e.phone ? tidy(e.phone) : e.email || '') + ' · ' + (e.why || '')); } catch (x) {}
     try {
       await kvCas(SKEY, v => {
         const st = cleanStore(v);
-        if (held) { if (st.list.some(x => x.id === held.id)) { if (!entry.force) return undefined; } else st.list = st.list.concat([held]).slice(-MAX_HELD); }
+        if (out) out.added = false;
+        if (held) { if (st.list.some(x => x.id === held.id)) { if (!entry.force) return undefined; } else { st.list = st.list.concat([held]).slice(-MAX_HELD); if (out) out.added = true; } }
         st.log = st.log.concat([e]).slice(-MAX_LOG);
         const k = e.decision === 'blocked' ? 'blocked' : e.decision === 'sales' ? 'sales' : e.decision === 'night' ? 'night' : e.decision === 'sub' ? 'subs' : '';
         if (k) { st.counts[k]++; const dd = obj(st.counts.days[day]); dd[k] = (+dd[k] || 0) + 1; st.counts.days[day] = dd; const keys = Object.keys(st.counts.days).sort(); while (keys.length > 31) delete st.counts.days[keys.shift()]; }
@@ -426,7 +427,13 @@ function make(d){
       page: clip(x.page, 200), leadId: s(x.leadId), refile: x.refile || null, status: kind === 'sub' ? 'sub' : 'held' };
     if (kind === 'sales' || kind === 'job') item.hidden = true;   /* patch SPAM2: a job seeker is kept the same way (the count + the 🔒 list) */
     if (x.later) item.later = s(x.later);
-    await record({ decision: kind === 'sub' ? 'sub' : 'sales', via: item.via, phone: item.phone, email: item.email, why, id, text: x.text }, item);
+    const rec = { added: false };
+    await record({ decision: kind === 'sub' ? 'sub' : 'sales', via: item.via, phone: item.phone, email: item.email, why, id, text: x.text }, item, rec);
+    /* patch SUBSIGNUP (owner 12/15: "need to auto email no approval for that"): a NEW sub / supplier with an e-mail gets the portal
+       sign-up invite at once (once per address ever — _lib/subsignup.js); never throws into the intake */
+    if (kind === 'sub' && rec.added && okEmail(item.email) && s(process.env.SUBSIGNUP_AUTO_OFF) !== '1') {
+      try { await require('./subsignup.js').send(item, 'auto', { guard: API }); } catch (e) {}
+    }
     return kind === 'sub' ? 'sub / supplier: ' + why : why;
   }
   /* ── the inbound paths ── */
@@ -523,7 +530,15 @@ function make(d){
     if (item) await record({ decision: status === 'lead' ? 'not-spam' : status, via: 'crm', phone: item.phone, email: item.email, id: item.id, why: status + ' by ' + low(by) });
     return item;
   }
-  return { blockList, blocked, hold, record, screenForm, screenText, screenLeads, screenLead, judge, store, block, unblock, allow, setStatus };
+  /* patch SUBSIGNUP: the portal sign-up invite went out → the held item shows "📨 Invited <date>" */
+  async function setInvited(id, by, at){
+    let item = null;
+    await kvCas(SKEY, v => { const st = cleanStore(v), x = st.list.find(y => y.id === s(id)); if (!x) return undefined; x.invitedAt = s(at) || iso(); x.invitedBy = low(by); item = x; return st; });
+    if (item) await record({ decision: 'invited', via: low(by) === 'auto' ? 'auto' : 'crm', phone: item.phone, email: item.email, id: item.id, why: 'portal sign-up invite e-mailed by ' + low(by) });
+    return item;
+  }
+  const API = { blockList, blocked, hold, record, screenForm, screenText, screenLeads, screenLead, judge, store, block, unblock, allow, setStatus, setInvited };
+  return API;
 }
 let DEF = null;
 function def(){ return DEF || (DEF = make()); }
