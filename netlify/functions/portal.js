@@ -2231,7 +2231,7 @@ async function queueApproval(o){
     try { const d = await crmData(false), jp = o.pid ? findProject(d, o.pid) : null, cu = jp ? null : AM().custOf(d, null, o.meta && o.meta.customer); if (jp || cu) o = AM().addressItem(d, jp, o, cu); } catch (e) {}
   }
   const now = new Date().toISOString();
-  const steps = stepsFor(o.kind, o.pm);
+  const steps = Array.isArray(o.steps) && o.steps.length && o.steps.every(function(x){ return x === 'admin'; }) ? ['admin'] : stepsFor(o.kind, o.pm);   /* patch WELCOMEAPPR: a card that is an admin's only */
   const item = { id: s(o.id), kind: o.kind, title: s(o.title), jobId: s(o.pid), jobName: s(o.jobName), pm: o.pm ? o.pm.name : '', pmEmail: o.pm ? o.pm.email : '', channel: o.channel || 'email',
     to: s(o.to), subject: s(o.subject), html: s(o.html), text: htmlText(o.html), attachments: o.attachments || [], steps: steps, step: steps[0], approvals: [],
     status: 'waiting', createdAt: now, updatedAt: now, meta: o.meta || {} };
@@ -2338,7 +2338,11 @@ async function aqSend(item, now){
   const exp = Date.parse(s(item && item.meta && item.meta.expiresAt));
   if (isFinite(exp) && Date.parse(s(now) || new Date().toISOString()) >= exp) return { ok: false, expired: true, error: 'Expired — ' + (s(item.meta.expireWhy) || 'its time passed') + '. Not sent (never sent late).' };
   /* a send a person approved (or the Feb auto-approve) is never turned into a January card again */
-  return GL().approvedSend(function(){ return aqSend1(item, now); });
+  const go = function(){ return GL().approvedSend(function(){ return aqSend1(item, now); }); };
+  /* patch WELCOMEAPPR (owner 12/15): an approved "Welcome to GrayCo" / portal-invite card made before Jan 1 → exactly its own send passes
+     data-entry mode (pause.js welcomeApprPass checks the date and WELCOME_APPR_OFF); quiet hours, STOP and 🔕 still apply */
+  if (item && item.meta && item.meta.welcomeAppr === true) return CQ().run(CQ().tag() || 'customer', go, { welcomeAppr: s(item.id) });
+  return go();
 }
 async function aqSend1(item, now){
   if (!item || !glCustomerKind(item)) return aqSend0(item, now);
@@ -2910,6 +2914,8 @@ async function approvalAction(body, who){
     return { status: 200, out: { ok: true, sent: true, override: true, item: sn.item, invoiceId: s(((sn.item || {}).meta || {}).invoiceId) } };
   }
   if (it0.status !== 'waiting' && !stale) return { status: 409, out: { ok: false, error: 'Already ' + it0.status + '.', item: it0 } };
+  /* patch WELCOMEAPPR (owner 12/15: "as approvals to admin until January 1"): the until-Jan-1 welcome / portal-invite card — only an admin (by role) decides it */
+  if (it0.meta && it0.meta.welcomeAppr === true && !admin && /^(approve|reject|record)$/.test(op)) return { status: 403, out: { ok: false, adminOnly: true, error: 'Until Jan 1 an admin (Owner 1 or Owner 2) approves the welcome / portal invite.' } };
   /* patch AP4: an item the admins left at their step for 24 hours is the office's too (whoever acts first wins) */
   const mmOk = !admin && !!who && who.marketing === true && it0.mmOk === true && it0.step === 'admin' && (op === 'approve' || op === 'reject');   /* patch MM */
   if (who && who.marketing === true && !mmOk) return { status: 403, out: { ok: false, error: 'This one needs an admin.' } };
@@ -3457,6 +3463,12 @@ async function sendText(to, body){
   if (!s(process.env.PORTAL_TEXT_PROVIDER)) return { ok: false, skipped: 'text-not-set-up' };
   return { ok: false, skipped: 'text-provider-not-built' };
 }
+/* patch WELCOMEAPPR: a job keyed in from old records (data-entry / imported / history / QuickBooks) — never an invite card */
+function waOldRecord(p){
+  const x = p || {};
+  return (!!x.dataEntry && x.dataEntry !== 'false') || !!s(x.dataEnteredAt) || low(x.createdVia) === 'invoice-entry' || x.importedHistory === true || x.historyOnly === true || x.noSend === true || /^QB_/i.test(s(x.id))
+    || /complete|closed|paid|warranty|archiv|cancel|lost|dead|void/.test(low(x.status));
+}
 function isNewJob(p, now){
   const t = Date.parse(s(p.createdAt) || s(p.created)); if (!isFinite(t)) return false;
   return now - t <= (p._ccAuto === true || /^PRJcc_/.test(s(p.id)) ? 30 : 14) * DAY;
@@ -3502,10 +3514,14 @@ function linkMailHtml(v, link, first){
 async function sendLink(pid, event, who){
   const st = await settingsGet();
   if (!st.autoSend) return { ok: true, skipped: 'auto-send is turned off' };
-  /* patch AUTOPANEL: the new-job portal link e-mail is an ⚡ Automations switch (default OFF) */
-  if (!(await require('./_lib/automations.js').isOn('portal_invite_email'))) return Object.assign({ ok: true, skipped: 'new-job portal link e-mail is switched off in ⚡ Automations' }, await require('./_lib/automations.js').held('portal_invite_email', 1, [s(pid)]));
   try { await require('./_lib/golive.js').loadCutoff(); } catch (e) {}
-  if (!inviteAutoLive()) return Object.assign({ ok: true, skipped: 'new-job portal link e-mail waits for the go-live (data-entry mode ends Jan 1)' }, await require('./_lib/automations.js').held('portal_invite_email', 1, [s(pid)]));   /* patch PORTALREVIEW: OFF until data-entry mode ends, whatever the switch says */
+  /* patch WELCOMEAPPR (owner 12/15: "let the … customer portals send out … as approvals to admin until January 1"): before the go-live the
+     new-job portal invite is never sent by itself — it becomes ONE ✅ Approvals card for an admin (whatever the ⚡ switch says: the admin's
+     tap is the approval). From the go-live on: the switch and the automatic rule below, as before. WELCOME_APPR_OFF=1 → held as before. */
+  const wa = (function(){ try { return require('./_lib/golive.js').welcomeApprOn(); } catch (e) { return false; } })();
+  /* patch AUTOPANEL: the new-job portal link e-mail is an ⚡ Automations switch (default OFF) */
+  if (!wa && !(await require('./_lib/automations.js').isOn('portal_invite_email'))) return Object.assign({ ok: true, skipped: 'new-job portal link e-mail is switched off in ⚡ Automations' }, await require('./_lib/automations.js').held('portal_invite_email', 1, [s(pid)]));
+  if (!wa && !inviteAutoLive()) return Object.assign({ ok: true, skipped: 'new-job portal link e-mail waits for the go-live (data-entry mode ends Jan 1)' }, await require('./_lib/automations.js').held('portal_invite_email', 1, [s(pid)]));   /* patch PORTALREVIEW: OFF until data-entry mode ends, whatever the switch says */
   const now = Date.now();
   const data = await crmData(true);
   const p = findProject(data, pid);
@@ -3514,6 +3530,7 @@ async function sendLink(pid, event, who){
   if (!jaAllows(data, p, 'portalLink')) return { ok: true, skipped: 'the portal link is turned off for this job', off: 'portalLink' };   /* patch JA */
   if (!jaAllows(data, p, 'portalInvite')) return { ok: true, skipped: 'the portal invite is turned off for this job', off: 'portalInvite' };
   if (!isNewJob(p, now)) return { ok: true, skipped: 'not a new job' };
+  if (wa && waOldRecord(p)) return { ok: true, skipped: 'a keyed-in / imported job (data-entry) — no invite card' };   /* patch WELCOMEAPPR: old work being entered never makes a card */
   try { if (await require('./_lib/welcome.js').covers(pid)) return { ok: true, skipped: 'the customer welcome carries this job\'s portal link (patch WELCOME)' }; } catch (e) {}   /* patch WELCOME: never a second portal e-mail */
   const token = await createFor(pid, who || 'auto: new job');
   const rr = await fetch(sbUrl() + '/rest/v1/gc_portal?select=sent_at,sent_via,link_todo_at&token=eq.' + encodeURIComponent(token), { headers: H() });
@@ -3526,7 +3543,7 @@ async function sendLink(pid, event, who){
   /* patch CUSTREACH: the invite goes only while the customer has never signed in, the way they want (a text invite if they prefer text) */
   let ir = null; try { ir = await CR().routeFor(data, p, 'portal_invite', { email: okEmail ? to : '' }); } catch (e) { ir = null; }
   if (ir && ir.route === 'none') return { ok: true, skipped: 'already signs in to the portal — no invite' };
-  if (ir && ir.route === 'text' && !approvalNeeded('portal_link')) {
+  if (ir && ir.route === 'text' && !wa && !approvalNeeded('portal_link')) {
     const nowT = new Date(now).toISOString();
     const c0 = await fetch(sbUrl() + '/rest/v1/gc_portal?token=eq.' + encodeURIComponent(token) + '&sent_at=is.null', { method: 'PATCH', headers: H({ Prefer: 'return=representation' }), body: JSON.stringify({ sent_at: nowT, sent_via: 'text' }) });
     const g0 = c0.ok ? await c0.json().catch(function(){ return []; }) : [];
@@ -3535,7 +3552,7 @@ async function sendLink(pid, event, who){
     if (!tx.ok) { await fetch(sbUrl() + '/rest/v1/gc_portal?token=eq.' + encodeURIComponent(token), { method: 'PATCH', headers: H({ Prefer: 'return=minimal' }), body: JSON.stringify({ sent_at: null, sent_via: null }) }); return { ok: false, retry: true, error: 'The text did not go out (' + s(tx.why) + ').' }; }
     return { ok: true, sent: 'text', sentAt: nowT };
   }
-  if ((!okEmail && !(ir && ir.route === 'text')) || !s(process.env.RESEND_API_KEY) || mailOff() || approvalNeeded('portal_link')) {
+  if ((!okEmail && !(ir && ir.route === 'text')) || !s(process.env.RESEND_API_KEY) || mailOff() || wa || approvalNeeded('portal_link')) {
     if (row.link_todo_at) return { ok: true, todo: true, approval: needsApproval(), already: true };
     const c = await fetch(sbUrl() + '/rest/v1/gc_portal?token=eq.' + encodeURIComponent(token) + '&link_todo_at=is.null', { method: 'PATCH', headers: H({ Prefer: 'return=representation' }), body: JSON.stringify({ link_todo_at: new Date(now).toISOString() }) });
     const got = c.ok ? await c.json().catch(function(){ return []; }) : [];
@@ -3543,8 +3560,10 @@ async function sendLink(pid, event, who){
     const name = view.customer.name || p.client || 'the customer';
     const apprL = (okEmail || !!(ir && ir.route === 'text')) && s(process.env.RESEND_API_KEY) && !mailOff();   /* patch CUSTREACH: a text invite needs no e-mail */
     if (apprL) {
-      const q = await queueApproval({ id: 'appr_link_' + pid, kind: 'portal_link', pid: pid, jobName: p.name, pm: pmOf(data, p), to: to,
-        subject: 'Your GrayCo project page — ' + (view.job.name || 'your job'), html: linkMailHtml(view, LINK_PH, starterFirst(data, p)), attachments: [], meta: {} });
+      const q = await queueApproval(Object.assign({ id: 'appr_link_' + pid, kind: 'portal_link', pid: pid, jobName: p.name, pm: pmOf(data, p), to: to,
+        subject: 'Your GrayCo project page — ' + (view.job.name || 'your job'), html: linkMailHtml(view, LINK_PH, starterFirst(data, p)), attachments: [], meta: {} },
+        wa ? { title: '🏠 Customer portal invite (until Jan 1 — an admin approves) — ' + s(view.job.name || p.name), steps: ['admin'],
+          meta: { welcomeAppr: true, note: 'Owner 12/15: until Jan 1 the new-job portal invite waits for an admin. Approve & send sends it even while data-entry mode is on (7 PM–7 AM it waits for 7 AM). Don\'t send keeps it archived here.' } } : {}));   /* patch WELCOMEAPPR */
       return { ok: true, todo: true, approval: true, queued: !!q };
     }
     await officeTodo('portal_link_' + pid, (apprL ? 'Approve & send portal link to ' : 'Send portal link to ') + name,

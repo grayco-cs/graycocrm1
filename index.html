@@ -134287,7 +134287,7 @@ async function openDocs(pid){
 var statusCache = {};
 function lastViewed(pid, el){
   var c = statusCache[pid];
-  function show(v){ if (el) el.textContent = v ? 'Opened ' + ago(v) : 'Not opened yet'; }
+  function show(v){ if (el) el.textContent = v ? 'Opened ' + ago(v) : 'Not opened yet'; try { if (window._gcWelcomeAppr) window._gcWelcomeAppr.seen(pid, v, el); } catch (e) {} }   /* patch WELCOMEAPPR: the PM portal panel */
   if (c && Date.now() - c.at < 5 * 60e3) { show(c.v); return; }
   api({ action: 'status', projectId: String(pid) }).then(function(r){ if (r.ok) { statusCache[pid] = { at: Date.now(), v: r.data.lastViewedAt || null }; show(r.data.lastViewedAt); } });
 }
@@ -140266,7 +140266,7 @@ var AP4K_ADMIN = ["lead_source","lead_source_adj","offer_letter","refcredit","re
 var AP4K_ADMIN_RE = /payroll|pay_?run|pay_?stub|paycheck|pay_?week|pay_?change|pay_?rate|raise|wage|bank|cash|owner_?draw|^draw|delete|merge|staff|access|permission|role|override/, AP4K_PREFIX = /^sign_[a-z0-9_]+$/;
 function ap4kKind(x){ return low(x && typeof x === 'object' ? x.kind : x); }
 function adminOnlyKind(x){ var k = ap4kKind(x), m = (x && typeof x === 'object' && x.meta) || {}; return AP4K_ADMIN.indexOf(k) >= 0 || AP4K_ADMIN_RE.test(k) || m.payroll === true || m.adminOnly === true || !!(x && typeof x === 'object' && x.adminOnly === true); }
-function officeKind(x){ if(adminOnlyKind(x)) return false; var k = ap4kKind(x); return AP4K_OFFICE.indexOf(k) >= 0 || AP4K_PREFIX.test(k); }
+function officeKind(x){ if(adminOnlyKind(x)) return false; if(x && typeof x === 'object' && x.meta && x.meta.welcomeAppr === true) return false;   /* patch WELCOMEAPPR: until Jan 1 an admin's */ var k = ap4kKind(x); return AP4K_OFFICE.indexOf(k) >= 0 || AP4K_PREFIX.test(k); }
 function officeTakes(x){ return !!(x && officeMe() && officeKind(x)); }
 window._gcApOfficeKind = officeKind; window._gcApAdminOnlyKind = adminOnlyKind; window._gcApOfficeTakes = officeTakes;
 function waitingOnMe(x){
@@ -183569,6 +183569,7 @@ function rowHtml(r, now, where){
     + (W._gcApprovalChip ? W._gcApprovalChip(r) : '')   /* patch APPRORDER */
     + '<div class="apx-t">' + r.icon + ' <span class="apx-kl">' + esc(r.kindL) + '</span> · ' + esc(r.title) + '</div>'
     + (r.job ? '<div class="apx-j">🏗 ' + esc(r.job) + '</div>' : '')
+    + (W._gcWelcomeAppr && W._gcWelcomeAppr.rowHtml ? W._gcWelcomeAppr.rowHtml(r) : '')   /* patch WELCOMEAPPR: the welcome / portal-invite card — who + the message */
     + (W._gcCardSrc ? W._gcCardSrc.rowHtml(r) : '')   /* patch CARDSRC: On hold banner + Made by */
     + (r.src === 'queue' && W._gcApprSay && r.approve ? (function(){ var x = null; try { x = queue().filter(function(y){ return s(y.id) === s(r.id); })[0]; } catch (e) {} var t = x ? W._gcApprSay(x, /Approve & send|portal/.test(s(r.approve.l))) : ''; return t ? '<div class="apx-say" style="font-size:13px;color:#0f172a;background:#f1f5f9;border-radius:8px;padding:6px 8px;margin:4px 0">' + esc(t) + '</div>' : ''; })() : '')   /* patch APPTCONF */
     + apmLine(r)   /* patch APPRPM */
@@ -330790,6 +330791,7 @@ try { console.log('[GC] Xactimate / MICA buttons (patch XACTBTN): _gcXactBtn.sta
 <script src="estloop.js"></script>   <!-- patch ESTLOOP: estimate → Pipeline only through ✅ Approvals; Bidding until an estimate is posted -->
 <script src="rowfix.js"></script>   <!-- patch ROWFIX: Projects rows, their decorations and clicks resolve by job id -->
 <script src="lowbid-core.js"></script>   <!-- patch LOWBID: low-bid rules + the thresholds block (pure; the test uses the same file) -->
+<script src="welcomeappr-ui.js"></script>   <!-- patch WELCOMEAPPR (__GC_PATCH_WELCOMEAPPR__): 👷 PM portal panel on jobs whose customer uses the portal + the To-Do nudge -->
 <script src="lowbid-ui.js"></script>   <!-- patch LOWBID (__GC_PATCH_LOWBID__): 📉 Low-bid check in the builder, the warning sheet before send / submit / a typed bid amount, 🔎 Check past bids -->
 <script id="gc-patch-statelic">
 /* __GC_PATCH_STATELIC__ — patch STATELIC (owner 12/11: "when making estimate in CRM make sure we have the correct license number for the

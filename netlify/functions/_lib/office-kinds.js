@@ -68,6 +68,7 @@ function isAdminOnly(x){
 }
 function isOfficeKind(x){
   if (isAdminOnly(x)) return false;
+  if (x && typeof x === 'object' && x.meta && x.meta.welcomeAppr === true) return false;   /* patch WELCOMEAPPR: until Jan 1 the welcome / portal-invite card is an admin's (not 'owner-only' — it stays Low risk) */
   const k = kindOf(x); return !!(OK[k] || OFFICE_PREFIX.test(k));
 }
 module.exports = { OFFICE_KINDS: OFFICE_KINDS, ADMIN_ONLY_KINDS: ADMIN_ONLY_KINDS, ADMIN_ONLY_RE: ADMIN_ONLY_RE, OFFICE_PREFIX: OFFICE_PREFIX, isOfficeKind: isOfficeKind, isAdminOnly: isAdminOnly };

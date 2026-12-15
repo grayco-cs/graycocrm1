@@ -62,6 +62,15 @@ function apptWelcomePass(){
   if (apptWelcomeOff()) return false;
   try { const c = require('./custquiet.js').ctx(); return !!(c && c.meta && c.meta.apptWelcome); } catch (e) { return false; }
 }
+/* patch WELCOMEAPPR (owner 12/15: "Let the welcome to Grayco texts and customer portals send out but keep all other auto texts and emails
+   until January 1 … as approvals to admin"): an ADMIN-APPROVED "👋 Welcome to GrayCo" or customer-portal invite card (portal.js aqSend marks
+   exactly that one send with custquiet meta { welcomeAppr: <card id> }) passes data-entry mode — only before the Jan 1 end date (from then
+   on the normal rules apply), never when WELCOME_APPR_OFF=1. Everything after this guard still applies (STOP, 🔕, quiet hours 7 PM–7 AM). */
+function welcomeApprOff(){ return /^(1|true|yes|on)$/i.test(s(process.env.WELCOME_APPR_OFF).trim()); }
+function welcomeApprPass(){
+  if (welcomeApprOff() || !(_clock.now() < ENDS_AT)) return false;
+  try { const c = require('./custquiet.js').ctx(); return !!(c && c.meta && c.meta.welcomeAppr); } catch (e) { return false; }
+}
 
 function s(v){ return v == null ? '' : String(v); }
 function envHosts(){
@@ -226,6 +235,7 @@ async function guardedFetch(raw, url, opts){
      is not a customer send: its e-mail and its text go in data-entry mode. Customer sends stay blocked. */
   if (c && (c.mail || c.twilio) && safetyTag() === 'trade' && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (sub / supplier invite)'); } catch (e) {} c = null; }
   if (c && (c.mail || c.twilio) && apptWelcomePass() && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (first-appointment welcome, owner 12/10)'); } catch (e) {} c = null; }   /* patch APPTWELCOME */
+  if (c && (c.mail || c.twilio) && welcomeApprPass() && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (admin-approved welcome / portal invite card, owner 12/15)'); } catch (e) {} c = null; }   /* patch WELCOMEAPPR */
   if (c && c.push && safetyTag() === 'staff') c = null;   /* AWAY: a staff phone push */
   if (c && c.twilio && PASS_TAGS[safetyTag()] && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (tagged ' + safetyTag() + ')'); } catch (e) {} c = null; }
   if (c && await isPaused()) {
@@ -334,8 +344,8 @@ function install(){
   return module.exports;
 }
 /* for code that holds its own fetch: true when this send must be skipped right now */
-async function shouldSkip(url, opts){ const c = classify(url, opts); if (c && c.twilio && PASS_TAGS[safetyTag()]) return false; if (c && c.mail && (safetyTag() === 'reply' || safetyTag() === 'subdoc')) return false; if (c && (c.mail || c.twilio) && safetyTag() === 'trade') return false; if (c && (c.mail || c.twilio) && apptWelcomePass()) return false; return !!(c && await isPaused()); }
+async function shouldSkip(url, opts){ const c = classify(url, opts); if (c && c.twilio && PASS_TAGS[safetyTag()]) return false; if (c && c.mail && (safetyTag() === 'reply' || safetyTag() === 'subdoc')) return false; if (c && (c.mail || c.twilio) && safetyTag() === 'trade') return false; if (c && (c.mail || c.twilio) && apptWelcomePass()) return false; if (c && (c.mail || c.twilio) && welcomeApprPass()) return false; return !!(c && await isPaused()); }
 
 /* patch PORTALFIX: did pause.js answer this send itself (skipped — NOT sent, nothing queued)? Callers report "held", never "e-mailed". */
 function heldAnswer(r){ try { return !!(r && r.headers && typeof r.headers.get === 'function' && s(r.headers.get('x-gc-paused')) === '1'); } catch (e) { return false; } }
-module.exports = { install, isPaused, heldAnswer, why, reset, classify, staffOnly, shouldSkip, KEY, PASS_TAGS, ENDS_AT, ENDS_LABEL, autoEnded, apptWelcomeOff, apptWelcomePass, _clock, _t: { readFlag, addrList, fakeResponse, sendKind, logSend } };
+module.exports = { install, isPaused, heldAnswer, why, reset, classify, staffOnly, shouldSkip, KEY, PASS_TAGS, ENDS_AT, ENDS_LABEL, autoEnded, apptWelcomeOff, apptWelcomePass, welcomeApprOff, welcomeApprPass, _clock, _t: { readFlag, addrList, fakeResponse, sendKind, logSend } };
