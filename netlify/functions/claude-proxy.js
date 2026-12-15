@@ -85,7 +85,8 @@ exports.handler = async function(event, context) {
   }
 
   // Only signed-in GrayCo staff may spend the Anthropic key.
-  const who = await gcStaffAuth(event);
+  let who = await gcStaffAuth(event);
+  try { who = await require('./_lib/mm.js').orStaff(who, event); } catch (e) {}   /* patch MKTBUTTONS: or the Marketing Manager (the Marketing tab's writer) */
   if(!who.ok) return { statusCode: who.statusCode, headers, body: JSON.stringify({error:{type:'auth', message: who.error}}) };
 
   const apiKey = process.env.ANTHROPIC_API_KEY;
