@@ -19,6 +19,8 @@
                                                 (a DRY build — nothing saved on the job, nothing posted or sent) vs. the proposal's scope
                                                 lines (words only, amounts dropped) → scope % / quantity hits / false extras, kept for the trend
      GET  ?accuracy=1                           the saved 🧪 runs (Owners / admins)
+     GET  ?specmats=<bid job id>                patch SPECMATS: the specified materials read from the plans (every line, hidden ones marked)
+     POST {op:'specmats', jobId, id, hidden|item|spec|ref|subs|trade|reset}   hide / edit one line → the subs' copy on the job follows
    ========================================================================== */
 'use strict';
 require('./_lib/pause').install();
@@ -116,6 +118,7 @@ exports.handler = async function(event){
       if (q.targets) return J(200, await IO.targets(s(q.targets).split(','), w), C);
       if (q.settings) return J(200, { ok: true, settings: await IO.settings(), master: P.masterList() }, C);
       if (q.accuracy) { const r = await accuracyList(w); return J(r.code || 200, r.code ? { error: r.error } : r, C); }   /* patch ESTFIX6 */
+      if (q.specmats) return J(200, await IO.specView(s(q.specmats)), C);   /* patch SPECMATS: the specified materials, staff list */
       if (!s(q.job)) return J(400, { error: 'Which bid job?' }, C);
       const r = await IO.view(s(q.job), w); return J(r.code || 200, r.code ? { error: r.error } : r, C);
     }
@@ -134,6 +137,7 @@ exports.handler = async function(event){
       else { let bg = false; try { bg = await D.handOff({ type: 'planscope.build', jobId: s(b.jobId), by: s(w.name || w.email) }); } catch (e) { bg = false; }
         r = bg ? { ok: true, started: true, background: true } : Object.assign({ started: true, background: false }, await IO.build(s(b.jobId), { by: s(w.name || w.email) })); }
     }
+    else if (b.op === 'specmats') r = await IO.specSave(w, b);   /* patch SPECMATS: ✕ Hide / ✎ Edit one line (the edit wins over a re-read) */
     else if (b.op === 'save') r = await IO.saveDrafts(w, b);
     else if (b.op === 'publish') r = await IO.publishNow(w, b);
     else if (b.op === 'pick') r = await IO.pick(w, b);

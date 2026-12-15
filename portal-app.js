@@ -669,6 +669,28 @@ function intentBox(j){   /* patch BIDREMIND2: ✋ I'm bidding / 🚫 Not bidding
   function set(v){ api('p-bid-intent', { jobId: j.id, intent: v }).then(function(){ j.intent = v; paint(); toast(t('brSaved')); try { paintBids(); } catch (e) {} }, function(e){ toast(e.message, true); }); }
   paint(); return box;
 }
+/* patch SPECMATS (owner 12/15): the materials the plans / specs specify for the sub's trade (j.specMaterials from p-bidjobs — their trades only):
+   item — spec — (where it is written) + an "Or equal" / "No substitutions" chip. No quantities, no prices (the server strips them). */
+function smNorm(v){ return String(v || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim(); }
+function smSame(a, b){ a = smNorm(a); b = smNorm(b); return !!a && !!b && (a === b || a.indexOf(b) > -1 || b.indexOf(a) > -1); }
+function smList(g){
+  var es = LANG === 'es';
+  return h('ul', { class: 'smlist', style: 'margin:4px 0 0;padding-left:18px' }, (g.lines || []).map(function(l){
+    return h('li', { 'data-specmat': l.item, style: 'margin:3px 0' }, [h('b', { text: l.item }), l.spec ? h('span', { text: ' — ' + l.spec }) : null, l.ref ? h('span', { class: 'muted', text: ' (' + l.ref + ')' }) : null,
+      l.subs ? h('span', { class: 'smchip', 'data-specsubs': l.subs, style: 'display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;' + (l.subs === 'no substitutions' ? 'background:#fdeceb;color:#a5332a' : 'background:#e8f5ec;color:#22743d'), text: l.subs === 'no substitutions' ? (es ? 'Sin sustituciones' : 'No substitutions') : (es ? 'O igual' : 'Or equal') }) : null,
+      l.upd ? h('span', { class: 'muted', 'data-specupd': l.upd, text: ' · ' + (es ? 'Actualizado por ' : 'Updated by ') + l.upd }) : null]); }));
+}
+function smAdd(j, kids){
+  var es = LANG === 'es';
+  (j.specMaterials || []).forEach(function(g){
+    if (!(g.lines || []).length) return;
+    var box = null; kids.forEach(function(k){ if (!box && k && k.getAttribute && k.hasAttribute('data-tradescope') && smSame(k.getAttribute('data-tradescope'), g.trade)) box = k; });
+    if (box && !g.noScope) { box.appendChild(h('div', { 'data-specmats': g.trade, style: 'margin-top:6px' }, [h('b', { text: es ? 'Materiales especificados' : 'Specified materials' }), smList(g)])); return; }
+    var at = 0; kids.forEach(function(k, i){ if (k && k.getAttribute && k.hasAttribute('data-tradescope')) at = i + 1; });
+    if (!at) kids.forEach(function(k, i){ if (!at && k && k.tagName === 'DL') at = i + 1; });
+    kids.splice(at || kids.length, 0, h('div', { class: 'box', 'data-specmats': g.trade, 'data-specmats-noscope': '1' }, [h('b', { text: (es ? 'Materiales para ' : 'Materials for ') + g.trade }), smList(g)]));
+  });
+}
 function bidSheet(j){
   var D = BIDS || {}, docs = D.docs || {}, b = j.myBid, kids = [];
   try { api('p-bid-view', { jobId: j.id }).catch(function(){}); } catch (e) {}   /* patch BIDREMIND2: opened → the bid-due reminders */
@@ -682,6 +704,7 @@ function bidSheet(j){
     j.tradesSought ? h('dt', { text: t('tradesLbl') }) : null, j.tradesSought ? h('dd', { text: j.tradesSought }) : null]));
   (j.tradeScopes || []).forEach(function(x){ kids.push(h('div', { class: 'box', 'data-tradescope': x.trade || '' }, [h('b', { text: t('yourTradeScope') + (x.trade ? ' — ' + x.trade : '') }), x.scope ? h('p', { class: 'pre', text: x.scope }) : null].concat((x.files || []).map(function(f){   /* patch PLANREQ-C: the trade's scope files */
     return h('div', { class: 'doc', 'data-scopefile': f.name }, [h('span', { text: /pdf/.test(f.type) ? '📄' : /image/.test(f.type) ? '🖼️' : /sheet|excel|csv/.test(f.type) ? '📊' : /word/.test(f.type) ? '📝' : '📎' }), h('span', { class: 'grow' }, [h('span', { class: 'n', text: f.name })]), h('a', { class: 'btn', href: f.url, target: '_blank', rel: 'noopener', 'data-pfile': j.id, text: t('open') })]); })))); });
+  smAdd(j, kids);   /* patch SPECMATS: the specified materials for their trade — inside its scope box, or in the scope's place when none is written */
   [['scopeLbl', j.scope], ['specsLbl', j.specifications], ['notesLbl', j.notes]].forEach(function(r){ if (r[1]) kids.push(h('div', { class: 'box' }, [h('b', { text: t(r[0]) }), h('p', { class: 'pre', text: r[1] })])); });
   if ((j.plansLinks || []).length || (j.plans || []).length) kids.push(h('div', { class: 'box', 'data-bidplans': '1' }, [h('b', { text: t('plansLbl') }), planLinks(j), zipBtn(j)].concat((j.plans || []).map(function(f){
     return h('div', { class: 'doc' }, [h('span', { text: /pdf/.test(f.type) ? '📄' : /image/.test(f.type) ? '🖼️' : '📎' }), h('span', { class: 'grow' }, [h('span', { class: 'n', text: f.name }), f.category ? h('span', { class: 'muted', text: f.category }) : null]), h('a', { class: 'btn', href: f.url, target: '_blank', rel: 'noopener', 'data-pfile': j.id, text: t('open') }), h('a', { class: 'btn sm', href: f.url, rel: 'noopener', 'data-pfile': j.id, 'data-pfile-dl': '1', text: '⬇' })]); }))));

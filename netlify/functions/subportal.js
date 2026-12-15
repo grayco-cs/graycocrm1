@@ -143,6 +143,7 @@ function subJobView(j, trades, planItems){
   if (v.notes) v.notes = V.notesFor(v.notes, hidLinks.concat(s(j.sourceLink) && !arr(v.plansLinks).some(function(l){ return s(l.url) === s(j.sourceLink); }) ? [{ url: j.sourceLink }] : []));
   delete v.sourceLink; delete v.leadInbox; delete v._estAuto;
   delete v.planRoom; delete v.planRoomSet;   /* patch BIDFORM: the 📐 plan room read (its document list — bid forms among them — and snippets) is staff only */
+  try { require('./_lib/specmats.js').forSub(v, j, mine); } catch (e) { delete v.specMats; delete v.specMaterials; }   /* patch SPECMATS: the materials the plans specify, for their trades (in the scope's place when none is written) */
   /* patch BIDSITE3 (owner 11/20: "never show GrayCo pricing to subs/suppliers"): no GrayCo price / cost / margin field on a job ever leaves */
   GC_PRICE_FIELDS.forEach(function(k){ delete v[k]; }); delete v.resultMailed; delete v.dueReminderAt;
   if (v.materialList) v.materialList = noPrices(v.materialList);
@@ -279,17 +280,19 @@ async function scopePack(who, body, ctx){
   const title = s(v.title || v.name || v.jobName) || 'Bid job';
   const trades = arr(v.tradeScopes).filter(function(ts){ return s(ts.scope) || arr(ts.files).some(okF); }).map(function(ts){ return { trade: s(ts.trade) || 'Scope', text: noQty(noPrices(ts.scope)), files: arr(ts.files).filter(okF).map(fileOf) }; });
   const jobScope = noQty(noPrices(v.scope)), docs = arr(v.scopeDocs).filter(okF).map(fileOf);
+  let SMP = { forTrade: function(){ return []; }, extra: [] }; try { SMP = require('./_lib/specmats.js').packOf(v); } catch (e) {}   /* patch SPECMATS: their trade's specified materials (in the scope's place when none is written) */
+  SMP.extra.forEach(function(x){ trades.push(x); });
   const PM = require('../../planmeasure-core.js'), day = new Date().toISOString().slice(0, 10);
   const lines = function(list, withJob){ const L = [['B', 'Scope of work — ' + title], ['', 'From GrayCo Construction Services · ' + day]];
     if (withJob && jobScope) { L.push(['', '']); L.push(['B', 'Job scope']); jobScope.split('\n').forEach(function(x){ L.push(['', x]); }); }
-    list.forEach(function(ts){ L.push(['', '']); L.push(['B', ts.trade]); (ts.text || '(see the attached scope file)').split('\n').forEach(function(x){ L.push(['', x]); }); if (ts.files.length) L.push(['', 'Files: ' + ts.files.map(function(f){ return f.name; }).join(', ')]); });
+    list.forEach(function(ts){ L.push(['', '']); L.push(['B', ts.trade]); if (!ts.mats) (ts.text || '(see the attached scope file)').split('\n').forEach(function(x){ L.push(['', x]); }); (ts.mats || SMP.forTrade(ts.trade)).forEach(function(x){ L.push(x); }); if (ts.files.length) L.push(['', 'Files: ' + ts.files.map(function(f){ return f.name; }).join(', ')]); });
     if (withJob && docs.length) { L.push(['', '']); L.push(['B', 'Scope documents']); docs.forEach(function(f){ L.push(['', f.name]); }); }
     return L; };
   const b64 = function(t){ return Buffer.from(t, 'latin1').toString('base64'); }, safeN = function(t){ return s(t).replace(/[^\w .-]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'scope'; };
   const pdfs = [];
   if (jobScope || trades.length) pdfs.push({ name: 'Scopes - ' + safeN(title) + '.pdf', label: 'all', pdf: b64(PM.makePdf(lines(trades, true))) });
   if (trades.length > 1) trades.forEach(function(ts){ pdfs.push({ name: 'Scope - ' + safeN(ts.trade) + ' - ' + safeN(title) + '.pdf', label: ts.trade, pdf: b64(PM.makePdf(lines([ts], false))) }); });
-  return { ok: true, jobId: jobId, title: title, jobScope: jobScope, trades: trades, docs: docs, pdfs: pdfs };
+  return { ok: true, jobId: jobId, title: title, jobScope: jobScope, trades: trades.map(function(ts){ return { trade: ts.trade, text: ts.text, files: ts.files, materials: (ts.mats || SMP.forTrade(ts.trade)).filter(function(x){ return !x[0]; }).map(function(x){ return x[1]; }) }; }), docs: docs, pdfs: pdfs };
 }
 async function fileUrl(who, body, ctx){
   const jobId = s(body.jobId), ref = s(body.fileRef);
@@ -1556,6 +1559,7 @@ async function saveCollection(who, key, upsert, del, ctx){
         if (key === 'jobs') {   /* patch LD2: a draft stays a draft until "Publish to bid portal" */
           const old = existing[rec.id] && existing[rec.id].data;
           if (old && bfHide[rec.id]) keepStaffJobFiles(rec, old);   /* patch BIDFORM: staff who were not shown a job's bid forms never save them away */
+          if (old && old.specMats !== undefined) rec.specMats = old.specMats; else delete rec.specMats;   /* patch SPECMATS: the server's (the plan read + staff edits in the CRM) — never from a page */
           const publish = rec._publish === true; delete rec._publish;
           const resPub = rec._resPublic === true; delete rec._resPublic;   /* patch BIDKINDS: staff picked 🌐 Public for a new residential job */
           if (old) ['leadInbox', 'specDocs', 'sourceLink', 'createdBy', 'createdByName', 'createdAt', 'resultMailed', 'dueReminderAt', 'dueSetAt', 'dueSetBy', 'dueSetVia', 'dueNotify', 'dueAutoAt'].forEach(function(k){ if (rec[k] === undefined && old[k] !== undefined) rec[k] = old[k]; });   /* + patch BIDSITE3: the e-mail stamps */
