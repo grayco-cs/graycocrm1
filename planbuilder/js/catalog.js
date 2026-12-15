@@ -98,6 +98,19 @@ const BASE_CATALOG = [
   P('el-recessed', 'electrical', 'object', 'Recessed LED light', 'EA', 28, 85, '#ffffff', { w: 0.5, d: 0.5, h: 0.1, elev: 8.9, objType: 'cyl' }),
   P('el-fan', 'electrical', 'object', 'Ceiling fan w/ light', 'EA', 220, 160, '#7a6a58', { w: 4.3, d: 4.3, h: 0.6, elev: 8, objType: 'cyl' }),
   P('el-panel', 'electrical', 'object', 'Electrical panel 200A', 'EA', 1400, 2200, '#9aa0a6', { w: 1.2, d: 0.4, h: 3, elev: 3, objType: 'box' }),
+  // patch PBTRADES: devices to count on the plan for the electrical takeoff (GElecCalc) and HVAC registers. No price and no labor
+  // on purpose: prices come only from the CRM's Rate Book / Products; labor is "Sub needed".
+  P('el-recep', 'electrical', 'object', 'Duplex receptacle', 'EA', 0, 0, '#f4f1ea', { w: 0.35, d: 0.2, h: 0.4, elev: 1.2, objType: 'box', priceNeeded: true, laborNeeded: true }),
+  P('el-gfci', 'electrical', 'object', 'GFCI receptacle', 'EA', 0, 0, '#f4f1ea', { w: 0.35, d: 0.2, h: 0.4, elev: 3.6, objType: 'box', priceNeeded: true, laborNeeded: true }),
+  P('el-wp', 'electrical', 'object', 'Weatherproof receptacle (outside)', 'EA', 0, 0, '#d8d8d2', { w: 0.4, d: 0.25, h: 0.45, elev: 1.5, objType: 'box', priceNeeded: true, laborNeeded: true }),
+  P('el-switch', 'electrical', 'object', 'Light switch (single-pole)', 'EA', 0, 0, '#f4f1ea', { w: 0.3, d: 0.2, h: 0.4, elev: 4, objType: 'box', priceNeeded: true, laborNeeded: true }),
+  P('el-switch3', 'electrical', 'object', 'Light switch (3-way)', 'EA', 0, 0, '#efe9dc', { w: 0.3, d: 0.2, h: 0.4, elev: 4, objType: 'box', priceNeeded: true, laborNeeded: true }),
+  P('el-dimmer', 'electrical', 'object', 'Dimmer switch', 'EA', 0, 0, '#efe9dc', { w: 0.3, d: 0.2, h: 0.4, elev: 4, objType: 'box', priceNeeded: true, laborNeeded: true }),
+  P('el-smoke', 'electrical', 'object', 'Smoke alarm', 'EA', 0, 0, '#ffffff', { w: 0.5, d: 0.5, h: 0.15, elev: 8.8, objType: 'cyl', priceNeeded: true, laborNeeded: true }),
+  P('el-smokeco', 'electrical', 'object', 'Smoke / CO alarm', 'EA', 0, 0, '#ffffff', { w: 0.5, d: 0.5, h: 0.15, elev: 8.8, objType: 'cyl', priceNeeded: true, laborNeeded: true }),
+  P('el-bathfan', 'electrical', 'object', 'Bath exhaust fan', 'EA', 0, 0, '#e8e8e4', { w: 0.9, d: 0.9, h: 0.3, elev: 8.7, objType: 'box', priceNeeded: true, laborNeeded: true }),
+  P('hv-supply', 'appliance', 'object', 'HVAC supply register', 'EA', 0, 0, '#c9ced3', { w: 1, d: 0.5, h: 0.1, elev: 8.9, objType: 'box', priceNeeded: true, laborNeeded: true }),
+  P('hv-return', 'appliance', 'object', 'HVAC return grille', 'EA', 0, 0, '#aeb4ba', { w: 2, d: 1, h: 0.1, elev: 8.9, objType: 'box', priceNeeded: true, laborNeeded: true }),
   // Furniture (for presentation only; zero price by default)
   P('fn-sofa', 'furniture', 'object', 'Sofa (display only)', 'EA', 0, 0, '#5b6b7d', { w: 7, d: 3, h: 2.8, objType: 'box' }),
   P('fn-bed-q', 'furniture', 'object', 'Queen bed (display only)', 'EA', 0, 0, '#e0d6c8', { w: 5, d: 6.7, h: 2, objType: 'box' }),

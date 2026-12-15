@@ -380,6 +380,7 @@ export class View3D {
     if (this.opts.highlightNew || this.opts.damage) this._markRoofs();
     if (this.opts.holo) this._holoize();
     try { applyLayers(this); } catch (e) { console.warn(e); }   // layers: show / hide / see-through / X-ray (layers.js)
+    try { if (this.app.tradeFilter3d) this.app.tradeFilter3d(this); } catch (e) { console.warn(e); }   // patch PBTRADES: trades on / off (pbtrades.js)
     this._fitShadowsToModel();
     if (this._sel) this.setSelection(this._sel, true);
     if (this.walk) this._walkPrep();
@@ -387,7 +388,7 @@ export class View3D {
   }
 
   // Layers changed (layers.js): show / hide / fade the pieces in place, no rebuild.
-  layersChanged() { if (this.opts.studio) return; applyLayers(this); this.render(); }
+  layersChanged() { if (this.opts.studio) return; applyLayers(this); try { if (this.app.tradeFilter3d) this.app.tradeFilter3d(this); } catch (e) { console.warn(e); } this.render(); }
 
   // ---- phases: Before = existing + what gets torn out; After = existing + new work ----
   showPhase(o) {
