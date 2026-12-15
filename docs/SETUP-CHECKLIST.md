@@ -166,6 +166,7 @@ Because Netlify is linked to GitHub, it goes live by itself. The GitHub **Action
 - [ ] **J4.** **Customer portal:** tell Claude which pieces you want and how you take card payments.
 - [ ] **J5.** **Google Calendar / Drive:** reconnect in the CRM after Part F.
 - [ ] **J6.** **Two-step login** for admins (optional).
+- [ ] **J7.** **Supplier accounts** (owner decision 2026-12-15: "Yes use Home Depot and Lowe's prices monthly" — public prices with source + date until a paid price service is picked). The CRM reads public product pages once a month; pro / trade prices need an account. Each one is also on the office and admin To-Do ("🏪 Supplier accounts to set up"). Sign up with a GrayCo company e-mail, then CRM → Products → 🏬 Supplier prices → Accounts → **Mark connected**. **No password goes in the CRM.** If a supplier later gives an API key for price feeds, it goes in Netlify → Environment variables under: HOMEDEPOT_PRO_ACCOUNT, LOWES_PRO_ACCOUNT, FERGUSON_PRO_ACCOUNT, ABC_SUPPLY_ACCOUNT, GMS_ACCOUNT, LW_SUPPLY_ACCOUNT, SW_PRO_ACCOUNT, FLOORANDDECOR_PRO_ACCOUNT, LILYANN_WHOLESALE_ACCOUNT, LUMENS_TRADE_ACCOUNT, YLIGHTING_TRADE_ACCOUNT, LAMPSPLUS_PRO_ACCOUNT, DESTINATION_TRADE_ACCOUNT, BULBS1000_BUSINESS_ACCOUNT (the list is `SUPPLIER_ACCOUNTS` in `choices-catalog.js`). Delta / Kohler / Moen have no buyer account — buy through Ferguson / Home Depot / Lowe's. **Question for the owner:** which paid price service (if any) should replace the monthly page check?
 
 ---
 
