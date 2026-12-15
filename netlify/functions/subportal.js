@@ -153,6 +153,7 @@ const GC_PRICE_FIELDS = ['estValue', 'estimatedValue', 'estimateValue', 'estimat
 /* a dollar amount typed into a list a sub / supplier sees ("4 RTUs @ $9,000") is taken out */
 function noPrices(t){ return s(t).replace(/(@\s*)?\$\s?\d[\d,]*(\.\d+)?(\s*(ea|each|\/\s*\w+))?/gi, '').replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+$/gm, '').slice(0, 20000); }
 function SV(){ return require('./_lib/subvis.js'); }
+function DPF(){ return require('./_lib/drivepdf.js'); }   /* patch PLANTAKEOFF: Google Drive links → PDF copies on the plan list */
 function PSO(){ return require('./_lib/psoffer.js'); }   /* patch PSOFFER: GrayCo's offer to one sub for one trade */
 /* patch BIDCONTACT: the job is won (the PM is the subs' contact from then on); while bidding / estimating it is not */
 function pmShown(j){ const st = low(j && j.status); return st === 'won' || st === 'awarded' || st === 'active' || st === 'in progress' || !!(j && (j.wonAt || j.awardedAt)); }
@@ -160,6 +161,7 @@ function pmShown(j){ const st = low(j && j.status); return st === 'won' || st ==
 function subPlans(items, job){
   const meta = arr(job && job.plans);
   return arr(items).filter(function(f){
+    if (f && f.drive && !DPF().srcVisible(f, job)) return false;   /* patch PLANTAKEOFF: a Drive copy only while its link is on the job and a sub's (_lib/subvis.js) */
     const m = meta.find(function(x){ return s(x.name) === s(f.name); });
     const flag = m && typeof m.subsVisible === 'boolean' ? m.subsVisible : f.subsVisible;
     return SV().visible(Object.assign({}, f, { subsVisible: flag, category: s(f.category) || s(m && m.category), vis: s(f.vis) || s(m && m.vis) }), 'plan');   /* patch BIDFORM: + 🔒 staff only (a bid form) */
@@ -1292,7 +1294,7 @@ async function loadKey(who, key, ctx){
     if (key === 'jobs') { const tr = who.profile && Array.isArray(who.profile.trades) ? who.profile.trades : [];   /* patch SYS2 */
       const ps = await poSync(Object.keys(sc.jobs).map(function(id){ return sc.jobs[id].data; }), { noAssign: true, by: 'bidpo-sync' });   /* patch BIDPO: the CRM's PO (never a new one from a sub's load) */
       const pi = await planItemsFor(Object.keys(sc.jobs));   /* patch BIDFORM: the plan list's own 🔒 marks */
-      try { await require('./_lib/driveopen.js').sweep(Object.keys(sc.jobs).map(function(id){ return sc.jobs[id].data; }), 4000); } catch (e) {}   /* patch DRIVEOPEN2: their jobs' Drive links open for anyone with the link */
+      try { const jl = Object.keys(sc.jobs).map(function(id){ return sc.jobs[id].data; }); await Promise.all([require('./_lib/driveopen.js').sweep(jl, 4000), DPF().lazy(jl, 3000).catch(function(){ return []; })]); } catch (e) {}   /* patch PLANTAKEOFF: + their jobs' Drive links copied to PDFs (handed off; the page waits ≤ 3 s) */   /* patch DRIVEOPEN2: their jobs' Drive links open for anyone with the link */
       let psoBy = {}; try { psoBy = PSO().forSub(await PSO()._D.ofSub(sc.me), sc.me); } catch (e) { psoBy = {}; }   /* patch PSOFFER: GrayCo's 💲 offers to THIS sub (allow-listed; their own trade only) */
       return phoneGateJobs(await withSupplierMaterials((await estFill(ps.jobs, ctx)).map(function(j){   /* patch CONTACTPHONE2: no admin's phone */   /* patch BIDEST: the Senior Estimator next to the PM · patch BIDSITE3: + supplier materials */
         const myTr = require('./_lib/invonce.js').uniq([].concat.apply([], sc.invites.filter(function(r){ return s(r.job_id) === s(j.id) && r.data && !r.data.archivedAt; }).map(function(r){ return (Array.isArray(r.data.trades) ? r.data.trades : []).map(s); })));   /* patch INVONCE: every trade their company was invited for on this job */
@@ -1325,6 +1327,7 @@ async function loadKey(who, key, ctx){
   }
   if (head === 'plans' && parts.length === 2) {
     if (!who.isAdmin) { const sc = ctx.scope || (ctx.scope = await subScope(who)); if (!sc.jobs[parts[1]]) return [];
+      try { await DPF().lazy([sc.jobs[parts[1]].data], 3000); } catch (e) {}   /* patch PLANTAKEOFF: a missing / old Drive PDF copy → made now (≤ 3 s; the rest on a later load) */
       const r0 = await getRow('plans', parts[1]); return r0 ? subPlans(r0.data.items, sc.jobs[parts[1]].data) : []; }   /* patch BIDVIS */
     const r = await getRow('plans', parts[1]);
     if (r) { const jr = await getRow('jobs', parts[1]).catch(function(){ return null; }); if (jr && !(await staffSeesForms(who, jr.data, ctx))) return planItemsNoStaff(r.data.items, jr.data); }   /* patch BIDFORM */
@@ -1797,6 +1800,8 @@ async function saveKeyed(who, key, value, ctx){
     if (!who.isAdmin) throw Fail(403, 'GrayCo staff only.');
     let items = arr(value);
     try { const jr = await getRow('jobs', parts[1]); if (jr && !(await staffSeesForms(who, jr.data, ctx))) items = keepStaffItems(items, arr(((await getRow('plans', parts[1])) || { data: {} }).data.items), 'plan', jr.data); } catch (e) {}   /* patch BIDFORM: never dropped by someone who could not see them */
+    try { const oldI = arr(((await getRow('plans', parts[1])) || { data: {} }).data.items), have = {}; items.forEach(function(f){ if (f && f.drive) have[s(f.drive.id)] = 1; });
+      const back = oldI.filter(function(f){ return f && f.drive && !have[s(f.drive.id)]; }); if (back.length) { items = items.concat(back); if (value == null) value = items; } } catch (e) {}   /* patch PLANTAKEOFF: a Drive copy made while this list was open is never dropped by its save (bid-hub 📂 Manage 🗑 archives one) */
     row = { collection: 'plans', id: parts[1], job_id: parts[1], data: { items: items } };
     ctx.afterSave = function(){ return notifyPlanRequests(parts[1]); };   /* plans saved in the bid site: whoever asked hears */
   } else if (head === 'subdocs' && parts.length === 2 && okId(parts[1])) {
@@ -4101,12 +4106,27 @@ async function takeoffsAct(who, body){
     return { ok: true, plans: rows.map(function(d){ return { file: d.file, totals: T.totals([d]), updatedAt: d.updatedAt }; }), totals: T.totals(rows) };
   }
   const id = T.rowId(owner, job, T.fileKey(file.name));
-  if (op === 'get') { const r = await getRow('takeoffs', id); return { ok: true, doc: r ? r.data : null }; }
+  if (op === 'get') { const r = await getRow('takeoffs', id);
+    /* patch PLANTAKEOFF: the person's OWN material list + job notes (matlists) and their other plan files' notes / measurements (for "my notes
+       only") ride along on their own takeoff — never when GrayCo staff look at a sub's takeoff (body.sub): the material list stays the sub's */
+    if (!(who && who.isAdmin && body.sub != null)) {
+      const got = await Promise.all([getRow('matlists', T.listId(owner, job)).catch(function(){ return null; }), listRows([eq('collection', 'takeoffs'), eq('user_id', owner), eq('job_id', job)]).catch(function(){ return []; })]);
+      const doc = Object.assign({ v: 3, file: file, pages: {}, items: [] }, r ? r.data : {}), fk = T.fileKey(file.name);
+      doc.matList = got[0] && got[0].data ? got[0].data : { v: 1, rows: [], notes: '' };
+      doc.jobDocs = got[1].map(function(x){ return x.data || {}; }).filter(function(d){ return d.file && T.fileKey(d.file.name) !== fk && Array.isArray(d.items) && d.items.length; }).slice(0, 60)
+        .map(function(d){ return { file: { name: s(d.file.name), type: s(d.file.type) }, pages: d.pages || {}, items: d.items }; });
+      return { ok: true, doc: r || (got[0] && got[0].data) || doc.jobDocs.length ? doc : null };   /* nothing of theirs yet → null (as before) */
+    }
+    return { ok: true, doc: r ? r.data : null }; }
   if (op === 'put') {
     const d = T.clean(body.doc, file);
     d.updatedAt = new Date().toISOString(); d.by = tk ? 'portal' : who.email;
     if (JSON.stringify(d).length > MAX_ROW) throw Fail(413, 'This takeoff is too big to save. Split it over another plan file.');
     await upsertRows([{ collection: 'takeoffs', id: id, user_id: owner, job_id: job, data: d }], tk ? 'portal:' + tk.s : who.email);
+    const ml = body.doc && body.doc.matList;   /* patch PLANTAKEOFF: their material list / job notes, saved only when they changed it here */
+    if (ml && typeof ml === 'object' && ml.dirty === true) { const L = T.cleanList(ml); L.updatedAt = d.updatedAt; L.by = d.by;
+      if (JSON.stringify(L).length > MAX_ROW) throw Fail(413, 'This material list is too big to save.');
+      await upsertRows([{ collection: 'matlists', id: T.listId(owner, job), user_id: owner, job_id: job, data: L }], tk ? 'portal:' + tk.s : who.email); }
     return { ok: true, saved: d.items.length, updatedAt: d.updatedAt, totals: T.totals([d]) };
   }
   throw Fail(400, 'Unknown takeoff step.');
@@ -5000,7 +5020,7 @@ async function bidesJobs(who, ids, ctx){
   const tr = !who.isAdmin && who.profile && Array.isArray(who.profile.trades) ? who.profile.trades : [];
   return rows.map(function(r){ const id = s(r.id || r.data.id); return { id: id, full: r.data, view: who.isSupplier ? supplierJobView(r.data, pi[id]) : subJobView(r.data, tr, pi[id]) }; });
 }
-exports._hub = { phoneGateJobs: phoneGateJobs, viewerPreferred: viewerPreferred, favStripJob: favStripJob, favStripUsers: favStripUsers, viewerOf: viewerOf,   /* patch FAVPHONE */   /* patch CONTACTPHONE2: portal-access gates its sub job views the same way */
+exports._hub = { storagePut: function(){ return storagePut.apply(null, arguments); }, phoneGateJobs: phoneGateJobs, viewerPreferred: viewerPreferred, favStripJob: favStripJob, favStripUsers: favStripUsers, viewerOf: viewerOf,   /* patch FAVPHONE */   /* patch CONTACTPHONE2: portal-access gates its sub job views the same way */
   appTip: appTip, autoOpened: autoOpened, crmPapersOf: function(){ return crmPapersOf.apply(null, arguments); }, mergeCrm: mergeCrm, kvListUpd, matReqsOpen, matReqDecide, inviteSend, withSupplierMaterials, noPrices, crmSiteWalkPush, poSync, poData, poView, poLink, poCands, poCacheClear: function(){ poCache = null; kvCache = null; }, kvRead, listRows, eq, inList, getRow, upsertRows, rowFor, crmSubs, crmData, crmSubList, sendMail, mailHtml, esc, okEmail, PORTAL_ORIGIN, saveCollection, isGone, subJobView, subPlans, plansOf, subScope, signAll, isDraft, papersMissing, plansImport, plansGuess, bidLines,
   requestPlans, planReqAct, planReqsFor, notifyPlanRequests, subReqView, planReqContacts, planAskContacts, subPlanContact, subPlanGate, requestJobPlans, jobPlanReqState, subBoss: async function(ctx){ return (await spCtx(ctx || {})).isBoss; }, SP_OFFICE, prOpen, plansCount, pmShown };   /* patch PLANREQ */   /* patch SYS2: + the Q&A save, the sub view, plans · patch SUBBIDS: + subScope / signAll / isDraft (the sub portal's 📋 Jobs to bid) */
 exports._hub.bidmanual = { bmRole, bmAccount, bmCustomer, bidParts, bidManual, bidInvite, bmInviteSend, bmLinkSignup, bmQuotePo, bidManualEdit, bidManualWithdraw, bidManualGone, bmGone };   /* patch BIDMANUAL */

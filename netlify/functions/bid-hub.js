@@ -452,6 +452,7 @@ async function postjob(who, b){
   await SP.upsertRows(rows, who.email);
   if (copied.length || arr(job.plansLinks).length) { try { await SP.notifyPlanRequests(job.id); } catch (e) {} }   /* patch PLANREQ */
   const drive = await driveOpen(job, who);   /* patch DRIVEOPEN */
+  try { await require('./_lib/drivepdf.js').onPosted(job); } catch (e) {}   /* patch PLANTAKEOFF: its Drive links → PDF copies for subs (background) */
   let apR = null; if (apAt) { try { apR = await APOST().after(asgBefore, job, apPoster, JASG_OPTS); } catch (e) { apR = null; } }   /* patch ADMINPOST */
   if (!APOST().onPortal(asgBefore) && APOST().onPortal(job)) { try { await require('./_lib/subgroups.js').onPosted(job, who); } catch (e) {} }   /* patch SUBGROUPS2: auto-invite — nothing unless an Admin switched it on */
   try { await JASG().bidJob(asgBefore, job, who, Object.assign({}, JASG_OPTS, apR && apR.skip ? { skip: apR.skip } : {})); } catch (e) {}   /* patch ASSIGNNOTE: the PM / estimator put on it here → their 🔔 notice (+ a work-hours text), once (ADMINPOST: not twice) */
@@ -1350,6 +1351,7 @@ async function plans(who, b){
     await saveJob(job, who);
     let told = 0; try { told = await SP.notifyPlanRequests(job.id); } catch (e) {}   /* patch PLANREQ: whoever asked for plans hears */
     const drive = await driveOpen(job, who);   /* patch DRIVEOPEN */
+    try { await require('./_lib/drivepdf.js').onPosted(job); } catch (e) {}   /* patch PLANTAKEOFF: the new Drive link → a PDF copy for subs */
     return { ok: true, told, drive: drive.length ? drive : undefined };
   }
   const link = arr(job.plansLinks).find(x => x && x.id === ref);
@@ -1370,6 +1372,8 @@ async function plans(who, b){
     if (b.current === false) it.current = false;
   }
   await SP.upsertRows([{ collection: 'plans', id: job.id, job_id: job.id, data: { items: list } }], who.email);
+  if (b.remove && it.drive) { try { const D = require('./_lib/drivepdf.js').realDeps(), st = Object.assign({ links: {}, archive: [], log: [] }, (await D.getState(job.id)) || {});
+    st.archive = arr(st.archive).concat([{ item: it, at, why: 'taken off by ' + s(who.email), dismissed: true }]); await D.putState(job.id, st); } catch (e) {} }   /* patch PLANTAKEOFF: a Drive PDF copy taken off → archived; that version is not copied back */
   if (Array.isArray(b.trades) && !b.remove) { it.trades = b.trades.map(x => s(x).slice(0, 60)).filter(Boolean).slice(0, 8); if (b.kind === 'specs' || b.kind === 'plans') it.category = b.kind === 'specs' ? 'Specs' : (it.category === 'Specs' ? 'Plans' : it.category); }   /* patch PLANREQ-C: re-file a plan / spec by trade */
   job.plans = list.map(x => ({ name: x.name, size: x.size, type: x.type, category: x.category, version: x.version || '', date: x.date || '', current: !!x.current, trades: arr(x.trades).length ? x.trades : undefined, vis: s(x.vis) || undefined }));   /* what the bid site lists · patch BIDFORM: + vis */
   logTo(job, who, (b.remove ? '🗑 Plan removed: ' : b.current ? '⭐ Marked current: ' : '✏️ Plan changed: ') + s(it.name) + (it.version ? ' (' + it.version + ')' : ''));

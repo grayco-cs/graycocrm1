@@ -48,13 +48,23 @@
   /* every scale note in a sheet's text: [{ ppf, label, std }] (std = one of SCALES). NTS → [] */
   function parseScaleText(text) {
     var t = q(text).toUpperCase(), out = [], m;
-    if (/\bN\.?T\.?S\.?(\s|$)|NOT TO SCALE/.test(t)) return out;
+    if (isNts(t) && !/\d\s*"\s*=|SCALE\s*:?\s*1\s*:\s*\d/.test(t)) return out;   /* patch PLANTAKEOFF: an NTS detail on a sheet that also has real scales keeps them */
     var re = /(\d+(?:[\s-]\d+\/\d+)?(?:\/\d+)?|\d*\.\d+)\s*"\s*=\s*(\d+)\s*'\s*(?:-?\s*(\d+(?:\s+\d+\/\d+)?)\s*")?/g;
     while ((m = re.exec(t))) {
       var paper = parseFraction(m[1]), ft = +m[2] + (m[3] ? parseFraction(m[3]) / 12 : 0);
-      if (paper > 0 && ft > 0) { var ppf = paper * PT_IN / ft; out.push({ ppf: ppf, label: stdLabel(ppf) || q(m[0]), std: !!stdLabel(ppf) }); }
+      if (paper > 0 && ft > 0) { var ppf = paper * PT_IN / ft; out.push({ ppf: ppf, label: stdLabel(ppf) || q(m[0]), std: !!stdLabel(ppf), at: m.index }); }
     }
+    var rr = /SCALE\s*:?\s*1\s*:\s*(\d{1,5})\b/g;   /* patch PLANTAKEOFF: a ratio scale (SCALE: 1:100) */
+    while ((m = rr.exec(t))) { var nn = +m[1]; if (nn > 0) out.push({ ppf: PT_IN * 12 / nn, label: '1:' + nn, std: false, at: m.index }); }
     return out;
+  }
+  function isNts(text) { return /\bN\.?T\.?S\.?(\s|$|[^A-Z])|NOT TO SCALE/.test(q(text).toUpperCase()); }
+  /* patch PLANTAKEOFF: is the page a standard plan sheet size? (a PDF shrunk / enlarged when it was saved → its printed scale is off) */
+  var SHEETS = [[8.5, 11], [11, 17], [12, 18], [18, 24], [22, 34], [24, 36], [30, 42], [36, 48], [17, 22], [34, 44], [28, 40], [9, 12], [15, 21], [26, 38], [8.27, 11.69], [11.69, 16.54], [16.54, 23.39], [23.39, 33.11], [33.11, 46.81]];
+  function sheetSize(wPt, hPt) {
+    var a = Math.min(wPt, hPt) / PT_IN, b = Math.max(wPt, hPt) / PT_IN, r = function (v) { return Math.round(v * 10) / 10; };
+    var std = SHEETS.some(function (x) { return Math.abs(x[0] - a) / x[0] < 0.015 && Math.abs(x[1] - b) / x[1] < 0.015; });
+    return { std: std, label: r(b) + ' × ' + r(a) + ' in', w: r(b), h: r(a) };
   }
   function stdLabel(ppf) { for (var i = 0; i < SCALES.length; i++) if (Math.abs(SCALES[i].ppf - ppf) < 1e-6 * Math.max(1, ppf)) return SCALES[i].label; return ''; }
   /* the scale a sheet's text suggests (the most frequent note; the person confirms it) → { ppf, label, count, all } | null */
@@ -100,7 +110,7 @@
   function pathLen(p) { var t = 0; for (var i = 1; i < p.length; i++) t += dist(p[i - 1], p[i]); return t; }
   function ringLen(p) { return p.length < 2 ? 0 : pathLen(p) + dist(p[p.length - 1], p[0]); }
   function shoelace(p) { var t = 0; for (var i = 0; i < p.length; i++) { var j = (i + 1) % p.length; t += p[i][0] * p[j][1] - p[j][0] * p[i][1]; } return Math.abs(t) / 2; }
-  function ring(m) { if (m.type !== 'rect') return m.pts || []; var a = m.pts[0], b = m.pts[1] || a; return [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]]; }
+  function ring(m) { if (m.type !== 'rect' && m.type !== 'highlight') return m.pts || []; var a = m.pts[0], b = m.pts[1] || a; return [[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]]; }
   function centroid(p) { var x = 0, y = 0; p.forEach(function (q2) { x += q2[0]; y += q2[1]; }); return p.length ? [x / p.length, y / p.length] : [0, 0]; }
   /* hold Shift / ortho: the point snapped to 0 / 45 / 90° from the last one */
   function ortho(a, b) { var dx = b[0] - a[0], dy = b[1] - a[1], ang = Math.atan2(dy, dx), s = Math.round(ang / (Math.PI / 4)) * (Math.PI / 4), d = Math.hypot(dx, dy); return [a[0] + Math.cos(s) * d, a[1] + Math.sin(s) * d]; }
@@ -109,7 +119,8 @@
   function measure(m, ppf) {
     if (!m) return {};
     if (m.type === 'count') return { ea: (m.pts || []).length };
-    if (m.type === 'note' || !(ppf > 0)) return {};
+    if (+m.ppf > 0) ppf = +m.ppf;   /* patch PLANTAKEOFF: the scale it was measured with (a sheet with several scales) */
+    if (m.type === 'note' || m.type === 'highlight' || !(ppf > 0)) return {};
     var h = +m.height > 0 ? +m.height : 0, o;
     if (m.type === 'line' || m.type === 'wall') { o = { lf: pathLen(m.pts) / ppf }; if (h) o.wallSf = o.lf * h; return o; }
     if (m.type === 'perimeter') { o = { lf: ringLen(m.pts) / ppf }; if (h) o.wallSf = o.lf * h; return o; }
@@ -123,12 +134,12 @@
     if (h) o.wallSf = o.lf * h;
     return o;
   }
-  var TOOL_NAMES = { line: 'Linear', wall: 'Wall', perimeter: 'Perimeter', area: 'Area', rect: 'Area', count: 'Count', note: 'Note' };
+  var TOOL_NAMES = { line: 'Linear', wall: 'Wall', perimeter: 'Perimeter', area: 'Area', rect: 'Area', count: 'Count', note: 'Note', highlight: 'Highlight' };
   /* the main figure of a measurement, for labels and lists */
   function mainText(m, ppf) {
-    var x = measure(m, ppf);
+    var x = measure(m, ppf); if (+m.ppf > 0) ppf = +m.ppf;
     if (m.type === 'count') return x.ea + ' EA';
-    if (m.type === 'note') return '';
+    if (m.type === 'note' || m.type === 'highlight') return '';
     if (!(ppf > 0)) return 'set scale';
     if (m.type === 'line') return fmtFtIn(x.lf) + (x.wallSf ? ' · ' + fmtSf(x.wallSf) : '');
     if (m.type === 'wall') return x.wallSf ? fmtSf(x.wallSf) + ' (' + fmtFtIn(x.lf) + ')' : fmtFtIn(x.lf) + ' · height?';
@@ -147,7 +158,7 @@
       else if (m.type === 'perimeter') t.perimeter += x.lf || 0;
       else if (m.type === 'area' || m.type === 'rect') { if (m.pitch) t.roof += x.slopedSf || 0; else t.area += x.sf || 0; }
       else if (m.type === 'count') t.count += x.ea || 0;
-      if (m.type !== 'note') t.n++;
+      if (m.type !== 'note' && m.type !== 'highlight') t.n++;
     });
     return t;
   }
@@ -178,10 +189,10 @@
       else if (m.type === 'line' || m.type === 'perimeter') main = [x.lf, 'LF'];
       else if (m.type === 'wall') main = [x.wallSf != null ? x.wallSf : x.lf, x.wallSf != null ? 'SF' : 'LF'];
       else if (m.type === 'area' || m.type === 'rect') main = [x.slopedSf != null ? x.slopedSf : x.sf, 'SF'];
-      else if (m.type === 'note') main = ['', 'note'];
+      else if (m.type === 'note' || m.type === 'highlight') main = ['', m.type];
       var r2 = function (v) { return v == null || v === '' ? '' : Math.round(v * 100) / 100; };
       out.push([fileName || (doc.file && doc.file.name) || '', (pg.sheet || ('Sheet ' + m.page)), pg.label || '', TOOL_NAMES[m.type] || m.type, m.name || '', r2(main[0]), main[1],
-        x.lf != null ? fmtFtIn(x.lf) : '', r2(x.grossSf), r2(x.deductSf), m.pitch || '', x.squares != null ? r2(x.squares) : '', m.height || '', r2(x.wallSf), m.type === 'note' ? (m.text || '') : (m.note || '')]);
+        x.lf != null ? fmtFtIn(x.lf) : '', r2(x.grossSf), r2(x.deductSf), m.pitch || '', x.squares != null ? r2(x.squares) : '', m.height || '', r2(x.wallSf), m.type === 'note' || m.type === 'highlight' ? (m.text || '') : (m.note || '')]);
     });
     out.push([]); out.push(['TOTALS']);
     totals([doc]).forEach(function (t) { out.push(['', '', '', '', t.name, t.qty, t.unit]); });
@@ -207,7 +218,7 @@
     lines.push(['', '']); lines.push(['B', 'Every measurement']);
     (doc.items || []).forEach(function (m, i) {
       var pg = doc.pages && doc.pages[m.page] || {};
-      lines.push(['', (i + 1) + '. ' + (pg.sheet || 'Sheet ' + m.page) + ' · ' + (TOOL_NAMES[m.type] || m.type) + (m.name ? ' · ' + m.name : '') + ' · ' + (m.type === 'note' ? (m.text || '') : mainText(m, pg.ppf)) + (pg.label ? ' · ' + pg.label : '') + (m.pitch ? ' · pitch ' + m.pitch : '')]);
+      lines.push(['', (i + 1) + '. ' + (pg.sheet || 'Sheet ' + m.page) + ' · ' + (TOOL_NAMES[m.type] || m.type) + (m.name ? ' · ' + m.name : '') + ' · ' + (m.type === 'note' || m.type === 'highlight' ? (m.text || '') : mainText(m, pg.ppf)) + (pg.label ? ' · ' + pg.label : '') + (m.pitch ? ' · pitch ' + m.pitch : '')]);
       if (m.note) lines.push(['', '      ' + m.note]);
     });
     return makePdf(lines);
@@ -239,7 +250,71 @@
     return out;
   }
 
-  return { PT_IN: PT_IN, SCALES: SCALES, scaleByLabel: scaleByLabel, stdLabel: stdLabel, parseFraction: parseFraction, parseLen: parseLen, parseScaleText: parseScaleText,
+  /* ── patch PLANTAKEOFF: the sub's own material list + "my notes only" (their numbers — nothing worked out or priced here) ── */
+  /* a measurement → a material-list row: length → LF, area → SF (roof: sloped SF), wall → SF, count → EA */
+  function toRow(m, ppf, fileName, sheet) {
+    var x = measure(m, ppf), q2 = null, u = '';
+    if (m.type === 'count') { q2 = x.ea; u = 'EA'; }
+    else if (m.type === 'line' || m.type === 'perimeter') { q2 = x.lf; u = 'LF'; }
+    else if (m.type === 'wall') { q2 = x.wallSf != null ? x.wallSf : x.lf; u = x.wallSf != null ? 'SF' : 'LF'; }
+    else if (m.type === 'area' || m.type === 'rect') { q2 = x.slopedSf != null ? x.slopedSf : x.sf; u = 'SF'; }
+    if (q2 == null || !(q2 >= 0)) return null;
+    return { item: String(m.name || '').trim() || TOOL_NAMES[m.type] || '', qty: Math.round(q2 * 100) / 100, unit: u, waste: 0, notes: m.note || '',
+      src: { file: fileName || '', page: m.page || 1, mid: m.id || '', label: (sheet || ('Sheet ' + (m.page || 1))) } };
+  }
+  function withWaste(r) { var q3 = +r.qty || 0, w = +r.waste || 0; return Math.round(q3 * (1 + w / 100) * 100) / 100; }
+  function listRows(list) {
+    var out = [['Item / material', 'Quantity', 'Unit', 'Waste %', 'Quantity with waste', 'Notes', 'Plan file', 'Sheet', 'Page']];
+    (list && list.rows || []).forEach(function (r) { var sr = r.src || {}; out.push([r.item || '', r.qty == null ? '' : r.qty, r.unit || '', r.waste || 0, withWaste(r), r.notes || '', sr.file || '', sr.label || '', sr.file ? (sr.page || '') : '']); });
+    if (list && list.notes) { out.push([]); out.push(['Job notes']); String(list.notes).split('\n').forEach(function (l) { out.push([l]); }); }
+    return out;
+  }
+  function toCsv(rs) { return rs.map(function (r) { return r.map(function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }).join(','); }).join('\r\n'); }
+  function listCsv(list) { return toCsv(listRows(list)); }
+  function listLines(list, opt) {
+    opt = opt || {}; var lines = [];
+    lines.push(['B', 'My material list' + (opt.job ? ' — ' + opt.job : '')]);
+    if (opt.who) lines.push(['', opt.who]);
+    lines.push(['', 'Made ' + (opt.date || new Date().toISOString().slice(0, 10)) + ' · your own quantities (waste % added where you set it)']);
+    lines.push(['', '']);
+    (list && list.rows || []).forEach(function (r, i) { var sr = r.src || {};
+      lines.push(['', (i + 1) + '. ' + (r.item || '(no name)') + ': ' + num(+r.qty || 0) + ' ' + (r.unit || '') + (+r.waste ? '  + ' + r.waste + '% waste = ' + num(withWaste(r)) + ' ' + (r.unit || '') : '')]);
+      if (sr.file) lines.push(['', '      from ' + sr.file + ' · ' + (sr.label || ('page ' + sr.page))]);
+      if (r.notes) lines.push(['', '      ' + r.notes]); });
+    if (!(list && list.rows || []).length) lines.push(['', '(nothing on the list yet)']);
+    if (list && list.notes) { lines.push(['', '']); lines.push(['B', 'Job notes']); String(list.notes).split('\n').forEach(function (l) { lines.push(['', l]); }); }
+    return lines;
+  }
+  function listPdf(list, opt) { return makePdf(listLines(list, opt)); }
+  /* every note / markup / measurement of theirs on the job's plan files, without the sheets */
+  function notesRows(docs) {
+    var out = [['Plan file', 'Sheet', 'Page', 'Kind', 'Label', 'Quantity', 'Unit', 'Text / notes']];
+    (docs || []).forEach(function (d) { (d && d.items || []).forEach(function (m) {
+      var pg = d.pages && d.pages[m.page] || {}, x = toRow(m, pg.ppf, '', ''), txt = m.type === 'note' || m.type === 'highlight' ? (m.text || '') : '';
+      out.push([(d.file && d.file.name) || '', pg.sheet || ('Sheet ' + m.page), m.page, TOOL_NAMES[m.type] || m.type, m.name || '', x ? x.qty : '', x ? x.unit : '', [txt, m.note || ''].filter(Boolean).join(' — ')]);
+    }); });
+    return out;
+  }
+  function notesCsv(docs) { return toCsv(notesRows(docs)); }
+  function notesPdf(docs, list, opt) {
+    opt = opt || {}; var lines = [['B', 'My plan notes' + (opt.job ? ' — ' + opt.job : '')]];
+    if (opt.who) lines.push(['', opt.who]);
+    lines.push(['', 'Made ' + (opt.date || new Date().toISOString().slice(0, 10)) + ' · your notes, markups and measurements (no plan sheets)']);
+    var any = false;
+    (docs || []).forEach(function (d) { var its = d && d.items || []; if (!its.length) return; any = true;
+      lines.push(['', '']); lines.push(['B', (d.file && d.file.name) || 'Plan']);
+      its.slice().sort(function (a, b) { return (a.page || 0) - (b.page || 0); }).forEach(function (m) {
+        var pg = d.pages && d.pages[m.page] || {}, txt = m.type === 'note' || m.type === 'highlight' ? (m.text || '') : mainText(m, pg.ppf);
+        lines.push(['', (pg.sheet || 'Sheet ' + m.page) + ' (page ' + m.page + ') · ' + (TOOL_NAMES[m.type] || m.type) + (m.name ? ' · ' + m.name : '') + (txt ? ' · ' + txt : '') + (pg.label && m.type !== 'note' && m.type !== 'highlight' ? ' · ' + pg.label : '')]);
+        if (m.note) lines.push(['', '      ' + m.note]);
+      }); });
+    if (!any) { lines.push(['', '']); lines.push(['', '(no notes or measurements yet)']); }
+    if (list && list.notes) { lines.push(['', '']); lines.push(['B', 'Job notes']); String(list.notes).split('\n').forEach(function (l) { lines.push(['', l]); }); }
+    return makePdf(lines);
+  }
+
+  return { isNts: isNts, sheetSize: sheetSize, toRow: toRow, withWaste: withWaste, listRows: listRows, listCsv: listCsv, listLines: listLines, listPdf: listPdf, notesRows: notesRows, notesCsv: notesCsv, notesPdf: notesPdf,
+    PT_IN: PT_IN, SCALES: SCALES, scaleByLabel: scaleByLabel, stdLabel: stdLabel, parseFraction: parseFraction, parseLen: parseLen, parseScaleText: parseScaleText,
     detectScale: detectScale, sheetNumber: sheetNumber, fmtFtIn: fmtFtIn, fmtSf: fmtSf, fmtSq: fmtSq, num: num, parsePitch: parsePitch, pitchFactor: pitchFactor,
     dist: dist, pathLen: pathLen, ringLen: ringLen, shoelace: shoelace, ring: ring, centroid: centroid, ortho: ortho, measure: measure, mainText: mainText,
     TOOL_NAMES: TOOL_NAMES, byTool: byTool, totals: totals, rows: rows, csv: csv, pdfSummary: pdfSummary, makePdf: makePdf };
