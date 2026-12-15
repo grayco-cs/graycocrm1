@@ -19941,6 +19941,7 @@ function openHit(el){   /* patch SEARCHFIX: a job → its job page; anything els
   results.style.display="none"; inp.value=""; try{ inp.blur(); }catch(e){}
   if(h.leadHit&&window._gcLeadSearch){ window._gcLeadSearch.open(h.leadHit); return; }   /* patch LEADSEARCH */
   if(h.feat&&window._gcFeatSearch){ window._gcFeatSearch.open(h.feat); return; }   /* patch FEATSEARCH */
+  if(h.codeAsk&&window._gcCodeAsk){ window._gcCodeAsk.openAsk(h.codeAsk); return; }   /* patch ELECCALC: 📘 Ask */
   if(h.pid&&typeof window._navToJob==="function"){ window._navToJob(h.pid); return; }
   var v=h.tab||({customer:"customers",invoice:"invoices",co:"changeorders",expense:"expenses"})[h.type];
   if(v&&typeof window._setView==="function") window._setView(v);
@@ -20069,6 +20070,7 @@ function doSearch(){
   hits=hits.slice(0,30);
   try{ if(window._gcFeatSearch) hits=window._gcFeatSearch.merge(hits,q); }catch(_fs){}   /* patch FEATSEARCH: Features & settings on top */
   try{ if(window._gcLeadSearch) hits=window._gcLeadSearch.merge(hits,q); }catch(_ls){}   /* patch LEADSEARCH: 🎯 Leads next */
+  try{ if(window._gcCodeAsk) hits=window._gcCodeAsk.merge(hits,inp.value.trim()); }catch(_ca){}   /* patch ELECCALC: a question → 📘 Ask first (no AI call until picked) */
 
   if(hits.length===0){
     results.innerHTML="<div style='padding:14px 18px;color:#6b8ab5;font-size:12px'>No results for: <b>"+esc(q)+"</b></div>";
@@ -330791,6 +330793,10 @@ try { console.log('[GC] Xactimate / MICA buttons (patch XACTBTN): _gcXactBtn.sta
 <script src="rowfix.js"></script>   <!-- patch ROWFIX: Projects rows, their decorations and clicks resolve by job id -->
 <script src="lowbid-core.js"></script>   <!-- patch LOWBID: low-bid rules + the thresholds block (pure; the test uses the same file) -->
 <script src="lowbid-ui.js"></script>   <!-- patch LOWBID (__GC_PATCH_LOWBID__): 📉 Low-bid check in the builder, the warning sheet before send / submit / a typed bid amount, 🔎 Check past bids -->
+<script src="codeprofiles-core.js"></script>   <!-- patch ELECCALC: jurisdiction code profiles (city → county → state → model codes; pure; the server and tests use the same file) -->
+<script src="eleccalc-core.js"></script>   <!-- patch ELECCALC: the electrical takeoff (pure; the plan builder can call it) -->
+<script src="eleccalc-ui.js"></script>   <!-- patch ELECCALC (__GC_PATCH_ELECCALC__): ⚡ Electrical takeoff in the Estimate Builder Calculators -->
+<script src="codeask-ui.js"></script>   <!-- patch ELECCALC: 📘 Ask a code question (search bar, job page, builder), ⚙ Code profiles -->
 <script id="gc-patch-statelic">
 /* __GC_PATCH_STATELIC__ — patch STATELIC (owner 12/11: "when making estimate in CRM make sure we have the correct license number for the
    correct state we are doing work in and the auto 3.5% contractor tax for MS jobs"; clarified: "the template in CRM will have all 3").
