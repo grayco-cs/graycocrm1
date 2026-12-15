@@ -2443,7 +2443,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
     { const pl = (papers.lics && papers.lics[0]) || {}; if (!reacct && form.acctType !== 'supplier' && pl.file && String(pl.number || '').trim()) {
         const add = {}; licNeedIds(tradesList).forEach(id => { const r = lics[id] || {}; const sh = r.same && lics[r.same] ? lics[r.same] : r; if (!sh.file) add[id] = { ...r, same: '', file: pl.file, number: String(pl.number).trim(), state: pl.state || r.state || '', expires: pl.exp || r.expires || '' }; });
         if (Object.keys(add).length) { licsNow = { ...lics, ...add }; setLics(licsNow); } } }
-    if (!reacct && form.acctType !== 'supplier') { const le = licErr(tradesList, licsNow); if (le) { setError(le); try { const el = document.querySelector('[data-lic-box]'); if (el) el.scrollIntoView({ block: 'center' }); } catch (e) { /* ignore */ } return; } }   /* patch TRADELIC: the license for Electrical / HVAC / new-construction Plumbing */
+    if (false) { const le = licErr(tradesList, licsNow); if (le) {   /* patch LICAWARD: a missing license never blocks the sign-up */ setError(le); try { const el = document.querySelector('[data-lic-box]'); if (el) el.scrollIntoView({ block: 'center' }); } catch (e) { /* ignore */ } return; } }   /* patch TRADELIC: the license for Electrical / HVAC / new-construction Plumbing */
     /* patch COIREAD: a paper still being read is waited for (25 s at most); a COI never holds the sign-up back for its date — read from the
        paper, typed next to it, or (not found) left blank for GrayCo to check. "I have it — will send later" never blocks. */
     let papersNow = papers;
@@ -2453,7 +2453,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
     let licenses = [];   /* patch TRADELIC: each license file goes up first; the server checks it (no license → no account) */
     if (!reacct && form.acctType !== 'supplier') {
       setBusy(true);
-      try { licenses = await licUpload(tradesList, licsNow); } catch (e) { setBusy(false); setError((e && e.message) || Ls('The license file did not upload. Try again.', 'El archivo de la licencia no se subió. Intente otra vez.')); return; }
+      try { licenses = await licUpload(tradesList, licsNow); } catch (e) { licenses = []; }   /* patch LICAWARD: a failed license upload never blocks the sign-up (they can add it in My Documents) */
       setBusy(false);
     }
     const profileData = {
@@ -7684,7 +7684,7 @@ function CompanyProfileCard({ t, user, onSave, showToast, docs }) {
   const set = k => e => setForm({ ...form, [k]: e.target.value });
   function save() {
     if (!form.name.trim() || !form.company.trim()) { showToast(Ls('Name and company are required.', 'El nombre y la compañía son obligatorios.'), 'error'); return; }
-    { const le = user.role === 'sub' ? licProfileErr(user.trades, tradesOut(cpTr.picked, cpTr.other), docs) : ''; if (le) { showToast(le, 'error'); return; } }   /* patch TRADELIC: adding a licensed trade needs the license on file (the server checks it too) */
+    /* patch LICAWARD (owner 12/15): adding a licensed trade is never blocked here — GrayCo cannot AWARD that trade's bid until the license is on file */   /* patch TRADELIC: adding a licensed trade needs the license on file (the server checks it too) */
     onSave({
       ...form,
       businessState: form.businessState.toUpperCase().slice(0, 2),

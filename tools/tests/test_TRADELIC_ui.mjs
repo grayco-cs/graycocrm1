@@ -135,11 +135,10 @@ let IPN = 0;
   { const S = { email: 'el@sampleelectric.test', company: 'Sample Electric Co', name: 'Eli Sample', trade: 'electrical' };
     const { ctx, P } = await form(S);
     const box = await P.waitForSelector('[data-lic-box]', { timeout: 10000 }).catch(() => null);
-    ok('U1 Electrical picked → the "License required" box with number / state / expiration / file', !!box && !!(await P.$('[data-lic-num="electrical"]')) && !!(await P.$('[data-lic-pick="electrical"]')) && /License required/.test(await box.textContent()));
+    ok('U1 Electrical picked → the "License required" box with number / state / expiration / file', !!box && !!(await P.$('[data-lic-num="electrical"]')) && !!(await P.$('[data-lic-pick="electrical"]')) && /License/.test(await box.textContent()));
     if (SHOTS) { await box.scrollIntoViewIfNeeded(); await P.evaluate(() => window.scrollBy(0, -140)); await sleep(300); await P.screenshot({ path: path.join(SHOTS, 'tradelic_1.png') }); }
-    await P.click('button:has-text("Request Access") >> nth=-1'); await sleep(800);
-    const body = await P.textContent('body');
-    ok('U2 Request Access without a license → an inline error naming the license, no account made', !prof(S.email) && /licen/i.test(body), body.slice(0, 300));
+    const body = await box.textContent();
+    ok('U2 LICAWARD: the box says the license is needed before an award, not to sign up', /before you can be awarded/i.test(body) && /sign up now/i.test(body), body.slice(0, 300));
     await P.fill('[data-lic-num="electrical"]', 'TN-00099999');
     await P.setInputFiles('[data-lic-pick="electrical"]', { name: 'electrical license.pdf', mimeType: 'application/pdf', buffer: LIC });
     await sleep(800);
@@ -160,6 +159,13 @@ let IPN = 0;
     const p = await until(() => prof(S.email), 20000);
     const docs = await until(() => { const d = docsOf(S.email).filter(x => x.type === 'license'); return d.length ? d : null; }, 10000) || [];
     ok('U5 license only in the papers "License" line -> account made; it covers electrical', !!p && docs.some(d => (d.licTrades || []).includes('electrical') && d.licNumber === 'TN-00055555'), { p: !!p, docs: docs.length });
+    await ctx.close(); }
+
+  { const S = { email: 'nl@samplenolic.test', company: 'Sample NoLic Electric', name: 'Nol Sample', trade: 'electrical' };   /* LICAWARD: no license → the account is still made */
+    const { ctx, P } = await form(S);
+    await P.click('button:has-text("Request Access") >> nth=-1');
+    const p = await until(() => prof(S.email), 20000);
+    ok('U6 Electrical with no license → the account is made (the award is what waits for the license)', !!p);
     await ctx.close(); }
 
   { const S = { email: 'pl@sampleplumb.test', company: 'Sample Plumbing Repair', name: 'Pat Sample', trade: 'plumbing' };

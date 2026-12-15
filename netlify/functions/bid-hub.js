@@ -1133,6 +1133,23 @@ async function applied(who, b){
   return { ok: true, applied: awApplied(d.appliedToJob) };
 }
 
+/* patch LICAWARD (owner 12/15: "do not block people from accessing. Block them from awarding bid without license"): an Electrical / HVAC /
+   new-construction Plumbing bid is never awarded to a sub with no license on file for that trade (the CRM record's license, the papers
+   copied from the bid site, the bid site's My Documents; an expired one = none). → the names of the missing trades, or [] */
+async function licHold(email, trade, us){
+  email = low(email); if (!email || !s(trade)) return [];
+  try {
+    const TC = require('./_lib/trades.js'); let V = {}; try { V = await require('./_lib/tradereview.js').vocab(); } catch (e) { V = {}; }
+    if (!TC.licNeed(TC.split([s(trade)]), V).length) return [];
+    const u = arr(us).find(x => x && low(x.email) === email) || null;
+    const rr = (await crmSubsRaw()).find(r => r && low(r.email) === email) || {};
+    let items = []; if (u && u.id) { const d = await SP.getRow('subdocs', s(u.id)).catch(() => null); items = arr(d && d.data && d.data.items); }
+    const rec = { files: arr(rr.files), license: rr.license, licenseNumbers: rr.licenseNumbers, licenseExp: rr.licenseExp, licExpiration: rr.licExpiration, papersCrm: arr(u && u.papersCrm), items: items };
+    const miss = TC.licMissing(TC.split([s(trade)]), rec, undefined, V);
+    return miss.length ? [TC.licLabel(miss, 'en', V)] : [];
+  } catch (e) { console.warn('[bid-hub] award license check', e.message); return []; }
+}
+function licErr(m){ return { code: 409, error: '⚠ No license on file for ' + m.join(', ') + '. This bid cannot be awarded until the sub\'s state license (number + file) is on file — tap 📨 Request papers.', licHold: m }; }
 async function award(who, b){
   const on = b.on !== false, id = s(b.id), at = nowIso(), src = s(b.source);
   const found = await jobRow(b.jobId).catch(() => null), job = found || { id: s(b.jobId), title: '' };
@@ -1167,6 +1184,7 @@ async function award(who, b){
     if (MQS().isOwnRec(cur)) return { code: 409, error: 'This is GrayCo\'s own e-mail, not a sub\'s bid.' };
     const er = emailRows(cur, (await jobFor(s(b.jobId) || s(cur.jobId))) || { id: s(b.jobId) || s(cur.jobId) }).find(r => r.id === id) || emailRows(cur, { id: s(cur.jobId) })[0];
     const email = low(cur.sub && cur.sub.email) && !MQS().isStaffEmail(cur.sub.email) ? low(cur.sub.email) : low(er && er.sub.email), trade = s(er && er.trade) || s(cur.trade), amount = er ? er.amount : null;
+    if (on) { const lh = await licHold(email, trade, us); if (lh.length) return licErr(lh); }   /* patch LICAWARD */
     awardedTrade = trade; awardedEmail = email;
     if (on) out.mail = await mailTo(email, trade, amount, s(cur.awardMailedAt));
     let hit = null;
@@ -1198,6 +1216,7 @@ async function award(who, b){
     if (on) { const ph = await SP.apprHold(s(d.userId), s(row.job_id)); if (ph.length) return { code: 409, error: '⚠ Paperwork missing: ' + ph.join(', ') + '. This bid cannot be awarded until it is on file — tap 📨 Request papers.', paperHold: ph }; }   /* patch PLANDLHOT (owner 12/14) */
     if (on && require('./_lib/bidreview.js').held(d)) return { code: 409, error: require('./_lib/bidreview.js').pending(d) ? 'This bid has no PDF — the estimator must ✅ Include it first.' : 'This bid was not included (no PDF).' };   /* patch BIDPDF2 */
     if (d.manual && b.mail !== true) wantMail = false;   /* patch MANUALBID: a bid GrayCo entered by hand → the award e-mail only when a person ticks it */
+    if (on) { const lh = await licHold(email, s(d.trade) || s(b.trade), us); if (lh.length) return licErr(lh); }   /* patch LICAWARD */
     awardedTrade = s(d.trade); awardedEmail = email;
     if (on) out.mail = await mailTo(email, s(d.trade) || s(b.trade), (function(){ try { const sm = require('./_lib/bidparts.js').summary(d, 'bids'); return sm.state === 'partial' ? sm.amount : d.amount; } catch (e) { return d.amount; } })(), s(d.awardMailedAt));   /* patch BIDMANUAL: the accepted amount */
     const keepSel = !on && b.keepSelected === true && d.autoAward === true;   /* patch AWARDSUB: an AUTO award taken off (the job was lost) → the bid is Selected again */

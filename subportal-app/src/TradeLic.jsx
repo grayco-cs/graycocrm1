@@ -17,13 +17,13 @@ import { TC } from './SubTrades.jsx';
 
 const C = { border: '#EDE9E0', text: '#0F172A', text2: '#475569', red: '#B91C1C', green: '#15803D', amber: '#92400E', amberSoft: '#FFFBEB', surface: '#F5F3EE' };
 const W = {
-  en: { head: 'License required', why: '{t} needs your state contractor license — the license number and the license file (PDF or photo). General plumbing (service & repair) does not need one. An expired license counts as missing.',
+  en: { head: 'License (needed before you can be awarded)', why: 'You can sign up now. Before GrayCo can award you {t} work, we need your state contractor license — the number and the file (PDF or photo). Add it here or later in My Documents.',
     num: 'License number', st: 'State', exp: 'Expiration date', file: 'License file (PDF or photo)', reading: 'Reading {f}…', readOk: 'Read from the paper', expires: 'expires', notRead: 'We could not read the number / date on {f} — type them.',
     same: 'Same license as {t}', chosen: 'chosen', change: 'Change file', expired: 'This license expired on {d} — upload your current one.',
     needNum: 'Type the license number for {t}.', needFile: 'Upload the license file (PDF or photo) for {t}.', needCur: 'The license for {t} has expired — upload your current one.',
     badType: 'The license must be a PDF or a photo.', upFail: 'The license file did not upload. Check the internet connection and try again.', covers: 'Trades this license covers', coversHint: 'Electrical, HVAC and new-construction Plumbing need a license on file.',
     prof: 'To add {t} you need your state contractor license on file. Upload it in My Documents → License (the file and its number), then add the trade.' },
-  es: { head: 'Licencia obligatoria', why: '{t} necesita su licencia estatal de contratista — el número de licencia y el archivo de la licencia (PDF o foto). La plomería general (servicio y reparación) no la necesita. Una licencia vencida cuenta como faltante.',
+  es: { head: 'Licencia (necesaria antes de adjudicarle trabajo)', why: 'Puede registrarse ahora. Antes de que GrayCo le adjudique trabajo de {t}, necesitamos su licencia estatal de contratista — el número y el archivo (PDF o foto). Agréguela aquí o después en Mis Documentos.',
     num: 'Número de licencia', st: 'Estado', exp: 'Fecha de vencimiento', file: 'Archivo de la licencia (PDF o foto)', reading: 'Leyendo {f}…', readOk: 'Leído del documento', expires: 'vence', notRead: 'No pudimos leer el número / la fecha en {f} — escríbalos.',
     same: 'La misma licencia que {t}', chosen: 'escogido', change: 'Cambiar archivo', expired: 'Esta licencia venció el {d} — suba la vigente.',
     needNum: 'Escriba el número de licencia para {t}.', needFile: 'Suba el archivo de la licencia (PDF o foto) para {t}.', needCur: 'La licencia para {t} está vencida — suba la vigente.',

@@ -109,7 +109,7 @@ async function signup(p, D, V){
       fileName: clip(l.fileName, 160) || path.split('/').pop().replace(/^[0-9a-f]{16}-/, ''), fileType: clip(l.fileType, 80) || (kind === 'pdf' ? 'application/pdf' : 'image/jpeg'), read: read });
   }
   const miss = want.filter(function(x){ return !covered[x]; });
-  if (miss.length) {
+  if (miss.length && process.env.TRADELIC_BLOCK_SIGNUP === '1') {   /* patch LICAWARD (owner 12/15): a missing license never blocks the sign-up — it blocks the AWARD (bid-hub.js) */
     const exp = miss.filter(function(x){ return bad.expired.indexOf(x) > -1; }), file = miss.filter(function(x){ return bad.file.indexOf(x) > -1; });
     if (exp.length === miss.length) throw need(miss, lang, 'expired', V);
     if (file.length === miss.length) throw need(miss, lang, 'file', V);
@@ -152,7 +152,7 @@ function profileAdd(nx, old, items, lang, V){
   const had = TC().licNeed(arr(old && old.trades), V), now = TC().licNeed(arr(nx.trades), V);
   const added = now.filter(function(x){ return had.indexOf(x) < 0; }); if (!added.length) return;
   const miss = TC().licMissing(added.map(function(x){ return TC().label(x, 'en', V); }), { items: arr(items) }, today(), V);
-  if (miss.length) throw need(miss, lang === 'es' ? 'es' : 'en', 'profile', V);
+  if (miss.length && process.env.TRADELIC_BLOCK_SIGNUP === '1') throw need(miss, lang === 'es' ? 'es' : 'en', 'profile', V);   /* patch LICAWARD: adding a trade is never refused — the award is */
 }
 /* a My Documents license paper: what it covers (licTrades — only licensed trade ids) and its number, cleaned */
 function cleanPaper(d){

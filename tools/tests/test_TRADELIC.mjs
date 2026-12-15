@@ -18,6 +18,7 @@
 //   F. ✕ Deny "License" reason: the words point at the license (server + bid site banner)
 //   G. the pages: index.html patch idempotent (+ no alert / confirm / navy in the block); the bid site bundle rebuilt (old ones kept)
 import fs from 'fs'; import path from 'path'; import os from 'os'; import crypto from 'crypto'; import { execFileSync } from 'child_process';
+process.env.TRADELIC_BLOCK_SIGNUP = '1';   /* LICAWARD: the old sign-up refusal is off in production; this test keeps the rule itself covered */
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const BUILD = path.resolve(process.argv[2] || '.'), FN = path.join(BUILD, 'netlify/functions');
@@ -202,7 +203,7 @@ ok('G2 the CRM block: no alert() / confirm(), no navy', !/\balert\(|\bconfirm\(/
 const html = fs.readFileSync(path.join(BUILD, 'subportal/index.html'), 'utf8'), bm = /assets\/(index-[A-Za-z0-9_-]+\.js)/.exec(html);
 const bundle = bm ? fs.readFileSync(path.join(BUILD, 'subportal/assets', bm[1]), 'utf8') : '';
 ok('G3 the bid site bundle is rebuilt with the license step (data-lic-box, signup-lic-upload, Spanish words) and the old bundles are kept',
-  /data-lic-box/.test(bundle) && /signup-lic-upload/.test(bundle) && /Licencia obligatoria/.test(bundle) && /Plumbing — new construction/.test(bundle) && fs.readdirSync(path.join(BUILD, 'subportal/assets')).filter(f => /^index-.*\.js$/.test(f)).length > 50, bm && bm[1]);
+  /data-lic-box/.test(bundle) && /signup-lic-upload/.test(bundle) && /Licencia \(necesaria/.test(bundle) && /Plumbing — new construction/.test(bundle) && fs.readdirSync(path.join(BUILD, 'subportal/assets')).filter(f => /^index-.*\.js$/.test(f)).length > 50, bm && bm[1]);
 fs.rmSync(tmp, { recursive: true, force: true });
 
 const failed = R.filter(x => !x).length;
