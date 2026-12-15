@@ -49,7 +49,7 @@ const D = {
   guard: function(){ return require('./salesguard.js').def(); },
   hasAccount: async function(email){ const r = await D.hub().bidmanual.bmAccount({ email: email }); return !!(r && r.onPortal && r.why === 'e-mail'); },
   siteBlocked: async function(email){ try { return !!(await require('./subblock.js').matcher())(email); } catch (e) { return false; } },
-  send: async function(to, subject, html){ const H = D.hub(); return require('./custquiet.js').run('trade', function(){ return H.sendMail(to, subject, html); }); },
+  send: async function(to, subject, html){ const H = D.hub(); return require('./custquiet.js').run('trade', function(){ let SR = null; try { SR = require('./subreply.js'); } catch (e) { SR = null; } return SR && SR.within ? SR.within({ kind: 'portal' }, function(){ return H.sendMail(to, subject, html); }) : H.sendMail(to, subject, html); }); },   /* a portal sign-up is portal mail (From portal@), though its subject says "bid" (SUBREPLY) */
   now: function(){ return Date.now(); }
 };
 
