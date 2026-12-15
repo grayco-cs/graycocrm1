@@ -163876,6 +163876,14 @@ function secHtml(){
   var S = secDef(ST.form.name), v = ST.form.val, h = '';
   if (!S) return '<div class="wm">Unknown section.</div>';
   h += '<div class="wm">Change it, 💾 Save draft, then push — it shows on grayco-cs.com right away. Keep every word true; no customer names or addresses.</div>';
+  if (ST.form.name === 'holidays') {   /* 🎄 one block per holiday, with a "see it" link (?holiday=…) */
+    h += '<div class="wm">Each holiday turns the whole website to its own colors, a banner at the top and a few decorations — by itself, on its dates. Big holidays run a few days around the day; Memorial, Labor and Veterans Day only on the day. To move one, set BOTH dates.</div>';
+    var site = s(ST.data && ST.data.site) || 'https://grayco-cs.com';
+    Object.keys(S.f).forEach(function(k){ var m = /^(\w+?)Off$/.exec(k);
+      if (m) h += '<h4 style="display:flex;gap:8px;align-items:center"><span style="flex:1">' + esc(S.f[k][0].replace(/ — turn OFF this year$/, '')) + '</span><a class="wm" href="' + esc(site + '/?holiday=' + m[1]) + '" target="_blank" rel="noopener" data-web="ext">👁 see it ↗</a></h4>';
+      h += fieldHtml(k, S.f[k], v[k] == null ? '' : v[k], null); });
+    return h;
+  }
   if (!S.list) { Object.keys(S.f).forEach(function(k){ h += fieldHtml(k, S.f[k], v[k] == null ? '' : v[k], null); }); return h; }
   h += arr(v).map(function(it, r){
     return '<div style="border:1px solid #e5e7eb;border-radius:12px;padding:10px;margin:0 0 8px"><div class="row" style="margin:0"><b style="flex:1">' + esc(it.title || it.name || s(it.text).slice(0, 60) || ('Item ' + (r + 1))) + '</b>' +
@@ -163999,8 +164007,8 @@ function listHtml(){
   h += '<h4>Job photos</h4>' + row('_work', '📸 Job photos — by kind of work (photos and before / afters)', d.work && d.work.draft ? '<span class="tag">Draft saved</span>' : '', d.site + '/our-work');
   h += '<h4>Recent projects</h4>' + row('_projects', '🏗 Recent projects — start to finish (Our Projects page)', d.projects && d.projects.draft ? '<span class="tag">Draft saved</span>' : '', d.site + '/projects');
   var sch = (d.sections && d.sections.schema) || {}, sdr = (d.sections && d.sections.draft) || {};
-  var NAO = ['articles', 'alerts', 'offers'].filter(function(n){ return sch[n]; });
-  if (NAO.length) h += '<h4>News, alerts and offers</h4>' + NAO.map(function(n){ return row('sec:' + n, sch[n].l, sdr[n] !== undefined ? '<span class="tag">Draft saved</span>' : '', ''); }).join('');
+  var NAO = ['articles', 'alerts', 'offers', 'holidays'].filter(function(n){ return sch[n]; });
+  if (NAO.length) h += '<h4>News, alerts, offers and holidays</h4>' + NAO.map(function(n){ return row('sec:' + n, sch[n].l, sdr[n] !== undefined ? '<span class="tag">Draft saved</span>' : '', ''); }).join('');
   h += '<h4>Home page sections</h4><div class="wg">' + Object.keys(sch).filter(function(n){ return NAO.indexOf(n) < 0; }).map(function(n){ return row('sec:' + n, sch[n].l, sdr[n] !== undefined ? '<span class="tag">Draft saved</span>' : '', ''); }).join('') + '</div>';
   h += '<h4>Services</h4><div class="wg">' + arr(d.pages).filter(function(p){ return p.kind === 'service'; }).map(function(p){ return row(p.slug, p.label, tagOf(p), p.url); }).join('') + '</div>';
   h += '<h4>Towns and areas</h4><div class="wg">' + arr(d.pages).filter(function(p){ return p.kind === 'town'; }).map(function(p){ return row(p.slug, p.label, tagOf(p), p.url); }).join('') + '</div>';
