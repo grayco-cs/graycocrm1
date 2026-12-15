@@ -171,6 +171,15 @@ const _D = {
   leadCleared: async id => { try { id = s(id); const crm = /^LI-/.test(id) ? 'LEADIN-' + id.slice(3) : id; const d = await core().kvRead(['leads']);
     const l = arr(d && d.leads).find(x => x && (s(x.id) === crm || s(x.id) === id || (s(x.inboxId) && s(x.inboxId) === id)));
     return !!(l && LWc().cleared(l)); } catch (e) { return false; } },
+  /* HELDREASSIGN: is this person still on the lead? true / false; null = the lead is not found (the text goes as before) */
+  onLead: async (id, email, pp) => { try { id = s(id); email = low(email); const crm = /^LI-/.test(id) ? 'LEADIN-' + id.slice(3) : id, ii = /^LEADIN-/.test(id) ? 'LI-' + id.slice(7) : id;
+    const d = await core().kvRead(['leads']); const l = arr(d && d.leads).find(x => x && (s(x.id) === crm || s(x.id) === id || (s(x.inboxId) && (s(x.inboxId) === id || s(x.inboxId) === ii))));
+    const y = l ? null : arr(await _D.kvGet('gc_lead_inbox')).find(x => x && (s(x.id) === ii || s(x.id) === id)); const r = l || y; if (!r) return null;
+    const byName = {}; staffList(pp || {}).forEach(x => { if (x && x.name) byName[low(x.name)] = low(x.email); });
+    const em = [r.pmEmail, r.estimatorEmail, r.apmEmail, r.assigneeEmail, r.assignedToEmail].map(low).filter(Boolean);
+    [r.pm, r.estimator, r.apm, r.assignee, r.assignedTo].forEach(n => { const e2 = byName[low(n)]; if (e2) em.push(e2); });
+    try { require('./lead-roles.js').coList(r).forEach(c => { if (c && c.email) em.push(low(c.email)); }); } catch (e) {}
+    return em.indexOf(email) > -1; } catch (e) { return null; } },
   inboxAll: async () => { try { return arr(await _D.kvGet('gc_lead_inbox')); } catch (e) { return []; } },
   /* LSAFLOW2: "Disputed in Google ✓" on the inbox item (first one wins) + gc_lsa_decisions (the CRM page marks its lead) → { already, item } */
   lsaDisputed: async d => {
@@ -668,7 +677,7 @@ async function notify(o){
       const sqNow = sqFor(e);   /* QUIET6 */
       if (!o.emergency && !lsaNow && (sqNow || (quietNow(p, t, hours) && !(morning && (o.type === 'lead' || o.lsa) && !(!p.qOff && inQuiet(p, t)))))) {
         if (o.hold || o.type === 'lead' || sqNow) { const l = Array.isArray(st.held[e]) ? st.held[e] : []; const body0 = typeof o.body === 'function' ? o.body(0, { newbie: true, email: e }) : o.text;
-          if (l.length < 25 && !l.some(x => x.text === o.text)) l.push({ at, text: clip(o.text, 200), body: clip(body0, 600), link: s(o.link), kind: s(o.type), lsa: o.lsa || null, from: (o.type === 'lead' || o.lsa) ? 'lead' : 'alert', sq: o.sqOnly ? true : undefined, leadId: o.force && !o.lsa ? s(o.leadId) || undefined : undefined });   /* ASGTEXT: leadId — the 7 AM send goes on the lead too */   /* patch JOBMSG: sq = sent once the staff quiet hours end (7 AM) */ st.held[e] = l; skip.held.push(e); }
+          if (l.length < 25 && !l.some(x => x.text === o.text)) l.push({ at, text: clip(o.text, 200), body: clip(body0, 600), link: s(o.link), kind: s(o.type), lsa: o.lsa || null, from: (o.type === 'lead' || o.lsa) ? 'lead' : 'alert', sq: o.sqOnly ? true : undefined, asgLead: o.type === 'assigned' && s(o.leadId) ? s(o.leadId) : undefined /* HELDREASSIGN */, leadId: o.force && !o.lsa ? s(o.leadId) || undefined : undefined });   /* ASGTEXT: leadId — the 7 AM send goes on the lead too */   /* patch JOBMSG: sq = sent once the staff quiet hours end (7 AM) */ st.held[e] = l; skip.held.push(e); }
         else skip.quiet.push(e);
         return;
       }
@@ -759,6 +768,9 @@ async function flushHeld(){
   if (!(await require('./automations.js').isOn('staff_text_alerts'))) return Object.assign(out, { held: 'staff_text_alerts' });   /* patch AUTOPANEL (staff texts go in data-entry mode) */
   const opt = await _D.optouts();
   for (const e of Object.keys(held)) {
+    /* HELDREASSIGN: a held "assigned to you" text goes only to someone still on that lead */
+    try { const keep = []; for (const x of arr(held[e])) { const lid = x && (x.asgLead || (x.kind === 'assigned' && x.lsa && x.lsa.staffEmail && s(x.lsa.leadId)) || ''); if (!lid || (await _D.onLead(lid, e, pp)) !== false) keep.push(x);   /* texts held before this release carry lsa.leadId */ else out.dropped = (out.dropped || 0) + 1; } held[e] = keep; } catch (er) {}
+    if (!arr(held[e]).length) continue;
     const p = R[e];
     for (const x of arr(held[e]).filter(y => y.ph)) {   /* QUIET6: staffDirect — the same text, to the number it was meant for */
       if (opt[x.ph]) continue; try { const r = await sendL(x.ph, s(x.body || x.text).slice(0, 600), s(x.fromN) || fromNum(), 'staff', { kind: 'staff', email: e, overnight: true }); if (r && r.ok) out.sent++; } catch (e2) {} }
