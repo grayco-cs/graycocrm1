@@ -4,7 +4,10 @@
 //   1. pure: quantities only from the drawing + setup answers (unknown → Needs info), labor "Sub needed", prices only from the
 //      Rate Book / Products with the same unit (else none), electrical through GElecCalc with the devices counted on the plan,
 //      demolition from what is marked to come out
-//   2. CRM: draftTrade makes one draft per trade, not linked to the plan; sending again updates it and archives the old lines
+//   2. CRM: draftAll makes ONE draft with a section per trade (the line category, in the 14 trades' order, empty trades
+//      skipped, Needs info / Sub needed inside each section), not linked to the plan; sending again updates the same draft and
+//      archives the old lines (a typed line stays); a sent estimate is never changed (a new draft instead)
+//   1b. setup: foundation type and electrical service (amps) questions; answered, they replace the Needs info lines
 //   3. PlanBuilder: 📤 All trades → the sheet (every trade, Needs info / Sub needed / price needed) → drafts in the Estimate
 //      Builder; role gate; fits 390 px
 //   4. 3D: 🧱 Trades on / off (structure off hides the walls; an empty trade says "nothing drawn yet"); 🎨 Choices placed in a
@@ -54,6 +57,22 @@ const imp = f => import(pathToFileURL(path.join(ROOT, f)).href);
   const rr = TC.tradeTakeoff(R, cat, { answers: {} }), demo = rr.trades.find(t => t.id === 'demo');
   ok(demo.lines.some(l => l.status === 'measured' && l.qty === 12 && l.unit === 'LF') && demo.lines.some(l => l.status === 'needs-info' && /Load-bearing/.test(l.desc)) && rr.trades.find(t => t.id === 'framing').measured === 0, 'remodel: demolition from the wall marked to come out (12 LF), load-bearing → Needs info; existing walls are not counted');
   M.setDrawPhase('new');
+  // 1b. the two setup questions: foundation type, electrical service (amps)
+  const SU = await imp('planbuilder/js/pbsetup.js');
+  const qs = SU.questionsFor(P), qf = qs.find(q => q.key === 'foundation'), qa = qs.find(q => q.key === 'serviceAmps');
+  ok(qf && qf.opts.map(o => o[0]).join() === 'slab,crawlspace,basement,piers,unknown' && qa && qa.opts.map(o => o[0]).join() === '100,150,200,400,unknown', 'setup sheet: foundation type (slab, crawl space, basement, piers, unknown) and service amps (100 / 150 / 200 / 400 / unknown)', { qf, qa });
+  ok(!SU.questionsFor(R).some(q => q.key === 'foundation') && SU.needsInfo(P, null).some(x => x.key === 'foundation') && SU.needsInfo(P, null).some(x => x.key === 'serviceAmps'), 'open until answered (Needs info); no foundation question on a remodel');
+  const conc = rr0 => rr0.trades.find(t => t.id === 'concrete');
+  let q0 = TC.tradeTakeoff(P, cat, { answers: { ...A, foundation: { value: 'unknown', src: 'you' }, serviceAmps: { value: 'unknown', src: 'you' } }, elec: E, prices: [] });
+  ok(conc(q0).lines.some(l => l.status === 'needs-info' && /Foundation type/.test(l.desc)) && q0.trades.find(t => t.id === 'electrical').lines.some(l => l.status === 'needs-info' && /Service size/.test(l.desc)), '"unknown" answers stay "Needs info" (never a guess)');
+  const q1 = TC.tradeTakeoff(P, cat, { answers: { ...A, foundation: { value: 'slab', src: 'you' }, serviceAmps: { value: '200', src: 'you' } }, elec: E, prices: [] });
+  const c1 = conc(q1), e1 = q1.trades.find(t => t.id === 'electrical');
+  ok(c1.lines.some(l => l.status === 'measured' && l.desc === 'Slab on grade' && Math.abs(l.qty - 240) < 1) && !c1.lines.some(l => /Foundation type/.test(l.desc)) && c1.lines.some(l => l.status === 'needs-info' && /thickness/.test(l.desc)), 'foundation answered (slab) → "Slab on grade" 240 SF instead of the foundation-type Needs info; thickness still asked', c1.lines.map(l => l.status + ':' + l.desc));
+  ok(!e1.lines.some(l => l.status === 'needs-info' && /Service size/.test(l.desc)) && e1.lines.some(l => l.status === 'measured' && /Service size/.test(l.desc) && l.qty === 200), 'service answered (200 A) → into the electrical calculator, no "Service size" Needs info', e1.lines.map(l => l.status + ':' + l.desc).slice(0, 12));
+  const q2 = TC.tradeTakeoff(P, cat, { answers: { ...A, foundation: { value: 'crawlspace', src: 'you' } }, elec: null, prices: [] });
+  ok(q2.trades.find(t => t.id === 'framing').lines.some(l => /over the crawl space/.test(l.desc) && l.qty > 0) && conc(q2).lines.some(l => /Crawl space vapor barrier/.test(l.desc)), 'crawl space answered → floor framing over the crawl space + vapor barrier');
+  const q3 = TC.tradeTakeoff(P, cat, { answers: { ...A, serviceAmps: { value: '400', src: 'you' } }, elec: null, prices: [] });
+  ok(q3.trades.find(t => t.id === 'electrical').lines.some(l => l.status === 'measured' && /service — 400 A/.test(l.desc)), 'service answered and no calculator on the page → a "service — 400 A" line');
 }
 
 // ---------------------------------------------------------------- the browser part
@@ -128,19 +147,36 @@ try {
     ok(/\$0\.52 \/ SF/.test(txt) && !/\$1\.10/.test(txt), 'drywall priced from the Rate Book material line only (the labor rate is never used)');
     await fr.evaluate(() => document.querySelectorAll('#pbt-sheet details').forEach((d, i) => { if (i < 2) d.open = true; }));
     await shot(p, 'trades_sheet_desktop');
+    ok(/one draft/.test(await fr.$eval('#pbt-sheet [data-send]', b => b.textContent)), 'the send button says one draft');
+    await fr.evaluate(() => { const c = document.querySelector('#pbt-sheet [data-pick="demo"]'); if (c && !c.checked) c.click(); });
     await fr.click('#pbt-sheet [data-send]'); await fr.waitForSelector('#pbt-sheet [data-sent]', { timeout: 20000 });
     let ests = await p.evaluate(() => Object.values(window.__T.ests));
-    const names = ests.map(e => e.name);
-    ok(ests.length >= 8 && names.includes('Draft — Framing — Pencil plan') && names.includes('Draft — Electrical — Pencil plan') && ests.every(e => e.pbTradePlan && !e.pbLinked && e.pid === 'J1'), 'one draft estimate per trade, on the job, tagged (not linked) to the plan', names);
-    const lines = ests.flatMap(e => e.lines);
+    const ORDER = ['Framing', 'Drywall', 'Paint', 'Flooring', 'Tile', 'Roofing', 'Siding', 'Insulation', 'Electrical', 'Plumbing', 'HVAC', 'Doors, windows & trim', 'Concrete', 'Demolition'];
+    const secsOf = e => { const out = []; e.lines.forEach(l => { if (out[out.length - 1] !== l.cat) out.push(l.cat); }); return out; };
+    const d1 = ests[0], s1 = d1 ? secsOf(d1) : [];
+    ok(ests.length === 1 && d1.name === 'Draft — All trades — Pencil plan' && d1.pbTradesAll === true && d1.pbTradePlan && !d1.pbLinked && d1.pid === 'J1', 'ONE draft estimate for all trades, on the job, tagged (not linked) to the plan', ests.map(e => e.name));
+    ok(s1.length >= 8 && new Set(s1).size === s1.length && s1.every((c, i) => i === 0 || ORDER.indexOf(c) > ORDER.indexOf(s1[i - 1])) && (d1.pbTradeSections || []).map(x => x.name).join() === s1.join(), 'a section per trade (the line category), each together, in the 14 trades\' order', s1);
+    ok(!s1.includes('Demolition'), 'an empty trade (nothing but its labor line) is skipped even when ticked', s1);
+    ok(s1.every(c => d1.lines.filter(l => l.cat === c && l.type === 'sub' && /Sub needed/.test(l.desc)).length === 1) && d1.lines.filter(l => /^Needs info/.test(l.desc)).every(l => ORDER.includes(l.cat) && l.calc.key === 'pbtrades:' + ['framing', 'drywall', 'paint', 'flooring', 'tile', 'roofing', 'siding', 'insulation', 'electrical', 'plumbing', 'hvac', 'doors', 'concrete', 'demo'][ORDER.indexOf(l.cat)]), 'each section keeps its own "Needs info" lines and its "Sub needed" labor line');
+    const lines = d1.lines;
     ok(lines.filter(l => l.type === 'sub').every(l => l.cost === 0 && /Sub needed/.test(l.desc)) && lines.every(l => l.cost === 0 || /Rate Book|Products/.test(l.notes || '')), 'labor $0 "Sub needed"; every price comes from the Rate Book / Products', lines.filter(l => l.cost > 0).map(l => l.notes));
-    const elec = ests.find(e => /Electrical/.test(e.name));
-    ok(elec && elec.lines.some(l => /receptacle/i.test(l.desc) && l.qty >= 2) && elec.lines.some(l => /^Needs info/.test(l.desc)), 'electrical draft from GElecCalc with the devices on the plan', elec && elec.lines.map(l => l.desc).slice(0, 10));
-    const n1 = ests.length;
-    await fr.click('#pbt-sheet [data-send]'); await sleep(1500);
+    const elecL = lines.filter(l => l.cat === 'Electrical');
+    ok(elecL.some(l => /receptacle/i.test(l.desc) && l.qty >= 2) && elecL.some(l => /^Needs info/.test(l.desc)), 'electrical section from GElecCalc with the devices on the plan', elecL.map(l => l.desc).slice(0, 10));
+    const n1 = lines.length;
+    // a line a person typed into the Drywall section stays (and stays in that section) when PlanBuilder sends again
+    await p.evaluate(id => { window.__T.ests[id].lines.unshift({ id: 'typed1', desc: 'Typed by hand: drywall patch', cat: 'Drywall', cost: 5, qty: 1, type: 'material' }); }, d1.id);
+    await fr.click('#pbt-sheet [data-send]'); await fr.waitForFunction(() => /updated/.test((document.querySelector('#pbt-sheet [data-sent]') || {}).textContent || ''), null, { timeout: 20000 });
     ests = await p.evaluate(() => Object.values(window.__T.ests));
-    const fr1 = ests.find(e => /Framing/.test(e.name));
-    ok(ests.length === n1 && fr1.pbTradeArchived && fr1.pbTradeArchived.length > 0 && fr1.lines.length === fr1.pbTradeArchived.length, 'sending again updates the same drafts and archives the earlier lines (never deleted)', { n1, n2: ests.length, arch: fr1 && (fr1.pbTradeArchived || []).length });
+    const d2 = ests[0], s2 = secsOf(d2), dwi = d2.lines.map(l => l.cat).lastIndexOf('Drywall');
+    ok(ests.length === 1 && d2.id === d1.id && d2.pbTradeArchived && d2.pbTradeArchived.length === n1 && d2.lines.length === n1 + 1 && s2.join() === s1.join(), 'sending again updates the same one draft and archives the earlier lines (never deleted)', { n: ests.length, arch: (d2.pbTradeArchived || []).length, n1, l2: d2.lines.length, s2 });
+    ok(d2.lines.some(l => l.id === 'typed1') && d2.lines.findIndex(l => l.id === 'typed1') <= dwi && d2.lines.findIndex(l => l.id === 'typed1') >= d2.lines.map(l => l.cat).indexOf('Drywall'), 'a typed line stays, inside its trade\'s section');
+    // a draft that was sent to the customer is never changed: a new draft is made instead
+    await p.evaluate(id => { window.__T.ests[id].status = 'Sent'; }, d1.id);
+    const before = await p.evaluate(id => JSON.stringify(window.__T.ests[id]), d1.id);
+    await fr.click('#pbt-sheet [data-send]'); await fr.waitForFunction(() => /new draft/.test((document.querySelector('#pbt-sheet [data-sent]') || {}).textContent || ''), null, { timeout: 20000 });
+    ests = await p.evaluate(() => Object.values(window.__T.ests));
+    ok(ests.length === 2 && (await p.evaluate(id => JSON.stringify(window.__T.ests[id]), d1.id)) === before && ests.find(e => e.id !== d1.id).pbTradesAll, 'a sent estimate is never touched: a new draft is made', ests.map(e => e.name + ':' + e.status));
+    await shot(p, 'trades_sent_desktop');
     await p.evaluate(() => { window.__T.can = false; });
     await fr.click('#pbt-sheet [data-send]'); await sleep(600);
     ok(/admins, the office, estimators/.test(await fr.$eval('#pbt-sheet [data-msg]', e => e.textContent)), 'not an estimating role → nothing is sent (by role)');

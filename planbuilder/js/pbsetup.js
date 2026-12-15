@@ -21,6 +21,9 @@ export const CEILINGS = [['drywall', 'Drywall (painted)'], ['act', 'ACT grid (2�
 export const FLOORS = [['lvp', 'LVP'], ['carpet', 'Carpet'], ['tile', 'Tile'], ['wood', 'Hardwood'], ['vct', 'VCT / LVT'], ['concrete', 'Sealed concrete'], ['existing', 'Existing — no work']];
 export const ROOFS = [['none', 'No roof in the model'], ['gable', 'Gable'], ['hip', 'Hip'], ['shed', 'Shed'], ['flat', 'Flat']];
 export const SHEET_KINDS = [['plan', 'Floor plan'], ['elevation', 'Elevation'], ['rcp', 'Ceiling plan (RCP)'], ['other', 'Other / skip']];
+// PBTRADES (owner 12/15): two more setup questions that feed the trade drafts instead of "Needs info" lines when answered
+export const FOUNDATIONS = [['slab', 'Slab on grade'], ['crawlspace', 'Crawl space'], ['basement', 'Basement'], ['piers', 'Piers / pier & beam'], ['unknown', 'Unknown']];
+export const SERVICE_AMPS = [['100', '100 A'], ['150', '150 A'], ['200', '200 A'], ['400', '400 A'], ['unknown', 'Unknown']];
 export const FIXTURES = [['shower', 'Shower'], ['tub', 'Tub'], ['vanity2', 'Double vanity'], ['vanity1', 'Single vanity'], ['toilet', 'Toilet']];
 export const SRC_LABEL = { plans: 'from plans', job: 'from the job', drawing: 'from the drawing', photo: 'from the photo', you: 'you entered' };
 
@@ -47,6 +50,8 @@ export function questionsFor(P) {
     if (sh.kind === 'plan' || sh.kind === 'rcp' || sh.kind === 'elevation') add({ key: 'sheetScale_' + sh.number, group: 'Sheets', label: `${sh.number}: drawing scale`, kind: 'scale', read: sh.scale || '', sheet: sh.number });
   });
   if (P.planPhoto) add({ key: 'photoScale', group: 'Sheets', label: 'Photo of the plan: scale', kind: 'scale', read: P.planPhoto.scaleLabel || '', sheet: 'photo' });
+  if (!isRemodel(P)) add({ key: 'foundation', group: 'Building', label: 'Foundation type', kind: 'choice', opts: FOUNDATIONS });
+  add({ key: 'serviceAmps', group: 'Building', label: 'Electrical service (amps)', kind: 'choice', opts: SERVICE_AMPS });
   add({ key: 'ceiling', group: 'Finishes', label: 'Ceiling type where the plans don’t say', kind: 'choice', opts: CEILINGS });
   add({ key: 'flooring', group: 'Finishes', label: 'Flooring where the plans don’t say', kind: 'choice', opts: FLOORS });
   if (isRemodel(P)) remodelQuestions(P).forEach(add);
