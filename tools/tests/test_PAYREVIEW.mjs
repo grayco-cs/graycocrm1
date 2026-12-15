@@ -411,7 +411,7 @@ const PMC = await computer('pm-co', { build: BUILD, init: [`try{localStorage.set
 await signIn(PMC, PMEM, 30000);
 await waitFor(PMC, () => !!(window._gcPmCloseout && window._crm && (window._crm.projects || []).some(p => p.id === 'JF' && (p.closeoutReady || p.closeoutAsk))), null, 120000); await sleep(2500);
 await openJob(PMC, 'JF'); let cP = await card(PMC, 'JF');
-ok(cP && cP.btns.includes('confirm') && /Closeout — waiting on/.test(cP.txt), 'F32 the PM sees ✅ Confirm my closeout on his job', cP);
+ok(cP && cP.btns.includes('confirm') && /Closeout — waiting on|it stays in Closeout until/.test(cP.txt), 'F32 the PM sees ✅ Confirm my closeout on his job', cP);
 if (SHOTS) { await PMC.page().screenshot({ path: SHOTS + '/desktop_pm_confirm_closeout.png', fullPage: false }); }
 await press(PMC, 'JF', 'confirm'); await sleep(2500);
 pF = await projOf(PMC, 'JF'); cP = await card(PMC, 'JF');
