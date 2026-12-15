@@ -258498,6 +258498,12 @@ function tradeChips(list, chip){
 /* the job's files (CRM file storage) and links to share */
 var DOCS_DISK = null;
 function docsList(){ var by = {}, out = []; arr(W._gcProjectDocs).concat(arr(crm().projectDocs), arr(DOCS_DISK)).forEach(function(d){ if (!d) return; var k = s(d.id) || JSON.stringify([d.pid, d.name, d.data]); if (by[k]) return; by[k] = 1; out.push(d); }); return out; }
+/* patch BOARDPRIV: a link subs may get — a plan set only (Drive / Dropbox, or a direct PDF that is not on a bid board); the rest is company only */
+var BP_BOARD = /(^|\.)(buildingconnected\.com|planhub\.com|planhubprojects\.com|isqft\.com|constructconnect\.com|smartbidnet\.com|smartbid\.co|procore\.com|pipelinesuite\.com|bidclerk\.com|construction\.com|dodge\.construction\.com|bidmail\.com|autodesk\.com|acc\.autodesk\.com|sam\.gov|bidnetdirect\.com|bonfirehub\.com|demandstar\.com|publicpurchase\.com|planetbids\.com|ionwave\.net|bidsync\.com|periscopeholdings\.com|blueprintsonline\.com|e-arc\.com|planroom\.[a-z.]+)$/i;
+var BP_ROOM = /\b(plan\s*-?\s*rooms?|planrooms?|bid\s*rooms?|bid\s*boards?|solicitations?|invitations?\s+to\s+bid|itb|bidding\s+documents?|bid\s+documents?|reply\s+to)\b/i;
+function bpHost(u){ try { return new URL(s(u)).hostname.toLowerCase(); } catch (e) { return ''; } }
+function bpPriv(link, name){ if (!link) return false; var h = bpHost(link); if (/(^|\.)(drive\.google\.com|docs\.google\.com|dropbox\.com)$/.test(h)) return false;
+  if (BP_BOARD.test(h) || BP_ROOM.test(s(name))) return true; var path = ''; try { path = new URL(s(link)).pathname; } catch (e) {} return !/\.pdf$/i.test(path); }
 function filesOf(c){
   var out = [], seen = {};
   docsList().forEach(function(d){
@@ -258510,6 +258516,7 @@ function filesOf(c){
   arr(c.l && c.l.files).concat(arr(c.l && c.l.docs)).forEach(function(f){ var ref = f && s(f.ref); if (!/^sb:crm-files\//.test(ref) || f.kind === 'email' || seen[ref]) return; seen[ref] = 1;
     out.push({ ref: ref, link: '', name: s(f.name) || 'File', type: s(f.type), size: Number(f.size) || 0, category: s(f.category) === 'bidform' || s(f.cat) === 'bidform' ? 'bidform' : 'Plans', vis: /^(staff|subs)$/.test(s(f.vis)) ? s(f.vis) : undefined, pick: true }); });   /* BIDFORM */
   arr(c.l && c.l.plansLinks).concat(c.l && s(c.l.plansLink) ? [{ url: c.l.plansLink, label: 'Plans' }] : []).forEach(function(x){ var u = s(x && x.url); if (!/^https?:\/\//.test(u) || seen[u]) return; seen[u] = 1; out.push({ link: u, name: s(x.label || x.board) || 'Plans', pick: true }); });
+  out.forEach(function(f){ if (f.link && bpPriv(f.link, f.name)) { f.priv = true; f.pick = false; } });   /* patch BOARDPRIV */
   return out;
 }
 /* patch BIDINVITE2 (owner 12/4: a public bid lead filled the Site address "England, AR, England, AR" and the scope "… — England, AR"):
@@ -258623,10 +258630,23 @@ function open(c0){
 /* patch BIDSITE3 J (owner 11/20: "if there's no plans in leads I need to be able to add them here for the CRM and bid portal") —
    the files list (redrawn after an upload without losing what was typed), the upload (the CRM's one file pipeline window._gcStoreFile:
    private crm-files storage, a reference only — never base64 in a record), saved on the lead's / job's documents, ticked to share */
+/* patch DRIVECHECK: a Google Drive link that is Restricted gets "Request access" for subs — say so on its row */
+var DCK = {};
+/* patch DRIVEOPEN: what the post did to the Drive links (toast) */
+W._gcDriveSaid = function(r){ var d = (r && r.drive) || []; if (!d.length) return ''; var ok = d.filter(function(x){ return x.opened; }).length, no = d.filter(function(x){ return !x.opened; });
+  return (ok ? ' · 🔓 ' + ok + ' Drive link(s) opened for subs' : '') + (no.length ? ' · ⚠ still restricted in Drive: ' + no.map(function(x){ return x.label; }).join(', ') + ' (Share → Anyone with the link → Viewer)' : ''); };
+function dckPaint(){ var m = D.getElementById('gcbp-modal'); if (!m) return; m.querySelectorAll('[data-bp-file]').forEach(function(x){ var f = UI.files[+x.getAttribute('data-bp-file')]; if (!f || !f.link || !DCK[f.link]) return; var r = DCK[f.link], lab = x.closest('label'); if (!lab) return;
+  var el = lab.querySelector('[data-bp-dck]'); if (!el) { el = D.createElement('div'); el.setAttribute('data-bp-dck', '1'); el.style.cssText = 'font-size:12px;margin:2px 0 0 24px;'; lab.appendChild(el); }
+  if (r.busy) { el.textContent = 'Checking the Drive link…'; el.style.color = '#6b7280'; }
+  else if (r.open === false) { el.textContent = '🔓 Restricted in Google Drive now — the CRM opens it to anyone with the link (view only) when you post.';   /* patch DRIVEOPEN */ el.style.color = '#b45309'; el.style.fontWeight = '700'; el.setAttribute('data-bp-dck', 'restricted'); }
+  else if (r.open === true) { el.textContent = '✓ Opens for anyone with the link'; el.style.color = '#15803d'; el.style.fontWeight = ''; el.setAttribute('data-bp-dck', 'open'); }
+  else el.textContent = ''; }); }
 function filesBox(){
   var J = UI.job, refs = {}, links = {}; arr(J && J.crmFileRefs).forEach(function(r){ refs[r] = 1; }); arr(J && J.links).forEach(function(x){ links[s(x.url)] = 1; });
   if (!UI.files.length) return '<div class="mut">No files on this ' + (UI.c && UI.c.p ? 'job' : 'lead') + ' yet — ＋ Upload plans / files or ＋ Add link below.</div>';
-  return '<div class="files" data-bp-files>' + UI.files.map(function(f, i){ var was = (f.ref && refs[f.ref]) || (f.link && links[f.link]), on = f.checked != null ? f.checked : (was || (!J && f.pick) || f.fresh);
+  return '<div class="files" data-bp-files>' + UI.files.map(function(f, i){ if (f.priv) return '<label data-bp-priv="1" style="opacity:.6;cursor:default"><input type="checkbox" disabled> <span>🔒 ' + esc(f.name) + ' <span class="mut">— company only, never shared with subs (a bid board / plan room page)</span></span></label>';   /* patch BOARDPRIV */
+    var was = (f.ref && refs[f.ref]) || (f.link && links[f.link]), on = f.checked != null ? f.checked : (was || (!J && f.pick) || f.fresh);
+    if (f.link && /^https:\/\/(drive|docs)\.google\.com\//i.test(f.link)) { var dk = DCK[f.link]; if (!dk) { DCK[f.link] = { busy: 1 }; fn('bid-hub', { op: 'linkcheck', url: f.link }).then(function(r){ DCK[f.link] = r || {}; dckPaint(); }, function(){ DCK[f.link] = { open: null }; }); } Promise.resolve().then(dckPaint); }   /* patch DRIVECHECK */
     return '<label><input type="checkbox" data-bp-file="' + i + '"' + (on ? ' checked' : '') + (f.ref && refs[f.ref] ? ' disabled' : '') + '> <span>' + (f.link ? '🔗 ' : '📄 ') + esc(f.name) + (f.fresh ? ' <span class="mut">(just added' + (f.category ? ' · ' + esc(f.category) : '') + ')</span>' : '') + (f.ref && refs[f.ref] ? ' <span class="mut">(shared)</span>' : '') + '</span>' + (W._gcBidFormUI ? W._gcBidFormUI.fileTag(f, i, J) : '') + '</label>'; }).join('') + '</div>';   /* BIDFORM: 👁 / 🔒 */
 }
 function keepTicks(){ var m = D.getElementById('gcbp-modal'); if (!m) return; m.querySelectorAll('[data-bp-file]').forEach(function(x){ var f = UI.files[+x.getAttribute('data-bp-file')]; if (f) f.checked = !!x.checked; }); }
@@ -258749,7 +258769,7 @@ function post(){
   return fn('bid-hub', body).then(function(r){ return W._gcBidInvite ? W._gcBidInvite.send(r, ivEm) : r; }).then(function(r){
     try { if (UI.pf) UI.pf.assign(r); } catch (e) { warn(e); }   /* PORTFORM: estimator / PM → the lead / job */
     close(); W._gcSheetDraft(dkey(c)).clear();   /* patch UPDSAFE: posted — the draft is done */
-    toast((r.created ? '📢 On the bid portal — ' : '💾 Bid portal job saved — ') + (r.visibility === 'public' ? '🌐 public' : '🔒 private') + (W._gcBidInvite ? W._gcBidInvite.said(r) : '') + (r.files ? ' · ' + r.files + ' file(s) shared' : '') + (arr(r.notCopied).length ? ' · not copied: ' + r.notCopied.map(function(x){ return x.name; }).join(', ') : ''));
+    toast((r.created ? '📢 On the bid portal — ' : '💾 Bid portal job saved — ') + (r.visibility === 'public' ? '🌐 public' : '🔒 private') + (W._gcBidInvite ? W._gcBidInvite.said(r) : '') + (r.files ? ' · ' + r.files + ' file(s) shared' : '') + (W._gcDriveSaid ? W._gcDriveSaid(r) : '') + (arr(r.notCopied).length ? ' · not copied: ' + r.notCopied.map(function(x){ return x.name; }).join(', ') : ''));
     remember(c, r);
     JOBS.at = 0; jobs(true).then(paint);
     try { if (W._gcSys && W._gcSys.bp) { W._gcSys.bp.load(true); if (W._gcSys.bp.freshFrame) W._gcSys.bp.freshFrame(); } } catch (e) {}
@@ -288584,7 +288604,7 @@ function save(){
     try { if (F.pf) F.pf.assign(r); } catch (e) { warn(e); }   /* PORTFORM */
     try { if (p && W._gcBidEst && W._gcBidEst.link) W._gcBidEst.link(r.jobId, s(p.id)); } catch (e) { warn(e); }
     close();
-    toast('📢 On the bid portal — ' + (r.visibility === 'public' ? '🌐 public' : '🔒 private') + (r.files ? ' · ' + r.files + ' file(s) shared' : '') + (arr(r.notCopied).length ? ' · not copied: ' + r.notCopied.map(function(x){ return x.name; }).join(', ') : '') + (W._gcBidInvite ? W._gcBidInvite.said(r) : '') + (r.inv ? '' : ' — invite subs in 📂 Manage'));
+    toast('📢 On the bid portal — ' + (r.visibility === 'public' ? '🌐 public' : '🔒 private') + (r.files ? ' · ' + r.files + ' file(s) shared' : '') + (W._gcDriveSaid ? W._gcDriveSaid(r) : '') + (arr(r.notCopied).length ? ' · not copied: ' + r.notCopied.map(function(x){ return x.name; }).join(', ') : '') + (W._gcBidInvite ? W._gcBidInvite.said(r) : '') + (r.inv ? '' : ' — invite subs in 📂 Manage'));
     try { var B = BPo(); if (B && B.jobs) B.jobs(true); } catch (e) {}
     try { if (W._gcSys && W._gcSys.bp) { W._gcSys.bp.load(true); if (W._gcSys.bp.freshFrame) W._gcSys.bp.freshFrame(); } } catch (e) {}
     try { if (W._gcSys2 && W._gcSys2.open) W._gcSys2.open(r.jobId, 'details'); } catch (e) { warn(e); }
@@ -293681,7 +293701,8 @@ function autoAmounts(p){
 function curContract(p){ return r2(p && (p.contract != null && p.contract !== '' ? p.contract : p.contractAmount)); }
 function isTyped(p){
   var c = curContract(p); if (!(c > 0)) return false;
-  if (p.contractTypedAt && Date.parse(p.contractTypedAt) > Date.parse(s(p.contractFrom && p.contractFrom.at) || 0)) return true;
+  if (p.contractTypedAt && Date.parse(p.contractTypedAt) >= Date.parse(s(p.contractFrom && p.contractFrom.at) || 0)) return true;   /* CAMTKEEP: the same millisecond is still typed */
+  if (p.contractFrom && s(p.contractFrom.via) === 'filedl-confirm' && r2(p.contractFrom.amount) === c) return true;   /* CAMTKEEP: a person confirmed it from a file */
   return autoAmounts(p).indexOf(c) < 0;
 }
 function srcKey(x){ return s(x.kind) + ':' + s(x.docId || x.estId || x.rid || x.file); }
@@ -293749,7 +293770,7 @@ function plan(p, docs){
   if (top) {
     o.top = top; o.others = sig.filter(function(x){ return x !== top; });
     if (typed) { if (Math.abs(cur - top.amount) >= 0.01 && !(p.contractKeep && r2(p.contractKeep.amount) === top.amount)) o.act = 'ask'; }
-    else if (Math.abs(cur - top.amount) >= 0.01 || isPipe(p) || !p.contractFrom || srcKey(p.contractFrom) !== srcKey(top)) o.act = 'fill';
+    else if (Math.abs(cur - top.amount) >= 0.01 || isPipe(p) || !p.contractFrom || srcKey(p.contractFrom) !== srcKey(top)) o.act = (cur > 0 && Math.abs(cur - top.amount) >= 0.01 && !(p.contractFrom && s(p.contractFrom.via) === 'contractamt' && r2(p.contractFrom.amount) === cur)) ? 'ask' : 'fill';   /* CAMTKEEP: never replace an amount already on the job by itself — offer it */
   } else if (sig.some(function(x){ return x.unsure; })) {
     o.act = isPipe(p) ? 'green' : 'none'; o.unsure = sig.filter(function(x){ return x.unsure; })[0];
   } else if (sig.length && isPipe(p) && !sig.some(function(x){ return x.unread; })) o.act = 'green';

@@ -233,6 +233,30 @@ async function posterRole(who, ref, job){
   if (l && (names.indexOf(low(l.pm)) > -1 || names.indexOf(low(l.estimator)) > -1 || low(l.pmEmail) === who.email || low(l.estimatorEmail) === who.email)) return 'pm';   /* patch SUBAUTO: + the bid's estimator by e-mail */
   return '';
 }
+/* patch DRIVECHECK: does this Google Drive / Docs link open for anyone (no sign-in)? → { ok, open: true | false | null, why } */
+async function linkCheck(b){
+  let u = null; try { u = new URL(s(b && b.url)); } catch (e) { return { ok: false, open: null, why: 'not a link' }; }
+  if (u.protocol !== 'https:' || !/^(drive|docs)\.google\.com$/i.test(u.hostname)) return { ok: true, open: null, why: 'not a Google Drive link' };
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 7000);
+  try { const r = await fetch(u.toString(), { redirect: 'manual', signal: ac.signal, headers: { 'User-Agent': 'Mozilla/5.0 (GrayCo link check)' } });
+    const loc = s(r.headers.get('location'));
+    if (r.status >= 300 && r.status < 400) return { ok: true, open: !/accounts\.google\.com|ServiceLogin/i.test(loc), why: /accounts\.google\.com|ServiceLogin/i.test(loc) ? 'sign-in required' : 'redirect' };
+    if (r.status === 401 || r.status === 403) return { ok: true, open: false, why: 'restricted' };
+    if (r.status === 404) return { ok: true, open: false, why: 'not found' };
+    let txt = ''; try { txt = (await r.text()).slice(0, 200000); } catch (e) {}
+    if (/ServiceLogin|You need access|Request access|accounts\.google\.com\/v3\/signin/i.test(txt)) return { ok: true, open: false, why: 'restricted' };
+    return { ok: true, open: r.status === 200, why: 'status ' + r.status };
+  } catch (e) { return { ok: true, open: null, why: 'could not check' }; } finally { clearTimeout(t); }
+}
+/* patch DRIVEOPEN: the job's Drive links subs may see → "anyone with the link can view" (logged in the job's staff history) */
+async function driveOpen(job, who){
+  let res = []; try { res = await require('./_lib/driveopen.js').openJob(job, who); } catch (e) { res = []; }
+  const did = res.filter(r => r.opened), bad = res.filter(r => !r.ok);
+  if (did.length || bad.length) { try { did.forEach(r => logTo(job, who, '🔓 Drive link opened to anyone with the link (view only): ' + (r.label || 'Plans')));
+    bad.forEach(r => logTo(job, who, '⚠ Drive link still restricted (' + r.why + '): ' + (r.label || 'Plans') + ' — Share → Anyone with the link → Viewer'));
+    if (did.length || bad.length) await SP.upsertRows([SP.rowFor('jobs', job)], who.email); } catch (e) {} }
+  return res.filter(r => r.opened || !r.ok).map(r => ({ label: r.label, opened: !!r.opened, why: r.ok ? '' : s(r.why) }));
+}
 function cleanLinks(v){ return arr(v).filter(x => x && /^https?:\/\/\S+$/i.test(s(x.url))).map(x => ({ url: s(x.url).slice(0, 1000), label: s(x.label).slice(0, 120) || 'Plans' })).slice(0, 20); }
 /* patch BIDFORM (owner 12/8): bid forms are staff only. Who among staff sees them: Owners, executives, the office, estimators — and a PM (or
    anyone else) only when on that lead / job (posterRole 'pm' / 'poster'). By role, never a name. The 🔒 / 👁 toggle: Owners / estimators. */
@@ -427,6 +451,7 @@ async function postjob(who, b){
   if (copied.length) rows.push({ collection: 'plans', id: job.id, job_id: job.id, data: { items: pl0.concat(copied) } });
   await SP.upsertRows(rows, who.email);
   if (copied.length || arr(job.plansLinks).length) { try { await SP.notifyPlanRequests(job.id); } catch (e) {} }   /* patch PLANREQ */
+  const drive = await driveOpen(job, who);   /* patch DRIVEOPEN */
   let apR = null; if (apAt) { try { apR = await APOST().after(asgBefore, job, apPoster, JASG_OPTS); } catch (e) { apR = null; } }   /* patch ADMINPOST */
   if (!APOST().onPortal(asgBefore) && APOST().onPortal(job)) { try { await require('./_lib/subgroups.js').onPosted(job, who); } catch (e) {} }   /* patch SUBGROUPS2: auto-invite — nothing unless an Admin switched it on */
   try { await JASG().bidJob(asgBefore, job, who, Object.assign({}, JASG_OPTS, apR && apR.skip ? { skip: apR.skip } : {})); } catch (e) {}   /* patch ASSIGNNOTE: the PM / estimator put on it here → their 🔔 notice (+ a work-hours text), once (ADMINPOST: not twice) */
@@ -434,7 +459,7 @@ async function postjob(who, b){
   let det = null; if (b.details && typeof b.details === 'object') { const d = { jobId: job.id };
     PF_KEYS.forEach(k => { if (b.details[k] !== undefined) d[k] = b.details[k]; });
     if (Object.keys(d).length > 1) { try { det = await details(who, d); } catch (e) { det = { code: 500, error: s(e && e.message) }; } } }
-  return Object.assign({ ok: true, jobId: job.id, created: isNew, linkedExisting: !!adopted, visibility: vis, residentialPrivate: bkV.forced || undefined, files: copied.length, notCopied: failed, role, trades: isBI ? trades : undefined },
+  return Object.assign({ ok: true, jobId: job.id, created: isNew, linkedExisting: !!adopted, visibility: vis, residentialPrivate: bkV.forced || undefined, files: copied.length, notCopied: failed, role, trades: isBI ? trades : undefined, drive: drive.length ? drive : undefined },
     apAt ? { adminPost: { priority: APOST().PRIO, at: apAt, leadId: s(job.crmLeadId), leadPrio: !!(apR && apR.lead && apR.lead.ok), told: apR ? apR.told : 0 } } : {}, det ? (det.code ? { detailsError: s(det.error) } : { details: arr(det.changed), notice: det.notice }) : {});
 }
 /* ── patch BSPMAPPR (owner 12/8: "show PM approvals from bid site in CRM approvals too"): a PM picked on the bid site by someone who is not
@@ -1324,7 +1349,8 @@ async function plans(who, b){
     logTo(job, who, '🔗 Plan link added: ' + (s(b.addLink.label) || url));
     await saveJob(job, who);
     let told = 0; try { told = await SP.notifyPlanRequests(job.id); } catch (e) {}   /* patch PLANREQ: whoever asked for plans hears */
-    return { ok: true, told };
+    const drive = await driveOpen(job, who);   /* patch DRIVEOPEN */
+    return { ok: true, told, drive: drive.length ? drive : undefined };
   }
   const link = arr(job.plansLinks).find(x => x && x.id === ref);
   if (link) {
@@ -1844,7 +1870,8 @@ async function bhHandler(event){
     if (event.httpMethod !== 'POST') return J(405, { error: 'Method not allowed' }, C);
     let b; try { b = JSON.parse(event.body || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
     let r;
-    if (b.op === 'invite') r = who.canInviteSubs ? await invite(who, b) : { code: 403, error: SAY_INV };
+    if (b.op === 'linkcheck') r = await linkCheck(b);   /* patch DRIVECHECK */
+    else if (b.op === 'invite') r = who.canInviteSubs ? await invite(who, b) : { code: 403, error: SAY_INV };
     else if (b.op === 'visibility') r = await visibility(who, b);
     else if (b.op === 'award') r = await award(who, b);
     else if (b.op === 'level') r = await require('./_lib/bidlevel.js').save(who, b);   /* patch BIDLEVEL: scope items / cell picks / plugs / notes (roles: canInviteSubs) */
@@ -1922,3 +1949,4 @@ exports._test.postStatus = postStatus; exports._test.takesSubBids = takesSubBids
 exports._test.tradeSplit = tradeSplit;
 exports._test.queueNotice = queueNotice;   /* patch PSOFFER: "Notify them" about an offer — the same ✅ Approvals e-mail path, one sub */   /* patch TRADEEDIT (tests) */
 exports._ops = { postjob, addendum };   /* patch PPLOGIN: 📢 Ready to post (bid-inbox) posts through the same postjob / addendum */
+exports._test.linkCheck = linkCheck;   /* patch DRIVECHECK (tests) */

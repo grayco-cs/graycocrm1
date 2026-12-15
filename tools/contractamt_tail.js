@@ -207,7 +207,8 @@ function autoAmounts(p){
 function curContract(p){ return r2(p && (p.contract != null && p.contract !== '' ? p.contract : p.contractAmount)); }
 function isTyped(p){
   var c = curContract(p); if (!(c > 0)) return false;
-  if (p.contractTypedAt && Date.parse(p.contractTypedAt) > Date.parse(s(p.contractFrom && p.contractFrom.at) || 0)) return true;
+  if (p.contractTypedAt && Date.parse(p.contractTypedAt) >= Date.parse(s(p.contractFrom && p.contractFrom.at) || 0)) return true;   /* CAMTKEEP: the same millisecond is still typed */
+  if (p.contractFrom && s(p.contractFrom.via) === 'filedl-confirm' && r2(p.contractFrom.amount) === c) return true;   /* CAMTKEEP: a person confirmed it from a file */
   return autoAmounts(p).indexOf(c) < 0;
 }
 function srcKey(x){ return s(x.kind) + ':' + s(x.docId || x.estId || x.rid || x.file); }
@@ -266,7 +267,7 @@ function plan(p, docs){
   if (top) {
     o.top = top; o.others = sig.filter(function(x){ return x !== top; });
     if (typed) { if (Math.abs(cur - top.amount) >= 0.01 && !(p.contractKeep && r2(p.contractKeep.amount) === top.amount)) o.act = 'ask'; }
-    else if (Math.abs(cur - top.amount) >= 0.01 || isPipe(p) || !p.contractFrom || srcKey(p.contractFrom) !== srcKey(top)) o.act = 'fill';
+    else if (Math.abs(cur - top.amount) >= 0.01 || isPipe(p) || !p.contractFrom || srcKey(p.contractFrom) !== srcKey(top)) o.act = (cur > 0 && Math.abs(cur - top.amount) >= 0.01 && !(p.contractFrom && s(p.contractFrom.via) === 'contractamt' && r2(p.contractFrom.amount) === cur)) ? 'ask' : 'fill';   /* CAMTKEEP: never replace an amount already on the job by itself — offer it */
   } else if (sig.some(function(x){ return x.unsure; })) {
     o.act = isPipe(p) ? 'green' : 'none'; o.unsure = sig.filter(function(x){ return x.unsure; })[0];
   } else if (sig.length && isPipe(p) && !sig.some(function(x){ return x.unread; })) o.act = 'green';

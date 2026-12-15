@@ -124,13 +124,16 @@ function toast(msg, bad){
 var PREV = {}, SEEDED = false;
 function seed(list){ arr(list).forEach(function(p){ if (p.id != null) PREV[s(p.id)] = s(p.status); }); SEEDED = true; }
 try { if (W.idbGet) Promise.resolve(W.idbGet('projects')).then(function(l){ if (!SEEDED) seed(l); }, function(){}); } catch (e) {}
-var REVERTED = [];
+var REVERTED = [], LASTIN = 0;
+['pointerdown', 'keydown', 'change'].forEach(function(t){ try { D.addEventListener(t, function(ev){ if (ev.isTrusted) LASTIN = Date.now(); }, true); } catch (e) {} });
 function guardValue(value, via){
   if (!SEEDED) { seed(arr(C().projects)); }
   var isStr = typeof value === 'string', list = value;
   if (isStr) { try { list = JSON.parse(value); } catch (e) { return value; } }
   if (!Array.isArray(list)) return value;
-  var m = me(), g = CORE.guardSave(PREV, list, m.name || 'the CRM', via);
+  /* STAFFCLOSE: only a person's own click / typing in the last 3 s counts as an admin / office closeout — never an automation */
+  var m = me(), human = Date.now() - LASTIN < 3000, staff = human && (m.admin || m.office) ? { role: m.admin ? 'admin' : 'office', id: m.id } : null;
+  var g = CORE.guardSave(PREV, list, m.name || 'the CRM', via, undefined, staff);
   if (g.reverted.length) {
     g.reverted.forEach(function(r){
       REVERTED.push(Object.assign({ at: new Date().toISOString(), via: via }, r));
@@ -138,7 +141,7 @@ function guardValue(value, via){
       if (p) { try { askPm(p, (m.name || 'Someone') + ' set it to "' + r.to + '".'); } catch (e) {} }
     });
     var names = g.reverted.map(function(r){ return r.name || r.id; }).join(', ');
-    try { toast('“' + names + '” stays in Closeout — only the job’s PM closes it out (✅ Complete on Punch & Closeout). ' + (g.reverted[0].pm ? g.reverted[0].pm + ' got a to-do.' : ''), true); } catch (e) {}
+    try { toast('“' + names + '” stays in Closeout — the job’s PM, an admin or the office closes it out (✅ Complete on Punch & Closeout). ' + (g.reverted[0].pm ? g.reverted[0].pm + ' got a to-do.' : ''), true); } catch (e) {}
     /* the screen too (once — the second pass has nothing to put back) */
     var ids = {}; g.reverted.forEach(function(r){ ids[r.id] = r.from; });
     try { arr(C().projects).forEach(function(x){ if (ids[s(x.id)] !== undefined && CORE.isDone(x.status) && !CORE.pmCloseoutAt(x)) x.status = ids[s(x.id)]; }); } catch (e) {}
@@ -171,19 +174,21 @@ function cardHtml(pid){
     + (p.closeoutAsk && !fin ? '<div style="font-size:11px;margin-top:2px;">' + esc(p.closeoutAsk.by) + ' tried to set it to “' + esc(p.closeoutAsk.wanted) + '” ' + esc(ymd(p.closeoutAsk.at)) + ' — it stays in Closeout until ' + esc(pmN) + ' closes it out.</div>' : '');
   if (!fin) h += '<ul data-pmco-list="1" style="list-style:none;padding:0;margin:6px 0;font-size:12px;columns:2 260px;">' + list.map(function(x){ return '<li data-pmco-item="' + x.k + '" data-ok="' + (x.ok ? 1 : 0) + '" style="margin:2px 0;break-inside:avoid;">' + (x.ok ? '✓ ' : '✗ ') + '<b>' + esc(x.l) + '</b>' + (x.why ? ' <span style="color:#b45309;">— ' + esc(x.why) + '</span>' : '') + '</li>'; }).join('') + '</ul>';
   h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">';
-  if (!fin && may && !(st.k === 'waiting_pm' && !isPm)) h += btn('complete', '✅ Complete', 'go');
+  if (!fin && may) h += btn('complete', '✅ Complete', 'go');
+  if (!fin && !isPm && (m.admin || m.office) && p.closeoutWaiting && list.some(function(x){ return !x.ok; })) h += btn('force', 'Close out anyway', 'warn');   /* STAFFCLOSE */
   if (!fin && isPm && (st.k === 'waiting_pm' || st.k === 'legacy' || p.closeoutAsk)) h += btn('confirm', '✅ Confirm my closeout', 'go');
   if (!fin && !isPm && (m.admin || m.office)) h += btn('ask', '📨 Ask ' + esc(pmN) + ' to close out');
   if (!fin && m.admin && !act) h += btn('waive', 'PM closeout waived…', 'warn');
   h += '</div><div data-pmco-msg="1" style="font-size:12px;margin-top:6px;"></div>'
     + '<div data-pmco-waive="1" style="display:none;margin-top:6px;font-size:12px;">' + esc(pmN) + ' is no longer active. Why is the PM closeout waived? (logged on the job)<br><input data-pmco-reason="1" style="width:min(420px,100%);padding:6px;border:1px solid #d1d5db;border-radius:6px;margin:4px 0;"> ' + btn('waiveok', 'Waive and complete', 'warn') + '</div>'
-    + (fin || !may ? '' : '<div style="font-size:10px;color:#6b7280;margin-top:4px;">100 % progress means the work is done — the job is Complete (final) only when this list is done and ' + esc(pmN) + ' closes it out (that is also what releases the PM’s pay for it).</div>')
+    + (fin || !may ? '' : '<div style="font-size:10px;color:#6b7280;margin-top:4px;">100 % progress means the work is done — the job is Complete (final) when this list is done and ' + esc(pmN) + ', an admin or the office closes it out (that also releases the PM’s pay for it).</div>')
     + '</div>';
   return h;
 }
 function act(box, pid, a){
   var p = proj(pid); if (!p) return; var m = me(), f = facts(p), r = null, msg = box.querySelector('[data-pmco-msg]');
   if (a === 'complete') r = CORE.pressComplete(p, m, f);
+  else if (a === 'force') r = CORE.pressComplete(p, m, f, undefined, true);   /* STAFFCLOSE: admin / office only (the core checks) */
   else if (a === 'confirm') r = CORE.confirmCloseout(p, m, f);
   else if (a === 'ask') { askPm(p, (m.name || 'The office') + ' asked you to close out the job.'); toast('📨 ' + (CORE.pmNameOf(p) || 'The PM') + ' got a “✅ Confirm my closeout” to-do.'); return; }
   else if (a === 'waive') { var w = box.querySelector('[data-pmco-waive]'); if (w) w.style.display = 'block'; return; }
@@ -191,7 +196,7 @@ function act(box, pid, a){
   if (!r) return;
   if (r.patch) saveJob(pid, r.patch);
   if (r.ok && r.final) closeTask(pid);
-  if (r.ok && !r.final && r.patch) askPm(p, 'The closeout checklist passed (' + (m.name || 'office') + ').');
+  if (r.ok && !r.final && r.patch && !(m.admin || m.office)) askPm(p, 'The closeout checklist passed (' + (m.name || 'office') + ').');
   if (msg) { msg.textContent = r.msg; msg.style.color = r.ok ? '#065f46' : '#92400e'; }
   toast(r.msg, !r.ok);
   ST.call(W, function(){ paint(true); if (msg && !r.ok) { var b2 = D.querySelector('[data-pmco-card="' + pid + '"] [data-pmco-msg]'); if (b2) { b2.textContent = r.msg; b2.style.color = '#92400e'; } } }, 60);

@@ -60,6 +60,9 @@ function css(){
   D.head.appendChild(st);
 }
 
+/* BNTPL (owner 12/15: "put that message in the CRM so I can email them from there") — ready-made messages; a tap only fills the boxes, nothing is sent */
+var TPL = { apology: { label: '🙏 Plan fix apology', subject: 'GrayCo bid portal: plan downloads are fixed',
+  body: "Hi everyone,\n\nWe're sorry. Over the last few days some of you couldn't download, open, or see our plans through the GrayCo bid portal links. That's on us.\n\nIt's fixed now. All plans are available on the portal: https://portal.grayco-cs.com\n\nYou can download the plans, open them on your computer or phone, measure, and submit your bid right away. If your profile or paperwork isn't finished yet, you can still bid. Please finish it so we can approve your bid.\n\nIf anything still won't open, reply to this e-mail and we'll send the plans to you directly.\n\nThank you for your patience and for bidding with us." } };
 /* ── the composer ── */
 var CATS = [['invited', 'Invited'], ['viewed', 'Viewed'], ['downloaded', 'Downloaded plans'], ['bidding', "Said they're bidding"], ['submitted', 'Submitted a bid'], ['notBidding', 'Not bidding']];
 var C = null;
@@ -107,6 +110,7 @@ function draw(){
   if (a && arr(a.people).length) h += '<details><summary class="mut" style="cursor:pointer">Show who (' + n + ')</summary><ul class="who" data-bn-who>' + arr(a.people).map(function(p){ return '<li>' + esc(p.company || p.name || 'Invited (no account yet)') + (p.name && p.company ? ' — ' + esc(p.name) : '') + (p.email ? ' <span class="mut">' + esc(p.email) + '</span>' : '') + (p.flags && p.flags.length ? ' <span class="mut">· ' + esc(p.flags.map(function(k){ return (CATS.filter(function(c){ return c[0] === k; })[0] || [k, k])[1]; }).join(', ')) + '</span>' : '') + '</li>'; }).join('') + '</ul></details>';
   if (admin) h += '<div class="row"><button type="button" class="b" data-a="bcc"' + (n ? '' : ' disabled') + '>📋 Copy BCC list</button><button type="button" class="b" data-a="csv"' + (n ? '' : ' disabled') + '>⬇ Export e-mails (CSV)</button><span class="mut">Admin only — paste into Gmail\'s BCC yourself.</span></div>'
     + (C.bcc ? '<textarea class="bccbox" data-bn-bccbox readonly aria-label="BCC list">' + esc(C.bcc) + '</textarea>' : '');
+  if (!job) h += '<div class="row" data-bn-tpls><span class="mut">Ready-made:</span>' + Object.keys(TPL).map(function(k){ return '<button type="button" class="b" data-a="tpl" data-t="' + k + '">' + esc(TPL[k].label) + '</button>'; }).join('') + '</div>';   /* BNTPL */
   h += '<h4>2 · The notice</h4><div class="row"><input type="text" class="wide" data-k="subject" maxlength="200" placeholder="Subject — e.g. Pre-bid walk moved to Friday" value="' + esc(C.subject) + '"></div>'
     + '<textarea data-k="body" maxlength="8000" placeholder="Your message to the bidders">' + esc(C.body) + '</textarea>'
     + '<div class="row"><button type="button" class="b" data-a="attach">📎 Attach files</button>' + C.files.map(function(x, i){ return '<span class="chip on">' + esc(x.name) + ' <button type="button" class="b" data-a="unfile" data-i="' + i + '" style="min-height:24px;padding:0 6px" aria-label="Remove">✕</button></span>'; }).join('') + (C.uploading ? '<span class="mut">Uploading…</span>' : '') + '</div>';
@@ -160,6 +164,7 @@ function onClick(ev){
   var b = ev.target.closest && ev.target.closest('[data-a]'); if (!b || !C) return;
   var a = b.getAttribute('data-a'), me = C;
   if (a === 'x') return close();
+  if (a === 'tpl') { var T = TPL[b.getAttribute('data-t')]; if (T) { me.subject = T.subject; me.body = T.body; me.pv = null; draw(); } return; }   /* BNTPL */
   if (a === 'bcc' || a === 'csv') {
     b.disabled = true;
     api({ op: 'bcc', scope: me.scope, jobId: me.jobId, filter: filterOut() }).then(function(r){

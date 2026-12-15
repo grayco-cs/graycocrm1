@@ -21,7 +21,7 @@ function BF(){ return require('./bidform.js'); }
 const HIDE = /\b(solicitations?|invitations?(\s+(to|for)\s+bids?)?|invite\s+to\s+bid|itb|ifb|rfp|rfq|rfb|bid\s*forms?|proposal\s*forms?|forms?\s+of\s+(bid|proposal)|notices?\s+(to|of)\s+(bidders|contractors|bid|solicitation)|notice\s*&\s*documents|bid\s+notices?|advertisement(\s+for\s+bids)?|legal\s+notices?|instructions?\s+to\s+bidders|bid\s+bonds?|bidders?'?\s+(list|registration)|bid\s+tabulations?|bid\s+invite)\b/i;
 const PLANWORD = /\b(plans?|drawings?|sheets?|blueprints?|addend\w*|specs?|specifications?|project\s+manual|scopes?)\b/i;
 const BOARD = /^(government|buildingconnected|bid\s*board)$/i;
-const HOST = /(^|\.)(buildingconnected\.com|sam\.gov|bidnetdirect\.com|bonfirehub\.com|demandstar\.com|publicpurchase\.com|planetbids\.com|ionwave\.net|bidsync\.com|periscopeholdings\.com)$/i;
+const HOST = /(^|\.)(buildingconnected\.com|planhub\.com|planhubprojects\.com|isqft\.com|constructconnect\.com|smartbidnet\.com|smartbid\.co|procore\.com|pipelinesuite\.com|bidclerk\.com|construction\.com|bidmail\.com|autodesk\.com|blueprintsonline\.com|e-arc\.com|sam\.gov|bidnetdirect\.com|bonfirehub\.com|demandstar\.com|publicpurchase\.com|planetbids\.com|ionwave\.net|bidsync\.com|periscopeholdings\.com)$/i;
 function hostOf(u){ try { return new URL(s(u)).host; } catch (e) { return ''; } }
 function isSolicitation(item, kind){
   if (!item || typeof item !== 'object') return false;

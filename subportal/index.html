@@ -20,6 +20,7 @@
     <script src="/bigupload.js"></script><script src="/plansplit.js"></script><!-- patch BIGUPLOAD: plans of any size, in 6 MB pieces (resumable) --><script src="/gc-address.js"></script><!-- patch ADDRDATE: the office address of the day (legal2.js uses it) --><script src="./legal2.js"></script><script>document.addEventListener("DOMContentLoaded",function(){try{window.GCLegal&&window.GCLegal.boot({bid:true,base:"https://portal.grayco-cs.com"})}catch(e){}});</script><!-- LEGAL2-patch -->
     <script src="/bidnotice-ui.js"></script><!-- patch BIDNOTICE: 📣 notices to bidders (staff send · subs see theirs · news banner) -->
     <script type="module" crossorigin src="./assets/index-vifyANAA.js"></script>
+    <script src="/trades-core.js" defer></script><!-- patch EXTPAINT: the newest master trade list, after the app (module scripts run in order with deferred ones) -->
   <script src="/gc-hp.js" defer></script>   <!-- patch MAILGUARD: the hidden honeypot field (robots fill it; the server blocks them) -->
 </head>
   <body style="margin: 0;">
