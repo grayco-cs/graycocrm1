@@ -6,8 +6,8 @@
 //        appointments), "👤 Me ▾" shows another admin's pre-bids, a PM's key dates (start, inspection — not the crew days), a super's
 //        full working days, 👥 Everyone; the Schedule page lists follow the same rules; the Desk card opens on 📅 My Schedule with
 //        🏢 Company schedule ›, the Schedule page's View As has 👥 Everyone;
-//        (patch HOMESCHED, owner 12/14: the Home card's 🏢 Company is now everyone's day, and "👤 Me ▾" lists admins / PMs / APMs /
-//        estimators — see test_HOMESCHED.mjs; the Desk / Dashboard / Schedule page rules here are unchanged)
+//        (patch HOMESCHED, owner 12/14-15: "👤 Me ▾" lists admins / PMs / APMs / estimators, and a person picked shows THEIR WORK —
+//        the work assigned to them and on their jobs, never another person's appointments / pre-bids — see test_HOMESCHED.mjs)
 //      · a PM (not admin): his Home "📅 Today" as before (no card, no picker);
 //      · a superintendent: Home leads with today's work on his job + "＋ Add to schedule"; he can add / move entries on his job, not on a
 //        job he is not assigned to (and not the job info); 🗄 Archive asks in the page; no page errors, no dialogs;
@@ -103,15 +103,15 @@ try {
   await SHOT(ad, 'v2_phone_admin_my_schedule.png'); await OSHOT(ad, '1_phone_admin_my_schedule.png');
   await tapV(ad, 'co'); await sleep(400); K = await card(ad);
   ok(K.view === 'co' && /🏢 Company schedule/.test(K.title) && ['S_CREW', 'S_P1START', 'S_P1DRY', 'S_P2WORK'].every(i => ids(K).includes(i)), '🏢 Company: the jobs\' work today (crew / sub days, the job start)', K.rows);
-  ok(pb(K).length === 2 && ids(K).includes('S_DELTA'), '🏢 Company (patch HOMESCHED, owner 12/14): everyone\'s day — appointments too, one row per pre-bid meeting', K.rows);
+  ok(!pb(K).length && !ids(K).includes('S_DELTA') && !ids(K).includes('S_REALPB'), '🏢 Company: no pre-bids, meetings or appointments', K.rows);
   ok(ids(K).includes('S_P1INS'), '🏢 Company: a job inspection (tomorrow) is company work', ids(K));
   await SHOT(ad, 'v2_phone_admin_company.png'); await OSHOT(ad, '2_phone_admin_company.png');
 
   console.log('2. 👤 Me ▾: anyone\'s schedule');
   await pick(ad, 'p:Owner Beta'); await sleep(400); K = await card(ad);
-  ok(/Owner Beta’s schedule/.test(K.title) && pb(K).length === 2 && pb(K).every(r => /^SCH_prebid_L[AE]_b$/.test(r.id)) && pb(K).every(r => r.ed), 'another admin: Owner Beta\'s 2 pre-bid meetings (his own rows, with the normal ✏️ button)', K.rows);
+  ok(/Owner Beta’s work schedule/.test(K.title) && !pb(K).length && !ids(K).length, 'another admin (patch HOMESCHED, owner 12/15): his work only — not his pre-bid meetings (appointments are his own)', K.rows);
   await pick(ad, 'p:Demo PM'); await sleep(400); K = await card(ad);
-  ok(ids(K).includes('S_P1START') && ids(K).includes('S_P1INS') && !ids(K).includes('S_P1DRY') && !ids(K).includes('S_P2WORK'), 'the PM: his job\'s KEY dates (start, inspection) — not the crew days in between, not another PM\'s job', ids(K));
+  ok(['S_P1START', 'S_P1INS', 'S_P1DRY'].every(i => ids(K).includes(i)) && !ids(K).includes('S_P2WORK') && !pb(K).length, 'the PM (patch HOMESCHED): his work schedule — his job\'s start, crew days, inspection; not another PM\'s job, no pre-bids', ids(K));
   await SHOT(ad, 'v2_phone_picker_pm.png');
   if (OWN) {   // the person list drawn open for the owner's picture (a phone's own pop-up list is not in a screenshot)
     await ad.ev(() => { const s = document.querySelector('#_gcJobPick select[data-hd-pick]'); if (!s) return; s.value = 'me'; s.size = Math.min(8, s.options.length); s.style.maxWidth = 'none'; s.style.width = '100%'; s.style.borderRadius = '12px'; s.scrollIntoView({ block: 'center' }); });
@@ -120,7 +120,7 @@ try {
     await pick(ad, 'p:Demo PM'); await sleep(400);
   }
   await pick(ad, 'p:Owner Alpha'); await sleep(400); K = await card(ad);
-  ok(!ids(K).some(i => /^S_P/.test(i)) && pb(K).length === 2, 'someone not on the job (Owner Alpha): none of its dates, his own pre-bids', ids(K));
+  ok(!ids(K).some(i => /^S_P/.test(i)) && !pb(K).length, 'someone not on the job (Owner Alpha): none of its dates, and not his pre-bids (patch HOMESCHED)', ids(K));
   await pick(ad, 'me'); await sleep(300);
 
   console.log('3. stable: no churn, the same rows after redraws and after the duplicate sweep');

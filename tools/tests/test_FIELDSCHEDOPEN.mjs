@@ -152,7 +152,7 @@ try {
   const n3 = await phone(NICK, 'NICK3');
   await view(n3, 'co');
   r = await read(n3);
-  ok(r && r.card && /^🏢 Company schedule \(0\)$/.test(r.card.title) && /Nothing on the company schedule today or tomorrow/.test(r.card.empty) && r.card.link, 'the company view (patch HOMESCHED: everyone\'s day): "Nothing on the company schedule today or tomorrow" + the schedule link', r && r.card);
+  ok(r && r.card && /^🏢 Company schedule \(0\)$/.test(r.card.title) && /No job work on the company schedule today or tomorrow/.test(r.card.empty) && r.card.link, 'the company view: "No job work on the company schedule today or tomorrow" + the schedule link', r && r.card);
   await tapAt(n3, '.gc-pmf-none [data-pmf-a="schedw"]');
   ok(await n3.ev(() => !!document.querySelector('.gc-pmf-sheet[data-pmf-sheet="sched"]')), 'the link opens the schedule');
   ok(!n3.errs.length, 'no page errors', n3.errs.slice(0, 4));

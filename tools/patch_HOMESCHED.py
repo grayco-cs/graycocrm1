@@ -4,10 +4,12 @@ schedule so all my pms my jobs going on etc. My schedule should be dates I need 
 when I click over to company I should see everyone and where it says me I should be able to edit that and see all admins and pms same
 estimators view of schedule".
   index.html (patch PMFIELD, the admin's Home schedule card of patch HOMEDUP v2)
-    🏢 Company   every schedule item of today / tomorrow for everyone (no longer "the jobs' work only"), each row labelled with the
-                 person (+ the job's PM), and 🏗 Jobs going on today (open jobs whose start..end covers today: "<PM> · day N of M")
+    🏢 Company   every actual WORK item of today / tomorrow, whoever made it (owner 12/15: no one's appointments), a several-day entry on
+                 each day it runs (the cause of other PMs' missing work), each row labelled with the person (+ the job's PM), and
+                 🏗 Jobs going on today (open jobs whose start..end covers today: "<PM> · day N of M")
     👤 Mine      my items + 📌 Dates to watch (next 14 days): ▶ Starts / 🏁 Ends of my jobs, ⚠ past end date, bid dates, inspections
-    "👤 Me"      the active admins, PMs, APMs and estimators (by role); a pick = that person's 👤 Mine view; remembered on this device
+    "👤 Me"      the active admins, PMs, APMs and estimators (by role); a pick = that person's work schedule + dates (appointments only
+                 for me); remembered on this device
   The code lives in tools/homesched_block.js (inserted after the HOMEDUP-HOME block). Idempotent."""
 import os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -40,8 +42,9 @@ n += edit('index.html', [
   # 🏢 Company = everything for everyone (the remembered pick first applied before the list is built)
   ("  var H = W._gcHomeDup, v = HDV.v;\n  if (!H) return itemsOn(t, b, false);\n  var L;\n  if (v === 'co') L = H.fold(itemsOn(t, b, all)).filter(H.companyRow);\n",
    "  hsFirst(); var H = W._gcHomeDup, v = HDV.v;   /* patch HOMESCHED: the pick remembered on this device */\n  if (!H) return itemsOn(t, b, false);\n  var L;\n"
-   "  if (v === 'co' || v === 'all') L = H.fold(itemsOn(t, b, all));   /* patch HOMESCHED (owner 12/14): 🏢 Company = every item of the day, for everyone */\n",
-   "patch HOMESCHED (owner 12/14): 🏢 Company = every item"),
+   "  if (v === 'co' || v === 'all') L = hsWork(t, b, '');   /* patch HOMESCHED (owner 12/14-15): 🏢 Company = everyone's WORK (no appointments), a several-day entry on each day */\n"
+   "  else if (/^p:/.test(v)) L = hsWork(t, b, v.slice(2));   /* patch HOMESCHED: one person's work schedule */\n",
+   "patch HOMESCHED (owner 12/14-15): 🏢 Company"),
   # the toggle / the select → the view (Mine = the person picked; a pick is remembered)
   ("function hdSet(v){\n  HDV.v = v || 'me'; TW.ex.mine = false;\n",
    "function hdSet(v){\n  HDV.v = hsView(v); TW.ex.mine = false; HS.ex = { w: false, j: false };   /* patch HOMESCHED */\n", 'HDV.v = hsView(v);'),

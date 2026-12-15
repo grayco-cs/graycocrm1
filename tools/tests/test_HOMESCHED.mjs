@@ -1,10 +1,11 @@
 // test_HOMESCHED.mjs <build-dir> [shot-dir] — patch HOMESCHED (owner 12/14). Offline harness, made-up people / jobs / schedule only
 // (generic example.test accounts), iPhone size (390x664, touch, iPhone user agent):
-//   · the admin's Home 🏢 Company: every PM's / estimator's / crew's item of the day (labelled by person + PM), never someone's personal
-//     item, and 🏗 Jobs going on today (open jobs whose start..end covers today, schedule entry or not: "<PM> · day N of M");
+//   · the admin's Home 🏢 Company: every actual WORK item of the day, whoever made it (another PM's crew day, a several-day sub entry
+//     that started earlier — "day 3 of 5"), labelled by person + PM; never anyone's appointment / meeting / pre-bid / personal item
+//     (another PM's, another admin's, nor his own — his stay in 👤 Mine); 🏗 Jobs going on today ("<PM> · day N of M");
 //   · 👤 Mine: his own item + 📌 Dates to watch (▶ Starts, 🏁 Ends, ⚠ past end date, ⏰ Bid due, 🔍 Inspection);
-//   · the "👤 Me" select: the active admins, PMs, APMs and estimators (not the super, not the office); a pick shows that person's Mine
-//     view and is remembered on this device (after a reload); 👤 Mine returns to the pick;
+//   · the "👤 Me" select: the active admins, PMs, APMs and estimators (not the super, not the office); a pick shows that person's WORK
+//     schedule (not their appointments) + their dates, remembered on this device (after a reload); 👤 Mine returns to the pick;
 //   · a PM's own Home: "📅 Today" as before (no card, no select); no page errors, no dialogs.
 import { pathToFileURL } from 'url';
 import fs from 'fs'; import path from 'path';
@@ -52,12 +53,16 @@ function world(){
     it('S_EST4', { title: 'Estimate — Sample Homeowner R', date: T, time: '13:00', type: 'appointment', assignee: 'Demo Estimator Four', by: 'Demo Estimator Four' }),
     it('S_P1CREW', { pid: 'P1', title: 'Hang drywall', date: T1, time: '07:30', vendor: 'Sample Drywall', assignee: 'Sample Drywall' }),
     it('S_PERS2', { title: 'Dentist', date: T, time: '15:00', scope: 'personal', personal: true, assignee: 'Demo PM Two', by: 'Demo PM Two' }),
+    it('S_P2SPAN', { pid: 'P2', title: 'Shingle install', date: ymd(-2), endDateSch: ymd(2), time: '07:00', vendor: 'Sample Roofing Two', assignee: 'Sample Roofing Two', by: 'Demo PM Two' }),
+    it('S_P5WORK', { pid: 'P5', title: 'Framing', date: T, time: '10:00', crew: 'Demo Crew A', assignee: 'Demo Crew A', by: 'Demo PM One' }),
+    it('S_ADM2', { title: 'Walkthrough — Sample Homeowner S', date: T, time: '14:00', type: 'appointment', apptKind: 'Walkthrough', assignee: 'Admin Two', by: 'Admin Two' }),
+    it('S_PB2', { title: 'Pre-bid site walk — Demo School', leadId: 'L9', date: T1, time: '09:00', type: 'meeting', assignee: 'Admin Two', by: 'Admin Two' }),
     it('S_P3INS', { pid: 'P3', title: 'Rough plumbing inspection', date: ymd(6), time: '10:00', type: 'inspection' })]);
   ['invoices', 'projectDocs', 'punch', 'timesheets'].forEach(k => H.cset(k, []));
 }
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1';
 const OPEN = [];
-const ready = () => !!document.querySelector('#_gcJobPick.gc-fh .gc-pmf') && (window._crm && window._crm.schedule || []).length >= 7 && (window._crm.users || []).length >= 9 && !!window._gcHomeDup;
+const ready = () => !!document.querySelector('#_gcJobPick.gc-fh .gc-pmf') && (window._crm && window._crm.schedule || []).length >= 11 && (window._crm.users || []).length >= 9 && !!window._gcHomeDup;
 async function phone(email, who){
   const c = await H.computer(who, { build, mobile: true, viewport: { width: 390, height: 664 }, init: `Object.defineProperty(navigator,'userAgent',{get:()=>${JSON.stringify(UA)}});` + INIT }); OPEN.push(c);
   await H.signIn(c, email, 9000);
@@ -92,7 +97,7 @@ try {
   await home(ad);
   let K = await card(ad);
   ok(!!K && K.view === 'me' && /👤 My schedule/.test(K.title) && K.toggles.join() === 'mine*,co' && K.picked === 'me', 'opens on 👤 Mine for "👤 Me"', K && [K.view, K.title, K.toggles, K.picked]);
-  ok(!!K && ids(K.rows).includes('S_OWN') && !ids(K.rows).includes('S_PM1') && !ids(K.rows).includes('S_EST4'), 'Mine: his own meeting, not the PMs\' / estimator\'s', K && K.rows);
+  ok(!!K && ids(K.rows).includes('S_OWN') && !['S_PM1', 'S_EST4', 'S_ADM2', 'S_P2SPAN'].some(i => ids(K.rows).includes(i)), 'Mine: his own meeting (my appointment shows in Mine), not the PMs\' / estimator\'s / other admin\'s', K && K.rows);
   const W = K ? K.watch.map(r => r.t + ' | ' + r.tm) : [];
   ok(K.watch.some(r => /▶ Starts/.test(r.t) && /Demo Bath Job/.test(r.t)), '📌 ▶ Starts — Demo Bath Job (his job, in 4 days)', W);
   ok(K.watch.some(r => /⚠ past end date/.test(r.t) && /Demo Deck Job/.test(r.t) && /3 days ago/.test(r.sub)), '📌 ⚠ past end date — Demo Deck Job (open, ended 3 days ago)', K.watch);
@@ -107,10 +112,13 @@ try {
   console.log('2. 🏢 Company: everyone\'s day + the jobs going on today');
   await tapV(ad, 'co'); await sleep(400); K = await card(ad);
   ok(K.view === 'co' && /🏢 Company schedule/.test(K.title) && K.toggles.join() === 'mine,co*', '🏢 Company selected', [K.view, K.title, K.toggles]);
-  ok(['S_OWN', 'S_PM1', 'S_P2SUB', 'S_EST4', 'S_P1CREW'].every(i => ids(K.rows).includes(i)), 'every PM\'s / estimator\'s / sub\'s item today + tomorrow', ids(K.rows));
-  ok(!ids(K.rows).includes('S_PERS2'), 'never someone\'s personal item', ids(K.rows));
+  ok(['S_P2SUB', 'S_P1CREW', 'S_P5WORK'].every(i => ids(K.rows).includes(i)), 'every actual work item today + tomorrow — including the one another PM (Demo PM One) scheduled', ids(K.rows));
   const sub = id => (K.rows.find(r => r.id === id) || {}).sub || '';
-  ok(/Demo PM One/.test(sub('S_PM1')) && /Demo Estimator Four/.test(sub('S_EST4')) && /Sample Roofing/.test(sub('S_P2SUB')) && /PM Demo PM Two/.test(sub('S_P2SUB')), 'each row labelled with the person (+ the job\'s PM)', K.rows.map(r => r.id + ': ' + r.sub));
+  ok(ids(K.rows).includes('S_P2SPAN') && /day 3 of 5/.test(sub('S_P2SPAN')), 'a several-day sub entry that started 2 days ago shows today: "day 3 of 5"', K.rows.map(r => r.id + ': ' + r.sub));
+  ok(!['S_PM1', 'S_EST4', 'S_ADM2', 'S_PB2'].some(i => ids(K.rows).includes(i)), 'no other PM\'s / estimator\'s / admin\'s appointment, walkthrough or pre-bid', ids(K.rows));
+  ok(!ids(K.rows).includes('S_OWN'), 'not even his own meeting (that stays in 👤 Mine)', ids(K.rows));
+  ok(!ids(K.rows).includes('S_PERS2'), 'never someone\'s personal item', ids(K.rows));
+  ok(/Demo Crew A/.test(sub('S_P5WORK')) && /PM Demo PM One/.test(sub('S_P5WORK')) && /Sample Roofing/.test(sub('S_P2SUB')) && /PM Demo PM Two/.test(sub('S_P2SUB')), 'each row labelled with the person (+ the job\'s PM)', K.rows.map(r => r.id + ': ' + r.sub));
   const J = K.jobs.map(r => r.t + ' | ' + r.sub);
   ok(/Jobs going on today \(3\)/.test(K.jobsHead) && ['P1', 'P2', 'P5'].every(p => K.jobs.some(r => r.pid === p)) && !K.jobs.some(r => /P3|P4|P6/.test(r.pid)), '🏗 Jobs going on today: the 3 open jobs whose dates cover today (not one starting later, past its end, or complete)', [K.jobsHead, J]);
   ok(K.jobs.some(r => /Demo Kitchen Job/.test(r.t) && /Demo PM One · day 6 of 16/.test(r.sub)) && K.jobs.some(r => /Demo Basement Job/.test(r.t) && /day 2 of 32/.test(r.sub)), '"<job> · <PM> · day N of M" (the basement job has no schedule entry)', J);
@@ -128,8 +136,8 @@ try {
   await sleep(300); await SHOT(ad, '5_phone_person_select_open.png');
   await ad.ev(() => { const s = document.querySelector('#_gcJobPick select[data-hd-pick]'); if (s) { s.size = 0; s.removeAttribute('style'); } });
   await pick(ad, 'p:Demo PM One'); await sleep(400); K = await card(ad);
-  ok(K.view === 'p:Demo PM One' && /Demo PM One’s schedule/.test(K.title) && K.toggles.join() === 'mine*,co' && K.picked === 'p:Demo PM One', 'picked Demo PM One: his 👤 Mine view', [K.view, K.title, K.toggles, K.picked]);
-  ok(ids(K.rows).includes('S_PM1') && !ids(K.rows).includes('S_OWN') && !ids(K.rows).includes('S_EST4'), 'his items (his estimate appointment), not the owner\'s or the estimator\'s', ids(K.rows));
+  ok(K.view === 'p:Demo PM One' && /Demo PM One’s work schedule/.test(K.title) && K.toggles.join() === 'mine*,co' && K.picked === 'p:Demo PM One', 'picked Demo PM One: his 👤 Mine view', [K.view, K.title, K.toggles, K.picked]);
+  ok(['S_P1CREW', 'S_P5WORK'].every(i => ids(K.rows).includes(i)) && !['S_PM1', 'S_OWN', 'S_EST4', 'S_P2SUB', 'S_P2SPAN'].some(i => ids(K.rows).includes(i)), 'his work schedule (the crew days on his jobs) — not his estimate appointment, not the owner\'s, not another PM\'s job', ids(K.rows));
   ok(K.watch.some(r => /🏁 Ends/.test(r.t) && /Demo Kitchen Job/.test(r.t)) && !K.watch.some(r => /Bath|Deck|Clinic/.test(r.t)), 'his 📌 dates: 🏁 Ends — Demo Kitchen Job; none of the owner\'s', K.watch.map(r => r.t));
   const ls = await ad.ev(() => { try { return localStorage.getItem('gc_homesched_pick'); } catch (e) { return 'ERR'; } });
   ok(ls === 'p:Demo PM One', 'the pick is kept on this device', ls);
@@ -137,7 +145,7 @@ try {
   await tapV(ad, 'co'); await sleep(300); await tapV(ad, 'mine'); await sleep(300); K = await card(ad);
   ok(K.view === 'p:Demo PM One', '👤 Mine after 🏢 Company goes back to the person picked', K.view);
   await pick(ad, 'p:Demo Estimator Four'); await sleep(400); K = await card(ad);
-  ok(ids(K.rows).includes('S_EST4') && !ids(K.rows).includes('S_PM1'), 'picked the estimator: his appointment', ids(K.rows));
+  ok(!ids(K.rows).includes('S_EST4') && !ids(K.rows).includes('S_PM1'), 'picked the estimator: not his appointment (appointments are only shown for me)', ids(K.rows));
   await pick(ad, 'p:Demo PM One'); await sleep(300);
   await ad.page().reload(); await H.waitFor(ad, ready, null, 90000); await sleep(2500); await home(ad);
   K = await card(ad);
@@ -159,7 +167,7 @@ try {
   const ph = await pm.ev(() => ({ secs: [...document.querySelectorAll('#_gcJobPick .fh-sec > span')].map(x => x.textContent), card: !!document.querySelector('#_gcJobPick [data-hd-v],#_gcJobPick [data-hd-pick],#_gcJobPick [data-hs-sec]'),
     today: [...document.querySelectorAll('#_gcJobPick .gc-pmf-today .gc-pmf-it')].map(b => b.getAttribute('data-id')) }));
   ok(/📅 Today/.test(ph.secs[0] || '') && !ph.card, 'the PM\'s Home: "📅 Today" first, no admin card / select', ph);
-  ok(ph.today.includes('S_PM1') && !ph.today.includes('S_P2SUB') && !ph.today.includes('S_EST4') && !ph.today.includes('S_OWN'), 'his 📅 Today: his own items only', ph.today);
+  ok(ph.today.includes('S_PM1') && ph.today.includes('S_P5WORK') && !ph.today.includes('S_P2SUB') && !ph.today.includes('S_EST4') && !ph.today.includes('S_OWN'), 'his 📅 Today: his own items and his jobs\' work, as before', ph.today);
   await SHOT(pm, '7_phone_pm_home.png');
   ok(pm.dialogs.length === 0 && noErr(pm).length === 0, 'no page errors, no dialogs (PM)', [pm.dialogs, noErr(pm)]);
 } catch (e) { fail++; console.log('  ✗ FAIL exception ' + (e && e.stack || e)); }
