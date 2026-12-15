@@ -53,3 +53,9 @@ tax IDs, bank/card numbers or live amounts in this file.
 - Plan builder "Send to Estimate Builder": one estimate with a section per trade.
 - Marketing tab tools are for the Marketing Manager and admins; nothing posts by itself.
 - Setup list (owner to-dos) lives in the claude.ai artifact the owner uses each morning; one-time CRM clicks become ✅ Approvals cards.
+
+## Testing that catches real problems
+- Every problem a real person hits (a screenshot, a portal-watch report, an owner complaint) gets a test that does exactly what
+  they did, BEFORE the fix; the fix is done when that test passes. Keep those tests in tools/tests and run them in the nightly job.
+- Test the way people actually use it, not only the way we built it: the other box on the form, a phone, a slow signal, an old
+  page left open, someone with no papers yet.
