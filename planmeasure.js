@@ -477,7 +477,10 @@
       if (RO || S.tool !== 'pan' || !S.sel || !S.size) return null; var m = itemById(S.sel); if (!m || m.page !== S.pg) return null;
       var b = vp.getBoundingClientRect(), sp = [cx - b.left, cy - b.top], p0 = toPage(cx, cy), cp = JSON.parse(JSON.stringify({ pts: m.pts, ded: m.deducts || null }));
       if (m.type !== 'count') for (var i = 0; i < m.pts.length; i++) if (C().dist(toScreen(m.pts[i]), sp) < 18) return { id: m.id, idx: i, p0: p0, o: cp };
-      if (hit(p0) === m.id) return { id: m.id, idx: -1, p0: p0, o: cp };
+      var tol = 14 / S.view.z, rg = C().ring(m), cl = m.type === 'area' || m.type === 'rect' || m.type === 'perimeter' || m.type === 'highlight', near2 = false;
+      for (var j = 1; j < rg.length; j++) if (segD(p0, rg[j - 1], rg[j]) < tol) near2 = true;
+      if (cl && rg.length > 2 && (segD(p0, rg[rg.length - 1], rg[0]) < tol || inPoly(p0, rg))) near2 = true;
+      if (near2 || hit(p0) === m.id) return { id: m.id, idx: -1, p0: p0, o: cp };
       return null;
     }
     function dragEdit(ed, cx, cy) {

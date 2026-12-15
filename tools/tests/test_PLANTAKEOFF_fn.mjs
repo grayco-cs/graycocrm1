@@ -224,6 +224,21 @@ let e2 = ''; try { await PM.scopePack(subA, { jobId: 'NOPE' }, {}); } catch (e) 
 ok(e2 === '404', 'a job the sub can not see → 404');
 ok(/action === 'scope-pack'/.test(SPT) && fs.readFileSync(ROOT + '/subportal/index.html', 'utf8').includes('/scopedl.js') && fs.readFileSync(ROOT + '/netlify.toml', 'utf8').includes('bids.grayco-cs.com/scopedl.js'), 'wired: the scope-pack action, /scopedl.js on the bid site');
 
+/* ── GrayCo's takeoff / estimate data is internal (owner 12/15) ── */
+const jobT = { id: 'JT', title: 'Made-up Gym', status: 'open', visibility: 'public', scope: 'Furnish and install LVP flooring 1,250 SF and rubber base.\nQty: 12 transitions',
+  autotakeoff: { lines: [{ item: 'LVP', qty: 1250 }] }, autoTakeoff: { x: 1 }, takeoffMaterials: [{ item: 'LVP', qty: 1250 }], internalMaterials: [1], estimateLines: [{ item: 'LVP', qty: 1250, unit: 'SF' }], pbPlanId: 'pb_1', aiTakeoff: { a: 1 },
+  tradeScopes: [{ id: 't1', trade: 'Flooring', scope: 'LVP 5/8" pad, 1,250 SF per plan', autoTakeoff: { q: 1250 }, files: [{ name: 'Flooring scope.pdf', fileRef: 'staff/s/fs.pdf' }, { name: 'GrayCo takeoff - flooring.pdf', fileRef: 'staff/s/to.pdf' }, { name: 'PlanBuilder material list.pdf', fileRef: 'staff/s/pb.pdf' }] }] };
+put('jobs', 'JT', jobT, { job_id: 'JT' });
+const spT = await PM.scopePack(subA, { jobId: 'JT' }, {}), spTxt = JSON.stringify(spT) + spT.pdfs.map(p => Buffer.from(p.pdf, 'base64').toString('latin1')).join('');
+ok(!/1,?250|Qty: 12|autotakeoff|takeoffMaterials|estimateLines|pb_1/i.test(spTxt) && /LVP flooring/.test(spTxt) && /5\/8" pad/.test(spTxt), 'scope pack: the scope text without GrayCo\'s quantities / takeoff / estimate data', spT.jobScope + ' | ' + spT.trades[0].text);
+ok(spT.trades[0].files.map(f => f.name).join() === 'Flooring scope.pdf', 'scope pack: never a GrayCo takeoff / PlanBuilder / material-list file', spT.trades[0].files);
+const vT = JSON.stringify(HUB.subJobView(jobT, ['Flooring']));
+ok(!/autotakeoff|autoTakeoff|takeoffMaterials|internalMaterials|estimateLines|pbPlanId|aiTakeoff/.test(vT), 'a sub\'s job view never carries GrayCo takeoff / estimate fields', vT.slice(0, 300));
+const freshSub = { email: 'c@sub.test', isSub: true, approved: true, isAdmin: false, profile: { id: 'subC', email: 'c@sub.test', role: 'sub', trades: ['Flooring'] } };
+put('plans', 'JT', { items: [{ name: 'T.pdf', type: 'application/pdf', fileRef: 'staff/plans/JT/t.pdf' }] }, { job_id: 'JT' });
+const gC = await PM.takeoffsAct(freshSub, { op: 'get', jobId: 'JT', file: { name: 'T.pdf', type: 'application/pdf' } });
+ok(gC.doc === null, 'a sub\'s takeoff tools start empty — nothing pre-filled from GrayCo\'s takeoff (no measurements, no material list)', gC);
+
 /* ── rules ── */
 const NEW = ['netlify/functions/_lib/drivepdf.js', 'netlify/functions/drivepdf-background.js', 'scopedl.js', 'planmeasure.js', 'planmeasure-core.js'].map(f => fs.readFileSync(ROOT + '/' + f, 'utf8')).join('\n');
 ok(!/\b(alert|confirm|prompt)\s*\(/.test(NEW.replace(/\/\*[\s\S]*?\*\//g, '')) && !/setInterval\s*\(/.test(NEW), 'no alert / confirm / prompt, no interval timers');

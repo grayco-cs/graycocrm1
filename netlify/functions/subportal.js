@@ -146,6 +146,16 @@ function subJobView(j, trades, planItems){
   /* patch BIDSITE3 (owner 11/20: "never show GrayCo pricing to subs/suppliers"): no GrayCo price / cost / margin field on a job ever leaves */
   GC_PRICE_FIELDS.forEach(function(k){ delete v[k]; }); delete v.resultMailed; delete v.dueReminderAt;
   if (v.materialList) v.materialList = noPrices(v.materialList);
+  return noGcTakeoff(v);
+}
+/* patch PLANTAKEOFF (owner 12/15: "All takeoff data from our plan builder or auto estimate builder is internal"): GrayCo's own takeoff /
+   auto-takeoff / estimate fields never ride on a job a sub or supplier gets (the posted scope text, files and materials list stay) */
+const GC_TAKEOFF_FIELDS = ['autotakeoff', 'autoTakeoff', '_autotakeoff', 'internalMaterials', 'takeoffMaterials', 'takeoff', 'takeoffs', 'gcTakeoff', 'aiTakeoff',
+  'autoEstimate', 'estimateLines', 'estimateItems', 'estLines', 'estimate', 'estimateId', 'planBuilder', 'pbPlan', 'pbPlanId', 'pbModel', 'model3d', 'quantities'];
+function noGcTakeoff(v){
+  if (!v || typeof v !== 'object') return v;
+  GC_TAKEOFF_FIELDS.forEach(function(k){ delete v[k]; });
+  if (Array.isArray(v.tradeScopes)) v.tradeScopes = v.tradeScopes.map(function(ts){ if (!ts || typeof ts !== 'object') return ts; const o = Object.assign({}, ts); GC_TAKEOFF_FIELDS.forEach(function(k){ delete o[k]; }); return o; });
   return v;
 }
 /* patch BIDSITE3: GrayCo's own pricing fields (an estimate's value, a budget, our bid …) — never on what a sub / supplier gets */
@@ -246,23 +256,28 @@ async function atShared(who, body, action, t){   /* t: tests only — { scope, d
    the job scope, each trade's scope (their trades — subJobView's rule; suppliers: supplierJobView), the scope documents — as PDFs (all in one +
    one per trade, made here from GrayCo's own scope text with any $ amount taken out) and the original scope files (each opened through
    file-url, which checks it again). Built from what the sub's own job view already holds: never a bid form, a staff-only file, a price or
-   another sub's anything. */
+   another sub's anything. Owner 12/15: "All takeoff data from our plan builder or auto estimate builder is internal" — the scope TEXT and the
+   scope FILES GrayCo posted only: GrayCo's takeoff / auto-takeoff / estimate fields are stripped first, a takeoff / PlanBuilder / material-list
+   file is never in it, and a quantity with a takeoff unit typed into the text ("1,250 SF", "Qty: 12") is taken out like a price. */
+function noQty(t){ return s(t).replace(/\b(qty|quantity)\s*[:=]?\s*\d[\d,]*(\.\d+)?/gi, '').replace(/\b\d[\d,]*(\.\d+)?\s*(sq\.?\s*ft|square\s+feet|sf|lin\.?\s*ft|linear\s+feet|lf|sy|cy|squares?|sq|ea|each|pcs?)\b\.?/gi, '').replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+$/gm, ''); }
+const TAKEOFFISH = /takeoff|take-off|plan\s*builder|auto.?estimate|auto.?takeoff|material\s*list|quantit(y|ies)\s*(sheet|report)|estimate\s*(lines|detail|breakdown)/i;
 async function scopePack(who, body, ctx){
   const jobId = s(body.jobId); if (!okId(jobId)) throw Fail(404, 'No such job.');
   let v;
-  if (who.isAdmin) { const jr = await getRow('jobs', jobId); if (!jr) throw Fail(404, 'No such job.'); v = subJobView(noStaffFiles(jr.data), []); }
+  const ATS = function(j){ try { return require('../../autotakeoff-core.js').stripInternal(j); } catch (e) { return j; } };   /* GrayCo's takeoff data never */
+  if (who.isAdmin) { const jr = await getRow('jobs', jobId); if (!jr) throw Fail(404, 'No such job.'); v = subJobView(ATS(noStaffFiles(jr.data)), []); }
   else {
     needSub(who, true);
     const sc = ctx.scope || (ctx.scope = await subScope(who)); if (!sc.jobs[jobId]) throw Fail(404, 'No such job.');
     const j = sc.jobs[jobId].data, tr = who.profile && Array.isArray(who.profile.trades) ? who.profile.trades : [];
     const myTr = arr(sc.invites).filter(function(r){ return s(r.job_id) === jobId && r.data && !r.data.archivedAt; }).reduce(function(a, r){ return a.concat(Array.isArray(r.data.trades) ? r.data.trades.map(s) : []); }, []);
-    v = who.isSupplier ? supplierJobView(j) : subJobView(j, tr.concat(myTr));
+    v = who.isSupplier ? supplierJobView(ATS(j)) : subJobView(ATS(j), tr.concat(myTr));
   }
-  const V = SV(), B = BFL(), okF = function(f){ return f && s(f.fileRef) && V.visible(f, 'scope') && !B.staffOnly(f, 'scope'); };
+  const V = SV(), B = BFL(), okF = function(f){ return f && s(f.fileRef) && V.visible(f, 'scope') && !B.staffOnly(f, 'scope') && !TAKEOFFISH.test(s(f.name) + ' ' + s(f.category) + ' ' + s(f.kind)); };
   const fileOf = function(f){ return { name: s(f.name).slice(0, 200), fileRef: s(f.fileRef), size: Number(f.size) || 0 }; };
   const title = s(v.title || v.name || v.jobName) || 'Bid job';
-  const trades = arr(v.tradeScopes).filter(function(ts){ return s(ts.scope) || arr(ts.files).some(okF); }).map(function(ts){ return { trade: s(ts.trade) || 'Scope', text: noPrices(ts.scope), files: arr(ts.files).filter(okF).map(fileOf) }; });
-  const jobScope = noPrices(v.scope), docs = arr(v.scopeDocs).filter(okF).map(fileOf);
+  const trades = arr(v.tradeScopes).filter(function(ts){ return s(ts.scope) || arr(ts.files).some(okF); }).map(function(ts){ return { trade: s(ts.trade) || 'Scope', text: noQty(noPrices(ts.scope)), files: arr(ts.files).filter(okF).map(fileOf) }; });
+  const jobScope = noQty(noPrices(v.scope)), docs = arr(v.scopeDocs).filter(okF).map(fileOf);
   const PM = require('../../planmeasure-core.js'), day = new Date().toISOString().slice(0, 10);
   const lines = function(list, withJob){ const L = [['B', 'Scope of work — ' + title], ['', 'From GrayCo Construction Services · ' + day]];
     if (withJob && jobScope) { L.push(['', '']); L.push(['B', 'Job scope']); jobScope.split('\n').forEach(function(x){ L.push(['', x]); }); }
