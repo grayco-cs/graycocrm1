@@ -508,9 +508,9 @@ function dayOf(ms){ try { return new Date(ms).toLocaleString('en-CA', { timeZone
 
 /* ════════════ D2. General conditions (owner 12/11) — commercial / multifamily / blank job type AND GrayCo is prime (grayCoRole not 'sub');
    residential and sub-role jobs: none unless staff turn it on ("We're prime" toggle → gc.on).
-   GC = the superintendent's monthly cost × the job's duration in months + the company's basic items (per month × months, or lump sum)
-   + a cushion % (⚙ default 10 %, of the GC items — or of the job cost, the owner's choice, labelled). Nothing is invented: no rate →
-   "needs rate", no duration → "needs duration", an unpriced item → "needs price" (left out of the total and listed). ════════════ */
+   GC = the superintendent's monthly cost (filled in — patch OWNERANS) × the job's duration in months + the company's basic items (per month × months, or lump sum)
+   + a cushion % (⚙ default 10 %, of the GC items — or of the job cost, the owner's choice, labelled). Nothing is invented: no super $ / month →
+   "needs a price", no duration → "needs duration", an unpriced item → "needs a price" ($0, left out of the total and listed). ════════════ */
 const GC_ITEMS = [['Preconstruction / project management', 'lump'], ['Mobilization', 'lump'], ['Demobilization', 'lump'], ['Dumpsters', 'month'],   /* patch ESTFIX5: the GC block */ ['Portable toilet', 'month'], ['Temporary power & water', 'month'], ['Temporary fencing', 'lump'], ['Final clean', 'lump'],
   ['Permits & fees', 'lump'], ['Insurance & bonds', 'lump'], ['Small tools', 'month'], ['Project signage', 'lump'], ['Travel', 'month']].map(x => ({ name: x[0], basis: x[1], price: null }));
 const GC_DEFAULT = { cushionPct: 10, cushionOn: 'gc', items: GC_ITEMS };
@@ -541,19 +541,13 @@ function monthsOf(t){
   if ((m = /(\d+)\s*weeks?\b/.exec(x))) return { months: Math.round((+m[1] / 4.33) * 10) / 10, conf: 'derived', from: s(t) };
   return null;
 }
-/* the super's monthly cost: staff typed → the assigned super's Team pay (annual ÷ 12 🔵, hourly × 173.33 🟡) → a labor rate named
-   superintendent (per month 🔵 / per hour × 173.33 🟡) → null ("needs rate") */
+/* the super's monthly cost — patch OWNERANS (owner 12/15, the Superintendent line: "show a spot to fill in the general conditions pricing"):
+   ONLY what staff fill in on the review (the ⓖ General conditions fill-in field). Never pulled from Team pay or a labor rate; blank → no
+   amount ($0 in the total) and "needs a price". `people` is kept in the signature for the callers. */
 function superMonthly(st, people){
-  st = obj(st); people = obj(people);
-  if (st.superMonthly != null && isFinite(+st.superMonthly) && +st.superMonthly > 0) return { amount: +st.superMonthly, conf: 'stated', from: 'typed on the review' };
-  const u = arr(people.users).find(x => x && st.superEmail && low(x.email) === low(st.superEmail));
-  if (u && +u.annualSalary > 0) return { amount: Math.round(+u.annualSalary / 12), conf: 'stated', from: (s(u.name) || 'the super') + ' — Team pay (salary ÷ 12)' };
-  if (u && +u.hourlyRate > 0) return { amount: Math.round(+u.hourlyRate * 173.33), conf: 'derived', from: (s(u.name) || 'the super') + ' — $' + u.hourlyRate + '/hr × 173.33 hr/month' };
-  const lr = arr(people.laborRates).find(x => x && /superintend/i.test(s(x.name || x.role || x.title || x.desc)));
-  if (lr) { const rate = +(lr.rate || lr.cost || lr.amount || 0), per = low(lr.unit || lr.per || '');
-    if (rate > 0 && /month|mo\b/.test(per)) return { amount: rate, conf: 'stated', from: 'Labor rates — ' + s(lr.name || lr.role) };
-    if (rate > 0) return { amount: Math.round(rate * 173.33), conf: 'derived', from: 'Labor rates — ' + s(lr.name || lr.role) + ' $' + rate + '/hr × 173.33' }; }
-  return { amount: null, conf: '', from: 'needs rate' };
+  st = obj(st);
+  if (st.superMonthly != null && isFinite(+st.superMonthly) && +st.superMonthly > 0) return { amount: +st.superMonthly, conf: 'stated', from: 'filled in on the review' };
+  return { amount: null, conf: '', from: 'fill in the super $ / month' };
 }
 function generalConditions(job, st, set, people, jobCost, role){
   st = obj(st); const G = Object.assign({}, GC_DEFAULT, obj(set && set.gc)); const r = role != null ? role : roleOf(job);
@@ -562,13 +556,13 @@ function generalConditions(job, st, set, people, jobCost, role){
   const dur = st.months != null && isFinite(+st.months) && +st.months > 0 ? { months: +st.months, conf: 'stated', from: 'typed on the review' } : monthsOf(job && job.duration) || { months: null, conf: '', from: 'needs duration' };
   const lines = [], needs = [];
   const superAmt = sup.amount != null && dur.months != null ? Math.round(sup.amount * dur.months * 100) / 100 : null;
-  lines.push({ name: 'Superintendent', basis: 'month', price: sup.amount, months: dur.months, amount: superAmt, conf: sup.conf, from: sup.from, needs: sup.amount == null ? 'needs rate' : dur.months == null ? 'needs duration' : '' });
+  lines.push({ name: 'Superintendent', basis: 'month', price: sup.amount, months: dur.months, amount: superAmt, conf: sup.conf, from: sup.from, needs: sup.amount == null ? 'needs a price' : dur.months == null ? 'needs duration' : '' });   /* patch OWNERANS: blank = $0, "needs a price" */
   const over = obj(st.items);
   arr(G.items).forEach(it => {
     const ov = obj(over[norm(it.name)]); if (ov.off === true) return;
     const price = ov.price != null && isFinite(+ov.price) && +ov.price > 0 ? +ov.price : it.price != null && +it.price > 0 ? +it.price : null;
     const amount = price == null ? null : it.basis === 'month' ? (dur.months == null ? null : Math.round(price * dur.months * 100) / 100) : price;
-    lines.push({ name: it.name, basis: it.basis, price, months: it.basis === 'month' ? dur.months : null, amount, needs: price == null ? 'needs price' : amount == null ? 'needs duration' : '' });
+    lines.push({ name: it.name, basis: it.basis, price, months: it.basis === 'month' ? dur.months : null, amount, needs: price == null ? 'needs a price' : amount == null ? 'needs duration' : '' });
   });
   lines.forEach(l => { if (l.needs) needs.push(l.name + ': ' + l.needs); });
   const items = Math.round(lines.reduce((n, l) => n + (l.amount || 0), 0) * 100) / 100;

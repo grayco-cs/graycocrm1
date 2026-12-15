@@ -53,6 +53,7 @@ const _D = {
   quiet: (e, ms) => require('./staffquiet.js').isQuietFor(e, ms),
   textsOn: () => JA()._D.textsOn(),
   target: async () => { const R = require('./route.js'); return R.targetOf('prebid', await R.settings()); },
+  minPrio: async () => require('./route.js').prebidMin(),   /* patch OWNERANS: pre-bid alerts only at / above this priority (default 10) */
   /* one staff text now (the caller checked work hours): the person's own cell, the alerts number, tagged 'staff', in the text log */
   text: async (email, body, link) => {
     const S = SA(); let set = {}; try { set = await S.load(); } catch (e) { set = {}; }
@@ -190,7 +191,13 @@ async function sweep(src, opts){
   let pp = {}; try { pp = await _D.people(); } catch (e) { pp = {}; }
   try { await SA().loadOwners(pp); } catch (e) {}
   const admins = SA().staffList(pp).filter(x => x.admin).map(x => low(x.email)).filter(e => ix.byEmail[e]);
-  const groups = groupsOf(src, ix).filter(g => g.m && s(g.m.at) && !PB.passed(g.m, t));
+  /* patch OWNERANS (owner 12/15: "Pre-bid alerts for priority 10"): only a bid whose ⭐ priority (lead stamp / the pages' person-set
+     record, newest wins — _lib/prio10.js) is at or above the ⚙ 🔔 Who gets alerts floor (default 10, the top priority) is announced */
+  let minP = 10; try { minP = Math.max(1, Math.min(10, Math.round(+(opts.minPrio != null ? opts.minPrio : await _D.minPrio())) || 10)); } catch (e) { minP = 10; }
+  if (!src.keep) { try { src = Object.assign({}, src, { keep: await _D.keep() }); } catch (e) {} }
+  const all = groupsOf(src, ix).filter(g => g.m && s(g.m.at) && !PB.passed(g.m, t));
+  const groups = all.filter(g => minP <= 1 || (g.prio || 0) >= minP);   /* 1 = every bid, a bid with no priority too */
+  out.minPrio = minP; out.belowPrio = all.length - groups.length;
   out.meetings = groups.length; if (!groups.length) return out;
   let target = 'team'; try { target = (await _D.target()) || 'team'; } catch (e) {}
   const textsOn = target !== 'crm' && await _D.textsOn();

@@ -150372,22 +150372,50 @@ window._gcCompose = function(o){
     var fs = Array.prototype.slice.call((q('._cmUp') || {}).files || []);
     return Promise.all(fs.slice(0, 5).map(function(f){ return new Promise(function(res, rej){ var r = new FileReader(); r.onload = function(){ res({ filename: f.name, content: String(r.result).replace(/^data:[^,]*,/, '') }); }; r.onerror = rej; r.readAsDataURL(f); }); }));
   };
+  /* patch OWNERANS (owner 12/15: "Sure we can do the undo on emails 10 seconds"): ✉️ Send waits 10 seconds on THIS computer with a
+     "Sending… Undo" toast (one local timeout per send — nothing polls the cloud). Undo = nothing is sent and the e-mail opens again to
+     change it. Leaving the page / switching away sends it at once (keepalive), so nothing is lost; a message carrying files from this
+     device is too big for that, so it goes right away (no Undo). Closing the box does not cancel it. */
+  var UNDO_MS = +window.__GC_MAIL_UNDO_MS__ || 10000;
+  var mailPost = function(payload, keep){ return window.fetch('/.netlify/functions/send-email', { method:'POST', headers:{ 'Content-Type':'application/json' }, body: payload, keepalive: !!keep })
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ j.__s = r.status; return j; }); }); };
+  var undoToast = function(html){ var t = document.getElementById('gc-mail-undo'); if (!t) { t = document.createElement('div'); t.id = 'gc-mail-undo'; t.setAttribute('role', 'status'); t.setAttribute('aria-live', 'polite'); t.setAttribute('data-gc-keep', '1');
+      t.style.cssText = 'position:fixed;left:50%;bottom:calc(22px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:100260;background:#262626;color:#fff;border-radius:12px;padding:10px 12px 10px 16px;display:flex;gap:14px;align-items:center;font:700 15px Inter,-apple-system,Arial,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.35);max-width:calc(100vw - 32px);box-sizing:border-box';
+      document.body.appendChild(t); } t.innerHTML = html; return t; };
+  var reopen = function(){ if (!ov.isConnected) document.body.appendChild(ov); };
+  var done = function(j){
+    var btn = q('._cmSend');
+    if(j && j.ok){ note('✅ Sent from ' + me.email + '. A copy is in your mailbox.'); emailLogCache = null; if(j.entry) logAdd(j.entry); ST.call(window, close, 1500); try{ refreshLogs(); }catch(e){}
+      var t = undoToast('<span>✅ E-mail sent</span>'); ST.call(window, function(){ if (t.isConnected && /sent/.test(t.textContent)) t.remove(); }, 3000); }
+    else { reopen(); if (btn) btn.disabled = false; note('⚠ Not sent: ' + ((j && j.error) || 'try again'), true); var u = document.getElementById('gc-mail-undo'); if (u) u.remove(); }
+  };
+  var queueSend = function(payload){
+    if (payload.length > 60000) { note('Sending… (files from this device go right away — no Undo)'); return mailPost(payload, false).then(done, function(e){ done({ ok: false, error: e.message }); }); }   /* too big to send on the way out */
+    var gone = false, tm = 0;
+    var go = function(keep){ if (gone) return; gone = true; try { window.clearTimeout(tm); } catch (e) {} window.removeEventListener('pagehide', onLeave); document.removeEventListener('visibilitychange', onHide);
+      undoToast('<span>✉️ Sending…</span>'); mailPost(payload, keep).then(done, function(e){ done({ ok: false, error: e.message }); }); };
+    var onLeave = function(){ go(true); }, onHide = function(){ if (document.visibilityState === 'hidden') go(true); };
+    var undo = function(){ if (gone) return; gone = true; try { window.clearTimeout(tm); } catch (e) {} window.removeEventListener('pagehide', onLeave); document.removeEventListener('visibilitychange', onHide);
+      var u = document.getElementById('gc-mail-undo'); if (u) u.remove(); reopen(); var btn = q('._cmSend'); if (btn) btn.disabled = false; note('↩ Not sent — undone. Change it and send again.'); };
+    window.addEventListener('pagehide', onLeave); document.addEventListener('visibilitychange', onHide);
+    var t = undoToast('<span>✉️ Sending… <span style="font-weight:500;opacity:.8">(10 s)</span></span><button type="button" data-mail-undo style="background:#fff;color:#111;border:none;border-radius:8px;padding:8px 14px;font:800 15px Inter,-apple-system,Arial,sans-serif;cursor:pointer;min-height:40px">Undo</button>');
+    t.querySelector('[data-mail-undo]').onclick = undo;
+    note('Sending in 10 seconds — Undo on the message at the bottom.');
+    tm = ST.call(window, function(){ go(false); }, UNDO_MS);
+    window._gcMailUndo = { undo: undo, now: function(){ go(false); }, pending: function(){ return !gone; } };
+  };
   q('._cmSend').onclick = function(){
     var to = s(q('._cmTo').value), subj = s(q('._cmSubj').value), body = String(q('._cmBody').value || '');
     if(!/^[^@\s,;]+@[^@\s,;]+\.[a-z]{2,}$/i.test(to.split(/[,;\s]+/)[0] || '')){ note('Check the "To" address.', true); return; }
     if(!subj || !body.trim()){ note('Add a subject and a message.', true); return; }
-    var btn = q('._cmSend'); btn.disabled = true; note('Sending…');
+    var btn = q('._cmSend'); btn.disabled = true; note('Getting it ready…');
     var picked = Array.prototype.slice.call(ov.querySelectorAll('._cmFile:checked')).map(function(c){ var f = files[+c.getAttribute('data-i')]; return { filename: f.filename, ref: f.ref }; });
+    var cc = s(q('._cmCc').value);
     readUp().then(function(up){
       var html = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#14202E;white-space:pre-wrap">' + esc(body) + '</div>' +
         '<div style="font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#55626F;margin-top:14px">' + esc(me.name) + '<br>GrayCo Construction Services · (901) 585-0944</div>';
-      return window.fetch('/.netlify/functions/send-email', { method:'POST', headers:{ 'Content-Type':'application/json' },
-        body: JSON.stringify({ mode:'personal', to: to, cc: s(q('._cmCc').value), subject: subj, html: html, fromName: me.name, attachments: picked.concat(up),
-          pid: job ? job.id : (o.pid || ''), customer: o.customer || (job ? job.client : ''), about: o.about || '' }) })
-        .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ j.__s = r.status; return j; }); });
-    }).then(function(j){
-      if(j && j.ok){ note('✅ Sent from ' + me.email + '. A copy is in your mailbox.'); emailLogCache = null; if(j.entry) logAdd(j.entry); ST.call(window, close, 1500); try{ refreshLogs(); }catch(e){} }
-      else { btn.disabled = false; note('⚠ Not sent: ' + ((j && j.error) || 'try again'), true); }
+      queueSend(JSON.stringify({ mode:'personal', to: to, cc: cc, subject: subj, html: html, fromName: me.name, attachments: picked.concat(up),
+        pid: job ? job.id : (o.pid || ''), customer: o.customer || (job ? job.client : ''), about: o.about || '' }));
     }, function(e){ btn.disabled = false; note('⚠ Not sent: ' + e.message, true); });
   };
   ST.call(window, function(){ var f = o.to ? q('._cmBody') : q('._cmTo'); try{ f.focus(); }catch(e){} }, 50);
@@ -155728,6 +155756,10 @@ function html(){
   });
   h += '<h4>💰 Big money amount</h4><div class="big"><label for="gc-nr-big"><b>Owners hear about an invoice, change order or payment at or above</b></label> $<input id="gc-nr-big" type="number" min="0" step="100" value="' + esc(d.bigMoney) + '" data-nr-big="1" style="width:130px">'
     + '<span class="note">Default ' + money(d.bigDefault) + ' — change it any time. Below it: in the CRM only.</span></div>';
+  var pbm = +d.prebidMin || +d.prebidMinDefault || 10;   /* patch OWNERANS: pre-bid alerts only for bids at / above this priority */
+  h += '<h4>🚶 Pre-bid alerts</h4><div class="big"><label for="gc-nr-pbmin"><b>Pre-bid meeting alerts only for bids at priority</b></label> <select id="gc-nr-pbmin" data-nr-pbmin="1">'
+    + [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(function(n){ return '<option value="' + n + '"' + (n === pbm ? ' selected' : '') + '>' + (n === 10 ? '10 (top priority only)' : n === 1 ? '1 (every bid)' : n + ' and up') + (n === (+d.prebidMinDefault || 10) ? ' (default)' : '') + '</option>'; }).join('')
+    + '</select><span class="note">The owner\'s rule: Priority 10 bids only. Lower bids still show their meeting on the lead.</span></div>';
   var rd = d.readers || {};
   h += '<h4>📱 Mailboxes read on someone else\'s phone</h4><p class="note">One alert never goes to a mailbox AND a person who reads it — that person\'s own copy is left out.</p>';
   READ_ROWS.forEach(function(r){
@@ -155754,7 +155786,8 @@ function read(box){
   var t = {}; Array.prototype.forEach.call(box.querySelectorAll('[data-nr-sel]'), function(x){ t[x.getAttribute('data-nr-sel')] = x.value; });
   var r = {}; Array.prototype.forEach.call(box.querySelectorAll('[data-nr-rd]'), function(x){ if (!x.checked) return; var p = x.getAttribute('data-nr-rd').split('|'); (r[p[0]] = r[p[0]] || []).push(p[1]); });
   var b = box.querySelector('[data-nr-big]');
-  return { targets: t, bigMoney: b ? b.value : '', readers: r };
+  var pb = box.querySelector('[data-nr-pbmin]');   /* patch OWNERANS */
+  return { targets: t, bigMoney: b ? b.value : '', readers: r, prebidMin: pb ? pb.value : '' };
 }
 function save(body, done){
   S.msg = 'Saving…'; S.msgBad = false; paint();
@@ -155770,7 +155803,7 @@ D.addEventListener('click', function(e){
   e.preventDefault(); e.stopPropagation();
   var a = b.getAttribute('data-nr-act');
   if (a === 'save') { var v = read(BOX); if (s(v.bigMoney) !== '' && !(+v.bigMoney >= 0)) { S.msg = 'Type the big-money amount in dollars (0 or more).'; S.msgBad = true; paint(); return; } save(v, '✓ Saved — alerts follow the new choices.'); }
-  if (a === 'defaults') { var d0 = S.data || {}; save({ targets: {}, bigMoney: d0.bigDefault || 5000 }, '✓ Back to the defaults.'); }
+  if (a === 'defaults') { var d0 = S.data || {}; save({ targets: {}, bigMoney: d0.bigDefault || 5000, prebidMin: d0.prebidMinDefault || 10 }, '✓ Back to the defaults.'); }
 }, true);
 /* the Admin settings card (patch ADM's custom sections); the office's view of ⚙ Admin leaves it out (OFFICE_CUT_SECS) */
 var L = (W._gcAdmCustom = Array.isArray(W._gcAdmCustom) ? W._gcAdmCustom : []);
@@ -168634,7 +168667,9 @@ function datesFor(p, name, trade){
   var en = l.map(function(r){ return s(r.endDate || r.date).slice(0, 10); }).filter(Boolean).sort().slice(-1)[0];
   return { start: st, end: en };
 }
-function retainageFor(p){ return /commercial|\bti\b|new construction|tenant/i.test(s(p.type) + ' ' + s(p.name)) ? 10 : 0; }
+/* patch OWNERANS (owner 12/15: "retainage is by job, different for everyone" — "defaults to ZERO on every job"): the job's own Retainage %
+   (its billing setup / project.retainagePct), blank = 0 %. Never a company-wide default (was 10 % for any commercial-looking job). */
+function retainageFor(p){ return window._gcJobRetPct ? window._gcJobRetPct(p) : (isFinite(parseFloat(p && p.retainagePct)) ? Math.max(0, Math.min(50, parseFloat(p.retainagePct))) : 0); }
 function prefill(job, name){
   var p = A.proj(job) || job; if (!p || !s(name)) return null;
   var sub = subRec(name) || {}, bid = bidFor(p, name) || {};
@@ -179327,7 +179362,10 @@ function sovOf(p){
   });
   return lines;
 }
-function retPct(p){ var v = p.retainagePct; return v === 0 || v === '0' ? 0 : (isFinite(parseFloat(v)) ? Math.max(0, Math.min(50, parseFloat(v))) : (W._gcBillCore ? W._gcBillCore.setupOf(p).retainage.work : 0)); }   /* LEGAL2-patch: 5% residential, 10% commercial */   /* patch BILLMETHODS-R1 (owner 12/14): retainage default NONE — the job's % or its billing setup's (the contract's) */
+function retPct(p){ var v = p.retainagePct; return v === 0 || v === '0' ? 0 : (isFinite(parseFloat(v)) ? Math.max(0, Math.min(50, parseFloat(v))) : (W._gcBillCore && p.billing ? W._gcBillCore.setupOf(p).retainage.work : 0)); }
+/* patch OWNERANS: ONE rule for a job's retainage % — that job's Retainage % (project.retainagePct, else its own 💵 billing setup), blank = 0 */
+W._gcJobRetPct = function(p){ p = p || {}; var v = p.retainagePct; if (v != null && v !== '' && isFinite(parseFloat(v))) return Math.max(0, Math.min(50, parseFloat(v)));
+  var b = p.billing && typeof p.billing === 'object' && p.billing.retainage && typeof p.billing.retainage === 'object' ? p.billing.retainage.work : null; return b != null && b !== '' && isFinite(parseFloat(b)) ? Math.max(0, Math.min(50, parseFloat(b))) : 0; };   /* LEGAL2-patch: 5% residential, 10% commercial */   /* patch BILLMETHODS-R1 (owner 12/14): retainage default NONE — the job's % or its billing setup's (the contract's) */
 function appsOf(p){ return arr(p.payApps).filter(function(x){ return x && x.id && !x.removed; }).sort(function(a, b){ return num(a.n) - num(b.n); }); }
 /* patch PORTALKIND2: the pay application document — 'aia' (AIA-style G702 / G703) or 'standard'; the job's choice, else this customer's
    last choice on another job, else AIA-style */
@@ -184801,7 +184839,7 @@ function paint(){
   var reqs = cos.filter(function(c){ return c.status === 'requested'; }).length, openR = rfis.filter(function(r){ return r.status === 'open'; }).length;
   h += '<div class="f" style="margin-top:14px">' + [['pay', '💵 Pay apps (' + pays.filter(function(x){ return x.status !== 'void'; }).length + ')'], ['co', '📝 Change orders' + (reqs ? ' · ' + reqs + ' to price' : '')], ['rfi', '❓ RFIs' + (openR ? ' · ' + openR + ' open' : '')], ['log', '🕑 What happened']].map(function(t){ return '<button type="button" class="' + (P.tab === t[0] ? '' : 'g') + '" data-g="tab" data-t="' + t[0] + '">' + esc(t[1]) + '</button>'; }).join('') + '</div>';
   if (P.tab === 'pay') {
-    var ret = Math.round(((Number(p.retainagePct) || (/residential|insur|restor|home|roof|water|fire/i.test(String(p.type || p.jobType || '')) ? 5 : 10))) * 100) / 100;   /* LEGAL2-patch */
+    var ret = Math.round((window._gcJobRetPct ? window._gcJobRetPct(p) : (Number(p.retainagePct) || 0)) * 100) / 100;   /* LEGAL2-patch · patch OWNERANS (owner 12/15: "retainage is by job, different for everyone"): this job's own Retainage %, blank = 0 — never a 5 % / 10 % default by job type */
     h += '<div class="box"><b>＋ Send a pay app</b><div class="w">Build it with <b>🧰 Job tools → 🏗 Pay apps</b> (AIA G702/G703 — on a GC job it comes here by itself), or upload your own PDF here. It goes on ✅ Approvals (PM, then an admin), then to the GC’s billing contact with the PDF and an “Approve” link.</div>'
       + '<div class="f" style="margin-top:6px"><label>Pay app #<input type="text" id="gcgp-pn" style="width:70px" value="' + esc(String((S.seq && S.seq.pa || 0) + 1)) + '"></label><label>Period<input type="text" id="gcgp-pp" placeholder="e.g. Oct 1–31" style="width:130px"></label><label>Amount this period<input type="number" id="gcgp-pa" step="0.01" style="width:130px"></label><label>Retainage %<input type="number" id="gcgp-pr" step="0.5" value="' + ret + '" style="width:80px"></label><label>Retainage held $<input type="number" id="gcgp-ph" step="0.01" style="width:120px"></label><label>PDF<input type="file" id="gcgp-pf" accept="application/pdf"></label></div>'
       + '<textarea id="gcgp-pnote" maxlength="600" placeholder="Note to the GC (optional)" style="margin-top:6px"></textarea><div style="margin-top:6px"><button type="button" data-g="padd"' + (P.busy ? ' disabled' : '') + '>Send for approval</button></div></div>';
@@ -251677,7 +251715,8 @@ try { console.log('[GC] 👥 HR papers (patch HRDOCS): ' + DOCS.length + ' docum
 (function(W){
 'use strict';
 if (W._gcDocGuess) return;
-var TRADES = [['site ?work|sitework|site prep|grading|earthwork|excavat', 'Sitework'], ['concrete|flatwork|foundation|footing|slab', 'Concrete'], ['framing|carpentry|rough carp', 'Framing'],
+var TRADES = [['septic|on-?site (?:waste ?water|sewage)|drain ?field|leach (?:field|line)|field lines', 'Septic'],   /* patch OWNERANS: Septic is its own trade */
+  ['site ?work|sitework|site prep|grading|earthwork|excavat', 'Sitework'], ['concrete|flatwork|foundation|footing|slab', 'Concrete'], ['framing|carpentry|rough carp', 'Framing'],
   ['roof', 'Roofing'], ['drywall|sheetrock|gypsum', 'Drywall'], ['electric', 'Electrical'], ['plumb', 'Plumbing'], ['hvac|mechanical|heating|air condition', 'HVAC'],
   ['paint', 'Painting'], ['floor|carpet|tile|lvp|vinyl plank', 'Flooring'], ['demo(lition)?\\b|tear ?out', 'Demolition'], ['insulat', 'Insulation'], ['masonry|brick|block|stone', 'Masonry'],
   ['steel|iron|metal fab', 'Steel'], ['door|hardware', 'Doors & hardware'], ['window|glaz|storefront', 'Windows & glazing'], ['cabinet|millwork|countertop', 'Cabinets & millwork'],
@@ -267744,7 +267783,11 @@ function jobDatalist(root){ var J = jobList(); var dl = root.querySelector('#qbc
 function labelFor(pid, noJob){ if (pid) return jobList().byId[s(pid)] || ''; return noJob ? NOJOB : ''; }
 
 /* ── QB # badge ── */
-function badge(rec){ var q = C.qbNum(rec); if (!q || !q.num && !q.id) return ''; return '<span class="gc-qbnum" data-qbnum="' + esc(q.num || q.id) + '" data-qblink="' + esc(C.qbLink(q)) + '" title="QuickBooks ' + esc(q.kind || '') + ' #' + esc(q.num || q.id) + ' — click to copy">' + esc(q.label) + '</span>'; }
+/* patch OWNERANS (owner 12/15: "Yes hide QuickBooks wording"): QuickBooks is retired (QBRETIRE) — the number badges on invoices / expenses /
+   Approvals say "Acct #85378" and "Accounting …" in staff screens (the numbers, search and copy work as before; nothing on a record changes) */
+function qbW(){ return W.__GC_QB_RETIRED__ ? 'Accounting' : 'QuickBooks'; }
+function qbL(l){ return W.__GC_QB_RETIRED__ ? s(l).replace(/^QB\b/, 'Acct') : l; }
+function badge(rec){ var q = C.qbNum(rec); if (!q || !q.num && !q.id) return ''; return '<span class="gc-qbnum" data-qbnum="' + esc(q.num || q.id) + '" data-qblink="' + esc(W.__GC_QB_RETIRED__ ? '' : C.qbLink(q)) + '" title="' + qbW() + ' ' + esc(q.kind || '') + ' #' + esc(q.num || q.id) + ' — click to copy">' + esc(qbL(q.label)) + '</span>'; }
 W._gcQbBadge = badge;
 function copyText(t){ try { if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(t); } catch (e) {} try { var ta = D.createElement('textarea'); ta.value = t; D.body.appendChild(ta); ta.select(); D.execCommand('copy'); ta.remove(); } catch (e) {} return Promise.resolve(); }
 function toast(t){ var d = D.createElement('div'); d.textContent = t; d.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#0f172a;color:#fff;padding:9px 16px;border-radius:10px;font:700 13px Inter,sans-serif;z-index:2147483600'; D.body.appendChild(d); later(function(){ d.remove(); }, 2200); }
@@ -267752,8 +267795,8 @@ D.addEventListener('click', function(ev){
   var b = ev.target && ev.target.closest && ev.target.closest('.gc-qbnum'); if (!b) return;
   ev.preventDefault(); ev.stopPropagation();
   var n = b.getAttribute('data-qbnum'), link = b.getAttribute('data-qblink');
-  copyText(n); toast('Copied QuickBooks # ' + n);
-  if (link && W.confirm && W.confirm('QuickBooks #' + n + ' copied.\n\nOpen it in QuickBooks?')) { try { W.open(link, '_blank', 'noopener'); } catch (e) {} }
+  copyText(n); toast('Copied ' + (W.__GC_QB_RETIRED__ ? 'accounting' : 'QuickBooks') + ' # ' + n);   /* patch OWNERANS: neutral words; no question box when retired */
+  if (link && !W.__GC_QB_RETIRED__ && W.confirm && W.confirm('QuickBooks #' + n + ' copied.\n\nOpen it in QuickBooks?')) { try { W.open(link, '_blank', 'noopener'); } catch (e) {} }
 }, true);
 
 /* ════════════════════ 3. 📊 IMPORT FROM QUICKBOOKS CSV ════════════════════ */
@@ -268141,7 +268184,7 @@ function decorate(root){
     var el = x[0], num = x[1]; if (el.querySelector(':scope > .gc-qbnum')) return;
     var q = idFor(num), sp = D.createElement('span'); sp.className = 'gc-qbnum'; sp.setAttribute('data-qbnum', num); sp.setAttribute('data-qbb', '1');
     var link = q ? C.qbLink(q) : ''; if (link) sp.setAttribute('data-qblink', link);
-    sp.title = 'QuickBooks #' + num + ' — click to copy'; sp.textContent = 'QB #' + num; el.appendChild(sp);
+    sp.title = qbW() + ' #' + num + ' — click to copy'; sp.textContent = qbL('QB #' + num); el.appendChild(sp);   /* patch OWNERANS */
   });
   return todo.length;
 }
@@ -330643,12 +330686,14 @@ function gcHtml(gc){
   if (!gc.on) return '<div class="card"><b>General conditions</b> <span class="mut sm">— ' + esc(gc.why || 'none') + '</span> <button type="button" class="btn" data-psc="gcon" data-on="1">Add general conditions (we\'re prime)</button></div>';
   var L = arr(gc.lines).map(function(l){
     var conf = confBadge(l.conf);
-    var price = ST.edit ? '<input type="number" min="0" step="1" style="width:100px" data-psc-gci="' + esc(l.name) + '" value="' + (l.price != null ? l.price : '') + '" aria-label="' + esc(l.name) + ' price">' : (l.price != null ? money(l.price) + (l.basis === 'month' ? '/mo' : ' lump') : '');
-    return '<tr><td>' + esc(l.name) + (l.from && l.name === 'Superintendent' ? ' <span class="sm mut">' + conf + ' ' + esc(l.from) + '</span>' : '') + '</td><td>' + price + '</td><td>' + (l.basis === 'month' ? (l.months != null ? '× ' + l.months + ' mo' : '') : 'lump sum') + '</td><td class="r">' + (l.amount != null ? money(l.amount) : '<span class="pill yel">' + esc(l.needs) + '</span>') + '</td></tr>';
+    /* patch OWNERANS (owner 12/15, the Superintendent line: "show a spot to fill in the general conditions pricing"): every GC line is a
+       fill-in field, always (not only in ✎ edit) — Superintendent $ / month, each item's price; blank = $0 and "needs a price" */
+    var price = '<input type="number" min="0" step="1" inputmode="decimal" placeholder="fill in" style="width:100px" data-psc-gci="' + esc(l.name) + '" value="' + (l.price != null ? l.price : '') + '" aria-label="' + esc(l.name) + (l.basis === 'month' ? ' $ per month' : ' price') + '">' + (l.basis === 'month' ? ' <span class="sm mut">/mo</span>' : '');
+    return '<tr><td>' + esc(l.name) + (l.from && l.name === 'Superintendent' ? ' <span class="sm mut">' + conf + ' ' + esc(l.from) + '</span>' : '') + '</td><td>' + price + '</td><td>' + (l.basis === 'month' ? (l.months != null ? '× ' + l.months + ' mo' : '') : 'lump sum') + '</td><td class="r">' + (l.amount != null ? money(l.amount) : '$0 <span class="pill yel">' + esc(l.needs) + '</span>') + '</td></tr>';
   }).join('');
   var d = obj(gc.duration);
   return '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><h2>🏗 General conditions <span class="sm mut">(GrayCo is prime)</span></h2><span class="sm">Duration: ' + (d.months != null ? confBadge(d.conf) + ' <b>' + d.months + ' months</b> <span class="mut">' + esc(d.from) + '</span>' : '<span class="pill yel">needs duration</span>')
-    + (ST.edit ? ' · months <input type="number" min="0" step="0.5" style="width:70px" data-psc-gc="months" aria-label="Duration in months"> · super $/mo <input type="number" min="0" step="1" style="width:100px" data-psc-gc="superMonthly" aria-label="Super monthly cost">' : '') + '</span></div>'
+    + ' · months <input type="number" min="0" step="0.5" inputmode="decimal" placeholder="fill in" style="width:70px" data-psc-gc="months" value="' + (d.months != null ? d.months : '') + '" aria-label="Duration in months">' + '</span></div>'   /* patch OWNERANS: always a fill-in (the super $ / month is on its line) */
     + '<table><thead><tr><th>Item</th><th>Price</th><th>Basis</th><th class="r">Amount</th></tr></thead><tbody>' + L
     + '<tr><td colspan="3">Cushion — ' + esc(obj(gc.cushion).label) + '</td><td class="r">' + money(obj(gc.cushion).amount) + '</td></tr><tr><td colspan="3" class="b">General conditions total</td><td class="r b">' + money(gc.total) + '</td></tr></tbody></table>'
     + (arr(gc.needs).length ? '<div class="sm mut" style="margin-top:4px">Left out until priced: ' + arr(gc.needs).map(esc).join(' · ') + '</div>' : '')

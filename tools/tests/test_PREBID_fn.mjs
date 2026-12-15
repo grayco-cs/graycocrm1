@@ -42,6 +42,7 @@ const SA = require(path.join(FN, '_lib/smsalert.js')), SQ = require(path.join(FN
 const PX = require(path.join(FN, '_lib/prebid.js')), PB = require(path.join(BUILD, 'prebid-core.js')), PP = require(path.join(FN, '_lib/planpick.js')), BR = require(path.join(FN, '_lib/bidremind.js'));
 let T = Date.parse('2026-12-10T10:00:00-06:00');   /* a Thursday, 10 AM Central */
 const clock = () => T; SA._D.now = clock; SQ.D.now = clock; JA._D.now = clock; RT._D.now = clock; PX._D.now = clock;
+PX._D.minPrio = async () => 1;   // patch OWNERANS: these cases are about every meeting — the owner's priority-10 floor (default) is tested in test_OWNERANS_fn.mjs
 const CT = (day, hm) => Date.parse(day + 'T' + hm + ':00-06:00');
 const P = v => typeof v === 'string' ? JSON.parse(v) : v;
 

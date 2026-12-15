@@ -118,7 +118,8 @@ async function run(src, deps){
   bidsOf(src.leads, src.items).forEach(b => itemsOf(b).forEach(it => {
     const key = b.key + '|' + it.kind, tid = 'bidreq_' + key.replace(/[^A-Za-z0-9_-]+/g, '_');
     if (it.done || taskDone[tid]) return;
-    if (src.skipMandatoryPreBid && it.kind === 'prebid' && it.mandatory) return;   /* patch PREBID: _lib/prebid.js reminds about a MANDATORY pre-bid (texts, To-Do) — never twice */
+    if (src.skipMandatoryPreBid && it.kind === 'prebid' && it.mandatory) return;
+    if (it.kind === 'prebid' && src.prebidMin != null && +src.prebidMin > 1 && prioOf(b) < +src.prebidMin) return;   /* patch OWNERANS: pre-bid reminders only for a bid at / above the ⚙ 🔔 priority floor (default 10) */   /* patch PREBID: _lib/prebid.js reminds about a MANDATORY pre-bid (texts, To-Do) — never twice */
     const st = stepNow(it.due, t); if (!st) return;
     /* TEXTRULES 4 (owner 12/11): the TEXT only for the morning-of step on the day the Priority 10 bid itself is due (7 AM on) and only when
        someone is assigned on it; every other step / requirement → a 🔔 (and the To-Do as before) */

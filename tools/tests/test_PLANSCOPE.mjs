@@ -237,10 +237,11 @@ ok('D14 adopt records the real estimate; a second adopt is refused (never overwr
 console.log('P. prime / sub / insurance · General conditions');
 const set = await IO.settings();
 const gcItems = { gc: { cushionPct: 10, cushionOn: 'gc', items: [{ name: 'Dumpsters', basis: 'month', price: 650 }, { name: 'Portable toilet', basis: 'month', price: 150 }, { name: 'Final clean', basis: 'lump', price: 1200 }] } };
-let g = P.generalConditions({ projectType: 'Commercial', duration: '2 months' }, { superEmail: 'super@example.test' }, gcItems, PEOPLE, 100000, 'prime');
-ok('P1 GC: 2 months × super ($84,000 ÷ 12 = 7,000) + dumpsters 2 × 650 + toilet 2 × 150 + final clean 1,200 + 10 % of the GC items', g.on && g.lines[0].amount === 14000 && g.items === 14000 + 1300 + 300 + 1200 && g.cushion.amount === 1680 && g.total === 18480 && g.cushion.label === '10% of the GC items', g);
+let g = P.generalConditions({ projectType: 'Commercial', duration: '2 months' }, { superEmail: 'super@example.test', superMonthly: 7000 }, gcItems, PEOPLE, 100000, 'prime');   // patch OWNERANS: the super $ / month is filled in (never Team pay)
+ok('P1 GC: 2 months × super (filled in: $7,000 / mo) + dumpsters 2 × 650 + toilet 2 × 150 + final clean 1,200 + 10 % of the GC items', g.on && g.lines[0].amount === 14000 && g.items === 14000 + 1300 + 300 + 1200 && g.cushion.amount === 1680 && g.total === 18480 && g.cushion.label === '10% of the GC items', g);
 g = P.generalConditions({ projectType: 'Commercial', duration: '' }, {}, gcItems, { users: [], laborRates: [] }, 0, 'prime');
-ok('P2 no super rate → "needs rate"; no duration → "needs duration"; never invented (not in the total)', g.lines[0].needs === 'needs rate' && g.lines[0].amount === null && g.needs.some(x => /needs rate/.test(x)) && g.duration.months === null, g.lines[0]);
+ok('P2 no super $ / month → "needs a price" (patch OWNERANS); no duration → "needs duration"; never invented (not in the total)', g.lines[0].needs === 'needs a price' && g.lines[0].amount === null && g.needs.some(x => /needs a price/.test(x)) && g.duration.months === null, g.lines[0]);
+ok('P2b patch OWNERANS: the assigned super\'s Team pay is NOT pulled — blank stays "needs a price"', (x => x.lines[0].price === null && x.lines[0].needs === 'needs a price')(P.generalConditions({ projectType: 'Commercial', duration: '2 months' }, { superEmail: 'super@example.test' }, gcItems, PEOPLE, 0, 'prime')));
 g = P.generalConditions({ projectType: 'Residential remodel' }, {}, gcItems, PEOPLE, 0, 'prime');
 ok('P3 residential → no GC section (unless the toggle turns it on)', g.on === false && P.generalConditions({ projectType: 'Residential remodel', duration: '1 month' }, { on: true }, gcItems, PEOPLE, 0, 'prime').on === true);
 ok('P4 GrayCo as a SUB → no GC section; the draft says no markup (no overhead / profit)', P.generalConditions({ projectType: 'Commercial' }, {}, gcItems, PEOPLE, 0, 'sub').on === false);

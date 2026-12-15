@@ -86,7 +86,10 @@ async function send(who, b){
   const set = await getSettings(), pk = await pickFrom(to, purpose, set, !!staffTo), from = pk.from;   /* patch LOCALNUMS: the customer's local number (area code first, then sticky), else as before */
   const at = nowIso(), id = 'SMSO_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const cqMeta = { jobMsgId: id, by: low(who.email) }; if (manual) cqMeta.manual = true; if (ptHold) cqMeta.holdUntil = new Date(ptHold).toISOString();   /* patch PHONETEXT: "schedule for 8 AM" */
-  const r = await CQ.run(override ? 'override' : staffTo ? 'staff' : manual ? 'manual' : 'customer', () => MC().sendSms(to, text, from), cqMeta);
+  /* patch OWNERANS (owner 12/15: "Manual texts can go after 7, yes, but we do most auto"): every send here is a person's own typed text
+     (📱 Text them on a job thread, 💬 Text on a lead, the phone-link 💬 Text box) — tagged 'manual', so the 7 PM–7 AM customer hold lets it go
+     now (custquiet ALLOW); it is logged as always. Data-entry mode still stops all but the phone-link text (b.manual), as before. */
+  const r = await CQ.run(override ? 'override' : staffTo ? 'staff' : 'manual', () => MC().sendSms(to, text, from), cqMeta);
   if (!r.ok) return { code: 502, body: { ok: false, error: 'Twilio did not send it' + (r.status ? ' (' + r.status + ')' : r.why ? ' (' + r.why + ')' : '') + '.' } };
   try { await LNS().afterSend(to, pk); } catch (e) {}   /* patch LOCALNUMS: this customer stays on this number */
   const held = r.held || null;

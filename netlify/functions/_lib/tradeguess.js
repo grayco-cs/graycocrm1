@@ -16,6 +16,7 @@ const zlib = require('zlib');
 function s(v){ return v == null ? '' : String(v); }
 const TRADES = [
   ['pre-?engineered|metal building|steel building|\\bpemb\\b', 'Metal buildings (pre-engineered)'], ['\\beifs\\b|stucco|dryvit|exterior insulation and finish', 'EIFS & stucco'],   /* patch ESTFIX5 */
+  ['septic|on-?site (?:waste ?water|sewage)|drain ?field|leach (?:field|line)|field lines|aerobic treatment|perc(?:olation)? test', 'Septic'],   /* patch OWNERANS: Septic is its own trade (owner 12/15) */
   ['paving|asphalt|parking lot', 'Paving & asphalt'], ['site ?work|sitework|site prep|grading|earthwork|excavat|erosion|civil', 'Sitework'], ['concrete|flatwork|foundation|footing|slab', 'Concrete'], ['framing|carpentry|rough carp', 'Framing'],
   ['roof', 'Roofing'], ['drywall|sheetrock|gypsum', 'Drywall'], ['electric', 'Electrical'], ['plumb', 'Plumbing'], ['hvac|mechanical|heating|air condition|ductwork', 'HVAC'],
   ['paint|coating', 'Paint'], ['tile', 'Tile'], ['flooring|floor finish|floor cover|carpet|\\blvp\\b|vinyl plank|\\bvct\\b', 'Flooring'], ['ceiling|\\bact\\b|acoustical', 'Ceilings'], ['demo(lition)?\\b|tear ?out', 'Demolition'],
@@ -41,6 +42,7 @@ function tradesIn(t){
   const out = []; const add = l => l.forEach(x => { if (out.indexOf(x) < 0) out.push(x); });
   t = ' ' + words(t) + ' ';
   /* CSI: "Div 09", "Division 26", "Section 09 29 00", "092900" */
+  if (/\b33\s?36\s?\d{2}\b/.test(t)) add(['Septic']);   /* patch OWNERANS: CSI 33 36 00 utility septic tanks / onsite wastewater → Septic (first; Div 33 still adds Sitework) */
   let m; const re = /\b(?:div(?:ision)?\.?\s*(\d{1,2})\b|section\s*(\d{2})\s?\d{2}\s?\d{2}|\b(\d{2})\s\d{2}\s\d{2}\b)/ig;
   while ((m = re.exec(t))) { const d = ('0' + (m[1] || m[2] || m[3])).slice(-2); if (CSI[d]) add(CSI[d]); }
   TRADES.map(x => { const m2 = new RegExp(x[0], 'i').exec(t); return m2 ? [m2.index, x[1]] : null; }).filter(Boolean).sort((a, b) => a[0] - b[0]).forEach(x => add([x[1]]));   /* the trade named first leads */

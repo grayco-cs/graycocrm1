@@ -50,6 +50,7 @@ const GROUPS = [
   { id: 'site', en: 'Site & civil', es: 'Terreno y obra civil', trades: [
     ['clearing', 'Clearing & tree removal', 'Desmonte y remoción de árboles'], ['sitework', 'Sitework & earthwork', 'Movimiento de tierras (excavación y nivelación)'],
     ['erosion', 'Erosion control', 'Control de erosión'], ['civil', 'Civil & underground utilities', 'Obra civil y servicios subterráneos (agua, drenaje, pluvial)'],
+    ['septic', 'Septic', 'Sistemas sépticos'],   /* patch OWNERANS (owner 12/15: "Septic is own trade") — its own trade, not folded into Civil & underground utilities */
     ['paving', 'Paving & asphalt', 'Pavimentación y asfalto'], ['fencing', 'Fencing & decks', 'Cercas y terrazas'], ['landscaping', 'Landscaping', 'Jardinería'],
     ['demolition', 'Demolition', 'Demolición'] ] },
   { id: 'structure', en: 'Structure', es: 'Estructura', trades: [
@@ -109,6 +110,12 @@ const ALIASES = {
   'storm drain': 'civil', 'storm drainage': 'civil', 'storm sewer': 'civil', 'storm pipe': 'civil', 'drainage': 'civil',
   'sewer': 'civil', 'sanitary sewer': 'civil', 'utilities': 'civil', 'sewer and utilities': 'civil', 'water and sewer': 'civil', 'underground utilities': 'civil', 'site utilities': 'civil', 'underground': 'civil',
   'water line': 'civil', 'water lines': 'civil', 'waterline': 'civil', 'water main': 'civil', 'utility contractor': 'civil', 'pipe laying': 'civil',
+  /* patch OWNERANS: Septic is its own trade (a sub / job already tagged Civil & underground utilities keeps that tag — nothing is rewritten) */
+  'septic': 'septic', 'septics': 'septic', 'septic tank': 'septic', 'septic tanks': 'septic', 'septic system': 'septic', 'septic systems': 'septic', 'septic installer': 'septic',
+  'septic installation': 'septic', 'septic install': 'septic', 'septic repair': 'septic', 'septic contractor': 'septic', 'septic and field lines': 'septic', 'septic tank and field lines': 'septic',
+  'onsite wastewater': 'septic', 'on site wastewater': 'septic', 'onsite sewage': 'septic', 'on site sewage': 'septic', 'subsurface sewage disposal': 'septic', 'aerobic treatment unit': 'septic', 'aerobic septic': 'septic',
+  'drain field': 'septic', 'drainfield': 'septic', 'drain fields': 'septic', 'field lines': 'septic', 'field line': 'septic', 'leach field': 'septic', 'leach lines': 'septic', 'perc test': 'septic', 'perk test': 'septic', 'percolation test': 'septic',
+  'septico': 'septic', 'sistemas septicos': 'septic', 'fosa septica': 'septic',
   'paving': 'paving', 'asphalt': 'paving', 'asphalt paving': 'paving', 'paving and asphalt': 'paving', 'blacktop': 'paving', 'sealcoating': 'paving', 'seal coating': 'paving', 'striping': 'paving',
   'parking lot': 'paving', 'parking lots': 'paving', 'parking lot striping': 'paving', 'pavement marking': 'paving', 'pavement markings': 'paving', 'milling': 'paving',
   'landscaping': 'landscaping', 'landscape': 'landscaping', 'lawn care': 'landscaping', 'irrigation': 'landscaping', 'sod': 'landscaping',

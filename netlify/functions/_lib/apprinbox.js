@@ -153,9 +153,10 @@ function cleanCard(c, now){
   if (!key) return null;
   const roles = arr(c.roles).map(low).filter(function(r){ return ROLES.indexOf(r) >= 0; });
   const emails = (Array.isArray(c.emails) ? c.emails : []).map(low).filter(staffEmail).slice(0, 20);
+  const skip = (Array.isArray(c.skip) ? c.skip : []).map(low).filter(staffEmail).slice(0, 5);   /* patch OWNERANS: people never pinged about this card (crm@: the person who forwarded it) */
   const at = new Date(now).toISOString();
   return { key: /^card:/.test(key) ? key : 'card:' + key, kind: clip(c.kind, 60).replace(/[^a-z0-9_]/gi, '').toLowerCase() || 'card', title: clip(c.title, 160) || 'Approval', sub: clip(c.sub, 120),
-    jobId: clip(c.jobId, 80), roles: roles.length || emails.length ? roles : ['admin'], emails: emails, pmEmail: staffEmail(c.pmEmail) ? low(c.pmEmail) : '',
+    jobId: clip(c.jobId, 80), roles: roles.length || emails.length ? roles : ['admin'], emails: emails, skip: skip.length ? skip : undefined, pmEmail: staffEmail(c.pmEmail) ? low(c.pmEmail) : '',
     onApprove: clip(c.onApprove, 200), where: clip(c.where, 80), link: /^#[A-Za-z0-9_=&%:.\-]{0,300}$/.test(s(c.link)) ? s(c.link) : '', amount: +c.amount > 0 ? +c.amount : undefined,
     risk: /^(low|medium|high)$/.test(low(c.risk)) ? low(c.risk) : undefined, meta: c.meta && typeof c.meta === 'object' ? JSON.parse(JSON.stringify(c.meta)) : undefined,
     handler: /^[a-z0-9_-]+\.js$/i.test(s(c.handler)) ? s(c.handler) : '', src: s(c.src) === 'page' ? 'page' : 'server', status: 'waiting', createdAt: at, updatedAt: at };
@@ -165,7 +166,7 @@ async function addCard(card){
   if (!c) return { ok: false, error: 'A card needs a key.' };
   const r = await D.kvListUpdate(CARDS, function(l){
     const x = l.find(function(y){ return y && y.key === c.key; });
-    if (x && x.status === 'waiting') { ['title', 'sub', 'onApprove', 'amount', 'link', 'where', 'risk', 'roles', 'emails', 'pmEmail', 'meta', 'handler'].forEach(function(k){ if (c[k] !== undefined) x[k] = c[k]; }); x.updatedAt = c.updatedAt; x.seenAt = c.updatedAt; }
+    if (x && x.status === 'waiting') { ['title', 'sub', 'onApprove', 'amount', 'link', 'where', 'risk', 'roles', 'emails', 'skip', 'pmEmail', 'meta', 'handler'].forEach(function(k){ if (c[k] !== undefined) x[k] = c[k]; }); x.updatedAt = c.updatedAt; x.seenAt = c.updatedAt; }
     else if (x) return { list: null, result: x };   /* decided already: adding it again never re-opens it */
     else l.push(Object.assign(c, { seenAt: c.createdAt }));
     return { list: l.slice(-1500), check: function(l2){ return l2.some(function(y){ return y && y.key === c.key; }); }, result: x || c };
@@ -222,7 +223,8 @@ function peopleByRole(data){
 function routeCard(c, by){
   let to = [];
   arr(c.roles).forEach(function(r){ if (r === 'pm' && c.pmEmail) to.push(c.pmEmail); else to = to.concat(by[r] || []); });
-  return to.concat(arr(c.emails)).filter(function(e, i, a){ return e && a.indexOf(e) === i; });
+  const skip = arr(c.skip).map(low);   /* patch OWNERANS */
+  return to.concat(arr(c.emails)).filter(function(e, i, a){ return e && a.indexOf(e) === i && skip.indexOf(low(e)) < 0; });
 }
 async function extraItems(data, now){
   const out = [], by = peopleByRole(data);
