@@ -65,7 +65,9 @@ const other = { id: 'PRJOTHER', name: 'Other job', client: 'Test client', status
   j = mk(); W = world(j, junk().concat([realRow(T + 60000)]), [other]);
   ok((W._gcAutoStage.plan(j) || {}).to === 'active', '4b a schedule entry made after the manual pick → Active');
   j = Object.assign(mk(), { pct: 10 }); W = world(j, [realRow(T - 10 * DAY)], [other]);
-  ok((W._gcAutoStage.plan(j) || {}).to === 'active', '4c progress > 0 still moves it'); }
+  ok(!W._gcAutoStage.plan(j), '4c progress from before the manual pick does not move it (patch STATUSKEEP, owner 12/15)');
+  j = Object.assign(mk(), { pct: 10, _pctUpdatedAt: iso(T + 60000) }); W = world(j, [realRow(T - 10 * DAY)], [other]);
+  ok((W._gcAutoStage.plan(j) || {}).to === 'active', '4d progress changed after the manual pick still moves it'); }
 // 5. back: the CRM moved it Active from the schedule, all entries gone, 0 % → back to Approved; a person's Active stays
 { const mk = () => Object.assign(baseJob(), { status: 'active', statusLog: [{ from: 'approved', to: 'active', at: iso(NOW - 5 * DAY), why: 'work is scheduled: Start — Test fire job on x', by: 'auto' }] });
   let j = mk(), W = world(j, junk(), [other]); let p = W._gcAutoStage.plan(j);

@@ -296113,6 +296113,17 @@ var DEAD = /lost|cancel|dead|declin|deleted|void/i;
 function stOf(p){ return low(p && (p.status || p.stage || p.jobStatus)); }
 function isDead(p){ return !p || p.deleted === true || p._deleted === true || p.archived === true || DEAD.test(stOf(p)); }
 function isPipe(p){ return !!p && PIPE.test(stOf(p)); }
+/* patch STATUSKEEP: a person picked this stage (the status picker's stamp, newer than the CRM's last automatic move) and the signed
+   paper is not newer than that pick → the stage stays (the contract amount is still filled) */
+function handKept(p, at){
+  var fe = p && p._fe && p._fe.status; if (!fe || typeof fe !== 'object' || !fe.at) return false;
+  var by = s(fe.by); if (/^(auto|gate|hazgate|hazard)$/i.test(by) || /\bauto|automatic|robot|system|\bcrm\b/i.test(by)) return false;
+  if (fe.v != null && low(fe.v) !== stOf(p)) return false;
+  var f = Date.parse(s(fe.at)) || 0, a = 0; if (!f) return false;
+  arr(p.statusLog).forEach(function(x){ var t = x && /^(auto|gate)$/i.test(s(x.by)) ? Date.parse(s(x.at)) || 0 : 0; if (t > a) a = t; });
+  return f >= a && !((Date.parse(s(at)) || 0) > f);
+}
+function pipeMove(p, at){ return isPipe(p) && !handKept(p, at); }
 /* the accounting gate: the existing "real work" rule (approved, active, complete …; never bidding / estimating / lost / cancelled) */
 function counts(p){
   if (!p || p.deleted === true || p._deleted === true || DEAD.test(stOf(p))) return false;
@@ -296485,10 +296496,10 @@ function plan(p, docs){
   if (top) {
     o.top = top; o.others = sig.filter(function(x){ return x !== top; });
     if (typed) { if (Math.abs(cur - top.amount) >= 0.01 && !(p.contractKeep && r2(p.contractKeep.amount) === top.amount)) o.act = 'ask'; }
-    else if (Math.abs(cur - top.amount) >= 0.01 || isPipe(p) || !p.contractFrom || srcKey(p.contractFrom) !== srcKey(top)) o.act = (cur > 0 && Math.abs(cur - top.amount) >= 0.01 && !(p.contractFrom && s(p.contractFrom.via) === 'contractamt' && r2(p.contractFrom.amount) === cur)) ? 'ask' : 'fill';   /* CAMTKEEP: never replace an amount already on the job by itself — offer it */
+    else if (Math.abs(cur - top.amount) >= 0.01 || pipeMove(p, top.at) || !p.contractFrom || srcKey(p.contractFrom) !== srcKey(top)) o.act = (cur > 0 && Math.abs(cur - top.amount) >= 0.01 && !(p.contractFrom && s(p.contractFrom.via) === 'contractamt' && r2(p.contractFrom.amount) === cur)) ? 'ask' : 'fill';   /* CAMTKEEP: never replace an amount already on the job by itself — offer it */
   } else if (sig.some(function(x){ return x.unsure; })) {
-    o.act = isPipe(p) ? 'green' : 'none'; o.unsure = sig.filter(function(x){ return x.unsure; })[0];
-  } else if (sig.length && isPipe(p) && !sig.some(function(x){ return x.unread; })) o.act = 'green';
+    o.unsure = sig.filter(function(x){ return x.unsure; })[0]; o.act = pipeMove(p, o.unsure && o.unsure.at) ? 'green' : 'none';   /* patch STATUSKEEP */
+  } else if (sig.length && pipeMove(p, sig.map(function(x){ return s(x.at); }).sort().pop()) && !sig.some(function(x){ return x.unread; })) o.act = 'green';   /* patch STATUSKEEP */
   if (!sig.length) {
     var est = estimateOf(p, docs, reads);
     if (est && est.isNew && Math.abs(num(p.estValue) - est.amount) >= 0.01 && !(p._fe && p._fe.estValue && !p.estimateFrom)) { o.act = 'estimate'; o.est = est; }
@@ -296543,7 +296554,7 @@ function entry(p, how, src, now, by){
 async function apply(p, o, by){
   var pid = s(p.id);
   if (o.act === 'fill') {
-    var t = o.top, st = isPipe(p) ? (W._gcAutoStage ? W._gcAutoStage.signedStage(p) : 'approved') : s(p.status), now = { contract: t.amount, status: st };   /* patch AUTOSTAGE */
+    var t = o.top, st = pipeMove(p, t.at) ? (W._gcAutoStage ? W._gcAutoStage.signedStage(p) : 'approved') : s(p.status), now = { contract: t.amount, status: st };   /* patch AUTOSTAGE */
     var old = wide(p) && !isNewEvent(t.at) && t.via !== 'post';   /* BACKFILL: a paper signed before the release, on a real-work job */
     var e = entry(p, old ? 'backfill' : 'signed', t, now, by); if (old) e.why = 'auto: past signed paper';
     if (t.kind === 'portal' && !p.contractFrom && p.contractSigned && p.contractSigned.was) e.was = Object.assign({}, e.was, p.contractSigned.was);
@@ -297440,11 +297451,11 @@ function plan(p){
   if (r < 3) {
     var _dw = W._gcDupFixCore ? W._gcDupFixCore.stageWork(work, !!sg, r) : work; _dw = afterManual(p, _dw);   /* patch NOAUTOACTIVE: a person's status — only work scheduled after it */   /* patch DUPFIX: unsigned + bidding / estimating: a person's crew / sub work days only, never a Start milestone */
     if (_dw.length) { to = 'active'; why = 'work is scheduled: ' + workLine(_dw[0]); }
-    else if (pct > 0) { to = 'active'; why = 'progress is ' + pct + ' %'; }
+    else if (pct > 0 && !(manualAt(p) && !(Math.max(ts(p._pctUpdatedAt), ts(p._fe && p._fe.pct && p._fe.pct.at)) > manualAt(p)))) { to = 'active'; why = 'progress is ' + pct + ' %'; }   /* patch STATUSKEEP: a person's status — only progress changed after it */
     /* patch NOAUTOACTIVE: a start date that came is not a schedule entry — the job stays Approved */
     if (to === 'active' && hazBlocked(p)) { to = null; why = ''; }   /* DOCAUTO2: lead / asbestos / mold papers first */
   }
-  if (!to && r < 2 && sg) { to = 'approved'; why = sg.why; }
+  if (!to && r < 2 && sg && !(manualAt(p) && !(ts(sg.at) > manualAt(p)))) { to = 'approved'; why = sg.why; }   /* patch STATUSKEEP: a person's status — only a signature after it */
   if (!to && r < 1) { var L = linked(p); if (L.length) { L.sort(function(a, b){ return estAt(b).localeCompare(estAt(a)); }); to = 'estimating'; why = 'an estimate was saved for the job (' + estName(L[0]) + ')'; } }
   var o = null;
   if (to && TO_RANK[to] > r) o = { pid: s(p.id), from: s(p.status || p.stage), to: to, why: why };
