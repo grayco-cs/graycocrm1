@@ -289,6 +289,9 @@ async function specAuto(src){
     const ps = await rowOf(j.id);
     if ((ps.status === 'running' && t - Date.parse(ps.startedAt || 0) < 15 * 60e3) || (ps.specRunning && t - Date.parse(ps.specRunning) < 15 * 60e3)) continue;
     let items = []; try { items = withAddenda(planFiles(await _D.plansOf(j.id)), j); } catch (e) { items = []; }
+    /* a job whose plans were read BEFORE this feature (no plan-set mark yet): its current set becomes the mark without a read — it refreshes
+       when its plans / addenda change (or 📐 Build). Only a bidding job never read at all is read now. */
+    if (items.length && !s(ps.planSig) && (s(ps.finishedAt) || arr(ps.drafts).length)) { ps.planSig = planSig(items); ps.planSigBaseline = at; await saveRow(ps, 'specmats'); mark[s(j.id)] = s(j.updatedAt); out.list.push({ job: s(j.id), read: false, why: 'read before — refreshes on the next plan / addendum change' }); continue; }
     if (!items.length || planSig(items) === s(ps.planSig)) { mark[s(j.id)] = s(j.updatedAt); out.list.push({ job: s(j.id), read: false, why: items.length ? 'already read' : 'no plan PDF' }); continue; }
     if ((+ps.autoRuns || 0) >= 8) { mark[s(j.id)] = s(j.updatedAt); out.list.push({ job: s(j.id), read: false, why: 'automatic reads used up — 📐 to read again' }); continue; }
     if (ps.autoAt && t - Date.parse(ps.autoAt) < 30 * 60e3) continue;

@@ -7,6 +7,7 @@
 //   E. staff ✕ hide / ✎ edit win over a re-read; an unsure-trade line stays staff-only until staff give it a trade
 //   S. the sub's copy: only their trades; supplier / no trade → all; never the staff fields; no scope → materials in its place
 //   B. the plan read stores + pushes job.specMats (no Publish); an automatic re-read keeps the drafts; addendum marks; specAuto gating
+//   K. the ⬇ Scopes download (scope-pack): under the trade's scope, or "Materials for <trade>"
 //   U. wiring: subportal save keeps the server's copy, portal-access allow-list, portal-app + bid site add-on, the CRM block = tools source
 // Usage: node tools/tests/test_SPECMATS_fn.mjs [worktree]
 import path from 'path'; import fs from 'fs'; import { createRequire } from 'module';
@@ -141,7 +142,7 @@ const vT = subJobView(JSON.parse(JSON.stringify(Object.assign({}, JOBV, { specMa
 const vT0 = subJobView(JSON.parse(JSON.stringify(Object.assign({}, JOBV, { specMats: undefined }))), ['Drywall'], []);
 ok(!('specMaterials' in vT) && JSON.stringify(vT.tradeScopes) === JSON.stringify(vT0.tradeScopes), 'S7 no scope + no materials → unchanged (no specMaterials key, same trade scopes as before)');
 const vX = subJobView(JSON.parse(JSON.stringify(JOBV)), ['Landscaping'], []);
-ok(!('specMaterials' in vX), 'S8 a sub whose trade has no materials gets none (never another trade\'s)');
+ok((vX.specMaterials || []).length === J1.trades.length, 'S8 a sub whose trade matches none → every trade\'s materials (the same fallback as the scope text)', (vX.specMaterials || []).map(g => g.trade));
 const vSup = SP._hub.supplierJobView ? null : null;
 const vAll = subJobView(JSON.parse(JSON.stringify(JOBV)), [], []);
 ok((vAll.specMaterials || []).length === J1.trades.length, 'S9 a supplier / a sub with no trade on file → every trade\'s materials (what the plans specify — no sub\'s data)');
@@ -226,17 +227,49 @@ ok(ps.specRun.auto === true && ps.autoRuns === 1, 'B17 the automatic read is cou
 T += 10 * 60e3; const j4 = ROWS[key('jobs', JOB.id)]; j4.updatedAt = new Date(T - 6 * 60e3).toISOString(); ROWS[key('jobs', JOB.id)] = j4;
 au = await IO.specAuto();
 ok(au.started === 0 && au.list.some(x => x.why === 'already read'), 'B18 the job changed but its plan set did not → no read (no AI cost)', au);
+/* a job read BEFORE this feature (drafts, no plan-set mark): no read on deploy — its current set becomes the mark; it refreshes on the next change */
+const OLD = { id: 'job_old', title: 'Made-up Older Job', status: 'open', bidDueDate: '2027-02-21', plans: [{ name: 'Old.pdf' }], addenda: [], updatedAt: new Date(T - 3600e3).toISOString() };
+ROWS[key('jobs', OLD.id)] = OLD; ROWS[key('plans', OLD.id)] = { items: [{ name: 'Old.pdf', type: 'application/pdf', fileRef: 'staff/p/old.pdf', size: 5 }] };
+ROWS[key('planscope', OLD.id)] = { jobId: OLD.id, status: 'draft', finishedAt: '2027-01-02T10:00:00Z', drafts: [{ id: 'd1', trade: 'Paint' }] };
+const NEVER = { id: 'job_never', title: 'Made-up New Job', status: 'open', bidDueDate: '2027-02-21', plans: [{ name: 'New.pdf' }], addenda: [], updatedAt: new Date(T - 3600e3).toISOString() };
+ROWS[key('jobs', NEVER.id)] = NEVER; ROWS[key('plans', NEVER.id)] = { items: [{ name: 'New.pdf', type: 'application/pdf', fileRef: 'staff/p/new.pdf', size: 7 }] };
+const h0 = HAND.length; au = await IO.specAuto();
+ok(HAND.slice(h0).map(x => x.jobId).join() === 'job_never' && ROWS[key('planscope', OLD.id)].planSig && !ROWS[key('planscope', OLD.id)].autoRuns, 'B18b on deploy: only the bidding job never read gets a read; a job read before just gets its plan-set mark', au);
+ROWS[key('plans', OLD.id)].items.push({ name: 'Old rev.pdf', type: 'application/pdf', fileRef: 'staff/p/old2.pdf', size: 9 }); OLD.updatedAt = new Date(T - 600e3).toISOString(); ROWS[key('jobs', OLD.id)] = OLD;
+au = await IO.specAuto();
+ok(HAND.slice(h0).some(x => x.jobId === 'job_old'), 'B18c …and its next plan change starts the read', au);
 await IO.saveSettings({ admin: true, email: 'owner1@example.test' }, { specAuto: false });
 au = await IO.specAuto();
 ok(au.off === true, 'B19 ⚙ specAuto off → the automatic read stops');
 const view = await IO.specView(JOB.id);
 ok(view.ok && view.lines.some(l => l.hidden) && view.lines.some(l => l.trade === '' && /TOILET/.test(l.item)) && view.auto === false, 'B20 the staff view: every line, hidden ones marked, unsure ones listed');
 
+/* ════ K. the ⬇ Scopes download (scope-pack) ════ */
+console.log('K. the scope-pack download');
+{
+  const v = subJobView(JSON.parse(JSON.stringify(JOBV)), ['Paint'], []), pk = SM.packOf(v);
+  const pl = pk.forTrade('Paint').map(x => x[1]).join('\n');
+  ok(pk.forTrade('Paint')[0][1] === 'Specified materials' && /SW 7006/.test(pl) && /\[No substitutions\]/.test(pl) && /\(Section 09 91 23\)/.test(pl) && !pk.extra.length, 'K1 a Paint sub\'s pack: "Specified materials" under the Paint scope, with refs + chips', pl);
+  const vd = subJobView(JSON.parse(JSON.stringify(JOBV)), ['Drywall'], []), pd = SM.packOf(vd);
+  ok(pd.extra.length === 1 && pd.extra[0].trade === 'Materials for Drywall' && pd.extra[0].mats.some(x => /Firecode X/.test(x[1])), 'K2 no Drywall scope: a "Materials for Drywall" section', pd.extra);
+  /* the real scopePack (staff look = every trade), sp_rows from memory */
+  const SPJ = Object.assign({}, JOBV, { id: 'jpk', status: 'open', visibility: 'public' });
+  const f0 = globalThis.fetch;
+  globalThis.fetch = async (u) => { const url = new URL(String(u)); const body = url.pathname.endsWith('/sp_rows') && /jpk/.test(decodeURIComponent(url.search)) ? [{ key: 'jobs/jpk', collection: 'jobs', id: 'jpk', job_id: 'jpk', data: SPJ }] : [];
+    return { ok: true, status: 200, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body) }; };
+  let r = null, er = ''; try { r = await SP._pm.scopePack({ isAdmin: true, email: 'est@example.test' }, { jobId: 'jpk' }, {}); } catch (e) { er = e.message; }
+  globalThis.fetch = f0;
+  const txt = r ? r.pdfs.map(p => Buffer.from(p.pdf, 'base64').toString('latin1')).join('\n') : '';
+  ok(r && r.trades.some(x => x.trade === 'Materials for Drywall' && x.materials.some(m => /Firecode X/.test(m))) && r.trades.find(x => x.trade === 'Paint').materials.some(m => /SW 7006/.test(m)), 'K3 scopePack: materials under the Paint scope + a "Materials for Drywall" section', r ? r.trades : er);
+  ok(/Specified materials/.test(txt) && /Materials for Drywall/.test(txt) && /Firecode X/.test(txt) && r.pdfs.some(p => /Drywall/.test(p.label)), 'K4 in the PDFs (all-in-one + its own PDF)', r && r.pdfs.map(p => p.label));
+  ok(!/1,?200|1,?800|\bSF\b|\$/.test(txt + JSON.stringify(r && r.trades)), 'K5 no quantities / prices in the download');
+}
+
 /* ════ U. wiring ════ */
 console.log('U. wiring');
 const SPSRC = fs.readFileSync(path.join(FN, 'subportal.js'), 'utf8');
 ok(/if \(old && old\.specMats !== undefined\) rec\.specMats = old\.specMats; else delete rec\.specMats;/.test(SPSRC), 'U1 the bid site job save never takes specMats from a page (the server\'s copy stays)');
-ok((SPSRC.match(/specmats\.js/g) || []).length === 1, 'U2 subportal.js: one small require next to the notakeoff call');
+ok((SPSRC.match(/specmats\.js/g) || []).length === 2, 'U2 subportal.js: two small requires (the sub view, the scope-pack download)');
 const PA = fs.readFileSync(path.join(FN, 'portal-access.js'), 'utf8');
 ok(/specMaterials: arr\(j\.specMaterials\)/.test(PA), 'U3 portal.grayco-cs.com "Jobs to bid": the allow-listed specMaterials');
 const APP = fs.readFileSync(path.join(WT, 'portal-app.js'), 'utf8');

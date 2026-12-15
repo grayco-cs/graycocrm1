@@ -280,17 +280,19 @@ async function scopePack(who, body, ctx){
   const title = s(v.title || v.name || v.jobName) || 'Bid job';
   const trades = arr(v.tradeScopes).filter(function(ts){ return s(ts.scope) || arr(ts.files).some(okF); }).map(function(ts){ return { trade: s(ts.trade) || 'Scope', text: noQty(noPrices(ts.scope)), files: arr(ts.files).filter(okF).map(fileOf) }; });
   const jobScope = noQty(noPrices(v.scope)), docs = arr(v.scopeDocs).filter(okF).map(fileOf);
+  let SMP = { forTrade: function(){ return []; }, extra: [] }; try { SMP = require('./_lib/specmats.js').packOf(v); } catch (e) {}   /* patch SPECMATS: their trade's specified materials (in the scope's place when none is written) */
+  SMP.extra.forEach(function(x){ trades.push(x); });
   const PM = require('../../planmeasure-core.js'), day = new Date().toISOString().slice(0, 10);
   const lines = function(list, withJob){ const L = [['B', 'Scope of work — ' + title], ['', 'From GrayCo Construction Services · ' + day]];
     if (withJob && jobScope) { L.push(['', '']); L.push(['B', 'Job scope']); jobScope.split('\n').forEach(function(x){ L.push(['', x]); }); }
-    list.forEach(function(ts){ L.push(['', '']); L.push(['B', ts.trade]); (ts.text || '(see the attached scope file)').split('\n').forEach(function(x){ L.push(['', x]); }); if (ts.files.length) L.push(['', 'Files: ' + ts.files.map(function(f){ return f.name; }).join(', ')]); });
+    list.forEach(function(ts){ L.push(['', '']); L.push(['B', ts.trade]); if (!ts.mats) (ts.text || '(see the attached scope file)').split('\n').forEach(function(x){ L.push(['', x]); }); (ts.mats || SMP.forTrade(ts.trade)).forEach(function(x){ L.push(x); }); if (ts.files.length) L.push(['', 'Files: ' + ts.files.map(function(f){ return f.name; }).join(', ')]); });
     if (withJob && docs.length) { L.push(['', '']); L.push(['B', 'Scope documents']); docs.forEach(function(f){ L.push(['', f.name]); }); }
     return L; };
   const b64 = function(t){ return Buffer.from(t, 'latin1').toString('base64'); }, safeN = function(t){ return s(t).replace(/[^\w .-]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'scope'; };
   const pdfs = [];
   if (jobScope || trades.length) pdfs.push({ name: 'Scopes - ' + safeN(title) + '.pdf', label: 'all', pdf: b64(PM.makePdf(lines(trades, true))) });
   if (trades.length > 1) trades.forEach(function(ts){ pdfs.push({ name: 'Scope - ' + safeN(ts.trade) + ' - ' + safeN(title) + '.pdf', label: ts.trade, pdf: b64(PM.makePdf(lines([ts], false))) }); });
-  return { ok: true, jobId: jobId, title: title, jobScope: jobScope, trades: trades, docs: docs, pdfs: pdfs };
+  return { ok: true, jobId: jobId, title: title, jobScope: jobScope, trades: trades.map(function(ts){ return { trade: ts.trade, text: ts.text, files: ts.files, materials: (ts.mats || SMP.forTrade(ts.trade)).filter(function(x){ return !x[0]; }).map(function(x){ return x[1]; }) }; }), docs: docs, pdfs: pdfs };
 }
 async function fileUrl(who, body, ctx){
   const jobId = s(body.jobId), ref = s(body.fileRef);

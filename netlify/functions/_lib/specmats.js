@@ -14,7 +14,8 @@
    the reading is not sure of stays on the staff list until staff give it a trade).
    STAFF: hide / edit any line (ps.specEdits[id]) — the edit wins over every re-read (the id is the trade + item + spec of the line read).
    SUBS: job.specMats (written by planscope-io pushJob; the bid site save never takes it from a page) → subJobView → forSub():
-         the groups of the trades that sub is invited to / bids (all of them for a supplier / a sub with no trade), each marked noScope
+         the groups of the trades that sub is invited to / bids (all of them for a supplier / a sub with no trade, or whose trade matches
+         none — the same fallback as the scope text), each marked noScope
          when GrayCo has not written a scope for that trade yet (the page shows the materials in the scope's place).
    Tests: tools/tests/test_SPECMATS_fn.mjs
    ========================================================================== */
@@ -260,7 +261,9 @@ function forSub(v, j, trades){
   if (!v || typeof v !== 'object') return v;
   const src = obj(obj(j).specMats); delete v.specMats;
   const mine = arr(trades).map(s).filter(Boolean);
-  const groups = arr(src.trades).filter(g => g && s(g.trade) && (!mine.length || mine.some(m => tmatch(m, g.trade))));
+  const all = arr(src.trades).filter(g => g && s(g.trade));
+  let groups = all.filter(g => !mine.length || mine.some(m => tmatch(m, g.trade)));
+  if (!groups.length) groups = all;   /* their trade matches none (like the scope text, patch PLANDLHOT): every trade's materials — what the plans specify, never a sub's data */
   const out = groups.map(g => {
     const lines = arr(g.lines).map(l => { l = obj(l); const item = clean(l.item, 140), spec = clean(l.spec, 280); if (item === null || spec === null || !(item || spec)) return null;
       return { item: item || spec, spec: item ? spec : '', ref: clip(l.ref, 80), subs: l.subs === 'or equal' || l.subs === 'no substitutions' ? l.subs : '', upd: /^Addendum\s+\d{1,3}$/.test(s(l.upd)) ? s(l.upd) : '' }; }).filter(Boolean).slice(0, MAX.perTrade);
@@ -281,4 +284,16 @@ const AI_SCHEMA = { type: 'array', description: 'Materials / products the docume
     tradeSure: { type: 'boolean', description: 'false when it is not clear which trade furnishes it' } }, required: ['item', 'spec', 'ref'] } };
 const AI_RULE = '7. specMaterials: the materials / products the documents SPECIFY for that trade — general notes, keynotes, detail callouts, finish / fixture schedules, spec PART 2 – PRODUCTS (manufacturers, basis of design, product lines). Copy the documents\' words exactly with the sheet / note or spec section in ref; subs only when they say "or equal" / "no substitutions"; tradeSure false when the trade is unclear. NEVER a quantity, a count, a price. If the documents name no product, leave it empty.';
 
-module.exports = { BRAND_RX, SIGNAL_RX, SUBS_NO, SUBS_EQ, MAX, AI_SCHEMA, AI_RULE, idOf, clean, mk, split, specLines, sheetLines, ruleRead, verifySpec, fromAi, dedupe, merge, cleanEdit, staffList, forJob, forSub, tmatch, subsOf };
+/* the ⬇ Scopes download (subportal scopePack): the same filtered list the sub's view holds (v.specMaterials) as PDF lines —
+   under each trade's scope ("Specified materials"), and a "Materials for <trade>" section for a trade with no scope written */
+function lineText(l){ return '- ' + l.item + (l.spec ? ' - ' + l.spec : '') + (l.ref ? ' (' + l.ref + ')' : '') + (l.subs === 'no substitutions' ? ' [No substitutions]' : l.subs === 'or equal' ? ' [Or equal]' : '') + (l.upd ? ' - Updated by ' + l.upd : ''); }
+function packOf(v){
+  const G = arr(v && v.specMaterials).filter(g => g && arr(g.lines).length);
+  const clean1 = l => { const item = clean(l.item, 280), spec = clean(l.spec, 280); return item === null || spec === null || !(item || spec) ? null : { item: item || spec, spec: item ? spec : '', ref: clip(l.ref, 80), subs: l.subs, upd: s(l.upd) }; };
+  const linesOf = g => arr(g.lines).map(clean1).filter(Boolean).map(l => ['', lineText(l)]);
+  return {
+    forTrade: tr => { const g = G.find(x => !x.noScope && tmatch(x.trade, tr)); if (!g) return []; const L = linesOf(g); return L.length ? [['B', 'Specified materials']].concat(L) : []; },
+    extra: G.filter(g => g.noScope).map(g => ({ trade: 'Materials for ' + clip(g.trade, 80), text: '', files: [], mats: linesOf(g) })).filter(x => x.mats.length)
+  };
+}
+module.exports = { packOf, lineText, BRAND_RX, SIGNAL_RX, SUBS_NO, SUBS_EQ, MAX, AI_SCHEMA, AI_RULE, idOf, clean, mk, split, specLines, sheetLines, ruleRead, verifySpec, fromAi, dedupe, merge, cleanEdit, staffList, forJob, forSub, tmatch, subsOf };
