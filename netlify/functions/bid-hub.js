@@ -233,6 +233,21 @@ async function posterRole(who, ref, job){
   if (l && (names.indexOf(low(l.pm)) > -1 || names.indexOf(low(l.estimator)) > -1 || low(l.pmEmail) === who.email || low(l.estimatorEmail) === who.email)) return 'pm';   /* patch SUBAUTO: + the bid's estimator by e-mail */
   return '';
 }
+/* patch DRIVECHECK: does this Google Drive / Docs link open for anyone (no sign-in)? → { ok, open: true | false | null, why } */
+async function linkCheck(b){
+  let u = null; try { u = new URL(s(b && b.url)); } catch (e) { return { ok: false, open: null, why: 'not a link' }; }
+  if (u.protocol !== 'https:' || !/^(drive|docs)\.google\.com$/i.test(u.hostname)) return { ok: true, open: null, why: 'not a Google Drive link' };
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 7000);
+  try { const r = await fetch(u.toString(), { redirect: 'manual', signal: ac.signal, headers: { 'User-Agent': 'Mozilla/5.0 (GrayCo link check)' } });
+    const loc = s(r.headers.get('location'));
+    if (r.status >= 300 && r.status < 400) return { ok: true, open: !/accounts\.google\.com|ServiceLogin/i.test(loc), why: /accounts\.google\.com|ServiceLogin/i.test(loc) ? 'sign-in required' : 'redirect' };
+    if (r.status === 401 || r.status === 403) return { ok: true, open: false, why: 'restricted' };
+    if (r.status === 404) return { ok: true, open: false, why: 'not found' };
+    let txt = ''; try { txt = (await r.text()).slice(0, 200000); } catch (e) {}
+    if (/ServiceLogin|You need access|Request access|accounts\.google\.com\/v3\/signin/i.test(txt)) return { ok: true, open: false, why: 'restricted' };
+    return { ok: true, open: r.status === 200, why: 'status ' + r.status };
+  } catch (e) { return { ok: true, open: null, why: 'could not check' }; } finally { clearTimeout(t); }
+}
 function cleanLinks(v){ return arr(v).filter(x => x && /^https?:\/\/\S+$/i.test(s(x.url))).map(x => ({ url: s(x.url).slice(0, 1000), label: s(x.label).slice(0, 120) || 'Plans' })).slice(0, 20); }
 /* patch BIDFORM (owner 12/8): bid forms are staff only. Who among staff sees them: Owners, executives, the office, estimators — and a PM (or
    anyone else) only when on that lead / job (posterRole 'pm' / 'poster'). By role, never a name. The 🔒 / 👁 toggle: Owners / estimators. */
@@ -1844,7 +1859,8 @@ async function bhHandler(event){
     if (event.httpMethod !== 'POST') return J(405, { error: 'Method not allowed' }, C);
     let b; try { b = JSON.parse(event.body || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
     let r;
-    if (b.op === 'invite') r = who.canInviteSubs ? await invite(who, b) : { code: 403, error: SAY_INV };
+    if (b.op === 'linkcheck') r = await linkCheck(b);   /* patch DRIVECHECK */
+    else if (b.op === 'invite') r = who.canInviteSubs ? await invite(who, b) : { code: 403, error: SAY_INV };
     else if (b.op === 'visibility') r = await visibility(who, b);
     else if (b.op === 'award') r = await award(who, b);
     else if (b.op === 'level') r = await require('./_lib/bidlevel.js').save(who, b);   /* patch BIDLEVEL: scope items / cell picks / plugs / notes (roles: canInviteSubs) */
@@ -1922,3 +1938,4 @@ exports._test.postStatus = postStatus; exports._test.takesSubBids = takesSubBids
 exports._test.tradeSplit = tradeSplit;
 exports._test.queueNotice = queueNotice;   /* patch PSOFFER: "Notify them" about an offer — the same ✅ Approvals e-mail path, one sub */   /* patch TRADEEDIT (tests) */
 exports._ops = { postjob, addendum };   /* patch PPLOGIN: 📢 Ready to post (bid-inbox) posts through the same postjob / addendum */
+exports._test.linkCheck = linkCheck;   /* patch DRIVECHECK (tests) */

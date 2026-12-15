@@ -258630,11 +258630,20 @@ function open(c0){
 /* patch BIDSITE3 J (owner 11/20: "if there's no plans in leads I need to be able to add them here for the CRM and bid portal") —
    the files list (redrawn after an upload without losing what was typed), the upload (the CRM's one file pipeline window._gcStoreFile:
    private crm-files storage, a reference only — never base64 in a record), saved on the lead's / job's documents, ticked to share */
+/* patch DRIVECHECK: a Google Drive link that is Restricted gets "Request access" for subs — say so on its row */
+var DCK = {};
+function dckPaint(){ var m = D.getElementById('gcbp-modal'); if (!m) return; m.querySelectorAll('[data-bp-file]').forEach(function(x){ var f = UI.files[+x.getAttribute('data-bp-file')]; if (!f || !f.link || !DCK[f.link]) return; var r = DCK[f.link], lab = x.closest('label'); if (!lab) return;
+  var el = lab.querySelector('[data-bp-dck]'); if (!el) { el = D.createElement('div'); el.setAttribute('data-bp-dck', '1'); el.style.cssText = 'font-size:12px;margin:2px 0 0 24px;'; lab.appendChild(el); }
+  if (r.busy) { el.textContent = 'Checking the Drive link…'; el.style.color = '#6b7280'; }
+  else if (r.open === false) { el.textContent = '⚠ Restricted in Google Drive — subs will get "Request access". In Drive: Share → General access → Anyone with the link → Viewer.'; el.style.color = '#b45309'; el.style.fontWeight = '700'; el.setAttribute('data-bp-dck', 'restricted'); }
+  else if (r.open === true) { el.textContent = '✓ Opens for anyone with the link'; el.style.color = '#15803d'; el.style.fontWeight = ''; el.setAttribute('data-bp-dck', 'open'); }
+  else el.textContent = ''; }); }
 function filesBox(){
   var J = UI.job, refs = {}, links = {}; arr(J && J.crmFileRefs).forEach(function(r){ refs[r] = 1; }); arr(J && J.links).forEach(function(x){ links[s(x.url)] = 1; });
   if (!UI.files.length) return '<div class="mut">No files on this ' + (UI.c && UI.c.p ? 'job' : 'lead') + ' yet — ＋ Upload plans / files or ＋ Add link below.</div>';
   return '<div class="files" data-bp-files>' + UI.files.map(function(f, i){ if (f.priv) return '<label data-bp-priv="1" style="opacity:.6;cursor:default"><input type="checkbox" disabled> <span>🔒 ' + esc(f.name) + ' <span class="mut">— company only, never shared with subs (a bid board / plan room page)</span></span></label>';   /* patch BOARDPRIV */
     var was = (f.ref && refs[f.ref]) || (f.link && links[f.link]), on = f.checked != null ? f.checked : (was || (!J && f.pick) || f.fresh);
+    if (f.link && /^https:\/\/(drive|docs)\.google\.com\//i.test(f.link)) { var dk = DCK[f.link]; if (!dk) { DCK[f.link] = { busy: 1 }; fn('bid-hub', { op: 'linkcheck', url: f.link }).then(function(r){ DCK[f.link] = r || {}; dckPaint(); }, function(){ DCK[f.link] = { open: null }; }); } Promise.resolve().then(dckPaint); }   /* patch DRIVECHECK */
     return '<label><input type="checkbox" data-bp-file="' + i + '"' + (on ? ' checked' : '') + (f.ref && refs[f.ref] ? ' disabled' : '') + '> <span>' + (f.link ? '🔗 ' : '📄 ') + esc(f.name) + (f.fresh ? ' <span class="mut">(just added' + (f.category ? ' · ' + esc(f.category) : '') + ')</span>' : '') + (f.ref && refs[f.ref] ? ' <span class="mut">(shared)</span>' : '') + '</span>' + (W._gcBidFormUI ? W._gcBidFormUI.fileTag(f, i, J) : '') + '</label>'; }).join('') + '</div>';   /* BIDFORM: 👁 / 🔒 */
 }
 function keepTicks(){ var m = D.getElementById('gcbp-modal'); if (!m) return; m.querySelectorAll('[data-bp-file]').forEach(function(x){ var f = UI.files[+x.getAttribute('data-bp-file')]; if (f) f.checked = !!x.checked; }); }

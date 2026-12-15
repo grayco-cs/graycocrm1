@@ -1,0 +1,30 @@
+// test_DRIVECHECK_fn.mjs [worktree] — patch DRIVECHECK (owner 12/15: subs got Google's "Request access" on a plans link).
+// bid-hub op 'linkcheck' with a stubbed fetch (no real Google call): restricted / open / not found / not a Drive link. Made-up links only.
+import { createRequire } from 'module'; import path from 'path';
+const require = createRequire(import.meta.url);
+const WT = path.resolve(process.argv[2] || path.join(path.dirname(new URL(import.meta.url).pathname), '../..'));
+Object.assign(process.env, { SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_KEY: 'svc-test' });
+let pass = 0, fail = 0; const ok = (c, m, i) => { if (c) { pass++; console.log('  ok   ' + m); } else { fail++; console.log('  FAIL ' + m + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 400) : '')); } };
+const R = (status, o) => ({ status, ok: status >= 200 && status < 300, headers: { get: k => (o && o.headers && o.headers[k.toLowerCase()]) || null }, text: async () => (o && o.body) || '' });
+let calls = [];
+global.fetch = async (url, init) => { calls.push(url); const u = String(url);
+  if (/RESTRICT1/.test(u)) return R(302, { headers: { location: 'https://accounts.google.com/ServiceLogin?continue=x' } });
+  if (/RESTRICT2/.test(u)) return R(200, { body: '<html><title>Google Drive</title>You need access. Request access</html>' });
+  if (/GONE/.test(u)) return R(404);
+  if (/OPEN/.test(u)) return R(200, { body: '<html>plans.pdf viewer</html>' });
+  return R(500); };
+const BH = require(path.join(WT, 'netlify/functions/bid-hub.js'));
+const L = BH._test.linkCheck;
+const a = await L({ url: 'https://drive.google.com/file/d/RESTRICT1/view' });
+ok(a.open === false, 'a Restricted Drive file (sign-in redirect) → open: false', a);
+const b = await L({ url: 'https://drive.google.com/drive/folders/RESTRICT2' });
+ok(b.open === false, 'Google\'s "You need access / Request access" page → open: false', b);
+const c = await L({ url: 'https://docs.google.com/document/d/OPEN/edit' });
+ok(c.open === true, 'anyone with the link → open: true', c);
+const d = await L({ url: 'https://drive.google.com/file/d/GONE/view' });
+ok(d.open === false && /not found/.test(d.why), 'a deleted file → open: false (not found)', d);
+calls = []; const e = await L({ url: 'https://app.buildingconnected.com/goto/abc' });
+ok(e.open === null && !calls.length, 'not a Google link → not checked, nothing fetched', e);
+const f = await L({ url: 'http://drive.google.com/file/d/OPEN/view' });
+ok(f.open === null && !calls.length, 'only https Google hosts are fetched', f);
+console.log('\n' + (fail ? 'FAIL' : 'PASS') + ' DRIVECHECK ' + pass + '/' + (pass + fail)); process.exit(fail ? 1 : 0);
