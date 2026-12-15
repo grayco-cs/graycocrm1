@@ -84,9 +84,12 @@ H.onFn('site-edit', ({ body }) => {
     home: { current: { top: { kicker: 'K', line1: 'We build it.', line2: 'We restore it.', desc: 'D', cta: 'Get an estimate' }, tiles: [], stats: [{ num: '100+', label: 'Projects Completed' }] }, draft: FAKE.home },
     work: { current: [{ id: 'w1', cat: 'water-damage-restoration', kind: 'photo', photos: [['/img/water-kitchen.jpg', 'a']], title: 'Old photo', note: '', at: '2026-12-15' }], draft: FAKE.work || null, by: '',
       cats: [{ slug: 'water-damage-restoration', label: 'Water damage restoration' }, { slug: 'fire-damage-restoration', label: 'Fire damage restoration' }] },
+    projects: { current: [{ title: 'Old job', cat: 'Commercial', type: '', sqft: '', dur: '', desc: 'x', photos: ['https://res.cloudinary.com/x/a.jpg'], video: '' }], draft: FAKE.projects || null, cats: ['Commercial', 'Residential', 'Restoration', 'Specialty'], stages: ['Beginning', 'Middle', 'End'] },
+    sections: { schema: { news: { l: 'News & on the job', list: 12, f: { tag: ['Tag', 't', 60], title: ['Title', 't', 120], text: ['Text', 'x', 600], image: ['Photo', 'i'], link: ['Link', 't', 300] } }, cta: { l: 'Call to action band', f: { heading: ['Heading', 't', 100], text: ['Text', 'x', 300], button: ['Button', 't', 40] } } },
+      current: { news: [{ tag: 'On the job', title: 'Old news', text: 't', image: '', link: '' }], cta: { heading: 'Ready?', text: 'x', button: 'Go' } }, draft: FAKE.sections || null },
     live: Object.assign({ built: FAKE.live.version, isLive: true }, FAKE.live), history: FAKE.hist, setup: { buildHook: true } };
   if (b.op === 'upload') return { ok: true, url: '/.netlify/functions/media?id=crm-t' + FAKE.calls.length };
-  if (b.op === 'draft') { if (b.slug === '_work') { FAKE.work = (b.fields || {}).reset ? null : b.fields.items; return { ok: true }; } if (b.slug === 'home') FAKE.home = b.fields; else FAKE.drafts[b.slug] = b.fields; return { ok: true }; }
+  if (b.op === 'draft') { if (b.slug === '_projects') { FAKE.projects = (b.fields || {}).reset ? null : b.fields.items; return { ok: true }; } if (b.slug === '_sections') { FAKE.sections = Object.assign({}, FAKE.sections || {}, { [b.fields.name]: b.fields.value }); return { ok: true }; } if (b.slug === '_work') { FAKE.work = (b.fields || {}).reset ? null : b.fields.items; return { ok: true }; } if (b.slug === 'home') FAKE.home = b.fields; else FAKE.drafts[b.slug] = b.fields; return { ok: true }; }
   if (b.op === 'preview') return { ok: true, html: '<!doctype html><title>Preview</title><h1>' + String((b.fields || {}).h1 || '').replace(/</g, '') + '</h1>' };
   if (b.op === 'publish') { FAKE.live = { version: 'v' + (FAKE.hist.length + 1), at: new Date().toISOString(), by: 'Admin' }; FAKE.hist.push({ version: FAKE.live.version }); FAKE.drafts = {}; FAKE.home = null; return { ok: true, deploying: true, deployStarted: true }; }
   if (b.op === 'undo') return { ok: true, deploying: true };
@@ -124,7 +127,7 @@ try {
   ok(await until(() => ad.page().evaluate(() => !!document.querySelector('.gmt [data-web-card]')), 20000), 'admin: the "🌐 Website pages" card on the Marketing home');
   await ad.page().screenshot({ path: path.join(SHOTS, 'webedit_admin_card.png') });
   await click(ad, '.gmt [data-web="open"]');
-  ok(await until(() => ad.page().evaluate(() => document.querySelectorAll('#gc-web-sheet [data-web="page"]').length === 4), 10000), 'the list: home + job photos + 1 service + 1 town');
+  ok(await until(() => ad.page().evaluate(() => document.querySelectorAll('#gc-web-sheet [data-web="page"]').length === 7), 10000), 'the list: home + job photos + recent projects + 2 sections + 1 service + 1 town');
   await ad.page().screenshot({ path: path.join(SHOTS, 'webedit_admin_list.png') });
   await click(ad, '#gc-web-sheet [data-slug="bartlett"]');
   await until(() => ad.page().evaluate(() => !!document.querySelector('#gc-web-sheet [data-wf="h1"]')), 5000);
@@ -203,6 +206,38 @@ try {
     'job photos draft: a fire before / after added, the old water photo archived (kept)', its);
   await until(() => mm.page().evaluate(() => /Job photos/.test(document.getElementById('gc-web-sheet').innerText)), 5000);
   await mm.page().screenshot({ path: path.join(SHOTS, 'webedit_mm_390_jobphoto_saved.png') });
+  // 🏗 Recent projects: New project → title → 3 photos → Beginning / Middle / End → Done → Save draft
+  await click(mm, '#gc-web-sheet [data-web="back"]');
+  await until(() => mm.page().evaluate(() => !!document.querySelector('#gc-web-sheet [data-slug="_projects"]')), 8000);
+  await click(mm, '#gc-web-sheet [data-slug="_projects"]');
+  await click(mm, '#gc-web-sheet [data-web="pnew"]');
+  await until(() => mm.page().evaluate(() => !!document.querySelector('#gc-web-sheet [data-pfile]')), 5000);
+  await mm.page().fill('#gc-web-sheet [data-pf="title"]', 'Kitchen fire, start to finish');
+  await mm.page().selectOption('#gc-web-sheet [data-pf="cat"]', 'Restoration');
+  await mm.page().setInputFiles('#gc-web-sheet [data-pfile]', [1, 2, 3].map(n => ({ name: 'p' + n + '.png', mimeType: 'image/png', buffer: png })));
+  const three = await until(() => mm.page().evaluate(() => document.querySelectorAll('#gc-web-sheet [data-pst]').length === 3 && !/Uploading/.test(document.getElementById('gc-web-sheet').innerText)), 10000);
+  ok(three, 'three project photos uploaded');
+  for (const [i, v] of [[0, 'Beginning'], [1, 'Middle'], [2, 'End']]) await mm.page().selectOption('#gc-web-sheet [data-pst="' + i + '"]', v);
+  await mm.page().screenshot({ path: path.join(SHOTS, 'webedit_mm_390_project.png') });
+  await click(mm, '#gc-web-sheet [data-web="pdone"]');
+  await click(mm, '#gc-web-sheet [data-web="parch"][data-i="1"]');
+  await click(mm, '#gc-web-sheet [data-web="save"]');
+  await until(() => last('draft') && last('draft').slug === '_projects', 5000);
+  const pjs = ((last('draft') || {}).fields || {}).items || [];
+  ok(pjs.length === 2 && pjs[0].title === 'Kitchen fire, start to finish' && pjs[0].photos.length === 3 && pjs[0].stages.join() === 'Beginning,Middle,End' && pjs[1].hidden === true, 'projects draft: new start-to-finish job on top, old one archived (kept)', pjs);
+  // 📰 a home section: News → ＋ Add one → title → Save draft
+  await click(mm, '#gc-web-sheet [data-web="back"]');
+  await until(() => mm.page().evaluate(() => !!document.querySelector('#gc-web-sheet [data-slug="sec:news"]')), 8000);
+  await click(mm, '#gc-web-sheet [data-slug="sec:news"]');
+  await click(mm, '#gc-web-sheet [data-web="sadd"]');
+  await mm.page().fill('#gc-web-sheet [data-sf="title"][data-r="1"]', 'New roof in Bartlett');
+  await click(mm, '#gc-web-sheet [data-web="sup"][data-r="1"]');
+  await click(mm, '#gc-web-sheet [data-web="save"]');
+  await until(() => last('draft') && last('draft').slug === '_sections', 5000);
+  const sd = (last('draft') || {}).fields || {};
+  ok(sd.name === 'news' && sd.value.length === 2 && sd.value[0].title === 'New roof in Bartlett' && sd.value[1].title === 'Old news', 'news section draft: added and moved to the top', sd);
+  await until(() => mm.page().evaluate(() => /Recent projects/.test(document.getElementById('gc-web-sheet').innerText) && /News/.test(document.getElementById('gc-web-sheet').innerText)), 5000);
+  await mm.page().screenshot({ path: path.join(SHOTS, 'webedit_mm_390_sections.png') });
   const wide = await mm.page().evaluate(() => { const p = document.querySelector('#gc-web-sheet .wp'); return { doc: document.documentElement.scrollWidth - document.documentElement.clientWidth, sheet: p ? p.scrollWidth - p.clientWidth : 0 }; });
   ok(wide.doc <= 0 && wide.sheet <= 0, '390 px: no sideways scroll', wide);
   await mm.page().screenshot({ path: path.join(SHOTS, 'webedit_mm_390_asked.png') });

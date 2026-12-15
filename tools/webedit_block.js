@@ -7,6 +7,7 @@
    questions and answers) and the home page's top words and numbers. Save draft → 👁 Preview (the real page, not live)
    → 🚀 Push live (home: at once; service / town pages rebuild in about 2 minutes) → ↩ Undo last push.
    The server: netlify/functions/site-edit.js → the website's own store (signed). No timers: "Is it live yet?" is a tap.
+   Also: 📸 job photos, 🏗 recent projects (Beginning / Middle / End per photo) and every home-page section — live at once.
    Console: _gcWebEdit.state()
    ========================================================================== */
 (function(){
@@ -46,6 +47,8 @@ function fieldsFor(p){ return Object.keys(F).filter(function(k){ return p.kind =
 function startForm(slug){
   if (slug === 'home') { var h = ST.data.home, d = h.draft || {}, cur = h.current || {};
     ST.form = { hero: Object.assign({}, cur.top || {}, d.top || {}), stats: JSON.parse(JSON.stringify(d.stats || cur.stats || [])) }; return; }
+  if (slug === '_projects') { var pj = ST.data.projects || {}; ST.form = { items: JSON.parse(JSON.stringify(arr(pj.draft || pj.current))), edit: null, busy: null }; return; }
+  if (isSec(slug)) { var sn = secName(slug), S = secDef(sn), dv = secDraft(sn), cv = ST.data.sections && ST.data.sections.current ? ST.data.sections.current[sn] : null; ST.form = { name: sn, val: JSON.parse(JSON.stringify(dv !== undefined ? dv : (cv || (S && S.list ? [] : {})))), busy: null }; return; }
   if (slug === '_work') { var wk = ST.data.work || {}, cats = arr(wk.cats); ST.form = { items: JSON.parse(JSON.stringify(arr(wk.draft || wk.current))), cat: (ST.form && ST.form.cat) || (cats[0] && cats[0].slug) || '', adding: null }; return; }
   var p = pageOf(slug); if (!p) return;
   var base = Object.assign({}, p.defaults, p.live || {}, p.draft || {}), f = {};
@@ -54,6 +57,8 @@ function startForm(slug){
 }
 function readForm(){
   var el = D.getElementById('gc-web-sheet'); if (!el || !ST.form) return;
+  if (ST.page === '_projects') return readProj(el);
+  if (isSec(ST.page)) return readSec(el);
   el.querySelectorAll('[data-wf]').forEach(function(i){
     var k = i.getAttribute('data-wf'), r = i.getAttribute('data-r'), c = i.getAttribute('data-c');
     if (ST.page === '_work') { if (k === 'wt' || k === 'wn') { var it = ST.form.items.filter(function(x){ return x.id === r; })[0]; if (it) it[k === 'wt' ? 'title' : 'note'] = i.value; } else if (ST.form.adding && (k === 'at' || k === 'an')) ST.form.adding[k === 'at' ? 'title' : 'note'] = i.value; return; }
@@ -61,15 +66,15 @@ function readForm(){
     if (r != null) ST.form[k][+r][+c] = i.value; else ST.form[k] = i.value;
   });
 }
-function payload(){ readForm(); if (ST.page === 'home') return { top: ST.form.hero, stats: ST.form.stats }; if (ST.page === '_work') return { items: ST.form.items }; return ST.form; }
+function payload(){ readForm(); if (ST.page === 'home') return { top: ST.form.hero, stats: ST.form.stats }; if (ST.page === '_work') return { items: ST.form.items }; if (ST.page === '_projects') return { items: ST.form.items }; if (isSec(ST.page)) return { name: ST.form.name, value: ST.form.val }; return ST.form; }
 
 /* ── actions ── */
 function load(msg){ ST.busy = true; paint(); return api({ op: 'list' }).then(function(j){ ST.busy = false; if (!j.ok) { say(j.error || 'Could not load the website pages.', true); return; } ST.data = j; ST.msg = msg || ''; ST.bad = false; paint(); }); }
 function save(){
-  var body = { op: 'draft', slug: ST.page, fields: payload() }; ST.busy = true; paint();
+  var body = { op: 'draft', slug: isSec(ST.page) ? '_sections' : ST.page, fields: payload() }; ST.busy = true; paint();
   return api(body).then(function(j){ ST.busy = false; if (!j.ok) return say(j.error || 'Not saved.', true); return load('💾 Saved as a draft — not live yet. ' + (canPush() ? 'Tap 🚀 Push live when you are ready.' : 'Tap “Ask an admin to push” when you are ready.')); });
 }
-function discard(){ ST.busy = true; paint(); return api({ op: 'draft', slug: ST.page, fields: ST.page === '_work' ? { reset: true } : {} }).then(function(j){ ST.busy = false; if (!j.ok) return say(j.error || 'Could not discard.', true); return load(ST.page === '_work' ? 'Draft discarded — the job photos stay as they are live.' : 'Draft discarded — the page keeps its live words.').then(function(){ startForm(ST.page); paint(); }); }); }
+function discard(){ ST.busy = true; paint(); return api({ op: 'draft', slug: isSec(ST.page) ? '_sections' : ST.page, fields: isSec(ST.page) ? { name: secName(ST.page), reset: true } : (ST.page === '_work' || ST.page === '_projects') ? { reset: true } : {} }).then(function(j){ ST.busy = false; if (!j.ok) return say(j.error || 'Could not discard.', true); return load(ST.page === '_work' || ST.page === '_projects' || isSec(ST.page) ? 'Draft discarded — the website keeps what is live.' : 'Draft discarded — the page keeps its live words.').then(function(){ startForm(ST.page); paint(); }); }); }
 function preview(){
   var win = null; try { win = W.open('', '_blank'); } catch (e) {}
   readForm(); ST.busy = true; paint();
@@ -80,13 +85,13 @@ function preview(){
   });
 }
 function canPush(){ return !!(ST.data && ST.data.can && ST.data.can.push); }
-function draftNames(){ var d = ST.data || {}, out = []; if (d.home && d.home.draft) out.push('Home page'); if (d.work && d.work.draft) out.push('Job photos'); arr(d.pages).forEach(function(p){ if (p.draft) out.push(p.label); }); return out; }
+function draftNames(){ var d = ST.data || {}, out = []; if (d.home && d.home.draft) out.push('Home page'); if (d.work && d.work.draft) out.push('Job photos'); if (d.projects && d.projects.draft) out.push('Recent projects'); Object.keys((d.sections && d.sections.draft) || {}).forEach(function(n){ var S = secDef(n); out.push(S ? S.l : n); }); arr(d.pages).forEach(function(p){ if (p.draft) out.push(p.label); }); return out; }
 function push(){
   var n = draftNames(); if (!n.length) return say('Nothing to push — save a change first.', true);
   ST.busy = true; paint();
   if (!canPush()) return api({ op: 'ask', pages: n }).then(function(j){ ST.busy = false; say(j.ok ? '✅ Sent to the admins on ✅ Approvals — it goes live when one of them approves.' : (j.error || 'Could not ask.'), !j.ok); });
   return api({ op: 'publish' }).then(function(j){ ST.busy = false; if (!j.ok) return say(j.error || 'Not pushed.', true);
-    ST.page = ''; return load(j.deploying ? (j.deployStarted ? '🚀 Pushed. The pages are rebuilding — live in about 2 minutes. Tap “Is it live yet?” to check.' : '⚠ Saved as live, but the website did not start its rebuild — tell Claude.') : '🚀 Pushed — the home page shows it now.'); });
+    ST.page = ''; return load(j.deploying ? (j.deployStarted ? '🚀 Pushed. The pages are rebuilding — live in about 2 minutes. Tap “Is it live yet?” to check.' : '⚠ Saved as live, but the website did not start its rebuild — tell Claude.') : '🚀 Pushed — the website shows it now.'); });
 }
 function undo(){
   if (!ST.undoArm) { ST.undoArm = true; return say('Tap ↩ Undo again to put back what the last push replaced.'); }
@@ -152,6 +157,104 @@ function workAdd(){
 }
 D.addEventListener('change', function(ev){ var t = ev.target; if (t && t.getAttribute && t.getAttribute('data-wfile') != null && ST.open) workFile(t); });
 
+/* ── 🏗 Recent projects (start to finish) and every home section (owner, 15 Dec 2026: "Be able to update all these sections
+   directly from my CRM too and it pushes to my website directly"). Both go into the website's content store: live at once. ── */
+function isSec(pg){ return /^sec:/.test(pg || ''); }
+function secName(pg){ return String(pg || '').slice(4); }
+function secDef(n){ return ((ST.data && ST.data.sections && ST.data.sections.schema) || {})[n] || null; }
+function secDraft(n){ var d = ST.data && ST.data.sections && ST.data.sections.draft; return d && d[n] !== undefined ? d[n] : undefined; }
+function blankOf(S){ var o = {}; Object.keys(S.f).forEach(function(k){ var ty = S.f[k][1]; o[k] = ty === 'b' ? false : ty === 's' ? [] : ''; }); return o; }
+function fieldHtml(k, d, v, r){
+  var ty = d[1], max = d[2], at = ' data-sf="' + esc(k) + '"' + (r != null ? ' data-r="' + r + '"' : '');
+  if (ty === 'b') return '<label style="justify-content:flex-start;gap:8px"><input type="checkbox"' + at + (v ? ' checked' : '') + ' style="width:auto"> ' + esc(d[0]) + '</label>';
+  if (ty === 'i') return '<label>' + esc(d[0]) + '</label><div style="display:flex;gap:8px;align-items:center">' + (v ? '<img src="' + esc(wUrl(v)) + '" alt="" style="width:96px;height:64px;object-fit:cover;border-radius:8px">' : '<span class="wm">No photo</span>') +
+    '<input type="file" accept="image/*" data-sfile="' + esc(k) + '"' + (r != null ? ' data-r="' + r + '"' : '') + ' style="flex:1">' + (ST.form.busy === k + '|' + r ? '<span class="wm">Uploading…</span>' : '') + '</div>';
+  if (ty === 's') return '<label>' + esc(d[0]) + '<span class="cnt">one per line</span></label><textarea' + at + '>' + esc(arr(v).join('\n')) + '</textarea>';
+  return '<label>' + esc(d[0]) + '<span class="cnt">' + max + '</span></label>' + (ty === 'x' ? '<textarea' + at + ' maxlength="' + max + '">' + esc(v) + '</textarea>' : '<input' + at + ' maxlength="' + max + '" value="' + esc(v) + '">');
+}
+function secHtml(){
+  var S = secDef(ST.form.name), v = ST.form.val, h = '';
+  if (!S) return '<div class="wm">Unknown section.</div>';
+  h += '<div class="wm">Change it, 💾 Save draft, then push — it shows on grayco-cs.com right away. Keep every word true; no customer names or addresses.</div>';
+  if (!S.list) { Object.keys(S.f).forEach(function(k){ h += fieldHtml(k, S.f[k], v[k] == null ? '' : v[k], null); }); return h; }
+  h += arr(v).map(function(it, r){
+    return '<div style="border:1px solid #e5e7eb;border-radius:12px;padding:10px;margin:0 0 8px"><div class="row" style="margin:0"><b style="flex:1">' + esc(it.title || it.name || ('Item ' + (r + 1))) + '</b>' +
+      (r ? '<button class="wb o" data-web="sup" data-r="' + r + '" aria-label="Move up">↑</button>' : '') + '<button class="wb r" data-web="srm" data-r="' + r + '">Remove</button></div>' +
+      Object.keys(S.f).map(function(k){ return fieldHtml(k, S.f[k], it[k] == null ? '' : it[k], r); }).join('') + '</div>';
+  }).join('');
+  if (arr(v).length < S.list) h += '<button class="wb o" data-web="sadd">＋ Add one</button>';
+  return h;
+}
+function readSec(el){
+  var S = secDef(ST.form.name); if (!S) return;
+  el.querySelectorAll('[data-sf]').forEach(function(i){
+    var k = i.getAttribute('data-sf'), r = i.getAttribute('data-r'), d = S.f[k]; if (!d) return;
+    var tgt = r != null ? ST.form.val[+r] : ST.form.val; if (!tgt) return;
+    tgt[k] = d[1] === 'b' ? !!i.checked : d[1] === 's' ? i.value.split('\n').map(s).filter(Boolean) : i.value;
+  });
+}
+function uploadTo(file, done){
+  return shrink(file).then(function(b64){ return api({ op: 'upload', type: 'image/jpeg', data: b64, name: s(file.name).slice(0, 60) || 'photo.jpg' }); })
+    .then(function(j){ if (!j || !j.ok) { say((j && j.error) || 'The photo did not upload.', true); return; } done(j.url); }, function(e){ say(e && e.message || 'The photo did not upload.', true); });
+}
+function secFile(input){
+  var k = input.getAttribute('data-sfile'), r = input.getAttribute('data-r'), f = input.files && input.files[0]; if (!f) return;
+  readForm(); ST.form.busy = k + '|' + r; paint();
+  uploadTo(f, function(u){ var tgt = r != null ? ST.form.val[+r] : ST.form.val; if (tgt) tgt[k] = u; }).then(function(){ ST.form.busy = null; paint(); });
+}
+
+var STG = ['Beginning', 'Middle', 'End'];
+function projHtml(){
+  var fm = ST.form, h = '', cats = arr(ST.data.projects && ST.data.projects.cats);
+  if (fm.edit != null) {
+    var p = fm.items[fm.edit]; if (!p) { fm.edit = null; return projHtml(); }
+    h += '<div style="border:1px solid #99d5cf;border-radius:12px;padding:12px;background:#f0fdfa"><b>' + (p.title ? esc(p.title) : 'New project') + '</b>' +
+      '<label>Title<span class="cnt">90</span></label><input data-pf="title" maxlength="90" value="' + esc(p.title) + '" placeholder="e.g. Kitchen fire — gutted and rebuilt">' +
+      '<label>Kind</label><select data-pf="cat" style="width:100%;padding:9px;border:1px solid #d1d5db;border-radius:10px;font:inherit">' + cats.map(function(c){ return '<option' + (c === p.cat ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>' +
+      '<div style="display:flex;gap:8px"><div style="flex:1"><label>Type</label><input data-pf="type" maxlength="60" value="' + esc(p.type) + '" placeholder="Fire rebuild"></div><div style="flex:1"><label>Size</label><input data-pf="sqft" maxlength="30" value="' + esc(p.sqft) + '" placeholder="2,100 sq ft"></div><div style="flex:1"><label>How long</label><input data-pf="dur" maxlength="30" value="' + esc(p.dur) + '" placeholder="10 weeks"></div></div>' +
+      '<label>What we did<span class="cnt">700</span></label><textarea data-pf="desc" maxlength="700" placeholder="Only what is true. No customer names or addresses.">' + esc(p.desc) + '</textarea>' +
+      '<label>Photos — tag each one Beginning, Middle or End<span class="cnt">' + arr(p.photos).length + ' / 30</span></label>' +
+      '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px">' + arr(p.photos).map(function(u, i){ var st = arr(p.stages)[i] || '';
+        return '<div><img src="' + esc(wUrl(u)) + '" alt="" loading="lazy" style="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;display:block"><div style="display:flex;gap:4px;margin-top:4px"><select data-pst="' + i + '" aria-label="Stage of photo ' + (i + 1) + '" style="flex:1;padding:6px;border:1px solid #d1d5db;border-radius:8px;font:inherit;font-size:13px"><option value="">—</option>' +
+          STG.map(function(x){ return '<option' + (x === st ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select><button class="wx" data-web="prm" data-i="' + i + '" aria-label="Take out photo ' + (i + 1) + '" style="width:32px;height:32px">✕</button></div></div>'; }).join('') + '</div>' +
+      '<label>＋ Add photos' + (fm.busy ? ' <span class="wm">Uploading ' + fm.busy + '…</span>' : '') + '</label><input type="file" accept="image/*" multiple data-pfile="1">' +
+      '<div class="row"><button class="wb" data-web="pdone"' + (s(p.title) && arr(p.photos).length && !fm.busy ? '' : ' disabled') + '>Done with this project</button></div></div>';
+    return h;
+  }
+  h += '<div class="wm">Recent projects show on the Our Projects page, newest at the top. Tag photos Beginning / Middle / End and the page shows the job start to finish. No addresses, house numbers, plates or faces.</div>';
+  h += '<div class="row"><button class="wb o" data-web="pnew">＋ New project</button></div>';
+  h += fm.items.map(function(p, i){
+    return '<div style="display:flex;gap:10px;align-items:center;border:1px solid #e5e7eb;border-radius:12px;padding:8px;margin:0 0 6px;' + (p.hidden ? 'opacity:.55' : '') + '">' +
+      (arr(p.photos)[0] ? '<img src="' + esc(wUrl(p.photos[0])) + '" alt="" loading="lazy" style="width:72px;height:54px;object-fit:cover;border-radius:8px">' : '') +
+      '<div style="flex:1;min-width:0"><b style="font-size:14px">' + esc(p.title) + '</b><div class="wm">' + esc(p.cat) + ' · ' + arr(p.photos).length + ' photos' + (arr(p.stages).some(Boolean) ? ' · start to finish' : '') + (p.hidden ? ' · archived' : '') + '</div></div>' +
+      (i ? '<button class="wb o" data-web="pup" data-i="' + i + '" aria-label="Move up">↑</button>' : '') + '<button class="wb o" data-web="pedit" data-i="' + i + '">Edit</button><button class="wb ' + (p.hidden ? 'o' : 'r') + '" data-web="parch" data-i="' + i + '">' + (p.hidden ? 'Bring back' : 'Archive') + '</button></div>';
+  }).join('');
+  return h;
+}
+function readProj(el){
+  var p = ST.form.edit != null && ST.form.items[ST.form.edit]; if (!p) return;
+  el.querySelectorAll('[data-pf]').forEach(function(i){ p[i.getAttribute('data-pf')] = i.value; });
+  el.querySelectorAll('[data-pst]').forEach(function(i){ p.stages = arr(p.stages); while (p.stages.length < arr(p.photos).length) p.stages.push(''); p.stages[+i.getAttribute('data-pst')] = i.value; });
+}
+function projFiles(input){
+  var p = ST.form && ST.form.edit != null && ST.form.items[ST.form.edit], fs = [].slice.call(input.files || []).slice(0, 12); if (!p || !fs.length) return;
+  readForm(); var left = fs.length; ST.form.busy = left; paint();
+  fs.reduce(function(chain, f){ return chain.then(function(){ return uploadTo(f, function(u){ p.photos = arr(p.photos); p.stages = arr(p.stages); while (p.stages.length < p.photos.length) p.stages.push(''); p.photos.push(u); p.stages.push(''); }).then(function(){ left--; ST.form.busy = left || null; paint(); }); }); }, Promise.resolve());
+}
+function webAct(a, b){
+  var i = +b.getAttribute('data-i'), r = +b.getAttribute('data-r'), fm = ST.form;
+  if (a === 'sadd') { readForm(); fm.val.push(blankOf(secDef(fm.name))); return paint(); }
+  if (a === 'srm') { readForm(); fm.val.splice(r, 1); return paint(); }
+  if (a === 'sup') { readForm(); var t = fm.val[r]; fm.val[r] = fm.val[r - 1]; fm.val[r - 1] = t; return paint(); }
+  if (a === 'pnew') { readForm(); fm.items.unshift({ title: '', cat: 'Restoration', type: '', sqft: '', dur: '', desc: '', photos: [], stages: [], video: '' }); fm.edit = 0; return paint(); }
+  if (a === 'pedit') { readForm(); fm.edit = i; return paint(); }
+  if (a === 'pdone') { readForm(); fm.edit = null; return say('Done — tap 💾 Save draft, then push.'); }
+  if (a === 'parch') { readForm(); var p = fm.items[i]; if (p) { if (p.hidden) delete p.hidden; else p.hidden = true; } return paint(); }
+  if (a === 'pup') { readForm(); var q = fm.items[i]; fm.items[i] = fm.items[i - 1]; fm.items[i - 1] = q; return paint(); }
+  if (a === 'prm') { readForm(); var pp = fm.items[fm.edit]; if (pp) { pp.photos.splice(i, 1); arr(pp.stages).splice(i, 1); } return paint(); }
+}
+D.addEventListener('change', function(ev){ var t = ev.target; if (!t || !t.getAttribute || !ST.open) return; if (t.getAttribute('data-sfile') != null) secFile(t); else if (t.getAttribute('data-pfile') != null) projFiles(t); });
+
 /* ── paint ── */
 var CSS = '#gc-web-sheet{position:fixed;inset:0;z-index:100060;background:rgba(17,24,39,.45);display:flex;align-items:flex-end;justify-content:center;font-family:Inter,-apple-system,Segoe UI,Arial,sans-serif}' +
   '#gc-web-sheet .wp{background:#fff;color:#1f2937;width:100%;max-width:820px;max-height:92vh;overflow-y:auto;border-radius:16px 16px 0 0;padding:16px;box-sizing:border-box;-webkit-overflow-scrolling:touch}' +
@@ -190,6 +293,9 @@ function listHtml(){
   var tagOf = function(p){ return p.draft ? '<span class="tag">Draft saved</span>' : p.live ? '<span class="tag l">Edited</span>' : ''; };
   h += '<h4>Home page</h4>' + row('home', 'Home page — top of the page', d.home && d.home.draft ? '<span class="tag">Draft saved</span>' : '', d.site + '/');
   h += '<h4>Job photos</h4>' + row('_work', '📸 Job photos — by kind of work (photos and before / afters)', d.work && d.work.draft ? '<span class="tag">Draft saved</span>' : '', d.site + '/our-work');
+  h += '<h4>Recent projects</h4>' + row('_projects', '🏗 Recent projects — start to finish (Our Projects page)', d.projects && d.projects.draft ? '<span class="tag">Draft saved</span>' : '', d.site + '/projects');
+  var sch = (d.sections && d.sections.schema) || {}, sdr = (d.sections && d.sections.draft) || {};
+  h += '<h4>Home page sections</h4><div class="wg">' + Object.keys(sch).map(function(n){ return row('sec:' + n, sch[n].l, sdr[n] !== undefined ? '<span class="tag">Draft saved</span>' : '', ''); }).join('') + '</div>';
   h += '<h4>Services</h4><div class="wg">' + arr(d.pages).filter(function(p){ return p.kind === 'service'; }).map(function(p){ return row(p.slug, p.label, tagOf(p), p.url); }).join('') + '</div>';
   h += '<h4>Towns and areas</h4><div class="wg">' + arr(d.pages).filter(function(p){ return p.kind === 'town'; }).map(function(p){ return row(p.slug, p.label, tagOf(p), p.url); }).join('') + '</div>';
   h += '<div class="wm" style="margin-top:10px">The Facts &amp; FAQ page and the AI summary rebuild from these pages by themselves.</div>';
@@ -213,6 +319,8 @@ function formHtml(){
     return h;
   }
   if (ST.page === '_work') return workHtml();
+  if (ST.page === '_projects') return projHtml();
+  if (isSec(ST.page)) return secHtml();
   var p = pageOf(ST.page);
   Object.keys(fm).forEach(function(k){ var f = F[k];
     if (f.kind === 'pairs') { h += pairsHtml(k, f, fm[k]); return; }
@@ -223,13 +331,13 @@ function formHtml(){
 }
 function paint(){
   if (!ST.open) return;
-  var el = sheet(), p = ST.page === 'home' ? { label: 'Home page' } : ST.page === '_work' ? { label: 'Job photos', draft: !!(ST.data && ST.data.work && ST.data.work.draft) } : pageOf(ST.page);
+  var el = sheet(), p = ST.page === 'home' ? { label: 'Home page' } : ST.page === '_work' ? { label: 'Job photos', draft: !!(ST.data && ST.data.work && ST.data.work.draft) } : ST.page === '_projects' ? { label: 'Recent projects', draft: !!(ST.data && ST.data.projects && ST.data.projects.draft) } : isSec(ST.page) ? { label: (secDef(secName(ST.page)) || {}).l || 'Section', draft: secDraft(secName(ST.page)) !== undefined } : pageOf(ST.page);
   var h = '<div class="wp"><div class="wt"><div><h3>🌐 Website' + (ST.page && p ? ' — ' + esc(p.label) : ' pages') + '</h3><div class="wm">' +
-    (ST.page ? 'Change the words, Save draft, 👁 Preview, then push live.' : 'grayco-cs.com — pick a page to change its words.') + '</div></div><button class="wx" data-web="close" aria-label="Close">✕</button></div>';
+    (ST.page ? (ST.page === '_work' || ST.page === '_projects' || isSec(ST.page) ? 'Change it, Save draft, then push live.' : 'Change the words, Save draft, 👁 Preview, then push live.') : 'grayco-cs.com — pick a page to change its words.') + '</div></div><button class="wx" data-web="close" aria-label="Close">✕</button></div>';
   if (ST.msg) h += '<div class="msg' + (ST.bad ? ' bad' : '') + '" role="status">' + esc(ST.msg) + '</div>';
   if (ST.page && ST.form) {
     var hasDraft = ST.page === 'home' ? !!(ST.data.home && ST.data.home.draft) : !!(p && p.draft);
-    h += formHtml() + '<div class="row"><button class="wb" data-web="save"' + (ST.busy ? ' disabled' : '') + '>💾 Save draft</button>' + (ST.page === '_work' ? '' : '<button class="wb o" data-web="preview"' + (ST.busy ? ' disabled' : '') + '>👁 Preview</button>') +
+    h += formHtml() + '<div class="row"><button class="wb" data-web="save"' + (ST.busy ? ' disabled' : '') + '>💾 Save draft</button>' + (ST.page === '_work' || ST.page === '_projects' || isSec(ST.page) ? '' : '<button class="wb o" data-web="preview"' + (ST.busy ? ' disabled' : '') + '>👁 Preview</button>') +
       (hasDraft ? '<button class="wb r" data-web="discard"' + (ST.busy ? ' disabled' : '') + '>Discard draft</button>' : '') + '<button class="wb o" data-web="back">← All pages</button>' + (draftNames().length ? '<button class="wb" data-web="push"' + (ST.busy ? ' disabled' : '') + '>' + (canPush() ? '🚀 Push live (' + draftNames().length + ')' : '📨 Ask an admin to push (' + draftNames().length + ')') + '</button>' : '') + '</div>';
   } else h += listHtml();
   el.innerHTML = h + '</div>';
@@ -277,6 +385,7 @@ D.addEventListener('click', function(ev){
     if (a === 'wadd') { readForm(); ST.form.adding = { kind: b.getAttribute('data-kind'), photos: [], title: '', note: '' }; return paint(); }
     if (a === 'wcancel') { ST.form.adding = null; return paint(); }
     if (a === 'wok') return workAdd();
+    if (/^(sadd|srm|sup|pnew|pedit|pdone|parch|pup|prm)$/.test(a)) return webAct(a, b);
     if (a === 'warch') { readForm(); var wi = ST.form.items.filter(function(x){ return x.id === b.getAttribute('data-id'); })[0]; if (wi) { if (wi.archived) delete wi.archived; else wi.archived = true; } return paint(); }
     if (a === 'add') { readForm(); var k = b.getAttribute('data-k'); if (k === 'stats') ST.form.stats.push({ num: '', label: '' }); else ST.form[k].push(['', '']); return paint(); }
     if (a === 'rm') { readForm(); var k2 = b.getAttribute('data-k'), r = +b.getAttribute('data-r'); (k2 === 'stats' ? ST.form.stats : ST.form[k2]).splice(r, 1); return paint(); }
