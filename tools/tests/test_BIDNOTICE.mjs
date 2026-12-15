@@ -209,6 +209,11 @@ if (SHOTS) {
     await page.evaluate(() => window._gcBidNotice.close()); await page.evaluate(() => window._gcBidNotice.openPortal());
     await page.waitForSelector('#gcbn [data-a="bcc"]', { timeout: 8000 }); await page.waitForFunction(() => !/Counting/.test(document.querySelector('#gcbn .sum').textContent));
     await page.screenshot({ path: path.join(SHOTS, tag + '_3_all_bidders.png') });
+    if (tag === 'desktop') { ok('S4 all bidders: the 🙏 Plan fix apology ready-made button is there (not on a job notice)', !!(await page.$('#gcbn [data-a="tpl"][data-t="apology"]')));
+      await page.click('#gcbn [data-a="tpl"][data-t="apology"]');
+      const sj = await page.$eval('#gcbn [data-k="subject"]', e => e.value), bd = await page.$eval('#gcbn [data-k="body"]', e => e.value);
+      ok('S5 one tap fills the subject and the message (nothing is sent)', /plan downloads are fixed/.test(sj) && /portal\.grayco-cs\.com/.test(bd) && !(await page.$('#gcbn [data-bn-progress]')), { sj, n: bd.length });
+      await page.screenshot({ path: path.join(SHOTS, tag + '_3b_apology.png') }); }
     await ctx.close();
     ctx = await ctxFor(w, 'tok-u1', bidPage, '/subportal/');
     page = await ctx.newPage(); await page.goto('https://bids.test/subportal/');
