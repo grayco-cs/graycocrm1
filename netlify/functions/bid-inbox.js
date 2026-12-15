@@ -1145,6 +1145,7 @@ function outcomeOf(r){
   const b = (r && r.body) || {}, st = r ? r.status : 0;
   if (st >= 500 || b.ok === false) return { stored: false, what: 'error: ' + s(b.error || 'status ' + st).slice(0, 160), retry: true };
   if (b.ignored) return { stored: false, what: 'ignored: ' + s(b.ignored).slice(0, 140), retry: true };
+  if (b.inbox === 'subreply') return b.stored ? { stored: true, what: b.thread ? 'saved: sub reply on the job\'s messages' : b.bid ? 'saved: bidder reply on the bid job' : 'saved: sub reply in 💬 Messages → 📥 Unsorted' } : { stored: false, what: b.already ? 'already filed' : 'ignored: ' + s(b.why || 'not kept').slice(0, 140) };   /* patch SUBREPLY */
   if (b.inbox === 'leadlog') return b.stored ? { stored: true, what: 'saved: e-mail on a lead (Notes & activity)' } : { stored: false, what: 'ignored: ' + s(b.why || 'not kept').slice(0, 140) };   /* patch LEADLOG */
   if (b.inbox === 'history' && !b.stored && b.leadlog && b.leadlog.stored) return { stored: true, what: 'saved: lead e-mail (Notes & activity)' };   /* patch LEADLOG */
   if (b.inbox === 'history') return b.stored ? { stored: true, what: 'saved: job e-mail history' + (b.pid ? ' (job ' + s(b.pid) + ')' : '') } : { stored: false, what: 'ignored: taken for an e-mail-history copy and thrown away (' + s(b.why || 'not a job e-mail') + ')', retry: true };
@@ -1172,6 +1173,7 @@ function outcomeOf(r){
 }
 function logLine(evt, r, ms){
   const d = (evt && (evt.data || evt)) || {}, o = outcomeOf(r), b = (r && r.body) || {};
+  if (b.inbox === 'subreply') return '[bid-inbox] ' + JSON.stringify({ inbox: 'subreply', status: r ? r.status : 0, stored: o.stored, outcome: o.what, ms: ms });   /* patch SUBREPLY: no address or subject in the log */
   if (b.inbox === 'leadlog' || (b.inbox === 'history' && b.leadlog)) return '[bid-inbox] ' + JSON.stringify({ inbox: s(b.inbox), status: r ? r.status : 0, stored: o.stored, outcome: o.what, ms: ms });   /* patch LEADLOG: a lead's e-mail — no address or subject in the log */
   if (b.inbox === 'mailbox-copy' && !b.kept && r && r.status < 500) return '[bid-inbox] ' + JSON.stringify({ inbox: 'mailbox-copy', status: r.status, stored: false, outcome: 'not an invoice (owners / office@ mailbox copy — nothing kept)', ms: ms });   /* patch INVMAIL: personal mail leaves no trace */
   return '[bid-inbox] ' + JSON.stringify({ inbox: recvKind(evt) || s(b.inbox) || 'other', status: r ? r.status : 0, stored: o.stored, outcome: o.what, from: addr(d.from).email, subject: s(d.subject).slice(0, 120), email: s(d.email_id || d.id), ms: ms });
@@ -1264,6 +1266,17 @@ async function processEventCore(evt, opts){
       if (!dbReady()) return { status: 503, body: { ok: false, error: 'database not configured' } };
       try { return { status: 200, body: Object.assign({ inbox: 'leadlog' }, await LLG.fromBcc(mail, lt)) }; }
       catch (e) { return { status: 503, body: { ok: false, inbox: 'leadlog', error: 'The lead\'s e-mail log could not store this yet — retry.' } }; }
+    } }
+  /* patch SUBREPLY: a sub's / bidder's reply to a CRM e-mail — sub+<job.sub>@in.grayco-cs.com (that job's thread, checked) or subs@in.grayco-cs.com
+     (matched to the sub) → the job's sub thread exactly as if they typed it in their portal (💬 Messages, the PM / estimator told by the job-message
+     rules), else the CRM 📥 Unsorted messages — never dropped, never a lead or a bid. Auto-replies ignored; one per Message-ID (_lib/subreply.js) */
+  { const SRP = require('./_lib/subreply.js'), sh = SRP.hitIn(recipients(mail, data).concat(list(data.bcc).map(x => x.email)));
+    if (sh) {
+      if (!dbReady()) return { status: 503, body: { ok: false, error: 'database not configured' } };
+      const bh = await blockedSender(mail);   /* patch SUBBLOCK: a ⛔ blocked sub's mail stays in the quiet log, as everywhere */
+      if (bh) { try { return { status: 200, body: Object.assign({ inbox: 'blocked-sub', blockedSub: true }, await blockedSubMail(mail, 'sub reply', bh)) }; } catch (e) { return { status: 503, body: { ok: false, error: 'GrayCo could not keep this e-mail yet — retry.' } }; } }
+      try { return { status: 200, body: Object.assign({ inbox: 'subreply' }, await SRP.fromMail(mail, sh, { ownOrAuto: ownOrAuto(mail) })) }; }
+      catch (e) { return { status: 503, body: { ok: false, inbox: 'subreply', error: 'The sub\'s reply could not be filed yet — retry.' } }; }
     } }
   /* patch PERMITMAIL: a permit-office notice (inspection result, permit issued, plan review comments, permit expiring) — the
      org-wide Google rule's copy to permitmail@in.grayco-cs.com, a forward, or one that reached permits@ / leads@ / bids@ / orders@ →
