@@ -294,7 +294,8 @@ function make(d){
       /* patch SYS: the automatic "every lead → a private bid job" never touches a job a person already opened or made public */
     } else if (mode === 'private') {
       Object.assign(job, { autoPrivate: false, personOpenedAt: job.personOpenedAt || nowIso(), personOpenedBy: s(who && who.email) || 'staff' });   /* patch BIDAUTO: a person opened it */
-      Object.assign(job, { status: CLOSEDRE.test(s(job.status)) ? job.status : 'open', visibility: 'private', draft: false, openedPrivateAt: job.openedPrivateAt || nowIso(), openedBy: s(who && who.email) || 'staff' });
+      const wasPublic = job.draft === false && s(job.visibility || 'public') === 'public';   /* patch KEEPPUBLIC (owner 12/15: a sub lost a public job): attaching a scope / opening to invited subs never hides a job already public to every sub */
+      Object.assign(job, { status: CLOSEDRE.test(s(job.status)) ? job.status : 'open', visibility: wasPublic ? 'public' : 'private', draft: false, openedPrivateAt: job.openedPrivateAt || nowIso(), openedBy: s(who && who.email) || 'staff' });
     }
     if (!job.notesEditedAt) job.notes = notesFor(item, job.draft === false) + (arr(job.crmNotes).length ? '\n\nFrom the GrayCo team:\n' + job.crmNotes.map(n => '• ' + n).join('\n') : '');
     job.updatedAt = nowIso();
