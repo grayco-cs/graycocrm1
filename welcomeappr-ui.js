@@ -56,7 +56,7 @@ function status(p, viewed) {
   if (!p) return null;
   if (viewed) { var t = Date.parse(viewed), act = isFinite(t) && Date.now() - t <= 30 * 864e5; return { k: 'active', on: true, label: (act ? 'Active' : 'Signed in before') + ' — last visit ' + ago(viewed) }; }
   var c = inviteCard(p.id);
-  if (c && c.status === 'waiting') return { k: 'waiting', label: 'Invite waiting on ✅ Approvals (an admin approves until Jan 1)' };
+  if (c && c.status === 'waiting') return { k: 'waiting', label: 'Invite waiting on ✅ Approvals (an admin or the office approves until Jan 1)' };
   if (c && c.status === 'scheduled') return { k: 'approved', label: 'Invite approved — goes out at 7:00 AM' };
   if (c && c.status === 'sending') return { k: 'approved', label: 'Invite approved — sending' };
   if (p.portalSentAt) return { k: 'invited', label: 'Invited ' + ago(p.portalSentAt) + ' — not opened yet' };
@@ -127,7 +127,7 @@ function todo() {
   return out;
 }
 /* ── ✅ Approvals row: an until-Jan-1 welcome / portal-invite card shows WHO (the job + customer name, never the raw phone / e-mail) and the
-   message itself, so the admin reads exactly what goes out before tapping Approve & send ── */
+   message itself, so the admin / office reads exactly what goes out before tapping Approve & send ── */
 function rowHtml(r) {
   try {
     if (!r || r.src !== 'queue') return '';
@@ -139,7 +139,7 @@ function rowHtml(r) {
     if (txt.length > 700) txt = txt.slice(0, 699) + '…';
     var what = x.kind === 'portal_link' ? '🏠 Customer portal invite' : '👋 Welcome to GrayCo';
     return '<div class="gcwa-row" style="margin:6px 0;padding:8px 10px;border:1px solid #F0D9A0;background:#FFF8E5;border-radius:10px;font-size:13px;color:' + INK + ';overflow-wrap:anywhere">' +
-      '<div style="font-weight:800">' + what + ' · until Jan 1 an admin approves</div>' +
+      '<div style="font-weight:800">' + what + ' · until Jan 1 an admin or the office approves</div>' +
       '<div style="color:' + MUTED + ';margin:2px 0 6px">To: ' + esc(who) + ' — job ' + esc(x.jobName || p.name || x.jobId) + ' · by ' + (x.channel === 'sms' || (x.meta.reach && x.meta.reach.route === 'text') ? 'text' : 'e-mail') + '</div>' +
       '<div style="white-space:pre-wrap;background:#fff;border:1px solid ' + LINE + ';border-radius:8px;padding:8px;max-height:180px;overflow:auto">' + esc(txt) + '</div></div>';
   } catch (e) { return ''; }

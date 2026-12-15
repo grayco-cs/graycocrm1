@@ -140266,7 +140266,7 @@ var AP4K_ADMIN = ["lead_source","lead_source_adj","offer_letter","refcredit","re
 var AP4K_ADMIN_RE = /payroll|pay_?run|pay_?stub|paycheck|pay_?week|pay_?change|pay_?rate|raise|wage|bank|cash|owner_?draw|^draw|delete|merge|staff|access|permission|role|override/, AP4K_PREFIX = /^sign_[a-z0-9_]+$/;
 function ap4kKind(x){ return low(x && typeof x === 'object' ? x.kind : x); }
 function adminOnlyKind(x){ var k = ap4kKind(x), m = (x && typeof x === 'object' && x.meta) || {}; return AP4K_ADMIN.indexOf(k) >= 0 || AP4K_ADMIN_RE.test(k) || m.payroll === true || m.adminOnly === true || !!(x && typeof x === 'object' && x.adminOnly === true); }
-function officeKind(x){ if(adminOnlyKind(x)) return false; if(x && typeof x === 'object' && x.meta && x.meta.welcomeAppr === true) return false;   /* patch WELCOMEAPPR: until Jan 1 an admin's */ var k = ap4kKind(x); return AP4K_OFFICE.indexOf(k) >= 0 || AP4K_PREFIX.test(k); }
+function officeKind(x){ if(adminOnlyKind(x)) return false; var k = ap4kKind(x); return AP4K_OFFICE.indexOf(k) >= 0 || AP4K_PREFIX.test(k); }
 function officeTakes(x){ return !!(x && officeMe() && officeKind(x)); }
 window._gcApOfficeKind = officeKind; window._gcApAdminOnlyKind = adminOnlyKind; window._gcApOfficeTakes = officeTakes;
 function waitingOnMe(x){
@@ -140393,7 +140393,7 @@ function decidedInfo(x){
 function whenSay(iso){ var t = Date.parse(iso); if(!t) return ''; try{ var d = new Date(t), today = new Date().toDateString() === d.toDateString(); return (today ? '' : d.toLocaleDateString('en-US', { month:'short', day:'numeric' }) + ', ') + d.toLocaleTimeString('en-US', { hour:'numeric', minute:'2-digit' }); }catch(e){ return ''; } }
 function alreadySay(d){
   if(!d) return '';
-  var what = d.status === 'rejected' ? 'not approved' : d.status === 'recorded' ? 'approved without sending' : d.status === 'scheduled' ? 'approved (goes out at 7:00 AM)' : d.status === 'sending' ? 'being sent' : d.status === 'sent' ? 'approved' : d.status;
+  var what = d.status === 'rejected' ? 'not approved' : d.status === 'recorded' ? 'approved without sending' : d.status === 'scheduled' ? (d.pauseHeld ? 'approved — held until Jan 1 (data-entry mode)' : 'approved (goes out at 7:00 AM)') : d.status === 'expired' ? 'expired, not sent' : d.status === 'sending' ? 'being sent' : d.status === 'sent' ? 'approved' : d.status;   /* patch WELCOMEAPPR */
   var w = whenSay(d.at);
   return '✓ Already handled' + (d.by ? ' by ' + d.by + (d.role && d.role !== 'auto' ? ' (' + d.role + ')' : '') : '') + (w ? ' at ' + w : '') + ' — ' + what + '.';
 }
@@ -182099,7 +182099,7 @@ function rowQueue(x, mine, now){
   var amt = num(m.amount || m.amt || m.total) || (inv ? num(inv.amt || inv.amount) : 0);
   var esc8 = escalatedQ(x, now), since = Date.parse((x.step === 'admin' ? x.adminSince : '') || x.createdAt || x.updatedAt || 0) || now;
   var step = x.status === 'scheduled' ? 'scheduled' : x.status === 'sending' ? 'sending' : x.step === 'pm' ? 'pm' : esc8 ? 'office' : 'admin';   /* patch CUSTQUIET */
-  var waits = step === 'scheduled' ? '⏰ Scheduled 7:00 AM' /* patch CUSTQUIET */ : step === 'sending' ? 'Sending now…' : step === 'pm' ? 'PM ' + (s(x.pm) ? s(x.pm) + ' ' : '') + 'or the office' :   /* patch APOFFICE */ step === 'office' ? 'Office — escalated (Owner 1 / Owner 2 did not answer in 24 h)' : 'Owner 1 or Owner 2';
+  var waits = step === 'scheduled' ? (x.pauseHeld === true ? '✅ Approved — held until Jan 1 (data-entry mode)' /* patch WELCOMEAPPR */ : '⏰ Scheduled 7:00 AM') /* patch CUSTQUIET */ : step === 'sending' ? 'Sending now…' : step === 'pm' ? 'PM ' + (s(x.pm) ? s(x.pm) + ' ' : '') + 'or the office' :   /* patch APOFFICE */ step === 'office' ? 'Office — escalated (Owner 1 / Owner 2 did not answer in 24 h)' : 'Owner 1 or Owner 2';
   if (step === 'admin' && ap4Kind(x)) waits = 'Owner 1, Owner 2 or the office';   /* patch APOFFICE4 */
   var orOff = x.step === 'office' && x.status === 'waiting';   /* patch OWNRULES (owner 12/9): a change order on a job with no PM — the office approves */
   if (orOff) { step = 'office'; waits = 'the office (no PM on this job)'; }

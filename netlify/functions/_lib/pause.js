@@ -241,6 +241,7 @@ async function guardedFetch(raw, url, opts){
   if (c && await isPaused()) {
     let host = ''; try { host = new URL(s(target)).hostname; } catch (e) {}
     try { console.log('[pause] skipped ' + c.kind + ' → ' + host + ' (data-entry mode' + (state.why && !/data-entry mode is on/.test(state.why) ? '; ' + state.why : '') + ')'); } catch (e) {}
+    if (c.mail || c.twilio) { try { const b = skipAls.getStore(); if (b) b.skipped.push(c.kind); } catch (e) {} }   /* patch WELCOMEAPPR item 4: an approved card's send that was skipped here is HELD, never marked sent */
     const fake = fakeResponse(c);
     if (lk) await logSend(lk, o, 'paused', fake);
     return fake;
@@ -346,6 +347,12 @@ function install(){
 /* for code that holds its own fetch: true when this send must be skipped right now */
 async function shouldSkip(url, opts){ const c = classify(url, opts); if (c && c.twilio && PASS_TAGS[safetyTag()]) return false; if (c && c.mail && (safetyTag() === 'reply' || safetyTag() === 'subdoc')) return false; if (c && (c.mail || c.twilio) && safetyTag() === 'trade') return false; if (c && (c.mail || c.twilio) && apptWelcomePass()) return false; if (c && (c.mail || c.twilio) && welcomeApprPass()) return false; return !!(c && await isPaused()); }
 
+/* patch WELCOMEAPPR item 4 (owner 12/15): portal.js runs an approved card's send inside trackSkips — a customer e-mail / text this guard
+   skipped (data-entry mode) is reported back, so the card is kept "✅ Approved — held until Jan 1 (data-entry mode)" (not "sent") and
+   goes when the pause ends (cust-release, quiet hours kept). Only the kinds are recorded — never an address or a phone number. */
+const skipAls = new (require('async_hooks').AsyncLocalStorage)();
+async function trackSkips(fn){ const box = { skipped: [] }; const result = await skipAls.run(box, fn); return { result: result, skipped: box.skipped.slice() }; }
+
 /* patch PORTALFIX: did pause.js answer this send itself (skipped — NOT sent, nothing queued)? Callers report "held", never "e-mailed". */
 function heldAnswer(r){ try { return !!(r && r.headers && typeof r.headers.get === 'function' && s(r.headers.get('x-gc-paused')) === '1'); } catch (e) { return false; } }
-module.exports = { install, isPaused, heldAnswer, why, reset, classify, staffOnly, shouldSkip, KEY, PASS_TAGS, ENDS_AT, ENDS_LABEL, autoEnded, apptWelcomeOff, apptWelcomePass, welcomeApprOff, welcomeApprPass, _clock, _t: { readFlag, addrList, fakeResponse, sendKind, logSend } };
+module.exports = { install, isPaused, heldAnswer, why, reset, classify, staffOnly, shouldSkip, KEY, PASS_TAGS, ENDS_AT, ENDS_LABEL, autoEnded, apptWelcomeOff, apptWelcomePass, welcomeApprOff, welcomeApprPass, trackSkips, _clock, _t: { readFlag, addrList, fakeResponse, sendKind, logSend } };

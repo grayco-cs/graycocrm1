@@ -2344,10 +2344,42 @@ async function aqSend(item, now){
   if (item && item.meta && item.meta.welcomeAppr === true) return CQ().run(CQ().tag() || 'customer', go, { welcomeAppr: s(item.id) });
   return go();
 }
+/* patch WELCOMEAPPR item 4 (owner 12/15): while ⏸ data-entry mode is on, an approved card whose customer e-mail / text pause.js skipped is
+   NOT "sent": it is kept as status 'scheduled' + pauseHeld ("✅ Approved — held until Jan 1 (data-entry mode)") and goes out by itself when
+   the pause ends (releaseScheduled: the cust-release run, so 7 PM–7 AM still waits for 7 AM) — unless it is out of date by then
+   (its deadline / appointment time passed → "expired, not sent"). A card that also posted in the portal is not held (the post is done;
+   its e-mail / text part is not sent later). Only kinds are recorded, never an address or a phone number. */
+const PAUSE_HELD_SAY = '✅ Approved — held until Jan 1 (data-entry mode)';
+async function aqSendHold(item, now){
+  let P = null; try { P = require('./_lib/pause.js'); } catch (e) { P = null; }
+  if (!P || typeof P.trackSkips !== 'function') return aqSend(item, now);
+  const r = await P.trackSkips(function(){ return aqSend(item, now); });
+  const sent = r.result || { ok: false, error: 'No answer.' };
+  if (!sent.ok || !r.skipped.length) return sent;
+  if (sent.posted || sent.portalOnly) return Object.assign({}, sent, { pauseNote: 'Posted in the portal; its ' + r.skipped.join(' / ') + ' was not sent (data-entry mode).' });
+  return { ok: false, pauseHeld: true, skipped: r.skipped, error: PAUSE_HELD_SAY };
+}
+function pauseHoldOn(x, me, at){
+  let ends = ''; try { ends = new Date(require('./_lib/pause.js').ENDS_AT).toISOString(); } catch (e) { ends = '2027-01-01T06:00:00.000Z'; }
+  x.status = 'scheduled'; x.pauseHeld = true; x.releaseAt = ends; x.heldSay = PAUSE_HELD_SAY;
+  x.scheduledAt = x.scheduledAt && x.pauseHeld0 ? x.scheduledAt : at; x.pauseHeld0 = true;
+  x.scheduledBy = s(me && me.by) || s(x.scheduledBy) || 'GrayCo'; if (me) x.scheduledMe = me;
+  x.lastError = ''; x.updatedAt = at;
+  x.log = arr(x.log).concat([{ at: at, by: s(me && me.by) || 'GrayCo', what: PAUSE_HELD_SAY + ' — goes out when data-entry mode ends (7 PM–7 AM it waits for 7 AM)' }]).slice(-30);
+}
+/* out of date by the time the pause ends: its deadline (meta.expiresAt) or an appointment time it is about has passed */
+function pauseStale(item, nowMs){
+  const m = (item && item.meta) || {};
+  const ts = [m.expiresAt, m.apptAt, m.apptStart, m.startAt].map(function(v){ return Date.parse(s(v)); }).concat([Number(m.apptStartMs), Number(m.startMs)]).filter(function(v){ return isFinite(v) && v > 0; });
+  return ts.some(function(v){ return v <= nowMs; }) ? (s(m.expireWhy) || 'its time passed while it was held') : '';
+}
 async function aqSend1(item, now){
   if (!item || !glCustomerKind(item)) return aqSend0(item, now);
   const G = GL(); try { await G.loadCutoff(); } catch (e) {}
   const src = glSourceAt(item);
+  /* patch WELCOMEAPPR item 4: a card a person approved that only data-entry mode held is released as approved — the go-live "from the past"
+     rule does not turn it down (its deadline / appointment time is checked instead: pauseStale) */
+  if (item.pauseHeld === true && item._pauseRelease === true) return aqSend0(item, now);
   if (G.isOld(src)) {
     try { console.log('[portal] skipped: before go-live — ' + s(item.kind) + ' ' + s(item.id)); } catch (e) {}
     if (AUTAI_POST[item.kind]) { const pr = await autaiPost(item, now); return pr.ok ? { ok: true, posted: true, skipped: 'before go-live (posted in the portal only)' } : pr; }
@@ -2569,11 +2601,11 @@ function apprDecidedInfo(x){
   const by = st === 'sent' ? s(x.sentBy) || s(ap.by) : st === 'rejected' ? s(x.rejectedBy) : st === 'recorded' ? s(x.noSendBy) || s(x.recordedBy) || s(ap.by)
     : st === 'scheduled' ? s(x.scheduledBy) || s(ap.by) : s(ap.by);
   const at = st === 'sent' ? s(x.sentAt) : st === 'rejected' ? s(x.rejectedAt) : st === 'recorded' ? s(x.noSendAt) || s(x.recordedAt) : st === 'scheduled' ? s(x.scheduledAt) : '';
-  return { status: st, by: by, role: s(ap.role), at: at || s(ap.at) || s(x.updatedAt) };
+  return { status: st, by: by, role: s(ap.role), at: at || s(ap.at) || s(x.updatedAt), pauseHeld: x.pauseHeld === true && st === 'scheduled' };
 }
 function apprAlreadySay(d){
   if (!d) return '';
-  const what = d.status === 'rejected' ? 'not approved' : d.status === 'recorded' ? 'approved without sending' : d.status === 'scheduled' ? 'approved (goes out at 7:00 AM)' : d.status === 'sending' ? 'being sent' : d.status === 'sent' ? 'approved and sent' : s(d.status);
+  const what = d.status === 'rejected' ? 'not approved' : d.status === 'recorded' ? 'approved without sending' : d.status === 'scheduled' ? (d.pauseHeld ? 'approved — held until Jan 1 (data-entry mode)' : 'approved (goes out at 7:00 AM)') : d.status === 'expired' ? 'expired, not sent' : d.status === 'sending' ? 'being sent' : d.status === 'sent' ? 'approved and sent' : s(d.status);
   return 'Already handled' + (d.by ? ' by ' + d.by + (d.role && d.role !== 'auto' ? ' (' + d.role + ')' : '') : '') + (d.at ? ' at ' + nsWhen(d.at) : '') + ' — ' + what + '.';
 }
 /* the escalation's copies of decided items: the office To-Do done, the notices marked closed (one write each, only when something is open) */
@@ -2736,7 +2768,7 @@ async function approvalAction(body, who){
     if (s(body.kind) === 'invoice') return queueInvoiceMail(s(body.invoiceId), who);   /* patch AP2 */
     if (s(body.kind) === 'supplier_po') return supplierPoQueue(body, who);   /* patch ESTIN */
     if (s(body.kind) === 'portal_post' || s(body.kind) === 'announcement') return autaiQueue(body, who);   /* patch AUTAI */
-    if (require('./_lib/auto-queue.js').handles(body.kind)) return require('./_lib/auto-queue.js').queue(body, who, { crmData: crmData, findProject: findProject, pmOf: pmOf, queueApproval: queueApproval, kvListRead: kvListRead, kvListUpdate: kvListUpdate, aqSend: aqSend, AQ_KEY: AQ_KEY });   /* patch AUT2 */
+    if (require('./_lib/auto-queue.js').handles(body.kind)) return require('./_lib/auto-queue.js').queue(body, who, { crmData: crmData, findProject: findProject, pmOf: pmOf, queueApproval: queueApproval, kvListRead: kvListRead, kvListUpdate: kvListUpdate, aqSend: aqSend, aqSendHold: aqSendHold, pauseHoldOn: pauseHoldOn, AQ_KEY: AQ_KEY });   /* patch AUT2 */   /* WELCOMEAPPR item 4: aqSendHold */
     if (s(body.kind) !== 'thank_you') return { status: 400, out: { ok: false, error: 'Only the thank-you and invoice e-mails are queued from the CRM.' } };
     const pid = s(body.projectId);
     const data = await crmData(true); const p = pid && findProject(data, pid);
@@ -2910,12 +2942,11 @@ async function approvalAction(body, who){
     if (it0.status !== 'scheduled') return { status: 409, out: { ok: false, error: it0.status === 'sent' ? 'Already sent.' : 'It is not scheduled (' + it0.status + ').', item: it0 } };
     const sn = await sendScheduled(id, 'override', { by: myName || who.email, email: low(who.email), role: 'admin', at: new Date().toISOString() });
     if (sn.skipped) return { status: 409, out: { ok: false, error: 'Someone else is on this one — look again.', item: sn.item } };
+    if (sn.pauseHeld) return { status: 200, out: { ok: true, sent: false, held: true, pauseHeld: true, say: PAUSE_HELD_SAY, item: sn.item } };   /* WELCOMEAPPR item 4 */
     if (!sn.ok) return { status: 502, out: { ok: false, error: sn.error, item: sn.item } };
     return { status: 200, out: { ok: true, sent: true, override: true, item: sn.item, invoiceId: s(((sn.item || {}).meta || {}).invoiceId) } };
   }
   if (it0.status !== 'waiting' && !stale) return { status: 409, out: { ok: false, error: 'Already ' + it0.status + '.', item: it0 } };
-  /* patch WELCOMEAPPR (owner 12/15: "as approvals to admin until January 1"): the until-Jan-1 welcome / portal-invite card — only an admin (by role) decides it */
-  if (it0.meta && it0.meta.welcomeAppr === true && !admin && /^(approve|reject|record)$/.test(op)) return { status: 403, out: { ok: false, adminOnly: true, error: 'Until Jan 1 an admin (Owner 1 or Owner 2) approves the welcome / portal invite.' } };
   /* patch AP4: an item the admins left at their step for 24 hours is the office's too (whoever acts first wins) */
   const mmOk = !admin && !!who && who.marketing === true && it0.mmOk === true && it0.step === 'admin' && (op === 'approve' || op === 'reject');   /* patch MM */
   if (who && who.marketing === true && !mmOk) return { status: 403, out: { ok: false, error: 'This one needs an admin.' } };
@@ -2932,6 +2963,9 @@ async function approvalAction(body, who){
   const officeAll = !admin && !mmOk && !adminOnly && OK4.isOfficeKind(it0) && await isOffice(who);
   const office = officeAll || mmOk || (!adminOnly && office0);
   const officePm = !admin && !office && !isPm && it0.step === 'pm' && await isOffice(who);
+  /* patch WELCOMEAPPR (owner 12/15: "as approvals to admin until January 1"; owner answer 12/15: the office may approve them too): the
+     until-Jan-1 welcome / portal-invite card is decided by an admin or the office (by role) — never a PM, an APM or a superintendent */
+  if (it0.meta && it0.meta.welcomeAppr === true && !admin && !office && /^(approve|reject|record|edit)$/.test(op)) return { status: 403, out: { ok: false, adminOnly: true, error: 'Until Jan 1 an admin or the office approves the welcome / portal invite.' } };
   if (!admin && !office && !(it0.step === 'pm' && (isPm || officePm))) return { status: 403, out: { ok: false, error: it0.step === 'admin' ? 'This one needs Owner 1 or Owner 2 now (the office can take it after 24 hours).' : 'Only the job\'s PM (' + (it0.pm || 'none') + '), the office or an admin can approve this.' } };
   const now = new Date().toISOString(), me = { by: myName || who.email, email: low(who.email), role: admin ? 'admin' : mmOk ? 'marketing' : ((office || officePm) ? 'office' : (isApmStep ? 'apm' : 'pm')), at: now };
   if (/^(phone|tablet|computer)$/.test(low(body.device))) me.device = low(body.device);   /* AWAY: which device approved (the approval audit) */
@@ -3027,13 +3061,16 @@ async function approvalAction(body, who){
   await auditIt('approved');   /* AWAY: the approval is recorded on the item; the audit keeps who / when / which device */
   if (!last) return { status: 200, out: { ok: true, item: r.result, next: r.result.step } };
   if (cqHold) return { status: 200, out: { ok: true, item: r.result, sent: false, scheduled: true, releaseAt: r.result.releaseAt, say: CQ().SAY, overrideRefused: body.sendNow === true && !admin } };   /* patch CUSTQUIET */
-  const sent = await CQ().run(cqOverride ? 'override' : null, function(){ return aqSend(r.result, now); });   /* patch CUSTQUIET: an admin's emergency send goes now */
+  const sent = await CQ().run(cqOverride ? 'override' : null, function(){ return aqSendHold(r.result, now); });   /* patch CUSTQUIET: an admin's emergency send goes now */   /* WELCOMEAPPR item 4: aqSendHold */
+  const stOk = sent.ok ? 'sent' : sent.pauseHeld ? 'scheduled' : 'waiting';
   r = await upd(function(x){
     if (x.claim !== claim) return false;
-    if (sent.ok) { x.status = 'sent'; x.sentAt = new Date().toISOString(); x.sentBy = me.by; x.lastError = ''; }
+    if (sent.ok) { x.status = 'sent'; x.sentAt = new Date().toISOString(); x.sentBy = me.by; x.lastError = ''; if (sent.pauseNote) x.note = sent.pauseNote; }
+    else if (sent.pauseHeld) pauseHoldOn(x, me, new Date().toISOString());   /* patch WELCOMEAPPR item 4 */
     else { x.status = 'waiting'; x.lastError = sent.error; }
-  }, function(z){ return z.status === (sent.ok ? 'sent' : 'waiting'); });
+  }, function(z){ return z.status === stOk; });
   const item = r.result || it0;
+  if (sent.pauseHeld) return { status: 200, out: { ok: true, item: item, sent: false, held: true, pauseHeld: true, say: PAUSE_HELD_SAY } };   /* patch WELCOMEAPPR item 4 */
   if (sent.ok && s(item.kind) !== 'portal_publish') { try { await gateFromMail(item, me); } catch (e) {} }   /* patch PORTALGATE */
   if (sent.ok) { try { await require('./_lib/capp.js').onPublished(exports._core, item); } catch (e) {} }   /* patch PORTALAPP: one push to the customer's installed app (consent + keys; held 7 PM–7 AM) */
   if (!sent.ok) return { status: 502, out: { ok: false, error: sent.error, item: item } };
@@ -3050,16 +3087,21 @@ async function sendScheduled(id, how, me){
     return { list: l, check: function(l2){ const z = l2.find(function(y){ return y && s(y.id) === s(id); }); return !!(z && z.claim === claim); }, result: x };
   });
   if (!r || !r.ok || !r.result || r.result.claim !== claim) return { ok: false, skipped: true, item: r && r.result };
-  const sent = await CQ().run(how, function(){ return aqSend(r.result, at0); });
+  const wasHeld = r.result.pauseHeld === true, stale = wasHeld ? pauseStale(r.result, Date.now()) : '';   /* patch WELCOMEAPPR item 4 */
+  const sent = stale ? { ok: false, expired: true, error: 'Expired, not sent — ' + stale + '.' } : await CQ().run(how, function(){ return aqSendHold(wasHeld ? Object.assign({}, r.result, { _pauseRelease: true }) : r.result, at0); });
   const who0 = me || r.result.scheduledMe || { by: r.result.scheduledBy || 'GrayCo' };
+  const stOk = sent.ok ? 'sent' : sent.pauseHeld ? 'scheduled' : wasHeld && sent.expired ? 'expired' : 'waiting';
   r = await kvListUpdate(AQ_KEY, function(l){
     const x = l.find(function(y){ return y && s(y.id) === s(id); }); if (!x || x.claim !== claim) return null;
     const t1 = new Date().toISOString();
-    if (sent.ok) { x.status = 'sent'; x.sentAt = t1; x.sentBy = s(who0.by); x.releasedAt = t1; x.releasedHow = how; x.lastError = ''; }
+    if (sent.ok) { x.status = 'sent'; x.sentAt = t1; x.sentBy = s(who0.by); x.releasedAt = t1; x.releasedHow = how; x.lastError = ''; if (sent.pauseNote) x.note = sent.pauseNote; if (wasHeld) x.pauseReleased = t1; }
+    else if (sent.pauseHeld) pauseHoldOn(x, null, t1);   /* still in data-entry mode (e.g. "Send now"): held again, never "sent" */
+    else if (stOk === 'expired') { x.status = 'expired'; x.expiredAt = t1; x.lastError = ''; x.note = sent.error; x.log = arr(x.log).concat([{ at: t1, by: 'GrayCo', what: sent.error }]).slice(-30); }   /* kept on the list, never deleted */
     else { x.status = 'waiting'; x.lastError = sent.error; }
     x.updatedAt = t1;
-    return { list: l, check: function(l2){ const z = l2.find(function(y){ return y && s(y.id) === s(id); }); return !!(z && z.status === (sent.ok ? 'sent' : 'waiting')); }, result: x };
+    return { list: l, check: function(l2){ const z = l2.find(function(y){ return y && s(y.id) === s(id); }); return !!(z && z.status === stOk); }, result: x };
   });
+  if (sent.pauseHeld) return { ok: false, held: true, pauseHeld: true, item: (r && r.result) || null, error: PAUSE_HELD_SAY };
   const item = (r && r.result) || null;
   if (sent.ok && item && s(item.kind) !== 'portal_publish') { try { await gateFromMail(item, who0); } catch (e) {} }   /* patch PORTALGATE */
   if (sent.ok && item) { try { await require('./_lib/capp.js').onPublished(exports._core, item); } catch (e) {} }   /* patch PORTALAPP (r17h): a 7 AM release / "Send now" pushes to the installed app too (held 7 PM–7 AM) */
@@ -3071,12 +3113,16 @@ async function releaseScheduled(opts){
   if (CQ().quiet(nowMs) && !opts.force) return { ok: true, quiet: true, sent: 0 };
   const cur = await kvListRead(AQ_KEY);
   if (!cur) return { ok: false, error: 'Could not read the approvals list.' };
-  const due = cur.list.filter(function(x){ return x && x.status === 'scheduled' && Date.parse(x.releaseAt || 0) <= nowMs; })
+  /* patch WELCOMEAPPR item 4: a card held for data-entry mode goes once the pause is over (Jan 1, or ▶ Resume sending earlier) */
+  let paused = true;
+  if (cur.list.some(function(x){ return x && x.status === 'scheduled' && x.pauseHeld === true; })) { try { paused = !!(await require('./_lib/pause.js').isPaused({ fresh: true })); } catch (e) { paused = true; } }
+  const due = cur.list.filter(function(x){ return x && x.status === 'scheduled' && (x.pauseHeld === true ? !paused : Date.parse(x.releaseAt || 0) <= nowMs); })
     .sort(function(a, b){ return s(a.scheduledAt).localeCompare(s(b.scheduledAt)) || s(a.id).localeCompare(s(b.id)); });
   const out = { ok: true, sent: 0, failed: 0, items: [] };
   for (const x of due) {
     const r = await sendScheduled(x.id, 'release', null);
     if (r.skipped) continue;
+    if (r.pauseHeld) { out.held = (out.held || 0) + 1; continue; }   /* WELCOMEAPPR item 4 */
     if (r.ok) out.sent++; else out.failed++;
     out.items.push({ id: s(x.id), kind: s(x.kind), ok: !!r.ok, error: r.error || '' });
   }
@@ -3234,16 +3280,18 @@ async function autoSendOne(id, cfg, nowMs, ro){   /* APPRINBOX: ro = { ok(x), no
   const it0 = r.result;
   try { await require('./_lib/apprping.js').audit({ key: 'ap2:' + s(id), src: 'queue', kind: s(it0.kind), title: s(it0.title) || s(it0.subject) || s(it0.kind), job: s(it0.jobName), decision: 'approved', by: note, email: '', role: 'auto', device: '', since: s(it0.createdAt), note: note }); } catch (e) {}
   if (cqHold) return { ok: true, scheduled: true, item: it0 };
-  let sent; try { sent = await aqSend(it0, at); } catch (e) { sent = { ok: false, error: clip(e && e.message || e, 120) }; }
+  let sent; try { sent = await aqSendHold(it0, at); } catch (e) { sent = { ok: false, error: clip(e && e.message || e, 120) }; }
   r = await kvListUpdate(AQ_KEY, function(l){
     const x = l.find(function(y){ return y && s(y.id) === s(id); }); if (!x || x.claim !== claim) return null;
     const t1 = new Date().toISOString();
+    if (sent.pauseHeld) { pauseHoldOn(x, me, t1); return { list: l, check: function(l2){ const z = l2.find(function(y){ return y && s(y.id) === s(id); }); return !!(z && z.status === 'scheduled'); }, result: x }; }   /* WELCOMEAPPR item 4 */
     if (sent.ok) { x.status = 'sent'; x.sentAt = t1; x.sentBy = note; x.lastError = ''; }
     else { x.status = 'waiting'; x.lastError = s(sent.error); x.autoFailed = { at: t1, error: clip(sent.error, 160) }; x.log = arr(x.log).concat([{ at: t1, by: 'GrayCo', what: 'The automatic send failed — needs a person: ' + clip(sent.error, 120) }]).slice(-30); }
     x.updatedAt = t1;
     return { list: l, check: function(l2){ const z = l2.find(function(y){ return y && s(y.id) === s(id); }); return !!(z && z.status === (sent.ok ? 'sent' : 'waiting')); }, result: x };
   });
   const item = (r && r.result) || it0;
+  if (sent.pauseHeld) return { ok: true, held: true, pauseHeld: true, item: item };   /* WELCOMEAPPR item 4 */
   if (sent.ok && s(item.kind) !== 'portal_publish') { try { await gateFromMail(item, me); } catch (e) {} }
   if (sent.ok) { try { await require('./_lib/capp.js').onPublished(exports._core, item); } catch (e) {} }
   return { ok: !!sent.ok, item: item, error: sent.ok ? '' : s(sent.error) };
@@ -3516,8 +3564,8 @@ async function sendLink(pid, event, who){
   if (!st.autoSend) return { ok: true, skipped: 'auto-send is turned off' };
   try { await require('./_lib/golive.js').loadCutoff(); } catch (e) {}
   /* patch WELCOMEAPPR (owner 12/15: "let the … customer portals send out … as approvals to admin until January 1"): before the go-live the
-     new-job portal invite is never sent by itself — it becomes ONE ✅ Approvals card for an admin (whatever the ⚡ switch says: the admin's
-     tap is the approval). From the go-live on: the switch and the automatic rule below, as before. WELCOME_APPR_OFF=1 → held as before. */
+     new-job portal invite is never sent by itself — it becomes ONE ✅ Approvals card for an admin (whatever the ⚡ switch says: the admin's /
+     office's tap is the approval — owner answer 12/15). From the go-live on: the switch and the automatic rule below, as before. WELCOME_APPR_OFF=1 → held as before. */
   const wa = (function(){ try { return require('./_lib/golive.js').welcomeApprOn(); } catch (e) { return false; } })();
   /* patch AUTOPANEL: the new-job portal link e-mail is an ⚡ Automations switch (default OFF) */
   if (!wa && !(await require('./_lib/automations.js').isOn('portal_invite_email'))) return Object.assign({ ok: true, skipped: 'new-job portal link e-mail is switched off in ⚡ Automations' }, await require('./_lib/automations.js').held('portal_invite_email', 1, [s(pid)]));
@@ -3562,8 +3610,8 @@ async function sendLink(pid, event, who){
     if (apprL) {
       const q = await queueApproval(Object.assign({ id: 'appr_link_' + pid, kind: 'portal_link', pid: pid, jobName: p.name, pm: pmOf(data, p), to: to,
         subject: 'Your GrayCo project page — ' + (view.job.name || 'your job'), html: linkMailHtml(view, LINK_PH, starterFirst(data, p)), attachments: [], meta: {} },
-        wa ? { title: '🏠 Customer portal invite (until Jan 1 — an admin approves) — ' + s(view.job.name || p.name), steps: ['admin'],
-          meta: { welcomeAppr: true, note: 'Owner 12/15: until Jan 1 the new-job portal invite waits for an admin. Approve & send sends it even while data-entry mode is on (7 PM–7 AM it waits for 7 AM). Don\'t send keeps it archived here.' } } : {}));   /* patch WELCOMEAPPR */
+        wa ? { title: '🏠 Customer portal invite (until Jan 1 — an admin or the office approves) — ' + s(view.job.name || p.name), steps: ['admin'], officeOk: true,
+          meta: { welcomeAppr: true, note: 'Owner 12/15: until Jan 1 the new-job portal invite waits for an admin or the office. Approve & send sends it even while data-entry mode is on (7 PM–7 AM it waits for 7 AM). Don\'t send keeps it archived here.' } } : {}));   /* patch WELCOMEAPPR */
       return { ok: true, todo: true, approval: true, queued: !!q };
     }
     await officeTodo('portal_link_' + pid, (apprL ? 'Approve & send portal link to ' : 'Send portal link to ') + name,
@@ -4403,7 +4451,7 @@ Object.assign(exports._core, { portalSteps: portalSteps, portalStyle: portalStyl
    the real time. */
 const aqSendRaw = aqSend;
 aqSend = async function(item, now){ return require('./_lib/estpdf.js').aroundSend(exports._core, item, now, aqSendRaw); };   /* patch ESTPDF */
-Object.assign(exports._core, { receiptSweep: receiptSweep, approvalNeeded: approvalNeeded, janReplay: janReplay, jobPaidOffAt: jobPaidOffAt, glCustomerKind: glCustomerKind, aqSend: function(item, now){ return aqSend(item, now); }, buildView: function(data, p, opts){ return buildView(data, p, opts); }, estViewed: estViewed });   /* patch ESTPDF (tests: the portal's copy) */
+Object.assign(exports._core, { receiptSweep: receiptSweep, approvalNeeded: approvalNeeded, janReplay: janReplay, jobPaidOffAt: jobPaidOffAt, glCustomerKind: glCustomerKind, aqSend: function(item, now){ return aqSend(item, now); }, aqSendHold: function(item, now){ return aqSendHold(item, now); }, pauseHoldOn: pauseHoldOn, PAUSE_HELD_SAY: PAUSE_HELD_SAY, buildView: function(data, p, opts){ return buildView(data, p, opts); }, estViewed: estViewed });   /* patch ESTPDF (tests: the portal's copy) */
 Object.assign(exports._core, { releaseScheduled: releaseScheduled, sendScheduled: sendScheduled, cqHoldsKind: cqHoldsKind, kvListRead: kvListRead });   /* patch CUSTQUIET */
 Object.assign(exports._core, { claimHelpAction: claimHelpAction, chWords: chWords, chAttach: chAttach });   /* patch CLAIMHELP */
 Object.assign(exports._core, { commercialKind: commercialKind, payAppFormat: payAppFormat, payAppsView: payAppsView, PAYFMT: PAYFMT });   /* patch PORTALKIND2 */

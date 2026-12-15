@@ -125,14 +125,16 @@ async function queue(body, who, I){
   });
   if (!r || !r.ok || !r.result) return { status: 200, out: { ok: true, id: qid, queued: true } };   /* already handled: leave it */
   if (cqHold) return { status: 200, out: { ok: true, id: qid, queued: true, sent: false, scheduled: true, releaseAt: r.result.releaseAt, say: CQ.SAY, auto: auto } };   /* patch CUSTQUIET */
-  const sent = await I.aqSend(r.result, now);
+  const sent = I.aqSendHold ? await I.aqSendHold(r.result, now) : await I.aqSend(r.result, now);   /* patch WELCOMEAPPR item 4: skipped by data-entry mode → held, never "sent" */
   await I.kvListUpdate(I.AQ_KEY, function(l){
     const x = l.find(function(y){ return s(y.id) === qid; }); if (!x || x.claim !== claim) return null;
+    if (sent.pauseHeld && I.pauseHoldOn) { I.pauseHoldOn(x, { by: 'Automatic (' + auto + ')', email: '', role: 'auto', at: new Date().toISOString(), auto: true }, new Date().toISOString()); return { list: l, check: function(){ return true; } }; }
     if (sent.ok) { x.status = 'sent'; x.sentAt = new Date().toISOString(); x.sentBy = 'Automatic'; x.lastError = ''; }
     else { x.status = 'waiting'; x.lastError = sent.error; x.approvals = (x.approvals || []).filter(function(a){ return !a.auto; }); }
     x.updatedAt = new Date().toISOString();
     return { list: l, check: function(){ return true; } };
   });
+  if (sent.pauseHeld) return { status: 200, out: { ok: true, id: qid, queued: true, sent: false, held: true, pauseHeld: true, auto: auto } };   /* WELCOMEAPPR item 4 */
   return { status: 200, out: { ok: true, id: qid, queued: !sent.ok, sent: !!sent.ok, auto: auto, error: sent.ok ? '' : sent.error } };
 }
 module.exports = { KINDS: KINDS, handles: handles, queue: queue };

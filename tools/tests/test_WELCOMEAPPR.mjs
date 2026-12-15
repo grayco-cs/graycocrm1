@@ -5,7 +5,10 @@
 //   A  server: a new job's portal invite and the "Welcome to GrayCo" message → an ✅ Approvals card for an admin, NOT sent (data-entry mode
 //      on); Approve (day) → sent; Approve at night → scheduled, sent at 7 AM; Don't send → kept as rejected (archived, never deleted);
 //      every other automatic customer text / e-mail stays paused; a keyed-in job makes no card; the PM and a superintendent cannot approve
-//      it; from Jan 1 the normal rules again.
+//      it (an admin or the office may — owner answer 12/15); from Jan 1 the normal rules again.
+//   A9 a new customer's job reaching estimating / a staff "Send welcome" → a welcome card too (not for keyed-in jobs or known customers).
+//   A10 item 4: another customer card approved in data-entry mode is "✅ Approved — held until Jan 1 (data-entry mode)", never "sent";
+//      it goes when the pause ends (7 AM Jan 1 — quiet hours kept), once; an out-of-date one → "expired, not sent".
 //   B  page (desktop 1440 + phone 390): the 👷 PM panel on a portal job (not on a job whose customer never signed in, not for a
 //      superintendent), its quick actions open the existing tools, the To-Do nudge, the ✅ Approvals row shows the job + message, fits 390.
 // Failure details never print a customer's phone or e-mail.
@@ -33,6 +36,7 @@ const AQ = () => { const v = W.get('gc_approval_queue'); return Array.isArray(v)
 const card = id => AQ().find(x => x.id === id);
 const mailsTo = e => W.RESEND.filter(m => m && [].concat(m.to || []).join(',').toLowerCase().includes(e));
 W.STAFF_TOKENS['Bearer good-super'] = 'super.sample@grayco-cs.com';
+W.STAFF_TOKENS['Bearer good-office'] = 'office.sample@grayco-cs.com';
 const appr = (tok, op, id, extra) => W.handlerCall('portal', Object.assign({ action: 'approval', op, id }, extra || {}), { Authorization: 'Bearer ' + tok });
 function job(id, name, client, email, extra){ return Object.assign({ id, name, client, clientEmail: email, clientPhone: '901-555-01' + String(id.length).padStart(2, '0'), address: '7 ' + name + ' Ln, Memphis, TN 38103', pm: S.pm.name, status: 'bidding', createdAt: new Date(Date.now() - 3600e3).toISOString(), created: new Date().toISOString().slice(0, 10) }, extra || {}); }
 function world(){
@@ -41,7 +45,8 @@ function world(){
   const ps = W.get('projects');
   ps.push(job('PNEW1', 'Newman Kitchen', 'Nora Newman', NORA), job('PNEW2', 'Other Porch', 'Otto Other', OTTO), job('POLD1', 'Oldfield Roof', 'Olga Oldfield', 'olga.oldfield@example.com', { dataEntry: true }));
   W.put('projects', ps);
-  const us = W.get('users'); us.push({ id: 'U9', name: 'Sam Super', email: 'super.sample@grayco-cs.com', role: 'Superintendent', active: true }); W.put('users', us);
+  const us = W.get('users'); us.push({ id: 'U9', name: 'Sam Super', email: 'super.sample@grayco-cs.com', role: 'Superintendent', active: true }, { id: 'U8', name: 'Olive Office', email: 'office.sample@grayco-cs.com', role: 'Office', active: true }); W.put('users', us);
+  W.TABLES.gc_staff.push({ email: 'office.sample@grayco-cs.com', name: 'Olive Office', role: 'office', active: true });
   W.TABLES.gc_staff.push({ email: 'super.sample@grayco-cs.com', name: 'Sam Super', role: 'staff', active: true });
   W.resetCaches(); P.reset(); try { AUTO._t.reset(); } catch (e) {}
 }
@@ -67,7 +72,7 @@ const welcomeMail = { from: 'GrayCo Construction Services <portal@grayco-cs.com>
 const sendW = () => fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer re_test_only', 'Content-Type': 'application/json' }, body: JSON.stringify(welcomeMail) });
 const wr = await GL.auto('welcome_welcome', () => CQ.run('customer', sendW, { apptWelcome: 'wi_t1' }), { pid: 'PNEW1', jobName: 'Newman Kitchen', key: 'wi_t1' });
 const wc = AQ().find(x => x.kind === 'customer_welcome' && x.jobId === 'PNEW1');
-ok(wr && wr.ok && wc && wc.status === 'waiting' && wc.meta.welcomeAppr === true && wc.meta.preselect === true && require(path.join(FN, '_lib/apprrisk.js')).riskOf(wc).level === 'low' && !require(path.join(FN, '_lib/office-kinds.js')).isOfficeKind(wc), 'the welcome becomes a waiting card for an admin (still Low risk, pre-selected; not the office\'s)', wc && wc.meta);
+ok(wr && wr.ok && wc && wc.status === 'waiting' && wc.meta.welcomeAppr === true && wc.meta.preselect === true && require(path.join(FN, '_lib/apprrisk.js')).riskOf(wc).level === 'low' && wc.officeOk === true, 'the welcome becomes a waiting card for an admin or the office (Low risk, pre-selected)', wc && wc.meta);
 ok(wc && /welcome to GrayCo/i.test(wc.text + wc.html) && wc.jobName === 'Newman Kitchen', 'the card shows the message text and the job');
 ok(mailsTo(NORA).length === 0, 'nothing was e-mailed');
 
@@ -85,10 +90,17 @@ W.RESEND.pop();
 C.queueApproval && await C.queueApproval({ id: 'appr_other_1', kind: 'payment_reminder', pid: 'PNEW1', jobName: 'Newman Kitchen', pm: null, to: NORA, subject: 'Payment reminder', html: '<p>Reminder</p>', attachments: [], meta: {} });
 r = await appr('good-admin', 'approve', 'appr_other_1');
 ok(mailsTo(NORA).length === 0, 'an admin approving another customer card (payment reminder) still reaches nobody in data-entry mode (skipped by the pause)', r.data && (r.data.error || r.status));
+const o1 = card('appr_other_1');
+ok(r.status === 200 && r.data.held === true && r.data.sent === false && o1.status === 'scheduled' && o1.pauseHeld === true && o1.heldSay === '✅ Approved — held until Jan 1 (data-entry mode)' && !o1.sentAt, 'item 4: it is NOT marked sent — "✅ Approved — held until Jan 1 (data-entry mode)"', o1 && { st: o1.status, held: o1.pauseHeld, say: o1.heldSay, data: r.data });
+ok(o1 && o1.releaseAt === new Date(P.ENDS_AT).toISOString() && /held until Jan 1/.test(JSON.stringify(o1.log || [])), 'it waits for the end of data-entry mode (logged on the card)', o1 && o1.releaseAt);
+r = await appr('good-admin', 'approve', 'appr_other_1');
+ok(r.status === 409 && /held until Jan 1/.test(r.data.error || r.data.already || JSON.stringify(r.data)), 'a second tap says it is already approved and held', r.data);
+let rel = await C.releaseScheduled({});
+ok(rel.sent === 0 && card('appr_other_1').status === 'scheduled' && mailsTo(NORA).length === 0, 'a release run while data-entry mode is still on sends nothing', rel);
 
-console.log('A4 who may approve (by role)');
+console.log('A4 who may approve (by role: an admin or the office)');
 r = await appr('good-pm', 'approve', 'appr_link_PNEW1');
-ok(r.status === 403 && card('appr_link_PNEW1').status === 'waiting', 'the job\'s PM cannot approve it (admin only)', r.status);
+ok(r.status === 403 && card('appr_link_PNEW1').status === 'waiting', 'the job\'s PM cannot approve it (admin / office only)', r.status);
 r = await appr('good-pm', 'reject', 'appr_link_PNEW1', { reason: 'x' });
 ok(r.status === 403 && card('appr_link_PNEW1').status === 'waiting', 'the PM cannot decline it either', r.status);
 r = await appr('good-super', 'approve', 'appr_link_PNEW1');
@@ -107,7 +119,7 @@ r = await appr('good-admin', 'approve', wc.id);
 const wc2 = card(wc.id);
 ok(r.status === 200 && r.data.scheduled === true && wc2.status === 'scheduled' && wc2.releaseAt === '2026-12-16T13:00:00.000Z', 'approved at 9:30 PM → scheduled for 7:00 AM', { st: wc2 && wc2.status, at: wc2 && wc2.releaseAt });
 ok(mailsTo(NORA).length === 1, 'nothing more went out at night');
-let rel = await C.releaseScheduled({});
+rel = await C.releaseScheduled({});
 ok(rel.quiet === true && mailsTo(NORA).length === 1, 'a release run at night sends nothing');
 W.setAt('2026-12-16T13:05:00Z');   /* Wed 7:05 AM Central */
 rel = await C.releaseScheduled({});
@@ -119,8 +131,58 @@ console.log('A7 Don\'t send → archived (kept as rejected), never sent');
 W.setAt('2026-12-16T16:00:00Z');
 await C.sendLink('PNEW2', {}, 'auto: new job');
 ok(card('appr_link_PNEW2') && card('appr_link_PNEW2').status === 'waiting', 'a second job → its own card');
-r = await appr('good-admin', 'reject', 'appr_link_PNEW2', { reason: 'not yet' });
-ok(r.status === 200 && card('appr_link_PNEW2') && card('appr_link_PNEW2').status === 'rejected' && mailsTo(OTTO).length === 0, 'declined → still on the list as rejected (archived), nothing sent', r.data);
+ok(card('appr_link_PNEW2').officeOk === true, 'the invite card is the office\'s too (owner answer 12/15)');
+r = await appr('good-office', 'reject', 'appr_link_PNEW2', { reason: 'not yet' });
+ok(r.status === 200 && card('appr_link_PNEW2') && card('appr_link_PNEW2').status === 'rejected' && mailsTo(OTTO).length === 0, 'the office declines it → still on the list as rejected (archived), nothing sent', r.data);
+
+console.log('A9 other welcome messages (a new customer\'s job reaching estimating, a staff "Send welcome") → cards too');
+const WL = require(path.join(FN, '_lib/welcome.js'));
+let tk = await WL.tick();
+ok(tk.paused && tk.jobWelcome && tk.jobWelcome.armed, 'first paused sweep stamps the start (jobs already in the CRM never get one)', tk.jobWelcome);
+const EVE = 'eve.estes@example.com', MIA = 'mia.manual@example.com';
+{ const ps2 = W.get('projects'); const nowI = new Date(Date.now() + 1000).toISOString();
+  ps2.push(job('PEST1', 'Estes Bath', 'Eve Estes', EVE, { status: 'estimating', createdAt: nowI, clientPhone: '' }), job('POLD2', 'Keyed Garage', 'Kim Keyed', 'kim.keyed@example.com', { status: 'estimating', createdAt: nowI, dataEntry: true, clientPhone: '' }),
+    job('PEST2', 'Second Shed', 'Nora Newman', NORA, { status: 'estimating', createdAt: nowI, clientPhone: '' }), job('PMAN1', 'Manual Fence', 'Mia Manual', MIA, { status: 'bidding', createdAt: nowI, clientPhone: '' }));
+  W.put('projects', ps2); W.resetCaches(); }
+W.setAt(new Date(Date.now() + 5000).toISOString());
+tk = await WL.tick();
+const ec = AQ().find(x => x.kind === 'customer_welcome' && x.jobId === 'PEST1');
+ok(ec && ec.status === 'waiting' && ec.meta.welcomeAppr === true && ec.officeOk === true && /welcome/i.test(ec.text + ec.html + ec.subject), 'a new customer\'s job in estimating → one "Welcome to GrayCo" card (admin or office)', { tk: tk.jobWelcome, card: ec && ec.meta });
+ok(mailsTo(EVE).length === 0, 'nothing was sent to that customer');
+ok(!AQ().some(x => x.kind === 'customer_welcome' && (x.jobId === 'POLD2' || x.jobId === 'PEST2')), 'no card for a keyed-in (data-entry) job, nor for a customer we already have (another job)');
+r = await C.sendLink('PEST1', {}, 'auto: new job');
+ok(!card('appr_link_PEST1') && /welcome/.test(String(r.skipped)), 'its portal invite makes no second card (the welcome carries the link)', r);
+tk = await WL.tick();
+ok(AQ().filter(x => x.kind === 'customer_welcome' && x.jobId === 'PEST1').length === 1, 'the next sweep makes no duplicate');
+r = await appr('good-office', 'approve', ec.id);
+ok(r.status === 200 && r.data.sent === true && card(ec.id).status === 'sent' && mailsTo(EVE).length === 1, 'the office approves it (day) → it goes, through data-entry mode', r.data);
+const man = await WL.manual({ pid: 'PMAN1' }, { admin: true, email: 'admin.sample@grayco-cs.com', name: 'Avery Admin' });
+const mc = AQ().find(x => x.kind === 'customer_welcome' && x.jobId === 'PMAN1');
+ok(mc && mc.status === 'waiting' && mc.meta.welcomeAppr === true && mailsTo(MIA).length === 0, 'a staff "Send welcome" in data-entry mode → a card, not sent', { man: man && { ok: man.ok, status: man.status, why: man.why }, mc: !!mc });
+
+console.log('A10 item 4: held cards go out when data-entry mode ends (quiet hours kept), unless out of date');
+await C.queueApproval({ id: 'appr_other_2', kind: 'payment_reminder', pid: 'PNEW1', jobName: 'Newman Kitchen', pm: null, to: NORA, subject: 'Appointment Dec 20', html: '<p>See you Dec 20</p>', attachments: [], meta: { expiresAt: '2026-12-20T15:00:00Z', expireWhy: 'the appointment time passed' } });
+r = await appr('good-admin', 'approve', 'appr_other_2');
+ok(r.data.held === true && card('appr_other_2').status === 'scheduled' && card('appr_other_2').pauseHeld === true, 'a time-sensitive card approved now → held too');
+await C.queueApproval({ id: 'appr_other_3', kind: 'payment_reminder', pid: 'PNEW1', jobName: 'Newman Kitchen', pm: null, to: NORA, subject: 'Night reminder', html: '<p>Night</p>', attachments: [], meta: {} });
+W.setAt('2026-12-17T03:30:00Z');   /* 9:30 PM Central */
+r = await appr('good-admin', 'approve', 'appr_other_3');
+ok(r.data.scheduled === true && card('appr_other_3').status === 'scheduled' && !card('appr_other_3').pauseHeld, 'approved at night → scheduled for 7 AM first');
+W.setAt('2026-12-17T13:05:00Z');
+rel = await C.releaseScheduled({});
+ok(rel.held === 1 && rel.sent === 0 && card('appr_other_3').status === 'scheduled' && card('appr_other_3').pauseHeld === true && mailsTo(NORA).length === 2, 'at 7 AM, still in data-entry mode → held until Jan 1 (not "sent")', rel);
+W.setAt('2027-01-01T06:30:00Z'); P.reset();   /* 12:30 AM Central, Jan 1: data-entry mode has ended by itself */
+ok(!(await P.isPaused({ fresh: true })), 'data-entry mode ended by itself on Jan 1');
+rel = await C.releaseScheduled({});
+ok(rel.quiet === true && mailsTo(NORA).length === 2, '12:30 AM is quiet hours — nothing goes');
+W.setAt('2027-01-01T13:05:00Z'); P.reset();   /* 7:05 AM Central */
+rel = await C.releaseScheduled({});
+const subj = mailsTo(NORA).map(m => m.subject).join(' | ');
+ok(card('appr_other_1').status === 'sent' && card('appr_other_3').status === 'sent' && /Payment reminder/.test(subj) && /Night reminder/.test(subj), 'at 7 AM on Jan 1 the held cards go out (once each)', { rel, subj });
+ok(card('appr_other_2').status === 'expired' && !/Appointment Dec 20/.test(subj) && /Expired, not sent/.test(card('appr_other_2').note), 'the out-of-date one (its appointment passed) → "expired, not sent", kept on the list', card('appr_other_2') && { st: card('appr_other_2').status, note: card('appr_other_2').note });
+const n2 = mailsTo(NORA).length; rel = await C.releaseScheduled({});
+ok(mailsTo(NORA).length === n2 && rel.sent === 0, 'a second run sends nothing again');
+W.setAt('2026-12-16T16:00:00Z'); P.reset();
 
 console.log('A8 from Jan 1: the normal rules');
 W.setAt('2027-01-05T16:00:00Z'); P.reset();
@@ -141,7 +203,7 @@ let pw = null; try { pw = require('playwright'); } catch (e) { pw = null; }
 if (!pw) ok(false, 'playwright is available');
 else {
   fs.mkdirSync(SHOTS, { recursive: true });
-  const rows = AQ().filter(x => x.meta && x.meta.welcomeAppr === true).map(x => Object.assign({}, x, { status: 'waiting' }));
+  const rows = AQ().filter(x => x.meta && x.meta.welcomeAppr === true && /^PNEW[12]$/.test(x.jobId)).map(x => Object.assign({}, x, { status: 'waiting' }));
   const page0 = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>t</title></head>
 <body style="margin:0;background:#F5F1E8;font-family:Inter,-apple-system,system-ui,sans-serif"><div style="padding:12px 16px;max-width:900px">
 <h3 style="margin:4px 0 8px">Newman Kitchen</h3>
@@ -216,7 +278,7 @@ window.__draw = function(){
 
 /* the patch */
 const IDX = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-ok(IDX.includes('__GC_PATCH_WELCOMEAPPR__') && IDX.includes('<script src="welcomeappr-ui.js"></script>') && IDX.includes('window._gcWelcomeAppr.seen(pid, v, el)') && IDX.includes('W._gcWelcomeAppr.rowHtml(r)') && IDX.includes('x.meta.welcomeAppr === true) return false;   /* patch WELCOMEAPPR: until Jan 1 an admin'), 'index.html carries the patch');
+ok(IDX.includes('__GC_PATCH_WELCOMEAPPR__') && IDX.includes('<script src="welcomeappr-ui.js"></script>') && IDX.includes('window._gcWelcomeAppr.seen(pid, v, el)') && IDX.includes('W._gcWelcomeAppr.rowHtml(r)') && IDX.includes("x.pauseHeld === true ? '✅ Approved — held until Jan 1 (data-entry mode)'") && IDX.includes("d.pauseHeld ? 'approved — held until Jan 1 (data-entry mode)'") && !IDX.includes('x.meta.welcomeAppr === true) return false;'), 'index.html carries the patch (held label; the office is not shut out)');
 const t2 = path.join(os.tmpdir(), 'wa_idx_' + process.pid + '.html'); fs.writeFileSync(t2, IDX);
 const again = require('child_process').execFileSync('python3', [path.join(ROOT, 'tools/patch_WELCOMEAPPR.py'), t2]).toString(); fs.unlinkSync(t2);
 ok(/already patched/.test(again), 'the patch is idempotent');

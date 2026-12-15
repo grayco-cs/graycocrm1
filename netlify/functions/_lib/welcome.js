@@ -145,7 +145,8 @@ function load(v){
   v = obj(v);
   return { armedAt: s(v.armedAt), pausedAt: s(v.pausedAt), base: { jobs: obj(obj(v.base).jobs), appts: obj(obj(v.base).appts) }, pend: obj(v.pend), cust: obj(v.cust),
     appts: obj(v.appts), items: arr(v.items), hints: obj(v.hints), settings: Object.assign({ newProjText: true }, obj(v.settings)), seq: +v.seq || 0,
-    apptArm: Object.assign({}, obj(v.apptArm), { at: s(obj(v.apptArm).at), seen: obj(obj(v.apptArm).seen) }) };   /* patch APPTWELCOME */
+    apptArm: Object.assign({}, obj(v.apptArm), { at: s(obj(v.apptArm).at), seen: obj(obj(v.apptArm).seen) }),   /* patch APPTWELCOME */
+    jobArm: { at: s(obj(v.jobArm).at), seen: obj(obj(v.jobArm).seen) } };   /* patch WELCOMEAPPR: job welcomes as cards in data-entry mode */
 }
 async function readState(){ const r = await _D.read(); return { st: load(r.v), at: r.at }; }
 async function change(fn){
@@ -459,6 +460,7 @@ async function tick(opts){
     out.paused = true; out.why = ps.real ? 'data-entry mode — nothing is sent, nothing waits for later' : 'the data-entry flag cannot be read';
     const pass = ps.real && !apptWelcomeOff();   /* patch APPTWELCOME: the first-appointment welcome keeps going */
     if (ps.real) await skipHeld(apptWelcomeOff() ? 'data-entry mode (APPT_WELCOME_OFF)' : 'data-entry mode', pass).catch(() => {});
+    if (ps.real && waOn()) { try { out.jobWelcome = await jobWelcomePaused(t); } catch (e) { out.jobWelcome = { ok: false, error: s(e && e.message) }; } }   /* patch WELCOMEAPPR */
     if (pass) { try { out.apptWelcome = await apptWelcomePaused(t); } catch (e) { out.apptWelcome = { ok: false, error: s(e && e.message) }; } }
     else if (ps.real) {   /* APPT_WELCOME_OFF: what is set meanwhile is "seen" — it never goes later when the switch is removed (no backlog) */
       try { const sch = arr(((await _D.data()) || {}).schedule); await change(st => { if (!st.apptArm.at) return undefined; let n = 0; sch.forEach(r => { if (r && s(r.id) && isApptRow(r) && !st.apptArm.seen[s(r.id)] && !st.appts[s(r.id)]) { st.apptArm.seen[s(r.id)] = 'set while APPT_WELCOME_OFF'; n++; } }); return n ? true : undefined; }); } catch (e) {}
@@ -750,9 +752,87 @@ async function apptWelcomePaused(t){
   return out;
 }
 
+/* ── patch WELCOMEAPPR (owner 12/15, answer: "other welcome messages (job moved to estimating …) also become approval cards until Jan 1"):
+   while ⏸ data-entry mode is on and before Jan 1, a NEW customer's job that reaches ESTIMATING (or turns green with no welcome yet) makes
+   ONE "Welcome to GrayCo" — it goes through the normal send path, so golive turns it into a ✅ Approvals card (meta.welcomeAppr: an admin
+   or the office approves; the approval passes data-entry mode once). Never for: a job made before this started (first paused run stamps
+   gc_welcome .jobArm.at), an imported / keyed-in / QuickBooks record, a customer we already have (another job, an earlier lead, an older
+   customer record, already on the welcome list), a GC / commercial customer, a job whose portal invite card already exists (one card per job). ── */
+function waOn(){ try { return !!require('./golive.js').welcomeApprOn(); } catch (e) { return false; } }
+function jobOldRec(p){ return importRec(p) || /complete|closed|paid|warranty|archiv|cancel|lost|dead|void/.test(low(p && p.status)); }
+function jobNotNew(data, st, c, job){
+  if (st.cust[s(c.id)] || c.phones.some(ph => custFind(st, { phone: ph })) || c.emails.some(em => custFind(st, { email: em }))) return 'already on the welcome list';
+  const jMs = stamp(job.createdAt || job.created), jid = s(job.id), lid = s(job.leadId || job.fromLeadId);
+  if (c.cust && !c.cust.autoAdded) {   /* a record CUSTALL made from this job / lead is not "older" */
+    const ct = stamp(c.cust.createdAt || c.cust.savedAtFirst);
+    if (isFinite(ct) ? ct < jMs - DAY : true) return 'a customer from before this job';
+  }
+  const mine = mineOf(c);
+  if (projects(data).some(p => s(p.id) !== jid && mine(p))) return 'has another job with us';
+  if (arr(data.leads).some(l => s(l.id) !== lid && s(l.projectId || l.pid || l.convertedTo) !== jid && !l.deleted && !l._deleted && !l.mergedInto && mine(l) && !(stamp(l.createdAt || l.created || l.addedAt) >= jMs - DAY))) return 'an earlier lead';
+  return '';
+}
+async function inviteCarded(pid){ try { const r = await core().kvListRead(core().AQ_KEY); return !!(r && arr(r.list).some(x => s(x.id) === 'appr_link_' + s(pid))); } catch (e) { return true; } }   /* unreadable → no card (fail closed) */
+async function jobWelcomePaused(t){
+  const out = { ok: true, queued: 0 };
+  let data; try { data = await _D.data(); } catch (e) { return { ok: false, error: 'the CRM could not be read' }; }
+  data = data || {};
+  const readable = arr(data.projects).length > 0 || arr(data.customers).length > 0;
+  const cur = await readState();
+  if (!cur.st.jobArm.at) {
+    if (!readable) return { ok: false, error: 'the CRM is empty or unreadable — not arming yet' };
+    await change(st => { if (st.jobArm.at) return undefined; st.jobArm = { at: iso(t), seen: {} }; projects(data).forEach(p => { st.jobArm.seen[s(p.id)] = 'in the CRM before'; }); return true; });
+    return Object.assign(out, { armed: true });
+  }
+  const st0 = cur.st, armMs = Date.parse(st0.jobArm.at);
+  if (!isFinite(armMs)) return { ok: false, error: 'the job-welcome stamp is unreadable' };
+  const decided = {}, plan = [];
+  for (const p of projects(data)) {
+    const pid = s(p.id);
+    if (st0.jobArm.seen[pid] || st0.base.jobs[pid]) continue;
+    if (isDead(p) || isBidding(p)) continue;
+    const ev = isEstimating(p) ? 'estimating' : isGreen(p) ? 'green' : ''; if (!ev) continue;
+    const made = stamp(p.createdAt || p.created);
+    if (!isFinite(made) || made < armMs) { decided[pid] = 'made before the welcome cards started'; continue; }
+    if (jobOldRec(p)) { decided[pid] = 'an imported / data-entry / finished job'; continue; }
+    const lead = arr(data.leads).find(l => s(l.projectId || l.pid || l.convertedTo) === pid || s(l.id) === s(p.leadId || p.fromLeadId)) || null;
+    if (lead && importRec(lead)) { decided[pid] = 'an imported / data-entry lead'; continue; }
+    const c = customerOf(data, 'job', p);
+    if (c && c.cust && importRec(c.cust)) { decided[pid] = 'an imported / data-entry customer'; continue; }
+    if (!(c && (c.phone || c.email))) { if (t - made >= PEND_DAYS * DAY) decided[pid] = 'no mobile or e-mail within 7 days'; continue; }
+    const why = jobNotNew(data, st0, c, p); if (why) { decided[pid] = why; continue; }
+    if (custKind(c, p, lead, data) === 'gc') { decided[pid] = 'GC / commercial: the portal link goes only with our bid e-mail'; continue; }
+    if (await inviteCarded(pid)) { decided[pid] = 'its portal invite card is already on ✅ Approvals'; continue; }
+    plan.push({ pid, p, c, lead, ev, emergency: emergencyOf(p) || emergencyOf(lead) });
+  }
+  if (plan.length || Object.keys(decided).length) {
+    await change(st => {
+      if (!st.jobArm.at) return undefined;
+      Object.keys(decided).forEach(pid => { if (!st.jobArm.seen[pid]) st.jobArm.seen[pid] = decided[pid]; });
+      for (const x of plan) {
+        if (st.jobArm.seen[x.pid] || st.base.jobs[x.pid]) continue;
+        if (jobNotNew(data, st, x.c, x.p)) { st.jobArm.seen[x.pid] = 'already on the welcome list'; continue; }   /* one welcome per customer ever (two jobs in one sweep too) */
+        const e = custEntry(st, x.c);
+        const ctx = { custId: x.c.id, name: x.c.name, first: x.c.first, phone: x.c.phone, email: x.c.email, pid: x.pid, leadId: x.lead ? s(x.lead.id) : '', jobName: s(x.p.name || x.p.address), emergency: !!x.emergency, by: '' };
+        const at = sendAt(t, x.emergency);
+        const it = queue(st, Object.assign({ kind: 'welcome', releaseAt: iso(at), auto: true, via: x.ev, pausePass: true, waJob: true }, ctx));
+        e.welcome = { status: 'held', itemId: it.id, at: iso(t), via: (x.ev === 'green' ? 'contract signed' : 'estimating') + ' (data-entry mode: an approval card, owner 12/15)', pid: x.pid, leadId: ctx.leadId };
+        e.jobs[x.pid] = { at: iso(t), how: 'welcome' };
+        st.jobArm.seen[x.pid] = 'welcome card queued';
+        out.queued++;
+        logC(e, '👋 Welcome queued as an approval card (' + x.ev + ': ' + clip(ctx.jobName, 40) + ')' + (at > t ? ' — ' + whyHeld(t, at) : ''));
+      }
+      return true;
+    });
+  }
+  try { out.sent = await sendDue({ data, passOnly: true }); } catch (e) { out.sendError = s(e && e.message); }
+  return out;
+}
+
 /* data-entry mode: anything still waiting is dropped (never a backlog for later) */
 async function skipHeld(why, keepPass){
-  return change(st => { let n = 0; st.items.forEach(i => { if (i.status === 'held' && !(keepPass && i.pausePass)) { i.status = 'skipped'; i.doneAt = iso(now()); i.result = { why }; n++; const e = st.cust[i.custId]; if (e && e.welcome && e.welcome.itemId === i.id) e.welcome.status = 'skipped'; } }); return n ? true : undefined; });
+  const wa = waOn();
+  return change(st => { let n = 0; st.items.forEach(i => { if (i.status === 'held' && !(keepPass && i.pausePass) && !(wa && i.pausePass && i.waJob)) { i.status = 'skipped'; i.doneAt = iso(now()); i.result = { why }; n++; const e = st.cust[i.custId]; if (e && e.welcome && e.welcome.itemId === i.id) e.welcome.status = 'skipped'; } }); return n ? true : undefined; });
 }
 
 /* ── sending what is due ── */
@@ -813,11 +893,11 @@ function archiveOld(st, t, o){
 async function deliver(it, data){
   const pz = await _D.pause();
   /* patch APPTWELCOME: in data-entry mode only the exempt first-appointment welcome goes (flag really on, not unreadable; not killed) */
-  const pass = pz.paused && !!it.pausePass && it.kind === 'welcome' && !!pz.real && !apptWelcomeOff();
-  if (pz.paused && !pass) return { ok: false, skip: true, why: apptWelcomeOff() && it.pausePass ? 'data-entry mode (APPT_WELCOME_OFF)' : 'data-entry mode' };
+  const pass = pz.paused && !!it.pausePass && it.kind === 'welcome' && !!pz.real && (it.waJob ? waOn() : !apptWelcomeOff());   /* WELCOMEAPPR: a job welcome (→ an approval card) */
+  if (pz.paused && !pass) return { ok: false, skip: true, why: it.waJob ? 'data-entry mode (the welcome card is off: WELCOME_APPR_OFF / Jan 1)' : apptWelcomeOff() && it.pausePass ? 'data-entry mode (APPT_WELCOME_OFF)' : 'data-entry mode' };
   const st = (await readState()).st;
   let a = it.apptId ? st.appts[it.apptId] : null;
-  if (it.pausePass) {   /* the appointment as it is NOW on the schedule: gone / cancelled / past → nothing (no notice-less welcome) */
+  if (it.pausePass && !it.waJob) {   /* the appointment as it is NOW on the schedule: gone / cancelled / past → nothing (no notice-less welcome) */
     const live = a ? arr(data.schedule).find(r => s(r.id) === s(a.id)) || null : null;
     if (!a || !live || rowCancelled(live) || a.status !== 'set') return { ok: false, skip: true, why: 'the appointment was cancelled or removed before the welcome went' };
     if (!(startOf(live.date, live.time) > now())) return { ok: false, skip: true, why: 'the appointment time passed before the welcome went' };
@@ -946,7 +1026,8 @@ async function manual(b, who){
   b = obj(b); who = obj(who);
   if (!canSend(who)) return { ok: false, code: 403, error: 'Only an admin, the office or a PM sends the welcome.' };
   const kind = b.kind === 'newproj' ? 'newproj' : 'welcome';
-  if ((await _D.pause()).paused) return { ok: false, code: 409, paused: true, error: 'Data-entry mode is on — nothing goes to customers until it is off.' };
+  const pz0 = await _D.pause(), waMan = pz0.paused && pz0.real && kind === 'welcome' && waOn();   /* patch WELCOMEAPPR (owner 12/15): until Jan 1 a staff "Send welcome" becomes an approval card */
+  if (pz0.paused && !waMan) return { ok: false, code: 409, paused: true, error: 'Data-entry mode is on — nothing goes to customers until it is off.' };
   let data = {}; try { data = await _D.data(); } catch (e) { return { ok: false, code: 503, error: 'The CRM could not be read just now.' }; }
   const custRec = arr(data.customers).find(x => s(x.id) === s(b.custId)) || null;
   let job = s(b.pid) ? projects(data).find(p => s(p.id) === s(b.pid)) || null : null;
@@ -962,16 +1043,18 @@ async function manual(b, who){
   await change(st => {
     const e = custEntry(st, c);
     const up = Object.keys(st.appts).map(k => st.appts[k]).filter(a => a.custId === c.id && a.status === 'set' && a.startMs > now()).sort((x, y) => x.startMs - y.startMs)[0];
-    item = queue(st, Object.assign({ kind, releaseAt: iso(now()), auto: false, apptId: kind === 'welcome' && up ? up.id : undefined }, ctx));
+    item = queue(st, Object.assign({ kind, releaseAt: iso(now()), auto: false, apptId: kind === 'welcome' && up && !waMan ? up.id : undefined }, waMan ? { pausePass: true, waJob: true } : {}, ctx));
     if (kind === 'welcome') { e.welcome = Object.assign({}, e.welcome || {}, { status: 'held', itemId: item.id, at: iso(now()), via: (e.welcome ? 'resent' : 'sent') + ' by ' + (s(who.name) || low(who.email)), by: s(who.name) || low(who.email), pid: ctx.pid }); }
     if (ctx.pid) e.jobs[ctx.pid] = e.jobs[ctx.pid] || { at: iso(now()), how: kind + ' (by hand)' };
     delete st.hints[c.id];
     logC(e, (kind === 'welcome' ? '👋 Welcome' : '🆕 New-project text') + ' sent by hand', { by: s(who.name) || low(who.email) });
     return true;
   });
-  const r = await sendDue({ data });
+  const r = await sendDue({ data, passOnly: waMan || undefined });
   const mine = r.find(x => x.id === item.id) || {};
   const st2 = (await readState()).st, y = st2.items.find(i => i.id === item.id) || {};
+  if (waMan && mine.ok && mine.january) return { ok: true, sent: false, card: true, status: 'card', say: 'Waiting on ✅ Approvals — until Jan 1 an admin or the office approves the welcome (data-entry mode).' };   /* WELCOMEAPPR */
+  if (waMan && !mine.ok) return { ok: false, code: 409, paused: true, error: 'Data-entry mode is on — the welcome could not be put on ✅ Approvals' + (y.result && y.result.why ? ' (' + y.result.why + ')' : '') + '.' };
   return { ok: !!mine.ok, sent: !!mine.ok, text: mine.text, email: mine.email, why: s(y.result && y.result.why), status: y.status, held: !!(y.result && y.result.heldTo), error: mine.ok ? '' : 'Not sent' + (y.result && y.result.why ? ' — ' + y.result.why : '') };
 }
 async function setting(b, who){
@@ -985,4 +1068,4 @@ async function covers(pid){ try { const st = (await readState()).st; return Obje
 
 module.exports = { KEY, PORTAL, tick, sendDue, reminders, handleReply, status, apptFlags, manual, setting, covers, canSend,
   compose, mailHtml, subjectOf, custKind, WORDS, sendAt, whenLabel, timeLabel, startOf, custType, pmCard, officeCard, isApptRow, isEstimating, isGreen, CONFIRM, linkOf, _D,
-  _t: { load, knownBefore, customerOf, weekend, mondayAt8, importRec, apptNotNew, apptWelcomeOff } };
+  _t: { load, knownBefore, customerOf, weekend, mondayAt8, importRec, apptNotNew, apptWelcomeOff, jobNotNew, jobWelcomePaused, waOn } };

@@ -5,8 +5,9 @@ and emails until January 1 ... as approvals to admin ... for the jobs that custo
   python3 tools/patch_WELCOMEAPPR.py [index.html]
 
   1. Loads /welcomeappr-ui.js (the 👷 PM portal panel + the "💬 Portal customer waiting" To-Do line).
-  4. ✅ Approvals: an until-Jan-1 welcome / portal-invite card is never the office's own kind (officeKind) — an admin decides it
-     (server: portal.js approvalAction + _lib/office-kinds.js). It stays Low risk (not 'owner-only').
+  4. ✅ Approvals: a card approved while ⏸ data-entry mode is on whose customer e-mail / text was not sent says
+     "✅ Approved — held until Jan 1 (data-entry mode)" (server: portal.js aqSendHold / pause.js trackSkips), not "Scheduled 7:00 AM";
+     the "Already handled" line says it too, and "expired, not sent" for a held card that went out of date.
   3. ✅ Approvals rows (rowHtml): an until-Jan-1 welcome / portal-invite card shows the job, the customer's name and the message text.
   2. The 🏠 Portal card's "last visit" answer (lastViewed → show) also tells window._gcWelcomeAppr.seen(pid, lastViewedAt, el), which draws
      the panel inside that card for the job's PM / an admin / the office. Nothing new is fetched (the card already asks once, cached 5 min).
@@ -38,9 +39,11 @@ once("    + (r.job ? '<div class=\"apx-j\">🏗 ' + esc(r.job) + '</div>' : '')\
      "    + (W._gcWelcomeAppr && W._gcWelcomeAppr.rowHtml ? W._gcWelcomeAppr.rowHtml(r) : '')   /* patch WELCOMEAPPR: the welcome / portal-invite card — who + the message */\n",
      'approvals row')
 
-once("function officeKind(x){ if(adminOnlyKind(x)) return false;",
-     "function officeKind(x){ if(adminOnlyKind(x)) return false; if(x && typeof x === 'object' && x.meta && x.meta.welcomeAppr === true) return false;   /* patch WELCOMEAPPR: until Jan 1 an admin's */",
-     'officeKind')
+W1 = "  var waits = step === 'scheduled' ? '⏰ Scheduled 7:00 AM' /* patch CUSTQUIET */ : "
+once(W1, "  var waits = step === 'scheduled' ? (x.pauseHeld === true ? '✅ Approved — held until Jan 1 (data-entry mode)' /* patch WELCOMEAPPR */ : '⏰ Scheduled 7:00 AM') /* patch CUSTQUIET */ : ", 'held label')
+
+A1 = "d.status === 'scheduled' ? 'approved (goes out at 7:00 AM)' : d.status === 'sending' ? 'being sent' : d.status === 'sent' ? 'approved' : d.status;"
+once(A1, "d.status === 'scheduled' ? (d.pauseHeld ? 'approved — held until Jan 1 (data-entry mode)' : 'approved (goes out at 7:00 AM)') : d.status === 'expired' ? 'expired, not sent' : d.status === 'sending' ? 'being sent' : d.status === 'sent' ? 'approved' : d.status;   /* patch WELCOMEAPPR */", 'already say')
 
 for old, new, label in EDITS:
     n = src.count(old)

@@ -150,7 +150,7 @@ let SAMPLE_TEXT = '', SAMPLE_SUBJECT = '';
   addAppt('S-nj', { pid: 'P-nj', date: '2026-12-15', time: '10:00', address: '4 Newjob St', source: 'schedule' }); r = await run();
   ok(!SMS.length && !MAIL.length, 'an appointment that was not set from a lead → none', { n: SMS.length });
   r = await W.manual({ op: 'send', custId: 'C-nj' }, { name: 'Pat Miller', email: EM.pat, role: 'project manager' });
-  ok(!r.ok && r.paused && !SMS.length, 'a staff "Send welcome" → still refused in data-entry mode', r);
+  ok(((!r.ok && r.paused) || (r.ok && r.card && r.sent === false)) && !SMS.length && !MAIL.length, 'a staff "Send welcome" → never sent in data-entry mode (WELCOMEAPPR: until Jan 1 it becomes an approval card)', r);
 
   console.log('5. quiet hours → deferred to 7 AM, then once');
   T = CT('2026-12-09 21:00');
