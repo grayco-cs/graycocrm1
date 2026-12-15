@@ -217,12 +217,23 @@ async function tellSub(deps, a, text){
 /* OWNWEEK (owner 12/9: "no-PO … no e-mail / push to Owners; in the CRM for the office"): the Owner tier is taken off the admins' push (the
    Executive tier keeps it); the To-Do is in the CRM; an Owner's OWN receipt still reaches them (own work) */
 function noOwners(data, list){ let own = []; try { own = require('./ownweek.js').ownerTier(data && data.users, data && (data.gc_staff || data.staff)); } catch (e) { own = []; } return (list || []).filter(function(e){ return own.indexOf(low(e)) < 0; }); }
+function quietKind(a){ return !!a && /^(personal|return)$/.test(s(a.kind0)); }   /* patch SAMEBUY2 */
 /* a new alert → the notices (one each), or the person's daily digest past N */
 async function notify(deps, a, dgN){
   const data = deps.data || {}, at = new Date(nowMs(deps)).toISOString(), core = deps.core || {};
   let office = [], admins = []; try { office = core.officeEmails(data) || []; } catch (e) {} try { admins = noOwners(data, core.adminEmails(data) || []); } catch (e) {}
   const pm = pmFor(a, data, core), N = digestN(), out = { tasks: [], push: 0, sub: false, mode: dgN > N ? 'digest' : 'single' };
   const staffKind = a.by.kind !== 'sub' && a.by.kind !== 'unknown';
+  /* patch SAMEBUY2 (owner decision 12/15): ❓ maybe personal / ↩ a return → the office To-Do + the CRM 🔔 notice (office + admins, not the
+     Owner tier) — NO phone push, nothing to the PM, the sender or a sub */
+  if (quietKind(a)) {
+    const t0 = taskOf('poguard_' + a.id, headOf(a), noteOf(a), a, at);
+    if (await todo(deps, t0)) out.tasks.push(t0.id);
+    out.bell = 0;
+    try { const to = Array.from(new Set(office.concat(admins).map(low).filter(function(e){ return /@/.test(e); })));
+      if (to.length) { const r = await (deps.bell || require('./stafftext.js').bell)(to, { kind: 'po_guard', key: 'poguard_' + a.id, title: headOf(a), body: sugLine(a) }); out.bell = (r && r.added ? r.added.length : 0); } } catch (e) {}
+    return out;
+  }
   if (dgN <= N) {
     const t1 = taskOf('poguard_' + a.id, headOf(a), noteOf(a), a, at);
     if (await todo(deps, t1)) out.tasks.push(t1.id);
@@ -280,6 +291,7 @@ async function flag(items, deps){
     fresh.forEach(function(it){
       const id = idOf(it.key); if (st.list[id]) return;   /* one alert per receipt, ever */
       const a = make(it, data, at), pk = personKey(a), dk = pk + '|' + central(Date.parse(at));
+      if (quietKind(a)) { a.mode = 'single'; a.dgN = 0; st.list[id] = a; made.push(a); return; }   /* patch SAMEBUY2: maybe personal / a return — its own To-Do + 🔔, never in a digest */
       const g = st.dg[dk] = st.dg[dk] || { n: 0, ids: [] }; g.n++; g.ids.push(id);
       a.dg = dk; a.mode = g.n > digestN() ? 'digest' : 'single'; a.dgN = g.n;
       st.list[id] = a; made.push(a); if (a.mode === 'digest') dgk[dk] = 1;

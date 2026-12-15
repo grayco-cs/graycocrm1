@@ -142,4 +142,4 @@ function judge(mail, ctx){
     known: known, maybePersonal: !known && !ctx.moneyBox, body: !papers.length && inBody, sender: who.email });
 }
 
-module.exports = { on, rowCandidate, judge, readStore, bodyReceipt, knownOf, RCPT };
+module.exports = { on, rowCandidate, judge, readStore, bodyReceipt, knownOf, RCPT, BANK_FROM };

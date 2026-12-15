@@ -141,4 +141,23 @@ await t('MONEY_RECEIPT_ALL=0 → the old behaviour: a PM\'s mailbox gives invoic
   } finally { delete process.env.MONEY_RECEIPT_ALL; }
 });
 
+await t('patch SAMEBUY2: ❓ maybe personal / ↩ return notices → the office To-Do + the CRM 🔔 only — no phone push, nothing to the PM or the sender', async () => {
+  const PG = require(FN + '/_lib/poguard.js');
+  const pushes = [], bells = [], todos = [];
+  const deps = { data: D2, bell: async (to, o) => { bells.push([to, o]); return { added: to }; },
+    core: { kvListUpdate: async (k, fn) => { const m = fn(todos.slice()); if (m && m.list) { todos.length = 0; todos.push(...m.list); } return { ok: true }; },
+      pushTo: async (to, p) => { pushes.push([to, p]); return { sent: to.length }; }, officeEmails: () => ['office@grayco-cs.com'], adminEmails: () => ['exec@grayco-cs.com'], pmOf: () => ({ email: EST, name: 'Evan Estimator' }) } };
+  const item = kind0 => ({ key: 'k-' + (kind0 || 'plain'), src: 'mail', mailId: 'MM-q' + (kind0 || 'plain'), amt: 42.5, vendor: 'Corner Store', date: '2026-12-12', by: { kind: 'pm', name: 'Pat Mason', email: PM }, kind0,
+    sug0: [{ pid: 'P3', name: 'Quill Porch', conf: 70, why: 'job name' }] });
+  for (const k of ['personal', 'return']) {
+    const out = await PG.notify(deps, PG.make(item(k), D2, '2026-12-12T10:00:00Z'), 99);   /* even past the digest count */
+    assert.strictEqual(out.push, 0); assert.strictEqual(out.bell, 2); assert.ok(!out.pm);
+  }
+  assert.strictEqual(pushes.length, 0, JSON.stringify(pushes));
+  assert.strictEqual(bells.length, 2); assert.deepStrictEqual(bells[0][0].sort(), ['exec@grayco-cs.com', 'office@grayco-cs.com']); assert.match(bells[0][1].title, /maybe personal/); assert.match(bells[1][1].title, /Return to place/);
+  assert.deepStrictEqual(todos.map(x => x.id).length, 2); assert.ok(todos.every(x => !(x.assignees || []).length), 'no PM To-Do');
+  await PG.notify(deps, PG.make(item(''), D2, '2026-12-12T10:00:00Z'), 1);
+  assert.ok(pushes.length > 0, 'an ordinary 🧾 No PO alert is unchanged (still pushes)');
+});
+
 console.log(passed + ' passed');

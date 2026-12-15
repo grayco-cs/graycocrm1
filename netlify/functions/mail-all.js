@@ -85,7 +85,7 @@ async function syncBox(box, state, match, deadline){
 }
 async function runSync(opts){
   opts = opts || {};
-  if (!G.configured()) return { ok: false, skipped: 'not set up' };
+  if (!G.configured()) { const r0 = { ok: false, skipped: 'not set up' }; try { const sw = await require('./_lib/money-box.js').sameSweep(); if (sw && sw.marked && sw.marked.length) r0.sameMarked = sw.marked.length; } catch (e) {} return r0; }   /* patch SAMEBUY2: the same-purchase pass runs on this schedule */
   const deadline = Date.now() + (opts.budgetMs || 20000);
   const boxes = await mailboxes();
   const state = (await X.get(X.STATE_KEY)) || {};
@@ -126,7 +126,8 @@ async function runSync(opts){
       if (!bg && deadline - Date.now() > 4000) await RM.drain({ budgetMs: deadline - Date.now() - 2000, max: 3 });
     }
   } catch (e) {}
-  return { ok: true, resumesQueued: resQ, synced: Object.keys(done).length, boxes: boxes.length, errors: Object.keys(done).filter(k => done[k].err).length, moneyQueued: money, sentPdfQueued: sentQ };
+  let sameMarked = 0; try { const sw = await require('./_lib/money-box.js').sameSweep(); sameMarked = (sw && sw.marked ? sw.marked.length : 0); } catch (e) {}   /* patch SAMEBUY2: after the drain — a sure second copy is never booked */
+  return { ok: true, sameMarked: sameMarked || undefined, resumesQueued: resQ, synced: Object.keys(done).length, boxes: boxes.length, errors: Object.keys(done).filter(k => done[k].err).length, moneyQueued: money, sentPdfQueued: sentQ };
 }
 
 /* links an admin made + the PM rule */

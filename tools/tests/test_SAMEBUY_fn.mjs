@@ -101,4 +101,68 @@ await t('bank lines: dates, refunds / credits negative, payments apart', () => {
   assert.deepStrictEqual(L.map(l => [l.amount, l.refund, l.payment]), [[81.23, false, false], [-10, true, false], [-42, true, false], [-500, false, true]]);
 });
 
+/* ── patch SAMEBUY2 ── */
+const memDeps = (exps, extra) => { const store = {};
+  const d = { store, kvListRead: async k => ({ list: store[k] || [] }), kvListUpdate: async (k, fn) => { const cur = JSON.parse(JSON.stringify(store[k] || [])); const m = fn(cur); if (!m || !m.list) return { ok: true, unchanged: true }; store[k] = m.list; return { ok: true }; },
+    crmData: async () => ({ expenses: exps, projects: DATA.projects }), supAccounts: async () => ({}), doneRead: async () => (d.done || {}), stmtSenders: async () => [], by: 'office@grayco-cs.com', now: Date.parse('2026-12-31T12:00:00Z') };
+  return Object.assign(d, extra || {}); };
+const REF = c => 'sb:crm-files/' + c.repeat(64) + '.pdf';
+
+await t('a DROPPED bank / card statement → kept as a statement (never booked), lines checked, ONE office notice', async () => {
+  const P = pdf(['BIG BANK BUSINESS CARD STATEMENT', 'Statement closing 12/15/2026', '12/10 THE HOME DEPOT #0999 MEMPHIS TN 81.23', '12/11 QUIKFUEL 0042 BARTLETT TN 54.00', '12/14 PAYMENT - THANK YOU -500.00']);
+  const exps = [{ id: 'E-hd', vendor: 'The Home Depot', amt: 81.23, date: '2026-12-10', invNum: 'H0101-202020', pid: 'P1', status: 'pending' }];
+  const d = memDeps(exps, { loadRef: async () => P });
+  const r = await MM.fromDrop([{ id: 'd1', ref: REF('c'), name: 'Card statement Dec.pdf', type: 'application/pdf', kind: 'statement', read: { vendor: 'Regions Bank' } }], d);
+  assert.ok(r.ok, JSON.stringify(r)); const rec = r.results[0].rec;
+  assert.strictEqual(rec.kind, 'statement'); assert.ok(rec.bank); assert.ok(!rec.si, 'never read as a bill / receipt to book');
+  assert.deepStrictEqual(rec.stmt.lines.map(l => l.status), ['match', 'none', 'payment'], JSON.stringify(rec.stmt.lines));
+  const task = (d.store.gc_office_tasks || []).find(x => x.id === 'bankstmt_' + rec.id); assert.ok(task); assert.match(task.label, /1 line with no receipt/);
+  const again = await MM.fromDrop([{ id: 'd1b', ref: REF('c'), name: 'Card statement Dec.pdf', type: 'application/pdf', kind: 'statement', read: { vendor: 'Regions Bank' } }], d);
+  assert.ok(again.results[0].already, 'the same file dropped twice → one record');
+  assert.strictEqual((d.store.gc_office_tasks || []).length, 1);
+});
+
+await t('a DROPPED supplier statement (even dropped as a bill) → kept as a supplier statement, checked, "🧾 Home Depot Pro statement — N issues"', async () => {
+  const P = pdf(['HOME DEPOT PRO ACCOUNT STATEMENT', 'Statement date 12/31/2026', '12/10/2026 Invoice H0101-202020 81.23', '12/11/2026 Invoice H0505-606060 120.00', 'Balance due 201.23']);
+  const d = memDeps(EXPS, { loadRef: async () => P });
+  const r = await MM.fromDrop([{ id: 'd2', ref: REF('d'), name: 'HD Pro statement.pdf', type: 'application/pdf', kind: 'supplier_invoice', read: { vendor: 'Home Depot Pro', total: 201.23 } }], d);
+  const rec = r.results[0].rec;
+  assert.strictEqual(rec.kind, 'statement', JSON.stringify(rec).slice(0, 300)); assert.ok(!rec.bank); assert.ok(!rec.si, 'never booked as a bill');
+  assert.strictEqual(rec.sup && rec.sup.acct, 'homedepot');
+  const task = (d.store.gc_office_tasks || []).find(x => x.id === 'supstmt_' + rec.id); assert.ok(task, JSON.stringify(d.store.gc_office_tasks));
+  assert.match(task.label, /^🧾 Home Depot Pro statement — /); assert.match(task.note, /Already paid/);
+});
+
+await t('the server pass (scheduled mail sync): an unbooked receipt that is surely in Expenses / already kept → never booked twice', async () => {
+  const exps = [{ id: 'E-snap', vendor: 'The Home Depot', amt: 64.10, date: '2026-12-09', ticketNo: 'H0404-505050', pid: 'P1', status: 'pending' },
+    { id: 'EXPM-bbbb', mailId: 'MM-bbbb', vendor: 'Lowe\'s', amt: 20.00, date: '2026-12-08', invNum: 'L-1001', pid: 'P1', status: 'pending' }];
+  const rd = (v, n, amt, dt) => ({ vendor: v, invoiceNumber: n, total: amt, invoiceDate: dt });
+  const d = memDeps(exps);
+  d.store.gc_mail_money = [
+    { id: 'MM-aaaa', kind: 'receipt', at: '2026-12-10T10:00:00Z', fromName: 'The Home Depot', si: { route: 'book', read: rd('The Home Depot', 'H0404-505050', 64.10, '2026-12-09') } },   /* snapped first → dup */
+    { id: 'MM-bbbb', kind: 'receipt', at: '2026-12-08T10:00:00Z', fromName: 'Lowe\'s', si: { route: 'book', read: rd('Lowe\'s', 'L-1001', 20, '2026-12-08') } },                          /* booked from itself → untouched */
+    { id: 'MM-cccc', kind: 'receipt', at: '2026-12-11T10:00:00Z', fromName: 'Ace', si: { route: 'match', read: rd('Ace Hardware', 'A-77', 12.5, '2026-12-11') } },                         /* first copy */
+    { id: 'MM-dddd', kind: 'receipt', at: '2026-12-11T12:00:00Z', fromName: 'Ace', si: { route: 'book', read: rd('ACE HARDWARE #12', 'A-77', 12.5, '2026-12-11') } },                     /* the same, another road → dup of MM-cccc */
+    { id: 'MM-eeee', kind: 'receipt', at: '2026-12-12T12:00:00Z', fromName: 'Ace', ret: { origNo: 'A-77' }, si: { route: 'match', read: rd('Ace Hardware', 'A-77R', 12.5, '2026-12-12') } }, /* a return: not the purchase */
+    { id: 'MM-ffff', kind: 'receipt', at: '2026-12-12T13:00:00Z', fromName: 'The Home Depot', si: { route: 'book', read: rd('The Home Depot', 'H0404-505050', 64.10, '2026-12-09') } }    /* set aside by a person → untouched */
+  ];
+  d.done = { 'MM-ffff': { done: true, skip: true } };
+  const r = await MM.sameSweep(d);
+  assert.deepStrictEqual(r.marked.sort(), ['MM-aaaa', 'MM-dddd'], JSON.stringify(r));
+  const L = d.store.gc_mail_money, by = id => L.find(x => x.id === id);
+  assert.strictEqual(by('MM-aaaa').si.route, 'dup'); assert.strictEqual(by('MM-aaaa').si.dup.expId, 'E-snap'); assert.ok(by('MM-aaaa').si.dup.same); assert.strictEqual(by('MM-aaaa').si.routeWas, 'book');
+  assert.strictEqual(by('MM-dddd').si.dup.mailId, 'MM-cccc');
+  assert.strictEqual(by('MM-bbbb').si.route, 'book'); assert.strictEqual(by('MM-eeee').si.route, 'match'); assert.strictEqual(by('MM-ffff').si.route, 'book');
+  assert.strictEqual(L.length, 6, 'no record removed');
+  const r2 = await MM.sameSweep(d); assert.deepStrictEqual(r2.marked, [], 'a second pass changes nothing');
+});
+
+await t('the server pass runs in the scheduled mail sync (no new timer) and is wired through money-box', () => {
+  const fs = require('fs');
+  const ma = fs.readFileSync(FN + '/mail-all.js', 'utf8'), mb = require(FN + '/_lib/money-box.js');
+  assert.strictEqual(typeof mb.sameSweep, 'function');
+  assert.strictEqual((ma.match(/money-box\.js'\)\.sameSweep\(\)/g) || []).length, 2, 'both ends of runSync');
+  const toml = fs.readFileSync(FN + '/../../netlify.toml', 'utf8'); assert.ok(/\[functions\."mail-all-sync"\]\s*\n\s*schedule/.test(toml), 'the existing schedule');
+});
+
 console.log(passed + ' passed');

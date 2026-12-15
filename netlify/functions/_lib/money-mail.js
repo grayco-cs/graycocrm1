@@ -333,7 +333,7 @@ function kindFromWords(mail){
    items: [{ id, name, type, size, ref, sha, srcSha, kind: sub_invoice | supplier_invoice | receipt | other, read: { vendor,
    invoiceNumber, date, dueDate, total, subtotal, tax, jobAddress, po, jobName, paid, lines } }] → { results: [{ id, mmId, rec,
    already }] }. deps = { kvListUpdate, kvListRead, crmData, doneRead, now, by } ════ */
-const DROP_KINDS = { sub_invoice: 1, supplier_invoice: 1, receipt: 1, other: 1 };
+const DROP_KINDS = { sub_invoice: 1, supplier_invoice: 1, receipt: 1, other: 1, statement: 1, bank_statement: 1, supplier_statement: 1 };   /* patch SAMEBUY2: a dropped statement */
 function dropId(it){ return 'MM-' + crypto.createHash('sha256').update('bulkdrop|' + (s(it.srcSha) || s(it.sha) || s(it.ref))).digest('hex').slice(0, 16); }
 function num(v){ const n = parseFloat(s(v).replace(/[$,\s]/g, '')); return isFinite(n) ? n : 0; }
 function ymd(v){ const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s(v)); return m ? m[0] : ''; }
@@ -404,6 +404,8 @@ async function fromDrop(items, deps){
     const id = dropId(it), have = list.find(function(x){ return x && s(x.id) === id; }) || sameFile(list, done, it);   /* patch ACCTMATCH: the same file by e-mail too */
     if (have) { out.push({ id: s(it.id), mmId: id, rec: have, already: true }); continue; }
     const k = DROP_KINDS[s(it.kind)] ? s(it.kind) : 'other', read = dropRead(it), name = s(it.name).slice(0, 160) || 'file';
+    /* patch SAMEBUY2: a dropped bank / card or supplier statement — kept as a statement (never booked), the same check and notice as an e-mailed one */
+    if (/statement$/.test(k)) { const sr = await dropStatement(it, k, read, name, id, list, deps, at); add.push(sr); out.push({ id: s(it.id), mmId: id, rec: sr }); continue; }
     const kind = k === 'receipt' || k === 'other' ? 'receipt' : 'sub_invoice';   /* "other" waits in 📥 Needs a job like a receipt (Save on a job / Not ours) */
     const type = SI().typeFor(name, it.type);
     const file = { name: name, type: type, size: Math.max(0, parseInt(it.size, 10) || 0), ref: s(it.ref), sha: s(it.sha) || s(it.ref).replace(/^.*\/|\..*$/g, '') };
@@ -412,6 +414,7 @@ async function fromDrop(items, deps){
     /* patch SHIPTO: the dropped file's own text (its ship-to / job / deliver-to lines), read again from crm-files — no AI needed */
     let shipText = '';
     if (deps.loadRef && /^(pdf|docx|doc|xlsx|xls|csv|txt)$/.test(SI().kindOf(name, type))) { try { const b = await deps.loadRef(file.ref); if (b && b.length && b.length < 15e6) shipText = s(SI().textOf(b, SI().kindOf(name, type))).slice(0, 40000); } catch (e) {} }
+    if (k !== 'receipt' && shipText && stmtLike(shipText, name, deps.stmtSenders ? await deps.stmtSenders().catch(function(){ return []; }) : [])) { const sr = await dropStatement(it, 'statement', read, name, id, list, deps, at, shipText); add.push(sr); out.push({ id: s(it.id), mmId: id, rec: sr }); continue; }   /* patch SAMEBUY2: a statement dropped as a bill is never booked as one */
     let si;
     try { si = await SI().analyze(mail, [{ name: name, type: type, ref: file.ref, hash: file.sha }], { data: data, mailList: mailList.concat(add), selfId: id, kind: kind, payee: k === 'supplier_invoice' ? 'supplier' : '', read: read, now: now, shipText: shipText }); }
     catch (e) { si = { v: 1, route: 'match', why: 'it could not be placed (' + s(e && e.message).slice(0, 80) + ')', read: read, top: [], at: at }; }
@@ -428,8 +431,71 @@ async function fromDrop(items, deps){
     const has = function(l){ return ids.every(function(i){ return l.some(function(x){ return x && s(x.id) === i; }); }); };
     const w = await deps.kvListUpdate(KEY, function(l){ const fresh = add.filter(function(r){ return !l.some(function(x){ return x && s(x.id) === r.id; }); }); return fresh.length ? { list: l.concat(fresh).slice(-KEEP), check: has } : null; });
     if (!w.ok) throw new Error('could not save them (' + (w.error || 'busy') + ')');
+    for (const r of add) { if (r.kind === 'statement' && !w.unchanged) { try { await stmtNotice(r, list.concat(add.filter(function(y){ return y !== r; })), deps); } catch (e) {} } }   /* patch SAMEBUY2 */
   }
   return { ok: true, results: out };
+}
+/* ── patch SAMEBUY2: dropped statements ── */
+function stmtLike(text, name, senders){
+  try { return !!require('./stmt-read.js').detect(text, { subject: name, fileName: name, from: '', senders: senders || [] }).yes; } catch (e) { return false; }
+}
+async function dropStatement(it, k, read, name, id, list, deps, at, text0){
+  const type = SI().typeFor(name, it.type), fk = SI().kindOf(name, type);
+  const file = { name: name, type: type, size: Math.max(0, parseInt(it.size, 10) || 0), ref: s(it.ref), sha: s(it.sha) || s(it.ref).replace(/^.*\/|\..*$/g, '') };
+  let buf = null, text = s(text0);
+  if (deps.loadRef && /^(pdf|csv|txt|xlsx|xls)$/.test(fk)) { try { buf = await deps.loadRef(file.ref); } catch (e) { buf = null; } }
+  if (!text && buf && buf.length < 15e6) { try { text = s(SI().textOf(buf, fk)); } catch (e) {} }
+  const rec = { id: id, kind: 'statement', at: at, from: '', fromName: read.vendor || name, subject: name, text: '', files: [file], skipped: [], via: 'bulk drop', by: s(deps.by).slice(0, 120), dropId: s(it.id).slice(0, 60), dropKind: k };
+  let t = null;
+  try { const SUP = require('./suppliers.js'); let accts = {}; try { accts = deps.supAccounts ? (await deps.supAccounts()) || {} : {}; } catch (e) { accts = {}; }
+    t = SUP.tag({ from: { email: s(read.vendorEmail), name: s(read.vendor) }, subject: name, text: '', date: at }, { accounts: SUP.accounts(accts), kind: 'statement', read: read, fileText: text.slice(0, 60000), at: at }); } catch (e) { t = null; }
+  const BF = require('./allreceipts.js').BANK_FROM, head = text.slice(0, 1500);
+  const bankV = BF.test(s(read.vendor)), bankT = BF.test(head), cardHead = /\b(credit\s+card|business\s+card|card\s*statement|card\s*member|visa|mastercard|american\s+express|checking|savings)\b/i.test(head);
+  /* the bank's / card's own statement lists store names (Home Depot …) — the issuer decides, not the merchants on it */
+  const bank = k === 'bank_statement' || (k !== 'supplier_statement' && (bankV || (bankT && cardHead) || (!(t && t.acct) && (bankT || !stmtLike(text, name, [])))));
+  if (bank) { try { await bankFill(rec, buf ? [{ name: name, type: type, buf: buf }] : [], list, deps); } catch (e) { rec.bank = true; rec.stmt = { bank: true, lines: [], err: s(e && e.message).slice(0, 80) }; } }
+  else {
+    let sm = { stmtDate: '', total: null, lines: [] }; try { sm = require('./stmt-read.js').summary(text); } catch (e) {}
+    rec.stmt = { text: text.slice(0, 40000), stmtDate: sm.stmtDate, total: sm.total, lines: (sm.lines || []).length, why: ['dropped as a statement'], vendor: rec.fromName, at: at };
+    if (t) { if (t.balance == null && sm.total != null) t.balance = sm.total; rec.sup = t; }
+  }
+  return rec;
+}
+/* ── patch SAMEBUY2: the server's same-purchase pass (the scheduled mail sync run — no new timer): an e-mailed / dropped receipt or supplier
+   bill that is not booked yet and is SURELY a purchase already in Expenses (or already kept from another road) → route 'dup' (never booked
+   twice; the office sees it under ⚠️ Possible duplicate). Never writes Expenses; never removes a record. */
+async function sameSweep(deps){
+  const SB = require('./samebuy.js');
+  let cur = null; try { cur = deps.kvListRead ? await deps.kvListRead(KEY) : null; } catch (e) { cur = null; }
+  const list = cur && Array.isArray(cur.list) ? cur.list.filter(Boolean) : [];
+  if (!list.length) return { checked: 0, marked: [] };
+  let done = {}; try { done = deps.doneRead ? (await deps.doneRead()) || {} : {}; } catch (e) { done = {}; }
+  let data = {}; try { data = deps.crmData ? (await deps.crmData()) || {} : {}; } catch (e) { data = {}; }
+  const exps = Array.isArray(data.expenses) ? data.expenses : [];
+  const money0 = function(x){ return x && x.si && x.si.read && x.si.read.total > 0 && (x.kind === 'receipt' || (x.kind === 'sub_invoice' && x.si.payee === 'supplier')); };
+  const asExp = function(x){ const r = x.si.read || {}; return { id: 'rec:' + s(x.id), vendor: s(r.vendor) || s(x.fromName), amt: x.ret ? -r.total : r.total, date: s(r.invoiceDate) || s(x.at).slice(0, 10), invNum: s(r.invoiceNumber), files: x.files, mailId: s(x.id), enteredAt: s(x.at), isReturn: !!x.ret }; };
+  const booked = function(x){ return exps.some(function(e){ return e && (s(e.mailId) === s(x.id) || s(e.id) === 'EXPM-' + s(x.id).replace(/^MM-/, '')); }); };
+  const marks = {}, seen = [];
+  list.slice().sort(function(a, b){ return s(a.at) < s(b.at) ? -1 : s(a.at) > s(b.at) ? 1 : 0; }).forEach(function(x){
+    if (!money0(x)) return;
+    const d = done[x.id] || {};
+    if (d.skip) return;
+    const open = x.si.route !== 'dup' && !d.done && !booked(x);
+    if (open) {
+      const hit = SB.find(asExp(x), exps.filter(function(e){ return e && s(e.mailId) !== s(x.id); }).concat(seen));
+      if (hit.sure) { const rid = /^rec:/.test(hit.sure.id) ? hit.sure.id.slice(4) : ''; marks[x.id] = rid ? { mailId: rid, why: 'the same purchase came in already (' + hit.sure.why + ')', same: true } : { expId: hit.sure.id, why: 'the same purchase is already in Expenses (' + hit.sure.why + ')', same: true }; return; }
+    }
+    if (x.si.route !== 'dup') seen.push(asExp(x));
+  });
+  const ids = Object.keys(marks);
+  if (!ids.length || !deps.kvListUpdate) return { checked: list.length, marked: [] };
+  const at = new Date(deps.now || Date.now()).toISOString();
+  await deps.kvListUpdate(KEY, function(l){
+    let ch = false;
+    l.forEach(function(x){ const m = x && marks[x.id]; if (!m || !x.si || x.si.route === 'dup') return; x.si.routeWas = x.si.route; x.si.route = 'dup'; x.si.dup = m; x.si.why = m.why; x.si.sameAt = at; ch = true; });
+    return ch ? { list: l, check: function(l2){ return ids.every(function(id){ const z = l2.find(function(y){ return y && s(y.id) === id; }); return !z || (z.si && z.si.route === 'dup'); }); } } : null;
+  });
+  return { checked: list.length, marked: ids };
 }
 /* ════ patch GCINVFIX (owner 12/4: Accounting → Needs a match listed "Sub invoice: GrayCo Construction Services · e-mailed — it does
    not say GrayCo owes it"): GrayCo's OWN customer invoices that a PM made and e-mailed to invoices@ from his @grayco-cs.com address,
@@ -521,4 +587,4 @@ function setType(list, id, payee, who){
   return { ok: true, list: l, rec: x };
 }
 module.exports = { setType, fromEmail, seenFile, kindOf, mailId, midKey, cameToOf, sameInvoice, noteCame, receiptAddrs, invoiceAddrs, kindFromWords, fromDrop, dropId, dropRead, nameMatch, sameFile, KEY, DONE_KEY: 'gc_mail_money_done',
-  pmOld, pmOwn, pmFix, pmRecheck, receiptFill, placedBy, bankFill, stmtNotice };   /* patch GCINVFIX */
+  pmOld, pmOwn, pmFix, pmRecheck, receiptFill, placedBy, bankFill, stmtNotice, dropStatement, sameSweep };   /* patch GCINVFIX */

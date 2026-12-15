@@ -210,4 +210,9 @@ async function drain(opts){
   }
   return out;
 }
-module.exports = { queue, drain, candidate, invoiceCandidate, invoiceAll, mailOf, moneyBoxes, moneyDeps, driveExporter, QKEY };
+/* patch SAMEBUY2: the server's same-purchase pass over the kept e-mailed / dropped money (called from the scheduled mail sync — no new timer) */
+async function sameSweep(opts){
+  opts = opts || {};
+  return require('./money-mail.js').sameSweep(opts.deps || moneyDeps(null, {}));
+}
+module.exports = { sameSweep, queue, drain, candidate, invoiceCandidate, invoiceAll, mailOf, moneyBoxes, moneyDeps, driveExporter, QKEY };
