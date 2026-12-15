@@ -5,6 +5,8 @@
 
   1. "Septic is own trade": the CRM's "What is this document?" guess (DOCGUESS) knows Septic before Sitework
      (the master list itself is /trades-core.js — loaded by the page, not inlined).
+  3. "Pre-bid alerts for priority 10": ⚙ 🔔 Who gets alerts gets "🚶 Pre-bid alerts — only for bids at priority [10 … 1]" (saved with the
+     rest as prebidMin, _lib/route.js; default 10 = the top priority; 1 = every bid). "Back to the defaults" → 10.
 Every step is guarded by its own new text; a second run prints "already patched".
 """
 import os, sys
@@ -17,6 +19,19 @@ STEPS = [
    "var TRADES = [['site ?work|sitework|site prep|grading|earthwork|excavat', 'Sitework'],",
    "var TRADES = [['septic|on-?site (?:waste ?water|sewage)|drain ?field|leach (?:field|line)|field lines', 'Septic'],   /* patch OWNERANS: Septic is its own trade */\n"
    "  ['site ?work|sitework|site prep|grading|earthwork|excavat', 'Sitework'],"),
+  ('3 NOTIFYROUTE prebidMin field',
+   "  var rd = d.readers || {};\n",
+   "  var pbm = +d.prebidMin || +d.prebidMinDefault || 10;   /* patch OWNERANS: pre-bid alerts only for bids at / above this priority */\n"
+   "  h += '<h4>🚶 Pre-bid alerts</h4><div class=\"big\"><label for=\"gc-nr-pbmin\"><b>Pre-bid meeting alerts only for bids at priority</b></label> <select id=\"gc-nr-pbmin\" data-nr-pbmin=\"1\">'\n"
+   "    + [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(function(n){ return '<option value=\"' + n + '\"' + (n === pbm ? ' selected' : '') + '>' + (n === 10 ? '10 (top priority only)' : n === 1 ? '1 (every bid)' : n + ' and up') + (n === (+d.prebidMinDefault || 10) ? ' (default)' : '') + '</option>'; }).join('')\n"
+   "    + '</select><span class=\"note\">The owner\\'s rule: Priority 10 bids only. Lower bids still show their meeting on the lead.</span></div>';\n"
+   "  var rd = d.readers || {};\n"),
+  ('3 NOTIFYROUTE prebidMin read',
+   "  return { targets: t, bigMoney: b ? b.value : '', readers: r };",
+   "  var pb = box.querySelector('[data-nr-pbmin]');   /* patch OWNERANS */\n  return { targets: t, bigMoney: b ? b.value : '', readers: r, prebidMin: pb ? pb.value : '' };"),
+  ('3 NOTIFYROUTE prebidMin defaults',
+   "save({ targets: {}, bigMoney: d0.bigDefault || 5000 }",
+   "save({ targets: {}, bigMoney: d0.bigDefault || 5000, prebidMin: d0.prebidMinDefault || 10 }"),
 ]
 
 def main():

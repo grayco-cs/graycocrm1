@@ -155513,6 +155513,10 @@ function html(){
   });
   h += '<h4>💰 Big money amount</h4><div class="big"><label for="gc-nr-big"><b>Owners hear about an invoice, change order or payment at or above</b></label> $<input id="gc-nr-big" type="number" min="0" step="100" value="' + esc(d.bigMoney) + '" data-nr-big="1" style="width:130px">'
     + '<span class="note">Default ' + money(d.bigDefault) + ' — change it any time. Below it: in the CRM only.</span></div>';
+  var pbm = +d.prebidMin || +d.prebidMinDefault || 10;   /* patch OWNERANS: pre-bid alerts only for bids at / above this priority */
+  h += '<h4>🚶 Pre-bid alerts</h4><div class="big"><label for="gc-nr-pbmin"><b>Pre-bid meeting alerts only for bids at priority</b></label> <select id="gc-nr-pbmin" data-nr-pbmin="1">'
+    + [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(function(n){ return '<option value="' + n + '"' + (n === pbm ? ' selected' : '') + '>' + (n === 10 ? '10 (top priority only)' : n === 1 ? '1 (every bid)' : n + ' and up') + (n === (+d.prebidMinDefault || 10) ? ' (default)' : '') + '</option>'; }).join('')
+    + '</select><span class="note">The owner\'s rule: Priority 10 bids only. Lower bids still show their meeting on the lead.</span></div>';
   var rd = d.readers || {};
   h += '<h4>📱 Mailboxes read on someone else\'s phone</h4><p class="note">One alert never goes to a mailbox AND a person who reads it — that person\'s own copy is left out.</p>';
   READ_ROWS.forEach(function(r){
@@ -155539,7 +155543,8 @@ function read(box){
   var t = {}; Array.prototype.forEach.call(box.querySelectorAll('[data-nr-sel]'), function(x){ t[x.getAttribute('data-nr-sel')] = x.value; });
   var r = {}; Array.prototype.forEach.call(box.querySelectorAll('[data-nr-rd]'), function(x){ if (!x.checked) return; var p = x.getAttribute('data-nr-rd').split('|'); (r[p[0]] = r[p[0]] || []).push(p[1]); });
   var b = box.querySelector('[data-nr-big]');
-  return { targets: t, bigMoney: b ? b.value : '', readers: r };
+  var pb = box.querySelector('[data-nr-pbmin]');   /* patch OWNERANS */
+  return { targets: t, bigMoney: b ? b.value : '', readers: r, prebidMin: pb ? pb.value : '' };
 }
 function save(body, done){
   S.msg = 'Saving…'; S.msgBad = false; paint();
@@ -155555,7 +155560,7 @@ D.addEventListener('click', function(e){
   e.preventDefault(); e.stopPropagation();
   var a = b.getAttribute('data-nr-act');
   if (a === 'save') { var v = read(BOX); if (s(v.bigMoney) !== '' && !(+v.bigMoney >= 0)) { S.msg = 'Type the big-money amount in dollars (0 or more).'; S.msgBad = true; paint(); return; } save(v, '✓ Saved — alerts follow the new choices.'); }
-  if (a === 'defaults') { var d0 = S.data || {}; save({ targets: {}, bigMoney: d0.bigDefault || 5000 }, '✓ Back to the defaults.'); }
+  if (a === 'defaults') { var d0 = S.data || {}; save({ targets: {}, bigMoney: d0.bigDefault || 5000, prebidMin: d0.prebidMinDefault || 10 }, '✓ Back to the defaults.'); }
 }, true);
 /* the Admin settings card (patch ADM's custom sections); the office's view of ⚙ Admin leaves it out (OFFICE_CUT_SECS) */
 var L = (W._gcAdmCustom = Array.isArray(W._gcAdmCustom) ? W._gcAdmCustom : []);

@@ -31,6 +31,9 @@
 const KEY = 'gc_notify_routing', TOLD = 'gc_notify_told';
 const OFFICE_BOX = 'office@grayco-cs.com';
 const BIG_DEFAULT = 5000;
+/* patch OWNERANS (owner 12/15: "Pre-bid alerts for priority 10"): pre-bid meeting alerts only for a bid at or above this ⭐ priority
+   (the lead's 1–10 priority, _lib/prio10.js — 10 = the top). A setting on ⚙ 🔔 Who gets alerts; default 10. */
+const PREBID_MIN_DEFAULT = 10;
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 function arr(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } } return Array.isArray(v) ? v : []; }
@@ -103,9 +106,10 @@ const READERS_DEFAULT = { office: ['owner1'], owner2: ['owner1'] };   /* owner 1
 
 /* the saved setting → a clean one (unknown kinds / targets dropped; a fixed kind never changes) */
 function clean(v){
-  v = obj(v); const t = obj(v.targets), out = { targets: {}, bigMoney: BIG_DEFAULT, readers: {} };
+  v = obj(v); const t = obj(v.targets), out = { targets: {}, bigMoney: BIG_DEFAULT, readers: {}, prebidMin: PREBID_MIN_DEFAULT };
   KINDS.forEach(k => { const x = s(t[k.id]); if (!k.fixed && x && k.opts.indexOf(x) >= 0 && x !== k.def) out.targets[k.id] = x; });
   const b = num(v.bigMoney); if (v.bigMoney != null && s(v.bigMoney) !== '' && b >= 0 && b <= 10000000) out.bigMoney = Math.round(b);
+  const pm = Math.round(num(v.prebidMin)); if (v.prebidMin != null && s(v.prebidMin) !== '' && pm >= 1 && pm <= 10) out.prebidMin = pm;   /* patch OWNERANS */
   const r = 'readers' in v ? obj(v.readers) : READERS_DEFAULT;
   SLOTS.forEach(m => { const l = arr(r[m]).map(s).filter((x, i, a) => SLOTS.indexOf(x) >= 0 && x !== m && a.indexOf(x) === i); if (l.length) out.readers[m] = l; });
   if (v.by) out.by = low(v.by); if (v.at) out.at = s(v.at);
@@ -213,8 +217,10 @@ async function isBig(amount){ const set = await settings(); return num(amount) >
 function view(set, owners){
   set = clean(set);
   return { kinds: KINDS.map(k => ({ id: k.id, group: k.group, label: k.label, def: k.def, target: targetOf(k.id, set), fixed: !!k.fixed,
-    opts: k.opts.map(o => ({ id: o, label: TARGETS[o] })) })), bigMoney: set.bigMoney, bigDefault: BIG_DEFAULT, readers: set.readers,
+    opts: k.opts.map(o => ({ id: o, label: TARGETS[o] })) })), bigMoney: set.bigMoney, bigDefault: BIG_DEFAULT, prebidMin: set.prebidMin, prebidMinDefault: PREBID_MIN_DEFAULT, readers: set.readers,
     slots: { owner1: !!slotEmail(owners, 1), owner2: !!slotEmail(owners, 2) }, targets: TARGETS, at: set.at || '' };   /* never an address */
 }
+/* patch OWNERANS: the saved pre-bid alert priority floor (1–10, default 10) */
+async function prebidMin(){ try { return (await settings()).prebidMin || PREBID_MIN_DEFAULT; } catch (e) { return PREBID_MIN_DEFAULT; } }
 function _reset(){ CACHE = null; }
-module.exports = { KEY, TOLD, OFFICE_BOX, BIG_DEFAULT, TARGETS, KINDS, READERS_DEFAULT, kindOf, clean, targetOf, route, collapse, routeNow, settings, save, once, isBig, view, slotEmail, _D, _reset };
+module.exports = { KEY, TOLD, OFFICE_BOX, BIG_DEFAULT, PREBID_MIN_DEFAULT, prebidMin, TARGETS, KINDS, READERS_DEFAULT, kindOf, clean, targetOf, route, collapse, routeNow, settings, save, once, isBig, view, slotEmail, _D, _reset };

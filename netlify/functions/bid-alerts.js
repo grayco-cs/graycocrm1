@@ -65,7 +65,7 @@ async function run(){
   }
   out.portalQueue = (await AUTO.gate('bid_portal_drafts')) || await L.flushPortal();
   /* patch BIDSITE3 I: the bid requirement reminders (bond, pre-bid, sealed delivery, prequal, questions, bid due) — 7 / 3 / 1 days, the morning-of */
-  try { const crm = crm0 || await crmLeads(), items = await L.kvGet(L.KV); out.bidReq = crm.why ? { skipped: crm.why } : await require('./_lib/bidremind.js').run({ leads: crm.leads, items: Array.isArray(items) ? items : [], skipMandatoryPreBid: staffOn }); } catch (e) { out.bidReq = { error: L.s(e && e.message) }; }   /* patch PREBID: a MANDATORY pre-bid's reminders / To-Do come from _lib/prebid.js (one set, never two) */
+  try { const crm = crm0 || await crmLeads(), items = await L.kvGet(L.KV); out.bidReq = crm.why ? { skipped: crm.why } : await require('./_lib/bidremind.js').run({ leads: crm.leads, items: Array.isArray(items) ? items : [], skipMandatoryPreBid: staffOn, prebidMin: await require('./_lib/route.js').prebidMin() }); } catch (e) { out.bidReq = { error: L.s(e && e.message) }; }   /* patch PREBID: a MANDATORY pre-bid's reminders / To-Do come from _lib/prebid.js (one set, never two) */
   /* patch PREBID (owner: "if there's mandatory pre bid meetings make sure that's an alert we see — admins, estimator or PM on the job"): the
      pre-bid meetings on open leads, Lead Inbox items and bid portal jobs — 🔔 notices, the MANDATORY ones' work-hours texts, the work-day-before
      and 7 AM reminders and the estimator's To-Do (_lib/prebid.js). Off with the staff alerts. */
