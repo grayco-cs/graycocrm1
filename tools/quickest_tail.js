@@ -180,8 +180,8 @@ function fromEst(e){
   var q = clone(e.quick) || {};
   return { id: s(e.id), pid: s(e.pid), leadId: s(e.leadId), nc: q.nc || { name: '', address: '' }, starter: s(q.starter), paper: s(e.proposalTemplate) || 'std', dirty: false,
     overview: Object.assign({ project: s(e.name), location: s(e.address), to: s(e.client), scope: s(e.scopeSummary) }, q.overview || {}),
-    sections: arr(q.sections).map(function(x){ return { trade: s(x.trade), price: s(x.price), lines: arr(x.lines).map(function(l){ return { t: s(l.t), v: Array.isArray(l.v) ? l.v.map(s) : [] }; }) }; }),
-    exc: s(q.exc), deposit: s(q.deposit), pay: q.pay || payStart(s(e.pid), s(e.proposalTemplate)), editing: {},
+    sections: arr(q.sections).map(function(x){ return { trade: s(x.trade), price: s(x.price), lines: arr(x.lines).map(function(l){ var o = { t: s(l.t), v: Array.isArray(l.v) ? l.v.map(s) : [] }; if (l.x && typeof l.x === 'object') o.x = clone(l.x); return o; }) }; }),   /* patch ESTANY */
+    exc: s(q.exc), deposit: s(q.deposit), pay: q.pay || payStart(s(e.pid), s(e.proposalTemplate)), editing: {}, review: q.review && typeof q.review === 'object' ? q.review : null,   /* patch ESTANY */
     sched: e.drawPlan && (e.drawPlan._fe || e.drawPlan.auto !== true) && Array.isArray(e.drawPlan.rows) && e.drawPlan.rows.length ? clone(e.drawPlan.rows) : null };   /* patch ESTPAYFIX: a saved schedule is kept; one never changed (auto) follows the total */   /* patch PAYTERMS */
 }
 /* patch PAYTERMS: the payment schedule — the template's default for this paper / job (PROPTERMS' plan), or the person's own rows */
@@ -213,6 +213,10 @@ function qSchedHtml(){ if (!W._gcPayTerms) return ''; qHost(); var qp = qPlan();
 function qSchedFollow(){ var b = D.querySelector('#gc-qe [data-qe-sched]'); if (!b || !W._gcPayTerms) return; var h = qSchedHtml(); if (h && b.innerHTML !== h) b.innerHTML = h; }   /* patch ESTPAYFIX: the amounts (and a default) follow the prices */
 function qSchedWhy(){ if (!W._gcPayTerms) return ''; var qp = qPlan(); if (!qp.rows) return ''; var c = W._gcPayTerms.calc(qp.rows, qp.total); return c.ok ? '' : 'Payment schedule: ' + c.why; }
 
+/* patch ESTANY: the "📎 From anything" box and the staff-only price notes (window._gcEstAny — tools/estany.js); never on the paper */
+function qeTop(st){ try { return W._gcEstAny && W._gcEstAny.top ? String(W._gcEstAny.top(st) || '') : ''; } catch (e) { warn(e); return ''; } }
+function qeTag(si, li, l){ try { return l && l.x && W._gcEstAny && W._gcEstAny.tag ? String(W._gcEstAny.tag(si, li, l) || '') : ''; } catch (e) { return ''; } }
+function qeSecTag(si, sec){ try { return W._gcEstAny && W._gcEstAny.secTag ? String(W._gcEstAny.secTag(si, sec) || '') : ''; } catch (e) { return ''; } }
 /* ══ the sheet ══ */
 function css(){
   if (D.getElementById('gc-qe-css')) return;
@@ -293,20 +297,21 @@ function lineHtml(si, li, l){
     var parts = String(l.t).split(BL);
     body = '<div class="tx" data-qe="edit" data-k="' + si + ':' + li + '" role="button" tabindex="0" aria-label="Edit line ' + (li + 1) + '">' + parts.map(function(pt, i){ return '<span class="w">' + esc(pt) + '</span>' + (i < parts.length - 1 ? '<input class="bl" data-qe-b="' + si + ':' + li + ':' + i + '" inputmode="decimal" aria-label="Number ' + (i + 1) + ' in line ' + (li + 1) + '" value="' + esc((l.v || [])[i] || '') + '">' : ''); }).join('') + '</div>';
   }
-  return '<li data-qe-line="' + si + ':' + li + '"><div class="lt"><span class="no">' + (li + 1) + '.</span><div style="flex:1;min-width:0">' + body + '</div></div>' +
+  return '<li data-qe-line="' + si + ':' + li + '"><div class="lt"><span class="no">' + (li + 1) + '.</span><div style="flex:1;min-width:0">' + body + '</div></div>' + qeTag(si, li, l) +   /* patch ESTANY */
     (ed ? '' : '<div class="la"><button type="button" data-qe="up" data-k="' + si + ':' + li + '" aria-label="Move up"' + (li ? '' : ' disabled') + '>↑</button><button type="button" data-qe="down" data-k="' + si + ':' + li + '" aria-label="Move down"' + (li < S.cur.sections[si].lines.length - 1 ? '' : ' disabled') + '>↓</button><button type="button" class="del" data-qe="del" data-k="' + si + ':' + li + '" aria-label="Remove line">✕</button></div>') + '</li>';
 }
 function secHtml(sec, si){
   return '<div class="sec" data-qe-sec="' + si + '"><div class="tr"><input data-qe-tr="' + si + '" aria-label="Trade name" value="' + esc(sec.trade) + '">' + (S.cur.sections.length > 1 ? '<button type="button" class="eb" data-qe="delsec" data-k="' + si + '" aria-label="Remove this trade section">✕</button>' : '') + '</div>' +
     '<ol class="ln">' + sec.lines.map(function(l, li){ return lineHtml(si, li, l); }).join('') + '</ol>' +
     '<button type="button" class="add" data-qe="add" data-k="' + si + '">＋ Add line</button>' +
-    '<div class="pr"><b>' + esc(sec.trade || 'Scope of work') + ' price</b><input data-qe-price="' + si + '" inputmode="decimal" aria-label="' + esc(sec.trade || 'Scope') + ' price" placeholder="$ type it" value="' + esc(sec.price) + '"></div></div>';
+    '<div class="pr"><b>' + esc(sec.trade || 'Scope of work') + ' price</b><input data-qe-price="' + si + '" inputmode="decimal" aria-label="' + esc(sec.trade || 'Scope') + ' price" placeholder="$ type it" value="' + esc(sec.price) + '"></div>' + qeSecTag(si, sec) + '</div>';   /* patch ESTANY */
 }
 function paint(){
   var o = D.getElementById('gc-qe'), st = S.cur; if (!o || !st) return;
   var y = o.querySelector('.in').scrollTop, pays = payList(), ps = papers(), stx = starters();
   var opt = function(val, t, cur){ return '<option value="' + esc(val) + '"' + (val === cur ? ' selected' : '') + '>' + esc(t) + '</option>'; };
   var h = '<div class="hd"><div style="flex:1;min-width:0"><h3>📐 ' + (st.id ? 'Estimate' : 'New estimate') + '</h3><div class="job" data-qe-head>' + esc(head()) + (st.id ? ' · saved' : '') + '</div></div><button type="button" class="x" data-qe="x" aria-label="Close">✕</button></div>' +
+    qeTop(st) +   /* patch ESTANY: 📎 From anything */
     '<div class="sec"><div class="h">Job or lead</div>' + jobSel() +
       (st.nc.on ? '<label for="gc-qe-ncn">Customer name</label><input id="gc-qe-ncn" data-qe-f="ncname" autocomplete="off" value="' + esc(st.nc.name) + '"><label for="gc-qe-nca">Job address</label><input id="gc-qe-nca" data-qe-f="ncaddr" autocomplete="off" value="' + esc(st.nc.address) + '">' : '') + '</div>' +
     '<div class="sec"><div class="h">Template</div><div class="chips" role="radiogroup" aria-label="Template">' + stx.map(function(t){ var on = t.id === st.starter; return '<button type="button" class="chip" role="radio" data-qe-st="' + esc(t.id) + '" aria-pressed="' + on + '" aria-checked="' + on + '">' + esc(t.name) + '</button>'; }).join('') + '</div>' +
@@ -407,7 +412,7 @@ function msRate(){ try { return W._gcProposalMs({ msInLines: false, msTaxAdded: 
 function build(mode){
   var st = S.cur, p = proj(st.pid), lead = leadById(st.leadId), prev = st.id ? estById(st.id) : null, at = nowIso();
   var ov = st.overview, ms = msOf(p, ov.location), rate = msRate();
-  var secs = st.sections.map(function(x){ return { trade: s(x.trade) || 'Scope of work', price: s(x.price), lines: x.lines.filter(function(l){ return s(l.t); }).map(function(l){ return { t: s(l.t), v: (l.v || []).slice(0, blanks(l.t)).map(s) }; }) }; });
+  var secs = st.sections.map(function(x){ return { trade: s(x.trade) || 'Scope of work', price: s(x.price), lines: x.lines.filter(function(l){ return s(l.t); }).map(function(l){ var o = { t: s(l.t), v: (l.v || []).slice(0, blanks(l.t)).map(s) }; if (l.x) o.x = clone(l.x); return o; }) }; });   /* patch ESTANY: x = the staff-only price note */
   var lines = secs.map(function(x, i){
     var L = { id: 'QL' + i + '-' + Date.now().toString(36), desc: x.trade, cat: x.trade, qty: 1, unit: 'LS', type: 'sub', mult: '1', quickSec: i };
     var pr = priceOf(x);
@@ -437,7 +442,7 @@ function build(mode){
     drawPlan: qp && qp.rows ? { key: qp.key, rows: clone(qp.rows), _fe: !!st.sched, by: st.sched ? 'person' : 'default', auto: !st.sched, at: at } : (prev && prev.drawPlan) || null,   /* patch PAYTERMS */
     jobState: ms ? 'MS' : '', msInLines: ms, settings: Object.assign({}, prev && prev.settings, { jobState: ms ? 'MS' : '', msContractorTax: rate * 100 }),
     source: SRC, quickEst: true, estinHold: mode !== 'send', jobMult: 'mat', useOvr: false,
-    quick: { v: 1, starter: st.starter, overview: { project: s(ov.project), location: s(ov.location), to: s(ov.to), scope: s(ov.scope) }, sections: secs, exc: s(st.exc), deposit: s(st.deposit), pay: { key: payTerms.key, days: payTerms.days, final: payTerms.final }, nc: st.nc.on ? { on: true, name: s(st.nc.name), address: s(st.nc.address) } : null, at: at, by: meName() }
+    quick: { v: 1, starter: st.starter, overview: { project: s(ov.project), location: s(ov.location), to: s(ov.to), scope: s(ov.scope) }, sections: secs, exc: s(st.exc), deposit: s(st.deposit), pay: { key: payTerms.key, days: payTerms.days, final: payTerms.final }, nc: st.nc.on ? { on: true, name: s(st.nc.name), address: s(st.nc.address) } : null, review: st.review ? clone(st.review) : null /* patch ESTANY */, at: at, by: meName() }
   });
   if (mode === 'send') e.estinNow = true;
   if (!e.pid) delete e.pid;
@@ -593,6 +598,14 @@ function editorClick(a){
   }
 }
 
+/* patch ESTANY: one template saved from a draft (⭐ Save as a template) — the same list, device copy and office copy as ✏ Edit templates */
+function saveStarter(rec){
+  if (!canEditTpl() || !rec || !s(rec.id) || !s(rec.name)) return Promise.resolve(false);
+  var cur = (S.saved && Array.isArray(S.saved.list) ? S.saved.list : savedList()).filter(function(x){ return s(x.id) !== s(rec.id); }).concat([rec]);
+  var v = { list: cur, at: nowIso(), by: meName() }; S.saved = v; lsSet(v);
+  return kvWrite(KEY, v);
+}
+
 /* ══ the doors ══ */
 /* patch PHONEEST's simple sheet is asked first by every phone 📐 Estimate door (Field estPicker, FIELDDOCS, PMFIELD, a lead) — on a phone it
    is this form now, for every estimating role */
@@ -613,7 +626,8 @@ function editorClick(a){
   if (!(PE && PE.__gcQE) || !(E3 && E3.newEst && E3.newEst.__gcQE)) { if (!hook.n) hook.n = 0; if (++hook.n < 40) later(hook, 500); }
 })();
 
-W._gcQuickEst = { want: want, open: open, close: close, build: function(){ return S.cur ? build('draft') : null; }, starters: starters, html: html, inject: inject,
+W._gcQuickEst = { want: want, open: open, close: close, build: function(){ return S.cur ? build('draft') : null; },
+  cur: function(){ return S.cur; }, repaint: function(){ paint(); }, status: status, canEditTpl: canEditTpl, paperFor: paperFor, saveStarter: saveStarter,   /* patch ESTANY */ starters: starters, html: html, inject: inject,
   state: function(){ return { want: want(), phone: phone(), role: role(), open: !!D.getElementById('gc-qe'), cur: S.cur && { id: S.cur.id, pid: S.cur.pid, leadId: S.cur.leadId, starter: S.cur.starter, paper: S.cur.paper, sections: clone(S.cur.sections), pay: S.cur.pay ? clone(S.cur.pay) : null, sched: !!S.cur.sched },   /* patch ESTPAYFIX */ saves: S.saves, sends: S.sends.slice(-10), msg: S.msg && S.msg[0] }; } };
 try { console.log('[GC] 📐 Quick estimate: job → template → lines → prices → Save (patch QUICKEST) — _gcQuickEst.state()'); } catch (e) {}
 })();

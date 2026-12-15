@@ -184,7 +184,7 @@ var MAIN = [
   ['data-pmf-a="update"', '✏️', 'Update a job', 'Stage · note · photo · next step'],
   ['data-pmf-a="photo"', '📸', 'Add photos', 'The camera — pick the job'],
   ['data-pmf-a="receipt"', '🧾', 'Snap a receipt', 'Expense + photo on a job'],
-  ['data-gcne="home"', '📐', 'New estimate', 'Paste their text or pick a template'],
+  ['data-gcne="home"', '📐', 'New estimate', 'Notes · screenshot · file → our template'],   /* patch ESTANY */
   ['data-fs-a="docs"', '📄', 'Add documents', 'Scan or pick files for a job'],
   ['data-pmf-a="appt"', '📅', 'New appointment', 'Estimate · inspection · walkthrough'],
   ['data-pmf-a="work"', '🛠', 'Schedule crew / sub', 'A crew or sub on a job'],
@@ -1289,10 +1289,13 @@ function driveHtml(){
     (tel ? '<a href="tel:' + tel + '" data-fs-dr="call">📞 Call<small>' + esc(s(p.client) || fmtPhone(tel)) + '</small></a>' : '<button type="button" class="dis" data-fs-dr="call">📞 Call<small>' + (ns ? 'No phone on the job' : 'No stop to call') + '</small></button>') +
     '<button type="button" data-ra-a="speak" data-fs-dr="voice">🎤 Voice note<small>Say it — it goes in the CRM</small></button>' +
     '<button type="button" data-fs-dr="appr">✅ Approvals<small>' + (appr ? appr + ' waiting' : 'Nothing waiting') + '</small></button></div>' +
-    '<div class="g g2"><button type="button" data-fs-dr="todo">☑ To-dos<small>' + (tdn ? tdn + ' due now' : 'Big list') + '</small></button><button type="button" data-fs-dr="leads">🧲 Leads<small>' + ldn + ' open</small></button>' + (W._gcDriveMode ? W._gcDriveMode.routeTile() : '') + '</div>';
+    (realAdmin() ? (W._gcDriveMode && W._gcDriveMode.routeTile() ? '<div class="g g2">' + W._gcDriveMode.routeTile() + '</div>' : '')   /* patch HOMETILES: the admin's ☑ / 🧲 are tiles below */
+      : '<div class="g g2"><button type="button" data-fs-dr="todo">☑ To-dos<small>' + (tdn ? tdn + ' due now' : 'Big list') + '</small></button><button type="button" data-fs-dr="leads">🧲 Leads<small>' + ldn + ' open</small></button>' + (W._gcDriveMode ? W._gcDriveMode.routeTile() : '') + '</div>');
 }
 /* patch STALEAPP: Drive mode off (the default) — ☑ To-dos and 🧲 Leads stay on the admin Home as two small rows (✅ Approvals is in the bar) */
-function offHtml(){ var tc = tdCountsM(), tdn = tc ? (tc.over || 0) + (tc.today || 0) : 0; return '<div class="g g2"><button type="button" data-fs-dr="todo">☑ To-dos<small>' + (tdn ? tdn + ' due now' : 'Big list') + '</small></button><button type="button" data-fs-dr="leads">🧲 Leads<small>' + leadsN() + ' open</small></button></div>'; }
+W._gcFsTodoDue = function(){ var tc = tdCountsM(); return tc ? (tc.over || 0) + (tc.today || 0) : 0; };   /* patch HOMETILES: the ☑ To-dos tile's count */
+function offHtml(){ if (realAdmin()) return '';   /* patch HOMETILES (owner 12/14): no big ☑ To-dos / 🧲 Leads cards on the admin Home — ☑ To-dos is a tile, 📥 Leads is a tile */
+  var tc = tdCountsM(), tdn = tc ? (tc.over || 0) + (tc.today || 0) : 0; return '<div class="g g2"><button type="button" data-fs-dr="todo">☑ To-dos<small>' + (tdn ? tdn + ' due now' : 'Big list') + '</small></button><button type="button" data-fs-dr="leads">🧲 Leads<small>' + leadsN() + ' open</small></button></div>'; }
 /* patch STALEAPP (lag): the open-leads count is worked out again only when the leads list or the filter changed (it was every paint) */
 var LDN = { l: null, n: 0, f: '', at: 0 };
 function leadsN(){ var L = null; try { L = C2().leads; } catch (e) {} var len = Array.isArray(L) ? L.length : -1; if (LDN.l === L && LDN.len === len && LDN.f === LDV.f && Date.now() - LDN.at < 60000) return LDN.n; LDN.n = leadsOf().length; LDN.l = L; LDN.len = len; LDN.f = LDV.f; LDN.at = Date.now(); return LDN.n; }
