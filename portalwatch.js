@@ -215,7 +215,7 @@ try {
       var t = ev && ev.target;
       if (t && t !== W && t.tagName) {   /* a page file that did not load */
         var src = s(t.src || t.href);
-        if (t.tagName === 'SCRIPT' && /\/assets\/index-|portal-app\.js|\/subportal\//.test(src)) { var p = ''; try { p = new URL(src, LOC.href).pathname; } catch (e) { p = src; } report('boot', 'asset:' + p, 0, 'the app script did not load'); }
+        if (t.tagName === 'SCRIPT' && /\/assets\/index-|portal-app\.js|\/subportal\//.test(src)) { var p = ''; try { p = new URL(src, LOC.href).pathname; } catch (e) { p = src; } var heal = false; try { heal = /\/assets\/index-/.test(src) && /\bbids\./.test(LOC.hostname) && !(Date.now() - (+sessionStorage.getItem('gcBidBoot') || 0) < 600000); } catch (e) {} /* patch BIDBOOT: the first miss reloads itself (subportal/index.html); only a second miss is reported */ if (!heal) report('boot', 'asset:' + p, 0, 'the app script did not load'); }
         return;
       }
       var f = s(ev && ev.filename);
