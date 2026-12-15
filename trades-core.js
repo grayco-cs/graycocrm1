@@ -64,7 +64,8 @@ const GROUPS = [
     ['glass', 'Glass & storefronts', 'Vidrio y fachadas comerciales'],
     ['below-grade', 'Below-grade waterproofing', 'Impermeabilización bajo nivel'], ['air-barrier', 'Air barriers', 'Barreras de aire'],
     ['sealants', 'Caulking & sealants', 'Calafateo y selladores'], ['traffic-coating', 'Traffic coatings', 'Recubrimientos para tráfico'],
-    ['cementitious', 'Cementitious waterproofing', 'Impermeabilización cementosa'], ['eifs', 'EIFS & stucco', 'EIFS y estuco'] ] },   /* patch ESTFIX5 */
+    ['cementitious', 'Cementitious waterproofing', 'Impermeabilización cementosa'], ['eifs', 'EIFS & stucco', 'EIFS y estuco'],
+    ['ext-paint', 'Exterior paint', 'Pintura exterior'] ] },   /* patch ESTFIX5 · patch EXTPAINT */
   { id: 'interior', en: 'Interior', es: 'Interiores', trades: [
     ['insulation', 'Insulation', 'Aislamiento'], ['drywall', 'Drywall', 'Tablaroca'], ['ceilings', 'Acoustic ceilings', 'Plafones acústicos'],
     ['paint', 'Paint', 'Pintura'], ['flooring', 'Flooring', 'Pisos'], ['epoxy', 'Epoxy floors', 'Pisos epóxicos'], ['tile', 'Tile', 'Azulejo'],
@@ -163,7 +164,7 @@ const ALIASES = {
   /* interior */
   'insulation': 'insulation', 'spray foam': 'insulation', 'drywall': 'drywall', 'sheetrock': 'drywall', 'gypsum': 'drywall', 'drywall and finish': 'drywall',
   'ceilings': 'ceilings', 'ceiling': 'ceilings', 'acoustic ceilings': 'ceilings', 'acoustical ceilings': 'ceilings', 'act': 'ceilings', 'drop ceilings': 'ceilings',
-  'paint': 'paint', 'painting': 'paint', 'painter': 'paint', 'painters': 'paint', 'interior paint': 'paint', 'exterior paint': 'paint', 'coatings': 'paint',
+  'paint': 'paint', 'painting': 'paint', 'painter': 'paint', 'painters': 'paint', 'interior paint': 'paint', 'exterior paint': 'ext-paint', 'exterior painting': 'ext-paint', 'exterior painter': 'ext-paint', 'exterior painters': 'ext-paint', 'pintura exterior': 'ext-paint', 'coatings': 'paint',
   'flooring': 'flooring', 'floors': 'flooring', 'floor': 'flooring', 'carpet': 'flooring', 'lvp': 'flooring', 'lvt': 'flooring', 'hardwood': 'flooring', 'vinyl flooring': 'flooring',
   'epoxy': 'epoxy', 'epoxy floors': 'epoxy', 'epoxy flooring': 'epoxy', 'epoxy floor': 'epoxy',
   'tile': 'tile', 'tiles': 'tile', 'ceramic tile': 'tile',
@@ -302,7 +303,7 @@ function groups(vocab, kind){
 }
 function chips(vocab, kind){ const out = []; groups(vocab, kind).forEach(g => g.trades.forEach(t => out.push(t.en))); return out; }
 /* patch TRADELIC: the two plumbing trades are one family for matching (a "Plumbing" job finds both; the license rule decides invites) */
-const FAMILY = { 'plumbing-new': 'plumbing' };
+const FAMILY = { 'plumbing-new': 'plumbing', 'ext-paint': 'paint' };   /* patch EXTPAINT: Exterior paint matches Paint */
 const fam = ids => ids.map(id => FAMILY[id] || id);
 function same(a, b, vocab){ const x = fam(canon(a, vocab).ids); if (!x.length) return false; const y = fam(canon(b, vocab).ids); return x.some(id => y.indexOf(id) > -1); }
 /* ── patch TRADELIC (owner 12/10): Electrical, HVAC and new-construction Plumbing need the sub's state contractor license on file
