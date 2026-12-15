@@ -22,7 +22,7 @@ import { BnStaff, BnBadge, BnSubBanner, BnBell } from './BidNotes.jsx';   // pat
 import { CrmMatches, CrmExtras, applyFill, staffIdOf } from './BsFill.jsx';
 import { SignupFix, sfShows } from './SignupFix.jsx';   // patch DENYREASON: what to fix after a denied sign-up + Send it back   // patch BSFILL: the new-job form fills from the CRM, never a second job
 import { setCurLang, curLang, dloc, fmtDate, fmtDateTime, Tx, txOf, tradeName, tradeDict, projectTypeName, useTxStore, useStaticLang, statusName } from './i18n.jsx';   // patch BIDES: Spanish dates, lists and GrayCo's typed words
-import { LicBox, licErr, licUpload, LicDocFields, licProfileErr } from './TradeLic.jsx';   // patch TRADELIC: Electrical / HVAC / new-construction Plumbing need the license (number + file)
+import { LicBox, licErr, licUpload, LicDocFields, licProfileErr, licNeedIds } from './TradeLic.jsx';   // patch TRADELIC: Electrical / HVAC / new-construction Plumbing need the license (number + file)
 import { teRows, teApply, teBidsFor, teSuggest, teSplitTop } from './tradeEdit.js';
 import { PlanScopeStaff, PsSubScope, psSections } from './PlanScope.jsx';
 import { PsOfferCard, offersFor, offersLoose } from './PsOffer.jsx';   // patch PSOFFER: GrayCo's 💲 offer to THIS sub for one trade (Accept / Counter / Decline)   // patch PLANSCOPE: 📐 scopes from plans · coverage (staff) + the sub's sectioned scope view
@@ -2437,7 +2437,13 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
        the company description, prices and service area stay on the account it replaces, so they are not asked for here */
     if (!reacct) { setSpShowErr(true); const spE = spSignupErr(spDesc, spRows, spTerms, form.acctType); if (spE) { setError(spE); return; } }   /* patch SUBPRICE */
     if (!reacct && !areaHas(suArea)) { setSpShowErr(true); setError(Ls('Pick where you work (at least one service area, or "Will travel").', 'Escoja dónde trabaja (al menos un área de servicio, o "Viajo").')); return; }   /* patch SUBTRADES: required */
-    if (!reacct && form.acctType !== 'supplier') { const le = licErr(tradesList, lics); if (le) { setError(le); try { const el = document.querySelector('[data-lic-box]'); if (el) el.scrollIntoView({ block: 'center' }); } catch (e) { /* ignore */ } return; } }   /* patch TRADELIC: the license for Electrical / HVAC / new-construction Plumbing */
+    /* patch EDGELIC (owner 12/15: an electrician typed the license in the 📎 papers "License" line, not the License-required box → blocked):
+       a licensed trade with no file in the box uses the papers line's license (number, state, expiration, file) */
+    let licsNow = lics;
+    { const pl = (papers.lics && papers.lics[0]) || {}; if (!reacct && form.acctType !== 'supplier' && pl.file && String(pl.number || '').trim()) {
+        const add = {}; licNeedIds(tradesList).forEach(id => { const r = lics[id] || {}; const sh = r.same && lics[r.same] ? lics[r.same] : r; if (!sh.file) add[id] = { ...r, same: '', file: pl.file, number: String(pl.number).trim(), state: pl.state || r.state || '', expires: pl.exp || r.expires || '' }; });
+        if (Object.keys(add).length) { licsNow = { ...lics, ...add }; setLics(licsNow); } } }
+    if (!reacct && form.acctType !== 'supplier') { const le = licErr(tradesList, licsNow); if (le) { setError(le); try { const el = document.querySelector('[data-lic-box]'); if (el) el.scrollIntoView({ block: 'center' }); } catch (e) { /* ignore */ } return; } }   /* patch TRADELIC: the license for Electrical / HVAC / new-construction Plumbing */
     /* patch COIREAD: a paper still being read is waited for (25 s at most); a COI never holds the sign-up back for its date — read from the
        paper, typed next to it, or (not found) left blank for GrayCo to check. "I have it — will send later" never blocks. */
     let papersNow = papers;
@@ -2447,7 +2453,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
     let licenses = [];   /* patch TRADELIC: each license file goes up first; the server checks it (no license → no account) */
     if (!reacct && form.acctType !== 'supplier') {
       setBusy(true);
-      try { licenses = await licUpload(tradesList, lics); } catch (e) { setBusy(false); setError((e && e.message) || Ls('The license file did not upload. Try again.', 'El archivo de la licencia no se subió. Intente otra vez.')); return; }
+      try { licenses = await licUpload(tradesList, licsNow); } catch (e) { setBusy(false); setError((e && e.message) || Ls('The license file did not upload. Try again.', 'El archivo de la licencia no se subió. Intente otra vez.')); return; }
       setBusy(false);
     }
     const profileData = {

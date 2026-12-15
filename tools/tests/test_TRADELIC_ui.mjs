@@ -149,6 +149,19 @@ let IPN = 0;
     ok('U3 with the number + PDF → account made; the license saved for electrical', !!p && docs.length === 1 && (docs[0].licTrades || []).includes('electrical') && docs[0].licNumber === 'TN-00099999', { p: !!p, docs, CALLS });
     await ctx.close(); }
 
+  { const S = { email: 'pp@samplelite.test', company: 'Sample Lite Electric', name: 'Lee Sample', trade: 'electrical' };   /* EDGELIC: the license typed in the papers "License" line only */
+    const { ctx, P } = await form(S);
+    await P.waitForSelector('[data-pp-row="lic"]', { timeout: 10000 });
+    const row = await P.$('[data-pp-row="lic"]'); const ins = await row.$$('input:not([type=file])');
+    await ins[0].fill('TN'); await ins[1].fill('Electrical'); await ins[2].fill('TN-00055555');
+    await P.setInputFiles('[data-pp="lic"]', { name: 'license.pdf', mimeType: 'application/pdf', buffer: LIC });
+    await sleep(800);
+    await P.click('button:has-text("Request Access") >> nth=-1');
+    const p = await until(() => prof(S.email), 20000);
+    const docs = await until(() => { const d = docsOf(S.email).filter(x => x.type === 'license'); return d.length ? d : null; }, 10000) || [];
+    ok('U5 license only in the papers "License" line -> account made; it covers electrical', !!p && docs.some(d => (d.licTrades || []).includes('electrical') && d.licNumber === 'TN-00055555'), { p: !!p, docs: docs.length });
+    await ctx.close(); }
+
   { const S = { email: 'pl@sampleplumb.test', company: 'Sample Plumbing Repair', name: 'Pat Sample', trade: 'plumbing' };
     const { ctx, P } = await form(S);
     await sleep(400);
