@@ -47,6 +47,18 @@ const job = { id: 'j1', postedBy: 'pm@grayco-cs.com', plansLinks: [
   { url: 'https://app.buildingconnected.com/goto/1', label: 'BC' }] };
 const out = await DO.openJob(job, { email: 'pm@grayco-cs.com' });
 ok(out.length === 1 && out[0].opened && FILES.PRIV6fffffff.open !== true, 'a job: only the Drive links subs see are opened (a hidden / staff link stays closed)', out);
+reset({ S1aaaaaaaaaa: { owner: 'pm@grayco-cs.com', driveSa: true }, S2bbbbbbbbbb: { owner: 'pm@grayco-cs.com', driveSa: true }, S3cccccccccc: { owner: 'pm@grayco-cs.com', driveSa: true } });
+for (const k in DO._seen) delete DO._seen[k];
+const jobsS = [{ postedBy: 'pm@grayco-cs.com', plansLinks: [{ url: 'https://drive.google.com/drive/folders/S1aaaaaaaaaa', label: 'Plans' }, { url: 'https://drive.google.com/drive/folders/S3cccccccccc', label: 'Ours', staffOnly: true, subsVisible: false }] },
+  { postedBy: 'pm@grayco-cs.com', plansLinks: [{ url: 'https://drive.google.com/file/d/S2bbbbbbbbbb/view', label: 'Specs' }, { url: 'https://drive.google.com/drive/folders/S1aaaaaaaaaa', label: 'Plans again' }] }];
+let sw = await DO.sweep(jobsS, 4000);
+ok(FILES.S1aaaaaaaaaa.open && FILES.S2bbbbbbbbbb.open && !FILES.S3cccccccccc.open && LOG.length === 2, 'a sub loading their jobs: every Drive link they may see is opened once (a staff-only one stays closed)', { sw, LOG });
+LOG = []; sw = await DO.sweep(jobsS, 4000);
+ok(sw.length === 0 && LOG.length === 0, 'the next load: nothing asked again (remembered)');
+global.fetch0 = global.fetch; global.fetch = () => new Promise(() => {}); for (const k in DO._seen) delete DO._seen[k]; for (const k in DO._tok) delete DO._tok[k];
+const t0 = Date.now(); await DO.sweep(jobsS, 300); ok(Date.now() - t0 < 1500, 'Google slow → the sub\'s page does not wait past the limit'); global.fetch = global.fetch0;
+const SPF = require('fs').readFileSync(path.join(WT, 'netlify/functions/subportal.js'), 'utf8');
+ok(/patch DRIVEOPEN2/.test(SPF) && /driveopen\.js'\)\.sweep\(/.test(SPF), 'the portal runs it when a sub loads their jobs');
 const BH = require('fs').readFileSync(path.join(WT, 'netlify/functions/bid-hub.js'), 'utf8');
 ok((BH.match(/await driveOpen\(job, who\)/g) || []).length === 2, 'bid-hub opens them on 📢 post and on a plan link added in 📂 Manage');
 console.log('\n' + (fail ? 'FAIL' : 'PASS') + ' DRIVEOPEN ' + pass + '/' + (pass + fail)); process.exit(fail ? 1 : 0);

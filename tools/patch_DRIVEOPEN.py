@@ -42,4 +42,8 @@ n += sub(IX, "var DCK = {};",
   "var DCK = {};\n/* patch DRIVEOPEN: what the post did to the Drive links (toast) */\n"
   "W._gcDriveSaid = function(r){ var d = (r && r.drive) || []; if (!d.length) return ''; var ok = d.filter(function(x){ return x.opened; }).length, no = d.filter(function(x){ return !x.opened; });\n"
   "  return (ok ? ' · 🔓 ' + ok + ' Drive link(s) opened for subs' : '') + (no.length ? ' · ⚠ still restricted in Drive: ' + no.map(function(x){ return x.label; }).join(', ') + ' (Share → Anyone with the link → Viewer)' : ''); };", 'W._gcDriveSaid = function')
+SP_ = 'netlify/functions/subportal.js'
+n += sub(SP_, "      const pi = await planItemsFor(Object.keys(sc.jobs));   /* patch BIDFORM: the plan list's own 🔒 marks */\n",
+  "      const pi = await planItemsFor(Object.keys(sc.jobs));   /* patch BIDFORM: the plan list's own 🔒 marks */\n"
+  "      try { await require('./_lib/driveopen.js').sweep(Object.keys(sc.jobs).map(function(id){ return sc.jobs[id].data; }), 4000); } catch (e) {}   /* patch DRIVEOPEN2: their jobs' Drive links open for anyone with the link */\n", 'patch DRIVEOPEN2')
 print('patched %d' % n)

@@ -76,4 +76,19 @@ async function openJob(job, who){
   const all = Promise.all(links.map(l => open(l.url, hints.concat([l.by])).then(r => Object.assign({ url: s(l.url), label: s(l.label) }, r), () => ({ url: s(l.url), label: s(l.label), ok: false, why: 'error' }))));
   return Promise.race([all, new Promise(res => setTimeout(() => res(links.map(l => ({ url: s(l.url), label: s(l.label), ok: false, why: 'slow' }))), 9000))]);
 }
-module.exports = { fileIdOf, open, openJob, _tok: TOK };
+/* patch DRIVEOPEN2 (owner 12/15: "everyone needs to be able to get in the portal tonight … automatically able to see any Google Drive
+   links"): when a sub loads their jobs, every Drive link subs may see on those jobs is opened (jobs posted before DRIVEOPEN included).
+   Remembered per server: a link opened / already open is not asked again for 6 h, one that could not be opened for 30 min. At most
+   8 links per load, in parallel, and the sub's page never waits more than `ms` (4 s). Never a staff-only / plan-room link. */
+const SEEN = {};
+async function sweep(jobs, ms){
+  const SV = require('./subvis.js'), now = Date.now(), todo = [];
+  arr(jobs).forEach(j => { arr(j && j.plansLinks).forEach(l => { const id = l && fileIdOf(l.url); if (!id || !SV.visible(l, 'link')) return;
+    const c = SEEN[id]; if (c && c > now) return; if (todo.some(x => x.id === id)) return;
+    todo.push({ id, url: s(l.url), hints: [j.postedBy, j.lastPostedBy, j.pmEmail, l.by, 'office@grayco-cs.com'] }); }); });
+  const run = todo.slice(0, 8).map(x => open(x.url, x.hints).then(r => { SEEN[x.id] = Date.now() + (r.ok ? 6 * 3600e3 : 30 * 60e3); return Object.assign({ id: x.id }, r); },
+    () => { SEEN[x.id] = Date.now() + 30 * 60e3; return { id: x.id, ok: false, why: 'error' }; }));
+  if (!run.length) return [];
+  return Promise.race([Promise.all(run), new Promise(res => setTimeout(() => res([]), ms || 4000))]);
+}
+module.exports = { fileIdOf, open, openJob, sweep, _tok: TOK, _seen: SEEN };
