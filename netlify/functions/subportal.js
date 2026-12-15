@@ -1292,6 +1292,7 @@ async function loadKey(who, key, ctx){
     if (key === 'jobs') { const tr = who.profile && Array.isArray(who.profile.trades) ? who.profile.trades : [];   /* patch SYS2 */
       const ps = await poSync(Object.keys(sc.jobs).map(function(id){ return sc.jobs[id].data; }), { noAssign: true, by: 'bidpo-sync' });   /* patch BIDPO: the CRM's PO (never a new one from a sub's load) */
       const pi = await planItemsFor(Object.keys(sc.jobs));   /* patch BIDFORM: the plan list's own 🔒 marks */
+      try { await require('./_lib/driveopen.js').sweep(Object.keys(sc.jobs).map(function(id){ return sc.jobs[id].data; }), 4000); } catch (e) {}   /* patch DRIVEOPEN2: their jobs' Drive links open for anyone with the link */
       let psoBy = {}; try { psoBy = PSO().forSub(await PSO()._D.ofSub(sc.me), sc.me); } catch (e) { psoBy = {}; }   /* patch PSOFFER: GrayCo's 💲 offers to THIS sub (allow-listed; their own trade only) */
       return phoneGateJobs(await withSupplierMaterials((await estFill(ps.jobs, ctx)).map(function(j){   /* patch CONTACTPHONE2: no admin's phone */   /* patch BIDEST: the Senior Estimator next to the PM · patch BIDSITE3: + supplier materials */
         const myTr = require('./_lib/invonce.js').uniq([].concat.apply([], sc.invites.filter(function(r){ return s(r.job_id) === s(j.id) && r.data && !r.data.archivedAt; }).map(function(r){ return (Array.isArray(r.data.trades) ? r.data.trades : []).map(s); })));   /* patch INVONCE: every trade their company was invited for on this job */
