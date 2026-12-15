@@ -143,11 +143,11 @@ function subJobView(j, trades, planItems){
   if (v.notes) v.notes = V.notesFor(v.notes, hidLinks.concat(s(j.sourceLink) && !arr(v.plansLinks).some(function(l){ return s(l.url) === s(j.sourceLink); }) ? [{ url: j.sourceLink }] : []));
   delete v.sourceLink; delete v.leadInbox; delete v._estAuto;
   delete v.planRoom; delete v.planRoomSet;   /* patch BIDFORM: the 📐 plan room read (its document list — bid forms among them — and snippets) is staff only */
+  try { require('./_lib/specmats.js').forSub(v, j, mine); } catch (e) { delete v.specMats; delete v.specMaterials; }   /* patch SPECMATS: the materials the plans specify, for their trades (in the scope's place when none is written) */
   /* patch BIDSITE3 (owner 11/20: "never show GrayCo pricing to subs/suppliers"): no GrayCo price / cost / margin field on a job ever leaves */
   GC_PRICE_FIELDS.forEach(function(k){ delete v[k]; }); delete v.resultMailed; delete v.dueReminderAt;
   if (v.materialList) v.materialList = noPrices(v.materialList);
   try { require('./_lib/notakeoff.js').forSub(v, j); } catch (e) {} delete v.bidItemsPosted; delete v.scopeFromBidItems;   /* patch NOTAKEOFF: a scope the CRM made never shows GrayCo's takeoff quantities to a sub */
-  try { require('./_lib/specmats.js').forSub(v, j, mine); } catch (e) { delete v.specMats; delete v.specMaterials; }   /* patch SPECMATS: the materials the plans specify, for their trades (in the scope's place when none is written) */
   return v;
 }
 /* patch BIDSITE3: GrayCo's own pricing fields (an estimate's value, a budget, our bid …) — never on what a sub / supplier gets */
