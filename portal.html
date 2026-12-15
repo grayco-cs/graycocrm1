@@ -427,7 +427,24 @@ function tm(s){ var d = new Date(s); return isNaN(d) ? '' : d.toLocaleString(LAN
 function tel(p){ return 'tel:' + String(p || '').replace(/[^0-9+]/g, ''); }
 function card(title, kids, id){ return h('section', { class: 'card', id: id || null }, [title ? h('h2', { text: title }) : null].concat(kids || [])); }
 function wide(){ return window.matchMedia('(min-width: 1000px)').matches; }
-function store(k, v){ try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} }
+function store(k, v){ try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} if (k === 'gc_portal_s') keepNote(v); }
+/* patch STAYSIGNEDIN (owner 12/15: "Make sure everyone that signs in once stays signed in"): iPhone Safari erases a site's storage after
+   7 days of Safari use without a visit (and a full phone can too) — the customer / sub then met the sign-in although nobody signed them
+   out. The server keeps a sealed backup of this device's session in a cookie this page cannot read (HttpOnly, only sent to
+   portal-access); with the storage empty the page asks for it back once, and the server hands it back only while the session is
+   still good by the same check every call makes. Sign out removes it. No timer: on a sign-in, and at most once a week on an open. */
+var KEEP_AT = 'gc_portal_kat';
+function keepCall(action, s0){
+  var hd = { 'Content-Type': 'application/json' }; if (s0) hd['x-portal-session'] = s0;
+  return fetch(ACC, { method: 'POST', headers: hd, body: JSON.stringify({ action: action }), cache: 'no-store', credentials: 'same-origin' })
+    .then(function(r){ return r.json().catch(function(){ return {}; }); });
+}
+function keepNote(v){
+  if (window.__GC_PREVIEW__ || PREVIEW) return;
+  try { if (v) localStorage.setItem(KEEP_AT, String(Date.now())); else localStorage.removeItem(KEEP_AT); } catch (e) {}
+  keepCall(v ? 'keep-set' : 'keep-forget', v || '').catch(function(){});
+}
+function keepSlide(){ var at = 0; try { at = +localStorage.getItem(KEEP_AT) || 0; } catch (e) {} if (session && Date.now() - at > 7 * 864e5) keepNote(session); }
 
 function post(fn, body, extra){
   var hd = { 'Content-Type': 'application/json' };
@@ -461,7 +478,8 @@ $('signOut').addEventListener('click', function(){
   var s0 = session;
   store('gc_portal_s', ''); store('gc_portal_t', ''); store('gc_portal_dev', ''); store('gc_portal_app', ''); store('gc_portal_must', ''); session = ''; token = '';   /* patch PORTALAPP: also the app's device session */   /* OWNANS: + the set-your-password flag */
   try { if (navigator.clearAppBadge) navigator.clearAppBadge().catch(function(){}); } catch (e) {}
-  post(ACC, { action: 'signout' }, { session: s0 }).then(function(){ location.replace(location.pathname); }, function(){ location.replace(location.pathname); });
+  var gone = function(){ location.replace(location.pathname); };
+  keepCall('signout', s0).then(gone, gone);   /* patch STAYSIGNEDIN: the same signout, with the cookie, so the device's backup goes too */
 });
 paintLang();
 
@@ -718,13 +736,14 @@ function startCustomer(){
   if (session && !token && mustSetPw()) return setPwStep();   /* patch OWNANS: no portal until they pick their own password */
   if (session && !token) {
     return acc('c-jobs').then(function(r){
+      if (!r.data.ok && transient(r)) return reconnect(startCustomer);   /* patch STAYSIGNEDIN: a 429 / 5xx / no answer kept the sign-in? it signed the customer out */
       if (!r.data.ok) { store('gc_portal_s', ''); session = ''; return notActive(r.data.error); }
       JOBS = r.data.jobs || []; SCHED2W = r.data.sched2w || null;   /* patch SCHEDSYNC */
       var want = /[#&]job=([A-Za-z0-9_.:-]{1,80})/.exec(location.hash || '');
       if (want && JOBS.some(function(j){ return j.id === want[1]; })) { PID = want[1]; return loadView(); }
       if (JOBS.length === 1) { PID = JOBS[0].id; return loadView(); }
       picker();
-    }, function(){ notActive(tr('loadFail')); });
+    }, function(){ reconnect(startCustomer); });   /* patch STAYSIGNEDIN: no signal → still signed in, tried again (was a dead end) */
   }
   return loadView();
 }
@@ -1827,7 +1846,7 @@ function reconnect(again){
 function sessionBoot(){
   whoami(session, 2).then(function(x){
     var r = x.r;
-    if (r.data && r.data.ok) return route(r.data.kind);
+    if (r.data && r.data.ok) { keepSlide(); return route(r.data.kind); }   /* patch STAYSIGNEDIN */
     if (!ended(r)) return reconnect(sessionBoot);   /* patch SUBSESS: a hiccup, not a sign-out */
     var disk = ''; try { disk = localStorage.getItem('gc_portal_s') || ''; } catch (e) {}
     if (!disk || disk === x.s) { store('gc_portal_s', ''); if (APPMODE) store('gc_portal_app', ''); }   /* patch PORTALAPP: signed out from the office → the sign-in, then remembered again */
@@ -1858,7 +1877,21 @@ else if (token) {
   }, function(){ reconnect(boot); });   /* patch SUBSESS: no signal → keep everything, try again (was: the customer page, "not active") */
 } else if (session) sessionBoot();
 else if (inviteOf()) signup();   /* patch SUBSIGNUP: a job invite opens the sign-up */
-else signin();
+else restoreThenSignin();   /* patch STAYSIGNEDIN: was signin() */
+}
+/* patch STAYSIGNEDIN: nothing in this browser's storage → the device's backup (if the server still takes it), else the sign-in */
+function restoreThenSignin(){
+  if (window.__GC_PREVIEW__ || PREVIEW || !/(?:^|;\s*)gc_pkeep_on=1(?:;|$)/.test(document.cookie || '')) return signin();   /* no backup on this device: no call */
+  var done = false, t = setTimeout(function(){ if (!done) { done = true; signin(); } }, 8000);
+  keepCall('keep-restore').then(function(j){
+    if (done) return; done = true; clearTimeout(t);
+    if (j && j.ok && typeof j.session === 'string' && /^[A-Za-z0-9_-]{20,80}$/.test(j.session) && !session) {
+      session = j.session; token = '';
+      try { localStorage.setItem('gc_portal_s', session); localStorage.setItem(KEEP_AT, String(Date.now())); if (APPMODE) localStorage.setItem('gc_portal_app', session); } catch (e) {}
+      return sessionBoot();
+    }
+    signin();
+  }, function(){ if (!done) { done = true; clearTimeout(t); signin(); } });
 }
 /* patch PORTALAPP: the installed app's first open (iPhone: its own storage) trades the install's one-time code for
    this app's own device session; an app opened with only the link gets one too (so "Sign out all devices" reaches it) */

@@ -168,7 +168,7 @@ await t('device session slides: an open renews it to a year from now', async () 
   TABLES.gc_portal_session.push(plain); const ex = plain.expires_at;
   const sx = tok(); plain.id = sha(sx);
   await callA({ action: 'whoami' }, { 'x-portal-session': sx }); await new Promise(r => setTimeout(r, 30));
-  assert.strictEqual(plain.expires_at, ex, 'a normal 30-day browser session is unchanged (no other security change)');
+  assert.ok(plain.expires_at !== ex && Date.parse(plain.expires_at) - Date.now() > 360 * 864e5, 'patch STAYSIGNEDIN (owner 12/15): a browser-tab customer session slides a year from each use too (was: unchanged 30 days)');
 });
 let sB = '';
 await t("another customer's session cannot read this customer's job (view / app numbers)", async () => {

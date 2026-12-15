@@ -7317,6 +7317,9 @@ html.gcl-leads:not(.gcl-classic-ok) #gcx-ldel-bar { display: none !important; }
    4. __GC_PATCH_STAYIN__ STAYIN (owner 12/9: "Keep employees signed in always field and app"): no idle
       sign-out. A person is signed out only by Sign out, by an admin (Lock / TERMINATE / Sign out
       everywhere / off the staff list) or when the sign-in service says the sign-in really ended.
+   5. __GC_PATCH_STAYSIGNEDIN__ STAYSIGNEDIN (owner 12/15): staff who are not hourly (the server's pay-record check, staykeep.js)
+      also get a sealed backup of this device's sign-in (restored when the browser erased its storage) and a silent
+      renewal + one resend on a 401. Hourly people: exactly as before.
    This block runs before every other script, so nothing can talk to the
    database before it is in place.
    ════════════════════════════════════════════════════════════════════════════ */
@@ -7362,6 +7365,7 @@ function fromAuth(j, prev){
     expires_at: j.expires_at || Math.floor(now() / 1000) + (j.expires_in || 3600),
     email: low(u.email || (prev && prev.email)), uid: u.id || (prev && prev.uid) || '',
     role: prev ? prev.role : '', roleKnown: prev ? !!prev.roleKnown : false, marketing: prev ? !!prev.marketing : false,   /* patch MM */
+    long: prev ? prev.long === true : false,   /* STAYSIGNEDIN: the server said "not hourly" (staykeep keep) */
     validatedAt: now()
   };
 }
@@ -7386,6 +7390,62 @@ function authPost(path, body, token, cap){
     .then(function(r){ return r.text().then(function(t){ end(); var j = null; try { j = JSON.parse(t); } catch (e) {} return { ok: r.ok, status: r.status, json: j || {} }; }, net); }, net);
 }
 var RENEW_CAP = 6000;   /* EVE1208 cap: the sign-in renewal's hard limit per try */
+/* ── STAYSIGNEDIN (owner 12/15) ──────────────────────────────────────────────
+   keepNote(): after a sign-in / renewal, the new sign-in goes to staykeep (keep) — the server decides by the pay record
+   whether this person keeps a backup (S.long). keepForget(): Sign out & co. restore(): the CRM opened with nothing in
+   storage → the backup, renewed and re-checked by the server. again401(): a 401 → renewed once and sent again (S.long only). */
+var KEEP_FN = '/.netlify/functions/staykeep', OUT = 'gc_auth_out', keptRt = '', restoring = false;
+function keepPost(body, token){
+  var h = { 'Content-Type': 'application/json' }; if (token) h.Authorization = 'Bearer ' + token;
+  return nativeFetch(KEEP_FN, { method: 'POST', headers: h, body: JSON.stringify(body), credentials: 'same-origin', cache: 'no-store' })
+    .then(function(r){ return r.json().then(function(j){ return { status: r.status, json: j || {} }; }, function(){ return { status: r.status, json: {} }; }); });
+}
+function keepNote(){
+  try {
+    if (!S || !S.refresh_token || S.refresh_token === keptRt || !/^https?:$/.test(location.protocol)) return;
+    var day = new Date().toISOString().slice(0, 10);
+    try { if (S.long === false && localStorage.getItem('gc_auth_keepchk') === day) return; localStorage.setItem('gc_auth_keepchk', day); } catch (e) {}   /* hourly / no pay type: asked again once a day (a change of pay type), not at every renewal */
+    var rt = S.refresh_token; keptRt = rt;
+    keepPost({ action: 'keep', app: 'crm', refresh_token: rt }, S.access_token).then(function(r){
+      if (!S || S.refresh_token !== rt) return;
+      if (r.status === 200 && r.json && r.json.ok === true) {
+        var was = S.long === true; S.long = r.json.long === true; store(S);
+        if (S.long && !was) { try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function(){}); } catch (e) {} }
+      } else if (r.status >= 500 || r.status === 0) keptRt = '';   /* not saved: the next renewal tries again */
+    }, function(){ keptRt = ''; });
+  } catch (e) {}
+}
+function keepForget(){
+  keptRt = '';
+  try { localStorage.setItem(OUT, '1'); } catch (e) {}
+  try { if (/^https?:$/.test(location.protocol)) keepPost({ action: 'forget', app: 'crm' }).catch(function(){}); } catch (e) {}
+}
+function restore(){
+  var out = ''; try { out = localStorage.getItem(OUT) || ''; } catch (e) {}
+  if (out === '1' || !/^https?:$/.test(location.protocol) || !window.fetch || !/(?:^|;\s*)gc_skeep_crm_on=1(?:;|$)/.test(document.cookie || '')) return Promise.resolve(false);   /* no backup on this device: no call */
+  restoring = true;
+  var cap = new Promise(function(res){ nST(function(){ res(null); }, 8000); });
+  return Promise.race([keepPost({ action: 'restore', app: 'crm' }).catch(function(){ return null; }), cap]).then(function(r){
+    restoring = false;
+    var j = r && r.status === 200 && r.json, ss = j && j.ok === true && j.session;
+    if (S || !ss || !ss.access_token || !ss.refresh_token || !ss.user || !ss.user.email) return false;
+    S = fromAuth(ss, null); S.long = true; store(S); keptRt = S.refresh_token;
+    return true;
+  }, function(){ restoring = false; return false; });
+}
+function canResend(input, init){
+  if (!(typeof input === 'string' || input instanceof URL)) return false;
+  var b = init && init.body;
+  return b == null || typeof b === 'string' || (typeof URLSearchParams === 'function' && b instanceof URLSearchParams) || (typeof Blob === 'function' && b instanceof Blob) || (typeof FormData === 'function' && b instanceof FormData) || (typeof ArrayBuffer === 'function' && (b instanceof ArrayBuffer || ArrayBuffer.isView(b)));
+}
+function again401(res, used, input, init, send){
+  try {
+    if (!res || res.status !== 401 || !S || S.long !== true || !canResend(input, init) || (init && init.signal && init.signal.aborted)) return res;
+    var go = function(){ return S && S.access_token && S.access_token !== used ? send() : res; };
+    if (S.access_token !== used) return go();   /* renewed meanwhile (another call did it): just send again */
+    return refresh().then(go, function(){ return res; });
+  } catch (e) { return res; }
+}
 
 var refreshing = null, refreshTimer = null, refuseN = 0;   /* STAYIN: refusals in a row (tried again before signing out) */
 function scheduleRefresh(){
@@ -7408,7 +7468,7 @@ function refresh(){
       if (r.timeout && S) r = await authPost('token?grant_type=refresh_token', { refresh_token: S.refresh_token }, null, RENEW_CAP);   /* one more try, a fresh request */
       if (!S) return false;
       if (r.ok && r.json.access_token) {
-        S = fromAuth(r.json, S); store(S); pushTokenToClients(); scheduleRefresh(); refuseN = 0;   /* STAYIN */
+        S = fromAuth(r.json, S); store(S); pushTokenToClients(); scheduleRefresh(); refuseN = 0;   /* STAYIN */ keepNote();   /* STAYSIGNEDIN */
         if (needsChange()) { if (!pwBox) showMustChange(null, ''); }   /* patch PWRESET */
         else if (mode !== 'online') setMode('online');
         return true;
@@ -7726,11 +7786,12 @@ function gcFetch(input, init){
     }
     return ensureFresh().then(function(){
       if (!S) return gcFetch(input, init);
-      return spSend(input, init);   /* patch SYNCPERF */
+      var used = S.access_token;   /* STAYSIGNEDIN */
+      return spSend(input, init).then(function(res){ return again401(res, used, input, init, function(){ return spSend(input, init); }); });   /* patch SYNCPERF */
     });
   }
   if (kind === 'fn' && S && S.access_token) {
-    return ensureFresh().then(function(){ return S ? nativeFetch(input, withAuth(input, init, false)) : gcFetch(input, init); });   /* EVE1207 fn: signed out meanwhile -> the rule below */
+    return ensureFresh().then(function(){ if (!S) return gcFetch(input, init); var used = S.access_token; return nativeFetch(input, withAuth(input, init, false)).then(function(res){ return again401(res, used, input, init, function(){ return nativeFetch(input, withAuth(input, init, false)); }); }); });   /* EVE1207 fn: signed out meanwhile -> the rule below */   /* STAYSIGNEDIN: 401 → renewed, sent once more */
   }
   if (kind === 'fn' && fnWaitsForSignIn(u, input, init)) return whenUsable(init && init.signal).then(function(){ return gcFetch(input, init); });   /* EVE1207 fn */
   return nativeFetch(input, init);
@@ -7869,6 +7930,7 @@ async function signIn(email, password){
     try { localStorage.setItem('gc_auth_last_email', email); } catch (e) {}
     touch(true);
     pushTokenToClients(); scheduleRefresh();
+    try { localStorage.removeItem(OUT); } catch (e) {} keepNote();   /* STAYSIGNEDIN */
     setMode('online');
     var reloading = await matchAppUser(email, prevEmail);
     if (!reloading && S && S.marketing === true && !window._gcMMData) { reloading = true; say('Opening Marketing…', true); nST(reloadNow, 600); }   /* patch MKTFIX1: the marketing profile starts on the next open */
@@ -7949,6 +8011,7 @@ async function matchAppUser(email, prevEmail){
 function lock(msg){
   var t = S && S.access_token;
   S = null; store(null); closePw();   /* patch PWRESET */
+  keepForget();   /* STAYSIGNEDIN: the device's backup goes too, and this device stays signed out */
   if (refreshTimer) nCT(refreshTimer);
   if (t) authPost('logout', {}, t);
   setMode('none');
@@ -8484,9 +8547,23 @@ document.addEventListener('DOMContentLoaded', pwKeep);
 nSI(pwKeep, 400);
 
 function boot(){
-  if (!S) { setMode('none'); showGate(''); return; }
+  if (!S) {
+    setMode('none');
+    /* STAYSIGNEDIN: nothing in storage — the device's backup first (not after a Sign out here); else the sign-in screen as before */
+    var outNow = ''; try { outNow = localStorage.getItem(OUT) || ''; } catch (e) {}
+    if (outNow !== '1' && /^https?:$/.test(location.protocol)) {
+      restore().then(function(ok){
+        if (!ok || !S) { if (!S) showGate(''); return; }
+        touch(true); pushTokenToClients(); scheduleRefresh(); setMode('online');
+        checkStaff().then(function(st){ if (st === 'not-staff') lock('This account is no longer on the GrayCo staff list.'); else if (S) matchAppUser(S.email, ''); });
+      });
+      return;
+    }
+    showGate(''); return;
+  }
   /* STAYIN: no idle sign-out when the CRM opens (was: "Signed out after 8 hours without use") */
   scheduleRefresh();
+  try { if (S.long === undefined || (S.long === true && !localStorage.getItem('gc_auth_kept_' + new Date().toISOString().slice(0, 7)))) { localStorage.setItem('gc_auth_kept_' + new Date().toISOString().slice(0, 7), '1'); nST(keepNote, 4000); } } catch (e) {}   /* STAYSIGNEDIN: a sign-in from before this (never sent), and the backup's cookie renewed once a month */
   if (S.expires_at * 1000 - now() > 90e3) {
     if (needsChange()) { showMustChange(null, ''); return; }   /* patch PWRESET */
     setMode('online');
@@ -8503,7 +8580,7 @@ function boot(){
 }
 var gcRec = readRecovery();   /* patch PWRESET: a reset link opens its own screen first */
 if (gcRec) startRecovery(gcRec); else boot();
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function(){ wrapAppLogout(); badge(); if (!S && mode === 'none') showGate(gateMsg ? gateMsg.textContent : ''); });
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function(){ wrapAppLogout(); badge(); if (!S && mode === 'none' && !restoring) showGate(gateMsg ? gateMsg.textContent : ''); });   /* STAYSIGNEDIN: not while the backup is asked for */
 else wrapAppLogout();
 window.addEventListener('load', wrapAppLogout);
 console.log('[GC] Company sign-in active' + (S ? ' (' + S.email + ')' : ' — waiting for sign-in') + '.');
@@ -11246,7 +11323,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.554-2026-12-15-r249 -->
+<!-- GrayCo CRM Build: 33.554-2026-12-15-r250 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -12224,7 +12301,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.554-2026-12-15-r249");
+  console.log("[GC] Build 33.554-2026-12-15-r250");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -12272,7 +12349,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.554-2026-12-15-r249"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.554-2026-12-15-r250"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
