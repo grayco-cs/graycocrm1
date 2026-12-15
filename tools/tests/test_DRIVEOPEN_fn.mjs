@@ -59,6 +59,8 @@ global.fetch0 = global.fetch; global.fetch = () => new Promise(() => {}); for (c
 const t0 = Date.now(); await DO.sweep(jobsS, 300); ok(Date.now() - t0 < 1500, 'Google slow → the sub\'s page does not wait past the limit'); global.fetch = global.fetch0;
 const SPF = require('fs').readFileSync(path.join(WT, 'netlify/functions/subportal.js'), 'utf8');
 ok(/patch DRIVEOPEN2/.test(SPF) && /driveopen\.js'\)\.sweep\(/.test(SPF), 'the portal runs it when a sub loads their jobs');
+const PA = require('fs').readFileSync(path.join(WT, 'netlify/functions/portal-access.js'), 'utf8');
+ok(/patch DRIVEOPEN3/.test(PA) && /driveopen\.js'\)\.sweep\(ids\.map/.test(PA), 'portal.grayco-cs.com (📋 Jobs to bid) runs it too');
 const BH = require('fs').readFileSync(path.join(WT, 'netlify/functions/bid-hub.js'), 'utf8');
 ok((BH.match(/await driveOpen\(job, who\)/g) || []).length === 2, 'bid-hub opens them on 📢 post and on a plan link added in 📂 Manage');
 console.log('\n' + (fail ? 'FAIL' : 'PASS') + ' DRIVEOPEN ' + pass + '/' + (pass + fail)); process.exit(fail ? 1 : 0);
