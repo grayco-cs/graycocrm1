@@ -250678,7 +250678,8 @@ try { console.log('[GC] 👥 HR papers (patch HRDOCS): ' + DOCS.length + ' docum
 (function(W){
 'use strict';
 if (W._gcDocGuess) return;
-var TRADES = [['site ?work|sitework|site prep|grading|earthwork|excavat', 'Sitework'], ['concrete|flatwork|foundation|footing|slab', 'Concrete'], ['framing|carpentry|rough carp', 'Framing'],
+var TRADES = [['septic|on-?site (?:waste ?water|sewage)|drain ?field|leach (?:field|line)|field lines', 'Septic'],   /* patch OWNERANS: Septic is its own trade */
+  ['site ?work|sitework|site prep|grading|earthwork|excavat', 'Sitework'], ['concrete|flatwork|foundation|footing|slab', 'Concrete'], ['framing|carpentry|rough carp', 'Framing'],
   ['roof', 'Roofing'], ['drywall|sheetrock|gypsum', 'Drywall'], ['electric', 'Electrical'], ['plumb', 'Plumbing'], ['hvac|mechanical|heating|air condition', 'HVAC'],
   ['paint', 'Painting'], ['floor|carpet|tile|lvp|vinyl plank', 'Flooring'], ['demo(lition)?\\b|tear ?out', 'Demolition'], ['insulat', 'Insulation'], ['masonry|brick|block|stone', 'Masonry'],
   ['steel|iron|metal fab', 'Steel'], ['door|hardware', 'Doors & hardware'], ['window|glaz|storefront', 'Windows & glazing'], ['cabinet|millwork|countertop', 'Cabinets & millwork'],
