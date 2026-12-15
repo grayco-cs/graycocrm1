@@ -118,6 +118,14 @@ function codesCard(pid){
   box.appendChild(b);
   return card(t('codes'), [box]);
 }
+/* patch SUBINVJOB words */
+var SUBINVJOB_EN = { invOtherJob: '➕ A job I’m not listed on', invOtherHow: 'Not listed on the job yet? Send it anyway — type the job’s street address and attach your invoice. GrayCo matches it to the job and adds you to it.',
+  invOtherAddr: 'Job street address', invOtherAddrPh: 'e.g. 1234 Oak St, Bartlett', invOtherName: 'Job or customer name (if you know it)', invOtherNamePh: 'optional',
+  invOtherNeedAddr: 'Type the job’s street address.', invOtherSent: 'Sent ✓ GrayCo will match it to the job and add you to it.' };
+var SUBINVJOB_ES = { invOtherJob: '➕ Un trabajo donde no aparezco', invOtherHow: '¿Todavía no aparece en el trabajo? Envíela de todos modos: escriba la dirección del trabajo y adjunte su factura. GrayCo la asigna al trabajo y lo agrega a usted.',
+  invOtherAddr: 'Dirección del trabajo', invOtherAddrPh: 'ej. 1234 Oak St, Bartlett', invOtherName: 'Nombre del trabajo o del cliente (si lo sabe)', invOtherNamePh: 'opcional',
+  invOtherNeedAddr: 'Escriba la dirección del trabajo.', invOtherSent: 'Enviada ✓ GrayCo la asignará al trabajo y lo agregará a usted.' };
+Object.assign(L.en, SUBINVJOB_EN); Object.assign(L.es, SUBINVJOB_ES);
 var LANG = 'en', session = '', H = null, HOME = null, JOB = null, TAB = 'home', JTAB = 'scope', root = null;
 function t(k, v){ var s = (L[LANG] && L[LANG][k]) || L.en[k] || k; if (v) Object.keys(v).forEach(function(x){ s = s.replace('{' + x + '}', v[x]); }); return s; }
 
@@ -903,7 +911,9 @@ function payTab(){
       h('div', { class: 'muted', text: t('ssUploadHint') }),
       h('button', { type: 'button', class: 'btn navy ss-big', id: 'payQuick', text: t('ssQuick'), on: { click: function(){ quickInvoiceSheet(null); } } }),
       h('div', { class: 'muted', text: t('ssQuickHint') }),
-      mkButton(null, 'payMakeInv')]) : card(null, [h('div', { class: 'empty', text: t('noJobs') })]),
+      mkButton(null, 'payMakeInv')]) : h('section', { class: 'card ss-paybtns', 'data-paybtns': '1' }, [h('div', { class: 'empty', text: t('noJobs') }),
+      h('button', { type: 'button', class: 'btn gold ss-big', id: 'payNewInv', text: t('ssUpload'), on: { click: function(){ invoiceSheet(null, { needFile: true }); } } }),
+      h('div', { class: 'muted', text: t('invOtherHow') })]),   /* patch SUBINVJOB: no job listed yet → they can still send the invoice */
     card(t('money'), [h('div', { class: 'money3' }, [
       h('div', null, [h('span', { class: 'muted', text: t('submitted') }), h('b', { text: usd(m.submitted) })]),
       h('div', null, [h('span', { class: 'muted', text: t('approvedM') }), h('b', { text: usd(m.approved) })]),
@@ -913,14 +923,18 @@ function payTab(){
 function invoiceSheet(pid, opt){
   opt = opt || {};
   var jobs = HOME.jobs || [];
-  var sel = h('select', { class: 'inp', id: 'invJob' }, jobs.map(function(j){ return h('option', { value: j.id, text: j.name }); }));
-  if (pid) sel.value = pid;
+  var sel = h('select', { class: 'inp', id: 'invJob' }, jobs.map(function(j){ return h('option', { value: j.id, text: j.name }); }).concat([h('option', { value: '__other', text: t('invOtherJob') })]));   /* patch SUBINVJOB */
+  if (pid) sel.value = pid; else if (!jobs.length) sel.value = '__other';
+  var oAddr = h('input', { class: 'inp', id: 'invOtherAddr', autocomplete: 'off', placeholder: t('invOtherAddrPh') }), oName = h('input', { class: 'inp', id: 'invOtherName', placeholder: t('invOtherNamePh') });
+  var oBox = h('div', { id: 'invOtherBox', class: 'card', style: 'display:none;margin:6px 0' }, [h('div', { class: 'how', text: t('invOtherHow') }), field(t('invOtherAddr'), oAddr), field(t('invOtherName'), oName)]);
+  function isOther(){ return sel.value === '__other'; }
   var scopeSel = h('select', { class: 'inp', id: 'invFor' }, [h('option', { value: '', text: t('whole') })]);
   function fillScopes(){
     scopeSel.innerHTML = ''; scopeSel.appendChild(h('option', { value: '', text: t('whole') }));
     var js = JOB && JOB.job && JOB.job.id === sel.value ? JOB : null;
     if (js) js.scopes.concat(js.cos).forEach(function(x){ scopeSel.appendChild(h('option', { value: x.id, text: x.title })); });
     poBox.value = js ? js.job.po : '';
+    oBox.style.display = isOther() ? '' : 'none'; scopeSel.parentNode && (scopeSel.parentNode.style.display = isOther() ? 'none' : ''); poBox.readOnly = !isOther(); if (isOther()) poBox.value = '';   /* patch SUBINVJOB */
   }
   var amt = h('input', { class: 'inp', id: 'invAmt', type: 'number', inputmode: 'decimal', min: '0', step: '0.01' });
   var num = h('input', { class: 'inp', id: 'invNum' });
@@ -930,14 +944,18 @@ function invoiceSheet(pid, opt){
   var pick = h('button', { type: 'button', class: 'btn', id: 'invPick', text: t('invAttach'), on: { click: function(){ picker('application/pdf,image/*', false, function(fs){ file = fs[0] || null; if (file && file.size > BIG_MAX) { toast(t('tooBig15'), true); file = null; } fname.textContent = file ? file.name + ' (' + Math.max(1, Math.round(file.size / 1024)) + ' KB)' : ''; }); } } });   /* patch SUBPORTAL3 */
   var go = h('button', { type: 'button', class: 'btn gold', id: 'invSend', text: t('send') });
   sel.addEventListener('change', fillScopes);
-  var sh = sheet(opt.needFile ? t('ssUpload') : t('newInvoice'), [h('div', { class: 'how', text: t('payRule') }), field(t('jobs'), sel), field(t('againstScope'), scopeSel), field(t('amount'), amt), field(t('invNum'), num), field(t('po'), poBox), field(t('invNote'), note), h('div', { class: 'muted', text: t('invAttachHow') }), h('div', { class: 'row inv-attach' }, [pick, fname]), go]);
+  var sh = sheet(opt.needFile ? t('ssUpload') : t('newInvoice'), [h('div', { class: 'how', text: t('payRule') }), field(t('jobs'), sel), oBox, field(t('againstScope'), scopeSel), field(t('amount'), amt), field(t('invNum'), num), field(t('po'), poBox), field(t('invNote'), note), h('div', { class: 'muted', text: t('invAttachHow') }), h('div', { class: 'row inv-attach' }, [pick, fname]), go]);
   fillScopes();
   go.addEventListener('click', function(){
     if (opt.needFile && !file) { toast(t('ssNeedFile'), true); return; }   /* patch SUBSIMPLE: 📄 Upload an invoice = a file */
+    var other = isOther();   /* patch SUBINVJOB: a job they are not listed on yet — the street address, the file; GrayCo matches it and adds them */
+    if (other && oAddr.value.replace(/[^A-Za-z0-9]/g, '').length < 6) { toast(t('invOtherNeedAddr'), true); oAddr.focus(); return; }
+    if (other && !file) { toast(t('ssNeedFile'), true); return; }
     busy(go, true);
-    (file ? invoiceUpload(file, sel.value) : Promise.resolve(null)).then(function(u){
+    (file ? invoiceUpload(file, other ? null : sel.value) : Promise.resolve(null)).then(function(u){
+      if (other) return api('p-invoice', { otherJob: true, jobAddr: oAddr.value, jobName: oName.value, po: poBox.value, amount: amt.value, invNum: num.value, note: note.value, uploadId: u ? u.id : undefined });
       return api('p-invoice', { projectId: sel.value, amount: amt.value, invNum: num.value, note: note.value, scopeId: scopeSel.value, uploadId: u ? u.id : undefined });
-    }).then(function(r){ sh.close(); toast(t('saved') + ' · ' + t('payOn') + ' ' + dt(r.payDate)); reloadHome(); if (JOB) openJob(JOB.job.id, 'invoices'); }, function(e){ busy(go, false); toast(e.message, true); });
+    }).then(function(r){ sh.close(); toast(r.notOnJob ? t('invOtherSent') : t('saved') + ' · ' + t('payOn') + ' ' + dt(r.payDate)); reloadHome(); if (JOB && !r.notOnJob) openJob(JOB.job.id, 'invoices'); }, function(e){ busy(go, false); toast(e.message, true); });
   });
 }
 

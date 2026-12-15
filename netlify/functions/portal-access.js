@@ -1906,6 +1906,24 @@ async function partnerAction(action, body, ctx){
     }
     throw Fail(400, 'Bad request');
   }
+  if (action === 'p-invoice' && body.otherJob === true) {
+    /* patch SUBINVJOB (owner 12/15: "make sure subs can upload an invoice directly without being in the project … approve puts them on the
+       job in the portal — that's when I forget to add them on the job"): a job the sub is NOT listed on. They type the street address
+       (and the job / customer name if they know it) and attach the invoice. Nothing about GrayCo's other jobs is shown or answered here —
+       no matching on this side: the CRM's own job matcher suggests the job, a person picks it in ✅ Approvals, and approving adds the sub. */
+    const amount = money(body.amount);
+    if (!(amount > 0) || amount > 1e7) throw Fail(400, 'Enter the invoice amount.');
+    const addr = clip(body.jobAddr, 160);
+    if (addr.replace(/[^A-Za-z0-9]/g, '').length < 6) throw Fail(400, 'Type the job’s street address.');
+    const files = await uploadsOf(sub, [body.uploadId], null);
+    if (!files.length) throw Fail(400, 'Attach your invoice (a PDF or a photo).');
+    const today = new Date().toISOString().slice(0, 10);
+    const eid = newId('E');
+    await dbPost('gc_sub_event', { id: eid, kind: 'invoice', project_id: null, sub_id: s(sub.id), data: { subName: s(sub.name || sub.company), invId: 'SPI_' + eid,
+      amount: amount, po: clip(body.po, 40), invNum: clip(body.invNum, 40), note: clip(body.note, 500), notOnJob: true, jobAddr: addr, jobName: clip(body.jobName, 120),
+      recvDate: today, payDate: payDateFor(today), files: files } });
+    return { ok: true, id: 'SPI_' + eid, payDate: payDateFor(today), notOnJob: true };
+  }
   if (action === 'p-invoice') {
     const p = jobOf(ctx, body.projectId);
     const amount = money(body.amount);

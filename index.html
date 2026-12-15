@@ -152690,6 +152690,7 @@ async function fileEvents(events){
             payDate: d.payDate || '', payDateAuto: d.payDate || '', payDateRule: 'in by Wednesday, pays the following Friday', files: (d.files || []).map(function(f){ return { ref: f.ref, name: f.name, type: f.type }; }),
             by: nm + ' (sub portal)', createdAt: ev.created_at, savedAt: nowIso(), updatedAt: nowIso() });
           docs = docs.concat(fileDocs(ev, d.files, 'Sub Invoices'));
+          if (d.notOnJob === true) { var sij = invs[invs.length - 1]; sij.notOnJob = true; sij.address = s(d.jobAddr); sij.jobNameTyped = s(d.jobName); sij.desc = '📍 Job the sub typed: ' + s(d.jobAddr) + (d.jobName ? ' (' + s(d.jobName) + ')' : '') + ' — not on a job in the portal yet' + (d.note ? ' — ' + s(d.note) : ''); }   /* patch SUBINVJOB */
           onProj(pid, function(q){ activity(q, 'SPA_' + ev.id, '🧾 ' + nm + ' sent invoice ' + money(d.amount) + (d.invNum ? ' (#' + d.invNum + ')' : '') + (made ? ' — ✍️ made in the sub portal (' + d.lines.length + ' line' + (d.lines.length === 1 ? '' : 's') + (d.over ? '; more than what is left on their agreement' : '') + ')' : '') + ' — in Sub Invoices, waiting for approval'); });
         } else if (ev.kind === 'photos') {
           docs = docs.concat(fileDocs(ev, d.files, 'Sub photos')); photosHook(ev, d.files || []);
@@ -183159,7 +183160,7 @@ function rowSub(a, mine, now){
   return { key: 'sub:' + id, id: id, src: 'sub', kind: 'sub_invoice', kindL: 'Sub invoice', icon: '🔧', title: 'Sub invoice — ' + (unEnt(a.sub || a.subName || a.vendor) || 'Sub') + (a.desc ? ' · ' + unEnt(a.desc).slice(0, 60) : ''),   /* INVJOB: unEnt */
     pid: s(a.pid), job: jobLine(p, a.jobName), pm: s(a.pmName) || s(p && p.pm), step: 'pm', waits: 'PM ' + ((s(a.pmName) || s(p && p.pm)) ? (s(a.pmName) || s(p && p.pm)) + ' ' : '') + 'or the office',   /* patch APOFFICE */ since: t, clock: '', amount: num(a.amt || a.amount), mine: mine,
     escalated: false, chain: (function(){ var v = null; try { v = W._gcJobMatchUI ? W._gcJobMatchUI.state(a) : null; } catch (e) {} var j = !v ? '' : v.state === 'conflict' && v.unset ? '❓ Pick the job — ' + v.why : v.state === 'none' && v.was ? '❓ Pick the job' + (v.noJobAt ? ' — No job at ' + v.noJobAt + ': pick a job or create one' : '') + ' · the CRM had guessed ' + s(v.was.line || v.was.name) + ' — taken off' : v.state === 'conflict' ? '⚠ Job doesn\'t match the invoice ' + (/PO/.test(v.label) ? 'PO' : 'address') + ' — pick the job (' + v.why + ')' : v.state === 'none' ? '❓ Needs a job' + (v.noJobAt ? ' — No job at ' + v.noJobAt + ': pick a job or create one' : v.found ? ' (' + v.found + ')' : '') : v.label;   /* patch JOBMATCH */
-      return [j, a.kickedBackToPm ? '↩ sent back by ' + s(a.deniedBy) : ''].filter(Boolean).join(' · '); })(),
+      return [j, a.kickedBackToPm ? '↩ sent back by ' + s(a.deniedBy) : '', (function(){ try { return W._gcSubInvJob ? W._gcSubInvJob.note(a) : ''; } catch (e) { return ''; } })()].filter(Boolean).join(' · '); })(),   /* patch SUBINVJOB */
     approve: (mine || adminLike()) && !(W._gcJobMatchUI && W._gcJobMatchUI.block(id)) ? { l: '✅ Approve', mode: (typeof W._gcSubPayBlocked === 'function' && W._gcSubPayBlocked(id)) ? undefined : 'defer', f: function(){ return call('_gcPmDecideSub', id, true, ''); } } : null, jobPick: s(a.pid) && !(W._gcJobMatchUI && W._gcJobMatchUI.block(id)) ? '' : 'sub',   /* patch PAYFAST: a stopped one opens the pay-check window at once */
     open: { l: 'Open / Edit', f: function(){ panelAt('[data-sub="' + cssq(id) + '"]'); } }, edit: { l: '✏️ Open sub invoice', form: 'sub' },
     doc: { l: '📄 Sub invoice', f: function(){ if (!call('_gcViewSubPDF', id, s(a.pid))) panelAt('[data-sub="' + cssq(id) + '"]'); } } };
@@ -334950,3 +334951,60 @@ W.__gcPbtradesInstall();   /* PlanBuilder calls it again before a send when the 
 try { console.log('[GC] PlanBuilder → one draft estimate, a section per trade (patch PBTRADES) — _gcPBMANUAL.draftAll'); } catch (e) {}
 })();
 </script>
+<script id="gc-patch-subinvjob">
+/* patch SUBINVJOB (owner 2026-12-15: "make sure subs can upload an invoice directly without being in the project … when I get it in my approvals
+   and invoices and say approve it puts them on the job in the portal. That's when I forget to add them on the job").
+   A sub invoice whose sub has no live row on the job: the card says so, and ✅ Approve (after the job is picked — the job matcher still
+   blocks until it is) adds the sub to that job, so it shows in their portal. Any sub invoice — from the portal or e-mailed in. */
+(function(){
+var W = window; if (W._gcSubInvJob) return;
+function s(v){ return v == null ? '' : String(v); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function crm(){ return W._crm || {}; }
+function invOf(id){ id = s(id); return arr(crm().invoices).filter(function(iv){ return iv && s(iv.id) === id; })[0] || null; }
+function rowOf(id){ id = s(id); var q = []; try { q = arr(JSON.parse(localStorage.getItem('gc_sub_approvals') || '[]')); } catch (e) {} return q.filter(function(a){ return a && (s(a.invId) === id || s(a.id) === id); })[0] || null; }
+function projOf(pid){ pid = s(pid); return pid ? arr(crm().projects).filter(function(p){ return p && s(p.id) === pid; })[0] || null : null; }
+function SJ(){ return W._gcSubJobs || null; }
+/* → { subId, pid, sub, on: true|false|null, typed } — on = null when it can't be told */
+function look(aOrId){
+  var a = aOrId && typeof aOrId === 'object' ? aOrId : rowOf(aOrId), id = s(a ? (a.invId || a.id) : aOrId), iv = invOf(id);
+  var subId = s((iv && iv.subId) || (a && a.subId)), pid = s((a && a.pid) || (iv && iv.pid)), J = SJ();
+  var typed = iv && iv.notOnJob ? s(iv.address) : '';
+  if (!subId || !J) return { id: id, subId: subId, pid: pid, on: null, typed: typed };
+  var sb = J.subById(subId); if (!sb) return { id: id, subId: subId, pid: pid, on: null, typed: typed };
+  var p = projOf(pid);
+  var on = p ? arr(p.subs).some(function(r){ return J.rowIs(r, sb) && J.isLive(r); }) : (pid ? null : false);
+  return { id: id, subId: subId, pid: pid, sub: sb, on: on, typed: typed };
+}
+function note(a){
+  var L = null; try { L = look(a); } catch (e) { L = null; }
+  if (!L || L.on !== false) return '';
+  return L.pid ? '➕ ' + s(L.sub && (L.sub.name || L.sub.company) || 'This sub') + ' is not on this job yet — approving adds them to it in the portal'
+    : '➕ Not on a job yet' + (L.typed ? ' (they typed ' + L.typed.slice(0, 80) + ')' : '') + ' — pick the job; approving adds them to it in the portal';
+}
+function approved(id){ var r = rowOf(id); if (r && /approved|paid|check/i.test(s(r.status))) return true; var iv = invOf(id); return !!(iv && /approved|paid/i.test(s(iv.status))); }
+function afterApprove(id){
+  var L = null; try { L = look(id); } catch (e) { L = null; }
+  if (!L || L.on !== false || !L.pid || !approved(id)) return Promise.resolve(null);
+  return SJ().addToJob(L.pid, L.subId, s(L.sub.trade), { via: '🧾 invoice approval', status: 'Awarded' }).then(function(res){
+    if (res === 'added' || res === 'restored') { try { if (W.showToast) W.showToast('➕ ' + s(L.sub.name || 'The sub') + ' is now on the job in the portal.'); } catch (e) {} }
+    try { (W._gcSubInvJobLog = arr(W._gcSubInvJobLog)).push({ id: id, pid: L.pid, subId: L.subId, res: res, at: new Date().toISOString() }); } catch (e) {}
+    return res;
+  });
+}
+function wrap(){
+  var f = W._gcPmDecideSub; if (typeof f !== 'function' || f.__gcSIJ) return;
+  var g = function(invId, approve){
+    var r = f.apply(this, arguments);
+    if (approve) Promise.resolve(r).then(function(){ return afterApprove(invId); }).catch(function(){});
+    return r;
+  };
+  g.__gcSIJ = true; Object.keys(f).forEach(function(k){ if (k !== '__gcSIJ') try { g[k] = f[k]; } catch (e) {} });
+  W._gcPmDecideSub = g;
+}
+W._gcSubInvJob = { look: look, note: note, afterApprove: afterApprove, wrap: wrap };
+wrap();
+/* a later wrapper (installed after this block) wraps this one — fine; one installed by replacing it is caught on the next ✅ tap */
+document.addEventListener('click', function(e){ var t = e.target; if (t && t.closest && t.closest('button')) wrap(); }, true);
+})();
+</script><!-- /SUBINVJOB -->
