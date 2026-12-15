@@ -363,7 +363,8 @@ function jobTap(a, b){
   if (a === 'receipt') { if (hit('.gcfp-grid>[data-fm="receipt"]')) return; if (typeof W._gcFieldLogExpense === 'function') { W._gcFieldLogExpense(p); return; } return; }
   if (a === 'sched') { if (hit('.gcfp-grid>[data-fp="sched"]')) return; return T('sched'); }
   if (a === 'msg') { if (hit('.gcfp-grid>[data-fp="msg"]')) return; return T('msg'); }
-  if (a === 'est') { if (W._gcFieldDocs && W._gcFieldDocs.newEstimate) { W._gcFieldDocs.newEstimate(pid); return; } return hit('.gcfp-grid>[data-fm="est"]') || T('est'); }
+  if (a === 'est') { if (W._gcJobEst && W._gcJobEst.want(pid)) { W._gcJobEst.open(pid); return; }   /* JOBEST: the job's estimates & signed contracts */
+    if (W._gcFieldDocs && W._gcFieldDocs.newEstimate) { W._gcFieldDocs.newEstimate(pid); return; } return hit('.gcfp-grid>[data-fm="est"]') || T('est'); }
   if (a === 'co') { if (on()) return coSheet(p);   /* FIELDSIMPLE2: the phone change order */
     if (hit('.gcfp-grid>[data-fm="co"]')) return; return T('co'); }
   if (a === 'punch') { if (hit('.gcfp-grid>[data-fm="punch"]')) return; return T('punch'); }

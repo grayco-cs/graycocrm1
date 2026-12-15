@@ -156,6 +156,8 @@ try {
   await sleep(400);
   if (ne) await pg.locator('#_gcJobDash ' + (ne === 'fs' ? '[data-fs-j="est"]' : '[data-gcne="job"]')).first().tap(); else await M.ev(() => window._gcFieldDocs.newEstimate('P1'));
   await sleep(600);
+  /* patch JOBEST: P1 now has a sent estimate, so the job's 📐 Estimate lists it first — ＋ New → Added estimate is the new-estimate door */
+  if (await M.ev(() => !!document.getElementById('gc-jobest'))) { await M.ev(() => document.querySelector('#gc-jobest [data-je="add"]').click()); await sleep(600); }
   const ne2 = await M.ev(() => ({ sheet: !!document.getElementById('gc-phest'), pid: window._gcPhoneEst.state().cur && window._gcPhoneEst.state().cur.pid, builder: !!document.getElementById('ej-ptpl') }));
   ok(ne2.sheet && ne2.pid === 'P1' && !ne2.builder, 'FIELDDOCS 📐 New estimate on the phone → the simple sheet for that job (' + (ne ? 'tapped' : 'called') + ')', ne2);
   await pg.locator('#gc-phest [data-pe="other"]').tap(); await sleep(600);
