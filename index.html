@@ -258498,6 +258498,12 @@ function tradeChips(list, chip){
 /* the job's files (CRM file storage) and links to share */
 var DOCS_DISK = null;
 function docsList(){ var by = {}, out = []; arr(W._gcProjectDocs).concat(arr(crm().projectDocs), arr(DOCS_DISK)).forEach(function(d){ if (!d) return; var k = s(d.id) || JSON.stringify([d.pid, d.name, d.data]); if (by[k]) return; by[k] = 1; out.push(d); }); return out; }
+/* patch BOARDPRIV: a link subs may get — a plan set only (Drive / Dropbox, or a direct PDF that is not on a bid board); the rest is company only */
+var BP_BOARD = /(^|\.)(buildingconnected\.com|planhub\.com|planhubprojects\.com|isqft\.com|constructconnect\.com|smartbidnet\.com|smartbid\.co|procore\.com|pipelinesuite\.com|bidclerk\.com|construction\.com|dodge\.construction\.com|bidmail\.com|autodesk\.com|acc\.autodesk\.com|sam\.gov|bidnetdirect\.com|bonfirehub\.com|demandstar\.com|publicpurchase\.com|planetbids\.com|ionwave\.net|bidsync\.com|periscopeholdings\.com|blueprintsonline\.com|e-arc\.com|planroom\.[a-z.]+)$/i;
+var BP_ROOM = /\b(plan\s*-?\s*rooms?|planrooms?|bid\s*rooms?|bid\s*boards?|solicitations?|invitations?\s+to\s+bid|itb|bidding\s+documents?|bid\s+documents?|reply\s+to)\b/i;
+function bpHost(u){ try { return new URL(s(u)).hostname.toLowerCase(); } catch (e) { return ''; } }
+function bpPriv(link, name){ if (!link) return false; var h = bpHost(link); if (/(^|\.)(drive\.google\.com|docs\.google\.com|dropbox\.com)$/.test(h)) return false;
+  if (BP_BOARD.test(h) || BP_ROOM.test(s(name))) return true; var path = ''; try { path = new URL(s(link)).pathname; } catch (e) {} return !/\.pdf$/i.test(path); }
 function filesOf(c){
   var out = [], seen = {};
   docsList().forEach(function(d){
@@ -258510,6 +258516,7 @@ function filesOf(c){
   arr(c.l && c.l.files).concat(arr(c.l && c.l.docs)).forEach(function(f){ var ref = f && s(f.ref); if (!/^sb:crm-files\//.test(ref) || f.kind === 'email' || seen[ref]) return; seen[ref] = 1;
     out.push({ ref: ref, link: '', name: s(f.name) || 'File', type: s(f.type), size: Number(f.size) || 0, category: s(f.category) === 'bidform' || s(f.cat) === 'bidform' ? 'bidform' : 'Plans', vis: /^(staff|subs)$/.test(s(f.vis)) ? s(f.vis) : undefined, pick: true }); });   /* BIDFORM */
   arr(c.l && c.l.plansLinks).concat(c.l && s(c.l.plansLink) ? [{ url: c.l.plansLink, label: 'Plans' }] : []).forEach(function(x){ var u = s(x && x.url); if (!/^https?:\/\//.test(u) || seen[u]) return; seen[u] = 1; out.push({ link: u, name: s(x.label || x.board) || 'Plans', pick: true }); });
+  out.forEach(function(f){ if (f.link && bpPriv(f.link, f.name)) { f.priv = true; f.pick = false; } });   /* patch BOARDPRIV */
   return out;
 }
 /* patch BIDINVITE2 (owner 12/4: a public bid lead filled the Site address "England, AR, England, AR" and the scope "… — England, AR"):
@@ -258626,7 +258633,8 @@ function open(c0){
 function filesBox(){
   var J = UI.job, refs = {}, links = {}; arr(J && J.crmFileRefs).forEach(function(r){ refs[r] = 1; }); arr(J && J.links).forEach(function(x){ links[s(x.url)] = 1; });
   if (!UI.files.length) return '<div class="mut">No files on this ' + (UI.c && UI.c.p ? 'job' : 'lead') + ' yet — ＋ Upload plans / files or ＋ Add link below.</div>';
-  return '<div class="files" data-bp-files>' + UI.files.map(function(f, i){ var was = (f.ref && refs[f.ref]) || (f.link && links[f.link]), on = f.checked != null ? f.checked : (was || (!J && f.pick) || f.fresh);
+  return '<div class="files" data-bp-files>' + UI.files.map(function(f, i){ if (f.priv) return '<label data-bp-priv="1" style="opacity:.6;cursor:default"><input type="checkbox" disabled> <span>🔒 ' + esc(f.name) + ' <span class="mut">— company only, never shared with subs (a bid board / plan room page)</span></span></label>';   /* patch BOARDPRIV */
+    var was = (f.ref && refs[f.ref]) || (f.link && links[f.link]), on = f.checked != null ? f.checked : (was || (!J && f.pick) || f.fresh);
     return '<label><input type="checkbox" data-bp-file="' + i + '"' + (on ? ' checked' : '') + (f.ref && refs[f.ref] ? ' disabled' : '') + '> <span>' + (f.link ? '🔗 ' : '📄 ') + esc(f.name) + (f.fresh ? ' <span class="mut">(just added' + (f.category ? ' · ' + esc(f.category) : '') + ')</span>' : '') + (f.ref && refs[f.ref] ? ' <span class="mut">(shared)</span>' : '') + '</span>' + (W._gcBidFormUI ? W._gcBidFormUI.fileTag(f, i, J) : '') + '</label>'; }).join('') + '</div>';   /* BIDFORM: 👁 / 🔒 */
 }
 function keepTicks(){ var m = D.getElementById('gcbp-modal'); if (!m) return; m.querySelectorAll('[data-bp-file]').forEach(function(x){ var f = UI.files[+x.getAttribute('data-bp-file')]; if (f) f.checked = !!x.checked; }); }
