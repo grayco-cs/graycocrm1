@@ -1098,12 +1098,15 @@ export class View3D {
   // ---------- walk-through ----------
   // Eye at 5'5". W/S or ↑/↓ walk, A/D step sideways, ←/→ turn, drag to look, click a floor to glide there.
   // Walls stop you; doors and openings let you through. Each room you enter lights up and shows its card.
-  toggleWalk(on) {
+  toggleWalk(on, wopts = {}) {   /* + PBEASY: wopts { roomId: start in this room, path: [{x,y}] walked by itself (a recorded walk-through), onPathDone } */
     if (on && !this.walk) {
       const L = this.app.level;
       const rooms = L.rooms.filter(r => !r.outdoor && this.showPhase(r)).sort((a, b) => polyArea(b.points) - polyArea(a.points));
-      const c = rooms[0] ? centroid(rooms[0].points) : { x: 0, y: 0 };
-      this.walk = { yaw: 0, pitch: -0.05, eye: L.elevation + 5.4, vx: 0, vz: 0, roomId: null, glide: null };
+      const start = (wopts.roomId && rooms.find(r => r.id === wopts.roomId)) || rooms[0];
+      const c = wopts.path && wopts.path.length ? wopts.path[0] : start ? centroid(start.points) : { x: 0, y: 0 };
+      const ceil = (start && start.height) || L.height || 9;   /* eye at 5'5" — under a low ceiling, 1 ft below it */
+      this.walk = { yaw: 0, pitch: -0.05, eye: L.elevation + Math.min(5.4, Math.max(3, ceil - 1)), vx: 0, vz: 0, roomId: null, glide: null, path: wopts.path && wopts.path.length > 1 ? wopts.path.map(p => ({ x: p.x, y: p.y })) : null, pathI: 1, onPathDone: wopts.onPathDone || null };
+      if (this.walk.path) { const p1 = this.walk.path[1]; this.walk.yaw = Math.atan2(-(p1.x - c.x), -(p1.y - c.y)); }
       this.hemi.intensity = 1.0;
       this._ceilBefore = this.opts.ceilings; this.opts.ceilings = true;
       this.camera.position.set(c.x, this.walk.eye, c.y);
@@ -1139,6 +1142,14 @@ export class View3D {
     const turn = (k.has('ArrowLeft') || k.has('KeyQ') ? 1 : 0) - (k.has('ArrowRight') || k.has('KeyE') ? 1 : 0);
     w.yaw += turn * 0.035;
     let tx = (-Math.sin(w.yaw) * fwd + Math.cos(w.yaw) * str) * 0.22 * run, tz = (-Math.cos(w.yaw) * fwd - Math.sin(w.yaw) * str) * 0.22 * run;
+    if (w.path) {   /* + PBEASY: a recorded walk-through follows its path (through walls too: it is the person's path), ~3.5 ft/s */
+      const tgt = w.path[w.pathI], gx = tgt.x - cam.position.x, gz = tgt.y - cam.position.z, gd = Math.hypot(gx, gz);
+      const want = Math.atan2(-gx, -gz); let da = want - w.yaw; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI; w.yaw += da * 0.12;
+      const now = performance.now(), dt = Math.min(0.1, Math.max(0.005, (now - (w.lastT || now - 16)) / 1000)); w.lastT = now;
+      const sp = Math.min(3.5 * dt, gd); if (gd > 1e-3) { cam.position.x += gx / gd * sp; cam.position.z += gz / gd * sp; }
+      if (gd < 0.08) { w.pathI++; if (w.pathI >= w.path.length) { const f = w.onPathDone; w.path = null; if (f) setTimeout(f, 0); } }
+      cam.position.y = w.eye; cam.rotation.set(w.pitch, w.yaw, 0, 'YXZ'); this.render(); return;
+    }
     if (w.glide) {
       const gx = w.glide.x - cam.position.x, gz = w.glide.z - cam.position.z, gd = Math.hypot(gx, gz);
       if (gd < 0.3 || fwd || str) w.glide = null;

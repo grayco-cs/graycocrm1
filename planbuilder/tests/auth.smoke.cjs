@@ -53,7 +53,7 @@ const PEOPLE = {
   const signIn = async (email, pw) => { await p.waitForSelector('.gate-go:not([disabled])'); await p.evaluate(() => { const m = document.querySelector('.gate-msg'); if (m) m.textContent = ''; }); await p.fill('#gate-email', email); await p.fill('#gate-pw', pw); await p.click('.gate-go'); };
 
   // 1) not signed in: only the sign-in screen, the app has not started
-  await p.goto(URL);
+  await p.goto(URL + (URL.includes('?') ? '' : '?nostart=1'));   // pbeasy: no start page
   await p.waitForSelector('#gate-email');
   assert.equal(await appRunning(), false, 'nothing runs before sign-in');
   assert.equal(await p.isVisible('#btn-catalog'), false); assert.equal(await p.isVisible('#plan'), false);
