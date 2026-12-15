@@ -10,6 +10,9 @@
   6. "Sure we can do the undo on emails 10 seconds": the CRM's ✉️ New e-mail box (window._gcCompose) waits 10 s with a "Sending… Undo"
      toast before it posts to send-email; Undo reopens the e-mail unsent; leaving / hiding the page sends it at once (keepalive). The
      block is tools/ownerans_mailundo_block.js (the region from "q('._cmSend').onclick" up to the focus line is replaced with it).
+  7. "Yes hide QuickBooks wording": with QuickBooks retired (window.__GC_QB_RETIRED__), the QB # badges on invoices / expenses / Approvals
+     read "Acct #…" with an "Accounting …" tooltip; the copy toast says "Copied accounting #"; the "Open it in QuickBooks?" question box
+     is gone (no confirm). Numbers, search and copy are unchanged; nothing on a record is rewritten.
 Every step is guarded by its own new text; a second run prints "already patched".
 """
 import os, sys
@@ -35,6 +38,15 @@ STEPS = [
   ('3 NOTIFYROUTE prebidMin defaults',
    "save({ targets: {}, bigMoney: d0.bigDefault || 5000 }",
    "save({ targets: {}, bigMoney: d0.bigDefault || 5000, prebidMin: d0.prebidMinDefault || 10 }"),
+  ('7 QBWORD badge',
+   'function badge(rec){ var q = C.qbNum(rec); if (!q || !q.num && !q.id) return \'\'; return \'<span class="gc-qbnum" data-qbnum="\' + esc(q.num || q.id) + \'" data-qblink="\' + esc(C.qbLink(q)) + \'" title="QuickBooks \' + esc(q.kind || \'\') + \' #\' + esc(q.num || q.id) + \' — click to copy">\' + esc(q.label) + \'</span>\'; }',
+   '/* patch OWNERANS (owner 12/15: "Yes hide QuickBooks wording"): QuickBooks is retired (QBRETIRE) — the number badges on invoices / expenses /\n   Approvals say "Acct #85378" and "Accounting …" in staff screens (the numbers, search and copy work as before; nothing on a record changes) */\nfunction qbW(){ return W.__GC_QB_RETIRED__ ? \'Accounting\' : \'QuickBooks\'; }\nfunction qbL(l){ return W.__GC_QB_RETIRED__ ? s(l).replace(/^QB\\b/, \'Acct\') : l; }\nfunction badge(rec){ var q = C.qbNum(rec); if (!q || !q.num && !q.id) return \'\'; return \'<span class="gc-qbnum" data-qbnum="\' + esc(q.num || q.id) + \'" data-qblink="\' + esc(W.__GC_QB_RETIRED__ ? \'\' : C.qbLink(q)) + \'" title="\' + qbW() + \' \' + esc(q.kind || \'\') + \' #\' + esc(q.num || q.id) + \' — click to copy">\' + esc(qbL(q.label)) + \'</span>\'; }'),
+  ('7 QBWORD copy toast',
+   "  copyText(n); toast('Copied QuickBooks # ' + n);\n  if (link && W.confirm && W.confirm(",
+   "  copyText(n); toast('Copied ' + (W.__GC_QB_RETIRED__ ? 'accounting' : 'QuickBooks') + ' # ' + n);   /* patch OWNERANS: neutral words; no question box when retired */\n  if (link && !W.__GC_QB_RETIRED__ && W.confirm && W.confirm("),
+  ('7 QBWORD decorate',
+   "    sp.title = 'QuickBooks #' + num + ' — click to copy'; sp.textContent = 'QB #' + num; el.appendChild(sp);",
+   "    sp.title = qbW() + ' #' + num + ' — click to copy'; sp.textContent = qbL('QB #' + num); el.appendChild(sp);   /* patch OWNERANS */"),
 ]
 
 REGIONS = [

@@ -5,6 +5,8 @@
 //   D. leaving the page (pagehide) while it waits sends it at once, keepalive
 //   E. a message too big for keepalive (files from this device) goes right away — no Undo
 //   F. no alert / confirm / prompt, no page errors, no new interval timer; the toast fits a phone (390 px)
+// + patch OWNERANS 7 ("Yes hide QuickBooks wording"): with QuickBooks retired the QB # badges read "Acct #…" / "Accounting …", the copy
+//   toast says "accounting", and no question box opens (the real QBCSV script cut from index.html)
 // The page under test is the real gc-patch-ap2 script cut from index.html. Run: node tools/tests/test_OWNERANS_mail.mjs
 import { createRequire } from 'module'; import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
 const require = createRequire(import.meta.url); const { chromium } = require(process.env.PW || '/opt/node22/lib/node_modules/playwright');
@@ -120,6 +122,21 @@ async function compose(page, body){
   await page.screenshot({ path: path.join(SHOTS, 'mailundo_phone.png') });
   ok(!st.errs.length && !st.dialogs, 'F4 phone: no page errors, no dialogs', st.errs);
   await ctx.close();
+}
+/* Q — QuickBooks wording (patch OWNERANS 7) */
+{
+  const q0 = html.indexOf('function qbW(){'), qa = html.indexOf('>', html.lastIndexOf('<script', q0)) + 1, qb = html.indexOf('</script>', q0);
+  const page = await browser.newPage(); const errs = []; let dlg = 0; page.on('pageerror', e => errs.push(e.message)); page.on('dialog', d => { dlg++; d.dismiss().catch(() => {}); });
+  await page.setContent('<body><table id="inv"><tr><td class="d">QuickBooks bill #85378 — ROUGH IN</td><td>$1,800.00</td></tr></table></body>');
+  await page.evaluate(() => { window.__GC_QB_RETIRED__ = true; window._crm = { invs: [{ id: 'I1', source: 'quickbooks', type: 'sub', qbNum: '85378', qbKind: 'bill', qbId: '77' }], expenses: [], projects: [] }; });
+  await page.addScriptTag({ content: html.slice(qa, qb) });
+  const r = await page.evaluate(async () => { const h = window._gcQbBadge({ source: 'quickbooks', type: 'sub', qbNum: '85378', qbKind: 'bill', qbId: '77' }); window._gcQbDecorate(); await new Promise(z => setTimeout(z, 300));
+    const b = document.querySelector('#inv .gc-qbnum'); if (b) b.click(); await new Promise(z => setTimeout(z, 200));
+    return { h, deco: b && b.textContent, title: b && b.title, toast: [...document.body.querySelectorAll('div')].map(d => d.textContent).filter(t => /Copied/.test(t)).join('|') }; });
+  ok(/>Acct #85378</.test(r.h) && /title="Accounting bill #85378/.test(r.h) && !/QuickBooks|qbo\.intuit/.test(r.h), 'Q1 retired: the number badge reads "Acct #85378", tooltip "Accounting bill …" (no QuickBooks word, no QuickBooks link)', r.h);
+  ok(r.deco === 'Acct #85378' && /^Accounting #85378/.test(r.title), 'Q2 a list showing the old description gets the neutral "Acct #85378" badge', r);
+  ok(/Copied accounting # 85378/.test(r.toast) && !dlg && !errs.length, 'Q3 a click copies it ("Copied accounting # 85378") — no question box, no page errors', { r, dlg, errs });
+  await page.close();
 }
 await browser.close();
 const fails = R.filter(x => !x).length;

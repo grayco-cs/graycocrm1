@@ -266779,7 +266779,11 @@ function jobDatalist(root){ var J = jobList(); var dl = root.querySelector('#qbc
 function labelFor(pid, noJob){ if (pid) return jobList().byId[s(pid)] || ''; return noJob ? NOJOB : ''; }
 
 /* ── QB # badge ── */
-function badge(rec){ var q = C.qbNum(rec); if (!q || !q.num && !q.id) return ''; return '<span class="gc-qbnum" data-qbnum="' + esc(q.num || q.id) + '" data-qblink="' + esc(C.qbLink(q)) + '" title="QuickBooks ' + esc(q.kind || '') + ' #' + esc(q.num || q.id) + ' — click to copy">' + esc(q.label) + '</span>'; }
+/* patch OWNERANS (owner 12/15: "Yes hide QuickBooks wording"): QuickBooks is retired (QBRETIRE) — the number badges on invoices / expenses /
+   Approvals say "Acct #85378" and "Accounting …" in staff screens (the numbers, search and copy work as before; nothing on a record changes) */
+function qbW(){ return W.__GC_QB_RETIRED__ ? 'Accounting' : 'QuickBooks'; }
+function qbL(l){ return W.__GC_QB_RETIRED__ ? s(l).replace(/^QB\b/, 'Acct') : l; }
+function badge(rec){ var q = C.qbNum(rec); if (!q || !q.num && !q.id) return ''; return '<span class="gc-qbnum" data-qbnum="' + esc(q.num || q.id) + '" data-qblink="' + esc(W.__GC_QB_RETIRED__ ? '' : C.qbLink(q)) + '" title="' + qbW() + ' ' + esc(q.kind || '') + ' #' + esc(q.num || q.id) + ' — click to copy">' + esc(qbL(q.label)) + '</span>'; }
 W._gcQbBadge = badge;
 function copyText(t){ try { if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(t); } catch (e) {} try { var ta = D.createElement('textarea'); ta.value = t; D.body.appendChild(ta); ta.select(); D.execCommand('copy'); ta.remove(); } catch (e) {} return Promise.resolve(); }
 function toast(t){ var d = D.createElement('div'); d.textContent = t; d.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#0f172a;color:#fff;padding:9px 16px;border-radius:10px;font:700 13px Inter,sans-serif;z-index:2147483600'; D.body.appendChild(d); later(function(){ d.remove(); }, 2200); }
@@ -266787,8 +266791,8 @@ D.addEventListener('click', function(ev){
   var b = ev.target && ev.target.closest && ev.target.closest('.gc-qbnum'); if (!b) return;
   ev.preventDefault(); ev.stopPropagation();
   var n = b.getAttribute('data-qbnum'), link = b.getAttribute('data-qblink');
-  copyText(n); toast('Copied QuickBooks # ' + n);
-  if (link && W.confirm && W.confirm('QuickBooks #' + n + ' copied.\n\nOpen it in QuickBooks?')) { try { W.open(link, '_blank', 'noopener'); } catch (e) {} }
+  copyText(n); toast('Copied ' + (W.__GC_QB_RETIRED__ ? 'accounting' : 'QuickBooks') + ' # ' + n);   /* patch OWNERANS: neutral words; no question box when retired */
+  if (link && !W.__GC_QB_RETIRED__ && W.confirm && W.confirm('QuickBooks #' + n + ' copied.\n\nOpen it in QuickBooks?')) { try { W.open(link, '_blank', 'noopener'); } catch (e) {} }
 }, true);
 
 /* ════════════════════ 3. 📊 IMPORT FROM QUICKBOOKS CSV ════════════════════ */
@@ -267176,7 +267180,7 @@ function decorate(root){
     var el = x[0], num = x[1]; if (el.querySelector(':scope > .gc-qbnum')) return;
     var q = idFor(num), sp = D.createElement('span'); sp.className = 'gc-qbnum'; sp.setAttribute('data-qbnum', num); sp.setAttribute('data-qbb', '1');
     var link = q ? C.qbLink(q) : ''; if (link) sp.setAttribute('data-qblink', link);
-    sp.title = 'QuickBooks #' + num + ' — click to copy'; sp.textContent = 'QB #' + num; el.appendChild(sp);
+    sp.title = qbW() + ' #' + num + ' — click to copy'; sp.textContent = qbL('QB #' + num); el.appendChild(sp);   /* patch OWNERANS */
   });
   return todo.length;
 }
