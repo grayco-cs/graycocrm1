@@ -55,9 +55,21 @@ function open(btn){
     }
   }, function(){ box.innerHTML = ''; box.appendChild(el('div', 'color:#B91C1C;font-weight:600', T.err)); });
 }
+/* patch NIGHTPORTAL: [data-zip] is drawn only for 2+ plan files and [data-noplans-line] only for staff — a sub on a job with ONE plan file or
+   only Drive links never got ⬇ Scopes. Then the button goes right under the job's plans section (the section holding the first plan / link). */
+function fallbackHost(){
+  var a = D.querySelector('[data-plan-dl]') || D.querySelector('[data-planlink]'); if (!a) return null;
+  var e = a;
+  while (e.parentElement && e.parentElement !== D.body) {
+    var p = e.parentElement;
+    if (p.querySelector('[data-bid-form], [data-bidding-closed], [data-mq-send]') && !e.querySelector('[data-bid-form], [data-bidding-closed], [data-mq-send]')) return e;
+    e = p;
+  }
+  return null;
+}
 function place(){
   if (!JOB) return;
-  var host = D.querySelector('[data-zip]') || D.querySelector('[data-noplans-line]'); if (!host) return;
+  var host = D.querySelector('[data-zip]') || D.querySelector('[data-noplans-line]') || fallbackHost(); if (!host) return;
   var have = D.querySelector('[data-scopedl-btn]'); if (have && have.getAttribute('data-scopedl-btn') === JOB && have.isConnected) return;
   if (have) have.remove(); var box = D.getElementById('gc-scopedl'); if (box) box.remove();
   var b = el('button', BTN, T.btn); b.type = 'button'; b.setAttribute('data-scopedl-btn', JOB); b.onclick = function(){ open(b); };

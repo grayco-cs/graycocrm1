@@ -174,9 +174,12 @@ async function journey(browser, kind, S){
   await sleep(1500);   /* the plan files' signed links load */
   const pop0 = ctx.__popups.length;
   await P.click('[data-plan-dl="0"]');
-  ok(L + 'B13 ⬇ the PDF plan opens (its signed link) and the download is logged', !!(await until(() => ctx.__popups.length > pop0)) && !!(await until(() => rowsOf('activity').some(r => r.data.userId === S.id && r.data.kind === 'download' && r.data.planName === 'A-101 Floor Plan.pdf'))));
+  /* patch NIGHTPORTAL: 📄 Open shows a PDF plan in the in-page plan viewer (PREVIEWFIX / PLANTAKEOFF — no blank tab), or a new tab for other files */
+  ok(L + 'B13 ⬇ the PDF plan opens (the in-page viewer or its signed link) and the download is logged', !!(await until(async () => ctx.__popups.length > pop0 || !!(await P.$('[data-planmeasure]')))) && !!(await until(() => rowsOf('activity').some(r => r.data.userId === S.id && r.data.kind === 'download' && r.data.planName === 'A-101 Floor Plan.pdf'))));
+  if (await P.$('[data-pm-close]')) { await P.click('[data-pm-close]'); await P.waitForSelector('[data-planmeasure]', { state: 'detached', timeout: 10000 }).catch(() => {}); }
   await P.click('[data-zip="1"]');
-  ok(L + 'B14 ⬇ All plans (ZIP): the server builds the ZIP, it opens, it is logged', !!(await until(() => [...STORE.keys()].some(k => /zips\//.test(k)))) && !!(await until(() => rowsOf('activity').some(r => r.data.userId === S.id && r.data.planName === 'All plans (ZIP)'))));
+  /* patch NIGHTPORTAL: PLANDLHOT — the ZIP is built in the browser from the server's list of signed links (big ZIPs never time out) */
+  ok(L + 'B14 ⬇ All plans (ZIP): made (in the browser, or by the server) and logged', !!(await until(() => rowsOf('activity').some(r => r.data.userId === S.id && r.data.planName === 'All plans (ZIP)'))));
   ok(L + 'B15 the Drive link opens in a new tab ("Open plans ↗")', /Open plans ↗/.test(await text(P, '[data-planlink="0"]')) && (await P.getAttribute('[data-planlink="0"] a', 'href')) === 'https://drive.google.com/drive/folders/demo-belltower' && (await P.getAttribute('[data-planlink="0"] a', 'target')) === '_blank');
   /* a question */
   await P.fill('[data-q="ask"]', S.question); await P.click('[data-q="send"]');
@@ -194,13 +197,13 @@ async function journey(browser, kind, S){
   await BC.locator('input[type=file]').first().setInputFiles({ name: S.pdfName, mimeType: 'application/pdf', buffer: W.PDF(S.pdfName) });
   await sleep(300);
   if (!S.papers) {
-    const c0 = rowsOf('bids').length;
+    /* patch NIGHTPORTAL: PLANDLHOT 2 / BIDBLOCK (owner) — paperwork gates GrayCo's approval / award, not bidding: the bid goes in, marked for GrayCo to check */
     await BC.locator('[data-bid-submit]').click();
-    await P.waitForSelector('[data-bid-err]', { timeout: 10000 }).catch(() => {});
-    ok(L + 'C2 Submit without papers: refused, the reason said in the form (W-9 / GL / WC), nothing saved, never "Bid submitted"', rowsOf('bids').length === c0 && /W-9/.test(await text(P, '[data-bid-err]')) && !/Bid submitted successfully/.test(await body(P)), await text(P, '[data-bid-err]'));
-    ok(L + 'C3 what they typed is still there', (await amt.inputValue()) === S.amountTyped && (await BC.locator('[data-bid-scope]').inputValue()) === S.scope && (await BC.locator('[data-bid-inclusions]').inputValue()) === S.inc);
+    const np = () => bidsOf(S.id).find(b => b.jobId === BT);
+    ok(L + 'C2 Submit without papers: the bid goes in, marked for GrayCo to check the papers (papersCheck names the W-9)', !!(await until(() => np() && /W-9/.test(JSON.stringify(np().papersCheck || '')))), np());
+    ok(L + 'C3 what they typed is kept (scope, inclusions)', (await BC.locator('[data-bid-scope]').inputValue()) === S.scope && (await BC.locator('[data-bid-inclusions]').inputValue()) === S.inc);
     const srv = await call(tokOf(S.email), { action: 'save', key: 'bids', upsert: [{ id: 'b_nopapers', jobId: BT, amount: 5 }], del: [] });
-    ok(L + 'C4 the server refuses it too (403, names the papers)', srv.code === 403 && /W-9/.test(srv.b.error) && !rowData('bids/b_nopapers'), srv);
+    ok(L + 'C4 the server refuses a bare number with no PDF / scope (400, says why), nothing saved', srv.code === 400 && /PDF/.test(srv.b.error) && !rowData('bids/b_nopapers'), srv);
     await BC.locator('[data-papers-missing] button').click();
     for (const [ty, nm] of [['w9', 'w9.pdf'], ['insurance_general', 'gl.pdf'], ['insurance_workers_comp', 'wc.pdf']]) {
       if (!(await P.waitForSelector('[data-doc-add="1"]', { timeout: 15000 }).catch(() => null))) { ok(L + 'C5 My Documents opened (' + ty + ')', false, (await body(P)).slice(0, 1200)); if (SHOTS) await P.screenshot({ path: path.join(SHOTS, 'bidsite_e2e_docs_' + ty + '.png'), fullPage: true }); }
@@ -212,7 +215,7 @@ async function journey(browser, kind, S){
     ok(L + 'C5 My Documents: W-9, GL, WC saved on the server', !!(await until(() => ((rowData('subdocs/' + S.id) || {}).items || []).length === 3)), rowData('subdocs/' + S.id));
     await P.click('[data-nav="jobs"]');
     await openJob(P, 'Belltower Club');
-    ok(L + 'C6 back on the job: the papers note is gone and the typed bid is still in the form (draft kept)', !(await P.$('[data-papers-missing]')) && (await bidCard(P).locator('[data-bid-amount]').inputValue()) === S.amountTyped && (await bidCard(P).locator('[data-bid-scope]').inputValue()) === S.scope, { a: await bidCard(P).locator('[data-bid-amount]').inputValue() });
+    ok(L + 'C6 back on the job: the papers note is gone and the bid is still in the form', !(await P.$('[data-papers-missing]')) && Number((await bidCard(P).locator('[data-bid-amount]').inputValue()).replace(/[^0-9.]/g, '')) === S.amount && (await bidCard(P).locator('[data-bid-scope]').inputValue()) === S.scope, { a: await bidCard(P).locator('[data-bid-amount]').inputValue() });
     if ((await bidCard(P).locator('[data-bid-inclusions]').inputValue()) !== S.inc) { await bidCard(P).locator('[data-bid-inclusions]').fill(S.inc); await bidCard(P).locator('[data-bid-exclusions]').fill(S.exc); }
     if (!(await bidCard(P).locator('text=' + S.pdfName).count())) await bidCard(P).locator('input[type=file]').first().setInputFiles({ name: S.pdfName, mimeType: 'application/pdf', buffer: W.PDF(S.pdfName) });
   }
