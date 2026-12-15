@@ -6,6 +6,8 @@
 //        appointments), "👤 Me ▾" shows another admin's pre-bids, a PM's key dates (start, inspection — not the crew days), a super's
 //        full working days, 👥 Everyone; the Schedule page lists follow the same rules; the Desk card opens on 📅 My Schedule with
 //        🏢 Company schedule ›, the Schedule page's View As has 👥 Everyone;
+//        (patch HOMESCHED, owner 12/14: the Home card's 🏢 Company is now everyone's day, and "👤 Me ▾" lists admins / PMs / APMs /
+//        estimators — see test_HOMESCHED.mjs; the Desk / Dashboard / Schedule page rules here are unchanged)
 //      · a PM (not admin): his Home "📅 Today" as before (no card, no picker);
 //      · a superintendent: Home leads with today's work on his job + "＋ Add to schedule"; he can add / move entries on his job, not on a
 //        job he is not assigned to (and not the job info); 🗄 Archive asks in the page; no page errors, no dialogs;
@@ -95,13 +97,13 @@ try {
   const ad = await phone(AD, 'DELTA');
   await home(ad);
   let K = await card(ad);
-  ok(!!K && K.view === 'me' && /👤 My schedule/.test(K.title) && K.toggles.join() === 'me*,co', 'opens on 👤 My schedule, with 👤 Mine / 🏢 Company', K && [K.view, K.title, K.toggles]);
+  ok(!!K && K.view === 'me' && /👤 My schedule/.test(K.title) && K.toggles.join() === 'mine*,co', 'opens on 👤 My schedule, with 👤 Mine / 🏢 Company', K && [K.view, K.title, K.toggles]);
   ok(!!K && ids(K).join() === 'S_DELTA', 'my schedule: my own appointment only (not the company\'s work, not other people\'s pre-bids)', K && K.rows);
-  ok(!!K && K.pick[0] === 'me' && K.pick.includes('p:Owner Beta') && K.pick.includes('p:Demo PM') && K.pick.includes('p:Demo Super') && K.pick[K.pick.length - 1] === 'all' && !K.pick.includes('p:Admin Delta'), '"👤 Me ▾": Me, every other staff member, 👥 Everyone', K && K.pick);
+  ok(!!K && K.pick[0] === 'me' && K.pick.includes('p:Owner Beta') && K.pick.includes('p:Demo PM') && !K.pick.includes('p:Demo Super') && !K.pick.includes('all') && !K.pick.includes('p:Admin Delta'), '"👤 Me ▾": Me, the other admins and PMs (patch HOMESCHED: admins / PMs / APMs / estimators only)', K && K.pick);
   await SHOT(ad, 'v2_phone_admin_my_schedule.png'); await OSHOT(ad, '1_phone_admin_my_schedule.png');
   await tapV(ad, 'co'); await sleep(400); K = await card(ad);
   ok(K.view === 'co' && /🏢 Company schedule/.test(K.title) && ['S_CREW', 'S_P1START', 'S_P1DRY', 'S_P2WORK'].every(i => ids(K).includes(i)), '🏢 Company: the jobs\' work today (crew / sub days, the job start)', K.rows);
-  ok(!pb(K).length && !ids(K).includes('S_DELTA') && !ids(K).includes('S_REALPB'), '🏢 Company: no pre-bids, meetings or appointments', K.rows);
+  ok(pb(K).length === 2 && ids(K).includes('S_DELTA'), '🏢 Company (patch HOMESCHED, owner 12/14): everyone\'s day — appointments too, one row per pre-bid meeting', K.rows);
   ok(ids(K).includes('S_P1INS'), '🏢 Company: a job inspection (tomorrow) is company work', ids(K));
   await SHOT(ad, 'v2_phone_admin_company.png'); await OSHOT(ad, '2_phone_admin_company.png');
 
@@ -117,13 +119,9 @@ try {
     await ad.ev(() => { const s = document.querySelector('#_gcJobPick select[data-hd-pick]'); if (s) { s.size = 0; s.removeAttribute('style'); } });
     await pick(ad, 'p:Demo PM'); await sleep(400);
   }
-  await pick(ad, 'p:Demo Super'); await sleep(400); K = await card(ad);
-  ok(['S_P1START', 'S_P1DRY', 'S_P1INS'].every(i => ids(K).includes(i)) && !ids(K).includes('S_P2WORK'), 'the super: his job\'s full working schedule (start, drywall days, inspection)', ids(K));
   await pick(ad, 'p:Owner Alpha'); await sleep(400); K = await card(ad);
   ok(!ids(K).some(i => /^S_P/.test(i)) && pb(K).length === 2, 'someone not on the job (Owner Alpha): none of its dates, his own pre-bids', ids(K));
-  await pick(ad, 'all'); await sleep(400); K = await card(ad);
-  ok(/Everyone/.test(K.title) && pb(K).length === 2 && ids(K).includes('S_DELTA') && ids(K).includes('S_P1DRY'), '👥 Everyone: everything, one row per pre-bid meeting', ids(K));
-  await tapV(ad, 'me'); await sleep(300);
+  await pick(ad, 'me'); await sleep(300);
 
   console.log('3. stable: no churn, the same rows after redraws and after the duplicate sweep');
   await home(ad);
