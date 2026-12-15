@@ -80,9 +80,11 @@ W._gcFPJobsLoading = function(){ return !allJobs().length; };
 function seesAll(){ try { if (typeof W._gcProjSeesAll === 'function') return !!W._gcProjSeesAll(); } catch (e) {} return false; }
 function own(p){ return !!p && scoped([p]).length > 0; }
 function pmRole(){ return /project manager|\bapm\b|assistant p|\bpm\b/i.test(role()); }   /* patch ESTPAYFIX */
+function superRole(){ var r = role(); if (pmRole() || (W._gcIAmApm && W._gcIAmApm())) return false;   /* a Superintendent / Field Supervisor by ROLE (a PM / APM keeps the money) */ /*SUPERNOMONEY*/
+  return /^(superintendent|field supervisor)$/i.test(r) || (/super/i.test(r) && !/office|admin|owner|assistant|\bapm\b|project manager/i.test(r)); }
 function perms(p){
   var all = seesAll(), mine = all || own(p), pm = !all && mine && pmRole();
-  return { cust: all || pm, sub: all || pm, photos: mine, msg: mine };
+  return { cust: all || pm, sub: all || pm, photos: mine, msg: mine, money: mine && (all || !superRole()) };   /*SUPERNOMONEY*/
 }
 
 /* ── the customer portal (patch Q's link: /portal.html#t=<43>; the staff preview adds &p=1) ── */
@@ -273,6 +275,7 @@ function moneyOf(p){
   return m;
 }
 function moneySheet(p){
+  if (!perms(p).money) return;   /* no money for a super */ /*SUPERNOMONEY*/
   var m = moneyOf(p), show = canProfit(p), cell = function(l, v, cls){ return '<div class="gcfp-cell' + (cls ? ' ' + cls : '') + '"><span>' + esc(l) + '</span><b>' + esc(v) + '</b></div>'; };
   var newInv = typeof W._gcInvoiceEditor === 'function' && (show || own(p)), newCo = !!(W.gcAddCO && W.gcAddCO.open);
   var h = '<div class="gcfp-k">Money</div><div class="gcfp-cells" data-m="sum">' + cell('Contract', m.contract ? usd(m.contract) : 'No contract yet') + cell('Change orders', usd(m.co) + (m.coN ? ' (' + m.coN + ')' : '')) + cell('Invoiced', usd(m.invoiced)) + cell('Paid', usd(m.paid)) + cell('Costs', usd(m.costs)) +
@@ -391,7 +394,7 @@ function decorate(pid){
     if (tpl && tpl.children[0]) i.style.cssText = tpl.children[0].style.cssText; if (tpl && tpl.children[1]) l.style.cssText = tpl.children[1].style.cssText;
     b.appendChild(i); b.appendChild(l); return b;
   }
-  var order = [by.progress, by.info, pm.cust && mk('cust', '👤', 'Customer portal'), pm.sub && mk('sub', '🔧', 'Sub portal'), by.update, pm.msg && mk('msg', '💬', 'Message'), by.photo, pm.photos && hasLog() && mk('log', '📒', 'Daily Log'), pm.photos && hasLog() && W._gcVoiceLog && mk('talklog', '🎤', 'Talk my daily log') /* VOICELOG */, pm.photos && mk('money', '💰', 'Financials, Invoices & COs'), pm.photos && mk('sched', '📅', 'Schedule & Inspections'), by.docs, by.create]
+  var order = [by.progress, by.info, pm.cust && mk('cust', '👤', 'Customer portal'), pm.sub && mk('sub', '🔧', 'Sub portal'), by.update, pm.msg && mk('msg', '💬', 'Message'), by.photo, pm.photos && hasLog() && mk('log', '📒', 'Daily Log'), pm.photos && hasLog() && W._gcVoiceLog && mk('talklog', '🎤', 'Talk my daily log') /* VOICELOG */, pm.money && mk('money', '💰', 'Financials, Invoices & COs') /*SUPERNOMONEY*/, pm.photos && mk('sched', '📅', 'Schedule & Inspections'), by.docs, by.create]
     .concat(olds.filter(function(b){ return ['progress', 'info', 'update', 'photo', 'docs', 'create'].indexOf(b.getAttribute('data-fn')) < 0; }))
     .filter(Boolean);   /* owner 10/30: no separate GrayCo Photos tile -- 📷 Add Photo/File is GrayCo Photos */
   order.forEach(function(b){ grid.appendChild(b); });

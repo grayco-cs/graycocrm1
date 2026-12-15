@@ -184,17 +184,42 @@ export function tradeTakeoff(P, catalog, opts = {}) {
   if (L0 && !remodel) {
     const foot = (L0.rooms || []).filter(r => indoor(r) && isNew(r)).reduce((a, r) => a + polyArea(r.points), 0);
     const per = (L0.walls || []).filter(w => isNew(w) && w.exterior).reduce((a, w) => a + wallLength(w), 0);
-    m('concrete', 'Ground floor area (slab / foundation)', foot, 'SF', 'room areas of the first level, measured');
-    m('concrete', 'Footing length (outside walls)', per, 'LF', 'outside wall lengths of the first level');
-    if (foot > 0) need('concrete', 'Foundation type and slab / footing thickness', 'not on the drawing — slab, crawl space or basement?');
+    // the foundation type, when answered (❓ Setup questions), names the lines; sizes and thicknesses are never assumed
+    const fnd = ansv('foundation'), fw = 'room areas of the first level, measured · foundation answered: ';
+    if (fnd === 'slab') {
+      m('concrete', 'Slab on grade', foot, 'SF', fw + 'slab on grade', [/slab|concrete/]);
+      m('concrete', 'Slab edge / perimeter footing (outside walls)', per, 'LF', 'outside wall lengths of the first level · slab on grade', [/footing|concrete/]);
+      m('concrete', 'Vapor barrier under the slab', foot, 'SF', fw + 'slab on grade', [/vapor|poly/]);
+      if (foot > 0) need('concrete', 'Slab thickness and footing size', 'not on the drawing — from the plans or the engineer');
+    } else if (fnd === 'crawlspace') {
+      m('concrete', 'Crawl space footing / stem wall (outside walls)', per, 'LF', 'outside wall lengths of the first level · crawl space', [/footing|stem|block|concrete/]);
+      m('concrete', 'Crawl space vapor barrier', foot, 'SF', fw + 'crawl space', [/vapor|poly/]);
+      m('framing', 'Floor framing — first floor over the crawl space', foot, 'SF', fw + 'crawl space', [/joist|floor|subfloor/]);
+      if (foot > 0) need('concrete', 'Footing size and stem wall height', 'not on the drawing — from the plans or the engineer');
+    } else if (fnd === 'basement') {
+      m('concrete', 'Basement slab', foot, 'SF', fw + 'basement', [/slab|concrete/]);
+      m('concrete', 'Basement walls / footing (outside walls)', per, 'LF', 'outside wall lengths of the first level · basement', [/foundation wall|basement|concrete/]);
+      m('framing', 'Floor framing — first floor over the basement', foot, 'SF', fw + 'basement', [/joist|floor|subfloor/]);
+      if (foot > 0) need('concrete', 'Basement wall height, slab thickness and footing size', 'not on the drawing — from the plans or the engineer');
+    } else if (fnd === 'piers') {
+      m('concrete', 'Pier & beam area', foot, 'SF', fw + 'piers', [/pier|concrete/]);
+      m('framing', 'Floor framing — first floor on piers', foot, 'SF', fw + 'piers', [/joist|floor|subfloor/]);
+      if (foot > 0) need('concrete', 'Pier count, size and spacing', 'not on the drawing — from the plans or the engineer');
+    } else {
+      m('concrete', 'Ground floor area (slab / foundation)', foot, 'SF', 'room areas of the first level, measured');
+      m('concrete', 'Footing length (outside walls)', per, 'LF', 'outside wall lengths of the first level');
+      if (foot > 0) need('concrete', 'Foundation type and slab / footing thickness', 'not on the drawing and not answered — slab, crawl space, basement or piers? (❓ Setup questions)');
+    }
   }
   levels.forEach(L => (L.rooms || []).filter(r => r.outdoor && isNew(r)).forEach(r => { const p = prod(r.floorId); if (p && /concrete/i.test(p.name)) m('concrete', `${r.name || 'Outside area'} — ${p.name}`, polyArea(r.points), 'SF', 'area drawn on the plan', nameMatch(p.name)); }));
 
   // ---- ELECTRICAL (GElecCalc, devices counted on the plan) ----
   const elecItems = items.filter(x => ELEC_DEVICES[x.p.id] || x.p.category === 'electrical'), appl = items.filter(x => ELEC_APPL[x.p.id]);
   T.electrical.elec = null;
-  if (!elecItems.length && !appl.length) need('electrical', 'Electrical devices', 'none placed on the plan — place receptacles, switches and lights (📦 Electrical) to count them');
-  else if (!opts.elec || typeof opts.elec.compute !== 'function') need('electrical', 'Electrical calculator', 'the electrical calculator is not loaded on this page');
+  const amps = +ansv('serviceAmps') > 0 ? +ansv('serviceAmps') : 0;
+  const ampsLine = () => { if (amps) m('electrical', `Electrical service — ${amps} A`, 1, 'EA', 'service size answered (❓ Setup questions) · a load calculation is not done here', [/service|panel/, new RegExp('(^|[^0-9])' + amps + '([^0-9]|$)')]); else need('electrical', 'Service size (A)', 'not on the drawing and not answered (❓ Setup questions)'); };
+  if (!elecItems.length && !appl.length) { need('electrical', 'Electrical devices', 'none placed on the plan — place receptacles, switches and lights (📦 Electrical) to count them'); ampsLine(); }
+  else if (!opts.elec || typeof opts.elec.compute !== 'function') { need('electrical', 'Electrical calculator', 'the electrical calculator is not loaded on this page'); ampsLine(); }
   else {
     const input = elecInput(P, catalog, A, items, newRooms, H);
     const prices = (opts.prices || []).filter(p => (p.from === 'Rate Book' || p.from === 'Products') && (p.kind || 'material') === 'material' && +p.cost > 0).map(p => ({ name: p.name, cost: +p.cost, unit: p.unitText || p.unit, src: p.from }));
@@ -267,7 +292,7 @@ export function elecInput(P, catalog, A, items, newRooms, H) {
   const L0 = (P.levels || [])[0];
   const ca = A.ceilingHeight && A.ceilingHeight.value !== 'unknown' ? parseFtIn(String(A.ceilingHeight.value)) : 0;
   const ceilingFt = ca > 3 ? ca : (L0 && H[L0.id]) || null;
-  const sa = A.serviceAmps && +A.serviceAmps.value > 0 ? +A.serviceAmps.value : null;
+  const sa = A.serviceAmps && +A.serviceAmps.value > 0 ? +A.serviceAmps.value : null;   // ❓ Setup questions: Electrical service (amps)
   return { jobType: /^commercial/.test(P.type) ? 'commercial' : 'residential', wiring: 'NM', ceilingFt, serviceAmps: sa, panel: panel ? { x: panel.it.x, y: panel.it.y } : null, rooms, appliances };
 }
 

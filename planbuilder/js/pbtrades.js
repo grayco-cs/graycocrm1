@@ -2,12 +2,15 @@
 // drawing with even pencil" · "draw all trades in the 3D model and have custom items inside the 3D model for choices" · "be able
 // to edit and draw up new plans".
 //   1. 📤 SEND TO ESTIMATE BUILDER — ALL TRADES (top bar, the start page's More tools, the photo / pencil trace, the remodel list
-//      of changes): one draft estimate per trade (framing, drywall, paint, flooring, tile, roofing, siding, insulation,
+//      of changes): ONE draft estimate with a section per trade (owner 12/15; framing, drywall, paint, flooring, tile, roofing, siding, insulation,
 //      electrical through the Estimate Builder's ⚡ electrical calculator GElecCalc with the devices counted on the plan,
 //      plumbing, HVAC, doors / windows / trim, concrete, demolition for a remodel). Quantities only from the drawing and the
 //      setup answers (pbtrades-core.js); anything unknown is a "Needs info" line; labor is "Sub needed"; a price only from the
 //      CRM's Rate Book / Products (a linked product, or the same unit and every word), else "price needed". It goes in through
-//      the CRM's own estimate records (index.html patch PBTRADES: _gcPBMANUAL.draftTrade). Staff only (roles), a person's tap.
+//      the CRM's own estimate records (index.html patch PBTRADES: _gcPBMANUAL.draftAll). A section is the Estimate Builder's
+//      own grouping, the line category (= the trade), in the 14 trades' order; empty trades are skipped; each trade's Needs info
+//      and "Sub needed" lines stay in its section. Sending again updates the same draft (earlier lines archived, never deleted);
+//      a submitted / sent / won estimate is never changed. Staff only (roles), a person's tap.
 //   2. 🧱 TRADES in the 3D view: structure, electrical, plumbing, HVAC, finishes on / off; a trade with nothing drawn says so.
 //   3. 🎨 CHOICES in the 3D view: vanity, toilet, shower, cabinets, lights, paint color — placed in a room (window.GCChoices when
 //      the CRM has one, else plain generic pieces from the catalog). A price only from the Rate Book / Products, else "price
@@ -81,7 +84,7 @@ export function installTrades(app) {
   function sheet() {
     const old = document.getElementById('pbt-sheet'); if (old) old.remove();
     const o = document.createElement('div'); o.className = 'pbe-ov wide price-only'; o.id = 'pbt-sheet'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-label', 'Send to Estimate Builder — all trades');
-    o.innerHTML = `<div class="pbe-in"><div class="pbe-hd"><h3>📤 Send to Estimate Builder — all trades<span class="sub">A draft estimate for each trade, from the drawing and the setup answers</span></h3><button type="button" class="pbe-x" data-x aria-label="Close">✕</button></div><div class="pbe-body"></div></div>`;
+    o.innerHTML = `<div class="pbe-in"><div class="pbe-hd"><h3>📤 Send to Estimate Builder — all trades<span class="sub">One draft estimate, a section per trade, from the drawing and the setup answers</span></h3><button type="button" class="pbe-x" data-x aria-label="Close">✕</button></div><div class="pbe-body"></div></div>`;
     o.querySelector('[data-x]').onclick = () => o.remove();
     o.addEventListener('keydown', e => { if (e.key === 'Escape') o.remove(); });
     document.body.append(o); return o.querySelector('.pbe-body');
@@ -108,44 +111,45 @@ export function installTrades(app) {
       </div>
       <div class="pbe-sec" data-trades>${r.trades.map(t => `<details class="pbt-tr" data-tr="${t.id}"><summary><input type="checkbox" data-pick="${t.id}" ${pick[t.id] ? 'checked' : ''} aria-label="Send ${esc(t.name)}"><span>${esc(t.name)}</span><span class="n">${t.measured ? t.measured + ' measured' : 'nothing drawn yet'}${t.needs ? ' · ' + t.needs + ' needs info' : ''}</span></summary>
         <table class="pbt-tb"><tbody>${t.lines.map(l => `<tr><td>${esc(l.desc)}<small>${esc(l.why || '')}${l.price ? ' · ' + esc(l.price.from + ': ' + l.price.name) : ''}</small></td><td class="q">${l.status === 'measured' ? esc(num(l.qty) + ' ' + l.unit) : ''}</td><td class="q">${st(l)}</td></tr>`).join('')}</tbody></table></details>`).join('')}</div>
-      <div class="pbe-acts"><button type="button" class="pbe-b go wide" data-send ${n ? '' : 'disabled'}>📤 Send ${n} draft estimate${n === 1 ? '' : 's'} to the Estimate Builder</button></div>
-      <div data-msg>${msg || `<div class="pbe-st${M ? '' : ' warn'}">${M ? (J && J.pid ? `Drafts go on ${esc(J.name || J.pid)}. Sending again updates the same drafts (the earlier lines are archived on the estimate).` : 'This plan is not tied to a CRM job: the drafts are saved in the Estimate Builder by the plan name. (🏠 Start → Start from a job ties it.)') : 'Sending works when PlanBuilder is opened from the CRM (📐 on the job). The quantities above are ready.'}</div>`}</div>
+      <div class="pbe-acts"><button type="button" class="pbe-b go wide" data-send ${n ? '' : 'disabled'}>${sendLabel(n)}</button></div>
+      <div data-msg>${msg || `<div class="pbe-st${M ? '' : ' warn'}">${M ? (J && J.pid ? `The draft goes on ${esc(J.name || J.pid)}: one estimate, a section per trade. Sending again updates the same draft (the earlier lines are archived on the estimate).` : 'This plan is not tied to a CRM job: the draft is saved in the Estimate Builder by the plan name. (🏠 Start → Start from a job ties it.)') : 'Sending works when PlanBuilder is opened from the CRM (📐 on the job). The quantities above are ready.'}</div>`}</div>
       <p class="pbe-note">Quantities only from what is drawn and the setup answers — no waste, labor or price is made up. Labor is “Sub needed”. Prices only from the CRM’s Rate Book / Products; anything else is “price needed”. Past job prices are not used.</p>`;
     body.onclick = e => {
       if (e.target.closest('[data-pick]')) return;
       if (e.target.closest('[data-setup]')) { const ov = document.getElementById('pbt-sheet'); if (ov) ov.remove(); if (app.easy && app.easy.openSetup) app.easy.openSetup({ then: () => T.open() }); return; }
       if (e.target.closest('[data-send]')) send(body);
     };
-    body.onchange = e => { const c = e.target.closest('[data-pick]'); if (c) { pick[c.dataset.pick] = c.checked; const k = r.trades.filter(t => pick[t.id]).length, b = body.querySelector('[data-send]'); b.disabled = !k; b.textContent = `📤 Send ${k} draft estimate${k === 1 ? '' : 's'} to the Estimate Builder`; } };
+    body.onchange = e => { const c = e.target.closest('[data-pick]'); if (c) { pick[c.dataset.pick] = c.checked; const k = r.trades.filter(t => pick[t.id]).length, b = body.querySelector('[data-send]'); b.disabled = !k; b.textContent = sendLabel(k); } };
   }
+  const sendLabel = n => `📤 Send ${n} trade${n === 1 ? '' : 's'} to the Estimate Builder — one draft`;
   async function send(body) {
     const M = crmM(), p = P(), r = T.last, box = body.querySelector('[data-msg]'), btn = body.querySelector('[data-send]');
     const say = (h, cls) => { box.innerHTML = `<div class="pbe-st ${cls || ''}">${h}</div>`; };
     if (!M) { say('Sending works when PlanBuilder is opened from the CRM (📐 on the job).', 'warn'); return { ok: false }; }
     if (M.canEstimate && !M.canEstimate()) { say('Estimates are for admins, the office, estimators and project managers.', 'warn'); return { ok: false }; }
-    if (typeof M.draftTrade !== 'function') { try { const w = window.parent !== window ? window.parent : window.opener; if (w && w.__gcPbtradesInstall) w.__gcPbtradesInstall(); } catch (e) { /* ignore */ } }
-    if (typeof M.draftTrade !== 'function') { say('The Estimate Builder on the CRM page is an older version — reload the CRM, then send again.', 'warn'); return { ok: false }; }
-    const list = r.trades.filter(t => T.pick[t.id]); if (!list.length) return { ok: false };
+    if (typeof M.draftAll !== 'function') { try { const w = window.parent !== window ? window.parent : window.opener; if (w && w.__gcPbtradesInstall) w.__gcPbtradesInstall(); } catch (e) { /* ignore */ } }
+    if (typeof M.draftAll !== 'function') { say('The Estimate Builder on the CRM page is an older version — reload the CRM, then send again.', 'warn'); return { ok: false }; }
+    // the picked trades in the 14 trades' order; a trade with nothing but its labor line is empty and skipped
+    const list = r.trades.filter(t => T.pick[t.id] && t.lines.some(l => l.status !== 'sub-needed')); if (!list.length) { say('Nothing to send: the picked trades have nothing drawn or asked yet.', 'warn'); return { ok: false }; }
     btn.disabled = true; say('Sending…');
-    const J = p.crmJob || {}, out = [], lastId = {};
-    (p.tradeSends || []).forEach(s => (s.trades || []).forEach(x => { lastId[x.trade] = x.estId; }));
-    for (const t of list) {
-      let x; try { x = await M.draftTrade({ estId: lastId[t.id] || '', planId: p.id, planName: p.name || 'Plan', pid: J.pid || '', kind: J.kind || 'job', jobName: J.name || '', client: p.client || '', trade: t.id, tradeName: t.name, lines: ebTradeLines(t) }); } catch (e) { x = { ok: false, why: e && e.message }; }
-      out.push({ t, x });
-    }
-    const good = out.filter(o => o.x && o.x.ok);
-    p.tradeSends = (p.tradeSends || []).concat([{ at: new Date().toISOString(), trades: good.map(o => ({ trade: o.t.id, estId: o.x.id })), by: (app.who && app.who()) || '' }]).slice(-20);
-    app.commit('Sent to the Estimate Builder: ' + good.length + ' trade drafts');
-    box.innerHTML = `<div class="pbe-st ${good.length === out.length ? 'ok' : 'warn'}" data-sent="${good.length}">${good.length} of ${out.length} draft estimate${out.length === 1 ? '' : 's'} saved in the Estimate Builder.</div><ul class="pbt-res">${out.map(o => `<li>${esc(o.t.name)}: ${o.x && o.x.ok ? `${esc(o.x.name)} — ${o.x.added} lines${o.x.fresh ? ' (new draft)' : ' (updated; ' + o.x.archived + ' earlier lines archived)'}` : 'not sent — ' + esc((o.x && o.x.why) || '')}</li>`).join('')}</ul>`;
+    const J = p.crmJob || {}; let lastId = '';
+    (p.tradeSends || []).forEach(s => { if (s.estId) lastId = s.estId; });
+    let x; try { x = await M.draftAll({ estId: lastId, planId: p.id, planName: p.name || 'Plan', pid: J.pid || '', kind: J.kind || 'job', jobName: J.name || '', client: p.client || '', sections: list.map(t => ({ trade: t.id, tradeName: t.name, lines: ebTradeLines(t) })) }); } catch (e) { x = { ok: false, why: e && e.message }; }
+    const good = !!(x && x.ok), secs = (x && x.sections) || [];
+    if (good) p.tradeSends = (p.tradeSends || []).concat([{ at: new Date().toISOString(), estId: x.id, trades: secs.map(o => ({ trade: o.trade, lines: o.added })), by: (app.who && app.who()) || '' }]).slice(-20);
+    app.commit(good ? 'Sent to the Estimate Builder: one draft, ' + secs.length + ' trade sections' : 'Send to the Estimate Builder did not finish');
+    box.innerHTML = good
+      ? `<div class="pbe-st ok" data-sent="${secs.length}">${esc(x.name || 'The draft')} saved in the Estimate Builder — ${secs.length} trade section${secs.length === 1 ? '' : 's'}, ${x.added} lines${x.fresh ? ' (new draft)' : ' (updated; ' + x.archived + ' earlier lines archived)'}.</div><ul class="pbt-res">${secs.map(o => `<li>${esc(o.tradeName)}: ${o.added} lines</li>`).join('')}</ul>`
+      : `<div class="pbe-st warn" data-sent="0">Not sent — ${esc((x && x.why) || 'the Estimate Builder did not answer')}${secs.length ? ` (${secs.length} section${secs.length === 1 ? '' : 's'} were added before it stopped; send again to finish — the same draft is updated)` : ''}</div>`;
     btn.disabled = false;
-    return { ok: good.length === out.length, out };
+    return { ok: good, out: x };
   }
 
   // the top bar button (staff only; hidden in the customer view)
   const tb = document.querySelector('.tb-actions');
   if (tb && !document.getElementById('btn-pbt')) {
     const b = document.createElement('button'); b.id = 'btn-pbt'; b.type = 'button'; b.className = 'btn price-only'; b.textContent = '📤 All trades';
-    b.title = 'Send to Estimate Builder — all trades: a draft estimate per trade from the drawing';
+    b.title = 'Send to Estimate Builder — all trades: one draft estimate, a section per trade, from the drawing';
     b.onclick = () => T.open();
     const eb = document.getElementById('btn-pbm-eb'); if (eb && eb.parentNode === tb) eb.after(b); else tb.append(b);
   }
