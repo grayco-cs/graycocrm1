@@ -163847,10 +163847,31 @@ function blankOf(S){ var o = {}; Object.keys(S.f).forEach(function(k){ var ty = 
 function fieldHtml(k, d, v, r){
   var ty = d[1], max = d[2], at = ' data-sf="' + esc(k) + '"' + (r != null ? ' data-r="' + r + '"' : '');
   if (ty === 'b') return '<label style="justify-content:flex-start;gap:8px"><input type="checkbox"' + at + (v ? ' checked' : '') + ' style="width:auto"> ' + esc(d[0]) + '</label>';
+  if (ty === 'd') return '<label>' + esc(d[0]) + '</label><input type="date"' + at + ' value="' + esc(v) + '">';
   if (ty === 'i') return '<label>' + esc(d[0]) + '</label><div style="display:flex;gap:8px;align-items:center">' + (v ? '<img src="' + esc(wUrl(v)) + '" alt="" style="width:96px;height:64px;object-fit:cover;border-radius:8px">' : '<span class="wm">No photo</span>') +
     '<input type="file" accept="image/*" data-sfile="' + esc(k) + '"' + (r != null ? ' data-r="' + r + '"' : '') + ' style="flex:1">' + (ST.form.busy === k + '|' + r ? '<span class="wm">Uploading…</span>' : '') + '</div>';
   if (ty === 's') return '<label>' + esc(d[0]) + '<span class="cnt">one per line</span></label><textarea' + at + '>' + esc(arr(v).join('\n')) + '</textarea>';
   return '<label>' + esc(d[0]) + '<span class="cnt">' + max + '</span></label>' + (ty === 'x' ? '<textarea' + at + ' maxlength="' + max + '">' + esc(v) + '</textarea>' : '<input' + at + ' maxlength="' + max + '" value="' + esc(v) + '">');
+}
+/* seasonal suggestions (no AI, no cloud): true lines only — never a price or a discount amount (the offer stays blank until the owner OKs one) */
+function ymd(d){ return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function sugList(name){
+  var now = new Date(), m = now.getMonth() + 1, y = now.getFullYear(), start = ymd(now);
+  var endOf = function(mm){ var yy = mm < m ? y + 1 : y; return ymd(new Date(yy, mm, 0)); };
+  if (name === 'alerts') {
+    var A = [];
+    if (m === 12 || m <= 2) A.push({ text: 'Frozen or burst pipe? Our water team answers emergencies 24/7.', link: '/water-damage-restoration', linkLabel: 'Water damage help', start: start, end: endOf(2) });
+    if (m >= 3 && m <= 6) A.push({ text: 'Storm damage? We work with your insurance adjuster from first inspection to final walk-through.', link: '/insurance-restoration', linkLabel: 'Storm and insurance help', start: start, end: endOf(6) });
+    if (m >= 7 && m <= 9) A.push({ text: 'Leak or AC overflow? Our water team answers emergencies 24/7.', link: '/water-damage-restoration', linkLabel: 'Water damage help', start: start, end: endOf(9) });
+    if (m >= 10 && m <= 11) A.push({ text: 'Planning a remodel for next year? Get a free estimate now.', link: '/contact', linkLabel: 'Free estimate', start: start, end: endOf(11) });
+    A.push({ text: 'We are closed for the holiday — water emergencies still answered 24/7.', link: '/contact', linkLabel: 'Contact us', start: start, end: start });
+    return A;
+  }
+  if (name === 'offers') return [
+    { title: 'Free estimates on remodels', offer: 'Free estimate', text: 'Kitchens, baths, additions and more — we come out, measure and give you a straight number.', code: '', terms: '', start: start, end: endOf(m === 12 ? 1 : m + 1), image: '' },
+    { title: (m === 12 || m <= 2 ? 'Winter' : m <= 5 ? 'Spring' : m <= 8 ? 'Summer' : 'Fall') + ' special', offer: '', text: '', code: '', terms: 'One per household. Cannot be combined with other offers.', start: start, end: endOf(m <= 2 || m === 12 ? 2 : m <= 5 ? 5 : m <= 8 ? 8 : 11), image: '' }];
+  if (name === 'articles') return [{ title: 'Project update: ', date: start, until: '', tag: 'On the job', image: '', summary: '', body: '' }];
+  return [];
 }
 function secHtml(){
   var S = secDef(ST.form.name), v = ST.form.val, h = '';
@@ -163858,11 +163879,14 @@ function secHtml(){
   h += '<div class="wm">Change it, 💾 Save draft, then push — it shows on grayco-cs.com right away. Keep every word true; no customer names or addresses.</div>';
   if (!S.list) { Object.keys(S.f).forEach(function(k){ h += fieldHtml(k, S.f[k], v[k] == null ? '' : v[k], null); }); return h; }
   h += arr(v).map(function(it, r){
-    return '<div style="border:1px solid #e5e7eb;border-radius:12px;padding:10px;margin:0 0 8px"><div class="row" style="margin:0"><b style="flex:1">' + esc(it.title || it.name || ('Item ' + (r + 1))) + '</b>' +
+    return '<div style="border:1px solid #e5e7eb;border-radius:12px;padding:10px;margin:0 0 8px"><div class="row" style="margin:0"><b style="flex:1">' + esc(it.title || it.name || s(it.text).slice(0, 60) || ('Item ' + (r + 1))) + '</b>' +
       (r ? '<button class="wb o" data-web="sup" data-r="' + r + '" aria-label="Move up">↑</button>' : '') + '<button class="wb r" data-web="srm" data-r="' + r + '">Remove</button></div>' +
       Object.keys(S.f).map(function(k){ return fieldHtml(k, S.f[k], it[k] == null ? '' : it[k], r); }).join('') + '</div>';
   }).join('');
   if (arr(v).length < S.list) h += '<button class="wb o" data-web="sadd">＋ Add one</button>';
+  var sg = sugList(ST.form.name);
+  if (sg.length && arr(v).length < S.list) h += '<h4>Suggested for now</h4><div class="wm">Tap “Use this” to add it to the top, change anything, then 💾 Save draft. An admin approves before it shows. Coupon amounts are never filled in for you — only an offer the owner OK’d.</div>' +
+    sg.map(function(x, i){ return '<div style="display:flex;gap:8px;align-items:center;border:1px dashed #99d5cf;border-radius:10px;padding:8px;margin:6px 0"><span style="flex:1;font-size:13px">' + esc(x.text || x.title) + (x.start ? ' <span class="wm">(' + esc(x.start) + (x.end && x.end !== x.start ? ' → ' + esc(x.end) : '') + ')</span>' : '') + '</span><button class="wb o" data-web="ssug" data-i="' + i + '">Use this</button></div>'; }).join('');
   return h;
 }
 function readSec(el){
@@ -163923,6 +163947,7 @@ function projFiles(input){
 }
 function webAct(a, b){
   var i = +b.getAttribute('data-i'), r = +b.getAttribute('data-r'), fm = ST.form;
+  if (a === 'ssug') { readForm(); var sx = sugList(fm.name)[i]; if (sx) fm.val.unshift(JSON.parse(JSON.stringify(sx))); return say('Added at the top — change it, then 💾 Save draft.'); }
   if (a === 'sadd') { readForm(); fm.val.push(blankOf(secDef(fm.name))); return paint(); }
   if (a === 'srm') { readForm(); fm.val.splice(r, 1); return paint(); }
   if (a === 'sup') { readForm(); var t = fm.val[r]; fm.val[r] = fm.val[r - 1]; fm.val[r - 1] = t; return paint(); }
@@ -163975,7 +164000,9 @@ function listHtml(){
   h += '<h4>Job photos</h4>' + row('_work', '📸 Job photos — by kind of work (photos and before / afters)', d.work && d.work.draft ? '<span class="tag">Draft saved</span>' : '', d.site + '/our-work');
   h += '<h4>Recent projects</h4>' + row('_projects', '🏗 Recent projects — start to finish (Our Projects page)', d.projects && d.projects.draft ? '<span class="tag">Draft saved</span>' : '', d.site + '/projects');
   var sch = (d.sections && d.sections.schema) || {}, sdr = (d.sections && d.sections.draft) || {};
-  h += '<h4>Home page sections</h4><div class="wg">' + Object.keys(sch).map(function(n){ return row('sec:' + n, sch[n].l, sdr[n] !== undefined ? '<span class="tag">Draft saved</span>' : '', ''); }).join('') + '</div>';
+  var NAO = ['articles', 'alerts', 'offers'].filter(function(n){ return sch[n]; });
+  if (NAO.length) h += '<h4>News, alerts and offers</h4>' + NAO.map(function(n){ return row('sec:' + n, sch[n].l, sdr[n] !== undefined ? '<span class="tag">Draft saved</span>' : '', ''); }).join('');
+  h += '<h4>Home page sections</h4><div class="wg">' + Object.keys(sch).filter(function(n){ return NAO.indexOf(n) < 0; }).map(function(n){ return row('sec:' + n, sch[n].l, sdr[n] !== undefined ? '<span class="tag">Draft saved</span>' : '', ''); }).join('') + '</div>';
   h += '<h4>Services</h4><div class="wg">' + arr(d.pages).filter(function(p){ return p.kind === 'service'; }).map(function(p){ return row(p.slug, p.label, tagOf(p), p.url); }).join('') + '</div>';
   h += '<h4>Towns and areas</h4><div class="wg">' + arr(d.pages).filter(function(p){ return p.kind === 'town'; }).map(function(p){ return row(p.slug, p.label, tagOf(p), p.url); }).join('') + '</div>';
   h += '<div class="wm" style="margin-top:10px">The Facts &amp; FAQ page and the AI summary rebuild from these pages by themselves.</div>';
@@ -164065,7 +164092,7 @@ D.addEventListener('click', function(ev){
     if (a === 'wadd') { readForm(); ST.form.adding = { kind: b.getAttribute('data-kind'), photos: [], title: '', note: '' }; return paint(); }
     if (a === 'wcancel') { ST.form.adding = null; return paint(); }
     if (a === 'wok') return workAdd();
-    if (/^(sadd|srm|sup|pnew|pedit|pdone|parch|pup|prm)$/.test(a)) return webAct(a, b);
+    if (/^(ssug|sadd|srm|sup|pnew|pedit|pdone|parch|pup|prm)$/.test(a)) return webAct(a, b);
     if (a === 'warch') { readForm(); var wi = ST.form.items.filter(function(x){ return x.id === b.getAttribute('data-id'); })[0]; if (wi) { if (wi.archived) delete wi.archived; else wi.archived = true; } return paint(); }
     if (a === 'add') { readForm(); var k = b.getAttribute('data-k'); if (k === 'stats') ST.form.stats.push({ num: '', label: '' }); else ST.form[k].push(['', '']); return paint(); }
     if (a === 'rm') { readForm(); var k2 = b.getAttribute('data-k'), r = +b.getAttribute('data-r'); (k2 === 'stats' ? ST.form.stats : ST.form[k2]).splice(r, 1); return paint(); }
