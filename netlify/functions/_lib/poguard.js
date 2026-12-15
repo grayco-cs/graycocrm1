@@ -86,7 +86,7 @@ function poFromText(text, list){
 function placed(item, data){
   const L = jobs(data);
   if (s(item.pid) && L.some(function(p){ return s(p.id) === s(item.pid); })) return { pid: s(item.pid), how: 'job' };
-  if (s(item.po)) { const j = jobByPo(item.po, L); if (j) return { pid: s(j.id), how: 'po' }; }
+  if (s(item.po) && !/^(personal|return)$/.test(s(item.kind0))) { const j = jobByPo(item.po, L); if (j) return { pid: s(j.id), how: 'po' }; }   /* patch ALLRECEIPTS: maybe personal / a return waits for a person even with a PO */
   return null;
 }
 
@@ -152,7 +152,8 @@ function suggest(item, data){
 /* ── the alert ── */
 function idOf(key){ return 'PG' + hash(key, 14); }
 function whoLine(by){ return s(by && by.name) || s(by && by.email) || 'someone'; }
-function headOf(a){ return '🧾 No PO — ' + whoLine(a.by) + (a.by && a.by.kind === 'sub' ? ' (sub)' : '') + ', ' + money(a.amt) + ', ' + (s(a.vendor) || 'a store') + ', ' + niceDay(a.date); }
+function headOf(a){ if (a && a.kind0 === 'return') return '↩ Return to place — ' + whoLine(a.by) + ', ' + money(a.amt) + ', ' + (s(a.vendor) || 'a store') + ', ' + niceDay(a.date); if (a && a.kind0 === 'personal') return '❓ Receipt — maybe personal — ' + whoLine(a.by) + ', ' + money(a.amt) + ', ' + (s(a.vendor) || 'a store') + ', ' + niceDay(a.date); if (a && a.kind0 === 'unsure') return '🧾 Receipt needs a job — ' + whoLine(a.by) + ', ' + money(a.amt) + ', ' + (s(a.vendor) || 'a store') + ', ' + niceDay(a.date);   /* patch ALLRECEIPTS */
+  return '🧾 No PO — ' + whoLine(a.by) + (a.by && a.by.kind === 'sub' ? ' (sub)' : '') + ', ' + money(a.amt) + ', ' + (s(a.vendor) || 'a store') + ', ' + niceDay(a.date); }
 function askText(a){ return 'What PO is this receipt for? ' + money(a.amt) + ' at ' + (s(a.vendor) || 'the store') + ' on ' + niceDay(a.date) + '.'; }
 function make(item, data, at){
   const by = item.by || {};
@@ -160,6 +161,11 @@ function make(item, data, at){
     by: { kind: /^(crew|pm|sub|office|admin)$/.test(s(by.kind)) ? s(by.kind) : (by.email ? 'crew' : 'unknown'), name: clip(by.name, 80), email: low(by.email).slice(0, 120), subId: clip(by.subId, 90) },
     amt: Math.round(num(item.amt) * 100) / 100, vendor: clip(item.vendor, 80), date: ymd(item.date) || central(Date.parse(at) || Date.now()), po: clip(item.po, 40),
     merchantAddr: clip(item.merchantAddr, 160), at: at, status: 'open', sug: suggest(item, data) };
+  /* patch ALLRECEIPTS: an e-mailed receipt's own matcher candidates (PO / address / job name, subinv analyze) come first */
+  const sg0 = arr(item.sug0).filter(function(g){ return g && s(g.pid) && jobById(data, g.pid); }).slice(0, 3).map(function(g){ const p = jobById(data, g.pid); return { pid: s(g.pid), name: s(p.name || g.name), po: poOf(p), pm: s(p.pm || p.projectManager), conf: Math.min(95, num(g.conf) || 60), why: clip(g.why, 160) || 'the receipt\'s best match' }; });
+  if (sg0.length) a.sug = sg0.concat(a.sug.filter(function(g){ return !sg0.some(function(x){ return x.pid === g.pid; }); })).slice(0, 4);
+  if (/^(return|personal|unsure)$/.test(s(item.kind0))) a.kind0 = s(item.kind0);
+  if (item.box) a.box = clip(item.box, 120);
   a.badPo = !!a.po;   /* a PO was written but it is no job's */
   return a;
 }
@@ -377,7 +383,11 @@ function mailItem(rec, data){
   const ur = require('./roles.js').gateText(u && u.role, data);   /* patch ROLEADMIN: a created role reads as its base */
   const by = u ? { kind: /project manager|\bpm\b/i.test(require('./apmrole.js').gateText(ur)) ? 'pm' : /office/i.test(ur) ? 'office' : /admin/i.test(ur) ? 'admin' : 'crew', name: s(u.name), email: from }
     : sb ? { kind: 'sub', name: s(sb.company || sb.name), subId: s(sb.id), email: from } : { kind: 'unknown', name: s(rec.fromName) || from, email: '' };
-  return { key: 'mail:' + s(rec.id), src: 'mail', mailId: s(rec.id), amt: num(rd.total), vendor: s(rd.vendor) || s(rec.fromName), date: ymd(rd.date) || ymd(rec.at), po: s(rec.po || rd.po), pid: '', by: by, merchantAddr: s(rd.vendorAddress || rd.storeAddress) };
+  /* patch ALLRECEIPTS: the matcher's candidates, and why it waits (a return, maybe personal, a PO that found no sure job) */
+  const box = (Array.isArray(rec.cameTo) ? rec.cameTo : []).map(low).filter(function(e){ return !/^(receipts|invoices)@/.test(e); })[0] || '';
+  const kind0 = rec.ret ? 'return' : rec.maybePersonal ? 'personal' : (s(rec.po || rd.po) && arr(si.top).length) ? 'unsure' : '';
+  return { key: 'mail:' + s(rec.id), src: 'mail', mailId: s(rec.id), amt: num(rd.total), vendor: s(rd.vendor) || s(rec.fromName), date: ymd(rd.invoiceDate || rd.date) || ymd(rec.at), po: s(rec.po || rd.po), pid: '', by: by, merchantAddr: s(rd.vendorAddress || rd.storeAddress),
+    sug0: arr(si.top).length ? si.top : (si.suggested ? [si.suggested] : []), kind0: kind0, box: box };
 }
 async function flagMail(rec, opts){
   opts = opts || {};

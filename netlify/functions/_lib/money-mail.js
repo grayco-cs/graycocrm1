@@ -112,6 +112,16 @@ async function fromEmail(mail, kind, deps){
     keep.push({ name: f.name, type: type, buf: f.buf, ref: st.ref, hash: sha });
   }
   const body = s(mail.text);
+  /* patch ALLRECEIPTS: an e-receipt typed in the e-mail itself (Home Depot / Lowe's HTML receipts, no PDF) is kept as a text copy and read */
+  if (kind === 'receipt' && !files.length && deps.bodyReceipt && require('./allreceipts.js').bodyReceipt(body)) {
+    const bt = ['From: ' + s(mail.from && mail.from.name) + ' <' + low(mail.from && mail.from.email) + '>', 'Subject: ' + s(mail.subject), 'Date: ' + s(mail.date), '', body].join('\n').slice(0, 60000);
+    const bbuf = Buffer.from(bt, 'utf8'), bname = 'e-receipt (e-mail text).txt';
+    const st = await deps.storeFile(bbuf, 'text/plain', bname);
+    if (!st.stored) throw new Error('could not keep the e-receipt (' + (st.why || 'storage') + ')');
+    const sha = st.hash || SI().fileHash(bbuf);
+    files.push({ name: bname, type: 'text/plain', size: bbuf.length, ref: st.ref, sha: sha, body: true });
+    keep.push({ name: bname, type: 'text/plain', buf: bbuf, ref: st.ref, hash: sha });
+  }
   const bodyInvoice = kind !== 'receipt' && !files.length && (SI().googleLinks(body + ' ' + s(mail.html)).length > 0 || (/\b(invoice|amount\s+due|balance\s+due)\b/i.test(body + ' ' + s(mail.subject)) && /\$?\s*\d[\d,]*\.\d{2}/.test(body)));
   if (!files.length && !bodyInvoice) return { ok: true, ignored: kind === 'receipt' ? 'no PDF or photo attached' : 'no invoice attached or typed in the e-mail', kind: kind };
   let cur = null; try { cur = deps.kvListRead ? await deps.kvListRead(KEY) : null; } catch (e) { cur = null; }
@@ -150,10 +160,16 @@ async function fromEmail(mail, kind, deps){
     if (rec.si && rec.si.kind === 'client_invoice' && kind === 'sub_invoice') { kind = 'client_invoice'; rec.kind = kind; }   /* patch PMINV: a PM's own GrayCo invoice */
     if (rec.si && rec.si.forwardedBy) { rec.forwardedBy = rec.si.forwardedBy; rec.from = rec.si.fromEmail || rec.from; rec.fromName = rec.si.fromName || rec.fromName; }
   }
+  /* patch ALLRECEIPTS: a store e-receipt's own labelled fields fill what the reader left blank (order #, date, total, PO/JOB NAME); a
+     RETURN / refund is marked (rec.ret) and linked to its original purchase; the store receipt's job name → the ACCTMATCH name match */
+  if (kind === 'receipt' && rec.si && rec.si.read) {
+    try { receiptFill(rec, keep, body, list, data, id); } catch (e) {}
+  }
   /* patch POGUARD: a receipt's PO — in the subject, the e-mail or on the receipt, in ANY job PO format ("PO-2026-0012", "K729",
      "PO# 4471") → that job (the PO wins, as for invoices); no PO / a PO that is no job's → the 🧾 No-PO alert (after it is kept) */
   let pgFlag = false;
-  if (kind === 'receipt') {
+  if (kind === 'receipt' && rec.ret) { if (rec.si && rec.si.route !== 'book') pgFlag = true; }   /* patch ALLRECEIPTS: a return is placed by its original purchase only */
+  else if (kind === 'receipt') {
     try {
       const PG = require('./poguard.js'), rd = (rec.si && rec.si.read) || {};
       const pf = PG.poFromText([rec.subject, rd.po ? 'PO ' + rd.po : '', body.slice(0, 4000)].join(' \n '), PG.jobs(data));
@@ -167,6 +183,15 @@ async function fromEmail(mail, kind, deps){
       } else if (!pf.pid && !sure && !(rec.si && rec.si.route === 'dup')) pgFlag = true;
     } catch (e) {}
   }
+  /* patch ALLRECEIPTS: an unknown sender's receipt from a person's mailbox — kept, never booked by itself: ❓ Maybe personal */
+  if (kind === 'receipt' && deps.maybePersonal && rec.si) {
+    rec.maybePersonal = true;
+    if (rec.si.route === 'book') { rec.si.route = 'match'; rec.si.suggested = rec.si.job || null; }
+    rec.si.why = '❓ Maybe personal (the sender is not on the CRM\'s store / supplier / vendor lists) — place it on its job, or 🚫 Not a GrayCo purchase' + (rec.si.job && rec.si.job.name ? ' (suggested: ' + s(rec.si.job.name) + ')' : '');
+    if (rec.si.route !== 'dup') pgFlag = true;
+  }
+  if (kind === 'receipt' && deps.receiptWhy) rec.receiptWhy = s(deps.receiptWhy).slice(0, 160);
+  if (kind === 'receipt' && rec.si && rec.si.route === 'book' && rec.si.job) rec.si.placedBy = placedBy(rec.si);
   /* patch SUPPLIERS: a supplier's mail (Home Depot, Lowe's, Farrell-Calhoun, Ferguson, Sherwin-Williams, ABC … or a domain the office added on
      🏪 Supplier accounts) is tagged: invoice / statement / order / receipt, invoice #, amount, date, PO, job name, ship-to (never GrayCo's own
      office), how it was paid (charge / card …1234 / cash / check / unknown) and what could not be read (rec.sup.look). Never stops the intake. */
@@ -192,6 +217,47 @@ async function fromEmail(mail, kind, deps){
   if (pgFlag && !w.unchanged) { try { await (deps.poGuard || require('./poguard.js').flagMail)(rec, deps.quiet ? { deps: { quiet: true } } : {}); } catch (e) {} }   /* patch POGUARD: never stops the intake */
   return { ok: true, kind: kind, id: id, files: files.length, statement: kind === 'statement' || undefined, noPo: pgFlag || undefined, already: !!w.unchanged, cameTo: cameTo, route: rec.si ? rec.si.route : undefined, why: rec.si ? rec.si.why : undefined,
     jobId: rec.si && rec.si.job ? s(rec.si.job.pid) : undefined, job: rec.si && rec.si.job ? s(rec.si.job.name || rec.si.job.address).slice(0, 80) : undefined };
+}
+/* ── patch ALLRECEIPTS: the store receipt's fields, returns, the job-name match, why it was placed ── */
+const RET_SUBJ = /\b(returns?|returned|refunds?|refunded|store\s+credit|credit\s+memo|merchandise\s+credit)\b/i;
+const RET_TEXT = /(?:^|\n)\s*(?:total\s+)?(?:return|refund)(?:ed)?\s*(?:total|amount)?\s*[:$]?\s*-?\$?\s*\(?[\d,]+\.\d{2}|\bcredit\s+memo\b|\bstore\s+credit\s+issued\b/i;
+function receiptFill(rec, keep, body, list, data, selfId){
+  const AR = require('./allreceipts.js'), si = rec.si, read = si.read;
+  let ftx = ''; for (const f of keep) { const k = SI().kindOf(f.name, f.type); if (/^(pdf|txt)$/.test(k)) { try { ftx += '\n' + s(SI().textOf(f.buf, k)); } catch (e) {} } if (ftx.length > 40000) break; }
+  const txt = ftx + '\n' + s(body);
+  const st = AR.readStore(txt);
+  if (!s(read.invoiceNumber) && st.orderNo) read.invoiceNumber = st.orderNo;
+  if (!s(read.invoiceDate) && st.date) read.invoiceDate = st.date;
+  if (!(read.total > 0) && st.total > 0) {
+    read.total = st.total;
+    if (si.route === 'match' && /amount could not be read/.test(s(si.why))) { if (si.certain && si.job) { si.route = 'book'; si.why = ''; } else si.why = si.job ? 'the job is not certain (best ' + s(si.job.conf) + '%: ' + s(si.job.why) + ')' : 'no job matched'; }
+  }
+  if (st.store) read.store = st.store;
+  if (st.poJob && !s(read.po) && !s(read.customer)) { const pn = poAndName({ po: st.poJob }); read.po = pn.po; read.customer = pn.name; read.poJob = st.poJob; }
+  /* a return / refund: negative, linked to the original purchase (its order / receipt #) — never a new expense */
+  if (RET_SUBJ.test(s(rec.subject)) || RET_TEXT.test(txt)) {
+    const om = /\boriginal\s+(?:order|receipt|transaction|invoice|ticket)\s*(?:#|no\.?|number)?\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{3,24})/i.exec(txt);
+    const origNo = om ? om[1].toUpperCase() : '';
+    const keys = [origNo].filter(Boolean).map(SI().invKey).filter(Boolean);
+    const orig = keys.length ? list.find(function(x){ return x && s(x.id) !== selfId && x.kind === 'receipt' && !x.ret && x.si && x.si.read && keys.indexOf(SI().invKey(x.si.read.invoiceNumber)) >= 0; }) : null;
+    const exps = Array.isArray(data.expenses) ? data.expenses : [];
+    const oexp = orig ? exps.find(function(e){ return e && (s(e.mailId) === s(orig.id) || s(e.id) === 'EXPM-' + s(orig.id).replace(/^MM-/, '')); }) : (keys.length ? exps.find(function(e){ return e && !e.deleted && keys.indexOf(SI().invKey(e.invNum)) >= 0 && !(Number(e.amt) < 0); }) : null);
+    const pid = s(oexp && oexp.pid) || s(orig && orig.si && orig.si.route === 'book' && orig.si.job && orig.si.job.pid);
+    const p = pid ? (Array.isArray(data.projects) ? data.projects : []).find(function(x){ return x && s(x.id) === pid; }) : null;
+    rec.ret = { origNo: origNo, origId: orig ? s(orig.id) : '', origExp: oexp ? s(oexp.id) : '', pid: p ? pid : '' };
+    if (p) { si.job = { pid: pid, name: s(p.name), address: s(p.address), po: s(p.autoPO || p.po), pm: s(p.pm || p.projectManager), conf: 97, why: 'return of ' + (origNo ? '#' + origNo : 'the original purchase') + ' (on this job)' }; si.top = [si.job]; si.route = 'book'; si.certain = true; si.jobBy = 'return'; si.why = ''; si.dup = null; }
+    else { if (si.route === 'dup' || si.route === 'book') si.suggested = si.job || null; si.route = 'match'; si.certain = false; si.why = '↩ A return / refund' + (origNo ? ' of #' + origNo : '') + ' — the original purchase was not found: place it on its job (it lowers that job\'s cost)'; }
+    return;
+  }
+  if (si.route === 'match' && read.total > 0) { const r2 = Object.assign({}, read, poAndName(read)); nameMatch(si, r2, data); }
+}
+function placedBy(si){
+  const r = si.read || {}, j = si.job || {}, by = s(si.jobBy || si.poGuard);
+  if (by === 'return') return 'Placed as a return of ' + (si.job && si.job.why ? s(si.job.why).replace(/^return of /, '') : 'the original purchase');
+  if (/po|order/.test(by) || /^PO /.test(s(j.why))) return 'Placed by PO ' + (s(r.po) || s(j.po));
+  if (by === 'address') return 'Placed by address ' + (s(j.address) || s(r.jobAddress));
+  if (by === 'customer') return 'Placed by job name ' + (s(r.customer) || s(j.name));
+  return 'Placed: ' + s(j.why).slice(0, 120);
 }
 /* the office@ mailbox (patch SUBINV): which money inbox a mailbox e-mail belongs to ('' = none) */
 function kindFromWords(mail){
@@ -398,4 +464,4 @@ function setType(list, id, payee, who){
   return { ok: true, list: l, rec: x };
 }
 module.exports = { setType, fromEmail, seenFile, kindOf, mailId, midKey, cameToOf, sameInvoice, noteCame, receiptAddrs, invoiceAddrs, kindFromWords, fromDrop, dropId, dropRead, nameMatch, sameFile, KEY, DONE_KEY: 'gc_mail_money_done',
-  pmOld, pmOwn, pmFix, pmRecheck };   /* patch GCINVFIX */
+  pmOld, pmOwn, pmFix, pmRecheck, receiptFill, placedBy };   /* patch GCINVFIX */

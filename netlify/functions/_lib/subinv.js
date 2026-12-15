@@ -911,4 +911,4 @@ function clientDup(read, invoices){
 function fileHash(buf){ return crypto.createHash('sha256').update(buf).digest('hex'); }
 module.exports = { STORE_RE, openJob, addrVs, analyze, parseText, docxText, xlsxText, docText, pdfText, csvText, textOf, kindOf, typeFor, unzipEntries, addrParts, findAddress, matchJob, matchSub, scoreJob,
   payRule, payDateFor, centralYmd, findDup, invKey, forwarded, googleLinks, fetchGoogle, retainageFor, aiRead, AI_TOOL, fileHash,
-  poJob, poTokens, subOpenJobs, payeeKind, payDateOf, emailsOf, isOurs, vendorFind, supplierSignals, orderJob, guessJobs, unEnt,   /* patch PAYOVER */ supplierRows, findExpDup, ownInvoice, clientDup, sameSub, normName, pmJob, exactJob };   /* patch SUBSCOPE: + exactJob */   /* patch INVMAIL: + sameSub, normName */
+  poJob, poTokens, subOpenJobs, payeeKind, payDateOf, emailsOf, isOurs, vendorFind, supplierSignals, orderJob, guessJobs, unEnt,   /* patch PAYOVER */ supplierRows, findExpDup, ownInvoice, clientDup, sameSub, normName, pmJob, exactJob, dateIn };   /* patch ALLRECEIPTS: + dateIn */   /* patch SUBSCOPE: + exactJob */   /* patch INVMAIL: + sameSub, normName */
