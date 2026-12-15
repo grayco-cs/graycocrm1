@@ -1290,7 +1290,7 @@ async function restore(who, b){
   const f = job.archivedFrom || {};
   Object.assign(job, { status: s(f.status) && !GONE.test(s(f.status)) ? f.status : 'open', visibility: s(f.visibility) || 'private', draft: f.draft === true });
   delete job.archivedAt; delete job.archivedBy; delete job.archivedFrom;
-  logTo(job, who, '↩ Restored to the bid portal');
+  logTo(job, who, '↩ Restored to the bid portal' + (s(b.why) ? ' — ' + s(b.why).slice(0, 120) : ''));   /* patch REOPENLEAD: why (a reopened lead) */
   await saveJob(job, who);
   return { ok: true, jobId: job.id, visibility: job.draft ? 'draft' : job.visibility };
 }
