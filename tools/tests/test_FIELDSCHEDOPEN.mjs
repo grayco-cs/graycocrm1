@@ -86,11 +86,11 @@ try {
   const nk = await phone(NICK, 'NICK');
   let r = await read(nk);
   ok(r && r.card && r.card.view === 'me' && /^👤 My schedule \(1\)$/.test(r.card.title) && r.card.ids.join() === 'SM1' && r.card.heads.join() === 'Today', '👤 My schedule first: my own row, under "Today"', r && r.card);
-  ok(r.card.toggles.join() === 'me*,co' && !r.co, 'one card with 👤 Mine / 🏢 Company (no separate company section)', r);
+  ok(r.card.toggles.join() === 'mine*,co' && !r.co, 'one card with 👤 Mine / 🏢 Company (no separate company section)', r);
   if (SHOTS) { await nk.page().locator('.gc-pmf-tw[data-tw="mine"]').scrollIntoViewIfNeeded().catch(() => {}); await sleep(300); await nk.page().screenshot({ path: path.join(SHOTS, 'fieldschedopen_admin_mine_390.png') }); }
   await view(nk, 'co');
   r = await read(nk);
-  ok(r.card.view === 'co' && /^🏢 Company schedule \(8\)$/.test(r.card.title) && r.card.toggles.join() === 'me,co*', '🏢 Company: today + tomorrow on the jobs (8)', r.card);
+  ok(r.card.view === 'co' && /^🏢 Company schedule \(8\)$/.test(r.card.title) && r.card.toggles.join() === 'mine,co*', '🏢 Company: today + tomorrow on the jobs (8)', r.card);
   ok(r.card.ids.length === 6 && /Show all 8/.test(r.card.more) && new Set(r.card.ids).size === r.card.ids.length, 'company: 6 drawn + "Show all 8", no duplicates', r.card);
   ok(!JSON.stringify(r).includes('SD2') && !JSON.stringify(r).includes('SD10'), 'an entry 2 days out (and 10 days out) is not shown');
   ok(r.card.ids.includes('SC1') && r.card.heads.join() === 'Today', 'an entry for today shows, under "Today"', r.card);
@@ -103,7 +103,7 @@ try {
   const lay = await nk.ev(() => { const c = document.querySelector('.gc-pmf-itj[data-id="SC1"]'), e = c.querySelector('.gc-pmf-ied'), tx = c.querySelector('.tx'), cr = c.getBoundingClientRect(), er = e.getBoundingClientRect(), tr = tx.getBoundingClientRect();
     return { cl: cr.left, cr: cr.right, el: er.left, er: er.right, eh: er.height, txr: tr.right, sw: document.documentElement.scrollWidth, pw: document.querySelector('#_gcJobPick').scrollWidth, pcw: document.querySelector('#_gcJobPick').clientWidth, label: e.textContent.trim(), small: (c.querySelector('.tx small') || {}).textContent }; });
   ok(lay.cl >= 0 && lay.cr <= 390 && lay.el >= lay.cl && lay.er <= lay.cr && lay.txr <= lay.el && lay.eh >= 40 && lay.sw <= 390 && lay.pw <= lay.pcw, 'the card fits 390 px: ✏️ inside the card, beside the text (no overlap), ≥ 40 px tall, no sideways scroll', lay);
-  ok(lay.label === '✏️ Edit schedule' && lay.small === 'Clara Roth · Faithful fixes', 'the card: "✏️ Edit schedule" · "Clara Roth · Faithful fixes"', lay);
+  ok(lay.label === '✏️ Edit schedule' && lay.small === 'Clara Roth · Faithful fixes · PM Demo PM', 'the card: "✏️ Edit schedule" · "Clara Roth · Faithful fixes · PM Demo PM" (patch HOMESCHED: + the job\'s PM on 🏢 Company)', lay);
   if (SHOTS) { await nk.page().locator('.gc-pmf-tw[data-tw="mine"]').scrollIntoViewIfNeeded().catch(() => {}); await sleep(300); await nk.page().screenshot({ path: path.join(SHOTS, 'fieldschedopen_admin_390.png') }); }
   // a card tap → the job
   await tapAt(nk, '.gc-pmf-itj[data-id="SC1"]', 'left');
