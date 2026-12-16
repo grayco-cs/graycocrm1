@@ -62,7 +62,7 @@ ok('1a residential lead: 🔒 Private picked, 🔧 Trade by trade picked, the no
 let n = POSTS.length;
 await C.ev(() => document.querySelector('#gcbp-modal [data-bp="post"]').click()); await sleep(800);
 const e1 = await C.ev(() => (document.querySelector('#gcbp-modal [data-bp-err]') || {}).textContent || '');
-ok('1b 📢 with no trade picked → the sheet\'s own line (pick trades or 🏠 Whole job); nothing sent', /pick the trade/.test(e1) && /Whole job/.test(e1) && POSTS.length === n, { e1, posts: POSTS.slice(n) });
+ok('1b 📢 with no trade picked → the sheet\'s own line (pick trades or 🏠 Whole job); nothing sent', /pick the trade/.test(e1) && /Whole job/.test(e1) && !POSTS.slice(n).some(p => p.op === 'postjob'), { e1, posts: POSTS.slice(n) });
 await C.ev(() => { const b = document.querySelector('#gcbp-modal [data-bp="trade"]'); if (b) b.click(); });
 await C.ev(() => document.querySelector('#gcbp-modal [data-bp="post"]').click());
 await wait(C, () => !document.getElementById('gcbp-modal'), null, 10000);

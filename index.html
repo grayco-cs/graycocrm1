@@ -261039,7 +261039,7 @@ function cardRow(d, base){
   var bits = ['📝 ' + s(b.title), b.scope ? '📄 ' + s(b.scope).slice(0, 140) + (s(b.scope).length > 140 ? '…' : '') : '📄 no scope yet',
     (b.residential ? '🔧 trade by trade: ' : '🧰 trades: ') + (tr.length ? tr.join(', ') : 'pick them in ✏️ Edit'), '📎 ' + ((d.files || []).length) + ' plan file' + ((d.files || []).length === 1 ? '' : 's'),
     b.due ? '⏰ subs due ' + s(b.due) + (b.ourDue ? ' (ours ' + s(b.ourDue) + ')' : '') : '⏰ no bid due date', '📍 ' + (b.visibility === 'public' ? (s(b.city) || 'city not set') : (s(b.address) || 'no address')),
-    b.visibility === 'public' ? '🌐 public' : '🔒 private', '✉️ ' + (inv.length ? 'subs to invite (after posting): ' + inv.map(function(x){ return s(x.name); }).join(', ') : 'no matching subs yet')];
+    b.visibility === 'public' ? '🌐 public' : '🔒 private', '✉️ ' + (inv.length ? 'invited when you press ✅ Post it: ' + inv.filter(function(x){ return x.selected !== false; }).map(function(x){ return s(x.name); }).join(', ') : 'no matching subs yet')];
   var row = Object.assign({}, base, { kind: 'bid_p10', kindL: '⭐ Priority 10 — post it?', icon: '⭐', escalated: !!d.urgent, urgent: !!d.urgent,
     title: (d.urgent ? '⚡ ' : '') + '⭐ Post “' + s(d.leadTitle) + '” on the bid portal?', chain: (d.urgent ? '⚡ Bid due within 48 h · ' : '') + bits.join(' · ') + ' · nothing is on the bid site until ✅ Post it',
     waits: s(d.forWhy) || 'whoever set it to 10' });

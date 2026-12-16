@@ -121,9 +121,10 @@ const draftFor = (did, id) => ({ id: did, itemId: 'LI-' + did, state: 'open', mo
   console.log('P. priority 10 → a pre-filled card, never a post (all leads)');
   const PC = require(path.join(FN, '_lib/p10card.js'));
   const BELL = [], PING = [], STOREP = { drafts: {} };
-  Object.assign(PC._D, { now: () => Date.parse('2026-12-16T10:00:00-06:00'), owners: async () => [OWN], subs: async () => [{ id: 's1', company: 'Demo Wall Co', trades: ['Drywall'] }, { id: 's2', company: 'Demo Floor Co', trades: ['Flooring'] }],
+  Object.assign(PC._D, { now: () => Date.parse('2026-12-16T10:00:00-06:00'), owners: async () => [OWN], subs: async () => [{ id: 's1', company: 'Demo Wall Co', email: 'wall@demosub.test', trades: ['Drywall'] }, { id: 's3', company: 'Demo Paint Co', email: 'paint@demosub.test', trades: ['Paint'] }, { id: 's2', company: 'Demo Floor Co', email: 'floor@demosub.test', trades: ['Flooring'] }],
     post: async m => { BELL.push(m); return { ok: true }; }, ping: async (w, b) => { PING.push(b); return { ok: true }; } });
-  const PX = { get: async () => STOREP, cas: async f => { const v = f(STOREP); if (v) Object.assign(STOREP, v); }, now: () => Date.parse(AT), jobs: async () => rowsOf('jobs').map(r0 => r0.data), postjob: (w, b) => F.hub._ops.postjob(w, b) };
+  const PX = { get: async () => STOREP, cas: async f => { const v = f(STOREP); if (v) Object.assign(STOREP, v); }, now: () => Date.parse(AT), jobs: async () => rowsOf('jobs').map(r0 => r0.data), postjob: (w, b) => F.hub._ops.postjob(w, b), invite: (w, b) => { IVC.push(b); return F.hub._ops.invite(w, b); } };
+  const IVC = [];
   const cards = id => Object.values(STOREP.drafts).filter(d => d.kind === 'p10' && d.leadId === id);
   const jb0 = rowsOf('jobs').length;
   r = await PC.create('P1', { email: EST }, PX); const r1b = await PC.create('P1', { email: EST }, PX);
@@ -131,16 +132,18 @@ const draftFor = (did, id) => ({ id: did, itemId: 'LI-' + did, state: 'open', mo
   ok('P1 the estimator sets P1 to 10 → exactly one card, for the estimator; again → no second card', r.state === 'open' && r1b.state === 'exists' && cards('P1').length === 1 && JSON.stringify(c1.forEmails) === JSON.stringify([EST]), { r, r1b, c1 });
   ok('P2 … pre-filled: title, scope, trades from the lead, plan files (no bid form), sub due 1 business day before ours, address, 🔒 private, matching subs (shown only)',
     b1.title === 'Demo Pine Clinic' && /4,000 SF/.test(b1.scope) && b1.trades.join() === 'Drywall,Paint' && c1.files.length === 1 && c1.files[0].name === 'A-1 Plans.pdf' && b1.due === '2026-12-28', { b1, files: c1.files });
-  ok('P2b … location: the full address (private) and the city for a public post; the visibility private; subs: Demo Wall Co', /P10 Demo Way/.test(b1.address) && b1.city === 'Memphis, TN' && b1.visibility === 'private' && (c1.invite || []).map(x => x.name).join() === 'Demo Wall Co', { b1, inv: c1.invite });
-  ok('P3 a 🔔 naming the estimator, no text (not due within 48 h); the bid site has 0 postings', BELL.length === 1 && BELL[0].notify[0].e === EST && !PING.length && rowsOf('jobs').length === jb0 && !jobsFor('P1').length, { BELL, PING });
+  ok('P2b … location: the full address (private) and the city for a public post; the visibility private; subs ticked: Demo Wall Co + Demo Paint Co', /P10 Demo Way/.test(b1.address) && b1.city === 'Memphis, TN' && b1.visibility === 'private' && (c1.invite || []).map(x => x.name).join() === 'Demo Wall Co,Demo Paint Co' && c1.invite.every(x => x.selected === true), { b1, inv: c1.invite });
+  ok('P3 a 🔔 naming the estimator, no text (not due within 48 h); the bid site has 0 postings; nobody invited yet', BELL.length === 1 && BELL[0].notify[0].e === EST && !PING.length && rowsOf('jobs').length === jb0 && !jobsFor('P1').length && !IVC.length && !rowsOf('invites').length, { BELL, PING });
   STOREP.drafts['p10:P1'].body.trades = ['Paint']; STOREP.drafts['p10:P1'].body.scope = 'Reviewed: paint only';   /* the reviewer changed it (✏️) */
   r = await PPR.post('p10:P1', { email: OWN, name: 'Demo Owner', owner: true }, PX);
   const jP1 = jobsFor('P1')[0] || {};
   ok('P4 ✅ Post it → on the bid portal with the reviewed fields (Paint only, the reviewed scope, 🔒 private, the plan file); the card is done', r.ok === true && jP1.tradesSought === 'Paint' && /Reviewed: paint only/.test(jP1.scope) && jP1.visibility === 'private' && cards('P1')[0].state === 'posted', { r, j: { t: jP1.tradesSought, s: jP1.scope, v: jP1.visibility } });
+  const invP1 = rowsOf('invites').map(x => x.data || {}).filter(x => x.jobId === jP1.id).map(x => x.email).sort();
+  ok('P4b … the 2 ticked subs invited through the existing path (bid-hub op invite, once, after the post)', IVC.length === 1 && IVC[0].jobId === jP1.id && IVC[0].emails.slice().sort().join() === 'paint@demosub.test,wall@demosub.test' && invP1.join() === 'paint@demosub.test,wall@demosub.test', { IVC, invP1, r });
   r = await PC.create('P2', { email: OWN }, PX);
   r = await PPR.dismiss('p10:P2', { email: OWN, owner: true, title: 'Owner' }, PX);
   const c2 = cards('P2')[0] || {};
-  ok('P5 ✖ Don\'t post → nothing posted; the card archived (kept, not deleted)', r.ok === true && !jobsFor('P2').length && c2.state === 'dismissed' && c2.archived === true, { r, c2 });
+  ok('P5 ✖ Don\'t post → nothing posted, nobody invited; the card archived (kept, not deleted)', r.ok === true && !jobsFor('P2').length && IVC.length === 1 && c2.state === 'dismissed' && c2.archived === true, { r, c2 });
   r = await PC.create('P3', { email: EST }, PX); const c3 = cards('P3')[0] || {};
   ok('P6 a residential lead → 🔒 private + 🔧 trade by trade by default', c3.body && c3.body.visibility === 'private' && c3.body.residential === true && c3.body.resMode === 'trades' && c3.body.wholeJob === false, c3.body);
   r = await PC.create('P4', { auto: true }, PX); const c4 = cards('P4')[0] || {};
@@ -153,7 +156,8 @@ const draftFor = (did, id) => ({ id: did, itemId: 'LI-' + did, state: 'open', mo
   ok('P10 none of P2–P6 is on the bid site (only the one Posted)', ['P2', 'P3', 'P4', 'P5', 'P6'].every(id => !jobsFor(id).length));
 
   console.log('Z. nobody contacted');
-  ok('Z1 no e-mail, no text, no invite', !OUT.length && !rowsOf('invites').length && !rowsOf('invitations').length, OUT);
+  const invAll = rowsOf('invites').map(x => x.data || {});
+  ok('Z1 no text; the only invites are the 2 from ✅ Post it (P1)', !OUT.includes('api.twilio.com') && invAll.length === 2 && invAll.every(x => x.jobId === (jobsFor('P1')[0] || {}).id) && !rowsOf('invitations').length, { OUT, invAll });
   const pass = R.filter(Boolean).length;
   console.log(`\nRESBIDS_fn ${pass}/${R.length} passed`);
   process.exit(pass === R.length ? 0 : 1);

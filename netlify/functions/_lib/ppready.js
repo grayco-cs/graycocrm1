@@ -125,12 +125,16 @@ async function post(id, R, ctx){
     const b = Object.assign({}, obj(d.body), { jobId: s(d.jobId), inboxItem: d.kind === 'p10' ? '' : s(d.itemId || d.id) /* patch PRIO10: the gate finds the lead by its inbox item too */, via: d.kind === 'p10' ? 'p10card' : 'ready' /* patch RESBIDS: a residential lead is never posted from the automation's draft (bid-hub refuses it); a ⭐ P10 card is a person's review */, files: arr(d.files).map(f => ({ ref: f.ref, name: f.name, type: f.type, size: f.size, category: f.kind === 'specs' ? 'Specs' : 'Plans' })) });
     r = await ctx.postjob(who, b);
     if (r && r.code) return r;
+    /* patch RESBIDS: a ⭐ P10 card — the subs ticked on it are invited now, exactly as a normal 📢 post does (bid-hub op invite: its ✅ Approvals
+       e-mail gate, data-entry pause, quiet hours); nothing before ✅ Post it */
+    const ivE = d.kind === 'p10' ? arr(d.invite).filter(x => x && x.selected !== false && s(x.email)).map(x => low(x.email)) : [];
+    if (ivE.length && r && r.jobId && ctx.invite) { try { const iv = await ctx.invite(who, { jobId: r.jobId, emails: ivE }); r = Object.assign({}, r, { invited: iv && !iv.code ? (+iv.invited || 0) : 0, inviteError: iv && iv.code ? s(iv.error) : undefined }); } catch (e) { r = Object.assign({}, r, { inviteError: s(e && e.message) }); } }
   }
   const at = new Date(ctx.now()).toISOString();
   await ctx.cas(v2 => { v2 = obj(v2); v2.drafts = obj(v2.drafts); const x = v2.drafts[s(id)]; if (!x) return undefined;
     Object.assign(x, { state: 'posted', jobId: s(r && r.jobId) || x.jobId, postedAt: at, postedBy: s(R.title) || 'staff', postedRefs: arr(x.postedRefs).concat(refs).slice(-400), updatedAt: at });
     x.log = arr(x.log).concat([{ at, what: x.mode === 'addendum' ? '📎 added to the bid job as an addendum' : '📢 posted', by: s(R.title) || 'staff' }]).slice(-30); return v2; });
-  return { ok: true, mode: d.mode, jobId: s(r && r.jobId) || d.jobId, created: !!(r && r.created), files: r && (r.files || arr(r.files).length), addendum: r && r.addendum };
+  return { ok: true, mode: d.mode, invited: r && r.invited, inviteError: r && r.inviteError, jobId: s(r && r.jobId) || d.jobId, created: !!(r && r.created), files: r && (r.files || arr(r.files).length), addendum: r && r.addendum };
 }
 /* ✕ Not for portal: dismissed for good, logged (who: their title) */
 async function dismiss(id, R, ctx){

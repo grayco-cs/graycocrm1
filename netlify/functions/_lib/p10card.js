@@ -10,7 +10,8 @@
      A lead already on the bid portal, or one that already has a card (open, posted or ✖ not posted) → nothing new.
    · Filled in, ready to review: title, scope, trades (from the lead), the lead's plan files, the sub bid due date (1 business day before
      ours), location (the full address while 🔒 private; city / state only if it is ever 🌐 public), 🔒 private by default, residential →
-     🔧 trade by trade, the subs that match the trades (shown only — nobody is invited by the card).
+     🔧 trade by trade, the subs that match the trades (ticked; invited only when a person presses ✅ Post it — through bid-hub's own op invite, the same path,
+     ✅ Approvals e-mail gate, data-entry pause and quiet hours as a normal 📢 post; ✖ Don't post invites nobody).
    · ✅ Post it (ppready.post → bid-hub postjob, via 'p10card') · ✏️ Edit (the 📢 sheet) · ✖ Don't post (ppready.dismiss: archived, kept).
      Nothing reaches the bid site or any sub before ✅ Post it.
    · Told: a 🔔 post on the lead's 💬 thread naming the person (no text). Bid due within 48 hours → the card is urgent and the normal
@@ -47,12 +48,12 @@ function filesOf(l){ return arr(l.files).concat(arr(l.docs)).filter(f => f && /^
   .slice(0, 30).map(f => ({ ref: s(f.ref), name: s(f.name).slice(0, 160) || 'File', type: s(f.type), size: +f.size || 0, kind: 'plans' })); }
 function cityOf(l){ return [s(l.city), s(l.state)].filter(Boolean).join(', '); }
 function addrOf(l){ const a = s(l.address), out = a ? [a] : []; [s(l.city), s(l.state)].forEach(v => { if (v && low(out.join(', ')).indexOf(low(v)) < 0) out.push(v); }); return out.join(', '); }
-/* the subs a person may invite (names and trades only — the card invites nobody) */
+/* the subs to invite after ✅ Post it (ticked by default; the reviewer can untick them) */
 function matchSubs(subs, trades){
   const want = trades.map(low); if (!want.length) return [];
   return arr(subs).filter(v => v && v.deleted !== true && v.archived !== true && !s(v.mergedInto) && v.isCustomer !== true)
     .filter(v => arr(v.trades).concat(s(v.trade).split(/\s*[,;\/]\s*/)).map(low).some(t => t && want.indexOf(t) >= 0))
-    .slice(0, 12).map(v => ({ name: s(v.company || v.name).slice(0, 80), trades: arr(v.trades).concat(s(v.trade) ? [s(v.trade)] : []).map(s).filter(Boolean).slice(0, 4) }));
+    .filter(v => /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(s(v.email))).slice(0, 12).map(v => ({ name: s(v.company || v.name).slice(0, 80), email: low(v.email), selected: true, trades: arr(v.trades).concat(s(v.trade) ? [s(v.trade)] : []).map(s).filter(Boolean).slice(0, 4) }));
 }
 /* who gets the card: the person who set 10; an automation → the estimator; none → the Owners */
 function recipientOf(l, prio, o, users, owners){

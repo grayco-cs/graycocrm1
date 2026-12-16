@@ -2104,7 +2104,7 @@ function PPR(){ return require('./_lib/ppready.js'); }
 function ppReadyCtx(){
   return { get: () => kvGet(PPR().KEY), cas: f => kvCas(PPR().KEY, f), files: async id => arr((await ppStore(id)).files), jobs: ppPortalJobs,
     users: async () => { try { return arr(await (exports._test.ppUsers || (async () => arr((await require('./portal.js')._core.kvRead(['users'])).users)))()); } catch (e) { return []; } },
-    notify: ev => PPA().notify(ev), postjob: (w, b) => (exports._test.ppOps || require('./bid-hub.js')._ops).postjob(w, b), addendum: (w, b) => (exports._test.ppOps || require('./bid-hub.js')._ops).addendum(w, b),
+    notify: ev => PPA().notify(ev), postjob: (w, b) => (exports._test.ppOps || require('./bid-hub.js')._ops).postjob(w, b), addendum: (w, b) => (exports._test.ppOps || require('./bid-hub.js')._ops).addendum(w, b), invite: (w, b) => (exports._test.ppOps || require('./bid-hub.js')._ops).invite(w, b) /* patch RESBIDS */,
     copy: f => (exports._test.ppCopy || portalApi()._copyFile)(f), now: () => (exports._now ? exports._now() : Date.now()) };
 }
 /* ✏️ Review posted it through the 📢 Put on bid portal form → done; any pulled plan the form did not carry comes back as "📢 New for the bid portal" (addendum) */
