@@ -86,6 +86,9 @@ function png(w, h){
 }
 const PHOTO = png(1600, 1200);
 const IPHONE = () => { const d = (o, k, v) => { try { Object.defineProperty(o, k, { get: () => v, configurable: true }); } catch (e) {} }; d(Navigator.prototype, 'userAgent', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1'); d(Navigator.prototype, 'maxTouchPoints', 5); };
+/* the Desk's own clock on Tue Dec 15 2026 (time still runs): the 🆘 item is pinned on top until 2026-12-16, so its "first item"
+   check needs a day inside the pin (the test's own clock instead of the calendar's) */
+const PRE_PIN = () => { const R = Date, off = R.parse('2026-12-15T16:00:00Z') - R.now(); class FD extends R { constructor(...a){ if (a.length) super(...a); else super(R.now() + off); } static now(){ return R.now() + off; } } window.Date = FD; };
 const CLEAN = [];
 async function phone(who, email){
   const c = await computer(who, { build, mobile: true, init: [IPHONE] }); CLEAN.push(c); await wireFn(c);
@@ -97,7 +100,7 @@ async function phone(who, email){
   return c;
 }
 async function desk(who, email){
-  const c = await computer(who, { build }); CLEAN.push(c); await wireFn(c);
+  const c = await computer(who, { build, init: [PRE_PIN] }); CLEAN.push(c); await wireFn(c);
   await signIn(c, email, 15000);
   ok(!!(await waitFor(c, () => !!window._gcReportProb && !!document.getElementById('gc-hub-btn') && (window._crm && window._crm.users || []).length >= 4, null, 60000)), who + ': the Desk is open');
   await sleep(2500);

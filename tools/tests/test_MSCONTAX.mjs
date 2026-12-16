@@ -46,7 +46,10 @@ ok(await A.ev(() => JSON.stringify([...document.querySelectorAll('[data-mstax-ro
 const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 8000 }).catch(() => null), p.locator('[data-mstax-csv]').click()]);
 ok(dl && dl.suggestedFilename() === 'GrayCo_MS_contractor_tax_Q3_2026.csv', 'Download CSV', dl && dl.suggestedFilename());
 const after = await A.ev(async () => JSON.stringify([await window.idbGet('invs'), await window.idbGet('projects')]));
-ok(before === after, 'nothing written to invoices / projects');
+ok(before === after, 'nothing written to invoices / projects', before === after ? undefined : (() => {   /* what changed (to tell the worksheet from a background save) */
+  const [b, a] = [JSON.parse(before), JSON.parse(after)], out = [];
+  [0, 1].forEach(k => { const bm = Object.fromEntries((b[k] || []).map(x => [x.id, x])); (a[k] || []).forEach(x => { const y = bm[x.id]; if (!y) { out.push((k ? 'P+' : 'I+') + x.id); return; } Object.keys(Object.assign({}, x, y)).forEach(f => { if (JSON.stringify(x[f]) !== JSON.stringify(y[f])) out.push((k ? 'P ' : 'I ') + x.id + '.' + f + ': ' + JSON.stringify(y[f]) + ' → ' + JSON.stringify(x[f])); }); }); });
+  return out.slice(0, 12); })());
 ok(!errs.some(e => /mstax|MsTax|MSCONTAX/i.test(e)), 'no page errors from the worksheet', errs.slice(0, 5));
 console.log(`MSCONTAX ${pass}/${pass + fail}`);
 await shared.close(); process.exit(fail ? 1 : 0);

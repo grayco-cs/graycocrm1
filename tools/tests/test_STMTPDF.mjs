@@ -175,7 +175,7 @@ ok(T.okTxt && /5,000\.00/.test(T.totals) && /11,057\.10/.test(T.totals), 'bank t
 ok(/First Horizon ••8832/.test(T.acct), 'the account read off the statement', T.acct);
 ok((T.r.find(x => /HOME DEPOT/.test(x.d)) || {}).cat === 'Materials', 'categories on bank lines too');
 await p.click('.gc-money-imp [data-c="recon"]');
-ok(await waitFor(A, () => /Ask Wesley to finish the database setup/.test((document.querySelector('.gc-money-imp [data-c="needsql"]') || {}).textContent || ''), null, 5000), 'the bank check, office without the cash records → "Ask Wesley to finish the database setup"');
+ok(await waitFor(A, () => /Ask an owner to finish the database setup/.test((document.querySelector('.gc-money-imp [data-c="needsql"]') || {}).textContent || ''), null, 5000), 'the bank check, office without the cash records → "Ask an owner to finish the database setup" (the role, not a name)');
 await p.click('.gc-money-imp [data-c="go"]');
 ok(await waitFor(A, () => /6 costs added from the bank statement/.test((document.querySelector('.gc-money-imp [data-c="done"]') || {}).textContent || ''), null, 20000), 'Import → "6 costs added from the bank statement"');
 await sleep(600);
@@ -192,7 +192,7 @@ ok(await expCount(p) === n3 + 6, 'bank lines not doubled', { n3, after: await ex
 
 /* 6. 💎 Bank Accounts as the office → the bank import with the plain message */
 const door = await p.evaluate(() => { const r = window._gcStmtBankDoor('accounts'); const n = document.querySelector('.gc-money-imp [data-c="note"]'); return { r, note: n ? n.textContent : '', mode: (document.querySelector('.gc-money-imp') || {}).getAttribute && document.querySelector('.gc-money-imp').getAttribute('data-mode') }; });
-ok(door.r === true && door.mode === 'bank' && /Ask Wesley to finish the database setup/.test(door.note), '💎 Bank Accounts (office) → 🏦 Import bank statement with "Ask Wesley to finish the database setup"', door);
+ok(door.r === true && door.mode === 'bank' && /Ask an owner to finish the database setup/.test(door.note), '💎 Bank Accounts (office) → 🏦 Import bank statement with "Ask an owner to finish the database setup"', door);
 
 /* 7. the picture PDF in the window */
 await loadFile(A, FX + '/scan.pdf');

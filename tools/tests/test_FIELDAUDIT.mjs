@@ -15,7 +15,7 @@ if (!build) { console.error('usage: node test_FIELDAUDIT.mjs <dir with index.htm
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 400) : '')); } };
 const sleep = H.sleep;
 const D0 = new Date(); const today = D0.getFullYear() + '-' + String(D0.getMonth() + 1).padStart(2, '0') + '-' + String(D0.getDate()).padStart(2, '0');
-H.ACCOUNTS['crew@grayco-cs.com'] = { pw: 'Correct-Horse-5', id: 'u-c', role: 'staff' };
+H.ACCOUNTS['crew@grayco-cs.com'] = Object.assign({}, H.ACCOUNTS['crew@grayco-cs.com'], { pw: 'Correct-Horse-5', name: 'Carl Crew', role: 'staff' });   /* keep the shared harness's account (id) + its name: the sign-in's staff row needs them */
 H.resetCloud();
 H.cset('users', [
   { id: 'u1', name: 'Demo Owner', email: 'wjohnson@grayco-cs.com', role: 'Admin', payType: 'owner', active: true },

@@ -160,12 +160,12 @@ async function phone(){
   await H.signIn(c, OWNER, 4000);
   let s = await waitState(c, isField, 30000);
   ok(isField(s), 'signed in: GrayCo Field', s);
-  /* the owner chooses Desk for this open (☰ More → Desk view): it holds, no splash comes back */
+  /* patch PHONENODESK (owner 12/9: a PHONE never gets the Desk — "that's an app"): ☰ More has no "Desk view" on a phone; Field stays */
   await c.page().locator('#gc-fh-tabs [data-t="more"]').first().tap({ timeout: 4000 }).catch(() => {}); await sleep(700);
-  await c.page().locator('.gc-fh-sheet [data-gc-view="desk"]').first().tap({ timeout: 4000 }).catch(() => {});
-  s = await waitState(c, s => !!s && !s.field && s.desk && s.pref === 'desk', 8000);
-  ok(!!s && !s.field && s.desk && s.pref === 'desk' && !s.boot && !s.splash, 'phone: ☰ More → Desk view shows the Desk home (no splash)', s);
-  ok(!(await holds(c, s => !!s && !s.field && !s.boot && !s.splash, 4000)), 'phone: the Desk choice holds for this open (Field not forced back)');
+  const deskItem = await c.ev(() => [...document.querySelectorAll('.gc-fh-sheet [data-gc-view="desk"]')].filter(b => b.getClientRects().length).length);
+  ok(deskItem === 0, 'phone: ☰ More offers no Desk view (PHONENODESK 12/9)', deskItem);
+  await c.ev(() => document.querySelectorAll('.gc-fh-sheet').forEach(o => o.remove())); await sleep(300);
+  ok(!(await holds(c, isField, 4000)), 'phone: GrayCo Field stays on screen (no Desk on a phone)');
 
   /* THE OWNER'S CASE: open the app again (reload) — sampled every ~50 ms and on every animation frame */
   for (const k of [1, 2]) {

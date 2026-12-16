@@ -4,7 +4,7 @@
 // on the next pull and arrives; with the kill switch (gc_sweepchunk_off) every pull reads them again (the old behaviour).
 import { pathToFileURL } from 'url';
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
-const { computer, sleep, resetCloud, cset, signIn } = await import(pathToFileURL(HARNESS).href);
+const { computer, sleep, resetCloud, cset, signIn, reads } = await import(pathToFileURL(HARNESS).href);
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_SWEEPCHUNK.mjs <dir with index.html>'); process.exit(2); }
 let pass = 0, fail = 0; const ok = (m, c, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 300) : '')); } };
@@ -19,7 +19,7 @@ const c = await computer('SC', { build });
 await c.ctx.addInitScript(() => { try { ['_helpShown', 'gc_help_welcomed', 'gc_tour_done'].forEach(k => localStorage.setItem(k, '1')); } catch (e) {} });
 await signIn(c, 'wjohnson@grayco-cs.com', 25000);
 const p = c.page();
-const chunkReads = since => c.log.filter(x => x.t >= since && x.method === 'GET' && /vendors__chunk/.test(x.q)).length;
+const chunkReads = since => reads.filter(x => x.at >= since && /vendors__chunk/.test(decodeURIComponent(x.q))).length;   /* the shared harness logs every gc_kv read in reads (it has no c.log) */
 const local = () => p.evaluate(async () => { let v = null; try { v = window.idbGet ? await window.idbGet('vendors') : null; } catch (e) {} if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) {} } const crm = (window._crm && window._crm.vendors) || []; return [...new Set([].concat(v || [], crm).map(x => x && x.id).filter(Boolean))]; });
 const pull = () => p.evaluate(async () => { try { window.__GC_SYNC_NOW__ = true; await window._gcPullChanged(); } catch (e) {} finally { window.__GC_SYNC_NOW__ = false; } });
 await pull(); await sleep(1500);

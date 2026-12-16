@@ -65,7 +65,11 @@ const MC = require(path.join(FN, '_lib/mkt-content.js'));
 ok(MC.weekKey(RealDate.parse(T.d31)) === '2026-12-28' && MC.weekKey(RealDate.parse(T.j1)) === '2026-12-28' && MC.weekKey(RealDate.parse(T.j4)) === '2027-01-04', 'F13 marketing week keys (Monday date) do not split at the new year');
 ok(PR.lastMonth(RealDate.parse(T.j1 )).key === '2026-12' && PR.lastMonth(RealDate.parse(T.j15)).key === '2026-12', 'F14 "last month" on Jan 1 / Jan 15 2027 is December 2026', PR.lastMonth(RealDate.parse(T.j1)));
 const AP = require(path.join(FN, '_lib/auto-pay.js'));
-ok(AP.isPayday('2026-12-31') && !AP.isPayday('2027-01-01'), 'F15 Friday Jan 1 2027 is a bank holiday → paid Thursday Dec 31 (owner 12/9, OWNANS)');
+/* patch PAYREVIEW (owner 12/14): payroll is every 2 weeks. With the default first period, the Christmas Friday payday moves to Thu
+   Dec 24 and Jan 1 is an off week; a company whose pay week falls on Jan 1 (first period one week later) is paid Thu Dec 31 */
+const PRV = require(path.join(FN, '_lib/payreview.js')), A0 = PRV.sched({}).anchor;
+const SET1 = { payAnchorStart: new RealDate(RealDate.parse(A0 + 'T12:00:00Z') + 7 * 864e5).toISOString().slice(0, 10) };
+ok(AP.isPayday('2026-12-24') && !AP.isPayday('2026-12-25') && AP.isPayday('2026-12-31', SET1) && !AP.isPayday('2027-01-01', SET1), 'F15 Friday Jan 1 2027 is a bank holiday → paid Thursday Dec 31 (owner 12/9, OWNANS; biweekly since PAYREVIEW — Christmas → Thu Dec 24 too)', { a0: A0, set1: SET1 });
 const MI = require(path.join(FN, 'money-intake.js'))._test;
 ok(MI.isoDay('2027-01-01T02:30:00Z') === '2026-12-31' && MI.isoDay('2027-01-01T07:00:00Z') === '2027-01-01' && MI.isoDay('2026-12-31') === '2026-12-31',
   'F16 money in at 8:30 PM Dec 31 Central (02:30 UTC Jan 1) is booked on 2026-12-31', [MI.isoDay('2027-01-01T02:30:00Z')]);
