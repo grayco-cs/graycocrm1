@@ -140384,7 +140384,7 @@ function act0(id, op, extra){   /* patch APPRCLEAR: the raw door — act() below
       delete busy[id];
       if(j.item) take(j.item);
       if(j.ok){
-        notes[id] = j.scheduled ? (window._gcCQSay ? window._gcCQSay(j) : '⏰ Scheduled for 7:00 AM') /* patch CUSTQUIET: approved 7 PM–7 AM → 7:00 AM */ : j.sent ? '✅ Sent to ' + s(j.item && j.item.to) : (op === 'reject' ? 'Rejected.' : (j.next === 'admin' ? 'Approved — now waiting on Owner 1 or Owner 2.' : 'Done.'));
+        notes[id] = j.scheduled ? (window._gcCQSay ? window._gcCQSay(j) : '⏰ Scheduled for 7:00 AM') /* patch CUSTQUIET: approved 7 PM–7 AM → 7:00 AM */ : j.sent ? (j.subPortal ? '✅ In ' + j.subPortal + '’s portal to sign — not the customer’s.' /* patch SUBSIGN */ : '✅ Sent to ' + s(j.item && j.item.to)) : (op === 'reject' ? 'Rejected.' : (j.next === 'admin' ? 'Approved — now waiting on Owner 1 or Owner 2.' : 'Done.'));
         if(j.sent && j.invoiceId) markInvoiceSent(j.invoiceId);
       } else notes[id] = '⚠ ' + (j.error || ('The server answered ' + j.__status));
       paint(); load();
@@ -183290,10 +183290,10 @@ function rowQueue(x, mine, now){
   var clock = step === 'admin' && !ap4Kind(x) ? (function(){ var left = ESC_MS - (now - (Date.parse(x.adminSince || '') || since)); return left > 0 ? 'goes to the office in ' + dur(left) : 'goes to the office now'; })() : '';
   var chain = arr(x.approvals).map(function(a){ return '✓ ' + (a.role === 'pm' || a.step === 'pm' ? 'PM ' : a.role === 'office' ? 'Office ' : '') + s(a.by); }).join(' → ');
   var steps = arr(x.steps), lastStep = steps.indexOf(x.step) >= steps.length - 1 || ap4Takes(x);   /* patch APOFFICE4: her approval is final */
-  return { key: 'ap2:' + x.id, id: s(x.id), src: 'queue', kind: s(x.kind), kindL: kindLabel(x.kind), icon: ICON[x.kind] || (x.channel === 'sms' ? '💬' : '✉️'),
-    title: s(x.title) || (kindLabel(x.kind) + (x.to ? ' to ' + s(x.to) : '')), pid: s(x.jobId || x.pid), job: jobLine(p, x.jobName), pm: s(x.pm) || s(p && p.pm),
+  return { key: 'ap2:' + x.id, id: s(x.id), src: 'queue', kind: s(x.kind), kindL: (x.kind === 'portal_publish' && W._gcSubSignTitle && W._gcSubSignTitle(x)) ? 'Put in a sub’s portal' : kindLabel(x.kind), icon: ICON[x.kind] || (x.channel === 'sms' ? '💬' : '✉️'),
+    title: (x.kind === 'portal_publish' && W._gcSubSignTitle && W._gcSubSignTitle(x)) || s(x.title) || (kindLabel(x.kind) + (x.to ? ' to ' + s(x.to) : '')), pid: s(x.jobId || x.pid), job: jobLine(p, x.jobName), pm: s(x.pm) || s(p && p.pm),
     step: step, waits: waits, since: since, clock: clock, amount: amt, mine: mine, escalated: step === 'office' && !orOff, chain: chain,
-    approve: x.status === 'waiting' && (mine || realAdmin() || ap4Takes(x) || (x.step === 'pm' && isOfficePerson() && !ap4AdminOnly(x))) ? { l: x.kind === 'portal_publish' ? '✅ Approve — put in portal' : (realAdmin() || lastStep) ? '✅ Approve & send' : '✅ Approve → Owner 1 / Owner 2', mode: (x.kind === 'portal_publish' || realAdmin() || lastStep) ? 'confirm' : 'defer', what: x.kind === 'portal_publish' ? 'This puts it in the customer’s portal.' : (realAdmin() || lastStep) ? 'This sends it to ' + (s(x.to) || 'the customer') + '.' : '', f: function(){ return approveQueue(x.id); } } : null,
+    approve: x.status === 'waiting' && (mine || realAdmin() || ap4Takes(x) || (x.step === 'pm' && isOfficePerson() && !ap4AdminOnly(x))) ? { l: x.kind === 'portal_publish' ? ((W._gcSubSignLabel && W._gcSubSignLabel(x)) || {}).l || '✅ Approve — put in portal' : (realAdmin() || lastStep) ? '✅ Approve & send' : '✅ Approve → Owner 1 / Owner 2', mode: (x.kind === 'portal_publish' || realAdmin() || lastStep) ? 'confirm' : 'defer', what: x.kind === 'portal_publish' ? ((W._gcSubSignLabel && W._gcSubSignLabel(x)) || {}).what || 'This puts it in the customer’s portal.' : (realAdmin() || lastStep) ? 'This sends it to ' + (s(x.to) || 'the customer') + '.' : '', f: function(){ return approveQueue(x.id); } } : null,
     open: { l: 'Open / Edit', f: function(){ if (!call('_gcAp2Preview', x.id)) call('_gcOpenApprovals'); } }, edit: editForQueue(x, invId, inv),
     doc: invId ? { l: '🧾 Invoice PDF', f: function(){ odInv('ap2:' + x.id, invId, s(x.jobId || x.pid)); } } : { l: x.channel === 'crm' || x.channel === 'portal' /* patch OPENDOC */ ? '📄 Details' : x.channel === 'sms' ? '💬 The text' : '✉️ The e-mail', f: function(){ if (!call('_gcAp2Preview', x.id)) call('_gcOpenApprovals'); } } };
 }
@@ -183992,7 +183992,7 @@ function approveQueue(id){
   busy[id] = 1; paintSoon();
   return Promise.resolve(W._gcApprovalAct(id, 'approve')).then(function(j){
     delete busy[id]; j = j || {}; if (j.ok || j.alreadySay) goneNow('ap2:' + id);   /* patch APPRCLEAR */   /* patch APPRCOUNT */
-    if (!j.alreadySay) toast(j.ok ? (j.scheduled ? (window._gcCQSay ? window._gcCQSay(j) : '⏰ Scheduled for 7:00 AM') /* patch CUSTQUIET */ : j.sent ? '✅ Approved and sent.' : (j.next === 'admin' ? '✅ Approved — now waiting on Owner 1 or Owner 2.' : '✅ Approved.')) : '⚠ ' + (j.error || 'Try again.'));
+    if (!j.alreadySay) toast(j.ok ? (j.scheduled ? (window._gcCQSay ? window._gcCQSay(j) : '⏰ Scheduled for 7:00 AM') /* patch CUSTQUIET */ : j.sent ? (j.subPortal ? '✅ In ' + j.subPortal + '’s portal to sign — not the customer’s.' /* patch SUBSIGN */ : '✅ Approved and sent.') : (j.next === 'admin' ? '✅ Approved — now waiting on Owner 1 or Owner 2.' : '✅ Approved.')) : '⚠ ' + (j.error || 'Try again.'));
     try { if (W._gcAp2Refresh) W._gcAp2Refresh(); else if (W._gcApprovalsRefresh) W._gcApprovalsRefresh(); } catch (e) {}
     paintSoon();
     return j;   /* patch OFFICEFIX: finish() sees ok:false — the card stays */
@@ -216058,7 +216058,7 @@ function tierOf(r){
   if (/reply|lead_first_contact|customer_message|cust_reply/.test(kind) && made && workHours(made, now) >= 4) return { t: 0, why: 'Customer waiting ' + Math.round(workHours(made, now)) + ' work hours' };
   if (urg === 'soon' && kind !== 'portal_publish') return { t: 1, why: 'Needs a look soon' };
   if (due && due - now <= 3 * DAY) return { t: 1, why: 'Due ' + day(due) };
-  if (kind === 'portal_publish') return { t: 1, why: 'Goes in the customer’s portal' };
+  if (kind === 'portal_publish') return { t: 1, why: (window._gcSubSignLabel && window._gcSubSignLabel(x)) ? 'Goes in a sub’s portal to sign' : 'Goes in the customer’s portal' };   /* patch SUBSIGN */
   if (r.src === 'sub' || kind === 'sub_invoice') return { t: 1, why: 'Sub pay list closes Wednesday' };
   if (r.src === 'inv' || kind === 'invoice_signoff') return { t: 1, why: 'Invoice for the customer' };
   if (kind === 'bid_review') return { t: 1, why: 'Bid with no PDF — not counted until you decide' };   /* patch BIDPDF2 */
@@ -224011,7 +224011,7 @@ W._gcApprSay = function(x, last){
   if (x.kind === 'bid_review') return 'Include: the bid counts in the bid leveling like any other. Don’t include: it is archived as not included (kept). Nothing is sent to the sub — their bid page shows the result.';   /* patch BIDPDF2 */
   var p = proj(x.jobId || x.pid), who = s(p && (p.client || p.customerName)) || s(x.jobName) || 'the customer';
   var to = s(x.to), subj = s(x.subject), fl = firstLine(x.html || x.text || x.body);
-  var what = x.kind === 'portal_publish' ? 'puts it in ' + who + '’s customer portal (no e-mail)' : (x.channel === 'sms' ? 'texts ' + who + (to ? ' (' + to + ')' : '') : 'sends this e-mail to ' + who + (to ? ' (' + to + ')' : '')) + (subj ? ': “' + subj + '”' : '') + (fl ? ' — ' + fl : '');
+  var what = x.kind === 'portal_publish' ? (W._gcSubSignSay && W._gcSubSignSay(x)) || 'puts it in ' + who + '’s customer portal (no e-mail)' : (x.channel === 'sms' ? 'texts ' + who + (to ? ' (' + to + ')' : '') : 'sends this e-mail to ' + who + (to ? ' (' + to + ')' : '')) + (subj ? ': “' + subj + '”' : '') + (fl ? ' — ' + fl : '');
   return last ? 'Approve ' + what + '. Don’t approve: nothing is sent.' : 'Approve passes it to Owner 1 or Owner 2; when they approve, it ' + what.replace(/^sends/, 'sends').replace(/^puts/, 'goes') + '. Don’t approve: nothing is sent.';
 };
 /* duplicates already waiting: same job, day and recipient — the first stays, the others are taken off (rejected = never sent) */
@@ -253754,7 +253754,8 @@ if (!addSection()) { var tr = 0, iv0 = RI.call(W, function(){ if (addSection() |
 })();
 
 </script>
-<script src="docver-core.js"></script>   <!-- patch PORTALDOCS: shared with netlify/functions (portal.js, portal-sign.js, portal-access.js, subportal.js, _lib/lien.js) -->
+<script src="docver-core.js"></script>
+<script src="subsign-core.js"></script>   <!-- patch SUBSIGN: shared with netlify/functions/portal.js (whose paper is it: a sub's → the sub's portal) -->   <!-- patch PORTALDOCS: shared with netlify/functions (portal.js, portal-sign.js, portal-access.js, subportal.js, _lib/lien.js) -->
 <script src="portalsec-core.js"></script>   <!-- patch PORTALFIX3: the portal's document sections / titles / numbering — shared with netlify/functions/portal.js -->
 <script src="portaldef-core.js"></script>   <!-- patch PORTALDEF: who sees what on the portal (⚙ Admin → 🌐 Portal defaults) — shared with netlify/functions/_lib/portaldef.js -->
 <script id="gc-patch-portaldocs">
@@ -335569,5 +335570,106 @@ function paint(host, pid){
 W._gcApptSched = { list: function(pid){ return list(pid).map(function(o){ return { id: o.row.id, date: s(o.row.date), time: s(o.row.time), kind: kindOf(o.row), by: whoBy(o.row, o.lead), going: going(o.row), first: o.first, cancelled: o.cancelled }; }); },
   hist: hist, histOf: histOf, paint: paint, isAppt: isAppt };
 try { console.log('[GC] 📅 A job\'s appointments (also those booked on its lead) on its Schedule tab + history (patch APPTSCHED) — _gcApptSched.list(pid)'); } catch (e) {}
+})();
+</script>
+<script>
+/* __GC_PATCH_SUBSIGN__ — patch SUBSIGN (owner 12/16: "documents for approval for sub to sign have to go in their portal too, that's like
+   davis bacon papers scopes etc."). A "Put in the customer portal" card (kind portal_publish) whose paper a SUB signs — "FOR <name> TO SIGN"
+   naming a sub on the job, a sub attached, or a sub kind of paper (Davis-Bacon, certified payroll, WH-347, prevailing wage, sub scope,
+   subcontract, W-9, COI; subsign-core.js window.GCSubSign) — reads "✅ Put in <Sub>’s portal". Approving it (the one approval door,
+   _gcApprovalAct) sends the sub's id (subPick); the portal server puts the paper in THAT sub's portal to view, download and sign (_lib/subsign.js,
+   portal only — nothing e-mailed or texted, data-entry mode or not) and never in the customer's. No sub matched → a picker of the job's subs
+   (this page's own sheet — never alert / confirm / prompt). A customer's paper is unchanged.
+   Console: window._gcSubSign.plan(<approval id>) */
+(function(){
+'use strict';
+var W = window, D = document;
+if (W.__GC_PATCH_SUBSIGN__) return; W.__GC_PATCH_SUBSIGN__ = true;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function warn(e){ try { console.warn('[GC SUBSIGN]', e); } catch (x) {} }
+function crm(){ return W._crm || {}; }
+function itemOf(id){ try { var q = W._gcCustApprovals ? W._gcCustApprovals() : null; return q ? arr(q.all).filter(function(x){ return x && s(x.id) === s(id); })[0] || null : null; } catch (e) { return null; } }
+var TITLE_RE = /^\s*📄\s*Put in (?:the customer|a sub’s|.+?’s) portal\s*—\s*(?:Document|Proposal \/ estimate|Link|Google Doc):\s*/;
+/* the paper a portal card is about, and whose it is (subsign-core.js classify) */
+function plan(x){
+  if (typeof x === 'string') x = itemOf(x);
+  var C = W.GCSubSign; if (!x || s(x.kind) !== 'portal_publish' || !C) return null;
+  var m = x.meta || {}; if (s(m.type) !== 'd') return null;
+  var c = crm(), doc = arr(c.projectDocs).filter(function(d){ return d && s(d.id) === s(m.refId); })[0] || null;
+  if (!doc) doc = { name: s(x.title).replace(TITLE_RE, ''), pid: s(x.jobId || x.pid) };
+  var pid = s(doc.pid || doc.projectId || doc.jobId || x.jobId || x.pid);
+  var job = arr(c.projects).filter(function(p){ return p && s(p.id) === pid; })[0] || null;
+  if (!job) return null;
+  var r = C.classify(doc, job, { subs: c.subs, vendors: c.vendors });
+  if (!r || !r.sub) return null;
+  r.cands = arr(r.cands).filter(function(k){ return !!k.id; });
+  if (!r.match && s(m.subId)) r.match = r.cands.filter(function(k){ return k.id === s(m.subId); })[0] || null;   /* the server's card named the sub */
+  r.title = s(doc.name); r.pid = pid;
+  return r;
+}
+/* the card's words (the ✅ Approvals card reads these when the paper is a sub's) */
+function label(x){
+  var r = plan(x); if (!r) return null;
+  var nm = r.match ? r.match.name : '';
+  return { l: nm ? '✅ Put in ' + nm + '’s portal' : '✅ Put in a sub’s portal', sub: nm,
+    what: nm ? 'This puts it in ' + nm + '’s portal to view, download and sign — never the customer’s. Nothing is e-mailed or texted.' : 'You pick the sub next; it goes in that sub’s portal to view, download and sign — never the customer’s. Nothing is e-mailed or texted.' };
+}
+/* the card's own title: an older card (made before this patch) still says "Put in the customer portal" — shown as the sub's */
+function title(x){ var l = label(x); return l ? s(x.title).replace(/Put in the customer portal/, l.sub ? 'Put in ' + l.sub + '’s portal' : 'Put in a sub’s portal') : ''; }
+function say(x){ var l = label(x); return l ? (l.sub ? 'puts it in ' + l.sub + '’s portal to sign (a sub’s paper — never the customer’s; no e-mail)' : 'puts it in the sub’s portal you pick (a sub’s paper — never the customer’s; no e-mail)') : ''; }
+var BTN = 'border:1px solid #cbd5e1;background:#fff;color:#14202E;border-radius:10px;padding:10px 12px;font-weight:700;font-size:14px;cursor:pointer;text-align:left';
+/* the picker: the job's subs (+ "the customer's paper" only when no sub is named — a paper read as a sub's by its kind alone) */
+function picker(o){
+  return new Promise(function(done){
+    var ov = D.createElement('div'); ov.setAttribute('data-gc-keep', '1'); ov.className = 'gcss-pick';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:99990;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box';
+    var subs = arr(o.subs);
+    var box = D.createElement('div'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Which sub signs this?');
+    box.style.cssText = 'background:#fff;color:#14202E;border-radius:14px;max-width:520px;width:100%;max-height:calc(100vh - 32px);overflow:auto;padding:14px 16px;box-sizing:border-box;font-family:Inter,-apple-system,sans-serif';
+    box.innerHTML = '<div style="font-weight:800;font-size:16px">✍️ Which sub signs this?</div>' +
+      '<div style="font-size:13px;color:#475569;margin:4px 0 10px">' + esc(o.title) + (o.named ? ' — “' + esc(o.named) + '” is not a sub on this job' : '') + '. It goes in that sub’s portal to view, download and sign — never the customer’s. Nothing is e-mailed or texted.</div>' +
+      (subs.length ? subs.map(function(k){ return '<button type="button" data-ss-sub="' + esc(k.id) + '" style="' + BTN + ';display:block;width:100%;margin:0 0 8px">👷 ' + esc(k.name) + (k.contact || k.trade ? '<span style="display:block;font-weight:500;font-size:12px;color:#64748b">' + esc([k.contact, k.trade].filter(Boolean).join(' · ')) + '</span>' : '') + '</button>'; }).join('')
+        : '<div style="font-size:13px;color:#b45309;margin-bottom:10px">No subs on this job yet — add the sub on the job (👷 Subs), then approve again.</div>') +
+      (o.allowCustomer ? '<button type="button" data-ss-sub="customer" style="' + BTN + ';display:block;width:100%;margin:4px 0 8px;font-weight:600">🏠 Not a sub’s paper — the customer’s portal</button>' : '') +
+      '<div style="display:flex;justify-content:flex-end;margin-top:6px"><button type="button" data-ss-x style="' + BTN + '">Cancel</button></div>';
+    ov.appendChild(box); D.body.appendChild(ov);
+    var closed = false;
+    function close(v){ if (closed) return; closed = true; ov.remove(); done(v); }
+    ov.addEventListener('click', function(e){ if (e.target === ov) return close(null); var b = e.target.closest && e.target.closest('[data-ss-sub],[data-ss-x]'); if (!b) return; close(b.hasAttribute('data-ss-x') ? null : b.getAttribute('data-ss-sub')); });
+  });
+}
+var NOT_YET = { ok: false, error: 'Not approved yet — pick the sub this paper goes to.' };
+function wrapAct(){
+  var f = W._gcApprovalAct; if (typeof f !== 'function' || f.__subsign) return;
+  var w = function(id, op, extra){
+    try {
+      if (op === 'approve' && !(extra && s(extra.subPick))) {
+        var it = itemOf(id);
+        if (it && s(it.kind) === 'portal_publish') {
+          var r = plan(it);
+          var send = function(pick){ return Promise.resolve(f.call(W, id, op, Object.assign({}, extra || {}, pick ? { subPick: pick } : {}))); };
+          var ask = function(o){ return picker(o).then(function(pick){ return pick ? send(pick) : NOT_YET; }); };
+          var first = !r ? send('') : r.match ? send(r.match.id) : ask({ title: r.title, named: r.named, subs: r.cands, allowCustomer: r.why === 'kind' && !r.named });
+          return first.then(function(j){   /* the server knows the job better (this device's copy may be behind): it asks → the picker, once */
+            if (j && j.needSub) return ask({ title: s(j.title), named: s(j.named), subs: arr(j.subs), allowCustomer: j.allowCustomer === true });
+            return j;
+          });
+        }
+      }
+    } catch (e) { warn(e); }
+    return f.apply(W, arguments);
+  };
+  Object.keys(f).forEach(function(k){ try { w[k] = f[k]; } catch (e) {} });   /* other wrappers' marks stay */
+  w.__subsign = true; W._gcApprovalAct = w;
+}
+W._gcSubSignLabel = label;
+W._gcSubSignSay = say;
+W._gcSubSignTitle = title;
+W._gcSubSign = { plan: plan, label: label, title: title, picker: picker, wrap: wrapAct };
+wrapAct();
+setTimeout(wrapAct, 800);
+setInterval(wrapAct, 1500);   /* local only: re-wraps the approval door if another block replaced it (no cloud call) */
 })();
 </script>
