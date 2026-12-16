@@ -1,7 +1,7 @@
 // test_TRAINING.mjs <build-dir> — owner 11/11: "iicrc s 700 needs to have important stuff for water fire etc in the crm in our own
 // training documents as iicrc s700 training" + "talk about masking agents and pairing agents" (patch IICRCTRAIN). Offline harness, made-up data.
 // TRAINING_SHOTS=<dir> → screenshots (1440×900): training_tab, training_doc_s700, training_mitigation_dashboard, training_library_pin.
-import { computer, signIn, sleep, cset, resetCloud } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, resetCloud } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 400) : '')); };
 const SHOT = process.env.TRAINING_SHOTS || '';
 resetCloud();

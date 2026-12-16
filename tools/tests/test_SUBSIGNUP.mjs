@@ -134,7 +134,7 @@ ok('7. a PM (not office / admin) cannot approve a sign-up (403)', r.status === 4
 if (NODE_ONLY) { const n = R.filter(Boolean).length; console.log('SUBSIGNUP ' + n + '/' + R.length); process.exit(n === R.length ? 0 : 1); }
 
 /* ═════ the browser: the CRM with the same server ═════ */
-const H = await import(process.env.GC_HARNESS || SP + '/wN/harness_N.mjs');
+const H = await import(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const { sleep } = H;
 H.resetCloud();
 H.cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', payType: 'owner', active: true }, { id: 'u2', name: 'Office Demo', email: 'office@grayco-cs.com', role: 'Office Admin', active: true }, { id: 'u3', name: 'Demo PM', email: 'pm@grayco-cs.com', role: 'Project Manager', active: true }]);

@@ -26,7 +26,7 @@ const again = execFileSync('python3', [path.join(build, 'tools', 'patch_CUPLOAD.
 ok(/already patched/.test(again), 'patch_CUPLOAD.py is idempotent', again);
 
 /* ── the harness (an offline CRM) — screenshots at scale 2 ── */
-const HSRC = process.env.GC_HARNESS || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_N.mjs';
+const HSRC = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const HDS2 = path.join(path.dirname(HSRC), 'harness_N_dsf2.mjs');
 fs.writeFileSync(HDS2, fs.readFileSync(HSRC, 'utf8').replace('deviceScaleFactor: 3', 'deviceScaleFactor: 2').replace(" : {}));   /* SAVES: an iPhone */", " : { deviceScaleFactor: 2 }));"));
 const H = await import(pathToFileURL(HDS2).href);

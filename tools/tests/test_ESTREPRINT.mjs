@@ -3,7 +3,7 @@
 // and we look at what the screen shows: page errors, console errors, failed calls, and a screenshot. Made-up data only.
 import path from 'path'; import fs from 'fs'; import { pathToFileURL } from 'url';
 const build = path.resolve(process.argv[2] || '.');
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const SHOTS = process.env.SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/glenn';
 fs.mkdirSync(SHOTS, { recursive: true });
 const H = await import(pathToFileURL(HARNESS).href), sleep = H.sleep;

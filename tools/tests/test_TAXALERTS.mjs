@@ -159,7 +159,7 @@ ok(/Estimated from Payroll: \$203\.00/.test(subj(to(r.mails, W_))), 'its estimat
 
 /* ═════════════════════════ PART B — the page ═════════════════════════ */
 if (!NO_BROWSER) {
-  const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+  const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
   const { computer, sleep, waitFor, resetCloud, cset, cget, ACCOUNTS } = await import(HARNESS);
   console.log('7. the page — admin');
   resetCloud();

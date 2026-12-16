@@ -7,7 +7,7 @@
 //   the owner's laptop at 125 % is about 1093x480). Screenshots go to GC_SHOTS (default the scratchpad's wJOBTOP).
 import { pathToFileURL } from 'url';
 import fs from 'fs'; import path from 'path';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const MIRROR = process.env.GC_MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
 const SHOTS = process.env.GC_SHOTS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wJOBTOP';
 const SIZES = (process.env.GC_SIZES || '1462x987,1366x768').split(',').map(x => x.trim().split('x').map(Number)).filter(x => x[0] && x[1]);

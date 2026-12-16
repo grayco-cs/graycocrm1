@@ -13,7 +13,7 @@
 //   E. the PM: Costs to confirm on his job (the office's matches / the CRM's filing): ✓ Right job (gone, saved in the cloud) · Not mine
 //      needs a note → a To-Do for the office
 //   F. no dialogs, no page errors, no sideways scroll on the job card
-import { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor } from './lib/wN/harness_N.mjs';
 import { execFileSync } from 'child_process';
 import path from 'path';
 const build = process.argv[2] || '.';

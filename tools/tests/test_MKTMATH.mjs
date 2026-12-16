@@ -111,7 +111,7 @@ if (PARTS.includes('A')) {
 
 if (PARTS.includes('B')) {
   console.log('B. browser — the admin\'s Dashboard');
-  const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+  const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
   const H = await import(pathToFileURL(HARNESS).href), sleep = H.sleep;
   const until = async (fn, ms = 30000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { try { const v = await fn(); if (v) return v; } catch (e) {} await sleep(300); } return false; };
   const F = fixture();

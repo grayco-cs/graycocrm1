@@ -540,7 +540,7 @@ if (!process.argv.includes('--no-browser')) {
   await browser.close(); server.close();
 
   /* ── the CRM: the staff card (offline harness, the real page) ── */
-  const HARNESS = process.env.GC_HARNESS || SP + '/wN/harness_N.mjs';
+  const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
   await t('the CRM: the staff card for the job\'s PM with the details, photo and 🔁 Make a change order / 💬 Reply / ✖ Decline with note; Make a change order opens the builder prefilled and links the saved change order', async () => {
     const r0 = await R({ action: 'change', text: 'Please add two attic vents over the garage', where: 'Garage roof, back side', urgency: 'soon', contact: 'call', contactNote: 'mornings' }, { 'x-portal-token': LINK_P1 });
     assert.strictEqual(r0.status, 200, JSON.stringify(r0.data)); const id = r0.data.request.id;

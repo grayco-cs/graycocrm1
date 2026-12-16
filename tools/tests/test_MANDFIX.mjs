@@ -11,7 +11,7 @@
 import path from 'path'; import fs from 'fs'; import { pathToFileURL } from 'url'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const BUILD = path.resolve(process.argv[2] || '.');
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const SHOTS = process.env.GC_SHOTS || '/tmp/claude-0/s/056645135592/scratchpad/mandfix/';
 fs.mkdirSync(SHOTS, { recursive: true });
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 900) : '')); } };

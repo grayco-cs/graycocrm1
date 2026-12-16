@@ -6,7 +6,7 @@
 //      it; 🏖 Who's out opens as a bottom sheet ON TOP (a tap lands in it) and ✕ closes it (desktop: Who's out + Drive times drawers); no sideways scroll; no stray comment words.
 //   C. no page errors, no alert / confirm / prompt. Screenshots desktop 1440 + phone 390 (DSF 2).
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url'; import { createRequire } from 'module';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const SHOTS = process.env.SHOTS || '/tmp/claude-0/s/056645135592/scratchpad/night-sched/';
 process.env.NODE_PATH = process.env.NODE_PATH || '/opt/node-tools/node_modules';
 const { chromium } = createRequire(process.env.NODE_PATH + '/')('playwright');

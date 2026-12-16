@@ -12,7 +12,7 @@
 //      the card reaches the cloud (within 3 minutes), and is still there and still gone from the phone after the app is opened again.
 // Usage: node test_APPRPHONE.mjs <dir with index.html>   (GC_HARNESS = the offline harness_N.mjs, QA_SNAP = a snapshot dir)
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const SNAP = process.env.QA_SNAP || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/qa/snap/2026-11-19T05-08-16';
 const build = path.resolve(process.argv[2] || '.');
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 900) : '')); } };

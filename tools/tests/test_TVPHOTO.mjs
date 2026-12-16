@@ -3,7 +3,7 @@
 //   every time, never the one just shown, no repeats within one pass of the set; the music player (#gc-tvm-p) is the same
 //   node throughout and still playing. YouTube's API is stubbed as in test_TVMUSIC. Env: MIRROR, GC_HARNESS.
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const build = process.argv[2] && path.resolve(process.argv[2]);
 if (!build) { console.error('usage: node test_TVPHOTO.mjs <build-dir>'); process.exit(2); }

@@ -89,7 +89,7 @@ const call = async (tok, body) => { const r = await F.sp.handler({ httpMethod: '
 }
 
 /* ═══ B. the CRM page ═══ */
-const HP = process.env.GC_HARNESS || SP + '/wN/harness_N.mjs';
+const HP = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 if (!fs.existsSync(HP)) { console.log('B skipped — no harness at ' + HP); console.log((fail ? 'FAILED' : 'ALL PASSED') + ' — ' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0); }
 const H = await import(pathToFileURL(HP).href);
 console.log('B. the CRM page — ⚙ Admin → 👤 Employees (an Owner)');

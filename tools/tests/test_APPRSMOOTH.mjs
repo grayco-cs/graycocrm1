@@ -18,7 +18,7 @@
 // Usage: node test_APPRSMOOTH.mjs <dir with index.html>   (GC_HARNESS = the offline harness_N.mjs; SHOTS = a folder for screenshots)
 import fs from 'fs'; import path from 'path'; import os from 'os'; import { pathToFileURL } from 'url'; import { execFileSync } from 'child_process'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const SHOTS = process.env.SHOTS || '';
 const build = path.resolve(process.argv[2] || '.');
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');

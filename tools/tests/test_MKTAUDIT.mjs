@@ -12,7 +12,7 @@
 import path from 'path';
 import { createRequire } from 'module';
 const S = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const { computer, signIn, sleep, ACCOUNTS, cset, cget, cloud, resetCloud } = await import(S + '/wN/harness_N.mjs');
+const { computer, signIn, sleep, ACCOUNTS, cset, cget, cloud, resetCloud } = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const BUILD = path.resolve(process.argv[2] || '.'), F = BUILD + '/netlify/functions';
 const require = createRequire(import.meta.url);
 let pass = 0, fail = 0;

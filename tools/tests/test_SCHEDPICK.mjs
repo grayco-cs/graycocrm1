@@ -12,7 +12,7 @@
 import { pathToFileURL } from 'url';
 import { createRequire } from 'module';
 import fs from 'fs';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const MIRROR = process.env.GC_MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
 const PROD = process.env.GC_PROD_SCHED || '/dev/shm/schedpick/sched_raw.json';
 const SHOT = process.env.GC_SHOT || '';

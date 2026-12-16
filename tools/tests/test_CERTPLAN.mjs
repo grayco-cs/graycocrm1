@@ -1,6 +1,6 @@
 // test_CERTPLAN.mjs <build-dir> [shot-dir] — owner 11/11: required certs by role, a raise for every certificate, ⭐ promotion eligible with
 // Master designations, PM year-end bonus, emergency after-hours 1.5× / overtime 1.5× not stacked. Made-up people only.
-import { computer, signIn, sleep, cset, cget, resetCloud } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud } from './lib/wN/harness_N.mjs';
 const cloudWait = async (f, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { try { if (f(cget('gc_cert_plan'))) return; } catch (e) {} await sleep(300); } };   /* the cloud write can lag the click */
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 300) : '')); };
 const ago = d => new Date(Date.now() - d * 864e5).toISOString().slice(0, 10), ahead = d => new Date(Date.now() + d * 864e5).toISOString().slice(0, 10);

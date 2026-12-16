@@ -117,7 +117,7 @@ if (want('D')) {
 
 /* ── B / C. the browser ── */
 if (want('B') || want('C')) {
-const H = await import(pathToFileURL(process.env.GC_HARNESS || SP + '/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor } = H;
 const byId = id => Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].id === id);
 const ADMIN = byId('u-nick'), ANAME = ACCOUNTS[ADMIN].name, PMX = byId('u-pm'), PMNAME = ACCOUNTS[PMX].name;

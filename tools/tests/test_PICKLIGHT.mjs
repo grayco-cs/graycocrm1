@@ -1,7 +1,7 @@
 // test_PICKLIGHT.mjs <build> — the one-tap pick list is readable: black text on a white box (owner 12/4: "Can't see these need them black").
 // Checks the Messages "pick a job" list: every row's text is dark, its background light, the contrast high; no navy box.
 const S0 = process.env.GC_SCRATCH || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const { computer, sleep, signIn, resetCloud } = await import(S0 + '/wN/harness_N.mjs');
+const { computer, sleep, signIn, resetCloud } = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const build = process.argv[2], email = 'wjohnson@grayco-cs.com';
 if (!build) { console.error('usage: node test_PICKLIGHT.mjs <dir with index.html> [screenshot]'); process.exit(2); }
 resetCloud();

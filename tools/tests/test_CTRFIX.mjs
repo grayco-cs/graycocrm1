@@ -61,7 +61,7 @@ ok((INDEX.match(/window\._gcDashMoney\.ready&&!window\._gcDashMoney\.ready\(\)\)
 
 /* ── B. the CRM ── */
 console.log('B. the Dashboard, owner, desk computer, Company view, repeated syncs');
-const H = await import(pathToFileURL(process.env.GC_HARNESS || SP + '/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const { computer, signIn, sleep, cset, cget, resetCloud, waitFor } = H;
 const money = t => { const m = /-?\$?-?[\d,]+(\.\d+)?/.exec(String(t || '')); return m ? +m[0].replace(/[$,]/g, '') : NaN; };
 try {

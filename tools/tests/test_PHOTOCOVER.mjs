@@ -220,7 +220,7 @@ global.fetch = nodeFetch;
 if (!PROD) { console.log('B. skipped (no prod-shaped fixture)'); finish(); }
 if (process.env.PHOTOCOVER_NOBROWSER === '1') { console.log('B. skipped (PHOTOCOVER_NOBROWSER=1)'); finish(); }
 console.log('B. browser (offline harness; prod-shaped index)');
-const { computer, signIn, sleep, cset, cget, waitFor } = await import(S + '/wN/harness_N.mjs');
+const { computer, signIn, sleep, cset, cget, waitFor } = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const { seedDemo } = await import(S + '/wDEMO/seed.mjs');
 seedDemo();
 const st = JSON.parse(JSON.stringify(PROD.ccidx_state)), done = st.done;

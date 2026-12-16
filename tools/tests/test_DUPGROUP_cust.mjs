@@ -15,7 +15,7 @@ const require = createRequire(import.meta.url);
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 900) : '')); };
 const BUILD = path.resolve(process.argv[2] || '.');
 const SHOTS = process.env.SHOTS || '', BEFORE = process.env.BEFORE ? path.resolve(process.env.BEFORE) : '';
-const H = await import(pathToFileURL(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const DC = require(path.join(BUILD, 'netlify/functions/_lib/datacheck.js'));
 const ADMIN = Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].role === 'admin'), OFFICE = Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].role === 'office');
 const at = d => d + 'T15:00:00.000Z';

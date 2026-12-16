@@ -62,7 +62,7 @@ console.log('A. server rules');
 }
 
 /* ── Part B: the browser ──────────────────────────────────────────────────── */
-const H = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const H = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const { computer, sleep, SP, seedCloudFromBackup, waitFor, resetCloud, ACCOUNTS } = await import(H);
 resetCloud(); seedCloudFromBackup(SP + '/GrayCo_CLEAN_DATA_2026-10-16.json');
 /* the gc-portal docs-* actions, answered by the same rules (one company list for every "computer") */

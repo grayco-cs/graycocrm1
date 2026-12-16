@@ -11,7 +11,7 @@
 //   F. nothing derived is saved to the schedule; no text / e-mail / push call; no dialogs; no page errors
 // Usage: node tools/tests/test_PREBIDGO.mjs <build-dir>   (GC_HARNESS = the offline harness)
 import path from 'path'; import fs from 'fs'; import { pathToFileURL } from 'url';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_PS.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_PS.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const { computer, signIn, sleep, cset, cget, resetCloud, waitFor, ACCOUNTS } = H;
 const BUILD = path.resolve(process.argv[2] || '.');

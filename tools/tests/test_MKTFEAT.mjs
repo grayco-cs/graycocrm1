@@ -11,7 +11,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { createRequire } from 'module';
 const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const H = await import(SP + '/wN/harness_N.mjs');
+const H = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const { computer, signIn, sleep, ACCOUNTS, cset, cget, cloud, resetCloud } = H;
 const require = createRequire(import.meta.url);
 const build = path.resolve(process.argv[2] || '.');

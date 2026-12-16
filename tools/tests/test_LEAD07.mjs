@@ -1,6 +1,6 @@
 // test_LEAD07.mjs <build-dir> — LEAD07 (owner 11/10): a job marked "lead abatement" needs Lead 07 (occupant protection plan) before work
 // starts; the form is in Company documents → ☣️ Lead & asbestos and the PDF is served. Offline harness, made-up data.
-import { computer, signIn, sleep, cset, resetCloud } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, resetCloud } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 400) : '')); };
 resetCloud();
 cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', payType: 'owner', active: true }]);

@@ -3,7 +3,7 @@
 // fixture fillable W-4 fills the fields (yellow + "found: …"), saves nothing until "Save this employee"; Save keeps
 // last-4 SSN only and the file as "W-4 (2026)". Offline harness (GC_HARNESS); pdf.js 3.11.174 served from PDFJS_DIR.
 import { pathToFileURL } from 'url'; import { createRequire } from 'module'; import path from 'path'; import { fileURLToPath } from 'url';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const PDFJS_DIR = process.env.PDFJS_DIR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules/pdfjs-dist/build';
 const { computer, sleep, waitFor, resetCloud, ACCOUNTS, cset } = await import(pathToFileURL(HARNESS).href);
 const { chromium } = createRequire(HARNESS)('playwright');

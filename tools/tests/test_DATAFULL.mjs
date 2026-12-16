@@ -251,7 +251,7 @@ process.exit(fail ? 1 : 0);
 
 async function browser(){
   section('the board (browser, real-data mirror)');
-  const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+  const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
   const H = await import(pathToFileURL(HARNESS).href);
   H.resetCloud(); rows.forEach(r => { if (!/^gc_cc_token/.test(r.key)) H.cset(r.key, r.v); });
   const P = mirrorData().projects; const ip = P.find(p => p.isInsurance && /active/i.test(p.status)) || P.find(p => p.isInsurance); ip.carrier = CARRIER;

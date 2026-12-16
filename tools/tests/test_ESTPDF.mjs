@@ -336,7 +336,7 @@ async function portalPart(SHOTS){
 }
 async function browser(build){
   const SPD = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-  const HARNESS = process.env.GC_HARNESS || SPD + '/wN/harness_N.mjs';
+  const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
   const MIRROR = process.env.GC_MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
   const SHOT = process.env.GC_SHOT || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/estpdf_after.png';
   const firstFile = (...L) => L.find(f => f && fs.existsSync(f)) || L[0];   /* the first copy of a library this machine has */

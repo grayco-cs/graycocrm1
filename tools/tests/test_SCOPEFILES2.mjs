@@ -26,7 +26,7 @@ zip.file('Hamlets prebid questions.docx', await docx(['RFI 1: who supplies the d
 const ZIPF = path.join(TMP, 'Hamlets scopes.zip'); fs.writeFileSync(ZIPF, await zip.generateAsync({ type: 'nodebuffer' }));
 const D7 = path.join(TMP, 'Hamlets scope 7 drywall.docx'); fs.writeFileSync(D7, await docx(['Scope of work', 'Drywall — Hamlets Clubhouse', 'Furnish and install all drywall work per plans', 'Level 5 finish in the lobby', 'Clean up drywall debris']));
 
-const { computer, signIn, sleep, cset, resetCloud } = await import('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs');
+const { computer, signIn, sleep, cset, resetCloud } = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const shot = async (A, name) => { if (SHOTS) await A.page().screenshot({ path: SHOTS + '/' + name + '.png' }); };
 const at = new Date(Date.now() - 2 * 864e5).toISOString();
 resetCloud();

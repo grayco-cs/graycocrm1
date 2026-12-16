@@ -38,7 +38,7 @@ const R = W0._gcLeadReopen;
   ok('A7 🧮 Estimating status → stage: Submitted = Estimate Sent; Reviewing = the stage before the Lost', R.stageForBid('Submitted', {}) === 'Estimate Sent' && R.stageForBid('Reviewing', { stageHistory: [{ from: 'Site Visit', to: 'Lost' }] }) === 'Site Visit');
 }
 
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const OWN = 'wjohnson@grayco-cs.com', ESTE = 'sbiffle@grayco-cs.com', ON = 'Wesley Johnson', EN = 'Demo Estimator';
 H.resetCloud();

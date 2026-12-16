@@ -2,7 +2,7 @@
 // "Restoration & Abatement Tech" gets BOTH the Mitigation and the Environmental tool tabs (no combined hub tabs), both sets of field
 // buttons on the phone (Mitigation first), is in both companies (read side) and switches Mitigation ↔ Environmental only.
 // Offline harness, made-up people only.
-import { computer, signIn, sleep, cset, cget, resetCloud } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 500) : '')); };
 const BUILD = process.argv[2], SHOT = process.argv[3] || '';
 resetCloud();

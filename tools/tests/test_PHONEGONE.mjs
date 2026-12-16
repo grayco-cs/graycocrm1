@@ -26,7 +26,7 @@ const blk = (T.split('<script id="gc-patch-phonegone">')[1] || '').split('</scri
 ok(blk && !/setTimeout|setInterval|SETTIMEOUT|ST\.call|fetch\(|alert\(|confirm\(|localStorage\.setItem|idbSet/.test(blk), 'the block has no timers, no network calls, no dialogs, writes nothing');
 ok(blk && !/#0f2440|navy|claude|opus|sonnet|haiku/i.test(blk), 'no navy colour, no model names');
 
-const HP = process.env.GC_HARNESS || [SP + '/wN/harness_PS.mjs', SP + '/wN/harness_N.mjs'].find(p => fs.existsSync(p)) || '';
+const HP = process.env.GC_HARNESS || [process.cwd() + '/tools/tests/lib/wN/harness_PS.mjs', process.cwd() + '/tools/tests/lib/wN/harness_N.mjs'].find(p => fs.existsSync(p)) || '';
 if (!HP || !fs.existsSync(HP)) { console.log('B–C skipped — no harness'); console.log((fail ? 'FAILED' : 'ALL PASSED') + ' — ' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0); }
 const H = await import(pathToFileURL(HP).href);
 const sleep = H.sleep;

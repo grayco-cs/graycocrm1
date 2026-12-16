@@ -4,7 +4,7 @@
 // row in view. Runs the whole CRM in the offline harness (GC_HARNESS) with a fake cloud and made-up jobs — nothing real.
 import { pathToFileURL } from 'url';
 import fs from 'fs'; import path from 'path'; import { execFileSync } from 'child_process';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const build = process.argv[2]; const SHOTS = process.argv[3] || '';
 if (!build) { console.error('usage: node test_JOBTOP4.mjs <dir with index.html> [shotDir]'); process.exit(2); }
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 600) : '')); } };

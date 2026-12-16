@@ -11,7 +11,7 @@
 import fs from 'fs'; import path from 'path'; import vm from 'vm'; import { pathToFileURL } from 'url';
 const build = path.resolve(process.argv[2] || '.');
 const MIRROR = process.env.MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const SHOT = process.env.SHOT || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/admdismiss_rows.png';
 const SHOT2 = SHOT.replace(/\.png$/, '_top.png');
 const EMAIL = 'wjohnson@grayco-cs.com', KEY = 'gc_adm_dismiss__' + EMAIL;

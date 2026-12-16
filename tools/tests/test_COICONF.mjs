@@ -16,7 +16,7 @@ let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.lo
 const HEX = c => 'sb:crm-files/' + c.repeat(64) + '.pdf';
 const REF_A = HEX('a'), REF_B = HEX('b'), REF_C = HEX('c');
 const ago = d => new Date(Date.now() - d * 864e5).toISOString();
-const H = await import(pathToFileURL(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const ADMIN = Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].id === 'u-wesley');
 const SUBS = () => [
   { id: 'S1', name: 'Demo Remodeling LLC', trade: 'Remodel', isSub: true, updatedAt: ago(5), files: [{ id: 'F1', ref: REF_A, name: 'IMG_0001.jpeg', kind: 'coi', date: ago(1).slice(0, 10), source: 'sub-portal' }] },

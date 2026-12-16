@@ -11,7 +11,7 @@
 //   8. the desk (the same PM, a computer): the picker / 📐 New estimate still open the full builder; no page errors, no dialogs
 import { pathToFileURL } from 'url';
 import path from 'path';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const build = path.resolve(process.argv[2] || '.');
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 900) : '')); } };

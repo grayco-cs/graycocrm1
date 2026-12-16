@@ -75,7 +75,7 @@ const BP = require(path.join(FN, '_lib/bidpo.js'));
 
 /* ════════ B. the page ════════ */
 console.log('B. the page on a moved clock');
-const HN = process.env.GC_HARNESS_N || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HN = process.env.GC_HARNESS_N || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HN).href);
 const { computer, signIn, sleep, cset, resetCloud, waitFor } = H;
 setNow(T.eve);

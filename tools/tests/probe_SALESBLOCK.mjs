@@ -5,7 +5,7 @@
 // The salesblock function is faked (requests recorded). Run under the shared browser lock.
 import { createRequire } from 'module';
 import path from 'path';
-const H = await import('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs');
+const H = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const { computer, signIn, cset, sleep, waitFor, resetCloud } = H;
 const WT = path.resolve(process.argv[2] || '.'); const require = createRequire(import.meta.url);
 const SG = require(path.join(WT, 'netlify/functions/_lib/salesguard.js'));

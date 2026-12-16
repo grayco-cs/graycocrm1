@@ -12,7 +12,7 @@
 //      600 pay checks < 250 ms, a reconcile pass < 6 s, a duplicate sweep after a write that changed nothing < 600 ms;
 //      the To-Do, the pay checks (3x) and that sweep faster than before; the feed and the reconcile pass's longest task no worse.
 import fs from 'fs'; import path from 'path'; import os from 'os'; import { pathToFileURL } from 'url'; import { execFileSync } from 'child_process';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const build = path.resolve(process.argv[2] || '.');
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 1200) : '')); } };
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');

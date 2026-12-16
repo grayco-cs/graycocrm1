@@ -1,6 +1,6 @@
 // test_LEADCO2.mjs <build-dir> — owner 11/12 (Mitigation picked): "these shouldn't be showing on mitigation, should be empty" (Leads: the
 // "Same job?" bid-lead pairs and the 📥 inbox count) and "shouldn't have messages" (Messages listed Construction jobs). Made-up data only.
-import { computer, signIn, sleep, cset, resetCloud } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, resetCloud } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 300) : '')); };
 resetCloud(); const at = new Date().toISOString(), due = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10);
 cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', payType: 'owner', active: true }]);

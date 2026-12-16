@@ -3,7 +3,7 @@
 // in Notes & activity (expandable); 📞 Call / 💬 Text → coming back shows an inline strip (Answered / No answer / Left voicemail + note;
 // "What did you send?") saved with who / when; 🏢 Text from the GrayCo number follows data-entry mode; any outreach marks ✅ Contacted
 // and the "Not contacted" count follows. Desktop and phone; no page errors, no dialogs. Made-up data only; lead-mail / texts mocked.
-import { computer, signIn, sleep, cset, cget, resetCloud, waitFor, onFn } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud, waitFor, onFn } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 400) : '')); };
 const build = process.argv[2] || '.';
 resetCloud(); const at = new Date(Date.now() - 2 * 3600e3).toISOString();

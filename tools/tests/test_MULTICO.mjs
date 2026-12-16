@@ -1,5 +1,5 @@
 // test_MULTICO.mjs <build-dir> — owner 11/11: three companies in one CRM (Construction / Mitigation / Environmental). Offline harness, made-up data.
-import { computer, signIn, sleep, cset, resetCloud } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, resetCloud } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 400) : '')); };
 resetCloud();
 const now = new Date().toISOString();

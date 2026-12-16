@@ -26,7 +26,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
 const NM = '/opt/node-tools/node_modules';
 if (!process.env.PLAYWRIGHT_DIR && fs.existsSync(NM + '/playwright/index.js')) process.env.PLAYWRIGHT_DIR = NM + '/playwright/index.js';
 if (!process.env.NODE_PATH && fs.existsSync(NM + '/playwright')) process.env.NODE_PATH = NM;
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 let passed = 0, failed = 0;
 async function t(name, fn){ try { await fn(); passed++; console.log('  ✓ ' + name); } catch (e) { failed++; console.error('  ✗ ' + name + '\n' + (e && e.stack || e)); } }
 const sleep = ms => new Promise(r => setTimeout(r, ms));

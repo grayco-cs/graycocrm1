@@ -1,4 +1,4 @@
-import { computer, sleep, SP, seedCloudFromBackup, waitFor, resetCloud, ACCOUNTS } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, sleep, SP, seedCloudFromBackup, waitFor, resetCloud, ACCOUNTS } from './lib/wN/harness_N.mjs';
 const build = process.argv[2], email = 'wjohnson@grayco-cs.com';
 resetCloud(); seedCloudFromBackup(SP + '/GrayCo_CLEAN_DATA_2026-10-16.json');
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m); } };

@@ -11,7 +11,7 @@
 import fs from 'fs';
 import { pathToFileURL } from 'url';
 import { createRequire } from 'module';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const SHOTS = process.env.SHOTS || '/tmp/claude-0/s/056645135592/scratchpad/shots/';
 process.env.NODE_PATH = process.env.NODE_PATH || '/opt/node-tools/node_modules';
 const { chromium } = createRequire(process.env.NODE_PATH + '/')('playwright');

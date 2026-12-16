@@ -1,6 +1,6 @@
 // test_QAC_pmappr.mjs <build-dir> — patch QAC: a Project Manager's ✅ Approvals page is never blank — on Construction, after visiting
 // Mitigation / Environmental (their "starts fresh" page) and All companies. Offline harness, made-up data. BUILD=<dir> overrides argv.
-import { computer, signIn, sleep, cset, resetCloud } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, resetCloud } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 500) : '')); };
 const BUILD = process.env.BUILD || process.argv[2], TAG = process.env.TAG || 'qac';
 const SHOTS = process.env.SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/qac_shots';

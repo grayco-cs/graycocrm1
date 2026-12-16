@@ -10,7 +10,7 @@
 //  3. a Desk / Field switch lasts for this open only (a reload / the next sign-in, even in the same page, is the device's view).
 // Offline harness, made-up data. Usage: node test_DEVMODE.mjs <dir with index.html>   (ONLY=devices,noask,ipadkbd,switch)
 import { pathToFileURL } from 'url';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_DEVMODE.mjs <dir with index.html>'); process.exit(2); }

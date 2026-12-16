@@ -17,7 +17,7 @@ import { execSync } from 'child_process';
 const require = createRequire(import.meta.url);
 const BUILD = path.resolve(process.argv[2] || '.');
 const NM = process.env.NODE_PATH || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules';
-const HARNESS = process.env.GC_HARNESS_N || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS_N || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const { chromium } = require(path.join(NM, 'playwright'));
 let pass = 0, fail = 0;
 const ok = (c, m, i) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 700) : '')); } return !!c; };

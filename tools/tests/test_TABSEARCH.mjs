@@ -11,7 +11,7 @@ import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url
 const SPD = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
 const BUILD = path.resolve(process.argv[2] || ''); if (!process.argv[2]) { console.error('usage: node test_TABSEARCH.mjs <build-dir>'); process.exit(2); }
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 900) : '')); } };
-const HARNESS = process.env.GC_HARNESS || SPD + '/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const { computer, sleep, waitFor, cloud, ACCOUNTS } = await import(pathToFileURL(HARNESS).href);
 const MIRROR = process.env.MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
 const OWNER = 'wjohnson@grayco-cs.com';

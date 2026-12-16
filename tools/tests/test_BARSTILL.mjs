@@ -77,7 +77,7 @@ if (process.env.GC_NO_BROWSER) { console.log((fail ? '✗ ' : '✓ ') + 'BARSTIL
 
 /* ── Part 2: the page ── */
 console.log('Part 2 — Leads on the real-data mirror (offline harness, owner)');
-const HARNESS = process.env.GC_HARNESS || SPD + '/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const { computer, sleep, waitFor, cloud, ACCOUNTS } = await import(pathToFileURL(HARNESS).href);
 const MIRROR = process.env.MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
 const OWNER = 'wjohnson@grayco-cs.com';

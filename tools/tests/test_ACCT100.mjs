@@ -13,7 +13,7 @@
 //   G. exports: Accounting's CSV for the P&L and the A/R tabs carry the same totals.
 //   H. browser storage full (the office PC): an expense and an invoice saved while localStorage refuses writes still reach the cloud.
 import fs from 'fs'; import path from 'path';
-const HN = process.env.GC_HARNESS_N || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HN = process.env.GC_HARNESS_N || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(HN);
 const { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor } = H;
 const BUILD = path.resolve(process.argv[2] || '.'), SHOTS = process.argv[3] || ''; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });

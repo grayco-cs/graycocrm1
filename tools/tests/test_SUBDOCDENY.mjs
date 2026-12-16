@@ -59,7 +59,7 @@ console.log('A. server: _lib/subdocdeny.js');
 /* ═══ browser: the card ═══ */
 if (process.env.NOBROWSER !== '1') {
   console.log('B. ✅ Approvals card (browser, made-up data)');
-  const H = await import(pathToFileURL(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs').href);
+  const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
   const ADMIN = Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].id === 'u-wesley');
   H.resetCloud();
   H.cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: ADMIN, role: 'Admin', payType: 'owner', active: true }]);

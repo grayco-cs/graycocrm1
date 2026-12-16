@@ -2,7 +2,7 @@
 // records request (Owner setup), Dodge in Integrations (off · later), 📌 pinning an integration to MY left menu, and the "$1M+
 // commercial only" filters (kinds of building, "Not matching the filters"). Offline harness; every row is MADE UP.
 // PERMITS_SHOTS=<dir> also saves screenshots there.
-import { computer, signIn, sleep, cset, cget, resetCloud } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud } from './lib/wN/harness_N.mjs';
 import fs from 'fs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (c || i === undefined ? '' : '  ' + JSON.stringify(i).slice(0, 400))); };
 const SHOTS = process.env.PERMITS_SHOTS || ''; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });

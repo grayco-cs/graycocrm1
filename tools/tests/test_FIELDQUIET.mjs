@@ -11,7 +11,7 @@
 // Usage: node tools/tests/test_FIELDQUIET.mjs <dir with index.html>   (GC_HARNESS = the offline harness_N.mjs)
 import path from 'path'; import { pathToFileURL } from 'url';
 const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const H = await import(pathToFileURL(process.env.GC_HARNESS || SP + '/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor } = H;
 const build = path.resolve(process.argv[2] || '.');
 const SHOT = process.env.SHOT || '';

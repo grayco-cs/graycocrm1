@@ -189,7 +189,7 @@ ok('8d. their own "me" has no docs list and no other sub', !('docs' in me.data.u
 if (NODE_ONLY) { const n = R.filter(Boolean).length; console.log('DENYREASON ' + n + '/' + R.length); process.exit(n === R.length ? 0 : 1); }
 
 /* ═════ the browser: the CRM with the same server ═════ */
-const H = await import(process.env.GC_HARNESS || SP + '/wN/harness_N.mjs');
+const H = await import(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const { sleep } = H;
 fs.mkdirSync(SHOTS, { recursive: true });
 H.resetCloud();

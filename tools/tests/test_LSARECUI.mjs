@@ -3,7 +3,7 @@
 // length, job type, ▶ Play (audio through the signed-in call-recording function), 🔗 Listen in Google, 📝 Transcribe → the summary; a
 // website lead shows nothing; an admin sees what is not set up yet; the office's "📞 LSA calls" check card gets the number filled in.
 // Offline harness (call-recording mocked), made-up data.
-import { computer, signIn, sleep, cset, resetCloud, onFn } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, resetCloud, onFn } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 500) : '')); };
 resetCloud();
 const now = new Date().toISOString();

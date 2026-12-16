@@ -20,7 +20,7 @@ const S = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const BUILD = path.resolve(process.argv[2] || ROOT);
 const MIRROR = process.argv[3] || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
-const { computer, sleep, cloud, ACCOUNTS, waitFor } = await import(S + '/wN/harness_N.mjs');
+const { computer, sleep, cloud, ACCOUNTS, waitFor } = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 let pass = 0, fail = 0;
 function ok(name, cond, extra){ if (cond) { pass++; console.log('  ✓ ' + name); } else { fail++; console.log('  ✗ FAIL ' + name + (extra ? ' — ' + String(extra).slice(0, 400) : '')); } }
 

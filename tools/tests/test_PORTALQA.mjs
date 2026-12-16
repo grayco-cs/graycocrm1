@@ -392,7 +392,7 @@ if (!NOB) await partB();
 /* ════════════════════════════════════════ B. the browsers ════════════════════════════════════════ */
 async function partB(){
   console.log('B. the CRM + the customer\'s phone + the sub\'s phone, one cloud');
-  const H = await import(pathToFileURL(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs').href);
+  const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
   qaWorld();
   /* ── the one cloud: the harness's gc_kv (what the CRM reads / writes) ⇄ the functions' gc_kv, both ways around every call ── */
   const LAST = new Map();

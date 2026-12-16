@@ -302,7 +302,7 @@ await C.close();
 await browser.close();
 
 /* ─── C. the CRM: scope compare ─── */
-let H0 = null; try { H0 = await import('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs'); } catch (e) { H0 = null; }
+let H0 = null; try { H0 = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs'); } catch (e) { H0 = null; }
 if (!H0) ok('C0 the CRM harness is here', false, 'harness_N.mjs missing');
 else {
   const { computer, signIn, cset, resetCloud } = H0;

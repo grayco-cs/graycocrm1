@@ -15,7 +15,7 @@
 // Usage: node tools/tests/test_LSFULL.mjs <dir with index.html>   (GC_HARNESS = the offline harness_N.mjs; LONG_MS default 1500)
 import fs from 'fs'; import path from 'path'; import { pathToFileURL, fileURLToPath } from 'url';
 const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const H = await import(pathToFileURL(process.env.GC_HARNESS || SP + '/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const { settled, lsInit } = await import(pathToFileURL(path.join(HERE, 'leadperf_world.mjs')).href);
 const build = path.resolve(process.argv[2] || '.');

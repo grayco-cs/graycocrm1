@@ -1,7 +1,7 @@
 // test_FILESIZE.mjs <build-dir> — patch FILESIZE: a job file saved without a size shows no "NaNKB"; a file with a size
 // still shows it. Offline harness, made-up data, desk, admin.
 import { pathToFileURL } from 'url';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const { computer, sleep, resetCloud, cset, signIn } = await import(pathToFileURL(HARNESS).href);
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_FILESIZE.mjs <dir with index.html>'); process.exit(2); }

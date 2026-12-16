@@ -3,7 +3,7 @@
 //   Invoices and Expenses are split by company (each shows only its own; All shows every one); the job P&L (_gcCompanyPnL) and the
 //   Accounting rows (_gcAcctRules) count only the picked company; Mitigation / Environmental Payroll, Accounting, Approvals, Office
 //   and Payments show the "starts fresh" page (owner 11/11, MULTICO-FRESH) and never Construction's numbers.
-import { computer, signIn, sleep, cset, resetCloud } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, resetCloud } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 500) : '')); };
 const SHOTS = process.env.SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/qac_shots';
 resetCloud();

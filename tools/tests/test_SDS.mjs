@@ -2,7 +2,7 @@
 // information), materials added by hand, the materials picked for a job, the customer's "Chemical & Product Use Consent" (Approve / Do not
 // use on each product, signed in the portal) and the warnings until then. Offline harness, made-up data.
 // SDS_SHOTS=<dir> → screenshots (1440×900): sds_mitigation_tab, sds_environmental_tab, sds_material_detail, sds_job_picker, sds_consent_paper, sds_library_full (All).
-import { computer, signIn, sleep, cset, cget, resetCloud } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 400) : '')); };
 const SHOT = process.env.SDS_SHOTS || '';
 resetCloud();

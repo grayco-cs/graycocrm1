@@ -1,6 +1,6 @@
 // test_PERMITS_ui.mjs <build-dir> — patch PERMITS: the 🏗️ Permitted jobs tab in the browser. Offline harness; every permit, company,
 // phone and address below is MADE UP. PERMITS_SHOTS=<dir> also saves screenshots there.
-import { computer, signIn, sleep, cset, cget, resetCloud, cloud } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud, cloud } from './lib/wN/harness_N.mjs';
 import fs from 'fs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (c || i === undefined ? '' : '  ' + JSON.stringify(i).slice(0, 400))); };
 const SHOTS = process.env.PERMITS_SHOTS || ''; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });

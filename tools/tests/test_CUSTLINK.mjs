@@ -3,7 +3,7 @@
 // client is offered at the top, the old navy autocomplete ("📁 Projects") never opens over the dialog, Save links the customer and the
 // checklist item clears. Real-data snapshot (SNAP: a tools/qa/snapshot.mjs rows.ndjson; the customers + projects lists), offline harness wN/harness_N.mjs.
 import fs from 'fs';
-import { computer, signIn, sleep, cset, cget, resetCloud } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud } from './lib/wN/harness_N.mjs';
 const SNAP = process.env.SNAP || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/qa/snap/2026-11-19T05-08-16/rows.ndjson';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 400) : '')); };
 const val = v => { if (typeof v === 'string') { try { return JSON.parse(v); } catch (e) {} } return v; };

@@ -24,7 +24,7 @@ const JPR = await PR.read(JSU_URL, { fetch: fake, pauseMs: 0, ai: { ready: () =>
 ok('server side (the real reader on the saved pages): pre-bid 2026-11-30 10:30 and bid due 2026-12-16 found', JPR.fields.preBid && JPR.fields.preBid.date === '2026-11-30' && JPR.fields.bidDue === '2026-12-16', JPR.fields);
 const BC = await PR.read('https://app.buildingconnected.com/projects/abc123/bid-packages', { fetch: fake, pauseMs: 0 });
 
-const { computer, signIn, sleep, cset, cget, resetCloud, onFn } = await import(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs');
+const { computer, signIn, sleep, cset, cget, resetCloud, onFn } = await import(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const at = new Date(Date.now() - 864e5).toISOString(), soon = new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10);
 resetCloud();
 cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', payType: 'owner', active: true },
@@ -76,7 +76,7 @@ if (SHOTS) { await C.ev(() => { const x = document.getElementById('gcpr-lead'); 
 const L1 = await wait(C, () => { const l = (window._gcLeadsHubKit.all() || []).find(x => x.id === 'LPR1'); return l && l.leadExtra && l.leadExtra.planRoom ? { preBid: l.preBid, loc: l.preBidLocation, bidDue: l.bidDue, act: (l.activity || []).map(a => a.text).join(' | '), pr: !!l.leadExtra.planRoom.fields } : null; });
 ok('2a the lead: leadExtra.planRoom, pre-bid 2026-11-30T10:30 + place, bid due 2026-12-16 (its reminders follow), a "📐 Plan room read" log line', !!L1 && L1.pr && L1.preBid === '2026-11-30T10:30' && /Conference Room 113/.test(L1.loc) && L1.bidDue === '2026-12-16' && /📐 Plan room read/.test(L1.act), L1);
 let s1 = null; for (let i = 0; i < 40 && !(s1 && s1.preBid === '2026-11-30T10:30'); i++) { await sleep(500); const sv = cget('leads'); s1 = (Array.isArray(sv) ? sv : []).find(x => x && x.id === 'LPR1') || null; }
-if (!s1) { const { writes } = await import(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs'); console.log('writes:', JSON.stringify(writes.slice(-8))); }
+if (!s1) { const { writes } = await import(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs'); console.log('writes:', JSON.stringify(writes.slice(-8))); }
 ok('2b … saved to the cloud (the leads list), not only on screen', !!s1 && s1.preBid === '2026-11-30T10:30' && !!(s1.leadExtra && s1.leadExtra.planRoom), s1 && { preBid: s1.preBid });
 
 /* 3. the checklist, ✏️ Edit */

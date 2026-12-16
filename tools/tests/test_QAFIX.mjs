@@ -7,7 +7,7 @@
 //      one, the people pickers list them once, the users list is unchanged.
 // Usage: node test_QAFIX.mjs <dir with index.html>   (GC_HARNESS = the offline harness_N.mjs)
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_QAFIX.mjs <dir with index.html>'); process.exit(2); }
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 700) : '')); } };

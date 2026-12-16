@@ -18,7 +18,7 @@ const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 
 const BUILD = path.resolve(process.argv[2] || '.'), SHOTS = process.argv[3] || ''; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
 const LIBS = process.env.GC_LIBS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/libs';   /* npm pdfjs-dist 3.11.174 / html2pdf.js 0.10.1 / mammoth 1.6.0 — the same bytes as the pinned cdnjs files */
-const H = await import(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs');
+const H = await import(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const { computer, signIn, sleep, cset, cget, resetCloud, onFn } = H;
 const shot = async (A, name) => { if (SHOTS) await A.page().screenshot({ path: path.join(SHOTS, name + '.png') }); };
 const T = fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8');

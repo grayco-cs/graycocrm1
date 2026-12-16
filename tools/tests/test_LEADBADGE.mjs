@@ -13,7 +13,7 @@
 import fs from 'fs';
 import { pathToFileURL } from 'url';
 const SPD = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const HARNESS = process.env.GC_HARNESS || SPD + '/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const { computer, sleep, waitFor, resetCloud, ACCOUNTS, cset, cget } = await import(pathToFileURL(HARNESS).href);
 const build = process.argv[2], MIRROR = process.env.MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
 if (!build || !fs.existsSync(MIRROR)) { console.error('usage: MIRROR=<mirror .json> node test_LEADBADGE.mjs <dir with index.html>'); process.exit(2); }

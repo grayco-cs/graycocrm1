@@ -1,6 +1,6 @@
 // test_ENVIRO.mjs <build-dir> — ENVIRO + HAZTEXT (owner 11/10): ☢️ Environmental tab for admins / insurance PMs / mitigation managers (not a regular PM);
 // hazardous jobs come from the job's own words; a plain residential job gets no ☣️ lead / asbestos card. Offline harness, made-up data.
-import { computer, signIn, sleep, cset, resetCloud, ACCOUNTS } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, resetCloud, ACCOUNTS } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 400) : '')); };
 resetCloud();
 cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', payType: 'owner', active: true }]);

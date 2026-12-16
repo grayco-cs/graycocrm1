@@ -68,7 +68,7 @@ const VARIANTS = ['APM', 'apm', 'Assistant PM', 'assistant pm', 'Assistant Proje
 }
 
 /* ═════════════ B / C. the CRM ═════════════ */
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const OWN = 'oowner@grayco-cs.com', AMY = 'aapm@grayco-cs.com';
 H.ACCOUNTS[OWN] = { id: 'u-olive', name: 'Olive Owner', role: 'admin' };

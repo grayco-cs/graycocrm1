@@ -124,7 +124,7 @@ const reg = fs.readFileSync(path.join(FN, 'subportal.js'), 'utf8');
 ok('A4 the bid papers check still needs real files (papersMissing reads subdocs only — a claim is on the profile, not a paper)', /async function papersMissing[\s\S]{0,300}getRow\('subdocs'/.test(reg) && /papersClaimed/.test(reg));
 
 /* ════ B. the CRM ════ */
-const { computer, signIn, sleep, cset, cget, resetCloud } = await import('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs');
+const { computer, signIn, sleep, cset, cget, resetCloud } = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const shot = async (A, name) => { if (SHOTS) await A.page().screenshot({ path: SHOTS + '/' + name + '.png' }); };
 const at = new Date(Date.now() - 3 * 864e5).toISOString(), day = at.slice(0, 10), due = new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10);
 resetCloud();

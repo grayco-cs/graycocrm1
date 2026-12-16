@@ -13,7 +13,7 @@ function bidsRoot(BUILD){
   return BIDS_ROOT;
 }
 
-export const HARNESS = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+export const HARNESS = process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(HARNESS);
 export const SBH = 'ieeonhpfahmwwecizdut.supabase.co';
 export const DB = { sp_rows: [], gc_staff: [], lkv: new Map() };

@@ -12,7 +12,7 @@ import { pathToFileURL } from 'url';
 import fs from 'fs'; import path from 'path'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 process.env.NODE_PATH = process.env.NODE_PATH || '/opt/node-tools/node_modules';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const build = path.resolve(process.argv[2] || '.');
 const SHOTS = process.argv[3] || '';
 const BEFORE = process.argv[4] ? path.resolve(process.argv[4]) : '';

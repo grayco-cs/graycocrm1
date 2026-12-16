@@ -75,7 +75,7 @@ const day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 }
 if (process.env.SUBSYNC_FN_ONLY) { const n = R.filter(Boolean).length; console.log('SUBSYNC (server part) ' + n + '/' + R.length); process.exit(n === R.length ? 0 : 1); }
 
-const { computer, signIn, sleep, cset, cget, resetCloud } = await import(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs');
+const { computer, signIn, sleep, cset, cget, resetCloud } = await import(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const now = new Date().toISOString(), old = new Date(Date.now() - 2 * 864e5).toISOString();
 resetCloud();
 cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', payType: 'owner', active: true }, { id: 'u3', name: 'Sam Biffle', email: 'sbiffle@grayco-cs.com', role: 'Project Manager', active: true }]);

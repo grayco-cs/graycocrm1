@@ -2,7 +2,7 @@
 // to ◫ Projects, Escape and a click outside; it is never left on the page, and picking a job still works.
 // Needs the scratch harness S/wN/harness_N.mjs (playwright from S/node_modules) and S/GrayCo_CLEAN_DATA_2026-10-16.json.
 const S0 = process.env.GC_SCRATCH || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const { computer, sleep, SP, seedCloudFromBackup, waitFor, resetCloud, ACCOUNTS, cset } = await import(S0 + '/wN/harness_N.mjs');
+const { computer, sleep, SP, seedCloudFromBackup, waitFor, resetCloud, ACCOUNTS, cset } = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const build = process.argv[2], email = 'wjohnson@grayco-cs.com';
 resetCloud(); const bk = seedCloudFromBackup(SP + '/GrayCo_CLEAN_DATA_2026-10-16.json');
 /* an unsorted text (Messages) and an expense with no job (Expenses to Approve / To Match) */

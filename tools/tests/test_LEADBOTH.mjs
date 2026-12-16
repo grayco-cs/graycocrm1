@@ -3,7 +3,7 @@
 // mold leads"; "scan for those words". A GC / public bid lead about asbestos / lead / mold is Construction's lead AND listed on the
 // Environmental Leads page; a residential one is Environmental only; a plain GC bid is Construction only. Made-up data only.
 import { createRequire } from 'module';
-import { computer, signIn, sleep, cset, resetCloud, waitFor } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, resetCloud, waitFor } from './lib/wN/harness_N.mjs';
 const BUILD = process.argv[2];
 const require = createRequire(import.meta.url);
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 300) : '')); };

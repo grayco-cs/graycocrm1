@@ -1,5 +1,5 @@
 // probe: after a click in 🧪 Materials & SDS, does the left menu still open other tabs?
-const H = await import('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs');
+const H = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const { computer, signIn, sleep, cset, resetCloud } = H;
 resetCloud(); cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', payType: 'owner', active: true }]);
 cset('projects', [{ id: 'M1', name: 'Mitzz Ross', companyId: 'mitigation', status: 'active' }]);

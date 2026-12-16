@@ -10,7 +10,7 @@
 import path from 'path'; import fs from 'fs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 700) : '')); };
 const BUILD = path.resolve(process.argv[2] || '.'), SHOTS = process.argv[3] || ''; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
-const { computer, signIn, sleep, cset, resetCloud, ACCOUNTS } = await import('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs');
+const { computer, signIn, sleep, cset, resetCloud, ACCOUNTS } = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const byRole = r => Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].role === r), byId = id => Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].id === id);
 const ADM = byRole('admin'), EST = byId('u-sbiffle'), PMX = byId('u-pm');
 const at = new Date(Date.now() - 2 * 864e5).toISOString(), due = new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10);

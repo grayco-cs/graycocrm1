@@ -1,7 +1,7 @@
 // test_HOAOUT_ui.mjs <build-dir> — patch HOAOUT in the browser (offline harness, made-up list data): a cloud outreach list that is NOT empty
 // + the seed → the HOA entries are added, the person-edited entry is untouched (also in the cloud), the 🏘 HOAs tab and the "Any list" filter, desk and phone.
 import fs from 'fs';
-import { computer, signIn, sleep, cset, cget, resetCloud, waitFor, onFn, ACCOUNTS } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud, waitFor, onFn, ACCOUNTS } from './lib/wN/harness_N.mjs';
 const build = process.argv[2];
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 500) : '')); };
 const ADMIN = Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].role === 'admin');

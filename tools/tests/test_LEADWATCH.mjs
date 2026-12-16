@@ -17,7 +17,7 @@
 //   D. the real snapshot (when the scratchpad has it): the owner's phone Field home shows the card; the admin / office / PM To-Do counts.
 // Usage: node test_LEADWATCH.mjs <dir with index.html>   (GC_HARNESS = the offline harness_N.mjs; GC_SNAP = a snapshot dir)
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const SNAP = process.env.GC_SNAP || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/qa/snap/2026-11-19T05-08-16';
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_LEADWATCH.mjs <dir with index.html>'); process.exit(2); }

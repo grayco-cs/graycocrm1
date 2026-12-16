@@ -72,7 +72,7 @@ ok(/already patched/.test(execFileSync('python3', [PY, tmp]).toString()), 'A16 p
 
 /* ───────────── B. the CRM page ───────────── */
 console.log('B. the CRM page');
-const HN = await import(pathToFileURL(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs').href);
+const HN = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const { computer, signIn, sleep, cset, cget, resetCloud, waitFor, onFn, ACCOUNTS } = HN;
 ACCOUNTS['owner@grayco-cs.com'] = { id: 'u-owner', name: 'Owner Demo', role: 'admin' };
 ACCOUNTS['super@grayco-cs.com'] = { id: 'u-sup', name: 'Super Demo', role: 'staff' };

@@ -1,7 +1,7 @@
 // test_QAA_office.mjs <build-dir> — patch QAA: the office (office@ = the master office account, Office Manager) with Construction and
 // All picked: the menu has 💧 Mitigation AND ☢️ Environmental (owner 11/12: "office can have mit and env tab too"), each opens; 💬 Messages
 // lists the jobs. Offline harness, made-up data.
-const H = await import('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs');
+const H = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const BUILD = process.argv[2];
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 600) : '')); };
 const now = new Date().toISOString();

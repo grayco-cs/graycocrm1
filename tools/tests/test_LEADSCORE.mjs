@@ -106,7 +106,7 @@ const SPEND_GA = 1200 + 900 + 300;   /* the custom period holds whole months */
 }
 
 /* ════ B–D. the page ════ */
-const H = await import(pathToFileURL(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const ADMIN = Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].role === 'admin' && /^wjohnson@/.test(e)) || Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].role === 'admin');
 const PMAIL = Object.keys(H.ACCOUNTS).find(e => /^pm@/.test(e));
 const MKT = 'mkt.demo@example.test'; H.ACCOUNTS[MKT] = { id: 'u-mktdemo', name: 'Demo Marketing', role: 'staff' };

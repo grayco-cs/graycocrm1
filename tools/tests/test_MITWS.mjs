@@ -6,7 +6,7 @@
 import fs from 'fs';
 import { createRequire } from 'module';
 /* screenshots: MITWS_HARNESS may point at a copy of the harness whose desktop context takes GC_DSF=2 (deviceScaleFactor 2) */
-const { computer, signIn, sleep, cset, cget, resetCloud, waitFor } = await import(process.env.MITWS_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs');
+const { computer, signIn, sleep, cset, cget, resetCloud, waitFor } = await import(process.env.MITWS_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 500) : '')); };
 const BUILD = process.argv[2], SHOT = process.env.MITWS_SHOTS || '', IDX = [];
 if (SHOT) fs.mkdirSync(SHOT, { recursive: true });

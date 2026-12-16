@@ -15,7 +15,7 @@ const BUILD = path.resolve(process.argv[2] || '.');
 const SHOTS = process.env.SHOTS || '';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 900) : '')); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const HARN = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARN = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const HN = await import(pathToFileURL(HARN).href);
 const em = (u, d) => u + '@' + d;
 const ADMIN = Object.keys(HN.ACCOUNTS).find(e => HN.ACCOUNTS[e].id === 'u-wesley');

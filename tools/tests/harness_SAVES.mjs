@@ -137,7 +137,7 @@ function fnDefault(name){
 }
 
 /* ── the browser ── */
-const CDN = process.env.GC_CDN || (fs.existsSync(path.join(HERE, 'cdn')) ? path.join(HERE, 'cdn') : '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/cdn');
+const CDN = process.env.GC_CDN || (fs.existsSync(path.join(HERE, 'cdn')) ? path.join(HERE, 'cdn') : process.cwd() + '/tools/tests/lib/wN/cdn');
 const LIBS = [
   [/cdnjs\.cloudflare\.com\/ajax\/libs\/react\/18\.3\.1\/umd\/react\.production\.min\.js/, 'react.js'],
   [/cdnjs\.cloudflare\.com\/ajax\/libs\/react-dom\/18\.3\.1\/umd\/react-dom\.production\.min\.js/, 'react-dom.js'],

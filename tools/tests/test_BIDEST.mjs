@@ -10,7 +10,7 @@
 //   4. no linked project (the lead is not a project yet) → the searchable picker; the pick is remembered (project + bid job);
 //   5. company: a lead with a Mitigation and a Construction project → the Mitigation project's estimate gets it, not Construction's;
 //   6. the builder shows "🏆 Awarded bid" on the line, live when the estimate is open; the old 📨 list sorts the same way.
-import { computer, signIn, sleep, cset, cget, resetCloud } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud } from './lib/wN/harness_N.mjs';
 import fs from 'fs'; import path from 'path'; import { createRequire } from 'module';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 500) : '')); };
 const SHOTS = process.argv[3] || ''; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });

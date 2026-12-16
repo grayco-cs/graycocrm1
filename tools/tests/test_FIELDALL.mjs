@@ -20,7 +20,7 @@
 //   FA_BUDGET seconds per role · FA_DEPTH 0|1 · FA_SHEETMAX controls per sheet · FA_THROTTLE CPU slow-down (default 1) · FA_ONLY screens regex
 // Made-up data only; nothing leaves the machine (the offline harness); destructive controls (sign out, delete …) are not tapped.
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url';
-const H = await import(pathToFileURL(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_FIELDALL.mjs <build> [role,role|all]'); process.exit(2); }
 const ALLROLES = ['owner', 'office', 'pm', 'super', 'est', 'crew', 'mkt', 'acct', 'dayrate'];

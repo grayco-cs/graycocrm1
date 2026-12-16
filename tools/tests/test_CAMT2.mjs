@@ -148,7 +148,7 @@ ok(CA.camt2.srv().calls <= 12, 'a limit per session', CA.camt2.srv());
 /* ── B. the CRM in a browser ── */
 console.log('B. the Projects list (the CRM in a browser)');
 const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const H = await import(pathToFileURL(process.env.GC_HARNESS || SP + '/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor, onFn } = H;
 const ADMIN = Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].role === 'admin'), PMA = Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].id === 'u-pm');
 const FN = path.join(build, 'netlify/functions');

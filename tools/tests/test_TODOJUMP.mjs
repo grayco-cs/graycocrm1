@@ -1,6 +1,6 @@
 // test_TODOJUMP.mjs <build-dir> — owner 11/12 ("Also waiting: Missing job data" bar on To-Do "glitches / jumps"): the cards never land above
 // the To-Do list and then move; after a reload the bar is drawn at once from its saved list; no movement once it is up. Made-up data only.
-import { computer, signIn, sleep, cset, resetCloud } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, resetCloud } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 300) : '')); };
 resetCloud(); const at = new Date().toISOString();
 cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', payType: 'owner', active: true }]);

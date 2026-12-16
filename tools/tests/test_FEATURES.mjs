@@ -110,7 +110,7 @@ ok(/enable row level security/.test(sql) && /gc_is_admin\(\)/.test(sql) && /on c
 
 /* ═════ part 2: the browser ═════ */
 console.log('part 2 — the CRM');
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 if (!process.env.NODE_PATH) process.env.NODE_PATH = '/opt/node22/lib/node_modules';
 const H = await import(pathToFileURL(HARNESS).href);
 const sleep = H.sleep;

@@ -13,7 +13,7 @@
 //   Z. no page errors, no alert / confirm.
 import path from 'path'; import { createRequire } from 'module'; import { pathToFileURL } from 'url';
 const require = createRequire(import.meta.url);
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const BUILD = path.resolve(process.argv[2] || '.'), SHOTS = process.argv[3] || '';
 const FN = path.join(BUILD, 'netlify/functions');
 let pass = 0, fail = 0; const ok = (c, m, i) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 1500) : '')); } };

@@ -247,7 +247,7 @@ async function portalCtx(mobile){
 }
 
 /* ─── C. the CRM ─── */
-const { computer, signIn, cset, cget, resetCloud } = await import(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs');
+const { computer, signIn, cset, cget, resetCloud } = await import(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 resetCloud();
 cset('users', USERS); cset('projects', [JOB, JOBM, JOB3]); cset('vendors', [SUB, SUB2]); cset('schedule', [OTHER]);
 const A = await computer('wjohnson@grayco-cs.com', { build: BUILD }); A.acceptConfirm = true;

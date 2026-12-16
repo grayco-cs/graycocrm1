@@ -10,7 +10,7 @@
 //      (a person's tap) makes it
 //   6  the template library is in the staff palette (no navy); desktop 1440 + phone 390 shots; no dialogs, no page errors
 import path from 'path'; import fs from 'fs'; import { pathToFileURL } from 'url';
-const H = await import(pathToFileURL(process.env.GC_HARNESS || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const { computer, signIn, sleep, cset, resetCloud, ACCOUNTS, waitFor } = H;
 const build = path.resolve(process.argv[2] || '.');
 const SHOTS = process.argv[3] || '';

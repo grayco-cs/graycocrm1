@@ -1,7 +1,7 @@
 // test_ESTTYPES.mjs <build> — estimate JOB TYPES: picker default from the job / lead, tools per type, target margin + alert low,
 // proposal wording per type, quantity calculators priced only from the Rate Book, ⚙ Estimate types (owners / executives edit),
 // and COMMERCIAL unchanged.
-import { computer, signIn, sleep, cset, resetCloud, waitFor, onFn, ACCOUNTS } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, resetCloud, waitFor, onFn, ACCOUNTS } from './lib/wN/harness_N.mjs';
 const build = process.argv[2] || '.';
 const SHOTS = process.env.SHOTS || '';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 600) : '')); };

@@ -11,7 +11,7 @@
 //   9 · ✅ Approvals: the bar's own Approvals tab (or a plugged-in inbox); the APM gets the same; no dialogs, no errors, nothing sent.
 import { pathToFileURL } from 'url';
 import fs from 'fs'; import path from 'path';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const build = path.resolve(process.argv[2] || '.');
 const SHOTS = process.argv[3] || '';
 if (SHOTS) try { fs.mkdirSync(SHOTS, { recursive: true }); } catch (e) {}

@@ -1,7 +1,7 @@
 // test_FINISHPHOTO.mjs <build-dir> — FINISHPHOTO (owner 11/10) as changed by JOBINFO (owner 11/19 "I don't like these popups"): a job set
 // to 100 % here with no After photo keeps its 100 %, no box — a note and a To-Do for the PM; with an After photo it sticks; a sync
 // from another computer (no input here) is left alone; sub-only After photos still get the small "good enough for marketing?" check. Offline harness wN/harness_N.mjs, made-up data.
-import { computer, signIn, sleep, cset, resetCloud } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, resetCloud } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 400) : '')); };
 resetCloud();
 cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', payType: 'owner', active: true }]);

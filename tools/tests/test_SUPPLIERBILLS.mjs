@@ -8,7 +8,7 @@
 //   D. A non-office staff member sees the list but no ⋯ / ＋ Add supplier account.
 import { pathToFileURL } from 'url';
 import fs from 'fs'; import path from 'path'; import { execFileSync } from 'child_process';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const BUILD = path.resolve(process.argv[2] || '.');
 const SHOTS = process.argv[3] || '';
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });

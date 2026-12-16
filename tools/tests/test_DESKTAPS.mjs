@@ -15,7 +15,7 @@
 import fs from 'fs'; import path from 'path'; import { pathToFileURL, fileURLToPath } from 'url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCR = '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const H = await import(pathToFileURL(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_DESKTAPS.mjs <build> [roles|all] [desk|phone]'); process.exit(2); }
 const ALL = ['nick', 'wesley', 'office', 'pm', 'est', 'crew', 'marketing'];

@@ -8,7 +8,7 @@
 //      number / address, ONE "💾 Save notes for the owners" — LSAFLOW2 had no PM picker; LEADWATCH: the office assigns too) → ?lsaintake action
 //      admin; the office's Google calls panel has no "Send to PM"; nothing wider than the screen;
 //   3. 🛰 Outreach with no cloud list → the 🏢 Company outreach list fills from ?outreachseed (desk and phone) and is saved to the cloud.
-import { computer, signIn, sleep, cset, cget, resetCloud, waitFor, onFn, ACCOUNTS } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud, waitFor, onFn, ACCOUNTS } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 600) : '')); };
 const build = process.argv[2];
 ACCOUNTS['nthomas@grayco-cs.com'] = { id: 'u-nick', name: 'Nick Thomas', role: 'admin' };

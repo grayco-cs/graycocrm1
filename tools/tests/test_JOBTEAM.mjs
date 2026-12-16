@@ -1,7 +1,7 @@
 // test_JOBTEAM.mjs <build> — owner 12/4: Job team PM list has admins too; APM = any employee; Super = APMs or supers;
 // Reassign open work moves only the ticked jobs; the Lead roles card has a Senior Estimator picker.
 const S0 = process.env.GC_SCRATCH || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const { computer, sleep, signIn, resetCloud } = await import(S0 + '/wN/harness_N.mjs');
+const { computer, sleep, signIn, resetCloud } = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const build = process.argv[2]; if (!build) { console.error('usage: node test_JOBTEAM.mjs <dir>'); process.exit(2); }
 resetCloud();
 let pass = 0, fail = 0; const ok = (c, m, i) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (i !== undefined ? '  ' + JSON.stringify(i) : '')); } };

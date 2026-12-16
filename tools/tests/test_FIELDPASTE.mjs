@@ -12,7 +12,7 @@
 //      value, the start date written on it offered; 📄 Paperwork makes every paper (no "could not be made on this computer").
 //   F. an UNSIGNED estimate upload stays an estimate (no contract, the stage unchanged) and its file is in Files & Docs.
 import fs from 'fs'; import path from 'path'; import vm from 'vm'; import { pathToFileURL } from 'url';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const build = path.resolve(process.argv[2] || '.');
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 900) : '')); } };
 const T = fs.readFileSync(path.join(build, 'index.html'), 'utf8');

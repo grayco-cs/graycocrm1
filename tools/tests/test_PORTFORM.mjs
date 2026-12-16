@@ -57,7 +57,7 @@ const svs = JSON.stringify(sv);
 ok('A3 a sub\'s view: no internal notes, no our-due date, no owner / GC (not ticked), no RSVP list, no price or customer fields', !('internalNotes' in sv) && !('ourDue' in sv) && !('ownerGc' in sv) && !/rsvp/i.test(svs) && !/price target|\$\s?\d{2,}[,\d]*\.\d{2}|clientPhone|customerName|clientEmail/i.test(svs), sv);
 
 /* ════ B. the CRM ════ */
-const { computer, signIn, sleep, cset, cget, resetCloud } = await import('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs');
+const { computer, signIn, sleep, cset, cget, resetCloud } = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const shot = async (A, name) => { if (SHOTS) await A.page().screenshot({ path: SHOTS + '/' + name + '.png', fullPage: false }); };
 const ADM = 'ngray@grayco-cs.com';
 const at = new Date(Date.now() - 2 * 864e5).toISOString(), due = new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10), walk = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);

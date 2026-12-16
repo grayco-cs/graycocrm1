@@ -4,7 +4,7 @@
 // sees no company switch, no Company settings, cannot open the settings window or save them, and no other company's name anywhere
 // checked; a person in 2 companies sees those 2 + "All companies" (= their two); "view as" the PM shows exactly the PM's menu.
 // Made-up people and jobs only.
-import { computer, signIn, sleep, cset, cget, resetCloud, waitFor } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud, waitFor } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 400) : '')); };
 const BUILD = process.argv[2];
 resetCloud(); const at = new Date().toISOString();

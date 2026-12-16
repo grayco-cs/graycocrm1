@@ -7,7 +7,7 @@
 //   C. the office: ➕ To-Do for someone → Gary, linked to a job → on Gary's To-Do; he checks it off → "Given by me" says done.
 //   D. a job: the job page's "👉 Nudge" and the Projects list's PM cell; E. an estimator sees none of the buttons.
 import fs from 'fs';
-import { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor, mclick } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor, mclick } from './lib/wN/harness_N.mjs';
 const build = process.argv[2] || '.', SHOTS = process.argv[3] || '';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 400) : '')); };
 const shot = async (c, name) => {   /* a 2× picture of the screen as it is (CDP capture at scale 2) */

@@ -10,7 +10,7 @@
 // Env: MIRROR (the read-only production mirror; default the scratchpad's loop/mirror.json), SHOTS (default the scratchpad's
 //      officetv_shots/), GC_HARNESS (harness_N.mjs).
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url'; import { createRequire } from 'module';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const { lobbyFn } = await import(pathToFileURL(path.join(path.dirname(new URL(import.meta.url).pathname), 'lobby_fn_mock.mjs')).href);
 const build = process.argv[2] && path.resolve(process.argv[2]);

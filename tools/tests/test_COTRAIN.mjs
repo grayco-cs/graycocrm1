@@ -3,7 +3,7 @@
 //   Tuesday agenda). Now each company sees its own training and papers (+ the shared ones), All companies groups them by company,
 //   papers carry the right company, and Marketing for Mitigation / Environmental is off (own accounts, "Not connected") until activated.
 //   Offline harness, made-up data only.  COTRAIN_SHOTS=<dir> → screenshots + index.txt (owner-facing ones at device scale 2).
-import { computer, signIn, sleep, cset, cget, resetCloud } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud } from './lib/wN/harness_N.mjs';
 import { createRequire } from 'module'; import path from 'path'; import fs from 'fs';
 const require = createRequire(import.meta.url);
 const BUILD = path.resolve(process.argv[2] || '.');

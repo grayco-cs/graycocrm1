@@ -92,7 +92,7 @@ const rec = email => USERS_OF().find(u => u.email === email) || {};
 EX._D.sb = sbOrig;
 
 /* ── B / C: the browser ── */
-const HP = process.env.GC_HARNESS || SP + '/wN/harness_N.mjs';
+const HP = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 if (!fs.existsSync(HP)) { console.log('B–D skipped — no harness at ' + HP); console.log((fail ? 'FAILED' : 'ALL PASSED') + ' — ' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0); }
 const H = await import(pathToFileURL(HP).href);
 const sleep = H.sleep;

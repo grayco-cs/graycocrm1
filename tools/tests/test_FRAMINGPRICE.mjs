@@ -1,6 +1,6 @@
 // FRAMINGPRICE — framing from the estimate builder: labor never silently $0, owner $/LF-of-wall default,
 // sizes + height on the lines, wood not counted twice, Quick Build priced in the right units.
-import { computer, signIn, sleep, cset, resetCloud, ACCOUNTS } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, resetCloud, ACCOUNTS } from './lib/wN/harness_N.mjs';
 const R=[]; const ok=(n,c,i)=>{R.push(!!c);console.log((c?'PASS ':'FAIL ')+n+(i!==undefined?'  '+JSON.stringify(i).slice(0,600):''));};
 resetCloud();
 const ADM=Object.keys(ACCOUNTS).find(e=>ACCOUNTS[e].role==='admin');   // the harness's owner sign-in

@@ -141,7 +141,7 @@ ok(/const hd = await holdForItem\(item\); if \(hd && hd\.active\) return \{ ok: 
 
 /* ── 3. the page ── */
 console.log('3. the page (harness)');
-const H = await import(pathToFileURL(process.env.GC_HARNESS || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor, onFn, storage } = H;
 /* patch CARDSRC2: real files in the stubbed company file store (sb:crm-files/<sha256>.<ext>) */
 const crypto = require('crypto');

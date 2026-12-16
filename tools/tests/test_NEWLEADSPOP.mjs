@@ -13,7 +13,7 @@
 // Env: GC_HARNESS (default the session's harness_N.mjs), QA_SNAP (default the newest snapshot under the scratchpad's qa/snap).
 import path from 'path'; import { pathToFileURL } from 'url';
 const SCR = '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const build = process.argv[2]; if (!build) { console.error('usage: node test_NEWLEADSPOP.mjs <build-dir>'); process.exit(2); }
 const L = await import(pathToFileURL(path.join(build, 'tools/qa/qa_lib.mjs')).href);
 const H = await import(pathToFileURL(HARNESS).href);

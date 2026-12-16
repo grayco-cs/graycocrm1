@@ -315,7 +315,7 @@ async function add(it){ const l = getKv('gc_lead_inbox') || []; l.push(it); setK
 
 async function crm(){
   console.log('F. the CRM page (offline harness)');
-  const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+  const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
   if (!fs.existsSync(HARNESS)) { ok(false, 'the offline harness is missing: ' + HARNESS); return; }
   const H = await import(pathToFileURL(HARNESS).href);
   const { computer, sleep, waitFor, cset, cget, signIn, ACCOUNTS, onFn } = H;

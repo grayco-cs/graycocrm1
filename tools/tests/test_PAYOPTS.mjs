@@ -96,7 +96,7 @@ console.log('A. the customer portal (phone)');
 /* ══ B. the CRM ══ */
 console.log('B. the CRM');
 {
-  const H = await import(pathToFileURL(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs').href);
+  const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
   const byId = id => Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].id === id);
   const OWNER = byId('u-wesley'), OFFICE = byId('u-office'), PM = byId('u-pm');
   const TOK = { Owner: 'Bearer good-admin', Office: 'Bearer good-office', PM: 'Bearer good-pm' };

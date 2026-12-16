@@ -11,7 +11,7 @@
 //   E  Owner-only ⚠ Conflicts list; nothing about it leaves the CRM (no server / bid-site code reads it)
 // Made-up data only; offline harness; nobody is contacted.
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const { computer, signIn, sleep, cset, cget, resetCloud, waitFor, ACCOUNTS } = H;
 const BUILD = path.resolve(process.argv[2] || '.');

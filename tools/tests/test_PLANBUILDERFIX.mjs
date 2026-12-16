@@ -11,7 +11,7 @@
 //   D. phone (390): the same walk on a home job, no sideways scroll. No page errors, no alert / confirm / prompt.
 //   Screenshots desktop 1440 + phone 390 (DSF 2) → SHOTS (planbuilder_after_*.png).
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url'; import { createRequire } from 'module';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_N_dsf2.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N_dsf2.mjs';
 const SHOTS = process.env.SHOTS || '/tmp/claude-0/s/056645135592/scratchpad/shots/';
 process.env.NODE_PATH = process.env.NODE_PATH || '/opt/node-tools/node_modules';
 const H = await import(pathToFileURL(HARNESS).href);

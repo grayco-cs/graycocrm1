@@ -1,7 +1,7 @@
 /* patch PHOTOLINK — the browser half of test_PHOTOLINK.mjs (offline harness, demo data, a mock CompanyCam).
    Needs the scratch harness S/wN/harness_N.mjs + S/wDEMO/seed.mjs (made-up people / jobs). */
 const S = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const { computer, signIn, sleep, cset, cget, waitFor } = await import(S + '/wN/harness_N.mjs');
+const { computer, signIn, sleep, cset, cget, waitFor } = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const { seedDemo } = await import(S + '/wDEMO/seed.mjs');
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 

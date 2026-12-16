@@ -100,7 +100,7 @@ console.log('A. cashflow-core.js');
 }
 
 /* ══ B. the page ══ */
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 if (!fs.existsSync(HARNESS)) { console.log('B. (no harness at ' + HARNESS + ' — page part skipped)'); }
 else {
   console.log('B. the page (offline harness)');

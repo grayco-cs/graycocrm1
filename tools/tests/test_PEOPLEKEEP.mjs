@@ -27,7 +27,7 @@ const blk = (T.split('<script id="gc-patch-peoplekeep">')[1] || '').split('</scr
 ok(blk && !/setTimeout|setInterval|SETTIMEOUT|ST\.call|fetch\(|alert\(|confirm\(/.test(blk), 'the block has no timers, no network calls, no dialogs');
 ok(T.indexOf('<script id="gc-patch-peoplekeep">') > T.indexOf('<script id="gc-patch-phonesave">'), 'it runs after PHONESAVE (its phone guard first, then field by field)');
 
-const HP = process.env.GC_HARNESS || [SP + '/wN/harness_PS.mjs', SP + '/wN/harness_N.mjs'].find(p => fs.existsSync(p)) || '';
+const HP = process.env.GC_HARNESS || [process.cwd() + '/tools/tests/lib/wN/harness_PS.mjs', process.cwd() + '/tools/tests/lib/wN/harness_N.mjs'].find(p => fs.existsSync(p)) || '';
 if (!HP || !fs.existsSync(HP)) { console.log('B–D skipped — no harness'); console.log((fail ? 'FAILED' : 'ALL PASSED') + ' — ' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0); }
 const H = await import(pathToFileURL(HP).href);
 const sleep = H.sleep;

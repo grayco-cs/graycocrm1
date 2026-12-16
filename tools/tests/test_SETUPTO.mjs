@@ -8,7 +8,7 @@
 //      start date [Open job]" (no dialog); he sets the start date → the To-Do completes itself
 //   C. the office: sees the Owner-PM job's To-Do; a PM is picked → it moves to that PM
 //   D. no confirm() left in this path
-import { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor } from './lib/wN/harness_N.mjs';
 const build = process.argv[2] || '.';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 700) : '')); };
 const OWA = 'owner-a@grayco-cs.com', OWB = 'owner-b@grayco-cs.com', PMA = 'pm-a@grayco-cs.com', OFF = 'office@grayco-cs.com';

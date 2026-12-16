@@ -18,7 +18,7 @@ import fs from 'fs';
 import path from 'path';
 const require = createRequire(import.meta.url);
 const SP = '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const JSZIP_FILE = process.env.GC_JSZIP || SP + '/jsz/package/dist/jszip.min.js';
 const SHOTS = process.env.GC_SHOTS || SP + '/schedread';
 const H2P_FILE = process.env.GC_H2P || SP + '/libs/html2pdf.js-0.10.1/package/dist/html2pdf.bundle.min.js';

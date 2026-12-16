@@ -54,7 +54,7 @@ const req = createRequire(import.meta.url), FN = path.join(BUILD, 'netlify/funct
 }
 
 /* ════ B. the CRM ════ */
-const { computer, signIn, sleep, cset, resetCloud, onFn } = await import('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs');
+const { computer, signIn, sleep, cset, resetCloud, onFn } = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const shot = async (A, name) => { if (SHOTS) await A.page().screenshot({ path: SHOTS + '/' + name + '.png' }); };
 const at = new Date(Date.now() - 2 * 3600e3).toISOString();
 resetCloud();

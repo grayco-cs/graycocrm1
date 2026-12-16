@@ -12,7 +12,7 @@
 //  E. the per-PO 💬 buttons: 480 jobs on the Projects list (phone, CPU ×4) — the buttons are there, once per row, and no
 //     long task of the button pass is over 500 ms.
 import { pathToFileURL } from 'url';
-const H = await import(pathToFileURL(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const build = process.argv[2]; if (!build) { console.error('usage: node test_NICKFREEZE.mjs <build>'); process.exit(2); }
 const sleep = H.sleep; let pass = 0, fail = 0;
 const ONLY = process.env.NF_ONLY || 'ABCDE';   /* parts to run */

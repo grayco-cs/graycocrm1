@@ -82,7 +82,7 @@ const SHOTS = process.env.SAFETY_SHOTS === undefined ? '/tmp/claude-0/-home-user
 
 /* ── A · the CRM ── */
 if (process.env.SAFETY_UI !== '0') {
-  const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+  const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
   const H = await import(pathToFileURL(HARNESS).href);
   const { computer, signIn, sleep, cset, cget, resetCloud, onFn, ACCOUNTS } = H;
   const OWNER = 'wjohnson@grayco-cs.com', PM = 'pm@grayco-cs.com', TECH = 'sbiffle@grayco-cs.com', CO = 'ngray@grayco-cs.com';

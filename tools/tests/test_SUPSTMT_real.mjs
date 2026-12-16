@@ -10,7 +10,7 @@
 // Harness: GC_HARNESS (default the session scratchpad's wN/harness_N.mjs). Usage: node test_SUPSTMT_real.mjs <build> [desk|phone]
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url';
 const SCR = '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const H = await import(pathToFileURL(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const build = process.argv[2]; if (!build) { console.error('usage: node test_SUPSTMT_real.mjs <build> [desk|phone]'); process.exit(2); }
 const PHONE = (process.argv[3] || 'desk') === 'phone', CPU = +(process.env.SS_CPU || (PHONE ? 4 : 2)), MAXMS = +(process.env.SS_MAX || 300);
 const L = await import(pathToFileURL(path.join(path.resolve(build), 'tools/qa/qa_lib.mjs')).href);

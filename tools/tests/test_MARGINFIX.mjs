@@ -1,6 +1,6 @@
 // test_MARGINFIX.mjs <build> — commercial default margins by size (cost over $375k = large), drywall hang on the job margin,
 // the suggestion banner on saved commercial drafts (Apply / Keep my margin), sent estimates untouched, the rule line on the summary.
-import { computer, signIn, sleep, resetCloud } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, resetCloud } from './lib/wN/harness_N.mjs';
 import { openBuilder } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wEST/estlib.mjs';
 const build = process.argv[2];
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 500) : '')); };

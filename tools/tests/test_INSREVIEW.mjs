@@ -120,7 +120,7 @@ ok('… a deleted claim / an unmatched mail is skipped', CF.fileMail(cl0, Object
 
 /* ═══ 5. the page ═══ */
 const SP = '/tmp/claude-0/s/056645135592/scratchpad';
-const HARNESS = process.env.GC_HARNESS || SP + '/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const SHOT = process.env.INSREVIEW_SHOTS || '';
 if (SHOT) { process.env.GC_DSF = '2'; fs.mkdirSync(SHOT, { recursive: true }); }
 const H = await import(pathToFileURL(HARNESS).href);

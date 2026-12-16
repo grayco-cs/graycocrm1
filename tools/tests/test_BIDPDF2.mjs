@@ -29,7 +29,7 @@ const eq = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new
 const now = new Date().toISOString(), day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 
 /* the CRM harness (its in-memory gc_kv is shared with the functions here, so the CRM page sees what they wrote) — optional */
-let HN = null; try { HN = await import(pathToFileURL(process.env.GC_HARNESS || SCR + '/wN/harness_N.mjs').href); } catch (e) { HN = null; }
+let HN = null; try { HN = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href); } catch (e) { HN = null; }
 const LOCALKV = new Map();
 const kvMap = HN ? HN.cloud : LOCALKV;
 let KVAT = 0;

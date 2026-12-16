@@ -1,7 +1,7 @@
 // test_LEADKEEP.mjs <build-dir> — owner 11/12: Priority "SET" again on bid leads ("I've set these before"). What a person set on a lead
 // (priority, stage, PM / estimator …) survives a Lead Inbox re-import with a new id, a stale copy written over it, a BIDMERGE merge,
 // and reaches another computer through gc_kv 'gc_lead_keep'. Made-up data only.
-import { computer, signIn, sleep, cset, cget, resetCloud, waitFor } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud, waitFor } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 300) : '')); };
 resetCloud();
 const at = new Date(Date.now() - 3 * 3600e3).toISOString(), T1 = new Date(Date.now() - 2 * 3600e3).toISOString(), due = new Date(Date.now() + 4 * 864e5).toISOString().slice(0, 10);

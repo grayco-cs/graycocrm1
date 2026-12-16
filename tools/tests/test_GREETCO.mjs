@@ -191,7 +191,7 @@ if (!noBrowser && havePw) {
 }
 if (!noBrowser && build) {
   console.log('BROWSER (CRM job header)');
-  const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+  const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
   if (!fs.existsSync(HARNESS)) console.log('  (no CRM harness at ' + HARNESS + ' — skipped)');
   else {
     const H = await import(pathToFileURL(HARNESS).href), sleep = H.sleep;

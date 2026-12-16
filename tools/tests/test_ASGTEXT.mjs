@@ -118,7 +118,7 @@ ok(/fn\('bid-inbox\?notify=1', \{ body: \{ lead: l, manual: true \} \}\)/.test(h
 if (process.env.GC_NO_BROWSER) { console.log((fail ? 'FAILED ' : 'OK ') + pass + '/' + (pass + fail)); process.exit(fail ? 1 : 0); }
 
 console.log('B. the CRM (offline harness)');
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const { computer, sleep, waitFor, cset, cget, signIn, ACCOUNTS, onFn } = H;
 const ADMIN = Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].role === 'admin'), PMEM = Object.keys(ACCOUNTS).find(e => /^pm@/.test(e));

@@ -48,7 +48,7 @@ const list = await H.jobsList(); const mine = list.find(x => x.id === r.jobId) |
 ok('A1 the bid job list: not auto, posted by the admin', mine.auto === false || !mine.auto, mine);
 
 /* ════ B. the CRM ════ */
-const { computer, signIn, sleep, cset, resetCloud } = await import('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs');
+const { computer, signIn, sleep, cset, resetCloud } = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const shot = async (A, name) => { if (SHOTS) await A.page().screenshot({ path: SHOTS + '/' + name + '.png', fullPage: false }); };
 const at = new Date(Date.now() - 3 * 864e5).toISOString(), due = new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10);
 resetCloud();

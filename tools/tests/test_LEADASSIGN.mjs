@@ -27,7 +27,7 @@ ok('A2 leadassign.js loaded; the import guard is in fromItem', /<script src="lea
 const BI = fs.readFileSync(path.join(BUILD, 'netlify', 'functions', 'bid-inbox.js'), 'utf8');
 ok('A3 server: the assign notice gives the inbox item the PERSON\'s choice (assignManual), the small list carries it', /x\.assignManual = true; delete x\.autoAssignedAt; ch = true;/.test(BI) && /'autoAssignedAt', 'assignManual', 'leadExtra'/.test(BI) && /it\.assignManual = true;/.test(BI));
 
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const OWN = 'wjohnson@grayco-cs.com', ESTE = 'sbiffle@grayco-cs.com', ON = 'Wesley Johnson', EN = 'Demo Estimator';
 H.resetCloud();

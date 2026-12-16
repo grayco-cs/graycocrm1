@@ -170,7 +170,7 @@ ok(job && !job.hold && H.noHoldWhy(job, WED10) === 'a PM’s own lead', 'never h
 if (process.env.GC_NO_BROWSER) { console.log((fail ? 'FAILED ' : 'OK ') + pass + '/' + (pass + fail)); process.exit(fail ? 1 : 0); }
 console.log('Part 2 — the page (offline harness, demo data)');
 const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const HARNESS = process.env.GC_HARNESS || SP + '/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const { computer, sleep, waitFor, cset, cget, signIn, mclick } = await import(pathToFileURL(HARNESS).href);
 const { seedDemo } = await import(pathToFileURL(process.env.GC_DEMO_SEED || SP + '/wDEMO/seed.mjs').href);
 seedDemo();

@@ -2,7 +2,7 @@
 // confidentiality, timekeeping & location, phones / photos, safety / PPE, respirator, HazCom, lead / asbestos, customer property,
 // code of conduct, conflict of interest, FCRA disclosure + authorization, job descriptions, PM comp, return of property) and the
 // 📋 Hiring packet (Admin → Hiring). Offline harness, made-up data.
-import { computer, signIn, sleep, cset, resetCloud } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, resetCloud } from './lib/wN/harness_N.mjs';
 import fs from 'fs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 400) : '')); };
 const shots = process.argv.indexOf('--shots') > 0 ? process.argv[process.argv.indexOf('--shots') + 1] : '';

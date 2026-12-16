@@ -17,7 +17,7 @@ import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
 const require = createRequire(import.meta.url);
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const NM = process.env.NODE_PATH || path.join(path.dirname(HARNESS), '../node_modules');
 { const pw = require(path.join(NM, 'playwright')), L = pw.chromium.launch.bind(pw.chromium);   /* device scale 2 for the screenshot */
   pw.chromium.launch = async o => { const b = await L(o); const nc = b.newContext.bind(b); b.newContext = x => nc(Object.assign({}, x, { deviceScaleFactor: 2 })); return b; }; }

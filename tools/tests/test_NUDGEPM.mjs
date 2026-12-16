@@ -13,7 +13,7 @@ import fs from 'fs'; import path from 'path'; import { createRequire } from 'mod
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), '../..'));
 const SHOTS = process.argv[3] || '';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const FN = path.join(ROOT, 'netlify/functions');
 process.env.SUPABASE_URL = 'https://sb.test'; process.env.SUPABASE_SERVICE_KEY = 'svc-test'; process.env.CRM_URL = 'https://crm.test';
 delete process.env.TWILIO_FROM; delete process.env.TWILIO_FROM_ALERTS;

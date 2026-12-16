@@ -1,6 +1,6 @@
 // test_LSADISPUTE.mjs <build-dir> — LSADISPUTE (owner 11/10): opening a Google LSA lead shows "⚖️ Open in Google LSA" (the lead's own Google
 // link when we have it, else Google's LSA leads list); a BAD one says "Dispute in Google LSA"; other leads show nothing. Offline harness, made-up data.
-import { computer, signIn, sleep, cset, resetCloud } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, resetCloud } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 400) : '')); };
 resetCloud();
 const now = new Date().toISOString();

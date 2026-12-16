@@ -251,7 +251,7 @@ const html = fs.readFileSync(path.join(build, 'index.html'), 'utf8');
 ok('S2 index.html carries the patch once; the patch script says "already patched"', html.split('<script id="gc-patch-planscan">').length === 2 && /already patched/.test(execFileSync('python3', [path.join(build, 'tools/patch_PLANSCAN.py')], { cwd: build }).toString()));
 
 /* ── I. the CRM in the browser ── */
-const HARN = process.env.PLANSCAN_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_PS.mjs';
+const HARN = process.env.PLANSCAN_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_PS.mjs';
 if (!fs.existsSync(HARN) || process.env.PLANSCAN_NO_UI) console.log('SKIP I (no browser harness here)');
 else {
   const { computer, signIn, sleep, cset, resetCloud, onFn, ACCOUNTS } = await import(HARN);

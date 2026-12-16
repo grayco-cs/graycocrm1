@@ -17,7 +17,7 @@
 //   C. a PM on the phone: edits his own job; another PM's job is read only (no Save, no Mark Active, no ＋ Add to schedule).
 // Usage: node test_JOBINFO.mjs <dir with index.html>   (GC_HARNESS = the offline harness_N.mjs; GC_SHOTS = screenshots dir)
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const SHOTS = process.env.GC_SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/jobinfo/';
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_JOBINFO.mjs <dir with index.html>'); process.exit(2); }

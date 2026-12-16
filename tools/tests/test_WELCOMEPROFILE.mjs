@@ -223,7 +223,7 @@ ok((await HP.remindSweep()).reminded === 0, '…at most one reminder', null);
 
 /* ═══ B. browser ═══ */
 const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const HPATH = process.env.GC_HARNESS || [SP + '/wN/harness_PS.mjs', SP + '/wN/harness_N.mjs'].find(p => fs.existsSync(p)) || '';
+const HPATH = process.env.GC_HARNESS || [process.cwd() + '/tools/tests/lib/wN/harness_PS.mjs', process.cwd() + '/tools/tests/lib/wN/harness_N.mjs'].find(p => fs.existsSync(p)) || '';
 const T0 = fs.readFileSync(path.join(WT, 'index.html'), 'utf8');
 console.log('B0. index.html');
 const blk = (T0.split('<script id="gc-patch-welcomeprofile">')[1] || '').split('</script>')[0];

@@ -193,7 +193,7 @@ section('2. server — owners / recipients / call order follow the people list')
 /* ═══ 3. browser ═══ */
 if (process.env.NOBROWSER) { console.log('\n' + pass + ' passed, ' + fail + ' failed (NOBROWSER)'); process.exit(fail ? 1 : 0); }
 section('3. browser — a role holder is deactivated; the app routes to the role holder and shows what to reassign');
-const H = await import(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs');
+const H = await import(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const { computer, signIn, cset, cget, sleep, waitFor, resetCloud, ACCOUNTS } = H;
 /* made-up people (test data): two owners, the office, a PM who is also the default estimator, a second PM */
 ACCOUNTS['avery@grayco-cs.com'] = { id: 'u-avery', name: 'Avery Ownerone', role: 'admin' };

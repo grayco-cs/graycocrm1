@@ -296,7 +296,7 @@ ok('S8d the page\'s plan-site list = the server\'s (word for word)', BF.SITES.ev
 
 /* ── B. the CRM page ── */
 console.log('B. the CRM page');
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const { computer, signIn, sleep, cset, cget, resetCloud, waitFor, onFn } = H;
 fs.mkdirSync(SHOTS, { recursive: true });

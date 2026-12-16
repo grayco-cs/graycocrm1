@@ -9,7 +9,7 @@
 //   5. the estimate heal does not bring the bloated copy back over the cleaned one; the cleaned estimate opens fast;
 //   6. no page errors.
 import fs from 'fs'; import os from 'os'; import path from 'path'; import { pathToFileURL } from 'url'; import { execFileSync } from 'child_process';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const { computer, sleep, cloud, cget, signIn } = await import(pathToFileURL(HARNESS).href);
 const BUILD = process.argv[2] && path.resolve(process.argv[2]), MIRROR = process.argv[3] || process.env.GC_MIRROR;
 if (!BUILD || !MIRROR) { console.error('usage: node test_ESTBIG.mjs <build-dir> <mirror.json>   (or GC_MIRROR=<mirror.json>)'); process.exit(2); }

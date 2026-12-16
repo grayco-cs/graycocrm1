@@ -7,7 +7,7 @@
 //   2. an admin, desk: a lead marked bad shows a red "👎 BAD LEAD — <reason>" box at the top (who, when, "paste it into Google's dispute form",
 //      📋 Copy reason) and a "👎 <reason>" chip on the Leads list; a good lead shows neither.
 //   No alert / confirm / prompt anywhere; no page errors.
-import { computer, signIn, sleep, cset, resetCloud, waitFor, onFn } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, resetCloud, waitFor, onFn } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 700) : '')); };
 const build = process.argv[2];
 const at = new Date().toISOString(), recent = new Date(Date.now() - 20 * 60e3).toISOString();

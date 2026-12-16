@@ -9,7 +9,7 @@
 //   E. the 🔔 notice the server posts shows in 🔔 For you; the screenshot (deviceScaleFactor 2) shows the banner and the notice
 // Usage: node tools/tests/test_PREBID_ui.mjs <build-dir>   (PREBID_SHOT=<png path> to save the screenshot somewhere else)
 import path from 'path'; import { pathToFileURL } from 'url';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const { computer, signIn, sleep, cset, resetCloud, waitFor, ACCOUNTS } = H;
 const BUILD = path.resolve(process.argv[2] || '.');

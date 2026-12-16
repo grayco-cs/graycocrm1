@@ -1,7 +1,7 @@
 // test_SAMEJOB2.mjs <build-dir> — owner 11/12: "❓ Same job?" asked again for "63800 - Desoto County Schools Press Box Improvements Phase 2"
 // ⟷ "63789 - … Phase 1" ("I cleared these once before"). Different project numbers / phases are never asked; "✗ Different jobs" is kept
 // for good (gc_kv gc_samejob_no), also after the leads come back with new ids. Made-up data only.
-import { computer, signIn, sleep, cset, cget, resetCloud, waitFor } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud, waitFor } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 300) : '')); };
 resetCloud(); const at = new Date().toISOString(), due = new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10);
 cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', payType: 'owner', active: true }]);

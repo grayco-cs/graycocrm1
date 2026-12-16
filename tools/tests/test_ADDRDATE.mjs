@@ -230,7 +230,7 @@ const PDFT = f => execFileSync('pdftotext', ['-q', path.join(WT, f), '-'], { enc
 if (NOB) { console.log('\n(--no-browser: E skipped)'); }
 else {
   section('E · in the browser (offline CRM harness, fake clock)');
-  const H = await import(pathToFileURL(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs').href);
+  const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
   const { computer, signIn, waitFor, cset, cloud, onFn, sleep } = H;
   cloud.clear();
   cset('users', [{ id: 'UW', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', active: true },

@@ -10,7 +10,7 @@
 //     (Office Manager sign-in) sees it on a phone (screenshot). No alert / confirm / prompt, no page errors.
 import path from 'path'; import fs from 'fs'; import crypto from 'crypto'; import { pathToFileURL } from 'url'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const SHOTS = process.env.GC_SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/cofiles';
 const build = path.resolve(process.argv[2] || '.');
 const FN = path.join(build, 'netlify/functions');

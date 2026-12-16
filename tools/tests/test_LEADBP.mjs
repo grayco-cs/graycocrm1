@@ -14,7 +14,7 @@ const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 
   SP.kvRead = async () => ({ users: [{ name: 'Glenn Sample', email: 'gsample@grayco-cs.com', role: 'Estimator', payType: 'revenue_pct', active: true }], projects: [], leads: [] });
   const w = await H.whoIs({ headers: {} });
   ok('server: Glenn (CRM role "Estimator", payType revenue_pct; gc_staff "staff") is an estimator → may put any lead on the bid portal', w.estimator === true && w.canPublic === true && (await H.posterRole(w, { leadId: 'X' }, null)) === 'estimator', w); }
-const { computer, signIn, sleep, cset, resetCloud } = await import(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs');
+const { computer, signIn, sleep, cset, resetCloud } = await import(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const at = new Date(Date.now() - 864e5).toISOString(), due = new Date(Date.now() + 9 * 864e5).toISOString().slice(0, 10);
 resetCloud();
 cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', payType: 'owner', active: true },

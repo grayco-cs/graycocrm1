@@ -4,7 +4,7 @@
 //  proposal only after Send is approved, 5 every start lands in one estimate shape, 6 default layout per job type / no 5-page layout,
 //  7 estimate follow-ups are never auto-approved, 8 the background proposal maker stays off. Made-up data only; nothing leaves.
 import fs from 'fs'; import path from 'path'; import { createRequire } from 'module'; import { execFileSync } from 'child_process';
-import { computer, signIn, sleep, cset, resetCloud, waitFor, ACCOUNTS } from '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_ER.mjs';
+import { computer, signIn, sleep, cset, resetCloud, waitFor, ACCOUNTS } from './lib/wN/harness_ER.mjs';
 const require = createRequire(import.meta.url);
 const build = path.resolve(process.argv[2] || '.');
 const SHOTS = process.env.SHOTS || '/tmp/claude-0/s/056645135592/scratchpad/estreview';

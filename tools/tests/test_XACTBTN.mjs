@@ -14,7 +14,7 @@
 import fs from 'fs';
 import { pathToFileURL } from 'url';
 const SP = '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const HARNESS = process.env.GC_HARNESS || (fs.existsSync(SP + '/hx/harness_dsf.mjs') ? SP + '/hx/harness_dsf.mjs' : '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs');
+const HARNESS = process.env.GC_HARNESS || (fs.existsSync(SP + '/hx/harness_dsf.mjs') ? SP + '/hx/harness_dsf.mjs' : process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const SHOT = process.env.XACTBTN_SHOTS || '';
 if (SHOT) { process.env.GC_DSF = '2'; fs.mkdirSync(SHOT, { recursive: true }); }
 const H = await import(pathToFileURL(HARNESS).href);

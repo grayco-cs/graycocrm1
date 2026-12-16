@@ -23,7 +23,7 @@ const BUILD = path.resolve(process.argv[2] || path.join(HERE, '../..')), SHOTS =
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 700) : '')); };
 const W = await import(pathToFileURL(path.join(BUILD, 'tools/tests/custportal_world.mjs')).href);   /* the fake Supabase (global fetch) + the REAL functions */
 W.setAt(new Date(W.realNow()).toISOString());
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const until = async (f, ms = 15000) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { try { v = await f(); } catch (e) { v = null; } if (v) return v; await sleep(250); } return v; };

@@ -15,7 +15,7 @@ const build = path.resolve(process.argv[2] || process.cwd());
 const SPD = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
 const OUT = process.env.GC_SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
 const JSPDF = process.env.GC_JSPDF || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/combo/pdfcdn/x_jspdf-2.5.1/package/dist/jspdf.umd.min.js';
-const H = await import(pathToFileURL(process.env.GC_HARNESS || SPD + '/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const { computer, sleep, waitFor, cset, signIn, cloud } = H;
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 const pdf = Buffer.from('%PDF-1.4\n% made-up test estimate for SENDEST2\n1 0 obj << /T (Demo upload) >> endobj\ntrailer << >>\n%%EOF\n', 'latin1');

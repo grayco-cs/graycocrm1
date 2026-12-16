@@ -39,7 +39,7 @@ ok(INDEX.includes('W._gcYearMoney = W._gcDashMoney = {'), 'the shared year rules
 ok(INDEX.includes('/* patch YEARMONEY */') && INDEX.includes('/* patch YEARMONEY2 */'), 'patches YEARMONEY and YEARMONEY2 are in');
 ok(INDEX.includes(',We=(function(){/* 33.129'), 'the old Billed sum is left in place (patch PROJCLEAN looks for it)');
 
-const H = await import(pathToFileURL(process.env.GC_HARNESS || SP + '/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const { computer, signIn, sleep, cset, resetCloud, waitFor } = H;
 const money = t => { const m = /-?\$?-?[\d,]+(\.\d+)?/.exec(String(t || '')); return m ? +m[0].replace(/[$,]/g, '') : NaN; };
 try {

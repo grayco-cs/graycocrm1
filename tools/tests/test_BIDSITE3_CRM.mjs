@@ -9,7 +9,7 @@
 //      adjuster → the job's PM else Owner 2, salespeople / hiring / complaints / "asks for an owner" answers; a saved older script keeps
 //      the admin's own edits and takes the new standard text elsewhere; the role is offered in Admin → people.
 import path from 'path'; import { pathToFileURL } from 'url';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const build = path.resolve(process.argv[2] || '.');
 const H = await import(pathToFileURL(HARNESS).href);
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 700) : '')); } };

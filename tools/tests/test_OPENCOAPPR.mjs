@@ -7,7 +7,7 @@
 //      it on the job as pending; ✅ Approve hands over to the card's own button (its confirm), nothing sent from the panel
 //   5  nothing silent: no job / no PDF → the panel says so; no dialogs, no page errors; desktop 1440 + phone 390 shots
 import path from 'path'; import fs from 'fs'; import { pathToFileURL } from 'url';
-const H = await import(pathToFileURL(process.env.GC_HARNESS || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor } = H;
 const build = path.resolve(process.argv[2] || '.');
 const SHOTS = process.argv[3] || '/tmp/claude-0/s/056645135592/scratchpad/shots';

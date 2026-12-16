@@ -47,7 +47,7 @@ ok(/payday:\(window\._gcPayDateAdjust\?window\._gcPayDateAdjust\(ymd\(pd\)\):ymd
 ok(/the last business day before it — and the approval moves a day earlier too/.test(IDX), '4e the handbook says so');
 
 console.log('browser');
-const H = await import(pathToFileURL(process.env.GC_HARNESS || SP + '/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const { computer, signIn, sleep, cset, resetCloud, waitFor } = H;
 fs.mkdirSync(SHOTS, { recursive: true });
 const Y = 2026;

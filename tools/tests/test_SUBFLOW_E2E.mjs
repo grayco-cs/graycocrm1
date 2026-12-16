@@ -539,7 +539,7 @@ if (HNB()) {
 /* ── 10. the CRM's own screens (a browser, the offline CRM harness): the PM on the PHONE (GrayCo Field) and the estimator on the DESK find the
    sub's post (🔔 / "💬 unread job message"), tap ↩ Reply to <sub>, and the REAL bid-hub answers the sub — who sees it on both sites.
    Skipped with --no-browser (or when the harness / Chromium is not there). */
-let HN = null; if (!NOB && HNB()) { try { HN = await import(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs'); } catch (e) { console.log('  (browser part skipped: ' + String(e && e.message).slice(0, 120) + ')'); } }
+let HN = null; if (!NOB && HNB()) { try { HN = await import(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs'); } catch (e) { console.log('  (browser part skipped: ' + String(e && e.message).slice(0, 120) + ')'); } }
 if (HN) {
   console.log('\n10. the CRM: ↩ Reply from GrayCo Field (phone, the PM) and the desk (the estimator) — the real bid-hub behind it');
   /* the harness's sign-ins: pm@ (Demo PM) = Pat, sbiffle@ (Demo Estimator) = Eve */

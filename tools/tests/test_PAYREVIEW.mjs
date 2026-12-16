@@ -217,7 +217,7 @@ console.log('F. PM closeout (node)');
   ok(LF2.gross === 1800 && !LF2.waitingPm, 'F22 …closed out by the PM 12/18 → 1,800 commission on the check', LF2.gross);
 }
 
-const HN = process.env.GC_HARNESS_N || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_N.mjs';
+const HN = process.env.GC_HARNESS_N || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(HN);
 const { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor, onFn } = H;
 const ADMIN = Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].role === 'admin');

@@ -24,7 +24,7 @@ const T = fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8');
 }
 ok('A2 the open state is priority-first for everyone (no estimator exception), no remembered channel', /lsort: 'prio', ldir: -1, imp: false, arch: false, ch: '' \};   \/\* patch LEADPRIO/.test(T) && !/lsort: amEstimator\(\)/.test(T));
 
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/s/056645135592/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const OWN = 'wjohnson@grayco-cs.com', EST = 'sbiffle@grayco-cs.com';
 H.resetCloud();

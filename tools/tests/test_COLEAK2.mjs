@@ -1,6 +1,6 @@
 // test_COLEAK2.mjs <build-dir> [shot-dir] — owner 11/12 (GRAYCO MITIGATION picked): every tab, badge and pick list shows only the picked
 // company's records; "All companies" shows both. Made-up data only: Conzz… = Construction, Mitzz… = Mitigation.
-import { computer, signIn, sleep, cset, cget, resetCloud } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud } from './lib/wN/harness_N.mjs';
 import fs from 'fs';
 const SHOTS = process.argv[3] || '';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 400) : '')); };

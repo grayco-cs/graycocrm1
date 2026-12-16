@@ -211,7 +211,7 @@ ok(!/\balert\(|\bconfirm\(|#241968|#0f1d2f|navy/i.test(tailSrc.replace(/\/\*[\s\
 globalThis.fetch = f0;
 if (!NOUI) {
   console.log('F2. in the CRM (Chromium, offline harness, made-up people)');
-  const HN = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+  const HN = process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
   const { computer, signIn, cset, cget, resetCloud, onFn, ACCOUNTS } = await import(HN);
   const ADMIN = 'demo.owner@grayco-cs.com';
   ACCOUNTS[ADMIN] = { id: 'u-demoowner', name: 'Demo Owner', role: 'admin' };

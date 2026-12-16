@@ -4,7 +4,7 @@
 //   👍 → ?lsamark good; 👎 asks why → ?lsamark bad + the reason → the bar shows ⚖️ Dispute in Google ↗ (the lead's own link) and
 //   ✓ Disputed in Google → ?lsamark disputed → "✓ Disputed in Google … closed"; another PM's lead and a website lead show no bar;
 //   nothing wider than the screen; no page errors.
-import { computer, signIn, sleep, cset, resetCloud, waitFor, onFn } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, resetCloud, waitFor, onFn } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 700) : '')); };
 const build = process.argv[2];
 const at = new Date().toISOString();

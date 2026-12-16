@@ -66,7 +66,7 @@ if (CRM_ROLES[ROLE]) {
   const RealDate = Date, OFF = RealDate.parse('2026-12-15T16:00:00Z') - RealDate.now();
   class FakeDate extends RealDate { constructor(...a){ if (a.length) super(...a); else super(RealDate.now() + OFF); } static now(){ return RealDate.now() + OFF; } }
   FakeDate.parse = RealDate.parse; FakeDate.UTC = RealDate.UTC; globalThis.Date = FakeDate;
-  const H = await import(process.env.GC_HARNESS || SP0 + '/wN/harness_N.mjs');
+  const H = await import(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
   const { cset, cget, cloud } = H;
   /* node side: the REAL approvals code (portal.js approvalAction) on the harness's in-memory gc_kv; mail / texts recorded */
   const MAILS = [], SMS = []; let tick = 0;

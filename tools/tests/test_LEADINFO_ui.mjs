@@ -4,7 +4,7 @@
 // has a recording gets the 🎧 Call box (▶ Play through the signed-in call-recording function) with the full transcript open; "Transcript not
 // ready yet" while it is on its way; a lead with nothing said shows no box. Phone size (390 px, deviceScaleFactor 2). Offline harness
 // (call-recording mocked), made-up data.
-import { computer, signIn, sleep, cset, resetCloud, onFn } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, resetCloud, onFn } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 600) : '')); };
 const SHOT = process.argv[3] || '';
 resetCloud();

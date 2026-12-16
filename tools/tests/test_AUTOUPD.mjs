@@ -60,7 +60,7 @@ if (want(5)) {
 
 const browserParts = [1, 2, 3, 4].some(want);
 if (browserParts) {
-const H = await import(pathToFileURL(process.env.GC_HARNESS || SP + '/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const { computer, signIn, sleep, cset, resetCloud, ACCOUNTS, waitFor } = H;
 const byId = id => Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].id === id);
 const PM = byId('u-sbiffle'), ADMIN = byId('u-wesley');

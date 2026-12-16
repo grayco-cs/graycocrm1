@@ -5,7 +5,7 @@
 // COI request; the lien switch OFF by default, deadlines when on; the CO nudge once; the Job tools buttons; no page
 // errors; no new timers. Then (when the read-only mirror is there, OFFFEAT_MIRROR=<kvnow.json>) the Collections total on
 // the real data = Accounting's ($386,364.72 on 12 invoices when this was written). The mirror is never committed.
-import { computer, sleep, SP, seedCloudFromBackup, waitFor, resetCloud, ACCOUNTS, cset, cget } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, sleep, SP, seedCloudFromBackup, waitFor, resetCloud, ACCOUNTS, cset, cget } from './lib/wN/harness_N.mjs';
 import fs from 'fs';
 const build = process.argv[2] || '.', email = 'wjohnson@grayco-cs.com';
 const MIRROR = process.env.OFFFEAT_MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/kvnow.json';

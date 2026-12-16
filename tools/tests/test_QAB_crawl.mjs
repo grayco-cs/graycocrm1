@@ -6,7 +6,7 @@
 // Phone combos: GrayCo Field tiles, the bottom bar, the header logo, job pickers.
 // Out: QAB_OUT (default scratchpad qab/crawl) <combo>.json + summary lines; screenshots of anything broken → QAB_SHOTS.
 import fs from 'fs';
-const H = await import(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs');
+const H = await import(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const { computer, signIn, sleep, cset, resetCloud } = H;
 const BUILD = process.argv[2];
 const SP = '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';

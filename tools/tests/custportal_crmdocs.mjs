@@ -16,7 +16,7 @@ import * as W from './custportal_world.mjs';
 const OUT = path.resolve(process.argv[2] || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/cp/crmdocs');
 const SHOTS = path.resolve(process.argv[3] || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/preview/customer');
 fs.mkdirSync(OUT, { recursive: true }); fs.mkdirSync(SHOTS, { recursive: true });
-const HARNESS = process.env.GC_HARNESS || W.SP + '/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || W.process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H2P = process.env.GC_HTML2PDF || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/vendor/html2pdf.bundle.min.js';
 const JSPDF = process.env.GC_JSPDF || W.SP + '/wOPC/package/dist/jspdf.umd.min.js';
 const H = await import(pathToFileURL(HARNESS).href);

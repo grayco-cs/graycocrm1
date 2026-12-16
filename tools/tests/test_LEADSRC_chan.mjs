@@ -1,7 +1,7 @@
 // test_LEADSRC_chan.mjs (was test_LEADSRC.mjs; renamed by patch LEADSRC 12/10) <build-dir> — owner 11/12: "do all my website and text leads have a spot in leads, are they just mixed in? I'd like to
 // sort by how we got the lead, where it's from". 📡 Source filter (counts, remembered per person), sortable Source column, a badge on each
 // row and on the lead page, office / admin can change it; old leads are read (never re-written in bulk). Made-up data only.
-import { computer, signIn, sleep, cset, cget, resetCloud, waitFor } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud, waitFor } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 300) : '')); };
 resetCloud(); const at = new Date().toISOString(), due = new Date(Date.now() + 6 * 864e5).toISOString().slice(0, 10);
 cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', payType: 'owner', active: true }]);

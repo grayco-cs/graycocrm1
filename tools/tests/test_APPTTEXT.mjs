@@ -1,6 +1,6 @@
 // test_APPTTEXT.mjs <build-dir> — APPTTEXT (owner 11/10): appointments texted to the GrayCo number (gc_kv gc_text_appts) land on the
 // texter's 👤 My schedule as personal items (only on their CRM), and "new job" also makes a lead assigned to them. Offline harness, made-up data.
-import { computer, signIn, sleep, cset, resetCloud } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, resetCloud } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 500) : '')); };
 resetCloud();
 const at = new Date().toISOString();

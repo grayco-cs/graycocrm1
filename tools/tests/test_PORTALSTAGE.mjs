@@ -18,7 +18,7 @@
 //      filter, the board column + count, the lead panel's stage menu; a new post (the job list fetched again) → moved at once; taken off
 //      the portal → it stays; a person moves it back → never moved again. No pop-ups, no page errors.
 import { createRequire } from 'module'; import fs from 'fs'; import path from 'path';
-import { computer, signIn, sleep, cset, cget, resetCloud, waitFor, onFn } from '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud, waitFor, onFn } from './lib/wN/harness_N.mjs';
 const BUILD = path.resolve(process.argv[2] || '.'), SHOT = process.argv[3] || '';
 const require = createRequire(import.meta.url);
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 600) : '')); };

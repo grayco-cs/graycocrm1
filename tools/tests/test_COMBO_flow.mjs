@@ -22,7 +22,7 @@ import path from 'path'; import fs from 'fs'; import { spawnSync } from 'child_p
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 900) : '')); };
 const BUILD = path.resolve(process.argv[2] || '.'), SHOTS = process.argv[3] || ''; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const H = await import(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs');
+const H = await import(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const { computer, signIn, sleep, cset, cget, resetCloud, onFn } = H;
 const PDFCDN = process.env.GC_PDFCDN || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/combo/pdfcdn';
 const JSPDF = path.join(PDFCDN, 'x_jspdf-2.5.1/package/dist/jspdf.umd.min.js'), H2P = path.join(PDFCDN, 'x_html2pdf.js-0.10.1/package/dist/html2pdf.bundle.min.js');

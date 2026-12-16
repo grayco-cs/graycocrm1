@@ -36,7 +36,7 @@ console.log('A. server');
 }
 if (process.env.NOBROWSER) { console.log((fail ? 'FAILED ' : 'ALL PASS ') + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0); }
 
-const H = await import(pathToFileURL(process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const ADMIN = Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].id === 'u-wesley');
 const paper = (id, ref, name, kind, d) => ({ id, ref, name, type: 'application/pdf', kind, exp: '', date: day(d), source: 'sub-portal' });
 const SUBS = () => [

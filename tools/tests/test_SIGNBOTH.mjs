@@ -25,7 +25,7 @@ const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 900) : '')); } };
 const FN = path.join(build, 'netlify/functions');
 const WD = await import(pathToFileURL(path.join(build, 'tools/tests/custportal_world.mjs')).href);   /* the server's world (sets the fake fetch) */
-const H = await import(pathToFileURL(process.env.GC_HARNESS || SP + '/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const { computer, signIn, sleep, cset, cget, resetCloud, waitFor, onFn } = H;
 WD.fullClock();
 const S = WD.S, call = WD.handlerCall, L = () => ({ 'x-portal-token': S.link }), PMH = { authorization: 'Bearer good-pm' };

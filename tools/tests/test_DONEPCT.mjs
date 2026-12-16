@@ -4,7 +4,7 @@
 //   40 % stays 40; changing an Active row's STATUS to Completed saves pct 100 (screen and cloud); no 🏢 ▾ on the rows; the job
 //   page's ✏️ Edit Project has "Shared with" next to Company, and ticking Environmental + Save saves sharedWith. No page errors.
 import { pathToFileURL } from 'url';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_DONEPCT.mjs <dir with index.html>'); process.exit(2); }

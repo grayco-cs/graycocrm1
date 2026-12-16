@@ -6,7 +6,7 @@
 //   C. Nothing is put on the screen while a job is open (projects) — it lands once the job is closed.
 // Offline harness (GC_HARNESS, default the session scratchpad's wN/harness_N.mjs), made-up data. BOOTS (default 5).
 import { pathToFileURL } from 'url';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const { computer, sleep, waitFor, resetCloud, cset, cget, signIn } = await import(pathToFileURL(HARNESS).href);
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_SYNCALL.mjs <dir with index.html>'); process.exit(2); }
