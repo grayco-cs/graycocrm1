@@ -10,9 +10,10 @@
 //     ☣️ Hazard jobs row, the Environmental Dashboard; E2 its papers say GrayCo Environmental.
 // QAB_SHOTS=<dir> screenshots.
 import fs from 'fs';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 const H = await import(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const { computer, signIn, sleep, cset, cget, resetCloud, waitFor } = H;
-const BUILD = process.argv[2], SHOT = process.env.QAB_SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/qab_shots';
+const BUILD = process.argv[2], SHOT = process.env.QAB_SHOTS || P3.shots('qab_shots');
 fs.mkdirSync(SHOT, { recursive: true });
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 500) : '')); };
 const iso = d => new Date(Date.now() - d * 864e5).toISOString(), day = d => iso(d).slice(0, 10), T = day(0);

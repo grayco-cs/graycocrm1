@@ -14,6 +14,7 @@
 //     put back; the job's company (Construction / Mitigation filter); 📅 Sub schedules on the Schedule tab: ✅ Confirm / 📨 Ask to move; the job's
 //     activity line from the 'sched' event.
 import fs from 'fs'; import path from 'path'; import crypto from 'crypto';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const BUILD = path.resolve(process.argv[2] || '.'), SHOTS = process.argv[3] || ''; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
@@ -176,7 +177,7 @@ let E1, E2;
 }
 
 /* ─── B. the sub portal ─── */
-const { chromium } = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+const { chromium } = require(P3.PLAYWRIGHT);
 const browser = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
 const errs = [];
 async function portalCtx(mobile){

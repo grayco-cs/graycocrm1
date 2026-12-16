@@ -14,6 +14,7 @@
 //   + no e-mail to the sub beyond confirm / approved / the reset they asked for (portal-first)
 //   + phone screenshots (deviceScaleFactor 2) when a shots dir is given (subux_*.png)
 import path from 'path'; import fs from 'fs'; import crypto from 'crypto'; import { createRequire } from 'module';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 const require = createRequire(import.meta.url);
 const W = await import('./qaa_world.mjs');
 const { DB, ACC, TOK, STORE, putRow, rowsOf, rowData } = W;
@@ -42,7 +43,7 @@ delete process.env.PORTAL_MAIL_OFF;
 ['OWNER_EMAILS', 'SUBPORTAL_NOTIFY', 'VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'STAFF_EMAILS'].forEach(k => delete process.env[k]);
 const F = W.fns(BUILD);
 const SA = require(path.join(BUILD, 'netlify/functions/sub-accounts.js'));
-const PW = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+const PW = require(P3.PLAYWRIGHT);
 const UA_IP = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 const mailTo = e => MAIL.filter(m => JSON.stringify(m.to || '').toLowerCase().includes(e));
 

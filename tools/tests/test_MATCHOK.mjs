@@ -13,6 +13,9 @@ import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const BUILD = path.resolve(process.argv[2] || '.'), SHOTS = process.argv[3] || ''; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+/* STOREPRICES (owner 12/15): office / admin get a To-Do per supplier account not yet connected, and its pop-up card covers the
+   buttons; the made-up company has every account connected (see lib/slice2/supacct.mjs) */
+(await import('./lib/slice2/supacct.mjs')).supplierAccountsConnected(H.onFn, BUILD);
 let pass = 0, fail = 0; const ok = (c, m, i) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 1200) : '')); } };
 const OFFICE = 'office@grayco-cs.com', ADMIN = Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].role === 'admin');   /* the harness's owner account */
 const D = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);

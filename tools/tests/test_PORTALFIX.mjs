@@ -83,7 +83,7 @@ console.log('A3. the sign e-mail opens ✍️ Papers to sign');
 
 /* ═════════ B. the CRM (offline harness) ═════════ */
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
-const JSZIP_FILE = process.env.GC_JSZIP || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/jsz/package/dist/jszip.min.js';
+const JSZIP_FILE = process.env.GC_JSZIP || [path.join(process.cwd(), 'node_modules/jszip'), '/opt/node22/lib/node_modules/jszip', '/opt/node-tools/node_modules/jszip'].find(p => fs.existsSync(p)) || 'jszip';   /* an installed jszip, not an old session folder */
 const H = await import(pathToFileURL(HARNESS).href);
 const JSZip = require(JSZIP_FILE);
 const sleep = H.sleep;

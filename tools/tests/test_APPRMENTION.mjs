@@ -1,15 +1,19 @@
-// test_APPRMENTION.mjs <build-dir> [mirror.json] — patch APPRMENTION on the live mirror (read-only copy, never committed).
+// test_APPRMENTION.mjs <build-dir> — patch APPRMENTION on made-up seed data (tools/tests/lib/slice0/harness_seed.mjs).
 // Wesley (desk) writes a note on an approval card: "@" opens the team list (no customer, no sub), it narrows as he types,
-// Enter / a tap put "@First Last" in; Save → Nick Thomas and Glenn Miller each get exactly ONE To-Do; on Nick's own
+// Enter / a tap put "@First Last" in; Save → Nick Gray and Demo Estimator each get exactly ONE To-Do; on Nick's own
 // computer that To-Do's "📋 Open the card" opens Approvals at that card.
 // Env: GC_HARNESS (default scratchpad wN/harness_N.mjs).
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url';
 const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/slice0/harness_seed.mjs').href);
 const { computer, sleep, waitFor, resetCloud, ACCOUNTS, cloud, mclick } = H;
-const build = path.resolve(process.argv[2] || '.'), MIRROR = process.argv[3] || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
-const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));
-resetCloud(); for (const r of rows) cloud.set(r.key, { key: r.key, value: r.value !== undefined ? r.value : r.v, updated_at: r.updated_at });
+const build = path.resolve(process.argv[2] || '.');
+/* made-up company data (tools/tests/lib/slice0/harness_seed.mjs) in place of the old live-data mirror file */
+const rows = H.loadSeed();
+/* one sub invoice waiting on the PM (a "sub:" card with 📝 Note) */
+{ const inv = { id: 'INV_MN1', type: 'sub', pid: 'PRJ_SEED1', sub: 'Seed Electric LLC', subId: 'SUB_SEED1', invNum: 'E-101', desc: 'Rough-in', amt: 1250, status: 'received', recvDate: new Date().toISOString().slice(0, 10), updatedAt: new Date().toISOString() };
+  H.cset('invs', [inv]); H.cset('invoices', [inv]);
+  H.cset('gc_sub_approvals', [{ id: 'invId:INV_MN1', invId: 'INV_MN1', sub: inv.sub, amt: inv.amt, pid: inv.pid, desc: inv.desc, status: 'pending_pm', pmName: 'Demo PM', createdAt: Date.now(), updatedAt: new Date().toISOString() }]); }
 const val = k => { const r = rows.find(x => x.key === k); return r ? (r.value !== undefined ? r.value : r.v) : null; };
 const staffNames = new Set((Array.isArray(val('users')) ? val('users') : []).map(u => String(u && u.name || '').trim().toLowerCase()));
 const outsiders = new Set(); for (const k of ['customers', 'subs', 'vendors']) for (const x of (Array.isArray(val(k)) ? val(k) : [])) { const n = String(x && x.name || '').trim().toLowerCase(); if (n && !staffNames.has(n)) outsiders.add(n); }   /* the owners are also on the customer list (their own jobs): they are the team */
@@ -39,28 +43,28 @@ await p.keyboard.press('ArrowDown'); await sleep(150); L = await pick();
 ok(L && L[1] && L[1].on, '↓ moves the choice');
 await p.keyboard.press('Escape'); await sleep(150);
 ok(!(await pick()) && await inp.isVisible(), 'Esc closes the list (the note box stays)');
-// 2. narrows; Enter puts "@Nick Thomas"
+// 2. narrows; Enter puts "@Nick Gray"
 await p.keyboard.type('ni'); await sleep(300); L = await pick(); console.log('   @ni', JSON.stringify(L));
-ok(L && L.length >= 1 && L.every(x => /(^| )ni/i.test(x.n)) && L.some(x => x.n === 'Nick Thomas'), '"@ni" narrows the list to Nick');
+ok(L && L.length >= 1 && L.every(x => /(^| )ni/i.test(x.n)) && L.some(x => x.n === 'Nick Gray'), '"@ni" narrows the list to Nick');
 await p.keyboard.press('Enter'); await sleep(300);
-let v = await inp.inputValue(); ok(/Checked the amount @Nick Thomas $/.test(v) && !(await pick()), `Enter puts it in ("${v}")`);
+let v = await inp.inputValue(); ok(/Checked the amount @Nick Gray $/.test(v) && !(await pick()), `Enter puts it in ("${v}")`);
 // 3. a tap picks
-await p.keyboard.type('and @gle'); await sleep(300);
+await p.keyboard.type('and @demo e'); await sleep(300);
 await mclick(p, '#apx-mn [data-apx-mn-i="0"]'); await sleep(300);
-v = await inp.inputValue(); ok(/and @Glenn Miller $/.test(v), `a tap puts it in ("${v}")`);
+v = await inp.inputValue(); ok(/and @Demo Estimator $/.test(v), `a tap puts it in ("${v}")`);
 await p.keyboard.type('please look'); await sleep(300); console.log('   before save', JSON.stringify(await p.evaluate(k => ({ v: (document.querySelector('[data-apx-note-in="' + k + '"]') || {}).value, go: document.querySelectorAll('[data-apx-act$="|' + k + '|notego"]').length }), key)));
 // 4. Save → one To-Do each for Nick and Glenn, none for Wesley
 await mclick(p, `[data-apx-act$="|${key}|notego"]`); await sleep(1500);
 const tasks = () => p.evaluate(k => JSON.parse(localStorage.getItem('gc_office_tasks') || '[]').filter(t => t && t.apxKey === k).map(t => ({ id: t.id, to: t.forUser, label: t.label, kind: t.kind })), key);
 let T = await tasks(); console.log('   to-dos', JSON.stringify(T), JSON.stringify(await p.evaluate(k => ({ toasts: [...document.querySelectorAll('.apx-toast')].map(x => x.textContent), box: !!document.querySelector('[data-apx-note-in="' + k + '"]'), card: !!document.querySelector('[data-k="' + k + '"]'), view: localStorage.getItem('grayco_view') }), key)));
 const per = e => T.filter(t => t.to === e).length;
-ok(per('nthomas@grayco-cs.com') === 1 && per('gmiller@grayco-cs.com') === 1 && T.length === 2, 'Save: exactly one To-Do for Nick and one for Glenn, none for Wesley');
+ok(per('ngray@grayco-cs.com') === 1 && per('sbiffle@grayco-cs.com') === 1 && T.length === 2, 'Save: exactly one To-Do for Nick and one for the estimator, none for Wesley');
 ok(T.every(t => t.kind === 'mention' && /^💬 Wesley mentioned you on: /.test(t.label)), `"${T[0] && T[0].label}"`);
 ok(await p.evaluate(k => !!document.querySelector('[data-k="' + k + '"] .apx-mnc'), key), 'the card shows the @Name chips');
 await sleep(8000); T = await tasks(); ok(T.length === 2, 'still two (no repeat) after 8 s');
 // 5. Nick's computer: his To-Do opens the card
-const B = await open('MB', 'nthomas@grayco-cs.com'); const q = B.page();
-const it = await waitFor(B, k => { const l = JSON.parse(localStorage.getItem('gc_office_tasks') || '[]').filter(t => t && t.apxKey === k && t.forUser === 'nthomas@grayco-cs.com'); return l.length ? l.map(t => t.id) : null; }, key, 60000, 1000);
+const B = await open('MB', 'ngray@grayco-cs.com'); const q = B.page();
+const it = await waitFor(B, k => { const l = JSON.parse(localStorage.getItem('gc_office_tasks') || '[]').filter(t => t && t.apxKey === k && t.forUser === 'ngray@grayco-cs.com'); return l.length ? l.map(t => t.id) : null; }, key, 60000, 1000);
 ok(it && it.length === 1, 'the To-Do reached Nick\'s computer once (' + JSON.stringify(it) + ')');
 const mine = await q.evaluate(() => window._gcTD2 ? window._gcTD2.state().items.filter(x => /mentioned you on/.test(x.title)).map(x => ({ k: x.key, t: x.title, a: x.act && x.act.l })) : []);
 console.log('   Nick\'s To-Do', JSON.stringify(mine));

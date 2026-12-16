@@ -7,7 +7,7 @@ import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(HERE, '..', '..');
-const SHOTS = process.env.GCDOCS_SHOTS || '/tmp/claude-0/s/056645135592/scratchpad/gcdocs';
+const SHOTS = process.env.GCDOCS_SHOTS || ((process.env.TMPDIR || '/tmp') + '/gc-shots/gcdocs') /* was an old session folder */;
 let pass = 0, fail = 0;
 function ok(c, m){ if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ ' + m); } }
 

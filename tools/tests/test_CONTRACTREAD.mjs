@@ -13,8 +13,8 @@ import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const SP = '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
-const JSZIP_FILE = process.env.GC_JSZIP || SP + '/jsz/package/dist/jszip.min.js';
-const XLSX_FILE = process.env.GC_XLSX || SP + '/xlsxp/package/dist/xlsx.full.min.js';
+const JSZIP_FILE = process.env.GC_JSZIP || process.cwd() + '/vendor/jszip-3.10.1.min.js'   /* the repo's vendored jszip 3.10.1 */;
+const XLSX_FILE = process.env.GC_XLSX || process.cwd() + '/tools/tests/lib/slice3/vendor/xlsx.full.min.js';   /* SheetJS, vendored with the tests (the old session copy is gone) */
 const H = await import(pathToFileURL(HARNESS).href);
 const JSZip = require(JSZIP_FILE), XLSX = require(XLSX_FILE);
 const build = process.argv[2];

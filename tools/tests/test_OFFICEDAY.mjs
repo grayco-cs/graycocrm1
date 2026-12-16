@@ -9,14 +9,14 @@
 // Env: MAXTASK, GC_HARNESS.  Exit 0 = PASS.
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url';
 const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const H = await import(pathToFileURL(process.env.GC_HARNESS || SP + '/wUPG/harness.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs' /* was the old session folder's wUPG harness (same API) */).href);
 const { computer, signIn, sleep, cloud, ACCOUNTS, waitFor } = H;
-const BUILD = process.argv[2] && path.resolve(process.argv[2]), MIRROR = process.argv[3], SHOTS = process.argv[4] || '';
-if (!BUILD || !MIRROR) { console.error('usage: node test_OFFICEDAY.mjs <build-dir> <mirror.json> [shots-dir]'); process.exit(2); }
+const BUILD = process.argv[2] && path.resolve(process.argv[2]), MIRROR = process.argv[3] || (await import('./lib/slice2/mirror_seed.mjs')).writeSeed('officeday'), SHOTS = process.argv[4] || '';
+if (!BUILD) { console.error('usage: node test_OFFICEDAY.mjs <build-dir> <mirror.json> [shots-dir]'); process.exit(2); }
 const B = await import(pathToFileURL(path.join(path.dirname(new URL(import.meta.url).pathname), 'officefix_bridge.mjs')).href);
 const MAXTASK = +(process.env.MAXTASK || 2000), OFFICE = 'office@grayco-cs.com';
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
-const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));
+const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));   /* no mirror given: a small MADE-UP company (lib/slice2/mirror_seed.mjs) — never a copy of the live data */
 cloud.clear(); for (const r of rows) cloud.set(r.key, { key: r.key, value: r.value !== undefined ? r.value : r.v, updated_at: r.updated_at });
 const STAFF = [{ email: OFFICE, name: 'Brittany Pucket', role: 'staff', profile: null, active: true, payroll: true },
   { email: 'wjohnson@grayco-cs.com', name: 'Wesley Johnson', role: 'admin', active: true, payroll: true }];

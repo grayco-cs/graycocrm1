@@ -2,7 +2,8 @@
 // with a fake IndexedDB get/put) folds hundreds of copies of one person into one, writes once, then writes nothing;
 // a new user gets exactly one profile; the copy with the W-4 data wins; copies tied to different userIds stay apart.
 import fs from 'fs'; import vm from 'vm'; import path from 'path'; import { fileURLToPath } from 'url';
-const file = process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'index.html');
+let file = process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'index.html');
+if (fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');   // the nightly runner passes the repo folder
 const html = fs.readFileSync(file, 'utf8');
 const src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).find(x => x.includes('__GC_PAYROLL2__'));
 if (!src) throw new Error('payroll engine script not found');
@@ -34,7 +35,7 @@ const W4 = { filing: 'married', dependentsCredit: 2700, msFiling: 'married', msE
   Object.assign(brit[137], W4);                                     /* the one the owner typed the W-4 into */
   brit[250].hireDate = '2025-03-03';                                /* a detail only another copy has */
   const store = { payrollProfiles: [
-    { id: 'PPUOFFICE', userId: 'UOFFICE', name: 'Office', email: 'office@grayco-cs.com', payType: 'hourly', hourlyRate: 20, period: 'weekly', updatedAt: '2026-10-01T00:00:00Z' },
+    { id: 'PPUOFFICE', userId: 'UOFFICE', name: 'Office', email: 'office@grayco-cs.com', payType: 'hourly', hourlyRate: 20, period: 'biweekly', updatedAt: '2026-10-01T00:00:00Z' },   /* PAYREVIEW (owner 12/14): every 2 weeks — a weekly profile is moved (and stamped) */
     ...brit.slice(0, 150),
     { id: 'PPU2', userId: 'U2', name: 'Steven Biffle', payType: 'salary_commission', filing: 'married', dependentsCredit: 2700, period: 'weekly' },
     { id: 'PPX', userId: '', name: 'Brittany Puckett', payType: 'hourly', period: 'weekly' },   /* a different name: untouched */

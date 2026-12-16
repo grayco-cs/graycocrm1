@@ -16,10 +16,11 @@
 //   PDF's lines. No page errors.
 // Harness: GC_HARNESS (default the session scratchpad's wN/harness_N.mjs).
 import { pathToFileURL } from 'url';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 import fs from 'fs'; import path from 'path'; import os from 'os'; import { execFileSync } from 'child_process';
 const SPD = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
-const PDFJS = process.env.GC_PDFJS || SPD + '/wSG/tb_sg/vendor/pdfjs';
+const PDFJS = process.env.GC_PDFJS || P3.PDFJS_DIR;
 const { computer, sleep, waitFor, cset, cget, signIn, cloud } = await import(pathToFileURL(HARNESS).href);
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_STMTPDF.mjs <dir with index.html>'); process.exit(2); }

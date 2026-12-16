@@ -17,7 +17,7 @@ const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/h
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_PHONETABS.mjs <dir with index.html>'); process.exit(2); }
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 900) : '')); } };
-const SHOTS = process.env.GC_SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/phonetabs/';
+const SHOTS = process.env.GC_SHOTS || (process.env.TMPDIR || '/tmp') + '/phonetabs/';   // screenshots: the temp folder
 try { fs.mkdirSync(SHOTS, { recursive: true }); } catch (e) {}
 
 console.log('A. node');

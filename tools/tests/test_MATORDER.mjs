@@ -237,7 +237,8 @@ try {
   ok(task && /Sample Building Supply: 2x4x8 SPF stud ×10 ea/.test(task.note), 'the To-Do lists what to order', task && task.note);
   const notifyCall = await waitFor(OF, () => true, null, 1500).then(() => OF.fn.filter(f => f.body && f.body.op === 'notify' && /Order materials for Lee Client Deck/.test(f.body.title || '')));
   ok(notifyCall.length === 1 && JSON.stringify(notifyCall[0].body.to) === '"Other PM"' && notifyCall[0].body.link === '#matorder=E2', 'a notice to the PM\'s phone (the CRM\'s own notify)', notifyCall.map(f => f.body));
-  const co = await waitFor(OF, () => true, null, 1500).then(() => cget('gc_matorder_orders'));
+  /* TIMING: the store's cloud save is debounced — wait (up to 15 s) for notifiedAt to reach the cloud instead of a fixed 1.5 s */
+  let co = null; for (const t0 = Date.now(); Date.now() - t0 < 15000; await sleep(300)) { co = cget('gc_matorder_orders'); if (co && co.E2 && co.E2.notifiedAt) break; }
   ok(co && co.E2 && co.E2.notifiedAt && co.E2.notifiedTo === 'Other PM', 'the store remembers it was told (once)', co && co.E2);
   await OF.ev(() => window._gcMatOrder.onWin('E2')); await sleep(1500);
   const tasks2 = await OF.ev(() => JSON.parse(localStorage.getItem('gc_office_tasks') || '[]').filter(t => /^MATORDER_/.test(t.id)).map(t => t.id));

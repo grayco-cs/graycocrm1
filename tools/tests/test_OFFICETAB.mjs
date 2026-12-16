@@ -12,7 +12,7 @@
 // Env: GC_HARNESS (offline harness, default the wME one), CPU (4), MAXTASK (1000), IDLE_MS (60000), SKIP_PM=1.
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url';
 const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const HARNESS = process.env.GC_HARNESS || SP + '/wME/harness.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs' /* was the old session folder's wME harness (same API) */;
 const H = await import(pathToFileURL(HARNESS).href);
 const { computer, sleep, cloud, ACCOUNTS, cget } = H;
 const BUILD = process.argv[2] && path.resolve(process.argv[2]), MIRROR = process.argv[3], BASE = process.argv[4] && path.resolve(process.argv[4]);

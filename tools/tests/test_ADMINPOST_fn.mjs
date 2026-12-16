@@ -117,7 +117,7 @@ const post = (tok, l, extra) => hub(tok, Object.assign({ op: 'postjob', leadId: 
   ok('D2 taken off the bid portal', r.code === 200 && /archived/i.test((rowData('jobs/' + J1) || {}).status), r);
   T = CT(10, '12:00');
   r = await post(OT, LEADS[0], { jobId: J1 });
-  ok('D3 an Owner puts it back on → 10 again (newer than the 4) + the estimator told again', r.code === 200 && r.j.adminPost && keepOf('L1').f.prio.v === 10 && keepOf('L1').f.prio.at === r.j.adminPost.at && forE(apMsgs(), EST).length === 2 && to(EST).length === 2, { r: r.j, k: keepOf('L1') });
+  ok('D3 an Owner puts it back on → 10 again (newer than the 4) + the estimator told again', r.code === 200 && r.j.adminPost && keepOf('L1').f.prio.v === 10 && keepOf('L1').f.prio.at === r.j.adminPost.at && forE(apMsgs(), EST).length === 2 && to(EST).length === 2, { notices: forE(apMsgs(), EST).length, texts: to(EST).length, r: r.j, k: keepOf('L1') });
 
   console.log('E. no estimator anywhere → nobody told (open to all)');
   const sE = SMS.length;

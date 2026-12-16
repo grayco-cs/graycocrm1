@@ -70,7 +70,7 @@ const lay = await A.ev(vis => {
   const v = eval(vis);
   return { bar: v('#gas-bar [data-gas]'), mok: v('#gas-bar #mok-btn'), tabs: v('#gck-root .gck-tabs .gck-tab'), more: v('#gas-more button'), lump: v('#gck-root .gc-lumpbar button'),
     tools: v('#gck-root .gck-tools > button, #gck-root .gck-tools > label, #gck-root .gck-tools > a, #gck-root .gck-tools [data-mn], #gck-root [data-ss-open], #gck-root .gc-bulkdrop-btn'),
-    other: v('#gck-root button').filter(t => !/^(⬆ Upload from QuickBooks|✅ Match & approve|Needs a match|Money in \/ Payments|Invoices|Bills|More tools)/.test(t)), key: Object.keys(localStorage).filter(k => /^gc_acct_more_/.test(k)) };
+    other: v('#gck-root button').filter(t => !/^(⬆ Upload from QuickBooks|✅ Match & approve|Needs a match|Money in \/ Payments|Invoices|Bills|More tools|🏪 Supplier accounts|💵 Pay back)/.test(t)),   /* patches SUPPLIERS / PAYBACK put their own buttons in the top bar */ key: Object.keys(localStorage).filter(k => /^gc_acct_more_/.test(k)) };
 }, vis.toString());
 ok(lay.bar.length === 5 && /Upload from QuickBooks/.test(lay.bar[0]) && lay.bar[1] === 'Money in / Payments' && lay.bar[2] === 'Invoices' && lay.bar[3] === 'Bills' && /More tools ▾/.test(lay.bar[4]) && lay.mok.length === 1 && /✅ Match & approve/.test(lay.mok[0]), 'L1 the top shows only: ⬆ Upload from QuickBooks · ✅ Match & approve (N) · Money in / Payments · Invoices · Bills · More tools ▾ (patch MATCHOK: ✅ Match & approve replaces Needs a match)', lay);
 ok(!lay.tabs.length && !lay.more.length && !lay.lump.length && !lay.tools.length, 'L2 everything else is folded under More tools (tabs, card / bank import, statements, bulk drop, lump-sum bar)', lay);

@@ -31,8 +31,9 @@ try {
   ok(b && b.v === '40' && b.w === '40%', 'a Bidding job at 40 % stays 40 %', b);
   ok(d && b && !d.coVis && !b.coVis, 'no 🏢 ▾ on the Projects rows', { d, b });
   /* STATUS → completed on the Active row */
-  await c.ev(() => { const tr = [...document.querySelectorAll('#root table[data-gcx-projects] tbody tr')].find(r => r.children[1] && r.children[1].textContent.includes('Active Porch'));
-    const sel = tr.querySelector('select'); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(sel, 'completed'); sel.dispatchEvent(new Event('change', { bubbles: true })); });
+  /* STAFFCLOSE (owner 12/15) / PMCLOSEOUT (12/14): a done status sticks only from a person's own (trusted) input — an admin's
+     click on the STATUS menu closes the job out; a script-dispatched change is treated as an automation and put back. So: a real select. */
+  await c.page().locator('#root table[data-gcx-projects] tbody tr', { hasText: 'Active Porch' }).first().locator('select').first().selectOption('completed');
   const p2 = await H.waitFor(c, () => { const p = window._crm.projects.find(x => x.id === 'P2'); return p && p.status === 'completed' && p.pct === 100 ? 1 : 0; }, null, 10000).catch(() => 0);
   ok(!!p2, 'STATUS → Completed saves pct 100 on the job', await c.ev(() => { const p = window._crm.projects.find(x => x.id === 'P2'); return p && { st: p.status, pct: p.pct }; }));
   await H.sleep(4000);
@@ -44,6 +45,7 @@ try {
   const a = await cell('Active Porch');
   ok(a && a.v === '100' && a.w === '100%', 'the row now shows 100 % and a full bar', a);
   /* patch-path writes of a done status carry 100 */
+  await c.page().mouse.click(2, 2);   /* STAFFCLOSE: the admin's own click just before (a patch with no person behind it is an automation and is put back) */
   const pp = await c.ev(async () => { await window._gcxPatchJob('P1', { status: 'closed' }, 'test'); await new Promise(r => setTimeout(r, 600)); const p = window._crm.projects.find(x => x.id === 'P1'); return p && { st: p.status, pct: p.pct }; });
   ok(pp && pp.st === 'closed' && pp.pct === 100, 'a _gcxPatchJob write of a closed status saves pct 100', pp);
   /* New Project form has it too */

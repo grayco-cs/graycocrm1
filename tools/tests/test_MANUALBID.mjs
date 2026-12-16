@@ -41,7 +41,10 @@ for (const [e, n, r] of [[OWN, 'Wesley Johnson', 'admin'], ['field@grayco-cs.com
   ACC[e] = { pw: 'Pass-' + id, id: 'auth-' + id }; TOK['tk-' + e.split('@')[0]] = e;
 }
 TOK['tok-' + OWN] = OWN;
-const subU = (id, email, name, company, trade) => { putRow('users', id, { id, role: 'sub', approved: true, email, name, company, trades: [trade], authUserId: 'auth-' + id, emailVerifiedAt: ago(500) }, { user_id: id, email }); TOK['tk-' + id] = email; ACC[email] = { pw: 'Sub-' + id, id: 'auth-' + id }; };
+const subU = (id, email, name, company, trade) => { putRow('users', id, { id, role: 'sub', approved: true, email, name, company, trades: [trade], authUserId: 'auth-' + id, emailVerifiedAt: ago(500) }, { user_id: id, email }); TOK['tk-' + id] = email; ACC[email] = { pw: 'Sub-' + id, id: 'auth-' + id };
+  /* patch PLANDLHOT (owner 12/14): a bid is accepted / awarded only once the sub's papers are on file — these made-up subs have theirs */
+  putRow('subdocs', id, { items: [{ id: id + '_w9', type: 'w9', label: 'W-9', fileName: 'w9.pdf', uploadedAt: ago(500) }, { id: id + '_gl', type: 'insurance_general', label: 'GL', fileName: 'gl.pdf', expirationDate: DAY(365), uploadedAt: ago(500) },
+    { id: id + '_wc', type: 'insurance_workers_comp', label: 'WC', fileName: 'wc.pdf', expirationDate: DAY(365), uploadedAt: ago(500) }] }, { user_id: id }); };
 subU('u_plumb', 'dan@demoplumb.test', 'Dan Drain', 'Demo Plumbing LLC', 'Plumbing');
 subU('u_hvac', 'hal@coolbreeze.test', 'Hal Heat', 'Cool Breeze HVAC', 'HVAC');
 subU('u_elec', 'ed@brightelec.test', 'Ed Volt', 'Bright Electric', 'Electrical');

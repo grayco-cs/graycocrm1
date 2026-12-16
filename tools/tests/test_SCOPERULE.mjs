@@ -11,12 +11,13 @@
 // Usage: node tools/tests/test_SCOPERULE.mjs <dir with index.html>   (GC_HARNESS = harness_N.mjs, GC_JSZIP = jszip 3.10.1 dist)
 // Made-up data only; nothing leaves the machine.
 import { pathToFileURL } from 'url';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 import path from 'path';
 import fs from 'fs';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const build = path.resolve(process.argv[2] || path.join(path.dirname(new URL(import.meta.url).pathname), '../..'));
-const SHOTS = process.env.GC_SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/scoperule';
+const SHOTS = process.env.GC_SHOTS || P3.shots('scoperule');
 fs.mkdirSync(SHOTS, { recursive: true });
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 900) : '')); } };
 const SUBS = [{ id: 's1', company: 'ABC Drywall LLC', name: 'Al Brown' }, { id: 's2', company: 'Drywall Inc' }, { id: 's3', company: 'Ridgeline Framing' }];
@@ -70,7 +71,7 @@ console.log('C. docpost.js: who a posted scope of work is for');
 /* ══ D. the CRM ══ */
 console.log('D. the CRM: 📦 Import');
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
-const JSZIP_FILE = process.env.GC_JSZIP || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/jsz/package/dist/jszip.min.js';
+const JSZIP_FILE = process.env.GC_JSZIP || P3.JSZIP;
 const H = await import(pathToFileURL(HARNESS).href);
 const JSZip = require(JSZIP_FILE);
 const sleep = H.sleep;

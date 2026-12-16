@@ -45,7 +45,7 @@ putRow('jobs', RIV, { id: RIV, title: 'Riverside Warehouse Demo', status: 'open'
 putRow('invites', 'inv_ann', { id: 'inv_ann', jobId: COR, email: SUB.email, usedAt: ago(300), usedBy: SUB.id }, { job_id: COR, email: SUB.email });
 putRow('bids', 'b_ann', { id: 'b_ann', jobId: COR, userId: SUB.id, userName: SUB.name, userCompany: SUB.company, userEmail: SUB.email, amount: 47900, trade: 'Drywall', scope: 'Drywall', docs: [], submittedAt: ago(100) }, { job_id: COR, user_id: SUB.id });
 
-const PW = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+const PW = require('playwright') /* from NODE_PATH (was an old session folder) */;
 const errs = []; let dialogs = 0;
 const text = (p, sel) => p.evaluate(s => { const e = document.querySelector(s); return e ? e.innerText : ''; }, sel);
 async function openJob(P, title){ await P.waitForSelector('h3:has-text("' + title + '")', { timeout: 30000 }); await P.click('h3:has-text("' + title + '")'); await P.waitForSelector('text=Plans & Documents', { timeout: 20000 }); }

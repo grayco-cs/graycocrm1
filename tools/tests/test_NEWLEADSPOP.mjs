@@ -17,7 +17,8 @@ const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/h
 const build = process.argv[2]; if (!build) { console.error('usage: node test_NEWLEADSPOP.mjs <build-dir>'); process.exit(2); }
 const L = await import(pathToFileURL(path.join(build, 'tools/qa/qa_lib.mjs')).href);
 const H = await import(pathToFileURL(HARNESS).href);
-const snapDir = process.env.QA_SNAP || L.latestSnap(SCR + '/qa/snap'); if (!snapDir) { console.error('no snapshot (node tools/qa/snapshot.mjs ' + SCR + '/qa/snap)'); process.exit(2); }
+/* no QA_SNAP: a snapshot of a MADE-UP company (lib/slice2/mirror_seed.mjs) with an estimator, never the live data */
+const snapDir = process.env.QA_SNAP || L.latestSnap((await import('./lib/slice2/mirror_seed.mjs')).writeSnapRoot({ users: [{ id: 'u-est2', name: 'Demo Estimator Two', email: 'estimator@grayco-cs.com', role: 'Estimator', active: true }] })); if (!snapDir) { console.error('no snapshot (node tools/qa/snapshot.mjs ' + SCR + '/qa/snap)'); process.exit(2); }
 const snap = L.readSnap(snapDir);
 let pass = 0, fail = 0; const ok = (m, c, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 600) : '')); } };
 const sleep = H.sleep;

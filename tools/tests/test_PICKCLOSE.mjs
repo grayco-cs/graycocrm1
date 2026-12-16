@@ -2,16 +2,21 @@
 // to ◫ Projects, Escape and a click outside; it is never left on the page, and picking a job still works.
 // Needs the scratch harness S/wN/harness_N.mjs (playwright from S/node_modules) and S/GrayCo_CLEAN_DATA_2026-10-16.json.
 const S0 = process.env.GC_SCRATCH || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const { computer, sleep, SP, seedCloudFromBackup, waitFor, resetCloud, ACCOUNTS, cset } = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
+const { computer, sleep, signIn, waitFor, resetCloud, ACCOUNTS, cset, cloud } = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const build = process.argv[2], email = 'wjohnson@grayco-cs.com';
-resetCloud(); const bk = seedCloudFromBackup(SP + '/GrayCo_CLEAN_DATA_2026-10-16.json');
+resetCloud();
+/* was a backup of the company data (GrayCo_CLEAN_DATA_*.json in an old session folder): now a MADE-UP company with 25 jobs, some
+   with "600" in the address / name so typing 600 in a job list finds several (lib/slice2/mirror_seed.mjs + made-up jobs) */
+const SEEDJOBS = Array.from({ length: 25 }, (_, i) => ({ id: 'PJ' + (i + 1), name: 'Demo Job ' + (i + 1), client: 'Demo Client ' + (i + 1), address: (i % 4 === 0 ? 600 + i : 100 + i) + ' Demo Street, Memphis, TN 381' + String(10 + i).slice(-2), status: 'Active', type: 'Residential', pm: 'Demo PM', contract: 10000 + i * 100, created: '2026-09-01', savedAt: '2026-10-01T12:00:00Z', updatedAt: '2026-10-01T12:00:00Z' }));
+for (const r of (await import('./lib/slice2/mirror_seed.mjs')).seedRows({ projects: SEEDJOBS })) cloud.set(r.key, r);
+const bk = { idb: { expenses: cloud.get('expenses').value } };
 /* an unsorted text (Messages) and an expense with no job (Expenses to Approve / To Match) */
 cset('gc_job_messages', JSON.stringify([{ id: 'm-pc-1', pid: '', text: 'Can you come look at the porch?', authorName: 'Texter', at: '2026-10-29T15:00:00Z', dir: 'in', smsFrom: '6015550123' }]));
 { const idb = bk.idb || bk.data || bk; const ex = (Array.isArray(idb.expenses) ? idb.expenses : []).concat([{ id: 'EXP-PC-1', amt: 123.45, amount: 123.45, payee: 'Lowes', description: 'PICKCLOSE lumber', category: 'Materials', date: '2026-10-29', createdAt: '2026-10-29T12:00:00Z' }]); cset('expenses', ex); }
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m); } };
 const c = await computer('PC', { build }); const p = c.page(); const errs = []; p.on('pageerror', e => errs.push(String(e)));
 await p.goto('https://app.local/index.html'); await sleep(2500);
-if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw); await sleep(300); await p.locator('#gc-auth-submit').click(); }
+await signIn(c, email);   /* the harness's sign-in (its accounts have no stored password) */
 await waitFor(c, () => (window._crm && window._crm.projects || []).length > 20, null, 120000, 300); await sleep(6000);
 
 const pickers = () => p.evaluate(() => [...document.querySelectorAll('#_gcOnePicker,._gcSelPop')].filter(e => e.isConnected && getComputedStyle(e).display !== 'none').map(e => (e.querySelector('input') || {}).value || ''));

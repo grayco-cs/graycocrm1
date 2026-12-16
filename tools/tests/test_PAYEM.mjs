@@ -10,7 +10,7 @@ const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/h
 const H = await import(pathToFileURL(HARNESS).href);
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_PAYEM.mjs <dir with index.html>'); process.exit(2); }
-const SHOTS = (process.argv[3] || process.env.SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/payem_shots').replace(/\/?$/, '/');
+const SHOTS = (process.argv[3] || process.env.SHOTS || (process.env.TMPDIR || '/tmp') + '/payem_shots').replace(/\/?$/, '/');   // screenshots: the temp folder
 fs.mkdirSync(SHOTS, { recursive: true });
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 240) : '')); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 700) : '')); } };
 const sleep = H.sleep;

@@ -119,7 +119,9 @@ console.log('\nA. automatic sources: only a NEW addendum, a date not passed — 
 let base = Object.assign({}, item, { bidDue: NEW + 'T14:00', addendumCount: 1, addenda: [{ n: 1 }], history: [] });
 up = IB._lib.upsert([Object.assign({}, base)], { id: 'add2', title: 'Sample Clinic Reroof', bidDue: NEW2 + 'T14:00', addendum: 2, source: 'email' });
 let ia = up.items.find(x => x.id === 'LI_dx');
-ok('A1 a NEW addendum (#2) with a later date moves it — stamped as the addendum (bidDueAt / bidDueBy / bidDueAddendum), logged, reported for the staff note', ia.bidDue === NEW2 + 'T14:00' && ia.bidDueBy === 'Addendum #2' && ia.bidDueAddendum === 2 && Date.parse(ia.bidDueAt) > Date.now() - 60e3 && ia.bidDueWas === NEW + 'T14:00' && up.dueMove && up.dueMove.manual === true && (ia.history || []).some(h => /Addendum #2/.test(h.text) && /replaces the date a person set/.test(h.text)), { ia, dm: up.dueMove });
+/* patch BIDDATE (owner 12/14): "a staff correction always wins" — a bid date a person set or confirmed is NOT moved by a new addendum
+   any more; the date is kept, the lead is flagged and the history says why, so staff check the addendum themselves. */
+ok('A1 a NEW addendum (#2) with a later date on a person-set date: the person\'s date is kept (BIDDATE 12/14), the lead flagged for staff, the history says so', ia.bidDue === NEW + 'T14:00' && ia.bidDueManual === true && /Addendum #2/.test(ia.flag || '') && !up.dueMove && (ia.history || []).some(h => /Addendum #2/.test(h.text) && /Kept bid due/.test(h.text) && /a person set or confirmed/.test(h.text)), { ia, dm: up.dueMove });
 up = IB._lib.upsert([Object.assign({}, base)], { id: 'add3', title: 'Sample Clinic Reroof', bidDue: OLD + 'T14:00', addendum: 3, source: 'email' });
 ia = up.items.find(x => x.id === 'LI_dx');
 ok('A2 a new addendum whose date has already passed does not move it (logged)', ia.bidDue === NEW + 'T14:00' && !up.dueMove && (ia.history || []).some(h => /has passed/.test(h.text)), ia.history);

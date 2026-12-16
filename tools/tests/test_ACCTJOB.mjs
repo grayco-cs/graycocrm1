@@ -151,9 +151,12 @@ await click('main .gcacct [data-acct-a="splitask"][data-wo="WO-4"]'); await slee
 const conf = await A.ev(() => { const c = document.querySelector('main .gcacct [data-acct-conf="WO-4"]'); return c ? { t: c.innerText, box: !!c.querySelector('[data-acct-moveinv]') } : null; });
 ok('B13 ↗ Split into its own job → an inline confirm (no pop-up) with "Also move its unpaid invoice … ($650.00)"', conf && /Make “Replace all stair treads” its own job\?/.test(conf.t) && conf.box && /\$650\.00/.test(conf.t), conf);
 await A.ev(() => { document.querySelector('main .gcacct [data-acct-conf="WO-4"] [data-acct-moveinv]').checked = true; });
-await click('main .gcacct [data-acct-conf="WO-4"] [data-acct-a="split"]'); await sleep(1500);
+await click('main .gcacct [data-acct-conf="WO-4"] [data-acct-a="split"]');
+/* wait for the split to land (poll, not a fixed sleep) */
+await H.waitFor(A, () => { const p = (window._crm.projects || []).find(x => x.id === 'P_ACCT'); const w = p && (p.workOrders || []).find(x => x.id === 'WO-4'); return !!(w && w.movedTo && (window._crm.projects || []).some(x => x.id === w.movedTo.pid)); }, null, 15000);
 j = await job('P_ACCT'); const w4 = j.workOrders.find(w => w.id === 'WO-4');
 const nj = w4 && w4.movedTo ? await job(w4.movedTo.pid) : null;
+if (!nj) console.log('   (split: WO-4 is ' + JSON.stringify(w4).slice(0, 400) + ')');
 const inv4 = await A.ev(() => JSON.parse(JSON.stringify((window._crm.invoices || []).find(i => i.woId === 'WO-4') || null)));
 ok('B14 a new normal job: same customer, address (+ Bldg C), PM; linked back to WO-4; not an account', nj && nj.client === ACCT0.client && /100 Annandale Pkwy.*Bldg C/.test(nj.address) && nj.pm === 'Demo PM' && nj.fromWorkOrder.woId === 'WO-4' && nj.fromWorkOrder.pid === 'P_ACCT' && !nj.acctJob, nj);
 ok('B15 WO-4 kept as "moved to job …" (archived, never deleted); its unpaid invoice moved to the new job (ticked)', w4.movedTo && w4.archived === true && j.workOrders.length === 4 && inv4.pid === nj.id && inv4.movedFrom.pid === 'P_ACCT', { w4, inv4: inv4 && inv4.pid });

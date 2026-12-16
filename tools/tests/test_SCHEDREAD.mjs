@@ -13,15 +13,16 @@
 //   · an Estimator gets no button and cannot read; no texts / e-mails, no pop-ups, no page errors.
 // Usage: node test_SCHEDREAD.mjs <dir with index.html>  (GC_HARNESS, GC_JSZIP = jszip 3.10.1 dist; screenshots to GC_SHOTS)
 import { pathToFileURL } from 'url';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
 const require = createRequire(import.meta.url);
 const SP = '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
-const JSZIP_FILE = process.env.GC_JSZIP || SP + '/jsz/package/dist/jszip.min.js';
-const SHOTS = process.env.GC_SHOTS || SP + '/schedread';
-const H2P_FILE = process.env.GC_H2P || SP + '/libs/html2pdf.js-0.10.1/package/dist/html2pdf.bundle.min.js';
+const JSZIP_FILE = process.env.GC_JSZIP || P3.JSZIP;
+const SHOTS = process.env.GC_SHOTS || P3.shots('schedread');
+const H2P_FILE = process.env.GC_H2P || P3.H2P;
 const H = await import(pathToFileURL(HARNESS).href);
 const JSZip = require(JSZIP_FILE);
 const build = path.resolve(process.argv[2] || '.');

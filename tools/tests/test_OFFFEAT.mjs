@@ -8,7 +8,7 @@
 import { computer, sleep, SP, seedCloudFromBackup, waitFor, resetCloud, ACCOUNTS, cset, cget } from './lib/wN/harness_N.mjs';
 import fs from 'fs';
 const build = process.argv[2] || '.', email = 'wjohnson@grayco-cs.com';
-const MIRROR = process.env.OFFFEAT_MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/kvnow.json';
+const MIRROR = process.env.OFFFEAT_MIRROR || ''   /* optional: only when someone passes a mirror (no old session folder) */;
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m); } };
 const arrOf = v => { if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } } if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } } return Array.isArray(v) ? v : []; };
 const T0 = new Date(); const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');

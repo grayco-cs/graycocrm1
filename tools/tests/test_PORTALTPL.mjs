@@ -20,9 +20,11 @@ const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/h
 const H = await import(pathToFileURL(HARNESS).href);
 const build = path.resolve(process.argv[2] || '.');
 const SHOTS = process.argv[3] || '';
-const VENDOR = process.env.GC_VENDOR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/vendor';
-const H2P = path.join(VENDOR, 'html2pdf.js-0.10.1/package/dist/html2pdf.bundle.min.js');
-const PDFJS = path.join(VENDOR, 'pdfjs-dist-3.11.174/package/build');
+/* the libraries from the test folder's vendored copies (tools/tests/lib/slice3/vendor), not an old session folder; GC_VENDOR = the old npm layout */
+const VENDOR = process.env.GC_VENDOR || '';
+const LIBV = path.join(path.dirname(new URL(import.meta.url).pathname), 'lib/slice3/vendor');
+const H2P = VENDOR ? path.join(VENDOR, 'html2pdf.js-0.10.1/package/dist/html2pdf.bundle.min.js') : path.join(LIBV, 'html2pdf.bundle.min.js');
+const PDFJS = VENDOR ? path.join(VENDOR, 'pdfjs-dist-3.11.174/package/build') : path.join(LIBV, 'pdfjs-3.11.174');
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 700) : '')); } };
 const sleep = H.sleep;
 const ago = d => new Date(Date.now() - d * 864e5).toISOString();

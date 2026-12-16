@@ -27,11 +27,11 @@
 // Exit 0 = PASS.
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url'; import { createRequire } from 'module';
 const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const SHOTS = process.env.SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const H = await import(pathToFileURL(process.env.GC_HARNESS || SP + '/wUPG/harness.mjs').href);
+const SHOTS = process.env.SHOTS || (process.env.TMPDIR || '/tmp') + '';   // screenshots: the temp folder
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs' /* was the old session folder's wUPG harness (same API) */).href);
 const { computer, sleep, cloud, ACCOUNTS, waitFor } = H;
-const BUILD = process.argv[2] && path.resolve(process.argv[2]), MIRROR = process.argv[3];
-if (!BUILD || !MIRROR) { console.error('usage: node test_MKTGATE.mjs <build-dir> <mirror.json>'); process.exit(2); }
+const BUILD = process.argv[2] && path.resolve(process.argv[2]), MIRROR = process.argv[3] || (await import('./lib/slice2/mirror_seed.mjs')).writeSeed('mktgate');
+if (!BUILD) { console.error('usage: node test_MKTGATE.mjs <build-dir> <mirror.json>'); process.exit(2); }
 process.env.FN_TIMEOUT = process.env.FN_TIMEOUT || '12000';
 const B = await import(pathToFileURL(path.join(path.dirname(new URL(import.meta.url).pathname), 'officefix_bridge.mjs')).href);
 const PARTS = String(process.env.PARTS || 'A,B,C,D').split(','), CLICKS = +(process.env.CLICKS || 30);
@@ -40,7 +40,7 @@ const MM = 'malcolm@adventuresmedia.com', MMNAME = 'Malcolm Lane', RANDOM = 'som
 let fails = 0; const T = []; const ok = (c, m, extra) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (extra !== undefined ? '  ' + JSON.stringify(extra).slice(0, 500) : '')); T.push({ c: !!c, m }); if (!c) fails++; };
 process.on('unhandledRejection', e => console.log('     (unhandled rejection: ' + String(e && e.message || e).slice(0, 160) + ')'));
 
-const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));
+const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));   /* no mirror given: a small MADE-UP company (lib/slice2/mirror_seed.mjs) — never a copy of the live data */
 function loadCloud(){ cloud.clear(); for (const r of rows) cloud.set(r.key, { key: r.key, value: r.value !== undefined ? r.value : r.v, updated_at: r.updated_at }); }
 loadCloud();
 const STAFF = [

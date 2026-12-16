@@ -13,7 +13,7 @@ const require = createRequire(import.meta.url);
 const W = await import('./qaa_world.mjs');
 const { DB, ACC, putRow, CALLS } = W;
 const BUILD = path.resolve(process.argv[2] || '.');
-const SHOT = process.argv[3] || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/shots/jobfilt_1.png';
+const SHOT = process.argv[3] || ((process.env.TMPDIR || '/tmp') + '/gc-shots/shots/jobfilt_1.png') /* was an old session folder */;
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 900) : '')); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const until = async (f, ms = 15000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { let v; try { v = await f(); } catch (e) { v = null; } if (v) return v; await sleep(250); } return null; };
@@ -43,7 +43,7 @@ const JOBS = [
 ];
 JOBS.forEach(([id, title, x]) => putRow('jobs', id, Object.assign({ id, title, address: '1 Demo St, Demo TN' }, base, x), { job_id: id }));
 
-const PW = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+const PW = require('playwright') /* from NODE_PATH (was an old session folder) */;
 const errs = []; let dialogs = 0;
 async function newPage(ctx, tag){
   const p = await ctx.newPage();

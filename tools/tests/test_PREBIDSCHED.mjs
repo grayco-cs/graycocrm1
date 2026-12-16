@@ -9,11 +9,12 @@
 //   · the year tabs: a mistyped "0226-…" date makes no "226" tab; no page errors, no dialogs.
 // Usage: node tools/tests/test_PREBIDSCHED.mjs <build-dir>   (GC_HARNESS = the offline harness)
 import path from 'path'; import fs from 'fs'; import { pathToFileURL } from 'url';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const { computer, signIn, sleep, cset, cget, resetCloud, waitFor, ACCOUNTS } = H;
 const BUILD = path.resolve(process.argv[2] || '.');
-const SHOTS = '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/prebid/';
+const SHOTS = P3.shots('prebid') + '/';
 fs.mkdirSync(SHOTS, { recursive: true });
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 900) : '')); } };
 const O1 = 'wjohnson@grayco-cs.com', O2 = 'ngray@grayco-cs.com', PM = 'pm@grayco-cs.com', EST = 'sbiffle@grayco-cs.com';
@@ -29,8 +30,11 @@ cset('projects', []);
 const L = (id, o) => Object.assign({ id, stage: 'New Lead', createdAt: at0, updatedAt: at0, leadKind: 'Commercial', source: 'BuildingConnected' }, o);
 cset('leads', [
   L('LHP', { name: 'Region 1 Herb Parsons Lake Concession Building', priority: 10, preBid: '2027-01-07T10:00', preBidLocation: 'Demo Lake Park, 100 Demo Lake Rd', preBidMandatory: false, bidDue: '2027-01-21T14:00' }),
-  L('LBI', { name: 'Demo Birch Depot Repairs', priority: 4, preBid: '2027-01-12T14:00', preBidLocation: 'Birch site trailer', preBidMandatory: true }),
-  L('LCE', { name: 'Demo Cedar Annex', priority: 3, preBid: '2027-01-14', address: '30 Demo Cedar Hall', preBidMandatory: false }),
+  /* P10SCHED (owner 12/14): only Priority 10 bids (or a pre-bid an owner answered) are on the owners' auto schedule → Birch / Cedar are 10s now;
+     MANDFIX: "MANDATORY" only when the bid's own words say so (Birch's description does), never from the Priority or a bare flag */
+  L('LBI', { name: 'Demo Birch Depot Repairs', priority: 10, preBid: '2027-01-12T14:00', preBidLocation: 'Birch site trailer', preBidMandatory: true, description: 'A mandatory pre-bid meeting will be held at the Birch site trailer. Attendance is required to bid.' }),
+  L('LCE', { name: 'Demo Cedar Annex', priority: 10, preBid: '2027-01-14', address: '30 Demo Cedar Hall', preBidMandatory: false }),
+  L('LLO', { name: 'Demo Laurel Low Priority', priority: 4, preBid: '2027-01-13T09:00', preBidLocation: 'Laurel site', bidDue: '2027-01-22' }),
   L('LDO', { name: 'Demo Dogwood Lost Bid', priority: 9, stage: 'Lost', preBid: '2027-01-15T09:00' }),
   L('LEL', { name: 'Demo Elm Archived Bid', priority: 10, archived: true, preBid: '2027-01-16T09:00', bidDue: '2027-01-25' }),
   L('LPI', { name: 'Demo Pine Due Only', priority: 10, bidDue: '2027-01-20' }),
@@ -38,14 +42,14 @@ cset('leads', [
 cset('schedule', [
   { id: 'S_OWN1', title: 'Owner own meeting', date: '2027-01-07', time: '08:00', type: 'meeting', scope: 'company', by: nm(O1), assignee: nm(O1) },
   { id: 'SCH_prebid_srv1', source: 'prebid', prebidKey: 'lead:LBI', leadId: 'LBI', title: 'Pre-bid meeting — Demo Birch Depot Repairs (MANDATORY)', date: '2027-01-12', time: '14:00', mandatory: true, type: 'meeting', scope: 'company', by: 'Pre-bid meetings', assignee: nm(O2), address: 'Birch site trailer' },
-  { id: 'SCH_prebid_srv2', source: 'prebid', prebidKey: 'bid:BJ9', bidJobId: 'BJ9', title: 'Pre-bid meeting — Demo Fir Bid Portal Job', date: '2027-01-19', time: '08:30', mandatory: false, type: 'meeting', scope: 'company', by: 'Pre-bid meetings', assignee: nm(PM), address: 'Fir site gate', link: 'https://bids.example.test/?open=BJ9' },
+  { id: 'SCH_prebid_srv2', source: 'prebid', prebidKey: 'bid:BJ9', bidJobId: 'BJ9', title: 'Pre-bid meeting — Demo Fir Bid Portal Job', date: '2027-01-19', time: '08:30', mandatory: false, type: 'meeting', scope: 'company', by: 'Pre-bid meetings', assignee: nm(PM), address: 'Fir site gate', prebidPrio: 10 /* P10SCHED: server-only rows show for 10s */, link: 'https://bids.example.test/?open=BJ9' },
   { id: 'S_TYPO', title: 'Typo date item', date: '0226-03-04', time: '09:00', scope: 'company', by: nm(O1), assignee: nm(O1) }]);
 
 const OPEN = [];
 try {
   const c = await computer('owner1', { build: BUILD, viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 2 }); OPEN.push(c);
   await signIn(c, O1, 15000);
-  await waitFor(c, () => typeof window._setView === 'function' && !!window._gcPrebidSched && !!window._gcPreBidCore && (window._crm && window._crm.leads || []).length >= 7 && (window._crm.schedule || []).length >= 4 && (window._crm.users || []).length >= 4, null, 120000);
+  await waitFor(c, () => typeof window._setView === 'function' && !!window._gcPrebidSched && !!window._gcPreBidCore && (window._crm && window._crm.leads || []).length >= 8 && (window._crm.schedule || []).length >= 4 && (window._crm.users || []).length >= 4, null, 120000);
   await sleep(4000);
   const owners = await c.ev(() => window._gcPrebidSched.owners());
   ok(owners.length === 2 && owners.includes('Wesley Johnson') && owners.includes('Nick Gray'), 'the owners come from the staff list by role (Admin / owner)', owners);
@@ -63,16 +67,16 @@ try {
   await clickBtn(/^👤 My Schedule/); await sleep(500); await goJan();
   let R = await rows();
   const hp = find(R, /^Pre-bid: Region 1 Herb Parsons Lake Concession Building/)[0];
-  ok(!!hp && hp.time === '10:00' && hp.tags.includes('mand') && hp.tags.includes('both') && /⚠ MANDATORY/.test(hp.title) && /👥 Both owners/.test(hp.title) && hp.map && /Demo%20Lake%20Park/.test(hp.mapQ),
-    'Herb Parsons (Priority 10): "Pre-bid: …" Jan 7 10:00 with the place, ⚠ MANDATORY (priority) and 👥 Both owners', hp);
+  ok(!!hp && hp.time === '10:00' && !hp.tags.includes('mand') && hp.tags.includes('unk') && hp.tags.includes('both') && !/⚠ MANDATORY/.test(hp.title) && /Pre-bid \(not stated\)/.test(hp.title) && /👥 Both owners/.test(hp.title) && hp.map && /Demo%20Lake%20Park/.test(hp.mapQ),
+    'Herb Parsons (Priority 10, nothing says mandatory): "Pre-bid: …" Jan 7 10:00 with the place, "Pre-bid (not stated)" (MANDFIX: Priority no longer means MANDATORY) and 👥 Both owners', hp);
   const bi = find(R, /^Pre-bid: Demo Birch/);
-  ok(bi.length === 1 && bi[0].tags.includes('mand') && !R.some(r => /^Pre-bid meeting — Demo Birch/.test(r.title)), 'Birch (Priority 4, the record says mandatory): ⚠ MANDATORY, shown once (the server\'s own row for it is folded in)', bi);
+  ok(bi.length === 1 && bi[0].tags.includes('mand') && !R.some(r => /^Pre-bid meeting — Demo Birch/.test(r.title)), 'Birch (the bid\'s words say mandatory): ⚠ MANDATORY, shown once (the server\'s own row for it is folded in)', bi);
   const ce = find(R, /^Pre-bid: Demo Cedar/)[0];
-  ok(!!ce && !ce.tags.includes('mand') && ce.tags.includes('both') && ce.map, 'Cedar (Priority 3, not mandatory): shown, no MANDATORY flag, the lead\'s address on the map', ce);
+  ok(!!ce && !ce.tags.includes('mand') && ce.tags.includes('both') && ce.map, 'Cedar (Priority 10, not mandatory): shown, no MANDATORY flag, the lead\'s address on the map', ce);
   const due = find(R, /^Bid due: Region 1 Herb Parsons/)[0], due2 = find(R, /^Bid due: Demo Pine/)[0];
   ok(!!due && due.time === '14:00' && due.tags.includes('fyi') && due.tags.includes('both') && !due.tags.includes('mand') && /dashed/.test(due.border), 'Priority 10: "Bid due: …" at the due time, FYI · not a meeting (dashed, grey)', due);
   ok(!!due2 && due2.time === 'All day', 'Priority 10 with a due date only: "Bid due: Demo Pine Due Only" all day', due2);
-  ok(!R.some(r => /Dogwood|Elm|Oak|Bid due: Demo Cedar|Bid due: Demo Birch/.test(r.title)), 'lost / archived / not-bidding leads drop off; no bid-due line below Priority 10', R.map(r => r.title));
+  ok(!R.some(r => /Dogwood|Elm|Oak|Laurel/.test(r.title)), 'lost / archived / not-bidding leads drop off; a Priority 4 lead puts no pre-bid / bid-due on the owners\' schedule (P10SCHED owner 12/14)', R.map(r => r.title));
   const fir = find(R, /^Pre-bid: Demo Fir Bid Portal Job/)[0];
   ok(!!fir && fir.time === '08:30' && fir.tags.includes('both') && !R.some(r => /^Pre-bid meeting — Demo Fir/.test(r.title)), 'a bid portal job only the server knows: "Pre-bid: Demo Fir Bid Portal Job" for both owners', fir);
   ok(R.some(r => r.title === 'Owner own meeting'), 'the owner\'s own schedule item is still there');

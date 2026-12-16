@@ -6,6 +6,7 @@
 //  B. the sub portal (phone 390 × 844, Chromium): the real server behind the page; the bid list (p-bidjobs / p-bid-save) faked.
 //  C. the CRM (offline harness, fake bid-hub): the 📊 All bids view's scope compare and the estimate it writes.
 import fs from 'fs'; import path from 'path'; import crypto from 'crypto';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 /* a weekday 10 AM Central clock (Mon Dec 7 2026 16:00 UTC; time still moves) on the server side: the sub's text is never held for the
@@ -22,7 +23,7 @@ Object.assign(process.env, { SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_K
 delete process.env.RESEND_API_KEY; delete process.env.VAPID_PUBLIC_KEY; delete process.env.ANTHROPIC_API_KEY; delete process.env.TWILIO_ACCOUNT_SID;
 const now = () => new Date().toISOString();
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
-const PWDIR = process.env.PLAYWRIGHT_DIR || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules/playwright';
+const PWDIR = process.env.PLAYWRIGHT_DIR || P3.PLAYWRIGHT;
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');
 
 /* ═════ the made-up CRM ═════ */

@@ -4,6 +4,7 @@
 // the material list, sends a material quote with line items; the admin sees it under "Material quotes" and accepts it; the supplier's
 // My Quotes says Accepted; Suppliers → the likely CRM vendor match (e-mail) → Link it; the supplier's My Work shows the sent PO and bill.
 import path from 'path'; import fs from 'fs'; import { createRequire } from 'module';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 const require = createRequire(import.meta.url);
 const W = await import('./qaa_world.mjs');
 const { DB, ACC, putRow, rowData, rowsOf } = W;
@@ -28,7 +29,7 @@ const job = (id, x) => putRow('jobs', id, Object.assign({ id, status: 'open', vi
 job('J_MAT', { title: 'School HVAC Demo', address: '1 Demo Rd', tradeScopes: [{ id: 't1', trade: 'HVAC', scope: 'Labour scope text' }] });
 job('J_LAB', { title: 'Labour Only Demo' });
 
-const { chromium } = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+const { chromium } = require(P3.PLAYWRIGHT);
 const browser = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
 const errs = [];
 const page = async (ctx, url) => { const p = await ctx.newPage(); p.on('pageerror', e => errs.push(String(e.message).slice(0, 200))); p.on('dialog', d => d.accept().catch(() => {})); await p.goto(url || 'https://bids.test/'); return p; };

@@ -9,11 +9,12 @@
 // Usage: node test_ZIPIMPORT.mjs <dir with index.html>   (GC_HARNESS = the offline harness_N.mjs, GC_JSZIP = jszip 3.10.1 dist/jszip.min.js)
 // Made-up data only; nothing leaves the machine.
 import { pathToFileURL } from 'url';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 import fs from 'fs';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
-const JSZIP_FILE = process.env.GC_JSZIP || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/jsz/package/dist/jszip.min.js';
+const JSZIP_FILE = process.env.GC_JSZIP || P3.JSZIP;
 const H = await import(pathToFileURL(HARNESS).href);
 const JSZip = require(JSZIP_FILE);
 const build = process.argv[2];

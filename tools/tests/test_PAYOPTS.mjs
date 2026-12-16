@@ -14,7 +14,7 @@
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const build = path.resolve(process.argv[2] || path.join(path.dirname(new URL(import.meta.url).pathname), '../..'));
-const SHOTS = process.env.GC_SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/shots';
+const SHOTS = process.env.GC_SHOTS || (process.env.TMPDIR || '/tmp') + '/shots';   // screenshots: the temp folder
 try { fs.mkdirSync(SHOTS, { recursive: true }); } catch (e) {}
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 900) : '')); } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));

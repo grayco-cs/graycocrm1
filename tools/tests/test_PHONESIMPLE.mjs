@@ -17,7 +17,7 @@ import fs from 'fs'; import path from 'path'; import os from 'os'; import { exec
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_PHONESIMPLE.mjs <dir with index.html>'); process.exit(2); }
-const SHOTS = process.env.SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/shots/';
+const SHOTS = process.env.SHOTS || (process.env.TMPDIR || '/tmp') + '/shots/';   // screenshots: the temp folder
 const BUDGET = +(process.env.PHONESIMPLE_BUDGET || 300);
 try { fs.mkdirSync(SHOTS, { recursive: true }); } catch (e) {}
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 700) : '')); } };

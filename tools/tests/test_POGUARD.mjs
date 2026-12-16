@@ -25,7 +25,7 @@ const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: path.join(SHOTS, name + '.png'), fullPage: false }).catch(() => {}); };
 const TODAY = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
 const DAY = n => new Date(Date.parse(TODAY + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
-const PWDIR = process.env.PLAYWRIGHT_DIR || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules/playwright';
+const PWDIR = process.env.PLAYWRIGHT_DIR || 'playwright';   // from NODE_PATH (no old session folder)
 
 /* ═════ the made-up CRM ═════ */
 const SUB = { id: 'SUBzedd1', name: 'Zedd Drywall LLC', company: 'Zedd Drywall LLC', contact: 'Zed Zedd', phone: '901-555-0141', email: 'zed@zedddrywall.test', isSub: true, trade: 'Drywall', lang: 'en' };

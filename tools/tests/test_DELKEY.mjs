@@ -1,14 +1,15 @@
-// test_DELKEY.mjs <build-dir> [mirror.json] — patch DELKEY on the live mirror (read-only copy, never committed), as Wesley on
+// test_DELKEY.mjs <build-dir> [mirror.json] — patch DELKEY on made-up seed data, as Wesley on
 // Leads → List: the "Delete this lead?" box opens with the focus on 🗑 Delete (solid red), Esc cancels (the lead stays),
 // Enter deletes (the lead leaves, "Deleted · Undo" shows), Undo brings it back.
-// Env: GC_HARNESS (default scratchpad wN/harness_N.mjs).
+// Env: GC_HARNESS (default tools/tests/lib/slice0/harness_seed.mjs: made-up data).
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url';
 const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/slice0/harness_seed.mjs').href);
 const { computer, sleep, waitFor, resetCloud, ACCOUNTS, cloud, mclick } = H;
-const build = path.resolve(process.argv[2] || '.'), MIRROR = process.argv[3] || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
+const build = path.resolve(process.argv[2] || '.');
 const email = 'wjohnson@grayco-cs.com';
-resetCloud(); for (const r of JSON.parse(fs.readFileSync(MIRROR, 'utf8'))) cloud.set(r.key, { key: r.key, value: r.value !== undefined ? r.value : r.v, updated_at: r.updated_at });
+/* made-up company data (tools/tests/lib/slice0/harness_seed.mjs) in place of the old live-data mirror file */
+H.loadSeed();
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m); } };
 const c = await computer('DK', { build }); const p = c.page();
 await p.goto('https://app.local/index.html'); await sleep(2500);

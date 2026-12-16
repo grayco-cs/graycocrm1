@@ -7,7 +7,7 @@
 //   C. no page errors, no alert / confirm / prompt. Screenshots desktop 1440 + phone 390 (DSF 2).
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url'; import { createRequire } from 'module';
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
-const SHOTS = process.env.SHOTS || '/tmp/claude-0/s/056645135592/scratchpad/night-sched/';
+const SHOTS = process.env.SHOTS || (process.env.TMPDIR || '/tmp') + '/night-sched/'   /* screenshots: the temp folder */;
 process.env.NODE_PATH = process.env.NODE_PATH || '/opt/node-tools/node_modules';
 const { chromium } = createRequire(process.env.NODE_PATH + '/')('playwright');
 const _launch = chromium.launch.bind(chromium);

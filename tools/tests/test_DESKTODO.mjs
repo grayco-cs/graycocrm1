@@ -3,7 +3,7 @@
 //   import buttons can then be clicked; the Desk's own More sheet does not hide it. 1366×768 and 1920×1080. Made-up data, offline.
 import { pathToFileURL } from 'url';
 const SPD = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const HARNESS = process.env.GC_HARNESS || SPD + '/wME/harness.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';   /* the shared offline harness (the old wME copy is gone) */
 const { computer, sleep, waitFor, cset, cget, signIn, cloud } = await import(pathToFileURL(HARNESS).href);
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_MONEY.mjs <dir with index.html>'); process.exit(2); }

@@ -19,7 +19,7 @@ import fs from 'fs';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const build = path.resolve(process.argv[2] || path.join(path.dirname(new URL(import.meta.url).pathname), '../..'));
-const SHOTS = process.env.GC_SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/docshare';
+const SHOTS = process.env.GC_SHOTS || ((process.env.TMPDIR || '/tmp') + '/gc-shots/docshare') /* was an old session folder */;
 fs.mkdirSync(SHOTS, { recursive: true });
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 900) : '')); } };
 
@@ -81,7 +81,7 @@ const share = (body, hd) => Wd.handlerCall('portal', Object.assign({ action: 'sh
 /* ══ B. the CRM ══ */
 console.log('B. the CRM: posting files — 🔒 / 👁 / 📣');
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
-const JSZIP_FILE = process.env.GC_JSZIP || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/jsz/package/dist/jszip.min.js';
+const JSZIP_FILE = process.env.GC_JSZIP || (process.cwd() + '/vendor/jszip-3.10.1.min.js') /* the repo's vendored copy (was an old session folder) */;
 const H = await import(pathToFileURL(HARNESS).href);
 const JSZip = require(JSZIP_FILE);
 {

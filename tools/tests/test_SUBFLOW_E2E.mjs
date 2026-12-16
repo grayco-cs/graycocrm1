@@ -10,12 +10,13 @@
    Chain checked for each kind: sub action → 🔔 For you post naming Pat + Eve (+ To-Do where it applies) → push / text (🌙 quiet hours held)
    → Pat / Eve answer (desk and Field call the same bid-hub op) → the sub sees it on the bid site AND the sub portal. */
 import { createRequire } from 'module'; import path from 'path'; import crypto from 'crypto'; import { fileURLToPath } from 'url';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), '../..'));
 const FN = path.join(ROOT, 'netlify/functions');
 let pass = 0, fail = 0; const ST = {};
 const NOB = process.argv.includes('--no-browser');
-function HNB(){ if (NOB) return false; try { require(path.join(process.env.NODE_PATH || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright')); return true; } catch (e) { return false; } }
+function HNB(){ if (NOB) return false; try { require(path.join(process.env.NODE_PATH || P3.NODE_MODULES, 'playwright')); return true; } catch (e) { return false; } }
 const R = [];
 async function t(name, fn){ Object.keys(ST).forEach(k => delete ST[k]); /* each step is a new moment: the 5-minute throttle of the job-message rules starts over */ try { await fn(); pass++; R.push(['PASS', name]); console.log('  ✓', name); } catch (e) { fail++; R.push(['FAIL', name]); console.log('  ✗', name, '\n     ', e && e.message ? e.message.slice(0, 900) : e); } }
 function eq(a, b, m){ if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((m || '') + ' got ' + JSON.stringify(a) + ' want ' + JSON.stringify(b)); }
@@ -463,7 +464,7 @@ await t('11c the sub sees Addendum #2 (file downloads) and #3 under Addenda on t
 /* ── 12. the bid site itself in a browser (the built subportal/ app against the REAL subportal.js above), desk and phone ── */
 if (HNB()) {
   console.log('\n12. the bid site in a browser: ⬆ Upload an addendum file → 📎 Post addendum #N (desk), the box on a phone, the sub sees and acknowledges it');
-  const { chromium } = require(path.join(process.env.NODE_PATH || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+  const { chromium } = require(path.join(process.env.NODE_PATH || P3.NODE_MODULES, 'playwright'));
   const BRW = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
   const SBH = 'ieeonhpfahmwwecizdut.supabase.co', fs = require('fs');
   const ctxFor = async kind => {

@@ -20,9 +20,9 @@ const open = async c => { await H.waitFor(c, () => window._crm && (window._crm.p
   await c.ev(() => window._setView('projects')); return H.waitFor(c, () => { const t = document.querySelector('#root table[data-gcx-projects]'); return t && t.querySelector('.__gcListMsgBtn') && t.querySelector('th .gccw-h') ? 1 : 0; }, null, 20000); };
 const geo = c => c.ev(() => { const t = document.querySelector('#root table[data-gcx-projects]'), ths = [...t.querySelectorAll('thead th')], r = x => x.getBoundingClientRect();
   const row = [...t.querySelectorAll('tbody tr')].find(tr => /Deck Job/.test(tr.textContent)), po = row.children[0], pill = po.querySelector('span'), bub = po.querySelector('.__gcListMsgBtn');
-  const nm = row.children[1].querySelector('b'), co = row.children[1].querySelector('[data-co-jobmenu]'), cam = row.children[1].querySelector('.gcu-rowcam');
+  const nm = row.children[1].querySelector('b'), co = row.children[1].querySelector('[data-co-jobmenu]'), cam = row.querySelector('.gcu-rowcam'), grpEl = po.querySelector('.gc-rowicons');   /* ONEMAIL/ROWICONS (owner 12/14): 📸 sits next to the 💬 under the PO */
   const w = {}; ths.forEach(th => { w[th.textContent.replace(/[▲▼]/g, '').trim().toLowerCase()] = Math.round(th.offsetWidth); });
-  return { w, pinned: t.hasAttribute('data-gccw'), pillB: r(pill).bottom, bubT: r(bub).top, bubX: r(bub).left + r(bub).width / 2, pillX: r(pill).left + r(pill).width / 2,
+  return { w, pinned: t.hasAttribute('data-gccw'), pillB: r(pill).bottom, bubT: r(bub).top, bubX: grpEl ? r(grpEl).left + r(grpEl).width / 2 : r(bub).left + r(bub).width / 2, camInPo: !!(cam && po.contains(cam)), pillX: r(pill).left + r(pill).width / 2,
     nameH: Math.round(r(nm).height), coT: co && Math.round(r(co).top), camT: cam && Math.round(r(cam).top), ls: Object.keys(window._gcColW.load()).length, sortHead: (ths.find(th => /▲|▼/.test(th.textContent)) || {}).textContent }; });
 const edge = (c, col) => c.ev(col => { const th = [...document.querySelectorAll('#root table[data-gcx-projects] thead th')].find(h => h.textContent.trim().toLowerCase() === col); const b = th.querySelector('.gccw-h').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; }, col);
 try {
@@ -33,9 +33,9 @@ try {
   let g = await geo(O);
   const co0 = await O.ev(() => [...document.querySelectorAll('#root table[data-gcx-projects] [data-co-jobmenu]')].filter(x => x.getClientRects().length));
   ok(await O.ev(() => document.querySelectorAll('#root table[data-gcx-projects] .__gcListMsgBtn').length) === 4, 'every row has its 💬, the hyphenated PO C1024-2 too');
-  ok(g.bubT >= g.pillB - 1 && Math.abs(g.bubX - g.pillX) < 6, 'the 💬 sits under the PO pill, centred', g);
+  ok(g.bubT >= g.pillB - 1 && Math.abs(g.bubX - g.pillX) < 6, 'the 💬 sits under the PO pill, its icon group centred (ONEMAIL/ROWICONS owner 12/14: 💬 + 📸 side by side)', g);
   ok(g.w['po#'] <= 100 && g.w.project >= 190 && g.w.project === Math.max(...Object.values(g.w)), 'PO# is narrow, PROJECT is the widest column', g.w);
-  ok(g.nameH < 24 && !!g.camT && !(co0 && co0.length), 'a short name is one line; its 📸 is there and no 🏢 ▾ on the row (patch DONEPCT: owner 11/20)', g);
+  ok(g.nameH < 24 && !!g.camT && g.camInPo && !(co0 && co0.length), 'a short name is one line; its 📸 is there (under the PO since ONEMAIL/ROWICONS, owner 12/14) and no 🏢 ▾ on the row (patch DONEPCT: owner 11/20)', g);
   ok(!g.pinned && g.ls === 0, 'no saved widths yet → nothing pinned');
   const pills = c => c.ev(() => [...document.querySelectorAll('#root table[data-gcx-projects] tbody tr > td:first-child')].map(td => { const sp = td.querySelector('span'), a = sp.getBoundingClientRect(), b = td.getBoundingClientRect();
     return { po: sp.textContent, h: Math.round(a.height), out: Math.round(a.right - b.right), th: td.closest('table').querySelector('th').offsetWidth }; }));

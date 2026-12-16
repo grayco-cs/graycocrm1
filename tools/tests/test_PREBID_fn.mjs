@@ -64,8 +64,9 @@ p = pz('Optional site walk on 06/10/2027 at 11:00 AM PDT at the warehouse');
 ok('P6 summer: 11 AM PDT → 1 PM CDT; "Optional" → not mandatory', p && p.at === '2027-06-10T13:00' && p.mandatory === false, p);
 p = pz('Pre-bid walkthrough 12/12/2026 at noon ET, mandatory for all prime bidders.');
 ok('P7 noon ET → 11:00 Central; "mandatory for all prime bidders" → mandatory', p && p.at === '2026-12-12T11:00' && p.mandatory === true, p);
-p = pz('Pre-bid meeting 2026-12-14 14:00 at the Demo Library, required.');
-ok('P8 ISO date + 24-hour time; "required" → mandatory', p && p.at === '2026-12-14T14:00' && p.mandatory === true, p);
+/* MANDFIX: a dangling "required" no longer counts — the words must say attendance at the meeting is required */
+p = pz('Pre-bid meeting 2026-12-14 14:00 at the Demo Library. Attendance is required.');
+ok('P8 ISO date + 24-hour time; "Attendance is required" → mandatory', p && p.at === '2026-12-14T14:00' && p.mandatory === true, p);
 p = pz('Job walk on December 9, 2026. Contractors are encouraged to attend.');
 ok('P9 a day with no time → the date only; "encouraged" → not mandatory', p && p.at === '2026-12-09' && p.mandatory === false, p);
 ok('P10 not a meeting: "Pre-bid documents are available", a pre-bid with no date, "site visits by appointment" → nothing',
@@ -206,7 +207,7 @@ const ofJob = (l, id) => l.filter(m => m.pid === id);
 
   console.log('C. ⚙ In the CRM only; rescheduled');
   await RT.save({ targets: { prebid: 'crm' } }, OWN); RT._reset();
-  LEADS.push({ id: 'L8', name: 'Demo Juniper Row', stage: 'New Lead', estimator: 'Demo Estimator', estimatorEmail: EST, preBid: '2026-12-21T10:00', preBidLocation: 'Juniper Row', preBidMandatory: true });
+  LEADS.push({ id: 'L8', name: 'Demo Juniper Row', stage: 'New Lead', estimator: 'Demo Estimator', estimatorEmail: EST, preBid: '2026-12-21T10:00', preBidLocation: 'Juniper Row', preBidMandatory: true, preBidSource: 'A MANDATORY pre-bid meeting …' });   // MANDFIX: the words decide, not the bare flag
   const s5 = SMS.length; T = CT('2026-12-15', '10:00'); await run();
   ok('C1 ⚙ "In the CRM only" → the 🔔 notices (and the To-Do), no texts', ofJob(msgs(), 'L8').length === 3 && SMS.length === s5 && tasks().some(x => x.leadId === 'L8'), SMS.slice(s5));
   await RT.save({ targets: {} }, OWN); RT._reset();
@@ -226,10 +227,13 @@ const ofJob = (l, id) => l.filter(m => m.pid === id);
   const liveP = () => pre().filter(x => !x.deleted && !x.archived);
   const rowsOf = (lid, e) => liveP().filter(x => x.leadId === lid && (!e || x.assigneeEmail === e));
   const SL = [
-    { id: 'K1', name: 'Demo Larch Library', stage: 'New Lead', estimator: 'Demo Estimator', estimatorEmail: EST, preBid: '2026-12-18T10:00', preBidLocation: '1 Demo Larch Ln', preBidMandatory: true, phone: '9015550111', email: 'cust1@example.test' }
+    { id: 'K1', name: 'Demo Larch Library', stage: 'New Lead', estimator: 'Demo Estimator', estimatorEmail: EST, preBid: '2026-12-18T10:00', preBidLocation: '1 Demo Larch Ln', preBidMandatory: true, preBidSource: 'A MANDATORY pre-bid meeting …' /* MANDFIX */, phone: '9015550111', email: 'cust1@example.test' }
   ];
   let SJ = [];
-  const sk = (x) => PX.schedule(Object.assign({ leads: SL, items: [], jobs: SJ }, x || {}));
+  /* P10SCHED (owner 12/14): the Owner 2 seat gets the auto row only for a Priority 10 bid (or one an owner answered) → these bids are 10s
+     unless they say otherwise; K23 checks a lower one */
+  const P10 = l => Object.assign({ priority: 10 }, l);
+  const sk = (x) => PX.schedule(Object.assign({ leads: SL.map(P10), items: [], jobs: SJ }, x || {}));
   const n0m = (P(W.H.cget('gc_job_messages')) || []).length, s0 = SMS.length, o0 = OUT.length;
   let k = await sk();
   ok('K1 the Owner 2 seat empty (no saved Team role, nobody titled Owner 2) → ONLY the assignee\'s row (never an admin guessed)', rowsOf('K1').length === 1 && rowsOf('K1', EST).length === 1 && k.owner2 === 'empty', { k, rows: pre() });
@@ -251,7 +255,7 @@ const ofJob = (l, id) => l.filter(m => m.pid === id);
   const k3 = rowsOf('K3');
   ok('K5 DEDUPE: the PM IS Owner 2 → ONE row for them (as the PM and Owner 2) + the estimator\'s', k3.length === 2 && rowsOf('K3', ADM).length === 1 && JSON.stringify(rowsOf('K3', ADM)[0].prebidFor) === '["pm","owner2"]' && /the PM and Owner 2/.test(rowsOf('K3', ADM)[0].notes) && rowsOf('K3', EST).length === 1, k3);
   const snap = JSON.stringify(sch()), nRows = sch().length;
-  await sk(); await sk(); await PX.scheduleLead(SL[1]); await PX.scheduleLead(SL[2]);
+  await sk(); await sk(); await PX.scheduleLead(P10(SL[1])); await PX.scheduleLead(P10(SL[2]));
   ok('K6 idempotent: more runs and the assign path again → not one row more, nothing rewritten (the same ids)', JSON.stringify(sch()) === snap && sch().length === nRows, sch().length - nRows);
   ok('K7 the stable id is per bid + person', PX.schedId('lead:K2', PM) === rowsOf('K2', PM)[0].id && PX.schedId('lead:K2', PM) !== PX.schedId('lead:K2', ADM) && PX.schedId('lead:K2', PM) !== PX.schedId('lead:K3', PM));
   /* reassigned: the PM is now Estimator Two */
@@ -273,7 +277,7 @@ const ofJob = (l, id) => l.filter(m => m.pid === id);
   ok('K9b the estimator reassigned to the PM → the old estimator\'s row archived; ONE row for the new person (PM + estimator); Owner 2\'s untouched', oldE && oldE.archived === true && oldE.deleted === true && rowsOf('K2').length === 2 && rowsOf('K2', EST2).length === 1 && JSON.stringify(rowsOf('K2', EST2)[0].prebidFor) === '["pm","est"]' && JSON.stringify(rowsOf('K2', ADM)[0]) === adm1, rowsOf('K2'));
   /* a meeting already passed */
   SL.push({ id: 'K4', name: 'Demo Walnut Gym', stage: 'New Lead', estimator: 'Demo Estimator', estimatorEmail: EST, preBid: '2026-12-14T10:00', preBidMandatory: true });
-  await sk(); await PX.scheduleLead(SL[SL.length - 1]);
+  await sk(); await PX.scheduleLead(P10(SL[SL.length - 1]));
   ok('K10 the meeting has already passed → nothing added (the full run nor the assign path)', !pre().some(x => x.leadId === 'K4'));
   /* found later on an already-assigned lead (bid-watch / plan-scan / an addendum fills it in) */
   SL.push({ id: 'K5', name: 'Demo Poplar Court', stage: 'New Lead', estimator: 'Demo Estimator Two', estimatorEmail: EST2 });
@@ -284,13 +288,13 @@ const ofJob = (l, id) => l.filter(m => m.pid === id);
   const k5 = rowsOf('K5');
   ok('K12 … the meeting found later → the assignee\'s + Owner 2\'s rows (a date with no time: all day)', k5.length === 2 && rowsOf('K5', EST2).length === 1 && rowsOf('K5', ADM).length === 1 && k5.every(x => x.date === '2026-12-28' && x.time === '' && x.endTime === ''), k5);
   /* the assign notice path (jobassign leadNotice — the CRM's assign, AUTOASG, the lead-watch switch all end there) puts it on at once */
-  const L6 = { id: 'K6', name: 'Demo Hickory Lab', stage: 'New Lead', estimator: 'Demo Estimator', estimatorEmail: EST, preBid: '2026-12-29T08:30', preBidLocation: 'Hickory Lab dock', preBidMandatory: true };
+  const L6 = { priority: 10, id: 'K6', name: 'Demo Hickory Lab', stage: 'New Lead', estimator: 'Demo Estimator', estimatorEmail: EST, preBid: '2026-12-29T08:30', preBidLocation: 'Hickory Lab dock', preBidMandatory: true };
   const nm6 = (P(W.H.cget('gc_job_messages')) || []).length;
   const ln = await JA.leadNotice(L6, EST, { by: OWN, byName: 'Demo Owner' });
   ok('K13 the assign path (jobassign leadNotice) adds the rows at once — the estimator\'s and Owner 2\'s — and only the existing assign notice is posted', rowsOf('K6', EST).length === 1 && rowsOf('K6', ADM).length === 1 && ln.preBidSchedule && ln.preBidSchedule.added === 2 && (P(W.H.cget('gc_job_messages')) || []).length === nm6 + 1, { ln, rows: rowsOf('K6') });
   SL.push(L6);
   /* a bid portal job (no CRM lead), assigned on the bid hub */
-  const J9 = { id: 'jb_k9', title: 'Demo Chestnut Depot', status: 'open', siteWalk: { date: '2026-12-30', time: '11:00', location: '9 Demo Chestnut Rd', mandatory: true }, contacts: { estEmail: EST2, estName: 'Demo Estimator Two' }, estimatorId: EST2 };
+  const J9 = { id: 'jb_k9', title: 'Demo Chestnut Depot', status: 'open', priority: 10 /* P10SCHED: Owner 2's seat for 10s */, siteWalk: { date: '2026-12-30', time: '11:00', location: '9 Demo Chestnut Rd', mandatory: true }, contacts: { estEmail: EST2, estName: 'Demo Estimator Two' }, estimatorId: EST2 };
   const bj = await PX.scheduleJob(J9);
   const jr = liveP().filter(x => x.bidJobId === 'jb_k9');
   ok('K14 a bid portal job\'s pre-bid / site walk → its estimator\'s + Owner 2\'s rows, linked to the bid job', jr.length === 2 && jr.some(x => x.assigneeEmail === EST2) && jr.some(x => x.assigneeEmail === ADM) && jr.every(x => /\?open=jb_k9/.test(x.link) && x.prebidKey === 'bid:jb_k9'), { bj, jr });
@@ -322,6 +326,9 @@ const ofJob = (l, id) => l.filter(m => m.pid === id);
   ok('K19 a failed read (no leads at all) never archives anything', await (async () => { const n = liveP().length; await PX.schedule({ leads: [], items: [], jobs: [] }); return liveP().length === n; })());
   ok('K20 the rest of the CRM schedule is untouched', sch().filter(x => x.id === 'S_other').length === 1 && sch().find(x => x.id === 'S_other').title === 'Someone else\'s work');
   ok('K21 no text and no e-mail from any of it; the schedule posts no notice of its own (only K13\'s existing assign notice)', SMS.length === s0 && OUT.length === o0 && (P(W.H.cget('gc_job_messages')) || []).length === n0m + 1, { sms: SMS.slice(s0), out: OUT.slice(o0) });
+  SL.push({ id: 'K10', priority: 4, name: 'Demo Linden Shop', stage: 'New Lead', estimator: 'Demo Estimator', estimatorEmail: EST, preBid: '2026-12-31T09:00', preBidLocation: 'Linden Shop' });
+  await sk({ tombs: { ['schedule:' + delId]: 'x' } });
+  ok('K23 P10SCHED: a Priority 4 bid → the estimator\'s row only, no Owner 2 row', rowsOf('K10', EST).length === 1 && !rowsOf('K10', ADM).length, rowsOf('K10'));
   ok('K22 never a customer / a sub: every row is an active GrayCo staff member\'s', pre().every(x => /@grayco-cs\.com$/.test(x.assigneeEmail)));
   const pass = R.filter(Boolean).length;
   console.log(`\nPREBID_fn ${pass}/${R.length} passed`);

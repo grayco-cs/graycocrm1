@@ -15,6 +15,7 @@
    · 📋 Jobs to bid on Home (phone 390 px + desktop): the card, the job sheet, a bid sent from the form, papers missing → form blocked
    Usage: node tools/tests/test_SUBBIDS.mjs [build dir] [--shots DIR] [--no-browser]   (wrap a browser run in browser_lock.sh) */
 import { createRequire } from 'module'; import path from 'path'; import fs from 'fs'; import crypto from 'crypto'; import { fileURLToPath } from 'url';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 const require = createRequire(import.meta.url);
 const ARGV = process.argv.slice(2), SHOTS = ARGV.indexOf('--shots') >= 0 ? path.resolve(ARGV[ARGV.indexOf('--shots') + 1]) : '';
 const NO_BROWSER = ARGV.indexOf('--no-browser') >= 0;
@@ -323,7 +324,7 @@ await t('BIDMULTI bid-hub: award stores the PO on the bid (awardPo), Undo clears
   yes(/data-bidpo/.test(A) && /bidThanks: 'Thank you for bidding\. GrayCo went with another bid for this trade this time\./.test(A) && /bidThanks: 'Gracias por su oferta/.test(A) && /data-bidthanks/.test(A));
   yes(/trade: trSel\.value \|\| '', inclusions: inc\.value, exclusions: exc\.value, uploadIds: ids/.test(A));
 });
-if (!NO_BROWSER) { try { ({ chromium } = await import(SPD + '/node_modules/playwright/index.mjs')); } catch (e) { console.log('  (no Playwright here — browser checks skipped)'); } }
+if (!NO_BROWSER) { try { ({ chromium } = await import(P3.PLAYWRIGHT + '/index.mjs')); } catch (e) { console.log('  (no Playwright here — browser checks skipped)'); } }
 if (chromium) {
   if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
   const SHOTLIST = [];

@@ -3,6 +3,9 @@
 const assert = require('assert'), path = require('path');
 process.env.TWILIO_FROM = '+19015550999'; process.env.RESEND_API_KEY = 'k';
 const SA = require(path.join(__dirname, '../../netlify/functions/_lib/smsalert.js'));
+/* TEXTRULES (owner 12/11): an Owner gets a new-lead text only for a lead assigned to them — this test is about "texted → no e-mail too",
+   so its leads are the Owners' (Wesley assigned, Nick on it) unless a lead names its own person */
+const OWNED = x => Object.assign({ assigneeEmail: 'wjohnson@grayco-cs.com', coEmails: ['nthomas@grayco-cs.com'] }, x);
 { const AUTO = require(path.join(__dirname, '../../netlify/functions/_lib/automations.js')); const _on = AUTO.isOn; AUTO.isOn = async function(k, o){ return /^lead_(qualify|good)_text$/.test(k) ? true : _on.call(AUTO, k, o); }; }   /* NOCUSTTEXT: these tests cover the customer texts, so the switch is ON here */
 const BA = require(path.join(__dirname, '../../netlify/functions/_lib/bid-alerts.js'));
 const USERS = [{ name: 'Nick Thomas', email: 'nthomas@grayco-cs.com', role: 'admin', cell: '9015550001', active: true },
@@ -23,6 +26,7 @@ const sb = async p => { const m = /^gc_kv\?select=value&key=eq\.(.+)$/.exec(p); 
 const ENV = { RESEND_API_KEY: 'k', OWNER_EMAILS: '', CRM_URL: 'https://crm.test' };
 const A = BA.make({ env: k => ENV[k] != null ? ENV[k] : '', s: v => v == null ? '' : String(v).trim(), low: v => v == null ? '' : String(v).trim().toLowerCase(), arr: v => Array.isArray(v) ? v : [], nowIso: () => new Date().toISOString(), sb,
   kvGet: async k => store[k], kvCas: async (k, fn) => { const nv = fn(store[k]); if (nv !== undefined) store[k] = nv; return { value: store[k] }; }, now: () => Date.now() });
+{ const NN = A.notifyNew; A.notifyNew = (items, o) => NN((items || []).map(OWNED), o); }   /* TEXTRULES: the test leads are the Owners' */
 (async () => {
   /* 1. an LSA lead: Wesley + Nick are texted → the e-mail goes to office only */
   await A.notifyNew([{ id: 'l1', title: 'Roof replacement quote', source: 'Google LSA', leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending' }, contact: { name: 'Pat', phone: '9015550111' } }]);

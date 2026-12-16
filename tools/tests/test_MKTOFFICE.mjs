@@ -35,7 +35,9 @@ const sleep = H.sleep;
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 700) : '')); } };
 
 /* ── the real-data snapshot in the fake cloud ── */
-const snapDir = opt('snap', L.latestSnap(path.join(SCR, 'qa', 'snap')));
+/* no --snap: a snapshot of a MADE-UP company (lib/slice2/mirror_seed.mjs), never the live data; the Marketing Manager is a
+   made-up person at a personal-style address like the real seat */
+const snapDir = opt('snap', '') || L.latestSnap((await import('./lib/slice2/mirror_seed.mjs')).writeSnapRoot({ users: [{ id: 'u-mm', name: 'Demo Marketer', email: 'marketer@example.test', role: 'Marketing Manager', active: true }] }));
 if (!snapDir) { console.error('no snapshot under ' + path.join(SCR, 'qa', 'snap')); process.exit(2); }
 const snap = L.readSnap(snapDir);
 const nRows = L.loadIntoHarness(H, snap);

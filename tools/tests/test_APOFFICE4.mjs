@@ -212,6 +212,7 @@ await t('an admin can approve everything: every office kind and every admin-only
       const id = await queue(kind, step);
       const r = await act(ADMIN, 'approve', id);
       assert.notStrictEqual(r.status, 403, kind + ' @' + step + ': ' + JSON.stringify(r.out));
+      assert.ok(item(id) && (item(id).approvals || [])[0], kind + ' @' + step + ': no approval recorded — ' + JSON.stringify({ out: r.out, item: item(id) }).slice(0, 600));
       assert.strictEqual(item(id).approvals[0].role, 'admin', kind);
     }
   }

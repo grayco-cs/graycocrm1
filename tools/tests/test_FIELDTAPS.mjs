@@ -24,7 +24,7 @@ const build = process.argv[2];
 if (!build) { console.error('usage: node test_FIELDTAPS.mjs <build> [role|all] [mode|all]'); process.exit(2); }
 const ROLES = (process.argv[3] || 'all') === 'all' ? ['admin', 'office', 'pm', 'est', 'crew'] : process.argv[3].split(',');
 const MODES = (process.argv[4] || 'all') === 'all' ? ['fresh', 'resume', 'net'] : process.argv[4].split(',');
-const OUT = process.env.FT_OUT || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/ft/out';
+const OUT = process.env.FT_OUT || ((process.env.TMPDIR || '/tmp') + '/gc-shots/ft/out') /* was an old session folder */;
 fs.mkdirSync(OUT, { recursive: true });
 /* failures owned by other work in flight (listed, not counted in the exit code): the start-up data load (FASTOPEN2) and
    🗓 My Schedule (SCHEDFREEZE). FT_SKIPFAIL='' counts everything. */

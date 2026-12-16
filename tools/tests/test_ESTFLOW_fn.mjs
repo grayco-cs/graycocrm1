@@ -58,7 +58,8 @@ try {
     W.resetCaches();
     const v = await W.handlerCall('portal-sign', { action: 'view' }, { 'x-portal-token': S.link });
     const items = JSON.stringify(v.data);
-    ok(v.status === 200 && /EFLOW1|Proposal — Re-roof/.test(items), 'the customer sees it in the portal to review and sign', v.status);
+    /* patch ESTREVIEW (owner decision 12/13): a proposal posted by the CRM shows in the portal only after its Send is approved */
+    ok(v.status === 200 && !/EFLOW1|Proposal — Re-roof/.test(items), 'the customer does not see it yet — a proposal waits for its Send to be approved (ESTREVIEW 12/13)', v.status);
     const r2 = await W.handlerCall('portal-sign', { action: 'request', projectId: S.pid, kind: 'estimate', refId: 'EFLOW1', title: 'Proposal — Re-roof', amount: 10460, lines: [{ l: 'Re-roof', r: '$10,460.00' }] }, PM);
     const rq2 = (W.get('gc_sign_requests') || []).find(x => x.refId === 'EFLOW1');
     ok(r2.status === 200 && rq2 && !rq2.portalOnly && rq2.portalNow === true && (W.get('gc_sign_requests') || []).filter(x => x.refId === 'EFLOW1').length === 1, 'a later Send: the same request (no duplicate), still in the portal, now the usual flow', rq2);

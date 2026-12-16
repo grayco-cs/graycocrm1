@@ -61,7 +61,7 @@ try {
 
   console.log('1. backfill: 7 draft versions → one job');
   let J = await jobsNamed(A, 'Demo Clinic Remodel');
-  ok(J.length === 1, 'exactly one job for the 7 versions', J);
+  ok(J.length === 1, 'exactly one job for the 7 versions', J.length ? J : { jobs: await A.ev(() => (window._crm.projects || []).map(p => [p.id, p.name, p.status, p.client])), stats: await A.ev(() => window._gcEstPipe.stats()) });
   const C = J[0] || {};
   ok(C.status === 'estimating', 'stage: estimating', C.status);
   ok(C.estValue === 48500, 'Est. $ = the most recently edited version (48,500)', C.estValue);

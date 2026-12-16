@@ -15,13 +15,14 @@
        the server's draw job skips a job in its grace
    Screenshots → $STAGESYNC_SHOTS (default /tmp/claude-0/s/056645135592/scratchpad/stagesync). Made-up data only. */
 import fs from 'fs';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 import path from 'path';
 import assert from 'assert';
 import { createRequire } from 'module';
 import { pathToFileURL, fileURLToPath } from 'url';
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const SHOTS = process.env.STAGESYNC_SHOTS || '/tmp/claude-0/s/056645135592/scratchpad/stagesync';
+const SHOTS = process.env.STAGESYNC_SHOTS || P3.shots('stagesync');
 fs.mkdirSync(SHOTS, { recursive: true });
 const NM = '/opt/node-tools/node_modules';
 if (!process.env.PLAYWRIGHT_DIR && fs.existsSync(NM + '/playwright/index.js')) process.env.PLAYWRIGHT_DIR = NM + '/playwright/index.js';

@@ -4,12 +4,13 @@
 // Offline harness, made-up data. Screenshots: SHOTS (default the scratchpad's roleapps_shots/).
 // Usage: node test_ROLEAPPS.mjs <dir with index.html>   (GC_HARNESS = the offline harness_N.mjs; ONLY=pm,est… to run some roles)
 import fs from 'fs';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 import { pathToFileURL } from 'url';
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_ROLEAPPS.mjs <dir with index.html>'); process.exit(2); }
-const SHOTS = process.env.SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/roleapps_shots/';
+const SHOTS = process.env.SHOTS || P3.shots('roleapps_shots') + '/';
 fs.mkdirSync(SHOTS, { recursive: true });
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 600) : '')); } };
 const sleep = H.sleep;

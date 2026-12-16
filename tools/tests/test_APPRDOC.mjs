@@ -1,5 +1,5 @@
-// test_APPRDOC.mjs <build-dir> [mirror.json] — patch APPRDOC on the live mirror (read-only copy, never committed), as Wesley:
-//   1. a sub-invoice card shaped like the owner's ("Sub invoice — … Uploaded: invoice-22902.pdf · $20,000.00 · Rapid Air",
+// test_APPRDOC.mjs <build-dir> — patch APPRDOC on made-up seed data (tools/tests/lib/slice0/harness_seed.mjs), as Wesley:
+//   1. a sub-invoice card shaped like the owner's ("Sub invoice — … Uploaded: invoice-22902.pdf · $20,000.00 · Seed Electric LLC",
 //      the file in invoices[].fileData): a "📄 invoice-22902.pdf" chip; "📄 Open sub invoice" opens the PDF in the viewer
 //      beside the card (iframe), Approve / Deny there; "✏ Edit" is the form; "📄 Our sub-invoice form" is our paper.
 //   2. an expense card with no receipt: amber "No document attached" + "📎 Attach receipt / PDF" → a PDF → stored
@@ -10,20 +10,20 @@
 // Env: GC_HARNESS (default scratchpad wN/harness_N.mjs).
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url';
 const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/slice0/harness_seed.mjs').href);
 const { computer, sleep, waitFor, resetCloud, ACCOUNTS, cloud, mclick } = H;
-const build = path.resolve(process.argv[2] || '.'), MIRROR = process.argv[3] || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
+const build = path.resolve(process.argv[2] || '.');
 const email = 'wjohnson@grayco-cs.com';
 const pdf = name => Buffer.from(`%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<<>>>>endobj 4 0 obj<</Length 44>>stream\nBT /F1 12 Tf 20 100 Td (${name}) Tj ET\nendstream endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n`);
-const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));
-resetCloud(); for (const r of rows) cloud.set(r.key, { key: r.key, value: r.value !== undefined ? r.value : r.v, updated_at: r.updated_at });
+/* made-up company data (tools/tests/lib/slice0/harness_seed.mjs) in place of the old live-data mirror file */
+const rows = H.loadSeed();
 const V = k => (cloud.get(k) || {}).value, put = (k, v) => cloud.set(k, { key: k, value: v, updated_at: new Date().toISOString() });
 const exps = V('expenses') || [], projs = (V('projects') || []).filter(p => p && p.id && /active/i.test(String(p.status || '')) && !/^QB_/.test(p.id));
 const job = projs.find(p => exps.some(e => e && e.pid === p.id)) || projs[0];
 const today = new Date().toISOString().slice(0, 10), ent = new Date(Date.now() - 864e5).toISOString();
-const SUBINV = [{ id: 'INVADTEST1', type: 'sub', pid: job.id, sub: 'Rapid Air', po: job.autoPO || '', amt: '20000', desc: 'Uploaded: invoice-22902.pdf', recvDate: today, status: 'received', source: 'upload', fileName: 'invoice-22902.pdf', fileData: 'data:application/pdf;base64,' + pdf('invoice-22902').toString('base64'), by: 'Wesley Johnson', updatedAt: ent }];
+const SUBINV = [{ id: 'INVADTEST1', type: 'sub', pid: job.id, sub: 'Seed Electric LLC', po: job.autoPO || '', amt: '20000', desc: 'Uploaded: invoice-22902.pdf', recvDate: today, status: 'received', source: 'upload', fileName: 'invoice-22902.pdf', fileData: 'data:application/pdf;base64,' + pdf('invoice-22902').toString('base64'), by: 'Wesley Johnson', updatedAt: ent }];
 put('invoices', (V('invoices') || []).concat(SUBINV)); put('invs', (V('invs') || []).concat(SUBINV));
-put('gc_sub_approvals', (V('gc_sub_approvals') || []).concat([{ id: 'invId:INVADTEST1', invId: 'INVADTEST1', pid: job.id, sub: 'Rapid Air', desc: 'Uploaded: invoice-22902.pdf', amt: 20000, status: 'pending_pm', pmName: 'Wesley Johnson', createdAt: Date.now() - 3600e3 }]));
+put('gc_sub_approvals', (V('gc_sub_approvals') || []).concat([{ id: 'invId:INVADTEST1', invId: 'INVADTEST1', pid: job.id, sub: 'Seed Electric LLC', desc: 'Uploaded: invoice-22902.pdf', amt: 20000, status: 'pending_pm', pmName: 'Wesley Johnson', createdAt: Date.now() - 3600e3 }]));
 put('expenses', exps.concat([{ id: 'EXPADTEST1', type: 'expense', vendor: 'ADTest Lumber', desc: 'ADTest boards', amt: 123.45, pid: job.id, category: 'Materials', status: 'pending', date: today, by: 'Wesley Johnson', source: 'expenses-sync', enteredAt: ent, updatedAt: ent },
   { id: 'EXPADTEST2', type: 'expense', vendor: 'ADTest Paint', desc: 'ADTest paint', amt: 55, pid: job.id, category: 'Materials', status: 'approved', date: today, by: 'Wesley Johnson', updatedAt: ent }]));
 put('gc_expense_approvals', (V('gc_expense_approvals') || []).concat([{ id: 'expId:EXPADTEST1', expId: 'EXPADTEST1', jobId: job.id, pm: 'Wesley Johnson', amount: 123.45, payee: 'ADTest Lumber', desc: 'ADTest boards', matched: true, status: 'pending_pm', enteredAt: ent, source: 'expenses-sync' }]));

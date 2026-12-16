@@ -13,6 +13,7 @@
 //   5. an approved sub WITHOUT papers cannot bid (the server refuses); a sub NOT approved sees nothing ("waiting for GrayCo");
 //      a brand-new sub signs up (Request Access) and is told to wait for approval
 import fs from 'fs'; import path from 'path'; import crypto from 'crypto';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const W = await import('./qaa_world.mjs');
@@ -169,7 +170,7 @@ ok('2 the CRM tab: exactly 1 job — 🌐 Public, 📢 posted by Wesley Johnson;
 await shot(A.page(), 'fs05_crm_one_public_job');
 
 /* ═══ 3. the bid site admin adds a ZIP of sheets ═══ */
-const { chromium } = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+const { chromium } = require(P3.PLAYWRIGHT);
 const browser = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
 const page = async ctx => { const p = await ctx.newPage(); p.on('pageerror', e => errs.push('bids: ' + String(e.message).slice(0, 200))); await p.goto('https://bids.test/'); return p; };
 ACC['wjohnson@grayco-cs.com'] = { pw: 'Admin-Pass-1', id: 'auth-w' };

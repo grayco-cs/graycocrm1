@@ -17,7 +17,7 @@ const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/h
 const H = await import(pathToFileURL(HARNESS).href);
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_FIELDBOOT.mjs <dir with index.html>'); process.exit(2); }
-const SHOTS = process.env.SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/fieldboot_shots/';
+const SHOTS = process.env.SHOTS || ((process.env.TMPDIR || '/tmp') + '/gc-shots/fieldboot_shots/') /* was an old session folder */;
 const N_SEC = +(process.env.N_SEC || 10);
 const IPHONE = `(() => { const d = (o, k, v) => { try { Object.defineProperty(o, k, { get: () => v, configurable: true }); } catch (e) {} }; d(Navigator.prototype, 'userAgent', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1'); d(Navigator.prototype, 'maxTouchPoints', 5); })()`;
 fs.mkdirSync(SHOTS, { recursive: true });

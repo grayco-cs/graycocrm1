@@ -11,11 +11,12 @@
 //   F. nothing derived is saved to the schedule; no text / e-mail / push call; no dialogs; no page errors
 // Usage: node tools/tests/test_PREBIDGO.mjs <build-dir>   (GC_HARNESS = the offline harness)
 import path from 'path'; import fs from 'fs'; import { pathToFileURL } from 'url';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_PS.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const { computer, signIn, sleep, cset, cget, resetCloud, waitFor, ACCOUNTS } = H;
 const BUILD = path.resolve(process.argv[2] || '.');
-const SHOTS = process.env.PREBIDGO_SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/prebidgo/';
+const SHOTS = process.env.PREBIDGO_SHOTS || P3.shots('prebidgo') + '/';
 fs.mkdirSync(SHOTS, { recursive: true });
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 900) : '')); } };
 const O1 = 'wjohnson@grayco-cs.com', O2 = 'ngray@grayco-cs.com', PM = 'pm@grayco-cs.com', OF = 'office@grayco-cs.com';

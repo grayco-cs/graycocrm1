@@ -7,7 +7,9 @@ BI.kvCas = async (k, f) => { const nv = f(JSON.parse(JSON.stringify(items))); if
 BI.routeLead = async () => null;
 const WI = require(path.join(__dirname, '../../netlify/functions/website-intake.js'))._lib;
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 300) : '')); };
-const f = (name, msg) => ({ name, phone: '9015550111', email: '', message: msg || '' });
+/* patch APPRFAST (later): a new lead from the same phone within 30 days joins the open lead — so each made-up caller has their own number */
+const PH = { Ann: '9015550111', Bob: '9015550122', Cy: '9015550133' };
+const f = (name, msg) => ({ name, phone: PH[name] || '9015550199', email: '', message: msg || '' });
 (async () => {
   const of = id => (items.find(x => x && x.id === id) || {}).companyId || '';
   let r = await WI.fileLead(f('Ann', 'kitchen remodel quote'), { sid: 's1', source: 'Website', title: 'Website — Ann' });

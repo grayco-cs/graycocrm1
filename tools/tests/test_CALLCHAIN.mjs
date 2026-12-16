@@ -8,7 +8,9 @@ import path from 'path';
 import crypto from 'crypto';
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(new URL(import.meta.url).pathname);
-const SRC = path.resolve(process.argv[2] || path.join(HERE, '../../netlify/functions'));
+import fs from 'fs';
+/* the folder argument may be the functions folder or the repo root (the nightly runner passes the repo root) */
+const SRC = (a => fs.existsSync(path.join(a, 'netlify/functions/missed-call.js')) ? path.join(a, 'netlify/functions') : a)(path.resolve(process.argv[2] || path.join(HERE, '../../netlify/functions')));
 const TOKEN = 'fake-twilio-token-123';
 Object.assign(process.env, { SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_KEY: 'svc-test', RESEND_API_KEY: 're-test', OWNER_EMAILS: 'owner@grayco-cs.com', BID_ALERT_TO: '',
   TWILIO_ACCOUNT_SID: 'ACtest', TWILIO_AUTH_TOKEN: TOKEN, TWILIO_FROM: '+19015550000', CRM_URL: 'https://crm.grayco-cs.com' });

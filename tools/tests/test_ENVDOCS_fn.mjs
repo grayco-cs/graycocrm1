@@ -117,7 +117,10 @@ const orig = ['GrayCo_Lead_Safety_Program.docx', 'GrayCo_Respiratory_Protection_
 ok(orig.every(f => fs.existsSync(path.join(DIR, f)) && /4007 Broadway/.test(docText(f))), 'the earlier versions are still there, unchanged');
 const addr = (fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8').match(/var DEF = \{ current: '([^']+)'/) || [])[1];
 const LV = docText('GrayCo_Lead_Safety_Program_v2.docx');
-ok(addr && LV.includes(addr) && !/4007 Broadway/.test(LV), 'Lead Safety Program v2: the current address from the company setting (' + addr + ')');
+/* patch ADDRDATE (owner 12/9: "we do NOT move until the END OF JANUARY 2027"): the current address is still the old one until the switch
+   date, so v2 carries the current address and not yet the next one (it no longer has to differ from the earlier versions) */
+const nextA = (fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8').match(/var DEF = \{ current: '[^']+', next: '([^']+)'/) || [])[1];
+ok(addr && LV.includes(addr) && !(nextA && LV.includes(nextA)), 'Lead Safety Program v2: the current address from the company setting (' + addr + '), not the next one yet');
 ['6. ENGINEERING CONTROLS', '7. HOUSEKEEPING', '8. RESPIRATORY PROTECTION', '9. PROTECTIVE CLOTHING AND EQUIPMENT', '10.1 DECON UNIT (LEAD)', '11. MEDICAL SURVEILLANCE', '12. MEDICAL REMOVAL PROTECTION', '13. TRAINING', '15. PER-JOB EMPLOYEE PROTECTION PLAN', 'NEGATIVE INITIAL DETERMINATION', 'BLOOD LEAD AND ZPP TRACKING', 'LEAD TRAINING RECORD'].forEach(h => ok(LV.includes(h), 'Lead v2 has: ' + h));
 ok(/earnings, seniority and all other employment rights and benefits/.test(LV) && /up to 18 months/.test(LV) && /confirm every number and step with your attorney \/ state program/i.test(LV) && /no dry sweeping/i.test(LV) && /no compressed air/i.test(LV) && /no cost/.test(LV) && /never dumped on the ground/.test(LV), 'medical removal protection, housekeeping, clothing at no cost, wash water — labelled to confirm');
 ok(/Program administrator: \t\tPhone: /.test(LV.replace(/\n/g, '')) || /Program administrator: /.test(LV), 'the administrator / approval blanks stay (the CRM fills them)');

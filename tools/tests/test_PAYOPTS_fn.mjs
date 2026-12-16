@@ -57,9 +57,10 @@ console.log('1. the setting — Owners / admins only, saved on the server');
   }
   ok((await staff('GET', { opts: '1' }, '')).status === 401, 'signed out: 401');
   const bad = await staff('POST', { opts: '1' }, ADMIN, { venmo: { on: true, handle: '@no' } });
-  ok(bad.status === 400 && /handle looks wrong/.test(bad.data.error), 'a bad handle is refused', bad.data);
+  /* patch PORTALREVIEW (owner 12/13): Venmo was removed as a way to pay — a Venmo switch / handle is never turned on, whatever is sent */
+  ok(bad.status === 200 && bad.data.settings.venmo.on === false && bad.data.settings.venmo.removed === true && bad.data.venmoRemoved === true, 'Venmo removed: a Venmo switch is not turned on', bad.data);
   const sv = await staff('POST', { opts: '1' }, ADMIN, { stripe: { on: true }, venmo: { on: true, handle: '@' + HANDLE }, check: { on: true, payTo: 'GrayCo Construction Services, LLC', address: '', note: 'Questions? Call 901-585-0944' } });
-  ok(sv.status === 200 && sv.data.settings.venmo.handle === HANDLE && sv.data.settings.venmo.on === true && sv.data.by === 'admin.sample@grayco-cs.com', 'the admin saves: handle @' + HANDLE + ' (stored without @), master on', sv.data.settings);
+  ok(sv.status === 200 && sv.data.settings.venmo.on === false && sv.data.settings.check.payTo === 'GrayCo Construction Services, LLC' && sv.data.by === 'admin.sample@grayco-cs.com', 'the admin saves the pay options (check wording kept; Venmo stays off — PORTALREVIEW)', sv.data.settings);
   const rows = (W.TABLES.gc_lead_inbox_kv || []).filter(r => r.key === 'gc_pay_options');
   ok(rows.length === 1 && !W.get('gc_pay_options'), 'stored in the service-only kv (gc_lead_inbox_kv), not the browser-synced gc_kv', rows.length);
 }
@@ -76,11 +77,11 @@ console.log('2–3. the public read; Venmo off by default, on only for an allowe
   const pmRead = await staff('GET', { venmojob: '1', pid: S.pid }, PM);
   ok(pmRead.status === 200 && pmRead.data.allowed === false && pmRead.data.canEdit === false, 'the PM sees "not allowed", cannot change it', pmRead.data);
   const on = await staff('POST', { venmojob: '1' }, OFFICE, { pid: S.pid, on: true });
-  ok(on.status === 200 && on.data.allowed === true && on.data.by === 'Olive Office' && /^\d{4}-/.test(on.data.at), 'the office allows Venmo on THIS job — who + when kept', on.data);
+  ok(on.data.ok === false && on.data.removed === true && /Venmo was removed/.test(on.data.error), 'the office cannot allow Venmo on a job any more (removed, owner 12/13) — said plainly', on.data);
   const v2 = (await view()).data, e2 = v2.payNow.invoices.INVS2;
-  ok(v2.payNow.venmo && v2.payNow.venmo.handle === HANDLE && e2.venmo, 'the allowed job: Venmo on its open invoice', v2.payNow.venmo);
+  ok(v2.payNow.venmo === null && e2 && !e2.venmo && !JSON.stringify(v2).includes('venmo.com'), 'no Venmo on the open invoice (removed)', v2.payNow.venmo);
   const u = e2 && e2.venmo ? new URL(e2.venmo.url) : null;
-  ok(u && u.origin === 'https://venmo.com' && u.pathname === '/u/' + HANDLE && u.searchParams.get('txn') === 'pay' && u.searchParams.get('amount') === '19300.00' && u.searchParams.get('note') === 'GrayCo invoice #1002 · PO S1001', 'the Venmo link: /u/<handle>, txn=pay, amount = the open balance, note = GrayCo invoice # + job PO', e2 && e2.venmo);
+  ok(!u, 'no Venmo link anywhere (removed)', e2 && e2.venmo);
   ok(!(v2.payNow.invoices.INVS1 || {}).venmo, 'a paid invoice offers no Venmo');
   const vo = (await view(LO())).data;
   ok(!JSON.stringify(vo).includes(HANDLE) && vo.payNow && vo.payNow.venmo === null, 'another customer\'s job never gets the handle', vo.payNow && vo.payNow.venmo);
@@ -100,7 +101,7 @@ console.log('4. Stripe — shown only when connected (and the Owner left it on)'
   keysOff();
 }
 
-console.log('5. "I paid with Venmo" — pending, never paid; an office To-Do');
+console.log('5. "I paid by check" — pending, never paid; an office To-Do (Venmo was removed 12/13: refused)');
 let rid = '';
 {
   const d = today();
@@ -109,24 +110,26 @@ let rid = '';
   const other = await pp({ action: 'report', invoiceId: 'INVS2', method: 'venmo', amount: 100, date: d }, LO());
   ok(other.status === 404, 'this job\'s invoice from another customer\'s link → 404', other.data);
   const otherV = await pp({ action: 'report', invoiceId: 'INVO1', method: 'venmo', amount: 100, date: d }, LO());
-  ok(otherV.status === 409 && /not offered/.test(otherV.data.error), 'Venmo on a job without "Allow Venmo" → refused', otherV.data);
-  const big = await pp({ action: 'report', invoiceId: 'INVS2', method: 'venmo', amount: 99999, date: d });
+  ok(otherV.status === 409 && /not offered/.test(otherV.data.error), 'a Venmo report → refused (Venmo removed)', otherV.data);
+  const vS = await pp({ action: 'report', invoiceId: 'INVS2', method: 'venmo', amount: 100, date: d });
+  ok(vS.status === 409 && /not offered/i.test(vS.data.error) && !ledger().length, '…on this job too; nothing recorded', vS.data);
+  const big = await pp({ action: 'report', invoiceId: 'INVS2', method: 'check', amount: 99999, date: d });
   ok(big.status === 400 && /more than/.test(big.data.error), 'more than the balance → refused', big.data);
-  const fut = await pp({ action: 'report', invoiceId: 'INVS2', method: 'venmo', amount: 500, date: '2030-01-01' });
+  const fut = await pp({ action: 'report', invoiceId: 'INVS2', method: 'check', amount: 500, date: '2030-01-01' });
   ok(fut.status === 400, 'a future day → refused', fut.data);
-  const prev = await pp({ action: 'report', invoiceId: 'INVS2', method: 'venmo', amount: 500, date: d, preview: true });
+  const prev = await pp({ action: 'report', invoiceId: 'INVS2', method: 'check', amount: 500, date: d, preview: true });
   ok(prev.status === 403 && prev.data.preview === true, 'a staff preview cannot report', prev.data);
   const mails0 = custMails().length;
-  const r = await pp({ action: 'report', invoiceId: 'INVS2', method: 'venmo', amount: 19300, date: d, ref: '4821' });
+  const r = await pp({ action: 'report', invoiceId: 'INVS2', method: 'check', amount: 19300, date: d, ref: '4821' });
   rid = r.data.id;
   const e = ledger().find(x => x.id === rid);
-  ok(r.status === 200 && /^pr_/.test(rid) && e && e.status === 'reported' && e.method === 'venmo' && e.amount === 19300 && e.reported.ref === '4821', 'recorded as REPORTED (amount, day, last 4)', r.data);
-  const again = await pp({ action: 'report', invoiceId: 'INVS2', method: 'venmo', amount: 19300, date: d, ref: '4821' });
+  ok(r.status === 200 && /^pr_/.test(rid) && e && e.status === 'reported' && e.method === 'check' && e.amount === 19300 && e.reported.ref === '4821', 'recorded as REPORTED (amount, day, last 4)', r.data);
+  const again = await pp({ action: 'report', invoiceId: 'INVS2', method: 'check', amount: 19300, date: d, ref: '4821' });
   ok(again.data.again === true && again.data.id === rid && ledger().filter(x => /^pr_/.test(x.id)).length === 1, 'a double tap → the same report');
   const v = (await view()).data, inv = v.money.invoices.find(x => x.id === 'INVS2'), pe = v.payNow.invoices.INVS2;
   ok(inv.balance === 19300 && inv.status !== 'Paid' && pe.state === 'reported' && pe.reported.length === 1 && !pe.venmo, 'the invoice is NOT paid: still $19,300, "the office is confirming it", no second payment asked', { bal: inv.balance, st: pe.state });
   const t = tasks().find(x => x.id === 'payopts_' + rid);
-  ok(t && t.kind === 'payopts_reported' && t.ppId === rid && t.done === false && /^Sample Customer says they paid \$19,300\.00 by Venmo for invoice #1002 \(PO S1001\) — confirm in Venmo, then mark paid$/.test(t.label), 'the office To-Do: "<Customer> says they paid $X by Venmo for invoice #… — confirm in Venmo, then mark paid"', t && t.label);
+  ok(t && t.kind === 'payopts_reported' && t.ppId === rid && t.done === false && /^Sample Customer says they paid \$19,300\.00 by check for invoice #1002 \(PO S1001\)/.test(t.label), 'the office To-Do: "<Customer> says they paid $X by check for invoice #…"', t && t.label);
   ok(custMails().length === mails0, 'nothing e-mailed or texted to the customer');
 }
 

@@ -20,7 +20,7 @@ import fs from 'fs'; import path from 'path';
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const build = path.resolve(process.argv[2] || '.');
-const JSQR = process.env.GC_JSQR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/qr/node_modules/jsqr/dist/jsQR.js';
+const JSQR = process.env.GC_JSQR || (await import('./lib/slice1/libs.mjs')).lib('jsqr/dist/jsQR.js');   /* was an old session folder */
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 700) : '')); } };
 const sleep = H.sleep, now = new Date().toISOString();
 const ADM = 'wjohnson@grayco-cs.com', ST = 'sbiffle@grayco-cs.com', PM2 = 'pm@grayco-cs.com';
@@ -86,7 +86,9 @@ try {
   const po = await A.ev(() => window._gcEstFlow.post('P1'));
   await sleep(800);
   const rq = SIGN.filter(b => b.action === 'request' && b.projectId === 'P1');
-  ok(po && po.ok && rq.length === 1 && rq[0].portalOnly === true, 'the estimate → the customer\'s portal: one sign request, portal only (no e-mail / text)', [po, rq]);
+  /* patch ESTREVIEW (owner 12/13): posting never puts the proposal in the portal by itself — it makes ONE ✅ Approvals card
+     ("📨 Put proposal in customer portal + send"); approved → in the portal and the notice goes */
+  ok(po && po.ok && rq.length === 1 && rq[0].auto === true && /Put proposal in customer portal \+ send/.test(rq[0].apprTitle || ''), 'the estimate → ONE approval card to put it in the customer\'s portal (ESTREVIEW 12/13), nothing sent by itself', [po, rq]);
 
   console.log('2. the paper');
   const h1 = await paper(A, 'EV1'), h2 = await paper(A, 'EV2'), h7 = await paper(A, 'EV7');

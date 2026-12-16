@@ -65,7 +65,7 @@ const AC = require(acPath); const TODO = [], MAILS = [];
 let NOW = null;
 require.cache[acPath].exports = Object.assign({}, AC, {
   central: () => NOW,
-  core: () => ({ kvRead: async () => ({ payrollRuns: [{ id: 'PR1', status: 'pending', payDate: '2026-12-18' }] }), crmData: async () => ({}), adminEmails: () => ['owner@example.test'], officeEmails: () => [], pushTo: async () => ({ sent: 0 }) }),
+  core: () => ({ kvRead: async () => ({ payrollRuns: [{ id: 'PR1', status: 'pending', payDate: '2027-01-08' }] }), crmData: async () => ({}), adminEmails: () => ['owner@example.test'], officeEmails: () => [], pushTo: async () => ({ sent: 0 }) }),
   todo: async (k, l, o) => { TODO.push({ k, l, o }); }, staffMail: async (to, l) => { MAILS.push(l); return { ok: true }; }
 });
 delete require.cache[require.resolve(path.join(FN, '_lib/auto-pay.js'))];
@@ -73,10 +73,11 @@ const AP = require(path.join(FN, '_lib/auto-pay.js'));
 NOW = { wd: 'Wed', ymd: '2026-12-23', hour: 10 }; let r = await AP.run({ now: 0 });
 ok(r.missing && r.payday === '2026-12-24' && TODO.length === 1 && /Thursday 2026-12-24/.test(TODO[0].l) && /Christmas/.test(TODO[0].l), '4g Wed Dec 23: checks Thursday Dec 24\'s draft (moved from Christmas) → a To-Do', { r, TODO });
 NOW = { wd: 'Thu', ymd: '2026-12-24', hour: 10 }; r = await AP.run({ now: 0 }); ok(!!r.skipped && TODO.length === 1, '4h Thu Dec 24 (pay day): no check', r);
-NOW = { wd: 'Thu', ymd: '2026-12-17', hour: 10 }; r = await AP.run({ now: 0 }); ok(r.payday === '2026-12-18' && !r.missing && r.draft && r.draft[0].id === 'PR1', '4i a normal Thursday: Friday\'s draft found', r);
-NOW = { wd: 'Wed', ymd: '2026-12-30', hour: 10 }; r = await AP.run({ now: 0 }); ok(r.payday === '2026-12-31' && r.missing && /Thursday 2026-12-31/.test(TODO[1].l), '4j Wed Dec 30: checks Thu Dec 31 (moved from New Year\'s Day)', r);
+/* patch PAYREVIEW: pay is every 2 weeks now (default periods: pay Thu Dec 24 — moved from Christmas — then Fri Jan 8, Jan 22 …) */
+NOW = { wd: 'Thu', ymd: '2027-01-07', hour: 10 }; r = await AP.run({ now: 0 }); ok(r.payday === '2027-01-08' && !r.missing && r.draft && r.draft[0].id === 'PR1', '4i a normal Thursday before a pay Friday: Friday\'s draft found', r);
+NOW = { wd: 'Wed', ymd: '2026-12-30', hour: 10 }; r = await AP.run({ now: 0 }); ok(!!r.skipped && r.payday === '2027-01-08' && TODO.length === 1, '4j Wed Dec 30: no check — the off week of the 2-week pay (next pay Fri Jan 8)', r);
 NOW = { wd: 'Thu', ymd: '2026-12-31', hour: 10 }; r = await AP.run({ now: 0 }); ok(!!r.skipped, '4k Thu Dec 31: no Thursday check any more', r);
-ok(AP.isPayday('2026-12-31') && !AP.isPayday('2027-01-01') && AP.isPayday('2026-12-18'), '4l isPayday: Dec 31 yes, Jan 1 no, a normal Friday yes');
+ok(AP.isPayday('2026-12-24') && !AP.isPayday('2026-12-25') && AP.isPayday('2027-01-08') && !AP.isPayday('2026-12-18') && !AP.isPayday('2026-12-31'), '4l isPayday (every 2 weeks): Thu Dec 24 yes (Christmas moved), Dec 25 no, Fri Jan 8 yes, the off-week Fridays no');
 const AW = read('auto-wins.js');
 ok(/key: 'pay'[^\n]*Mon\|Tue\|Wed\|Thu\|Fri/.test(AW), '4m the server runs the check on any weekday (auto-pay decides the day)');
 

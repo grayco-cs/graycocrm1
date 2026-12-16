@@ -98,7 +98,7 @@ const call = async (who, method, body, qs) => { const x = await F.handler({ http
 let e1 = await call('office', 'POST', { op: 'offer', jobId: 'job_o1', trade: 'Drywall', userId: 'u_b', amount: 1 }), e2 = await call('office', 'GET', null, { offers: 'job_o1' });
 ok('O21 planscope endpoint: the office gets 403 for making / listing offers', e1.code === 403 && e2.code === 403);
 const src = fs.readFileSync(path.join(FN, 'subportal.js'), 'utf8');
-ok('O22 subportal.js: the sub job list attaches ONLY this sub\'s offers (PSO().attach), subJobView drops any offer riding on a job, the answer is subs-only', /PSO\(\)\.attach\(subJobView\(j, tr, pi\[j\.id\]\), psoBy\[j\.id\]\)/.test(src) && /delete v\.psOffers;/.test(src) && /action === 'ps-offer'[\s\S]{0,200}who\.isAdmin \|\| who\.isSupplier/.test(src));
+ok('O22 subportal.js: the sub job list attaches ONLY this sub\'s offers (PSO().attach), subJobView drops any offer riding on a job, the answer is subs-only', /PSO\(\)\.attach\(subJobView\(j, (?:tr|myTr\.length \? tr\.concat\(myTr\) : tr), pi\[j\.id\]\), psoBy\[j\.id\]\)/.test(src) /* r233: + the trades the sub was invited for on this job */ && /delete v\.psOffers;/.test(src) && /action === 'ps-offer'[\s\S]{0,200}who\.isAdmin \|\| who\.isSupplier/.test(src));
 
 console.log('M. Mississippi contractor\'s tax');
 const ms = P.stateTax(JOBS.job_ms), tn = P.stateTax(JOBS.job_o1);

@@ -17,8 +17,8 @@ const H = await import(pathToFileURL(HARNESS).href);
 const { lobbyFn } = await import(pathToFileURL(path.join(path.dirname(new URL(import.meta.url).pathname), 'lobby_fn_mock.mjs')).href);
 const build = process.argv[2] && path.resolve(process.argv[2]);
 if (!build) { console.error('usage: node test_OFFICETV.mjs <build-dir>'); process.exit(2); }
-const MIRROR = process.env.MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
-const SHOTS = process.env.SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/officetv_shots/';
+const MIRROR = process.env.MIRROR || (await import('./lib/slice2/mirror_seed.mjs')).writeSeed('officetv') /* no mirror given: a small MADE-UP company (lib/slice2/mirror_seed.mjs) — never a copy of the live data */;
+const SHOTS = process.env.SHOTS || (process.env.TMPDIR || '/tmp') + '/officetv_shots/';   // screenshots: the temp folder
 const DAY = process.env.DAY || '2026-10-30T19:00:00Z', GOAL = +(process.env.GOAL || 2000000);
 fs.mkdirSync(SHOTS, { recursive: true });
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 600) : '')); } };

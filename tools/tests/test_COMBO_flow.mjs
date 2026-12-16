@@ -24,8 +24,10 @@ const BUILD = path.resolve(process.argv[2] || '.'), SHOTS = process.argv[3] || '
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const H = await import(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const { computer, signIn, sleep, cset, cget, resetCloud, onFn } = H;
-const PDFCDN = process.env.GC_PDFCDN || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/combo/pdfcdn';
-const JSPDF = path.join(PDFCDN, 'x_jspdf-2.5.1/package/dist/jspdf.umd.min.js'), H2P = path.join(PDFCDN, 'x_html2pdf.js-0.10.1/package/dist/html2pdf.bundle.min.js');
+/* jsPDF 2.5.1 / html2pdf 0.10.1, vendored with the tests (tools/tests/lib/slice3/vendor; the old session copy is gone) */
+const PDFCDN = process.env.GC_PDFCDN || '';
+const VEND = path.join(process.cwd(), 'tools/tests/lib/slice3/vendor');
+const JSPDF = PDFCDN ? path.join(PDFCDN, 'x_jspdf-2.5.1/package/dist/jspdf.umd.min.js') : path.join(VEND, 'jspdf.umd.min.js'), H2P = PDFCDN ? path.join(PDFCDN, 'x_html2pdf.js-0.10.1/package/dist/html2pdf.bundle.min.js') : path.join(VEND, 'html2pdf.bundle.min.js');
 const shot = async (A, name) => { if (SHOTS) await A.page().screenshot({ path: SHOTS + '/' + name + '.png' }).catch(() => {}); };
 const day = n => { const d = new Date(Date.now() + n * 864e5); return d.toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); };
 const now = new Date().toISOString();

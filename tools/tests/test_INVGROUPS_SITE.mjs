@@ -60,7 +60,7 @@ putRow('settings', 'invite_groups', { id: 'invite_groups', groups: [{ id: 'g_usu
 const ALL_SUBS = 1 + 3 + 125 + 1 - 1;   /* = 129 */
 const TRADES_JOB = 2 + SUBS.filter(x => /^S_f/.test(x.id) && /Electrical|Plumbing/.test(x.trade) && x.email !== 'f0@fill.test').length;
 
-const { chromium } = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+const { chromium } = require('playwright') /* from NODE_PATH (was an old session folder) */;
 const browser = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
 const errs = [], dialogs = [];
 const page = async (ctx, url) => { const p = await ctx.newPage(); p.on('pageerror', e => errs.push(String(e.message).slice(0, 200))); p.on('dialog', d => { dialogs.push(d.message()); d.dismiss().catch(() => {}); }); await p.goto(url || 'https://bids.test/'); return p; };

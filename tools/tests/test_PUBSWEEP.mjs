@@ -18,6 +18,7 @@
    Every screen: no JS error, no failed local request, not blank, no broken picture, no sideways scroll on the phone, buttons big
    enough to tap. */
 import fs from 'fs';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 import path from 'path';
 import http from 'http';
 import assert from 'assert';
@@ -27,7 +28,7 @@ import * as W from './custportal_world.mjs';
 const require = createRequire(import.meta.url);
 W.fullClock();
 const ARGS = process.argv.slice(2), NOB = ARGS.includes('--no-browser'), ONLY = (ARGS.find(a => a.startsWith('--only=')) || '').slice(7);
-const SHOTS = process.env.PUBSWEEP_SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/pubsweep';
+const SHOTS = process.env.PUBSWEEP_SHOTS || P3.shots('pubsweep');
 fs.mkdirSync(SHOTS, { recursive: true });
 let passed = 0, failed = 0; const T0 = Date.now();
 const TONLY = process.env.PUBSWEEP_T ? new RegExp(process.env.PUBSWEEP_T) : null;

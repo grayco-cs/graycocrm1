@@ -238,10 +238,12 @@ const now1 = await call('tok-admin', { op: 'mf_report_send' });
 ok(now1.j.ok && mails.length === 1 && mails[0].to.join() === 'wjohnson@grayco-cs.com' && /so far/.test(mails[0].subject), '"Send me this month\'s report now" goes to the admin who asked (this month so far)', mails.map(m => [m.to, m.subject]));
 const pv = await call('tok-admin', { op: 'mf_report_preview', month: RM });
 ok(pv.j.ok && /Marketing report/.test(pv.j.html), 'preview answers the e-mail as it will look');
-mails.length = 0; process.env.MKT_REPORT_TO = 'books@grayco-cs.com';
+/* NOTIFYROUTE (owner 12/9, decision 3): a GrayCo address gets the marketing report only where 🔔 Who gets alerts sends it, so the
+   extra recipient here is an outside (agency-style, made-up) address */
+mails.length = 0; process.env.MKT_REPORT_TO = 'reports@agency.example';
 const AG = require(path.join(build, 'netlify/functions/_lib/agency.js'));
 await AG.sendReport({ month: RM });
-ok(mails.length === 1 && mails[0].to.includes('books@grayco-cs.com') && !mails[0].to.includes('wjohnson@grayco-cs.com') && !mails[0].to.includes('nthomas@grayco-cs.com'), 'the agency report (1st of the month) leaves out the admins who get this one', mails[0] && mails[0].to);
+ok(mails.length === 1 && mails[0].to.includes('reports@agency.example') && !mails[0].to.includes('wjohnson@grayco-cs.com') && !mails[0].to.includes('nthomas@grayco-cs.com'), 'the agency report (1st of the month) leaves out the admins who get this one', mails[0] && mails[0].to);
 mails.length = 0; await AG.sendReport({ month: RM, all: true });
 ok(mails.length === 1 && mails[0].to.includes('wjohnson@grayco-cs.com'), '…but the agency portal\'s "E-mail it now" still goes to everyone', mails[0] && mails[0].to);
 

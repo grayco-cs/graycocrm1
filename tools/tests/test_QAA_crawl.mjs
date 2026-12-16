@@ -5,9 +5,10 @@
 // overlays left open, and buttons that did nothing (info only). PHONE=1: GrayCo Field on a phone (390×844, touch) — every tile / tab.
 // Writes <out-dir>/crawl_<role>_<co>.json + prints a summary. Offline harness, made-up data. MAXB = buttons per tab (default 14).
 import fs from 'fs'; import path from 'path';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 const H = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const { computer, signIn, sleep, cset } = H;
-const BUILD = path.resolve(process.argv[2] || '.'), OUT = process.argv[3] || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/qaa_shots/crawl';
+const BUILD = path.resolve(process.argv[2] || '.'), OUT = process.argv[3] || P3.shots('qaa_crawl');
 fs.mkdirSync(OUT, { recursive: true });
 const MAXB = +(process.env.MAXB || 14), PHONE = process.env.PHONE === '1';
 const ago = d => new Date(Date.now() - d * 864e5).toISOString(), today = new Date().toISOString().slice(0, 10), inDays = d => new Date(Date.now() + d * 864e5).toISOString().slice(0, 10);

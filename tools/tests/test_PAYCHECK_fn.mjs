@@ -3,7 +3,8 @@
 // each W-4 is entered as derived. Federal / SS / Medicare / net to the cent; MS to the whole dollar ADP uses.
 // CONFIDENTIAL payroll figures: they live only in this file.
 import fs from 'fs'; import vm from 'vm'; import path from 'path'; import { fileURLToPath } from 'url';
-const file = process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'index.html');
+let file = process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'index.html');
+if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');   /* the runner passes the build folder */
 const html = fs.readFileSync(file, 'utf8');
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
 const pick = k => { const s = scripts.find(x => x.includes(k)); if (!s) throw new Error('no script with ' + k); return s; };
@@ -56,7 +57,10 @@ eq((await line(Object.assign({}, base, { filing: 'single', w4Form: '2019', allow
 eq((await line(Object.assign({}, base, { filing: 'married', multipleJobs: true }), { manual: 1000 })).fed, Math.round((1240 + 0.12 * (52000 - 28500)) / 52 * 100) / 100, 'step 2 table, no 1g');
 eq((await line(Object.assign({}, base, { filing: 'single', exemptFed: true }), { manual: 1000 })).fed, 0, 'exempt');
 /* SETHOURS (owner 11/10): Brittany is paid 13 hours a week when nobody clocked her in; a set value on the profile wins; clock-ins would win over both */
-const BH = Object.assign({}, base, { name: 'Brittany Plunket', state: 'TN', workState: 'TN', filing: 'single', payType: 'hourly', hourlyRate: 20 });
+/* NONAMES: the 13-hour default goes by ROLE (the Office Admin), never by her name */
+const BH = Object.assign({}, base, { name: 'Brittany Plunket', role: 'Office Admin', state: 'TN', workState: 'TN', filing: 'single', payType: 'hourly', hourlyRate: 20 });
+/* the CRM's people list (window._gcRoleHolders) says who holds the Office Admin role — stubbed here as the page has it */
+win._gcRoleHolders = { userOf: k => (k === BH.name || k === BH.email) ? { name: BH.name, role: 'Office Admin', active: true } : null, isActiveUser: u => !!u && u.active !== false };
 let L1 = await P.computeLine(BH, '2026-11-05', '2026-11-11', set, ytd, null, null); eq(L1.hours, 13, 'Brittany: 13 h default'); eq(L1.gross, 260, 'Brittany: $260');
 L1 = await P.computeLine(Object.assign({}, BH, { defaultWeeklyHours: 10 }), '2026-11-05', '2026-11-11', set, ytd, null, null); eq(L1.gross, 200, 'set hours 10 → $200');
 L1 = await P.computeLine(Object.assign({}, BH, { defaultWeeklyHours: 0 }), '2026-11-05', '2026-11-11', set, ytd, null, null); eq(L1.gross, 0, 'set hours cleared → nothing');

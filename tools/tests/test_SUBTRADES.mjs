@@ -9,6 +9,7 @@
 //   4. the job list flags the service area (📍 in your area) — never hides a job
 //   + screenshots for the owner (deviceScaleFactor 2) when a shots dir is given (subtrades_*.png)
 import path from 'path'; import fs from 'fs'; import { createRequire } from 'module';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 const require = createRequire(import.meta.url);
 const W = await import('./qaa_world.mjs');
 const { DB, ACC, putRow, rowsOf, rowData } = W;
@@ -20,7 +21,7 @@ const until = async (f, ms = 15000) => { const t0 = Date.now(); while (Date.now(
 const ago = h => new Date(Date.now() - h * 3600e3).toISOString(), DAY = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 W.install();
 const F = W.fns(BUILD);
-const PW = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+const PW = require(P3.PLAYWRIGHT);
 
 /* ── the world (made up) ── */
 const OWN = 'owner@grayco-cs.com';

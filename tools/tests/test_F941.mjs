@@ -15,7 +15,7 @@ chromium.launch = async () => ({ newContext: o => shared.newContext(o), close: a
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 600) : '')); } };
 
 const ADMIN = 'wjohnson@grayco-cs.com', OFFICE = 'office@grayco-cs.com';
-const PDFLIB = process.env.PDFLIB_JS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wSG/deps/node_modules/pdf-lib/dist/pdf-lib.min.js';
+const PDFLIB = process.env.PDFLIB_JS || (process.cwd() + '/vendor/pdf-lib-1.17.1.min.js') /* the repo's vendored copy (was an old session folder) */;
 const USERS = [
   { id: 'UA1', name: 'Tess Owner', email: ADMIN, role: 'Admin', active: true, payType: 'owner' },
   { id: 'U5', name: 'Office', email: OFFICE, role: 'Office', active: true, payType: 'salary' },
@@ -38,7 +38,7 @@ cset('users', USERS); cset('payrollRuns', RUNS); cset('payrollTaxPayments', PAYS
 async function signIn(c, email){
   const p = c.page(); await p.route(/pdf-lib\.min\.js/, r => r.fulfill({ path: PDFLIB, contentType: 'text/javascript' }));
   await p.goto('https://app.local/index.html'); await sleep(2500);
-  if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw); await sleep(300);
+  if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw || 'pw'); await sleep(300);
     const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); }
   await waitFor(c, async () => !!(window.__GC_PAY && window._gcF941 && window.__GC_PAY.canSee()) && (await window.__GC_PAY.runs()).length >= 6, null, 120000, 400);
 }

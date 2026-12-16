@@ -97,8 +97,8 @@ async function sp(email, body){
 }
 
 /* ═══ B. the bid site on a phone ═══ */
-const { chromium } = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
-const CDN = '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/leadtxt/cdnfix/cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+const { chromium } = require('playwright')   /* from NODE_PATH (/opt/node22/lib/node_modules), no old session folder */;
+const CDN = path.join(BUILD, 'planbuilder/vendor/pdfjs') + '/';   /* the repo's vendored pdf.js (planmeasure.js loads it; the CDN is only its fallback) */
 const browser = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
 const errs = [];
 async function phone(url){

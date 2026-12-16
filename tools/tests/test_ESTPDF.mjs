@@ -256,9 +256,14 @@ console.log('— NODE: the portal\'s Estimate card (same estimate data; nothing 
   setKv('gc_sign_requests', [{ id: 'sr_P1_estimate_E7', pid: 'P1', kind: 'estimate', refId: 'E7', status: 'declined', createdAt: '2026-11-02T10:00:00Z' }]);
   const card3 = ((NOW += 20000, await C.buildView(data, data.projects[0], { noGateQueue: true })).estimates || [])[0] || {};
   ok(card3.status === 'Declined', 'declined → Declined');
+  /* patch PORTALREVIEW (owner 12/13): a proposal the CRM made and sent shows in the portal by itself (no "Put in the customer portal"
+     approval needed any more); a person's ✕ (rejected on the gate) still takes it out */
   setKv('gc_portal_gate', [{ id: '_meta', since: '2026-10-24T00:00:00Z', gf: {} }]);
   NOW += 20000; const card4 = (await C.buildView(data, data.projects[0], { noGateQueue: true })).estimates || [];
-  ok(card4.length === 0, 'before "Put in the customer portal" is approved: no card');
+  ok(card4.length === 1, 'a sent CRM proposal shows with no gate approval (PORTALREVIEW 12/13)', card4.length);
+  setKv('gc_portal_gate', [{ id: '_meta', since: '2026-10-24T00:00:00Z', gf: {} }, { id: 'e:E7', pid: 'P1', st: 'rejected' }]);
+  NOW += 20000; const card5 = (await C.buildView(data, data.projects[0], { noGateQueue: true })).estimates || [];
+  ok(card5.length === 0, 'a person\'s ✕ on the portal gate: no card', card5.length);
 }
 {
   /* the index.html bundle: the Templates grid is gone, the generator is reused */
@@ -337,10 +342,11 @@ async function portalPart(SHOTS){
 async function browser(build){
   const SPD = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
   const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
-  const MIRROR = process.env.GC_MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
-  const SHOT = process.env.GC_SHOT || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/estpdf_after.png';
+  const MIRROR = process.env.GC_MIRROR || '';   /* the old live-data mirror is gone: the made-up data below */
+  const LB = await import('./lib/slice1/libs.mjs');   /* npm copies of the pinned libraries (were old session folders) */
+  const SHOT = process.env.GC_SHOT || ((process.env.TMPDIR || '/tmp') + '/gc-shots/estpdf_after.png') /* was an old session folder */;
   const firstFile = (...L) => L.find(f => f && fs.existsSync(f)) || L[0];   /* the first copy of a library this machine has */
-  const JSPDF = process.env.GC_JSPDF || firstFile(SPD + '/wOPC/package/dist/jspdf.umd.min.js', '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/vendor/jspdf/package/dist/jspdf.umd.min.js');
+  const JSPDF = process.env.GC_JSPDF || LB.lib('jspdf/dist/jspdf.umd.min.js');
   const H = await import(pathToFileURL(HARNESS).href);
   const { computer, sleep, waitFor, cset, cget, signIn, cloud } = H;
   console.log('\n— BROWSER (offline harness, the mirror) —');
@@ -399,7 +405,7 @@ async function browser(build){
     else if (fn === 'portal') out = { ok: true, queued: 1 };
     return r.fulfill({ status: out.blocked ? 409 : 200, contentType: 'application/json', body: JSON.stringify(out) });
   });
-  const H2P = process.env.GC_HTML2PDF || firstFile('/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/vendor/html2pdf.bundle.min.js', '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/vendor/html2pdf.js-0.10.1/package/dist/html2pdf.bundle.min.js');
+  const H2P = process.env.GC_HTML2PDF || LB.lib('html2pdf.js/dist/html2pdf.bundle.min.js');
   let allowH2P = false;
   await C.ctx.route(u => /html2pdf/.test(u), r => allowH2P && fs.existsSync(H2P) ? r.fulfill({ path: H2P, contentType: 'text/javascript' }) : r.abort('blockedbyclient'));
   await C.ctx.route(u => /jspdf\.umd\.min\.js/.test(u), r => r.fulfill({ path: JSPDF, contentType: 'text/javascript' }));
@@ -552,7 +558,7 @@ async function browser(build){
   ok(p5.html > 1000 && !p5.internal, 'its customer copy: no internal notes (BIDSITE3 G: the customer\'s own carrier may be named)', p5);
   if (p5.ok) {
     const pdfPath = path.join(SHOTS, 'proposal5.pdf'); fs.writeFileSync(pdfPath, Buffer.from(p5.b64, 'base64'));
-    const PDFJS = process.env.GC_PDFJS || firstFile(SPD + '/wSG/tb_sg/vendor/pdfjs', '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/vendor/pdfjs-dist-3.11.174/package/build');
+    const PDFJS = process.env.GC_PDFJS || LB.lib('pdfjs-dist/build');
     const pg2 = await C.ctx.newPage(); await pg2.setViewportSize({ width: 900, height: 1200 });
     await pg2.route('https://app.local/pdfjs/**', r => r.fulfill({ path: PDFJS + '/' + path.basename(new URL(r.request().url()).pathname), contentType: 'text/javascript' }));
     await pg2.goto('https://app.local/blank-estpdf'); await pg2.setContent('<html><body style="margin:0;background:#fff"><canvas id="c"></canvas><script src="https://app.local/pdfjs/pdf.min.js"></script></body></html>');

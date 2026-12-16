@@ -11,7 +11,7 @@
 import fs from 'fs'; import path from 'path'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const build = path.resolve(process.argv[2] || path.join(path.dirname(new URL(import.meta.url).pathname), '../..'));
-const SHOTS = process.env.PORTALKIND_SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/portalkind';
+const SHOTS = process.env.PORTALKIND_SHOTS || (process.env.TMPDIR || '/tmp') + '/portalkind';   // screenshots: the temp folder
 let pass = 0, fail = 0;
 const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 700) : '')); } };
 const W = await import(path.join(build, 'tools/tests/custportal_world.mjs'));

@@ -9,11 +9,12 @@
 //   E. the 🔔 notice the server posts shows in 🔔 For you; the screenshot (deviceScaleFactor 2) shows the banner and the notice
 // Usage: node tools/tests/test_PREBID_ui.mjs <build-dir>   (PREBID_SHOT=<png path> to save the screenshot somewhere else)
 import path from 'path'; import { pathToFileURL } from 'url';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const { computer, signIn, sleep, cset, resetCloud, waitFor, ACCOUNTS } = H;
 const BUILD = path.resolve(process.argv[2] || '.');
-const SHOT = process.env.PREBID_SHOT || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/shots/prebid_1.png';
+const SHOT = process.env.PREBID_SHOT || P3.shots('prebid') + '/prebid_1.png';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 900) : '')); };
 const OWNER = 'wjohnson@grayco-cs.com', EST = Object.keys(ACCOUNTS).find(e => /estimator/i.test(ACCOUNTS[e].name)), PM = 'pm@grayco-cs.com';
 const nm = e => ACCOUNTS[e].name;
@@ -58,7 +59,7 @@ try {
   await openLead(c, 'LPB1');
   let b = await banner(c);
   ok('A1 a MANDATORY meeting → the RED banner "⚠ Mandatory pre-bid <date time> — <where>", the words it came from, ✏️ Edit / ✕ Clear',
-    b && b.t === '⚠ Mandatory pre-bid ' + fmt(D4 + 'T10:00') + ' — Demo Aspen Clinic, 10 Demo Aspen Way' && b.m === '1' && /rgb\(220, 38, 38\)/.test(b.border) && /From: “A MANDATORY pre-bid meeting/.test(b.all) && b.btns.join(',') === 'edit,clear', b);
+    b && b.t === '⚠ Mandatory pre-bid ' + fmt(D4 + 'T10:00') + ' — Demo Aspen Clinic, 10 Demo Aspen Way' && b.m === '1' && /rgb\(220, 38, 38\)/.test(b.border) && /From: “A MANDATORY pre-bid meeting/.test(b.all) && b.btns.join(',') === 'edit,clear,mand', b);   // MANDFIX: + the "Mandatory?" correction button
   if (process.env.PREBID_SHOT !== '0') {
     /* the 🔔 For you list (the server's notice, as the CRM shows it) beside the lead's panel, for the screenshot */
     const fy = await c.ev(() => { const h = window._gcJobMsgForYouHtml ? window._gcJobMsgForYouHtml() : ''; let x = document.getElementById('pbshot-fy'); if (!x) { x = document.createElement('div'); x.id = 'pbshot-fy'; x.style.cssText = 'position:fixed;left:16px;top:80px;width:min(760px,calc(100vw - 600px));z-index:100200;background:#fff;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.25);padding:12px;font:14px Arial'; document.body.appendChild(x); } x.innerHTML = '<div style="font:700 13px Arial;color:#475569;margin-bottom:6px">💬 Messages → 🔔 For you</div>' + h; return x.innerText; });
@@ -68,7 +69,8 @@ try {
     await c.ev(() => { const x = document.getElementById('pbshot-fy'); if (x) x.remove(); });
   }
   await openLead(c, 'LPB2'); b = await banner(c);
-  ok('A2 a non-mandatory meeting → the amber "🚶 Pre-bid meeting <date time> — <where>" (not red)', b && b.t === '🚶 Pre-bid meeting ' + fmt(D6 + 'T14:00') + ' — Birch site trailer' && b.m === '0' && /nm/.test(b.cls) && !/rgb\(220, 38, 38\)/.test(b.border), b);
+  /* MANDFIX: when the bid's words do not say, the banner says so: "(mandatory? not stated)" */
+  ok('A2 a non-mandatory meeting → the amber "🚶 Pre-bid meeting (mandatory? not stated) <date time> — <where>" (not red)', b && b.t === '🚶 Pre-bid meeting (mandatory? not stated) ' + fmt(D6 + 'T14:00') + ' — Birch site trailer' && b.m === '0' && /nm/.test(b.cls) && !/rgb\(220, 38, 38\)/.test(b.border), b);
   await openLead(c, 'LPB3'); b = await banner(c);
   await waitFor(c, () => { const l = window._gcLeadsHubKit.all().find(x => x.id === 'LPB3'); return l && l.preBid; }, null, 8000);
   let l3 = await leadOf(c, 'LPB3');

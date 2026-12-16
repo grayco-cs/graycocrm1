@@ -6,6 +6,7 @@
 //      window written into, a blob: window — all show in the CRM's viewer, ‹ Back returns to the send sheet; one page only.
 // Offline harness, made-up people / jobs / files only; nothing is sent anywhere.
 import path from 'path';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 import fs from 'fs';
 import crypto from 'crypto';
 import { pathToFileURL } from 'url';
@@ -13,8 +14,8 @@ let pass = 0, fail = 0;
 function ok(c, m, i){ if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 700) : '')); } }
 const build = path.resolve(process.argv[2] || process.cwd());
 const SPD = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const OUT = process.env.GC_SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const JSPDF = process.env.GC_JSPDF || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/combo/pdfcdn/x_jspdf-2.5.1/package/dist/jspdf.umd.min.js';
+const OUT = process.env.GC_SHOTS || P3.shots('sendest2');
+const JSPDF = process.env.GC_JSPDF || P3.JSPDF;
 const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const { computer, sleep, waitFor, cset, signIn, cloud } = H;
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');

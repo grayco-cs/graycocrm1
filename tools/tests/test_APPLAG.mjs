@@ -144,6 +144,7 @@ try {
   const tA = Date.now(); let st = null;
   for (let i = 0; i < 120 && !(st && st !== 'pending_pm'); i++) { await sleep(1000); const q = H.cget('gc_expense_approvals') || []; const a = q.filter(x => x && /^EXPLAG/.test(x.expId)); st = a.filter(x => x.status !== 'pending_pm').length ? 'approved' : 'pending_pm'; }
   console.log('    approval in the cloud after ' + Math.round((Date.now() - tA) / 1000) + ' s: ' + st);
+  if (st !== 'approved') console.log('    (diagnosis) phone approvals: ' + JSON.stringify(await c.ev(() => ({ st: window._gcApprPhone ? window._gcApprPhone.state() : null, q: (JSON.parse(localStorage.getItem('gc_expense_approvals') || '[]') || []).filter(x => /EXPLAG/.test(x.expId)).map(x => x.expId + ':' + x.status) }))).slice(0, 1500));
   ok(st === 'approved', 'the expense approved on the phone reaches the cloud (one bar)', H.cget('gc_expense_approvals'));
 
   /* 3. five saves of the same list at once → at most 2 uploads; the guard's second look at the row is a cheap check */

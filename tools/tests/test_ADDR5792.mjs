@@ -49,8 +49,11 @@ for (const f of files) {
   lines.forEach((l, i) => {
     if (!OLD.test(l)) return;
     const alias = f === 'netlify/functions/_lib/shipto.js' && /def = def\.concat\(\[/.test(l) && l.includes("'" + ADDR + "'");
+    /* patch INVJOB2 (_lib/jobmatch.js, carried word for word in index.html / tools/subscope_tail.js): the "our own address" lists that keep a
+       job from being matched to GrayCo's own address also recognise the old number — an alias list (it also names 5792), never shown */
+    const ourList = /^(netlify\/functions\/_lib\/jobmatch\.js|index\.html|tools\/subscope_tail\.js)$/.test(f) && /^\s*var (OURS_DEFAULT|OWN) = \[/.test(l) && /5792 Ferguson Rd/.test(l);
     const history = /^tools\/(patch_[A-Z0-9_]+\.py|pubsweep_website_fix\.py|tests\/)/.test(f);   /* ADDRDATE: past patches and the tests that check them name it on purpose; they never reach a page */
-    if (!alias && !history) hits.push(f + ':' + (i + 1));
+    if (!alias && !ourList && !history) hits.push(f + ':' + (i + 1));
   });
 }
 ok(hits.length === 0, 'the old number + Ferguson nowhere outside the shipto alias (' + files.length + ' files, ' + pdfs + ' PDFs, ' + zips + ' Office files read)', hits);

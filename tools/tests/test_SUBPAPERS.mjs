@@ -10,6 +10,7 @@
 //   D. the CRM page: a 'wc' / 'license' paper is filed on the sub; ⚠ Expired on the sub card and the job's sub list
 //   E. the bid site on a phone: My Documents shows "✓ On file with GrayCo"
 import path from 'path'; import fs from 'fs'; import { createRequire } from 'module';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 const require = createRequire(import.meta.url);
 const W = await import('./qaa_world.mjs');
 const { DB, ACC, STORE, putRow, rowData } = W;
@@ -122,7 +123,7 @@ const CARE = require(path.join(BUILD, 'netlify/functions/_lib/care11.js'));
 }
 
 /* ═══ E. the bid site on a phone: My Documents ═══ */
-const { chromium } = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+const { chromium } = require(P3.PLAYWRIGHT);
 const browser = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
 const errs = [];
 try {

@@ -9,6 +9,7 @@
 //  B. the CRM section (Chromium; the real gc-patch-subacct block from index.html on a stubbed page): the list, filters, search,
 //     the profile, ✉️ reset link, a temporary password shown once, delete with the typed company name, the office read-only.
 import fs from 'fs'; import path from 'path'; import crypto from 'crypto';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const BUILD = path.resolve(process.argv[2] || path.join(path.dirname(new URL(import.meta.url).pathname), '..', '..'));
@@ -251,7 +252,7 @@ const SECRETS = /SECRETHASH|encrypted_password|RECOVERYSECRET|identit|refresh_to
 }
 
 /* ═════ B. the CRM section in a browser ═════ */
-const NM = process.env.NODE_PATH && fs.existsSync(path.join(process.env.NODE_PATH, 'playwright')) ? process.env.NODE_PATH : '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules';
+const NM = process.env.NODE_PATH && fs.existsSync(path.join(process.env.NODE_PATH, 'playwright')) ? process.env.NODE_PATH : P3.NODE_MODULES;
 const { chromium } = require(path.join(NM, 'playwright'));
 const html = fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8');
 const blk = (/<script id="gc-patch-subacct">[\s\S]*?<\/script>/.exec(html) || [''])[0];

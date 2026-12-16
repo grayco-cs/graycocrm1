@@ -7,7 +7,7 @@
 //   · the schedule's automatic Start / Finish rows follow the new dates, one each (no copies);
 //   · the box fits a phone.
 import { pathToFileURL } from 'url';
-const HARNESS = process.env.GC_HARNESS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wME/harness.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';   /* the shared offline harness (the old wME copy is gone) */
 const { computer, sleep, waitFor, resetCloud, cset, signIn } = await import(pathToFileURL(HARNESS).href);
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_ACTIVEDATES.mjs <dir with index.html>'); process.exit(2); }

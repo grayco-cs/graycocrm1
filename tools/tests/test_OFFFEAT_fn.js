@@ -124,15 +124,21 @@ const WHO = { email: 'office@grayco-cs.com', role: 'office', name: 'Brittany' };
 
   console.log('— (3) Sub paperwork: COI expiry request queued once, W-9 once');
   rig(base());
+  /* patch AUTOIDEAS B (care11.js): the COI reminder is no longer an Approvals card — 30 / 15 days out is a portal notice only (the sub's
+     portal shows "expires on …"); 7 days out the sub gets ONE message of their own (a text to a cell, else an e-mail), once per milestone,
+     never a customer. (The board's 📄 Request docs below still goes through Approvals.) */
+  const SENTC = [];
+  CARE.setDeps({ weekday: () => true, link: () => 'https://portal.test/papers', mail: async (to, sj, h) => { SENTC.push({ via: 'mail', to, sj, h }); return { ok: true, id: 'm1' }; },
+    text: async (ph, b) => { SENTC.push({ via: 'text', to: ph, b }); return { ok: true }; } });
   let cr = await CARE.coiRun(NOW);
-  const sd = aq('sub_doc_request');
-  ok(cr.queued === 1 && sd.length === 1 && sd[0].to === 'ace@example.com' && sd[0].meta.need[0] === 'coi', 'COI running out in 30 days → ONE request on Approvals (' + JSON.stringify(cr) + ')');
-  ok(sd[0] && sd[0].officeOk && sd[0].step === 'admin' && /insurance certificate/i.test(sd[0].subject), 'for the office to approve; the COI wording');
-  ok(FETCHES.filter(f => /resend/.test(f.u)).length === 0, 'the sub is NOT e-mailed directly any more');
-  ok(KV.gc_office_tasks.some(t => /^COI_REQ_V1_2026-11-29$/.test(t.id) && /waits on ✅ Approvals/.test(t.note)), 'the office To-Do says it waits on Approvals');
-  cr = await CARE.coiRun(NOW); ok(aq('sub_doc_request').length === 1, 'run again the same day → still one');
-  cr = await CARE.coiRun(NOW + 23 * 864e5); ok(aq('sub_doc_request').length === 1 && cr.queued === 1, '7 days out while the first is still waiting → not a second one (one open per sub)');
-  PAUSED = true; rig(base()); PAUSED = true; cr = await CARE.coiRun(NOW); ok(cr.dataEntryMode && aq().length === 0, '⏸ data-entry mode → nothing queued');
+  ok(cr.due === 0 && SENTC.length === 0 && aq('sub_doc_request').length === 0, 'COI running out in 30 days → nothing sent (a portal notice only — AUTOIDEAS B) (' + JSON.stringify(cr) + ')');
+  /* owner 12/14 (subnotify.js paper_expired, SUBREVIEW): 7 days before the paper runs out the sub gets ONE message (text, else e-mail) */
+  cr = await CARE.coiRun(NOW + 23 * 864e5);
+  ok(cr.sent === 1 && SENTC.length === 1 && SENTC[0].via === 'mail' && SENTC[0].to === 'ace@example.com' && /insurance/i.test(SENTC[0].sj + SENTC[0].h), '7 days out → ONE message to the sub (no cell on file → e-mail), the COI wording (' + JSON.stringify(cr) + ')');
+  ok(aq('sub_doc_request').length === 0, '…and no Approvals card for it');
+  cr = await CARE.coiRun(NOW + 23 * 864e5); ok(SENTC.length === 1, 'run again the same day → still one');
+  ok(FETCHES.filter(f => /resend|twilio/.test(f.u)).length === 0, 'nothing left this computer (the test\'s own senders)');
+  CARE.setDeps(null);
   rig(base());
   let q = (await OFF.subDoc({ subId: 'V2' }, WHO)).out;
   ok(q.ok && q.queued && q.need.join() === 'w9', 'Request docs (board) → W-9 request for a sub missing it');

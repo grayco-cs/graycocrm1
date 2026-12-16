@@ -12,7 +12,7 @@ import path from 'path'; import fs from 'fs'; import { pathToFileURL } from 'url
 const require = createRequire(import.meta.url);
 const BUILD = path.resolve(process.argv[2] || '.');
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
-const SHOTS = process.env.GC_SHOTS || '/tmp/claude-0/s/056645135592/scratchpad/mandfix/';
+const SHOTS = process.env.GC_SHOTS || require('os').tmpdir() + '/mandfix/';   // screenshots go to the temp folder (no old session folders)
 fs.mkdirSync(SHOTS, { recursive: true });
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 900) : '')); } };
 
@@ -74,7 +74,7 @@ const it = { preBid: '2027-01-05T10:00', preBidAuto: '2027-01-05T10:00', preBidM
 PBL.fillItem(it, { at: '2027-01-05T10:00', mandatory: false, mandState: 'optional', says: 'Attendance at the pre-bid is optional.' }, { addendum: true, from: 'Addendum 2' });
 ok(it.preBidMandatory === false && it.preBidSays && it.preBidSays[0].from === 'Addendum 2', 'a newer reading saying optional drops the old "mandatory" (no one-way ratchet) and keeps the sentence', it);
 const ix = { byEmail: { 'o2@example.test': { name: 'Owner Two' } }, uid: {} };
-const W = PBL.schedWant([{ gk: 'lead:L1', leadId: 'L1', title: 'Demo Replacement Phase I', m: PB.of({ preBid: '2027-01-05T10:00', preBidMandatory: true, preBidSource: 'The pre-bid meeting is not mandatory.' }), jobIds: [] }], ix, 'o2@example.test', Date.parse('2026-12-14'), '');
+const W = PBL.schedWant([{ gk: 'lead:L1', leadId: 'L1', title: 'Demo Replacement Phase I', prio: 10 /* P10SCHED (owner 12/14): the Owner 2 seat row is Priority 10 only */, m: PB.of({ preBid: '2027-01-05T10:00', preBidMandatory: true, preBidSource: 'The pre-bid meeting is not mandatory.' }), jobIds: [] }], ix, 'o2@example.test', Date.parse('2026-12-14'), '');
 const row = W[0] && W[0].row;
 ok(row && row.mandatory === false && row.mandState === 'optional' && !/MANDATORY/.test(row.title) && /not mandatory/.test(row.mandSays), 'the server\'s schedule row: no "(MANDATORY)", the verdict + sentence on the row', row);
 
@@ -88,14 +88,16 @@ resetCloud();
 cset('users', [{ id: 'u1', name: nm(O1), email: O1, role: 'Admin', payType: 'owner', active: true }, { id: 'u2', name: nm(O2), email: O2, role: 'Admin', payType: 'owner', active: true }]);
 cset('projects', []);
 const L = (id, o) => Object.assign({ id, stage: 'New Lead', createdAt: at0, updatedAt: at0, leadKind: 'Commercial', source: 'BuildingConnected' }, o);
+/* P10SCHED (owner 12/14): the owners' schedule shows Priority 10 bids only, so every made-up bid here is a 10 (the mandatory
+   verdict, not the priority, is what this test checks) */
 cset('leads', [
   L('LPH', { name: 'Demo School Roof Replacement Phase I', priority: 10, preBid: '2027-01-07T10:00', preBidLocation: 'Demo School gym', preBidMandatory: true, bidDue: '2027-01-21T14:00' }),
-  L('LRE', { name: 'Demo Library Renovation Reroof', priority: 9, preBid: '2027-01-08T09:00', preBidMandatory: true, preBidSource: 'A pre-bid meeting will be held January 8 at 9 AM at the library. The pre-bid meeting is not mandatory but strongly encouraged.' }),
-  L('LMA', { name: 'Demo Depot Repairs', priority: 4, preBid: '2027-01-12T14:00', preBidMandatory: false, preBidSource: 'A MANDATORY pre-bid conference will be held on January 12 at 2:00 p.m. at the depot.', preBidSays: [{ text: 'A MANDATORY pre-bid conference will be held on January 12 at 2:00 p.m. at the depot.', from: 'Invitation to Bid p.1' }] }),
-  L('LAD', { name: 'Demo Annex Addendum', priority: 3, preBid: '2027-01-14T10:00', preBidMandatory: true, preBidSource: 'A MANDATORY pre-bid conference will be held January 14.', addenda: [{ name: 'Addendum 1 p.2', text: 'Addendum No. 1: The pre-bid conference is no longer mandatory; attendance is optional.' }] }),
-  L('LFM', { name: 'Demo Forms Only', priority: 5, preBid: '2027-01-15T10:00', preBidMandatory: true, preBidSource: 'Mandatory forms must be submitted with the bid. A pre-bid meeting will be held January 15 at 10 AM.' })]);
+  L('LRE', { name: 'Demo Library Renovation Reroof', priority: 10, preBid: '2027-01-08T09:00', preBidMandatory: true, preBidSource: 'A pre-bid meeting will be held January 8 at 9 AM at the library. The pre-bid meeting is not mandatory but strongly encouraged.' }),
+  L('LMA', { name: 'Demo Depot Repairs', priority: 10, preBid: '2027-01-12T14:00', preBidMandatory: false, preBidSource: 'A MANDATORY pre-bid conference will be held on January 12 at 2:00 p.m. at the depot.', preBidSays: [{ text: 'A MANDATORY pre-bid conference will be held on January 12 at 2:00 p.m. at the depot.', from: 'Invitation to Bid p.1' }] }),
+  L('LAD', { name: 'Demo Annex Addendum', priority: 10, preBid: '2027-01-14T10:00', preBidMandatory: true, preBidSource: 'A MANDATORY pre-bid conference will be held January 14.', addenda: [{ name: 'Addendum 1 p.2', text: 'Addendum No. 1: The pre-bid conference is no longer mandatory; attendance is optional.' }] }),
+  L('LFM', { name: 'Demo Forms Only', priority: 10, preBid: '2027-01-15T10:00', preBidMandatory: true, preBidSource: 'Mandatory forms must be submitted with the bid. A pre-bid meeting will be held January 15 at 10 AM.' })]);
 cset('schedule', [
-  { id: 'SCH_prebid_old', source: 'prebid', prebidKey: 'bid:BJ9', bidJobId: 'BJ9', title: 'Pre-bid meeting — Demo Fir Bid Portal Job (MANDATORY)', date: '2027-01-19', time: '08:30', mandatory: true, type: 'meeting', scope: 'company', by: 'Pre-bid meetings', assignee: nm(O2) }]);
+  { id: 'SCH_prebid_old', source: 'prebid', prebidKey: 'bid:BJ9', bidJobId: 'BJ9', title: 'Pre-bid meeting — Demo Fir Bid Portal Job (MANDATORY)', date: '2027-01-19', time: '08:30', prebidPrio: 10, mandatory: true, type: 'meeting', scope: 'company', by: 'Pre-bid meetings', assignee: nm(O2) }]);
 
 const OPEN = [];
 try {

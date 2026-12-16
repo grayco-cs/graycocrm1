@@ -17,7 +17,10 @@ console.log('A. node');
 const page0 = fs.readFileSync(path.join(build, 'index.html'), 'utf8');
 const scripts = [...page0.matchAll(/<script\b[^>]*>/g)].map(m => m[0]);
 ok((page0.match(/<script id="gc-patch-resume">/g) || []).length === 1, 'the patch is in the page once');
-ok(scripts[1] === '<script id="gc-patch-resume">' || (scripts[1] === '<script id="gc-patch-quiet">' && scripts[2] === '<script id="gc-patch-resume">'), 'it is the 2nd script of the page (3rd after QUIET: before any other script registers a listener or a timer)', scripts.slice(0, 3));
+/* Since RESUME went in, PHONEPERF / PO4 / JOBLOC / SYNCCPU / LSGUARD / LSFULL / SUPPLIERS / … deliberately put early boot scripts first;
+   test_QUIET.mjs checks that exact list of early scripts. Here: RESUME still comes right after QUIET (before any desk script). */
+{ const iq = scripts.indexOf('<script id="gc-patch-quiet">');
+  ok(iq >= 0 && scripts[iq + 1] === '<script id="gc-patch-resume">', 'it comes right after QUIET (before any desk script registers a listener or a timer; the early boot scripts are checked in test_QUIET)', scripts.slice(Math.max(0, iq - 1), iq + 3)); }
 { const tmp = path.join(os.tmpdir(), 'resume_idem_' + process.pid + '.html'); fs.writeFileSync(tmp, page0);
   const out = execFileSync('python3', [path.join(build, 'tools', 'patch_RESUME.py'), tmp]).toString(); ok(/already applied/.test(out) && fs.readFileSync(tmp, 'utf8') === page0, 'the patch is idempotent'); fs.unlinkSync(tmp); }
 const src = /<script id="gc-patch-resume">([\s\S]*?)<\/script>/.exec(page0)[1];
@@ -120,7 +123,7 @@ await b.close();
 /* C. the CRM on a phone (offline harness with made-up data): the sync's pulls at a return */
 console.log('C. the CRM on a phone: the sync at a return');
 { const { pathToFileURL } = await import('url');
-  const HARNESS = process.env.GC_HARNESS_SW || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/fastopen/harness_fo.mjs';
+  const HARNESS = process.env.GC_HARNESS_SW || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';   // the old fastopen harness is gone; harness_N has the same API
   const H = await import(pathToFileURL(HARNESS).href);
   const ADMIN = Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].id === 'u-wesley'); const ANAME = H.ACCOUNTS[ADMIN].name;
   const ago = d => new Date(Date.now() - d * 864e5).toISOString();

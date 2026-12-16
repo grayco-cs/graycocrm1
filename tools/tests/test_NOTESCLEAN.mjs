@@ -30,7 +30,7 @@ const src = require('fs').readFileSync(path.join(BUILD, 'netlify/functions/_lib/
 ok('B1 bid-portal.js: opened jobs get no GC / owner / From GrayCo line; typed notes are kept', /patch NOTESCLEAN/.test(src) && /prev\.notesEditedAt\) \? s\(prev\.notes\)/.test(src) && /if \(!job\.notesEditedAt\) job\.notes =/.test(src));
 
 /* C. the bid site: the admin edits the notes, the sub sees them */
-const { chromium } = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+const { chromium } = require('playwright')   /* from NODE_PATH, no old session folder */;
 const browser = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
 const errs = [];
 const page = async (ctx) => { const p = await ctx.newPage(); p.on('pageerror', e => errs.push(String(e.message).slice(0, 200))); p.on('dialog', d => d.accept().catch(() => {})); await p.goto('https://bids.test/'); return p; };

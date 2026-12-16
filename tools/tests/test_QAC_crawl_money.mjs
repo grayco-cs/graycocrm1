@@ -6,6 +6,7 @@
 // Skips destructive buttons (delete / remove / send / pay / approve / …). Records page errors, console errors, blank views, overlays left
 // open, buttons that do nothing, and what each role sees when it opens a tab that is NOT in its menu (gating).
 import fs from 'fs';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 import { pathToFileURL } from 'url';
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
@@ -16,7 +17,7 @@ const COS = (process.env.COS || 'construction,mitigation,environmental,all').spl
 const DEEP = process.env.DEEP === undefined ? 'construction' : process.env.DEEP;
 COS.sort((x, y) => (x === DEEP) - (y === DEEP));   /* the deep (clicking) company last, so the others are read on fresh screens */
 const MAXCLICK = +(process.env.MAXCLICK || 30), MAXSUB = +(process.env.MAXSUB || 8);
-const SHOTS = process.env.SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/qac_shots';
+const SHOTS = process.env.SHOTS || P3.shots('qac_shots');
 const OUT = process.env.OUT || (SHOTS + '/crawl_' + ROLE + '_' + DEVICE + '.json');
 fs.mkdirSync(SHOTS, { recursive: true });
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 600) : '')); };

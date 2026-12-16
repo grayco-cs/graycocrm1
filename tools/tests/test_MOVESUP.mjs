@@ -22,7 +22,7 @@ const until = async (f, ms = 12000) => { const t0 = Date.now(); while (Date.now(
 let r = await call('tk-cb', { action: 'save', key: 'users', upsert: [Object.assign({}, rowData('users/u_cb'), { _moveTo: 'supplier', role: 'supplier' })] });
 ok('A1 a sub saving their own profile with _moveTo stays a sub', rowData('users/u_cb').role === 'sub', rowData('users/u_cb').role);
 
-const { chromium } = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+const { chromium } = require('playwright')   /* from NODE_PATH, no old session folder */;
 const browser = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
 const errs = [];
 try {

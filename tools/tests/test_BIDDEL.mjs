@@ -1,22 +1,29 @@
 // test_BIDDEL.mjs <build-dir> — patch BIDDEL: a bid taken off the Bid Board stays off (sweeps, union pushes, reload,
 // a second computer, a stale computer's push, Launch Job's auto-add). Two computers (A: Wesley, B: Nick) in ONE
 // headless browser, sharing the fake cloud of the offline harness (GC_HARNESS, default the session scratchpad's
-// wN/harness_N.mjs), seeded with the realistic fixture (CONFIDENTIAL, never committed).
+// wN/harness_N.mjs), seeded with made-up data (tools/tests/lib/slice0/harness_seed.mjs).
 import { pathToFileURL } from 'url';
 import { createRequire } from 'module';
-const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
-const { computer, sleep, SP, seedCloudFromBackup, waitFor, resetCloud, ACCOUNTS, cget } = await import(pathToFileURL(HARNESS).href);
-const { chromium } = createRequire(HARNESS)('playwright');   /* the harness's own copy: its launch is shared below */
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/slice0/harness_seed.mjs';
+const { computer, sleep, waitFor, resetCloud, ACCOUNTS, cget, cset, loadSeed } = await import(pathToFileURL(HARNESS).href);
+const { chromium } = createRequire(import.meta.url)((process.env.NODE_PATH || '/opt/node22/lib/node_modules') + '/playwright');   /* the harness's own copy (same path as harness_N.mjs): its launch is shared below */
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_BIDDEL.mjs <dir with index.html>'); process.exit(2); }
 const shared = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
 chromium.launch = async () => ({ newContext: o => shared.newContext(o), close: async () => {} });
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 400) : '')); } };
 
-resetCloud(); seedCloudFromBackup(process.env.GC_FIXTURE || SP + '/GrayCo_CLEAN_DATA_2026-10-16.json');
-const BID = 'BIDu8oewdwnq17', PO = 'I962', JOB = 'PRJu8oeossw813';        /* Cool Roofs · Apartment Fire (bidding) */
-const BID2 = 'BIDejk576ss61f', PO2 = 'W780', JOB2 = 'PRJejk50lxun18';     /* ISmash Memphis (bidding) */
-const BID3 = 'BIDi6my76ida17', PO3 = 'H138', JOB3 = 'PRJi6my2jgo315';     /* Apartment fire- other buildings */
+/* made-up company data (tools/tests/lib/slice0/harness_seed.mjs) in place of the old confidential backup file: three jobs out to bid,
+   each with its Launch Job bid on the Bid Board */
+loadSeed();
+const BID = 'BIDseed000001', PO = 'S901', JOB = 'PRJ_BD1';        /* Seed Roofs · Apartment Fire (bidding) */
+const BID2 = 'BIDseed000002', PO2 = 'S902', JOB2 = 'PRJ_BD2';     /* Seed Arcade Memphis (bidding) */
+const BID3 = 'BIDseed000003', PO3 = 'S903', JOB3 = 'PRJ_BD3';     /* Apartment fire- other buildings */
+{ const day = new Date().toISOString().slice(0, 10), at = new Date(Date.now() - 864e5).toISOString();
+  const J = [[JOB, 'Apartment Fire', 'Seed Roofs', PO], [JOB2, 'Seed Arcade Memphis', 'Seed Arcade LLC', PO2], [JOB3, 'Apartment fire- other buildings', 'Seed Roofs', PO3]];
+  cset('projects', cget('projects').concat(J.map(([id, name, client, po]) => ({ id, name, client, address: '77 Bid Seed Rd, Memphis, TN 38118', status: 'bidding', stage: 'Bidding', pm: 'Demo PM', autoPO: po, type: 'Commercial', created: day, createdAt: at, updatedAt: at }))));
+  cset('bidLists', J.map(([id, name, client, po], i) => ({ id: [BID, BID2, BID3][i], title: name, client, address: '77 Bid Seed Rd, Memphis, TN 38118', type: 'Commercial', description: '', scopeOfWork: '', bidDue: '', estValue: '', source: '', gcContact: '', gcPhone: '', gcEmail: '',
+    priority: 'Medium', assignedTo: 'Demo PM', status: 'Bidding', plans: [], notes: 'PO: ' + po + ' — Auto-added from Launch Job', requirements: '', bondRequired: false, prevailingWage: false, preQual: false, walkthrough: '', walkthroughDate: '', pid: '', estId: '', created: day, createdBy: 'Demo PM', comments: [], updated: day }))); }
 
 async function login(c, email){ const p = c.page(); await p.goto('https://app.local/index.html'); await sleep(2500);
   if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw); await sleep(300); const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); }
@@ -51,10 +58,10 @@ async function clickOn(c, po, label){
 const gone = async (c, po, ms = 30000) => { const t0 = Date.now(); let w; while (Date.now() - t0 < ms) { w = await where(c, po); if (!w.screen && !w.disk) return w; await sleep(1000); } return Object.assign({ timeout: true }, w); };
 
 const A = await computer('A', { build }); await login(A, 'wjohnson@grayco-cs.com');
-const B = await computer('B', { build }); await login(B, 'nthomas@grayco-cs.com');
+const B = await computer('B', { build }); await login(B, 'ngray@grayco-cs.com');
 ok(await A.ev(() => !!window.__GC_BIDDEL__ && typeof window._gcBidDel === 'function'), 'patch BIDDEL is loaded');
 let wA = await where(A, PO), wB = await where(B, PO);
-ok(wA.screen && wA.disk && wB.screen && wB.disk && inCloud(BID), 'the Cool Roofs bid (PO I962) is on the Bid Board of both computers and in the cloud', { wA, wB });
+ok(wA.screen && wA.disk && wB.screen && wB.disk && inCloud(BID), 'the Seed Roofs bid (PO I962) is on the Bid Board of both computers and in the cloud', { wA, wB });
 
 /* 1. the red DELETE at the top of the card asks in the page; Esc cancels */
 ok(await clickOn(A, PO, 'DELETE'), '1 the card has the red DELETE');
@@ -88,7 +95,7 @@ ok(!inCloud(BID), '3 … and gone from the cloud list (the union push did not pu
 ok(cloudBids().some(b => b.id === BID2 && /B edit/.test(b.notes || '')), '3 B\'s edit to another bid still reached the cloud');
 /* 4. a stale computer pushes an old list that still has it */
 const stale = JSON.parse(JSON.stringify(cloudBids()));
-stale.push({ id: BID, title: 'Apartment Fire', client: 'Cool Roofs', status: 'Bidding', notes: 'PO: ' + PO + ' — Auto-added from Launch Job', created: '2026-03-16' });
+stale.push({ id: BID, title: 'Apartment Fire', client: 'Seed Roofs', status: 'Bidding', notes: 'PO: ' + PO + ' — Auto-added from Launch Job', created: '2026-03-16' });
 await B.ev(async list => { const u = (localStorage.getItem('grayco_sb_url') || '').replace(/\/$/, ''), k = localStorage.getItem('grayco_sb_key') || ''; await fetch(u + '/rest/v1/gc_kv', { method: 'POST', headers: { apikey: k, Authorization: 'Bearer ' + k, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify([{ key: 'bidLists', value: list, updated_at: new Date().toISOString() }]) }); }, stale);
 await sleep(30000);
 wA = await where(A, PO); wB = await where(B, PO);
@@ -99,8 +106,8 @@ wA = await where(A, PO); wB = await where(B, PO);
 ok(!wA.screen && !wA.disk, '5 A after a reload: still gone', wA);
 ok(!wB.screen && !wB.disk, '5 B after a reload: still gone', wB);
 /* 6. Launch Job's auto-add for the same PO / job does not put a bid back; a bid a person types in for it stays */
-await A.ev(po => window._gcSetBids(prev => prev.concat([{ id: 'BIDautoT1', title: 'Apartment Fire', client: 'Cool Roofs', status: 'Bidding', pid: '', notes: 'PO: ' + po + ' — Auto-added from Launch Job', created: '2026-10-27', comments: [] },
-  { id: 'BIDmanT1', title: 'Apartment Fire — rebid', client: 'Cool Roofs', status: 'Bidding', pid: '', notes: 'Owner asked for a rebid, ref PO: ' + po + ' ', created: '2026-10-27', comments: [] }])), PO);
+await A.ev(po => window._gcSetBids(prev => prev.concat([{ id: 'BIDautoT1', title: 'Apartment Fire', client: 'Seed Roofs', status: 'Bidding', pid: '', notes: 'PO: ' + po + ' — Auto-added from Launch Job', created: '2026-10-27', comments: [] },
+  { id: 'BIDmanT1', title: 'Apartment Fire — rebid', client: 'Seed Roofs', status: 'Bidding', pid: '', notes: 'Owner asked for a rebid, ref PO: ' + po + ' ', created: '2026-10-27', comments: [] }])), PO);
 ok(await A.ev(po => window._gcBidDismissed({ id: '', pid: '', notes: 'PO: ' + po + ' — Auto-added from Launch Job' }), PO), '6 Launch Job\'s check says a bid for that PO was taken off the list');
 await A.ev(() => window._gcBidDelSweep()); await sleep(2500);
 const ids6 = await A.ev(() => new Promise(res => window._gcSetBids(prev => { res(prev.map(b => b.id)); return prev; })));
@@ -111,11 +118,11 @@ await toBids(A);
 ok(await clickOn(A, PO2, '🗑 Delete'), '7 the card has the bottom 🗑 Delete');
 await sleep(600);
 await pa.locator('#gcx-biddel [data-a=lost]').click(); await sleep(2000);
-ok(!(await gone(A, PO2, 15000)).timeout, '7 ISmash is off the bid list on A');
+ok(!(await gone(A, PO2, 15000)).timeout, '7 Seed Arcade is off the bid list on A');
 ok(/lost/i.test(((await proj(A, JOB2)) || {}).status || ''), '7 … and its job is marked Lost', await proj(A, JOB2));
 await sleep(30000);
 wB = await where(B, PO2);
-ok(!wB.screen && !wB.disk && /lost/i.test(((await proj(B, JOB2)) || {}).status || ''), '7 B: ISmash gone from the bid list and its job Lost', { wB, j: await proj(B, JOB2) });
+ok(!wB.screen && !wB.disk && /lost/i.test(((await proj(B, JOB2)) || {}).status || ''), '7 B: Seed Arcade gone from the bid list and its job Lost', { wB, j: await proj(B, JOB2) });
 /* 8. "+ delete the job" asks once more, then removes both */
 await clickOn(A, PO3, 'DELETE'); await sleep(600);
 const nd = A.dialogs.length;

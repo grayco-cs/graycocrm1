@@ -16,6 +16,7 @@
 //   7. another sub never sees them; the CRM block: the box on the sub's page, the 💲 Sub prices panel with the filter and lowest / median
 //   + screenshots for the owner (deviceScaleFactor 2) when a shots dir is given; BEFORE (origin/main) My Profile when a before-build is given
 import path from 'path'; import fs from 'fs'; import { createRequire } from 'module';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 const require = createRequire(import.meta.url);
 const W = await import('./qaa_world.mjs');
 const { DB, ACC, putRow, rowsOf, rowData } = W;
@@ -28,7 +29,7 @@ const ago = h => new Date(Date.now() - h * 3600e3).toISOString(), DAY = n => new
 W.install();
 const F = W.fns(BUILD);
 const FB = BEFORE ? W.fns(BEFORE) : null;
-const PW = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+const PW = require(P3.PLAYWRIGHT);
 
 /* ── the world (made up) ── */
 const OWN = 'owner@grayco-cs.com', SUPT = 'super@grayco-cs.com';

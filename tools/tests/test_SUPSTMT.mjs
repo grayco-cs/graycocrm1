@@ -21,12 +21,13 @@
 //   J. the panel: enter → read → table, 📍 Job picker search + pick, ⚡ oldest first, Pay disabled until it balances; phone layout.
 //   K. speed: 480 jobs, 2,400 bills, a 150-line statement — no long task over 300 ms while reading / matching.
 import fs from 'fs'; import path from 'path'; import os from 'os'; import { execFileSync } from 'child_process';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const BUILD = path.resolve(process.argv[2] || '.'), SHOTS = process.argv[3] || ''; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 1500) : '')); };
-const NM = process.env.NODE_PATH || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules';
-const PDFJS = process.env.GC_PDFJS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/leadtxt/cdnfix/cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174';
+const NM = process.env.NODE_PATH || P3.NODE_MODULES;
+const PDFJS = process.env.GC_PDFJS || P3.PDFJS_DIR;
 const html = fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8');
 const block = (re) => { const i = html.search(re); if (i < 0) return ''; const st = html.lastIndexOf('<script', i), en = html.indexOf('</script>', i); return html.slice(html.indexOf('>', st) + 1, en); };
 const S_QB = block(/__GC_PATCH_QBCSV__ — /), S_STMT = block(/__GC_PATCH_STMTPDF__ — /), S_LUMP = block(/__GC_PATCH_LUMPSUM__ \(owner 11\/13/), S_PD = block(/__GC_PATCH_PAYDETAIL__ \(owner/), S_SS = block(/__GC_PATCH_SUPSTMT__ \(owner/);

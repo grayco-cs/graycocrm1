@@ -31,7 +31,7 @@ cset('payrollSettings', { pastPayCutoff: '2026-12-31', pastPayAutoStub: false, c
 
 const A = await computer('A', { build }); const p = A.page();
 await p.goto('https://app.local/index.html'); await sleep(2500);
-if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(ADMIN); await p.locator('#gc-auth-password').fill(ACCOUNTS[ADMIN].pw); await sleep(300);
+if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(ADMIN); await p.locator('#gc-auth-password').fill(ACCOUNTS[ADMIN].pw || 'pw'); await sleep(300);
   const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); }
 await waitFor(A, async () => !!(window.__GC_PAY && window._gcPastPayOpen && window.__GC_PAY.isAdmin()) && (await window.__GC_PAY.profiles()).length >= 2, null, 120000, 400);
 await sleep(4000);

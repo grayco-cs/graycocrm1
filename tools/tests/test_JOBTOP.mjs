@@ -9,7 +9,7 @@ import { pathToFileURL } from 'url';
 import fs from 'fs'; import path from 'path';
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const MIRROR = process.env.GC_MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
-const SHOTS = process.env.GC_SHOTS || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wJOBTOP';
+const SHOTS = process.env.GC_SHOTS || ((process.env.TMPDIR || '/tmp') + '/gc-shots/wJOBTOP') /* was an old session folder */;
 const SIZES = (process.env.GC_SIZES || '1462x987,1366x768').split(',').map(x => x.trim().split('x').map(Number)).filter(x => x[0] && x[1]);
 const WATCH_MS = +(process.env.GC_WATCH_MS || 20000);
 const build = process.argv[2];

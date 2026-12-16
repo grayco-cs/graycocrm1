@@ -9,14 +9,14 @@
 // Exit 0 = PASS.
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url'; import { createRequire } from 'module';
 const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const H = await import(pathToFileURL(process.env.GC_HARNESS || SP + '/wUPG/harness.mjs').href);
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs' /* was the old session folder's wUPG harness (same API) */).href);
 const { computer, signIn, sleep, cloud, ACCOUNTS, waitFor } = H;
-const BUILD = process.argv[2] && path.resolve(process.argv[2]), MIRROR = process.argv[3];
-if (!BUILD || !MIRROR) { console.error('usage: node test_MMEMPLOYEE.mjs <build-dir> <mirror.json>'); process.exit(2); }
+const BUILD = process.argv[2] && path.resolve(process.argv[2]), MIRROR = process.argv[3] || (await import('./lib/slice2/mirror_seed.mjs')).writeSeed('mmemployee');
+if (!BUILD) { console.error('usage: node test_MMEMPLOYEE.mjs <build-dir> <mirror.json>'); process.exit(2); }
 const B = await import(pathToFileURL(path.join(path.dirname(new URL(import.meta.url).pathname), 'officefix_bridge.mjs')).href);
 const OWNER = 'wjohnson@grayco-cs.com', MM = 'malcolm@adventuresmedia.com', NAME = 'Malcolm Lane';
 let fails = 0; const ok = (c, m, x) => { console.log((c ? 'ok   ' : 'FAIL ') + m + (x !== undefined ? '  ' + JSON.stringify(x).slice(0, 300) : '')); if (!c) fails++; };
-const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));
+const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));   /* no mirror given: a small MADE-UP company (lib/slice2/mirror_seed.mjs) — never a copy of the live data */
 cloud.clear(); for (const r of rows) cloud.set(r.key, { key: r.key, value: r.value !== undefined ? r.value : r.v, updated_at: r.updated_at });
 const STAFF = [{ email: OWNER, name: 'Wesley Johnson', role: 'admin', profile: null, active: true, payroll: true, mkt_active: false }];
 const bridge = B.installBridge({ build: BUILD, cloud, accounts: ACCOUNTS, staffRows: STAFF });

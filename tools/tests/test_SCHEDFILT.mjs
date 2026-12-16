@@ -6,10 +6,11 @@
 // Waits > 10 s on the screen (old module: 2 s timer + body observer), pokes <body> like a toast would, goes to the
 // Dashboard and back. Screenshots (deviceScaleFactor 2) to SHOTS (GC_SHOT_NAME names the file, default "after").
 import fs from 'fs';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 import { pathToFileURL } from 'url';
 import { createRequire } from 'module';
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
-const SHOTS = process.env.SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/schedfilt/';
+const SHOTS = process.env.SHOTS || P3.shots('schedfilt') + '/';
 const SHOT_NAME = process.env.GC_SHOT_NAME || 'after';
 /* every page at deviceScaleFactor 2 (sharp screenshots): the harness launches the browser through this same playwright */
 const { chromium } = createRequire(HARNESS)('playwright');

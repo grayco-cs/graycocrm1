@@ -145,9 +145,10 @@ const rec = { type: 'payment', amount: '1,250.00', date: '2027-02-03', job: 'Sam
     const sig = crypto.createHmac('sha256', process.env.QB_WEBHOOK_VERIFIER).update(qb, 'utf8').digest('base64');
     r = await post(qb, { 'intuit-signature': sig }, { qb: '1' });
     const qrow = ROWS[ROWS.length - 1] || {};
-    ok(r.statusCode === 200 && out(r).queued === 1 && ROWS.length === n1 + 1 && qrow.source === 'Quickbooks' && qrow.record.review === 'pending', 'a signed QuickBooks event → one money record queued (the Customer change is not money)', out(r));
+    /* patch POPAPER (QBRETIRE, owner 12/13): QuickBooks sync is retired — a verified Intuit event is answered 200 and NOT queued */
+    ok(r.statusCode === 200 && out(r).queued === 0 && out(r).retired === true && ROWS.length === n1, 'a signed QuickBooks event → 200 "retired", nothing queued (QBRETIRE)', out(r));
     r = await post(qb.replace('"55"', '"56"'), { 'intuit-signature': sig }, { qb: '1' });
-    ok(r.statusCode === 401 && ROWS.length === n1 + 1, 'a changed body with the old signature → 401');
+    ok(r.statusCode === 401 && ROWS.length === n1, 'a changed body with the old signature → 401');
 
     SW = { money_intake: false }; AUTO._t.reset();
     const n2 = ROWS.length;

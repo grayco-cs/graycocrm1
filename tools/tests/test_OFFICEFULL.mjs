@@ -9,13 +9,13 @@
 // Env: GC_HARNESS (default the wME harness), GC_SEED (its seed13.mjs: mockFns). Exit 0 = PASS.
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url';
 const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const HARNESS = process.env.GC_HARNESS || SP + '/wME/harness.mjs';
-const SEED = process.env.GC_SEED || path.join(path.dirname(HARNESS), 'seed13.mjs');
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs' /* was the old session folder's wME harness (same API) */;
+const SEED = process.env.GC_SEED || path.join(path.dirname(new URL(import.meta.url).pathname), 'lib/slice2/seed13.mjs');   /* the old seed13.mjs is gone; the harness answers the functions */
 const H = await import(pathToFileURL(HARNESS).href); const { mockFns } = await import(pathToFileURL(SEED).href);
 const { computer, signIn, sleep, cloud, ACCOUNTS, waitFor } = H;
-const BUILD = process.argv[2] && path.resolve(process.argv[2]), MIRROR = process.argv[3];
-if (!BUILD || !MIRROR) { console.error('usage: node test_OFFICEFULL.mjs <build-dir> <mirror.json>'); process.exit(2); }
-const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));
+const BUILD = process.argv[2] && path.resolve(process.argv[2]), MIRROR = process.argv[3] || (await import('./lib/slice2/mirror_seed.mjs')).writeSeed('officefull');
+if (!BUILD) { console.error('usage: node test_OFFICEFULL.mjs <build-dir> <mirror.json>'); process.exit(2); }
+const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));   /* no mirror given: a small MADE-UP company (lib/slice2/mirror_seed.mjs) — never a copy of the live data */
 function loadCloud(){ cloud.clear(); for (const r of rows) cloud.set(r.key, { key: r.key, value: r.value !== undefined ? r.value : r.v, updated_at: r.updated_at }); }
 const OFFICE = 'office@grayco-cs.com', OWNER = 'wjohnson@grayco-cs.com', PM = 'sbiffle@grayco-cs.com';
 const ADMINKV = new Map([['gc_cash_anchor', { key: 'gc_cash_anchor', value: { amount: 12345, date: '2026-10-29', by: 'test' }, updated_at: '2026-10-29T12:00:00Z' }],

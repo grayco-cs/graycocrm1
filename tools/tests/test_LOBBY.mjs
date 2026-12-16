@@ -16,7 +16,7 @@ const { lobbyFn } = await import(pathToFileURL(path.join(path.dirname(new URL(im
 const build = process.argv[2] && path.resolve(process.argv[2]);
 if (!build) { console.error('usage: node test_LOBBY.mjs <build-dir>'); process.exit(2); }
 const MIRROR = process.env.MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
-const SHOTS = process.env.SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/officetv_shots/';
+const SHOTS = process.env.SHOTS || ((process.env.TMPDIR || '/tmp') + '/gc-shots/officetv_shots/') /* was an old session folder */;
 fs.mkdirSync(SHOTS, { recursive: true });
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 500) : '')); } };
 const require = createRequire(import.meta.url);

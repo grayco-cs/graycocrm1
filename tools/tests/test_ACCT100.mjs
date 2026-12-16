@@ -75,7 +75,7 @@ await waitFor(A, () => window._gcSpendRows({ includeUnassigned: true }).some(r =
 await sleep(4000);
 const M = (range, basis, extra) => A.ev(([range, basis]) => { const m = window._gcAcctModel({ range, basis }); const J = id => m.jobs.rows.find(r => r.pid === id) || null;
   return { rev: m.pnl.revenue, job: m.pnl.jobCosts, oh: m.pnl.overhead, none: m.pnl.unassigned, net: m.pnl.net, ar: m.ar.totals, arRows: m.ar.rows.map(r => [r.id, r.balance, r.bucket]),
-    c1: J('C1') && { billed: J('C1').billed, costs: J('C1').costs, contract: J('C1').contract, profit: J('C1').profit }, c2: J('C2') && { billed: J('C2').billed, costs: J('C2').costs },
+    c1: J('C1') && { billed: J('C1').billed, costs: J('C1').costs, contract: J('C1').contract, profit: J('C1').profit, collected: J('C1').collected }, c2: J('C2') && { billed: J('C2').billed, costs: J('C2').costs },
     ohJob: J('OH') && { costs: J('OH').costs }, costIds: m.pnl.rows.job.concat(m.pnl.rows.oh, m.pnl.rows.none).map(r => r.id + ':' + r.amount + ':' + (r.pid || '-')).sort() }; }, [range, basis]);
 
 /* ── A + B + C: the books tie out ── */
@@ -97,7 +97,8 @@ ok('A4 waiting items are out: the received sub bill #700 ($1,200) and the pendin
 ok('A5 net = 22,500 − 4,300 − 150 = 18,050', y0.net === 18050, y0.net);
 const cl = await A.ev(([f, t]) => { const r = window._gcPnL({ basis: 'accrual', from: f, to: t }); return { sub: Math.round(r.subCosts * 100) / 100, cogs: Math.round(r.cogs * 100) / 100, rev: r.revenue }; }, [YEAR.from, YEAR.to]);
 ok('A5b More tools → Classic P&L counts bill #85388 once too (sub bills 3,000 + the received 1,200 it counts as incurred; job costs 5,500, not 12,500)', cl.sub === 4200 && cl.cogs === 5500, cl);
-ok('A6 job costing: Acct Demo Kitchen billed 12,000, costs 3,500, profit 8,500, contract 20,000 + approved change order 2,000 = 22,000', y0.c1 && y0.c1.billed === 12000 && y0.c1.costs === 3500 && y0.c1.profit === 8500 && y0.c1.contract === 22000, y0.c1);
+/* patch YEARMONEY2 (owner): a job's profit is on cash collected — collected 8,000 (Draw 1 paid) − costs 3,500 = 4,500 */
+ok('A6 job costing: Acct Demo Kitchen billed 12,000, collected 8,000, costs 3,500, profit (cash collected − costs) 4,500, contract 20,000 + approved change order 2,000 = 22,000', y0.c1 && y0.c1.billed === 12000 && y0.c1.collected === 8000 && y0.c1.costs === 3500 && y0.c1.profit === 4500 && y0.c1.contract === 22000, y0.c1);
 ok('A7 the QuickBooks "customer" invoice is on its job: Acct Demo Roof billed 5,000 + 3,000 = 8,000', y0.c2 && y0.c2.billed === 8000, y0.c2);
 const yc = await M(YEAR, 'cash');
 ok('A8 cash basis: money received this year 8,000 + 5,000 + 2,500 = 15,500 (nothing on the open ones yet)', yc.rev === 15500, yc.rev);
@@ -194,7 +195,9 @@ await shot('accounting');
 const has = (t, n) => { const v = String(n), v2 = Number(n).toFixed(2); return typeof t === 'string' && (t.includes(v) || t.includes(v2)); };
 const arSum = r2(String(csv.k_in || '').split(/\r?\n/).slice(1).filter(Boolean).reduce((t, l) => t + (parseFloat(l.split(',').pop()) || 0), 0));
 ok('G1 CSV export of Money In (A/R): one line per open invoice, the Balance column adds up to the A/R total (' + f1.ar.all + ')', arSum === f1.ar.all && /2003/.test(csv.k_in || ''), { arSum, csv: String(csv.k_in).slice(0, 400) });
-ok('G2 CSV export of the P&L carries the revenue and the net', has(csv.k_pnl, f1.rev) && has(csv.k_pnl, f1.net), String(csv.k_pnl).slice(0, 400));
+/* patch YEARMONEY: the Accounting tab opens on the cash basis, so its P&L CSV carries the cash-basis revenue and net */
+const f1c = await M(YEAR, 'cash');
+ok('G2 CSV export of the P&L carries the revenue and the net (cash basis, the tab\'s default)', /Revenue — collected \(cash basis\)/.test(String(csv.k_pnl)) && has(csv.k_pnl, f1c.rev) && has(csv.k_pnl, f1c.net), { rev: f1c.rev, net: f1c.net, csv: String(csv.k_pnl).slice(0, 400) });
 
 /* ── H: the office PC's browser storage is full ── */
 const fill = await A.ev(() => { let n = 0; const chunk = 'x'.repeat(250000); try { for (let i = 0; i < 400; i++) { localStorage.setItem('zz_fill_' + i, chunk); n++; } } catch (e) {} let refused = false; try { localStorage.setItem('zz_probe', 'y'.repeat(300000)); } catch (e) { refused = true; } return { n, refused }; });
@@ -204,7 +207,8 @@ await A.ev(([d]) => { const set = (id, v) => { const e = document.getElementById
 const cloudOk = async () => { for (let i = 0; i < 40; i++) { const e = (cget('expenses') || []).some(x => x.id === 'XFULL'), v = (cget('invs') || []).some(x => /Storage full invoice/.test(x.desc || '')); if (e && v) return { e, v }; await sleep(500); } return { e: (cget('expenses') || []).some(x => x.id === 'XFULL'), v: (cget('invs') || []).some(x => /Storage full invoice/.test(x.desc || '')) }; };
 const hres = await cloudOk();
 ok('H1 storage full (localStorage refuses a write: ' + fill.refused + '): the expense and the invoice saved then still reach the cloud', fill.refused && hres.e && hres.v, { fill, hres });
-const h2 = await M(YEAR, 'accrual');
+let h2 = await M(YEAR, 'accrual');
+for (let i = 0; i < 20 && !(h2.rev === r2(f1.rev + 650)); i++) { await sleep(500); h2 = await M(YEAR, 'accrual'); }   /* wait for the books to catch up (poll, not a fixed sleep) */
 ok('H2 … and they are in the books (revenue +650, Acct Demo Kitchen costs +275)', h2.rev === r2(f1.rev + 650) && h2.c1 && h2.c1.costs === r2(f1.c1.costs + 275), { rev: [f1.rev, h2.rev], c1: [f1.c1, h2.c1] });
 await A.ev(() => { for (let i = 0; i < 400; i++) localStorage.removeItem('zz_fill_' + i); });
 

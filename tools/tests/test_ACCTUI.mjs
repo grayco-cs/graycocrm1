@@ -57,7 +57,8 @@ const nav = await A.ev(() => {
       row: (() => { const ys = ['gck-q', 'gck-range', 'acu-addbtn'].map(id => Math.round(document.getElementById(id).getBoundingClientRect().top)); return ys.every(y => Math.abs(y - ys[0]) < 4); })() },
     cards: shown('#gck-body .gck-grid > .gck-card h3') };
 });
-ok(JSON.stringify(nav.tabs) === JSON.stringify(['🏠 Home', '⬇ Money in', '⬆ Money out', '✅ Match', '🏗 Job profit', '💰 Profit & loss', '📅 Next 8 weeks', '🧰 Tools']) && nav.navs === 1, 'N1 one tab bar: Home · Money in · Money out · Match · Job profit · Profit & loss · Next 8 weeks · Tools', nav);
+/* patch CASHFLOW added 📈 Cash forecast (admins and, by OFFICEFULL, the office) between Next 8 weeks and Tools */
+ok(JSON.stringify(nav.tabs) === JSON.stringify(['🏠 Home', '⬇ Money in', '⬆ Money out', '✅ Match', '🏗 Job profit', '💰 Profit & loss', '📅 Next 8 weeks', '📈 Cash forecast', '🧰 Tools']) && nav.navs === 1, 'N1 one tab bar: Home · Money in · Money out · Match · Job profit · Profit & loss · Next 8 weeks · Cash forecast · Tools', nav);
 ok(Object.values(nav.old).every(x => !x) && !nav.words, 'N2 the old layers are not shown: big tiles, the old tabs, "Also:", "More tools:", the navy overhead card, the unstyled row, CSV / Print in the header', nav.old);
 ok(nav.head.q && nav.head.y && nav.head.add && nav.head.row && nav.head.imports === 0, 'N3 one header row: search · year · ➕ Add (its menu closed)', nav.head);
 ok(nav.cards.length === 6 && /Cash today/i.test(nav.cards[0]) && /Money coming in/i.test(nav.cards[1]) && /Collections/i.test(nav.cards[2]) && /Bills due/i.test(nav.cards[3]) && /Match queue/i.test(nav.cards[4]) && /Monthly overhead/i.test(nav.cards[5]), 'N4 Home: 6 clean cards — Cash today · Money coming in · Collections · Bills due · Match queue · Monthly overhead', nav.cards);
@@ -192,7 +193,7 @@ const B = await H.computer('office', { build: BUILD });
 await H.signIn(B, OFFICE, 60000);
 await openAcct(B);
 const ob = await B.ev(() => ({ tabs: [...document.querySelectorAll('#acu-nav .acu-t')].filter(window.__vis).length, cash: window.__vis(document.getElementById('gck-cash')), cards: [...document.querySelectorAll('#gck-body .gck-grid > .gck-card')].filter(window.__vis).length, add: !!document.getElementById('acu-add-up') }));
-ok(ob.tabs === 8 && ob.cash && ob.cards === 6 && ob.add, 'G1 the office: the same tab bar, ➕ Add and the same 6 cards (💵 Cash today is for the owners and the office, as before)', ob);
+ok(ob.tabs === 9 /* incl. 📈 Cash forecast (patch CASHFLOW + OFFICEFULL) */ && ob.cash && ob.cards === 6 && ob.add, 'G1 the office: the same tab bar, ➕ Add and the same 6 cards (💵 Cash today is for the owners and the office, as before)', ob);
 const LB = await B.ev(() => { const q = window._gcMatchOkUI.questions().filter(x => !x.skipped).length; return { q, n: [...document.querySelectorAll('#gck-root [data-acu-n]')].filter(window.__vis).map(e => +e.textContent) }; });
 ok(LB.n.length === 2 && LB.n.every(n => n === LB.q), 'G2 the office sees one match count too', LB);
 ok(!B.dialogs.length && !B.errs.length, 'Z2 no pop-ups, no page errors (office)', { d: B.dialogs, e: B.errs.slice(0, 3) });

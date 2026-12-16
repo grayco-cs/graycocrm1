@@ -9,12 +9,13 @@
 //   · the text reader on a cell-per-line (MS Project / P6) layout; no page errors, no dialogs.
 // Usage: node test_ZIPSCHED.mjs <dir with index.html>  (GC_HARNESS, GC_JSZIP = jszip 3.10.1 dist, GC_XLSX = xlsx 0.18.5 dist/xlsx.full.min.js)
 import { pathToFileURL } from 'url';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const SP = '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
-const JSZIP_FILE = process.env.GC_JSZIP || SP + '/jsz/package/dist/jszip.min.js';
-const XLSX_FILE = process.env.GC_XLSX || SP + '/xlsxp/package/dist/xlsx.full.min.js';
+const JSZIP_FILE = process.env.GC_JSZIP || P3.JSZIP;
+const XLSX_FILE = process.env.GC_XLSX || P3.VENDOR + '/xlsx.full.min.js';
 const H = await import(pathToFileURL(HARNESS).href);
 const JSZip = require(JSZIP_FILE), XLSX = require(XLSX_FILE);
 const build = process.argv[2];

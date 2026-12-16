@@ -46,7 +46,8 @@ ok(rm[0].envLog.find(x => x.id === 'e1').deleted === true, 'an entry marked dele
 // 4. CLEARSTICK (owner 11/25: "I deleted the address and now it's back, same on scope of work — if I enter anything it should be forever"):
 //    the keep-forever merge — a blank from a sync never beats a value, but a field a PERSON cleared stays cleared
 const c4 = vm.createContext({ JSON, Object, String, Array, Date, isFinite });
-vm.runInContext(cut('function stamp(r){', '/* ── the judgement'), c4);
+/* a later patch added another stamp(r) earlier in the page: take the one right before the keep-forever judgement */
+{ const j4 = html.indexOf('/* ── the judgement: repair'), i4 = html.lastIndexOf('function stamp(r){', j4); if (i4 < 0 || j4 < 0) throw new Error('keep-forever merge not found'); vm.runInContext(html.slice(i4, j4), c4); }
 const meld = vm.runInContext('meld', c4);
 const OLD = '2026-11-01T21:46:19.108Z', NEW = '2026-11-25T18:40:00.000Z';
 const kept = { id: 'P9', address: 'Arkansas , multiple', scope: 'lead and asbestos job', updatedAt: OLD, _fe: { address: { v: 'Arkansas , multiple', at: OLD, by: 'a', was: [''] } } };

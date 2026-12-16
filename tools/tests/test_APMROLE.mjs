@@ -54,7 +54,8 @@ const VARIANTS = ['APM', 'apm', 'Assistant PM', 'assistant pm', 'Assistant Proje
   ok('U5 server gate (PMTEXT filing roles): every APM name may file by text', VARIANTS.every(v => PT.canFile({ role: v })));
   const src = f => fs.readFileSync(path.join(FN, f), 'utf8');
   ok('U5 server gates use the one APM rule (field dispatch to supers, LSA PMs, PO mail, sub portal, e-mail sender, approvals history)',
-    /apmrole\.js'\)\.isApmRole\(u\.role\)/.test(src('field-auto.js')) && /apmrole\.js'\)\.gateText/.test(src('_lib/smsalert.js')) && /apmrole\.js'\)\.gateText/.test(src('_lib/poguard.js'))
+    /* patch ROLEADMIN: field-auto maps an Admin-made role to its built-in role first (roles.js gateText) and checks that */
+    /apmrole\.js'\)\.isApmRole\((u\.role|r)\)/.test(src('field-auto.js')) && (/apmrole\.js'\)\.isApmRole\(u\.role\)/.test(src('field-auto.js')) || /const r = require\('\.\/_lib\/roles\.js'\)\.gateText\(u && u\.role, data\)/.test(src('field-auto.js'))) && /apmrole\.js'\)\.gateText/.test(src('_lib/smsalert.js')) && /apmrole\.js'\)\.gateText/.test(src('_lib/poguard.js'))
     && /apmrole\.js'\)\.gateText/.test(src('subportal.js')) && /apmrole\.js'\)\.gateText/.test(src('send-email.js')) && /apmrole\.js'\)\.gateText/.test(src('appr-away.js')) && /apmrole\.js'\)\.gateText/.test(src('auto-emails.js')));
 
   const HTML = fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8');

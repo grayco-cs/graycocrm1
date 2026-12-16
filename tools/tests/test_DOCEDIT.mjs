@@ -17,7 +17,7 @@ const require = createRequire(import.meta.url);
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 900) : '')); };
 const BUILD = path.resolve(process.argv[2] || '.'), SHOTS = process.argv[3] || ''; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
-const LIBS = process.env.GC_LIBS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/libs';   /* npm pdfjs-dist 3.11.174 / html2pdf.js 0.10.1 / mammoth 1.6.0 — the same bytes as the pinned cdnjs files */
+const LIBS = process.env.GC_LIBS || (await import('./lib/slice1/libs.mjs')).oldLibs();   /* was an old session folder; now npm copies of the same pinned versions */   /* npm pdfjs-dist 3.11.174 / html2pdf.js 0.10.1 / mammoth 1.6.0 — the same bytes as the pinned cdnjs files */
 const H = await import(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const { computer, signIn, sleep, cset, cget, resetCloud, onFn } = H;
 const shot = async (A, name) => { if (SHOTS) await A.page().screenshot({ path: path.join(SHOTS, name + '.png') }); };

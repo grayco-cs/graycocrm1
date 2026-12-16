@@ -21,9 +21,12 @@ ok(ids.length >= 25 && new Set(ids).size === ids.length, 'registry: ' + ids.leng
 for (const want of ['leads', 'estimates', 'planbuilder', 'bidportal', 'subportal', 'custportal', 'schedule', 'changeorders', 'payapps', 'lienwaivers', 'rfis', 'permits', 'timeclock', 'payroll', 'accounting', 'marketing', 'roofscout', 'texting', 'environmental', 'warranty', 'costcodes', 'bidleveling', 'submittals', 'cashflow'])
   if (!F.mod(want)) ok(false, 'registry has ' + want);
 ok(F.MODULES.every(m => m.name && m.desc && F.RANK[m.tier]), 'every module has a name, description, tier');
-ok(F.MODULES.every(m => F.isOn(null, m.id)), 'no record → everything on');
+/* patch POPAPER (QBRETIRE, owner 12/13): the QuickBooks sync module is RETIRED — off for every company whatever the record says */
+const RET = F.MODULES.filter(m => m.retired).map(m => m.id), LIVE = F.MODULES.filter(m => !m.retired);
+ok(RET.length >= 1 && RET.includes('quickbooks'), 'QBRETIRE: QuickBooks sync is the retired module', RET);
+ok(LIVE.every(m => F.isOn(null, m.id)) && RET.every(id => !F.isOn(null, id)), 'no record → everything on but the retired module(s)');
 const GRAY = { company_id: 'grayco', tier: 'enterprise', default_on: true, modules: {} };
-ok(F.MODULES.every(m => F.isOn(GRAY, m.id)) && F.offList(GRAY).length === 0, 'GrayCo row → everything on');
+ok(LIVE.every(m => F.isOn(GRAY, m.id)) && JSON.stringify(F.offList(GRAY)) === JSON.stringify(RET), 'GrayCo row → everything on but the retired module(s) (QBRETIRE)', F.offList(GRAY));
 ok(F.isOn({ tier: 'starter', default_on: true }, 'roofscout'), 'default_on wins over the tier');
 const ST = { company_id: 'x', tier: 'starter', default_on: false, modules: {} };
 ok(F.isOn(ST, 'leads') && F.isOn(ST, 'core') && !F.isOn(ST, 'roofscout') && !F.isOn(ST, 'bidportal'), 'Starter company: its tier on, the rest off', F.offList(ST));
@@ -76,7 +79,7 @@ DB.fail = true; FL._reset();
 ok((await g({ httpMethod: 'POST', body: '{}' })).statusCode === 200, 'gate: database error with nothing cached → on');
 DB.fail = false;
 /* the wired functions really are gated */
-for (const [fn, id] of [['roofscout-scan', 'roofscout'], ['roofscout-skiptrace', 'roofscout'], ['qb-proxy', 'accounting'], ['mkt', 'marketing'], ['mkt-scheduled', 'marketing'], ['lien', 'lienwaivers']]) {
+for (const [fn, id] of [['roofscout-scan', 'roofscout'], ['roofscout-skiptrace', 'roofscout'], ['qb-proxy', 'quickbooks'] /* QBRETIRE: gated on the retired quickbooks module (was accounting) */, ['mkt', 'marketing'], ['mkt-scheduled', 'marketing'], ['lien', 'lienwaivers']]) {
   const src = fs.readFileSync(path.join(build, 'netlify/functions', fn + '.js'), 'utf8');
   ok(new RegExp("gate\\('" + id + "', exports\\.handler").test(src), fn + '.js is gated on ' + id);
   ok(F.MODULES.some(m => m.id === id && m.server.indexOf(fn) >= 0), fn + ' is listed in the registry under ' + id);
@@ -87,7 +90,7 @@ if (EP) {
   const call = (tok, body) => EP.handler({ httpMethod: 'POST', headers: { authorization: 'Bearer ' + tok, origin: 'https://crm.grayco-cs.com' }, body: JSON.stringify(body) }).then(r => ({ code: r.statusCode, d: JSON.parse(r.body || '{}') }));
   DB.row = Object.assign({}, GRAY); FL._reset();
   let r = await call('tok-pm', { action: 'get' });
-  ok(r.code === 200 && r.d.canEdit === false && r.d.on.length === F.MODULES.length, 'endpoint: a PM reads the plan (read-only)', r);
+  ok(r.code === 200 && r.d.canEdit === false && r.d.on.length === LIVE.length, 'endpoint: a PM reads the plan (read-only)', r);
   r = await call('tok-pm', { action: 'set', modules: { roofscout: false } });
   ok(r.code === 403 && DB.writes.length === 0, 'endpoint: a PM cannot change it', r);
   r = await call('nobody', { action: 'get' });
@@ -98,7 +101,7 @@ if (EP) {
   ok(r.code === 400, 'endpoint: core cannot be switched off');
   DB.table = false; FL._reset();
   r = await call('tok-owner', { action: 'get' });
-  ok(r.code === 200 && r.d.plan === null && r.d.table === false && r.d.on.length === F.MODULES.length, 'endpoint: before the SQL → no plan, everything on');
+  ok(r.code === 200 && r.d.plan === null && r.d.table === false && r.d.on.length === LIVE.length, 'endpoint: before the SQL → no plan, everything on (but the retired module)');
   r = await call('tok-owner', { action: 'set', modules: { roofscout: false } });
   ok(r.code === 409 && r.d.needSql, 'endpoint: before the SQL a save says "Run docs/features.sql first"', r);
   DB.table = true;
@@ -162,9 +165,9 @@ try {
   await O.ev(() => window._gcFeatures.load());
   await sleep(400);
   txt = await O.ev(() => document.querySelector('[data-gcft-box]').innerText);
-  ok(/Everything is on/.test(txt) && !/Run docs/.test(txt), 'GrayCo row: "Everything is on"');
+  ok(/everything on/i.test(txt) && /Retired/.test(txt) && !/Run docs/.test(txt), 'GrayCo row: everything on (the retired QuickBooks module shows "Retired" — QBRETIRE)');
   const nSw = await O.ev(() => document.querySelectorAll('[data-gcft-sw]').length);
-  ok(nSw === F.MODULES.length - 1 && await O.ev(() => [...document.querySelectorAll('[data-gcft-sw]')].every(b => b.classList.contains('on') && !b.disabled)), 'every module has a switch, all on, usable by an Owner', nSw);
+  ok(nSw === LIVE.length - 1 /* core has no switch; QBRETIRE: the retired module has none */ && await O.ev(() => [...document.querySelectorAll('[data-gcft-sw]')].every(b => b.classList.contains('on') && !b.disabled)), 'every module has a switch, all on, usable by an Owner', nSw);
   await shot(O, 'desktop_plan_modules.png');
   await fullShot(O, 'desktop_plan_modules_full.png');
 

@@ -1,6 +1,10 @@
-import { computer, sleep, SP, seedCloudFromBackup, waitFor, resetCloud, ACCOUNTS } from './lib/wN/harness_N.mjs';
+import { computer, sleep, cset, waitFor, resetCloud, ACCOUNTS } from './lib/wN/harness_N.mjs';
 const build = process.argv[2], email = 'wjohnson@grayco-cs.com';
-resetCloud(); seedCloudFromBackup(SP + '/GrayCo_CLEAN_DATA_2026-10-16.json');
+resetCloud();
+/* made-up seed data (the old run loaded a backup of live data from a session folder — never real data in a test) */
+cset('users', [{ id: 'u1', name: 'Wesley Johnson', email, role: 'Admin', payType: 'owner', active: true }]);
+cset('projects', Array.from({ length: 24 }, (_, i) => ({ id: 'PSP' + i, autoPO: 'T' + (700 + i), name: 'Demo Job ' + i, client: 'Sample Client ' + i, address: (100 + i) + ' Demo St, Memphis, TN', pm: 'Wesley Johnson', status: 'active', type: 'Residential', contract: 10000 + i })));
+cset('subs', []); cset('invoices', []); cset('vendors', []);
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m); } };
 const errs = []; const c = await computer('SP', { build }); const p = c.page(); p.on('pageerror', e => errs.push(String(e)));
 await p.goto('https://app.local/index.html'); await sleep(2500);

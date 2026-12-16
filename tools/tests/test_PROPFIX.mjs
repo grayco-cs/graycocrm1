@@ -16,11 +16,12 @@
 //   7. payment terms: GrayCo default (admin, starts Net 30) · each person's own default · this document only
 //   8. Arkansas / Mississippi jobs: that state's papers (packet + Files & Docs), "… form — wording needed" where the CRM has none, MS tax from the job
 import { pathToFileURL } from 'url';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 import fs from 'fs'; import path from 'path';
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
 const build = path.resolve(process.argv[2] || '.');
-const JSQR = process.env.GC_JSQR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/qr/node_modules/jsqr/dist/jsQR.js';
+const JSQR = process.env.GC_JSQR || P3.JSQR;
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 700) : '')); } };
 const sleep = H.sleep, now = new Date().toISOString();
 const acct = id => Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].id === id);

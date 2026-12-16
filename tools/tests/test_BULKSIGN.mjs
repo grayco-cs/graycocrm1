@@ -103,7 +103,7 @@ console.log('B. portal-sign.js: the customer signs');
 /* ══ C. the CRM ══ */
 console.log('C. the CRM');
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
-const JSZIP_FILE = process.env.GC_JSZIP || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/jsz/package/dist/jszip.min.js';
+const JSZIP_FILE = process.env.GC_JSZIP || process.cwd() + '/vendor/jszip-3.10.1.min.js'   /* the repo's vendored jszip 3.10.1 */;
 const H = await import(pathToFileURL(HARNESS).href);
 const JSZip = require(JSZIP_FILE);
 const sleep = H.sleep;

@@ -89,7 +89,7 @@ let tabs = await A.ev(() => [...document.querySelectorAll('#gc-payroll-mount [da
 ok(tabs[0] === 'adp' && tabs[1] === 'subrun' && tabs.includes('run'), 'Payroll opens with 🏦 ADP hand-off first (Run Payroll kept)', tabs);
 let txt = await body();
 ok(/ADP not connected yet — use the export file/.test(txt), '"ADP not connected yet — use the export file"');
-ok(/Every 2 weeks/.test(txt) && txt.includes('Anchor pay date ' + R), 'every 2 weeks from the anchor pay date', txt.slice(0, 400));
+ok(/Every 2 weeks/.test(txt) && txt.includes('Anchor pay date ' + R), 'every 2 weeks from the anchor pay date', txt.slice(0, 2500));
 ok(await A.ev(id => !!document.querySelector('[data-adp-per="' + id + '"]'), PER.id), 'the current period is listed', PER);
 
 console.log('B. the input sheet');

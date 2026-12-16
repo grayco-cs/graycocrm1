@@ -13,13 +13,14 @@
 //      · no customer / sub contact on any Post
 // Usage: node test_SPEAKTILE.mjs <dir with index.html>   (GC_HARNESS = the offline harness_N.mjs)
 import { pathToFileURL } from 'url';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 import { createRequire } from 'module';
 import fs from 'fs'; import path from 'path';
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_SPEAKTILE.mjs <dir with index.html>'); process.exit(2); }
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 700) : '')); } };
-const SHOTS = process.env.GC_SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/speaktile/';
+const SHOTS = process.env.GC_SHOTS || P3.shots('speaktile') + '/';
 try { fs.mkdirSync(SHOTS, { recursive: true }); } catch (e) {}
 const req = createRequire(import.meta.url);
 

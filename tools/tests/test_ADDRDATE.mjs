@@ -62,12 +62,14 @@ const HTML = rd('index.html');
   ok(!/(^|[^.\w$])(alert|confirm|prompt)\s*\(/m.test(NEWCODE.replace(/confirm\('Throw away/g, '')), 'no pop-ups (alert / confirm / prompt) in the new code');
   ok(!/navy|#1e2060|#1e3a8a|#172554|#0f1d2f/i.test(rd('tools/patch_ADDRDATE.py')), 'no navy in the staff UI the patch draws (the Save button is teal)');
   ok(!/claude-|sonnet|opus|haiku|gpt-?\d/i.test(NEWCODE), 'no model names');
-  let syn = ''; try { syn = execFileSync('python3', ['/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wIL/synchk.py', path.join(WT, 'index.html')], { encoding: 'utf8' }); } catch (e) { syn = String(e.stdout || e); }
+  /* the syntax checker now lives in the repo (tools/tests/lib/slice0/synchk.mjs; the old session's synchk.py is gone) */
+  let syn = ''; try { syn = execFileSync(process.execPath, [path.join(WT, 'tools/tests/lib/slice0/synchk.mjs'), path.join(WT, 'index.html')], { encoding: 'utf8' }); } catch (e) { syn = String(e.stdout || e); }
   ok(/bad 0/.test(syn), 'index.html scripts parse (synchk: bad 0)', syn.trim().split('\n').pop());
   const gca = rd('gc-address.js');
   const inl = HTML.slice(HTML.indexOf('/* gc-address.js (patch ADDRDATE (index.html)'), HTML.indexOf('\n})();\n', HTML.indexOf('/* gc-address.js (patch ADDRDATE (index.html)')) + 7);
   ok(inl.replace('/* gc-address.js (patch ADDRDATE (index.html): the same text as /gc-address.js) — ', '/* gc-address.js — ') === gca, 'the CRM inlines exactly /gc-address.js (one helper)');
-  const left = HTML.split('\n').filter(l => /5792 Ferguson Rd, Bartlett, TN 38134/.test(l) && !/next: '5792 Ferguson Rd, Bartlett, TN 38134'/.test(l) && !/every way GrayCo's office has been written/.test(l));
+  const left = HTML.split('\n').filter(l => /5792 Ferguson Rd, Bartlett, TN 38134/.test(l) && !/next: '5792 Ferguson Rd, Bartlett, TN 38134'/.test(l) && !/every way GrayCo's office has been written/.test(l)
+    && !/^\s*var (OURS_DEFAULT|OWN) = \[/.test(l));   /* patch INVJOB2: _lib/jobmatch.js's "our own address" alias list (never a printed address) */
   ok(left.length === 0, 'index.html: 5792 only as the "next" address (no hard-coded 5792 left)', left.map(l => l.slice(0, 120)));
 }
 
@@ -188,7 +190,8 @@ await (async () => {
   B._reset(); await B.refreshAddress();
   ok(at(TODAY, () => B.companyAddress()) === NOW, 'an old unsigned save (5792 / no date) is ignored too');
   delete FAKEKV.gc_company_address; B._reset();
-  ok(!NET.some(u => !/^https:\/\/db\.test\/rest\/v1\/gc_kv\?select=value&key=eq\.gc_company_address$/.test(u)), 'no other network call was made', NET.filter(u => !/db\.test/.test(u)).slice(0, 5));
+  /* _lib/brand.js now also reads the CRM's users list (gc_kv "users", for the sender's signature) from the same database */
+  ok(!NET.some(u => !/^https:\/\/db\.test\/rest\/v1\/gc_kv\?select=value&key=eq\.(gc_company_address|users)$/.test(u)), 'no other network call was made', NET.filter(u => !/key=eq\.(gc_company_address|users)$/.test(u)).slice(0, 5));
 })();
 
 /* ═══ D ═══ */

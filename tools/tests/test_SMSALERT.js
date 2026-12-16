@@ -6,6 +6,9 @@ const FN = path.join(__dirname, '../../netlify/functions');
 process.env.TWILIO_FROM = '+19015550999';
 process.env.CRM_URL = 'https://crm.test';
 const SA = require(path.join(FN, '_lib/smsalert.js'));
+/* TEXTRULES (owner 12/11): an Owner gets a new-lead text only for a lead assigned to them (emergencies always) — these checks cover the
+   Owners' lead texts, so the test leads are the Owners' unless a lead names its own person; section 0 checks the unassigned case */
+const LEADS0 = SA.leads; SA.leads = (list, raw, em) => LEADS0((list || []).map(x => Object.assign({ assigneeEmail: 'wjohnson@grayco-cs.com', coEmails: ['nthomas@grayco-cs.com'] }, x)), raw, em);
 const LM = require(path.join(FN, '_lib/leadmsg.js'));
 const BA = require(path.join(FN, '_lib/bid-alerts.js'));
 
@@ -44,17 +47,22 @@ const to = r => r.sent.map(x => x.to).sort();
   let r = rig();
   await SA.loadOwners();   /* OWNERROLE: the defaults are Owner 1 + Owner 2 (by role: the earliest admins in the people list) */
   let set = SA.settings(null);
-  assert.ok(set.defaults && set.people['nthomas@grayco-cs.com'].newAll && set.people['wjohnson@grayco-cs.com'].emerg && set.people[SA.ROLE_MIT].emerg);
+  /* OWNWEEK (owner 12/9): the Owners keep every new-lead text; no emergency default for them any more (on call / the Mitigation Manager first) */
+  assert.ok(set.defaults && set.people['nthomas@grayco-cs.com'].newAll && set.people['wjohnson@grayco-cs.com'].newAll && !set.people['wjohnson@grayco-cs.com'].emerg && set.people[SA.ROLE_MIT].emerg);
+  /* 0. TEXTRULES: an unassigned (non-emergency) new lead → no Owner text (the CRM) */
+  await LEADS0([{ id: 'U0', key: 'U0', title: 'Web', contact: { name: 'Una', phone: '9015550199' } }], { U0: { id: 'U0' } }, () => false);
+  assert.deepStrictEqual(to(r), [], 'TEXTRULES: nobody has the lead → no Owner text');
   await SA.leads([{ id: 'L1', key: 'L1', title: 'Text message — Jane', source: 'Text message', contact: { name: 'Jane Doe', phone: '(901) 555-0100' } }],
     { L1: { id: 'L1', leadExtra: { textMessage: true, smsFrom: '9015550100', textBody: 'Roof is leaking a little, can someone look Tuesday?' } } }, () => false);
   assert.deepStrictEqual(to(r), ['9015550001', '9015550002']);
   const b = r.sent[0].body;
-  assert.ok(/^GrayCo: text lead [A-Z0-9]{4} from \(901\) 555-0100 Jane Doe says "Roof is leaking a little, can someone look Tuesday\?"\. crm\.test\/#leads&lead=L1 Reply GOOD ([A-Z0-9]{4}) \/ BAD \1\. GOOD \1 Pat = PM Pat/.test(b), b);   /* LEADTEXT (owner 11/10): every lead in the GrayCo text shape */
+  assert.ok(/^GrayCo: text lead ([A-Z0-9]{4}) from \(901\) 555-0100 Jane Doe says "Roof is leaking a little, can someone look Tuesday\?"\nText message\nListen \/ read all: crm\.test\/#leads&lead=L1 Reply GOOD \1 \/ BAD \1\. [\s\S]*GOOD \1 Pat = PM Pat/.test(b), b);   /* LEADINFO (owner 12/10): what they said, the source, then "Listen / read all: <link>" */   /* LEADTEXT (owner 11/10): every lead in the GrayCo text shape */
   assert.strictEqual(r.sent[0].from, '+19015550999');
   /* long message trimmed with … under 300 */
   r = rig();
   await SA.leads([{ id: 'L2', key: 'L2', title: 'Web', contact: { name: 'Al', phone: '9015550101' } }], { L2: { id: 'L2', leadExtra: { said: { message: 'word '.repeat(200) } } } }, () => false);
-  assert.ok(r.sent[0].body.length <= 300 && /…"\. crm\.test\/#leads&lead=\S+ Reply GOOD/.test(r.sent[0].body), r.sent[0].body.length + ' ' + r.sent[0].body);   /* LEADTEXT */
+  { const said = (/says "([^"]*)"/.exec(r.sent[0].body) || [])[1] || '';   /* LEADINFO (owner 12/10): what they said is trimmed to about 300 characters, then the source + the link */
+    assert.ok(said.length > 0 && said.length <= 310 && /…$/.test(said) && /…"\n[^\n]*\nListen \/ read all: crm\.test\/#leads&lead=\S+ Reply GOOD/.test(r.sent[0].body), r.sent[0].body.length + ' ' + r.sent[0].body); }
   /* no name → Unknown */
   r = rig();
   await SA.leads([{ id: 'L3', key: 'L3', title: 'x', contact: {} }], { L3: { id: 'L3' } }, () => false);

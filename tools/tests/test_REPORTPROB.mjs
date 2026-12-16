@@ -13,11 +13,12 @@
 //   5. The office (not an admin) sees 🆘 Problem reports; a PM does not.
 // Run: flock <browser.lock> node tools/tests/test_REPORTPROB.mjs <abs build dir>
 import path from 'path'; import zlib from 'zlib'; import fs from 'fs'; import { createRequire } from 'module'; import { pathToFileURL } from 'url';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
 const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor, onFn } = H;
 const build = path.resolve(process.argv[2] || '.');
-const SHOTS = process.env.GC_SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/reportprob/'; fs.mkdirSync(SHOTS, { recursive: true });
+const SHOTS = process.env.GC_SHOTS || P3.shots('reportprob') + '/'; fs.mkdirSync(SHOTS, { recursive: true });
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 700) : '')); } };
 const byId = id => Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].id === id);
 const WES = byId('u-wesley'), NICK = byId('u-nick'), OFF = byId('u-office'), PM = byId('u-pm');

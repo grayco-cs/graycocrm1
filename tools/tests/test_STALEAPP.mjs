@@ -20,8 +20,9 @@
 //   D. the order and the map links (pure): appointments keep their times, the rest by distance, no map point → last as added;
 //      Google origin / destination / waypoints, Apple daddr +to:, more than 9 points → legs.
 import fs from 'fs'; import path from 'path'; import os from 'os'; import vm from 'vm'; import { pathToFileURL } from 'url'; import { execFileSync } from 'child_process';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const SHOTS = (process.env.SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/shots') + '/';
+const SHOTS = (process.env.SHOTS || P3.shots('shots')) + '/';
 const build = path.resolve(process.argv[2] || '.');
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
 const ONLY = process.argv[3] ? process.argv[3].split(',') : null; const want = n => !ONLY || ONLY.includes(String(n));

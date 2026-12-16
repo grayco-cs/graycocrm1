@@ -13,6 +13,7 @@
 //     employment field, makes no Subs record.
 // Usage: node test_SUP1099.mjs <dir with index.html>   (GC_HARNESS = the offline harness_N.mjs; SUP_PART=N|B to run one part)
 import fs from 'fs'; import path from 'path'; import crypto from 'crypto';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 import { createRequire } from 'module'; import { pathToFileURL } from 'url';
 const require = createRequire(import.meta.url);
 const BUILD = path.resolve(process.argv[2] || path.join(path.dirname(new URL(import.meta.url).pathname), '..', '..'));
@@ -129,7 +130,7 @@ if (PART === 'all' || PART === 'N') {
 if (PART === 'all' || PART === 'B') {
   const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
   const H = await import(pathToFileURL(HARNESS).href);
-  const SHOTS = process.env.GC_SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/sup1099/';
+  const SHOTS = process.env.GC_SHOTS || P3.shots('sup1099') + '/';
   try { fs.mkdirSync(SHOTS, { recursive: true }); } catch (e) {}
   H.ACCOUNTS[OWN] = { id: 'u-olive', name: 'Olive Owner', role: 'admin' };
   H.ACCOUNTS[PM] = { id: 'u-patpm', name: 'Pat PM', role: 'staff' };

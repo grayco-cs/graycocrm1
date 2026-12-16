@@ -1,4 +1,4 @@
-/* patch SUBALERT: a bid where GrayCo is the SUB to a GC texts only the estimator (Glenn), never the owners.
+/* patch SUBALERT: a bid where GrayCo is the SUB to a GC never texts the owners (since LEADWATCH 11/19 it texts nobody: the CRM only).
    node tools/tests/test_SUBALERT.js — mocked Twilio / KV; nothing is sent */
 'use strict';
 const assert = require('assert'), path = require('path');
@@ -24,23 +24,24 @@ let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
   let r = rig();
   await SA.leads([{ id: 'B1', key: 'B1', title: 'UrgentVet TI', source: 'BuildingConnected', contact: { name: 'Cathi Boldwyn', phone: '8473924300' } }],
     { B1: { id: 'B1', gc: 'Big GC Inc', source: 'BuildingConnected', sources: [{ name: 'BuildingConnected' }], contact: { name: 'Cathi Boldwyn', phone: '8473924300' } } }, () => false);
-  ok(JSON.stringify(to(r)) === JSON.stringify(['9015550005']), 'sub invite → Glenn only, got ' + to(r));
+  ok(JSON.stringify(to(r)) === JSON.stringify([]), 'sub invite → no text to anyone (LEADWATCH 11/19: a bid where GrayCo is the sub → the CRM only; never the owners), got ' + to(r));
   // 2. server called it sub → Glenn only
   r = rig();
   await SA.leads([{ id: 'B2', key: 'B2', title: 'Hollister', contact: { name: 'X' } }], { B2: { id: 'B2', bidRole: 'sub' } }, () => false);
-  ok(JSON.stringify(to(r)) === JSON.stringify(['9015550005']), 'bidRole sub → Glenn only, got ' + to(r));
+  ok(JSON.stringify(to(r)) === JSON.stringify([]), 'bidRole sub → no text (LEADWATCH: the CRM only), got ' + to(r));
   // 3. a PRIME public bid → owners (not Glenn by default)
   r = rig();
-  await SA.leads([{ id: 'P1', key: 'P1', title: 'County roof', contact: { name: 'County' } }], { P1: { id: 'P1', bidRole: 'prime', gc: '', source: 'DeSoto County' } }, () => false);
+  /* TEXTRULES (owner 12/11): an Owner is texted a new lead only when it is theirs → cases 3 / 4 are the Owners' leads */
+  await SA.leads([{ id: 'P1', key: 'P1', title: 'County roof', assigneeEmail: 'wjohnson@grayco-cs.com', coEmails: ['nthomas@grayco-cs.com'], contact: { name: 'County' } }], { P1: { id: 'P1', bidRole: 'prime', gc: '', source: 'DeSoto County' } }, () => false);
   ok(JSON.stringify(to(r)) === JSON.stringify(['9015550001', '9015550002']), 'prime → Nick + Wesley, got ' + to(r));
   // 4. a website lead → owners
   r = rig();
-  await SA.leads([{ id: 'W1', key: 'W1', title: 'Website — roof', source: 'Website', contact: { name: 'Jane', phone: '9015550100' } }], { W1: { id: 'W1', websiteLead: true } }, () => false);
+  await SA.leads([{ id: 'W1', key: 'W1', title: 'Website — roof', source: 'Website', assigneeEmail: 'wjohnson@grayco-cs.com', coEmails: ['nthomas@grayco-cs.com'], contact: { name: 'Jane', phone: '9015550100' } }], { W1: { id: 'W1', websiteLead: true } }, () => false);
   ok(JSON.stringify(to(r).filter(n => n !== '9015550100')) === JSON.stringify(['9015550001', '9015550002']), 'website → Nick + Wesley (+ the customer\'s own WEBTEXT), got ' + to(r));
   // 5. a sub bid assigned to a PM who is not an estimator → still the estimator(s), never the owners
   r = rig();
   await SA.leads([{ id: 'B3', key: 'B3', title: 'GC job', assigneeEmail: 'pat@grayco-cs.com', contact: { name: 'Y' } }], { B3: { id: 'B3', bidRole: 'sub' } }, () => false);
-  ok(JSON.stringify(to(r)) === JSON.stringify(['9015550005']), 'sub assigned to PM → estimator, got ' + to(r));
+  ok(JSON.stringify(to(r)) === JSON.stringify([]), 'sub assigned to a PM → still no new-lead text (LEADWATCH), never the owners, got ' + to(r));
   // 6. Glenn texted STOP → nobody (owners still not texted)
   r = rig({ optout: { '9015550005': true } });
   await SA.leads([{ id: 'B4', key: 'B4', title: 'GC job 2', contact: { name: 'Z' } }], { B4: { id: 'B4', bidRole: 'sub' } }, () => false);

@@ -54,11 +54,12 @@ const num = s => +String(s).match(/([\d.]+)x/)[1];
 const same = l => { const used = Math.round(ctx.effMult(l) * 1e4) / 1e4, chip = run('_gcMultChip')(l), opt = run('_gcTypeOptLabel')(l), txt = W._gcLineMathText(l).match(/× ([\d.]+) \(([^)]+)\) = \$[\d.]+$/);
   return { used, chip, opt, txt: txt && txt[1] + ' ' + txt[2] }; };
 let s = same(L('OW2'));
-ok(s.used === 1.25 && s.chip === '1.25x (job margin 20%)' && s.opt === 'Job margin (1.25x)' && s.txt === '1.25 job margin 20%', 'job margin: chip "1.25x (job margin 20%)", pulldown "Job margin (1.25x)" (was "Type default (1.4286x)"), text × 1.25', s);
+/* patch ESTREVIEW (owner 12/13, item 2): the pulldown reads "Job margin — <multiplier>" / "Line-type default — …" / "Override — …" (as "20% margin (1.25×)" when the shape helper is loaded) */
+ok(s.used === 1.25 && s.chip === '1.25x (job margin 20%)' && /^Job margin — (1\.25x|20% margin \(1\.25×\))$/.test(s.opt) && s.txt === '1.25 job margin 20%', 'job margin: chip "1.25x (job margin 20%)", pulldown "Job margin (1.25x)" (was "Type default (1.4286x)"), text × 1.25', s);
 set({ jobMult: 'mat' }); s = same(L('OW2'));
-ok(s.used === 1.4286 && s.chip === '1.4286x (material default)' && s.opt === 'Type default (1.4286x)' && s.txt === '1.4286 material default', 'by type: 1.4286 everywhere', s);
+ok(s.used === 1.4286 && s.chip === '1.4286x (material default)' && /^Line-type default — (1\.4286x|30% margin \(1\.43×\))$/.test(s.opt) && s.txt === '1.4286 material default', 'by type: 1.4286 everywhere', s);
 set({ useOvr: true }); s = same(L('OW2'));
-ok(s.used === 1.5 && s.chip === '1.5x (override)' && s.opt === 'Override (1.5x)', 'override on: 1.5 everywhere', s);
+ok(s.used === 1.5 && s.chip === '1.5x (override)' && /^Override — (1\.5x|33\.3% margin \(1\.50×\))$/.test(s.opt), 'override on: 1.5 everywhere', s);
 L('OW2').mult = '1.35'; s = same(L('OW2'));
 ok(s.used === 1.35 && s.chip === '1.35x (this line)' && s.txt === '1.35 this line', 'a line margin wins over the override: 1.35 everywhere', s);
 L('OW2').mult = 'type'; set({ useOvr: false, jobMult: 1.25 });

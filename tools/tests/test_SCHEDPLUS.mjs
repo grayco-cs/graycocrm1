@@ -14,13 +14,14 @@
 //   no texts / e-mails, no alert / confirm / prompt, no page errors, no navy in the new styles.
 // Usage: node test_SCHEDPLUS.mjs <dir with index.html>  (GC_HARNESS; screenshots to GC_SHOTS)
 import { pathToFileURL } from 'url';
+import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
 import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
 const require = createRequire(import.meta.url);
 const SP = '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
-const SHOTS = process.env.GC_SHOTS || SP + '/schedplus';
+const SHOTS = process.env.GC_SHOTS || P3.shots('schedplus');
 const H = await import(pathToFileURL(HARNESS).href);
 const build = path.resolve(process.argv[2] || '.');
 fs.mkdirSync(SHOTS, { recursive: true });
