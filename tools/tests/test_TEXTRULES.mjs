@@ -204,7 +204,7 @@ const web = (id, o) => Object.assign({ id, title: 'Roof leak at ' + id, source: 
     ok(ST.modeOf({ modes: { n_job: 'text' } }, 'n_job') === 'bell', 'a panel saved before 12/11 (every row "Text") → the new default, Bell only');
     ok(ST.modeOf({ modes: { n_job: 'text' }, dv: 2 }, 'n_job') === 'text', 'an Admin who chooses Text from now on keeps it');
     const v = ST.view({}), row = id => v.rows.find(x => x.id === id);
-    ok(row('n_job').def === 'bell' && /Owners: only a lead assigned/.test(row('a_lead').label) && /Priority 10/.test(row('a_bidreq').label) && /urgent/.test(row('a_approvals').label), 'the panel rows say the new rules', [row('n_job').def, row('a_lead').label]);
+    ok(row('n_job').def === 'bell' && /new customer lead/.test(row('a_lead').label) /* TEXTDIET 12/16 */ && /Priority 10/.test(row('a_bidreq').label) && /urgent/.test(row('a_approvals').label), 'the panel rows say the new rules', [row('n_job').def, row('a_lead').label]);
   }
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

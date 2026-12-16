@@ -153620,7 +153620,7 @@ function html(){
   if (S.denied) return '<div class="gc-qt"><p><b>Only an Owner or an admin can open this.</b> Ask an Owner to change texts &amp; e-mails.</p></div>';
   if (!S.data) return '<div class="gc-qt"><p>' + (S.err ? '<span class="msg bad">' + esc(S.err) + '</span>' : 'Loading…') + '</p></div>';
   var d = S.data, rows = arr(d.rows), caps = d.caps || {}, dg = d.digest || {};
-  var h = '<div class="gc-qt" data-qt-box="1"><p>Every automated text and e-mail the CRM sends. <b>As today</b> = by the person\'s own setting and the rules. <b>🔔 Bell only</b> = only in the CRM / their portal. '
+  var h = '<div class="gc-qt" data-qt-box="1"><p><b>Texts only for urgent things; the rest is in the 🔔 bell.</b> Every automated text and e-mail the CRM sends. <b>As today</b> = by the person\'s own setting and the rules. <b>🔔 Bell only</b> = only in the CRM / their portal. '
     + '<b>Off</b> = nothing (for a sub: no e-mail / text — their portal list still shows it). 🔒 Required ones always go (the reason is shown).</p>'
     + '<div class="tabs" role="tablist">' + AUD.map(function(a){ var n = rows.filter(function(r){ return a[0] === 'sub' ? (r.aud === 'sub' || r.aud === 'supplier') : r.aud === a[0]; }).length;
       return '<button type="button" role="tab" aria-selected="' + (S.tab === a[0]) + '" data-qt-tab="' + a[0] + '" class="tab' + (S.tab === a[0] ? ' on' : '') + '">' + esc(a[1]) + ' (' + n + ')</button>'; }).join('') + '</div>';

@@ -19,6 +19,10 @@ delete process.env.SMS_ALERTS_OFF;
 
 const SA = require(path.join(FN, '_lib/smsalert.js')), SQ = require(path.join(FN, '_lib/staffquiet.js')), SP = require(path.join(FN, '_lib/staffpush.js'));
 const AU = require(path.join(FN, '_lib/automations.js')); AU.isOn = async () => true;   /* staff_text_alerts ON (no database here) */
+/* TEXTDIET (owner 12/16): routine kinds default to 🔔 now; this test is about quiet hours, so an admin has set every kind to Text
+   (an explicit choice, which still wins) */
+const ST = require(path.join(FN, '_lib/stafftext.js'));
+ST.settings = async () => ST.clean({ modes: Object.fromEntries(ST.KINDS.map(k => [k.id, 'text'])), chosen: Object.fromEntries(ST.KINDS.map(k => [k.id, true])), dv: ST.DEFV });
 
 const OWN = 'owner1@grayco-cs.com', EXE = 'gm@grayco-cs.com', EMP = 'pat@grayco-cs.com';
 const USERS = [

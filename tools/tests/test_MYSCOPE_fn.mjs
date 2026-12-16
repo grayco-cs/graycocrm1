@@ -29,6 +29,10 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const AUTO = require(path.join(FN, '_lib/automations.js'));
 AUTO._t.setStore({ get: async k => k === AUTO.KEY ? Object.assign(AUTO.defaults(), { staff_text_alerts: true }) : null, put: async () => true });
 const SA = require(path.join(FN, '_lib/smsalert.js'));
+/* TEXTDIET (owner 12/16): most staff-text kinds default to 🔔 now; this test is about WHO a text reaches, so — like "every switch ON"
+   below — an admin has set every kind to Text in 📱 Texts & e-mails (an explicit choice, which still wins) */
+const ST = require(path.join(FN, '_lib/stafftext.js'));
+ST.settings = async () => ST.clean({ modes: Object.fromEntries(ST.KINDS.map(k => [k.id, 'text'])), chosen: Object.fromEntries(ST.KINDS.map(k => [k.id, true])), dv: ST.DEFV });
 const NP = require(path.join(FN, '_lib/notifyprefs.js'));
 const MS = require(path.join(FN, '_lib/myscope.js'));
 const LR = require(path.join(FN, '_lib/lead-roles.js'));

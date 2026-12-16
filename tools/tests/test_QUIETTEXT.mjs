@@ -29,6 +29,8 @@ SQ.settings = async () => Object.assign({}, SQ.DEF);
 SP.send = async (to, payload) => { pushed.push({ to, payload }); return { to: [], none: to, held: [] }; };
 portal._core.crmData = async () => ({ users: USERS });
 const reset = () => { Object.keys(kv).forEach(k => delete kv[k]); sent.length = 0; pushed.length = 0; ST._reset(); T = DAY; };
+/* TEXTDIET (owner 12/16): info notices default to 🔔 now — the guard sections below test a kind an admin set to Text */
+const textInfo = () => { kv[ST.KEY] = { modes: { n_info: 'text' }, dv: ST.DEFV }; ST._reset(); };
 const who = { ok: true, email: 'olive@grayco-cs.com', admin: true }, pm = { ok: true, email: 'pat@grayco-cs.com', admin: false };
 const WON = { op: 'notify', to: 'Pat Manager', kind: 'jobstatus', link: '#projects', title: 'Sample attic repair won — no sub picked yet for: Roofing', body: 'Pick one in the estimate (👷 Subs) or select a bid on the bid hub.' };
 const bellOf = e => (kv[ST.BELL] || []).filter(x => x.to === e);
@@ -59,7 +61,7 @@ const bellOf = e => (kv[ST.BELL] || []).filter(x => x.to === e);
   for (const t of ['Roofing', 'Drywall', 'Paint', 'Wood trusses', 'HVAC', 'Electrical']) ok(!QC.isGenericScope(t) && !ST.isGenericScope(t), 'a trade: ' + t);
 
   console.log('4. guard: the same text within 24 h is suppressed');
-  reset();
+  reset(); textInfo();
   const sys = text => SA.notify({ type: 'system', only: ['pat@grayco-cs.com'], text, link: 'https://crm.test/#todo', thread: 'notice:info' });
   r = await sys('Inspection moved to Friday'); ok(r.sent === 1, 'first text goes', r);
   T += 5 * 60e3; r = await sys('Inspection moved to Friday'); ok(r.sent === 0 && (r.skipped.dup || []).length === 1, 'same text 5 min later → suppressed (dup)', r);
@@ -67,12 +69,12 @@ const bellOf = e => (kv[ST.BELL] || []).filter(x => x.to === e);
   T += 5 * 3600e3; r = await sys('Inspection moved to Friday'); ok(r.sent === 1, 'after 24 h → may go again', r);
   ok((kv[SA.SKEY].guard.log || []).some(x => x.why === 'dup' && x.to === 'pat@grayco-cs.com'), 'suppressed texts are logged');
   // the same kind + job key, different wording
-  reset();
+  reset(); textInfo();
   r = await SA.notify({ type: 'system', only: ['pat@grayco-cs.com'], text: 'Order materials for Job A', thread: 'notice:info', stKey: 'mat:A' }); ok(r.sent === 1, 'kind+job: first goes');
   T += 3 * 60e3; r = await SA.notify({ type: 'system', only: ['pat@grayco-cs.com'], text: 'Order materials for Job A (2 lines)', thread: 'notice:info', stKey: 'mat:A' }); ok(r.sent === 0 && r.skipped.dup, 'kind+job: second within 24 h suppressed', r);
 
   console.log('5. guard: per-person daily cap (6) → overflow to the bell');
-  reset();
+  reset(); textInfo();
   for (let i = 1; i <= 7; i++) { T += 2 * 60e3; r = await sys('Notice number ' + i + ' about job ' + i); }
   ok(sent.length === 6, 'six texts sent', sent.length);
   ok(r.sent === 0 && (r.skipped.cap || []).length === 1, 'the seventh → cap', r);
@@ -86,7 +88,7 @@ const bellOf = e => (kv[ST.BELL] || []).filter(x => x.to === e);
   ok(SQ.quietFor(EVE, SQ.DEF, 'olive@grayco-cs.com', own) === false, 'Owner not quiet at 6:30 PM');
   ok(SQ.quietFor(LATE, SQ.DEF, 'olive@grayco-cs.com', own) === true, 'Owner quiet at 9:30 PM');
   ok(SQ.quietFor(DAY, SQ.DEF, 'pat@grayco-cs.com', own) === false, 'employee not quiet at 10 AM');
-  reset(); T = EVE;
+  reset(); T = EVE; textInfo();
   r = await SA.notify({ type: 'system', only: ['pat@grayco-cs.com', 'olive@grayco-cs.com'], text: 'Evening notice', thread: 'notice:info' });
   ok(r.to.indexOf('olive@grayco-cs.com') >= 0 && r.to.indexOf('pat@grayco-cs.com') < 0 && (r.skipped.held || []).indexOf('pat@grayco-cs.com') >= 0, '6:30 PM: Owner texted, employee held', r);
 
@@ -94,7 +96,7 @@ const bellOf = e => (kv[ST.BELL] || []).filter(x => x.to === e);
   reset();
   r = (await AA._act({ op: 'stafftexts' }, pm)).status; ok(r === 403, 'a PM cannot open the settings');
   r = (await AA._act({ op: 'stafftexts' }, who)).out;
-  ok(r.ok && r.kinds.find(k => k.id === 'jobstatus').mode === 'bell' && r.kinds.find(k => k.id === 'n_inspection').mode === 'text' && r.kinds.find(k => k.id === 'emergency').fixed, 'defaults: jobstatus bell, inspections text, emergency fixed');
+  ok(r.ok && r.kinds.find(k => k.id === 'jobstatus').mode === 'bell' && r.kinds.find(k => k.id === 'n_inspection').mode === 'bell' && r.kinds.find(k => k.id === 'emergency').fixed, 'defaults: jobstatus bell, inspections bell (TEXTDIET 12/16: a failed one still texts), emergency fixed');
   r = (await AA._act({ op: 'stafftexts', save: true, modes: { n_inspection: 'off', jobstatus: 'text', emergency: 'off' } }, who)).out;
   ok(r.kinds.find(k => k.id === 'n_inspection').mode === 'off' && r.kinds.find(k => k.id === 'emergency').mode === 'text', 'saved; emergency stays text');
   const insp = { op: 'notify', to: 'Pat Manager', kind: 'inspection', title: 'Failed inspection on Job B', body: 'Reschedule' };

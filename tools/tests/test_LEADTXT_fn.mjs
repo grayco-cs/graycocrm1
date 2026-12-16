@@ -91,7 +91,8 @@ async function three(){ await web('W1', 'Jo Smith', '9015550111'); await web('W2
   await SA.leads([{ id: 'B1', key: 'B1', title: 'Church reroof', source: 'Dodge', type: 'bid', bidDue: '2026-11-20', contact: { name: 'Owner Rep', phone: '9015550215' } }], { B1: { id: 'B1', bidRole: 'prime' } }, () => false);
   b = (to(GLENN)[0] || {}).body || '';
   /* LEADWATCH (owner decision 11/19): a PRIME bid (GrayCo bids to the owner, e.g. a city's sealed bid) → the owners as a lead, with a proper title */
-  ok(/^GrayCo PRIME BID [A-Z0-9]{4}: Church reroof · due /.test((to(WES)[0] || {}).body || '') && to(NICK).length === 1 && !to(GLENN).length && !/NEW LEAD: Unknown/.test(JSON.stringify(sent)) && /Reply GOOD [A-Z0-9]{4} \/ BAD/.test(to(WES)[0].body), 'a prime bid → the owners: "GrayCo PRIME BID <code>: <project> …" (GOOD / BAD by code), not the estimator', sent);
+  /* TEXTDIET (owner 12/16): a bid invitation is not urgent → the 🔔, no text */
+  ok(!to(WES).length && !to(NICK).length && !to(GLENN).length && !/NEW LEAD: Unknown/.test(JSON.stringify(sent)), 'a prime bid → no text (TEXTDIET: the 🔔 / the CRM), not the estimator either', sent);
   sent.length = 0;
   await SA.leads([{ id: 'B2', key: 'B2', title: 'School', source: 'BuildingConnected', gc: 'Big GC', type: 'bid', bidDue: '2026-11-20', contact: { name: 'GC PM', phone: '9015550216' } }], { B2: { id: 'B2', bidRole: 'sub' } }, () => false);
   ok(!sent.length, 'LEADWATCH: a SUB bid (a GC\'s invitation) → the CRM only, no texts', sent);
@@ -197,7 +198,7 @@ async function three(){ await web('W1', 'Jo Smith', '9015550111'); await web('W2
   r = await txt(STEVEN, 'GOOD ' + c1 + ', BAD ' + c2 + ' just wanted a price');
   ok(r && r.multi && decided.length === 2 && decided[0].leadId === 'W1' && decided[0].keepPm && decided[1].leadId === 'W2' && decided[1].good === false && decided[1].reason === 'just wanted a price' && decided[1].byEmail === 'steven@grayco-cs.com', 'a PM: GOOD one, BAD the other (LSAFLOW2: BAD at once — no approval step)', { decided });
   ok(to(STEVEN).length === 1 && /2 leads updated/.test(to(STEVEN)[0].body) && /BAD \(just wanted a price\), closed/.test(to(STEVEN)[0].body), 'the PM gets one summary', to(STEVEN));
-  ok(to(WES).some(x => /Steven Hall says GOOD/.test(x.body)) && to(WES).some(x => /Steven Hall says BAD/.test(x.body)), 'the admins hear both', to(WES));
+  ok(!to(WES).some(x => /Steven Hall says (GOOD|BAD)/.test(x.body)), 'TEXTDIET (12/16): the PM\'s GOOD / BAD is lead news, not urgent → the admins\' 🔔, no text', to(WES));
 
   console.log('3. no code: never re-marks an answered lead');
   reset(); await web('W1', 'Jo Smith', '9015550111'); sent.length = 0; t += 60000;

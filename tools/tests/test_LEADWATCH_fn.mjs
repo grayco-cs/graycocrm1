@@ -126,7 +126,8 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   ok(!ob && !toPh(O2).length, 'TEXTRULES: the City of Bartlett posting (prime), nobody on it → no Owner text', SMS);
   SMS.length = 0; await SA.leads([Object.assign({ key: 'LEADIN-a3dfebd4', assigneeEmail: EM.o1 }, BARTLETT)], { [BARTLETT.id]: BARTLETT }, () => false);
   const ob1 = (toPh(O1)[0] || {}).Body || '';
-  ok(/^GrayCo PRIME BID [A-Z0-9]{4}: Generator-Animal Shelter for City of Bartlett · Bartlett, TN · due /.test(ob1) && !toPh(O2).length && /Reply GOOD [A-Z0-9]{4} \/ BAD/.test(ob1), 'the same posting assigned to Owner 1 → Owner 1 only: "GrayCo PRIME BID <code>: Generator-Animal Shelter for City of Bartlett …"', ob1);
+  /* TEXTDIET (owner 12/16): a bid invitation is not urgent → Owner 1's 🔔, no text */
+  ok(!ob1 && !toPh(O2).length && (getKv('gc_staff_bell') || []).some(x => x.to === EM.o1 && /PRIME BID [A-Z0-9]{4}: Generator-Animal Shelter for City of Bartlett/.test(x.title)), 'the same posting assigned to Owner 1 → Owner 1\'s 🔔 only: "PRIME BID <code>: Generator-Animal Shelter for City of Bartlett …" (TEXTDIET: no text)', { ob1, bell: getKv('gc_staff_bell') });
   ok(!SMS.some(x => /NEW LEAD: Unknown/.test(x.Body)) && !toPh(EST).length, 'never "NEW LEAD: Unknown"; not the estimator', SMS);
   SMS.length = 0;
   const SUB = { id: 'LI-sub1', title: 'Five Guys fit-out', source: 'BuildingConnected', origin: 'email', type: 'Commercial', leadKind: 'Commercial', bidRole: 'sub', gc: 'Big GC LLC', bidDue: '2026-12-01', contact: { name: 'GC PM', phone: '(901) 555-7001' } };
@@ -198,7 +199,9 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   await A3.speedToLead({ leads: [LS1, LS2] }, T + 60e3);
   T += 24 * H; await A3.speedToLead({ leads: [LS1, LS2] }, T);
   const lp = toPh(PAT).map(x => x.Body);
-  ok(lp.length === 1 && /Google LSA lead [A-Z0-9]{4} Lou Sa/.test(lp[0]) && /reply BAD [A-Z0-9]{4} <why>/.test(lp[0]), 'LSA: the owner\'s GOOD (assigning) → Pat is still reminded (with "reply BAD <code>"); his own 👍 → no reminder', lp);
+  /* TEXTDIET (owner 12/16): the next-day speed-to-lead reminder is a follow-up → Pat's 🔔, no text */
+  const lpB = (getKv('gc_staff_bell') || []).filter(x => x.to === EM.pat).map(x => x.title);
+  ok(!lp.length && lpB.filter(t => /reach out — Google LSA lead [A-Z0-9]{4} Lou Sa/.test(t)).length === 1 && !lpB.some(t => /Lia Sb/.test(t)), 'LSA: the owner\'s GOOD (assigning) → Pat is still reminded in the 🔔; his own 👍 → no reminder', { lp, lpB });
   /* data-entry mode does not stop the staff texts */
   world(); T = THU10; setKv('gc_automation_pause', { on: true, at: iso(T) }); const A4 = BI._lib.alertsApi(); await A4.loadPeople(USERS);
   const D1 = web('LEADIN-d1', 4, { inboxId: 'LI-d1' });
@@ -274,7 +277,8 @@ const BARTLETT = { id: 'LI-a3dfebd4', title: 'Generator-Animal Shelter', source:
   /* the CRM made the job → Pat gets the job link + the customer's portal link (once; nothing to the customer) */
   setKv('projects', [{ id: 'PRJp1', name: 'Hal Roof — reroof', leadId: 'LEADIN-p1', status: 'bidding', pm: 'Pat Miller' }]); SMS.length = 0;
   await SA.jobReady('LEADIN-p1', 'PRJp1'); await SA.jobReady('LEADIN-p1', 'PRJp1');
-  ok(toPh(PAT).length === 1 && /^GrayCo: Hal Roof — reroof is a job now \(bidding\)\. Job: crm\.grayco-cs\.com\/#job=PRJp1 · Customer portal \(for you — nothing was sent to the customer\): https:\/\/portal\.test\/#t=tokp1$/.test(toPh(PAT)[0].Body) && !custSms().some(x => /portal\.test/.test(x.Body)), 'job made → Pat gets the job link + the customer portal link, once; nothing to the customer', toPh(PAT).map(x => x.Body));
+  /* TEXTDIET (owner 12/16): "it is a job now" is not urgent → Pat's 🔔 (once), no text */
+  ok(!toPh(PAT).length && (getKv('gc_staff_bell') || []).filter(x => x.to === EM.pat && /Hal Roof — reroof is a job now \(bidding\)\. Job: crm\.grayco-cs\.com\/#job=PRJp1 · Customer portal \(for you — nothing was sent to the cu/.test(x.title)).length === 1 && !custSms().some(x => /portal\.test/.test(x.Body)), 'job made → Pat gets the job link + the customer portal link in the 🔔, once; nothing to the customer', { sms: toPh(PAT).map(x => x.Body), bell: (getKv('gc_staff_bell') || []).filter(x => x.to === EM.pat).map(x => x.title) });
   SMS.length = 0;
   pn = await SA.staffInbound(PAT, 'sent the estimate, going out thu at 10, will measure', 'SMp2');
   const n1b = (getKv('gc_text_notes') || []).find(x => /sent the estimate/.test(x.text));
