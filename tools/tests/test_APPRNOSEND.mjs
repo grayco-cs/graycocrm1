@@ -167,7 +167,8 @@ const ASKS = [];
 const answerAsk = async C2 => { const t = await H.waitFor(C2, () => { const o = document.getElementById('gc-fa-ask'); return o ? o.innerText : null; }, null, 15000); ASKS.push(t || '');
   if (t) await C2.ev(() => { const b = [...document.querySelectorAll('#gc-fa-ask button')].find(x => /Approve — don.t send/.test(x.textContent)); if (b) b.click(); }); return t; };
 const A = await H.computer('wjohnson@grayco-cs.com', { build: BUILD, init: AUDIT });
-await H.signIn(A, 'wjohnson@grayco-cs.com', 20000); await sleep(6000);
+await H.signIn(A, 'wjohnson@grayco-cs.com', 20000);
+await H.waitFor(A, () => document.readyState !== 'loading' && typeof window._gcApprovalAct === 'function' ? true : null, null, 120000);   /* TIMING: the big page is still parsing after sign-in — poll instead of a fixed 6 s */
 await A.ev(() => { try { window._gcApprovalsRefresh(); } catch (e) {} window._setView('approvals'); });
 const rowBtns = await H.waitFor(A, () => { const r = document.querySelector('.apx-row[data-k="ap2:BF1"]'); if (!r) return null; const ns = r.querySelector('.gc-nosend'); return ns ? [...r.querySelectorAll('button')].map(b => b.textContent.trim()) : null; }, null, 40000);
 ok('8a. desk ✅ Approvals: the final-invoice row has "✅ Approve — don\'t send" next to Approve', !!rowBtns && rowBtns.some(t => /Approve & send/.test(t)) && rowBtns.some(t => /Approve — don.t send/.test(t)), rowBtns);
@@ -198,7 +199,8 @@ await H.waitFor(A, () => !document.getElementById('_gcAp2Prev'), null, 10000);
 ok('9c. from the preview: recorded, the preview closes, nothing sent', item('BF2').status === 'recorded' && SENT.length === 0, item('BF2'));
 /* the office */
 const O = await H.computer('office@grayco-cs.com', { build: BUILD });
-await H.signIn(O, 'office@grayco-cs.com', 20000); await sleep(6000);
+await H.signIn(O, 'office@grayco-cs.com', 20000);
+await H.waitFor(O, () => document.readyState !== 'loading' && typeof window._gcApprovalAct === 'function' ? true : null, null, 120000);   /* TIMING: the big page is still parsing after sign-in — poll instead of a fixed 6 s */
 await O.ev(() => { try { window._gcApprovalsRefresh(); } catch (e) {} window._setView('approvals'); });
 const ob = await H.waitFor(O, () => { const r = document.querySelector('.apx-row[data-k="ap2:BL1"] .gc-nosend'); return r ? true : null; }, null, 40000);
 ok('9d. the office sees the button on her item (portal link)', !!ob);

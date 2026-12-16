@@ -114,11 +114,13 @@ const day = (base, n) => AI.addDays(base, n);
   const r1 = await CARE.coiRun(T0);
   const tx = id => TEXTS.filter(t => t.ph === vendors.find(v => v.id === id).phone);
   ok('B5 30 and 15 days out → nothing sent (portal notice only)', !tx('A30').length && !tx('A15').length && !MAIL.some(m => /a30|a15/.test(m.to)), [TEXTS, MAIL.map(m => m.to)]);
-  ok('B6 7 days out → ONE text with the one-tap upload link, tagged trade (sub send), no e-mail to that sub', tx('A7').length === 1 && /go=papers/.test(tx('A7')[0].body) && tx('A7')[0].tag === 'trade' && !MAIL.some(m => m.to === 'a7@sub.example'), tx('A7'));
+  /* STALE (patch SUBQUIET + owner 12/14 SUBREVIEW): a paper that has not run out yet is portal-only (subnotify paper_expiring — the portal
+     already shows "expires on <date>"); the 7-day text / e-mail is gone, the step is still logged with its To-Do (B11) */
+  ok('B6 7 days out → portal only (no text, no e-mail to that sub), counted portalOnly', !tx('A7').length && !MAIL.some(m => m.to === 'a7@sub.example') && r1.portalOnly >= 1, { t: tx('A7'), r1 });
   ok('B7 a new paper already uploaded → no text (A5UP)', !tx('A5UP').length && r1.waitingFiling === 1, r1);
-  ok('B8 no cell → one e-mail instead; a cell that texted STOP → no text, one e-mail', MAIL.filter(m => m.to === 'anocell@sub.example').length === 1 && !tx('ASTOP').length && MAIL.filter(m => m.to === 'astop@sub.example').length === 1, MAIL.map(m => m.to));
+  ok('B8 no cell / a cell that texted STOP → no text and no e-mail either (portal only, SUBQUIET)', !MAIL.some(m => m.to === 'anocell@sub.example') && !tx('ASTOP').length && !MAIL.some(m => m.to === 'astop@sub.example'), MAIL.map(m => m.to));
   ok('B9 archived and merged subs are skipped; a paper that already ran out gets nothing more', !tx('AARCH').length && !tx('AMERGED').length && !tx('AGONE').length && !MAIL.some(m => /aarch|amerged|agone/.test(m.to)));
-  ok('B10 a W-9 with an expiry date gets its 7-day text too', tx('AW9').length === 1 && /W-9/.test(tx('AW9')[0].body), tx('AW9'));
+  ok('B10 a W-9 with an expiry date gets its 7-day step too — portal only (SUBQUIET), its To-Do made', !tx('AW9').length && !MAIL.some(m => m.to === 'aw9@sub.example') && TODOS.some(t => /^W9_REQ_AW9_/.test(t.id)), tx('AW9'));
   ok('B11 the 7-day step is logged once per sub / paper / date; a staff To-Do each', Object.keys(KV.gc_coi_req_state.done || {}).length === 4 && TODOS.length === 4 && TODOS.some(t => /^W9_REQ_AW9_/.test(t.id)), [Object.keys(KV.gc_coi_req_state.done || {}), TODOS.map(t => t.id)]);
   const n1 = TEXTS.length + MAIL.length;
   const r2 = await CARE.coiRun(T0 + 3600e3); const r3 = await CARE.coiRun(C('2026-12-04', 9, 35));
@@ -127,14 +129,15 @@ const day = (base, n) => AI.addDays(base, n);
   const rSat = await CARE.coiRun(C('2026-12-05', 9, 35)), rSun = await CARE.coiRun(C('2026-12-06', 9, 35));
   ok('B13 Saturday / Sunday → nothing (weekdays only)', rSat.weekend === true && rSun.weekend === true && TEXTS.length + MAIL.length === n1, [rSat, rSun]);
   const rMon = await CARE.coiRun(C('2026-12-07', 9, 35));
-  ok('B14 … Monday the 7-day step still goes (6 days left)', rMon.sent === 1 && tx('A30').length === 1, rMon);
+  ok('B14 … Monday the 7-day step still goes (6 days left) — portal only (SUBQUIET)', rMon.due === 1 && rMon.portalOnly === 1 && rMon.sent === 0 && !tx('A30').length, rMon);
   vendors = vendors.map(v => v.id === 'A15' ? Object.assign({}, v, { wcExp: day('2026-12-07', 6) }) : v);
   const KVb = JSON.stringify(KV.gc_coi_req_state);
   vendors = vendors.map(v => v.id === 'A15' ? Object.assign({}, v, { wcExp: '2027-12-01' }) : v);   /* a new WC with a new date was filed */
   const rNew = await CARE.coiRun(C('2026-12-08', 9, 35));
   ok('B15 a new valid paper on file → nothing is sent for it', !tx('A15').length && rNew.sent === 0 && JSON.stringify(KV.gc_coi_req_state) === KVb, rNew);
   const AU = require(path.join(FN, '_lib/automations.js'));
-  ok('B16 ⚡ Automations: coi_requests stays ON (sub send) and says 30 / 15 portal, 7-day text', AU.BY.coi_requests.defaultOn && AU.BY.coi_requests.effect === 'A' && /30 and 15 days/.test(AU.BY.coi_requests.desc) && /7 days before/.test(AU.BY.coi_requests.desc));
+  /* STALE (owner 12/14): coi_requests was replaced by sub_doc_expiry (one system) — OFF by default, says so; sub_doc_expiry is ON */
+  ok('B16 ⚡ Automations: coi_requests is the replaced old run (OFF, "replaced"); sub_doc_expiry ON', !AU.BY.coi_requests.defaultOn && AU.BY.coi_requests.effect === 'A' && /replaced/i.test(AU.BY.coi_requests.desc + ' ' + AU.BY.coi_requests.name) && AU.BY.sub_doc_expiry && AU.BY.sub_doc_expiry.defaultOn, AU.BY.coi_requests);
 }
 
 /* ═══ D ═══ */

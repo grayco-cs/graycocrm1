@@ -15,6 +15,7 @@ ok('matched PDF filed on the job (Sent PDFs, not in the portal)', d.length===1&&
 const bar=await A.ev(()=>{const b=document.getElementById('gc-sentpdf-bar');return b?b.innerText:'';});
 ok('Estimates screen shows the unmatched one', /not matched to a job \(1\)/.test(bar), bar);
 A.prompts=['waters']; await A.ev(()=>{ window._gcSentPdfs.link(window._gcSentPdfs.unmatched()[0]); }); await sleep(6000);
+const d2=await A.ev(()=>(window._crm.projectDocs||[]).filter(x=>/^SENTPDF_/.test(x.id)).length);   /* was never defined (the check threw) */
 ok('Link to job files it', d2===2, d2);
 for(let i=0;i<10;i++){ await sleep(2000); if(/SENTPDF_sp_b/.test(JSON.stringify(cget('projectDocs')||''))) break; }
 const cd=JSON.stringify(cget('projectDocs')||'');

@@ -247,7 +247,7 @@ const office = { dialogs: A.dialogs.filter(d => d.type !== 'beforeunload'),   /*
 const offSend = await A.ev(() => window._gcAcctSimple.setSenders([{ email: 'x@example.test' }]));
 ok(!offSend.ok, 'Z1 only an admin can change the statement e-mail list (the office is told so)', offSend);
 await A.close();
-const B = await H.computer('admin', { build: BUILD });
+const B = await H.computer('admin', { build: BUILD, viewport: { width: 740, height: 900 } });   /* STALE (ACCTUI): the simple bar is the narrow-screen layout — a desktop has one tab bar instead */
 await H.signIn(B, ADMIN, 60000);
 await openAcct(B);
 const adm = await B.ev(vis => { const v = eval(vis); return { bar: v('#gas-bar [data-gas]'), tabs: v('#gck-root .gck-tabs .gck-tab').length }; }, vis.toString());

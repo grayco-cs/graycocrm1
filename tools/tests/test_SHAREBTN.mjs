@@ -1,7 +1,7 @@
 // test_SHAREBTN.mjs <build-dir> — patch SHAREBTN (owner, job page header): "don't have the share button here, have that in the
 //   edit part only". Desk (1440x900) as an admin, made-up jobs: the job page header (Customer portal / PO row) has no 🏢 ▾;
-//   ✏️ Edit Project has "Shared with" and "➕ Mitigation part" / "➕ Environmental part"; a part made there (bill-to from the box,
-//   no prompt) is a new job linked to this one, and the form's Save keeps sharedWith + parts. No page errors.
+//   ✏️ Edit Project has "Shared with" (patch NOPART: no more "➕ Mitigation part" / "➕ Environmental part"), and the form's Save
+//   keeps sharedWith. No page errors.
 import { pathToFileURL } from 'url';
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const H = await import(pathToFileURL(HARNESS).href);
@@ -28,17 +28,14 @@ try {
   await c.ev(() => { const bt = [...document.querySelectorAll('main button')].find(x => /Edit Project/.test(x.textContent)); bt && bt.click(); }); await H.sleep(1000);
   const ed = await c.ev(() => ({ share: [...document.querySelectorAll('main input[data-co-sharefield]')].map(x => x.getAttribute('data-co-sharefield')), parts: [...document.querySelectorAll('main [data-co-editpart]')].map(x => x.getAttribute('data-co-editpart')), bill: (document.querySelector('main [data-co-partbill]') || {}).value }));
   ok(ed.share.includes('environmental') && ed.share.includes('mitigation'), 'Edit Project has "Shared with" Mitigation / Environmental', ed);
-  ok(ed.parts.includes('environmental') && ed.parts.includes('mitigation'), 'Edit Project has ➕ Mitigation part / ➕ Environmental part', ed);
-  ok(!!ed.bill, 'the bill-to box is filled with the job\'s company', ed.bill);
-  await c.ev(() => { const i = document.querySelector('main [data-co-partbill]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'Sample GC LLC'); i.dispatchEvent(new Event('input', { bubbles: true })); });
-  await c.ev(() => { const b = document.querySelector('main [data-co-editpart="mitigation"]'); b && b.click(); });
-  const kid = await H.waitFor(c, () => { const k = window._crm.projects.find(x => x && x.parentJobId === 'P1' && x.companyId === 'mitigation'); return k ? { id: k.id, billTo: k.billTo } : 0; }, null, 8000).catch(() => 0);
-  ok(kid && kid.billTo === 'Sample GC LLC', 'the part is a new Mitigation job under this one, billed to the typed contractor', kid);
+  /* patch NOPART (owner): "Split work to another company" (➕ Mitigation part / ➕ Environmental part) is gone from Edit Project */
+  ok(!ed.parts.length && !ed.bill, 'Edit Project has no ➕ Mitigation part / ➕ Environmental part (patch NOPART)', ed);
   ok(await c.ev(() => window.__prompts === 0), 'no prompt popup');
+  /* "Shared with" still works: tick Mitigation, Save → the job keeps sharedWith */
+  await c.page().locator('main input[data-co-sharefield="mitigation"]').first().check({ timeout: 5000 }).catch(() => {});
   await c.ev(() => { const bt = [...document.querySelectorAll('main button')].find(x => x.textContent.trim() === 'Save'); bt && bt.click(); });
-  await H.sleep(1500);
-  const p1 = await c.ev(() => { const p = window._crm.projects.find(x => x.id === 'P1'); return p && { sw: p.sharedWith, parts: p.parts }; });
-  ok(p1 && (p1.sw || []).includes('mitigation') && kid && (p1.parts || []).includes(kid.id), 'Save keeps sharedWith + parts on the job', p1);
+  const p1 = await H.waitFor(c, () => { const p = window._crm.projects.find(x => x.id === 'P1'); return p && (p.sharedWith || []).includes('mitigation') ? { sw: p.sharedWith, parts: p.parts || [] } : 0; }, null, 8000).catch(() => 0);
+  ok(p1 && !p1.parts.length, 'Save keeps sharedWith on the job (and makes no part)', p1);
   await c.ev(() => { const j = window._crm.projects.find(x => x && x.id === 'P2'); window._openJobDetail(j); }); await H.sleep(2500);
   ok(await c.ev(() => document.querySelectorAll('[data-co-jobmenu]').length === 0), 'no 🏢 ▾ on another job\'s header either');
   const errs = c.errs || []; ok(!errs.length, 'no page errors', errs.slice(0, 3));

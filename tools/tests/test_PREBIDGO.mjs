@@ -12,7 +12,7 @@
 // Usage: node tools/tests/test_PREBIDGO.mjs <build-dir>   (GC_HARNESS = the offline harness)
 import path from 'path'; import fs from 'fs'; import { pathToFileURL } from 'url';
 import * as P3 from './lib/slice3/paths.mjs';   // libraries + screenshot folder (the old session folders are gone)
-const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_PS.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs'   /* harness_PS is gone; the shared offline harness */;
 const H = await import(pathToFileURL(HARNESS).href);
 const { computer, signIn, sleep, cset, cget, resetCloud, waitFor, ACCOUNTS } = H;
 const BUILD = path.resolve(process.argv[2] || '.');

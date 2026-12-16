@@ -55,6 +55,7 @@ ok(st0.comSince && st0.comSince.slice(0, 10) === '2026-12-10', 'the first run of
 ok(!wById('LWc_INVOLD') && !wById('LWu_INVOLD') && !L().some(x => /^LWf_PCOLD/.test(x.id)), 'old events on a commercial job that was never ON: no conditional, no unconditional, no final', L().map(x => x.id));
 ok(W.RESEND.length === 0 && !aq().some(x => x.kind === LN.KIND), 'nothing e-mailed, nothing queued for old events', rep);
 W.setAt('2026-12-10T20:00:00Z');
+const tgOn = await LN.toggle('job', 'PCOM1', true, { name: 'Avery Admin' }); console.log('DBG on', JSON.stringify(tgOn));
 addInv(inv('INVNEW', 'PCOM1', 'Juan Drywall LLC', 'SUB2', 4200, { status: 'Approved', approvedAt: '2026-12-10T19:00:00Z', date: '2026-12-09' }));
 addInv(inv('INVRES', S.pid, S.sub, 'SUB1', 900, { status: 'Approved', approvedAt: '2026-12-10T19:00:00Z' }));
 rep = await run();
