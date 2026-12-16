@@ -89,6 +89,10 @@ const docs = c => c.ev(async () => (await window.idbGet('projectDocs')) || []);
 try {
   /* ── admin, desktop ── */
   const a = await computer(NICK, 'nick');
+  /* open the 💎 menu and poll for it (not a fixed wait: a busy machine draws it later) */
+  await H.waitFor(a, () => typeof window._gcToggleHub === 'function' || !!document.getElementById('gc-hub-btn'), null, 30000);
+  await a.ev(() => { if (!document.querySelector('.gc-hub-panel')) { if (window._gcToggleHub) window._gcToggleHub(); else { const b = document.getElementById('gc-hub-btn'); if (b) b.click(); } } });
+  await H.waitFor(a, () => [...document.querySelectorAll('.gc-hub-panel')].some(x => x.getClientRects().length && x.querySelector('#gc-zipimp-hub')), null, 20000);
   const hub = await a.ev(() => { if (!document.querySelector('.gc-hub-panel') && window._gcToggleHub) window._gcToggleHub(); return new Promise(r => setTimeout(() => {
     const p = [...document.querySelectorAll('.gc-hub-panel')].filter(x => x.getClientRects().length).pop(); if (!p) return r(null);
     const items = [...p.querySelectorAll('.gc-hub-item')]; const it = p.querySelector('#gc-zipimp-hub');
