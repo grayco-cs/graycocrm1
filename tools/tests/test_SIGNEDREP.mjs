@@ -143,8 +143,11 @@ try {
   const sid = id => landed.find(f => f.name === id).docId;
   ok(u4a && u4a.signedReplacedBy === sid(N.cPhS), 'the auto-ticked signed contract replaced the unsigned Contract Phillips', u4a);
   /* tick the other two */
-  const tickRow = n => a.ev(n => { const r = [...document.querySelectorAll('#gcsr-up [data-sr-file]')].find(x => x.querySelector('.n').textContent === n); r.querySelector('[data-sr-tick]').click(); }, n);   /* the card is drawn again after each tick: find the row each time */
-  await tickRow(N.rrpDA); await H.sleep(300); await tickRow(N.sovS);
+  const tickRow = n => a.ev(n => { const row = () => [...document.querySelectorAll('#gcsr-up [data-sr-file]')].find(x => x.querySelector('.n').textContent === n); const r = row(), was = r.querySelector('[data-sr-tick]').checked; r.querySelector('[data-sr-tick]').click(); const r2 = row(); return { was, box: !!r2 && r2.querySelector('[data-sr-tick]').checked, st: r2 ? r2.querySelector('.gcsr-st').textContent : '', guard: !!(window._gcFormGuardOn && window._gcFormGuardOn()) }; }, n);   /* the card is drawn again after each tick: find the row each time */
+  const tk1 = await tickRow(N.rrpDA);
+  /* the card draws itself from its own state at once: the click is the person's word, never "held" as typing (patch SIGNEDREPDRAW) */
+  ok(tk1 && tk1.was === false && tk1.box === true && !/Not the signed copy/.test(tk1.st) && tk1.guard === false, 'a hand-tick redraws the card at once (the box on, its line no longer "Not the signed copy"; the typing guard is not holding the card)', tk1);
+  await H.sleep(300); await tickRow(N.sovS);
   const u1a = await H.waitFor(a, async () => { const d = ((await window.idbGet('projectDocs')) || []).find(x => x.id === 'u1'); return d && d.docArchived === true ? d : null; }, null, 15000);
   ok(u1a && u1a.signedReplacedBy === sid(N.rrpDA), '✍ ticked by hand: the same-name signed RRP Des Arc replaced the unsigned one', u1a || { docs: (await docs(a)).filter(d => d.name === N.rrpDA).map(d => { const o = Object.assign({}, d); delete o.data; return o; }), st: await a.ev(() => window._gcSignedRep.state()) });
   const D1 = await docs(a);

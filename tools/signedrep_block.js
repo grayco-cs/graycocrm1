@@ -24,6 +24,10 @@ function warn(e){ try { console.warn('[GC signed copies]', e && e.message || e);
 function crm(){ return W._crm || {}; }
 function nowIso(){ return new Date().toISOString(); }
 function C(){ return W.GCSignedRep || null; }
+/* patch SIGNEDREPDRAW: the card is drawn from its state, one way, every time — through Element.prototype's own setter, so no
+   per-element hold (the typing guard) can freeze an old drawing on screen */
+var IH = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+function draw(el, html){ if (IH && IH.set) IH.set.call(el, html); else el.innerHTML = html; }
 
 /* ── who (by role: admins, the office, PMs / APMs) ── */
 function myEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
@@ -198,11 +202,11 @@ function paintCard(){
     if (h === ST.cardSig && host && host.querySelector('[data-sr-n="' + ST.cardN + '"]')) return;   /* drawn and still as drawn */
     ST.cardSig = h; css();
     if (!host) {
-      host = D.createElement('div'); host.id = 'gcsr-up'; host.setAttribute('data-gc-keep', '1'); host.setAttribute('role', 'region');   /* not a dialog: it never blocks the page (and the page's dialog helpers leave it alone) */ host.setAttribute('aria-label', 'Signed copies');
+      host = D.createElement('div'); host.id = 'gcsr-up'; host.setAttribute('data-gc-keep', '1'); host.setAttribute('role', 'region');   /* not a dialog: it never blocks the page (and the page's dialog helpers leave it alone) */ host.setAttribute('aria-label', 'Signed copies'); host.setAttribute('data-gc-selfdraw', '1');
       host.addEventListener('click', click); host.addEventListener('change', function(e){ var t = e.target; if (t && t.hasAttribute && t.hasAttribute('data-sr-tick')) setTick(t.getAttribute('data-sr-tick'), t.checked); });
       D.body.appendChild(host);
     }
-    ST.cardN++; host.innerHTML = '<i hidden data-sr-n="' + ST.cardN + '"></i>' + h;
+    ST.cardN++; draw(host, '<i hidden data-sr-n="' + ST.cardN + '"></i>' + h);
   } catch (e) { warn(e); }
 }
 function click(e){
@@ -229,10 +233,10 @@ function paintJob(){
     rep.forEach(function(d){ var sg = by[s(d.signedReplacedBy)]; h += '<div class="f" data-sr-jrep="' + esc(d.id) + '"><div class="n">' + esc(d.name) + '</div><span class="gcsr-st ok">' + esc(C().line(d)) + (sg ? ' — “' + esc(sg.name) + '”' : '') + '</span><button type="button" class="gcsr-b" data-sr-restore="' + esc(d.id) + '">↩ Restore</button></div>'; });
     if (host && h === ST.jobSig && host.parentElement && host.querySelector('[data-sr-n="j' + ST.jobN + '"]')) return;
     ST.jobSig = h; css();
-    if (!host) { host = D.createElement('div'); host.id = 'gcsr-job'; host.setAttribute('data-gc-keep', '1'); host.addEventListener('click', click); }
+    if (!host) { host = D.createElement('div'); host.id = 'gcsr-job'; host.setAttribute('data-gc-keep', '1'); host.setAttribute('data-gc-selfdraw', '1'); host.addEventListener('click', click); }
     var n = st.nextElementSibling, after = st; while (n && n !== host && n.getAttribute && n.getAttribute('data-gc-keep') === '1') { after = n; n = n.nextElementSibling; }
     if (n !== host) after.parentElement.insertBefore(host, after.nextSibling);
-    ST.jobN++; host.innerHTML = '<i hidden data-sr-n="j' + ST.jobN + '"></i>' + h;
+    ST.jobN++; draw(host, '<i hidden data-sr-n="j' + ST.jobN + '"></i>' + h);
   } catch (e) { warn(e); }
 }
 
