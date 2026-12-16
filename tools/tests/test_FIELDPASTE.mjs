@@ -108,7 +108,7 @@ ok(!!made, '💾 Save draft → the job is made first', made);
 await sleep(1500);
 const NJ = await c.ev(() => (window._crm.projects || []).find(x => x.pastedText && /Sample Paster/.test(x.client || '')) || null);
 ok(!!NJ && /bidding/i.test(NJ.status) && /^88 Demo Elm Rd/.test(NJ.address) && NJ.clientPhone === '(901) 555-0123', 'a bidding job with the customer\'s details', NJ && { status: NJ.status, address: NJ.address, log: (NJ.statusLog || []).slice(-3) });
-ok(!!NJ && NJ.notes.indexOf(TXT) >= 0 && /📋 From a text/.test(NJ.notes), 'the pasted text is its first note', NJ && NJ.notes.slice(0, 80));
+ok(!!NJ && String(NJ.notes || '').indexOf(TXT) >= 0 && /📋 From a text/.test(NJ.notes || ''), 'the pasted text is its first note', NJ && String(NJ.notes || '(no note)').slice(0, 80));
 const EST = await c.ev(id => (window._gcEstimatesState || window._crm.estimates || []).find(e => e.pid === id) || null, NJ ? NJ.id : '');
 ok(!!EST && EST.totalCharge === 9500 && EST.estinHold === true, 'the estimate draft is saved on that job', EST && { t: EST.totalCharge, h: EST.estinHold });
 await c.ev(() => window._gcPhoneEst && window._gcPhoneEst.close());

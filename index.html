@@ -138219,6 +138219,7 @@ function stampEdits(list){
     /* a copy that arrived from elsewhere carries its own stamp (older than a minute) — that is not an edit made here */
     var u = String(r.updatedAt || '');
     if(!fw && u && u !== p.u && n - ts(u) > 60000) continue;
+    if(u && p.u && ts(u) && ts(p.u) && ts(u) < ts(p.u)) continue;      /* patch JOBNOTEKEEP: an OLDER copy than the disk's (the page's in-memory list saved after a job write) is no edit — never stamped "now" over a newer note */
     cand.push({ r:r, id:id, p:p, fs:fs });
   }
   if(!cand.length || (!fw && cand.length > 2)) return;                  /* patch STATUSFIX */ // one save of 3+ jobs is a sweep (the 11/04 old copies were 7 and 8)                 /* a sweep over the whole list is no person */
