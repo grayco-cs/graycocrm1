@@ -78,7 +78,7 @@ const pb = await wait(C, () => !!document.querySelector('#gcl-drawer [data-gcl-p
 const n4 = POSTS.length;
 if (pb) await C.ev(() => document.querySelector('#gcl-drawer [data-gcl-prio="10"]').click());
 await sleep(3000);
-ok('4a the 10 in the lead drawer saves the priority and sends nothing to the bid portal', !!pb && POSTS.length === n4 && !(await C.ev(() => 'auto' in (window._gcPrio10 || {}))), POSTS.slice(n4));
+ok('4a the 10 in the lead drawer saves the priority and sends nothing to the bid portal (RESBIDS 12/16: only the ⭐ P10 card request)', !!pb && POSTS.slice(n4).every(p => p.op === 'ready.p10' && p.leadId === 'L2') && !(await C.ev(() => 'auto' in (window._gcPrio10 || {}))), POSTS.slice(n4));
 await C.ev(() => { try { window._gcLeadsHub.close(); } catch (e) {} });
 await C.ev(() => window._gcBidPost.open({ leadId: 'L2' }));
 await wait(C, () => document.querySelector('#gcbp-modal #gcbp-title'), null, 15000);

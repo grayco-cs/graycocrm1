@@ -96,9 +96,11 @@ async function refresh(it, ctx){
 /* patch SUBAUTO (owner 12/9: "Owners, office, and the estimator on the bid" take a ready draft from there): the office and the bid's estimator
    (by e-mail, whatever their role says) see, post and edit every draft too. Who is TOLD about a draft is unchanged (_lib/ppalert.js). */
 function bidEst(d, R){ return !!s(R.email) && low(R.email) === low(d.estimatorEmail); }
-function canSee(d, R){ R = obj(R); if (R.owner || R.exec || R.office) return true; return bidEst(d, R); }
-function canPost(d, R){ R = obj(R); return !!(R.owner || R.exec || R.office || bidEst(d, R)); }
-function view(d, R){ return { id: d.id, state: d.state, mode: d.mode, title: '📢 ' + (d.mode === 'addendum' ? 'New for the bid portal' : 'Ready to post') + ': ' + s(d.leadTitle) + ' — ' + label(d.counts), leadTitle: d.leadTitle, leadId: d.leadId, jobId: d.jobId, jobTitle: d.jobTitle,
+function canSee(d, R){ R = obj(R); if (d && d.kind === 'p10') return !!(R.owner || R.exec || P10C().mine(d, R)); if (R.owner || R.exec || R.office) return true; return bidEst(d, R); }   /* patch RESBIDS: a ⭐ P10 card — the person it is for + the Owners */
+function canPost(d, R){ R = obj(R); if (d && d.kind === 'p10') return canSee(d, R); return !!(R.owner || R.exec || R.office || bidEst(d, R)); }
+function P10C(){ return require('./p10card.js'); }
+function view(d, R){ return { kind: s(d.kind) || 'ready', urgent: !!d.urgent, invite: d.kind === 'p10' ? arr(d.invite) : undefined, forWhy: d.kind === 'p10' ? s(d.forWhy) : undefined,   /* patch RESBIDS: ⭐ P10 card */
+  id: d.id, state: d.state, mode: d.mode, title: (d.kind === 'p10' ? '⭐ Priority 10 — post it?' : '📢 ' + (d.mode === 'addendum' ? 'New for the bid portal' : 'Ready to post')) + ': ' + s(d.leadTitle) + ' — ' + label(d.counts), leadTitle: d.leadTitle, leadId: d.leadId, jobId: d.jobId, jobTitle: d.jobTitle,
   bidDue: d.bidDue, counts: d.counts, files: arr(d.files).map(f => ({ name: f.name, kind: f.kind, addendum: f.addendum })), body: d.body, updatedAt: d.updatedAt, createdAt: d.createdAt, canPost: canPost(d, R), estimatorEmail: d.estimatorEmail }; }
 function label(c){ c = obj(c); const n = (+c.plans || 0) + (+c.addenda || 0), sp = +c.specs || 0; return n + ' plan' + (n === 1 ? '' : 's') + ', ' + sp + ' spec' + (sp === 1 ? '' : 's'); }
 async function list(R, ctx){ const v = obj(await ctx.get()); return Object.keys(obj(v.drafts)).map(k => v.drafts[k]).filter(d => d && d.state === 'open' && canSee(d, R)).sort((a, b) => s(b.updatedAt).localeCompare(s(a.updatedAt))).slice(0, 100).map(d => view(d, R)); }
@@ -120,7 +122,7 @@ async function post(id, R, ctx){
     if (r && r.code) return r;
     r = Object.assign({ jobId: d.jobId, addendum: r && r.num, notCopied: left }, r || {});
   } else {
-    const b = Object.assign({}, obj(d.body), { jobId: s(d.jobId), inboxItem: s(d.itemId || d.id) /* patch PRIO10: the gate finds the lead by its inbox item too */, files: arr(d.files).map(f => ({ ref: f.ref, name: f.name, type: f.type, size: f.size, category: f.kind === 'specs' ? 'Specs' : 'Plans' })) });
+    const b = Object.assign({}, obj(d.body), { jobId: s(d.jobId), inboxItem: d.kind === 'p10' ? '' : s(d.itemId || d.id) /* patch PRIO10: the gate finds the lead by its inbox item too */, via: d.kind === 'p10' ? 'p10card' : 'ready' /* patch RESBIDS: a residential lead is never posted from the automation's draft (bid-hub refuses it); a ⭐ P10 card is a person's review */, files: arr(d.files).map(f => ({ ref: f.ref, name: f.name, type: f.type, size: f.size, category: f.kind === 'specs' ? 'Specs' : 'Plans' })) });
     r = await ctx.postjob(who, b);
     if (r && r.code) return r;
   }
@@ -136,7 +138,7 @@ async function dismiss(id, R, ctx){
   await ctx.cas(v => { v = obj(v); v.drafts = obj(v.drafts); const x = v.drafts[s(id)]; if (!x) { out = { code: 404, error: 'That draft is gone.' }; return undefined; }
     if (!canSee(x, R)) { out = { code: 403, error: 'Not yours to decide.' }; return undefined; }
     const at = new Date(ctx.now()).toISOString();
-    Object.assign(x, { state: 'dismissed', dismissedAt: at, dismissedBy: s(R.title) || 'staff', updatedAt: at }); x.log = arr(x.log).concat([{ at, what: '✕ not for portal', by: s(R.title) || 'staff' }]).slice(-30);
+    Object.assign(x, { state: 'dismissed', dismissedAt: at, dismissedBy: s(R.title) || 'staff', updatedAt: at }); if (x.kind === 'p10') Object.assign(x, { archived: true, archivedAt: at });   /* patch RESBIDS: ✖ Don't post — archived, kept */ x.log = arr(x.log).concat([{ at, what: '✕ not for portal', by: s(R.title) || 'staff' }]).slice(-30);
     out = { ok: true }; return v; });
   return out || { code: 500, error: 'Not saved.' };
 }
