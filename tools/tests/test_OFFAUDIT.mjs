@@ -18,8 +18,10 @@ const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs' /* was the old session folder's wME harness (same API) */;
 const H = await import(pathToFileURL(HARNESS).href);
 const { computer, signIn, sleep, cloud, ACCOUNTS, waitFor, cget, cset, broadcast } = H;
-const BUILD = process.argv[2] && path.resolve(process.argv[2]), MIRROR = process.argv[3];
-if (!BUILD || !MIRROR) { console.error('usage: node test_OFFAUDIT.mjs <build-dir> <mirror.json>'); process.exit(2); }
+const BUILD = process.argv[2] && path.resolve(process.argv[2]);
+/* no mirror given: a MADE-UP company (lib/slice2/mirror_seed.mjs), never the live data */
+const MIRROR = process.argv[3] || (await import('./lib/slice2/mirror_seed.mjs')).writeSeed('offaudit');
+if (!BUILD) { console.error('usage: node test_OFFAUDIT.mjs <build-dir> <mirror.json>'); process.exit(2); }
 const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));
 const OFFICE = 'office@grayco-cs.com', OWNER = 'wjohnson@grayco-cs.com';
 let pass = 0, fail = 0;

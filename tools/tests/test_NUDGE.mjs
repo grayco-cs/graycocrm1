@@ -7,7 +7,9 @@
 //   C. the office: ➕ To-Do for someone → Gary, linked to a job → on Gary's To-Do; he checks it off → "Given by me" says done.
 //   D. a job: the job page's "👉 Nudge" and the Projects list's PM cell; E. an estimator sees none of the buttons.
 import fs from 'fs';
-import { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor, mclick } from './lib/slice2/hx.mjs';   /* harness_N + mclick (harness_N no longer exports it) */
+import { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor, mclick, onFn } from './lib/slice2/hx.mjs';   /* harness_N + mclick (harness_N no longer exports it) */
+/* STOREPRICES (owner 12/15): the made-up company already connected every supplier account (no SUPACCT_* To-Dos among Gary's) */
+(await import('./lib/slice2/supacct.mjs')).supplierAccountsConnected(onFn, process.argv[2] || process.cwd());
 const build = process.argv[2] || '.', SHOTS = process.argv[3] || '';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 400) : '')); };
 const shot = async (c, name) => {   /* a 2× picture of the screen as it is (CDP capture at scale 2) */
