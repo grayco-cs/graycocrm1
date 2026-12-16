@@ -89,8 +89,8 @@ const PEOPLE = [
 ];
 
 /* every real lead (and customer / job / first-e-mail approval) in the read-only mirrors */
-const MIRRORS = ['/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/wUPG/mirror/rows.json',
-  '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json'].concat(String(process.env.SPAMGIB_REAL || '').split(',').filter(Boolean));
+/* made-up leads only (tools/tests/lib/slice3/fake_mirror.mjs) — never a real-data mirror; SPAMGIB_REAL may add more made-up files */
+const MIRRORS = [(await import('./lib/slice3/fake_mirror.mjs')).fakeLeadFile()].concat(String(process.env.SPAMGIB_REAL || '').split(',').filter(Boolean));
 const KNOWN_BOTS = /2882790d25997f33|24ee7a5153261a3b/;   /* the two bots of 11/02 (only in a fresh prod copy) */
 function realRows(){
   const S = v => v == null ? '' : typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '';

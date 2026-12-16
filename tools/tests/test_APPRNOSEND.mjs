@@ -77,6 +77,9 @@ function seed(){
     { id: 'INVB', pid: 'P2', type: 'client', drawType: 'Deposit', amt: 1000, status: 'sent', invNum: 'T102-1', date: d20, dueDate: d20, createdAt: old }]);
   cset('gc_automation_pause', { on: false });
   cset('gc_approval_queue', '[]');
+  /* DATE/TIME: the reminder run looks 20 days ahead; once that passes the Jan 1 go-live (GOLIVE2) every record made before it is
+     "old" and never reminded — the test's cloud keeps the go-live far away so the run is judged on APPRNOSEND alone */
+  cset('gc_golive', { cutoff: { date: '2099-01-01' } });
 }
 const PMW = { email: 'pm@grayco-cs.com', role: 'staff', name: 'Demo PM' };
 const ADM = { email: 'wjohnson@grayco-cs.com', role: 'admin', name: 'Wesley Johnson' };
