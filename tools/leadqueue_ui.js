@@ -26,7 +26,8 @@ function call(method, body, url){
 }
 function crm(){ return W._crm || {}; }
 function myEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
-function meUser(){ var e = myEmail(); return arr(crm().users).filter(function(u){ return low(u.email) === e; })[0] || null; }
+function meUser(){ var e = myEmail(), L = arr(crm().users).filter(function(u){ return low(u.email) === e; }), R = L.filter(function(u){ return !(s(u.id) === 'U5' && s(u.name) === 'Office'); });   /* the built-in "Office" (U5) shares the office e-mail: the real person's record wins */
+  return R[0] || L[0] || null; }
 function isAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
 function kinds(u){ try { return W._gcPickRoles && u ? W._gcPickRoles.kinds(u) : {}; } catch (e) { return {}; } }
 function roleText(u){ return u ? [u.role, u.title, u.profile, u.role2].map(s).join(' ') : ''; }

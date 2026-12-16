@@ -27,7 +27,8 @@ function byId(id){ return leads().filter(function(l){ return s(l.id) === s(id); 
 
 /* ── who is signed in: by ROLE ── */
 function myEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
-function meUser(){ var e = myEmail(); return users().filter(function(u){ return low(u.email) === e; })[0] || null; }
+function meUser(){ var e = myEmail(), L = users().filter(function(u){ return low(u.email) === e; }), R = L.filter(function(u){ return !(s(u.id) === 'U5' && s(u.name) === 'Office'); });   /* the app's built-in "Office" (U5) shares the office e-mail: the real person's record wins, whichever loaded first */
+  return R[0] || L[0] || null; }
 function actor(){
   var u = meUser(), name = s(u && u.name), admin = false, office = false, vas = false;
   try { vas = !!(W._gcVAS && W._gcVAS.active && W._gcVAS.active()); } catch (e) {}
