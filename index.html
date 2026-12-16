@@ -298208,7 +298208,7 @@ function plan(p){
     if (to === 'active' && hazBlocked(p)) { to = null; why = ''; }   /* DOCAUTO2: lead / asbestos / mold papers first */
   }
   if (!to && r < 2 && sg && !(manualAt(p) && !(ts(sg.at) > manualAt(p)))) { to = 'approved'; why = sg.why; }   /* patch STATUSKEEP: a person's status — only a signature after it */
-  if (!to && r < 1) { var L = linked(p); if (L.length) { L.sort(function(a, b){ return estAt(b).localeCompare(estAt(a)); }); to = 'estimating'; why = 'an estimate was saved for the job (' + estName(L[0]) + ')'; } }
+  if (!to && r < 1) { var _pe = W._gcEstLoop && W._gcEstLoop.postedEst, L = linked(p).filter(function(x){ return !!_pe && _pe(x.e); }); if (L.length) { L.sort(function(a, b){ return estAt(b).localeCompare(estAt(a)); }); to = 'estimating'; why = 'an estimate was posted for the job (' + estName(L[0]) + ')'; } }   /* patch ESTLOOPALL: Bidding until an estimate is POSTED (a saved draft is not enough) */
   var o = null;
   if (to && TO_RANK[to] > r) o = { pid: s(p.id), from: s(p.status || p.stage), to: to, why: why };
   /* patch NOAUTOACTIVE: the CRM moved it to Active from the schedule, every entry is gone now, progress 0 → back */
@@ -301759,7 +301759,7 @@ function autoEst(p){
   return !!(epOf(p).made || low(p.createdFrom) === 'estimate' || s(p.bidEstId));
 }
 function bidFix(){
-  if (!W._gcEstLoop || !who().desk || !arr(crm().estimates).length) return 0;
+  if (!W._gcEstLoop || !who().email || !arr(crm().estimates).length) return 0;   /* patch ESTLOOPALL: every device (phones / Field too) */
   var E = allEsts(), byPid = {}, byId = {}, n = 0, at = nowIso();
   E.forEach(function(e){ byId[s(e.id)] = e; var p = pidOf(e); if (p) (byPid[p] = byPid[p] || []).push(e); });
   projects().forEach(function(p){
@@ -303053,6 +303053,8 @@ function forEst(e, explicitId){
   if (!at) return null;
   var my = personalFor(e, at); if (my) return my.t;   /* ROOFTPL:mydef */
   if (at >= '2026-12-14' && W._gcEstShape) {   /* patch ESTREVIEW (owner decision 6): homeowner jobs → GrayCo Residential, commercial / new construction → GrayCo standard */
+    var _KL = list();   /* patch ESTKINDTERMS: decision 6 is the LAYOUT — the job kind's template (its own terms: bond, deductible / permit, license, dumpster) still wins */
+    for (var _k = 0; _k < _KL.length; _k++) { var _kt = _KL[_k]; if (_kt && _kt.kind && at >= s(_kt.since || _kt.createdAt) && isFor(_kt, e, p)) return _kt; }
     var lay = W._gcEstShape.layoutFor(W._gcEstShape.keyOf(e.jobType) || W._gcEstShape.typeOfRec(p) || 'Residential');
     return lay === 'std' ? null : (get(lay) || null);
   }   /* the creator's own default ('std' → the GrayCo standard) */

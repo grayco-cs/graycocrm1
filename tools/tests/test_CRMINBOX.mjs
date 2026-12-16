@@ -33,7 +33,10 @@ put('gc_kv', 'customers', JSON.stringify([{ id: 'C1', name: 'Dana Hollis', email
 const CRM = ['crm@in.grayco-cs.com'];
 const FWD_BY = 'Pat Mason <pat@grayco-cs.com>';
 function fwd(o){
+  /* STALE: patch MAILGUARD — crm@ takes only GrayCo team mail that passed SPF / DKIM / DMARC; a real forward from the team's mail carries that verdict */
+  const byDom = (/@([a-z0-9.-]+)/i.exec(o.by || FWD_BY) || [])[1] || '';
   return resend({ envelope: o.envelope || CRM, from: o.by || FWD_BY, toHdr: o.toHdr || ['crm@grayco-cs.com'], subject: 'Fwd: ' + o.subject, mid: o.mid,
+    headers: Object.assign({ 'authentication-results': 'mx.test; spf=pass smtp.mailfrom=' + byDom + '; dkim=pass header.d=' + byDom + '; dmarc=pass header.from=' + byDom }, o.headers || {}),
     text: (o.note || 'For the CRM') + '\n\n---------- Forwarded message ---------\nFrom: ' + o.from + '\nDate: Tue, Dec 8, 2026 at 9:14 AM\nSubject: ' + o.subject + '\nTo: Pat Mason <pat@grayco-cs.com>\n\n' + o.body, files: o.files || [] });
 }
 const RES = pdf(['Jordan Demo', 'jordan.demo@example.test | (901) 555-0199', 'Summary', 'Carpenter with 6 years of framing', 'Work Experience', 'Demo Framing 2019-2025', 'Education', 'High School Diploma', 'Skills', 'Framing, drywall', 'References available']);
@@ -71,7 +74,7 @@ ok(money().length === before, 'nothing was filed by itself (no invoice / receipt
 ok(card(SAMPLES.invoice.mid).match.job && card(SAMPLES.invoice.mid).match.job.pid === 'P1' && card(SAMPLES.invoice.mid).match.sub.id === 'S1', 'invoice: matched to job P1 (its address) and the sub (their e-mail)', card(SAMPLES.invoice.mid).match);
 ok(card(SAMPLES.message.mid).match.customer && card(SAMPLES.message.mid).match.customer.id === 'C1' && card(SAMPLES.message.mid).match.job.pid === 'P1', 'message: matched to the customer and her job', card(SAMPLES.message.mid).match);
 ok(!card(SAMPLES.other.mid).match.job && !card(SAMPLES.other.mid).match.customer, 'other: nothing matched');
-const phone = await deliver(resend({ envelope: CRM, from: FWD_BY, toHdr: ['crm@grayco-cs.com'], subject: 'Fwd: voicemail note', mid: '<crm-ph@x.test>', text: 'Caller left a message from 901-555-0142 about the Friday schedule.' }));
+const phone = await deliver(resend({ envelope: CRM, from: FWD_BY, headers: { 'authentication-results': 'mx.test; spf=pass; dkim=pass header.d=grayco-cs.com; dmarc=pass header.from=grayco-cs.com' } /* MAILGUARD: see fwd() */, toHdr: ['crm@grayco-cs.com'], subject: 'Fwd: voicemail note', mid: '<crm-ph@x.test>', text: 'Caller left a message from 901-555-0142 about the Friday schedule.' }));
 ok(phone.body.cat === 'message' && card('<crm-ph@x.test>').match.customer && card('<crm-ph@x.test>').match.customer.how === 'their phone', 'a message naming the customer\'s phone → matched by phone', card('<crm-ph@x.test>') && card('<crm-ph@x.test>').match);
 
 /* ── B ── */

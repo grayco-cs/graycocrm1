@@ -177,7 +177,8 @@ ok(up && up.ok && up.signed === true, 'the upload reads as signed (the photo rea
 ok(up && up.start === '2026-12-15', 'the start date on the contract is read', up && up.start);
 const after = await H.waitFor(c, () => { const q = (window._crm.projects || []).find(x => x.id === 'PROTH'); return q && q.contract > 0 ? q : null; }, null, 20000);
 ok(after && after.contract === 15800, 'CONTRACT = $15,800 (from the signed contract)', after && after.contract);
-ok(after && /^active$/i.test(after.status), 'the job is active', after && { status: after.status, log: (after.statusLog || []).slice(-3) });
+/* patch NOAUTOACTIVE (owner 12/14): Active only from a real schedule entry or progress > 0 — a signed contract makes the job Approved */
+ok(after && /^approved$/i.test(after.status), 'the job is Approved (NOAUTOACTIVE: Active only once work is scheduled)', after && { status: after.status, log: (after.statusLog || []).slice(-3) });
 ok(after && (after.contractLog || []).some(x => x.how === 'signed'), 'logged (admin ↩ Undo)', after && (after.contractLog || []).map(x => x.how));
 await sleep(1500);
 const after2 = await job('PROTH');

@@ -89,7 +89,7 @@ try {
   await sleep(2500);
   const pg = O.page();
   await O.ev(pid => { document.querySelectorAll('#_gcJobPick').forEach(o => o.remove()); window._gcJobDashboard(pid); }, PID); await sleep(1200);
-  await pg.locator('#_gcJobDash ._jdAct[data-fn="docs"]').first().tap();
+  await pg.locator('#_gcJobDash ._jdAct[data-fn="docs"], #_gcJobDash .gcfp-grid > [data-fn="docs"]').first().tap();   /* FIELDMORE / JOBINFO: the job page tiles are the .gcfp-grid buttons now */
   ok(!!(await waitFor(O, () => document.querySelectorAll('.gcfp-docs .gcfp-doc[data-k="doc"]').length >= 3, null, 20000)), 'Field 📄 Documents lists the job\'s files');
   const listUp = () => O.ev(() => !document.getElementById('gc-viewer') && !!document.querySelector('.gcfp-docs .gcfp-doc'));
   const viewer = () => O.ev(() => { const v = document.getElementById('gc-viewer'); if (!v) return null; const b = v.querySelector('.gv-bar'), r = b.getBoundingClientRect(), back = v.querySelector('[data-gv="back"]').getBoundingClientRect(); return { name: b.querySelector('b').textContent, top: Math.round(r.top), backH: Math.round(back.height), backW: Math.round(back.width), btns: [...v.querySelectorAll('.gv-bar .gv-b')].filter(x => !x.hidden).map(x => x.textContent.trim()), body: v.querySelector('[data-gv-body]').innerText.slice(0, 200), imgs: v.querySelectorAll('img.gv-page').length, frame: !!v.querySelector('iframe') }; });

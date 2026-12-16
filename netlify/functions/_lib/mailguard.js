@@ -327,6 +327,7 @@ async function pre(data, src){
   } catch (e) { try { console.log('[mailguard] pre check skipped: ' + s(e && e.message).slice(0, 80)); } catch (x) {} }
   return null;
 }
+function midKey(v){ return s(v).trim().replace(/^<+|>+$/g, '').trim().toLowerCase(); }
 /* ── inbound, after the e-mail is read (headers, attachments) ── */
 async function post(data, mail, recips, src){
   let st; try { st = await settings(); } catch (e) { return null; }
@@ -351,7 +352,7 @@ async function post(data, mail, recips, src){
       if (size > st.mail.maxFileMB * 1048576) { skipped.push({ name: s(f.name), why: 'over ' + st.mail.maxFileMB + ' MB (🛡 guard)' }); continue; }
       if (total + size > st.mail.maxTotalMB * 1048576) { skipped.push({ name: s(f.name), why: 'over ' + st.mail.maxTotalMB + ' MB in one e-mail (🛡 guard)' }); continue; }
       if (f && f.buf) {
-        const fh = crypto.createHash('sha256').update(f.buf).digest('hex'), mid = s(mail.id || mail.messageId || (data && data.email_id)) || 'x';
+        const fh = crypto.createHash('sha256').update(f.buf).digest('hex'), mid = midKey(mail.messageId) || s(mail.id || (data && data.email_id)) || 'x';   /* the Message-ID (however written) first: every copy of ONE e-mail (Resend id per delivery, < > or not) counts once */
         const win = st.mail.dedupeDays * 86400, nAll = await D.hit('mf:' + fh.slice(0, 40), win), nThis = await D.hit('mfm:' + fh.slice(0, 32) + ':' + h(mid).slice(0, 12), win);
         if (nAll > nThis) { dups++; skipped.push({ name: s(f.name), why: 'the same file was already received (🛡 guard)' }); continue; }
       }
