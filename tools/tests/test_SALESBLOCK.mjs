@@ -194,8 +194,9 @@ const tedLead = { id: 'LI-40569a6f62ec9c86', type: 'insurance', leadKind: 'Insur
     text: 'Local Services By Google\n\nYour Customer ID: 555-434-6278\n\nNew event\n\nNew call from a potential customer\n\nA potential customer called you on 11/10/2026 at 2:31 PM.\n\nView Details', messageId: '<lsacall@x>' });
   const lc = inbox().find(x => /Google LSA caller \(2:31 PM\)/.test(JSON.stringify(x)));
   ok(r.lead && !!lc && !byPhone('5554346278'), 'LSA call e-mail → a lead "Google LSA caller (2:31 PM)", never GrayCo\'s Customer ID as a phone', { r, ids: inbox().map(x => x.title) });
-  /* TEXTRULES (owner 12/11, after LSADIRECT): an Owner is texted a new lead only when it is assigned to them — a new LSA call nobody has → the CRM (+ the office To-Do below), no Owner text */
-  st = staffSms(); ok(st.length === 0 && /ownerNotAssigned/.test(JSON.stringify(r.alerts || {})), 'TEXTRULES: an LSA call nobody has yet → no Owner text (the CRM)', { st: st.map(x => x.Body), al: JSON.stringify(r.alerts).slice(0, 1500) });
+  /* LSATEXT2 (owner decision 12/16, a real miss: "I thought admin get texts for LSA leads") replaces TEXTRULES here: a new LSA call nobody has yet
+     still texts each admin-role person (the TEXTRULES "only when assigned" rule holds for every other lead kind) */
+  st = staffSms(); ok(st.length === 2 && [NICK, WES].every(d => st.filter(x => String(x.To).endsWith(d)).length === 1) && !/ownerNotAssigned/.test(JSON.stringify(r.alerts || {})), 'LSATEXT2: an LSA call nobody has yet → one text to each admin (no number yet — open the lead)', { st: st.map(x => x.Body), al: JSON.stringify(r.alerts).slice(0, 1500) });
   ok((() => { let v = getKv('gc_office_tasks'); if (typeof v === 'string') v = JSON.parse(v); return Array.isArray(v) ? v : []; })().some(x => x && /^LSAIN_/.test(x.id) && x.kind === 'lsa_intake' && !x.done), 'LSAINTAKE: an office To-Do "📞 Google call — fill in the lead" (it holds nothing up)', getKv('gc_office_tasks'));
   process.env.OWNER_EMAILS = OE0;
   /* LSAPHONE (owner 11/10): the office phone logged the call (Twilio) → the caller's number is on the lead and in the text */
@@ -204,7 +205,8 @@ const tedLead = { id: 'LI-40569a6f62ec9c86', type: 'insurance', leadKind: 'Insur
   r = await WEB.fromEmail({ from: { email: 'wjohnson@grayco-cs.com', name: 'Wesley' }, subject: 'Fwd: New call from a potential customer',
     text: '---------- Forwarded message ---------\nFrom: Local Services by Google <localservices-noreply@google.com>\nDate: Tue, Nov 10, 2026 at 3:33 PM\n\nYour Customer ID: 555-434-6278\nNew call from a potential customer\nA potential customer called you on 11/10/2026 at 3:31 PM.\nView Details', messageId: '<lsacall2@x>' });
   ok(r.lead && !!byPhone('9015550778'), 'LSA call e-mail + the office call log → the lead has the caller\'s number (the nearest call: 3:31:30 PM Central)', { r, ids: inbox().map(x => [x.title, x.phone]) });
-  st = staffSms(); ok(st.length === 0, 'TEXTRULES: still no Owner text for an unassigned lead (the number is on the lead, above)', st.map(x => x.Body));
+  /* LSATEXT2 (owner decision 12/16: "I thought admin get texts for LSA leads"): an unassigned LSA call texts each admin, with the caller's number */
+  st = staffSms(); ok(st.length === 2 && st.every(x => /\(901\) 555-0778/.test(x.Body) && /missed/.test(x.Body)), 'LSATEXT2: each admin gets the LSA text with the caller\'s number (missed)', st.map(x => x.Body));
   process.env.OWNER_EMAILS = OE0;
 
   /* WEBTEXT + ONELEAD (owner 11/10): a website lead with a cell gets the auto text; their answer is THAT lead — no second lead, no new-lead text */
