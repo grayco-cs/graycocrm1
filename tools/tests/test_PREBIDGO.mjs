@@ -31,8 +31,9 @@ cset('users', [
 cset('projects', []);
 const L = (id, o) => Object.assign({ id, stage: 'New Lead', createdAt: at0, updatedAt: at0, leadKind: 'Commercial', source: 'BuildingConnected' }, o);
 cset('leads', [
-  L('LHP', { name: 'Demo Lake Concession Building', priority: 6, preBid: '2027-01-07T10:00', preBidLocation: 'Demo Lake Park, 100 Demo Lake Rd', preBidMandatory: true }),
-  L('LBI', { name: 'Demo Birch Depot Repairs', priority: 4, preBid: '2027-01-12T14:00', preBidLocation: 'Birch site trailer', preBidMandatory: false })]);
+  /* patch P10SCHED (owner 12/14): the owners' pre-bid rows (and the Owner 2 seat) are only for Priority 10 bids */
+  L('LHP', { name: 'Demo Lake Concession Building', priority: 10, preBid: '2027-01-07T10:00', preBidLocation: 'Demo Lake Park, 100 Demo Lake Rd', preBidMandatory: true, preBidSource: 'A MANDATORY pre-bid meeting will be held at Demo Lake Park. Attendance is required.' }   /* MANDFIX: mandatory only when the bid's words say so */),
+  L('LBI', { name: 'Demo Birch Depot Repairs', priority: 10, preBid: '2027-01-12T14:00', preBidLocation: 'Birch site trailer', preBidMandatory: false })]);
 cset('schedule', []);   /* no own item: an item with no job opens the CRM's "No job linked" box over the screenshot */
 const SEND = /sms|text|twilio|mail|email|push|notify|resend|sendgrid/i;
 
