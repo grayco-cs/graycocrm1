@@ -194,7 +194,7 @@ console.log('8. add-on: portal accounts — starter password = the first word of
   const login = await W.handlerCall('portal-access', { action: 's-login', projectId: S.pid }, PMH);
   ok(login.data.ok && login.data.starterCo === true && login.data.starterSays === 'first word of company name' && login.data.loginWorks, 'the staff strip: "starter password = first word of company name"', { co: login.data.starterCo, says: login.data.starterSays });
   const wel = await W.handlerCall('portal-access', { action: 's-login', op: 'welcome', projectId: S.pid, via: 'pm-phone' }, PMH);
-  ok(/Your password is the first word of your company name: Moser \(you can change it after you sign in\)/.test(wel.data.message || ''), 'the Welcome note says so');
+  ok(/Your password is the first word of your company name: Moser \(you will pick your own password the first time you sign in\)/.test(wel.data.message || ''), 'the Welcome note says so');   /* wording now: they pick their own password at the first sign-in (portal.js pwSentence) */
   const C = require(FN + '/portal.js')._core, d = await C.crmData(true), pj = C.findProject(d, S.pid);
   const sentence = C.pwSentence(C.starterFirst(d, pj));
   ok(/^Your password is the first word of your company name: Moser /.test(sentence) && C.withPwLine('<p>{{PORTAL_LINK}}</p>', C.starterFirst(d, pj)).includes('first word of your company name'), 'the portal e-mails / texts say the same');

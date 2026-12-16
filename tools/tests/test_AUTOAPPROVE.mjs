@@ -17,7 +17,7 @@
 import path from 'path'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const BUILD = path.resolve(process.argv[2] || '.'), NODE_ONLY = process.argv.includes('--node-only');
-const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
+const SP = (process.env.TMPDIR || '/tmp') /* MISSING FILE: old scratch dir gone; output goes to the temp dir */;
 const H = await import(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const { cset, cget, cloud, resetCloud, sleep } = H;
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 700) : '')); };
@@ -68,8 +68,10 @@ const list = () => { const v = cget('gc_approval_queue'); return typeof v === 's
 const item = id => list().find(x => x.id === id);
 const CT = (y, mo, d, h, mi) => AA.atCentral(y, mo, d, h, mi || 0);
 async function q(id, made, o){
-  /* patch GOLIVE2: a plain customer e-mail (the thank-you is never auto-sent now — checked on its own below) */
-  await C.queueApproval(Object.assign({ id, kind: 'document', pid: 'P1', jobName: 'Sample Reroof', pm: null, to: 'pat@sample-customer.test', subject: 'Your papers from GrayCo', html: '<p>Here they are.</p>' }, o || {}));
+  /* patch GOLIVE2: a plain customer e-mail (the thank-you is never auto-sent now — checked on its own below)
+     STALE (patch APPRINBOX, owner decision 12/13): customer items never go by themselves except apprrisk AUTO_OK_CUSTOMER
+     (lead_good_text) — the timing rules are checked on that kind. */
+  await C.queueApproval(Object.assign({ id, kind: 'lead_good_text', pid: 'P1', jobName: 'Sample Reroof', pm: null, to: 'pat@sample-customer.test', subject: 'Your papers from GrayCo', html: '<p>Here they are.</p>' }, o || {}));
   const l = list(); const x = l.find(y => y.id === id); x.createdAt = new Date(made).toISOString(); x.updatedAt = x.createdAt; cset('gc_approval_queue', JSON.stringify(l));
 }
 const run = ms => C.autoApproveDue({ now: ms });
@@ -123,7 +125,7 @@ if (NODE_ONLY) { const n = R.filter(Boolean).length; console.log('AUTOAPPROVE ' 
 seed();
 const NOW = Date.now();
 await q('BT1', NOW - 2 * 3600e3, { title: '📄 Papers — Sample Reroof' });
-await q('BT2', NOW - 3 * 3600e3, { kind: 'portal_link', title: '🔗 Portal link — Sample Reroof' });
+await q('BT2', NOW - 3 * 3600e3, { kind: 'lead_good_text', title: '💬 Lead text — Sample Reroof' });   /* STALE (APPRINBOX 12/13): a portal link is a customer item → never automatic; the second auto row uses the allowed kind */
 await q('BPC', NOW - 3 * 3600e3, { kind: 'price_change', title: '💲 Price change — shingles' });
 await q('BAD', NOW - 3 * 3600e3, { kind: 'mkt_addraft', title: '📣 Paid ads draft', flags: ['ad-spend'] });
 const whoOf = e => { const a = H.ACCOUNTS[e] || {}; return { email: e, name: a.name, role: a.role === 'staff' ? 'staff' : a.role }; };
@@ -134,7 +136,8 @@ H.onFn('portal', async ({ body, A }) => {
 });
 const errsOf = A => A.errs.filter(e => !/ResizeObserver|Script error/.test(e));
 const A = await H.computer('wjohnson@grayco-cs.com', { build: BUILD });
-await H.signIn(A, 'wjohnson@grayco-cs.com', 20000); await sleep(5000);
+await H.signIn(A, 'wjohnson@grayco-cs.com', 20000);
+await H.waitFor(A, () => !!(window._gcAutoAp && window._gcAutoAp.load && window._gcApprRisk), null, 120000);   /* TIMING: the big page is still parsing after sign-in — poll for the block and apprrisk-core.js (APPRINBOX) instead of a fixed 5 s */
 await A.ev(() => window._gcAutoAp.load(true));
 await A.ev(() => { try { window._gcApprovalsRefresh(); } catch (e) {} window._setView('approvals'); });
 const ban = await H.waitFor(A, () => { const b = document.querySelector('[data-autoap-banner]'); return b ? b.textContent.trim() : null; }, null, 40000);
@@ -146,14 +149,15 @@ ok('8b. no per-item auto-send line before the start date', rowsB && rowsB.line =
 const cases = [CT(2027, 2, 2, 10), CT(2027, 2, 5, 10), CT(2027, 2, 5, 17, 30), CT(2027, 2, 2, 19, 30), CT(2027, 2, 3, 6), CT(2027, 1, 12, 9), CT(2027, 3, 13, 12), CT(2027, 11, 6, 9)];
 const kinds = ['thank_you', 'price_change', 'mkt_addraft', 'refund', 'payment_reminder', 'portal_signup', 'sign_insurance_auth', 'offer_letter', 'staff_access', 'invoice', 'lien_waiver', 'sub_lien_request', 'contract'];
 const NOWS = CT(2027, 2, 5, 12);
-const page9 = await A.ev(([cases, kinds, nowS]) => { const G = window._gcAutoAp, c = G.cfgOf({}); return { due: cases.map(t => G.dueAt({ status: 'waiting', kind: 'document', createdAt: new Date(t).toISOString() }, c)), lab: cases.map(t => { const d = G.dueAt({ status: 'waiting', kind: 'document', createdAt: new Date(t).toISOString() }, c); return G.whenL(d, nowS); }), ex: kinds.map(k => G.excluded({ status: 'waiting', kind: k }, c)) }; }, [cases, kinds, NOWS]);
-const srv9 = { due: cases.map(t => AA.dueAt({ status: 'waiting', kind: 'document', createdAt: new Date(t).toISOString() }, AA.cfgOf({}))), ex: kinds.map(k => AA.excluded({ status: 'waiting', kind: k }, AA.cfgOf({}))) };
+const page9 = await A.ev(([cases, kinds, nowS]) => { const G = window._gcAutoAp, c = G.cfgOf({}); return { due: cases.map(t => G.dueAt({ status: 'waiting', kind: 'lead_good_text', createdAt: new Date(t).toISOString() }, c)), lab: cases.map(t => { const d = G.dueAt({ status: 'waiting', kind: 'lead_good_text', createdAt: new Date(t).toISOString() }, c); return G.whenL(d, nowS); }), ex: kinds.map(k => G.excluded({ status: 'waiting', kind: k }, c)) }; }, [cases, kinds, NOWS]);
+const srv9 = { due: cases.map(t => AA.dueAt({ status: 'waiting', kind: 'lead_good_text', createdAt: new Date(t).toISOString() }, AA.cfgOf({}))), ex: kinds.map(k => AA.excluded({ status: 'waiting', kind: k }, AA.cfgOf({}))) };
 srv9.lab = srv9.due.map(d => AA.whenL(d, NOWS));
 ok('9a. the page and the server agree on every due time and label', JSON.stringify(page9.due) === JSON.stringify(srv9.due) && JSON.stringify(page9.lab) === JSON.stringify(srv9.lab), { page9, srv9 });
 ok('9b. Fri 10 AM → due Sat → "Mon 8:00 AM"; Tue 7:30 PM → Thu 8:00 AM; Wed 6 AM → Thu 8:00 AM', page9.due[1] === CT(2027, 2, 8, 8) && page9.lab[1] === 'Mon 8:00 AM' && page9.due[3] === CT(2027, 2, 4, 8) && page9.due[4] === CT(2027, 2, 4, 8), page9.lab);
 const tyPage = await A.ev(([cases]) => { const G = window._gcAutoAp, c = G.cfgOf({}); return cases.map(t => G.dueAt({ status: 'waiting', kind: 'thank_you', createdAt: new Date(t).toISOString() }, c)).concat([G.excluded({ status: 'waiting', kind: 'lead_first_contact' }, c)]); }, [cases]);
 ok('9d. page = server: the thank-you never has a due time; an item made before Feb 1 (Jan 12) has none; a lead\'s first e-mail is never late (patch GOLIVE2)', tyPage.slice(0, -1).every(d => d === 0) && tyPage[tyPage.length - 1] === 'late' && page9.due[5] === 0 && srv9.due[5] === 0 && cases.every(t => AA.dueAt({ status: 'waiting', kind: 'thank_you', createdAt: new Date(t).toISOString() }, AA.cfgOf({})) === 0), { tyPage, due5: [page9.due[5], srv9.due[5]] });
-ok('9c. the page and the server agree on what never goes by itself', JSON.stringify(page9.ex) === JSON.stringify(srv9.ex) && page9.ex[0] === 'review' && page9.ex[1] === 'price' && page9.ex[2] === 'ads' && page9.ex[3] === 'payments' && page9.ex[4] === '' && page9.ex[5] === 'security', { page: page9.ex, srv: srv9.ex });
+/* STALE (APPRINBOX 12/13): payment_reminder goes to a customer → 'customer' (was '') */
+ok('9c. the page and the server agree on what never goes by itself', JSON.stringify(page9.ex) === JSON.stringify(srv9.ex) && page9.ex[0] === 'review' && page9.ex[1] === 'price' && page9.ex[2] === 'ads' && page9.ex[3] === 'payments' && page9.ex[4] === 'customer' && page9.ex[5] === 'security', { page: page9.ex, srv: srv9.ex });
 
 /* 10. Admin settings → ✅ Approvals */
 await A.ev(() => { window._setView('admin'); }); await sleep(2500);
@@ -188,7 +192,8 @@ await A.ev(() => { const o = document.getElementById('_gcApprOv'); if (o) o.remo
 
 /* 12. the office */
 const O = await H.computer('office@grayco-cs.com', { build: BUILD });
-await H.signIn(O, 'office@grayco-cs.com', 20000); await sleep(5000);
+await H.signIn(O, 'office@grayco-cs.com', 20000);
+await H.waitFor(O, () => !!(window._gcAutoAp && window._gcAutoAp.load && window._gcApprRisk), null, 120000);   /* TIMING: poll, not a fixed 5 s */
 await O.ev(() => window._gcAutoAp.load(true));
 await O.ev(() => { try { window._gcApprovalsRefresh(); } catch (e) {} window._setView('approvals'); });
 const ob = await H.waitFor(O, () => document.querySelector('[data-autoap-hold="BT2"]') ? true : null, null, 40000);

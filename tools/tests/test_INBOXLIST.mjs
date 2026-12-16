@@ -29,7 +29,7 @@ const SHOTS = process.env.GC_SHOTS || '', TAG = process.env.GC_SHOT_TAG || 'afte
 const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/inboxlist_${TAG}_${name}.png` }).catch(e => console.log('  (shot failed ' + e.message + ')')); };
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 700) : '')); } };
 const shared = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
-chromium.launch = async () => ({ newContext: o => shared.newContext(o), close: async () => {} });
+chromium.launch = async () => ({ newContext: o => shared.newContext(o), close: async () => {}, isConnected: () => shared.isConnected() });   /* the shared harness asks isConnected() */
 
 /* ── the cloud: the mirror + 80 copies of its inbox leads ── */
 resetCloud();
@@ -67,8 +67,8 @@ async function routeInbox(c){
 const email = 'wjohnson@grayco-cs.com';
 async function boot(c){
   const p = c.page();
-  await p.goto('https://app.local/index.html'); await sleep(2500);
-  if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw); await sleep(300); const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); }
+  await p.goto('https://app.local/index.html', { waitUntil: 'domcontentloaded', timeout: 120000 }); await sleep(2500);
+  if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw || 'pw'); await sleep(300); const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); }
   await waitFor(c, () => window._gcLeadInbox && (window._gcLeadInbox._test.peek('_setLeads') || []).length > 150, null, 150000, 500);
   await sleep(6000);
   await p.evaluate(() => window._setView('leads')); await sleep(2500);

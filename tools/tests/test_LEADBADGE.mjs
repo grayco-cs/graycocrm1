@@ -15,12 +15,12 @@ import { pathToFileURL } from 'url';
 const SPD = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const { computer, sleep, waitFor, resetCloud, ACCOUNTS, cset, cget } = await import(pathToFileURL(HARNESS).href);
-const build = process.argv[2], MIRROR = process.env.MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
-if (!build || !fs.existsSync(MIRROR)) { console.error('usage: MIRROR=<mirror .json> node test_LEADBADGE.mjs <dir with index.html>'); process.exit(2); }
+const build = process.argv[2], MIRROR = process.env.MIRROR || '';   /* the old live-data mirror is gone: without one, the shared MADE-UP seed */
+if (!build || (MIRROR && !fs.existsSync(MIRROR))) { console.error('usage: MIRROR=<mirror .json> node test_LEADBADGE.mjs <dir with index.html>'); process.exit(2); }
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 700) : '')); } };
 
 resetCloud();
-for (const r of JSON.parse(fs.readFileSync(MIRROR, 'utf8'))) cset(r.key, r.value !== undefined ? r.value : r.v);
+for (const r of (MIRROR ? JSON.parse(fs.readFileSync(MIRROR, 'utf8')) : (await import(pathToFileURL(process.cwd() + '/tools/tests/lib/slice0/harness_seed.mjs').href)).seedRows())) cset(r.key, r.value !== undefined ? r.value : r.v);
 const nowIso = new Date().toISOString(), soon = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10) + 'T10:00';
 const T = (id, o) => Object.assign({ id, stage: 'New Lead', createdAt: nowIso, updatedAt: nowIso, savedAt: nowIso, leadKind: 'Commercial', type: 'Commercial Reno', city: 'Memphis', state: 'TN', bidDue: soon }, o);
 const extra = [
@@ -44,8 +44,8 @@ const badge = () => p.evaluate(() => {
 });
 const tiles = () => p.evaluate(() => { const g = k => { const e = document.querySelector(`[data-gclu-cnt="${k}"] b`); return e ? +e.textContent : null; }; return { un: g('un'), d7: g('d7'), nc: g('nc'), model: window._gcLeadsUI ? window._gcLeadsUI.model().cnt : null }; });
 try {
-  await p.goto('https://app.local/index.html'); await sleep(2500);
-  await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw); await sleep(300); await p.locator('#gc-auth-submit').click();
+  await p.goto('https://app.local/index.html', { waitUntil: 'domcontentloaded', timeout: 120000 }); await sleep(2500);
+  await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw || 'pw'); await sleep(300); await p.locator('#gc-auth-submit').click();
   await waitFor(c, () => (window._crm && window._crm.leads || []).length > 100, null, 150000, 500); await sleep(20000);
   await p.evaluate(() => window._setView('leads')); await sleep(5000);
   const B0 = await badge(), T0 = await tiles();

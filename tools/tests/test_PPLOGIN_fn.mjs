@@ -165,18 +165,24 @@ let g = await call('field', 'GET', { admin: '1' });
 ok('C1 other staff (not Owner / executive / office / PM / estimator) do not see the plan-room logins (403)', g.code === 403, g);
 let a = await call('owner', 'GET', { admin: '1' });
 ok('C2 an Owner sees every plan room (MR, A2H, RKA, Barge) and may add, change, test', a.code === 200 && ['MR', 'A2H', 'RKA', 'BARGE'].every(k => a.j.sites.some(x => x.key === k)) && a.j.can.add && a.j.can.change && a.j.can.test && !a.j.can.request, a.j.can);
-let s1 = await call('office', 'POST', {}, { op: 'login.save', key: 'MR', user: USER, pass: PASS });
-ok('C3 the office adds the MR login (none before): saved, the answer carries the masked login and "by Office Manager" — no password', s1.code === 200 && s1.j.site && s1.j.site.src === 'crm' && s1.j.site.userMask === 'pp…@example.test' && s1.j.site.savedBy === 'Office Manager' && !leaks(s1.raw).length && !s1.raw.includes(USER), s1.j);
+/* patch BIDFULL: only the Admin role adds, changes, removes or tests a plan-room login (the office / PMs / estimators ask) */
+let s0 = await call('office', 'POST', {}, { op: 'login.save', key: 'MR', user: USER, pass: PASS });
+ok('C3a the office may not add a login any more (403 — BIDFULL: Admin only), nothing stored', s0.code === 403 && /Admin/.test(s0.j.error) && !kv('srv_planroom_logins'), s0.j);
+let s1 = await call('owner', 'POST', {}, { op: 'login.save', key: 'MR', user: USER, pass: PASS });
+const BYT = s1.j.site && s1.j.site.savedBy;
+ok('C3 an Owner adds the MR login (none before): saved, the answer carries the masked login and "by <title>" — no password', s1.code === 200 && s1.j.site && s1.j.site.src === 'crm' && s1.j.site.userMask === 'pp…@example.test' && !!BYT && !/@/.test(BYT) && !leaks(s1.raw).length && !s1.raw.includes(USER), s1.j);
 const rec = kv('srv_planroom_logins');
 ok('C4 stored in gc_lead_inbox_kv srv_planroom_logins, encrypted (AES-256-GCM) — the password / login not in the row', rec && rec.sites.MR.enc && rec.sites.MR.enc.alg === 'AES-256-GCM' && !leaks(JSON.stringify(rec)).length && !JSON.stringify(rec).includes(USER), rec && Object.keys(rec.sites));
 ok('C5 nothing about it in gc_kv or gc_admin_kv (the tables a browser can read)', !leaks(JSON.stringify(T.gc_kv)).length && !JSON.stringify(T.gc_kv).includes('srv_planroom') && !Object.keys(T.gc_admin_kv).length && !DBCALLS.some(c => (c.tb === 'gc_kv' || c.tb === 'gc_admin_kv') && /planroom_logins|enc/.test(c.body)));
-ok('C6 the log says who (title) added which plan room — no value', rec.log.length === 1 && rec.log[0].op === 'added' && rec.log[0].key === 'MR' && rec.log[0].by === 'Office Manager' && !leaks(JSON.stringify(rec.log)).length);
+ok('C6 the log says who (title) added which plan room — no value', rec.log.length === 1 && rec.log[0].op === 'added' && rec.log[0].key === 'MR' && rec.log[0].by === BYT && !leaks(JSON.stringify(rec.log)).length);
 let s2 = await call('office', 'POST', {}, { op: 'login.save', key: 'MR', user: USER, pass: NEWPASS });
-ok('C7 the office may not CHANGE a saved login (403: Owners and executives)', s2.code === 403 && /Owners and executives/.test(s2.j.error), s2);
+ok('C7 the office may not CHANGE a saved login (403: Admin only)', s2.code === 403 && /Admin/.test(s2.j.error), s2);
 let s3 = await call('pm', 'POST', {}, { op: 'login.save', key: 'MR', user: USER, pass: NEWPASS });
 ok('C8 … nor a PM (403)', s3.code === 403);
-let t1 = await call('pm', 'POST', {}, { op: 'login.test', key: 'MR' });
-ok('C9 a PM may Test sign-in: "✓ Signed in to MR Plan Room" — and the result is kept on the plan room', t1.code === 200 && t1.j.state === 'ok' && /✓ Signed in to MR Plan Room/.test(t1.j.msg) && kv('srv_planroom_logins').sites.MR.test.state === 'ok', t1.j);
+let t0 = await call('pm', 'POST', {}, { op: 'login.test', key: 'MR' });
+ok('C9a a PM may not Test sign-in any more (BIDFULL: Admin only)', t0.code === 403, t0.j);
+let t1 = await call('owner', 'POST', {}, { op: 'login.test', key: 'MR' });
+ok('C9 an Owner\'s Test sign-in: "✓ Signed in to MR Plan Room" — and the result is kept on the plan room', t1.code === 200 && t1.j.state === 'ok' && /✓ Signed in to MR Plan Room/.test(t1.j.msg) && kv('srv_planroom_logins').sites.MR.test.state === 'ok', t1.j);
 let s4 = await call('exec', 'POST', {}, { op: 'login.save', key: 'MR', user: USER, pass: BAD });
 ok('C10 an Executive may change it', s4.code === 200 && s4.j.was === 'changed', s4.j);
 let t2 = await call('owner', 'POST', {}, { op: 'login.test', key: 'MR' });
@@ -191,7 +197,7 @@ ok('C14 an estimator may not save a login (403) — he asks instead', e1.code ==
 let f1 = await call('field', 'POST', {}, { op: 'login.save', key: 'A2H', user: USER, pass: PASS });
 ok('C15 other staff may not save one (403)', f1.code === 403);
 let ae = await call('est', 'GET', { admin: '1' });
-ok('C16 the estimator sees the list with "ask" only (no add / change / test)', ae.code === 200 && ae.j.can.request && !ae.j.can.add && !ae.j.can.change && !ae.j.can.test && !ae.j.log.length, ae.j.can);
+ok('C16 the estimator does not open the plan-room list (BIDFULL: Admin only) — told to ask an admin', ae.code === 403 && ae.j.askAdmin === true && /ask an admin/.test(ae.j.error), { code: ae.code, j: JSON.stringify(ae.j).slice(0, 300) });
 const nT = TODOS.length;
 let rq = await call('est', 'POST', {}, { op: 'room.request', id: 'LI-acme1', siteName: 'Acme Repro', url: 'https://bid.acme-repro.test/p/77' });
 const rqT = TODOS.slice(nT).find(x => x.ppKind === 'request');
@@ -201,15 +207,15 @@ ok('C18 asking again is the same To-Do (no duplicate)', rq2.j.dup === true && TO
 const lg0 = await call('owner', 'GET', { id: 'LI-acme1' });
 ok('C19 the lead whose link is a plan room the CRM does not know: "＋ Add this plan room" filled in from the link (name, sign-in page)', lg0.j.addRoom && !lg0.j.addRoom.known && lg0.j.addRoom.host === 'bid.acme-repro.test' && /^https:\/\/bid\.acme-repro\.test\//.test(lg0.j.addRoom.login) && lg0.j.can.add, lg0.j.addRoom);
 const lgE = await call('est', 'GET', { id: 'LI-acme1' });
-ok('C20 … for an estimator the same lead says ask (request), not add', lgE.j.addRoom && lgE.j.can.request && !lgE.j.can.add);
-let bad = await call('pm', 'POST', {}, { op: 'login.save', url: 'http://10.0.0.5/login', name: 'x', user: USER, pass: PASS });
+ok('C20 … for an estimator the same lead says ask (request), not add (no ＋ Add form — BIDFULL)', !lgE.j.addRoom && lgE.j.can.request && !lgE.j.can.add, { addRoom: lgE.j.addRoom, can: lgE.j.can });
+let bad = await call('owner', 'POST', {}, { op: 'login.save', url: 'http://10.0.0.5/login', name: 'x', user: USER, pass: PASS });
 ok('C21 a sign-in page that is not https on a public host is refused', bad.code === 400, bad.j);
 
-/* ── D. a PM adds the new plan room from the lead → the pickup runs, alerts go ── */
+/* ── D. an Owner adds the new plan room from the lead (BIDFULL: Admin only; a PM asks) → the pickup runs, alerts go ── */
 {
   const nP = POSTS.length, nC = CALLS.length;
-  const d = await call('pm', 'POST', {}, { op: 'login.save', id: 'LI-acme1', name: 'Acme Repro plan room', url: 'https://plans.acme-repro.test/login', leadUrl: 'https://bid.acme-repro.test/p/77', user: USER, pass: PASS, title: 'Acme Clinic Reroof' });
-  ok('D1 a PM adds a NEW plan room from the lead: saved with a key, "added here", by Project Manager', d.code === 200 && d.j.site && d.j.site.custom && d.j.site.src === 'crm' && d.j.site.savedBy === 'Project Manager' && !leaks(d.raw).length, d.j);
+  const d = await call('owner', 'POST', {}, { op: 'login.save', id: 'LI-acme1', name: 'Acme Repro plan room', url: 'https://plans.acme-repro.test/login', leadUrl: 'https://bid.acme-repro.test/p/77', user: USER, pass: PASS, title: 'Acme Clinic Reroof' });
+  ok('D1 an Owner adds a NEW plan room from the lead: saved with a key, "added here", by the Owner\'s title', d.code === 200 && d.j.site && d.j.site.custom && d.j.site.src === 'crm' && d.j.site.savedBy === BYT && !leaks(d.raw).length, d.j);
   ok('D2 … the pickup ran right away for that lead AND the other open lead on the same plan room', d.j.pickup && d.j.pickup.leads === 2 && kv(BI._test.ppKey('LI-acme1')) && kv(BI._test.ppKey('LI-acme1')).files.some(f => /S-101/.test(f.name)), d.j.pickup);
   const pin = POSTS.slice(nP).filter(p => p.pp.kind === 'plans');
   const toEst2 = pin.find(p => p.tags.includes('est2@grayco-cs.com'));

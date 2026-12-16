@@ -53,7 +53,7 @@ putRow('bids', 'b_ann', { id: 'b_ann', jobId: BT, userId: 'u_ann', userName: 'An
 putRow('bids', 'b_pete', { id: 'b_pete', jobId: BT, userId: 'u_pete', userName: 'Pete Brush', userCompany: 'Demo Painting Co', userEmail: SUBS.pete.email, amount: 12100, trade: 'Paint', scope: 'Paint', docs: [], submittedAt: ago(90), late: true }, { job_id: BT, user_id: 'u_pete' });
 ['ann', 'pete'].forEach(k => putRow('activity', 'a_' + k, { id: 'a_' + k, jobId: BT, userId: SUBS[k].id, userName: SUBS[k].name, userCompany: SUBS[k].company, kind: 'view', at: ago(120) }, { job_id: BT, user_id: SUBS[k].id }));
 
-const PW = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+const PW = require(path.join(process.env.NODE_PATH || '/opt/node22/lib/node_modules', 'playwright')  /* MISSING FILE: the old scratch node_modules is gone */);
 const errs = []; let dialogs = 0;
 const text = (p, sel) => p.evaluate(s => { const e = document.querySelector(s); return e ? e.innerText : ''; }, sel);
 const body = p => p.evaluate(() => document.body.innerText);

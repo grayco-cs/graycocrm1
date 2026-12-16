@@ -6,7 +6,7 @@ const build = process.argv[2]; if (!build) { console.error('usage: node test_JOB
 resetCloud();
 let pass = 0, fail = 0; const ok = (c, m, i) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (i !== undefined ? '  ' + JSON.stringify(i) : '')); } };
 const c = await computer('JT', { build, viewport: { width: 1280, height: 900 } }); const p = c.page(); const errs = []; p.on('pageerror', e => errs.push(String(e)));
-await p.goto('https://app.local/index.html'); await sleep(2500); await signIn(c, 'wjohnson@grayco-cs.com'); await sleep(6000);
+await p.goto('https://app.local/index.html', { waitUntil: 'domcontentloaded', timeout: 120000 }); await sleep(2500); await signIn(c, 'wjohnson@grayco-cs.com'); await sleep(6000);
 const r = await p.evaluate(async () => {
   const W = window, U = [
     { id: 'u1', name: 'Ada Admin', email: 'ada@x.com', role: 'Admin' }, { id: 'u2', name: 'Pete Pm', email: 'pete@x.com', role: 'Project Manager' },

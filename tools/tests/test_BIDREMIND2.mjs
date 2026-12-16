@@ -122,7 +122,7 @@ ok('A17 the CRM\'s 📂 Manage sees the history (staff only)', m.statusCode === 
 
 /* ── the screens ── */
 if (!NOB) {
-  const { chromium } = require(path.join(process.env.NODE_PATH || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+  const { chromium } = require(path.join(process.env.NODE_PATH || '/opt/node22/lib/node_modules', 'playwright'));
   const browser = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
   const errs = [], OPEN = [];
   const page = async (ctx) => { const p = await ctx.newPage(); p.on('pageerror', e => errs.push(String(e.message).slice(0, 200))); p.on('dialog', d => d.accept().catch(() => {})); await p.goto('https://bids.test/'); return p; };
@@ -298,7 +298,7 @@ const msg2 = rowsOf('messages').filter(x => x.job_id === 'JS' && /addendum #1 wa
 ok('S7 ✎ Edit addendum moves the due date without the e-mail ticked → the same automatic "Bid due date changed" update (bid site now, e-mail on ✅ Approvals)', r.code === 200 && r.j.dueNotice && r.j.dueNotice.status === 'waiting' && msg2.length >= 1 && queue().length === q1 + 1 && rowData('jobs/JS').bidDueDate === BM.addDays(TODAY, 14), { r: r.raw, m: msg2.length });
 
 if (!NOB) {
-  const { chromium } = require(path.join(process.env.NODE_PATH || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+  const { chromium } = require(path.join(process.env.NODE_PATH || '/opt/node22/lib/node_modules', 'playwright'));
   const browser = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
   const errs = [];
   try {

@@ -37,7 +37,7 @@ const INIT_LOAF = `(() => { const P = window.__pp = { loaf: [], lt: [] };
 
 try {
   console.log('B. desk: Projects with 550 jobs and 600 open sub bills');
-  const W = await settled(H, build, 7, process.env.LEADPERF_CACHE || SP + '/wN');
+  const W = await settled(H, build, 7, process.env.LEADPERF_CACHE || undefined /* os.tmpdir() (was an old session folder) */);
   const invs = H.cget('invs'), subs = H.cget('subs'), P = H.cget('projects'), N = 600;
   for (let i = 0; i < N; i++) { const s = subs[i % subs.length], p = P[(i * 7) % P.length];
     invs.push({ id: 'SINV' + i, num: 'B' + (5000 + i), type: 'sub', sub: i % 50 === 0 ? s.name : (i % 3 ? s.name.split(' ')[0] + ' Services' : ''), desc: 'Made-up bill ' + i + ' for work at the site, labor and materials per proposal' + (i % 50 === 0 ? ' PO ' + p.autoPO : ''),

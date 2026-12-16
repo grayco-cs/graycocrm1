@@ -28,7 +28,7 @@ DB.gc_staff.push({ email: 'owner@grayco-cs.com', name: 'Demo Owner', role: 'admi
 putRow('users', 'st_owner', { id: 'st_owner', email: 'owner@grayco-cs.com', name: 'Demo Owner', role: 'admin', approved: true, company: 'GrayCo Construction Services' }, { user_id: 'st_owner', email: 'owner@grayco-cs.com' });
 ACC['owner@grayco-cs.com'] = { pw: 'Admin-Pass-1', id: 'auth-owner' };
 putRow('jobs', 'J1', { id: 'J1', title: 'Private Fit-out Demo', status: 'open', visibility: 'private', draft: false, bidDueDate: DAY(14), pmId: 'st_owner', estimatorId: 'st_owner', tradesSought: 'Drywall', createdAt: new Date().toISOString() }, { job_id: 'J1' });
-const { chromium } = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+const { chromium } = require(path.join(process.env.NODE_PATH || '/opt/node22/lib/node_modules', 'playwright')  /* MISSING FILE: the old scratch node_modules is gone */);
 const browser = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
 const errs = []; const OPEN = [];
 try {

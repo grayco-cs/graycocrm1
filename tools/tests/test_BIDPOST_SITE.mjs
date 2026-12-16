@@ -87,7 +87,7 @@ function zipOf(files){
 const PDF = n => Buffer.from('%PDF-1.4\n% sample sheet ' + n + '\n' + 'x'.repeat(2000) + '\n%%EOF');
 
 /* ── the browser ── */
-const { chromium } = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+const { chromium } = require(path.join(process.env.NODE_PATH || '/opt/node22/lib/node_modules', 'playwright')  /* MISSING FILE: the old scratch node_modules is gone */);
 const SBH = 'ieeonhpfahmwwecizdut.supabase.co';
 const browser = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
 const CALLS = [];

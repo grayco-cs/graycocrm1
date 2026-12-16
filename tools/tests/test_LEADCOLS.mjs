@@ -194,7 +194,7 @@ try {
   ok(backCloud, '… back on the cloud list too (the CRM\'s Restore)', { inCloud: inCloud('L_later'), tomb: (() => { let v = cget('gc_tombstones'); if (typeof v === 'string') try { v = JSON.parse(v); } catch (e) {} return v && v['leads:L_later']; })() });
   /* reload both */
   await sleep(4000);
-  await pa.reload(); await sleep(12000); await toList(A);
+  await pa.reload({ waitUntil: 'domcontentloaded', timeout: 120000 }); await sleep(12000); await toList(A);
   await B.page().reload(); await sleep(12000); await toList(B);
   await sleep(8000);
   ok(!(await ids(A)).includes('L_over') && !(await A.ev(() => ((window._crm && window._crm.leads) || []).some(l => l && l.id === 'L_over'))), 'A after a reload: still gone');

@@ -61,7 +61,7 @@ async function device(name, w, h){
 }
 async function signInAt(c, email, url){
   const p = c.page(); await p.goto(url || 'https://app.local/index.html'); await p.waitForSelector('#gc-auth-email', { timeout: 60000 }); await sleep(1500);
-  for (let i = 0; i < 5; i++) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(H.ACCOUNTS[email].pw); await sleep(300); if ((await p.locator('#gc-auth-email').inputValue()) === email) break; }
+  for (let i = 0; i < 5; i++) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(H.ACCOUNTS[email].pw || "pw"); await sleep(300); if ((await p.locator('#gc-auth-email').inputValue()) === email) break; }
   const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
 }
 const tvText = c => c.page().evaluate(() => { const e = document.getElementById('gc-otv'); return e ? e.innerText : ''; });

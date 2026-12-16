@@ -7,13 +7,13 @@
 //   checked time is its tooltip).
 //   Part 1 (no browser): the chip-slot helper from index.html on a tiny fake DOM (order, never moved when in place, off,
 //   mount after a redraw) and the source (the slot in the hub's header, no insert above the hub for these bars).
-//   Part 2 (offline harness GC_HARNESS, the real-data mirror MIRROR, owner, 1400×900): opens Leads and records <secs>
+//   Part 2 (offline harness GC_HARNESS, made-up seed data, owner, 1400×900): opens Leads and records <secs>
 //   (default 60): the chips' order / place, every insert that MOVES a chip already on the page (and the code that did
 //   it), every content change inside the chips, layout shifts (PerformanceObserver 'layout-shift'). Then Review / Open /
 //   ↻ Check now, and "nothing waiting → no 🧹 chip". GC_NO_BROWSER=1 runs part 1 only.
 //   Browser tests: one at a time, under the shared browser lock.
 import fs from 'fs'; import path from 'path'; import vm from 'vm'; import { pathToFileURL } from 'url';
-const SPD = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
+const SPD = (process.env.TMPDIR || '/tmp') /* MISSING FILE: old scratch dir gone; output goes to the temp dir */;
 const BUILD = path.resolve(process.argv[2] || ''); if (!process.argv[2]) { console.error('usage: node test_BARSTILL.mjs <build-dir> [secs]'); process.exit(2); }
 const SECS = +(process.argv[3] || process.env.SECS || 60);
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 900) : '')); } };
@@ -76,13 +76,12 @@ ok(/' new<\/b>'/.test(leadsee) && /held until 5 PM for an admin/.test(leadsee) &
 if (process.env.GC_NO_BROWSER) { console.log((fail ? '✗ ' : '✓ ') + 'BARSTILL (part 1): ' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0); }
 
 /* ── Part 2: the page ── */
-console.log('Part 2 — Leads on the real-data mirror (offline harness, owner)');
-const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
-const { computer, sleep, waitFor, cloud, ACCOUNTS } = await import(pathToFileURL(HARNESS).href);
-const MIRROR = process.env.MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
+console.log('Part 2 — Leads on made-up seed data (offline harness, owner)');
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/slice0/harness_seed.mjs';
+const { computer, sleep, waitFor, cloud, ACCOUNTS, loadSeed } = await import(pathToFileURL(HARNESS).href);
 const OWNER = 'wjohnson@grayco-cs.com';
-const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));
-cloud.clear(); for (const r of rows) cloud.set(r.key, { key: r.key, value: r.value !== undefined ? r.value : r.v, updated_at: r.updated_at });
+/* made-up company data (tools/tests/lib/slice0/harness_seed.mjs: 24 jobs, 5 new unassigned leads) in place of the old live-data mirror */
+loadSeed();
 const c = await computer('owner', { build: BUILD }); c.acceptConfirm = false;
 const SB = []; let HELD = 2;
 await c.ctx.route(u => { const x = new URL(u); return x.host === 'app.local' && x.pathname.startsWith('/.netlify/functions/'); }, r => {

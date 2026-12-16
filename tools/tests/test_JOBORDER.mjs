@@ -12,8 +12,9 @@ const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb
 const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const { computer, sleep, cloud, ACCOUNTS, waitFor } = H;
 const BUILD = process.argv[2] && path.resolve(process.argv[2]), MIRROR = process.argv[3];
-if (!BUILD || !MIRROR) { console.error('usage: node test_JOBORDER.mjs <build-dir> <mirror.json>'); process.exit(2); }
-const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));
+if (!BUILD) { console.error('usage: node test_JOBORDER.mjs <build-dir> [mirror.json]'); process.exit(2); }
+/* the old live-data mirror is gone: without one, the shared MADE-UP seed (24 jobs, customers, the team — the sbiffle@ sign-in is the PM Steven Biffle) */
+const rows = MIRROR ? JSON.parse(fs.readFileSync(MIRROR, 'utf8')) : (await import(pathToFileURL(process.cwd() + '/tools/tests/lib/slice0/harness_seed.mjs').href)).seedRows().map(r => r.key === 'users' ? { key: 'users', v: r.v.map(u => /^sbiffle@/.test(u.email) ? Object.assign({}, u, { name: 'Steven Biffle', role: 'Project Manager' }) : u) } : r);
 const now = Date.now(), iso = h => new Date(now - h * 3600e3).toISOString(), day0 = new Date().toISOString().slice(0, 10);
 const JOBS = [
   { id: 'PRJJO_LOST', name: 'JOTEST Lost job', pm: 'Steven Biffle', created: day0, startDate: day0, status: 'lost', updatedAt: iso(1) },
@@ -32,8 +33,8 @@ async function boot(email){
   const c = await computer(email.slice(0, 2), { build: BUILD });
   await c.ctx.addInitScript(() => { try { ['_helpShown', 'gc_help_welcomed', 'gc_tour_done'].forEach(k => localStorage.setItem(k, '1')); } catch (e) {} });
   const p = c.page(); await p.setViewportSize({ width: 1440, height: 900 });
-  await p.goto('https://app.local/index.html'); await p.waitForSelector('#gc-auth-email', { timeout: 120000 }); await sleep(1500);
-  await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw); await sleep(300); await p.locator('#gc-auth-submit').click();
+  await p.goto('https://app.local/index.html', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForSelector('#gc-auth-email', { timeout: 120000 }); await sleep(1500);
+  await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw || 'pw'); await sleep(300); await p.locator('#gc-auth-submit').click();
   await waitFor(c, () => (window._crm && window._crm.projects || []).some(p => p.id === 'PRJJO_ACT') && document.querySelector('aside nav button'), null, 180000, 500);
   await sleep(10000);
   await c.ev(() => { const b = document.querySelector('#gc-ra-desk [data-ra-a=full]'); if (b && b.offsetParent) b.click(); }); await sleep(800);

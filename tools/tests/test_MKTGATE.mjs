@@ -130,7 +130,9 @@ if (PARTS.includes('A')) {
   console.log('── A4. every function by its URL, with his sign-in');
   const SCH = bridge.SCHED;
   const fns = fs.readdirSync(path.join(BUILD, 'netlify', 'functions')).filter(f => /\.js$/.test(f)).map(f => f.replace(/\.js$/, '')).filter(n => !SCH.has(n) && !/-background$/.test(n)).sort();
-  const MKT_DOORS = { soc: 1, mkt: 1, mkt2: 1, referral: 1 };
+  /* + site-edit (the website editor: "admins and the Marketing Manager — by role", site-edit.js) and claude-proxy (the marketing drafts'
+     writing help) — the marketing tools are his (owner: Marketing tab tools are for the Marketing Manager and admins) */
+  const MKT_DOORS = { soc: 1, mkt: 1, mkt2: 1, referral: 1, 'site-edit': 1, 'claude-proxy': 1 };
   const more = [], seen = {};
   const nEXT = bridge.EXT.length;
   for (const fn of fns) {
@@ -142,7 +144,7 @@ if (PARTS.includes('A')) {
       if (!gate(a.status) && (gate(s.status) || gate(x.status))) seen[fn] = (seen[fn] || []).concat(m + ' ' + a.status);
     }
   }
-  ok(!more.length, 'no function (other than soc / mkt / mkt2 / referral) gives him more than a signed-in stranger (' + fns.length + ' functions × 3 calls)', more.slice(0, 12));
+  ok(!more.length, 'no function (other than soc / mkt / mkt2 / referral / site-edit / claude-proxy) gives him more than a signed-in stranger (' + fns.length + ' functions × 3 calls)', more.slice(0, 12));
   console.log('     functions that know him: ' + JSON.stringify(seen));
   ok(!custOut(nEXT).length, 'nothing reached a customer during the sweep', custOut(nEXT).slice(0, 5));
   for (const fn of ['invoice-track', 'paystubs', 'qb-proxy', 'money-intake', 'field-ops', 'comms', 'texts', 'mail-center', 'portal', 'lien', 'auto-wins', 'staff-admin', 'automation-pause', 'gc-portal', 'subportal', 'x10', 'brain', 'mail-all', 'weekly-update', 'selections', 'walkthrough']) {
@@ -398,7 +400,7 @@ const piiIn = t => NAMES.filter(n => t.indexOf(n) >= 0);
 
 async function signInAs(c, email, pw){
   const p = c.page();
-  await p.goto('https://app.local/index.html'); await p.waitForSelector('#gc-auth-email', { timeout: 60000 }); await sleep(1500);
+  await p.goto('https://app.local/index.html', { waitUntil: 'domcontentloaded', timeout: 60000 }); await p.waitForSelector('#gc-auth-email', { timeout: 60000 }); await sleep(1500);   /* wait for the sign-in box itself, not every last resource */
   await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(pw); await sleep(300);
   await p.locator('#gc-auth-submit').click();
 }
@@ -412,7 +414,7 @@ if (PARTS.includes('B')) {
   const c = await computer('owner', { build: BUILD }); c.acceptConfirm = true; await wire(c, OWNER);
   await c.ctx.addInitScript(() => { try { ['_helpShown', 'gc_help_welcomed', 'gc_tour_done'].forEach(k => localStorage.setItem(k, '1')); } catch (e) {} });
   await c.page().setViewportSize({ width: 1366, height: 768 });
-  await signInAs(c, OWNER, ACCOUNTS[OWNER].pw);
+  await signInAs(c, OWNER, ACCOUNTS[OWNER].pw || "pw");
   await waitFor(c, () => document.querySelectorAll('aside button[draggable="true"]').length > 5 && !!(window._crm && window._crm.projects && window._crm.projects.length), null, 150000, 500);
   await sleep(8000);
   const p = c.page(); await p.evaluate(vis);
@@ -640,7 +642,7 @@ if (PARTS.includes('D')) {
   const c = await computer('mm-phone', { build: BUILD, mobile: true }); c.acceptConfirm = true;
   await wire(c, MM); await mmAuthRoutes(c);
   const p = c.page();
-  await p.goto('https://app.local/index.html'); await p.waitForSelector('#gc-auth-email', { timeout: 60000 }); await sleep(1500);
+  await p.goto('https://app.local/index.html', { waitUntil: 'domcontentloaded', timeout: 60000 }); await p.waitForSelector('#gc-auth-email', { timeout: 60000 }); await sleep(1500);   /* wait for the sign-in box itself, not every last resource */
   c.phase = 'forgot';
   const fg = await c.ev(async () => { const a = document.getElementById('gc-auth-forgot') || [...document.querySelectorAll('a, button')].find(x => /Forgot password/i.test(x.innerText || '')); if (!a) return 'no link'; a.click(); await new Promise(z => setTimeout(z, 800)); return !!document.getElementById('gc-forgot-email'); });
   ok(fg === true, 'phone: "Forgot password?" opens the e-mail box', fg);

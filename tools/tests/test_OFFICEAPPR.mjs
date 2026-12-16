@@ -34,7 +34,7 @@ put('gc_sub_approvals', []); put('gc_email_queue', []); put('gc_approval_queue',
 async function signin(name, email){
   const c = await computer(name, { build }); const p = c.page(); await p.setViewportSize({ width: 1280, height: 800 });
   await p.goto('https://app.local/index.html'); await sleep(2500);
-  if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw); await sleep(300); await p.locator('#gc-auth-submit').click(); }
+  if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw || "pw"); await sleep(300); await p.locator('#gc-auth-submit').click(); }
   await waitFor(c, () => (window._crm && window._crm.projects || []).length > 20, null, 150000, 500);
   return c;
 }

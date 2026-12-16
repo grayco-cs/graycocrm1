@@ -231,7 +231,7 @@ ok(cloudP1 && /0777/.test(cloudP1.clientPhone) && cloudP1.clientEmail === 'homeo
 await sleep(1500);
 const custs1 = H.cget('customers') || [];
 ok(custs1.length === custs0, 'no new customer was made', [custs0, custs1.length]);
-await p.reload(); await H.waitFor(c, () => !!document.querySelector('#_gcJobPick .gc-pmf[data-fs="1"]'), null, 45000); await sleep(2000);
+await p.reload({ waitUntil: 'domcontentloaded', timeout: 120000 }); await H.waitFor(c, () => !!document.querySelector('#_gcJobPick .gc-pmf[data-fs="1"]'), null, 45000); await sleep(2000);
 await openJob('P1');
 const info2 = await c.ev(() => (document.querySelector('#_gcJobDash .gc-fs-info') || {}).innerText || '');
 ok(/\(901\) 555-0777/.test(info2) && /homeowner\.new@example\.com/.test(info2), 'after a reload the job info still shows them', info2);

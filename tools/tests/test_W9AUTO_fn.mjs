@@ -252,6 +252,8 @@ async function inbound(o){
   return BI._test.processEvent({ type: 'email.received', data: { email_id: id, from: INBOUND[id].from, to: INBOUND[id].to, subject: INBOUND[id].subject, created_at: INBOUND[id].created_at } }, {});
 }
 const aq = () => (get('gc_approval_queue') || []).filter(x => x.kind === 'w9_reply');
+/* MAILGUARD (owner 12/14): bids@ quarantines a sender the CRM does not know — this GC is one GrayCo works with (in the CRM's contacts) */
+{ const MG = require(FN + '/_lib/mailguard.js'), ce = MG.D.crmEmails; MG.D.crmEmails = async keys => { let st; try { st = await ce(keys); } catch (e) { st = new Set(); } st = new Set(st); st.add('jordan@samplebuilders.test'); return st; }; }
 seed(true);
 const sent0 = SENT.length;
 await inbound({ subject: 'Vendor set-up — Sample Plaza', text: 'Hi,\n\nWe are setting GrayCo up in our system. Please send your W-9 and COI so we can finish your vendor set-up.\n\nThanks,\nJordan' });

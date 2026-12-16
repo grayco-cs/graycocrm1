@@ -7,7 +7,7 @@ const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/h
 const H = await import(pathToFileURL(HARNESS).href);
 const build = process.argv[2] && path.resolve(process.argv[2]);
 if (!build) { console.error('usage: node test_TVPHOTO.mjs <build-dir>'); process.exit(2); }
-const MIRROR = process.env.MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
+const MIRROR = process.env.MIRROR || (await import('./lib/slice3/fake_mirror.mjs')).fakeMirrorFile('TVPHOTO')   /* made-up data — never a real-data mirror */;
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 700) : '')); } };
 const sleep = H.sleep;
 H.resetCloud(); for (const r of JSON.parse(fs.readFileSync(MIRROR, 'utf8'))) H.cloud.set(r.key, { key: r.key, value: r.value !== undefined ? r.value : r.v, updated_at: r.updated_at });
@@ -31,7 +31,7 @@ await c.ctx.route(u => /^https:\/\/(www\.youtube-nocookie\.com|www\.youtube\.com
 await c.ctx.route('https://www.youtube.com/iframe_api', r => r.fulfill({ status: 200, contentType: 'text/javascript', body: YT_STUB }));
 await p.setViewportSize({ width: 1920, height: 1080 });
 await p.goto('https://app.local/index.html#tv'); await p.waitForSelector('#gc-auth-email', { timeout: 60000 }); await sleep(1500);
-for (let i = 0; i < 5; i++) { await p.locator('#gc-auth-email').fill('wjohnson@grayco-cs.com'); await p.locator('#gc-auth-password').fill(H.ACCOUNTS['wjohnson@grayco-cs.com'].pw); await sleep(300); if ((await p.locator('#gc-auth-email').inputValue()) === 'wjohnson@grayco-cs.com') break; }
+for (let i = 0; i < 5; i++) { await p.locator('#gc-auth-email').fill('wjohnson@grayco-cs.com'); await p.locator('#gc-auth-password').fill(H.ACCOUNTS['wjohnson@grayco-cs.com'].pw || 'pw'); await sleep(300); if ((await p.locator('#gc-auth-email').inputValue()) === 'wjohnson@grayco-cs.com') break; }
 const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
 await H.waitFor(c, () => { const x = window._gcTVM && window._gcTVM.state(); return x && x.host && x.prompt ? x : null; }, null, 150000, 500);
 await p.locator('#gc-tvm .tap .go').click(); await sleep(800);

@@ -151,7 +151,9 @@ ok(!hasSecret(store.ls).length && !hasSecret(store.crm).length, '… and nothing
 const okKeys = /^(gc_company_address|gc_epoch|gc_mkt_admin|gc_automation_pause|customers)$/;   /* MKTFIX6: not users; MMCUST: + customers */
 const badDb = net.dbAll.filter(x => { if (/^GET \/rest\/v1\/gc_staff/.test(x)) return false; if (!/\/rest\/v1\/gc_kv/.test(x) || !/^(GET|HEAD) /.test(x)) return true; const ks = []; x.split(' ').slice(2).join(' ').split('&').forEach(f => { if (f.startsWith('eq.')) ks.push(f.slice(3)); else if (f.startsWith('in.(')) f.slice(4, -1).split(',').forEach(k => ks.push(k.replace(/"/g, ''))); else if (!f.startsWith('not.')) ks.push('?' + f); }); return !ks.length || ks.some(k => !okKeys.test(k)); });
 ok(net.dbAll.length > 0 && !badDb.length, 'every database request that left his browser asks only for the keys docs/marketing-role.sql lets him read (' + net.dbAll.length + ' requests)', badDb.slice(0, 6));
-const badFn = [...new Set(net.fn.filter(n => !/^(soc|mkt|mkt2|referral|mkt-public|go|track-call|website-intake|claude-proxy)$/.test(n)))];
+/* + functions added since that answer him too: staykeep (stay signed in — it reads his gc_staff row incl. mkt_active), bootwatch (the page's
+   own start-up report, anyone), texts (the public "Text us" number, no sign-in) */
+const badFn = [...new Set(net.fn.filter(n => !/^(soc|mkt|mkt2|referral|mkt-public|go|track-call|website-intake|claude-proxy|staykeep|bootwatch|texts)$/.test(n)))];
 ok(net.fn.includes('soc') && !badFn.length, 'no staff function that refuses him is called from his browser (they were ~25 refused calls a load)', badFn);
 /* the live feed: an admin saves the jobs; his browser drops the row */
 const ad = await boot(ADMIN, 'admin'); const pa = ad.page(); await pa.setViewportSize({ width: 1366, height: 900 }); await sleep(5000);
@@ -189,7 +191,7 @@ ok(v.a.includes('cp-check') && !v.a.includes('cp-redeem'), '🎟 Coupons (his): 
 const pageTxt = await pm.evaluate(() => document.body.innerText);
 ok(!hasPII(pageTxt).length, 'nothing on his screen names a customer', hasPII(pageTxt));
 ok(!mm.errs.filter(e => /MKTFIX|mmFence|mmFeed/.test(e)).length, 'no page errors from the fence', mm.errs.slice(-4));
-await mm.b.close();
+await mm.ctx.close();   /* the shared harness keeps one browser for every computer: close only his window (closing the browser closed the admin's too) */
 
 /* ═══ C. an admin ═══ */
 console.log('C. an admin');

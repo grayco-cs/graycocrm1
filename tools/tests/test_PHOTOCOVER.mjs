@@ -21,22 +21,31 @@ const S = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const FN = path.join(ROOT, 'netlify/functions');
 const build = path.resolve(process.argv[2] || ROOT);
-const FIX = process.env.PHOTOCOVER_FIX || '/dev/shm/pcov';
+const FIX = process.env.PHOTOCOVER_FIX || '/nonexistent-photocover-fixture';   /* no saved fixture by default: the made-up one below */
 let pass = 0, fail = 0;
 function ok(name, cond, extra){ if (cond) { pass++; console.log('  ✓ ' + name); } else { fail++; console.log('  ✗ FAIL ' + name + (extra ? ' — ' + String(extra).slice(0, 400) : '')); } }
 const P = v => { if (typeof v === 'string') { try { return JSON.parse(v); } catch (e) { return v; } } return v; };
 
 /* ── the prod-shaped fixture (read-only GETs, into /dev/shm) ── */
+/* NEVER the live database (CLAUDE.md): this used to GET the company's gc_kv photo index from Supabase. Now a MADE-UP index in the
+   same shape (_lib/cc-photos.js: "ccidx:<pid>" { v, pid, job, at, upd, n, done, u, ph: [[id, captured, web, thumb, creator#, tag, note]] },
+   "ccidx" { v, at, n, p: { pid: [count, newest, cover thumb, job] }, feed }, "ccidx_state" { done: { pid: { n, last, gone? } } }).
+   PHOTOCOVER_FIX=<folder with meta.json / rows.json / jobs.json> still reads a saved made-up fixture. */
+function madeUpFixture(){
+  const T = Math.floor(Date.now() / 1000), iso = new Date().toISOString(), kv = {};
+  const mk = (pid, n, job) => { const ph = []; for (let i = 0; i < n; i++) ph.push([pid * 1000 + i, T - 3600 * (i + 1), 'https://img.companycam.com/demo/' + pid + '/' + i + '.jpg', [32, 4, 'thumb'], 0, i % 5 === 0 ? 'Roof' : '', '']);
+    kv['ccidx:' + pid] = { v: 1, pid: String(pid), job, at: iso, upd: T - 3600, n, done: true, u: ['Demo Crew'], ph }; return ph; };
+  const a = mk(880001, 48, 'P1'), b = mk(880002, 21, 'P5'); mk(880003, 0, ''); mk(880004, 0, 'P3');
+  kv.ccidx_state = { v: 1, done: { '880001': { at: iso, full: iso, n: 48, last: a[0][1] }, '880002': { at: iso, full: iso, n: 21, last: b[0][1] }, '880003': { at: iso, full: iso, n: 0, last: 0, gone: true }, '880004': { at: iso, full: iso, n: 0, last: 0 } }, total: { projects: 4, photos: 69 }, queue: [] };
+  kv.projects = [{ id: 'P1', name: 'Demo Roof', status: 'active', ccProjectId: '880001' }, { id: 'P5', name: 'Demo Church Roof', status: 'completed', ccProjectId: '880002' }, { id: 'P7', name: 'Demo Bid', status: 'bidding', ccProjectId: '880003' }, { id: 'P8', name: 'Demo Lost Bid', status: 'lost' }];
+  kv.leads = [{ id: 'L1', name: 'Demo Lead', ccProjectId: '880004' }];
+  kv.ccidx = { v: 1, at: iso, n: 69, p: { '880001': [48, a[0][1], a[0][2], 'P1'], '880002': [21, b[0][1], b[0][2], 'P5'] }, feed: a.slice(0, 20).map(x => [880001].concat(x)) };
+  kv.ccvis = { since: iso };
+  return kv;
+}
 async function fixture(){
   const files = ['meta.json', 'rows.json', 'jobs.json'];
-  if (!files.every(f => fs.existsSync(path.join(FIX, f)))) {
-    if (process.env.PHOTOCOVER_NOFETCH === '1') return null;
-    const key = /GC_SB_DEFAULT_ANON = '([^']+)'/.exec(fs.readFileSync(path.join(FN, 'staff-admin.js'), 'utf8'))[1];
-    const U = 'https://ieeonhpfahmwwecizdut.supabase.co/rest/v1/gc_kv', H = { apikey: key, Authorization: 'Bearer ' + key };
-    const q = { 'meta.json': '?select=key,value&key=in.(ccidx_state,ccidx,ccidx_copy,ccvis)', 'rows.json': '?select=key,value&key=like.ccidx:*', 'jobs.json': '?select=key,value&key=in.(projects,leads,gc_tombstones,gc_deleted_projects)' };
-    fs.mkdirSync(FIX, { recursive: true });
-    for (const f of files) { const r = await fetch(U + q[f], { method: 'GET', headers: H }); if (!r.ok) return null; fs.writeFileSync(path.join(FIX, f), await r.text()); }
-  }
+  if (!files.every(f => fs.existsSync(path.join(FIX, f)))) return madeUpFixture();
   const kv = {};
   files.forEach(f => JSON.parse(fs.readFileSync(path.join(FIX, f), 'utf8')).forEach(x => { kv[x.key] = P(x.value); }));
   return kv;
@@ -221,8 +230,9 @@ if (!PROD) { console.log('B. skipped (no prod-shaped fixture)'); finish(); }
 if (process.env.PHOTOCOVER_NOBROWSER === '1') { console.log('B. skipped (PHOTOCOVER_NOBROWSER=1)'); finish(); }
 console.log('B. browser (offline harness; prod-shaped index)');
 const { computer, signIn, sleep, cset, cget, waitFor } = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
-const { seedDemo } = await import(S + '/wDEMO/seed.mjs');
-seedDemo();
+/* made-up company rows (never the live data, CLAUDE.md); the old tools/tests/lib/wDEMO seed is gone */
+{ const { seedRows } = await import(process.cwd() + '/tools/tests/lib/slice2/mirror_seed.mjs');
+  seedRows({ projects: [{ id: 'P5', name: 'Demo Church Roof', client: 'Demo Church', address: '500 Demo Pkwy, Memphis, TN 38117', status: 'Active', type: 'Commercial', pm: 'Demo PM', contract: 30000 }] }).forEach(r => cset(r.key, r.value)); }
 const st = JSON.parse(JSON.stringify(PROD.ccidx_state)), done = st.done;
 const byN = Object.keys(done).filter(p => done[p].n > 0).sort((a, b) => done[b].n - done[a].n);
 const TOP = byN[0], SECOND = byN[1], GONE = Object.keys(done).find(p => done[p].gone), EMPTY = Object.keys(done).find(p => !done[p].n && !done[p].gone);

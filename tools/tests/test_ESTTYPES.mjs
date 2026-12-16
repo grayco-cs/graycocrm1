@@ -189,7 +189,7 @@ await shot('biditems');
 await A.ev(() => { const b = document.querySelector('[data-bi-sel="Framing"]'); b.checked = true; b.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('[data-bi-post]').click(); });
 await waitFor(A, () => /On the bid site/.test((document.getElementById('bi-msg') || {}).textContent || ''), null, 10000);
 const pb = POSTS[POSTS.length - 1] || {};
-ok('📢 Post selected → bid-hub postjob with ONLY Framing (its scope, this job), not the whole job', POSTS.length === 1 && pb.op === 'postjob' && pb.pid === 'pn' && JSON.stringify(pb.trades) === '["Framing"]' && pb.bidItems.length === 1 && pb.bidItems[0].trade === 'Framing' && /Wall framing 2x6 exterior — 400 LF/.test(pb.bidItems[0].scope) && !/Slab/.test(JSON.stringify(pb)), pb);
+ok('📢 Post selected → bid-hub postjob with ONLY Framing (its scope, this job), not the whole job', POSTS.length === 1 && pb.op === 'postjob' && pb.pid === 'pn' && JSON.stringify(pb.trades) === '["Framing"]' && pb.bidItems.length === 1 && pb.bidItems[0].trade === 'Framing' && /Wall framing 2x6 exterior/.test(pb.bidItems[0].scope) && !/400 LF/.test(pb.bidItems[0].scope) /* patch NOTAKEOFF: our quantities (takeoff) stay internal — the work only */ && !/Slab/.test(JSON.stringify(pb)), pb);
 f = await lineOf(fr); c = await lineOf(cn);
 ok('the Framing line remembers its bid job; Concrete is not posted', f.bi.jobId === 'BJ1' && !c.bi.jobId, [f.bi, c.bi]);
 /* the sub bids come back; pick one */
@@ -235,7 +235,7 @@ const n0 = POSTS.length;
 await C.ev(() => { const b = document.querySelector('[data-bi-sel="Framing"]'); b.checked = true; b.dispatchEvent(new Event('change', { bubbles: true })); document.querySelector('[data-bi-post]').click(); });
 await waitFor(C, () => /On the bid site/.test((document.getElementById('bi-msg') || {}).textContent || ''), null, 10000);
 const cp = POSTS[n0] || {}, cr = await C.ev(() => ({ post: window._gcEstTypes.bids.canPost(), pick: window._gcEstTypes.bids.canPick({ id: 'pn', pm: 'Job PM Demo' }) }));
-ok('a PM who is not this job’s PM posts its Framing bid item from the estimate (the server allows any PM — test_ESTTYPES_fn)', POSTS.length === n0 + 1 && cp.pid === 'pn' && JSON.stringify(cp.trades) === '["Framing"]' && /Roof truss framing — 2,400 SF/.test(cp.bidItems[0].scope), cp);
+ok('a PM who is not this job’s PM posts its Framing bid item from the estimate (the server allows any PM — test_ESTTYPES_fn)', POSTS.length === n0 + 1 && cp.pid === 'pn' && JSON.stringify(cp.trades) === '["Framing"]' && /Roof truss framing/.test(cp.bidItems[0].scope) && !/2,400 SF/.test(cp.bidItems[0].scope) /* NOTAKEOFF */, cp);
 ok('…but does not pick sub bids on a job that is not theirs (existing rule)', cr.post === true && cr.pick === false, cr);
 const D2 = await computer('super@grayco-cs.com', { build });
 await signIn(D2, 'super@grayco-cs.com', 15000).catch(() => null); await ready(D2);

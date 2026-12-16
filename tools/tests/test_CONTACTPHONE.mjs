@@ -86,7 +86,7 @@ ok('A2 GrayCo staff still see every phone (the owner\'s, Ava\'s, the saved ones)
     && leaks(JSON.stringify(pv)).length === 0 && pv[0].contacts.estPhone === '901-555-0300' && pv[0].contacts.pmPhone === '901-555-0299', { leaks: leaks(JSON.stringify(pv)), c: pv.map(v => v.contacts) }); }
 
 /* ═══ the bid site ═══ */
-const { chromium } = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+const { chromium } = require(path.join(process.env.NODE_PATH || '/opt/node22/lib/node_modules', 'playwright')  /* MISSING FILE: the old scratch node_modules is gone */);
 const browser = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
 const errs = [];
 try {

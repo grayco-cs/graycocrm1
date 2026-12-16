@@ -13,7 +13,7 @@ const H = await import(pathToFileURL(HARNESS).href);
 const { lobbyFn } = await import(pathToFileURL(path.join(path.dirname(new URL(import.meta.url).pathname), 'lobby_fn_mock.mjs')).href);
 const build = process.argv[2] && path.resolve(process.argv[2]);
 if (!build) { console.error('usage: node test_TVMUSIC.mjs <build-dir>'); process.exit(2); }
-const MIRROR = process.env.MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
+const MIRROR = process.env.MIRROR || (await import('./lib/slice3/fake_mirror.mjs')).fakeMirrorFile('TVMUSIC')   /* made-up data — never a real-data mirror */;
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 600) : '')); } };
 const sleep = H.sleep;
 const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));
@@ -166,7 +166,7 @@ console.log('— lobby (front room TV)');
 console.log('— back office TV (CRM #tv)');
 { const c = await device('OFFICE', 1920, 1080), p = c.page();
   await p.goto('https://app.local/index.html#tv'); await p.waitForSelector('#gc-auth-email', { timeout: 60000 }); await sleep(1500);
-  for (let i = 0; i < 5; i++) { await p.locator('#gc-auth-email').fill('wjohnson@grayco-cs.com'); await p.locator('#gc-auth-password').fill(H.ACCOUNTS['wjohnson@grayco-cs.com'].pw); await sleep(300); if ((await p.locator('#gc-auth-email').inputValue()) === 'wjohnson@grayco-cs.com') break; }
+  for (let i = 0; i < 5; i++) { await p.locator('#gc-auth-email').fill('wjohnson@grayco-cs.com'); await p.locator('#gc-auth-password').fill(H.ACCOUNTS['wjohnson@grayco-cs.com'].pw || 'pw'); await sleep(300); if ((await p.locator('#gc-auth-email').inputValue()) === 'wjohnson@grayco-cs.com') break; }
   const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
   /* signing in reloads the page: the TV opens (#tv) with the company music waiting for its tap */
   let s = await H.waitFor(c, () => { const x = window._gcTVM && window._gcTVM.state(); return x && x.host && x.prompt ? x : null; }, null, 150000, 500);

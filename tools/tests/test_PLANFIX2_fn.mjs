@@ -152,8 +152,12 @@ const phMail = { id: 'em-ph', from: { email: 'no-reply@planhubprojects.com', nam
   ok('C9 GET on the PlanHub lead: link-only site with why, no 🔄 Check, no "Add login", the next run named', gph.code === 200 && gph.j.site.kind === 'linkonly' && /terms of use/.test(gph.j.site.blocked) && !gph.j.canCheck && !gph.j.addRoom && /5:15 AM/.test(gph.j.nextRun) && gph.j.mails === 1 && gph.j.canReread, gph.j);
   const ad = await call('GET', { admin: '1' });
   ok('C10 📐 Plan rooms lists PlanHub and BuildingConnected (link only)', ad.j.sites.some(x => x.key === 'PLANHUB' && x.kind === 'linkonly' && x.blocked) && ad.j.sites.some(x => x.key === 'BC' && x.kind === 'linkonly'));
+  /* patch PLANACCESS: a link-only plan room (PlanHub) keeps GrayCo's shared login for PEOPLE to copy — saved encrypted, never in plain;
+     the CRM itself still never signs in there (C12). The made-up server secret is long enough to lock it. */
+  process.env.PLANROOM_ENC_KEY = 'test-only-planroom-secret-0123456789';
   const sv = await call('POST', {}, { op: 'login.save', key: 'PLANHUB', user: 'a@b.test', pass: 'pw-not-kept' });
-  ok('C11 a PlanHub login is refused (link only, why given) and never stored', sv.code === 400 && /link only/.test(sv.j.error) && !JSON.stringify(T).includes('pw-not-kept'), [sv.code, sv.j]);
+  ok('C11 a PlanHub login is kept for people to copy (PLANACCESS): saved, encrypted — the password never stored in plain', sv.code === 200 && !JSON.stringify(T).includes('pw-not-kept') && !calls.some(u => /planhub/i.test(u)), [sv.code, sv.j]);
+  delete process.env.PLANROOM_ENC_KEY;
   const tst = await call('POST', {}, { op: 'login.test', key: 'BC' });
   ok('C12 "Test sign-in" on BuildingConnected: never tried', tst.j.state === 'linkonly' && !calls.some(u => /buildingconnected/.test(u)));
   /* D. re-read */

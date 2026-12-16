@@ -134,7 +134,12 @@ try {
   ok(/data-gc-tpl-qr/.test(h3) && !/data-gc-review-qr/.test(h3) && (h3.match(/data-gc-tpl-portal="1"/g) || []).length === 1, 'no review link for the company → the portal QR only (same strip)');
 
   console.log('4. the template per job type; payment terms');
-  const sts = await A.ev(() => { const P = window._gcPropTerms, E = id => (window._gcEstimatesState || window._crm.estimates).find(e => e.id === id);
+  /* patch ESTREVIEW (owner decision 6, 12/13): an estimate STARTED from 12/14 on gets the layout by job type (homeowner types → GrayCo
+     Residential, commercial / new construction → GrayCo standard); the per-kind templates below still hold for estimates started
+     before that — so these checks read copies started 12/10, and a separate check covers the new rule. */
+  const nowKeys = await A.ev(() => { const P = window._gcPropTerms, o = {}; ['EV1', 'EV2', 'EV4', 'EV7'].forEach(id => { const e = (window._gcEstimatesState || window._crm.estimates).find(x => x.id === id); o[id] = P.state(e).key; }); return o; });
+  ok(nowKeys.EV1 === RES && nowKeys.EV4 === RES && nowKeys.EV2 !== COM && nowKeys.EV7 !== COMGC && !/^grayco-/.test(nowKeys.EV2 || '') && !/^grayco-/.test(nowKeys.EV7 || ''), 'ESTREVIEW decision 6: a new estimate — homeowner / insurance → GrayCo Residential, commercial → the GrayCo standard', nowKeys);
+  const sts = await A.ev(() => { const P = window._gcPropTerms, E = id => Object.assign({}, (window._gcEstimatesState || window._crm.estimates).find(e => e.id === id), { firstSavedAt: '2026-12-10T15:00:00.000Z' });
     const o = {}; ['EV1', 'EV2', 'EV3', 'EV4', 'EV5', 'EV6', 'EV7'].forEach(id => { const st = P.state(E(id)); o[id] = { key: st.key, pay: st.pay.key, plan: st.plan.key, sub: (st.items.find(x => x.id === 'x_sub_equip') || {}).on, draws: st.plan.draws.map(d => d.amount) }; });
     const e2 = Object.assign({}, E('EV2'), { lines: E('EV2').lines.concat([{ cat: 'General', desc: 'Dumpster rental', qty: 1, unit: 'EA', unitPrice: 500, charge: 500 }]), totalCharge: 10960 });
     const s2 = P.state(e2), it = s2.items.find(x => x.id === 'x_sub_equip'); o.dump = { on: it && it.on, why: it && it.why };

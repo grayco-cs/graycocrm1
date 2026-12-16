@@ -14,7 +14,7 @@ import { execFileSync } from 'child_process';
 
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_LSSLIM_fn.mjs <dir with index.html> [base index.html]'); process.exit(2); }
-const MIRROR = process.env.MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
+const MIRROR = process.env.MIRROR || '';   /* the old live-data mirror is gone: without one, the shared MADE-UP seed (24 jobs) */
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 300) : '')); } };
 const K = 'gc_active_no_deposit';
 
@@ -65,11 +65,11 @@ const lsLen = d => (d.store[K] || '').length + K.length;   // what LSGUARD repor
 async function round(devs) { for (const d of devs) { await pull(d); push(d); } clock += 30000; }
 
 // real jobs from the mirror (the status menu sets status "active")
-const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));
+const rows = MIRROR ? JSON.parse(fs.readFileSync(MIRROR, 'utf8')) : (await import(path.resolve(path.dirname(new URL(import.meta.url).pathname), 'lib/slice0/harness_seed.mjs'))).seedRows();
 let projects = rows.find(r => r.key === 'projects').v; if (typeof projects === 'string') projects = JSON.parse(projects);
 const jobs = projects.filter(p => p && p.id && p.name && /^active$/i.test(p.status || '')).slice(0, 12).map(p => Object.assign({}, p, { status: 'active' }));
 const crmProjects = projects.map(p => jobs.find(j => j.id === p.id) || p);
-ok(jobs.length === 12, 'mirror: 12 real active jobs (' + projects.length + ' projects)');
+ok(jobs.length === 12, '12 active jobs (made-up seed unless MIRROR is given; ' + projects.length + ' projects)');
 
 // ── 1. the base build: it grows ──────────────────────────────────────────────────────────────────────────
 const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');

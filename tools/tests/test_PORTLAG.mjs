@@ -33,7 +33,10 @@ ok((T.match(/\/\*PORTLAG\*\//g) || []).length === 5, 'the PORTLAG marks are in i
 {
   const src = fs.readFileSync(path.join(ROOT, 'tools/patch_PORTLAG.py'), 'utf8');
   const calls = t => (t.match(/(^|[^.\w$])(alert|confirm|prompt)\s*\(/g) || []).length;
-  ok(baseHtml && calls(T) === calls(baseHtml), 'no new pop-ups (' + calls(T) + ' alert / confirm / prompt calls, as before)', baseHtml && [calls(T), calls(baseHtml)]);
+  /* the old base (the commit before the patch) is months behind now and the page has changed a lot since, so a whole-page count no longer
+     isolates this patch: when BASE_HTML is given the whole-page count is still compared; otherwise the patch itself must add no pop-ups */
+  if (process.env.BASE_HTML) ok(baseHtml && calls(T) === calls(baseHtml), 'no new pop-ups (' + calls(T) + ' alert / confirm / prompt calls, as before)', baseHtml && [calls(T), calls(baseHtml)]);
+  else ok(calls(src.replace(/"""[\s\S]*?"""/, '')) === 0, 'no new pop-ups (the patch adds no alert / confirm / prompt call)');
   ok(!/setInterval\s*\(|setTimeout\s*\(|fetch\s*\(|api\(\{/.test(src.replace(/"""[\s\S]*?"""/, '')), 'no new timers or cloud calls in the patch');
   ok(!/claude-|sonnet|opus|haiku|gpt-?\d/i.test(src) && !/navy|#1e3a8a|#172554|#0f1d2f/i.test(src), 'no model names, no navy in the patch');
 }

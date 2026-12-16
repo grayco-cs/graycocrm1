@@ -13,7 +13,7 @@ const BUILD = path.resolve(process.argv[2] || ''); if (!process.argv[2]) { conso
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 900) : '')); } };
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const { computer, sleep, waitFor, cloud, ACCOUNTS } = await import(pathToFileURL(HARNESS).href);
-const MIRROR = process.env.MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
+const MIRROR = process.env.MIRROR || (await import('./lib/slice3/fake_mirror.mjs')).fakeMirrorFile('TABSEARCH')   /* made-up data — never a real-data mirror */;
 const OWNER = 'wjohnson@grayco-cs.com';
 const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));
 cloud.clear(); for (const r of rows) cloud.set(r.key, { key: r.key, value: r.value !== undefined ? r.value : r.v, updated_at: r.updated_at });
@@ -39,7 +39,7 @@ await c.ctx.addInitScript(() => {
 });
 const p = c.page(); await p.setViewportSize({ width: 1462, height: 987 });
 await p.goto('https://app.local/index.html'); await p.waitForSelector('#gc-auth-email', { timeout: 60000 }); await sleep(1500);
-for (let i = 0; i < 5; i++) { await p.locator('#gc-auth-email').fill(OWNER); await p.locator('#gc-auth-password').fill(ACCOUNTS[OWNER].pw); await sleep(300); if ((await p.locator('#gc-auth-email').inputValue()) === OWNER) break; }
+for (let i = 0; i < 5; i++) { await p.locator('#gc-auth-email').fill(OWNER); await p.locator('#gc-auth-password').fill(ACCOUNTS[OWNER].pw || 'pw'); await sleep(300); if ((await p.locator('#gc-auth-email').inputValue()) === OWNER) break; }
 const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
 await waitFor(c, () => document.querySelectorAll('aside nav button, aside button[draggable="true"]').length > 5 && !document.getElementById('gc-auth-email') && !!document.getElementById('gc-navsearch'), null, 90000, 500);
 await sleep(5000);

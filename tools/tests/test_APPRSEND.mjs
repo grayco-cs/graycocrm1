@@ -224,11 +224,13 @@ NOW = CT(2027, 2, 2, 10); await AE.tick({});
 const aq = list(); aq.forEach(x => { x.createdAt = new Date(CT(2027, 2, 2, 10)).toISOString(); }); set('gc_approval_queue', JSON.stringify(aq));
 const realQ = AS._D.quietFor; AS._D.quietFor = async () => true;
 let a = await C.autoApproveDue({ now: CT(2027, 2, 3, 11) });
-ok('7c. the 24-hour auto-send waits while the sender is in quiet hours (nothing claimed, nothing sent)', a.sent === 0 && a.quiet === 2 && list().every(x => x.status === 'waiting') && GMAIL.length === 0, a);
+/* STALE (patch APPRINBOX, owner decision 12/13): the 24 h auto-send is for internal items only — a customer auto-e-mail never goes
+   by itself (autoappr excluded → 'customer'), so it is neither sent in quiet hours nor after them; a person approves it. */
+ok('7c. a customer auto-e-mail is not sent by itself in quiet hours (nothing claimed, nothing sent; excluded: customer)', a.sent === 0 && list().every(x => x.status === 'waiting' && AA.excluded(x, AA.cfgOf(null)) === 'customer') && GMAIL.length === 0, { a, list: list().map(x => [x.id, x.kind, x.status, x.step, x.createdAt, x.adminSince]) });
 AS._D.quietFor = realQ;
 a = await C.autoApproveDue({ now: CT(2027, 2, 3, 11) });
 it = list().find(x => x.jobId === 'P1');
-ok('7d. Feb 1 rule: 24 h with no answer → it goes by itself, from the PM\'s own Gmail, logged as the auto-approval', a.sent === 2 && it.status === 'sent' && it.sentAs.via === 'gmail' && GMAIL.some(x => x.as === PM) && /Auto-approved/.test(it.sentAs.approvedBy), { a, s: it.sentAs });
+ok('7d. …nor after quiet hours: 24 h with no answer, it still waits for a person (patch APPRINBOX), nothing from the PM\'s Gmail', a.sent === 0 && it.status === 'waiting' && !it.autoApproved && GMAIL.length === 0 && RESEND.length === 0, { a, s: it.sentAs });
 
 /* 8. other approvals are untouched */
 seed();

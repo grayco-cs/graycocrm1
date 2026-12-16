@@ -11,7 +11,7 @@ const { chromium } = createRequire(HARNESS)('playwright');
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_F941.mjs <dir with index.html>'); process.exit(2); }
 const shared = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
-chromium.launch = async () => ({ newContext: o => shared.newContext(o), close: async () => {} });
+chromium.launch = async () => ({ newContext: o => shared.newContext(o), close: async () => {}, isConnected: () => shared.isConnected() });   /* the shared harness asks isConnected() */
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 600) : '')); } };
 
 const ADMIN = 'wjohnson@grayco-cs.com', OFFICE = 'office@grayco-cs.com';
@@ -37,7 +37,7 @@ cset('users', USERS); cset('payrollRuns', RUNS); cset('payrollTaxPayments', PAYS
 
 async function signIn(c, email){
   const p = c.page(); await p.route(/pdf-lib\.min\.js/, r => r.fulfill({ path: PDFLIB, contentType: 'text/javascript' }));
-  await p.goto('https://app.local/index.html'); await sleep(2500);
+  await p.goto('https://app.local/index.html', { waitUntil: 'domcontentloaded', timeout: 120000 }) /* the shared harness keeps a request open: wait for the document, not 'load' */; await sleep(2500);
   if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw || 'pw'); await sleep(300);
     const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); }
   await waitFor(c, async () => !!(window.__GC_PAY && window._gcF941 && window.__GC_PAY.canSee()) && (await window.__GC_PAY.runs()).length >= 6, null, 120000, 400);

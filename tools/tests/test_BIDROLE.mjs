@@ -106,7 +106,7 @@ ok(it.bidRole === 'prime' && it.rev === 3 && o.action === 'same', 'an older item
 
 /* ── part 2: the page ── */
 if (process.env.GC_NO_BROWSER) { console.log((fail ? 'FAILED ' : 'OK ') + pass + '/' + (pass + fail)); process.exit(fail ? 1 : 0); }
-const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
+const SP = (process.env.TMPDIR || '/tmp') /* MISSING FILE: old scratch dir gone; output goes to the temp dir */;
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/slice0/harness_seed.mjs';   /* harness_N + mclick */
 const { computer, sleep, waitFor, cset, cget, signIn, mclick } = await import(pathToFileURL(HARNESS).href);
 const { seedDemo } = await import(pathToFileURL(process.env.GC_DEMO_SEED || process.cwd() + '/tools/tests/lib/slice0/seed_demo.mjs').href);

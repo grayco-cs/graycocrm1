@@ -28,8 +28,9 @@ const T0 = Date.parse('2026-12-09T16:00:00Z');
 const day = (n, t) => new Date((t || T0) + n * 864e5).toISOString().slice(0, 10);
 
 /* ── A. the rules ── */
-ok('A1 steps: 31 days → nothing; 30 → d30; 15 → d30; 14 → d14; 4 → d14; 3 → d3; 1 → d3; 0 → d0; −3 → d0; −7 → w1; −15 → w2',
-  [31, 30, 15, 14, 4, 3, 1, 0, -3, -7, -15].map(SA.stepOf).join() === ',d30,d30,d14,d14,d3,d3,d0,d0,w1,w2', [31, 30, 15, 14, 4, 3, 1, 0, -3, -7, -15].map(SA.stepOf));
+/* SUBREVIEW (owner 12/14): the steps are 30 / 14 (portal only) · 7 / on the day (e-mail + text) · weekly after — the 3-day step is gone */
+ok('A1 steps: 31 days → nothing; 30 → d30; 15 → d30; 14 → d14; 8 → d14; 7 → d7; 4 → d7; 1 → d7; 0 → d0; −3 → d0; −7 → w1; −15 → w2',
+  [31, 30, 15, 14, 8, 7, 4, 1, 0, -3, -7, -15].map(SA.stepOf).join() === ',d30,d30,d14,d14,d7,d7,d7,d0,d0,w1,w2', [31, 30, 15, 14, 8, 7, 4, 1, 0, -3, -7, -15].map(SA.stepOf));
 ok('A2 weekly stops after 52 weeks', SA.stepOf(-7 * 52) === 'w52' && SA.stepOf(-7 * 53) === null);
 ok('A3 business hours: Wed 10 AM Central yes; 7 AM / 5 PM no; Saturday no',
   SA.businessHours(T0) && !SA.businessHours(Date.parse('2026-12-09T13:00:00Z')) && !SA.businessHours(Date.parse('2026-12-09T23:00:00Z')) && !SA.businessHours(Date.parse('2026-12-12T16:00:00Z')));

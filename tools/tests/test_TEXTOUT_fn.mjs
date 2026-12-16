@@ -142,10 +142,11 @@ section('C. replaces the auto clock-out; no morning To-Do');
 seed();
 r = await auto(D1, '18:15');
 h = findE('gc_timeclock_hank_grayco_cs_com', 'TS_H');
-ok(h.autoOut === true && h.clockOut === '16:00', 'first the auto clock-out: last activity 3:45 → 4:00 PM (rounded up)', h);
-r = await text(HANK, 'out 5', D1, '18:20');
+/* PAYREVIEW (owner 12/14, replaces "at the last activity"): no CRM activity after 5 PM → clocked out AT 5:00 PM (+ an office card) */
+ok(h.autoOut === true && h.clockOut === '17:00', 'first the auto clock-out: no activity after 5 PM → 5:00 PM (PAYREVIEW)', h);
+r = await text(HANK, 'out 5:30', D1, '18:20');
 h = findE('gc_timeclock_hank_grayco_cs_com', 'TS_H'); ht = findE('timesheets', 'TS_H');
-ok(h.clockOut === '17:00' && h.outByText && h.autoOut === false && h.autoOutWas === '16:00' && ht.clockOut === '17:00' && ht.autoOutWas === '16:00', 'his text replaces it: 5:00 PM, outByText, autoOut false, autoOutWas 4:00 PM kept for the office', [h, ht]);
+ok(h.clockOut === '17:30' && h.outByText && h.autoOut === false && h.autoOutWas === '17:00' && ht.clockOut === '17:30' && ht.autoOutWas === '17:00', 'his text replaces it: 5:30 PM, outByText, autoOut false, autoOutWas 5:00 PM kept for the office', [h, ht]);
 let alog = ikv('gc_auto_clockout_log_2026-12') || [];
 alog = alog.filter(x => x.id === 'TS_H');
 ok(alog.length === 1 && alog[0].superseded === 'text', 'the auto clock-out record is closed (superseded: text), kept', alog);

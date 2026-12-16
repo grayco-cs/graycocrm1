@@ -45,6 +45,8 @@ console.log('0. server: the review day');
 }
 
 const H = await import(pathToFileURL(HARNESS).href);
+/* STOREPRICES (owner 12/15): the made-up company already connected every supplier account, so no SUPACCT_* To-Do card covers the page */
+(await import('./lib/slice2/supacct.mjs')).supplierAccountsConnected(H.onFn, process.argv[2] || process.cwd());
 const sleep = H.sleep;
 const OA = 'owner-a@example.test', SU = 'super-e@example.test';
 H.ACCOUNTS[OA] = { id: 'u-owna', name: 'Owner Alpha', role: 'admin' };

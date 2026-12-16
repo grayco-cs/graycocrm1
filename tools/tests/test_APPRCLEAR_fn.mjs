@@ -126,8 +126,9 @@ ok('5e. a second run changes nothing', r5b.ok && r5b.closed === 0 && r5b.denies 
 /* 6. the escalation clock */
 seed([lead('R', { status: 'rejected', rejectedBy: 'Demo Owner One', rejectedAt: ago(30), escalated: { at: ago(40), why: 'x' }, adminSince: ago(70) })], [
   Object.assign(denyT('DENYR', 'R', 'Demo Owner One', ago(30), true))]);
-a = await C.approvalAction({ op: 'resubmit', id: 'R' }, O1);
-ok('6a. a resubmitted item starts a fresh 24 h: not "escalated", adminSince now (no "admins didn\'t answer" at once)', a.status === 200 && item('R').status === 'waiting' && !item('R').escalated && item('R').escalatedBefore && Date.now() - Date.parse(item('R').adminSince) < 60e3 && !C.escalatedOrDue(item('R'), Date.now()), item('R'));
+/* SENTBACK rule: nothing goes back on Approvals unedited — the resend carries a change */
+a = await C.approvalAction({ op: 'resubmit', id: 'R', edit: { text: 'Thanks for reaching out. We will call you today.' } }, O1);
+ok('6a. a resubmitted item starts a fresh 24 h: not "escalated", adminSince now (no "admins didn\'t answer" at once)', a.status === 200 && item('R').status === 'waiting' && !item('R').escalated && item('R').escalatedBefore && Date.now() - Date.parse(item('R').adminSince) < 60e3 && !C.escalatedOrDue(item('R'), Date.now()), { a: a.out && (a.out.error || a.out.ok), item: item('R') });
 e = await C.escalateDue({});
 ok('6b. …and the 15-minute run does not escalate it again', e.escalated === 0 && !item('R').escalated, e);
 seed([lead('M', { approvals: [{ step: 'admin', by: 'Demo Owner Two', role: 'admin', at: ago(2) }], status: 'scheduled', scheduledBy: 'Demo Owner Two', scheduledAt: ago(2) })]);
@@ -138,7 +139,9 @@ ok('6c. an item one admin already answered (scheduled for 7 AM) is never escalat
 seed([lead('P')]); set('gc_automation_pause', { on: true, at: new Date().toISOString() }); PZ.reset();
 a = await decide(O1, { op: 'approve', id: 'P' });
 b = await decide(O2, { op: 'approve', id: 'P' });
-ok('7. data-entry mode: Owner 1\'s approve leaves nothing (held), the item is closed; Owner 2\'s approve is refused', a.status === 200 && item('P').status === 'sent' && SENT.length === 0 && b.status === 409 && b.out.already, { a: a.out, b: b.out, SENT: SENT.length });
+/* patch WELCOMEAPPR item 4 (owner 12/15): an approved customer e-mail held by data-entry mode is kept as 'scheduled' + pauseHeld
+   ("held until Jan 1") and goes out by itself when the pause ends — no longer marked "sent" */
+ok('7. data-entry mode: Owner 1\'s approve leaves nothing (held until the pause ends), the item is decided; Owner 2\'s approve is refused', a.status === 200 && item('P').status === 'scheduled' && item('P').pauseHeld === true && SENT.length === 0 && b.status === 409 && b.out.already, { a: a.out, b: b.out, st: item('P').status, SENT: SENT.length });
 
 /* 8. the scheduled function runs the tidy-up */
 seed([lead('Q', { status: 'rejected', rejectedBy: 'Demo Owner One', rejectedAt: ago(1) })], [{ id: 'appr_esc_Q', label: '⏫ Approve: Q', done: false, addedAt: ago(30), updatedAt: ago(30) }]);

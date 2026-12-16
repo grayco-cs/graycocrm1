@@ -38,7 +38,7 @@ async function boot(name, build, email){
   const c = await computer(name, { build }); await instrument(c);
   const p = c.page(); await p.setViewportSize({ width: 1366, height: 800 });
   await p.goto('https://app.local/index.html'); await p.waitForSelector('#gc-auth-email', { timeout: 120000 }); await sleep(1500);
-  for (let i = 0; i < 5; i++) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw); await sleep(300); if ((await p.locator('#gc-auth-email').inputValue()) === email) break; }
+  for (let i = 0; i < 5; i++) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw || "pw"); await sleep(300); if ((await p.locator('#gc-auth-email').inputValue()) === email) break; }
   const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
   const t0 = Date.now(); let up = false;
   while (Date.now() - t0 < 150000) { up = await c.page().evaluate(() => !!(window._crm && (window._crm.projects || []).length > 50 && window.gcOfficeManager && window._gcTD2 && document.querySelector('nav button, aside button'))).catch(() => false); if (up) break; await sleep(1000); }

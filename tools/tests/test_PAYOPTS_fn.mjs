@@ -139,10 +139,10 @@ console.log('6. the office decides');
   ok(pm.status === 403 && ledger().find(x => x.id === rid).status === 'reported', 'a PM cannot confirm (403) — still pending', pm.data);
   const c = await staff('POST', { decide: '1' }, OFFICE, { id: rid, verdict: 'confirm' });
   const e = ledger().find(x => x.id === rid), t = tasks().find(x => x.id === 'payopts_' + rid);
-  ok(c.status === 200 && c.data.status === 'paid' && e.status === 'paid' && e.method === 'venmo' && e.confirmedBy === 'Olive Office' && e.paidAt, 'Confirm received → paid, method Venmo, who confirmed', c.data);
+  ok(c.status === 200 && c.data.status === 'paid' && e.status === 'paid' && e.method === 'check' && e.confirmedBy === 'Olive Office' && e.paidAt, 'Confirm received → paid, method check, who confirmed', c.data);
   ok(t && t.done === true && t.outcome === 'paid', 'the To-Do is done for everyone', t);
   const v = (await view()).data, inv = v.money.invoices.find(x => x.id === 'INVS2'), pe = v.payNow.invoices.INVS2;
-  ok(inv.balance === 0 && inv.status === 'Paid' && pe.paid.length === 1 && pe.paid[0].method === 'Venmo' && pe.paid[0].reported === true, 'the portal shows the invoice paid (Venmo)', { bal: inv.balance, paid: pe.paid });
+  ok(inv.balance === 0 && inv.status === 'Paid' && pe.paid.length === 1 && pe.paid[0].method === 'Check' && pe.paid[0].reported === true, 'the portal shows the invoice paid (Check)', { bal: inv.balance, paid: pe.paid });
   const again = await staff('POST', { decide: '1' }, ADMIN, { id: rid, verdict: 'not_received' });
   ok(again.status === 200 && again.data.already === true && ledger().find(x => x.id === rid).status === 'paid', 'deciding again changes nothing');
   /* a check on a new open invoice */
@@ -166,8 +166,8 @@ console.log('7. Venmo off on the job / data-entry mode');
   ok(r.status === 409, '"I paid with Venmo" refused once Venmo is off for the job', r.data);
   await staff('POST', { venmojob: '1' }, ADMIN, { pid: S.pid, on: true });
   W.put('gc_automation_pause', { on: true, by: 'test' });
-  const vp = (await view()).data;
-  ok(vp.payNow.venmo === null && !(vp.payNow.invoices.INVS3 || {}).venmo && vp.payNow.check && vp.payNow.paused === true, '⏸ data-entry mode: no Venmo; the check instructions stay', { v: vp.payNow.venmo, p: vp.payNow.paused });
+  keysOn(); const vp = (await view()).data; keysOff();   /* card / bank connected: data-entry mode pauses online pay (Venmo is gone since 12/13) */
+  ok(vp.payNow.venmo === null && !(vp.payNow.invoices.INVS3 || {}).venmo && vp.payNow.check && vp.payNow.paused === true, '⏸ data-entry mode: online pay paused, no Venmo; the check instructions stay', { v: vp.payNow.venmo, p: vp.payNow.paused });
   W.put('gc_automation_pause', { on: false });
 }
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

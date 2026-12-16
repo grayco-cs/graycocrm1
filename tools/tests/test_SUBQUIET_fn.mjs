@@ -44,7 +44,7 @@ ok('A3 addendum changing scope / due on a bid they are bidding → urgent; not b
 ok('A4 award → urgent; not awarded / job lost, Q&A, bid note, bid update, plans posted → not', SN.urgent('award', {}, D, t0) && ['not_awarded', 'qa_answer', 'bid_note', 'bid_update', 'plans_posted'].every(k => !SN.urgent(k, {}, D, t0)));
 ok('A5 schedule change for work within 72 h → urgent; 4 days out → not; a schedule reminder / message / site note / scope sent → not',
   SN.urgent('schedule_change', { workAt: new Date(t0 + 48 * 3600e3).toISOString() }, D, t0) && !SN.urgent('schedule_change', { workAt: new Date(t0 + 96 * 3600e3).toISOString() }, D, t0) && ['schedule_reminder', 'message', 'scope_sent', 'sign_request', 'materials'].every(k => !SN.urgent(k, {}, D, t0)));
-ok('A6 paper expired → urgent; expiring in 30 days, denied, W-9 / COI request → portal only', SN.urgent('paper_expired', { days: -1 }, D, t0) && SN.urgent('paper_expired', { days: 0 }, D, t0) && !SN.urgent('paper_expired', { days: 5 }, D, t0) && ['paper_expiring', 'paper_denied', 'paper_request'].every(k => !SN.urgent(k, { days: 30 }, D, t0)));
+ok('A6 paper expired / within 7 days → urgent (SUBREVIEW), 14 days → portal; expiring in 30 days, denied, W-9 / COI request → portal only', SN.urgent('paper_expired', { days: -1 }, D, t0) && SN.urgent('paper_expired', { days: 0 }, D, t0) && SN.urgent('paper_expired', { days: 5 }, D, t0) /* SUBREVIEW 12/14: 7 days before → e-mail */ && !SN.urgent('paper_expired', { days: 14 }, D, t0) && ['paper_expiring', 'paper_denied', 'paper_request'].every(k => !SN.urgent(k, { days: 30 }, D, t0)));
 ok('A7 payment problem and the lien waiver (needed to get paid) → urgent', SN.urgent('payment_problem', {}, D, t0) && SN.urgent('lien_waiver', {}, D, t0));
 ok('A8 transactional (password reset, sign-up / sign-in code, approved, team join) → always; an unknown kind → never', ['password_reset', 'signup_confirm', 'signin_code', 'account_approved', 'team_join'].every(k => SN.urgent(k, {}, D, t0)) && !SN.urgent('whatever', {}, D, t0));
 const off = SN.clean({ kinds: { award: false, message: true } });
@@ -59,7 +59,7 @@ for (const k of SN.KINDS.map(x => x[0])) {
   const r = await SN.send({ kind: k, to: 'sub' + rows.length + '@demo.test', subId: 'S' + rows.length, subject: 'Notice ' + k, html: '<p>Notice ' + k + '</p>', ctx: CTX[k] || {}, jobId: 'J1', send: mailFn });
   rows.push({ k, urgent: r.urgent, portal: W.portal.length, mail: W.mail.length, gate: r.mail });
 }
-const want = { bid_invite: 1, bid_due: 1, addendum: 1, award: 1, schedule_change: 1, paper_expired: 1, payment_problem: 1, lien_waiver: 1 };
+const want = { bid_invite: 1, bid_due: 1, addendum: 1, award: 1, schedule_change: 1, paper_expired: 1, payment_problem: 1, lien_waiver: 1, bid_intent: 1 /* INVONCE: the one "Are you bidding?" nudge is on the urgent list */ };
 ok('B1 every one of the ' + rows.length + ' kinds lands in the portal (one 🔔 row each)', rows.every(x => x.portal === 1), rows.filter(x => x.portal !== 1));
 ok('B2 the e-mail goes ONLY for the urgent ones (' + Object.keys(want).join(', ') + ')', rows.every(x => (x.mail === 1) === !!want[x.k] && (x.gate === 'sent') === !!want[x.k] && (want[x.k] || x.gate === 'portal')), rows);
 reset();
@@ -160,7 +160,8 @@ const acc = await BM.accepted({ id: 'J1', title: 'Demo Clinic' }, 'bidder@demo.t
 ok('F1 bid site: "your bid was accepted" (award) → e-mailed + in the portal', acc.sent === true && HMAIL.length === 1 && W.portal.some(p => p.step === 'sn:award'), { acc, HMAIL });
 HMAIL.length = 0; W.portal = [];
 const won = await BM.result({ id: 'J1', title: 'Demo Clinic' }, 'won');
-ok('F2 bid site: "we won — your bid was not used" → portal only, no e-mail', won.sent === 0 && HMAIL.length === 0 && W.portal.some(p => p.step === 'sn:not_awarded'), { won, HMAIL });
+/* owner 12/14: no "not selected" notes to losing bidders at all (not even in the portal) */
+ok('F2 bid site: "we won — your bid was not used" → nothing sent to the losing bidders (owner 12/14), no e-mail', won.sent === 0 && won.off === true && HMAIL.length === 0 && !W.portal.some(p => p.step === 'sn:not_awarded'), { won, HMAIL });
 const bs = await BM.biddingSet('J1');
 ok('F3 who is bidding a job: said ✋ I\'m bidding or already bid', bs['bidder@demo.test'] === true && !bs['notbidding@demo.test']);
 HMAIL.length = 0; W.portal = []; W.st = null;   /* a new day for the cap */
@@ -212,7 +213,8 @@ const html = fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8');
 const i0 = html.indexOf('<script id="gc-patch-subquiet">'), blk = i0 > -1 ? html.slice(i0, html.indexOf('</script>', i0)) : '';
 ok('G1 index.html: the marker and ⚙ Admin → 📬 Urgent for subs (after ⚡ Automations)', html.includes('__GC_PATCH_SUBQUIET__') && blk.includes("id: 'suburgent', after: 'automations'") && blk.includes("op: 'suburgent'"));
 ok('G2 the tab: no popups (alert / confirm / prompt), no navy, Owner / executive by role (no names)', blk && !/\b(alert|confirm|prompt)\(/.test(blk) && !/#0F1D2F|#140665|#1e3a8a|navy/i.test(blk) && blk.includes('isAdmin()') && !/Wesley|Glenn/i.test(blk));
-ok('G3 the automations rows on the page say they go through the gate (word for word with automations.js)', ['sub_doc_expiry', 'coi_requests', 'sub_schedule_texts', 'sub_firstday_text'].every(k => { const l = src('_lib/automations.js').split('\n').find(x => x.startsWith("  ['" + k + "',")); return l && l.includes('SUBQUIET') && html.includes(l); }) && html.includes(src('_lib/automations.js')));
+ok('G3 the automations rows on the page say they go through the gate (word for word with automations.js)', /* SUBREVIEW / SCHEDREVIEW (owner 12/13–14) rewrote three of these rows (one expiry system; schedule texts opt-in) — their tag now names that patch */
+  Object.entries({ sub_doc_expiry: 'SUBREVIEW', coi_requests: 'SUBREVIEW', sub_schedule_texts: 'SCHEDREVIEW', sub_firstday_text: 'SUBQUIET' }).every(([k, tag]) => { const l = src('_lib/automations.js').split('\n').find(x => x.startsWith("  ['" + k + "',")); return l && l.includes(tag) && html.includes(l); }) && html.includes(src('_lib/automations.js')));
 {
   const tmp = path.join(fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'sq-')), 'index.html'); fs.writeFileSync(tmp, html);
   const out = execFileSync('python3', [path.join(BUILD, 'tools/patch_SUBQUIET.py'), tmp], { encoding: 'utf8' });

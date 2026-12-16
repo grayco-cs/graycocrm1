@@ -41,7 +41,7 @@ putRow('mquotes', 'mq1', { id: 'mq1', jobId: 'J1', userId: 'u_sup', userCompany:
 putRow('bids', 'b1', { id: 'b1', jobId: 'J1', userId: 'u_plumb', userCompany: 'Demo Plumbing LLC', userName: 'Dan Drain', userEmail: 'dan@demoplumb.test', amount: 9000, trade: 'Plumbing', submittedAt: now, scope: 'Rough-in and fixtures',
   docs: [{ id: 'p1', name: 'rough-in.pdf', fileRef: 'u/u_plumb/r.pdf' }, { id: 'p2', name: 'fixtures.pdf', fileRef: 'u/u_plumb/f.pdf' }] }, { job_id: 'J1', user_id: 'u_plumb' });
 
-const { chromium } = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+const { chromium } = require(path.join(process.env.NODE_PATH || '/opt/node22/lib/node_modules', 'playwright')  /* MISSING FILE: the old scratch node_modules is gone */);
 const browser = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
 const errs = []; let dialogs = 0;
 const page = async (ctx, url) => { const p = await ctx.newPage(); p.on('pageerror', e => errs.push(String(e.message).slice(0, 200))); p.on('dialog', d => { dialogs++; d.dismiss().catch(() => {}); }); await p.goto(url || 'https://bids.test/'); return p; };

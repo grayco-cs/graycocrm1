@@ -110,7 +110,7 @@ async function screenText(p){
 const shot = async (p, n) => { if (SHOTS) await p.screenshot({ path: path.join(SHOTS, n + '.png'), fullPage: true }); };
 async function noEnglish(p, name, extra){ const tx = await screenText(p); const h = englishIn(tx, extra); ok(name + ': no English words (es)', !h.length, h.slice(0, 25)); await shot(p, name.replace(/\W+/g, '_')); return tx; }
 
-const PW = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+const PW = require(path.join(process.env.NODE_PATH || '/opt/node22/lib/node_modules', 'playwright')  /* MISSING FILE: the old scratch node_modules is gone */);
 const errs = []; let dialogs = 0;
 async function newPage(ctx, tag, lang){
   await ctx.addInitScript(l => { try { if (!sessionStorage.getItem('bides_set')) { localStorage.setItem('gc_lang', l); sessionStorage.setItem('bides_set', '1'); } } catch (e) {} }, lang || 'es');

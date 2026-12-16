@@ -8,6 +8,16 @@ import * as H from '../wN/harness_N.mjs';
 export * from '../wN/harness_N.mjs';
 for (const e of Object.keys(H.ACCOUNTS)) if (!H.ACCOUNTS[e].pw) H.ACCOUNTS[e].pw = 'pw';
 
+/* the old harness's pages answered page.goto() at "load"; this one's page keeps a request open, so a goto waits for the
+   document (domcontentloaded) unless the test asks otherwise */
+export async function computer(name, opt){
+  const A = await H.computer(name, opt);
+  const pg = A.page(), g = pg.goto.bind(pg);
+  pg.goto = (u, o) => g(u, Object.assign({ waitUntil: 'domcontentloaded', timeout: 120000 }, o || {}));
+  const rl = pg.reload.bind(pg); pg.reload = o => rl(Object.assign({ waitUntil: 'domcontentloaded', timeout: 120000 }, o || {}));
+  return A;
+}
+
 export async function mclick(p, target){
   let loc = target;
   if (typeof target === 'string') loc = p.locator(target).first();

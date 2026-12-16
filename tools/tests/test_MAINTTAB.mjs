@@ -36,14 +36,15 @@ process.env.SUPABASE_URL = 'https://fake-mtb.supabase.co'; process.env.SUPABASE_
 const X = require(path.join(FN, 'portal-plus.js'))._x9, C = require(path.join(FN, 'portal.js'))._core;
 const ADMIN = { ok: true, admin: true, email: 'wjohnson@grayco-cs.com', name: 'Wesley Johnson' };
 
-resetCloud(); seedCloudFromBackup(SP + '/GrayCo_CLEAN_DATA_2026-10-16.json');
+/* the old session's data backup is gone (and was live data): the shared MADE-UP seed — 24 jobs, customers, the team */
+(await import(process.cwd() + '/tools/tests/lib/slice0/harness_seed.mjs')).loadSeed();
 const users = cget('users'); put('users', users); put('gc_automation_pause', { on: false });
 async function session(email, name){
   const c = await computer(name, { build }); const p = c.page();
   await c.ctx.route('**/.netlify/functions/portal-plus*', async r => { let body = {}; try { body = JSON.parse(r.request().postData() || '{}'); } catch (e) {}
     const out = (await X.staffAct(body, ADMIN)).out; r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(out) }); });
-  await p.goto('https://app.local/index.html'); await sleep(2500);
-  await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw); await sleep(300); await p.locator('#gc-auth-submit').click();
+  await p.goto('https://app.local/index.html', { waitUntil: 'domcontentloaded', timeout: 120000 }); await sleep(2500);
+  await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw || 'pw'); await sleep(300); await p.locator('#gc-auth-submit').click();
   await waitFor(c, () => (window._crm && window._crm.projects || []).length > 20, null, 120000, 300); await sleep(4000);
   return c;
 }

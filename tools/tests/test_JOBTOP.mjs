@@ -84,7 +84,7 @@ const ARM = () => {
 const c = await computer('JT', { build }); const p = c.page();
 const shots = [];
 try {
-  await p.goto('https://app.local/index.html'); await sleep(2500);
+  await p.goto('https://app.local/index.html', { waitUntil: 'domcontentloaded', timeout: 120000 }); await sleep(2500);
   if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(EMAIL); await p.locator('#gc-auth-password').fill(ACCOUNTS[EMAIL].pw || 'pw'); await sleep(300); const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); }
   await waitFor(c, () => (window._crm && window._crm.projects || []).length > 100 && typeof window._navToJob === 'function' && typeof window._gcJobBox === 'function', null, 180000, 500); await sleep(6000);
   for (const [w, h] of SIZES) {
@@ -166,7 +166,7 @@ await c.b.close();
 /* ── the Field (phone) job screen: summary first, then the tiles, then the rest; 🔗 Share photos tile ── */
 const m = await computer('JTF', { build, mobile: true }); const q = m.page();
 try {
-  await q.goto('https://app.local/index.html'); await sleep(2500);
+  await q.goto('https://app.local/index.html', { waitUntil: 'domcontentloaded', timeout: 120000 }); await sleep(2500);
   if (await q.locator('#gc-auth-email').count()) { await q.locator('#gc-auth-email').fill(EMAIL); await q.locator('#gc-auth-password').fill(ACCOUNTS[EMAIL].pw || 'pw'); await sleep(300); await q.locator('#gc-auth-submit').tap().catch(async () => { const bb = await q.locator('#gc-auth-submit').boundingBox(); await q.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); }); }
   await waitFor(m, () => (window._crm && window._crm.projects || []).length > 100 && typeof window._gcJobDashboard === 'function', null, 180000, 500); await sleep(6000);
   for (let i = 0; i < pick.length; i++) {

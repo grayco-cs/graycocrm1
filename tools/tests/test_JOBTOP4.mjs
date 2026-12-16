@@ -36,7 +36,7 @@ async function watchTop(c, tag, name) {   // at the top right away and still at 
 
 const c = await computer('JT4', { build }); const p = c.page();
 try {
-  await p.goto('https://app.local/index.html'); await sleep(2500);
+  await p.goto('https://app.local/index.html', { waitUntil: 'domcontentloaded', timeout: 120000 }); await sleep(2500);
   if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(EMAIL); await p.locator('#gc-auth-password').fill(ACCOUNTS[EMAIL].pw || 'pw'); await sleep(300); await p.locator('#gc-auth-submit').click(); }
   await waitFor(c, () => (window._crm && window._crm.projects || []).length > 100 && typeof window._navToJob === 'function' && !!window._gcJobTop, null, 180000, 500); await sleep(5000);
 

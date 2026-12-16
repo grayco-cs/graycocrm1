@@ -13,7 +13,7 @@
 // Screenshot (deviceScaleFactor 2): AUTOSTAGE_SHOT=<file.png> saves the desktop job page of the active unsigned sample job.
 // Usage: node tools/tests/test_AUTOSTAGE.mjs <dir with index.html>
 import path from 'path'; import { pathToFileURL } from 'url'; import { createRequire } from 'module';
-const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
+const SP = (process.env.TMPDIR || '/tmp') /* MISSING FILE: old scratch dir gone; output goes to the temp dir */;
 const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 const { computer, signIn, sleep, cset, resetCloud, ACCOUNTS, waitFor } = H;
 const build = path.resolve(process.argv[2] || '.');

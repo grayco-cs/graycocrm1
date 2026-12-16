@@ -61,8 +61,10 @@ function seed(){
 const list = () => get('gc_approval_queue') || [];
 const item = id => list().find(x => x.id === id);
 async function q(id, made, o){
-  /* patch GOLIVE2: a plain customer e-mail (the thank-you is never auto-sent now — checked on its own in 1c) */
-  await C.queueApproval(Object.assign({ id, kind: 'document', pid: 'P1', jobName: 'Sample Reroof', pm: { name: 'Demo PM', email: 'pm.demo' + DOM }, to: 'pat@sample-customer.test', subject: 'Your papers', html: '<p>Here they are.</p>' }, o || {}));
+  /* patch GOLIVE2: a plain customer e-mail (the thank-you is never auto-sent now — checked on its own in 1c)
+     STALE (patch APPRINBOX, owner decision 12/13): customer items never go by themselves except apprrisk AUTO_OK_CUSTOMER
+     (lead_good_text) — the timing rules are checked on that kind; a customer 'document' is checked to wait (2f). */
+  await C.queueApproval(Object.assign({ id, kind: 'lead_good_text', pid: 'P1', jobName: 'Sample Reroof', pm: { name: 'Demo PM', email: 'pm.demo' + DOM }, to: 'pat@sample-customer.test', subject: 'Your papers', html: '<p>Here they are.</p>' }, o || {}));
   const l = list(); const x = l.find(y => y.id === id); x.createdAt = iso(made); x.updatedAt = iso(made); set('gc_approval_queue', JSON.stringify(l));
 }
 const run = (ms) => C.autoApproveDue({ now: ms });
@@ -92,6 +94,9 @@ ok('2c. recorded on the item: "Auto-approved after 24 h (no answer)" with the ti
 ok('2d. and in its log', (a1.log || []).some(l => /^Auto-approved after 24 h \(no answer\) — Wed 11:00 AM$/.test(l.what) && l.at === ap.at), a1.log);
 r = await run(CT(2027, 2, 3, 11, 15));
 ok('2e. the next run does not send it again', r.sent === 0 && SENT.length === 1, r);
+await q('D1', CT(2027, 2, 2, 10), { kind: 'document' });
+r = await run(CT(2027, 2, 5, 11));
+ok('2f. a customer document (not on the AUTO_OK_CUSTOMER list) is never sent by itself (patch APPRINBOX)', r.sent === 0 && item('D1').status === 'waiting' && SENT.length === 1, { r, d1: item('D1').status });
 
 /* 3. due on Saturday → Monday 8:00 */
 seed();

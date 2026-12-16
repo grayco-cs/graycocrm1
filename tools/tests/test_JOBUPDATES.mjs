@@ -12,7 +12,7 @@
 import { pathToFileURL } from 'url';
 import fs from 'fs'; import path from 'path';
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
-const MIRROR = process.env.GC_MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
+const MIRROR = process.env.GC_MIRROR || '';   /* the old live-data mirror is gone: without one, the shared MADE-UP seed */
 const SHOTS = process.env.GC_SHOTS || ((process.env.TMPDIR || '/tmp') + '/gc-shots/ju/') /* was an old session folder */;
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_JOBUPDATES.mjs <dir with index.html>'); process.exit(2); }
@@ -24,7 +24,8 @@ ok(html.includes('__GC_PATCH_JOBUPDATES__'), 'JOBUPDATES is in the page');
 const H = await import(pathToFileURL(HARNESS).href);
 const { sleep, waitFor } = H;
 H.resetCloud();
-const M = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));
+const M = MIRROR ? JSON.parse(fs.readFileSync(MIRROR, 'utf8')) : (await import(pathToFileURL(process.cwd() + '/tools/tests/lib/slice0/harness_seed.mjs').href)).seedRows()
+  .map(r => r.key === 'projects' ? { key: r.key, v: r.v.map((p, i) => i ? p : Object.assign({}, p, { customerNotes: 'Gate code is on the lockbox.\n⚠️ AUTO-FLAG: the customer asked about the start date twice' })) } : r);
 for (const r of M) if (r && r.key && !/^_probe/.test(r.key)) H.cset(r.key, r.v !== undefined ? r.v : r.value);
 let P0 = H.cget('projects'); if (typeof P0 === 'string') try { P0 = JSON.parse(P0); } catch (e) {}
 const JOB = (P0 || []).find(p => p && p.name === 'ROTC Cordova' && !p.deleted) || (P0 || []).find(p => p && /^active|approved$/i.test(p.status || '') && p.name);

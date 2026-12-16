@@ -94,7 +94,7 @@ try {
   await home(P); await P.page().evaluate(() => window._gcOpenJobMessages('P1')); await sleep(1200); await P.page().fill('#_jmText', 'No signal here FB2'); await P.page().click('#_jmSend'); await sleep(1200); await P.page().click('#_jmX').catch(() => {});
   await tool(P, 'Problem'); await P.page().fill('#gc-fh-pn', 'Rain delay FB3'); await go(P);
   ok(!has('punch', 'FB1') && !has('gc_job_messages', 'FB2'), '2-5: nothing reached the cloud with no signal (the test is real)');
-  await sleep(3000); await P.page().reload().catch(() => {}); await sleep(15000);
+  await sleep(3000); await P.page().reload({ waitUntil: 'domcontentloaded', timeout: 120000 }).catch(() => {}); await sleep(15000);
   P.down = false;
   const t0 = Date.now();
   const res = { punch: -1, progress: -1, message: -1, log: -1 };

@@ -106,7 +106,9 @@ const rec = T.toRecord(src, items[0], ['roof']);
   };
   if (BI._test && BI._test.resetKvTable) BI._test.resetKvTable();
   put('gc_lead_inbox_kv', 'gc_lead_inbox_settings', { allBids: true });
-  const out = await BW.runAll({ only: 'a2h-planroom', pauseMs: 0, noFlush: true, by: 'test', now: Date.parse('2026-11-23T12:00:00Z') });
+  /* fake clock: the fixture's first bid is due 12/9/26, so the run's whole world (the inbox's "already due" filter too) is on 2026-11-23 */
+  const realNow = Date.now, FAKE = Date.parse('2026-11-23T12:00:00Z'), t0 = realNow(); Date.now = () => FAKE + (realNow() - t0);
+  let out; try { out = await BW.runAll({ only: 'a2h-planroom', pauseMs: 0, noFlush: true, by: 'test', now: FAKE }); } finally { Date.now = realNow; }
   const site = calls.filter(c => /a2hplanroom/.test(c.u));
   ok('F1 robots.txt asked first, then ONE page, both with our own user agent', site.length === 2 && /robots\.txt$/.test(site[0].u) && site[1].u === A2H_URL && site.every(c => /^GrayCoBidWatch\//.test(c.ua)), site);
   const sum = (out.sources || []).find(x => x.id === 'a2h-planroom') || {};

@@ -129,7 +129,7 @@ ok('S7 the page\'s roles.js is the server\'s, word for word', a > 0 && b > a && 
 const blk = (HTML.match(/<script id="gc-patch-roleadmin">[\s\S]*?<\/script>/) || [''])[0];
 ok('S7 the block: no alert() / confirm() / prompt(), no navy, no model names, never a person\'s name', blk.length > 5000 && !/\balert\(|\bconfirm\(|\bprompt\(/.test(blk) && !/#0f2440|#0a1628|#1e3a8a|#172554|navy/i.test(blk)
   && !/\b(claude|opus|sonnet|haiku|gpt-?\d)\b/i.test(blk) && !/\b(Juan|Wesley|Nick|Glenn|Steven|Brittany|Malcolm)\b/.test(blk));
-ok('S7 the SEC2 list makes gc_roles admin-written on the page; docs/roles.sql does it in the database', /'gc_reassign_log', 'gc_roles'\]/.test(HTML) && /adminwrite/.test(fs.readFileSync(path.join(BUILD, 'docs/roles.sql'), 'utf8')));
+ok('S7 the SEC2 list makes gc_roles admin-written on the page; docs/roles.sql does it in the database', /'gc_reassign_log', 'gc_roles'[,\]]/.test(HTML) /* later patches (bid fit, cost codes) add keys after it */ && /adminwrite/.test(fs.readFileSync(path.join(BUILD, 'docs/roles.sql'), 'utf8')));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'roleadmin-')); const f = path.join(tmp, 'index.html'); fs.copyFileSync(path.join(BUILD, 'index.html'), f);
 const out = execFileSync('python3', [path.join(BUILD, 'tools', 'patch_ROLEADMIN.py'), f], { encoding: 'utf8' });
 ok('S7 the patch re-run says "already patched" and changes nothing', /already patched/.test(out) && fs.readFileSync(f, 'utf8') === HTML, out);

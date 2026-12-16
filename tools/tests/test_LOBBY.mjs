@@ -15,7 +15,7 @@ const H = await import(pathToFileURL(HARNESS).href);
 const { lobbyFn } = await import(pathToFileURL(path.join(path.dirname(new URL(import.meta.url).pathname), 'lobby_fn_mock.mjs')).href);
 const build = process.argv[2] && path.resolve(process.argv[2]);
 if (!build) { console.error('usage: node test_LOBBY.mjs <build-dir>'); process.exit(2); }
-const MIRROR = process.env.MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
+const MIRROR = process.env.MIRROR || '';   /* the old live-data mirror is gone: without one, the shared MADE-UP seed (its customer names / streets are what must never show) */
 const SHOTS = process.env.SHOTS || ((process.env.TMPDIR || '/tmp') + '/gc-shots/officetv_shots/') /* was an old session folder */;
 fs.mkdirSync(SHOTS, { recursive: true });
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 500) : '')); } };
@@ -26,7 +26,7 @@ ok(TY.types.length >= 30, 'slide library: ' + TY.types.length + ' types');
 ok(!TY.types.some(t => /hvac|pressure wash/i.test(JSON.stringify(t))), 'no HVAC / pressure washing anywhere in the library');
 
 /* the mirror (real data, read only) */
-const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));
+const rows = MIRROR ? JSON.parse(fs.readFileSync(MIRROR, 'utf8')) : (await import(pathToFileURL(process.cwd() + '/tools/tests/lib/slice0/harness_seed.mjs').href)).seedRows();
 H.resetCloud(); for (const r of rows) H.cloud.set(r.key, { key: r.key, value: r.value !== undefined ? r.value : r.v, updated_at: r.updated_at });
 const V = k => { let v = H.cloud.get(k) && H.cloud.get(k).value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) {} } return v; };
 const projects = V('projects') || [], customers = V('customers') || [];
@@ -113,7 +113,7 @@ await c.ctx.route('**/.netlify/functions/lobby*', F.route);
 const crmHits = []; c.page().on('request', q => { const u = q.url(); if (/index\.html|\/rest\/v1\/|\/auth\/v1\//.test(u)) crmHits.push(u); });
 const p = c.page(); await p.setViewportSize({ width: 1920, height: 1080 });
 F.mod._test.reset();
-await p.goto('https://app.local/lobby.html#t=' + TOKEN); await p.waitForTimeout(2500);
+await p.goto('https://app.local/lobby.html#t=' + TOKEN, { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForTimeout(2500);
 let st = await p.evaluate(() => window.__lobby.state());
 ok(st.live && st.n > 10, 'the lobby page shows the playlist with no sign-in (' + st.n + ' slides on, first: ' + st.type + ')', st);
 ok(!crmHits.length && !(await p.$('#gc-auth-email')), 'the lobby never loads the CRM, its sign-in or the database', crmHits.slice(0, 3));
@@ -126,7 +126,7 @@ ok(c.errs.length === errs0, 'every live slide draws with no page errors', c.errs
 ok(seenLeak.length === 0, 'no customer name or address from the mirror in the lobby DOM', seenLeak.slice(0, 5));
 /* revoked → blank */
 H.cset('gc_lobby_access', { on: true, token: 'Z'.repeat(43), at: '2026-10-30T14:00:00Z' }); F.mod._test.reset();
-await p.reload(); await p.waitForTimeout(2000);
+await p.reload({ waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForTimeout(2000);
 st = await p.evaluate(() => ({ s: window.__lobby.state(), sl: document.querySelectorAll('.sl').length, txt: document.getElementById('stage').innerText.trim() }));
 ok(!st.s.live && st.sl === 0 && !/welcome|grayco care|referral/i.test(st.txt), 'a revoked link shows nothing', st);
 H.cset('gc_lobby_access', { on: true, token: TOKEN, at: '2026-10-30T15:00:00Z' });
@@ -142,7 +142,7 @@ ok(prev.status === 200 && prev.json.ok, 'the editor preview answer (a staff sign
 const pdata = prev.json.data;
 /* the mirror has no 5★ reviews yet: one clearly-marked sample so the review layouts can be seen */
 const SAMPLE = { name: 'First L.', stars: 5, text: 'Your newest 5-star Google reviews appear here — first name and last initial only, never an address.' };
-await p.goto('https://app.local/lobby.html?preview=1'); await p.waitForTimeout(800);
+await p.goto('https://app.local/lobby.html?preview=1', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForTimeout(800);
 const e1 = c.errs.length;
 for (let i = 0; i < pdata.slides.length; i++) {
   const sl = pdata.slides[i];

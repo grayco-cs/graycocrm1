@@ -2,7 +2,7 @@
 // records request (Owner setup), Dodge in Integrations (off · later), 📌 pinning an integration to MY left menu, and the "$1M+
 // commercial only" filters (kinds of building, "Not matching the filters"). Offline harness; every row is MADE UP.
 // PERMITS_SHOTS=<dir> also saves screenshots there.
-import { computer, signIn, sleep, cset, cget, resetCloud } from './lib/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud, writes } from './lib/wN/harness_N.mjs';
 import fs from 'fs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (c || i === undefined ? '' : '  ' + JSON.stringify(i).slice(0, 400))); };
 const SHOTS = process.env.PERMITS_SHOTS || ''; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
@@ -110,7 +110,7 @@ const dg = await A.ev(() => { const b = document.getElementById('gc-dodge'); ret
 ok('the Dodge card: off · for later (paid), project leads before permits, bid dates, plan rooms, DODGE_API_KEY', /Off · for later \(paid\)/.test(dg) && /project leads before the permit/.test(dg) && /bid dates/.test(dg) && /plan rooms/.test(dg) && /DODGE_API_KEY/.test(dg), dg.slice(0, 300));
 await shot(A, '14_dodge_integration', '#gc-dodge .bx');
 await A.ev(() => document.getElementById('gc-dodge').remove());
-{ const wrote = [...new Set(A.posts(T0).flatMap(p => p.keys || []))];
+{ const wrote = [...new Set(writes.filter(w => w.table === 'gc_kv' && w.at >= T0).map(w => w.key)   /* the shared harness logs every gc_kv write (it has no A.posts) */)];
   ok('no alerts from any of this: nothing written to the To-Do, Approvals, alerts or the Lead Inbox from the page', !wrote.some(k => /todo|approv|alert|inbox|notif|push|mail|sms/i.test(k)), wrote); }
 ok('no page errors (admin)', !errs.length, errs);
 try { await A.b.close(); } catch (e) {}

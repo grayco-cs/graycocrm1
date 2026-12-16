@@ -16,7 +16,7 @@
    No page errors. */
 import fs from 'fs'; import path from 'path'; import { createRequire } from 'module'; import { fileURLToPath } from 'url';
 const require = createRequire(import.meta.url);
-const S = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
+const S = (process.env.TMPDIR || '/tmp') /* MISSING FILE: old scratch dir gone; output goes to the temp dir */;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const BUILD = path.resolve(process.argv[2] || ROOT);
 const MIRROR = process.argv[3] || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
@@ -25,7 +25,9 @@ let pass = 0, fail = 0;
 function ok(name, cond, extra){ if (cond) { pass++; console.log('  ✓ ' + name); } else { fail++; console.log('  ✗ FAIL ' + name + (extra ? ' — ' + String(extra).slice(0, 400) : '')); } }
 
 /* ── the cloud: the real-data mirror + realistic CompanyCam rows ── */
-const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));
+/* MISSING FILE: the live mirror is gone and live data is off limits — made-up seed rows instead (slice0/harness_seed). */
+const { seedRows } = await import(process.cwd() + '/tools/tests/lib/slice0/harness_seed.mjs');
+const rows = seedRows();
 cloud.clear();
 for (const r of rows) { if (/token/i.test(r.key)) continue; cloud.set(r.key, { key: r.key, value: r.value !== undefined ? r.value : r.v, updated_at: r.updated_at }); }
 const iso = ms => new Date(Date.now() - ms).toISOString();
@@ -49,7 +51,7 @@ const nodeFetch = global.fetch;
 global.fetch = async (url, init) => {
   const u = String(url), J = (b, st) => new Response(JSON.stringify(b), { status: st || 200, headers: { 'content-type': 'application/json' } });
   const hd = (init && init.headers) || {};
-  if (u.startsWith('https://sb.fake/auth/v1/user')) { const m = /utok-(u-\w)-/.exec(String(hd.Authorization || '')); const e = m && Object.keys(ACCOUNTS).find(k => ACCOUNTS[k].id === m[1]); return e ? J({ id: m[1], email: e }) : J({ msg: 'bad jwt' }, 401); }
+  if (u.startsWith('https://sb.fake/auth/v1/user')) { const m = /utok-(u-[a-z0-9]+)-/.exec(String(hd.Authorization || '')); const e = m && Object.keys(ACCOUNTS).find(k => ACCOUNTS[k].id === m[1]); return e ? J({ id: m[1], email: e }) : J({ msg: 'bad jwt' }, 401); }
   if (u.startsWith('https://sb.fake/rest/v1/gc_staff')) { const e = decodeURIComponent(/email=eq\.([^&]*)/.exec(u)[1]); return J(ACCOUNTS[e] ? [{ email: e, role: ACCOUNTS[e].role, active: true, name: '' }] : []); }
   if (u.startsWith('https://sb.fake/rest/v1/gc_kv')) {
     if (init && init.method === 'POST') { JSON.parse(init.body).forEach(r => put(r.key, r.value)); return J([], 201); }

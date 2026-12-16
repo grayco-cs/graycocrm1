@@ -44,14 +44,15 @@ async function answer(body){
   return { ok: false, error: 'not in this test' };
 }
 
-resetCloud(); seedCloudFromBackup(SP + '/GrayCo_CLEAN_DATA_2026-10-16.json');
+/* the old session's data backup is gone (and was live data): the shared MADE-UP seed — 24 jobs, customers, the team */
+(await import(process.cwd() + '/tools/tests/lib/slice0/harness_seed.mjs')).loadSeed();
 const c = await computer('MP', { build }); const p = c.page();
 await c.ctx.route('**/.netlify/functions/portal-plus*', async r => {
   let body = {}; try { body = JSON.parse(r.request().postData() || '{}'); } catch (e) {}
   r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(await answer(body)) });
 });
-await p.goto('https://app.local/index.html'); await sleep(2500);
-if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw); await sleep(300); await p.locator('#gc-auth-submit').click(); }
+await p.goto('https://app.local/index.html', { waitUntil: 'domcontentloaded', timeout: 120000 }); await sleep(2500);
+if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw || 'pw'); await sleep(300); await p.locator('#gc-auth-submit').click(); }
 await waitFor(c, () => (window._crm && window._crm.projects || []).length > 20 && window._gcX9 && window._gcX9.maint, null, 120000, 300); await sleep(4000);
 JOB = await p.evaluate(() => { const l = window._crm.projects.filter(x => x && !x.deleted && /resid/i.test(String(x.type || ''))); return JSON.parse(JSON.stringify(l[0] || window._crm.projects[0])); });
 KV.projects = [Object.assign({}, JOB, { clientEmail: 'ann@example.com', insCarrier: 'State Farm' })];
@@ -96,7 +97,7 @@ ok(after.sort().join() === 'gutter,roof', 'the window shows both as "In the port
 console.log('3. the customer portal card');
 const pg = await c.ctx.newPage();
 await pg.route('https://app.local/portal-test', r => r.fulfill({ contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><div id="tabs"><nav class="tabs"><button data-tab="home" aria-selected="true">Home</button></nav></div><main id="main"><div class="col-r"><section id="gcsel" class="card">sel</section></div></main><script>window.PID="' + String(JOB.id).replace(/"/g, '') + '"</script><script src="/portal-plus.js"></script>' }));
-await pg.goto('https://app.local/portal-test#t=' + 'T'.repeat(43)); await sleep(1500);
+await pg.goto('https://app.local/portal-test#t=' + 'T'.repeat(43), { waitUntil: 'domcontentloaded', timeout: 120000 }); await sleep(1500);
 const card = await pg.evaluate(() => { const c = document.getElementById('gcpp-maint'); return c ? { h: c.querySelector('h2').textContent, text: c.textContent } : null; });
 ok(card && /Your maintenance plans/.test(card.h), 'the portal shows "Your maintenance plans"');
 ok(card && /Roof Check-up/.test(card.text) && /\$310\.00 per year/.test(card.text) && /Gutter Clean & Check/.test(card.text) && /\$260\.00 per year/.test(card.text) && /Twice a year/.test(card.text) && /every 6 months/.test(card.text), 'both plans with price and how often');

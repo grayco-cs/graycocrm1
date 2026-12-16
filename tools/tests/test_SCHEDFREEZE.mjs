@@ -43,7 +43,7 @@ const T = fs.readFileSync(path.join(build, 'index.html'), 'utf8');
     _gcPmField: { saveSched: (up, rm) => { saved.push({ up, rm }); return Promise.resolve(true); } }, localStorage: { getItem: () => null } };
     Wn.window = Wn; Wn.navigator = Wn.navigator; vm.createContext(Wn); vm.runInContext('var navigator = window.navigator;' + m[1], Wn); return Wn; };
   const L = [
-    { id: 'LB1', name: 'Sample Library Reroof', pm: 'Demo PM', stage: 'Bidding', address: '5 Demo Way', bidDue: ymd(5) + 'T14:00', preBid: ymd(1) + 'T10:00', preBidLocation: 'Front office', preBidMandatory: true, questionsDue: ymd(3), submitMethod: 'Sealed — hand deliver', submitWhere: '1 City Hall',
+    { id: 'LB1', name: 'Sample Library Reroof', pm: 'Demo PM', stage: 'Bidding', address: '5 Demo Way', bidDue: ymd(5) + 'T14:00', preBid: ymd(1) + 'T10:00', preBidLocation: 'Front office', preBidMandatory: true, preBidSource: 'A MANDATORY pre-bid meeting will be held at the front office.',   /* MANDFIX: mandatory only when the bid's own words say so */ questionsDue: ymd(3), submitMethod: 'Sealed — hand deliver', submitWhere: '1 City Hall',
       leadExtra: { planRoom: { fields: { bidBond: '5%' } } } },
     { id: 'LB2', name: 'Someone else bid', pm: 'Other PM', stage: 'Bidding', bidDue: ymd(4) },
     { id: 'LB3', name: 'Lost bid', estimator: 'Demo PM', stage: 'Lost', bidDue: ymd(4) },

@@ -8,7 +8,7 @@
 //      the 941 still listed, no "caught up" — no click-away, no close-and-reopen.
 // Env: GC_HARNESS (default scratchpad wN/harness_N.mjs). Run under the scratchpad's browser_lock.sh.
 import path from 'path'; import fs from 'fs'; import { pathToFileURL } from 'url';
-const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
+const SP = (process.env.TMPDIR || '/tmp') /* MISSING FILE: old scratch dir gone; output goes to the temp dir */;
 const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/slice0/harness_seed.mjs').href);
 const { computer, sleep, waitFor, resetCloud, ACCOUNTS, cloud, mclick } = H;
 const build = path.resolve(process.argv[2] || '.');

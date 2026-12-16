@@ -8,8 +8,8 @@ import fs from 'fs'; import path from 'path'; import { createRequire } from 'mod
 const require = createRequire(import.meta.url);
 const build = path.resolve(process.argv[2] || '.');
 const FN = path.join(build, 'netlify', 'functions');
-const MIRROR = process.env.MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
-const SHOT = process.env.SHOT || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/datafull_board.png';
+const MIRROR = process.env.MIRROR || '';
+const SHOT = process.env.SHOT || require('os').tmpdir() + '/datafull_board.png';
 let pass = 0, fail = 0;
 const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 700) : '')); } };
 const section = t => console.log('== ' + t);
@@ -18,7 +18,8 @@ const keys = r => r.need.map(x => x.key).sort().join(',');
 const CARRIER = 'State Farm';
 
 /* ── the mirror, as gc_kv rows (chunks folded the way the server reads them) ── */
-const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));
+/* MISSING FILE: the live mirror is gone and live data is off limits — made-up rows (slice0/datafull_seed: 360 jobs, the harness team) */
+const rows = process.env.MIRROR ? JSON.parse(fs.readFileSync(MIRROR, 'utf8')) : (await import(pathToFileURL(process.cwd() + '/tools/tests/lib/slice0/datafull_seed.mjs').href)).datafullRows();
 function mirrorData(){
   const by = {}; rows.forEach(r => { by[r.key] = r; });
   const val = v => { if (typeof v === 'string') { try { return JSON.parse(v); } catch (e) { return v; } } return v; };
@@ -129,7 +130,7 @@ function seedKv(){
   /* one insurance job with a carrier on it (the carrier must never show up) */
   const P = mirrorData().projects; const ip = P.find(p => p.isInsurance && /active/i.test(p.status)) || P.find(p => p.isInsurance);
   ip.carrier = CARRIER; ip.insuranceCarrier = CARRIER; kvSet('projects', P); kvSet('projects__manifest', { count: 0, chunked: false });
-  ['wjohnson@grayco-cs.com', 'nthomas@grayco-cs.com', 'office@grayco-cs.com', 'sbiffle@grayco-cs.com'].forEach(e => kvSet('gc_push_subs__' + e, [{ endpoint: 'https://push.test/' + e, keys: { p256dh: 'x', auth: 'y' } }]));
+  ['wjohnson@grayco-cs.com', 'ngray@grayco-cs.com', 'office@grayco-cs.com', 'sbiffle@grayco-cs.com'].forEach(e => kvSet('gc_push_subs__' + e, [{ endpoint: 'https://push.test/' + e, keys: { p256dh: 'x', auth: 'y' } }]));
   KV.delete('gc_automation_pause'); KV.delete('gc_datafull_report'); KV.delete('gc_datafull_prefs');
   kvSet('gc_autowins_log', JSON.stringify([]));
 }
@@ -195,10 +196,10 @@ reset();
 const mo = await at('2026-11-02T13:05:00Z', () => handler(sched()));
 const mj = JSON.parse(mo.body).morning || {};
 const to = SENT.mail.map(x => x.to.join(',')).sort();
-ok(JSON.stringify(to) === JSON.stringify(['nthomas@grayco-cs.com', 'office@grayco-cs.com', 'wjohnson@grayco-cs.com']), 'exactly one e-mail each to the two admins and the office', to);
+ok(JSON.stringify(to) === JSON.stringify(['ngray@grayco-cs.com', 'office@grayco-cs.com', 'wjohnson@grayco-cs.com']), 'exactly one e-mail each to the two admins and the office', to);
 ok(SENT.mail.every(x => x.subject === '🧾 Job data check: ' + FULL.needInfo + ' jobs need info — GrayCo CRM'), 'subject "🧾 Job data check: N jobs need info"', SENT.mail[0] && SENT.mail[0].subject);
 ok(SENT.mail.every(x => x.html.includes('https://crm.grayco-cs.com/#datafull') && x.html.includes(FULL.top[0].label) && x.html.includes('Most missing first')), 'it lists the top items and the most-missing jobs, with the link to the board');
-ok(PUSH.map(p => p.to).sort().join() === 'nthomas@grayco-cs.com,office@grayco-cs.com,wjohnson@grayco-cs.com' && PUSH.every(p => /^🧾 Job data check: \d+ jobs need info$/.test(p.payload.title)), 'one phone push each, same three people', PUSH.map(p => p.to));
+ok(PUSH.map(p => p.to).sort().join() === 'ngray@grayco-cs.com,office@grayco-cs.com,wjohnson@grayco-cs.com' && PUSH.every(p => /^🧾 Job data check: \d+ jobs need info$/.test(p.payload.title)), 'one phone push each, same three people', PUSH.map(p => p.to));
 ok(!SENT.mail.some(x => x.to.includes('sbiffle@grayco-cs.com')) && SENT.mail.every(x => x.to.every(e => /@grayco-cs\.com$/.test(e))), 'staff only — not the PM, never a customer');
 ok(SENT.twilio.length === 0, 'never a text');
 ok(!JSON.stringify(SENT.mail).includes(CARRIER) && !JSON.stringify(PUSH).includes(CARRIER), 'no carrier name in the e-mail or the push');
@@ -210,9 +211,9 @@ await at('2026-11-02T14:05:00Z', () => handler(sched()));
 ok(SENT.mail.length === 0 && PUSH.length === 0, 'a second run the same morning sends nothing (claimed once per day)');
 
 /* the people's own choice */
-reset(); kvSet('gc_datafull_prefs', JSON.stringify([{ email: 'nthomas@grayco-cs.com', mail: false }, { email: 'office@grayco-cs.com', push: false }]));
+reset(); kvSet('gc_datafull_prefs', JSON.stringify([{ email: 'ngray@grayco-cs.com', mail: false }, { email: 'office@grayco-cs.com', push: false }]));
 await at('2026-11-03T13:05:00Z', () => handler(sched()));
-ok(SENT.mail.map(x => x.to[0]).sort().join() === 'office@grayco-cs.com,wjohnson@grayco-cs.com' && PUSH.map(p => p.to).sort().join() === 'nthomas@grayco-cs.com,wjohnson@grayco-cs.com', 'each person\'s own choice is kept (e-mail off / push off)', { mail: SENT.mail.map(x => x.to[0]), push: PUSH.map(p => p.to) });
+ok(SENT.mail.map(x => x.to[0]).sort().join() === 'office@grayco-cs.com,wjohnson@grayco-cs.com' && PUSH.map(p => p.to).sort().join() === 'ngray@grayco-cs.com,wjohnson@grayco-cs.com', 'each person\'s own choice is kept (e-mail off / push off)', { mail: SENT.mail.map(x => x.to[0]), push: PUSH.map(p => p.to) });
 /* summer time: 12:05 UTC is 7:05 AM CDT */
 reset(); kvSet('gc_autowins_log', JSON.stringify([])); KV.delete('gc_datafull_prefs');
 await at('2026-07-07T12:05:00Z', () => handler(sched()));
@@ -275,7 +276,7 @@ async function browser(){
     ok(b && b.fix > 0 && b.na > 0 && b.pms > 2, 'every missing item has Fix and "N/A for this job"; a PM filter', b && { fix: b.fix, na: b.na, pms: b.pms });
     ok(b && !b.text.includes(CARRIER), 'no carrier name on the board');
     await c.page().screenshot({ path: SHOT });
-    const pm = await c.ev(() => { const sel = document.querySelector('#gc-df-ov select[data-df-f="pm"]'); const o = [...sel.options].find(x => /Steven/.test(x.textContent)); sel.value = o.value; sel.dispatchEvent(new Event('change', { bubbles: true })); return o.value; });
+    const pm = await c.ev(() => { const sel = document.querySelector('#gc-df-ov select[data-df-f="pm"]'); const o = [...sel.options].find(x => /Demo PM/.test(x.textContent)); sel.value = o.value; sel.dispatchEvent(new Event('change', { bubbles: true })); return o.value; });
     await H.sleep(600);
     const fpm = await c.ev(pm => [...document.querySelectorAll('#gc-df-ov .gc-df-job small')].map(x => x.textContent).every(t => t.includes('PM ' + pm.trim()) || t.includes('PM ' + pm)), pm);
     ok(fpm, 'filter by PM shows only that PM\'s jobs');
@@ -294,7 +295,7 @@ async function browser(){
     const fxs = await c.ev(() => { const f = document.getElementById('gc-df-fix'); return f ? { title: f.querySelector('.gc-df-fh b').textContent, input: (f.querySelector('.gc-df-in') || {}).getAttribute && f.querySelector('.gc-df-in').getAttribute('data-k') } : null; });
     ok(fx && fxs && fxs.input, 'Fix opens the right field (' + (fxs && fxs.title) + ' → ' + (fxs && fxs.input) + ')', { fx, fxs });
     if (fx && fxs) {
-      const val = { pm: 'Steven Biffle ', start: '2026-11-09', address: '42 Fixed Rd', contract: '18000' }[fx.k] || '2026-11-09';
+      const val = { pm: 'Demo PM ', start: '2026-11-09', address: '42 Fixed Rd', contract: '18000' }[fx.k] || '2026-11-09';
       await c.ev(v => { const i = document.querySelector('#gc-df-fix .gc-df-in'); if (i.tagName === 'SELECT') { const o = [...i.options].find(x => x.value && x.value.trim() === v.trim()) || [...i.options].find(x => x.value); i.value = o.value; } else i.value = v; document.querySelector('#gc-df-fix [data-df="fixsave"]').click(); }, val);
       await H.sleep(1200);
       const after = await c.ev(r => window._gcDataFull.check(r.pid).need.map(x => x.key), fx);

@@ -79,7 +79,8 @@ ok('5 SUPALL (owner 11/24: "all suppliers should see everything … every job"):
 const mj = SJ.find(j => j.id === 'J_MAT') || {};
 ok('6 the job: material list, quotable; SUPSCOPE (owner 11/24): the scope of work + its file (a download link); never the bid form lines', mj.materialList === '4 RTUs 10-ton\n4 curbs' && mj.quotable === true && (mj.tradeScopes || []).some(ts => ts.scope === 'HVAC SCOPE OF WORK' && (ts.files || []).some(f => f.name === 'HVAC Scope.pdf' && /^https:/.test(f.dataUrl || f.url || ''))) && JSON.stringify(r.b).indexOf('BID FORM LINE SECRET') < 0, mj);
 ok('7 plans: no invitation to bid (BIDVIS); the plan; not the labour-only job\'s', r.b.data['plans:J_MAT'].map(p => p.name).join() === 'M-101 Plan.pdf' && (r.b.data['plans:J_LAB'] || []).length === 0);
-ok('8 no bids (anyone\'s), no quotes yet; the PM\'s contact', r.b.data.bids.length === 0 && r.b.data.mquotes.length === 0 && r.b.data.users.some(u => u.id === 'st_owner' && u.phone));
+/* CONTACTPHONE2: an admin's / owner's phone is never handed to subs or suppliers — they reach the owner by message (msgOnly) */
+ok('8 no bids (anyone\'s), no quotes yet; the PM\'s contact (an admin: by message only, no phone)', r.b.data.bids.length === 0 && r.b.data.mquotes.length === 0 && r.b.data.users.some(u => u.id === 'st_owner' && u.msgOnly === true && !u.phone));
 
 /* ═══ a material quote ═══ */
 r = await call('tk-sup', { action: 'save', key: 'mquotes', upsert: [{ id: 'mq1', jobId: 'J_MAT', lines: [{ id: 'l1', desc: 'RTU 10 ton', qty: 4, unit: 'ea', unitPrice: 9500 }, { id: 'l2', desc: 'Curb', qty: 4, unit: 'ea', unitPrice: 450.5 }, { id: 'l3', desc: '' }], tax: 100, freight: 250, leadTime: '3 weeks', validUntil: DAY(30), total: 1 }] });

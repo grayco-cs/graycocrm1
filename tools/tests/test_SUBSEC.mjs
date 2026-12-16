@@ -85,6 +85,8 @@ global.fetch = async (url, init) => {
   let mm;
   if ((mm = /^\/storage\/v1\/object\/sign\/([^/]+)$/.exec(u.pathname))) { const b = JSON.parse(init.body); SIGNS.push(b.expiresIn); return res(200, (b.paths || []).map(p => ({ path: p, signedURL: '/object/sign/' + mm[1] + '/' + p + '?token=t' }))); }
   if (/^\/storage\/v1\/object\/upload\/sign\//.test(u.pathname)) return res(200, { url: '/object/upload/sign/x?token=up' });
+  /* patch PLANDL: file-url first reads the file's first 16 bytes (a missing / empty file → 410) — the store has the plan PDF */
+  if (m === 'GET' && /^\/storage\/v1\/object\/(?!sign\/|upload\/)/.test(u.pathname)) { const pdf = Buffer.from('%PDF-1.4\n%demo plan'); return Object.assign(res(206, '', { 'content-type': 'application/pdf', 'content-range': 'bytes 0-15/2048' }), { arrayBuffer: async () => pdf.buffer.slice(pdf.byteOffset, pdf.byteOffset + 16) }); }
   if (u.pathname.startsWith('/storage/v1/')) return res(200, []);
   const tm = /^\/rest\/v1\/([a-z_]+)$/.exec(u.pathname);
   if (tm) {
@@ -211,11 +213,13 @@ let fresh;
   const p1 = await bid(tP, 'save', { key: 'messages', upsert: [{ id: 'M-p', jobId: 'BJ2', text: 'hello GrayCo', fromUserId: 'u_pend' }], del: [] });
   ok('E2 confirmed but not approved: cannot send a message to staff (403), nothing stored', p1.st === 403 && !T.sp_rows.some(r => r.collection === 'messages'), p1);
   const l = await bid(tP, 'load', { keys: ['jobs', 'messages', 'bids'] }), l2 = await bid(tP, 'load', { keys: ['subdocs:u_rita'] });
-  ok('E3 … sees no private job (even one it was invited to), no messages, nobody else\'s papers', l.st === 200 && JSON.stringify(l.b).indexOf('Private Secret Tower') < 0 && !(l.b.data.messages || []).length && l2.st >= 400 && JSON.stringify(l2.b).indexOf('RITA-W9-SECRET') < 0, { l: l.b, l2 });
+  /* patch PORTALOPEN (owner 12/14): a confirmed sub not approved yet sees the jobs it was invited to and bids like an approved sub;
+     approval gates only the award. Messages to GrayCo and other people's papers stay closed. */
+  ok('E3 … sees the private job it was invited to (PORTALOPEN), no messages, nobody else\'s papers', l.st === 200 && JSON.stringify(l.b).indexOf('Private Secret Tower') >= 0 && !(l.b.data.messages || []).length && l2.st >= 400 && JSON.stringify(l2.b).indexOf('RITA-W9-SECRET') < 0, { l: l.b, l2 });
   const acts = await Promise.all([['file-url', { jobId: 'BJ2', fileRef: 'x' }], ['plans-zip', { jobId: 'BJ2' }], ['request-plans', { jobId: 'BJ2' }], ['matreq', {}], ['takeoffs', {}], ['bid-parts', { jobId: 'BJ2' }]].map(x => bid(tP, x[0], x[1])));
-  ok('E4 … plans, plan requests, material requests, takeoffs, bid parts: 403 "waiting for GrayCo to approve"', acts.every(x => x.st === 403), acts.map(x => x.st));
+  ok('E4 … plans, plan requests, material requests, takeoffs: not held for approval (PORTALOPEN); bid parts stay staff-only', acts.every(x => !/waiting for GrayCo to approve/.test((x.b && x.b.error) || '')) && acts[2].st === 200 && acts[5].st === 403, acts.map(x => [x.st, x.b && x.b.error]));
   const sb = await bid(tP, 'save', { key: 'bids', upsert: [{ id: 'B-p', jobId: 'BJ2', amount: 5 }], del: [] });
-  ok('E5 … cannot send a bid', sb.st === 403 && !row('bids/B-p'), sb);
+  ok('E5 … may send a bid (PORTALOPEN): not refused for approval — only the bid form\'s own checks', sb.st !== 403 && !/waiting for GrayCo to approve/.test((sb.b && sb.b.error) || ''), sb);
 }
 
 /* ── F. IDOR ── */

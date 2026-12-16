@@ -259,7 +259,7 @@ ok(rep === 403 || rep === 401, 'the report preview is refused to him', rep);
     const keys = [...document.querySelectorAll('#gc-sys-sys-mount [data-sys="tile"]')].map(b => b.getAttribute('data-k'));
     for (const k of keys) { window._setView('systems'); await new Promise(r => setTimeout(r, 700)); const b = document.querySelector('#gc-sys-sys-mount [data-k="' + k + '"]'); out.push({ k, to: '' }); if (!b) { out[out.length - 1].to = 'missing'; continue; }
       const v0 = localStorage.getItem('grayco_view'); b.click(); await new Promise(r => setTimeout(r, 900)); const v1 = localStorage.getItem('grayco_view'), dlg = document.querySelector('.gcsys-modal, [role="dialog"], #gc-lob');
-      if (!out[out.length - 1].to) out[out.length - 1].to = v1 !== v0 ? 'view ' + v1 : dlg ? 'dialog' : 'nothing'; if (dlg) { try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); dlg.remove(); } catch (e) {} } }
+      if (!out[out.length - 1].to) out[out.length - 1].to = v1 !== v0 ? 'view ' + v1 : dlg ? 'dialog' : 'nothing'; if (dlg) { try { const x = dlg.querySelector('[data-sys="close"]'); if (x) x.click(); else { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); dlg.remove(); } await new Promise(r => setTimeout(r, 200)); } catch (e) {} } }   /* close a tile's window with its own ✕ (as a person does) so the next tile is not left behind a half-closed one */
     window.open = o0; return out; });
   console.log('   systems tiles:', tl.map(x => x.k + '→' + x.to).join(' · '));
   ok(tl.length >= 15 && tl.every(x => x.to && x.to !== 'nothing' && x.to !== 'missing'), 'MMALL: every 🧭 GrayCo Systems tile opens its page or screen (' + tl.length + ')', tl.filter(x => !x.to || x.to === 'nothing' || x.to === 'missing'));

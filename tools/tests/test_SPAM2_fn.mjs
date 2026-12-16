@@ -320,7 +320,7 @@ const UNSURE = 'Hi GrayCo Construction Services, wanted to see if you would be o
     const page = fs.readFileSync(idx, 'utf8'), lib = fs.readFileSync(path.join(SRC, '_lib/salesguard.js'), 'utf8');
     const rules = t => t.slice(t.indexOf('/* RULES-BEGIN'), t.indexOf('/* RULES-END */'));
     ok(rules(page) === rules(lib) && rules(lib).indexOf('patch SPAM2') > 0, 'the CRM page carries the SPAM2 rules verbatim');
-    ok(page.indexOf("j('?list=1&screened=1')") > 0 && page.indexOf('🔒 Screened out') > 0 && page.indexOf('✅ Actually a lead') > 0, 'the 🧹 list shows the screened count + "Actually a lead"');
+    ok(page.indexOf("j('?list=1&screened=1')") > 0 && page.indexOf('🚫 Spam / solicitations: <b>') > 0 /* renamed from "🔒 Screened out" */ && page.indexOf("'>✅ Actually a lead<'") > 0, 'the 🧹 list shows the screened count + "Actually a lead"');
   }
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

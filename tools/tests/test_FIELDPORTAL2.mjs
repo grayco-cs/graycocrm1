@@ -70,7 +70,7 @@ try {
   // calls not available → the reason, not a dead button
   CAP.fc = { ok: true, ready: false, myPhone: '', paused: false, why: 'Calls from the GrayCo number need Twilio set up (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM on Netlify).' };
   await O.ev(() => window._gcFP2 && 0); await O.ev(() => { /* forget the cached status */ });
-  await O.page().reload(); await H.waitFor(O, () => typeof window._gcJobDashboard === 'function' && (window._crm && window._crm.projects || []).length > 0, null, 60000); await sleep(3000);
+  await O.page().reload({ waitUntil: 'domcontentloaded', timeout: 120000 }); await H.waitFor(O, () => typeof window._gcJobDashboard === 'function' && (window._crm && window._crm.projects || []).length > 0, null, 60000); await sleep(3000);
   await O.ev(() => { document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[href^="tel:"],a[href^="sms:"]'); if (a) e.preventDefault(); }); document.querySelectorAll('#_gcJobPick').forEach(o => o.remove()); window._gcJobDashboard('P1'); }); await sleep(1500);
   await O.page().locator('#_gcJobDash a[href^="tel:"]').first().tap(); await sleep(1000);
   ch = await O.ev(() => { const g = document.querySelector('.gcfp-sheet [data-from="grayco"]'); return { dis: g && g.disabled, why: g && g.innerText }; });

@@ -19,15 +19,17 @@ import { pathToFileURL } from 'url';
 import { createRequire } from 'module';
 import fs from 'fs';
 const SPD = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const HARNESS = process.env.GC_HARNESS || SPD + '/wME/harness.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/slice0/harness_seed.mjs';   /* the shared harness + mclick (was an old session's wME/harness.mjs) */
 const Hm = await import(pathToFileURL(HARNESS).href);
-const { computer, sleep, waitFor, cset, cget, signIn, mclick, broadcast, cloud, ACCOUNTS } = Hm;
+const { computer, sleep, waitFor, cset, cget, signIn, mclick, cloud, ACCOUNTS } = Hm;
+/* the shared harness has no realtime push (the CRM polls the cloud): an "old computer's" write is the cloud row itself, seen on the next poll */
+const broadcast = Hm.broadcast || (() => {});
 const { chromium } = createRequire(HARNESS)('playwright');
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_LEADBULK.mjs <dir with index.html>'); process.exit(2); }
 const SHOTS = process.env.GC_SHOTS || '';
 const shared = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
-chromium.launch = async () => ({ newContext: o => shared.newContext(o), close: async () => {} });
+chromium.launch = async () => ({ newContext: o => shared.newContext(o), close: async () => {}, isConnected: () => shared.isConnected() });   /* the shared harness asks isConnected() */
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 600) : '')); } };
 
 /* ── part 0 (no browser): the Lead Inbox import (importItems / fromItem, lifted out of index.html as it is, the way
@@ -207,7 +209,7 @@ try {
   const k2 = await A.ev(() => (window._gcLeadsHubKit.all().find(l => l.id === 'LCC_PRJbulkdemo') || {}).leadKind);
   ok(k2 === 'Commercial', 'an older copy (residential) from the cloud does not flip it back', k2);
   /* reload */
-  await pa.reload(); await sleep(9000); await toLeads(A);
+  await pa.reload({ waitUntil: 'domcontentloaded', timeout: 120000 }); await sleep(9000); await toLeads(A);
   ok(!(await has(A, 'LB_a1')) && !(await has(A, 'LB_a2')) && !(await has(A, 'LB_a3')) && (await has(A, 'LB_job')), 'after a reload: the 3 stay deleted, the job-linked lead is there');
   await openLead(A, 'LCC_PRJbulkdemo');
   di = await drawerInfo(A);

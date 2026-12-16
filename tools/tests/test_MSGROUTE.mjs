@@ -107,8 +107,10 @@ try {
   console.log('1. 💬 Messages as the owner');
   const A = await open(ADM);
   const un = await txt(A, '.gc-qa-unsorted'), bids = await txt(A, '.gcmr-bids');
-  ok(/Unsorted — pick a job \(2\)/.test(un) && /Old note saved without a job/.test(un) && /Do you do gutters/.test(un), '📥 Unsorted keeps the 2 messages with no job (Pick a job / Move)', un.slice(0, 400));
-  ok(!/Demo Hunting Club|Demo School|Demo Lodge|Answered Demo Builders/.test(un), 'bid-site messages are not in Unsorted', un.slice(0, 400));
+  /* the Unsorted picker now lists leads too ("pick a job or lead"): the bid-site check reads the cards without the picker's options */
+  const unCards = await A.ev(() => { const e = document.querySelector('.gc-qa-unsorted'); if (!e) return ''; const c = e.cloneNode(true); c.querySelectorAll('select, option, datalist').forEach(x => x.remove()); return c.textContent.replace(/\s+/g, ' '); });
+  ok(/Unsorted — pick a job( or lead)? \(2\)/.test(un) && /Old note saved without a job/.test(un) && /Do you do gutters/.test(un), '📥 Unsorted keeps the 2 messages with no job (Pick a job / Move)', un.slice(0, 400));
+  ok(!/Demo Hunting Club|Demo School|Demo Lodge|Answered Demo Builders/.test(unCards), 'bid-site messages are not in Unsorted', unCards.slice(0, 400));
   ok(/Bid jobs/.test(bids) && /Bid: Demo School Athletics \(1/.test(bids) && /Bid: Demo Hunting Club \(2/.test(bids) && /Bid: Demo Lodge \(1/.test(bids), '"🏗 Bid jobs": Bid: <title> threads (the question and its answer together)', bids.slice(0, 600));
   ok(await A.ev(() => !!document.querySelector('[data-mr-grp="j:jC"] [data-mr-act="lead"]') && !!document.querySelector('[data-mr-grp="j:jA"] [data-mr-act="bidopen"][data-mr-job="jA"]')), 'a bid job linked to a CRM lead has 📋 Open lead; each has 🏗 Open in Bid portal');
   ok(/For you \(\d\)/.test(await txt(A, '.gcjm-fy')), '🔔 For you still on top');
@@ -178,7 +180,7 @@ try {
   const ap = REC.approvals[0] || {}; if (!ap.kind) console.log('    box:', await txt(A, '[data-mr-box="SMS_U"]'));
   ok(ap.kind === 'msg_reply' && ap.channel === 'sms' && ap.to === '9015550177' && /Tuesday/.test(ap.html) && REC.texts.length === 0, 'an approvals item (sms), nothing texted', { ap, texts: REC.texts.length });
   await sleep(2600);
-  ok(/Unsorted — pick a job \(2\)/.test(await txt(A, '.gc-qa-unsorted')) && /🛡 Reply by Wesley Johnson waits on ✅ Approvals/.test(await A.ev(() => ([...document.querySelectorAll('.gc-qa-urow')].find(x => /gutters/.test(x.innerText)) || {}).innerText || '')), 'the reply note is on the text\'s card (not a new Unsorted item): "🛡 Reply by … waits on ✅ Approvals"');
+  ok(/Unsorted — pick a job( or lead)? \(2\)/.test(await txt(A, '.gc-qa-unsorted')) && /🛡 Reply by Wesley Johnson waits on ✅ Approvals/.test(await A.ev(() => ([...document.querySelectorAll('.gc-qa-urow')].find(x => /gutters/.test(x.innerText)) || {}).innerText || '')), 'the reply note is on the text\'s card (not a new Unsorted item): "🛡 Reply by … waits on ✅ Approvals"');
   /* the job thread: a customer text bubble has ↩ Reply too */
   await A.ev(() => window._gcOpenJobMessages('P1'));
   await H.waitFor(A, () => !!document.querySelector('#_gcJobMsgOv [data-mr-bar="SMS_P1"] [data-mr-act="reply"]'), null, 8000);

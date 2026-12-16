@@ -15,7 +15,7 @@ const BUILD = path.resolve(process.argv[2] || path.join(HERE, '../..'));
 let pass = 0, fail = 0; const ok = (c, m, i) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 500) : '')); } };
 
 let JSDOM;
-for (const p of [process.env.JSDOM_DIR, 'jsdom', '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules/jsdom'].filter(Boolean)) {
+for (const p of [process.env.JSDOM_DIR, 'jsdom', (await import('./lib/slice1/libs.mjs')).lib('jsdom') /* npm copy (was an old session folder) */].filter(Boolean)) {
   try { ({ JSDOM } = require(p)); break; } catch (e) {}
 }
 if (!JSDOM) { console.error('jsdom not found (npm i jsdom, or JSDOM_DIR=…)'); process.exit(2); }

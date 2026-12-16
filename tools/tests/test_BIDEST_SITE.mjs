@@ -39,7 +39,7 @@ job('J1', { title: 'Auditorium HVAC Demo', address: 'Demo City, TN',
 job('J2', { title: 'Residential Demo', projectType: 'residential' });
 putRow('plans', 'J1', { items: [{ name: 'Invitation to Bid.pdf', fileRef: 'staff/x/itb.pdf' }, { name: 'M-101 HVAC Plan.pdf', fileRef: 'staff/x/m101.pdf' }, { name: 'Addendum 1.pdf', fileRef: 'staff/x/a1.pdf' }] }, { job_id: 'J1' });
 
-const { chromium } = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+const { chromium } = require(path.join(process.env.NODE_PATH || '/opt/node22/lib/node_modules', 'playwright')  /* MISSING FILE: the old scratch node_modules is gone */);
 const browser = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
 const errs = [];
 const page = async ctx => { const p = await ctx.newPage(); p.on('pageerror', e => errs.push(String(e.message).slice(0, 200))); await p.goto('https://bids.test/'); return p; };

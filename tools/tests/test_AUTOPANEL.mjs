@@ -15,7 +15,7 @@
 //   B. Browser (GC_NO_BROWSER=1 skips): see the bottom of this file.
 // Exit 0 = PASS.
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url'; import { createRequire } from 'module';
-const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
+const SP = (process.env.TMPDIR || '/tmp') /* MISSING FILE: old scratch dir gone; output goes to the temp dir */;
 const BUILD = process.argv[2] && path.resolve(process.argv[2]);
 const MIRROR = process.argv[3] || (fs.existsSync(SP + '/wUPG/mirror/rows.json') ? SP + '/wUPG/mirror/rows.json' : '');
 if (!BUILD) { console.error('usage: node test_AUTOPANEL.mjs <build-dir> [mirror.json]'); process.exit(2); }

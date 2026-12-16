@@ -53,6 +53,12 @@ global.fetch = async function(url, init = {}){
 };
 require(path.join(SRC, '_lib/pause.js')).install();
 const W = require(path.join(SRC, '_lib/welcome.js'));
+/* APPRINBOX (owner 12/13): every welcome.js send is ALWAYS a ✅ Approvals card, and GOLIVE2 (owner 12/4) makes every automatic customer send
+   in January 2027 a card. Section 0 checks that; the rest of this test is about WHAT each message says and WHEN it would go — the message
+   an admin approves is sent exactly as built — so from section 1 on the cards are "approved" (both gates off: a January end on the go-live
+   day + no always-card kind). */
+const GL = require(path.join(SRC, '_lib/golive.js')), AC0 = GL.alwaysCardOf; let CARDS = true;
+GL.alwaysCardOf = k => CARDS ? AC0(k) : '';
 const SA = require(path.join(SRC, '_lib/smsalert.js'));
 const CQ = require(path.join(SRC, '_lib/custquiet.js'));
 const P = require(path.join(SRC, '_lib/pause.js'));
@@ -74,6 +80,7 @@ let projects = [], customers = [], leads = [], schedule = [];
 function save(){ setKv('projects', projects); setKv('customers', customers); setKv('leads', leads); setKv('schedule', schedule); }
 function world(){
   KV.clear(); SMS.length = 0; MAIL.length = 0; PORTAL.length = 0; OFF = { text: {}, email: {} };
+  if (!CARDS) setKv('gc_golive', { cutoff: { date: '2027-01-01', januaryEnd: '2027-01-01' } });   /* see CARDS above */
   setKv('users', USERS); setKv('gc_automation_pause', { on: true }); setKv('gc_sms_state', { optout: {} }); setKv('gc_job_messages', []);
   customers = [
     { id: 'C-old', name: 'Ellen Oldham', type: 'homeowner', phone: '9015557100', email: 'ellen@example.com', created: '2026-05-01' },
@@ -94,12 +101,23 @@ function addAppt(id, o){ schedule.push(Object.assign({ id, title: '🏠 Site vis
 const run = async () => { save(); P.reset(); return W.tick({}); };
 
 (async () => {
+  console.log('0. APPRINBOX: a welcome is a ✅ Approvals card — nothing goes by itself');
+  world(); T = CT('2027-02-10 10:00'); setKv('gc_automation_pause', { on: false });
+  addCust('C-0', 'Cy Card', '9015557001', 'cy@example.com', 'homeowner');
+  addJob('P-0', 'Card Kitchen', 'C-0', 'bidding', { pm: 'Pat Miller' });
+  await run(); T += 60e3;
+  addAppt('S-0', { pid: 'P-0', date: '2027-02-12', time: '14:30', address: '9 Oak St', assignee: 'Pat Miller', assigneeEmail: EM.pat, by: 'Pat Miller' });
+  let r = await run();
+  const cq = (getKv('gc_approval_queue') || []).filter(x => x && x.kind === 'customer_welcome' && x.status === 'waiting');
+  ok(!SMS.length && !MAIL.length && cq.some(x => x.channel === 'sms' && /Welcome to GrayCo!/.test(x.text)) && cq.some(x => x.channel === 'email'), 'the welcome text + e-mail wait on ✅ Approvals cards (customer_welcome), nothing sent', { SMS: SMS.length, MAIL: MAIL.length, cq: cq.map(x => [x.channel, x.title]) });
+  CARDS = false; GL.resetCutoff && GL.resetCutoff();
+
   console.log('1. data-entry mode on → nothing, and no backlog when it goes off');
   world(); T = CT('2026-12-30 10:00');
   addCust('C-de', 'Dana Early', '9015557200', 'dana@example.com', 'homeowner');
   addJob('P-de', 'Early Bath', 'C-de', 'estimating');
   addAppt('S-de', { pid: 'P-de', date: '2027-01-06', time: '10:00', address: '1 Early St', assignee: 'Pat Miller', assigneeEmail: EM.pat });
-  let r = await run();
+  r = await run();
   ok(r.paused && !SMS.length && !MAIL.length, 'data-entry on: the appointment + estimating job → nothing sent', r);
   T = CT('2027-01-01 00:10'); setKv('gc_automation_pause', { on: false });
   r = await run();

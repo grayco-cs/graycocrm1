@@ -12,16 +12,16 @@
 import { pathToFileURL } from 'url';
 import { createRequire } from 'module';
 const SPD = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/slice0/harness_seed.mjs';   /* the shared harness + mclick (the old harness had it) */
 const { computer, sleep, waitFor, cset, cget, signIn, mclick } = await import(pathToFileURL(HARNESS).href);
-const { seedDemo } = await import(pathToFileURL(process.env.GC_DEMO_SEED || SPD + '/wDEMO/seed.mjs').href);
+const { seedDemo } = await import(pathToFileURL(process.env.GC_DEMO_SEED || process.cwd() + '/tools/tests/lib/slice0/seed_demo.mjs' /* the shared made-up seed (was an old session's wDEMO/seed.mjs) */).href);
 const { chromium } = createRequire(HARNESS)('playwright');
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_LEADSUI.mjs <dir with index.html>'); process.exit(2); }
 const SHOTS = process.env.GC_SHOTS || '';
 const IDLE = +(process.env.GC_IDLE || 60);
 const shared = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
-chromium.launch = async () => ({ newContext: o => shared.newContext(o), close: async () => {} });
+chromium.launch = async () => ({ newContext: o => shared.newContext(o), close: async () => {}, isConnected: () => shared.isConnected() });   /* the shared harness asks isConnected() */
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 500) : '')); } };
 const T = {};
 
@@ -274,7 +274,7 @@ try {
   if (SHOTS) await pa.screenshot({ path: SHOTS + '/desktop_list.png' });
   /* a reload: still deleted, opens on All again */
   await mclick(pa, '#gc-leads-hub [data-gclu-chip="bids"]'); await sleep(300);
-  await pa.reload(); await sleep(9000);
+  await pa.reload({ waitUntil: 'domcontentloaded', timeout: 120000 }); await sleep(9000);
   await toLeads(A, false); await sleep(2500);
   ok((await viewOn(A)) === 'list' && JSON.stringify(await chipOn(A)) === '["all"]', 'after a reload: List and All again (no filter remembered)');
   ok(!(await A.ev(() => window._gcLeadsHubKit.all().some(l => l.id === 'L_over'))) && !(await rows(A)).includes('L_over'), 'after a reload: the deleted lead stays deleted');

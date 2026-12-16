@@ -22,14 +22,17 @@ const H = await import(pathToFileURL(HARNESS).href);
 const { lobbyFn } = await import(pathToFileURL(path.join(path.dirname(new URL(import.meta.url).pathname), 'lobby_fn_mock.mjs')).href);
 const build = process.argv[2] && path.resolve(process.argv[2]);
 if (!build) { console.error('usage: node test_TVFIX.mjs <build-dir>'); process.exit(2); }
-const MIRROR = process.env.MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
-const SHOTS = process.env.SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/';
+const MIRROR = process.env.MIRROR || (await import('./lib/slice3/fake_mirror.mjs')).fakeMirrorFile('TVFIX', Date.parse(process.env.DAY || '2026-10-30T19:00:00Z'))   /* made-up data — never a real-data mirror */;
+const SHOTS = process.env.SHOTS || (await import('./lib/slice3/paths.mjs')).shots('TVFIX') + '/';
 const DAY = process.env.DAY || '2026-10-30T19:00:00Z';
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 700) : '')); } };
 const sleep = H.sleep;
 const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));
 H.resetCloud(); for (const r of rows) H.cloud.set(r.key, { key: r.key, value: r.value !== undefined ? r.value : r.v, updated_at: r.updated_at });
 H.cset('gc_tv_goals', { reviews: 5, jobs: 6, leads: 25, at: '2026-10-01T12:00:00Z', by: 'test' });
+/* the second owner's sign-in (made-up account, password "pw") — the shared harness has no such account */
+if (!H.ACCOUNTS['nthomas@grayco-cs.com']) H.ACCOUNTS['nthomas@grayco-cs.com'] = { id: 'u-nthomas', name: 'Nick Thomas', role: 'admin' };
+H.cset('users', (H.cget('users') || []).concat([{ id: 'u7', name: 'Nick Thomas', email: 'nthomas@grayco-cs.com', role: 'Admin', payType: 'owner', active: true }]));
 const V = k => { let v = H.cloud.get(k) && H.cloud.get(k).value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) {} } return v; };
 const F = lobbyFn(build, H.cloud, tok => { const m = /^utok-(u-[a-z]+)-/.exec(tok); if (!m) return ''; return Object.keys(H.ACCOUNTS).find(k => H.ACCOUNTS[k].id === m[1]) || ''; });
 
@@ -62,7 +65,7 @@ async function device(name, w, h, html){
 }
 async function signInAt(c, email, url){
   const p = c.page(); await p.goto(url || 'https://app.local/index.html'); await p.waitForSelector('#gc-auth-email', { timeout: 60000 }); await sleep(1500);
-  for (let i = 0; i < 5; i++) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(H.ACCOUNTS[email].pw); await sleep(300); if ((await p.locator('#gc-auth-email').inputValue()) === email) break; }
+  for (let i = 0; i < 5; i++) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(H.ACCOUNTS[email].pw || 'pw'); await sleep(300); if ((await p.locator('#gc-auth-email').inputValue()) === email) break; }
   const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
 }
 const tvs = c => c.page().evaluate(() => ({ nw: !!document.getElementById('gc-otv'), old: !!document.getElementById('gc-a8-tv') }));

@@ -22,7 +22,7 @@
 // Exit 0 = PASS.
 import fs from 'fs'; import path from 'path'; import os from 'os'; import zlib from 'zlib'; import { pathToFileURL } from 'url';
 import { createRequire } from 'module'; import { execFileSync } from 'child_process';
-const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
+const SP = (process.env.TMPDIR || '/tmp') /* MISSING FILE: old scratch dir gone; output goes to the temp dir */;
 const H = await import(pathToFileURL(process.env.GC_HARNESS || SP + '/wUPG/harness.mjs').href);
 const { computer, signIn, sleep, cloud, ACCOUNTS, waitFor, broadcast } = H;
 const HERE = path.dirname(new URL(import.meta.url).pathname);

@@ -5,7 +5,7 @@
 // COI request; the lien switch OFF by default, deadlines when on; the CO nudge once; the Job tools buttons; no page
 // errors; no new timers. Then (when the read-only mirror is there, OFFFEAT_MIRROR=<kvnow.json>) the Collections total on
 // the real data = Accounting's ($386,364.72 on 12 invoices when this was written). The mirror is never committed.
-import { computer, sleep, SP, seedCloudFromBackup, waitFor, resetCloud, ACCOUNTS, cset, cget } from './lib/wN/harness_N.mjs';
+import { computer, sleep, seedMadeUp, waitFor, resetCloud, ACCOUNTS, cset, cget, signIn as hSignIn } from './lib/slice2/hx.mjs';
 import fs from 'fs';
 const build = process.argv[2] || '.', email = 'wjohnson@grayco-cs.com';
 const MIRROR = process.env.OFFFEAT_MIRROR || ''   /* optional: only when someone passes a mirror (no old session folder) */;
@@ -67,14 +67,10 @@ async function mockFns(c){
     return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(out) });
   });
 }
-async function signIn(c){
-  const p = c.page();
-  await p.goto('https://app.local/index.html'); await sleep(2500);
-  if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw); await sleep(300); await p.locator('#gc-auth-submit').click(); }
-}
+async function signIn(c){ await hSignIn(c, email); }   /* the harness signs in (its accounts carry no passwords any more) */
 
 /* ══════ part 1: seeded data ══════ */
-resetCloud(); seedCloudFromBackup(SP + '/GrayCo_CLEAN_DATA_2026-10-16.json');
+resetCloud(); seedMadeUp();   /* made-up company rows — never the company backup (CLAUDE.md: tests use made-up data only) */
 cset('invs', arrOf(cget('invs')).concat(OFFI));
 cset('projects', arrOf(cget('projects')).concat(OFFP));
 cset('subs', arrOf(cget('subs')).concat(OFFS)); cset('vendors', arrOf(cget('vendors')).concat(OFFS));

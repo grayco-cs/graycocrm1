@@ -10,7 +10,8 @@ import fs from 'fs';
 import crypto from 'crypto';
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(new URL(import.meta.url).pathname);
-const SRC = path.resolve(process.argv[2] || path.join(HERE, '../../netlify/functions'));
+let SRC = path.resolve(process.argv[2] || path.join(HERE, '../../netlify/functions'));
+if (fs.existsSync(path.join(SRC, 'netlify/functions'))) SRC = path.join(SRC, 'netlify/functions');   // the nightly runner passes the repo folder
 const TOKEN = 'fake-twilio-token-sb';
 Object.assign(process.env, { SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_KEY: 'svc-test', RESEND_API_KEY: 're-test', OWNER_EMAILS: 'owner@grayco-cs.com', BID_ALERT_TO: '',
   TWILIO_ACCOUNT_SID: 'ACtest', TWILIO_AUTH_TOKEN: TOKEN, TWILIO_FROM: '+19015550000', CRM_URL: 'https://crm.grayco-cs.com', WEBSITE_ZAPIER_KEY: 'zap-test', LEAD_KEY_THUMBTACK: 'ri-test' });
@@ -173,7 +174,7 @@ const tedLead = { id: 'LI-40569a6f62ec9c86', type: 'insurance', leadKind: 'Insur
   let st = staffSms(); ok(st.length >= 2 && st.every(x => /^🚨 GrayCo EMERGENCY: Ann Real/.test(x.Body)), 'real emergency → 🚨 text to Nick + Wesley (night)', st.map(x => x.Body));
   const link = (/Block: (https:\/\/\S+)/.exec(st[0] && st[0].Body || '') || [])[1] || '';
   const lm = /\?sgb=(\d{10})\.([A-Za-z0-9]+)$/.exec(link);
-  ok(!!lm && lm[1] === '9015550142' && SG.sigOk(lm[1], lm[2]) && !SG.sigOk('9015550143', lm[2]) && st[0].Body.length <= 300, 'the alert text has a signed one-tap block link (≤ 300 chars)', st[0] && st[0].Body);
+  ok(!!lm && lm[1] === '9015550142' && SG.sigOk(lm[1], lm[2]) && !SG.sigOk('9015550143', lm[2]) && st[0].Body.length <= 480, 'the alert text has a signed one-tap block link (LEADINFO 12/10 adds what they said + the source: ≤ 480 chars, the link whole)', st[0] && st[0].Body);
   /* a normal daytime estimate → a normal lead (no emergency) */
   world(); T = DAY;
   r = await web({ type: 'estimate', name: 'Bo Est', email: 'bo@example.com', phone: '(901) 555-0150', message: 'need an estimate for a roof' });
@@ -193,7 +194,8 @@ const tedLead = { id: 'LI-40569a6f62ec9c86', type: 'insurance', leadKind: 'Insur
     text: 'Local Services By Google\n\nYour Customer ID: 555-434-6278\n\nNew event\n\nNew call from a potential customer\n\nA potential customer called you on 11/10/2026 at 2:31 PM.\n\nView Details', messageId: '<lsacall@x>' });
   const lc = inbox().find(x => /Google LSA caller \(2:31 PM\)/.test(JSON.stringify(x)));
   ok(r.lead && !!lc && !byPhone('5554346278'), 'LSA call e-mail → a lead "Google LSA caller (2:31 PM)", never GrayCo\'s Customer ID as a phone', { r, ids: inbox().map(x => x.title) });
-  st = staffSms(); ok(st.length === 2 && st.every(x => /Google LSA call to the office/.test(x.Body)), 'LSADIRECT (owner 11/19, replaces LSAVET): an LSA call with no number → Wesley and Nick are texted at once', { st: st.map(x => x.Body), al: JSON.stringify(r.alerts).slice(0, 1500) });
+  /* TEXTRULES (owner 12/11, after LSADIRECT): an Owner is texted a new lead only when it is assigned to them — a new LSA call nobody has → the CRM (+ the office To-Do below), no Owner text */
+  st = staffSms(); ok(st.length === 0 && /ownerNotAssigned/.test(JSON.stringify(r.alerts || {})), 'TEXTRULES: an LSA call nobody has yet → no Owner text (the CRM)', { st: st.map(x => x.Body), al: JSON.stringify(r.alerts).slice(0, 1500) });
   ok((() => { let v = getKv('gc_office_tasks'); if (typeof v === 'string') v = JSON.parse(v); return Array.isArray(v) ? v : []; })().some(x => x && /^LSAIN_/.test(x.id) && x.kind === 'lsa_intake' && !x.done), 'LSAINTAKE: an office To-Do "📞 Google call — fill in the lead" (it holds nothing up)', getKv('gc_office_tasks'));
   process.env.OWNER_EMAILS = OE0;
   /* LSAPHONE (owner 11/10): the office phone logged the call (Twilio) → the caller's number is on the lead and in the text */
@@ -202,7 +204,7 @@ const tedLead = { id: 'LI-40569a6f62ec9c86', type: 'insurance', leadKind: 'Insur
   r = await WEB.fromEmail({ from: { email: 'wjohnson@grayco-cs.com', name: 'Wesley' }, subject: 'Fwd: New call from a potential customer',
     text: '---------- Forwarded message ---------\nFrom: Local Services by Google <localservices-noreply@google.com>\nDate: Tue, Nov 10, 2026 at 3:33 PM\n\nYour Customer ID: 555-434-6278\nNew call from a potential customer\nA potential customer called you on 11/10/2026 at 3:31 PM.\nView Details', messageId: '<lsacall2@x>' });
   ok(r.lead && !!byPhone('9015550778'), 'LSA call e-mail + the office call log → the lead has the caller\'s number (the nearest call: 3:31:30 PM Central)', { r, ids: inbox().map(x => [x.title, x.phone]) });
-  st = staffSms(); ok(st.length === 2 && st.every(x => /\(901\) 555-0778/.test(x.Body)), 'LSADIRECT: with the number from the call log → the text carries it at once', st.map(x => x.Body));
+  st = staffSms(); ok(st.length === 0, 'TEXTRULES: still no Owner text for an unassigned lead (the number is on the lead, above)', st.map(x => x.Body));
   process.env.OWNER_EMAILS = OE0;
 
   /* WEBTEXT + ONELEAD (owner 11/10): a website lead with a cell gets the auto text; their answer is THAT lead — no second lead, no new-lead text */
@@ -266,7 +268,8 @@ const tedLead = { id: 'LI-40569a6f62ec9c86', type: 'insurance', leadKind: 'Insur
   ok(!r.salesblock && r.newLead && !r.route.urgent && !emergMail().length, '"need an estimate for a roof" → a normal lead', r.route);
   world(); T = DAY;
   r = await sms('9015553101', 'this is State Farm adjuster about claim 55-12');
-  ok(!r.salesblock && r.newLead && smsTo('9015553101').length >= 1, 'a State Farm adjuster → not filtered: a lead, answered', r);
+  /* TEXTROUTE: a number not on file is first asked which project (one automatic answer) — the lead is made from the answer */
+  ok(!r.salesblock && (r.newLead || r.menu === 'which_project') && (smsTo('9015553101').length >= 1 || (r.reply && r.reply.ok)), 'a State Farm adjuster → not filtered: answered (TEXTROUTE: "which project?" for a number not on file)', r);
   world(); T = NIGHT;
   r = await sms('9015553102', 'URGENT please call me back asap');
   ok(!r.salesblock && !r.route.urgent && !emergMail().length && !staffSms().some(x => /EMERGENCY/.test(x.Body)) && !tasks().some(t => t.prio === 'urgent'), 'night: "urgent" / "call me back" alone → no emergency e-mail, 🚨 text or urgent to-do', { m: MAIL.map(x => x.subject), t: tasks().map(x => x.prio) });
@@ -390,7 +393,7 @@ const tedLead = { id: 'LI-40569a6f62ec9c86', type: 'insurance', leadKind: 'Insur
   nonEm.forEach(([k, t]) => ok(!DAYS.test(t), 'no day promise: ' + k, t));
   const portalSrc = fs.readFileSync(path.resolve(SRC, '../../portal.html'), 'utf8');
   const lits = [...portalSrc.matchAll(/'((?:[^'\\\n]|\\.){4,})'|"((?:[^"\\\n]|\\.){4,})"|>([^<>{}\n]{6,})</g)].map(m => m[1] || m[2] || m[3]);
-  const FACT = /works for 10 minutes|^Today$|reminder every 15 days|CANCELLATION/;   /* a code's expiry, a label, the reminder cadence, the contract's legal terms */
+  const FACT = /works for 10 minutes|^Today$|reminder every 15 days|CANCELLATION|Ends in 15 minutes/;   /* + the staff "view as the customer" preview's own time limit (staff-only, a fact) */   /* a code's expiry, a label, the reminder cadence, the contract's legal terms */
   const bad = [...new Set(lits.filter(t => DAYS.test(t) && !FACT.test(t)))];
   ok(!bad.length, 'portal.html: no day / time promise in any customer text', bad);
   ok(/Your Project Manager will be with you shortly/.test(portalSrc), 'portal "Report an issue": "will be with you shortly"');
@@ -412,8 +415,8 @@ const tedLead = { id: 'LI-40569a6f62ec9c86', type: 'insurance', leadKind: 'Insur
   await web({ type: 'storm', name: 'Dee Plain', email: 'dee@example.com', phone: '(901) 555-0195', message: 'Can someone look at my gutters' });
   let fm = MAIL.find(x => [].concat(x.to || []).indexOf('dee@example.com') >= 0);
   ok(fm && !TIME.test(plain(fm.html)) && !/storm/i.test(plain(fm.html)) && !firstMail().length, 'end to end: the lead\'s first e-mail (LEAD_FIRST_EMAIL=now, sent at once) has no time promise, no assumed topic', fm && plain(fm.html));
-  await web({ type: 'storm', name: 'Eve Wet', email: 'eve@example.com', phone: '(901) 555-0196', message: 'water everywhere in the kitchen' });
-  fm = MAIL.find(x => [].concat(x.to || []).indexOf('eve@example.com') >= 0); delete process.env.LEAD_FIRST_EMAIL;
+  await web({ type: 'storm', name: 'Eve Wet', email: 'eve@example.net' /* APPRFAST 12/11: the same business domain within 30 days joins the open lead → another domain */, phone: '(901) 555-0196', message: 'water everywhere in the kitchen' });
+  fm = MAIL.find(x => [].concat(x.to || []).indexOf('eve@example.net') >= 0); delete process.env.LEAD_FIRST_EMAIL;
   ok(fm && /right away/.test(plain(fm.html)), 'end to end: an emergency first e-mail keeps "right away"', fm && plain(fm.html));
   SMS.length = 0;
   await sms('9015550197', 'need an estimate for a roof');

@@ -6,7 +6,8 @@
 //  · the repair card lists the 10 jobs, ROTC pre-ticked with its note, and "Put back" goes through _gcxPatchJob with a log line
 import fs from 'fs'; import vm from 'vm'; import path from 'path'; import { fileURLToPath } from 'url';
 const here = path.dirname(fileURLToPath(import.meta.url));
-const file = process.argv[2] || path.join(here, '..', '..', 'index.html');
+let file = process.argv[2] || path.join(here, '..', '..', 'index.html');
+if (fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');   // the nightly runner passes the repo folder
 const html = fs.readFileSync(file, 'utf8');
 const grab = id => { const m = html.match(new RegExp('<script id="' + id + '">([\\s\\S]*?)<\\/script>')); if (!m) throw new Error('no script ' + id); return m[1]; };
 let pass = 0, fail = 0;
@@ -92,7 +93,7 @@ vm.runInContext(grab('gc-patch-statusfix'), c2);
 let pend = w2._gcStatusFixPending();
 const st = pend.filter(x => x.f === 'status');
 ok(st.length === 10 && st.every(x => x.tick), 'card: the 10 jobs with 10/29 → now status, all pre-ticked', st.length);
-ok(st.find(x => x.id === 'PRJ0sx249j6n8v').note && /Wesley Johnson/.test(st.find(x => x.id === 'PRJ0sx249j6n8v').note), 'card: ROTC Cordova shows who set Active (owner can untick)');
+ok(st.find(x => x.id === 'PRJ0sx249j6n8v').note && /by an owner/.test(st.find(x => x.id === 'PRJ0sx249j6n8v').note), 'card: ROTC Cordova shows who set Active — by role ("an owner"), never a person\'s name (owner can untick)');
 ok(pend.filter(x => x.f !== 'status').every(x => !x.tick) && pend.some(x => x.f === 'contract' && x.id === 'PRJf570wdyf36b'), 'card: the other fields the same saves changed are listed unticked');
 const r = await w2._gcStatusFixPutBack(st.filter(x => x.id !== 'PRJ0sx249j6n8v'));
 ok(r.ok === 9 && r.fail === 0, 'Put back (ROTC unticked): 9 jobs written', r);

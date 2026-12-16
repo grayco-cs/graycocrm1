@@ -5,7 +5,8 @@
 // by PAYREPLACE. (3) the patched index.html carries the Edit wiring. Made-up people.
 import fs from 'fs'; import vm from 'vm'; import path from 'path'; import { fileURLToPath } from 'url';
 const here = path.dirname(fileURLToPath(import.meta.url));
-const file = process.argv[2] || path.join(here, '..', '..', 'index.html');
+let file = process.argv[2] || path.join(here, '..', '..', 'index.html');
+if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');   /* the runner passes the build folder */
 const html = fs.readFileSync(file, 'utf8');
 let pass = 0, fail = 0;
 const ok = (c, m, info) => { if (c) pass++; else { fail++; console.log('  FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 400) : '')); } };

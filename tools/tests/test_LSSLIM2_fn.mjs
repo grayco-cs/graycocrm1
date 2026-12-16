@@ -13,10 +13,10 @@ import fs from 'fs';
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 const BUILD = path.resolve(process.argv[2] || path.join(HERE, '../..'));
-const MIRROR = process.env.MIRROR || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
+const MIRROR = process.env.MIRROR || '';   /* the old live-data mirror is gone: without one, a MADE-UP rate book / material log / estimate list of the same size */
 let pass = 0, fail = 0; const ok = (c, m, i) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 400) : '')); } };
 let JSDOM;
-for (const p of [process.env.JSDOM_DIR, 'jsdom', '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules/jsdom'].filter(Boolean)) {
+for (const p of [process.env.JSDOM_DIR, 'jsdom', (await import('./lib/slice1/libs.mjs')).lib('jsdom') /* npm copy (was an old session folder) */].filter(Boolean)) {
   try { ({ JSDOM } = require(p)); break; } catch (e) {}
 }
 if (!JSDOM) { console.error('jsdom not found (npm i jsdom, or JSDOM_DIR=…)'); process.exit(2); }
@@ -36,7 +36,14 @@ const RATEBOOK = cutFn('function rateBook(){ try { var r = JSON.parse(localStora
 const RD = cutFn("function rd(k){ try { return localStorage.getItem(k) || ''; }", "catch (e) { return ''; } }");
 ok(!!LOADRATES && !!RATEBOOK && !!RD, 'readers found: loadRates, rateBook, rd');
 
-const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8')); const row = k => (rows.find(r => r.key === k) || {}).v;
+const madeUp = () => {   /* ~650 K rate book + ~420 K material log (about 1 M on the phone, as the owner's) and a ~2.7 M estimate list — invented items */
+  const rates = [], ml = [], ests = [];
+  for (let i = 0; i < 3600; i++) rates.push({ id: 'r' + i, cat: ['Framing', 'Drywall', 'Roofing', 'Paint', 'Flooring'][i % 5], desc: 'Made-up rate item ' + i + ' — install and finish per the plans, standard grade', unit: ['SF', 'LF', 'EA', 'SQ'][i % 4], cost: +(1 + (i % 97) / 7).toFixed(2), charge: +(2 + (i % 97) / 5).toFixed(2), type: i % 3 ? 'material' : 'labor', src: 'demo' });
+  for (let i = 0; i < 3000; i++) ml.push({ id: 'm' + i, desc: 'Made-up material ' + i + ' 2x4x8 stud grade', vendor: 'Demo Supply ' + (i % 9), cost: +(3 + (i % 41) / 3).toFixed(2), unit: 'EA', type: 'material', at: '2026-10-' + String(1 + i % 28).padStart(2, '0') });
+  for (let e = 0; e < 195; e++) { const lines = []; for (let j = 0; j < 110; j++) lines.push({ id: 'e' + e + 'l' + j, desc: 'Demo line ' + j + ' for made-up estimate ' + e, qty: 1 + j % 9, cost: 10 + j, type: j % 2 ? 'labor' : 'material', cat: 'General', mult: 'type' }); ests.push({ id: 'est' + e, name: 'Demo Estimate ' + e, client: 'Demo Client ' + e, lines }); }
+  return [{ key: '__est__gc_rates_v3', v: JSON.stringify(rates) }, { key: '__est__gc_matlog_v2', v: JSON.stringify(ml) }, { key: '__est__gc_ests_v2', v: JSON.stringify(ests) }];
+};
+const rows = MIRROR ? JSON.parse(fs.readFileSync(MIRROR, 'utf8')) : madeUp(); const row = k => (rows.find(r => r.key === k) || {}).v;
 const IDB = { gc_rates_v3: row('__est__gc_rates_v3'), gc_matlog_v2: row('__est__gc_matlog_v2'), gc_ests_v2: row('__est__gc_ests_v2') };
 ok(Object.values(IDB).every(v => typeof v === 'string' && JSON.parse(v).length > 0), 'mirror: rate book ' + JSON.parse(IDB.gc_rates_v3).length + ', material log ' + JSON.parse(IDB.gc_matlog_v2).length + ', estimates ' + JSON.parse(IDB.gc_ests_v2).length);
 

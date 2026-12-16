@@ -102,6 +102,9 @@ await A.ev(() => document.querySelector('#gc-mws-dash [data-mws-card="mws_equip"
 ok('a card opens its tool tab (🌀 Equipment on jobs → 🌀 Equipment)', await A.ev(() => localStorage.getItem('grayco_view') === 'mws_equip'));
 /* PlanBuilder */
 await A.ev(() => window._setView('planbuilder')); await sleep(1200);
+/* TIMING (patch JOBBTNS): the first time a browser opens it, PlanBuilder's prices are matched in a worker first ("Getting PlanBuilder ready…"),
+   then the frame is put in — wait for the frame instead of a fixed pause */
+await waitFor(A, () => !!document.querySelector('#gc-pb-mount iframe'), null, 30000);
 const pb = await A.ev(() => { const m = document.getElementById('gc-pb-mount'); return m && { src: (m.querySelector('iframe') || {}).getAttribute?.('src'), link: (m.querySelector('a[target="_blank"]') || {}).getAttribute?.('href'), txt: m.innerText.slice(0, 300) }; });
 ok('📐 PlanBuilder opens inside the CRM (planbuilder/ in a frame) with "Open in a new window"', pb && pb.src === '/planbuilder/' && pb.link === '/planbuilder/' && /Open in a new window/.test(pb.txt), pb);
 await shot(A, 'planbuilder_tab', '📐 PlanBuilder tab (Mitigation picked) — planbuilder/ inside the CRM with Open in a new window (the offline test server has no PlanBuilder files, so the frame is empty here)');

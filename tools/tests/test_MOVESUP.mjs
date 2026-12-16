@@ -43,7 +43,8 @@ try {
     if (kind === 'desktop') {
       await A.click('[data-subedit-open="u_cb"]');
       await A.fill('[data-subedit="u_cb"] [data-subedit-f="company"]', 'Component Builders of Memphis');
-      await A.fill('[data-subedit="u_cb"] [data-subedit-f="other"]', 'Wood Floor Trusses');
+      /* SUBTRADES: a trade not on the master list now sits typed in this box ("Wood roof trusses") — add the new one beside it, as a person would */
+      { const OT = '[data-subedit="u_cb"] [data-subedit-f="other"]', was = await A.inputValue(OT); await A.fill(OT, (was ? was + ', ' : '') + 'Wood Floor Trusses'); }
       await A.click('[data-subedit-save="u_cb"]');
       ok('B2c desktop: ✎ Edit saved the company and the new trade (kept the old ones)', await until(() => { const d = rowData('users/u_cb'); return d.company === 'Component Builders of Memphis' && (d.trades || []).includes('Wood Floor Trusses') && (d.trades || []).length >= 2; }), rowData('users/u_cb'));
       await A.click('[data-profile-open="u_cb"]').catch(() => {});

@@ -152,7 +152,7 @@ async function phone(){
   console.log('── iPhone 390×844, touch, Home Screen app (standalone)');
   seed(); const c = await phoneDevice('P');
   /* signed out: the sign-in screen is shown (the splash does not hide it) */
-  await c.page().goto('https://app.local/index.html');
+  await c.page().goto('https://app.local/index.html', { waitUntil: 'domcontentloaded', timeout: 120000 });
   const si = await H.waitFor(c, () => { const e = document.getElementById('gc-auth-email'); return e && e.getClientRects().length && !document.documentElement.classList.contains('gc-boot-field') && !document.getElementById('gc-fb-splash') ? (window._gcFieldBoot.state()) : null; }, null, 30000, 100);
   ok(!!si && si.why === 'the sign-in screen' && si.phone && si.standalone, 'signed out: the splash steps aside for the sign-in screen (phone, standalone app)', si);
   const hit = await c.ev(() => { const e = document.getElementById('gc-auth-email'), r = e.getBoundingClientRect(); const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!(h && (h === e || e.contains(h))); });
@@ -191,7 +191,7 @@ async function phone(){
 
   /* a Desk view chosen for this open BEFORE Field came: honoured — no Field forced, the splash goes, the Desk shows */
   await c.ev(() => sessionStorage.setItem('fbtest_hook', 'desk'));
-  await c.page().reload();
+  await c.page().reload({ waitUntil: 'domcontentloaded', timeout: 120000 });
   s = await waitState(c, s => !!s && !s.boot && !s.splash && s.fb && s.fb.why, 20000);
   ok(!!s && s.fb.why === 'Desk view chosen for this open' && s.pref === 'desk', 'Desk chosen for this open before Field: the splash goes at once', s);
   s = await waitState(c, s => !!s && s.desk, 15000);
@@ -201,7 +201,7 @@ async function phone(){
 
   /* the safety: GrayCo Field can never open → the splash goes 6 s after the page is read; whatever is ready shows */
   await c.ev(() => sessionStorage.setItem('fbtest_hook', 'nofield'));
-  const t0 = Date.now(); await c.page().reload();
+  const t0 = Date.now(); await c.page().reload({ waitUntil: 'domcontentloaded', timeout: 120000 });
   s = await waitState(c, s => !!s && !s.boot && !s.splash && s.fb && s.fb.why, 30000);
   ok(!!s && /^6 s after the page was read/.test(s.fb.why) && s.fb.ms < 20000, `Field never comes: the splash goes by itself (${s && s.fb && s.fb.ms} ms after the start; ${Date.now() - t0} ms here)`, s);
   s = await waitState(c, s => !!s && s.desk, 10000);
@@ -226,7 +226,7 @@ async function desktop(){
   let s = await waitState(c, s => !!s && s.desk && !s.field, 30000);
   ok(!!s && s.desk && !s.field && s.fb && s.fb.phone === false && !s.fb.on, 'desktop: the Desk home; FIELDBOOT does nothing on a computer', s);
   await c.ev(() => { window.__sawCover = 0; const mo = new MutationObserver(() => { if (document.getElementById('gc-boot-cover')) window.__sawCover = 1; }); mo.observe(document.documentElement, { childList: true }); });
-  await c.page().reload();
+  await c.page().reload({ waitUntil: 'domcontentloaded', timeout: 120000 });
   s = await waitState(c, s => !!s && s.desk && !s.field, 30000);
   ok(!!s && s.desk && !s.field, 'desktop: after a reload, the Desk home again', s);
   const probe = await c.ev(() => window.__fbProbe || []);

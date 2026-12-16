@@ -13,15 +13,18 @@
 import fs from 'fs';
 import { pathToFileURL } from 'url';
 const SPD = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
-const { computer, sleep, waitFor, resetCloud, ACCOUNTS, cset, cget, mclick } = await import(pathToFileURL(HARNESS).href);
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/slice0/harness_seed.mjs';   /* the shared harness + mclick + the made-up seed */
+const { computer, sleep, waitFor, resetCloud, ACCOUNTS, cset, cget, mclick, seedRows } = await import(pathToFileURL(HARNESS).href);
 const build = process.argv[2], MIRROR = process.env.MIRROR, WATCH = +(process.env.WATCH || 200) * 1000;
-if (!build || !MIRROR) { console.error('usage: MIRROR=<gc_kv mirror .json> node test_LEADFLAP.mjs <dir with index.html>'); process.exit(2); }
+if (!build) { console.error('usage: MIRROR=<gc_kv mirror .json> node test_LEADFLAP.mjs <dir with index.html>'); process.exit(2); }
 const email = 'wjohnson@grayco-cs.com';
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 600) : '')); } };
 
 resetCloud();
-const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));
+/* the old live-data mirror is gone: without one, the shared MADE-UP seed + 40 made-up leads nobody is on, 5 of them deleted (tombstoned) */
+const rows = MIRROR ? JSON.parse(fs.readFileSync(MIRROR, 'utf8')) : (() => { const r = seedRows(), at = new Date(Date.now() - 864e5).toISOString(), L = r.find(x => x.key === 'leads');
+  for (let i = 1; i <= 40; i++) L.v.push({ id: 'LFLAP' + i, name: 'Flap Demo Lead ' + i, client: 'Flap Demo Lead ' + i, phone: '(555) 060-' + String(1000 + i).slice(-4), stage: 'New Lead', status: 'new', source: 'Website', type: 'Residential', createdAt: at, updatedAt: at, pm: '', estimator: '' });
+  const tomb = {}; for (let i = 1; i <= 5; i++) tomb['leads:LFDEAD' + i] = at; r.find(x => x.key === 'gc_tombstones').v = tomb; return r; })();
 for (const r of rows) cset(r.key, r.value !== undefined ? r.value : r.v);
 const val = k => { const r = rows.find(x => x.key === k); return r ? (r.value !== undefined ? r.value : r.v) : undefined; };
 const DEAD = new Set(Object.keys(val('gc_tombstones') || {}).filter(k => /^leads:/.test(k)).map(k => k.slice(6)));
@@ -29,8 +32,8 @@ console.log('  mirror: ' + (val('leads') || []).length + ' leads in the cloud, '
 
 const c = await computer('LF', { build }); const p = c.page();
 const CON = []; p.on('console', m => { const t = m.text(); if (/importer row\(s\) filed|Safety net restored|STOPPED/.test(t)) CON.push(t.slice(0, 200)); });
-await p.goto('https://app.local/index.html'); await sleep(2500);
-if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw); await sleep(300); await p.locator('#gc-auth-submit').click(); }
+await p.goto('https://app.local/index.html', { waitUntil: 'domcontentloaded', timeout: 120000 }); await sleep(2500);
+if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw || 'pw'); await sleep(300); await p.locator('#gc-auth-submit').click(); }
 await waitFor(c, () => (window._crm && window._crm.projects || []).length > 20, null, 150000, 500);
 await sleep(20000);
 const P = () => c.page();

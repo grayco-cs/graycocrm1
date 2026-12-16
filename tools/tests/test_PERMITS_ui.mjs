@@ -1,6 +1,6 @@
 // test_PERMITS_ui.mjs <build-dir> — patch PERMITS: the 🏗️ Permitted jobs tab in the browser. Offline harness; every permit, company,
 // phone and address below is MADE UP. PERMITS_SHOTS=<dir> also saves screenshots there.
-import { computer, signIn, sleep, cset, cget, resetCloud, cloud } from './lib/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud, writes, cloud } from './lib/wN/harness_N.mjs';
 import fs from 'fs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (c || i === undefined ? '' : '  ' + JSON.stringify(i).slice(0, 400))); };
 const SHOTS = process.env.PERMITS_SHOTS || ''; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
@@ -131,7 +131,7 @@ ok('Save filters sends the new minimum and kinds (and nothing of Shovels)', ss &
 const fnUsed = [...new Set(FN_CALLS.filter(x => x.t >= t0).map(x => x.fn))];
 ok('no alerts: while using the tab no mail / push / text / inbox / approvals function was called', !fnUsed.some(f => /mail|push|sms|text|notify|alert|bid-inbox|approv|comms|resend|twilio/i.test(f)) && fnUsed.includes('permit-watch'), fnUsed);
 const newKeys = [...cloud.keys()].filter(k => !keys0.has(k));
-const wrote = [...new Set(A.posts(t0).flatMap(p => p.keys || []))];
+const wrote = [...new Set(writes.filter(w => w.table === 'gc_kv' && w.at >= t0).map(w => w.key)   /* the shared harness logs every gc_kv write (it has no A.posts) */)];
 ok('no alerts: nothing written to the To-Do, Approvals, alerts or the Lead Inbox — only the leads a person made', !wrote.concat(newKeys).some(k => /todo|approv|alert|inbox|notif|push|mail|sms/i.test(k)) && wrote.includes('leads'), { wrote, newKeys });
 ok('Shovels was never asked while it is off', !SRV.calls.some(b => /^shovels-|contractor-lookup|zip-search/.test(b.action)));
 /* ⚙ Admin settings → Integrations → 🏗️ Shovels — Off · for later */

@@ -10,7 +10,7 @@ import crypto from 'crypto';
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 const require = createRequire(import.meta.url);
-const S = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
+const S = (process.env.TMPDIR || '/tmp') /* MISSING FILE: old scratch dir gone; output goes to the temp dir */;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const { computer, signIn, sleep, cset, cget, waitFor } = await import(process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
 const { seedDemo } = await import(process.cwd() + '/tools/tests/lib/slice0/seed_demo.mjs');   /* made-up demo company (the old wDEMO copy is gone) */

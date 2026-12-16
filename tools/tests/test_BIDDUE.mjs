@@ -147,7 +147,7 @@ job(FIRE, { title: FT, address: '2817 Sample Ct', leadInbox: { id: 'LI-fire1', s
 await bid('al@alpha.test', 'save', { key: 'activity', upsert: [{ id: 'a_fire1', jobId: FIRE, kind: 'view' }] });
 W.H.cset('leads', [{ id: 'LEADIN-rev1', inboxId: 'LI-rev1', name: 'Sample Reverse Due', type: 'Commercial', stage: 'Bidding', bidDue: DAY(4) + 'T11:00', bidDueManual: true, bidDueAt: ago(3), dueToCompany: 'Sample GC', createdAt: ago(96), updatedAt: ago(3) }, { id: 'LEADIN-fire1', inboxId: 'LI-fire1', name: FT, type: 'Insurance', stage: 'Bidding', source: 'Lead Inbox', bidDue: NEW + 'T14:00', bidDueWas: OLD + 'T14:00', bidDueManual: true, bidDueBy: 'Demo Owner', bidDueAt: ago(1), dueToCompany: 'Sample Owner LLC', createdAt: ago(96), updatedAt: ago(1) }]);
 if (!NOB) {
-  const { chromium } = require(path.join(process.env.NODE_PATH || '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'));
+  const { chromium } = require(path.join(process.env.NODE_PATH || '/opt/node22/lib/node_modules', 'playwright'));
   const browser = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
   const OPEN = [], errs = [];
   try {

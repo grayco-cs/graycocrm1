@@ -1,8 +1,8 @@
 // test_APPRSYNC.mjs <build-dir> — one approval list on every device (owner 10/30: "I approved some of these on my computer
 // and now on my phone they are back. All info should be the same in field and desktop version.")
 // Offline (GC_HARNESS, default the session scratchpad's wN/harness_N.mjs: one fake gc_kv + a live feed that broadcasts to
-// every socket), on a READ-ONLY mirror of production gc_kv (MIRROR=<json>; customer data, read at run time, never
-// committed) plus a few made-up cards so every kind is there: two customer e-mails on the server queue (portal approvalAction
+// every socket), on made-up company data (tools/tests/lib/slice0/harness_seed.mjs)
+// plus a few made-up cards so every kind is there: two customer e-mails on the server queue (portal approvalAction
 // faked here on the same cloud), a sub invoice and an expense waiting on Wesley, two new job messages, two held new leads.
 // A = desktop (📋 Approvals), B = phone (GrayCo Field home "My approvals" + its badge, then its 📋 Approvals screen), both
 // signed in as the owner. On A: approve an e-mail, deny an e-mail, approve the sub invoice and the expense, read the job
@@ -10,17 +10,17 @@
 // within 60 s, and again after B reloads; A and B show the same list and the same count.
 import fs from 'fs';
 import { pathToFileURL } from 'url';
-const SPD = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
-const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
-const { computer, sleep, waitFor, resetCloud, ACCOUNTS, cset, cget, mclick } = await import(pathToFileURL(HARNESS).href);
-const build = process.argv[2], MIRROR = process.env.MIRROR;
-if (!build || !MIRROR) { console.error('usage: MIRROR=<gc_kv mirror .json> node test_APPRSYNC.mjs <dir with index.html>'); process.exit(2); }
+const SPD = (process.env.TMPDIR || '/tmp') /* MISSING FILE: old scratch dir gone; output goes to the temp dir */;
+const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/slice0/harness_seed.mjs';   /* harness_N + mclick + made-up seed data */
+const { computer, sleep, waitFor, resetCloud, ACCOUNTS, cset, cget, mclick, loadSeed } = await import(pathToFileURL(HARNESS).href);
+const build = process.argv[2];
+if (!build) { console.error('usage: node test_APPRSYNC.mjs <dir with index.html>'); process.exit(2); }
 const email = 'wjohnson@grayco-cs.com', ME = 'Wesley Johnson';
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 700) : '')); } };
 
 /* ── the cloud: the mirror + one card of every kind ── */
-resetCloud();
-for (const r of JSON.parse(fs.readFileSync(MIRROR, 'utf8'))) cset(r.key, r.value !== undefined ? r.value : r.v);
+/* made-up company data (tools/tests/lib/slice0/harness_seed.mjs) in place of the old live-data mirror */
+loadSeed();
 const rd = k => { const v = cget(k); if (typeof v === 'string') { try { return { v: JSON.parse(v), str: true }; } catch (e) {} } return { v, str: false }; };
 const edit = (k, fn) => { const o = rd(k); const nv = fn(Array.isArray(o.v) ? o.v : []); cset(k, o.str ? JSON.stringify(nv) : nv); };
 const now = Date.now(), iso = t => new Date(t).toISOString();
@@ -31,10 +31,10 @@ edit('gc_approval_queue', l => l.concat([
 edit('gc_sub_approvals', l => l.concat([{ id: 'invId:INVTSYNC1', invId: 'INVTSYNC1', amt: 1234, pid: proj.id, sub: 'Test Sub LLC', desc: 'Uploaded: inv.pdf', pmName: ME, status: 'pending_pm', matched: true, payOverride: { by: ME, at: iso(now - 3600e3), note: 'papers in the office' }, createdAt: now - 3600e3, updatedAt: iso(now - 3600e3) }]));
 edit('expenses', l => l.concat([{ id: 'EXPTSYNC1', amt: 321, pid: proj.id, vendor: 'Test Supply', desc: 'test lumber', date: iso(now).slice(0, 10), type: 'purchase', status: 'pending', updatedAt: iso(now - 3600e3) }]));
 edit('gc_expense_approvals', l => l.concat([{ id: 'expId:EXPTSYNC1', expId: 'EXPTSYNC1', pm: ME, jobId: proj.id, payee: 'Test Supply', desc: 'test lumber', amount: 321, status: 'pending_pm', matched: true, enteredAt: iso(now - 3600e3), updatedAt: iso(now - 3600e3) }]));
-edit('gc_job_messages', l => l.concat([1, 2].map(i => ({ id: 'MTSYNC' + i, pid: proj.id, authorId: 'nthomas@grayco-cs.com', authorName: 'Nick Thomas', text: 'test message ' + i, tags: [], at: iso(now - 600e3 + i * 1000) }))));
+edit('gc_job_messages', l => l.concat([1, 2].map(i => ({ id: 'MTSYNC' + i, pid: proj.id, authorId: 'ngray@grayco-cs.com', authorName: 'Nick Gray', text: 'test message ' + i, tags: [], at: iso(now - 600e3 + i * 1000) }))));
 const until = iso(now + 6 * 3600e3);
 edit('leads', l => l.concat([1, 2].map(i => ({ id: 'LTSYNCHOLD' + i, name: 'Held Lead ' + i, client: 'Held Lead ' + i, type: 'Residential', stage: 'New', status: 'New', createdAt: iso(now - 1800e3), updatedAt: iso(now - 1800e3),
-  hold: { state: 'held', name: 'Nick Thomas', email: 'nthomas@grayco-cs.com', field: 'pm', label: 'Roofing', until, at: iso(now - 1800e3) } }))));
+  hold: { state: 'held', name: 'Nick Gray', email: 'ngray@grayco-cs.com', field: 'pm', label: 'Roofing', until, at: iso(now - 1800e3) } }))));
 edit('gc_office_tasks', l => l.filter(x => !(x && x._deny && x._deny.key === 'td:leadhold')));   /* the mirror holds this card back (an open deny): not here */
 const qv = () => { const o = rd('gc_approval_queue'); return { l: Array.isArray(o.v) ? o.v : [], str: o.str }; };
 

@@ -561,7 +561,7 @@ async function browser(build){
     const PDFJS = process.env.GC_PDFJS || LB.lib('pdfjs-dist/build');
     const pg2 = await C.ctx.newPage(); await pg2.setViewportSize({ width: 900, height: 1200 });
     await pg2.route('https://app.local/pdfjs/**', r => r.fulfill({ path: PDFJS + '/' + path.basename(new URL(r.request().url()).pathname), contentType: 'text/javascript' }));
-    await pg2.goto('https://app.local/blank-estpdf'); await pg2.setContent('<html><body style="margin:0;background:#fff"><canvas id="c"></canvas><script src="https://app.local/pdfjs/pdf.min.js"></script></body></html>');
+    await pg2.goto('https://app.local/blank-estpdf', { waitUntil: 'domcontentloaded', timeout: 120000 }); await pg2.setContent('<html><body style="margin:0;background:#fff"><canvas id="c"></canvas><script src="https://app.local/pdfjs/pdf.min.js"></script></body></html>');
     const drawn = await pg2.evaluate(async b64 => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
       window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://app.local/pdfjs/pdf.worker.min.js'; const doc = await window.pdfjsLib.getDocument({ data: u }).promise; const pg = await doc.getPage(1);
       const vp = pg.getViewport({ scale: 1.4 }); const c = document.getElementById('c'); c.width = vp.width; c.height = vp.height; await pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; return { pages: doc.numPages, w: c.width, h: c.height }; }, p5.b64).catch(e => ({ err: String(e) }));

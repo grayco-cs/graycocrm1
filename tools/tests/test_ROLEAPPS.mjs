@@ -68,14 +68,15 @@ const ROLES = {
   office: { app: 'office', field: ['Home', 'Approvals', 'Messages', 'More'], desk: ['Home', 'Approvals', 'Messages', 'More'] }
 };
 const SPEAK = { est: 1, office: 1, ins: 1 };   /* SPEAKTILE: GrayCo Field only (not the Desk) */
-const HOMEBTN = { admin: ['appr', 'leads', 'money', 'viewas', 'systems', 'addjob'], pm: ['log', 'photos', 'punch', 'sched', 'msgs', 'appr'], est: ['sendest', 'newcust', 'bids', 'visit', 'myleads', 'quickest', 'roofscout', 'photos'],   /* patch ESTPDF: 📤 Send estimate, 👤 New customer */
+const HOMEBTN = { admin: ['appr', 'leads', 'money', 'viewas', 'systems', 'addjob'], pm: ['log', 'photos', 'punch', 'sched', 'msgs', 'appr'], est: ['sendest', 'newcust', 'bids', 'bidportal', 'visit', 'myleads', 'quickest', 'roofscout', 'photos'],   /* patch ESTPDF: 📤 Send estimate, 👤 New customer */
   ins: ['emerg', 'oncall', 'drying', 'equip', 'photos', 'claims', 'tpa'], crew: ['clock', 'photos', 'log', 'punch'], office: ['appr', 'msgs', 'match', 'todo'],
   mit: ['mws_read', 'mws_photos', 'mws_equip', 'mws_log', 'mws_auth', 'mws_note', 'clock', 'mws_emerg'] };   /* MITWS: the mitigation field buttons, in work order */
 /* patch PMFIELD (owner 11/16): on a phone the 5-button bars put ✅ Approvals (or the role's first button) bottom-left, 🏠 Home in the
    middle and 📅 My Schedule where 📸 Photos was; the office bar gets the middle Home + 📅; crew unchanged. The PM-type roles (admin,
    pm, ins, mit) get the Home dashboard: its quick actions + the role's own tiles (the role tiles follow the jobs, so only "some") */
-const FIELDBAR = { admin: ['Approvals', 'Jobs', 'Home', 'My Schedule', 'More'], pm: ['Approvals', 'My Jobs', 'Home', 'My Schedule', 'More'], est: ['Leads', 'Estimates', 'Home', 'My Schedule', 'More'],
-  ins: ['Claims', 'Leads', 'Home', 'My Schedule', 'More'], mit: ['Drying', 'Jobs', 'Home', 'My Schedule', 'More'], crew: ['Home', 'Today', 'Photos', 'Messages'], office: ['Approvals', 'Messages', 'Home', 'My Schedule', 'More'] };
+/* patch PHONEFIELD (owner 12/12): 🏠 Home first, then the role's buttons, 📅 My Schedule, ☰ More */
+const FIELDBAR = { admin: ['Home', 'Approvals', 'Jobs', 'My Schedule', 'More'], pm: ['Home', 'Approvals', 'My Jobs', 'My Schedule', 'More'], est: ['Home', 'Leads', 'Estimates', 'My Schedule', 'More'],
+  ins: ['Home', 'Claims', 'Leads', 'My Schedule', 'More'], mit: ['Home', 'Drying', 'Jobs', 'My Schedule', 'More'], crew: ['Home', 'Today', 'Photos', 'Messages'], office: ['Home', 'Approvals', 'Messages', 'My Schedule', 'More'] };
 Object.keys(ROLES).forEach(k => { ROLES[k].field = FIELDBAR[k]; });
 const DASH = { admin: 1, pm: 1, ins: 1, mit: 1 };
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
@@ -142,7 +143,22 @@ const SKIPBAR = { home: 1 };
 
 async function roleRun(role, where){
   const R = ROLES[role], P = PEOPLE[role], mobile = where === 'field';
-  if (where === 'desk' && !R.desk) {
+  if (where === 'desk') {
+    /* patch DESKALL (owner 11/13: "computers should open to desk and have the desktop") + DEVMODE: every role — crews included —
+       gets the regular CRM on a computer (Dashboard + the left menu); the role's desk home is only an admin's 👁 View as… preview
+       (still checked in viewAs('desk') below) */
+    seed(); const c = await device(role.toUpperCase() + '-D', false); await H.signIn(c, P.email, 9000);
+    const st = await H.waitFor(c, () => { const s = window._gcRA && window._gcRA.state(); return s && s.ready && s.app ? s : null; }, null, 45000, 300);
+    ok(!!st && st.app === R.app && st.mode === 'desk' && !st.desk && !st.phone, `${role} computer: the ${R.app} role on a computer, the regular CRM (no role desk home)`, st);
+    await sleep(1500);
+    const look = await c.ev(() => { const vis = s => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden'; };
+      return { desk: vis('#gc-ra-desk'), dock: vis('#gc-ra-dock'), field: vis('#_gcJobPick.gc-fh'), fieldMode: document.documentElement.classList.contains('_fieldmode'), menu: vis('aside'), state: window._gcRA.state() }; });
+    ok(!look.desk && !look.dock && !look.field && !look.fieldMode && look.menu, `${role} computer: the regular CRM with its left menu — no Desk home, no GrayCo Field`, look);
+    await c.page().screenshot({ path: SHOTS + `${role}_desk_1366.png` });
+    ok(!c.errs.filter(x => /PAGEERROR/.test(x)).length, `${role} computer: no page errors`, c.errs.slice(0, 3));
+    await closeAll(); return;
+  }
+  if (false) {
     /* crews always get Field — also on a computer */
     seed(); const c = await device(role.toUpperCase() + '-D', false); await H.signIn(c, P.email, 9000);
     const h = await waitHome(c, 'field', R.app);
@@ -270,7 +286,7 @@ try {
   if (!ONLY || ONLY.includes('mkt')) {
     for (const mobile of [true, false]) {
       console.log('── marketing · ' + (mobile ? 'phone' : 'computer'));
-      seed(); const c = await device('MKT', mobile); await H.signIn(c, PEOPLE.mkt.email, 9000); await sleep(4000);
+      seed(); const c = await device('MKT', mobile); await H.signIn(c, PEOPLE.mkt.email, 9000); await H.waitFor(c, () => !!(window._gcRA && window._gcRA.state().ready), null, 45000, 300); await sleep(1500);   /* poll, not a fixed wait */
       const st = await c.ev(() => ({ ra: window._gcRA.state(), dock: !!document.getElementById('gc-ra-dock'), desk: !!document.getElementById('gc-ra-desk'), bar: !!document.querySelector('#gc-fh-tabs[data-ra-bar]'), q: !!document.querySelector('.gc-ra-q') }));
       ok(st.ra.app === '' && !st.dock && !st.desk && !st.bar && !st.q, `marketing ${mobile ? 'phone' : 'computer'}: unchanged (no role app)`, st);
       await c.page().screenshot({ path: SHOTS + `mkt_${mobile ? 'field_390' : 'desk_1366'}.png` });

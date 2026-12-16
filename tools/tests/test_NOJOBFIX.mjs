@@ -46,6 +46,8 @@ console.log('0. server: the review row is a deadline on the bid');
 }
 
 const H = await import(pathToFileURL(HARNESS).href);
+/* STOREPRICES (owner 12/15): the made-up company already connected every supplier account, so no SUPACCT_* To-Do card covers the page */
+(await import('./lib/slice2/supacct.mjs')).supplierAccountsConnected(H.onFn, process.argv[2] || process.cwd());
 const sleep = H.sleep;
 const NICK = Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].name === 'Nick Gray');
 const ago = new Date(Date.now() - 864e5).toISOString();

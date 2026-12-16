@@ -9,10 +9,11 @@
 import path from 'path'; import fs from 'fs'; import { pathToFileURL } from 'url';
 const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
 const { computer, sleep, waitFor, resetCloud, ACCOUNTS, cloud } = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
-const build = path.resolve(process.argv[2] || '.'), MIRROR = process.argv[3] || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/loop/mirror.json';
+const build = path.resolve(process.argv[2] || '.'), MIRROR = process.argv[3] || '';   /* the old live-data mirror is gone: without one, the shared MADE-UP seed (24 jobs, customers, the team) */
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 700) : '')); } };
 
-resetCloud(); for (const r of JSON.parse(fs.readFileSync(MIRROR, 'utf8'))) cloud.set(r.key, { key: r.key, value: r.value !== undefined ? r.value : r.v, updated_at: r.updated_at });
+const ROWS = MIRROR ? JSON.parse(fs.readFileSync(MIRROR, 'utf8')) : (await import(pathToFileURL(process.cwd() + '/tools/tests/lib/slice0/harness_seed.mjs').href)).seedRows();
+resetCloud(); for (const r of ROWS) cloud.set(r.key, { key: r.key, value: r.value !== undefined ? r.value : r.v, updated_at: r.updated_at });
 const V = k => { const v = (cloud.get(k) || {}).value; if (typeof v === 'string') { try { return JSON.parse(v); } catch (e) {} } return v; };
 const put = (k, v) => cloud.set(k, { key: k, value: v, updated_at: new Date().toISOString() });
 const bill = (id, amt) => ({ id, kind: 'supplier_invoice', at: '2026-11-04T15:00:00.000Z', from: 'billing@fcpaint.example', fromName: 'Farrell Calhoun Paint', subject: 'Invoice ' + id, files: [],
@@ -22,8 +23,8 @@ put('gc_mail_money', JSON.stringify([B1])); put('gc_mail_money_done', {});
 put('projects', (V('projects') || []).filter(p => !(p && /^enterprise$/i.test(String(p.autoPO || p.po || '')))));
 
 const c = await computer('OFF', { build }); const p = c.page(); await p.setViewportSize({ width: 1280, height: 800 });
-await p.goto('https://app.local/index.html'); await sleep(2500);
-if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill('office@grayco-cs.com'); await p.locator('#gc-auth-password').fill(ACCOUNTS['office@grayco-cs.com'].pw); await sleep(300); await p.locator('#gc-auth-submit').click(); }
+await p.goto('https://app.local/index.html', { waitUntil: 'domcontentloaded', timeout: 120000 }); await sleep(2500);
+if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill('office@grayco-cs.com'); await p.locator('#gc-auth-password').fill(ACCOUNTS['office@grayco-cs.com'].pw || 'pw'); await sleep(300); await p.locator('#gc-auth-submit').click(); }
 await waitFor(c, () => (window._crm && window._crm.projects || []).length > 20, null, 150000, 500);
 await sleep(15000);
 ok(await p.evaluate(() => window._gcCanCreateProject()), 'the office may create projects (_gcCanCreateProject)');

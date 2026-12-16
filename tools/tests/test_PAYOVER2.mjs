@@ -11,7 +11,7 @@ import path from 'path'; import fs from 'fs'; import { createRequire } from 'mod
 const require = createRequire(import.meta.url);
 const BUILD = path.resolve(process.argv[2] || '.');
 const FN = path.join(BUILD, 'netlify/functions');
-const HARN = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_PS.mjs';
+const HARN = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';   /* harness_PS.mjs no longer exists; harness_N has the same API */
 const SHOT = process.env.GC_SHOT2 || (process.env.TMPDIR || '/tmp') + '/payover/approval-card.png';   // screenshots: the temp folder
 let pass = 0, fail = 0; const ok = (c, m, i) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 900) : '')); } };
 const clone = v => JSON.parse(JSON.stringify(v));

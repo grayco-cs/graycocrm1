@@ -161,10 +161,12 @@ ok(eq(Object.keys(W0.GC).sort(), ['can', 'caps', 'isOwnerTier', 'position', 'sco
 section('G. zero behavior change: nothing reads it yet');
 /* patch MYSCOPE (owner 12/8, "my work only") is the first reader: its block reads GC.position / GC.scope to hide other people's work on screen */
 const outside = HTML.replace(/<script id="gc-patch-posaccess">[\s\S]*?<\/script>/, '').replace(/<script id="gc-patch-myscope">[\s\S]*?<\/script>/, '').replace(/<script id="gc-patch-posteam">[\s\S]*?<\/script>/, '')   /* + POSTEAM (Phase 4) carries positions-team.js */
-  .replace(/<script id="gc-patch-(subprice|bidform)">[\s\S]*?<\/script>/g, '');   /* known readers that landed on main (r153): they read GC.position() for the title only */
-ok(!/\bGC\.(can|caps|position|scope|isOwnerTier)\s*\(/.test(outside) && !/_gcPos\b|__GC_POSCORE__/.test(outside), 'no other code calls GC.can / _gcPos (only the known readers: MYSCOPE, SUBPRICE, BIDFORM)');
+  .replace(/<script id="gc-patch-(subprice|bidform|subtrades)">[\s\S]*?<\/script>/g, '');   /* + SUBTRADES: reads GC.position() for its 403 wording */   /* known readers that landed on main (r153): they read GC.position() for the title only */
+ok(!/\bGC\.(can|caps|position|scope|isOwnerTier)\s*\(/.test(outside) && !/_gcPos\b|__GC_POSCORE__/.test(outside), 'no other code calls GC.can / _gcPos (only the known readers: MYSCOPE, SUBPRICE, BIDFORM, SUBTRADES)');
 const users = fs.readdirSync(WT + '/netlify/functions').filter(n => /\.js$/.test(n)).filter(n => /_lib\/access\.js|positions-core/.test(fs.readFileSync(WT + '/netlify/functions/' + n, 'utf8')));
-ok(users.filter(n => n !== 'positions.js').length === 0, 'no Netlify function requires access.js yet (Phase 2) — except positions.js (POSTEAM, Phase 4)', users);
+/* later phases moved these functions onto access.js staff() (the position-aware sign-in check): owner-weekly, site-edit, store-prices */
+const KNOWN_ACCESS = ['positions.js', 'owner-weekly.js', 'site-edit.js', 'store-prices.js'];
+ok(users.filter(n => !KNOWN_ACCESS.includes(n)).length === 0, 'no other Netlify function requires access.js — only positions.js (POSTEAM, Phase 4) and the known later users (owner-weekly, site-edit, store-prices)', users);
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
