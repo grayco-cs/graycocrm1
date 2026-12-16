@@ -175,9 +175,9 @@ await t('leveling: the no-amount PDF bid sorts after the priced bids (never the 
   put('jobs', Object.assign({}, row('jobs/j_lev'), { bidResultsSharing: 'full' }));
   const me = (await subLoad(SUB.email)).data.bids.find(x => x.id === 'b_lev_pdf'); eq([me._rank, me._total, me._amounts.map(a => a.amount)], [2, 2, [4100, null]]);
   put('jobs', Object.assign({}, row('jobs/j_lev'), { bidResultsSharing: 'private' }));
-  const a = await BH.award({ email: EST, name: 'Demo Estimator', canPublic: true, admin: false }, { jobId: 'j_lev', id: 'b_lev_pdf', source: 'site', on: true, mail: false });
+  const a = await BH.award({ email: EST, name: 'Demo Estimator', estimator: true /* STALE (SUBREVIEW canAward: admin / estimator / the job's PM) */, canPublic: true, admin: false }, { jobId: 'j_lev', id: 'b_lev_pdf', source: 'site', on: true, mail: false });
   yes(a && !a.code, JSON.stringify(a).slice(0, 300)); yes((await BH.subBids('j_lev')).find(x => x.id === 'b_lev_pdf').awarded, 'awarded');
-  await BH.award({ email: EST, name: 'Demo Estimator', canPublic: true }, { jobId: 'j_lev', id: 'b_lev_pdf', source: 'site', on: false, mail: false });
+  await BH.award({ email: EST, name: 'Demo Estimator', estimator: true /* STALE (SUBREVIEW canAward: admin / estimator / the job's PM) */, canPublic: true }, { jobId: 'j_lev', id: 'b_lev_pdf', source: 'site', on: false, mail: false });
 });
 await t('✎ Enter amount: by role (a PM 403); numbers only; logged; the sub\'s own typed amount is never overwritten; the sub does not see it as theirs', async () => {
   const pmr = await BH.bidAmount({ email: PM, name: 'Demo PM', admin: false, estimator: false, office: false }, { jobId: 'j_lev', id: 'b_lev_pdf', amount: '3,000' }); eq(pmr.code, 403);
@@ -210,13 +210,13 @@ await t('pending_review; a ✅ Approvals card (bid_review, channel crm, step pm)
 await t('not counted: out of ?subbids (leveling / low bid / scope comparison), in `held`; 🏆 Award and the bid site\'s Accept refuse it', async () => {
   const l = await BH.subBids('j_clinic'); yes(!l.some(x => x.id === 'b_nopdf'), 'not in the leveling list');
   const h = await BH.heldBids('j_clinic'); eq(h.map(x => [x.id, x.review.state, x.review.to]), [['b_nopdf', 'pending_review', 'Demo Estimator']]);
-  const a = await BH.award({ email: EST, name: 'Demo Estimator', canPublic: true, admin: false }, { jobId: 'j_clinic', id: 'b_nopdf', source: 'site', on: true, mail: false });
+  const a = await BH.award({ email: EST, name: 'Demo Estimator', estimator: true /* STALE (SUBREVIEW canAward: admin / estimator / the job's PM) */, canPublic: true, admin: false }, { jobId: 'j_clinic', id: 'b_nopdf', source: 'site', on: true, mail: false });
   yes(a.code === 409 && /no PDF/.test(a.error), JSON.stringify(a)); yes(!row('bids/b_nopdf').accepted, 'not awarded');
   let err = null; try { await HUB.bidmanual.bidParts({ email: WES, isAdmin: true, profile: { id: 'st_wowner', name: 'Wesley Johnson' } }, { kind: 'bids', id: 'b_nopdf', accept: '*' }); } catch (e) { err = e; }
   yes(err && (err.status === 409 || err.statusCode === 409) && /estimator/.test(err.message), err && err.message);
   /* 🏆 Award of the PDF bid does not mark the held bid "Not selected" */
-  await BH.award({ email: EST, name: 'Demo Estimator', canPublic: true, admin: false }, { jobId: 'j_clinic', id: 'b_pdf', source: 'site', on: true, mail: false });
-  yes(!row('bids/b_nopdf').rejected, 'the held bid is untouched by the award'); await BH.award({ email: EST, name: 'Demo Estimator', canPublic: true }, { jobId: 'j_clinic', id: 'b_pdf', source: 'site', on: false, mail: false });
+  await BH.award({ email: EST, name: 'Demo Estimator', estimator: true /* STALE (SUBREVIEW canAward: admin / estimator / the job's PM) */, canPublic: true, admin: false }, { jobId: 'j_clinic', id: 'b_pdf', source: 'site', on: true, mail: false });
+  yes(!row('bids/b_nopdf').rejected, 'the held bid is untouched by the award'); await BH.award({ email: EST, name: 'Demo Estimator', estimator: true /* STALE (SUBREVIEW canAward: admin / estimator / the job's PM) */, canPublic: true }, { jobId: 'j_clinic', id: 'b_pdf', source: 'site', on: false, mail: false });
 });
 await t('the sub\'s page: "under_review" (no names, no reason); the other sub\'s ranking leaves it out', async () => {
   put('jobs', Object.assign({}, row('jobs/j_clinic'), { bidResultsSharing: 'rank' }));
@@ -295,7 +295,7 @@ await t('the patch is idempotent (a rerun prints "already patched"); no alert / 
 });
 
 /* ── UI 1: the built bid site (subportal/) in Chromium against the real subportal.js ── */
-let chromium = null; try { ({ chromium } = require(path.join(SCR, 'node_modules', 'playwright'))); } catch (e) { chromium = null; }
+let chromium = null; try { ({ chromium } = require(path.join(process.env.NODE_PATH || '/opt/node22/lib/node_modules', 'playwright'))   /* MISSING FILE: the old scratch node_modules is gone */); } catch (e) { chromium = null; }
 if (!chromium || !fs.existsSync(path.join(ROOT, 'subportal/index.html'))) console.log('  (UI part skipped: no playwright / no built subportal)');
 else {
   console.log('BIDPDF2 — the bid site (UI)');

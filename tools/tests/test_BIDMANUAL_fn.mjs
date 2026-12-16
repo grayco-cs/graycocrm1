@@ -37,6 +37,8 @@ for (const [e, n, r] of [['owner@grayco-cs.com', 'Demo Owner', 'admin'], ['est@g
 }
 putRow('users', 'u_sup', { id: 'u_sup', role: 'supplier', approved: true, email: 'tom@abcsupply.test', name: 'Tom Madden', company: 'ABC Supply', phone: '901-555-0111', authUserId: 'auth-sup', crmVendorId: 'V1' }, { user_id: 'u_sup', email: 'tom@abcsupply.test' });
 putRow('users', 'u_plumb', { id: 'u_plumb', role: 'sub', approved: true, email: 'dan@demoplumb.test', name: 'Dan Drain', company: 'Demo Plumbing LLC', phone: '(901) 555-0122', trades: ['Plumbing'], authUserId: 'auth-plumb' }, { user_id: 'u_plumb', email: 'dan@demoplumb.test' });
+/* STALE (patch PAPERWAIT / PORTALOPEN): a bid is accepted only with the sub's papers on file — Dan has his W-9 and COIs (made-up, valid) */
+putRow('subdocs', 'u_plumb', { items: ['w9', 'insurance_general', 'insurance_workers_comp'].map(k => ({ id: k, type: k, fileName: k + '.pdf', expirationDate: new Date(Date.now() + 200 * 864e5).toISOString().slice(0, 10) })) }, { user_id: 'u_plumb' });
 TOK['tk-sup'] = 'tom@abcsupply.test'; TOK['tk-plumb'] = 'dan@demoplumb.test';
 const job = (id, x) => putRow('jobs', id, Object.assign({ id, status: 'open', visibility: 'public', draft: false, bidDueDate: DAY(20), grayCoRole: 'gc', tradesSought: 'Plumbing, HVAC', createdAt: now }, x), { job_id: id });
 job('J1', { title: 'Los Gatos Remodel', address: '2817 Los Gatos Ct', pmId: 'st_pm', crmProjectId: 'P1', poNumber: 'K729', suppliersCanQuote: true });

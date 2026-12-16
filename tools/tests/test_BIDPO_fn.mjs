@@ -119,6 +119,8 @@ r = await call('t-adm', { action: 'po-link', jobId: 'J_AMB', projectId: 'P_NOPE'
 ok('D8 a CRM job that is not there → 404, nothing changed', r.code === 404 && stored('J_AMB').poNumber === own, r);
 W.TOK['t-zz'] = 'zz@demo.test';
 putRow('users', 'u_zz', { id: 'u_zz', role: 'sub', approved: true, email: 'zz@demo.test', name: 'Zz Demo', company: 'Zz Framing', trades: ['Framing'] }, { user_id: 'u_zz', email: 'zz@demo.test' });
+/* STALE (patch PAPERWAIT): an award waits for the sub's papers — Zz has a W-9 and COIs on file (made-up, valid) */
+putRow('subdocs', 'u_zz', { items: ['w9', 'insurance_general', 'insurance_workers_comp'].map(k => ({ id: k, type: k, fileName: k + '.pdf', expirationDate: new Date(Date.now() + 200 * 864e5).toISOString().slice(0, 10) })) }, { user_id: 'u_zz' });
 r = await call('t-zz', { action: 'po-link', jobId: 'J_AMB', projectId: 'P_AMB1' });
 ok('D9 a sub cannot link / pick', r.code === 403 && stored('J_AMB').poNumber === own, r);
 

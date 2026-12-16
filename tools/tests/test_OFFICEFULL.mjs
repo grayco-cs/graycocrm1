@@ -12,7 +12,7 @@ const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs' /* was the old session folder's wME harness (same API) */;
 const SEED = process.env.GC_SEED || path.join(path.dirname(new URL(import.meta.url).pathname), 'lib/slice2/seed13.mjs');   /* the old seed13.mjs is gone; the harness answers the functions */
 const H = await import(pathToFileURL(HARNESS).href); const { mockFns } = await import(pathToFileURL(SEED).href);
-const { computer, signIn, sleep, cloud, ACCOUNTS, waitFor } = H;
+const { computer, signIn, sleep, cloud, ACCOUNTS, waitFor, writes } = H;
 const BUILD = process.argv[2] && path.resolve(process.argv[2]), MIRROR = process.argv[3] || (await import('./lib/slice2/mirror_seed.mjs')).writeSeed('officefull');
 if (!BUILD) { console.error('usage: node test_OFFICEFULL.mjs <build-dir> <mirror.json>'); process.exit(2); }
 const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));   /* no mirror given: a small MADE-UP company (lib/slice2/mirror_seed.mjs) — never a copy of the live data */
@@ -87,7 +87,7 @@ const bad = Object.keys(walked).filter(k => !walked[k] || walked[k].err || walke
 ok(!bad.length, 'office: every admin tab opens (' + Object.keys(walked).length + ')', bad.map(k => [k, walked[k]]));
 const money = await O.ev(() => {
   const S = window.__GC_SEC2, P = (window._crm.projects || []);
-  return { allowed: ['admin', 'payroll', 'pnl', 'taxcenter', 'invoices', 'payments', 'expenses', 'reports', 'cctrans', 'qbimport', 'officemanager'].filter(v => !window._gcViewAllowed(v)),
+  return { allowed: ['admin', 'payroll', 'pnl', 'taxcenter', 'invoices', 'payments', 'expenses', 'reports', 'cctrans', 'officemanager'].filter(v => !window._gcViewAllowed(v)),   /* QuickBooks (qbimport) left out: retired / hidden (owner: hide QuickBooks wording, QBRETIRE 12/13) */
     canCash: S.can('gc_accounts_ledger', 'read') && S.can('gc_cash_anchor', 'write') && S.can('gc_commission_structures', 'read') && S.can('users_private', 'read') && S.can('gc_overhead_manual', 'write'),
     noHr: !S.can('candidates', 'read') && !S.can('users_private', 'write') && !S.can('gc_team_settings', 'write') && !S.can('gc_senior_pm', 'write') && !S.can('gc_dailybackup_2026-10-30', 'read'),
     hr: { candidates: S.can('candidates', 'read'), privW: S.can('users_private', 'write'), team: S.can('gc_team_settings', 'write'), senior: S.can('gc_senior_pm', 'write'), backup: S.can('gc_dailybackup_2026-10-30', 'read') },
@@ -119,7 +119,7 @@ ok(admRows.some(t => /^Pay structures|^Overhead/.test(t)) && adm.sections.includ
 const d0 = O.dialogs.length;
 await O.ev(() => { try { window._gcTeamAccess(); } catch (e) {} });
 await sleep(500);
-ok(O.dialogs.slice(d0).some(d => /Team access is for admins/.test(d)) && !(await O.ev(() => !!document.getElementById('gcTaAdd'))), 'office: 💎 Team access stays with the admins', O.dialogs.slice(d0));
+ok(O.dialogs.slice(d0).some(d => /Team access is for admins/.test(typeof d === 'string' ? d : (d && d.message) || ''))   /* the harness records { type, message } now */ && !(await O.ev(() => !!document.getElementById('gcTaAdd'))), 'office: 💎 Team access stays with the admins', O.dialogs.slice(d0));
 /* the job's automations */
 const pid = await O.ev(() => { const p = (window._crm.projects || []).find(p => p && p.id && !/lost|cancel/i.test(p.status || '') && /active|progress|approved|scheduled/i.test(p.status || '')) || window._crm.projects[0]; return p.id; });
 const ja = await O.ev(async pid => {
@@ -139,7 +139,7 @@ const ja = await O.ev(async pid => {
 ok(ja.more && ja.n === 8 && ja.enabled === 8, 'office: the job\'s ⚙ Automations has "More for this job" (8 switches, all hers)', ja);
 ok(ja.was === true && ja.now === false, 'office: turning "Draw invoices" off is saved on the job (project.autoX)', ja);
 ok(ja.jaSaved === true || !ja.tyFound, 'office: the job\'s automatic e-mails (JA box) saved for this job', ja);
-const posted = O.posts(0).filter(x => /"key":"projects/.test(x.body.slice(0, 40)) || (x.keys || []).some(k => /^projects/.test(k)));
+const posted = writes.filter(w => w.table === 'gc_kv' && /^projects/.test(String(w.key || '')));   /* the harness keeps every cloud write in `writes` (A.posts is gone) */
 ok(posted.length > 0, 'office: the job change went to the cloud (' + posted.length + ' project write(s))');
 const defs = await O.ev(async () => { const ov = window._gcJobAutoDefaults.open(); await new Promise(r => setTimeout(r, 300)); const has = !!(ov && ov.querySelector('.gcja-save')); if (ov) ov.remove(); return has; });
 ok(defs, 'office: ⚡ Automation defaults can be saved by her');

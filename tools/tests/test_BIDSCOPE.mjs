@@ -25,6 +25,11 @@ const put = (c, d) => ROWS.set(c + '/' + d.id, row(c, d));
 put('jobs', { id: 'J1', title: 'Maple Street Clinic', address: '100 Maple St', status: 'open', visibility: 'private', log: [] });
 put('users', { id: 'u_ed', role: 'sub', approved: true, email: 'ed@example.com', name: 'Ed Sample', company: 'Bright Spark Electric', trades: ['Electrical'] });
 put('users', { id: 'u_sol', role: 'sub', approved: true, email: 'sol@example.com', name: 'Sol Ejemplo', company: 'Sol Eléctrico', trades: ['Electrical'], lang: 'es' });
+/* STALE (CLAUDE.md licensed trades + PAPERWAIT): an Electrical award waits for the state license (number + file) and the papers — both
+   electricians have them on file (made-up numbers) */
+const PAPERS = id => ({ id, items: ['w9', 'insurance_general', 'insurance_workers_comp'].map(k => ({ id: k, type: k, fileName: k + '.pdf', expirationDate: '2099-01-01' }))
+  .concat([{ id: 'lic', type: 'license', licTrades: ['electrical'], licNumber: 'EL-' + id, fileRef: 'u/' + id + '/license.pdf', expirationDate: '2099-01-01' }]) });
+put('subdocs', PAPERS('u_ed')); put('subdocs', PAPERS('u_sol'));
 put('bids', { id: 'b-e1', jobId: 'J1', userId: 'u_ed', userEmail: 'ed@example.com', userName: 'Ed Sample', userCompany: 'Bright Spark Electric', trade: 'Electrical', amount: 12400, scope: 'Rough-in and trim', notes: 'Fixtures by owner.', submittedAt: '2026-11-09T10:00:00Z' });
 put('bids', { id: 'b-e4', jobId: 'J1', userId: 'u_x', userEmail: 'other@example.com', userName: 'Oz Other', userCompany: 'Other Volt LLC', trade: 'Electrical', amount: 15100, scope: 'All electrical', submittedAt: '2026-11-09T10:00:00Z' });
 KV[T.KV_SUBBIDS] = [{ id: 'sbe_1', jobId: 'J1', at: '2026-11-09T09:00:00Z', trade: 'Electrical', amount: 9850, sub: { name: 'Sol Ejemplo', company: 'Sol Eléctrico', email: 'sol@example.com' }, subject: 'Oferta eléctrica', text: 'Incluye permisos. Excludes low voltage.' }];

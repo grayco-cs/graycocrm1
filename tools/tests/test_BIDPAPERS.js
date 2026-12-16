@@ -19,6 +19,8 @@ const docs = items => { ROWS = { 'subdocs/u1': { key: 'subdocs/u1', collection: 
   docs([{ type: 'w9' }, { type: 'insurance_general', expirationDate: day(50) }]); m = await SP.papersMissing('u1');
   ok("missing workers' comp → refused", /workers' comp insurance certificate is missing/.test(m), m);
   const src = require('fs').readFileSync(require('path').join(__dirname, '../../netlify/functions/subportal.js'), 'utf8');
-  ok('the bid save calls the check before writing a bid', /key === 'bids'\) \{\s*\/\*[^*]*\*\/\s*if \(upsert\.length\) \{ const miss = await papersMissing\(me\); if \(miss\) throw Fail\(403, miss\); \}/.test(src));
+  /* STALE (patch PORTALOPEN / PAPERWAIT; owner: never block sign-up, block the AWARD): a sub may send a bid before the papers are on file;
+     GrayCo cannot ACCEPT it until they are — the accept paths call apprHold (W-9 / COI / approval) and refuse with 409 "Paperwork missing" */
+  ok('accepting a bid calls the papers check first (both accept paths refuse with "Paperwork missing")', /if \(kind === 'bids' && b\.accept\) \{ const ph = await apprHold\(/.test(src) && /phHold\[r\.id\] = await apprHold\(/.test(src) && (src.match(/Paperwork missing: /g) || []).length >= 2);
   const n = R.filter(Boolean).length; console.log('BIDPAPERS ' + n + '/' + R.length); process.exit(n === R.length ? 0 : 1);
 })();

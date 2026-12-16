@@ -22,7 +22,7 @@ resetCloud(); cset('users', USERS); cset('payrollProfiles', PROFILES); cset('pay
 const A = await computer('A', { build }); const p = A.page();
 await A.ctx.route(/cdnjs\.cloudflare\.com\/ajax\/libs\/pdf\.js\/3\.11\.174\//, r => r.fulfill({ path: PDFJS_DIR + '/' + r.request().url().split('/').pop(), contentType: 'text/javascript' }));
 await p.goto('https://app.local/index.html'); await sleep(2500);
-if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(ADMIN); await p.locator('#gc-auth-password').fill(ACCOUNTS[ADMIN].pw); await sleep(300);
+if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(ADMIN); await p.locator('#gc-auth-password').fill(ACCOUNTS[ADMIN].pw || 'pw'); await sleep(300);
   const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); }
 await waitFor(A, async () => !!(window.__GC_PAY && window.__GC_W4UPLOAD__ && window.__GC_PAY.isAdmin()) && (await window.__GC_PAY.profiles()).length >= 1, null, 120000, 400);
 await sleep(3000);

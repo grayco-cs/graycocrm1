@@ -29,6 +29,10 @@ Object.assign(process.env, { RESEND_API_KEY: 'test-mail-key', CUST_QUIET_OFF: '1
 ['OWNER_EMAILS', 'SUBPORTAL_NOTIFY', 'VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'STAFF_EMAILS', 'TWILIO_ACCOUNT_SID'].forEach(k => delete process.env[k]);
 const F = W.fns(BUILD);
 const BI = require(path.join(BUILD, 'netlify/functions/bid-inbox.js'));
+/* STALE (patch MAILGUARD): bids@ quarantines an unknown sender (guard 'unknown') until an admin approves the sender once — these made-up
+   subs were approved before (the approved-senders list mg_known as the guard reads it) */
+{ const MG = require(path.join(BUILD, 'netlify/functions/_lib/mailguard.js')), r0 = MG.D.read;
+  MG.D.read = async k => k === MG.KEYS.known ? { v: ['demoelectric', 'demofixture', 'democarpet', 'democoncrete', 'demodrywall', 'demoinsul', 'demopaint', 'demoprosupply', 'demoroof', 'demowin'].map(d => ({ v: '@' + d + '.test', boxes: ['bids'] })) } : r0(k); }
 const call = async (tok, body) => { const r = await F.sp.handler({ httpMethod: 'POST', headers: { origin: 'https://bids.test', authorization: tok ? 'Bearer ' + tok : '', 'x-nf-client-connection-ip': '10.9.' + Math.floor(Math.random() * 200) + '.1' }, body: JSON.stringify(body) }); let b = {}; try { b = JSON.parse(r.body); } catch (e) {} return { code: r.statusCode, b }; };
 const tokOf = e => { const t = 'tk-' + crypto.randomBytes(4).toString('hex'); TOK[t] = e; return t; };
 
