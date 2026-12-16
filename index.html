@@ -192938,6 +192938,7 @@ function moreMenu(){
     + (office ? it('data-gclu-dups', '🧹 Duplicates', 'Records entered twice — merge or archive, 7-day Undo') : '')
     + (office && W._gcLeadAcct ? it('data-gclu-leadacct', '🔑 Bid site accounts', 'Sign-up, verify, password and code e-mails to leads@ — forwarded to the office and the owner (site, kind, date only)') : '')   /* patch LEADACCT */
     + (adm ? it('data-gcl-settings', '⚙ Lead settings', 'Bid boards, keywords & switches, Check public bids now, Set-up') : '')
+    + (W._gcWrongLead && W._gcWrongLead.canFix() && W._gcWrongLead.pickCount() ? it('data-gcl-gcmsgpick', '📨 GC message — pick the lead (' + W._gcWrongLead.pickCount() + ')', 'Notes from a bid that were not put on a lead because it was not certain which lead they belong to') : '')   /* patch WRONGLEAD */
     + (adm && W._gcLeadKeep ? it('data-gcl-restoreprio', '↩ Restore priorities from last night\'s backup', 'Fills only priorities, stages and assignees that are EMPTY now, from the nightly backup taken before 11/12 5 PM UTC — nothing set since is changed') : '')   /* patch LEADKEEP */
     + (adm ? it('data-gclu-claims', '🛡 Insurance claims go to…', 'Who a new claims@ claim is assigned to') : '')
     + it('data-gclu-oldbb', '📋 Old Bid Board (archived, read-only)', 'The old manual bid list — its open bids are now leads')
@@ -193480,7 +193481,7 @@ function drawerHtml(l){
     + seBox(l)   /* patch PORTALSTAGE */
     + '<div class="row gcl-prio-row"><span class="kv"><span>Priority:</span></span> ' + prioChip(l) + ' ' + (canPrio(l) ? prioPicker(l) : '<span class="note">An admin sets the priority' + (isBidL(l) ? ' (or the estimator, on a bid)' : '') + '.</span>') + '</div>'
     + '<div class="gclu-asg"><span class="kv"><span>' + ((W._gcBidRole && W._gcBidRole.isBid(l)) ? 'Estimator' : 'Assigned to') + ':</span> <b data-gclu-assigned>' + esc(assignee(l) || 'Unassigned') + '</b></span>' + (own ? ' ' + own : '') + held + asgPre + asgRow + '</div>'
-    + (l.lostReason ? '<div class="note">Lost because: ' + esc(l.lostReason) + '</div>' : '')
+    + (l.lostReason && stageOf(l) === 'Lost' ? '<div class="note">Lost because: ' + esc(l.lostReason) + '</div>' : '')
     + ovTop
     + '</section>'
     + (bidOn ? '<section><h4>⏰ Bid</h4>'   /* patch LEADBULK: a bid only */
@@ -193493,7 +193494,7 @@ function drawerHtml(l){
     + '<div class="gclu-plans"><div class="kv"><span>Plans & links:</span></div>' + (W._gcBidGcs ? W._gcBidGcs.plansHtml(l, inboxOf(l), secBody(pl), bc.sure ? bc.sure.concat(bc.unsure) : bc.names) : secBody(pl)) + '</div>'   /* patch BIDGCS: grouped by whose */
     + '</section>' : '')
     + '<section><h4>Contact</h4>' + secBody(con) + '</section>'
-    + '<section><h4>📝 Notes & activity</h4>' + (notes ? '<div class="gclu-notes">' + esc(notes.slice(-2000)) + '</div>' : '<div class="note">No notes yet.</div>') + '<div class="row"><button type="button" class="b" data-d="lognote">📝 Add a note / log a call</button></div>' + secBody(act) + '</section>'
+    + '<section><h4>📝 Notes & activity</h4>' + (notes ? '<div class="gclu-notes">' + esc(notes.slice(-2000)) + '</div>' : '<div class="note">No notes yet.</div>') + '<div class="row"><button type="button" class="b" data-d="lognote">📝 Add a note / log a call</button>' + (W._gcWrongLead ? W._gcWrongLead.drawerBtns(l) : '') /* patch WRONGLEAD */ + '</div>' + secBody(act) + '</section>'
     + (W._gcBidDate ? W._gcBidDate.leadMsgsHtml(l) : '')   /* BIDDATE: 💬 Messages on this lead */
     + '<section class="gclu-s-more"><details><summary><b>More on this lead</b> — details, sub bid portal, estimate &amp; job</summary>'
     + (bidOn ? '' : (d != null ? '<div class="kv"><span>Distance:</span> 📍 ' + esc(miTxt(d)) + ' from ' + (GEO.from === 'me' ? 'my location' : 'the office') + '</div>' : '') + '<div class="gclu-plans"><div class="kv"><span>Plans & links:</span></div>' + secBody(pl) + '</div>')   /* patch LEADBULK */
@@ -193791,7 +193792,7 @@ function moveStage(id, st, reason, extra){   /* patch REOPENLEAD: + extra { port
     var ro1 = reo && RO.lostish(l);
     if (stageOf(l) === st && !ro1) return false;
     if (ro1) { RO.apply(l, st, myName() || myEmail(), at); if (st !== 'New Lead' && !s(l.contactedAt)) { l.contactedAt = at; l.contactedBy = myName(); } return; }
-    var from = stageOf(l); l.stage = st; l.stageChangedAt = at;
+    var from = stageOf(l); l.stage = st; l.stageChangedAt = at; if (st !== 'Lost' && W._gcWrongLead) W._gcWrongLead.clearLost(l, myName() || myEmail(), at, st);   /* patch WRONGLEAD */
     if (st !== 'New Lead' && !s(l.contactedAt)) { l.contactedAt = at; l.contactedBy = myName(); }
     if (st === 'Lost') { if (s(l.status) && !/^(lost|dead|declined)$/i.test(s(l.status))) l.statusBeforeLost = s(l.status); if (s(l.bidStatus) && !/lost|no ?bid|won/i.test(s(l.bidStatus))) l.bidStatusBeforeLost = s(l.bidStatus); if (extra && s(extra.portalJob)) l.lostPortalJob = s(extra.portalJob); }   /* patch REOPENLEAD */
     if (st === 'Lost') { l.lostReason = s(reason).slice(0, 300); l.lostAt = at; }
@@ -193882,7 +193883,15 @@ function openSettings(){
 }
 D.addEventListener('keydown', function(e){ if (e.key === 'Escape' && D.getElementById('gcl-settings')) closeSettings(); });
 W._gcLeadSettings = { open: openSettings, close: closeSettings };
-function closeDrawer(){ var d = D.getElementById('gcl-drawer'), sh = D.getElementById('gcl-shade'); held(function(){ try { if (d && d.contains(D.activeElement)) D.activeElement.blur(); } catch (e) {} if (d) Element.prototype.remove.call(d); if (sh) Element.prototype.remove.call(sh); }); UI.open = ''; }
+function closeDrawer(){   /* patch WRONGLEAD */ /* whatever fails, the drawer (and any second copy) goes */
+  UI.open = ''; XDOWN = false;
+  var gone = function(){ [].slice.call(D.querySelectorAll('#gcl-drawer,#gcl-shade')).forEach(function(x){ try { if (x.contains(D.activeElement)) D.activeElement.blur(); } catch (e) {} Element.prototype.remove.call(x); }); };
+  try { held(gone); } finally { try { gone(); } catch (e) {} }
+}
+var XDOWN = false;   /* patch WRONGLEAD */ /* a press that started on ✕ (the drawer may redraw before the finger lifts) */
+D.addEventListener('pointerup', function(ev){ var x0 = XDOWN; if (!x0) return; XDOWN = false; var u = null; try { u = D.elementFromPoint(ev.clientX, ev.clientY); } catch (e) {}
+  if ((x0.nodeType && !D.documentElement.contains(x0)) || (u && u.closest && u.closest('#gcl-drawer [data-d="x"]') && u.closest('[data-d="x"]') !== x0)) closeDrawer(); }, true);   /* the ✕ that was pressed was redrawn away before the finger lifted */
+D.addEventListener('keydown', function(e){ if (e.key !== 'Escape' || !D.getElementById('gcl-drawer') || D.getElementById('gc-wl-modal')) return; var a = D.activeElement, d0 = D.getElementById('gcl-drawer'); if (!a || a === D.body || a === D.documentElement || d0.contains(a)) closeDrawer(); });
 var SC = { mode: 'manual', text: '', busy: false, err: '' };
 var ESTS = null, ESTS_AT = 0;
 var EP_C = { a: null, b: null, v: [] };   /* patch LEADPERF-1: the joined list once per change, not once per card */
@@ -194036,7 +194045,7 @@ function drawerHtml0(l){
     + '<div class="row gcl-prio-row"><span class="kv"><span>⭐ Priority:</span></span> ' + prioChip(l) + ' ' + (canPrio(l) ? prioPicker(l) : '<span class="note">An admin sets the priority' + (isBidL(l) ? ' (or the estimator, on a bid)' : '') + '.</span>') + '</div>'   /* patch HOT2 */
     + (function(){ var rcp = roleChip(l, { always: isBidL(l) }); if (!rcp) return ''; var inf = W._gcPrimeSub.info(l);   /* patch PRIMESUB: the lead's page */
         return '<div class="row gcl-role-row"><span class="kv"><span>Prime / sub:</span></span> ' + rcp + ' <span class="note">' + esc(inf.role ? inf.why : 'not marked yet') + (W._gcPrimeSub.can() ? ' · tap to change' : '') + '</span></div>'; })()
-    + (l.lostReason ? '<div class="note">Lost because: ' + esc(l.lostReason) + '</div>' : '')
+    + (l.lostReason && stageOf(l) === 'Lost' ? '<div class="note">Lost because: ' + esc(l.lostReason) + '</div>' : '')
     + '</section>'
     /* assign */
     + '<section><h4>' + ((window._gcBidRole && window._gcBidRole.isBid(l)) ? '📐 Estimator' : '👤 Assigned to') + '</h4>' + ((window._gcBidRole && window._gcBidRole.isBid(l)) ? window._gcBidRole.drawerNote(l) : '') + (W._gcLeadHold ? W._gcLeadHold.drawer(l) : '') /* patch LEADHOLD */ + (W._gcAsgText && W._gcAsgText.coBox ? W._gcAsgText.coBox(l) : '') /* ASGTEXT */ +   /* patch BIDROLE */ ((W._gcLeadRoles && W._gcLeadRoles.coList ? W._gcLeadRoles.coList(l) : arr(l.coAssignees)).length ? '<div class="note" style="margin:0 0 6px">Also on it: ' + (W._gcLeadRoles && W._gcLeadRoles.coList ? W._gcLeadRoles.coList(l) : arr(l.coAssignees)).map(   /* patch SPAMROLE */function(c){ return esc(s(c.name)) + (c.label ? ' (' + esc(c.label) + ')' : ''); }).join(', ') + '</div>' : '') + '<div class="row"><select data-d="assign" aria-label="Assign"' + (adm || canAssignAll() || isEstimatorMe() || amEstimator() || (W._gcLeadRoles && W._gcLeadRoles.mine && W._gcLeadRoles.mine(l)) /* patch HOT1; HOT2: an admin's View as Estimator; the lead role holder in their area */ ? '' : ' disabled') + '><option value="">' + (a ? esc(a) : '— Unassigned —') + '</option>' + ppl.map(function(n){ var ld = loadOf(n); return '<option value="' + esc(n) + '">' + esc(n) + ' — ' + ld.jobs + ' jobs · ' + ld.leads + ' leads</option>'; }).join('') + '</select>' + (adm || canAssignAll() || isEstimatorMe() ? '' : '<span class="note">An admin, the office or the estimator assigns leads.</span>') + '</div><div class="note">The numbers are each person\'s open jobs and open leads, so work gets spread fairly.</div></section>'
@@ -194093,6 +194102,7 @@ function openDrawer(id){
     d = D.createElement('div'); d.id = 'gcl-drawer'; d.setAttribute('data-gc-keep', '1'); d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Lead'); D.body.appendChild(d);
     d.addEventListener('click', drawerClick); d.addEventListener('change', drawerChange);
     d.addEventListener('keydown', function(ev){ if (ev.key === 'Escape') closeDrawer(); });
+    d.addEventListener('pointerdown', function(ev){ XDOWN = (ev.target && ev.target.closest && ev.target.closest('[data-d="x"]')) || false; }, true);   /* patch WRONGLEAD */
     d.addEventListener('input', function(ev){ if (ev.target.getAttribute('data-d') === 'scope') SC.text = ev.target.value; if (ev.target.hasAttribute('data-gcll-in')) llInput(ev.target); });
   }
   var llF = llFocus(d), top = d.scrollTop, html = drawerHtml(l), nob = !showBid(l); held(function(){ d.innerHTML = html; try { if (W._gcLeadSrc2) W._gcLeadSrc2.paintDrawer(d, l); } catch (e) {} /*LEADSRC2*/ if (nob) d.setAttribute('data-gcl-nobid', '1'); else d.removeAttribute('data-gcl-nobid'); }); d.scrollTop = top; llRefocus(d, llF);   /* patch LEADBULK: 🏢 Bidding to hides with ⏰ Bid */
@@ -194274,9 +194284,10 @@ function llClick(l, k, t){
 W._gcLeadLog = { addr: llAddr, href: llMailHref, pend: function(){ return LLG.pend; }, log: function(id){ return llEntries({ id: id }); }, fetch: llFetch, tok: llTok };
 
 function drawerClick(ev){
-  var t = ev.target.closest ? ev.target.closest('[data-d]') : null; if (!t) return;
-  var k = t.getAttribute('data-d'), l = cur(); if (!l) return;
-  if (k === 'x') return closeDrawer();
+  var t = ev.target.closest ? ev.target.closest('[data-d]') : null; if (!t) { if (XDOWN) closeDrawer(); return; }   /* patch WRONGLEAD */ /* ✕ pressed, the panel redrew under the finger */
+  var k = t.getAttribute('data-d'); XDOWN = false; if (k === 'x') return closeDrawer();   /* ✕ first — never behind a lead lookup */
+  var l = cur(); if (!l) return;
+  if ((k === 'wlmove' || k === 'wlunlink') && W._gcWrongLead) { W._gcWrongLead.drawerAct(k, l, { leads: rawLeads, patchLead: patchLead, by: myName() || myEmail(), done: function(m){ toast(m); if (UI.open === l.id) openDrawer(l.id); redraw(); } }); return; }
   if (/^(startest|seinv|segive|sex|sesend|seacc|sepick)$/.test(k)) { seClick(k, l, t); return; }   /* patch PORTALSTAGE */
   if (k === 'editfull' || k === 'delfull') { var rb = classicRow(l.id, k === 'editfull' ? /✏/ : /🗑/); if (!rb) { toast('Not ready yet — try again in a moment.'); return; } closeDrawer(); rb.click(); if (k === 'editfull') later(function(){ focusForm(); }, 250); return; }   /* patch HOT2b */
   if (k === 'prio') { setPriority(l.id, +t.getAttribute('data-gcl-prio')).then(function(){ openDrawer(l.id); }); return; }   /* patch HOT2 */
@@ -264181,6 +264192,7 @@ try { DB = JSON.parse(localStorage.getItem(KEY) || 'null') || DB; } catch (e) {}
 /* ── identity ── */
 function keys(l){
   if (!l) return []; var C = core(), out = [];
+  if (W._gcWrongLead && W._gcWrongLead.fam(l) === 'own') return s(l.id) ? ['id:' + s(l.id)] : [];   /* patch WRONGLEAD */ /* no inbox / bid # / name keys, no merged-in ids */
   if (s(l.id)) out.push('id:' + s(l.id));
   arr(l.mergedFrom).forEach(function(x){ if (s(x)) out.push('id:' + s(x)); });
   if (s(l.inboxId)) { out.push('ib:' + s(l.inboxId)); out.push('id:LEADIN-' + s(l.inboxId).replace(/^LI-/, '')); }
@@ -264191,8 +264203,8 @@ function keys(l){
 }
 function index(){
   if (IDX && IDX.n === DB.recs.length && IDX.v === DB.v) return IDX;
-  var m = {}; DB.recs.forEach(function(r, i){ arr(r && r.k).forEach(function(k){ if (m[k] == null) m[k] = i; }); });
-  return (IDX = { n: DB.recs.length, v: DB.v, m: m });
+  var m = {}, mo = {}, mb = {}; DB.recs.forEach(function(r, i){ var ao = allId(r); arr(r && r.k).forEach(function(k){ if (m[k] == null) m[k] = i; if (ao && mo[k] == null) mo[k] = i; if (!ao && mb[k] == null) mb[k] = i; }); });   /* patch WRONGLEAD */ /* mo: own leads' records; mb: bid records */
+  return (IDX = { n: DB.recs.length, v: DB.v, m: m, mo: mo, mb: mb });
 }
 /* the record for a lead: by an id first, then its inbox item, bid number, name (a weaker key never joins two leads that are both here) */
 var LIVE = { ref: null, ids: {} };
@@ -264200,7 +264212,9 @@ function liveIds(){ var L = W._crm && W._crm.leads; if (L !== LIVE.ref) { LIVE.r
 /* a record found by a weaker key (inbox item, bid #, name) belongs to this lead only when none of its other lead ids is still on the
    list — two live copies (a CompanyCam and a QuickBooks "Altus", two leads on one inbox item) never share one record */
 function others(r, l){ var live = liveIds(), me = s(l.id); return arr(r.k).some(function(k){ return k.indexOf('id:') === 0 && k.slice(3) !== me && live[k.slice(3)]; }); }
-function find(l){ var I = index(), ks = keys(l); for (var p = 0; p < 4; p++) { var pre = ['id:', 'ib:', 'no:', 'n:'][p]; for (var i = 0; i < ks.length; i++) if (ks[i].indexOf(pre) === 0 && I.m[ks[i]] != null) { var r = DB.recs[I.m[ks[i]]]; if (p === 0 || !others(r, l)) return r; } } return null; }
+function allId(r){ var k = arr(r && r.k); return k.length > 0 && k.every(function(x){ return x.indexOf('id:') === 0; }); }   /* patch WRONGLEAD */
+function isOwn(l){ return !!(W._gcWrongLead && W._gcWrongLead.fam(l) === 'own'); }
+function find(l){ var I = index(), ks = keys(l); if (isOwn(l)) { for (var j = 0; j < ks.length; j++) if (I.mo[ks[j]] != null) return DB.recs[I.mo[ks[j]]]; return null; }   /* patch WRONGLEAD */ /* an own lead: only its own record, never a bid's that lists its id */ for (var p = 0; p < 4; p++) { var pre = ['id:', 'ib:', 'no:', 'n:'][p]; for (var i = 0; i < ks.length; i++) if (ks[i].indexOf(pre) === 0 && I.m[ks[i]] != null) { var r = DB.recs[I.m[ks[i]]]; if (p === 0 || !others(r, l)) return r; } } return null; }
 function recFor(l){ var r = find(l); if (!r) { r = { k: [], f: {} }; DB.recs.push(r); IDX = null; } var ks = keys(l), I = index(); ks.forEach(function(k){ if (r.k.indexOf(k) < 0 && (k.indexOf('id:') === 0 || I.m[k] == null)) { r.k.push(k); IDX = null; } });   /* a weaker key already on another record stays there */ if (r.k.length > 40) r.k = r.k.slice(-40); return r; }
 /* ── what a person set, from the lead itself ── */
 function prioN(v){ var n = +v; return n >= 1 && n <= 10 && Math.round(n) === n ? n : 0; }
@@ -264220,6 +264234,7 @@ function facts(l){
   if (arr(l.notSameAs).length) F.nsa = { v: arr(l.notSameAs).slice(0, 60) };
   if (arr(l.tags).length) F.tags = { v: arr(l.tags).slice(0, 30) };
   if (s(l.notes) && s(l.notes).length > 3) F.notes = { v: s(l.notes).slice(0, 6000), at: s(l.updatedAt) };
+  var fm = W._gcWrongLead ? W._gcWrongLead.fam(l) : ''; Object.keys(F).forEach(function(g){ F[g].from = s(l.id); if (fm) F[g].fam = fm; });   /* patch WRONGLEAD */
   return F;
 }
 function union(a, b){ var o = arr(a).slice(); arr(b).forEach(function(x){ if (o.indexOf(x) < 0) o.push(x); }); return o; }
@@ -264233,16 +264248,20 @@ function takeFacts(r, F){
   });
   return ch;
 }
-function capture(list){
+function capture(list){ if (!W._gcWrongLead) return false;   /* patch WRONGLEAD */ /* wait for the kind rule */
   var ch = false; arr(list || leads()).forEach(function(l){ if (!l || !l.id || l.deleted || l._deleted) return; var F = facts(l); if (!Object.keys(F).length && !find(l)) return; var r = recFor(l); if (takeFacts(r, F)) ch = true; });
   if (ch) { DB.v = (DB.v || 0) + 1; DIRTY = true; save(); }
   return ch;
 }
 /* ── put a person's values back on a copy that came back without them (mutates l; true when it changed) ── */
-function apply(l){
-  if (!l || !l.id) return false; var r = find(l); if (!r) return false; var f = r.f || {}, ch = false, x;
+function apply(l){ if (!W._gcWrongLead) return false;   /* patch WRONGLEAD */ /* wait for the kind rule */
+  if (!l || !l.id) return false; var r = find(l), WL = W._gcWrongLead;   /* patch WRONGLEAD */
+  var holdOf = function(f0){ var n0 = f0 && f0.notes; if (n0 && s(n0.v) && s(n0.from) !== s(l.id) && s(l.notes).indexOf(s(n0.v)) < 0 && (s(n0.fam) === 'bid' || (!s(n0.fam) && WL.bidLines(n0.v).length))) hold({ text: s(n0.v), fromLead: s(n0.from), why: 'A bid note that LEADKEEP did not put on "' + s(l.name || l.title || l.id) + '" (its id is on a bid record, e.g. an old merge)', at: s(n0.at) }); };
+  if (WL && isOwn(l)) { var I0 = index(), j0 = I0.mb['id:' + s(l.id)], r0 = j0 != null ? DB.recs[j0] : null; if (r0 && r0 !== r) holdOf(r0.f || {}); }
+  if (!r) return false; var f = r.f || {}, ch = false, x;
+  if (WL) { var f1 = {}; Object.keys(f).forEach(function(g){ if (WL.okFact(l, f[g])) f1[g] = f[g]; }); if (!f1.notes) holdOf(f); f = f1; }
   if ((x = f.prio) && prioN(x.v) && tms(x.at) > tms(l.prioritySetAt) && prioN(l.priority) !== x.v) { l.priority = x.v; l.prioritySetAt = x.at; if (x.by) l.prioritySetBy = x.by; ch = true; }
-  if ((x = f.stage) && s(x.v) && tms(x.at) > tms(l.stageChangedAt) && s(l.stage) !== x.v) { l.stage = x.v; l.stageChangedAt = x.at; ch = true; }
+  if ((x = f.stage) && s(x.v) && tms(x.at) > tms(l.stageChangedAt) && s(l.stage) !== x.v) { l.stage = x.v; l.stageChangedAt = x.at; ch = true; if (W._gcWrongLead) W._gcWrongLead.clearLost(l, 'LEADKEEP', x.at, x.v);   /* patch WRONGLEAD */  }
   if ((x = f.asg) && x.v && (tms(x.at) > tms(l.assignedAt) || (tms(x.at) === tms(l.assignedAt) && !/^(auto|lead inbox|grayco)/i.test(s(l.assignedBy))))) {   /* patch LEADASSIGN */ var v = x.v; if (s(l.pm) !== v.pm || s(l.estimator) !== v.estimator) { ['pm', 'pmEmail', 'estimator', 'estimatorEmail', 'assignedBy'].forEach(function(k){ if (v[k]) l[k] = v[k]; else delete l[k]; }); l.assignedAt = x.at; if (l.inboxState === 'new') l.inboxState = 'assigned'; ch = true; } }
   if ((x = f.also) && tms(x.at) > tms(l.alsoCosAt) && JSON.stringify(arr(l.alsoCos)) !== JSON.stringify(arr(x.v))) { l.alsoCos = arr(x.v).slice(); l.alsoCosAt = x.at; ch = true; }
   if ((x = f.co) && x.v && !s(l.companyIdBy) && s(l.companyId) !== x.v.companyId) { l.companyId = x.v.companyId; l.companyIdBy = x.v.companyIdBy; ch = true; }
@@ -264271,14 +264290,16 @@ function kvPut(v){ return W.fetch(SBU + '/rest/v1/gc_kv?on_conflict=key', { meth
 function mergeIn(other){
   arr(other && other.recs).forEach(function(o){ if (!o || !arr(o.k).length) return;
     var I = index(), hit = null; for (var i = 0; i < o.k.length && !hit; i++) if (/^(id|ib):/.test(o.k[i]) && I.m[o.k[i]] != null) hit = DB.recs[I.m[o.k[i]]];
+    if (hit && allId(hit) !== allId(o)) { hit = null; for (var i2 = 0; i2 < o.k.length && !hit; i2++) { var k2 = o.k[i2]; if (!/^(id|ib):/.test(k2)) continue; for (var j2 = 0; j2 < DB.recs.length; j2++) { var r2 = DB.recs[j2]; if (r2 && allId(r2) === allId(o) && arr(r2.k).indexOf(k2) > -1) { hit = r2; break; } } } }   /* patch WRONGLEAD */ /* an own lead's record and a bid's never join */
     if (!hit) { DB.recs.push({ k: o.k.slice(), f: JSON.parse(JSON.stringify(o.f || {})) }); IDX = null; return; }
     o.k.forEach(function(k){ if (hit.k.indexOf(k) < 0) hit.k.push(k); }); IDX = null; takeFacts(hit, o.f || {}); });
+  arr(other && other.held).forEach(function(h){ if (!h || !h.id) return; var mine = arr(DB.held).filter(function(x){ return x && x.id === h.id; })[0]; if (!mine) { DB.held = arr(DB.held).concat([JSON.parse(JSON.stringify(h))]); return; } if (h.done && !mine.done) mine.done = h.done; });   /* patch WRONGLEAD */
   if (DB.recs.length > 4000) DB.recs = DB.recs.slice(-4000);
   DB.v = (DB.v || 0) + 1; IDX = null;
 }
 function local(){ try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch (e) {} }
 var PUT_T = 0;
-function save(){ local(); if (PUT_T) return; PUT_T = setTimeout(function(){ PUT_T = 0; if (!DIRTY) return; DIRTY = false; kvGet().then(function(v){ if (v) mergeIn(v); local(); return kvPut({ recs: DB.recs, updatedAt: new Date().toISOString() }); }); }, 1500); }
+function save(){ local(); if (PUT_T) return; PUT_T = setTimeout(function(){ PUT_T = 0; if (!DIRTY) return; DIRTY = false; kvGet().then(function(v){ if (v) mergeIn(v); local(); return kvPut({ recs: DB.recs, held: arr(DB.held), updatedAt: new Date().toISOString() }); }); }, 1500); }
 function load(){ return kvGet().then(function(v){ if (v) { mergeIn(v); local(); } LOADED = true; capture(); return heal(); }); }
 /* the import path itself: fromItem's copy keeps a person's values (patch LD2 calls W._gcLeadKeep.apply before it stamps) */
 var LAST = null;
@@ -264327,7 +264348,14 @@ D.addEventListener('click', function(e){
   restoreBackup().then(function(c){ toast('↩ Restored ' + c.prio + ' priorit' + (c.prio === 1 ? 'y' : 'ies') + (c.other ? ' (+ ' + c.other + ' stage / assignee)' : '') + ' from the backup of ' + new Date(c.at).toLocaleString()); b.textContent = '↩ Restored ' + c.prio + ' priorities'; },
     function(err){ toast('Could not restore: ' + (err && err.message || err), true); b.disabled = false; b.textContent = '↩ Restore priorities from last night\'s backup'; });
 }, true);
-W._gcLeadKeep = { apply: apply, capture: capture, heal: heal, seed: seed, find: find, keys: keys, load: load, facts: facts, restoreFrom: restoreFrom, restoreBackup: restoreBackup, data: function(){ return DB; } };
+/* patch WRONGLEAD: "📨 GC message — pick the lead" — a bid's note that was not put on a lead (deduped by its words; archived when done, never deleted) */
+function hkey(t){ var h = 0, x = s(t).replace(/\s+/g, ' '); for (var i = 0; i < x.length; i++) { h = ((h << 5) - h + x.charCodeAt(i)) | 0; } return 'H' + (h >>> 0).toString(36) + '-' + x.length; }
+function hold(o){ if (!o || !s(o.text)) return null; var id = hkey(o.text); var have = arr(DB.held).filter(function(x){ return x && x.id === id; })[0]; if (have) return have;
+  var h = { id: id, text: s(o.text).slice(0, 6000), fromLead: s(o.fromLead), fromName: s(o.fromName), why: s(o.why).slice(0, 300), by: s(o.by), at: s(o.at) || new Date().toISOString() };
+  DB.held = arr(DB.held).concat([h]).slice(-300); DB.v = (DB.v || 0) + 1; DIRTY = true; save(); return h; }
+function heldList(){ return arr(DB.held).filter(function(x){ return x && !x.done; }); }
+function holdDone(id, how){ var h = arr(DB.held).filter(function(x){ return x && x.id === id; })[0]; if (!h) return false; h.done = Object.assign({ at: new Date().toISOString() }, how || {}); DB.v = (DB.v || 0) + 1; DIRTY = true; save(); return true; }
+W._gcLeadKeep = { hold: hold, held: heldList, holdDone: holdDone, apply: apply, capture: capture, heal: heal, seed: seed, find: find, keys: keys, load: load, facts: facts, restoreFrom: restoreFrom, restoreBackup: restoreBackup, data: function(){ return DB; } };
 })(window);
 </script>
 <script id="gc-patch-timeoff">
@@ -333892,6 +333920,7 @@ W._gcPayContract = { mount: mount, runMount: runMount, _st: ST, _run: RUN, roles
 <script src="stagesync.js"></script>
 <script src="leadassign.js" id="gc-patch-leadassign"></script>   <!-- patch LEADASSIGN: a person's assignment wins; On Portal = really on the bid portal -->
 <script src="reopenlead.js" id="gc-patch-reopenlead"></script>   <!-- patch REOPENLEAD: reopening a lost lead clears every Lost mark (history kept) -->
+<script src="wronglead.js" id="gc-patch-wronglead"></script>   <!-- patch WRONGLEAD: a bid's notes / values never land on another lead; Not this lead → move; ✕ always closes -->
 <script src="planaccess.js" id="gc-patch-planaccess" defer></script>   <!-- PLANACCESS (owner 12/14): plan room logins for PMs / APMs / estimators — Copy login / Copy password on a click, Team access, stay signed in -->
 <script src="apology-crm.js" id="gc-patch-apology" defer></script>   <!-- PLANDLHOT (owner 12/14): ✅ Approvals — 🙏 Resend invites — apology (Admins; nothing sends until Send) -->
 <script id="gc-patch-schedtools">
