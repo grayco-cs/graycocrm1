@@ -165,8 +165,8 @@ const docs = () => W._crm.projectDocs;
 console.log('C. the most recent SIGNED paper is the contract');
 await CA.run({ reads: 30 });
 await CA.run({ reads: 30 });
-ok(+P('C1').contract === 30000 && P('C1').status === 'active' && /SIGNED/.test(P('C1').contractFrom.file), 'an older SIGNED contract + a later UNSIGNED revised proposal → the signed one ($30,000) is the contract, the job is green (active)', P('C1'));
-ok(+P('C2').contract === 32000 && P('C2').status === 'active' && P('C2').contractFrom.docId === 'c2b' && (P('C2').contractFrom.others || []).some(x => x.amount === 30000), 'two signed papers → the most recent ($32,000); the older one listed, not added', P('C2').contractFrom);
+ok(+P('C1').contract === 30000 && P('C1').status === 'approved' /* STALE: patch AUTOSTAGE — a signed paper moves a pipeline job to the signed stage 'approved', not 'active' */ && /SIGNED/.test(P('C1').contractFrom.file), 'an older SIGNED contract + a later UNSIGNED revised proposal → the signed one ($30,000) is the contract, the job is green (active)', P('C1'));
+ok(+P('C2').contract === 32000 && P('C2').status === 'approved' /* STALE: patch AUTOSTAGE — a signed paper moves a pipeline job to the signed stage 'approved', not 'active' */ && P('C2').contractFrom.docId === 'c2b' && (P('C2').contractFrom.others || []).some(x => x.amount === 30000), 'two signed papers → the most recent ($32,000); the older one listed, not added', P('C2').contractFrom);
 ok(!+P('C3').contract && P('C3').status === 'estimating' && +P('C3').estValue === 41000 && W._gcAcctContract(P('C3')) === 0 && W._gcAcctTotal(P('C3')) === 0, 'only unsigned papers → the latest one\'s total is the estimate only ($41,000), the job stays estimating, nothing counted', { c: P('C3').contract, st: P('C3').status, est: P('C3').estValue });
 ok(W._gcAcctContract(P('C1')) === 30000, 'the signed contract counts', W._gcAcctContract(P('C1')));
 

@@ -119,7 +119,8 @@ else {
   await H.signIn(A, ADMIN, 60000);
   await H.waitFor(A, () => !!(window._crm && window._setView && window._gcCashflow && window._gcAcctCF && (window._crm.invoices || []).length), null, 90000);
   await A.ev(() => window._setView('taxcenter'));
-  await H.waitFor(A, () => !!document.getElementById('gck-root'), null, 40000); await H.sleep(2500);
+  /* TIMING: the 26 MB page is still parsing after sign-in and the simple tab bar (#acu-nav) is drawn by a late script; poll for it instead of 2.5 s */
+  await H.waitFor(A, () => !!document.getElementById('gck-root') && document.readyState !== 'loading' && document.querySelectorAll('#acu-nav .acu-t').length > 0, null, 120000); await H.sleep(2500);
   const tabs = await A.ev(() => ({ acu: [...document.querySelectorAll('#acu-nav .acu-t')].map(b => b.textContent.trim()), k: [...document.querySelectorAll('#gck-tabs .gck-tab')].map(b => b.getAttribute('data-tab')) }));
   ok(tabs.acu.some(t => /Cash forecast/.test(t)) && tabs.k.includes('k_cf'), 'admin: 📈 Cash forecast in the desktop tab bar (after Next 8 weeks)', tabs);
   await A.page().click('#acu-nav [data-acu-go="cf"]').catch(() => {});
@@ -182,7 +183,7 @@ else {
   /* a PM: no tab, nothing drawn */
   const B = await H.computer('pm', { build: BUILD });
   await H.signIn(B, PM, 60000);
-  await H.waitFor(B, () => !!(window._crm && window._setView && window._gcAcctCF), null, 90000);
+  await H.waitFor(B, () => !!(window._crm && window._setView && window._gcAcctCF) && document.readyState !== 'loading', null, 120000);   /* TIMING: page still parsing after sign-in */
   await B.ev(() => window._setView('taxcenter')); await H.sleep(4000);
   const pm = await B.ev(() => ({ tab: !!document.querySelector('[data-tab="k_cf"],[data-acu-go="cf"]'), may: window._gcAcctCF.isAdmin(), root: !!document.getElementById('gccf-root') }));
   ok(!pm.tab && !pm.may && !pm.root, 'a PM: no Cash forecast tab, no screen', pm);

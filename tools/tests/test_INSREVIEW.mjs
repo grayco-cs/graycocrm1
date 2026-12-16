@@ -20,12 +20,13 @@ const FN = p => path.join(ROOT, 'netlify', 'functions', p);
 
 /* ═══ 1. autoappr.js: the one series exception ═══ */
 const AA = require(FN('_lib/autoappr.js'));
-ok('SERIES_AUTO is an explicit allowlist with exactly one kind: adjuster_followup', JSON.stringify(Object.keys(AA.SERIES_AUTO)) === '["adjuster_followup"]' && Object.isFrozen(AA.SERIES_AUTO));
+/* patch MONEYREVIEW (owner 12/14, Review 6 decision 5): + payment_reminder (the first past-due reminder per invoice is approved, later steps go) */
+ok('SERIES_AUTO is an explicit allowlist with exactly two kinds: adjuster_followup, payment_reminder (MONEYREVIEW)', JSON.stringify(Object.keys(AA.SERIES_AUTO)) === '["adjuster_followup","payment_reminder"]' && Object.isFrozen(AA.SERIES_AUTO));
 const person = { kind: 'adjuster_followup', status: 'sent', approvals: [{ step: 'pm', by: 'Demo PM', email: 'pm@grayco-cs.com', role: 'staff' }] };
 ok('seriesMaySend: a first card a person approved and sent → yes', AA.seriesMaySend('adjuster_followup', person) === true);
 ok('… waiting / rejected → no', !AA.seriesMaySend('adjuster_followup', Object.assign({}, person, { status: 'waiting' })) && !AA.seriesMaySend('adjuster_followup', Object.assign({}, person, { status: 'rejected' })));
 ok('… auto-approved (24 h rule or an auto rule) → no', !AA.seriesMaySend('adjuster_followup', Object.assign({}, person, { autoApproved: { at: 'x' } })) && !AA.seriesMaySend('adjuster_followup', Object.assign({}, person, { approvals: [{ by: 'Auto-approved after 24 h (no answer)', role: 'auto', auto: true }] })));
-ok('… any other kind (estimate follow-up, invoice reminder, anniversary) → no — not a general loophole', ['estimate_followup', 'payment_reminder', 'anniversary', 'sign_doc'].every(k => !AA.seriesMaySend(k, Object.assign({}, person, { kind: k }))));
+ok('… any other kind (estimate follow-up, anniversary, sign doc) → no — not a general loophole', ['estimate_followup', 'anniversary', 'sign_doc'].every(k => !AA.seriesMaySend(k, Object.assign({}, person, { kind: k }))));
 ok('… the first card must be of the same kind', !AA.seriesMaySend('adjuster_followup', Object.assign({}, person, { kind: 'payment_reminder' })));
 ok('an adjuster card still never goes by itself after 24 h (customer-facing)', AA.excluded({ kind: 'adjuster_followup', status: 'waiting', meta: { audience: 'customer' }, to: 'adj@carrier.test', channel: 'email' }, AA.cfgOf({})) === 'customer');
 

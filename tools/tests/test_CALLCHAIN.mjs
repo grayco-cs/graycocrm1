@@ -150,7 +150,8 @@ console.log('CALLCHAIN — 1: what they need, the order, the whisper');
   ok(/please hold while we connect you/i.test(w.bodies[2]) && !/hold/i.test(w.bodies[3]), 'the hold line plays once, before the first ring');
   ok(/<Dial timeout="15" answerOnBridge="true"/.test(w.bodies[2]) && /<Number url="[^"]*event=whisper/.test(w.bodies[2]), 'each <Dial> rings 15 s, answerOnBridge, with the whisper URL on <Number>');
   ok(/sent you a text message/.test(w.last.body) && /<Hangup\/>/.test(w.last.body), 'after the last one: the goodbye message');
-  ok(SMS.length === 1 && SMS[0].To === '+1' + CALLER, '1, unanswered → exactly ONE auto-text, to the caller', SMS);
+  /* STALE: TEXTLEAD / AFTERHOURS — "roof leak" now reads as an emergency, so staff get their 🚨 lead alert texts too; the caller still gets exactly one */
+  ok(SMS.filter(m => m.To === '+1' + CALLER).length === 1 && SMS[0].To === '+1' + CALLER && SMS.slice(1).every(m => /EMERGENCY/.test(m.Body)), '1, unanswered → exactly ONE auto-text, to the caller', SMS);
   ok(leads().length === 1 && /roof leak over the kitchen/.test(JSON.stringify(leads()[0])), 'exactly one Missed call lead, with what they said', leads().map(x => x.source + ' ' + JSON.stringify(x).slice(0, 200)));
   ok(logRow(p.CallSid).outcome === 'missed' && logRow(p.CallSid).choice === '1', 'logged: pressed 1, missed');
 }
@@ -276,7 +277,8 @@ console.log('AFTERHOURS — closed: 1 emergency rings the after-hours order, 2 t
   const p1 = base(), w = await walk(p1, { said: 'water coming through the ceiling' });
   ok(/what happened/.test(w.bodies[1]), '1 → "In a few words, what happened?"', w.bodies[1]);
   ok(JSON.stringify(w.rung) === JSON.stringify([SENIOR, WES, NICK]), 'after hours 1 → the after-hours order (AHORDER): (Mitigation manager, On call — none yet, skipped) → Senior PM → Owner 1 → Owner 2; not the daytime order', w.rung);
-  ok(SMS.length === 1 && leads().length === 1 && leads()[0].emergency === true && leads()[0].urgency === 'Emergency' && /EMERGENCY/.test(leads()[0].title), 'nobody accepts → one text + an EMERGENCY lead', leads().map(x => ({ t: x.title, e: x.emergency, u: x.urgency })));
+  /* STALE: TEXTLEAD — the staff 🚨 lead alert texts are counted apart; the caller gets exactly one text */
+  ok(SMS.filter(m => m.To === '+1' + CALLER).length === 1 && leads().length === 1 && leads()[0].emergency === true && leads()[0].urgency === 'Emergency' && /EMERGENCY/.test(leads()[0].title), 'nobody accepts → one text + an EMERGENCY lead', leads().map(x => ({ t: x.title, e: x.emergency, u: x.urgency })));
   NOW = NIGHT; world(chain());
   setKv('users', getKv('users').concat([{ id: 'u5', name: 'Mia Mitigation', email: 'mia@grayco-cs.com', role: 'Mitigation Manager', phone: '9015554444', active: true }]));
   const w2 = await walk(base(), { said: 'fire in the kitchen', answerAt: 0 });

@@ -15,11 +15,12 @@ H.cset('users', [{ id: 'U2', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.
 H.cset('projects', [{ id: 'P1', autoPO: 'I586', name: 'Demo Club Remodel', client: 'Demo Club', address: '1 Demo Rd, Lakeland, TN', pm: 'Demo PM', status: 'bidding', contract: 0 }]);
 let JOBS = [];
 H.onFn('bid-hub', () => ({ ok: true, jobs: JOBS, subs: [], bids: [] }));
-const W = []; const close = async () => { for (const c of W) await c.b.close().catch(() => {}); };
+const W = []; const close = async () => { for (const c of W) await c.close().catch(() => {}); };   /* c.b is the harness's one shared browser: close the computer only */
 const openJob = async c => { await H.waitFor(c, () => window._crm && (window._crm.projects || []).length >= 1 && window._gcBidPost ? 1 : 0, null, 60000);
   await c.ev(() => { window._gcOpenProject = { id: 'P1' }; window._setView('projects'); }); await H.sleep(4500); };
 const head = c => H.waitFor(c, () => { const b = document.getElementById('gcbp-head'); if (!b) return null; const r = b.getBoundingClientRect();
-  return { t: b.textContent, next: (b.nextElementSibling || {}).textContent, top: Math.round(r.top), vis: !!b.getClientRects().length }; }, null, 8000);
+  const n1 = b.nextElementSibling;   /* STALE: patch GIVESUB puts 🤝 Give to a sub between 📢 and ✏️ Edit Project */
+  return { t: b.textContent, next: (n1 && n1.id === 'gcgs-head' ? n1.nextElementSibling || {} : n1 || {}).textContent, gs: !!(n1 && n1.id === 'gcgs-head'), top: Math.round(r.top), vis: !!b.getClientRects().length }; }, null, 8000);
 try {
   const O = await H.computer('DESK', { build }); W.push(O);
   await H.signIn(O, 'wjohnson@grayco-cs.com', 9000); await openJob(O);
@@ -41,7 +42,8 @@ try {
   const F = await H.computer('OFFICE', { build }); W.push(F);
   await H.signIn(F, 'office@grayco-cs.com', 9000); await openJob(F);
   const fo = await F.ev(() => ({ head: !!document.getElementById('gcbp-head'), edit: [...document.querySelectorAll('main button')].some(b => /Edit Project/.test(b.textContent)) }));
-  ok(!fo.head, 'the office (not admin / estimator / PM) does not', fo);
+  /* STALE: patch SUBAUTO (owner 12/9) — the office posts / edits bid-portal jobs too */
+  ok(fo.head && fo.edit, 'the office has it too (SUBAUTO)', fo);
   const M = await H.computer('PHONE', { build, mobile: true }); W.push(M);
   await H.signIn(M, 'wjohnson@grayco-cs.com', 9000); await openJob(M);
   h = await head(M); ok(h && h.t === '📢 Put on bid portal' && /Edit Project/.test(h.next || ''), 'phone job page: by ✏️ Edit Project too', h);

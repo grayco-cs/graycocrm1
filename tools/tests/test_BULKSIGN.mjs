@@ -275,7 +275,7 @@ try {
   /* JOBTOP (owner 11/02): header → summary strip → tab bar, every card in the "Job tools" container under the tab content —
      the ✍️ card is the first one there (patch JOBTOP2) */
   const where = await a.ev(() => { const b = document.getElementById('bks-job'), box = document.getElementById('gc-job-widgets'); return !!(b && box && b.parentElement === box && box.firstElementChild === b); });
-  ok(where, 'it is the first card in the job page\'s Job tools (under the tab content, nothing between the summary strip and the tabs)');
+  ok(where, 'it is the first card in the job page\'s Job tools (under the tab content, nothing between the summary strip and the tabs)', await a.ev(() => { const b = document.getElementById('bks-job'), box = document.getElementById('gc-job-widgets'); return { parent: b && b.parentElement && (b.parentElement.id || b.parentElement.className), kids: box ? [...box.children].slice(0, 6).map(x => x.id || x.className) : null }; }));
   const rrpId = await a.ev(() => { const d = [...document.querySelectorAll('#bks-job [data-bks-doc]')].find(x => /RRP/.test(x.textContent)); return d && d.getAttribute('data-bks-doc'); });
   await a.ev(id => document.querySelector('#bks-job [data-bks-send="' + id + '"]').click(), rrpId);
   await H.waitFor(a, () => REQ.length > 0 || null, null, 1).catch(() => {});

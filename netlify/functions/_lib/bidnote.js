@@ -338,7 +338,7 @@ async function emRevise(who, upsert){
   return out;
 }
 /* the sub's bid save (prev → b): what it was before is kept (history), and an e-mailed bid's update says which one it replaces */
-const REV_FIELDS = ['amount', 'scope', 'notes', 'inclusions', 'exclusions', 'lines', 'trade'];
+const REV_FIELDS = ['amount', 'scope', 'notes', 'inclusions', 'exclusions', 'lines', 'trade', 'alternates'];   /* patch BIDALTS: + alternates */
 function revise(prev, b, x){
   if (x && s(x._bnRev)) { b.revisesEmail = s(x._bnRev); if (!prev) b.revisedAt = now(); }
   if (!prev) return b;

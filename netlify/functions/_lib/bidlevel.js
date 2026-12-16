@@ -45,7 +45,7 @@ function bidOut(b){
   const rd = obj(b.read);
   return { source: s(b.source), id: s(b.id), company: s(b.company), sub: s(b.sub), trade: s(b.trade), amount: b.amount == null || !isFinite(+b.amount) ? null : +b.amount,
     bidAmount: b.bidAmount == null ? undefined : b.bidAmount, partial: !!b.partial, partLabel: s(b.partLabel), awarded: !!b.awarded, selected: !!b.selected, notSelected: !!b.notSelected,
-    at: s(b.at), late: !!b.late, manual: !!b.manual, scope: s(b.scope).slice(0, 3000), notes: s(b.notes).slice(0, 3000), exclusions: s(b.exclusions).slice(0, 2000),
+    at: s(b.at), late: !!b.late, manual: !!b.manual, alts: arr(b.alternates).length || undefined /* patch BIDALTS: "+N alts" (base stays the price) */, scope: s(b.scope).slice(0, 3000), notes: s(b.notes).slice(0, 3000), exclusions: s(b.exclusions).slice(0, 2000),
     rowItems: arr(b.rowItems).slice(0, 60).map(x => typeof x === 'string' ? x.slice(0, 300) : { text: s(x && (x.text || x.desc || x.item || x.name)).slice(0, 300) }),
     read: rd.status === 'read' ? { status: 'read', total: rd.total == null ? null : rd.total, inclusions: arr(rd.inclusions).slice(0, 40), exclusions: arr(rd.exclusions).slice(0, 40), scopeItems: arr(rd.scopeItems).slice(0, 40),
       alternates: arr(rd.alternates).slice(0, 20), clarifications: arr(rd.clarifications).slice(0, 20), validity: s(rd.validity).slice(0, 200), schedule: s(rd.schedule).slice(0, 200) } : null };

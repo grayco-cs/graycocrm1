@@ -25,7 +25,7 @@ cset('invs', [
   { id: 'i6', type: 'sub', pid: 'A', invNum: 'S1', date: '2026-08-01', amt: 9999, status: 'pending' }]);
 const A = await computer('A', { build });
 const p = A.page(); const errs = []; p.on('pageerror', e => errs.push(String(e.message || e)));
-await p.goto('https://app.local/index.html'); await sleep(2500);
+await p.goto('https://app.local/index.html', { waitUntil: 'domcontentloaded', timeout: 90000 });   /* a busy machine: the full load event can take over 30 s */ await sleep(2500);
 if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(ADMIN); await p.locator('#gc-auth-password').fill(ACCOUNTS[ADMIN].pw || "pw"); await sleep(300);
   const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); }
 await waitFor(A, () => !!(window.__GC_PAY && window._gcMsTaxRender && window.__GC_PAY.canSee() && window._crm && (window._crm.invoices || []).length >= 4), null, 120000, 400);
