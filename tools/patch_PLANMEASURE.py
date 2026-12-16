@@ -6,7 +6,7 @@ import os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAGE = os.path.join(ROOT, 'subportal', 'index.html')
-NEW = 'index-CryBmtrR.js'   # subportal-app `npm run build` (LICAWARD: a missing license never blocks the sign-up / profile; EDGELIC: the papers License line covers a licensed trade; r242: + BIGUPLOAD/PLANSPLIT big plan uploads; PREVIEWFIX: 📄 Open on a phone → in-page viewer; PORTALOPEN: not-yet-approved subs bid; r240: + BIDNOTICE job mark, new trades) with patch PLANMEASURE + PLANDLHOT (plans never held for an unfinished profile, fresh links, browser ZIP) + approval gate, apology card
+NEW = 'index-C7Q0abIz.js'   # subportal-app `npm run build` (SVRESEND: Resend link never says sent when it was held; LICAWARD: a missing license never blocks the sign-up / profile; EDGELIC: the papers License line covers a licensed trade; r242: + BIGUPLOAD/PLANSPLIT big plan uploads; PREVIEWFIX: 📄 Open on a phone → in-page viewer; PORTALOPEN: not-yet-approved subs bid; r240: + BIDNOTICE job mark, new trades) with patch PLANMEASURE + PLANDLHOT (plans never held for an unfinished profile, fresh links, browser ZIP) + approval gate, apology card
 
 def main():
     if not os.path.exists(os.path.join(ROOT, 'subportal', 'assets', NEW)):

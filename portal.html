@@ -532,7 +532,7 @@ function signin(step, who){
     function svOffer(){
       var w = em.value.trim(); if (!w || $('siResendLink')) return;
       var b = h('button', { type: 'button', class: 'btn gold', id: 'siResendLink', text: (document.documentElement.lang === 'es' ? 'Reenviar el enlace' : 'Resend link'), on: { click: function(){
-        b.disabled = true; post('/.netlify/functions/subportal', { action: 'signup-resend', email: w }).then(function(){ b.textContent = (document.documentElement.lang === 'es' ? '✓ Enviado — revise su correo' : '✓ Sent — check your e-mail'); }, function(){ b.disabled = false; err.textContent = tr('loadFail'); });
+        b.disabled = true; post('/.netlify/functions/subportal', { action: 'signup-resend', email: w }).then(function(r){ if (r && r.data && r.data.sent === false) { b.disabled = false; b.textContent = (document.documentElement.lang === 'es' ? 'Reenviar el enlace' : 'Resend link'); err.textContent = r.data.message || tr('loadFail'); return; } b.textContent = (document.documentElement.lang === 'es' ? '✓ Enviado — revise su correo' : '✓ Sent — check your e-mail'); }, function(){ b.disabled = false; err.textContent = tr('loadFail'); });
       } } });
       err.parentNode.insertBefore(b, err.nextSibling);
     }

@@ -2534,7 +2534,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
   }
   async function svResend() {
     setSvBusy(true);
-    try { await api('signup-resend', { email: svWait.email }, { anonymous: true }); setSvMsg(svWait.cell ? t.svSentBoth : t.svSent); }
+    try { const j = await api('signup-resend', { email: svWait.email }, { anonymous: true }); setSvMsg(j && j.sent === false ? (j.message || t.svCodeBad) : (svWait.cell ? t.svSentBoth : t.svSent)); }   /* patch SVRESEND: never "sent" when it was held */
     catch (e) { setSvMsg((e && e.message) || t.svCodeBad); }
     setTimeout(() => setSvBusy(false), 60000);
   }
@@ -2727,7 +2727,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
             <div data-verify-note="1" role="status" style={{ background: '#ECFDF5', color: '#065F46', padding: '12px 14px', borderRadius: 6, fontSize: 13, marginBottom: 16, lineHeight: 1.45, fontWeight: 500 }}>
               <div style={{ fontWeight: 800, marginBottom: 4 }}>✉️ {t.svTitle}</div>
               <div>{verifyNote.msg}</div>
-              <button type="button" data-verify-resend="1" disabled={verifyResent} onClick={async () => { setVerifyResent(true); try { await api('signup-resend', { email: verifyNote.email }, { anonymous: true }); } catch (e) { /* the same answer either way */ } showToast(t.svResent); setTimeout(() => setVerifyResent(false), 60000); }}
+              <button type="button" data-verify-resend="1" disabled={verifyResent} onClick={async () => { setVerifyResent(true); let j = null; try { j = await api('signup-resend', { email: verifyNote.email }, { anonymous: true }); } catch (e) { /* the same answer either way */ } showToast(j && j.sent === false ? (j.message || t.svResent) : t.svResent); setTimeout(() => setVerifyResent(false), 60000); }}
                 style={{ marginTop: 8, padding: '8px 12px', borderRadius: 6, border: '1px solid #065F46', background: '#fff', color: '#065F46', fontWeight: 700, cursor: 'pointer', fontFamily: styles.fontBody }}>{t.svResend}</button>
             </div>
           )}

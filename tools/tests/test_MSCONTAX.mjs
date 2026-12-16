@@ -30,7 +30,23 @@ if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email
   const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); }
 await waitFor(A, () => !!(window.__GC_PAY && window._gcMsTaxRender && window.__GC_PAY.canSee() && window._crm && (window._crm.invoices || []).length >= 4), null, 120000, 400);
 await sleep(3000);
-const before = await A.ev(async () => JSON.stringify([await window.idbGet('invs'), await window.idbGet('projects')]));
+/* the page's own start-up sweeps (Net 30 terms / due dates, paid agreement, PO → job linking, ~4–20 s after load) save invoices
+   whatever screen is open — a test that opens nothing sees the same writes. Wait until they are done, then check the worksheet. */
+/* a sub bill's pay date / terms are re-stamped by the page's own 2-minute sweeps (two pay-date rules that can disagree — reported
+   separately); the worksheet never touches sub bills, so those fields alone are left out of the "nothing written" check */
+const snapIdb = () => A.ev(async () => { const SW = ['payDate', 'payDateAuto', 'payDateRule', 'payTerms', 'payTermsLabel', 'updatedAt'];
+  const inv = (await window.idbGet('invs') || []).map(v => { if (!v || String(v.type || '').toLowerCase() !== 'sub') return v; const o = Object.assign({}, v); SW.forEach(k => delete o[k]); return o; });
+  return JSON.stringify([inv, await window.idbGet('projects')]); });
+{ let a = await snapIdb(); for (let i = 0; i < 12; i++) { await sleep(6000); const b = await snapIdb(); if (a === b && i >= 2) break; a = b; } }
+/* patch VIEWSELRO: the page's select-change saver compares invoices with its last snapshot; a background change made after that
+   (here: invoice 1003's sub field, saved the normal way) must not be re-saved and stamped as a person's choice (pidManual)
+   because someone then changes the worksheet's quarter / basis dropdown. */
+await A.ev(() => { const d = document.createElement('select'); d.innerHTML = '<option value="">-</option><option value="x">x</option>'; document.body.appendChild(d); d.value = 'x'; d.dispatchEvent(new Event('change', { bubbles: true })); d.remove(); });
+await sleep(1500);
+const bgOk = await A.ev(() => { if (typeof window._setInvoices !== 'function') return false; window._setInvoices(prev => prev.map(v => v && v.id === 'i3' ? Object.assign({}, v, { sub: 'Background fix' }) : v)); return true; });
+await sleep(3000);
+const before = await snapIdb();
+ok(bgOk && /Background fix/.test(before), 'set-up: a background change saved before the worksheet opens');
 await A.ev(() => window._gcOpenPayrollTab('mstax')); await sleep(2500);
 const tabs = await A.ev(() => [...document.querySelectorAll('#gc-payroll-mount [data-tab]')].map(b => b.getAttribute('data-tab')));
 ok(tabs.includes('mstax') && tabs.indexOf('mstax') === tabs.indexOf('f941') + 1, 'Payroll has 🏛 MS contractor tax right after 🧾 Form 941', tabs);
@@ -45,7 +61,8 @@ await p.locator('[data-mstax-basis]').selectOption('paid'); await sleep(800);
 ok(await A.ev(() => JSON.stringify([...document.querySelectorAll('[data-mstax-row]')].map(r => r.children[2].textContent)) === '["1001"]'), 'by paid date → only the paid invoice');
 const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 8000 }).catch(() => null), p.locator('[data-mstax-csv]').click()]);
 ok(dl && dl.suggestedFilename() === 'GrayCo_MS_contractor_tax_Q3_2026.csv', 'Download CSV', dl && dl.suggestedFilename());
-const after = await A.ev(async () => JSON.stringify([await window.idbGet('invs'), await window.idbGet('projects')]));
+await sleep(1500);   /* the select-change savers run 120 / 250 / 700 ms after a pick */
+const after = await snapIdb();
 ok(before === after, 'nothing written to invoices / projects', before === after ? undefined : (() => {   /* what changed (to tell the worksheet from a background save) */
   const [b, a] = [JSON.parse(before), JSON.parse(after)], out = [];
   [0, 1].forEach(k => { const bm = Object.fromEntries((b[k] || []).map(x => [x.id, x])); (a[k] || []).forEach(x => { const y = bm[x.id]; if (!y) { out.push((k ? 'P+' : 'I+') + x.id); return; } Object.keys(Object.assign({}, x, y)).forEach(f => { if (JSON.stringify(x[f]) !== JSON.stringify(y[f])) out.push((k ? 'P ' : 'I ') + x.id + '.' + f + ': ' + JSON.stringify(y[f]) + ' → ' + JSON.stringify(x[f])); }); }); });

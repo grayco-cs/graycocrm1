@@ -291,7 +291,7 @@ async function guardedFetch(raw, url, opts){
       let GLo = null; try { GLo = require('./golive.js'); } catch (e) { GLo = null; }
       const so = lk === 'email' ? staffOnly(bodyJson(o)) : lk === 'batch' ? (function(l){ return Array.isArray(l) && l.length > 0 && l.every(staffOnly); })(bodyJson(o)) : false;
       let g = null; try { g = await MGo.outGuard(lk, o, { tag: safetyTag(), auto: GLo && GLo.autoOf ? GLo.autoOf() : null, staffOnly: so }); } catch (e) { g = null; }
-      if (g && g.fake) { try { console.log('[mailguard] outbound skipped (' + g.why + ')'); } catch (e) {} await logSend(lk, o, 'skipped: guard (' + g.why + ')', g.fake); return g.fake; }
+      if (g && g.fake) { try { console.log('[mailguard] outbound skipped (' + g.why + ')'); } catch (e) {} try { const b = skipAls.getStore(); if (b) b.skipped.push('guard: ' + g.why); } catch (e) {} await logSend(lk, o, 'skipped: guard (' + g.why + ')', g.fake); return g.fake; }   /* patch SVRESEND: a guard skip is a skip too (trackSkips) — never reported as sent */
     }
   }
   /* patch GOLIVE2 JANUARY (owner 12/4: "first month january i want everything automatic to go to approvals"): from the cutoff to
