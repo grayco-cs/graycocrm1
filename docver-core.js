@@ -118,9 +118,26 @@ function resolve(list, opts){
   opts = opts || {};
   var since = s(opts.since) || RULE_SINCE, reqs = opts.reqs || [], slotFn = opts.slotOf || slotOf, signFn = opts.signOf || signOf;
   var groups = {}, byId = {};
+  /* patch SIGNEDREP (12/16): "when I get signatures on documents in portal they always supersede non signed documents" — the paper a
+     portal signature was asked on (signedFromRef on the signed copy, else the request's docRef) is replaced by that signed copy at once,
+     on every portal, unless a person restored it (signedTwinKeep) or it is signed itself; an estimate's own PDF stays (ESTPDF) */
+  var sigFrom = {};
+  arr(list).forEach(function(r){
+    if (r.deleted === true || !/^portal-signature/.test(s(r.source))) return;
+    var fr = s(r.signedFromRef);
+    if (!fr && s(r.signRequestId)) { var q = arr(reqs).filter(function(x){ return s(x.id) === s(r.signRequestId); })[0]; fr = q ? s(q.docRef) : ''; }
+    if (fr && !sigFrom[fr]) sigFrom[fr] = r;
+  });
   arr(list).forEach(function(r, i){
     if (r.deleted === true) return;
-    if (r.docArchived === true && !signFn(r, reqs).signed) {   /* patch DOCSUPER: an archived older version (🗄 Superseded) — off every portal, outside every chain; a signed paper never */
+    var sgc = s(r.ref) && sigFrom[s(r.ref)];
+    if (sgc && sgc !== r && r.signedTwinKeep !== true && !/^portal-signature/.test(s(r.source)) && !s(r.estimateId) && r.sentPdf !== true && !signFn(r, []).signed) {
+      byId[s(r.id)] = { id: s(r.id), key: '', kind: '', label: 'Document', version: 1, total: 1, state: 'replaced', archived: r.docArchived === true, signedTwin: true, signed: { signed: false, partial: false, at: '' }, postedAt: postedAt(r), rec: r,
+        replacedBy: s(sgc.id), replacedAt: day(sgc.signedAt || sgc.uploadedAt), replacedByVersion: 0, isNew: false, prevId: '', versioned: true };
+      return;
+    }
+    /* patch SIGNEDREP: a paper replaced by its signed twin (signedReplacedBy) is off every portal even when a signing request names it */
+    if (r.docArchived === true && (s(r.signedReplacedBy) || !signFn(r, reqs).signed)) {   /* patch DOCSUPER: an archived older version (🗄 Superseded) — off every portal, outside every chain; a signed paper never */
       byId[s(r.id)] = { id: s(r.id), key: '', kind: '', label: 'Document', version: 1, total: 1, state: 'replaced', archived: true, signed: { signed: false, partial: false, at: '' }, postedAt: postedAt(r), rec: r,
         replacedBy: s(r.supersededBy), replacedAt: day(r.archivedAt), replacedByVersion: 0, isNew: false, prevId: '', versioned: true };
       return;
@@ -179,6 +196,7 @@ function portalTitle(base, inf){
 /* staff: the chain line on the job's documents list */
 function chainLine(inf){
   if (!inf || !inf.versioned) return '';
+  if (inf.signedTwin || (inf.archived && s(inf.rec.signedReplacedBy))) return '🗄 Replaced by signed copy' + (inf.replacedAt ? ' on ' + fmt(inf.replacedAt) : '') + ' · off the portal';   /* patch SIGNEDREP */
   if (inf.archived) return '🗄 ' + (s(inf.rec.supersededByName) ? 'Superseded by ' + s(inf.rec.supersededByName) : 'Archived') + (inf.replacedAt ? ' · ' + fmt(inf.replacedAt) : '') + ' · off the portal';   /* patch DOCSUPER */
   var L = inf.label + ' v' + inf.version;
   if (inf.state === 'replaced') return L + ' · Replaced by v' + (inf.replacedByVersion || '?') + (inf.replacedAt ? ' on ' + fmt(inf.replacedAt) : '') + ' · archived, not on the portal';
