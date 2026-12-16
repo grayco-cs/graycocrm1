@@ -10,7 +10,7 @@ const { chromium } = createRequire(import.meta.url)((process.env.NODE_PATH || '/
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_BIDDEL.mjs <dir with index.html>'); process.exit(2); }
 const shared = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
-chromium.launch = async () => ({ newContext: o => shared.newContext(o), close: async () => {} });
+chromium.launch = async () => ({ newContext: o => shared.newContext(o), isConnected: () => shared.isConnected(), close: async () => {} });   /* the harness now asks isConnected() */
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 400) : '')); } };
 
 /* made-up company data (tools/tests/lib/slice0/harness_seed.mjs) in place of the old confidential backup file: three jobs out to bid,

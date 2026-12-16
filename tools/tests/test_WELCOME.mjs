@@ -50,6 +50,7 @@ async function boot(who, acct){
   return A;
 }
 async function open360(A, id){
+  await waitFor(A, () => typeof window._gcCustomer360 === 'function', null, 60000);   /* its script may still be loading on a busy machine — wait for it */
   await A.ev(id => window._gcCustomer360(id), id);
   return waitFor(A, () => { const b = document.querySelector('[data-gcwel-box]'); return b && !/Loading/.test(b.textContent) ? b.textContent : ''; }, null, 15000);
 }

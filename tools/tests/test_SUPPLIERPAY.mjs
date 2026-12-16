@@ -8,7 +8,7 @@ cset('subs', []); cset('invoices', []); cset('vendors', []);
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m); } };
 const errs = []; const c = await computer('SP', { build }); const p = c.page(); p.on('pageerror', e => errs.push(String(e)));
 await p.goto('https://app.local/index.html'); await sleep(2500);
-if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw); await sleep(300); await p.locator('#gc-auth-submit').click(); }
+if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw || 'pw'); await sleep(300); await p.locator('#gc-auth-submit').click(); }
 await waitFor(c, () => (window._crm && window._crm.projects || []).length > 20 && typeof window._gcSubPayCheck === 'function', null, 120000, 300); await sleep(3000);
 const r = await p.evaluate(() => {
   const C = window._crm; const pid = C.projects[0].id;

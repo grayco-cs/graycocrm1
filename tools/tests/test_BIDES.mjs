@@ -84,6 +84,7 @@ const COMMON = 'the of and to in is are for with on at by from this that your yo
 const ALLOW = new Set(('grayco demo pdf zip dwg w coi gc po pm hvac tpo epdm mbe wbe ok ein dba tn ar ms bcb llc co inc ft sf sq lf ea id url ach ach usd am pm st ave dr rd tx gl wc ' +
   'english español es usa us memphis norte clinic library reroof book rosa tom owner supply roofing construction services subportal portal bids grayco-cs com test a b c x i ii iii e mail ' +
   'iphone android safari chrome app apps online web wifi e-mail ok sms texto ' +
+  'stop ' +   /* STALE: the SMS opt-out keyword STOP stays in English in every language (carrier rule; SUBQUIET first-day text note) */
   // Spanish words that are also English words
   'no general total final original plan plans error material materials local real normal mismo idea area' ).split(/\s+/).filter(Boolean));
 const EN = new Set(strWords(enBlock).concat(COMMON).map(w => w.toLowerCase().replace(/'s$/, '')).filter(w => w.length > 1 && !ES_W.has(w) && !ALLOW.has(w)));

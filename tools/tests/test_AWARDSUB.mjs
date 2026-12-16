@@ -120,9 +120,10 @@ const pick = await until(() => C.ev(() => { const o = document.getElementById('g
 ok('C3 the To-Do\'s job picker lists the CRM jobs (search), no blocking dialog', pick >= 4 && C.dialogs.length === 0, { pick, d: C.dialogs });
 await C.ev(() => { const o = document.getElementById('gc-aws-link'); if (o) o.remove(); });
 /* PJB was won yesterday: its Drywall package has no selection → the PM, once */
-await until(async () => (await notes()).some(n => /Won Later Job won — no sub selected for Drywall/.test(n.title)), 15000);
+/* STALE (patch DUPFIX noSubNotice): the PM notice now reads "<job> won — no sub picked yet for: <trades>" */
+await until(async () => (await notes()).some(n => /Won Later Job won — no sub picked yet for: Drywall/.test(n.title)), 15000);
 let nn = await notes();
-ok('C4 a won job\'s package with no selected bid → ONE PM notice "<job> won — no sub selected for <trade>"', nn.filter(n => /Won Later Job won — no sub selected for Drywall/.test(n.title)).length === 1 && nn.every(n => n.name === 'Demo PM'), nn);
+ok('C4 a won job\'s package with no selected bid → ONE PM notice "<job> won — no sub selected for <trade>"', nn.filter(n => /Won Later Job won — no sub picked yet for: Drywall/.test(n.title)).length === 1 && nn.every(n => n.name === 'Demo PM'), nn);
 
 /* win PJA */
 const A0 = ADDED.length;
@@ -143,7 +144,7 @@ ok('C8 the bid is marked awarded on the bid hub (auto, no award e-mail) and stam
 await until(() => ADDED.some(x => x === 'PJA|SUBalpha') ? true : null, 25000);
 ok('C9 "You\'ve been added to <job>" asked once for the new sub (s-job-added: subs only, weekdays, data-entry mode — the server\'s rules)', ADDED.filter(x => x === 'PJA|SUBalpha').length === 1, ADDED);
 nn = await notes();
-ok('C10 the won job\'s Flooring package had no selection → the PM told once', nn.filter(n => /Brinkley Demo won — no sub selected for Flooring/.test(n.title)).length === 1, nn);
+ok('C10 the won job\'s Flooring package had no selection → the PM told once', nn.filter(n => /Brinkley Demo won — no sub picked yet for: Flooring/.test(n.title)).length === 1, nn);
 /* applied once */
 const appl0 = W.CALLS.filter(c => /^bid-hub:applied/.test(c)).length, n0 = (await notes()).length;
 await C.ev(() => window._gcAwardSub.refresh(true)); await sleep(4000);
@@ -212,9 +213,9 @@ let fRow = await until(async () => (await rowsOf('PJC', 'SUBflr')).find(r => r.s
 if (!fRow) { await C.ev(() => window._gcAwardSub.refresh(true)); fRow = await until(async () => (await rowsOf('PJC', 'SUBflr')).find(r => r.status === 'Awarded'), 15000); }
 await until(() => portalHas('PJC', SUBF) ? true : null, 15000);
 ok('C22 the job won → the estimate\'s pick awarded like a selected bid: row (bidAmt = the sub line\'s cost), their portal lists the job', !!fRow && fRow.bidAmt === '8000' && fRow.award.from === 'estimate' && portalHas('PJC', SUBF), fRow);
-const n3 = await until(async () => (await notes()).filter(n => /Estimate Job won — no sub selected for Electrical/.test(n.title)), 10000);
+const n3 = await until(async () => (await notes()).filter(n => /Estimate Job won — no sub picked yet for: Electrical/.test(n.title)), 10000);
 nn = await notes();
-ok('C23 no pick for the Electrical sub package → the PM notice for that trade; none for Paint (our own labour)', n3 && n3.length === 1 && !nn.some(n => /Estimate Job won — no sub selected for Paint/.test(n.title)), nn);
+ok('C23 no pick for the Electrical sub package → the PM notice for that trade; none for Paint (our own labour)', n3 && n3.length === 1 && !nn.some(n => /Estimate Job won — no sub picked yet for: Paint/.test(n.title)), nn);
 ok('C24 the info line for an estimate pick says where it came from', /^Added automatically when the job was won \(estimate sub pick\) on /.test(await C.ev(r => window._gcAwardSub.infoLine(r), fRow)));
 /* customers never see sub selections */
 const est = await C.ev(() => JSON.parse(JSON.stringify((window._gcEstimatesState || window._crm.estimates || []).find(e => e.id === 'EST_c1') || null)));

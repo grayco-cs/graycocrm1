@@ -291,7 +291,7 @@ const blk = fs.readFileSync(path.join(ROOT, 'tools/bidfull_block.js'), 'utf8');
 ok('S8b the new code: no alert() / confirm() / prompt(), no navy, no model names, no password field', !/\b(alert|confirm|prompt)\s*\(/.test(blk.replace(/\/\*[\s\S]*?\*\//g, '')) && !/navy|#1b1640|#241968|#0b1f3a|#1e3a8a|#172554|#1e2a5a/i.test(blk) && !/claude|sonnet|opus|haiku|gpt-|gemini/i.test(NEW) && !/type=["']?password/i.test(blk), null);
 const pt = execFileSync('python3', [path.join(ROOT, 'tools/patch_BIDFULL.py'), path.join(ROOT, 'index.html')]).toString();
 const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-ok('S8c the patch is idempotent ("already patched"), its marker once, gc_bid_fit_profile admin-written, docs/bidfit.sql adds it to adminwrite', /already patched/.test(pt) && HTML.split('<script id="gc-patch-bidfull">').length - 1 === 1 && HTML.includes('__GC_PATCH_BIDFULL__') && /'gc_roles', 'gc_bid_fit_profile'\]/.test(HTML) && /adminwrite/.test(fs.readFileSync(path.join(ROOT, 'docs/bidfit.sql'), 'utf8')), pt);
+ok('S8c the patch is idempotent ("already patched"), its marker once, gc_bid_fit_profile admin-written, docs/bidfit.sql adds it to adminwrite', /already patched/.test(pt) && HTML.split('<script id="gc-patch-bidfull">').length - 1 === 1 && HTML.includes('__GC_PATCH_BIDFULL__') && /'gc_roles', 'gc_bid_fit_profile'[,\]]/.test(HTML) /* STALE: a later patch appended 'gc_cost_codes' to the admin-written list */ && /adminwrite/.test(fs.readFileSync(path.join(ROOT, 'docs/bidfit.sql'), 'utf8')), pt);
 ok('S8d the page\'s plan-site list = the server\'s (word for word)', BF.SITES.every(x => HTML.includes(JSON.stringify(x[0].source).slice(1, -1))), null);
 
 /* ── B. the CRM page ── */

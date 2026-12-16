@@ -189,7 +189,7 @@ if (!NO_BROWSER) {
     });
     const p = c.page();
     await p.goto('https://app.local/index.html'); await p.waitForSelector('#gc-auth-email', { timeout: 60000 }); await sleep(1500);
-    await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw); await sleep(300);
+    await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw || 'pw'); await sleep(300);
     const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
     await waitFor(c, () => !!(window._gcTax && window._gcTax.state().at), null, 90000, 400);
     await sleep(3000);

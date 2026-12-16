@@ -15,8 +15,10 @@ const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs' /* was the old session folder's wME harness (same API) */;
 const H = await import(pathToFileURL(HARNESS).href);
 const { computer, sleep, cloud, ACCOUNTS, cget } = H;
-const BUILD = process.argv[2] && path.resolve(process.argv[2]), MIRROR = process.argv[3], BASE = process.argv[4] && path.resolve(process.argv[4]);
-if (!BUILD || !MIRROR) { console.error('usage: node test_OFFICETAB.mjs <build-dir> <mirror.json> [base-build-dir]'); process.exit(2); }
+const BUILD = process.argv[2] && path.resolve(process.argv[2]), BASE = process.argv[4] && path.resolve(process.argv[4]);
+/* no mirror given: a MADE-UP company (lib/slice2/mirror_seed.mjs), never the live data */
+const MIRROR = process.argv[3] || (await import('./lib/slice2/mirror_seed.mjs')).writeSeed('officetab');
+if (!BUILD) { console.error('usage: node test_OFFICETAB.mjs <build-dir> <mirror.json> [base-build-dir]'); process.exit(2); }
 const CPU = +(process.env.CPU || 4), MAXTASK = +(process.env.MAXTASK || 1000), IDLE_MS = +(process.env.IDLE_MS || 60000);
 ACCOUNTS['office@grayco-cs.com'].role = 'office';            /* production: gc_staff role "office" */
 const rows = JSON.parse(fs.readFileSync(MIRROR, 'utf8'));

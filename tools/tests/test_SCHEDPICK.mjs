@@ -89,7 +89,7 @@ const c = await computer('SP', { build }); const p = c.page();
 const rawSched = () => c.ev(() => (window._crm && window._crm.schedule) || []);
 try {
   await p.goto('https://app.local/index.html'); await sleep(2500);
-  if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(OWNER_EMAIL); await p.locator('#gc-auth-password').fill(ACCOUNTS[OWNER_EMAIL].pw); await sleep(300); const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); }
+  if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(OWNER_EMAIL); await p.locator('#gc-auth-password').fill(ACCOUNTS[OWNER_EMAIL].pw || 'pw'); await sleep(300); const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); }
   await waitFor(c, () => (window._crm && window._crm.projects || []).length > 100 && (window._crm.schedule || []).length > 20 && window._gcSchedPick && window._gcTplOffer && typeof window._setSchedule === 'function', null, 180000, 500); await sleep(8000);
   const me = await c.ev(() => window._gcAut.util.me());
   /* 1. the data is kept; the screens get the visible list */
