@@ -31,6 +31,9 @@ const F = W.fns(BUILD), SPH = F.sp._hub;
 const AUTO = require(path.join(FN, '_lib/automations.js'));
 AUTO._t.setStore({ get: async k => k === AUTO.KEY ? Object.assign(AUTO.defaults(), { staff_text_alerts: true }) : null, put: async () => true });
 const SA = require(path.join(FN, '_lib/smsalert.js')), SQ = require(path.join(FN, '_lib/staffquiet.js')), JA = require(path.join(FN, '_lib/jobassign.js')), RT = require(path.join(FN, '_lib/route.js')), AP = require(path.join(FN, '_lib/adminpost.js'));
+/* TEXTDIET (owner 12/16): a bid-portal job assignment defaults to 🔔 now (tools/tests/test_TEXTDIET_fn.mjs); this test is about the
+   assignment text itself (once, quiet hours, who), so an admin has set "A lead / job assigned to you" to Text (an explicit choice wins) */
+{ const ST = require(path.join(FN, '_lib/stafftext.js')); ST.settings = async () => ST.clean({ modes: { a_assigned: 'text' }, chosen: { a_assigned: true }, dv: ST.DEFV }); }
 let T = Date.parse('2026-12-10T10:00:00-06:00');   /* a Thursday, 10 AM Central */
 const clock = () => T; SA._D.now = clock; SQ.D.now = clock; JA._D.now = clock; AP._D.now = clock; RT._D.now = clock;
 const CT = (d, hm) => Date.parse('2026-12-' + d + 'T' + hm + ':00-06:00');

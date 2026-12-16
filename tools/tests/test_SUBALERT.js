@@ -33,7 +33,7 @@ let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
   r = rig();
   /* TEXTRULES (owner 12/11): an Owner is texted a new lead only when it is theirs → cases 3 / 4 are the Owners' leads */
   await SA.leads([{ id: 'P1', key: 'P1', title: 'County roof', assigneeEmail: 'wjohnson@grayco-cs.com', coEmails: ['nthomas@grayco-cs.com'], contact: { name: 'County' } }], { P1: { id: 'P1', bidRole: 'prime', gc: '', source: 'DeSoto County' } }, () => false);
-  ok(JSON.stringify(to(r)) === JSON.stringify(['9015550001', '9015550002']), 'prime → Nick + Wesley, got ' + to(r));
+  ok(JSON.stringify(to(r)) === JSON.stringify([]), 'TEXTDIET (12/16): a prime bid is not urgent → the 🔔, no text; got ' + to(r));
   // 4. a website lead → owners
   r = rig();
   await SA.leads([{ id: 'W1', key: 'W1', title: 'Website — roof', source: 'Website', assigneeEmail: 'wjohnson@grayco-cs.com', coEmails: ['nthomas@grayco-cs.com'], contact: { name: 'Jane', phone: '9015550100' } }], { W1: { id: 'W1', websiteLead: true } }, () => false);

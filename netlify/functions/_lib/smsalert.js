@@ -488,7 +488,7 @@ async function staffDirect(ph, body, o){
   /* QUIETTEXT: 📱 Staff texts mode + the guard (the same text once in 24 h, the day's cap) for a text to one staff cell */
   if (!o.emergency && e) {
     try { const ST = require('./stafftext.js'), ss = await ST.settings(), ty = s(o.ctx && o.ctx.type);
-      const kid = s(o.stKind) && ST.BY[s(o.stKind)] ? s(o.stKind) : /^(job_assigned)$/.test(ty) ? 'a_assigned' : /^(prebid|planscope)$/.test(ty) ? 'a_bidreq' : 'a_direct', md = ST.modeOf(ss, kid), txt = s(o.text) || s(body);
+      const kid = s(o.stKind) && ST.BY[s(o.stKind)] ? s(o.stKind) : /^(job_assigned)$/.test(ty) ? 'a_assigned' : /^(prebid|planscope)$/.test(ty) ? 'a_bidreq' : ST.isNudge(o) && ST.BY.nudge ? 'nudge' : !ty || ty === 'appt_reply' ? 'a_direct' : 'a_other', md = ST.modeFor(ss, kid, o), txt = s(o.text) || s(body);   /* TEXTDIET: a_direct = a customer answered an appointment (welcome.js); any other one-cell notice → a_other (🔔) */
       if (md === 'off') return { ok: true, off: true };
       if (md === 'bell') { await ST.bell([e], { kind: kid, key: o.stKey, title: txt, link: o.link }); return { ok: true, bell: true }; }
       let gd = { ok: true }; await _D.kvCas(SKEY, v => { const st = loadState(v); gd = ST.guardClaim(st, e, { kindId: kid, key: o.stKey, text: txt }, t, ss.cap); return st; });
@@ -635,7 +635,7 @@ async function notify(o){
   /* QUIETTEXT (owner 12/11 "Don't over text us"): 📱 Staff texts — this kind on Bell only / Off (⚙ Admin settings); emergencies are
      always a text. Bell only → one in-CRM 🔔 item per person + key, no text. */
   let stKid = 'a_other', stCap = 6;
-  if (!o.isDigest) try { const ST = require('./stafftext.js'), ss = await ST.settings(); stKid = ST.kindOfAlert(o); stCap = ss.cap; let md = ST.modeOf(ss, stKid);
+  if (!o.isDigest) try { const ST = require('./stafftext.js'), ss = await ST.settings(); stKid = ST.kindOfAlert(o); stCap = ss.cap; let md = ST.modeFor(ss, stKid, o);   /* TEXTDIET: the urgent case of a 🔔 kind still texts */
     if (stKid === 'a_bidreq' && md === 'text' && !o.bidDay && !o.emergency) md = 'bell';   /* TEXTRULES 4: a bid reminder texts only the morning a Priority 10 bid is due */
     const em = want.filter(e => /@/.test(e));
     /* step B: 📱 Texts & e-mails — the staff daily digest folds this kind into one summary a day */

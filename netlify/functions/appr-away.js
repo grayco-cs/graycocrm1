@@ -131,7 +131,7 @@ async function act(body, who){
     /* QUIETTEXT (owner 12/11 "We don't need to be texted job is won … Don't over text us"): the kind's 📱 Staff texts mode —
        Bell only → one in-CRM 🔔 item per person + key (however many devices ask), no push, no text; Off → nothing */
     const ST = require('./_lib/stafftext.js'), stKid = ST.classifyNotice({ kind: kind, title: title, body: text }), stKey = ST.noticeKey({ key: body.key, title: title, kind: kind }, stKid);
-    const stMode = emergency ? 'text' : await ST.mode(stKid);
+    const stMode = emergency ? 'text' : ST.modeFor(await ST.settings(), stKid, { title: title, body: text, kind: kind });   /* TEXTDIET: a 🔔 kind's urgent case (a FAILED inspection) still texts */
     if (stMode === 'off') return { status: 200, out: { ok: true, to: want, off: true, kind: stKid } };
     if (stMode === 'email') { const ss = await ST.settings(); const sent = await require('./_lib/smsalert.js')._stEmail(want, stKid, { text: title + (text ? ': ' + text : ''), link: url, stKey: stKey }, ss); return { status: 200, out: { ok: true, to: want, emailed: sent, kind: stKid } }; }   /* step B */
     if (stMode === 'text' && !emergency && ST.digestable(await ST.settings(), stKid)) { await ST.digestAdd(want, { kind: stKid, text: title + (text ? ': ' + text : ''), link: url }); return { status: 200, out: { ok: true, to: want, digest: true, kind: stKid } }; }   /* step B: the daily digest */
