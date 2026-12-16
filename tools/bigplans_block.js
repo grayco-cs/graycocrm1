@@ -419,7 +419,7 @@ function jobPage(){ return [].some.call(D.querySelectorAll('main button'), funct
 function anchor(){
   var strip = [].slice.call(D.querySelectorAll('main button, #root button')).filter(function(x){ return /^Files & Docs \(/.test(s(x.textContent)); })[0];
   if (strip && strip.parentElement && strip.parentElement.parentNode) return { before: strip.parentElement };
-  var row = D.getElementById('_gcCCLinkRow'); if (row && row.parentNode) return { after: row };
+  var row = D.getElementById('_gcCCLinkRow'); if (row && row.parentNode && !row.parentNode.classList.contains('gc-toprow') /* patch JOBHEAD */) return { after: row };
   var h1 = D.querySelector('main h1') || D.querySelector('h1'); return h1 && h1.parentNode ? { after: h1 } : null;
 }
 var SIG = '';
