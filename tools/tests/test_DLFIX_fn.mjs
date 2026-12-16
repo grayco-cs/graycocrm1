@@ -41,6 +41,8 @@ ok(P(null, { pm: { name: 'GrayCo office', office: true }, plan: { role: 'estimat
 
 /* B — the log + digest */
 const W = await import(pathToFileURL(path.join(WT, 'tools/tests/qaa_world.mjs')).href); W.install(); W.H.resetCloud();
+let MAILC = 0; { const f1 = globalThis.fetch; globalThis.fetch = async (u, o) => { if (/api\.resend\.com|api\.twilio\.com/.test(String(u))) { MAILC++; return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({}), text: async () => '{}' }; } return f1(u, o); }; }
+const MAILN = () => MAILC;
 const SP = require(path.join(WT, 'netlify/functions/subportal.js'));
 const call = async body => { const x = await SP.handler({ httpMethod: 'POST', headers: { origin: 'https://bids.test', 'user-agent': 'Mozilla/5.0 (iPhone)', 'x-nf-client-connection-ip': '10.1.1.1' }, body: JSON.stringify(body) }); return JSON.parse(x.body || '{}'); };
 await call({ action: 'client-error', kind: 'download', message: 'download failed: Bad gateway (sub sam@demo.test)', call: 'file-url', status: 502, where: 'download' });
@@ -60,5 +62,73 @@ const doc = grab('docOpen');
 ok(/pSignedOut\(f\.url\)/.test(doc) && /api\('p-job'/.test(doc) && /'data-subdoc': f\.name[^\n]*docOpen\(f\)/.test(APP), 'job documents: a 1-hour link that ran out is fetched fresh before it opens (was: the store\'s "expired" error in the viewer)');
 ok(/Android\|SamsungBrowser/.test(grab('viewer')) && /pdfViewerEnabled === false/.test(grab('viewer')), 'job documents on Android: Open / Download buttons instead of a blank PDF frame');
 ok(/dlTwice\(function\(\)\{ return api\('p-bid-file'/.test(APP) && /dlTwice\(function\(\)\{ return api\('p-bid-zip'/.test(APP), 'bid plan files + the ZIP: one quiet retry');
+/* D — Google Drive links (owner 12/16: "should be sent to admin to make public … a notification admin or office gets"); a fake Google: no real call */
+{
+  const PRIV = 'https://drive.google.com/file/d/1DemoPrivatePlanSetAAAA/view', OPEN = { on: false };
+  const g0 = globalThis.fetch, GCALLS = [];
+  globalThis.fetch = async (u, o) => { const x = String(u); if (/drive\.google\.com|docs\.google\.com/.test(x)) { GCALLS.push(x);
+      if (OPEN.on) return { status: 200, ok: true, headers: { get: () => null }, text: async () => '<html>A-101 plan set viewer</html>' };
+      return { status: 302, ok: false, headers: { get: k => (k.toLowerCase() === 'location' ? 'https://accounts.google.com/ServiceLogin?continue=x' : null) }, text: async () => '' }; }
+    return g0(u, o); };
+  W.H.cset('users', [{ id: 'U_a', name: 'Demo Admin', email: 'admin@grayco-cs.com', role: 'Admin', active: true }, { id: 'U_o', name: 'Demo Office', email: 'office.person@grayco-cs.com', role: 'Office', active: true },
+    { id: 'U_p', name: 'Demo PM', email: 'pm.only@grayco-cs.com', role: 'Project Manager', active: true }]);
+  W.H.cset('gc_appr_cards', []); W.H.cset('gc_drive_public', []);
+  const DP = require(path.join(WT, 'netlify/functions/_lib/drivepublic.js')), IB = require(path.join(WT, 'netlify/functions/_lib/apprinbox.js'));
+  const cards = () => { const v = val('gc_appr_cards'); return (Array.isArray(v) ? v : (v && v.list) || []).filter(c => c && c.kind === 'drive_public'); };
+  await DP.queue([{ url: PRIV, label: 'Full plan set (Drive)' }], { where: 'Sample Clinic Remodel', jobId: 'J1' });
+  await DP.queue([{ url: PRIV, label: 'Full plan set (Drive)' }, { url: PRIV + '?usp=sharing', label: 'same file' }], { where: 'Sample Clinic Remodel', jobId: 'J1' });
+  const cs = cards();
+  ok(cs.length === 1, 'D a private Drive link makes exactly ONE card (added twice, two spellings of the same file)', cs.length);
+  const c = cs[0] || {};
+  ok(c.title === '🔗 Make this Google Drive link viewable by anyone — Sample Clinic Remodel' && c.sub === 'Full plan set (Drive)' && /Share → General access → Anyone with the link → Viewer → Copy link\. Then press ✅ Done\./.test(c.onApprove) && c.meta && c.meta.url === PRIV, 'D the card: title, the file name, the steps, the Drive link (for 📂 Open in Drive)', c);
+  const by = IB.peopleByRole({ users: W.H.cloud.get('users') ? JSON.parse(typeof W.H.cloud.get('users').value === 'string' ? W.H.cloud.get('users').value : JSON.stringify(W.H.cloud.get('users').value)) : [] });
+  const to = IB.routeCard(c, by, Date.now());
+  ok(to.includes('admin@grayco-cs.com') && to.includes('office.person@grayco-cs.com') && !to.includes('pm.only@grayco-cs.com'), 'D it goes to the admin and office roles (🔔 / Approvals) — not to a PM-only person', to);
+  ok(MAILN() === 0, 'D no e-mail, no text');
+  const H0 = require(path.join(WT, 'netlify/functions/_lib/drivepublic.js'));
+  let h = await H0.onInboxDecision(c, 'approved', { email: 'office.person@grayco-cs.com', name: 'Demo Office' });
+  const c2 = cards()[0] || {};
+  ok(h && h.stillPrivate && c2.status === 'waiting' && /still private — anyone-with-link not set yet/.test(c2.sub), 'D ✅ Done while it is still private (redirect to Google sign-in) → the card stays open: "still private — anyone-with-link not set yet"', { h, st: c2.status, sub: c2.sub });
+  /* the sub, before it is public: the friendly message, never Google's sign-in */
+  const SP2 = require(path.join(WT, 'netlify/functions/subportal.js'));
+  W.putRow('users', 'u_sam', { id: 'u_sam', role: 'sub', approved: true, email: 'sam@demo.test', name: 'Sam', company: 'Sample Drywall', trades: ['Drywall'], profileDone: true, authUserId: 'auth-sam' }, { user_id: 'u_sam', email: 'sam@demo.test' });
+  W.putRow('jobs', 'J1', { id: 'J1', title: 'Sample Clinic Remodel', status: 'open', visibility: 'public', draft: false, bidDueDate: '2099-01-10', tradesSought: 'Drywall', projectType: 'residential', plansLinks: [{ id: 'pl1', url: PRIV, label: 'Full plan set (Drive)', vis: 'subs' }] }, { job_id: 'J1' });
+  W.putRow('plans', 'J1', { items: [] }, { job_id: 'J1' });
+  W.TOK['tk-sam'] = 'sam@demo.test'; W.ACC['sam@demo.test'] = { pw: 'x', id: 'auth-sam' };
+  const ls = async () => { const x = await SP2.handler({ httpMethod: 'POST', headers: { origin: 'https://bids.test', authorization: 'Bearer tk-sam', 'x-nf-client-connection-ip': '10.2.2.2' }, body: JSON.stringify({ action: 'link-state', jobId: 'J1', url: PRIV }) }); return { code: x.statusCode, b: JSON.parse(x.body || '{}') }; };
+  let st = await ls();
+  ok(st.code === 200 && st.b.open === false, 'D the sub taps the private link → { open: false } (the bid site shows "isn\'t shared yet — message …", not Google\'s sign-in)', st);
+  /* made public in Drive → ✅ Done clears it */
+  OPEN.on = true;
+  h = await H0.onInboxDecision(cards()[0], 'approved', { email: 'admin@grayco-cs.com', name: 'Demo Admin' });
+  const led = (val('gc_drive_public') || []); const lrow = (Array.isArray(led) ? led : led.list || []).find(x => x.url === PRIV);
+  ok(h && h.public && lrow && lrow.state === 'public', 'D ✅ Done once it opens for anyone (200, no sign-in redirect) → marked public ✓', { h, lrow });
+  ok(GCALLS.every(u => !/accounts\.google\.com/.test(u)), 'D the check never signs in to Google (an unauthenticated fetch of the link only)');
+  st = await ls(); ok(st.code === 200 && st.b.open === true, 'D the sub taps it now → it opens', st);
+  /* the bid site + portal show the not-shared message for a private link */
+  const STO = fs.readFileSync(path.join(WT, 'subportal-app/src/storage.js'), 'utf8'), APPX = fs.readFileSync(path.join(WT, 'subportal-app/src/App.jsx'), 'utf8');
+  ok(/export function openDriveLink/.test(STO) && /drive: true/.test(STO) && /openDriveLink\(e, l\.url/.test(APPX) && /openDriveLink\(e, g\.url/.test(APPX) && /isn't shared yet — message/.test(APPX), 'D bid site: a Drive link tap asks first; not shared → "This file is a Google Drive link that isn\'t shared yet — message …" + 💬 Message them');
+  ok(/function driveGo\(j, l\)/.test(APP) && /api\('p-link-state'/.test(APP) && /dlDrive: "This file is a Google Drive link that isn't shared yet — message \{who\} for the plans\."/.test(APP), 'D GrayCo portal: the same for a bid job\'s Drive link');
+  /* hooks: staff post / plan link added, the bid inbox's import, the background run */
+  const BHS = fs.readFileSync(path.join(WT, 'netlify/functions/bid-hub.js'), 'utf8'), BIS = fs.readFileSync(path.join(WT, 'netlify/functions/bid-inbox.js'), 'utf8'), BGS = fs.readFileSync(path.join(WT, 'netlify/functions/drivepdf-background.js'), 'utf8');
+  ok((BHS.match(/await drivePublicAsk\(job, who\)/g) || []).length === 2 && /drivepublic\.js'\)/.test(BIS) && /DPUB\.queue\(/.test(BIS) && /drivepublic\.js'\)\.queue/.test(BGS), 'D every place a Drive link comes in asks: post / 🔗 plan link added (bid-hub), the bid inbox (e-mail), the background copy run');
+  const IDX = fs.readFileSync(path.join(WT, 'index.html'), 'utf8');
+  ok(/<script src="drivepub-crm\.js" id="gc-patch-drivepub" defer><\/script>/.test(IDX) && /📂 Open in Drive/.test(fs.readFileSync(path.join(WT, 'drivepub-crm.js'), 'utf8')), 'D the CRM\'s ✅ Approvals: 🔗 block with 📂 Open in Drive + ✅ Done (index.html script tag)');
+  /* the CRM block's server side: admin / office only; ✅ Done there runs the same check */
+  OPEN.on = false; W.H.cset('gc_appr_cards', []); W.H.cset('gc_drive_public', []);
+  const PRIV2 = 'https://drive.google.com/file/d/1DemoSecondPlanSetBBBB/view';
+  await DP.queue([{ url: PRIV2, label: 'Specs (Drive)' }], { where: 'Sample Warehouse', jobId: 'J2' });
+  const BH = require(path.join(WT, 'netlify/functions/bid-hub.js'))._test;
+  const pmR = await BH.drivePub({ email: 'pm.only@grayco-cs.com', role: 'pm' }, {});
+  ok(pmR.code === 403, 'D the CRM block: a PM-only person is refused (403)', pmR);
+  const ls1 = await BH.drivePub({ email: 'office.person@grayco-cs.com', role: 'office', office: true }, {});
+  ok(ls1.ok && ls1.waiting.length === 1 && ls1.waiting[0].url === PRIV2, 'D the CRM block lists the waiting link for the office', ls1);
+  const dn1 = await BH.drivePub({ email: 'admin@grayco-cs.com', role: 'admin', admin: true, name: 'Demo Admin' }, { done: ls1.waiting[0].key });
+  ok(dn1.ok && dn1.still && dn1.waiting.length === 1, 'D ✅ Done on the CRM block while still private → stays, "still private"', dn1);
+  OPEN.on = true;
+  const dn2 = await BH.drivePub({ email: 'admin@grayco-cs.com', role: 'admin', admin: true, name: 'Demo Admin' }, { done: ls1.waiting[0].key });
+  ok(dn2.ok && dn2.public && dn2.waiting.length === 0, 'D ✅ Done once public → public ✓, gone from the list', dn2);
+  globalThis.fetch = g0;
+}
 console.log('DLFIX_fn ' + pass + '/' + (pass + fail));
 process.exit(fail ? 1 : 0);

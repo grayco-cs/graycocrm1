@@ -52,6 +52,7 @@ const JOB = (id, title, extra) => putRow('jobs', id, Object.assign({ id, title, 
 JOB('J_FLAKY', 'Sample Clinic Remodel', { estimatorId: 'st_gus', pmId: 'st_pat', pmName: 'Pat Planner', pmEmail: PAT, contacts: { estName: 'Gus Estimator', estEmail: GUS, pmName: 'Pat Planner', pmEmail: PAT } }); putRow('plans', 'J_FLAKY', plansOf('flaky1'), { job_id: 'J_FLAKY' });
 JOB('J_BROKEN', 'Sample Daycare Addition', { estimatorId: 'st_gus', pmId: 'st_pat', pmName: 'Pat Planner', pmEmail: PAT, contacts: { estName: 'Gus Estimator', estEmail: GUS, pmName: 'Pat Planner', pmEmail: PAT } }); putRow('plans', 'J_BROKEN', plansOf('broken'), { job_id: 'J_BROKEN' });
 JOB('J_NOBODY', 'Sample Warehouse Fit-out', { projectType: 'residential' });   /* residential: no Senior Estimator default (patch BIDEST) */ putRow('plans', 'J_NOBODY', plansOf('broken'), { job_id: 'J_NOBODY' });
+JOB('J_DRIVE', 'Sample Library Reroof', { estimatorId: 'st_gus', plansLinks: [{ id: 'pl1', url: 'https://drive.google.com/file/d/1DemoPrivateSetCCCCC/view', label: 'Full plan set (Drive)', vis: 'subs' }] }); putRow('plans', 'J_DRIVE', { items: [] }, { job_id: 'J_DRIVE' });
 TOK['tk-sam'] = SUBE;
 
 let chromium = null;
@@ -125,6 +126,16 @@ for (const [label, kind, extra] of PROFILES) {
   await until(() => p.$('[data-dlfail]'));
   const t5 = await p.textContent('[data-dlfail-msg]').catch(() => '');
   ok(label + ' 5 no estimator / PM on the job → "Please message GrayCo"', t5 === "We couldn't download this file. Please message GrayCo for the plans or any questions.", t5);
+  /* 10 — a Google Drive link nobody made public yet: the not-shared box, never Google's sign-in */
+  if (await p.$('[data-dlfail-x]')) await p.click('[data-dlfail-x]');
+  await p.goto('https://bids.test/'); await p.waitForSelector('text=Sample Library Reroof', { timeout: 30000 }); await p.click('text=Sample Library Reroof');
+  await p.waitForSelector('[data-planlink-a="0"]', { timeout: 20000 });
+  await p.click('[data-planlink-a="0"]');
+  await until(() => p.$('[data-dlfail-drive]'), 10000);
+  const t10 = await p.textContent('[data-dlfail-msg]').catch(() => '');
+  ok(label + ' 10 a private Drive link → "This file is a Google Drive link that isn\'t shared yet — message Gus Estimator (estimator) for the plans." + 💬 Message them', t10 === "This file is a Google Drive link that isn't shared yet — message Gus Estimator (estimator) for the plans." && !!(await p.$('[data-dlfail-msgbtn]')), t10);
+  if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'dlfix_drive_' + label + '.png') });
+  await sleep(300);
   ok(label + ' 8 no pop-up windows were left open', ctx.pages().length === 1, ctx.pages().length);
   } catch (e) { ok(label + ' the steps ran to the end', false, String(e && e.message || e).split('\n')[0]); }
   await ctx.close();

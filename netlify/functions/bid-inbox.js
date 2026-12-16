@@ -1632,6 +1632,10 @@ async function afterStore(results, items, opt){
   /* patch LEADS: plans that are a plain public file link (a PDF / ZIP / drawing) are stored in the CRM too;
      a link that needs a login or is a web page stays a link (always kept on the lead) */
   try { await fetchPlans(touched.map(t => t.it)); } catch (e) {}
+  /* patch DLFIX-DRIVE (owner 12/16: "the google drive links we get should be sent to admin to make public"): a Drive link in the e-mail that
+     anyone-with-the-link can't open → ONE 🔗 ✅ Approvals / 🔔 card per link for the admin + office roles (no text, no e-mail); ≤ 4 s here */
+  try { const DPUB = require('./_lib/drivepublic.js'), dl = touched.filter(t => arr(t.it.plansLinks).some(l => l && DPUB.isDrive(l.url)));
+    if (dl.length) await Promise.race([Promise.all(dl.slice(0, 5).map(t => DPUB.queue(arr(t.it.plansLinks), { where: s(t.it.title), jobId: s(t.it.id), by: 'bid inbox' }))), new Promise(r => setTimeout(r, 4000))]); } catch (e) {}
   /* patch PLANROOM: a new lead from a PUBLIC plan room (MR plan room, RKA, Barge — ReproConnect) gets its project page read once
      (the pre-bid, questions deadline, scope, bonds / insurance …), rate-limited; anything else waits for a person's ↻ */
   try { out.planRoom = await planRoomAuto(touched.filter(t => t.action === 'added' || t.prNew).map(t => t.it));   /* patch LEADSRCPR: + a lead whose plan-room page just arrived */ } catch (e) { out.planRoom = { error: s(e && e.message) }; }

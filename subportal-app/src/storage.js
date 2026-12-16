@@ -26,7 +26,7 @@
 import { api, authToken } from './auth.js';
 import { SB_ANON } from './config.js';
 import { decodeStored, saveBlob, fixName, typeFor, fileRefOf, signedExpired, fileJob, MISSING as PDL_MISSING, EXPIRED as PDL_EXPIRED } from './plandl.js';   // patch PLANDL
-import { downloadFailed, retryOnce } from './dlfail.js';   // patch DLFIX: one quiet retry, then the named "message the estimator / PM" bar
+import { downloadFailed, retryOnce, isDriveLink } from './dlfail.js';   // patch DLFIX: one quiet retry, then the named "message the estimator / PM" bar
 
 export const COLLECTIONS = ['users', 'jobs', 'bids', 'estimates', 'activity', 'messages', 'invites', 'links', 'questions', 'acks', 'mquotes'];   // patch SUPPLIER: mquotes = a supplier's material quote   // patch SYS2: acks = "I acknowledge addendum #n"
 
@@ -312,6 +312,26 @@ export function openFile(url, name, opt) {
   return true;
 }
 function curLangEs() { try { return localStorage.getItem('gc_lang') === 'es'; } catch (e) { return false; } }
+/* patch DLFIX-DRIVE (owner 12/16): a Google Drive plan link on a bid job. Subs: the server says whether anyone-with-the-link can open it yet
+   ('link-state'); not yet → the bid site's own PDF copy of it when there is one, else "This file is a Google Drive link that isn't shared yet —
+   message <estimator> / <PM>" with 💬 Message them — never Google's sign-in wall. The window opens inside the tap (iOS Safari). */
+export function openDriveLink(ev, url, label, jobId) {
+  if (!isDriveLink(url) || !jobId) return false;
+  if (ev) { try { ev.preventDefault(); ev.stopPropagation(); } catch (e) { /* ignore */ } }
+  let w = null; try { w = window.open('', '_blank'); } catch (e) { w = null; }
+  const again = () => openDriveLink(null, url, label, jobId);
+  retryOnce(() => api('link-state', { jobId, url })).then(r => {
+    if (r && r.open) { if (w) { try { w.location.href = url; return; } catch (e) { closeW(w); } } const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 0); return; }
+    closeW(w);
+    if (r && r.copy && r.copy.fileRef) { openFile('', r.copy.name || label, { fileRef: r.copy.fileRef, jobId, download: true }); return; }
+    downloadFailed({ name: String(label || '').trim() || 'Google Drive link', jobId, status: 0, reason: 'drive link not shared', call: 'link-state', drive: true, retry: again });
+  }, e => {
+    /* the check itself failed: open the link as before (it may well be shared) */
+    if (w) { try { w.location.href = url; return; } catch (x) { closeW(w); } }
+    void e;
+  });
+  return true;
+}
 /* patch DLFIX: does the file store still serve this signed link? (the first byte only; the store allows the bid site's origin) */
 function linkAlive(u) {
   try { return fetch(u, { headers: { Range: 'bytes=0-0' }, cache: 'no-store' }).then(r => r.ok || r.status === 206, () => false); } catch (e) { return Promise.resolve(false); }

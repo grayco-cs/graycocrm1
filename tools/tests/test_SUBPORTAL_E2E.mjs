@@ -308,7 +308,7 @@ async function run(kind, job){
   ok(tag + '2. the sub sees only their own price (6,400), never another sub\'s (3,900) or the contract (48,250)', /6,400/.test(t3) && !/3,900|48,250|OTHER-SUB/.test(t3));
   const openPlan = await p.$('.scope .doc button');
   if (openPlan) { await openPlan.click(); await sleep(1200); }
-  ok(tag + '2. a plan PDF opens', !!(await p.$('.sheet iframe.pdf')));
+  ok(tag + '2. a plan PDF opens', !!(await p.$('.sheet iframe.pdf, .sheet [data-subdoc-open]')));   /* patch DLFIX: a browser with no PDF viewer (Android, headless Chromium: navigator.pdfViewerEnabled false) gets 📄 Open / ⬇ in the sheet instead of a blank frame */
   await shot(p, N() + '_plan_open', 'A plan PDF opened (viewer + Open button)');
   await closeSheet(p);
   const signB = await p.$('[data-accept]');
