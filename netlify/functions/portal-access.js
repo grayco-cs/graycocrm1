@@ -1845,6 +1845,7 @@ async function pTextOpt(ctx, body){
   }
   return { ok: true, textOpt: await textOptOf(ctx.sub) };
 }
+const DLE_N = {};   /* patch DLFIX: p-dl-error — at most 20 a sub an hour (per warm function) */
 async function partnerAction(action, body, ctx){
   const sub = ctx.sub;
   if (action === 'p-home') return pHome(ctx);
@@ -1853,6 +1854,12 @@ async function partnerAction(action, body, ctx){
   if (action === 'p-avail' || action === 'p-avail-set') return pAvail(ctx, body, action);   /* patch X10: my schedule + the days I can't work */
   if (action === 'p-codes') return pCodes(ctx, body.projectId);   /* patch X10: the job's access codes — only on my scheduled days, every look logged */   /* patch AUTO7: the sub's own scorecard (Papers, at the bottom) */
   if (action === 'p-job') return pJob(ctx, body.projectId);
+  if (action === 'p-dl-error') {   /* patch DLFIX: a plan / file download that failed after its quiet retry → the bid-site error log + digest, kind 'download' (no who, no file name kept; scrubbed) */
+    if (ctx.preview) return { ok: true, skipped: true };
+    const k = s(sub.id) || 'x', now = Date.now(), c = DLE_N[k] && now - DLE_N[k].at < 3600e3 ? DLE_N[k] : (DLE_N[k] = { at: now, n: 0 });
+    if (++c.n > 20) return { ok: true, limited: true };
+    return HUB().clientError({ kind: 'download', message: 'portal download failed: ' + clip(body.reason, 160), where: 'portal-download', call: clip(s(body.call).replace(/[^\w:-]/g, ''), 40) || 'p-bid-file', status: body.status, build: 'portal' }, { headers: { 'user-agent': ctx.ua || '' } }, k);
+  }
   if (action === 'p-sign-paper') {   /* patch PORTALDOCS2: ✍️ sign a paper GrayCo posted (only here — the e-mail's link opens this) */
     const r = await SSG().sign({ sub: sub, ip: ctx.ip, ua: ctx.ua, cleanStrokes: cleanStrokes }, body);
     if (!r.ok) throw Fail(r.status || 409, r.error, r.replaced ? { replaced: true, to: r.to } : undefined);

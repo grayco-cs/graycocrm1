@@ -5,6 +5,7 @@
      { v, updatedAt, total24h, hours: { 'YYYY-MM-DDTHH': n },   (UTC hours, the last 25 kept — only to count total24h)
        groups: [ { sig, kind, call, status, where, msg, count, firstAt, lastAt } ] }
    · kind   'error' (an uncaught page error) · 'call' (a failed API call the page saw) · 'server' (a 5xx / throw in subportal.js or bid-hub.js)
+            · 'download' (a plan / file download that failed after its quiet retry — bid site and GrayCo portal; patch DLFIX)
    · call   the API action name only ([\w:-], ≤ 40)
    · where  a route / view name only — no ids, no query string, no host (≤ 60)
    · msg    the already-scrubbed message, scrubbed again here (scrub): e-mails, phones, numbers of 4+ digits, amounts, URL query
@@ -98,7 +99,7 @@ function whereOf(v){
 }
 
 function callOf(v){ return s(v).replace(/[^\w:-]/g, '').slice(0, 40); }
-function kindOf(v){ v = s(v); return v === 'call' || v === 'server' ? v : 'error'; }
+function kindOf(v){ v = s(v); return v === 'call' || v === 'server' || v === 'download' ? v : 'error'; }   /* patch DLFIX: + 'download' (a sub's file download that failed after its retry) */
 function statusOf(v){ return Math.max(0, Math.min(999, parseInt(v, 10) || 0)); }
 
 /* one digest entry from a raw error (client or server) — nothing else passes into the digest */

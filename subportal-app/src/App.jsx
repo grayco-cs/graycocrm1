@@ -14,7 +14,7 @@ import { sget as _sget, sset as _sset, sdel as _sdel, sloadMany, COLLECTIONS, op
 import { setPageViewer, setInfoHandler } from './storage.js';   // patch PREVIEWFIX
 import { viewInPage } from './inview.js';   // patch PREVIEWFIX: 📄 Open on a phone → the in-page viewer
 import { authToken, signIn as authSignIn, signUp as authSignUp, signOut as authSignOut, changePassword as authChangePw,
-  checkPassword, getCurrentUser, inviteInfo as fetchInviteInfo, requestPasswordReset, takeRecoveryFromUrl, takeHandoffFromUrl, portalHandoffUrl, api, keepSignedIn, onSignedOut, hasSession } from './auth.js';
+  checkPassword, reportError, getCurrentUser, inviteInfo as fetchInviteInfo, requestPasswordReset, takeRecoveryFromUrl, takeHandoffFromUrl, portalHandoffUrl, api, keepSignedIn, onSignedOut, hasSession } from './auth.js';
 import { EMBEDDED, COMPANY as CFG_COMPANY, PORTAL_URL } from './config.js';
 import logoUrl from './grayco-logo.png';
 import MeasureTool, { MeasureFromPortal, canMeasure } from './Measure.jsx';   // patch MEASURE
@@ -27,7 +27,8 @@ import { teRows, teApply, teBidsFor, teSuggest, teSplitTop } from './tradeEdit.j
 import { PlanScopeStaff, PsSubScope, psSections } from './PlanScope.jsx';
 import { PsOfferCard, offersFor, offersLoose } from './PsOffer.jsx';   // patch PSOFFER: GrayCo's 💲 offer to THIS sub for one trade (Accept / Counter / Decline)   // patch PLANSCOPE: 📐 scopes from plans · coverage (staff) + the sub's sectioned scope view
 import { psNoPlans, psMailto } from './plansSoon.js';   // patch PLANSSOON   // patch TRADEEDIT: the job page's trade scopes card (staff)
-import { setFileJob, zipInBrowser, saveBlob } from './plandl.js';   // patch PLANDL: fresh, named, typed plan downloads
+import { setFileJob, zipInBrowser, saveBlob } from './plandl.js';
+import { onDownloadFail, setDownloadReporter, downloadFailed, retryOnce, dlContacts, dlMessage, dlDraft, dlWho } from './dlfail.js';   // patch DLFIX: a failed download names the estimator / PM, 💬 Message them, Try again   // patch PLANDL: fresh, named, typed plan downloads
 import { TradeChips as StTradeChips, AreaPicker, areaHas, areaOut, areaFrom, tradesPickedFrom, tradesOut, FinishProfile, finishMissing, AreaFlag, TC as stTC, useTradeList } from './SubTrades.jsx';   // patch SUBTRADES: the master trade list, the service-area picker, "Finish your profile"
 import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEstimateRefs, spFilter, spSignupErr, spRowsOut, spTermsOut, spBlankRow } from './SubPrice.jsx';   // patch SUBPRICE: what a sub does + their prices
 import { WorkTypeChips, WorkTypePills, BidTypePick, KindHead, KindEmpty, splitKinds, isResidentialJob, cleanWorkTypes, PrefStars } from './BidKinds.jsx';   // patch BIDKINDS: commercial / residential bids, a sub's types of work
@@ -1603,6 +1604,7 @@ function BidApp() {
   useEffect(() => {
     setSaveErrorHandler(msg => showToast(msg, 'error'));
     setPageViewer(viewInPage); setInfoHandler(msg => showToast(msg));   /* patch PREVIEWFIX */
+    setDownloadReporter(reportError);   /* patch DLFIX: each failed download → the bid-site error log / digest, kind 'download' */
     (async () => {
       let rec = null;
       try {
@@ -1800,6 +1802,7 @@ function BidApp() {
           showToast={showToast}
         />
         {toastEl}
+        <DlFailBar t={t} jobs={jobs} users={users} activeJob={activeJob} setActiveJob={setActiveJob} setView={setView} />
       </>
     );
   }
@@ -1817,6 +1820,7 @@ function BidApp() {
           }}
           onSignOut={async () => { await authSignOut(); setUser(null); setImpersonatedFrom(null); setView('jobs'); setActiveJob(null); }} />
         {toastEl}
+        <DlFailBar t={t} jobs={jobs} users={users} activeJob={activeJob} setActiveJob={setActiveJob} setView={setView} />
       </>
     );
   }
@@ -2166,6 +2170,7 @@ function BidApp() {
 
         {/* TOAST */}
         {toastEl}
+        <DlFailBar t={t} jobs={jobs} users={users} activeJob={activeJob} setActiveJob={setActiveJob} setView={setView} />
       </div>
     </>
   );
@@ -3873,7 +3878,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
     let w = null; try { w = window.open('', '_blank'); } catch (e) { w = null; }
     setZipBusy(true);
     try {
-      const r = await api('plans-zip', { jobId: job.id });
+      const r = await retryOnce(() => api('plans-zip', { jobId: job.id }));   /* patch DLFIX: one quiet retry */
       if (r && Array.isArray(r.list)) {   /* patch PLANDLHOT: a big plan set — the ZIP is built here, straight from the file store */
         if (w) { try { w.close(); } catch (e) { /* gone */ } }
         const blob = await zipInBrowser(r.list);
@@ -3881,7 +3886,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
         saveBlob(blob, r.name || 'GrayCo plans.zip');
       } else if (w) { try { w.location = r.url; } catch (e) { openFile(r.url, r.name); } } else openFile(r.url, r.name);
       logDownload('All plans (ZIP)');
-    } catch (e) { if (w) { try { w.close(); } catch (x) {} } showToast((e && e.message) || (t === T.es ? 'No se pudo hacer el ZIP' : 'Could not make the ZIP'), 'error'); }
+    } catch (e) { if (w) { try { w.close(); } catch (x) {} } if (!downloadFailed({ name: t === T.es ? 'Todos los planos (ZIP)' : 'All plans (ZIP)', jobId: job.id, status: (e && e.status) || 0, reason: (e && e.message) || 'zip', call: 'plans-zip', retry: zipAll })) showToast((e && e.message) || (t === T.es ? 'No se pudo hacer el ZIP' : 'Could not make the ZIP'), 'error'); }   /* patch DLFIX */
     setZipBusy(false);
   }
 
@@ -3893,7 +3898,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
       dataUrl = dataUrl || hydrated?.dataUrl; fileRef = fileRef || hydrated?.fileRef;
     }
     /* patch PLANDL: a stored plan gets a fresh link each click (openFile → file-url); a missing one says so */
-    if (!dataUrl && !fileRef) { showToast(t === T.es ? 'Falta el archivo — pregunte a GrayCo.' : 'File missing — ask GrayCo.', 'error'); return; }
+    if (!dataUrl && !fileRef) { if (!downloadFailed({ name: plan.name, jobId: job.id, status: 410, reason: 'no file on the plan', call: 'plan' })) showToast(t === T.es ? 'Falta el archivo — pregunte a GrayCo.' : 'File missing — ask GrayCo.', 'error'); return; }   /* patch DLFIX */
     openFile(dataUrl, plan.name, { download: !!dl, fileRef: fileRef || undefined, jobId: job.id });
     logDownload(plan.name);  // track for admin activity view
   }
@@ -3992,8 +3997,11 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
     if (!files.length && !extra.length) { const el = document.querySelector(`[data-addendum="${g.num}"]`) || document.getElementById('bid-addenda'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     if (files.length && fullPlans === null) { showToast(t === T.es ? 'Los planos aún están cargando — intente de nuevo en un momento.' : 'Plans are still loading — try again in a moment.', 'error'); return; }
     let i = 0;
-    files.forEach(f => setTimeout(() => downloadPlan(f), 450 * i++));
-    extra.forEach(f => setTimeout(() => { openFile(f.dataUrl, f.name); logDownload(f.name); }, 450 * i++));
+    /* patch DLFIX: one file opens inside the tap; several are SAVED one after another (each "open" made a new tab after a timer — iOS Safari and
+       Chrome blocked every one after the first as a pop-up, so the sub got nothing) */
+    if (files.length + extra.length === 1) { if (files.length) downloadPlan(files[0]); else { openFile(extra[0].dataUrl, extra[0].name); logDownload(extra[0].name); } return; }
+    files.forEach(f => setTimeout(() => downloadPlan(f, true), 450 * i++));
+    extra.forEach(f => setTimeout(() => { openFile(f.dataUrl, f.name, { download: true }); logDownload(f.name); }, 450 * i++));
   }
 
   function logDownload(planName) {
@@ -9076,6 +9084,60 @@ function spThreadWho(key, thread, users) {
     return { label: r.label, matched: false, note: '' }; }
   return { label: 'Sub portal message', matched: false, note: '' };
 }
+/* patch DLFIX (owner 12/16): the bar a failed plan / file download shows (after its one quiet retry) — "We couldn't download this file.
+   Please message <estimator> (estimator) and <PM> (project manager) for the plans or any questions." with 💬 Message them (the job's own
+   message thread, prefilled with the file name — sent only when the sub presses Send; it reaches GrayCo like every bid-site message) and
+   Try again. Only GrayCo staff names the sub's job view already carries; nobody set → "message GrayCo". Nothing is e-mailed or texted. */
+function DlFailBar({ t, jobs, users, activeJob, setActiveJob, setView }) {
+  const [f, setF] = useState(null);
+  useEffect(() => { onDownloadFail(info => { setF({ ...info, at: Date.now() }); }); return () => onDownloadFail(null); }, []);
+  if (!f) return null;
+  const es = curLang() === 'es';
+  const job = (activeJob && activeJob.id === f.jobId ? activeJob : null) || (jobs || []).find(j => j && j.id === f.jobId) || activeJob || null;
+  const names = dlContacts(job, users);
+  const msg = f.drive
+    ? (es ? 'Este archivo es un enlace de Google Drive que todavía no está compartido — envíe un mensaje a ' + dlWho(names, true) + ' para los planos.'
+          : "This file is a Google Drive link that isn't shared yet — message " + dlWho(names, false) + ' for the plans.')
+    : dlMessage(names, es);
+  const to = dlWho(names, es);
+  function messageThem() {
+    const detail = { jobId: job ? job.id : f.jobId, text: dlDraft(f.name, es), to };
+    const go = () => {
+      window.dispatchEvent(new CustomEvent('gc-dl-msg', { detail }));
+      const d = document.querySelector('[data-msg="draft"]');
+      if (d) { const box = document.getElementById('job-messages'); if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(() => { try { d.focus({ preventScroll: true }); } catch (e) { /* gone */ } }, 350); return true; }
+      /* no message thread on this view → the page's own way to reach GrayCo (📄 Request plans / Ask GrayCo a question) */
+      const alt = document.querySelector('#plans-request, [data-msg-us], [data-ask-q]');
+      if (alt) { alt.scrollIntoView({ behavior: 'smooth', block: 'center' }); return true; }
+      return false;
+    };
+    setF(null);
+    if (job && (!activeJob || activeJob.id !== job.id) && setActiveJob) { if (setView) setView('jobs'); setActiveJob(job); setTimeout(go, 500); } else go();
+  }
+  function tryAgain() { const r = f.retry; setF(null); if (typeof r === 'function') r(); }
+  const btn = { padding: '9px 14px', borderRadius: 6, fontWeight: 700, fontSize: 14, cursor: 'pointer', fontFamily: 'inherit', minHeight: 40 };
+  return (
+    <div role="alert" data-dlfail="1" data-dlfail-drive={f.drive ? '1' : undefined} style={{
+      position: 'fixed', left: 16, right: 16, bottom: 'calc(16px + env(safe-area-inset-bottom, 0px))', zIndex: 9500, maxWidth: 560, margin: '0 auto',
+      background: '#fff', border: '2px solid ' + styles.red, borderRadius: 10, boxShadow: styles.shadowLg, padding: '12px 14px',
+      fontSize: 14, lineHeight: 1.45, color: styles.text || '#111',
+    }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+        <span style={{ color: styles.red, flexShrink: 0, paddingTop: 1 }}><AlertCircle size={18} /></span>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          {f.name && <div data-dlfail-file="1" style={{ fontWeight: 700, wordBreak: 'break-word', marginBottom: 2 }}>{f.name}</div>}
+          <div data-dlfail-msg="1">{msg}</div>
+        </div>
+        <button type="button" aria-label={es ? 'Cerrar' : 'Close'} data-dlfail-x="1" onClick={() => setF(null)} style={{ background: 'none', border: 0, fontSize: 18, cursor: 'pointer', padding: 2, color: styles.text2 }}>✕</button>
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+        <button type="button" data-dlfail-msgbtn="1" onClick={messageThem} style={{ ...btn, background: styles.accent, color: styles.navy, border: 'none' }}>💬 {es ? 'Enviarles un mensaje' : 'Message them'}</button>
+        {typeof f.retry === 'function' && <button type="button" data-dlfail-retry="1" onClick={tryAgain} style={{ ...btn, background: '#fff', color: styles.text || '#111', border: '1px solid ' + styles.border }}>↻ {es ? 'Intentar otra vez' : 'Try again'}</button>}
+      </div>
+    </div>
+  );
+}
+
 function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, showToast, onLink }) {
   const jobMessages = messages.filter(m => m.jobId === job.id);
 
@@ -9090,6 +9152,13 @@ function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, sh
 
   const [draft, setDraft] = React.useState('');
   const [activeSubThread, setActiveSubThread] = React.useState(null);  // admin: which sub thread to view
+  const [dlTo, setDlTo] = React.useState('');   /* patch DLFIX: "To: <estimator> and <PM>" over a 💬 Message them draft */
+  React.useEffect(() => {   /* patch DLFIX: 💬 Message them on a failed download → this job's thread, prefilled (sent only when they press Send) */
+    if (isAdmin) return undefined;
+    const on = ev => { const d = ev && ev.detail; if (!d || d.jobId !== job.id) return; setDraft(d.text || ''); setDlTo(d.to || ''); };
+    window.addEventListener('gc-dl-msg', on);
+    return () => window.removeEventListener('gc-dl-msg', on);
+  }, [job.id, isAdmin]);
 
   // Group messages by sub thread key
   function threadKeyOf(m) {
@@ -9142,7 +9211,7 @@ function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, sh
       graycoRecipients: user.role === 'sub' ? graycoRecipients : null,
     };
     setMessages([...messages, newMsg]);
-    setDraft('');
+    setDlTo(''); setDraft('');
   }
 
   function timeAgo(iso) {
@@ -9285,12 +9354,13 @@ function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, sh
               myThread.map(m => <MessageBubble key={m.id} m={m} />)
             )}
           </div>
+          {dlTo && <div data-dl-msgto="1" style={{ fontSize: 12, color: styles.text2, marginBottom: 4 }}>{(curLang() === 'es' ? 'Para: ' : 'To: ') + dlTo}</div>}
           <div style={{ display: 'flex', gap: 6 }}>
             <textarea style={{
               ...inputStyle, minHeight: 44, resize: 'vertical', flex: 1,
               fontFamily: 'inherit', fontSize: 13,
             }}
-              placeholder={t.typeMessage} value={draft} data-msg="draft"
+              placeholder={t.typeMessage} value={draft} data-msg="draft" data-dl-to={dlTo || undefined}
               onChange={e => setDraft(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(); }} />
             <Btn icon={Send} data-msg="send" onClick={send} disabled={!draft.trim()}>{t.sendMessage}</Btn>
