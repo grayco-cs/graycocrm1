@@ -203,7 +203,15 @@ export async function api(action, payload = {}, { anonymous = false, retried = f
   let r;
   try {
     r = await fetch(API_URL, { method: 'POST', headers, body: JSON.stringify({ ...payload, action }) });
-  } catch (e) {
+  } catch (e0) {
+    // patch BIDRETRY (owner 12/16: "Why does this keep happening" — subs got "no answer" on load): a phone drops a request now and then
+    // (weak signal, the app switched away mid-load). A READ is asked once more after a moment, quietly; a save is never sent twice.
+    if (action === 'load' && !retried) {
+      await new Promise(res => setTimeout(res, 1500));
+      try { r = await fetch(API_URL, { method: 'POST', headers, body: JSON.stringify({ ...payload, action }) }); } catch (e1) { r = null; }
+    }
+  }
+  if (!r) {
     const err = new Error('Could not reach GrayCo. Check the internet connection.');
     err.offline = true;
     throw err;

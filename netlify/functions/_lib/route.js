@@ -96,6 +96,9 @@ const KINDS = [
      text in work hours (staffquiet.js) and reminders the work day before (8 AM) and 7 AM that day; never e-mail, never a sub or a customer
      (_lib/prebid.js). "In the CRM only" = the 🔔 notices (and the To-Do), no texts. */
   { id: 'prebid', group: 'Team', label: 'Pre-bid meeting on a bid — admins + its estimator / PM (🔔 in the CRM; a MANDATORY one also a text in work hours + reminders the work day before and 7 AM that day; never e-mail)', def: 'team', opts: ['team', 'crm'], area: 'Bids', crmOnly: true },
+  /* patch PWROUTE (owner 12/16: "the CRM errors go to Nick just send them to me only"): a failure a sub / customer hit on the portals
+     (portalwatch.js) — Owner 1 by default; 🔔 in the CRM + the phone push by quiet hours, only for the people picked here */
+  { id: 'portal_problem', group: 'Owners', label: 'Portal / bid site errors a sub or customer hit (🔔 in the CRM + phone push)', def: 'owner1', opts: ['owner1', 'owner2', 'owners', 'office', 'crm'], area: 'Portal' },
   { id: 'big_money', group: 'Owners', label: 'Big money: sub / supplier invoice, change order or payment at or above the amount below', def: 'owners', opts: ['owners', 'owner1', 'owner2', 'office', 'crm'], area: 'Billing' }
 ];
 const BY_ID = {}; KINDS.forEach(k => { BY_ID[k.id] = k; });

@@ -20,7 +20,7 @@
 // Guards (as bootwatch.js): 4 KB at most; known fields only, each typed and clipped; anything shaped like a password / token / key / e-mail /
 //   phone / amount is removed; a browser call must come from our sites; 6 reports a device per 30 s (warm instance), 40 a device a day,
 //   1500 a day in all, 150 new groups a day.
-// The notice (🔔 For you in the CRM, by ROLE: active admins + the office; phone push): a failure seen for the FIRST time in 24 h (for that
+// The notice (🔔 For you in the CRM, to whom ⚙ 🔔 Who gets alerts → "Portal / bid site errors" names — Owner 1 by default; phone push): a failure seen for the FIRST time in 24 h (for that
 //   kind + where) when it is a hard one (5xx, the page did not open, a plan file, a Drive link, a sign-in the server failed), or any failure
 //   that ≥ 2 different devices hit in 24 h — each once a day. Quiet hours (_lib/staffquiet.js): employees from 6 PM, everyone until 7 AM
 //   (a held push goes in the 7 AM bundle); "the portal is down" (the page did not open / sign-in failed for ≥ 2 devices) reaches the Owners
@@ -201,12 +201,14 @@ const D = {
   fetch: (u, o) => globalThis.fetch(u, o),
   signedEmail, companyOf, jobTitle,
   staffAuth: event => require('./bid-inbox.js')._test.staffAuth(event),
-  /* who hears: active admins + the office (by role — never a name) → [{ e, id, n }] */
+  /* who hears: ⚙ Settings → 🔔 Who gets alerts → "Portal / bid site errors" (patch PWROUTE, owner 12/16: "just send them to me only";
+     Owner 1 by default — by role slot, never a name) → [{ e, id, n }]; "In the CRM only" → nobody */
   recipients: async () => {
-    const JA = require('./_lib/jobassign.js'); const ix = await JA.index(); const OA = require('./_lib/office-access.js');
-    const users = Object.keys(ix.user || {}).map(k => ix.user[k]);
-    return Object.keys(ix.byEmail).filter(e => ix.admin[e] || (() => { try { return OA.isOfficeRow(ix.staff && ix.staff[e], users, e); } catch (x) { return false; } })())
-      .map(e => ({ e, id: s(ix.uid[e]), n: ix.byEmail[e].name }));
+    const rt = await require('./_lib/route.js').routeNow('portal_problem', {});
+    const want = arr(rt && rt.to).map(low).filter(Boolean);
+    if (!want.length) return [];
+    let ix = null; try { ix = await require('./_lib/jobassign.js').index(); } catch (e) { ix = null; }
+    return want.map(e => ({ e, id: ix && ix.uid ? s(ix.uid[e]) : '', n: ix && ix.byEmail && ix.byEmail[e] ? s(ix.byEmail[e].name) : 'GrayCo' }));
   },
   post: async msg => { const core = require('./portal.js')._core; const has = l => l.some(m => m && s(m.id) === msg.id); const r = await core.kvListUpdate('gc_job_messages', l => has(l) ? null : { list: l.concat([msg]), check: has }); return !!(r && r.ok); },
   quiet: () => require('./_lib/staffquiet.js'),

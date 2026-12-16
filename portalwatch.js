@@ -157,9 +157,20 @@ try {
       }, function(){ cb(''); });
     } catch (e) { cb(''); }
   }
+  /* patch BIDRETRY (owner 12/16): a dropped request is reported only if the same call did not answer on its quiet retry within 6 s,
+     and never while the page is hidden / being left (the phone cancels requests then) */
+  var NETP = {}, LEAVING = false;
+  try { W.addEventListener('pagehide', function(){ LEAVING = true; }); } catch (e) {}
+  function answered(info){ try { var k = info && info.where; if (k && NETP[k]) { W.clearTimeout(NETP[k]); delete NETP[k]; } } catch (e) {} }
   function netFail(info, err){
     try {
-      if (NAV.onLine === false) return;                  /* no signal on their side — not the portal's failure */
+      if (NAV.onLine === false || LEAVING || D.hidden) return;   /* no signal / the page is hidden or being left — not the portal's failure */
+      var k = info.where; if (NETP[k]) return;
+      NETP[k] = NST.call(W, function(){ delete NETP[k]; if (!LEAVING && !D.hidden) netFail2(info, err); }, 6000);
+    } catch (e) {}
+  }
+  function netFail2(info, err){
+    try {
       var name = s(err && err.name);
       report(info.kind === 'signin-denied' ? 'signin' : info.kind, info.where, 0, name === 'AbortError' ? 'no answer (timed out)' : 'no answer: ' + s(err && err.message), info.job);
     } catch (e) {}
@@ -174,6 +185,7 @@ try {
         if (info && p && typeof p.then === 'function') {
           p.then(function(r){
             try {
+              if (r) answered(info);   /* patch BIDRETRY */
               if (!r || r.status < 400) return;
               if (info.read || info.kind === 'plan-file') readMsg(r, function(m){ failed(info, r.status, m); });
               else failed(info, r.status, '');
