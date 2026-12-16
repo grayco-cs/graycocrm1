@@ -109,7 +109,7 @@ try {
 
   console.log('2. 👤 Me ▾: anyone\'s schedule');
   await pick(ad, 'p:Owner Beta'); await sleep(400); K = await card(ad);
-  ok(/Owner Beta’s work schedule/.test(K.title) && !pb(K).length && !ids(K).length, 'another admin (patch HOMESCHED, owner 12/15): his work only — not his pre-bid meetings (appointments are his own)', K.rows);
+  ok(/Owner Beta’s schedule/.test(K.title) && !pb(K).length && !ids(K).length, 'another admin (patch HOMESCHED, owner 12/15): his work only — not his pre-bid meetings (appointments are his own)', K.rows);
   await pick(ad, 'p:Demo PM'); await sleep(400); K = await card(ad);
   ok(['S_P1START', 'S_P1INS', 'S_P1DRY'].every(i => ids(K).includes(i)) && !ids(K).includes('S_P2WORK') && !pb(K).length, 'the PM (patch HOMESCHED): his work schedule — his job\'s start, crew days, inspection; not another PM\'s job, no pre-bids', ids(K));
   await SHOT(ad, 'v2_phone_picker_pm.png');

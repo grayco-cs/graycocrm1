@@ -167,11 +167,13 @@ function paint(force){
   var pid = openPid(), head = null;
   if (pid) { try { head = D.evaluate("//main//div[normalize-space(text())='+ Add Schedule Phase / Task']", D, null, 9, null).singleNodeValue; } catch (e) {} }
   var el = D.getElementById('_gcSchedHist');
-  if (!head) { if (el) el.remove(); lastPaint = ''; return; }
+  if (!head) { if (el) el.remove(); lastPaint = ''; try { var _as = D.getElementById('_gcApptSched'); if (_as) _as.remove(); } catch (e) {} return; }   /* patch APPTSCHED */
   if (Date.now() - H.pulled > 30000) { H.pulled = Date.now(); pull(); }
   var host = head.parentElement && head.parentElement.parentElement; if (!host) return;
-  var mine = H.list.filter(function(e){ return String(e.pid) === pid; }).slice().reverse();
-  var key = pid + '|' + mine.length + '|' + (mine[0] && mine[0].id);
+  try { if (W._gcApptSched && W._gcApptSched.paint) W._gcApptSched.paint(host, pid); } catch (e) {}   /* patch APPTSCHED: 📅 Appointments (N) */
+  var mine = H.list.filter(function(e){ return String(e.pid) === pid; }); try { if (W._gcApptSched && W._gcApptSched.hist) mine = W._gcApptSched.hist(pid, mine); } catch (e) {} mine = mine.slice().reverse();   /* patch APPTSCHED: + the appointments */
+  var _asK = mine.map(function(e){ return e.id + (e.kind === 'appt' ? e.text : ''); }).join('|').length;   /* patch APPTSCHED */
+  var key = pid + '|' + mine.length + '|' + (mine[0] && mine[0].id) + '|' + _asK;
   if (el && el.parentElement === host && !force && key === lastPaint) return;
   lastPaint = key;
   if (!el) { el = D.createElement('div'); el.id = '_gcSchedHist'; el.setAttribute('data-gc-keep', '1'); }
