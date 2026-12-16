@@ -391,10 +391,19 @@ async function postjob(who, b){
   /* patch PRIO10 (owner 12/10: "only priority 10 jobs go on the portal"): a lead below priority 10 (or none) is not put ON the portal —
      an Owner / admin / executive may (ADMINPOST makes it 10); a job already on the portal stays and can be edited (_lib/prio10.js) */
   { const pg = await P10().gate(who, { leadId: leadId || s(job && job.crmLeadId), pid: pid || s(job && job.crmProjectId), job, inboxItem: s(b.inboxItem) }); if (pg) return pg; }
+  /* patch RESBIDS (owner 12/16: "I kinda don't want those residential ones' whole jobs going to bid. Maybe trade by trade"): a residential
+     LEAD put ON the portal — never from 📢 Ready to post (an automation's draft), never a whole job unless a person chose 🏠 Whole job, and
+     🔒 private unless the sheet's own residential public choice was made. Commercial leads, CRM jobs, bid items, a job already on the
+     portal: unchanged (_lib/resbids.js) */
+  let rbR = null;
+  { const lid = leadId || s(job && job.crmLeadId) || s(b.inboxItem), onP = APOST().onPortal(job); let rl = null;
+    if (lid && !pid && !onP) { try { rl = (await P10().leadNow(lid)).lead; } catch (e) { rl = null; } }
+    rbR = RB().postCheck({ lead: rl, projectType: b.details && b.details.projectType, trades: arr(b.trades), wholeJob: b.wholeJob === true, via: s(b.via), onPortal: onP, isBI: cleanBidItems(b.bidItems).length > 0, pid: pid || s(job && job.crmProjectId), vis: s(b.visibility), resPublic: b.resPublic === true });
+    if (rbR.refuse) return rbR.refuse; }
   const keep = (k, v) => b[k] === undefined && job ? v : undefined;   /* a field not sent keeps what the job has */
   let vis = (isBI && job && b.visibility === undefined) ? (s(job.visibility) === 'public' ? 'public' : 'private') : s(b.visibility) === 'public' ? 'public' : 'private', due = b.due === undefined && job ? validDay(job.bidDueDate) : validDay(b.due);
   if (s(b.due) && !due) return { code: 400, error: 'The bid due date is not a date.' };
-  const bkV = require('./_lib/bidkinds.js').postVisibility(vis, job, b.details && b.details.projectType); vis = bkV.vis;   /* patch BIDKINDS: a residential job goes up 🔒 private (Make public is staff's own step) */
+  const bkV = require('./_lib/bidkinds.js').postVisibility(vis, job, b.details && b.details.projectType); vis = bkV.vis; if (rbR && rbR.forced) vis = 'private';   /* patch RESBIDS */   /* patch BIDKINDS: a residential job goes up 🔒 private (Make public is staff's own step) */
   /* patch DUEFIX (owner 12/10: "it keeps going back to this … i keep changing it"): the 📢 sheet sends the date it was drawn with (baseDue
      'YYYY-MM-DD|HH:MM'). A sheet opened before the date moved elsewhere (the bid site's ✎ Edit Job Details, 📂 Manage, an addendum), or a
      sheet draft restored from earlier, sends that old date back — when the sheet did not change the date, the job's newer date stays. */
@@ -433,6 +442,7 @@ async function postjob(who, b){
   if (dueKeep) logTo(job, who, '⏰ Bid due kept ' + (s(job.bidDueDate) + ' ' + s(job.bidDueTime)).trim() + ' — the 📢 sheet still showed ' + s(b.baseDue).replace('|', ' ').trim() + ' (the date moved since it was opened)');
   /* patch PLANREQ-F (owner 11/12): OUR bid due (to the GC / owner — the lead's date, staff only) is kept apart from the SUB due date subs see */
   job.tradesPicked = true;   /* patch PLANREQ-H: a person picked them on the sheet */
+  if (rbR && rbR.res) { job.resMode = rbR.mode; job.resModeAt = at; job.resModeBy = who.email; }   /* patch RESBIDS: trade by trade / 🏠 whole job (staff only) */
   if (isBI) {   /* patch ESTTYPES: each selected bid item's scope text on its trade; the record of what was posted (staff only) */
     bidItems.forEach(x => { const ts = arr(job.tradeScopes).find(y => low(y.trade) === low(x.trade)); if (ts && x.scope) ts.scope = x.scope; });
     const prev = arr(job.bidItemsPosted).filter(y => !bidItems.some(x => low(x.trade) === low(y.trade)));
@@ -463,7 +473,7 @@ async function postjob(who, b){
       let ts = arr(job.tradeScopes).find(y => low(y.trade) === low(tr)); if (!ts) { ts = { id: 'ts_' + crypto.randomBytes(4).toString('hex'), trade: tr, scope: '', files: [] }; job.tradeScopes = arr(job.tradeScopes).concat([ts]); }
       ts.files = arr(ts.files); if (!ts.files.some(f => f.fileRef === x.fileRef)) ts.files.push(Object.assign({ name: x.name, size: x.size, type: x.type, fileRef: x.fileRef, at, by: who.email }, x.vis ? { vis: x.vis } : {}, x.category === 'bidform' ? { category: 'bidform' } : {})); })); }   /* patch BIDFORM: + its 🔒 */
   if (adopted) logTo(job, who, '🔗 Linked to the CRM ' + (pid ? 'job' : estId && !leadId ? 'estimate' : 'lead') + ' — this bid job was already on the bid portal (no second job)');   /* patch BSFILL */
-  logTo(job, who, (isNew ? '📢 Put on the bid portal' : wasGone ? '📢 Back on the bid portal' : '📢 Bid portal job changed') + ' (' + (vis === 'public' ? '🌐 public' : '🔒 private, invited subs only') + ')' + (trades.length ? ' · trades: ' + trades.join(', ') : '') + (copied.length ? ' · ' + copied.length + ' file(s)' : ''));
+  logTo(job, who, (isNew ? '📢 Put on the bid portal' : wasGone ? '📢 Back on the bid portal' : '📢 Bid portal job changed') + ' (' + (vis === 'public' ? '🌐 public' : '🔒 private, invited subs only') + ')' + (trades.length ? ' · trades: ' + trades.join(', ') : '') + (rbR && rbR.res ? (rbR.mode === 'whole' ? ' · 🏠 residential, whole job' : ' · 🏠 residential, trade by trade') : '') + (copied.length ? ' · ' + copied.length + ' file(s)' : ''));
   /* patch BIDPO: the bid job's PO is its CRM job's (matched / assigned the CRM's way when it has none) */
   try { const pd = await SP.poData(); if (arr(pd.projects).length) { const all = (await SP.listRows([SP.eq('collection', 'jobs')])).map(r => r.data || {}).filter(x => x.id !== job.id);
     const pr = require('./_lib/bidpo.js').apply(job, pd, { jobs: all, by: who.email }); job = pr.job; } } catch (e) {}
@@ -486,7 +496,7 @@ async function postjob(who, b){
   let det = null; if (b.details && typeof b.details === 'object') { const d = { jobId: job.id };
     PF_KEYS.forEach(k => { if (b.details[k] !== undefined) d[k] = b.details[k]; });
     if (Object.keys(d).length > 1) { try { det = await details(who, d); } catch (e) { det = { code: 500, error: s(e && e.message) }; } } }
-  return Object.assign({ ok: true, jobId: job.id, created: isNew, linkedExisting: !!adopted, visibility: vis, residentialPrivate: bkV.forced || undefined, files: copied.length, notCopied: failed, role, trades: isBI ? trades : undefined, drive: drive.length ? drive : undefined },
+  return Object.assign({ ok: true, jobId: job.id, created: isNew, linkedExisting: !!adopted, visibility: vis, residentialPrivate: bkV.forced || (rbR && rbR.forced) || undefined, resBids: rbR && rbR.res ? { mode: rbR.mode, forcedPrivate: !!rbR.forced } : undefined, files: copied.length, notCopied: failed, role, trades: isBI ? trades : undefined, drive: drive.length ? drive : undefined },
     apAt ? { adminPost: { priority: APOST().PRIO, at: apAt, leadId: s(job.crmLeadId), leadPrio: !!(apR && apR.lead && apR.lead.ok), told: apR ? apR.told : 0 } } : {}, det ? (det.code ? { detailsError: s(det.error) } : { details: arr(det.changed), notice: det.notice }) : {});
 }
 /* ── patch BSPMAPPR (owner 12/8: "show PM approvals from bid site in CRM approvals too"): a PM picked on the bid site by someone who is not
@@ -502,6 +512,7 @@ function BSPM(){ return require('./_lib/bspmappr.js'); }
 function JASG(){ return require('./_lib/jobassign.js'); }
 function APOST(){ return require('./_lib/adminpost.js'); }   /* patch ADMINPOST */
 function P10(){ return require('./_lib/prio10.js'); }   /* patch PRIO10 */
+function RB(){ return require('./_lib/resbids.js'); }   /* patch RESBIDS */
 const JASG_OPTS = { rowEmail: async id => { const r = await SP.getRow('users', id); return r ? low(r.email || (r.data && r.data.email)) : ''; } };
 async function pmPeople(){ let staff = [], users = []; try { staff = await SP.staffList(); } catch (e) {} try { users = arr((await crmLists()).users); } catch (e) {} return { staff, users }; }
 /* patch PICKROLES (owner 12/10): the PM an Owner picks here is a Project Manager, an APM or an Owner (_lib/pickroles.js — the CRM's
@@ -2038,7 +2049,7 @@ async function bhHandler(event){
     if (!r.code && /^(postjob|plans|addendum|post)$/.test(s(b.op))) {   /* patch AUTOTAKEOFF: plans on a posted bid job → the automatic takeoff (prime bids first) */
       try { const jb = await jobRow(s(b.jobId) || s(r.jobId) || s(r.id) || s(r.job && r.job.id)); if (jb) await require('./_lib/autotakeoff.js').onBidJob(null, jb, b.op); } catch (e) { /* never blocks the bid site */ }
     }
-    return r.code ? J(r.code, Object.assign({ error: r.error }, r.subBlocked ? { subBlocked: r.subBlocked } : {}, r.duplicate ? { duplicate: true, existingId: r.existingId, existingTitle: r.existingTitle } : {}, r.already ? { already: true } : {}, r.prio10 ? { prio10: r.prio10 } : {}), C) : J(200, r, C);   /* patch BSFILL: + the job it duplicates · patch BSPMAPPR: + already decided */
+    return r.code ? J(r.code, Object.assign({ error: r.error }, r.subBlocked ? { subBlocked: r.subBlocked } : {}, r.duplicate ? { duplicate: true, existingId: r.existingId, existingTitle: r.existingTitle } : {}, r.already ? { already: true } : {}, r.prio10 ? { prio10: r.prio10 } : {}, r.resbids ? { resbids: r.resbids } : {}), C) : J(200, r, C);   /* patch RESBIDS: + why */   /* patch BSFILL: + the job it duplicates · patch BSPMAPPR: + already decided */
   } catch (e) {
     try { event.__gcSrvErr = e; } catch (x) {}   /* patch ERRDIGEST: for the wrapper's log only */
     return J(e.status || 502, { error: e.status ? e.message : 'The bid portal could not be reached: ' + s(e && e.message) }, C);
@@ -2070,7 +2081,7 @@ exports._test.pickNoPm = pickNoPm;
 exports._test.postStatus = postStatus; exports._test.takesSubBids = takesSubBids;   /* patch WONPOST (tests) */   /* patch PICKROLES (tests) */
 exports._test.tradeSplit = tradeSplit;
 exports._test.queueNotice = queueNotice;   /* patch PSOFFER: "Notify them" about an offer — the same ✅ Approvals e-mail path, one sub */   /* patch TRADEEDIT (tests) */
-exports._ops = { postjob, addendum };   /* patch PPLOGIN: 📢 Ready to post (bid-inbox) posts through the same postjob / addendum */
+exports._ops = { postjob, addendum, invite };   /* patch RESBIDS: a ⭐ P10 card's ✅ Post it invites its picked subs through the same op invite */   /* patch PPLOGIN: 📢 Ready to post (bid-inbox) posts through the same postjob / addendum */
 exports._test.mayTakeoffs = mayTakeoffs;   /* patch SUBTKVIEW (tests) */
 exports._test.linkCheck = linkCheck;   /* patch DRIVECHECK (tests) */
 exports._test.delCascade = delCascade;   /* patch DELCASCADE (tests) */

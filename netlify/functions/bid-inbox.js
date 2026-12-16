@@ -2108,7 +2108,7 @@ function PPR(){ return require('./_lib/ppready.js'); }
 function ppReadyCtx(){
   return { get: () => kvGet(PPR().KEY), cas: f => kvCas(PPR().KEY, f), files: async id => arr((await ppStore(id)).files), jobs: ppPortalJobs,
     users: async () => { try { return arr(await (exports._test.ppUsers || (async () => arr((await require('./portal.js')._core.kvRead(['users'])).users)))()); } catch (e) { return []; } },
-    notify: ev => PPA().notify(ev), postjob: (w, b) => (exports._test.ppOps || require('./bid-hub.js')._ops).postjob(w, b), addendum: (w, b) => (exports._test.ppOps || require('./bid-hub.js')._ops).addendum(w, b),
+    notify: ev => PPA().notify(ev), postjob: (w, b) => (exports._test.ppOps || require('./bid-hub.js')._ops).postjob(w, b), addendum: (w, b) => (exports._test.ppOps || require('./bid-hub.js')._ops).addendum(w, b), invite: (w, b) => (exports._test.ppOps || require('./bid-hub.js')._ops).invite(w, b) /* patch RESBIDS */,
     copy: f => (exports._test.ppCopy || portalApi()._copyFile)(f), now: () => (exports._now ? exports._now() : Date.now()) };
 }
 /* ✏️ Review posted it through the 📢 Put on bid portal form → done; any pulled plan the form did not carry comes back as "📢 New for the bid portal" (addendum) */
@@ -2403,6 +2403,11 @@ async function planPickApi(event, qs, C){
   if (/^(login\.|room\.)/.test(op)) return ppLoginApi(op, b, who, R, can, C);   /* patch PPLOGIN */
   if (/^ready\./.test(op)) {   /* patch PPLOGIN: 📢 Ready to post — 📢 Post / ✕ Not for portal / ✏️ Review posted */
     const RR = Object.assign({}, R, { email: who.email, name: who.name }), id = s(b.id).slice(0, 100), X = ppReadyCtx();
+    if (op === 'ready.p10') {   /* patch RESBIDS (owner 12/16): a lead set to priority 10 → ONE pre-filled ✅ Approvals card for the person who set it (_lib/p10card.js) — never a post */
+      if (!(R.owner || R.exec || R.office || R.estimator || R.pm)) return J(403, { error: 'Only staff who set priorities make the card.' }, C);
+      const r = await require('./_lib/p10card.js').create(s(b.leadId).slice(0, 120), { email: who.email, claim: b.claim === true }, X);
+      return r && r.code ? J(r.code, { error: r.error }, C) : J(200, r, C);
+    }
     const r = op === 'ready.post' ? await PPR().post(id, RR, X) : op === 'ready.dismiss' ? await PPR().dismiss(id, RR, X) : op === 'ready.done' ? await ppReadyDone(id, s(b.jobId).slice(0, 120), RR, X) : { code: 400, error: 'Unknown action.' };
     return r && r.code ? J(r.code, { error: r.error }, C) : J(200, r || { ok: true }, C);
   }
@@ -3255,6 +3260,7 @@ exports.handler = async function(event){
       if (s(b.id)) { const items = arr(await kvGet(KV)); it = items.find(x => x && x.id === s(b.id)); if (it) it = liveTarget(items, it); if (!it || it.status === 'dismissed') return J(404, { error: 'No such lead in the inbox.' }, C); }
       else if (b.lead && s(b.lead.id)) it = leadItem(b.lead);
       else return J(400, { error: 'No lead.' }, C);
+      if (mode === 'public') { const RBX = require('./_lib/resbids.js'); if (RBX.isResidential(it)) return J(409, { error: RBX.MSG_PUBLIC, resbids: { residential: true, why: 'public' } }, C); }   /* patch RESBIDS (owner 12/16) */
       const auto = false;   /* patch BIDAUTO: a person's call opens it as they chose; nothing opens a job by itself (was: BID_PORTAL_AUTO=1 opened a draft as private) */   /* patch BIDPOST: no automatic private job */   /* patch SYS: an estimator lead's bid job is PRIVATE at once (never downgrades a public one) */
       let pr; try { pr = await portalApi().setPortal(it, { mode: auto ? 'private' : mode, auto, scope: b.scope, scopeMode: b.scopeMode, sharedNotes: b.sharedNotes, plansLinks: b.plansLinks || it.plansLinks }, who); } catch (e) { return J(502, { error: 'The sub bid portal could not be reached: ' + s(e && e.message) }, C); }
       if (!pr.ok) return J(pr.code || 502, { error: pr.error }, C);
@@ -3265,6 +3271,7 @@ exports.handler = async function(event){
     if (s(b.op) === 'publish') {   /* "Publish to bid portal": the ONLY way a draft reaches the subs */
       const items = arr(await kvGet(KV)); let it = items.find(x => x && x.id === s(b.id)); if (it) it = liveTarget(items, it);
       if (!it || it.status === 'dismissed') return J(404, { error: 'No such lead in the inbox.' }, C);
+      { const RBX = require('./_lib/resbids.js'); if (RBX.isResidential(it)) return J(409, { error: RBX.MSG_PUBLIC, resbids: { residential: true, why: 'publish' } }, C); }   /* patch RESBIDS (owner 12/16): a residential lead never goes up 🌐 public as a whole job from here */
       let pr; try { pr = await portalApi().publish(it, who); } catch (e) { return J(502, { error: 'The bid portal could not be reached: ' + s(e && e.message) }, C); }
       if (!pr.ok) return J(pr.code || 502, { error: pr.error }, C);
       let item = null;
