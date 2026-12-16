@@ -270,9 +270,10 @@ function sub(){ const e = crypto.createECDH('prime256v1'); e.generateKeys(); con
     let r = await est(() => { LV['P-res'] = iso(CT('2027-02-04 09:00')); });
     ok(r.sent === 1 && !SMS.length && !MAIL.length && posts().some(x => /estimate for Rhodes Roof is waiting/.test(x.text)), 'active → a portal post, no text', { r, posts: posts() });
     r = await est(() => pref('customer:C-res', ['email']));
-    ok(r.sent === 1 && !SMS.length && MAIL.length === 1 && /checking in on your GrayCo estimate/.test(MAIL[0].html), 'prefers E-mail → the e-mail', { r, mail: MAIL.length });
+    /* STALE: patch ESTREVIEW (owner decision 7) — an estimate follow-up the portal does not carry is ALWAYS an ✅ Approvals card (golive.alwaysCardOf), never sent by itself; the card goes the customer's way */
+    ok(r.sent === 0 && r.carded === 1 && !SMS.length && !MAIL.length && queue().some(x => x.channel === 'email' && /checking in on your GrayCo estimate/.test(String(x.html || x.text || x.body || ''))), 'prefers E-mail → an e-mail card (nothing sent by itself)', { r, mail: MAIL.length, q: queue().map(x => ({ k: x.kind, ch: x.channel })) });
     r = await est();
-    ok(r.sent === 1 && SMS.length === 1 && !MAIL.length, 'nothing set, not active → the text (as today)', r);
+    ok(r.sent === 0 && r.carded === 1 && !SMS.length && !MAIL.length && queue().some(x => x.channel === 'sms'), 'nothing set, not active → a text card (ESTREVIEW: never sent by itself)', { r, q: queue().map(x => ({ k: x.kind, ch: x.channel })) });
     r = await est(() => pref('customer:C-res', ['portal']));
     ok(r.sent === 1 && !SMS.length && !MAIL.length && posts().length === 1, 'Portal chosen → portal post only (no text)', r);
   }
@@ -291,8 +292,10 @@ function sub(){ const e = crypto.createECDH('prime256v1'); e.generateKeys(); con
     delete process.env.PORTAL_AUTO_EMAIL;
     world([Object.assign({}, RES, { createdAt: iso(CT('2027-02-01 10:00')) })]); T = CT('2027-02-02 10:00'); pref('customer:C-res', ['text']);
     r = await send();
+    /* STALE: patch PORTALREVIEW (owner 12/13, Review 4 decision 2: "automatic") — from the go-live the new-job portal invite goes by itself,
+       no approval card; it still goes the customer's way (a text when they prefer text) */
     const it = queue().find(x => x.kind === 'portal_link');
-    ok(it && it.channel === 'sms' && it.meta.reach.label === 'Text', 'with approvals on: the invite card says "Goes by: Text"', it && { ch: it.channel, r: it.meta.reach });
+    ok(!it && r && r.sent === 'text' && SMS.length === 1 && /portal\.grayco-cs\.com/.test(SMS[0].Body) && !MAIL.length, 'after the go-live (no PORTAL_AUTO_EMAIL): the invite goes by itself, by text as they prefer — no card', { r, q: queue().map(x => ({ k: x.kind, ch: x.channel })), sms: SMS.length, mail: MAIL.length });
   }
 
   console.log('9. thank-you and "we need from you" follow the rule');
@@ -317,7 +320,9 @@ function sub(){ const e = crypto.createECDH('prime256v1'); e.generateKeys(); con
     ok(/CP\.canReach = !!j\.canReach/.test(html) && /_gcCustReach\.jobSlot\(p\)/.test(html), 'the 🔕 slot carries it; the job\'s Customer card shows it');
     const out = require('child_process').execFileSync('python3', [path.join(WT, 'tools/patch_CUSTREACH.py'), path.join(WT, 'index.html')]).toString();
     ok(/already patched/.test(out), 'the patch is idempotent');
-    ok(!/navy|#0F1D2F/i.test(html.slice(html.indexOf('id="gc-patch-custreach"'))) && !/alert\(|confirm\(|prompt\(/.test(html.slice(html.indexOf('id="gc-patch-custreach"'))), 'no popups, no navy');
+    /* STALE: the check read from the patch to the END of the page, so a later patch's own confirm(ids) helper tripped it; read only the CUSTREACH block, and match a real call (not a method / function named confirm) */
+    const crBlk = (() => { const i = html.indexOf('id="gc-patch-custreach"'); return html.slice(i, html.indexOf('</script>', i)); })();
+    ok(!/navy|#0F1D2F/i.test(crBlk) && !/(^|[^.\w])(alert|confirm|prompt)\(/.test(crBlk), 'no popups, no navy');
   }
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
