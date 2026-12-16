@@ -202,7 +202,7 @@ const held = kv('gc_auto_held') || {};
 const SERVER_SCHED_KEYS = ['price_index_monthly', 'x10_code_wipe', 'companycam_new_jobs', 'companycam_read', 'companycam_photos', 'approval_escalation', 'invoice_email_queue', 'final_invoice_reminders', 'portal_docs_notice',
   'estimate_followups', 'customer_app_push', 'cust_release', 'weekly_update', 'bid_alerts_staff', 'bid_portal_drafts', 'data_check', 'winback', 'mkt_internal_reports', 'social_drafts', 'company_docs_expiry', 'inspection_offer',
   'scheduled_posts', 'mkt_autopilot', 'field_dispatch', 'adjuster_followups', 'field_staff_nudges', 'one_year_note', 'maint_plans', 'newsletter_drafts', 'event_reminders', 'oncall_paging', 'emergency_line', 'x10_vehicle',
-  'monthly_statements', 'x10_mydata', 'coi_requests', 'warranty_checkup_offer', 'we_need_reminders', 'office_todos', 'mkt_report_external', 'crm_health', 'referral_credits', 'est_price_watch', 'photo_tags', 'daily_plan',
+  'monthly_statements', 'x10_mydata', /* STALE: coi_requests retired (owner 12/14, replaced by sub_doc_expiry — no run left to hold) */ 'warranty_checkup_offer', 'we_need_reminders', 'office_todos', 'mkt_report_external', 'crm_health', 'referral_credits', 'est_price_watch', 'photo_tags', 'daily_plan',
   'mail_index', 'gdocs_sync', 'mail_followup', 'ar_reminders', 'payroll_check', 'lien_waiver_requests', 'approvals_digest', 'tax_alerts', 'backups', 'portal_gate_queue', 'text_thread_copy', 'ads_insights',
   'approval_pings', 'permit_watch', 'lsa_sync'];   /* WKSTALE: off means off for the approval pings, the permit scan and the LSA sync too */
 const notHeld = SERVER_SCHED_KEYS.filter(k => !(held[k] && held[k].n >= 1));
@@ -231,7 +231,10 @@ snap = snapshot(); reset();
 r = await call(OWNER, 'POST', 'portal', '', { action: 'approval', op: 'escalate' });
 ok(r.status === 200 && jb(r).held === 'approval_escalation' && !changed(snap).filter(BUSINESS).length, 'approval escalation asked by the page OFF → nothing escalated, held', [r.status, jb(r)]);
 reset(); { const PC = req('./portal.js')._core; let sl = null; try { sl = await PC.sendLink((Array.isArray(kv('projects')) ? kv('projects') : [{ id: 'P1' }])[0].id, {}, 'test'); } catch (e) { sl = { error: e.message }; }
-  ok(sl && (sl.held === 'portal_invite_email' || /auto-send is turned off/.test(String(sl.skipped))), 'new-job portal link e-mail OFF → not sent (held)', sl); }
+  /* STALE (WELCOMEAPPR, owner 12/15): until the go-live the invite is an office approval card whatever the switch says — then OFF means
+     nothing is sent (no card for an old job either); after the go-live OFF → held as before */
+  const WA = (() => { try { return req('./_lib/golive.js').welcomeApprOn(); } catch (e) { return false; } })();
+  ok(sl && (sl.held === 'portal_invite_email' || /auto-send is turned off|switched off in ⚡ Automations/.test(String(sl.skipped)) || (WA && sl.ok && !sl.sent && !sl.already && !sl.via)), 'new-job portal link e-mail OFF → not sent (held; before the go-live: nothing sent, an approval card at most)', { sl, WA }); }
 const MC = req('./missed-call.js')._test;
 ext0 = bridge.EXT.length; reset();
 let mo = await MC.missed({ From: '+19015550177', CallSid: 'CAtestoff1', CallerName: 'Test Caller' }, 'test');
@@ -271,7 +274,8 @@ PZ.install();
 const twilioPost = () => globalThis.fetch('https://api.twilio.com/2010-04-01/Accounts/ACtest/Messages.json', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'To=%2B19015550180&From=%2B19015550100&Body=test' });
 const twilioCall = () => globalThis.fetch('https://api.twilio.com/2010-04-01/Accounts/ACtest/Calls.json', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'To=%2B19015550180&From=%2B19015550100&Url=x' });
 setClock('2026-11-03T16:00:00Z'); PZ.reset();
-ok(Object.keys(PZ.PASS_TAGS).sort().join(',') === 'emergency,reply,staff,subdoc', 'the tags that pass data-entry mode: staff, emergency, reply (STOP / HELP answers, sign-in codes), subdoc (SUBDOCDENY d9b1744, owner 11/20: a denied COI / W-9, told to that sub)', PZ.PASS_TAGS);
+/* STALE: + manual (PHONETEXT, owner 12/14: a text a person typed and sent is not an automation — CLAUDE.md "manual texts are exempt") */
+ok(Object.keys(PZ.PASS_TAGS).sort().join(',') === 'emergency,manual,reply,staff,subdoc', 'the tags that pass data-entry mode: staff, emergency, reply (STOP / HELP answers, sign-in codes), subdoc (SUBDOCDENY d9b1744, owner 11/20: a denied COI / W-9, told to that sub), manual (PHONETEXT)', PZ.PASS_TAGS);
 const through = async (tag, f) => { const n = bridge.EXT.length; const res = await (tag ? CQ.run(tag, f) : f()); return { out: bridge.EXT.slice(n).some(x => x.host === 'api.twilio.com'), paused: res.headers.get('x-gc-paused') === '1' }; };
 let t1 = await through('staff', twilioPost), t2 = await through('emergency', twilioCall), t3 = await through('reply', twilioPost), t4 = await through('customer', twilioPost), t5 = await through('', twilioPost), t6 = await through('override', twilioPost);
 ok(t1.out && !t1.paused, 'a staff text (on-call, smsalert) goes', t1);
@@ -423,7 +427,8 @@ bok(sc2.off && sc2.now === false && sc2.lock && sc2.asked.length === 2 && /Turn 
 await ev(owner, () => { const b = document.querySelector('#gcap-ov [data-gcap="before"]'); b.click(); }); await sleep(3000);
 bok(AUTO.LIST.every(a => AUTO.valueOf(kv('gc_automations'), a.key) === !a.optIn) && AUTO.valueOf(kv('gc_automations'), 'call_voicemail') === false, '"↺ Turn on everything I had before" → every automation ON (LSAREC 6389089: not call recording / voicemail)');
 const r3 = await ev(owner, async () => { await window._gcAutomations.load(); return { a: window._gcAutoOn('invoice_autopost'), b: window._gcAutoOn('expense_autopost'), c: window._gcAutoSince('expense_autopost'), st: window._gcAutomations.state().err, log: (window._gcAutomations.state().log || []).length }; });
-bok(r3.a && r3.b && r3.c > 0, 'the page sees them ON again; time-based ones count from now (no burst)', r3);
+/* STALE (owner 12/13): invoice_autopost is opt-in now — never part of "turn on everything" — so it stays OFF */
+bok(!r3.a && r3.b && r3.c > 0, 'the page sees them ON again (invoice auto-post stays OFF: opt-in); time-based ones count from now (no burst)', r3);
 const lt = (await ev(owner, () => window.__LT)).filter(x => x.d > MAXTASK);
 bok(!lt.length, 'owner: no long task over ' + MAXTASK + ' ms', lt.slice(0, 5));
 bok(!owner.errs.length, 'owner: no page error', owner.errs.slice(0, 5));

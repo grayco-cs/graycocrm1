@@ -98,7 +98,7 @@ let s3 = await settle(p); ok(gone(s3), `still gone after a reload (badge ${s3.ba
 const ph = await computer('AF2', { build, mobile: true }); await signIn(ph);
 let sp = await settle(ph.page()); const nA = x => x.ids.filter(k => /^td:hot1:asg:/.test(k)).length;
 ok(gone(sp) && nA(sp) === nA(s3), `gone on a second device (a phone) too ("Assign this lead" cards: phone ${nA(sp)}, desk ${nA(s3)}; all cards ${sp.count} / ${s3.count})`);
-try { await ph.b.close(); } catch (e) {}
+try { await ph.close(); } catch (e) {}   /* MISSING (harness wN): computers share one browser — close only the phone's context */
 // B. Select all routine / Approve selected
 await p.evaluate(() => window._setView('approvals')); await sleep(2000);
 let b0 = await st(p);

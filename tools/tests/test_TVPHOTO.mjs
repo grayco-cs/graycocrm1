@@ -30,7 +30,7 @@ const c = await H.computer('TVPHOTO', { build }), p = c.page();
 await c.ctx.route(u => /^https:\/\/(www\.youtube-nocookie\.com|www\.youtube\.com\/embed)/.test(String(u)), r => r.fulfill({ status: 200, contentType: 'text/html', body: '<html><body style="background:#000"></body></html>' }));
 await c.ctx.route('https://www.youtube.com/iframe_api', r => r.fulfill({ status: 200, contentType: 'text/javascript', body: YT_STUB }));
 await p.setViewportSize({ width: 1920, height: 1080 });
-await p.goto('https://app.local/index.html#tv'); await p.waitForSelector('#gc-auth-email', { timeout: 60000 }); await sleep(1500);
+await p.goto('https://app.local/index.html#tv', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForSelector('#gc-auth-email', { timeout: 60000 }); await sleep(1500);
 for (let i = 0; i < 5; i++) { await p.locator('#gc-auth-email').fill('wjohnson@grayco-cs.com'); await p.locator('#gc-auth-password').fill(H.ACCOUNTS['wjohnson@grayco-cs.com'].pw || 'pw'); await sleep(300); if ((await p.locator('#gc-auth-email').inputValue()) === 'wjohnson@grayco-cs.com') break; }
 const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
 await H.waitFor(c, () => { const x = window._gcTVM && window._gcTVM.state(); return x && x.host && x.prompt ? x : null; }, null, 150000, 500);

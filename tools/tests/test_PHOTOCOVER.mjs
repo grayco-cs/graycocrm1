@@ -241,7 +241,7 @@ const setP = (id, o) => Object.assign(PJ.find(p => p.id === id), o);
 setP('P1', { ccProjectId: TOP });          /* a job with many indexed photos, copies OFF */
 setP('P2', { ccProjectId: GONE });         /* its CompanyCam project was deleted */
 setP('P3', { ccProjectId: EMPTY, name: 'Demo Vendor Co' });   /* empty project — a QuickBooks vendor record */
-setP('P4', { address: '4 Flood Ct, Germantown TN 38138' });   /* not linked */
+setP('P4', { address: '4 Flood Ct, Germantown TN 38138', status: 'Active' });   /* not linked (open: the made-up seed's P4 is a completed job) */
 setP('P5', { status: 'lost', ccProjectId: SECOND });          /* lost 40 days ago, with GrayCo copies */
 cset('projects', PJ);
 st.lost = { [SECOND]: { since: new Date(Date.now() - 40 * DAY).toISOString(), jobs: ['P5'], names: ['Demo Church Roof'] } };

@@ -93,7 +93,8 @@ async function account(email, who){
   ok(!m.tiles.concat(m.office).some(k => ['photos', 'appr', 'home', 'jobs'].includes(k)), `${who}: nothing the bottom bar has (Photos, Approvals, Home, Jobs)`, m);
   ok(m.tileH >= 70, `${who}: the At the job buttons are big tiles (≥ 70 px)`, m.tileH);
   const offOrder = m.office.filter(k => ['tools', 'settings', 'desk'].includes(k));
-  ok(offOrder.join() === 'tools,settings,desk' && m.office.indexOf('tools') > m.office.findIndex(k => !['tools', 'settings', 'desk'].includes(k)), `${who}: Office ends with 🧰 Other tools · ⚙ Settings · 🖥 Desk view`, m.office);
+  /* patch PHONENODESK (owner 12/9): a phone never gets the Desk view — Office ends with 🧰 Other tools · ⚙ Settings, and no 🖥 Desk view row */
+  ok(offOrder.join() === 'tools,settings' && m.office.indexOf('tools') > m.office.findIndex(k => !['tools', 'settings', 'desk'].includes(k)), `${who}: Office ends with 🧰 Other tools · ⚙ Settings (PHONENODESK: no 🖥 Desk view on a phone)`, m.office);
   if (who === 'OWNER') ok(['match', 'maint'].every(k => m.office.includes(k) || true) && !m.tiles.includes('match') && !m.tiles.includes('maint') && !m.tiles.includes('claims'), 'OWNER: Invoices to match / Maintenance / Claim info are in Office, not At the job', m);
   if (who === 'PM') ok(m.office.includes('maint') || m.office.includes('leads'), 'PM: Leads / Estimates / Maintenance are in Office', m.office);
   await c.page().screenshot({ path: SHOTS + `fieldmore_${who.toLowerCase()}_more.png` });
@@ -124,7 +125,7 @@ async function account(email, who){
       kids.forEach(x => { if (x.classList.contains('gcfm-k')) { cur = x.textContent; groups[cur] = []; } else if (cur && x.tagName === 'BUTTON') groups[cur].push(key(x)); });
       /* patch JOBINFO (owner 11/19 "don't do add more, just make all of them"): no More toggle, every tile shows; "top" = the type's own tiles (✏️ Job info, tile 1, aside), data-ji-rest = the ones that were under More */
       return { kind: grid.getAttribute('data-fm-kind'), top: kids.filter(x => x.tagName === 'BUTTON' && !x.classList.contains('gcfm-ov') && !x.hasAttribute('data-fm-more') && !x.hasAttribute('data-ji-rest') && x.getAttribute('data-fn') !== 'info' && !x.classList.contains('gc-pmf-jt')).map(key),   /* PMFIELD's job-type buttons sit at the 3rd place: with ✏️ Job info first that is after the type's first tile */
-        groups, more: !grid.querySelector('[data-fm-more]'), hiddenOk: kids.filter(x => x.tagName === 'BUTTON').every(x => getComputedStyle(x).display !== 'none'), firstInfo: (kids[0] || {}).getAttribute && kids[0].getAttribute('data-fn') === 'info',
+        groups, more: !grid.querySelector('[data-fm-more]'), hiddenOk: kids.filter(x => x.tagName === 'BUTTON').every(x => getComputedStyle(x).display !== 'none'), hiddenKeys: kids.filter(x => x.tagName === 'BUTTON' && getComputedStyle(x).display === 'none').map(key), firstInfo: (kids[0] || {}).getAttribute && kids[0].getAttribute('data-fn') === 'info',
         label: (grid.previousElementSibling || {}).textContent, all: kids.filter(x => x.tagName === 'BUTTON').map(key) };
     });
     console.log(`    ${who} job ${pid} (${g.kind}): TOP ${g.top.join(', ')} | MORE FOR THIS JOB ${Object.keys(g.groups).map(k => k + ': ' + g.groups[k].join(', ')).join(' · ')}`);

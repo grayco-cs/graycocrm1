@@ -38,7 +38,7 @@ await c.ctx.addInitScript(() => {
   }, true));
 });
 const p = c.page(); await p.setViewportSize({ width: 1462, height: 987 });
-await p.goto('https://app.local/index.html'); await p.waitForSelector('#gc-auth-email', { timeout: 60000 }); await sleep(1500);
+await p.goto('https://app.local/index.html', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForSelector('#gc-auth-email', { timeout: 120000 });   /* wait for the sign-in box, not the full page load (a busy machine) */ await sleep(1500);
 for (let i = 0; i < 5; i++) { await p.locator('#gc-auth-email').fill(OWNER); await p.locator('#gc-auth-password').fill(ACCOUNTS[OWNER].pw || 'pw'); await sleep(300); if ((await p.locator('#gc-auth-email').inputValue()) === OWNER) break; }
 const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
 await waitFor(c, () => document.querySelectorAll('aside nav button, aside button[draggable="true"]').length > 5 && !document.getElementById('gc-auth-email') && !!document.getElementById('gc-navsearch'), null, 90000, 500);

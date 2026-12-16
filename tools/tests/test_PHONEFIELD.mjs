@@ -112,8 +112,10 @@ try {
   await a.page().click('#pf-t-save');
   await H.waitFor(a, () => !!document.getElementById('gc-nojob-note'), null, 6000);
   const nt = await a.ev(() => { const n = document.getElementById('gc-nojob-note'); if (!n) return null; const r = n.getBoundingClientRect(); return { h: r.height, w: r.width, t: n.innerText, fixedFull: r.height >= innerHeight - 2 }; });
-  ok(nt && nt.h < 120 && !nt.fixedFull && /no job linked/i.test(nt.t), 'my own Save of a no-job row: a small in-page note (not a page)', nt);
-  ok(!(await noJobBox(a)), '…and no full-screen box');
+  /* NOJOBFIX: the note now carries "No job linked" and three buttons (Create project / Link a job / Skip), so it is taller on a phone —
+     still a card at the bottom of the page (under half the screen), never the old full-screen box */
+  ok(nt && nt.h < 0.5 * (await a.ev(() => innerHeight)) && !nt.fixedFull && /no job linked/i.test(nt.t), 'my own Save of a no-job row: a small in-page note (not a page)', nt);
+  ok(!(await a.ev(() => [...document.querySelectorAll('body > div')].some(d => { if (d.id === 'gc-nojob-note') return false; const r = d.getBoundingClientRect(), st = getComputedStyle(d); return st.position === 'fixed' && r.width >= innerWidth - 2 && r.height >= innerHeight - 2 && /without a project|No job linked/.test(d.textContent || ''); }))), '…and no full-screen box');
   await a.ev(() => { const n = document.getElementById('gc-nojob-note'); if (n) n.remove(); const b = document.getElementById('pf-t-save'); b.onclick = () => window.__pfAdd([{ id: 'SCH_bidreview_x' + Date.now(), source: 'planscope-review', bidJobId: 'BJ9', title: '📋 Review bid: Demo X — due 2027-01-11', date: '2027-01-08', createdBy: 'Bid review' }]); });
   await a.page().click('#pf-t-save'); await sleep(4500);
   ok(!(await a.ev(() => !!document.getElementById('gc-nojob-note'))), 'a system row (Review bid) right after a Save: no note');

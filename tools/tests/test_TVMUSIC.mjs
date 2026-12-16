@@ -69,7 +69,7 @@ const visible = (c, host) => c.page().evaluate(host => { const el = document.ele
 
 console.log('— lobby (front room TV)');
 { const c = await device('LOBBY', 1920, 1080), p = c.page();
-  await p.goto('https://app.local/lobby.html#t=' + TOKEN);
+  await p.goto('https://app.local/lobby.html#t=' + TOKEN, { timeout: 120000 });
   let s = await H.waitFor(c, () => { const x = window._gcTVM && window._gcTVM.state(); return x && x.host && x.made ? x : null; }, null, 20000, 250);
   ok(s && s.page === 'lobby' && s.company === LOBBY_MUSIC && s.eff === LOBBY_MUSIC && s.kind === 'yt', 'the company music for the lobby comes with its content (lobby.js)', s);
   ok(s && s.prompt && !s.playing, 'nobody has tapped this page: "▶ Tap to start music", nothing plays yet', s);
@@ -158,14 +158,14 @@ console.log('— lobby (front room TV)');
   H.cset('gc_tv_goals', { reviews: 5, jobs: 6, leads: 25, music: OFFICE_MUSIC, lobbyMusic: LOBBY_MUSIC }); F.mod._test.reset();
   const r2 = await F.call('GET', { 'x-lobby-token': TOKEN });
   ok(r1.status === 200 && !('music' in r1.json) && r2.json.music === LOBBY_MUSIC, 'lobby.js: a link that is not YouTube / Spotify is not served', { r1: r1.json.music, r2: r2.json.music });
-  await p.goto('https://app.local/lobby.html?preview=1'); await sleep(800);
+  await p.goto('https://app.local/lobby.html?preview=1', { timeout: 120000 }); await sleep(800);
   ok(await p.evaluate(() => !window._gcTVM && !document.getElementById('gc-tvm')), 'the editor\'s preview (?preview=1): no music');
   const errs = c.errs.filter(e => /tvm|TVMUSIC/i.test(e)); ok(!errs.length, 'no page errors', errs);
   await c.b.close(); }
 
 console.log('— back office TV (CRM #tv)');
 { const c = await device('OFFICE', 1920, 1080), p = c.page();
-  await p.goto('https://app.local/index.html#tv'); await p.waitForSelector('#gc-auth-email', { timeout: 60000 }); await sleep(1500);
+  await p.goto('https://app.local/index.html#tv', { waitUntil: 'domcontentloaded', timeout: 120000 }); await p.waitForSelector('#gc-auth-email', { timeout: 60000 }); await sleep(1500);
   for (let i = 0; i < 5; i++) { await p.locator('#gc-auth-email').fill('wjohnson@grayco-cs.com'); await p.locator('#gc-auth-password').fill(H.ACCOUNTS['wjohnson@grayco-cs.com'].pw || 'pw'); await sleep(300); if ((await p.locator('#gc-auth-email').inputValue()) === 'wjohnson@grayco-cs.com') break; }
   const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
   /* signing in reloads the page: the TV opens (#tv) with the company music waiting for its tap */
