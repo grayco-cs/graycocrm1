@@ -906,8 +906,8 @@ async function gateSet(key, st, me, why){
 async function gateOnApproved(item, now){
   const m = item.meta || {}, key = s(m.gateKey);
   if (!key) return { ok: false, error: 'This approval has no portal item.' };
-  let paused = false; try { paused = await require('./_lib/pause').isPaused(); } catch (e) { paused = false; }
-  if (paused) return { ok: false, error: 'Data-entry mode is on: nothing goes to customers, so it was not put in the portal. Use “Approve as record-only”, or approve again after ▶ Resume sending.' };
+  /* patch PORTALPAUSE (owner 12/16: "keep clicking put in portal and it says it can't"): a person's approval puts the paper in the portal
+     even in data-entry mode — it is not a message (no e-mail, no text; those stay paused) */
   const ap = (item.approvals || []).slice(-1)[0] || {};
   const ok = await gateSet(key, 'approved', { by: ap.by, email: ap.email }, 'its approval');
   return ok ? { ok: true, posted: true } : { ok: false, error: 'Could not save it just now — try again.' };
