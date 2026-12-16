@@ -311,7 +311,7 @@ function rowIsSub(row, sub){
 function liveProjects(data){
   const gone = deletedTest(data);
   const del = new Set((Array.isArray(data.gc_deleted_projects) ? data.gc_deleted_projects : []).map(String));
-  return arr(data.projects).filter(function(p){ return s(p.id) && !gone('projects', p.id) && !del.has(s(p.id)) && !/lost|dead|cancel/.test(low(p.status)); });
+  return arr(data.projects).filter(function(p){ return s(p.id) && !gone('projects', p.id) && !del.has(s(p.id)) && !/lost|dead|cancel/.test(low(p.status)) && !(p.portalOff && s(p.portalOff.at)) /* patch DELCASCADE: 📦 archived → off the sub portal */; });
 }
 function pmOf(data, p){
   let n = s(p.pm || p.projectManager);
