@@ -290,7 +290,7 @@ async function fileRef(sub, id, which){
 /* the CRM files the signed copies on the job's documents (index.html PORTALDOCS2 pulls these) */
 async function signedForCrm(){
   const a = (await list() || []).filter(function(x){ return x.status === 'signed' && x.signed && s(x.signed.ref); }).map(function(x){
-    return { id: x.id, pid: x.pid, subId: x.subId, sub: x.sub, kind: x.kind, title: x.title, ref: x.signed.ref, name: x.signed.docName, at: x.signed.at, by: x.signed.name, invId: x.invId }; });
+    return { id: x.id, pid: x.pid, subId: x.subId, sub: x.sub, kind: x.kind, title: x.title, ref: x.signed.ref, name: x.signed.docName, at: x.signed.at, by: x.signed.name, invId: x.invId, docRef: s(x.docRef) }; });   /* patch SIGNEDREP: the paper it was asked on (the CRM archives that unsigned copy) */
   let w = []; try { w = (await L().list() || []).filter(function(x){ return x.via === 'portal' && x.file && s(x.file.ref); }).map(function(x){
     return { id: 'lw_' + x.id, pid: x.pid, subId: x.subId, sub: x.sub, kind: 'lien', title: 'Signed lien waiver', ref: x.file.ref, name: x.file.name, at: x.signedAt, by: x.signerName, invId: x.invId }; }); } catch (e) {}
   return a.concat(w);
