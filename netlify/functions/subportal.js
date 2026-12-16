@@ -1423,7 +1423,7 @@ async function loadKey(who, key, ctx){
 // A sub's own bids, plus — only where GrayCo turned on results sharing for that job — their
 // place among the bids (and, for "full", the amounts with no names). Nothing else of anyone else.
 async function bidsWithResults(sc){
-  const mine = sc.myBids.map(function(r){ const b = BRV().subView(BPT().subView(clone(r.data), 'bids'));   /* patch BIDPDF2: "Under review" / "Included" / "Not included" only */ if (r._coworker || s(r.user_id) !== s(sc.me)) { b.coworker = s(r.data && (r.data.userName || r.data.userEmail)) || 'a coworker'; b.readOnly = true; } return b; });   /* patch BIDMANUAL: which parts were accepted, no GrayCo names · patch SUBCO: a coworker's bid (same company) — read-only */
+  const mine = sc.myBids.map(function(r){ const b = BRV().subView(BPT().subView(clone(r.data), 'bids'));   /* patch BIDPDF2: "Under review" / "Included" / "Not included" only */ if (r._coworker || s(r.user_id) !== s(sc.me)) { b.coworker = s(r.data && (r.data.userName || r.data.userEmail)) || 'a coworker'; b.readOnly = true; require('./_lib/bidalts.js').coworkerView(b); } return b; });   /* patch BIDALTS: a coworker's copy — no alternates, no files */   /* patch BIDMANUAL: which parts were accepted, no GrayCo names · patch SUBCO: a coworker's bid (same company) — read-only */
   const shareJobs = mine.map(function(b){ return sc.jobs[b.jobId] && sc.jobs[b.jobId].data; })
     .filter(function(j){ return j && j.bidResultsSharing && j.bidResultsSharing !== 'private'; })
     .map(function(j){ return j.id; });
@@ -1736,6 +1736,7 @@ async function saveCollection(who, key, upsert, del, ctx){
         if (!BRV().subAmount(prev, x).staff) { delete b.amountStaff; }   /* patch BIDPDF3: their own number replaces GrayCo's ✎ Enter amount (the log stays) */
         if (pwNotes[jobId] && pwNotes[jobId].length) b.papersCheck = pwNotes[jobId].slice(0, 6); else delete b.papersCheck;   /* patch BIDBLOCK: let through — for GrayCo to check */
         if (x.wcExempt === true) b.wcExempt = true;
+        if (Array.isArray(x.alternates)) { const al = require('./_lib/bidalts.js').clean(x.alternates); if (al.length) b.alternates = al; else delete b.alternates; }   /* patch BIDALTS: base bid + alternates [{ name, sign, amount, note }] — none sent (an old page) keeps them; [] clears */
         ['trade', 'inclusions', 'exclusions', 'notesOwn'].forEach(function(k){ if (x[k] !== undefined) b[k] = s(x[k]).slice(0, k === 'trade' ? 80 : 4000); });   /* patch BIDMULTI: the sub portal's bid form (the bid site's own page leaves them as they are) */
         if (!s(b.trade)) { const jt = (function(j){ return (Array.isArray(j.tradesSought) ? j.tradesSought.map(function(z){ return s(z && typeof z === 'object' ? z.trade : z); }) : tradeSplitTop(s(j.tradesSought))).concat((Array.isArray(j.tradeScopes) ? j.tradeScopes : []).map(function(z){ return s(z && z.trade); })).filter(Boolean); })((sc.jobs[jobId] && sc.jobs[jobId].data) || {});
           const hit = jt.filter(function(z, i){ return jt.indexOf(z) === i && tradeFit({ tradesSought: z }, p); }); if (hit.length === 1) b.trade = hit[0].slice(0, 80); }   /* patch SUBFLOW: a bid-site bid (no trade box) gets the job's trade that is theirs, when there is exactly one — so 🏆 Award marks the other bids of that trade Not selected and 📨 Bids compares it by trade */

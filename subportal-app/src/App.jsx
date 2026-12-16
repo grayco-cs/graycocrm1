@@ -19,6 +19,7 @@ import { EMBEDDED, COMPANY as CFG_COMPANY, PORTAL_URL } from './config.js';
 import logoUrl from './grayco-logo.png';
 import MeasureTool, { MeasureFromPortal, canMeasure } from './Measure.jsx';   // patch MEASURE
 import { BnStaff, BnBadge, BnSubBanner, BnBell } from './BidNotes.jsx';   // patch BIDNOTE
+import { AltsEditor, AltsView, altsRows, altsOut, altsList } from './BidAlts.jsx';   // patch BIDALTS: base bid + alternates
 import { CrmMatches, CrmExtras, applyFill, staffIdOf } from './BsFill.jsx';
 import { SignupFix, sfShows } from './SignupFix.jsx';   // patch DENYREASON: what to fix after a denied sign-up + Send it back   // patch BSFILL: the new-job form fills from the CRM, never a second job
 import { setCurLang, curLang, dloc, fmtDate, fmtDateTime, Tx, txOf, tradeName, tradeDict, projectTypeName, useTxStore, useStaticLang, statusName } from './i18n.jsx';   // patch BIDES: Spanish dates, lists and GrayCo's typed words
@@ -87,7 +88,7 @@ const T = {
     analyzing: 'Analyzing plans with AI…',
     downloadPlans: 'Download Plans',
     // Bid
-    enterBid: 'Submit Bid', bidAmount: 'Bid Amount ($)',
+    enterBid: 'Submit Bid', bidAmount: 'Base bid ($)',
     bidAttachments: 'Other bid files (optional)',
     bidAttachmentsHint: 'A breakdown, photos, an exclusions letter…',
     bidScope: 'Scope Included in Bid', bidNotes: 'Bid Notes',
@@ -428,7 +429,7 @@ const T = {
     analyzeWithAI: 'Auto-Llenar desde los Planos (IA)',
     analyzing: 'Analizando los planos con IA…',
     downloadPlans: 'Descargar Planos',
-    enterBid: 'Enviar Oferta', bidAmount: 'Monto de la Oferta ($)',
+    enterBid: 'Enviar Oferta', bidAmount: 'Oferta base ($)',
     bidAttachments: 'Otros archivos de la oferta (opcional)',
     bidAttachmentsHint: 'Un desglose, fotos, una carta de exclusiones…',
     bidScope: 'Alcance Incluido en la Oferta', bidNotes: 'Notas de la Oferta',
@@ -3813,6 +3814,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
   const [bidMiss, setBidMiss] = useState([]);   /* patch BIDPDF3: no PDF → the empty required boxes, marked in the form */
   const hasBidPdf = bidPdfs.length > 0;
   const [bidLines, setBidLines] = useState(() => { const m = {}; ((myBid && myBid.lines) || []).forEach(l => { m[l.id] = { amount: l.amount == null ? '' : String(l.amount), note: l.note || '' }; }); return m; });   /* patch PLANREQ-E: the bid form's line items */
+  const [altRows, setAltRows] = useState(() => altsRows(myBid && myBid.alternates));   /* patch BIDALTS: the alternates of their bid (kept on edit / resubmit) */
   // Load draft on mount (for subs only, no draft needed for admins on their own job)
   useEffect(() => {
     if (myBid || user.role !== 'sub') return;
@@ -3927,8 +3929,11 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
         return;
       }
     }
+    const altO = altsOut(altRows);   /* patch BIDALTS: a half-filled alternate is said in the form (never guessed) */
+    if (altO.err) { setBidErr(altO.err); return; }
     const newBid = {
       ...(myBid || {}),
+      alternates: altO.list,   /* patch BIDALTS */
       id: myBid ? myBid.id : newId('b'),
       jobId: job.id, userId: user.id,
       userName: user.name, userCompany: user.company,
@@ -5018,6 +5023,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                     {b.source === 'email' && b.quote && <MqQuote b={b} onPut={bmPut} showToast={showToast} job={job} jobs={jobs} canMove={bmCan} onMoved={rec => setBids(list => list.filter(x => !(x.source === 'email' && (x.emailBidId === rec.emailBidId || x.id === rec.id))))} />}   {/* patch MAILQUOTE */}   {/* patch MAILQUOTE2: + ↔ Move to another job */}
                     {b.inclusions && <div data-bid-inc={b.id} style={{ fontSize: 13, marginTop: 4, color: styles.text2 }}><strong>{Ls('Included:', 'Incluye:')}</strong> {b.inclusions}</div>}
                     {b.exclusions && <div style={{ fontSize: 13, marginTop: 4, color: styles.text2 }}><strong>{Ls('Excluded:', 'Excluye:')}</strong> {b.exclusions}</div>}
+                    <AltsView bid={b} />   {/* patch BIDALTS: the alternates, base ± each (staff) */}
                     <BmPartsList rec={b} />
                     {bmPick === b.id && <BmPicker kind="bids" rec={b} onCancel={() => setBmPick(null)} onDone={r => bmDone(b, r)} />}
                     {bmDecl === b.id && <BmDecline kind="bids" rec={b} onCancel={() => setBmDecl(null)} onDone={r => bmDone(b, r)} />}
@@ -5148,6 +5154,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                 }}>
                   ${(Number(myBid.amount) || 0).toLocaleString()} {t === T.es ? 'enviada el' : 'submitted'} {new Date(myBid.submittedAt).toLocaleDateString(dloc())}
                   {myBid.reviewState && <BpReview state={myBid.reviewState} />}
+                  {altsList(myBid).length > 0 && <span data-mybid-alts={altsList(myBid).length}> · {altsList(myBid).length} {t === T.es ? (altsList(myBid).length === 1 ? 'alternativa' : 'alternativas') : (altsList(myBid).length === 1 ? 'alternate' : 'alternates')}</span>}
                 </div>
               )}
               {!isAdmin && jobBids.filter(b => b.coworker).map(b => (   /* patch SUBCO: a coworker at the same company bid this job — read-only here */
@@ -5177,6 +5184,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                   value={bidForm.amount}
                   onChange={e => { setBidErr(''); setBidMiss(m => m.filter(k => k !== 'amount')); setBidForm({ ...bidForm, amount: e.target.value }); }} />
               </Field>
+              <AltsEditor rows={altRows} onChange={r => { setBidErr(''); setAltRows(r); }} inputStyle={inputStyle} disabled={bidBusy} />   {/* patch BIDALTS */}
               <InvTrades job={job} />
               <TradeAmounts job={job} value={tradeAmts} onChange={setTradeAmts} inputStyle={inputStyle} />   {/* patch INVONCE */}
               {(job.bidForm || []).length > 0 && (

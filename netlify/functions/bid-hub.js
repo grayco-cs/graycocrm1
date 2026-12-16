@@ -604,7 +604,7 @@ async function heldBids(jobId){
   const rows = await SP.listRows([SP.eq('collection', 'bids'), SP.eq('job_id', jobId)]).catch(() => []);
   return rows.map(r => r.data || {}).filter(b => b.id && !b.fromEmailBid && b.withdrawn !== true && BRV.held(b)).map(b => ({ source: 'portal', id: s(b.id), sub: s(b.userName), company: s(b.userCompany), email: low(b.userEmail),
     trade: s(b.trade), amount: b.amount == null || b.amount === '' ? null : Number(b.amount), files: arr(b.docs).map(fileOut), at: s(b.submittedAt || b.updatedAt), scope: s(b.scope).slice(0, 3000), notes: s(b.notes).slice(0, 3000),
-    inclusions: s(b.inclusions).slice(0, 2000), exclusions: s(b.exclusions).slice(0, 2000), review: BRV.staffView(b), hasPdf: false }))
+    inclusions: s(b.inclusions).slice(0, 2000), exclusions: s(b.exclusions).slice(0, 2000), review: BRV.staffView(b), hasPdf: false, alternates: require('./_lib/bidalts.js').staffOut(b) /* patch BIDALTS */ }))
     .sort((a, b) => (a.review.state === 'pending_review' ? 0 : 1) - (b.review.state === 'pending_review' ? 0 : 1) || s(b.at).localeCompare(s(a.at)));
 }
 async function bidReview(who, b){
@@ -646,7 +646,9 @@ async function subBids(jobId){
       notes: s(b.notes).slice(0, 3000), awardMailedAt: s(b.awardMailedAt), receivedAt: b.manual ? s(b.receivedAt) : undefined, edited: b.manual ? arr(b.history).filter(h => h && h.changes && !h.changes.withdrawn).length : undefined, /* patch MANUALBID */ lang: langOf(u, crmByEmail[low(b.userEmail || u.email)]),
       phone: s(b.userPhone || u.phone), late: !!b.late, lateAt: s(b.lateAt), lateChangedAt: s(b.lateChangedAt), read: readOut(b.read),   /* patch LATEBID: ⏰ Late bid */
       hasPdf: arr(b.docs).some(d => d && (/pdf/i.test(s(d.type)) || /\.pdf$/i.test(s(d.name || d.fileName)))),
-      amountBy: b.amountStaff ? s(b.amountStaff.name || b.amountStaff.by) : undefined };   /* patch BIDPDF3: ✎ entered by GrayCo from the PDF */   /* patch SUBSIMPLE: what GrayCo's reader got from the bid PDF (staff only) */   /* patch BIDSCOPE: included (scope) / notes-exclusions, for the scope comparison */
+      amountBy: b.amountStaff ? s(b.amountStaff.name || b.amountStaff.by) : undefined,
+      alternates: require('./_lib/bidalts.js').staffOut(b), inclusions: s(b.inclusions).slice(0, 2000), exclusions: s(b.exclusions).slice(0, 2000), submittedAt: s(b.submittedAt), updatedAt: s(b.updatedAt),
+      revisions: arr(b.revisions).slice(-30).map(r => ({ at: s(r && r.at), replacedAt: s(r && r.replacedAt), amount: r && r.amount != null && isFinite(Number(r.amount)) ? Number(r.amount) : null, alts: r && Array.isArray(r.alternates) ? r.alternates.length : null })) };   /* patch BIDALTS: base bid stays `amount`; the alternates, files, notes, revisions for 🔍 Bid details (staff only) */   /* patch BIDPDF3: ✎ entered by GrayCo from the PDF */   /* patch SUBSIMPLE: what GrayCo's reader got from the bid PDF (staff only) */   /* patch BIDSCOPE: included (scope) / notes-exclusions, for the scope comparison */
   });
   const job0 = await jobFor(jobId) || { id: jobId };
   try { await require('./_lib/emailbidread.js').queue(arr(await L.kvGet(T.KV_SUBBIDS).catch(() => [])).filter(x => x && x.jobId === jobId), { kvCas: L.kvCas, KEY: T.KV_SUBBIDS, handOff: L.handOffJson }); } catch (e) {}   /* patch MAILQUOTE */

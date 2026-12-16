@@ -146,7 +146,7 @@ function draw(){
   /* the grid */
   h += '<div class="lv-wrap"><table data-lvl-grid><thead><tr><th class="lv-item">Scope item</th><th class="lv-plug">Plug for every bid missing it</th>'
     + L.cols.map(function(c){
-      return '<th class="lv-col' + (c.isLow ? ' low' : '') + '" data-lvl-col="' + esc(c.key) + '"><div class="co">' + esc(c.company) + '</div><div>Base ' + money(c.base) + '</div>'
+      return '<th class="lv-col' + (c.isLow ? ' low' : '') + '" data-lvl-col="' + esc(c.key) + '"><div class="co">' + esc(c.company) + '</div><div>Base ' + money(c.base) + '</div>' + (c.bid && c.bid.alts ? '<span class="tag" data-lvl-alts="' + esc(c.bid.alts) + '" title="Alternates on this bid — 📊 All bids → 🔍 Bid details">+' + esc(c.bid.alts) + ' alt' + (c.bid.alts === 1 ? '' : 's') + '</span>' : '') /* patch BIDALTS */
         + (c.isLow ? '<span class="tag low" data-lvl-islow>⬇ Low leveled</span>' : '') + (c.awarded ? '<span class="tag aw">🏆 Awarded</span>' : c.selected ? '<span class="tag sel">✅ Selected</span>' : '')
         + (c.outlier === 'low' ? '<span class="tag olow" data-lvl-out="low">📉 Far below median</span>' : c.outlier === 'high' ? '<span class="tag ohigh" data-lvl-out="high">📈 Far above median</span>' : '')
         + (c.bid.partial && c.bid.partLabel ? '<div class="it-s">✂ ' + esc(c.bid.partLabel) + '</div>' : '') + (c.bid.late ? '<div class="it-s" style="color:#b45309">⏰ Late bid</div>' : '') + '</th>';

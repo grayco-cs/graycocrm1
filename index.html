@@ -255932,6 +255932,7 @@ W._gcBigPlans = { paint: paint, load: load, state: S, upload: upload, archive: a
 <script src="bidlevel-ui.js"></script>   <!-- patch BIDLEVEL: ⚖ Level bids (staff only) — window._gcBidLevel -->
 <script src="planmeasure-core.js"></script>   <!-- patch SUBTKVIEW: the plan-measure math + PDF / CSV (the bid site uses the same file) -->
 <script src="subtakeoff-ui.js"></script>   <!-- patch SUBTKVIEW: 📐 Their takeoff on 📊 All bids (staff by role, read only) — window._gcSubTk -->
+<script src="bidalts-ui.js"></script>   <!-- patch BIDALTS: base bid + "+N alts" chip + 🔍 Bid details on 📊 All bids (staff only) — window._gcBidAlts -->
 <script src="trades-core.js"></script>   <!-- patch SUBTRADES: the master trade list + service areas (the server and the bid site use the same file) -->
 <script src="subprice-core.js"></script>   <!-- patch SUBPRICE: what a sub does + their prices (the server and the bid site use the same file) -->
 <script id="gc-patch-bidsubs">
@@ -258560,6 +258561,7 @@ function draw(){
   try { if (W._gcBidHeld && UI.bids) W._gcBidHeld.paint(box, UI.held, UI.jobId); } catch (e) {}
   try { if (W._gcBidAmt && UI.bids) W._gcBidAmt.wire(box, UI.bids, UI.jobId); } catch (e) {}   /* patch BIDPDF3: 📎 See PDF / ✎ Enter amount */   /* patch BIDPDF2: ⏳ Needs estimator OK */   /* patch BIDNOTE: 💬 comment / ask the sub under each bid */
   try { if (W._gcSubTk && UI.jobId) W._gcSubTk.paint(box, UI.jobId); } catch (e) {}   /* patch SUBTKVIEW: 📐 the subs' own takeoffs (staff by role, read only) */
+  try { if (W._gcBidAlts && UI.bids) W._gcBidAlts.wire(box, UI.bids, UI.jobId, keyOf); } catch (e) {}   /* patch BIDALTS: "+N alts" chip, 🔍 Bid details (alternates, files, notes), alternates in totals */
 }
 /* 📋 the scope side by side: every item × every bid, differences on top */
 function scopeTable(g){

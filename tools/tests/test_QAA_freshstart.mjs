@@ -209,7 +209,7 @@ await S.click('[data-q="send"]'); await sleep(2000);
 const q1 = rowsOf('questions').map(r => r.data);
 ok('4 ❓ the question is saved on the job (from the sub)', q1.length === 1 && q1[0].jobId === POSTED && /balcony railings/.test(q1[0].body) && q1[0].userId === 'u_zedd', q1);
 /* the bid */
-await S.fill('xpath=//label[starts-with(normalize-space(.), "Bid Amount")]/following-sibling::input', '186500').catch(async () => { await S.locator('input[type=number]').first().fill('186500'); });
+await S.fill('[data-bid-form="1"] input[data-bid-amount]', '186500')   /* patch BIDALTS: the box is labelled "Base bid ($)" now */.catch(async () => { await S.locator('input[type=number]').first().fill('186500'); });
 await S.locator('textarea').filter({ hasNot: S.locator('[data-q]') }).first().fill('Framing + drywall complete, 3 floors, per plans.').catch(() => {});
 await S.click('button:has-text("Submit Bid"), button:has-text("Enter Bid"), button:has-text("Send Bid")').catch(() => {});
 await sleep(2500);
