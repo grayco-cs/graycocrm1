@@ -839,6 +839,18 @@ function staffLiveDoc(key, rec){
   return rec.portalLive === true || s(rec.source) === 'portal-editor' || s(rec.source) === 'portal-card' || /^(pped_|pdoc_)/.test(s(rec.id));
 }
 function gateAllows(G, p, key, rec, pending, info){
+  /* patch SUBSIGN (owner 12/16): a sub's paper (Davis-Bacon / certified payroll / sub scope / W-9 / COI … or one routed to a sub) never
+     skips ✅ Approvals — approving it puts it in THAT SUB's portal (gateOnApproved), never the customer's */
+  if (key.slice(0, 2) === 'd:' && subStrong(rec)) {
+    G = G || GATE_LAST; if (!G || !G.ok) return false;
+    const es = G.map[key];
+    if (SGC().routed(rec) && !(es && es.cust === true)) return false;
+    if (es && es.st === 'approved') return true;
+    if (G.gf[s(p.id)] && G.gf[s(p.id)][key]) return true;
+    if (es || historyJob(p) || historyRec(rec)) return false;
+    if (pending && info) pending.push(Object.assign({ key: key }, info));
+    return false;
+  }
   if (gateExempt(p, key, rec)) return true;   /* the insurance Work Authorization (owner, 10/24) */
   try { if (!historyJob(p) && require('./_lib/portalpapers.js').crmMade(key, rec)) { const gc = G || GATE_LAST, ec = gc && gc.ok ? gc.map[key] : null; if (!(ec && /rejected|recorded/.test(s(ec.st)))) return true; } } catch (e) {}   /* patch PORTALREVIEW (owner 12/13): a paper the CRM made shows by itself; a person's ✕ still wins */
   if (staffLiveDoc(key, rec)) {   /* patch PORTALPOL */
@@ -874,6 +886,18 @@ async function gateQueue(data, p, pending){
   let n = 0;
   for (const g of made) {
     const label = gateLabel(g.type);
+    /* patch SUBSIGN: a sub's paper says so on its card ("Put in <sub>’s portal") — approving puts it there, never in the customer's */
+    let sc = null; if (g.type === 'd') { try { if (!arr(data.subs).length) { try { const ex = await kvRead(['subs', 'vendors']); data = Object.assign({}, data, { subs: ex.subs, vendors: ex.vendors }); } catch (e) {} } const d0 = arr(data.projectDocs).find(function(d){ return d && s(d.id) === s(g.refId); }); const c0 = d0 ? SGC().classify(d0, p, data) : null; if (c0 && c0.sub) sc = c0; } catch (e) { sc = null; } }
+    if (sc) {
+      const sn = sc.match ? sc.match.name : '';
+      const okS = await queueApproval({ id: g.aq, kind: 'portal_publish', pid: pid, jobName: s(p.name), pm: pm, to: '', channel: 'portal',
+        title: '📄 Put in ' + (sn ? sn + '’s' : 'a sub’s') + ' portal — ' + label + ': ' + clip(g.title || label, 90),
+        subject: 'Show in ' + (sn ? sn + '’s' : 'the sub’s') + ' portal to sign: ' + clip(g.title || label, 120),
+        html: '<p><b>' + esc(label) + ':</b> ' + esc(g.title || label) + '</p><p>Job: ' + esc(jobTag(p) || s(p.name)) + '</p><p>A paper for a sub to sign' + (sc.kindLabel ? ' (' + esc(sc.kindLabel) + ')' : '') + '. Approve to put it in ' + esc(sn || 'the sub') + '’s portal to view, download and sign' + (sn ? '' : ' (you pick the sub)') + '. Never in the customer’s portal. Nothing is e-mailed or texted by this approval.</p>', attachments: [],
+        meta: { gateKey: g.id, type: g.type, refId: g.refId, urgency: 'soon', subPaper: true, subId: sc.match ? sc.match.id : '', subName: sn }, madeBy: { kind: 'automation', name: 'Sub papers check', auto: 'portal_publish' } });
+      if (okS) n++;
+      continue;
+    }
     const html = '<p><b>' + esc(label) + ':</b> ' + esc(g.title || label) + '</p><p>Job: ' + esc(jobTag(p) || s(p.name)) + '</p>' +
       '<p>Approve to show it on ' + esc(cust) + '’s GrayCo Portal page. Nothing is e-mailed by this approval. Until then it stays in the CRM only (⏳ Waiting for approval — not in portal).</p>';
     const ok = await queueApproval({ id: g.aq, kind: 'portal_publish', pid: pid, jobName: s(p.name), pm: pm, to: '', channel: 'portal',
@@ -885,13 +909,13 @@ async function gateQueue(data, p, pending){
   return n;
 }
 /* set a key's decision (approved / rejected / recorded); approved also closes its own waiting approval item */
-async function gateSet(key, st, me, why){
+async function gateSet(key, st, me, why, extra){
   key = s(key); if (!key) return false;
   const now = new Date().toISOString();
   const r = await kvListUpdate(GATE_KEY, function(l){
     const x = l.find(function(y){ return y && y.id === key; });
     if (x && x.st === st) return null;
-    const row = Object.assign({}, x || { id: key, at: now }, { st: st, by: s(me && me.by), byEmail: s(me && me.email), decidedAt: now, why: clip(why, 120) });
+    const row = Object.assign({}, x || { id: key, at: now }, { st: st, by: s(me && me.by), byEmail: s(me && me.email), decidedAt: now, why: clip(why, 120) }, extra && typeof extra === 'object' ? extra : {});   /* + patch SUBSIGN: extra (cust / subSignId) */
     const nl = x ? l.map(function(y){ return y && y.id === key ? row : y; }) : l.concat([row]);
     return { list: nl, check: function(l2){ return l2.some(function(y){ return y && y.id === key && y.st === st; }); }, result: row };
   });
@@ -909,8 +933,43 @@ async function gateOnApproved(item, now){
   /* patch PORTALPAUSE (owner 12/16: "keep clicking put in portal and it says it can't"): a person's approval puts the paper in the portal
      even in data-entry mode — it is not a message (no e-mail, no text; those stay paused) */
   const ap = (item.approvals || []).slice(-1)[0] || {};
+  /* patch SUBSIGN (owner 12/16): a paper a SUB signs goes in that sub's portal (_lib/subsign.js gc_sub_sign — the sub's ✍️ Waiting for your
+     signature, portal only, nothing e-mailed or texted), never the customer's: its gate key is recorded (never shown to the customer) */
+  let pl = null; try { pl = await subPaperPlan(item); } catch (e) { pl = null; }
+  if (pl && pl.sub) {
+    const pick = s(m.subPick) || (pl.c.match && pl.c.match.id) || '';
+    if (pick === 'customer' && pl.c.why === 'kind' && !pl.c.named) {
+      const okc = await gateSet(key, 'approved', { by: ap.by, email: ap.email }, 'its approval (a person said: the customer’s paper)', { cust: true });
+      return okc ? { ok: true, posted: true } : { ok: false, error: 'Could not save it just now — try again.' };
+    }
+    if (!pick || pick === 'customer') return { ok: false, needSub: true, error: 'Pick the sub — this paper goes in a sub’s portal, never the customer’s.' };
+    const sb = pl.c.cands.find(function(c){ return c.id === pick; }) || (pl.c.match && pl.c.match.id === pick ? pl.c.match : { id: pick, name: '' });
+    const r = await SSG().create({ pid: s(pl.p.id), subId: pick, sub: sb.name, kind: SGC().signKind(pl.doc), title: clip(s(pl.doc.name).replace(/\.[a-z0-9]{1,5}$/i, ''), 140), docRef: s(pl.doc.ref), docName: s(pl.doc.name),
+      by: clip(ap.by || 'GrayCo', 80), portalOnly: true }, pl.data);
+    if (!r || !r.ok) return { ok: false, error: s(r && r.error) || 'Could not put it in the sub’s portal — try again.' };
+    const who = s(sb.name) || 'the sub';
+    await gateSet(key, 'recorded', { by: ap.by, email: ap.email }, 'a sub paper — in ' + who + '’s portal', { subSignId: s(r.id), subId: pick });
+    return { ok: true, posted: true, subPortal: who, subSignId: s(r.id), pauseNote: '✍️ In ' + who + '’s portal to sign — not the customer’s' };
+  }
   const ok = await gateSet(key, 'approved', { by: ap.by, email: ap.email }, 'its approval');
   return ok ? { ok: true, posted: true } : { ok: false, error: 'Could not save it just now — try again.' };
+}
+/* patch SUBSIGN: the shared rule (subsign-core.js) and the paper a portal_publish card is about */
+function SGC(){ return require('../../subsign-core.js'); }
+function SSG(){ return require('./_lib/subsign.js'); }
+function subStrong(rec){ try { return SGC().strong(rec); } catch (e) { return false; } }
+async function subPaperPlan(item, data){
+  const m = (item && item.meta) || {};
+  if (s(m.type) !== 'd' || !s(m.refId)) return { sub: false };
+  data = data || await crmData(true);
+  const doc = arr(data.projectDocs).find(function(d){ return d && s(d.id) === s(m.refId); });
+  if (!doc) return { sub: false };
+  const p = findProject(data, pidOf(doc) || s(item.jobId || item.pid));
+  if (!p) return { sub: false };
+  if (!arr(data.subs).length) { try { const ex = await kvRead(['subs', 'vendors']); data = Object.assign({}, data, { subs: ex.subs, vendors: ex.vendors }); } catch (e) {} }
+  const c = SGC().classify(doc, p, data);
+  c.cands = c.cands.filter(function(x){ return !!x.id; });
+  return c.sub ? { sub: true, c: c, doc: doc, p: p, data: data } : { sub: false };
 }
 /* another approved e-mail that carries the same thing (an invoice e-mail, a "please sign" e-mail) approves it too */
 async function gateFromMail(item, me){
@@ -3044,6 +3103,18 @@ async function approvalAction(body, who){
   if (body.noSend === true) return approveNoSend(it0, body, me, { admin: admin, office: office, stale: stale, now: now, upd: upd });   /* APPRNOSEND: */
   const subcSel = s(it0.kind) === 'sub_contact' ? subcLib().sanitizeSel(body.share) : null;   /* patch SUBCONTACT: approving = the picker's selection */
   if (s(it0.kind) === 'sub_contact' && subcLib().selectionProblem(body.share)) return { status: 400, out: { ok: false, pick: true, error: subcLib().selectionProblem(body.share) } };
+  /* patch SUBSIGN: a sub's paper — the sub it goes to (matched, or the person's pick); no match → the CRM's picker (nothing recorded yet) */
+  let ssPick = '';
+  if (s(it0.kind) === 'portal_publish') {
+    let pl = null; try { pl = await subPaperPlan(it0); } catch (e) { pl = null; }
+    if (pl && pl.sub) {
+      const pick = s(body.subPick), byKind = pl.c.why === 'kind' && !pl.c.named;
+      if (pick && !(pick === 'customer' ? byKind : pl.c.cands.some(function(c){ return c.id === pick; }) || (pl.c.match && pl.c.match.id === pick))) return { status: 400, out: { ok: false, error: pick === 'customer' ? 'This paper names a sub — it goes in the sub’s portal, never the customer’s.' : 'That sub is not on this job.' } };
+      if (!pick && !(pl.c.match && pl.c.match.id)) return { status: 409, out: { ok: false, needSub: true, error: 'Pick the sub — this paper goes in a sub’s portal, never the customer’s.', title: s(pl.doc.name), named: pl.c.named, kind: pl.c.kindLabel, allowCustomer: byKind,
+        subs: pl.c.cands.map(function(c){ return { id: c.id, name: c.name, contact: c.contact, trade: c.trade }; }) } };
+      ssPick = pick || pl.c.match.id;
+    }
+  }
   const last = admin || office || it0.steps.indexOf(it0.step) >= it0.steps.length - 1;
   const claim = 'c' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
   /* patch CUSTQUIET: the final approval inside 7 PM–7 AM Central is recorded now and the item is SCHEDULED for 7:00 AM
@@ -3054,6 +3125,7 @@ async function approvalAction(body, who){
     if (x.status !== 'waiting' && !(x.status === 'sending' && stale)) return false;
     if (edit) applyEdit(x, edit, me);
     if (subcSel) x.meta = Object.assign({}, x.meta || {}, { share: subcSel });   /* patch SUBCONTACT */
+    if (ssPick) x.meta = Object.assign({}, x.meta || {}, { subPick: ssPick });   /* patch SUBSIGN */
     x.approvals = (x.approvals || []).concat([Object.assign({ step: x.step }, me)]);
     if (last && cqHold) { x.status = 'scheduled'; x.claim = claim; x.releaseAt = new Date(CQ().nextRelease(cqNowMs)).toISOString(); x.scheduledAt = now; x.scheduledBy = me.by; x.scheduledMe = me; x.lastError = ''; }
     else if (last) { x.status = 'sending'; x.claim = claim; }
@@ -3076,7 +3148,7 @@ async function approvalAction(body, who){
   if (sent.ok && s(item.kind) !== 'portal_publish') { try { await gateFromMail(item, me); } catch (e) {} }   /* patch PORTALGATE */
   if (sent.ok) { try { await require('./_lib/capp.js').onPublished(exports._core, item); } catch (e) {} }   /* patch PORTALAPP: one push to the customer's installed app (consent + keys; held 7 PM–7 AM) */
   if (!sent.ok) return { status: 502, out: { ok: false, error: sent.error, item: item } };
-  return { status: 200, out: { ok: true, item: item, sent: true, invoiceId: s((item.meta || {}).invoiceId) } };
+  return { status: 200, out: { ok: true, item: item, sent: true, invoiceId: s((item.meta || {}).invoiceId), subPortal: s(sent.subPortal) || undefined } };   /* + patch SUBSIGN: subPortal */
 }
 /* ── patch CUSTQUIET: scheduled approvals (approved 7 PM–7 AM Central) go out at 7:00 AM — cust-release.js calls
    releaseScheduled every 10 minutes; each item is claimed (status sending + a claim) before it is sent, so two runs, or
