@@ -562,18 +562,71 @@ function papersBox(docs, url){
 /* patch PLANDLHOT: a bid job's file button (data-pfile = the job) → a fresh link from the server on every tap (p-bid-file); the window opens inside
    the tap so a phone does not block it; the server's own words when it cannot (missing file, not shared) */
 function pfileRef(u){ var m = /\/storage\/v1\/object\/sign\/subportal-files\/([^?#]+)/.exec(String(u || '')); if (!m) return ''; try { return m[1].split('/').map(decodeURIComponent).join('/'); } catch (e) { return m[1]; } }
+/* patch DLFIX (owner 12/16: "on portal if they can't download plans and they get an error make that error say to message the project manager
+   and estimator for the plans or any questions"): a plan / file download that fails is tried once more quietly; then ONE plain box names the
+   job's estimator and PM (GrayCo staff only, from the sub's own job view; nobody set → "message GrayCo") with 💬 Message them (the job's own
+   message box — ❓ Ask GrayCo on a bid job, 💬 Messages on an awarded job — prefilled with the file name; sent only when the sub presses
+   Send) and ↻ Try again. Logged once to the bid-site error digest (kind 'download'). Nothing is e-mailed or texted by itself. */
+Object.assign(L.en, { dlFail: "We couldn't download this file. Please message {who} for the plans or any questions.", dlDrive: "This file is a Google Drive link that isn't shared yet — message {who} for the plans.",
+  dlMsg: '💬 Message them', dlRetry: '↻ Try again', dlDraft: "I couldn't download {f} — can you send the plans?", dlEst: 'estimator', dlPm: 'project manager', dlAnd: 'and', dlTo: 'To' });
+Object.assign(L.es, { dlFail: 'No pudimos descargar este archivo. Por favor envíe un mensaje a {who} para los planos o cualquier pregunta.', dlDrive: 'Este archivo es un enlace de Google Drive que todavía no está compartido — envíe un mensaje a {who} para los planos.',
+  dlMsg: '💬 Enviarles un mensaje', dlRetry: '↻ Intentar otra vez', dlDraft: 'No pude descargar {f} — ¿me pueden enviar los planos?', dlEst: 'estimador', dlPm: 'gerente de proyecto', dlAnd: 'y', dlTo: 'Para' });
+/* the names a sub may see: a bid job (j.plan + Bid details contacts — while it is bid the server sends no PM) or the open awarded job (JOB) */
+function dlNames(j){
+  var est = '', pm = '';
+  if (j) { var c = (j.details && j.details.contacts) || {}; est = j.plan && j.plan.role === 'estimator' ? (j.plan.name || '') : (c.estName || ''); pm = c.pmName || ''; }
+  else if (JOB) { var pc = JOB.plan, p = JOB.pm || {}; est = pc && pc.role === 'estimator' ? (pc.name || '') : ''; pm = p.office ? '' : (p.name || ''); }
+  est = String(est || '').trim(); pm = String(pm || '').trim(); if (est && pm && est.toLowerCase() === pm.toLowerCase()) pm = '';
+  return { est: est, pm: pm };
+}
+function dlWho(n){ var a = []; if (n.est) a.push(n.est + ' (' + t('dlEst') + ')'); if (n.pm) a.push(n.pm + ' (' + t('dlPm') + ')'); return a.length ? a.join(' ' + t('dlAnd') + ' ') : 'GrayCo'; }
+function dlBidJob(id){ return ((BIDS && BIDS.jobs) || []).find(function(x){ return x && String(x.id) === String(id); }) || null; }
+var DL_BOX = null;
+/* o: { name, jobId (a bid job) | null (the open awarded job), retry, reason, call, drive } */
+function dlFail(o){
+  o = o || {};
+  try { api('p-dl-error', { reason: String(o.reason || '').slice(0, 160), call: o.call || 'p-bid-file', status: o.status || 0 }).catch(function(){}); } catch (e) {}
+  if (DL_BOX && DL_BOX.parentNode) DL_BOX.parentNode.removeChild(DL_BOX);
+  var j = o.jobId ? dlBidJob(o.jobId) : null, n = dlNames(o.jobId ? j : null), who = dlWho(n);
+  function close(){ if (box.parentNode) box.parentNode.removeChild(box); }
+  var msgB = h('button', { type: 'button', class: 'btn gold', 'data-dlfail-msgbtn': '1', text: t('dlMsg'), on: { click: function(){ close(); dlMessage(o, j, who); } } });
+  var tryB = typeof o.retry === 'function' ? h('button', { type: 'button', class: 'btn', 'data-dlfail-retry': '1', text: t('dlRetry'), on: { click: function(){ close(); o.retry(); } } }) : null;
+  var box = h('div', { role: 'alert', 'data-dlfail': '1', 'data-dlfail-drive': o.drive ? '1' : null, style: 'position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:9500;max-width:560px;margin:0 auto;background:#fff;color:#111;border:2px solid #B91C1C;border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,.25);padding:12px 14px;font-size:15px;line-height:1.45' }, [
+    h('div', { style: 'display:flex;gap:8px;align-items:flex-start' }, [h('div', { style: 'flex:1;min-width:0' }, [o.name ? h('b', { 'data-dlfail-file': '1', style: 'display:block;word-break:break-word', text: o.name }) : null, h('div', { 'data-dlfail-msg': '1', text: t(o.drive ? 'dlDrive' : 'dlFail').replace('{who}', who) })]),
+      h('button', { type: 'button', 'aria-label': t('close'), 'data-dlfail-x': '1', style: 'background:none;border:0;font-size:18px;cursor:pointer;padding:2px', text: '✕', on: { click: close } })]),
+    h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px' }, [msgB, tryB])]);
+  document.body.appendChild(box); DL_BOX = box;
+  return true;
+}
+/* 💬 Message them → the job's own message box, prefilled (never sent here) */
+function dlMessage(o, j, who){
+  var text = t('dlDraft').replace('{f}', o.name || 'the file');
+  function fill(id){ var el = document.getElementById(id); if (!el) return false; el.value = text; el.setAttribute('data-dl-to', who);
+    var lab = el.parentNode && el.parentNode.querySelector('[data-dl-msgto]'); if (!lab) { lab = h('div', { class: 'muted', 'data-dl-msgto': '1' }); el.parentNode.insertBefore(lab, el); } lab.textContent = t('dlTo') + ': ' + who;
+    try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.focus({ preventScroll: true }); } catch (e) {} return true; }
+  if (o.jobId) { if (fill('bidQ')) return; if (j) { bidSheet(j); setTimeout(function(){ fill('bidQ'); }, 60); } return; }
+  if (JOB) { JTAB = 'messages'; JSEC = null; JSEC_LAST = null; drawJob(); setTimeout(function(){ if (!fill('msgText')) toast(t('dlFail').replace('{who}', who), true); }, 60); }
+}
+/* one quiet retry of a server call (a dropped signal, a cold function) */
+function dlTwice(fn){ return fn().catch(function(){ return new Promise(function(r){ setTimeout(r, 700); }).then(fn); }); }
 document.addEventListener('click', function(ev){
   var a = ev.target && ev.target.closest ? ev.target.closest('a[data-pfile]') : null; if (!a) return;
   var ref = pfileRef(a.getAttribute('href')); if (!ref) return;
   ev.preventDefault();
-  var dl = a.getAttribute('data-pfile-dl') === '1', w = null;
-  if (!dl) { try { w = window.open('', '_blank'); } catch (e) { w = null; } }
-  api('p-bid-file', { jobId: a.getAttribute('data-pfile'), fileRef: ref, download: dl }).then(function(r){
-    if (!r || !r.url) { if (w) try { w.close(); } catch (e) {} toast(LANG === 'es' ? 'Falta el archivo — pregunte a GrayCo.' : 'File missing — ask GrayCo.', true); return; }
+  var row = a.closest('.doc, [data-addendum]'), nmEl = row && row.querySelector('.n, b');
+  pfileGo(a.getAttribute('data-pfile'), ref, a.getAttribute('data-pfile-dl') === '1', String((nmEl && nmEl.textContent) || a.getAttribute('title') || '').trim().slice(0, 160));
+}, true);
+function pfileGo(jobId, ref, dl, name){
+  var w = null;
+  if (!dl) { try { w = window.open('', '_blank'); } catch (e) { w = null; } }   /* opened inside the tap, so a phone does not block it */
+  var again = function(){ pfileGo(jobId, ref, dl, name); };
+  function fail(why){ if (w) try { w.close(); } catch (x) {} dlFail({ name: name, jobId: jobId, retry: again, reason: why, call: 'p-bid-file' }); }
+  dlTwice(function(){ return api('p-bid-file', { jobId: jobId, fileRef: ref, download: dl }); }).then(function(r){
+    if (!r || !r.url) { fail('no link'); return; }
     if (w) { try { w.location.href = r.url; return; } catch (e) { try { w.close(); } catch (x) {} } }
     var x = document.createElement('a'); x.href = r.url; x.rel = 'noopener'; if (!dl) x.target = '_blank'; document.body.appendChild(x); x.click(); setTimeout(function(){ x.remove(); }, 0);
-  }, function(e){ if (w) try { w.close(); } catch (x) {} toast((e && e.message) || t('failed'), true); });
-}, true);
+  }, function(e){ fail((e && e.message) || 'failed'); });
+}
 /* patch PLANDLHOT: a big plan set's ZIP, built here from fresh signed links (the server cannot zip 60–150 MB in a function) — stored entries */
 function pzipBuild(list){
   var T = new Uint32Array(256); for (var q = 0; q < 256; q++) { var c = q; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; T[q] = c >>> 0; }
@@ -601,8 +654,8 @@ function zipBtn(j){
   var b = h('button', { type: 'button', class: 'btn sm', 'data-bidzip': j.id, text: t('sfZip'), on: { click: function(){
     var w = null; try { w = window.open('', '_blank'); } catch (e) {}
     busy(b, true); b.textContent = t('sfZipBusy');
-    api('p-bid-zip', { jobId: j.id }).then(function(r){ if (r && r.list) { if (w) try { w.close(); } catch (e) {} return pzipBuild(r.list).then(function(blob){ busy(b, false); b.textContent = t('sfZip'); if (!blob) { toast(LANG === 'es' ? 'Falta el archivo — pregunte a GrayCo.' : 'File missing — ask GrayCo.', true); return; } var u = URL.createObjectURL(blob), x = h('a', { href: u, download: r.name || 'GrayCo plans.zip' }); document.body.appendChild(x); x.click(); x.remove(); setTimeout(function(){ URL.revokeObjectURL(u); }, 60000); }); }   /* patch PLANDLHOT */ busy(b, false); b.textContent = t('sfZip'); if (w) { try { w.location = r.url; return; } catch (e) {} } var a = h('a', { href: r.url, target: '_blank', rel: 'noopener' }); document.body.appendChild(a); a.click(); a.remove(); },
-      function(e){ busy(b, false); b.textContent = t('sfZip'); if (w) try { w.close(); } catch (x2) {} toast(e.message, true); }); } } });
+    dlTwice(function(){ return api('p-bid-zip', { jobId: j.id }); }).then(function(r){   /* patch DLFIX: one quiet retry */ if (r && r.list) { if (w) try { w.close(); } catch (e) {} return pzipBuild(r.list).then(function(blob){ busy(b, false); b.textContent = t('sfZip'); if (!blob) { toast(LANG === 'es' ? 'Falta el archivo — pregunte a GrayCo.' : 'File missing — ask GrayCo.', true); return; } var u = URL.createObjectURL(blob), x = h('a', { href: u, download: r.name || 'GrayCo plans.zip' }); document.body.appendChild(x); x.click(); x.remove(); setTimeout(function(){ URL.revokeObjectURL(u); }, 60000); }); }   /* patch PLANDLHOT */ busy(b, false); b.textContent = t('sfZip'); if (w) { try { w.location = r.url; return; } catch (e) {} } var a = h('a', { href: r.url, target: '_blank', rel: 'noopener' }); document.body.appendChild(a); a.click(); a.remove(); },
+      function(e){ busy(b, false); b.textContent = t('sfZip'); if (w) try { w.close(); } catch (x2) {} dlFail({ name: t('sfZip').replace(/^[^\w]+/, ''), jobId: j.id, retry: function(){ b.click(); }, reason: (e && e.message) || 'zip', call: 'p-bid-zip' }); }); } } });   /* patch DLFIX */
   return h('div', { class: 'row', style: 'justify-content:flex-start;margin:6px 0' }, [b]);
 }
 function planLinks(j){
@@ -1211,7 +1264,16 @@ function ssCss(){
    the paper here (after sign-in); signed → "✅ Signed <date>" + "⬇ Download signed copy" (always here); a replaced version says so and
    opens the new one — it can never be signed. */
 function spDate(d){ var x = new Date(String(d).slice(0, 10) + 'T12:00:00'); return isNaN(x) ? '' : x.toLocaleDateString(LANG === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
-function spFile(x, which){ return api('p-paper-file', { id: x.id, which: which }).then(function(r){ if (r.url) window.open(r.url, '_blank', 'noopener'); }, function(e){ toast(e.message, true); }); }
+function spFile(x, which){   /* patch DLFIX: the window opens inside the tap (iOS Safari blocked window.open after the server answered — nothing opened) */
+  var app = window.GCAppOpen && window.GCAppOpen.app(), w = null; if (!app) try { w = window.open('', '_blank'); } catch (e) { w = null; }
+  var nm = String(x.title || x.name || '').trim();
+  return dlTwice(function(){ return api('p-paper-file', { id: x.id, which: which }); }).then(function(r){
+    if (!r.url) throw new Error('no link');
+    if (app) { window.GCAppOpen.sheet(r.url, nm); return; }
+    if (w) { try { w.location.href = r.url; return; } catch (e) { try { w.close(); } catch (x2) {} } }
+    var a = h('a', { href: r.url, target: '_blank', rel: 'noopener' }); document.body.appendChild(a); a.click(); a.remove();
+  }).catch(function(e){ if (w) try { w.close(); } catch (x2) {} dlFail({ name: nm, jobId: null, retry: function(){ spFile(x, which); }, reason: (e && e.message) || 'paper', call: 'p-paper-file' }); });
+}
 function spFind(id){ return ((HOME && HOME.signPapers) || []).filter(function(x){ return x.id === id; })[0] || null; }
 function spCard(){
   var L3 = (HOME && HOME.signPapers) || []; if (!L3.length) return null;
@@ -1628,7 +1690,21 @@ function jobDetails(){
 /* patch SUBPORTAL3: the job's plans / drawings / specs and files shared with subs (opened in the portal) + 📐 Measure */
 function docsCard(){
   var docs = JOB.docs || [], pid = JOB.job.id;
-  return h('section', { class: 'card', 'data-subdocs': '1' }, [h('h2', { text: t('jobDocs') })].concat(docs.length ? docs.map(function(f){ return h('div', { class: 'doc' }, [h('span', { text: /pdf/.test(f.type) ? '📄' : /image/.test(f.type) ? '🖼️' : '📎' }), h('span', { class: 'grow', text: f.name }), h('button', { type: 'button', class: 'btn', 'data-subdoc': f.name, text: t('open'), on: { click: function(){ viewer(f); } } }), measureBtn(pid, f)]); }) : [h('div', { class: 'empty', text: t('spNoPlans') }), jobPlanReq()]));   /* patch SUBPLANS: 📄 Request plans */
+  return h('section', { class: 'card', 'data-subdocs': '1' }, [h('h2', { text: t('jobDocs') })].concat(docs.length ? docs.map(function(f){ return h('div', { class: 'doc' }, [h('span', { text: /pdf/.test(f.type) ? '📄' : /image/.test(f.type) ? '🖼️' : '📎' }), h('span', { class: 'grow', text: f.name }), h('button', { type: 'button', class: 'btn', 'data-subdoc': f.name, text: t('open'), on: { click: function(){ docOpen(f); } } }), measureBtn(pid, f)]); }) : [h('div', { class: 'empty', text: t('spNoPlans') }), jobPlanReq()]));   /* patch SUBPLANS: 📄 Request plans */
+}
+/* patch DLFIX: a job's plan / document link is signed for 1 hour when the job opens — a sub who left the page open longer got the file store's
+   "expired" error inside the viewer. Now: a link that has run out (or will within 2 minutes) is fetched fresh (p-job, with a quiet retry)
+   before it opens; nothing comes back → the "message the estimator / PM" box with ↻ Try again. */
+function pSignedOut(u){ var m = /[?&]token=([^&#]+)/.exec(String(u || '')); if (!m) return false; try { var p = JSON.parse(atob(decodeURIComponent(m[1]).split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); return !!p.exp && p.exp * 1000 < Date.now() + 120000; } catch (e) { return false; } }
+function docOpen(f){
+  if (f.url && !pSignedOut(f.url)) { viewer(f); return; }
+  var pid = JOB && JOB.job && JOB.job.id;
+  dlTwice(function(){ return api('p-job', { projectId: pid }); }).then(function(r){
+    if (JOB && r && r.docs) JOB.docs = r.docs;
+    var g = (r && r.docs || []).find(function(x){ return x.name === f.name; });
+    if (!g || !g.url) throw new Error('no link');
+    viewer(g);
+  }).catch(function(e){ dlFail({ name: f.name, jobId: null, retry: function(){ docOpen(f); }, reason: (e && e.message) || 'doc', call: 'p-job' }); });
 }
 function jobPlanReq(){
   var q = JOB.planReq, pid = JOB.job.id;
@@ -1924,6 +2000,10 @@ function lightbox(list, i){
 }
 function viewer(f){
   if (/pdf/.test(f.type)) {
+    /* patch DLFIX: Android Chrome / Samsung Internet (and any browser that says it has no PDF viewer) show a PDF in a frame as a blank box — there the sheet
+       has big 📄 Open / ⬇ Download buttons instead of the frame */
+    var noPdf = false; try { noPdf = navigator.pdfViewerEnabled === false || /Android|SamsungBrowser/i.test(navigator.userAgent || ''); } catch (e) {}
+    if (noPdf) { sheet(f.name, [h('div', { class: 'muted', text: f.name }), h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, [h('a', { class: 'btn gold', 'data-subdoc-open': f.name, href: f.url, target: '_blank', rel: 'noopener', text: '📄 ' + t('open') }), h('a', { class: 'btn', 'data-subdoc-dl': f.name, href: f.url + (/\?/.test(f.url) ? '&' : '?') + 'download=' + encodeURIComponent(f.name), rel: 'noopener', text: '⬇' })])]); return; }
     var sh = sheet(f.name, [window.gcDocHead ? window.gcDocHead() : null, h('iframe', { class: 'pdf', src: f.url, title: f.name }),   /* patch LOGO */ h('a', { class: 'btn', href: f.url, target: '_blank', rel: 'noopener', text: t('open') })]);
     sh.el.classList.add('wide'); return;
   }

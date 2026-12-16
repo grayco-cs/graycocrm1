@@ -26,6 +26,7 @@
 import { api, authToken } from './auth.js';
 import { SB_ANON } from './config.js';
 import { decodeStored, saveBlob, fixName, typeFor, fileRefOf, signedExpired, fileJob, MISSING as PDL_MISSING, EXPIRED as PDL_EXPIRED } from './plandl.js';   // patch PLANDL
+import { downloadFailed, retryOnce } from './dlfail.js';   // patch DLFIX: one quiet retry, then the named "message the estimator / PM" bar
 
 export const COLLECTIONS = ['users', 'jobs', 'bids', 'estimates', 'activity', 'messages', 'invites', 'links', 'questions', 'acks', 'mquotes'];   // patch SUPPLIER: mquotes = a supplier's material quote   // patch SYS2: acks = "I acknowledge addendum #n"
 
@@ -264,7 +265,7 @@ export function openFile(url, name, opt) {
   /* patch PLANDL: a file kept in the record itself (data: link, bare base64, JSON-wrapped, double-encoded) → its real bytes, typed and named */
   if (u && !/^(https?|blob):/i.test(u)) {
     const b = decodeStored(u, name);
-    if (!b) { onError(PDL_MISSING); return false; }
+    if (!b) { dlFail(null, name, opt.jobId || fileJob(), { status: 410, message: 'stored file could not be read' }, () => openFile(url, name, opt)); return false; }   /* patch DLFIX */
     if (!opt.download && pageViewer && wantsPageViewer() && (inPage || /pdf|^image\/(png|jpe?g|gif|webp)/i.test(b.type || ''))) { view(URL.createObjectURL(b), fixName(name, b.type), () => saveBlob(b, name)); return true; }   /* patch PREVIEWFIX */
     saveBlob(b, name);
     return true;
@@ -284,25 +285,44 @@ export function openFile(url, name, opt) {
   if (ref && job) {
     let w = null;
     if (!opt.download && !inPage) { try { w = window.open('', '_blank'); } catch (e) { w = null; } }   /* opened inside the tap, so a phone does not block it */
-    api('file-url', { jobId: job, fileRef: ref }).then(r => {
+    /* patch DLFIX: one quiet retry of the fresh-link call (a dropped phone signal, a cold function), then the named message bar */
+    const again = () => openFile(url, name, opt);
+    retryOnce(() => api('file-url', { jobId: job, fileRef: ref })).then(r => {
       const f = (r && r.file) || {};
-      if (inPage) { if (!f.url) { onError(PDL_MISSING); return; } view(f.url, f.name || name, dlAgain); return; }   /* patch PREVIEWFIX */
-      goLink(opt.download ? f.downloadUrl : f.url, f.name || name, opt.download, w);
+      if (inPage) { if (!f.url) { dlFail(w, name, job, { status: 410, message: 'no link' }, again); return; } view(f.url, f.name || name, dlAgain); return; }   /* patch PREVIEWFIX */
+      const link = opt.download ? f.downloadUrl : f.url;
+      if (!link) { dlFail(w, name, job, { status: 410, message: 'no link' }, again); return; }
+      goLink(link, f.name || name, opt.download, w);
     }, e => {
-      if (e && e.status === 410) { closeW(w); onError(PDL_MISSING); return; }
-      if (u && !signedExpired(u) && inPage) { view(u, name, dlAgain); return; }
-      if (u && !signedExpired(u)) { goLink(opt.download ? downloadUrl(u, fixName(name, typeFor(name))) : u, name, opt.download, w); return; }
-      /* patch PLANDLHOT: say the server's real reason (was always "link ran out" — a sub held back for an unfinished profile read that) */
-      closeW(w); onError((e && e.status && e.message) || PDL_EXPIRED);
+      const no = e && (e.status === 403 || e.status === 404 || e.status === 410);
+      /* patch DLFIX: the link the page already holds is used only when the file store still answers it (a 1-byte check) — it used to be
+         followed blindly, and a dead link saved an error page or nothing at all, with no message */
+      if (no || !u || signedExpired(u)) { dlFail(w, name, job, e, again); return; }
+      linkAlive(u).then(alive => {
+        if (!alive) { dlFail(w, name, job, e, again); return; }
+        if (inPage) { view(u, name, dlAgain); return; }
+        goLink(opt.download ? downloadUrl(u, fixName(name, typeFor(name))) : u, name, opt.download, w);
+      });
     });
     return true;
   }
-  if (signedExpired(u)) { onError(PDL_EXPIRED); return false; }
+  if (signedExpired(u)) { dlFail(null, name, job, { status: 0, message: 'link ran out' }, () => openFile(url, name, opt)); return false; }   /* patch DLFIX */
   if (inPage) { view(u, name, dlAgain); return true; }   /* patch PREVIEWFIX */
   goLink(opt.download ? downloadUrl(u, fixName(name, typeFor(name))) : u, name, opt.download, null);
   return true;
 }
 function curLangEs() { try { return localStorage.getItem('gc_lang') === 'es'; } catch (e) { return false; } }
+/* patch DLFIX: does the file store still serve this signed link? (the first byte only; the store allows the bid site's origin) */
+function linkAlive(u) {
+  try { return fetch(u, { headers: { Range: 'bytes=0-0' }, cache: 'no-store' }).then(r => r.ok || r.status === 206, () => false); } catch (e) { return Promise.resolve(false); }
+}
+/* patch DLFIX: a download that failed → the app's bar (estimator / PM named, 💬 Message them, Try again) — the old toast only when no bar */
+function dlFail(w, name, jobId, e, retry) {
+  closeW(w);
+  const st = (e && e.status) || 0;
+  if (downloadFailed({ name: String(name || '').trim(), jobId: jobId || '', status: st, reason: (e && e.message) || '', retry })) return;
+  onError(st === 410 ? PDL_MISSING : ((e && e.status && e.message) || PDL_EXPIRED));
+}
 function closeW(w) { if (w) { try { w.close(); } catch (e) { /* gone */ } } }
 function goLink(link, name, dl, w) {
   if (!link) { closeW(w); onError(PDL_MISSING); return; }

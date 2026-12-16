@@ -4643,7 +4643,7 @@ async function ceLog(row){
   return r;
 }
 async function clientError(body, event, whoId){
-  const row = { who: ceWho(whoId), kind: s(body.kind) === 'call' ? 'call' : 'error', msg: ceClean(body.message, 300), where: ceClean(body.where, 160), call: s(body.call).replace(/[^\w:-]/g, '').slice(0, 40),
+  const row = { who: ceWho(whoId), kind: s(body.kind) === 'call' ? 'call' : s(body.kind) === 'download' ? 'download' : 'error',   /* patch DLFIX: a failed file download */ msg: ceClean(body.message, 300), where: ceClean(body.where, 160), call: s(body.call).replace(/[^\w:-]/g, '').slice(0, 40),
     status: Math.max(0, Math.min(999, parseInt(body.status, 10) || 0)), build: s(body.build).replace(/[^\w.-]/g, '').slice(0, 60), ua: ceUa(gcHeader(event, 'user-agent')), at: new Date().toISOString(), n: 1 };
   if (!row.msg && !row.call) return { ok: true, skipped: true };
   return ceLog(row);
@@ -5126,6 +5126,7 @@ exports._hub = { storagePut: function(){ return storagePut.apply(null, arguments
   requestPlans, planReqAct, planReqsFor, notifyPlanRequests, subReqView, planReqContacts, planAskContacts, subPlanContact, subPlanGate, requestJobPlans, jobPlanReqState, subBoss: async function(ctx){ return (await spCtx(ctx || {})).isBoss; }, SP_OFFICE, prOpen, plansCount, pmShown };   /* patch PLANREQ */   /* patch SYS2: + the Q&A save, the sub view, plans · patch SUBBIDS: + subScope / signAll / isDraft (the sub portal's 📋 Jobs to bid) */
 exports._hub.bidmanual = { bmRole, bmAccount, bmCustomer, bidParts, bidManual, bidInvite, bmInviteSend, bmLinkSignup, bmQuotePo, bidManualEdit, bidManualWithdraw, bidManualGone, bmGone };   /* patch BIDMANUAL */
 exports._hub.tkStaffView = tkStaffView;   /* patch SUBTKVIEW */
+exports._hub.clientError = function(body, event, whoId){ return clientError(body, event, whoId); };   /* patch DLFIX: the GrayCo portal's failed downloads → the same error log + digest (kind 'download') */
 exports._hub.whoAmI = whoAmI;   /* patch SUBREVIEW: the portal's "open signed in" from the bid site checks the same sign-in rules */
 exports._hub.subReplyIn = subReplyIn;   /* patch SUBREPLY */
 exports._hub.pendingBidder = pendingBidder;   /* patch PORTALOPEN */
