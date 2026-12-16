@@ -422,7 +422,14 @@ function mailOff(){ return process.env.PORTAL_MAIL_OFF === '1' || process.env.PO
 
 /* ── sp_rows ───────────────────────────────────────────────────────────────── */
 // filters: PostgREST query parts, e.g. ['collection=eq.bids', 'user_id=eq.u_1']
+let LOAD_MEMO = null;   /* patch LOAD504: within one bid-site load the same list is read from the database once (any write clears it) */
 async function listRows(filters){
+  if (!LOAD_MEMO) return listRows0(filters);
+  const k = filters.join('&');
+  if (!LOAD_MEMO.has(k)) LOAD_MEMO.set(k, listRows0(filters).catch(function(e){ if (LOAD_MEMO) LOAD_MEMO.delete(k); throw e; }));
+  return structuredClone(await LOAD_MEMO.get(k));
+}
+async function listRows0(filters){
   const out = [];
   const q = sbUrl() + '/rest/v1/sp_rows?select=key,collection,id,job_id,user_id,email,data&order=key.asc&' + filters.join('&');
   for (let from = 0; from < 100000; from += 1000) {
@@ -555,6 +562,7 @@ async function getRow(collection, id){
 }
 async function upsertRows(rows, who){
   if (!rows.length) return;
+  if (LOAD_MEMO) LOAD_MEMO = new Map();   /* patch LOAD504 */
   const now = new Date().toISOString();
   /* patch SUBBLOCK: the one door every invite is saved through — an invite to a ⛔ blocked sub's e-mail (or their company's domain) is
      never live: saved archived ("⛔ blocked sub"), so no link, no job view, no reminder (the callers refuse it with a message first) */
@@ -580,6 +588,7 @@ async function upsertRows(rows, who){
 async function deleteKeys(keys){
   for (let i = 0; i < keys.length; i += 100) {
     const part = keys.slice(i, i + 100);
+    if (LOAD_MEMO) LOAD_MEMO = new Map();   /* patch LOAD504 */
     const r = await fetch(sbUrl() + '/rest/v1/sp_rows?' + inList('key', part), { method: 'DELETE', headers: H({ Prefer: 'return=minimal' }) });
     if (!r.ok) throw Fail(502, 'Database delete failed (' + r.status + ').');
   }
@@ -2839,11 +2848,15 @@ async function notifyPlanRequests(jobId){
   return n;
 }
 /* plans that arrived some other way (the Lead Inbox, the bid site's own Save): a quick look on every load */
+let SWEEP_AT = 0;   /* patch LOAD504 (owner 12/16: portal 504s): the safety-net sweep runs at most every 5 min per server, within ~1 s —
+   a sub's load no longer waits on every open plan request (plans saved / posted still notify straight away) */
 async function sweepPlanRequests(){
+  if (Date.now() - SWEEP_AT < 300e3) return;
+  SWEEP_AT = Date.now(); const t0 = Date.now();
   try {
     const open = (await listRows([eq('collection', 'planreqs')])).filter(function(r){ return prOpen(r.data) || (s(r.data.closedHow) === 'plans' && !s(r.data.notifiedAt)); });   /* patch PLANREQ */
     const jobs = Array.from(new Set(open.map(function(r){ return r.job_id; }).filter(function(j){ return !/^crm:/.test(s(j)); })));   /* patch SUBPLANS: an awarded job's request closes on the sub's own view */
-    for (const j of jobs.slice(0, 20)) await notifyPlanRequests(j);
+    for (const j of jobs.slice(0, 20)) { if (Date.now() - t0 > 800) break; await notifyPlanRequests(j); }
   } catch (e) { console.warn('[subportal] plans sweep', e.message); }
 }
 
@@ -4900,11 +4913,13 @@ async function spHandler(event) {
          the step is a dismissible banner ("me" still says finish) */
       const stHeld = null;
       const data = {};
-      for (const k of keys) {
-        if (stHeld && stJob(k)) { data[k] = []; continue; }
-        if (!who.isAdmin && !who.approved && !who.mayBid && !/^subdocs:|^users$/.test(k)) { data[k] = COLLECTIONS.indexOf(k) > -1 ? [] : null; continue; }
+      const one = async function(k){   /* patch LOAD504: the keys load side by side (6 at a time), not one after another */
+        if (stHeld && stJob(k)) { data[k] = []; return; }
+        if (!who.isAdmin && !who.approved && !who.mayBid && !/^subdocs:|^users$/.test(k)) { data[k] = COLLECTIONS.indexOf(k) > -1 ? [] : null; return; }
         data[k] = await loadKey(who, k, ctx);
-      }
+      };
+      LOAD_MEMO = new Map();
+      try { for (let i = 0; i < keys.length; i += 6) await Promise.all(keys.slice(i, i + 6).map(one)); } finally { LOAD_MEMO = null; }
       if (keys.indexOf('jobs') > -1 && !stHeld) await sweepPlanRequests();
       return J(200, Object.assign({ data: await signAll(data) }, stHeld || {}));
     }

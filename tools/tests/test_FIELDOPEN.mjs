@@ -51,7 +51,7 @@ const INIT = () => {
 };
 const card = A => A.ev(() => { const c = document.getElementById('gc-away-pushcard'); return c ? { text: c.textContent, mode: c.getAttribute('data-mode'), on: !!c.querySelector('[data-gcaway-card="on"]') } : null; });
 async function open(A, cfg, clearLater){
-  await A.ev(([c, cl]) => { localStorage.setItem('__qa_push', JSON.stringify(c)); if (cl) { localStorage.removeItem('gc_away_push_later'); localStorage.removeItem('gc_away_home_later'); } }, [cfg, clearLater !== false]);
+  await A.ev(([c, cl]) => { localStorage.setItem('__qa_push', JSON.stringify(c)); if (cl) { localStorage.removeItem('gc_away_push_later'); localStorage.removeItem('gc_away_home_later'); localStorage.removeItem('gc_away_push_no'); } }, [cfg, clearLater !== false]);
   await A.page().reload({ waitUntil: 'domcontentloaded', timeout: 120000 });
   await waitFor(A, () => !!document.querySelector('#_gcJobPick.gc-fh') && !!(window._gcAway && window._gcAway.state()), null, 60000);
 }
@@ -74,15 +74,15 @@ try {
   await waitFor(A, () => !!document.querySelector('#_gcJobPick.gc-fh'), null, 60000);
   await open(A, { standalone: true });
   ok(!!(await waitFor(A, () => !!document.getElementById('gc-away-pushcard'), null, 20000)), 'the 🔔 card shows on the Field home');
-  const c1 = await card(A); ok(c1 && c1.on && /approvals on this phone/i.test(c1.text), 'it has Turn on', c1);
+  const c1 = await card(A); ok(c1 && c1.on && /approvals on this phone|on for admins/i.test(c1.text), 'it has Turn on', c1);
   const seen = await A.ev(async () => { const out = { gone: 0, samples: 0, nodes: new Set() }; let k = 0; const t0 = performance.now();
     let last = 0;
     while (performance.now() - t0 < 10000) { if (performance.now() - last > 300) { last = performance.now(); try { window._gcField.open(); } catch (e) {} k++; } const c = document.getElementById('gc-away-pushcard'); out.samples++; if (!c || !c.isConnected) out.gone++; else out.nodes.add(c); await new Promise(r => setTimeout(r, 50)); }
     return { gone: out.gone, samples: out.samples, nodes: out.nodes.size, redraws: k }; });
   ok(seen.gone === 0 && seen.nodes === 1 && seen.redraws > 20, 'over 10 s of Field home redraws the card never goes away or is made anew', seen);
 
-  console.log('2 · Later');
-  await A.ev(() => document.querySelector('#gc-away-pushcard [data-gcaway-card="later"]').click());
+  console.log('2 · Later (an admin\'s card says No — patch PUSHADMIN 12/16)');
+  await A.ev(() => document.querySelector('#gc-away-pushcard [data-gcaway-card="no"], #gc-away-pushcard [data-gcaway-card="later"]').click());
   await sleep(300);
   const later = await A.ev(async () => { let back = 0; for (let i = 0; i < 25; i++) { try { window._gcField.open(); } catch (e) {} await new Promise(r => setTimeout(r, 200)); if (document.getElementById('gc-away-pushcard')) back++; } return back; });
   ok(later === 0, 'Later: gone and stays gone over 5 s of redraws', later);

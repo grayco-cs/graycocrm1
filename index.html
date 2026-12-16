@@ -274508,7 +274508,8 @@ function fieldCard(){
   var home = fieldHome(), c = D.getElementById('gc-away-pushcard');
   if (pushIsOn()) PC.onSeen = true;
   var mode = live() ? cardMode() : '', sk = mode === 'home' ? 'gc_away_home_later' : 'gc_away_push_later', sms = mode === 'home' ? 7 * 864e5 : 3 * 864e5;
-  var want = !!home && signedIn() && live() && !!mode && !PC.onSeen && !PC.fail && !(Date.now() - (+lsGet(sk) || 0) < sms);
+  var adm = mode === 'push' && isAdmin();   /* patch PUSHADMIN: on by default for admins — only No (this phone) stops the card */
+  var want = !!home && signedIn() && live() && !!mode && !PC.onSeen && !PC.fail && (adm ? lsGet('gc_away_push_no') !== '1' : !(Date.now() - (+lsGet(sk) || 0) < sms));
   if (!want) { if (c) c.remove(); return; }
   if (c && home.contains(c) && c.getAttribute('data-mode') === mode) return;
   if (c) c.remove();
@@ -274519,11 +274520,14 @@ function fieldCard(){
       '<button type="button" data-gcaway-card="how" style="border:1px solid #10b981;background:#fff;color:#065f46;border-radius:8px;padding:6px 10px;font-weight:800;cursor:pointer">How</button><button type="button" data-gcaway-card="later" style="border:none;background:none;color:#065f46;cursor:pointer;font-size:12px">Later</button>';
   } else {
     c.style.cssText = 'background:#ecfdf5;border:1px solid #10b981;border-radius:12px;padding:10px 12px;margin:8px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font:13.5px Inter,Arial,sans-serif;color:#064e3b';
-    c.innerHTML = '<span style="font-size:22px">🔔</span><span style="flex:1;min-width:160px"><b>Get your approvals on this phone</b><br><span style="font-size:12px">A notification for each new approval — tap it to open that one.</span></span>' +
+    c.innerHTML = adm ? '<span style="font-size:22px">🔔</span><span style="flex:1;min-width:160px"><b>Phone notifications are on for admins</b><br><span style="font-size:12px">Tap Turn on → Allow to finish on this phone. Tap No only if you don\'t want them here.</span></span>' +
+      '<button type="button" data-gcaway-card="on" style="' + BTN + 'background:#16a34a;color:#fff">Turn on</button><button type="button" data-gcaway-card="no" style="border:1px solid #10b981;background:#fff;color:#065f46;border-radius:8px;padding:6px 10px;cursor:pointer;font-size:12px">No</button>'
+    : '<span style="font-size:22px">🔔</span><span style="flex:1;min-width:160px"><b>Get your approvals on this phone</b><br><span style="font-size:12px">A notification for each new approval — tap it to open that one.</span></span>' +
       '<button type="button" data-gcaway-card="on" style="' + BTN + 'background:#16a34a;color:#fff">Turn on</button><button type="button" data-gcaway-card="later" style="border:none;background:none;color:#065f46;cursor:pointer;font-size:12px">Later</button>';
   }
   c.onclick = function(e){ var b = e.target.closest && e.target.closest('[data-gcaway-card]'); if (!b) return; e.stopPropagation(); var a = b.getAttribute('data-gcaway-card');
     if (a === 'later') { lsSet(sk, String(Date.now())); c.remove(); return; }
+    if (a === 'no') { lsSet('gc_away_push_no', '1'); c.remove(); return; }   /* patch PUSHADMIN: an admin's No, this phone only */
     if (a === 'how') { howTo(); return; }
     b.disabled = true; pushOn().then(function(ok){ if (!ok) { PC.fail = Date.now(); } b.disabled = false; try { fieldCard(); } catch (x) {} }, function(){ PC.fail = Date.now(); try { fieldCard(); } catch (x) {} }); };
   home.insertBefore(c, home.firstChild);
