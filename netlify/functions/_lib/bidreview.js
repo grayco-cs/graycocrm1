@@ -56,6 +56,7 @@ function subView(b){
   const st = subState(b); delete b.pdfReview; delete b.pdfReviewLog; delete b.archivedBy; delete b.archivedWhy;
   if (b.amountStaff) { b.amount = null; delete b.amountStaff; delete b.amountLog; }   /* patch BIDPDF3: GrayCo's ✎ Enter amount stays staff-side */
   if (st) b.reviewState = st; else delete b.reviewState;
+  try { require('./bidprice.js').subView(b); } catch (e) {}   /* patch BIDPATH BIDPRICE: GrayCo's price edits / quote sorting stay staff-side — the sub sees their own values */
   return b;
 }
 /* the staff row (bid-hub ?subbids) */
@@ -184,6 +185,7 @@ function amountIn(v){
 function subAmount(prev, x){
   const a = amountIn(x && x.amount);
   if (a != null) return { amount: a, staff: false };
+  if (a != null && prev && prev.amountStaff && priced(prev) && prev.subOriginal && Number(prev.subOriginal.amount) === a) return { amount: Number(prev.amount), staff: true };   /* patch BIDPATH: the sub re-sent their own number (the form shows it) — GrayCo's edit stays */
   if (prev && prev.amountStaff && priced(prev)) return { amount: Number(prev.amount), staff: true };
   return { amount: null, staff: false };
 }

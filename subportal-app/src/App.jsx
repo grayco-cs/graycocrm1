@@ -37,6 +37,7 @@ import { SubGroupsPanel, GroupInvite } from './SubGroups.jsx';   // patch SUBGRO
 import { SuggestInv, FavStar, useFavs, favGroupOf, favGroupName } from './SuggestInv.jsx';
 import { PendingDocs, PendingSaid } from './SubApprDocs.jsx';
 import { InvTrades, TradeAmounts, tradeAmountsOut, splitApproved, NotApprovedGroup } from './InvOnce.jsx';   // patch INVONCE   // patch SUBAPPRDOCS
+import { PwTextReset } from './PwText.jsx';   // patch BIDPATH PWTEXT: 📱 Text me a code to reset (never a lockout)
 import { SubSubmittals } from './Submittals.jsx';   // patch SUBMITTALS: 📑 My submittals (this sub's own only)   // patch SUGGESTINV: 📨 Suggested invites (the CRM's list, one click sends through invite-send)
 import '../../threadwho-core.js';   // patch NOUNKNOWN: window._gcThreadWho — who a thread is with (never "Unknown"), the same rules as the server and the CRM
 import '../../invite-fit.js';   // patch BIDINVITE2: window._gcInviteFit — the same invitee / trade rules as the server and the CRM
@@ -63,7 +64,7 @@ const T = {
     companyTag: 'Construction Services',
     login: 'Log In', logout: 'Log Out', register: 'Request Access',
     username: 'Username', password: 'Password', email: 'Email',
-    reconnecting: 'Reconnecting to GrayCo…', reconnectNote: 'We can\'t reach GrayCo right now. You are still signed in — this page keeps trying by itself.', retryNow: 'Try again now', signInEnded: 'Your sign-in has ended. Please sign in again.',   // patch SUBSESS
+    reconnecting: 'Reconnecting to GrayCo…', reconnectNote: 'We can\'t reach GrayCo right now. You are still signed in — this page keeps trying by itself. Need it now? Call GrayCo 901-585-0944.', retryNow: 'Try again now', signInEnded: 'Your sign-in has ended. Please sign in again.',   // patch SUBSESS
     fullName: 'Full Name',
     phone: 'Phone', trades: 'Trades (comma separated)',
     submit: 'Submit', cancel: 'Cancel', save: 'Save', edit: 'Edit', delete: 'Delete',
@@ -407,7 +408,7 @@ const T = {
     companyTag: 'Servicios de Construcción',
     login: 'Iniciar Sesión', logout: 'Cerrar Sesión', register: 'Solicitar Acceso',
     username: 'Usuario', password: 'Contraseña', email: 'Correo Electrónico',
-    reconnecting: 'Reconectando con GrayCo…', reconnectNote: 'No podemos comunicarnos con GrayCo ahora. Usted sigue con su sesión iniciada — esta página lo sigue intentando sola.', retryNow: 'Intentar ahora', signInEnded: 'Su sesión terminó. Inicie sesión otra vez.',   // patch SUBSESS
+    reconnecting: 'Reconectando con GrayCo…', reconnectNote: 'No podemos comunicarnos con GrayCo ahora. Usted sigue con su sesión iniciada — esta página lo sigue intentando sola. ¿Lo necesita ya? Llame a GrayCo 901-585-0944.', retryNow: 'Intentar ahora', signInEnded: 'Su sesión terminó. Inicie sesión otra vez.',   // patch SUBSESS
     fullName: 'Nombre Completo',
     phone: 'Teléfono', trades: 'Especialidades (separadas por coma)',
     submit: 'Enviar', cancel: 'Cancelar', save: 'Guardar', edit: 'Editar', delete: 'Eliminar',
@@ -1640,16 +1641,18 @@ function BidApp() {
   // New bids, messages and jobs from other people show up within a minute.
   useEffect(() => {
     if (!user || loading) return;
+    let ticking = false;   /* patch BIDPATH LOADRETRY: a slow minute's load is never doubled by the next tick */
     const tick = async () => {
-      if (document.hidden || savesPending()) return;
+      if (document.hidden || savesPending() || ticking) return;
       const gen = saveGeneration();
+      ticking = true;
       try {
         const subKey = user.role === 'admin' ? 'subdocs:*' : `subdocs:${user.id}`;
         const keys = [...COLLECTIONS, subKey];
         const { data } = await api('load', { keys });
         if (saveGeneration() !== gen || savesPending()) return;   // something was saved meanwhile; next time
         await sloadManyApply(keys, data);
-      } catch (e) { /* quiet: next tick */ }
+      } catch (e) { /* quiet: next tick */ } finally { ticking = false; }
     };
     async function sloadManyApply(keys, data) {
       rememberLoaded(keys, data);
@@ -2370,6 +2373,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
   const [verifyResent, setVerifyResent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [badPw, setBadPw] = useState(false);   /* patch SELFRESET: a wrong password offers "E-mail me a reset link" right there */
+  const [wrongN, setWrongN] = useState(0);   /* patch BIDPATH PWTEXT: wrong passwords this visit — after 3 the text-reset button is big */
   /* patch SUBREACCT: the sign-up's e-mail already has an account → [Reset password] [Request a new account] (inline, no popup);
      the request's answer is shown here (the request's own id + key stay in this browser) */
   const RA_KEY = 'gc_reacct_v1';
@@ -2397,7 +2401,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
     setBusy(true);
     const result = await authSignIn(form.username.trim(), form.password);
     setBusy(false);
-    if (result.error === 'invalid') { setError(t.invalidLogin); setBadPw(true); return; }
+    if (result.error === 'invalid') { setError(t.invalidLogin); setBadPw(true); setWrongN(n => n + 1); return; }
     /* patch SUBUX: "not confirmed yet" said 'Tap "Resend link"' with no such button — now the confirm screen (the texted code + Resend) */
     if (result.error === 'unconfirmed' || /Check your e-mail|not confirmed/i.test(String(result.message || ''))) {
       setForm({ ...form, email: form.username.trim() }); setSvMsg(''); setSvWait({ email: form.username.trim().toLowerCase(), cell: true }); return; }
@@ -2762,6 +2766,9 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
               <div>{Ls('Check the form above and tap "Send request". A GrayCo owner approves it; then your old sign-in is retired and you sign in with the password you chose here. Your jobs, bids and papers stay on your account.', 'Revise el formulario y toque "Enviar solicitud". Un dueño de GrayCo la aprueba; luego su acceso viejo se retira y usted entra con la contraseña que eligió aquí. Sus trabajos, licitaciones y papeles siguen en su cuenta.')}</div>
               <button type="button" data-reacct-cancel="1" onClick={() => setReacct(false)} style={{ marginTop: 6, background: 'transparent', border: 'none', color: styles.accentDk, fontWeight: 700, cursor: 'pointer', padding: 0, fontFamily: styles.fontBody }}>{Ls('← Back', '← Volver')}</button>
             </div>
+          )}
+          {mode === 'login' && (
+            <PwTextReset email={form.username} wrong={wrongN} onSignedIn={async (u) => { await saveHeldPapers(u, form.username); onLogin(u); }} />
           )}
           {mode === 'login' && badPw && form.username.includes('@') && (
             <button type="button" data-selfreset="1" disabled={busy} onClick={() => { setBadPw(false); handleForgot(); }} style={{
@@ -5246,7 +5253,9 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                   </div>
                 </div>)}
               {bidErr && <div data-bid-err="1" role="alert" style={{ background: '#FEE2E2', border: '1px solid #FCA5A5', color: '#7F1D1D', padding: '8px 12px', borderRadius: 6, fontSize: 13, marginBottom: 10, lineHeight: 1.45 }}>{bidErr}
-                {bidErrMail && <div data-bid-err-mail="1" style={{ marginTop: 6, fontWeight: 600 }}>{t === T.es ? 'Si sigue sin pasar, envíe su oferta por correo a ' : 'If it still won\'t go, e-mail your bid to '}<a href={'mailto:bids@grayco-cs.com?subject=' + encodeURIComponent('Bid: ' + (job.title || ''))} style={{ color: '#7F1D1D' }}>bids@grayco-cs.com</a>{t === T.es ? ' en su lugar.' : ' instead.'}</div>}</div>}
+                {bidErrMail && <div data-bid-err-mail="1" style={{ marginTop: 6, fontWeight: 600 }}>{t === T.es ? 'Si sigue sin pasar, envíe su oferta por correo a ' : 'If it still won\'t go, e-mail your bid to '}<a href={'mailto:bids@grayco-cs.com?subject=' + encodeURIComponent('Bid: ' + (job.title || ''))} style={{ color: '#7F1D1D' }}>bids@grayco-cs.com</a>{t === T.es ? ' en su lugar.' : ' instead.'}</div>}
+                {/* patch BIDPATH (12/9 rule): during bidding a failure names the estimator to ask */}
+                <div data-bid-err-who="1" style={{ marginTop: 6 }}>{t === T.es ? '¿Preguntas? ' + dlWho(dlContacts(job, users), true) + ' · GrayCo 901-585-0944' : 'Questions? ' + dlWho(dlContacts(job, users), false) + ' · GrayCo 901-585-0944'}</div></div>}
               {myBid && myBid.reviewState === 'not_included' ? null : <Btn size="lg" icon={Send} style={{ width: '100%', justifyContent: 'center' }} data-bid-submit="1" disabled={bidBusy}
                 onClick={submitBid}>
                 {bidBusy ? t.bidSending : myBid ? (t === T.es ? 'Actualizar Oferta' : 'Update Bid') : t.enterBid}

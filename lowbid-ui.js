@@ -140,7 +140,7 @@ function jobIdsFor(o){
 }
 function subBidsFor(o){
   var out = [], ET = estTypes(), loaded = (ET && ET.bids && ET.bids.state && ET.bids.state.bids) || {};
-  jobIdsFor(o).forEach(function(id){ arr(loaded[id]).concat(arr(SB[id])).forEach(function(b){ if (b && num(b.amount) > 0 && !b.withdrawn && !/withdraw|declin/i.test(s(b.status))) out.push({ trade: s(b.trade), amount: num(b.leveledTotal) || num(b.amount), company: s(b.company || b.sub), id: s(b.id) }); }); });
+  jobIdsFor(o).forEach(function(id){ arr(loaded[id]).concat(arr(SB[id])).forEach(function(b){ if (b && num(b.amount) > 0 && !b.withdrawn && !(Number(b.quotesToSort) > 0) /* patch BIDPATH BIDPRICE: quotes still to sort are not compared */ && !/withdraw|declin/i.test(s(b.status))) out.push({ trade: s(b.trade), amount: num(b.leveledTotal) || num(b.amount), company: s(b.company || b.sub), id: s(b.id) }); }); });
   var seen = {}; return out.filter(function(b){ var k = b.id || (b.trade + '|' + b.company + '|' + b.amount); if (seen[k]) return false; seen[k] = 1; return true; });
 }
 function fn(path, body){

@@ -169,6 +169,15 @@ try {
       NETP[k] = NST.call(W, function(){ delete NETP[k]; if (!LEAVING && !D.hidden) netFail2(info, err); }, 6000);
     } catch (e) {}
   }
+  /* patch BIDPATH LOADRETRY: a read call that answered 502 / 503 / 504 is asked again by the app (auth.js) — reported only when that same
+     call has not answered within 8 s (the retry failed too), never while the page is hidden / being left */
+  function busyFail(info, status){
+    try {
+      if (LEAVING || D.hidden) return;
+      var k = info.where; if (NETP[k]) return;
+      NETP[k] = NST.call(W, function(){ delete NETP[k]; if (!LEAVING && !D.hidden) report(info.kind, info.where, status, 'busy (' + status + ') — the retry did not answer either', info.job); }, 8000);
+    } catch (e) {}
+  }
   function netFail2(info, err){
     try {
       var name = s(err && err.name);
@@ -187,6 +196,7 @@ try {
             try {
               if (r) answered(info);   /* patch BIDRETRY */
               if (!r || r.status < 400) return;
+              if (info.read && (r.status === 502 || r.status === 503 || r.status === 504) && info.kind === 'call') { busyFail(info, r.status); return; }   /* patch BIDPATH LOADRETRY */
               if (info.read || info.kind === 'plan-file') readMsg(r, function(m){ failed(info, r.status, m); });
               else failed(info, r.status, '');
             } catch (e) {}

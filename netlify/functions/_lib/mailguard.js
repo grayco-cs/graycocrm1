@@ -452,6 +452,8 @@ async function subGuard(lk, o, info, addrs){
   }
   return null;
 }
+/* patch BIDPATH: a 🔔 for the Admins (card + push) — one per key a day */
+async function staffBell(key, title, sub){ try { const ad = await adminEmails(); if (!ad.length) return false; await D.deliver(ad, { key: 'bell:' + s(key).slice(0, 60) + ':' + chicago(D.now()).day, kind: 'security_alert', title: s(title).slice(0, 120), sub: s(sub).slice(0, 300), noQuiet: true }); return true; } catch (e) { return false; } }
 /* info: { tag, auto (golive.autoOf()), staffOnly } → null (send) | { fake } (skip) */
 async function outGuard(lk, o, info){
   info = info || {};
@@ -611,4 +613,4 @@ async function unlockFinish(email, code, ip){
 
 function _reset(){ SET = null; BLK = null; ST = null; KN = null; PPL = null; CRMK = {}; CRMK_AT = {}; TABLE = null; HITS_RPC = null; MEM.kv = {}; MEM.hits = {}; }
 module.exports = { KEYS, DEF, D, MEM, clean, settings, saveSettings, state, blocks, isBlocked, block, unblock, bkey, incident, boxOf, verdict, passes, spoofed, isKnown, addKnown, teamSet, adminEmails,
-  pre, post, quarantine, unlockStart, unlockFinish, releaseOk, relToken, within, ctxKind, pagesOf, readerTake, outGuard, subSend, inSubSend, isSubMail, SUB_CEIL, asked, isAsked, ASK_DAY, onDelivery, tick, view, act, chicago, h, emailOf, _reset };
+  pre, post, quarantine, unlockStart, unlockFinish, releaseOk, relToken, within, ctxKind, pagesOf, readerTake, outGuard, staffBell, subSend, inSubSend, isSubMail, SUB_CEIL, asked, isAsked, ASK_DAY, onDelivery, tick, view, act, chicago, h, emailOf, _reset };
