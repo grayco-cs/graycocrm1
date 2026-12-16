@@ -67,7 +67,7 @@ const tasks = [], closedT = [], disputes = [];
   let c = await SA.lsaCustomer('9015550144', 'Yes please');
   assert.ok(c && c.lsaVerified === 'LSA2' && verified[0] === 'LSA2', JSON.stringify(c));
   assert.ok(sent.some(x => x.to === '9015550144' && /you're confirmed/.test(x.body)), 'the customer is thanked');
-  assert.ok(sent.some(x => x.to === '9015550001' && /confirmed by text \(YES\)/.test(x.body)) && sent.some(x => x.to === '9015550002'), 'Nick and Wesley are told');
+  assert.ok(!sent.some(x => x.to === '9015550001' || x.to === '9015550002') && c.told === 0, 'LEADQUEUE (owner 12/16): their YES is a qualify answer — on the lead only, no admin text');
   assert.strictEqual(await SA.lsaCustomer('9015550144', 'yes'), null, 'a second YES does nothing more');
   assert.strictEqual(await SA.lsaCustomer('9015550199', 'yes'), null, 'a stranger\'s YES is not an LSA answer');
   sent.length = 0;

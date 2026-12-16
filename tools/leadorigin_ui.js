@@ -40,6 +40,8 @@ function actor(){
 function ctx(){ return { leads: leads(), customers: arr(crm().customers), now: Date.now() }; }
 function recs(){ return { schedule: arr(crm().schedule), estimates: arr(crm().estimates) }; }
 /* everyone the office may send a lead to: PM / APM / estimator / superintendent / admin (active) */
+/* patch LEADQUEUE: the admins (by ROLE) for "📱 Owner / admin sent it to me" */
+function adminsList(){ return users().filter(function(u){ return u.active !== false && s(u.name) && GO.isAdmin(u); }).map(function(u){ return s(u.name); }); }
 function takers(){ return users().filter(function(u){ return u.active !== false && s(u.name) && (GO.isAdmin(u) || /project manager|\bpm\b|\bapm\b|assistant|estimat|superint|\bsuper\b/i.test([u.role, u.title, u.profile].map(s).join(' '))); })
   .map(function(u){ return { name: s(u.name), est: /estimat/i.test(s(u.role) + ' ' + s(u.title)) }; }); }
 
@@ -60,10 +62,10 @@ function onCreate(o){
   if (!o || typeof o !== 'object' || (o.intakeBy && o.intakeBy.name)) return o;
   var a = actor(), p = takePick(a), r = GO.atCreate(o, a, p, ctx()), L = r.lead;
   if (r.refused) toast('🏢 Saved as a GrayCo lead — ' + r.refused);
-  if (a.kind === 'office' && p.route === 'direct' && s(p.to)) {
+  if ((a.kind === 'office' || a.kind === 'admin') && p.route === 'direct' && s(p.to)) {   /* patch LEADQUEUE: an admin's "Send straight to …" too (📱 admin handoff) */
     try { if (W._gcAsgText) W._gcAsgText.stamp(L, p.to, a.name); } catch (e) {}   /* the normal assignment notice (urgent-only text rules) */
     var to = s(p.to), nm = s(L.name || L.title || 'Lead');
-    setTimeout(function(){ try { if (typeof W._gcNotify === 'function') W._gcNotify(to, { kind: 'lead', link: '#leads', title: '📥 New lead assigned to you: ' + nm, body: 'From the office (' + a.name + ') · ' + GO.chanWords(L.intakeChannel) }); } catch (e) {} }, 400);
+    setTimeout(function(){ try { if (typeof W._gcNotify === 'function') W._gcNotify(to, { kind: 'lead', link: '#leads', title: '📥 New lead assigned to you: ' + nm, body: (a.kind === 'admin' ? 'From ' + a.name + ' (admin)' : 'From the office (' + a.name + ')') + ' · ' + GO.chanWords(L.intakeChannel) }); } catch (e) {} }, 400);
   }
   return L;
 }
@@ -85,8 +87,9 @@ function mountForm(host, opts){
     + '<select data-lo="ch" style="min-height:36px;padding:4px 8px;border:1px solid #c9c4e6;border-radius:8px;max-width:100%">' + (a.kind === 'pm' ? '<option value="">— pick one —</option>' : '') + chanOptions(def, false) + '</select>';
   if (a.kind === 'pm') h += '<div data-lo="lockline" style="margin-top:8px"></div><label style="display:flex;gap:8px;align-items:center;margin-top:8px;min-height:32px"><input type="checkbox" data-lo="own"> <span>This is my own lead (I brought it in)</span></label>'
     + '<input data-lo="why" placeholder="How did you get it? (for example: my neighbor / personal referral)" style="display:none;width:100%;margin-top:6px;min-height:34px;padding:4px 8px;border:1px solid #c9c4e6;border-radius:8px;box-sizing:border-box">'
-    + '<div style="color:#55626F;font-size:12px;margin-top:4px">Unchecked = a 🏢 GrayCo lead. Checked = waits for an admin’s OK.</div>';
-  else if (a.kind === 'office') h += '<div style="margin-top:8px"><b>🏢 GrayCo lead</b> <span style="color:#55626F">(office intake)</span></div>'
+    + '<div style="color:#55626F;font-size:12px;margin-top:4px">Unchecked = a 🏢 GrayCo lead. Checked = waits for an admin’s OK.</div>'
+    + '<label data-lo="hbyrow" style="display:none;gap:8px;align-items:center;margin-top:8px;min-height:32px;flex-wrap:wrap">Which owner / admin? <select data-lo="hby" style="min-height:34px;border:1px solid #c9c4e6;border-radius:8px"><option value="">— optional —</option>' + adminsList().map(function(n){ return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('') + '</select></label>';   /* patch LEADQUEUE */
+  else if (a.kind === 'office' || a.kind === 'admin') h += '<div style="margin-top:8px"><b>🏢 GrayCo lead</b> <span style="color:#55626F">(' + (a.kind === 'admin' ? 'admin' : 'office') + ' intake)</span></div>'
     + '<label style="display:flex;gap:8px;align-items:center;margin-top:8px;min-height:32px"><input type="radio" name="gc-lo-route" data-lo="route" value="admin" checked> 📋 Send to admin for approval</label>'
     + '<label style="display:flex;gap:8px;align-items:center;min-height:32px;flex-wrap:wrap"><input type="radio" name="gc-lo-route" data-lo="route" value="direct"> 👤 Send straight to <select data-lo="to" style="min-height:34px;border:1px solid #c9c4e6;border-radius:8px"><option value="">— pick —</option>'
     + takers().map(function(t){ return '<option value="' + esc(t.name) + '"' + (t.est ? ' data-est="1"' : '') + '>' + esc(t.name) + '</option>'; }).join('') + '</select></label>';
@@ -97,11 +100,13 @@ function mountForm(host, opts){
     if (!box.isConnected) return;   /* a closed form never changes the pick */
     var p = { by: a.email, at: Date.now(), channel: s(q('ch') && q('ch').value) };
     if (a.kind === 'pm') {
-      var lk = GO.lockReason(formLead(box), ctx()), own = q('own'), line = q('lockline');
+      var fl = formLead(box); if (p.channel) fl.intakeChannel = p.channel; if (q('hby') && s(q('hby').value)) fl.handoffBy = { name: s(q('hby').value) };   /* patch LEADQUEUE: 📱 admin handoff locks the box */
+      var lk = GO.lockReason(fl, ctx()), own = q('own'), line = q('lockline');
+      if (q('hbyrow')) q('hbyrow').style.display = p.channel === 'admin_handoff' ? 'flex' : 'none'; p.handoffBy = p.channel === 'admin_handoff' && q('hby') ? s(q('hby').value) : '';
       if (lk) { own.checked = false; own.disabled = true; line.innerHTML = '<b>🏢 GrayCo lead</b> <span style="color:#55626F">— ' + esc(lk) + '</span>'; } else { own.disabled = false; line.innerHTML = ''; }
       q('why').style.display = own.checked ? '' : 'none';
       p.own = !!own.checked && !own.disabled; p.reason = s(q('why').value);
-    } else if (a.kind === 'office') {
+    } else if (a.kind === 'office' || a.kind === 'admin') {   /* patch LEADQUEUE: the admin gets the same routing */
       var r = box.querySelector('[data-lo="route"]:checked'), t = q('to');
       p.route = r ? r.value : 'admin'; p.to = p.route === 'direct' ? s(t.value) : ''; p.asEstimator = !!(t.selectedOptions && t.selectedOptions[0] && t.selectedOptions[0].getAttribute('data-est'));
       if (p.to && p.route !== 'direct') p.to = '';
@@ -247,7 +252,8 @@ function drawBar(){
   if (!hub || a.kind === 'pm') { if (bar && a.kind === 'pm') bar.remove(); return; }
   if (!bar) { bar = D.createElement('div'); bar.id = 'gc-lo-bar'; bar.setAttribute('data-gc-keep', '1'); bar.style.cssText = 'margin:0 0 8px;font:13px Arial,sans-serif;color:#1b1640'; hub.parentNode.insertBefore(bar, hub); bar.addEventListener('click', onBar); bar.addEventListener('change', function(ev){ var t = ev.target; if (t && t.hasAttribute('data-lo-to')) t.setAttribute('data-picked', t.value); }); }
   var n = count();
-  bar.innerHTML = '<button type="button" data-lo-a="toggle" style="min-height:34px;padding:4px 12px;border-radius:999px;border:1px solid #d6d3ea;background:' + (n ? '#fffbeb' : '#fff') + ';font:600 13px Arial;cursor:pointer">🧭 Lead check' + (n ? ' (' + n + ')' : ' ✓') + '</button>'
+  bar.innerHTML = '<button type="button" data-lo-a="newlead" style="min-height:34px;padding:4px 14px;margin-right:8px;border-radius:999px;border:1px solid #16a34a;background:#16a34a;color:#fff;font:700 13px Arial;cursor:pointer" title="A call or a text came to you or the office — put it in the CRM now (admin approval or straight to a PM)">☎️ New lead</button>'   /* patch LEADQUEUE (owner 12/16) */
+    + '<button type="button" data-lo-a="toggle" style="min-height:34px;padding:4px 12px;border-radius:999px;border:1px solid #d6d3ea;background:' + (n ? '#fffbeb' : '#fff') + ';font:600 13px Arial;cursor:pointer">🧭 Lead check' + (n ? ' (' + n + ')' : ' ✓') + '</button>'
     + (OPEN ? '<div id="gc-lo-panel" style="margin-top:6px;padding:8px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#fff">' + panelHtml() + '</div>' : '');
 }
 function drawAll(){ try { drawBar(); } catch (e) {} try { drawDrawer(); } catch (e) {} }
@@ -256,6 +262,7 @@ function onBar(ev){
   var b = ev.target && ev.target.closest ? ev.target.closest('[data-lo-a]') : null; if (!b) return;
   var a = b.getAttribute('data-lo-a'), id = b.getAttribute('data-lo-id'), bar = D.getElementById('gc-lo-bar');
   if (a === 'toggle') { OPEN = !OPEN; if (OPEN) pullSide(); return drawBar(); }
+  if (a === 'newlead') { var nb = D.querySelector('[data-gcl-new]'); if (nb) { nb.click(); setTimeout(tryMount, 300); } else toast('Open Leads first.'); return; }   /* patch LEADQUEUE: the existing ＋ New lead form (office / admin routing) */
   if (a === 'assign') { var sel = bar.querySelector('select[data-lo-to="' + id + '"]'), o = sel && sel.selectedOptions && sel.selectedOptions[0]; return assignTo(id, sel && sel.value, !!(o && o.getAttribute('data-est'))); }
   if (a === 'approve' || a === 'grayco') return decide(id, a === 'approve' ? 'approve' : 'grayco');
   if (a === 'confirm') { var cs = bar.querySelector('select[data-lo-ch="' + id + '"]'); return confirmNew(id, cs && cs.value); }
