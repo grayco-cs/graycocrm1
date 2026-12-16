@@ -28,7 +28,8 @@ async function phone(email, who){
   await H.signIn(c, email, 9000);
   await H.waitFor(c, () => !!document.querySelector('#_gcJobPick.gc-fh') && !!document.querySelector('#gc-fh-tabs[data-ra-bar]'), null, 45000);
   await H.waitFor(c, () => (window._crm && window._crm.projects || []).length >= 3, null, 30000);
-  await sleep(2000);
+  /* TIMING: the 26 MB page is still parsing after sign-in; wait for it to finish instead of a fixed 2 s */
+  await H.waitFor(c, () => document.readyState !== 'loading', null, 120000); await sleep(1500);
   return c;
 }
 const tiles = c => c.ev(() => [...document.querySelectorAll('#_gcJobPick .gc-pmf-x [data-ra-a], #_gcJobPick .gc-pmf-x button')].map(b => b.textContent.trim().replace(/\s+/g, ' ')));

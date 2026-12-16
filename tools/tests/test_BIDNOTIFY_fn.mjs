@@ -59,7 +59,7 @@ USERS.forEach(u => DB.gc_staff.push({ email: u.email, name: u.name, role: /Admin
 KV.set('users', { key: 'users', value: USERS, updated_at: now() }); KV.set('projects', { key: 'projects', value: [], updated_at: now() }); KV.set('leads', { key: 'leads', value: [], updated_at: now() });
 /* STALE (patch MAILGUARD): bids@ takes mail only from known senders (an unknown one is quarantined, guard 'unknown') — the bidding
    subs are on the Subs list, as in real life (made-up companies; the domain makes their people known) */
-KV.set('subs', { key: 'subs', value: ['drywall', 'electric', 'fence', 'paint', 'roof', 'tile', 'concrete', 'steel'].map((t, i) => ({ id: 'SUBdemo' + i, name: 'Demo ' + t + ' LLC', email: 'estimating@demo' + t + '.test' })), updated_at: now() });
+KV.set('subs', { key: 'subs', value: ['drywall', 'electric', 'fence', 'paint', 'roof', 'tile', 'concrete', 'steel', 'glass'].map((t, i) => ({ id: 'SUBdemo' + i, name: 'Demo ' + t + ' LLC', email: 'estimating@demo' + t + '.test' })), updated_at: now() });
 const sid = e => 'st_' + e.split('@')[0].replace(/[^a-z0-9]+/g, '_');   /* the bid site's staff id (by the e-mail, as subportal.js staffId) */
 const job = (id, title, po, extra) => DB.sp_rows.push({ key: 'jobs/' + id, collection: 'jobs', id, job_id: id, data: Object.assign({ id, title, poNumber: po, status: 'open', visibility: 'private', draft: false, postedBy: E.own2 }, extra || {}), updated_at: now() });
 job('j_a', 'Alpha Clinic Remodel', 'A101', { pmId: sid(E.pm), estimatorId: sid(E.est) });                      /* PM + estimator */

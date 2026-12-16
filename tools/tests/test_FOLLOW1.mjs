@@ -84,11 +84,12 @@ onFn('texts', ({ query }) => {
   let b = await (async () => { const t0 = Date.now(); while (Date.now() - t0 < 10000) { const v = await A.ev(() => { const x = document.querySelector('#gc-fh-tabs [data-t="home"] .gc-nl-badge'); return x && x.textContent; }); if (v) return v; await sleep(300); } return null; })();
   ok('B1 the Field bar Home button shows 2 (my two new leads, not the contacted one)' + (hasBar ? '' : ' [bar stubbed]'), b === '2', b);
   await shot(A, 'b1_badge');
-  await A.ev(() => window._gcNewLead.seen('L2')); await sleep(1800);
-  b = await A.ev(() => { const x = document.querySelector('#gc-fh-tabs [data-t="home"] .gc-nl-badge'); return x && x.textContent; });
+  await A.ev(() => window._gcNewLead.seen('L2'));
+  /* poll (was a fixed 1.8 s wait — the badge redraw can take longer on a loaded machine) */
+  for (let t0 = Date.now(); Date.now() - t0 < 10000; await sleep(300)) { b = await A.ev(() => { const x = document.querySelector('#gc-fh-tabs [data-t="home"] .gc-nl-badge'); return x && x.textContent; }); if (b === '1') break; }
   ok('B1 ✓ Got it on one → 1', b === '1', b);
-  await A.ev(() => window._gcNewLead.seen('L1')); await sleep(1800);
-  b = await A.ev(() => !!document.querySelector('#gc-fh-tabs [data-t="home"] .gc-nl-badge'));
+  await A.ev(() => window._gcNewLead.seen('L1'));
+  for (let t0 = Date.now(); Date.now() - t0 < 10000; await sleep(300)) { b = await A.ev(() => !!document.querySelector('#gc-fh-tabs [data-t="home"] .gc-nl-badge')); if (b === false) break; }
   ok('B1 none left → no badge', b === false);
   ok('B1 no page errors', A.errs.length === 0, A.errs);
   await A.close();

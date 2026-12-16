@@ -70,7 +70,8 @@ const route = async (c, who) => c.ctx.route('**/.netlify/functions/bid-hub*', as
   return J({ ok: true, subs: [], bids: [] });
 });
 const wait = async (c, f, arg, ms = 20000) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await c.ev(f, arg).catch(() => null); if (v) return v; await sleep(300); } return v; };
-const toBP = async (A, email) => { await A.ev(e => { try { localStorage.setItem('gc_bp_mode:' + e, 'crm'); } catch (x) {} window._setView('bidportal'); }, email); await wait(A, () => document.querySelector('#gc-sys-bp [data-sys="openbids"]')); };
+/* TIMING: the page may reload itself while it settles (a navigation destroys the context) — wait for it and try again, not a crash */
+const toBP = async (A, email) => { for (let i = 0; i < 4; i++) { try { await wait(A, () => !!window._setView, null, 60000); await A.ev(e => { try { localStorage.setItem('gc_bp_mode:' + e, 'crm'); } catch (x) {} window._setView('bidportal'); }, email); break; } catch (x) { if (!/context was destroyed|navigation/i.test(String(x && x.message))) throw x; await sleep(2000); } } await wait(A, () => document.querySelector('#gc-sys-bp [data-sys="openbids"]')); };
 
 const A = await computer('wjohnson@grayco-cs.com', { build: BUILD, viewport: { width: 1280, height: 900 } });
 const errs = []; A.page().on('pageerror', e => errs.push(String(e.message).slice(0, 200)));

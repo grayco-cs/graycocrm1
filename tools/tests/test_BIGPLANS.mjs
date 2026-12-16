@@ -102,6 +102,8 @@ async function boot(who, acct, access, opt){
   A.acceptConfirm = false;
   const signed = await H.signIn(A, mail(acct), 20000);
   await H.waitFor(A, () => !!(window._crm && (window._crm.projects || []).length >= 3 && window._gcBigPlans && window._navToJob), null, 90000);
+  /* TIMING: the 26 MB page keeps parsing (and late scripts keep adding buttons) after sign-in; wait for it instead of only 6 s */
+  await H.waitFor(A, () => document.readyState !== 'loading', null, 120000);
   await sleep(6000);
   await A.ev(() => { try { window._gcRA && window._gcRA.hide && window._gcRA.hide(); } catch (e) {} });
   ok(signed, who + ': signed in; the plan-set code is on the page');

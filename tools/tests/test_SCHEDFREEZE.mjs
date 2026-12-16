@@ -41,7 +41,8 @@ const T = fs.readFileSync(path.join(build, 'index.html'), 'utf8');
   const mk = (leads, sched) => { const Wn = { document: { addEventListener(){}, createElement: () => ({ style: {}, setAttribute(){} }), head: { appendChild(){} }, documentElement: {}, querySelector: () => null, getElementById: () => null, body: { children: [] }, hidden: false },
     setTimeout: () => 0, setInterval: () => 0, addEventListener(){}, console: { warn(){}, log(){} }, navigator: { onLine: true }, _crm: { leads, schedule: sched }, _gcMeNow: { name: 'Demo PM' },
     _gcPmField: { saveSched: (up, rm) => { saved.push({ up, rm }); return Promise.resolve(true); } }, localStorage: { getItem: () => null } };
-    Wn.window = Wn; Wn.navigator = Wn.navigator; vm.createContext(Wn); vm.runInContext('var navigator = window.navigator;' + m[1], Wn); return Wn; };
+    Wn.window = Wn; Wn.navigator = Wn.navigator; vm.createContext(Wn); vm.runInContext(fs.readFileSync(path.join(build, 'prebid-core.js'), 'utf8'), Wn);   /* MANDFIX: the page's pre-bid reader (window._gcPreBidCore) decides MANDATORY */
+    vm.runInContext('var navigator = window.navigator;' + m[1], Wn); return Wn; };
   const L = [
     { id: 'LB1', name: 'Sample Library Reroof', pm: 'Demo PM', stage: 'Bidding', address: '5 Demo Way', bidDue: ymd(5) + 'T14:00', preBid: ymd(1) + 'T10:00', preBidLocation: 'Front office', preBidMandatory: true, preBidSource: 'A MANDATORY pre-bid meeting will be held at the front office.',   /* MANDFIX: mandatory only when the bid's own words say so */ questionsDue: ymd(3), submitMethod: 'Sealed — hand deliver', submitWhere: '1 City Hall',
       leadExtra: { planRoom: { fields: { bidBond: '5%' } } } },

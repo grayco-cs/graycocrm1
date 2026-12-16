@@ -28,7 +28,7 @@ SP.getRow = async (c, id) => ROWS.get(c + '/' + id) || null;
 SP.plansOf = async id => { const r = ROWS.get('plans/' + id); return r ? (r.data.items || []) : []; };
 SP.upsertRows = async rows => { rows.forEach(r => ROWS.set(r.collection + '/' + r.id, Object.assign({}, r, { data: JSON.parse(JSON.stringify(r.data)) }))); return rows; };
 const CRM = { users: [{ name: 'Pat Planner', email: 'pat@example.com', role: 'Project Manager' }, { name: 'Gus Estimator', email: 'gus@example.com', role: 'Estimator' }, { name: 'Ozzie Office', email: 'ozzie@example.com', role: 'Office' }],
-  projects: [{ id: 'P1', name: 'Sample Clinic', pm: 'Pat Planner' }, { id: 'P2', name: 'Other Job', pm: 'Someone Else' }], leads: [{ id: 'L1', name: 'Sample Paint Lead', pm: 'Pat Planner' }] };
+  projects: [{ id: 'P1', name: 'Sample Clinic', pm: 'Pat Planner' }, { id: 'P2', name: 'Other Job', pm: 'Someone Else' }], leads: [{ id: 'L1', name: 'Sample Paint Lead', pm: 'Pat Planner', priority: 10 }] };   /* STALE (PRIO10, owner 12/10): only priority 10 leads go on the bid portal */
 SP.kvRead = async keys => { const o = {}; keys.forEach(k => { o[k] = CRM[k] || []; }); return o; };
 L.kvGet = async k => JSON.parse(JSON.stringify(KV[k] === undefined ? null : KV[k]));
 L.kvCas = async (k, f) => { const v = f(JSON.parse(JSON.stringify(KV[k] === undefined ? null : KV[k]))); if (v !== undefined) KV[k] = v; return v; };
@@ -130,7 +130,7 @@ const at = new Date(Date.now() - 3 * 864e5).toISOString(), day = at.slice(0, 10)
 resetCloud();
 cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', payType: 'owner', active: true },
   { id: 'u3', name: 'Sam Biffle', email: 'sbiffle@grayco-cs.com', role: 'Project Manager', phone: '(901) 555-0177', active: true }]);
-cset('leads', [{ id: 'L1', name: 'Sample Paint Lead', type: 'Residential', stage: 'New Lead', address: '22 Test Ln', city: 'Memphis', state: 'TN', desc: '2,500 SF exterior paint — 2-story house, wood siding.', createdAt: at, updatedAt: at }]);
+cset('leads', [{ id: 'L1', name: 'Sample Paint Lead', priority: 10 /* STALE (PRIO10) */, type: 'Residential', stage: 'New Lead', address: '22 Test Ln', city: 'Memphis', state: 'TN', desc: '2,500 SF exterior paint — 2-story house, wood siding.', createdAt: at, updatedAt: at }]);
 cset('projects', [{ id: 'P1', name: 'Sample Clinic Remodel', client: 'Sample Health LLC', address: '100 Sample St', city: 'Memphis', state: 'TN', status: 'estimating', autoPO: 'T101', pm: 'Sam Biffle', scope: 'Interior remodel of a 3,000 SF clinic.', createdAt: at, updatedAt: at, files: [] },
   { id: 'P2', name: 'Other Job', client: 'Other Client', status: 'active', autoPO: 'T102', pm: 'Wesley Johnson', createdAt: at, updatedAt: at, files: [] }]);
 cset('projectDocs', [{ id: 'D1', pid: 'P1', cat: 'Plans/Drawings', name: 'A1 floor plan.pdf', type: 'application/pdf', size: 2400000, data: 'sb:crm-files/' + 'a'.repeat(64) + '.pdf', ref: 'sb:crm-files/' + 'a'.repeat(64) + '.pdf', date: day },
@@ -165,7 +165,7 @@ const SYNC = { ok: true, events: [], unread: {}, links: {}, waiting: [], codes: 
 await A.ctx.route('**/.netlify/functions/portal-access*', async rt => { const b = JSON.parse(rt.request().postData() || '{}'); return rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b.action === 's-sync' ? SYNC : { ok: true }) }); });
 await signIn(A, 'wjohnson@grayco-cs.com', 15000); await sleep(7000);
 const wait = async (c, f, arg, ms = 20000) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await c.ev(f, arg).catch(() => null); if (v) return v; await sleep(300); } return v; };
-ok('B0 patch BIDPOST is loaded', await A.ev(() => !!window.__GC_PATCH_BIDPOST__ && !!window._gcBidPost));
+ok('B0 patch BIDPOST is loaded', !!(await wait(A, () => !!window.__GC_PATCH_BIDPOST__ && !!window._gcBidPost, null, 120000)));   /* TIMING: the big page is still parsing after sign-in — poll */
 /* B1 the tab: 🧹 Clean up → only the real job */
 await A.ev(() => { try { localStorage.setItem('gc_bp_mode:wjohnson@grayco-cs.com', 'crm'); } catch (e) {} window._setView('bidportal'); });
 await wait(A, () => document.querySelector('#gc-sys-bp-mount [data-sys-auto]'));

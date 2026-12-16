@@ -216,7 +216,9 @@ const cardsLike = function(re){ return Object.keys(cards).filter(function(k){ re
   fs.writeFileSync(tmp, execFileSync('git', ['-C', ROOT, 'show', 'origin/main:index.html'], { maxBuffer: 1 << 30 }));
   const o1 = execFileSync('python3', [path.join(ROOT, 'tools/patch_GCDOCS.py'), tmp]).toString().trim(), o2 = execFileSync('python3', [path.join(ROOT, 'tools/patch_GCDOCS.py'), tmp]).toString().trim();
   const ih = fs.readFileSync(tmp, 'utf8'); fs.unlinkSync(tmp);
-  ok(o1 === 'patched' && o2 === 'already patched', 'patch_GCDOCS.py idempotent');
+  /* GCDOCS went live: origin/main already carries it, so the first run there says "already patched" too */
+  const live0 = /"data-gcdocs-pid":j\.id/.test(execFileSync('git', ['-C', ROOT, 'show', 'origin/main:index.html'], { maxBuffer: 1 << 30 }).toString());
+  ok((o1 === 'patched' || (live0 && o1 === 'already patched')) && o2 === 'already patched', 'patch_GCDOCS.py idempotent', [o1, o2, live0]);
   ok(ih.indexOf('"data-gcdocs-pid":j.id') > 0 && ih.indexOf('src="gcdocs.js"') > 0 && ih.indexOf("oncomp: '💵 Pay on completion") > 0 && ih.indexOf("sentence = 'Payment due in full upon completion'") > 0 && ih.indexOf("method: 'lump', retainage: { work: 0 }") > 0, 'job page slot, strip script, 💵 Pay on completion plan / proposal words / lump-sum billing are in the page');
   ok(/canOnComp\(\) \? '<div class="add" data-pt-oncomp-row/.test(ih) && /\['owner', 'admin', 'estimator', 'pm', 'apm'\]/.test(ih), 'the button is gated by role (PM / APM / estimator / admin)');
 
