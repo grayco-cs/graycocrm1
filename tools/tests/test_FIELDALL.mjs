@@ -93,7 +93,7 @@ const FN_GATE = {};
    anything else gets the harness's usual made-up answer, so the screens behave as in the other Field tests. Its writes are thrown
    away; every other host answers 404 (fetch is replaced; http / https requests throw) — nothing leaves the machine. FA_REALFN=0: off. */
 const REALFN = process.env.FA_REALFN !== '0';
-const FN_ENV = { SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_KEY: 'svc-test', SUPABASE_SERVICE_ROLE_KEY: 'svc-test', SUPABASE_ANON_KEY: 'anon-test', URL: 'http://app.local', CRM_URL: 'http://app.local' };
+const FN_ENV = { SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_KEY: 'svc-test', SUPABASE_SERVICE_ROLE_KEY: 'svc-test', SUPABASE_ANON_KEY: 'anon-test', URL: 'http://app.local', CRM_URL: 'http://app.local', SITE_ORIGIN: 'https://app.local' };   /* STAYSIGNEDIN (12/15): staykeep answers its own site only — the offline page's origin */
 if (REALFN) {
   for (const k of Object.keys(process.env)) if (/KEY|TOKEN|SECRET|PASSWORD|_SID|BASE_URL|WEBHOOK/i.test(k) && !/^(NODE_PATH|TMPDIR)$/.test(k)) delete process.env[k];
   Object.assign(process.env, FN_ENV);

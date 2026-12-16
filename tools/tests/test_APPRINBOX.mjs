@@ -52,7 +52,7 @@ ok(!!AA.EXCL_LABEL.customer && !!AA.EXCL_LABEL.outside && !!AA.EXCL_LABEL.high, 
 const OK4 = require(path.join(FN, '_lib/office-kinds.js'));
 ok(OK4.isOfficeKind('lead_good_text') && OK4.isOfficeKind('customer_welcome'), 'the office can approve lead_good_text and customer_welcome cards');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-ok(html.includes('W._gcApprRisk.autoBlock(x, c)') && html.includes('"w9_reply","lead_good_text","customer_welcome"]'), 'the page copies of the rule and the office kinds match');
+ok(html.includes('W._gcApprRisk.autoBlock(x, c)') && html.includes('"w9_reply","lead_good_text","customer_welcome","pay_draft","clockout_review"]'), /* STALE: PAYREVIEW (owner 12/14) added pay_draft + clockout_review to both lists */ 'the page copies of the rule and the office kinds match');
 
 /* ── 3. the always-card customer messages ── */
 console.log('always a card: lead_good_text, customer_welcome');

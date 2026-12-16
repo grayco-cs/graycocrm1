@@ -18,7 +18,11 @@ const build = process.argv[2]; if (!build) { console.error('usage: node test_NEW
 const L = await import(pathToFileURL(path.join(build, 'tools/qa/qa_lib.mjs')).href);
 const H = await import(pathToFileURL(HARNESS).href);
 /* no QA_SNAP: a snapshot of a MADE-UP company (lib/slice2/mirror_seed.mjs) with an estimator, never the live data */
-const snapDir = process.env.QA_SNAP || L.latestSnap((await import('./lib/slice2/mirror_seed.mjs')).writeSnapRoot({ users: [{ id: 'u-est2', name: 'Demo Estimator Two', email: 'estimator@grayco-cs.com', role: 'Estimator', active: true }] })); if (!snapDir) { console.error('no snapshot (node tools/qa/snapshot.mjs ' + SCR + '/qa/snap)'); process.exit(2); }
+const snapDir = process.env.QA_SNAP || L.latestSnap((await import('./lib/slice2/mirror_seed.mjs')).writeSnapRoot({ users: [{ id: 'u-est2', name: 'Demo Estimator Two', email: 'estimator@grayco-cs.com', role: 'Estimator', active: true }],
+  /* a busy made-up pipeline: 60 leads, 12 of them new this week for the estimator (the batch the 🔔 chip is about) */
+  leads: Array.from({ length: 60 }, (_, i) => { const at = new Date(Date.now() - (i < 12 ? i + 1 : 30 + i) * 3600e3 * (i < 12 ? 1 : 24)).toISOString();
+    return { id: 'LQ' + i, name: 'Demo Lead Q' + i, phone: '90155503' + String(i).padStart(2, '0'), source: 'Website', stage: i < 12 ? 'New Lead' : (i % 3 ? 'Estimate Sent' : 'Contacted'), status: i < 12 ? 'new' : 'contacted',
+      assignedTo: i < 12 ? 'Demo Estimator Two' : 'Demo PM', assignedBy: 'Office Demo', assignedAt: at, createdAt: at, updatedAt: at, created: at.slice(0, 10) }; }) })); if (!snapDir) { console.error('no snapshot (node tools/qa/snapshot.mjs ' + SCR + '/qa/snap)'); process.exit(2); }
 const snap = L.readSnap(snapDir);
 let pass = 0, fail = 0; const ok = (m, c, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 600) : '')); } };
 const sleep = H.sleep;

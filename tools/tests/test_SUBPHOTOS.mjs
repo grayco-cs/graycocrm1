@@ -191,6 +191,10 @@ const STX = require(path.join(FN, 'sub-texts.js'));
 const BI = require(path.join(FN, 'bid-inbox.js'))._lib, MC = require(path.join(FN, 'missed-call.js'))._test, PAUSE = require(path.join(FN, '_lib/pause.js'));
 const PCORE = require(path.join(FN, 'portal.js'))._core;
 const LKV = {}; let OPTOUT = {}, PAUSED = false; const SENT = [], JOBMSG = [];
+/* patch SUBQUIET: the first-day text is a schedule reminder — portal-only unless the Owner put "Schedule reminder" on 📬 Urgent for
+   subs. These checks are about the text, so the Owner's switch is on here (the portal-only default is test_SUBQUIET_fn's). */
+const URGENT_SCHED = { kinds: { schedule_reminder: true } };
+LKV.gc_sub_urgent = URGENT_SCHED;
 BI.kvGet = async k => LKV[k] == null ? null : JSON.parse(JSON.stringify(LKV[k]));
 BI.kvCas = async (k, fn) => { const nx = fn(LKV[k] == null ? null : JSON.parse(JSON.stringify(LKV[k]))); if (nx === undefined) return { ok: true, unchanged: true }; LKV[k] = nx; return { ok: true }; };
 MC.ready = () => true; MC.stateGet = async () => ({ optout: OPTOUT }); MC.sendSms = async (to, body) => { SENT.push({ to, body }); return { ok: true }; };
@@ -200,7 +204,10 @@ let FD = JSON.parse(JSON.stringify(DATA));
 PCORE.kvRead = async () => FD;
 PCORE.kvListUpdate = async (k, fn) => { const r = fn(JOBMSG.slice()); if (r) { JOBMSG.length = 0; r.list.forEach(x => JOBMSG.push(x)); } return { ok: true }; };
 const at = (d, hh, mm) => { /* Central wall time → ms (CDT/CST probe) */ for (const off of [5, 6]) { const ms = Date.parse(d + 'T' + String(hh + off).padStart(2, '0') + ':' + String(mm || 0).padStart(2, '0') + ':00Z'); const c = SW.central(ms); if (c.ymd === d && c.min === hh * 60 + (mm || 0)) return ms; } throw new Error('tz'); };
-const run = async ms => { STX._now = () => ms; return STX._lib.firstDayRun({}); };
+/* the notice sender's own clock follows the test's (its "one text per sub per day" cap counts the test's days, not today's) */
+const SN_D = require(path.join(FN, '_lib/subnotify.js'))._D;
+const ST_D = require(path.join(FN, '_lib/stafftext.js'))._D;   /* … and so does the sub text cap (QUIETTEXT) */
+const run = async ms => { STX._now = () => ms; SN_D.now = () => ms; if (ST_D) ST_D.now = () => ms; return STX._lib.firstDayRun({}); };
 await t('sends ONE text on the first day at 7 AM: greeting, job, address, the CRM PO, start, the portal link, photos line, STOP — never the carrier', async () => {
   const r0 = await run(at(TODAY, 6, 45)); assert.strictEqual(SENT.length, 0, 'not before 7 AM'); assert.strictEqual(r0.due, 0);
   const r = await run(at(TODAY, 7, 5));
@@ -225,7 +232,7 @@ await t('a reschedule of the first day sends again only when the day moved', asy
   r = await run(at(day(7), 7, 5)); assert.strictEqual(r.sent, 1);
   r = await run(at(day(7), 8, 0)); assert.strictEqual(r.sent, 0);
 });
-const fresh = () => { Object.keys(LKV).forEach(k => delete LKV[k]); SENT.length = 0; FD = JSON.parse(JSON.stringify(DATA)); };
+const fresh = () => { Object.keys(LKV).forEach(k => delete LKV[k]); LKV.gc_sub_urgent = URGENT_SCHED; SENT.length = 0; FD = JSON.parse(JSON.stringify(DATA)); };
 await t('does not send after STOP', async () => {
   fresh(); OPTOUT = { '9015550111': true };
   const r = await run(at(TODAY, 7, 5)); assert.strictEqual(SENT.filter(x => x.to === '9015550111').length, 0); assert.ok(r.skipped.some(x => /STOP/.test(x))); OPTOUT = {};

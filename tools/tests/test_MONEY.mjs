@@ -74,7 +74,7 @@ await waitFor(A, () => document.querySelectorAll('.gc-money-imp tr[data-r]').len
 const prev = await p.evaluate(() => [...document.querySelectorAll('.gc-money-imp tr[data-r]')].map(tr => ({ d: tr.children[2].textContent, amt: tr.children[3].textContent, cat: tr.querySelector('[data-c="cat"]').value, job: tr.querySelector('[data-c="job"]').value, why: tr.children[6].textContent })));
 ok(prev.length === 4, 'Chase CSV: 4 charges read, the payment left out', prev);
 const row = re => prev.find(x => re.test(x.d)) || {};
-ok(row(/LOWES/).job === 'P1' && /PO A101 in the memo/.test(row(/LOWES/).why), 'Lowe\'s "PO A101" → the PO\'s job', row(/LOWES/));
+ok(row(/LOWES/).job === 'P1' && /PO A101 on the invoice/.test(row(/LOWES/).why), 'Lowe\'s "PO A101" → the PO\'s job', row(/LOWES/));   /* the reason now reads "PO A101 on the invoice" (was "in the memo") */
 /* patch MATCHOK (owner 12/8: "no guessing to match"): an address or the vendor's usual job is a "maybe" — not placed until the office picks it */
 ok(row(/ABC SUPPLY/).job === '' && /^maybe: .*open job at 8382 Laurett/.test(row(/ABC SUPPLY/).why), 'ABC Supply "8382 LAURETT COVE" → "maybe" the open job at that address (not placed)', row(/ABC SUPPLY/));
 ok(row(/HOME DEPOT/).job === '' && /^maybe: .*usual job/.test(row(/HOME DEPOT/).why) && row(/HOME DEPOT/).cat === 'Materials', 'Home Depot → "maybe" its usual job lately (not placed), Materials', row(/HOME DEPOT/));
