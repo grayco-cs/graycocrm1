@@ -209,7 +209,13 @@ async function logSend(kind, opts, status, res){
     await Promise.race([Promise.all([X.logCrmSend(rows), SL ? SL.onSent(rows, payloads).catch(function(){}) : null]), new Promise(function(r){ setTimeout(r, 1500); })]);
   } catch (e) {}
 }
+/* patch BIDPATH (CODEFIX:130): a fetch the guard already checked is not checked again. When a bundle wraps fetch twice (pause → brand.js
+   installResend → a lazily required function file installs pause again), the outer guard's send ran through the inner guard too: every
+   sign-in code counted twice against the per-address cap and the second code of the day was dropped. The final send now runs inside
+   guardAls, and a guard reached from inside it passes the call straight through. */
+const guardAls = new (require('async_hooks').AsyncLocalStorage)();
 async function guardedFetch(raw, url, opts){
+  if (guardAls.getStore()) return raw.call(globalThis, url, opts);
   const target = url && typeof url === 'object' && url.url ? url.url : url;
   let o = opts || (url && typeof url === 'object' && url.method ? { method: url.method } : undefined);
   let c = classify(target, o); const lk = sendKind(target, o);
@@ -329,7 +335,7 @@ async function guardedFetch(raw, url, opts){
   }
   /* patch APPRSEND: an approved ✉️ Auto e-mail goes from the person (Gmail as them, else Reply-To them) — AFTER every guard above */
   let SA = null; if (lk === 'email') { try { SA = require('./apprsend.js'); if (!SA.senderOf()) SA = null; } catch (e) { SA = null; } }
-  const res = SA ? await SA.deliver(raw, url, opts) : await raw.call(globalThis, url, opts);
+  const res = await guardAls.run(true, function(){ return SA ? SA.deliver(raw, url, opts) : raw.call(globalThis, url, opts); });
   if (lk) await logSend(lk, o, res && res.ok ? 'sent' : 'failed', res);
   return res;
 }
@@ -338,6 +344,8 @@ async function guardedFetch(raw, url, opts){
 function install(){
   if (typeof globalThis.fetch !== 'function') return module.exports;
   if (globalThis.fetch && globalThis.fetch.__gcPause) return module.exports;
+  /* patch BIDPATH (CODEFIX:130): another wrapper (brand.js __orig) on top of our own → already installed below it */
+  for (let f = globalThis.fetch, n = 0; f && n < 12; n++) { if (f.__gcPause) return module.exports; f = f.__orig || f.__gcRaw || null; }
   const raw = globalThis.fetch;
   const g = function(url, opts){ return guardedFetch(raw, url, opts); };
   g.__gcPause = true; g.__gcRaw = raw;

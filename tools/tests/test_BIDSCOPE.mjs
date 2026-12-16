@@ -59,6 +59,10 @@ r = await H.award(WHO, { jobId: 'J1', source: 'portal', id: 'b-e1', on: true, pm
 ok('A2 a repeat award sends nothing ("already e-mailed …")', MAILS.length === 1 && r.mail.sent === false && /already e-mailed/.test(r.mail.skipped), r.mail);
 r = await H.award(WHO, { jobId: 'J1', source: 'portal', id: 'b-e1', on: true, pm: PM, exclusions: [], mailAgain: true });
 ok('A2 "Send again" sends it once more', MAILS.length === 2 && r.mail.sent === true, r.mail);
+/* patch BIDPATH (BIDSCOPE A2/A6): a queued award says the real reason — "quiet hours" only in quiet hours */
+{ const QW = H.queuedWhy, day = '2026-12-17T13:00:00Z';
+  ok('A2b a 3 PM award queued by the one-a-day bundle is NOT labelled "quiet hours" — it says "bundled … today" and when it goes', !/quiet hours/.test(QW({ held: 'cap', sendsAt: day }, 'award e-mail')) && /already had an e-mail from GrayCo today/.test(QW({ held: 'cap', sendsAt: day }, 'award e-mail')) && /Thu 7:00 AM/.test(QW({ held: 'cap', sendsAt: day }, 'award e-mail')), QW({ held: 'cap', sendsAt: day }, 'award e-mail'));
+  ok('A2b a night award (quiet hours) still says quiet hours', /^quiet hours \(6 PM – 7 AM\)/.test(QW({ held: 'quiet', sendsAt: day }, 'award e-mail')), QW({ held: 'quiet', sendsAt: day }, 'award e-mail')); }
 const pv = PAX._bids ? PAX._bids.myBidOut(D1) : null;
 ok('A3 the sub portal\'s bid: status accepted (🏆 Awarded) with the PM and the list to confirm', pv && pv.status === 'accepted' && pv.award && pv.award.pm.name === 'Pat Planner' && pv.award.pm.phone === '(901) 555-0142' && pv.award.confirm.length === 2, pv);
 const app = fs.readFileSync(path.join(BUILD, 'portal-app.js'), 'utf8');
@@ -79,17 +83,17 @@ await H.award(WHO, { jobId: 'J1', source: 'portal', id: 'b-e1', on: true, pm: PM
 ok('A5 "Tell the other bidders" not ticked → no not-selected e-mail', MAILS.length === 0, MAILS.map(m => m.subject));
 r = await H.award(WHO, { jobId: 'J1', source: 'portal', id: 'b-e1', on: true, pm: PM, exclusions: [], notifyOthers: true, trade: 'Electrical' });
 const ns = MAILS.filter(m => /Bid update|Actualización/.test(m.subject));
-ok('A5 ticked → each other bidder in the trade gets one short e-mail (Spanish for the Spanish sub)', r.others.mailed === 2 && ns.length === 2 && ns.some(m => m.to[0] === 'other@example.com' && /^Bid update — Maple Street Clinic/.test(m.subject)) && ns.some(m => m.to[0] === 'sol@example.com' && /^Actualización/.test(m.subject)), { r: r.others, ns: ns.map(m => [m.to, m.subject]) });
+ok('A5 ticked → no not-selected e-mail goes (owner 12/14: GrayCo does not send "not selected" notes), said why', r.others.mailed === 0 && ns.length === 0 && /does not send/.test(r.others.skipped), { r: r.others, ns: ns.map(m => m.to) });
 ok('A5 …never a price, never a name (theirs or the winner\'s)', ns.every(m => !/\$\s?\d/.test(m.html) && !/Bright Spark|Ed Sample|Other Volt|Oz Other|Sol Eléctrico/.test(m.html + m.subject)), ns.map(m => m.html.replace(/<[^>]+>/g, ' ').slice(0, 300)));
 /* nothing while e-mail is off or data-entry mode is on */
 MAILS.length = 0; process.env.PORTAL_MAIL_OFF = '1';
 r = await H.award(WHO, { jobId: 'J1', source: 'portal', id: 'b-e1', on: true, pm: PM, mailAgain: true, notifyOthers: true });
-ok('A6 PORTAL_MAIL_OFF → no e-mail (award still saved), said why', MAILS.length === 0 && r.mail.sent === false && /PORTAL_MAIL_OFF/.test(r.mail.skipped) && /PORTAL_MAIL_OFF/.test(r.others.skipped) && data('b-e1').accepted === true, r);
+ok('A6 PORTAL_MAIL_OFF → no e-mail (award still saved), said why', MAILS.length === 0 && r.mail.sent === false && /PORTAL_MAIL_OFF/.test(r.mail.skipped) && data('b-e1').accepted === true, r);
 delete process.env.PORTAL_MAIL_OFF; PAUSED = true;
 r = await H.award(WHO, { jobId: 'J1', source: 'portal', id: 'b-e1', on: true, pm: PM, mailAgain: true, notifyOthers: true });
 /* BIDSITE3 1462b32 (owner 11/20): the award e-mail to the sub is not a customer send — data-entry mode does not hold it (tagged 'trade');
    PORTAL_MAIL_OFF above still stops every one */
-ok('A6 data-entry mode (pause) → the award e-mail to the sub still goes once (a trade e-mail, not a customer send), the other bidders\' short notes too', r.mail.sent === true && MAILS.filter(m => !/Bid update|Actualización/.test(m.subject)).length === 1 && !/data-entry/.test(String(r.mail.skipped || '') + String((r.others || {}).skipped || '')) && (r.others || {}).mailed === 2 && data('b-e1').accepted === true, { mail: r.mail, others: r.others, n: MAILS.map(m => [m.to, m.subject]) });
+ok('A6 data-entry mode (pause) → the award e-mail to the sub still goes once (a trade e-mail, not a customer send); no not-selected notes (owner 12/14)', r.mail.sent === true && MAILS.filter(m => !/Bid update|Actualización/.test(m.subject)).length === 1 && !/data-entry|quiet hours/.test(String(r.mail.skipped || '')) && (r.others || {}).mailed === 0 && data('b-e1').accepted === true, { mail: r.mail, others: r.others, n: MAILS.map(m => [m.to, m.subject]) });
 PAUSED = false;
 put('jobs', { id: 'J2', title: 'Sent scope job', scope: 'Job scope text', specifications: 'Spec text', tradeScopes: [{ trade: 'Electrical', scope: 'Remove and haul off all debris' }], specDocs: [{ name: 'E-specs.pdf', text: 'Fire alarm devices tie-in' }] });
 const ss = await H.sentScope('J2');
@@ -172,18 +176,18 @@ await shot(A, '01_scope_side_by_side');
 await A.ev(() => document.querySelector('#gcsys-modal tr[data-be-bid="email:b-e2"] [data-be="award"]').click());
 await wait(() => document.querySelector('#gcsys-modal [data-be-confirm]'));
 const cf = await A.ev(() => { const q = s => [...document.querySelectorAll('#gcsys-modal [data-be-cf="' + s + '"] li')].map(x => x.textContent);
-  return { ours: q('ours'), exc: q('exc'), gaps: q('gaps'), txt: document.querySelector('#gcsys-modal [data-be-confirm]').innerText, mail: document.querySelector('#gcsys-modal [data-be-mail]').checked, others: document.querySelector('#gcsys-modal [data-be-others]').checked }; });
+  return { ours: q('ours'), exc: q('exc'), gaps: q('gaps'), txt: document.querySelector('#gcsys-modal [data-be-confirm]').innerText, mail: document.querySelector('#gcsys-modal [data-be-mail]').checked, others: (document.querySelector('#gcsys-modal [data-be-others]') || {}).checked }; });
 ok('B3 🏆 Award → a confirm sheet first, on top: "🚩 Excludes part of our scope" — Patching (our "Patch and repair walls after rough-in")', JSON.stringify(cf.ours) === JSON.stringify(['Patching — our scope: “Patch and repair walls after rough-in”']), cf.ours);
 ok('B3 …Volt\'s ⛔ exclusions one by one (🚩 Patching — Bright Spark includes it, Paint touch-up, Low voltage)', JSON.stringify(cf.exc) === JSON.stringify(['🚩 Patching — Bright Spark Electric includes it', 'Paint touch-up', 'Low voltage / data']), cf.exc);
 ok('B3 …and the gaps: in our scope / other bids, not in Volt\'s (📄 Dumpster / haul-off — ours too, Cleanup)', JSON.stringify(cf.gaps) === JSON.stringify(['📄 Dumpster / haul-off — Bright Spark Electric includes it', 'Cleanup — Bright Spark Electric & Current Co include it']), cf.gaps);
-ok('B3 the PM, a note box, ✉️ e-mail the award (on), tell the others (off)', /PM: Pat Planner · \(901\) 555-0142/.test(cf.txt) && cf.mail === true && cf.others === false && /Note for the PM/.test(cf.txt), cf.txt.slice(0, 500));
-await A.ev(() => { document.querySelector('#gcsys-modal [data-be-note]').value = 'Confirm the 200A panel is in their number'; document.querySelector('#gcsys-modal [data-be-others]').checked = true; });
+ok('B3 the PM, a note box, ✉️ e-mail the award (on), tell the others (off)', /PM: Pat Planner · \(901\) 555-0142/.test(cf.txt) && cf.mail === true && !cf.others && /Note for the PM/.test(cf.txt), cf.txt.slice(0, 500));
+await A.ev(() => { document.querySelector('#gcsys-modal [data-be-note]').value = 'Confirm the 200A panel is in their number'; const oc = document.querySelector('#gcsys-modal [data-be-others]'); if (oc) oc.checked = true; });
 await shot(A, '02_award_confirm_sheet');
 await A.ev(() => document.querySelector('#gcsys-modal [data-be="cfgo"]').click());
 await wait(() => { const r = document.querySelector('#gcsys-modal tr[data-be-bid="email:b-e2"] [data-be-status]'); return r && r.getAttribute('data-be-status') === 'awarded'; });
 await sleep(800);
 const aw = HUB.awards[HUB.awards.length - 1] || {};
-ok('B3 the award op carries: e-mail on, tell the others on, the PM, the list to confirm (our-scope exclusions marked, "— not in your bid" gaps) → the e-mail\'s "Please confirm these"', aw.on === true && aw.mail === true && aw.notifyOthers === true && aw.pm && aw.pm.name === 'Pat Planner' && aw.pm.email === 'pat@example.com'
+ok('B3 the award op carries: e-mail on, tell the others off (owner 12/14: no not-selected notes), the PM, the list to confirm (our-scope exclusions marked, "— not in your bid" gaps) → the e-mail\'s "Please confirm these"', aw.on === true && aw.mail === true && aw.notifyOthers === false && aw.pm && aw.pm.name === 'Pat Planner' && aw.pm.email === 'pat@example.com'
   && JSON.stringify(aw.exclusions) === JSON.stringify(['Patching — part of the scope we sent you', 'Paint touch-up', 'Low voltage / data', 'Dumpster / haul-off — in the scope we sent you, not in your bid', 'Cleanup — not in your bid']), aw);
 const recOf = id => A.ev(id => { const l = (window._gcEstimatesState && window._gcEstimatesState.length ? window._gcEstimatesState : window._crm.estimates) || []; const e = l.find(x => x && x.id === id); return e ? JSON.parse(JSON.stringify(e)) : null; }, id);
 let e1 = await recOf('E1'), bl = (e1.lines || []).find(l => l.bidRef);

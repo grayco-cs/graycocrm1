@@ -1176,7 +1176,16 @@ async function mailGate(trade){
   return '';
 }
 /* patch NIGHTPORTAL: the same send, answering 'sent' | 'queued' (quiet hours: it goes in the morning) | 'portal' | 'failed' — the award says which */
-async function sendOneState(to, m, kind, o){ o = o || {}; try { const r = await require('./_lib/subnotify.js').send(Object.assign({ send: (t2, sj, h) => require('./_lib/bidmail.js').trade(() => SP.sendMail(t2, sj, h)) }, o, { kind: kind || 'bid_update', to: to, subject: m.subject, html: m.html })); return s(r && r.mail) || 'failed'; } catch (e) { return 'failed'; } }
+async function sendOneState(to, m, kind, o){ const r = await sendOneRes(to, m, kind, o); return r.mail; }
+/* patch BIDPATH (BIDSCOPE A2/A6): the whole answer — a queued e-mail says WHY it waits: quiet hours (6 PM – 7 AM Central) or the sub's one
+   e-mail a day (📬 Urgent for subs) — a 3 PM award was labelled "quiet hours" */
+async function sendOneRes(to, m, kind, o){ o = o || {}; try { const r = await require('./_lib/subnotify.js').send(Object.assign({ send: (t2, sj, h) => require('./_lib/bidmail.js').trade(() => SP.sendMail(t2, sj, h)) }, o, { kind: kind || 'bid_update', to: to, subject: m.subject, html: m.html })); return { mail: s(r && r.mail) || 'failed', held: s(r && r.held), sendsAt: s(r && r.sendsAt) }; } catch (e) { return { mail: 'failed', held: '', sendsAt: '' }; } }
+function queuedWhy(r, what){
+  let when = '7 AM'; try { if (r.sendsAt) { const d = new Date(r.sendsAt), f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', weekday: 'short', hour: 'numeric', minute: '2-digit' }); when = f.format(d); } } catch (e) {}
+  return r.held === 'quiet' ? 'quiet hours (6 PM – 7 AM) — the ' + what + ' goes out ' + when + ' (it is queued, nothing to resend)'
+    : r.held === 'cap' ? 'bundled — this sub already had an e-mail from GrayCo today (📬 Urgent for subs), the ' + what + ' goes out ' + when + ' (it is queued, nothing to resend)'
+    : 'queued — the ' + what + ' goes out ' + when + ' (it is queued, nothing to resend)';
+}
 async function sendOne(to, m, kind, o){ o = o || {}; try { return !!(await require('./_lib/subnotify.js').mail(kind || 'bid_update', to, m.subject, m.html, Object.assign({ send: (t2, sj, h) => require('./_lib/bidmail.js').trade(() => SP.sendMail(t2, sj, h)) }, o))); } catch (e) { return false; } }   /* patch BIDSITE3: tagged 'trade' · patch SUBQUIET: through the sub-notice gate (portal always, e-mail only when urgent) */
 
 /* ── patch AWARDSUB (owner 12/3: "add awarded subs to the job automatically"; "we can accept bids, but that doesn't mean award —
@@ -1264,8 +1273,9 @@ async function award(who, b){
     if (!(await require('./_lib/bidmail.js').cfg()).accepted) return { sent: false, skipped: 'switched off (Admin → 📧 Bid site e-mails → Your bid / quote was accepted)' };   /* patch BIDSITE3 */
     const gate = await mailGate(true); if (gate) return { sent: false, skipped: gate };
     const es = (await langFor(email)) === 'es', m = awardMail({ job, trade, amount, pm, exclusions, po: awardPo, plan: planC }, es);
-    const st = await sendOneState(low(email), m, 'award', { jobId: s(job.id), lang: es ? 'es' : 'en', ref: 'award|' + s(job.id) + '|' + low(trade) });   /* patch SUBQUIET: urgent */
-    if (st === 'queued') return { sent: false, queued: true, to: low(email), skipped: 'quiet hours — the award e-mail goes out at 7 AM (it is queued, nothing to resend)' };   /* patch NIGHTPORTAL: queued is not "could not be sent" */
+    const sr = await sendOneRes(low(email), m, 'award', { jobId: s(job.id), lang: es ? 'es' : 'en', ref: 'award|' + s(job.id) + '|' + low(trade), now: true });   /* patch SUBQUIET: urgent · patch BIDPATH: a staff member's own award click (now) */
+    const st = sr.mail;
+    if (st === 'queued') return { sent: false, queued: true, to: low(email), sendsAt: sr.sendsAt || undefined, skipped: queuedWhy(sr, 'award e-mail') };   /* patch NIGHTPORTAL: queued is not "could not be sent" · patch BIDPATH: the real reason */
     return st === 'sent' ? { sent: true, to: low(email), lang: es ? 'es' : 'en', mailedAt: at } : { sent: false, skipped: 'the e-mail could not be sent' };
   }
   let awardedTrade = '', awardedEmail = '';
@@ -2082,6 +2092,7 @@ try { require('./_lib/brand.js').installResend(); } catch (e) {}
 exports._test.pickNoPm = pickNoPm;
 exports._test.postStatus = postStatus; exports._test.takesSubBids = takesSubBids;   /* patch WONPOST (tests) */   /* patch PICKROLES (tests) */
 exports._test.tradeSplit = tradeSplit;
+exports._test.queuedWhy = queuedWhy; exports._test.sendOneRes = sendOneRes;   /* patch BIDPATH (tests) */
 exports._test.queueNotice = queueNotice;   /* patch PSOFFER: "Notify them" about an offer — the same ✅ Approvals e-mail path, one sub */   /* patch TRADEEDIT (tests) */
 exports._ops = { postjob, addendum, invite };   /* patch RESBIDS: a ⭐ P10 card's ✅ Post it invites its picked subs through the same op invite */   /* patch PPLOGIN: 📢 Ready to post (bid-inbox) posts through the same postjob / addendum */
 exports._test.mayTakeoffs = mayTakeoffs;   /* patch SUBTKVIEW (tests) */
