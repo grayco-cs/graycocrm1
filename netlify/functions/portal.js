@@ -127,7 +127,7 @@ const STAGES = ['Lead', 'Contacted', 'Appointment booked', 'Estimate sent', 'Con
 const REVIEW_URL = 'https://share.google/quDuhdlL0ckxPLLY3';
 const FACEBOOK_URL = 'https://www.facebook.com/p/GrayCo-Construction-Services-LLC-100092932745320/';
 const KV_KEYS = ['projects', 'invs', 'invoices', 'cos', 'changeOrders', 'estimates', 'projectDocs', 'users',
-                 'customers', 'leads', 'punch', 'projectPayments', 'gc_deleted_projects', 'gc_claims', 'jobAutoDefaults', 'gc_companies',   /* patch COTRAIN: the marketing switch of each company */
+                 'customers', 'leads', 'punch', 'projectPayments', 'gc_deleted_projects', 'gc_tombstones' /* patch DELCASCADE */, 'gc_claims', 'jobAutoDefaults', 'gc_companies',   /* patch COTRAIN: the marketing switch of each company */
                  'gc_portal_auto_posts',   /* patch AUTAI: approved weekly updates / voice posts */
                  'gc_doc_categories',   /* patch PORTALFIX3: the company's own document categories (customer-visible ones are portal sections) */
                  'gc_senior_pm', 'gc_team_settings',   /* patch PMG: the Senior PM, "APMs may approve" (Admin → Employees) */
@@ -237,7 +237,12 @@ function jaAllows(data, p, key){ return JA.allows(p, key, jaAdmin(data)); }
 function findProject(data, pid){
   const delList = Array.isArray(data.gc_deleted_projects) ? data.gc_deleted_projects : [];
   if (delList.map(String).indexOf(String(pid)) >= 0) return null;
-  return arr(data.projects).find(function(p){ return s(p.id) === String(pid); }) || null;
+  /* patch DELCASCADE (owner 12/16): a job deleted in the CRM (its delete mark — a stale copy can still be in the cloud's projects list) or
+     📦 archived (portalOff) is off the customer portal; the link is kept (not revoked), so a restored job opens with the same link */
+  const tomb = data.gc_tombstones && typeof data.gc_tombstones === 'object' && !Array.isArray(data.gc_tombstones) ? data.gc_tombstones : {};
+  if (tomb['projects:' + String(pid)]) return null;
+  const p = arr(data.projects).find(function(p){ return s(p.id) === String(pid); }) || null;
+  return p && p.portalOff && s(p.portalOff.at) ? null : p;
 }
 
 /* ── CompanyCam ─────────────────────────────────────────────────────────────── */

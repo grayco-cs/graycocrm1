@@ -129,7 +129,7 @@ async function jobsList(){
     return {
     autoDraft: ad, autoOpenedTouched: ao && !ad, subTouch: ao ? touch : undefined, personOpened: BPX.personOpened(j),
     deleted: GONE.test(s(j.status)), deletedAt: s(j.archivedAt), deletedBy: s(j.archivedBy),   /* patch SYS2: 🗑 Deleted (n), restorable for 30 days */
-    archived: GONE.test(s(j.status)) && /^(auto|taken off)$/.test(s(j.archivedReason)), archivedReason: s(j.archivedReason),   /* patch BIDPOST: 🗄 Archived (auto-added, taken off) */
+    archived: GONE.test(s(j.status)) && (/^(auto|taken off)$/.test(s(j.archivedReason)) || s(j.archivedReason) === DC_WHY /* patch DELCASCADE */), archivedReason: s(j.archivedReason),   /* patch BIDPOST: 🗄 Archived (auto-added, taken off) */
     id: s(j.id), title: s(j.title), address: s(j.address), po: s(j.poNumber), status: s(j.status), draft: j.draft === true || low(j.status) === 'draft' || ad,
     visibility: j.draft === true || low(j.status) === 'draft' || ad ? 'draft' : (s(j.visibility) || 'public'), due: validDay(j.bidDueDate), dueTime: s(j.bidDueTime), trades: tradesPicked(j) ? s(j.tradesSought) : '', tradesSuggested: tradesPicked(j) ? '' : s(j.tradesSought),   /* patch PLANREQ-H */
     invited: k.invites, bids: k.bids, plans: k.plans, openQ: k.openQ, openReq: reqN[s(j.id)] || 0, reqSince: reqAt[s(j.id)] || '', leadId: s(j.leadInbox && j.leadInbox.id), source: s(j.leadInbox && j.leadInbox.source), autoPrivate: !!j.autoPrivate, updatedAt: s(j.updatedAt),
@@ -528,7 +528,69 @@ async function unpost(who, b){
 }
 
 const KEEP_DAYS = 30;
-function restorable(j){ if (/^(auto|taken off)$/.test(s(j && j.archivedReason))) return true;   /* patch BIDPOST: archived, not deleted — always back */
+
+/* ═══ patch DELCASCADE ════════════════════════════════════════════════════════════════════════════════════════════
+   Owner 12/16 (Leads, 🗑 on a lead that is "On Portal"): "if I delete a job from here that's also on my portal, or from projects and
+   it's on my portal, make sure it deletes from the whole system including the bid site and portals."
+   POST {op:'delcascade', kind:'lead'|'job', id | ids:[…], leadId? | leadIds:{jobId: leadId}, how?:'deleted'|'archived', on?:false}
+     on (default): every bid-site job posted for that CRM lead (crmLeadId / its Lead Inbox id, not one linked to a CRM job) or CRM job
+       (crmProjectId; + the job's own lead's posting when it has no job link) is 🗄 ARCHIVED — never purged: status archived, archivedReason
+       "deleted in CRM", archivedFrom (its status / visibility / draft) and cascade {kind, id, how, at, by}. Subs no longer see it (open bids,
+       the sub portal's Jobs to bid); its invites, bids, Q&A and files stay. Its open plan requests — and, for a job, the sub portal's plan
+       requests on that job (crm:<id>) — are closed (kept; closedHow "job deleted" / "job archived").
+     on:false (the lead / job restored in the CRM): only what this took off comes back — archivedFrom put back, the marks removed.
+       Plan requests stay closed (a sub can ask again).
+   Who: per job, the same people who may 📢 take it off the bid portal (admin, estimator, office, the job's PM / poster).
+   NOTHING is sent: no e-mail, no text, no bid-site message, nothing queued — the subs simply no longer see the job. */
+const DC_WHY = 'deleted in CRM';
+/* which CRM lead / job a bid-site job was posted for (ids: a Set; leads: CRM job id → its own lead id) → that id, else '' */
+function dcOwner(j, kind, ids, leads){
+  if (kind === 'lead') { if (s(j.crmProjectId)) return ''; const c = [s(j.crmLeadId), s(j.leadId), s(j.leadInbox && j.leadInbox.id)].find(x => x && ids.has(x)); return c || ''; }
+  if (ids.has(s(j.crmProjectId))) return s(j.crmProjectId);
+  if (!s(j.crmProjectId) && s(j.crmLeadId)) { const k = Object.keys(leads).find(pid => ids.has(pid) && leads[pid] === s(j.crmLeadId)); return k || ''; }
+  return '';
+}
+async function delCascade(who, b){
+  const kind = s(b.kind) === 'lead' ? 'lead' : s(b.kind) === 'job' ? 'job' : '';
+  const list = Array.from(new Set(arr(b.ids).concat(b.id ? [b.id] : []).map(x => s(x).slice(0, 120)).filter(Boolean))).slice(0, 2000);
+  if (!kind || !list.length) return { code: 400, error: 'Pick a lead or a job.' };
+  const ids = new Set(list), leads = {};
+  if (kind === 'job') { const lm = b.leadIds && typeof b.leadIds === 'object' ? b.leadIds : {}; list.forEach(pid => { const l = s(lm[pid] || (list.length === 1 ? b.leadId : '')).slice(0, 120); if (l) leads[pid] = l; }); }
+  const on = b.on !== false, how = s(b.how) === 'archived' ? 'archived' : 'deleted', at = nowIso();
+  const all = (await SP.listRows([SP.eq('collection', 'jobs')])).map(r => Object.assign({}, r.data || {}));
+  const save = [], done = [], refused = [], hit = {};
+  for (const job of all) {
+    if (!job || !s(job.id)) continue;
+    const id = dcOwner(job, kind, ids, leads); if (!id) continue;
+    const gone = GONE.test(s(job.status)), ours = gone && job.cascade && s(job.cascade.kind) === kind && s(job.cascade.id) === id;
+    if (on ? gone : !ours) continue;
+    if (!(await posterRole(who, { pid: kind === 'job' ? id : '', leadId: kind === 'lead' ? id : (leads[id] || '') }, job))) { refused.push(s(job.id)); continue; }
+    if (on) {
+      job.archivedFrom = { status: s(job.status), visibility: s(job.visibility), draft: job.draft === true };
+      Object.assign(job, { status: 'archived', archivedAt: at, archivedBy: who.email, archivedReason: DC_WHY, cascade: { kind, id, how, at, by: who.email } });
+      logTo(job, who, '🗑 Off the bid portal — the CRM ' + kind + ' was ' + how + ' (🗄 Archived; restoring the ' + kind + ' in the CRM puts it back)');
+    } else {
+      const f = job.archivedFrom || {};
+      Object.assign(job, { status: s(f.status) && !GONE.test(s(f.status)) ? f.status : 'open', visibility: s(f.visibility) || 'private', draft: f.draft === true });
+      ['archivedAt', 'archivedBy', 'archivedFrom', 'archivedReason', 'cascade'].forEach(k => { delete job[k]; });
+      logTo(job, who, '↩ Back on the bid portal — the CRM ' + kind + ' was restored');
+    }
+    job.updatedAt = at; save.push(job); done.push(s(job.id)); hit[s(job.id)] = id;
+  }
+  if (save.length) await SP.upsertRows(save.map(j => SP.rowFor('jobs', j)), who.email);
+  let closed = 0;
+  if (on) {
+    const jids = done.slice();
+    if (kind === 'job') for (const pid of list.slice(0, 50)) { if (await posterRole(who, { pid }, null)) { jids.push('crm:' + pid); hit['crm:' + pid] = pid; } }
+    const reqs = [].concat.apply([], await Promise.all(jids.map(j => SP.listRows([SP.eq('collection', 'planreqs'), SP.eq('job_id', j)]).catch(() => []))));
+    const open = reqs.filter(r => r && r.data && s(r.data.status) !== 'closed' && !s(r.data.closedAt) && !s(r.data.notifiedAt));
+    if (open.length) await SP.upsertRows(open.map(r => ({ collection: 'planreqs', id: r.id, job_id: r.job_id, user_id: r.user_id, email: r.email,
+      data: Object.assign({}, r.data, { status: 'closed', closedAt: at, closedHow: 'job ' + how, closedBy: who.email, cascade: { kind, id: hit[s(r.job_id)] || '', at } }) })), who.email);
+    closed = open.length;
+  }
+  return { ok: true, kind, ids: list.length > 50 ? list.length : list, on, jobs: done, planreqs: closed, refused, sent: 0 };
+}
+function restorable(j){ if (/^(auto|taken off)$/.test(s(j && j.archivedReason)) || s(j && j.archivedReason) === DC_WHY) return true;   /* patch DELCASCADE: + taken off because the CRM lead / job was deleted */   /* patch BIDPOST: archived, not deleted — always back */
   const t = Date.parse(s(j && j.archivedAt)); return !!t && Date.now() - t < KEEP_DAYS * 864e5; }
 
 /* patch BIDEST: a sub bid's file — its name, and the stored ref / link when there is one (the CRM opens it) */
@@ -1936,6 +1998,7 @@ async function bhHandler(event){
     else if (b.op === 'cleanup') r = await cleanup(who, b);
     else if (b.op === 'archive') r = await archive(who, b);   /* patch SYS2 */
     else if (b.op === 'restore') r = await restore(who, b);
+    else if (b.op === 'delcascade') r = await delCascade(who, b);   /* patch DELCASCADE */
     else if (/^(plans|scope|addendum|post|notice)$/.test(s(b.op)) && !who.canInvite && !(await posterRole(who, {}, await jobRow(b.jobId)))) r = { code: 403, error: 'Only an admin, an estimator or the office changes a bid job.' };
     else if (b.op === 'plans') r = await plans(who, b);
     else if (b.op === 'scope') r = await scope(who, b);
@@ -1990,4 +2053,5 @@ exports._test.tradeSplit = tradeSplit;
 exports._test.queueNotice = queueNotice;   /* patch PSOFFER: "Notify them" about an offer — the same ✅ Approvals e-mail path, one sub */   /* patch TRADEEDIT (tests) */
 exports._ops = { postjob, addendum };   /* patch PPLOGIN: 📢 Ready to post (bid-inbox) posts through the same postjob / addendum */
 exports._test.mayTakeoffs = mayTakeoffs;   /* patch SUBTKVIEW (tests) */
-exports._test.linkCheck = linkCheck;   /* patch DRIVECHECK (tests) */
+exports._test.linkCheck = linkCheck;
+exports._test.delCascade = delCascade;   /* patch DELCASCADE (tests) */   /* patch DRIVECHECK (tests) */

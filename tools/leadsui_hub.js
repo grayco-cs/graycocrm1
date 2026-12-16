@@ -264,7 +264,7 @@ function lcAskDel(id){
   var ov = D.createElement('div'); ov.id = 'gcl-delq'; ov.setAttribute('data-gc-keep', '1');
   ov.innerHTML = '<div class="b" role="dialog" aria-modal="true" aria-labelledby="gcl-delq-t"><div id="gcl-delq-t" class="q">Delete this lead?</div>'
     + '<div class="n">' + esc(s(l.name || l.title) || 'Lead') + '</div>'
-    + '<div class="w">It is removed on every computer. Undo is offered for 5 seconds; after that an admin can bring it back from “Recently deleted” (30 days).</div>'
+    + '<div class="w">It also comes off the bid site and the customer portal. Undo is offered for 5 seconds; after that an admin can restore it from “Recently deleted” (30 days) — its bid posting comes back with it.</div>'
     + '<div class="a"><button type="button" data-a="cancel">Cancel</button><button type="button" data-a="delete">🗑 Delete</button></div></div>';
   function key(e){ if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); } }
   function done(yes){ D.removeEventListener('keydown', key, true); ov.remove(); if (yes) lcDelete(id); }
@@ -275,7 +275,7 @@ function lcAskDel(id){
 }
 function lcDelete(id){
   LC_GONE[id] = 1; if (UI.open === id) closeDrawer(); redraw();
-  Promise.resolve().then(function(){ return W._gcLDEL.remove([id], { silent: true }); }).then(function(res){
+  Promise.resolve().then(function(){ return W._gcLDEL.remove([id], { silent: true, cascade: true });   /* patch DELCASCADE: + off the bid site */ }).then(function(res){
     if (!res || !res.ok) { delete LC_GONE[id]; redraw(); toast('Could not delete this lead — try again'); return; }
     HUB_SIG = ''; lcToast(id);
   }, function(){ delete LC_GONE[id]; redraw(); toast('Could not delete this lead — try again'); });
