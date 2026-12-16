@@ -12,6 +12,9 @@
    POST { action: 'propose', job, creator } → GrayCo lead (matched …) / <creator>'s own lead (proposed), every store + the company e-mail
    POST { action: 'matches', job }     → 🔎 Show matches with e-mail subjects / mailboxes (the Owner / Admin role; never a body)
    POST { action: 'decision', entry }  → the decision archive gc_leadsrc_decisions (archived, never purged)
+   patch LEADORIGIN (owner 12/16, _lib/lead-origin.js):
+   POST { action: 'origin-own', leadId, reason }      → a PM marks a lead as his own (refused 409 when it is GrayCo's for sure)
+   POST { action: 'origin-decide', leadId, choice }   → approve / grayco (the Admin role only)
    GET  ?review=1 also returns ownerMapped: jobs credited as an Owner / Admin's own lead (role or Owner seat) → GrayCo, never reviewed
    Nothing here changes a job: the CRM saves what an admin chose, and new jobs only (see tail SRC).
    ========================================================================== */
@@ -291,6 +294,24 @@ async function handle(event){
     if (!line.job || !/^(proposed|card|decided|recheck|adjust|adjust-ok|adjust-no|recalc|owner|auto|override)$/.test(line.action)) return J(event, 400, { ok: false, error: 'A decision line needs a job and an action.' });
     await appendDecision(line);
     return J(event, 200, { ok: true, entry: line });
+  }
+  /* ── patch LEADORIGIN (owner 12/16): "PM's own lead" — the server refuses it on a lead that is GrayCo's for sure (a company channel,
+     taken in / assigned by the office or an admin, or matching an earlier GrayCo lead / customer), and only the Admin role approves.
+     The answer is archived on gc_kv "gc_lead_origin" (never purged); the CRM saves the lead itself. ── */
+  if (b.action === 'origin-own' || b.action === 'origin-decide') {
+    const GO = require('./_lib/lead-origin.js');
+    const kv = await kvRead(['leads', 'customers', 'users', GO.SIDE_KEY]);
+    const leads = arr(kv.leads), lead = leads.find(l => l && s(l.id) === s(b.leadId));
+    if (!lead) return J(event, 404, { ok: false, error: 'No such lead.' });
+    const em = s(who.email).toLowerCase(), u = arr(kv.users).find(x => x && s(x.email).toLowerCase() === em) || {};
+    const actor = { name: s(u.name || who.name || who.email), email: em, kind: isAdmin(who) ? 'admin' : who.office ? 'office' : 'pm' };
+    const r = b.action === 'origin-own' ? GO.claimOwn(lead, actor, b.reason, { leads: leads, customers: arr(kv.customers), now: Date.now() })
+      : GO.decideOwn(lead, actor, b.choice === 'approve' ? 'approve' : 'grayco', Date.now());
+    if (!r.ok) return J(event, r.locked ? 409 : 403, { ok: false, locked: !!r.locked, error: r.error });
+    const list = arr(kv[GO.SIDE_KEY]).filter(x => x && typeof x === 'object'); let row = list.find(x => s(x.id) === s(lead.id)); if (!row) { row = { id: s(lead.id) }; list.push(row); }
+    row.own = arr(row.own).concat([{ at: new Date().toISOString(), by: actor.name, kind: actor.kind, action: b.action, state: s(r.lead.pmOwn && r.lead.pmOwn.state), reason: s(b.reason).slice(0, 200) }]).slice(-20);
+    await kvWrite(GO.SIDE_KEY, list);
+    return J(event, 200, { ok: true, pmOwn: r.lead.pmOwn || null });
   }
   if (b.action === 'log') {
     const en = obj(b.entry);

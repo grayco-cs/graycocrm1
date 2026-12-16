@@ -95,9 +95,11 @@ const paste = (f) => B.ev(f => window._gcFieldPaste.create(f, 'pasted text', 'le
 const idNew = await paste({ name: 'Brand Newperson', phone: '901-555-0177', address: '321 Fresh Path', type: 'Residential Reno', scope: 'roof leak' });
 await H.sleep(800);
 const ln = await lead(B, idNew);
-ok('B1 📋 Paste a text → a brand-new person: the PM\'s own lead, pending an Admin / Owner\'s confirm (paid as GrayCo until then)', ln && ln.ownLeadClaim && ln.ownLeadClaim.state === 'pending' && ln.ownLeadClaim.pm === 'Demo PM' && ln.pm === 'Demo PM' && ln.commissionSource === 'company', ln && { c: ln.ownLeadClaim, pm: ln.pm, cs: ln.commissionSource, why: ln.leadSourceWhy });
+/* patch LEADORIGIN (owner 12/16: "qualify the default as GrayCo"): a lead a PM makes is a GrayCo lead unless he ticks "This is my own lead" and an
+   admin approves — the old "own lead — confirm by itself" (12/4) is what made the three 12/16 leads "his" */
+ok('B1 📋 Paste a text → a brand-new person: a 🏢 GrayCo lead by default (never PM-own by itself); he still runs it', ln && !ln.ownLeadClaim && !(ln.pmOwn && ln.pmOwn.state) && ln.pm === 'Demo PM' && ln.commissionSource === 'company' && ln.leadOrigin === 'grayco', ln && { c: ln.ownLeadClaim, pm: ln.pm, cs: ln.commissionSource, why: ln.leadSourceWhy });
 const tag = await B.ev(id => { let L = null; window._setLeads(p => { L = p; return p; }); return window._gcLeadSrc2.tagOf((L || window.__gcLeadsLive).find(x => x.id === id)); }, idNew);
-ok('B2 …shown as "👤 Demo PM’s own lead — to confirm" with the why on hover', /👤 Demo PM’s own lead — to confirm/.test(tag.text) && /never in the CRM/.test(tag.why), tag);
+ok('B2 …shown as "🏢 GrayCo lead" (LEADORIGIN), the why on hover', /GrayCo lead/.test(tag.text) && !tag.self && /GrayCo/.test(tag.why), tag);
 const idPh = await paste({ name: 'Someone Else', phone: '901.555.0190', address: '1 Elsewhere Ln' }); await H.sleep(600);
 const lp = await lead(B, idPh);
 ok('B3 same phone as an ARCHIVED old lead → 🏢 GrayCo lead, the reason says what matched (no number)', lp && !lp.ownLeadClaim && lp.commissionSource === 'company' && /same phone/.test(lp.leadSourceWhy) && !/0190/.test(lp.leadSourceWhy), lp && { why: lp.leadSourceWhy, c: lp.ownLeadClaim });
@@ -106,9 +108,9 @@ const le = await lead(B, idEm);
 ok('B4 same e-mail → 🏢 GrayCo lead', le && !le.ownLeadClaim && le.commissionSource === 'company' && /same e-mail/.test(le.leadSourceWhy), le && le.leadSourceWhy);
 /* the job made from his pending own lead */
 await B.ev(id => { const at = new Date().toISOString(); window._setProjects(p => p.concat([{ id: 'PRJconv1', name: 'Brand Newperson – Roofing', client: 'Brand Newperson', address: '321 Fresh Path', fromLeadId: id, leadId: id, pm: 'Demo PM', createdBy: 'Demo PM', status: 'bidding', createdAt: at, updatedAt: at }])); }, idNew);
-const jc = await H.waitFor(B, () => { const j = (window._crm.projects || []).find(p => p.id === 'PRJconv1'); return j && j.ownLeadClaim ? JSON.parse(JSON.stringify(j)) : null; }, null, 15000);
+await H.sleep(5000); const jc = await B.ev(() => { const j = (window._crm.projects || []).find(p => p.id === 'PRJconv1'); return j ? JSON.parse(JSON.stringify(j)) : null; });
 const jcRule = jc && await B.ev(() => { const j = window._crm.projects.find(p => p.id === 'PRJconv1'); const c = window._gcLeadSource(j); return { s: c.source, o: c.origin }; });
-ok('B5 the job made from it keeps the verdict: own lead — confirm (and the rule still says his)', jc && jc.ownLeadClaim.state === 'pending' && jc.ownLeadClaim.pm === 'Demo PM' && jcRule && jcRule.s === 'self', { c: jc && jc.ownLeadClaim, jcRule });
+ok('B5 the job made from it keeps the verdict: a GrayCo lead (no own-lead claim; the rule does not say his)', jc && !(jc.ownLeadClaim && jc.ownLeadClaim.state === 'pending') && jcRule && jcRule.s !== 'self', { c: jc && jc.ownLeadClaim, jcRule });
 ok('B6 the PM sees no office count line (role, not name)', await B.ev(() => !document.getElementById('gc-ls2-bar') && !window._gcLeadSrc2.me().priv));
 ok('B7 no page errors, no pop-ups (PM)', !B.errs.length && !B.dialogs.length, { e: B.errs.slice(0, 3), d: B.dialogs });
 await B.close();

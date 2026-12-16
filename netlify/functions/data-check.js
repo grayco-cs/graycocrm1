@@ -22,6 +22,9 @@ exports.handler = async function(event){
     const DC = require('./_lib/datacheck.js'), core = require('./portal.js')._core;
     const h = require('./_lib/auto-common.js').central(Date.now()).hour;
     const out = h >= 7 && h < 10 ? { morning: await DC.morning(core) } : await DC.run(core);   /* patch DATAFULL: the 7 AM run alerts; the night run checks */
+    /* patch LEADORIGIN (owner 12/16): the quiet lead check rides on the night run — channel / trail fills and the 🧭 Lead check list on
+       gc_kv "gc_lead_origin" (its first run = the migration, once, archive-only). Never a text or an e-mail. */
+    if (!out.morning) { try { out.leadOrigin = await require('./_lib/lead-origin.js').nightly(core, Date.now()); } catch (e) { out.leadOrigin = { ok: false, error: String(e && e.message || e) }; } }
     try { console.log('[data-check]', JSON.stringify(out)); } catch (e) {}
     return { statusCode: 200, headers, body: JSON.stringify(out) };
   } catch (e) { return { statusCode: 502, headers, body: JSON.stringify({ ok: false, error: String(e && e.message || e) }) }; }
