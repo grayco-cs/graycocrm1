@@ -30,7 +30,11 @@ if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email
   const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); }
 await waitFor(A, () => !!(window.__GC_PAY && window._gcMsTaxRender && window.__GC_PAY.canSee() && window._crm && (window._crm.invoices || []).length >= 4), null, 120000, 400);
 await sleep(3000);
-const before = await A.ev(async () => JSON.stringify([await window.idbGet('invs'), await window.idbGet('projects')]));
+/* TIMING: other patches fill in PO numbers / terms / due dates on the invoices a few seconds after load — wait until the saved
+   invoices and projects stop changing (3 quiet seconds, up to 40 s) before the "nothing written" snapshot */
+const snapIdb = () => A.ev(async () => JSON.stringify([await window.idbGet('invs'), await window.idbGet('projects')]));
+let before = await snapIdb();
+for (let i = 0, t0 = Date.now(); Date.now() - t0 < 40000; i++) { await sleep(3000); const n = await snapIdb(); if (n === before) break; before = n; }
 await A.ev(() => window._gcOpenPayrollTab('mstax')); await sleep(2500);
 const tabs = await A.ev(() => [...document.querySelectorAll('#gc-payroll-mount [data-tab]')].map(b => b.getAttribute('data-tab')));
 ok(tabs.includes('mstax') && tabs.indexOf('mstax') === tabs.indexOf('f941') + 1, 'Payroll has 🏛 MS contractor tax right after 🧾 Form 941', tabs);

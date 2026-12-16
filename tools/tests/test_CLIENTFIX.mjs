@@ -63,18 +63,18 @@ try {
   const T = new Date(Date.now() - 3600e3).toISOString();
   const A = await computer('OwnerDesk', { build, init: ['window.__GC_ESTPIPE_SINCE__ = ' + JSON.stringify(T) + '; window.__GC_ESTSTART_SINCE__ = ' + JSON.stringify(T) + '; window.__GC_ESTPIPE_DELAY__ = 20000;'] }); OPEN.push(A);
   ok(await signIn(A, OWNER, 30000), 'the Owner signs in');
-  await waitFor(A, () => (window._crm && window._crm.projects || []).length >= 5 && !!window._gcEstPipe && !!window._gcClientFix && !!window._gcPO4, null, 90000);
+  await waitFor(A, () => (window._crm && window._crm.projects || []).length >= 5 && !!window._gcEstPipe && !!window._gcClientFix && !!window._gcPO4 && document.readyState !== 'loading', null, 150000);   /* TIMING: the 26 MB page is still parsing after sign-in */
   await waitFor(A, () => (window._crm.projects || []).some(p => p && p.name === 'Patty Burger'), null, 90000);
   await sleep(25000);   /* the new-job automation (15 s bus) and the customer rule have had their turn */
 
   console.log('1. the 12/9 case: the estimate → job does not get another job\'s client');
   const P = (await jobBy(A, "p.name === 'Patty Burger'"))[0] || {};
-  ok(!!P.id, 'one job made from the estimate', P);
+  ok(!!P.id, 'one job made from the estimate', P.id ? P : await A.ev(() => ({ jobs: (window._crm.projects || []).map(p => p && p.name), est: (window._crm.estimates || []).filter(e => e && e.id === 'mxpatty1').map(e => ({ pid: e.pid, st: e.status })) })));
   ok(P.client === '', 'its client is NOT the other job\'s name (blank)', P.client);
   ok(!P.em && !P.ph, 'the shared GC contact\'s phone / e-mail were not copied', P);
   ok(P.leadId !== 'LGN_fire', 'the old lead at the same town is not linked', P.leadId);
   ok(P.cc && P.cc.state === 'open', 'flagged: Pick client', P.cc);
-  ok(!P.fe.includes('client') && !P.fe.includes('clientEmail'), 'nothing stamped as a person\'s edit', P.fe);
+  ok(!(P.fe || []).includes('client') && !(P.fe || []).includes('clientEmail'), 'nothing stamped as a person\'s edit', P.fe);
   const custs = await A.ev(() => (window._graycoCustomers && window._graycoCustomers.length ? window._graycoCustomers : window._crm.customers || []).map(c => c.name));
   ok(custs.filter(n => n === 'Ridgeview Fire Station').length <= 1, 'no new customer made from the other name', custs);
   ok(NEW4.test(P.po), 'the job has a new letter + 4-digit PO', P.po);
