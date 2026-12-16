@@ -4,8 +4,9 @@
 //     that started earlier — "day 3 of 5"), labelled by person + PM; never anyone's appointment / meeting / pre-bid / personal item
 //     (another PM's, another admin's, nor his own — his stay in 👤 Mine); 🏗 Jobs going on today ("<PM> · day N of M");
 //   · 👤 Mine: his own item + 📌 Dates to watch (▶ Starts, 🏁 Ends, ⚠ past end date, ⏰ Bid due, 🔍 Inspection);
-//   · the "👤 Me" select: the active admins, PMs, APMs and estimators (not the super, not the office); a pick shows that person's WORK
-//     schedule (not their appointments) + their dates, remembered on this device (after a reload); 👤 Mine returns to the pick;
+//   · the "👤 Me" select: the active admins, PMs, APMs and estimators (not the super, not the office); a pick shows that person's
+//     schedule — their work + their appointments (patch APPTSCHED, owner 12/16: "if I look at the PM's personal schedule I should see
+//     it") + their dates, remembered on this device (after a reload); 👤 Mine returns to the pick;
 //   · a PM's own Home: "📅 Today" as before (no card, no select); no page errors, no dialogs.
 import { pathToFileURL } from 'url';
 import fs from 'fs'; import path from 'path';
@@ -136,8 +137,8 @@ try {
   await sleep(300); await SHOT(ad, '5_phone_person_select_open.png');
   await ad.ev(() => { const s = document.querySelector('#_gcJobPick select[data-hd-pick]'); if (s) { s.size = 0; s.removeAttribute('style'); } });
   await pick(ad, 'p:Demo PM One'); await sleep(400); K = await card(ad);
-  ok(K.view === 'p:Demo PM One' && /Demo PM One’s work schedule/.test(K.title) && K.toggles.join() === 'mine*,co' && K.picked === 'p:Demo PM One', 'picked Demo PM One: his 👤 Mine view', [K.view, K.title, K.toggles, K.picked]);
-  ok(['S_P1CREW', 'S_P5WORK'].every(i => ids(K.rows).includes(i)) && !['S_PM1', 'S_OWN', 'S_EST4', 'S_P2SUB', 'S_P2SPAN'].some(i => ids(K.rows).includes(i)), 'his work schedule (the crew days on his jobs) — not his estimate appointment, not the owner\'s, not another PM\'s job', ids(K.rows));
+  ok(K.view === 'p:Demo PM One' && /Demo PM One’s schedule/.test(K.title) && K.toggles.join() === 'mine*,co' && K.picked === 'p:Demo PM One', 'picked Demo PM One: his 👤 Mine view', [K.view, K.title, K.toggles, K.picked]);
+  ok(['S_P1CREW', 'S_P5WORK', 'S_PM1'].every(i => ids(K.rows).includes(i)) && !['S_OWN', 'S_EST4', 'S_P2SUB', 'S_P2SPAN'].some(i => ids(K.rows).includes(i)), 'his schedule: the crew days on his jobs + his estimate appointment (APPTSCHED) — not the owner\'s, not another PM\'s job', ids(K.rows));
   ok(K.watch.some(r => /🏁 Ends/.test(r.t) && /Demo Kitchen Job/.test(r.t)) && !K.watch.some(r => /Bath|Deck|Clinic/.test(r.t)), 'his 📌 dates: 🏁 Ends — Demo Kitchen Job; none of the owner\'s', K.watch.map(r => r.t));
   const ls = await ad.ev(() => { try { return localStorage.getItem('gc_homesched_pick'); } catch (e) { return 'ERR'; } });
   ok(ls === 'p:Demo PM One', 'the pick is kept on this device', ls);
@@ -145,7 +146,7 @@ try {
   await tapV(ad, 'co'); await sleep(300); await tapV(ad, 'mine'); await sleep(300); K = await card(ad);
   ok(K.view === 'p:Demo PM One', '👤 Mine after 🏢 Company goes back to the person picked', K.view);
   await pick(ad, 'p:Demo Estimator Four'); await sleep(400); K = await card(ad);
-  ok(!ids(K.rows).includes('S_EST4') && !ids(K.rows).includes('S_PM1'), 'picked the estimator: not his appointment (appointments are only shown for me)', ids(K.rows));
+  ok(ids(K.rows).includes('S_EST4') && !ids(K.rows).includes('S_PM1'), 'picked the estimator: his own appointment (APPTSCHED), not the PM\'s', ids(K.rows));
   await pick(ad, 'p:Demo PM One'); await sleep(300);
   await ad.page().reload(); await H.waitFor(ad, ready, null, 90000); await sleep(2500); await home(ad);
   K = await card(ad);

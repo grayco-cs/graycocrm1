@@ -156,6 +156,16 @@ function hsSecs(v){
   }
   return h;
 }
+/* patch APPTSCHED (owner 12/16: "if I look at the PM's personal schedule I should see it"): a picked person's appointments
+   (estimates, site visits, first appointments — the rows that name them) join their work; never on 🏢 Company */
+function hsAppts(name, L){
+  var H = W._gcHomeDup, t = today(), b = addDays(t, TW_DAYS - 1), em = H && H.emailOf ? H.emailOf(name) : '', have = {}, A = W._gcApptSched;
+  if (!H || !H.personal) return L;
+  arr(L).forEach(function(x){ have[s(x && x.id)] = 1; });
+  var add = arr(H.personal(sched(), name, em, t, b)).filter(function(x){ return x && !x.virtual && !have[s(x.id)] && x.deleted !== true && !isPersonal(x) && (A && A.isAppt ? A.isAppt(x) : /appoint|estimate|site visit/i.test(s(x.type) + ' ' + s(x.apptKind))); });
+  try { if (typeof W._gcAppSchedOk === 'function') add = add.filter(W._gcAppSchedOk); } catch (e) {}
+  return add.length ? hdSort(arr(L).concat(add)) : L;
+}
 function hsCard(){
   hsFirst();
   var v = HDV.v; if (v === 'all') v = HDV.v = 'co';
@@ -163,8 +173,9 @@ function hsCard(){
   else { try { var hv = {}, t0 = today(); TW.mine.forEach(function(x){ hv[s(x && x.id)] = 1; });   /* my own work that started earlier and runs today */
     var sp = hsCompany(hsWork(t0, addDays(t0, TW_DAYS - 1), myName()).filter(function(x){ return x._hsSpan && !hv[s(x.id)] && hsNamed(x, myName(), low((meUser() || {}).email)); }));
     if (sp.length) TW.mine = hdSort(TW.mine.concat(sp)); } catch (e) { warn(e); } }
+  if (/^p:/.test(v)) { try { TW.mine = hsAppts(v.slice(2), TW.mine); } catch (e) { warn(e); } }   /* patch APPTSCHED */
   var L = TW.mine, nm = /^p:/.test(v) ? v.slice(2) : '', P = hsPeople();
-  var title = v === 'me' ? '👤 My schedule' : v === 'co' ? '🏢 Company schedule' : '👤 ' + nm + '\u2019s work schedule';
+  var title = v === 'me' ? '👤 My schedule' : v === 'co' ? '🏢 Company schedule' : '👤 ' + nm + '\u2019s schedule';   /* patch APPTSCHED: with their appointments */
   var opts = (v === 'co' ? '<option value="co" selected>👥 Everyone</option>' : '') + '<option value="me"' + (v === 'me' ? ' selected' : '') + '>👤 Me</option>' +
     P.map(function(p){ return '<option value="p:' + esc(p.n) + '"' + (v === 'p:' + p.n ? ' selected' : '') + '>' + esc(p.n) + (p.r ? ' · ' + esc(p.r) : '') + '</option>'; }).join('');
   var mine = v !== 'co';
@@ -172,11 +183,11 @@ function hsCard(){
     '<button type="button" class="gc-hd-tg' + (!mine ? ' on' : '') + '" data-hd-v="co" aria-pressed="' + !mine + '">🏢 Company</button>' +
     '<select class="gc-hd-pick' + (nm ? ' on' : '') + '" data-hd-pick aria-label="Whose schedule">' + opts + '</select></div>';
   var add = v === 'me' ? hdAddBtns() : '';
-  var empty = v === 'co' ? 'No job work on the company schedule today or tomorrow.' : (nm ? esc(nm) + ' has no work on the schedule' : 'Nothing on your schedule') + ' today or tomorrow.';
+  var empty = v === 'co' ? 'No job work on the company schedule today or tomorrow.' : (nm ? esc(nm) + ' has nothing on the schedule' : 'Nothing on your schedule') + ' today or tomorrow.';
   var body = L.length ? secBody('mine') : '<div class="fh-empty gc-pmf-none">' + empty + ' <button type="button" class="gc-pmf-lnk" data-pmf-a="schedw" data-v="' + (v === 'me' ? 'mine' : 'all') + '">Open the schedule ›</button></div>';
   var secs = ''; try { secs = hsSecs(v); } catch (e) { warn(e); }
   return '<div class="gc-pmf-tw" data-tw="mine" data-hd-view="' + esc(v) + '"><div class="fh-sec"><span>' + title + ' (' + L.length + ')</span><button type="button" data-pmf-a="schedw" data-v="' + (v === 'me' ? 'mine' : 'all') + '">Full schedule ›</button></div>' +
-    bar + (nm ? '<div class="gc-hd-ro">Viewing ' + esc(nm) + '\u2019s work schedule (their work and the work on their jobs) — ✏️ where you may change a row.</div>' : v === 'co' ? '<div class="gc-hd-ro">Everyone\u2019s work — crews, subs, job dates. Appointments stay on each person\u2019s own schedule.</div>' : '') + add + body + secs + '</div>';
+    bar + (nm ? '<div class="gc-hd-ro">Viewing ' + esc(nm) + '\u2019s schedule (their appointments, their work and the work on their jobs) — ✏️ where you may change a row.</div>' : v === 'co' ? '<div class="gc-hd-ro">Everyone\u2019s work — crews, subs, job dates. Appointments stay on each person\u2019s own schedule.</div>' : '') + add + body + secs + '</div>';
 }
 if (!W.__gcHsWired) { W.__gcHsWired = 1;
   D.addEventListener('click', function(e){
