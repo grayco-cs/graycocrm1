@@ -191,7 +191,9 @@ await (async () => {
   ok(at(TODAY, () => B.companyAddress()) === NOW, 'an old unsigned save (5792 / no date) is ignored too');
   delete FAKEKV.gc_company_address; B._reset();
   /* _lib/brand.js now also reads the CRM's users list (gc_kv "users", for the sender's signature) from the same database */
-  ok(!NET.some(u => !/^https:\/\/db\.test\/rest\/v1\/gc_kv\?select=value&key=eq\.(gc_company_address|users)$/.test(u)), 'no other network call was made', NET.filter(u => !/key=eq\.(gc_company_address|users)$/.test(u)).slice(0, 5));
+  /* STALE: patch MAILGUARD — the mail guard (through pause.js) first checks which table it keeps its counters in (gc_guard_kv?select=key&limit=1, read only) */
+  const MGPROBE = /^https:\/\/db\.test\/rest\/v1\/gc_guard_kv\?select=key&limit=1$/;
+  ok(!NET.some(u => !MGPROBE.test(u) && !/^https:\/\/db\.test\/rest\/v1\/gc_kv\?select=value&key=eq\.(gc_company_address|users)$/.test(u)), 'no other network call was made', NET.filter(u => !MGPROBE.test(u) && !/key=eq\.(gc_company_address|users)$/.test(u)).slice(0, 5));
 })();
 
 /* ═══ D ═══ */

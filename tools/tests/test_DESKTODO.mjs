@@ -36,7 +36,7 @@ const A = await computer('A', { build });
 await A.ctx.route(u => new URL(u).pathname.startsWith('/.netlify/functions/'), r => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
 const p = A.page(); await p.setViewportSize({ width: 1366, height: 768 }); const mover = setInterval(() => { p.mouse.move(600 + Math.round(Math.random() * 20), 700).catch(() => {}); }, 15000);   /* a person at the computer */
 await signIn(A, 'office@grayco-cs.com', 1500);
-ok(await waitFor(A, () => !!(window._gcMoney && window._crm && (window._crm.projects || []).length === 3 && (window._crm.expenses || []).length >= 3 && window._gcAddCardCharge && window._gcAcctModel), null, 90000), 'the CRM loaded with the made-up jobs and the money patch');
+ok(await waitFor(A, () => !!(window._gcMoney && window._crm && (window._crm.projects || []).length === 3 && (window._crm.expenses || []).length >= 3 && window._gcAddCardCharge && window._gcAcctModel && window._gcRA && document.readyState !== 'loading'), null, 150000) /* TIMING: the 26 MB page is still parsing after sign-in (the Desk app is a late script) */, 'the CRM loaded with the made-up jobs and the money patch');
 await p.evaluate(() => { for (const b of [...document.querySelectorAll('button')]) if (b.offsetParent && /^(Later|Got it!?|Not now|×|✕)$/.test(b.textContent.trim())) b.click(); }).catch(() => {});
 
 

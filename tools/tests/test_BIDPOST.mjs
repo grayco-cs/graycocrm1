@@ -30,6 +30,8 @@ SP.upsertRows = async rows => { rows.forEach(r => ROWS.set(r.collection + '/' + 
 const CRM = { users: [{ name: 'Pat Planner', email: 'pat@example.com', role: 'Project Manager' }, { name: 'Gus Estimator', email: 'gus@example.com', role: 'Estimator' }, { name: 'Ozzie Office', email: 'ozzie@example.com', role: 'Office' }],
   projects: [{ id: 'P1', name: 'Sample Clinic', pm: 'Pat Planner' }, { id: 'P2', name: 'Other Job', pm: 'Someone Else' }], leads: [{ id: 'L1', name: 'Sample Paint Lead', pm: 'Pat Planner', priority: 10 }] };   /* STALE (PRIO10, owner 12/10): only priority 10 leads go on the bid portal */
 SP.kvRead = async keys => { const o = {}; keys.forEach(k => { o[k] = CRM[k] || []; }); return o; };
+/* STALE (PRIO10): the priority gate reads the leads through _lib/prio10.js (portal.js's kvRead), not the hub — give it the same made-up CRM */
+req(FN + '/_lib/prio10.js')._D.kv = async keys => { const o = {}; keys.forEach(k => { o[k] = CRM[k] !== undefined ? CRM[k] : (KV[k] === undefined ? null : KV[k]); }); return o; };
 L.kvGet = async k => JSON.parse(JSON.stringify(KV[k] === undefined ? null : KV[k]));
 L.kvCas = async (k, f) => { const v = f(JSON.parse(JSON.stringify(KV[k] === undefined ? null : KV[k]))); if (v !== undefined) KV[k] = v; return v; };
 let COPY = 0; L.portalApi = () => ({ _copyFile: async f => { COPY++; return { name: f.name, size: 1234, type: 'application/pdf', fileRef: 'staff/crm/' + f.name, kind: 'plans' }; } });

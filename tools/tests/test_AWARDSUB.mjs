@@ -51,6 +51,11 @@ W.H.cset('projects', [PJA, PJB, PJC, PJD]); W.H.cset('vendors', [SUBA, SBPA, SUB
 DB.gc_staff.push({ email: OWN, name: 'Wesley Johnson', role: 'admin', active: true });
 const subU = (id, email, name, company, trade) => putRow('users', id, { id, role: 'sub', approved: true, email, name, company, trades: [trade], authUserId: 'auth-' + id }, { user_id: id, email });
 subU('u_a', 'al@alpha.test', 'Al Alpha', 'Alpha Drywall LLC', 'Drywall'); subU('u_e', 'e@echo.test', 'Ed Echo', 'Echo Electric', 'Electrical'); subU('u_n', 'nora@nova.test', 'Nora Nova', 'Nova Paint Co', 'Paint');
+/* STALE (PAPERWAIT + CLAUDE.md licensed trades): an award waits for the sub's papers (W-9, GL, WC) and, for Electrical, the state license —
+   every sub here has them on file (made-up numbers) */
+const PAPERS = (id, lic) => ({ id, items: ['w9', 'insurance_general', 'insurance_workers_comp'].map(k => ({ id: k, type: k, fileName: k + '.pdf', expirationDate: '2099-01-01' }))
+  .concat(lic ? [{ id: 'lic', type: 'license', licTrades: [lic], licNumber: 'LIC-' + id, fileRef: 'u/' + id + '/license.pdf', expirationDate: '2099-01-01' }] : []) });
+putRow('subdocs', 'u_a', PAPERS('u_a'), { user_id: 'u_a' }); putRow('subdocs', 'u_e', PAPERS('u_e', 'electrical'), { user_id: 'u_e' }); putRow('subdocs', 'u_n', PAPERS('u_n'), { user_id: 'u_n' });
 ACC[OWN] = { pw: 'Admin-Pass-1', id: 'auth-owner' }; TOK['tok-' + OWN] = OWN;
 const bjob = (id, title, x) => putRow('jobs', id, Object.assign({ id, title, status: 'open', visibility: 'private', draft: false, tradesPicked: true, postedAt: ago(100), postedBy: OWN, createdAt: ago(100), bidDueDate: '2026-12-20' }, x), { job_id: id });
 bjob('JA', 'Brinkley Demo', { crmProjectId: 'PJA', tradesSought: 'Drywall, Flooring, Electrical', poNumber: 'T701' });

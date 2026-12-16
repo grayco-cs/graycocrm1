@@ -79,17 +79,18 @@ await H.award(WHO, { jobId: 'J1', source: 'portal', id: 'b-e1', on: true, pm: PM
 ok('A5 "Tell the other bidders" not ticked → no not-selected e-mail', MAILS.length === 0, MAILS.map(m => m.subject));
 r = await H.award(WHO, { jobId: 'J1', source: 'portal', id: 'b-e1', on: true, pm: PM, exclusions: [], notifyOthers: true, trade: 'Electrical' });
 const ns = MAILS.filter(m => /Bid update|Actualización/.test(m.subject));
-ok('A5 ticked → each other bidder in the trade gets one short e-mail (Spanish for the Spanish sub)', r.others.mailed === 2 && ns.length === 2 && ns.some(m => m.to[0] === 'other@example.com' && /^Bid update — Maple Street Clinic/.test(m.subject)) && ns.some(m => m.to[0] === 'sol@example.com' && /^Actualización/.test(m.subject)), { r: r.others, ns: ns.map(m => [m.to, m.subject]) });
+/* STALE: owner 12/14 — GrayCo does not send "not selected" notes at all (bid-hub award), ticked or not */
+ok('A5 ticked → still no not-selected e-mail (owner 12/14), said why', r.others.mailed === 0 && ns.length === 0 && /does not send "not selected" notes/.test(r.others.skipped || ''), { r: r.others, ns: ns.map(m => [m.to, m.subject]) });
 ok('A5 …never a price, never a name (theirs or the winner\'s)', ns.every(m => !/\$\s?\d/.test(m.html) && !/Bright Spark|Ed Sample|Other Volt|Oz Other|Sol Eléctrico/.test(m.html + m.subject)), ns.map(m => m.html.replace(/<[^>]+>/g, ' ').slice(0, 300)));
 /* nothing while e-mail is off or data-entry mode is on */
 MAILS.length = 0; process.env.PORTAL_MAIL_OFF = '1';
 r = await H.award(WHO, { jobId: 'J1', source: 'portal', id: 'b-e1', on: true, pm: PM, mailAgain: true, notifyOthers: true });
-ok('A6 PORTAL_MAIL_OFF → no e-mail (award still saved), said why', MAILS.length === 0 && r.mail.sent === false && /PORTAL_MAIL_OFF/.test(r.mail.skipped) && /PORTAL_MAIL_OFF/.test(r.others.skipped) && data('b-e1').accepted === true, r);
+ok('A6 PORTAL_MAIL_OFF → no e-mail (award still saved), said why', MAILS.length === 0 && r.mail.sent === false && /PORTAL_MAIL_OFF/.test(r.mail.skipped) && (r.others || {}).mailed === 0 /* owner 12/14: no not-selected notes */ && data('b-e1').accepted === true, r);
 delete process.env.PORTAL_MAIL_OFF; PAUSED = true;
 r = await H.award(WHO, { jobId: 'J1', source: 'portal', id: 'b-e1', on: true, pm: PM, mailAgain: true, notifyOthers: true });
 /* BIDSITE3 1462b32 (owner 11/20): the award e-mail to the sub is not a customer send — data-entry mode does not hold it (tagged 'trade');
    PORTAL_MAIL_OFF above still stops every one */
-ok('A6 data-entry mode (pause) → the award e-mail to the sub still goes once (a trade e-mail, not a customer send), the other bidders\' short notes too', r.mail.sent === true && MAILS.filter(m => !/Bid update|Actualización/.test(m.subject)).length === 1 && !/data-entry/.test(String(r.mail.skipped || '') + String((r.others || {}).skipped || '')) && (r.others || {}).mailed === 2 && data('b-e1').accepted === true, { mail: r.mail, others: r.others, n: MAILS.map(m => [m.to, m.subject]) });
+ok('A6 data-entry mode (pause) → the award e-mail to the sub still goes once (a trade e-mail, not a customer send); no not-selected notes (owner 12/14)', r.mail.sent === true && MAILS.filter(m => !/Bid update|Actualización/.test(m.subject)).length === 1 && !/data-entry/.test(String(r.mail.skipped || '') + String((r.others || {}).skipped || '')) && (r.others || {}).mailed === 0 && data('b-e1').accepted === true, { mail: r.mail, others: r.others, n: MAILS.map(m => [m.to, m.subject]) });
 PAUSED = false;
 put('jobs', { id: 'J2', title: 'Sent scope job', scope: 'Job scope text', specifications: 'Spec text', tradeScopes: [{ trade: 'Electrical', scope: 'Remove and haul off all debris' }], specDocs: [{ name: 'E-specs.pdf', text: 'Fire alarm devices tie-in' }] });
 const ss = await H.sentScope('J2');

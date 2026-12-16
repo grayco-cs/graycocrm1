@@ -30,6 +30,8 @@ cset('schedule', [
   { id: 'S9', pid: 'P3', title: 'Cabinet install', date: '2026-11-03', address: base.address }]);
 cset('gc_office_tasks', []);
 const c = await computer('AD', { build });
+/* MISSING: the old harness kept a request log (c.log); harness_N does not, so keep one here from the page's REST requests (with POST bodies) */
+c.log = []; c.ctx.on('request', r => { try { const u = new URL(r.url()); if (/\/rest\/v1\//.test(u.pathname)) c.log.push({ method: r.method(), path: u.pathname, q: decodeURIComponent(u.search.slice(1)), body: r.postData() || '' }); } catch (e) {} });
 const proj = id => c.ev(id => { const p = (window._crm.projects || []).find(x => x && x.id === id); return p ? JSON.parse(JSON.stringify(p)) : null; }, id);
 const box = () => c.ev(() => { const b = document.getElementById('gc-ad-box'); if (!b) return null; return { sd: !!b.querySelector('#gc-ad-sd'), ed: !!b.querySelector('#gc-ad-ed'), hint: (b.querySelector('[data-ad-hint]') || {}).textContent || '', err: (b.querySelector('[data-ad-err]') || {}).textContent || '', skip: !!b.querySelector('[data-ad=skip]'), sdv: (b.querySelector('#gc-ad-sd') || {}).value || '', text: b.innerText }; });
 const setDate = (sel, v) => c.ev(([sel, v]) => { const i = document.querySelector(sel); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); }, [sel, v]);

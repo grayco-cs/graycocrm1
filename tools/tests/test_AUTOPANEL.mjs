@@ -343,6 +343,7 @@ async function person(email){
   await c.page().setViewportSize({ width: 1366, height: 768 });
   await signIn(c, email, 1000);
   await waitFor(c, () => document.querySelectorAll('aside button[draggable="true"]').length > 5 && !!(window._crm && window._crm.projects && window._crm.projects.length), null, 150000, 500);
+  await waitFor(c, () => document.readyState !== 'loading' && !!window._gcAutoPanel, null, 120000, 500);   /* TIMING: the 26 MB page is still parsing after sign-in (the panel is a late script) */
   return c;
 }
 const ev = (c, f, a) => c.page().evaluate(f, a);
