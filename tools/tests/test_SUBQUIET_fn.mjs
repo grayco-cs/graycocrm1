@@ -187,10 +187,10 @@ const m2 = await TH.after(thd(sub), { id: 'm2', pid: 'P1', subId: 'S1', side: 'g
 ok('F8 …a schedule change for work tomorrow → e-mail + text', TM.length === 1 && TT.length === 1 && m2.notified && m2.texted, m2);
 const m3 = await TH.after(thd(Object.assign({}, sub, { id: 'S2', email: 'far@demo.test', phone: '9015550105' })), { id: 'm3', pid: 'P1', subId: 'S2', side: 'gc', text: '📅 moved', kind: 'schedule_change', ctx: { workAt: new Date(W.now + 10 * 864e5).toISOString() } });
 ok('F9 …a schedule change for work 10 days out → thread only', TM.length === 1 && TT.length === 1 && m3.gate.mail === 'portal', m3);
-/* papers: care11's 7-day text → portal only */
+/* papers: owner 12/14 — from 7 days before, care11 sends paper_expired (the sub's e-mail / text); further out it stays portal only */
 reset();
 const C11 = require(FN + '/_lib/care11.js');
-ok('F10 care11 (paper expiry, 7 days before): the gate sees "expiring" → no text, no e-mail (source wired)', fs.readFileSync(FN + '/_lib/care11.js', 'utf8').includes("kind = minDays <= 0 ? 'paper_expired' : 'paper_expiring'") && typeof C11 === 'object');
+ok('F10 care11 (paper expiry, 7 days before): the gate sees "expired" (owner 12/14) → the sub\'s e-mail / text (source wired)', fs.readFileSync(FN + '/_lib/care11.js', 'utf8').includes("kind = minDays <= 7 ? 'paper_expired' : 'paper_expiring'") && typeof C11 === 'object');
 /* paper denied */
 reset();
 const DENY = require(FN + '/_lib/subdocdeny.js'), DM = [], DT = [];

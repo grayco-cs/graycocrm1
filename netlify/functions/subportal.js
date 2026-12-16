@@ -2094,10 +2094,18 @@ async function svResend(email, opt){   /* patch LATECODE: opt.text — the perso
   if (ov.codeHash) Object.assign(next.emailVerify, { codeHash: ov.codeHash, codeExp: ov.codeExp, codeTries: ov.codeTries || 0 });   /* patch LATECODE: a code already texted keeps working */
   const code = opt && opt.text ? svCodeIssue(next) : '';   /* patch LATECODE: a fresh text code with the fresh link (an older code stays until it runs out) */
   await upsertRows([rowFor('users', next)], email);
-  await svMail(next, v.token);
-  await svText(next, code);
-  return same;
+  /* patch SVRESEND: the link they asked for goes outside the automatic per-address cap (mailguard.asked) and passes data-entry mode
+     (svMail is tagged 'trade'); a send that was skipped or held anyway is never answered as "sent" */
+  let tr = null; try { tr = await require('./_lib/pause.js').trackSkips(function(){ return require('./_lib/mailguard.js').asked(function(){ return svMail(next, v.token); }); }); } catch (e) { tr = { result: false, skipped: [] }; }
+  const texted = await svText(next, code);
+  if (!(tr && tr.result) || (tr && tr.skipped && tr.skipped.length)) {
+    try { console.log('[signup] resend link not sent (' + ((tr && tr.skipped || []).join(', ') || 'mail failed') + ')' + (texted ? ' — the text code went' : '')); } catch (e) {}
+    return Object.assign({}, same, { sent: false, texted: !!texted, message: texted ? SV_HELD_TEXT : SV_HELD });
+  }
+  return same;   /* sent: the same answer as for any address (no way to tell which e-mails have an account) */
 }
+const SV_HELD = 'We could not send another link just now. Use the link we sent before, try again later, or call GrayCo at 901-585-0944.';
+const SV_HELD_TEXT = 'We could not send another e-mail just now, but we texted you a code — type it here. Or call GrayCo at 901-585-0944.';
 /* ── patch LATECODE (owner 11/24: "i liked earlier the code was sent from grayco text for confirmation also thats how ch plumbing signed
    up"): a sign-up with a cell number also gets a 6-digit code by GrayCo text and may confirm by typing it (the e-mail link keeps working).
    Only the cell THEY typed on the sign-up; only on the sign-up / its Resend (one a minute); the code lives 10 minutes, 5 wrong tries end

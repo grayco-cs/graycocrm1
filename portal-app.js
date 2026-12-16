@@ -2487,7 +2487,9 @@ function svCheckMail(email, msg, cell){
   }
   var b = h('button', { type: 'button', class: 'btn gold', id: 'svResend', text: es ? 'Reenviar el enlace' : 'Resend link', on: { click: function(){
     b.disabled = true; fetch('/.netlify/functions/subportal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', credentials: 'omit', body: JSON.stringify({ action: 'signup-resend', email: email }) })
-      .then(function(){ note.textContent = cell ? (es ? '✓ Enviado — revise su correo y sus textos.' : '✓ Sent — check your e-mail and your texts.') : (es ? '✓ Enviado — revise su correo (y la carpeta de spam).' : '✓ Sent — check your e-mail (and the spam folder).'); setTimeout(function(){ b.disabled = false; }, 60000); }, function(){ b.disabled = false; note.textContent = t('loadFail'); });
+      .then(function(r){ return r.json().catch(function(){ return {}; }); })
+      .then(function(j){ if (j && j.sent === false) { note.textContent = j.message || t('loadFail'); setTimeout(function(){ b.disabled = false; }, 60000); return; }   /* patch SVRESEND: never "sent" when it was held */
+        note.textContent = cell ? (es ? '✓ Enviado — revise su correo y sus textos.' : '✓ Sent — check your e-mail and your texts.') : (es ? '✓ Enviado — revise su correo (y la carpeta de spam).' : '✓ Sent — check your e-mail (and the spam folder).'); setTimeout(function(){ b.disabled = false; }, 60000); }, function(){ b.disabled = false; note.textContent = t('loadFail'); });
   } } });
   main.innerHTML = '';
   main.appendChild(h('section', { class: 'card signin signup', id: 'svCheck' }, [h('div', { class: 'big', text: es ? '✉️ Revise su correo' : '✉️ Check your e-mail to confirm' }),

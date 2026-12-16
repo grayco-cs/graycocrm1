@@ -105064,6 +105064,7 @@ function snapshot(){
   }catch(e){}
   return out;
 }
+function gcViewOnlySel(t){ try{ return !!(t && t.closest && t.closest('[data-mstax],[data-gc-viewonly]')); }catch(e){ return false; } }   /* patch VIEWSELRO */
 async function persistIfChanged(){
   try{
     var live=(window._crm&&window._crm.invoices)||null;
@@ -105096,6 +105097,8 @@ async function persistIfChanged(){
 document.addEventListener('change', function(e){
   var t=e.target;
   if(!t || String(t.tagName).toLowerCase()!=='select') return;
+  if(gcViewOnlySel(t)) return;   /* patch VIEWSELRO: a view's dropdown (MS contractor tax quarter / basis) never saves invoices */
+  snap=snapshot();               /* patch VIEWSELRO: only what changes after THIS pick is a person's choice (not an earlier background fix) */
   setTimeout(persistIfChanged, 120);
   setTimeout(persistIfChanged, 700);
 }, true);
@@ -105104,6 +105107,7 @@ document.addEventListener('change', function(e){
 document.addEventListener('change', function(e){
   var t=e.target;
   if(!t || String(t.tagName).toLowerCase()!=='select' || !t.value) return;
+  if(gcViewOnlySel(t)) return;   /* patch VIEWSELRO: a view's dropdown never runs the linker */
   setTimeout(function(){ window._gcLinkSubInvoices(true); }, 250);
 }, true);
 
@@ -211119,7 +211123,18 @@ function wire(){
   X.ins4bpm = function(A, v, t, ev){ if (ev) ev.stopPropagation(); return setPm([t.getAttribute('data-id')], v).then(function(){ I().toastA(A, v ? 'PM: ' + v : 'PM cleared'); }); };
   X.ins4bbstage = function(A, v){ if (!v) return; var ids = Object.keys(S4(A).sel).filter(function(k){ return S4(A).sel[k]; }); return ids.reduce(function(p, id){ return p.then(function(){ return I4().moveStage(id, v); }); }, Promise.resolve()).then(function(){ I().toastA(A, ids.length + ' moved to ' + stageLabel(v)); S4(A).sel = {}; rr(A); }); };
   X.ins4bbpm = function(A, v){ if (!v) return; var ids = Object.keys(S4(A).sel).filter(function(k){ return S4(A).sel[k]; }); return setPm(ids, v).then(function(){ I().toastA(A, ids.length + ' assigned to ' + v); S4(A).sel = {}; rr(A); }); };
-  X.ins4bbnote = function(A){ var ids = Object.keys(S4(A).sel).filter(function(k){ return S4(A).sel[k]; }); var tx = W.prompt('Note for the ' + ids.length + ' selected claim(s) (staff only):', ''); if (!s(tx)) return; return ids.reduce(function(p, id){ return p.then(function(){ return G().note(id, tx, { internal: true }); }); }, Promise.resolve()).then(function(){ I().toastA(A, 'Note added to ' + ids.length); S4(A).sel = {}; rr(A); }); };
+  X.ins4bbnote = function(A){ var ids = Object.keys(S4(A).sel).filter(function(k){ return S4(A).sel[k]; });   /* patch INS4NOTEMODAL */
+    var save = function(tx){ if (!s(tx)) return; return ids.reduce(function(p, id){ return p.then(function(){ return G().note(id, tx, { internal: true }); }); }, Promise.resolve()).then(function(){ I().toastA(A, 'Note added to ' + ids.length); S4(A).sel = {}; rr(A); }); };
+    try { I().ensureCss(); } catch (e) {}
+    I().modal('<h3 style="margin:0 0 6px">📝 Note for ' + ids.length + ' selected claim' + (ids.length === 1 ? '' : 's') + '</h3><div style="font-size:12.5px;color:#475569;margin-bottom:8px">Staff only — it goes on every selected claim.</div>' +
+      '<input data-i4note="1" value="" autocomplete="off">' +
+      '<div class="ins4-row" style="justify-content:flex-end;margin-top:10px"><button class="ins4-btn" data-i4close="1">Cancel</button><button class="ins4-btn pri" data-i4notego="1">Add note</button></div>', function(ov){
+      var inp = ov.querySelector('[data-i4note]'), go = function(){ var tx = inp.value; ov.remove(); return save(tx); };
+      ov.querySelector('[data-i4notego]').onclick = go;
+      ov.addEventListener('keydown', function(ev){ if (ev.key === 'Enter' && ev.target === inp) { ev.preventDefault(); go(); } if (ev.key === 'Escape') ov.remove(); });
+      later(function(){ try { inp.focus(); } catch (e) {} }, 30);
+    });
+  };
   X.ins4bnew = function(A, v){ return quickForm(A, v ? { projectId: v } : {}); };
   X.ins4blead = function(A, v){ var l = allLeads().filter(function(x){ return x && s(x.id) === s(v); })[0]; if (l) return quickForm(A, leadPre(l)); };
   X.ins4bulk = function(A, v, t){ var f = t.files; var r = bulk(A, f); try { t.value = ''; } catch (e) {} return r; };
@@ -293866,16 +293881,18 @@ function addSched(recs){
     var add = recs.filter(function(m){ var k = schedKey(m); if (have[k]) return false; have[k] = 1; return true; });
     if (!add.length) return 0;
     personWrote(['schedule']);
+    var added = 0;   /* patch SCHEDCOUNT */
     var put = function(base){
       var h = {}; base.forEach(function(e){ if (e && e.pid != null) h[schedKey(e)] = 1; });
-      var out = base.concat(add.filter(function(m){ return !h[schedKey(m)]; }));
+      var fresh = add.filter(function(m){ return !h[schedKey(m)]; }); added = fresh.length;   /* the rows really appended (not the ones already there) */
+      var out = base.concat(fresh);
       try { if (W.idbSet) W.idbSet('schedule', out); } catch (e) {}
       try { if (W._supaUpsert) W._supaUpsert('schedule', out); } catch (e) {}
       return out;
     };
     if (typeof W._setSchedule === 'function') { var done = false; W._setSchedule(function(prev){ var out = put(Array.isArray(prev) ? prev : (Array.isArray(cur) ? cur : [])); done = true; return out; }); if (!done) put(Array.isArray(cur) ? cur : []); }
     else { var out = put(Array.isArray(cur) ? cur : []); try { if (W._crm) W._crm.schedule = out; } catch (e) {} }
-    return add.length;
+    return added;   /* patch SCHEDCOUNT: what was added after the de-dupe, not what was asked for */
   });
 }
 

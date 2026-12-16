@@ -400,6 +400,13 @@ function fakeOut(lk, why){
   if (typeof Response === 'function') return new Response(JSON.stringify(body), { status: lk === 'sms' ? 201 : 200, headers: headers });
   return { ok: true, status: 200, headers: { get: k => headers[k] || null }, json: async () => body, text: async () => JSON.stringify(body) };
 }
+/* patch SVRESEND: a link the person just asked for themselves (a sub's "Resend link" for their sign-up confirm) — run inside asked(fn).
+   It is not counted against the automatic per-address cap (their sign-up mails already use it up); it has its own small daily cap
+   (ASK_DAY, on top of the caller's one-a-minute limit) and still counts toward perAddrDayAll. */
+const ASK_DAY = 5;
+const askAls = new (require('async_hooks').AsyncLocalStorage)();
+function asked(fn){ return askAls.run({ asked: true }, fn); }
+function isAsked(){ try { const b = askAls.getStore(); return !!(b && b.asked); } catch (e) { return false; } }
 /* info: { tag, auto (golive.autoOf()), staffOnly } → null (send) | { fake } (skip) */
 async function outGuard(lk, o, info){
   info = info || {};
@@ -419,9 +426,10 @@ async function outGuard(lk, o, info){
       await incident('out-flood', 'all', 'Outbound flood — automatic sends paused until an Admin resumes them', 'critical');
       return { fake: fakeOut(lk, 'outbound flood — paused'), why: 'out flood' };
     }
+    const ask = isAsked() && !autoKind;   /* patch SVRESEND */
     for (const a of addrs) {
-      const nAny = await D.hit('od:' + h(a), 86400), nAuto = triggered ? await D.hit('odt:' + h(a), 86400) : 0;
-      if ((triggered && nAuto > st.out.perAddrDay) || nAny > st.out.perAddrDayAll) {
+      const nAny = await D.hit('od:' + h(a), 86400), nAuto = triggered && !ask ? await D.hit('odt:' + h(a), 86400) : 0, nAsk = ask ? await D.hit('oask:' + h(a), 86400) : 0;
+      if ((triggered && !ask && nAuto > st.out.perAddrDay) || (ask && nAsk > ASK_DAY) || nAny > st.out.perAddrDayAll) {
         await incident('out-cap', h(a), 'Too many messages to one address today — further sends to it skipped', 'medium');
         if (autoKind) { const t = await D.hit('otrip:' + autoKind, 3600); if (t >= 3) { await setState(x => { x.autoPaused = obj(x.autoPaused); if (x.autoPaused[autoKind]) return undefined; x.autoPaused[autoKind] = { at: new Date(D.now()).toISOString(), why: 'hit the per-address cap 3 times in an hour (a loop?)' }; });
           await incident('auto-loop', autoKind, 'Automation "' + autoKind + '" paused — it kept messaging the same people (a loop?)', 'critical'); } }
@@ -557,4 +565,4 @@ async function unlockFinish(email, code, ip){
 
 function _reset(){ SET = null; BLK = null; ST = null; KN = null; PPL = null; CRMK = {}; CRMK_AT = {}; TABLE = null; HITS_RPC = null; MEM.kv = {}; MEM.hits = {}; }
 module.exports = { KEYS, DEF, D, MEM, clean, settings, saveSettings, state, blocks, isBlocked, block, unblock, bkey, incident, boxOf, verdict, passes, spoofed, isKnown, addKnown, teamSet, adminEmails,
-  pre, post, quarantine, unlockStart, unlockFinish, releaseOk, relToken, within, ctxKind, pagesOf, readerTake, outGuard, onDelivery, tick, view, act, chicago, h, emailOf, _reset };
+  pre, post, quarantine, unlockStart, unlockFinish, releaseOk, relToken, within, ctxKind, pagesOf, readerTake, outGuard, asked, isAsked, ASK_DAY, onDelivery, tick, view, act, chicago, h, emailOf, _reset };

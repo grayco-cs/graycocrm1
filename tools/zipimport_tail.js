@@ -685,16 +685,18 @@ function addSched(recs){
     var add = recs.filter(function(m){ var k = schedKey(m); if (have[k]) return false; have[k] = 1; return true; });
     if (!add.length) return 0;
     personWrote(['schedule']);
+    var added = 0;   /* patch SCHEDCOUNT */
     var put = function(base){
       var h = {}; base.forEach(function(e){ if (e && e.pid != null) h[schedKey(e)] = 1; });
-      var out = base.concat(add.filter(function(m){ return !h[schedKey(m)]; }));
+      var fresh = add.filter(function(m){ return !h[schedKey(m)]; }); added = fresh.length;   /* the rows really appended (not the ones already there) */
+      var out = base.concat(fresh);
       try { if (W.idbSet) W.idbSet('schedule', out); } catch (e) {}
       try { if (W._supaUpsert) W._supaUpsert('schedule', out); } catch (e) {}
       return out;
     };
     if (typeof W._setSchedule === 'function') { var done = false; W._setSchedule(function(prev){ var out = put(Array.isArray(prev) ? prev : (Array.isArray(cur) ? cur : [])); done = true; return out; }); if (!done) put(Array.isArray(cur) ? cur : []); }
     else { var out = put(Array.isArray(cur) ? cur : []); try { if (W._crm) W._crm.schedule = out; } catch (e) {} }
-    return add.length;
+    return added;   /* patch SCHEDCOUNT: what was added after the de-dupe, not what was asked for */
   });
 }
 

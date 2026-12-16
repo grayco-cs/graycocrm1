@@ -233,8 +233,8 @@ async function coiRun(t){
     /* patch AUTOIDEAS B: ONE message — a text to the cell; an e-mail only when there is no cell (or it texted STOP) or the text did not go */
     const canText = !!x.phone && !optouts[x.phone] && !optouts['+1' + x.phone] && !optouts['1' + x.phone];
     /* patch SUBQUIET: through the sub-notice gate — the portal already shows "expires on <date>" (pHome); a paper that has not run out yet is
-       portal-only (paper_expiring), one that has run out is urgent (paper_expired). Still ONE message: a text, else the e-mail. */
-    const minDays = Math.min.apply(null, items.map(function(i){ return i.days; })), SN = require('./subnotify.js'), kind = minDays <= 0 ? 'paper_expired' : 'paper_expiring';
+       portal-only (paper_expiring) until 7 days out; from 7 days before it runs out it is urgent (paper_expired, owner 12/14). Still ONE message: a text, else the e-mail. */
+    const minDays = Math.min.apply(null, items.map(function(i){ return i.days; })), SN = require('./subnotify.js'), kind = minDays <= 7 ? 'paper_expired' : 'paper_expiring';   /* owner 12/14 (subnotify paper_expired): 7 days before, the day, weekly after → the sub's e-mail / text */
     const textFn = function(p2, b2){ return trade(function(){ return DEPS && DEPS.text ? DEPS.text(p2, b2) : require('./smsalert.js').sendC(p2, b2, 'trade', { who: x.name, kind: 'paper-reminder' }); }); };
     const mailFn = function(to, sj, h){ return trade(function(){ return DEPS && DEPS.mail ? DEPS.mail(to, sj, h) : resend({ from: 'GrayCo Construction Services Portal <portal@grayco-cs.com>', to: [to], reply_to: replyTo(), subject: sj, html: h }); }).then(function(r){ return !!(r && r.ok); }); };
     let gate = null;

@@ -25,16 +25,22 @@ JS = open(os.path.join(here, 'own1209.js'), encoding='utf-8').read().rstrip('\n'
 assert MARK in JS and '</script' not in JS
 changed = []
 
+APPLIED = []   # set once index.html already carries the OWN1209 block (a second run)
+
 def edit_text(src, old, new, name, label):
     if new in src:
         return src
     n = src.count(old)
+    if n == 0 and APPLIED:
+        return src   # a second run: OWN1209 went in before and a later patch rewrote the text around its change → already applied, leave it
     assert n == 1, 'OWN1209 anchor (%s) %s: found %d times' % (label, name, n)
     changed.append(label + ': ' + name)
     return src.replace(old, new)
 
 # ── 1. index.html ───────────────────────────────────────────────────────────────────────────────────────────────────────
 src = open(path, encoding='utf-8').read()
+if '<script id="gc-patch-own1209">\n' in src and MARK in src:
+    APPLIED.append(1)
 def edit(old, new, name):
     global src
     src = edit_text(src, old, new, name, 'index.html')

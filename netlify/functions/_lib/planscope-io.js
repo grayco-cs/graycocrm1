@@ -72,7 +72,7 @@ const _D = {
   },
   /* phase 2's 3D model of the job (_lib/autotakeoff.js model3dFor, else the takeoff row's model3d); absent → null */
   model3d: async (jobId, tk) => {
-    try { const T = optReq('./autotakeoff.js'); if (T && typeof T.model3dFor === 'function') { const m = await T.model3dFor(jobId); if (m) return m; } } catch (e) {}
+    try { const T = optReq('./autotakeoff.js'); if (T && typeof T.model3dFor === 'function') { const m = await T.model3dFor(jobId); if (m && m.ok !== false && (s(m.url) || s(m.id) || (m.model3d && typeof m.model3d === 'object' && (s(m.model3d.url) || s(m.model3d.ref) || s(m.model3d.id))))) return m; } } catch (e) {}   /* only a wrapper that carries a real model (model3dFor answers { model3d: null, url: '' } when there is none) */
     return tk && tk.model3d ? tk.model3d : null;
   }
 };
