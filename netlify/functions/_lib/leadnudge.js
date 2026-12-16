@@ -98,7 +98,7 @@ async function findLead(id, pageCopy){
 async function senderName(who, staff){ const n = s(who.name); if (n && !/@/.test(n)) return n; const x = arr(staff).find(function(y){ return low(y.email) === low(who.email); }); return x && s(x.name) ? s(x.name) : (n || first(who.email)); }
 
 /* one PM's batch: push + text (rules) → { push, heldUntil, text } */
-async function deliver(toEmail, payload, textBody, key){
+async function deliver(toEmail, payload, textBody, key, noText){
   const out = { push: 'none', heldUntil: '', text: '' };
   let p = null; try { p = await D.push([toEmail], payload); } catch (e) { p = { why: s(e && e.message) }; }
   p = obj(p);
@@ -107,7 +107,7 @@ async function deliver(toEmail, payload, textBody, key){
     try { const q = await D.quietSet(), SQ = require('./staffquiet.js'); out.heldUntil = whenOpen(D.now(), function(t){ return SQ.quietFor(t, q.set, toEmail, q.owners); }); } catch (e) { out.heldUntil = '7 AM'; }
   } else if (Array.isArray(p.to) && p.to.indexOf(toEmail) >= 0) out.push = 'sent';
   else out.push = /VAPID|not set up/i.test(s(p.why)) ? 'off' : 'nophone';
-  if (await D.textOk(toEmail)) {
+  if (!noText && await D.textOk(toEmail)) {   /* NUDGETEXT: noText — the CRM's 📌 Follow-up To-Do already texts the PM */
     let r = null; try { r = await D.text(toEmail, textBody, key); } catch (e) { r = null; }
     r = obj(r); const sk = obj(r.skipped);
     out.text = r.sent ? 'sent' : Array.isArray(sk.held) && sk.held.length ? 'held' : 'not sent';
@@ -145,12 +145,12 @@ async function send(d, who){
   if (!a.email) return { ok: false, code: 409, error: a.name + ' is not on the staff list — no way to reach them.' };
   if (a.email === low(who.email)) return { ok: false, code: 400, error: 'This lead is yours.' };
   const log = await D.log(), g = canNudge(log, id, now);
-  if (!g.ok) return { ok: false, code: 429, last: g.last, error: 'Nudged ' + agoLabel(now - Date.parse(g.last.at)) + ' by ' + first(g.last.by) + ' — wait ' + Math.ceil(g.waitMs / 3600e3) + 'h to nudge again.' };
+  if (!g.ok) return { ok: false, code: 429, last: g.last, error: 'Followed up ' + agoLabel(now - Date.parse(g.last.at)) + ' by ' + first(g.last.by) + ' — wait ' + Math.ceil(g.waitMs / 3600e3) + 'h to follow up again.' };
   const by = await senderName(who, staff), nm = leadName(l), age = ageOf(l, now), note = cleanNote(d.note), at = new Date(now).toISOString();
   const msg = message({ by: by, lead: nm, age: age }), url = site() + '/#leads&lead=' + encodeURIComponent(id);
   const rec = { id: 'NG' + now.toString(36) + Math.random().toString(36).slice(2, 6), leadId: id, lead: nm, age: age, by: by, byEmail: low(who.email), to: a.name, toEmail: a.email, note: note, at: at };
   const dl = await deliver(a.email, { title: '🔔 ' + first(by) + ' is asking about ' + nm, body: clip(msg + (note ? ' “' + note + '”' : ''), 240), url: url, tag: 'gc-nudge-' + id.slice(-40) },
-    'GrayCo: ' + msg.replace(/ Tap to open\.$/, '') + (note ? ' Note: "' + note + '"' : '') + ' Open: ' + url.replace(/^https?:\/\//, ''), 'nudge:' + id + ':' + rec.id);
+    'GrayCo: ' + msg.replace(/ Tap to open\.$/, '') + (note ? ' Note: "' + note + '"' : '') + ' Open: ' + url.replace(/^https?:\/\//, ''), 'nudge:' + id + ':' + rec.id, d.noText === true);
   Object.assign(rec, dl);
   rec.card = await card(rec, l, msg);
   const saved = await D.logAdd([rec]).catch(function(){ return false; });
@@ -171,7 +171,7 @@ async function sendAll(d, who){
     const a = assigneeOf(l, staff);
     if (!a || !a.email) { skipped.push({ leadId: id, lead: leadName(l), why: a ? 'PM not on the staff list' : 'no PM' }); continue; }
     if (a.email === low(who.email)) { skipped.push({ leadId: id, lead: leadName(l), why: 'yours' }); continue; }
-    const g = canNudge(log, id, now); if (!g.ok) { skipped.push({ leadId: id, lead: leadName(l), why: 'nudged ' + agoLabel(now - Date.parse(g.last.at)) }); continue; }
+    const g = canNudge(log, id, now); if (!g.ok) { skipped.push({ leadId: id, lead: leadName(l), why: 'followed up ' + agoLabel(now - Date.parse(g.last.at)) }); continue; }
     (groups[a.email] = groups[a.email] || { a: a, list: [] }).list.push({ id: id, l: l, nm: leadName(l), age: ageOf(l, now) });
   }
   const recs = [], people = [];
@@ -182,7 +182,7 @@ async function sendAll(d, who){
     const body = n === 1 ? message({ by: by, lead: G.list[0].nm, age: G.list[0].age }) : by + ' is asking about these — not contacted yet: ' + lines.join(', ') + '. Tap to open.';
     const url = n === 1 ? site() + '/#leads&lead=' + encodeURIComponent(G.list[0].id) : site() + '/#leads';
     const dl = await deliver(em, { title: title, body: clip(body + (note ? ' “' + note + '”' : ''), 240), url: url, tag: 'gc-nudge-all' },
-      clip('GrayCo: ' + body.replace(/ Tap to open\.$/, '') + (note ? ' Note: "' + note + '"' : '') + ' Open: ' + url.replace(/^https?:\/\//, ''), 460), 'nudgeall:' + em + ':' + gid);
+      clip('GrayCo: ' + body.replace(/ Tap to open\.$/, '') + (note ? ' Note: "' + note + '"' : '') + ' Open: ' + url.replace(/^https?:\/\//, ''), 460), 'nudgeall:' + em + ':' + gid, d.noText === true);
     for (const x of G.list) {
       const rec = { id: gid + '-' + recs.length, group: gid, all: true, leadId: x.id, lead: x.nm, age: x.age, by: by, byEmail: low(who.email), to: G.a.name, toEmail: em, note: note, at: at };
       Object.assign(rec, dl); rec.card = await card(rec, x.l, message({ by: by, lead: x.nm, age: x.age })); recs.push(rec);

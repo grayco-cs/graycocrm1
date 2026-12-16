@@ -33,6 +33,8 @@ function vas(){ try { return !!(W._gcVAS && W._gcVAS.active()); } catch (e) { re
 function myEmail(){ try { var e = low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); if (e) return e; } catch (e) {} return low(user().email); }
 function myName(){ return s(user().name); }
 function staff(){ if (vas()) return false; var u = user(); if (!(u.name || u.email)) return false; return !/^(crew|sub|subcontractor|customer)$/i.test(s(u.role)); }
+/* NUDGETEXT (owner 12/16: "only admin can nudge"): 📌 Follow up is for the admin role only (gc_staff — never a name); 👤 Assign PM stays for staff */
+function admin(){ if (!staff()) return false; try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
 
 /* ── the lead ── */
 function leads(){ return arr(W._crm && W._crm.leads); }
@@ -57,18 +59,18 @@ function rowBtn(l, r){
   r = r || riskOf(l);
   var id = esc(l.id);
   if (!assignee(l)) return '<button type="button" data-ng-assign="' + id + '" title="Nobody has this lead yet — pick the PM" style="' + B + 'border:1px solid #c2410c;background:#fff7ed;color:#9a3412">👤 Assign PM</button>';
-  if (mine(l)) return '';
+  if (mine(l) || !admin()) return '';
   var x = recent(l);
-  if (x) return '<span data-ng-done="' + id + '" title="' + esc('Nudged by ' + s(x.by) + (x.note ? ' — “' + s(x.note) + '”' : '') + '. One nudge per lead every 4 hours.') + '" style="display:inline-flex;align-items:center;min-height:36px;padding:0 10px;border-radius:9px;border:1px dashed #cbd5e1;background:#f8fafc;color:#475569;font:700 12.5px Inter,Arial,sans-serif">🔔 Nudged ' + esc(agoLabel(now() - Date.parse(x.at))) + '</span>';
-  return '<button type="button" data-ng-open="' + id + '" title="Send ' + esc(assignee(l)) + ' a phone notification + an inbox card about this lead" style="' + B + 'border:1px solid #b45309;background:#fffbeb;color:#92400e">🔔 Nudge ' + esc(first(assignee(l))) + '</button>';
+  if (x) return '<span data-ng-done="' + id + '" title="' + esc('Followed up by ' + s(x.by) + (x.note ? ' — “' + s(x.note) + '”' : '') + '. One follow-up per lead every 4 hours.') + '" style="display:inline-flex;align-items:center;min-height:36px;padding:0 10px;border-radius:9px;border:1px dashed #cbd5e1;background:#f8fafc;color:#475569;font:700 12.5px Inter,Arial,sans-serif">📌 Followed up ' + esc(agoLabel(now() - Date.parse(x.at))) + '</span>';
+  return '<button type="button" data-ng-open="' + id + '" title="Send ' + esc(assignee(l)) + ' a phone notification + an inbox card about this lead" style="' + B + 'border:1px solid #b45309;background:#fffbeb;color:#92400e">📌 Follow up – ' + esc(first(assignee(l))) + '</button>';
 }
 function allPick(L){ return arr(L).map(function(z){ return z && z.l ? z : { l: z, r: riskOf(z) }; }).filter(function(z){ return z.l && assignee(z.l) && !mine(z.l) && !recent(z.l); }); }
 var LASTL = [];
 function allBtn(L){
-  if (!staff()) return '';
+  if (!admin()) return '';
   LASTL = arr(L); var n = allPick(L).length;
   if (!n) return '';
-  return '<button type="button" data-ng-all="1" title="One notification per PM listing their leads (leads nudged in the last 4 hours are left out)" style="' + B + 'min-height:32px;border:1px solid #b45309;background:#fffbeb;color:#92400e;font-size:12.5px">🔔 Nudge all (' + n + ')</button>';
+  return '<button type="button" data-ng-all="1" title="One notification per PM listing their leads (leads followed up in the last 4 hours are left out)" style="' + B + 'min-height:32px;border:1px solid #b45309;background:#fffbeb;color:#92400e;font-size:12.5px">📌 Follow up all (' + n + ')</button>';
 }
 
 /* ── quiet hours hint (the server decides; this only warns before sending) ── */
@@ -98,19 +100,19 @@ function toast(t){ css(); var o = D.getElementById('gc-ng-toast'); if (o) o.remo
 function sender(){ return myName() || first(myEmail()) || 'GrayCo'; }
 function msgOf(l, r){ var a = ageOf(l, r); return sender() + ' is asking about ' + leadName(l) + ' — not contacted yet' + (a ? ' (' + a + ')' : '') + '. Tap to open.'; }
 function sheetHtml(){
-  var h = '<div class="ng-w" role="dialog" aria-label="Nudge the PM">';
+  var h = '<div class="ng-w" role="dialog" aria-label="Follow up with the PM">';
   if (SH.kind === 'one') {
     var l = SH.l, pm = assignee(l);
-    h += '<h3>🔔 Nudge ' + esc(first(pm)) + '</h3><div class="ng-s" style="margin:-4px 0 8px">' + esc(pm) + ' gets a phone notification and a card in their inbox with 📞 Call and ✓ Mark contacted.</div>'
+    h += '<h3>📌 Follow up with ' + esc(pm) + '</h3><div class="ng-s" style="margin:-4px 0 8px">' + esc(pm) + ' gets a phone notification and a card in their inbox with 📞 Call and ✓ Mark contacted.</div>'
       + '<div class="ng-msg">' + esc(msgOf(l, SH.r)) + '</div>';
   } else {
-    h += '<h3>🔔 Nudge all</h3><div class="ng-s" style="margin:-4px 0 8px">One notification per PM listing their leads, plus an inbox card per lead.</div>';
+    h += '<h3>📌 Follow up all</h3><div class="ng-s" style="margin:-4px 0 8px">One notification per PM listing their leads, plus an inbox card per lead.</div>';
     h += SH.groups.map(function(g){ return '<div class="ng-pm"><b>' + esc(g.pm) + ' — ' + g.list.length + ' lead' + (g.list.length === 1 ? '' : 's') + '</b><span class="ng-s">' + esc(g.list.map(function(z){ var a = ageOf(z.l, z.r); return leadName(z.l) + (a ? ' (' + a + ')' : ''); }).join(', ')) + '</span></div>'; }).join('');
   }
   if (quietNow()) h += '<div class="ng-q">🌙 Quiet hours for employees (6 PM – 7 AM, weekends). The push waits — the PM will get it at ' + esc(quietWhen()) + '.</div>';
   h += '<label for="gc-ng-note">Short note (optional)</label><input id="gc-ng-note" type="text" maxlength="' + NOTE_MAX + '" placeholder="e.g. Customer called the office again" value="' + esc(SH.note) + '" autocomplete="off">';
   if (SH.err) h += '<div class="ng-err">' + esc(SH.err) + '</div>';
-  h += '<div class="ng-bs"><button type="button" class="ng-b go" data-ng-send="1"' + (SH.busy ? ' disabled' : '') + '>' + (SH.busy ? 'Sending…' : SH.kind === 'one' ? '🔔 Send nudge' : '🔔 Send ' + SH.groups.length + ' nudge' + (SH.groups.length === 1 ? '' : 's')) + '</button><button type="button" class="ng-b" data-ng-x="1">Cancel</button></div></div>';
+  h += '<div class="ng-bs"><button type="button" class="ng-b go" data-ng-send="1"' + (SH.busy ? ' disabled' : '') + '>' + (SH.busy ? 'Sending…' : SH.kind === 'one' ? '📌 Send follow-up' : '📌 Send ' + SH.groups.length + ' follow-up' + (SH.groups.length === 1 ? '' : 's')) + '</button><button type="button" class="ng-b" data-ng-x="1">Cancel</button></div></div>';
   return h;
 }
 function paintSheet(){
@@ -126,12 +128,14 @@ function paintSheet(){
 function open(id){
   var l = leadOf(id); if (!l || !staff()) return false;
   if (!assignee(l)) { assignPm(id); return false; }
+  if (!admin()) return false;   /* NUDGETEXT */
   SH = { kind: 'one', l: l, r: riskOf(l), note: '', busy: false, err: '' }; paintSheet(); return true;
 }
 function openAll(L){
+  if (!admin()) return false;   /* NUDGETEXT */
   var by = {}, groups = [];
   allPick(L || LASTL).forEach(function(z){ var k = low(assigneeEmail(z.l) || assignee(z.l)); if (!by[k]) { by[k] = { pm: assignee(z.l), list: [] }; groups.push(by[k]); } by[k].list.push(z); });
-  if (!groups.length) { toast('Every lead with a PM was nudged in the last 4 hours.'); return false; }
+  if (!groups.length) { toast('Every lead with a PM was followed up in the last 4 hours.'); return false; }
   SH = { kind: 'all', groups: groups, note: '', busy: false, err: '' }; paintSheet(); return true;
 }
 function post(body){
@@ -154,6 +158,7 @@ function go(){
   var note = s(SH.note).slice(0, NOTE_MAX); SH.busy = true; SH.err = ''; paintSheet();
   var body = SH.kind === 'one' ? { op: 'send', leadId: s(SH.l.id), note: note, lead: slim(SH.l) } : { op: 'all', note: note, items: [].concat.apply([], SH.groups.map(function(g){ return g.list.map(function(z){ return { leadId: s(z.l.id), lead: slim(z.l) }; }); })) };
   var kind = SH.kind;
+  try { if (admin() && W._gcNudge && typeof W._gcNudge.send === 'function') body.noText = true; } catch (e) {}   /* NUDGETEXT: the To-Do path texts the PM (one text, not two) */
   return post(body).then(function(j){
     if (!SH) return j;
     if (!j || !j.ok) {
@@ -164,8 +169,8 @@ function go(){
     return Promise.all(recs.map(keep)).then(function(){
       var td = todo(recs, note);
       SH = null; paintSheet(); repaint();
-      if (kind === 'one') toast('🔔 Nudge sent. ' + s(j.say) + (td ? ' · on ' + first(j.rec.to) + '’s To-Do' : ''));
-      else toast('🔔 ' + arr(j.people).length + ' PM' + (arr(j.people).length === 1 ? '' : 's') + ' nudged. ' + arr(j.people).map(function(p){ return s(p.say); }).join(' · ') + (arr(j.skipped).length ? ' · ' + j.skipped.length + ' left out' : ''));
+      if (kind === 'one') toast('📌 Follow-up sent. ' + s(j.say) + (td ? ' · on ' + first(j.rec.to) + '’s To-Do' : ''));
+      else toast('🔔 ' + arr(j.people).length + ' PM' + (arr(j.people).length === 1 ? '' : 's') + ' followed up. ' + arr(j.people).map(function(p){ return s(p.say); }).join(' · ') + (arr(j.skipped).length ? ' · ' + j.skipped.length + ' left out' : ''));
       return j;
     });
   });
@@ -191,7 +196,7 @@ function drawerHtml(l){
   var r = riskOf(l), btn = r ? rowBtn(l, r) : '', log = arr(l.lwNudgeLog).slice(-3).reverse();
   if (!btn && !log.length) return '';
   var h = '<div style="display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center">' + (r ? '<span style="font:700 12.5px Inter,Arial,sans-serif;color:#991b1b">🚨 ' + esc(r.k === 'nopm' || r.k === 'nopm24' ? 'No PM yet' : 'Not contacted — ' + ageOf(l, r)) + '</span>' : '') + btn + '</div>';
-  if (log.length) h += '<div style="font-size:12px;color:#475569;margin-top:4px">' + log.map(function(x){ return '🔔 ' + esc(first(x.by)) + ' nudged ' + esc(first(x.to)) + ' · ' + esc(agoLabel(now() - Date.parse(x.at))) + (x.note ? ' — “' + esc(x.note) + '”' : '') + (x.push === 'held' ? ' (quiet hours: ' + esc(x.heldUntil || '7 AM') + ')' : ''); }).join('<br>') + '</div>';
+  if (log.length) h += '<div style="font-size:12px;color:#475569;margin-top:4px">' + log.map(function(x){ return '📌 ' + esc(first(x.by)) + ' followed up with ' + esc(first(x.to)) + ' · ' + esc(agoLabel(now() - Date.parse(x.at))) + (x.note ? ' — “' + esc(x.note) + '”' : '') + (x.push === 'held' ? ' (quiet hours: ' + esc(x.heldUntil || '7 AM') + ')' : ''); }).join('<br>') + '</div>';
   return h;
 }
 var DOBS = null, BOBS = null;
@@ -217,7 +222,7 @@ if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', watchBody
 /* ── the PM's To-Do: the CRM's own 👉 Nudge To-Do (patch NUDGE, gc_office_tasks kind "nudge" — it stacks "×2" and clears itself when the
    lead's stage / PM changes). Only for those that patch lets give To-Dos (admins / the office); everyone else's nudge is the push + inbox card. */
 function todo(recs, note){
-  var N = W._gcNudge, full = false; try { full = typeof W._gcFullAccess === 'function' && !!W._gcFullAccess(); } catch (e) {}
+  var N = W._gcNudge, full = admin();   /* NUDGETEXT: admins only (the To-Do + the follow-up text come from patch NUDGE's send) */
   if (!N || typeof N.send !== 'function' || !full) return false;
   var d = new Date(now()), day = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2), n = 0;
   arr(recs).forEach(function(r){ try { if (N.send('lead', s(r.leadId), { reason: 'Call the customer', note: s(note), due: day })) n++; } catch (e) {} });

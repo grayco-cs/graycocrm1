@@ -10,6 +10,7 @@ function s(v){ return v == null ? '' : String(v).trim(); }
 async function act(body, who){
   const op = s(body.op) || 'status';
   let r;
+  if ((op === 'send' || op === 'all') && !who.admin) return { status: 403, out: { ok: false, error: 'Only an admin can send a follow-up.' } };   /* NUDGETEXT (owner 12/16: "only admin can nudge") — by role */
   if (op === 'send') r = await NG().send(body, who);
   else if (op === 'all') r = await NG().sendAll(body, who);
   else if (op === 'status') r = await NG().status(body);

@@ -67,7 +67,7 @@ ok(W0.log.length === 1 && W0.log[0].by === 'Alex Morgan' && W0.log[0].byEmail ==
 
 W0.now = NOW + 2 * 3600e3;
 r = await NG.send({ leadId: 'NG_A' }, WHO);
-ok(!r.ok && r.code === 429 && /Nudged 2h ago by Alex/.test(r.error) && W0.pushes.length === 1, 'at most one nudge per lead every 4 hours ("Nudged 2h ago")', r);
+ok(!r.ok && r.code === 429 && /Followed up 2h ago by Alex/.test(r.error) && W0.pushes.length === 1, 'at most one nudge per lead every 4 hours ("Nudged 2h ago")', r);
 const stt = await NG.status({ leadIds: ['NG_A', 'NG_B'] });
 ok(stt.last.NG_A && stt.last.NG_A.recent && !stt.last.NG_B, 'status: the last nudge per lead', stt);
 r = await NG.send({ leadId: 'NG_D' }, WHO);
@@ -110,7 +110,7 @@ const sp = W0.pushes.find(p => p.to === PM);
 ok(sp && /Alex is asking about 2 of your leads/.test(sp.payload.title) && /Sample Home A \(\d+ days\), Sample Home B \(\d+ (days|h)\)/.test(sp.payload.body) && /weekly check/.test(sp.payload.body), 'the PM\'s push lists their leads', sp && sp.payload);
 ok(W0.cards.length - nCards === 3 && r.skipped.some(x => x.leadId === 'NG_D' && x.why === 'no PM') && r.skipped.some(x => x.leadId === 'NG_E' && x.why === 'already contacted'), 'one inbox card per lead; the unassigned and the contacted leads are left out', r.skipped);
 r = await NG.sendAll({ items: [{ leadId: 'NG_A' }] }, WHO);
-ok(r.ok && !r.people.length && /nudged/.test(r.skipped[0].why), 'Nudge all again right away: left out (4 hours)', r.skipped);
+ok(r.ok && !r.people.length && /followed up/.test(r.skipped[0].why), 'Nudge all again right away: left out (4 hours)', r.skipped);
 
 /* the inbox card on the server: Call / Mark contacted data; gone once contacted; the 5-minute ping skips it */
 const it = { key: W0.cards[0].key, title: W0.cards[0].title, sub: W0.cards[0].sub, raw: { kind: 'lead_nudge', createdAt: W0.cards[0].createdAt, risk: 'medium', meta: W0.cards[0].meta } };
@@ -188,8 +188,8 @@ if (H) {
     await sev(A, () => { try { localStorage.setItem('gc_co_leads_all', '1'); } catch (e) {} window._setView('leads'); });
     await H.waitFor(A, () => !!document.querySelector('#gc-lw-card [data-ng-open]'), null, 20000);
     const card = await sev(A, () => { const c = document.getElementById('gc-lw-card'); const b = id => { const x = c.querySelector('[data-lw-row="' + id + '"]'); return x ? (x.querySelector('[data-ng-open],[data-ng-assign],[data-ng-done]') || {}).textContent || '' : null; }; return { A: b('NG_A'), B: b('NG_B'), C: b('NG_C'), D: b('NG_D'), E: b('NG_E'), all: (c.querySelector('[data-ng-all]') || {}).textContent || '' }; });
-    ok(card.A === '🔔 Nudge Sam' && card.C === '🔔 Nudge Dana' && card.D === '👤 Assign PM' && card.E === null, 'rows: "🔔 Nudge Sam" / "🔔 Nudge Dana"; the unassigned lead: "👤 Assign PM"; the contacted lead is not on the card', card);
-    ok(card.all === '🔔 Nudge all (3)', 'the header: "🔔 Nudge all (3)"', card.all);
+    ok(card.A === '📌 Follow up – Sam' && card.C === '📌 Follow up – Dana' && card.D === '👤 Assign PM' && card.E === null, 'rows (NUDGETEXT wording): "📌 Follow up – Sam" / "📌 Follow up – Dana"; the unassigned lead: "👤 Assign PM"; the contacted lead is not on the card', card);
+    ok(card.all === '📌 Follow up all (3)', 'the header: "📌 Follow up all (3)"', card.all);
     await shot(A, '1_leads_at_risk', '#gc-lw-card');
     await sev(A, () => document.querySelector('#gc-lw-card [data-ng-open="NG_A"]').click());
     await H.waitFor(A, () => !!document.getElementById('gc-ng-note'), null, 5000);
@@ -199,9 +199,9 @@ if (H) {
     await shot(A, '2_nudge_sheet');
     await sev(A, () => document.querySelector('#gc-ng [data-ng-send]').click());
     const toast = await H.waitFor(A, () => { const t = document.getElementById('gc-ng-toast'); return t && !document.getElementById('gc-ng') ? t.textContent : ''; }, null, 10000);
-    ok(/Nudge sent\. Sam got a phone notification/.test(toast) && PUSH.length === 1 && PUSH[0].to === PM && /Customer called the office again/.test(PUSH[0].payload.body) && CARDS.length === 1, 'Send: Sam gets the push + the inbox card; the toast says so', { toast, PUSH });
+    ok(/Follow-up sent\. Sam got a phone notification/.test(toast) && PUSH.length === 1 && PUSH[0].to === PM && /Customer called the office again/.test(PUSH[0].payload.body) && CARDS.length === 1, 'Send: Sam gets the push + the inbox card; the toast says so', { toast, PUSH });
     const done = await H.waitFor(A, () => { const x = document.querySelector('#gc-lw-card [data-lw-row="NG_A"] [data-ng-done]'); return x ? x.textContent : ''; }, null, 8000);
-    ok(done === '🔔 Nudged just now', 'the row now says "Nudged just now" (no second nudge for 4 hours)', done);
+    ok(done === '📌 Followed up just now', 'the row now says "Nudged just now" (no second nudge for 4 hours)', done);
     const saved = await (async () => { for (let i = 0; i < 40; i++) { const l = (H.cget('leads') || []).find(x => x.id === 'NG_A'); if (l && l.lwNudge) return l; await sleep(300); } return null; })();
     ok(saved && saved.lwNudge.by === 'Alex Morgan' && saved.lwNudge.to === 'Sam Rivera' && saved.lwNudge.note === 'Customer called the office again' && saved.lwNudgeLog.length === 1 && !saved.contactedAt && !(saved.activity || []).length, 'logged on the lead (who, when, to whom, the note) — and the lead is still "not contacted"', saved && saved.lwNudge);
     const again = await sev(A, () => fetch('/.netlify/functions/lead-nudge', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'send', leadId: 'NG_A' }) }).then(r => r.status));
@@ -223,7 +223,7 @@ if (H) {
     await sev(A, t => { window.__GC_LW_NOW__ = t; window._gcLeadsHub.open('NG_A'); }, SNOW.t);
     await H.waitFor(A, () => !!document.querySelector('#gcl-drawer [data-ng-box] [data-ng-open="NG_A"]'), null, 10000);
     const box = await sev(A, () => document.querySelector('#gcl-drawer [data-ng-box]').innerText);
-    ok(/🚨 Not contacted/.test(box) && /Nudge Sam/.test(box) && /Alex nudged Sam · 7h ago — “Customer called the office again”/.test(box), 'the lead page: the button under "Assigned to" and the nudge log', box);
+    ok(/🚨 Not contacted/.test(box) && /Follow up – Sam/.test(box) && /Alex followed up with Sam · 7h ago — “Customer called the office again”/.test(box), 'the lead page: the button under "Assigned to" and the nudge log', box);
     await sev(A, () => document.querySelector('#gcl-drawer [data-ng-open="NG_A"]').click());
     await H.waitFor(A, () => !!document.getElementById('gc-ng-note'), null, 5000);
     const q = await sev(A, () => (document.querySelector('#gc-ng .ng-q') || {}).textContent || '');
@@ -232,7 +232,7 @@ if (H) {
     await sev(A, () => document.querySelector('#gc-ng [data-ng-send]').click());
     const qt = await H.waitFor(A, () => { const t = document.getElementById('gc-ng-toast'); return t && !document.getElementById('gc-ng') ? t.textContent : ''; }, null, 10000);
     ok(/Quiet hours — Sam will get it at 7 AM/.test(qt), 'after sending: "Quiet hours — Sam will get it at 7 AM"', qt);
-    await H.waitFor(A, () => /Nudged just now/.test((document.querySelector('#gcl-drawer [data-ng-box]') || {}).innerText || ''), null, 8000);
+    await H.waitFor(A, () => /Followed up just now/.test((document.querySelector('#gcl-drawer [data-ng-box]') || {}).innerText || ''), null, 8000);
     await shot(A, '5_lead_page_nudged', '#gcl-drawer [data-ng-box]');
     await sev(A, () => { try { window._gcLeadsHub.close(); } catch (e) {} });
 
