@@ -2144,6 +2144,7 @@ function watch(){
   dsPaint();   /* patch DOCSUPER: 🗄 Show archived */
   rcPaint();   /* patch PORTALFIX */
   try { if (W._gcDocShare) W._gcDocShare.paintDocs(); } catch (e) { warn(e); }   /* patch DOCSHARE: who sees each document */
+  try { if (W._gcSignedRep) W._gcSignedRep.tick(); } catch (e) { warn(e); }   /* patch SIGNEDREP: a signed copy replaces its unsigned twin (local data) */
   wrapSet();
   try { var n = items().map(function(x){ return x.id + ':' + waitingFiles(x.b).length; }).join('|'); if (n !== sig) { sig = n; fresh(); } } catch (e) { warn(e); }
 }
