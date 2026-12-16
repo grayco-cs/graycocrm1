@@ -328,6 +328,33 @@ async function fileUrl(who, body, ctx){
   /* patch PDFOPEN: url opens (the file store shows a PDF inline); downloadUrl is the same signed link served as an attachment */
   return { ok: true, file: { name: name, type: type, size: pr.size || Number(f.size) || 0, url: inlineOk ? one.dataUrl : dl, downloadUrl: dl, inline: inlineOk, expiresIn: SIGN_SECS } };
 }
+/* patch DLFIX-DRIVE (owner 12/16): a Drive plan link a sub tapped — { open } when anyone-with-the-link can open it (marked public ✓ by the
+   office / an admin, or a live check without a Google sign-in finds it open — then it is marked and its 🔗 card closes); else { open: false }
+   and the bid site's own PDF copy of it when there is one (_lib/drivepdf.js), so the sub never meets Google's sign-in wall. Only a link on
+   the sub's own view of a job they may open; GrayCo staff: always { open } (they sign in to Google). */
+async function linkState(who, body, ctx){
+  const jobId = s(body.jobId), url = s(body.url);
+  if (!okId(jobId) || !/^https:\/\//.test(url)) throw Fail(404, 'No such link.');
+  const DPUB = require('./_lib/drivepublic.js');
+  if (!DPUB.isDrive(url)) return { ok: true, open: true };
+  if (who.isAdmin) return { ok: true, open: true };
+  needSub(who, true);
+  const sc = ctx.scope || (ctx.scope = await subScope(who)); if (!sc.jobs[jobId]) throw Fail(404, 'No such link.');
+  const job = sc.jobs[jobId].data, tr = who.profile && Array.isArray(who.profile.trades) ? who.profile.trades : [];
+  const v = who.isSupplier ? supplierJobView(job) : subJobView(job, tr);
+  if (!arr(v.plansLinks).some(function(l){ return s(l && l.url) === url; })) throw Fail(404, 'No such link.');
+  if (await DPUB.isPublic(url).catch(function(){ return false; })) return { ok: true, open: true };
+  const fid = require('./_lib/driveopen.js').fileIdOf(url);
+  let copy = null;
+  try { const it = subPlans(await plansOf(jobId), job).find(function(f){ return f && f.drive && s(f.drive.srcId) === s(fid) && s(f.fileRef); }); if (it) copy = { name: s(it.name).slice(0, 200), fileRef: s(it.fileRef) }; } catch (e) { copy = null; }
+  const ck = await Promise.race([DPUB.check(url), new Promise(function(r){ setTimeout(function(){ r({ open: null, why: 'slow' }); }, 4000); })]);
+  if (ck.open === true) {
+    try { await DPUB.D.ledgerPut({ key: DPUB.keyOf(url), url: url, state: 'public', at: new Date().toISOString(), by: 'link check' }); await DPUB.D.resolve(DPUB.keyOf(url), 'opens for anyone with the link (checked)', 'GrayCo'); } catch (e) {}
+    return { ok: true, open: true };
+  }
+  if (ck.open === null && !copy) return { ok: true, open: true, unsure: true };   /* could not tell (Google slow): let them try the link itself */
+  return { ok: true, open: false, shared: false, copy: copy };
+}
 function PDL(){ return require('./_lib/plandl.js'); }
 /* patch PLANDL: the first bytes of a stored file (bucket subportal-files) — { missing, size, type, sniff } */
 async function probeFile(ref){
@@ -4963,6 +4990,7 @@ async function spHandler(event) {
     }
     if (action === 'plans-zip') return J(200, await plansZip(who, body, ctx));
     if (action === 'scope-pack') return J(200, await scopePack(who, body, ctx));   /* patch PLANTAKEOFF: ⬇ Scopes */
+    if (action === 'link-state') return J(200, await linkState(who, body, ctx));   /* patch DLFIX-DRIVE: may a sub open this Drive link yet? */
     if (action === 'file-url') return J(200, await fileUrl(who, body, ctx));   /* patch BIDFORM: one file's link — 404 for a file the person may not open */   /* patch SUBFLOW: ⬇ All plans (ZIP) */
     if (action === 'addendum-post') {   /* patch SUBFLOW: 📎 Post addendum on the bid site — the CRM's own rule and code (bid-hub op addendum: who may, the number, the e-mail on ✅ Approvals / held in ⏸) */
       if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });
@@ -5126,7 +5154,8 @@ exports._hub = { storagePut: function(){ return storagePut.apply(null, arguments
   requestPlans, planReqAct, planReqsFor, notifyPlanRequests, subReqView, planReqContacts, planAskContacts, subPlanContact, subPlanGate, requestJobPlans, jobPlanReqState, subBoss: async function(ctx){ return (await spCtx(ctx || {})).isBoss; }, SP_OFFICE, prOpen, plansCount, pmShown };   /* patch PLANREQ */   /* patch SYS2: + the Q&A save, the sub view, plans · patch SUBBIDS: + subScope / signAll / isDraft (the sub portal's 📋 Jobs to bid) */
 exports._hub.bidmanual = { bmRole, bmAccount, bmCustomer, bidParts, bidManual, bidInvite, bmInviteSend, bmLinkSignup, bmQuotePo, bidManualEdit, bidManualWithdraw, bidManualGone, bmGone };   /* patch BIDMANUAL */
 exports._hub.tkStaffView = tkStaffView;   /* patch SUBTKVIEW */
-exports._hub.clientError = function(body, event, whoId){ return clientError(body, event, whoId); };   /* patch DLFIX: the GrayCo portal's failed downloads → the same error log + digest (kind 'download') */
+exports._hub.clientError = function(body, event, whoId){ return clientError(body, event, whoId); };
+exports._hub.linkState = function(who, body, ctx){ return linkState(who, body, ctx); };   /* patch DLFIX-DRIVE: the GrayCo portal's Drive links */   /* patch DLFIX: the GrayCo portal's failed downloads → the same error log + digest (kind 'download') */
 exports._hub.whoAmI = whoAmI;   /* patch SUBREVIEW: the portal's "open signed in" from the bid site checks the same sign-in rules */
 exports._hub.subReplyIn = subReplyIn;   /* patch SUBREPLY */
 exports._hub.pendingBidder = pendingBidder;   /* patch PORTALOPEN */

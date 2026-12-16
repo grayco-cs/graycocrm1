@@ -658,8 +658,20 @@ function zipBtn(j){
       function(e){ busy(b, false); b.textContent = t('sfZip'); if (w) try { w.close(); } catch (x2) {} dlFail({ name: t('sfZip').replace(/^[^\w]+/, ''), jobId: j.id, retry: function(){ b.click(); }, reason: (e && e.message) || 'zip', call: 'p-bid-zip' }); }); } } });   /* patch DLFIX */
   return h('div', { class: 'row', style: 'justify-content:flex-start;margin:6px 0' }, [b]);
 }
+/* patch DLFIX-DRIVE (owner 12/16): a Google Drive plan link → asked first (p-link-state): shared → it opens; not shared yet → the bid site's PDF copy
+   when there is one, else "This file is a Google Drive link that isn't shared yet — message <estimator> / <PM>" + 💬 Message them (never
+   Google's sign-in wall). The window opens inside the tap (iOS Safari). */
+function driveGo(j, l){
+  var w = null; try { w = window.open('', '_blank'); } catch (e) { w = null; }
+  dlTwice(function(){ return api('p-link-state', { jobId: j.id, url: l.url }); }).then(function(r){
+    if (r && r.open) { if (w) { try { w.location.href = l.url; return; } catch (e) {} } var a = h('a', { href: l.url, target: '_blank', rel: 'noopener' }); document.body.appendChild(a); a.click(); a.remove(); return; }
+    if (w) try { w.close(); } catch (e) {}
+    if (r && r.copy && r.copy.fileRef) { pfileGo(j.id, r.copy.fileRef, true, r.copy.name || l.label); return; }
+    dlFail({ name: l.label || 'Google Drive link', jobId: j.id, drive: true, retry: function(){ driveGo(j, l); }, reason: 'drive link not shared', call: 'p-link-state' });
+  }, function(){ if (w) { try { w.location.href = l.url; } catch (e) {} } });
+}
 function planLinks(j){
-  var a = (j.plansLinks || []).map(function(l){ return h('a', { href: l.url, target: '_blank', rel: 'noopener', 'data-planlink': '1', title: l.url, text: '🔗 ' + l.label }); });
+  var a = (j.plansLinks || []).map(function(l){ var drive = /^https:\/\/(drive|docs)\.google\.com\//i.test(String(l.url || '')); return h('a', { href: l.url, target: '_blank', rel: 'noopener', 'data-planlink': '1', title: l.url, text: '🔗 ' + l.label, on: drive ? { click: function(ev){ ev.preventDefault(); driveGo(j, l); } } : null }); });
   return a.length ? h('div', { class: 'bidlinks' }, a) : null;
 }
 function loadBids(force){

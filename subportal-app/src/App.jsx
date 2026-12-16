@@ -11,7 +11,7 @@ import {
 // Records and files go through the portal's server function (it filters what each person sees)
 import { sget as _sget, sset as _sset, sdel as _sdel, sloadMany, COLLECTIONS, openFile, isPdfFile, uploadDataUrl,
   saveGeneration, savesPending, setSaveErrorHandler, rememberLoaded, uploadBlob, lastSaveError, bigPrefetch, bigOk, expandBig, planTag } from './storage.js';
-import { setPageViewer, setInfoHandler } from './storage.js';   // patch PREVIEWFIX
+import { setPageViewer, setInfoHandler, openDriveLink } from './storage.js';   // patch PREVIEWFIX   // patch DLFIX-DRIVE: openDriveLink
 import { viewInPage } from './inview.js';   // patch PREVIEWFIX: 📄 Open on a phone → the in-page viewer
 import { authToken, signIn as authSignIn, signUp as authSignUp, signOut as authSignOut, changePassword as authChangePw,
   checkPassword, reportError, getCurrentUser, inviteInfo as fetchInviteInfo, requestPasswordReset, takeRecoveryFromUrl, takeHandoffFromUrl, portalHandoffUrl, api, keepSignedIn, onSignedOut, hasSession } from './auth.js';
@@ -3087,7 +3087,7 @@ function DocPills({ t, job, onPick, compact }) {
   return (
     <div data-docpills="1" style={{ display: 'flex', flexWrap: 'wrap', gap: compact ? 6 : 10, margin: compact ? '0 0 12px' : '0 0 20px' }}>
       {gs.map(g => g.kind === 'link'
-        ? <a key={g.key} data-pill="link" href={g.url} target="_blank" rel="noopener noreferrer" style={pill} onMouseEnter={hov} onMouseLeave={out} onClick={e => e.stopPropagation()}>🔗 {label(g)} ↗</a>
+        ? <a key={g.key} data-pill="link" href={g.url} target="_blank" rel="noopener noreferrer" style={pill} onMouseEnter={hov} onMouseLeave={out} onClick={e => { e.stopPropagation(); openDriveLink(e, g.url, g.label, job && job.id); }}>🔗 {label(g)} ↗</a>
         : <button key={g.key} type="button" data-pill={g.kind === 'addendum' ? 'add' + g.num : g.kind} style={pill} onMouseEnter={hov} onMouseLeave={out}
             title={(g.files.length + (g.addFiles ? g.addFiles.length : 0)) + (t === T.es ? ' archivo(s)' : ' file(s)')}
             onClick={e => { if (onPick) { e.stopPropagation(); onPick(g); } }}>
@@ -4931,7 +4931,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {job.plansLinks.map((l, i) => (
                   <div key={l.id || i} data-planlink={i} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <a href={l.url} target="_blank" rel="noopener noreferrer" style={{ display: 'flex', gap: 8, alignItems: 'center', color: styles.accent, fontWeight: 600, textDecoration: 'none', fontSize: 14 }}>
+                  <a href={l.url} target="_blank" rel="noopener noreferrer" data-planlink-a={i} onClick={e => { if (!isAdmin) openDriveLink(e, l.url, l.label, job.id); }} style={{ display: 'flex', gap: 8, alignItems: 'center', color: styles.accent, fontWeight: 600, textDecoration: 'none', fontSize: 14 }}>
                     🔗 {t.openPlans || 'Open plans'} ↗ — {l.label || t.openLink}{l.version ? ` · ${t.versionL} ${l.version}` : ''}{l.date ? ` · ${new Date(l.date + 'T12:00:00').toLocaleDateString(dloc())}` : ''}
                   </a>
                   {isAdmin && <span data-linkvis={i} style={{ fontSize: 12, fontWeight: 600, color: '#6b7280' }}>{svPlanSet(l) ? Ls('👁 Subs see this plan set', '👁 Los subs ven este juego de planos') : Ls('🔒 GrayCo only — subs never see plan-room links', '🔒 Solo GrayCo — los subs nunca ven los enlaces de plan room')}</span>}   {/* patch NOLINKS */}

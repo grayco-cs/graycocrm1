@@ -14,6 +14,7 @@ exports.handler = async function(event){
     try { const r = await SP.getRow('jobs', id); if (!r || !r.data) { out.push({ id, ok: false, why: 'no job' }); continue; }
       const res = await DP.ensure(r.data, { deps: D, budgetMs: 12 * 60e3, leaseMs: 14 * 60e3, force: /posted/.test(String(b.why || '')) });
       out.push({ id, ok: res.ok, copied: res.copied || 0, refused: (res.refused || []).length, more: !!res.more });
+      if (/posted/.test(String(b.why || ''))) { try { const V = require('./_lib/subvis.js'); await require('./_lib/drivepublic.js').queue((r.data.plansLinks || []).filter(l => l && V.visible(l, 'link')), { where: String(r.data.title || r.data.name || ''), jobId: id }); } catch (e) {} }   /* patch DLFIX-DRIVE: still private → 🔗 card for admin + office */
     } catch (e) { out.push({ id, ok: false, why: String(e && e.message || e).slice(0, 120) }); }
   }
   try { console.log('[drivepdf]', JSON.stringify(out)); } catch (e) {}

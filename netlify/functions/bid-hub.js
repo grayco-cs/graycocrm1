@@ -266,6 +266,22 @@ async function driveOpen(job, who){
     if (did.length || bad.length) await SP.upsertRows([SP.rowFor('jobs', job)], who.email); } catch (e) {} }
   return res.filter(r => r.opened || !r.ok).map(r => ({ label: r.label, opened: !!r.opened, why: r.ok ? '' : s(r.why) }));
 }
+/* patch DLFIX-DRIVE (owner 12/16): the job's Drive links subs may see that anyone-with-the-link can't open → ONE ✅ Approvals / 🔔 card per link
+   for the admin + office roles (_lib/drivepublic.js; no text, no e-mail). At most 3.5 s here — the background copy run (drivepdf-background)
+   asks again with time to spare, and the same link never makes a second card. */
+async function drivePublicAsk(job, who){
+  try { const V = require('./_lib/subvis.js'), links = arr(job && job.plansLinks).filter(l => l && V.visible(l, 'link'));
+    if (!links.some(l => require('./_lib/drivepublic.js').isDrive(l.url))) return null;
+    return await Promise.race([require('./_lib/drivepublic.js').queue(links, { where: s(job.title || job.name), jobId: s(job.id), by: s(who && who.email) }), new Promise(r => setTimeout(() => r(null), 3500))]);
+  } catch (e) { return null; }
+}
+/* patch DLFIX-DRIVE: the CRM's 🔗 Drive links block — the waiting cards, and ✅ Done (checks the link again; still private → stays open). Admin / office only. */
+async function drivePub(who, b){
+  if (!who.admin && !who.office) return { code: 403, error: 'Only an admin or the office.' };
+  const DP = require('./_lib/drivepublic.js');
+  if (b.done) { const h = await DP.done(s(b.done), who); return { ok: true, public: !!h.public, still: !!h.stillPrivate, said: h.said || h.error || '', waiting: await DP.waiting() }; }
+  return { ok: true, waiting: await DP.waiting(), steps: DP.STEPS };
+}
 function cleanLinks(v){ return arr(v).filter(x => x && /^https?:\/\/\S+$/i.test(s(x.url))).map(x => ({ url: s(x.url).slice(0, 1000), label: s(x.label).slice(0, 120) || 'Plans' })).slice(0, 20); }
 /* patch BIDFORM (owner 12/8): bid forms are staff only. Who among staff sees them: Owners, executives, the office, estimators — and a PM (or
    anyone else) only when on that lead / job (posterRole 'pm' / 'poster'). By role, never a name. The 🔒 / 👁 toggle: Owners / estimators. */
@@ -462,6 +478,7 @@ async function postjob(who, b){
   if (copied.length || arr(job.plansLinks).length) { try { await SP.notifyPlanRequests(job.id); } catch (e) {} }   /* patch PLANREQ */
   const drive = await driveOpen(job, who);   /* patch DRIVEOPEN */
   try { await require('./_lib/drivepdf.js').onPosted(job); } catch (e) {}   /* patch PLANTAKEOFF: its Drive links → PDF copies for subs (background) */
+  await drivePublicAsk(job, who);   /* patch DLFIX-DRIVE: a Drive link subs can't open yet → 🔗 card for admin + office */
   let apR = null; if (apAt) { try { apR = await APOST().after(asgBefore, job, apPoster, JASG_OPTS); } catch (e) { apR = null; } }   /* patch ADMINPOST */
   if (!APOST().onPortal(asgBefore) && APOST().onPortal(job)) { try { await require('./_lib/subgroups.js').onPosted(job, who); } catch (e) {} }   /* patch SUBGROUPS2: auto-invite — nothing unless an Admin switched it on */
   try { await JASG().bidJob(asgBefore, job, who, Object.assign({}, JASG_OPTS, apR && apR.skip ? { skip: apR.skip } : {})); } catch (e) {}   /* patch ASSIGNNOTE: the PM / estimator put on it here → their 🔔 notice (+ a work-hours text), once (ADMINPOST: not twice) */
@@ -1383,6 +1400,7 @@ async function plans(who, b){
     let told = 0; try { told = await SP.notifyPlanRequests(job.id); } catch (e) {}   /* patch PLANREQ: whoever asked for plans hears */
     const drive = await driveOpen(job, who);   /* patch DRIVEOPEN */
     try { await require('./_lib/drivepdf.js').onPosted(job); } catch (e) {}   /* patch PLANTAKEOFF: the new Drive link → a PDF copy for subs */
+    await drivePublicAsk(job, who);   /* patch DLFIX-DRIVE */
     return { ok: true, told, drive: drive.length ? drive : undefined };
   }
   const link = arr(job.plansLinks).find(x => x && x.id === ref);
@@ -1911,6 +1929,7 @@ async function bhHandler(event){
     let b; try { b = JSON.parse(event.body || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
     let r;
     if (b.op === 'linkcheck') r = await linkCheck(b);   /* patch DRIVECHECK */
+    else if (b.op === 'drivepub') r = await drivePub(who, b);   /* patch DLFIX-DRIVE */
     else if (b.op === 'invite') r = who.canInviteSubs ? await invite(who, b) : { code: 403, error: SAY_INV };
     else if (b.op === 'visibility') r = await visibility(who, b);
     else if (b.op === 'award') r = await award(who, b);
@@ -1991,3 +2010,4 @@ exports._test.queueNotice = queueNotice;   /* patch PSOFFER: "Notify them" about
 exports._ops = { postjob, addendum };   /* patch PPLOGIN: 📢 Ready to post (bid-inbox) posts through the same postjob / addendum */
 exports._test.mayTakeoffs = mayTakeoffs;   /* patch SUBTKVIEW (tests) */
 exports._test.linkCheck = linkCheck;   /* patch DRIVECHECK (tests) */
+exports._test.drivePublicAsk = drivePublicAsk; exports._test.drivePub = drivePub;   /* patch DLFIX-DRIVE (tests) */

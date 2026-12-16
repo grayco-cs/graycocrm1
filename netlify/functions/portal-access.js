@@ -2034,6 +2034,12 @@ async function partnerAction(action, body, ctx){
   if (action === 'p-sched-req') return SY().partner(ctx, body, syDeps(ctx.data));   /* patch SCHEDSYNC */
   if (action === 'p-sched') return SSCH().partner(ctx, body, schedDeps(ctx.data));   /* patch SUBSCHED: 📅 My schedule for this job (list / save / cancel) */
   if (action === 'p-textopt') return pTextOpt(ctx, body);   /* patch SCHEDREVIEW: 📱 "Text me schedule reminders" — the sub's own opt-in */
+  if (action === 'p-link-state') {   /* patch DLFIX-DRIVE: may this sub open a bid job's Drive link yet (else the PDF copy / the "not shared yet" box) */
+    const jobId = bidJobId(body.jobId); if (!jobId) throw Fail(400, 'Pick a job.');
+    const c = await bidCtx(sub);
+    if (!c.linked || !c.approved || !c.sc.jobs[jobId]) throw Fail(403, 'That job is not open to you.');
+    return HUB().linkState(c.who, { jobId: jobId, url: s(body.url) }, { scope: c.sc });
+  }
   if (action === 'p-bid-file') return pBidFile(sub, body);   /* patch PLANDLHOT: one plan / scope / addendum file — a fresh link on every tap */
   if (action === 'p-bid-zip') return pBidZip(sub, body);   /* patch SUBFLOW: ⬇ All plans (ZIP) */
   if (action === 'p-plan-request') return pPlanRequest(ctx, body);   /* patch SUBPLANS: 📄 Request plans on an awarded job with none shared */
