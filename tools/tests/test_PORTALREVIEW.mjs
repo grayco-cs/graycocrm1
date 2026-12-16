@@ -64,7 +64,7 @@ ok(row('portal_gate_queue').defaultOn === true, 'A4a "New portal items → Appro
 ok(row('portal_invite_email').defaultOn === false && /go-live|Jan 1/.test(row('portal_invite_email').desc), 'A4b the new-job link e-mail is registered, OFF until the go-live');
 ok(row('weekly_update').defaultOn === false && row('portal_docs_notice').defaultOn === false, 'A4c weekly customer update and "something new in your portal" e-mails OFF');
 const GL = require(path.join(FN, '_lib/golive.js'));
-ok(GL.SWITCH.includes('portal_invite_email') && !GL.SWITCH.includes('weekly_update') && GL.SWITCH_OFF.includes('portal_docs_notice'), 'A4d go-live turns the link e-mail ON, leaves the weekly update OFF, keeps the docs e-mail OFF');
+ok(!GL.SWITCH.includes('portal_invite_email') && GL.SWITCH_OFF.includes('portal_invite_email') && !GL.SWITCH.includes('weekly_update') && GL.SWITCH_OFF.includes('portal_docs_notice'), 'A4d go-live (GOLIVESCOPE 12/16) leaves the link e-mail OFF (the welcome carries the link), the weekly update OFF, the docs e-mail OFF');
 void def;
 
 console.log('A5 the CRM page patch');

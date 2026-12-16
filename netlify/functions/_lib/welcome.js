@@ -891,6 +891,10 @@ function archiveOld(st, t, o){
 }
 /* one item → { ok, skip, text, email, why, body, link, how } */
 async function deliver(it, data){
+  /* patch GOLIVESCOPE (owner 12/16): after go-live only the welcome itself goes to customers by itself (a trial) — the automatic
+     appointment notices, new-time / cancelled texts, the 1-hour reminder and the "new project" text stay held (portal / by hand).
+     A staff member's own send (auto: false) is never blocked. */
+  if (it.auto) { let tb = false; try { tb = require('./golive.js').trialBlocks(it.kind); } catch (e) {} if (tb) return { ok: false, skip: true, why: require('./golive.js').TRIAL_SAY }; }
   const pz = await _D.pause();
   /* patch APPTWELCOME: in data-entry mode only the exempt first-appointment welcome goes (flag really on, not unreadable; not killed) */
   const pass = pz.paused && !!it.pausePass && it.kind === 'welcome' && !!pz.real && (it.waJob ? waOn() : !apptWelcomeOff());   /* WELCOMEAPPR: a job welcome (→ an approval card) */
