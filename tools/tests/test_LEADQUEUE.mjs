@@ -90,8 +90,10 @@ ok('B2 the second PM: "Already taken — Demo PM has it"', /Already taken — De
 ok('B3 the lead is still Demo PM’s (never two)', INBOX.find(x => x.id === 'LI-q1').pm === 'Demo PM' && OPS.filter(o => o.op === 'take' && o.id === 'LI-q1').length === 2);
 ok('B4 the taken lead left his list too', await H.waitFor(P2, () => ![...document.querySelectorAll('#gclq-panel .gclq-row')].some(r => /Quill/.test(r.innerText)), null, 5000));
 /* no timer calling the cloud: idle for 15 s → no more list reads */
-const n0 = P2.fn.filter(f => f.name === 'bid-inbox').length; await H.sleep(15000);
-ok('B5 no timer reads the list while the page sits (only on open / click)', P2.fn.filter(f => f.name === 'bid-inbox').length === n0, P2.fn.filter(f => f.name === 'bid-inbox').length - n0);
+/* the sub-bid board's own poll (bid-inbox?subbids=1, another patch) is not a lead-list read */
+const lqReads = () => P2.fn.filter(f => f.name === 'bid-inbox' && !(f.query && f.query.subbids)).length;
+const n0 = lqReads(); await H.sleep(15000);
+ok('B5 no timer reads the list while the page sits (only on open / click)', lqReads() === n0, lqReads() - n0);
 await P2.close();
 
 /* ════ C. an estimator on a phone; the office ════ */
