@@ -70,6 +70,9 @@ const _D = {
   gmail: () => require('./gmail.js'),
   fromEmail: mail => WI().fromEmail(mail),
   /* LSADIRECT (owner 11/19): the number / a recording / the transcript reached an LSA lead after its text → one short follow-up text */
+  /* LSATEXT2: the admin-role people (by role) and the in-CRM 🔔 (stafftext.js) for a failing sync */
+  admins: async () => { const P = await require('./smsalert.js')._D.people(); return require('./owners.js').admins(arr(P && P.users), arr(P && P.staff)).map(x => low(x.email)).filter(Boolean); },
+  bell: (emails, o) => require('./stafftext.js').bell(emails, o),
   followUp: async ids => { const out = []; for (const id of [].concat(ids || []).filter(Boolean).slice(0, 10)) { try { out.push(await require('./smsalert.js').lsaFollowUp(id)); } catch (e) { out.push({ error: s(e && e.message) }); } } return out; }
 };
 async function fu(ids){ try { const l = [].concat(ids || []).filter(Boolean); return l.length ? await _D.followUp(l) : []; } catch (e) { return []; } }
@@ -400,9 +403,27 @@ async function run(o){
   if (txOn) { try { out.transcribe = await transcribePending(3); } catch (e) { out.transcribe = { error: clip(e && e.message, 200) }; } }
   /* WKSTALE: both switches OFF → nothing ran: "held", and the last real run stays the one the CRM shows (no state written) */
   if (!syncOn && !txOn) { try { await require('./automations.js').held('lsa_sync', null); } catch (e) {} out.held = 'lsa_sync'; return out; }
-  await _D.kvCas(STATE_KEY, v => Object.assign(obj(v), { seen: state.seen || obj(obj(v).seen), last: { at: out.at, api: out.api || null, mail: out.mail ? { ok: out.mail.ok, why: out.mail.why || '', read: out.mail.read || 0, filed: out.mail.filed || 0 } : null, calls: out.calls || null, transcribe: out.transcribe || null } })).catch(() => {});
+  /* LSATEXT2 (owner 12/16): a silent failure is how an LSA call went unnoticed — a connection missing or failing → ONE admin 🔔 a day
+     with the reason (never a text) */
+  let failDay = s(state.failDay); try { const why = syncProblems(out); if (syncOn && why.length) { const day = ctDay(_D.now());
+    if (failDay !== day) { const em = await _D.admins(); if (em.length) { await _D.bell(em, { kind: 'a_system', key: 'lsasync|' + day, title: '⚠ Google LSA calls → leads is not fully working', body: clip(why.join(' · '), 230), link: (_D.env('CRM_URL') || 'https://crm.grayco-cs.com').replace(/\/+$/, '') + '/#marketing' }); failDay = day; out.failBell = day; } } } } catch (e) {}
+  await _D.kvCas(STATE_KEY, v => Object.assign(obj(v), { failDay: failDay || undefined, seen: state.seen || obj(obj(v).seen), last: { at: out.at, api: out.api || null, mail: out.mail ? { ok: out.mail.ok, why: out.mail.why || '', read: out.mail.read || 0, filed: out.mail.filed || 0 } : null, calls: out.calls || null, transcribe: out.transcribe || null } })).catch(() => {});
   return out;
 }
+
+/* LSATEXT2: why the sync is not fully working, in words ([] = fine) */
+const WHY = { not_configured: 'Google Ads API not set up (developer token / OAuth client missing in Netlify)', not_connected: 'Google Ads not connected (Marketing → 📈 Ads hub → Connect)',
+  no_customer: 'no Google Ads customer ID', gmail_not_set_up: 'the LSA mailbox cannot be read (GOOGLE_SA_EMAIL / GOOGLE_SA_KEY not set)', no_lsa_mailbox: 'no LSA mailbox (LSA_MAILBOX or Owner 1)' };
+function syncProblems(out){
+  const l = [], a = obj(out.api), m = obj(out.mail);
+  if (out.api && !a.ok) l.push('Google Ads: ' + (WHY[a.why] || clip(a.error || a.why || 'failed', 120)));
+  if (out.api && arr(a.errors).length) l.push('Google Ads error: ' + clip(arr(a.errors)[0], 120));
+  if (out.mail && !m.ok) l.push('Mailbox: ' + (WHY[m.why] || clip(m.error || m.why || 'failed', 120)));
+  else if (out.mail && m.error) l.push('Mailbox error: ' + clip(m.error, 120));
+  if (out.calls && obj(out.calls).error) l.push('Call log: ' + clip(out.calls.error, 120));
+  return l;
+}
+function ctDay(ms){ try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); } catch (e) { return new Date(ms - 6 * 3600e3).toISOString().slice(0, 10); } }
 
 /* what the lead card shows (call-recording.js ?lead=) — staff only */
 function cardInfo(x){
@@ -419,4 +440,4 @@ function cardInfo(x){
 }
 
 module.exports = { _D, run, apiStatus, apiPull, shapeLeads, matchInbox, enrich, applyApi, matchCalls, callFor, applyCall, onRecording, attachRow, twilioAudio, googleAudio, transcribeLead, transcribePending, summarize, mailPoll,
-  cardInfo, callAtOf, isLsa, mdyMs, gadsMs, gadsStamp, humanCat, durLabel, ctLabel, newLeadForm, STATE_KEY, LOG_KEY, INBOX, RSID, Q_LEADS, Q_CONV };
+  cardInfo, syncProblems, callAtOf, isLsa, mdyMs, gadsMs, gadsStamp, humanCat, durLabel, ctLabel, newLeadForm, STATE_KEY, LOG_KEY, INBOX, RSID, Q_LEADS, Q_CONV };
