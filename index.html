@@ -337068,7 +337068,16 @@ function checkItems(){
 function count(){ var a = actor(); if (a.kind === 'pm') return 0; return officePending().length + (a.kind === 'admin' ? ownPending().length + legacyList().length + toConfirm().filter(function(l){ return l.intakeConfirm.state === 'pending'; }).length : 0) + checkItems().length; }
 
 /* ── 5. ✅ Approvals (admins; quiet) ── */
+/* the approvals set is rebuilt every second (chip, badge, panel): the cards are kept while the leads list (the same array) and the
+   person stay the same, at most 5 s, so the extra work on every rebuild is a compare (r265: a heavier rebuild on every tick held up
+   the CRM's own job saves — test_LEADSRC2 D1 / D2) */
+var CARDS = { list: null, who: '', at: 0, v: [] };
 function cards(){
+  var raw = crm().leads, who = myEmail();
+  if (CARDS.list === raw && CARDS.who === who && Date.now() - CARDS.at < 5000) return CARDS.v.slice();
+  var v = cards0(); CARDS = { list: raw, who: who, at: Date.now(), v: v }; return v.slice();
+}
+function cards0(){
   if (actor().kind !== 'admin') return [];
   var out = [];
   officePending().forEach(function(l){ var nm = s(l.name || l.title || 'Lead');
