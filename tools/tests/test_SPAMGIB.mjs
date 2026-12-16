@@ -12,7 +12,8 @@ import fs from 'fs';
 import crypto from 'crypto';
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(new URL(import.meta.url).pathname);
-const SRC = path.resolve(process.argv[2] || path.join(HERE, '../../netlify/functions'));
+const SRC0 = path.resolve(process.argv[2] || path.join(HERE, '../../netlify/functions'));
+const SRC = fs.existsSync(path.join(SRC0, 'netlify/functions/_lib')) ? path.join(SRC0, 'netlify/functions') : SRC0;   /* the repo folder or the functions folder */
 const TOKEN = 'fake-twilio-token-sg';
 Object.assign(process.env, { SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_KEY: 'svc-test', RESEND_API_KEY: 're-test', OWNER_EMAILS: 'owner@grayco-cs.com', BID_ALERT_TO: '',
   TWILIO_ACCOUNT_SID: 'ACtest', TWILIO_AUTH_TOKEN: TOKEN, TWILIO_FROM: '+19015550000', CRM_URL: 'https://crm.grayco-cs.com', WEBSITE_ZAPIER_KEY: 'zap-test', LEAD_KEY_THUMBTACK: 'ri-test' });
