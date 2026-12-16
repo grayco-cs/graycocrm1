@@ -402,9 +402,10 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
 
   console.log('9. the go-live SWITCH list');
   {
-    const want = ['lead_qualify_text', 'lead_good_text', 'text_auto_answers', 'appt_confirmations', 'estimate_followups', 'invoice_email_queue', 'final_invoice_reminders', 'ar_reminders', 'portal_invite_email', 'customer_app_push', 'we_need_reminders', 'weekly_update', 'thank_you_queue'];
-    ok(JSON.stringify(G.SWITCH) === JSON.stringify(want), 'SWITCH (turned ON at go-live) = ' + G.SWITCH.join(', '), G.SWITCH);
-    ok(JSON.stringify(G.SWITCH_OFF) === JSON.stringify(['portal_docs_notice', 'monthly_statements', 'one_year_note', 'warranty_checkup_offer']), 'SWITCH_OFF (turned OFF at go-live) = ' + G.SWITCH_OFF.join(', '));
+    /* patch GOLIVESCOPE (owner 12/16): customers get only the welcome; subs, staff and portal publishing ON; other customer e-mails / texts OFF */
+    const custOff = ['lead_qualify_text', 'lead_good_text', 'lead_good_text_pm', 'text_auto_answers', 'appt_confirmations', 'estimate_followups', 'invoice_email_queue', 'final_invoice_reminders', 'ar_reminders', 'portal_invite_email', 'we_need_reminders', 'thank_you_queue'];
+    ok(G.SWITCH_CUST.join() === 'customer_welcome,portal_gate_queue' && custOff.every(k => G.SWITCH.indexOf(k) < 0) && G.SWITCH.indexOf('weekly_update') < 0 && G.SWITCH.indexOf('customer_app_push') < 0, 'SWITCH (turned ON at go-live): customers = the welcome + portal publishing only', G.SWITCH);
+    ok(JSON.stringify(G.SWITCH_OFF) === JSON.stringify(['portal_docs_notice', 'monthly_statements', 'one_year_note', 'warranty_checkup_offer'].concat(custOff)), 'SWITCH_OFF (turned OFF at go-live) = ' + G.SWITCH_OFF.join(', '));
     ok(G.SWITCH.every(k => AUTOS && require(path.join(SRC, '_lib/automations.js')).BY[k]) && G.SWITCH_OFF.every(k => require(path.join(SRC, '_lib/automations.js')).BY[k]), 'every key is a real ⚡ automation');
     /* go-live turns them on / off whatever they were */
     let row = { portal_docs_notice: true, monthly_statements: true, one_year_note: false };
@@ -412,11 +413,11 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
     const oldGet = G._D.kvGet, oldPut = G._D.kvPut;
     G._D.kvGet = async k => k === A.KEY ? row : null; G._D.kvPut = async (k, v) => { if (k === A.KEY) row = v; return true; };
     const ch = await G._D.autoOn(G.SWITCH, iso(T), G.SWITCH_OFF);
-    ok(row.portal_docs_notice === false && row.monthly_statements === false && row.one_year_note === false && row.warranty_checkup_offer === false && row.estimate_followups === true && row.thank_you_queue === true && ch.indexOf('-portal_docs_notice') >= 0,
-      'at go-live: the 13 ON, the 4 portal-only ones OFF (even if someone had turned them on)', ch);
+    ok(row.portal_docs_notice === false && row.monthly_statements === false && row.one_year_note === false && row.warranty_checkup_offer === false && row.estimate_followups === false && row.thank_you_queue === false && row.customer_welcome === true && row.sub_doc_expiry === true && ch.indexOf('-portal_docs_notice') >= 0,
+      'at go-live: the SWITCH ones ON, the portal-only / other customer ones OFF (even if someone had turned them on)', ch);
     G._D.kvGet = oldGet; G._D.kvPut = oldPut;
     const wsrc = require('fs').readFileSync(path.join(SRC, '_lib/welcome.js'), 'utf8');
-    ok(/NEVER on a lead alone/.test(wsrc) && G.SWITCH.indexOf('lead_good_text') >= 0, 'lead_good_text stays ON: the welcome never sends on a lead marked GOOD / given to a PM');
+    ok(/NEVER on a lead alone/.test(wsrc) && G.SWITCH_OFF.indexOf('lead_good_text') >= 0, 'GOLIVESCOPE: lead_good_text is turned OFF at go-live (only the welcome goes to customers by itself)');
   }
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

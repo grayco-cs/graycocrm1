@@ -2,6 +2,13 @@
 
 Every message the CRM sends a customer by itself once we go live (12:00 AM, January 1, Central time).
 
+> **Owner 12/16 — go-live scope (GOLIVESCOPE).** On January 1 the go-live turns ON the company's own staff / internal automations,
+> everything to subs, and customer portal publishing. For customers, **only the 👋 welcome text (+ e-mail) with the portal link goes by
+> itself** — a trial. Every other automatic customer e-mail or text below is switched **OFF** at go-live (lead texts, text auto-answers,
+> appointment confirmations / reminders / new-time / cancelled notices, estimate follow-ups, invoice e-mails, final-invoice and past-due
+> reminders, the new-job portal link e-mail, "we need from you", thank-you). Customer updates go in the portal, or staff send them by hand.
+> An admin can still turn any of them on in Admin → ⚡ Automations. The list below is what each one does *when it is on*.
+
 ## How each customer is reached
 
 Each customer has one setting, "How they want to hear from us." The choices are **Portal** (the default), **Text**, **E-mail**, or **Text + E-mail**. It sits next to their contact info on the customer page and on the job's Customer card. Owners, the office and the customer's PM can change it, and the CRM records who changed it and when. A new lead can also set it by text: the first text asks them to reply PORTAL, TEXT or EMAIL.

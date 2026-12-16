@@ -12,7 +12,7 @@
           history-only), created_by GOLIVE_TAG — nothing is sent by this;
         · ⏸ data-entry mode OFF (gc_kv gc_automation_pause, logged in gc_automation_pause_log as "go-live") — this replaces the
           earlier "data-entry mode ends Jan 3, 2027" plan: the owner now says Jan 1;
-        · the customer-facing automations in SWITCH below ON (gc_kv gc_automations, each logged "go-live");
+        · the automations in SWITCH below ON (patch GOLIVESCOPE: staff / internal, subs, portal, the customer welcome only) (gc_kv gc_automations, each logged "go-live");
         · the day before (from 00:00 the previous day) ONE in-CRM announcement to every active staff member (gc_adm_msgs, the
           "📣 Message from" box; channel crm only — no e-mail, no text).
       Each step runs once; a step that cannot finish in one run (many jobs) carries on in the next run.
@@ -32,28 +32,64 @@ const BATCH = 100;
    Taken OUT (portal only, never e-mailed / texted): portal_docs_notice, monthly_statements, one_year_note, warranty_checkup_offer.
    lead_good_text stays: the welcome (_lib/welcome.js) never sends on a lead marked GOOD / given to a PM (only on an appointment,
    Estimating or a signed job), so the GOOD text is still the only message at that moment. */
-const SWITCH = [
-  'lead_qualify_text',        /* the new lead's first text (CUSTTEXT2) */
-  'lead_good_text',           /* "a PM will reach out shortly" on GOOD — welcome.js does not cover GOOD / assignment, so it stays */
-  'text_auto_answers',        /* automatic replies to customers' texts */
-  'appt_confirmations',       /* appointment confirmations + day-before reminders */
-  'estimate_followups',       /* GOLIVE2: estimate TEXTS on day 3 and day 7 (patch ESTREVIEW: always an approval card; replaces the old e-mail nudges) */
-  'invoice_email_queue',      /* new client invoice → e-mail on ✅ Approvals */
-  'final_invoice_reminders',  /* final invoice e-mail + 15-day reminders */
-  'ar_reminders',             /* past-due reminders 7 / 15 / 30 days on ✅ Approvals */
-  'portal_invite_email',      /* new job's portal link e-mail (queued) */
-  'customer_app_push',        /* portal-app pushes held overnight */
-  'we_need_reminders',        /* "We need from you" reminders — GOLIVE2: insurance / adjuster paperwork only */
-  /* 'weekly_update' — patch PORTALREVIEW (owner 12/13, Review 4 decision 7): the weekly customer update stays OFF; go-live leaves it off */
-  'thank_you_queue'           /* job fully paid → thank-you + Google review TEXT on ✅ Approvals (never auto-approved) */
+/* patch GOLIVESCOPE (owner 12/16: "all data entry for our company that's on hold starts January 1 auto but all texts and emails that go
+   out maybe we can try portal … and just keep it in portals"; earlier the same day: "all portal and stuff to our subs … customer emails and
+   texts beside the welcome text we can do a trial run as welcome text with portal and everything else do in portal or in person"). The
+   go-live date stays Jan 1, 2027. What it switches ON is now: the company's own (staff / internal) automations, everything to subs, customer
+   portal publishing, and — for customers — ONLY the 👋 welcome text with its portal link (a trial). Every other automatic customer e-mail or
+   text is switched OFF (SWITCH_OFF) and stays off: customer updates go in the portal, or staff send them by hand (manual sends unchanged).
+   Inside customer_welcome only the welcome itself goes by itself after go-live (trialBlocks below; welcome.js deliver); the appointment
+   notices, new-time / cancelled texts, the 1-hour reminder and the "new project" text stay held — staff can still send any of them by hand.
+   Left as they are (the owner decides them himself): marketing, bid-result e-mails to GCs, adjuster follow-ups, the CUSTQUIET 7 AM release of
+   items a person approved, approved scheduled posts, signed-estimate kickoff cards (Approvals only), safety (missed-call text-back),
+   customer app pushes, record-changing automations (⚡ "Record changes"), the proposal maker, call recording / voicemail. */
+const SWITCH_CUST = [
+  'customer_welcome',         /* 👋 the welcome text (+ e-mail) with the portal link — the trial; its other notices stay held (trialBlocks) */
+  'portal_gate_queue'         /* customer portal publishing: papers the CRM makes show by themselves; uploads wait for the PM */
 ];
-/* patch GOLIVE2: what go-live turns OFF (whatever it was before) — portal only from Jan 1 */
+const SWITCH_SUB = [
+  'sub_schedule_texts',       /* about 1 h before a start, only to a sub who asked for it */
+  'sub_firstday_text',        /* first-day note with the sub-portal link */
+  'lien_waiver_requests',     /* still per job (only where the PM / an admin turned it on) */
+  'w9_requests',              /* W-9 requests on ✅ Approvals */
+  'bid_intent_nudge',         /* "Are you bidding this?" */
+  'sub_doc_expiry'            /* COI / WC / license / W-9 expiry reminders */
+];
+const SWITCH_STAFF = [
+  'bid_alerts_staff', 'data_check', 'onesource_check', 'company_docs_expiry', 'field_dispatch', 'field_staff_nudges', 'x10_vehicle', 'x10_mydata',
+  'crm_health', 'est_price_watch', 'daily_plan', 'sub_unconfirmed_pm', 'mail_followup', 'payroll_check', 'approvals_digest', 'approval_pings',
+  'tax_alerts', 'f941_quarter_prep', 'mkt_internal_reports', 'mkt_trends', 'office_todos', 'pm_my_day', 'cash_forecast', 'photo_nudge', 'welcome_profile'
+];
+const SWITCH = SWITCH_CUST.concat(SWITCH_SUB, SWITCH_STAFF);
+/* what go-live turns OFF (whatever it was before): GOLIVE2's portal-only four + (GOLIVESCOPE) every other automatic customer e-mail / text */
 const SWITCH_OFF = [
   'portal_docs_notice',       /* "new in your portal" e-mails — the portal shows the papers */
   'monthly_statements',       /* the balance is on the portal's Payments tab */
   'one_year_note',            /* marketing */
-  'warranty_checkup_offer'    /* an offer — portal only */
+  'warranty_checkup_offer',   /* an offer — portal only */
+  'lead_qualify_text',        /* GOLIVESCOPE: the new lead's first text */
+  'lead_good_text',           /* GOLIVESCOPE: "a PM will reach out shortly" */
+  'lead_good_text_pm',
+  'text_auto_answers',        /* automatic replies (STOP / HELP still always answer) */
+  'appt_confirmations',       /* appointment confirmations + day-before reminders */
+  'estimate_followups',       /* estimate follow-up texts */
+  'invoice_email_queue',      /* invoices: in the portal; staff e-mail one by hand when needed */
+  'final_invoice_reminders',
+  'ar_reminders',
+  'portal_invite_email',      /* the welcome already carries the portal link */
+  'we_need_reminders',
+  'thank_you_queue'
 ];
+/* GOLIVESCOPE: after go-live only the welcome itself goes by itself inside customer_welcome (welcome.js item kinds: welcome / appt /
+   appt_update / appt_cancel / reminder / newproj). Automatic items only — a staff member's own send is never blocked. GOLIVE_TRIAL_OFF=1 lifts it. */
+const TRIAL_KINDS = ['welcome'];
+function trialBlocks(kind, now){
+  if (/^(1|true|yes|on)$/i.test(s(process.env.GOLIVE_TRIAL_OFF).trim())) return false;
+  return live(now) && TRIAL_KINDS.indexOf(s(kind).replace(/^welcome_/, '')) < 0;
+}
+const TRIAL_SAY = 'go-live trial (owner 12/16): only the welcome text goes to customers by itself — this one shows in the portal, or staff send it by hand';
+function groupOf(k){ return SWITCH_CUST.indexOf(k) >= 0 ? 'customer' : SWITCH_SUB.indexOf(k) >= 0 ? 'sub' : SWITCH_STAFF.indexOf(k) >= 0 ? 'staff' : ''; }
+const GROUP_SAY = { customer: '🏠 Customer', sub: '👷 Subs', staff: '🏢 Staff / internal' };
 
 /* ── patch GOLIVE2: THE go-live cutoff (owner 12/4: "i dont want anything from past going out ever … only from then on") ──
    GOLIVE_AT = 2027-01-01 00:00 America/Chicago. An admin may move it (Admin → ⚡ Automations → Go-live, op 'cutoff', logged in
@@ -272,9 +308,10 @@ function planOf(st){
   return { date: date, at: midnightUtc(date), tz: TZ, cancelled: pl.cancelled === true, by: s(pl.by), setAt: s(pl.setAt), isDefault: !s(pl.date) };
 }
 function logAdd(st, what, by, at){ st.log = arr(st.log); st.log.unshift({ at: at, what: s(what).slice(0, 300), by: s(by) || 'CRM (scheduled)' }); st.log = st.log.slice(0, 100); }
+function nameOf(k){ const a = AUTO().BY[k]; return a ? a.name : k; }
 function announceText(pl){
-  return 'Go-live tomorrow, ' + nice(pl.date) + ' at 12:00 AM (Central). The CRM will: make a customer portal for every open job that has none (nothing is sent by this); turn ⏸ data-entry mode OFF, so e-mails and texts go out again; and turn ON the customer automations: '
-    + SWITCH.map(function(k){ const a = AUTO().BY[k]; return a ? a.name : k; }).join(', ') + '; and turn OFF (portal only): ' + SWITCH_OFF.map(function(k){ const a = AUTO().BY[k]; return a ? a.name : k; }).join(', ')
+  return 'Go-live tomorrow, ' + nice(pl.date) + ' at 12:00 AM (Central). The CRM will: make a customer portal for every open job that has none (nothing is sent by this); turn ⏸ data-entry mode OFF; and turn ON (owner 12/16): the company\'s own staff / internal automations (' + SWITCH_STAFF.length + ' switches: alerts, To-Dos, internal reminders, approval notices), everything to subs ('
+    + SWITCH_SUB.map(nameOf).join(', ') + '), customer portal publishing (' + nameOf('portal_gate_queue') + ') and, for customers, ONLY the 👋 welcome text with the portal link (a trial). Every other automatic customer e-mail or text stays OFF — customer updates go in the portal, or you send them by hand: ' + SWITCH_OFF.map(nameOf).join(', ')
     + '. Nothing dated before the go-live cutoff (' + cutoffDay() + ', 12:00 AM Central) is ever e-mailed or texted to a customer. Until ' + januaryEndDay() + ' every automatic customer text / e-mail waits on ✅ Approvals for a person (STOP / HELP replies, sign-in codes, emergency texts, the missed-call text-back and text auto-answers still go at once). Admins can change the date or cancel it in Admin → ⚡ Automations → Go-live.';
 }
 
@@ -393,7 +430,7 @@ async function tick(opts){
           out.golivePortals = { made: r.made.length, left: r.left };
         }
         if (g.steps.portals && !g.steps.pause) { const pr = await _D.pauseOff(at, 'Go-live ' + pl.date + ' (scheduled) — sending is back on'); g.steps.pause = at; logAdd(st, 'Go-live: ⏸ data-entry mode turned OFF' + (pr.was ? '' : ' (it was already off)') + '.', '', at); }
-        if (g.steps.pause && !g.steps.auto) { const ch = await _D.autoOn(SWITCH, at, SWITCH_OFF); g.steps.auto = at; g.switched = ch; logAdd(st, 'Go-live: automations turned ON — ' + (ch.filter(function(k){ return k[0] !== '-'; }).join(', ') || 'all were already on') + '; turned OFF (portal only) — ' + (ch.filter(function(k){ return k[0] === '-'; }).map(function(k){ return k.slice(1); }).join(', ') || 'all were already off') + '.', '', at); }
+        if (g.steps.pause && !g.steps.auto) { const ch = await _D.autoOn(SWITCH, at, SWITCH_OFF); g.steps.auto = at; g.switched = ch; logAdd(st, 'Go-live: automations turned ON (staff / internal, subs, portal, the customer welcome) — ' + (ch.filter(function(k){ return k[0] !== '-'; }).join(', ') || 'all were already on') + '; turned OFF (customer e-mails / texts: portal or by hand) — ' + (ch.filter(function(k){ return k[0] === '-'; }).map(function(k){ return k.slice(1); }).join(', ') || 'all were already off') + '.', '', at); }
         if (g.steps.auto) { g.state = 'done'; g.doneAt = at; }
       } catch (e) { out.golive = { error: s(e && e.message).slice(0, 160) }; }
       st.golive = g; out.goliveState = g.state; dirty = true;
@@ -409,14 +446,14 @@ async function view(){
   let settings = {}; try { settings = A.all(await _D.kvGet(A.KEY)); } catch (e) {}
   const bf = obj(st.backfill), gl = obj(st.golive);
   const cd = cutoffDateOf(st), cut = obj(st.cutoff);
-  return { ok: true, plan: pl, keys: SWITCH.map(function(k){ const a = A.BY[k] || {}; return { key: k, name: s(a.name) || k, desc: s(a.desc), on: !!settings[k] }; }),
+  return { ok: true, plan: pl, keys: SWITCH.map(function(k){ const a = A.BY[k] || {}; return { key: k, group: groupOf(k), name: (GROUP_SAY[groupOf(k)] ? GROUP_SAY[groupOf(k)] + ' — ' : '') + (s(a.name) || k), desc: k === 'customer_welcome' ? 'Trial (owner 12/16): ONLY the welcome text (+ e-mail) with the portal link goes by itself. Its appointment notices, new-time / cancelled texts, the 1-hour reminder and the "new project" text stay held — staff send them by hand.' : s(a.desc), on: !!settings[k] }; }),
     off: SWITCH_OFF.map(function(k){ const a = A.BY[k] || {}; return { key: k, name: s(a.name) || k, desc: s(a.desc), on: !!settings[k] }; }),
     january: { from: cd, until: januaryEndOf(st), fromAt: midnightUtc(cd), untilAt: midnightUtc(januaryEndOf(st)), isDefault: !s(cut.januaryEnd),
       say: 'From ' + nice(cd) + ' to ' + nice(januaryEndOf(st)) + ' (12:00 AM Central) every automatic customer text or e-mail waits on ✅ Approvals for a person. Still at once: STOP / HELP replies, sign-in codes / password resets / sign-up confirmations, emergency texts, the missed-call text-back and text auto-answers. An appointment notice not approved before the appointment expires. From then on they go by themselves; a January card never does.' },
     cutoff: { date: cd, at: midnightUtc(cd), tz: TZ, isDefault: !s(cut.date), by: s(cut.by), setAt: s(cut.setAt),
       say: 'Nothing dated before ' + nice(cd) + ', 12:00 AM Central (an invoice, a payment, an estimate or contract sent, a finished job, a request, a paper, an approval card) is ever e-mailed or texted to a customer. It stays in the portal and in the CRM.' },
-    steps: ['A portal link for every open job that has none (nothing is sent by this)', '⏸ Data-entry mode OFF — e-mails and texts go out again', 'The customer automations listed below ON, and the portal-only ones OFF', 'The day before: one 📣 announcement to every staff member in the CRM', 'January (to ' + januaryEndOf(st) + '): every automatic customer text / e-mail waits on ✅ Approvals for a person; then they go by themselves'],
-    replaces: 'Data-entry mode ends with the go-live (the earlier plan said Jan 3, 2027 — the owner now says Jan 1).',
+    steps: ['A portal link for every open job that has none (nothing is sent by this)', '⏸ Data-entry mode OFF — e-mails and texts go out again', 'ON: the staff / internal automations, everything to subs, customer portal publishing, and for customers ONLY the 👋 welcome text with the portal link (a trial). OFF: every other automatic customer e-mail or text (listed below) — updates go in the portal, or staff send them by hand', 'The day before: one 📣 announcement to every staff member in the CRM', 'January (to ' + januaryEndOf(st) + '): every automatic customer text / e-mail waits on ✅ Approvals for a person; then they go by themselves'],
+    replaces: 'Data-entry mode ends with the go-live (the earlier plan said Jan 3, 2027 — the owner now says Jan 1). Owner 12/16: customers get only the welcome text by itself; everything else for customers lives in the portal or is sent by hand.',
     backfill: { state: s(bf.state) || 'waiting', n: +bf.n || 0, at: s(bf.at), undoneAt: s(bf.undoneAt), undoneBy: s(bf.undoneBy), undone: +bf.undone || 0 },
     golive: { state: s(gl.state) || 'planned', n: +gl.n || 0, doneAt: s(gl.doneAt), switched: Array.isArray(gl.switched) ? gl.switched : [] },
     announce: obj(st.announce), log: arr(st.log).slice(0, 30) };
@@ -458,5 +495,5 @@ async function admin(op, body, who){
   await writeState(st);
   return view();
 }
-module.exports = { welcomeApprOn, alwaysCardOf, JANUARY_END, januaryEndOf, januaryEndMs, januaryEndDay, inJanuary, centralAt, auto, approvedSend, autoOf, januaryCard, expireCards, janLabel,
+module.exports = { SWITCH_CUST, SWITCH_SUB, SWITCH_STAFF, TRIAL_KINDS, trialBlocks, TRIAL_SAY, groupOf, welcomeApprOn, alwaysCardOf, JANUARY_END, januaryEndOf, januaryEndMs, januaryEndDay, inJanuary, centralAt, auto, approvedSend, autoOf, januaryCard, expireCards, janLabel,
   KEY, TZ, DEFAULT_DATE, SWITCH, SWITCH_OFF, GOLIVE_AT, cutoffMs, cutoffDay, loadCutoff, resetCutoff, whenMs, earliest, isOld, live, withSource, sourceOf, refuseSend, cutoffDateOf, BACKFILL_TAG, GOLIVE_TAG, BATCH, _D, midnightUtc, localDay, isActive, isOpen, jobsWanted, planOf, announceText, staffRecipients, tick, view, admin };
