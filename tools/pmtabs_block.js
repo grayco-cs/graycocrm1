@@ -122,7 +122,11 @@ function whoFor(m, vo){ var p = isKey(m) ? find(m) : null; return p ? p.user : (
 
 /* the stamp (a click / key counts once the job list is loaded, never on the sign-in form) */
 var BASE = null, lastInput = 0;
-['pointerdown', 'keydown', 'input', 'change', 'touchstart'].forEach(function(t){ try { D.addEventListener(t, function(e){ if (e && e.isTrusted && BASE && !(e.target && e.target.closest && e.target.closest('[id^="gc-auth"]'))) lastInput = Date.now(); }, true); } catch (x) {} });
+/* what the jobs were before the person's change: the last saved list — or, when nothing was saved yet since the page opened (the
+   page is still loading for many seconds and its own first saves come later), the job list on screen at the person's click */
+function baseFrom(list){ var nb = {}; arr(list).forEach(function(p){ if (p && typeof p === 'object' && p.id) nb[p.id] = p; }); return nb; }
+function baseNow(){ if (!BASE) { var L = arr(W._crm && W._crm.projects); if (L.length) BASE = baseFrom(L); } return BASE; }
+['pointerdown', 'keydown', 'input', 'change', 'touchstart'].forEach(function(t){ try { D.addEventListener(t, function(e){ if (e && e.isTrusted && !(e.target && e.target.closest && e.target.closest('[id^="gc-auth"]')) && baseNow()) lastInput = Date.now(); }, true); } catch (x) {} });
 var WINDOW_MS = 6000, MAX_JOBS = 3;
 function manualNow(){ return (Date.now() - lastInput) < WINDOW_MS || W.__GC_MANUAL_SAVE__ === true; }
 function meNow(){
@@ -158,7 +162,7 @@ function seen(list){
       else if (ch.length) ST.skippedBulk++;
     }
   } catch (e) {}
-  var nb = {}; list.forEach(function(p){ if (p && typeof p === 'object' && p.id) nb[p.id] = p; }); BASE = nb;
+  BASE = baseFrom(list);
 }
 /* every save of the job list: the device copy (IndexedDB "kv" / projects) and the cloud copy (_supaUpsert "projects") */
 try {

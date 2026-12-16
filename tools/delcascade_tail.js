@@ -135,6 +135,9 @@ D.addEventListener('click', function(e){
 
 function install(){ try { wrapLeads(); } catch (e) {} try { wrapJobDelete(); } catch (e) {} try { wrapJobRestore(); } catch (e) {} try { wrapArchive(); } catch (e) {} }
 install();
+/* the block runs right after the lead delete (_gcLDEL), long before the page has finished loading: the job / archive
+   functions defined further down are wrapped once they exist (on load, and on any button click) */
+try { if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', install); W.addEventListener('load', install); } catch (e) {}
 W._gcDelCascade = { run: run, jobArchived: jobArchived, putBack: putBack, last: function(){ return LAST.slice(); }, install: install };
 try { console.log('[GC] Delete / archive also takes it off the bid site and the portals (kept, nothing sent): _gcDelCascade.'); } catch (e) {}
 })();

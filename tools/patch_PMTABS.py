@@ -14,6 +14,8 @@ make sure they can flow seamlessly into this CRM.")
     5. 🕘 Recent activity is the list's default order (was Started ▼): newest MANUAL change first — the tab's PM's own (or the
        signed-in person's), then anyone's, then the created date; no manual data → bottom. A column click still sorts by it;
        the "🕘 Recent activity" chip above the table brings it back. Stamp + order: _gcPmTabs (pmtabs_block.js).
+  The stamp's "before" picture is the last saved job list, or (nothing saved yet — the page loads for many seconds and its own first
+  saves come later) the job list on screen at the person's click. A page with an older copy of the block gets the current one.
 Idempotent: every anchor is asserted to be there exactly once; a second run prints "already patched".
 Usage: python3 tools/patch_PMTABS.py [index.html]"""
 import os, sys
@@ -22,10 +24,19 @@ root = os.path.dirname(here)
 P = sys.argv[1] if len(sys.argv) > 1 else os.path.join(root, 'index.html')
 MARK = '__GC_PATCH_PMTABS__'
 src = open(P, encoding='utf-8').read()
-if MARK in src:
-    print('PMTABS: already patched'); sys.exit(0)
 block = open(os.path.join(here, 'pmtabs_block.js'), encoding='utf-8').read()
 assert MARK in block
+if MARK in src:
+    # the page has the patch: keep its <script id="gc-patch-pmtabs"> word for word the same as tools/pmtabs_block.js
+    OPEN = '<script id="gc-patch-pmtabs">\n'
+    assert src.count(OPEN) == 1, ('PMTABS script', src.count(OPEN))
+    a = src.index(OPEN) + len(OPEN); b = src.index('</script>', a)
+    want = block + ('' if block.endswith('\n') else '\n')
+    if src[a:b] == want:
+        print('PMTABS: already patched'); sys.exit(0)
+    src = src[:a] + want + src[b:]
+    open(P, 'w', encoding='utf-8').write(src)
+    print('PMTABS: the helper block brought up to date from tools/pmtabs_block.js in ' + P); sys.exit(0)
 
 def rep(old, new, tag):
     global src

@@ -6,14 +6,39 @@ it's on my portal, make sure it deletes from the whole system including the bid 
   1. Leads list 🗑: the lead delete asks for the cascade ({ cascade: true }); its in-page box says it also comes off the bid site
   2. the selection's "Delete N leads?" box says the same (the cascade runs from tools/delcascade_tail.js, which wraps _gcLDEL.ask)
   3. Projects 🗑 "Delete this job?" box: it also comes off the bid site and the customer portal; restore with 💎 → Recover jobs
-  4. tools/delcascade_tail.js after the last </script> (bid-hub op delcascade; portal.js / portal-access.js hide a deleted / archived job)
+  4. tools/delcascade_tail.js right after the lead-delete block (_gcLDEL), so a lead deleted while the rest of the page is still
+     loading (it takes many seconds) still comes off the bid site; it was after the last </script>, which runs last of all, and a
+     page that has it there is moved (bid-hub op delcascade; portal.js / portal-access.js hide a deleted / archived job)
 The Leads hub's word-for-word copy (tools/leadsui_hub.js) gets the same text changes (1)."""
-import sys, os
+import sys, os, re
 here = os.path.dirname(os.path.abspath(__file__))
 path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, '..', 'index.html')
 t = open(path, encoding='utf-8').read()
+tail = open(os.path.join(here, 'delcascade_tail.js'), encoding='utf-8').read().rstrip('\n')
+assert tail.startswith('<script>') and tail.endswith('</script>') and tail.count('</script>') == 1
+# the anchor: the end of the lead-delete block (window._gcLDEL)
+m = list(re.finditer(r"Recently deleted\): _gcLDEL\.'\); \} catch \(e\) \{\}\n\}\)\(\);\n\s*</script>\n", t))
+assert len(m) == 1, ('DELCASCADE anchor (end of the _gcLDEL block)', len(m))
+AT = m[0].end()
+
+def place(txt):
+    mm = list(re.finditer(r"Recently deleted\): _gcLDEL\.'\); \} catch \(e\) \{\}\n\}\)\(\);\n\s*</script>\n", txt))
+    assert len(mm) == 1
+    k = mm[0].end()
+    return txt[:k] + tail + '\n' + txt[k:]
+
 if '__GC_DELCASCADE__' in t:
-    print('already patched (DELCASCADE) — nothing changed'); sys.exit(0)
+    if t[AT:AT + len(tail)] == tail and t.count('__GC_DELCASCADE__') == tail.count('__GC_DELCASCADE__'):
+        print('already patched (DELCASCADE) — nothing changed'); sys.exit(0)
+    # an older placement (after the last </script>) or an older copy of the block: take it out, put the current one after _gcLDEL
+    j = t.index('if (W.__GC_DELCASCADE__) return;')
+    a = t.rfind('<script>', 0, j); b = t.index('</script>', j) + len('</script>')
+    assert a > 0 and 'patch DELCASCADE' in t[a:j]
+    if t[a - 1] == '\n': a -= 1
+    t = place(t[:a] + t[b:])
+    assert t.count('if (W.__GC_DELCASCADE__) return;') == 1
+    open(path, 'w', encoding='utf-8').write(t)
+    print('patched (DELCASCADE) — the block moved to right after the lead delete (_gcLDEL)'); sys.exit(0)
 
 LEAD_OLD = "'<div class=\"w\">It is removed on every computer. Undo is offered for 5 seconds; after that an admin can bring it back from “Recently deleted” (30 days).</div>'"
 LEAD_NEW = "'<div class=\"w\">It also comes off the bid site and the customer portal. Undo is offered for 5 seconds; after that an admin can restore it from “Recently deleted” (30 days) — its bid posting comes back with it.</div>'"
@@ -35,11 +60,7 @@ def apply(txt, edits, name):
     return txt
 
 t = apply(t, EDITS, 'index.html')
-tail = open(os.path.join(here, 'delcascade_tail.js'), encoding='utf-8').read().rstrip('\n')
-assert tail.startswith('<script>') and tail.endswith('</script>') and tail.count('</script>') == 1
-i = t.rfind('</script>'); assert i > 0
-i += len('</script>')
-t = t[:i] + '\n' + tail + t[i:]
+t = place(t)
 open(path, 'w', encoding='utf-8').write(t)
 
 # the Leads hub's copy (tools/leadsui_hub.js), when this is the repo's own index.html
