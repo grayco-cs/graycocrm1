@@ -22,7 +22,10 @@ import { pathToFileURL } from 'url'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const SP = (process.env.TMPDIR || '/tmp') /* MISSING FILE: old scratch dir gone; output goes to the temp dir */;
 const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
-const { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor, cloud } = H;
+const { computer, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor, cloud } = H;
+/* TIMING: the 26 MB page is still parsing after sign-in, so its first DOMContentLoaded landed after the reload counters were set up (3e saw nb=1);
+   wait for the page to finish parsing after each sign-in */
+const signIn = async (c, ...a) => { const r = await H.signIn(c, ...a); await H.waitFor(c, () => document.readyState !== 'loading', null, 120000); return r; };
 const build = path.resolve(process.argv[2] || '.');
 const ONLY = process.argv[3] ? process.argv[3].split(',') : null; const want = n => !ONLY || ONLY.includes(String(n));
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 700) : '')); } };

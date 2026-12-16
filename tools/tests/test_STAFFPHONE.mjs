@@ -68,6 +68,8 @@ const { DB, TOK, putRow } = W;
 W.install();
 const F = W.fns(build);
 W.H.resetCloud(); W.H.cset('projects', []); W.H.cset('leads', []); W.H.cset('schedule', []);
+/* patch FAVPHONE (owner 12/11): only a ⭐ Preferred sub sees the PM's / estimator's phone — this sub is one (the CRM sub record) */
+W.H.cset('subs', [{ id: 'S-DEMO', name: 'Demo Roofing', company: 'Demo Roofing', email: 'sub@demo.test', trade: 'Roofing', isSub: true, subFlag: 'preferred', subFlagAt: new Date().toISOString() }]);
 W.H.cset('users', [{ id: 'c1', name: 'Demo Owner', email: 'owner@grayco-cs.com', role: 'Admin', phone: '', cell: '901-555-0100' },
   { id: 'c2', name: 'Pat Demo', email: 'pdemo@grayco-cs.com', role: 'Project Manager', title: 'Project Manager', phone: '', cell: '901-555-0200' },
   { id: 'c3', name: 'Evan Demo', email: 'edemo@grayco-cs.com', role: 'Estimator', title: 'Estimator', phone: '', mobile: '901-555-0300' }]);

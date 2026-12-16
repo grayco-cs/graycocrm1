@@ -86,6 +86,7 @@ const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/h
 const JSZIP_FILE = process.env.GC_JSZIP || [path.join(process.cwd(), 'node_modules/jszip'), '/opt/node22/lib/node_modules/jszip', '/opt/node-tools/node_modules/jszip'].find(p => fs.existsSync(p)) || 'jszip';   /* an installed jszip, not an old session folder */
 const H = await import(pathToFileURL(HARNESS).href);
 const JSZip = require(JSZIP_FILE);
+const JSZIP_JS = fs.statSync(require.resolve(JSZIP_FILE)).isFile() && fs.existsSync(path.join(path.dirname(require.resolve(JSZIP_FILE)), '..', 'dist', 'jszip.min.js')) ? path.join(path.dirname(require.resolve(JSZIP_FILE)), '..', 'dist', 'jszip.min.js') : require.resolve(JSZIP_FILE);   /* the browser build file (the package folder is not a file) */
 const sleep = H.sleep;
 const acct = name => Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].name === name);
 const NICK = acct('Nick Gray');
@@ -121,7 +122,7 @@ const OPEN = [];
 try {
   const a = await H.computer('nick', { build }); OPEN.push(a);
   const ACAO = { 'access-control-allow-origin': '*' };
-  await a.ctx.route(/cdnjs\.cloudflare\.com\/ajax\/libs\/jszip\/3\.10\.1\/jszip\.min\.js/, r => r.fulfill({ path: JSZIP_FILE, contentType: 'application/javascript', headers: ACAO }));
+  await a.ctx.route(/cdnjs\.cloudflare\.com\/ajax\/libs\/jszip\/3\.10\.1\/jszip\.min\.js/, r => r.fulfill({ path: JSZIP_JS, contentType: 'application/javascript', headers: ACAO }));
   await H.signIn(a, NICK, 9000);
   await H.waitFor(a, () => (window._crm && window._crm.projects || []).length >= 4 && !!window._gcZipImport && !!window._gcHazGate && !!window._gcFlagBigDocs, null, 45000);
   await sleep(1500);

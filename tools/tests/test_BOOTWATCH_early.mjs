@@ -24,7 +24,8 @@ ok(code.length < 20500, 'the early script is small (UPDSAFE: + the activity watc
 { const tmp = path.join(os.tmpdir(), 'bootwatch_idem_' + process.pid + '.html'); fs.writeFileSync(tmp, src);
   const out = execFileSync('python3', [path.join(here, '..', 'patch_BOOTWATCH.py'), tmp]).toString(); ok(/already patched/.test(out) && fs.readFileSync(tmp, 'utf8') === src, 'patch is idempotent'); fs.unlinkSync(tmp); }
 ok(/_gcBootWatch\.auto && window\._gcBootWatch\.auto\(\)\) return;/.test(src) && !/id="gc-update-now"/.test(src) && /_gcBootWatch\.live\(60000\)/.test(src), 'AUTOUPD: the CRM\'s own version look hands off to the update that runs by itself (no "Yes, update" bar), the answer already fetched');
-ok(/'claude-proxy': 1, bootwatch: 1 \}/.test(src), 'the Marketing Manager\'s page may report too');
+/* STALE: patch WEBEDIT appended 'site-edit' after bootwatch in MM_FNS */
+ok(/'claude-proxy': 1, bootwatch: 1(, 'site-edit': 1)? \}/.test(src), 'the Marketing Manager\'s page may report too');
 ok(!/password/i.test((code + LATE).replace(/\/\*[\s\S]*?\*\//g, '').replace(/'[^']*password[^']*'/gi, '')), 'the script never reads a password field (no code touches one)');
 ok(!/gc-auth-password/.test(code), '… not even by id');
 
