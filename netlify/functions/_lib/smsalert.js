@@ -498,6 +498,32 @@ async function staffDirect(ph, body, o){
   return sendL(ph, body, o.from || fromNum(), 'staff', Object.assign({ kind: 'staff', email: e }, o.ctx || {}));
 }
 
+/* NUDGETEXT (owner 12/16: "when I nudge someone do they get the text and whatever message I say … I want those alerts to be texts";
+   "no nudge at night, wait till next morning for employees"): 📌 Follow up — ONE staff text to the person an admin followed up, with the
+   note the admin typed (appr-away op notify kind 'nudge'). Staff only (a @grayco-cs.com person on the staff list, their CRM cell); never
+   an admin / Owner (they get the To-Do only). 📱 Staff texts row 'nudge' (fixed on Text): no daily cap, no 24 h de-dupe. Through
+   staffDirect: inside the person's staff quiet window (an employee 6 PM → 7 AM) it is held and flushHeld sends it at 7 AM. Tagged
+   'staff' (data-entry mode lets staff texts through — _lib/pause PASS_TAGS); never to a phone that texted STOP; SMS_ALERTS_OFF and the
+   ⚡ staff text alerts switch still stop it. → { ok, sent | held | admin, why } */
+async function nudgeText(email, text, link, o){
+  o = o || {}; const e = low(email);
+  if (!staffEmail(e)) return { ok: false, why: 'not a staff e-mail' };
+  if (env('SMS_ALERTS_OFF') === '1') return { ok: false, why: 'staff texts are off (SMS_ALERTS_OFF)' };
+  let pp = {}; try { pp = await _D.people(); } catch (er) {}
+  try { await loadOwners(pp); } catch (er) {}
+  const x = staffList(pp).find(y => y.email === e);
+  if (!x) return { ok: false, why: 'not an active staff member' };
+  if (x.admin) return { ok: true, admin: true, why: 'an admin — the To-Do only' };
+  if (!(await require('./automations.js').isOn('staff_text_alerts'))) return { ok: false, why: 'staff text alerts are switched off (⚡ Automations)' };
+  const ph = await cellOf(e); if (!ph) return { ok: false, noCell: true, why: x.name + ' has no cell number on file' };
+  const opt = await _D.optouts(); if (opt[ph]) return { ok: false, why: 'that phone texted STOP' };
+  const lk = s(link).replace(/^https?:\/\//, ''), tail = lk ? ' Open: ' + lk : '';
+  const body = 'GrayCo: ' + clip(text, Math.max(60, FIRST_MAX - 8 - tail.length)) + tail;
+  let r = null; try { r = await staffDirect(ph, body, { email: e, stKind: 'nudge', stKey: s(o.key), text: clip(text, 280), link: s(link), ctx: { who: x.name, email: e, kind: 'staff', type: 'nudge', by: low(o.by) } }); } catch (er) { r = { ok: false, why: s(er && er.message) }; }
+  if (r && r.ok && r.held) return { ok: true, held: true, until: '7 AM' };
+  return r && r.ok ? { ok: true, sent: true } : { ok: false, why: s(r && (r.why || r.error)) || 'Twilio did not send it' };
+}
+
 /* ── quiet hours (Central) ── */
 function centralHour(ms){
   try { return parseInt(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hour12: false }).format(new Date(ms)), 10) % 24; }
@@ -2415,6 +2441,7 @@ const _r = { lsaCode, isLsaLead, arrivedOf, mdhOf, lastNote, tidy, site, pmByNam
 module.exports = { _r, escAt, lsaPhoneTxt, lsaRecLink, fitMax, viewSettings, personView, savePerson, cellOf, welcome, effOf, ownerEmails, lsaUnmarkedText, escClose,custFrom, sendC, jobReady, lsaQualifiedG, goodLadder, escStart, pmAppt, LSA_DISPUTE_WINDOW_H, LSA_WARN_LEFT_H, lsaEscTick, goodCust, pmLeadText, speedText, bidDueText, pmAssignText, lsaBad, lsaDisputed, lsaMark, lsaMine, lsaAgeCheck, _lsaQualified: lsaQualified, loadOwners, lsaAdmins, lsaFollowUp, lsaIntake, lsaAssign, lsaPms, lsaDefaultPm, lsaSetDefaultPm, lsaList, sevenOk, bundleTexts, lsaCallBits, HOLD_KEY, emqArm, emqSend, emqOnCustomer, emqDue, _emqText: emqText, lsaCustOf, webAsk, reachReply, parseReach, fitFirst, REACH_ASK, _findJob: findJob, apptText, lsaVetted, jobNote, lsaAsk, lsaCustomer, lsaPmText, _lsaCode: lsaCode, _lsaParseMulti: lsaParseMulti, _isLsaLead: isLsaLead, _lsaReply: lsaReply, _D: _D, _isSubBid: isSubBid, ROLE_MIT, DEFAULT_PEOPLE, resolve, mitigationHolders, leadText, KEY, SKEY, TYPES, RATE_MS, REPLY_MS, settings, cleanPerson, staffList, load, save, notify, flushHeld, staffInbound, isStaffPhone, inboundText, missedCall, leads, assigned, approvals, textable, system,
   inQuiet, quietNow, centralHour, compose, wants, _D };
 module.exports.staffDirect = staffDirect;
+module.exports.nudgeText = nudgeText;   /* NUDGETEXT */
 module.exports.asgLine = asgLine;   /* patch ASSIGNTEXT: the bid portal's PM / estimator text (jobassign.js) is the same new-lead text */
 module.exports.usersPhone = usersPhone;
 module.exports._stEmail = stEmail; module.exports.digestRun = digestRun;   /* QUIETTEXT step B */   /* PHONESAVE */   /* QUIET6 (kept off the export line above: other patches edit it) */

@@ -262396,6 +262396,8 @@ function meUser(){
 function myName(){ var u = meUser() || {}; return s(u.name) || (authEmail() ? authEmail().split('@')[0] : ''); }
 /* admins and the office (the same test the rest of the CRM uses: gc_staff admin, or OFFICEFULL); never in "View as" */
 function canGive(){ if (vas() || !authEmail()) return false; try { return typeof W._gcFullAccess === 'function' && !!W._gcFullAccess(); } catch (e) { return false; } }
+/* NUDGETEXT (owner 12/16: "only admin can nudge"): 📌 Follow up is for the admin role only (gc_staff — never a name); never in "View as" */
+function canNudge(){ if (vas() || !authEmail()) return false; try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
 function gone(n){ try { return !!(W._gcIsGonePerson && W._gcIsGonePerson(n)); } catch (e) { return false; } }
 function coPicked(){ try { return W._gcCo && W._gcCo.filter ? s(W._gcCo.filter()) || 'all' : 'all'; } catch (e) { return 'all'; } }
 /* the staff a To-Do can go to: active people on the company's people list (as patch TD2's team); a `companies` list on a
@@ -262471,14 +262473,14 @@ function index0(){
   IDX = x; return x;
 }
 function lastOf(r){ var n = arr(r.nudges); return n[n.length - 1] || { at: r.lastNudgeAt || r.addedAt, by: r.addedBy, reason: '' }; }
-function tagText(r){ if (!r) return ''; var L = lastOf(r), n = Math.max(1, parseInt(r.repeats, 10) || 1); return '👉 nudged ' + ago(L.at) + ' by ' + first(L.by || r.addedBy) + (n > 1 ? ' · ×' + n : ''); }
+function tagText(r){ if (!r) return ''; var L = lastOf(r), n = Math.max(1, parseInt(r.repeats, 10) || 1); return '📌 followed up ' + ago(L.at) + ' by ' + first(L.by || r.addedBy) + (n > 1 ? ' · ×' + n : ''); }
 function tagTip(r){ return arr(r.nudges).map(function(n){ return first(n.by) + ', ' + ago(n.at) + ': ' + s(n.reason) + (n.note ? ' — ' + s(n.note) : '') + (n.due ? ' (due ' + dueTxt(n.due) + ')' : ''); }).join('\n') + (r.seenAt ? '\nSeen by ' + first(r.assignee) + ' ' + ago(r.seenAt) : ''); }
 
 /* ── 👉 send a nudge ── */
 var REASONS = ['Bid it or pass on it', 'Call the customer', 'Update the stage', 'Get this off your list — mark Lost / not bidding'];
 function send(kind, id, o){
   o = o || {};
-  if (!canGive()) { toast('Only admins and the office can nudge.', true); return null; }
+  if (!canNudge()) { toast('Only an admin can send a follow-up.', true); return null; }
   var t = target(kind === 'job' ? 'job' : 'lead', id); if (!t) { toast('Could not find that ' + (kind === 'job' ? 'job' : 'lead') + '.', true); return null; }
   if (!t.who) { toast('Nobody is assigned yet — assign it first.', true); return null; }
   var p = personOf(t.who), me = myName(), at = nowIso(), why = s(o.reason) || (s(o.note) ? 'Note' : 'Take a look');
@@ -262492,14 +262494,37 @@ function send(kind, id, o){
     rec.repeats = 1; rec.nudges = [entry]; rec.addedAt = at;
   }
   var lbl = why === 'Note' ? s(o.note).slice(0, 120) : why;
-  Object.assign(rec, { kind: 'nudge', label: '👉 ' + lbl + ' — ' + t.name, note: 'from ' + first(me) + (entry.note && why !== 'Note' ? ' — ' + entry.note : ''), addedBy: me, addedByEmail: authEmail(),
+  Object.assign(rec, { kind: 'nudge', label: '📌 Follow-up from ' + first(me) + ': ' + lbl + ' — ' + t.name, note: 'from ' + first(me) + (entry.note && why !== 'Note' ? ' — ' + entry.note : ''), addedBy: me, addedByEmail: authEmail(),
     updatedAt: at, assignees: [p.email || p.key], assignee: p.name, personal: true, shared: false, self: false, prio: 'high', due: entry.due || '',
     nudgeKind: t.kind, nudgeId: t.id, nudgeName: t.name, snap: t.snap, lastNudgeAt: at, seenAt: '', seenBy: '' });
   if (t.co) rec.companyId = t.co;
   if (t.kind === 'job') rec.pid = t.id; else delete rec.pid;
   save(l);
-  toast('👉 ' + first(p.name) + ' is nudged' + (again ? ' again (×' + rec.repeats + ')' : '') + ' — it is on ' + first(p.name) + '’s To-Do');
+  toast('📌 Follow-up sent to ' + first(p.name) + (again ? ' again (×' + rec.repeats + ')' : '') + ' — it is on ' + first(p.name) + '’s To-Do');
+  textIt(rec, t, p, why, entry, me);   /* NUDGETEXT */
   return rec;
+}
+/* NUDGETEXT (owner 12/16: "when I nudge someone do they get the text and whatever message I say … I want those alerts to be texts";
+   "only nudge todo list for admin but text for pms and apms supers estimators etc"; "no nudge at night, wait till next morning for
+   employees"): the follow-up is also ONE staff text — "Follow-up from Wesley: <why> — <lead / job> (×N). <the note>" — through
+   window._gcNotify kind 'nudge' (appr-away op notify). The server decides: an admin / Owner gets the To-Do only; a PM / APM /
+   superintendent / estimator … gets the text (held 6 PM – 7 AM and sent at 7 AM), never capped or de-duplicated (a person typed it);
+   staff only. One call per follow-up — never a timer. The answer only changes the toast. */
+function textIt(rec, t, p, why, entry, me){
+  if (typeof W._gcNotify !== 'function' || vas()) return;
+  var n = Math.max(1, parseInt(rec.repeats, 10) || 1), rep = n > 1 ? ' (×' + n + ')' : '', nm = first(p.name);
+  var head = 'Follow-up from ' + first(me) + (why === 'Note' ? '' : ': ' + why) + ' — ';
+  var title = head + s(t.name).slice(0, Math.max(20, 118 - head.length - rep.length)) + rep;
+  var pr; try { pr = W._gcNotify(p.email || p.name, { kind: 'nudge', link: '#todo', title: title, body: s(entry.note), key: s(rec.id) + ':' + n }); } catch (e) { warn(e); return; }
+  if (!pr || typeof pr.then !== 'function') return;
+  pr.then(function(r){
+    r = r || {};
+    if (arr(r.held).length) toast('📌 On ' + nm + '’s To-Do now — the text goes at 7 AM (quiet hours)');
+    else if (arr(r.texted).length) toast('📌 Follow-up sent — ' + nm + ' got a text and it is on ' + nm + '’s To-Do');
+    else if (arr(r.noCell).length) toast('📌 On ' + nm + '’s To-Do — no text: no cell number on file for ' + nm, true);
+    else if (arr(r.notSent).length) toast('📌 On ' + nm + '’s To-Do — the text did not go: ' + s(r.notSent[0] && r.notSent[0].why), true);
+    else if (r.ok === false && r.error) toast('📌 On ' + nm + '’s To-Do — no text: ' + s(r.error), true);
+  }, function(){});
 }
 /* the nudge clears itself once the person acts: the lead's stage / assignee changed or it was taken off the list (a job:
    its status or PM), on a copy saved after the nudge (an older copy on a slow computer never clears it) */
@@ -262642,11 +262667,11 @@ function secHtml(kind, id){
   var t = target(kind, id); if (!t || !t.who) return '';
   var r = (kind === 'job' ? index().job : index().lead)[t.id], nm = first(t.who);
   return '<div class="gcn-sec" data-gcn-sec="' + esc(kind) + '" data-gcn-id="' + esc(t.id) + '" data-gc-keep="1">'
-    + '<div class="gcn-h">👉 Nudge ' + esc(nm) + (r ? ' <span class="gcn-st" title="' + esc(tagTip(r)) + '">' + esc(tagText(r)) + '</span>' : '') + '</div>'
+    + '<div class="gcn-h">📌 Follow up with ' + esc(t.who) + (r ? ' <span class="gcn-st" title="' + esc(tagTip(r)) + '">' + esc(tagText(r)) + '</span>' : '') + '</div>'
     + '<div class="gcn-rs">' + REASONS.filter(function(x){ return kind !== 'job' || !/Bid it|mark Lost/.test(x); }).map(function(x){ return '<button type="button" data-gcn-r="' + esc(x) + '">' + esc(x) + '</button>'; }).join('') + '</div>'
     + '<input type="text" class="gcn-note" data-gcn-note maxlength="500" placeholder="Or write your own note (optional)" aria-label="Note">'
     + '<div class="gcn-due">Due: <button type="button" class="on" data-gcn-d="' + today() + '">Today</button><button type="button" data-gcn-d="' + addDays(today(), 1) + '">Tomorrow</button><input type="date" data-gcn-dd aria-label="Due date" min="' + today() + '"><button type="button" data-gcn-d="">No date</button></div>'
-    + '<button type="button" class="gcn-go" data-gcn-go>👉 Nudge ' + esc(nm) + '</button></div>';
+    + '<button type="button" class="gcn-go" data-gcn-go>📌 Follow up – ' + esc(nm) + '</button></div>';
 }
 function wireSec(sec, done){
   if (!sec || sec.__gcn) return; sec.__gcn = true; noAc(sec);
@@ -262667,7 +262692,7 @@ var PEND = null;
 W.addEventListener('click', function(e){
   var t = e.target; if (!t || !t.closest) return;
   var b = t.closest('#gc-leads-hub [data-gcl-asg]'); if (!b) { PEND = null; return; }
-  var id = b.getAttribute('data-gcl-asg'), l = leadById(id); if (!l || !leadWho(l) || !canGive()) { PEND = null; return; }
+  var id = b.getAttribute('data-gcl-asg'), l = leadById(id); if (!l || !leadWho(l) || !canNudge()) { PEND = null; return; }
   PEND = { id: id, at: Date.now(), el: b };
   [0, 60, 200].forEach(function(ms){ later(addToPicker, ms); });
 }, true);
@@ -262690,9 +262715,9 @@ function addToPicker(){
 function closeMenu(){ var m = D.getElementById('gcn-menu'); if (m) m.remove(); }
 function openFor(kind, id, anchor){
   closeMenu(); css();
-  if (!canGive()) return null;
+  if (!canNudge()) return null;
   var t = target(kind, id); if (!t || !t.who) return null;
-  var m = D.createElement('div'); m.id = 'gcn-menu'; m.setAttribute('data-gc-keep', '1'); m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', 'Nudge ' + t.who);
+  var m = D.createElement('div'); m.id = 'gcn-menu'; m.setAttribute('data-gc-keep', '1'); m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', 'Follow up with ' + t.who);
   m.innerHTML = '<div style="padding:9px 12px;font:800 14px Arial,sans-serif;border-bottom:1px solid #eee">👤 ' + esc(t.who) + ' — ' + esc(t.name.slice(0, 40)) + '<button type="button" class="gcn-x" data-gcn-x aria-label="Close">✕</button></div>'
     + secHtml(kind, t.id) + '<button type="button" class="gcn-ra" data-gcn-re>👤 Reassign…</button>';
   D.body.appendChild(m);
@@ -262716,7 +262741,7 @@ function reassign(kind, id, anchor){
   var p = projById(id); if (!p || typeof W._gcChoosePM !== 'function') return openJob(id);
   W._gcChoosePM(s(p.pm), jobName(p)).then(function(v){
     v = s(v); if (!v || v === s(p.pm)) return;
-    Promise.resolve(typeof W._gcxPatchJob === 'function' ? W._gcxPatchJob(p.id, { pm: v }, 'PM reassigned (👉 nudge menu)') : false).then(function(ok){ toast(ok ? '👤 ' + v + ' is now the PM on ' + jobName(p) : 'Could not save — open the job and change the PM there', !ok); later(sweep, 600); });
+    Promise.resolve(typeof W._gcxPatchJob === 'function' ? W._gcxPatchJob(p.id, { pm: v }, 'PM reassigned (📌 follow-up menu)') : false).then(function(ok){ toast(ok ? '👤 ' + v + ' is now the PM on ' + jobName(p) : 'Could not save — open the job and change the PM there', !ok); later(sweep, 600); });
   });
 }
 D.addEventListener('keydown', function(e){ if (e.key === 'Escape') { closeMenu(); var sh = D.getElementById('gcn-sheet'); if (sh) sh.remove(); } }, true);
@@ -262725,7 +262750,7 @@ W.addEventListener('click', function(e){
   var t = e.target; if (!t || !t.closest) return;
   var b = t.closest('[data-gcn-open]'), pm = !b && t.closest('[data-gcn-pm]');
   if (b) { e.stopPropagation(); e.preventDefault(); var v = b.getAttribute('data-gcn-open').split('|'); openFor(v[0], v.slice(1).join('|'), b); return; }
-  if (pm && canGive()) { e.stopPropagation(); e.preventDefault(); openFor('job', pm.getAttribute('data-gcn-pm'), pm); }
+  if (pm && canNudge()) { e.stopPropagation(); e.preventDefault(); openFor('job', pm.getAttribute('data-gcn-pm'), pm); }
 }, true);
 
 /* ── painting: the Leads rows, the drawer, the job page ── */
@@ -262750,9 +262775,9 @@ function paintDrawer(x){
   var id = ''; try { id = s(W._gcLeadsHub && W._gcLeadsHub.ui && W._gcLeadsHub.ui().open); } catch (e) {}
   var l = leadById(id); if (!l) return;
   var box = b.closest('.gclu-asg') || b.parentNode, kv = b.closest('.kv') || b, holder = box.querySelector(':scope > .gcn-dr');
-  var can = canGive() && !!leadWho(l), r = x.lead[s(l.id)];
+  var can = canNudge() && !!leadWho(l), r = x.lead[s(l.id)];
   if (!holder) { holder = D.createElement('div'); holder.className = 'gcn-dr'; holder.setAttribute('data-gc-keep', '1'); if (kv.nextSibling) box.insertBefore(holder, kv.nextSibling); else box.appendChild(holder); }
-  var h = (can ? '<button type="button" class="gcn-btn" data-gcn-open="lead|' + esc(l.id) + '" title="Nudge ' + esc(leadWho(l)) + ' about this lead">👉 Nudge ' + esc(first(leadWho(l))) + '</button>' : '')
+  var h = (can ? '<button type="button" class="gcn-btn" data-gcn-open="lead|' + esc(l.id) + '" title="Follow up with ' + esc(leadWho(l)) + ' about this lead">📌 Follow up – ' + esc(first(leadWho(l))) + '</button>' : '')
     + (r ? ' <span class="gcn-tag" title="' + esc(tagTip(r)) + '">' + esc(tagText(r)) + '</span>' : '');
   if (holder.__h !== h) { holder.__h = h; holder.innerHTML = h; }
 }
@@ -262767,8 +262792,8 @@ function paintJob(x){
   for (var i = 0; i < hs.length && i < 12; i++) if (s(hs[i].textContent) === s(p.name)) { h1 = hs[i]; break; }
   var sub = h1 && h1.parentElement && h1.parentElement.nextElementSibling;
   if (!sub || !/PM:/.test(sub.textContent || '')) { Array.prototype.forEach.call(old, function(e){ e.remove(); }); jhSrc(null); return; }
-  var r = x.job[s(p.id)], can = !fm && canGive() && !!s(p.pm);
-  var nb = (can ? '<button type="button" class="gcn-btn" style="margin-left:0" data-gcn-open="job|' + esc(p.id) + '" title="Nudge ' + esc(p.pm) + ' about this job">👉 Nudge ' + esc(first(p.pm)) + '</button>' : '') + (r ? '<span class="gcn-tag" title="' + esc(tagTip(r)) + '">' + esc(tagText(r)) + '</span>' : '');
+  var r = x.job[s(p.id)], can = !fm && canNudge() && !!s(p.pm);
+  var nb = (can ? '<button type="button" class="gcn-btn" style="margin-left:0" data-gcn-open="job|' + esc(p.id) + '" title="Follow up with ' + esc(p.pm) + ' about this job">📌 Follow up – ' + esc(first(p.pm)) + '</button>' : '') + (r ? '<span class="gcn-tag" title="' + esc(tagTip(r)) + '">' + esc(tagText(r)) + '</span>' : '');
   var h = jhMeta(sub, nb);   /* patch JOBHEAD: the details as chips, 👉 Nudge right after the PM chip */
   var el = sub.nextElementSibling && sub.nextElementSibling.classList.contains('gcn-job') ? sub.nextElementSibling : null;
   Array.prototype.forEach.call(old, function(e){ if (e !== el) e.remove(); });
@@ -262821,9 +262846,9 @@ function hookPmCell(){
   var g = function(p){
     var v = f.apply(this, arguments);
     try {
-      var R = W.__GC_APP_REACT__; if (!v || typeof v !== 'string' || !p || !p.id || !R || !R.createElement || !canGive()) return v;
+      var R = W.__GC_APP_REACT__; if (!v || typeof v !== 'string' || !p || !p.id || !R || !R.createElement || !canNudge()) return v;
       var r = index().job[s(p.id)];
-      return R.createElement('span', { className: 'gcn-pm', 'data-gcn-pm': s(p.id), title: (r ? tagText(r) + ' — ' : '') + 'Tap to nudge ' + first(v) + ' or reassign' }, v, r ? ' 👉' : null);
+      return R.createElement('span', { className: 'gcn-pm', 'data-gcn-pm': s(p.id), title: (r ? tagText(r) + ' — ' : '') + 'Tap to follow up with ' + first(v) + ' or reassign' }, v, r ? ' 📌' : null);
     } catch (e) { return v; }
   };
   g.__gcn = true; g.__orig = f; W._gcPmCell = g;
@@ -262844,7 +262869,7 @@ function givenHtml(){
     + g.slice(0, 60).map(function(x){
       var r = x.r, pill = x.st === 'done' ? '<span class="gcn-pill done">✓ Done</span>' : x.st === 'over' ? '<span class="gcn-pill over">⏰ Overdue</span>' : '<span class="gcn-pill open">Open</span>';
       var why = x.st === 'done' ? (r.autoDone ? 'cleared on its own — ' + s(r.autoDone) : 'by ' + first(r.doneBy || r.assignee)) + ' ' + ago(r.doneAt) : (r.seenAt ? '👀 seen ' + ago(r.seenAt) : 'not seen yet');
-      return '<div class="gcn-gr" data-gcn-gid="' + esc(r.id) + '">' + pill + '<div class="t"><b>' + esc(r.label) + '</b><small>to ' + esc(r.assignee || '—') + (r.due ? ' · due ' + esc(dueTxt(r.due)) : '') + ' · given ' + esc(ago(r.addedAt)) + (r.kind === 'nudge' && (parseInt(r.repeats, 10) || 1) > 1 ? ' · nudged ×' + r.repeats : '') + ' · ' + esc(why) + '</small></div>'
+      return '<div class="gcn-gr" data-gcn-gid="' + esc(r.id) + '">' + pill + '<div class="t"><b>' + esc(r.label) + '</b><small>to ' + esc(r.assignee || '—') + (r.due ? ' · due ' + esc(dueTxt(r.due)) : '') + ' · given ' + esc(ago(r.addedAt)) + (r.kind === 'nudge' && (parseInt(r.repeats, 10) || 1) > 1 ? ' · followed up ×' + r.repeats : '') + ' · ' + esc(why) + '</small></div>'
         + ((r.kind === 'nudge' || r.linkLead || r.pid) ? '<button type="button" data-gcn-gopen>Open</button>' : '') + (x.st !== 'done' ? '<button type="button" data-gcn-gdel title="Take it off their To-Do">✕ Cancel</button>' : '') + '</div>';
     }).join('') + '</details>';
 }
@@ -262940,13 +262965,13 @@ function paintCard(){
       if (b.hasAttribute('data-gcn-all')) { l.forEach(function(y){ seen(y.id); }); try { W._gcTD2 && W._gcTD2.openToday && W._gcTD2.openToday(); } catch (z) {} later(paintCard, 30); } });
   }
   el.__sig = sig; el.setAttribute('data-id', r.id);
-  el.innerHTML = '<div class="hd">' + (r.kind === 'nudge' ? '👉 ' + esc(first(L.by)) + ' nudged you' + ((parseInt(r.repeats, 10) || 1) > 1 ? ' (×' + r.repeats + ')' : '') : '📋 New To-Do from ' + esc(first(L.by))) + '</div>'
+  el.innerHTML = '<div class="hd">' + (r.kind === 'nudge' ? '📌 Follow-up from ' + esc(first(L.by)) + ((parseInt(r.repeats, 10) || 1) > 1 ? ' (×' + r.repeats + ')' : '') : '📋 New To-Do from ' + esc(first(L.by))) + '</div>'
     + '<div class="tt">' + esc(r.label) + '</div><div class="sb">' + esc(ago(L.at)) + (r.due ? ' · due ' + esc(dueTxt(r.due)) : '') + (L.note || r.givenNote ? ' · ' + esc(s(L.note || r.givenNote).slice(0, 140)) : '') + '</div>'
     + '<div class="ac"><button type="button" class="pri" data-gcn-copen>Open</button><button type="button" data-gcn-seen>✓ Got it</button>' + (l.length > 1 ? '<button type="button" data-gcn-all>All ' + l.length + ' ›</button>' : '') + '</div>';
   /* a browser notice only when this computer already allows them, and not in the CRM's overnight quiet hours */
   try {
     var quiet = typeof W._gcQuietHoursHold === 'function' && !!W._gcQuietHoursHold(), k = 'gcn_notified', nk = r.id + ':' + (r.repeats || 1);
-    if (!quiet && W.Notification && Notification.permission === 'granted' && localStorage.getItem(k) !== nk) { localStorage.setItem(k, nk); new Notification(r.kind === 'nudge' ? 'GrayCo — ' + first(L.by) + ' nudged you' : 'GrayCo — To-Do from ' + first(L.by), { body: s(r.label).slice(0, 140) }); }
+    if (!quiet && W.Notification && Notification.permission === 'granted' && localStorage.getItem(k) !== nk) { localStorage.setItem(k, nk); new Notification(r.kind === 'nudge' ? 'GrayCo — Follow-up from ' + first(L.by) : 'GrayCo — To-Do from ' + first(L.by), { body: s(r.label).slice(0, 140) }); }
   } catch (e) {}
 }
 
@@ -262966,7 +262991,7 @@ RI.call(W, tick, 1500); later(tick, 600);   /* the browser's own interval (patch
 try { if (W.__GC_ON_CHANGE__) W.__GC_ON_CHANGE__(function(){ IDX.sig = ''; }); } catch (e) {}
 W.addEventListener('storage', function(e){ if (e.key === OT) { IDX.sig = ''; later(tick, 50); } });
 
-W._gcNudge = { send: send, give: give, sweep: sweep, openFor: openFor, sheet: sheet, reasons: REASONS.slice(), canGive: canGive, staff: staff,
+W._gcNudge = { canNudge: canNudge, send: send, give: give, sweep: sweep, openFor: openFor, sheet: sheet, reasons: REASONS.slice(), canGive: canGive, staff: staff,
   state: function(){ var x = index(); return { open: Object.keys(x.lead).map(function(k){ return { lead: k, to: x.lead[k].assignee, n: x.lead[k].repeats }; }).concat(Object.keys(x.job).map(function(k){ return { job: k, to: x.job[k].assignee, n: x.job[k].repeats }; })), mine: forMe().map(function(r){ return r.id; }), given: givenRows().map(function(g){ return { id: g.r.id, st: g.st, to: g.r.assignee, label: g.r.label }; }), log: LOG.slice() }; },
   errs: function(){ return ERRS.slice(); }, records: function(){ return index().all.map(function(r){ return JSON.parse(JSON.stringify(r)); }); } };
 try { console.log('[GC] 👉 Nudge + ➕ To-Do for someone (patch NUDGE) — _gcNudge.state()'); } catch (e) {}
@@ -274674,7 +274699,7 @@ if (typeof W._gcNotify !== 'function') W._gcNotify = function(name, o){
   o = o || {};
   var to = o.to != null ? o.to : name;
   if (!signedIn() || !to || (Array.isArray(to) && !to.length)) return Promise.resolve({ ok: false });
-  return call({ op: 'notify', to: to, kind: s(o.kind), link: s(o.link), title: s(o.title).slice(0, 120), body: s(o.body).slice(0, 240), quiet: o.quiet === true }).catch(function(){ return { ok: false }; });
+  return call({ op: 'notify', to: to, kind: s(o.kind), link: s(o.link), title: s(o.title).slice(0, 120), body: s(o.body).slice(0, s(o.kind) === 'nudge' ? 500 : 240), quiet: o.quiet === true, key: s(o.key).slice(0, 120) /* NUDGETEXT */ }).catch(function(){ return { ok: false }; });
 };
 W._gcAway = { state: function(){ return STATE; }, refresh: refresh, open: open, week: week, pushOn: pushOn, pushOff: pushOff, howTo: howTo, go: go, device: device, feed: function(){ FEED_SIG = ''; feed(); }, audit: audit };
 try { console.log('[GC] 🏖 Away + 🔔 approvals on the phone (patch AWAY): _gcAway.state()'); } catch (e) {}

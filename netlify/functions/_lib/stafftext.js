@@ -80,8 +80,16 @@ const BUCKET = {
   a_other: ['useful', 'Bell only.', 1],
   emergency: ['required', 'Required — locked.', 0]
 };
+/* NUDGETEXT (owner 12/16: "when I nudge someone … I want those alerts to be texts"; "no nudge at night, wait till next morning for
+   employees"; "only admin can nudge"): 📌 Follow up — an admin's typed note to a PM / APM / superintendent / estimator (never to an
+   admin: the To-Do only). Fixed on Text (the person cannot switch it to Bell / Off), never in the digest, no daily cap and no 24 h
+   de-dupe (a person typed it); the employee quiet hours still hold it to 7 AM (smsalert.nudgeText → staffDirect). Kept in its own
+   lines so the defaults above can change without touching it. */
+KINDS.push({ id: 'nudge', group: 'Jobs', def: 'text', label: '📌 Follow-ups from an admin (the note they typed)', who: 'The PM / APM / superintendent / estimator followed up (never an admin)', when: 'An admin taps 📌 Follow up on a lead or job', often: 'By hand — rare', fixed: true });
+BUCKET.nudge = ['required', 'Required — an admin typed it. Held in the employee quiet hours (sent 7 AM).', 0];
 KINDS.forEach(k => { const b = BUCKET[k.id] || ['useful', '', 0]; k.bucket = b[0]; k.rec = b[1]; k.digest = !!b[2]; k.aud = 'employee'; if (k.fixed) k.why = 'Safety — an emergency or a call-out must reach people at once, any hour.'; });
 const BY = {}; KINDS.forEach(k => { BY[k.id] = k; });
+BY.nudge.why = 'An admin typed it by hand — always a text (held to 7 AM in the employee quiet hours).';   /* NUDGETEXT */
 const CAT = require('./msgcatalog.js');
 /* every row (employee texts + the rest), one id space */
 const ROWS = KINDS.map(k => ({ id: k.id, aud: 'employee', group: 'Texts — ' + k.group, label: k.label, ch: 'Text (push first)', trigger: k.when, often: k.often, approves: 'Nobody (automatic)', today: k.today || (k.def === 'bell' ? 'Bell only (since ' + (k.since || '12/11') + ')' : 'Text'),
@@ -105,6 +113,7 @@ const JOBSTATUS_RX = /(\bwon\b|\bis active\b|\bis approved\b)\s*[—–-]\s*no s
 function classifyNotice(o){
   o = o || {}; const k = low(o.kind), t = s(o.title) + ' ' + s(o.body);
   if (/^(callout|call-out|emergency)$/.test(k)) return 'emergency';
+  if (k === 'nudge') return 'nudge';   /* NUDGETEXT: 📌 Follow up */
   if (k === 'jobstatus' || JOBSTATUS_RX.test(s(o.title)) || /no sub (picked|selected)/i.test(t)) return 'jobstatus';
   return ({ job: 'n_job', approval: 'n_approval', lead: 'n_lead', assign: 'n_lead', doc: 'n_doc', info: 'n_info', inspection: 'n_inspection', problem: 'n_problem' })[k] || 'n_info';
 }

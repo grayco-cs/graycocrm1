@@ -254,3 +254,12 @@ export async function signIn(A, email, ms){
   }
   return false;
 }
+
+/* a real mouse click in the middle of the first element matching sel (scrolled into view first); falls back to a locator click */
+export async function mclick(p, sel){
+  const l = p.locator(sel).first();
+  try { await l.scrollIntoViewIfNeeded({ timeout: 5000 }); } catch (e) {}
+  const b = await l.boundingBox().catch(() => null);
+  if (!b) return l.click({ timeout: 5000 }).catch(() => {});
+  await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+}

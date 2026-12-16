@@ -124,10 +124,34 @@ async function act(body, who){
     const want = (Array.isArray(body.to) ? body.to : [body.to]).slice(0, 12).map(function(x){ const u = P.findUser(users, s(x)); return u ? low(u.email) : (/@(in\.)?grayco-cs\.com$/i.test(s(x)) ? low(x) : ''); })
       .filter(function(e, i, a){ return e && /@(in\.)?grayco-cs\.com$/.test(e) && a.indexOf(e) === i; });
     if (!want.length) return { status: 200, out: { ok: false, error: 'Nobody on the staff list by that name.' } };
-    const title = s(body.title).slice(0, 120) || 'GrayCo CRM', text = s(body.body).slice(0, 240), kind = s(body.kind).slice(0, 30);
+    const title = s(body.title).slice(0, 120) || 'GrayCo CRM', text = s(body.body).slice(0, s(body.kind) === 'nudge' ? 500 : 240), kind = s(body.kind).slice(0, 30);   /* NUDGETEXT: a follow-up's note in full (500) */
     const base = (s(process.env.CRM_URL) || 'https://crm.grayco-cs.com').replace(/\/$/, ''), link = s(body.link);
     const url = /^#[A-Za-z0-9_=&%:.\-]{0,300}$/.test(link) ? base + '/' + link : base + '/#todo';
     const emergency = /^(callout|call-out|emergency)$/i.test(kind);
+    /* NUDGETEXT (owner 12/16: "I want those alerts to be texts"; "only admin can nudge"; "no nudge at night, wait till next morning for
+       employees"): kind 'nudge' = 📌 Follow up. Only an admin (role) may send it. An admin / Owner followed up: the To-Do only (no push, no
+       text). Everyone else (PM, APM, superintendent, estimator …): a push (held in quiet hours as usual) AND always one staff text with
+       the note — no daily cap, no 24 h de-dupe; held 6 PM → 7 AM (smsalert.nudgeText). */
+    if (kind === 'nudge') {
+      if (!admin) return { status: 403, out: { ok: false, error: 'Only an admin can send a follow-up.' } };
+      const SA = require('./_lib/smsalert.js'), adm = {};
+      try { arr(C.adminEmails(data)).forEach(function(e){ adm[low(e)] = 1; }); } catch (e) {}
+      users.forEach(function(u){ if (/^admin$/i.test(s(u.role)) || low(u.payType) === 'owner') adm[low(u.email)] = 1; });
+      const emp = want.filter(function(e){ return !adm[e]; });
+      const out = { ok: true, to: want, kind: 'nudge', todoOnly: want.filter(function(e){ return !!adm[e]; }), pushed: [], held: [], texted: [], noCell: [], notSent: [] };
+      if (!emp.length) return { status: 200, out: out };
+      let p = {}; try { p = await SP().send(emp, { title: title, body: text, url: url, tag: 'gc-nudge-' + s(body.key).replace(/[^A-Za-z0-9_:-]/g, '').slice(0, 60) }) || {}; } catch (e) { p = {}; }
+      out.pushed = arr(p.to); out.pushHeld = arr(p.held);
+      for (const e of emp) {
+        let r = null; try { r = await SA.nudgeText(e, title + (text ? '. ' + text : ''), url, { key: body.key, by: who.email }); } catch (er) { r = { ok: false, why: s(er && er.message) }; }
+        if (r && r.ok && r.admin) out.todoOnly.push(e);
+        else if (r && r.ok && r.held) out.held.push(e);
+        else if (r && r.ok) out.texted.push(e);
+        else if (r && r.noCell) out.noCell.push(e);
+        else out.notSent.push({ email: e, why: s(r && r.why) });
+      }
+      return { status: 200, out: out };
+    }
     /* QUIETTEXT (owner 12/11 "We don't need to be texted job is won … Don't over text us"): the kind's 📱 Staff texts mode —
        Bell only → one in-CRM 🔔 item per person + key (however many devices ask), no push, no text; Off → nothing */
     const ST = require('./_lib/stafftext.js'), stKid = ST.classifyNotice({ kind: kind, title: title, body: text }), stKey = ST.noticeKey({ key: body.key, title: title, kind: kind }, stKid);

@@ -32,6 +32,7 @@ Global guard (server, netlify/functions/_lib/smsalert.js + _lib/stafftext.js): t
 | a_system | Office & admin | Admin / system alerts (backup / health failures, executive notes, problem reports) | Admins | Something failed | Rare | Text |  |
 | a_other | Office & admin | Other automated staff texts | Varies | Varies | Rare | Bell only |  |
 | emergency | Safety | Emergencies and call-outs (water / fire / storm, sick / late) | On call, admins, the PM | At once, any hour | Rare | Text (locked) |  |
+| nudge | Jobs | 📌 Follow-ups from an admin (the note they typed) | The PM / APM / superintendent / estimator followed up (never an admin — To-Do only) | An admin taps 📌 Follow up on a lead or job | By hand — rare | Text (locked; held 6 PM – 7 AM, sent 7 AM; no cap / de-dupe) |  |
 
 ## Owner rules 12/11 (patch TEXTRULES — netlify/functions/_lib/textrules.js)
 

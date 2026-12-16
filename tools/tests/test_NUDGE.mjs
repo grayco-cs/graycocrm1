@@ -37,7 +37,7 @@ await signIn(Adm, 'wjohnson@grayco-cs.com', 12000); await leadsReady(Adm); await
 await Adm.ev(() => window._setView('leads')); await waitFor(Adm, () => !!document.querySelector('#gc-leads-hub [data-gcl-asg="LZ1"]'), null, 30000, 400);
 await mclick(Adm.page(), '#gc-leads-hub [data-gcl-asg="LZ1"]'); await sleep(900);
 let m = await Adm.ev(() => { const p = document.getElementById('gcl-asgpick'); if (!p) return null; return { sec: !!p.querySelector('.gcn-sec'), h: (p.querySelector('.gcn-h') || {}).textContent || '', reasons: [...p.querySelectorAll('[data-gcn-r]')].map(b => b.textContent), people: [...p.querySelectorAll('[data-asg-to]')].map(b => b.getAttribute('data-asg-to')), re: /Reassign to/.test(p.textContent) }; });
-ok('Leads list: the Assigned chip opens "👉 Nudge Gary" on top of the assign picker', m && m.sec && /Nudge Gary/.test(m.h), m);
+ok('Leads list: the Assigned chip opens "📌 Follow up with Gary Zedmore" on top of the assign picker (NUDGETEXT wording)', m && m.sec && /Follow up with Gary Zedmore/.test(m.h), m);
 ok('…with the four quick reasons', m && ['Bid it or pass on it', 'Call the customer', 'Update the stage', 'Get this off your list — mark Lost / not bidding'].every(x => m.reasons.includes(x)), m && m.reasons);
 ok('…and "Reassign to…" is the existing picker\'s people list', m && m.re && m.people.length >= 2, m && m.people);
 await mclick(Adm.page(), '#gcl-asgpick [data-gcn-r="Bid it or pass on it"]'); await sleep(300);
@@ -48,7 +48,7 @@ ok('sent: ONE To-Do for Gary in the cloud (gc_office_tasks), kind nudge, from We
 ok('the picker closed', !(await Adm.ev(() => !!document.getElementById('gcl-asgpick'))));
 await sleep(1500);
 let tag = await Adm.ev(() => { const r = document.querySelector('#gc-leads-hub tr.gcl-lr[data-gcl-id="LZ1"] .gcn-tag'); return r ? r.textContent : ''; });
-ok('the row shows "👉 nudged just now by Wesley"', /👉 nudged just now by Wesley/.test(tag), tag);
+ok('the row shows "📌 followed up just now by Wesley"', /📌 followed up just now by Wesley/.test(tag), tag);
 /* again, with a note and tomorrow */
 await mclick(Adm.page(), '#gc-leads-hub [data-gcl-asg="LZ1"]'); await sleep(900);
 await mclick(Adm.page(), '#gcl-asgpick [data-gcn-r="Call the customer"]');
@@ -64,7 +64,7 @@ ok('the row: "×2"', /×2/.test(tag), tag);
 /* the drawer */
 await Adm.ev(() => window._gcLeadsHub.open('LZ1')); await sleep(2000);
 const dr = await Adm.ev(() => { const d = document.getElementById('gcl-drawer'); if (!d) return null; const b = d.querySelector('[data-gcn-open="lead|LZ1"]'); const t = d.querySelector('.gcn-dr .gcn-tag'); return { btn: b ? b.textContent : '', tag: t ? t.textContent : '' }; });
-ok('the lead drawer: "👉 Nudge Gary" + "nudged … by Wesley · ×2"', dr && /Nudge Gary/.test(dr.btn) && /by Wesley · ×2/.test(dr.tag), dr);
+ok('the lead drawer: "📌 Follow up – Gary" + "followed up … by Wesley · ×2"', dr && /Follow up – Gary/.test(dr.btn) && /by Wesley · ×2/.test(dr.tag), dr);
 await mclick(Adm.page(), '#gcl-drawer [data-gcn-open="lead|LZ1"]'); await sleep(700);
 const mm = await Adm.ev(() => { const m = document.getElementById('gcn-menu'); return m ? { sec: !!m.querySelector('.gcn-sec'), re: !!m.querySelector('[data-gcn-re]') } : null; });
 ok('…which opens the same menu (with "👤 Reassign…")', mm && mm.sec && mm.re, mm);
@@ -83,7 +83,7 @@ await G.ev(() => window._setView('todo')); await sleep(5000);
 let gt = await G.ev(() => { const rows = [...document.querySelectorAll('.td2-row[data-k]')].filter(r => /Zedd Kitchen Remodel/.test(r.textContent)); return rows.map(r => ({ t: r.innerText.replace(/\s+/g, ' '), act: (r.querySelector('.td2-act') || {}).textContent || '' })); });
 ok('Gary\'s To-Do has the nudge: "Call the customer — Zedd Kitchen Remodel", from Wesley, 2 reminders, Open lead', gt.length === 1 && /Call the customer — Zedd Kitchen Remodel/.test(gt[0].t) && /from Wesley/.test(gt[0].t) && /2 reminders/.test(gt[0].t) && gt[0].act === 'Open lead', gt);
 let card = await G.ev(() => { const c = document.getElementById('gcn-card'); return c ? c.innerText.replace(/\s+/g, ' ') : ''; });
-ok('…and the in-app notice: "👉 Wesley nudged you (×2)"', /Wesley nudged you \(×2\)/.test(card) && /Zedd Kitchen Remodel/.test(card), card);
+ok('…and the in-app notice: "📌 Follow-up from Wesley (×2)"', /Follow-up from Wesley \(×2\)/.test(card) && /Zedd Kitchen Remodel/.test(card), card);
 const cnt = await G.ev(() => window._gcTD2.counts().todos);
 ok('it counts as a To-Do (the To-Do number), not a lead line', cnt >= 1, cnt);
 await shot(G, '2_gary_todo_with_nudge.png');
@@ -144,7 +144,7 @@ ok('the office\'s "Given by me" now says ✓ Done by Gary', /Order the Zedd tile
 await Adm.ev(() => window._navToJob('PZ1')); await sleep(3500);
 await waitFor(Adm, () => !!document.querySelector('.gcn-job [data-gcn-open]'), null, 8000, 300);
 const jb = await Adm.ev(() => { const b = document.querySelector('.gcn-job [data-gcn-open="job|PZ1"]'); return b ? b.textContent : ''; });
-ok('the job page: "👉 Nudge Gary" by the PM line', /Nudge Gary/.test(jb), jb);
+ok('the job page: "📌 Follow up – Gary" by the PM line', /Follow up – Gary/.test(jb), jb);
 await mclick(Adm.page(), '.gcn-job [data-gcn-open="job|PZ1"]'); await sleep(700);
 const jr = await Adm.ev(() => [...document.querySelectorAll('#gcn-menu [data-gcn-r]')].map(b => b.textContent));
 ok('…its menu: the job reasons (no bid / lost ones) and Reassign', jr.includes('Call the customer') && jr.includes('Update the stage') && !jr.some(x => /Bid it/.test(x)) && await Adm.ev(() => !!document.querySelector('#gcn-menu [data-gcn-re]')), jr);
@@ -153,10 +153,10 @@ T = tasks().filter(t => t.nudgeKind === 'job');
 ok('job nudge: a To-Do for Gary on the job (Open job)', T.length === 1 && T[0].pid === 'PZ1' && T[0].assignees[0] === GZ && !T[0].done, T.map(t => [t.label, t.pid]));
 await sleep(1500);
 const jt = await Adm.ev(() => { const t = document.querySelector('.gcn-job .gcn-tag'); return t ? t.textContent : ''; });
-ok('…the job page shows "👉 nudged just now by Wesley"', /nudged just now by Wesley/.test(jt), jt);
+ok('…the job page shows "📌 followed up just now by Wesley"', /followed up just now by Wesley/.test(jt), jt);
 await Adm.ev(() => { try { window._openJobDetail(null); } catch (e) {} window._setView('projects'); }); await sleep(3000);
 const pc = await Adm.ev(() => { const e = document.querySelector('[data-gcn-pm="PZ1"]'); return e ? e.textContent : ''; });
-ok('the Projects list: the PM cell can be tapped (and shows 👉)', /Gary Zedmore/.test(pc) && /👉/.test(pc), pc);
+ok('the Projects list: the PM cell can be tapped (and shows 📌)', /Gary Zedmore/.test(pc) && /📌/.test(pc), pc);
 if (pc) { await mclick(Adm.page(), '[data-gcn-pm="PZ1"]'); await sleep(700); }
 ok('…tapping it opens the nudge menu (not the job)', await Adm.ev(() => !!document.querySelector('#gcn-menu .gcn-sec[data-gcn-sec="job"]')));
 await Adm.ev(() => { const m = document.getElementById('gcn-menu'); if (m) m.remove(); });
