@@ -296178,13 +296178,15 @@ function stampOf(r){ return s(r && (r.updatedAt || r.savedAt || r.createdAt)); }
 function mergeRows(a, b){ var out = [], at = {}; arr(a).forEach(function(r){ if (r.id == null) { out.push(r); return; } at[r.id] = out.length; out.push(r); }); arr(b).forEach(function(r){ if (r.id == null) return; if (at[r.id] == null) { at[r.id] = out.length; out.push(r); } else if (stampOf(r) > stampOf(out[at[r.id]])) out[at[r.id]] = r; }); return out; }
 function writeRows(fn){
   return schedNow().then(function(cur){
-    var out = null, ran = false;
-    var put = function(base){ out = fn(arr(base)); if (!out) return base; try { if (W.idbSet) W.idbSet('schedule', out); } catch (e) {} try { if (W._supaUpsert) W._supaUpsert('schedule', out); } catch (e) {} return out; };
+    var out = null, ran = false, disk = null;
+    var put = function(base){ out = fn(arr(base)); if (!out) return base;
+      var was = {}; arr(base).forEach(function(r){ if (r.id != null) was[r.id] = r; }); arr(out).forEach(function(r){ if (r.id != null && was[r.id] !== r) MINER[r.id] = { row: r, stamp: stampOf(r), at: Date.now() }; });   /* SCHEDNEWESTFIX */ try { if (W.idbSet) disk = W.idbSet('schedule', out); } catch (e) {} try { if (W._supaUpsert) W._supaUpsert('schedule', out); } catch (e) {} return out; };
     personWrote(['schedule']);
     if (typeof W._setSchedule === 'function') { W._setSchedule(function(prev){ if (ran) return out || prev; ran = true; return put(mergeRows(prev, cur)); }); if (!ran) { ran = true; put(cur); } }
     else put(cur);
     try { if (out && W._crm) W._crm.schedule = out; } catch (e) {}
-    return out;
+    /* SCHEDNEWESTFIX: the rows are on disk before the paper says "applied" / "approved" */
+    return Promise.race([Promise.resolve(disk).catch(function(){}), new Promise(function(r){ setTimeout(r, 4000); })]).then(function(){ return out; });
   });
 }
 /* ── the job's documents (projectDocs) ── */
@@ -296194,12 +296196,29 @@ function docsNow(){
     var loc = docsLocal(); if (!Array.isArray(all)) return loc;
     var have = {}; all.forEach(function(d){ if (d && d.id) have[d.id] = 1; });
     var m = {}; loc.forEach(function(d){ if (d && d.id) m[d.id] = d; });
-    return all.map(function(d){ var l = d && m[d.id]; return l && s(l.updatedAt) > s(d.updatedAt) ? l : d; }).concat(loc.filter(function(d){ return d && d.id && !have[d.id]; }));
+    var out = all.map(function(d){ var l = d && m[d.id]; return l && s(l.updatedAt) > s(d.updatedAt) ? stick(l, d) : stick(d, l); }).concat(loc.filter(function(d){ return d && d.id && !have[d.id]; }));
+    return withMine(out);
   });
 }
+/* SCHEDNEWESTFIX: the schedule step's own record on a paper (schedNew) is never lost to another copy of the paper.
+   Other writers (the upload finishing, SIGNEDREP, a cloud pull) save copies of the same paper made before the schedule step wrote
+   schedNew, with a NEWER updatedAt. Picking a copy by updatedAt alone dropped schedNew (pending gone), and Approve / Decline found
+   nothing pending. The schedNew with the latest change stamp now wins, whichever copy carries it. */
+function snStamp(sn){ if (!sn || typeof sn !== 'object') return ''; var t = s(sn.mod) || s(sn.at); Object.keys(sn.res || {}).forEach(function(k){ var r = sn.res[k] || {}; [r.at, r.approvedAt, r.declinedAt, r.undoneAt, r.seenAt].forEach(function(v){ if (s(v) > t) t = s(v); }); }); return t; }
+function stick(a, b){
+  if (!a || !b || !b.schedNew || a === b) return a; if (a.schedNew && snStamp(a.schedNew) >= snStamp(b.schedNew)) return a;
+  /* the step's record travels whole: schedNew + its portal hold (+ the portal choice it put back when the hold was released) */
+  var o = { schedNew: b.schedNew }; if (b.schedHold) o.schedHold = b.schedHold;
+  if (b.schedHold && b.schedHold.released) ['portalShare', 'shareSubs', 'portalLive'].forEach(function(f){ if (b[f] !== undefined) o[f] = b[f]; });
+  if (b.schedHold && !b.schedHold.released) { o.portalShare = false; o.shareSubs = false; }
+  ['docArchived', 'archivedWhy', 'archivedHow', 'supersededBy', 'supersededByName', 'schedSupersededBy'].forEach(function(f){ if (b[f] !== undefined && a[f] === undefined) o[f] = b[f]; });
+  return Object.assign({}, a, o);
+}
+function withMine(list){ var mine = {}; arr(ST.docs).forEach(function(d){ if (d && d.id && d.schedNew) mine[d.id] = d; }); return list.map(function(d){ return d && mine[d.id] ? stick(d, mine[d.id]) : d; }); }
 function saveDocs(next, ids){
   if (!Object.keys(ids || {}).length) return Promise.resolve(0);
   var by = {}; next.forEach(function(d){ if (d && ids[d.id]) by[d.id] = d; });
+  Object.keys(by).forEach(function(k){ MINE[k] = { doc: by[k], sn: !!by[k].schedNew, stamp: by[k].schedNew ? snStamp(by[k].schedNew) : s(by[k].updatedAt), at: Date.now() }; });   /* SCHEDNEWESTFIX: kept until it is seen saved */
   var swap = function(prev){ if (!Array.isArray(prev)) return next; var seen = {}; var out = prev.map(function(d){ if (d && by[d.id]) { seen[d.id] = 1; return by[d.id]; } return d; }); Object.keys(by).forEach(function(k){ if (!seen[k]) out.push(by[k]); }); return out; };   /* only the papers changed here: a newer copy of any other paper is never overwritten */
   var disk = Promise.resolve(typeof W.idbGet === 'function' ? W.idbGet('projectDocs') : null).catch(function(){ return null; }).then(function(cur){ var full = swap(Array.isArray(cur) ? cur : next); return Promise.resolve(typeof W.idbSet === 'function' ? W.idbSet('projectDocs', full) : null).then(function(){ return full; }); }).catch(function(){ return null; });
   return Promise.race([disk, new Promise(function(r){ setTimeout(r, 3000); })]).then(function(full){
@@ -296386,24 +296405,40 @@ function readNext(){
     return docsChange(function(list){ var o = {}; list.forEach(function(q){ if (q.id === d.id && !q.schedNew) { var t = (+(q.schedTries) || 0) + 1; o[q.id] = Object.assign({}, q, t >= 3 ? { schedNew: { v: 1, n: 0, state: 'unreadable', at: nowIso() } } : { schedTries: t }); } }); return o; });
   }).then(function(r){ ST.busy = false; return r; }, function(){ ST.busy = false; });
 }
-function mergeLocal(saved){ var m = {}, out = []; saved.forEach(function(d){ if (d && d.id) { m[d.id] = out.length; out.push(d); } }); docsLocal().forEach(function(d){ if (!d || !d.id) return; if (m[d.id] == null) out.push(d); else if (s(d.updatedAt) > s(out[m[d.id]].updatedAt)) out[m[d.id]] = d; }); return out; }
+function mergeLocal(saved){ var m = {}, out = []; saved.forEach(function(d){ if (d && d.id) { m[d.id] = out.length; out.push(d); } }); docsLocal().forEach(function(d){ if (!d || !d.id) return; if (m[d.id] == null) out.push(d); else if (s(d.updatedAt) > s(out[m[d.id]].updatedAt)) out[m[d.id]] = stick(d, out[m[d.id]]); else out[m[d.id]] = stick(out[m[d.id]], d); }); return out; }
 
 /* ── actions on the job (no confirm: each can be undone) ── */
 function findDoc(list, id){ return arr(list).filter(function(d){ return d.id === id; })[0] || null; }
 function resOf(d, pid){ return d && d.schedNew && d.schedNew.res ? d.schedNew.res[pid] : null; }
-function setRes(d, pid, patch, top){ var sn = JSON.parse(JSON.stringify(d.schedNew)); sn.res[pid] = Object.assign({}, sn.res[pid], patch); if (top) Object.assign(sn, top); return Object.assign({}, d, { schedNew: sn, updatedAt: nowIso() }); }
+function setRes(d, pid, patch, top){ var sn = JSON.parse(JSON.stringify(d.schedNew)); sn.res[pid] = Object.assign({}, sn.res[pid], patch); if (top) Object.assign(sn, top); sn.mod = nowIso(); return Object.assign({}, d, { schedNew: sn, updatedAt: nowIso() }); }
+/* the paper as the card shows it, when the saved list has lost its pending record */
+function pendingDoc(list, docId, pid){
+  var d = findDoc(list, docId), x = resOf(d, pid); if (x && x.state === 'pending') return d;
+  var shown = findDoc(mergeLocal(arr(ST.docs)), docId), y = resOf(shown, pid);
+  if (y && y.state === 'pending' && (!x || snStamp(shown.schedNew) > snStamp(d && d.schedNew))) return d ? Object.assign({}, d, { schedNew: shown.schedNew }, shown.schedHold && !d.schedHold ? { schedHold: shown.schedHold } : null) : shown;
+  return null;
+}
+function whyNot(list, docId, pid, verb){
+  var d = findDoc(list, docId) || findDoc(mergeLocal(arr(ST.docs)), docId), x = resOf(d, pid);
+  if (!d) return 'Could not ' + verb + ': this schedule document is no longer on the job.';
+  if (x && x.state === 'approved') return 'Already approved' + (x.approvedBy ? ' by ' + x.approvedBy : '') + ', nothing to ' + verb + '.';
+  if (x && x.state === 'declined') return 'Already declined' + (x.declinedBy ? ' by ' + x.declinedBy : '') + ', nothing to ' + verb + '.';
+  if (x && x.state === 'undone') return 'This schedule document was undone, nothing to ' + verb + '.';
+  return 'Could not ' + verb + ': this revision is no longer waiting for approval. The card is refreshed.';
+}
+function failed(verb){ return function(e){ warn(e); toast('Could not ' + verb + ', nothing was changed. Please try again.'); return false; }; }
 function approve(docId, pid){
-  if (!canSee()) return Promise.resolve(false);
+  if (!canSee()) { toast('Only an admin or the job\u2019s PM can approve a revised schedule.'); return Promise.resolve(false); }
   return serial(function(){
     return docsNow().then(function(list){
-      var d = findDoc(list, docId), x = resOf(d, pid); if (!x || x.state !== 'pending') return false;
+      var d = pendingDoc(list, docId, pid), x = resOf(d, pid); if (!d) { toast(whyNot(list, docId, pid, 'approve')); return false; }
       var c0 = ctx(pid), dx = docInfo(Object.assign({}, d, { docDate: d.schedNew.docDate }), []), ap = null;
       dx.docDate = d.schedNew.docDate;
       return writeRows(function(base){ ap = C().approve(base, x.gated, dx, c0); return ap.rows; }).then(function(){
         histWrite(ap.hist.concat([{ id: 'SHD' + docId + pid + 'ok', pid: pid, at: c0.at, kind: 'decision', how: 'approval', by: c0.by, byEmail: c0.email, title: s(d.name), rowIds: x.gated.map(function(g){ return g.id; }), changes: [], file: s(d.name), docId: docId,
           text: '✅ ' + c0.by + ' approved the revised schedule ' + s(d.name) + ' (' + x.gated.length + ' contract date' + (x.gated.length === 1 ? '' : 's') + ')' }]));
         return docsChange(function(L2){
-          var out = {}, d2 = findDoc(L2, docId); if (!d2) return out;
+          var out = {}, d2 = pendingDoc(L2, docId, pid) || findDoc(L2, docId); if (!d2 || !d2.schedNew) return out;
           var allDone = Object.keys(d2.schedNew.res).every(function(P){ return P === pid || d2.schedNew.res[P].state !== 'pending'; });
           var nd = setRes(d2, pid, { state: 'approved', approvedBy: c0.by, approvedAt: c0.at, undoA: ap.undo }, allDone ? { state: 'applied' } : null);
           if (nd.schedHold && !nd.schedHold.released && allDone) { nd.portalShare = nd.schedHold.portalShare; nd.shareSubs = nd.schedHold.shareSubs; if (nd.schedHold.portalLive) nd.portalLive = true; nd.schedHold = Object.assign({}, nd.schedHold, { released: true, releasedAt: c0.at }); }
@@ -296415,17 +296450,17 @@ function approve(docId, pid){
         }).then(function(){ toast('✅ Approved — the contract dates follow ' + s(d.name) + '.'); return true; });
       });
     });
-  }).then(function(r){ paint(true); return r; });
+  }).then(null, failed('approve')).then(function(r){ paint(true); return r; });
 }
 function decline(docId, pid){
-  if (!canSee()) return Promise.resolve(false);
+  if (!canSee()) { toast('Only an admin or the job\u2019s PM can decline a revised schedule.'); return Promise.resolve(false); }
   return serial(function(){
-    var c0 = ctx(pid), name = '';
-    return docsChange(function(list){ var o = {}, d = findDoc(list, docId), x = resOf(d, pid); if (!x || x.state !== 'pending') return o; name = s(d.name);
+    var c0 = ctx(pid), name = '', why = '';
+    return docsChange(function(list){ var o = {}, d = pendingDoc(list, docId, pid); if (!d) { why = whyNot(list, docId, pid, 'decline'); return o; } name = s(d.name);
       var allDone = Object.keys(d.schedNew.res).every(function(P){ return P === pid || d.schedNew.res[P].state !== 'pending'; });
       o[d.id] = setRes(d, pid, { state: 'declined', declinedBy: c0.by, declinedAt: c0.at }, allDone ? { state: 'declined' } : null); return o; })
-      .then(function(){ if (name) { histWrite([{ id: 'SHD' + docId + pid + 'no', pid: pid, at: c0.at, kind: 'decision', how: 'approval', by: c0.by, byEmail: c0.email, title: name, rowIds: [], changes: [], file: name, docId: docId, text: '✖ ' + c0.by + ' declined the revised schedule ' + name + ' — the contract dates stay' }]); toast('✖ Declined — the contract schedule stays.'); } return !!name; });
-  }).then(function(r){ paint(true); return r; });
+      .then(function(){ if (name) { histWrite([{ id: 'SHD' + docId + pid + 'no', pid: pid, at: c0.at, kind: 'decision', how: 'approval', by: c0.by, byEmail: c0.email, title: name, rowIds: [], changes: [], file: name, docId: docId, text: '✖ ' + c0.by + ' declined the revised schedule ' + name + ' — the contract dates stay' }]); toast('✖ Declined — the contract schedule stays.'); } else toast(why || 'Could not decline: this revision is no longer waiting for approval.'); return !!name; });
+  }).then(null, failed('decline')).then(function(r){ paint(true); return r; });
 }
 function undoDoc(docId, pid, notSched){
   if (!canSee()) return Promise.resolve(false);
@@ -296566,10 +296601,14 @@ function paint(force){
     var h = cardHtml(pid);
     if (!h) { if (host) host.remove(); return; }
     if (host && !force && host.__h === h && host.parentElement) return;
+    if (host && !force && host.parentElement && Date.now() - (ST.press || 0) < 2000) return;   /* SCHEDNEWESTFIX: never redraw under a finger */
     css();
-    if (!host) { host = D.createElement('div'); host.id = 'gcsn-card'; host.setAttribute('data-gc-keep', '1'); host.addEventListener('click', click); }
+    if (!host) { host = D.createElement('div'); host.id = 'gcsn-card'; host.setAttribute('data-gc-keep', '1'); host.addEventListener('pointerdown', function(){ ST.press = Date.now(); }, true); }
     if (host.nextElementSibling !== st) st.parentNode.insertBefore(host, st);
     host.__h = h; ST.cardN++; host.innerHTML = h;
+    /* SCHEDNEWESTFIX: each button carries its own handler. The card redraws when a paper changes; a click that lands on a button
+       just replaced used to bubble nowhere (detached from the card) and did nothing. Now it always acts on the revision it showed. */
+    [].forEach.call(host.querySelectorAll('button'), function(b){ b.addEventListener('click', click); });
   } catch (e) { warn(e); }
 }
 function click(e){
@@ -296603,12 +296642,43 @@ function tidyOpen(pid){
 
 /* ── the 3-second watch of the 📦 import script ── */
 var lastLoad = 0;
+/* SCHEDNEWESTFIX: a decision written here (✅ Approve / ✖ Decline / ↩ Undo / the step's own record) must stay saved. Another copy of
+   the job's papers written to this computer's store a moment later (a cloud pull, another module saving its older list) used to put
+   the pending record back: the card said "Declined" while the saved paper, the portals and the other computers still had it pending.
+   For 2 minutes after a write, the 3-second check (no new timer) looks at the saved copy and saves this one again if it was lost. */
+var MINE = {}, MINER = {}, REPAIRING = false;
+function repairRows(){
+  var ids = Object.keys(MINER).filter(function(k){ return Date.now() - MINER[k].at < 120000; });
+  Object.keys(MINER).forEach(function(k){ if (ids.indexOf(k) < 0) delete MINER[k]; });
+  if (!ids.length || typeof W.idbGet !== 'function') return Promise.resolve();
+  return Promise.resolve(W.idbGet('schedule')).then(function(all){
+    var lost = {}; ids.forEach(function(k){ var saved = arr(all).filter(function(r){ return String(r.id) === k; })[0]; if (!saved || stampOf(saved) < MINER[k].stamp) lost[k] = MINER[k].row; else delete MINER[k]; });
+    if (!Object.keys(lost).length) return;
+    note('rows saved again: ' + Object.keys(lost).join(','));
+    return writeRows(function(base){ var seen = {}; var out = base.map(function(r){ if (r.id != null && lost[r.id] && stampOf(r) < stampOf(lost[r.id])) { seen[r.id] = 1; return lost[r.id]; } if (r.id != null && lost[r.id]) seen[r.id] = 1; return r; }); Object.keys(lost).forEach(function(k){ if (!seen[k]) out.push(lost[k]); }); return out; });
+  });
+}
+function repair(){
+  var ids = Object.keys(MINE).filter(function(k){ return Date.now() - MINE[k].at < 120000; });
+  Object.keys(MINE).forEach(function(k){ if (ids.indexOf(k) < 0) delete MINE[k]; });
+  if ((!ids.length && !Object.keys(MINER).length) || REPAIRING || typeof W.idbGet !== 'function') return;
+  REPAIRING = true;
+  repairRows().then(function(){ return W.idbGet('projectDocs'); }).then(function(all){
+    var lost = {};
+    ids.forEach(function(k){ var saved = findDoc(all, k), M = MINE[k]; var now = saved ? (M.sn ? snStamp(saved.schedNew) : s(saved.updatedAt)) : ''; if (!saved || now < M.stamp) lost[k] = 1; else delete MINE[k]; });
+    if (!Object.keys(lost).length) return;
+    note('saved again: ' + Object.keys(lost).join(','));
+    var next = arr(all).map(function(d){ if (!d || !lost[d.id]) return d; var M = MINE[d.id]; return M.sn ? stick(d, M.doc) : Object.assign({}, d, M.doc); });
+    return saveDocs(next, lost);
+  }).then(function(){ REPAIRING = false; }, function(e){ REPAIRING = false; warn(e); });
+}
 function tick(){
   if (!C()) return;
   try {
     if (!ST.docs || Date.now() - lastLoad > 15000) { lastLoad = Date.now(); docsNow().then(function(l){ ST.docs = l; paint(false); }); }
     else { ST.docs = mergeLocal(ST.docs); }
     paint(false);
+    repair();
     readNext();
   } catch (e) { warn(e); }
 }

@@ -61,8 +61,9 @@ async function computer(email, who, mobile){
 const sched = c => c.ev(async () => (await window.idbGet('schedule')) || []);
 const docs = c => c.ev(async () => ((await window.idbGet('projectDocs')) || []).map(d => { const o = Object.assign({}, d); delete o.data; return o; }));
 async function toFiles(c, pid){
-  for (let i = 0; i < 4; i++) {
-    await c.ev(pid => { window._setView('projects'); setTimeout(() => window._navToJob(pid), 700); }, pid);
+  for (let i = 0; i < 6; i++) {
+    /* a freshly opened phone page may reload itself once while it starts (the app's own update check): wait it out and retry */
+    try { await c.ev(pid => { window._setView('projects'); setTimeout(() => window._navToJob(pid), 700); }, pid); } catch (e) { if (!/context was destroyed|navigation/i.test(String(e && e.message))) throw e; await H.sleep(5000); try { await H.waitFor(c, () => (typeof window._navToJob === 'function' && typeof window._setView === 'function') || null, null, 60000); } catch (e2) {} continue; }
     if (await H.waitFor(c, pid => window._gcOpenProject && String(window._gcOpenProject.id) === pid && [...document.querySelectorAll('main button, #root button')].some(x => /^Files & Docs \(/.test(x.textContent.trim())) || null, pid, 6000)) break;
   }
   await c.ev(() => { const b = [...document.querySelectorAll('main button')].find(x => /^Files & Docs \(/.test(x.textContent.trim())); if (b) b.click(); });
@@ -156,7 +157,8 @@ try {
   await waitDoc(a, 'Center A Schedule Rev 3.pdf', "d.schedNew.state === 'pending'");
   await a.ev(() => window._gcSchedNewest.paint());
   await H.waitFor(a, () => document.querySelector('#gcsn-card [data-sn-no]') || null, null, 10000);
-  await a.ev(() => document.querySelector('#gcsn-card [data-sn-no]').click());
+  /* the card redraws while the button is pressed (a paper changed): the click on the button just replaced still declines */
+  await a.ev(() => { const b = document.querySelector('#gcsn-card [data-sn-no]'); window._gcSchedNewest.paint(); b.click(); });
   const dd3 = await waitDoc(a, 'Center A Schedule Rev 3.pdf', "d.schedNew.state === 'declined'");
   S = await sched(a);
   ok(dd3 && S.find(r => r.pid === 'PA' && r.title === 'Framing').date === '2027-01-18' && dd3.schedNew.res.PA.declinedBy === 'Nick Gray' && dd3.portalShare !== true, '✖ Decline: the contract dates stay; the declined file stays off the portals', dd3 && dd3.schedNew.res.PA);
@@ -212,8 +214,10 @@ try {
 
   console.log('7. a PM on a phone');
   const p = await computer(PM, 'pm', true);
+  /* a fresh phone page can reload itself once while it starts (the app's own update check): let it settle first */
+  for (let i = 0; i < 3; i++) { try { await H.sleep(6000); if (await H.waitFor(p, () => (window._gcSchedNewest && typeof window._navToJob === 'function' && document.readyState === 'complete') || null, null, 60000)) break; } catch (e) {} }
   await toFiles(p, 'PA');
-  await p.ev(() => window._gcSchedNewest.paint());
+  for (let i = 0; i < 3; i++) { try { if (await H.waitFor(p, () => window._gcSchedNewest || null, null, 30000)) { await p.ev(() => window._gcSchedNewest.paint()); break; } } catch (e) { await H.sleep(3000); await toFiles(p, 'PA'); } }
   const pj = await H.waitFor(p, () => { const h = document.getElementById('gcsn-card'); return h && /Schedule from Center A Schedule Revised/.test(h.innerText) ? { t: h.innerText, wide: document.documentElement.scrollWidth <= innerWidth + 1 } : null; }, null, 20000);
   ok(pj && /Approved by Nick Gray/.test(pj.t) && pj.wide, 'the PM\'s phone: the job\'s 📅 card; no sideways scrolling', pj);
   await p.page().evaluate(() => document.getElementById('gcsn-card').scrollIntoView({ block: 'start' }));
