@@ -99,6 +99,9 @@ const KINDS = [
   /* patch PWROUTE (owner 12/16: "the CRM errors go to Nick just send them to me only"): a failure a sub / customer hit on the portals
      (portalwatch.js) — Owner 1 by default; 🔔 in the CRM + the phone push by quiet hours, only for the people picked here */
   { id: 'portal_problem', group: 'Owners', label: 'Portal / bid site errors a sub or customer hit (🔔 in the CRM + phone push)', def: 'owner1', opts: ['owner1', 'owner2', 'owners', 'office', 'crm'], area: 'Portal' },
+  /* patch LOCALSAFE (owner 12/17: "I get an alert if it isn't saving to cloud"): a device with changes the cloud refused / could not take for
+     30 minutes, "✅ caught up" when they went, and the nightly list cross-check — the Owners by default; 🔔 in the CRM + push by quiet hours */
+  { id: 'sync_problem', group: 'Owners', label: 'Changes a device could not save to the cloud, and lists where the cloud has fewer records than the team’s devices (🔔 in the CRM + phone push)', def: 'owners', opts: ['owners', 'owner1', 'owner2', 'office', 'crm'], area: 'Admin' },
   { id: 'big_money', group: 'Owners', label: 'Big money: sub / supplier invoice, change order or payment at or above the amount below', def: 'owners', opts: ['owners', 'owner1', 'owner2', 'office', 'crm'], area: 'Billing' }
 ];
 const BY_ID = {}; KINDS.forEach(k => { BY_ID[k.id] = k; });

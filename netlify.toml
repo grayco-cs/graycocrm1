@@ -982,3 +982,9 @@
 # (edition + effective date) automatically, and makes at most one ✅ Approvals card a month for anything ambiguous. Never by URL.
 [functions."code-watch-scheduled"]
   schedule = "23 14 2 * *"
+
+# patch LOCALSAFE (owner 12/17): the nightly cross-check of the team's devices against the cloud (localsafe-scheduled.js) — 09:41 UTC
+# (3:41 AM CST / 4:41 AM CDT). Lists where most devices hold noticeably more records than the cloud → "🧩 Jobs list: cloud has 360,
+# 4 devices have 375 — check" to the admins (🔔 + push by quiet hours; once per list per day). Nothing is restored by itself.
+[functions."localsafe-scheduled"]
+  schedule = "41 9 * * *"

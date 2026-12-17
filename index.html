@@ -4413,7 +4413,8 @@ try {
 } catch (e) { try { console.warn('[GC] BOOTWATCH not installed:', e && e.message || e); } catch (x) {} }
 })();
 </script>
-<script src="portalhealth-ui.js" id="gc-patch-portalwatch" defer></script>   <!-- PORTALWATCH (owner 12/15): ⚙ Admin settings → 🌐 Portal health — what failed for subs on the bid site / portal, ✓ Fixed -->
+<script src="portalhealth-ui.js" id="gc-patch-portalwatch" defer></script>
+<script src="localsafe-core.js" id="gc-patch-localsafe-core" defer></script><script src="localsafe.js" id="gc-patch-localsafe" defer></script>   <!-- LOCALSAFE (owner 12/17): never lose an edit — the device outbox, retries on events, the admins' alert, 🧩 Restore from team devices -->   <!-- PORTALWATCH (owner 12/15): ⚙ Admin settings → 🌐 Portal health — what failed for subs on the bid site / portal, ✓ Fixed -->
 <script id="gc-patch-saves-lsheld">
 /* SAVES: a write this computer's full localStorage refuses is still what THIS page reads back.
    Measured (test_SAVES_fail.mjs, localStorage filled the way a real office PC is: gc_tombstones alone is bigger than the
@@ -12744,6 +12745,7 @@ try {
   });
 } catch (e) {}
 function person(){ return Date.now() - lastPerson < 15000; }
+function lsHook(m, a){ try { var L = W._gcLocalSafe; if (L && typeof L[m] === 'function') L[m].apply(L, a); else { var Q = W.__gcLSQ = W.__gcLSQ || []; if (Q.length < 100) Q.push([m, a, Date.now()]); } } catch (e) {} }   /* __GC_PATCH_LOCALSAFE_HOOKS__ patch LOCALSAFE: a held upload is kept per record in the device's outbox and sent once this copy is current */
 function num(v){ var m = /^(\d+)\.(\d+)(?:-(\d{4}-\d\d-\d\d))?(.*)$/.exec(s(v).trim()); return m ? [+m[1], +m[2], m[3] || '', m[4] || ''] : null; }
 function older(mine, live){
   try { if (W._gcBootWatch && typeof W._gcBootWatch.older === 'function') return !!W._gcBootWatch.older(mine, live); } catch (e) {}
@@ -12756,13 +12758,14 @@ function older(mine, live){
 var OWN = /^(gc_bootrep_|gc_perfrep_|gc_adm_dev_|gc_activity_|_probe_|gc_lead_seen__|gc_adm_dismiss__|gc_appr_seen|gc_datafull_report)/;
 function setState(v){
   var was = ST.state; ST.state = v;
+  if (v === 'current' && was !== 'current') lsHook('current', []);   /* patch LOCALSAFE: current now — the outbox goes */
   if (v === 'current' && waiting.length) {
     var q = waiting; waiting = [];
     q.forEach(function(w){ try { Promise.resolve(w.f.apply(w.self, w.args)).then(w.res, w.rej); } catch (e) { w.rej(e); } });
   }
   if (v === 'stale') {
     var q2 = waiting; waiting = [];
-    q2.forEach(function(w){ ST.held++; ST.heldKeys[s(w.args[0])] = Date.now(); w.rej(new Error('held: this copy of the CRM is out of date — update to save')); });
+    q2.forEach(function(w){ ST.held++; lsHook('held', [s(w.args[0]), w.args[1]]); ST.heldKeys[s(w.args[0])] = Date.now(); w.rej(new Error('held: this copy of the CRM is out of date — update to save')); });
     if (was !== 'stale') { try { console.warn('[GC] STALEGATE: this copy (' + ST.mine + ') is older than the live CRM (' + ST.live + '). Sweeps and shared uploads are held until it updates.'); } catch (e) {} push(); }
   }
 }
@@ -12805,12 +12808,12 @@ function updatingNote(){
 }
 function gateUpload(f, self, args){
   var key = s(args[0]);
-  if (!off && ST.state === 'stale' && JOBS.test(key)) { ST.held++; ST.heldKeys[key] = Date.now(); ST.jobsHeld = (ST.jobsHeld || 0) + 1; updatingNote();   /* __GC_PATCH_CTRFIX2__ */
+  if (!off && ST.state === 'stale' && JOBS.test(key)) { ST.held++; lsHook('held', [key, args[1]]); ST.heldKeys[key] = Date.now(); ST.jobsHeld = (ST.jobsHeld || 0) + 1; updatingNote();   /* __GC_PATCH_CTRFIX2__ */
     var pj = Promise.reject(new Error('held: this copy of the CRM is out of date — the job list is saved after it updates')); pj.catch(function(){}); return pj; }
   if (off || ST.state === 'current' || OWN.test(key) || person()) { if (ST.state === 'stale') ST.passed++; return f.apply(self, args); }
   /* (a held upload's promise is marked handled: a caller that fires and forgets does not raise an unhandled-rejection page error) */
   if (ST.state === 'unknown') { var pw = new Promise(function(res, rej){ waiting.push({ f: f, self: self, args: args, res: res, rej: rej }); }); pw.catch(function(){}); return pw; }
-  ST.held++; ST.heldKeys[key] = Date.now();
+  ST.held++; ST.heldKeys[key] = Date.now(); lsHook('held', [key, args[1]]);
   var ph = Promise.reject(new Error('held: this copy of the CRM is out of date — update to save')); ph.catch(function(){}); return ph;
 }
 function wrap(name){
@@ -12839,7 +12842,7 @@ W._gcStaleGate = {
   _gate: gateUpload, _older: older, _person: function(t){ lastPerson = t == null ? Date.now() : t; }, _set: setState,
   /* CTRFIX2: the job list is never sent from an out-of-date copy, by any path (the sync's own sbWrite goes to gc_kv without _supaUpsert) */
   holdJobs: function(keys){ if (off || ST.state !== 'stale') return false; var hit = (Array.isArray(keys) ? keys : [keys]).filter(function(k){ return JOBS.test(s(k)); });
-    if (!hit.length) return false; ST.held++; ST.jobsHeld = (ST.jobsHeld || 0) + 1; hit.forEach(function(k){ ST.heldKeys[k] = Date.now(); }); updatingNote(); return true; }
+    if (!hit.length) return false; ST.held++; ST.jobsHeld = (ST.jobsHeld || 0) + 1; hit.forEach(function(k){ ST.heldKeys[k] = Date.now(); lsHook('held', [k]); }); updatingNote(); return true; }
 };
 })();
 </script>
@@ -58346,7 +58349,7 @@ function _gcsvArm(ms){
   if(_gcsvT) return;
   _gcsvT = (window.__GC_NATIVE_SETTIMEOUT__ || setTimeout).call(window, function(){ _gcsvT = null; try{ if(Object.keys(_gcsvBad).some(function(x){ return !_gcsvBad[x].stopped; }) && window._gcPushAll) window._gcPushAll(); }catch(e){} }, Math.max(1000, ms || 0));
 }
-function _gcsvOk(k){ try{ var _hv = window._gcHeavy; if(_hv && !_hv.loaded() && _hv.state().held.some(function(x){ return String(x[2]).replace(/__(chunk\d+|manifest)$/, '') === k; })) return; }catch(_he){}   /* __GC_PATCH_FIELDSWEEP__ 7 */ /* patch FIELDSWEEP: held back at start-up (STUCKFIX's own 201) — not sent, so still "not saved" until it really goes up */
+function _gcsvOk(k){ try{ var _ls = window._gcLocalSafe; if(_ls && typeof _ls.ok === 'function') _ls.ok(k); else { var _lq = window.__gcLSQ = window.__gcLSQ || []; if(_lq.length < 100) _lq.push(['ok', [k], Date.now()]); } }catch(_lse){}   /* patch LOCALSAFE */ try{ var _hv = window._gcHeavy; if(_hv && !_hv.loaded() && _hv.state().held.some(function(x){ return String(x[2]).replace(/__(chunk\d+|manifest)$/, '') === k; })) return; }catch(_he){}   /* __GC_PATCH_FIELDSWEEP__ 7 */ /* patch FIELDSWEEP: held back at start-up (STUCKFIX's own 201) — not sent, so still "not saved" until it really goes up */
   if(_skSent[k]){ delete _skSent[k]; _skSave(); } if(_gcsvBad[k]){ delete _gcsvBad[k]; _skSave(); try{ console.log('[GC Sync] "'+k+'" reached the cloud after '+'a failed try.'); }catch(e){} } }
 function _gcsvFail(k, why){
   var st = 0; try{ st = sbWrite.lastStatus || 0; }catch(e){}
@@ -58365,6 +58368,7 @@ function _gcsvFail(k, why){
   if(e.stopped && !prev.stopped) _skStopped(k, e);
   var n = 0; Object.keys(_gcsvBad).forEach(function(x){ if(!_gcsvBad[x].stopped) n = Math.max(n, _gcsvBad[x].tries); });
   if(n) _gcsvArm(_skWait(n));
+  try{ var _ls = window._gcLocalSafe; if(_ls && typeof _ls.failed === 'function') _ls.failed(k, why, st); else { var _lq = window.__gcLSQ = window.__gcLSQ || []; if(_lq.length < 100) _lq.push(['failed', [k, why, st], Date.now()]); } }catch(_lse){}   /* patch LOCALSAFE */
 }
 /* the earlier waits go up after this open's first pull (never before it: the pull merges the cloud's copy in first) */
 (function _skBoot(n){ (window.__GC_NATIVE_SETTIMEOUT__ || setTimeout).call(window, function(){ try{ if(!Object.keys(_gcsvBad).some(function(x){ return !_gcsvBad[x].stopped; })) return; if(!__gcPullDoneN && n < 60){ _skBoot(n + 1); return; } _gcsvSoon(); }catch(e){} }, 5000); })(0);
