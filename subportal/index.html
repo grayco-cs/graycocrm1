@@ -24,7 +24,7 @@
     <script src="/specmats-ui.js"></script><!-- patch SPECMATS: specified materials for the sub's trade (in the scope's place when none is written) -->
     <script src="/staykeep-bids.js"></script><!-- patch STAYSIGNEDIN (owner 12/15): a sign-in this phone's browser erased comes back (sealed HttpOnly backup); before the app -->
     <script>/* patch BIDBOOT: the app file did not load -> reload once, fresh */(function(){addEventListener("error",function(e){var t=e.target;if(!t||t.tagName!=="SCRIPT")return;var src=String(t.getAttribute("src")||"");if(!/\/assets\/index-/.test(src))return;try{var k="gcBidBoot",n=Date.now(),l=+sessionStorage.getItem(k)||0;if(n-l<600000)return;sessionStorage.setItem(k,String(n));}catch(x){return;}var u=new URL(location.href);u.searchParams.set("r",String(Date.now()));setTimeout(function(){location.replace(u.toString());},1500);},true);})();</script><!-- patch BIDBOOT: reload once if the app file did not load -->
-    <script type="module" crossorigin src="./assets/index-DskFqvJC.js"></script>
+    <script type="module" crossorigin src="./assets/index-CbFfHKZv.js"></script>
     <script src="/trades-core.js" defer></script><script src="/scopedl.js" defer></script><!-- patch PLANTAKEOFF: ⬇ Scopes on a bid job (the sub's own scopes as PDFs + files) --><!-- patch EXTPAINT: the newest master trade list, after the app (module scripts run in order with deferred ones) -->
   <script src="/gc-hp.js" defer></script>   <!-- patch MAILGUARD: the hidden honeypot field (robots fill it; the server blocks them) -->
 </head>
