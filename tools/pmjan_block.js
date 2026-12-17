@@ -225,8 +225,11 @@ W._gcLaunchLink = function(job){
    which is hidden on many screens); a PM / APM / estimator / superintendent's 🎓 tour is about their own work (6–8 cards).
    By ROLE, never by name. Only local timers (no cloud calls). ══ */
 var WEL0 = ''; try { WEL0 = s(localStorage.getItem('gc_help_welcomed')); } catch (e) {}
-function meRec(){ var m = ''; try { m = low(localStorage.getItem('grayco_user')); } catch (e) {} if (!m) return null;
-  return arr(W._crm && W._crm.users).filter(function(u){ return u && (low(u.email) === m || low(u.name) === m); })[0] || null; }
+function meRec(){ var m = [], U = arr(W._crm && W._crm.users);   /* the sign-in's e-mail first, then the remembered user */
+  try { var A = W.__GC_AUTH__, e = A && A.email && A.email(); if (e) m.push(low(e)); } catch (e) {}
+  try { var g = low(localStorage.getItem('grayco_user')); if (g) m.push(g); } catch (e) {}
+  for (var i = 0; i < m.length; i++) { var u = U.filter(function(x){ return x && (low(x.email) === m[i] || low(x.name) === m[i]); })[0]; if (u) return u; }
+  return null; }
 /* 'office' (admin / office: the bookkeeping tour) or 'pm' (PM / APM / estimator / superintendent: the PM tour) */
 function tourKind(){ var k = kindNow(); if (k === 'admin' || k === 'office') return 'office'; var u = meRec(); if (!u) return ''; return 'pm'; }
 var GREEN = '#16a34a', INK = '#111827', SUB = '#4b5563';
@@ -288,6 +291,13 @@ function welcome(force){
     + '<div style="display:flex;gap:8px"><button type="button" id="_hwTour" style="flex:1;padding:12px;border-radius:10px;border:0;background:' + GREEN + ';color:#fff;font:800 14px Inter,Arial,sans-serif;cursor:pointer">▶ Take the tour</button>'
     + '<button type="button" id="_hwDismiss" style="padding:12px 16px;border-radius:10px;border:1px solid #d1d5db;background:#fff;color:' + INK + ';font:700 14px Inter,Arial,sans-serif;cursor:pointer">Later</button></div>';
   D.body.appendChild(t);
+  var lift0 = function(){ if (phone || !t.parentNode) return; try {   /* sit above a full-width bar fixed at the bottom (the Connect Google bar …), never under it (again once, 2.5 s in: such a bar can come later) */
+    var lift = 0, vw = W.innerWidth || 1024, vh = W.innerHeight || 800;
+    Array.prototype.forEach.call(D.body.children, function(el){ if (el === t) return; var cs = getComputedStyle(el); if (cs.position !== 'fixed' || cs.display === 'none' || cs.visibility === 'hidden') return;
+      var r = el.getBoundingClientRect(); if (r.width > vw * 0.5 && r.height > 0 && r.height < vh * 0.4 && Math.abs(r.bottom - vh) < 4) lift = Math.max(lift, r.height); });
+    t.style.bottom = Math.round((lift ? lift + 16 : 24)) + 'px';
+  } catch (e) {} };
+  lift0(); setTimeout(lift0, 2500);
   t.querySelector('#_hwTour').onclick = function(){ t.remove(); W.gcGuidedTour(); };
   t.querySelector('#_hwDismiss').onclick = function(){ t.remove(); };
   return true;

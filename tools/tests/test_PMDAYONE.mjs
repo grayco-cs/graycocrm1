@@ -445,7 +445,7 @@ try {
     }
     const shown = /Porch scope and colors/.test(J(v5.data));
     const dNow = cloudArr('projectDocs').find(d => d && d.id === DOC.id) || {};
-    const dWhy = { portalShare: dNow.portalShare, cat: dNow.cat, portalSection: dNow.portalSection, kind: dNow.kind, needsReview: dNow.needsReview, review: dNow.review, internal: dNow.internal, subOnly: dNow.subOnly, src: dNow.source, gate: GATE_OK.map(g => g.id) };
+    const dWhy = { portalShare: dNow.portalShare, ref: !!dNow.ref, inline: typeof dNow.data === 'string' ? dNow.data.slice(0, 5) + '…' + dNow.data.length : typeof dNow.data, cat: dNow.cat, portalSection: dNow.portalSection, kind: dNow.kind, needsReview: dNow.needsReview, review: dNow.review, internal: dNow.internal, subOnly: dNow.subOnly, src: dNow.source, gate: GATE_OK.map(g => g.id) };
     ok('5.3', shown, 'the paper shows on the customer portal' + (shownNow ? '' : ' once it is marked for the customer and approved on ✅ Approvals'), 's5_customer_view.json', J({ err: v5.data && v5.data.error, shownNow, doc: dWhy }));
     try { fs.writeFileSync(path.join(SHOTS, 's5_customer_view.json'), JSON.stringify(v5.data, null, 1)); } catch (e) {}
   } else ok('5.3', false, 'the paper shows on the customer portal', '', inFiles.length ? 'the upload went into the job\'s own files list (project.files, a data: URL), not projectDocs — the portal and the sub portal read projectDocs' : 'no document was saved');
