@@ -338217,10 +338217,23 @@ function welcome(force){
   var shut = false;   /* the phone app's first draw can take the card away: on a phone it is put back (checked twice, 3 s and 8 s in — no observer) until the person closes it */
   if (phone) [3000, 8000].forEach(function(ms){ setTimeout(function(){ try { if (!shut && !t.isConnected && D.body && !D.getElementById('_gcHelpWelcome')) D.body.appendChild(t); } catch (e) {} }, ms); });
   var close = function(){ shut = true; t.remove(); };
+  /* untouched for 30 s it folds into a small "👋 Start here" tab (it never sits over the page's own buttons for long); a tap opens it again */
+  var touched = false, full = t.style.cssText, html = null;
+  t.addEventListener('pointerdown', function(){ touched = true; }, true);
+  setTimeout(function(){ try {
+    if (shut || touched || !t.isConnected) return;
+    html = t.innerHTML; t.setAttribute('data-gc-welcome-folded', '1');
+    t.style.cssText = 'position:fixed;z-index:2147482900;' + (phone ? 'top:78px;right:10px' : 'right:24px;bottom:' + (s(t.style.bottom) || '24px')) + ';background:#fff;color:' + GREEN + ';border:2px solid ' + GREEN + ';border-radius:999px;padding:8px 14px;font:800 13px Inter,Arial,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.18);cursor:pointer';
+    t.innerHTML = '👋 Start here';
+    t.onclick = function(){ if (!html) return; t.onclick = null; t.removeAttribute('data-gc-welcome-folded'); t.style.cssText = full; t.innerHTML = html; html = null; touched = true; wire(); };
+  } catch (e) {} }, 30000);
   t.__close = close;
-  t.querySelector('#_hwTour').onclick = function(){ close(); W.gcGuidedTour(); };
-  t.querySelector('#_hwDismiss').onclick = function(){ close(); };
-  if (W._gcMyAuto && W._gcMyAuto.firstDay()) W._gcMyAuto.stepWire(t);
+  function wire(){
+    t.querySelector('#_hwTour').onclick = function(){ close(); W.gcGuidedTour(); };
+    t.querySelector('#_hwDismiss').onclick = function(){ close(); };
+    if (W._gcMyAuto && W._gcMyAuto.firstDay()) W._gcMyAuto.stepWire(t);
+  }
+  wire();
   return true;
 }
 W._gcPmWelcome = function(){ return welcome(true); };
@@ -338232,9 +338245,11 @@ W._gcPmWelcome = function(){ return welcome(true); };
 
 /* ══ 📅 Set appointment on the desktop lead window (the same code as the PM's lead page: _gcSendPm.appt → the schedule + the lead) ══ */
 function ymdAdd(d){ var x = new Date(Date.now() + d * 864e5); return x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2); }
+var APPT1 = { id: '', t: 0 };
 W._gcPmjanApptBtn = function(l){
   if (!l || !l.id || !(W._gcSendPm && W._gcSendPm.appt)) return '';
   if (/^(won|lost)$/i.test(s(l.stage)) || s(l.convertedTo || l.projectId)) return '';
+  var now = Date.now(); if (APPT1.id === s(l.id) && now - APPT1.t < 80) return ''; APPT1 = { id: s(l.id), t: now };   /* one button per drawer: the drawer draws its action row and its notes row in one go */
   return '<button type="button" class="b" data-gc-pmappt="' + s(l.id).replace(/[^A-Za-z0-9_.:-]/g, '') + '">📅 Set appointment</button>';
 };
 function apptAsk(id){
