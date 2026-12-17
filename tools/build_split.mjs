@@ -89,12 +89,32 @@ for (let bi = 0; bi < blocks.length; bi++) {
 }
 close();
 
+/* 2b · patch FWSPLIT: code written in from a /gcb file has no file name in an error's stack ("<anonymous>:20:55"). Each moved
+   script ends with a sourceURL naming the line of index.html (the source) it starts on: "/index.html?gcbL=<line>" — FIELDWATCH
+   (fieldwatch.js) reads it back as index.html:<line + that line − 1>. Found by its opening tag + first 300 chars in the source,
+   in order; a script the LOADLEAN step rewrote (not in the source as is) gets none. */
+{
+  let cur0 = 0, line0 = 1, cnt = 0;
+  for (const b of blocks) {
+    if (!b.move) continue;
+    const el = html.slice(b.start, b.end), ts = b.start + el.indexOf('>') + 1, te = b.start + el.lastIndexOf('</script');
+    const p0 = html0.indexOf(html.slice(b.start, Math.min(te, ts + 300)), cur0);
+    if (p0 < 0) continue;
+    const tAt = p0 + (ts - b.start);
+    for (let i = cur0; i < tAt; i++) if (html0.charCodeAt(i) === 10) line0++;
+    cur0 = tAt; b.srcLine = line0; b.textEnd = te; cnt++;
+  }
+  blocks.srcUrls = cnt;
+}
+const SRCURL = b => '\n//# sourceURL=/index.html?gcbL=' + b.srcLine;
+function markupOf(pc){ let o = '', at = pc.start; for (const b of pc.list) if (b.srcLine) { o += html.slice(at, b.textEnd) + SRCURL(b); at = b.textEnd; } return o + html.slice(at, pc.end); }
+
 /* 3 · the files and the page */
 const files = []; let out = '', at = 0;
 const gateAt = LATE_AT < 0 ? -1 : blocks[LATE_AT].start; let gated = false;
 for (const pc of pieces) {
   if (!gated && gateAt >= at && gateAt <= pc.start) { out += html.slice(at, gateAt) + GATE; at = gateAt; gated = true; }
-  const { name, body } = fileFor(html.slice(pc.start, pc.end));
+  const { name, body } = fileFor(markupOf(pc));
   files.push({ name, body, n: pc.list.length });
   out += html.slice(at, pc.start) + '<script src="/' + name + '" onerror="__gcbFail(this)"></script>';
   at = pc.end;
@@ -125,4 +145,4 @@ for (const e of fs.readdirSync(path.join(OUT, 'gcb'))) if (/^[0-9a-f]{20}\.js$/.
 fs.writeFileSync(path.join(OUT, 'index.html'), out);
 const moved = pieces.reduce((a, p) => a + p.list.length, 0);
 console.log('build_split: lean ' + (LEAN.done.join(', ') || '-') + (LEAN.skipped.length ? '; skipped ' + LEAN.skipped.join(', ') : ''));
-console.log('build_split: ' + BUILD + ': ' + moved + ' of ' + blocks.length + ' scripts moved into ' + files.length + ' files; page ' + (html0.length / 1e6).toFixed(1) + ' → ' + (out.length / 1e6).toFixed(2) + ' MB');
+console.log('build_split: ' + BUILD + ': ' + moved + ' of ' + blocks.length + ' scripts moved into ' + files.length + ' files (' + blocks.srcUrls + ' with their index.html line); page ' + (html0.length / 1e6).toFixed(1) + ' → ' + (out.length / 1e6).toFixed(2) + ' MB');

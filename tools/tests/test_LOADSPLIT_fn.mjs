@@ -27,13 +27,17 @@ try {
   fs.rmSync(o2, { recursive: true, force: true });   /* each extra build goes as soon as it is checked (disk) */
   /* put the markup back */
   let back = page.replace(/<script id="gc-gcb-loader">[\s\S]*?<\/script>\n/, '').replace(/<script id="gc-late-gate">[\s\S]*?<\/script>\n/, '');
-  let bad = 0;
+  let bad = 0, srcUrls = 0;
   back = back.replace(/<script src="\/gcb\/([0-9a-f]{20})\.js" onerror="__gcbFail\(this\)"><\/script>/g, (m0, h) => {
-    const body = fs.readFileSync(path.join(o1, 'gcb', h + '.js'), 'utf8'); const mm = /^document\.write\(([\s\S]*)\);\n$/.exec(body); if (!mm) { bad++; return ''; } return JSON.parse(mm[1]);
+    const body = fs.readFileSync(path.join(o1, 'gcb', h + '.js'), 'utf8'); const mm = /^document\.write\(([\s\S]*)\);\n$/.exec(body); if (!mm) { bad++; return ''; } const mk = JSON.parse(mm[1]); srcUrls += (mk.match(/\n\/\/# sourceURL=\/index\.html\?gcbL=\d+<\/script/g) || []).length; return mk.replace(/\n\/\/# sourceURL=\/index\.html\?gcbL=\d+(?=<\/script)/g, '');
   });
   /* patch LOADLEAN: the build first makes its start-up changes (tools/build_lean.mjs); put back, the page is the source with exactly those */
   const LN = (await import(pathToFileURL(path.join(repo, 'tools/build_lean.mjs')).href)).lean(src);
   ok(!bad && back === LN.html, 'each file\'s markup put back in place of its <script src> gives exactly the source index.html (with the LOADLEAN changes: ' + LN.done.join(', ') + ')', bad ? { bad } : (back === LN.html ? undefined : { at: [...back].findIndex((c, i) => c !== LN.html[i]) }));
+  ok(srcUrls > 1000 && (() => { /* FWSPLIT: each moved script names the index.html line it starts on */ const lines = src.split('\n'); let n = 0, wrong = 0;
+      for (const f of files) { const mm = /^document\.write\(([\s\S]*)\);\n$/.exec(fs.readFileSync(path.join(o1, 'gcb', f), 'utf8')); if (!mm) continue; const rx2 = /<script\b[^>]*>((?:(?!<\/script)[\s\S])*?)\n\/\/# sourceURL=\/index\.html\?gcbL=(\d+)<\/script/g; let r;
+        while ((r = rx2.exec(JSON.parse(mm[1])))) { n++; if ((lines[+r[2] - 1] || '').indexOf(r[1].split('\n')[0]) < 0) wrong++; } }
+      return n === srcUrls && !wrong; })(), 'FWSPLIT: ' + srcUrls + ' moved scripts end with "//# sourceURL=/index.html?gcbL=<line>", each the index.html line they start on');
   ok(LN.done.length === 3 && !LN.skipped.length, 'LOADLEAN: all three changes found exactly once (estHTML, sheetjs, reactfb)', LN);
   ok(LN.html.indexOf("var _estHTML=decodeURIComponent(escape(atob('") < 0 && LN.html.indexOf('_estHTML=decodeURIComponent(escape(atob(_estB64))') > 0, 'LOADLEAN: the builder screen is decoded on first use');
   ok(/var _p=\/\\\(###\\\) ###\\\\\?-####\/,__gcXL=null;function __gcXLload\(\)\{/.test(LN.html) && LN.html.indexOf('const Zc=()=>Promise.resolve().then(__gcXLload)') > 0, 'LOADLEAN: SheetJS is set up on its first ask; _p stays outside');

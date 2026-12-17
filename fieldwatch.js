@@ -234,7 +234,10 @@ try {
   }
 
   /* ── 1. page errors and unhandled rejections ── */
-  function frameOf(st){ var m = /((?:https?:)?\/\/[^\s()]+|\/[^\s():]+\.(?:js|html|mjs)[^\s():]*):(\d+):(\d+)/.exec(s(st)); return m ? { f: CORE.fileOf(m[1], host), l: +m[2], c: +m[3] } : null; }
+  /* the CRM's published page runs most of index.html from /gcb/ files; each such script names the index.html line it starts on
+     ("…/index.html?gcbL=<line>", tools/build_split.mjs): the line reported is the line in index.html */
+  function lineAt(u, l){ var m = /[?&]gcbL=(\d{1,7})(?![\d])/.exec(s(u)); return m && l > 0 ? +m[1] + l - 1 : l; }
+  function frameOf(st){ var m = /((?:https?:)?\/\/[^\s()]+|\/[^\s():]+\.(?:js|html|mjs)[^\s():]*):(\d+):(\d+)/.exec(s(st)); return m ? { f: CORE.fileOf(m[1], host), l: lineAt(m[1], +m[2]), c: +m[3] } : null; }
   try { W.addEventListener('error', function(ev){
     try {
       var t = ev && ev.target;
@@ -242,7 +245,7 @@ try {
         if (!/^(SCRIPT|LINK)$/.test(t.tagName)) return;
         var u = s(t.src || t.href); add({ k: 'error', m: 'file did not load: ' + CORE.url(/^https?:/i.test(u) ? u : 'https://' + host + u), f: CORE.fileOf(u, host), l: 0, c: 0 }); return;
       }
-      var msg = s(ev && ev.message) || 'error', f = CORE.fileOf(ev && ev.filename, host), l = +(ev && ev.lineno) || 0, c = +(ev && ev.colno) || 0;
+      var msg = s(ev && ev.message) || 'error', f = CORE.fileOf(ev && ev.filename, host), l = lineAt(ev && ev.filename, +(ev && ev.lineno) || 0), c = +(ev && ev.colno) || 0;
       if (!f && ev && ev.error) { var fr = frameOf(ev.error.stack); if (fr) { f = fr.f; l = fr.l; c = fr.c; } }
       if (/^Script error\.?$/i.test(msg) && !f) f = 'external';
       add({ k: 'error', m: msg, f: f, l: l, c: c });

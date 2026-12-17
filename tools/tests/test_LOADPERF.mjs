@@ -134,7 +134,8 @@ async function profile(kind){
   }
   if (split) {
     /* the published page runs the very same scripts, in the same order, as the source page (each its own element, id, text) */
-    const got = await A.ev(() => [].map.call(document.scripts, s => s.getAttribute('src') ? 'src:' + s.getAttribute('src') : (s.id || '') + ':' + s.text.length + ':' + s.text.slice(0, 40) + s.text.slice(-40)).filter(x => !/^src:\/gcb\/|^gc-gcb-loader:/.test(x)));
+    /* (each moved script ends with its index.html line for FIELDWATCH — "\n//# sourceURL=/index.html?gcbL=<n>" — taken off here) */
+    const got = await A.ev(() => [].map.call(document.scripts, s => { if (s.getAttribute('src')) return 'src:' + s.getAttribute('src'); const t = s.text.replace(/\n\/\/# sourceURL=\/index\.html\?gcbL=\d+$/, ''); return (s.id || '') + ':' + t.length + ':' + t.slice(0, 40) + t.slice(-40); }).filter(x => !/^src:\/gcb\/|^gc-gcb-loader:/.test(x)));
     const want = []; { const rx = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi; let mm; while ((mm = rx.exec(SOURCE))) { const sm = /\bsrc\s*=\s*"([^"]*)"/.exec(mm[1]); const im = /\bid\s*=\s*"([^"]*)"/.exec(mm[1]); want.push(sm ? 'src:' + sm[1] : (im ? im[1] : '') + ':' + mm[2].length + ':' + mm[2].slice(0, 40) + mm[2].slice(-40)); } }
     /* scripts the page adds at run time sit in between: the source's scripts must appear in this order (a subsequence) */
     let j = 0, miss = -1; for (let i = 0; i < want.length; i++) { while (j < got.length && got[j] !== want[i]) j++; if (j >= got.length) { miss = i; break; } j++; }
