@@ -50,6 +50,7 @@ function isCustomerInvoice(r){
   if (!ty && (r.sub || r.subId || r.vendor)) return false;
   if (/draft|pm_review|void|deleted|declined|denied|cancel/.test(low(r.status))) return false;
   if (r._pmDenied === true || r.deleted === true) return false;
+  if (r.visibleAt) { var va = Date.parse(r.visibleAt); if (isFinite(va) && va > Date.now()) return false; }   /* patch PAYTERMS2: a progress drag's invoice — the customer's 2 minutes after the tap (Undo until then) */
   return true;
 }
 function isSubBill(r){ var ty = low(r.type); return /sub|vendor|supplier|bill/.test(ty) || (!ty && !!(r.sub || r.subId || r.vendor)); }

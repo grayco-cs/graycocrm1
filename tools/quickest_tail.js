@@ -151,8 +151,21 @@ function paperFor(pid, st){
 function payList(){ var P = W._gcPropTerms, L = P && Array.isArray(P.PAY) ? P.PAY : [['receipt', 'Due on receipt', 0], ['net10', 'Net 10', 10], ['net15', 'Net 15', 15], ['net30', 'Net 30', 30], ['net45', 'Net 45', 45]]; return L.filter(function(x){ return x[0] !== 'custom'; }); }
 function payLabel(k, d){ if (k === 'receipt') return 'Due on receipt'; var x = payList().filter(function(p){ return p[0] === k; })[0]; return x ? x[1] : 'Net ' + d; }
 function payStart(pid, paper){
-  try { var m = W._gcPropTerms && W._gcPropTerms.myPref ? W._gcPropTerms.myPref() : null; if (m && m.pay && m.pay !== 'custom') return { key: s(m.pay), days: num(m.days), final: s(m.final) }; } catch (e) {}
+  try { var m = W._gcPropTerms && W._gcPropTerms.myPref ? W._gcPropTerms.myPref() : null; if (m && m.pay && m.pay !== 'custom' && m.terms !== 'oncomp' /* patch PAYTERMS2: a pay-on-completion default is not a draw's terms */) return { key: s(m.pay), days: num(m.days), final: s(m.final) }; } catch (e) {}
   try { var o = W._gcPropTerms.payOf({ pid: pid, proposalTemplate: paper, payTerms: null }, paper); return { key: s(o.key) || 'net30', days: num(o.days), final: '' }; } catch (e) { return { key: 'net30', days: 30, final: '' }; }
+}
+
+/* patch PAYTERMS2 (owner 12/17): "📅 Draw schedule | ✅ Pay on completion", due in 15 | 30 days (15 unless the PM's default says 30) */
+function qCanOnComp(){ try { return !!(W._gcPropTerms && W._gcPropTerms.canOnComp && W._gcPropTerms.canOnComp()); } catch (e) { return false; } }
+function qOnComp(st, due){ st.terms = 'oncomp'; st.due = num(due) === 30 ? 30 : 15; st.pay = { key: 'net' + st.due, days: st.due, final: 'completion', mode: 'oncomp' }; }
+function qTermsStart(st){ var m = null; try { m = W._gcPropTerms.myPref(); } catch (e) {} st.due = m && num(m.due) === 30 ? 30 : 15; st.terms = 'draw'; if (m && m.terms === 'oncomp' && qCanOnComp()) qOnComp(st, st.due); }
+function qTermsCtl(st){
+  if (!qCanOnComp()) return '';
+  var oc = st.terms === 'oncomp', du = num(st.due) === 30 ? 30 : 15;
+  return '<div class="gcpt2-terms" data-qe-terms2 role="group" aria-label="Payment terms"><button type="button" data-qe="terms" data-v="draw" aria-pressed="' + !oc + '">📅 Draw schedule</button><button type="button" data-qe="terms" data-v="oncomp" aria-pressed="' + oc + '">✅ Pay on completion</button></div>' +
+    (oc ? '<div class="gcpt2-due" role="group" aria-label="Due in"><span>Due in:</span><button type="button" data-qe="due" data-v="15" aria-pressed="' + (du === 15) + '">15 days</button><button type="button" data-qe="due" data-v="30" aria-pressed="' + (du === 30) + '">30 days</button></div>' +
+      '<div class="gcpt2-note" data-qe-ocnote>Payment in full when the job is complete — one final invoice, due ' + du + ' days after completion. No draws, no retainage.</div>' : '') +
+    '<button type="button" class="gcpt2-my" data-pt2-open>⚙ My default payment terms</button>';
 }
 
 /* ── a scope line: text with "__" number blanks ── */
@@ -174,6 +187,7 @@ function fresh(ctx){
   st.paper = paperFor(st.pid, { paper: stx.paper }); st.pay = payStart(st.pid, st.paper);
   try { if (st.pay && !st.pay.final && W._gcPropTerms.state({ pid: st.pid, proposalTemplate: st.paper || 'std', jobType: s(p && (p.type || p.jobType)) || s(lead && lead.type), lines: [], totalCharge: 0 }).plan.key !== 'c1040') st.pay.final = 'completion'; } catch (e) {}   /* patch ESTPAYFIX: the new schedules end at completion */
   try { qCustPay(st); } catch (e) {}   /* patch ESTPAYFIX: commercial — the customer's terms on file (or Net 30) */
+  try { qTermsStart(st); } catch (e) {}   /* patch PAYTERMS2: the PM's default (pay on completion / draw schedule) */
   return st;
 }
 function fromEst(e){
@@ -181,6 +195,7 @@ function fromEst(e){
   return { id: s(e.id), pid: s(e.pid), leadId: s(e.leadId), nc: q.nc || { name: '', address: '' }, starter: s(q.starter), paper: s(e.proposalTemplate) || 'std', dirty: false,
     overview: Object.assign({ project: s(e.name), location: s(e.address), to: s(e.client), scope: s(e.scopeSummary) }, q.overview || {}),
     sections: arr(q.sections).map(function(x){ return { trade: s(x.trade), price: s(x.price), lines: arr(x.lines).map(function(l){ var o = { t: s(l.t), v: Array.isArray(l.v) ? l.v.map(s) : [] }; if (l.x && typeof l.x === 'object') o.x = clone(l.x); return o; }) }; }),   /* patch ESTANY */
+    terms: e.drawPlan && s(e.drawPlan.key) === 'oncomp' ? 'oncomp' : 'draw', due: num(e.payTerms && e.payTerms.days) === 30 ? 30 : 15,   /* patch PAYTERMS2 */
     exc: s(q.exc), deposit: s(q.deposit), pay: q.pay || payStart(s(e.pid), s(e.proposalTemplate)), editing: {}, review: q.review && typeof q.review === 'object' ? q.review : null,   /* patch ESTANY */
     sched: e.drawPlan && (e.drawPlan._fe || e.drawPlan.auto !== true) && Array.isArray(e.drawPlan.rows) && e.drawPlan.rows.length ? clone(e.drawPlan.rows) : null };   /* patch ESTPAYFIX: a saved schedule is kept; one never changed (auto) follows the total */   /* patch PAYTERMS */
 }
@@ -202,6 +217,7 @@ function qTermsHtml(st){ var c = custRec(st), on = custNet(st), d = Math.round(n
     '<small style="display:block;margin-top:4px;color:#4b5563;font-size:12.5px">Each payment is due Net ' + d + ' from its milestone invoice; the last 10% is always Net 30 after completion.' + (c ? (on ? '' : ' Your pick is saved to ' + esc(c.name) + '’s record for their next job.') : ' No customer record yet — this estimate only.') + '</small></div>'; }
 function qTotal(st){ return r2(st.sections.reduce(function(a, x){ var p = priceOf(x); return a + (p || 0); }, 0)); }
 function qPlan(){
+  if (S.cur && S.cur.terms === 'oncomp') return { key: 'oncomp', rows: null, total: qTotal(S.cur), tplKey: S.cur.paper, start: null, kind: '' };   /* patch PAYTERMS2: one final invoice, no schedule */
   var st = S.cur, total = qTotal(st), key = 'dep5050', rows = null, p = proj(st.pid), start = null, kind = '';
   try { var pl = W._gcPropTerms.state({ id: st.id || 'quick', pid: st.pid, proposalTemplate: st.paper || 'std', client: s(st.overview.to), jobType: s(p && (p.type || p.jobType)), lines: [], totalCharge: total }).plan; key = pl.key; rows = pl.rows || null; start = pl.start || null; kind = pl.kindP || ''; } catch (e) { warn(e); }
   if (rows && st.sched) rows = st.sched;
@@ -327,9 +343,9 @@ function paint(){
     st.sections.map(secHtml).join('') +
     '<button type="button" class="add" data-qe="addsec" style="margin-top:12px">＋ Add a trade section</button>' +
     '<div class="sec"><div class="h">Project exclusions</div><textarea data-qe-f="exc" rows="3" aria-label="Project exclusions" placeholder="One per line (the template\'s own exclusions print too)">' + esc(st.exc) + '</textarea></div>' +
-    '<div class="sec"><div class="h">Payment</div><label for="gc-qe-pay">Payment terms</label><select id="gc-qe-pay" data-qe-f="pay">' + pays.map(function(x){ return opt(x[0], x[1], st.pay && st.pay.key); }).join('') + '</select>' +
+    '<div class="sec"><div class="h">Payment</div>' + qTermsCtl(st) + (st.terms === 'oncomp' ? '' : '<label for="gc-qe-pay">Payment terms</label>' /* patch PAYTERMS2 */ + '<select id="gc-qe-pay" data-qe-f="pay">' + pays.map(function(x){ return opt(x[0], x[1], st.pay && st.pay.key); }).join('') + '</select>' +
       (function(){ if (qKind() === 'com') return qTermsHtml(st); var fo = !!(st.pay && st.pay.final === 'completion'); return '<label class="ck' + (fo ? ' on' : '') + '" data-qe-ck="final"><input type="checkbox" role="switch" data-qe-f="final" aria-checked="' + fo + '"' + (fo ? ' checked' : '') + '><span class="ckw">Final payment due on completion<small>' + (fo ? 'On — the last payment is due when the job is complete' : 'Off') + '</small></span></label>'; })() +   /* patch ESTPAYFIX */
-      (function(){ var sh = qSchedHtml(); return sh ? '<div data-qe-sched>' + sh + '</div>' : '<label for="gc-qe-dep">Deposit due at signing ($, optional)</label><input id="gc-qe-dep" data-qe-f="deposit" inputmode="decimal" placeholder="$ (leave empty for none)" value="' + esc(st.deposit) + '">'; })() + '</div>' +   /* patch PAYTERMS: the schedule editor */
+      (function(){ var sh = qSchedHtml(); return sh ? '<div data-qe-sched>' + sh + '</div>' : '<label for="gc-qe-dep">Deposit due at signing ($, optional)</label><input id="gc-qe-dep" data-qe-f="deposit" inputmode="decimal" placeholder="$ (leave empty for none)" value="' + esc(st.deposit) + '">'; })()) + '</div>' +   /* patch PAYTERMS: the schedule editor */   /* patch PAYTERMS2: hidden with pay on completion */
     '<div class="st" data-qe-st data-qe-msg role="status" aria-live="polite"></div>' +
     '<div class="acts"><button type="button" class="b save" data-qe="save">💾 Save</button><button type="button" class="b" data-qe="pv">👁 Preview / PDF</button><button type="button" class="b send wide" data-qe="send">📤 Send for approval</button></div>' +
     (S.oldOpen ? '<button type="button" class="lnk" data-qe="other">📋 Paste their text, 🖼 a screenshot or 📎 a paper instead</button>' : '') +
@@ -398,6 +414,10 @@ function onClick(ev){
   if (a === 'add') { var sl = st.sections[k[0]].lines; sl.push({ t: '', v: [] }); st.editing = {}; st.editing[k[0] + ':' + (sl.length - 1)] = true; touch(); paint(); var na = o.querySelector('[data-qe-lt="' + k[0] + ':' + (sl.length - 1) + '"]'); try { na.focus(); } catch (e) {} return; }
   if (a === 'addsec') { st.sections.push({ trade: 'Other work', price: '', lines: [{ t: '', v: [] }] }); autoScope(); st.editing = {}; st.editing[(st.sections.length - 1) + ':0'] = true; touch(); paint(); return; }
   if (a === 'delsec') { if (st.sections.length > 1) st.sections.splice(k[0], 1); autoScope(); st.editing = {}; touch(); paint(); return; }
+  if (a === 'terms' || a === 'due') { var v9 = t.getAttribute('data-v');   /* patch PAYTERMS2 */
+    if (a === 'terms' && v9 !== 'oncomp') { st.terms = 'draw'; st.pay = payStart(st.pid, st.paper); try { qCustPay(st); } catch (e) {} }
+    else qOnComp(st, a === 'due' ? v9 : st.due);
+    touch(); paint(); return; }
   if (a === 'save') { save('draft'); return; }
   if (a === 'pv') { preview(); return; }
   if (a === 'send') { send(); return; }
@@ -424,6 +444,7 @@ function build(mode){
   var scopeText = secs.map(function(x){ return x.trade + ':\n' + x.lines.map(function(l, i){ return (i + 1) + '. ' + lineText(l); }).join('\n'); }).join('\n\n');
   var pay = st.pay || { key: 'net30', days: 30, final: '' };
   var payTerms = { key: s(pay.key) || 'net30', days: num(pay.days), final: pay.final === 'completion' ? 'completion' : '', _fe: true, by: 'person', at: at, label: payLabel(pay.key, pay.days) };
+  if (st.terms === 'oncomp') { payTerms.final = 'completion'; payTerms.mode = 'oncomp'; }   /* patch PAYTERMS2 */
   var pt = clone(prev && prev.propTerms) || { v: 1, cust: '', custBy: 'rules', _fe: {}, add: [], at: at, by: meName() };
   pt.add = arr(pt.add).filter(function(x){ return s(x.id) !== 'qe_dep'; });
   var qp = W._gcPayTerms ? qPlan() : null;   /* patch PAYTERMS: the schedule prints the deposit itself */
@@ -439,7 +460,7 @@ function build(mode){
     savedAt: at, updatedAt: at, _isDraft: false,
     lines: lines, totalCharge: total, quoteTotal: total, scopeSummary: s(ov.scope), scope: { text: scopeText, inc: '', exc: s(st.exc), notes: '' }, scopeText: scopeText,
     proposalTemplate: st.paper || 'std', payTerms: payTerms, propTerms: pt,
-    drawPlan: qp && qp.rows ? { key: qp.key, rows: clone(qp.rows), _fe: !!st.sched, by: st.sched ? 'person' : 'default', auto: !st.sched, at: at } : (prev && prev.drawPlan) || null,   /* patch PAYTERMS */
+    drawPlan: st.terms === 'oncomp' ? { key: 'oncomp', _fe: true, by: 'person', at: at /* patch PAYTERMS2 */ } : qp && qp.rows ? { key: qp.key, rows: clone(qp.rows), _fe: !!st.sched, by: st.sched ? 'person' : 'default', auto: !st.sched, at: at } : (prev && prev.drawPlan) || null,   /* patch PAYTERMS */
     jobState: ms ? 'MS' : '', msInLines: ms, settings: Object.assign({}, prev && prev.settings, { jobState: ms ? 'MS' : '', msContractorTax: rate * 100 }),
     source: SRC, quickEst: true, estinHold: mode !== 'send', jobMult: 'mat', useOvr: false,
     quick: { v: 1, starter: st.starter, overview: { project: s(ov.project), location: s(ov.location), to: s(ov.to), scope: s(ov.scope) }, sections: secs, exc: s(st.exc), deposit: s(st.deposit), pay: { key: payTerms.key, days: payTerms.days, final: payTerms.final }, nc: st.nc.on ? { on: true, name: s(st.nc.name), address: s(st.nc.address) } : null, review: st.review ? clone(st.review) : null /* patch ESTANY */, at: at, by: meName() }
@@ -474,7 +495,8 @@ function save(mode){
   var why = ready(mode === 'send'); if (why) { status(why, 'warn'); return Promise.resolve(null); }
   Object.keys(st.editing).forEach(function(k){ var a = key(k), L = st.sections[a[0]] && st.sections[a[0]].lines[a[1]]; if (L && !s(L.t)) st.sections[a[0]].lines.splice(a[1], 1); });
   st.editing = {};
-  var e = build(mode); put(e); st.id = e.id; st.dirty = false;
+  var e = build(mode); if (st.__lbLog && st.__lbLog.at) { e.lowBidLog = arr(e.lowBidLog).concat([st.__lbLog]).slice(-50); st.__lbLog = null; }   /* patch LOWBID */
+  put(e); st.id = e.id; st.dirty = false;
   return seen(e.id).then(function(ok){
     if (!ok) { status('Not saved — try 💾 Save again.', 'warn'); return null; }
     if (mode !== 'send') { paint(); status(navigator.onLine === false ? 'Saved ✓ on this phone — it goes to the office when you have signal.' : 'Saved ✓', 'ok'); }
@@ -486,6 +508,7 @@ function send(){
   var why = ready(true); if (why) { status(why, 'warn'); return; }
   if (paused()) { save('draft').then(function(e){ if (e) status('Saved ✓ — Data-entry mode is on: nothing goes to customers right now, so it was not sent. Press 📤 Send again once sending is resumed.', 'warn'); }); return; }
   var EI = W._gcEstin; if (!EI || typeof EI.process !== 'function') { save('draft').then(function(e){ if (e) status('Saved ✓ — sending is not on this device yet; the office can send it from 📐 Estimates.', 'warn'); }); return; }
+  if (W._gcLowBid && W._gcLowBid.gate && !st.__lbOk) { var _e0 = null; try { _e0 = build('draft'); } catch (_x) {} if (_e0) return W._gcLowBid.gate({ est: _e0, action: 'send' }, function(en){ st.__lbLog = en || null; st.__lbOk = true; try { send(); } finally { st.__lbOk = false; } }); }   /* patch LOWBID */
   st.busy = true; var b = D.querySelector('#gc-qe [data-qe="send"]'); if (b) { b.disabled = true; b.textContent = 'Saving and making the proposal…'; }
   var fin = function(t, cls){ st.busy = false; paint(); status(t, cls); };
   st.busy = false;

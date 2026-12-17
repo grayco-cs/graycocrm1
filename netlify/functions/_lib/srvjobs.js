@@ -327,6 +327,7 @@ function milestones(p){
 }
 async function jobDraws(ctx){
   const data = ctx.data, L = ctx.L, key = 'progress_autodraw', out = { cards: 0 };
+  if (out) return Object.assign(out, { drag: true });   /* patch PAYTERMS2 (owner 12/17): a person's progress drag bills on the CRM page (the switch is ON by default now) — the server never sweeps every job */
   const invs = invList(data), aq = await ctx.C.kvListRead(ctx.C.AQ_KEY || 'gc_approval_queue'), have = {}; (aq ? aq.list : []).forEach(function(x){ have[s(x.id)] = 1; });
   let n = 0;
   for (const p of arr(data.projects)) {
