@@ -184,6 +184,7 @@ export async function computer(name, opt){
         return r.fulfill({ status: 200, contentType: 'application/json', headers: ACAO, body: JSON.stringify(out) });
       }
       let p = decodeURIComponent(u.pathname); if (p === '/' || p.endsWith('/')) p += 'index.html';
+      if (p === '/index.html' && process.env.GC_PAGE) p = '/' + process.env.GC_PAGE;   /* LOADSPLIT: GC_PAGE=index.published.html serves the published (split) page (tools/build_split.mjs) while the tests read the source index.html */
       const f = path.join(build, p);
       if (f.startsWith(build) && fs.existsSync(f) && fs.statSync(f).isFile()) return r.fulfill({ path: f });
       return r.fulfill({ status: 404, body: '' });

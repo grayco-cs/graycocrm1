@@ -8,6 +8,9 @@
 [build]
   publish = "."
   functions = "netlify/functions"
+  # patch LOADSPLIT: the published index.html carries its scripts in /gcb/<content hash>.js files (tools/build_split.mjs).
+  # The repo copy of index.html stays the one source the tools/patch_*.py scripts edit; this only rewrites the deploy's copy.
+  command = "node tools/build_split.mjs --deploy"
 
 [build.environment]
   # The CompanyCam proxy function calls fetch(). fetch is only a global from

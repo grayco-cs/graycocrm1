@@ -766,11 +766,12 @@ function rev(s){
   }
   return undefined;
 }
+/* patch PARTNERES: a sub's portal keeps portal-app.js's own Spanish — "Facturas" / "Mensajes" are not read back as copied text and put back in English */
 function doText(n){
   var cur = n.nodeValue;
   if (n.__gcT !== undefined && cur !== n.__gcT) { n.__gcO = cur; }   /* the page changed it since: that is the new English */
   if (n.__gcO === undefined) { if (!hasWords(cur) && !/\$\d|\d{4}/.test(cur)) return; n.__gcO = cur; }
-  if (n.__gcO === cur) { var tt = /^(\s*)([\s\S]*?)(\s*)$/.exec(cur), en0 = tt[2] && rev(tt[2]); if (en0) n.__gcO = tt[1] + en0 + tt[3]; }
+  if (n.__gcO === cur && !PARTNER) { var tt = /^(\s*)([\s\S]*?)(\s*)$/.exec(cur), en0 = tt[2] && rev(tt[2]); if (en0) n.__gcO = tt[1] + en0 + tt[3]; }
   var en = n.__gcO, out = en;
   if (LANG !== 'en' && !PARTNER) {
     var m = /^(\s*)([\s\S]*?)(\s*)$/.exec(en), body = m[2];

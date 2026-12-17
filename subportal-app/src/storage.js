@@ -318,15 +318,20 @@ function curLangEs() { try { return localStorage.getItem('gc_lang') === 'es'; } 
 export function openDriveLink(ev, url, label, jobId) {
   if (!isDriveLink(url) || !jobId) return false;
   if (ev) { try { ev.preventDefault(); ev.stopPropagation(); } catch (e) { /* ignore */ } }
-  let w = null; try { w = window.open('', '_blank'); } catch (e) { w = null; }
+  /* patch CRAWL: in the installed app (home-screen icon) a window opened with no address stays black on an iPhone — there the link opens
+     in the app's own browser view instead (leaving the app's address opens it over the app, with Done to come back) */
+  const app = inApp();
+  let w = null; if (!app) { try { w = window.open('', '_blank'); } catch (e) { w = null; } }
   const again = () => openDriveLink(null, url, label, jobId);
   retryOnce(() => api('link-state', { jobId, url })).then(r => {
+    if (r && r.open && app) { window.location.href = url; return; }
     if (r && r.open) { if (w) { try { w.location.href = url; return; } catch (e) { closeW(w); } } const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 0); return; }
     closeW(w);
     if (r && r.copy && r.copy.fileRef) { openFile('', r.copy.name || label, { fileRef: r.copy.fileRef, jobId, download: true }); return; }
     downloadFailed({ name: String(label || '').trim() || 'Google Drive link', jobId, status: 0, reason: 'drive link not shared', call: 'link-state', drive: true, retry: again });
   }, e => {
     /* the check itself failed: open the link as before (it may well be shared) */
+    if (app) { window.location.href = url; return; }
     if (w) { try { w.location.href = url; return; } catch (x) { closeW(w); } }
     void e;
   });
@@ -343,6 +348,7 @@ function dlFail(w, name, jobId, e, retry) {
   if (downloadFailed({ name: String(name || '').trim(), jobId: jobId || '', status: st, reason: (e && e.message) || '', retry })) return;
   onError(st === 410 ? PDL_MISSING : ((e && e.status && e.message) || PDL_EXPIRED));
 }
+function inApp() { try { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; } catch (e) { return false; } }
 function closeW(w) { if (w) { try { w.close(); } catch (e) { /* gone */ } } }
 function goLink(link, name, dl, w) {
   if (!link) { closeW(w); onError(PDL_MISSING); return; }
