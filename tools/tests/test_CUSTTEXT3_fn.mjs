@@ -29,7 +29,7 @@ let CT = null; try { CT = require(path.join(FN, '_lib/custtext3.js')); } catch (
 const PHONE = '9015550123';
 const at = s => W.setAt(new Date(Date.parse(s + ':00Z') + 6 * 3600e3).toISOString());   /* Central wall clock (winter, UTC-6) */
 const mine = () => SMS.filter(x => String(x.To).replace(/\D/g, '').endsWith(PHONE));
-const sweep = async () => { W.resetCaches(); P.reset(); try { AUTO._t.reset(); } catch (e) {} try { return CT ? await CT.sweep({}) : { missing: true }; } catch (e) { return { error: String(e && e.stack || e) }; } };
+const sweep = async () => { W.resetCaches(); P.reset(); try { AUTO._t.reset(); } catch (e) {} try { require(path.join(FN, '_lib/custmsg.js'))._t.reset(); } catch (e) {} try { require(path.join(FN, '_lib/nocommtext.js'))._t.reset(); } catch (e) {} try { return CT ? await CT.sweep({}) : { missing: true }; } catch (e) { return { error: String(e && e.stack || e) }; } };
 const proj = () => W.get('projects'), setProj = f => W.put('projects', proj().map(p => p.id === S.pid ? f(Object.assign({}, p)) : p));
 
 at('2026-12-01 10:00');
@@ -123,6 +123,31 @@ W.put('invs', W.get('invs').concat([{ id: 'INV-COM', pid: 'PCOM1', invNum: '4001
 at('2026-12-24 15:00'); await sweep();
 ok(!SMS.some(x => /0177$/.test(String(x.To).replace(/\D/g, ''))), 'commercial job: no invoice text (and no due / thank-you text)', SMS.filter(x => /0177$/.test(String(x.To))).length);
 ok(!SMS.some(x => /0188$/.test(String(x.To).replace(/\D/g, '')) && /thank you/.test(x.Body)), 'unpaid "completed" job → no thank-you', SMS.filter(x => /0188$/.test(String(x.To))).map(x => x.Body));
+
+console.log('J. the PM\'s "✅ Close out job" tap (closedOutAt) triggers the thank-you — only when paid in full; status Completed still works');
+const to = d => SMS.filter(x => String(x.To).replace(/\D/g, '').endsWith(d));
+at('2026-12-26 10:00');
+W.put('projects', proj().concat([{ id: 'PCLOSE', name: 'Closeout Patio', client: 'Cleo Close', clientPhone: '901-555-0301', status: 'active', pm: S.pm.name, contract: 5000, created: '2026-12-01', closedOutAt: new Date(Date.now()).toISOString(), pmCloseout: { at: new Date(Date.now()).toISOString(), by: S.pm.name } },
+  { id: 'POPEN', name: 'Open Money Fence', client: 'Owen Owes', clientPhone: '901-555-0302', status: 'active', pm: S.pm.name, contract: 6000, created: '2026-12-01', closedOutAt: new Date(Date.now()).toISOString() }]));
+W.put('invs', W.get('invs').concat([{ id: 'INV-CL', pid: 'PCLOSE', invNum: '6001', type: 'client', amt: 5000, status: 'Paid', date: '2026-12-10', paidDate: '2026-12-20' },
+  { id: 'INV-OP', pid: 'POPEN', invNum: '6002', type: 'client', amt: 6000, status: 'Sent', date: '2026-12-10', emailedAt: '2026-12-10T16:00:00.000Z', dueDate: '2027-01-10' }]));
+r = await sweep();
+ok(to('9015550301').filter(x => /thank you for choosing GrayCo/.test(x.Body)).length === 1, 'closed out by the PM + paid in full (status not Completed) → ONE thank-you + review text', { r, b: to('9015550301').map(x => x.Body) });
+ok(!to('9015550302').some(x => /thank you/.test(x.Body)), 'closed out but an invoice still open → no thank-you (the completion gate)', to('9015550302').map(x => x.Body));
+at('2026-12-26 12:00'); await sweep();
+ok(to('9015550301').filter(x => /thank you/.test(x.Body)).length === 1, 'once per job', to('9015550301').length);
+
+console.log('K. per-PM default and per-job switch (job > PM > company)');
+at('2026-12-28 10:00');
+W.put('gc_custmsg', { pm: { [S.pm.email]: { kinds: { ctext_invoice: false }, at: '2026-12-28T15:00:00.000Z', by: S.pm.name } }, job: { 'PJOB2': { kinds: { ctext_invoice: true }, at: '2026-12-28T15:00:00.000Z', by: S.pm.name } } });
+W.put('projects', proj().concat([{ id: 'PJOB1', name: 'Dana Job One', client: 'Jo One', clientPhone: '901-555-0311', status: 'active', pm: S.pm.name, contract: 3000, created: '2026-12-01' },
+  { id: 'PJOB2', name: 'Dana Job Two', client: 'Jo Two', clientPhone: '901-555-0312', status: 'active', pm: S.pm.name, contract: 3000, created: '2026-12-01' }]));
+W.put('invs', W.get('invs').concat([{ id: 'INV-J1', pid: 'PJOB1', invNum: '6101', type: 'client', amt: 1000, status: 'Sent', date: '2026-12-28', emailedAt: '2026-12-28T15:30:00.000Z', dueDate: '2027-01-28' },
+  { id: 'INV-J2', pid: 'PJOB2', invNum: '6102', type: 'client', amt: 1000, status: 'Sent', date: '2026-12-28', emailedAt: '2026-12-28T15:30:00.000Z', dueDate: '2027-01-28' }]));
+r = await sweep();
+ok(!to('9015550311').length, 'Dana\'s default "invoice text: off" → no invoice text on Dana\'s job', { r, b: to('9015550311').map(x => x.Body) });
+ok(to('9015550312').length === 1 && /6102/.test(to('9015550312')[0].Body), 'the job\'s own switch ON → its invoice text goes although Dana\'s default is off', to('9015550312').map(x => x.Body));
+W.put('gc_custmsg', {});
 
 console.log('I. no other customer text fired');
 const bad = SMS.filter(x => !/^GrayCo: your invoice|still waiting for your signature|^GrayCo: a friendly reminder|thank you for choosing GrayCo/.test(x.Body));

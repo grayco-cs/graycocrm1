@@ -210,6 +210,9 @@ async function missed(p, how, extra){
   /* patch SMSCONSENT: a customer who declined texts on their contract gets no automatic text (STOP is already handled above) */
   if (textIt) { try { const SC = require('./_lib/smsconsent.js'), D0 = await core().kvRead(['customers', 'projects', 'leads']), s0 = await stateGet();
     if (SC.statusFor(D0, ph, s0.consent) === 'no') { textIt = false; out.consent = 'declined'; } } catch (e) {} }
+  /* patch NOCOMMTEXT (owner 12/17): a caller whose number is a contact on a commercial bid / GC / commercial record gets no text-back */
+  if (textIt) { let nc = false; try { nc = await require('./_lib/nocommtext.js').isCommercialBidNumber(ph); } catch (e) { nc = false; }
+    if (nc) { textIt = false; out.commercial = true; out.text = { skipped: 'commercial / bid contact — no text-back' }; await stateCas(st => { if (st.texted[ph] === at) delete st.texted[ph]; return true; }).catch(() => {}); } }
   if (textIt && !(await require('./_lib/automations.js').isOn('missed_call_textback'))) {   /* patch AUTOPANEL: safety switch (default ON) */
     textIt = false; out.text = { skipped: 'missed-call text-back is switched off in ⚡ Automations' };
     await require('./_lib/automations.js').held('missed_call_textback', 1, ['…' + ph.slice(-4)]);
@@ -761,6 +764,7 @@ async function inboundSms(p){
   }
   if (noticeNow && !paused && !optedOut) reply = reply ? SMS().NOTICE_PREFIX + ' ' + reply : SMS().NOTICE_PREFIX;   /* patch SMSCONSENT */
   else noticeNow = false;
+  if (reply) { try { if (await require('./_lib/nocommtext.js').isCommercialBidNumber(ph)) { reply = ''; why = 'a commercial / bid contact — never an automatic answer (owner 12/17)'; out.autoCommercial = true; } } catch (e) {} }   /* patch NOCOMMTEXT */
   if (reply) {
     /* patch CUSTQUIET: 7 PM–7 AM Central the automatic answer is queued for 7 AM — unless the texter reported an EMERGENCY
        (emergency words, the emergency answer, menu 5): that reply goes now, as before */

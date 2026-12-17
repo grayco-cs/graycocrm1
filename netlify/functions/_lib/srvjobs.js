@@ -268,6 +268,9 @@ async function jobAppts(ctx){
   const sk = await C.kvRead(['schedule']), rows = arr(sk.schedule), data = ctx.data;
   const c = central(ctx.now), today = c.ymd, tomorrow = addDays(today, 1), horizon = addDays(today, 14);
   const firstLook = !L.seen.appt; const seen = obj(L.seen.appt), next = {};
+  /* patch CUSTMSG (owner 12/17): the appointment confirmations are welcome.js's texts (the first one rides in the welcome) — no second
+     confirmation card from here for an appointment welcome.js tracks */
+  let wTracked = {}; try { wTracked = (await require('./welcome.js').trackedAppts()) || {}; } catch (e) { wTracked = {}; }
   let n = 0;
   for (const r of rows) {
     if (!r || !r.id) continue;
@@ -278,6 +281,7 @@ async function jobAppts(ctx){
     if (firstLook) { out.learned++; continue; }
     if (n >= CAP) { next[r.id] = seen[r.id]; continue; }   /* the rest next run */
     const pm = C.pmOf(data, p), day = s(r.date).slice(0, 10).replace(/-/g, '');
+    if (wTracked[s(r.id)]) continue;   /* CUSTMSG: welcome.js confirms it */
     if (seen[r.id] !== sig && s(r.date).slice(0, 10) <= horizon) {   /* made or moved (or now within 14 days) */
       n++;
       const q = await C.approvalAction({ op: 'queue', kind: 'appt_confirm', autoAppt: true, projectId: p.id, sourceAt: s(r.updatedAt || r.createdAt), apptAt: sig, ref: r.id + '_' + day + s(r.time).replace(/\D/g, ''),

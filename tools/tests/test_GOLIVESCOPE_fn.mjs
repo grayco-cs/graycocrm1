@@ -144,23 +144,26 @@ const iso = ms => new Date(ms).toISOString();
   schedule.push({ id: 'S-12', pid: 'P-old', title: '🏠 Site visit', type: 'site visit', apptKind: 'site visit', scope: 'job', source: 'sendpm', addedAt: iso(T), date: '2027-01-08', time: '10:00', address: '1 Oldsample St', assignee: 'Pat Sample', assigneeEmail: EM.pat });
   await run();
   const ai = (store().items || []).find(x => x.kind === 'appt' && x.custId === 'C-old') || {};
-  ok(ai.status === 'skipped' && (ai.result || {}).why === G.TRIAL_SAY, 'an existing customer\'s automatic appointment notice → NOT sent (trial: only the welcome)', ai);
-  ok(!smsTo('9015557100').length && !mailTo('ellen@example.com').length && cards().length === cards0, '… no text, no e-mail, no card for it', { sms: smsTo('9015557100'), cards: cards().length - cards0 });
+  /* owner 12/17 (patch CUSTMSG): appointment confirmations are ON — an existing customer's later appointment gets ONE confirmation */
+  ok(ai.status === 'sent' && (ai.result || {}).why !== G.TRIAL_SAY, 'an existing customer\'s appointment confirmation → goes (owner 12/17: appointment confirmations on)', ai);
+  const aCards = cards().length - cards0;
+  ok(smsTo('9015557100').length + aCards === 1, '… exactly one confirmation (a text, or its ✅ Approvals card)', { sms: smsTo('9015557100').map(x => x.Body), cards: aCards });
+  const sms1 = SMS.length, mail1 = MAIL.length;
 
   /* the 1-hour reminder for Cara's appointment (her welcome carried the appointment) */
   const st0 = getKv('gc_welcome'); const ap = (st0.appts || {})['S-1'];
   if (ap && !ap.notifiedAt) { ap.notifiedAt = iso(CT('2027-01-05 10:00')); setKv('gc_welcome', st0); }
   T = CT('2027-01-07 13:30'); P.reset(); await W.reminders();
   const ri = (store().items || []).find(x => x.kind === 'reminder' && x.apptId === 'S-1') || {};
-  ok(ri.status === 'skipped' && (ri.result || {}).why === G.TRIAL_SAY && SMS.length === sms0 && MAIL.length === mail0, 'the automatic 1-hour reminder → NOT sent', { ri, sms: SMS.slice(sms0) });
+  ok(ri.status !== 'sent' && SMS.length === sms1 && MAIL.length === mail1, 'the automatic 1-hour reminder → NOT sent (stays off — owner list)', { ri, sms: SMS.slice(sms1) });
 
   /* a staff member's own send is not touched by the trial rule */
   T = CT('2027-01-07 15:00');
   const mr = await W.manual({ op: 'send', custId: 'C-old', pid: 'P-old', kind: 'newproj' }, { name: 'Olive Office', email: EM.off, office: true, role: 'office' });
   const mi = (store().items || []).filter(x => x.kind === 'newproj' && x.custId === 'C-old').pop() || {};
   ok(mi.auto === false && (mi.result || {}).why !== G.TRIAL_SAY && mi.status === 'sent', 'a staff "Send new-project text" by hand → goes as before (never blocked by the trial rule)', { mr, mi });
-  ok(G.trialBlocks('welcome') === false && G.trialBlocks('welcome_welcome') === false && G.trialBlocks('appt') === true && G.trialBlocks('reminder') === true && G.trialBlocks('newproj') === true, 'the rule: only "welcome" goes by itself after go-live');
-  process.env.GOLIVE_TRIAL_OFF = '1'; ok(G.trialBlocks('appt') === false, 'GOLIVE_TRIAL_OFF=1 lifts it'); delete process.env.GOLIVE_TRIAL_OFF;
+  ok(G.trialBlocks('welcome') === false && G.trialBlocks('welcome_welcome') === false && G.trialBlocks('appt') === false && G.trialBlocks('appt_update') === false && G.trialBlocks('appt_cancel') === false && G.trialBlocks('reminder') === true && G.trialBlocks('newproj') === true, 'the rule: the welcome and the appointment notices go by themselves after go-live (owner 12/17); reminder + new-project stay held');
+  process.env.GOLIVE_TRIAL_OFF = '1'; ok(G.trialBlocks('reminder') === false, 'GOLIVE_TRIAL_OFF=1 lifts it'); delete process.env.GOLIVE_TRIAL_OFF;
 
   console.log('\nGOLIVESCOPE_fn: ' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

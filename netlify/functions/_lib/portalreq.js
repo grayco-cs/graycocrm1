@@ -365,7 +365,7 @@ async function requestChange(who, body){
   return out(200, { ok: true, request: custOut(req, { sign: [], aq: [], gcp: {}, cos: [] }, clean, who.portal === 'gc'), say: 'Thank you — we have your request. ' + SHORTLY });
 }
 async function requestProject(who, body){
-  try { if (require('../../custhome-core.js').hiddenMap(await core().settingsGet()).project) return out(403, { ok: false, error: 'That is not on your portal. Please call GrayCo ' + OFFICE_PHONE + '.' }); } catch (e) {}   /* patch CUSTHOME: hidden company-wide */
+  try { if (require('../../../custhome-core.js').hiddenMap(await core().settingsGet()).project) return out(403, { ok: false, error: 'That is not on your portal. Please call GrayCo ' + OFFICE_PHONE + '.' }); } catch (e) {}   /* patch CUSTHOME: hidden company-wide */
   const ctx = await context(who);
   const props = properties(ctx);
   let prop = props.find(function(x){ return x.id === s(body.property); });

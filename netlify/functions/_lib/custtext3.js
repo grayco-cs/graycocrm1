@@ -79,8 +79,12 @@ async function unclaim(k){ try { await core().kvListUpdate(LOG_KEY, function(lis
 /* one text: phone, STOP / consent (custreach sendText), the cap, the January card, the go-live cutoff, the claim */
 async function textOne(o){
   const CR = require('./custreach.js'), CQ = require('./custquiet.js');
+  /* patch CUSTMSG: this job's switch, else its PM's default, else the company switch */
+  try { const d = await require('./custmsg.js').decide(o.kind, o.p, o.data); if (!d.on) return { skipped: 'off for this job (' + d.say + ')' }; } catch (e) { return { skipped: 'the message switches could not be read' }; }
   const phone = CR.contactOf(o.data, o.p).phone;
   if (!phone) return { skipped: 'no mobile number' };
+  /* patch NOCOMMTEXT (owner 12/17): never a number that is a contact on a commercial bid / GC / commercial record */
+  try { if (await require('./nocommtext.js').blocks(phone, [o.p, o.cust])) return { skipped: 'commercial / bid contact' }; } catch (e) {}
   if (o.p.textOff === true || o.p.smsOff === true || (o.cust && (o.cust.textOff === true || o.cust.smsOff === true))) return { skipped: 'texts off for this customer' };
   try { const l = await core().kvListRead(LOG_KEY); if (l && arr(l.list).some(function(x){ return x.k === o.key; })) return { skipped: 'already sent' }; } catch (e) {}
   /* the customer cap (📱 Texts & e-mails: 1 a day, 3 a week) — over it, this waits for a later run (not claimed) */
@@ -101,7 +105,10 @@ async function sweep(opts){
   opts = opts || {};
   const AUTO = require('./automations.js'), C = core();
   const out = { ok: true, sent: 0, carded: 0, skipped: {}, kinds: {} };
-  const on = {}; for (const k of KINDS) { on[k] = await AUTO.isOn(k); out.kinds[k] = on[k] ? 'on' : 'off'; }
+  /* patch CUSTMSG (owner 12/17): the company switch is only the default — a job's own switch or its PM's default wins (job > PM > company).
+     A kind whose company switch is off still runs when some job / PM turned it on; every text asks for its own job (CM.allows). */
+  const CM = require('./custmsg.js');
+  const on = {}, comp = {}; for (const k of KINDS) { comp[k] = await AUTO.isOn(k); on[k] = comp[k] || await CM.anyOn(k).catch(function(){ return false; }); out.kinds[k] = comp[k] ? 'on' : on[k] ? 'off (on for some jobs / PMs)' : 'off'; }
   if (!KINDS.some(function(k){ return on[k]; })) return Object.assign(out, { off: true });
   const now = Date.now();
   if (!inWindow(now)) return Object.assign(out, { quiet: true });
@@ -113,7 +120,9 @@ async function sweep(opts){
   const tally = function(r){ if (r.sent) out.sent++; else if (r.held) out.held = (out.held || 0) + 1; else if (r.carded) out.carded++; else if (r.skipped) out.skipped[r.skipped] = (out.skipped[r.skipped] || 0) + 1; };
   const projOf = function(pid){ return C.findProject(data, pid); };
   /* owner 12/17 (absolute): never a text to a number on a commercial bid / GC / commercial job */
-  const commercial = function(p){ return /commercial|\bgc\b|general contractor|tenant improvement|\bti\b/i.test([p.jobType, p.type, p.customerType, p.clientType, p.source, p.leadSource].map(s).join(' ')) || !!(p.bidId || p.bidJobId || p.itb || p.fromBid); };
+  const NC = require('./nocommtext.js');
+  const custOf = function(p){ return arr(data.customers).find(function(c){ return s(c.id) && s(c.id) === s(p.customerId); }) || null; };
+  const commercial = function(p){ return /commercial|\bgc\b|general contractor|tenant improvement|\bti\b/i.test([p.jobType, p.type, p.customerType, p.clientType, p.source, p.leadSource].map(s).join(' ')) || !!(p.bidId || p.bidJobId || p.itb || p.fromBid) || NC.isCommercialRecord(p) || NC.isCommercialRecord(custOf(p)); };   /* + patch NOCOMMTEXT: the one shared check */
   const live = function(p){ return p && !p.deleted && !p.archived && !hist(p) && !p.noAutomations && !commercial(p) && !/lost|dead|cancel|archiv|void/.test(low(p.status)); };
 
   if (on.ctext_sign7) {
@@ -160,8 +169,11 @@ async function sweep(opts){
     const PR = require('./payreview.js');
     let reqs = []; try { const l = await C.kvListRead('gc_portal_requests'); reqs = l ? arr(l.list) : []; } catch (e) { reqs = []; }
     for (const p of arr(data.projects)) {
-      if (!p || !p.id || p.deleted || hist(p) || p.noAutomations || !PR.isDone(p.status) || /archiv/.test(low(p.status))) continue;
-      const doneMs = Date.parse(s(p.completedAt || p.completionDate || p._completedAt || p.statusChangedAt));
+      /* patch CLOSEOUT-TY (owner 12/17): the PM's "✅ Close out job" tap (job.closedOutAt / job.pmCloseout) is THE trigger; a job marked
+         Completed (no closeout branch yet) still counts. Either way the money must be closed (moneyOpen below): never an unpaid job. */
+      const closedAt = s(p.closedOutAt || (p.pmCloseout && typeof p.pmCloseout === 'object' ? (p.pmCloseout.at || p.pmCloseout.closedOutAt) : ''));
+      if (!p || !p.id || p.deleted || hist(p) || p.noAutomations || (!closedAt && !PR.isDone(p.status)) || /archiv/.test(low(p.status))) continue;
+      const doneMs = Date.parse(closedAt || s(p.completedAt || p.completionDate || p._completedAt || p.statusChangedAt));
       if (!isFinite(doneMs) || doneMs < since - DAY || Date.now() - doneMs > 3 * DAY) continue;   /* a fresh completion, after this started */
       const mo = PR.moneyOpen(p, arr(data.invs).concat(arr(data.invoices)), arr(data.cos).concat(arr(data.changeOrders)));
       if (!mo.ok) { tally({ skipped: 'not paid in full' }); continue; }
@@ -172,7 +184,7 @@ async function sweep(opts){
       if (!review) { tally({ skipped: 'no Google review link set (owner setup)' }); continue; }
       let pm = null; try { pm = C.pmOf(data, p); } catch (e) {}
       const c = CRfirst(data, p);
-      tally(await textOne({ data, p, kind: 'thank_you_queue', key: 'thanks|' + s(p.id), sourceAt: p.completedAt, title: '🙏 Thank-you + review: ' + s(p.name),
+      tally(await textOne({ data, p, cust: custOf(p), kind: 'thank_you_queue', key: 'thanks|' + s(p.id), sourceAt: closedAt || p.completedAt, title: '🙏 Thank-you + review: ' + s(p.name),
         text: fill(WORDS.thank_you_queue, { first: c || 'there', job: s(p.name).replace(/^[^—]*—\s*/, '').slice(0, 60) || 'your project', review: review, pm: pm && pm.name ? s(pm.name).split(' ')[0] : 'GrayCo' }) }));
     }
   }

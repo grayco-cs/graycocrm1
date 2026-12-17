@@ -32,13 +32,15 @@ function personIndex(list){
   return ix;
 }
 function hiddenBookend(r, ix){ var k = r && r._autoBookend; return (k === 'start' || k === 'finish') && !!ix[pidOf(r) + '|' + k + '|' + d10(r.date)]; }
+/* patch APPTREPLY (owner 12/17): an appointment the customer cancelled by text is ARCHIVED (never deleted) with status cancelled-by-customer — it leaves every calendar (same rule as netlify/functions/_lib/schedvis.js) */
+function custGone(r){ return !!(r && typeof r === 'object' && r.archived === true && /cancelled-by-customer/i.test(s(r.status))); }
 var WM = typeof WeakMap === 'function' ? new WeakMap() : null;
 function visible(list){
   if (!Array.isArray(list)) return list;
   if (WM) { var c = WM.get(list); if (c) return c; }
   var ix = null, out = null;
   for (var i = 0; i < list.length; i++) {
-    var r = list[i], hide = isDraft(r);
+    var r = list[i], hide = isDraft(r) || custGone(r);
     if (!hide && r && r._autoBookend) { if (!ix) ix = personIndex(list); hide = hiddenBookend(r, ix); }
     if (hide) { if (!out) out = list.slice(0, i); } else if (out) out.push(r);
   }

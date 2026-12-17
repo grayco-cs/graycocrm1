@@ -82,12 +82,12 @@ const SWITCH_OFF = [
 ];
 /* GOLIVESCOPE: after go-live only the welcome itself goes by itself inside customer_welcome (welcome.js item kinds: welcome / appt /
    appt_update / appt_cancel / reminder / newproj). Automatic items only — a staff member's own send is never blocked. GOLIVE_TRIAL_OFF=1 lifts it. */
-const TRIAL_KINDS = ['welcome'];
+const TRIAL_KINDS = ['welcome', 'appt', 'appt_update', 'appt_cancel'];   /* patch CUSTMSG (owner 12/17): appointment confirmations ON — a later appointment, moved, cancelled by staff; the 1-hour reminder and the new-project text stay held */
 function trialBlocks(kind, now){
   if (/^(1|true|yes|on)$/i.test(s(process.env.GOLIVE_TRIAL_OFF).trim())) return false;
   return live(now) && TRIAL_KINDS.indexOf(s(kind).replace(/^welcome_/, '')) < 0;
 }
-const TRIAL_SAY = 'go-live trial (owner 12/16): only the welcome text goes to customers by itself — this one shows in the portal, or staff send it by hand';
+const TRIAL_SAY = 'go-live trial (owner 12/16, 12/17): only the welcome and the appointment notices go to customers by themselves — this one shows in the portal, or staff send it by hand';
 function groupOf(k){ return SWITCH_CUST.indexOf(k) >= 0 ? 'customer' : SWITCH_SUB.indexOf(k) >= 0 ? 'sub' : SWITCH_STAFF.indexOf(k) >= 0 ? 'staff' : ''; }
 const GROUP_SAY = { customer: '🏠 Customer', sub: '👷 Subs', staff: '🏢 Staff / internal' };
 
