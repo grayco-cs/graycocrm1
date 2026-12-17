@@ -2855,6 +2855,7 @@ function dashTab(){
   var hb = holdCard(); if (hb) out.push(hb);
   out.push(h('section', { class: 'card d-hello', id: 'dHello' }, [h('div', { class: 'big', text: t('dHi') + (first ? ', ' + first : '') + ' 👋' }), me.company ? h('div', { class: 'muted', text: me.company }) : null, h('div', { class: 'muted', style: 'margin-top:4px', text: t('dWhat') })]));
   out.push(h('section', { class: 'd-tiles', id: 'dTiles' }, tiles));
+  var tmc = tomorrowCard(); if (tmc) out.push(tmc);   /* SCHEDREVIEW: the evening reminder is this notice — on Home too */
   return out;
 }
 /* ☰ More: everything else, one simple list (what was Pay, Papers, team, language, scorecard …) */

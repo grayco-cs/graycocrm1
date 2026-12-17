@@ -1,7 +1,8 @@
 /* GrayCo — patch SUBNOCUST (owner 12/17): subs see a job by its ADDRESS and their scope / trade ("123 Sample St · Roof & Kitchen"), never the
    customer's name — on the home, the job page, the schedule and the papers to sign. netlify/functions/_lib/subnocust.js
      title(p, view, row, sub) → "<address> · <scope>" (the job name with the customer's name taken out, else the sub's trade)
-     list(projects)           → [{ re, addr }] for the jobs the sub can open (the customer's full name and last name, 4+ letters)
+     list(projects, keep)     → [{ re, addr }] for the jobs the sub can open (the customer's full name and last name, 4+ letters); keep = names
+                                never touched (GrayCo staff, the sub's own company / contact: "Sample PM" stays when the customer is "Pat Sample")
      scrub(out, list)         → the same answer with every such name replaced by that job's address (links / file refs untouched) */
 'use strict';
 function s(v){ return v == null ? '' : String(v).trim(); }
@@ -18,7 +19,7 @@ function names(p){
   });
   return out.filter(function(n, i, a){ return a.indexOf(n) === i; });
 }
-function reOf(p){ const n = names(p); return n.length ? new RegExp('\\b(' + n.sort(function(a, b){ return b.length - a.length; }).map(esc).join('|') + ')(?:\'s|’s)?\\b', 'gi') : null; }
+function reOf(p, which){ const n = names(p).filter(function(x){ return !which || (which === 'full') === (x.indexOf(' ') > 0); }); return n.length ? new RegExp('\\b(' + n.sort(function(a, b){ return b.length - a.length; }).map(esc).join('|') + ')(?:\'s|’s)?\\b', 'gi') : null; }
 function strip(text, p){
   const re = reOf(p); let t = s(text);
   if (re) t = t.replace(re, ' ');
@@ -32,18 +33,22 @@ function title(p, view, row, sub){
   if (scope.length < 3 || /^\d/.test(scope)) scope = s(row && (row.trade || row.scopeTitle)) || s(sub && (sub.trade || sub.cat));
   return scope ? a + ' · ' + scope : a;
 }
-function list(projects){ return (Array.isArray(projects) ? projects : []).map(function(p){ const re = reOf(p); return re ? { re: re, addr: shortAddr(addrOf(p)) || 'the job' } : null; }).filter(Boolean); }
+function list(projects, keep){
+  const P = Array.isArray(projects) ? projects : [], full = {};
+  P.forEach(function(p){ names(p).forEach(function(n){ if (n.indexOf(' ') > 0) full[n.toLowerCase()] = 1; }); });
+  const one = function(which){ return P.map(function(p){ const re = reOf(p, which); return re ? { re: re, addr: shortAddr(addrOf(p)) || 'the job' } : null; }).filter(Boolean); };
+  const L = one('full').concat(one('last'));   /* every full name first ("Lee Demo"), then last names alone ("Demo") */
+  L.keep = (Array.isArray(keep) ? keep : []).concat(L.map(function(x){ return x.addr; }))   /* every job's address stays whole ("123 Demo St" when another customer is "Lee Demo") */.map(function(k){ return s(k).replace(/\s+/g, ' '); }).filter(function(k, i, a){ return k.length >= 3 && !full[k.toLowerCase()] && a.indexOf(k) === i; }).sort(function(a, b){ return b.length - a.length; });
+  return L;
+}
 const SKIP = { url: 1, ref: 1, href: 1, maps: 1, thumb: 1, thumbRef: 1, f: 1, data: 1, hash: 1, token: 1 };
 function scrubStr(v, L){
   if (!v || /^(https?:|data:|blob:)/i.test(v)) return v;
-  let t = v;
-  L.forEach(function(x){
-    if (!x.re.test(t)) return; x.re.lastIndex = 0;
-    const hold = x.addr && t.indexOf(x.addr) > -1;   /* the address itself may share a word with the name ("123 Demo St" / "Pat Demo") */
-    if (hold) t = t.split(x.addr).join('\u0001');
-    t = t.replace(x.re, x.addr); x.re.lastIndex = 0;
-    if (hold) t = t.split('\u0001').join(x.addr);
-  });
+  let t = v; const held = [];
+  const hold = function(k){ let i = held.indexOf(k); if (i < 0) { i = held.length; held.push(k); } return '\u0002' + i + '\u0003'; };
+  (L.keep || []).forEach(function(k){ if (t.indexOf(k) > -1) t = t.split(k).join(hold(k)); });   /* staff / the sub's own names / every job address stay as they are */
+  L.forEach(function(x){ t = t.replace(x.re, function(){ return hold(x.addr); }); x.re.lastIndex = 0; });   /* a name → that job's address (never touched again) */
+  if (held.length) t = t.replace(/\u0002(\d+)\u0003/g, function(m, i){ return held[+i]; });
   return t;
 }
 function scrub(out, L, depth){

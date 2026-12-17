@@ -1294,7 +1294,7 @@ async function partnerCtx(sess){
   const jobs = liveProjects(data).filter(function(p){
     return subOnJob(p, sub, scopePids) || staffJob(p, sub) || schedOnJob(p, sub, schedPids) || (selfPids.has(s(p.id)) && SJ().activeJob(p));   /* patch SUP1099 · patch SUBJOBS: subOnJob (a Removed row takes the job off) */
   }).map(function(p){ const o = selfPids.has(s(p.id)) && !subOnJob(p, sub, scopePids) && !staffJob(p, sub) ? SJ().subView(SS().job(p), sub) : SS().job(p); o.name = NC().title(p, o, rowFor(p, sub), sub); return o; });   /* patch SUBNOCUST: "<address> · <scope / trade>" — never the customer's name */
-  const custList = NC().list(liveProjects(data).filter(function(p){ return jobs.some(function(j){ return s(j.id) === s(p.id); }); }));   /* patch SUBPORTAL3: the job's name / address as a sub sees them — never the carrier or a claim number */   /* patch SUBSCHED2: self-added → no customer, no other subs */
+  const custList = NC().list(liveProjects(data).filter(function(p){ return jobs.some(function(j){ return s(j.id) === s(p.id); }); }), [sub.name, sub.company, sub.contact].concat((Array.isArray(data.users) ? data.users : []).map(function(u){ return u && u.name; })));   /* patch SUBPORTAL3: the job's name / address as a sub sees them — never the carrier or a claim number */   /* patch SUBSCHED2: self-added → no customer, no other subs */
   return { data: data, sub: sub, jobs: jobs, scopes: scopes, custList: custList };
 }
 /* patch SUBSCHED2: "➕ I'm working at a job not listed" (_lib/subselfjob.js) — the jobs a sub added themselves to (cached 15 s per instance) */
