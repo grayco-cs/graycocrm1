@@ -149,7 +149,8 @@ for (const kind of DEVS) {
         return 'sheet ' + w0 + ' px → + ' + w1 + ' px → Fit ' + w2 + ' px'; });
       await step('papers', 'My Documents → Upload Document → a W-9 PDF → Save → "Document saved." + on their papers', async () => {
         await pg.goto('https://bids.test/', { waitUntil: 'domcontentloaded' }); await signedIn(pg);
-        const tabs = await pg.$$('button[role=tab]:has-text("My Documents")'); if (!tabs.length) throw new Error('no My Documents tab'); await tabs[tabs.length - 1].click();
+        let tabs = await pg.$$('button[role=tab]:has-text("My Documents")'); if (!tabs.length) tabs = await pg.$$('button[role=tab]:has-text("Profile")');   /* the newer bid site: 📢 Bids · 🧰 My jobs · 👤 Profile (papers inside) */
+        if (!tabs.length) throw new Error('no My Documents / Profile tab'); await tabs[tabs.length - 1].click();
         const up = await pg.waitForSelector('button:has-text("Upload Document")', { timeout: 15000 }); await up.click();
         await pg.waitForSelector('input[type=file]', { state: 'attached', timeout: 15000 }); await pg.setInputFiles('input[type=file]', C.TESTFILES.paper.path); await C.sleep(600);
         const sv = await pg.$$('button:has-text("Save")'); await sv[sv.length - 1].click();

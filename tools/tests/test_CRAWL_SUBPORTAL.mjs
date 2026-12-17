@@ -153,9 +153,9 @@ for (const kind of DEVS) {
       if (!(await homeReady(pg))) throw new Error('the sub portal did not open: ' + (await pg.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').slice(0, 200))));
       SESSION = await pg.evaluate(() => localStorage.getItem('gc_portal_s') || '');
       let t = await pg.evaluate(() => document.body.innerText);
-      if (!/Sample Kitchen Remodel/.test(t)) { await pg.click('#tabs button[data-tab="home"]').catch(() => {}); await C.sleep(1200); t = await pg.evaluate(() => document.body.innerText); }   /* the newer 5-tab portal opens on 🏠 Home; the jobs are under 🧰 My jobs */
-      if (!/Sample Kitchen Remodel/.test(t) || /OTHER-SUB/.test(t)) throw new Error('Jobs does not list only the sub\'s own job');
-      return 'signed in: Jobs lists "Sample Kitchen Remodel"'; });
+      if (!/Kitchen Remodel/.test(t)) { await pg.click('#tabs button[data-tab="home"]').catch(() => {}); await C.sleep(1200); t = await pg.evaluate(() => document.body.innerText); }   /* the newer 5-tab portal opens on 🏠 Home; the jobs are under 🧰 My jobs */
+      if (!/Kitchen Remodel/.test(t) || /OTHER-SUB/.test(t)) throw new Error('Jobs does not list only the sub\'s own job');   /* the newer portal names a job by its address + scope ("77 Sample Ave · Kitchen Remodel") */
+      return 'signed in: Jobs lists the Kitchen Remodel job only'; });
     await ctx.close(); }
   /* 2. every screen, every control */
   if (SESSION) rows.push(...await C.crawl({ site: 'subportal', kind, user: 'sub', label: 'the sub portal', startName: 'Jobs', newContext: newContext(SESSION), isLocal, isPortalPage, isAway, signedOut, skip: SKIP, okError: afterSignOut,
