@@ -130,8 +130,18 @@ do $$ begin perform gc_kv_patch('payrollRuns', '[{"id":"R1"}]', '{}'); perform t
 exception when others then perform t_ok('patch: payroll refused for a PM', true, sqlerrm); end $$;
 reset role;
 
+-- 5b. company directories (customers / subs / vendors) are records too, read whole by every staff member
+insert into gc_kv (key, value) values ('customers', '[{"id":"C1","name":"Demo Customer One"},{"id":"C2","name":"Demo Customer Two","pm":"t.pm2@example.test"}]'),
+  ('subs', '[{"id":"SB1","name":"Demo Stairs Co","trade":"Metal stairs"}]'), ('vendors', '[{"id":"V1","name":"Demo Supply"}]')
+on conflict (key) do update set value = excluded.value;
+select t_ok('directories: copied as records', (select count(*) from gc_rec where kind in ('cust', 'sub', 'vend') and not deleted) = 4);
+
 -- 6. who reads what (stage 2d rules) -----------------------------------------------------------------
 select t_as('t.pm1@example.test'); set role authenticated;
+select t_ok('PM: every customer / sub / vendor (company directory)', (select count(*) from gc_rec where kind in ('cust', 'sub', 'vend')) = 4);
+select t_ok('PM: may save a customer record', (select (gc_rec_put('cust', 'C2', '{"id":"C2","name":"Demo Customer Two","pm":"t.pm2@example.test","note":"x"}', null)->>'ok')::boolean));
+do $$ begin update gc_kv set value = '[]' where key = 'customers'; perform t_ok('PM: the old customers list is locked', not exists (select 1 from gc_kv where key = 'customers' and value = '[]'::jsonb));
+exception when others then perform t_ok('PM: the old customers list is locked', true, sqlerrm); end $$;
 select t_ok('PM: own job', exists (select 1 from gc_rec where kind = 'job' and id = 'J1'));
 select t_ok('PM: no other PM job', not exists (select 1 from gc_rec where kind = 'job' and id in ('J2', 'J3')));
 select t_ok('PM: no other PM contract anywhere', not exists (select 1 from gc_rec where data::text like '%22222%'));

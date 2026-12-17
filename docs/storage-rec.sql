@@ -60,6 +60,8 @@ create table if not exists public.gc_rec_kinds (
   ord         int not null default 0,
   enabled     boolean not null default true
 );
+-- shared: a company directory (customers, subs, vendors) — every staff member reads it whole, as today
+alter table public.gc_rec_kinds add column if not exists shared boolean not null default false;
 insert into public.gc_rec_kinds (kind, src_key, parents, ord) values
   ('job',   'projects',    '{}', 1),
   ('lead',  'leads',       '{}', 2),
@@ -74,6 +76,15 @@ insert into public.gc_rec_kinds (kind, src_key, parents, ord) values
   ('mktjob',  null,        '{}', 11),
   ('mktdoc',  null,        '{}', 12)
 on conflict (kind) do update set src_key = excluded.src_key, parents = excluded.parents, ord = excluded.ord;
+insert into public.gc_rec_kinds (kind, src_key, parents, ord, shared) values
+  ('cust', 'customers', '{}', 13, true),
+  ('sub',  'subs',      '{}', 14, true),
+  ('vend', 'vendors',   '{}', 15, true)
+on conflict (kind) do update set src_key = excluded.src_key, parents = excluded.parents, ord = excluded.ord, shared = excluded.shared;
+create or replace function public.gc_rec_kind_shared(p_kind text)
+returns boolean language sql stable security definer set search_path = public, pg_temp as $$
+  select coalesce((select shared from public.gc_rec_kinds where kind = p_kind), false);
+$$;
 
 create table if not exists public.gc_people (
   name_key   text primary key,             -- lower(name) or lower(e-mail)
@@ -410,7 +421,7 @@ end $$;
 revoke all on function public.gc_rec_from_kv() from public, anon, authenticated;
 drop trigger if exists gc_rec_from_kv on public.gc_kv;
 create trigger gc_rec_from_kv after insert or update on public.gc_kv
-  for each row when (new.key in ('users', 'projects', 'leads', 'schedule', 'projectDocs', 'estimates', 'invs', 'cos', 'expenses')
+  for each row when (new.key in ('users', 'projects', 'leads', 'schedule', 'projectDocs', 'estimates', 'invs', 'cos', 'expenses', 'customers', 'subs', 'vendors')
                      or new.key like '%\_\_manifest')
   execute function public.gc_rec_from_kv();
 

@@ -65,7 +65,7 @@ returns boolean language sql stable security definer set search_path = public, p
     when not public.gc_rec_cls_ok(p_cls) then false
     when p_cls = 'mkt' then true                                             -- admins + the Marketing Manager (cls_ok)
     when public.gc_is_marketing() then false
-    when public.gc_me_scoped() then (p_kind = 'leadq' and public.gc_me_taker()) or public.gc_my_email() = any (p_who)
+    when public.gc_me_scoped() then (p_kind = 'leadq' and public.gc_me_taker()) or public.gc_rec_kind_shared(p_kind) or public.gc_my_email() = any (p_who)
     else true                                                                -- admins, office, unknown roles
   end;
 $$;
@@ -74,7 +74,7 @@ create or replace function public.gc_rec_can_write(p_kind text, p_who text[], p_
 returns boolean language sql stable security definer set search_path = public, pg_temp as $$
   select public.gc_is_staff() and p_kind not in ('leadq', 'mktlead', 'mktjob', 'mktdoc')
      and (case when p_cls in ('admin', 'adminwrite') then public.gc_is_admin() when p_cls = 'payroll' then public.gc_can_payroll() else true end)
-     and (not public.gc_me_scoped() or public.gc_my_email() = any (p_who) or coalesce(array_length(p_who, 1), 0) = 0);
+     and (not public.gc_me_scoped() or public.gc_rec_kind_shared(p_kind) or public.gc_my_email() = any (p_who) or coalesce(array_length(p_who, 1), 0) = 0);
 $$;
 -- (a scoped person may add a NEW record that names nobody yet — e.g. a lead typed in before it is assigned; the stamp then
 --  computes who[] and the insert rule checks it. To forbid that, drop the last "or …" above.)
@@ -82,7 +82,7 @@ $$;
 -- 4. gc_kv: the record lists are locked for scoped people ----------------------------------------------
 create or replace function public.gc_rec_exploded_key(k text)
 returns boolean language sql immutable set search_path = public, pg_temp as $$
-  select regexp_replace(coalesce(k, ''), '__(chunk[0-9]+|manifest)$', '') in ('projects', 'leads', 'schedule', 'projectDocs', 'estimates', 'invs', 'cos', 'expenses');
+  select regexp_replace(coalesce(k, ''), '__(chunk[0-9]+|manifest)$', '') in ('projects', 'leads', 'schedule', 'projectDocs', 'estimates', 'invs', 'cos', 'expenses', 'customers', 'subs', 'vendors');
 $$;
 grant execute on function public.gc_rec_exploded_key(text) to authenticated;
 drop policy if exists gc_scope_kv_lock on public.gc_kv;
