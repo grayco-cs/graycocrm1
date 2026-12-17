@@ -156,7 +156,7 @@ const bellOf = e => (kv[ST.BELL] || []).filter(x => x.to === e);
   ok(o.mode === 'off' && o.mail === 'portal' && SM.length === 1, 'sub: Off → no e-mail / text (portal list only)', o);
   await ST.save({ modes: { s_schedule_change: 'auto' }, caps: { sub: 1 } }, 'admin@example.com');
   o = await SN.send({ kind: 'schedule_change', to: 'sub@example.com', subject: 'Third', html: '<p>x</p>', ctx, jobId: 'J4' });
-  ok(o.capped === true && o.mail === 'portal' && SM.length === 1, 'sub: over the per-sub cap → portal only', o);
+  ok(!o.capped && (o.mail === 'sent' || (o.mail === 'queued' && o.held === 'grouped')), 'sub: an e-mail over this cap is no longer dropped to the portal — the 3-a-day rule groups it (BIDPATH SUB3, owner 12/16)', o);
 
   console.log('10. the staff daily digest');
   reset(); T = DAY;   /* 10 AM Central */

@@ -2384,7 +2384,7 @@ function pwTextLib(){
       const es = o && o.lang === 'es';
       const html = mailHtml(es ? 'Su código de GrayCo' : 'Your GrayCo code', es ? ['Su código para cambiar la contraseña en bids.grayco-cs.com: <b style="font-size:22px;letter-spacing:3px">' + code + '</b>', 'Sirve ' + PT.CODE_MIN + ' minutos. Si no lo pidió, ignore este correo.']
         : ['Your code to reset your password on bids.grayco-cs.com: <b style="font-size:22px;letter-spacing:3px">' + code + '</b>', 'It works for ' + PT.CODE_MIN + ' minutes. If you did not ask, ignore this e-mail.']);
-      return MG.subSend(function(){ return require('./_lib/custquiet.js').run('reply', function(){ return sendMail(email, es ? 'Su código de GrayCo' : 'Your GrayCo code', html, { kind: 'portal' }); }); });
+      return MG.subSend(function(){ return MG.codeSend(function(){ return require('./_lib/custquiet.js').run('reply', function(){ return sendMail(email, es ? 'Su código de GrayCo' : 'Your GrayCo code', html, { kind: 'portal' }); }); }); });
     },
     setPassword: async function(uid, pw){
       try { const r = await fetch(sbUrl() + '/auth/v1/admin/users/' + encodeURIComponent(s(uid)), { method: 'PUT', headers: H(), body: JSON.stringify({ password: pw }) });
@@ -3941,7 +3941,7 @@ async function inviteSendNow(who, body){
   const x = await require('./_lib/subnotify.js').sendNow({ inviteId: id });
   if (!x.ok && !x.none) throw Fail(409, x.error || 'It did not go out.');
   const now = await getRow('invites', id), inv = (now && now.data) || r.data;
-  return { ok: true, sent: !!(x.mailed || x.texted), already: !!x.none, invite: pick(inv, ['id', 'jobId', 'email', 'company', 'createdAt', 'as', 'mailedAt', 'usedAt', 'sendsAt', 'mailCancelled']) };
+  return { ok: true, sent: !!(x.mailed || x.texted), already: !!x.none, invite: pick(inv, ['id', 'jobId', 'email', 'company', 'createdAt', 'as', 'mailedAt', 'usedAt', 'sendsAt', 'sendsWhy', 'mailCancelled']) };
 }
 async function inviteClean(who, body){
   if (!who.isAdmin) throw Fail(403, 'GrayCo staff only.');

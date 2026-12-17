@@ -65,6 +65,7 @@ ok('A2 "Send again" sends it once more', MAILS.length === 2 && r.mail.sent === t
 /* patch BIDPATH (BIDSCOPE A2/A6): a queued award says the real reason — "quiet hours" only in quiet hours */
 { const QW = H.queuedWhy, day = '2026-12-17T13:00:00Z';
   ok('A2b a 3 PM award queued by the one-a-day bundle is NOT labelled "quiet hours" — it says "bundled … today" and when it goes', !/quiet hours/.test(QW({ held: 'cap', sendsAt: day }, 'award e-mail')) && /already had an e-mail from GrayCo today/.test(QW({ held: 'cap', sendsAt: day }, 'award e-mail')) && /Thu 7:00 AM/.test(QW({ held: 'cap', sendsAt: day }, 'award e-mail')), QW({ held: 'cap', sendsAt: day }, 'award e-mail'));
+  ok('A2b SUB3: an award grouped by the 3-a-day limit says so, and when it goes', /^📦 grouped — .*at most 3 a day.* Wed 4:00 PM/.test(QW({ held: 'grouped', sendsAt: '2026-12-16T22:00:00Z' }, 'award e-mail')), QW({ held: 'grouped', sendsAt: '2026-12-16T22:00:00Z' }, 'award e-mail'));
   ok('A2b a night award (quiet hours) still says quiet hours', /^quiet hours \(6 PM – 7 AM\)/.test(QW({ held: 'quiet', sendsAt: day }, 'award e-mail')), QW({ held: 'quiet', sendsAt: day }, 'award e-mail')); }
 const pv = PAX._bids ? PAX._bids.myBidOut(D1) : null;
 ok('A3 the sub portal\'s bid: status accepted (🏆 Awarded) with the PM and the list to confirm', pv && pv.status === 'accepted' && pv.award && pv.award.pm.name === 'Pat Planner' && pv.award.pm.phone === '(901) 555-0142' && pv.award.confirm.length === 2, pv);
@@ -93,6 +94,7 @@ MAILS.length = 0; process.env.PORTAL_MAIL_OFF = '1';
 r = await H.award(WHO, { jobId: 'J1', source: 'portal', id: 'b-e1', on: true, pm: PM, mailAgain: true, notifyOthers: true });
 ok('A6 PORTAL_MAIL_OFF → no e-mail (award still saved), said why', MAILS.length === 0 && r.mail.sent === false && /PORTAL_MAIL_OFF/.test(r.mail.skipped) && data('b-e1').accepted === true, r);
 delete process.env.PORTAL_MAIL_OFF; PAUSED = true;
+delete KV['gc_sub_notify'];   /* BIDPATH SUB3: Ed already had 3 award e-mails today (award, Send again, re-award) — a 4th would be grouped (3 a day); a fresh day here */
 r = await H.award(WHO, { jobId: 'J1', source: 'portal', id: 'b-e1', on: true, pm: PM, mailAgain: true, notifyOthers: true });
 /* BIDSITE3 1462b32 (owner 11/20): the award e-mail to the sub is not a customer send — data-entry mode does not hold it (tagged 'trade');
    PORTAL_MAIL_OFF above still stops every one */

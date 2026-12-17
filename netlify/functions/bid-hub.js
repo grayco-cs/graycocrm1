@@ -816,7 +816,7 @@ async function subsList(jobId){
   const deleted = id => !!s(id) && !!(tomb['vendors:' + s(id)] || tomb['subs:' + s(id)] || delL[s(id)]);
   const invited = {}, invN = {};
   inv.forEach(r => { const e = low(r.email || (r.data && r.data.email)); if (!e) return; invN[e] = (invN[e] || 0) + 1; if (jobId && s(r.job_id || (r.data && r.data.jobId)) === s(jobId)) invited[e] = 1; });
-  const heldOf = {}; inv.forEach(r => { const d = r.data || {}, e = low(d.email); if (e && jobId && s(d.jobId) === s(jobId) && !d.archivedAt && invHeld(d)) heldOf[e] = { sendsAt: s(d.sendsAt), inviteId: s(d.id) }; });   /* patch INVITEHOLD */
+  const heldOf = {}; inv.forEach(r => { const d = r.data || {}, e = low(d.email); if (e && jobId && s(d.jobId) === s(jobId) && !d.archivedAt && invHeld(d)) heldOf[e] = { sendsAt: s(d.sendsAt), inviteId: s(d.id), sendsWhy: s(d.sendsWhy) }; });   /* patch INVITEHOLD */
   /* patch SUBSYNC (owner: "subs … we already have in the CRM — make sure we don't duplicate if they use the same phone number, name, email
      etc. — make it merge"): each approved bid-site account is matched to the CRM's Subs / Vendors with the shared matcher (sub-match.js:
      link → e-mail → phone → company name; a similar name or two candidates = "🔗 Same sub?" for an owner, never merged on its own) */
@@ -954,7 +954,10 @@ async function inviteNow(who, b){
   let id = s(b.inviteId);
   if (!id) { const r = (await SP.listRows([SP.eq('collection', 'invites'), SP.eq('job_id', s(b.jobId))]).catch(() => [])).find(x => low(x.email || (x.data && x.data.email)) === low(b.email) && !(x.data && x.data.archivedAt)); id = s(r && r.data && r.data.id); }
   if (!id) return { code: 404, error: 'No such invite.' };
+  /* patch BIDPATH SUB3: a GROUPED invite (the sub's 3 e-mails a day) — Send now is for admins, and it still counts toward the 3 */
+  try { const ir = await SP.getRow('invites', id); if (ir && ir.data && s(ir.data.sendsWhy) === 'grouped' && !who.admin) return { code: 403, error: 'Grouped by the 3-a-day limit — only an admin can send it now.' }; } catch (e) {}
   const r = await require('./_lib/subnotify.js').sendNow({ inviteId: id });
+  if (r.full) return { code: 409, error: r.error, full: true };
   if (!r.ok && !r.none) return { code: 409, error: r.error || 'It did not go out.' };
   const job = await jobRow(s(b.jobId)).catch(() => null);
   if (job && r.ok) { logTo(job, who, '⏰ Invite sent now (was waiting for 7:00 AM): ' + low(b.email || id)); await saveJob(job, who).catch(() => {}); }
@@ -1203,6 +1206,7 @@ async function sendOneRes(to, m, kind, o){ o = o || {}; try { const r = await re
 function queuedWhy(r, what){
   let when = '7 AM'; try { if (r.sendsAt) { const d = new Date(r.sendsAt), f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', weekday: 'short', hour: 'numeric', minute: '2-digit' }); when = f.format(d); } } catch (e) {}
   return r.held === 'quiet' ? 'quiet hours (6 PM – 7 AM) — the ' + what + ' goes out ' + when + ' (it is queued, nothing to resend)'
+    : r.held === 'grouped' ? '📦 grouped — this sub already had 2 GrayCo e-mails today (subs get at most 3 a day), the ' + what + ' goes in the grouped e-mail ' + when + ' (it is queued, nothing to resend)'   /* patch BIDPATH SUB3 */
     : r.held === 'cap' ? 'bundled — this sub already had an e-mail from GrayCo today (📬 Urgent for subs), the ' + what + ' goes out ' + when + ' (it is queued, nothing to resend)'
     : 'queued — the ' + what + ' goes out ' + when + ' (it is queued, nothing to resend)';
 }

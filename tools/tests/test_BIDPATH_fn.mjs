@@ -1,6 +1,7 @@
 // test_BIDPATH_fn.mjs <build-dir> — patch BIDPATH (owner 12/16: "make sure everyone can post their bid without problem").
 // Server rules on the sub's path from invite to saved bid. Made-up people / addresses only (example.test), every store in memory.
-//   part B: SUBNOCAP (owner 12/16 "Subs don't have a daily limit") — sub mail uncapped; identical repeat in 10 min sent once; 50/day ceiling + 🔔.
+//   part B: sub mail — never the customer caps; identical repeat in 10 min sent once; codes never held (a code runaway: 🔔 only).
+//   part E: SUB3 (owner 12/16 "Emails to subs only go 3 a day … group notifications together") — ≤3 e-mails a sub a day, the 3rd a grouped list.
 //   part C: PWTEXT (owner 12/16 "No limit for trying to sign in") — no lockout, text-a-code reset to the phone on file.
 //   part D: LOADRETRY — a busy (502/503/504) read is retried once by the app and reported only if the retry fails too.
 //   part A: CODEFIX:130 — a bundle that wraps fetch twice (pause → brand → pause) checks each e-mail ONCE (a code counts once).
@@ -37,35 +38,97 @@ for (let i = 1; i <= 3; i++) await CQ.run('reply', () => fetch('https://api.rese
 ok('A1 three code e-mails the person asked for (cap 3) all go out', SENT.length === 3, SENT.map(m => m.subject));
 ok('A2 each e-mail is counted once against the per-address cap (3 sends → 3 hits)', odHits('pat.customer@example.test') === 3, odHits('pat.customer@example.test'));
 
-console.log('part B — SUBNOCAP: subs have no daily limit; only a runaway-loop guard');
-resetStore(); SENT.length = 0;
+/* the sub-notice gate (_lib/subnotify.js) in memory: its queue / day counts, its settings (defaults), its sends through the guarded fetch */
+const SN = L('subnotify.js'); let SNST = null; const STAMPS = [];
+Object.assign(SN._D, {
+  now: () => NOW, readSettings: async () => null, writeSettings: async () => true,
+  state: async () => (SNST ? JSON.parse(JSON.stringify(SNST)) : null),
+  cas: async fn => { const n = fn(SNST ? JSON.parse(JSON.stringify(SNST)) : null); if (n !== undefined) SNST = JSON.parse(JSON.stringify(n)); return { ok: true }; },
+  account: async () => ({ id: 'u_x', approved: true, role: 'sub' }), portal: async () => true, optouts: async () => ({}),
+  mailHtml: (title, lines) => '<h1>' + title + '</h1>' + lines.map(l => '<p>' + l + '</p>').join(''), bidsUrl: () => 'https://bids.example.test',
+  invite: async id => ({ id }), job: async id => ({ id, status: 'open' }), markInvite: async (id, p) => { STAMPS.push(Object.assign({ id }, p)); return true; },
+  sendMail: async (to, subject, html) => { const r = await CQ.run('trade', () => fetch('https://api.resend.com/emails', mail(to, subject, html, { reply_to: 'subs@in.grayco-cs.com' }))); return !!(r && r.ok); }
+});
+const CT = (day, hh, mm) => Date.UTC(2026, 11, day, hh + 6, mm || 0);   /* Central (CST = UTC−6) */
+function resetAll(){ resetStore(); SENT.length = 0; SNST = null; STAMPS.length = 0; SN._reset(); }
+const isCodeMail = m => /code|código/i.test(m.subject || '');
+const notCodes = to => SENT.filter(m => m.to && m.to[0] === to && !isCodeMail(m));
+const codesTo = to => SENT.filter(m => m.to && m.to[0] === to && isCodeMail(m));
+const waitingFor = to => ((SNST && SNST.q) || []).filter(x => x.key === to);
+
+console.log('part B — sub mail: no customer caps; loop guard; codes never held');
+resetAll(); NOW = CT(16, 10);
 const SUBA = 'sam@sampledrywall.example.test', SUBRT = { reply_to: 'sub+bj1.u_sam.abcdef123456@in.grayco-cs.com' };
 for (let i = 1; i <= 6; i++) await CQ.run('reply', () => fetch('https://api.resend.com/emails', mail(SUBA, 'Your GrayCo code', '<p>Code ' + (200000 + i) + '</p>', { reply_to: 'subs@in.grayco-cs.com' })));
 ok('B1 a sub gets 6 sign-in codes in one day — every one goes', SENT.length === 6, SENT.length);
-const kinds = ['Bid invite', 'Plans posted', 'Addendum 1', 'Addendum 2', 'Bid due tomorrow', 'Question answered', 'Bid received', 'Awarded', 'Your portal link', 'Bid note'];
-for (const k of kinds) await fetch('https://api.resend.com/emails', mail(SUBA, k + ' — Sample Clinic', '<p>' + k + '</p>', SUBRT));
-ok('B2 …and 10 different bid e-mails the same day — all go (no 3-a-day cap for subs)', SENT.length === 16, SENT.length);
 await CQ.run('trade', () => fetch('https://api.resend.com/emails', mail('new.sub@example.test', 'Bid invite — Sample Clinic', '<p>x</p>')));
 await CQ.run('trade', () => fetch('https://api.resend.com/emails', mail('new.sub@example.test', 'Bid invite — Sample Clinic', '<p>x</p>')));
-ok('B3 an identical repeat (same template, job, address) within 10 minutes is sent once', SENT.filter(m => m.to && m.to[0] === 'new.sub@example.test').length === 1);
+ok('B3 an identical repeat (same template, job, address) within 10 minutes is sent once (and not queued either)', SENT.filter(m => m.to && m.to[0] === 'new.sub@example.test').length === 1 && waitingFor('new.sub@example.test').length === 0);
 NOW += 11 * 60e3;
 await CQ.run('trade', () => fetch('https://api.resend.com/emails', mail('new.sub@example.test', 'Bid invite — Sample Clinic', '<p>x</p>')));
-ok('B3 …the same message 11 minutes later goes again', SENT.filter(m => m.to && m.to[0] === 'new.sub@example.test').length === 2);
-resetStore(); SENT.length = 0;
+ok('B3 …the same message 11 minutes later goes again (2nd of the day)', SENT.filter(m => m.to && m.to[0] === 'new.sub@example.test').length === 2);
+resetAll(); NOW = CT(16, 10);
 const LOOP = 'loop.sub@example.test';
-for (let i = 1; i <= 50; i++) await fetch('https://api.resend.com/emails', mail(LOOP, 'Notice ' + i, '<p>n' + i + '</p>', SUBRT));
-ok('B4 50 different e-mails to one sub in a day all go, no 🔔 yet', SENT.length === 50 && DELIV.length === 0, { n: SENT.length, d: DELIV.length });
-await fetch('https://api.resend.com/emails', mail(LOOP, 'Notice 51', '<p>n51</p>', SUBRT));
-ok('B5 the 51st trips the safety ceiling (not sent) and staff get ONE 🔔', SENT.length === 50 && DELIV.length === 1 && /🔔/.test(DELIV[0].title) && DELIV[0].admins.length === 2, DELIV);
-await fetch('https://api.resend.com/emails', mail(LOOP, 'Notice 52', '<p>n52</p>', SUBRT));
-ok('B5 …the 52nd: still held, no second 🔔', SENT.length === 50 && DELIV.length === 1);
-await CQ.run('reply', () => fetch('https://api.resend.com/emails', mail(LOOP, 'Your GrayCo code', '<p>Code 909090</p>', { reply_to: 'subs@in.grayco-cs.com' })));
-ok('B6 a sign-in code is never blocked by the ceiling', SENT.length === 51 && /909090/.test(SENT[50].html));
+for (let i = 1; i <= 50; i++) await CQ.run('reply', () => fetch('https://api.resend.com/emails', mail(LOOP, 'Your GrayCo code', '<p>Code ' + (300000 + i) + '</p>', SUBRT)));
+ok('B4 50 sign-in codes to one sub in a day all go, no 🔔 yet', SENT.length === 50 && DELIV.length === 0, { n: SENT.length, d: DELIV.length });
+await CQ.run('reply', () => fetch('https://api.resend.com/emails', mail(LOOP, 'Your GrayCo code', '<p>Code 909090</p>', SUBRT)));
+await CQ.run('reply', () => fetch('https://api.resend.com/emails', mail(LOOP, 'Your GrayCo code', '<p>Code 909091</p>', SUBRT)));
+ok('B5 the 51st code still goes (a sub can always sign in) and staff get ONE 🔔 for the runaway', SENT.length === 52 && DELIV.length === 1 && /🔔/.test(DELIV[0].title) && DELIV[0].admins.length === 2, DELIV);
 ok('B7 no message says "daily limit" for a sub', !/daily limit/i.test(JSON.stringify(DELIV)) && !/daily limit/i.test(require('fs').readFileSync(path.join(build, 'netlify/functions/_lib/mailguard.js'), 'utf8').split('async function subGuard')[1].split('/* info:')[0]));
-resetStore(); SENT.length = 0;
+resetAll();
 const auto = { kind: 'est_follow' };
 let g = null; for (let i = 0; i < 4; i++) g = await MG.outGuard('email', mail('cust@example.test', 'Follow-up ' + i, 'x' + i), { auto });
 ok('B8 customers keep their cap: the 4th automatic e-mail to one customer is skipped', g && g.why === 'per-address cap', g && g.why);
+
+console.log('part E — SUB3 (owner 12/16: "Emails to subs only go 3 a day — group notifications together, max 3 a day")');
+resetAll(); NOW = CT(16, 10);
+const SUBE = 'eve@sampleelectric.example.test';
+const notices = ['Bid invite — Sample Clinic', 'Plans posted — Sample Clinic', 'Addendum 1 — Sample Clinic', 'Question answered — Sample Clinic', 'Bid received — Sample Clinic', 'Bid due tomorrow — Sample Clinic'];
+for (let i = 0; i < notices.length; i++) {
+  NOW += 60e3; await fetch('https://api.resend.com/emails', mail(SUBE, notices[i], '<p>' + notices[i] + ' <a href="https://bids.grayco-cs.com/?open=j' + i + '">Open</a></p>', SUBRT));
+  NOW += 60e3; await CQ.run('reply', () => fetch('https://api.resend.com/emails', mail(SUBE, 'Your GrayCo code', '<p>Code ' + (400000 + i) + '</p>', { reply_to: 'subs@in.grayco-cs.com' })));
+}
+ok('E1 6 notices + 6 sign-in codes in one morning: all 6 codes go; only the first 2 notices go now', codesTo(SUBE).length === 6 && notCodes(SUBE).length === 2, { codes: codesTo(SUBE).length, notices: notCodes(SUBE).map(m => m.subject) });
+ok('E1 …the other 4 wait for the grouped e-mail (nothing dropped), sending 4:00 PM', waitingFor(SUBE).length === 4 && waitingFor(SUBE).every(x => Date.parse(x.sendsAt) === CT(16, 16)), waitingFor(SUBE).map(x => [x.subject, x.sendsAt]));
+NOW = CT(16, 15, 2); await SN.flush();
+ok('E2 the 3 PM run sends nothing yet', notCodes(SUBE).length === 2);
+NOW = CT(16, 16, 2); await SN.flush();
+const grp = notCodes(SUBE)[2] || {};
+ok('E3 4 PM: ONE grouped e-mail (the 3rd of the day) listing the 4 others in order, each with its link', notCodes(SUBE).length === 3 && /4 updates/.test(grp.subject || '') && notices.slice(2).every(n => (grp.html || '').indexOf(n) > -1)
+  && (grp.html || '').indexOf(notices[2]) < (grp.html || '').indexOf(notices[5]) && /open=j5/.test(grp.html || '') && /at most 3 e-mails a day/.test(grp.html || '') && waitingFor(SUBE).length === 0, { s: grp.subject, n: notCodes(SUBE).length });
+NOW = CT(16, 17); await fetch('https://api.resend.com/emails', mail(SUBE, 'Bid note — Sample Clinic', '<p>note</p>', SUBRT));
+NOW = CT(16, 19); await fetch('https://api.resend.com/emails', mail(SUBE, 'Awarded — Sample Clinic', '<p>award</p>', SUBRT));
+await CQ.run('reply', () => fetch('https://api.resend.com/emails', mail(SUBE, 'Your GrayCo code', '<p>Code 499999</p>', { reply_to: 'subs@in.grayco-cs.com' })));
+ok('E4 after the 3rd: a 5 PM and a 7 PM notice wait (never a 4th e-mail today) — sends tomorrow 7:00 AM; a code at 7 PM still goes', notCodes(SUBE).length === 3 && waitingFor(SUBE).length === 2 && waitingFor(SUBE).every(x => Date.parse(x.sendsAt) === CT(17, 7)) && codesTo(SUBE).length === 7, waitingFor(SUBE).map(x => [x.subject, x.sendsAt]));
+NOW = CT(16, 20, 2); await SN.flush(); NOW = CT(17, 6, 2); await SN.flush();
+ok('E4 …nothing overnight', notCodes(SUBE).length === 3);
+NOW = CT(17, 7, 2); await SN.flush();
+const g2 = notCodes(SUBE)[3] || {};
+ok('E5 7 AM next day: ONE grouped e-mail with both (the 1st of the new day)', notCodes(SUBE).length === 4 && /2 updates/.test(g2.subject || '') && /Bid note/.test(g2.html || '') && /Awarded/.test(g2.html || '') && waitingFor(SUBE).length === 0, g2.subject);
+ok('E5 never more than 3 notice e-mails on 12/16', notCodes(SUBE).slice(0, 3).length === 3);
+/* the sub-notice gate's own sends (invites / awards through send()) */
+resetAll(); NOW = CT(16, 10);
+const SUBF = 'fay@samplepaint.example.test'; const outs = [];
+for (let i = 0; i < 3; i++) { NOW += 60e3; outs.push(await SN.send({ kind: 'bid_invite', to: SUBF, subject: 'Bid invite ' + i + ' — Sample Clinic', html: '<p>invite ' + i + '</p>', jobId: 'j' + i, inviteId: 'inv' + i, ref: 'inv|inv' + i, portalDone: true, ctx: { picked: true } })); }
+ok('E6 invites through the gate: 1st and 2nd sent, the 3rd waits — "grouped", sends 4:00 PM', outs[0].mail === 'sent' && outs[1].mail === 'sent' && outs[2].mail === 'queued' && outs[2].held === 'grouped' && Date.parse(outs[2].sendsAt) === CT(16, 16) && notCodes(SUBF).length === 2, outs.map(o => [o.mail, o.held, o.sendsAt]));
+const aw = await SN.send({ kind: 'award', to: SUBF, subject: 'Awarded — Sample Clinic', html: '<p>award</p>', jobId: 'j9', portalDone: true, now: true });
+ok('E6 an award click counts too (it joins the group, not a 4th e-mail)', aw.mail === 'queued' && aw.held === 'grouped' && notCodes(SUBF).length === 2, aw);
+let sn = await SN.sendNow({ inviteId: 'inv2' });
+ok('E7 Send now (admin) on the grouped invite: goes now — the 3rd of the day', sn.ok && sn.mailed === 1 && notCodes(SUBF).length === 3, sn);
+sn = await SN.sendNow({ ids: waitingFor(SUBF).map(x => x.id) });
+ok('E7 Send now with 3 already gone: not sent — says it goes in tomorrow\'s group, still waiting', !sn.ok && /3 GrayCo e-mails today/.test(sn.error || '') && /tomorrow/.test(sn.error || '') && notCodes(SUBF).length === 3 && waitingFor(SUBF).length === 1 && Date.parse(waitingFor(SUBF)[0].sendsAt) === CT(17, 7), sn);
+resetAll(); NOW = CT(16, 16, 30);
+const SUBG = 'gus@sampleroof.example.test';
+for (const n of ['A', 'B']) { NOW += 60e3; await fetch('https://api.resend.com/emails', mail(SUBG, 'Notice ' + n, '<p>' + n + '</p>', SUBRT)); }
+NOW += 60e3; await fetch('https://api.resend.com/emails', mail(SUBG, 'Notice C', '<p>C</p>', SUBRT));
+NOW += 60e3; await fetch('https://api.resend.com/emails', mail(SUBG, 'Notice D', '<p>D</p>', SUBRT));
+ok('E8 after 4 PM with 2 gone: the next notice goes at once as the 3rd (the group); the one after waits for tomorrow', notCodes(SUBG).length === 3 && /Notice C/.test(notCodes(SUBG)[2].subject) && waitingFor(SUBG).length === 1 && /Notice D/.test(waitingFor(SUBG)[0].subject), notCodes(SUBG).map(m => m.subject));
+resetAll(); NOW = CT(16, 10);
+for (let i = 0; i < 3; i++) await fetch('https://api.resend.com/emails', mail(SUBA, 'Same notice', '<p>same</p>', SUBRT));
+NOW += 11 * 60e3; await fetch('https://api.resend.com/emails', mail(SUBA, 'Other', '<p>o</p>', SUBRT));
+NOW += 11 * 60e3; await fetch('https://api.resend.com/emails', mail(SUBA, 'Same notice', '<p>same</p>', SUBRT));
+NOW += 11 * 60e3; await fetch('https://api.resend.com/emails', mail(SUBA, 'Same notice', '<p>same</p>', SUBRT));
+ok('E9 identical notices: within 10 min counted once; queued twice later → kept once in the group', notCodes(SUBA).length === 2 && waitingFor(SUBA).length === 1, { sent: notCodes(SUBA).map(m => m.subject), q: waitingFor(SUBA).map(x => x.subject) });
 
 console.log('part C — PWTEXT: never a lockout; "📱 Text me a code to reset" to the phone on file');
 {
@@ -111,6 +174,7 @@ console.log('part C — PWTEXT: never a lockout; "📱 Text me a code to reset" 
   r = await PT.start('stranger@example.test', '198.51.100.3');
   ok('C6 an e-mail with no account: the same neutral answer, nothing sent', r.ok && r.sent === 'none' && TXT.length === 2 && MAILC.length === 1, r);
   resetStore(); TXT.length = 0; MAILC.length = 0; BELL.length = 0;
+  NOW = Date.UTC(2026, 11, 18, 15, 0);   /* the top of an hour: the per-IP count is per clock hour */
   for (let i = 0; i < 21; i++) { USERS['sam@sampledrywall.example.test'].phone = '(901) 555-' + String(1000 + i); NOW += 61e3; await PT.start('sam@sampledrywall.example.test', '192.0.2.99'); }
   ok('C7 per-IP ceiling: 20 code texts an hour from one connection; the 21st goes by e-mail (never blocked) + one 🔔', TXT.length === 20 && MAILC.length === 1 && BELL.filter(b => /reset texts from one connection/.test(b)).length === 1, { t: TXT.length, m: MAILC.length, BELL });
   const SP = require(path.join(build, 'netlify/functions/subportal.js'));
