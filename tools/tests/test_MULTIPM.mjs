@@ -245,6 +245,9 @@ try {
     const idle = await idleWrites(60000);
     num('B2', '12 idle CRMs for 60 s: ' + idle.n + ' uploads, ' + idle.kb, idle.by.join(' · '));
     ok('B2ok', idle.n <= 12 * 6, 'idle CRMs do not keep re-sending whole lists (≤ 6 uploads per person per minute)', J(idle));
+    /* the same people a minute later, once the sign-in work has settled: an idle CRM should send (almost) nothing */
+    const idle2 = await idleWrites(60000);
+    num('B3', 'the same idle CRMs, the next 60 s (settled): ' + idle2.n + ' uploads, ' + idle2.kb, idle2.by.join(' · '));
   }
 
   } catch (e) { rec('FAIL', 'X', 'a phase stopped: ' + String(e && e.stack || e).split('\n').slice(0, 2).join(' | '), ''); }
