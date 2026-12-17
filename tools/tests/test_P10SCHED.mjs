@@ -82,8 +82,13 @@ try {
     const R = await texts(), has = re => R.some(t => re.test(t));
     const lbl = tab.source.slice(1, 14);
     ok(has(/Pre-bid: Demo Ten School Roof/) && has(/Bid due: Demo Ten School Roof/), lbl + ': Priority 10 → its pre-bid and bid due show', R.filter(t => /Demo/.test(t)));
-    ok(!has(/Demo Nine Library/), lbl + ': Priority 9 → no pre-bid (and its server owner-seat row is hidden)', R.filter(t => /Nine/.test(t)));
-    ok(!has(/Demo Four Depot/), lbl + ': Priority 4 → no pre-bid, no bid due');
+    if (/Everything/.test(lbl)) {   /* PREBIDCAL (owner 12/17): 👁 Everything is the company view — every open lead's pre-bid (once), no bid due below 10 */
+      ok(R.filter(t => /Demo Nine Library/.test(t)).length === 1 && has(/Pre-bid: Demo Nine Library/) && !has(/Pre-bid meeting — Demo Nine/), lbl + ': Priority 9 → its pre-bid once (the server owner-seat row stays hidden)', R.filter(t => /Nine/.test(t)));
+      ok(has(/Pre-bid: Demo Four Depot/) && !has(/Bid due: Demo Four Depot/), lbl + ': Priority 4 → its pre-bid, no bid due', R.filter(t => /Four/.test(t)));
+    } else {
+      ok(!has(/Demo Nine Library/), lbl + ': Priority 9 → no pre-bid (and its server owner-seat row is hidden)', R.filter(t => /Nine/.test(t)));
+      ok(!has(/Demo Four Depot/), lbl + ': Priority 4 → no pre-bid, no bid due');
+    }
     ok(has(/Pre-bid: Demo Five Answered/), lbl + ': an answered pre-bid (I\'m going) stays');
     ok(has(/Demo Portal Ten/) && !has(/Demo Portal Five/), lbl + ': a bid only the server knows — at 10 shown, at 5 not', R.filter(t => /Portal/.test(t)));
     ok(has(/Pre-bid walk I added myself/), lbl + ': a person\'s own item always shows');
