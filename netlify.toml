@@ -982,3 +982,10 @@
 # (edition + effective date) automatically, and makes at most one ✅ Approvals card a month for anything ambiguous. Never by URL.
 [functions."code-watch-scheduled"]
   schedule = "23 14 2 * *"
+
+# patch PRICEUPD (owner 12/17): the 💲 Price check — the 2nd of each month, 11:17 UTC = 5:17 AM Central in winter (6:17 AM in summer), the
+# morning after the 1st's supplier price read. Builds the month's check for the tracked build materials (and in January the yearly
+# consumables check) from real supplier prices only, and puts ONE shared To-Do on the estimators', PMs' and office's lists. It never
+# changes a price — a person taps ✅ Use / ✖ Keep old in the CRM.
+[functions."price-check-scheduled"]
+  schedule = "17 11 2 * *"
