@@ -1,0 +1,926 @@
+/* portal-i18n.js — patch PORTALLANG (owner 12/17): the customer portal (portal.grayco-cs.com) in English (the default), Español, العربية
+   (right to left), 中文（简体）, 日本語, Tiếng Việt and 한국어. A small 🌐 picker at the top; the choice is kept per customer (their portal
+   profile on the server, this device as a fallback); first visit: the browser's language when we have it, else English.
+
+   THE DICTIONARY (D below): the English text the page shows is the key; the value is
+       [ Español, العربية, 中文（简体）, 日本語, Tiếng Việt, 한국어 ]
+   A text not in D, or an empty place in a row, shows in English — never a key name. Keys with {…} are patterns:
+       {x} words that are looked up again · {name} kept as written (a person, a job) · {n} a number · {d} a date · {amt} a dollar amount
+   Dates, numbers and amounts are written with Intl in the chosen language; amounts stay in US dollars.
+   NOT translated, on purpose: signed papers, contracts, change-order / estimate agreements, the E-SIGN consent, the notice of
+   cancellation, lien notices, the terms and privacy pages (they show "This document is in English." instead), and the names, addresses,
+   messages and job details people wrote. Texts and e-mails sent to customers stay in English for now.
+
+   ⚠ MACHINE-ASSISTED — HAVE A NATIVE SPEAKER REVIEW every language before relying on it for anything important.
+   To add a string: add one row (English key + 6 translations). To add a language: add it to LANGS and COL and a column to every row. */
+(function(){
+'use strict';
+if (window.GCI18N) return;
+var D = {
+'Home': ['Inicio', 'الرئيسية', '首页', 'ホーム', 'Trang chủ', '홈'],
+'Language': ['Idioma', 'اللغة', '语言', '言語', 'Ngôn ngữ', '언어'],
+'Documents open in English, as they were written and signed.': ['Los documentos se abren en inglés, tal como se escribieron y firmaron.', 'تُفتح المستندات باللغة الإنجليزية كما كُتبت ووُقّعت.', '文件以英文打开，与撰写和签署时一致。', '書類は作成・署名されたとおり英語で開きます。', 'Tài liệu mở bằng tiếng Anh, đúng như khi được soạn và ký.', '문서는 작성·서명된 그대로 영어로 열립니다.'],
+'Hi {name} — your project': ['Hola {name} — su proyecto', 'مرحبًا {name} — مشروعك', '{name}，您好 — 您的项目', '{name} 様 — あなたのプロジェクト', 'Xin chào {name} — dự án của bạn', '{name}님, 안녕하세요 — 고객님의 프로젝트'],
+'Sent {d}': ['Enviado {d}', 'أُرسل {d}', '发送于 {d}', '{d} 送信', 'Đã gửi {d}', '{d} 발송'],
+/* ── header, tabs, common words ── */
+'Photos': ['Fotos', 'الصور', '照片', '写真', 'Hình ảnh', '사진'],
+'Documents': ['Documentos', 'المستندات', '文件', '書類', 'Tài liệu', '문서'],
+'Payments': ['Pagos', 'المدفوعات', '付款', 'お支払い', 'Thanh toán', '결제'],
+'Messages': ['Mensajes', 'الرسائل', '消息', 'メッセージ', 'Tin nhắn', '메시지'],
+'Sign out': ['Salir', 'تسجيل الخروج', '退出登录', 'ログアウト', 'Đăng xuất', '로그아웃'],
+'Call GrayCo': ['Llamar a GrayCo', 'اتصل بـ GrayCo', '致电 GrayCo', 'GrayCo に電話', 'Gọi GrayCo', 'GrayCo에 전화'],
+'Call GrayCo {name}': ['Llamar a GrayCo {name}', 'اتصل بـ GrayCo {name}', '致电 GrayCo {name}', 'GrayCo に電話 {name}', 'Gọi GrayCo {name}', 'GrayCo에 전화 {name}'],
+'Portal sections': ['Secciones del portal', 'أقسام البوابة', '门户栏目', 'ポータルの項目', 'Các mục của cổng', '포털 메뉴'],
+'App and notifications': ['App y notificaciones', 'التطبيق والإشعارات', '应用和通知', 'アプリと通知', 'Ứng dụng và thông báo', '앱 및 알림'],
+'Close': ['Cerrar', 'إغلاق', '关闭', '閉じる', 'Đóng', '닫기'],
+'Open': ['Abrir', 'فتح', '打开', '開く', 'Mở', '열기'],
+'Send': ['Enviar', 'إرسال', '发送', '送信', 'Gửi', '보내기'],
+'Cancel': ['Cancelar', 'إلغاء', '取消', 'キャンセル', 'Hủy', '취소'],
+'Save': ['Guardar', 'حفظ', '保存', '保存', 'Lưu', '저장'],
+'Back': ['Atrás', 'رجوع', '返回', '戻る', 'Quay lại', '뒤로'],
+'‹ Back': ['‹ Atrás', '‹ رجوع', '‹ 返回', '‹ 戻る', '‹ Quay lại', '‹ 뒤로'],
+'Remove': ['Quitar', 'إزالة', '移除', '削除', 'Gỡ bỏ', '삭제'],
+'Other': ['Otro', 'أخرى', '其他', 'その他', 'Khác', '기타'],
+'Yes': ['Sí', 'نعم', '是', 'はい', 'Có', '예'],
+'No': ['No', 'لا', '否', 'いいえ', 'Không', '아니요'],
+'Done': ['Listo', 'تم', '完成', '完了', 'Xong', '완료'],
+'OK': ['OK', 'حسنًا', '好的', 'OK', 'OK', '확인'],
+'Got it': ['Entendido', 'فهمت', '知道了', 'わかりました', 'Đã hiểu', '확인했습니다'],
+'Not now': ['Ahora no', 'ليس الآن', '以后再说', '今はしない', 'Để sau', '나중에'],
+'Try again': ['Intentar otra vez', 'حاول مرة أخرى', '重试', 'もう一度試す', 'Thử lại', '다시 시도'],
+'Try again now': ['Intentar ahora', 'حاول الآن', '立即重试', '今すぐ再試行', 'Thử lại ngay', '지금 다시 시도'],
+'Today': ['Hoy', 'اليوم', '今天', '今日', 'Hôm nay', '오늘'],
+'Yesterday': ['Ayer', 'أمس', '昨天', '昨日', 'Hôm qua', '어제'],
+'You': ['Usted', 'أنت', '您', 'あなた', 'Bạn', '나'],
+'Read': ['Leído', 'مقروءة', '已读', '既読', 'Đã xem', '읽음'],
+'Sent': ['Enviado', 'أُرسل', '已发送', '送信済み', 'Đã gửi', '발송됨'],
+'Sending…': ['Enviando…', 'جارٍ الإرسال…', '正在发送…', '送信中…', 'Đang gửi…', '보내는 중…'],
+'Saving…': ['Guardando…', 'جارٍ الحفظ…', '正在保存…', '保存中…', 'Đang lưu…', '저장 중…'],
+'Opening…': ['Abriendo…', 'جارٍ الفتح…', '正在打开…', '開いています…', 'Đang mở…', '여는 중…'],
+'Loading…': ['Cargando…', 'جارٍ التحميل…', '正在加载…', '読み込み中…', 'Đang tải…', '불러오는 중…'],
+'Name': ['Nombre', 'الاسم', '姓名', 'お名前', 'Tên', '이름'],
+'Address': ['Dirección', 'العنوان', '地址', '住所', 'Địa chỉ', '주소'],
+'Phone': ['Teléfono', 'الهاتف', '电话', '電話', 'Điện thoại', '전화'],
+'Email': ['Correo', 'البريد الإلكتروني', '电子邮件', 'メール', 'Email', '이메일'],
+'E-mail': ['Correo', 'البريد الإلكتروني', '电子邮件', 'メール', 'Email', '이메일'],
+'Call': ['Llamar', 'اتصال', '打电话', '電話', 'Gọi', '전화'],
+'Text': ['Mensaje de texto', 'رسالة نصية', '发短信', 'ショートメール', 'Nhắn tin', '문자'],
+'PDF': ['PDF', 'PDF', 'PDF', 'PDF', 'PDF', 'PDF'],
+'Job {name}': ['Trabajo {name}', 'المشروع {name}', '工程 {name}', '工事 {name}', 'Công trình {name}', '공사 {name}'],
+'PO {name}': ['Orden {name}', 'رقم الطلب {name}', '订单 {name}', '注文番号 {name}', 'Mã đơn {name}', '주문번호 {name}'],
+'Your project': ['Su proyecto', 'مشروعك', '您的项目', 'あなたのプロジェクト', 'Dự án của bạn', '고객님의 프로젝트'],
+'your GrayCo team': ['su equipo de GrayCo', 'فريقك في GrayCo', '您的 GrayCo 团队', 'GrayCo の担当チーム', 'đội ngũ GrayCo của bạn', 'GrayCo 담당 팀'],
+'{name} · your GrayCo team': ['{name} · su equipo de GrayCo', '{name} · فريقك في GrayCo', '{name} · 您的 GrayCo 团队', '{name} · GrayCo の担当チーム', '{name} · đội ngũ GrayCo của bạn', '{name} · GrayCo 담당 팀'],
+'Customer Portal Terms of Use': ['Términos de uso del portal (en inglés)', 'شروط استخدام البوابة (بالإنجليزية)', '门户使用条款（英文）', 'ポータル利用規約（英語）', 'Điều khoản sử dụng cổng (tiếng Anh)', '포털 이용약관(영문)'],
+'Privacy': ['Privacidad (en inglés)', 'الخصوصية (بالإنجليزية)', '隐私（英文）', 'プライバシー（英語）', 'Quyền riêng tư (tiếng Anh)', '개인정보(영문)'],
+'E-SIGN Disclosure': ['Aviso E-SIGN (en inglés)', 'إفصاح التوقيع الإلكتروني (بالإنجليزية)', '电子签名披露（英文）', '電子署名の説明（英語）', 'Thông báo chữ ký điện tử (tiếng Anh)', '전자서명 고지(영문)'],
+'Form rev. {name}': ['Versión del formulario {name}', 'إصدار النموذج {name}', '表格版本 {name}', '書式版 {name}', 'Phiên bản mẫu {name}', '양식 버전 {name}'],
+/* ── the app card ── */
+'Use it like an app': ['Úselo como una app', 'استخدمها كتطبيق', '像应用一样使用', 'アプリのように使えます', 'Dùng như một ứng dụng', '앱처럼 사용하세요'],
+"— add GrayCo Portal to your phone's home screen.": ['— agregue el Portal GrayCo a la pantalla de inicio de su teléfono.', '— أضف بوابة GrayCo إلى الشاشة الرئيسية لهاتفك.', '— 把 GrayCo 门户添加到手机主屏幕。', '— GrayCo ポータルをスマホのホーム画面に追加しましょう。', '— thêm Cổng GrayCo vào màn hình chính của điện thoại.', '— GrayCo 포털을 휴대폰 홈 화면에 추가하세요.'],
+'How?': ['¿Cómo?', 'كيف؟', '怎么做？', '方法は？', 'Làm sao?', '방법은?'],
+/* ── welcome card ── */
+'Welcome to your GrayCo portal': ['Bienvenido a su portal GrayCo', 'مرحبًا بك في بوابة GrayCo', '欢迎使用您的 GrayCo 门户', 'GrayCo ポータルへようこそ', 'Chào mừng bạn đến với cổng GrayCo', 'GrayCo 포털에 오신 것을 환영합니다'],
+'Welcome to your GrayCo Portal': ['Bienvenido a su Portal GrayCo', 'مرحبًا بك في بوابة GrayCo', '欢迎使用您的 GrayCo 门户', 'GrayCo ポータルへようこそ', 'Chào mừng bạn đến với cổng GrayCo', 'GrayCo 포털에 오신 것을 환영합니다'],
+'Thank you for choosing GrayCo! Everything about your project is right here, on your phone or computer.': ['¡Gracias por elegir GrayCo! Todo sobre su proyecto está aquí, en su teléfono o computadora.', 'شكرًا لاختيارك GrayCo! كل ما يخص مشروعك موجود هنا، على هاتفك أو حاسوبك.', '感谢您选择 GrayCo！有关您项目的一切都在这里，手机或电脑都能看。', 'GrayCo をお選びいただきありがとうございます。プロジェクトのことはすべてここで、スマホでもパソコンでも確認できます。', 'Cảm ơn bạn đã chọn GrayCo! Mọi thông tin về dự án đều ở đây, trên điện thoại hoặc máy tính.', 'GrayCo를 선택해 주셔서 감사합니다! 프로젝트의 모든 것을 휴대폰이나 컴퓨터에서 여기서 확인하세요.'],
+'Your schedule': ['Su calendario', 'جدولك الزمني', '您的日程', 'スケジュール', 'Lịch của bạn', '일정'],
+'See where your project stands and when we are coming.': ['Vea cómo va su proyecto y cuándo vamos.', 'اعرف أين وصل مشروعك ومتى سنأتي.', '查看项目进展以及我们何时上门。', 'プロジェクトの進み具合と、いつ伺うかがわかります。', 'Xem dự án đang ở đâu và khi nào chúng tôi đến.', '프로젝트 진행 상황과 방문 일정을 확인하세요.'],
+'Progress photos from the job, as the work goes.': ['Fotos del avance del trabajo, a medida que se hace.', 'صور التقدم من موقع العمل أولًا بأول.', '施工进度照片，随工程更新。', '工事の進み具合の写真を、作業に合わせてお届けします。', 'Hình ảnh tiến độ công trình, cập nhật theo công việc.', '작업 진행에 따라 현장 사진을 볼 수 있습니다.'],
+'Sign your estimate and change orders': ['Firme su presupuesto y órdenes de cambio', 'وقّع عرض السعر وأوامر التغيير', '签署报价单和变更单', '見積書と変更注文書に署名', 'Ký báo giá và lệnh thay đổi', '견적서와 변경 주문서에 서명'],
+'Read and sign online — no printing, no scanning.': ['Lea y firme en línea — sin imprimir ni escanear.', 'اقرأ ووقّع عبر الإنترنت — بلا طباعة ولا مسح ضوئي.', '在线阅读和签署——无需打印或扫描。', 'オンラインで読んで署名 — 印刷もスキャンも不要です。', 'Đọc và ký trực tuyến — không cần in, không cần quét.', '온라인으로 읽고 서명하세요 — 인쇄도 스캔도 필요 없습니다.'],
+'Invoices': ['Facturas', 'الفواتير', '发票', '請求書', 'Hóa đơn', '청구서'],
+'See each invoice and how to pay.': ['Vea cada factura y cómo pagar.', 'اطّلع على كل فاتورة وطريقة الدفع.', '查看每张发票和付款方式。', '請求書ごとの内容とお支払い方法を確認できます。', 'Xem từng hóa đơn và cách thanh toán.', '청구서별 내용과 결제 방법을 확인하세요.'],
+'Message your project manager right from here.': ['Escríbale a su gerente de proyecto desde aquí.', 'راسل مدير مشروعك من هنا مباشرة.', '直接在这里给您的项目经理发消息。', 'ここから担当のプロジェクトマネージャーにメッセージを送れます。', 'Nhắn tin cho quản lý dự án ngay tại đây.', '여기서 바로 프로젝트 매니저에게 메시지를 보내세요.'],
+'Your project manager:': ['Su gerente de proyecto:', 'مدير مشروعك:', '您的项目经理：', '担当プロジェクトマネージャー：', 'Quản lý dự án của bạn:', '담당 프로젝트 매니저:'],
+'Your project manager': ['Su gerente de proyecto', 'مدير مشروعك', '您的项目经理', '担当プロジェクトマネージャー', 'Quản lý dự án của bạn', '담당 프로젝트 매니저'],
+'Your Project Manager': ['Su Gerente de Proyecto', 'مدير مشروعك', '您的项目经理', '担当プロジェクトマネージャー', 'Quản lý dự án của bạn', '담당 프로젝트 매니저'],
+/* ── how did you hear ── */
+'How did you hear about us?': ['¿Cómo supo de nosotros?', 'كيف عرفت عنّا؟', '您是怎么知道我们的？', '当社を何で知りましたか？', 'Bạn biết đến chúng tôi qua đâu?', '저희를 어떻게 알게 되셨나요?'],
+'One tap helps a small local business a lot — thank you!': ['Un toque ayuda mucho a un pequeño negocio local — ¡gracias!', 'نقرة واحدة تساعد شركة محلية صغيرة كثيرًا — شكرًا لك!', '轻点一下，对本地小企业帮助很大——谢谢！', 'ワンタップが地元の小さな会社の大きな助けになります。ありがとうございます！', 'Một lần chạm giúp doanh nghiệp nhỏ địa phương rất nhiều — cảm ơn bạn!', '한 번의 선택이 지역 소상공인에게 큰 도움이 됩니다. 감사합니다!'],
+'Google': ['Google', 'Google', 'Google', 'Google', 'Google', 'Google'],
+'Facebook': ['Facebook', 'Facebook', 'Facebook', 'Facebook', 'Facebook', 'Facebook'],
+'A friend or neighbor (referral)': ['Un amigo o vecino (recomendación)', 'صديق أو جار (توصية)', '朋友或邻居（推荐）', '友人やご近所（ご紹介）', 'Bạn bè hoặc hàng xóm (giới thiệu)', '친구나 이웃(소개)'],
+'Yard sign': ['Letrero en un jardín', 'لافتة في حديقة', '院子里的广告牌', '庭の看板', 'Biển quảng cáo trước nhà', '마당 간판'],
+'Our truck': ['Nuestro camión', 'شاحنتنا', '我们的工程车', '当社のトラック', 'Xe tải của chúng tôi', '저희 트럭'],
+'Repeat customer': ['Ya era cliente', 'عميل سابق', '老客户', '以前からのお客様', 'Khách hàng cũ', '재방문 고객'],
+'Insurance company': ['Compañía de seguros', 'شركة التأمين', '保险公司', '保険会社', 'Công ty bảo hiểm', '보험사'],
+'Who referred you? (so we can thank them)': ['¿Quién lo recomendó? (para darle las gracias)', 'من أوصى بنا؟ (لنشكره)', '是谁推荐的？（我们好向他道谢）', 'どなたのご紹介ですか？（お礼のため）', 'Ai đã giới thiệu bạn? (để chúng tôi cảm ơn)', '누가 소개해 주셨나요? (감사 인사를 위해)'],
+'Thank you!': ['¡Gracias!', 'شكرًا لك!', '谢谢！', 'ありがとうございます！', 'Cảm ơn bạn!', '감사합니다!'],
+/* ── papers to sign (the card around the legal text) ── */
+'You have {n} papers to sign.': ['Tiene {n} documentos para firmar.', 'لديك {n} مستندات للتوقيع.', '您有 {n} 份文件待签署。', '署名が必要な書類が {n} 件あります。', 'Bạn có {n} giấy tờ cần ký.', '서명할 서류가 {n}건 있습니다.'],
+'You have 1 paper to sign.': ['Tiene 1 documento para firmar.', 'لديك مستند واحد للتوقيع.', '您有 1 份文件待签署。', '署名が必要な書類が 1 件あります。', 'Bạn có 1 giấy tờ cần ký.', '서명할 서류가 1건 있습니다.'],
+'You have {n} papers to sign — open the job marked ✍️.': ['Tiene {n} documentos para firmar — abra el trabajo marcado con ✍️.', 'لديك {n} مستندات للتوقيع — افتح المشروع المعلَّم بـ ✍️.', '您有 {n} 份文件待签署——请打开标有 ✍️ 的工程。', '署名が必要な書類が {n} 件あります — ✍️ の付いた工事を開いてください。', 'Bạn có {n} giấy tờ cần ký — mở công trình có dấu ✍️.', '서명할 서류가 {n}건 있습니다 — ✍️ 표시된 공사를 여세요.'],
+'Sign now': ['Firmar ahora', 'وقّع الآن', '立即签署', '今すぐ署名', 'Ký ngay', '지금 서명'],
+'Papers to sign ({n})': ['Documentos para firmar ({n})', 'مستندات للتوقيع ({n})', '待签文件（{n}）', '署名する書類（{n}）', 'Giấy tờ cần ký ({n})', '서명할 서류 ({n})'],
+'{n} to sign': ['{n} por firmar', '{n} للتوقيع', '{n} 份待签', '署名待ち {n} 件', '{n} cần ký', '서명 대기 {n}건'],
+'To sign': ['Por firmar', 'للتوقيع', '待签署', '署名待ち', 'Cần ký', '서명 대기'],
+'Change order: {name}': ['Orden de cambio: {name}', 'أمر تغيير: {name}', '变更单：{name}', '変更注文書：{name}', 'Lệnh thay đổi: {name}', '변경 주문서: {name}'],
+'Estimate: {name}': ['Presupuesto: {name}', 'عرض سعر: {name}', '报价单：{name}', '見積書：{name}', 'Báo giá: {name}', '견적서: {name}'],
+'Contract: {name}': ['Contrato: {name}', 'عقد: {name}', '合同：{name}', '契約書：{name}', 'Hợp đồng: {name}', '계약서: {name}'],
+'Change to your contract: {amt}': ['Cambio a su contrato: {amt}', 'تغيير على عقدك: {amt}', '合同金额变更：{amt}', '契約金額の変更：{amt}', 'Thay đổi hợp đồng: {amt}', '계약 금액 변경: {amt}'],
+'Amount: {amt}': ['Monto: {amt}', 'المبلغ: {amt}', '金额：{amt}', '金額：{amt}', 'Số tiền: {amt}', '금액: {amt}'],
+'Your full name': ['Su nombre completo', 'اسمك الكامل', '您的全名', 'フルネーム', 'Họ và tên', '성명'],
+'Type your full name': ['Escriba su nombre completo', 'اكتب اسمك الكامل', '输入您的全名', 'フルネームを入力', 'Nhập họ và tên', '성명을 입력하세요'],
+'Draw your signature (or leave it blank and tap Sign to accept with your typed name):': ['Dibuje su firma (o déjelo en blanco y toque Firmar para aceptar con su nombre escrito):', 'ارسم توقيعك (أو اتركه فارغًا واضغط «وقّع» للقبول باسمك المكتوب):', '手写签名（或留空，点击“签署”以您输入的姓名确认）：', '署名を手書きしてください（空欄のまま「署名」を押すと、入力したお名前で承諾できます）：', 'Vẽ chữ ký (hoặc để trống và chạm Ký để chấp nhận bằng tên đã nhập):', '서명을 그려 주세요(비워 두고 서명을 누르면 입력한 이름으로 승인됩니다):'],
+'Draw your signature here': ['Dibuje su firma aquí', 'ارسم توقيعك هنا', '在此手写签名', 'ここに署名してください', 'Vẽ chữ ký tại đây', '여기에 서명하세요'],
+'Clear signature': ['Borrar firma', 'مسح التوقيع', '清除签名', '署名を消す', 'Xóa chữ ký', '서명 지우기'],
+'Sign': ['Firmar', 'وقّع', '签署', '署名', 'Ký', '서명'],
+'I will not sign this': ['No voy a firmar esto', 'لن أوقّع هذا', '我不签署', '署名しません', 'Tôi sẽ không ký', '서명하지 않겠습니다'],
+'Tell your Project Manager why (a few words)': ['Dígale a su gerente de proyecto por qué (en pocas palabras)', 'أخبر مدير مشروعك بالسبب (بكلمات قليلة)', '告诉项目经理原因（几句话即可）', '理由を担当者にお知らせください（ひとこと）', 'Cho quản lý dự án biết lý do (vài chữ)', '프로젝트 매니저에게 이유를 알려 주세요(짧게)'],
+'Tell your Project Manager why (optional)': ['Dígale a su gerente de proyecto por qué (opcional)', 'أخبر مدير مشروعك بالسبب (اختياري)', '告诉项目经理原因（可选）', '理由を担当者にお知らせください（任意）', 'Cho quản lý dự án biết lý do (không bắt buộc)', '프로젝트 매니저에게 이유를 알려 주세요(선택)'],
+'Why you will not sign': ['Por qué no va a firmar', 'سبب عدم التوقيع', '不签署的原因', '署名しない理由', 'Lý do không ký', '서명하지 않는 이유'],
+'Why you will not sign (optional)': ['Por qué no va a firmar (opcional)', 'سبب عدم التوقيع (اختياري)', '不签署的原因（可选）', '署名しない理由（任意）', 'Lý do không ký (không bắt buộc)', '서명하지 않는 이유(선택)'],
+'Read the estimate': ['Leer el presupuesto', 'اقرأ عرض السعر', '阅读报价单', '見積書を読む', 'Đọc báo giá', '견적서 읽기'],
+'Read the contract': ['Leer el contrato', 'اقرأ العقد', '阅读合同', '契約書を読む', 'Đọc hợp đồng', '계약서 읽기'],
+'Read the change order': ['Leer la orden de cambio', 'اقرأ أمر التغيير', '阅读变更单', '変更注文書を読む', 'Đọc lệnh thay đổi', '변경 주문서 읽기'],
+'Read the paper': ['Leer el documento', 'اقرأ المستند', '阅读文件', '書類を読む', 'Đọc giấy tờ', '서류 읽기'],
+'Mobile number for texts': ['Número de celular para mensajes de texto', 'رقم الجوال للرسائل النصية', '接收短信的手机号码', 'ショートメール用の携帯番号', 'Số di động nhận tin nhắn', '문자 받을 휴대폰 번호'],
+'Signed papers': ['Documentos firmados', 'المستندات الموقّعة', '已签文件', '署名済みの書類', 'Giấy tờ đã ký', '서명한 서류'],
+'Signed': ['Firmado', 'موقّع', '已签署', '署名済み', 'Đã ký', '서명 완료'],
+'✓ Signed': ['✓ Firmado', '✓ موقّع', '✓ 已签署', '✓ 署名済み', '✓ Đã ký', '✓ 서명 완료'],
+'Signed by {name} on {d}': ['Firmado por {name} el {d}', 'وقّعه {name} في {d}', '{name} 于 {d} 签署', '{name} 様が {d} に署名', '{name} đã ký ngày {d}', '{name}님이 {d}에 서명'],
+'Open my signed copy': ['Abrir mi copia firmada', 'افتح نسختي الموقّعة', '打开我的签署副本', '署名済みの控えを開く', 'Mở bản đã ký của tôi', '서명본 열기'],
+'Questions about a paper? Call {name} at {name2} or the office at {name3}.': ['¿Preguntas sobre un documento? Llame a {name} al {name2} o a la oficina al {name3}.', 'لديك سؤال عن مستند؟ اتصل بـ {name} على {name2} أو بالمكتب على {name3}.', '对文件有疑问？请致电 {name}（{name2}）或办公室（{name3}）。', '書類についてのご質問は {name}（{name2}）または事務所（{name3}）までお電話ください。', 'Có thắc mắc về giấy tờ? Gọi {name} theo số {name2} hoặc văn phòng theo số {name3}.', '서류에 대해 궁금하신가요? {name}({name2}) 또는 사무실({name3})로 전화하세요.'],
+'Signed! Your copy is in your portal and on its way to your e-mail.': ['¡Firmado! Su copia está en su portal y va en camino a su correo.', 'تم التوقيع! نسختك في بوابتك وفي طريقها إلى بريدك.', '已签署！您的副本已存入门户，并会发送到您的邮箱。', '署名しました！控えはポータルにあり、メールでもお送りします。', 'Đã ký! Bản của bạn có trong cổng và đang được gửi tới email.', '서명 완료! 사본은 포털에 있으며 이메일로도 보내 드립니다.'],
+/* ── home record & selections ── */
+'Home record & selections': ['Registro de su casa y selecciones', 'سجل المنزل والاختيارات', '房屋档案与选材', '住まいの記録と仕様選び', 'Hồ sơ nhà và lựa chọn', '주택 기록 및 선택'],
+"Your home's colors and materials, room by room — what you have now and what you may want. We keep it with your house for every project.": ['Los colores y materiales de su casa, cuarto por cuarto — lo que tiene ahora y lo que quizá quiera. Lo guardamos con su casa para cada proyecto.', 'ألوان منزلك وموادّه، غرفةً غرفة — ما لديك الآن وما قد ترغب فيه. نحتفظ به مع منزلك لكل مشروع.', '按房间记录您家的颜色和材料——现有的和想要的。我们会把它随房屋保存，供每个项目使用。', 'お部屋ごとの色と素材 — 今のものと、ご希望のもの。工事のたびに使えるよう、住まいの記録として保管します。', 'Màu sắc và vật liệu trong nhà bạn, từng phòng — những gì đang có và những gì bạn muốn. Chúng tôi lưu lại cho mọi dự án.', '방별 색상과 자재 — 지금 있는 것과 원하시는 것. 모든 공사에 쓰이도록 주택 기록으로 보관합니다.'],
+'Your home, room by room': ['Su casa, cuarto por cuarto', 'منزلك، غرفةً غرفة', '您的房屋（按房间）', 'お部屋ごとの住まい', 'Nhà bạn, từng phòng', '방별 우리 집'],
+'Nothing here yet. Add the colors and materials in your home, or the ones you may want.': ['Todavía no hay nada. Agregue los colores y materiales de su casa, o los que quizá quiera.', 'لا يوجد شيء بعد. أضف ألوان منزلك وموادّه، أو ما قد ترغب فيه.', '这里还没有内容。添加您家的颜色和材料，或您想要的。', 'まだ何もありません。お住まいの色や素材、またはご希望のものを追加してください。', 'Chưa có gì. Thêm màu sắc và vật liệu trong nhà bạn, hoặc những gì bạn muốn.', '아직 없습니다. 집의 색상과 자재, 또는 원하시는 것을 추가하세요.'],
+'Add a color or material': ['Agregar un color o material', 'أضف لونًا أو مادة', '添加颜色或材料', '色や素材を追加', 'Thêm màu hoặc vật liệu', '색상 또는 자재 추가'],
+/* ── new message ── */
+'1 new message from GrayCo': ['1 mensaje nuevo de GrayCo', 'رسالة جديدة واحدة من GrayCo', '1 条来自 GrayCo 的新消息', 'GrayCo から新しいメッセージが 1 件', '1 tin nhắn mới từ GrayCo', 'GrayCo의 새 메시지 1건'],
+'{n} new messages from GrayCo': ['{n} mensajes nuevos de GrayCo', '{n} رسائل جديدة من GrayCo', '{n} 条来自 GrayCo 的新消息', 'GrayCo から新しいメッセージが {n} 件', '{n} tin nhắn mới từ GrayCo', 'GrayCo의 새 메시지 {n}건'],
+'1 new question from GrayCo': ['1 pregunta nueva de GrayCo', 'سؤال جديد واحد من GrayCo', '1 个来自 GrayCo 的新问题', 'GrayCo から新しい質問が 1 件', '1 câu hỏi mới từ GrayCo', 'GrayCo의 새 질문 1건'],
+'{n} new questions from GrayCo': ['{n} preguntas nuevas de GrayCo', '{n} أسئلة جديدة من GrayCo', '{n} 个来自 GrayCo 的新问题', 'GrayCo から新しい質問が {n} 件', '{n} câu hỏi mới từ GrayCo', 'GrayCo의 새 질문 {n}건'],
+'Read it in Messages.': ['Léalo en Mensajes.', 'اقرأها في الرسائل.', '请在“消息”中查看。', '「メッセージ」でご確認ください。', 'Xem trong mục Tin nhắn.', '메시지에서 확인하세요.'],
+'Open messages': ['Abrir mensajes', 'افتح الرسائل', '打开消息', 'メッセージを開く', 'Mở tin nhắn', '메시지 열기'],
+/* ── estimates ── */
+'Estimate #{name}': ['Presupuesto #{name}', 'عرض سعر رقم {name}', '报价单 #{name}', '見積書 #{name}', 'Báo giá #{name}', '견적서 #{name}'],
+'Estimate': ['Presupuesto', 'عرض سعر', '报价单', '見積書', 'Báo giá', '견적서'],
+'Bid / Proposal': ['Oferta / Propuesta', 'عطاء / عرض', '投标 / 提案', '入札 / 提案書', 'Hồ sơ thầu / Đề xuất', '입찰 / 제안서'],
+'Bid / Proposal #{name}': ['Oferta / Propuesta #{name}', 'عطاء / عرض رقم {name}', '投标 / 提案 #{name}', '入札 / 提案書 #{name}', 'Hồ sơ thầu / Đề xuất #{name}', '입찰 / 제안서 #{name}'],
+'Accepted': ['Aceptado', 'مقبول', '已接受', '承諾済み', 'Đã chấp nhận', '수락됨'],
+'Accepted {d}': ['Aceptado {d}', 'قُبل في {d}', '{d} 已接受', '{d} 承諾', 'Đã chấp nhận {d}', '{d} 수락'],
+'Declined': ['Rechazado', 'مرفوض', '已拒绝', '辞退', 'Đã từ chối', '거절됨'],
+'Viewed': ['Visto', 'تمت المشاهدة', '已查看', '閲覧済み', 'Đã xem', '열람함'],
+'Draft': ['Borrador', 'مسودة', '草稿', '下書き', 'Bản nháp', '초안'],
+'version {n}': ['versión {n}', 'الإصدار {n}', '第 {n} 版', '第 {n} 版', 'phiên bản {n}', '버전 {n}'],
+'View PDF': ['Ver PDF', 'عرض PDF', '查看 PDF', 'PDF を見る', 'Xem PDF', 'PDF 보기'],
+'Accept & sign': ['Aceptar y firmar', 'اقبل ووقّع', '接受并签署', '承諾して署名', 'Chấp nhận và ký', '수락 및 서명'],
+'Accept & sign the bid': ['Aceptar y firmar la oferta', 'اقبل العطاء ووقّعه', '接受并签署投标', '入札を承諾して署名', 'Chấp nhận và ký hồ sơ thầu', '입찰 수락 및 서명'],
+'Ask a question': ['Hacer una pregunta', 'اطرح سؤالًا', '提个问题', '質問する', 'Đặt câu hỏi', '질문하기'],
+'Your project manager will send it to you to sign — or ask a question below.': ['Su gerente de proyecto se lo enviará para firmar — o haga una pregunta abajo.', 'سيرسله إليك مدير مشروعك للتوقيع — أو اطرح سؤالًا أدناه.', '项目经理会把它发给您签署——也可以在下方提问。', '署名用に担当者からお送りします — ご質問は下からどうぞ。', 'Quản lý dự án sẽ gửi để bạn ký — hoặc đặt câu hỏi bên dưới.', '프로젝트 매니저가 서명용으로 보내 드립니다 — 또는 아래에서 질문하세요.'],
+'Demolition': ['Demolición', 'الهدم', '拆除', '解体', 'Phá dỡ', '철거'],
+'Cabinets': ['Gabinetes', 'الخزائن', '橱柜', 'キャビネット', 'Tủ bếp', '캐비닛'],
+'Countertops': ['Encimeras', 'أسطح العمل', '台面', 'カウンター天板', 'Mặt bàn bếp', '조리대 상판'],
+'Flooring': ['Pisos', 'الأرضيات', '地板', '床材', 'Sàn nhà', '바닥재'],
+'Paint & trim': ['Pintura y molduras', 'الدهان والحواف', '油漆与装饰线条', '塗装と見切り', 'Sơn và nẹp viền', '도장 및 몰딩'],
+'Roofing': ['Techos', 'الأسقف', '屋顶', '屋根', 'Mái nhà', '지붕'],
+'Total': ['Total', 'الإجمالي', '合计', '合計', 'Tổng cộng', '합계'],
+'Subtotal': ['Subtotal', 'المجموع الفرعي', '小计', '小計', 'Tạm tính', '소계'],
+'Tax': ['Impuesto', 'الضريبة', '税', '税', 'Thuế', '세금'],
+/* ── where your job is ── */
+'Where your job is': ['Cómo va su trabajo', 'أين وصل مشروعك', '工程进度', '工事の進み具合', 'Công trình đang ở đâu', '공사 진행 상황'],
+'In progress': ['En progreso', 'قيد التنفيذ', '进行中', '施工中', 'Đang thi công', '진행 중'],
+'In Progress': ['En progreso', 'قيد التنفيذ', '进行中', '施工中', 'Đang thi công', '진행 중'],
+'Estimate sent': ['Presupuesto enviado', 'أُرسل عرض السعر', '已发送报价', '見積書送付済み', 'Đã gửi báo giá', '견적서 발송'],
+'Contract signed + scheduled': ['Contrato firmado + programado', 'تم توقيع العقد + تحديد الموعد', '合同已签 + 已排期', '契約締結＋日程決定', 'Đã ký hợp đồng + lên lịch', '계약 체결 + 일정 확정'],
+'In progress — now': ['En progreso — ahora', 'قيد التنفيذ — الآن', '进行中——当前', '施工中 — 現在', 'Đang thi công — hiện tại', '진행 중 — 현재'],
+'{x} — now': ['{x} — ahora', '{x} — الآن', '{x}——当前', '{x} — 現在', '{x} — hiện tại', '{x} — 현재'],
+'Punch list': ['Lista de detalles finales', 'قائمة اللمسات الأخيرة', '收尾清单', '最終手直しリスト', 'Danh sách hoàn thiện', '마무리 점검 목록'],
+'Final invoice': ['Factura final', 'الفاتورة النهائية', '最终发票', '最終請求書', 'Hóa đơn cuối', '최종 청구서'],
+'Closed': ['Cerrado', 'مغلق', '已结束', '完了', 'Đã đóng', '종료'],
+'Complete': ['Terminado', 'مكتمل', '已完成', '完了', 'Hoàn thành', '완료'],
+'Scheduled': ['Programado', 'تم تحديد الموعد', '已排期', '日程決定', 'Đã lên lịch', '일정 확정'],
+/* ── updates, PM, crew ── */
+'Updates from your team': ['Novedades de su equipo', 'مستجدات من فريقك', '团队的最新动态', 'チームからのお知らせ', 'Cập nhật từ đội ngũ', '팀의 소식'],
+'Talk to the crew directly': ['Hable directamente con el equipo', 'تحدّث مع فريق العمل مباشرة', '直接联系施工人员', '職人さんと直接話す', 'Nói chuyện trực tiếp với đội thợ', '작업팀과 직접 연락하기'],
+'Want the phone numbers of the trades working on your job? Ask — your Project Manager approves it.': ['¿Quiere los teléfonos de los oficios que trabajan en su obra? Pídalos — su gerente de proyecto lo aprueba.', 'هل تريد أرقام هواتف الحرفيين العاملين في مشروعك؟ اطلبها — ويوافق عليها مدير مشروعك.', '想要在您工地施工的各工种的电话吗？提出申请——由项目经理批准。', '工事に入る職人さんの電話番号が必要ですか？お申し込みください — 担当者が承認します。', 'Muốn có số điện thoại của các thợ đang làm công trình? Hãy yêu cầu — quản lý dự án sẽ duyệt.', '공사하는 업체들의 전화번호가 필요하신가요? 요청하시면 프로젝트 매니저가 승인합니다.'],
+'Request your trade contacts': ['Pedir los contactos de los oficios', 'اطلب أرقام الحرفيين', '申请各工种联系方式', '職人さんの連絡先を申し込む', 'Yêu cầu liên hệ của thợ', '업체 연락처 요청'],
+'Your crew': ['Su equipo de trabajo', 'فريق العمل', '您的施工队', '担当の職人', 'Đội thợ của bạn', '작업팀'],
+'See your job photos': ['Ver las fotos de su trabajo', 'شاهد صور مشروعك', '查看工程照片', '工事の写真を見る', 'Xem hình công trình', '공사 사진 보기'],
+'Every photo of your job': ['Todas las fotos de su trabajo', 'كل صور مشروعك', '工程的全部照片', '工事のすべての写真', 'Tất cả hình công trình', '공사의 모든 사진'],
+/* ── your info ── */
+'Your info': ['Sus datos', 'بياناتك', '您的信息', 'お客様情報', 'Thông tin của bạn', '내 정보'],
+'Something wrong?': ['¿Algo está mal?', 'هل هناك خطأ؟', '信息有误？', '間違いがありますか？', 'Có gì sai?', '잘못된 정보가 있나요?'],
+'Call us to change it': ['Llámenos para cambiarlo', 'اتصل بنا لتعديله', '请致电我们修改', 'お電話で変更をお知らせください', 'Gọi chúng tôi để sửa', '변경은 전화로 알려 주세요'],
+'How to reach us': ['Cómo comunicarse con nosotros', 'كيف تتواصل معنا', '联系方式', '連絡先', 'Cách liên hệ', '연락 방법'],
+'Questions or scheduling: office {name}, text {name2}, or your GrayCo Portal.': ['Preguntas o citas: oficina {name}, texto {name2}, o su Portal GrayCo.', 'للأسئلة أو المواعيد: المكتب {name}، الرسائل النصية {name2}، أو بوابة GrayCo.', '咨询或预约：办公室 {name}，短信 {name2}，或通过 GrayCo 门户。', 'ご質問・日程：事務所 {name}、ショートメール {name2}、または GrayCo ポータル。', 'Câu hỏi hoặc lịch hẹn: văn phòng {name}, nhắn tin {name2}, hoặc Cổng GrayCo.', '문의 또는 일정: 사무실 {name}, 문자 {name2}, 또는 GrayCo 포털.'],
+'Payments and billing:': ['Pagos y facturación:', 'المدفوعات والفواتير:', '付款与账单：', 'お支払い・請求：', 'Thanh toán và hóa đơn:', '결제 및 청구:'],
+'Emergency (water, fire): call {name} (24/7).': ['Emergencia (agua, fuego): llame al {name} (24/7).', 'الطوارئ (مياه، حريق): اتصل على {name} (على مدار الساعة).', '紧急情况（漏水、火灾）：请拨打 {name}（全天候）。', '緊急時（水漏れ・火災）：{name} へお電話ください（24時間）。', 'Khẩn cấp (nước, cháy): gọi {name} (24/7).', '긴급(누수, 화재): {name}로 전화하세요(24시간).'],
+/* ── warranty ── */
+'Roof warranty — {n} years': ['Garantía del techo — {n} años', 'ضمان السقف — {n} سنوات', '屋顶保修——{n} 年', '屋根の保証 — {n} 年', 'Bảo hành mái — {n} năm', '지붕 보증 — {n}년'],
+'Starts the day your job is complete.': ['Empieza el día en que se termina su trabajo.', 'يبدأ يوم اكتمال مشروعك.', '从工程完工当天开始。', '工事完了の日から始まります。', 'Bắt đầu từ ngày công trình hoàn thành.', '공사가 끝나는 날부터 시작됩니다.'],
+'Report an issue': ['Reportar un problema', 'أبلغ عن مشكلة', '报告问题', '不具合を報告', 'Báo sự cố', '문제 신고'],
+'Your warranty': ['Su garantía', 'ضمانك', '您的保修', '保証', 'Bảo hành của bạn', '보증'],
+/* ── household / team ── */
+'Household': ['Su hogar', 'أفراد المنزل', '家庭成员', 'ご家族', 'Thành viên gia đình', '가족 구성원'],
+'My team': ['Mi equipo', 'فريقي', '我的团队', '自分のチーム', 'Nhóm của tôi', '내 팀'],
+'Add the people in your home who should see this project too. Each signs in with their own e-mail or mobile number.': ['Agregue a las personas de su hogar que también deben ver este proyecto. Cada una entra con su propio correo o celular.', 'أضف من يسكن معك ممن يجب أن يطّلعوا على هذا المشروع أيضًا. يسجّل كلٌّ منهم الدخول ببريده أو رقم جواله.', '添加也需要查看此项目的家人。每人用自己的邮箱或手机号登录。', 'このプロジェクトを一緒に見るご家族を追加してください。それぞれご自分のメールか携帯番号でログインします。', 'Thêm người trong nhà cũng cần xem dự án này. Mỗi người đăng nhập bằng email hoặc số di động của mình.', '이 프로젝트를 함께 볼 가족을 추가하세요. 각자 본인 이메일이나 휴대폰 번호로 로그인합니다.'],
+'Account holder · You': ['Titular de la cuenta · Usted', 'صاحب الحساب · أنت', '账户持有人 · 您', 'アカウント名義人 · あなた', 'Chủ tài khoản · Bạn', '계정 소유자 · 나'],
+'Account holder': ['Titular de la cuenta', 'صاحب الحساب', '账户持有人', 'アカウント名義人', 'Chủ tài khoản', '계정 소유자'],
+'Add someone': ['Agregar a alguien', 'أضف شخصًا', '添加成员', '人を追加', 'Thêm người', '사람 추가'],
+/* ── my home ── */
+'My home': ['Mi casa', 'منزلي', '我的房屋', 'マイホーム', 'Nhà của tôi', '우리 집'],
+'Everything about your home in one place: the materials and colors used, warranties, photos, invoices and service history.': ['Todo sobre su casa en un solo lugar: materiales y colores usados, garantías, fotos, facturas e historial de servicio.', 'كل ما يخص منزلك في مكان واحد: المواد والألوان المستخدمة، الضمانات، الصور، الفواتير وسجل الخدمة.', '房屋的一切集中在一处：所用材料和颜色、保修、照片、发票和服务记录。', '住まいのことをひとまとめに：使った素材と色、保証、写真、請求書、工事の履歴。', 'Mọi thứ về ngôi nhà ở một nơi: vật liệu và màu sắc đã dùng, bảo hành, hình ảnh, hóa đơn và lịch sử dịch vụ.', '집에 관한 모든 것을 한곳에: 사용한 자재와 색상, 보증, 사진, 청구서, 서비스 이력.'],
+'Open my home record': ['Abrir el registro de mi casa', 'افتح سجل منزلي', '打开我的房屋档案', '住まいの記録を開く', 'Mở hồ sơ nhà', '주택 기록 열기'],
+/* ── refer ── */
+'Refer a friend': ['Recomiende a un amigo', 'رشّح صديقًا', '推荐朋友', 'お友だちを紹介', 'Giới thiệu bạn bè', '친구 소개'],
+'Or send us their name': ['O envíenos su nombre', 'أو أرسل لنا اسمه', '或把对方姓名发给我们', 'またはお名前を送る', 'Hoặc gửi tên họ cho chúng tôi', '또는 이름을 보내 주세요'],
+"Your friend's name": ['Nombre de su amigo', 'اسم صديقك', '朋友的姓名', 'お友だちのお名前', 'Tên người bạn', '친구 이름'],
+'Their phone': ['Su teléfono', 'هاتفه', '对方电话', '電話番号', 'Số điện thoại của họ', '친구 전화번호'],
+'Their e-mail (optional)': ['Su correo (opcional)', 'بريده الإلكتروني (اختياري)', '对方邮箱（可选）', 'メール（任意）', 'Email của họ (không bắt buộc)', '친구 이메일(선택)'],
+'Their e-mail': ['Su correo', 'بريده الإلكتروني', '对方邮箱', 'メール', 'Email của họ', '친구 이메일'],
+'Their address (optional)': ['Su dirección (opcional)', 'عنوانه (اختياري)', '对方地址（可选）', '住所（任意）', 'Địa chỉ của họ (không bắt buộc)', '친구 주소(선택)'],
+'Their address': ['Su dirección', 'عنوانه', '对方地址', '住所', 'Địa chỉ của họ', '친구 주소'],
+'What do they need? (optional)': ['¿Qué necesitan? (opcional)', 'ماذا يحتاج؟ (اختياري)', '对方需要什么？（可选）', 'ご希望の工事は？（任意）', 'Họ cần gì? (không bắt buộc)', '필요한 공사는? (선택)'],
+'What do they need': ['Qué necesitan', 'ماذا يحتاج', '对方需要什么', 'ご希望の工事', 'Họ cần gì', '필요한 공사'],
+'Send to {name}': ['Enviar a {name}', 'أرسل إلى {name}', '发送给 {name}', '{name} に送る', 'Gửi cho {name}', '{name}에게 보내기'],
+'Call {name}': ['Llamar a {name}', 'اتصل بـ {name}', '致电 {name}', '{name} に電話', 'Gọi {name}', '{name}에게 전화'],
+'Know someone who needs a roof, a remodel or storm repairs? Contact your Project Manager about our referral program — {name}.': ['¿Conoce a alguien que necesite un techo, una remodelación o reparaciones por tormenta? Hable con su gerente de proyecto sobre nuestro programa de recomendaciones — {name}.', 'هل تعرف شخصًا يحتاج سقفًا أو تجديدًا أو إصلاحات بعد عاصفة؟ تواصل مع مدير مشروعك بشأن برنامج الترشيح — {name}.', '认识需要换屋顶、装修或风暴维修的人吗？请联系项目经理了解推荐计划——{name}。', '屋根・リフォーム・台風被害の修理が必要な方をご存じですか？紹介制度については担当者へ — {name}。', 'Biết ai cần làm mái, sửa nhà hoặc sửa chữa sau bão? Liên hệ quản lý dự án về chương trình giới thiệu — {name}.', '지붕, 리모델링, 폭풍 피해 수리가 필요한 분을 아시나요? 소개 프로그램은 프로젝트 매니저에게 문의하세요 — {name}.'],
+/* ── need something ── */
+'Need something?': ['¿Necesita algo?', 'هل تحتاج شيئًا؟', '需要什么吗？', '何かご用ですか？', 'Bạn cần gì?', '필요한 것이 있으신가요?'],
+'Request a change': ['Pedir un cambio', 'اطلب تغييرًا', '申请变更', '変更を依頼', 'Yêu cầu thay đổi', '변경 요청'],
+'Request a new project': ['Pedir un proyecto nuevo', 'اطلب مشروعًا جديدًا', '申请新项目', '新しい工事を依頼', 'Yêu cầu dự án mới', '새 공사 요청'],
+'My requests': ['Mis solicitudes', 'طلباتي', '我的申请', '依頼一覧', 'Yêu cầu của tôi', '내 요청'],
+'Nothing yet. Ask for a change on this job, or for new work at any of your properties.': ['Nada todavía. Pida un cambio en este trabajo, o trabajo nuevo en cualquiera de sus propiedades.', 'لا شيء بعد. اطلب تغييرًا في هذا المشروع، أو عملًا جديدًا في أي من عقاراتك.', '还没有。可以为这个工程申请变更，或为您的任何房产申请新工程。', 'まだありません。この工事の変更や、お持ちの物件の新しい工事を依頼できます。', 'Chưa có. Hãy yêu cầu thay đổi công trình này, hoặc công việc mới ở bất kỳ bất động sản nào của bạn.', '아직 없습니다. 이 공사의 변경이나 다른 부동산의 새 공사를 요청하세요.'],
+/* ── photos ── */
+'GrayCo Photos of your job': ['Fotos GrayCo de su trabajo', 'صور GrayCo لمشروعك', 'GrayCo 拍摄的工程照片', 'GrayCo が撮った工事写真', 'Hình GrayCo chụp công trình', 'GrayCo가 찍은 공사 사진'],
+'Add photos': ['Agregar fotos', 'أضف صورًا', '添加照片', '写真を追加', 'Thêm hình', '사진 추가'],
+"From your phone's camera or photo library — several at once.": ['Desde la cámara o la galería de su teléfono — varias a la vez.', 'من كاميرا هاتفك أو معرض الصور — عدة صور دفعة واحدة.', '从手机相机或相册选取——可一次多张。', 'スマホのカメラや写真から — まとめて選べます。', 'Từ máy ảnh hoặc thư viện ảnh của điện thoại — nhiều hình cùng lúc.', '휴대폰 카메라나 사진 보관함에서 — 여러 장을 한 번에.'],
+'{n} photos': ['{n} fotos', '{n} صور', '{n} 张照片', '写真 {n} 枚', '{n} hình', '사진 {n}장'],
+'1 photo': ['1 foto', 'صورة واحدة', '1 张照片', '写真 1 枚', '1 hình', '사진 1장'],
+'newest first': ['las más nuevas primero', 'الأحدث أولًا', '最新在前', '新しい順', 'mới nhất trước', '최신순'],
+'tap one to see it big': ['toque una para verla grande', 'اضغط على صورة لتكبيرها', '点按可查看大图', 'タップで大きく表示', 'chạm để xem lớn', '탭하면 크게 보기'],
+'No photos yet — they show up here as soon as your GrayCo team takes them.': ['Todavía no hay fotos — aparecen aquí en cuanto su equipo GrayCo las tome.', 'لا توجد صور بعد — ستظهر هنا فور التقاطها من فريق GrayCo.', '还没有照片——GrayCo 团队一拍摄就会显示在这里。', 'まだ写真はありません — GrayCo のチームが撮影するとここに表示されます。', 'Chưa có hình — sẽ hiện ở đây ngay khi đội GrayCo chụp.', '아직 사진이 없습니다 — GrayCo 팀이 촬영하면 바로 여기에 표시됩니다.'],
+'Open photo': ['Abrir foto', 'افتح الصورة', '打开照片', '写真を開く', 'Mở hình', '사진 열기'],
+'Before': ['Antes', 'قبل', '施工前', '施工前', 'Trước', '시공 전'],
+'During': ['Durante', 'أثناء', '施工中', '施工中', 'Trong khi', '시공 중'],
+'After': ['Después', 'بعد', '施工后', '施工後', 'Sau', '시공 후'],
+'Damage': ['Daño', 'الضرر', '损坏', '損傷', 'Hư hại', '손상'],
+'Tear-off': ['Retiro', 'الإزالة', '拆除旧层', '撤去', 'Tháo dỡ', '철거'],
+'Finished': ['Terminado', 'مكتمل', '完工', '完成', 'Hoàn thiện', '완공'],
+/* ── documents ── */
+'Documents & proposals': ['Documentos y propuestas', 'المستندات والعروض', '文件与提案', '書類と提案書', 'Tài liệu và đề xuất', '문서 및 제안서'],
+'Proposals made in Google Docs or in our system show up here by themselves.': ['Las propuestas hechas en Google Docs o en nuestro sistema aparecen aquí solas.', 'تظهر هنا تلقائيًا العروض المُعدّة في Google Docs أو في نظامنا.', '在 Google 文档或我们系统中制作的提案会自动显示在这里。', 'Google ドキュメントや当社システムで作った提案書は、ここに自動で表示されます。', 'Đề xuất làm trên Google Docs hoặc hệ thống của chúng tôi sẽ tự hiện ở đây.', 'Google 문서나 저희 시스템에서 만든 제안서는 여기에 자동으로 표시됩니다.'],
+'Needs your signature ({n})': ['Necesita su firma ({n})', 'بحاجة إلى توقيعك ({n})', '需要您签署（{n}）', '署名が必要（{n}）', 'Cần chữ ký của bạn ({n})', '서명 필요 ({n})'],
+'Already signed ({n})': ['Ya firmados ({n})', 'موقّعة بالفعل ({n})', '已签署（{n}）', '署名済み（{n}）', 'Đã ký ({n})', '서명 완료 ({n})'],
+'Signed {d}': ['Firmado {d}', 'وُقّع في {d}', '{d} 已签署', '{d} 署名済み', 'Đã ký {d}', '{d} 서명'],
+'{name} — ✅ Signed {d}': ['{name} — ✅ Firmado {d}', '{name} — ✅ وُقّع في {d}', '{name} — ✅ {d} 已签署', '{name} — ✅ {d} 署名済み', '{name} — ✅ Đã ký {d}', '{name} — ✅ {d} 서명'],
+'Contracts & agreements': ['Contratos y acuerdos', 'العقود والاتفاقيات', '合同与协议', '契約書・合意書', 'Hợp đồng và thỏa thuận', '계약서 및 합의서'],
+'Change orders': ['Órdenes de cambio', 'أوامر التغيير', '变更单', '変更注文書', 'Lệnh thay đổi', '변경 주문서'],
+'Warranties & closeout': ['Garantías y cierre', 'الضمانات والتسليم النهائي', '保修与竣工', '保証・完了書類', 'Bảo hành và nghiệm thu', '보증 및 준공 서류'],
+'Estimates & proposals': ['Presupuestos y propuestas', 'عروض الأسعار والعروض', '报价与提案', '見積書・提案書', 'Báo giá và đề xuất', '견적서 및 제안서'],
+'Invoices & receipts': ['Facturas y recibos', 'الفواتير والإيصالات', '发票与收据', '請求書・領収書', 'Hóa đơn và biên lai', '청구서 및 영수증'],
+'Photos & reports': ['Fotos e informes', 'الصور والتقارير', '照片与报告', '写真・報告書', 'Hình ảnh và báo cáo', '사진 및 보고서'],
+'Insurance': ['Seguro', 'التأمين', '保险', '保険', 'Bảo hiểm', '보험'],
+'Permits & inspections': ['Permisos e inspecciones', 'التصاريح والتفتيش', '许可证与检查', '許可・検査', 'Giấy phép và kiểm tra', '허가 및 검사'],
+'Your estimate is above. Other papers — contracts, change orders, warranties — will appear here.': ['Su presupuesto está arriba. Otros documentos (contratos, órdenes de cambio, garantías) aparecerán aquí.', 'عرض السعر في الأعلى. ستظهر هنا المستندات الأخرى — العقود وأوامر التغيير والضمانات.', '您的报价在上方。其他文件——合同、变更单、保修——会显示在这里。', '見積書は上にあります。契約書・変更注文書・保証書などはここに表示されます。', 'Báo giá ở phía trên. Giấy tờ khác — hợp đồng, lệnh thay đổi, bảo hành — sẽ hiện ở đây.', '견적서는 위에 있습니다. 계약서, 변경 주문서, 보증서 등 다른 서류는 여기에 표시됩니다.'],
+'Nothing here yet — your proposal and papers will appear here.': ['Todavía no hay nada — su propuesta y documentos aparecerán aquí.', 'لا شيء هنا بعد — سيظهر عرضك ومستنداتك هنا.', '这里还没有内容——您的提案和文件会显示在这里。', 'まだ何もありません — 提案書や書類はここに表示されます。', 'Chưa có gì — đề xuất và giấy tờ sẽ hiện ở đây.', '아직 없습니다 — 제안서와 서류가 여기에 표시됩니다.'],
+/* ── payments ── */
+'Change orders to review ({n})': ['Órdenes de cambio por revisar ({n})', 'أوامر تغيير للمراجعة ({n})', '待审阅的变更单（{n}）', '確認待ちの変更注文書（{n}）', 'Lệnh thay đổi cần xem ({n})', '검토할 변경 주문서 ({n})'],
+'change to your contract {amt}': ['cambio a su contrato {amt}', 'تغيير على عقدك {amt}', '合同金额变更 {amt}', '契約金額の変更 {amt}', 'thay đổi hợp đồng {amt}', '계약 금액 변경 {amt}'],
+'Review & sign': ['Revisar y firmar', 'راجِع ووقّع', '审阅并签署', '確認して署名', 'Xem và ký', '검토 및 서명'],
+'Read it, then sign with your name — or tell your Project Manager why not. Your contract total updates when you sign.': ['Léala y luego firme con su nombre — o dígale a su gerente de proyecto por qué no. El total de su contrato se actualiza al firmar.', 'اقرأه ثم وقّع باسمك — أو أخبر مدير مشروعك بالسبب إن لم توقّع. يتحدّث إجمالي عقدك عند التوقيع.', '阅读后用您的姓名签署——或告诉项目经理不签的原因。签署后合同总额会更新。', '内容を読んでお名前で署名してください — 署名しない場合は理由を担当者へ。署名すると契約総額が更新されます。', 'Đọc rồi ký bằng tên của bạn — hoặc cho quản lý dự án biết lý do không ký. Tổng hợp đồng sẽ cập nhật khi bạn ký.', '읽은 후 이름으로 서명하세요 — 또는 서명하지 않는 이유를 프로젝트 매니저에게 알려 주세요. 서명하면 계약 총액이 갱신됩니다.'],
+'Invoices & payments': ['Facturas y pagos', 'الفواتير والمدفوعات', '发票与付款', '請求書とお支払い', 'Hóa đơn và thanh toán', '청구서 및 결제'],
+'Contract': ['Contrato', 'العقد', '合同', '契約', 'Hợp đồng', '계약'],
+'Paid so far': ['Pagado hasta ahora', 'المدفوع حتى الآن', '已付金额', 'これまでのお支払い', 'Đã trả đến nay', '지금까지 결제액'],
+'Balance due now': ['Saldo a pagar ahora', 'الرصيد المستحق الآن', '当前应付余额', '現在のお支払い残高', 'Số dư cần trả', '현재 결제할 잔액'],
+'Paid so far and Balance due now come from {n} invoices (paid + unpaid).': ['Pagado hasta ahora y Saldo a pagar ahora vienen de {n} facturas (pagadas + sin pagar).', 'المدفوع حتى الآن والرصيد المستحق محسوبان من {n} فواتير (مدفوعة وغير مدفوعة).', '“已付金额”和“当前应付余额”来自 {n} 张发票（已付 + 未付）。', '「これまでのお支払い」と「お支払い残高」は請求書 {n} 件（支払済み＋未払い）から計算しています。', 'Đã trả và Số dư cần trả tính từ {n} hóa đơn (đã trả + chưa trả).', '결제액과 잔액은 청구서 {n}건(결제 + 미결제)에서 계산됩니다.'],
+'Show them': ['Mostrarlas', 'اعرضها', '显示', '表示する', 'Hiện ra', '보기'],
+'Hide them': ['Ocultarlas', 'أخفِها', '隐藏', '隠す', 'Ẩn đi', '숨기기'],
+'paid': ['pagada', 'مدفوعة', '已付', '支払済み', 'đã trả', '결제됨'],
+'{amt} due': ['{amt} a pagar', '{amt} مستحق', '应付 {amt}', '{amt} 未払い', 'cần trả {amt}', '{amt} 결제 예정'],
+'How to pay': ['Cómo pagar', 'طريقة الدفع', '付款方式', 'お支払い方法', 'Cách thanh toán', '결제 방법'],
+'Pay by': ['Pague con', 'ادفع عن طريق', '付款方式：', 'お支払い方法：', 'Thanh toán bằng', '결제 수단:'],
+'check': ['cheque', 'شيك', '支票', '小切手', 'séc', '수표'],
+'made out to GrayCo Construction Services, or': ['a nombre de GrayCo Construction Services, o', 'باسم GrayCo Construction Services، أو', '收款人为 GrayCo Construction Services，或', '宛名は GrayCo Construction Services、または', 'ghi tên GrayCo Construction Services, hoặc', '수취인 GrayCo Construction Services, 또는'],
+'cash': ['efectivo', 'نقدًا', '现金', '現金', 'tiền mặt', '현금'],
+'— hand it to your Project Manager ({name}), or': ['— entrégueselo a su gerente de proyecto ({name}), o', '— سلّمه إلى مدير مشروعك ({name})، أو', '——交给您的项目经理（{name}），或', '— 担当者（{name}）にお渡しいただく、または', '— đưa cho quản lý dự án ({name}), hoặc', '— 프로젝트 매니저({name})에게 전달, 또는'],
+'direct deposit': ['depósito directo', 'إيداع مباشر', '直接转账', '銀行振込', 'chuyển khoản trực tiếp', '계좌 이체'],
+'(call {name} or e-mail {name2} for our bank details). Every payment shows on your': ['(llame al {name} o escriba a {name2} para nuestros datos bancarios). Cada pago aparece en su', '(اتصل على {name} أو راسل {name2} لمعرفة بياناتنا البنكية). يظهر كل دفع في', '（银行信息请致电 {name} 或发邮件至 {name2}）。每笔付款都会显示在您的', '（振込先は {name} へお電話、または {name2} へメールでお問い合わせください）。お支払いはすべて', '(gọi {name} hoặc email {name2} để biết thông tin ngân hàng). Mọi khoản thanh toán đều hiện trên', '(계좌 정보는 {name}로 전화하거나 {name2}로 이메일). 모든 결제는'],
+'final invoice': ['factura final', 'الفاتورة النهائية', '最终发票', '最終請求書', 'hóa đơn cuối', '최종 청구서'],
+'We do not take credit cards yet.': ['Todavía no aceptamos tarjetas de crédito.', 'لا نقبل بطاقات الائتمان بعد.', '我们暂不接受信用卡。', 'クレジットカードはまだご利用いただけません。', 'Chúng tôi chưa nhận thẻ tín dụng.', '아직 신용카드는 받지 않습니다.'],
+'We accept credit cards.': ['Aceptamos tarjetas de crédito.', 'نقبل بطاقات الائتمان.', '我们接受信用卡。', 'クレジットカードがご利用いただけます。', 'Chúng tôi nhận thẻ tín dụng.', '신용카드를 받습니다.'],
+'Pay by credit card': ['Pagar con tarjeta de crédito', 'ادفع ببطاقة الائتمان', '用信用卡付款', 'クレジットカードで支払う', 'Thanh toán bằng thẻ tín dụng', '신용카드로 결제'],
+'Pay now': ['Pagar ahora', 'ادفع الآن', '立即付款', '今すぐ支払う', 'Thanh toán ngay', '지금 결제'],
+'Pay online:': ['Pago en línea:', 'الدفع عبر الإنترنت:', '在线付款：', 'オンライン支払い：', 'Thanh toán trực tuyến:', '온라인 결제:'],
+"Emailed to you and posted here as soon as the job is done. If it isn't paid yet, we send a friendly reminder every 15 days.": ['Se la enviamos por correo y la publicamos aquí en cuanto se termina el trabajo. Si aún no está pagada, le enviamos un recordatorio amable cada 15 días.', 'نرسلها إليك بالبريد وننشرها هنا فور انتهاء العمل. إن لم تُدفع بعد، نرسل تذكيرًا لطيفًا كل 15 يومًا.', '工程完工后会通过邮件发给您并发布在这里。如尚未付款，我们每 15 天会友好提醒一次。', '工事が終わり次第メールでお送りし、ここにも掲載します。未払いの場合は15日ごとにお知らせをお送りします。', 'Gửi email cho bạn và đăng ở đây ngay khi xong việc. Nếu chưa thanh toán, chúng tôi gửi lời nhắc nhẹ nhàng mỗi 15 ngày.', '공사가 끝나는 대로 이메일로 보내고 여기에도 올립니다. 아직 미결제라면 15일마다 안내를 보내 드립니다.'],
+'Questions about this invoice?': ['¿Preguntas sobre esta factura?', 'لديك أسئلة عن هذه الفاتورة؟', '对这张发票有疑问？', 'この請求書についてのご質問は？', 'Có thắc mắc về hóa đơn này?', '이 청구서에 대해 궁금하신가요?'],
+'Approved change orders': ['Órdenes de cambio aprobadas', 'أوامر التغيير المعتمدة', '已批准的变更单', '承認済みの変更注文書', 'Lệnh thay đổi đã duyệt', '승인된 변경 주문서'],
+'Invoice #{name}': ['Factura #{name}', 'فاتورة رقم {name}', '发票 #{name}', '請求書 #{name}', 'Hóa đơn #{name}', '청구서 #{name}'],
+'Invoice {name}': ['Factura {name}', 'فاتورة {name}', '发票 {name}', '請求書 {name}', 'Hóa đơn {name}', '청구서 {name}'],
+'Invoice': ['Factura', 'فاتورة', '发票', '請求書', 'Hóa đơn', '청구서'],
+'Paid': ['Pagada', 'مدفوعة', '已付', '支払済み', 'Đã trả', '결제 완료'],
+'Unpaid': ['Sin pagar', 'غير مدفوعة', '未付', '未払い', 'Chưa trả', '미결제'],
+'due {d}': ['vence {d}', 'تستحق في {d}', '{d} 到期', '期日 {d}', 'hạn {d}', '{d} 만기'],
+'Due {d}': ['Vence {d}', 'تستحق في {d}', '{d} 到期', '期日 {d}', 'Hạn {d}', '{d} 만기'],
+'Overdue {amt}': ['Vencida {amt}', 'متأخرة {amt}', '逾期 {amt}', '期限超過 {amt}', 'Quá hạn {amt}', '연체 {amt}'],
+'Overdue': ['Vencida', 'متأخرة', '逾期', '期限超過', 'Quá hạn', '연체'],
+'Due now {amt}': ['A pagar ahora {amt}', 'مستحقة الآن {amt}', '现在应付 {amt}', '今お支払い {amt}', 'Cần trả ngay {amt}', '지금 결제 {amt}'],
+'View invoice': ['Ver factura', 'عرض الفاتورة', '查看发票', '請求書を見る', 'Xem hóa đơn', '청구서 보기'],
+'Download PDF': ['Descargar PDF', 'تنزيل PDF', '下载 PDF', 'PDF をダウンロード', 'Tải PDF', 'PDF 다운로드'],
+'Pay by check or call us at {name}.': ['Pague con cheque o llámenos al {name}.', 'ادفع بشيك أو اتصل بنا على {name}.', '请用支票付款或致电 {name}。', '小切手でお支払いいただくか、{name} へお電話ください。', 'Thanh toán bằng séc hoặc gọi {name}.', '수표로 결제하시거나 {name}로 전화하세요.'],
+'Make checks payable to:': ['Haga los cheques a nombre de:', 'حرّر الشيكات باسم:', '支票收款人：', '小切手の宛名：', 'Ghi séc cho:', '수표 수취인:'],
+'Mail to:': ['Envíelo por correo a:', 'أرسله بالبريد إلى:', '邮寄至：', '郵送先：', 'Gửi thư đến:', '우편 주소:'],
+'Write invoice #{name} on the memo line.': ['Escriba la factura #{name} en la línea de concepto.', 'اكتب رقم الفاتورة {name} في سطر الملاحظة.', '请在备注栏写上发票号 #{name}。', 'メモ欄に請求書番号 #{name} をご記入ください。', 'Ghi hóa đơn #{name} ở dòng ghi chú.', '메모란에 청구서 번호 #{name}을 적어 주세요.'],
+'I mailed a check': ['Envié un cheque por correo', 'أرسلت شيكًا بالبريد', '我已寄出支票', '小切手を郵送しました', 'Tôi đã gửi séc', '수표를 우편으로 보냈습니다'],
+'Amount ($)': ['Monto ($)', 'المبلغ ($)', '金额（美元）', '金額（ドル）', 'Số tiền ($)', '금액($)'],
+'Day mailed': ['Día de envío', 'تاريخ الإرسال', '寄出日期', '郵送した日', 'Ngày gửi', '보낸 날짜'],
+'Check number (optional)': ['Número de cheque (opcional)', 'رقم الشيك (اختياري)', '支票号码（可选）', '小切手番号（任意）', 'Số séc (không bắt buộc)', '수표 번호(선택)'],
+'Send to GrayCo': ['Enviar a GrayCo', 'أرسل إلى GrayCo', '发送给 GrayCo', 'GrayCo に送る', 'Gửi cho GrayCo', 'GrayCo에 보내기'],
+'Payment history': ['Historial de pagos', 'سجل المدفوعات', '付款记录', 'お支払い履歴', 'Lịch sử thanh toán', '결제 내역'],
+'Check': ['Cheque', 'شيك', '支票', '小切手', 'Séc', '수표'],
+'Cash': ['Efectivo', 'نقدًا', '现金', '現金', 'Tiền mặt', '현금'],
+'Card': ['Tarjeta', 'بطاقة', '银行卡', 'カード', 'Thẻ', '카드'],
+'Deposit': ['Depósito', 'دفعة مقدمة', '定金', '着手金', 'Tiền đặt cọc', '계약금'],
+'Progress draw': ['Pago por avance', 'دفعة حسب التقدم', '进度款', '中間金', 'Thanh toán theo tiến độ', '중도금'],
+'Final': ['Final', 'نهائية', '尾款', '最終', 'Cuối', '최종'],
+'Paid {amt}': ['Pagado {amt}', 'مدفوع {amt}', '已付 {amt}', '支払済み {amt}', 'Đã trả {amt}', '결제 {amt}'],
+'Paid online {amt}': ['Pagado en línea {amt}', 'مدفوع عبر الإنترنت {amt}', '在线已付 {amt}', 'オンラインで支払済み {amt}', 'Đã trả trực tuyến {amt}', '온라인 결제 {amt}'],
+'Thanks — GrayCo will match your check when it arrives.': ['Gracias — GrayCo registrará su cheque cuando llegue.', 'شكرًا — ستطابق GrayCo شيكك عند وصوله.', '谢谢——支票到达后 GrayCo 会核对入账。', 'ありがとうございます。小切手が届き次第 GrayCo で確認します。', 'Cảm ơn — GrayCo sẽ đối chiếu séc khi nhận được.', '감사합니다 — 수표가 도착하면 GrayCo가 확인합니다.'],
+/* ── messages ── */
+'Write a message to your GrayCo team': ['Escriba un mensaje a su equipo de GrayCo', 'اكتب رسالة إلى فريقك في GrayCo', '给您的 GrayCo 团队写消息', 'GrayCo のチームへメッセージを書く', 'Viết tin nhắn cho đội GrayCo', 'GrayCo 팀에게 메시지 쓰기'],
+'No messages yet. Write to your Project Manager here.': ['Todavía no hay mensajes. Escríbale a su gerente de proyecto aquí.', 'لا توجد رسائل بعد. اكتب إلى مدير مشروعك هنا.', '还没有消息。可在这里给项目经理写信。', 'まだメッセージはありません。ここから担当者に書けます。', 'Chưa có tin nhắn. Hãy viết cho quản lý dự án tại đây.', '아직 메시지가 없습니다. 여기서 프로젝트 매니저에게 쓰세요.'],
+'Message sent': ['Mensaje enviado', 'أُرسلت الرسالة', '消息已发送', 'メッセージを送信しました', 'Đã gửi tin nhắn', '메시지를 보냈습니다'],
+'Type a message.': ['Escriba un mensaje.', 'اكتب رسالة.', '请输入消息。', 'メッセージを入力してください。', 'Hãy nhập tin nhắn.', '메시지를 입력하세요.'],
+'Attach': ['Adjuntar', 'إرفاق', '附件', '添付', 'Đính kèm', '첨부'],
+/* ── sign in ── */
+'GrayCo Portal': ['Portal GrayCo', 'بوابة GrayCo', 'GrayCo 门户', 'GrayCo ポータル', 'Cổng GrayCo', 'GrayCo 포털'],
+'Sign in with your e-mail (or mobile number) and password — or just open the link we sent you.': ['Entre con su correo (o número de celular) y contraseña — o abra el enlace que le enviamos.', 'سجّل الدخول ببريدك الإلكتروني (أو رقم جوالك) وكلمة المرور — أو افتح الرابط الذي أرسلناه إليك.', '用邮箱（或手机号）和密码登录——或直接打开我们发给您的链接。', 'メール（または携帯番号）とパスワードでログイン — または送られたリンクを開いてください。', 'Đăng nhập bằng email (hoặc số di động) và mật khẩu — hoặc mở liên kết chúng tôi đã gửi.', '이메일(또는 휴대폰 번호)과 비밀번호로 로그인하세요 — 또는 보내 드린 링크를 여세요.'],
+'E-mail or mobile number': ['Correo o número de celular', 'البريد الإلكتروني أو رقم الجوال', '邮箱或手机号', 'メールまたは携帯番号', 'Email hoặc số di động', '이메일 또는 휴대폰 번호'],
+'Password': ['Contraseña', 'كلمة المرور', '密码', 'パスワード', 'Mật khẩu', '비밀번호'],
+'New here? Your password is your first name — for a company, the first word of the company name.': ['¿Primera vez? Su contraseña es su primer nombre — para una empresa, la primera palabra del nombre de la empresa.', 'جديد هنا؟ كلمة المرور هي اسمك الأول — وللشركات، أول كلمة من اسم الشركة.', '第一次来？密码是您的名字——公司则是公司名称的第一个词。', '初めての方：パスワードはお名前（名）です。会社の場合は会社名の最初の単語です。', 'Lần đầu? Mật khẩu là tên của bạn — với công ty, là chữ đầu tiên của tên công ty.', '처음이신가요? 비밀번호는 이름입니다 — 회사는 회사명의 첫 단어입니다.'],
+'Sign in': ['Entrar', 'تسجيل الدخول', '登录', 'ログイン', 'Đăng nhập', '로그인'],
+'Forgot password? E-mail me a code': ['¿Olvidó la contraseña? Envíenme un código', 'نسيت كلمة المرور؟ أرسل لي رمزًا بالبريد', '忘记密码？给我发验证码', 'パスワードを忘れた場合：コードをメールで受け取る', 'Quên mật khẩu? Gửi mã qua email', '비밀번호를 잊으셨나요? 이메일로 코드 받기'],
+'Sign in with your job address': ['Entrar con la dirección de su obra', 'سجّل الدخول بعنوان مشروعك', '用工程地址登录', '工事先の住所でログイン', 'Đăng nhập bằng địa chỉ công trình', '공사 주소로 로그인'],
+'New here? Sign up': ['¿Primera vez? Regístrese', 'جديد هنا؟ أنشئ حسابًا', '第一次来？注册', '初めての方：登録', 'Lần đầu? Đăng ký', '처음이신가요? 가입하기'],
+'New subcontractor? Create your account': ['¿Subcontratista nuevo? Cree su cuenta', 'مقاول باطن جديد؟ أنشئ حسابك', '新分包商？创建账户', '新しい協力業者の方：アカウント作成', 'Nhà thầu phụ mới? Tạo tài khoản', '새 협력업체이신가요? 계정 만들기'],
+'By signing in you agree to the': ['Al entrar, usted acepta los', 'بتسجيل الدخول فإنك توافق على', '登录即表示您同意', 'ログインすると、次に同意したことになります：', 'Khi đăng nhập, bạn đồng ý với', '로그인하면 다음에 동의하게 됩니다:'],
+'. Documents may be signed electronically after you agree to the': ['. Los documentos se pueden firmar electrónicamente después de aceptar el', '. يمكن توقيع المستندات إلكترونيًا بعد موافقتك على', '。同意以下内容后，可以电子方式签署文件：', '。次に同意すると、書類に電子署名できます：', '. Có thể ký tài liệu điện tử sau khi bạn đồng ý với', '. 다음에 동의하면 문서에 전자 서명할 수 있습니다:'],
+'Send me a code': ['Enviarme un código', 'أرسل لي رمزًا', '给我发验证码', 'コードを送る', 'Gửi mã cho tôi', '코드 받기'],
+'We send a 6-digit code to the e-mail we have for you (texting is coming soon). It works for 10 minutes.': ['Enviamos un código de 6 dígitos al correo que tenemos de usted (los mensajes de texto llegarán pronto). Sirve por 10 minutos.', 'نرسل رمزًا من 6 أرقام إلى بريدك المسجّل لدينا (الرسائل النصية قريبًا). صالح لمدة 10 دقائق.', '我们会向您登记的邮箱发送 6 位验证码（短信即将开通），10 分钟内有效。', '登録のメールに6桁のコードをお送りします（ショートメールは近日対応）。10分間有効です。', 'Chúng tôi gửi mã 6 số tới email của bạn (sắp có tin nhắn). Mã dùng được trong 10 phút.', '등록된 이메일로 6자리 코드를 보냅니다(문자는 곧 지원). 10분간 유효합니다.'],
+'If that is on file with GrayCo, a 6-digit code (or, for a new sub account, a "Choose a new password" link) is on its way. Check your e-mail.': ['Si eso está en el archivo de GrayCo, le llega un código de 6 dígitos. Revise su correo.', 'إن كان مسجّلًا لدى GrayCo، فرمز من 6 أرقام في طريقه إليك. تحقّق من بريدك.', '如果 GrayCo 有这个记录，6 位验证码正在发送中。请查收邮件。', 'GrayCo に登録があれば、6桁のコードをお送りしています。メールをご確認ください。', 'Nếu có trong hồ sơ GrayCo, mã 6 số đang được gửi. Hãy kiểm tra email.', 'GrayCo에 등록되어 있다면 6자리 코드가 발송됩니다. 이메일을 확인하세요.'],
+'6-digit code': ['Código de 6 dígitos', 'رمز من 6 أرقام', '6 位验证码', '6桁のコード', 'Mã 6 số', '6자리 코드'],
+'Use a different e-mail or number': ['Usar otro correo o número', 'استخدم بريدًا أو رقمًا آخر', '使用其他邮箱或号码', '別のメールや番号を使う', 'Dùng email hoặc số khác', '다른 이메일 또는 번호 사용'],
+'Send a new code': ['Enviar un código nuevo', 'أرسل رمزًا جديدًا', '重新发送验证码', '新しいコードを送る', 'Gửi mã mới', '새 코드 받기'],
+'That code is not right or has run out. Ask for a new one.': ['Ese código no es correcto o ya venció. Pida uno nuevo.', 'هذا الرمز غير صحيح أو انتهت صلاحيته. اطلب رمزًا جديدًا.', '验证码不正确或已过期，请重新获取。', 'コードが違うか期限切れです。新しいコードを請求してください。', 'Mã không đúng hoặc đã hết hạn. Hãy xin mã mới.', '코드가 틀렸거나 만료되었습니다. 새 코드를 요청하세요.'],
+'Too many tries. Wait a few minutes.': ['Demasiados intentos. Espere unos minutos.', 'محاولات كثيرة. انتظر بضع دقائق.', '尝试次数过多，请稍等几分钟。', '試行回数が多すぎます。数分お待ちください。', 'Thử quá nhiều lần. Hãy đợi vài phút.', '시도 횟수가 너무 많습니다. 몇 분 기다려 주세요.'],
+'Enter your e-mail or mobile number.': ['Escriba su correo o número de celular.', 'أدخل بريدك الإلكتروني أو رقم جوالك.', '请输入邮箱或手机号。', 'メールまたは携帯番号を入力してください。', 'Nhập email hoặc số di động.', '이메일 또는 휴대폰 번호를 입력하세요.'],
+'Your projects': ['Sus proyectos', 'مشاريعك', '您的项目', 'あなたのプロジェクト', 'Các dự án của bạn', '내 프로젝트'],
+'Pick a project to open it.': ['Escoja un proyecto para abrirlo.', 'اختر مشروعًا لفتحه.', '选择一个项目打开。', '開くプロジェクトを選んでください。', 'Chọn một dự án để mở.', '열 프로젝트를 선택하세요.'],
+'Confirm this phone': ['Confirme este teléfono', 'أكّد هذا الهاتف', '确认这部手机', 'このスマホを確認', 'Xác nhận điện thoại này', '이 휴대폰 확인'],
+'The first time this link opens on a new phone or computer, we send a 6-digit code to {name}.': ['La primera vez que este enlace se abre en un teléfono o computadora nueva, enviamos un código de 6 dígitos a {name}.', 'عند فتح هذا الرابط لأول مرة على هاتف أو حاسوب جديد، نرسل رمزًا من 6 أرقام إلى {name}.', '此链接首次在新手机或电脑上打开时，我们会向 {name} 发送 6 位验证码。', '新しいスマホやパソコンで初めてこのリンクを開くと、{name} に6桁のコードをお送りします。', 'Lần đầu mở liên kết trên điện thoại hoặc máy tính mới, chúng tôi gửi mã 6 số tới {name}.', '새 휴대폰이나 컴퓨터에서 처음 이 링크를 열면 {name}(으)로 6자리 코드를 보냅니다.'],
+'Send the code': ['Enviar el código', 'أرسل الرمز', '发送验证码', 'コードを送る', 'Gửi mã', '코드 보내기'],
+'This phone is remembered after that.': ['Después, este teléfono queda recordado.', 'بعد ذلك يُحفظ هذا الهاتف.', '之后这部手机会被记住。', 'その後はこのスマホが記憶されます。', 'Sau đó điện thoại này sẽ được ghi nhớ.', '그 후에는 이 휴대폰이 기억됩니다.'],
+'This link is not active — call GrayCo {name}': ['Este enlace no está activo — llame a GrayCo {name}', 'هذا الرابط غير نشط — اتصل بـ GrayCo على {name}', '此链接已失效——请致电 GrayCo {name}', 'このリンクは無効です — GrayCo（{name}）へお電話ください', 'Liên kết này không còn hiệu lực — gọi GrayCo {name}', '이 링크는 사용할 수 없습니다 — GrayCo {name}로 전화하세요'],
+'We could not load your job just now. Check your signal and try again, or call GrayCo {name}.': ['No pudimos cargar su trabajo. Revise su señal e intente otra vez, o llame a GrayCo {name}.', 'تعذّر تحميل مشروعك الآن. تحقّق من الاتصال وحاول مجددًا، أو اتصل بـ GrayCo على {name}.', '暂时无法加载您的工程。请检查网络后重试，或致电 GrayCo {name}。', '工事情報を読み込めませんでした。電波を確認してもう一度お試しいただくか、GrayCo（{name}）へお電話ください。', 'Chưa tải được công trình. Kiểm tra sóng rồi thử lại, hoặc gọi GrayCo {name}.', '공사 정보를 불러오지 못했습니다. 신호를 확인하고 다시 시도하시거나 GrayCo {name}로 전화하세요.'],
+'All projects': ['Todos los proyectos', 'كل المشاريع', '全部项目', 'すべてのプロジェクト', 'Tất cả dự án', '모든 프로젝트'],
+'E-mail me a reset link': ['Envíenme un enlace para cambiarla', 'أرسل لي رابط إعادة التعيين', '给我发重置链接', '再設定リンクをメールで受け取る', 'Gửi liên kết đặt lại qua email', '재설정 링크 이메일로 받기'],
+'Back to sign in': ['Volver a entrar', 'العودة لتسجيل الدخول', '返回登录', 'ログインに戻る', 'Quay lại đăng nhập', '로그인으로 돌아가기'],
+'Make your own password': ['Cree su propia contraseña', 'أنشئ كلمة مرور خاصة بك', '设置自己的密码', '自分のパスワードを作る', 'Tạo mật khẩu riêng', '나만의 비밀번호 만들기'],
+'You signed in with your starter password. You can pick your own password (8 or more characters) — or keep using the starter one.': ['Entró con su contraseña inicial. Puede escoger su propia contraseña (8 caracteres o más) — o seguir usando la inicial.', 'سجّلت الدخول بكلمة المرور المبدئية. يمكنك اختيار كلمة مرور خاصة (8 أحرف أو أكثر) — أو الاستمرار بالمبدئية.', '您用初始密码登录。可以设置自己的密码（至少 8 个字符）——也可以继续用初始密码。', '初期パスワードでログインしました。自分のパスワード（8文字以上）に変えるか、そのまま使い続けられます。', 'Bạn đăng nhập bằng mật khẩu ban đầu. Có thể đặt mật khẩu riêng (8 ký tự trở lên) — hoặc tiếp tục dùng mật khẩu cũ.', '초기 비밀번호로 로그인하셨습니다. 나만의 비밀번호(8자 이상)로 바꾸거나 그대로 쓰실 수 있습니다.'],
+'New password': ['Contraseña nueva', 'كلمة مرور جديدة', '新密码', '新しいパスワード', 'Mật khẩu mới', '새 비밀번호'],
+'Save password': ['Guardar contraseña', 'احفظ كلمة المرور', '保存密码', 'パスワードを保存', 'Lưu mật khẩu', '비밀번호 저장'],
+'Your password is saved.': ['Su contraseña quedó guardada.', 'تم حفظ كلمة المرور.', '密码已保存。', 'パスワードを保存しました。', 'Đã lưu mật khẩu.', '비밀번호가 저장되었습니다.'],
+'Set your own password': ['Cree su propia contraseña', 'عيّن كلمة مرور خاصة بك', '设置您自己的密码', '自分のパスワードを設定', 'Đặt mật khẩu riêng', '나만의 비밀번호 설정'],
+'You signed in with the starting password GrayCo gave you. Before you go on, pick your own password — 8 or more characters, not your first name. You will use it from now on.': ['Entró con la contraseña inicial que le dio GrayCo. Antes de seguir, escoja su propia contraseña — 8 caracteres o más, que no sea su nombre. La usará de ahora en adelante.', 'سجّلت الدخول بكلمة المرور المبدئية من GrayCo. قبل المتابعة، اختر كلمة مرور خاصة — 8 أحرف أو أكثر، وليست اسمك الأول. ستستخدمها من الآن فصاعدًا.', '您用 GrayCo 提供的初始密码登录。继续之前，请设置自己的密码——至少 8 个字符，不能是您的名字。以后都用这个密码。', 'GrayCo の初期パスワードでログインしました。続ける前に、自分のパスワード（8文字以上、お名前以外）を設定してください。今後はそれを使います。', 'Bạn đăng nhập bằng mật khẩu ban đầu GrayCo cấp. Trước khi tiếp tục, hãy đặt mật khẩu riêng — 8 ký tự trở lên, không phải tên bạn. Từ nay bạn sẽ dùng mật khẩu này.', 'GrayCo가 드린 초기 비밀번호로 로그인하셨습니다. 계속하기 전에 나만의 비밀번호(8자 이상, 이름 제외)를 정해 주세요. 앞으로 이 비밀번호를 사용합니다.'],
+'Type it again': ['Escríbala otra vez', 'اكتبها مرة أخرى', '再输入一次', 'もう一度入力', 'Nhập lại', '다시 입력'],
+'Save and continue': ['Guardar y continuar', 'احفظ وتابع', '保存并继续', '保存して続ける', 'Lưu và tiếp tục', '저장하고 계속'],
+'Use at least 8 characters.': ['Use al menos 8 caracteres.', 'استخدم 8 أحرف على الأقل.', '至少使用 8 个字符。', '8文字以上にしてください。', 'Dùng ít nhất 8 ký tự.', '8자 이상 입력하세요.'],
+'The two passwords do not match.': ['Las dos contraseñas no coinciden.', 'كلمتا المرور غير متطابقتين.', '两次输入的密码不一致。', '2つのパスワードが一致しません。', 'Hai mật khẩu không khớp.', '두 비밀번호가 일치하지 않습니다.'],
+'Pick a password that is not the starting one (not your first name).': ['Escoja una contraseña distinta de la inicial (que no sea su nombre).', 'اختر كلمة مرور غير المبدئية (ليست اسمك الأول).', '请设置与初始密码不同的密码（不能是您的名字）。', '初期パスワード（お名前）以外にしてください。', 'Chọn mật khẩu khác mật khẩu ban đầu (không phải tên bạn).', '초기 비밀번호(이름)가 아닌 비밀번호를 정하세요.'],
+"We can't reach GrayCo right now. You are still signed in — this page keeps trying by itself.": ['No podemos comunicarnos con GrayCo ahora. Usted sigue con su sesión iniciada — esta página lo sigue intentando sola.', 'تعذّر الاتصال بـ GrayCo الآن. ما زلت مسجّل الدخول — ستواصل هذه الصفحة المحاولة تلقائيًا.', '暂时连不上 GrayCo。您仍处于登录状态——页面会自动重试。', '今は GrayCo につながりません。ログインしたままです — このページが自動で再試行します。', 'Hiện không kết nối được GrayCo. Bạn vẫn đang đăng nhập — trang sẽ tự thử lại.', '지금은 GrayCo에 연결할 수 없습니다. 로그인은 유지됩니다 — 페이지가 자동으로 다시 시도합니다.'],
+'Language: {name}': ['Idioma: {name}', 'اللغة: {name}', '语言：{name}', '言語：{name}', 'Ngôn ngữ: {name}', '언어: {name}'],
+'Sign up for the GrayCo Portal': ['Regístrese en el Portal GrayCo', 'أنشئ حسابًا في بوابة GrayCo', '注册 GrayCo 门户', 'GrayCo ポータルに登録', 'Đăng ký Cổng GrayCo', 'GrayCo 포털 가입'],
+'I am a:': ['Soy:', 'أنا:', '我是：', '私は：', 'Tôi là:', '저는:'],
+'Customer': ['Cliente', 'عميل', '客户', 'お客様', 'Khách hàng', '고객'],
+'Subcontractor': ['Subcontratista', 'مقاول باطن', '分包商', '協力業者', 'Nhà thầu phụ', '협력업체'],
+'Supplier': ['Proveedor', 'مورّد', '供应商', '資材業者', 'Nhà cung cấp', '자재 공급업체'],
+'I already have an account — sign in': ['Ya tengo una cuenta — entrar', 'لدي حساب بالفعل — سجّل الدخول', '我已有账户——登录', 'アカウントがあります — ログイン', 'Tôi đã có tài khoản — đăng nhập', '이미 계정이 있습니다 — 로그인'],
+/* ── the app (home screen) steps ── */
+'Use GrayCo Portal like an app': ['Use el Portal GrayCo como una app', 'استخدم بوابة GrayCo كتطبيق', '像应用一样使用 GrayCo 门户', 'GrayCo ポータルをアプリのように使う', 'Dùng Cổng GrayCo như một ứng dụng', 'GrayCo 포털을 앱처럼 사용하기'],
+"Add it to your phone's home screen — then it opens with one tap, like an app. Nothing to download from a store.": ['Agréguelo a la pantalla de inicio — así se abre con un toque, como una app. No hay que descargar nada de una tienda.', 'أضفها إلى الشاشة الرئيسية لهاتفك — فتُفتح بنقرة واحدة كتطبيق. لا حاجة لتنزيل شيء من المتجر.', '把它添加到手机主屏幕——点一下就能打开，像应用一样。无需从应用商店下载。', 'スマホのホーム画面に追加すると、アプリのようにワンタップで開きます。ストアからのダウンロードは不要です。', 'Thêm vào màn hình chính — mở bằng một chạm như ứng dụng. Không cần tải từ cửa hàng.', '휴대폰 홈 화면에 추가하면 앱처럼 한 번에 열립니다. 스토어에서 받을 필요가 없습니다.'],
+'Android': ['Android', 'Android', 'Android', 'Android', 'Android', 'Android'],
+'Your phone': ['Su teléfono', 'هاتفك', '您的手机', 'お使いのスマホ', 'Điện thoại của bạn', '내 휴대폰'],
+'Open this page in': ['Abra esta página en', 'افتح هذه الصفحة في', '用以下浏览器打开此页面：', 'このページを次で開く：', 'Mở trang này bằng', '이 페이지를 다음에서 여세요:'],
+'Chrome': ['Chrome', 'Chrome', 'Chrome', 'Chrome', 'Chrome', 'Chrome'],
+'Safari': ['Safari', 'Safari', 'Safari', 'Safari', 'Safari', 'Safari'],
+'Tap the': ['Toque el', 'اضغط على', '点按', 'タップ：', 'Chạm vào', '누르기:'],
+'menu (top right).': ['menú (arriba a la derecha).', 'القائمة (أعلى اليمين).', '菜单（右上角）。', 'メニュー（右上）。', 'menu (góc trên bên phải).', '메뉴(오른쪽 위).'],
+'Tap': ['Toque', 'اضغط', '点按', 'タップ', 'Chạm', '누르기'],
+'Install app': ['Instalar app', 'تثبيت التطبيق', '安装应用', 'アプリをインストール', 'Cài đặt ứng dụng', '앱 설치'],
+'(or': ['(o', '(أو', '（或', '（または', '(hoặc', '(또는'],
+'Add to Home screen': ['Agregar a la pantalla de inicio', 'إضافة إلى الشاشة الرئيسية', '添加到主屏幕', 'ホーム画面に追加', 'Thêm vào màn hình chính', '홈 화면에 추가'],
+'Add to Home Screen': ['Agregar a inicio', 'إضافة إلى الشاشة الرئيسية', '添加到主屏幕', 'ホーム画面に追加', 'Thêm vào MH chính', '홈 화면에 추가'],
+'Install': ['Instalar', 'تثبيت', '安装', 'インストール', 'Cài đặt', '설치'],
+'. Done!': ['. ¡Listo!', '. تم!', '。完成！', '。完了！', '. Xong!', '. 완료!'],
+'iPhone / iPad': ['iPhone / iPad', 'iPhone / iPad', 'iPhone / iPad', 'iPhone / iPad', 'iPhone / iPad', 'iPhone / iPad'],
+'Share': ['Compartir', 'مشاركة', '分享', '共有', 'Chia sẻ', '공유'],
+'□↑ (at the bottom of Safari).': ['□↑ (abajo en Safari).', '□↑ (أسفل Safari).', '□↑（Safari 底部）。', '□↑（Safari の下部）。', '□↑ (ở cuối Safari).', '□↑(Safari 하단).'],
+'Scroll down and tap': ['Baje y toque', 'مرّر لأسفل واضغط', '向下滚动并点按', '下にスクロールしてタップ：', 'Cuộn xuống và chạm', '아래로 내려 누르기:'],
+'Add': ['Agregar', 'إضافة', '添加', '追加', 'Thêm', '추가'],
+'(top right). Done!': ['(arriba a la derecha). ¡Listo!', '(أعلى اليمين). تم!', '（右上角）。完成！', '（右上）。完了！', '(góc trên bên phải). Xong!', '(오른쪽 위). 완료!'],
+'Then open GrayCo from your home screen — it opens signed in.': ['Luego abra GrayCo desde la pantalla de inicio — se abre con su sesión iniciada.', 'ثم افتح GrayCo من الشاشة الرئيسية — سيفتح وأنت مسجّل الدخول.', '之后从主屏幕打开 GrayCo——会保持登录状态。', 'あとはホーム画面から GrayCo を開くだけ — ログインしたまま開きます。', 'Rồi mở GrayCo từ màn hình chính — đã đăng nhập sẵn.', '이제 홈 화면에서 GrayCo를 여세요 — 로그인된 상태로 열립니다.'],
+'How to add GrayCo Portal to your home screen': ['Cómo agregar el Portal GrayCo a la pantalla de inicio', 'طريقة إضافة بوابة GrayCo إلى الشاشة الرئيسية', '如何把 GrayCo 门户添加到主屏幕', 'GrayCo ポータルをホーム画面に追加する方法', 'Cách thêm Cổng GrayCo vào màn hình chính', 'GrayCo 포털을 홈 화면에 추가하는 방법'],
+/* ── request a change / new project ── */
+'For this job. Tell us what you would like changed; we will look at it and, if it changes the work, send you a change order to sign.': ['Para este trabajo. Díganos qué quiere cambiar; lo revisaremos y, si cambia el trabajo, le enviaremos una orden de cambio para firmar.', 'لهذا المشروع. أخبرنا بما تريد تغييره؛ سنراجعه، وإن غيّر العمل نرسل لك أمر تغيير للتوقيع.', '针对此工程。告诉我们您想改什么；我们会查看，如影响工程会发给您变更单签署。', 'この工事について。変更したい内容をお知らせください。確認のうえ、工事内容が変わる場合は変更注文書をお送りします。', 'Cho công trình này. Cho chúng tôi biết bạn muốn đổi gì; chúng tôi sẽ xem và, nếu thay đổi công việc, gửi lệnh thay đổi để bạn ký.', '이 공사에 대한 요청입니다. 바꾸고 싶은 내용을 알려 주시면 검토 후, 공사 내용이 바뀌면 서명할 변경 주문서를 보내 드립니다.'],
+'What do you want changed?': ['¿Qué quiere cambiar?', 'ماذا تريد أن تغيّر؟', '您想改什么？', '何を変更したいですか？', 'Bạn muốn thay đổi gì?', '무엇을 바꾸고 싶으신가요?'],
+'What would you like changed?': ['¿Qué le gustaría cambiar?', 'ما الذي تودّ تغييره؟', '您希望修改什么？', 'どこを変更したいですか？', 'Bạn muốn thay đổi điều gì?', '무엇을 바꾸고 싶으신가요?'],
+'Where in the home?': ['¿En qué parte de la casa?', 'أين في المنزل؟', '在房子的哪个位置？', '家のどの場所ですか？', 'Ở đâu trong nhà?', '집의 어느 곳인가요?'],
+'(optional)': ['(opcional)', '(اختياري)', '（可选）', '（任意）', '(không bắt buộc)', '(선택)'],
+'Photos or files': ['Fotos o archivos', 'صور أو ملفات', '照片或文件', '写真やファイル', 'Hình hoặc tệp', '사진 또는 파일'],
+'Add photos or a PDF': ['Agregar fotos o un PDF', 'أضف صورًا أو ملف PDF', '添加照片或 PDF', '写真や PDF を追加', 'Thêm hình hoặc PDF', '사진 또는 PDF 추가'],
+'Up to 4, 4 MB each (big photos are made smaller for you).': ['Hasta 4, de 4 MB cada uno (las fotos grandes se achican solas).', 'حتى 4 ملفات، 4 ميغابايت لكل منها (نصغّر الصور الكبيرة تلقائيًا).', '最多 4 个，每个 4 MB（大照片会自动压缩）。', '4つまで、各 4 MB（大きな写真は自動で小さくします）。', 'Tối đa 4 tệp, mỗi tệp 4 MB (hình lớn sẽ tự thu nhỏ).', '최대 4개, 각 4MB(큰 사진은 자동으로 줄여 드립니다).'],
+'How soon?': ['¿Qué tan pronto?', 'متى تحتاجه؟', '多快需要？', 'いつまでに？', 'Cần gấp không?', '얼마나 빨리?'],
+'Normal': ['Normal', 'عادي', '一般', '通常', 'Bình thường', '보통'],
+'Soon': ['Pronto', 'قريبًا', '尽快', 'なるべく早く', 'Sớm', '빨리'],
+'Emergency': ['Emergencia', 'طارئ', '紧急', '緊急', 'Khẩn cấp', '긴급'],
+'Best way to reach you': ['La mejor forma de contactarlo', 'أفضل طريقة للتواصل معك', '最佳联系方式', 'ご希望の連絡方法', 'Cách liên lạc tốt nhất', '연락 받기 좋은 방법'],
+'Best time, or a different number / e-mail (optional)': ['La mejor hora, u otro número / correo (opcional)', 'أفضل وقت، أو رقم / بريد آخر (اختياري)', '方便的时间，或其他号码 / 邮箱（可选）', 'ご都合のよい時間、別の番号・メール（任意）', 'Giờ thuận tiện, hoặc số / email khác (không bắt buộc)', '편한 시간, 또는 다른 번호/이메일(선택)'],
+'Send my request': ['Enviar mi solicitud', 'أرسل طلبي', '提交申请', '依頼を送る', 'Gửi yêu cầu', '요청 보내기'],
+'No prices or dates are promised here — your request goes to your GrayCo team. {n} requests left today.': ['Aquí no se prometen precios ni fechas — su solicitud va a su equipo de GrayCo. Le quedan {n} solicitudes hoy.', 'لا نَعِد هنا بأسعار أو مواعيد — يصل طلبك إلى فريقك في GrayCo. متبقٍّ اليوم {n} طلبات.', '这里不承诺价格或日期——您的申请会交给 GrayCo 团队。今天还可提交 {n} 次。', 'ここで価格や日程はお約束しません — 依頼は GrayCo のチームに届きます。本日あと {n} 件送れます。', 'Không hứa giá hay ngày ở đây — yêu cầu sẽ đến đội GrayCo. Hôm nay còn {n} yêu cầu.', '여기서는 가격이나 날짜를 약속하지 않습니다 — 요청은 GrayCo 팀에 전달됩니다. 오늘 {n}건 더 보낼 수 있습니다.'],
+'e.g. upstairs hall bathroom, back of the house': ['p. ej. baño del pasillo de arriba, parte de atrás de la casa', 'مثال: حمّام الممر في الطابق العلوي، خلف المنزل', '例如：楼上走廊卫生间、房子后面', '例：2階廊下のトイレ、家の裏側', 'vd. phòng tắm hành lang trên lầu, phía sau nhà', '예: 2층 복도 욕실, 집 뒤편'],
+'New work at one of your properties. Someone from our team will be with you shortly.': ['Trabajo nuevo en una de sus propiedades. Alguien de nuestro equipo se comunicará con usted pronto.', 'عمل جديد في أحد عقاراتك. سيتواصل معك أحد أفراد فريقنا قريبًا.', '在您的某处房产开展新工程。我们的团队会尽快与您联系。', 'お持ちの物件での新しい工事。担当者がすぐにご連絡します。', 'Công việc mới tại một bất động sản của bạn. Đội ngũ chúng tôi sẽ liên hệ sớm.', '보유하신 부동산의 새 공사입니다. 곧 담당자가 연락드립니다.'],
+'Property / address': ['Propiedad / dirección', 'العقار / العنوان', '房产 / 地址', '物件 / 住所', 'Bất động sản / địa chỉ', '부동산 / 주소'],
+'Not listed? Pick "A different address" and type it.': ['¿No aparece? Escoja "Otra dirección" y escríbala.', 'غير موجود؟ اختر «عنوان آخر» واكتبه.', '没有列出？选择“其他地址”并输入。', '一覧にない場合は「別の住所」を選んで入力してください。', 'Không có trong danh sách? Chọn "Địa chỉ khác" rồi nhập.', '목록에 없나요? "다른 주소"를 선택하고 입력하세요.'],
+'A different address': ['Otra dirección', 'عنوان آخر', '其他地址', '別の住所', 'Địa chỉ khác', '다른 주소'],
+'Type of work': ['Tipo de trabajo', 'نوع العمل', '工程类型', '工事の種類', 'Loại công việc', '공사 종류'],
+'Describe the project': ['Describa el proyecto', 'صِف المشروع', '描述项目', '工事の内容', 'Mô tả dự án', '공사 내용 설명'],
+'What do you need? (a few sentences is fine)': ['¿Qué necesita? (unas frases bastan)', 'ماذا تحتاج؟ (بضع جمل تكفي)', '您需要什么？（几句话即可）', 'ご希望の内容は？（数行で大丈夫です）', 'Bạn cần gì? (vài câu là được)', '무엇이 필요하신가요? (몇 문장이면 충분합니다)'],
+'e.g. {name}': ['p. ej. {name}', 'مثال: {name}', '例如：{name}', '例：{name}', 'vd. {name}', '예: {name}'],
+/* ── report an issue ── */
+'Add photos ({n}/{n2})': ['Agregar fotos ({n}/{n2})', 'أضف صورًا ({n}/{n2})', '添加照片（{n}/{n2}）', '写真を追加（{n}/{n2}）', 'Thêm hình ({n}/{n2})', '사진 추가 ({n}/{n2})'],
+'Water coming in right now or anything unsafe? Call our 24/7 emergency line {name}.': ['¿Está entrando agua ahora o hay algo peligroso? Llame a nuestra línea de emergencia 24/7 {name}.', 'هل تتسرب المياه الآن أو هناك خطر؟ اتصل بخط الطوارئ على مدار الساعة {name}.', '正在漏水或有安全隐患？请拨打我们的 24 小时紧急电话 {name}。', '今まさに水が入ってくる、または危険がある場合は、24時間緊急ダイヤル {name} へ。', 'Nước đang tràn vào hoặc có gì nguy hiểm? Gọi đường dây khẩn cấp 24/7 {name}.', '지금 물이 새거나 위험한 상황인가요? 24시간 긴급 전화 {name}로 연락하세요.'],
+'What is wrong, and where? (for example: a leak at the back bedroom ceiling)': ['¿Qué pasa y dónde? (por ejemplo: una gotera en el techo del cuarto de atrás)', 'ما المشكلة وأين؟ (مثال: تسرّب في سقف غرفة النوم الخلفية)', '出了什么问题，在哪里？（例如：后卧室天花板漏水）', 'どこで何が起きていますか？（例：奥の寝室の天井から雨漏り）', 'Có vấn đề gì, ở đâu? (ví dụ: dột ở trần phòng ngủ sau)', '어디에 어떤 문제가 있나요? (예: 뒤쪽 침실 천장 누수)'],
+'What is wrong': ['Qué pasa', 'ما المشكلة', '出了什么问题', '不具合の内容', 'Có vấn đề gì', '문제 내용'],
+'Send report': ['Enviar reporte', 'أرسل البلاغ', '提交报告', '報告を送る', 'Gửi báo cáo', '신고 보내기'],
+/* ── household add ── */
+'Mobile (if no e-mail)': ['Celular (si no tiene correo)', 'الجوال (إن لم يوجد بريد)', '手机（如无邮箱）', '携帯（メールがない場合）', 'Di động (nếu không có email)', '휴대폰(이메일이 없으면)'],
+'Their name': ['Su nombre', 'اسمه', '对方姓名', 'お名前', 'Tên của họ', '이름'],
+'E-mail (best)': ['Correo (mejor)', 'البريد الإلكتروني (الأفضل)', '邮箱（推荐）', 'メール（おすすめ）', 'Email (tốt nhất)', '이메일(권장)'],
+'Send invite': ['Enviar invitación', 'أرسل الدعوة', '发送邀请', '招待を送る', 'Gửi lời mời', '초대 보내기'],
+/* ── home record entry ── */
+'What is it?': ['¿Qué es?', 'ما هو؟', '是什么？', '何ですか？', 'Đây là gì?', '무엇인가요?'],
+'This is': ['Esto es', 'هذا', '这是', 'これは', 'Đây là', '이것은'],
+'Room or area': ['Cuarto o área', 'الغرفة أو المنطقة', '房间或区域', '部屋・場所', 'Phòng hoặc khu vực', '방 또는 구역'],
+'Product': ['Producto', 'المنتج', '产品', '製品', 'Sản phẩm', '제품'],
+'Brand': ['Marca', 'العلامة التجارية', '品牌', 'メーカー', 'Thương hiệu', '브랜드'],
+'Color name': ['Nombre del color', 'اسم اللون', '颜色名称', '色の名前', 'Tên màu', '색상 이름'],
+'Color code': ['Código del color', 'رمز اللون', '颜色代码', '色番号', 'Mã màu', '색상 코드'],
+'Finish': ['Acabado', 'التشطيب', '表面处理', '仕上げ', 'Hoàn thiện bề mặt', '마감'],
+'Notes': ['Notas', 'ملاحظات', '备注', 'メモ', 'Ghi chú', '메모'],
+'Add a photo': ['Agregar una foto', 'أضف صورة', '添加照片', '写真を追加', 'Thêm hình', '사진 추가'],
+'Up to 6 photos': ['Hasta 6 fotos', 'حتى 6 صور', '最多 6 张照片', '写真は6枚まで', 'Tối đa 6 hình', '사진 최대 6장'],
+'e.g. Kitchen, Living room, Front of house': ['p. ej. Cocina, Sala, Frente de la casa', 'مثال: المطبخ، غرفة المعيشة، واجهة المنزل', '例如：厨房、客厅、房屋正面', '例：キッチン、リビング、家の正面', 'vd. Bếp, Phòng khách, Mặt tiền', '예: 주방, 거실, 집 앞면'],
+'e.g. Duration shingles, LVP': ['p. ej. tejas Duration, piso LVP', 'مثال: ألواح Duration، أرضيات LVP', '例如：Duration 瓦片、LVP 地板', '例：Duration 屋根材、LVP 床材', 'vd. ngói Duration, sàn LVP', '예: Duration 슁글, LVP 바닥재'],
+'What we have now': ['Lo que tenemos ahora', 'الموجود حاليًا', '现有的', '今あるもの', 'Đang có', '현재 있는 것'],
+'What we may want': ['Lo que quizá queramos', 'ما قد نرغب فيه', '想要的', '検討中のもの', 'Có thể muốn', '원하는 것'],
+'What we used': ['Lo que usamos', 'ما استخدمناه', '我们使用的', '使用したもの', 'Những gì đã dùng', '사용한 것'],
+'Your Project Manager fills this in as the job goes — the materials and colors used on your home.': ['Su gerente de proyecto lo llena a medida que avanza el trabajo — los materiales y colores usados en su casa.', 'يملؤه مدير مشروعك مع تقدّم العمل — المواد والألوان المستخدمة في منزلك.', '项目经理会随工程进展填写——您家使用的材料和颜色。', '工事の進行に合わせて担当者が記入します — お住まいに使った素材と色です。', 'Quản lý dự án điền theo tiến độ — vật liệu và màu sắc đã dùng cho nhà bạn.', '공사가 진행되면서 프로젝트 매니저가 채웁니다 — 집에 사용한 자재와 색상입니다.'],
+'Warranties': ['Garantías', 'الضمانات', '保修', '保証', 'Bảo hành', '보증'],
+'Roof warranty — {n} years — starts when the job is complete': ['Garantía del techo — {n} años — empieza cuando se termina el trabajo', 'ضمان السقف — {n} سنوات — يبدأ عند اكتمال العمل', '屋顶保修——{n} 年——完工时开始', '屋根の保証 — {n} 年 — 工事完了時から', 'Bảo hành mái — {n} năm — bắt đầu khi hoàn thành', '지붕 보증 — {n}년 — 공사 완료 시 시작'],
+'Something missing or wrong? Tell your Project Manager or call GrayCo at {name}. This record stays here for as long as you own your home.': ['¿Falta algo o está mal? Dígaselo a su gerente de proyecto o llame a GrayCo al {name}. Este registro queda aquí mientras sea dueño de su casa.', 'هل هناك نقص أو خطأ؟ أخبر مدير مشروعك أو اتصل بـ GrayCo على {name}. يبقى هذا السجل هنا طوال ملكيتك للمنزل.', '有遗漏或错误？请告诉项目经理或致电 GrayCo {name}。只要您拥有这套房子，这份档案就会一直保留。', '抜けや間違いがあれば担当者に伝えるか、GrayCo（{name}）へお電話ください。この記録はお住まいである限りここに残ります。', 'Thiếu hoặc sai? Báo quản lý dự án hoặc gọi GrayCo {name}. Hồ sơ này lưu ở đây suốt thời gian bạn sở hữu nhà.', '빠졌거나 틀린 것이 있나요? 프로젝트 매니저에게 알리시거나 GrayCo {name}로 전화하세요. 이 기록은 집을 소유하시는 동안 여기에 남습니다.'],
+/* ── signing / crew results ── */
+'Send — I will not sign this': ['Enviar — No voy a firmar esto', 'إرسال — لن أوقّع هذا', '发送——我不签署', '送信 — 署名しません', 'Gửi — Tôi sẽ không ký', '보내기 — 서명하지 않겠습니다'],
+"You asked on {d} — your Project Manager will add your crew's contacts here.": ['Lo pidió el {d} — su gerente de proyecto agregará aquí los contactos de su equipo.', 'طلبت ذلك في {d} — سيضيف مدير مشروعك أرقام فريق العمل هنا.', '您已于 {d} 申请——项目经理会在这里添加施工人员的联系方式。', '{d} にお申し込み済み — 担当者がここに職人さんの連絡先を追加します。', 'Bạn đã yêu cầu ngày {d} — quản lý dự án sẽ thêm liên hệ của đội thợ ở đây.', '{d}에 요청하셨습니다 — 프로젝트 매니저가 여기에 작업팀 연락처를 추가합니다.'],
+"Sent — your Project Manager will add your crew's contacts here once approved.": ['Enviado — su gerente de proyecto agregará aquí los contactos de su equipo cuando lo apruebe.', 'تم الإرسال — سيضيف مدير مشروعك أرقام فريق العمل هنا بعد الموافقة.', '已发送——批准后项目经理会在这里添加施工人员的联系方式。', '送信しました — 承認後、担当者がここに職人さんの連絡先を追加します。', 'Đã gửi — quản lý dự án sẽ thêm liên hệ của đội thợ ở đây sau khi duyệt.', '보냈습니다 — 승인되면 프로젝트 매니저가 여기에 작업팀 연락처를 추가합니다.'],
+'Hide': ['Ocultar', 'إخفاء', '隐藏', '隠す', 'Ẩn', '숨기기'],
+'Thank you — you told us you paid {amt} by {x} on {name}. The office is confirming it; the invoice shows paid once it is confirmed.': ['Gracias — nos dijo que pagó {amt} con {x} el {name}. La oficina lo está confirmando; la factura aparece pagada cuando se confirme.', 'شكرًا — أخبرتنا أنك دفعت {amt} عن طريق {x} في {name}. يتحقق المكتب من ذلك؛ وستظهر الفاتورة مدفوعة بعد التأكيد.', '谢谢——您告诉我们已于 {name} 以{x}支付 {amt}。办公室正在确认；确认后发票会显示已付。', 'ありがとうございます — {name} に{x}で {amt} お支払いいただいたと承りました。事務所で確認中です。確認後、請求書が支払済みになります。', 'Cảm ơn — bạn cho biết đã trả {amt} bằng {x} ngày {name}. Văn phòng đang xác nhận; hóa đơn sẽ hiện đã trả sau khi xác nhận.', '감사합니다 — {name}에 {x}(으)로 {amt}을 결제하셨다고 알려 주셨습니다. 사무실에서 확인 중이며, 확인되면 청구서가 결제 완료로 표시됩니다.'],
+/* ── errors, checks and toasts ── */
+'No connection — check your signal and try again.': ['Sin conexión — revise su señal e intente otra vez.', 'لا يوجد اتصال — تحقّق من الإشارة وحاول مجددًا.', '没有网络——请检查信号后重试。', '接続できません — 電波を確認してもう一度お試しください。', 'Không có kết nối — kiểm tra sóng rồi thử lại.', '연결되지 않았습니다 — 신호를 확인하고 다시 시도하세요.'],
+'No connection — check your signal and try again, or call us at {name}.': ['Sin conexión — revise su señal e intente otra vez, o llámenos al {name}.', 'لا يوجد اتصال — تحقّق من الإشارة وحاول مجددًا، أو اتصل بنا على {name}.', '没有网络——请检查信号后重试，或致电 {name}。', '接続できません — 電波を確認して再度お試しいただくか、{name} へお電話ください。', 'Không có kết nối — kiểm tra sóng rồi thử lại, hoặc gọi {name}.', '연결되지 않았습니다 — 신호를 확인하고 다시 시도하시거나 {name}로 전화하세요.'],
+'No connection — try again, or call {name}.': ['Sin conexión — intente otra vez, o llame al {name}.', 'لا يوجد اتصال — حاول مجددًا، أو اتصل على {name}.', '没有网络——请重试，或致电 {name}。', '接続できません — もう一度お試しいただくか、{name} へお電話ください。', 'Không có kết nối — thử lại, hoặc gọi {name}.', '연결되지 않았습니다 — 다시 시도하시거나 {name}로 전화하세요.'],
+'That did not go through — please try again.': ['No se pudo enviar — intente otra vez.', 'لم تتم العملية — حاول مرة أخرى.', '没有成功——请重试。', 'うまく送れませんでした — もう一度お試しください。', 'Chưa gửi được — hãy thử lại.', '처리되지 않았습니다 — 다시 시도해 주세요.'],
+'That did not go through. Try again.': ['No se pudo enviar. Intente otra vez.', 'لم تتم العملية. حاول مرة أخرى.', '没有成功，请重试。', 'うまく送れませんでした。もう一度お試しください。', 'Chưa gửi được. Hãy thử lại.', '처리되지 않았습니다. 다시 시도하세요.'],
+'That did not go through — try again, or call {name}.': ['No se pudo enviar — intente otra vez, o llame al {name}.', 'لم تتم العملية — حاول مجددًا، أو اتصل على {name}.', '没有成功——请重试，或致电 {name}。', 'うまく送れませんでした — もう一度お試しいただくか、{name} へお電話ください。', 'Chưa gửi được — thử lại, hoặc gọi {name}.', '처리되지 않았습니다 — 다시 시도하시거나 {name}로 전화하세요.'],
+'Could not open it.': ['No se pudo abrir.', 'تعذّر فتحه.', '无法打开。', '開けませんでした。', 'Không mở được.', '열 수 없습니다.'],
+'Could not open it — call GrayCo {name}.': ['No se pudo abrir — llame a GrayCo {name}.', 'تعذّر فتحه — اتصل بـ GrayCo على {name}.', '无法打开——请致电 GrayCo {name}。', '開けませんでした — GrayCo（{name}）へお電話ください。', 'Không mở được — gọi GrayCo {name}.', '열 수 없습니다 — GrayCo {name}로 전화하세요.'],
+'Could not read that file.': ['No se pudo leer ese archivo.', 'تعذّرت قراءة هذا الملف.', '无法读取该文件。', 'そのファイルを読み込めませんでした。', 'Không đọc được tệp đó.', '파일을 읽을 수 없습니다.'],
+'Could not read that photo.': ['No se pudo leer esa foto.', 'تعذّرت قراءة هذه الصورة.', '无法读取该照片。', 'その写真を読み込めませんでした。', 'Không đọc được hình đó.', '사진을 읽을 수 없습니다.'],
+'Please wait a minute, then try again.': ['Espere un minuto y vuelva a intentarlo.', 'انتظر دقيقة ثم حاول مجددًا.', '请稍等一分钟再试。', '1分ほど待ってからもう一度お試しください。', 'Vui lòng đợi một phút rồi thử lại.', '1분 후에 다시 시도해 주세요.'],
+'Please type your full name.': ['Escriba su nombre completo.', 'يرجى كتابة اسمك الكامل.', '请输入您的全名。', 'フルネームを入力してください。', 'Vui lòng nhập họ và tên.', '성명을 입력해 주세요.'],
+'Please type your full name (letters only) to sign.': ['Escriba su nombre completo (solo letras) para firmar.', 'يرجى كتابة اسمك الكامل (أحرف فقط) للتوقيع.', '请输入全名（仅限字母）以签署。', '署名するにはフルネーム（文字のみ）を入力してください。', 'Vui lòng nhập họ và tên (chỉ chữ cái) để ký.', '서명하려면 성명(문자만)을 입력해 주세요.'],
+'Please tick the box to accept.': ['Marque la casilla para aceptar.', 'يرجى تحديد المربع للقبول.', '请勾选方框以接受。', '承諾するにはチェックを入れてください。', 'Vui lòng đánh dấu ô để chấp nhận.', '수락하려면 확인란을 선택해 주세요.'],
+'Please tick the box to agree.': ['Marque la casilla para aceptar.', 'يرجى تحديد المربع للموافقة.', '请勾选方框以同意。', '同意するにはチェックを入れてください。', 'Vui lòng đánh dấu ô để đồng ý.', '동의하려면 확인란을 선택해 주세요.'],
+'Please tick the box to approve.': ['Marque la casilla para aprobar.', 'يرجى تحديد المربع للاعتماد.', '请勾选方框以批准。', '承認するにはチェックを入れてください。', 'Vui lòng đánh dấu ô để duyệt.', '승인하려면 확인란을 선택해 주세요.'],
+'Please tick the box to confirm.': ['Marque la casilla para confirmar.', 'يرجى تحديد المربع للتأكيد.', '请勾选方框以确认。', '確認のためチェックを入れてください。', 'Vui lòng đánh dấu ô để xác nhận.', '확인란을 선택해 주세요.'],
+'Please tick the box to agree to do business electronically.': ['Marque la casilla para aceptar hacer trámites electrónicamente.', 'يرجى تحديد المربع للموافقة على التعامل إلكترونيًا.', '请勾选方框，同意以电子方式办理。', '電子的な手続きに同意するにはチェックを入れてください。', 'Vui lòng đánh dấu ô để đồng ý giao dịch điện tử.', '전자 방식 거래에 동의하려면 확인란을 선택해 주세요.'],
+'Please tick the box to agree to do business electronically, then sign.': ['Marque la casilla para aceptar hacer trámites electrónicamente y luego firme.', 'يرجى تحديد المربع للموافقة على التعامل إلكترونيًا ثم التوقيع.', '请勾选方框同意以电子方式办理，然后签署。', '電子的な手続きに同意するチェックを入れてから署名してください。', 'Vui lòng đánh dấu ô đồng ý giao dịch điện tử, rồi ký.', '전자 방식 거래 동의란을 선택한 후 서명해 주세요.'],
+'Please tick the box to confirm you received the Notice of Cancellation.': ['Marque la casilla para confirmar que recibió el Aviso de Cancelación.', 'يرجى تحديد المربع لتأكيد استلامك إشعار الإلغاء.', '请勾选方框，确认您已收到取消通知。', '解約通知を受け取ったことを確認するチェックを入れてください。', 'Vui lòng đánh dấu ô xác nhận đã nhận Thông báo hủy.', '해약 통지서를 받았음을 확인하는 확인란을 선택해 주세요.'],
+'Please tell your Project Manager why in a few words, then send.': ['Dígale a su gerente de proyecto por qué en pocas palabras y envíelo.', 'يرجى إخبار مدير مشروعك بالسبب بكلمات قليلة ثم الإرسال.', '请用几句话告诉项目经理原因，然后发送。', '理由をひとこと担当者に書いてから送信してください。', 'Vui lòng cho quản lý dự án biết lý do vài chữ, rồi gửi.', '프로젝트 매니저에게 이유를 짧게 적은 후 보내 주세요.'],
+'Please tell your Project Manager why in a few words, then tap Send.': ['Dígale a su gerente de proyecto por qué en pocas palabras y toque Enviar.', 'يرجى إخبار مدير مشروعك بالسبب بكلمات قليلة ثم الضغط على «إرسال».', '请用几句话告诉项目经理原因，然后点“发送”。', '理由をひとこと担当者に書いてから「送信」を押してください。', 'Vui lòng cho quản lý dự án biết lý do vài chữ, rồi chạm Gửi.', '프로젝트 매니저에게 이유를 짧게 적은 후 보내기를 눌러 주세요.'],
+'Please enter the 10-digit mobile number for texts, or leave the text-message box unticked.': ['Escriba el número de celular de 10 dígitos para mensajes de texto, o deje sin marcar la casilla de mensajes.', 'يرجى إدخال رقم الجوال المكوّن من 10 أرقام للرسائل النصية، أو اترك مربع الرسائل دون تحديد.', '请输入用于短信的 10 位手机号，或不要勾选短信方框。', 'ショートメール用の10桁の携帯番号を入力するか、チェックを外してください。', 'Vui lòng nhập số di động 10 số để nhận tin nhắn, hoặc bỏ chọn ô tin nhắn.', '문자 받을 10자리 휴대폰 번호를 입력하거나 문자 확인란을 비워 두세요.'],
+'Please enter the 10-digit mobile number for texts, or leave the offers box unticked.': ['Escriba el número de celular de 10 dígitos para mensajes de texto, o deje sin marcar la casilla de ofertas.', 'يرجى إدخال رقم الجوال المكوّن من 10 أرقام للرسائل النصية، أو اترك مربع العروض دون تحديد.', '请输入用于短信的 10 位手机号，或不要勾选优惠方框。', 'ショートメール用の10桁の携帯番号を入力するか、お得情報のチェックを外してください。', 'Vui lòng nhập số di động 10 số để nhận tin nhắn, hoặc bỏ chọn ô ưu đãi.', '문자 받을 10자리 휴대폰 번호를 입력하거나 혜택 확인란을 비워 두세요.'],
+'Please add their phone or e-mail.': ['Agregue su teléfono o correo.', 'يرجى إضافة هاتفه أو بريده.', '请添加对方的电话或邮箱。', '電話番号かメールを入力してください。', 'Vui lòng thêm số điện thoại hoặc email của họ.', '전화번호나 이메일을 추가해 주세요.'],
+"Please add your friend's name.": ['Agregue el nombre de su amigo.', 'يرجى إضافة اسم صديقك.', '请添加朋友的姓名。', 'お友だちのお名前を入力してください。', 'Vui lòng thêm tên người bạn.', '친구 이름을 추가해 주세요.'],
+'Please add a phone number or an e-mail so your Project Manager can reach them.': ['Agregue un teléfono o un correo para que su gerente de proyecto pueda contactarlos.', 'يرجى إضافة رقم هاتف أو بريد ليتمكن مدير مشروعك من التواصل معه.', '请添加电话或邮箱，方便项目经理联系对方。', '担当者が連絡できるよう、電話番号かメールを入力してください。', 'Vui lòng thêm số điện thoại hoặc email để quản lý dự án liên lạc.', '프로젝트 매니저가 연락할 수 있도록 전화번호나 이메일을 추가해 주세요.'],
+'Your sign-in has expired. Sign in again.': ['Su sesión venció. Entre otra vez.', 'انتهت صلاحية تسجيل دخولك. سجّل الدخول مرة أخرى.', '登录已过期，请重新登录。', 'ログインの有効期限が切れました。もう一度ログインしてください。', 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.', '로그인이 만료되었습니다. 다시 로그인하세요.'],
+'This was already done — reload the page.': ['Esto ya se hizo — vuelva a cargar la página.', 'تم هذا بالفعل — أعد تحميل الصفحة.', '这已经完成了——请刷新页面。', 'すでに完了しています — ページを再読み込みしてください。', 'Việc này đã xong — hãy tải lại trang.', '이미 처리되었습니다 — 페이지를 새로 고치세요.'],
+'That invoice is not in your portal.': ['Esa factura no está en su portal.', 'هذه الفاتورة ليست في بوابتك.', '该发票不在您的门户中。', 'その請求書はポータルにありません。', 'Hóa đơn đó không có trong cổng của bạn.', '그 청구서는 포털에 없습니다.'],
+'That paper is not on your job.': ['Ese documento no es de su trabajo.', 'هذا المستند ليس ضمن مشروعك.', '该文件不属于您的工程。', 'その書類はこの工事のものではありません。', 'Giấy tờ đó không thuộc công trình của bạn.', '그 서류는 이 공사의 것이 아닙니다.'],
+'We could not save it just now. Please try again in a minute.': ['No pudimos guardarlo ahora. Intente otra vez en un minuto.', 'تعذّر الحفظ الآن. حاول مجددًا بعد دقيقة.', '暂时无法保存，请一分钟后重试。', '今は保存できませんでした。1分後にもう一度お試しください。', 'Chưa lưu được. Vui lòng thử lại sau một phút.', '지금은 저장할 수 없습니다. 1분 후 다시 시도해 주세요.'],
+'This is a preview — only the customer can do this from their own portal.': ['Esto es una vista previa — solo el cliente puede hacerlo desde su propio portal.', 'هذه معاينة — لا يمكن ذلك إلا للعميل من بوابته.', '这是预览——只有客户本人能在自己的门户中操作。', 'これはプレビューです — お客様ご本人のポータルからのみ操作できます。', 'Đây là bản xem trước — chỉ khách hàng mới làm được từ cổng của mình.', '미리보기입니다 — 고객 본인의 포털에서만 할 수 있습니다.'],
+'Saved': ['Guardado', 'تم الحفظ', '已保存', '保存しました', 'Đã lưu', '저장됨'],
+'Sent to GrayCo': ['Enviado a GrayCo', 'أُرسل إلى GrayCo', '已发送给 GrayCo', 'GrayCo に送信しました', 'Đã gửi cho GrayCo', 'GrayCo에 보냈습니다'],
+'Sent — thank you!': ['Enviado — ¡gracias!', 'تم الإرسال — شكرًا لك!', '已发送——谢谢！', '送信しました — ありがとうございます！', 'Đã gửi — cảm ơn bạn!', '보냈습니다 — 감사합니다!'],
+'Thank you — your Project Manager has it.': ['Gracias — ya lo tiene su gerente de proyecto.', 'شكرًا — وصل إلى مدير مشروعك.', '谢谢——项目经理已收到。', 'ありがとうございます — 担当者に届きました。', 'Cảm ơn — quản lý dự án đã nhận được.', '감사합니다 — 프로젝트 매니저에게 전달되었습니다.'],
+'Your request was sent.': ['Su solicitud fue enviada.', 'تم إرسال طلبك.', '您的申请已提交。', '依頼を送信しました。', 'Đã gửi yêu cầu của bạn.', '요청을 보냈습니다.'],
+'Request sent': ['Solicitud enviada', 'تم إرسال الطلب', '申请已提交', '依頼を送信しました', 'Đã gửi yêu cầu', '요청을 보냈습니다'],
+'Uploading…': ['Subiendo…', 'جارٍ الرفع…', '正在上传…', 'アップロード中…', 'Đang tải lên…', '업로드 중…'],
+'Photo added': ['Foto agregada', 'أُضيفت الصورة', '照片已添加', '写真を追加しました', 'Đã thêm hình', '사진을 추가했습니다'],
+'That file is too big (4 MB at most).': ['Ese archivo es demasiado grande (4 MB como máximo).', 'هذا الملف كبير جدًا (4 ميغابايت كحد أقصى).', '文件太大（最多 4 MB）。', 'ファイルが大きすぎます（最大 4 MB）。', 'Tệp quá lớn (tối đa 4 MB).', '파일이 너무 큽니다(최대 4MB).'],
+/* ── status words the server sends ── */
+'Pending': ['Pendiente', 'قيد الانتظار', '待处理', '保留中', 'Đang chờ', '대기 중'],
+'Approved': ['Aprobado', 'معتمد', '已批准', '承認済み', 'Đã duyệt', '승인됨'],
+'Waiting': ['En espera', 'في الانتظار', '等待中', '待機中', 'Đang chờ', '대기 중'],
+'New': ['Nuevo', 'جديد', '新', '新規', 'Mới', '신규'],
+'Open now': ['Abrir ahora', 'افتح الآن', '立即打开', '今すぐ開く', 'Mở ngay', '지금 열기'],
+'Turn on notifications': ['Activar notificaciones', 'تفعيل الإشعارات', '开启通知', '通知をオンにする', 'Bật thông báo', '알림 켜기'],
+'Notifications are on': ['Las notificaciones están activadas', 'الإشعارات مفعّلة', '通知已开启', '通知はオンです', 'Đã bật thông báo', '알림이 켜져 있습니다'],
+'Make GrayCo Portal an app?': ['¿Convertir el Portal GrayCo en una app?', 'هل تريد جعل بوابة GrayCo تطبيقًا؟', '把 GrayCo 门户变成应用？', 'GrayCo ポータルをアプリにしますか？', 'Biến Cổng GrayCo thành ứng dụng?', 'GrayCo 포털을 앱으로 만들까요?'],
+'Your schedule — next 2 weeks': ['Su calendario — próximas 2 semanas', 'جدولك — الأسبوعان القادمان', '您的日程——未来两周', 'スケジュール — 今後2週間', 'Lịch của bạn — 2 tuần tới', '일정 — 앞으로 2주'],
+'Estimated completion': ['Terminación estimada', 'الإنجاز المتوقع', '预计完工', '完了予定', 'Dự kiến hoàn thành', '완료 예정'],
+'Estimated completion: {d}': ['Terminación estimada: {d}', 'الإنجاز المتوقع: {d}', '预计完工：{d}', '完了予定：{d}', 'Dự kiến hoàn thành: {d}', '완료 예정: {d}'],
+'Next step': ['Siguiente paso', 'الخطوة التالية', '下一步', '次のステップ', 'Bước tiếp theo', '다음 단계'],
+'Next step: {x}': ['Siguiente paso: {x}', 'الخطوة التالية: {x}', '下一步：{x}', '次のステップ：{x}', 'Bước tiếp theo: {x}', '다음 단계: {x}'],
+'Tentative': ['Tentativo', 'مبدئي', '暂定', '仮', 'Dự kiến', '잠정'],
+'Ask for a different day': ['Pedir otro día', 'اطلب يومًا آخر', '申请改期', '別の日を希望', 'Xin đổi ngày khác', '다른 날 요청'],
+'Your Superintendent': ['Su supervisor de obra', 'مشرف الموقع', '您的现场主管', '現場監督', 'Giám sát công trình', '현장 감독'],
+'Work phone': ['Teléfono del trabajo', 'هاتف العمل', '工作电话', '仕事用電話', 'Điện thoại công việc', '업무 전화'],
+'Work e-mail': ['Correo del trabajo', 'بريد العمل', '工作邮箱', '仕事用メール', 'Email công việc', '업무 이메일'],
+'One moment…': ['Un momento…', 'لحظة من فضلك…', '请稍候…', '少々お待ちください…', 'Chờ một chút…', '잠시만요…'],
+'balance {amt}': ['saldo {amt}', 'الرصيد {amt}', '余额 {amt}', '残高 {amt}', 'số dư {amt}', '잔액 {amt}'],
+/* ── home record & selections (homesel-portal.js) ── */
+'{n} waiting for your OK': ['{n} esperando su aprobación', '{n} بانتظار موافقتك', '{n} 项等您确认', '{n} 件があなたの OK 待ち', '{n} mục chờ bạn đồng ý', '{n}건 확인 대기'],
+'Please choose / please OK': ['Por favor elija / apruebe', 'يرجى الاختيار / الموافقة', '请选择 / 请确认', '選んでください / OK をお願いします', 'Vui lòng chọn / đồng ý', '선택 / 확인해 주세요'],
+'OK this one': ['Apruebo este', 'أوافق على هذا', '就选这个', 'これで OK', 'Đồng ý cái này', '이것으로 확인'],
+'Question': ['Pregunta', 'سؤال', '提问', '質問', 'Câu hỏi', '질문'],
+'Ask your project team about these choices': ['Pregunte a su equipo sobre estas opciones', 'اسأل فريق مشروعك عن هذه الخيارات', '就这些选项询问您的项目团队', 'この選択肢についてチームに質問する', 'Hỏi đội dự án về các lựa chọn này', '이 선택지에 대해 프로젝트 팀에 질문하기'],
+'You chose this': ['Usted eligió este', 'اخترت هذا', '您选了这个', 'これを選びました', 'Bạn đã chọn cái này', '이것을 선택하셨습니다'],
+'Thank you — your choice is recorded.': ['Gracias — su elección quedó registrada.', 'شكرًا — تم تسجيل اختيارك.', '谢谢——您的选择已记录。', 'ありがとうございます — 選択を記録しました。', 'Cảm ơn — lựa chọn của bạn đã được ghi lại.', '감사합니다 — 선택이 기록되었습니다.'],
+'Sent — your project team will answer here.': ['Enviado — su equipo le responderá aquí.', 'تم الإرسال — سيجيبك فريق مشروعك هنا.', '已发送——项目团队会在这里回复。', '送信しました — チームがここで回答します。', 'Đã gửi — đội dự án sẽ trả lời tại đây.', '보냈습니다 — 프로젝트 팀이 여기서 답변합니다.'],
+'Your name': ['Su nombre', 'اسمك', '您的姓名', 'お名前', 'Tên của bạn', '이름'],
+'Saved.': ['Guardado.', 'تم الحفظ.', '已保存。', '保存しました。', 'Đã lưu.', '저장되었습니다.'],
+'No connection — please try again.': ['Sin conexión — intente de nuevo.', 'لا يوجد اتصال — حاول مرة أخرى.', '没有网络——请重试。', '接続できません — もう一度お試しください。', 'Không có kết nối — hãy thử lại.', '연결되지 않았습니다 — 다시 시도해 주세요.'],
+'All': ['Todo', 'الكل', '全部', 'すべて', 'Tất cả', '전체'],
+'Added by you': ['Agregado por usted', 'أضفته أنت', '您添加的', 'あなたが追加', 'Bạn đã thêm', '내가 추가함'],
+'Approved by {name}': ['Aprobado por {name}', 'اعتمده {name}', '由 {name} 确认', '{name} が承認', '{name} đã duyệt', '{name} 승인'],
+'Please choose by {d}': ['Por favor elija antes del {d}', 'يرجى الاختيار قبل {d}', '请在 {d} 前选择', '{d} までにお選びください', 'Vui lòng chọn trước {d}', '{d}까지 선택해 주세요'],
+'Price': ['Precio', 'السعر', '价格', '価格', 'Giá', '가격'],
+'Removed from your list.': ['Quitado de su lista.', 'أُزيل من قائمتك.', '已从您的列表中移除。', 'リストから削除しました。', 'Đã gỡ khỏi danh sách.', '목록에서 삭제했습니다.'],
+'Remove from my list': ['Quitar de mi lista', 'إزالة من قائمتي', '从我的列表中移除', 'リストから削除', 'Gỡ khỏi danh sách', '내 목록에서 삭제'],
+'View photo': ['Ver foto', 'عرض الصورة', '查看照片', '写真を見る', 'Xem hình', '사진 보기'],
+'Edit': ['Editar', 'تعديل', '编辑', '編集', 'Sửa', '수정'],
+'See the product': ['Ver el producto', 'عرض المنتج', '查看产品', '製品を見る', 'Xem sản phẩm', '제품 보기'],
+'We may want': ['Quizá queramos', 'قد نرغب فيه', '可能想要', '検討中', 'Có thể muốn', '원할 수도 있음'],
+'Selected for a job': ['Elegido para un trabajo', 'مختار لمشروع', '已选用于工程', '工事用に選択済み', 'Đã chọn cho công trình', '공사용으로 선택됨'],
+'Selected for {name}': ['Elegido para {name}', 'مختار لـ {name}', '已选用于 {name}', '{name} 用に選択済み', 'Đã chọn cho {name}', '{name}용으로 선택됨'],
+'Floors': ['Pisos', 'الأرضيات', '地板', '床', 'Sàn', '바닥'],
+'Paint / walls': ['Pintura / paredes', 'الدهان / الجدران', '油漆 / 墙面', '塗装 / 壁', 'Sơn / tường', '도장 / 벽'],
+'Trim': ['Molduras', 'الحواف', '装饰线条', '見切り・巾木', 'Nẹp viền', '몰딩'],
+'Ceilings': ['Techos interiores', 'الأسقف الداخلية', '天花板', '天井', 'Trần nhà', '천장'],
+'Siding': ['Revestimiento', 'الكسوة الخارجية', '外墙板', '外壁材', 'Ốp tường ngoài', '외벽 사이딩'],
+'Backsplash / tile': ['Salpicadero / azulejo', 'بلاط الجدار / البلاط', '防溅墙 / 瓷砖', 'キッチンパネル / タイル', 'Ốp bếp / gạch', '백스플래시 / 타일'],
+'Plumbing fixtures': ['Accesorios de plomería', 'تجهيزات السباكة', '卫浴洁具', '水まわり設備', 'Thiết bị vệ sinh', '배관 설비'],
+'Lighting': ['Iluminación', 'الإضاءة', '照明', '照明', 'Chiếu sáng', '조명'],
+'Hardware': ['Herrajes', 'المقابض والإكسسوارات', '五金件', '金物', 'Phụ kiện kim khí', '철물'],
+'Appliances': ['Electrodomésticos', 'الأجهزة المنزلية', '家电', '家電', 'Thiết bị gia dụng', '가전제품'],
+'Windows / doors': ['Ventanas / puertas', 'النوافذ / الأبواب', '门窗', '窓 / ドア', 'Cửa sổ / cửa ra vào', '창문 / 문'],
+/* ── selections / choices / needs / claim cards (shared words) ── */
+'Your selections': ['Sus selecciones', 'اختياراتك', '您的选材', '仕様の選択', 'Lựa chọn của bạn', '선택 사항'],
+'Choices for your project': ['Opciones para su proyecto', 'خيارات مشروعك', '项目选项', 'プロジェクトの選択肢', 'Lựa chọn cho dự án', '프로젝트 선택 사항'],
+'Needs you': ['Lo necesitamos', 'بانتظارك', '需要您处理', 'ご対応ください', 'Cần bạn', '확인 필요'],
+'Your insurance claim': ['Su reclamo de seguro', 'مطالبة التأمين الخاصة بك', '您的保险理赔', '保険請求', 'Yêu cầu bảo hiểm của bạn', '보험 청구'],
+'Leave a review': ['Deje una reseña', 'اترك تقييمًا', '写评价', 'レビューを書く', 'Để lại đánh giá', '리뷰 남기기'],
+'Maintenance plans': ['Planes de mantenimiento', 'خطط الصيانة', '保养计划', 'メンテナンスプラン', 'Gói bảo trì', '유지보수 플랜'],
+'This document is in English.': ['Este documento está en inglés.', 'هذا المستند باللغة الإنجليزية.', '此文件为英文。', 'この書類は英語です。', 'Tài liệu này bằng tiếng Anh.', '이 문서는 영어로 되어 있습니다.']
+};
+/* ═══ the engine ═══════════════════════════════════════════════════════════════════════════════════════════════════════
+   How it works: the portal's code keeps writing English (or its own Spanish). This file looks at every text the page shows
+   (text, placeholder, title, aria-label) and, for another language, puts the dictionary's words in its place — the English is
+   kept on the element, so switching back (or to another language) is exact. A text that is not in the dictionary stays as it is
+   (names, addresses, job names, messages people wrote are never translated). Dates and dollar amounts in a text are re-written
+   with Intl in the chosen language (amounts stay US dollars). Legal and contract text is never translated: those blocks carry a
+   small note "This document is in English." in the chosen language. Subs (the partner portal) keep portal-app.js's own EN / ES. */
+var LANGS = [
+  { c: 'en', n: 'English', loc: 'en-US' },
+  { c: 'es', n: 'Español', loc: 'es-US' },
+  { c: 'ar', n: 'العربية', loc: 'ar-u-nu-latn', rtl: true },
+  { c: 'zh', n: '中文（简体）', loc: 'zh-CN' },
+  { c: 'ja', n: '日本語', loc: 'ja-JP' },
+  { c: 'vi', n: 'Tiếng Việt', loc: 'vi-VN' },
+  { c: 'ko', n: '한국어', loc: 'ko-KR' }
+];
+var COL = { es: 0, ar: 1, zh: 2, ja: 3, vi: 4, ko: 5 };
+var KEY = 'gc_portal_lang';
+/* legal / contract blocks: never translated; the note goes in front of them */
+var LEGAL = '[data-gc-esign],[data-gc-cancel],[data-gc-cancel-copy],label.sel-agree,[data-i18n-legal]';
+var SKIP = 'script,style,noscript,template,textarea,code,pre,[contenteditable="true"],[data-i18n-skip],[translate="no"],.gc-i18n-menu,#jobName,#gcPreviewBar,' + LEGAL;
+var ATTRS = ['placeholder', 'title', 'aria-label'];
+
+function ls(k, v){ try { if (v === undefined) return localStorage.getItem(k) || ''; if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { return ''; } return ''; }
+function byCode(c){ for (var i = 0; i < LANGS.length; i++) if (LANGS[i].c === c) return LANGS[i]; return null; }
+function fromBrowser(){
+  var list = []; try { list = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || '']); } catch (e) {}
+  for (var i = 0; i < list.length; i++) { var p = String(list[i] || '').toLowerCase().split(/[-_]/)[0]; if (byCode(p)) return p; }
+  return 'en';
+}
+function first(){
+  var s = ls(KEY); if (byCode(s)) return s;
+  if (ls('gc_lang') === 'es') return 'es';   /* chosen with the old EN / ES button */
+  return fromBrowser();
+}
+var LANG = first(), PARTNER = false, MISS = {}, HOOKS = [];
+
+/* ── the dictionary, compiled: exact keys + templates ({x} words, translated too · {name} kept as is · {n} a number · {d} a date · {amt} money) ── */
+var EX = {}, TPL = [];
+var MON = 'Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?';
+var WD = '(?:(?:Mon|Tue|Tues|Wed|Thu|Thur|Thurs|Fri|Sat|Sun)(?:day|sday|nesday|urday)?,? )?';
+var DATE_SRC = WD + '(?:' + MON + ')\\.? \\d{1,2}(?:st|nd|rd|th)?(?:,? \\d{4})?(?:(?:,| at)? \\d{1,2}(?::\\d{2})? ?[AaPp]\\.?[Mm]\\.?)?';
+var DATE_T = '(?:' + DATE_SRC + '|\\d{4}-\\d{2}-\\d{2})';   /* a {d} in a pattern also takes 2027-01-08 */
+var MONEY_SRC = '[−-]?\\$ ?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?';
+var NUM_SRC = '\\d[\\d,]*(?:\\.\\d+)?';
+function esc(s){ return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+function compile(){
+  Object.keys(D).forEach(function(k){
+    var v = D[k]; if (!Array.isArray(v)) return;
+    if (/\{(x|name|n|d|amt)\d?\}/.test(k)) {
+      var names = [], src = esc(k).replace(/\\\{(x|name|n|d|amt)(\d?)\\\}/g, function(m, t, d2){ names.push(t + d2);
+        return t === 'n' ? '(' + NUM_SRC + ')' : t === 'd' ? '(' + DATE_T + ')' : t === 'amt' ? '(' + MONEY_SRC + ')' : '(.+?)'; });
+      TPL.push({ k: k, re: new RegExp('^' + src + '$'), names: names, v: v, len: k.replace(/\{[a-z]+\d?\}/g, '').length });
+    } else EX[k] = v;
+  });
+  TPL.sort(function(a, b){ return b.len - a.len; });
+}
+
+/* ── Intl: dates, money, numbers in the chosen language ── */
+function loc(){ var L = byCode(LANG); return L ? L.loc : 'en-US'; }
+var MI = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+function iso(t){ return LANG === 'ar' ? '\u2066' + t + '\u2069' : t; }   /* Arabic: a number / amount / date reads left to right inside the line */
+function money(n, opt){
+  try { return iso(new Intl.NumberFormat(loc(), Object.assign({ style: 'currency', currency: 'USD' }, opt || {})).format(Number(n) || 0)); }
+  catch (e) { return '$' + (Number(n) || 0).toFixed(2); }
+}
+function num(n){ try { return iso(new Intl.NumberFormat(loc()).format(Number(n) || 0)); } catch (e) { return String(n); } }
+function date(d, opt){
+  if (!(d instanceof Date)) { d = new Date(String(d || '').length === 10 ? d + 'T12:00:00' : d); }
+  if (isNaN(d)) return '';
+  try { return iso(d.toLocaleDateString(loc(), opt || { month: 'short', day: 'numeric', year: 'numeric' })); } catch (e) { return d.toDateString(); }
+}
+function dateTime(d, opt){
+  if (!(d instanceof Date)) d = new Date(d); if (isNaN(d)) return '';
+  try { return iso(d.toLocaleString(loc(), opt || { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })); } catch (e) { return d.toString(); }
+}
+function fmtDate(s){
+  var q = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); if (q) return date(new Date(+q[1], +q[2] - 1, +q[3], 12));
+  var m = new RegExp('^(' + WD.replace(/\?$/, '') + ')?(' + MON + ')\\.? (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?(?:(?:,| at)? (\\d{1,2})(?::(\\d{2}))? ?([AaPp])\\.?[Mm]\\.?)?$').exec(s);
+  if (!m) return s;
+  var mo = MI[m[2].slice(0, 3).toLowerCase()], y = m[4] ? +m[4] : new Date().getFullYear(), hh = m[5] ? +m[5] % 12 + (/p/i.test(m[7]) ? 12 : 0) : 12;
+  var d = new Date(y, mo, +m[3], hh, m[6] ? +m[6] : 0), o = { month: 'short', day: 'numeric' };
+  if (m[4]) o.year = 'numeric'; if (m[1]) o.weekday = 'short'; if (m[5]) { o.hour = 'numeric'; o.minute = '2-digit'; }
+  try { return iso(d.toLocaleString(loc(), o)); } catch (e) { return s; }
+}
+function fmtMoney(s){
+  var neg = /^[−-]/.test(s), v = parseFloat(s.replace(/[^0-9.]/g, '')); if (isNaN(v)) return s;
+  var dec = /\.\d/.test(s);
+  return money(neg ? -v : v, dec ? null : { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+}
+var RE_FMT = new RegExp('(' + MONEY_SRC + ')|(\\b' + DATE_SRC + ')(?![\\w])', 'g');
+function fmtAll(s){
+  if (LANG === 'en' || !/\$|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/.test(s)) return s;
+  return s.replace(RE_FMT, function(m, mo, dt){ return mo ? fmtMoney(mo) : fmtDate(dt); });
+}
+
+/* ── one text → the chosen language (null: not in the dictionary) ── */
+function col(v){ var i = COL[LANG]; return v && i != null && v[i] ? v[i] : null; }
+var LEAD = /^[\s\u00a0]*(?:(?:[\u2190-\u2BFF\u2700-\u27BF\u2300-\u23FF\u2600-\u26FF\u3000-\u303F\uFE0F\u200d\u20E3＋✓✔✕×➕›‹•·→←↩↪#]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|\uD83E[\uDC00-\uDFFF])[\s\u00a0]*)+/;
+var TAIL = /[\s\u00a0]*(?:[:：.…!?›»→)]|\s)*$/;
+function exact(s){
+  var v = col(EX[s]); if (v != null) return v;
+  var c = s.replace(/\u2019/g, "'"); if (c !== s) { v = col(EX[c]); if (v != null) return v; }
+  return null;
+}
+function tpl(s, depth){
+  for (var i = 0; i < TPL.length; i++) {
+    var T = TPL[i], m = T.re.exec(s); if (!m) continue;
+    var out = col(T.v); if (out == null) continue;
+    out = out.replace(/\{(x|name|n|d|amt)(\d?)\}/g, function(all, t, d2){
+      var idx = T.names.indexOf(t + d2); if (idx < 0) return all;
+      var val = m[idx + 1] == null ? '' : m[idx + 1];
+      if (t === 'n') return num(val.replace(/,/g, ''));
+      if (t === 'd') return fmtDate(val);
+      if (t === 'amt') return fmtMoney(val);
+      if (t === 'x') return depth < 3 ? (one(val, depth + 1) || fmtAll(val)) : val;
+      return fmtAll(val);
+    });
+    return out;
+  }
+  return null;
+}
+/* the core of a text: leading emoji / symbols and a trailing colon or dots stay where they are */
+function core(s, depth){
+  s = s.replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"');
+  var v = exact(s); if (v != null) return v;
+  var lead = (LEAD.exec(s) || [''])[0], rest = s.slice(lead.length), tail = (TAIL.exec(rest) || [''])[0], mid = rest.slice(0, rest.length - tail.length);
+  var C = [[s, '', ''], [rest.trim(), lead, '']];
+  if (mid) { C.push([mid, lead, tail]); if (tail.trim()) C.push([mid + tail.trim(), lead, /\s$/.test(tail) ? ' ' : '']); }
+  var i;
+  for (i = 1; i < C.length; i++) { v = exact(C[i][0]); if (v != null) return C[i][1] + v + C[i][2]; }
+  for (i = 0; i < C.length; i++) { if (!C[i][0]) continue; v = tpl(C[i][0], depth || 0); if (v != null) return C[i][1] + v + C[i][2]; }
+  return null;
+}
+function one(s, depth){
+  depth = depth || 0;
+  var v = core(s, depth); if (v != null) return v;
+  /* "A · B · C" (a card's meta line): each part on its own */
+  if (s.indexOf(' · ') > -1) {
+    var parts = s.split(' · '), hit = false;
+    var out = parts.map(function(p){ var r = core(p, depth); if (r != null) { hit = true; return r; } var f = fmtAll(p); if (f !== p) hit = true; return f; });
+    if (hit) return out.join(' · ');
+  }
+  return null;
+}
+/* the public t(): English in, the chosen language out (never a key name: unknown → the English itself) */
+function t(en, vars){
+  var s = String(en == null ? '' : en);
+  var out = LANG === 'en' || PARTNER ? s : (core(s) || s);
+  if (vars) Object.keys(vars).forEach(function(k){ out = out.split('{' + k + '}').join(vars[k]); });
+  return out;
+}
+
+/* ── the page ── */
+function skipEl(el){ try { return !!(el && el.closest && el.closest(SKIP)); } catch (e) { return false; } }
+function hasWords(s){ return /[A-Za-z]{2}/.test(s); }
+var REV = null;   /* a text already in one of the languages (copied from a translated page) → its English */
+function rev(s){
+  if (!REV) { REV = {}; Object.keys(EX).forEach(function(k){ EX[k].forEach(function(v){ if (v && v !== k && REV[v] === undefined) REV[v] = k; }); }); }
+  if (REV[s] !== undefined) return REV[s];
+  /* a pattern with only {name} / {x} parts ("Phiên bản mẫu {name}") → its English with the same parts */
+  for (var i = 0; i < TPL.length; i++) {
+    var T = TPL[i]; if (T.names.some(function(x){ return !/^(name|x)/.test(x); })) continue;
+    T.rev = T.rev || T.v.map(function(v){ if (!v) return null; var nm = []; var src = esc(v).replace(/\\\{(x|name)(\d?)\\\}/g, function(m0, a, d2){ nm.push(a + d2); return '(.+?)'; }); return { re: new RegExp('^' + src + '$'), nm: nm }; });
+    for (var j = 0; j < T.rev.length; j++) { var R = T.rev[j]; if (!R) continue; var mm = R.re.exec(s); if (!mm) continue;
+      return T.k.replace(/\{(x|name)(\d?)\}/g, function(a0, a, d2){ var ix = R.nm.indexOf(a + d2); return ix < 0 ? a0 : mm[ix + 1]; }); }
+  }
+  return undefined;
+}
+function doText(n){
+  var cur = n.nodeValue;
+  if (n.__gcT !== undefined && cur !== n.__gcT) { n.__gcO = cur; }   /* the page changed it since: that is the new English */
+  if (n.__gcO === undefined) { if (!hasWords(cur) && !/\$\d|\d{4}/.test(cur)) return; n.__gcO = cur; }
+  if (n.__gcO === cur) { var tt = /^(\s*)([\s\S]*?)(\s*)$/.exec(cur), en0 = tt[2] && rev(tt[2]); if (en0) n.__gcO = tt[1] + en0 + tt[3]; }
+  var en = n.__gcO, out = en;
+  if (LANG !== 'en' && !PARTNER) {
+    var m = /^(\s*)([\s\S]*?)(\s*)$/.exec(en), body = m[2];
+    if (body) {
+      var r = one(body);
+      if (r == null) { r = fmtAll(body); if (hasWords(body) && r === body) noteMiss(body, n.parentElement); if (LANG === 'ar' && r === body && /^[A-Za-z0-9(#$]/.test(body)) r = '\u2068' + r + '\u2069'; }   /* Arabic: a name / address in Latin letters keeps its own order */
+      if (LANG === 'ar') r = r.replace(/(^|[^\u2066\d])((?:\(\d{3}\) ?|\b\d{3}[-.])\d{3}-\d{4}\b)/g, '$1\u2066$2\u2069');   /* and a phone number reads left to right */
+      out = m[1] + r + m[3];
+    }
+  }
+  if (cur !== out) n.nodeValue = out;
+  n.__gcT = out;
+}
+function doAttrs(el){
+  var A = el.__gcA || (el.__gcA = {});
+  for (var i = 0; i < ATTRS.length; i++) {
+    var a = ATTRS[i], cur = el.getAttribute(a); if (cur == null) continue;
+    if (A[a] && cur !== A[a].t) A[a] = null;
+    if (!A[a]) { if (!hasWords(cur)) continue; A[a] = { o: cur, t: cur }; }
+    var out = LANG === 'en' || PARTNER ? A[a].o : (one(A[a].o) || A[a].o);
+    if (cur !== out) el.setAttribute(a, out);
+    A[a].t = out;
+  }
+}
+function noteMiss(s, el){ if (!el || !(el.offsetParent || (el.getClientRects && el.getClientRects().length))) return; MISS[s] = (MISS[s] || 0) + 1; }
+var busy = false;
+function walk(root){
+  if (!root || busy) return;
+  busy = true;
+  try {
+    if (root.nodeType === 3) { if (!skipEl(root.parentElement)) doText(root); return; }
+    if (root.nodeType !== 1 && root.nodeType !== 9) return;
+    var start = root.nodeType === 9 ? root.body : root; if (!start || skipEl(start)) return;
+    var w = document.createTreeWalker(start, 5, { acceptNode: function(x){ if (x.nodeType === 1) return x.matches && x.matches(SKIP) ? 2 : 1; return 1; } });
+    var x = start; do {
+      if (x.nodeType === 3) doText(x);
+      else if (x.nodeType === 1 && (x.hasAttribute('placeholder') || x.hasAttribute('title') || x.hasAttribute('aria-label') || x.__gcA)) doAttrs(x);
+    } while ((x = w.nextNode()));
+  } finally { busy = false; }
+  legalNotes(root.nodeType === 9 ? document.body : root);
+}
+/* "This document is in English." in front of each legal block (and gone again in English) */
+function legalNotes(root){
+  if (!root || !root.querySelectorAll) return;
+  var on = LANG !== 'en' && !PARTNER, txt = t('This document is in English.');
+  var list = [];
+  try { if (root.matches && root.matches(LEGAL)) list.push(root); list = list.concat(Array.prototype.slice.call(root.querySelectorAll(LEGAL))); } catch (e) {}
+  list.forEach(function(el){
+    if (el.parentElement && el.parentElement.closest(LEGAL)) return;   /* one note per block */
+    var box = el.closest('.es-item, [data-i18n-legal-box]') || el.parentElement;
+    if (!box) return;
+    var nt = box.querySelector(':scope > .gc-i18n-legal, :scope > * > .gc-i18n-legal') || (el.previousElementSibling && el.previousElementSibling.classList.contains('gc-i18n-legal') ? el.previousElementSibling : null);
+    if (!on) { if (nt) nt.remove(); return; }
+    if (nt) { if (nt.textContent !== '🌐 ' + txt) nt.textContent = '🌐 ' + txt; return; }
+    nt = document.createElement('div'); nt.className = 'gc-i18n-legal'; nt.setAttribute('data-i18n-skip', '1'); nt.setAttribute('role', 'note'); nt.textContent = '🌐 ' + txt;
+    el.parentNode.insertBefore(nt, el);
+  });
+  /* a list of papers (Documents): one note under its heading — the papers open as written */
+  var heads = []; try { if (root.matches && root.matches('[data-i18n-docnote]')) heads.push(root); heads = heads.concat(Array.prototype.slice.call(root.querySelectorAll('[data-i18n-docnote]'))); } catch (e) {}
+  heads.forEach(function(hd){
+    var nx = hd.nextElementSibling, has = nx && nx.classList.contains('gc-i18n-legal');
+    if (!on) { if (has) nx.remove(); return; }
+    var want = '🌐 ' + t('Documents open in English, as they were written and signed.');
+    if (has) { if (nx.textContent !== want) nx.textContent = want; return; }
+    var d = document.createElement('div'); d.className = 'gc-i18n-legal'; d.setAttribute('data-i18n-skip', '1'); d.setAttribute('role', 'note'); d.textContent = want; hd.parentNode.insertBefore(d, hd.nextSibling);
+  });
+  if (!on) { try { Array.prototype.forEach.call(document.querySelectorAll('.gc-i18n-legal'), function(x){ x.remove(); }); } catch (e) {} }
+}
+var queued = [], qd = false;
+function flush(){ qd = false; var q = queued; queued = []; for (var i = 0; i < q.length; i++) { if (q[i].isConnected !== false) walk(q[i]); } }
+function queue(n){ queued.push(n); if (!qd) { qd = true; Promise.resolve().then(flush); } }
+var MO = null;
+function observe(){
+  if (MO || !window.MutationObserver || !document.body) return;
+  MO = new MutationObserver(function(list){
+    if (busy) return;
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      if (r.type === 'characterData') { if (r.target.__gcT === undefined || r.target.nodeValue !== r.target.__gcT) queue(r.target); }
+      else if (r.type === 'attributes') { var A = r.target.__gcA && r.target.__gcA[r.attributeName]; if (!A || r.target.getAttribute(r.attributeName) !== A.t) queue(r.target); }
+      else for (var j = 0; j < r.addedNodes.length; j++) queue(r.addedNodes[j]);
+    }
+  });
+  MO.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+}
+function paintRoot(){
+  var L = byCode(PARTNER && LANG !== 'es' ? 'en' : LANG) || LANGS[0], h = document.documentElement;
+  h.setAttribute('lang', L.c); h.setAttribute('dir', L.rtl ? 'rtl' : 'ltr');
+  if (document.body) document.body.classList.toggle('gc-rtl', !!L.rtl);
+}
+
+/* ── the 🌐 picker ── */
+function menu(btn){
+  var old = document.getElementById('gcLangMenu'); if (old) { old.remove(); btn.setAttribute('aria-expanded', 'false'); return; }
+  var m = document.createElement('div'); m.id = 'gcLangMenu'; m.className = 'gc-i18n-menu'; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', t('Language'));
+  (PARTNER ? LANGS.filter(function(L){ return L.c === 'en' || L.c === 'es'; }) : LANGS).forEach(function(L){
+    var b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'menuitemradio'); b.setAttribute('data-lang', L.c); b.setAttribute('lang', L.c); if (L.rtl) b.setAttribute('dir', 'rtl');
+    b.setAttribute('aria-checked', L.c === LANG ? 'true' : 'false'); b.textContent = (L.c === LANG ? '✓ ' : '') + L.n;
+    b.addEventListener('click', function(){ m.remove(); btn.setAttribute('aria-expanded', 'false'); set(L.c, { save: true, user: true }); try { btn.focus(); } catch (e) {} });
+    m.appendChild(b);
+  });
+  var r = btn.getBoundingClientRect();
+  m.style.top = Math.round(r.bottom + 6 + (window.scrollY || 0)) + 'px';
+  if (document.documentElement.dir === 'rtl') m.style.right = Math.max(8, Math.round(window.innerWidth - r.right)) + 'px'; else m.style.left = Math.max(8, Math.round(r.left)) + 'px';
+  document.body.appendChild(m); btn.setAttribute('aria-expanded', 'true');
+  var cur = m.querySelector('[aria-checked="true"]') || m.firstChild; try { cur.focus(); } catch (e) {}
+  m.addEventListener('keydown', function(e){
+    var items = Array.prototype.slice.call(m.querySelectorAll('button')), i = items.indexOf(document.activeElement);
+    if (e.key === 'Escape') { m.remove(); btn.setAttribute('aria-expanded', 'false'); btn.focus(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+  });
+  setTimeout(function(){ document.addEventListener('click', function off(e){ if (!m.contains(e.target) && e.target !== btn && !btn.contains(e.target)) { m.remove(); btn.setAttribute('aria-expanded', 'false'); } document.removeEventListener('click', off, true); }, true); }, 0);
+}
+function paintBtn(){
+  var b = document.getElementById('langBtn'); if (!b) return;
+  var code = PARTNER && LANG !== 'es' ? 'en' : LANG;
+  b.textContent = '🌐 ' + code.toUpperCase(); b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('data-lang', code);
+  b.setAttribute('aria-label', t('Language') + ': ' + (byCode(code) || LANGS[0]).n);
+  b.setAttribute('translate', 'no');
+}
+
+/* ── changing the language ── */
+function set(code, opt){
+  opt = opt || {}; if (!byCode(code)) code = 'en';
+  if (PARTNER && code !== 'en' && code !== 'es') code = 'en';
+  var was = LANG; LANG = code;
+  if (opt.save !== false) { ls(KEY, code); ls('gc_lang', code === 'es' ? 'es' : 'en'); }   /* gc_lang: the old EN / ES that the other portal files read */
+  paintRoot(); paintBtn();
+  walk(document);
+  HOOKS.forEach(function(f){ try { f(code, was, opt); } catch (e) {} });
+  return code;
+}
+function partner(on){ PARTNER = !!on; paintRoot(); paintBtn(); walk(document); }
+
+compile();
+paintRoot();
+function boot(){ paintRoot(); paintBtn(); walk(document); observe(); }
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+
+window.GCI18N = {
+  langs: LANGS.map(function(L){ return { code: L.c, name: L.n, rtl: !!L.rtl }; }),
+  lang: function(){ return LANG; }, locale: loc, rtl: function(){ return !!(byCode(LANG) || {}).rtl; },
+  legacy: function(){ return LANG === 'es' ? 'es' : 'en'; },   /* what portal.html's own EN / ES code uses */
+  stored: function(){ return ls(KEY); },
+  set: set, t: t, money: money, num: num, date: date, dateTime: dateTime,
+  apply: function(root){ walk(root || document); }, partner: partner, menu: menu, paintBtn: paintBtn,
+  onChange: function(f){ if (typeof f === 'function') HOOKS.push(f); },
+  misses: function(){ return Object.keys(MISS); }, clearMisses: function(){ MISS = {}; },
+  has: function(en){ return !!(EX[en] || TPL.some(function(T){ return T.k === en; })); },
+  _one: function(s){ return one(s); }
+};
+})();
