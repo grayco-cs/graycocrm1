@@ -12,7 +12,8 @@
 // What "usable" means (a concrete DOM signal):
 //   desk  — the "Loading the CRM…" cover (#gc-boot-cover) is gone, the side menu and the dashboard heading are drawn;
 //   phone — GrayCo Field's home (#_gcJobPick / the bottom bar) is on screen and the page has finished reading (DOMContentLoaded).
-// Reported per open: bytes over the link before usable / in all, script elements, ScriptDuration (parse + compile + run),
+// Reported per open: bytes over the link before usable / in all, script elements, ScriptDuration (parse + compile + run), main-thread
+// CPU time (ThreadTime — the least affected by other work on this machine),
 // long tasks, DOMContentLoaded, usable. Checks (deterministic): the page opens as the signed-in person in both profiles, the
 // page's build id is in the page itself (FASTOPEN / BOOTWATCH read it there), no page errors from the split loader, and — when the
 // build is split (/gcb/ files) — a repeat open with the build files kept needs under 2 MB over the link before usable. The targets
@@ -109,8 +110,8 @@ async function profile(kind){
     const bAll = net.log.reduce((a, x) => a + x.bytes, 0);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     net.on = false;
-    const r = { kind, mode, usable: st.usable || 0, dcl: st.dcl || 0, wall, scriptMs: Math.round((m1.ScriptDuration < m0.ScriptDuration ? m1.ScriptDuration : m1.ScriptDuration - m0.ScriptDuration) * 1000), taskMs: Math.round((m1.TaskDuration < m0.TaskDuration ? m1.TaskDuration : m1.TaskDuration - m0.TaskDuration) * 1000), longN: st.ltN, longMs: st.ltMs, scripts: st.scripts, gcb: st.gcb, files: net.log.length, bytesUsable: bUsable, bytesAll: bAll, who: !!st.who };
-    console.log('  [' + kind + ' ' + mode + '] usable ' + r.usable + ' ms · DCL ' + r.dcl + ' ms · link ' + (bUsable / 1e6).toFixed(2) + ' MB before usable / ' + (bAll / 1e6).toFixed(2) + ' MB all (' + r.files + ' files) · scripts ' + r.scripts + ' (' + r.gcb + ' split) · script time ' + r.scriptMs + ' ms (task ' + r.taskMs + ') · long tasks ' + r.longN + ' / ' + r.longMs + ' ms');
+    const r = { kind, mode, usable: st.usable || 0, dcl: st.dcl || 0, wall, scriptMs: Math.round((m1.ScriptDuration < m0.ScriptDuration ? m1.ScriptDuration : m1.ScriptDuration - m0.ScriptDuration) * 1000), taskMs: Math.round((m1.TaskDuration < m0.TaskDuration ? m1.TaskDuration : m1.TaskDuration - m0.TaskDuration) * 1000), threadMs: Math.round(((m1.ThreadTime || 0) < (m0.ThreadTime || 0) ? (m1.ThreadTime || 0) : (m1.ThreadTime || 0) - (m0.ThreadTime || 0)) * 1000), longN: st.ltN, longMs: st.ltMs, scripts: st.scripts, gcb: st.gcb, files: net.log.length, bytesUsable: bUsable, bytesAll: bAll, who: !!st.who };
+    console.log('  [' + kind + ' ' + mode + '] usable ' + r.usable + ' ms · DCL ' + r.dcl + ' ms · link ' + (bUsable / 1e6).toFixed(2) + ' MB before usable / ' + (bAll / 1e6).toFixed(2) + ' MB all (' + r.files + ' files) · scripts ' + r.scripts + ' (' + r.gcb + ' split) · script time ' + r.scriptMs + ' ms (task ' + r.taskMs + ', main-thread CPU ' + r.threadMs + ') · long tasks ' + r.longN + ' / ' + r.longMs + ' ms');
     res.push(r);
     ok(!!u && r.who, kind + ' ' + mode + ': the CRM opens usable as the signed-in person', st);
   }
@@ -137,7 +138,7 @@ finally { try { if (H.closeAll) await H.closeAll(); } catch (e) {} }
 const med = (k, m, f) => { const v = all.filter(r => r.kind === k && r.mode === m).map(r => r[f]).sort((a, b) => a - b); return v.length ? v[v.length >> 1] : null; };
 console.log('\n  summary (median of ' + RUNS + '; load average ' + os.loadavg().map(x => x.toFixed(1)).join(' ') + ')');
 for (const k of ['desk', 'phone']) for (const m of ['cpu', 'cold', 'warm']) if (med(k, m, 'usable') != null)
-  console.log('   ' + (k + ' ' + m).padEnd(11) + ' usable ' + String(med(k, m, 'usable')).padStart(6) + ' ms   link before usable ' + (med(k, m, 'bytesUsable') / 1e6).toFixed(2) + ' MB   scripts ' + med(k, m, 'scripts') + '   script time ' + med(k, m, 'scriptMs') + ' ms');
+  console.log('   ' + (k + ' ' + m).padEnd(11) + ' usable ' + String(med(k, m, 'usable')).padStart(6) + ' ms   link before usable ' + (med(k, m, 'bytesUsable') / 1e6).toFixed(2) + ' MB   scripts ' + med(k, m, 'scripts') + '   script time ' + med(k, m, 'scriptMs') + ' ms   main-thread CPU ' + med(k, m, 'threadMs') + ' ms');
 // split: a repeat open (build files already kept) only fetches the small page — under 2 MB over the link before usable.
 if (split) for (const k of ['desk', 'phone']) if (med(k, 'warm', 'bytesUsable') != null) ok(med(k, 'warm', 'bytesUsable') < 2e6, k + ': repeat open needs under 2 MB over the link before usable (split files kept)', med(k, 'warm', 'bytesUsable'));
 if (process.env.LOADPERF_BUDGET === '1') {
