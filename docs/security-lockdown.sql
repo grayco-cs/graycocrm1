@@ -68,6 +68,9 @@ begin
              and not (tablename in ('gc_kv', 'app_data') and policyname in ('gc_sec2_read', 'gc_sec2_insert', 'gc_sec2_update', 'gc_sec2_delete'))
              -- patch MM: the Marketing Manager's narrow read rules (docs/marketing-role.sql) are not "old rules" either
              and not (tablename in ('gc_kv', 'app_data') and policyname = 'gc_mm_read') and not (tablename = 'gc_staff' and policyname = 'gc_mm_staff_self')
+             -- patch SCOPESTORE: the storage rules (docs/storage-stage1.sql, storage-rec.sql, storage-rec-scope.sql) are not "old rules" either
+             and not (tablename = 'gc_kv' and policyname = 'gc_scope_kv_lock') and not (tablename = 'gc_kv_ping' and policyname = 'gc_ping_read')
+             and not (tablename in ('gc_rec', 'gc_rec_kinds', 'gc_rec_alarm', 'gc_rec_shadow_report') and policyname like 'gc\_rec\_%')
   loop
     execute format('drop policy if exists %I on %I.%I', p.policyname, p.schemaname, p.tablename);
     raise notice 'dropped old rule "%" on %', p.policyname, p.tablename;
@@ -162,7 +165,9 @@ select 'no rules other than GrayCo staff rules',
 from pg_policies where schemaname = 'public' and policyname not in ('gc_staff_all', 'gc_staff_read')
   and not (tablename = 'gc_admin_kv' and policyname in ('gc_admin_read', 'gc_admin_insert', 'gc_admin_update'))
   and not (tablename in ('gc_kv', 'app_data') and policyname in ('gc_sec2_read', 'gc_sec2_insert', 'gc_sec2_update', 'gc_sec2_delete'))
-  and not (tablename in ('gc_kv', 'app_data') and policyname = 'gc_mm_read') and not (tablename = 'gc_staff' and policyname = 'gc_mm_staff_self');   -- patch MM
+  and not (tablename in ('gc_kv', 'app_data') and policyname = 'gc_mm_read') and not (tablename = 'gc_staff' and policyname = 'gc_mm_staff_self')
+  and not (tablename = 'gc_kv' and policyname = 'gc_scope_kv_lock') and not (tablename = 'gc_kv_ping' and policyname = 'gc_ping_read')
+  and not (tablename in ('gc_rec', 'gc_rec_kinds', 'gc_rec_alarm', 'gc_rec_shadow_report') and policyname like 'gc\_rec\_%');   -- patch MM, patch SCOPESTORE
 
 insert into gc_verify
 select 'anon has no table rights',

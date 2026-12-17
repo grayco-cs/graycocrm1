@@ -1,0 +1,244 @@
+/* scopestore-core.js — patch SCOPESTORE (owner 12/17): "Make sure PMs and everyone doesn't have to download and carry all data for
+   everyone else's stuff … Admin has to be able to have huge data storage and usage and speed still. It should have arms instead of one
+   central storage — everyone has their own and we all come together for admin to have all of it. Office needs good storage too."
+
+   PURE rules (no network, no storage, no clock unless passed). One file for:
+     · the CRM page (index.html loads /scopestore-core.js → window.GCScopeCore; scopestore-sync.js uses it),
+     · the offline test harness (tools/tests/lib/wN/harness_N.mjs mirrors docs/storage-*.sql with these same rules),
+     · the tests (tools/tests/test_SCOPESTORE.mjs).
+   The SQL in docs/storage-stage1.sql / storage-rec.sql / storage-rec-scope.sql is the authority on the server; this file is written to
+   give the same answers (tools/tests/sql/scopestore_sql_test.sh checks both against the same made-up records).
+
+     sig(str) / listSig(list)      a cheap fingerprint; listSig is order-free for lists of records with ids (a union that only
+                                   re-ordered a list is "the same list")
+     recSig(rec)                   a record's fingerprint without _sv (the server's version number is not content)
+     KINDS / kindOfKey / keyOfKind the lists stored record by record (gc_rec) and how a child finds its parent
+     PEOPLE_FIELDS                 pm / apm / estimator / assignedTo / super / author / coAssignees
+     peopleIndex(users, staff)     lower(name or e-mail) → e-mail
+     ownWho(rec, idx)              the e-mails named on one record
+     explode(key, list)            → [{ kind, id, data, pid, pkind }]
+     stamp(rows, idx)              who[] for every row, children inherit their parent's people (job → schedule / documents /
+                                   estimates / invoices / change orders / expenses; lead → its estimates)
+     queueCard(lead)               the 🙋 Unclaimed leads card (only the fields the card needs), or null (claimed, closed, a bid)
+     scopeOf(access)               'all' | 'office' | 'scoped' | 'marketing' | 'none' — gate by ROLE / profile, never by a name
+     canRead(scope, me, row)       the read rule of docs/storage-rec-scope.sql
+     rebuild(kind, rows)           the list the screens use again (same order rule everywhere)
+     diff(baseMap, list)           the records of a list that changed since the cloud copy this computer knows
+     patchList(list, recs, base)   what gc_kv_patch does to a stored list (replace / append by id, _sv + 1, conflicts) */
+(function(root, factory){
+  var api = factory();
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  if (root && typeof root === 'object') root.GCScopeCore = api;
+})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function(){
+'use strict';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function isRec(r){ return !!r && typeof r === 'object' && !Array.isArray(r) && r.id != null && r.id !== ''; }
+
+/* ── fingerprints ── */
+function sig(str){
+  str = String(str == null ? '' : str);
+  var h = 0x811c9dc5, h2 = 0;
+  for (var i = 0; i < str.length; i++) { var c = str.charCodeAt(i); h ^= c; h = Math.imul(h, 0x01000193) >>> 0; h2 = (h2 * 31 + c) | 0; }
+  return str.length.toString(36) + '.' + h.toString(36) + '.' + (h2 >>> 0).toString(36);
+}
+var SKIP_SIG = { _sv: 1 };
+function recJSON(r){
+  if (!r || typeof r !== 'object') { try { return JSON.stringify(r); } catch (e) { return String(r); } }
+  if (!('_sv' in r)) { try { return JSON.stringify(r); } catch (e) { return 'x'; } }
+  var o = {}; for (var k in r) if (Object.prototype.hasOwnProperty.call(r, k) && !SKIP_SIG[k]) o[k] = r[k];
+  try { return JSON.stringify(o); } catch (e) { return 'x'; }
+}
+function recSig(r){ return sig(recJSON(r)); }
+/* a list of records: order-free (sorted per-record fingerprints); anything else: its JSON */
+function listSig(v){
+  if (typeof v === 'string') return 's' + sig(v);
+  if (Array.isArray(v) && v.length && v.every(isRec)) {
+    var parts = new Array(v.length);
+    for (var i = 0; i < v.length; i++) parts[i] = String(v[i].id) + '=' + recSig(v[i]);
+    parts.sort();
+    return 'L' + v.length + '.' + sig(parts.join('|'));
+  }
+  try { return 'j' + sig(JSON.stringify(v)); } catch (e) { return 'x' + Math.random(); }
+}
+
+/* ── the lists kept record by record ──
+   parent: [field, parent kind] tried in order (an estimate belongs to a job by pid, or to a lead by leadId) */
+var KINDS = {
+  job:   { key: 'projects',    parent: [] },
+  lead:  { key: 'leads',       parent: [] },
+  sched: { key: 'schedule',    parent: [['pid', 'job'], ['projectId', 'job'], ['jobId', 'job']] },
+  doc:   { key: 'projectDocs', parent: [['pid', 'job'], ['projectId', 'job'], ['jobId', 'job']] },
+  est:   { key: 'estimates',   parent: [['pid', 'job'], ['projectId', 'job'], ['leadId', 'lead']] },
+  inv:   { key: 'invs',        parent: [['pid', 'job'], ['projectId', 'job'], ['jobId', 'job']] },
+  co:    { key: 'cos',         parent: [['pid', 'job'], ['projectId', 'job']] },
+  exp:   { key: 'expenses',    parent: [['pid', 'job'], ['projectId', 'job'], ['jobId', 'job']] }
+};
+var KEY2KIND = {}; Object.keys(KINDS).forEach(function(k){ KEY2KIND[KINDS[k].key] = k; });
+function kindOfKey(key){ return KEY2KIND[s(key).replace(/__(chunk\d+|manifest)$/, '')] || ''; }
+function keyOfKind(kind){ return KINDS[kind] ? KINDS[kind].key : ''; }
+function explodedKeys(){ return Object.keys(KEY2KIND); }
+/* lists gc_kv_patch may change record by record (stage 1); chunked lists, the people list and the documents list go whole */
+var PATCH_KEYS = { projects: 1, leads: 1, schedule: 1, estimates: 1, invs: 1, cos: 1, expenses: 1, customers: 1, subs: 1, vendors: 1, punch: 1, logs: 1 };
+function patchable(key){ return !!PATCH_KEYS[s(key)]; }
+
+/* ── people ── */
+var PEOPLE_FIELDS = ['pm', 'apm', 'estimator', 'assignedTo', 'super', 'author', 'coAssignees'];
+function peopleIndex(users, staff){
+  var idx = {};
+  arr(staff).forEach(function(r){ var e = low(r && r.email); if (!e) return; idx[e] = e; if (low(r.name)) idx[low(r.name)] = idx[low(r.name)] || e; });
+  arr(users).forEach(function(u){ var e = low(u && u.email); if (!e || !/@/.test(e)) return; idx[e] = e; if (low(u.name)) idx[low(u.name)] = e; });
+  return idx;
+}
+function namesIn(v, out){
+  if (v == null) return;
+  if (Array.isArray(v)) { v.forEach(function(x){ namesIn(x, out); }); return; }
+  if (typeof v === 'object') { if (v.email) out.push(low(v.email)); if (v.name) out.push(low(v.name)); return; }
+  var t = low(v); if (t) out.push(t);
+}
+function ownWho(rec, idx){
+  var raw = [], out = [];
+  PEOPLE_FIELDS.forEach(function(f){ namesIn(rec && rec[f], raw); });
+  raw.forEach(function(n){ var e = idx[n] || (/@/.test(n) ? n : ''); if (e && out.indexOf(e) < 0) out.push(e); });
+  return out.sort();
+}
+
+/* ── explode a list into rows ── */
+function explode(key, list){
+  var kind = kindOfKey(key); if (!kind) return [];
+  var K = KINDS[kind], out = [];
+  arr(list).forEach(function(r){
+    if (!isRec(r)) return;
+    var pid = '', pkind = '';
+    for (var i = 0; i < K.parent.length; i++) { var f = K.parent[i]; if (s(r[f[0]])) { pid = s(r[f[0]]); pkind = f[1]; break; } }
+    out.push({ kind: kind, id: s(r.id), data: r, pid: pid, pkind: pkind });
+  });
+  return out;
+}
+function isArchived(r){ return !!r && (r.archived === true || r.deleted === true || /^archived$/i.test(s(r.status))); }
+/* who[] for rows (all kinds at once): parents first, children take their parent's people */
+function stamp(rows, idx){
+  var byKey = {};
+  rows.forEach(function(x){ x.who = ownWho(x.data, idx); byKey[x.kind + '|' + x.id] = x; });
+  rows.forEach(function(x){
+    if (!x.pid || !x.pkind) return;
+    var p = byKey[x.pkind + '|' + x.pid]; if (!p) return;
+    p.who.forEach(function(e){ if (x.who.indexOf(e) < 0) x.who.push(e); });
+    x.who.sort();
+  });
+  return rows;
+}
+
+/* ── the 🙋 Unclaimed leads card ── */
+function isBid(l){ return /commercial/i.test(s(l.leadKind) + ' ' + s(l.type)) || !!s(l.bidStatus) || !!s(l.bidDue) || !!s(l.gc) || /bid platform/i.test(s(l.source)); }
+function claimed(l){ return !!(s(l.pm) || s(l.assignedTo) || s(l.estimator) || arr(l.coAssignees).length); }
+function closed(l){ return isArchived(l) || /^(won|lost|closed|dead|junk|spam|sold|converted)/i.test(s(l.stage)) || !!s(l.convertedTo) || !!s(l.projectId); }
+function areaOf(l){
+  var a = s(l.city) ? [s(l.city), s(l.state)].filter(Boolean).join(', ') : '';
+  if (!a) { var m = /,\s*([^,\d][^,]*?)\s*,\s*[A-Z]{2}\b/.exec(s(l.address)); a = m ? m[1] : s(l.zip); }
+  return a.slice(0, 40);
+}
+function queueCard(l){
+  if (!isRec(l) || claimed(l) || closed(l) || isBid(l)) return null;
+  var lq = l.lq && typeof l.lq === 'object' ? l.lq : {};
+  return { id: s(l.id), leadId: s(l.id), name: s(l.name || l.client || 'New lead').slice(0, 60), area: areaOf(l), job: s(l.type || l.jobType).slice(0, 40),
+    source: s(l.source || 'Lead').slice(0, 40), queuedAt: s(lq.queuedAt || l.createdAt), stage: s(l.stage) };
+}
+
+/* ── who may read what (mirror of docs/storage-rec-scope.sql gc_rec_can_read) ──
+   access = { email, role: 'admin'|'staff', profile, payroll, active, scope_all, mkt } */
+var SCOPED_PROFILES = { estimator: 1, pm: 1, apm: 1, super: 1, field: 1, insurance: 1 };
+var TAKER_PROFILES = { estimator: 1, pm: 1, apm: 1, insurance: 1 };
+function scopeOf(a){
+  if (!a || !a.email) return 'none';
+  if (a.mkt) return 'marketing';
+  if (a.active === false) return 'none';
+  if (a.role === 'admin') return 'all';
+  if (a.scope_all || low(a.profile) === 'office') return 'office';
+  if (SCOPED_PROFILES[low(a.profile)]) return 'scoped';
+  return 'office';   /* a role we do not know stays company-wide, as today (myscope.js: "staff" is never scoped) */
+}
+function clsOk(scope, a, cls){
+  if (cls === 'admin') return scope === 'all';
+  if (cls === 'payroll') return scope === 'all' || !!(a && a.payroll);
+  return scope !== 'none' && scope !== 'marketing';
+}
+function canRead(scope, a, row){
+  if (!row || !clsOk(scope, a, row.cls || 'staff')) return false;
+  if (scope === 'all' || scope === 'office') return true;
+  if (scope !== 'scoped') return false;
+  if (row.kind === 'leadq') return !!TAKER_PROFILES[low(a.profile)];
+  return arr(row.who).indexOf(low(a.email)) >= 0;
+}
+
+/* ── the lists again ── */
+function ordKey(r){ return s(r && (r.createdAt || r.addedAt || r.uploadedAt || r.date)) + '\u0000' + s(r && r.id); }
+function rebuild(kind, rows){
+  var L = arr(rows).filter(function(x){ return x && x.kind === kind && !x.deleted; }).map(function(x){ return x.data; });
+  L.sort(function(a, b){ var x = ordKey(a), y = ordKey(b); return x < y ? -1 : x > y ? 1 : 0; });
+  return L;
+}
+
+/* ── what changed since the cloud copy this computer knows ──
+   base = { id: { s: recSig, sv, at } }   → { changed: [rec], removed: [id], same: bool } */
+function diff(base, list){
+  var changed = [], seen = {}, removed = [];
+  arr(list).forEach(function(r){
+    if (!isRec(r)) return; var id = s(r.id); seen[id] = 1;
+    var b = base[id]; if (!b || b.s !== recSig(r)) changed.push(r);
+  });
+  Object.keys(base || {}).forEach(function(id){ if (!seen[id]) removed.push(id); });
+  return { changed: changed, removed: removed, same: !changed.length && !removed.length };
+}
+function baseOf(list){
+  var m = {};
+  arr(list).forEach(function(r){ if (isRec(r)) m[s(r.id)] = { s: recSig(r), sv: +r._sv || 0, at: s(r.updatedAt) }; });
+  return m;
+}
+
+/* ── gc_kv_patch on a stored list (the SQL does exactly this, in one locked row) ──
+   recs: [record]; base: { id: { sv, at } } → { ok, list, sv: { id: n }, conflicts: [{ id, rec }] } */
+function patchList(list, recs, base){
+  var L = arr(list).slice(), at = {}, conflicts = [], sv = {};
+  L.forEach(function(r, i){ if (isRec(r)) at[s(r.id)] = i; });
+  arr(recs).forEach(function(r){
+    if (!isRec(r)) return; var id = s(r.id), b = (base || {})[id] || {};
+    if (id in at) {
+      var cur = L[at[id]], csv = +cur._sv || 0, bsv = +b.sv || 0;
+      var newerThere = s(cur.updatedAt) && s(b.at) && s(cur.updatedAt) > s(b.at);   /* an old build changed it (same _sv, newer stamp) */
+      if (csv !== bsv || newerThere) { conflicts.push({ id: id, rec: cur }); return; }
+    }
+  });
+  if (conflicts.length) return { ok: false, list: list, sv: {}, conflicts: conflicts };
+  arr(recs).forEach(function(r){
+    if (!isRec(r)) return; var id = s(r.id), o = Object.assign({}, r);
+    if (id in at) { o._sv = (+L[at[id]]._sv || 0) + 1; L[at[id]] = o; }
+    else { o._sv = 1; at[id] = L.length; L.push(o); }
+    sv[id] = o._sv;
+  });
+  return { ok: true, list: L, sv: sv, conflicts: [] };
+}
+
+/* ── duplicate / caller check keys (mirror of gc_rec_find) ── */
+function digits(v){ var d = s(v).replace(/\D+/g, ''); return d.length > 10 ? d.slice(-10) : d; }
+function addrKey(v){ var m = /^\s*(\d+)\s+([A-Za-z0-9]+)/.exec(s(v)); return m ? (m[1] + ' ' + m[2]).toLowerCase() : ''; }
+function findIn(rows, q){
+  var ph = digits(q.phone), ad = addrKey(q.address), nm = low(q.name), out = [];
+  arr(rows).forEach(function(x){
+    if (!x || x.deleted || (x.kind !== 'lead' && x.kind !== 'job')) return;
+    var d = x.data || {}, hit = '';
+    if (ph.length >= 7 && [d.phone, d.clientPhone, d.mobile].some(function(p){ return digits(p) === ph; })) hit = 'phone';
+    else if (ad && addrKey(d.address) === ad) hit = 'address';
+    else if (nm.length >= 4 && [d.name, d.client].some(function(n){ return low(n) === nm; })) hit = 'name';
+    if (hit) out.push({ kind: x.kind, id: x.id, by: hit, whose: s(d.pm || d.assignedTo || d.estimator) || 'Unassigned' });
+  });
+  return out.slice(0, 10);
+}
+
+return { sig: sig, recSig: recSig, listSig: listSig, KINDS: KINDS, kindOfKey: kindOfKey, keyOfKind: keyOfKind, explodedKeys: explodedKeys,
+  patchable: patchable, PEOPLE_FIELDS: PEOPLE_FIELDS, peopleIndex: peopleIndex, ownWho: ownWho, explode: explode, stamp: stamp,
+  isArchived: isArchived, queueCard: queueCard, isBid: isBid, scopeOf: scopeOf, canRead: canRead, clsOk: clsOk, rebuild: rebuild,
+  diff: diff, baseOf: baseOf, patchList: patchList, findIn: findIn, digits: digits, addrKey: addrKey,
+  SCOPED_PROFILES: SCOPED_PROFILES, TAKER_PROFILES: TAKER_PROFILES };
+});
