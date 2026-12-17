@@ -127,6 +127,17 @@ function listOf(v){ return v && typeof v === 'object' && v.list && typeof v.list
 function prune(list, today){ const cut = addDays(today, -KEEP_DAYS); Object.keys(list).forEach(function(k){ const e = list[k]; if (!e || s(e.end || e.start) < cut) delete list[k]; }); return list; }
 function newId(){ return 'SS' + Date.now().toString(36) + require('crypto').randomBytes(4).toString('hex'); }
 
+/* patch SUBSCHED2: another trade on the same job on one of these days ("Demo Paint Co Mon 12/21") — '' when none */
+function conflictOf(e, schedule){
+  const days = (e.prop && !e.prop.cancel ? e.prop.days : e.days) || [], hit = {};
+  (Array.isArray(schedule) ? schedule : []).forEach(function(x){
+    if (!x || x.deleted === true || x.scope === 'personal' || s(x.pid) !== s(e.pid) || days.indexOf(s(x.date).slice(0, 10)) < 0) return;
+    if (s(x.subEntryId) === s(e.id) || (s(x.subId) && s(x.subId) === s(e.subId))) return;
+    const who = s(x.vendor || x.sub); if (!who || low(who) === low(e.subName)) return;
+    hit[who] = 1;
+  });
+  return Object.keys(hit).slice(0, 3).join(', ');
+}
 /* the PM's To-Do — one per entry, replaced on every change (the same id) */
 function todoFor(e, op, pm, at){
   const who = s(e.subName) || 'Sub';
@@ -145,6 +156,11 @@ async function tellPm(deps, e, op, p){
   try { const C = deps.core(); out.todo = (await C.kvListUpdate('gc_office_tasks', function(l){ const i = l.findIndex(function(x){ return x && s(x.id) === t.id; });
     if (i > -1) { if (l[i].label === t.label && l[i].done !== true) return null; l[i] = Object.assign({}, l[i], t); } else l.push(t);
     return { list: l, check: function(a){ return a.some(function(x){ return x && s(x.id) === t.id && x.label === t.label; }); } }; })).ok; } catch (x) { out.todo = false; }
+  /* patch SUBSCHED2 (owner 12/17): the job's PM / APM / super get a 🔔 in the CRM (never a text) — "📅 Sub scheduled — <Sub company>", with
+     any other trade booked on the same day flagged */
+  if (deps.bell && deps.crew) { try { const cf = conflictOf(e, deps.schedule ? deps.schedule() : []); out.bell = await deps.bell(deps.crew(p), { kind: 'sub_sched', key: 'subsched:' + e.id + ':' + (Number(e.v) || 1),
+    title: clip('📅 Sub scheduled — ' + (s(e.subName) || 'Sub') + ' — ' + (e.job || '') + ' — ' + datesLine(e.prop && !e.prop.cancel ? Object.assign({}, e, e.prop) : e) + (op === 'cancel' ? ' (asks to cancel)' : ''), 140),
+    body: clip((cf ? '⚠ Same day as ' + cf + '. ' : '') + 'Waits for the PM: ✅ Approvals, or Schedule → 📅 Sub schedules.', 240), link: '#job=' + encodeURIComponent(s(e.pid)) }); } catch (x) {} }
   if (pm && pm.email && /@/.test(pm.email)) { try { out.push = await deps.core().pushTo([low(pm.email)], { title: t.label.slice(0, 120), body: t.note.split('\n')[0], tag: t.id }); } catch (x) {} }
   return out;
 }
@@ -160,7 +176,7 @@ async function cardSync(deps, e, how, p, oldKey){
   const title = e.prop && e.prop.cancel ? '📅 ' + who + ' asks to cancel ' + e.task + ' (' + datesLine(e) + ')'
     : P ? '📅 ' + who + ' asks to move ' + e.task + ': ' + datesLine(e) + ' → ' + datesLine(Object.assign({}, e, P))
     : '📅 ' + who + ' picked ' + e.task + ' — ' + datesLine(e);
-  return IB().addCard({ key: e.cardKey, kind: 'sub_sched_pick', title: clip(title, 160), sub: clip((e.job || s(p && p.name)) + (e.crew ? ' · crew ' + e.crew : ''), 120), jobId: s(e.pid),
+  return IB().addCard({ key: e.cardKey, kind: 'sub_sched_pick', title: clip(title, 160), sub: clip((function(){ let cf = ''; try { cf = conflictOf(e, deps.schedule ? deps.schedule() : []); } catch (x) {} return (cf ? '⚠ same day as ' + cf + ' · ' : ''); })() + (e.job || s(p && p.name)) + (e.crew ? ' · crew ' + e.crew : ''), 120), jobId: s(e.pid),
     roles: pmEmail ? ['pm'] : ['pm', 'admin'], pmEmail: pmEmail, link: '#job=' + encodeURIComponent(s(e.pid)), where: 'Schedule → 📅 Sub schedules',
     onApprove: e.prop && e.prop.cancel ? 'Takes these days off the company schedule and tells the sub in their portal'
       : P ? 'Moves the sub\'s days on the company schedule and tells the sub in their portal' : 'Puts these days on the company schedule and tells the sub in their portal (Move or Decline: Schedule → 📅 Sub schedules)',
@@ -308,4 +324,4 @@ async function staff(body, who, me, deps){
   return { ok: true, entry: staffOut(hit, today) };
 }
 
-module.exports = { KEY, MAX_DAYS, daysOf, endFromCount, clean, editable, datesLine, out, todoFor, partner, staff, hhmm, time12, msg, apprOf, staffOut, decide, cardKey, cardSync };
+module.exports = { conflictOf, KEY, MAX_DAYS, daysOf, endFromCount, clean, editable, datesLine, out, todoFor, partner, staff, hhmm, time12, msg, apprOf, staffOut, decide, cardKey, cardSync };

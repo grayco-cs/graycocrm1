@@ -457,7 +457,7 @@ exports._papers = { bidPapersToCrm: function(){ return bidPapersToCrm.apply(null
 
 /* ── rate limits (per warm instance) ───────────────────────────────────────── */
 const hits = new Map();
-const LIMITS = { addr: { req: 20, bad: 5 }, addrcode: { req: 6, bad: 10 }, pub: { req: 120, bad: 10 }, signin: { req: 12, bad: 10 }, verify: { req: 25, bad: 10 }, app: { req: 600, bad: 20 }, bid: { req: 40, bad: 20 }, sched: { req: 60, bad: 20 }, pw: { req: 300, bad: 300 }, invmk: { req: 20, bad: 20 }, signup: { req: 6, bad: 10 }, suconf: { req: 20, bad: 10 } };   /* signup / suconf: the public sign-up and its confirm (patch PORTALSIGNUP) */   /* invmk: p-invoice-make send (patch SUBINVMAKE) */   /* pw: password sign-in, no lock-out for people (patch PWNOLOCK) */   /* sched: p-sched save / cancel (patch SUBSCHED) */   /* bid: p-bid-save (patch SUBBIDS) */
+const LIMITS = { addr: { req: 20, bad: 5 }, addrcode: { req: 6, bad: 10 }, pub: { req: 120, bad: 10 }, signin: { req: 12, bad: 10 }, verify: { req: 25, bad: 10 }, app: { req: 600, bad: 20 }, bid: { req: 40, bad: 20 }, sched: { req: 60, bad: 20 }, selfjob: { req: 20, bad: 10 }, pw: { req: 300, bad: 300 }, invmk: { req: 20, bad: 20 }, signup: { req: 6, bad: 10 }, suconf: { req: 20, bad: 10 } };   /* signup / suconf: the public sign-up and its confirm (patch PORTALSIGNUP) */   /* invmk: p-invoice-make send (patch SUBINVMAKE) */   /* pw: password sign-in, no lock-out for people (patch PWNOLOCK) */   /* sched: p-sched save / cancel (patch SUBSCHED) */   /* bid: p-bid-save (patch SUBBIDS) */
 function ipOf(event){ return s(gcHeader(event, 'x-nf-client-connection-ip') || gcHeader(event, 'x-forwarded-for').split(',')[0] || gcHeader(event, 'client-ip') || 'unknown'); }
 function limited(ip, kind){
   const L = LIMITS[kind] || LIMITS.pub, key = kind + '|' + ip, now = Date.now();
@@ -1290,11 +1290,35 @@ async function partnerCtx(sess){
   const scopePids = new Set(scopes.map(function(x){ return s(x.project_id); }));
   try { (await SSG().pendingPids(sub.id)).forEach(function(pid){ scopePids.add(pid); }); } catch (e) {}   /* patch SUBPAPERS: a job with a paper waiting for their signature is in their portal (like a scope; a Removed row still takes it off) */
   const schedPids = schedSubPids(data, sub);   /* patch SCHEDSUB (owner 12/4): a sub scheduled on a job sees it in their portal */
+  const selfPids = await selfPidsOf(sub);   /* patch SUBSCHED2: jobs the sub put themselves on (➕ job not listed) — the address-only view */
   const jobs = liveProjects(data).filter(function(p){
-    return subOnJob(p, sub, scopePids) || staffJob(p, sub) || schedOnJob(p, sub, schedPids);   /* patch SUP1099 · patch SUBJOBS: subOnJob (a Removed row takes the job off) */
-  }).map(SS().job);   /* patch SUBPORTAL3: the job's name / address as a sub sees them — never the carrier or a claim number */
+    return subOnJob(p, sub, scopePids) || staffJob(p, sub) || schedOnJob(p, sub, schedPids) || (selfPids.has(s(p.id)) && SJ().activeJob(p));   /* patch SUP1099 · patch SUBJOBS: subOnJob (a Removed row takes the job off) */
+  }).map(function(p){ return selfPids.has(s(p.id)) && !subOnJob(p, sub, scopePids) && !staffJob(p, sub) ? SJ().subView(SS().job(p), sub) : SS().job(p); });   /* patch SUBPORTAL3: the job's name / address as a sub sees them — never the carrier or a claim number */   /* patch SUBSCHED2: self-added → no customer, no other subs */
   return { data: data, sub: sub, jobs: jobs, scopes: scopes };
 }
+/* patch SUBSCHED2: "➕ I'm working at a job not listed" (_lib/subselfjob.js) — the jobs a sub added themselves to (cached 15 s per instance) */
+function SJ(){ return require('./_lib/subselfjob.js'); }
+let sjCache = null;
+async function sjStore(force){ if (!force && sjCache && Date.now() - sjCache.at < 15e3) return sjCache.v; let v = null; try { v = await x10Lib().kvGet(SJ().KEY); } catch (e) { v = sjCache ? sjCache.v : null; } sjCache = { at: Date.now(), v: v }; return v; }
+async function selfPidsOf(sub){ try { return SJ().attachedPids(await sjStore(false), subIdsOf(sub)); } catch (e) { return new Set(); } }
+function sjBell(emails, o){ return require('./_lib/stafftext.js').bell(emails, o); }
+function sjDeps(ctx){
+  return { today: todayCentral, Fail: Fail, data: ctx.data, projects: function(){ return liveProjects(ctx.data); }, bell: sjBell, addEvent: addEvent,
+    kv: { kvGet: function(k){ return x10Lib().kvGet(k); }, kvCas: function(k, f){ sjCache = null; return x10Lib().kvCas(k, f); } },
+    card: function(c){ return require('./_lib/apprinbox.js').addCard(c); },
+    ctxAddJob: function(c, p){ if (!c.jobs.some(function(j){ return s(j.id) === s(p.id); })) c.jobs.push(SJ().subView(SS().job(p), c.sub)); },
+    schedSave: function(c, pid, f){ return SSCH().partner(c, Object.assign({ projectId: pid, op: 'save', lang: 'en' }, f), schedDeps(c.data)).then(function(r){ return r && r.entry; }); } };
+}
+function sjStaffDeps(data){
+  return { today: todayCentral, Fail: Fail, data: data, projects: function(){ return liveProjects(data); }, bell: sjBell, addEvent: addEvent, subOf: function(id){ return subById(data, id); },
+    kv: { kvGet: function(k){ return x10Lib().kvGet(k); }, kvCas: function(k, f){ sjCache = null; return x10Lib().kvCas(k, f); } },
+    resolveCard: function(k, st, why, by){ return require('./_lib/apprinbox.js').resolveCard(k, st, why, by); },
+    placeSave: function(sub, p, f){ const c = { data: data, sub: sub, jobs: [SJ().subView(SS().job(p), sub)], scopes: [] }; return SSCH().partner(c, Object.assign({ projectId: s(p.id), op: 'save', lang: 'en' }, f), schedDeps(data)).then(function(r){ return r && r.entry; }); },
+    cancelEntry: async function(id, me){ let key = ''; const now = new Date().toISOString();
+      await x10Lib().kvCas(SSCH().KEY, function(v){ const e = v && v.list && v.list[id]; if (!e || e.status !== 'active') return undefined; e.status = 'cancelled'; e.cancelledAt = now; e.removedBy = me; e.prop = null; key = s(e.cardKey); e.cardKey = ''; e.v = (Number(e.v) || 1) + 1; return v; });
+      if (key) { try { await require('./_lib/apprinbox.js').resolveCard(key, 'done', 'sub removed from the job', me); } catch (e) {} } } };
+}
+exports._selfjobStaff = async function(body, who, me){ return SJ().staff(body, who, me, sjStaffDeps(await crmData(true))); };
 function rowFor(p, sub){ return arr(p.subs).find(function(r){ return rowIsSub(r, sub) && rowLive(r); }) || arr(p.subs).find(function(r){ return rowIsSub(r, sub); }) || {}; }   /* patch SUBJOBS: the live row first */
 /* patch SUBJOBS (owner 12/3: add / remove a sub from a job on the sub's profile): a job's sub row that was taken off ("Remove from
    job") is archived, never deleted: status 'Removed' + removedAt / removedBy. Such a row (or a rejected / declined bid) does not put
@@ -1658,6 +1682,7 @@ async function pJob(ctx, pid){
     docs: await subDocs(data, p, sub),   /* patch SUBPORTAL3: plans / drawings / specs on the job, and files a person shared with subs */
     signPapers: await SSG().forSub(sub, [s(p.id)]).catch(function(){ return []; })   /* patch PORTALDOCS2 */
   };
+  if (p.selfAdded) { out.job.customer = null; out.selfAdded = true; }   /* patch SUBSCHED2: a self-added sub never sees the customer */
   try { out.ssched = SY().subView(data, p, sub, Object.values(((await x10Lib().kvGet(SY().KEY)) || {}).list || {}), todayCentral(), rowIsSub); } catch (e) { out.ssched = null; }   /* patch SCHEDSYNC: 📅 Your schedule on <job> */
   try { out.planReq = await HUB().jobPlanReqState(s(sub.id), s(p.id), arr(out.docs).length > 0); } catch (e) { out.planReq = null; }   /* patch SUBPLANS: their 📄 Request plans */
   try { const ix = await inspOf(ctx, p); out.inspections = ix.list; out.inspReqs = ix.reqs; out.inspTypes = IN2().TYPES.map(function(t){ return { k: t[0], l: t[1] }; }); } catch (e) { out.inspections = []; out.inspReqs = []; }   /* patch INSPECT2 */
@@ -1826,7 +1851,8 @@ function syDeps(data){
 }
 function schedDeps(data){
   return { jobOf: jobOf, rowFor: rowFor, poOf: function(p){ return SW().poOf(p); }, pmOf: function(p){ return pmOf(data, p); }, addEvent: addEvent, msgInsert: function(){ return msgInsert.apply(null, arguments); },
-    kv: x10Lib(), core: function(){ return require('./portal.js')._core; }, today: todayCentral, Fail: Fail };
+    kv: x10Lib(), core: function(){ return require('./portal.js')._core; }, today: todayCentral, Fail: Fail,
+    bell: sjBell, crew: function(p){ return SJ().crewEmails(data, p, ['pm', 'apm', 'super']); }, schedule: function(){ return arr(data.schedule); } };   /* patch SUBSCHED2: 🔔 the PM / APM / super, ⚠ same-day trades */
 }
 function jobOf(ctx, pid){ const p = ctx.jobs.find(function(j){ return s(j.id) === s(pid); }); if (!p) throw Fail(404, 'That job is not one of yours.'); return p; }
 /* patch SCHEDREVIEW (owner 12/13, decision 6): the sub's own 📱 "Text me schedule reminders" switch in the sub portal (default OFF). It is the
@@ -2032,6 +2058,7 @@ async function partnerAction(action, body, ctx){
   if ((action === 'p-sched' && s(body.op) === 'save') || (action === 'p-sched-req' && (s(body.kind) === 'propose' || (s(body.kind) === 'cant' && s(body.date))))) await SH().schedGuard(sub, arr(ctx.data.projects), lang(sub.lang), Fail);
   if (action === 'p-bids-open') return pBidsOpen(ctx);   /* patch SUBREVIEW: the same sign-in on the bid site */
   if (action === 'p-sched-req') return SY().partner(ctx, body, syDeps(ctx.data));   /* patch SCHEDSYNC */
+  if (action === 'p-selfjob') return SJ().partner(ctx, body, sjDeps(ctx));   /* patch SUBSCHED2: ➕ I'm working at a job not listed */
   if (action === 'p-sched') return SSCH().partner(ctx, body, schedDeps(ctx.data));   /* patch SUBSCHED: 📅 My schedule for this job (list / save / cancel) */
   if (action === 'p-textopt') return pTextOpt(ctx, body);   /* patch SCHEDREVIEW: 📱 "Text me schedule reminders" — the sub's own opt-in */
   if (action === 'p-link-state') {   /* patch DLFIX-DRIVE: may this sub open a bid job's Drive link yet (else the PDF copy / the "not shared yet" box) */
@@ -2762,6 +2789,7 @@ async function staffAction(action, body, who){
   }
   if (action === 's-sub-hold') return subHoldStaff(data, body, who, me);   /* patch SUBREVIEW: ⛔ expired-COI holds — list (staff) · override (admin, logged) */
   if (action === 's-sched-req') return SY().staff(body, who, me, syDeps(data));   /* patch SCHEDSYNC: the PM's decisions */
+  if (action === 's-selfjob') return SJ().staff(body, who, me, sjStaffDeps(data));   /* patch SUBSCHED2: 🧰 self-added subs — list · place · ✖ remove · decline */
   if (action === 's-sched') return SSCH().staff(body, who, me, schedDeps(data));   /* patch SUBSCHED: the subs' own schedule entries (list) · ✅ confirm · 📨 ask to move */
   if (action === 's-ack') {
     const ids = (Array.isArray(body.ids) ? body.ids : []).map(s).filter(okId).slice(0, 300);
@@ -3127,6 +3155,7 @@ exports.handler = async function (event) {
     if (action === 'p-bid-ask' && limited(ip, 'bid')) return reply(429, { ok: false, error: 'Too many questions sent from here. Wait a few minutes.' });   /* patch BIDPOST */
     if (action === 'p-insp-req' && limited(ip, 'sched')) return reply(429, { ok: false, error: 'Too many requests sent from here. Wait a few minutes.' });   /* patch INSPECT2 */
     if (action === 'p-sched-req' && s(body.kind) && limited(ip, 'sched')) return reply(429, { ok: false, error: 'Too many schedule changes sent from here. Wait a few minutes.' });   /* patch SCHEDSYNC */
+    if (action === 'p-selfjob' && s(body.op) === 'add' && limited(ip, 'selfjob')) return reply(429, { ok: false, error: 'Too many addresses sent from here. Wait a while.' });   /* patch SUBSCHED2 */
     if (action === 'p-sched' && s(body.op) && s(body.op) !== 'list' && limited(ip, 'sched')) return reply(429, { ok: false, error: 'Too many schedule changes sent from here. Wait a few minutes.' });   /* patch SUBSCHED */
     if (action === 'p-bid-save' && limited(ip, 'bid')) return reply(429, { ok: false, error: 'Too many bids sent from here. Wait a few minutes.' });   /* patch SUBBIDS */
     if (action === 'p-invoice-make' && s(body.op) === 'send' && limited(ip, 'invmk')) return reply(429, { ok: false, error: 'Too many invoices sent from here. Wait a few minutes.' });   /* patch SUBINVMAKE */
