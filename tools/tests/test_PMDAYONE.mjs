@@ -420,9 +420,9 @@ try {
   const dlg = await P.ev(() => [...document.body.children].filter(e => e.offsetHeight > 50 && getComputedStyle(e).position === 'fixed' && /customer|portal|categor|folder|Upload/i.test(e.innerText)).map(e => e.innerText.replace(/\s+/g, ' ').slice(0, 300)));
   const s5a = await shot(P, 's5_pm_upload.png');
   /* a "who can see it" / category sheet: the customer may see it, then Upload / Save */
-  await P.ev(() => { const yes = [...document.querySelectorAll('button, label')].filter(__vis).find(b => /Yes — on the customer portal|Customer can see|Show to customer/i.test(b.innerText)); if (yes) yes.click(); });
+  await P.ev(() => { const yes = document.querySelector('#gc-sheet [data-gc-docsee="1"]') || [...document.querySelectorAll('#gc-sheet button, #gc-sheet label')].filter(__vis).find(b => /Show to customer/i.test(b.innerText)) || [...document.querySelectorAll('button, label')].filter(__vis).find(b => /Yes — on the customer portal|Customer can see|Show to customer/i.test(b.innerText)); if (yes) yes.click(); });
   await sleep(500);
-  await P.ev(() => { const go = [...document.querySelectorAll('button')].filter(__vis).find(b => /^(Upload|Save|📎 Upload|Upload \d+ files?|Done)$/.test(b.innerText.trim())); if (go) go.click(); });
+  await P.ev(() => { const go = [...document.querySelectorAll('#gc-sheet button')].filter(__vis).find(b => /^Upload$/.test(b.innerText.trim())) || [...document.querySelectorAll('button')].filter(__vis).find(b => /^(Upload|Save|📎 Upload|Upload \d+ files?|Done)$/.test(b.innerText.trim())); if (go) go.click(); });
   const docs = await cloudWait('projectDocs', d => d && /Porch scope and colors/.test(d.name || ''), 30000);
   DOC = docs[0] || null;
   const upPrompts = await P.ev(() => { const a = window.__pmdPrompts || []; if (window.__pmdPrompt0) window.prompt = window.__pmdPrompt0; return a; });
@@ -432,6 +432,7 @@ try {
   const s5b = await shot(P, 's5_pm_doc_listed.png');
   ok('5.1', upOk === true && !!DOC && DOC.pid === JOB.id && !!listed, '📎 Upload Files → the paper is in the job\'s documents (and in the cloud)', s5b, J({ upOk, d0, inProjectFiles: inFiles, doc: DOC && { id: DOC.id, pid: DOC.pid, cat: DOC.cat, portalShare: DOC.portalShare, ref: !!DOC.ref }, dlg }));
   if (DOC) {
+    if (DOC.portalShare === true) await cloudWait('projectDocs', d => d && d.id === DOC.id && !!d.ref, 25000);   /* a paper for the customer is stored as a file (the portal shows stored files, never inline data) — a few seconds after the upload */
     let v5 = await customerView(JOB.id);
     let docNames = ((v5.data && (v5.data.docs || v5.data.documents)) || []).map(d => d.name || d.title || '');
     const shownNow = /Porch scope and colors/.test(J(v5.data));
