@@ -19,7 +19,16 @@ seconds of waiting and megabytes for every save.
   schedule, documents, estimates, invoices and change orders count as that job's people's too. Customers, subs and vendors are
   records as well. Subs and vendors are company directories, so everyone on staff keeps all of them, as today. A **customer**
   belongs to the people of every job and lead that names it (by customer id, or by the client / customer name), so a PM keeps
-  only his own customers; a customer no job names yet is kept by the office and admins. Handing a job on moves its customer too.
+  only his own customers. A customer no job or lead names yet is kept by the office, the admins and whoever typed it in (the
+  record keeps `created_by`), so a PM's new walk-in stays on his device; once a job names it, the normal rule applies. Handing a job
+  on moves its customer too. Customers copied in from the old whole list have no creator and go to the office / admins only.
+- **A save from an older copy never undoes a newer change.** Every save is merged field by field, with the field stamps the app
+  already writes (`_fe`; otherwise the record's `updatedAt`), the same rule as the device backup's guard (LOCALSAFE). A device sends
+  only the fields it changed against the copy it started from; for each field, the value in the store stays when its stamp is
+  newer, and lists of entries with ids (notes, logs) keep both sides' entries. This runs in the database (`gc_rec_merge`, used by
+  `gc_rec_put`, `gc_rec_put_many` and the copy of a whole list saved by an older build, which then puts the newer values back into
+  that list) and on the device (`scopestore-core.js` `mergeRec`, same rule). When something newer was kept, the device takes the
+  merged copy and shows it. So a PM's note and an admin's hand-over of the same job both stay, whichever arrives first.
 - **Nothing waits for the next save.** An edit made in the few seconds while a device opens its copy goes into an outbox (kept on
   the device's disk) and is sent by itself as soon as the copy is open.
 - **Reads of the old lists are answered at home.** With the store open, the app's start-up reads leave the record lists out, and any
@@ -76,11 +85,12 @@ before. Optional nightly jobs (if pg_cron is on): `select gc_rec_shadow_check();
 ## Tests
 
 - `tools/tests/sql/run_scopestore_sql.sh`: runs all the storage SQL twice on a throw-away local database, then the lockdown and
-  security-data again, then 90 checks (copying, who is on what, unclaimed cards, marketing view, cold jobs, mass-delete guard, a
+  security-data again, then 111 checks (copying, who is on what, unclaimed cards, marketing view, cold jobs, mass-delete guard, a
   broken copier or ping never blocks a save, patch conflicts, each role's read rule, the old-list lock, put / write-back / chunked
-  lists, the shadow report). On Supabase, run it only in a scratch project, never on the live database.
+  lists, field-by-field merge of stale saves and stale whole lists, a typed-in customer staying with its creator, the shadow report). On Supabase, run it only in a scratch project, never on the live database.
 - `tools/tests/test_SCOPESTORE.mjs`: the CRM in a browser against the offline harness. It covers switches off (= today), idle
-  uploads, a job note under 5 KB, two people editing at once, what a PM, the office, an admin and marketing hold, reassignment, and
+  uploads, a job note under 5 KB, two people editing at once, what a PM, the office, an admin and marketing hold, an edit made while the store opens on the job
+  that is then handed on (both kept), a customer a PM types in, reassignment, and
   bytes and time at 1× and 5×.
 
 ### What the tests measured (made-up company, offline harness; open times are noisy on a loaded test machine)
