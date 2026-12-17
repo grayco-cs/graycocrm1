@@ -251,6 +251,31 @@ select t_ok('…and the old list is corrected', (select e->>'status' = 'on hold'
 -- lists of entries with ids (notes / logs): an older copy's entries are added, never dropped
 select t_ok('merge: entry lists keep both sides', jsonb_array_length(gc_rec_merge('{"id":"X","log":[{"id":"a"},{"id":"b"}],"_fe":{"log":{"at":"2026-12-02"}}}', '{"id":"X","log":[{"id":"a"},{"id":"c"}],"updatedAt":"2026-12-01"}')->'log') = 3);
 
+-- 7b2. robot saves (contract amount, estimate pipeline, status / contract logs): no field stamps; two devices, different timing.
+-- This build sends the values the device started from (was): a robot's value lands when the stored one is what it started from,
+-- and never reverts a value another device's robot saved since.
+select t_as('t.adm1@example.test'); set role authenticated;
+select t_ok('robot A (fresh copy): contract / lead source / estimate value land', (select (gc_rec_put('job', 'J2',
+  (select data from gc_rec where kind = 'job' and id = 'J2') || '{"contract":30000,"leadSource":"Google LSA","estValue":31000,"statusLog":[{"at":"2026-12-11T09:00:00Z","by":"auto","to":"active"}]}',
+  null, array['contract', 'leadSource', 'estValue', 'statusLog'], '{"contract":22222,"leadSource":null,"estValue":null,"statusLog":null}')->>'ok')::boolean));
+select t_ok('robot B (older copy, runs later): told it kept newer values', (select (gc_rec_put('job', 'J2',
+  (select data from gc_rec where kind = 'job' and id = 'J2') || '{"contract":25000,"leadSource":"Web","estValue":26000,"statusLog":[{"at":"2026-12-11T09:05:00Z","by":"auto","to":"on hold"}]}',
+  null, array['contract', 'leadSource', 'estValue', 'statusLog'], '{"contract":22222,"leadSource":null,"estValue":null,"statusLog":null}')->>'merged')::boolean));
+reset role;
+select t_ok('robot B did not revert contract / lead source / estimate value', (select data->>'contract' = '30000' and data->>'leadSource' = 'Google LSA' and data->>'estValue' = '31000' from gc_rec where kind = 'job' and id = 'J2'), (select jsonb_build_object('c', data->'contract', 'ls', data->'leadSource', 'ev', data->'estValue')::text from gc_rec where kind = 'job' and id = 'J2'));
+select t_ok('…and both robots'' status log entries are kept', (select jsonb_array_length(data->'statusLog') = 2 from gc_rec where kind = 'job' and id = 'J2'));
+select t_ok('…and the old job list has the same', (select e->>'contract' = '30000' and jsonb_array_length(e->'statusLog') = 2 from gc_kv, jsonb_array_elements(value) e where key = 'projects' and e->>'id' = 'J2'));
+select t_as('t.adm1@example.test'); set role authenticated;
+select t_ok('robot B after it caught up (its copy = the stored one): its new value lands', (select (gc_rec_put('job', 'J2',
+  (select data from gc_rec where kind = 'job' and id = 'J2') || '{"contract":32000}', null, array['contract'], '{"contract":30000}')->>'ok')::boolean));
+select t_ok('…stored: 32000', (select data->>'contract' from gc_rec where kind = 'job' and id = 'J2') = '32000');
+-- a robot's value on a record whose other fields moved on (newer updatedAt): it still lands, nobody else changed that field
+update gc_rec set data = data || '{"updatedAt":"2026-12-12T00:00:00Z","crew":"Green"}' where kind = 'job' and id = 'J2';
+select t_ok('robot on an older copy, field untouched since: lands', (select (gc_rec_put('job', 'J2',
+  (select data from gc_rec where kind = 'job' and id = 'J2') || '{"estValue":33000,"updatedAt":"2026-12-01T00:00:00Z"}', null, array['estValue'], '{"estValue":31000}')->>'ok')::boolean));
+select t_ok('…stored: 33000', (select data->>'estValue' from gc_rec where kind = 'job' and id = 'J2') = '33000');
+reset role;
+
 -- 7c. a customer a PM types in stays with him until a job names it ----------------------------------------
 select t_as('t.pm1@example.test'); set role authenticated;
 select t_ok('PM: new customer saved', (select (gc_rec_put('cust', 'C9', '{"id":"C9","name":"Gamma Walk-in"}', 0)->>'ok')::boolean));

@@ -603,23 +603,49 @@ returns boolean language sql immutable set search_path = public, pg_temp as $$
   select jsonb_typeof(v) = 'array' and jsonb_array_length(v) > 0
      and not exists (select 1 from jsonb_array_elements(v) e where jsonb_typeof(e) <> 'object' or coalesce(e->>'id', '') = '');
 $$;
-create or replace function public.gc_rec_merge(cur jsonb, inc jsonb, p_fields text[] default null)
+-- both sides' entries of a list: entries with ids by id; a log (a field named …Log / …log: {at, by, from, to} entries) by the whole entry
+create or replace function public.gc_rec_union(f text, a jsonb, b jsonb)
+returns jsonb language sql immutable set search_path = public, pg_temp as $$
+  select case
+    when public.gc_rec_is_id_list(a) and public.gc_rec_is_id_list(b) then
+      a || coalesce((select jsonb_agg(e) from jsonb_array_elements(b) e where not exists (select 1 from jsonb_array_elements(a) c where c->>'id' = e->>'id')), '[]'::jsonb)
+    when f ~* 'log$' and jsonb_typeof(a) = 'array' and jsonb_typeof(b) = 'array' then
+      a || coalesce((select jsonb_agg(e) from jsonb_array_elements(b) e where not exists (select 1 from jsonb_array_elements(a) c where c = e)), '[]'::jsonb)
+    else null end;
+$$;
+drop function if exists public.gc_rec_merge(jsonb, jsonb, text[]);
+-- p_was (sent with p_fields by this build): the values these fields had in the copy the device started from. Then the rule is exact:
+--   the stored value is what the device started from → the device's value lands (stamped or not: a robot's save too);
+--   the stored value changed since (someone else's save, another device's robot) → the device's value lands only with its own newer
+--   field stamp; otherwise the stored value stays (logs and entry lists keep both sides' entries).
+create or replace function public.gc_rec_merge(cur jsonb, inc jsonb, p_fields text[] default null, p_was jsonb default null)
 returns jsonb language plpgsql immutable set search_path = public, pg_temp as $$
-declare out jsonb := cur; f text; tc text; ti text; fe jsonb; k text; meta text[] := array['updatedAt', 'updated_at', 'savedAt', 'updatedBy', 'modified', '_fe', '_ls', '_sv'];
+declare out jsonb := cur; f text; tc text; ti text; fe jsonb; k text; u jsonb; meta text[] := array['updatedAt', 'updated_at', 'savedAt', 'updatedBy', 'modified', '_fe', '_ls', '_sv'];
 begin
   if cur is null or jsonb_typeof(cur) <> 'object' then return inc; end if;
   if inc is null or jsonb_typeof(inc) <> 'object' then return cur; end if;
   for f in select x from unnest(coalesce(p_fields, array(select jsonb_object_keys(cur) union select jsonb_object_keys(inc)))) x loop
     continue when f = any (meta) or f = 'id';
     tc := public.gc_rec_field_at(cur, f);
+    if jsonb_typeof(p_was) = 'object' then
+      if coalesce(cur->f, 'null'::jsonb) = coalesce(p_was->f, 'null'::jsonb) then          -- nobody changed it since this device's copy
+        if inc ? f then out := jsonb_set(out, array[f], inc->f); else out := out - f; end if;
+        continue;
+      end if;
+      ti := coalesce(nullif(inc->'_fe'->f->>'at', ''), nullif(inc->'_fe'->f->>'t', ''), '');
+      u := public.gc_rec_union(f, cur->f, inc->f);
+      if u is not null then out := jsonb_set(out, array[f], u);                             -- both changed a log / entry list: both sides
+      elsif ti <> '' and public.gc_rec_ms(ti) > public.gc_rec_ms(tc) then
+        if inc ? f then out := jsonb_set(out, array[f], inc->f); else out := out - f; end if;
+      end if;
+      continue;
+    end if;
     -- a copy that stamps its fields (_fe) but has no stamp for this one never changed it on purpose: it is older than a stamped value
     ti := coalesce(nullif(inc->'_fe'->f->>'at', ''), nullif(inc->'_fe'->f->>'t', ''),
                    case when jsonb_typeof(inc->'_fe') = 'object' and jsonb_typeof(cur->'_fe') = 'object' and (cur->'_fe') ? f then '' else public.gc_rec_stamp_of(inc) end);
     if public.gc_rec_ms(tc) > public.gc_rec_ms(ti) then
-      if cur ? f and inc ? f and public.gc_rec_is_id_list(cur->f) and public.gc_rec_is_id_list(inc->f) then   -- both sides' entries
-        out := jsonb_set(out, array[f], (cur->f) || coalesce((select jsonb_agg(e) from jsonb_array_elements(inc->f) e
-                 where not exists (select 1 from jsonb_array_elements(cur->f) c where c->>'id' = e->>'id')), '[]'::jsonb));
-      end if;
+      u := public.gc_rec_union(f, cur->f, inc->f);
+      if u is not null and u <> cur->f then out := jsonb_set(out, array[f], u); end if;   -- both sides' entries
       continue;                                                   -- the stored value is newer: it stays
     end if;
     if inc ? f then out := jsonb_set(out, array[f], inc->f); else out := out - f; end if;
@@ -645,7 +671,8 @@ end $$;
 -- p_fields: the fields this device changed against the copy it started from. With them the save is merged field by field onto what
 -- is stored (no conflict round trip); without them (an older build) a stale base_rev is still a conflict, and the merge guard applies.
 drop function if exists public.gc_rec_put(text, text, jsonb, bigint);
-create or replace function public.gc_rec_put(p_kind text, p_id text, p_data jsonb, p_base_rev bigint default null, p_fields text[] default null)
+drop function if exists public.gc_rec_put(text, text, jsonb, bigint, text[]);
+create or replace function public.gc_rec_put(p_kind text, p_id text, p_data jsonb, p_base_rev bigint default null, p_fields text[] default null, p_was jsonb default null)
 returns jsonb language plpgsql volatile security definer set search_path = public, pg_temp as $$
 declare cur record; nrev bigint; src text; merged jsonb;
 begin
@@ -665,7 +692,7 @@ begin
     if p_fields is null and p_base_rev is not null and p_base_rev <> cur.rev then
       return jsonb_build_object('ok', false, 'conflict', true, 'id', p_id, 'rev', cur.rev, 'rec', cur.data, 'deleted', cur.deleted);
     end if;
-    merged := public.gc_rec_merge(cur.data, p_data, p_fields);
+    merged := public.gc_rec_merge(cur.data, p_data, p_fields, case when p_fields is not null then p_was end);
     update public.gc_rec set data = merged, deleted = false where kind = p_kind and id = p_id returning rev into nrev;
     if nrev is null then nrev := cur.rev; end if;    -- unchanged
     if merged is distinct from p_data then            -- something newer was kept: the device takes the merged copy
@@ -682,8 +709,8 @@ begin
   end if;
   return jsonb_build_object('ok', true, 'id', p_id, 'rev', nrev);
 end $$;
-revoke all on function public.gc_rec_put(text, text, jsonb, bigint, text[]) from public, anon;
-grant execute on function public.gc_rec_put(text, text, jsonb, bigint, text[]) to authenticated, service_role;
+revoke all on function public.gc_rec_put(text, text, jsonb, bigint, text[], jsonb) from public, anon;
+grant execute on function public.gc_rec_put(text, text, jsonb, bigint, text[], jsonb) to authenticated, service_role;
 
 -- many at once: [{kind, id, data, base_rev}] → [{ok, id, rev | conflict…}] (each on its own; one conflict does not stop the rest)
 create or replace function public.gc_rec_put_many(p_items jsonb)
@@ -692,7 +719,8 @@ declare it jsonb; out jsonb := '[]'::jsonb;
 begin
   for it in select * from jsonb_array_elements(coalesce(p_items, '[]'::jsonb)) loop
     out := out || jsonb_build_array(public.gc_rec_put(it->>'kind', it->>'id', it->'data', nullif(it->>'base_rev', '')::bigint,
-                     case when jsonb_typeof(it->'fields') = 'array' then array(select jsonb_array_elements_text(it->'fields')) end));
+                     case when jsonb_typeof(it->'fields') = 'array' then array(select jsonb_array_elements_text(it->'fields')) end,
+                     case when jsonb_typeof(it->'was') = 'object' then it->'was' end));
   end loop;
   return out;
 end $$;

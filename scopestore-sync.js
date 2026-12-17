@@ -141,7 +141,8 @@ async function kvPatch(key, list, again){
 }
 
 /* ── stage 2: the record store ── */
-var R = { outbox: {}, db: null, recs: {}, cursor: 0, who: '', started: false, ready: false, busy: null, queue: [], chan: null, lastSync: 0, lastScope: 0, coldKinds: {} };
+var R = { outbox: {}, db: null, recs: {}, cursor: 0, who: '', started: false, ready: false, busy: null, queue: [], chan: null, lastSync: 0, lastScope: 0, coldKinds: {}, full: false, diskP: null };
+/* R.full: this device's copy is whole enough to answer a list from it (its disk copy from an earlier open, or the first sync done) */
 var DBN = 'gc_scopestore';
 function idb(){
   if (R.db) return R.db;
@@ -171,6 +172,13 @@ function rebuildIn(kind, rows){
   var t0 = Date.now();
   var plain = function(){ var L = C.rebuild(kind, rows.filter(function(x){ return !x.cold; })); stats.rebuilds++; stats.rebuildMs += Date.now() - t0; return Promise.resolve(L); };
   if (rows.length < 3000 || typeof Worker !== 'function' || typeof Blob !== 'function') return plain();
+  /* one job at a time on the one worker: two at once would each take the other's answer (and one would never be answered) */
+  var mine = workerQ.then(function(){ return inWorker(kind, rows, t0, plain); });
+  workerQ = mine.catch(function(){});
+  return mine;
+}
+var workerQ = Promise.resolve();
+function inWorker(kind, rows, t0, plain){
   try {
     if (!worker) worker = new Worker(URL.createObjectURL(new Blob([WSRC], { type: 'text/javascript' })));
     return new Promise(function(res){
@@ -205,18 +213,18 @@ function take(rows){
 }
 var SEL = 'select=kind,id,data,rev,deleted,archived,pid';
 async function fetchChanges(){
-  var t0 = Date.now(), kinds = {}, n = 0, first = !R.cursor;
+  var t0 = Date.now(), kinds = {}, n = 0, first = !R.cursor, ok = true;
   for (var page = 0; page < 500; page++) {
     var r, full = 0;
     if (first) {
       r = await rget('gc_rec?' + SEL + '&rev=gt.' + R.cursor + '&order=rev.asc&limit=1000&archived=eq.false&deleted=eq.false'); stats.recFetches++;
-      if (!r || !r.ok || !Array.isArray(r.body)) { if (r && r.status) oops('fetch', 'HTTP ' + r.status); break; }
+      if (!r || !r.ok || !Array.isArray(r.body)) { if (r && r.status) oops('fetch', 'HTTP ' + r.status); ok = false; break; }
       stats.recBytesIn += r.got; full = r.body.length;
     } else {
       /* later syncs: first only (kind, id, rev) — the rows this device saved itself are already here at that rev — then the
          bodies of the others (a row changed again in between has a newer rev and comes next time) */
       r = await rget('gc_rec?select=kind,id,rev&rev=gt.' + R.cursor + '&order=rev.asc&limit=1000'); stats.recFetches++;
-      if (!r || !r.ok || !Array.isArray(r.body)) { if (r && r.status) oops('fetch', 'HTTP ' + r.status); break; }
+      if (!r || !r.ok || !Array.isArray(r.body)) { if (r && r.status) oops('fetch', 'HTTP ' + r.status); ok = false; break; }
       stats.recBytesIn += r.got; full = r.body.length;
       var need = [], top = R.cursor;
       r.body.forEach(function(x){ var rv = +x.rev || 0; if (rv > top) top = rv; var o = R.recs[recKey(x.kind, s(x.id))]; if (!o || o.rev < rv) need.push(rv); });
@@ -226,7 +234,7 @@ async function fetchChanges(){
         if (!b || !b.ok || !Array.isArray(b.body)) { bodies = null; break; }
         stats.recBytesIn += b.got; bodies = bodies.concat(b.body);
       }
-      if (!bodies) break;   /* try again next time from the same cursor */
+      if (!bodies) { ok = false; break; }   /* try again next time from the same cursor */
       r = { body: bodies }; stats.ownSkipped = (stats.ownSkipped || 0) + (full - need.length);
       if (top > R.cursor) R.cursor = top;
     }
@@ -237,7 +245,7 @@ async function fetchChanges(){
   }
   await metaPut('cursor', R.cursor);
   stats.syncMs = Date.now() - t0;
-  return { kinds: Object.keys(kinds), n: n };
+  return { kinds: Object.keys(kinds), n: n, ok: ok };
 }
 /* what this person no longer has (a job moved to another PM): only for people who see their own work — admins and the office see all */
 async function scopeCheck(){
@@ -277,12 +285,14 @@ async function sync(why){
   R.busy = (async function(){
     try {
       var ch = await fetchChanges();
-      if (ch.kinds.length) await applyKinds(ch.kinds);
       R.lastSync = Date.now();
+      if (ch.ok && R.ready) { R.full = true; R.fullFailed = false; readyNow(); }   /* the copy is whole (in memory): lists can be answered from it */
+      if (ch.kinds.length) await applyKinds(ch.kinds);
       if (why === 'start' || why === 'visible') { R.lastScope = Date.now(); await scopeCheck(); }
-    } catch (e) { oops('sync', e); }
+      return ch.ok;
+    } catch (e) { oops('sync', e); return false; }
   })();
-  try { await R.busy; } finally { R.busy = null; }
+  try { return await R.busy; } finally { R.busy = null; }
 }
 function subscribe(){
   try {
@@ -302,20 +312,22 @@ async function start(){
     var meta = await idbAll('meta'), mm = {}; meta.forEach(function(x){ mm[x.k] = x.v; });
     if (mm.who && mm.who !== who) { await metaClear(); mm = {}; try { localStorage.removeItem(LS_HAVE); } catch (e) {} }   /* another person signed in on this device: start clean */
     await metaPut('who', who); R.who = who;
-    var rows = await idbAll('rec');
+    var rows = await diskRows(); R.diskP = null;
     rows.forEach(function(x){ R.recs[x.k] = x; if (x.rev > R.cursor) R.cursor = x.rev; });
     if (+mm.cursor > R.cursor) R.cursor = +mm.cursor;
     stats.openMs = Date.now() - t0;
     if (rows.length) { var kinds = {}; rows.forEach(function(x){ kinds[x.kind] = 1; }); await applyKinds(Object.keys(kinds)); stats.firstApplyMs = Date.now() - t0; }
     Object.keys(mm).forEach(function(k){ if (k.indexOf('outbox:') === 0 && !(k.slice(7) in R.outbox)) R.outbox[k.slice(7)] = mm[k]; });   /* left from the last time the page closed while opening */
     var before = {}; rows.forEach(function(x){ if (!x.deleted) before[x.k] = x.data; });   /* what this device knew when lists went into the outbox */
+    if (rows.length && haveStore()) R.full = true;
     R.ready = true; try { stats.readyAt = Math.round(performance.now()); } catch (e) {} readyNow();
     await sync('start'); try { stats.syncedAt = Math.round(performance.now()); } catch (e) {}
+    if (!R.full) { R.fullFailed = true; readyNow(true); }   /* the first download did not come: reads go to the cloud as before, no waiting */
     await flushOutbox(before);
     if (!rows.length) stats.firstApplyMs = Date.now() - t0;
     if (R.cursor > 0) { try { localStorage.setItem(LS_HAVE, who); } catch (e) {} }
     subscribe();
-  } catch (e) { oops('start', e); R.started = false; R.ready = false; try { localStorage.removeItem(LS_HAVE); } catch (e2) {} }
+  } catch (e) { oops('start', e); R.started = false; R.ready = false; R.full = false; readyNow(true); try { localStorage.removeItem(LS_HAVE); } catch (e2) {} }
 }
 
 async function flushOutbox(before){
@@ -343,7 +355,7 @@ async function recPush(key, list, before){
     if (!b) { if (!x || x.deleted) items.push({ kind: kind, id: s(r.id), data: r, base_rev: x ? x.rev : 0 }); return; }   /* new here (one that left this device: the database refuses it) */
     var f = C.changedFields(b, r);
     if (!f.length) return;
-    items.push({ kind: kind, id: s(r.id), data: r, base_rev: x ? x.rev : null, fields: f });
+    items.push({ kind: kind, id: s(r.id), data: r, base_rev: x ? x.rev : null, fields: f, was: C.wasOf(b, f) });
   });
   if (!items.length) { stats.sameSkipped++; known[key] = C.listSig(list); return true; }
   var res; try { res = await rpc('gc_rec_put_many', { p_items: items }); } catch (e) { oops('put', e); return true; }   /* kept here: the next save tries again */
@@ -504,49 +516,64 @@ function trimKeyFilter(v){
 }
 /* resolves true when the store is open, false if it is not within ms (then the read goes to the cloud as before) */
 var readyWait = [];
-function readyOrLate(ms){
-  if (R.ready) return Promise.resolve(true);
+function fullOrLate(ms){
+  if (R.ready && R.full) return Promise.resolve(true);
   return new Promise(function(res){
     var done = false, fin = function(v){ if (!done) { done = true; res(v); } };
-    readyWait.push(fin); setTimeout(function(){ fin(!!R.ready); }, ms);   /* a local wait, no cloud call */
+    readyWait.push(fin); setTimeout(function(){ fin(!!(R.ready && R.full)); }, ms);   /* a local wait, no cloud call */
   });
 }
-function readyNow(){ var l = readyWait; readyWait = []; l.forEach(function(fn){ try { fn(true); } catch (e) {} }); }
+/* answers the waiting reads once the copy is whole (force: the store failed to open — they go to the cloud) */
+function readyNow(force){ if (!force && !(R.ready && R.full)) return; var l = readyWait; readyWait = []; l.forEach(function(fn){ try { fn(!!(R.ready && R.full)); } catch (e) {} }); }
+/* this device's records on disk (one read, shared by the store's own start and an early list read) */
+function diskRows(){ return R.diskP || (R.diskP = idbAll('rec')); }
+function listResponse(k1, kind, rows, U){
+  return rebuildIn(kind, rows).then(function(list){
+    var cols = (U.searchParams.get('select') || 'key,value,updated_at').split(',');
+    var row = { key: k1, value: list, updated_at: new Date(R.lastSync || Date.now()).toISOString() }, o = {};
+    cols.forEach(function(c){ c = c.trim(); if (c === '*') o = row; else if (c in row) o[c] = row[c]; });
+    return new Response(JSON.stringify([o]), { status: 200, headers: { 'content-type': 'application/json' } });
+  });
+}
 (function wrapFetch(){
   var prev = W.fetch; if (typeof prev !== 'function' || prev.__gcScopeTrim) return;
   var f = function(input, init){
     try {
+      var url0 = typeof input === 'string' ? input : (input && input.url) || '';
+      var meth0 = (init && init.method) || (input && typeof input === 'object' && input.method) || 'GET';
+      /* one record list asked for by name, with the store on and saving through it (the uploaders never get here for these lists:
+         they are sent record by record before any cloud read):
+         - the copy is whole (open, and from disk or synced): answered from it;
+         - not open yet, but this device has its copy on disk from an earlier open: answered from the disk copy right away (the
+           store's first sync then brings what changed onto the screen, as for every list);
+         - this device's very first open: it waits for the store's first download (up to 20 s), then the cloud as before */
+      if (on('gc_rec_read') && on('gc_rec_write') && typeof W._gcApplySync === 'function' && /\/rest\/v1\/gc_kv\?/.test(url0) && /^(GET|HEAD)$/i.test(meth0)) {
+        var U1 = new URL(url0, W.location.href), ks1 = U1.searchParams.getAll('key');
+        var o1 = ks1.length === 1 ? (/^eq\.(.+)$/.exec(ks1[0]) || /^in\.\("?([^",()]+)"?\)$/.exec(ks1[0])) : null, k1 = o1 ? o1[1] : '';
+        try { k1 = decodeURIComponent(k1); } catch (e) {}
+        if (k1 && C.kindOfKey(baseKey(k1))) {
+          var kd = C.kindOfKey(baseKey(k1)), empty = function(){ return Promise.resolve(new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } })); };
+          if (R.ready && R.full) { fetchTrim.local++; return k1 !== baseKey(k1) ? empty() : listResponse(k1, kd, rowsOf(kd), U1); }   /* a chunk: not chunked any more, as far as this device is concerned */
+          if (haveStore()) {
+            if (!R.started) start();
+            fetchTrim.disk = (fetchTrim.disk || 0) + 1;
+            if (k1 !== baseKey(k1)) return empty();
+            return (R.ready ? Promise.resolve(rowsOf(kd)) : diskRows().then(function(rows){ return rows.filter(function(x){ return x && x.kind === kd; }); }))
+              .then(function(rows){ return listResponse(k1, kd, rows, U1); });
+          }
+          if (me() && !R.fullFailed) {
+            var self1 = this, args1 = arguments;
+            if (!R.started && creds().u) start();
+            fetchTrim.waited = (fetchTrim.waited || 0) + 1;
+            return fullOrLate(20000).then(function(ok){ return ok ? f.apply(self1, args1) : prev.apply(self1, args1); });
+          }
+          fetchTrim.miss = fetchTrim.miss || []; if (fetchTrim.miss.length < 20) fetchTrim.miss.push({ k: k1, signedIn: !!me(), failed: !!R.fullFailed, t: Math.round(performance.now()) });   /* went to the cloud (for _gcScope.fetchTrim) */
+        }
+      }
       if (on('gc_rec_read') && (R.ready || haveStore())) {
-        var url = typeof input === 'string' ? input : (input && input.url) || '';
-        var meth = (init && init.method) || (input && typeof input === 'object' && input.method) || 'GET';
+        var url = url0, meth = meth0;
         if (/\/rest\/v1\/gc_kv\?/.test(url) && /^(GET|HEAD)$/i.test(meth)) {
           var U = new URL(url, W.location.href), ks = U.searchParams.getAll('key'), changed = false, out = [], none = false, extra = [];
-          /* one record list asked for by name, with the store open and saving through it: answered from this device's own copy
-             (the uploaders never get here for these lists — they are sent record by record before any cloud read) */
-          /* asked before the store is open on a device that has one: open it now (its own disk first) and answer from it */
-          if (ks.length === 1 && !R.ready && on('gc_rec_write') && haveStore() && typeof W._gcApplySync === 'function') {
-            var o1 = /^eq\.(.+)$/.exec(ks[0]) || /^in\.\("?([^",()]+)"?\)$/.exec(ks[0]), q1 = o1 ? o1[1] : '';
-            try { q1 = decodeURIComponent(q1); } catch (e) {}
-            if (q1 && C.kindOfKey(baseKey(q1))) {
-              var self1 = this, args1 = arguments;
-              if (!R.started) start();
-              return readyOrLate(8000).then(function(ok){ return ok ? f.apply(self1, args1) : prev.apply(self1, args1); });
-            }
-          }
-          if (ks.length === 1 && R.ready && on('gc_rec_write')) {
-            var one = /^eq\.(.+)$/.exec(ks[0]) || /^in\.\("?([^",()]+)"?\)$/.exec(ks[0]);
-            var k1 = one ? (function(x){ try { return decodeURIComponent(x); } catch (e) { return x; } })(one[1]) : '';
-            if (k1 && C.kindOfKey(baseKey(k1))) {
-              fetchTrim.local++;
-              if (k1 !== baseKey(k1)) return Promise.resolve(new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } }));   /* not chunked any more, as far as this device is concerned */
-              var kd = C.kindOfKey(k1), cols = (U.searchParams.get('select') || 'key,value,updated_at').split(',');
-              return rebuildIn(kd, rowsOf(kd)).then(function(list){
-                var row = { key: k1, value: list, updated_at: new Date(R.lastSync || Date.now()).toISOString() }, o = {};
-                cols.forEach(function(c){ c = c.trim(); if (c === '*') o = row; else if (c in row) o[c] = row[c]; });
-                return new Response(JSON.stringify([o]), { status: 200, headers: { 'content-type': 'application/json' } });
-              });
-            }
-          }
           ks.forEach(function(v){ var r = trimKeyFilter(v); if (!r) { out.push(v); return; } changed = true; if (r.none) none = true; else out.push(r.v); if (r.extra) extra = extra.concat(r.extra); });
           if (none) { fetchTrim.answered++; return Promise.resolve(new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } })); }
           if (changed) {

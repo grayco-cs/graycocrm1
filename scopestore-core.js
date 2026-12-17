@@ -284,23 +284,40 @@ function stampOf(r){ return isObj(r) ? s(r.updatedAt || r.updated_at || r.savedA
 function feAt(r, f){ var fe = isObj(r) && isObj(r._fe) && r._fe[f]; return fe ? s(fe.at || fe.t) : ''; }
 function fieldAt(r, f){ return feAt(r, f) || stampOf(r); }
 function isIdList(v){ return Array.isArray(v) && v.length > 0 && v.every(isRec); }
-function mergeRec(cur, inc, fields){
+function stableStr(v){
+  if (Array.isArray(v)) return '[' + v.map(stableStr).join(',') + ']';
+  if (isObj(v)) return '{' + Object.keys(v).sort().map(function(k){ return JSON.stringify(k) + ':' + stableStr(v[k]); }).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
+/* both sides' entries: entries with ids by id; a log (field named …Log: {at, by, from, to}) by the whole entry; else null */
+function unionList(f, a, b){
+  if (isIdList(a) && isIdList(b)) { var have = {}; a.forEach(function(e){ have[s(e.id)] = 1; }); return a.concat(b.filter(function(e){ return !have[s(e.id)]; })); }
+  if (/log$/i.test(f) && Array.isArray(a) && Array.isArray(b)) { var h2 = {}; a.forEach(function(e){ h2[stableStr(e)] = 1; }); return a.concat(b.filter(function(e){ return !h2[stableStr(e)]; })); }
+  return null;
+}
+/* was (sent with fields by this build): the values those fields had in the copy the device started from (see gc_rec_merge) */
+function mergeRec(cur, inc, fields, was){
   if (!isObj(cur)) return inc;
   if (!isObj(inc)) return cur;
   var out = Object.assign({}, cur), ks = fields || Object.keys(cur).concat(Object.keys(inc).filter(function(k){ return !(k in cur); }));
+  var put = function(f){ if (f in inc) out[f] = inc[f]; else delete out[f]; };
   ks.forEach(function(f){
     if (MERGE_META[f]) return;
-    var tc = fieldAt(cur, f);
-    var ti = feAt(inc, f) || (isObj(inc._fe) && isObj(cur._fe) && (f in cur._fe) ? '' : stampOf(inc));
-    if (ms(tc) > ms(ti)) {
-      if ((f in cur) && (f in inc) && isIdList(cur[f]) && isIdList(inc[f])) {
-        var have = {}; cur[f].forEach(function(e){ have[s(e.id)] = 1; });
-        var add = inc[f].filter(function(e){ return !have[s(e.id)]; });
-        if (add.length) out[f] = cur[f].concat(add);
-      }
+    var tc = fieldAt(cur, f), u;
+    if (isObj(was) && fields) {
+      if (stableStr(cur[f]) === stableStr(was[f])) { put(f); return; }   /* nobody changed it since this device's copy */
+      var own = feAt(inc, f);
+      u = unionList(f, cur[f], inc[f]);
+      if (u) out[f] = u; else if (own && ms(own) > ms(tc)) put(f);
       return;
     }
-    if (f in inc) out[f] = inc[f]; else delete out[f];
+    var ti = feAt(inc, f) || (isObj(inc._fe) && isObj(cur._fe) && (f in cur._fe) ? '' : stampOf(inc));
+    if (ms(tc) > ms(ti)) {
+      u = unionList(f, cur[f], inc[f]);
+      if (u && stableStr(u) !== stableStr(cur[f])) out[f] = u;
+      return;
+    }
+    put(f);
   });
   ['updatedAt', 'savedAt'].forEach(function(k){ if (ms(inc[k]) > ms(cur[k])) out[k] = inc[k]; });
   if (/^\d+$/.test(s(inc._sv)) && (!/^\d+$/.test(s(cur._sv)) || +inc._sv > +cur._sv)) out._sv = inc._sv;
@@ -315,6 +332,8 @@ function mergeRec(cur, inc, fields){
   }
   return out;
 }
+/* the values of those fields in the copy it started from (gc_rec_put's p_was) */
+function wasOf(base, fields){ var o = {}; (fields || []).forEach(function(f){ o[f] = isObj(base) && (f in base) ? base[f] : null; }); return o; }
 /* the fields a device changed against the copy it started from (what gc_rec_put's p_fields names) */
 function changedFields(base, rec){
   if (!isObj(base) || !isObj(rec)) return null;
@@ -346,6 +365,6 @@ return { sig: sig, recSig: recSig, listSig: listSig, KINDS: KINDS, kindOfKey: ki
   patchable: patchable, PEOPLE_FIELDS: PEOPLE_FIELDS, peopleIndex: peopleIndex, ownWho: ownWho, explode: explode, stamp: stamp,
   isArchived: isArchived, cold: cold, derive: derive, isLSA: isLSA, jobActive: jobActive, isPhoto: isPhoto, MONEY_KEYS: MONEY_KEYS, CONTACT_KEYS: CONTACT_KEYS,
   queueCard: queueCard, isBid: isBid, scopeOf: scopeOf, canRead: canRead, clsOk: clsOk, rebuild: rebuild,
-  custKeys: custKeys, mergeRec: mergeRec, changedFields: changedFields, diff: diff, baseOf: baseOf, patchList: patchList, findIn: findIn, digits: digits, addrKey: addrKey,
+  custKeys: custKeys, mergeRec: mergeRec, changedFields: changedFields, wasOf: wasOf, diff: diff, baseOf: baseOf, patchList: patchList, findIn: findIn, digits: digits, addrKey: addrKey,
   SCOPED_PROFILES: SCOPED_PROFILES, TAKER_PROFILES: TAKER_PROFILES };
 });

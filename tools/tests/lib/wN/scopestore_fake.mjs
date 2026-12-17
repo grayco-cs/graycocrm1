@@ -174,7 +174,7 @@ export function rpc(name, body, email, cloud, ACCOUNTS){
   const b = body && typeof body === 'object' ? body : {};
   const call = { name, email, at: Date.now(), len: J(b).length };
   SS.calls.push(call);
-  if (name === 'gc_rec_put_many') call.items = (b.p_items || []).map(it => it && (it.kind + '|' + it.id));
+  if (name === 'gc_rec_put_many') { call.items = (b.p_items || []).map(it => it && (it.kind + '|' + it.id)); call.fields = (b.p_items || []).map(it => it && it.fields ? { f: it.fields, was: it.was, v: Object.fromEntries((it.fields || []).map(f => [f, it.data && it.data[f]])) } : null); }
   if (name === 'gc_kv_patch') { /* what changed in each record, for the test's diagnosis */
     const cur = cloud.get(s(b.p_key)), L = Array.isArray(cur && cur.value) ? cur.value : [];
     call.key = s(b.p_key);
@@ -196,8 +196,8 @@ export function rpc(name, body, email, cloud, ACCOUNTS){
     return { status: 200, body: { ok: true, sv: r.sv, updated_at: at } };
   }
   if (name === 'gc_kv_list') { const cur = cloud.get(s(b.p_key)); return { status: 200, body: (Array.isArray(cur && cur.value) ? cur.value : []).filter(x => x && x.id != null).map(x => ({ id: s(x.id), sv: +x._sv || 0, at: s(x.updatedAt) })) }; }
-  if (name === 'gc_rec_put') return { status: 200, body: put(b.p_kind, b.p_id, b.p_data, b.p_base_rev, email, cloud, ACCOUNTS, b.p_fields) };
-  if (name === 'gc_rec_put_many') return { status: 200, body: (b.p_items || []).map(it => put(it.kind, it.id, it.data, it.base_rev == null ? null : +it.base_rev, email, cloud, ACCOUNTS, Array.isArray(it.fields) ? it.fields : null)) };
+  if (name === 'gc_rec_put') return { status: 200, body: put(b.p_kind, b.p_id, b.p_data, b.p_base_rev, email, cloud, ACCOUNTS, b.p_fields, b.p_was) };
+  if (name === 'gc_rec_put_many') return { status: 200, body: (b.p_items || []).map(it => put(it.kind, it.id, it.data, it.base_rev == null ? null : +it.base_rev, email, cloud, ACCOUNTS, Array.isArray(it.fields) ? it.fields : null, it.was && typeof it.was === 'object' ? it.was : null)) };
   if (name === 'gc_rec_find') {
     if (!staff) return { status: 200, body: [] };
     return { status: 200, body: C.findIn(Array.from(SS.rec.values()), { name: b.p_name, address: b.p_address, phone: b.p_phone }).map(h => Object.assign(h, { mine: (SS.rec.get(h.kind + '|' + h.id).who || []).includes(email) })) };
@@ -209,7 +209,7 @@ function canWrite(email, row, ACCOUNTS){
   if (!scoped(email, ACCOUNTS) || C.KINDS[row.kind].shared) return true;   // company directories: anyone on staff
   return (row.who || []).includes(email) || !(row.who || []).length;
 }
-function put(kind, id, data, baseRev, email, cloud, ACCOUNTS, fields){
+function put(kind, id, data, baseRev, email, cloud, ACCOUNTS, fields, was){
   id = s(id);
   if (!C.KINDS[kind]) return { ok: false, error: 'unknown kind' };
   if (!id || !data || s(data.id) !== id) return { ok: false, error: 'id' };
@@ -221,7 +221,7 @@ function put(kind, id, data, baseRev, email, cloud, ACCOUNTS, fields){
     if (baseRev != null && +baseRev !== 0) return { ok: false, conflict: true, id, rev: 0, rec: null, gone: true };
     if (!canWrite(email, { kind, who: [] }, ACCOUNTS)) return { ok: false, error: 'not allowed' };
   }
-  const merged = cur ? C.mergeRec(cur.data, data, fields || null) : data;
+  const merged = cur ? C.mergeRec(cur.data, data, fields || null, fields ? was : null) : data;
   const res = upsert(kind, id, merged, false, email);
   const row = SS.rec.get(kind + '|' + id);
   if (res && res.changedData) writeback(cloud, row);

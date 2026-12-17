@@ -10,6 +10,8 @@
 //      🙋 Unclaimed lead cards (only the card fields, never a commercial bid)
 //   d  admin holds everything; office everything except payroll; Marketing only LSA leads / all jobs / photos, no money
 //   f  a job handed from PM One to PM Two: on PM Two's device (with its schedule rows) and off PM One's at the next foreground
+//   r  robot saves (contract amount, estimate pipeline, status log; no field stamps) on two devices at different times: a robot
+//      on an older copy never reverts the value another device's robot saved; once caught up, its value lands
 //   m  bytes and time to open at 1× and 5× for admin, office and a PM — today (switches off) vs the record store
 import fs from 'fs'; import os from 'os'; import path from 'path'; import { pathToFileURL } from 'url';
 const REPO = path.resolve(process.argv[2] || '.');
@@ -307,6 +309,45 @@ try {
     const lsa = W.leads.filter(l => /LSA/.test(l.source)).length, photos = cloudArr('projectDocs').filter(d => /\.jpg$/.test(d.name)).length;
     ok('d3', mj.length === N.jobs && ml.length === lsa && md.length === photos, 'marketing rows: all ' + N.jobs + ' jobs, all ' + lsa + ' LSA leads, all ' + photos + ' photos', J({ jobs: mj.length, lsa: ml.length, photos: md.length }));
     ok('d4', !mrows.some(r => ['contract', 'totalCharge', 'clientPhone'].some(k => k in r.data && r.kind !== 'mktlead') || ('contract' in r.data)), 'marketing rows: no contract amounts, no job customer phone', '');
+  }
+
+  /* ═══ r. two devices, the same automatic save, different timing ═══ */
+  if (!SKIP.has('r')) {
+    console.log('\nr · robot saves on two devices');
+    world(1); storeOn({ writeback: true, scope2d: true });
+    const A1 = await boot(ADM, ALL2), B1 = await boot(OFF, ALL2);
+    const jid = W.jobs[3].id;
+    /* the automatic save the page's robots make: a few fields of a job in the whole list, no field stamps, no new updatedAt */
+    const robot = (b, vals, entry) => b.A.ev(async ([id, v, e]) => { const S = window._gcScope;
+      const L = ((await window.idbGet('projects')) || []).map(p => p && p.id === id ? Object.assign({}, p, v, { statusLog: (Array.isArray(p.statusLog) ? p.statusLog : []).concat([e]) }) : p);
+      try { await window.idbSet('projects', L); } catch (er) {} try { window._gcApplySync('projects', L); } catch (er) {}   /* the page's own copy changes, as a robot's save does */
+      await S.push('projects', L); await new Promise(r => setTimeout(r, 1500)); const x = S._R.recs['job|' + id]; return x ? { contract: x.data.contract, leadSource: x.data.leadSource, estValue: x.data.estValue, log: (x.data.statusLog || []).length } : null; }, [jid, vals, entry]);
+    const recOf = () => (H.SS.rec.get('job|' + jid) || {}).data || {}, listOf = () => cloudArr('projects').find(p => p.id === jid) || {};
+    const log0 = (recOf().statusLog || []).length;
+    /* device B does not hear of A's save (its live updates are held back): an older copy */
+    await B1.A.ev(() => { const R = window._gcScope._R; R.busy = new Promise(() => {}); });
+    /* device A (fresh copy) first */
+    await robot(A1, { contract: 41000, leadSource: 'Google LSA', estValue: 42000 }, { at: new Date().toISOString(), by: 'auto', from: 'lead', to: 'active' });
+    let up = false; for (let i = 0; i < 40 && !up; i++) { up = recOf().contract === 41000; if (!up) await sleep(500); }
+    /* device B has not seen it (an older copy); its robot runs later with what it computed from that copy */
+    await sleep(1500);
+    const bBefore = await B1.A.ev(async id => { const x = window._gcScope._R.recs['job|' + id]; const L = (await window.idbGet('projects')) || []; const p = L.find(q => q && q.id === id) || {}; return { rec: x && x.data.contract, rev: x && x.rev, list: p.contract, st: window._gcScope.stats().lastSync }; }, jid);
+    if (process.env.SS_DEBUG) console.log('   B before its robot', J(bBefore), 'cloud rev', (H.SS.rec.get('job|' + jid) || {}).rev);
+    const bSees = await robot(B1, { contract: 39000, leadSource: 'Web', estValue: 38000 }, { at: new Date().toISOString(), by: 'auto', from: 'active', to: 'on hold' });
+    await sleep(2000);
+    const r1 = recOf(), l1 = listOf();
+    ok('r1', up && r1.contract === 41000 && r1.leadSource === 'Google LSA' && r1.estValue === 42000 && l1.contract === 41000 && l1.estValue === 42000 && l1.leadSource === 'Google LSA',
+      'robot on an older copy, later: contract, lead source and estimate value keep the newer values (record and company list)', J({ rec: { c: r1.contract, ls: r1.leadSource, ev: r1.estValue }, list: { c: l1.contract, ls: l1.leadSource, ev: l1.estValue } }));
+    ok('r2', (r1.statusLog || []).length === log0 + 2 && (l1.statusLog || []).length === log0 + 2, 'both robots\' status log entries are kept', J({ before: log0, rec: (r1.statusLog || []).length, list: (l1.statusLog || []).length }));
+    ok('r3', bSees && bSees.contract === 41000 && bSees.estValue === 42000, 'the older device took the merged copy (its robot now starts from the newer values)', J(bSees));
+    await B1.A.ev(() => { window._gcScope._R.busy = null; });
+    /* B again, now from the caught-up copy: its new value lands */
+    await robot(B1, { contract: 43000 }, { at: new Date().toISOString(), by: 'auto', from: 'on hold', to: 'active' });
+    let up2 = false; for (let i = 0; i < 40 && !up2; i++) { up2 = recOf().contract === 43000 && listOf().contract === 43000; if (!up2) await sleep(500); }
+    if (process.env.SS_DEBUG) console.log('   r puts', J(H.SS.calls.filter(c => c.name === 'gc_rec_put_many' && (c.items || []).includes('job|' + jid)).map(c => ({ who: c.email, at: c.at, f: (c.fields || [])[(c.items || []).indexOf('job|' + jid)] }))));
+    ok('r4', up2 && (recOf().statusLog || []).length === log0 + 3, 'the same robot on the caught-up device: its new value lands (and its log entry)', J({ c: recOf().contract, log: (recOf().statusLog || []).length }));
+    ok('r5', !errsOf(A1.A).length && !errsOf(B1.A).length, 'robot saves: no page errors', J(errsOf(A1.A).concat(errsOf(B1.A)).slice(0, 3)));
+    await close(A1.A); await close(B1.A);
   }
 
   /* ═══ m. bytes / time at 1× and 5× ═══ */
