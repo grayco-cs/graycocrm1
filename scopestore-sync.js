@@ -141,9 +141,11 @@ async function kvPatch(key, list, again){
 }
 
 /* ── stage 2: the record store ── */
-var R = { outbox: {}, db: null, recs: {}, cursor: 0, who: '', started: false, ready: false, busy: null, queue: [], chan: null, lastSync: 0, lastScope: 0, coldKinds: {}, full: false, diskP: null, shown: {}, sent: {} };
-/* R.sent: what this device sent when the store kept newer values instead (the page may keep showing its own copy for a while;
-   sending that same copy again is not a new change) */
+var R = { outbox: {}, db: null, recs: {}, cursor: 0, who: '', started: false, ready: false, busy: null, queue: [], chan: null, lastSync: 0, lastScope: 0, coldKinds: {}, full: false, diskP: null, shown: {}, hist: {} };
+/* R.hist: the last few copies of a record the page had before (given by the store, or sent by the page and then kept out). A part of
+   the page that still holds one of them may save it again: a value from such an older copy is not a new change and is not sent.
+   Cleared as soon as the page saves the record as it is now. */
+function remember(k, d){ if (!d) return; var h = R.hist[k] || (R.hist[k] = []); if (h[h.length - 1] !== d) h.push(d); if (h.length > 3) h.shift(); }
 /* R.shown: each record as the page last got it (a save is compared with this: the store may already hold a newer copy the page has not drawn yet) */
 /* R.full: this device's copy is whole enough to answer a list from it (its disk copy from an earlier open, or the first sync done) */
 var DBN = 'gc_scopestore';
@@ -200,7 +202,7 @@ async function applyKinds(kinds){
     var key = C.keyOfKind(kind); if (!key) continue;   /* the marketing kinds are read by the Marketing tools, not put in lists */
     var rows = rowsOf(kind), list = await rebuildIn(kind, rows);
     await writeLocal(key, list);
-    rows.forEach(function(x){ if (x.deleted) delete R.shown[x.k]; else R.shown[x.k] = x.data; });
+    rows.forEach(function(x){ if (x.deleted) { delete R.shown[x.k]; delete R.hist[x.k]; } else { if (R.shown[x.k] && R.shown[x.k] !== x.data) remember(x.k, R.shown[x.k]); R.shown[x.k] = x.data; } });
   }
 }
 function recKey(kind, id){ return kind + '|' + id; }
@@ -265,7 +267,7 @@ async function scopeCheck(){
   }
   if (!ok) return 0;
   var gone = [], kinds = {};
-  for (var k in R.recs) { var x = R.recs[k]; if (!x.deleted && !have[k]) { gone.push(k); kinds[x.kind] = 1; delete R.recs[k]; delete R.shown[k]; } }
+  for (var k in R.recs) { var x = R.recs[k]; if (!x.deleted && !have[k]) { gone.push(k); kinds[x.kind] = 1; delete R.recs[k]; delete R.shown[k]; delete R.hist[k]; } }
   if (gone.length) {
     await idbDelMany(gone); stats.scopeDropped += gone.length;
     /* these records left this device, not the company: the page's keep-everything guards would put them straight back on the
@@ -354,12 +356,15 @@ async function recPush(key, list, before){
   list.forEach(function(r){
     if (!r || typeof r !== 'object' || r.id == null || r.id === '') return;
     var k = recKey(kind, s(r.id)), x = R.recs[k];
-    if (x && !x.deleted && C.recSig(x.data) === C.recSig(r)) return;
+    if (x && !x.deleted && C.recSig(x.data) === C.recSig(r)) { delete R.hist[k]; return; }   /* the page holds it as it is now */
     var b = (before && before[k]) || R.shown[k] || (x && !x.deleted ? x.data : null);
     if (!b) { if (!x || x.deleted) items.push({ kind: kind, id: s(r.id), data: r, base_rev: x ? x.rev : 0 }); return; }   /* new here (one that left this device: the database refuses it) */
-    var sd = R.sent[k], st = C.stableStr;
-    var f = C.changedFields(b, r).filter(function(fl){
-      return !sd || st(r[fl]) !== st(sd[fl]) || st(r._fe && r._fe[fl]) !== st(sd._fe && sd._fe[fl]);   /* the same value it sent (and was told was older), not edited again */
+    var hs = R.hist[k] || [], st = C.stableStr;
+    var all = C.changedFields(b, r);
+    if (!all.length) { delete R.hist[k]; return; }   /* the page holds the copy it last got */
+    var f = all.filter(function(fl){   /* a value from an older copy of the page's (no new field stamp) is not a change */
+      var v = st(r[fl]), fe = st(r._fe && r._fe[fl]);
+      return !hs.some(function(h){ return st(h[fl]) === v && st(h._fe && h._fe[fl]) === fe; });
     });
     if (!f.length) return;
     items.push({ kind: kind, id: s(r.id), data: r, base_rev: x ? x.rev : null, fields: f, was: C.wasOf(b, f) });
@@ -371,7 +376,7 @@ async function recPush(key, list, before){
   var again = [], fresh = [], merged = false;
   res.body.forEach(function(o, i){
     var it = items[i]; if (!o || !it) return;
-    if (o.ok) { var x = recOf(kind, it.id, o.rec || it.data, o.rev); R.recs[x.k] = x; R.shown[x.k] = it.data; if (o.merged) R.sent[x.k] = it.data; else delete R.sent[x.k]; fresh.push(x); if (o.merged) { stats.recMerged = (stats.recMerged || 0) + 1; merged = true; } if (!it.base_rev && !it.fields) newCheck(kind, it.data); }
+    if (o.ok) { var x = recOf(kind, it.id, o.rec || it.data, o.rev); R.recs[x.k] = x; if (R.shown[x.k] && R.shown[x.k] !== it.data) remember(x.k, R.shown[x.k]); R.shown[x.k] = it.data; fresh.push(x); if (o.merged) { stats.recMerged = (stats.recMerged || 0) + 1; merged = true; } if (!it.base_rev && !it.fields) newCheck(kind, it.data); }
     else if (o.conflict) { stats.recConflicts++; again.push({ kind: kind, id: it.id, data: o.rec ? unionRec(key, o.rec, it.data) : it.data, base_rev: +o.rev || 0 }); }
   });
   if (again.length) {

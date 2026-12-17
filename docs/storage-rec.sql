@@ -628,11 +628,13 @@ begin
     continue when f = any (meta) or f = 'id';
     tc := public.gc_rec_field_at(cur, f);
     if jsonb_typeof(p_was) = 'object' then
+      ti := coalesce(nullif(inc->'_fe'->f->>'at', ''), nullif(inc->'_fe'->f->>'t', ''), '');
       if coalesce(cur->f, 'null'::jsonb) = coalesce(p_was->f, 'null'::jsonb) then          -- nobody changed it since this device's copy
+        -- …unless both carry their own field stamp and the device's is older (a copy older than the one it says it started from)
+        continue when ti <> '' and coalesce(cur->'_fe'->f->>'at', cur->'_fe'->f->>'t', '') <> '' and public.gc_rec_ms(ti) < public.gc_rec_ms(coalesce(cur->'_fe'->f->>'at', cur->'_fe'->f->>'t'));
         if inc ? f then out := jsonb_set(out, array[f], inc->f); else out := out - f; end if;
         continue;
       end if;
-      ti := coalesce(nullif(inc->'_fe'->f->>'at', ''), nullif(inc->'_fe'->f->>'t', ''), '');
       u := public.gc_rec_union(f, cur->f, inc->f);
       if u is not null then out := jsonb_set(out, array[f], u);                             -- both changed a log / entry list: both sides
       elsif ti <> '' and public.gc_rec_ms(ti) > public.gc_rec_ms(tc) then

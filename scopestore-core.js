@@ -305,8 +305,11 @@ function mergeRec(cur, inc, fields, was){
     if (MERGE_META[f]) return;
     var tc = fieldAt(cur, f), u;
     if (isObj(was) && fields) {
-      if (stableStr(cur[f]) === stableStr(was[f])) { put(f); return; }   /* nobody changed it since this device's copy */
-      var own = feAt(inc, f);
+      var own = feAt(inc, f), curOwn = feAt(cur, f);
+      if (stableStr(cur[f]) === stableStr(was[f])) {   /* nobody changed it since this device's copy… */
+        if (own && curOwn && ms(own) < ms(curOwn)) return;   /* …unless both are stamped and the device's stamp is older */
+        put(f); return;
+      }
       u = unionList(f, cur[f], inc[f]);
       if (u) out[f] = u; else if (own && ms(own) > ms(tc)) put(f);
       return;

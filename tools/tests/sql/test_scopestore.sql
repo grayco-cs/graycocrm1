@@ -276,6 +276,9 @@ select t_ok('robot on an older copy, field untouched since: lands', (select (gc_
 select t_ok('…stored: 33000', (select data->>'estValue' from gc_rec where kind = 'job' and id = 'J2') = '33000');
 reset role;
 
+select t_ok('merge: a stamped value older than the stored stamp never lands, even when the device says it started from the stored value',
+  gc_rec_merge('{"id":"X","status":"hold","_fe":{"status":{"at":"2026-12-12T00:00:00Z"}}}', '{"id":"X","status":"active","_fe":{"status":{"at":"2026-12-11T00:00:00Z"}}}', array['status'], '{"status":"hold"}')->>'status' = 'hold');
+
 -- 7c. a customer a PM types in stays with him until a job names it ----------------------------------------
 select t_as('t.pm1@example.test'); set role authenticated;
 select t_ok('PM: new customer saved', (select (gc_rec_put('cust', 'C9', '{"id":"C9","name":"Gamma Walk-in"}', 0)->>'ok')::boolean));
