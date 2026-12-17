@@ -47,7 +47,9 @@ const parentOf = (kind, data) => { const K = C.KINDS[kind]; if (!K) return ['', 
 function stampWho(kind, data){
   const own = C.ownWho(data, IDX); const [pid, pk] = parentOf(kind, data);
   const p = pid ? SS.rec.get(pk + '|' + pid) : null;
-  const who = Array.from(new Set(own.concat(p ? p.who : []))).sort();
+  let extra = p ? p.who : [];
+  if (kind === 'cust') { const ck = C.custKeys('cust', data); extra = []; for (const r of SS.rec.values()) if ((r.kind === 'job' || r.kind === 'lead') && !r.deleted && (r.ck || []).some(x => ck.includes(x))) extra = extra.concat(r.who); }
+  const who = Array.from(new Set(own.concat(extra))).sort();
   return { who, pid, pk };
 }
 function derivedFor(row){
@@ -70,11 +72,17 @@ function upsert(kind, id, data, deleted, by){
   const { who, pid } = stampWho(kind, data || (cur && cur.data) || {});
   const archived = C.isArchived(data || {}) || C.cold(data || {});
   if (cur && J(cur.data) === J(data) && cur.deleted === !!deleted && J(cur.who) === J(who) && cur.pid === pid && cur.archived === archived) return null;
-  const oldWho = cur ? cur.who : null, row = { kind, id, data: clone(data), rev: ++SS.rev, deleted: !!deleted, archived, pid, who, cls: 'staff', by: by || '' };
+  const ck = (kind === 'job' || kind === 'lead' || kind === 'cust') ? C.custKeys(kind, data || {}) : [];
+  const oldCk = cur ? (cur.ck || []) : [], oldDel = cur ? cur.deleted : null;
+  const oldWho = cur ? cur.who : null, row = { kind, id, data: clone(data), rev: ++SS.rev, deleted: !!deleted, archived, pid, who, ck, cls: 'staff', by: by || '' };
   const changedData = !cur || J(cur.data) !== J(data) || cur.deleted !== row.deleted;
   SS.rec.set(k, row);
   if ((kind === 'job' || kind === 'lead') && J(oldWho) !== J(who)) {
     for (const c of Array.from(SS.rec.values())) { if (c.pid !== id || c.kind === kind || !C.KINDS[c.kind]) continue; const [, pk] = parentOf(c.kind, c.data); if (pk === kind) upsert(c.kind, c.id, c.data, c.deleted, ''); }
+  }
+  if ((kind === 'job' || kind === 'lead') && (J(oldWho) !== J(who) || J(oldCk) !== J(ck) || oldDel !== row.deleted)) {   /* the customers it names follow its people */
+    const keys = ck.concat(oldCk);
+    for (const c of Array.from(SS.rec.values())) if (c.kind === 'cust' && (c.ck || []).some(x => keys.includes(x))) upsert('cust', c.id, c.data, c.deleted, '');
   }
   for (const [dk, did, dd] of derivedFor(row)) setDerived(dk, did, dd);
   return { row, changedData };

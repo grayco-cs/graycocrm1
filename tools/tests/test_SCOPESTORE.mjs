@@ -61,7 +61,9 @@ function world(x){
   cset('users', users); cset('projects', jobs); cset('leads', leads); cset('schedule', sched); cset('projectDocs', docs); cset('estimates', ests);
   cset('subs', Array.from({ length: 20 }, (_, i) => ({ id: 'S' + i, name: 'Demo Sub ' + i, trade: 'Carpentry', isSub: true })));
   cset('vendors', Array.from({ length: 10 * x }, (_, i) => ({ id: 'MV' + i, name: 'Demo Supply ' + i, cat: 'Lumber' })));
-  cset('customers', Array.from({ length: 40 * x }, (_, i) => ({ id: 'MC' + i, name: 'Demo Customer ' + i, phone: '555-01' + String(i % 100).padStart(2, '0'), createdAt: '2026-0' + (1 + i % 9) + '-01T00:00:00Z' })));
+  /* customers: MC0… are named like job MJ0… ("Client i"), so each belongs to that job's PM; five walk-ins name no job */
+  cset('customers', Array.from({ length: 40 * x }, (_, i) => ({ id: 'MC' + i, name: 'Client ' + i, phone: '555-01' + String(i % 100).padStart(2, '0'), createdAt: '2026-0' + (1 + i % 9) + '-01T00:00:00Z' }))
+    .concat(Array.from({ length: 5 }, (_, i) => ({ id: 'MW' + i, name: 'Walk-in Demo ' + i, phone: '555-02' + String(i).padStart(2, '0'), createdAt: '2026-02-01T00:00:00Z' }))));
   ['invs', 'cos', 'expenses', 'timesheets', 'punch', 'dailyLogs', 'gc_office_tasks'].forEach(k => cset(k, []));
   cset('payrollRuns', [{ id: 'PR1', net: PAYRATE, at: ago(3) }]);
   cset('gc_automation_pause', { on: false });
@@ -250,12 +252,19 @@ try {
     const ob = await b.A.ev(async id => { const S = window._gcScope, R = S._R; R.ready = false;
       const L = (await window.idbGet('projects')).map(p => p.id === id ? Object.assign({}, p, { notes: 'outbox note' }) : p);
       const held = await S.push('projects', L); const queued = 'projects' in R.outbox; R.ready = true; await S._flush();
-      return { held, queued, left: Object.keys(R.outbox).length, st: S.stats().outboxSent }; }, mineJ[1]);
-    let obUp = false; for (let i = 0; i < 40 && !obUp; i++) { obUp = cloudArr('projects').some(p => p.id === mineJ[1] && p.notes === 'outbox note'); if (!obUp) await sleep(500); }
+      return { held, queued, left: Object.keys(R.outbox).length, st: S.stats().outboxSent }; }, mineJ[2]);
+    let obUp = false; for (let i = 0; i < 40 && !obUp; i++) { obUp = cloudArr('projects').some(p => p.id === mineJ[2] && p.notes === 'outbox note'); if (!obUp) await sleep(500); }
     ok('c13', ob.held && ob.queued && ob.left === 0 && obUp, 'an edit while the store opens waits in the outbox, then goes up by itself when it is open', J(ob));
     /* the directories come as records too: the PM has every customer, sub and vendor */
     const dirs = await b.A.ev(() => { const R = window._gcScope._R; const n = { cust: 0, sub: 0, vend: 0 }; for (const k in R.recs) { const x = R.recs[k]; if (x.kind in n && !x.deleted) n[x.kind]++; } return n; });
-    ok('c14', dirs.sub === cloudArr('subs').length && dirs.vend === cloudArr('vendors').length && dirs.cust === cloudArr('customers').length, 'PM: customers / subs / vendors are records, all of them (company directory)', J({ dirs, cloud: { cust: cloudArr('customers').length, sub: cloudArr('subs').length, vend: cloudArr('vendors').length } }));
+    ok('c14', dirs.sub === cloudArr('subs').length && dirs.vend === cloudArr('vendors').length, 'PM: every sub and vendor (company directories)', J({ dirs, cloud: { sub: cloudArr('subs').length, vend: cloudArr('vendors').length } }));
+    /* customers: only the ones his own jobs / leads name */
+    const custIds = await b.A.ev(() => { const R = window._gcScope._R, out = []; for (const k in R.recs) { const x = R.recs[k]; if (x.kind === 'cust' && !x.deleted) out.push(x.id); } return out; });
+    const myNames = new Set(W.jobs.filter(j => mineJ.includes(j.id)).map(j => j.client.toLowerCase()).concat(W.leads.filter(l => mineL.includes(l.id)).flatMap(l => [l.name, l.client].map(v => String(v || '').toLowerCase()))));
+    const cl = cloudArr('customers'), byC = Object.fromEntries(cl.map(c => [c.id, c]));
+    const wantC = cl.filter(c => myNames.has(String(c.name || '').trim().toLowerCase())).map(c => c.id);
+    const strayC = custIds.filter(id => !myNames.has(String((byC[id] || {}).name || '').trim().toLowerCase()));
+    ok('c15', wantC.every(id => custIds.includes(id)) && !strayC.length && !custIds.some(id => /^MW/.test(id)), 'PM: only the customers of his own jobs and leads (' + custIds.length + ' of ' + cl.length + ')', J({ have: custIds.length, want: wantC.length, missing: wantC.filter(id => !custIds.includes(id)).slice(0, 5), stray: strayC.slice(0, 5) }));
     ok('c12', errsOf(b.A).length === 0, 'scoped PM: no page errors', J(errsOf(b.A).slice(0, 3)));
 
     /* d. admin / office / marketing */

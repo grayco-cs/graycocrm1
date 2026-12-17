@@ -17,7 +17,9 @@ seconds of waiting and megabytes for every save.
 - **One row per record.** Each job, lead, schedule item, document, estimate, invoice, change order and expense becomes its own row
   in a new table (`gc_rec`). Each row lists who is on it: the PM, APM, estimator, super, assignee, author and co-assignees. A job's
   schedule, documents, estimates, invoices and change orders count as that job's people's too. Customers, subs and vendors are
-  records as well; they are company directories, so everyone on staff keeps all of them, as today.
+  records as well. Subs and vendors are company directories, so everyone on staff keeps all of them, as today. A **customer**
+  belongs to the people of every job and lead that names it (by customer id, or by the client / customer name), so a PM keeps
+  only his own customers; a customer no job names yet is kept by the office and admins. Handing a job on moves its customer too.
 - **Nothing waits for the next save.** An edit made in the few seconds while a device opens its copy goes into an outbox (kept on
   the device's disk) and is sent by itself as soon as the copy is open.
 - **Reads of the old lists are answered at home.** With the store open, the app's start-up reads leave the record lists out, and any
@@ -108,7 +110,8 @@ and the day's estimate backup row.
 
 - **fix-pmjan** (note merge, idle-upload stop): the same three uploaders (`_gcPushAll`, `pushChanged1`, `pushKey`) get one hook line
   each; `_gcxPatchJob` is unchanged but its saves now go up as records.
-- **feat-localsafe** (per-record outbox, device backup): overlaps `push()` / record patches, this branch's own opening outbox
+- **feat-localsafe** (merged in r267): `localsafe.js` got one line — a record that left a PM's device because it is someone
+  else's work (`_gcScope.away`) is not kept in the device backup; real deletes still are. Also overlaps `push()` / record patches, this branch's own opening outbox
   (`outbox:<list>` rows in the `meta` store of the IndexedDB database `gc_scopestore`), and the `window.fetch` wrapper in `scopestore-sync.js`.
 - **perf-load** (index.html split): all 17 anchors in `tools/patch_SCOPESTORE.py` must be found again after a split.
 - **feat-nodupes**: duplicate checks should call `gc_rec_find` for people who only see their own work (scopestore-sync.js `find()`).
