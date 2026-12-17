@@ -295,7 +295,7 @@ async function start(){
   if (R.started || !on('gc_rec_read')) return;
   var who = me(); if (!who || typeof W._gcApplySync !== 'function') return;
   R.started = true;
-  var t0 = Date.now();
+  var t0 = Date.now(); try { stats.startAt = Math.round(performance.now()); } catch (e) {}
   try {
     var meta = await idbAll('meta'), mm = {}; meta.forEach(function(x){ mm[x.k] = x.v; });
     if (mm.who && mm.who !== who) { await metaClear(); mm = {}; try { localStorage.removeItem(LS_HAVE); } catch (e) {} }   /* another person signed in on this device: start clean */
@@ -306,8 +306,8 @@ async function start(){
     stats.openMs = Date.now() - t0;
     if (rows.length) { var kinds = {}; rows.forEach(function(x){ kinds[x.kind] = 1; }); await applyKinds(Object.keys(kinds)); stats.firstApplyMs = Date.now() - t0; }
     Object.keys(mm).forEach(function(k){ if (k.indexOf('outbox:') === 0 && !(k.slice(7) in R.outbox)) R.outbox[k.slice(7)] = mm[k]; });   /* left from the last time the page closed while opening */
-    R.ready = true;
-    await sync('start');
+    R.ready = true; try { stats.readyAt = Math.round(performance.now()); } catch (e) {} readyNow();
+    await sync('start'); try { stats.syncedAt = Math.round(performance.now()); } catch (e) {}
     await flushOutbox();
     if (!rows.length) stats.firstApplyMs = Date.now() - t0;
     if (R.cursor > 0) { try { localStorage.setItem(LS_HAVE, who); } catch (e) {} }
@@ -485,6 +485,16 @@ function trimKeyFilter(v){
   if (keep.length === ks.length) return null;
   return { v: keep.length ? 'in.(' + keep.map(function(k){ return '"' + k + '"'; }).join(',') + ')' : '', none: !keep.length };
 }
+/* resolves true when the store is open, false if it is not within ms (then the read goes to the cloud as before) */
+var readyWait = [];
+function readyOrLate(ms){
+  if (R.ready) return Promise.resolve(true);
+  return new Promise(function(res){
+    var done = false, fin = function(v){ if (!done) { done = true; res(v); } };
+    readyWait.push(fin); setTimeout(function(){ fin(!!R.ready); }, ms);   /* a local wait, no cloud call */
+  });
+}
+function readyNow(){ var l = readyWait; readyWait = []; l.forEach(function(fn){ try { fn(true); } catch (e) {} }); }
 (function wrapFetch(){
   var prev = W.fetch; if (typeof prev !== 'function' || prev.__gcScopeTrim) return;
   var f = function(input, init){
@@ -496,6 +506,16 @@ function trimKeyFilter(v){
           var U = new URL(url, W.location.href), ks = U.searchParams.getAll('key'), changed = false, out = [], none = false, extra = [];
           /* one record list asked for by name, with the store open and saving through it: answered from this device's own copy
              (the uploaders never get here for these lists — they are sent record by record before any cloud read) */
+          /* asked before the store is open on a device that has one: open it now (its own disk first) and answer from it */
+          if (ks.length === 1 && !R.ready && on('gc_rec_write') && haveStore() && typeof W._gcApplySync === 'function') {
+            var o1 = /^eq\.(.+)$/.exec(ks[0]) || /^in\.\("?([^",()]+)"?\)$/.exec(ks[0]), q1 = o1 ? o1[1] : '';
+            try { q1 = decodeURIComponent(q1); } catch (e) {}
+            if (q1 && C.kindOfKey(baseKey(q1))) {
+              var self1 = this, args1 = arguments;
+              if (!R.started) start();
+              return readyOrLate(8000).then(function(ok){ return ok ? f.apply(self1, args1) : prev.apply(self1, args1); });
+            }
+          }
           if (ks.length === 1 && R.ready && on('gc_rec_write')) {
             var one = /^eq\.(.+)$/.exec(ks[0]) || /^in\.\("?([^",()]+)"?\)$/.exec(ks[0]);
             var k1 = one ? (function(x){ try { return decodeURIComponent(x); } catch (e) { return x; } })(one[1]) : '';

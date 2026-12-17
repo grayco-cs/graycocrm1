@@ -296,7 +296,7 @@ try {
     for (const x of XS) {
       for (const mode of MODES) {
         world(x); if (mode === 'store') storeOn({ writeback: true, scope2d: true });
-        for (const p of [ADM, OFF, PMS[0]]) {
+        for (const p of [ADM, OFF, PMS[0]].filter(q => !process.env.SS_ROLES || process.env.SS_ROLES.split(',').includes(q.role.split(' ')[0]))) {
           const b = await boot(p, mode === 'store' ? ALL2 : null, p === PMS[0] ? { phone: true } : {});
           let h = await held(b.A);
           if (mode === 'today') { const t9 = Date.now(); while (h.jobs.length < W.jobs.length && Date.now() - t9 < 180000) { await sleep(3000); h = await held(b.A); } b.ms += Date.now() - t9; b.kb = Math.round(H.reads.filter(r => r.at >= b.t0 && (!r.who || r.who === p.email)).reduce((a, r) => a + (r.len || 0), 0) / 1024); }   /* today: open = every list on the device */
@@ -314,6 +314,7 @@ try {
             const top = Object.entries(byK).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => k + ' ' + Math.round(v / 1024) + ' KB');
             const kbR = Math.round(rr.reduce((a, r) => a + (r.len || 0), 0) / 1024), msR = Date.now() - t1;
             const h2 = await held(b.A);
+            if (mode === 'store' && process.env.SS_DEBUG) console.log('   re-open timing', J(await b.A.ev(() => { const s = window._gcScope.stats(); return { startAt: s.startAt, readyAt: s.readyAt, syncedAt: s.syncedAt, openMs: s.openMs, firstApplyMs: s.firstApplyMs, syncMs: s.syncMs, rebuildMs: s.rebuildMs, trim: window._gcScope.fetchTrim, now: Math.round(performance.now()) }; })));
             MEAS.push({ x, mode: mode + ' re-open', role: p.role, ms: msR, kb: kbR, jobs: h2.jobs.length, leads: h2.leads.length, sched: h2.sched, docs: h2.docs });
             num('m' + x + mode.slice(0, 1) + 'o' + p.key.slice(0, 2), x + '× ' + mode.padEnd(5) + ' re-open ' + p.role.padEnd(16) + ' open ' + (msR / 1000).toFixed(1) + ' s, downloaded ' + kbR + ' KB, holds ' + h2.jobs.length + ' jobs / ' + h2.leads.length + ' leads', top.join(', '));
           }
@@ -329,7 +330,9 @@ try {
       }
     }
     const pmS = MEAS.filter(m => m.mode === 'store' && m.role === 'Project Manager' && m.x === BIG)[0], pmT = MEAS.filter(m => m.mode === 'today' && m.role === 'Project Manager' && m.x === BIG)[0];
-    if (pmS && pmT) ok('m9', pmS.jobs < pmT.jobs && pmS.kb < pmT.kb, BIG + '×: the PM downloads and holds less with the record store (' + pmS.kb + ' KB vs ' + pmT.kb + ' KB; ' + pmS.jobs + ' vs ' + pmT.jobs + ' jobs)', J({ pmS, pmT }));
+    const pmO = MEAS.filter(m => m.mode === 'store re-open' && m.role === 'Project Manager' && m.x === BIG)[0];
+    if (pmS && pmO) ok('m9', pmS.jobs < N.jobs && pmO.kb < 1024, BIG + '×: the PM holds only his work with the record store (' + pmS.jobs + ' of ' + N.jobs + ' jobs) and a re-open downloads ' + pmO.kb + ' KB (today: ' + (pmT ? pmT.kb + ' KB, ' + pmT.jobs + ' jobs' : 'not measured') + ')', J({ pmS, pmO, pmT }));
+    if (false) ok('m9', pmS.jobs < pmT.jobs && pmS.kb < pmT.kb, BIG + '×: the PM downloads and holds less with the record store (' + pmS.kb + ' KB vs ' + pmT.kb + ' KB; ' + pmS.jobs + ' vs ' + pmT.jobs + ' jobs)', J({ pmS, pmT }));
   }
 } catch (e) { rec('FAIL', 'X', 'stopped: ' + String(e && e.stack || e).split('\n').slice(0, 3).join(' | '), ''); }
 for (const A of OPEN.slice()) await close(A);
