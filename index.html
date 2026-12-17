@@ -198311,7 +198311,7 @@ function saveDetails(btn){
    Specs (by trade), scopes go on that trade's scope (📝 Scope tab) where only that trade's subs see them. */
 var ACCEPT_ALL = '.pdf,.png,.jpg,.jpeg,.gif,.webp,.heic,.heif,.tif,.tiff,.bmp,.doc,.docx,.xls,.xlsx,.xlsm,.csv,.ppt,.pptx,.txt,.rtf,.dwg,.dxf,.dwf,.zip';
 var ALL_RE = /\.(pdf|png|jpe?g|gif|webp|heic|heif|tiff?|bmp|docx?|xlsx?|xlsm|csv|pptx?|txt|rtf|dwg|dxf|dwf|zip)$/i;
-var TICON = { 'Sitework & earthwork': '🚜', 'Clearing & tree removal': '🌲', 'Civil & underground utilities': '🚧', 'Paving & asphalt': '🛣', 'Structural steel & misc. metals': '🏗', 'Glass & storefronts': '🪟', 'Elevators': '🛗', 'Low voltage & data': '🔌', 'Fencing & decks': '🚧',   /* patch SITETRADES */
+var TICON = { 'Sitework & earthwork': '🚜', 'Clearing & tree removal': '🌲', 'Civil & underground utilities': '🚧', 'Paving & asphalt': '🛣', 'Structural steel & misc. metals': '🏗', 'Metal stairs': '🪜', 'Glass & storefronts': '🪟', 'Elevators': '🛗', 'Low voltage & data': '🔌', 'Fencing & decks': '🚧',   /* patch SITETRADES */
   Electrical: '⚡', Plumbing: '🚿', HVAC: '❄️', Roofing: '🏠', Drywall: '🧱', Paint: '🎨', Flooring: '🪵', Tile: '🔲', Concrete: '🏗', Masonry: '🧱', Framing: '🪚', 'Fire protection': '🔥', Landscaping: '🌳', Demolition: '🔨', 'Windows & Doors': '🚪', Cabinets: '🗄', Insulation: '🧶', Ceilings: '⬜' };
 function tIcon(t){ return TICON[t] || '🔧'; }
 function tradeOpts(){ var l = []; try { l = W._gcBidPost && W._gcBidPost.trades ? arr(W._gcBidPost.trades()).slice() : []; } catch (e) {}   /* patch PLANREQ-H: the standard list (bidpost) */ if (!l.length) l = ['Demolition', 'Framing', 'Drywall', 'Paint', 'Flooring', 'Tile', 'Roofing', 'Siding', 'Gutters', 'Windows & Doors', 'Insulation', 'Ceilings', 'Cabinets', 'Concrete', 'Masonry', 'Electrical', 'Plumbing', 'HVAC', 'Fire protection', 'Landscaping', 'Mitigation', 'Abatement', 'Cleaning'];
@@ -267664,7 +267664,7 @@ function toast(msg, bad){
 function d8(d){ return s(d).replace(/-/g, ''); }
 function dShort(d){ try { return new Date(d + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }); } catch (e) { return d; } }
 function t12(v){ var m = /^(\d{2}):(\d{2})$/.exec(s(v)); if (!m) return ''; var h = +m[1], ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; return h + ':' + m[2] + ' ' + ap; }
-function datesOf(e){ var n = arr(e.days).length; return dShort(e.start) + (e.end && e.end !== e.start ? ' – ' + dShort(e.end) : '') + ' · ' + n + ' day' + (n === 1 ? '' : 's') + (e.time ? ' · from ' + t12(e.time) : ''); }
+function datesOf(e){ var n = arr(e.days).length; if (e.est) return 'est. ' + dShort(e.start) + ' → ' + dShort(e.end || e.start) + (e.time ? ' · from ' + t12(e.time) : ''); return dShort(e.start) + (e.end && e.end !== e.start ? ' – ' + dShort(e.end) : '') + ' · ' + n + ' day' + (n === 1 ? '' : 's') + (e.time ? ' · from ' + t12(e.time) : ''); }
 function tomb(id){ try { return !!(W._gcIsTombstoned && W._gcIsTombstoned('schedule', id)); } catch (e) { return false; } }
 function draft(x){ try { return !!(W._gcSchedDraft && W._gcSchedDraft(x)); } catch (e) { return false; } }
 function jobOff(p){ return /hold|lost|cancel|declin|dead|void/i.test(s(p && (p.status || p.stage))); }
@@ -267700,7 +267700,7 @@ function itemsFor(e, list){
       e.crew ? 'Crew: ' + e.crew : '', e.notes ? 'Notes: ' + e.notes : '', e.po ? 'PO: ' + e.po : '',
       e.confirmed ? '✅ Confirmed by ' + s(e.confirmed.by) : '⏳ Not confirmed yet', e.moveAsk ? '📨 Asked to move: ' + s(e.moveAsk.text) : '',
       warn ? '⚠ ' + warn : '', 'The sub changes it in their portal — use 📅 Sub schedules → ✅ Confirm / 📨 Ask to move.'].filter(Boolean).join('\n');
-    return { id: idFor(e, d), pid: s(e.pid), title: (warn ? '⚠ ' : '') + '📅 Sub scheduled — ' + s(e.subName) + ' — ' + s(e.task), date: d, time: s(e.time), endTime: '', vendor: s(e.subName), subId: s(e.subId), assignee: '', type: 'work',
+    return { id: idFor(e, d), pid: s(e.pid), title: (warn ? '⚠ ' : '') + '📅 Sub scheduled — ' + s(e.subName) + (e.est ? ' (est.)' : '') + ' — ' + s(e.task), date: d, time: s(e.time), endTime: '', vendor: s(e.subName), subId: s(e.subId), assignee: '', type: 'work',
       address: s(e.address || p.address), po: s(e.po), notes: notes, scope: 'company', by: 'Sub portal', createdBy: 'Sub portal', source: 'Sub portal', fromSubPortal: true,
       subEntryId: s(e.id), subEntryV: Number(e.v) || 1, subConfirmed: !!e.confirmed, conflict: warn, groupId: 'SPS_' + e.id, dayNum: i + 1, totalDays: n, crew: e.crew || '', companyId: coOf(p), updatedAt: now };
   });
@@ -267814,7 +267814,7 @@ function open(pid, subId){
     L.forEach(function(e){
       var p = proj(e.pid) || {}, items = arr(ST.base || sched()).filter(function(x){ return x && x.subEntryId === e.id; }), warn = items.map(function(x){ return s(x.conflict); }).filter(Boolean);
       h += '<section class="gcsub-card" data-ss="' + esc(e.id) + '" style="border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;margin-bottom:10px">'
-        + '<div class="gcsub-row2" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>📅 Sub scheduled — ' + esc(e.subName) + ' — ' + esc(e.task) + '</b><span data-ss-state="' + (e.confirmed ? 'confirmed' : e.moveAsk ? 'move' : 'waiting') + '">' + (e.confirmed ? '✅ Confirmed by ' + esc(e.confirmed.by) : e.moveAsk ? '📨 Asked to move' : '⏳ Waiting for confirm') + '</span></div>'
+        + '<div class="gcsub-row2" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>📅 Sub scheduled — ' + esc(e.subName) + (e.est ? ' (est.)' : '') + ' — ' + esc(e.task) + '</b><span data-ss-state="' + (e.confirmed ? 'confirmed' : e.moveAsk ? 'move' : 'waiting') + '">' + (e.confirmed ? '✅ Confirmed by ' + esc(e.confirmed.by) : e.moveAsk ? '📨 Asked to move' : '⏳ Waiting for confirm') + '</span></div>'
         + '<div>' + esc(datesOf(e)) + (e.crew ? ' · crew ' + esc(e.crew) : '') + '</div>'
         + '<div class="gcsub-muted">' + esc([(p.autoPO ? p.autoPO + ' · ' : '') + (e.job || p.name || ''), e.address, e.po ? 'PO ' + e.po : ''].filter(Boolean).join(' · ')) + '</div>'
         + (e.notes ? '<div class="gcsub-muted">Notes: ' + esc(e.notes) + '</div>' : '')

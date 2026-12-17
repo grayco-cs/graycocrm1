@@ -187,7 +187,14 @@ await shot('05_job_opened');
 await P.click('#main [data-s3-acts] [data-s3="sched"]'); await P.waitForSelector('#msSave', { timeout: 10000 });
 await P.fill('#msStart', MON); await P.fill('#msEnd', TUE); await P.fill('#msTime', '07:30'); await P.fill('#msCrew', '3'); await P.fill('#msNotes', 'Garage open please');
 await P.evaluate(() => { const t = document.querySelector('.sheet .sheet-top b'); return t && t.textContent; }).then(x => ok('B6 the schedule control: "📅 When I\'m working here" sheet — days, start time, workers, note', !!x, x));
-await shot('06_schedule');
+await P.evaluate(() => { try { document.activeElement.blur(); } catch (e) {} document.querySelectorAll('.sheet, .sheet *').forEach(x => { if (x.scrollTop) x.scrollTop = 0; }); }); await shot('06_schedule');
+/* patch SUBEST: the same screen, ➡️ Start → finish (estimated) */
+await P.click('[data-ms-mode="range"]'); await sleep(200);
+const rm = await P.evaluate(() => ({ start: document.querySelector('#msStart').closest('label').firstChild.textContent, end: document.querySelector('#msEnd').closest('label').firstChild.textContent, n: getComputedStyle(document.querySelector('#msDaysN').closest('label')).display, how: (document.getElementById('msModeHow') || {}).textContent || '' }));
+ok('B6 the schedule screen offers 📆 Pick days · ➡️ Start → finish; in Start → finish: "Estimated start" / "Estimated finish", no day count', rm.start === 'Estimated start' && rm.end === 'Estimated finish' && rm.n === 'none' && /estimated start and finish/.test(rm.how), rm);
+await P.fill('#msEnd', addDays(MON, 11));
+await P.evaluate(() => { try { document.activeElement.blur(); } catch (e) {} document.querySelectorAll('.sheet, .sheet *').forEach(x => { if (x.scrollTop) x.scrollTop = 0; }); }); await shot('06_schedule_range');
+await P.click('[data-ms-mode="days"]'); await P.fill('#msEnd', TUE); await sleep(150);
 await P.click('#msSave');
 const ent = await waitFor(() => Object.values(schedStore()).find(e => e.subId === SUB.id && e.pid === JOB.id && e.status !== 'cancelled'), 10000);
 ok('B6 saved: the entry is kept for that job (Mon–Tue, 07:30, 3 workers), waiting for the PM', !!ent && ent.time === '07:30' && +ent.crew === 3, ent);
@@ -195,6 +202,14 @@ ok('B6 🔔 the job\'s PM / APM get "📅 Sub scheduled — Zedd Drywall LLC" in
 await waitFor(() => P.evaluate(() => /waiting|pending|approve/i.test((document.getElementById('mySched') || {}).textContent || '')), 8000);
 ok('B6 the sub sees it as pending (waits for the PM)', await P.evaluate(() => /waiting|pending|approve/i.test((document.getElementById('mySched') || {}).textContent || '')), await P.evaluate(() => (document.getElementById('mySched') || {}).textContent || ''));
 
+/* ➡️ a range through the screen → est on the server */
+await closeSheets();
+await P.click('#msAdd'); await P.waitForSelector('#msSave', { timeout: 10000 });
+await P.click('[data-ms-mode="range"]'); await P.fill('#msStart', WED); await P.fill('#msEnd', addDays(MON, 11)); await P.fill('#msCrew', '2');
+await P.click('#msSave');
+const est = await waitFor(() => Object.values(schedStore()).find(e => e.subId === SUB.id && e.est === true), 10000);
+await waitFor(() => P.evaluate(() => /Est\. /.test((document.getElementById('mySched') || {}).textContent || '')), 8000);
+ok('B6 ➡️ Start → finish saved: an est entry (Wed → the next Fri), pending; the card reads "Est. … → …"', !!est && est.start === WED && est.end === addDays(MON, 11) && est.appr === 'pending' && await P.evaluate(() => /Est\. .+ → /.test(document.getElementById('mySched').textContent)), est);
 /* 📷 Add photos */
 await closeSheets();
 await P.click('#main [data-s3-acts] [data-s3="photos"]'); await P.waitForSelector('#phPick', { timeout: 10000 });

@@ -2130,7 +2130,7 @@ function sp(body){
    (PDF, a photo, Word …; the expiry date for insurance) / for workers' comp "Exempt (sole proprietor)"; one optional license row.
    "Will send later" is recorded as what they say (not a paper on file); bids still need the real papers (the bid-papers check). */
 var ACCEPT_DOCS = 'application/pdf,image/*,.heic,.heif,.doc,.docx,.rtf,.odt,.txt,.pages';
-var SU_TRADES = ['Drywall', 'Paint', 'Framing', 'Flooring', 'Tile', 'Roofing', 'TPO Roofing', 'EPDM Roofing', 'Metal Roofing', 'Siding', 'Electrical', 'Plumbing', 'HVAC', 'Concrete', 'Masonry', 'Insulation', 'Cabinets', 'Windows & Doors', 'Demolition', 'Landscaping', 'Cleaning'];
+var SU_TRADES = ['Drywall', 'Paint', 'Framing', 'Flooring', 'Tile', 'Roofing', 'TPO Roofing', 'EPDM Roofing', 'Metal Roofing', 'Siding', 'Electrical', 'Plumbing', 'HVAC', 'Concrete', 'Masonry', 'Insulation', 'Cabinets', 'Windows & Doors', 'Demolition', 'Landscaping', 'Cleaning', 'Metal stairs'];
 function signup(opts){
   opts = opts || {};
   if (opts.lang) LANG = opts.lang === 'es' ? 'es' : 'en';
@@ -2357,7 +2357,8 @@ function textOptCard(){
     h('label', { class: 'fld', style: 'flex-direction:row;align-items:center;gap:8px;margin-top:8px' }, [cb, h('span', { text: t('toOn') })]), msg]);
 }
 function msTime(v){ var m = /^(\d{2}):(\d{2})$/.exec(String(v || '')); if (!m) return ''; var hr = +m[1], ap = hr >= 12 ? 'PM' : 'AM'; hr = hr % 12 || 12; return hr + ':' + m[2] + ' ' + ap; }
-function msLine(e){ var n = (e.days || []).length; return dts(e.start) + (e.end && e.end !== e.start ? ' – ' + dts(e.end) : '') + ' · ' + (n === 1 ? t('msDay') : t('msDays', { n: n })) + (e.time ? ' · ' + t('msFrom') + ' ' + msTime(e.time) : ''); }
+function msLine(e){ var n = (e.days || []).length; if (e.est) return t('msEstLine', { a: dts(e.start), b: dts(e.end || e.start) }) + (e.time ? ' · ' + t('msFrom') + ' ' + msTime(e.time) : '');   /* patch SUBEST */
+  return dts(e.start) + (e.end && e.end !== e.start ? ' – ' + dts(e.end) : '') + ' · ' + (n === 1 ? t('msDay') : t('msDays', { n: n })) + (e.time ? ' · ' + t('msFrom') + ' ' + msTime(e.time) : ''); }
 function mySchedCard(){
   var M = JOB.mySched; if (!M) return null;
   var j = JOB.job || {}, kids = [h('div', { class: 'muted', text: t('msHow') })];
@@ -2395,15 +2396,24 @@ function msForm(e){
   nd.addEventListener('input', function(){ if (nd.value) en.value = ''; });
   en.addEventListener('change', function(){ if (en.value) nd.value = ''; });
   var go = h('button', { type: 'button', class: 'btn gold', id: 'msSave', text: t('msSave') });
+  /* patch SUBEST (owner 12/17): 📆 Pick days (day by day) · ➡️ Start → finish (an estimated start and finish, for a sub who does not plan day by day) */
+  var est = !!(e && e.est), fStart = field(t('msStart'), st), fEnd = field(t('msEnd'), en), fN = field(t('msOr'), nd), fW = h('label', { class: 'fld', style: 'flex-direction:row;align-items:center;gap:8px' }, [wk, h('span', { text: t('msWknd') })]);
+  var mb = function(k, label){ return h('button', { type: 'button', class: 'btn', 'data-ms-mode': k, text: label, on: { click: function(){ est = k === 'range'; paintMode(); } } }); };
+  var modeRow = h('div', { class: 'btns3', id: 'msMode', role: 'group' }, [mb('days', t('msModeDays')), mb('range', t('msModeRange'))]), modeHow = h('div', { class: 'muted', id: 'msModeHow' });
+  function paintMode(){ [].forEach.call(modeRow.children, function(b){ var on = (b.getAttribute('data-ms-mode') === 'range') === est; b.className = 'btn' + (on ? ' gold' : ''); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    fStart.firstChild.textContent = t(est ? 'msEstStart' : 'msStart'); fEnd.firstChild.textContent = t(est ? 'msEstEnd' : 'msEnd'); fN.style.display = est ? 'none' : ''; fW.style.display = est ? 'none' : ''; if (est) { nd.value = ''; wk.checked = false; }
+    modeHow.textContent = t(est ? 'msModeRangeHow' : 'msModeDaysHow'); }
+  paintMode();
   var sh = sheet(e ? t('msEditT') : t('msNewT'), [
     h('div', { class: 'box', id: 'msJobInfo' }, [h('b', { text: t('msAddrPo') }), h('div', { 'data-ms-addr': '1', text: t('address') + ': ' + (J.address || t('none')) }), h('div', { 'data-ms-po': '1', text: t('po') + ' ' + (J.po || t('none')) })]),
-    field(t('msStart'), st), field(t('msEnd'), en), field(t('msOr'), nd), h('label', { class: 'fld', style: 'flex-direction:row;align-items:center;gap:8px' }, [wk, h('span', { text: t('msWknd') })]),
+    modeRow, modeHow, fStart, fEnd, fN, fW,
     field(t('msTime'), tm), field(t('msTask'), tk), field(t('msCrew'), cr), field(t('msNotes'), nt), err, go]);
   go.addEventListener('click', function(){
     err.textContent = '';
     if (!st.value) { err.textContent = t('msPick'); return; }
+    if (est && !en.value) { err.textContent = t('msEstNeed'); return; }
     busy(go, true);
-    var body = { projectId: JOB.job.id, op: 'save', id: e ? e.id : undefined, start: st.value, end: nd.value ? '' : (en.value || st.value), days: nd.value || undefined, weekends: wk.checked, time: tm.value, task: tk.value, crew: cr.value, notes: nt.value, lang: LANG };
+    var body = { projectId: JOB.job.id, op: 'save', id: e ? e.id : undefined, est: est, start: st.value, end: est ? en.value : nd.value ? '' : (en.value || st.value), days: est ? undefined : nd.value || undefined, weekends: est ? false : wk.checked, time: tm.value, task: tk.value, crew: cr.value, notes: nt.value, lang: LANG };
     api('p-sched', body).then(function(r){ sh.close(); msApply(r, e ? 'msUpd' : 'msSaved'); }, function(x){ busy(go, false); err.textContent = x.message; });
   });
   return sh;
@@ -2884,6 +2894,8 @@ Object.assign(L.es, { s3Bids: '📢 Ofertas', s3Jobs: '🧰 Mis trabajos', s3Pro
   sjAddr: 'Dirección — número, calle, ciudad, código postal', sjAddrPh: '123 Main St, Memphis, TN 38117', sjNeed: 'Escriba la dirección con el código postal.', sjSend: 'Enviar', sjAdded: '✅ Agregado al trabajo — sus días esperan la aprobación del PM',
   sjSent: '📨 Enviado a GrayCo para confirmar — verá el trabajo aquí cuando lo pongan', sjMine: 'Direcciones que mandé', sjStAdded: '✅ Agregado', sjStSent: '⏳ Enviado a GrayCo para confirmar', sjStDeclined: '✖ No se puso — llame a GrayCo', sjStRemoved: '✖ GrayCo lo quitó',
   s3Company: '🏢 Mi compañía', s3Contact: 'Contacto', s3Trades: 'Oficios', s3Area: 'Área de servicio', s3Phone: 'Teléfono', s3Email: 'Correo', s3Change: 'Para cambiar esto, edite su perfil en el sitio de ofertas o llame a GrayCo ' + OFFICE + '.', s3EditBids: '✏️ Editar en el sitio de ofertas' });
+Object.assign(L.en, { msModeDays: '📆 Pick days', msModeRange: '➡️ Start → finish', msModeDaysHow: 'The days you will be there.', msModeRangeHow: 'Not sure of each day? Give your estimated start and finish.', msEstStart: 'Estimated start', msEstEnd: 'Estimated finish', msEstNeed: 'Pick the estimated finish.', msEstLine: 'Est. {a} → {b}' });
+Object.assign(L.es, { msModeDays: '📆 Escoger días', msModeRange: '➡️ Inicio → fin', msModeDaysHow: 'Los días que va a estar ahí.', msModeRangeHow: '¿No sabe cada día? Ponga su inicio y fin estimados.', msEstStart: 'Inicio estimado', msEstEnd: 'Fin estimado', msEstNeed: 'Escoja el fin estimado.', msEstLine: 'Est. {a} → {b}' });
 Object.assign(L.en, { msT: '📅 When I\'m working here', msHow: 'Your days on this job: first day, last day (or number of days), start time, how many workers, a note. Your PM approves them; then they are on GrayCo\'s schedule.', msCrew: 'How many workers (optional)', msCrewN: '{n} workers' });
 Object.assign(L.es, { msT: '📅 Cuándo trabajo aquí', msHow: 'Sus días en este trabajo: primer día, último día (o número de días), hora de inicio, cuántos trabajadores, una nota. Su PM los aprueba; luego entran al calendario de GrayCo.', msCrew: 'Cuántos trabajadores (opcional)', msCrewN: '{n} trabajadores' });
 var SJ_MINE = null;

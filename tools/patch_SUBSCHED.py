@@ -10,15 +10,22 @@ Idempotent: a second run prints "already patched". Usage: python3 tools/patch_SU
 import os, re, sys
 here = os.path.dirname(os.path.abspath(__file__))
 R = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(here)
-BUNDLE = 'index-D7dT0W_-.js'   # subportal-app build (SUBSIMPLE3: three areas for subs; SUBSCHED2 labels)
+BUNDLE = 'index-CapKDQ72.js'   # subportal-app build (SUBSIMPLE3: three areas for subs; SUBSCHED2 labels; METALSTAIRS trade)
 TAG = '<script id="gc-patch-subsched2">'
 changed = []
 
 P = os.path.join(R, 'index.html'); src = open(P, encoding='utf-8').read(); n0 = src
-for o, n in [("title: (warn ? '⚠ ' : '') + '🔨 ' + s(e.subName) + ' — ' + s(e.task)", "title: (warn ? '⚠ ' : '') + '📅 Sub scheduled — ' + s(e.subName) + ' — ' + s(e.task)"),
-             ("<b>🔨 ' + esc(e.subName)", "<b>📅 Sub scheduled — ' + esc(e.subName)")]:
+# each change: the older forms it may find (oldest first) → the form it ends as (a re-run finds the final form and does nothing)
+EST = "(e.est ? ' (est.)' : '')"   # patch SUBEST (owner 12/17): an estimated start → finish reads "📅 Sub scheduled — <Sub company> (est.)"
+for olds, n in [(["title: (warn ? '⚠ ' : '') + '🔨 ' + s(e.subName) + ' — ' + s(e.task)", "title: (warn ? '⚠ ' : '') + '📅 Sub scheduled — ' + s(e.subName) + ' — ' + s(e.task)"],
+                 "title: (warn ? '⚠ ' : '') + '📅 Sub scheduled — ' + s(e.subName) + " + EST + " + ' — ' + s(e.task)"),
+                (["<b>🔨 ' + esc(e.subName) + ' — '", "<b>📅 Sub scheduled — ' + esc(e.subName) + ' — '"], "<b>📅 Sub scheduled — ' + esc(e.subName) + " + EST + " + ' — '"),
+                (["function datesOf(e){ var n = arr(e.days).length; return dShort(e.start)"],
+                 "function datesOf(e){ var n = arr(e.days).length; if (e.est) return 'est. ' + dShort(e.start) + ' → ' + dShort(e.end || e.start) + (e.time ? ' · from ' + t12(e.time) : ''); return dShort(e.start)"),
+                (["'Structural steel & misc. metals': '🏗',"], "'Structural steel & misc. metals': '🏗', 'Metal stairs': '🪜',")]:   # patch METALSTAIRS: the CRM Subs filter icon
     if n in src: continue
-    assert src.count(o) == 1, ('index.html', src.count(o), o[:80]); src = src.replace(o, n)
+    hit = [o for o in olds if src.count(o) == 1]
+    assert hit, ('index.html', [src.count(o) for o in olds], olds[-1][:80]); src = src.replace(hit[-1], n)
 js = open(os.path.join(here, 'subsched2.js'), encoding='utf-8').read(); assert '</script' not in js.lower()
 block = TAG + '\n' + js + '</script>\n'
 if TAG in src:

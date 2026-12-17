@@ -66,11 +66,11 @@ const MSG = {
   en: { start: 'Pick the first day (today or later).', end: 'The last day must be on or after the first day.', span: 'One entry can cover at most ' + MAX_DAYS + ' work days — add another entry for more.',
     time: 'Enter the start time like 7:30 AM, or leave it blank.', task: 'Type the task (what you will do).', crew: 'Crew size is a number from 1 to 99 (or leave it blank).',
     gone: 'That entry is not here any more. Reload the job.', started: 'This one has started — message your PM to change it.', tooMany: 'That is a lot of entries on one job — message your PM.',
-    busy: 'GrayCo\'s schedule was busy — try again.' },
+    busy: 'GrayCo\'s schedule was busy — try again.', estEnd: 'Pick the estimated finish (on or after the start).' },
   es: { start: 'Escoja el primer día (hoy o después).', end: 'El último día debe ser igual o después del primer día.', span: 'Una entrada puede tener como máximo ' + MAX_DAYS + ' días de trabajo — agregue otra entrada para más.',
     time: 'Escriba la hora de inicio, como 7:30 AM, o déjela en blanco.', task: 'Escriba la tarea (lo que va a hacer).', crew: 'El tamaño del equipo es un número de 1 a 99 (o déjelo en blanco).',
     gone: 'Esa entrada ya no está. Vuelva a abrir el trabajo.', started: 'Esta ya empezó — mándele un mensaje a su PM para cambiarla.', tooMany: 'Son muchas entradas en un trabajo — mándele un mensaje a su PM.',
-    busy: 'El calendario de GrayCo estaba ocupado — intente otra vez.' }
+    busy: 'El calendario de GrayCo estaba ocupado — intente otra vez.', estEnd: 'Escoja el fin estimado (igual o después del inicio).' }
 };
 function msg(lang, k){ return (MSG[lang === 'es' ? 'es' : 'en'][k]) || MSG.en[k] || k; }
 function hhmm(v){ const t = s(v); if (!t) return ''; const m = /^(\d{1,2}):(\d{2})$/.exec(t); if (!m) return null; const h = +m[1], mi = +m[2]; if (h > 23 || mi > 59) return null; return String(h).padStart(2, '0') + ':' + m[2]; }
@@ -82,8 +82,10 @@ function clean(body, o){
   const L = o.lang, today = s(o.today);
   const start = s(body.start);
   if (!okDay(start) || start < today) return { error: msg(L, 'start') };
-  const weekends = body.weekends === true;
+  const est = body.est === true || body.mode === 'range';   /* patch SUBEST (owner 12/17): "Estimated start → Estimated finish" for a sub who does not plan day by day */
+  const weekends = est ? false : body.weekends === true;
   let end = s(body.end);
+  if (est && (!okDay(end) || end < start)) return { error: msg(L, 'estEnd') };
   if (!end && body.days != null && s(body.days) !== '') end = endFromCount(start, body.days, weekends);
   if (!end) end = start;
   if (!okDay(end) || end < start) return { error: msg(L, 'end') };
@@ -94,17 +96,18 @@ function clean(body, o){
   const task = clip(String(body.task == null ? '' : body.task).replace(/\s+/g, ' '), 120); if (task.length < 2) return { error: msg(L, 'task') };
   let crew = '';
   if (body.crew != null && s(body.crew) !== '') { const n = Number(s(body.crew)); if (!(n >= 1 && n <= 99) || Math.round(n) !== n) return { error: msg(L, 'crew') }; crew = n; }
-  return { start, end, weekends, days, time, task, crew, notes: clip(body.notes, 500) };
+  return { start, end, weekends, days, time, task, crew, notes: clip(body.notes, 500), est: est };
 }
 /* an entry can be changed / cancelled until its first day starts (Central) */
 function editable(e, today){ return !!e && e.status === 'active' && s(e.start) > s(today); }
 /* patch SCHEDREVIEW: the approval state — 'approved' (on the schedule) · 'pending' (waits for the PM, not on it) · 'declined' */
 function apprOf(e){ return e && (e.appr === 'pending' || e.appr === 'declined') ? e.appr : 'approved'; }
-const PROP_F = ['start', 'end', 'weekends', 'days', 'time', 'task', 'crew', 'notes'];
+const PROP_F = ['start', 'end', 'weekends', 'days', 'time', 'task', 'crew', 'notes', 'est'];
 function sameAs(e, f){ return PROP_F.every(function(k){ return JSON.stringify(e[k] == null ? '' : e[k]) === JSON.stringify(f[k] == null ? '' : f[k]); }); }
 function cardKey(e){ return 'subsched:' + s(e.id) + ':' + (Number(e.v) || 1); }
 function datesLine(e){
   const f = function(d){ const x = new Date(d + 'T12:00:00Z'); return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][x.getUTCDay()] + ' ' + (x.getUTCMonth() + 1) + '/' + x.getUTCDate(); };
+  if (e.est) return 'est. ' + f(e.start) + ' → ' + f(e.end || e.start) + (e.time ? ' from ' + time12(e.time) : '');   /* patch SUBEST */
   return f(e.start) + (e.end && e.end !== e.start ? '–' + f(e.end) : '') + ' (' + (e.days || []).length + ' day' + ((e.days || []).length === 1 ? '' : 's') + ')' + (e.time ? ' from ' + time12(e.time) : '');
 }
 /* what the sub sees of an entry (the same fields back; GrayCo's confirmation / move request in plain words) */
@@ -112,9 +115,9 @@ function out(e, today){
   return { id: e.id, pid: e.pid, start: e.start, end: e.end, days: (e.days || []).slice(), weekends: !!e.weekends, time: e.time || '', task: e.task, crew: e.crew === '' || e.crew == null ? '' : e.crew,
     notes: e.notes || '', address: e.address || '', po: e.po || '', status: e.status, editable: editable(e, today), updatedAt: e.updatedAt,
     confirmed: e.confirmed ? { by: s(e.confirmed.by), at: s(e.confirmed.at) } : null, moveAsk: e.moveAsk ? { by: s(e.moveAsk.by), at: s(e.moveAsk.at), text: clip(e.moveAsk.text, 600) } : null,
-    appr: apprOf(e), prop: propOut(e.prop), declined: e.declined ? { by: s(e.declined.by), at: s(e.declined.at), note: clip(e.declined.note, 500) } : null };   /* patch SCHEDREVIEW */
+    est: !!e.est, appr: apprOf(e), prop: propOut(e.prop), declined: e.declined ? { by: s(e.declined.by), at: s(e.declined.at), note: clip(e.declined.note, 500) } : null };   /* patch SCHEDREVIEW */
 }
-function propOut(p){ if (!p || typeof p !== 'object') return null; if (p.cancel) return { cancel: true, at: s(p.at) }; return { start: s(p.start), end: s(p.end), days: (p.days || []).slice(), weekends: !!p.weekends, time: s(p.time), task: s(p.task), crew: p.crew === '' || p.crew == null ? '' : p.crew, notes: s(p.notes), at: s(p.at) }; }
+function propOut(p){ if (!p || typeof p !== 'object') return null; if (p.cancel) return { cancel: true, at: s(p.at) }; return { start: s(p.start), end: s(p.end), days: (p.days || []).slice(), weekends: !!p.weekends, time: s(p.time), task: s(p.task), crew: p.crew === '' || p.crew == null ? '' : p.crew, notes: s(p.notes), est: !!p.est, at: s(p.at) }; }
 /* patch SCHEDREVIEW: what the CRM page files on the company schedule — only APPROVED days (a pending pick is status 'pending', so the
    page's SUBSCHED module files nothing for it; an approved entry with a change waiting keeps its approved days) */
 function staffOut(e, today){
@@ -159,7 +162,7 @@ async function tellPm(deps, e, op, p){
   /* patch SUBSCHED2 (owner 12/17): the job's PM / APM / super get a 🔔 in the CRM (never a text) — "📅 Sub scheduled — <Sub company>", with
      any other trade booked on the same day flagged */
   if (deps.bell && deps.crew) { try { const cf = conflictOf(e, deps.schedule ? deps.schedule() : []); out.bell = await deps.bell(deps.crew(p), { kind: 'sub_sched', key: 'subsched:' + e.id + ':' + (Number(e.v) || 1),
-    title: clip('📅 Sub scheduled — ' + (s(e.subName) || 'Sub') + ' — ' + (e.job || '') + ' — ' + datesLine(e.prop && !e.prop.cancel ? Object.assign({}, e, e.prop) : e) + (op === 'cancel' ? ' (asks to cancel)' : ''), 140),
+    title: clip('📅 Sub scheduled — ' + (s(e.subName) || 'Sub') + ((e.prop && !e.prop.cancel ? e.prop.est : e.est) ? ' (est.)' : '') + ' — ' + (e.job || '') + ' — ' + datesLine(e.prop && !e.prop.cancel ? Object.assign({}, e, e.prop) : e) + (op === 'cancel' ? ' (asks to cancel)' : ''), 140),
     body: clip((cf ? '⚠ Same day as ' + cf + '. ' : '') + 'Waits for the PM: ✅ Approvals, or Schedule → 📅 Sub schedules.', 240), link: '#job=' + encodeURIComponent(s(e.pid)) }); } catch (x) {} }
   if (pm && pm.email && /@/.test(pm.email)) { try { out.push = await deps.core().pushTo([low(pm.email)], { title: t.label.slice(0, 120), body: t.note.split('\n')[0], tag: t.id }); } catch (x) {} }
   return out;

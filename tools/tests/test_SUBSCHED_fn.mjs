@@ -220,6 +220,27 @@ let REQ0, REQM, REQD;
   const e = store()[r1.entryId];
   ok('6 … their schedule entry is cancelled (kept, archived — not deleted) and the request is "removed"', e && e.status === 'cancelled' && sjList()[REQ1.id].status === 'removed' && sjList()[REQ1.id].doneBy === 'Sam Biffle', { e, r: sjList()[REQ1.id] });
 }
+/* 8. patch SUBEST (owner 12/17): "Estimated start → Estimated finish" instead of day by day — same PM-approval rule, a span on the schedule */
+{
+  const FIN = addDays(MON, 11);
+  const r = await sub('p-sched', { projectId: JOB.id, op: 'save', est: true, start: MON, end: FIN, task: 'Hang and finish drywall', crew: 3 });
+  const e0 = r.d.entry || {};
+  ok('8 a range (est. start → est. finish) is kept as est, every work day in between, waiting for the PM', r.st === 200 && e0.est === true && e0.start === MON && e0.end === FIN && e0.days.length === 10 && e0.appr === 'pending', r.d);
+  const noEnd = await sub('p-sched', { projectId: JOB.id, op: 'save', est: true, start: MON, end: '', task: 'Drywall' });
+  ok('8 a range needs the estimated finish', noEnd.st === 400 && /estimated finish/i.test(noEnd.d.error || ''), noEnd);
+  const b = bells().filter(x => /^📅 Sub scheduled — Zedd Drywall LLC \(est\.\)/.test(x.title));
+  ok('8 🔔 the PM / APM / super: "📅 Sub scheduled — Zedd Drywall LLC (est.)" with the dates (est. Mon → Fri), ⚠ same day as Demo Paint Co (the range covers Monday)',
+    b.length === 3 && b.every(x => /est\. Mon \d+\/\d+ → Fri \d+\/\d+/.test(x.title) && /Same day as Demo Paint Co/.test(x.body)), bells().map(x => x.title + ' | ' + x.body).slice(-4));
+  const a = await st({ action: 's-sched', op: 'approve', id: e0.id });
+  const L = await st({ action: 's-sched', op: 'list' }), se = (L.d.entries || []).find(x => x.id === e0.id) || {};
+  ok('8 PM ✅ approves → active on the company schedule list, still est, all 10 days (the CRM files them as one group: a span)', a.st === 200 && se.status === 'active' && se.est === true && se.days.length === 10, se);
+  const html = fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8');
+  ok('8 the CRM schedule item reads "📅 Sub scheduled — <company> (est.) — <task>" and the dates "est. … → …"', html.includes("'📅 Sub scheduled — ' + s(e.subName) + (e.est ? ' (est.)' : '') + ' — ' + s(e.task)") && html.includes("if (e.est) return 'est. ' + dShort(e.start) + ' → '"));
+  const mv = await sub('p-sched', { projectId: JOB.id, op: 'save', id: e0.id, est: true, start: addDays(MON, 7), end: addDays(FIN, 7), task: 'Hang and finish drywall', crew: 3 });
+  const me = (mv.d.entries || []).find(x => x.id === e0.id) || {};
+  ok('8 the sub moves the dates → a NEW pending request (the approved range stays until the PM approves the move), the PM is belled again', mv.st === 200 && me.appr === 'approved' && me.start === MON && me.prop && me.prop.est === true && me.prop.start === addDays(MON, 7)
+    && bells().filter(x => /\(est\.\)/.test(x.title)).length === 6, { me, n: bells().length });
+}
 const n = R.filter(Boolean).length;
 console.log('\nSUBSCHED_fn ' + n + '/' + R.length + ' passed');
 process.exit(n === R.length ? 0 : 1);
