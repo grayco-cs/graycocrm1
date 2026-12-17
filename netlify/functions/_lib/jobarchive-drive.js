@@ -97,7 +97,16 @@ async function upload(folderId, name, buf, type){
   const j = await put.json().catch(function(){ return {}; }); if (!put.ok || !j.id) throw new Error('Google Drive upload failed (' + put.status + ')');
   return j;
 }
+/* patch QARCHIVE: a resumable upload the CRM page fills itself in pieces (the quarterly archive ZIP can be GBs — too big for a
+   function). The session is opened here with the CRM's Origin so the page may PUT the pieces straight to Google. → the session URL */
+async function uploadSession(folderId, name, size, type, origin){
+  const init = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,md5Checksum,webViewLink', { method: 'POST',
+    headers: Object.assign({ Authorization: 'Bearer ' + await token(), 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': type || 'application/zip', 'X-Upload-Content-Length': String(size) }, origin ? { Origin: origin } : {}),
+    body: JSON.stringify({ name: name, parents: [folderId] }) });
+  const loc = init.headers.get('location'); if (!init.ok || !loc) throw new Error('Google Drive did not open the upload (' + init.status + ')');
+  return loc;
+}
 async function meta(id){ return api('files/' + encodeURIComponent(id) + '?fields=id,name,size,md5Checksum,trashed,webViewLink'); }
 async function download(id){ const r = await fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) + '?alt=media', { headers: { Authorization: 'Bearer ' + await token() } }); if (!r.ok) throw new Error('Google Drive answered ' + r.status); return Buffer.from(await r.arrayBuffer()); }
 
-module.exports = { SCOPE, ROOT_NAME, status, disconnect, authUrl, callback, folder, upload, meta, download, redirectUri, _t: { seal, unseal, stateMake, stateRead } };
+module.exports = { SCOPE, ROOT_NAME, status, disconnect, authUrl, callback, folder, upload, uploadSession, meta, download, redirectUri, _t: { seal, unseal, stateMake, stateRead } };

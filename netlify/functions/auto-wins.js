@@ -6,6 +6,7 @@
 //     AUTO-DIGEST  each approver's e-mail + phone push: what waits on them (links open the CRM)  Mon–Sat, first run after 7 AM
 //     AUTO-SCORE   the owner scorecard e-mail to Owner 1 and Owner 2 (last week)                  Monday, first run after 7 AM
 //     APPR-NOON    approvals still waiting + 📋 Approvals not opened today → push, e-mail, ASAP To-Do  Mon–Fri, first run after 12 PM
+//     LIENNOTICE   past-due invoices over 30 days → a lien notice DRAFT for the PM (To-Do + 🔔; never sent by itself)   every day, first run after 7 AM
 //     TAXALERTS    tax deadlines: 7 days before, the due day, daily while overdue → e-mail + push (+ text)   every day, first run after 8 AM
 //   (more parts are added below as they are built). Nothing here sends to a customer, sub or GC by itself.
 // A signed-in admin may call it to run one part now: POST { part: 'ar', force: true }.
@@ -31,10 +32,13 @@ const PARTS = [
   ,{ key: 'retain', lib: './_lib/moneyreview.js', when: function(c){ return c.hour >= 7 && c.hour < 17; }, marker: function(c){ return 'retain:' + c.ymd; } }
   /* patch BILLMETHODS (owner 12/14): the pay app / billing cut-off day of a job → an internal To-Do for its PM and the office (N days before + the day) */
   ,{ key: 'billcut', lib: './_lib/billmethods.js', when: function(c){ return c.hour >= 7 && c.hour < 17; }, marker: function(c){ return 'billcut:' + c.ymd; } }
+  /* patch LIENNOTICE (owner 12/17): a customer invoice more than 30 days past due → ONE lien notice draft for the job's PM (To-Do + 🔔 + the
+     ✅ Approvals card on the page); "Not now" drafts come back on their date; paid ones drop off; the deadline 🔔 7 days before. Internal only. */
+  ,{ key: 'liennotice', lib: './_lib/liennotice.js', when: function(c){ return c.hour >= 7 && c.hour < 17; }, marker: function(c){ return 'liennotice:' + c.ymd; } }
   /* AUTO-PARTS */
 ];
 /* patch AUTOPANEL: the ⚡ Automations switch of each part (an admin's forced run is a person's action) */
-const AUTO_KEY = { ar: 'ar_reminders', pay: 'payroll_check', lien: 'lien_waiver_requests', digest: 'approvals_digest', score: 'approvals_digest', apprnoon: 'approvals_digest', tax: 'tax_alerts', retain: 'office_todos', billcut: 'office_todos' };
+const AUTO_KEY = { ar: 'ar_reminders', pay: 'payroll_check', lien: 'lien_waiver_requests', digest: 'approvals_digest', score: 'approvals_digest', apprnoon: 'approvals_digest', tax: 'tax_alerts', retain: 'office_todos', billcut: 'office_todos', liennotice: 'lien_notice' };
 async function runParts(opts){
   opts = opts || {};
   await A.loadStaff();   /* patch OFFICEFIX: staff e-mail = @grayco-cs.com or a gc_staff staff e-mail (one read per run) */

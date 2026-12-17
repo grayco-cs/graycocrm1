@@ -483,4 +483,4 @@ async function view(o){
 module.exports = { KEY: KEY, DEFAULTS: DEFAULTS, DAYS: DAYS, build: build, shape: shape, suggest: suggest, bestPostTimes: bestPostTimes, manualSteps: manualSteps, changeHtml: changeHtml, blockWhy: blockWhy,
   gridFrom: gridFrom, entriesFrom: entriesFrom, schedLabel: schedLabel, jobTypeOf: jobTypeOf, ctParts: ctParts, mondayOf: mondayOf,
   weekly: weekly, releaseHeld: releaseHeld, onSpendApproved: onSpendApproved, onSpendRejected: onSpendRejected, undo: undo, view: view, store: store, change: change, settingsOf: settingsOf, cleanSettings: cleanSettings,
-  trendTimed: trendTimed, permOk: permOk, videoBlock: videoBlock, surfaceFailures: surfaceFailures, gads: gads, readLsa: readLsa, connections: connections, _D: D };
+  trendTimed: trendTimed, permOk: permOk, videoBlock: videoBlock, surfaceFailures: surfaceFailures, gads: gads, readLsa: readLsa, connections: connections, loadInput: loadInput, _D: D };   /* patch MKTPLAN: + loadInput */

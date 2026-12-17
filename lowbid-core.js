@@ -158,7 +158,7 @@ function check(cur, opts){
   var enough = list.length >= c.MIN_JOBS, enoughAll = all.length >= c.MIN_JOBS, mk = num(opts.markup) > 1 ? num(opts.markup) : c.SUB_MARKUP_DEFAULT;
   /* sub bids: the lowest real bid per trade */
   var subLow = {};
-  arr(opts.subBids).forEach(function(b){ var a = num(b.amount != null ? b.amount : b.total); if (!(a > 0)) return; var t = trade(b.trade, ''); if (!subLow[t] || a < subLow[t].amount) subLow[t] = { amount: a, company: s(b.company || b.sub) }; });
+  arr(opts.subBids).forEach(function(b){ var a = num(b.amount != null ? b.amount : b.total); if (!(a > 0) || Number(b.quotesToSort) > 0 /* patch BIDPATH BIDPRICE */) return; var t = trade(b.trade, ''); if (!subLow[t] || a < subLow[t].amount) subLow[t] = { amount: a, company: s(b.company || b.sub) }; });
   var op = (opts.opinion && opts.opinion.trades) || {};
   var names = Object.keys(cur.trades);
   function oneRow(t, amt, isTotal){

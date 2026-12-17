@@ -53,7 +53,7 @@ async function ccPhotos(projects, f){
   return out;
 }
 
-const PROMPT = 'A photo from a GrayCo Construction Services job site (roofing, water/fire restoration, remodeling). Tag it with tag_photo: the stage it shows, any damage, visible materials, the area. If unsure, stage "other".';
+const PROMPT = 'A photo from a GrayCo Construction Services job site (roofing, water/fire restoration, remodeling). Tag it with tag_photo: the stage it shows, any damage, visible materials, the area. If unsure, stage "other". Also rate it as a marketing photo: view, sharp, well_lit, faces, house_number_or_plate, showcase.';   /* patch MKTPLAN */
 /* tag up to `limit` new photos; returns { tagged, skipped, left, why } */
 async function run(opts){
   opts = opts || {}; const f = opts.fetch || fetch;

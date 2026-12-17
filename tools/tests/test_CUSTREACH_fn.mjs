@@ -283,6 +283,7 @@ function sub(){ const e = crypto.createECDH('prime256v1'); e.generateKeys(); con
     process.env.PORTAL_AUTO_EMAIL = '1';
     world([Object.assign({}, RES, { createdAt: iso(CT('2027-02-01 10:00')) })]); T = CT('2027-02-02 10:00');
     LV['P-res'] = iso(CT('2027-01-30 09:00'));
+    process.env.PORTAL_INVITE_ON_ENTRY = '1';   /* CUSTTEXT3 (owner 12/17): no portal-link message on entry by default — the old invite path behind its switch */
     const send = async () => { try { return await C.sendLink('P-res', null, 'test'); } catch (e) { return { error: e.message }; } };
     let r = await send();
     ok(r && /already signs in/.test(r.skipped || '') && !MAIL.length && !SMS.length, 'signed in before → no invite at all', r);
@@ -304,7 +305,7 @@ function sub(){ const e = crypto.createECDH('prime256v1'); e.generateKeys(); con
     LV['P-res'] = iso(CT('2027-02-01 09:00'));
     const q = await C.approvalAction({ op: 'queue', kind: 'thank_you', projectId: 'P-res' }, { email: 'ann@grayco-cs.com', name: 'Ann Owner', admin: true }).catch(e => ({ error: e.message }));
     const ty = queue().find(x => x.kind === 'thank_you');
-    ok(ty && ty.channel === 'portal' && ty.meta.reach.label === 'Portal (active)', 'thank-you to an active portal customer → a portal card (still approved by a person)', { q, ty: ty && { ch: ty.channel, r: ty.meta.reach } });
+    ok(!ty && q && q.out && q.out.auto === 'thank_you_text', 'CUSTTEXT3 (owner 12/17): no thank-you card any more — the thank-you + review is ONE automatic text on paid completion (_lib/custtext3.js)', { q, ty: !!ty });
     world([RES]); T = CT('2027-02-20 10:00');
     setKv('gc_cust_needs', [{ id: 'CN-1', pid: 'P-res', kind: 'adjuster', label: 'Adjuster name, phone and e-mail', status: 'open', createdAt: iso(CT('2027-02-10 10:00')) }]);
     LV['P-res'] = iso(CT('2027-02-19 09:00'));

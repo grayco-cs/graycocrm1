@@ -704,6 +704,19 @@ async function bidReview(who, b){
   const r = await BRV.decide(s(b.id), b.include === true, { email: who.email, name: who.name }, s(b.reason), { via: 'bid hub' });
   return r.ok ? r : { code: r.code || 400, error: r.error };
 }
+/* patch BIDPATH BIDPRICE: ✏️ Edit price / ✅ OK (a price read from the PDF) / 🗂 Sort the quotes — an admin, an estimator or this job's PM
+   (canAward, by role). The sub's own values stay (subOriginal); the sub never sees GrayCo's edits. _lib/bidprice.js */
+async function bidPrice(who, b){
+  const BP = require('./_lib/bidprice.js');
+  const row = await SP.getRow('bids', s(b.id)).catch(() => null); if (!row || (s(b.jobId) && row.job_id !== s(b.jobId))) return { code: 404, error: 'No such sub bid.' };
+  const found = await jobRow(row.job_id).catch(() => null);
+  if (!(await canAward(who, found))) return { code: 403, error: 'Only an admin, an estimator or this job\'s PM can change a sub\'s bid price.' };
+  const d = Object.assign({}, row.data || {}), by = { email: who.email, name: who.name }, act = s(b.do);
+  const r = act === 'ok' ? BP.confirm(d, by, nowIso()) : act === 'sort' ? BP.sort(d, b.picks, by, nowIso()) : BP.edit(d, b, by, nowIso());
+  if (!r.ok) return r;
+  await SP.upsertRows([SP.rowFor('bids', d)], who.email);
+  return Object.assign({ ok: true, id: s(d.id) }, r, BP.staffOut(d));
+}
 /* patch BIDPDF3: ✎ Enter amount — a bid PDF whose amount the sub left blank; the estimator / office / an admin types it from the PDF so it can
    be compared (never read or guessed from the PDF). Logged on the bid (amountLog: who / when / from / to). */
 async function bidAmount(who, b){
@@ -725,6 +738,13 @@ async function subBids(jobId){
      one tap (staff only — this list is the staff's; nothing stored) */
   try { const D = []; rows.forEach(r => arr(r.data && r.data.docs).forEach(d => { if (d && /^u\/[^.][^]*$/.test(s(d.fileRef)) && !/\.\./.test(s(d.fileRef))) D.push(d); }));
     if (D.length && SP.signAll) { const tmp = D.map(d => ({ fileRef: s(d.fileRef) })); await SP.signAll(tmp); tmp.forEach((x, i) => { if (/^https:\/\//.test(s(x.dataUrl))) D[i].url = x.dataUrl; }); } } catch (e) {}
+  /* patch BIDPATH BIDPRICE: a PDF bid with no price (or new PDFs) is read here, staff side only — 4 bids a load at most, saved on the bid */
+  try { const BP = require('./_lib/bidprice.js'); let n = 0;
+    for (const r of rows) { const d0 = r && r.data; if (!d0 || n >= 4 || !BP.needsRead(d0) || d0.fromEmailBid || d0.withdrawn === true) continue; n++;
+      const d = Object.assign({}, d0); await BP.analyze(d, { get: ref => SP.storageGet(ref) }, nowIso());
+      d.docs = arr(d0.docs).map(x => { const y = Object.assign({}, x); delete y.url; return y; });   /* never store the signed links */
+      try { await SP.upsertRows([SP.rowFor('bids', d)], 'pdf-read'); } catch (e) {}
+      r.data = Object.assign(d, { docs: arr(d0.docs) }); } } catch (e) { console.warn('[bid-hub] price read', e.message); }
   const out = rows.map(r => r.data || {}).filter(b => b.id && !b.fromEmailBid && b.withdrawn !== true /* patch MANUALBID: a withdrawn manual bid is archived, not listed */ && !require('./_lib/bidreview.js').held(b) /* patch BIDPDF2 */).map(b => {   /* patch BIDSCOPE: an e-mailed bid's portal copy is listed once (as the e-mail) */
     const u = byId[s(b.userId)] || byEmail[low(b.userEmail)] || {};
     const viaPortal = s(b.via) === 'portal' || !!(u.crmSubId || u.bidsRequested);
@@ -737,7 +757,7 @@ async function subBids(jobId){
       phone: s(b.userPhone || u.phone), late: !!b.late, lateAt: s(b.lateAt), lateChangedAt: s(b.lateChangedAt), read: readOut(b.read),   /* patch LATEBID: ⏰ Late bid */
       hasPdf: arr(b.docs).some(d => d && (/pdf/i.test(s(d.type)) || /\.pdf$/i.test(s(d.name || d.fileName)))),
       amountBy: b.amountStaff ? s(b.amountStaff.name || b.amountStaff.by) : undefined,
-      alternates: require('./_lib/bidalts.js').staffOut(b), inclusions: s(b.inclusions).slice(0, 2000), exclusions: s(b.exclusions).slice(0, 2000), submittedAt: s(b.submittedAt), updatedAt: s(b.updatedAt),
+      alternates: require('./_lib/bidalts.js').staffOut(b.altsStaff ? Object.assign({}, b, { alternates: b.altsStaff }) : b), altsByStaff: !!b.altsStaff, subAlternates: b.altsStaff ? require('./_lib/bidalts.js').staffOut(b) : undefined, ...require('./_lib/bidprice.js').staffOut(b), inclusions: s(b.inclusions).slice(0, 2000), exclusions: s(b.exclusions).slice(0, 2000), submittedAt: s(b.submittedAt), updatedAt: s(b.updatedAt),
       revisions: arr(b.revisions).slice(-30).map(r => ({ at: s(r && r.at), replacedAt: s(r && r.replacedAt), amount: r && r.amount != null && isFinite(Number(r.amount)) ? Number(r.amount) : null, alts: r && Array.isArray(r.alternates) ? r.alternates.length : null })) };   /* patch BIDALTS: base bid stays `amount`; the alternates, files, notes, revisions for 🔍 Bid details (staff only) */   /* patch BIDPDF3: ✎ entered by GrayCo from the PDF */   /* patch SUBSIMPLE: what GrayCo's reader got from the bid PDF (staff only) */   /* patch BIDSCOPE: included (scope) / notes-exclusions, for the scope comparison */
   });
   const job0 = await jobFor(jobId) || { id: jobId };
@@ -796,7 +816,7 @@ async function subsList(jobId){
   const deleted = id => !!s(id) && !!(tomb['vendors:' + s(id)] || tomb['subs:' + s(id)] || delL[s(id)]);
   const invited = {}, invN = {};
   inv.forEach(r => { const e = low(r.email || (r.data && r.data.email)); if (!e) return; invN[e] = (invN[e] || 0) + 1; if (jobId && s(r.job_id || (r.data && r.data.jobId)) === s(jobId)) invited[e] = 1; });
-  const heldOf = {}; inv.forEach(r => { const d = r.data || {}, e = low(d.email); if (e && jobId && s(d.jobId) === s(jobId) && !d.archivedAt && invHeld(d)) heldOf[e] = { sendsAt: s(d.sendsAt), inviteId: s(d.id) }; });   /* patch INVITEHOLD */
+  const heldOf = {}; inv.forEach(r => { const d = r.data || {}, e = low(d.email); if (e && jobId && s(d.jobId) === s(jobId) && !d.archivedAt && invHeld(d)) heldOf[e] = { sendsAt: s(d.sendsAt), inviteId: s(d.id), sendsWhy: s(d.sendsWhy) }; });   /* patch INVITEHOLD */
   /* patch SUBSYNC (owner: "subs … we already have in the CRM — make sure we don't duplicate if they use the same phone number, name, email
      etc. — make it merge"): each approved bid-site account is matched to the CRM's Subs / Vendors with the shared matcher (sub-match.js:
      link → e-mail → phone → company name; a similar name or two candidates = "🔗 Same sub?" for an owner, never merged on its own) */
@@ -934,7 +954,10 @@ async function inviteNow(who, b){
   let id = s(b.inviteId);
   if (!id) { const r = (await SP.listRows([SP.eq('collection', 'invites'), SP.eq('job_id', s(b.jobId))]).catch(() => [])).find(x => low(x.email || (x.data && x.data.email)) === low(b.email) && !(x.data && x.data.archivedAt)); id = s(r && r.data && r.data.id); }
   if (!id) return { code: 404, error: 'No such invite.' };
+  /* patch BIDPATH SUB3: a GROUPED invite (the sub's 3 e-mails a day) — Send now is for admins, and it still counts toward the 3 */
+  try { const ir = await SP.getRow('invites', id); if (ir && ir.data && s(ir.data.sendsWhy) === 'grouped' && !who.admin) return { code: 403, error: 'Grouped by the 3-a-day limit — only an admin can send it now.' }; } catch (e) {}
   const r = await require('./_lib/subnotify.js').sendNow({ inviteId: id });
+  if (r.full) return { code: 409, error: r.error, full: true };
   if (!r.ok && !r.none) return { code: 409, error: r.error || 'It did not go out.' };
   const job = await jobRow(s(b.jobId)).catch(() => null);
   if (job && r.ok) { logTo(job, who, '⏰ Invite sent now (was waiting for 7:00 AM): ' + low(b.email || id)); await saveJob(job, who).catch(() => {}); }
@@ -1176,7 +1199,17 @@ async function mailGate(trade){
   return '';
 }
 /* patch NIGHTPORTAL: the same send, answering 'sent' | 'queued' (quiet hours: it goes in the morning) | 'portal' | 'failed' — the award says which */
-async function sendOneState(to, m, kind, o){ o = o || {}; try { const r = await require('./_lib/subnotify.js').send(Object.assign({ send: (t2, sj, h) => require('./_lib/bidmail.js').trade(() => SP.sendMail(t2, sj, h)) }, o, { kind: kind || 'bid_update', to: to, subject: m.subject, html: m.html })); return s(r && r.mail) || 'failed'; } catch (e) { return 'failed'; } }
+async function sendOneState(to, m, kind, o){ const r = await sendOneRes(to, m, kind, o); return r.mail; }
+/* patch BIDPATH (BIDSCOPE A2/A6): the whole answer — a queued e-mail says WHY it waits: quiet hours (6 PM – 7 AM Central) or the sub's one
+   e-mail a day (📬 Urgent for subs) — a 3 PM award was labelled "quiet hours" */
+async function sendOneRes(to, m, kind, o){ o = o || {}; try { const r = await require('./_lib/subnotify.js').send(Object.assign({ send: (t2, sj, h) => require('./_lib/bidmail.js').trade(() => SP.sendMail(t2, sj, h)) }, o, { kind: kind || 'bid_update', to: to, subject: m.subject, html: m.html })); return { mail: s(r && r.mail) || 'failed', held: s(r && r.held), sendsAt: s(r && r.sendsAt) }; } catch (e) { return { mail: 'failed', held: '', sendsAt: '' }; } }
+function queuedWhy(r, what){
+  let when = '7 AM'; try { if (r.sendsAt) { const d = new Date(r.sendsAt), f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', weekday: 'short', hour: 'numeric', minute: '2-digit' }); when = f.format(d); } } catch (e) {}
+  return r.held === 'quiet' ? 'quiet hours (6 PM – 7 AM) — the ' + what + ' goes out ' + when + ' (it is queued, nothing to resend)'
+    : r.held === 'grouped' ? '📦 grouped — this sub already had 2 GrayCo e-mails today (subs get at most 3 a day), the ' + what + ' goes in the grouped e-mail ' + when + ' (it is queued, nothing to resend)'   /* patch BIDPATH SUB3 */
+    : r.held === 'cap' ? 'bundled — this sub already had an e-mail from GrayCo today (📬 Urgent for subs), the ' + what + ' goes out ' + when + ' (it is queued, nothing to resend)'
+    : 'queued — the ' + what + ' goes out ' + when + ' (it is queued, nothing to resend)';
+}
 async function sendOne(to, m, kind, o){ o = o || {}; try { return !!(await require('./_lib/subnotify.js').mail(kind || 'bid_update', to, m.subject, m.html, Object.assign({ send: (t2, sj, h) => require('./_lib/bidmail.js').trade(() => SP.sendMail(t2, sj, h)) }, o))); } catch (e) { return false; } }   /* patch BIDSITE3: tagged 'trade' · patch SUBQUIET: through the sub-notice gate (portal always, e-mail only when urgent) */
 
 /* ── patch AWARDSUB (owner 12/3: "add awarded subs to the job automatically"; "we can accept bids, but that doesn't mean award —
@@ -1264,8 +1297,9 @@ async function award(who, b){
     if (!(await require('./_lib/bidmail.js').cfg()).accepted) return { sent: false, skipped: 'switched off (Admin → 📧 Bid site e-mails → Your bid / quote was accepted)' };   /* patch BIDSITE3 */
     const gate = await mailGate(true); if (gate) return { sent: false, skipped: gate };
     const es = (await langFor(email)) === 'es', m = awardMail({ job, trade, amount, pm, exclusions, po: awardPo, plan: planC }, es);
-    const st = await sendOneState(low(email), m, 'award', { jobId: s(job.id), lang: es ? 'es' : 'en', ref: 'award|' + s(job.id) + '|' + low(trade) });   /* patch SUBQUIET: urgent */
-    if (st === 'queued') return { sent: false, queued: true, to: low(email), skipped: 'quiet hours — the award e-mail goes out at 7 AM (it is queued, nothing to resend)' };   /* patch NIGHTPORTAL: queued is not "could not be sent" */
+    const sr = await sendOneRes(low(email), m, 'award', { jobId: s(job.id), lang: es ? 'es' : 'en', ref: 'award|' + s(job.id) + '|' + low(trade), now: true });   /* patch SUBQUIET: urgent · patch BIDPATH: a staff member's own award click (now) */
+    const st = sr.mail;
+    if (st === 'queued') return { sent: false, queued: true, to: low(email), sendsAt: sr.sendsAt || undefined, skipped: queuedWhy(sr, 'award e-mail') };   /* patch NIGHTPORTAL: queued is not "could not be sent" · patch BIDPATH: the real reason */
     return st === 'sent' ? { sent: true, to: low(email), lang: es ? 'es' : 'en', mailedAt: at } : { sent: false, skipped: 'the e-mail could not be sent' };
   }
   let awardedTrade = '', awardedEmail = '';
@@ -1307,6 +1341,7 @@ async function award(who, b){
     if (on && d.withdrawn === true) return { code: 409, error: 'That bid was withdrawn — restore it on the bid site first.' };   /* patch MANUALBID */
     if (on) { const ph = await SP.apprHold(s(d.userId), s(row.job_id)); if (ph.length) return { code: 409, error: '⚠ Paperwork missing: ' + ph.join(', ') + '. This bid cannot be awarded until it is on file — tap 📨 Request papers.', paperHold: ph }; }   /* patch PLANDLHOT (owner 12/14) */
     if (on && require('./_lib/bidreview.js').held(d)) return { code: 409, error: require('./_lib/bidreview.js').pending(d) ? 'This bid has no PDF — the estimator must ✅ Include it first.' : 'This bid was not included (no PDF).' };   /* patch BIDPDF2 */
+    if (on) { const qb = require('./_lib/bidprice.js').awardBlock(d); if (qb) return { code: 409, error: qb, quotesToSort: true }; }   /* patch BIDPATH BIDPRICE: several quotes — sorted first */
     if (d.manual && b.mail !== true) wantMail = false;   /* patch MANUALBID: a bid GrayCo entered by hand → the award e-mail only when a person ticks it */
     if (on) { const lh = await licHold(email, s(d.trade) || s(b.trade), us); if (lh.length) return licErr(lh); }   /* patch LICAWARD */
     awardedTrade = s(d.trade); awardedEmail = email;
@@ -2011,6 +2046,7 @@ async function bhHandler(event){
     else if (b.op === 'level') r = await require('./_lib/bidlevel.js').save(who, b);   /* patch BIDLEVEL: scope items / cell picks / plugs / notes (roles: canInviteSubs) */
     else if (b.op === 'applied') r = await applied(who, b);   /* patch AWARDSUB */
     else if (b.op === 'bidread') r = await bidRead(who, b);   /* patch SUBSIMPLE */
+    else if (b.op === 'bidprice') r = await bidPrice(who, b);   /* patch BIDPATH BIDPRICE */
     else if (b.op === 'bidamount') r = await bidAmount(who, b);   /* patch BIDPDF3: ✎ Enter amount (from the bid PDF) */
     else if (b.op === 'bidreview') r = await bidReview(who, b);   /* patch BIDPDF2: ✅ Include / ✖ Don't include a bid with no PDF */
     else if (b.op === 'scopeask') r = await scopeAsk(who, b);
@@ -2082,6 +2118,8 @@ try { require('./_lib/brand.js').installResend(); } catch (e) {}
 exports._test.pickNoPm = pickNoPm;
 exports._test.postStatus = postStatus; exports._test.takesSubBids = takesSubBids;   /* patch WONPOST (tests) */   /* patch PICKROLES (tests) */
 exports._test.tradeSplit = tradeSplit;
+exports._bidPrice = bidPrice; exports._test.award = exports._test.award || award;
+exports._test.queuedWhy = queuedWhy; exports._test.sendOneRes = sendOneRes;   /* patch BIDPATH (tests) */
 exports._test.queueNotice = queueNotice;   /* patch PSOFFER: "Notify them" about an offer — the same ✅ Approvals e-mail path, one sub */   /* patch TRADEEDIT (tests) */
 exports._ops = { postjob, addendum, invite };   /* patch RESBIDS: a ⭐ P10 card's ✅ Post it invites its picked subs through the same op invite */   /* patch PPLOGIN: 📢 Ready to post (bid-inbox) posts through the same postjob / addendum */
 exports._test.mayTakeoffs = mayTakeoffs;   /* patch SUBTKVIEW (tests) */

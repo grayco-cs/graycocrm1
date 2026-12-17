@@ -106,6 +106,36 @@ async function accuracyList(w){
   try { const cur = await IO._D.getRow(ACC_KIND, ACC_ID); return { ok: true, list: arr(cur && cur.data && cur.data.list).slice(-50) }; } catch (e) { return { ok: true, list: [] }; }
 }
 
+/* ── patch SCOPEACC: the review's corrections (labels only) and the jump-to-page link ──
+   POST {op:'scopelabels', labels:[{ k, tier, pct, decision, to, q }]}  any estimating seat that works the scopes: kept as LABELS ONLY (the
+        trade key, the evidence tier, the % shown, the decision) — no job, no customer, no words from the plans, no reviewer — so a nightly
+        benchmark can measure the real hit rate per tier (scopeacc-core.js reliability / tierCounts).
+   GET  ?scopelabels=1                    Owners / admins: the real-accuracy table from those labels.
+   GET  ?planpage=<job>&file=<name>&page=N  staff: a short-lived signed link to that plan file of that bid job, opened at that page. */
+const SA_KIND = 'scopeacc', SA_ID = 'labels';
+async function scopeLabels(w, b){
+  const A = require('../../scopeacc-core.js'), L = arr(b.labels).slice(0, 80).map(A.cleanLabel).filter(Boolean);
+  if (!L.length) return { code: 400, error: 'No review decisions to keep.' };
+  const day = new Date(IO._D.now ? IO._D.now() : Date.now()).toISOString().slice(0, 10);
+  const cur = await IO._D.getRow(SA_KIND, SA_ID).catch(() => null), list = arr(cur && cur.data && cur.data.list).concat(L.map(x => Object.assign({ d: day }, x))).slice(-5000);
+  await IO._D.putRow(SA_KIND, SA_ID, { list }, null, 'scopeacc');
+  return { ok: true, saved: L.length };
+}
+async function scopeLabelsView(w){
+  if (!w.admin) return { code: 403, error: 'The scope-finder accuracy is for Owners / admins.' };
+  const A = require('../../scopeacc-core.js'), cur = await IO._D.getRow(SA_KIND, SA_ID).catch(() => null), list = arr(cur && cur.data && cur.data.list);
+  const preds = list.map(x => ({ pct: x.pct, right: !!x.right, tier: x.tier }));
+  return { ok: true, n: list.length, reliability: A.reliability(preds), tiers: A.tierCounts(preds), stated: A.TIERS.map(t => ({ id: t.id, label: t.label, pct: A.pctOf(t.n, t.right), bench: t.right + '/' + t.n })) };
+}
+async function planPage(w, q){
+  const job = s(q.planpage), name = s(q.file), page = Math.max(1, Math.min(5000, parseInt(q.page, 10) || 1));
+  if (!job || !name) return { code: 400, error: 'Which plan file?' };
+  const items = arr(await IO._D.plansOf(job).catch(() => [])), f = items.find(x => x && s(x.name) === name && s(x.fileRef));
+  if (!f) return { code: 404, error: 'That plan file is not on this bid job any more.' };
+  const url = await IO._D.sign(f.fileRef); if (!url) return { code: 502, error: 'Could not open the plan file just now.' };
+  return { ok: true, url: url + '#page=' + page, name, page };
+}
+
 exports.handler = async function(event){
   const C = cors(event);
   if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers: C, body: '' };
@@ -118,6 +148,8 @@ exports.handler = async function(event){
       if (q.targets) return J(200, await IO.targets(s(q.targets).split(','), w), C);
       if (q.settings) return J(200, { ok: true, settings: await IO.settings(), master: P.masterList() }, C);
       if (q.accuracy) { const r = await accuracyList(w); return J(r.code || 200, r.code ? { error: r.error } : r, C); }   /* patch ESTFIX6 */
+      if (q.scopelabels) { const r = await scopeLabelsView(w); return J(r.code || 200, r.code ? { error: r.error } : r, C); }   /* patch SCOPEACC */
+      if (q.planpage) { const r = await planPage(w, q); return J(r.code || 200, r.code ? { error: r.error } : r, C); }   /* patch SCOPEACC */
       if (q.specmats) return J(200, await IO.specView(s(q.specmats)), C);   /* patch SPECMATS: the specified materials, staff list */
       if (!s(q.job)) return J(400, { error: 'Which bid job?' }, C);
       const r = await IO.view(s(q.job), w); return J(r.code || 200, r.code ? { error: r.error } : r, C);
@@ -126,6 +158,7 @@ exports.handler = async function(event){
     let r;
     if (b.op === 'autoest') r = await autoEst(w, b);
     else if (b.op === 'accuracy') r = await accuracy(w, b);   /* patch ESTFIX6: Owners / admins (checked there) */
+    else if (b.op === 'scopelabels') r = canBuild(w) ? await scopeLabels(w, b) : { code: 403, error: 'Only the seats that work the plan scopes keep review decisions.' };   /* patch SCOPEACC: labels only, no job */
     else if (b.op === 'settings') r = await IO.saveSettings(w, b);
     else if (!s(b.jobId)) r = { code: 400, error: 'Which bid job?' };
     else if (/^offer(-withdraw|-notify)?$/.test(s(b.op))) { const O = require('./_lib/psoffer.js');   /* patch PSOFFER: an Owner / admin or an estimator only (checked there) */
@@ -147,4 +180,4 @@ exports.handler = async function(event){
     return r.code ? J(r.code, { error: r.error, estId: r.estId }, C) : J(200, r, C);
   } catch (e) { console.error('[planscope]', e && e.message); return J(500, { error: s(e && e.message) || 'failed' }, C); }
 };
-exports._t = { D, aeClean, aeScope, autoEst, accuracy, accuracyList, qtysOf, AE_TOOL, AE_PROMPT, canBuild };
+exports._t = { D, scopeLabels, scopeLabelsView, planPage, aeClean, aeScope, autoEst, accuracy, accuracyList, qtysOf, AE_TOOL, AE_PROMPT, canBuild };

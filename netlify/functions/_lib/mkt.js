@@ -350,10 +350,11 @@ async function publishPost(rec){
   const mine = get(c1.doc, 'posts', rec.id);
   if (!mine || mine.claim !== claim) return { skipped: 'busy' };
   const img = mine.photoRef ? await signRef(mine.photoRef, 3600) : '';
+  const imgs = arr(mine.photoRefs).length > 1 ? (await Promise.all(arr(mine.photoRefs).slice(0, 10).map(function(r){ return signRef(r, 3600); }))).filter(Boolean) : [];   /* patch MKTPLAN: a photo set */
   const noPic = !mine.photoRef && !mine.videoRef;   /* patch SOC: a platform connected since its Ready-to-post pack posts now; one that needs a picture waits for the pack */
   const nets = want.filter(function(n){ return st[n] && !(noPic && (n === 'instagram' || n === 'tiktok')) && !(mine.results && mine.results[n] && mine.results[n].ok); });
   const vid = /\.(mp4|mov|m4v)(\?|$)/i.test(s(mine.videoRef)) ? await signRef(mine.videoRef, 6 * 3600) : '';   /* patch MKTTRENDS: a video → Facebook video / Instagram Reel */
-  const res = await social().publish({ caption: mine.caption, captions: soc().captionsFor(mine), imageUrl: img, videoUrl: vid, networks: nets, link: mine.link || '', extra: mine.jobAddresses || [], names: mine.names || [], nameOk: !!mine.nameOk, photoRef: mine.photoRef || '', videoRef: mine.videoRef || '' });
+  const res = await social().publish({ caption: mine.caption, captions: soc().captionsFor(mine), imageUrl: img, imageUrls: imgs, videoUrl: vid, networks: nets, link: mine.link || '', extra: mine.jobAddresses || [], names: mine.names || [], nameOk: !!mine.nameOk, photoRef: mine.photoRef || '', videoRef: mine.videoRef || '' });
   await update(function(d){
     const r = get(d, 'posts', rec.id); if (!r || r.claim !== claim) return null;
     r.results = Object.assign({}, r.results || {}); Object.keys(res).forEach(function(k){ if (k !== '_error') r.results[k] = Object.assign({ at: nowIso() }, res[k]); });

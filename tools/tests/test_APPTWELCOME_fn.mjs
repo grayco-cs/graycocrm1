@@ -121,8 +121,8 @@ let SAMPLE_TEXT = '', SAMPLE_SUBJECT = '';
   r = await run();
   const t1 = (smsTo('9015557301')[0] || {}).Body || '', m1 = mailTo('nora@example.com')[0] || {};
   ok(SMS.length === 1 && MAIL.length === 1 && smsTo('9015557301').length === 1 && mailTo('nora@example.com').length === 1, 'exactly one text and one e-mail, to that customer only', { n: SMS.length, m: MAIL.length });
-  ok(/^Welcome to GrayCo! Your appointment: Fri 12\/11 at 2:30 PM at 9 Oak St with Pat Miller \(Project Manager\), \(901\) 555-2003\. Reply C to confirm\. /.test(t1), 'the text: welcome + the appointment (day, time, address, who is coming, work phone)', t1);
-  ok(/https:\/\/portal\.grayco-cs\.com\/#t=[A-Za-z0-9_-]{20,}/.test(t1) && /Your project manager is Pat Miller \(Project Manager\), \(901\) 555-2003, pat@grayco-cs\.com\. Reply STOP to opt out\.$/.test(t1) && !/crm\.grayco-cs\.com/.test(t1), 'with the portal link (portal.grayco-cs.com) and the PM; STOP line', t1);
+  ok(/^Welcome to GrayCo! Your appointment: Fri 12\/11 at 2:30 PM at 9 Oak St with Pat Miller \(901-555-2003\), your project manager\. Reply C to confirm\. /.test(t1), 'the text: welcome + the appointment (day, time, address, who is coming + work phone; the PM named once — owner 12/17)', t1);
+  ok(/https:\/\/portal\.grayco-cs\.com\/#t=[A-Za-z0-9_-]{20,}/.test(t1) && / Reply STOP to opt out\.$/.test(t1) && (t1.match(/\bPat\b/g) || []).length === 1 && !/crm\.grayco-cs\.com/.test(t1), 'with the portal link (portal.grayco-cs.com) and the PM; STOP line', t1);
   ok(/Welcome to GrayCo/.test(m1.subject) && /portal\.grayco-cs\.com\/#t=/.test(m1.html) && /2:30 PM/.test(m1.html), 'the e-mail: welcome, the appointment, the portal button', m1.subject);
   SAMPLE_TEXT = t1; SAMPLE_SUBJECT = m1.subject || '';
   const w1 = Object.values(store().cust || {}).find(e => (e.emails || []).indexOf('nora@example.com') >= 0) || {};
@@ -130,25 +130,31 @@ let SAMPLE_TEXT = '', SAMPLE_SUBJECT = '';
   T += 10 * 60e3; r = await run();
   ok(SMS.length === 1 && MAIL.length === 1, 'the next run: not again (one welcome per customer)', { n: SMS.length });
   addAppt('S-1b', { leadId: 'L-1', pid: 'P-1', date: '2026-12-14', time: '09:00', address: '9 Oak St' }); r = await run();
-  ok(SMS.length === 1 && MAIL.length === 1, 'a second appointment for the same lead → none (no appointment notice while paused)', { n: SMS.length });
+  /* owner 12/17 (patch CUSTMSG): appointment confirmations ON, released from the data-entry hold like the main five */
+  ok(smsTo('9015557301').length === 2 && /12\/14/.test(smsTo('9015557301')[1].Body) && !/Welcome to GrayCo/.test(smsTo('9015557301')[1].Body), 'a second appointment for the same lead → exactly ONE appointment confirmation (owner 12/17; not a second welcome)', { sms: SMS.map(x => x.Body) });
 
-  console.log('3. reminders / updates / cancellations while paused → none');
+  console.log('3. updates / cancellations while paused → one notice each (owner 12/17); the 1-hour reminder stays off');
   SMS.length = 0; MAIL.length = 0;
   T += 10 * 60e3; schedule.find(x => x.id === 'S-1').time = '15:00'; r = await run();
-  ok(!SMS.length && !MAIL.length, 'rescheduled → no "updated time" notice', { n: SMS.length });
+  ok(smsTo('9015557301').length === 1 && /3:00 PM/.test(smsTo('9015557301')[0].Body), 'rescheduled → exactly one "updated time" notice', { sms: SMS.map(x => x.Body) });
+  SMS.length = 0; MAIL.length = 0;
   T = CT('2026-12-11 14:00'); P.reset(); save(); r = await W.reminders();
-  ok(r.paused && !SMS.length, 'the 1-hour reminder → none (paused)', r);
+  ok(!SMS.length && !MAIL.length, 'the 1-hour reminder → none (stays off)', r);
   T = CT('2026-12-10 09:00'); schedule.find(x => x.id === 'S-1b').status = 'cancelled'; r = await run();
-  ok(!SMS.length && !MAIL.length, 'cancelled → no cancellation notice', { n: SMS.length });
+  ok(smsTo('9015557301').length === 1 && /cancel/i.test(smsTo('9015557301')[0].Body), 'cancelled by staff → exactly one cancellation notice', { sms: SMS.map(x => x.Body) });
+  T += 10 * 60e3; r = await run();
+  ok(smsTo('9015557301').length === 1, 'the next run: not again', { n: SMS.length });
 
   console.log('4. other welcomes while paused → none');
+  SMS.length = 0; MAIL.length = 0;
   T = CT('2026-12-10 09:30');
   customers.push({ id: 'C-nj', name: 'Jay Newjob', type: 'homeowner', phone: '9015557401', email: 'jay@example.com', createdAt: iso(T), created: '2026-12-10' });
   projects.push({ id: 'P-nj', name: 'Newjob Bath', client: 'Jay Newjob', customerId: 'C-nj', clientPhone: '9015557401', clientEmail: 'jay@example.com', status: 'estimating', pm: 'Pat Miller', createdAt: iso(T) });
   r = await run();
   ok(!SMS.length && !MAIL.length, 'a new job in Estimating (new-job / estimating welcome) → none', { n: SMS.length });
   addAppt('S-nj', { pid: 'P-nj', date: '2026-12-15', time: '10:00', address: '4 Newjob St', source: 'schedule' }); r = await run();
-  ok(!SMS.length && !MAIL.length, 'an appointment that was not set from a lead → none', { n: SMS.length });
+  ok(SMS.length === 1 && MAIL.length === 1, 'CUSTTEXT3 (owner 12/17): the first appointment set on a job (not from a lead) → the ONE welcome too', { n: SMS.length });
+  SMS.length = 0; MAIL.length = 0;
   r = await W.manual({ op: 'send', custId: 'C-nj' }, { name: 'Pat Miller', email: EM.pat, role: 'project manager' });
   ok(((!r.ok && r.paused) || (r.ok && r.card && r.sent === false)) && !SMS.length && !MAIL.length, 'a staff "Send welcome" → never sent in data-entry mode (WELCOMEAPPR: until Jan 1 it becomes an approval card)', r);
 
@@ -169,6 +175,14 @@ let SAMPLE_TEXT = '', SAMPLE_SUBJECT = '';
   addAppt('S-sat', { leadId: 'L-sat', pid: 'P-sat', date: '2026-12-16', time: '10:00', address: '6 Sat St' }); r = await run();
   ok(!smsTo('9015557502').length && (store().items || []).some(i => i.apptId === 'S-sat' && i.status === 'held' && i.releaseAt === iso(CT('2026-12-14 08:00'))), 'Saturday: held until Monday 8:00 AM', (store().items || []).find(i => i.apptId === 'S-sat'));
   T = CT('2026-12-14 08:05'); r = await run(); ok(smsTo('9015557502').length === 1, 'Monday 8:05: it goes', { n: smsTo('9015557502').length });
+
+  /* TEXTWINDOW (owner 12/17): the welcome follows the same 7 AM–6 PM window as every automatic customer text */
+  T = CT('2026-12-15 18:30');
+  addLead('L-six', 'Sid Sixthirty', '9015557503', ''); addJob('P-six', 'Six Deck', 'L-six');
+  addAppt('S-six', { leadId: 'L-six', pid: 'P-six', date: '2026-12-18', time: '10:00', address: '7 Six St' }); r = await run();
+  const h6 = (store().items || []).find(i => i.apptId === 'S-six');
+  ok(!smsTo('9015557503').length && h6 && h6.status === 'held' && h6.releaseAt === iso(CT('2026-12-16 07:00')), '6:30 PM: the welcome waits for 7:00 AM (texts go 7 AM–6 PM)', h6);
+  T = CT('2026-12-16 07:05'); r = await run(); ok(smsTo('9015557503').length === 1, '7:05 AM: it goes, once', { n: smsTo('9015557503').length });
 
   console.log('6. STOP → none');
   T = CT('2026-12-10 10:00'); setKv('gc_sms_state', { optout: { '9015557601': iso(T - 864e5) } });
@@ -211,7 +225,9 @@ let SAMPLE_TEXT = '', SAMPLE_SUBJECT = '';
   addLead('L-ex', 'Ellen Oldham', '9015557100', 'ellen@example.com'); addJob('P-ex', 'Oldham Gutters', 'L-ex', { customerId: 'C-old' });
   addAppt('S-ex', { leadId: 'L-ex', pid: 'P-ex', date: '2026-12-15', time: '10:00', address: '1 Oldham St' });
   r = await run();
-  ok(!SMS.length && !MAIL.length, 'data-entry lead, QB_ job, invoice-entry job, imported history, a past appointment, an existing customer → none', { n: SMS.length, m: MAIL.length });
+  ok(SMS.every(x => /5557100$/.test(String(x.To).replace(/\D/g, ''))) && !['9015557801', '9015557802', '9015557803', '9015557804', '9015557805'].some(d => smsTo(d).length), 'data-entry lead, QB_ job, invoice-entry job, imported history, a past appointment → none', { to: SMS.map(x => x.To) });
+  ok(smsTo('9015557100').length <= 1 && !smsTo('9015557100').some(x => /Welcome to GrayCo/.test(x.Body)) && !MAIL.some(x => /Welcome/.test(x.subject || '')), 'an existing customer → no welcome (owner 12/17: at most one appointment confirmation for a future appointment)', { sms: smsTo('9015557100').map(x => x.Body) });
+  SMS.length = 0; MAIL.length = 0;
   const seen = store().apptArm.seen;
   ok(/imported/.test(seen['S-de']) && /imported/.test(seen['S-qb']) && /imported/.test(seen['S-iv']) && /imported/.test(seen['S-ih']) && /passed/.test(seen['S-past']) && /another job|before this lead|welcome list/.test(seen['S-ex']), 'each one is recorded with its reason', { de: seen['S-de'], qb: seen['S-qb'], iv: seen['S-iv'], ih: seen['S-ih'], past: seen['S-past'], ex: seen['S-ex'] });
   setKv('gc_automations', { customer_welcome: false }); AUTO._t.reset();

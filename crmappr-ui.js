@@ -64,7 +64,7 @@ function rows(sc, now){
   return arr(st.items).filter(function(x){ return x && x.status === 'open'; }).map(function(x){
     var g = x.guess || {}, to = target(x), j = to && to.kind === 'jobdoc' && to.pid ? proj(to.pid) : null, mj = x.match && x.match.job;
     var pid = j ? s(j.id) : mj ? s(mj.pid) : '', job = j ? s(j.name) : mj ? s(mj.name) : '';
-    var r = { key: 'crm:' + x.id, drop: 'td:crm_' + x.id, id: x.id, src: 'crm', group: 'other', kind: 'crm', kindL: 'crm@', icon: '📥',
+    var r = { apdtSrc: function(){ return x; } /* patch OPENPDF: 🔍 Details */, key: 'crm:' + x.id, drop: 'td:crm_' + x.id, id: x.id, src: 'crm', group: 'other', kind: 'crm', kindL: 'crm@', icon: '📥',
       title: 'From ' + who(staffOf(x)) + ' via crm@: ' + (s(x.subject) || '(no subject)').slice(0, 110), pid: pid, job: job, pm: '', step: 'me', waits: 'an admin or the office',
       since: Date.parse(x.at) || 0, clock: '', amount: 0, mine: true, escalated: false, chain: '', crm: x,
       approve: { l: S.busy[x.id] ? 'Working…' : '✅ Approve — file it there', f: function(){ approve(x.id); } },

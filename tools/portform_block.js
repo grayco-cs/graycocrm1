@@ -326,7 +326,7 @@ function pickAnother(kind, id){ try { if (W._gcBidPost && W._gcBidPost.open) { v
 function apxRows(sc, now){
   if (!isAdmin() || (sc && sc.kind && sc.kind !== 'admin')) return [];
   return pendingList().map(function(it){ var pd = it.p, who = s(pd.byRole) && /estimat/i.test(pd.byRole) ? 'Estimator' : s(pd.byRole) || 'Staff';
-    return { key: 'pmpick:' + it.kind + ':' + it.id, id: it.id, src: 'pmpick', group: 'other', kind: 'pm_pick', kindL: 'PM pick', icon: '👷',
+    return { apdtSrc: function(){ return it; } /* patch OPENPDF: 🔍 Details */, key: 'pmpick:' + it.kind + ':' + it.id, id: it.id, src: 'pmpick', group: 'other', kind: 'pm_pick', kindL: 'PM pick', icon: '👷',
       title: who + ' ' + s(pd.by || '') + ' picked ' + s(pd.name) + ' as PM for ' + it.name, pid: it.kind === 'P' ? it.id : '', job: it.name, pm: s(pd.name), step: 'admin', waits: 'an Owner', since: Date.parse(pd.at) || 0, clock: '', amount: 0, mine: true, escalated: false,
       chain: 'The PM is not told until an Owner approves',
       approve: { l: '✅ Approve', f: function(){ return approvePm(it.kind, it.id); } },

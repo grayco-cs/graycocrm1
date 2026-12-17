@@ -98,8 +98,9 @@ function render(box){
   });
   var log = (st.log || []).slice(0, 12);
   if (log.length) html += '<h4>Recent changes</h4>' + log.map(function(x){ var a = R.BY[x.key]; return '<div class="gcap-meta">' + esc(when(x.at)) + ' — ' + esc(x.byName || x.by) + ' turned <b>' + esc(a ? a.name : x.key) + '</b> ' + (x.on ? 'ON' : 'OFF') + (x.op && x.op !== 'set' ? ' (' + esc(x.op === 'before' ? 'everything I had before' : 'defaults') + ')' : '') + '</div>'; }).join('');
-  html += '</div>';
+  html += '<div data-gc-trust-host="1"></div></div>';   /* patch APPRTRUST: 🤝 Trust */
   box.innerHTML = html;
+  try { if (W._gcApprTrust) W._gcApprTrust.panel(box.querySelector('[data-gc-trust-host]')); } catch (eTr) {}
   box.onchange = function(ev){
     var k = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-gcap-sw'); if (!k) return;
     var a = R.BY[k], want = !!ev.target.checked;

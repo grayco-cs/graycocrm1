@@ -15,6 +15,7 @@
 import { createRequire } from 'module';
 import path from 'path'; import fs from 'fs'; import os from 'os';
 import { fileURLToPath, pathToFileURL } from 'url';
+process.env.PORTAL_INVITE_ON_ENTRY = '1';   /* CUSTTEXT3 (owner 12/17): no portal-link message on entry by default — this test keeps checking the old path behind its switch */
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(process.argv[2] || path.join(HERE, '../..'));
@@ -147,15 +148,14 @@ const EVE = 'eve.estes@example.com', MIA = 'mia.manual@example.com';
 W.setAt(new Date(Date.now() + 5000).toISOString());
 tk = await WL.tick();
 const ec = AQ().find(x => x.kind === 'customer_welcome' && x.jobId === 'PEST1');
-ok(ec && ec.status === 'waiting' && ec.meta.welcomeAppr === true && ec.officeOk === true && /welcome/i.test(ec.text + ec.html + ec.subject), 'a new customer\'s job in estimating → one "Welcome to GrayCo" card (admin or office)', { tk: tk.jobWelcome, card: ec && ec.meta });
+ok(!ec && !(tk.jobWelcome && tk.jobWelcome.queued), 'CUSTTEXT3 (owner 12/17): a new customer\'s job in Estimating → no welcome and no card (only an appointment / first photos / signing bring the ONE welcome)', { tk: tk.jobWelcome });
 ok(mailsTo(EVE).length === 0, 'nothing was sent to that customer');
 ok(!AQ().some(x => x.kind === 'customer_welcome' && (x.jobId === 'POLD2' || x.jobId === 'PEST2')), 'no card for a keyed-in (data-entry) job, nor for a customer we already have (another job)');
-r = await C.sendLink('PEST1', {}, 'auto: new job');
-ok(!card('appr_link_PEST1') && /welcome/.test(String(r.skipped)), 'its portal invite makes no second card (the welcome carries the link)', r);
+process.env.PORTAL_INVITE_ON_ENTRY = ''; r = await C.sendLink('PEST1', {}, 'auto: new job'); process.env.PORTAL_INVITE_ON_ENTRY = '1';
+ok(!card('appr_link_PEST1') && /no portal-link message on entry/.test(String(r.skipped)), 'CUSTTEXT3: entering the job makes no portal-link message or card (the ONE welcome carries the link)', r);
 tk = await WL.tick();
-ok(AQ().filter(x => x.kind === 'customer_welcome' && x.jobId === 'PEST1').length === 1, 'the next sweep makes no duplicate');
-r = await appr('good-office', 'approve', ec.id);
-ok(r.status === 200 && r.data.sent === true && card(ec.id).status === 'sent' && mailsTo(EVE).length === 1, 'the office approves it (day) → it goes, through data-entry mode', r.data);
+ok(AQ().filter(x => x.kind === 'customer_welcome' && x.jobId === 'PEST1').length === 0, 'the next sweep: still nothing');
+ok(mailsTo(EVE).length === 0, 'nothing went to that customer');   /* CUSTTEXT3: no card to approve any more */
 const man = await WL.manual({ pid: 'PMAN1' }, { admin: true, email: 'admin.sample@grayco-cs.com', name: 'Avery Admin' });
 const mc = AQ().find(x => x.kind === 'customer_welcome' && x.jobId === 'PMAN1');
 ok(mc && mc.status === 'waiting' && mc.meta.welcomeAppr === true && mailsTo(MIA).length === 0, 'a staff "Send welcome" in data-entry mode → a card, not sent', { man: man && { ok: man.ok, status: man.status, why: man.why }, mc: !!mc });

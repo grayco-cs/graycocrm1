@@ -35,7 +35,7 @@
       }
       if (!Object.keys(a).length) return;
       var old = JSON.parse(localStorage.getItem('gc_attrib') || 'null');
-      if (old && !(a.gclid || a.fbclid || a.gc || q.get('utm_source')) && Date.now() - old.t < 90 * 864e5) return;
+      if (old && !(a.gclid || a.fbclid || a.gc || a.ref || q.get('utm_source')) && Date.now() - old.t < 90 * 864e5) return;   /* patch CUSTHOME: + a referral link (?ref=) */
       localStorage.setItem('gc_attrib', JSON.stringify({ t: Date.now(), a: a, landing: location.pathname }));
     } catch (e) {}
   }

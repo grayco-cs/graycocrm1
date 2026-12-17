@@ -8,11 +8,16 @@
                                                      Lines change only while the PO is a draft.
      { action: 'status', poId, to }                → confirmed / partial / delivered / closed / void (popaper.js MOVES; 'sent' only by ✅ Approve)
      { action: 'receive', poId, lines:[{i, qty}] } → quantities received (adds up; all in full → delivered, some → partial) — any staff
-     { action: 'create', pid, source: 'estimate' | 'takeoff', estimateId?, vendorId, pick? } → a new DRAFT PO + its ✅ Approvals card
+     { action: 'create', pid, source: 'estimate' | 'takeoff', estimateId?, vendorId, pick? } → a new DRAFT PO (CLOSEOUT2b: no ✅ Approvals card — 📨 Send)
                                                      (only after the contract / estimate is signed — the existing rule)
    Cost permission (by ROLE, never by name): Admin / Owner / Office / Bookkeeping / Accounting — the people who already see the
    PO cost on 📨 Proposals → Supplier orders. Everyone else gets the PO with every cost field removed here, on the server.
-   Nothing here e-mails or texts anyone: the supplier e-mail goes only when a person approves it in ✅ Approvals. */
+     { action: 'send', poId }                      → patch CLOSEOUT2b (owner 12/17: "drafts automatic, a person sends, no approval"): the
+                                                     person's 📨 Send e-mails the supplier NOW — no ✅ Approvals card. Same server path as ✅ Approve
+                                                     (portal aqSendHold → po-send before/after: blank qty / already sent / void refused, the PO PDF,
+                                                     data-entry mode, 🔕, the mail guard's caps; 7 PM–7 AM the e-mail waits in the quiet-hours queue
+                                                     for 7 AM). The sender recorded on the PO is the person who tapped. Office, PMs, estimators.
+   Nothing else here e-mails or texts anyone. supplier_po cards already waiting in ✅ Approvals still send when approved. */
 'use strict';
 const P = require('./_lib/popaper.js');
 const PS = require('./_lib/po-send.js');
@@ -23,7 +28,9 @@ function arr(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (
 function num(v){ const x = parseFloat(String(v == null ? '' : v).replace(/[$,\s]/g, '')); return isFinite(x) ? x : 0; }
 function clip(v, n){ return s(v).slice(0, n); }
 function core(){ return D.core(); }
-const D = { core: function(){ return require('./portal.js')._core; }, auth: function(ev){ return core().gcStaffAuth(ev); }, kvRaw: async function(key){   /* an internal key (the auto takeoff) — never through portal.js, which hides it */
+const D = { core: function(){ return require('./portal.js')._core; }, auth: function(ev){ return core().gcStaffAuth(ev); },
+  /* patch CLOSEOUT2b: the portal's own approved-send (holds, pause, 🔕, mail guard), with the customer quiet hours applied (7 PM–7 AM → the 7 AM queue) */
+  send: function(item, now){ const C = core(); let CQ = null; try { CQ = require('./_lib/custquiet.js'); } catch (e) {} const go = function(){ return C.aqSendHold(item, now); }; return CQ ? CQ.run('customer', go) : go(); }, kvRaw: async function(key){   /* an internal key (the auto takeoff) — never through portal.js, which hides it */
   const url = String(process.env.SUPABASE_URL || 'https://ieeonhpfahmwwecizdut.supabase.co').replace(/\/$/, ''), k = String(process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '');
   if (!k) return null; const r = await fetch(url + '/rest/v1/gc_kv?select=value&key=eq.' + encodeURIComponent(key), { headers: { apikey: k, Authorization: 'Bearer ' + k } });
   if (!r.ok) return null; const rows = await r.json(); let v = Array.isArray(rows) && rows[0] ? rows[0].value : null; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v; } };
@@ -119,6 +126,7 @@ async function act(body, who){
     });
     return r.ok ? { ok: true, po: view(r.po, R) } : r;
   }
+  if (a === 'send') return sendNow(po, who, R, data);   /* patch CLOSEOUT2b */
   if (a === 'status') {
     const to = s(body.to);
     if (!R.edit) return { ok: false, code: 403, error: 'Changing a PO\'s status is for the office, PMs and estimators.' };
@@ -135,6 +143,45 @@ async function act(body, who){
     return r.ok ? { ok: true, state: state, po: view(r.po, R) } : r;
   }
   return { ok: false, code: 400, error: 'Unknown action.' };
+}
+
+/* patch CLOSEOUT2b: 📨 Send on a draft PO — the person's tap e-mails the supplier at once (no ✅ Approvals card). Claimed first so a
+   double tap never sends twice; the e-mail goes through the portal's own send (aqSendHold) as a supplier_po item whose approver is the
+   person who tapped, so po-send.js records them as the sender. */
+const SEND_CLAIM_MS = 10 * 60000;
+async function sendNow(po, who, R, data){
+  const C = core();
+  if (!R.edit) return { ok: false, code: 403, error: 'Sending a PO is for the office, PMs and estimators.' };
+  const st = P.status(po);
+  if (st === 'void') return { ok: false, error: 'This PO was voided — not sent.' };
+  if (st !== 'draft') return { ok: true, already: true, po: view(po, R), msg: 'Already sent to ' + s(po.supplier) + '.' };
+  const p = C.findProject(data, po.pid); if (!p) return { ok: false, code: 404, error: 'No job.' };
+  const to = low(po.supplierEmail);
+  if (!/^[^@\s,;<>"]+@[^@\s,;<>"]+\.[a-z]{2,}$/i.test(to)) return { ok: false, noEmail: true, error: 'Pick the supplier first — ' + s(po.supplier) + ' has no order e-mail (Vendors).' };
+  if (to === low(p.clientEmail || p.customerEmail || p.email)) return { ok: false, error: 'That is the customer, not a supplier — not sent.' };
+  let vend = []; try { const v = await C.kvRead(['vendors', 'subs']); vend = arr(v.vendors).concat(arr(v.subs)); } catch (e) {}
+  if (!vend.some(function(x){ return [x.email, x.orderEmail, x.contactEmail].some(function(e){ return low(e) === to; }); })) return { ok: false, error: 'That address is not on the Vendors list — not sent.' };
+  const now = new Date().toISOString(), claim = 'ps' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const c1 = await update(po.id, function(x){ if (P.status(x) !== 'draft') return { error: 'Already sent.' };
+    if (x.sendClaim && Date.now() - Date.parse(s(x.sendClaim.at)) < SEND_CLAIM_MS) return { error: 'Someone is sending this PO right now — look again in a minute.' };
+    x.sendClaim = { id: claim, at: now, by: R.name }; });
+  if (!c1.ok) return c1.error === 'Already sent.' ? { ok: true, already: true, msg: 'Already sent to ' + s(po.supplier) + '.' } : c1;
+  let pm = null; try { pm = C.pmOf ? C.pmOf(data, p) : null; } catch (e) {}
+  const no = s(po.paperNo || po.poNo);
+  const item = { id: 'posend_' + po.id, kind: 'supplier_po', title: '🚚 Purchase order ' + no + ' — ' + s(po.supplier), jobId: s(p.id), jobName: s(p.name), pm: pm ? s(pm.name) : '', pmEmail: pm ? s(pm.email) : '',
+    channel: 'email', to: to, subject: 'Purchase order ' + no + ' — GrayCo Construction Services', html: '<p>Purchase order ' + clip(no, 40) + '.</p>', attachments: [], status: 'sending', createdAt: now, updatedAt: now,
+    approvals: [{ by: R.name, email: low(who.email), role: 'sender', at: now, via: '📨 Send' }], meta: { by: low(who.email), poId: s(po.id), supplier: s(po.supplier), fromPm: true, directSend: true } };
+  let quiet = false; try { const CQ = require('./_lib/custquiet.js'); quiet = !CQ.off() && CQ.quiet(Date.now()); } catch (e) {}
+  let sent; try { sent = await D.send(item, now); } catch (e) { sent = { ok: false, error: 'The e-mail did not go out (' + s(e && e.message).slice(0, 80) + ').' }; }
+  const fin = await update(po.id, function(x){
+    if (x.sendClaim && x.sendClaim.id === claim) delete x.sendClaim;
+    if (sent && sent.ok) { x.sentVia = 'send'; x.sentBy = x.sentBy || R.name; x.sentByEmail = low(who.email); if (quiet) x.sentHeldFor7am = true;
+      x.sentNote = '✅ Sent to ' + s(x.supplier) + ' by ' + R.name + (quiet ? ' — goes out at 7:00 AM (quiet hours)' : ''); }
+    else x.lastSendError = s(sent && sent.error).slice(0, 200);
+  });
+  if (!sent || !sent.ok) return { ok: false, error: s(sent && sent.error) || 'Not sent.', pauseHeld: !!(sent && sent.pauseHeld) };
+  return { ok: true, sent: true, held: quiet, po: fin.ok && fin.po ? view(fin.po, R) : view(po, R),
+    msg: '✅ Sent to ' + s(po.supplier) + (quiet ? ' — it goes out at 7:00 AM (quiet hours 7 PM–7 AM)' : '') };
 }
 
 async function create(body, who, R, data){
@@ -159,8 +206,8 @@ async function create(body, who, R, data){
   let no = '';
   const w = await C.kvListUpdate(KEY, function(l){ no = P.mint(l, pid, p); po.poNo = no; po.paperNo = no; po.missingQty = P.blankQty(po); return { list: l.concat([po]), check: function(a){ return a.some(function(x){ return x.id === po.id; }); } }; });
   if (!w || !w.ok) return { ok: false, error: 'The PO list is busy — try again.' };
-  let card = null;
-  if (email) { const r = await C.approvalAction({ op: 'queue', kind: 'supplier_po', projectId: pid, poId: po.id, to: email, supplier: po.supplier, priority: 'normal',
+  let card = false;   /* patch CLOSEOUT2b (owner 12/17: "a person sends, no approval"): a draft only — 📨 Send e-mails it (action 'send'); no ✅ Approvals card */
+  if (false && email) { const r = await C.approvalAction({ op: 'queue', kind: 'supplier_po', projectId: pid, poId: po.id, to: email, supplier: po.supplier, priority: 'normal',
     title: ('🚚 Purchase order ' + no + ' — ' + po.supplier + (po.missingQty ? ' — ⚠ enter qty on ' + po.missingQty + ' line(s)' : '')).slice(0, 120), subject: 'Purchase order ' + no + ' — GrayCo Construction Services', html: '<p>Purchase order ' + no + ' — the PO PDF is attached when this is approved.</p>' }, who);
     card = !!(r && r.out && r.out.ok); }
   return { ok: true, po: view(po, R), card: card, noEmail: !email };

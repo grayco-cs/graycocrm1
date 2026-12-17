@@ -156,14 +156,21 @@ try {
   const fnB = a.fn.length;
   await a.page().click('#gc-pj-sh [data-pj-po]');
   const po = await H.waitFor(a, () => (window._gcEstin.pos('P1') || []).find(x => x.source === 'phone'), null, 8000);
-  ok(po && po.status === 'waiting' && po.supplier === 'Sample Lumber Supply' && po.items.length === 2 && po.items[0].qty === 42 && po.items[1].qty === 3 && po.estimateId === 'E1', 'one supplier PO DRAFT (patch ESTIN\'s own shape, in gc_supplier_pos), waiting', po);
+  ok(po && po.status === 'draft' && po.supplier === 'Sample Lumber Supply' && po.items.length === 2 && po.items[0].qty === 42 && po.items[1].qty === 3 && po.estimateId === 'E1', 'one supplier PO DRAFT (patch ESTIN\'s own shape, in gc_supplier_pos) — CLOSEOUT2d: a draft until the person taps 📨 Send', po);
   await sleep(800);
   const q = a.fn.slice(fnB).find(f => f.name === 'portal' && f.body && f.body.kind === 'supplier_po');
-  ok(q && q.body.op === 'queue' && q.body.poId === (po || {}).id, '…and its card queued in ✅ Approvals (nothing sent to the supplier yet)', q && { op: q.body.op, kind: q.body.kind });
-  ok(q && !/\$|12\.5|18\.75/.test(q.body.html || '') && /42/.test(q.body.html || ''), 'the supplier\'s e-mail: items + quantities, no prices', q && (q.body.html || '').slice(0, 300));
+  ok(!q, '…no ✅ Approvals card (CLOSEOUT2d: the person\'s tap is the send)', q && { op: q.body.op, kind: q.body.kind });
+  await H.waitFor(a, () => !!document.querySelector('#gc-pj-sh [data-pj-send]'), null, 4000);
+  const stp = await txt(a, '#gc-pj-sh');
+  ok(/📨 Send to Sample Lumber Supply/.test(stp) && /42/.test(stp) && !/\$|12\.5|18\.75/.test(stp), 'the send step: the items + quantities, "📨 Send to Sample Lumber Supply", no prices', (stp || '').slice(0, 300));
+  await SHOT(a, '5c_po_send_step.png');
+  const fnS = a.fn.length;
+  await a.page().click('#gc-pj-sh [data-pj-send]'); await sleep(1500);
+  const sc = a.fn.slice(fnS).find(f => f.name === 'popaper' && f.body && f.body.action === 'send');
+  ok(sc && sc.body.poId === (po || {}).id && !a.fn.slice(fnS).some(f => f.name === 'portal' && f.body && f.body.kind === 'supplier_po'), '📨 Send → the server send (popaper "send") for that PO, still no ✅ Approvals card', sc && sc.body);
+  if (await a.ev(() => !!document.querySelector('#gc-pj-sh [data-pj-send]'))) await a.page().click('#gc-pj-sh [data-pj="sheet:subs"]');   /* the test cloud has no popaper function: Later */
   await H.waitFor(a, () => /Supplier orders/i.test((document.getElementById('gc-pj-sh') || {}).innerText || ''), null, 4000);
-  ok(/Waiting in Approvals/.test(await txt(a, '#gc-pj-sh')) && !/\$/.test(await txt(a, '#gc-pj-sh')), 'back on Subs & materials: the PO, waiting in Approvals, no prices');
-  await SHOT(a, '5c_po_waiting.png');
+  ok(/Supplier orders/i.test(await txt(a, '#gc-pj-sh')) && !/\$/.test(await txt(a, '#gc-pj-sh')), 'back on Subs & materials: the PO is listed, no prices');
   await back(a);
 
   console.log('6. 💵 Invoices & draws');

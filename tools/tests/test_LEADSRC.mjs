@@ -17,8 +17,8 @@
 //  browser:
 //   6. a new job made after the check started is stamped pending and gets a card (server answer + company e-mail); an old job is untouched
 //   7. pending: _gcCalcCommission → $0 with "⏳ Lead source pending owner OK", payroll run refuses it, PM pay 0; statement screenshot
-//   8. the card (screenshot): ✅ GrayCo lead → $3,600.00; 👤 own lead → $4,750.00 (by hand below); the decision is on the job and logged
-//   9. a paid commission is never changed: a re-check + own lead → an adjustment card (+$1,150.00) → Add → a check for the difference;
+//   8. the card (screenshot): ✅ GrayCo lead → $3,600.00; 👤 own lead → $4,500.00 (by hand below); the decision is on the job and logged
+//   9. a paid commission is never changed: a re-check + own lead → an adjustment card (+$900.00) → Add → a check for the difference;
 //      an unpaid one is worked out again (the old working archived); no pop-ups
 //  11. an Admin's own-lead credit on an existing job → GrayCo (no card, no commission change); own lead refused for an Admin
 //  13. patch LEADSRC-AUTO (owner 12/14: "why is this a question, it's from our website"): node — company channels decided automatically
@@ -26,7 +26,7 @@
 //      (a team member made it, a PM's own mailbox, an earlier lead a PM brought in, a PM's claim); the server never queues a card for an
 //      automatic one; a waiting card closes through lsdone marked auto (Owner / Admin only). browser — a new website job is GrayCo at once,
 //      no card, its commission counted ($3,600.00); a card already waiting is cleared as auto; a PM-made one is still asked (and says why);
-//      ✏️ Change source (Owner / Admin) → own lead $4,750.00, logged. Screenshots desktop 1440 + phone 390.
+//      ✏️ Change source (Owner / Admin) → own lead $4,500.00, logged. Screenshots desktop 1440 + phone 390.
 //  12. 📊 Lead scoreboard → 📋 Leads given to PMs (Owner / Admin): rows, per-PM totals, ⚠ no touch 3+ days, PM / date filters (screenshot)
 import path from 'path'; import fs from 'fs'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -37,12 +37,12 @@ const { cset, cget, cloud, resetCloud, sleep } = H;
 const SHOTS = process.env.SHOTS || '/tmp/claude-0/s/056645135592/scratchpad/leadsrc';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 900) : '')); };
 
-/* ── hand-worked commission (Demo PM's default structure: GrayCo lead 15% overhead / 40% to the PM; own lead 12.5% / 50%) ──
+/* ── hand-worked commission (Demo PM's default structure: GrayCo lead 15% overhead / 40% to the PM; own lead 15% / 50% — the company default, COMMDEF15) ──
    revenue 20,000.00, job costs 8,000.00, no MS tax
    GrayCo lead: overhead 20,000 × 15% = 3,000.00; profit 20,000 − 3,000 − 8,000 = 9,000.00; PM 9,000 × 40% = 3,600.00
-   own lead:    overhead 20,000 × 12.5% = 2,500.00; profit 20,000 − 2,500 − 8,000 = 9,500.00; PM 9,500 × 50% = 4,750.00
-   paid 3,600.00 as GrayCo, confirmed own → adjustment 4,750.00 − 3,600.00 = +1,150.00 */
-const REV = 20000, EXP = 8000, GRAY = 3600, OWN = 4750, ADJ = 1150;
+   own lead:    overhead 20,000 × 15% = 3,000.00; profit 20,000 − 3,000 − 8,000 = 9,000.00; PM 9,000 × 50% = 4,500.00
+   paid 3,600.00 as GrayCo, confirmed own → adjustment 4,500.00 − 3,600.00 = +900.00 */
+const REV = 20000, EXP = 8000, GRAY = 3600, OWN = 4500, ADJ = 900;
 
 /* ── the node side: every fetch the functions make is answered here, from the harness cloud ── */
 const INBOX = H.tables.gc_lead_inbox_kv;   /* the Lead Inbox / mail-index table */
@@ -203,11 +203,11 @@ const cfgOn = { on: true, since: D3 };
 const pend = { id: 'X1', createdAt: D1 }, old = { id: 'X0', createdAt: D60, commissionSource: 'self' };
 ok('5a. a job made after the check started is pending (even before it is stamped); an older one is not', LC.isPending(pend, cfgOn) && !LC.isPending(old, cfgOn));
 const tot = LC.payableTotal([{ id: 'X0', amount: OWN }, { id: 'X1', amount: GRAY }], r => r.id === 'X1');
-ok('5b. payable total leaves the pending job out: 4,750.00 (not 8,350.00)', tot.total === OWN && tot.pending.length === 1 && tot.pendingText === LC.PENDING_TEXT, tot);
+ok('5b. payable total leaves the pending job out: 4,500.00 (not 8,100.00)', tot.total === OWN && tot.pending.length === 1 && tot.pendingText === LC.PENDING_TEXT, tot);
 const unpaid = LC.commissionEffect({ entry: { amount: GRAY, source: 'gray' }, checkStatus: 'entered', newSource: 'self', newAmount: OWN });
 const paid = LC.commissionEffect({ entry: { amount: GRAY, source: 'gray' }, checkStatus: 'written', newSource: 'self', newAmount: OWN });
 const same = LC.commissionEffect({ entry: { amount: GRAY, source: 'gray' }, checkStatus: 'written', newSource: 'company', newAmount: GRAY });
-ok('5c. unpaid → recalc 3,600 → 4,750; paid → adjustment +1,150.00 (never changed); same source → nothing', unpaid.action === 'recalc' && unpaid.to === OWN && paid.action === 'adjust' && paid.delta === ADJ && same.action === 'none', { unpaid, paid, same });
+ok('5c. unpaid → recalc 3,600 → 4,500; paid → adjustment +900.00 (never changed); same source → nothing', unpaid.action === 'recalc' && unpaid.to === OWN && paid.action === 'adjust' && paid.delta === ADJ && same.action === 'none', { unpaid, paid, same });
 const dec = LC.decisionFields({ id: 'X1', name: 'x', commissionSource: '', leadSrcCheck: { state: 'pending', proposed: 'self', owner: 'Demo PM', log: [] } }, 'self', USERS[0], NOW, '');
 ok('5d. a decision: fields every engine reads + one log line (who, when, old → new)', dec.fields.commissionSource === 'self' && dec.fields.leadOwner === 'Demo PM' && dec.fields.leadSrcCheck.state === 'confirmed' && dec.entry.by === 'Wesley Johnson' && dec.entry.to === 'self' && dec.fields.leadSrcCheck.log.length === 1, dec);
 const SRC = require(FN + '/_lib/leadsource.js'), PT = require(FN + '/_lib/pmtrack.js');
@@ -323,7 +323,7 @@ const m7 = await A.ev(async ([REV, EXP]) => { const c = window._gcCalcCommission
 ok('7a. pending: the statement shows "⏳ Lead source pending owner OK" and $0 to pay', m7.share === 0 && m7.gated === true && m7.steps.includes(LC.PENDING_TEXT), m7);
 ok('7b. pending: the payroll / check run refuses it (even forced); nothing written to gc_commission_paid', m7.q && m7.q.pending === true && m7.q.ok === false && !m7.paid, m7.q);
 ok('7c. pending: PM pay 0', m7.pay && m7.pay.pending === true && m7.pay.share === 0, m7.pay);
-ok('7d. the old job (before the check) still works out by hand: own lead $4,750.00', m7.old === OWN, m7.old);
+ok('7d. the old job (before the check) still works out by hand: own lead $4,500.00', m7.old === OWN, m7.old);
 await A.ev(([REV, EXP]) => window._gcShowCommission({ pm: 'Demo PM', source: 'self', revenue: REV, expenses: EXP, jobId: 'P_NEW' }), [REV, EXP]);
 await sleep(600); await A.page().screenshot({ path: path.join(SHOTS, 'leadsrc_statement_pending.png') });
 const stTxt = await A.ev(() => document.body.innerText.includes('⏳ Lead source pending owner OK'));
@@ -348,7 +348,7 @@ await H.waitFor(A, () => /Saved: GrayCo lead/.test((document.querySelector('[dat
 const m8 = await A.ev(([REV, EXP]) => { const P = window._crm.projects, g = id => P.find(p => p.id === id);
   return { own: window._gcCalcCommission({ pm: 'Demo PM', source: 'gray', revenue: REV, expenses: EXP, jobId: 'P_NEW' }).pmShare, gray: window._gcCalcCommission({ pm: 'Demo PM', source: 'self', revenue: REV, expenses: EXP, jobId: 'P_GC' }).pmShare,
     n: { cs: g('P_NEW').commissionSource, st: g('P_NEW').leadSrcCheck.state, by: g('P_NEW').leadSrcCheck.decided.by, log: g('P_NEW').leadSrcCheck.log.map(x => x.action) }, c: { cs: g('P_GC').commissionSource, st: g('P_GC').leadSrcCheck.state } }; }, [REV, EXP]);
-ok('8c. 👤 own lead confirmed → $4,750.00 (by hand), whatever source the caller passes', m8.own === OWN, m8);
+ok('8c. 👤 own lead confirmed → $4,500.00 (by hand), whatever source the caller passes', m8.own === OWN, m8);
 ok('8d. ✅ GrayCo lead confirmed → $3,600.00 (by hand)', m8.gray === GRAY, m8);
 ok('8e. the decision is on the job (commissionSource, confirmed, by the admin, its log proposed → decided)', m8.n.cs === 'self' && m8.n.st === 'confirmed' && m8.n.by === 'Wesley Johnson' && m8.n.log[0] === 'proposed' && m8.n.log[m8.n.log.length - 1] === 'decided' && m8.c.cs === 'company', m8);
 await sleep(800);
@@ -364,14 +364,14 @@ const d9 = await A.ev(async ([card]) => { const r = await window._gcLeadChk.deci
 await sleep(500);
 const adjCard = list().find(x => x.kind === 'lead_source_adj');
 ok('9b. paid commission untouched ($3,600.00, check still written)', d9.ok && d9.paid.amount === GRAY && d9.paid.source === 'gray' && d9.chk.status === 'written' && d9.chk.amount === GRAY, d9);
-ok('9c. an adjustment line +$1,150.00 waits for the owner (Owner / Admin card, never automatic)', d9.money.action === 'adjust' && d9.money.delta === ADJ && adjCard && adjCard.meta.adj.delta === ADJ && adjCard.status === 'waiting' && AA.excluded(adjCard) === 'leadsrc' && OK4.isAdminOnly(adjCard), { m: d9.money, adjCard });
+ok('9c. an adjustment line +$900.00 waits for the owner (Owner / Admin card, never automatic)', d9.money.action === 'adjust' && d9.money.delta === ADJ && adjCard && adjCard.meta.adj.delta === ADJ && adjCard.status === 'waiting' && AA.excluded(adjCard) === 'leadsrc' && OK4.isAdminOnly(adjCard), { m: d9.money, adjCard });
 const a9 = await A.ev(async ([card]) => { const r = await window._gcLeadChk.adjust(card, true); const q = JSON.parse(localStorage.getItem('gc_check_queue')); return { ok: r.ok, chk: r.check, n: q.filter(c => c.jobId === 'P_PAID').length, adj: JSON.parse(localStorage.getItem('gc_commission_adjustments') || '[]') }; }, [adjCard]);
-ok('9d. Add adjustment line → a commission check for exactly $1,150.00; the paid check is still there', a9.ok && a9.chk && a9.chk.amount === ADJ && a9.chk.status === 'entered' && a9.n === 2 && a9.adj.length === 1 && a9.adj[0].delta === ADJ, a9);
+ok('9d. Add adjustment line → a commission check for exactly $900.00; the paid check is still there', a9.ok && a9.chk && a9.chk.amount === ADJ && a9.chk.status === 'entered' && a9.n === 2 && a9.adj.length === 1 && a9.adj[0].delta === ADJ, a9);
 const r9u = await A.ev(() => window._gcLeadChk.recheck('P_UNPAID'));
 const rcu = list().find(x => x.id === r9u.card);
 const u9 = await A.ev(async ([card, REV, EXP]) => { const r = await window._gcLeadChk.decide('P_UNPAID', 'self', card); return { money: r.money, paid: JSON.parse(localStorage.getItem('gc_commission_paid')).P_UNPAID || null, chk: JSON.parse(localStorage.getItem('gc_check_queue')).find(c => c.id === 'CHK_UNPAID') || null,
   arch: JSON.parse(localStorage.getItem('gc_commission_recalc_archive') || '[]'), now: window._gcCalcCommission({ pm: 'Demo PM', source: 'gray', revenue: REV, expenses: EXP, jobId: 'P_UNPAID' }).pmShare }; }, [rcu, REV, EXP]);
-ok('9e. unpaid commission is worked out again: the waiting check and old working archived (never purged), the job now pays $4,750.00', u9.money.action === 'recalc' && u9.money.from === GRAY && u9.money.to === OWN && !u9.chk && (u9.paid === null || u9.paid.amount === OWN) && u9.arch.length === 1 && u9.arch[0].entry.amount === GRAY && u9.arch[0].checks[0].id === 'CHK_UNPAID' && u9.now === OWN, u9);
+ok('9e. unpaid commission is worked out again: the waiting check and old working archived (never purged), the job now pays $4,500.00', u9.money.action === 'recalc' && u9.money.from === GRAY && u9.money.to === OWN && !u9.chk && (u9.paid === null || u9.paid.amount === OWN) && u9.arch.length === 1 && u9.arch[0].entry.amount === GRAY && u9.arch[0].checks[0].id === 'CHK_UNPAID' && u9.now === OWN, u9);
 
 /* 11. owner rule on the page: an Admin's own-lead credit → GrayCo, no card, no commission effect */
 await A.ev(() => window._gcLeadChk.ownerSweep());
@@ -424,7 +424,7 @@ await A.ev(() => window._gcLeadScore.close());
   const o13 = await A.ev(([REV, EXP]) => { const j = window._crm.projects.find(p => p.id === 'P_WEB'); return { cs: j.commissionSource, owner: j.leadOwner, by: j.leadSrcCheck.decided.by, note: j.leadSrcCheck.decided.note, log: j.leadSrcCheck.log.map(x => x.by + ':' + x.action),
     share: window._gcCalcCommission({ pm: 'Demo PM', source: 'gray', revenue: REV, expenses: EXP, jobId: 'P_WEB' }).pmShare }; }, [REV, EXP]);
   const lg13 = (cget(LC.LOG_KEY) || []).filter(x => x.job === 'P_WEB').map(x => x.action);
-  ok('13o. ✏️ Change source (Owner / Admin): own lead → $4,750.00 (by hand), logged on the job and in the archive (auto, then one override line)', cs && o13.cs === 'self' && o13.owner === 'Demo PM' && o13.by === 'Wesley Johnson' && /^Change source: Demo PM brought/.test(o13.note) && o13.share === OWN && lg13.join() === 'auto,override', { ch, o13, lg13 });
+  ok('13o. ✏️ Change source (Owner / Admin): own lead → $4,500.00 (by hand), logged on the job and in the archive (auto, then one override line)', cs && o13.cs === 'self' && o13.owner === 'Demo PM' && o13.by === 'Wesley Johnson' && /^Change source: Demo PM brought/.test(o13.note) && o13.share === OWN && lg13.join() === 'auto,override', { ch, o13, lg13 });
   await A.page().screenshot({ path: path.join(SHOTS, 'desktop_change_source_saved.png') });
   await A.ev(() => { const o = document.getElementById('gcls-chg'); if (o) o.remove(); });
   /* phone (390 wide) */

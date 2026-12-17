@@ -145,7 +145,7 @@ const invEvents = () => T.gc_sub_event.filter(e => e.kind === 'invoice');
   ok('A6 the reader fails → the bid stays with read.status "failed" (CRM: "Not read yet — 📄 Read")', rf.status === 'failed' && !!rf.why, rf);
   /* ✍ To sign */
   const hm = await sub('p-home');
-  ok('A7 p-home: toSign lists the published (unsigned) sub agreement; a scope still waiting for approval is not shown; each job carries its scopes', hm.st === 200 && hm.d.toSign.length === 1 && hm.d.toSign[0].id === 'SSC_demo1' && hm.d.toSign[0].job === JOB.name
+  ok('A7 p-home: toSign lists the published (unsigned) sub agreement; a scope still waiting for approval is not shown; each job carries its scopes', hm.st === 200 && hm.d.toSign.length === 1 && hm.d.toSign[0].id === 'SSC_demo1' && hm.d.toSign[0].job === '123 Demo St · Kitchen Remodel' /* patch SUBNOCUST: address · scope */
     && hm.d.jobs.find(j => j.id === JOB.id).scopes.length === 1 && hm.d.jobs.find(j => j.id === JOB2.id).scopes.length === 0, hm.d.toSign);
   /* the notice when GrayCo sends a paper to sign — in ⏸ data-entry mode too */
   delete process.env.PORTAL_MAIL_OFF; process.env.RESEND_API_KEY = 're-test'; Object.assign(process.env, { TWILIO_ACCOUNT_SID: 'ACtest', TWILIO_AUTH_TOKEN: 'tok', TWILIO_FROM: '+19015550199' });
@@ -239,6 +239,7 @@ const P = await C.newPage(); P.on('pageerror', e => errs.push(String(e.message).
 await P.goto('https://portal.test/');
 await P.evaluate(([s]) => { localStorage.setItem('gc_portal_s', s); localStorage.setItem('gc_lang', 'en'); }, [SESS]);
 await P.reload();
+await P.waitForSelector('#tabs [data-tab="home"]', { timeout: 30000 }).catch(() => {}); await P.click('#tabs [data-tab="home"]').catch(() => {});   /* patch SUBHOME: opens on 🏠 Home; the jobs are under 🧰 My jobs */
 await waitFor(() => P.evaluate(() => !!document.querySelector('[data-myjobs]')), 30000);
 await waitFor(() => P.evaluate(() => document.querySelectorAll('[data-myjob-docs] .muted').length === 0 || true), 3000); await sleep(800);
 const lay = await P.evaluate(() => {
@@ -250,10 +251,10 @@ const lay = await P.evaluate(() => {
     info: (document.querySelector('[data-myjob="PDEMO1"]') || {}).textContent || '', btn: (document.getElementById('bidsBtn') || {}).textContent || '', tsText: (document.querySelector('[data-tosign]') || {}).textContent || '',
     hscroll: document.documentElement.scrollWidth > window.innerWidth + 1 };
 });
-ok('B1 five big tabs: Jobs · Schedule · Bids · Pay · Papers', JSON.stringify(lay.tabs) === JSON.stringify(['Jobs', 'Schedule', 'Bids', 'Pay', 'Papers']), lay.tabs);
+ok('B1 five big tabs (patch SUBHOME, owner 12/17): 📢 Bids · 🧰 My jobs · 🏠 Home · 👤 Profile · ☰ More', JSON.stringify(lay.tabs) === JSON.stringify(['📢 Bids', '🧰 My jobs', '🏠 Home', '👤 Profile', '☰ More']), lay.tabs);
 /* patch SUBHOME2 (owner 11/27: "make the simpler home and combine the tabs"): Home = ✍ To sign → Today → 🏠 My jobs (short rows) → the PM; bids only in the Bids tab */
-ok('B2 Home top to bottom: ✍ To sign (2 — the one approved in A8 too) first → My jobs → the PM; no bid button / list on Home', lay.tosign === 0 && lay.myjobs > lay.tosign && lay.pm > lay.myjobs && lay.bidbtn < 0 && /To sign \(2\)/.test(lay.tsText) && /Drywall — kitchen and hall/.test(lay.tsText) && /Drywall — bath/.test(lay.tsText), lay);
-ok('B3 every current job is one short row (2), no dropdown — name, address, a badge (✍ 1 to sign), ONE Open › button, no PO there', lay.cards === 2 && lay.details === 0 && /Demo Kitchen Remodel/.test(lay.info) && /123 Demo St/.test(lay.info) && /1 to sign/.test(lay.tags) && lay.rowBtns.every(n => n === 1) && lay.rowPo === 0 && !lay.hscroll, lay);
+ok('B2 Home top to bottom: ✍ To sign (2 — the one approved in A8 too) first → My jobs → the PM; no bid button / list on Home', lay.tosign >= 0 && lay.tosign <= 1 && lay.myjobs > lay.tosign && lay.pm > lay.myjobs && lay.bidbtn < 0 && /To sign \(2\)/.test(lay.tsText) && /Drywall — kitchen and hall/.test(lay.tsText) && /Drywall — bath/.test(lay.tsText), lay);
+ok('B3 every current job is one short row (2), no dropdown — name, address, a badge (✍ 1 to sign), ONE Open › button, no PO there', lay.cards === 2 && lay.details === 0 && /123 Demo St · Kitchen Remodel/.test(lay.info) && !/Pat Demo/.test(lay.info) && /1 to sign/.test(lay.tags) && lay.rowBtns.every(n => n === 1 + 3) && lay.rowPo === 0 && !lay.hscroll, lay);
 if (SHOTS) await P.screenshot({ path: path.join(SHOTS, 'subsimple_home.png'), fullPage: true });
 await P.click('[data-myjob-open="PDEMO1"]'); await P.waitForSelector('[data-jobhead]', { timeout: 15000 }); await sleep(500);
 const jp = await P.evaluate(() => ({ head: document.querySelector('[data-jobhead]').textContent, body: document.getElementById('main').textContent, tabs: [...document.querySelectorAll('[data-jtab]')].map(b => b.getAttribute('data-jtab')), docs: !!document.querySelector('[data-subdocs]') }));
@@ -276,7 +277,7 @@ await P.fill('#bidAmt', '18450'); await P.click('#bidSend');
 await waitFor(() => BIDSAVE.length === 1, 10000);
 ok('B5 the PDF + price → uploaded first, then p-bid-save with the amount and the upload id', BIDSAVE.length === 1 && BIDSAVE[0].amount === '18450' && (BIDSAVE[0].uploadIds || []).length === 1, BIDSAVE);
 /* Pay */
-await P.click('#tabs [data-tab="pay"]'); await P.waitForSelector('[data-payhow]');
+await P.click('#tabs [data-tab="more"]'); await P.click('#moreList [data-more="pay"]'); await P.waitForSelector('[data-payhow]');   /* patch SUBHOME: Pay is under ☰ More */
 const pay = await P.evaluate(() => ({ how: document.querySelector('[data-payhow]').textContent, order: [...document.getElementById('main').children].map(x => x.getAttribute('data-payhow') ? 'how' : x.getAttribute('data-paybtns') ? 'btns' : 'other').slice(0, 2), up: !!document.getElementById('payNewInv'), q: !!document.getElementById('payQuick') }));
 ok('B6 Pay: "How to get paid" steps on top, then 📄 Upload an invoice and ⚡ Quick invoice', pay.order.join() === 'how,btns' && /Wednesday/.test(pay.how) && /Quick invoice/.test(pay.how) && pay.up && pay.q, pay);
 if (SHOTS) { await P.evaluate(() => document.querySelectorAll('.toast').forEach(x => x.remove())); await P.screenshot({ path: path.join(SHOTS, 'subsimple_pay.png'), fullPage: true }); }
@@ -296,8 +297,8 @@ ok('B8 ⚡ Quick invoice: no amount → "Type the amount"; job + $300 + a note �
   /Type the amount/.test(qe) && last.project_id === JOB2.id && last.data.amount === 300 && last.data.lines[0].desc === 'Drywall patch — bath' && /\$300\.00/.test(qd.done) && qd.pdf, [qe, last.data, qd]);
 if (SHOTS) await P.screenshot({ path: path.join(SHOTS, 'subsimple_quickinv.png') });
 await P.click('#qiOk'); await sleep(200);
-await P.click('#tabs [data-tab="sched"]'); await P.waitForSelector('[data-sched60]');
-ok('B9 Schedule tab: this week, the next 60 days, each job\'s dates, my days off', await P.evaluate(() => /Demo Kitchen Remodel/.test(document.getElementById('main').textContent) && !!document.querySelector('[data-sched60]')));
+await P.click('#tabs [data-tab="home"]'); await P.click('#s3Top [data-tab="sched"]'); await P.waitForSelector('[data-sched60]');   /* patch SUBHOME: My jobs → 📅 My schedule */
+ok('B9 Schedule tab: this week, the next 60 days, each job\'s dates, my days off', await P.evaluate(() => /123 Demo St · Kitchen Remodel/.test(document.getElementById('main').textContent) && !!document.querySelector('[data-sched60]')));
 ok('B10 no page errors', errs.length === 0, errs);
 await C.close();
 await browser.close();

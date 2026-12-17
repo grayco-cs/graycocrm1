@@ -39,8 +39,18 @@ function errOf(res){ const e = res.j && (res.j.error || res.j.errors); return s(
 function form(o){ const p = new URLSearchParams(); Object.keys(o).forEach(function(k){ if (o[k] != null && o[k] !== '') p.append(k, String(o[k])); }); return p; }
 
 /* ── Facebook Page ── */
-async function postFacebook(caption, imageUrl, link){
+async function postFacebook(caption, imageUrl, link, imageUrls){
   const page = env('META_PAGE_ID'), tok = env('META_PAGE_TOKEN');
+  /* patch MKTPLAN: a set of photos → each uploaded unpublished, then ONE feed post with all of them attached */
+  const set = (Array.isArray(imageUrls) ? imageUrls : []).map(s).filter(Boolean).slice(0, 10);
+  if (set.length > 1) {
+    const ids = [];
+    for (const u of set) { const up = await jfetch(GRAPH + '/' + encodeURIComponent(page) + '/photos', { method: 'POST', body: form({ url: u, published: 'false', access_token: tok }) }); if (!up.ok || !up.j.id) return { ok: false, error: 'Facebook: ' + errOf(up) }; ids.push(s(up.j.id)); }
+    const o = { message: caption, access_token: tok }; ids.forEach(function(id, i){ o['attached_media[' + i + ']'] = JSON.stringify({ media_fbid: id }); });
+    const fr = await jfetch(GRAPH + '/' + encodeURIComponent(page) + '/feed', { method: 'POST', body: form(o) });
+    if (!fr.ok) return { ok: false, error: 'Facebook: ' + errOf(fr) };
+    const fid = s(fr.j.id); return { ok: true, id: fid, url: fid ? 'https://www.facebook.com/' + fid : '', photos: ids.length };
+  }
   const res = imageUrl
     ? await jfetch(GRAPH + '/' + encodeURIComponent(page) + '/photos', { method: 'POST', body: form({ url: imageUrl, caption: caption, access_token: tok }) })
     : await jfetch(GRAPH + '/' + encodeURIComponent(page) + '/feed', { method: 'POST', body: form({ message: caption, link: link || '', access_token: tok }) });
@@ -124,6 +134,7 @@ async function postAyrshare(caption, imageUrl, networks, videoUrl){
   const platforms = networks.map(function(n){ return AYR_NET[n]; }).filter(Boolean);
   const body = { post: caption, platforms: platforms };
   if (imageUrl) body.mediaUrls = [imageUrl];
+  if (Array.isArray(arguments[4]) && arguments[4].length > 1) body.mediaUrls = arguments[4].slice(0, 10);   /* patch MKTPLAN: a photo set */
   if (videoUrl) { body.mediaUrls = [videoUrl]; body.isVideo = true; }   /* patch MKTTRENDS */
   const r = await jfetch(AYR + '/post', { method: 'POST', headers: { Authorization: 'Bearer ' + env('AYRSHARE_API_KEY'), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const out = {};
@@ -152,11 +163,11 @@ async function publish(post){
   const meta = nets.filter(function(n){ return AYR_NET[n]; });
   if (meta.length && env('AYRSHARE_API_KEY')) {
     const groups = {}; meta.forEach(function(n){ (groups[capOf(n)] = groups[capOf(n)] || []).push(n); });
-    for (const cap of Object.keys(groups)) Object.assign(out, await postAyrshare(cap, s(post.imageUrl), groups[cap], s(post.videoUrl)));
+    for (const cap of Object.keys(groups)) Object.assign(out, await postAyrshare(cap, s(post.imageUrl), groups[cap], s(post.videoUrl), post.imageUrls));
   } else {
     for (const n of meta) {
       const caption = capOf(n);
-      if (n === 'facebook') out.facebook = st.direct.facebook ? (s(post.videoUrl) ? await postFacebookVideo(caption, s(post.videoUrl)) : await postFacebook(caption, s(post.imageUrl), s(post.link))) : { ok: false, error: 'Facebook is not connected (META_PAGE_ID / META_PAGE_TOKEN).' };
+      if (n === 'facebook') out.facebook = st.direct.facebook ? (s(post.videoUrl) ? await postFacebookVideo(caption, s(post.videoUrl)) : await postFacebook(caption, s(post.imageUrl), s(post.link), post.imageUrls)) : { ok: false, error: 'Facebook is not connected (META_PAGE_ID / META_PAGE_TOKEN).' };
       if (n === 'instagram') out.instagram = st.direct.instagram ? (s(post.videoUrl) ? await postInstagramReel(caption, s(post.videoUrl)) : await postInstagram(caption, s(post.imageUrl))) : { ok: false, error: 'Instagram is not connected (META_IG_USER_ID).' };
       if (n === 'gbp') out.gbp = st.direct.gbp ? await postGbp(caption, s(post.imageUrl), s(post.link)) : { ok: false, error: 'Google Business is not connected (GBP_* keys).' };
     }

@@ -295,7 +295,9 @@ function repeatOf(list, rec, id){
     return (!!em && xe === em) || (ph.length === 10 && xp === ph) || (!free && !!xd && xd === dom);
   }) || null;
 }
+function NODUP(){ return require('./_lib/dupes.js'); }   /* patch NODUPES */
 function repeatFold(x, rec, at){
+  try { NODUP().touch(x, rec, at); } catch (e) {}   /* patch NODUPES: the lead keeps every touch (leadExtra.touches) */
   const ex = Object.assign({}, x.leadExtra || {}), n = (+ex.sentAgain || 1) + 1; ex.sentAgain = n; ex.sentAgainAt = at; x.leadExtra = ex;
   const said = clip(s(rec.scope), 200);
   x.notes = arr(x.notes).concat(['🔁 Sent again (×' + n + ') — ' + s(rec.websiteForm || rec.sourceRef || rec.source || 'website form') + ', ' + at.slice(0, 16).replace('T', ' ') + ' UTC' + (said ? ': ' + said : '') + '. No new lead, no reply.']).slice(-60);
@@ -315,6 +317,7 @@ function lsaDupOf(list, rec, id){
     return ph.length === 10 && phone10((x.contact || {}).phone) === ph; }) || null;
 }
 function lsaFold(x, rec, at){
+  try { NODUP().touch(x, rec, at, 'Google LSA'); } catch (e) {}   /* patch NODUPES: the lead keeps every touch */
   const ex = Object.assign({}, x.leadExtra || {}), rx = rec.leadExtra || {};
   ex.lsaRepeats = (+ex.lsaRepeats || 0) + 1; if (!s(ex.lsaLink) && s(rx.lsaLink)) ex.lsaLink = rx.lsaLink; if (rx.lsaCall && !ex.lsaCall) ex.lsaCall = true; ['lsaCallAt', 'lsaCallSid', 'callRecs', 'lsaPhoneFrom', 'lsaCallOutcome'].forEach(k => { if (rx[k] && !ex[k]) ex[k] = rx[k]; }); x.leadExtra = ex;   /* LSAREC */
   const said = clip(s(rec.scope), 300); x.notes = arr(x.notes).concat(['🔁 Same Google LSA lead again, ' + at.slice(0, 16).replace('T', ' ') + ' UTC' + (said ? ': ' + said : '') + '.']).slice(-60);
@@ -385,7 +388,8 @@ async function fileLead(f, extra){
   let action = '', dupOf = null;   /* patch LSA2 */
   const noRepeat = !!extra.partner || /^(Customer referral|Portal request|Referral\b|Warranty|Seasonal)/i.test(src) || f.type === 'magnet' || (extra.leadExtra || {}).notSpam === true;   /* patch APPRFAST */
   await L().kvCas(L().KV, v => { const have = arr(v).some(x => x && String(x.id) === String(id)); const r2 = (toMit && !have) ? Object.assign({}, rec, { companyId: 'mitigation' }) : rec; if (r2 !== rec) rec.companyId = 'mitigation'; if (!have) { const dup = lsaDupOf(arr(v), rec, id); if (dup) { lsaFold(dup, rec, at); action = 'merged'; dupOf = dup; return arr(v); } }   /* patch LSA2: LSADEDUPE */
-    if (!have && !noRepeat) { const rp = repeatOf(arr(v), rec, id); if (rp) { repeatFold(rp, rec, at); action = 'merged'; dupOf = rp; return arr(v); } }   /* patch APPRFAST: a repeat within 30 days joins the open lead */ const o = L().upsert(arr(v), r2); action = o.action; return o.items; });
+    if (!have && !noRepeat) { const rp = repeatOf(arr(v), rec, id); if (rp) { repeatFold(rp, rec, at); action = 'merged'; dupOf = rp; return arr(v); } }
+    if (!have && !noRepeat) { let nd = null; try { nd = NODUP().guardLead(arr(v), rec); } catch (e) { nd = null; } if (nd) { NODUP().foldLead(nd, rec, at, extra.formLabel || T.label); action = 'merged'; dupOf = nd; return arr(v); } }   /* patch NODUPES: an exact copy of an OPEN lead (same phone / e-mail, no other address or name — dupes-core.js) older than 30 days joins it too */   /* patch APPRFAST: a repeat within 30 days joins the open lead */ const o = L().upsert(arr(v), r2); action = o.action; return o.items; });
   if (dupOf) return { id: dupOf.id, rec: dupOf, action, customer: cust, mergedFrom: id };   /* patch LSA2 */
   if (action === 'added') { try { const p = await L().routeLead(id); if (p) Object.assign(rec, p); } catch (e) {} }   /* patch HOT2: routed by its type (lead roles) */
   return { id, rec, action, customer: cust };

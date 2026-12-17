@@ -408,6 +408,76 @@ const ASK_DAY = 5;
 const askAls = new (require('async_hooks').AsyncLocalStorage)();
 function asked(fn){ return askAls.run({ asked: true }, fn); }
 function isAsked(){ try { const b = askAls.getStore(); return !!(b && b.asked); } catch (e) { return false; } }
+/* patch BIDPATH SUBNOCAP (owner 12/16: "Subs don't have a daily limit"): an e-mail / text to a SUB or supplier is never held by the
+   per-address caps (perAddrDay, the "asked" bucket, perAddrDayAll). A sub send = tagged 'trade' (invites / sign-up links), or an e-mail whose
+   Reply-To is the sub reply address (_lib/subreply.js: sub+…@in.grayco-cs.com / subs@in.grayco-cs.com — every bid-site / sub-portal mail),
+   or a send run inside subSend(fn) (a sub's sign-in / reset code text). Only a runaway-loop guard is kept:
+     · the IDENTICAL message (same subject + body + address — the same template for the same job / bid) within 10 minutes counts as one
+       send: the repeat is skipped (a sign-in code differs each time, so codes are never merged);
+     · a safety ceiling of SUB_CEIL (50) e-mails / texts to one sub address a day — the 51st is skipped and staff get a 🔔 (once a day per
+       address). A code the person asked for (tag 'reply') is never stopped by the ceiling (its own 1-a-minute limit is in the caller).
+   Customers keep their caps exactly as before.
+   patch BIDPATH SUB3 (owner 12/16, later: "Emails to subs only go 3 a day — if I have to group notifications together then do that, but max
+   3 a day"): every sub e-mail that is not a CODE goes through _lib/subnotify.js gateMail — at most 3 a sub address a Central day, the
+   first 2 at once, the rest in ONE grouped e-mail (4 PM, or tomorrow 7 AM); held = answered as queued (never "sent", never lost).
+   Sign-in / reset / verify codes are not notices: never counted toward the 3, never held (codeSend(fn), or a code / confirm / reset
+   subject); a runaway of codes (50 to one address in a day) only rings the staff 🔔 — the code still goes. Texts: the loop guard only. */
+const SUB_CEIL = 50, SUB_DUP_SEC = 600;
+const codeAls = new (require('async_hooks').AsyncLocalStorage)();
+function codeSend(fn){ return codeAls.run({ code: true }, fn); }
+function inCodeSend(){ try { const b = codeAls.getStore(); return !!(b && b.code); } catch (e) { return false; } }
+const CODE_SUBJ = /\b(code|c[oó]digo)\b|confirm(e)?\s+(your|su)\s+(e-?mail|correo)|reset\s+(your\s+)?(grayco\s+)?password|restablecer|sign[- ]in\s+link|enlace\s+para\s+entrar/i;
+function mailOf(o){ let b = null; try { b = typeof o.body === 'string' ? JSON.parse(o.body) : null; } catch (e) { b = null; } return b && !Array.isArray(b) ? b : null; }
+function isCode(lk, o, info){ if (inCodeSend() || (info && info.code === true)) return true; if (lk !== 'email') return false; const m = mailOf(o); return !!(m && CODE_SUBJ.test(s(m.subject))); }
+let SN3 = null; function sub3(){ if (SN3 === null) { try { SN3 = require('./subnotify.js'); } catch (e) { SN3 = false; } } return SN3 || null; }
+const subAls = new (require('async_hooks').AsyncLocalStorage)();
+function subSend(fn){ return subAls.run({ sub: true }, fn); }
+function inSubSend(){ try { const b = subAls.getStore(); return !!(b && b.sub); } catch (e) { return false; } }
+function isSubMail(lk, o, info){
+  if (info && (info.tag === 'trade' || info.sub === true)) return true;
+  if (inSubSend()) return true;
+  if (lk === 'sms') return false;
+  let b = null; try { b = typeof o.body === 'string' ? JSON.parse(o.body) : null; } catch (e) { b = null; }
+  const one = m => { const r = [].concat(m && (m.reply_to || m.replyTo) || []).map(emailOf); return r.some(a => /^(sub\+[a-z0-9._-]+|subs)@in\.grayco-cs\.com$/i.test(a)); };
+  return lk === 'batch' ? Array.isArray(b) && b.length > 0 && b.every(one) : one(b);
+}
+function msgSig(lk, o){
+  if (lk === 'sms') { const p = new URLSearchParams(typeof o.body === 'string' ? o.body : ''); return h('sms|' + s(p.get('Body'))); }
+  let b = null; try { b = typeof o.body === 'string' ? JSON.parse(o.body) : null; } catch (e) { b = null; }
+  const one = m => s(m && m.subject) + '|' + s(m && (m.html || m.text));
+  return h(lk + '|' + (Array.isArray(b) ? b.map(one).join('||') : one(b)));
+}
+function queuedOut(why, sendsAt){
+  const body = { id: 'grouped-' + Date.now().toString(36), queued: 'grouped', sendsAt: s(sendsAt), skipped: why }, headers = { 'Content-Type': 'application/json', 'x-gc-guard': 'grouped' };
+  if (typeof Response === 'function') return new Response(JSON.stringify(body), { status: 200, headers: headers });
+  return { ok: true, status: 200, headers: { get: k => headers[k] || null }, json: async () => body, text: async () => JSON.stringify(body) };
+}
+async function subGuard(lk, o, info, addrs){
+  const code = isCode(lk, o, info), sig = msgSig(lk, o), S3g = sub3(), grouped = !!(S3g && S3g.inGroup && S3g.inGroup());
+  for (const a of addrs) {
+    if (!code && !grouped) {
+      const dup = await D.hit('sdup:' + h(a) + ':' + sig, SUB_DUP_SEC);
+      if (dup > 1) return { fake: fakeOut(lk, 'the same message to this sub a moment ago — sent once'), why: 'sub repeat (same message within 10 min)' };
+    } else {
+      /* a code always goes; a runaway of codes only rings the 🔔 (once a day per address) */
+      const n = await D.hit('sday:' + h(a), 86400);
+      if (n === SUB_CEIL + 1) {
+        await incident('sub-ceiling', h(a), SUB_CEIL + ' sign-in codes to one sub address today — a loop? (they still go)', 'high');
+        try { const ad = await adminEmails(); if (ad.length) await D.deliver(ad, { key: 'sec:subceil:' + chicago(D.now()).day + ':' + h(a).slice(0, 10), kind: 'security_alert', title: '🔔 ' + SUB_CEIL + ' sign-in codes to one sub today — check for a loop', sub: 'Open ⚙ Admin → 🛡 Security (incidents). The codes still go — a sub can always sign in.', noQuiet: true }); } catch (e) {}
+      }
+    }
+  }
+  /* patch BIDPATH SUB3: 3 e-mails a sub a day — the rest grouped */
+  if (!code && lk === 'email' && addrs.length === 1 && !/^tel:/.test(addrs[0])) {
+    const S3 = sub3(); if (S3 && S3.gateMail) {
+      let g = null; try { const m = mailOf(o) || {}; g = await S3.gateMail(addrs[0], { subject: m.subject, html: m.html || m.text }); } catch (e) { g = null; }   /* cannot read the count → it goes */
+      if (g && g.go === false) return { fake: queuedOut(g.grouped ? 'sent in the grouped e-mail (3 a day for subs)' : 'grouped — goes with the other notices (3 a day for subs)', g.sendsAt), why: 'sub grouped (3 a day)', grouped: true };
+    }
+  }
+  return null;
+}
+/* patch BIDPATH: a 🔔 for the Admins (card + push) — one per key a day */
+async function staffBell(key, title, sub){ try { const ad = await adminEmails(); if (!ad.length) return false; await D.deliver(ad, { key: 'bell:' + s(key).slice(0, 60) + ':' + chicago(D.now()).day, kind: 'security_alert', title: s(title).slice(0, 120), sub: s(sub).slice(0, 300), noQuiet: true }); return true; } catch (e) { return false; } }
 /* info: { tag, auto (golive.autoOf()), staffOnly } → null (send) | { fake } (skip) */
 async function outGuard(lk, o, info){
   info = info || {};
@@ -427,6 +497,7 @@ async function outGuard(lk, o, info){
       await incident('out-flood', 'all', 'Outbound flood — automatic sends paused until an Admin resumes them', 'critical');
       return { fake: fakeOut(lk, 'outbound flood — paused'), why: 'out flood' };
     }
+    if (isSubMail(lk, o, info)) return await subGuard(lk, o, info, addrs);   /* patch BIDPATH SUBNOCAP: subs have no daily limit */
     const ask = isAsked() && !autoKind;   /* patch SVRESEND */
     for (const a of addrs) {
       const nAny = await D.hit('od:' + h(a), 86400), nAuto = triggered && !ask ? await D.hit('odt:' + h(a), 86400) : 0, nAsk = ask ? await D.hit('oask:' + h(a), 86400) : 0;
@@ -565,5 +636,5 @@ async function unlockFinish(email, code, ip){
 }
 
 function _reset(){ SET = null; BLK = null; ST = null; KN = null; PPL = null; CRMK = {}; CRMK_AT = {}; TABLE = null; HITS_RPC = null; MEM.kv = {}; MEM.hits = {}; }
-module.exports = { KEYS, DEF, D, MEM, clean, settings, saveSettings, state, blocks, isBlocked, block, unblock, bkey, incident, boxOf, verdict, passes, spoofed, isKnown, addKnown, teamSet, adminEmails,
-  pre, post, quarantine, unlockStart, unlockFinish, releaseOk, relToken, within, ctxKind, pagesOf, readerTake, outGuard, asked, isAsked, ASK_DAY, onDelivery, tick, view, act, chicago, h, emailOf, _reset };
+module.exports = { codeSend, inCodeSend, isCode, CODE_SUBJ, KEYS, DEF, D, MEM, clean, settings, saveSettings, state, blocks, isBlocked, block, unblock, bkey, incident, boxOf, verdict, passes, spoofed, isKnown, addKnown, teamSet, adminEmails,
+  pre, post, quarantine, unlockStart, unlockFinish, releaseOk, relToken, within, ctxKind, pagesOf, readerTake, outGuard, staffBell, subSend, inSubSend, isSubMail, SUB_CEIL, asked, isAsked, ASK_DAY, onDelivery, tick, view, act, chicago, h, emailOf, _reset };

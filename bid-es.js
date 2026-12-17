@@ -30,7 +30,7 @@ const TRADES = {
   'window treatments': 'Cortinas y persianas', 'fire protection': 'Protección contra incendios', 'fire sprinkler': 'Rociadores contra incendios', 'sprinklers': 'Rociadores', 'fire alarm': 'Alarma contra incendios',
   'low voltage': 'Bajo voltaje', 'sitework': 'Obra exterior', 'site work': 'Obra exterior', 'excavation': 'Excavación', 'grading': 'Nivelación de terreno', 'paving': 'Pavimentación', 'asphalt': 'Asfalto',
   'fencing': 'Cercas', 'fence': 'Cerca', 'waterproofing': 'Impermeabilización', 'caulking': 'Sellado', 'sealants': 'Selladores', 'stucco': 'Estuco', 'eifs': 'EIFS', 'steel': 'Acero',
-  'structural steel': 'Acero estructural', 'misc metals': 'Metales misceláneos', 'welding': 'Soldadura', 'railings': 'Barandales', 'decking': 'Terrazas', 'wallcovering': 'Papel tapiz', 'wall covering': 'Papel tapiz',
+  'structural steel': 'Acero estructural', 'misc metals': 'Metales misceláneos', 'welding': 'Soldadura', 'railings': 'Barandales', 'metal stairs': 'Escaleras metálicas', 'stairs': 'Escaleras', 'handrails': 'Pasamanos', 'decking': 'Terrazas', 'wallcovering': 'Papel tapiz', 'wall covering': 'Papel tapiz',
   'epoxy': 'Epoxi', 'pressure washing': 'Lavado a presión', 'elevator': 'Elevador', 'elevators': 'Elevadores', 'general': 'General', 'general conditions': 'Condiciones generales', 'dumpster': 'Contenedor de basura',
   'equipment': 'Equipo', 'materials': 'Materiales', 'lumber': 'Madera', 'supplies': 'Suministros', 'labor': 'Mano de obra'
 };

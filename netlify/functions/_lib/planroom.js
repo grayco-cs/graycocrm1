@@ -233,7 +233,7 @@ function findSent(text, re, max){ return uniq(sentences(text).filter(x => re.tes
 
 const TRADES = [
   ['Demolition', /\bdemoli/i], ['Abatement', /\b(abatement|asbestos|lead[- ]based paint|hazardous materials?)\b/i], ['Concrete', /\bconcrete\b/i], ['Masonry', /\b(masonry|brick|cmu|block veneer)\b/i],
-  ['Metal panels', /\bmetal panel/i], ['Steel / framing', /\b(structural steel|steel framing|metal framing|framing)\b/i], ['Roofing', /\b(roof|roofing|tpo|epdm|membrane|re-?roof)\b/i],
+  ['Metal stairs', /\b(metal stairs?|steel stairs?|pan stairs?|egress stairs?|stair ?stringers?|stair ?rails?|handrails?)\b/i], ['Metal panels', /\bmetal panel/i],   /* patch METALSTAIRS */ ['Steel / framing', /\b(structural steel|steel framing|metal framing|framing)\b/i], ['Roofing', /\b(roof|roofing|tpo|epdm|membrane|re-?roof)\b/i],
   ['Storefront / glazing', /\b(storefront|glazing|curtain ?wall|windows?)\b/i], ['Doors & hardware', /\bdoors?\b.*\bhardware\b|\bhardware\b/i], ['Drywall / partitions', /\b(drywall|gypsum|partitions?)\b/i],
   ['Ceilings', /\bceilings?\b/i], ['Flooring', /\bflooring|carpet|resilient|tile\b/i], ['Millwork / casework', /\b(millwork|casework|cabinet)/i], ['Painting / finishes', /\b(paint|painting|finishes)\b/i],
   ['HVAC / mechanical', /\b(mechanical|hvac)\b/i], ['Plumbing', /\bplumbing\b/i], ['Electrical / lighting', /\b(electrical|lighting|light fixtures?)\b/i], ['Fire protection', /\bfire (protection|sprinkler|alarm)/i],

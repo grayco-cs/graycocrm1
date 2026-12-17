@@ -109,9 +109,9 @@ console.log('B. the right audience only');
   await page.evaluate(([F]) => { const f = (b, n) => { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new File([u], n, { type: 'application/pdf' }); };
     window._gcPostDoc.open({ pid: 'PSAMPLE1', subId: 'SUB2' }); return window._gcPostDoc.files([f(F.contract, 'contract.pdf'), f(F.lien, 'lien.pdf')]); }, [FILES]);
   await page.waitForFunction(() => document.querySelectorAll('[data-gcpd-done]').length >= 2, null, { timeout: 20000 }).catch(() => {});
-  const d = await page.evaluate(() => window.__DOCS.map(x => ({ name: x.name, portalShare: x.portalShare, portalLive: x.portalLive, shareSubs: x.shareSubs, subOnly: x.subOnly })));
+  const d = await page.evaluate(() => window.__DOCS.map(x => ({ name: x.name, portalShare: x.portalShare, portalLive: x.portalLive, portalLiveAt: x.portalLiveAt, shareSubs: x.shareSubs, subOnly: x.subOnly })));
   const c = d.find(x => x.name === 'contract.pdf'), l = d.find(x => x.name === 'lien.pdf');
-  ok(c && c.portalShare === true && !c.portalLive && !c.shareSubs && !c.subOnly, 'a customer contract — even dropped in a sub\'s sheet — goes to the customer portal (through its approval gate), never to a sub', c);
+  ok(c && c.portalShare === true && c.portalLive === true && !!c.portalLiveAt && !c.shareSubs && !c.subOnly, 'a customer contract — even dropped in a sub\'s sheet — goes to the customer portal, never to a sub (DOCBATCH owner 12/16: a person\'s own post is live at once — no approval card)', c);
   ok(l && l.portalShare === false && l.subOnly === 'SUB2', 'a sub paper never goes to the customer', l);
   await page.close();
 }

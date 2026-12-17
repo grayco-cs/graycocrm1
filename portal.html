@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script src="/fieldwatch.js" data-gc-fieldwatch></script><!-- patch FIELDWATCH (owner 12/16): what breaks for people is noticed silently (no names, no customer data) -->
 <script src="/portalwatch.js" data-gc-portalwatch></script><!-- patch PORTALWATCH (owner 12/15): a failure a sub hits is reported to the CRM (nothing is sent while all works; ends 2027-01-15) -->
 <script src="/gc-address.js"></script>
 <script>/* patch SUBJOBS: a staff preview of a sub's / customer's portal (#sp= / #cp=) — read only, this tab only, nothing stored */
@@ -1600,7 +1601,7 @@ function pay(){
   var bmc = billingCard(m); if (bmc) out.push(bmc);   /* patch BILLMETHODS */
   var fi = m.finalInvoice;
   out.push(h('section', { class: 'card' }, [h('div', { class: 'row' }, [h('h2', { text: 'Final invoice' }), fi ? h('span', { class: 'pill ' + (fi.balance > 0 ? 'due' : 'ok'), text: fi.balance > 0 ? 'Balance ' + usd(fi.balance) : 'Paid — thank you!' }) : null]),
-    fi ? h('div', { class: 'muted', text: (fi.number ? 'Invoice ' + fi.number + ' · ' : '') + dt(fi.date) + ' · ' + usd(fi.amount) }) : null,
+    fi ? h('div', { class: 'muted', 'data-fi-line': '1', text: (fi.number ? 'Invoice ' + fi.number + ' · ' : '') + dt(fi.date) + ' · ' + usd(fi.amount) + (fi.due && fi.balance > 0 ? ' · due ' + dt(fi.due) : '') }) : null,   /* patch PAYTERMS2: when it is due */
     h('div', { class: 'muted', text: 'Emailed to you and posted here as soon as the job is done. If it isn\'t paid yet, we send a friendly reminder every 15 days.' }),
     h('div', { class: 'muted' }, ['Questions about this invoice? ', h('a', { href: 'mailto:billing@grayco-cs.com', text: 'billing@grayco-cs.com' }), ' · ', h('a', { href: 'tel:9015850944', text: '(901) 585-0944' })])]));   /* patch BILL */
   var cos = m.changeOrders || [];
@@ -1788,7 +1789,7 @@ function insPay(){
 }
 
 /* ── frame ── */
-function go(t){ if (V && V.show && V.show[t === 'pay' ? 'pay' : t] === false && /^(pay|photos|docs)$/.test(t)) t = 'home'; TAB = t; draw(); window.scrollTo(0, 0); }   /* patch PORTALSEE: a hidden tab opens Home */
+function go(t){ if (V && V.show && V.show[t === 'pay' ? 'pay' : t] === false && /^(pay|photos|docs)$/.test(t)) t = 'home'; TAB = t; draw(); window.scrollTo(0, 0); try { if (window._gcFieldWatch) window._gcFieldWatch.set({ view: t }); } catch (e) {} }   /* patch FIELDWATCH: + the tab name only */   /* patch PORTALSEE: a hidden tab opens Home */
 function draw(){
   var main = $('main'); main.innerHTML = '';
   var parts = TAB === 'photos' ? photos() : TAB === 'docs' ? docs() : TAB === 'pay' ? pay() : TAB === 'msgs' ? msgs() : home();
@@ -1900,6 +1901,7 @@ if (hand && !GCG) { try { history.replaceState(null, '', location.pathname + loc
 /* patch SUBREVIEW (owner 12/14): one sub sign-in for both sites — the bid site's "Open my GrayCo Portal" carries a one-time code (#sh=…, 5 minutes,
    used once) that the server trades for this sub's own session; a bad / used code just shows the normal sign-in */
 var shand = /(?:^#|&)sh=([A-Za-z0-9_-]{43})(?:&|$)/.exec(location.hash || '');
+try { var gcDeep = /(?:^#|&)((?:job=[A-Za-z0-9_.:-]{1,80}&do=(?:sched|photos|invoice))|selfjob)(?:&|$)/.exec(location.hash || ''); if (gcDeep && (shand || hand)) sessionStorage.setItem('gc_deep', gcDeep[1]); } catch (e) {}   /* patch SUBSIMPLE3: the bid site's 📅 / 📷 / 🧾 / ➕ link survives the sign-in hand-off */
 if (shand && !GCG) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} }
 if (shand && !GCG && !PREVIEW) {
   post(ACC, { action: 'sub-claim', h: shand[1] }).then(function(r){
@@ -2620,6 +2622,7 @@ window._gcPortalWt = { reload: load, data: function(){ return D; } };
 <script src="/portal-req.js" defer></script>   <!-- patch PORTALREQ: ➕ Request a change · 🏗 Request a new project · My requests (customers, property managers, GCs) -->
 <script src="/portalchoices-core.js" defer></script>   <!-- patch PORTALCHOICES: the shared rules (no prices to customers) -->
 <script src="/portal-choices.js" defer></script>   <!-- patch PORTALCHOICES: 🎨 Choices for your project (roofing, paint per room, siding, tile, flooring, fixtures, cabinets…) -->
+<script src="/homesel-core.js" defer></script><script src="/homesel-portal.js" defer></script>   <!-- patch HOMESEL: 🏠 Home record & selections (colors / materials room by room, "Please choose / please OK"; no prices unless staff show one) -->
 <script src="/portal-team.js" defer></script>   <!-- patch PORTALTEAM: 👥 My team (GC / commercial) · Household (homeowners) — the people of the customer's account -->
 <script src="/portal-pwa.js" defer></script>   <!-- patch PORTALAPP: "Make GrayCo Portal an app?", the numbers, notifications -->
 <script id="gc-portal-ref">

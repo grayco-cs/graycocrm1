@@ -17,7 +17,8 @@
 'use strict';
 const KEY = 'gc_srv_apply';
 const OPS = ['create_invoice', 'mark_paid', 'set_expense_job', 'set_invoice_job', 'archive_invoice', 'post_expense', 'escalate_expense', 'sched_from_template', 'set_billing',   /* round 3: expense 5-day rules; patch ESTREVIEW: the signed job's draft schedule */   /* patch BILLMETHODS: set_billing { pid, setup } — a suggested billing setup a person approved (the page: _gcBillMethods.applyApproved) */
-  'create_payroll_run'];   /* patch PAYREVIEW: the server's payroll draft, approved → a payroll computer saves it as the approved run (data holds only its id) */
+  'create_payroll_run',
+  'apply_payment', 'own_lead_decide', 'dup_merge'];   /* patch CLOSEOUT2: a payment recorded on its invoice (full or part, with how it matched); a photo job's own-lead review answered */   /* patch NODUPES: merge a duplicate (🔗 Merge on a possible-duplicate card, or an exact copy the nightly sweep found) — the older record kept, the other archived */   /* patch PAYREVIEW: the server's payroll draft, approved → a payroll computer saves it as the approved run (data holds only its id) */
 const CLAIM_MS = 5 * 60e3;
 function s(v){ return v == null ? '' : String(v).trim(); }
 
@@ -64,4 +65,15 @@ async function done(id, who, result){
   });
   return { ok: !!(r && r.ok) };
 }
-module.exports = { KEY, OPS, CLAIM_MS, D, onApproved, pending, claim, done };
+/* patch CLOSEOUT2: a change the owner made automatic (no card): it goes on the list already approved, by the server job, with why.
+   Idempotent by id — queued twice is one change. rec = { id, op, target, pid, data, why } */
+async function queueAuto(rec){
+  rec = rec || {}; if (OPS.indexOf(s(rec.op)) < 0 || !s(rec.id)) return { ok: false, error: 'bad change' };
+  const iso = new Date(D.now()).toISOString();
+  const x = { id: s(rec.id), card: '', op: s(rec.op), target: s(rec.target), pid: s(rec.pid), data: rec.data || {}, status: 'approved', approvedBy: 'automatic — ' + s(rec.why || 'server job').slice(0, 160), approvedAt: iso, createdAt: iso, auto: true };
+  const has = function(l){ return l.some(function(y){ return s(y.id) === x.id; }); };
+  let already = false;
+  const r = await D.update(KEY, function(l){ if (has(l)) { already = true; return null; } return { list: l.concat([x]).slice(-500), check: has }; });
+  return already ? { ok: true, already: true } : { ok: !!(r && r.ok) };
+}
+module.exports = { KEY, OPS, CLAIM_MS, D, onApproved, pending, claim, done, queueAuto };
