@@ -338132,7 +338132,8 @@ function maPmRow(job){
 function maCustOn(job, key){ var j = obj(job), r = maPmRow(j);
   if (MA_CM_MAP[key] && maCmOn()) {   /* the custmsg store decides (job > PM > company); here the PM level known to this page */
     var kind = MA_CM_MAP[key], pk = {}; if (r === MA.row && MA.cm && MA.cm.ok) MA.cm.kinds.forEach(function(x){ if (x && typeof x.pmDefault === 'boolean') pk[x.k] = x.pmDefault; });
-    try { return !!W.GCCustMsg.decide(kind, { job: { kinds: obj(j.custMsgs) }, pm: { kinds: pk }, autoOn: function(a){ return maComp(a); } }).on; } catch (e) {}
+    var jk = {}, jv = obj(j.custMsgs); if (typeof jv[key] === 'boolean') jk[kind] = jv[key]; else if (typeof jv[kind] === 'boolean') jk[kind] = jv[kind];
+    try { return !!W.GCCustMsg.decide(kind, { job: { kinds: jk }, pm: { kinds: pk }, autoOn: function(a){ return maComp(a); } }).on; } catch (e) {}
   }
   return maResolve(obj(j.custMsgs)[key], r && obj(r.cust)[key], maComp(key)); }
 function maFirstDay(){ var k = maKind(); return !!meRec() && (k === 'pm' || k === 'estimator' || k === 'office'); }
@@ -338160,7 +338161,7 @@ function maPanel(){
       var cm = MA.cm, G = (W.GCCustMsg && W.GCCustMsg.GROUPS) || [['main', 'The main five'], ['appt', 'Appointment notices'], ['optional', 'Optional']], inner = '';
       if (cm && cm.ok) G.forEach(function(g){ var L = cm.kinds.filter(function(x){ return x && x.group === g[0]; }); if (!L.length) return;
         inner += gh(g[1]) + L.map(function(x){ var on = typeof x.pmDefault === 'boolean' ? x.pmDefault : !!x.company;
-          return maRowH('data-ma-cm', x.k, x.label, '', on, x.company === false && !on ? false : null).replace('data-ma-cm="' + x.k + '"', 'data-ma-cm="' + maEsc(x.k) + '" data-ma-was="' + (on ? 1 : 0) + '" data-ma-comp="' + (x.company ? 1 : 0) + '"' + (cm.canEdit === false ? ' disabled' : '')); }).join(''); });
+          return maRowH('data-ma-cm', x.k, x.label, '', on, null).replace('data-ma-cm="' + x.k + '"', 'data-ma-cm="' + maEsc(x.k) + '" data-ma-was="' + (on ? 1 : 0) + '" data-ma-comp="' + (x.company ? 1 : 0) + '"' + (cm.canEdit === false ? ' disabled' : '')); }).join(''); });
       else inner = '<div data-ma-cmerr style="font-size:13px;color:#b91c1c;padding:6px 0">' + maEsc((cm && cm.error) || 'Could not load your customer-message defaults.') + ' The rest of this page still saves.</div>';
       inner += gh('Other automatic messages') + main.concat(opt).map(cr).join('');
       h += maSecH('cust', '💬 Customer messages on my jobs', 'Your default for the jobs you run — the same list as 👤 My Profile → 💬 My jobs’ customer messages. A job can still be set on its own (the job wins), and anything you leave alone follows the company.', inner);

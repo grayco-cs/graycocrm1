@@ -8,7 +8,7 @@
 //   4. role gates (never names): a new office hire gets no customer-message / invoicing section; an admin gets no first-day step
 //   No alert / confirm / prompt anywhere (the harness records every dialog).
 // Usage: NODE_PATH=/opt/node22/lib/node_modules TZ=America/Chicago node tools/tests/test_MYAUTO.mjs <repo> [shot-dir]
-import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url';
+import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url'; import { createRequire } from 'module';
 const REPO = path.resolve(process.argv[2] || '.');
 const SHOTS = process.argv[3] || process.env.MYA_SHOTS || '/tmp/claude-0/-home-user/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/pmjan';
 try { fs.mkdirSync(SHOTS, { recursive: true }); } catch (e) {}
@@ -29,6 +29,24 @@ H.ACCOUNTS[PM1] = { id: 'u-robin', name: PM1N, role: 'staff' };
 H.ACCOUNTS[PM2] = { id: 'u-sam', name: PM2N, role: 'staff' };
 H.ACCOUNTS[OF1] = { id: 'u-dana', name: OF1N, role: 'staff' };
 const rowKey = e => 'gc_myauto_' + e.toLowerCase().replace(/[^a-z0-9]/g, '_');
+/* r267 CUSTMSG: the customer-message defaults live in ONE store (gc_kv gc_custmsg, through netlify/functions/cust-msg.js — tested in
+   test_CUSTMSG_fn). Here the endpoint is answered with the same rules (custmsg-core.js decide / setOne) over the harness's store. */
+const CMF = path.join(REPO, 'custmsg-core.js'), CM = fs.existsSync(CMF), CORE = CM ? createRequire(import.meta.url)(CMF) : null;
+const cmStore = () => { let v = cget('gc_custmsg'); if (typeof v === 'string') try { v = JSON.parse(v); } catch (e) { v = null; } return v && typeof v === 'object' ? v : {}; };
+const cmPm = e => { const k = (cmStore().pm || {})[e.toLowerCase()]; return (k && k.kinds) || {}; };
+function cmRoute(me, comp){
+  const kinds = email => { const pr = CORE.pmOf(cmStore(), email); return CORE.KINDS.map(x => { const c = CORE.companyOn(x.k, k => !!comp[k]);
+    return Object.assign({ k: x.k, label: x.label, group: x.group, company: c }, CORE.decide(x.k, { pm: pr, pmName: 'Me', company: c }), { pmDefault: typeof (pr.kinds || {})[x.k] === 'boolean' ? pr.kinds[x.k] : null }); }); };
+  return async r => {
+    const meth = r.request().method(), q = Object.fromEntries(new URL(r.request().url()).searchParams);
+    const Jf = (st, b) => r.fulfill({ status: st, contentType: 'application/json', body: JSON.stringify(b) });
+    if (meth === 'GET') { const em = (q.pm || me).toLowerCase(); if (em !== me.toLowerCase()) return Jf(403, { ok: false, error: 'Only an admin sees another person’s defaults.' }); return Jf(200, { ok: true, email: em, kinds: kinds(em), canEdit: true }); }
+    const b = JSON.parse(r.request().postData() || '{}'); CM_POSTS.push(b);
+    if (b.scope !== 'pm' || !CORE.canPm({ email: me }, b.email)) return Jf(403, { ok: false, error: 'You can change only your own defaults.' });
+    cset('gc_custmsg', CORE.setOne(cmStore(), 'pm', b.email, b.kind, b.value, me)); return Jf(200, { ok: true, email: b.email, kinds: kinds(b.email), canEdit: true });
+  };
+}
+const CM_POSTS = [];
 const ago = d => new Date(Date.now() - d * 864e5).toISOString();
 
 H.resetCloud();
@@ -51,8 +69,10 @@ async function boot(who, email, o){
   o = o || {};
   const A = await H.computer(who, Object.assign({ build: REPO, init: [NOLINK, NOWRONG].concat(o.fresh ? [] : [SEEN]).concat(o.phone ? [PHONEUA] : []) }, o.phone ? { mobile: true, viewport: { width: 390, height: 844 } } : { viewport: { width: 1440, height: 900 } }));
   OPEN.push(A);
+  const comp = {}; if (CM) await A.page().route('**/.netlify/functions/cust-msg**', cmRoute(email, comp));
   const okIn = await H.signIn(A, email, 30000);
   const ready = await waitFor(A, () => !!(window._setView && window._crm && (window._crm.users || []).length >= 4), null, 150000);
+  if (CM) Object.assign(comp, await A.ev(keys => { const o = {}; keys.forEach(k => { o[k] = typeof window._gcAutoOn === 'function' ? !!window._gcAutoOn(k) : false; }); return o; }, CORE.KINDS.map(x => x.auto).filter(Boolean)));
   return { A, okIn, ready: !!ready };
 }
 const shot = async (A, n) => { try { await A.page().screenshot({ path: path.join(SHOTS, n) }); } catch (e) {} return n; };
@@ -64,8 +84,10 @@ const panelState = A => A.ev(() => { if (!window.__vis) window.__vis = e => !!e 
   const secs = [...p.querySelectorAll('[data-ma-sec]')].map(x => x.getAttribute('data-ma-sec'));
   const cust = {}; p.querySelectorAll('input[data-ma-cust]').forEach(i => { cust[i.getAttribute('data-ma-cust')] = i.checked; });
   const comp = {}; Object.keys(cust).forEach(k => { comp[k] = typeof window._gcAutoOn === 'function' ? !!window._gcAutoOn(k) : null; });
+  const cm = {}; p.querySelectorAll('input[data-ma-cm]').forEach(i => { cm[i.getAttribute('data-ma-cm')] = { on: i.checked, comp: i.getAttribute('data-ma-comp') === '1' }; });
+  const cmErr = p.querySelector('[data-ma-cmerr]') ? p.querySelector('[data-ma-cmerr]').innerText : '';
   const inv = p.querySelector('[data-ma-key="autoInvoice"]');
-  return { secs, cust, comp, inv: inv ? { disabled: inv.disabled, checked: inv.checked } : null, text: p.innerText.replace(/\s+/g, ' ').slice(0, 4000),
+  return { secs, cust, comp, cm, cmErr, inv: inv ? { disabled: inv.disabled, checked: inv.checked } : null, text: p.innerText.replace(/\s+/g, ' ').slice(0, 4000),
     okBtn: !![...p.querySelectorAll('button')].find(b => /Looks good/.test(b.innerText)), skip: !!p.querySelector('[data-ma="skip"]'),
     trustBtn: !!p.querySelector('[data-ma="trust"]'), wide: Math.round(p.querySelector('[data-ma-box]') ? p.querySelector('[data-ma-box]').getBoundingClientRect().width : 0),
     sideways: document.documentElement.scrollWidth > window.innerWidth + 2, boxes: [...p.querySelectorAll('input[type=checkbox]')].filter(i => { const r = i.getBoundingClientRect(); const cs = getComputedStyle(i); return r.width >= 14 && cs.opacity !== '0' && cs.appearance !== 'none' && cs.webkitAppearance !== 'none'; }).length,
@@ -90,6 +112,9 @@ try {
   ok('1.2', p1 && ['cust', 'trust', 'inv', 'notif'].every(s => p1.secs.includes(s)), 'one panel: customer messages, 🤝 Trust, auto-invoicing, notifications / quiet hours', J(p1 && p1.secs));
   const custKeys = p1 ? Object.keys(p1.cust) : [];
   ok('1.3', custKeys.length >= 7 && custKeys.every(k => p1.cust[k] === p1.comp[k]), 'every customer message is pre-filled with the company default (main five + optional)', J(p1 && { cust: p1.cust, comp: p1.comp }));
+  if (CM) { const ck = p1 ? Object.keys(p1.cm) : [];
+    ok('1.3c', ck.length >= 8 && ck.every(k => p1.cm[k].on === p1.cm[k].comp) && !['customer_welcome', 'appt_confirmations', 'thank_you_queue'].some(k => k in (p1 ? p1.cust : {})) && !p1.cmErr,
+      'the customer messages custmsg knows come from ITS store (the same list as My Profile → 💬 My jobs’ customer messages), pre-filled with the company default; gc_myauto only for the rest', J(p1 && { cm: p1.cm, cust: Object.keys(p1.cust), err: p1.cmErr })); }
   ok('1.4', p1 && p1.inv && p1.inv.disabled === true && p1.inv.checked === false && /Feb(ruary)? 1/.test(p1.text), 'auto-invoicing is shown 🔒 off until Feb 1', J(p1 && { inv: p1.inv }));
   ok('1.5', p1 && /quiet/i.test(p1.text) && /office|admin/i.test(p1.text), 'quiet hours and "office / admins may act for me" are there', p1 && p1.text);
   ok('1.6', p1 && p1.okBtn && p1.skip, '"Looks good ✅" and "Skip for now"', J(p1));
@@ -97,6 +122,7 @@ try {
   const row1 = await cloudWait(rowKey(PM1), v => v && v.done === true, 25000);
   ok('1.7', row1 && row1.done === true && row1.cust && Object.keys(row1.cust).length === 0 && row1.actForMe === true && row1.notif && row1.notif.quietFrom,
     'one tap "Looks good ✅" saves his own row (done, nothing different from the company)', J(row1));
+  if (CM) ok('1.7c', row1 && row1.cmMoved && Object.keys(cmPm(PM1)).length === 0 && !CM_POSTS.length, 'nothing different → no PM default written to the custmsg store (the company decides)', J({ cm: cmPm(PM1), posts: CM_POSTS, moved: row1 && row1.cmMoved }));
   const gone = await A.ev(() => !document.getElementById('gc-myauto'));
   ok('1.8', gone && !A.dialogs.length, 'the panel closes; no alert / confirm / prompt', J(A.dialogs));
 
@@ -108,15 +134,34 @@ try {
   ok('2.1', !!pb && /My automations/.test(pb), '👤 My Profile shows "⚙ My automations"', J(pb));
   await A.ev(() => { const b = document.querySelector('[data-ma-profile]'); if (b) b.click(); });
   await waitFor(A, () => !!document.getElementById('gc-myauto'), null, 10000); await sleep(600);
-  const chg = await A.ev(() => { const i = document.querySelector('#gc-myauto input[data-ma-cust="customer_welcome"]'); if (!i) return null; const was = i.checked; i.click(); const b = document.querySelector('#gc-myauto [data-ma="ok"]'); const lbl = b && b.innerText.trim(); if (b) b.click(); return { was, lbl }; });
+  const chg = await A.ev(cmOn => { const i = document.querySelector(cmOn ? '#gc-myauto input[data-ma-cm="welcome"]' : '#gc-myauto input[data-ma-cust="customer_welcome"]'); if (!i) return null; const was = i.checked; i.click(); const b = document.querySelector('#gc-myauto [data-ma="ok"]'); const lbl = b && b.innerText.trim(); if (b) b.click(); return { was, lbl }; }, CM);
+  if (CM) {
+    const t2 = Date.now(); while (Date.now() - t2 < 20000 && typeof cmPm(PM1).welcome !== 'boolean') await sleep(400);
+    const row2 = await cloudWait(rowKey(PM1), v => v && v.at && row1 && v.at !== row1.at, 15000);
+    ok('2.2', chg && cmPm(PM1).welcome === !chg.was && /Save/.test(chg.lbl) && row2 && !('customer_welcome' in (row2.cust || {})),
+      'a change ("Welcome" flipped) is saved as his PM default in the custmsg store (not in gc_myauto) — the button reads Save once something changed', J({ chg, cm: cmPm(PM1), row2 }));
+  } else {
   const row2 = await cloudWait(rowKey(PM1), v => v && v.cust && v.cust.customer_welcome !== undefined, 20000);
   ok('2.2', chg && row2 && row2.cust.customer_welcome === !chg.was && /Save/.test(chg.lbl), 'a change ("Welcome text" flipped) is saved as his own default — the button reads Save once something changed', J({ chg, row2 }));
+  }
   const res = await A.ev(([nm, was]) => { const M = window._gcMyAuto; if (!M) return null;
     return { r1: M.resolve(true, false, false), r2: M.resolve(undefined, false, true), r3: M.resolve(undefined, undefined, true), r4: M.resolve(null, true, false),
       mine: M.custOn({ id: 'X', pm: nm }, 'customer_welcome'), job: M.custOn({ id: 'Y', pm: nm, custMsgs: { customer_welcome: !!was } }, 'customer_welcome'),
       other: M.custOn({ id: 'Z', pm: 'Somebody Else' }, 'customer_welcome'), comp: !!window._gcAutoOn('customer_welcome') }; }, [PM1N, chg && chg.was]);
   ok('2.3', res && res.r1 === true && res.r2 === false && res.r3 === true && res.r4 === true && res.mine === !(chg && chg.was) && res.job === !!(chg && chg.was) && res.other === res.comp,
     'job > PM default > company decides a customer message', J(res));
+  if (CM) {   /* a value saved in gc_myauto before r267 moves to the custmsg store once */
+    const r0 = cloudRow(rowKey(PM1)), comp = await A.ev(() => !!window._gcAutoOn('appt_confirmations'));
+    const old = Object.assign({}, r0, { cust: Object.assign({}, r0.cust, { appt_confirmations: !comp, weekly_update: true }) }); delete old.cmMoved;
+    cset(rowKey(PM1), old);
+    await A.page().reload(); await waitFor(A, () => !!(window._gcMyAuto && window._crm && (window._crm.users || []).length >= 4), null, 150000);
+    await A.ev(() => window._gcMyAuto.open());
+    const r5 = await cloudWait(rowKey(PM1), v => v && v.cmMoved, 25000);
+    const pm5 = cmPm(PM1), sh = await waitFor(A, () => { const i = document.querySelector('#gc-myauto input[data-ma-cm="appt_confirm"]'); return i ? { on: i.checked } : null; }, null, 10000);
+    ok('2.5', r5 && r5.cmMoved && pm5.appt_confirm === !comp && !('appt_confirmations' in (r5.cust || {})) && r5.cust.weekly_update === true && pm5.welcome === !(chg && chg.was) && sh && sh.on === !comp,
+      'once: an old gc_myauto value (appointment confirmations) moves to the custmsg store and off the row; what custmsg does not cover (Friday update) stays; the panel shows the moved value', J({ pm5, cust: r5 && r5.cust, moved: r5 && r5.cmMoved, sh }));
+    await A.ev(() => { const o = document.getElementById('gc-myauto'); if (o) o.remove(); });
+  }
   ok('2.4', !A.dialogs.length, 'no alert / confirm / prompt', J(A.dialogs));
   try { await A.close(); } catch (e) {}
 
