@@ -148,7 +148,7 @@ async function postLead(key, b){
   const id = L().itemId(seed), type = guessKind(f.service + ' ' + f.message);
   const where = s(f.address).split(',')[0] || f.city;
   const rec = {
-    id, title: [f.service ? clip(f.service, 40) : 'Lead', f.name, where].filter(Boolean).join(' — ').slice(0, 200), source: src, sourceKind: 'partner', sourceRef: f.externalId || 'API',
+    id, title: require('./_lib/leadname.js').nameFor({ name: f.name, address: f.address, city: f.city, at }) /* patch LEADNAME: the customer, never a label first */, source: src, sourceKind: 'partner', sourceRef: f.externalId || 'API',
     type, address: f.address, city: f.city, state: f.state, zip: f.zip, bidDue: '', scope: clip(f.message, 600), gc: '', owner: '', bidNumber: '',
     contact: { name: f.name, email: f.email, phone: tidyPhone(f.phone) }, plansLinks: [], files: [], emails: [], emailIds: [],
     notes: ['Posted by ' + src + ' through the GrayCo partner API, ' + at.slice(0, 16).replace('T', ' ') + ' UTC.'].concat(f.service ? ['Service: ' + f.service] : []).concat(f.externalId ? ['Their reference: ' + f.externalId] : []),

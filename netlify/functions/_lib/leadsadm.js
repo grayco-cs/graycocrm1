@@ -40,14 +40,15 @@ function suggestion(pick, now, why){
    commercial lead we get"): a commercial lead / bid whose pick is the LEAD ESTIMATOR (the Senior Estimator seat; no seat → the one
    active estimator — never a PM, never the least-busy "spread") keeps the old 5 PM deadline (until = lead-hold holdUntil): until then it
    is unassigned for the Owners (text or CRM); still unassigned at 5 PM → the lead estimator (the existing release). autoEst marks it. */
+/* patch NOAUTO2 (owner 12/17: "Glenn should never get LSA leads and be auto the estimator. He only gets commercial leads we assign him.
+   No one gets auto assigned now."): the exception is gone — estHold is an ordinary suggestion (no autoEst, no deadline); `until` is ignored. */
 function estHold(pick, now, why, until){
-  var h = suggestion(Object.assign({}, pick, { field: 'estimator', k: 'bid' }), now, why); if (!h || !s(until)) return h;
-  h.adminOnly = false; h.autoEst = true; h.until = s(until); return h;
+  return suggestion(Object.assign({}, pick, { field: 'estimator', k: 'bid' }), now, why);
 }
 /* may the clock release this hold? only the lead-estimator commercial one */
 /* patch AUTOASG (owner 12/10): the lead estimator's auto-assign is 24 hours after the lead came in, then 5:00 PM that work day (a weekend → Monday 5 PM):
    lead-hold.js autoDue / dueAt (holds stored before keep counting from when the lead came in) */
-function autoOk(h){ return !!(h && h.state === 'held' && h.autoEst === true && h.field === 'estimator' && s(h.until)); }
+function autoOk(h){ return false; }   /* patch NOAUTO2: the clock never releases a hold — an old stored autoEst one included; a person assigns */
 function isSuggestion(h){ return !!(h && h.state === 'held'); }
 /* the lead's person, if any */
 function assignee(l){ return s(l && (l.pm || l.estimator || l.apm)); }

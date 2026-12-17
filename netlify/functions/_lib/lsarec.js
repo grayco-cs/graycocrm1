@@ -54,6 +54,7 @@ const WIN_BEFORE = 120e3, WIN_AFTER = 240e3;   /* the office call log: 2 min bef
 const MATCH_MS = 180e3;                       /* Google API lead ↔ an inbox lead by time: ±3 min */
 
 /* everything outside this file goes through _D (the tests swap it) */
+const LN = () => require('./leadname.js');   /* patch LEADNAME */
 const _D = {
   now: () => Date.now(),
   env: k => s(process.env[k]),
@@ -185,8 +186,11 @@ function enrich(x, g){
   if (g.type === 'PHONE_CALL' && !ex.lsaCall) ex.lsaCall = true;
   const contact = Object.assign({}, obj(x.contact));
   if (g.phone.length === 10 && phone10(contact.phone).length !== 10) { contact.phone = tidy(g.phone); ex.lsaPhoneFrom = 'google'; }
-  if (g.name && (!s(contact.name) || /^Google LSA caller/i.test(s(contact.name)))) { contact.name = g.name; ex.contactName = g.name; if (/Google LSA caller/i.test(s(x.title))) x.title = clip(s(x.title).replace(/Google LSA caller(?: \([^)]*\)| \(\d{3}\) \d{3}-\d{4})?/i, g.name), 200); }
+  if (g.name && (!s(contact.name) || /^Google LSA caller/i.test(s(contact.name)))) { contact.name = g.name; ex.contactName = g.name; if (!s(x.titleAuto) && /Google LSA caller/i.test(s(x.title))) x.title = clip(s(x.title).replace(/Google LSA caller(?: \([^)]*\)| \(\d{3}\) \d{3}-\d{4})?/i, g.name), 200); }
   if (!s(contact.email) && g.email) contact.email = g.email;
+  /* patch LEADNAME: the robot's "New caller · …" → the caller's name once Google has it — only while the lead still has the robot's
+     name and no person renamed it (titleAuto / a person's _fe.title stamp); never a phone number */
+  if (LN().realName(g.name) && LN().mayRename(x, 'title', 'titleAuto')) { const nm = LN().nameFor({ name: g.name, at: g.at }); if (nm !== s(x.title)) { x.title = nm; x.titleAuto = nm; } }
   x.contact = contact; x.leadExtra = ex;
   const changed = JSON.stringify([x.contact, ex, x.title]) !== before;
   if (changed) { const line = '📍 Google LSA details: ' + [g.job, c && c.durSec ? durLabel(c.durSec) + ' call' : '', g.phone ? tidy(g.phone) : '', g.charged ? 'charged' : ''].filter(Boolean).join(' · ') + '.';
@@ -214,7 +218,7 @@ async function applyApi(gl){
   for (const g of todo) {
     if (!/^(PHONE_CALL|MESSAGE|BOOKING)$/.test(g.type) && g.type) { out.skipped++; continue; }
     const recent = isFinite(g.at) && _D.now() - g.at < recentMs;
-    const r = await _D.fileLead(newLeadForm(g), { sid: 'lsaapi|' + g.id, source: 'Google LSA', how: 'from Google Local Services (Google Ads API)', title: 'Google LSA ' + (g.type === 'MESSAGE' ? 'message' : 'call') + ' — ' + (g.name || (g.phone ? tidy(g.phone) : 'caller')) + (g.job ? ' — ' + g.job : ''),
+    const r = await _D.fileLead(newLeadForm(g), { sid: 'lsaapi|' + g.id, source: 'Google LSA', how: 'from Google Local Services (Google Ads API)', title: LN().nameFor({ name: g.name, at: g.at }), titleAuto: true /* patch LEADNAME: the caller's name, else "New caller · M/D h:mm AM" (never the number; "Google LSA" stays in source) */,
       notes: recent ? [] : ['Brought in from Google Local Services after the call (no text went out for it — it is older than ' + Math.round(recentMs / 3600e3) + ' hours).'],
       leadExtra: Object.assign({ mkSource: 'Google Ads', leadSource: 'Google LSA', lsaCheck: 'pending', lsaFromApi: true }, g.type === 'PHONE_CALL' ? { lsaCall: true } : {}, isFinite(g.at) ? { lsaCallAt: new Date(g.at).toISOString() } : {}) });
     if (!r || !r.id) continue;

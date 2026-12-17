@@ -261,7 +261,11 @@ async function findCustomer(f){
 }
 
 /* ── the lead: one Lead Inbox item ─────────────────────────────────────────── */
-function leadTitle(f, T){ const where = s(f.address).split(',')[0] || f.city; return [T.short, f.company && f.type === 'commercial' ? f.company : f.name, where].filter(Boolean).join(' — ').slice(0, 200); }
+/* patch LEADNAME (owner 12/17: "Don't put these in our system as free estimate. Put them in as name or address … commercial bid inquiry …
+   name it the same way and just make the project check commercial"): the company (commercial) or the person, else the job address, else
+   "New caller · M/D h:mm AM" — never a phone number, never the form's label (that stays in source / sourceRef / websiteForm). */
+const LN = () => require('./_lib/leadname.js');
+function leadTitle(f, T, at){ return LN().nameFor({ name: f.name, company: f.company, commercial: T.kind === 'commercial', address: f.address, city: f.city, at }); }
 function details(f){
   const out = [];
   const add = (k, v) => { if (s(v)) out.push(k + ': ' + s(v)); };
@@ -366,7 +370,7 @@ async function fileLead(f, extra){
   if (extra.partner) { const p = extra.partner; Object.assign(leadExtra, { partnerCode: p.code, partnerName: p.name, partnerType: p.type, mkSource: 'Referral' }); notes.push('REFERRAL PARTNER: ' + p.name + (p.company ? ', ' + p.company : '') + ' (code ' + p.code + '). Their fee is paid after the job is hired (Marketing → 🤝 Referral partners).'); }
   if (f.type === 'magnet') leadExtra.softLead = true;
   const rec = {
-    id, title: leadTitle(f, T), source: src, sourceKind: 'website', sourceRef: T.label, type: T.kind === 'careers' ? 'residential' : T.kind,
+    id, title: leadTitle(f, T, s((extra.leadExtra || {}).lsaCallAt) || at), source: src, sourceKind: 'website', sourceRef: T.label, type: T.kind === 'careers' ? 'residential' : T.kind,
     address: f.address, city: f.city, state: f.state, zip: f.zip, bidDue: f.type === 'commercial' && /^\d{4}-\d{2}-\d{2}$/.test(f.bidDue) ? f.bidDue : '',
     scope: clip(f.message, 600), gc: '', owner: '', bidNumber: '',
     contact: { name: f.name, email: low(f.email), phone: tidyPhone(f.phone) },
@@ -376,6 +380,8 @@ async function fileLead(f, extra){
   };
   if (extra.formLabel) { rec.websiteForm = extra.formLabel; rec.sourceRef = extra.formLabel; leadExtra.websiteForm = extra.formLabel; }   /* patch AUTO6: "Missed call" */
   if (extra.title) rec.title = clip(extra.title, 200);
+  if (!extra.title || extra.titleAuto) rec.titleAuto = rec.title;   /* LEADNAME: the robot's own name — renamed when the name / address arrives, unless a person renamed it */
+  if (T.kind === 'commercial') { rec.isCommercial = true; leadExtra.isCommercial = true; }   /* LEADNAME: a commercial inquiry ticks the job's 🏢 Commercial */
   if (extra.leadExtra) Object.assign(leadExtra, extra.leadExtra);
   if (extra.patch) Object.assign(rec, extra.patch);   /* patch AUTO5: a referral is not a website lead */
   /* MULTICO (owner 11/11: "Mitigation will do all emergency board-ups and emergency calls"): a NEW emergency lead, or board-up / tarp
@@ -701,7 +707,7 @@ exports.handler = async function(event){
       if (!isEmail(f.email)) return J(event, 400, { ok: false, error: 'Please add your e-mail address so we can send the guide.', field: 'email' });
       const M2 = require('./_lib/mkt2.js');
       await M2.addSignup({ email: f.email, name: f.name, source: 'guide:' + (f.guide || 'guide'), zip: f.zip });
-      const g = await fileLead(f, { title: ('Guide download — ' + f.name + ' (' + (f.guide || 'guide') + ')').slice(0, 200), how: 'downloaded a free guide (' + (f.guide || 'guide') + ')', notes: ['Soft lead: downloaded a free guide and joined GrayCo News (they can unsubscribe any time). No reach-out clock — follow up if it fits.'] });
+      const g = await fileLead(f, { how: 'downloaded a free guide (' + (f.guide || 'guide') + ')', notes: ['Soft lead: downloaded a free guide and joined GrayCo News (they can unsubscribe any time). No reach-out clock — follow up if it fits.'] });
       const GUIDES = { storm: 'GrayCo-Storm-Damage-Checklist.pdf', hire: 'GrayCo-Before-You-Hire-a-Contractor.pdf' };
       return J(event, 200, { ok: true, received: true, kind: 'magnet', leadId: g.id, file: GUIDES[f.guide] || GUIDES.storm, message: 'Thank you! Your guide is downloading now. You will also get GrayCo News — unsubscribe any time.' });
     }
@@ -885,7 +891,7 @@ exports.fromReferral = async function(o){
   const r = await fileLead(f, { sid, source: REF_SOURCE + ' — ' + clip(o.referrer, 80), how: 'referred by ' + clip(o.referrer, 80) + ' (' + clip(o.referrerJob, 80) + ') in their GrayCo Portal',
     notes: ['REFERRED BY: ' + clip(o.referrer, 80) + (o.referrerEmail ? ' (' + low(o.referrerEmail) + ')' : '') + ' — job ' + clip(o.referrerJob, 80) + '. Thank them for the referral (referral program).'],
     leadExtra: { websiteLead: false, websiteForm: '', referral: true, referredBy: clip(o.referrer, 80), referrerPid: s(o.referrerPid), referrerJob: clip(o.referrerJob, 120), leadSource: REF_SOURCE, unassigned: true },
-    patch: Object.assign({ origin: 'referral', sourceKind: 'referral', websiteLead: false, websiteForm: '', title: ('Referral — ' + f.name + (s(f.address) ? ' — ' + s(f.address).split(',')[0] : '') + ' (from ' + clip(o.referrer, 60) + ')').slice(0, 200) },
+    patch: Object.assign({ origin: 'referral', sourceKind: 'referral', websiteLead: false, websiteForm: '', title: LN().nameFor({ name: f.name, address: f.address }), titleAuto: LN().nameFor({ name: f.name, address: f.address }) /* LEADNAME: the person (the referrer is in referredBy) */ },
       pm ? { hold: require('./_lib/leadsadm.js').suggestion({ field: 'pm', name: pm.name, email: pm.email, label: 'Customer’s PM', k: 'referral' }, Date.now(), 'the referring customer’s PM') } : {}) });   /* LEADSADM (owner 12/9): suggested, an Owner assigns */
   return { ok: true, id: r.id, action: r.action };
 };

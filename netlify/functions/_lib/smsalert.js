@@ -2072,6 +2072,7 @@ async function lsaIntake(d, who){
   try { await _D.kvCas('gc_lead_inbox', v => { const l = arr(v), y = l.find(z => z && s(z.id) === leadId); if (!y) return undefined;
     const c = Object.assign({}, obj(y.contact)); if (name && (!s(c.name) || /^Google LSA caller/i.test(s(c.name)))) c.name = name; if (ph.length === 10 && phone10(c.phone).length !== 10) c.phone = tidy(ph); y.contact = c;
     if (addr && !s(y.address)) y.address = addr;
+    { const LN = require('./leadname.js'); if (LN.mayRename(y, 'title', 'titleAuto')) { const nm = LN.nameFor({ name: s(obj(y.contact).name), address: s(y.address), city: s(y.city) }); if (!LN.isFallback(nm) && nm !== s(y.title)) { y.title = nm; y.titleAuto = nm; } } }   /* patch LEADNAME: the robot's "New caller · …" → the name / address the office typed (never a name a person gave it) */
     y.leadExtra = Object.assign({}, obj(y.leadExtra), { intake }, heard ? { howHeard: heard } : {}); if (heard) y.howHeard = heard; const dt = new Date(now());
     const line = '[' + (dt.getMonth() + 1) + '/' + dt.getDate() + ' ' + byName + '] 📞 Office intake: ' + (rating === 'good' ? '👍 Good' : rating === 'bad' ? '👎 Bad' : '❓ Not sure') + (desc ? ' — ' + desc : '') + (addr ? ' (' + addr + ')' : '') + (heard ? ' · heard about us: ' + heard : '');
     if (Array.isArray(y.notes)) y.notes = y.notes.concat([line]).slice(-60); else y.notes = (s(y.notes) ? s(y.notes) + '\n' : '') + line;

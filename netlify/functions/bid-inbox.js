@@ -1684,7 +1684,7 @@ async function afterStore(results, items, opt){
       }
       /* the Senior Roofing PM as the second person: a commercial roofing bid, a storm / water lead about a roof */
       const prim = low(it.pmEmail || it.estimatorEmail);
-      if (LR.coRole(it, k) === 'roofing' && roofer && roofer.email !== prim && !arr(it.coAssignees).some(c => c && low(c.email) === roofer.email)) {
+      if (false && LR.coRole(it, k) === 'roofing' && roofer && roofer.email !== prim && !arr(it.coAssignees).some(c => c && low(c.email) === roofer.email)) {   /* patch NOAUTO2: nobody is added by himself — not a second person either */
         it.coAssignees = arr(it.coAssignees).concat([{ name: roofer.name, email: roofer.email, role: 'roofing', label: roofer.label, at }]); set[it.id] = it;
       }
     });
@@ -1937,7 +1937,7 @@ async function routeLead(id){
   else if (k === 'insurance' || k === 'roofing') { await roles(); const c = await SE.ctx(k).catch(() => ({ mode: 'seat', holders: [] })); h = SE.rolePick(k, LR.holder(k, team, users), c.holders, all, c.mode, Date.now()); if (h) h = { name: h.name, email: h.email, label: h.label }; }
   const at = nowIso(), hd = h ? holdPick(it, { field, name: h.name, email: h.email, label: h.label, k, autoEst: !!h.autoEst && k === 'bid', why: h.autoEst ? 'commercial bid → the lead estimator (theirs 24 h after it came in, at 5 PM that work day, unless an Owner assigns it first)' : h.why || (k === 'bid' ? 'bid → ' : k + ' lead → ') + (/least/i.test(s(h.label)) ? 'the least-busy ' + (field === 'estimator' ? 'estimator' : 'holder of the position') : 'the ' + s(h.label)) }) : null;
   const patch = hd ? { hold: hd, leadRole: k } : {};   /* LEADSADM (owner 12/9): the seat / "spread" pick is only a suggestion — an Owner assigns */
-  if (LR.coRole(it, k) === 'roofing') { await roles(); const r = LR.holder('roofing', team, users); if (r && r.email !== low(h ? h.email : '')) patch.coAssignees = [{ name: r.name, email: r.email, role: 'roofing', label: r.label, at }]; }   /* the Senior Roofing PM too: a commercial roofing bid, a storm / water lead about a roof */
+  if (false && LR.coRole(it, k) === 'roofing') { await roles();   /* patch NOAUTO2: no automatic second person */ const r = LR.holder('roofing', team, users); if (r && r.email !== low(h ? h.email : '')) patch.coAssignees = [{ name: r.name, email: r.email, role: 'roofing', label: r.label, at }]; }   /* the Senior Roofing PM too: a commercial roofing bid, a storm / water lead about a roof */
   let done = false;
   if (!Object.keys(patch).length) return null;
   await kvCas(KV, v => { const list = arr(v); const x = list.find(y => y && y.id === id); if (!x || x.pm || x.estimator) return undefined; if (patch.hold && x.hold && x.hold.state) delete patch.hold; Object.assign(x, patch); done = true; return list; });

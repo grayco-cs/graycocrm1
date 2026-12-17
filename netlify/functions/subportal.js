@@ -1287,6 +1287,7 @@ async function seniorEst(ctx){
   return out;
 }
 async function estFill(list, ctx){
+  if (list) return list;   /* patch NOAUTO2 (owner 12/17: "He only gets commercial leads we assign him"): no estimator is shown by default — only the one a person picked */
   if (!arr(list).some(commercialJob)) return list;
   const se = await seniorEst(ctx);
   if (!se.id) return list;

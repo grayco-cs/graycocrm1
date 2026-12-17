@@ -6204,8 +6204,8 @@ var ROWS = [
   ['lead_qualify_text', 'cust', 'A', 0, 1, 'server', 'Lead: thanks / tell us what you need (qualify ask)', 'A new Google LSA / website lead gets one text from the GrayCo number: thanks, we got your request — reply with what you need (and YES to confirm a call). Waits for the customer quiet hours; nothing in data-entry mode.'],
   ['lead_good_text', 'cust', 'A', 0, 1, 'server', 'Lead: PM will reach out shortly (on GOOD)', 'When a Google LSA / website lead is marked GOOD (or given to a PM): "a GrayCo project manager will reach out to you shortly" — no PM name or number unless the switch below is on. Once per lead; customer quiet hours; nothing in data-entry mode.'],
   ['lead_good_text_pm', 'cust', 'A', 0, 0, 'server', 'Lead: name the PM and their number in the GOOD text', 'OFF: the GOOD text only says a project manager will reach out. ON: it names the PM and gives their cell (and a new PM later is texted once more).'],
-  ['lead_auto_assign', 'rec', 'C', 0, 0, 'both', '5 PM lead auto-assign', 'A held lead is assigned to the suggested person at 5 PM. OFF: it stays "Suggested" and in the 🙋 Unclaimed leads queue until a PM / APM / estimator claims it or an admin acts.'],   /* LEADAUTO (owner 11/9: ON) → PMJAN NOAUTOASSIGN (owner 12/17): leads are not auto-assigned by default — OFF, a switch an admin can turn on */
-  ['lead_auto48', 'rec', 'C', 0, 0, 'server', '48-hour auto-assign to the head estimator', 'A lead nobody has 48 hours after it came in goes to the head estimator (Senior Estimator, else the top Estimator, else Owner 1). OFF: it stays in the 🙋 Unclaimed leads queue; the office lead ladder keeps trying to send it to someone.'],   /* PMJAN NOAUTOASSIGN (owner 12/17): was TEXTRULES 2, always on (Netlify LEAD_AUTO48=0 only) */
+  ['lead_auto_assign', 'rec', 'C', 0, 0, 'both', '5 PM lead auto-assign — retired', 'Assignments are always made by a person. Retired (owner 12/17, patch NOAUTO2): no lead is ever given to anyone by the clock; it stays in the 🙋 Unclaimed leads queue until a PM / APM / estimator claims it or an admin assigns it. The stored switch is kept, not deleted.', 0, 0, 1],   /* LEADAUTO (owner 11/9: ON) → PMJAN NOAUTOASSIGN (owner 12/17): leads are not auto-assigned by default — OFF, a switch an admin can turn on */
+  ['lead_auto48', 'rec', 'C', 0, 0, 'server', '48-hour auto-assign to the head estimator — retired', 'Assignments are always made by a person. Retired (owner 12/17, patch NOAUTO2): a lead nobody has after 48 hours stays in the 🙋 Unclaimed leads queue; the office lead ladder keeps trying to send it to someone. The stored switch is kept, not deleted.', 0, 0, 1],   /* PMJAN NOAUTOASSIGN (owner 12/17): was TEXTRULES 2, always on (Netlify LEAD_AUTO48=0 only) */
   ['bid_watch', 'rec', 'C', 0, 1, 'server', 'Public bid watch', 'Reads public bid listings; makes CRM leads and draft bid-portal jobs.'],   /* BIDWATCHON (owner 11/9: are we scanning all public bid websites) */
   ['bid_portal_drafts', 'rec', 'C', 0, 1, 'server', 'Bid-portal drafts', 'Creates the draft bid-portal jobs that waited for the portal.'],   /* BPDRAFTSON (owner 11/9: yes turn on bid portal drafts) */
   ['x10_code_wipe', 'rec', 'C', 0, 0, 'server', 'Access-code wipe', 'Deletes the stored door / gate codes of closed jobs.'],
@@ -24750,7 +24750,7 @@ W._gcNewJobPeople = function(e, l){
   e = e || {};
   var pm = [e.pm, l && l.pm].map(clean).filter(canPM)[0] || '';
   var est = [l && l.estimator, e.estimator, e.by].map(clean).filter(canEstimate)[0] || '', byDefault = false;
-  if (!est && leadEst()) { est = leadEst().name; byDefault = true; }   /* DUPJOB2: else the Lead Estimator */
+  /* patch NOAUTO2: no Lead Estimator by default — only the estimator a person put on the lead / estimate */
   return { pm: pm, estimator: est, byDefault: byDefault };
 };
 
@@ -24820,7 +24820,13 @@ W._gcFixNewJob = function(p, via){
   }
   if (/commercial|industrial/i.test(s(p.type))) p.isCommercial = true;
   if (s(p.type)) delete p.needsType; else p.needsType = true;
-  if (!s(p.estimator)) { var le = leadEst(); if (le && le.name) { p.estimator = le.name; p.estimatorDefault = true; } }   /* DUPJOB2: the Lead Estimator by default (after the type: a default is no type signal) */
+  /* __GC_PATCH_NOAUTO2__ */ /* owner 12/17: no Lead Estimator by default on any code-made job; the Estimator role is commercial only — a residential job
+     made by code does not keep an only-Estimator copied onto it, unless an admin put him on the lead by hand */
+  if (s(p.estimator) && p.estimatorDefault === true) { p.estimatorCleared = { was: p.estimator, at: new Date().toISOString(), why: 'a default, not a person (patch NOAUTO2)' }; p.estimator = ''; delete p.estimatorDefault; }
+  if (s(p.estimator) && !/commercial|industrial|government/i.test(s(p.type) + ' ' + s(p.jobType) + ' ' + s(p.projectType)) && p.isCommercial !== true && p.estimatorOverride !== true) {
+    var eu = userOf(p.estimator), srcL = leadOf(p.leadId || p.fromLeadId), adminSet = !!(srcL && (srcL.estimatorOverride === true || (srcL.assignedByAdmin === true && low(clean(srcL.estimator)) === low(clean(p.estimator)))));
+    if (eu && W._gcOnlyEstimator && W._gcOnlyEstimator(eu) && !adminSet) { p.estimatorCleared = { was: p.estimator, at: new Date().toISOString(), why: 'Estimator only does commercial (patch NOAUTO2)' }; p.estimator = ''; }
+  }
   return p;
 };
 /* CompanyCam: an owner's project is a GrayCo lead (no PM until an owner assigns one); a non-PM creator is its estimator */
@@ -24844,7 +24850,7 @@ W._gcSetEstPick = function(el, v){
   if (!el) return; v = clean(v);
   /* patch PLANREQ-J (owner 11/12: "make sure we know who's doing what estimate"): an estimate with no estimator gets the person working it
      (when they estimate — not office), else the Lead Estimator; admins / estimators can change it */
-  if (!v) { try { var me = meUser(); if (me && canEstimate(me.name)) v = clean(me.name); else { var le = leadEst(); if (le && le.name) v = clean(le.name); } } catch (e) {} }
+  if (!v) { try { var me = meUser(); if (me && canEstimate(me.name)) v = clean(me.name); } catch (e) {} }   /* patch NOAUTO2: never the Lead Estimator by default */
   if (el.options && v && !Array.prototype.some.call(el.options, function(o){ return o.value === v || clean(o.text) === v; })) { var o = document.createElement('option'); o.value = v; o.text = v; el.appendChild(o); }
   if (el.options && !v && !Array.prototype.some.call(el.options, function(o){ return o.value === ''; })) { var b = document.createElement('option'); b.value = ''; b.text = ''; el.insertBefore(b, el.firstChild); }
   try { el.value = v; } catch (e) {}
@@ -25651,6 +25657,32 @@ var style=document.createElement("style");
 style.textContent="@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.15)}}";
 document.head.appendChild(style);
 
+})();
+</script>
+<script id="gc-patch-estres">
+/* __GC_PATCH_ESTRES__ */
+/* window._gcEstPick — the Estimator role is commercial only (owner 12/17); an admin may still pick one on any record */
+(function(){
+var W = window; if (W._gcEstPick) return;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function admin(){ try { if (W._gcBidRole && W._gcBidRole.admin) return !!W._gcBidRole.admin(); } catch (e) {} try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+function commercial(r){
+  if (!r) return false;
+  if (r.isCommercial === true || r.commercial === true) return true;
+  if (/commercial|industrial|government|municipal|tenant|\bti\b|new construction/i.test([r.type, r.jobType, r.projectType, r.leadKind, r.kind].map(s).join(' '))) return true;
+  try { if (W._gcBidRole && W._gcBidRole.isBid && W._gcBidRole.isBid(r)) return true; } catch (e) {}
+  return false;
+}
+function userOf(n){ try { if (typeof W._gcUserOf === 'function') { var u = W._gcUserOf(n); if (u) return u; } } catch (e) {} var t = low(n); return ((W._crm && W._crm.users) || []).filter(function(u){ return u && (low(u.name) === t || low(u.email) === t); })[0] || null; }
+function onlyEst(n){ var u = typeof n === 'object' ? n : userOf(n); if (!u) return false; try { if (typeof W._gcOnlyEstimator === 'function') return !!W._gcOnlyEstimator(u); } catch (e) {} try { return !!(W._gcPickRoles && W._gcPickRoles.onlyEstimator(u)); } catch (e) { return false; } }
+function filter(names, rec, keep){
+  names = Array.isArray(names) ? names : [];
+  if (admin() || commercial(rec)) return names;
+  var k = low(keep);
+  return names.filter(function(n){ var nm = typeof n === 'object' && n ? (n.name || n.email) : n; return (k && low(nm) === k) || !onlyEst(n); });
+}
+W._gcEstPick = { NOTE: 'Estimator only does commercial', admin: admin, commercial: commercial, onlyEst: onlyEst, filter: filter };
 })();
 </script>
 <script>
@@ -71260,6 +71292,9 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
     list.forEach(function(n){ if(n && !seen[n] && !firedNames[n]){ seen[n]=1; out.push(n); } });
     // Fallback if nothing loaded yet — at least the owners
     if(!out.length) out=window._gcOwnerNames?window._gcOwnerNames():[];
+    try{ if(window._gcEstPick){ var _t=document.getElementById('ej-type'), _s=document.getElementById('ej-est'), _all=out.length;   /* patch ESTRES: Job type not Commercial → no Estimator-only names (an admin still picks anyone) */
+      out=window._gcEstPick.filter(out, { type: _t ? _t.value : '' }, _s ? _s.value : '');
+      if(_s) _s.title = out.length < _all ? window._gcEstPick.NOTE + ' (Job type: Commercial lists the Estimator)' : ''; } }catch(e){}
     return out;
   }
   function fill(sel){
@@ -76675,7 +76710,7 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
       var f=document.getElementById('ej-est');
       if(!f) return;                                  // not on the builder screen
       if(f.value && f.value.trim()) return;           // already has a name - leave it
-      var _le=window._gcLeadEstimator&&window._gcLeadEstimator(); var who=(_le&&_le.name)||currentName();   /* patch DUPJOB2: the Lead Estimator */
+      var who=currentName();   /* patch NOAUTO2: the person working it, never the Lead Estimator by default */
       if(who){ if(window._gcSetEstPick) window._gcSetEstPick(f, who); else f.value=who; }
     }catch(e){}
   }
@@ -76683,7 +76718,7 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
   setTimeout(fillEstimator, 2500);
   // Also fill the moment the field gets focus if still blank.
   document.addEventListener('focusin', function(ev){
-    try{ if(ev.target && ev.target.id==='ej-est' && !ev.target.value.trim()){ var _le=window._gcLeadEstimator&&window._gcLeadEstimator(); var w=(_le&&_le.name)||currentName(); if(w){ if(window._gcSetEstPick) window._gcSetEstPick(ev.target, w); else ev.target.value=w; } } }catch(e){}
+    try{ if(ev.target && ev.target.id==='ej-est' && !ev.target.value.trim()){ var w=currentName();   /* patch NOAUTO2 */ if(w){ if(window._gcSetEstPick) window._gcSetEstPick(ev.target, w); else ev.target.value=w; } } }catch(e){}
   }, true);
   window._gcDefaultEstimator = fillEstimator;
   console.log('[GC] Estimator/PM name auto-stamped on estimates.');
@@ -142811,6 +142846,7 @@ function fromItem(it, prev){
   if (it.hold && window._gcLeadHold) { try { window._gcLeadHold.fromItem(l, it, fresh); } catch (e) {} }   /* patch LEADHOLD: the server's hold / its 5 PM release */
   if (fresh && it.leadExtra && typeof it.leadExtra === 'object') Object.keys(it.leadExtra).forEach(function(k){ if (/^[a-zA-Z][a-zA-Z0-9]{0,40}$/.test(k)) l[k] = it.leadExtra[k]; });   /* patch WEB: a new website / Brain lead's own fields (owner GrayCo, commission source…), set once */
   try { if (window._gcLeadKeep) window._gcLeadKeep.apply(l); } catch (e) {}
+  try { if (window._gcLeadNameSync) window._gcLeadNameSync(l, it, prev); } catch (e) {}   /* patch LEADNAME: the server's robot rename reaches the CRM lead (never over a person's name) */
   try { if (window._gcBidFull) window._gcBidFull.fromItem(l, it, prev); } catch (e) {}   /* patch BIDFULL: the invitation's details → the lead; plan-site links out (Admins open them from 📋 Bid info) */   /* patch LEADKEEP: an import never drops what a person set (priority, stage, PM / estimator …) */
   return stamp(l);
 }
@@ -144581,6 +144617,191 @@ window._gcLeadInbox = {
 };
 start();
 try { console.log('[GC] Lead Inbox (patch LD2) ready — window._gcLeadInbox'); } catch (e) {}
+})();
+</script>
+<script id="gc-patch-leadname">
+/* __GC_PATCH_LEADNAME__ */
+/* LEADNAME-CORE-BEGIN */
+/* ============================================================================
+   leadname.js: WHAT A NEW LEAD / JOB IS CALLED (patch LEADNAME, owner 12/17)
+
+   Owner (12/17), on the GrayCo Photos "Jump Back In" cards ("Free estimate — Google LSA c…", "Commercial bid inquiry — All …"):
+   "Don't put these in our system as free estimate. Put them in as name or address. And commercial bid inquiry, I guess from the
+   website: don't name it that, name it the same way and just make the project check commercial. Google LSA calls are usually
+   residential by default."
+
+   THE RULE (every robot that makes a lead / job: the website forms, Google LSA calls / messages, phone / voicemail, CompanyCam …):
+     1. the company (a commercial inquiry) or the person's name; no name → the job address (street, city); neither →
+        "New caller · M/D h:mm AM" (Central). Never a phone number (it is on every screen), never a "Free estimate —" /
+        "Commercial bid inquiry —" label: where it came from stays in source / origin / websiteForm.
+     2. A robot name is remembered (titleAuto on a Lead Inbox item, nameAuto on a CRM lead). When the name or the address arrives
+        later (the LSA caller's details) the lead is renamed — only while it still carries the robot's name and no person renamed
+        it (a person's edit stamp _fe.name / nameManual, or a name that is no longer the robot's).
+     3. tidy(): an old "Free estimate — …" / "Commercial bid inquiry — …" name → the same name without the label (the admin's
+        🧹 Tidy lead names button previews it; commercial ones get the commercial flag).
+   Pure, no I/O. The server requires it; the CRM page carries the same file word for word (tools/patch_LEADNAME.py).
+   ========================================================================== */
+(function(root){
+'use strict';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function digits(v){ return s(v).replace(/\D/g, ''); }
+var LABELS = /^\s*(free estimate( request)?|commercial bid inquiry|instant roof price|storm \/ insurance damage|maintenance plan|problem report)\s*[—–-]+\s*/i;
+var COMMERCIAL_LABEL = /^\s*commercial bid inquiry\s*[—–-]+\s*/i;
+var ROBOT = /^(google lsa caller|google caller|new caller\b|unknown caller|caller\b)/i;
+/* a phone number (or mostly one) is never a name */
+function phoneLike(v){ v = s(v); var d = digits(v); return d.length >= 7 && d.length / Math.max(1, v.replace(/\s/g, '').length) > 0.5; }
+function realName(v){ v = s(v); if (!v || phoneLike(v) || ROBOT.test(v) || /@/.test(v)) return ''; return v.replace(/\s+/g, ' ').slice(0, 120); }
+function ct(ms){
+  var d = new Date(ms); if (isNaN(d)) d = new Date();
+  try {
+    var p = {}; new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).formatToParts(d).forEach(function(x){ p[x.type] = x.value; });
+    return p.month + '/' + p.day + ' ' + p.hour + ':' + p.minute + ' ' + s(p.dayPeriod).toUpperCase();
+  } catch (e) { return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + ((d.getHours() % 12) || 12) + ':' + ('0' + d.getMinutes()).slice(-2) + ' ' + (d.getHours() < 12 ? 'AM' : 'PM'); }
+}
+function fallback(at){ var t = typeof at === 'number' ? at : Date.parse(s(at)); return 'New caller · ' + ct(isFinite(t) ? t : Date.now()); }
+/* the street (first part of the address), else the city — never a ZIP alone */
+function place(o){ var a = s(o && o.address).split(',')[0].trim(); if (a && !phoneLike(a)) return a + (s(o.city) && a.toLowerCase().indexOf(s(o.city).toLowerCase()) < 0 ? ', ' + s(o.city) : ''); return s(o && o.city); }
+/* o: { name, company, commercial, address, city, at } → the name to store */
+function nameFor(o){
+  o = o || {};
+  var who = (o.commercial && realName(o.company)) || realName(o.name) || realName(o.company);
+  return (who || place(o) || fallback(o.at)).slice(0, 200);
+}
+/* a name the robot gave and nobody has improved: the "New caller · …" fallback, an old "Google LSA caller …", a phone number */
+function isFallback(v){ v = s(v); return !v || ROBOT.test(v) || phoneLike(v) || /^new caller · /i.test(v); }
+/* may a robot rename this record now? rec.<field> must still be the robot's own name (auto) and no person stamp on it */
+function mayRename(rec, field, autoField){
+  if (!rec) return false; var cur = s(rec[field]), fe = rec._fe && rec._fe[field];
+  if (rec.nameManual === true || rec.titleManual === true) return false;
+  if (fe && typeof fe === 'object' && s(fe.by) && !/^(auto|robot|server|lead inbox)/i.test(s(fe.by))) return false;
+  if (s(rec[autoField])) return cur === s(rec[autoField]) && isFallback(cur);
+  return isFallback(cur);
+}
+/* an old labelled name → { name, commercial } (null when there is nothing to tidy); at = when the lead came in (for "New caller · …") */
+function tidy(v, at){
+  v = s(v); if (!LABELS.test(v)) return null;
+  var rest = v.replace(LABELS, '').trim(), com = COMMERCIAL_LABEL.test(v);
+  var parts = rest.split(/\s+[—–]\s+/).map(s).filter(Boolean).filter(function(x){ return !phoneLike(x) && !ROBOT.test(x); });
+  return { name: (parts.join(' — ') || fallback(at)).slice(0, 200), commercial: com };
+}
+var API = { nameFor: nameFor, fallback: fallback, isFallback: isFallback, mayRename: mayRename, tidy: tidy, realName: realName, phoneLike: phoneLike, place: place, LABELS: LABELS };
+if (typeof module !== 'undefined' && module && module.exports) module.exports = API;
+else if (root) root.GCLeadName = API;
+})(typeof window !== 'undefined' ? window : this);
+/* LEADNAME-CORE-END */
+/* ── patch LEADNAME (owner 12/17) — the CRM side of netlify/functions/_lib/leadname.js (copied above word for word) ──────────────
+   1. W._gcLeadNameSync(l, it, prev): the 📥 Lead Inbox import (LD2 fromItem) — a new lead remembers the robot's name (nameAuto); when
+      the server renames its robot name (the LSA caller's name arrived) the CRM lead follows, only while it still has the robot's name
+      and no person renamed it (a different name, or a person's _fe.name stamp). Never a phone number.
+   2. ⚙ Settings → 🧹 Tidy lead names (admins only, by role): old "Free estimate — …" / "Commercial bid inquiry — …" leads and jobs →
+      preview old → new, tick, Apply (one record and one field at a time, stamped _fe.name by the admin so the sync keeps it;
+      commercial inquiries get the 🏢 Commercial flag), Undo. Live data is changed only by the admin's Apply.
+   ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── */
+(function(){
+var W = window; if (W.__GC_LEADNAME_UI__) return; W.__GC_LEADNAME_UI__ = 1;
+var LN = W.GCLeadName; if (!LN) return;
+var UNDO_KEY = 'gc_leadname_undo_v1';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function nowIso(){ return new Date().toISOString(); }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function isAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+function me(){
+  var u = null;
+  try { if (typeof W._gcMeUser === 'function') u = W._gcMeUser(); } catch (e) {}
+  try { if (!(u && u.name) && typeof W._gcCurrentUser === 'function') u = W._gcCurrentUser(); } catch (e) {}
+  if (!(u && u.name)) { var em = ''; try { em = low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) {} if (em) u = arr(W._crm && W._crm.users).filter(function(x){ return x && low(x.email) === em; })[0] || { name: em }; }
+  return s(u && (u.name || u.email)) || 'Admin';
+}
+
+/* 1. the Lead Inbox import */
+W._gcLeadNameSync = function(l, it, prev){
+  if (!l || !it) return l;
+  var t = s(it.title), auto = it.titleAuto === true ? t : s(it.titleAuto);
+  if (!prev) { if (t && auto === t && s(l.name) === t) l.nameAuto = t; return l; }
+  if (!t || auto !== t || s(l.name) === t || LN.isFallback(t)) return l;   /* only the server's own robot rename, to a real name / address */
+  if (!LN.mayRename(prev, 'name', 'nameAuto')) return l;
+  l.name = t; l.nameAuto = t;
+  return l;
+};
+
+/* 2. 🧹 Tidy lead names */
+function leads(){ return arr(W._crm && W._crm.leads); }
+function jobs(){ return arr(W._crm && W._crm.projects); }
+function live(x){ return x && !x.deleted && !x._deleted; }
+function rows(){
+  var out = [];
+  leads().forEach(function(l){ if (!live(l)) return; var t = LN.tidy(l.name, l.inboxAt || l.receivedAt || l.createdAt); if (t && t.name !== s(l.name)) out.push({ key: 'lead:' + s(l.id), kind: 'lead', id: s(l.id), was: s(l.name), name: t.name, commercial: !!t.commercial && l.isCommercial !== true }); });
+  jobs().forEach(function(p){ if (!live(p)) return; var t = LN.tidy(p.name, p.createdAt || p.startDate); if (t && t.name !== s(p.name)) out.push({ key: 'job:' + s(p.id), kind: 'job', id: s(p.id), was: s(p.name), name: t.name, commercial: !!t.commercial && p.isCommercial !== true }); });
+  return out;
+}
+/* one record, one save: the app's map-style setter (never a whole-list overwrite) */
+function saveOne(kind, id, fn){
+  var set = kind === 'lead' ? W._setLeads : W._setProjects;
+  if (typeof set !== 'function') return false;
+  set(function(list){ return arr(list).map(function(x){ return x && s(x.id) === s(id) ? fn(Object.assign({}, x)) : x; }); });
+  return true;
+}
+function stamp(x, f, v, by){ x._fe = Object.assign({}, x._fe || {}); x._fe[f] = { v: v, at: nowIso(), by: by }; }
+function readUndo(){ try { var v = JSON.parse(W.localStorage.getItem(UNDO_KEY) || 'null'); return v && Array.isArray(v.items) ? v : null; } catch (e) { return null; } }
+var LAST = null;
+function apply(keys){
+  if (!isAdmin()) return Promise.resolve({ ok: false, error: 'Admins only.' });
+  var want = {}; arr(keys).forEach(function(k){ want[s(k)] = 1; });
+  var by = me(), at = nowIso(), undo = [], done = 0;
+  rows().forEach(function(r){
+    if (!want[r.key]) return;
+    var ok = saveOne(r.kind, r.id, function(x){
+      undo.push({ kind: r.kind, id: r.id, name: s(x.name), isCommercial: x.isCommercial, leadKind: x.leadKind, leadKindManual: x.leadKindManual, fe: x._fe && x._fe.name ? x._fe.name : null, nameAuto: x.nameAuto, to: r.name });
+      x.name = r.name; stamp(x, 'name', r.name, by); delete x.nameAuto;
+      if (r.commercial) { x.isCommercial = true; stamp(x, 'isCommercial', true, by); if (r.kind === 'lead') { x.leadKind = 'Commercial'; x.leadKindManual = true; } }
+      x.updatedAt = at; return x;
+    });
+    if (ok) done++;
+  });
+  LAST = { at: at, by: by, items: undo };
+  try { W.localStorage.setItem(UNDO_KEY, JSON.stringify(LAST)); } catch (e) {}
+  return Promise.resolve({ ok: true, done: done });
+}
+function undo(){
+  if (!isAdmin()) return Promise.resolve({ ok: false, error: 'Admins only.' });
+  var u = LAST || readUndo(); if (!u || !u.items.length) return Promise.resolve({ ok: false, error: 'Nothing to undo.' });
+  var by = me(), n = 0;
+  u.items.forEach(function(it){
+    if (saveOne(it.kind, it.id, function(x){
+      if (s(x.name) !== s(it.to)) return x;   /* renamed again since — a later edit wins */
+      x.name = it.name; stamp(x, 'name', it.name, by);
+      if (it.nameAuto) x.nameAuto = it.nameAuto;
+      ['isCommercial', 'leadKind', 'leadKindManual'].forEach(function(f){ if (it[f] === undefined) delete x[f]; else x[f] = it[f]; });
+      if (x._fe && x._fe.isCommercial) { x._fe = Object.assign({}, x._fe); x._fe.isCommercial = { v: x.isCommercial === true, at: nowIso(), by: by }; }
+      x.updatedAt = nowIso(); return x;
+    })) n++;
+  });
+  LAST = null; try { W.localStorage.removeItem(UNDO_KEY); } catch (e) {}
+  return Promise.resolve({ ok: true, undone: n });
+}
+W._gcTidyNames = { rows: rows, apply: apply, undo: undo, last: function(){ return LAST || readUndo(); } };
+
+function render(box){
+  if (!box) return;
+  if (!isAdmin()) { box.innerHTML = '<div style="color:#64748b">Admins only.</div>'; return; }
+  var r = rows(), u = LAST || readUndo();
+  box.innerHTML = '<div style="display:flex;flex-direction:column;gap:8px;font-size:13.5px">'
+    + '<div>New leads are named by the customer or company, else the job address, else "New caller · date time" — never a phone number or "Free estimate —". These older ones still carry the old label. Tick the ones to rename and click Apply; commercial inquiries also get 🏢 Commercial.</div>'
+    + (r.length ? '<label><input type="checkbox" class="gc-ln-all" checked> All (' + r.length + ')</label><div style="max-height:360px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px">'
+      + r.map(function(x){ return '<label style="display:flex;gap:8px;padding:6px 8px;border-top:1px solid #f1f5f9"><input type="checkbox" class="gc-ln-row" data-k="' + esc(x.key) + '" checked><span>' + (x.kind === 'job' ? '🏗 Job' : '📋 Lead') + ' <span style="color:#94a3b8;text-decoration:line-through">' + esc(x.was) + '</span> → <b>' + esc(x.name) + '</b>' + (x.commercial ? ' · 🏢 Commercial' : '') + '</span></label>'; }).join('') + '</div>'
+      : '<div style="color:#16a34a">✓ Nothing to tidy.</div>')
+    + '<div>' + (r.length ? '<button type="button" class="gc-ln-apply">Apply</button> ' : '') + (u && u.items && u.items.length ? '<button type="button" class="gc-ln-undo">Undo the last tidy (' + u.items.length + ')</button> ' : '') + '<span class="gc-ln-msg" style="color:#64748b"></span></div></div>';
+  var q = function(c){ return box.querySelector(c); }, qa = function(c){ return Array.prototype.slice.call(box.querySelectorAll(c)); };
+  var all = q('.gc-ln-all'); if (all) all.onchange = function(){ qa('.gc-ln-row').forEach(function(c){ c.checked = all.checked; }); };
+  var ap = q('.gc-ln-apply'); if (ap) ap.onclick = function(){ var ks = qa('.gc-ln-row').filter(function(c){ return c.checked; }).map(function(c){ return c.getAttribute('data-k'); }); if (!ks.length) return; q('.gc-ln-msg').textContent = 'Saving…'; apply(ks).then(function(o){ render(box); var m = q('.gc-ln-msg'); if (m) m.textContent = o.ok ? '✓ Renamed ' + o.done + '.' : o.error; }); };
+  var un = q('.gc-ln-undo'); if (un) un.onclick = function(){ undo().then(function(o){ render(box); var m = q('.gc-ln-msg'); if (m) m.textContent = o.ok ? '↩ Put back ' + o.undone + '.' : o.error; }); };
+}
+var SEC = { id: 'leadname', after: 'est4', ic: '🧹', t: 'Tidy lead names', d: 'Old "Free estimate — …" / "Commercial bid inquiry — …" leads and jobs → the customer\'s name (admins only)', render: render,
+  count: function(){ try { var n = isAdmin() ? rows().length : 0; return n ? n + ' to tidy' : ''; } catch (e) { return ''; } } };
+W._gcLeadNameSection = SEC;
+(function(){ var tries = 0; function add(){ if (typeof W._gcAdmAddSection !== 'function') return false; W._gcAdmAddSection(SEC); return true; } if (!add()) { var iv = setInterval(function(){ if (add() || ++tries > 120) clearInterval(iv); }, 500); } })();
 })();
 </script>
 <script id="gc-patch-barstill">
@@ -152535,7 +152756,7 @@ function formOk(z, prev, say){
     if (z.dueToEmail) z.dueToEmail = low(z.dueToEmail);
     var at = nowIso(), who = myName() || myEmail() || 'GrayCo';
     if (due !== s(prev && prev.bidDue)) { if (prev && prev.inboxId && !prev.bidDueManual) z.bidDueInboxWas = s(prev.bidDue); z.bidDueManual = true; z.bidDueBy = who; z.bidDueAt = at; }
-    if (!s(z.pm) && !s(prev && prev.pm) && !webLead && isCommercialLead(z) && !(typeof W._gcSelfOwns === 'function' && W._gcSelfOwns())) {   /* patch CC2: theirs when a PM enters it */ var est = estimator(); if ((est.name || est.email) && !(z.hold && z.hold.state)) { try { if (W._gcLeadsAdm && W._gcLeadHoldCore) z.hold = W._gcLeadsAdm.estHold({ field: 'estimator', name: est.name || est.email, email: est.email, label: 'Senior Estimator', k: 'bid' }, Date.now(), 'commercial bid → the lead estimator (theirs 24 h after it came in, at 5 PM that work day, unless an Owner assigns it first)', W._gcLeadHoldCore.autoDue ? W._gcLeadHoldCore.autoDue(z, Date.now()) : W._gcLeadHoldCore.holdUntil(Date.now())); } catch (e) {} } }   /* patch AUTOASG */   /* LEADSADM (owner 12/9): not assigned at once */   /* patch BIDROLE: the PM is picked when won */
+    /* patch NOAUTO2 (owner 12/17): a commercial lead entered here waits unassigned (🙋 Unclaimed / the Owners) — no lead-estimator clock, no suggestion */
     if (s(z.pm) && s(z.pm) !== s(prev && prev.pm)) { try { if (W._gcLeadSrc2) W._gcLeadSrc2.handOut(z, z.pm, prev && prev.pm); } catch (e) {} /*LEADSRC2*/ z.assignedBy = who; z.assignedAt = at; z.pmEmail = z.pmEmail || emailOfName(z.pm) || (low(z.pm) === low(estimator().name) ? estimator().email : ''); }
     if (!prev && isBid(z) && !z.bidStatus) z.bidStatus = 'Reviewing';
     if (!prev && !z.createdAt) z.createdAt = at;
@@ -153116,10 +153337,10 @@ function stamp(r, kind, via, m){
       : { source: 'company', why: 'GrayCo lead — entered by ' + m.name + ', who is not a PM' }; }
   var first = !adm && crPt && crPt.source !== 'self' ? { name: crPt.why, id: '' } : null;
   var keepRouting = kind === 'lead' && adm;   /* the office entering a lead: the lead roles / Senior Estimator routing stays */
-  if (!s(o.pm) && !keepRouting && !adm && crPt && crPt.source === 'self') o.pm = m.name;   /* patch PMTRACK: a PM only gets his own new lead; the rest waits for Admin / Owner / Office */
+  if (!s(o.pm) && !keepRouting && !adm && crPt && (crPt.source === 'self' || (kind === 'lead' && _mu && PTs.isPmRole(_mu)))) o.pm = m.name;   /* patch NOAUTO2 (owner 12/17): a PM / APM entering a lead is its PM — his own entry, never the lead system (the credit is PMTRACK / LEADORIGIN's, unchanged) */   /* patch PMTRACK: a PM only gets his own new lead; the rest waits for Admin / Owner / Office */
   if (!adm && !s(o.pm) && kind === 'job') o.needsPm = true;   /* patch DUPJOB2: an owner / the office → no PM; the owners assign it */
   if (adm && !s(o.pm) && kind === 'job') o.needsPm = true;
-  if (!s(o.estimator)) { try { var _le = W._gcLeadEstimator && W._gcLeadEstimator(); if (_le && _le.name) o.estimator = _le.name; } catch (e) {} }   /* the Lead Estimator by default */
+  /* patch NOAUTO2: no Lead Estimator by default (the Estimator role is commercial only, and only a person assigns) */
   if (!adm && crPt && crPt.source === 'self') {
     var label = 'Self-generated (' + m.name + ')';
     Object.assign(o, PTs.pendingFields(m.name, crPt.why, crPt.rule, at)); o.owner = o.owner || m.name; o.holdSkip = true; o.createdByPm = m.name;   /* patch PMTRACK: own lead — confirm */
@@ -153128,7 +153349,7 @@ function stamp(r, kind, via, m){
   } else {
     if (LH) Object.assign(o, LH.companyFields(adm ? 'GrayCo lead — entered by the office / an admin (' + m.name + ')' : (first ? first.name : 'GrayCo lead — not a PM’s new lead'), at));   /* patch PMTRACK */
     o.leadSource = s(o.leadSource) || 'GrayCo';
-    if (kind === 'lead') { o.addedBy = o.addedBy || m.name; if (adm) o.holdSkip = true; }
+    if (kind === 'lead') { o.addedBy = o.addedBy || m.name; if (adm) o.holdSkip = true; if (!adm && s(o.pm) && low(o.pm) === low(m.name)) { o.holdSkip = true; o.createdByPm = o.createdByPm || m.name; o.pmEmail = o.pmEmail || m.email; o.assignedBy = o.assignedBy || m.name; o.assignedAt = o.assignedAt || at; } }   /* patch NOAUTO2 */
   }
   if (kind === 'lead' && W.GCLeadOriginUI) { try { o = W.GCLeadOriginUI.onCreate(o); } catch (e) {} }   /*LEADORIGIN*/ /* owner 12/16: a lead is GrayCo's unless a PM marks it as his own and an admin approves */
   try { if (W.GCPmTrackCore) o = W.GCPmTrackCore.withHistory(r, o, { auto: 'entered by hand (' + m.name + ')', why: s(o.leadSourceWhy) }, at); } catch (e) {}   /* patch PMTRACK */
@@ -195424,7 +195645,8 @@ function drawerHtml0(l){
   arr(it.notes).slice(-5).forEach(function(n){ tl.push({ at: it.updatedAt || it.at, t: '📥 ' + s(n).slice(0, 160), by: 'Lead Inbox' }); });
   tl.sort(function(x, y){ return s(y.at).localeCompare(s(x.at)); });
   if (W._gcPrioDup) tl = W._gcPrioDup.fold(tl);   /* PRIODUP: the same line (text, second, person) once */
-  var ppl = people();
+  var ppl = people(), _estNote = '';
+  try { if (W._gcEstPick && !adm) { var _pf = W._gcEstPick.filter(ppl, l, a); if (_pf.length < ppl.length) _estNote = W._gcEstPick.NOTE + ' — a PM or an admin takes this residential lead.'; ppl = _pf; } } catch (e) {}   /* patch ESTRES */
   var pst = p && p.jobId && !(typeof W._gcBidJobGone === 'function' && W._gcBidJobGone(p.jobId)) ? s(p.state || p.visibility) : '';
   if (pst && typeof W._gcBidPortalOn === 'function' && W._gcBidPortalOn(p) === 'draft') pst = 'draft';   /* patch BIDAUTO: the old automatic opening is a draft */   /* patch QAA: archived / deleted on the bid portal → "Not on the portal yet" */
   return '<div class="hd"><h3>' + srcIc(l) + ' ' + esc(s(l.name || l.title) || 'Lead') + '<div style="font:400 12px Arial;opacity:.85;margin-top:3px">' + STAGE_IC[stageOf(l)] + ' ' + esc(stageOf(l)) + ' · ' + kindPick(l) /* patch LEADBULK */ + ' · ' + esc(srcOf(l)) + '</div></h3><button type="button" data-d="x" aria-label="Close">✕</button></div>'
@@ -195446,7 +195668,7 @@ function drawerHtml0(l){
     + (l.lostReason && stageOf(l) === 'Lost' ? '<div class="note">Lost because: ' + esc(l.lostReason) + '</div>' : '')
     + '</section>'
     /* assign */
-    + '<section><h4>' + ((window._gcBidRole && window._gcBidRole.isBid(l)) ? '📐 Estimator' : '👤 Assigned to') + '</h4>' + ((window._gcBidRole && window._gcBidRole.isBid(l)) ? window._gcBidRole.drawerNote(l) : '') + (W._gcLeadHold ? W._gcLeadHold.drawer(l) : '') /* patch LEADHOLD */ + (W._gcAsgText && W._gcAsgText.coBox ? W._gcAsgText.coBox(l) : '') /* ASGTEXT */ +   /* patch BIDROLE */ ((W._gcLeadRoles && W._gcLeadRoles.coList ? W._gcLeadRoles.coList(l) : arr(l.coAssignees)).length ? '<div class="note" style="margin:0 0 6px">Also on it: ' + (W._gcLeadRoles && W._gcLeadRoles.coList ? W._gcLeadRoles.coList(l) : arr(l.coAssignees)).map(   /* patch SPAMROLE */function(c){ return esc(s(c.name)) + (c.label ? ' (' + esc(c.label) + ')' : ''); }).join(', ') + '</div>' : '') + '<div class="row"><select data-d="assign" aria-label="Assign"' + (adm || canAssignAll() || isEstimatorMe() || amEstimator() || (W._gcLeadRoles && W._gcLeadRoles.mine && W._gcLeadRoles.mine(l)) /* patch HOT1; HOT2: an admin's View as Estimator; the lead role holder in their area */ ? '' : ' disabled') + '><option value="">' + (a ? esc(a) : '— Unassigned —') + '</option>' + ppl.map(function(n){ var ld = loadOf(n); return '<option value="' + esc(n) + '">' + esc(n) + ' — ' + ld.jobs + ' jobs · ' + ld.leads + ' leads</option>'; }).join('') + '</select>' + (adm || canAssignAll() || isEstimatorMe() ? '' : '<span class="note">An admin, the office or the estimator assigns leads.</span>') + '</div><div class="note">The numbers are each person\'s open jobs and open leads, so work gets spread fairly.</div></section>'
+    + '<section><h4>' + ((window._gcBidRole && window._gcBidRole.isBid(l)) ? '📐 Estimator' : '👤 Assigned to') + '</h4>' + ((window._gcBidRole && window._gcBidRole.isBid(l)) ? window._gcBidRole.drawerNote(l) : '') + (W._gcLeadHold ? W._gcLeadHold.drawer(l) : '') /* patch LEADHOLD */ + (W._gcAsgText && W._gcAsgText.coBox ? W._gcAsgText.coBox(l) : '') /* ASGTEXT */ +   /* patch BIDROLE */ ((W._gcLeadRoles && W._gcLeadRoles.coList ? W._gcLeadRoles.coList(l) : arr(l.coAssignees)).length ? '<div class="note" style="margin:0 0 6px">Also on it: ' + (W._gcLeadRoles && W._gcLeadRoles.coList ? W._gcLeadRoles.coList(l) : arr(l.coAssignees)).map(   /* patch SPAMROLE */function(c){ return esc(s(c.name)) + (c.label ? ' (' + esc(c.label) + ')' : ''); }).join(', ') + '</div>' : '') + '<div class="row"><select data-d="assign" aria-label="Assign"' + (adm || canAssignAll() || isEstimatorMe() || amEstimator() || (W._gcLeadRoles && W._gcLeadRoles.mine && W._gcLeadRoles.mine(l)) /* patch HOT1; HOT2: an admin's View as Estimator; the lead role holder in their area */ ? '' : ' disabled') + '><option value="">' + (a ? esc(a) : '— Unassigned —') + '</option>' + ppl.map(function(n){ var ld = loadOf(n); return '<option value="' + esc(n) + '">' + esc(n) + ' — ' + ld.jobs + ' jobs · ' + ld.leads + ' leads</option>'; }).join('') + '</select>' + (_estNote ? '<span class="note" data-estpick="1">' + esc(_estNote) + '</span>' : '') /* patch ESTRES */ + (adm || canAssignAll() || isEstimatorMe() ? '' : '<span class="note">An admin, the office or the estimator assigns leads.</span>') + '</div><div class="note">The numbers are each person\'s open jobs and open leads, so work gets spread fairly.</div></section>'
     /* contact */
     + '<section><h4>Contact</h4><div class="kv">' + esc(c.name || '—') + (c.phone ? ' · ' + esc(c.phone) : '') + (c.email ? ' · ' + esc(c.email) : '') + '</div><div class="row">'
     + (c.phone ? '<a class="b" style="text-decoration:none;display:inline-block;padding:9px 11px;border:1px solid #d6d3ea;border-radius:8px;font:700 13px Arial;color:#241968" data-d="log" data-k="call" href="tel:' + esc(c.phone.replace(/[^0-9+]/g, '')) + '">📞 Call</a><a class="b" style="text-decoration:none;display:inline-block;padding:9px 11px;border:1px solid #d6d3ea;border-radius:8px;font:700 13px Arial;color:#241968" data-d="log" data-k="text" href="sms:' + esc(c.phone.replace(/[^0-9+]/g, '')) + '">💬 Text</a>' : '')
@@ -195789,6 +196011,7 @@ function coOf(l){
 function isCo(l){ var me = low(myName()), em = myEmail(); return ((W._gcLeadRoles && W._gcLeadRoles.coList) ? W._gcLeadRoles.coList(l) : arr(l && l.coAssignees)).some(   /* patch SPAMROLE */function(c){ return c && ((me && low(c.name) === me) || (em && low(c.email) === em)); }); }
 var AUTO_SCAN = { ref: null, min: 0, none: false };
 function autoAssignBids(force){
+  AUTO_LAST = { why: 'patch NOAUTO2: assignments are always made by a person' }; return Promise.resolve(0);   /* the old routing below is kept for the record, never run */
   if (AUTO_BUSY) return Promise.resolve(0);
   if (!(isAdmin() || amEstimator() || (W._gcLeadRoles && W._gcLeadRoles.amHolder && W._gcLeadRoles.amHolder()))) { AUTO_LAST = { why: 'not admin / estimator / role holder' }; return Promise.resolve(0); }
   if (typeof W._setLeads !== 'function' || view() !== 'leads') { AUTO_LAST = { why: 'Leads not open' }; AUTO_OPEN = 0; return Promise.resolve(0); }
@@ -196776,7 +196999,7 @@ function plan(l, r){
   if (W._gcLeadsAdm) { var _la = W._gcLeadsAdm.plan(l, r, C, fresh(l)); if (_la !== undefined) return _la; }   /* LEADSADM (owner 12/9): only a suggestion — an Owner assigns */
   if (C.isHeld(l)) {   /* a Lead Inbox lead is released by the server (it sends the notice); the screen steps in only if that is 30 min late */
     var late = l.inboxId ? 30 * 60e3 : 0;
-    if (C.isDue(l, Date.now() - late) && !(window._gcAutoGate ? window._gcAutoGate('lead_auto_assign', 1, [String(l.name || l.id || '')]) : false)) return { r: null };   /* patch AUTOPANEL: stays "Suggested" until an admin acts */
+    if (C.isDue(l, Date.now() - late)) return { r: null };   /* patch NOAUTO2: stays "Suggested" until a person acts — never released by the clock */   /* patch AUTOPANEL: stays "Suggested" until an admin acts */
     return C.isDue(l, Date.now() - late) ? { r: { release: true, field: l.hold.field, name: l.hold.name, email: l.hold.email, label: l.hold.label, k: l.hold.k } } : { r: null };
   }
   if (C.ccWhy(l) || C.storedSource(l) === 'self') return { r: null };   /* a PM's own lead is never routed to someone else */
@@ -196941,14 +197164,15 @@ function suggestion(pick, now, why){
    commercial lead we get"): a commercial lead / bid whose pick is the LEAD ESTIMATOR (the Senior Estimator seat; no seat → the one
    active estimator — never a PM, never the least-busy "spread") keeps the old 5 PM deadline (until = lead-hold holdUntil): until then it
    is unassigned for the Owners (text or CRM); still unassigned at 5 PM → the lead estimator (the existing release). autoEst marks it. */
+/* patch NOAUTO2 (owner 12/17: "Glenn should never get LSA leads and be auto the estimator. He only gets commercial leads we assign him.
+   No one gets auto assigned now."): the exception is gone — estHold is an ordinary suggestion (no autoEst, no deadline); `until` is ignored. */
 function estHold(pick, now, why, until){
-  var h = suggestion(Object.assign({}, pick, { field: 'estimator', k: 'bid' }), now, why); if (!h || !s(until)) return h;
-  h.adminOnly = false; h.autoEst = true; h.until = s(until); return h;
+  return suggestion(Object.assign({}, pick, { field: 'estimator', k: 'bid' }), now, why);
 }
 /* may the clock release this hold? only the lead-estimator commercial one */
 /* patch AUTOASG (owner 12/10): the lead estimator's auto-assign is 24 hours after the lead came in, then 5:00 PM that work day (a weekend → Monday 5 PM):
    lead-hold.js autoDue / dueAt (holds stored before keep counting from when the lead came in) */
-function autoOk(h){ return !!(h && h.state === 'held' && h.autoEst === true && h.field === 'estimator' && s(h.until)); }
+function autoOk(h){ return false; }   /* patch NOAUTO2: the clock never releases a hold — an old stored autoEst one included; a person assigns */
 function isSuggestion(h){ return !!(h && h.state === 'held'); }
 /* the lead's person, if any */
 function assignee(l){ return s(l && (l.pm || l.estimator || l.apm)); }
@@ -199512,7 +199736,7 @@ function contactsGuess(j, lk){
   var C = W._crm || {}, p = lk.pid ? arr(C.projects).filter(function(x){ return x && s(x.id) === lk.pid; })[0] : null, l = lk.leadId ? arr(C.leads).filter(function(x){ return x && s(x.id) === lk.leadId; })[0] : null;
   var pm = s(p && (p.pm || p.projectManager)) || s(l && (l.pm || l.assignedTo || l.assigned || l.owner)) || s(j.pmName);
   var est = ''; try { est = W._gcEstimatorFor ? s(W._gcEstimatorFor({ leadId: lk.leadId, pid: lk.pid })) : ''; } catch (e) {}
-  if (!est) est = s(l && l.estimator); if (!est) { try { est = W._gcDefEstName ? s(W._gcDefEstName()) : ''; } catch (e) {} }
+  if (!est) est = s(l && l.estimator);   /* patch NOAUTO2: never the Senior Estimator by default */
   var pu = userByName(pm) || userByName(j.pmEmail), eu = userByName(est);
   var o = { pmName: pu ? s(pu.name) : pm, pmPhone: s(pu && (pu.phone || pu.cell || pu.mobile)), pmEmail: low(pu && pu.email) || (pm && low(pm) === low(j.pmName) ? low(j.pmEmail) : ''),
     estName: eu ? s(eu.name) : est, estPhone: s(eu && (eu.phone || eu.cell || eu.mobile)), estEmail: low(eu && eu.email) };
@@ -262165,10 +262389,21 @@ function userBy(n){ n = low(n); return n ? staff().filter(function(u){ return lo
 function nameOf(n){ var u = userBy(n); return u ? s(u.name) : s(n); }
 function isEstU(u){ return /estimat/i.test(roleOf(u)); }
 function isPmU(u){ return /project manager|\bpm\b|superintend|operations/i.test(roleOf(u)); }
+/* __GC_PATCH_PMADMIN__ */ /* owner 12/17: an Admin (Owner 1 / Owner 2 too) can be the PM — by ROLE, never a name */
+function isAdmU(u){ if (!u) return false; try { if (W._gcPickRoles && W._gcPickRoles.kinds) { var k = W._gcPickRoles.kinds(u); if (k.office) return false; if (k.owner) return true; } } catch (e) {} return /^(admin|owner)$/i.test(s(u.role)) || low(u.payType) === 'owner'; }
+function pmOk(u){ return isPmU(u) || isAdmU(u); }
+/* an Owner / admin already assigned or approved this lead / job for bidding (then the estimator's PM pick needs no second approval) */
+function adminOkd(x){
+  if (!x) return false;
+  if (x.assignedByAdmin === true || x.bidApproved === true || s(x.bidApprovedBy) || (x.adminHandoff && s(x.adminHandoff.by)) || (x.hold && x.hold.state === 'approved') || (x.officeIntake && x.officeIntake.state === 'done' && x.assignedByAdmin)) return true;
+  var by = userBy(x.assignedBy); if (by && isAdmU(by)) return true;
+  return arr(x.trail).some(function(e){ var u = e && e.k === 'assigned' ? userBy(e.by) : null; return !!(u && isAdmU(u)); });
+}
 function people(kind, keep){   /* an Owner picks anyone; everyone else the people of that role */
-  var all = staff(), adm = isAdmin(), l = all.filter(function(u){ return adm || (kind === 'est' ? isEstU(u) : isPmU(u)); });
-  l.sort(function(a, b){ var ra = kind === 'est' ? isEstU(a) : isPmU(a), rb = kind === 'est' ? isEstU(b) : isPmU(b); return (rb - ra) || s(a.name).localeCompare(s(b.name)); });
-  var out = l.map(function(u){ return { name: s(u.name), tag: kind === 'est' ? (isEstU(u) ? 'Estimator' : s(u.role)) : (isPmU(u) ? 'PM' : s(u.role)) }; });
+  var all = staff(), adm = isAdmin(), l = all.filter(function(u){ return adm || (kind === 'est' ? isEstU(u) : pmOk(u)); });   /* patch PMADMIN: + the Admins */
+  var rk = function(u){ return kind === 'est' ? (isEstU(u) ? 2 : 0) : (isPmU(u) ? 2 : isAdmU(u) ? 1 : 0); };
+  l.sort(function(a, b){ return (rk(b) - rk(a)) || s(a.name).localeCompare(s(b.name)); });
+  var out = l.map(function(u){ return { name: s(u.name), tag: kind === 'est' ? (isEstU(u) ? 'Estimator' : s(u.role)) : (isPmU(u) ? 'PM' : isAdmU(u) ? 'Admin' : s(u.role)) }; });
   if (s(keep) && !out.some(function(x){ return low(x.name) === low(keep); })) out.unshift({ name: s(keep), tag: '' });
   return out;
 }
@@ -262236,6 +262471,9 @@ function create(o){
   st.v = prefill();
   function v(){ return st.v; }
   function sel(id, kind, cur, dis){
+    /* patch ESTRES: a residential lead / job — the Estimator picker is locked for everyone but an admin */
+    var _rec = (st.c && (st.c.p || st.c.l)) || st.J || null;
+    if (kind === 'est' && _rec && W._gcEstPick && !W._gcEstPick.admin() && !W._gcEstPick.commercial(_rec)) return '<select id="' + id + '" data-pf="est" data-estpick="1" disabled title="' + esc(W._gcEstPick.NOTE) + '"><option value="' + esc(cur) + '" selected>' + (cur ? esc(cur) + ' — ' : '') + esc(W._gcEstPick.NOTE) + '</option></select>';
     var l = people(kind, cur);
     return '<select id="' + id + '" data-pf="' + (kind === 'est' ? 'est' : 'pm') + '"' + (dis ? ' disabled' : '') + '><option value="">' + (kind === 'est' ? '— pick the estimator —' : '— no PM yet —') + '</option>'
       + l.map(function(u){ return '<option value="' + esc(u.name) + '"' + (low(u.name) === low(cur) ? ' selected' : '') + '>' + esc(u.name) + (u.tag ? ' · ' + esc(u.tag) : '') + '</option>'; }).join('') + '</select>';
@@ -262411,6 +262649,8 @@ function pendPm(rec, pm){
 }
 function saveWho(rec, est, pm){
   var out = [], own = isAdmin() || (function(){ try { return typeof W._gcIsOfficeFull === 'function' && !!W._gcIsOfficeFull(); } catch (e) { return false; } })();   /* LEADSADM: the office sets a PM directly */
+  if (!own) { try { var rx = rec.kind === 'P' ? projNow(rec.id) : leadNow(rec.id), mm = me(), mine = rx && low(rec.kind === 'P' ? s(rx.estimator) : estOfL(rx)) === low(mm.name) && !!s(mm.name);
+    if (mine && adminOkd(rx)) own = true; } catch (e) { warn(e); } }   /* patch PMADMIN (owner 12/17): the Owners already approved it for him to bid — no second approval */
   var p1 = rec.kind === 'P' ? Promise.resolve(assignJob(rec.id, est, own ? pm : '')) : assignLead(rec.id, est, own ? pm : '');
   return p1.then(function(x){ if (x) out.push(rec.kind === 'P' ? 'job' : 'lead'); return own ? false : pendPm(rec, pm); }).then(function(x){ if (x) out.push('pm-pending'); return out; });
 }
@@ -309318,10 +309558,12 @@ function paint(d, how){
   return box;
 }
 function close(){ var b = D.getElementById('gc-ai-day'); if (b) b.remove(); lsSet(shownKey(), AI.central(nowMs()).ymd); }
+/* __GC_PATCH_MYDAYADM__ */ /* an Owner / Admin (by ROLE) who is the PM / APM on an active job gets My day too */
+function adminPm(){ if (!ownerAdmin()) return false; var m = me(); try { return arr(crm().projects).some(function(p){ return p && p.deleted !== true && AI.myJob(p, m) && AI.isActive(p); }); } catch (e) { return false; } }
 /* the automatic look: a PM role, the window, a weekday, once a day */
 function check(why){
   if (!myEmail() || !arr(crm().projects).length || !role()) return Promise.resolve({ show: false, why: 'not ready' });
-  if (!isPm()) { LAST.why = 'not a PM role'; return Promise.resolve({ show: false, why: LAST.why }); }
+  if (!isPm() && !adminPm()) { LAST.why = 'not a PM role'; return Promise.resolve({ show: false, why: LAST.why }); }   /* patch MYDAYADM: + an admin who is the PM on a live job */
   if (!on('pm_my_day')) { LAST.why = 'switched off'; return Promise.resolve({ show: false, why: LAST.why }); }
   if (D.getElementById('gc-ai-day')) return Promise.resolve({ show: false, why: 'already open' });
   return cfg().then(function(c){
@@ -313896,7 +314138,7 @@ function atCreate(rec, kind, via){
     else if (mu && PT.isPmRole(mu)) {
       var c = PT.creditRule(o, { users: users(), creator: m.name, records: W._gcPmTrack ? W._gcPmTrack.records() : [], via: /appoint|sched/i.test(s(via)) ? 'appointment' : '' });
       if (c.source === 'self') { Object.assign(o, PT.pendingFields(m.name, c.why, c.rule, at)); o.createdByPm = m.name; o.createdByKind = o.createdByKind || 'pm'; if (kind === 'lead' && !s(o.pm)) o.pm = m.name; }
-      else Object.assign(o, PT.companyFields(c.why, at));
+      else { Object.assign(o, PT.companyFields(c.why, at)); if (kind === 'lead' && !s(o.pm)) { o.pm = m.name; o.createdByPm = m.name; o.holdSkip = true; } }   /* patch NOAUTO2: a PM's own entry is his to run (the credit stays GrayCo's) */
     } else Object.assign(o, PT.companyFields('GrayCo lead — entered by ' + m.name + ', who is not a PM', at));
     if (kind === 'lead' && W.GCLeadOriginUI) { try { o = W.GCLeadOriginUI.onCreate(o); } catch (e) {} }   /*LEADORIGIN*/
     o.createdBy = o.createdBy || m.name; o.leadSrcMade = s(via || kind) || 'made';
