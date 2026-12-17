@@ -131,7 +131,7 @@ var ROWS = [
   ['thank_you_queue', 'cust', 'C', 0, 0, 'page', 'Job-complete thank-you', 'Fully paid → thank-you + Google review link on ✅ Approvals (a TEXT; e-mail only when there is no cell); a person always approves it — never sent automatically. Only jobs paid off on / after the go-live cutoff. Commission unlocked flag.'],
   ['proposal_maker', 'cust', 'C', 0, 0, 'page', 'Proposal maker', 'In the background (after load, every 5 minutes, after an estimate is saved) makes the GrayCo proposal PDF for each finished estimate, stores it on the job (a bidding job if it has none) and puts ONE "Put proposal in customer portal + send" item on ✅ Approvals. Sends nothing by itself. OFF: nothing runs in the background; "📨 Send for approval now", uploads and 📤 Send estimate still make it.'],
   ['expense_job_autofill', 'rec', 'C', 0, 1, 'server', 'Put card charges on a job by PO in the memo', 'Owner 12/17 (CLOSEOUT2): ON — the server sweep (every 15 min, no browser timer) puts a card charge on no job whose memo carries exactly ONE job\'s PO on that job. Never twice, never a charge someone already put on a job by hand. Two POs or none → it waits in 🔗 Unmatched expenses.'],   /* patch CLOSEOUT2 */
-  ['supplier_po_drafts', 'rec', 'C', 0, 1, 'server', 'Supplier order drafts', 'Owner 12/17 (CLOSEOUT2): ON, no approval. When an estimate is finished or its job is signed, the server drafts the supplier material list — one DRAFT purchase order per supplier — from the material lines wherever they are (estimate items, the job\'s takeoff, plan builder materials). The drafts sit on the job\'s 🚚 Supplier orders. Nothing is e-mailed to a supplier and no ✅ Approvals card is made until a person taps 📨 Send on the draft (the supplier e-mail then waits on ✅ Approvals as before).'],   /* patch CLOSEOUT2 */
+  ['supplier_po_drafts', 'rec', 'C', 0, 1, 'server', 'Supplier order drafts', 'Owner 12/17 (CLOSEOUT2): ON, no approval. When an estimate is finished or its job is signed, the server drafts the supplier material list — one DRAFT purchase order per supplier — from the material lines wherever they are (estimate items, the job\'s takeoff, plan builder materials). The drafts sit on the job\'s 🚚 Supplier orders. Nothing is e-mailed to a supplier until a person taps 📨 Send on the draft; that tap e-mails the supplier right away with the PO PDF (no ✅ Approvals card; 7 PM–7 AM it goes at 7 AM) and the PO records who sent it.'],   /* patch CLOSEOUT2, CLOSEOUT2b */
   /* ── sub sends (A) ── */
   ['sub_schedule_texts', 'sub', 'A', 0, 1, 'server', 'Sub schedule texts', 'SCHEDREVIEW (owner 12/13): about 1 h before each start — ONLY to a sub who turned “Text me schedule reminders” on in their portal, and only once texting (Twilio) is set up; never 6 PM–7 AM, never in data-entry mode, STOP always wins. No evening text any more: the sub portal shows “📅 Tomorrow” instead.'],   /* patch SCHEDREVIEW */
   ['sub_firstday_text', 'sub', 'A', 0, 0, 'server', 'Sub first-day text', 'A sub’s first-day text with the portal link. SUBQUIET (owner 12/9): through 📬 Urgent for subs — portal-only unless “Schedule reminder” is ticked there.'],
@@ -205,7 +205,29 @@ function ranMerge(heldRow, key, nowIso){
   return out;
 }
 
-var API = { V: 1, KEY: KEY, HELD_KEY: HELD_KEY, GROUPS: GROUPS, LIST: LIST, BY: BY, valueOf: valueOf, defaults: defaults, before: before, all: all, heldMerge: heldMerge, ranMerge: ranMerge, parse: parse };
+/* patch CLOSEOUT2b: one-time, versioned owner-default changes applied to the STORED switches (a stored value beats a default, so a new
+   default alone changes nothing for a CRM that already saved its switches). Each runs exactly once: its flag (row[id]) is written with
+   it, and from then on whatever a person switches is kept — the pass never runs again. Add a new entry (new id) for a later decision. */
+var MIGRATIONS = [
+  { id: '_gcAutoMig_closeout1', why: 'Owner 12/17 (CLOSEOUT2): MS tax add, new photo projects → jobs, smart mark-paid, supplier PO drafts and expense job autofill ON; CompanyCam % sync removed',
+    set: { ms_tax_add: true, companycam_new_jobs: true, auto_mark_paid: true, supplier_po_drafts: true, expense_job_autofill: true }, drop: ['cc_pct_sync'] }
+];
+/* → { row (a copy, the pending passes applied), applied: [ids] }; a row that already has every flag comes back unchanged (applied []) */
+function migrate(row, nowIso){
+  var r = Object.assign({}, parse(row)), applied = [], at = nowIso || new Date().toISOString();
+  MIGRATIONS.forEach(function(m){
+    if (r[m.id]) return;
+    var log = Array.isArray(r._log) ? r._log.slice() : [];
+    Object.keys(m.set || {}).forEach(function(k){ if (!BY[k]) return; var was = valueOf(r, k); r[k] = m.set[k]; if (was !== m.set[k]) log.unshift({ key: k, on: m.set[k], by: 'owner defaults', byName: m.why, at: at, op: m.id }); });
+    (m.drop || []).forEach(function(k){ if (k in r) delete r[k]; });
+    r._log = log.slice(0, 200);
+    r[m.id] = { at: at, set: Object.keys(m.set || {}), drop: (m.drop || []).slice() };
+    applied.push(m.id);
+  });
+  return { row: r, applied: applied };
+}
+
+var API = { V: 1, KEY: KEY, HELD_KEY: HELD_KEY, GROUPS: GROUPS, LIST: LIST, BY: BY, valueOf: valueOf, defaults: defaults, before: before, all: all, heldMerge: heldMerge, ranMerge: ranMerge, parse: parse, MIGRATIONS: MIGRATIONS, migrate: migrate };
 
 /* ── server only (Netlify functions): read the switches, record "held" / "ran" ── */
 if (typeof module !== 'undefined' && module.exports) {
@@ -245,6 +267,16 @@ if (typeof module !== 'undefined' && module.exports) {
     return on;
   };
   API.row = function(fresh){ return readRow(fresh); };
+  /* patch CLOSEOUT2b: write the pending one-time passes (MIGRATIONS) to the stored row — once; called by the server sweep and the
+     automations function. Unreadable row → nothing written (tried again next time). */
+  API.migrateNow = async function(nowIso){
+    var cur; try { cur = await kv.get(KEY); } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
+    var m = migrate(cur, nowIso); if (!m.applied.length) return { ok: true, applied: [] };
+    try { await kv.put(KEY, m.row); } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
+    cache = { at: Date.now(), row: m.row, ok: true };
+    try { console.log('[automations] one-time owner defaults applied: ' + m.applied.join(', ')); } catch (e) {}
+    return { ok: true, applied: m.applied, row: m.row };
+  };
   /* "held: would have done N" — n = how many it would have done (null when unknown), sample = a few short labels */
   API.held = async function(key, n, sample){
     var now = new Date().toISOString();

@@ -162,6 +162,8 @@ function changed(before){ const now = snapshot(), out = []; Object.keys(now).for
 const LKV = () => { if (!bridge.tables.has('gc_lead_inbox_kv')) bridge.tables.set('gc_lead_inbox_kv', new Map()); return bridge.tables.get('gc_lead_inbox_kv'); };
 const lkv = k => { const r = LKV().get(k); return r ? r.value : undefined; };
 const ALL_OFF = {}; AUTO.LIST.forEach(a => { if (!a.fixed) ALL_OFF[a.key] = false; });
+/* CLOSEOUT2b: these rows stand for switches saved after the one-time owner-default pass (its flag is on the row), so the sweep leaves them as set */
+AUTO.MIGRATIONS.forEach(m => { ALL_OFF[m.id] = { at: '2026-12-17T00:00:00Z' }; });
 /* a scenario worth holding: a closed job with a door code, a waiting held lead, a sub schedule text due, a new CompanyCam project */
 function seedWork(){
   const projs = kv('projects') || []; const closed = (Array.isArray(projs) ? projs : []).find(p => p && /complete|closed/i.test(String(p.status || ''))) || { id: 'P2' };
@@ -198,7 +200,7 @@ let sn = sends(ext0);
 ok(!sn.length, 'all OFF: no e-mail, text, call or post went out', sn.slice(0, 5).map(x => x.host + x.p + ' ' + x.b.slice(0, 120)));
 ok(!bridge.EXT.slice(ext0).some(x => x.host === 'api.bls.gov' && false), '(the price update may READ the index to count — it writes nothing)');
 /* CompanyCam with the DEFAULTS (read / link ON, make new jobs OFF): the new project waits on the review list */
-setKv('gc_automations', { companycam_new_jobs: false }); setClock('2026-11-03T16:00:00Z'); reset(); { const s0 = snapshot(); await sched('companycam-sync');   /* CLOSEOUT2: making jobs is ON by default now — switched OFF here to see read / link alone */ const c2 = changed(s0).filter(BUSINESS).filter(k => !/^(gc_cc_review|gc_cc_sync_state|gc_cc_.*state|gc_cc_creator.*)$/.test(k));
+setKv('gc_automations', Object.assign({ companycam_new_jobs: false }, { _gcAutoMig_closeout1: { at: '2026-12-17T00:00:00Z' } })); setClock('2026-11-03T16:00:00Z'); reset(); { const s0 = snapshot(); await sched('companycam-sync');   /* CLOSEOUT2: making jobs is ON by default now — switched OFF here to see read / link alone */ const c2 = changed(s0).filter(BUSINESS).filter(k => !/^(gc_cc_review|gc_cc_sync_state|gc_cc_.*state|gc_cc_creator.*)$/.test(k));
   ok(!c2.some(k => /^projects/.test(k)), 'CompanyCam with the defaults: read / link runs, no job is made', c2); }
 setKv('gc_automations', ALL_OFF); reset();
 const held = kv('gc_auto_held') || {};

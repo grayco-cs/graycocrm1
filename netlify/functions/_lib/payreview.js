@@ -181,7 +181,8 @@ function withCompanyRule(versions){
 /* job pay structure (no confirmed contract): (billed − overhead % − costs) × split %, default 15 / 40, PAYABLE when the customer has paid
    (every client invoice paid and the contract fully billed) — being 100% complete is no longer required (owner 12/14, decision 7) */
 function jobStructure(o){
-  var revenue = n2(o.revenue), costs = n2(o.costs), oh = o.overhead != null && o.overhead !== '' ? n2(o.overhead) : 15, sp = o.split != null && o.split !== '' ? n2(o.split) : 40;
+  /* patch COMMDEF15 (owner 12/17): nothing saved → the company default — own leads (o.own) 15 % overhead / 50 % to the PM, GrayCo leads 15 / 40 */
+  var revenue = n2(o.revenue), costs = n2(o.costs), oh = o.overhead != null && o.overhead !== '' ? n2(o.overhead) : 15, sp = o.split != null && o.split !== '' ? n2(o.split) : (o.own === true ? 50 : 40);
   var profit = revenue - revenue * oh / 100 - costs, pay = r2(Math.max(0, profit * sp / 100));
   var ready = commissionPayable(o);
   return { pay: pay, profit: r2(profit), ready: ready, overhead: oh, split: sp,

@@ -7,6 +7,9 @@
 //   E. the closeout rules: only the money stops a closeout; the papers are ticks
 //   F. the page: applying a payment (part / full), an own-lead decision, a charge never moved; ✅ Close out job starts the commission and
 //      sends "job closed out"; the paid-in-full heartbeat no longer queues commission; the payment sheet; no page timers added
+//   G. (CLOSEOUT2b) 📨 Send on a draft PO e-mails the supplier directly — 1 e-mail, 0 approval cards; a draft alone → 0 e-mails
+//   H. (CLOSEOUT2b) the one-time owner-default pass on the stored switches — applied once, a person's later change kept
+//   I. (COMMDEF15) own leads default 15 % / 50 %; a saved per-PM rate (12.5) is kept; admin ⚙ labels "Uses company default" / "Own rate"
 import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
@@ -188,7 +191,7 @@ ok(AUTO.BY.closeout_autopilot.where === 'server' && AUTO.BY.auto_mark_paid.where
 /* companycam-sync: new projects become jobs when the switch is ON */
 {
   const src = fs.readFileSync(L('netlify/functions/companycam-sync.js'), 'utf8');
-  ok(/if \(!makeIds\[p\.id\] && autoNew\) d = \{ kind: 'new'/.test(src) && /AUTO\.isOn\('companycam_new_jobs'/.test(src), 'C16 CompanyCam sync: with the switch ON, a new unmatched project with a contact becomes a Bidding job (PM own lead — confirm)');
+  ok(/if \(!makeIds\[p\.id\] && autoNew( && !unlinkedByPerson)?\) d = \{ kind: 'new'/.test(src) && /AUTO\.isOn\('companycam_new_jobs'/.test(src), 'C16 CompanyCam sync: with the switch ON, a new unmatched project with a contact becomes a Bidding job (PM own lead — confirm)');
 }
 
 /* ── E. the closeout rules ── */
@@ -209,6 +212,120 @@ ok(papers.map(x => x.l).join('|') === 'Warranty certificate|Certificate of compl
 ok(PR.jobStage(job, paidNoPapers).k === 'work_done', 'E6 a paid job at 100 % reads "Work done" (not "waiting on" the papers)');
 
 /* ── F. the page ── */
+/* ── G. supplier PO: 📨 Send e-mails the supplier directly (no ✅ Approvals card) — CLOSEOUT2b ── */
+console.log('G. supplier PO send (no approval)');
+{
+  const PS = require(L('netlify/functions/_lib/po-send.js')), FN = require(L('netlify/functions/popaper.js'));
+  const job = { id: 'JP', name: 'Demo Warehouse Reroof', address: '9 Test Way, Memphis, TN 38103', autoPO: 'Q9001', pm: 'Demo PM', clientEmail: 'customer@example.test' };
+  const vendor = { id: 'VS', name: 'Demo Supply', orderEmail: 'orders@demosupply.example' };
+  const mkPo = (id, extra) => Object.assign({ id, pid: 'JP', poNo: 'Q9001-1', supplier: 'Demo Supply', supplierEmail: 'orders@demosupply.example', vendorId: 'VS', status: 'draft',
+    items: [{ desc: 'Shingles', qty: 30, unit: 'BDL', cost: 40 }], createdAt: '2026-12-17T15:00:00Z', by: 'CRM (signed estimate)' }, extra || {});
+  const kv = { gc_supplier_pos: [mkPo('PO_A'), mkPo('PO_B', { poNo: 'Q9001-2' }), mkPo('PO_C', { poNo: 'Q9001-3', supplierEmail: 'customer@example.test' })], vendors: [vendor], subs: [] };
+  const users = [{ email: 'pm@example.test', role: 'Project Manager', name: 'Demo PM' }, { email: 'mkt@example.test', role: 'Marketing', name: 'Demo Marketing' }];
+  const mails = [], cards = [];
+  const C = { AQ_KEY: 'gc_approval_queue', crmData: async () => ({ projects: [job], users }),
+    kvRead: async keys => { const o = {}; keys.forEach(k => { o[k] = JSON.parse(JSON.stringify(kv[k] == null ? null : kv[k])); }); return o; },
+    kvListUpdate: async (key, fn) => { const m = fn(JSON.parse(JSON.stringify(kv[key] || []))); if (!m || !m.list) return { ok: true, unchanged: true }; kv[key] = m.list; return { ok: true, list: m.list }; },
+    findProject: (d, pid) => (d.projects || []).find(p => p.id === pid) || null, pmOf: () => ({ name: 'Demo PM', email: 'pm@example.test' }),
+    approvalAction: async b => { cards.push(b); return { status: 200, out: { ok: true } }; } };
+  let mode = 'send';
+  /* the portal's approved-send, as far as the PO goes: po-send before (checks + PDF) → the e-mail → po-send after (PO sent, who) */
+  FN._t.D.core = () => C;
+  FN._t.D.send = async (item, now) => {
+    if (mode === 'paused') return { ok: false, pauseHeld: true, error: '✅ Approved — held until Jan 1 (data-entry mode)' };
+    const b = await PS.before(C, item); if (!b.ok) return b;
+    mails.push({ to: item.to, kind: item.kind, att: b.att && b.att.filename, by: item.approvals[0].by });
+    await PS.after(C, item, now, b); return { ok: true };
+  };
+  PS._D.store = async buf => ({ ref: 'sb:crm-files/' + 'b'.repeat(64) + '.pdf', sha256: 'b'.repeat(64), size: buf.length });
+  PS._D.company = () => ({ name: 'Demo Company', address: '1 Demo St', phone: '000', email: 'orders@example.test' });
+  const who = e => ({ ok: true, email: e, role: '', name: '' });
+  ok(mails.length === 0 && cards.length === 0, 'G1 a draft PO nobody sends → 0 e-mails, 0 approval cards');
+  await FN._t.act({ action: 'get', poId: 'PO_A' }, who('pm@example.test'));
+  ok(mails.length === 0, 'G2 opening the draft sends nothing', mails);
+  let r = await FN._t.act({ action: 'send', poId: 'PO_A' }, who('pm@example.test'));
+  const pa = kv.gc_supplier_pos.find(x => x.id === 'PO_A');
+  ok(r.ok && mails.length === 1 && cards.length === 0 && mails[0].to === 'orders@demosupply.example' && /\.pdf$/.test(mails[0].att || ''), 'G3 📨 Send → exactly 1 supplier e-mail (with the PO PDF), 0 approval cards', { r, mails, cards });
+  ok(pa.status === 'sent' && pa.sentBy === 'Demo PM' && pa.sentVia === 'send' && /^✅ Sent to Demo Supply/.test(pa.sentNote || '') && !pa.sendClaim && /^✅ Sent to Demo Supply/.test(r.msg), 'G4 recorded on the PO: sent, by the person who tapped, "✅ Sent to Demo Supply"', pa);
+  r = await FN._t.act({ action: 'send', poId: 'PO_A' }, who('pm@example.test'));
+  ok(r.ok && r.already && mails.length === 1, 'G5 a second tap never sends twice', { r, n: mails.length });
+  r = await FN._t.act({ action: 'send', poId: 'PO_B' }, who('mkt@example.test'));
+  ok(!r.ok && r.code === 403 && mails.length === 1, 'G6 by role: marketing cannot send a PO', r);
+  r = await FN._t.act({ action: 'send', poId: 'PO_C' }, who('pm@example.test'));
+  ok(!r.ok && mails.length === 1, 'G7 the customer\'s address is never a supplier → not sent', r);
+  mode = 'paused';
+  r = await FN._t.act({ action: 'send', poId: 'PO_B' }, who('pm@example.test'));
+  const pb = kv.gc_supplier_pos.find(x => x.id === 'PO_B');
+  ok(!r.ok && r.pauseHeld && mails.length === 1 && pb.status === 'draft' && !pb.sendClaim && /data-entry/.test(pb.lastSendError || ''), 'G8 the send guards still apply (data-entry mode held it): not sent, still a draft, can be sent later', { r, pb });
+  const pg = fs.readFileSync(L('netlify/functions/popaper.js'), 'utf8');
+  ok(/aqSendHold\(item, now\)/.test(pg) && /CQ\.run\('customer', go\)/.test(pg), 'G9 the same server send path as ✅ Approve (aqSendHold), with the 7 PM–7 AM hold (quiet hours → 7 AM)');
+  const sd = (HTML.match(/function sendDraftPo\(id\)\{[\s\S]*?\n\}/) || [''])[0];
+  ok(/action: 'send'/.test(sd) && !/queuePo/.test(sd) && /__GC_PATCH_CLOSEOUT2b__/.test(HTML) && /toast\(r\.ok \? r\.msg : r\.error/.test(HTML), 'G10 the page\'s 📨 Send calls the server send (no ✅ Approvals card) and shows "✅ Sent to …"', sd.slice(0, 300));
+  const pp = fs.readFileSync(L('netlify/functions/portal.js'), 'utf8');
+  ok(/s\(item\.kind\) === 'supplier_po'\) \{ poPaper = await require\('\.\/_lib\/po-send\.js'\)\.before/.test(pp), 'G11 supplier_po cards already waiting in ✅ Approvals still send when approved (unchanged)');
+  ok(/__GC_PATCH_CLOSEOUT2c__/.test(HTML) && /data-po="send">📨 Send to /.test(HTML) && /if \(a === 'send'\) \{ t\.disabled = true; return call\(\{ action: 'send'/.test(HTML) && /let card = false;/.test(pg) && /if \(false && email\)/.test(pg),
+    'G12 the 🚚 PO paper screen: a draft has 📨 Send to <supplier> (the same server send); ＋ New PO makes a draft only (no ✅ Approvals card)');
+}
+
+/* ── H. the one-time owner-default pass on the stored switches — CLOSEOUT2b ── */
+console.log('H. stored switches: one-time owner defaults');
+{
+  const A = require(L('netlify/functions/_lib/automations.js'));
+  const mem = { gc_automations: { ms_tax_add: false, companycam_new_jobs: false, auto_mark_paid: false, supplier_po_drafts: false, expense_job_autofill: false, cc_pct_sync: true, expense_autopost: false, commission_sweep: true, _log: [] } };
+  A._t.setStore({ get: async k => JSON.parse(JSON.stringify(mem[k] == null ? null : mem[k])), put: async (k, v) => { mem[k] = JSON.parse(JSON.stringify(v)); return true; } });
+  const KEYS5 = ['ms_tax_add', 'companycam_new_jobs', 'auto_mark_paid', 'supplier_po_drafts', 'expense_job_autofill'];
+  let m = await A.migrateNow('2026-12-17T18:00:00Z');
+  const row = mem.gc_automations;
+  ok(m.ok && m.applied.join() === '_gcAutoMig_closeout1' && KEYS5.every(k => row[k] === true) && !('cc_pct_sync' in row) && row._gcAutoMig_closeout1 && row._gcAutoMig_closeout1.at, 'H1 stored OFF values → the five owner defaults ON, cc_pct_sync removed, the flag written', row);
+  ok(row.expense_autopost === false && row.commission_sweep === true && row._log.filter(x => x.op === '_gcAutoMig_closeout1').length === 5, 'H2 nothing else changed; each change logged (by "owner defaults")', row._log);
+  ok(await A.isOn('ms_tax_add', { fresh: true, noRan: true }) && await A.isOn('auto_mark_paid', { fresh: true, noRan: true }), 'H3 the server reads them ON');
+  mem.gc_automations.ms_tax_add = false; mem.gc_automations.supplier_po_drafts = false;   /* a person switches two back off later */
+  m = await A.migrateNow('2026-12-18T18:00:00Z');
+  ok(m.ok && !m.applied.length && mem.gc_automations.ms_tax_add === false && mem.gc_automations.supplier_po_drafts === false && !(await A.isOn('ms_tax_add', { fresh: true, noRan: true })), 'H4 runs exactly once: a later change by a person is kept', mem.gc_automations);
+  const fresh = A.migrate(null, '2026-12-17T18:00:00Z');
+  ok(fresh.applied.length === 1 && KEYS5.every(k => A.valueOf(fresh.row, k)) && A.migrate(fresh.row).applied.length === 0, 'H5 an empty row gets the same, once');
+  const save = A.migrate({ ms_tax_add: false }, '2026-12-17T18:00:00Z').row; save.ms_tax_add = false;   /* the admin save path: the pass first, then the person's change */
+  ok(A.valueOf(save, 'ms_tax_add') === false && A.migrate(save).applied.length === 0, 'H6 an admin\'s save in the same moment wins over the pass');
+  const fnSrc = fs.readFileSync(L('netlify/functions/automations.js'), 'utf8'), sj = fs.readFileSync(L('netlify/functions/_lib/srvjobs.js'), 'utf8');
+  ok(/AUTO\.migrate\(await kvGet\(AUTO\.KEY\), now\)\.row/.test(fnSrc) && /const row0 = AUTO\.migrate\(await kvGet\(AUTO\.KEY\)/.test(fnSrc) && /AUTO\.migrateNow\(iso\)/.test(sj), 'H7 applied by the server sweep and the automations function (read and save)');
+  ok(HTML.includes("'_gcAutoMig_closeout1'") && HTML.includes(fs.readFileSync(L('netlify/functions/_lib/automations.js'), 'utf8').split('/* ── server only')[0].slice(-400)), 'H8 the page carries the same registry (word for word)');
+  A._t.setStore(null);
+}
+
+/* ── I. commission defaults — COMMDEF15 (owner 12/17: own leads 15 % / 50 % is the company default; 12.5 is one PM's own rate) ── */
+console.log('I. commission defaults (COMMDEF15)');
+{
+  const i0 = HTML.indexOf('COMMISSION ENGINE — per-PM structures'), a = HTML.lastIndexOf('<script>', i0), b = HTML.indexOf('</script>', i0);
+  const code = HTML.slice(a + 8, b);
+  const store = {}, shown = [];
+  const fakeEl = () => ({ style: {}, value: '', remove(){}, set innerHTML(v){ shown.push(v); }, get innerHTML(){ return shown[shown.length - 1] || ''; } });
+  const W = { localStorage: { getItem: k => store[k] == null ? null : store[k], setItem: (k, v) => { store[k] = String(v); } }, console: { log(){} },
+    document: { createElement: fakeEl, body: { appendChild(){} }, getElementById: () => fakeEl() }, setTimeout: () => 0, idbGet: async () => [], idbSet: async () => {} };
+  W.window = W; W.__GC_LIVE = (k, v) => v; W.__GC_NE = v => v;
+  W._crm = { users: [{ name: 'Demo New PM', role: 'PM' }, { name: 'Demo Own-Rate PM', role: 'Project Manager' }, { name: 'Demo Crew', role: 'Crew' }] };
+  store.gc_commission_structures = JSON.stringify({ 'Demo Own-Rate PM': { self: { overhead: 12.5, pmShare: 50 }, gray: { overhead: 15, pmShare: 40 }, insuranceThreshold: 350000, thresholdAppliesTo: 'insurance', minMargin: 0 } });
+  vm.runInNewContext(code, W);
+  const sNew = W._gcStructureFor('Demo New PM'), sOwn = W._gcStructureFor('Demo Own-Rate PM');
+  ok(sNew.self.overhead === 15 && sNew.self.pmShare === 50 && sNew.gray.overhead === 15 && sNew.gray.pmShare === 40, 'I1 a new PM with no saved structure → own leads 15 % / 50 %, GrayCo leads 15 % / 40 %', sNew);
+  ok(sOwn.self.overhead === 12.5 && sOwn.self.pmShare === 50, 'I2 a PM with a saved 12.5 structure keeps 12.5 (stored data untouched)', sOwn);
+  const c = W._gcCalcCommission({ pm: 'Demo New PM', source: 'self', revenue: 10000, expenses: 4000 });
+  ok(c.overheadPct === 15 && c.pmShare === 2250, 'I3 the calculation uses it: 50 % × (10,000 − 15 % − 4,000) = 2,250', { oh: c.overheadPct, pay: c.pmShare });
+  ok(W._gcCommissionRateKind('Demo New PM').label === 'Uses company default' && W._gcCommissionRateKind('Demo Own-Rate PM').label === 'Own rate', 'I4 "Uses company default" vs "Own rate", by the saved record');
+  await W._gcEditCommissionStructure('Demo Own-Rate PM');
+  const h = shown.filter(x => /Every PM’s rates/.test(x)).pop() || '';
+  ok(/data-cs-row="Demo New PM"[\s\S]*?15% \/ 50%[\s\S]*?Uses company default/.test(h) && /data-cs-row="Demo Own-Rate PM"[\s\S]*?12\.5% \/ 50%[\s\S]*?Own rate/.test(h) && !/data-cs-row="Demo Crew"/.test(h) && /id="_cs_def"/.test(h),
+    'I5 admin ⚙: every PM\'s rates with the label (by role — crew not listed), and "Use company default" for an own-rate PM', h.slice(0, 300));
+  const PR = require(L('netlify/functions/_lib/payreview.js'));
+  const jOwn = PR.jobStructure({ revenue: 10000, costs: 4000, own: true, allPaid: true, fullyBilled: true }), jStd = PR.jobStructure({ revenue: 10000, costs: 4000, allPaid: true, fullyBilled: true }), jSaved = PR.jobStructure({ revenue: 10000, costs: 4000, own: true, overhead: 12.5, split: 50, allPaid: true, fullyBilled: true });
+  ok(jOwn.overhead === 15 && jOwn.split === 50 && jStd.split === 40 && jSaved.overhead === 12.5, 'I6 payroll (payreview jobStructure): nothing saved → own leads 15 / 50, GrayCo 15 / 40; a saved 12.5 is kept', { jOwn, jStd, jSaved });
+  const PS2 = require(L('netlify/functions/_lib/payreview-srv.js'));
+  const sjs = PS2.structureJobs({ name: 'Demo New PM' }, { name: 'Demo New PM', email: 'newpm@example.test' }, { projects: [{ id: 'JO', name: 'Own lead job', pm: 'Demo New PM', commissionSource: 'self', contract: 10000 }, { id: 'JG', name: 'GrayCo lead job', pm: 'Demo New PM', commissionSource: 'company', contract: 10000 }],
+    invs: [{ id: 'IO', pid: 'JO', type: 'client', amt: 10000, status: 'paid', paidDate: '2026-12-10' }, { id: 'IG', pid: 'JG', type: 'client', amt: 10000, status: 'paid', paidDate: '2026-12-10' }], expenses: [] }, {});
+  const so = PR.jobStructure(sjs.find(x => x.id === 'JO')), sg = PR.jobStructure(sjs.find(x => x.id === 'JG'));
+  ok(so.split === 50 && so.overhead === 15 && sg.split === 40, 'I8 the server pay draft: a PM with nothing saved → own-lead job 15 / 50, GrayCo-lead job 15 / 40', { so, sg });
+  ok(!/ownOverhead!=null\?\w+\.ownOverhead:12\.5/.test(HTML) && /overhead: 15, pmShare: 50 \}, gray: \{ overhead: 15, pmShare: 40 \}/.test(HTML), 'I7 every "nothing saved" own-lead fallback on the page and the new-hire seed say 15');
+}
+
 console.log('F. the page');
 const pmc = fs.readFileSync(L('pmcloseout.js'), 'utf8');
 ok(/'✅ Close out job'/.test(pmc) && /gc:job-closed-out/.test(pmc) && /_gcQueueCommissionForJob\(pid, \{ turnedIn: day/.test(pmc), 'F1 pmcloseout.js: "✅ Close out job", starts the commission, sends gc:job-closed-out');
@@ -218,7 +335,7 @@ ok(!/setInterval\(tick, 120000\)/.test(HTML) && /window\._gcAutoMarkPaid = funct
 ok(/function closeout\(pid, paid\)\{\n  \/\* patch CLOSEOUT2[\s\S]{0,700}return Promise\.resolve\(null\);\n\}/.test(HTML) && fs.existsSync(L('tools/archive/closeout_autopilot_page.js')), 'F4 the closeout autopilot never completes / archives a job on the page (archived)');
 ok(/status: 'draft', needsSupplier: !g\.v\.email \|\| undefined/.test(HTML) && /return null;   \/\* patch CLOSEOUT2 \(owner 12\/17\): drafts only/.test(HTML) && /data-es="posend"/.test(HTML), 'F5 supplier orders: drafts only on the page too; 📨 Send is the person\'s tap');
 ok(/\[\]\.forEach\(function\(x\)\{\n    if \(s\(x\.pid\) \|\| x\.overhead/.test(HTML), 'F6 the page timer no longer moves card charges (the server sweep does)');
-ok(!/cc_pct_sync/.test(HTML.slice(HTML.indexOf('/* AUTOREG-BEGIN */'), HTML.indexOf('/* AUTOREG-END */')).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')), 'F7 the page registry has no cc_pct_sync switch');
+ok(!/\[\s*'cc_pct_sync'\s*,/.test(HTML.slice(HTML.indexOf('/* AUTOREG-BEGIN */'), HTML.indexOf('/* AUTOREG-END */')).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')), 'F7 the page registry has no cc_pct_sync switch (only the one-time pass that removes a stored value names it)');
 const am = HTML.indexOf('/* AUTOREG-BEGIN */\n'), ae = HTML.indexOf('/* AUTOREG-END */');
 ok(HTML.slice(am + '/* AUTOREG-BEGIN */\n'.length, ae) === fs.readFileSync(L('netlify/functions/_lib/automations.js'), 'utf8'), 'F8 index.html carries _lib/automations.js word for word');
 

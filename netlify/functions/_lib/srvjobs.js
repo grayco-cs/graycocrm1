@@ -586,6 +586,7 @@ async function run(opts){
   const now = D.now(), iso = new Date(now).toISOString(), AUTO = D.auto(), C = D.core();
   const L = ledgerOf(await D.kv.get(LEDGER).catch(function(){ return null; }));
   const res = { at: iso, jobs: {} };
+  if (typeof AUTO.migrateNow === 'function') { try { const mg = await AUTO.migrateNow(iso); if (mg && mg.applied && mg.applied.length) res.migrated = mg.applied; } catch (e) {} }   /* patch CLOSEOUT2b: one-time owner defaults */
   const only = opts.only ? [].concat(opts.only) : KEYS;
   let paused = null, data = null;
   for (const key of only) {
