@@ -120,7 +120,7 @@ async function kvPatch(key, list, again){
   if (o.ok) {
     stats.patches++; stats.patchRecs += d.changed.length; stats.patchBytes += res.sent;
     var svs = o.sv || {};
-    d.changed.forEach(function(r){ var nv = +svs[s(r.id)] || 0; b[s(r.id)] = { s: C.recSig(r), sv: nv, at: s(r.updatedAt) }; try { if (nv) r._sv = nv; } catch (e) {} });
+    d.changed.forEach(function(r){ var nv = +svs[s(r.id)] || 0; b[s(r.id)] = { s: C.recSig(r), c: C.contentSig(r), sv: nv, at: s(r.updatedAt) }; try { if (nv) r._sv = nv; } catch (e) {} });
     known[key] = C.listSig(list);
     return true;
   }
@@ -130,7 +130,7 @@ async function kvPatch(key, list, again){
     var next = list.slice();
     o.conflicts.forEach(function(c){
       var id = s(c.id), rc = c.rec || {};
-      b[id] = { s: C.recSig(rc), sv: +rc._sv || 0, at: s(rc.updatedAt) };
+      b[id] = { s: C.recSig(rc), c: C.contentSig(rc), sv: +rc._sv || 0, at: s(rc.updatedAt) };
       if (id in byId) next[byId[id]] = unionRec(key, rc, next[byId[id]]);
     });
     try { if (W.idbSet) await W.idbSet(key, next); } catch (e) {}

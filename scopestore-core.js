@@ -55,6 +55,14 @@ function recJSON(r){
   try { return JSON.stringify(o); } catch (e) { return 'x'; }
 }
 function recSig(r){ return sig(recJSON(r)); }
+/* the record without its save bookkeeping (when / by whom it was last saved): a copy that differs only there has nothing new to send */
+var BOOK = { _sv: 1, updatedAt: 1, updated_at: 1, savedAt: 1, updatedBy: 1, modified: 1, _ls: 1 };
+function contentSig(r){
+  if (!r || typeof r !== 'object') return recSig(r);
+  var ks = Object.keys(r).sort(), o = {};
+  for (var i = 0; i < ks.length; i++) if (!BOOK[ks[i]]) o[ks[i]] = r[ks[i]];
+  try { return sig(JSON.stringify(o)); } catch (e) { return 'x'; }
+}
 /* a list of records: order-free (sorted per-record fingerprints); anything else: its JSON */
 function listSig(v){
   if (typeof v === 'string') return 's' + sig(v);
@@ -237,14 +245,14 @@ function diff(base, list){
   var changed = [], seen = {}, removed = [];
   arr(list).forEach(function(r){
     if (!isRec(r)) return; var id = s(r.id); seen[id] = 1;
-    var b = base[id]; if (!b || b.s !== recSig(r)) changed.push(r);
+    var b = base[id]; if (!b || (b.s !== recSig(r) && (!b.c || b.c !== contentSig(r)))) changed.push(r);   /* a new stamp alone is not a change */
   });
   Object.keys(base || {}).forEach(function(id){ if (!seen[id]) removed.push(id); });
   return { changed: changed, removed: removed, same: !changed.length && !removed.length };
 }
 function baseOf(list){
   var m = {};
-  arr(list).forEach(function(r){ if (isRec(r)) m[s(r.id)] = { s: recSig(r), sv: +r._sv || 0, at: s(r.updatedAt) }; });
+  arr(list).forEach(function(r){ if (isRec(r)) m[s(r.id)] = { s: recSig(r), c: contentSig(r), sv: +r._sv || 0, at: s(r.updatedAt) }; });
   return m;
 }
 
@@ -365,7 +373,7 @@ function findIn(rows, q){
   return out.slice(0, 10);
 }
 
-return { sig: sig, recSig: recSig, listSig: listSig, KINDS: KINDS, kindOfKey: kindOfKey, keyOfKind: keyOfKind, explodedKeys: explodedKeys,
+return { sig: sig, recSig: recSig, contentSig: contentSig, listSig: listSig, KINDS: KINDS, kindOfKey: kindOfKey, keyOfKind: keyOfKind, explodedKeys: explodedKeys,
   patchable: patchable, PEOPLE_FIELDS: PEOPLE_FIELDS, peopleIndex: peopleIndex, ownWho: ownWho, explode: explode, stamp: stamp,
   isArchived: isArchived, cold: cold, derive: derive, isLSA: isLSA, jobActive: jobActive, isPhoto: isPhoto, MONEY_KEYS: MONEY_KEYS, CONTACT_KEYS: CONTACT_KEYS,
   queueCard: queueCard, isBid: isBid, scopeOf: scopeOf, canRead: canRead, clsOk: clsOk, rebuild: rebuild,
