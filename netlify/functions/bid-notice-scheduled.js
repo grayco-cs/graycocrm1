@@ -4,6 +4,6 @@
 'use strict';
 require('./_lib/pause').install();
 exports.handler = async function(){
-  try { const r = await require('./_lib/bidnotice.js').sweep(); return { statusCode: 200, body: JSON.stringify({ ok: true, ran: r.ran }) }; }
+  try { const r = await require('./subportal.js')._bidnocust.run(() => require('./_lib/bidnotice.js').sweep());   /* patch BIDNOCUST */ return { statusCode: 200, body: JSON.stringify({ ok: true, ran: r.ran }) }; }
   catch (e) { try { console.log('[bid-notice-scheduled] ' + String(e && e.message).slice(0, 200)); } catch (x) {} return { statusCode: 200, body: JSON.stringify({ ok: false }) }; }
 };

@@ -99,6 +99,7 @@ function subJobView(j, trades, planItems){
   delete v.psOffers; delete v.psOffer;   /* patch PSOFFER: an offer never rides on the job — only PSO().attach() adds THIS sub's own */
   delete v._po; delete v.poHistory; delete v.poNoMatch; delete v.poNoMatchBy; delete v.poNoMatchAt; delete v.crmProjectAuto; delete v.crmProjectAt; delete v.crmProjectBy; delete v.poAssignedAt;   /* patch BIDPO: staff only */
   delete v.nameSync; delete v.titleSetBy; delete v.titleSetVia;   /* patch BIDDUE: staff only */
+  delete v.crmProjectName; delete v.crmProjectId; delete v.crmLeadId; delete v.crmEstId;   /* patch BIDNOCUST: the CRM job's own name (LEADNAME: often the customer's) and its links are staff only */
   delete v.dueNotify; delete v.dueSetBy; delete v.dueSetVia; delete v.dueAutoAt;   /* patch BIDDUE: staff only (who moved the date, the 🔔 notify mark) */
   delete v.internalNotes; delete v.crmFileRefs; delete v.ourDue; delete v.ourDueTime;   /* patch PLANREQ-F: subs see only the sub due date */ if (!v.showOwnerGc) delete v.ownerGc;   /* patch PLANREQ-E: internal notes never; the owner / GC only when GrayCo ticks "show it" */
   if (v.siteWalk && typeof v.siteWalk === 'object') v.siteWalk = pick(v.siteWalk, ['date', 'time', 'location', 'mandatory']);   /* never the RSVP list */
@@ -4867,7 +4868,7 @@ async function bmLinkSignup(profile, inviteData){
 
 async function spHandler(event) {
   const headers = gcCors(event);
-  const J = function(code, body){ return { statusCode: code, headers: headers, body: JSON.stringify(body) }; };
+  const J = function(code, body){ const r = { statusCode: code, headers: headers, body: JSON.stringify(body) }; if (code < 300 && !event.__gcNcStaff) r._gcNc = true; return r; };   /* patch BIDNOCUST: anyone but GrayCo staff → the customer's name scrubbed (exports.handler) */
   if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers: headers, body: '' };
   { const sc = event.httpMethod === 'GET' && event.queryStringParameters ? s(event.queryStringParameters['signup-confirm']) : '';   /* SIGNUPVERIFY: the confirm link's page */
     if (sc) return { statusCode: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer' }, body: svPage(sc) }; }
@@ -4958,6 +4959,7 @@ async function spHandler(event) {
       return J(200, await clientError(body, event, id));
     }
     const who = await whoAmI(event);
+    if (who && who.isAdmin) event.__gcNcStaff = true; else event.__gcNcWho = who && who.profile ? { name: s(who.profile.name), company: s(who.profile.company), contact: s(who.profile.contactName || who.profile.contact) } : null;   /* patch BIDNOCUST */
     const ctx = {};
     if (action === 'client-errors') {   /* patch BIDSITEOK: read the log — GrayCo staff only */
       if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });
@@ -5191,9 +5193,43 @@ async function spHandler(event) {
   }
 }
 /* patch ERRDIGEST: the top-level wrapper — a 5xx or a throw is logged (serverError, kind 'server'); the answer is passed on unchanged */
+/* patch BIDNOCUST (owner 12/17, after LEADNAME — a job can be named "James Joyner"): a sub / supplier / stranger never gets the customer's name
+   from the bid site — every answer to anyone but GrayCo staff, and every e-mail / text this file sends to anyone but staff and the customer,
+   has the CRM customers' names replaced by the job's street, city (_lib/bidnocust.js on top of SUBNOCUST's _lib/subnocust.js) */
+function BNC(){ return require('./_lib/bidnocust.js'); }
+let bncCache = null;
+function bncD10(v){ const d = s(v).replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? d.slice(1) : d; }
+async function bncData(){
+  if (bncCache && Date.now() - bncCache.at < 30e3) return bncCache;
+  const d = await crmData();
+  let leads = [], customers = [], jobs = [];
+  try { const x = await kvRead(['leads', 'customers']); leads = arr(x.leads); customers = arr(x.customers); } catch (e) {}
+  try { jobs = (await listRows([eq('collection', 'jobs')])).map(function(r){ return r && r.data; }).filter(Boolean); } catch (e) {}
+  const custEmails = new Set(), custPhones = new Set(), staffPhones = new Set();
+  arr(d.projects).concat(leads, customers).forEach(function(p){
+    [p.email, p.clientEmail, p.customerEmail, p.homeownerEmail, p.email2].forEach(function(e){ e = low(e); if (e) custEmails.add(e); });
+    [p.phone, p.clientPhone, p.customerPhone, p.phone2, p.mobile, p.cell].forEach(function(v){ v = bncD10(v); if (v.length === 10) custPhones.add(v); }); });
+  arr(d.users).forEach(function(u){ [u.phone, u.cell, u.mobile, u.workPhone].forEach(function(v){ v = bncD10(v); if (v.length === 10) staffPhones.add(v); }); });
+  bncCache = { at: Date.now(), ents: BNC().entries({ projects: arr(d.projects), leads: leads, customers: customers, jobs: jobs }),
+    staff: arr(d.users).map(function(u){ return s(u && u.name); }).filter(Boolean), custEmails: custEmails, custPhones: custPhones, staffPhones: staffPhones };
+  return bncCache;
+}
+async function bncList(keep){ const c = await bncData(); return BNC().build(c.ents, c.staff.concat(arr(keep).length ? keep : [])); }
+async function bncGuard(){ const c = await bncData(); return { L: BNC().build(c.ents, c.staff), custEmails: c.custEmails, custPhones: c.custPhones, staffPhones: c.staffPhones }; }
+async function bncAnswer(res, event){
+  if (!res || !res._gcNc) return res;
+  delete res._gcNc;
+  if (event && event.__gcNcStaff) return res;
+  try {
+    const w = event && event.__gcNcWho, L = await bncList(w ? [w.name, w.company, w.contact].filter(Boolean) : []);
+    if (L && typeof res.body === 'string' && res.body.length) { const o = JSON.parse(res.body); res.body = JSON.stringify(BNC().scrub(o, L)); }
+  } catch (e) {}
+  return res;
+}
+exports._bidnocust = { run: function(fn){ return BNC().run(fn, bncGuard); }, fresh: function(){ bncCache = null; kvCache = null; }, list: bncList };
 exports.handler = async function (event) {
   let res;
-  try { res = await spHandler(event); }
+  try { res = await BNC().run(function(){ return spHandler(event); }, bncGuard); res = await bncAnswer(res, event); }
   catch (e) { let a = ''; try { a = s(JSON.parse((event && event.body) || '{}').action); } catch (x) {} await serverError('subportal', a, 500, e); throw e; }
   if (res && res.statusCode >= 500) {
     let a = ''; try { a = s(JSON.parse((event && event.body) || '{}').action); } catch (x) {}

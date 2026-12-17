@@ -2104,7 +2104,7 @@ function bhAction(event){
 }
 exports.handler = async function(event){
   let res;
-  try { res = await bhHandler(event); }
+  try { res = await require('./subportal.js')._bidnocust.run(() => bhHandler(event)); }   /* patch BIDNOCUST: an invite / notice e-mail or text to a sub never carries the customer's name */
   catch (e) { try { await require('./subportal.js')._errlog.serverError('bid-hub', bhAction(event), 500, e); } catch (x) {} throw e; }
   if (res && res.statusCode >= 500) {
     try { await require('./subportal.js')._errlog.serverError('bid-hub', bhAction(event), res.statusCode, (event && event.__gcSrvErr) || (() => { try { return { message: s(JSON.parse(res.body).error) }; } catch (x) { return null; } })()); } catch (x) {}

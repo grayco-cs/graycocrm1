@@ -35,10 +35,12 @@ function place(p){
   const a = SS().clean(addrOf(p), p, true).split(',').map(s).filter(Boolean);
   return a.slice(0, 2).join(', ');
 }
-function title(p){ try { const q = SS().job(p); return NC().title(q, { name: q.name }, null, null); } catch (e) { return place(p).split(',')[0] || 'Job'; } }
+function BNC(){ return require('./bidnocust.js'); }   /* patch BIDNOCUST: LEADNAME names a job after the customer — that name counts as the customer's */
+function title(p){ p = BNC().withPerson(p); try { const q = SS().job(p); const r = NC().title(q, { name: q.name }, null, null); return r.indexOf(' · ') < 0 ? (place(p) || r) : r; }   /* only the address left (the name WAS the customer) → street, city */ catch (e) { return place(p).split(',')[0] || 'Job'; } }
 
 /* the job's customer names → the job's address (subnocust), carrier / claim # out (subsafe), e-mail addresses out, money → refused */
 function safeNote(text, p){
+  p = BNC().withPerson(p);
   let t = s(text).replace(/\r/g, '');
   if (!t) return '';
   if (MONEY.test(t)) return '';

@@ -36,7 +36,7 @@ function unsubPage(tok, done, err){
     + '<p><a href="https://bids.grayco-cs.com/">Open the bid site</a></p></main></body></html>';
 }
 
-exports.handler = async function(event){
+async function bnHandler(event){
   event = event || {};
   const m = s(event.httpMethod).toUpperCase();
   if (m === 'OPTIONS') return { statusCode: 204, headers: JH, body: '' };
@@ -90,4 +90,5 @@ exports.handler = async function(event){
     return J(e.status || 500, { error: e.status ? e.message : 'Something went wrong — try again.' });
   }
 };
+exports.handler = function(event){ return require('./subportal.js')._bidnocust.run(() => bnHandler(event)); };   /* patch BIDNOCUST: a notice to bidders never carries the customer's name */
 exports._W = W;
