@@ -148,7 +148,7 @@ function post(pid, doc, items, o){
     var step = Promise.resolve();
     pids.forEach(function(P){
       step = step.then(function(){
-        var pj = proj(P) || job, sites = Cx.sitesFor(pj, all), jobSite = Cx.siteOfJob(pj, all), r = null;
+        var pj = proj(P) || job, hint = Cx.siteHint(items).concat(knownSites(pj)), sites = Cx.sitesFor(pj, all, hint), jobSite = Cx.siteOfJob(pj, all, hint), r = null;
         routed[P].forEach(function(it){ var st = s(it.site) || jobSite; if (st && sitesSeen.indexOf(st) < 0) sitesSeen.push(st); });
         return writeRows(function(base){
           var pl = Cx.plan(base, routed[P], Object.assign({}, dx, { pid: P }), { pid: P, hist: histAll(P), sites: sites, jobSite: jobSite, at: c0.at });
@@ -194,7 +194,7 @@ function post(pid, doc, items, o){
 /* the older unsigned schedule documents of the job / site → archived (off the portals); the newest stays */
 function supersedeInto(list, nd, out, c0){
   var Cx = C(), job = proj(nd.pid); if (!job) return;
-  var arch = Cx.supersede(list, nd, { sites: Cx.sitesFor(job, projects()) });
+  var arch = Cx.supersede(list, nd, { sites: Cx.sitesFor(job, projects(), knownSites(job, list)) });
   if (!arch.length) return;
   Cx.archiveDocs(list, arch, { at: c0.at, by: c0.by, how: 'post' }).forEach(function(d){ if (arch.some(function(a){ return a.id === d.id; })) out[d.id] = d; });
   nd.schedNew.archived = arch.map(function(a){ return a.id; });
@@ -361,18 +361,27 @@ function missingAct(rowId, remove, file){
 function dismiss(docId, pid){ return serial(function(){ return docsChange(function(list){ var o = {}, d = findDoc(list, docId); if (resOf(d, pid)) o[d.id] = setRes(d, pid, { seenBy: myName(), seenAt: nowIso() }); return o; }); }).then(function(){ paint(true); }); }
 
 /* ── 🧹 Tidy schedule documents (the job + its sibling jobs) ── */
+/* the site names this client's schedule papers and rows already carry (a client's jobs named only after their sites) */
+function knownSites(job, docs){
+  var out = [], ids = {}; if (!job) return out;
+  projects().forEach(function(p){ if (p && low(p.client) === low(job.client)) ids[String(p.id)] = 1; }); ids[String(job.id)] = 1;
+  var add = function(v){ v = s(v).trim(); if (v && v.length <= 60 && out.indexOf(v) < 0) out.push(v); };
+  arr(docs || (ST.docs ? mergeLocal(ST.docs) : docsLocal())).forEach(function(d){ if (d && ids[s(d.pid)] && d.schedNew && Array.isArray(d.schedNew.sites)) d.schedNew.sites.forEach(add); });
+  arr(crm().schedule).forEach(function(r){ if (r && ids[s(r.pid)] && r.site) add(r.site); });
+  return out;
+}
 function tidyPlan(pid){
   var job = proj(pid); if (!job) return { archive: [], keep: [], pids: [] };
-  var pids = C().siblings(job, projects()).map(function(p){ return String(p.id); });
-  var t = C().tidy(ST.docs ? mergeLocal(ST.docs) : docsLocal(), { pids: pids, projects: projects() }); t.pids = pids; return t;
+  var L = ST.docs ? mergeLocal(ST.docs) : docsLocal(), hint = knownSites(job, L), pids = C().siblings(job, projects(), hint).map(function(p){ return String(p.id); });
+  var t = C().tidy(L, { pids: pids, projects: projects(), hint: hint }); t.pids = pids; return t;
 }
 function tidyRun(pid){
   if (!canSee()) return Promise.resolve(null);
   var run = 'T' + Date.now().toString(36), c0 = ctx(pid), job = proj(pid);
   return serial(function(){
     return docsNow().then(function(list){
-      var pids = C().siblings(job, projects()).map(function(p){ return String(p.id); });
-      var t = C().tidy(list, { pids: pids, projects: projects() }); if (!t.archive.length) return { n: 0, run: run, list: [] };
+      var hint = knownSites(job, list), pids = C().siblings(job, projects(), hint).map(function(p){ return String(p.id); });
+      var t = C().tidy(list, { pids: pids, projects: projects(), hint: hint }); if (!t.archive.length) return { n: 0, run: run, list: [] };
       var next = C().archiveDocs(list, t.archive, { at: c0.at, by: c0.by, how: 'tidy', run: run }), ids = {}; t.archive.forEach(function(a){ ids[a.id] = 1; });
       ST.docs = next;
       return saveDocs(next, ids).then(function(){ ST.tidyRun = { run: run, pid: pid, list: t.archive, at: c0.at }; return { n: t.archive.length, run: run, list: t.archive }; });
@@ -423,7 +432,7 @@ function cardHtml(pid){
   var mine = docs.filter(function(d){ var x = resOf(d, pid); return x && d.deleted !== true && d.schedNew.state !== 'notsched' && (x.state === 'pending' || (s(x.at) >= weekAgo && !x.seenBy && x.state !== 'undone')); })
     .sort(function(a, b){ return s(resOf(b, pid).at).localeCompare(s(resOf(a, pid).at)); }).slice(0, 4);
   mine.forEach(function(d){
-    var x = resOf(d, pid), sn = d.schedNew, dated = C().fmt(sn.docDate), id = esc(d.id), P = esc(pid), jsite = proj(pid) ? C().siteOfJob(proj(pid), projects()) : '';
+    var x = resOf(d, pid), sn = d.schedNew, dated = C().fmt(sn.docDate), id = esc(d.id), P = esc(pid), jsite = proj(pid) ? C().siteOfJob(proj(pid), projects(), knownSites(proj(pid))) : '';
     if (x.state === 'pending') {
       h += '<div class="bx q" data-sn-doc="' + id + '"><div class="t">📅 Revised schedule ' + esc(d.name) + ' would change ' + plural(x.gated.length, 'contract date') + '</div><div class="mut">The contract schedule stays the schedule of record until someone approves. Dated ' + esc(dated) + '. Off the portals until approved.</div><ul>' +
         x.gated.map(function(g){ return '<li><b>' + esc(g.title) + '</b>' + (g.site && low(g.site) !== low(jsite) ? ' (' + esc(g.site) + ')' : '') + ': ' + esc(rng(g.from)) + ' → ' + esc(rng(g.to)) + (g.key ? ' · 🔑 key date' : '') + '</li>'; }).join('') + '</ul>' +

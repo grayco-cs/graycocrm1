@@ -60,6 +60,27 @@ const PJ = [{ id: 'PA', name: 'Demo Agency - Center A', client: 'Demo Agency' },
   ok(r.PA.length === 2 && r.PB.length === 1 && r.PB[0].s === '2027-01-18' && r.PA.some(x => x.t === 'Roofing'), 'a Center B row in a file posted on Center A goes to the Center B job; a row with no site stays', r);
 }
 
+console.log('3b. sibling jobs named site first ("<Center> - <Base>") or only by the client');
+{
+  const HS = [{ id: 'H1', name: 'Brinkley - CDI', client: 'Head Start' }, { id: 'H2', name: 'Des Arc - CDI', client: 'Head Start' }, { id: 'H3', name: 'Clarendon - CDI', client: 'Head Start' },
+    { id: 'H4', name: 'Kitchen - CDI', client: 'Other Client' }, { id: 'H5', name: 'Brinkley - Roof', client: 'Head Start' }];
+  const sib = C.siblings(HS[0], HS).map(p => p.id).sort();
+  ok(JSON.stringify(sib) === '["H1","H2","H3"]', '"Brinkley - CDI" / "Des Arc - CDI" / "Clarendon - CDI": siblings (same client, shared "CDI"); another client\'s "… - CDI" is not', sib);
+  ok(C.siteOfJob(HS[1], HS) === 'Des Arc' && JSON.stringify(C.sitesFor(HS[0], HS).sort()) === '["Brinkley","Clarendon","Des Arc"]', 'the center is the part BEFORE " - "', C.sitesFor(HS[0], HS));
+  const BS = [{ id: 'B1', name: 'Head Start - Brinkley', client: 'Head Start' }, { id: 'B2', name: 'Head Start - Des Arc', client: 'Head Start' }];
+  ok(C.siteOfJob(BS[0], BS) === 'Brinkley' && C.siblings(BS[1], BS).length === 2, '"<Base> - <Center>" still works');
+  const r = C.route([{ t: 'Framing', s: '2027-01-11', site: 'Brinkley Head Start' }, { t: 'Framing', s: '2027-01-18', site: 'Des Arc Head Start' }, { t: 'Roofing', s: '2027-02-01', sec: 'CLARENDON' }], HS[0], HS);
+  ok(r.H1.length === 1 && r.H2 && r.H2.length === 1 && r.H3 && r.H3.length === 1 && r.H2[0].site === 'Des Arc', 'a combined schedule posted on Brinkley - CDI: each center\'s rows go to its job', r);
+  const CO = [{ id: 'C1', name: 'Brinkley Center Renovation', client: 'Head Start' }, { id: 'C2', name: 'Des Arc Center Renovation', client: 'Head Start' }, { id: 'C3', name: 'Brinkley Kitchen', client: 'Other Client' }];
+  ok(C.siblings(CO[0], CO).length === 1, 'no shared part and no schedule sites: not grouped');
+  const r2 = C.route([{ t: 'Framing', s: '2027-01-11', site: 'Brinkley' }, { t: 'Framing', s: '2027-01-18', site: 'Des Arc' }], CO[0], CO);
+  ok(r2.C1.length === 1 && r2.C2 && r2.C2.length === 1 && !r2.C3 && JSON.stringify(C.siblings(CO[0], CO, ['Brinkley', 'Des Arc']).map(p => p.id)) === '["C1","C2"]', 'client alone: the job names hold the schedule\'s site names → grouped (never another client\'s job)', r2);
+  const D = [{ id: 'k1', pid: 'H1', name: 'Brinkley Schedule.pdf', uploadedAt: '2026-11-01T10:00:00Z', portalShare: true }, { id: 'k2', pid: 'H1', name: 'Brinkley Schedule Rev 2.pdf', uploadedAt: '2026-12-10T10:00:00Z', portalShare: true },
+    { id: 'k3', pid: 'H2', name: 'Des Arc Schedule.pdf', uploadedAt: '2026-11-01T10:00:00Z', portalShare: true }, { id: 'k4', pid: 'H2', name: 'Des Arc Schedule Rev 1.pdf', uploadedAt: '2026-12-11T10:00:00Z', portalShare: true }];
+  const td = C.tidy(D, { pids: C.siblings(HS[0], HS).map(p => p.id), projects: HS });
+  ok(JSON.stringify(td.archive.map(a => a.id).sort()) === '["k1","k3"]', '🧹 Tidy across "<Center> - CDI" jobs: the older paper of each center archived, the newest kept', td.archive);
+}
+
 console.log('4. hand rows + a document');
 const AT1 = '2026-12-10T15:00:00.000Z', AT2 = '2026-12-16T15:00:00.000Z';
 const HAND = [{ id: 'h1', pid: 'PX', title: 'Demo', date: '2027-01-04', endDateSch: '2027-01-05', by: 'Demo PM', createdAt: '2026-12-01T10:00:00Z' },

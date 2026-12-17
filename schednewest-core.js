@@ -105,22 +105,42 @@ function schedSection(text){
 }
 
 /* ── sites (Head Start: one job per center, or one job with several centers) ── */
-function jobBase(n){ var m = /^(.*?)\s+[-–—]\s+([^-–—]+)$/.exec(s(n)); return m ? { base: m[1].trim(), site: m[2].trim() } : { base: s(n), site: '' }; }
-function siblings(job, projects){
+/* sibling jobs: one client's jobs whose names share a common part on either side of " - " —
+   "Head Start - Brinkley" / "Head Start - Des Arc" (site last) or "Brinkley - CDI" / "Des Arc - CDI" (site first).
+   No shared part: the client's jobs whose names hold a site the schedule names (hint). → [{ p, site }] */
+function nameParts(n){ return s(n).split(/\s+[-\u2013\u2014]\s+/).map(function(x){ return x.trim(); }).filter(Boolean); }
+function nameSplits(n){ var P = nameParts(n), out = []; for (var i = 1; i < P.length; i++) out.push({ left: P.slice(0, i).join(' - '), right: P.slice(i).join(' - ') }); return out; }
+function group(job, projects, hint){
   if (!job) return [];
-  var b = jobBase(job.name); if (!b.site) return [job];
-  var out = arr(projects).filter(function(p){ var q = jobBase(p.name); return q.site && low(q.base) === low(b.base) && low(p.client) === low(job.client); });
-  return out.length ? out : [job];
+  var peers = arr(projects).filter(function(p){ return p && low(p.client) === low(job.client); });
+  if (!peers.some(function(p){ return s(p.id) === s(job.id); })) peers.push(job);
+  var best = null;
+  nameSplits(job.name).forEach(function(sp){
+    ['last', 'first'].forEach(function(o){
+      var base = low(o === 'last' ? sp.left : sp.right), mem = [];
+      peers.forEach(function(p){ var hit = nameSplits(p.name).filter(function(q){ return low(o === 'last' ? q.left : q.right) === base; })[0]; if (hit) mem.push({ p: p, site: o === 'last' ? hit.right : hit.left }); });
+      if (mem.length >= 2 && (!best || mem.length > best.length)) best = mem;
+    });
+  });
+  if (best) return best;
+  var names = []; (Array.isArray(hint) ? hint : []).forEach(function(h){ h = s(h).trim(); if (h && names.indexOf(h) < 0) names.push(h); });
+  if (names.length && low(job.client)) {
+    var mem2 = []; peers.forEach(function(p){ var st = findSite(s(p.name), names); if (st) mem2.push({ p: p, site: st }); });
+    if (mem2.length >= 2 && mem2.some(function(m){ return s(m.p.id) === s(job.id); })) return mem2;
+  }
+  return [{ p: job, site: '' }];
 }
-function siteOfJob(job, projects){ var sb = siblings(job, projects); return sb.length > 1 ? jobBase(job.name).site : ''; }
-function sitesFor(job, projects){ var out = []; siblings(job, projects).forEach(function(p){ var st = siteOfJob(p, projects); if (st && out.indexOf(st) < 0) out.push(st); }); return out; }
+function siblings(job, projects, hint){ return group(job, projects, hint).map(function(m){ return m.p; }); }
+function siteOfJob(job, projects, hint){ var g = group(job, projects, hint); if (g.length < 2) return ''; var m = g.filter(function(x){ return s(x.p.id) === s(job.id); })[0]; return m ? m.site : ''; }
+function sitesFor(job, projects, hint){ var out = []; group(job, projects, hint).forEach(function(m){ if (m.site && out.indexOf(m.site) < 0) out.push(m.site); }); return out.length > 1 ? out : []; }
+function siteHint(items){ var out = []; arr(items).forEach(function(it){ [it && it.site, it && it.sec].forEach(function(v){ v = s(v).trim(); if (v && v.length <= 60 && out.indexOf(v) < 0) out.push(v); }); }); return out; }
 function sw(t){ return ' ' + low(t).replace(/[^a-z0-9]+/g, ' ').trim() + ' '; }
 function findSite(t, sites){ var w = sw(t), best = ''; arr(sites.map(function(x){ return { x: x }; })).forEach(function(o){ var k = sw(o.x); if (k.trim() && w.indexOf(k) >= 0 && k.length > best.length) best = o.x; }); return best; }
 function siteOf(it, sites){ sites = sites || []; return findSite(s(it.site), sites) || findSite(s(it.sec), sites) || findSite(s(it.t || it.title), sites) || ''; }
 /* the items of a file posted on a job → per job (a row naming a sibling job's site goes to that job) */
 function route(items, job, projects){
-  var sb = siblings(job, projects), sites = sitesFor(job, projects), out = {}, bySite = {};
-  sb.forEach(function(p){ var st = siteOfJob(p, projects); if (st) bySite[low(st)] = String(p.id); });
+  var hint = siteHint(items), g = group(job, projects, hint), sites = sitesFor(job, projects, hint), out = {}, bySite = {};
+  if (g.length > 1) g.forEach(function(m){ if (m.site) bySite[low(m.site)] = String(m.p.id); });
   out[String(job.id)] = [];
   arr(items).forEach(function(it){ var st = siteOf(it, sites), pid = st && bySite[low(st)] ? bySite[low(st)] : String(job.id); (out[pid] = out[pid] || []).push(Object.assign({}, it, { site: st || s(it.site) })); });
   return out;
@@ -294,8 +314,8 @@ function tidy(docs, opt){
   var pids = (opt.pids || []).map(String), projects = opt.projects || [], groups = {}, out = { archive: [], keep: [] };
   arr(docs).forEach(function(d){
     if (pids.indexOf(s(d.pid)) < 0 || d.docArchived === true || !isSchedDoc(d)) return;
-    var job = arr(projects).filter(function(p){ return s(p.id) === s(d.pid); })[0], sites = job ? sitesFor(job, projects) : [];
-    var ds = docSites(d, sites), k = s(d.pid) + '|' + (ds.length ? ds.slice().sort().join(',') : (job ? siteOfJob(job, projects) : '')) + '|' + (isFull(d.name) ? 'full' : 'la');
+    var job = arr(projects).filter(function(p){ return s(p.id) === s(d.pid); })[0], sites = job ? sitesFor(job, projects, opt.hint) : [];
+    var ds = docSites(d, sites), k = s(d.pid) + '|' + (ds.length ? ds.slice().sort().join(',') : (job ? siteOfJob(job, projects, opt.hint) : '')) + '|' + (isFull(d.name) ? 'full' : 'la');
     (groups[k] = groups[k] || []).push(d);
   });
   Object.keys(groups).forEach(function(k){
@@ -315,7 +335,7 @@ function archiveDocs(docs, list, o){
   });
 }
 
-return { docDate: docDate, isFull: isFull, isSchedName: isSchedName, isContractDoc: isContractDoc, signedDoc: signedDoc, schedSection: schedSection, siblings: siblings, siteOfJob: siteOfJob, sitesFor: sitesFor,
+return { docDate: docDate, isFull: isFull, isSchedName: isSchedName, isContractDoc: isContractDoc, signedDoc: signedDoc, schedSection: schedSection, siblings: siblings, group: group, siteHint: siteHint, siteOfJob: siteOfJob, sitesFor: sitesFor,
   siteOf: siteOf, findSite: findSite, route: route, norm: norm, isKeyItem: isKeyItem, rowMeta: rowMeta, isDocRow: isDocRow, live: live, plan: plan, apply: apply, approve: approve, undo: undo, isSchedDoc: isSchedDoc,
   docSites: docSites, dateOfDoc: dateOfDoc, supersede: supersede, tidy: tidy, archiveDocs: archiveDocs, fmt: fmt, startOf: startOf, endOf: endOf, isMissing: isMissing };
 });

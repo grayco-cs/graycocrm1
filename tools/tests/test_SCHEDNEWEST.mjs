@@ -197,6 +197,11 @@ try {
   let CS = [];
   for (let i = 0; i < 30; i++) { CS = H.cget('schedule') || []; if ((CS.find(r => r.pid === 'PA' && r.title === 'Framing') || {}).date === '2027-01-18') break; await H.sleep(1000); }
   ok((CS.find(r => r.pid === 'PA' && r.title === 'Framing') || {}).date === '2027-01-18', 'the ONE schedule in the cloud has the approved dates (the portals read it)');
+  /* the entries this step logs are saved to the cloud history (gc_sched_history) like every other change */
+  const histC = () => { let v = H.cget('gc_sched_history'); if (typeof v === 'string') try { v = JSON.parse(v); } catch (e) {} return Array.isArray(v) ? v : []; };
+  let CH = [];
+  for (let i = 0; i < 30; i++) { CH = histC(); if (CH.some(e => e.pid === 'PA' && e.how === 'approval' && e.kind === 'decision') && CH.some(e => e.how === 'document')) break; await H.sleep(1000); }
+  ok(CH.some(e => e.pid === 'PA' && e.how === 'approval' && e.kind === 'decision' && /approved the revised schedule/.test(e.text)) && CH.some(e => e.how === 'document' && e.pid === 'PX'), 'the schedule-document entries (document changes + the approval) are in the cloud history (gc_sched_history)', CH.map(e => e.pid + ':' + e.how + ':' + e.kind).slice(-20));
   const sent = a.fn.slice(fn0).filter(x => x.method !== 'GET' && /mail|sms|text|comms|portal-sign|resend|invite/i.test(x.name) && !/^(list|view|status)$/.test(String(x.body && x.body.action))).map(x => x.name + ' ' + JSON.stringify(x.body).slice(0, 160));
   ok(!sent.length, 'nothing is sent to customers or subs', sent);
   ok(!a.dialogs.filter(d => !/What is this document\?/.test(String(d && (d.message || d.text || d)))).length, 'no alert / confirm / prompt', a.dialogs);
