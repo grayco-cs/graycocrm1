@@ -24,6 +24,7 @@ try {
   const files = fs.readdirSync(path.join(o1, 'gcb')).filter(f => /\.js$/.test(f)).sort();
   ok(page === fs.readFileSync(path.join(o2, 'index.html'), 'utf8') && JSON.stringify(files) === JSON.stringify(fs.readdirSync(path.join(o2, 'gcb')).filter(f => /\.js$/.test(f)).sort()), 'deterministic: two runs give the same page and the same file names (' + files.length + ' files)');
   ok(files.every(f => fs.readFileSync(path.join(o1, 'gcb', f), 'utf8') === fs.readFileSync(path.join(o2, 'gcb', f), 'utf8')), 'the same bytes in every file');
+  fs.rmSync(o2, { recursive: true, force: true });   /* each extra build goes as soon as it is checked (disk) */
   /* put the markup back */
   let back = page.replace(/<script id="gc-gcb-loader">[\s\S]*?<\/script>\n/, '').replace(/<script id="gc-late-gate">[\s\S]*?<\/script>\n/, '');
   let bad = 0;
@@ -48,7 +49,7 @@ try {
   ok(page.indexOf('var BUILD_ID = "' + ver + '"') >= 0 && (page.match(new RegExp(ver.replace(/\./g, '\\.'), 'g')) || []).length >= 3, 'the page itself names the build (= version.txt) in its 3 places');
   for (const id of ['gc-patch-bootwatch', 'gc-patch-lsguard', 'gc-patch-bootsafe', 'gc-patch-boot-cover', 'gc-patch-regfix-stalegate', 'gc-bw-late'])
     if (src.indexOf('id="' + id + '"') >= 0) ok(page.indexOf('id="' + id + '"') >= 0, 'the early guard ' + id + ' stays in the page itself');
-  ok(page.indexOf('<script id="gc-gcb-loader">') < page.indexOf('<script src="/gcb/') && page.indexOf('id="gc-patch-phoneperf-early"') < page.indexOf('<script id="gc-gcb-loader">'), 'the loader comes after the first early guard and before the first file');
+  ok(page.indexOf('<script id="gc-gcb-loader">') < page.indexOf('<script src="/gcb/') && (() => { const g = /<script id="(gc-(patch-)?[a-z0-9-]+)">/.exec(page); return !!g && g[1] !== 'gc-gcb-loader' && /^gc-(patch-)?(phoneperf-early|fieldwatch|lsguard|bootwatch|fieldboot)/.test(g[1]); })(), 'the loader comes after the first early guard (the first script in the page) and before the first file');
   /* patch LATEBOOT ("run after first paint", OFF by default): the gate sits in the page at the start-up boundary, the hold in the loader */
   const gi0 = page.indexOf('<script id="gc-late-gate">'), loaderTxt = (/<script id="gc-gcb-loader">[\s\S]*?<\/script>\n/.exec(page) || [''])[0];
   ok(gi0 > 0 && page.indexOf('<script id="gc-late-gate">', gi0 + 1) < 0 && page.indexOf(fs.readFileSync(path.join(repo, 'tools/lateboot_gate.js'), 'utf8')) === gi0 + '<script id="gc-late-gate">\n'.length, 'LATEBOOT: the gate is in the page itself, once (tools/lateboot_gate.js as is)');
@@ -59,9 +60,8 @@ try {
     ok(['gc-patch-bootwatch', 'gc-patch-lsguard', 'gc-patch-bootsafe', 'gc-patch-boot-cover', 'gc-patch-regfix-stalegate', 'gc-gcb-loader'].every(id => page.indexOf('id="' + id + '"') < 0 || page.indexOf('id="' + id + '"') < gi0) && page.indexOf('var BUILD_ID = "') < gi0, 'LATEBOOT: every early guard and the build id run before the boundary'); }
   ok(loaderTxt.indexOf('var W = window, on = false;') > 0 && loaderTxt.indexOf('__GC_LATE_DEFAULT__') < 0, 'LATEBOOT: OFF by default (the hold in the loader starts with on = false)');
   { const o3 = path.join(tmp, 'o3'), o4 = path.join(tmp, 'o4');
-    const r3 = (() => { try { return execFileSync('node', [path.join(repo, 'tools/build_split.mjs'), '--out', o3], { cwd: repo, encoding: 'utf8', env: Object.assign({}, process.env, { GC_LATE_DEFAULT: '1' }), stdio: ['ignore', 'pipe', 'pipe'] }), 0; } catch (e) { return 1; } })();
-    const r4 = (() => { try { return execFileSync('node', [path.join(repo, 'tools/build_split.mjs'), '--out', o4], { cwd: repo, encoding: 'utf8', env: Object.assign({}, process.env, { GC_LATE: '0' }), stdio: ['ignore', 'pipe', 'pipe'] }), 0; } catch (e) { return 1; } })();
-    const p3 = r3 === 0 ? fs.readFileSync(path.join(o3, 'index.html'), 'utf8') : '', p4 = r4 === 0 ? fs.readFileSync(path.join(o4, 'index.html'), 'utf8') : '';
+    const bo = (o, env) => { try { execFileSync('node', [path.join(repo, 'tools/build_split.mjs'), '--out', o], { cwd: repo, encoding: 'utf8', env: Object.assign({}, process.env, env), stdio: ['ignore', 'pipe', 'pipe'] }); return fs.readFileSync(path.join(o, 'index.html'), 'utf8'); } catch (e) { return ''; } finally { fs.rmSync(o, { recursive: true, force: true }); } };
+    const p3 = bo(o3, { GC_LATE_DEFAULT: '1' }), p4 = bo(o4, { GC_LATE: '0' });   /* one at a time, each removed once read (disk) */
     ok(p3.indexOf('var W = window, on = true;') > 0 && p3.replace('var W = window, on = true;', 'var W = window, on = false;') === page, 'LATEBOOT: GC_LATE_DEFAULT=1 turns it on by default and changes nothing else');
     ok(p4 && p4.indexOf('gc-late-gate') < 0 && p4.indexOf('__gcLate') < 0, 'LATEBOOT: GC_LATE=0 builds without it'); }
   { /* the hold (in a bare window): OFF passes everything; ON holds the cloud and the functions, in order, until release; the page's own files and sign-in pass */
