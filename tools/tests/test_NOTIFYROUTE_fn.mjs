@@ -55,7 +55,8 @@ const reset = () => { SET = null; delete TOLD.v; R._reset(); PREFS_OFF = []; MAI
     warranty: [EM.pm, EM.est], portal_message: [EM.pm, EM.est], selection: [EM.pm, EM.est], signature: [EM.pm, EM.est], planroom: [EM.off], hiring_resume: [EM.o2],
     report_owner_weekly: [EM.o1], report_scheduled: [EM.o1], report_health: [EM.o1], report_price_index: [EM.o1], report_marketing: [EM.o1],
     emergency: [], approval_owner: [], planning_scan: [], job_assigned: [], admin_post: [], prebid: [], big_money: [EM.o2],
-    portal_problem: [EM.o1]   /* patch PWROUTE (owner 12/16: portal / bid site errors → Owner 1 only) */
+    portal_problem: [EM.o1],   /* patch PWROUTE (owner 12/16: portal / bid site errors → Owner 1 only) */
+    sync_problem: [EM.o2]   /* patch LOCALSAFE: the Owners (Owner 2's mailbox is read by Owner 1 — one copy) */
   };
   const table = {};
   R.KINDS.forEach(k => { const r = R.route(k.id, Object.assign({}, ctx, { amount: 9000 })); table[k.id] = r.label + ' → ' + r.to.join(','); ok(JSON.stringify(r.to) === JSON.stringify(exp[k.id]), k.id + ' → ' + r.label + (r.to.length ? '' : ' (nobody by e-mail now)'), r); });
@@ -84,7 +85,7 @@ const reset = () => { SET = null; delete TOLD.v; R._reset(); PREFS_OFF = []; MAI
 
   console.log('2. the Owners: nothing by e-mail / push except emergency (unchanged), the owner-approval digest and big money');
   const ownerKinds = R.KINDS.filter(k => { const r = R.route(k.id, Object.assign({}, ctx, { amount: 100 })); return r.to.some(e => e === EM.o1 || e === EM.o2) || r.push.some(e => e === EM.o1 || e === EM.o2); }).map(k => k.id);
-  ok(ownerKinds.every(k => /^report_/.test(k) || k === 'hiring_resume' || k === 'portal_problem' /* PWROUTE: portal errors → Owner 1 */) && ownerKinds.filter(k => /^report_/.test(k)).length === 5, 'below the big-money amount: an Owner is only on the report e-mails (Owner 1) and the in-CRM résumé notice (owner 12/9: résumés → Owner 2)', ownerKinds);
+  ok(ownerKinds.every(k => /^report_/.test(k) || k === 'hiring_resume' || k === 'portal_problem' /* PWROUTE: portal errors → Owner 1 */ || k === 'sync_problem' /* LOCALSAFE (owner 12/17): "I get an alert if it isn't saving to cloud" */) && ownerKinds.filter(k => /^report_/.test(k)).length === 5, 'below the big-money amount: an Owner is only on the report e-mails (Owner 1) and the in-CRM résumé notice (owner 12/9: résumés → Owner 2)', ownerKinds);
   ok(R.KINDS.filter(k => /^report_/.test(k.id)).every(k => { const r = R.route(k.id, ctx); return r.to.join() === EM.o1 && r.push.join() === EM.o1; }), 'reports → Owner 1 only (Owner 2 reads them in the CRM)');
   ok(R.route('emergency', Object.assign({ keep: [EM.o1, EM.off] }, ctx)).target === 'keep' && R.route('emergency', Object.assign({ keep: [EM.o1, EM.off] }, ctx)).to.length === 2, 'emergency: the current emergency routing (keep), not changeable', R.route('emergency', Object.assign({ keep: [EM.o1, EM.off] }, ctx)));
   ok(R.clean({ targets: { emergency: 'crm' } }).targets.emergency === undefined, 'an emergency target cannot be changed from the settings');

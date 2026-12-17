@@ -124,7 +124,7 @@ ok(x.ok && x.po.statusNow === 'confirmed', 'mark confirmed');
 x = await FN._t.act({ action: 'receive', poId: 'PO_E1_test', lines: [{ i: 0, qty: 120 }] }, who('pm@grayco.test'));
 ok(x.ok && x.state === 'partial', 'received from the phone → partly delivered');
 x = await FN._t.act({ action: 'create', pid: 'J1', source: 'estimate', estimateId: 'E1', vendorId: 'V1' }, who('pm@grayco.test'));
-ok(x.ok && x.po.paperNo === 'Q4821-4' && C.queued.length === 1 && C.queued[0].kind === 'supplier_po', 'new PO from the estimate: next unused number (void -3 counted), Approvals card queued');
+ok(x.ok && x.po.paperNo === 'Q4821-4' && C.queued.length === 0 && x.card === false && x.po.statusNow === 'draft', 'new PO from the estimate: next unused number (void -3 counted), a draft — no Approvals card (CLOSEOUT2b: a person taps 📨 Send)');
 x = await FN._t.act({ action: 'list', pid: 'J1' }, who('pm@grayco.test'));
 ok(x.ok && x.pos.length === 3 && !JSON.stringify(x.pos).includes('"cost"'), 'list: PM sees no cost fields');
 

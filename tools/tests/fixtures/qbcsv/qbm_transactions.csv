@@ -1,0 +1,9 @@
+"Riverbend Demo Builders (made-up test data)"
+"Transaction List by Date"
+"September 2026"
+
+,Date,Transaction Type,Num,Name,Memo/Description,Account,Split,Amount
+,09/10/2026,Payment,,Dana Whitfield,,Undeposited Funds,Accounts Receivable (A/R),"5,000.00"
+,09/25/2026,Payment,,Dana Whitfield,,Undeposited Funds,Accounts Receivable (A/R),"2,500.00"
+,09/26/2026,Payment,,Quinn Avery,,Undeposited Funds,Accounts Receivable (A/R),"1,000.00"
+,09/27/2026,Transfer,,,,Demo Bank Checking,Savings,"3,000.00"

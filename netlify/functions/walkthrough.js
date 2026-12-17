@@ -142,7 +142,7 @@ async function requestSign(pid, who){
     '<p style="text-align:center;margin:22px 0"><a href="' + core.LINK_PH + '" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:13px 22px;border-radius:10px;display:inline-block">Review and sign</a></p>' +
     '<p style="font-size:13px;color:#55626F">Questions? Call ' + esc(pm.name || 'us') + ' or the office at ' + SEL.OFFICE_PHONE + '.</p>');
   const id = 'appr_wt_' + pid + '_' + J.wt.id.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
-  const q = await core.queueApproval({ id: id, kind: 'walkthrough_sign', title: '🏁 Final walkthrough for signature — ' + clip(jobName, 80), pid: pid, jobName: jobName, pm: pm.name ? pm : null, to: to,
+  const q = await core.queueApproval({ clickBy: who && !who.server && (who.email || who.name) ? { name: s(who.name), email: s(who.email) } : undefined, id: id, kind: 'walkthrough_sign', title: '🏁 Final walkthrough for signature — ' + clip(jobName, 80), pid: pid, jobName: jobName, pm: pm.name ? pm : null, to: to,
     subject: 'Please sign your final walkthrough — ' + jobName, html: html, attachments: [{ name: 'Final walkthrough (in the customer portal)', kind: 'portal' }], meta: { by: who.email, wtId: J.wt.id } });
   return { status: q ? 200 : 502, out: { ok: !!q, queued: !!q, id: id } };
 }

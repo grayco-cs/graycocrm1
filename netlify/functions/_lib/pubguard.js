@@ -23,7 +23,7 @@ const MG = require('./mailguard.js');
 const PRESETS = {
   form:   { min: 1, hour: 1, login: false, signup: false },
   login:  { min: 2, hour: 2, login: true, signup: true },
-  portal: { min: 6, hour: 6, login: true, signup: true },    /* the bid / customer / sub portals: many calls per visit */
+  portal: { min: 6, hour: 6, login: true, signup: true, noLock: true },    /* the bid / customer / sub portals: many calls per visit · patch BIDPATH (owner 12/16 "No limit for trying to sign in"): never an account lock — wrong passwords are slowed, the reset is a text to the phone on file */
   upload: { min: 2, hour: 2, login: false, signup: false, upload: true },
   open:   { min: 10, hour: 10, login: false, signup: false }   /* read-mostly endpoints */
 };
@@ -103,7 +103,7 @@ function wrap(name, handler, opts){
         if (nHour > hourCap) { try { await MG.incident('pub-slow', name, 'Busy connection slowed on ' + name + ' (over ' + hourCap + ' an hour — not blocked)', 'info'); } catch (e) {} return J(429, { ok: false, slowed: true, error: 'Lots of activity from this connection — please wait a few minutes and try again.' }, { 'Retry-After': '600' }); }   /* patch NIGHTAPPR: the hour limit slows first */
         if (P.login && LOGIN_ACTIONS.test(action)) {
           const who = emailsIn(body)[0] || low(body.phone || '').replace(/\D/g, '').slice(-10);
-          if (who && await MG.isBlocked('acct', who)) {
+          if (who && !P.noLock && await MG.isBlocked('acct', who)) {
             const staff = /@([a-z0-9-]+\.)*grayco-cs\.com$/.test(who);
             return J(423, { ok: false, locked: true, staff: staff, error: staff ? 'Your account is locked after too many wrong tries. Unlock it with a code sent to your GrayCo e-mail at crm.grayco-cs.com/unlock.html, or ask an Admin.' : 'This account is locked after too many wrong tries. Please call the GrayCo office.' });
           }
@@ -118,9 +118,11 @@ function wrap(name, handler, opts){
       if (res && res.statusCode >= 500) { const n = await MG.D.hit('pe:' + name, 600); if (n === st.pub.errSpike) await MG.incident('pub-errors', name, 'Server errors spiking on ' + name + ' (' + n + ' in 10 min)', 'medium'); }
       if (write && P.login && LOGIN_ACTIONS.test(action) && failed(res, action)) {
         const who = event.__gcWho;
-        if (who) { const n = await MG.D.hit('lf:' + MG.h(who), 3600); if (n > st.pub.loginFails) await MG.block('acct', who, n + ' wrong sign-in tries in an hour (' + name + ')', who); }
+        if (who) { const n = await MG.D.hit('lf:' + MG.h(who), 3600);
+          if (P.noLock) { if (n >= 3) await new Promise(r => setTimeout(r, Math.min(2000, 1000 + (n - 3) * 100))); }   /* patch BIDPATH: slowed by a second or two, never locked */
+          else if (n > st.pub.loginFails) await MG.block('acct', who, n + ' wrong sign-in tries in an hour (' + name + ')', who); }
         const ni = await MG.D.hit('lfi:' + MG.h(ip), 3600);
-        if (ni > st.pub.ipLoginFails) { await MG.block('ip', ip, ni + ' wrong sign-ins from one IP in an hour (' + name + ')', 'IP on ' + name); await MG.incident('login-attack', name, 'Password guessing on ' + name + ' — the IP is blocked', 'high'); }
+        if (ni > st.pub.ipLoginFails * (P.noLock ? 5 : 1)) {   /* patch BIDPATH: a portal IP is blocked only at clear abuse (5× — an office of subs sharing one connection is never blocked) */ await MG.block('ip', ip, ni + ' wrong sign-ins from one IP in an hour (' + name + ')', 'IP on ' + name); await MG.incident('login-attack', name, 'Password guessing on ' + name + ' — the IP is blocked', 'high'); }
       }
     } catch (e) {}
     return res;

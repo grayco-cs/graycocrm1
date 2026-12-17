@@ -1,8 +1,10 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script src="/fieldwatch.js" data-gc-fieldwatch></script><!-- patch FIELDWATCH (owner 12/16): what breaks for people is noticed silently (no names, no customer data) -->
 <script src="/portalwatch.js" data-gc-portalwatch></script><!-- patch PORTALWATCH (owner 12/15): a failure a sub hits is reported to the CRM (nothing is sent while all works; ends 2027-01-15) -->
 <script src="/gc-address.js"></script>
+<script src="/portal-i18n.js"></script>   <!-- patch PORTALLANG: 🌐 the portal in English, Español, العربية, 中文, 日本語, Tiếng Việt, 한국어 (the dictionary + the picker) -->
 <script>/* patch SUBJOBS: a staff preview of a sub's / customer's portal (#sp= / #cp=) — read only, this tab only, nothing stored */
 (function(){ try {
   var h = location.hash || '', m = /(?:^#|&)(sp|cp)=([A-Za-z0-9_-]{20,80})(?:&|$)/.exec(h); if (!m) return;
@@ -229,6 +231,18 @@ ul.tips{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;fo
 /* patch PAYOPTS: Venmo (allowed jobs only) and check, under an open invoice — inline, never a pop-up */
 .po-opt{border:1px solid var(--rule);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;margin-top:6px}.po-opt h3{margin:0;font-size:15px}.po-kv{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:14px}.po-kv code{background:var(--goldBg,#FBF3DC);padding:2px 6px;border-radius:6px;font-size:13px;word-break:break-word}.po-kv .btn{min-height:36px;font-size:13px;padding:0 10px}.po-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;align-items:end}.po-form label{display:flex;flex-direction:column;gap:3px;font-size:13px;font-weight:600}.po-form input{min-height:42px;border:1px solid var(--rule);border-radius:8px;padding:0 10px;font-size:16px;width:100%;box-sizing:border-box}.po-pend{background:var(--goldBg,#FBF3DC);border-radius:8px;padding:8px 10px}
 [hidden]{display:none!important}
+/* patch PORTALLANG: 🌐 the language picker, the "This document is in English." note, right-to-left (Arabic) */
+.gc-i18n-menu{position:absolute;z-index:2147482000;background:#fff;color:var(--ink);border:1px solid var(--edge);border-radius:14px;box-shadow:0 10px 30px rgba(10,20,35,.25);padding:6px;display:flex;flex-direction:column;min-width:200px;max-width:calc(100vw - 16px)}
+.gc-i18n-menu button{min-height:44px;border:0;background:transparent;text-align:start;padding:0 14px;border-radius:10px;font:500 16px inherit;font-family:inherit;color:inherit;cursor:pointer}
+.gc-i18n-menu button:hover,.gc-i18n-menu button:focus{background:var(--goldBg);outline:none}
+.gc-i18n-menu button[aria-checked="true"]{font-weight:700}
+.gc-i18n-legal{font-size:13px;color:var(--mute);background:#F2F5F9;border:1px solid var(--edge);border-radius:8px;padding:6px 10px;margin:6px 0}
+.lang{white-space:nowrap}
+[dir="rtl"] .hbtns{right:auto;left:12px}[dir="rtl"] .hbtns.l{left:auto;right:12px}
+[dir="rtl"] body{text-align:right}
+[dir="rtl"] .sel-opt,[dir="rtl"] .jobrow{text-align:right}
+[dir="rtl"] input[type="tel"],[dir="rtl"] input[type="email"],[dir="rtl"] input[inputmode="numeric"],[dir="rtl"] input[inputmode="decimal"]{direction:ltr;text-align:right}
+@media (min-width:1000px){[dir="rtl"] .hbtns{left:28px;right:auto}[dir="rtl"] .hbtns.l{right:28px;left:auto}}
 /* a computer: two columns — the job and its status on the left, the tabs on the right */
 @media (min-width:1000px){
   .wrap{max-width:1200px}
@@ -293,7 +307,7 @@ ul.tips{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;fo
 <div class="wrap">
   <header>
     <img class="logo" alt="GrayCo Construction Services" src="data:image/png;base64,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">
-    <div class="hbtns l"><button type="button" class="lang" id="langBtn" aria-label="English / Español"><b>EN</b> / ES</button></div>
+    <div class="hbtns l"><button type="button" class="lang" id="langBtn" aria-label="Language" aria-haspopup="menu" aria-expanded="false" translate="no">🌐 EN</button></div>
     <div class="hbtns">
       <a class="call" id="callTop" href="tel:9015850944" aria-label="Call GrayCo" data-label="Call GrayCo 901-585-0944">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"></path></svg>
@@ -350,7 +364,7 @@ var S = {
     ownPw: 'Cree su propia contraseña', ownPwNote: 'Entró con su contraseña inicial. Puede escoger su propia contraseña (8 caracteres o más) — o seguir usando la inicial.', newPw: 'Contraseña nueva', savePw: 'Guardar contraseña', later: 'Ahora no', pwSaved: 'Su contraseña quedó guardada.', setPwT: 'Cree su propia contraseña', setPwNote: 'Entró con la contraseña inicial que GrayCo le dio. Antes de seguir, escoja su propia contraseña — 8 caracteres o más, que no sea su nombre. La usará de ahora en adelante.', setPw2: 'Escríbala otra vez', setPwGo: 'Guardar y seguir', setPwShort: 'Use 8 caracteres o más.', setPwSame: 'Las dos contraseñas no son iguales.', setPwStarter: 'Escoja una contraseña distinta a la inicial.', signupBtn: '¿Subcontratista nuevo? Cree su cuenta' }
 };
 var LANG = 'en';
-try { LANG = localStorage.getItem('gc_lang') === 'es' ? 'es' : 'en'; } catch (e) {}
+try { LANG = window.GCI18N ? window.GCI18N.legacy() : (localStorage.getItem('gc_lang') === 'es' ? 'es' : 'en'); } catch (e) {}   /* patch PORTALLANG: the 🌐 choice; this code's own EN / ES = Spanish or English (the others are put in by portal-i18n.js) */
 function tr(k, v){ var s = (S[LANG] || S.en)[k] || S.en[k] || k; if (v) Object.keys(v).forEach(function(x){ s = s.replace('{' + x + '}', v[x]); }); return s; }
 /* patch SUBSESS */
 S.en.reconnect = 'We can\u2019t reach GrayCo right now. You are still signed in \u2014 this page keeps trying by itself.'; S.en.retryNow = 'Try again now';
@@ -421,9 +435,9 @@ function h(tag, attrs, kids){
 }
 function safeUrl(u){ return /^(https:\/\/|tel:|sms:|mailto:|#)/i.test(String(u || '')); }
 function usd(n){ n = Number(n) || 0; return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
-function dt(s){ if (!s) return ''; var d = new Date(String(s).length === 10 ? s + 'T12:00:00' : s); return isNaN(d) ? '' : d.toLocaleDateString(LANG === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
+function dt(s){ if (!s) return ''; var d = new Date(String(s).length === 10 ? s + 'T12:00:00' : s); return isNaN(d) ? '' : d.toLocaleDateString(LANG === 'es' && !window.GCI18N ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }   /* patch PORTALLANG: written in English; portal-i18n.js puts it in the chosen language (Intl) */
 function when(s){ var d = new Date(s); if (isNaN(d)) return ''; var days = Math.floor((Date.now() - d) / 864e5); if (days <= 0) return LANG === 'es' ? 'Hoy' : 'Today'; if (days === 1) return LANG === 'es' ? 'Ayer' : 'Yesterday'; return dt(s); }
-function tm(s){ var d = new Date(s); return isNaN(d) ? '' : d.toLocaleString(LANG === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+function tm(s){ var d = new Date(s); return isNaN(d) ? '' : d.toLocaleString(LANG === 'es' && !window.GCI18N ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
 function tel(p){ return 'tel:' + String(p || '').replace(/[^0-9+]/g, ''); }
 function card(title, kids, id){ return h('section', { class: 'card', id: id || null }, [title ? h('h2', { text: title }) : null].concat(kids || [])); }
 function wide(){ return window.matchMedia('(min-width: 1000px)').matches; }
@@ -460,20 +474,39 @@ function acc(action, body){ return post(ACC, Object.assign({ action: action, pro
 
 /* ── header bits ── */
 function paintLang(){
-  $('langBtn').innerHTML = LANG === 'es' ? 'EN / <b>ES</b>' : '<b>EN</b> / ES';
-  document.documentElement.lang = LANG;
+  if (window.GCI18N) window.GCI18N.paintBtn(); else { $('langBtn').innerHTML = LANG === 'es' ? 'EN / <b>ES</b>' : '<b>EN</b> / ES'; document.documentElement.lang = LANG; }   /* patch PORTALLANG: 🌐 EN · <html lang / dir> is portal-i18n.js's */
   $('signOut').textContent = tr('signOut');
   $('callTop').setAttribute('data-label', LANG === 'es' ? 'Llamar a GrayCo 901-585-0944' : 'Call GrayCo 901-585-0944');
   var labels = { home: 'home', photos: 'photos', docs: 'docs', pay: 'pay', msgs: 'msgs' };
   if (!window.GCPartner) Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function(b){ var k = labels[b.getAttribute('data-tab')]; if (k) { var badge = b.querySelector('.badge'); b.textContent = tr(k); if (badge) b.appendChild(badge); } });
 }
-$('langBtn').addEventListener('click', function(){
-  LANG = LANG === 'es' ? 'en' : 'es'; store('gc_lang', LANG); paintLang();
+/* patch PORTALLANG (owner 12/17): 🌐 the language picker (English is the default; first visit: the browser's language when the portal has it).
+   The choice is kept on this device and, for a signed-in customer, in their portal profile on the server (c-lang). This code's own EN / ES
+   strings stay; every other language is put on the page by portal-i18n.js (the dictionary). Subs keep English / Español. */
+function relang(){
   if (window.GCPartner && window.GCPartner._state && window.GCPartner._state().home) { window.GCPartner.setLang(LANG, true); return; }
   if (V) { try { var hc = V.customer || {}, hm = $('hi').textContent || '';   /* patch PUBSWEEP: the greeting follows EN / ES too (it stayed "Hola …" in English) */
-    if (/^(Hi|Hola) /.test(hm)) $('hi').textContent = (LANG === 'es' ? 'Hola ' : 'Hi ') + ((LANG === 'es' ? hc.greetEs : hc.greet) || hc.firstName || (hc.company && hc.name ? hc.name : (LANG === 'es' ? '' : 'there'))) + (LANG === 'es' ? ' — su proyecto' : ' — your project'); } catch (e) {} }
+    if (/^(Hi|Hola) /.test(hm) || window.GCI18N) $('hi').textContent = (LANG === 'es' ? 'Hola ' : 'Hi ') + ((LANG === 'es' ? hc.greetEs : hc.greet) || hc.firstName || (hc.company && hc.name ? hc.name : (LANG === 'es' ? '' : 'there'))) + (LANG === 'es' ? ' — su proyecto' : ' — your project'); } catch (e) {} }
   if ($('setPwStep')) setPwStep(); else if (V) draw(); else if (JOBS) picker(); else if ($('signinBox')) signin(); else if ($('signupBox')) signup(); else if ($('deviceBox')) deviceScreen(lastDevice); else if ($('pendBox')) startPending();   /* patch SUBPEND */
-});
+}
+var LANGSRV = { got: false };
+function langSave(code){ if (PREVIEW || window.__GC_PREVIEW__ || !V) return; acc('c-lang', { op: 'set', lang: code }).catch(function(){}); }
+function langLoad(){
+  if (LANGSRV.got || PREVIEW || window.__GC_PREVIEW__ || !window.GCI18N) return; LANGSRV.got = true;
+  acc('c-lang', { op: 'get' }).then(function(r){
+    var d = r && r.data || {}; if (!d.ok) return;
+    if (d.lang && d.lang !== window.GCI18N.lang()) window.GCI18N.set(d.lang, { save: true });   /* their profile wins (a new phone opens in their language) */
+    else if (!d.lang && window.GCI18N.stored() && window.GCI18N.stored() !== 'en') langSave(window.GCI18N.stored());   /* picked before the profile kept it */
+  }, function(){});
+}
+if (window.GCI18N) {
+  window.GCI18N.onChange(function(code, was, opt){
+    var nl = window.GCI18N.legacy(), changed = nl !== LANG; LANG = nl; paintLang();
+    if (changed) relang();
+    if (opt && opt.user) langSave(code);
+  });
+  $('langBtn').addEventListener('click', function(){ window.GCI18N.menu($('langBtn')); });
+} else $('langBtn').addEventListener('click', function(){ LANG = LANG === 'es' ? 'en' : 'es'; store('gc_lang', LANG); paintLang(); relang(); });
 $('signOut').addEventListener('click', function(){
   var s0 = session;
   store('gc_portal_s', ''); store('gc_portal_t', ''); store('gc_portal_dev', ''); store('gc_portal_app', ''); store('gc_portal_must', ''); session = ''; token = '';   /* patch PORTALAPP: also the app's device session */   /* OWNANS: + the set-your-password flag */
@@ -705,6 +738,7 @@ function route(kind){
 }
 /* patch SUBPEND: signed up, waiting for GrayCo's approval — the limited page in portal-app.js (GCPartner.pending); approved → the full portal */
 function startPending(){
+  if (window.GCI18N) window.GCI18N.partner(true);   /* patch PORTALLANG: subs keep English / Español */
   $('tabs').hidden = true; $('hello').hidden = true; $('signOut').hidden = !session;
   $('main').innerHTML = '<div class="skel"></div>';
   var picked = ''; try { picked = localStorage.getItem('gc_lang') || ''; } catch (e) {}
@@ -716,6 +750,7 @@ function startPending(){
   loadApp(function(){ window.GCPartner.pending({ session: session, host: host, lang: LANG, langPicked: !!picked }); });
 }
 function startPartner(){
+  if (window.GCI18N) window.GCI18N.partner(true);   /* patch PORTALLANG: subs keep English / Español */
   $('tabs').hidden = true;
   /* patch SUBPORTAL3: a sub's footer links the Sub Portal terms / privacy notice, not the customer portal's */
   try { var lk = document.querySelector('[data-gc-legal-links]'); if (lk) lk.innerHTML = window.GCLegal && window.GCLegal.linksHtml ? window.GCLegal.linksHtml('', 'sub') : '<a href="/sub-terms.html" target="_blank" rel="noopener">Sub Portal Terms of Use</a> &middot; <a href="/sub-privacy.html" target="_blank" rel="noopener">Sub Portal Privacy Notice</a> &middot; <a href="/esign-consent.html" target="_blank" rel="noopener">E-SIGN Disclosure</a>'; } catch (e) {}
@@ -733,6 +768,7 @@ function startPartner(){
 
 /* ═══ THE CUSTOMER PORTAL ═══ */
 function startCustomer(){
+  if (window.GCI18N) window.GCI18N.partner(false);   /* patch PORTALLANG */
   if (session && !token && mustSetPw()) return setPwStep();   /* patch OWNANS: no portal until they pick their own password */
   if (session && !token) {
     return acc('c-jobs').then(function(r){
@@ -792,6 +828,7 @@ function loadView(){
     draw();
     setTimeout(loadPhotos, 1500);
     loadMsgs(false);
+    langLoad();   /* patch PORTALLANG: the language kept in their portal profile */
   }, function(){ notActive(tr('loadFail')); });
 }
 
@@ -847,7 +884,7 @@ function sched2wCard(){
 }
 function postEl(p){
   var kids = [h('div', { class: 'row' }, [h('b', { style: 'font-size:13px', text: (p.by ? p.by + ' · ' : '') + tr('yourTeam') }), h('span', { class: 'muted', text: when(p.at) })])];
-  if (p.text) kids.push(h('p', { text: p.text }));
+  if (p.text) kids.push(h('p', { text: p.text, 'data-i18n-skip': '1' }));   /* patch PORTALLANG: what people wrote is never translated */
   if (p.photos && p.photos.length) {
     var g = h('div', { class: 'pics' });
     p.photos.forEach(function(u, i){ g.appendChild(h('button', { type: 'button', 'aria-label': 'Open photo', on: { click: function(){ lightbox(p.photos.map(function(x){ return { f: x }; }), i); } } }, [h('img', { src: u, alt: '', loading: 'lazy' })])); });
@@ -1218,7 +1255,7 @@ function docs(){
 }
 function docs0(skip){
   var list = (V.docs || []).filter(function(d){ return !(d.kind === 'proposal' && skip && ((d.estId && skip.id && skip.id[d.estId]) || (skip.t && skip.t[d.title]))); });   /* patch ESTPDF2: one estimate, shown once */
-  var box = h('section', { class: 'card' }, [window.gcDocHead ? window.gcDocHead() : null, h('h2', { text: 'Documents & proposals' }),
+  var box = h('section', { class: 'card' }, [window.gcDocHead ? window.gcDocHead() : null, h('h2', { text: 'Documents & proposals', 'data-i18n-docnote': '1' }),
     h('div', { class: 'muted', text: 'Proposals made in Google Docs or in our system show up here by themselves.' })]);
   var wr = V.warranty, wcard = wr ? card('Your warranty', [h('div', { style: 'font-size:15px;font-weight:700', text: wr.title }),
     h('div', { class: 'muted', text: wr.start ? 'From ' + dt(wr.start) + ' to ' + dt(wr.end) + '.' : 'Starts the day your job is complete.' })]) : null;
@@ -1316,6 +1353,7 @@ function invRow(x){
         var html = String(j.html).replace(/<link[^>]+fonts\.googleapis\.com[^>]*>/gi, '').replace(/try\{fetch\("[^"]*invoice-track[^"]*",\{mode:"no-cors"\}\);\}catch\(e\)\{\}/g, '')
           /* patch PORTALTAPS: shown inside the portal (its CSP: no outside styles / connections) the font link and the view ping's fetch were console errors;
              the invoice has its own fallback fonts and the view still counts (its 1-pixel image and this request) */ + (printIt ? '<script>window.addEventListener("load",function(){setTimeout(function(){try{window.print()}catch(e){}},1600)});<\/script>' : '');
+        try { if (window.GCI18N && window.GCI18N.lang() !== 'en') html = html.replace(/<body[^>]*>/i, function(b){ return b + '<div lang="' + window.GCI18N.lang() + '" dir="' + (window.GCI18N.rtl() ? 'rtl' : 'ltr') + '" data-i18n-note="1" style="font:14px system-ui,Arial;background:#F2F5F9;color:#14202E;padding:8px 12px;text-align:center">🌐 ' + window.GCI18N.t('This document is in English.').replace(/[<>&]/g, '') + '</div>'; }); } catch (e) {}   /* patch PORTALLANG: the invoice stays as written */
         if (w && !w.closed) { w.document.open(); w.document.write(html); w.document.close(); return; }
         var ov = h('div', { class: 'lb', role: 'dialog', 'aria-label': 'Invoice' }, [h('div', { class: 'top' }, [h('span', { text: 'Invoice ' + (j.number || '') }), h('button', { type: 'button', 'aria-label': 'Close', text: '✕', on: { click: function(){ ov.remove(); } } })])]);
         var fr = h('iframe', { title: 'Invoice', style: 'flex:1 1 auto;width:100%;border:0;background:#060b16' }); fr.srcdoc = html; ov.appendChild(fr); document.body.appendChild(ov);
@@ -1600,7 +1638,7 @@ function pay(){
   var bmc = billingCard(m); if (bmc) out.push(bmc);   /* patch BILLMETHODS */
   var fi = m.finalInvoice;
   out.push(h('section', { class: 'card' }, [h('div', { class: 'row' }, [h('h2', { text: 'Final invoice' }), fi ? h('span', { class: 'pill ' + (fi.balance > 0 ? 'due' : 'ok'), text: fi.balance > 0 ? 'Balance ' + usd(fi.balance) : 'Paid — thank you!' }) : null]),
-    fi ? h('div', { class: 'muted', text: (fi.number ? 'Invoice ' + fi.number + ' · ' : '') + dt(fi.date) + ' · ' + usd(fi.amount) }) : null,
+    fi ? h('div', { class: 'muted', 'data-fi-line': '1', text: (fi.number ? 'Invoice ' + fi.number + ' · ' : '') + dt(fi.date) + ' · ' + usd(fi.amount) + (fi.due && fi.balance > 0 ? ' · due ' + dt(fi.due) : '') }) : null,   /* patch PAYTERMS2: when it is due */
     h('div', { class: 'muted', text: 'Emailed to you and posted here as soon as the job is done. If it isn\'t paid yet, we send a friendly reminder every 15 days.' }),
     h('div', { class: 'muted' }, ['Questions about this invoice? ', h('a', { href: 'mailto:billing@grayco-cs.com', text: 'billing@grayco-cs.com' }), ' · ', h('a', { href: 'tel:9015850944', text: '(901) 585-0944' })])]));   /* patch BILL */
   var cos = m.changeOrders || [];
@@ -1658,7 +1696,7 @@ function paintMsgs(){
   var list = $('cMsgList'); if (!list) return;
   list.innerHTML = '';
   if (!MSGS || !MSGS.length) { list.appendChild(h('div', { class: 'empty', text: tr('noMsgs') })); return; }
-  MSGS.forEach(function(m){ list.appendChild(h('div', { class: 'msg ' + (m.mine ? 'me' : 'them') }, [h('div', { class: 'who', text: (m.mine ? tr('you') : m.by) + ' · ' + tm(m.at) }), h('p', { text: m.text }),
+  MSGS.forEach(function(m){ list.appendChild(h('div', { class: 'msg ' + (m.mine ? 'me' : 'them') }, [h('div', { class: 'who', text: (m.mine ? tr('you') : m.by) + ' · ' + tm(m.at) }), h('p', { text: m.text, 'data-i18n-skip': '1' }),
     m.files && m.files.length ? h('div', { class: 'mfiles' }, m.files.map(function(f){ return h('a', { class: 'btn', href: f.url, target: '_blank', rel: 'noopener', text: '📎 ' + f.name }); })) : null,
     m.mine ? h('div', { class: 'rr', text: m.read ? '✓✓ ' + tr('read') : '✓ ' + tr('sentM') }) : null])); });
   list.scrollTop = list.scrollHeight;
@@ -1788,7 +1826,7 @@ function insPay(){
 }
 
 /* ── frame ── */
-function go(t){ if (V && V.show && V.show[t === 'pay' ? 'pay' : t] === false && /^(pay|photos|docs)$/.test(t)) t = 'home'; TAB = t; draw(); window.scrollTo(0, 0); }   /* patch PORTALSEE: a hidden tab opens Home */
+function go(t){ if (V && V.show && V.show[t === 'pay' ? 'pay' : t] === false && /^(pay|photos|docs)$/.test(t)) t = 'home'; TAB = t; draw(); window.scrollTo(0, 0); try { if (window._gcFieldWatch) window._gcFieldWatch.set({ view: t }); } catch (e) {} }   /* patch FIELDWATCH: + the tab name only */   /* patch PORTALSEE: a hidden tab opens Home */
 function draw(){
   var main = $('main'); main.innerHTML = '';
   var parts = TAB === 'photos' ? photos() : TAB === 'docs' ? docs() : TAB === 'pay' ? pay() : TAB === 'msgs' ? msgs() : home();
@@ -1900,6 +1938,7 @@ if (hand && !GCG) { try { history.replaceState(null, '', location.pathname + loc
 /* patch SUBREVIEW (owner 12/14): one sub sign-in for both sites — the bid site's "Open my GrayCo Portal" carries a one-time code (#sh=…, 5 minutes,
    used once) that the server trades for this sub's own session; a bad / used code just shows the normal sign-in */
 var shand = /(?:^#|&)sh=([A-Za-z0-9_-]{43})(?:&|$)/.exec(location.hash || '');
+try { var gcDeep = /(?:^#|&)((?:job=[A-Za-z0-9_.:-]{1,80}&do=(?:sched|photos|invoice))|selfjob)(?:&|$)/.exec(location.hash || ''); if (gcDeep && (shand || hand)) sessionStorage.setItem('gc_deep', gcDeep[1]); } catch (e) {}   /* patch SUBSIMPLE3: the bid site's 📅 / 📷 / 🧾 / ➕ link survives the sign-in hand-off */
 if (shand && !GCG) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} }
 if (shand && !GCG && !PREVIEW) {
   post(ACC, { action: 'sub-claim', h: shand[1] }).then(function(r){
@@ -2620,6 +2659,7 @@ window._gcPortalWt = { reload: load, data: function(){ return D; } };
 <script src="/portal-req.js" defer></script>   <!-- patch PORTALREQ: ➕ Request a change · 🏗 Request a new project · My requests (customers, property managers, GCs) -->
 <script src="/portalchoices-core.js" defer></script>   <!-- patch PORTALCHOICES: the shared rules (no prices to customers) -->
 <script src="/portal-choices.js" defer></script>   <!-- patch PORTALCHOICES: 🎨 Choices for your project (roofing, paint per room, siding, tile, flooring, fixtures, cabinets…) -->
+<script src="/homesel-core.js" defer></script><script src="/homesel-portal.js" defer></script>   <!-- patch HOMESEL: 🏠 Home record & selections (colors / materials room by room, "Please choose / please OK"; no prices unless staff show one) -->
 <script src="/portal-team.js" defer></script>   <!-- patch PORTALTEAM: 👥 My team (GC / commercial) · Household (homeowners) — the people of the customer's account -->
 <script src="/portal-pwa.js" defer></script>   <!-- patch PORTALAPP: "Make GrayCo Portal an app?", the numbers, notifications -->
 <script id="gc-portal-ref">

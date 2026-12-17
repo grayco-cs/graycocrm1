@@ -24,7 +24,7 @@ function when(iso){ var t = Date.parse(iso || ''); if (!t) return ''; try { retu
    switch-on asks first and says how many items are waiting: the page counts the draws itself; otherwise the last
    "would have done N" the automation recorded while it was OFF */
 var STATE = { job_stages: 'draw invoices / stage steps', legacy_progress_billing: 'progress draws', progress_autodraw: 'draw invoices', appt_confirmations: 'appointment messages', bid_result_emails: 'bid-result e-mails to GCs',
-  auto_100: 'jobs set to 100 %', closeout_autopilot: 'job closeouts', mailed_invoice_booking: 'e-mailed invoices / receipts', ms_tax_add: 'Mississippi estimates', lead_auto_assign: 'held leads', companycam_new_jobs: 'new CompanyCam projects' };
+  auto_100: 'jobs set to 100 %', closeout_autopilot: 'job closeouts', mailed_invoice_booking: 'e-mailed invoices / receipts', ms_tax_add: 'Mississippi estimates', lead_auto_assign: 'held leads', lead_auto48: 'unclaimed leads (48 h)', companycam_new_jobs: 'new CompanyCam projects' };
 function drawsWaiting(){
   try {
     if (typeof W._gcDrawMilestones !== 'function' || typeof W._gcClientInvoiced !== 'function') return null;
@@ -98,8 +98,9 @@ function render(box){
   });
   var log = (st.log || []).slice(0, 12);
   if (log.length) html += '<h4>Recent changes</h4>' + log.map(function(x){ var a = R.BY[x.key]; return '<div class="gcap-meta">' + esc(when(x.at)) + ' — ' + esc(x.byName || x.by) + ' turned <b>' + esc(a ? a.name : x.key) + '</b> ' + (x.on ? 'ON' : 'OFF') + (x.op && x.op !== 'set' ? ' (' + esc(x.op === 'before' ? 'everything I had before' : 'defaults') + ')' : '') + '</div>'; }).join('');
-  html += '</div>';
+  html += '<div data-gc-trust-host="1"></div></div>';   /* patch APPRTRUST: 🤝 Trust */
   box.innerHTML = html;
+  try { if (W._gcApprTrust) W._gcApprTrust.panel(box.querySelector('[data-gc-trust-host]')); } catch (eTr) {}
   box.onchange = function(ev){
     var k = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-gcap-sw'); if (!k) return;
     var a = R.BY[k], want = !!ev.target.checked;

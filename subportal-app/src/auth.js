@@ -190,6 +190,7 @@ export function reportError(kind, info = {}) {
   } catch (e) { /* never let reporting break the page */ }
 }
 
+const READS = /^(load|me|my-bidstate|link-state|notes-read|trade-list|invite-info)$/;   /* patch BIDPATH LOADRETRY: calls that only read — safe to ask twice */
 export async function api(action, payload = {}, { anonymous = false, retried = false } = {}) {
   const headers = { 'Content-Type': 'application/json' };
   let used = '';
@@ -206,10 +207,16 @@ export async function api(action, payload = {}, { anonymous = false, retried = f
   } catch (e0) {
     // patch BIDRETRY (owner 12/16: "Why does this keep happening" — subs got "no answer" on load): a phone drops a request now and then
     // (weak signal, the app switched away mid-load). A READ is asked once more after a moment, quietly; a save is never sent twice.
-    if (action === 'load' && !retried) {
+    if (READS.test(action) && !retried) {
       await new Promise(res => setTimeout(res, 1500));
       try { r = await fetch(API_URL, { method: 'POST', headers, body: JSON.stringify({ ...payload, action }) }); } catch (e1) { r = null; }
     }
+  }
+  /* patch BIDPATH LOADRETRY (the 12/16 digest "2 subs got an error from the bid site (load)"): a READ that answered 502 / 503 / 504 (the
+     function ran out of time on a busy minute, or a cold start) is asked once more after a short wait — a save is never sent twice */
+  if (r && (r.status === 502 || r.status === 503 || r.status === 504) && READS.test(action) && !retried) {
+    await new Promise(res => setTimeout(res, 1200 + Math.floor(Math.random() * 800)));
+    try { const r2 = await fetch(API_URL, { method: 'POST', headers, body: JSON.stringify({ ...payload, action }) }); if (r2) r = r2; } catch (e2) { /* keep the first answer */ }
   }
   if (!r) {
     const err = new Error('Could not reach GrayCo. Check the internet connection.');
@@ -222,7 +229,8 @@ export async function api(action, payload = {}, { anonymous = false, retried = f
   }
   let j = {}; try { j = await r.json(); } catch (e) { /* not JSON */ }
   if (!r.ok) {
-    const err = new Error(j.error || ('Request failed (' + r.status + ')'));
+    const busy = r.status === 502 || r.status === 503 || r.status === 504;   /* patch BIDPATH LOADRETRY: never "Task timed out after 26 seconds" */
+    const err = new Error(busy ? 'GrayCo\'s site is busy right now — nothing was lost. Try again in a moment.' : (j.error || ('Request failed (' + r.status + ')')));
     err.status = r.status;
     if (j.code) err.code = j.code;   /* patch SUBREACCT: e.g. 'exists' — the sign-up's e-mail already has an account */
     if (r.status !== 401 && r.status !== 409 && action !== 'client-error' && !(r.status === 403 && /^Your bid can't go through until GrayCo has a valid /.test(String(err.message || '')))) {   /* patch DENYNOTE: a bid kept back for papers is an answer, not a fault */
@@ -261,6 +269,18 @@ export async function signIn(email, password) {
     if (!e.offline) store(null);
     return { error: 'unknown', message: e.message };
   }
+}
+
+/* patch BIDPATH PWTEXT: the session the server made after "📱 Text me a code to reset" → kept like a password sign-in (stay signed in) */
+export async function signInWithSession(j) {
+  if (!j || !j.access_token || !j.refresh_token) return { error: 'unknown', message: 'Your new password is saved — sign in with it now.' };
+  store(fromAuth(j, null));
+  try {
+    const me = await api('me');
+    markOwner(me);
+    if (!me.user) { store(null); return { error: 'no_profile', message: me.error }; }
+    return { user: me.user };
+  } catch (e) { if (!e.offline) store(null); return { error: 'unknown', message: e.message }; }
 }
 
 /**

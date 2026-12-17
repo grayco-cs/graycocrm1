@@ -31,16 +31,19 @@ function personIndex(list){
   return ix;
 }
 function hiddenBookend(r, ix){ const k = r && r._autoBookend; return (k === 'start' || k === 'finish') && !!ix[pidOf(r) + '|' + k + '|' + d10(r.date)]; }
+/* patch APPTREPLY (owner 12/17): an appointment the customer cancelled by text is ARCHIVED (never deleted) with status
+   cancelled-by-customer — it leaves every calendar, the portal, the feeds and the reminders. The CRM page carries the same rule. */
+function custGone(r){ return !!(r && typeof r === 'object' && r.archived === true && /cancelled-by-customer/i.test(s(r.status))); }
 /* the schedule as people see it; the same array back when nothing is hidden */
 function visible(list){
   if (!Array.isArray(list)) return list;
   let ix = null, out = null;
   for (let i = 0; i < list.length; i++) {
     const r = list[i];
-    let hide = isDraft(r);
+    let hide = isDraft(r) || custGone(r);
     if (!hide && r && r._autoBookend) { if (!ix) ix = personIndex(list); hide = hiddenBookend(r, ix); }
     if (hide) { if (!out) out = list.slice(0, i); } else if (out) out.push(r);
   }
   return out || list;
 }
-module.exports = { isDraft, personMade, kindOf, personIndex, hiddenBookend, visible, AUTO_BY, START_T, END_T };
+module.exports = { custGone, isDraft, personMade, kindOf, personIndex, hiddenBookend, visible, AUTO_BY, START_T, END_T };

@@ -108,10 +108,12 @@ async function queue(body, who, I){
     const ms = d0 ? GLq.centralAt(d0, ap.slice(1).join(' ')) : NaN;
     if (isFinite(ms)) expiresAt = new Date(ms).toISOString();
   }
-  const ok = await I.queueApproval({ id: qid, kind: kind, title: title, pid: pid, jobName: p.name, pm: pm, to: to, channel: sms ? 'sms' : 'email',
+  const byHand = (kind === 'document' || body.manual === true) && who && !who.server && (who.email || who.name);   /* owner 12/17: a person's Send (📤 Send…, 📚 library, estimate Send) IS the approval */
+  const ok = await I.queueApproval({ clickBy: byHand ? { name: s(who.name), email: s(who.email) } : undefined, id: qid, kind: kind, title: title, pid: pid, jobName: p.name, pm: pm, to: to, channel: sms ? 'sms' : 'email',
     subject: clip(body.subject, 200), html: html, attachments: [], meta: { by: who.email, ref: ref, auto: !!auto, day: day || undefined, sourceAt: clip(body.sourceAt, 40) || undefined, expiresAt: expiresAt, expireWhy: expiresAt ? 'the appointment time passed' : undefined } });   /* patch GOLIVE2: the record's own date (a schedule item made / moved) — portal.js aqSend never sends one dated before the go-live cutoff */
   if (!ok) return { status: 502, out: { ok: false, error: 'Could not add it to the approvals list.' } };
-  if (!auto) return { status: 200, out: { ok: true, id: qid, queued: true } };
+  if (!auto) { let oc = {}; if (byHand && I.aqOutcome) { try { oc = await I.aqOutcome(qid); } catch (e) { oc = {}; } }   /* owner 12/17: say what really happened */
+    return { status: 200, out: Object.assign({ ok: true, id: qid, queued: true, to: s(p.client) }, oc) }; }
   /* send it now, recorded on the list like an approval */
   const now = new Date().toISOString(), claim = 'auto' + Date.now().toString(36);
   /* patch CUSTQUIET: 7 PM–7 AM Central the automatic approval is recorded and the item is SCHEDULED for 7:00 AM (cust-release.js) */

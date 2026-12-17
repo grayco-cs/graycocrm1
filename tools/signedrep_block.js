@@ -91,7 +91,7 @@ function onPick(ev){
     if (inp.closest && (inp.closest('#gczi-ov') || inp.closest('#gcsr-up') || inp.hasAttribute('data-bp-pick'))) return;   /* the 📦 import has its own versions step; a plan set is not a signed paper */
     var pid = openPid(); if (!pid || !canUse() || !C()) return;
     var known = {}; docsLocal().forEach(function(d){ if (d && d.id) known[d.id] = 1; });
-    var files = [].slice.call(inp.files).filter(function(f){ return !/^image\//.test(s(f.type)); }).map(function(f){ return { name: s(f.name), size: +f.size || 0, tick: C().looksSigned(f.name), docId: '' }; });
+    var files = [].slice.call(inp.files).filter(function(f){ return !/^image\//.test(s(f.type)); }).map(function(f){ return { name: s(f.name), size: +f.size || 0, tick: C().looksSigned(f.name), docId: '', blob: f }; });   /* patch OPENPDF: the picked file opens before it is saved */
     if (!files.length) return;
     ST.pend.push({ pid: pid, at: Date.now(), known: known, files: files }); note('picked ' + files.length + ' on ' + pid);
     ST.pend = ST.pend.slice(-6);
@@ -169,19 +169,22 @@ function css(){
     '#gcsr-up .f,#gcsr-job .f{border-top:1px solid #e2e8f0;padding:8px 0}#gcsr-up .n,#gcsr-job .n{font-weight:700;overflow-wrap:anywhere}#gcsr-up label{display:flex;gap:8px;align-items:center;min-height:36px;cursor:pointer;font-weight:600}#gcsr-up input[type=checkbox]{width:20px;height:20px;min-width:20px;min-height:0;flex:0 0 20px;margin:0;padding:0;-webkit-appearance:checkbox;appearance:auto;accent-color:#15803d}' +
     '.gcsr-st{display:block;color:#64748b;font-size:12.5px;margin-top:2px;overflow-wrap:anywhere}.gcsr-st.ok{color:#166534}.gcsr-st.q{color:#92400e}' +
     '.gcsr-b{border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;border-radius:8px;padding:6px 10px;min-height:36px;font:700 13px Inter,Arial,sans-serif;cursor:pointer;margin:4px 6px 0 0;max-width:100%;text-align:left;overflow-wrap:anywhere}.gcsr-b.g{background:#dcfce7;border-color:#86efac;color:#166534}' +
+    '.gcsr-o{display:inline-block;margin:4px 8px 0 0;font:700 13px Inter,Arial,sans-serif;vertical-align:middle}' +
     '.gcsr-q{background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:8px 10px;margin-top:6px}.gcsr-q b{display:block;margin-bottom:2px}' +
     '#gcsr-job{margin:0 0 10px;font:13px Inter,Arial,sans-serif;color:#1f2937;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:8px 12px}#gcsr-job .t{font-weight:800}#gcsr-job .mut{color:#64748b}';
   D.head.appendChild(cs);
 }
+/* patch OPENPDF (owner 12/17: "be able to click open those signed copies"): every file name here opens (window.GCOpen — the job file path) */
+function nl(rec, name, cls){ var G = W.GCOpen; return G && rec ? G.link(rec, name, cls) : esc(name); }
 function byIdMap(){ var m = {}; docsView().forEach(function(d){ if (d && d.id) m[d.id] = d; }); return m; }
 function replacedOf(sgId){ return docsView().filter(function(d){ return d && d.docArchived === true && d.deleted !== true && s(d.signedReplacedBy) === s(sgId); }); }
 function askOf(sgId){ return ST.ask.filter(function(a){ return s(a.signed.id) === s(sgId); })[0] || null; }
 function choicesHtml(sg, a){
-  var h = '<div class="gcsr-q" data-sr-ask="' + esc(sg.id) + '"><b>Which unsigned copy does this replace?</b><span class="mut">“' + esc(sg.name) + '” — more than one unsigned copy looks the same.</span><div>';
-  a.choices.forEach(function(d){ var dt = C().fmt(C().postedAt(d)); h += '<button type="button" class="gcsr-b" data-sr-pick="' + esc(sg.id) + '" data-sr-to="' + esc(d.id) + '">' + esc(d.name) + (dt ? ' · ' + esc(dt) : '') + '</button>'; });
+  var h = '<div class="gcsr-q" data-sr-ask="' + esc(sg.id) + '"><b>Which unsigned copy does this replace?</b><span class="mut">“' + nl(sg, sg.name) + '” — more than one unsigned copy looks the same.</span><div>';
+  a.choices.forEach(function(d){ var dt = C().fmt(C().postedAt(d)); h += '<button type="button" class="gcsr-b" data-sr-pick="' + esc(sg.id) + '" data-sr-to="' + esc(d.id) + '">' + esc(d.name) + (dt ? ' · ' + esc(dt) : '') + '</button>' + nl(d, '📄 Open', 'gcsr-o'); });
   return h + '<button type="button" class="gcsr-b" data-sr-pick="' + esc(sg.id) + '" data-sr-to="none">None — keep them all</button></div></div>';
 }
-function repHtml(sg, L){ return L.map(function(d){ return '<span class="gcsr-st ok" data-sr-rep="' + esc(d.id) + '">✅ Replaced the unsigned “' + esc(d.name) + '” — archived (kept on the job, off the customer and sub portals) <button type="button" class="gcsr-b" data-sr-restore="' + esc(d.id) + '">↩ Restore</button></span>'; }).join(''); }
+function repHtml(sg, L){ return L.map(function(d){ return '<span class="gcsr-st ok" data-sr-rep="' + esc(d.id) + '">✅ Replaced the unsigned “' + nl(d, d.name) + '” — archived (kept on the job, off the customer and sub portals) <button type="button" class="gcsr-b" data-sr-restore="' + esc(d.id) + '">↩ Restore</button></span>'; }).join(''); }
 function paintCard(){
   try {
     var host = D.getElementById('gcsr-up');
@@ -196,7 +199,7 @@ function paintCard(){
           var L = replacedOf(f.docId), a = askOf(f.docId);
           st = L.length ? repHtml(d, L) : a && d ? choicesHtml(d, a) : '<span class="gcsr-st">No unsigned copy to replace — added as the signed copy.</span>';
         }
-        h += '<div class="f" data-sr-file="' + k + '"><div class="n">' + esc(f.name) + '</div><label><input type="checkbox" data-sr-tick="' + k + '"' + (f.tick ? ' checked' : '') + (f.lost ? ' disabled' : '') + '> ✍ This is the signed copy</label>' + st + '</div>';
+        h += '<div class="f" data-sr-file="' + k + '"><div class="n">' + nl(d || (f.blob ? { name: f.name, blob: f.blob } : null), f.name) + '</div><label><input type="checkbox" data-sr-tick="' + k + '"' + (f.tick ? ' checked' : '') + (f.lost ? ' disabled' : '') + '> ✍ This is the signed copy</label>' + st + '</div>';
       });
     });
     if (h === ST.cardSig && host && host.querySelector('[data-sr-n="' + ST.cardN + '"]')) return;   /* drawn and still as drawn */
@@ -230,7 +233,7 @@ function paintJob(){
     var h = '<div class="t">✍ Signed copies</div>';
     ask.forEach(function(a){ h += choicesHtml(a.signed, a); });
     if (rep.length) h += '<div class="mut">Replaced by signed copies (last 14 days) — the unsigned copies are archived: kept on the job (🗄 Show archived), off the customer and sub portals, never deleted.</div>';
-    rep.forEach(function(d){ var sg = by[s(d.signedReplacedBy)]; h += '<div class="f" data-sr-jrep="' + esc(d.id) + '"><div class="n">' + esc(d.name) + '</div><span class="gcsr-st ok">' + esc(C().line(d)) + (sg ? ' — “' + esc(sg.name) + '”' : '') + '</span><button type="button" class="gcsr-b" data-sr-restore="' + esc(d.id) + '">↩ Restore</button></div>'; });
+    rep.forEach(function(d){ var sg = by[s(d.signedReplacedBy)]; h += '<div class="f" data-sr-jrep="' + esc(d.id) + '"><div class="n">' + nl(d, d.name) + '</div><span class="gcsr-st ok">' + esc(C().line(d)) + (sg ? ' — “' + nl(sg, sg.name) + '”' : '') + '</span><button type="button" class="gcsr-b" data-sr-restore="' + esc(d.id) + '">↩ Restore</button></div>'; });
     if (host && h === ST.jobSig && host.parentElement && host.querySelector('[data-sr-n="j' + ST.jobN + '"]')) return;
     ST.jobSig = h; css();
     if (!host) { host = D.createElement('div'); host.id = 'gcsr-job'; host.setAttribute('data-gc-keep', '1'); host.setAttribute('data-gc-selfdraw', '1'); host.addEventListener('click', click); }

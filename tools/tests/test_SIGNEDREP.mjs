@@ -108,11 +108,20 @@ async function computer(email, who, mobile){
 }
 const docs = c => c.ev(async () => (await window.idbGet('projectDocs')) || []);
 async function toFiles(c){
-  for (let i = 0; i < 4; i++) {
-    await c.ev(() => { window._setView('projects'); setTimeout(() => window._navToJob('P1'), 700); });
-    if (await H.waitFor(c, () => [...document.querySelectorAll('main button, #root button')].some(x => /^Files & Docs \(/.test(x.textContent.trim())) || null, null, 6000)) break;
+  /* a fresh phone: patch SIGNIN's late match reloads the tab once ("Opening the CRM as …") a moment after the company
+     sign-in — an evaluate that lands on that reload is lost, so wait for the CRM again and try again */
+  const ready = () => H.waitFor(c, () => (window._crm && window._crm.projects || []).length >= 2 && typeof window._navToJob === 'function' && typeof window._setView === 'function' || null, null, 30000).catch(() => null);
+  const lost = e => /context was destroyed|navigation|Target closed/i.test(String(e && e.message));
+  for (let i = 0; i < 6; i++) {
+    try {
+      await c.ev(() => { window._setView('projects'); setTimeout(() => window._navToJob('P1'), 700); });
+      if (await H.waitFor(c, () => [...document.querySelectorAll('main button, #root button')].some(x => /^Files & Docs \(/.test(x.textContent.trim())) || null, null, 6000)) break;
+    } catch (e) { if (!lost(e)) throw e; await H.sleep(1500); await ready(); }
   }
-  await c.ev(() => { const b = [...document.querySelectorAll('main button')].find(x => /^Files & Docs \(/.test(x.textContent.trim())); if (b) b.click(); });
+  for (let i = 0; i < 3; i++) {
+    try { await c.ev(() => { const b = [...document.querySelectorAll('main button')].find(x => /^Files & Docs \(/.test(x.textContent.trim())); if (b) b.click(); }); break; }
+    catch (e) { if (!lost(e)) throw e; await H.sleep(1500); await ready(); }
+  }
 }
 try {
   const a = await computer(NICK, 'nick');
@@ -135,6 +144,8 @@ try {
   const inp = await a.page().$$('main input[type=file]:not([data-bp-pick])');
   ok(inp.length >= 1, 'the job\'s 📎 Upload Files picker is there');
   await inp[0].setInputFiles([{ name: N.cPhS, mimeType: 'application/pdf', buffer: pdf('contract signed') }, { name: N.rrpDA, mimeType: 'application/pdf', buffer: pdf('rrp des arc signed') }, { name: N.sovS, mimeType: 'application/pdf', buffer: pdf('sov signed') }]);
+  /* 📎 Upload Files asks each file's question on the page's own sheet (patch PMJAN: no window.prompt) — answered with no label, as the old prompt was in this harness */
+  for (let i = 0; i < 3; i++) await H.waitFor(a, () => { const b = document.querySelector('#gc-sheet [data-gc-sheet="Upload"]'); if (b) { const i = document.querySelector('#gc-sheet [data-gc-sheet-input]'); if (i) i.value = ''; b.click(); return true; } return null; }, null, 8000);
   const card0 = await H.waitFor(a, () => { const h = document.getElementById('gcsr-up'); return h && h.querySelectorAll('[data-sr-tick]').length === 3 ? [...h.querySelectorAll('[data-sr-file]')].map(x => ({ n: x.querySelector('.n').textContent, on: x.querySelector('[data-sr-tick]').checked })) : null; }, null, 8000);
   ok(card0 && card0.find(x => x.n === N.cPhS).on === true && card0.find(x => x.n === N.rrpDA).on === false && card0.find(x => x.n === N.sovS).on === false, 'the card "✍ Signed copies?": "GrayCo_Signed_…" ticked by itself; the same-name RRP and the "(1)" not', card0);
   const landed = await H.waitFor(a, () => { const st = window._gcSignedRep.state(); return st.pend.length && st.pend[0].files.every(f => f.docId) ? st.pend[0].files : null; }, null, 30000);
@@ -180,7 +191,9 @@ try {
   ok(cu('u4').docArchived === true && cu('o1').docArchived === true && cu('m1').docArchived === true && cu('u1').docArchived === false && CL.length >= OLD.length + 3 && OLD.every(o => CL.some(d => d.id === o.id && d.deleted !== true)), 'saved to the cloud: archived, never deleted (every paper still there)', CL.map(d => d.id + ':' + d.docArchived));
   const res = DV.resolve(CL.filter(d => d.pid === 'P1' && d.portalShare === true));
   ok(DV.hidden(res, 'u4') && DV.hidden(res, 'o1') && DV.hidden(res, 'm1') && !DV.hidden(res, 'u1') && !DV.hidden(res, 'u2') && !DV.hidden(res, 'u5') && !DV.hidden(res, 'm2') && !DV.hidden(res, sid(N.cPhS)), 'the portal rule on those records: the replaced ones off, the restored one + the unsigned ones without a twin on');
-  const allArch = await a.ev(() => (window._crm.projectDocs || window._gcProjectDocs || []).filter(d => d.pid === 'P1' && d.docArchived === true).map(d => window.GCDocSuper.archLine(d)));
+  /* the screen's copy of the list catches up with the save a moment later (a sync can redraw it in between) — wait for it */
+  const archNow = () => (window._crm.projectDocs || window._gcProjectDocs || []).filter(d => d.pid === 'P1' && d.docArchived === true).map(d => window.GCDocSuper.archLine(d));
+  const allArch = (await H.waitFor(a, () => { const l = (window._crm.projectDocs || window._gcProjectDocs || []).filter(d => d.pid === 'P1' && d.docArchived === true).map(d => window.GCDocSuper.archLine(d)); return l.length === 3 && l.every(t => /^🗄 Replaced by signed copy on /.test(t)) ? l : null; }, null, 20000).catch(() => null)) || await a.ev(archNow);
   ok(allArch.length === 3 && allArch.every(t => /^🗄 Replaced by signed copy on /.test(t)), '🗄 Show archived lines: "🗄 Replaced by signed copy on <date> · <signed copy>"', allArch);
   const sent = a.fn.slice(fn0).filter(x => x.method !== 'GET' && /mail|sms|text|notify|comms|portal-sign|resend|push/i.test(x.name) && !/^(list|view|status)$/.test(String(x.body && x.body.action))).map(x => x.name + ' ' + x.method + ' ' + JSON.stringify(x.body).slice(0, 160));
   ok(!sent.length, 'nothing is sent to anyone', sent);
@@ -192,8 +205,10 @@ try {
   ok(!navy, 'no navy');
   /* phone */
   const p = await computer(PM, 'pm', true);
+  const box = () => H.waitFor(p, () => { const h = document.getElementById('gcsr-job'); return h ? { t: h.innerText, wide: document.documentElement.scrollWidth <= innerWidth + 1 } : null; }, null, 15000).catch(() => null);
   await toFiles(p);
-  const pj = await H.waitFor(p, () => { const h = document.getElementById('gcsr-job'); return h ? { t: h.innerText, wide: document.documentElement.scrollWidth <= innerWidth + 1 } : null; }, null, 15000);
+  let pj = await box();
+  if (!pj) { await toFiles(p); pj = await box(); }   /* the late-match reload can land after the first visit */
   ok(pj && /Replaced by signed copy/.test(pj.t) && pj.wide, 'a PM on a phone sees the job\'s "✍ Signed copies" box; no sideways scrolling', pj);
   await p.page().evaluate(() => document.getElementById('gcsr-job').scrollIntoView({ block: 'center' }));
   await p.page().screenshot({ path: path.join(SHOTS, '3_phone_job_signed_copies.png') });

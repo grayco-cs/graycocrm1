@@ -301,7 +301,7 @@ const errs = [], dialogs = [];
   await P.evaluate(([s]) => { localStorage.setItem('gc_portal_s', s); localStorage.setItem('gc_lang', 'en'); }, [SESS]);
   await P.goto('https://portal.test/#job=' + JB.id); await P.reload();
   const card = await waitFor(() => P.evaluate(() => { const c = document.getElementById('ssched'); return c ? c.innerText : null; }), 30000);
-  ok('B1 the sub\'s job page: "📅 Your schedule on Brinkley Kitchen" with the job chip, "📌 Strict dates — hold these days", their day and the job milestones', !!card && /Your schedule on Brinkley Kitchen/.test(card) && /Strict dates — hold these days/.test(card) && /Hang drywall/.test(card) && /Framing inspection/.test(card) && /Job milestone/.test(card) && !/Paint walls|Demo Paint/.test(card), card);
+  ok('B1 the sub\'s job page: "📅 Your schedule on 12 Demo Ln · Kitchen" (address · scope, never the customer — patch SUBNOCUST) with the job chip, "📌 Strict dates — hold these days", their day and the job milestones', !!card && /Your schedule on 12 Demo Ln · Kitchen/.test(card) && !/Brinkley/.test(card) && /Strict dates — hold these days/.test(card) && /Hang drywall/.test(card) && /Framing inspection/.test(card) && /Job milestone/.test(card) && !/Paint walls|Demo Paint/.test(card), card);
   if (SHOTS) await P.screenshot({ path: path.join(SHOTS, 'schedsync_b1_sub.png'), fullPage: true });
   await P.click('[data-ss-row="S1"] [data-ss-act="cant"]');
   await P.fill('[data-ss-row="S1"] [data-ss-f="reason"]', 'Truck broke down');

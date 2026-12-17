@@ -37,6 +37,8 @@ const _D = {
   jobRow: async id => { const r = await SP().getRow('jobs', s(id)); return r && r.data ? Object.assign({}, r.data) : null; },
   saveJob: (job, by) => { job.updatedAt = new Date().toISOString(); return SP().upsertRows([SP().rowFor('jobs', job)], by || 'planscope'); },
   plansOf: id => SP().plansOf(id),
+  /* patch SCOPEACC: a short-lived signed link to one plan file (the review's "jump to the page") — staff only, nothing stored */
+  sign: async ref => { const x = [{ fileRef: s(ref) }]; try { await SP().signAll(x); } catch (e) { return ''; } return /^https:\/\//.test(s(x[0].dataUrl)) ? s(x[0].dataUrl) : ''; },
   /* a plan file's bytes (the bid site's bucket; a CRM big plan set lives in crm-plans) — never more than LIMITS.fileBytes */
   fileBytes: async (ref, bucket) => {
     const b = bucket || 'subportal-files', u = sbUrl() + '/storage/v1/object/' + b + '/' + s(ref).split('/').map(encodeURIComponent).join('/');
@@ -187,7 +189,7 @@ async function build(jobId, opt){
       let pages = s(text).split(/\f/).map(x => x.trim());
       if (run.pages + pages.length > LIMITS.pages) { pages = pages.slice(0, Math.max(0, LIMITS.pages - run.pages)); run.capped = true; }
       run.pages += pages.length;
-      files.push(Object.assign({ name: s(f.name), category: s(f.category), pages }, f.addendum ? { addendum: f.addendum } : {}));
+      files.push(Object.assign({ name: s(f.name), category: s(f.category), pages }, f.addendum ? { addendum: f.addendum } : {}, via === 'scan' ? { ocr: true } : {}));   /* patch SCOPEACC: OCR words are cleaned + rated as a scan */
       run.files.push({ name: f.name, read: via, pages: pages.length });
     }
     const rule = P.ruleRead(files, { role }), sheetsBy = {}; rule.sheets.forEach(sh => { sheetsBy[sh.file + '#' + sh.page] = sh; });

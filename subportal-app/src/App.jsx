@@ -37,6 +37,8 @@ import { SubGroupsPanel, GroupInvite } from './SubGroups.jsx';   // patch SUBGRO
 import { SuggestInv, FavStar, useFavs, favGroupOf, favGroupName } from './SuggestInv.jsx';
 import { PendingDocs, PendingSaid } from './SubApprDocs.jsx';
 import { InvTrades, TradeAmounts, tradeAmountsOut, splitApproved, NotApprovedGroup } from './InvOnce.jsx';   // patch INVONCE   // patch SUBAPPRDOCS
+import { PwTextReset } from './PwText.jsx';   // patch BIDPATH PWTEXT: 📱 Text me a code to reset (never a lockout)
+import { SubJobs, BidsSwitch, bidsTabs } from './SubJobs.jsx';   // patch SUBSIMPLE3: 📢 Bids · 🧰 My jobs · 👤 Profile
 import { SubSubmittals } from './Submittals.jsx';   // patch SUBMITTALS: 📑 My submittals (this sub's own only)   // patch SUGGESTINV: 📨 Suggested invites (the CRM's list, one click sends through invite-send)
 import '../../threadwho-core.js';   // patch NOUNKNOWN: window._gcThreadWho — who a thread is with (never "Unknown"), the same rules as the server and the CRM
 import '../../invite-fit.js';   // patch BIDINVITE2: window._gcInviteFit — the same invitee / trade rules as the server and the CRM
@@ -63,7 +65,7 @@ const T = {
     companyTag: 'Construction Services',
     login: 'Log In', logout: 'Log Out', register: 'Request Access',
     username: 'Username', password: 'Password', email: 'Email',
-    reconnecting: 'Reconnecting to GrayCo…', reconnectNote: 'We can\'t reach GrayCo right now. You are still signed in — this page keeps trying by itself.', retryNow: 'Try again now', signInEnded: 'Your sign-in has ended. Please sign in again.',   // patch SUBSESS
+    reconnecting: 'Reconnecting to GrayCo…', reconnectNote: 'We can\'t reach GrayCo right now. You are still signed in — this page keeps trying by itself. Need it now? Call GrayCo 901-585-0944.', retryNow: 'Try again now', signInEnded: 'Your sign-in has ended. Please sign in again.',   // patch SUBSESS
     fullName: 'Full Name',
     phone: 'Phone', trades: 'Trades (comma separated)',
     submit: 'Submit', cancel: 'Cancel', save: 'Save', edit: 'Edit', delete: 'Delete',
@@ -363,7 +365,7 @@ const T = {
     loginEmail: 'Email',
     mwIntro: 'Your work with GrayCo, straight from our books: jobs you are on, invoices we have received from you and where each one stands, and what we have on file for your insurance and taxes.',
     mwNotLinked: 'Your company is not connected to GrayCo\'s records yet. Once the office links your account, your jobs, payments and 1099 information will show here. Call 901-585-0944 if you have already worked with us.',
-    mwJobs: 'Jobs with GrayCo', mwNoJobs: 'No jobs on file with you yet.', mwSched: '📅 Enter my schedule for this job (GrayCo Portal)',
+    mwJobs: 'Jobs with GrayCo', mwNoJobs: 'No jobs on file with you yet.', mwSched: '📅 When I\'m working here (GrayCo Portal)',
     mwScopes: 'Scopes of work sent to you', mwAgreements: 'Subcontract agreements', mwAgrSigned: 'Signed', mwAgrNew: 'new',
     mwPay: 'Invoices & payments', mwNoPay: 'No invoices from you on file yet.',
     mwWaiting: 'Waiting for approval', mwApproved: 'Approved, not yet paid', mwPaidYear: 'Paid this year', mwPaidAll: 'Paid all time',
@@ -407,7 +409,7 @@ const T = {
     companyTag: 'Servicios de Construcción',
     login: 'Iniciar Sesión', logout: 'Cerrar Sesión', register: 'Solicitar Acceso',
     username: 'Usuario', password: 'Contraseña', email: 'Correo Electrónico',
-    reconnecting: 'Reconectando con GrayCo…', reconnectNote: 'No podemos comunicarnos con GrayCo ahora. Usted sigue con su sesión iniciada — esta página lo sigue intentando sola.', retryNow: 'Intentar ahora', signInEnded: 'Su sesión terminó. Inicie sesión otra vez.',   // patch SUBSESS
+    reconnecting: 'Reconectando con GrayCo…', reconnectNote: 'No podemos comunicarnos con GrayCo ahora. Usted sigue con su sesión iniciada — esta página lo sigue intentando sola. ¿Lo necesita ya? Llame a GrayCo 901-585-0944.', retryNow: 'Intentar ahora', signInEnded: 'Su sesión terminó. Inicie sesión otra vez.',   // patch SUBSESS
     fullName: 'Nombre Completo',
     phone: 'Teléfono', trades: 'Especialidades (separadas por coma)',
     submit: 'Enviar', cancel: 'Cancelar', save: 'Guardar', edit: 'Editar', delete: 'Eliminar',
@@ -682,7 +684,7 @@ const T = {
     loginEmail: 'Correo electrónico',
     mwIntro: 'Su trabajo con GrayCo, tomado de nuestros registros: los trabajos en los que está, las facturas que hemos recibido de usted y su estado, y lo que tenemos archivado de su seguro e impuestos.',
     mwNotLinked: 'Su compañía todavía no está conectada a los registros de GrayCo. Cuando la oficina vincule su cuenta, aquí verá sus trabajos, pagos e información del 1099. Llame al 901-585-0944 si ya ha trabajado con nosotros.',
-    mwJobs: 'Trabajos con GrayCo', mwNoJobs: 'Todavía no hay trabajos registrados con usted.', mwSched: '📅 Poner mi horario para este trabajo (Portal GrayCo)',
+    mwJobs: 'Trabajos con GrayCo', mwNoJobs: 'Todavía no hay trabajos registrados con usted.', mwSched: '📅 Cuándo trabajo aquí (Portal GrayCo)',
     mwScopes: 'Alcances de trabajo enviados', mwAgreements: 'Contratos de subcontratista', mwAgrSigned: 'Firmado', mwAgrNew: 'nuevo',
     mwPay: 'Facturas y pagos', mwNoPay: 'Todavía no hay facturas suyas registradas.',
     mwWaiting: 'Esperando aprobación', mwApproved: 'Aprobado, sin pagar', mwPaidYear: 'Pagado este año', mwPaidAll: 'Pagado en total',
@@ -912,7 +914,7 @@ function signupDocs(p, t) {
   (p.lics || []).slice(0, 1).forEach(l => { if (l.file) docs.push(mk('license', l.file, { label: ['License', (l.state || '').toUpperCase(), l.type, l.number].filter(Boolean).join(' '), licState: (l.state || '').toUpperCase().slice(0, 2), licType: l.type, licNumber: l.number, expirationDate: null })); });
   return { docs, missingExp, claimed };
 }
-const SU_TRADES = ['Drywall', 'Paint', 'Framing', 'Flooring', 'Tile', 'Roofing', 'TPO Roofing', 'EPDM Roofing', 'Metal Roofing', 'Siding', 'Electrical', 'Plumbing', 'HVAC', 'Concrete', 'Masonry', 'Insulation', 'Cabinets', 'Windows & Doors', 'Demolition', 'Landscaping', 'Cleaning'];
+const SU_TRADES = ['Drywall', 'Paint', 'Framing', 'Flooring', 'Tile', 'Roofing', 'TPO Roofing', 'EPDM Roofing', 'Metal Roofing', 'Siding', 'Electrical', 'Plumbing', 'HVAC', 'Concrete', 'Masonry', 'Insulation', 'Cabinets', 'Windows & Doors', 'Demolition', 'Landscaping', 'Cleaning', 'Metal stairs'];
 /* patch TRADESPELL */
 const TRADE_TYPOS = [[/\bcocnrete\b/gi, 'concrete'], [/\bconcret\b/gi, 'concrete'], [/\bconrete\b/gi, 'concrete'], [/\bmasonary\b/gi, 'masonry'], [/\bmasonery\b/gi, 'masonry'], [/\bdrywal\b/gi, 'drywall'], [/\broffing\b/gi, 'roofing'], [/\bplumming\b/gi, 'plumbing'], [/\belectical\b/gi, 'electrical'], [/\bcarpentary\b/gi, 'carpentry'], [/\bpaintng\b/gi, 'painting'], [/\bflooing\b/gi, 'flooring']];
 function tradeSpell(x){ let v = String(x == null ? '' : x); TRADE_TYPOS.forEach(function(p){ v = v.replace(p[0], function(m){ return m[0] === m[0].toUpperCase() ? p[1][0].toUpperCase() + p[1].slice(1) : p[1]; }); }); return v; }
@@ -1542,6 +1544,7 @@ function BidApp() {
   /* patch SUBAUTO: the expiry e-mail's link (?go=docs&paper=<type>) opens My Documents on that paper once they are signed in */
   const docsWanted = useRef((() => { try { const q = new URLSearchParams(window.location.search); return q.get('go') === 'docs' ? (q.get('paper') || 'insurance_general') : ''; } catch (e) { return ''; } })());
   useEffect(() => { const ty = docsWanted.current; if (!ty || !user || loading || user.role === 'admin') return; docsWanted.current = ''; setDocOpen(/^(w9|insurance_general|insurance_workers_comp|license)$/.test(ty) ? ty : 'insurance_general'); setActiveJob(null); setView('mySettings'); }, [user, loading]);
+  useEffect(() => { try { if (window._gcFieldWatch) window._gcFieldWatch.set({ app: 'bids', role: !user ? 'signed-out' : (user.role === 'sub' ? 'sub' : (window.__gcBidOwner === true ? 'owner' : 'staff')), view: activeJob ? 'job' : String(view || 'jobs') }); } catch (e) { /* ignore */ } }, [user, view, activeJob]);   /* patch FIELDWATCH: the screen name and the ROLE only (never the job, never the person) */
   useEffect(() => { const id = openWanted.current; if (!id) return; const j = jobs.find(x => x.id === id); if (j) { openWanted.current = ''; setActiveJob(j); }
     else if (!loading && user) { openWanted.current = ''; showToast(t.jobNotFound, 'error'); } }, [jobs, loading, user]);   /* patch LATEBID: a job they may not see (a past-due one they never had) → "not found" */
 
@@ -1640,16 +1643,18 @@ function BidApp() {
   // New bids, messages and jobs from other people show up within a minute.
   useEffect(() => {
     if (!user || loading) return;
+    let ticking = false;   /* patch BIDPATH LOADRETRY: a slow minute's load is never doubled by the next tick */
     const tick = async () => {
-      if (document.hidden || savesPending()) return;
+      if (document.hidden || savesPending() || ticking) return;
       const gen = saveGeneration();
+      ticking = true;
       try {
         const subKey = user.role === 'admin' ? 'subdocs:*' : `subdocs:${user.id}`;
         const keys = [...COLLECTIONS, subKey];
         const { data } = await api('load', { keys });
         if (saveGeneration() !== gen || savesPending()) return;   // something was saved meanwhile; next time
         await sloadManyApply(keys, data);
-      } catch (e) { /* quiet: next tick */ }
+      } catch (e) { /* quiet: next tick */ } finally { ticking = false; }
     };
     async function sloadManyApply(keys, data) {
       rememberLoaded(keys, data);
@@ -1861,12 +1866,7 @@ function BidApp() {
     { id: 'myQuotes', label: t.myQuotes, icon: FileText },
     { id: 'myWork', label: t.myWork, icon: DollarSign },
     { id: 'mySettings', label: t.mySettings, icon: Settings },
-  ] : [
-    { id: 'jobs', label: t.jobs, icon: Briefcase },
-    { id: 'myBids', label: t.myBids, icon: FileText },
-    { id: 'myWork', label: t.myWork, icon: DollarSign },
-    { id: 'mySettings', label: t.mySettings, icon: Settings },
-  ];
+  ] : bidsTabs(true).map((x, i) => ({ ...x, icon: [Briefcase, DollarSign, Settings][i] }));   /* patch SUBSIMPLE3: a sub sees three areas (My bids, My work, Settings were tabs) */
 
   return (
     <>
@@ -1973,7 +1973,7 @@ function BidApp() {
           <div style={{ maxWidth: 1280, margin: '0 auto', padding: '0 28px 14px' }}>
             <div className="nav-tabs" style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
               {navTabs.map(tab => {
-                const active = view === tab.id;
+                const active = view === tab.id || (tab.alias || []).includes(view);   /* patch SUBSIMPLE3 */
                 const Icon = tab.icon;
                 return (
                   <button key={tab.id} type="button" role="tab" aria-selected={active} data-nav={tab.id}
@@ -2083,8 +2083,10 @@ function BidApp() {
                 <SpBanner user={user} onGo={() => { setView('mySettings'); setTimeout(() => { try { const el = document.getElementById('sp-profile'); if (el) { el.scrollIntoView({ block: 'start' }); const b = el.querySelector('[data-sp-edit]'); if (b) b.click(); } } catch (e) { /* ignore */ } }, 400); }}
                   onDismiss={() => { const at = new Date().toISOString(); spBannerHide(); setUsers(users.map(u => u.id === user.id ? { ...u, spBannerOffAt: at } : u)); setUser({ ...user, spBannerOffAt: at }); }} />}   {/* patch SUBPRICE: one-time, dismissible */}
               {view === 'subgroups' && isAdmin && <SubGroupsPanel showToast={showToast} />}   {/* patch SUBGROUPS2: the server answers only an Admin / estimator / office */}
+              {user && user.role === 'sub' && !isAdmin && (view === 'jobs' || view === 'myBids') && <BidsSwitch view={view} setView={v => { setActiveJob(null); setView(v); }} />}   {/* patch SUBSIMPLE3 */}
               {(view === 'jobs' || (view === 'subgroups' && !isAdmin)) && <JobList t={t} jobs={jobs} user={user} users={users}
                 invites={invites} onOpen={setActiveJob} bids={bids} />}
+              {view === 'myJobs' && !isSupplier && <SubJobs setView={v => { setActiveJob(null); setView(v); }} />}   {/* patch SUBSIMPLE3 */}
               {view === 'myBids' && <MyBids t={t} bids={bids} jobs={jobs} user={user}
                 onOpen={setActiveJob} />}
               {view === 'myWork' && (isSupplier ? <SupplierWork t={t} user={user} /> : <MyWork t={t} user={user} asAdmin={!!impersonatedFrom} />)}
@@ -2370,6 +2372,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
   const [verifyResent, setVerifyResent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [badPw, setBadPw] = useState(false);   /* patch SELFRESET: a wrong password offers "E-mail me a reset link" right there */
+  const [wrongN, setWrongN] = useState(0);   /* patch BIDPATH PWTEXT: wrong passwords this visit — after 3 the text-reset button is big */
   /* patch SUBREACCT: the sign-up's e-mail already has an account → [Reset password] [Request a new account] (inline, no popup);
      the request's answer is shown here (the request's own id + key stay in this browser) */
   const RA_KEY = 'gc_reacct_v1';
@@ -2397,7 +2400,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
     setBusy(true);
     const result = await authSignIn(form.username.trim(), form.password);
     setBusy(false);
-    if (result.error === 'invalid') { setError(t.invalidLogin); setBadPw(true); return; }
+    if (result.error === 'invalid') { setError(t.invalidLogin); setBadPw(true); setWrongN(n => n + 1); return; }
     /* patch SUBUX: "not confirmed yet" said 'Tap "Resend link"' with no such button — now the confirm screen (the texted code + Resend) */
     if (result.error === 'unconfirmed' || /Check your e-mail|not confirmed/i.test(String(result.message || ''))) {
       setForm({ ...form, email: form.username.trim() }); setSvMsg(''); setSvWait({ email: form.username.trim().toLowerCase(), cell: true }); return; }
@@ -2762,6 +2765,9 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
               <div>{Ls('Check the form above and tap "Send request". A GrayCo owner approves it; then your old sign-in is retired and you sign in with the password you chose here. Your jobs, bids and papers stay on your account.', 'Revise el formulario y toque "Enviar solicitud". Un dueño de GrayCo la aprueba; luego su acceso viejo se retira y usted entra con la contraseña que eligió aquí. Sus trabajos, licitaciones y papeles siguen en su cuenta.')}</div>
               <button type="button" data-reacct-cancel="1" onClick={() => setReacct(false)} style={{ marginTop: 6, background: 'transparent', border: 'none', color: styles.accentDk, fontWeight: 700, cursor: 'pointer', padding: 0, fontFamily: styles.fontBody }}>{Ls('← Back', '← Volver')}</button>
             </div>
+          )}
+          {mode === 'login' && (
+            <PwTextReset email={form.username} wrong={wrongN} onSignedIn={async (u) => { await saveHeldPapers(u, form.username); onLogin(u); }} />
           )}
           {mode === 'login' && badPw && form.username.includes('@') && (
             <button type="button" data-selfreset="1" disabled={busy} onClick={() => { setBadPw(false); handleForgot(); }} style={{
@@ -5246,7 +5252,9 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
                   </div>
                 </div>)}
               {bidErr && <div data-bid-err="1" role="alert" style={{ background: '#FEE2E2', border: '1px solid #FCA5A5', color: '#7F1D1D', padding: '8px 12px', borderRadius: 6, fontSize: 13, marginBottom: 10, lineHeight: 1.45 }}>{bidErr}
-                {bidErrMail && <div data-bid-err-mail="1" style={{ marginTop: 6, fontWeight: 600 }}>{t === T.es ? 'Si sigue sin pasar, envíe su oferta por correo a ' : 'If it still won\'t go, e-mail your bid to '}<a href={'mailto:bids@grayco-cs.com?subject=' + encodeURIComponent('Bid: ' + (job.title || ''))} style={{ color: '#7F1D1D' }}>bids@grayco-cs.com</a>{t === T.es ? ' en su lugar.' : ' instead.'}</div>}</div>}
+                {bidErrMail && <div data-bid-err-mail="1" style={{ marginTop: 6, fontWeight: 600 }}>{t === T.es ? 'Si sigue sin pasar, envíe su oferta por correo a ' : 'If it still won\'t go, e-mail your bid to '}<a href={'mailto:bids@grayco-cs.com?subject=' + encodeURIComponent('Bid: ' + (job.title || ''))} style={{ color: '#7F1D1D' }}>bids@grayco-cs.com</a>{t === T.es ? ' en su lugar.' : ' instead.'}</div>}
+                {/* patch BIDPATH (12/9 rule): during bidding a failure names the estimator to ask */}
+                <div data-bid-err-who="1" style={{ marginTop: 6 }}>{t === T.es ? '¿Preguntas? ' + dlWho(dlContacts(job, users), true) + ' · GrayCo 901-585-0944' : 'Questions? ' + dlWho(dlContacts(job, users), false) + ' · GrayCo 901-585-0944'}</div></div>}
               {myBid && myBid.reviewState === 'not_included' ? null : <Btn size="lg" icon={Send} style={{ width: '100%', justifyContent: 'center' }} data-bid-submit="1" disabled={bidBusy}
                 onClick={submitBid}>
                 {bidBusy ? t.bidSending : myBid ? (t === T.es ? 'Actualizar Oferta' : 'Update Bid') : t.enterBid}
@@ -5338,7 +5346,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
               })()
             )}
             {/* 33.151: pre-bid questions (RFI) */}
-            <QuestionsPanel t={t} job={job} user={user} isAdmin={false} questions={questions || []} setQuestions={setQuestions}
+            <QuestionsPanel t={t} job={job} user={user} users={users} isAdmin={false} questions={questions || []} setQuestions={setQuestions}
               jobs={jobs} setJobs={setJobs} showToast={showToast} />
             {/* Sub messaging with the GrayCo team */}
             <MessagesPanel t={t} job={job} user={user} users={users}
@@ -5467,7 +5475,13 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
    GrayCo shared with all bidders (numbered Q1, Q2…), never who asked. GrayCo answers privately or to all bidders;
    an answer to all bidders is e-mailed to every invited / bidding sub only after someone approves it.
    ============================================================ */
-function QuestionsPanel({ t, job, user, isAdmin, questions, setQuestions, jobs, setJobs, showToast }) {
+/* patch BIDPATH MSGWHO (owner 12/16): the sender sees who answers — "Sent — Dana Demo (estimator) will answer"; no one named → GrayCo's office */
+function sentWho(job, users, es) {
+  const n = dlContacts(job, users) || {};
+  const who = n.est ? n.est + (es ? ' (estimador)' : ' (estimator)') : n.pm ? n.pm + (es ? ' (gerente de proyecto)' : ' (project manager)') : (es ? 'la oficina de GrayCo' : "GrayCo's office");
+  return es ? 'Enviado — ' + who + ' le responderá.' : 'Sent — ' + who + ' will answer.';
+}
+function QuestionsPanel({ t, job, user, users, isAdmin, questions, setQuestions, jobs, setJobs, showToast }) {
   const [body, setBody] = useState('');
   const [files, setFiles] = useState([]);
   const [drafts, setDrafts] = useState({});
@@ -5482,7 +5496,7 @@ function QuestionsPanel({ t, job, user, isAdmin, questions, setQuestions, jobs, 
     if (!body.trim()) return;
     setQuestions([...questions, { id: newId('q'), jobId: job.id, body: body.trim(), attachments: files, at: new Date().toISOString(), mine: true, userId: user.id, answer: '', visibility: 'private' }]);
     setBody(''); setFiles([]);
-    showToast(t.questionSent);
+    showToast(isAdmin ? t.questionSent : sentWho(job, users, t === T.es));   /* patch BIDPATH MSGWHO */
   }
   function answer(q, visibility) {
     const a = (drafts[q.id] != null ? drafts[q.id] : q.answer || '').trim();
@@ -8747,8 +8761,8 @@ function InvitePanel({ t, job, invites, addInvite, setInvites, showToast, users 
               <div data-invite-row={inv.email} style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {inv.company ? <><strong>{inv.company}</strong> · </> : null}<strong>{inv.email}</strong>{inv.as === 'supplier' ? ' · 🧱' : ''}{inv.mailedAt ? <span style={{ color: styles.green }}> · ✉ {t.mailedL}</span> : ''}{inv.usedAt ? ' · ✓' : ''}
               </div>
-              {invHeldAt(inv) ? <span data-invite-held={inv.email} title={Ls('Invites made after 6 PM go at 7:00 AM Central', 'Las invitaciones después de las 6 PM salen a las 7:00 AM (hora central)')} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 700, color: styles.accentDk, background: styles.accentSoft, borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' }}>
-                ⏰ {Ls('Sends', 'Sale')} {invHeldAt(inv)}
+              {invHeldAt(inv) ? <span data-invite-held={inv.email} data-invite-grouped={inv.sendsWhy === 'grouped' ? '1' : undefined} title={inv.sendsWhy === 'grouped' ? Ls('Subs get at most 3 GrayCo e-mails a day — the rest go together in one grouped e-mail', 'Los subs reciben como máximo 3 correos de GrayCo al día — el resto va junto en un solo correo') : Ls('Invites made after 6 PM go at 7:00 AM Central', 'Las invitaciones después de las 6 PM salen a las 7:00 AM (hora central)')} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 700, color: styles.accentDk, background: styles.accentSoft, borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' }}>
+                {inv.sendsWhy === 'grouped' ? <>📦 {Ls('Grouped — sends', 'Agrupada — sale')} {invHeldAt(inv)} {Ls('(3-a-day limit)', '(límite de 3 al día)')}</> : <>⏰ {Ls('Sends', 'Sale')} {invHeldAt(inv)}</>}   {/* patch BIDPATH SUB3 */}
                 <button type="button" data-invite-now={inv.email} disabled={nowBusy === inv.id} onClick={() => sendInviteNow(inv.id)} style={{ background: styles.green, color: '#fff', border: 'none', borderRadius: 999, padding: '2px 8px', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>{nowBusy === inv.id ? '…' : Ls('Send now', 'Enviar ahora')}</button>
               </span> : null}
               <button onClick={() => copyLink(inv)} data-invite-copy={inv.email} title="Copy invite link" style={{
@@ -9220,6 +9234,7 @@ function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, sh
     };
     setMessages([...messages, newMsg]);
     setDlTo(''); setDraft('');
+    if (!isAdmin && showToast) showToast(sentWho(job, users, t === T.es));   /* patch BIDPATH MSGWHO */
   }
 
   function timeAgo(iso) {

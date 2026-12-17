@@ -72,6 +72,18 @@ function welcomeApprPass(){
   try { const c = require('./custquiet.js').ctx(); return !!(c && c.meta && c.meta.welcomeAppr); } catch (e) { return false; }
 }
 
+/* patch CUSTTEXT3 (owner 12/17: "the main 5" — "we can turn those on"): THE automatic customer messages that go now, with no wait for the
+   go-live, no January card and no approval card: the ONE welcome with the portal link (_lib/welcome.js: first appointment / first photos /
+   signing), the unsigned-paper-at-7-days text, the invoice-sent text, the due-in-3 / 1-days texts and the thank-you + review text on paid
+   completion (_lib/custtext3.js). Each marks exactly its own send with custquiet meta { mainFive: <key> }; it passes data-entry mode.
+   Everything after this guard still applies (STOP, consent, 🔕, customer quiet hours: 7 PM–7 AM held for 7 AM, caps). MAIN5_AUTO_OFF=1 →
+   back to held (data-entry mode) / approval cards. */
+function portalInviteAutoOff(){ return /^(1|true|yes|on)$/i.test(s(process.env.MAIN5_AUTO_OFF).trim()); }
+function mainFiveMeta(){ try { const c = require('./custquiet.js').ctx(); return c && c.meta && c.meta.mainFive ? s(c.meta.mainFive) : ''; } catch (e) { return ''; } }
+function portalInvitePass(){
+  if (portalInviteAutoOff() || !(_clock.now() < ENDS_AT)) return false;
+  return !!mainFiveMeta();
+}
 function s(v){ return v == null ? '' : String(v); }
 function envHosts(){
   return ['URL', 'DEPLOY_URL', 'DEPLOY_PRIME_URL', 'CRM_URL', 'PORTAL_BASE_URL', 'SUPABASE_URL', 'SITE_URL'].map(function(k){
@@ -209,7 +221,13 @@ async function logSend(kind, opts, status, res){
     await Promise.race([Promise.all([X.logCrmSend(rows), SL ? SL.onSent(rows, payloads).catch(function(){}) : null]), new Promise(function(r){ setTimeout(r, 1500); })]);
   } catch (e) {}
 }
+/* patch BIDPATH (CODEFIX:130): a fetch the guard already checked is not checked again. When a bundle wraps fetch twice (pause → brand.js
+   installResend → a lazily required function file installs pause again), the outer guard's send ran through the inner guard too: every
+   sign-in code counted twice against the per-address cap and the second code of the day was dropped. The final send now runs inside
+   guardAls, and a guard reached from inside it passes the call straight through. */
+const guardAls = new (require('async_hooks').AsyncLocalStorage)();
 async function guardedFetch(raw, url, opts){
+  if (guardAls.getStore()) return raw.call(globalThis, url, opts);
   const target = url && typeof url === 'object' && url.url ? url.url : url;
   let o = opts || (url && typeof url === 'object' && url.method ? { method: url.method } : undefined);
   let c = classify(target, o); const lk = sendKind(target, o);
@@ -236,6 +254,7 @@ async function guardedFetch(raw, url, opts){
   if (c && (c.mail || c.twilio) && safetyTag() === 'trade' && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (sub / supplier invite)'); } catch (e) {} c = null; }
   if (c && (c.mail || c.twilio) && apptWelcomePass() && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (first-appointment welcome, owner 12/10)'); } catch (e) {} c = null; }   /* patch APPTWELCOME */
   if (c && (c.mail || c.twilio) && welcomeApprPass() && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (admin-approved welcome / portal invite card, owner 12/15)'); } catch (e) {} c = null; }   /* patch WELCOMEAPPR */
+  if (c && (c.mail || c.twilio) && portalInvitePass() && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (the main 5: ' + mainFiveMeta() + ', owner 12/17)'); } catch (e) {} c = null; }   /* patch CUSTTEXT3 */
   if (c && c.push && safetyTag() === 'staff') c = null;   /* AWAY: a staff phone push */
   if (c && c.twilio && PASS_TAGS[safetyTag()] && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (tagged ' + safetyTag() + ')'); } catch (e) {} c = null; }
   if (c && await isPaused()) {
@@ -291,6 +310,7 @@ async function guardedFetch(raw, url, opts){
       let GLo = null; try { GLo = require('./golive.js'); } catch (e) { GLo = null; }
       const so = lk === 'email' ? staffOnly(bodyJson(o)) : lk === 'batch' ? (function(l){ return Array.isArray(l) && l.length > 0 && l.every(staffOnly); })(bodyJson(o)) : false;
       let g = null; try { g = await MGo.outGuard(lk, o, { tag: safetyTag(), auto: GLo && GLo.autoOf ? GLo.autoOf() : null, staffOnly: so }); } catch (e) { g = null; }
+      if (g && g.fake && g.grouped) { await logSend(lk, o, 'queued: ' + g.why, g.fake); return g.fake; }   /* patch BIDPATH SUB3: grouped = it will go (never reported as skipped) */
       if (g && g.fake) { try { console.log('[mailguard] outbound skipped (' + g.why + ')'); } catch (e) {} try { const b = skipAls.getStore(); if (b) b.skipped.push('guard: ' + g.why); } catch (e) {} await logSend(lk, o, 'skipped: guard (' + g.why + ')', g.fake); return g.fake; }   /* patch SVRESEND: a guard skip is a skip too (trackSkips) — never reported as sent */
     }
   }
@@ -305,7 +325,7 @@ async function guardedFetch(raw, url, opts){
     if (ac && !PASS_TAGS[safetyTag()] && safetyTag() !== 'trade') {
       try { await GL.loadCutoff(); } catch (e) {}
       const staffMailOnly = lk === 'email' ? staffOnly(bodyJson(o)) : lk === 'batch' ? (function(l){ return Array.isArray(l) && l.length > 0 && l.every(staffOnly); })(bodyJson(o)) : false;
-      if (!staffMailOnly && (GL.inJanuary() || (GL.alwaysCardOf && GL.alwaysCardOf(ac.kind)))) {   /* APPRINBOX (owner 12/13): lead_good_text + every customer welcome → always a card */
+      if (!staffMailOnly && !(mainFiveMeta() && !portalInviteAutoOff()) && (GL.inJanuary() || (GL.alwaysCardOf && GL.alwaysCardOf(ac.kind)))) {   /* CUSTTEXT3: the main 5 are never a card */   /* APPRINBOX (owner 12/13): lead_good_text + every customer welcome → always a card */
         let ids = null; try { ids = await GL.januaryCard(lk, bodyText(o), ac); } catch (e) { ids = null; try { console.log('[golive] January card failed: ' + s(e && e.message)); } catch (e2) {} }
         if (ids) {
           try { console.log('[golive] January: ' + ac.kind + ' ' + (lk === 'sms' ? 'text' : 'e-mail') + ' → ✅ Approvals card ' + ids.join(', ')); } catch (e) {}
@@ -329,7 +349,7 @@ async function guardedFetch(raw, url, opts){
   }
   /* patch APPRSEND: an approved ✉️ Auto e-mail goes from the person (Gmail as them, else Reply-To them) — AFTER every guard above */
   let SA = null; if (lk === 'email') { try { SA = require('./apprsend.js'); if (!SA.senderOf()) SA = null; } catch (e) { SA = null; } }
-  const res = SA ? await SA.deliver(raw, url, opts) : await raw.call(globalThis, url, opts);
+  const res = await guardAls.run(true, function(){ return SA ? SA.deliver(raw, url, opts) : raw.call(globalThis, url, opts); });
   if (lk) await logSend(lk, o, res && res.ok ? 'sent' : 'failed', res);
   return res;
 }
@@ -338,6 +358,8 @@ async function guardedFetch(raw, url, opts){
 function install(){
   if (typeof globalThis.fetch !== 'function') return module.exports;
   if (globalThis.fetch && globalThis.fetch.__gcPause) return module.exports;
+  /* patch BIDPATH (CODEFIX:130): another wrapper (brand.js __orig) on top of our own → already installed below it */
+  for (let f = globalThis.fetch, n = 0; f && n < 12; n++) { if (f.__gcPause) return module.exports; f = f.__orig || f.__gcRaw || null; }
   const raw = globalThis.fetch;
   const g = function(url, opts){ return guardedFetch(raw, url, opts); };
   g.__gcPause = true; g.__gcRaw = raw;
@@ -355,4 +377,4 @@ async function trackSkips(fn){ const box = { skipped: [] }; const result = await
 
 /* patch PORTALFIX: did pause.js answer this send itself (skipped — NOT sent, nothing queued)? Callers report "held", never "e-mailed". */
 function heldAnswer(r){ try { return !!(r && r.headers && typeof r.headers.get === 'function' && s(r.headers.get('x-gc-paused')) === '1'); } catch (e) { return false; } }
-module.exports = { install, isPaused, heldAnswer, why, reset, classify, staffOnly, shouldSkip, KEY, PASS_TAGS, ENDS_AT, ENDS_LABEL, autoEnded, apptWelcomeOff, apptWelcomePass, welcomeApprOff, welcomeApprPass, trackSkips, _clock, _t: { readFlag, addrList, fakeResponse, sendKind, logSend } };
+module.exports = { install, isPaused, heldAnswer, why, reset, classify, staffOnly, shouldSkip, KEY, PASS_TAGS, ENDS_AT, ENDS_LABEL, autoEnded, apptWelcomeOff, apptWelcomePass, welcomeApprOff, welcomeApprPass, portalInviteAutoOff, mainFiveMeta, portalInvitePass, trackSkips, _clock, _t: { readFlag, addrList, fakeResponse, sendKind, logSend } };

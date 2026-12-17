@@ -261,6 +261,26 @@ async function give(deps, id, actorEmail, to, how){
   if (r.ok && deps.tasksDone) { try { await deps.tasksDone(['LQOFF_' + s(r.item.id)], 'assigned'); } catch (e) {} }
   return r.ok ? { ok: true, lead: summary(r.item), to: who.name } : Object.assign({ code: 400 }, r);
 }
+/* patch PMJAN ASGRACE: two people assign the same CRM lead at the same moment (an admin → PM Four, the office → PM Five) — the first one
+   wins, in one compare-and-set on gc_kv "gc_lead_assign" ({ leadId: { to, by, at } }); the second gets "Already sent to <PM>" and its
+   screen writes that attempt on the lead's trail. A claim only guards a short window (RACE_MS): an older one never blocks a later
+   reassignment (the lead's own pm field is the truth; this row only orders near-simultaneous presses). from = who the person saw. */
+const ASG_KEY = 'gc_lead_assign', RACE_MS = 120e3;
+function assignIn(map, id, to, from, who, now){
+  map = obj(map); const cur = obj(map[s(id)]), t = Date.parse(s(cur.at));
+  if (s(cur.to) && isFinite(t) && now - t < RACE_MS && low(cur.to) !== low(to) && low(cur.to) !== low(from)) return { ok: false, code: 409, taken: s(cur.to), by: s(cur.by), at: s(cur.at), error: 'Already sent to ' + s(cur.to) + (s(cur.by) ? ' (by ' + s(cur.by) + ')' : '') + '.' };
+  map[s(id)] = { to: s(to), by: s(who.name) || low(who.email), at: iso(now) };
+  const cut = now - 30 * DAY; Object.keys(map).forEach(k => { const a = Date.parse(s(obj(map[k]).at)); if (!isFinite(a) || a < cut) delete map[k]; });
+  return { ok: true, to: s(to), map };
+}
+async function assign(deps, id, who, to, from){
+  if (!who || !(who.admin || who.office)) return { ok: false, code: 403, error: 'Only the office or an admin assigns leads to anyone.' };
+  if (!s(id) || !s(to)) return { ok: false, code: 400, error: 'Which lead, and to whom?' };
+  let r = { ok: false, error: 'Could not save — try again.' };
+  await deps.kvCas(ASG_KEY, v => { const m = obj(v); r = assignIn(m, id, s(to).slice(0, 80), s(from).slice(0, 80), who, deps.now()); return r.ok ? r.map : undefined; });
+  if (r.map) delete r.map;
+  return r;
+}
 /* an admin's "Office to assign": the office step now */
 async function toOffice(deps, id, actorEmail){
   let pp = {}; try { pp = await deps.people(); } catch (e) { pp = {}; }
@@ -281,4 +301,4 @@ async function view(deps, email){
 }
 
 module.exports = { DEF, CFG_KEY, AUTO_KEY, INBOX, MAX_DAYS, QUAL_MS, TAKE_HOW, WORK_HOW, bizMs, addBiz, cleanCfg, adminsOf, officeOf, audienceOf, takeKind, personOf,
-  openLead, summary, line, workingBy, plan, stageOf, dueTimes, asgFields, claimIn, giveIn, queueOf, isQualifyReply, sweep, take, give, toOffice, view, cfgOf, leadIdOf };
+  openLead, summary, line, workingBy, plan, stageOf, dueTimes, asgFields, claimIn, giveIn, queueOf, isQualifyReply, sweep, take, give, toOffice, view, cfgOf, leadIdOf, ASG_KEY, assignIn, assign };

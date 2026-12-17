@@ -97,7 +97,10 @@ var GC_ASK = '⚠ Are we the prime? Add GC items';
 function gcLines(){ return GC_LINES.map(function(x){ return { scope: x[0], desc: x[1], kind: 'gc', qty: 1, unit: 'LS', cost: 0, priceNeeded: true, subNeeded: false, type: 'other', cat: 'General conditions', mark: '⚠', markWhy: 'GC line — scope only; staff price it', ref: 'GrayCo is the prime on this bid' }; }); }
 
 /* ── E. evidence ── */
-var NEG_RX = /\b(by\s+others|by\s+owner|by\s+tenant|by\s+(the\s+)?(pemb|metal\s+building)\s+(supplier|manufacturer)|n\.?i\.?c\.?|not\s+in\s+(the\s+)?contract|not\s+included|existing\s+to\s+remain|\(e\)|future|ofoi|ofci|alternate\s+only)\b/i;
+var NEG_RX = /\b(by\s+others|by\s+owner|by\s+tenant|by\s+(the\s+)?(pemb|metal\s+building)\s+(supplier|manufacturer)|n\.?i\.?c\.?|not\s+in\s+(the\s+)?contract|not\s+included|existing\s+to\s+remain|\(e\)|future|ofoi|ofci|alternate\s+only|no\s+(?:[a-z'\/&-]+\s+){0,3}(?:work|scope)|for\s+reference\s+only|not\s+in\s+(?:this|the)\s+(?:contract|scope)|not\s+part\s+of\s+(?:this|the)\s+(?:contract|work|scope)|owner[\s-]+(?:furnished|supplied|provided)|excluded)\b/i;   /* patch SCOPEACC: "NO ROOFING WORK", "ARCHITECTURAL: NO WORK", "FOR REFERENCE ONLY", "OWNER FURNISHED" */
+/* patch SCOPEACC: "EXISTING HVAC SYSTEM TO REMAIN" / "(E) DOORS AND FRAMES TO REMAIN" — kept work, not ours (removal lines are demolition, not this) */
+var REMAIN_RX = /\b(existing|\(e\))[^\n]{0,60}\bto\s+remain\b/i;
+function notOurs(t){ return NEG_RX.test(s(t)) || REMAIN_RX.test(s(t)); }
 var EXIST_RX = /\bexisting\b[^\n]{0,60}\bto\s+(remain|be\s+removed)\b|\b(remove|removal\s+of|demo(lish)?|tear[\s-]?out|dispose\s+of)\b[^\n]{0,40}\bexisting\b|\bexisting\b[^\n]{0,40}\b(removed|demolished)\b/i;
 function negated(t){ return NEG_RX.test(s(t)) || EXIST_RX.test(s(t)); }
 /* a stated wall system that rules out stud + gypsum walls unless the documents say gyp / drywall / studs */
@@ -109,12 +112,28 @@ var CALLOUTS = [
   ['Metal framing', /\b(METAL|STEEL|LIGHT[\s-]GAUGE)\s+STUDS?\b|\bCOLD[\s-]FORMED\s+(METAL\s+)?FRAMING\b/i],
   ['Framing (wood)', /\b(2X\d{1,2}|WOOD)\s+(STUDS?|RAFTERS|JOISTS)\b|\b(ROOF|FLOOR)\s+TRUSSES\b|\bLVL\b|\bENGINEERED\s+(WOOD\s+)?JOISTS?\b/i],
   ['Drywall', GYP_RX_ONLY = /\b(GYP(SUM)?\.?\s*(BOARD|BD)\b|GWB\b|DRYWALL\b|SHEETROCK\b)/i],
-  ['Insulation', /\bR-?\d{1,2}\b[^\n]{0,30}\b(BATT|INSUL)|\bBATT\s+INSUL|\bSPRAY\s+FOAM\s+INSUL|\bRIGID\s+INSUL/i],
+  ['Insulation', /\bR-?\d{1,2}\b[^\n]{0,30}\b(BATT|INSUL)|\bBATT\s+INSUL|\bSPRAY\s+FOAM\s+INSUL|\bRIGID\s+INSUL|\b(SOUND|ACOUSTIC(AL)?)\s+(ATTENUATION\s+)?BATTS?\b/i],   /* patch SCOPEACC: + sound batts */
   ['TPO roofing', /\bTPO\b/i], ['EPDM roofing', /\bEPDM\b/i], ['Shingle roofing', /\bSHINGLES?\b/i], ['Metal roofing', /\bSTANDING\s+SEAM\b/i],
   ['Fiber cement siding', /\b(FIBER\s*CEMENT|HARDIE)\b[^\n]{0,20}\bSIDING\b|\bLAP\s+SIDING\b/i], ['Vinyl siding', /\bVINYL\s+SIDING\b/i],
   ['Concrete', /\b\d+"\s*(THICK\s+)?(CONC(RETE)?\.?\s+)?SLAB(\s+ON\s+GRADE)?\b|\bCONC(RETE|\.)?\s+(SLAB|FOOTINGS?|FOUNDATIONS?|SIDEWALKS?|STOOP|PIERS?)\b|\bSLAB\s+ON\s+GRADE\b/i],
   ['Gutters', /\b(?<!CURB (AND|&) )GUTTERS?\b|\bDOWNSPOUTS?\b/i],
-  ['Demolition', /\bDEMOLISH\b|\bDEMOLITION\b/i]
+  ['Demolition', /\bDEMOLISH\b|\bDEMOLITION\b/i],
+  /* patch SCOPEACC (the labelled benchmark, owner 12/16): the plain words a sheet uses for the other trades — each names the WORK, never a
+     sheet number; a line that gives the work to others is skipped (callouts() → negated) */
+  ['Flooring', /\b(LUXURY\s+VINYL|LVP|LVT|VCT|SHEET\s+VINYL|CARPET(\s+TILE)?|RESILIENT\s+(FLOORING|BASE)|RUBBER\s+BASE|HARDWOOD\s+FLOOR(ING)?|EPOXY\s+FLOOR(ING)?)\b/i],
+  ['Tile', /\b(CERAMIC|PORCELAIN|QUARRY|MOSAIC)\s+TIL(E|ING)\b|\bTILE\s+(BACKSPLASH|SURROUND|SHOWER)\b/i],
+  ['Paint', /\bPATCH\s+(AND|&)\s+PAINT\b|\b(RE)?PAINT\s+(ALL|NEW|EXISTING|WALLS?|CEILINGS?|TRIM|EXTERIOR|INTERIOR)\b|\b(INTERIOR|EXTERIOR)\s+PAINT(ING)?\b/i],
+  ['Cabinets', /\b(CABINETS?|CASEWORK|MILLWORK|COUNTERTOPS?|VANIT(Y|IES))\b/i],
+  ['Windows & doors', /\b(STOREFRONT|CURTAIN\s*WALL|OVERHEAD\s+(COILING\s+)?DOORS?|ROLL[\s-]?UP\s+DOORS?|HOLLOW\s+METAL\s+(DOORS?|FRAMES?)|DOOR\s+HARDWARE|(VINYL|ALUMINUM|WOOD|CLAD)\s+WINDOWS?)\b|\b(NEW|REPLACE(MENT)?)\s+(EXTERIOR\s+|INTERIOR\s+|ENTRY\s+)?(DOORS?|WINDOWS?)\b/i],
+  ['HVAC', /\b(DUCTWORK|FLEX\s+DUCT|ROOFTOP\s+UNITS?|RTU-\d+|VAV\s+BOX(ES)?|DIFFUSERS?|AIR\s+HANDL(ER|ING)\s+UNITS?|CONDENSING\s+UNITS?|SPLIT\s+SYSTEM|TEST\s+AND\s+BALANCE|EXHAUST\s+FANS?)\b/i],
+  ['Plumbing', /\b(TUB\s+AND\s+VALVE|(ACRYLIC|CAST\s+IRON|SOAKING|ALCOVE)\s+TUB|SHOWER\s+VALVES?|TOILETS?|(KITCHEN|MOP|SERVICE|BAR)\s+SINKS?|NEW\s+SINKS?|WATER\s+HEATERS?|PLUMBING\s+FIXTURES?|RESTROOM\s+FIXTURES|WATER\s+CLOSETS?|DOMESTIC\s+WATER|WASTE\s+(AND\s+VENT\s+)?PIPING|GAS\s+PIPING|FLOOR\s+DRAINS?)\b/i],
+  ['Electrical', /\b(RECEPTACLES?|NEW\s+PANEL|PANEL\s+[A-Z]{1,3}-?\d|\d{2,4}\s?A\s+(SERVICE|PANEL)|ELECTRICAL\s+SERVICE|LIGHT\s+FIXTURES?|(LED|RECESSED)\s+(LIGHTS?|FIXTURES?|TROFFERS?|DOWNLIGHTS?)|DEDICATED\s+CIRCUITS?|FEEDERS?)\b/i],
+  ['Fire protection', /\b(FIRE\s+SPRINKLERS?|SPRINKLER\s+(SYSTEM|HEADS?|PIPING)|WET[\s-]PIPE|DRY[\s-]PIPE|NFPA\s+13|STANDPIPES?|FIRE\s+PUMP)\b/i],
+  ['Metal buildings (pre-engineered)', /\bPRE-?ENGINEERED\s+METAL\s+BUILDING\b|\bMETAL\s+BUILDING\s+(SYSTEM|PACKAGE)\b/i],
+  ['Sitework', /\b(STRIP\s+TOPSOIL|CUT\s+AND\s+FILL|MASS\s+GRADING|FINE\s+GRADING|SILT\s+FENCE|EROSION\s+CONTROL)\b/i],
+  ['Paving & asphalt', /\b(ASPHALT\s+(PAVING|PAVEMENT|PARKING)|NEW\s+ASPHALT|MILL\s+AND\s+OVERLAY)\b/i],
+  ['Masonry (CMU / brick)', /\b(\d+"\s*)?CMU\s+WALLS?\b|\bBRICK\s+VENEER\b|\bSTONE\s+VENEER\b/i],
+  ['Acoustic ceilings', /\bACOUSTICAL?\s+(CEILING|PANEL)S?\b|\bSUSPENDED\s+(CEILING|GRID)\b|\bLAY-?IN\s+(CEILING\s+)?PANELS?\b|\bCEILING\s+TILES?\b/i]
 ];
 var GYP_RX_ONLY;
 function callouts(line){ var L = s(line); if (!L || L.length > 220 || negated(L)) return []; return CALLOUTS.filter(function(c){ return c[1].test(L); }).map(function(c){ return c[0]; }); }
@@ -187,6 +206,6 @@ function proposalScopes(text){
 }
 
 return { SUB_NEEDED: SUB_NEEDED, PRICE_NEEDED: PRICE_NEEDED, kindOf: kindOf, split: split, allowed: allowed, cleanBook: cleanBook, srcLabel: srcLabel, classify: classify,
-  GC_LINES: GC_LINES, GC_ASK: GC_ASK, gcDecision: gcDecision, gcLines: gcLines, NEG_RX: NEG_RX, negated: negated, statesGyp: statesGyp, cited: cited,
+  GC_LINES: GC_LINES, GC_ASK: GC_ASK, gcDecision: gcDecision, gcLines: gcLines, NEG_RX: NEG_RX, REMAIN_RX: REMAIN_RX, notOurs: notOurs, negated: negated, statesGyp: statesGyp, cited: cited,
   CALLOUTS: CALLOUTS, callouts: callouts, scopeOfWork: scopeOfWork, scopeSections: scopeSections, scoreBench: scoreBench, scopeKey: key, proposalScopes: proposalScopes };
 });

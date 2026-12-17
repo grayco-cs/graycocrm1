@@ -98,6 +98,7 @@ function liveGrace(pid){ var g = graceOf(pid); return !!g && C.graceActive({ bil
 function milestones(p){ try { return typeof W._gcDrawMilestones === 'function' ? arr(W._gcDrawMilestones(p)) : []; } catch (e) { return []; } }
 function graceMove(p0, val){
   var n = parseFloat(val); if (!p0 || !isFinite(n)) return null;
+  try { if (W._gcPayTerms2 && W._gcPayTerms2.owns(p0)) return null; } catch (e) {}   /* patch PAYTERMS2 (owner 12/17): a person's drag bills at once (the customer portal in 2 minutes, Undo) — no 1-day grace */
   var to = Math.max(0, Math.min(100, Math.round(n))), from = C.pctOf(p0);
   var q = Object.assign({}, p0, { billGrace: graceOf(p0.id) || p0.billGrace });
   var gp = C.graceOnMove(q, from, to, { by: me(), email: myEmail(), milestones: milestones(p0) });

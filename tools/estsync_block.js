@@ -80,6 +80,7 @@ function plan(p, e){
   var sg = signedJob(p); if (sg) return skip(sg);
   if (p._fe && p._fe.estValue && !p.estimateFrom) return skip('typed estimate');
   if (Math.abs(num(p.estValue) - t) < 0.01 && Math.abs(num((p.estimateFrom || {}).amount) - t) < 0.01) return skip('same');
+  if (s(e.id) && s((p.estimateFrom || {}).estId) === s(e.id) && Math.abs(num((p.estimateFrom || {}).amount) - t) < 0.01) return skip('stamp same');   /* patch ESTSTAMP */
   var b = bid(p), id = s(e.id);
   var mine = b && s(b.id) === id;
   /* the page's list not caught up with this save yet: a newer version of the job's own estimate, nobody picked another one */

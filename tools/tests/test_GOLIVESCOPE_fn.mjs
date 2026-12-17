@@ -70,11 +70,11 @@ const iso = ms => new Date(ms).toISOString();
   /* ═════ A. the go-live itself (state in a made-up gc_kv) ═════ */
   console.log('A. the go-live switch list and the run at 2027-01-01 00:00 Central');
   ok(G.DEFAULT_DATE === '2027-01-01' && G.midnightUtc(G.DEFAULT_DATE) === '2027-01-01T06:00:00.000Z' && P.ENDS_AT === Date.parse('2027-01-01T06:00:00Z'), 'the date stays Jan 1, 2027 12:00 AM Central (go-live and the end of data-entry mode)');
-  ok(G.SWITCH_CUST.join() === 'customer_welcome,portal_gate_queue', 'customers: ONLY the welcome + portal publishing switch on', G.SWITCH_CUST);
+  ok(G.SWITCH_CUST.join() === 'customer_welcome,portal_gate_queue,ctext_sign7,ctext_invoice,ctext_due,thank_you_queue', 'customers: ONLY the welcome + portal publishing + the main-5 texts (CUSTTEXT3, owner 12/17) switch on', G.SWITCH_CUST);
   ok(A.LIST.filter(a => a.group === 'sub' && a.key !== 'coi_requests').every(a => G.SWITCH.includes(a.key)), 'every sub automation switches on (the replaced old paper run stays as it is)', G.SWITCH_SUB);
   ok(A.LIST.filter(a => a.group === 'staff').every(a => G.SWITCH.includes(a.key)), 'every staff / internal automation switches on', A.LIST.filter(a => a.group === 'staff' && !G.SWITCH.includes(a.key)).map(a => a.key));
-  ok(A.LIST.filter(a => a.group === 'cust' && G.SWITCH.includes(a.key)).map(a => a.key).sort().join() === 'customer_welcome,portal_gate_queue', 'no other customer automation is in the ON list');
-  ok(['lead_qualify_text', 'lead_good_text', 'appt_confirmations', 'estimate_followups', 'invoice_email_queue', 'final_invoice_reminders', 'ar_reminders', 'portal_invite_email', 'we_need_reminders', 'thank_you_queue', 'text_auto_answers'].every(k => G.SWITCH_OFF.includes(k)), 'the other customer e-mails / texts are in the OFF list', G.SWITCH_OFF);
+  ok(A.LIST.filter(a => a.group === 'cust' && G.SWITCH.includes(a.key)).map(a => a.key).sort().join() === 'ctext_due,ctext_invoice,ctext_sign7,customer_welcome,portal_gate_queue,thank_you_queue', 'no other customer automation is in the ON list');
+  ok(['appt_confirmations', 'estimate_followups', 'invoice_email_queue', 'final_invoice_reminders', 'ar_reminders', 'portal_invite_email', 'we_need_reminders'].every(k => G.SWITCH_OFF.includes(k)) && !['lead_qualify_text', 'lead_good_text', 'text_auto_answers'].some(k => G.SWITCH_OFF.includes(k)), 'the other customer e-mails / texts are in the OFF list', G.SWITCH_OFF);
   ok(G.SWITCH.concat(G.SWITCH_OFF).every(k => A.BY[k]) && !G.SWITCH.some(k => G.SWITCH_OFF.includes(k)), 'every key is a real ⚡ automation, none in both lists');
 
   const GK = new Map();
@@ -102,7 +102,7 @@ const iso = ms => new Date(ms).toISOString();
   ok(G.SWITCH_SUB.every(k => A.valueOf(row, k) === true) && row.sub_doc_expiry === true, 'Jan 1: every sub automation is ON (sub papers, schedule texts, bid nudges, W-9s, lien waivers per job)');
   ok(A.valueOf(row, 'portal_gate_queue') === true, 'Jan 1: customer portal publishing is ON (it had been turned off)');
   ok(A.valueOf(row, 'customer_welcome') === true, 'Jan 1: the customer welcome is ON');
-  ok(G.SWITCH_OFF.every(k => A.valueOf(row, k) === false) && row.estimate_followups === false && row.lead_good_text === false, 'Jan 1: every other customer e-mail / text is OFF (also ones someone had turned on)');
+  ok(G.SWITCH_OFF.every(k => A.valueOf(row, k) === false) && row.estimate_followups === false && row.lead_good_text === true, 'Jan 1: every other customer e-mail / text is OFF (also ones someone had turned on); the lead intake texts stay as they are (owner 12/16)');
   ok(row.call_recording === false && A.valueOf(row, 'bid_result_emails') === false && A.valueOf(row, 'adjuster_followups') === false, 'the ones the owner decides himself stay as they were');
   ok((P.autoEnded(GK.get(P.KEY)) === false) && P.autoEnded({ on: true, at: '2026-11-02T15:00:00.000Z' }, CT('2027-01-01 00:05')) === true, 'data-entry mode also ends by its own date rule on Jan 1 (a sub e-mail is no longer held)');
   const v = await G.view();
@@ -144,23 +144,26 @@ const iso = ms => new Date(ms).toISOString();
   schedule.push({ id: 'S-12', pid: 'P-old', title: '🏠 Site visit', type: 'site visit', apptKind: 'site visit', scope: 'job', source: 'sendpm', addedAt: iso(T), date: '2027-01-08', time: '10:00', address: '1 Oldsample St', assignee: 'Pat Sample', assigneeEmail: EM.pat });
   await run();
   const ai = (store().items || []).find(x => x.kind === 'appt' && x.custId === 'C-old') || {};
-  ok(ai.status === 'skipped' && (ai.result || {}).why === G.TRIAL_SAY, 'an existing customer\'s automatic appointment notice → NOT sent (trial: only the welcome)', ai);
-  ok(!smsTo('9015557100').length && !mailTo('ellen@example.com').length && cards().length === cards0, '… no text, no e-mail, no card for it', { sms: smsTo('9015557100'), cards: cards().length - cards0 });
+  /* owner 12/17 (patch CUSTMSG): appointment confirmations are ON — an existing customer's later appointment gets ONE confirmation */
+  ok(ai.status === 'sent' && (ai.result || {}).why !== G.TRIAL_SAY, 'an existing customer\'s appointment confirmation → goes (owner 12/17: appointment confirmations on)', ai);
+  const aCards = cards().length - cards0;
+  ok(smsTo('9015557100').length + aCards === 1, '… exactly one confirmation (a text, or its ✅ Approvals card)', { sms: smsTo('9015557100').map(x => x.Body), cards: aCards });
+  const sms1 = SMS.length, mail1 = MAIL.length;
 
   /* the 1-hour reminder for Cara's appointment (her welcome carried the appointment) */
   const st0 = getKv('gc_welcome'); const ap = (st0.appts || {})['S-1'];
   if (ap && !ap.notifiedAt) { ap.notifiedAt = iso(CT('2027-01-05 10:00')); setKv('gc_welcome', st0); }
   T = CT('2027-01-07 13:30'); P.reset(); await W.reminders();
   const ri = (store().items || []).find(x => x.kind === 'reminder' && x.apptId === 'S-1') || {};
-  ok(ri.status === 'skipped' && (ri.result || {}).why === G.TRIAL_SAY && SMS.length === sms0 && MAIL.length === mail0, 'the automatic 1-hour reminder → NOT sent', { ri, sms: SMS.slice(sms0) });
+  ok(ri.status !== 'sent' && SMS.length === sms1 && MAIL.length === mail1, 'the automatic 1-hour reminder → NOT sent (stays off — owner list)', { ri, sms: SMS.slice(sms1) });
 
   /* a staff member's own send is not touched by the trial rule */
   T = CT('2027-01-07 15:00');
   const mr = await W.manual({ op: 'send', custId: 'C-old', pid: 'P-old', kind: 'newproj' }, { name: 'Olive Office', email: EM.off, office: true, role: 'office' });
   const mi = (store().items || []).filter(x => x.kind === 'newproj' && x.custId === 'C-old').pop() || {};
   ok(mi.auto === false && (mi.result || {}).why !== G.TRIAL_SAY && mi.status === 'sent', 'a staff "Send new-project text" by hand → goes as before (never blocked by the trial rule)', { mr, mi });
-  ok(G.trialBlocks('welcome') === false && G.trialBlocks('welcome_welcome') === false && G.trialBlocks('appt') === true && G.trialBlocks('reminder') === true && G.trialBlocks('newproj') === true, 'the rule: only "welcome" goes by itself after go-live');
-  process.env.GOLIVE_TRIAL_OFF = '1'; ok(G.trialBlocks('appt') === false, 'GOLIVE_TRIAL_OFF=1 lifts it'); delete process.env.GOLIVE_TRIAL_OFF;
+  ok(G.trialBlocks('welcome') === false && G.trialBlocks('welcome_welcome') === false && G.trialBlocks('appt') === false && G.trialBlocks('appt_update') === false && G.trialBlocks('appt_cancel') === false && G.trialBlocks('reminder') === true && G.trialBlocks('newproj') === true, 'the rule: the welcome and the appointment notices go by themselves after go-live (owner 12/17); reminder + new-project stay held');
+  process.env.GOLIVE_TRIAL_OFF = '1'; ok(G.trialBlocks('reminder') === false, 'GOLIVE_TRIAL_OFF=1 lifts it'); delete process.env.GOLIVE_TRIAL_OFF;
 
   console.log('\nGOLIVESCOPE_fn: ' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

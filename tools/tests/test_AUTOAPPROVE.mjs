@@ -61,6 +61,7 @@ function seed(){
   cset('projects', [{ id: 'P1', name: 'Sample Reroof', client: 'Pat Sample', clientEmail: 'pat@sample-customer.test', address: '1 Sample Ln', pm: 'Demo PM', status: 'Active', autoPO: 'T101', createdAt: old, updatedAt: old }]);
   cset('gc_automation_pause', { on: false }); PZ.reset();
   cset('gc_approval_queue', '[]');
+  cset('gc_appr_trust', { pm: { 'pm@grayco-cs.com': { mode: {}, office: true, admin: false } } });   /* APPRTRUST (owner 12/16): the office acts on a PM's job cards only when that PM lets it — this PM does (12a) */
 }
 const ADM = { email: 'wjohnson@grayco-cs.com', role: 'admin', name: 'Wesley Johnson' };
 const OFF = { email: 'office@grayco-cs.com', role: 'office', name: 'Office Demo' };

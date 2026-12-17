@@ -308,7 +308,7 @@ export async function launch(){
 export async function context(browser, kind, opts){
   opts = opts || {};
   const ctx = await browser.newContext(kind === 'phone' ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, userAgent: ANDROID, serviceWorkers: 'block' }
-    : { viewport: opts.wide || { width: 1366, height: 768 }, serviceWorkers: 'block' });
+    : Object.assign({ viewport: opts.wide || { width: 1366, height: 768 }, serviceWorkers: 'block' }, opts.dsf ? { deviceScaleFactor: opts.dsf } : {}));   /* CUSTHOME: dsf for 2× screenshots */
   /* the private file storage and CompanyCam's picture links (https, as in production) */
   await ctx.route(SB + '/**', r => { const u = new URL(r.request().url()); const name = u.pathname.replace(/^.*\/crm-files\//, ''); const f = FILES[name]; return f ? r.fulfill({ status: 200, contentType: f.type || (/\.pdf$/.test(name) ? 'application/pdf' : 'image/jpeg'), body: f.bytes }) : r.fulfill({ status: 404, body: '' }); });
   await ctx.route(CC_IMG + '/**', r => { const u = new URL(r.request().url()); const f = FILES[u.pathname.slice(1)]; return f ? r.fulfill({ status: 200, contentType: 'image/jpeg', body: f.bytes }) : r.fulfill({ status: 404, body: '' }); });

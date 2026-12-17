@@ -1622,6 +1622,7 @@ function firstOf(n){ const f = s(n).split(/\s+/)[0]; return /^(unknown|customer|
 async function webAsk(ph, o){
   if (env('WEB_TEXT_OFF') === '1' || phone10(ph).length !== 10) return { skipped: 'no cell / off' };
   ph = phone10(ph);
+  try { let lr = null; try { lr = await _D.inboxLead(s(o && o.leadId)); } catch (e) { lr = null; } if (await require('./nocommtext.js').blocks(ph, [lr, o && o.lead])) return { skipped: 'commercial / bid contact' }; } catch (e) {}   /* patch NOCOMMTEXT (owner 12/17): never a commercial-bid number */
   if (await _D.paused()) return { skipped: 'data-entry mode' };
   const opt = await _D.optouts(); if (opt[ph]) return { skipped: 'texted STOP' };
   if (await _D.consentNo(ph)) return { skipped: 'declined texts' };
@@ -1642,6 +1643,7 @@ async function webAsk(ph, o){
 async function lsaAsk(ph, o){
   if (env('LSA_QUALIFY_OFF') === '1' || phone10(ph).length !== 10) return { skipped: 'no cell / off' };
   ph = phone10(ph);
+  try { let lr = null; try { lr = await _D.inboxLead(s(o && o.leadId)); } catch (e) { lr = null; } if (await require('./nocommtext.js').blocks(ph, [lr, o && o.lead])) return { skipped: 'commercial / bid contact' }; } catch (e) {}   /* patch NOCOMMTEXT (owner 12/17): never a commercial-bid number */
   if (await _D.paused()) return { skipped: 'data-entry mode' };
   const opt = await _D.optouts(); if (opt[ph]) return { skipped: 'texted STOP' };
   if (await _D.consentNo(ph)) return { skipped: 'declined texts' };
@@ -1698,6 +1700,7 @@ async function lsaPmText(lead, x){
   /* patch GOLIVE2: a lead that came in before the go-live cutoff never gets the GOOD text (nothing from before go-live goes out) */
   { const GL = require('./golive.js'); try { await GL.loadCutoff(); } catch (e) {} if (GL.isOld(GL.earliest(lead.createdAt, lead.receivedAt, lead.at, lead.created, ex.receivedAt))) return { skipped: 'before go-live' }; }
   const c = obj(lead.contact), ph = phone10(c.phone || lead.phone || ex.smsFrom); if (ph.length !== 10) return { skipped: 'no cell' };
+  try { if (await require('./nocommtext.js').blocks(ph, [lead])) return { skipped: 'commercial / bid contact' }; } catch (e) {}   /* patch NOCOMMTEXT */
   const email = low(x && x.assigneeEmail), pmName = s(x && x.assignee) || (named ? '' : 'pm'); if (!pmName) return { skipped: 'no PM' };
   let pp = {}; try { pp = await _D.people(); } catch (e) {}
   const u = arr(pp.users).find(y => y && (low(y.email) === email || low(y.name) === low(pmName))) || {};

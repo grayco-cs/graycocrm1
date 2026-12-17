@@ -132,7 +132,7 @@ if (PARTS.includes('A')) {
   const fns = fs.readdirSync(path.join(BUILD, 'netlify', 'functions')).filter(f => /\.js$/.test(f)).map(f => f.replace(/\.js$/, '')).filter(n => !SCH.has(n) && !/-background$/.test(n)).sort();
   /* + site-edit (the website editor: "admins and the Marketing Manager — by role", site-edit.js) and claude-proxy (the marketing drafts'
      writing help) — the marketing tools are his (owner: Marketing tab tools are for the Marketing Manager and admins) */
-  const MKT_DOORS = { soc: 1, mkt: 1, mkt2: 1, referral: 1, 'site-edit': 1, 'claude-proxy': 1 };
+  const MKT_DOORS = { soc: 1, mkt: 1, mkt2: 1, referral: 1, 'site-edit': 1, 'claude-proxy': 1, 'mkt-plan': 1 };   /* + mkt-plan (patch MKTPLAN: his 📅 Monthly plan + 📸 Jobs & LSA leads — no money, checked in test_MKTPLAN*) */
   const more = [], seen = {};
   const nEXT = bridge.EXT.length;
   for (const fn of fns) {
@@ -144,7 +144,7 @@ if (PARTS.includes('A')) {
       if (!gate(a.status) && (gate(s.status) || gate(x.status))) seen[fn] = (seen[fn] || []).concat(m + ' ' + a.status);
     }
   }
-  ok(!more.length, 'no function (other than soc / mkt / mkt2 / referral / site-edit / claude-proxy) gives him more than a signed-in stranger (' + fns.length + ' functions × 3 calls)', more.slice(0, 12));
+  ok(!more.length, 'no function (other than soc / mkt / mkt2 / referral / site-edit / claude-proxy / mkt-plan) gives him more than a signed-in stranger (' + fns.length + ' functions × 3 calls)', more.slice(0, 12));
   console.log('     functions that know him: ' + JSON.stringify(seen));
   ok(!custOut(nEXT).length, 'nothing reached a customer during the sweep', custOut(nEXT).slice(0, 5));
   for (const fn of ['invoice-track', 'paystubs', 'qb-proxy', 'money-intake', 'field-ops', 'comms', 'texts', 'mail-center', 'portal', 'lien', 'auto-wins', 'staff-admin', 'automation-pause', 'gc-portal', 'subportal', 'x10', 'brain', 'mail-all', 'weekly-update', 'selections', 'walkthrough']) {
@@ -483,7 +483,7 @@ function fnJudge(c, who){
   const distinct = {}; bad.forEach(x => { const k = x.m + ' ' + x.fn + ' ' + (x.b.match(/"(op|action)":"([^"]+)"/) || [])[2] + ' → ' + x.status; if (!distinct[k]) distinct[k] = [x.phase, (x.err || '').slice(0, 120)]; });
   ok(!bad.length, who + ': no call to our functions answered 401 / 403 / 5xx (' + mine.length + ' calls)', distinct);
   const fns = [...new Set(mine.map(x => x.fn))];
-  ok(fns.every(f => /^(soc|mkt|mkt2|referral|mkt-public|go|track-call|website-intake|claude-proxy|password-reset|staff-admin)$/.test(f)), who + ': his page called only the marketing functions (+ sign-in ones)', fns);
+  ok(fns.every(f => /^(soc|mkt|mkt2|mkt-plan|referral|mkt-public|go|track-call|website-intake|claude-proxy|password-reset|staff-admin)$/.test(f)), who + ': his page called only the marketing functions (+ sign-in ones)', fns);
   const rep = {}; let worst = null;
   for (const x of mine) { const k = x.m + ' ' + x.fn + x.q + ' ' + x.b; (rep[k] = rep[k] || []).push(x.t); }
   for (const k of Object.keys(rep)) { const ts = rep[k]; for (let i = 0; i + 4 < ts.length; i++) if (ts[i + 4] - ts[i] < 60000) { worst = worst || [k.slice(0, 160), ts.length]; break; } }

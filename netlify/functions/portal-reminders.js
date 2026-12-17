@@ -72,6 +72,8 @@ exports.handler = async function (event) {
       return { statusCode: 200, headers, body: JSON.stringify({ ok: true, quiet: true, invoiceMail, releaseAt: new Date(CQ.nextRelease(Date.now())).toISOString() }) };
     }
     const rep = (await AUTO.gate('final_invoice_reminders')) || await portal._core.runReminders({});
+    /* patch CUSTTEXT3 (owner 12/17): the only automatic customer texts — each behind its own ⚡ switch (default OFF; 7 AM–6 PM, once each) */
+    try { rep.custTexts = await require('./_lib/custtext3.js').sweep({}); } catch (e) { rep.custTexts = { error: String(e && e.message || e) }; }
     rep.invoiceMail = invoiceMail;
     rep.signedTexts = signedTexts;   /* patch BULKSIGN */
     try { rep.notices = (await AUTO.gate('portal_docs_notice')) || await portal._core.notifyAll({}); } catch (e) { rep.notices = { error: String(e && e.message || e) }; }
