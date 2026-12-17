@@ -209,7 +209,7 @@ function plan(p){
     if (to === 'active' && hazBlocked(p)) { to = null; why = ''; }   /* DOCAUTO2: lead / asbestos / mold papers first */
   }
   if (!to && r < 2 && sg) { to = 'approved'; why = sg.why; }
-  if (!to && r < 1) { var L = linked(p); if (L.length) { L.sort(function(a, b){ return estAt(b).localeCompare(estAt(a)); }); to = 'estimating'; why = 'an estimate was saved for the job (' + estName(L[0]) + ')'; } }
+  if (!to && r < 1) { var _pe = W._gcEstLoop && W._gcEstLoop.postedEst, L = linked(p).filter(function(x){ return !!_pe && _pe(x.e); }); if (L.length) { L.sort(function(a, b){ return estAt(b).localeCompare(estAt(a)); }); to = 'estimating'; why = 'an estimate was posted for the job (' + estName(L[0]) + ')'; } }   /* patch ESTLOOPALL: Bidding until an estimate is POSTED (a saved draft is not enough) */
   var o = null;
   if (to && TO_RANK[to] > r) o = { pid: s(p.id), from: s(p.status || p.stage), to: to, why: why };
   /* signed, no contract amount: the signed amount is the contract */

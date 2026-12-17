@@ -47,7 +47,7 @@ ok('A0b the page is ready', await ready(P, () => (window._crm && window._crm.lea
 await mountTest(P);
 const ask = await P.ev(() => { const b = document.getElementById('gc-lo-form'); if (!b) return null; const sel = b.querySelector('select[data-lo="ch"]'), own = b.querySelector('input[data-lo="own"]');
   return { q: /Where did this lead come from\?/.test(b.textContent), first: sel ? [...sel.options].slice(1, 4).map(o => o.value) : [], hasOwnCh: sel ? [...sel.options].some(o => o.value === 'pm_own') : true, own: own ? { checked: own.checked, disabled: own.disabled } : null }; });
-ok('A1 the PM\'s add form asks "Where did this lead come from?" — GrayCo channels first, the own-lead box unchecked', ask && ask.q && ask.first[0] === 'office_call' && !ask.hasOwnCh && ask.own && !ask.own.checked && !ask.own.disabled, ask);
+ok('A1 the PM\'s add form asks "Where did this lead come from?" — GrayCo channels first, the own-lead box unchecked', ask && ask.q && ask.first[0] === 'admin_handoff' && ask.first[1] === 'office_call' && !ask.hasOwnCh && ask.own && !ask.own.checked && !ask.own.disabled, ask);
 await P.ev(() => { const s = document.querySelector('#gc-lo-form select[data-lo="ch"]'); if (!s) return; s.value = 'office_call'; s.dispatchEvent(new Event('change', { bubbles: true })); });
 const a2 = await add(P, { id: 'LPMGAVE', name: 'Harlan Gift Roof', phone: '901-555-0202', address: '22 Gift Ln, Memphis TN', stage: 'Estimating' });
 await unmount(P);

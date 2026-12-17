@@ -164,6 +164,20 @@ exports.handler = async function(event){
       return J(200, Object.assign({ ok: true, admin: adm }, await SN.view()));
     } catch (e) { return J(502, { error: 'Could not read / save the sub notice settings: ' + s(e && e.message) }); }
   }
+  /* patch LEADQUEUE: the lead ladder's times (Admin → ⚡ Automations) — any staff reads them; only an admin changes them */
+  if (body.op === 'leadqueue') {
+    const LQ = require('./_lib/leadqueue.js'), adm = require('./_lib/staff-role.js').isAdmin(who);
+    try {
+      let cur = LQ.cleanCfg(await kvGet(LQ.CFG_KEY));
+      if (body.save && typeof body.save === 'object') {
+        if (!adm) return J(403, { error: 'Only an admin changes the lead ladder times.' });
+        cur = LQ.cleanCfg(Object.assign({}, cur, { officeH: body.save.officeH, queueH: body.save.queueH, by: who.email, at: now }));
+        await kvPut(LQ.CFG_KEY, cur);
+        console.log('[automations] lead ladder times by ' + who.email + ': ' + cur.officeH + ' h / ' + cur.queueH + ' h');
+      }
+      return J(200, { ok: true, admin: adm, cfg: cur, def: LQ.DEF });
+    } catch (e) { return J(502, { error: 'Could not read / save the lead ladder times: ' + s(e && e.message) }); }
+  }
   /* patch PORTALPOL: the go-live card (Admin → ⚡ Automations) — anyone on staff sees it; only an admin changes the date / cancels / undoes */
   if (body.op === 'golive') {
     const GL = require('./_lib/golive.js'), sub = s(body.sub || 'view');

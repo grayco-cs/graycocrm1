@@ -525,6 +525,12 @@ async function inboundSms(p){
     insurance: insP, oncall: onP, leadsPerson: set.leadsPerson ? { name: '', email: set.leadsPerson } : null });
   if (rt.pid && !pid) { pid = rt.pid; job = rt.job || job; }
   out.route = { purpose, to: rt.to.map(x => x.email || x.name), office: rt.office, urgent: rt.urgent, why: rt.why };
+  /* patch LEADQUEUE (owner 12/16: "lead qualifying text doesn't show reply to pm it puts it under notes on project don't send a text to a pm or
+     admin with their lead qualifying reply"): their answer to the lead's qualify text (72 h, nobody on staff texted them since, not an emergency)
+     goes on the lead only — 📝 Notes & activity, "Qualifying answer"; no staff text, push, To-Do or e-mail relay for it */
+  let qual = false;
+  if (own.fromAsk && !(who && (who.kind === 'staff' || who.kind === 'sub'))) { try { qual = SA().isQualifyReply(await SA().lsaCustOf(ph), { urgent: !!rt.urgent, lastOut: (st0.lastOut || {})[ph], now: now() }); } catch (e) { qual = false; } }
+  if (qual) out.qualify = true;
   const viaLocal = lnTo ? require('./_lib/localnums.js').via(lnTo.number) : '';
   if (viaLocal) out.route.via = viaLocal;
   /* patch LOCALNUMS: sticky — the customer texted this number of ours; a person's answer goes back on it unless a local number matches their area code (staff / subs keep their own) */
@@ -622,7 +628,7 @@ async function inboundSms(p){
         return items;
       });
       out.lead = own.lead;
-      try { out.textLead = await TL().onInbound({ leadId: own.lead, ph, body, at, id: sid }); } catch (e) {}   /* patch TEXTLEAD: + name / address / work from the text */
+      try { out.textLead = await TL().onInbound({ leadId: own.lead, ph, body, at, id: sid, qual }); } catch (e) {}   /* patch TEXTLEAD: + name / address / work from the text */
     } catch (e) { out.error = s(e && e.message); }
   } else if (own.todo) {
     try {
@@ -654,7 +660,7 @@ async function inboundSms(p){
       out.alerts = r.action === 'added' ? await WI().alertLead(r.rec) : { skipped: r.action };
     } catch (e) { out.leadError = s(e && e.message); }
   } else if (own.fromAsk && !(who && (who.kind === 'staff' || who.kind === 'sub'))) {
-    try { out.textLead = await TL().onInbound({ leadId: own.lead, ph, body, at, id: sid }); out.onLead = own.lead; } catch (e) {}   /* ONELEAD */
+    try { out.textLead = await TL().onInbound({ leadId: own.lead, ph, body, at, id: sid, qual }); out.onLead = own.lead; } catch (e) {}   /* ONELEAD */
   } else if (!own.lead && !(who && (who.kind === 'staff' || who.kind === 'sub'))) {
     /* patch TEXTLEAD: a lead this number already has (website / CRM lead) gets the text too; a lead that became this customer's job → its history is copied to the job */
     try { out.textLead = pid ? await TL().syncConverted({ ph }) : await TL().onInbound({ ph, body, at, id: sid }); } catch (e) {}
@@ -662,7 +668,7 @@ async function inboundSms(p){
   /* 5) the job's PM hears too */
   let pm = null; try { pm = job ? core().pmOf(data, job) : (own.pm ? await core().pmByName(own.pm) : null); } catch (e) {}
   if (!(who && (who.kind === 'staff' || who.kind === 'sub'))) { try { const eq = await SA().emqOnCustomer(ph); if (eq) out.emq = eq; } catch (e) {} }   /* EMQ: they texted back after we answered an emergency → the insurance / access questions */
-  try { out.cellAlerts = await SA().inboundText({ ph, body, who, pid, label, via: viaLocal, urgent: !!rt.urgent, mine: rt.to.map(x => x.email).concat(pm && pm.email ? [pm.email] : [], st0.lastOut && st0.lastOut[ph] ? [st0.lastOut[ph].email] : []) }); } catch (e) {}   /* patch SMSALERT */
+  try { out.cellAlerts = await SA().inboundText({ ph, body, who, pid, label, via: viaLocal, urgent: !!rt.urgent, qual, sid, mine: rt.to.map(x => x.email).concat(pm && pm.email ? [pm.email] : [], st0.lastOut && st0.lastOut[ph] ? [st0.lastOut[ph].email] : []) }); } catch (e) {}   /* patch SMSALERT */
   /* patch SMSCONSENT: texting us first is consent (via 'text') — only when nothing is recorded yet, never over STOP, never for subs / staff;
      the first reply to that number carries the subscription notice, once (prepended to the automatic answer, never a second text) */
   let noticeNow = false;
@@ -770,7 +776,7 @@ async function inboundSms(p){
     }
   } else out.noReply = why;
   /* patch SMSROUTE: the people it is routed to hear at once (phone push), and a "reply to this text" to-do when a person must answer */
-  if (!(who && who.kind === 'staff') && !(rt.urgent && out.newLead && out.action === 'added')) {   /* patch EMERG: a new emergency lead is alerted by the lead path (once) */
+  if (!qual && !(who && who.kind === 'staff') && !(rt.urgent && out.newLead && out.action === 'added')) {   /* patch LEADQUEUE: not for a qualify answer · patch EMERG: a new emergency lead is alerted by the lead path (once) */
     let offEmails = []; if (rt.office) { try { offEmails = core().officeEmails(data); } catch (e) {} }
     if (rt.urgent) { try { offEmails = offEmails.concat(await L().alertsApi().recipients([])); } catch (e) {} if (!offEmails.length) offEmails = ['office@grayco-cs.com']; }   /* patch EMERG: + every admin */
     const pushList = Array.from(new Set(rt.to.map(x => low(x.email)).concat(offEmails).filter(Boolean)));
@@ -807,6 +813,7 @@ async function inboundSms(p){
     + (reply ? '<p style="color:#475569">Automatic answer sent: <i>' + esc(reply) + '</i></p>' : '<p style="color:#475569">No automatic answer (' + esc(why || 'none') + ') — please text them back.</p>')
     + '<p style="margin-top:18px"><a href="' + esc(link) + '" style="background:#d4a017;color:#1b1640;padding:10px 16px;border-radius:6px;text-decoration:none;font-weight:700">Reply in the CRM</a></p>'
     + '<p style="font-size:12px;color:#64748b">Replying to this e-mail does not reach them — answer from the CRM (Job Messages → 📱 Text them) so it goes out from the GrayCo number.</p></div></div>';
+  if (qual) { out.mail = { skipped: 'qualify answer — on the lead only' }; return out; }   /* patch LEADQUEUE */
   out.mail = await relayMail(set, extra, subj, LM().telify(html), subj + '\n\n' + body + '\n\n' + (convo.text ? convo.text + '\n' : '') + (reply ? 'Auto-answer: ' + reply + '\n\n' : '') + 'Reply in the CRM: ' + link);
   return out;
 }

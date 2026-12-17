@@ -1814,9 +1814,20 @@ async function releaseHolds(crmLeads){
   for (const l of plan.crmOnly) { try { const r = await A.notifyAssigned(Object.assign({}, l, LH.releaseFields(l, 'auto', '', now)), { by: 'auto' }); out.crmOnly++; if (r && r.sent) out.notified++; } catch (e) {} }
   out.assigned = out.assigned.map(x => ({ id: x.id, to: s(x.pm || x.estimator) }));
   try { out.dflt = await defaultAssign(crmLeads); } catch (e) { out.dflt = { error: s(e && e.message) }; }   /* patch LEADWATCH */
+  try { out.leadQueue = await require('./_lib/leadqueue.js').sweep(lqDeps(crmLeads)); } catch (e) { out.leadQueue = { error: s(e && e.message) }; }   /* patch LEADQUEUE: office at 2 business hours, then 🙋 Unclaimed leads */
   try { out.auto48 = await auto48(crmLeads); } catch (e) { out.auto48 = { error: s(e && e.message) }; }   /* patch TEXTRULES 2 */
   return out;
 }
+/* patch LEADQUEUE (owner 12/16): the ladder's I/O — the Lead Inbox (compare-and-set), the CRM's leads (read only), people by role,
+   the 🔔 (stafftext.bell), the office To-Do (portal core), the ⚡ switch, the times (gc_kv gc_lead_queue_cfg) */
+function lqDeps(crmLeads){
+  const SA = require('./_lib/smsalert.js');
+  return { kvGet: k => kvGet(k), kvCas: (k, f) => kvCas(k, f), cfgGet: async k => { const r = await kvReadGcKv(k); return r && r.ok ? r.v : null; },
+    now: () => (typeof exports._now === 'function' ? exports._now() : Date.now()), crmLeads: arr(crmLeads), people: () => SA._D.people(),
+    bell: (to, o) => require('./_lib/stafftext.js').bell(to, o), officeTodo: (id, label, note, extra) => require('./portal.js')._core.officeTodo(id, label, note, extra),
+    tasksDone: (ids, why) => SA._D.tasksDone(ids, why), isOn: k => require('./_lib/automations.js').isOn(k) };
+}
+async function lqCrm(){ try { const r = await kvReadGcKv('leads'); let v = r && r.ok ? r.v : null; if (v && !Array.isArray(v) && Array.isArray(v.v)) v = v.v; return arr(v); } catch (e) { return []; } }
 /* patch TEXTRULES 2 (owner 12/11): "a new lead not assigned to anyone after 48 hours is auto-assigned to the head estimator" — the same
    10-minute sweep (no browser timer). A Lead Inbox lead (customer lead or bid; not a sub / supplier looking for work) nobody has 48 h after
    it came in (and not more than 7 days — no backlog burst), whose CRM copy nobody has either, goes to the head estimator (_lib/textrules.js
@@ -3005,6 +3016,26 @@ exports.handler = async function(event){
     try { const r = await IM.decide(s(b.id), b.op === 'yes', who, { moneyDeps: deps }); return J(r.ok ? 200 : (r.code || 400), r, C); }
     catch (e) { return J(503, { error: 'Could not save that yet (' + s(e && e.message).slice(0, 120) + ') — try again.' }, C); }
   }
+  /* patch LEADQUEUE: 🙋 Unclaimed leads — GET → the queue (PM / APM / estimator roles, admins, the office); POST { op: 'take', id } (PM / APM /
+     estimator role: the first one gets it — one compare-and-set) · { op: 'work', id } (an admin: "🙋 I'm qualifying this") · { op: 'send', id,
+     to: { name, email } } (an admin: 👤 Send to a PM) · { op: 'office', id } (an admin: "Office to assign" — the office 🔔 + To-Do now) */
+  if (qs.leadqueue && (event.httpMethod === 'GET' || event.httpMethod === 'POST')) {
+    const who = await staffAuth(event); if (!who.ok) return J(who.code, { error: who.error }, C);
+    if (!dbReady()) return J(500, { error: 'Supabase is not configured on Netlify.' }, C);
+    const LQ = require('./_lib/leadqueue.js'), D0 = lqDeps(await lqCrm());
+    try {
+      if (event.httpMethod === 'GET') { const v = await LQ.view(D0, who.email); if (!(v.canTake || v.admin || who.admin || who.office)) return J(403, { error: 'The 🙋 Unclaimed leads are for PMs, APMs, estimators, the office and admins.' }, C); return J(200, v, C); }
+      let b = {}; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
+      const op = s(b.op), id = s(b.id).slice(0, 120); if (!id) return J(400, { error: 'Which lead?' }, C);
+      let r;
+      if (op === 'take') r = await LQ.take(D0, id, who.email);
+      else if (op === 'work') r = await LQ.give(D0, id, who.email, null, LQ.WORK_HOW);
+      else if (op === 'send') r = await LQ.give(D0, id, who.email, b.to && typeof b.to === 'object' ? { name: s(b.to.name).slice(0, 80), email: low(b.to.email).slice(0, 120) } : null, '👤 Sent by an admin (' + (s(who.name) || who.email) + ')');
+      else if (op === 'office') r = await LQ.toOffice(D0, id, who.email);
+      else return J(400, { error: 'Unknown op.' }, C);
+      return J(r.ok ? 200 : (r.code || 400), r, C);
+    } catch (e) { return J(503, { error: 'Could not reach the lead list just now — try again.' }, C); }
+  }
   if (qs.bidfull) { const who = await staffAuth(event); if (!who.ok) return J(who.code, { error: who.error }, C); return bfApi(event, qs, who, C); }   /* patch BIDFULL */
   /* patch LEADACCT: 🔑 Bid site accounts — the log (site, kind, date, forwarded to); Admin and Office only */
   if (event.httpMethod === 'GET' && qs.leadacct) {
@@ -3322,7 +3353,7 @@ exports.backgroundHandler = async function(event){
 };
 
 /* shared with bid-watch.js, and the test harness */
-exports._lib = { auto48, planRoomSource, leadSigOf, liteList, KV_SIG, routeLead, releaseHolds, defaultAssign, holdPick, env, s, low, arr, nowIso, sha256, sb, sbUrl, svcH, kvRead, kvGet, kvCas, kvPut, upsert, afterStore, flushPortal, portalApi, alertsApi, findMatch, normTitle, normCity, normNum, itemId, isoDay, hhmm, dueOf, guessType, boardOf,
+exports._lib = { lqDeps, auto48, planRoomSource, leadSigOf, liteList, KV_SIG, routeLead, releaseHolds, defaultAssign, holdPick, env, s, low, arr, nowIso, sha256, sb, sbUrl, svcH, kvRead, kvGet, kvCas, kvPut, upsert, afterStore, flushPortal, portalApi, alertsApi, findMatch, normTitle, normCity, normNum, itemId, isoDay, hhmm, dueOf, guessType, boardOf,
   decodeEntities, htmlToText, DEFAULT_SETTINGS, KV, KV_SET, dbReady, sbKey, estimatorOf, isCommercial };
 exports._test = { bfUpsert, bfApi, bfRole, bfAdmin, rawText, bidDocsFromEmail, KV_BIDDOCS, radiusGate, miles, bidPath, noticeGate, cleanupPick, CLEANUP_REASON, BF, bidsKind, knownSubs, repliesApi, unsortedBidsMail, fetchPlans, leadItem, isCommercial, estimatorOf, subBidFromEmail, portalJobs, KV_SUBBIDS, svixOk, verified, forBids, forLeads, leadAddrs, forOrders, orderAddrs, otherInbox, ownOrAuto, linksOf, sourceHint, recordsFrom, extract, readMail, processEvent, applyAct, upsert, findMatch, trim, handoffSig, staffAuth, cleanSettings, LEAD_TOOL, afterStore, flushPortal, kvTable, resetKvTable: () => { KVT = null; } };
 /* patch WEB: website-intake.js keeps an applicant's résumé in crm-files the same way */

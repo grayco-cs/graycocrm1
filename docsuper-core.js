@@ -192,6 +192,7 @@ function isArchived(rec){ return !!rec && rec.docArchived === true && rec.delete
 function archLine(rec){
   if (!isArchived(rec)) return '';
   var at = fmt(rec.archivedAt);
+  if (s(rec.signedReplacedBy)) return '🗄 Replaced by signed copy' + (fmt(rec.signedReplacedAt || rec.archivedAt) ? ' on ' + fmt(rec.signedReplacedAt || rec.archivedAt) : '') + (s(rec.supersededByName) ? ' · ' + s(rec.supersededByName) : '');   /* patch SIGNEDREP */
   if (s(rec.supersededByName)) return '🗄 Superseded by ' + s(rec.supersededByName) + (at ? ' · ' + at : '');
   return '🗄 Archived' + (s(rec.archivedWhy) ? ' (' + s(rec.archivedWhy) + ')' : '') + (at ? ' · ' + at : '');
 }
@@ -204,7 +205,8 @@ function archive(rec, o){
 function restore(rec, o){
   o = o || {};
   /* docArchived false is what counts (the portal rule, the lists); supersededBy / supersededByName stay as the history of what it was */
-  return Object.assign({}, rec, { docArchived: false, restoredAt: s(o.at), restoredBy: s(o.by), updatedAt: s(o.at) || rec.updatedAt });
+  /* patch SIGNEDREP: a paper its signed twin replaced, restored by a person, stays current for good (never replaced again) */
+  return Object.assign({}, rec, { docArchived: false, restoredAt: s(o.at), restoredBy: s(o.by), updatedAt: s(o.at) || rec.updatedAt }, s(rec.signedReplacedBy) ? { signedTwinKeep: true } : {});
 }
 
 /* money papers */

@@ -62,7 +62,7 @@ for (const off of [false, true]) {
   c.ev = (f, a) => c.page().evaluate(f, a);
   await H.signIn(c, 'wjohnson@grayco-cs.com', 9000);
   if (!off) {
-    const up = await H.waitFor(c, () => !!(window._gcRA && window._gcRA.state().app === 'admin' && document.getElementById('gc-ra-dock')), null, 45000);
+    const up = await H.waitFor(c, () => !!(window._gcRA && window._gcRA.state().app === 'admin' && document.getElementById('gc-ra-dock')), null, 150000);   /* TIMING: the 26 MB page is still parsing after sign-in; 45 s was not always enough */
     ok(!!up, 'owner on a computer: the Desk app and its bottom bar are up');
     await c.ev(() => window._gcRA.hide()); await sleep(600);
     for (const v of views) {

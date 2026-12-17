@@ -323,6 +323,7 @@ function jobHtml(p, c){
       r('📞', tel ? '<span class="v"><a href="tel:' + tel + '" data-fs-v="phone">' + esc(fmtPhone(ph)) + '</a></span><a class="sm" href="sms:' + tel + '">💬 Text</a>' : '<span class="v mut" data-fs-v="phone">No phone yet</span>') +
       r('✉️', em ? '<span class="v"><a href="mailto:' + esc(em) + '" data-fs-v="email">' + esc(em) + '</a></span>' : '<span class="v mut" data-fs-v="email">No e-mail yet</span>') +
       r('📍', ad ? '<span class="v"><a href="' + esc(mapUrl(ad)) + '" target="_blank" rel="noopener" data-fs-v="address">' + esc(ad) + '</a></span>' : '<span class="v mut" data-fs-v="address">No address yet</span>') +
+      (W._gcJobLoc ? W._gcJobLoc.rowHtml(p) : '') +   /* patch JOBLOC */
       r('👷', '<span class="v">PM: <b data-fs-v="pm">' + esc(s(p.pm) || '—') + '</b></span>') +
       (ins.length ? r('🛡', '<span class="v" data-fs-v="ins">' + ins.join(' · ') + '</span>') : '') +
       (notes ? r('📝', '<span class="v notes" data-fs-v="notes" data-fs-j="notes">' + esc(notes) + '</span>') : '') +
@@ -1121,7 +1122,7 @@ function msgPaint(o, pid){
   var box = o.querySelector('[data-fs-msgs]'); if (!box) return;
   var me = jmMe(), mid = s(me.id || me.email || me.name), L = jmOf(pid);
   o.__n = L.length;
-  box.innerHTML = L.length ? L.map(function(m){ var mine = s(m.authorId) === mid; return '<div class="bub' + (mine ? ' me' : '') + '"><small>' + esc(mine ? 'You' : (m.authorName || 'Someone')) + ' · ' + esc(jmWhen(m.at)) + '</small>' + esc(m.text) + '</div>'; }).join('') :
+  box.innerHTML = L.length ? L.map(function(m){ var mine = s(m.authorId) === mid; return '<div class="bub' + (mine ? ' me' : '') + '"><small>' + esc(mine ? 'You' : (W._gcMsgWho ? W._gcMsgWho(m) : (m.authorName || 'Message'))) + ' · ' + esc(jmWhen(m.at)) + '</small>' + esc(m.text) + '</div>'; }).join('') :
     '<div class="empty">No messages on this job yet. Write the first one below — the team sees it on the job.</div>';
   var bd = o.querySelector('.bd'); if (bd) later(function(){ bd.scrollTop = bd.scrollHeight; }, 0);
 }
@@ -1212,7 +1213,7 @@ function coSave(o, p, amt, V){
     if (!D.getElementById('gc-co-notes') && V('notes')) set('gc-co-reason', [V('reason'), V('notes')].filter(Boolean).join(' — '));
     set('gc-co-sigpm', V('sigpm')); set('gc-co-sigcust', V('sigcust'));
     try { if (A.updateThreshold) A.updateThreshold(); } catch (e) {}
-    var noBox = function(){ return false; }; W.confirm = noBox;   /* the CRM's "make the document now?" box — a button on this screen instead (no pop-ups on the phone) */
+    var noBox = function(){ return false; }; noBox.__gcxTomb = true; noBox.__gcRSL = true; W.confirm = noBox;   /* PORTFORM: never wrapped → always put back */   /* the CRM's "make the document now?" box — a button on this screen instead (no pop-ups on the phone) */
     var pr = A.save();
     var fin = function(){
       later(function(){ if (W.confirm === noBox) W.confirm = oc; D.documentElement.classList.remove('gc-fs-cohide'); }, 900);
@@ -1391,6 +1392,7 @@ function paint(){
     if (!pm) return;
     try { homeCards(); } catch (e) { warn(e); }
     try { jobPaint(); } catch (e) { warn(e); }
+    try { if (W._gcPmJob && W._gcPmJob.paint) W._gcPmJob.paint(); } catch (e) { warn(e); }   /* patch PMFIELD2: Next up · This job · My jobs what's next */
     try { wrapEst(); var pe = D.getElementById('gc-phest'); if (pe) estNew(pe); } catch (e) { warn(e); }
     try { fit(); } catch (e) { warn(e); }
     var dash = D.getElementById('_gcJobDash'); if (dash) { words(dash); pcOnly(dash); }

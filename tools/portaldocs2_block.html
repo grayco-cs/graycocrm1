@@ -414,7 +414,7 @@ function pull(){
       var have = {}; all.forEach(function(d){ if (d && d.id) have[d.id] = 1; });
       var add = arr(j.items).filter(function(x){ return !have['ssd_' + x.id] && proj(x.pid); }).map(function(x){
         return { id: 'ssd_' + x.id, pid: s(x.pid), name: s(x.name) || 'Signed paper.pdf', cat: CAT[x.kind] || 'Sub Docs', type: 'application/pdf', ref: s(x.ref), uploaded: s(x.at).slice(0, 10), uploadedAt: s(x.at), by: 'Signed in the portal by ' + s(x.by),
-          source: 'portal-signature-sub', signedAt: s(x.at), signedBy: s(x.by), shareSubs: true, subOnly: s(x.subId), portalShare: false, docKind: x.kind, invId: s(x.invId), savedAt: nowIso(), updatedAt: nowIso() }; });
+          source: 'portal-signature-sub', signedAt: s(x.at), signedBy: s(x.by), signedFromRef: s(x.docRef), shareSubs: true, subOnly: s(x.subId), portalShare: false, docKind: x.kind, invId: s(x.invId), savedAt: nowIso(), updatedAt: nowIso() }; });
       if (!add.length) return 0;
       writeDocs(all.concat(add), add[add.length - 1]);
       return add.length;

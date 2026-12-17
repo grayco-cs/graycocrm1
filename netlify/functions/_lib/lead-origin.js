@@ -49,6 +49,7 @@ function clone(o){ return JSON.parse(JSON.stringify(o || {})); }
 var VERSION = 1, SIDE_KEY = 'gc_lead_origin';
 /* [key, icon, words, short chip] — GrayCo channels first; "PM's own" only with an admin's OK */
 var CHANNELS = [
+  ['admin_handoff', '📱', 'Owner / admin sent it to me (text or call)', 'Admin handoff'],   /* patch LEADQUEUE (owner 12/16): "we've been texting our personal numbers to pms for leads … they are grayco leads" */
   ['office_call', '☎️', 'Phone call to office', 'Office call'],
   ['website', '🌐', 'Website form', 'Website'],
   ['google', '🏷', 'Google (Ads / Business Profile)', 'Google'],
@@ -65,7 +66,7 @@ var CHANNELS = [
   ['other', '•', 'Other', 'Other']];
 var CH = {}; CHANNELS.forEach(function(c){ CH[c[0]] = c; });
 /* the channels that make a lead GrayCo's for sure when the CRM itself knows them */
-var LOCK_CH = { website: 1, office_call: 1, office_text: 1, google: 1, claims: 1, companycam: 1, bid: 1 };
+var LOCK_CH = { admin_handoff: 1, website: 1, office_call: 1, office_text: 1, google: 1, claims: 1, companycam: 1, bid: 1 };
 var OWN_FIELDS = ['commissionSource', 'pmSourced', 'selfGenerated', 'leadIsMine', 'ownLead', 'graycoOrigin', 'broughtInBy', 'leadOwner', 'leadSource', 'leadSourceTag', 'leadSourceWhy', 'ownLeadClaim', 'createdByPm', 'source'];
 var STAGE_AHEAD = /site ?visit|estimat|proposal|quote|bid sent|estimate sent|negotiat/i;
 var CLOSED = /^(won|lost|dead|deleted|converted|declined|not\s*bidding|no\s*bid|pass(ed)?|archived|cancell?ed|closed|dismissed|merged)$/i;
@@ -139,6 +140,7 @@ function born(r){ return ms(r && (r.createdAt || r.receivedAt || r.created || r.
 /* ── locked = GrayCo for sure → '' | the reason ─────────────────────────── */
 function lockReason(l, ctx){
   ctx = ctx || {}; if (!l) return '';
+  if (validCh(l.intakeChannel) === 'admin_handoff') return 'an owner / admin sent it' + (s(obj(l.handoffBy).name) ? ' (' + s(obj(l.handoffBy).name) + ')' : '') + ' — a GrayCo lead';   /* patch LEADQUEUE */
   var k = knownChannel(l); if (LOCK_CH[k]) return 'it came in through ' + CH[k][2];
   var ib = obj(l.intakeBy); if (ib.kind === 'office' || ib.kind === 'admin') return 'the ' + kindWord(ib.kind) + ' took it in';
   if (l.officeIntake) return 'the office took it in';
@@ -194,16 +196,20 @@ function atCreate(lead, actor, opts, ctx){
   else Object.assign(o, { leadOrigin: o.leadOrigin || 'grayco' });
   if (o.leadOrigin !== 'pm') o.leadOrigin = 'grayco';
   var known = knownChannel(o), pick = validCh(opts.channel) === 'pm_own' ? '' : validCh(opts.channel);
+  var direct = (kind === 'office' || kind === 'admin') && opts.route === 'direct' && !!s(opts.to);   /* patch LEADQUEUE: an admin may send it straight too */
+  if (kind === 'admin' && direct && !known) pick = 'admin_handoff';   /* patch LEADQUEUE: an admin's "Send straight to …" = 📱 admin handoff (GrayCo) */
   if (!validCh(o.intakeChannel)) { o.intakeChannel = known || pick || (kind === 'office' || kind === 'admin' ? 'office_call' : ''); o.intakeChannelBy = known ? 'auto' : pick ? name : o.intakeChannel ? 'default (' + kindWord(kind) + ')' : ''; }
   o.intakeBy = obj(o.intakeBy).name ? o.intakeBy : { name: name, kind: kind, at: at };
   addTrail(o, tline('created', at, name, 'Lead created by ' + (name || 'the CRM') + ' (' + kindWord(kind) + ') — ' + (o.intakeChannel ? 'came in: ' + CH[o.intakeChannel][2] : 'channel to confirm'), 'created'));
   var to = s(o.pm || o.estimator);
-  if (kind === 'office' && opts.route === 'direct' && s(opts.to)) {
+  if (o.intakeChannel === 'admin_handoff' && kind === 'pm' && s(opts.handoffBy)) { o.handoffBy = { name: s(opts.handoffBy).slice(0, 80), at: at }; addTrail(o, tline('handoff', at, s(opts.handoffBy), '📱 ' + s(opts.handoffBy) + ' sent it to ' + (name || 'the PM') + ' (text or call) — a GrayCo lead', 'handoff')); }   /* patch LEADQUEUE */
+  if (direct) {
     to = s(opts.to); if (opts.asEstimator) o.estimator = to; else o.pm = to;
     o.assignedBy = name; o.assignedAt = at; o.assignedByAdmin = true; o.officeIntake = { route: 'direct', by: name, at: at, to: to, state: 'done' };
-    addTrail(o, tline('assigned', at, name, 'Assigned to ' + to + ' by ' + name + ' — office intake', 'asg:' + low(to), to));
+    if (kind === 'admin') { o.handoffBy = { name: name, at: at, to: to }; o.adminHandoff = { by: name, to: to, at: at }; }   /* patch LEADQUEUE */
+    addTrail(o, tline('assigned', at, name, 'Assigned to ' + to + ' by ' + name + (kind === 'admin' ? ' — 📱 admin handoff (GrayCo lead)' : ' — office intake'), 'asg:' + low(to), to));
     o.intakeConfirm = { state: 'info', at: at };
-  } else if (kind === 'office') {
+  } else if (kind === 'office' || (kind === 'admin' && opts.route === 'admin')) {
     o.officeIntake = { route: 'admin', by: name, at: at, state: 'pending' };
     addTrail(o, tline('sent', at, name, 'Sent to admin for approval by ' + name + ' — office intake', 'office:admin'));
   } else if (to) {

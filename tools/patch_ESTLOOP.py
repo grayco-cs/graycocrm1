@@ -86,7 +86,7 @@ function autoEst(p){
   return !!(epOf(p).made || low(p.createdFrom) === 'estimate' || s(p.bidEstId));
 }
 function bidFix(){
-  if (!W._gcEstLoop || !who().desk || !arr(crm().estimates).length) return 0;
+  if (!W._gcEstLoop || !who().email || !arr(crm().estimates).length) return 0;   /* patch ESTLOOPALL: every device (phones / Field too) */
   var E = allEsts(), byPid = {}, byId = {}, n = 0, at = nowIso();
   E.forEach(function(e){ byId[s(e.id)] = e; var p = pidOf(e); if (p) (byPid[p] = byPid[p] || []).push(e); });
   projects().forEach(function(p){
