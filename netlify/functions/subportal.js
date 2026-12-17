@@ -2706,6 +2706,10 @@ async function planReqContacts(job){
   else if (s(job.estimatorId)) { try { const r = await getRow('users', s(job.estimatorId)); if (r && r.data && r.data.role === 'admin') { esE = low(r.email || r.data.email); esN = s(r.data.name); } } catch (e) {} }
   if (!okEmail(esE)) { const u = byName(s(lead && lead.estimator) || s(proj && proj.estimator)); if (u) { esE = low(u.email); esN = s(u.name); } else if (okEmail(low(lead && lead.estimatorEmail))) esE = low(lead.estimatorEmail); }
   add(esE, esN, 'Estimator');
+  /* patch BIDPATH MSGWHO (owner 12/16): an ACTIVE job (a CRM project) — its APM hears too (PM, APM and estimator) */
+  if (proj) { let apE = low(proj.apmEmail || proj.apm_email), apN = s(proj.apm || proj.assistantPm);
+    if (!okEmail(apE)) { const u = byName(apN); if (u) { apE = low(u.email); apN = s(u.name); } }
+    add(apE, apN, 'APM'); }
   /* nobody set: the poster → the office. patch MYSCOPE (owner 12/8): no longer the Senior Estimator seat — a bid job nobody is
      assigned to is for the owners / office to assign; the Senior Estimator hears only about bids assigned to him */
   if (!out.length && !/^(auto|lead-inbox)$/.test(s(job.postedBy))) add(job.postedBy, job.postedByName, 'Posted it');
@@ -3060,7 +3064,7 @@ async function plansZip(who, body, ctx){
 function notifyApproved(n){ return notify(Object.assign({}, n, { kind: '__approved_inner' })); }   /* patch SIGNUPNOTE */
 /* patch NOTIFYROUTE (owner 12/9: one alert → ONE right person; _lib/route.js holds the table). A job's alert → the job's PM / estimator
    (never the poster or the Owners as such); nobody on the job → the office. sfC = planReqContacts(job). */
-function nrJob(sfC){ return (Array.isArray(sfC) ? sfC : []).filter(function(c){ return c && Array.isArray(c.roles) && c.roles.some(function(r){ return r === 'PM' || r === 'Estimator'; }); }).map(function(c){ return low(c.email); }); }
+function nrJob(sfC){ return (Array.isArray(sfC) ? sfC : []).filter(function(c){ return c && Array.isArray(c.roles) && c.roles.some(function(r){ return r === 'PM' || r === 'APM' || r === 'Estimator'; }); }).map(function(c){ return low(c.email); }); }   /* + BIDPATH MSGWHO: the APM */
 async function nrRoute(kind, sfC, extra){ return require('./_lib/route.js').routeNow(kind, Object.assign({ job: nrJob(sfC), office: [process.env.SUBPORTAL_NOTIFY || OFFICE] }, extra || {})); }
 /* the contacts the 🔔 post / push go to: the routed people (the office as a contact when it is the office) */
 function nrContacts(sfC, r){ const l = (Array.isArray(sfC) ? sfC : []).filter(function(c){ return c && r.to.indexOf(low(c.email)) >= 0; }); r.to.forEach(function(e){ if (!l.some(function(c){ return low(c.email) === e; })) l.push({ email: e, name: officeBox(e) ? 'Office' : e.split('@')[0], roles: [officeBox(e) ? 'Office' : 'Routed'], crmId: '' }); }); return l; }
@@ -5180,6 +5184,7 @@ exports._errlog = { serverError, clientError, ceLog };   /* patch ERRDIGEST: bid
 exports._plandl = { fileUrl: fileUrl, plansZip: plansZip, zipBuild: zipBuild, probeFile: probeFile };   /* patch PLANDL: tests */
 exports._docver = { myWork: function(pr){ return myWork(pr); } };   /* patch PORTALDOCS: tests */
 exports._pwtext = pwTextLib;   /* patch BIDPATH PWTEXT (tests) */
+exports._msgwho = { planReqContacts: function(j){ return planReqContacts(j); }, nrJob: function(c){ return nrJob(c); }, route: function(k, c){ return nrRoute(k, c, { noPrefs: true }); } };   /* patch BIDPATH MSGWHO (tests) */
 exports._sv = { svUnconfirmed, svConfirm, svResend, SV_MSG, svConfirmCode, svUrl };   /* patch SUBREACCT: + svUrl */   /* + patch LATECODE */   /* SIGNUPVERIFY: portal-access / sub-accounts / tests */
 exports._subprice = { spMay, spStrip, SP_FIELDS };   /* patch SUBPRICE: tests */
 exports._papers = { paperToken, paperUser, cleanPaper, signupPapers, signupUpload, PAPER_TYPES };   /* patch SIGNUPPAPERS: tests */

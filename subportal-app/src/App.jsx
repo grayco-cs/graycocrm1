@@ -5347,7 +5347,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
               })()
             )}
             {/* 33.151: pre-bid questions (RFI) */}
-            <QuestionsPanel t={t} job={job} user={user} isAdmin={false} questions={questions || []} setQuestions={setQuestions}
+            <QuestionsPanel t={t} job={job} user={user} users={users} isAdmin={false} questions={questions || []} setQuestions={setQuestions}
               jobs={jobs} setJobs={setJobs} showToast={showToast} />
             {/* Sub messaging with the GrayCo team */}
             <MessagesPanel t={t} job={job} user={user} users={users}
@@ -5476,7 +5476,13 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
    GrayCo shared with all bidders (numbered Q1, Q2…), never who asked. GrayCo answers privately or to all bidders;
    an answer to all bidders is e-mailed to every invited / bidding sub only after someone approves it.
    ============================================================ */
-function QuestionsPanel({ t, job, user, isAdmin, questions, setQuestions, jobs, setJobs, showToast }) {
+/* patch BIDPATH MSGWHO (owner 12/16): the sender sees who answers — "Sent — Dana Demo (estimator) will answer"; no one named → GrayCo's office */
+function sentWho(job, users, es) {
+  const n = dlContacts(job, users) || {};
+  const who = n.est ? n.est + (es ? ' (estimador)' : ' (estimator)') : n.pm ? n.pm + (es ? ' (gerente de proyecto)' : ' (project manager)') : (es ? 'la oficina de GrayCo' : "GrayCo's office");
+  return es ? 'Enviado — ' + who + ' le responderá.' : 'Sent — ' + who + ' will answer.';
+}
+function QuestionsPanel({ t, job, user, users, isAdmin, questions, setQuestions, jobs, setJobs, showToast }) {
   const [body, setBody] = useState('');
   const [files, setFiles] = useState([]);
   const [drafts, setDrafts] = useState({});
@@ -5491,7 +5497,7 @@ function QuestionsPanel({ t, job, user, isAdmin, questions, setQuestions, jobs, 
     if (!body.trim()) return;
     setQuestions([...questions, { id: newId('q'), jobId: job.id, body: body.trim(), attachments: files, at: new Date().toISOString(), mine: true, userId: user.id, answer: '', visibility: 'private' }]);
     setBody(''); setFiles([]);
-    showToast(t.questionSent);
+    showToast(isAdmin ? t.questionSent : sentWho(job, users, t === T.es));   /* patch BIDPATH MSGWHO */
   }
   function answer(q, visibility) {
     const a = (drafts[q.id] != null ? drafts[q.id] : q.answer || '').trim();
@@ -9229,6 +9235,7 @@ function MessagesPanel({ t, job, user, users, messages, setMessages, isAdmin, sh
     };
     setMessages([...messages, newMsg]);
     setDlTo(''); setDraft('');
+    if (!isAdmin && showToast) showToast(sentWho(job, users, t === T.es));   /* patch BIDPATH MSGWHO */
   }
 
   function timeAgo(iso) {
