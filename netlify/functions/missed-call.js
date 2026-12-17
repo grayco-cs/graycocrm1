@@ -249,7 +249,7 @@ async function missed(p, how, extra){
   if (missedBy.length) out.missedBy = missedBy;
   const r = await WI().fileLead(f, { sid, screened: true /* patch SPAM2: what they said was screened above */, source: 'Missed call', how: 'a missed call to the GrayCo number', formLabel: 'Missed call', customer: null,
     notes: missedBy.length ? [missedLine(missedBy)] : [],
-    title: (emerg ? '🚨 EMERGENCY call — ' : 'Missed call — ') + (who || tidy(ph)) + (city ? ' — ' + city : ''), patch: emerg ? { emergency: true, urgency: 'Emergency' } : undefined, leadExtra: Object.assign({ missedCall: true, callSid }, extra.emergency ? { pressed1: true } : {}, s(extra.what) ? { callerSaid: clip(extra.what, 300) } : {}, missedBy.length ? { missedBy } : {}) });
+    title: (emerg ? '🚨 ' : '') + require('./_lib/leadname.js').nameFor({ name: who, at }), titleAuto: !emerg /* patch LEADNAME: the caller's name, else "New caller · M/D h:mm AM" — never the number; an emergency keeps its 🚨 */, patch: emerg ? { emergency: true, urgency: 'Emergency' } : undefined, leadExtra: Object.assign({ missedCall: true, callSid }, extra.emergency ? { pressed1: true } : {}, s(extra.what) ? { callerSaid: clip(extra.what, 300) } : {}, missedBy.length ? { missedBy } : {}) });
   out.lead = r.id; out.action = r.action;
   await stateCas(st => { st.owner[ph] = { lead: r.id, at }; return true; }).catch(() => {});
   try { out.textLead = await TL().onMissed({ leadId: r.id, ph, said: s(extra && extra.what), autoText: out.text && out.text.ok ? TEXT : '', callSid, at }); } catch (e) {}   /* patch TEXTLEAD */
@@ -521,7 +521,7 @@ async function inboundSms(p){
   if (who && who.kind === 'sub') who.sub = arrL(data.subs).concat(arrL(data.vendors)).find(x => x && s(x.id) === s(who.subId)) || null;
   /* patch SALESBLOCK: a sales pitch from a number not on file (or a lead's) → Leads → 🧹 Sales & spam only: no Job Message, lead, alert, page or reply */
   if (!who || who.kind === 'lead') { let sg = ''; try { sg = await require('./_lib/salesguard.js').def().screenText({ via: 'sms', phone: ph, text: body, name: s(who && who.name), id: sid, refile: { f: { type: INS_WORDS.test(body) ? 'storm' : 'estimate', name: s(who && who.name) || 'Texter ' + tidy(ph), email: '', phone: ph, message: 'Text message ' + at.slice(0, 16).replace('T', ' ') + ' UTC: ' + clip(body, 1200) },
-    extra: { source: 'Text message', how: 'a text message to the GrayCo number', formLabel: 'Text message', title: 'Text message — ' + (s(who && who.name) || tidy(ph)), leadExtra: { textMessage: true, smsFrom: ph, textBody: clip(body, 8000) } } } }); } catch (e) {} if (sg) { out.salesblock = sg; return out; } }
+    extra: { source: 'Text message', how: 'a text message to the GrayCo number', formLabel: 'Text message', title: require('./_lib/leadname.js').nameFor({ name: s(who && who.name) }), titleAuto: true /* patch LEADNAME */, leadExtra: { textMessage: true, smsFrom: ph, textBody: clip(body, 8000) } } } }); } catch (e) {} if (sg) { out.salesblock = sg; return out; } }
   let insP = null; try { const h = require('./_lib/lead-roles.js').holder('insurance', data.gc_team_settings, data.users); if (h && (h.email || h.name)) insP = { name: s(h.name), email: low(h.email) }; } catch (e) {}
   let onP = null; try { const X = require('./_lib/x10.js'); const o = X.onCallNow(now(), X.oncallCfg(await L().kvGet('gc_x10_oncall'))); if (o) onP = { name: s(o.name), email: low(o.email), phone: s(o.phone) }; } catch (e) {}
   const rt = RT.route({ data, who, purpose, body, last: (st0.lastOut || {})[ph], pmOf: j => { try { return core().pmOf(data, j); } catch (e) { return null; } },
@@ -655,7 +655,7 @@ async function inboundSms(p){
     try {
       const lsid = crypto.createHash('sha256').update('text|' + ph + '|' + at.slice(0, 10)).digest('hex').slice(0, 24);
       const r = await WI().fileLead(f, { sid: lsid, screened: !who || who.kind === 'lead' /* patch SPAM2: the text was screened above */, source: 'Text message', how: 'a text message to the GrayCo number', formLabel: 'Text message',
-        title: 'Text message — ' + (name || tidy(ph)), leadExtra: Object.assign({ textMessage: true, smsFrom: ph, textBody: clip((trFirst ? s(trd.pending.body) + '\n' : '') + body, 8000) }, trd.action === 'lead' ? { textRoute: clip(trd.why, 120) } : {}) });   /* patch LEADMAILMSG: the full text */
+        title: require('./_lib/leadname.js').nameFor({ name, at }), titleAuto: true /* patch LEADNAME: never the number; "Text message" stays in source / formLabel */, leadExtra: Object.assign({ textMessage: true, smsFrom: ph, textBody: clip((trFirst ? s(trd.pending.body) + '\n' : '') + body, 8000) }, trd.action === 'lead' ? { textRoute: clip(trd.why, 120) } : {}) });   /* patch LEADMAILMSG: the full text */
       out.newLead = r.id; out.action = r.action;
       await stateCas(st => { st.owner[ph] = { lead: r.id, at }; return true; }).catch(() => {});
       if (trFirst) { try { await TL().onInbound({ leadId: r.id, ph, body: s(trd.pending.body), at: s(trd.pending.at) || at, id: s(trd.pending.sid) || sid + 'a' }); } catch (e) {} }   /* patch TEXTROUTE: the first text describes the work */

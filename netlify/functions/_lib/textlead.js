@@ -128,6 +128,7 @@ function fill(it, ex, ph){
   if (ex.city && !s(it.city)) { it.city = ex.city; done.push('city ' + ex.city); }
   if (ex.state && !s(it.state)) { it.state = ex.state; }
   if (ex.zip && !s(it.zip)) { it.zip = ex.zip; done.push('ZIP ' + ex.zip); }
+  if (done.length) { const LN = require('./leadname.js'); if (LN.mayRename(it, 'title', 'titleAuto')) { const nm = LN.nameFor({ name: s(obj(it.contact).name), address: s(it.address), city: s(it.city) }); if (!LN.isFallback(nm) && nm !== s(it.title)) { it.title = nm; it.titleAuto = nm; } } }   /* patch LEADNAME: the robot's "New caller · …" → their name / address once they text it (never a name a person gave it) */
   if (ex.email && !s(it.contact.email)) { it.contact.email = ex.email; done.push('e-mail ' + ex.email); }
   if (ex.work && !s(le.workType)) { le.workType = ex.work; done.push('work ' + ex.work); }
   if (ex.urgency && !s(le.urgency)) { le.urgency = ex.urgency; done.push('urgency ' + ex.urgency); }

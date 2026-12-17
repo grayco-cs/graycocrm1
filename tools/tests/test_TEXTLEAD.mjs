@@ -66,7 +66,7 @@ const sms = (from, body, sid) => MC._test.inboundSms({ From: '+1' + from, To: '+
   let L1 = byPhone('9015551234');
   ok(!!L1 && r.newLead === L1.id, 'unknown number → a lead', r);
   ok(L1 && L1.contact.name === 'Maria Lopez' && L1.address === '455 Oak St' && L1.city === 'Bartlett' && L1.zip === '38135' && L1.state === 'TN', 'name + address filled from the text', L1 && { c: L1.contact, a: L1.address, city: L1.city });
-  ok(L1 && L1.title === 'Text message — Maria Lopez', 'titled by the name', L1 && L1.title);
+  ok(L1 && L1.title === 'Maria Lopez', 'titled by the name (patch LEADNAME: no "Text message —" label; it stays in source)', L1 && L1.title);
   ok(L1 && /water/.test(L1.leadExtra.workType), 'type of work', L1 && L1.leadExtra.workType);
   ok(L1 && L1.notes.some(n => /^📱 From text .*name Maria Lopez, address 455 Oak St, city Bartlett/.test(n)), 'the auto-fill is noted on the lead', L1 && L1.notes);
   ok(L1 && L1.leadExtra.textLog.length >= 1 && L1.leadExtra.textLog[0].dir === 'in' && /Maria Lopez/.test(L1.leadExtra.textLog[0].text), 'the text is on the lead conversation');
@@ -74,7 +74,7 @@ const sms = (from, body, sid) => MC._test.inboundSms({ From: '+1' + from, To: '+
   /* any text from an unknown number is a lead (not only estimate words) */
   r = await sms('9015552222', 'what time do you close', 'SM2');
   const L2 = byPhone('9015552222');
-  ok(!!L2 && /\(901\) 555-2222/.test(L2.title), 'a plain question from a new number → lead titled by the phone', L2 && L2.title);
+  ok(!!L2 && /^New caller · \d{1,2}\/\d{1,2} \d{1,2}:\d{2} [AP]M$/.test(L2.title) && !/555-2222/.test(L2.title), 'a plain question from a new number → "New caller · M/D h:mm AM" (patch LEADNAME: never the phone number)', L2 && L2.title);
   ok(L2 && L2.leadExtra.textLog.some(x => x.dir === 'out' && x.who === 'automatic answer'), 'the automatic answer is on the conversation', L2 && L2.leadExtra.textLog);
 
   /* ── 2. staff typed a name: never overwritten; follow-ups appended; empty fields still filled ── */
