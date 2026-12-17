@@ -1,6 +1,59 @@
 <!DOCTYPE html>
 <html lang="en">
   <head>
+<script id="gc-patch-subfilter">
+/* __GC_PATCH_SUBFILTER__ patch SUBFILTER (owner 12/16, a voice note showed "Knockout …": "those should never be going to any sub and
+   they aren't approved, I should've never seen them ever anywhere").
+   ONE rule for every staff sub picker, matcher, suggestion and send list: a sub that is blocked (⛔ SUBBLOCK / ⛔ Do not use), not
+   approved (a bid-portal sign-up GrayCo has not approved: portalHold, portal.status pending / denied / suspended …), archived,
+   deleted, merged away or inactive is never offered, matched, suggested or sent anything. It stays in the ⚑ Subs admin list with its
+   status (that list does not use this filter).
+   window._gcSubOk(rec) → true / false · _gcSubOk.why(rec) → '' | 'blocked' | 'not approved' | 'archived' | 'inactive' | 'deleted'
+   window._gcSubsOk(list) → the usable ones · _gcSubOk.hiddenName(name) → true when that name is only a hidden sub's (never an approved one's) */
+(function(W){
+'use strict';
+if (W._gcSubOk) return;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+var NOT_OK_STATUS = /\b(pending|blocked|suspend(ed)?|denied|declined?|rejected?|unapproved|not approved|awaiting approval|on hold|banned|do not use)\b/i;
+function why(r){
+  if (!r || typeof r !== 'object') return 'deleted';
+  if (r.deleted === true || r._deleted === true || s(r.mergedInto)) return 'deleted';
+  if (r.subBlocked && typeof r.subBlocked === 'object' && !r.subBlocked.unblockedAt) return 'blocked';
+  if (low(r.subFlag) === 'dnu') return 'blocked';
+  try { var B = W._gcSubBlock; if (B && typeof B.recHit === 'function' && B.recHit(r)) return 'blocked'; } catch (e) {}
+  if (r.portalHold === true) return 'not approved';
+  var ps = low(r.portal && typeof r.portal === 'object' ? r.portal.status : '');
+  if (ps && ps !== 'approved') return 'not approved';
+  if (r.approved === false) return 'not approved';
+  var st = low(r.status);
+  if (st && /archiv/.test(st)) return 'archived';
+  if (r.archived === true || (r.archived && typeof r.archived === 'object')) return 'archived';
+  if (st && NOT_OK_STATUS.test(st)) return 'not approved';
+  if (r.active === false || (st && /\binactive\b/.test(st))) return 'inactive';
+  return '';
+}
+function ok(r){ return why(r) === ''; }
+function nameKeys(r){ return [r && r.name, r && r.company, r && r.dba, r && r.contact].map(function(x){ return low(x).replace(/[^a-z0-9& ]+/g, ' ').replace(/\s+/g, ' ').trim(); }).filter(function(x){ return x.length >= 3; }); }
+function allRecs(){ var c = W._crm || {}, seen = {}, out = []; arr(c.subs).concat(arr(c.vendors)).forEach(function(r){ var k = r && r.id != null ? s(r.id) : ''; if (!r || (k && seen[k])) return; if (k) seen[k] = 1; out.push(r); }); return out; }
+/* a typed / spoken name that belongs only to hidden subs (a blocked or unapproved one's name, a word of it, or its contact) */
+function hiddenName(name, list){
+  var n = low(name).replace(/[^a-z0-9& ]+/g, ' ').replace(/\s+/g, ' ').trim(); if (n.length < 3) return false;
+  var L = list ? arr(list) : allRecs(), hit = false, good = false;
+  L.forEach(function(r){
+    var ks = nameKeys(r); if (!ks.length) return;
+    var m = ks.some(function(k){ return k === n || (' ' + k + ' ').indexOf(' ' + n + ' ') > -1 || (n.length >= 5 && (' ' + n + ' ').indexOf(' ' + k + ' ') > -1); });
+    if (!m) return; if (ok(r)) good = true; else hit = true;
+  });
+  return hit && !good;
+}
+function list(L){ return arr(L).filter(ok); }
+ok.why = why; ok.hiddenName = hiddenName; ok.list = list;
+W._gcSubOk = ok;
+W._gcSubsOk = list;
+})(window);
+</script>
 <script id="gc-patch-fieldwatch">
 /* __GC_PATCH_FIELDWATCH__ — 📡 Field watch (owner 12/16: "Are we testing everyone's computers apps every employee while they use it so
    we see what breaks for them and fixes it"). One file for every app: the staff CRM (index.html carries a word-for-word copy, put there
@@ -395,6 +448,252 @@ try {
   };
 } catch (e) { try { console.warn('[GC] FIELDWATCH not installed:', e && e.message || e); } catch (x) {} }
 })(typeof window !== 'undefined' ? window : null);
+</script>
+<script id="gc-patch-voicenote">
+/* __GC_PATCH_VOICENOTE__ patch VOICENOTE (owner 12/16, on the iPhone: "adding voice note should automatically listen to me, I don't
+   want to click the button in my phone, and I should be able to post what I said by saying post so I can do this while driving and
+   with no hands … when I clicked speak it went through other pages first").
+   Hands-free 🎤 voice note, on top of patch AUTAI's sheet (window._gcAUTAI):
+     • every way in (🎤 Speak / 🚗 Drive mode Voice note / the red 🎤 / 💎 Voice note / a job's 🎤) listens at once — the recognition
+       starts inside the same tap (iOS needs the tap), in Safari and in the installed app; the mic permission is the phone's, asked once;
+     • a big "🎙 Listening…" with the words as they come; ⏹ Stop / 🎙 Listen and ✅ Post stay as buttons;
+     • say "post" (or "post it", "save", "send it") → it is posted to the job and said out loud: "Posted to <job>";
+       "post to Brinkley" picks that job (among the speaker's jobs) first; "which job" says which job it goes to; "cancel" throws it away;
+       "new line" starts a new line; the command words never stay in the note;
+     • the phone stops listening on a silence: it starts again by itself while the sheet is open, for about 2 minutes (local only —
+       nothing here calls the cloud);
+     • a trade in the note ("flooring") can show APPROVED subs as a staff-only hint (window._gcSubOk) — a voice note never sends a sub
+       anything.
+   The 🎤 Speak tile is taken on the window's first click listener and opens the sheet in one step (no other handler, tab or page runs
+   on that tap; a second press of the same tap is ignored).
+   window._gcVoiceNote = { open(pid), attach(ov), parse(seg), matchJob(name, ov), post(jobName), cancel(), state() } */
+(function(W){
+'use strict';
+if (W._gcVoiceNote) return;
+var D = W.document, ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout;
+function later(f, ms){ return ST.call(W, f, ms || 0); }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function A(){ return W._gcAUTAI || null; }
+var MAXMS = 120000;
+var V = { ov: null, until: 0, stopped: false, parts: [], interim: '', busy: false, spoken: [], restarts: 0, opens: 0, taps: 0, lastOpen: 0, cmds: [] };
+
+/* ── the words: one final piece at a time ── */
+var T_END = '[\\s.,!?;:]*$';
+var RX = {
+  postTo: new RegExp('(?:^|[\\s,.;:])(?:post|save|send)(?:\\s+(?:it|this|that|the note))?\\s+(?:to|on|for|in|under)\\s+(?:the\\s+)?(?:job\\s+)?([a-z0-9][a-z0-9\'&.\\- ]{1,40}?)(?:\\s+job)?' + T_END, 'i'),
+  postEnd: new RegExp('(?:^|[\\s,.;:])(?:post it|post this|post that|save it|save this|send it|send this|okay post|ok post)' + T_END, 'i'),
+  postOnly: new RegExp('^\\s*(?:post|save|send|post it|save it|send it)' + T_END, 'i'),
+  cancelOnly: new RegExp('^\\s*(?:cancel|cancel it|cancel that|cancel this|cancel the note|never ?mind|discard(?: it)?|throw it away)' + T_END, 'i'),
+  cancelEnd: new RegExp('(?:^|[\\s,.;:])(?:cancel (?:it|that|this|the note)|never ?mind)' + T_END, 'i'),
+  which: new RegExp('(?:^|[\\s,.;:])which job\\??' + T_END, 'i')
+};
+function parse(seg){
+  var t = String(seg == null ? '' : seg), m;
+  var o = { text: t, cmd: '', job: '' };
+  if (RX.cancelOnly.test(t)) return { text: '', cmd: 'cancel', job: '' };
+  if ((m = RX.cancelEnd.exec(t))) return { text: t.slice(0, m.index).trim(), cmd: 'cancel', job: '' };
+  if ((m = RX.postTo.exec(t))) return { text: t.slice(0, m.index).trim(), cmd: 'post', job: s(m[1]).replace(/[.,!?]+$/, '') };
+  if (RX.postOnly.test(t)) return { text: '', cmd: 'post', job: '' };
+  if ((m = RX.postEnd.exec(t))) return { text: t.slice(0, m.index).trim(), cmd: 'post', job: '' };
+  if ((m = RX.which.exec(t))) return { text: t.slice(0, m.index).trim(), cmd: 'which', job: '' };
+  o.text = t.replace(/\s*\bnew (?:line|paragraph)\b[\s.,]*/gi, '\n');
+  return o;
+}
+/* "Brinkley" → the job in the sheet's list (the speaker's jobs) whose name has it */
+var JSTOP = { the: 1, job: 1, and: 1, for: 1, at: 1, on: 1, house: 1, project: 1 };
+function words(t){ return low(t).replace(/[^a-z0-9& ]+/g, ' ').split(/\s+/).filter(function(w){ return w.length >= 3 && !JSTOP[w]; }); }
+function matchJob(name, ov){
+  ov = ov || V.ov; var sel = ov && ov.querySelector('#_gcMicJob'); if (!sel) return null;
+  var n = low(name).replace(/[^a-z0-9& ]+/g, ' ').replace(/\s+/g, ' ').trim(), ws = words(name); if (!n) return null;
+  var best = null, bs = 0, tie = false;
+  Array.prototype.forEach.call(sel.options, function(o){
+    if (!o.value) return; var t = ' ' + low(o.textContent).replace(/[^a-z0-9& ]+/g, ' ').replace(/\s+/g, ' ') + ' ';
+    var sc = t.indexOf(' ' + n + ' ') > -1 ? 100 : 0;
+    ws.forEach(function(w){ if (t.indexOf(' ' + w + ' ') > -1) sc += 10; else if (w.length >= 5 && t.indexOf(' ' + w) > -1) sc += 4; });
+    if (sc > bs) { bs = sc; best = o; tie = false; } else if (sc && sc === bs) tie = true;
+  });
+  return bs && !tie ? { id: best.value, name: s(best.textContent).replace(/\s+·\s+PO\s+.*$/, '') } : null;
+}
+function jobName(ov){ var sel = ov && ov.querySelector('#_gcMicJob'), o = sel && sel.options[sel.selectedIndex]; return o && o.value ? s(o.textContent).replace(/\s+·\s+PO\s+.*$/, '') : ''; }
+
+/* ── out loud (the phone's own voice; nothing leaves the phone) ── */
+function say(t){
+  V.spoken.push(t);
+  try { var ss = W.speechSynthesis, U = W.SpeechSynthesisUtterance; if (ss && U) { try { ss.cancel(); } catch (e) {} var u = new U(t); u.lang = 'en-US'; u.rate = 1; ss.speak(u); } } catch (e) {}
+}
+
+/* ── the panel on the sheet ── */
+var CSS = '.gcvn{border:2px solid #dc2626;border-radius:14px;background:#fff5f5;color:#1f2937;padding:12px;margin:0 0 10px;font-family:Inter,-apple-system,Segoe UI,sans-serif}' +
+  '.gcvn-big{font:800 26px/1.2 Inter,-apple-system,sans-serif;color:#b91c1c;display:flex;align-items:center;gap:8px}.gcvn.off .gcvn-big{color:#64748b}' +
+  '.gcvn:not(.off) .gcvn-dot{width:12px;height:12px;border-radius:50%;background:#dc2626;animation:gcvnp 1.1s infinite}@keyframes gcvnp{50%{opacity:.25}}' +
+  '.gcvn-live{min-height:44px;font:600 17px/1.4 Inter,-apple-system,sans-serif;margin:8px 0;white-space:pre-wrap;color:#0f172a}.gcvn-live i{color:#64748b;font-style:normal}' +
+  '.gcvn-job{font:700 14px Inter,sans-serif;color:#334155}.gcvn-tip{font:600 12.5px/1.4 Inter,sans-serif;color:#64748b;margin-top:6px}' +
+  '.gcvn-row{display:flex;gap:8px;margin-top:8px}.gcvn-row button{flex:1;min-height:52px;border:none;border-radius:12px;font:800 17px Inter,sans-serif;cursor:pointer}' +
+  '.gcvn-stop{background:#e2e8f0;color:#0f172a}.gcvn-post{background:#16a34a;color:#fff}.gcvn-hint{font:700 13px Inter,sans-serif;color:#7c2d12;background:#fff7ed;border-radius:8px;padding:6px 8px;margin-top:6px}' +
+  '.gcvn-msg{font:800 16px Inter,sans-serif;margin-top:6px}.gcvn-msg.ok{color:#15803d}.gcvn-msg.bad{color:#b91c1c}';
+function css(){ if (D.getElementById('gc-voicenote-css')) return; var st = D.createElement('style'); st.id = 'gc-voicenote-css'; st.setAttribute('data-gc-keep', '1'); st.textContent = CSS; (D.head || D.documentElement).appendChild(st); }
+function panel(ov){
+  var p = ov.querySelector('#_gcVnLive'); if (p) return p;
+  css(); p = D.createElement('div'); p.id = '_gcVnLive'; p.className = 'gcvn'; p.setAttribute('role', 'status'); p.setAttribute('aria-live', 'polite');
+  p.innerHTML = '<div class="gcvn-big"><span class="gcvn-dot"></span><span data-vn="big">🎙 Listening…</span></div><div class="gcvn-job" data-vn="job"></div>' +
+    '<div class="gcvn-live" data-vn="live"><i>Talk now…</i></div><div class="gcvn-hint" data-vn="hint" style="display:none"></div><div class="gcvn-msg" data-vn="msg"></div>' +
+    '<div class="gcvn-row"><button type="button" class="gcvn-stop" data-vn="stop">⏹ Stop</button><button type="button" class="gcvn-post" data-vn="post">✅ Post</button></div>' +
+    '<div class="gcvn-tip">Say <b>“post”</b> to save it · <b>“post to</b> a job name<b>”</b> · <b>“cancel”</b> to throw it away</div>';
+  var sh = ov.querySelector('.gcautai-sheet'), hd = sh && sh.querySelector('.gcautai-h');
+  if (hd && hd.nextSibling) sh.insertBefore(p, hd.nextSibling); else if (sh) sh.insertBefore(p, sh.firstChild);
+  p.querySelector('[data-vn="stop"]').onclick = function(){ if (V.stopped) listenAgain(ov); else stop(ov, 'Stopped — tap 🎙 Listen to talk again'); };
+  p.querySelector('[data-vn="post"]').onclick = function(){ post(''); };
+  return p;
+}
+function q(ov, k){ var p = ov && ov.querySelector('#_gcVnLive'); return p ? p.querySelector('[data-vn="' + k + '"]') : null; }
+function paint(ov){
+  if (!ov || !ov.isConnected) return;
+  var p = panel(ov), txt = V.parts.join(' ').replace(/ ?\n ?/g, '\n'), lv = q(ov, 'live');
+  lv.innerHTML = txt || V.interim ? esc(txt) + (V.interim ? ' <i>' + esc(V.interim) + '</i>' : '') : '<i>Talk now…</i>';
+  var jn = jobName(ov); q(ov, 'job').textContent = jn ? 'Job: ' + jn : 'No job picked — say “post to” and the job name';
+  p.classList.toggle('off', !!V.stopped);
+  q(ov, 'big').textContent = V.busy ? '⏳ Posting…' : V.stopped ? '⏸ Not listening' : '🎙 Listening…';
+  q(ov, 'stop').textContent = V.stopped ? '🎙 Listen' : '⏹ Stop';
+}
+function setText(ov){
+  var ta = ov.querySelector('#_gcMicText'); if (!ta) return;
+  var v = (V.base ? V.base : '') + V.parts.join(' ').replace(/ ?\n ?/g, '\n') + (V.interim ? (V.parts.length ? ' ' : '') + V.interim : '');
+  if (ta.value !== v) { ta.value = v; try { ta.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {} }
+}
+function msg(ov, t, cls){ var m = q(ov, 'msg'); if (m) { m.textContent = t || ''; m.className = 'gcvn-msg' + (cls ? ' ' + cls : ''); } }
+
+/* a trade said → approved subs only, a staff-only hint (never sent) */
+var TRADES = ['flooring', 'floor', 'drywall', 'paint', 'painting', 'plumbing', 'plumber', 'electrical', 'electrician', 'hvac', 'roofing', 'roof', 'tile', 'framing', 'concrete', 'cabinets', 'countertops', 'insulation', 'siding', 'gutters', 'windows', 'doors', 'trim', 'masonry', 'demo', 'demolition', 'landscaping', 'fencing'];
+function tradeHint(ov){
+  var h = q(ov, 'hint'); if (!h) return;
+  var t = ' ' + low(V.parts.join(' ')) + ' ', tr = TRADES.filter(function(w){ return t.indexOf(' ' + w + ' ') > -1; })[0];
+  if (!tr) { h.style.display = 'none'; h.textContent = ''; return; }
+  var stem = tr.replace(/(ing|er|ian|s)$/, '').slice(0, 5), c = W._crm || {}, OK = W._gcSubsOk || function(){ return []; };
+  var L = OK(arr(c.subs)).filter(function(r){ return r && r.isSub !== false && low([r.trade].concat(arr(r.trades)).join(' ')).indexOf(stem) > -1; }).slice(0, 3).map(function(r){ return s(r.name || r.company); }).filter(Boolean);
+  if (!L.length) { h.style.display = 'none'; h.textContent = ''; return; }
+  h.style.display = ''; h.textContent = '👷 Staff only — approved ' + tr + ' subs: ' + L.join(', ') + ' (nothing is sent to them)';
+}
+
+/* ── listening ── */
+function micRec(){ try { return A() && A().micRec ? A().micRec() : null; } catch (e) { return null; } }
+function stop(ov, why){
+  V.stopped = true; V.interim = '';
+  try { if (A() && A().micStop) A().micStop(); } catch (e) {}
+  if (ov && ov.isConnected) { setText(ov); paint(ov); if (why) msg(ov, why); var rb = ov.querySelector('#_gcMicRec'); if (rb) { rb.classList.remove('on'); } }
+}
+function listenAgain(ov){
+  var rb = ov.querySelector('#_gcMicRec'); if (!rb || typeof rb.onclick !== 'function') return;
+  V.stopped = false; V.until = Date.now() + MAXMS; msg(ov, '');
+  V.base = ov.querySelector('#_gcMicText') ? ov.querySelector('#_gcMicText').value.replace(/\s*$/, ' ').replace(/^\s+$/, '') : '';
+  V.parts = []; V.interim = '';
+  try { rb.onclick(); } catch (e) {}
+  hook(ov); paint(ov);
+}
+function hook(ov){
+  var r = micRec(); if (!r || r.__gcvn) return !!r;
+  r.__gcvn = true;
+  var oRes = r.onresult, oEnd = r.onend, oErr = r.onerror;
+  r.onresult = function(ev){
+    try { if (oRes) oRes.call(r, ev); } catch (e) {}
+    if (V.ov !== ov || !ov.isConnected) return;
+    var interim = '', cmd = null;
+    for (var i = ev.resultIndex || 0; i < ev.results.length; i++) {
+      var res = ev.results[i], t = res && res[0] ? s(res[0].transcript) : ''; if (!t) continue;
+      if (res.isFinal) {
+        var pz = parse(t); if (pz.text) V.parts.push(pz.text);
+        if (pz.cmd) { cmd = pz; V.cmds.push(pz.cmd + (pz.job ? ':' + pz.job : '')); }
+      } else interim += (interim ? ' ' : '') + t;
+    }
+    V.interim = cmd ? '' : interim;
+    V.until = Date.now() + MAXMS;   /* talking keeps it open */
+    setText(ov); tradeHint(ov); paint(ov);
+    if (cmd) run(cmd);
+  };
+  r.onend = function(){
+    if (V.ov === ov && ov.isConnected && !V.stopped && !V.busy && Date.now() < V.until) { V.restarts++; try { if (oEnd) oEnd.call(r); } catch (e) {} return; }   /* a silence: listen again (local) */
+    stop(ov, V.busy || !ov.isConnected ? '' : 'Stopped listening — tap 🎙 Listen to talk again');
+  };
+  r.onerror = function(ev){
+    var e = s(ev && ev.error);
+    if (/^(no-speech|aborted|network)$/.test(e) && !V.stopped && Date.now() < V.until) return;   /* onend starts it again */
+    try { if (oErr) oErr.call(r, ev); } catch (x) {}
+    stop(ov, /not-allowed|service-not-allowed/.test(e) ? 'The microphone is not allowed — allow it for this app in Settings, or tap the 🎤 on your keyboard.' : 'Listening stopped (' + (e || 'error') + ').');
+  };
+  return true;
+}
+function attach(ov){
+  if (!ov) return;
+  V.ov = ov; V.stopped = false; V.busy = false; V.parts = []; V.interim = ''; V.base = ''; V.until = Date.now() + MAXMS; V.opens++; V.lastOpen = Date.now();
+  var rb = ov.querySelector('#_gcMicRec'); if (rb) rb.style.display = 'none';   /* the panel's ⏹ / 🎙 takes its place */
+  ov.setAttribute('data-gcvn', '1');
+  panel(ov); if (!hook(ov)) { V.stopped = true; msg(ov, 'Tap the 🎤 on your keyboard to talk — then say or tap ✅ Post.'); }
+  var js = ov.querySelector('#_gcMicJob'); if (js) js.addEventListener('change', function(){ paint(ov); });
+  paint(ov);
+}
+
+/* ── the commands ── */
+function run(c){
+  var ov = V.ov; if (!ov || !ov.isConnected) return;
+  if (c.cmd === 'cancel') return cancel();
+  if (c.cmd === 'which') { var jn = jobName(ov); say(jn ? 'This note goes to ' + jn + '. Say post, or post to and another job name.' : 'No job picked. Say post to and the job name.'); return; }
+  if (c.cmd === 'post') return post(c.job);
+}
+function cancel(){
+  var ov = V.ov; stop(ov, ''); V.parts = [];
+  try { if (A() && A().closeMic) A().closeMic(); else if (ov) ov.remove(); } catch (e) {}
+  V.ov = null; say('Cancelled. Nothing was saved.');
+}
+var NEED_JOB = { note: 1, board: 1, portal: 1, co: 1, log: 1, sched: 1 };
+function post(jobSaid){
+  var ov = V.ov; if (!ov || !ov.isConnected || V.busy) return;
+  var sel = ov.querySelector('#_gcMicJob');
+  if (jobSaid) {
+    var m = matchJob(jobSaid, ov);
+    if (!m) { msg(ov, 'No job called “' + jobSaid + '” — say “post to” and the job name, or pick it above.', 'bad'); say('I did not find a job called ' + jobSaid + '. Say post to and the job name.'); return; }
+    if (sel && sel.value !== m.id) { sel.value = m.id; try { sel.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) {} }
+  }
+  var st = ov.__state || {}, dests = Object.keys(st.sel || {}).filter(function(k){ return st.sel[k]; });
+  setText(ov);
+  var text = s(ov.querySelector('#_gcMicText') && ov.querySelector('#_gcMicText').value), jn = jobName(ov);
+  if (!text) { msg(ov, 'Say the note first, then “post”.', 'bad'); say('I did not catch the note. Say it, then say post.'); return; }
+  if (!jn && dests.some(function(d){ return NEED_JOB[d]; })) { msg(ov, 'Which job? Say “post to” and the job name.', 'bad'); say('Which job? Say post to and the job name.'); paint(ov); return; }
+  V.busy = true; stop(ov, ''); V.busy = true; paint(ov);
+  var go = ov.querySelector('#_gcMicGo'); if (go) go.click();
+  var pb = ov.querySelector('#_gcMicPost'); if (pb && !pb.disabled) pb.click();
+  Array.prototype.forEach.call(ov.querySelectorAll('[data-vs]:not(.vsdone) [data-vs-add]'), function(b){ if (!b.disabled) b.click(); });
+  var t0 = Date.now();
+  (function wait(){
+    var R = Array.prototype.map.call(ov.querySelectorAll('#_gcMicActs ._gcARes'), function(x){ return s(x.textContent); });
+    var done = R.length && R.every(function(x){ return /^[✓⚠]/.test(x); });
+    if (!done && Date.now() - t0 < 15000) { later(wait, 150); return; }
+    V.busy = false;
+    var good = done && R.every(function(x){ return /^✓/.test(x); });
+    if (good) { var t = jn ? 'Posted to ' + jn : 'Posted'; if (ov.isConnected) { msg(ov, '✅ ' + t, 'ok'); paint(ov); } say(t + '.'); }
+    else { var bad = R.filter(function(x){ return /^⚠/.test(x); })[0] || 'it did not post'; if (ov.isConnected) { msg(ov, '⚠ Not posted — ' + bad.replace(/^⚠\s*/, ''), 'bad'); paint(ov); } say('Not posted. ' + bad.replace(/^⚠\s*/, '')); }
+  })();
+}
+
+/* ── the way in: the 🎤 Speak tile / 🚗 Drive mode Voice note — first on the window, one step, a second press of the same tap ignored ── */
+function open(pid){
+  var cur = D.getElementById('_gcMicOv');
+  if (cur && cur.getAttribute('data-gcvn') === '1' && Date.now() - V.lastOpen < 2500) return cur;   /* the same tap pressed again (a tap-without-click replay) */
+  try { Array.prototype.forEach.call(D.querySelectorAll('.gc-ra-sheet'), function(o){ o.remove(); }); } catch (e) {}
+  return A() && A().speak ? A().speak(pid != null ? pid : null) : null;
+}
+W.addEventListener('click', function(e){
+  var t = e.target; if (!t || !t.closest || !A() || typeof A().speak !== 'function') return;
+  var b = t.closest('[data-ra-a="speak"], .gc-fs-drive [data-fs-dr="voice"]'); if (!b || b.disabled) return;
+  e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+  V.taps++;
+  try { open(b.getAttribute('data-pid') || null); } catch (x) { try { console.warn('[GC VOICENOTE]', x); } catch (y) {} }
+}, true);
+
+W._gcVoiceNote = { open: open, attach: attach, parse: parse, matchJob: matchJob, post: post, cancel: cancel, say: say,
+  state: function(){ return { open: !!(V.ov && V.ov.isConnected), stopped: V.stopped, busy: V.busy, parts: V.parts.slice(), spoken: V.spoken.slice(), restarts: V.restarts, opens: V.opens, taps: V.taps, cmds: V.cmds.slice(), until: V.until }; } };
+})(window);
 </script>
 <script id="gc-patch-phoneperf-early">
 /* __GC_PATCH_PHONEPERF__ (patch PHONEPERF, owner 12/9: "Lots of lags here still on everyone's phone") -- wrappers stop
@@ -84848,7 +85147,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
 
   window._gcOpenSubSearch = function(preFilter){
     var crm=window._crm||{};
-    var subs=(crm.subs||[]).slice();
+    var subs=(window._gcSubsOk || function(l){ return l; })((crm.subs||[]).slice());   /* patch SUBFILTER */
     // precompute usage
     subs.forEach(function(s){ s.__use=usageCount(subName(s)); });
 
@@ -88561,8 +88860,19 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
         }catch(e){}
       }, 400);
     }
+    var depth = 0;   /* __GC_PATCH_SETTERCYCLE__: a guard that wrapped us and was handed back as `orig` (patch ONLYYOU)
+                        calls us again — go to React's own setter then, never round again (stack overflow on a voice note post) */
     var wrapper = function(arg){
-      var res = orig(arg);
+      var f = orig;
+      if (depth > 0) {
+        var raw = null;
+        try { raw = window.__GC_RAW_SETTERS__ && window.__GC_RAW_SETTERS__._setProjects; } catch (e) {}
+        if (typeof raw !== 'function' || raw === wrapper) return undefined;
+        f = raw;
+      }
+      depth++;
+      var res;
+      try { res = f(arg); } finally { depth--; }
       schedulePersist();     // after React updates state, persist the new projects list
       return res;
     };
@@ -170591,7 +170901,7 @@ function caps(){ if (CAPS) return Promise.resolve(CAPS); return fn('voice-intake
 function speechCtor(){ return W.SpeechRecognition || W.webkitSpeechRecognition || null; }
 function standalone(){ try { return !!(W.navigator.standalone || (W.matchMedia && W.matchMedia('(display-mode: standalone)').matches)); } catch (e) { return false; } }
 /* Web Speech on iPhone works in Safari (iOS 14.5+) but not in a home-screen app; there the keyboard's dictation is used */
-function speechUsable(){ var C = speechCtor(); if (!C) return false; if (/iPhone|iPad|iPod/.test(navigator.userAgent) && standalone()) return false; return true; }
+function speechUsable(){ var C = speechCtor(); return !!C; }   /* patch VOICENOTE: tried in the installed iPhone app too (a refusal → the keyboard 🎤 hint) */
 
 function currentPid(){
   var cj = W._gcCurrentJob; if (cj && cj.id) return String(cj.id);
@@ -170689,7 +170999,9 @@ function openMic(pid, preset){
     };
   }
   /* SPEAKTILE: opened from 🎤 Speak — listening starts at once (the phone's speech recognition; else the keyboard's 🎤) */
-  if (preset && preset.listen) { ov.__state.speak = true; ov.setAttribute('data-speak', '1'); if (speechUsable()) { try { recBtn.onclick(); } catch (e) {} } else { try { ta.focus(); } catch (e) {} } }
+  /* patch VOICENOTE: every opening listens at once (in this same tap — iOS needs it), hands-free (window._gcVoiceNote); never the keyboard
+     focus instead (on iPhone it scrolled the page under the sheet) */
+  if (!(preset && (preset.listen === false || preset.text))) { ov.__state.speak = true; ov.setAttribute('data-speak', '1'); if (speechUsable()) { try { recBtn.onclick(); } catch (e) {} try { if (W._gcVoiceNote) W._gcVoiceNote.attach(ov); } catch (e) {} } else { hint.textContent = 'Tap the 🎤 on your keyboard to talk — your phone types what you say.'; } }
   /* optional: a recording sent for transcription (only when the server has a transcription key) */
   caps().then(function(c){
     var tb = q('#_gcMicTr'); if (!tb) return;
@@ -170887,7 +171199,7 @@ function vsHM(h, mi, ap){ h = +h; mi = +(mi || 0); if (!(h >= 0 && h <= 24 && mi
   return ('0' + h).slice(-2) + ':' + ('0' + mi).slice(-2); }
 /* the sub / staff lists */
 var VS_GENERIC = { construction: 1, constructions: 1, remodeling: 1, remodel: 1, plumbing: 1, electric: 1, electrical: 1, roofing: 1, roof: 1, flooring: 1, floor: 1, framing: 1, drywall: 1, painting: 1, paint: 1, hvac: 1, air: 1, supply: 1, supplies: 1, pro: 1, pros: 1, services: 1, service: 1, the: 1, and: 1, home: 1, company: 1, llc: 1, inc: 1, crew: 1, office: 1, concrete: 1, gutters: 1, gutter: 1, siding: 1, windows: 1, doors: 1, insurance: 1, maintenance: 1, cabinets: 1, tile: 1, rentals: 1, lumber: 1, building: 1, products: 1, general: 1, contractor: 1, contractors: 1, demo: 1, cleaning: 1 };
-function vsSubs(){ return arr(crm().subs).filter(function(x){ return x.deleted !== true && s(x.name); }); }
+function vsSubs(){ return (window._gcSubsOk || function(l){ return l; })(arr(crm().subs)).filter(function(x){ return x.deleted !== true && s(x.name); }); }   /* patch SUBFILTER: never a blocked / unapproved sub */
 function vsPeople(){
   var out = [];
   users().forEach(function(u){ var n = s(u.name); if (u.active === false || !n || /^office$/i.test(n)) return; out.push({ kind: 'staff', name: n, keys: [n, n.split(/\s+/)[0]] }); });
@@ -171154,6 +171466,7 @@ function vsSave(e, pid, st, text){
     var dates = vsWorkDates(start, days);
     if (W._gcScheduleDupCheck && !W._gcScheduleDupCheck(p.id, dates, title)) return Promise.resolve({ ok: false, error: 'Not added — it is already on the schedule those days.' });
     var who = vsWho(e.who), vendor = who.kind === 'staff' ? '' : who.name;
+    if (vendor && W._gcSubOk && W._gcSubOk.hiddenName(vendor)) { vendor = ''; who = { kind: '', name: '' }; }   /* patch SUBFILTER / VOICENOTE: never a blocked / unapproved sub */
     var assignee = who.kind === 'staff' ? who.name : (s(p.pm) || st.by);
     var tm = /^\d{2}:\d{2}$/.test(s(e.time)) ? s(e.time) : '07:00', et = /^\d{2}:\d{2}$/.test(s(e.endTime)) && s(e.endTime) > tm ? s(e.endTime) : '17:00';
     if (et <= tm) et = tm;
@@ -171968,7 +172281,7 @@ SI(paintPills, 5000);
 /* patch ACCTFIX2-D1: bank-statement deposits that match an open invoice (window._gcDepositMatch) join this list */
 function addMatches(l){ var fresh = arr(l).filter(function(m){ return m && m.id && !PM.list.some(function(c){ return c.id === m.id; }); }); if (!fresh.length) return Promise.resolve(0); return kvAdd(PMK, fresh).then(function(){ pmKeep(fresh); paintPills(); return fresh.length; }); }
 W._gcAUTAI = {
-  mic: function(pid, preset){ return openMic(pid, preset); }, closeMic: closeMic,
+  mic: function(pid, preset){ return openMic(pid, preset); }, closeMic: closeMic, micRec: function(){ return MIC.rec; }, micStop: function(){ stopRec(); },   /* patch VOICENOTE */
   speak: function(pid){ return openMic(pid != null ? pid : null, { listen: true }); }, want: function(t){ return vsWant(t); }, fill: function(t, dest){ var a = { dest: dest || stWant(t), text: t }; stFill(a, ''); return a; },   /* SPEAKTILE */
   route: function(text, pid){ return fn('voice-intake', { action: 'route', text: text, projectId: pid || '', jobs: jobList(), people: peopleNames(), today: vsToday() }); },
   apply: apply, addMatches: addMatches, payMatches: function(){ scanPayments(); return PM.list.slice(); }, findMatches: findMatches, openPayMatches: openPayMatches, confirmPayment: confirmPayment,
@@ -234651,7 +234964,7 @@ function openSched0(o){
 
 /* ── the form: a new appointment / work, or one item (edit · move · cancel) ── */
 var APPT_KINDS = ['Estimate', 'Site visit', 'Inspection', 'Walkthrough', 'Meeting'];   /* 📍 Site visit lives here (owner 11/16) */
-function subsAll(){ var seen = {}, out = []; arr(C().subs).forEach(function(r){ if (r && r.id && !seen[r.id] && !r.deleted && !/inactive|archiv/i.test(s(r.status))) { seen[r.id] = 1; out.push(r); } }); return out.sort(function(a, b){ return s(a.name || a.company) < s(b.name || b.company) ? -1 : 1; }); }
+function subsAll(){ var seen = {}, out = []; (window._gcSubsOk || function(l){ return l; })(arr(C().subs)).forEach(function(r){ if (r && r.id && !seen[r.id] && !r.deleted && !/inactive|archiv/i.test(s(r.status))) {   /* patch SUBFILTER */ seen[r.id] = 1; out.push(r); } }); return out.sort(function(a, b){ return s(a.name || a.company) < s(b.name || b.company) ? -1 : 1; }); }
 function crewAll(){ return users().filter(function(u){ return u && u.active !== false && s(u.name); }).sort(function(a, b){ return s(a.name) < s(b.name) ? -1 : 1; }); }
 function opt(v, l, sel){ return '<option value="' + esc(v) + '"' + (sel ? ' selected' : '') + '>' + esc(l) + '</option>'; }
 function jobOpts(sel, list){ return list.map(function(p){ return opt('j:' + p.id, s(p.name) + (p.address ? ' — ' + s(p.address).slice(0, 28) : ''), sel === 'j:' + p.id); }).join(''); }
@@ -240892,7 +241205,7 @@ function tplRows(pid){ return rows().filter(function(r){ return r && String(r.pi
 function internal(r){ return !!r.internal; }
 function taskName(r){ return s(r.tplName) || s(r.title).replace(/^.*? — /, ''); }
 function users(){ return arr(crm().users).filter(function(u){ return u && u.active !== false && s(u.name); }).map(function(u){ return s(u.name); }); }
-function subs(){ var o = {}; arr(crm().subs).concat(arr(crm().vendors)).forEach(function(x){ var n = s(x && (x.company || x.name)); if (n) o[n] = 1; }); return Object.keys(o).sort(); }
+function subs(){ var o = {}; (window._gcSubsOk || function(l){ return l; })(arr(crm().subs).concat(arr(crm().vendors))).forEach(function(x){ var n = s(x && (x.company || x.name)); if (n) o[n] = 1; }); return Object.keys(o).sort(); }   /* patch SUBFILTER */
 
 /* ── accept / dismiss ── */
 function accept(pid, picks){
@@ -254510,7 +254823,8 @@ function ask(card, it, m, force){
   if (sr) sr.oninput = function(){
     var t = low(sr.value), out = card.querySelector('[data-gcpd-found]'); if (t.length < 2) { out.innerHTML = ''; return; }
     var hits = q.kind === 'job' ? arr(crm().projects).filter(function(p){ return low([p.name, p.autoPO, p.po, p.address, p.client].join(' ')).indexOf(t) > -1; }).slice(0, 5).map(function(p){ return { id: p.id, label: s(p.name) + (s(p.autoPO || p.po) ? ' · PO ' + s(p.autoPO || p.po) : '') }; })
-      : subsAll().filter(function(x){ return low([x.name, x.company].join(' ')).indexOf(t) > -1; }).slice(0, 5).map(function(x){ return { id: x.id, label: s(x.company || x.name) }; });
+      : (window._gcSubsOk || function(l){ return l; })(subsAll()).filter(function(x){ return low([x.name, x.company].join(' ')).indexOf(t) > -1; }).slice(0, 5)   /* patch SUBFILTER */
+       .map(function(x){ return { id: x.id, label: s(x.company || x.name) }; });
     out.innerHTML = hits.map(function(c){ return '<button type="button" class="gcpd-btn" data-gcpd-a2="' + esc(c.id) + '">' + esc(c.label) + '</button>'; }).join('');
     Array.prototype.forEach.call(out.querySelectorAll('[data-gcpd-a2]'), function(b){ b.onclick = function(){ answer(b.getAttribute('data-gcpd-a2')); }; });
   };
@@ -254667,7 +254981,7 @@ function make(o){
   var tpls = tplList().filter(function(t){ return /lien|waiver|sub|change|work.?order|scope|agreement/i.test(s(t.name) + ' ' + s(t.id)); }).concat(tplList().filter(function(t){ return !/lien|waiver|sub|change|work.?order|scope|agreement/i.test(s(t.name) + ' ' + s(t.id)); }));
   var c = newCard('➕ Make a document'); c.className = 'gcpd-card q'; c.setAttribute('data-gcpd-make-card', '');
   var subsJob = p ? arr(p.subs).map(function(x){ return subById(x.subId || x.vendorId) || subsAll().filter(function(y){ return low(y.company || y.name) === low(x.name); })[0]; }).filter(Boolean) : [];
-  var subOpts = (subsJob.length ? subsJob : subsAll()).filter(function(x, i, a){ return a.indexOf(x) === i; });
+  var subOpts = (window._gcSubsOk || function(l){ return l; })(subsJob.length ? subsJob : subsAll()).filter(function(x, i, a){ return a.indexOf(x) === i; });   /* patch SUBFILTER */
   var inv = o.invId ? arr(crm().invoices || crm().invs).filter(function(r){ return String(r.id) === String(o.invId); })[0] : null;
   var sid = s(o.subId || (inv && inv.subId) || (subOpts[0] && subOpts[0].id));
   if (!sid && inv) { var bn = subsAll().filter(function(x){ return low(x.company || x.name) === low(inv.sub || inv.vendor); })[0]; if (bn) sid = s(bn.id); }
@@ -262529,7 +262843,7 @@ function open(pid){
   jobDocs(p.id).then(function(docs){ if (!M || M.ov !== ov) return; M.docs = docs; drawFiles(); }, function(e){ warn(e); });
   try { ov.querySelector('[data-gs=q]').focus(); } catch (e) {}
 }
-function onSub(sb){ var on = arr(SJ() && SJ().subs ? SJ().subs() : []); return on; }
+function onSub(sb){ var on = (window._gcSubsOk || function(l){ return l; })(arr(SJ() && SJ().subs ? SJ().subs() : [])); return on; }   /* patch SUBFILTER */
 function drawList(){
   if (!M) return;
   var q = low(M.ov.querySelector('[data-gs=q]').value), L = onSub();
@@ -268789,7 +269103,7 @@ function makePdf(d){
 /* ═══ who on this job can get it ═══ */
 function subsList(){
   var seen = {}, out = [];
-  arr(crm().subs).concat(arr(crm().vendors)).forEach(function(r){ if (!r || typeof r !== 'object' || !r.id || seen[r.id]) return; if (!(r.isSub === true || (r.isSub === undefined && (r.trade || r.cat === 'Sub')))) return; seen[r.id] = 1; out.push(r); });
+  (window._gcSubsOk || function(l){ return l; })(arr(crm().subs).concat(arr(crm().vendors))).forEach(function(r){ if (!r || typeof r !== 'object' || !r.id || seen[r.id]) return; if (!(r.isSub === true || (r.isSub === undefined && (r.trade || r.cat === 'Sub')))) return; seen[r.id] = 1; out.push(r); });   /* patch SUBFILTER */
   return out.sort(function(a, b){ return s(a.name).localeCompare(s(b.name)); });
 }
 function subMatch(o){
@@ -269232,12 +269546,14 @@ function rows(){
     var r = (s(x.crmId) && byId[s(x.crmId)]) || byEmail[low(x.email)] || null;
     if (r && seen['id:' + s(r.id)]) return;
     if (r && low(r.subFlag) === 'dnu') return;
+    if (r && W._gcSubOk && !W._gcSubOk(r)) return;   /* patch SUBFILTER: blocked / not approved */
+    if (W._gcSubOk && /pending|denied|suspend|block|reject|archiv/i.test(s(x.status))) return;
     out.push(Object.assign({}, x, { _rec: r, _id: s(r && r.id) || s(x.crmId) }));
     seen[low(x.email)] = 1; if (r) seen['id:' + s(r.id)] = 1;
   });
   /* CRM subs the server did not list (no e-mail yet, or added here since): shown, never e-mailable without an e-mail */
   V.forEach(function(v){
-    if (!v || !v.isSub || v.deleted || v._deleted || tomb(v.id) || low(v.subFlag) === 'dnu') return;
+    if (!v || !v.isSub || v.deleted || v._deleted || tomb(v.id) || low(v.subFlag) === 'dnu' || (W._gcSubOk && !W._gcSubOk(v))) return;   /* patch SUBFILTER */
     if (seen['id:' + s(v.id)] || (s(v.email) && seen[low(v.email)])) return;
     out.push({ email: low(v.email), name: s(v.contact), company: s(v.name || v.company), trade: s(v.trade || ''), trades: s(v.trade).split(/\s*,\s*/).filter(Boolean), flag: low(v.subFlag) === 'preferred' ? 'preferred' : '', onBidSite: !!v.onBidSite, invitedCount: 0, crmId: s(v.id), _rec: v, _id: s(v.id), contact: s(v.contact), phone: s(v.phone), _local: true });
   });
@@ -304979,7 +305295,8 @@ function exactSub(name){ var n = norm(name); if (!n) return null; var hits = one
 function nearSubs(name){
   var n = norm(name); if (!n) return [];
   var first = n.split(' ')[0];
-  return oneEach(subs().filter(function(x){ var a = norm(x.name), c = norm(x.company); return (a && (a.indexOf(n) > -1 || n.indexOf(a) > -1 || (first.length >= 3 && a.split(' ')[0] === first))) || (c && (c.indexOf(n) > -1 || n.indexOf(c) > -1)); })).slice(0, 3);
+  return oneEach((window._gcSubsOk || function(l){ return l; })(subs()).filter(function(x){ var a = norm(x.name), c = norm(x.company);   /* patch SUBFILTER */
+    return (a && (a.indexOf(n) > -1 || n.indexOf(a) > -1 || (first.length >= 3 && a.split(' ')[0] === first))) || (c && (c.indexOf(n) > -1 || n.indexOf(c) > -1)); })).slice(0, 3);
 }
 function isRemoved(r){ return !!r && (/^removed/i.test(s(r.status)) || !!s(r.removedAt)); }
 function isLive(r){ return !!r && !isRemoved(r) && !/reject|declin/i.test(s(r.status)) && r.deleted !== true; }
