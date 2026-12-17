@@ -259,7 +259,7 @@ async function send(n){
         /* patch INVITEHOLD: … except a bid-site notice: its e-mail waits for 7:00 AM too (owner 12/10) */
         if (bidHold || (n.merge && s(n.ref))) { res.push(await enqueue(Object.assign({}, item, { sendsAt: out.sendsAt, why: 'quiet' }), !!n.merge) ? 'queued' : 'failed'); continue; }   /* patch INVONCE: n.merge = the invite is still waiting → the same message, re-written */
         if (capOn && !(await ST.claimAud('sub', e, sset)).ok) { res.push('portal'); out.capped = true; continue; }   /* QUIETTEXT step B: over the sub's daily cap → portal only */
-        if (!(await claim('mail', e, set.cap, today))) { res.push(await enqueue(item) ? 'queued' : 'failed'); continue; }
+        if (!n.now && !(await claim('mail', e, set.cap, today))) { res.push(await enqueue(item) ? 'queued' : 'failed'); out.held = out.held || 'cap'; continue; }   /* patch BIDPATH: a person's own send (n.now: an award click, Send again) is not held by the one-a-day bundle */
         let ok = false; try { ok = !!(await SR.within(mctx, function(){ return (n.send || D.sendMail)(e, subject, html); })); } catch (x) { ok = false; }
         if (!ok) await unclaim('mail', e, today);
         res.push(ok ? 'sent' : 'failed');
@@ -285,6 +285,7 @@ async function send(n){
   }
   if (out.mail !== 'queued' && out.text !== 'queued') delete out.sendsAt;   /* patch INVITEHOLD */
   else if (bidHold) out.held = 'quiet';
+  else if (!out.held && out.text === 'queued' && quiet(t, set)) out.held = 'quiet';
   return out;
 }
 /* the old sendMail answer: true when an e-mail went out now */

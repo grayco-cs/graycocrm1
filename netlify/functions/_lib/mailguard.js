@@ -408,6 +408,53 @@ const ASK_DAY = 5;
 const askAls = new (require('async_hooks').AsyncLocalStorage)();
 function asked(fn){ return askAls.run({ asked: true }, fn); }
 function isAsked(){ try { const b = askAls.getStore(); return !!(b && b.asked); } catch (e) { return false; } }
+/* patch BIDPATH SUBNOCAP (owner 12/16: "Subs don't have a daily limit"): an e-mail / text to a SUB or supplier is never held by the
+   per-address caps (perAddrDay, the "asked" bucket, perAddrDayAll). A sub send = tagged 'trade' (invites / sign-up links), or an e-mail whose
+   Reply-To is the sub reply address (_lib/subreply.js: sub+…@in.grayco-cs.com / subs@in.grayco-cs.com — every bid-site / sub-portal mail),
+   or a send run inside subSend(fn) (a sub's sign-in / reset code text). Only a runaway-loop guard is kept:
+     · the IDENTICAL message (same subject + body + address — the same template for the same job / bid) within 10 minutes counts as one
+       send: the repeat is skipped (a sign-in code differs each time, so codes are never merged);
+     · a safety ceiling of SUB_CEIL (50) e-mails / texts to one sub address a day — the 51st is skipped and staff get a 🔔 (once a day per
+       address). A code the person asked for (tag 'reply') is never stopped by the ceiling (its own 1-a-minute limit is in the caller).
+   Customers keep their caps exactly as before. */
+const SUB_CEIL = 50, SUB_DUP_SEC = 600;
+const subAls = new (require('async_hooks').AsyncLocalStorage)();
+function subSend(fn){ return subAls.run({ sub: true }, fn); }
+function inSubSend(){ try { const b = subAls.getStore(); return !!(b && b.sub); } catch (e) { return false; } }
+function isSubMail(lk, o, info){
+  if (info && (info.tag === 'trade' || info.sub === true)) return true;
+  if (inSubSend()) return true;
+  if (lk === 'sms') return false;
+  let b = null; try { b = typeof o.body === 'string' ? JSON.parse(o.body) : null; } catch (e) { b = null; }
+  const one = m => { const r = [].concat(m && (m.reply_to || m.replyTo) || []).map(emailOf); return r.some(a => /^(sub\+[a-z0-9._-]+|subs)@in\.grayco-cs\.com$/i.test(a)); };
+  return lk === 'batch' ? Array.isArray(b) && b.length > 0 && b.every(one) : one(b);
+}
+function msgSig(lk, o){
+  if (lk === 'sms') { const p = new URLSearchParams(typeof o.body === 'string' ? o.body : ''); return h('sms|' + s(p.get('Body'))); }
+  let b = null; try { b = typeof o.body === 'string' ? JSON.parse(o.body) : null; } catch (e) { b = null; }
+  const one = m => s(m && m.subject) + '|' + s(m && (m.html || m.text));
+  return h(lk + '|' + (Array.isArray(b) ? b.map(one).join('||') : one(b)));
+}
+async function subGuard(lk, o, info, addrs){
+  const asked = info.tag === 'reply', sig = msgSig(lk, o);
+  for (const a of addrs) {
+    if (!asked) {
+      const dup = await D.hit('sdup:' + h(a) + ':' + sig, SUB_DUP_SEC);
+      if (dup > 1) return { fake: fakeOut(lk, 'the same message to this sub a moment ago — sent once'), why: 'sub repeat (same message within 10 min)' };
+    }
+    const n = await D.hit('sday:' + h(a), 86400);
+    if (n > SUB_CEIL && !asked) {
+      if (n === SUB_CEIL + 1) {
+        await incident('sub-ceiling', h(a), 'Safety ceiling: ' + SUB_CEIL + ' messages to one sub address today — a loop? Further automatic sends to it are held', 'high');
+        try { const ad = await adminEmails(); if (ad.length) await D.deliver(ad, { key: 'sec:subceil:' + chicago(D.now()).day + ':' + h(a).slice(0, 10), kind: 'security_alert', title: '🔔 ' + SUB_CEIL + ' messages to one sub today — check for a loop', sub: 'Open ⚙ Admin → 🛡 Security (incidents). Sign-in codes still go.', noQuiet: true }); } catch (e) {}
+      }
+      return { fake: fakeOut(lk, 'safety ceiling for this sub address (' + SUB_CEIL + ' today — a loop?)'), why: 'sub safety ceiling' };
+    }
+  }
+  return null;
+}
+/* patch BIDPATH: a 🔔 for the Admins (card + push) — one per key a day */
+async function staffBell(key, title, sub){ try { const ad = await adminEmails(); if (!ad.length) return false; await D.deliver(ad, { key: 'bell:' + s(key).slice(0, 60) + ':' + chicago(D.now()).day, kind: 'security_alert', title: s(title).slice(0, 120), sub: s(sub).slice(0, 300), noQuiet: true }); return true; } catch (e) { return false; } }
 /* info: { tag, auto (golive.autoOf()), staffOnly } → null (send) | { fake } (skip) */
 async function outGuard(lk, o, info){
   info = info || {};
@@ -427,6 +474,7 @@ async function outGuard(lk, o, info){
       await incident('out-flood', 'all', 'Outbound flood — automatic sends paused until an Admin resumes them', 'critical');
       return { fake: fakeOut(lk, 'outbound flood — paused'), why: 'out flood' };
     }
+    if (isSubMail(lk, o, info)) return await subGuard(lk, o, info, addrs);   /* patch BIDPATH SUBNOCAP: subs have no daily limit */
     const ask = isAsked() && !autoKind;   /* patch SVRESEND */
     for (const a of addrs) {
       const nAny = await D.hit('od:' + h(a), 86400), nAuto = triggered && !ask ? await D.hit('odt:' + h(a), 86400) : 0, nAsk = ask ? await D.hit('oask:' + h(a), 86400) : 0;
@@ -566,4 +614,4 @@ async function unlockFinish(email, code, ip){
 
 function _reset(){ SET = null; BLK = null; ST = null; KN = null; PPL = null; CRMK = {}; CRMK_AT = {}; TABLE = null; HITS_RPC = null; MEM.kv = {}; MEM.hits = {}; }
 module.exports = { KEYS, DEF, D, MEM, clean, settings, saveSettings, state, blocks, isBlocked, block, unblock, bkey, incident, boxOf, verdict, passes, spoofed, isKnown, addKnown, teamSet, adminEmails,
-  pre, post, quarantine, unlockStart, unlockFinish, releaseOk, relToken, within, ctxKind, pagesOf, readerTake, outGuard, asked, isAsked, ASK_DAY, onDelivery, tick, view, act, chicago, h, emailOf, _reset };
+  pre, post, quarantine, unlockStart, unlockFinish, releaseOk, relToken, within, ctxKind, pagesOf, readerTake, outGuard, staffBell, subSend, inSubSend, isSubMail, SUB_CEIL, asked, isAsked, ASK_DAY, onDelivery, tick, view, act, chicago, h, emailOf, _reset };

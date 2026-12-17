@@ -1676,6 +1676,7 @@ async function saveCollection(who, key, upsert, del, ctx){
           if (old) { ['partState', 'acceptLog', 'accept', 'acceptedAmount', 'crmAwardedAt', 'crmAwardedBy', 'autoAward', 'appliedToJob', /* patch AWARDSUB: GrayCo's award / the CRM job link are the server's */ 'partial', 'fileAmounts', 'source', 'manual', 'enteredBy', 'enteredAt', 'invite', 'inviteLog', 'acceptMails', 'linkedAt', 'linkedVia', 'pdfReview', 'pdfReviewLog', 'amountStaff', 'amountLog', 'archivedAt', 'archivedBy', 'archivedWhy' /* patch BIDPDF2: the estimator's decision is the server's */].concat(MB_KEEP).forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });
             const yes = rec.accepted === true, no = rec.rejected === true;
             if (yes && !(old.accepted === true)) { const ph = phHold[rec.id] || []; if (ph.length) throw Fail(409, '⚠ Paperwork missing: ' + ph.join(', ') + '. This bid cannot be approved until it is on file — tap 📨 Request papers.', { paperHold: ph }); }   /* patch PLANDLHOT */
+            if (yes && !(old.accepted === true)) { const qb = require('./_lib/bidprice.js').awardBlock(old); if (qb) throw Fail(409, qb); }   /* patch BIDPATH BIDPRICE: several quotes — sorted in the CRM first */
             if (yes && !(old.accepted === true) && BRV().held(old)) throw Fail(409, BRV().pending(old) ? 'This bid has no PDF — it needs the estimator\'s OK (✅ Approvals) before it can be accepted.' : 'This bid was not included (no PDF).');   /* patch BIDPDF2 */
             if (yes !== (old.accepted === true) || no !== (old.rejected === true)) { const keep = { acceptedAt: rec.acceptedAt, acceptedBy: rec.acceptedBy, rejectedAt: rec.rejectedAt, rejectedBy: rec.rejectedBy };
               BPT().setAll(rec, 'bids', yes ? 'accepted' : no ? 'declined' : 'open', { email: who.email, name: s(who.profile && who.profile.name) }, new Date().toISOString(), 'the whole bid (one button)'); Object.assign(rec, keep); } }
@@ -1760,7 +1761,7 @@ async function saveCollection(who, key, upsert, del, ctx){
           amount: BRV().subAmount(prev, x).amount, scope: s(x.scope).slice(0, 20000), notes: s(x.notes).slice(0, 20000),   /* patch BIDPDF3: blank with a PDF → null ("📎 See PDF"), never 0 */
           docs: arr(x.docs), submittedAt: x.submittedAt || new Date().toISOString(), updatedAt: new Date().toISOString()
         });
-        if (!BRV().subAmount(prev, x).staff) { delete b.amountStaff; }   /* patch BIDPDF3: their own number replaces GrayCo's ✎ Enter amount (the log stays) */
+        if (!BRV().subAmount(prev, x).staff) { delete b.amountStaff; if (prev && prev.amountStaff) { delete b.subOriginal; delete b.altsStaff; } }   /* patch BIDPDF3: their own number replaces GrayCo's ✎ Enter amount (the log stays) · patch BIDPATH: GrayCo's edit too (staffRevisions keep it) */
         if (pwNotes[jobId] && pwNotes[jobId].length) b.papersCheck = pwNotes[jobId].slice(0, 6); else delete b.papersCheck;   /* patch BIDBLOCK: let through — for GrayCo to check */
         if (x.wcExempt === true) b.wcExempt = true;
         if (Array.isArray(x.alternates)) { const al = require('./_lib/bidalts.js').clean(x.alternates); if (al.length) b.alternates = al; else delete b.alternates; }   /* patch BIDALTS: base bid + alternates [{ name, sign, amount, note }] — none sent (an old page) keeps them; [] clears */
@@ -2369,6 +2370,34 @@ function resetBack(v){
     if (u.protocol === 'https:' && ok.indexOf(u.host) > -1) return u.origin + u.pathname; } catch (e) {}
   return PORTAL_ORIGIN + '/';
 }
+/* patch BIDPATH PWTEXT: the real dependencies of _lib/pwtext.js */
+let PWT = null;
+function pwTextLib(){
+  if (PWT) return PWT;
+  const PT = require('./_lib/pwtext.js'), MG = require('./_lib/mailguard.js');
+  Object.assign(PT._D, {
+    user: async function(email){ const r = (await listRows([eq('collection', 'users'), eq('email', low(email))]).catch(function(){ return []; }))[0]; return r && r.data ? r.data : null; },
+    save: async function(prof){ await upsertRows([rowFor('users', prof)], low(prof.email)); return true; },
+    crmPhone: async function(prof){ try { const PA = require('./portal-access.js')._acct; const sub = PA.crmSubOf(await PA.crmData(), prof); return s(sub && (sub.cell || sub.mobile || sub.phone)); } catch (e) { return ''; } },
+    text: function(phone, code, o){ return MG.subSend(function(){ return require('./_lib/codetext.js').sendCode(phone, code, o); }); },
+    mailCode: function(email, code, o){
+      const es = o && o.lang === 'es';
+      const html = mailHtml(es ? 'Su código de GrayCo' : 'Your GrayCo code', es ? ['Su código para cambiar la contraseña en bids.grayco-cs.com: <b style="font-size:22px;letter-spacing:3px">' + code + '</b>', 'Sirve ' + PT.CODE_MIN + ' minutos. Si no lo pidió, ignore este correo.']
+        : ['Your code to reset your password on bids.grayco-cs.com: <b style="font-size:22px;letter-spacing:3px">' + code + '</b>', 'It works for ' + PT.CODE_MIN + ' minutes. If you did not ask, ignore this e-mail.']);
+      return MG.subSend(function(){ return require('./_lib/custquiet.js').run('reply', function(){ return sendMail(email, es ? 'Su código de GrayCo' : 'Your GrayCo code', html, { kind: 'portal' }); }); });
+    },
+    setPassword: async function(uid, pw){
+      try { const r = await fetch(sbUrl() + '/auth/v1/admin/users/' + encodeURIComponent(s(uid)), { method: 'PUT', headers: H(), body: JSON.stringify({ password: pw }) });
+        if (r.ok) return { ok: true }; let j = {}; try { j = await r.json(); } catch (e) {} return { ok: false, error: /weak|short|characters/i.test(s(j.msg || j.message)) ? 'That password is too weak — use at least 8 characters with a number.' : '' }; } catch (e) { return { ok: false }; }
+    },
+    signIn: async function(email, pw){
+      try { const r = await fetch(sbUrl() + '/auth/v1/token?grant_type=password', { method: 'POST', headers: { apikey: anonKey(), 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email, password: pw }) }); return r.ok ? await r.json() : null; } catch (e) { return null; }
+    },
+    bell: function(key, title, sub){ return MG.staffBell(key, title, sub); },
+    hit: function(key, win){ return MG.D.hit(key, win); }
+  });
+  PWT = PT; return PT;
+}
 async function resetPassword(body){
   const email = low(body.email);
   if (!okEmail(email)) throw Fail(400, 'Enter the e-mail you signed up with.');
@@ -2677,6 +2706,10 @@ async function planReqContacts(job){
   else if (s(job.estimatorId)) { try { const r = await getRow('users', s(job.estimatorId)); if (r && r.data && r.data.role === 'admin') { esE = low(r.email || r.data.email); esN = s(r.data.name); } } catch (e) {} }
   if (!okEmail(esE)) { const u = byName(s(lead && lead.estimator) || s(proj && proj.estimator)); if (u) { esE = low(u.email); esN = s(u.name); } else if (okEmail(low(lead && lead.estimatorEmail))) esE = low(lead.estimatorEmail); }
   add(esE, esN, 'Estimator');
+  /* patch BIDPATH MSGWHO (owner 12/16): an ACTIVE job (a CRM project) — its APM hears too (PM, APM and estimator) */
+  if (proj) { let apE = low(proj.apmEmail || proj.apm_email), apN = s(proj.apm || proj.assistantPm);
+    if (!okEmail(apE)) { const u = byName(apN); if (u) { apE = low(u.email); apN = s(u.name); } }
+    add(apE, apN, 'APM'); }
   /* nobody set: the poster → the office. patch MYSCOPE (owner 12/8): no longer the Senior Estimator seat — a bid job nobody is
      assigned to is for the owners / office to assign; the Senior Estimator hears only about bids assigned to him */
   if (!out.length && !/^(auto|lead-inbox)$/.test(s(job.postedBy))) add(job.postedBy, job.postedByName, 'Posted it');
@@ -3031,7 +3064,7 @@ async function plansZip(who, body, ctx){
 function notifyApproved(n){ return notify(Object.assign({}, n, { kind: '__approved_inner' })); }   /* patch SIGNUPNOTE */
 /* patch NOTIFYROUTE (owner 12/9: one alert → ONE right person; _lib/route.js holds the table). A job's alert → the job's PM / estimator
    (never the poster or the Owners as such); nobody on the job → the office. sfC = planReqContacts(job). */
-function nrJob(sfC){ return (Array.isArray(sfC) ? sfC : []).filter(function(c){ return c && Array.isArray(c.roles) && c.roles.some(function(r){ return r === 'PM' || r === 'Estimator'; }); }).map(function(c){ return low(c.email); }); }
+function nrJob(sfC){ return (Array.isArray(sfC) ? sfC : []).filter(function(c){ return c && Array.isArray(c.roles) && c.roles.some(function(r){ return r === 'PM' || r === 'APM' || r === 'Estimator'; }); }).map(function(c){ return low(c.email); }); }   /* + BIDPATH MSGWHO: the APM */
 async function nrRoute(kind, sfC, extra){ return require('./_lib/route.js').routeNow(kind, Object.assign({ job: nrJob(sfC), office: [process.env.SUBPORTAL_NOTIFY || OFFICE] }, extra || {})); }
 /* the contacts the 🔔 post / push go to: the routed people (the office as a contact when it is the office) */
 function nrContacts(sfC, r){ const l = (Array.isArray(sfC) ? sfC : []).filter(function(c){ return c && r.to.indexOf(low(c.email)) >= 0; }); r.to.forEach(function(e){ if (!l.some(function(c){ return low(c.email) === e; })) l.push({ email: e, name: officeBox(e) ? 'Office' : e.split('@')[0], roles: [officeBox(e) ? 'Office' : 'Routed'], crmId: '' }); }); return l; }
@@ -4396,6 +4429,7 @@ async function bidParts(who, b){
   const job = await bmJob(row.data.jobId), perm = await bmRole(who, job); if (!perm.can) throw Fail(403, perm.why);
   if (b.preview) return { ok: true, parts: BPT().view(row.data, kind), summary: BPT().summary(row.data, kind) };   /* the picker */
   if (kind === 'bids' && b.accept && BRV().held(row.data)) throw Fail(409, BRV().pending(row.data) ? 'This bid has no PDF — it needs the estimator\'s OK (✅ Approvals) before it can be accepted.' : 'This bid was not included (no PDF).');   /* patch BIDPDF2 */
+  if (kind === 'bids' && b.accept) { const qb = require('./_lib/bidprice.js').awardBlock(row.data); if (qb) throw Fail(409, qb); }   /* patch BIDPATH BIDPRICE */
   if (kind === 'bids' && b.accept) { const ph = await apprHold(s(row.data.userId), s(row.data.jobId)); if (ph.length) throw Fail(409, '⚠ Paperwork missing: ' + ph.join(', ') + '. This bid cannot be approved until it is on file — tap 📨 Request papers.', { paperHold: ph }); }   /* patch PLANDLHOT (owner 12/14) */
   const by = { email: who.email, name: s(who.profile && who.profile.name) || who.email };
   const r = BPT().decide(row.data, kind, { accept: b.accept, decline: b.decline, reopen: b.reopen, amounts: b.amounts, reason: b.reason }, by);
@@ -4849,6 +4883,12 @@ async function spHandler(event) {
       const m = await TEAM().confirm(body.token);
       return J(200, { ok: true, company: s(m.companyName) });
     }
+    if (action === 'pw-text-start' || action === 'pw-text-verify') {   /* patch BIDPATH PWTEXT: "📱 Text me a code to reset" (owner 12/16) — never a lockout */
+      if (okEmail(low(body.email))) await sbkRefuse([low(body.email)], body.lang === 'es');
+      if (limited('pwtext|' + ipOf(event), 120)) { await new Promise(function(r){ setTimeout(r, 1500); }); }   /* a robot is slowed, never refused */
+      const PT = pwTextLib();
+      return J(200, action === 'pw-text-start' ? await PT.start(body.email, ipOf(event)) : await PT.verify(body.email, body.code, body.password));
+    }
     if (action === 'reset-password') {   /* patch RESETMAIL */
       if (limited(ipOf(event), 20)) return J(429, { error: 'Please wait a minute before asking for another e-mail.' });
       return J(200, await resetPassword(body));
@@ -5143,6 +5183,8 @@ exports.handler = async function (event) {
 exports._errlog = { serverError, clientError, ceLog };   /* patch ERRDIGEST: bid-hub.js logs its own 5xx through the same path */
 exports._plandl = { fileUrl: fileUrl, plansZip: plansZip, zipBuild: zipBuild, probeFile: probeFile };   /* patch PLANDL: tests */
 exports._docver = { myWork: function(pr){ return myWork(pr); } };   /* patch PORTALDOCS: tests */
+exports._pwtext = pwTextLib;   /* patch BIDPATH PWTEXT (tests) */
+exports._msgwho = { planReqContacts: function(j){ return planReqContacts(j); }, nrJob: function(c){ return nrJob(c); }, route: function(k, c){ return nrRoute(k, c, { noPrefs: true }); } };   /* patch BIDPATH MSGWHO (tests) */
 exports._sv = { svUnconfirmed, svConfirm, svResend, SV_MSG, svConfirmCode, svUrl };   /* patch SUBREACCT: + svUrl */   /* + patch LATECODE */   /* SIGNUPVERIFY: portal-access / sub-accounts / tests */
 exports._subprice = { spMay, spStrip, SP_FIELDS };   /* patch SUBPRICE: tests */
 exports._papers = { paperToken, paperUser, cleanPaper, signupPapers, signupUpload, PAPER_TYPES };   /* patch SIGNUPPAPERS: tests */
@@ -5158,7 +5200,7 @@ async function bidesJobs(who, ids, ctx){
   const tr = !who.isAdmin && who.profile && Array.isArray(who.profile.trades) ? who.profile.trades : [];
   return rows.map(function(r){ const id = s(r.id || r.data.id); return { id: id, full: r.data, view: who.isSupplier ? supplierJobView(r.data, pi[id]) : subJobView(r.data, tr, pi[id]) }; });
 }
-exports._hub = { storagePut: function(){ return storagePut.apply(null, arguments); }, phoneGateJobs: phoneGateJobs, viewerPreferred: viewerPreferred, favStripJob: favStripJob, favStripUsers: favStripUsers, viewerOf: viewerOf,   /* patch FAVPHONE */   /* patch CONTACTPHONE2: portal-access gates its sub job views the same way */
+exports._hub = { storagePut: function(){ return storagePut.apply(null, arguments); }, storageGet: function(){ return storageGet.apply(null, arguments); },   /* patch BIDPATH BIDPRICE */ phoneGateJobs: phoneGateJobs, viewerPreferred: viewerPreferred, favStripJob: favStripJob, favStripUsers: favStripUsers, viewerOf: viewerOf,   /* patch FAVPHONE */   /* patch CONTACTPHONE2: portal-access gates its sub job views the same way */
   appTip: appTip, autoOpened: autoOpened, crmPapersOf: function(){ return crmPapersOf.apply(null, arguments); }, mergeCrm: mergeCrm, kvListUpd, matReqsOpen, matReqDecide, inviteSend, withSupplierMaterials, noPrices, crmSiteWalkPush, poSync, poData, poView, poLink, poCands, poCacheClear: function(){ poCache = null; kvCache = null; }, kvRead, listRows, eq, inList, getRow, upsertRows, rowFor, crmSubs, crmData, crmSubList, sendMail, mailHtml, esc, okEmail, PORTAL_ORIGIN, saveCollection, isGone, subJobView, subPlans, plansOf, subScope, signAll, isDraft, papersMissing, plansImport, plansGuess, bidLines,
   requestPlans, planReqAct, planReqsFor, notifyPlanRequests, subReqView, planReqContacts, planAskContacts, subPlanContact, subPlanGate, requestJobPlans, jobPlanReqState, subBoss: async function(ctx){ return (await spCtx(ctx || {})).isBoss; }, SP_OFFICE, prOpen, plansCount, pmShown };   /* patch PLANREQ */   /* patch SYS2: + the Q&A save, the sub view, plans · patch SUBBIDS: + subScope / signAll / isDraft (the sub portal's 📋 Jobs to bid) */
 exports._hub.bidmanual = { bmRole, bmAccount, bmCustomer, bidParts, bidManual, bidInvite, bmInviteSend, bmLinkSignup, bmQuotePo, bidManualEdit, bidManualWithdraw, bidManualGone, bmGone };   /* patch BIDMANUAL */
