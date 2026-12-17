@@ -3022,6 +3022,13 @@ exports.handler = async function(event){
   if (qs.leadqueue && (event.httpMethod === 'GET' || event.httpMethod === 'POST')) {
     const who = await staffAuth(event); if (!who.ok) return J(who.code, { error: who.error }, C);
     if (!dbReady()) return J(500, { error: 'Supabase is not configured on Netlify.' }, C);
+    if (event.httpMethod === 'POST') {   /* patch PMJAN ASGRACE: { op: 'assign', id, to, from } — the office / an admin assigns a CRM lead; the first press wins */
+      let b0 = {}; try { b0 = JSON.parse(rawBody(event) || '{}'); } catch (e) { b0 = {}; }
+      if (s(b0.op) === 'assign') {
+        try { const r = await require('./_lib/leadqueue.js').assign({ kvCas: (k, f) => kvCas(k, f), now: () => (typeof exports._now === 'function' ? exports._now() : Date.now()) }, s(b0.id).slice(0, 120), { email: who.email, name: s(who.name), admin: !!who.admin, office: !!who.office }, s(b0.to), s(b0.from)); return J(r.ok ? 200 : (r.code || 400), r, C); }
+        catch (e) { return J(503, { error: 'Could not reach the lead list just now — try again.' }, C); }
+      }
+    }
     const LQ = require('./_lib/leadqueue.js'), D0 = lqDeps(await lqCrm());
     try {
       if (event.httpMethod === 'GET') { const v = await LQ.view(D0, who.email); if (!(v.canTake || v.admin || who.admin || who.office)) return J(403, { error: 'The 🙋 Unclaimed leads are for PMs, APMs, estimators, the office and admins.' }, C); return J(200, v, C); }

@@ -336896,8 +336896,11 @@ var CLOSED = /^(won|lost|dead|deleted|converted|declined|not\s*bidding|no\s*bid|
 /* ── people: by ROLE ─────────────────────────────────────────────────────── */
 function isAdminU(u){ if (!u) return false; if (u.kind) return u.kind === 'admin'; var r = obj(u.roles); return low(u.payType) === 'owner' || !!(r.admin || r.owner) || /^(admin|owner)$/.test(low(u.role)) || u.isAdmin === true || u.admin === true; }
 function isOfficeU(u){ if (!u) return false; if (u.kind) return u.kind === 'office'; return !isAdminU(u) && (!!obj(u.roles).office || u.office === true || /^office/i.test(s(u.role)) || low(u.profile) === 'office'); }
-function kindOf(u){ return !u ? 'system' : isAdminU(u) ? 'admin' : isOfficeU(u) ? 'office' : 'pm'; }
-function kindWord(k){ return k === 'admin' ? 'admin' : k === 'office' ? 'office' : k === 'pm' ? 'PM' : 'the CRM'; }
+/* patch PMJAN ROLEKIND: an estimator is an estimator (was read as "pm"); both are staff who take leads in themselves (staffK) */
+function isEstU(u){ if (!u) return false; if (u.kind) return u.kind === 'estimator'; var t = [u.role, u.title].map(s).join(' '); return /estimat/i.test(t) && !/project manager|\bpm\b/i.test(t); }
+function kindOf(u){ return !u ? 'system' : isAdminU(u) ? 'admin' : isOfficeU(u) ? 'office' : isEstU(u) ? 'estimator' : 'pm'; }
+function staffK(k){ return k === 'pm' || k === 'estimator'; }
+function kindWord(k){ return k === 'admin' ? 'admin' : k === 'office' ? 'office' : k === 'pm' ? 'PM' : k === 'estimator' ? 'estimator' : 'the CRM'; }
 
 /* ── channels ────────────────────────────────────────────────────────────── */
 function srcText(l){ var x = obj(l), ex = obj(x.leadExtra);
@@ -337024,7 +337027,7 @@ function atCreate(lead, actor, opts, ctx){
   o.intakeBy = obj(o.intakeBy).name ? o.intakeBy : { name: name, kind: kind, at: at };
   addTrail(o, tline('created', at, name, 'Lead created by ' + (name || 'the CRM') + ' (' + kindWord(kind) + ') — ' + (o.intakeChannel ? 'came in: ' + CH[o.intakeChannel][2] : 'channel to confirm'), 'created'));
   var to = s(o.pm || o.estimator);
-  if (o.intakeChannel === 'admin_handoff' && kind === 'pm' && s(opts.handoffBy)) { o.handoffBy = { name: s(opts.handoffBy).slice(0, 80), at: at }; addTrail(o, tline('handoff', at, s(opts.handoffBy), '📱 ' + s(opts.handoffBy) + ' sent it to ' + (name || 'the PM') + ' (text or call) — a GrayCo lead', 'handoff')); }   /* patch LEADQUEUE */
+  if (o.intakeChannel === 'admin_handoff' && staffK(kind) && s(opts.handoffBy)) { o.handoffBy = { name: s(opts.handoffBy).slice(0, 80), at: at }; addTrail(o, tline('handoff', at, s(opts.handoffBy), '📱 ' + s(opts.handoffBy) + ' sent it to ' + (name || 'the PM') + ' (text or call) — a GrayCo lead', 'handoff')); }   /* patch LEADQUEUE */
   if (direct) {
     to = s(opts.to); if (opts.asEstimator) o.estimator = to; else o.pm = to;
     o.assignedBy = name; o.assignedAt = at; o.assignedByAdmin = true; o.officeIntake = { route: 'direct', by: name, at: at, to: to, state: 'done' };
@@ -337038,7 +337041,7 @@ function atCreate(lead, actor, opts, ctx){
     addTrail(o, tline('assigned', at, s(o.assignedBy) || name, 'Assigned to ' + to + ' by ' + (s(o.assignedBy) || name) + (low(to) === low(name) ? ' (himself)' : ''), 'asg:' + low(to), to));
     if (!s(o.assignedAt)) o.assignedAt = at; if (!s(o.assignedBy)) o.assignedBy = name;
   }
-  if (kind === 'pm') o.intakeConfirm = { state: 'pending', at: at };
+  if (staffK(kind)) o.intakeConfirm = { state: 'pending', at: at };
   if (opts.own || validCh(opts.channel) === 'pm_own') {
     var c = claimOwn(o, actor, opts.reason, ctx);
     if (c.ok) o = c.lead; else refused = c.error;
@@ -337048,7 +337051,7 @@ function atCreate(lead, actor, opts, ctx){
 /* a PM marks it as his own → pending (an admin approves) | refused */
 function claimOwn(lead, actor, reason, ctx){
   var kind = actor ? (actor.kind || kindOf(actor)) : 'system', name = s(actor && actor.name);
-  if (kind !== 'pm') return { ok: false, error: kind === 'office' ? 'The office takes in GrayCo leads — the office cannot mark a lead as someone’s own.' : 'Only the PM who brought the lead in marks it as his own.' };
+  if (!staffK(kind)) return { ok: false, error: kind === 'office' ? 'The office takes in GrayCo leads — the office cannot mark a lead as someone’s own.' : 'Only the PM who brought the lead in marks it as his own.' };
   var l = lead || {}, who = low(l.pm || l.estimator || obj(l.intakeBy).name || l.createdBy);
   if (who && who !== low(name)) return { ok: false, error: 'Only the PM on this lead can mark it as his own.' };
   var lk = lockReason(l, ctx); if (lk) return { ok: false, locked: true, error: '🏢 GrayCo lead — ' + lk + '.' };
@@ -337160,7 +337163,7 @@ function withSide(l, side){
 }
 
 var API = { VERSION: VERSION, SIDE_KEY: SIDE_KEY, CHANNELS: CHANNELS, LOCK_CH: LOCK_CH, knownChannel: knownChannel, channelOf: channelOf, chanWords: chanWords, chip: chip,
-  kindOf: kindOf, isAdmin: isAdminU, isOffice: isOfficeU, ownState: ownState, ownPm: ownPm, originOf: originOf, legacyOwn: legacyOwn, lockReason: lockReason,
+  kindOf: kindOf, staffK: staffK, kindWord: kindWord, isAdmin: isAdminU, isOffice: isOfficeU, ownState: ownState, ownPm: ownPm, originOf: originOf, legacyOwn: legacyOwn, lockReason: lockReason,
   atCreate: atCreate, claimOwn: claimOwn, decideOwn: decideOwn, confirmIntake: confirmIntake, assignLine: assignLine, toGrayCo: toGrayCo,
   trailOf: trailOf, check: check, applyNightly: applyNightly, nightly: nightly, withSide: withSide, keysOf: keysOf };
 if (typeof module === 'object' && module.exports) module.exports = API;
@@ -337206,7 +337209,8 @@ function actor(){
   try { office = !admin && typeof W._gcIsOfficeFull === 'function' && !!W._gcIsOfficeFull(); } catch (e) {}
   if (!admin && !office && u) { if (GO.isAdmin(u) && !vas) admin = true; else if (GO.isOffice(u)) office = true; }
   if (!name) { try { name = s(localStorage.getItem('grayco_user')); } catch (e) {} }
-  return { name: name || myEmail(), email: myEmail(), kind: admin ? 'admin' : office ? 'office' : 'pm' };
+  var est = false; try { est = !admin && !office && !!u && GO.kindOf(u) === 'estimator'; } catch (e) {}   /* patch PMJAN ROLEKIND: an estimator reads as an estimator, not a PM */
+  return { name: name || myEmail(), email: myEmail(), kind: admin ? 'admin' : office ? 'office' : est ? 'estimator' : 'pm' };
 }
 function ctx(){ return { leads: leads(), customers: arr(crm().customers), now: Date.now() }; }
 function recs(){ return { schedule: arr(crm().schedule), estimates: arr(crm().estimates) }; }
@@ -337253,10 +337257,10 @@ function mountForm(host, opts){
   if (!host) return null; var old = host.querySelector ? host.querySelector('#gc-lo-form') : null; if (old) return old;
   var a = actor(), box = D.createElement('div'); box.id = 'gc-lo-form'; box.setAttribute('data-gc-keep', '1');
   box.style.cssText = 'margin:10px 0;padding:10px 12px;border:1px solid #d6d3ea;border-radius:10px;background:#faf9ff;font:13px Arial,sans-serif;color:#1b1640;grid-column:1/-1';
-  var def = a.kind === 'pm' ? '' : 'office_call';
-  var h = '<div style="font-weight:700;margin-bottom:6px">' + (a.kind === 'pm' ? 'Where did this lead come from?' : 'How did it come in?') + '</div>'
-    + '<select data-lo="ch" style="min-height:36px;padding:4px 8px;border:1px solid #c9c4e6;border-radius:8px;max-width:100%">' + (a.kind === 'pm' ? '<option value="">— pick one —</option>' : '') + chanOptions(def, false) + '</select>';
-  if (a.kind === 'pm') h += '<div data-lo="lockline" style="margin-top:8px"></div><label style="display:flex;gap:8px;align-items:center;margin-top:8px;min-height:32px"><input type="checkbox" data-lo="own"> <span>This is my own lead (I brought it in)</span></label>'
+  var def = GO.staffK(a.kind) ? '' : 'office_call';
+  var h = '<div style="font-weight:700;margin-bottom:6px">' + (GO.staffK(a.kind) ? 'Where did this lead come from?' : 'How did it come in?') + '</div>'
+    + '<select data-lo="ch" style="min-height:36px;padding:4px 8px;border:1px solid #c9c4e6;border-radius:8px;max-width:100%">' + (GO.staffK(a.kind) ? '<option value="">— pick one —</option>' : '') + chanOptions(def, false) + '</select>';
+  if (GO.staffK(a.kind)) h += '<div data-lo="lockline" style="margin-top:8px"></div><label style="display:flex;gap:8px;align-items:center;margin-top:8px;min-height:32px"><input type="checkbox" data-lo="own"> <span>This is my own lead (I brought it in)</span></label>'
     + '<input data-lo="why" placeholder="How did you get it? (for example: my neighbor / personal referral)" style="display:none;width:100%;margin-top:6px;min-height:34px;padding:4px 8px;border:1px solid #c9c4e6;border-radius:8px;box-sizing:border-box">'
     + '<div style="color:#55626F;font-size:12px;margin-top:4px">Unchecked = a 🏢 GrayCo lead. Checked = waits for an admin’s OK.</div>'
     + '<label data-lo="hbyrow" style="display:none;gap:8px;align-items:center;margin-top:8px;min-height:32px;flex-wrap:wrap">Which owner / admin? <select data-lo="hby" style="min-height:34px;border:1px solid #c9c4e6;border-radius:8px"><option value="">— optional —</option>' + adminsList().map(function(n){ return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('') + '</select></label>';   /* patch LEADQUEUE */
@@ -337270,7 +337274,7 @@ function mountForm(host, opts){
   function upd(){
     if (!box.isConnected) return;   /* a closed form never changes the pick */
     var p = { by: a.email, at: Date.now(), channel: s(q('ch') && q('ch').value) };
-    if (a.kind === 'pm') {
+    if (GO.staffK(a.kind)) {
       var fl = formLead(box); if (p.channel) fl.intakeChannel = p.channel; if (q('hby') && s(q('hby').value)) fl.handoffBy = { name: s(q('hby').value) };   /* patch LEADQUEUE: 📱 admin handoff locks the box */
       var lk = GO.lockReason(fl, ctx()), own = q('own'), line = q('lockline');
       if (q('hbyrow')) q('hbyrow').style.display = p.channel === 'admin_handoff' ? 'flex' : 'none'; p.handoffBy = p.channel === 'admin_handoff' && q('hby') ? s(q('hby').value) : '';
@@ -337287,7 +337291,46 @@ function mountForm(host, opts){
   box.addEventListener('change', upd); box.addEventListener('input', upd);
   if (host.parentNode) host.parentNode.addEventListener('input', function(ev){ if (!box.contains(ev.target)) upd(); });
   upd();
+  try { pmForm(host, a); } catch (e) {}   /* patch PMJAN PMLEAD */
   return box;
+}
+/* patch PMJAN PMLEAD (owner 12/16, two new PMs): a lead a PM / APM / estimator types in is HIS to work — the form's "Assigned PM /
+   estimator" list shows only him, picked (the office / admins keep the whole list and reassign as before); and the lead he saves
+   always gets the lead rules' stamp at once (who took it in, the channel, GrayCo unless he ticked "my own" → an admin's OK, the trail)
+   — the form's Save, not only the "a person is typing" watcher (CC2), so it never depends on how fast the list settles. By ROLE. */
+function leadsNow(){ var L = null; try { if (typeof W._setLeads === 'function') W._setLeads(function(p){ L = p; return p; }); } catch (e) {} return arr(L || leads()); }
+function pmForm(host, a){
+  if (!host || host.__gcPmLead) return; host.__gcPmLead = true;
+  var staff = GO.staffK(a.kind);
+  if (staff && s(a.name)) {
+    var sel = Array.prototype.filter.call(host.querySelectorAll('select'), function(x){ var c = x.parentNode; return c && !x.closest('#gc-lo-form') && /^\s*Assigned PM/i.test(s(c.textContent).slice(0, 40)); })[0];
+    var has = sel && Array.prototype.some.call(sel.options, function(o){ return s(o.value) === s(a.name); });
+    if (sel && has) {
+      try { var d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(sel), 'value'); d.set.call(sel, a.name); sel.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) { sel.value = a.name; }
+      Array.prototype.forEach.call(sel.options, function(o){ if (s(o.value) !== s(a.name)) o.hidden = true; });
+      sel.setAttribute('data-gc-pmself', '1'); sel.title = 'Your lead — the office or an admin can reassign it';
+    }
+  }
+  var before = {}; leadsNow().forEach(function(l){ if (l && l.id) before[s(l.id)] = 1; });
+  host.addEventListener('click', function(ev){
+    var b = ev.target && ev.target.closest ? ev.target.closest('button') : null; if (!b || s(b.textContent) !== 'Save') return;
+    [400, 1500, 4000].forEach(function(ms){ setTimeout(function(){ stampNew(before, a); }, ms); });
+  }, true);
+}
+function stampNew(before, a){
+  var cut = Date.now() - 15 * 60000;
+  leadsNow().filter(function(l){ if (!l || !l.id || before[s(l.id)] || l.deleted) return false; var t = Date.parse(s(l.createdAt)) || 0; return !t || t > cut; }).forEach(function(l){
+    before[s(l.id)] = 1;
+    var need = !(l.intakeBy && l.intakeBy.name), mine = GO.staffK(a.kind) && s(a.name) && !s(l.pm) && !s(l.estimator);
+    if (!need && !mine) return;
+    save(l.id, function(x){
+      var o = Object.assign({}, x);
+      if (mine) { if (a.kind === 'estimator') o.estimator = a.name; else o.pm = a.name; o.assignedTo = o.assignedTo || a.name; o.assignedBy = o.assignedBy || a.name; o.assignedAt = o.assignedAt || new Date().toISOString(); }
+      if (need) { try { o = typeof W._gcSelfStamp === 'function' ? W._gcSelfStamp(o, 'lead', 'desk') : onCreate(o); } catch (e) {} if (!(o.intakeBy && o.intakeBy.name)) { try { o = onCreate(o); } catch (e) {} } }
+      else if (mine) o.trail = arr(o.trail).concat([{ k: 'assigned', at: o.assignedAt, by: a.name, text: 'Assigned to ' + a.name + ' by ' + a.name + ' (himself)', ref: 'asg:' + low(a.name) }]);
+      return o;
+    });
+  });
 }
 /* the Leads hub's ＋ New lead opens the classic "+ Add" form: the block goes under its "Add New" heading */
 function findAddForm(){ var b = Array.prototype.filter.call(D.querySelectorAll('#root main b'), function(x){ return /^(Add New|Edit Item)$/.test(s(x.textContent)) && x.offsetParent; })[0]; return b && /Add New/.test(b.textContent) ? b.parentNode : null; }
@@ -337310,7 +337353,7 @@ function pullSide(force){
 }
 /* the safe fills (empty channel, missing trail lines) and refused own-claims on locked leads go onto the leads — Admin / Office pages only */
 function applySide(){
-  var a = actor(); if (a.kind === 'pm') return Promise.resolve(0);
+  var a = actor(); if (GO.staffK(a.kind)) return Promise.resolve(0);
   var todo = [], c = ctx();
   leads().forEach(function(l){
     var r = SIDE.by[s(l.id)], need = false;
@@ -337334,7 +337377,7 @@ function checkItems(){
   var live = GO.check({ leads: leads(), customers: arr(crm().customers), schedule: arr(crm().schedule), estimates: arr(crm().estimates) }).items, seen = {};
   return live.concat(SIDE.check).filter(function(x){ var k = x.id + '|' + x.kind; if (seen[k] || !byId(x.id)) return false; seen[k] = 1; return !/^own_(pending|legacy)$/.test(x.kind); });
 }
-function count(){ var a = actor(); if (a.kind === 'pm') return 0; return officePending().length + (a.kind === 'admin' ? ownPending().length + legacyList().length + toConfirm().filter(function(l){ return l.intakeConfirm.state === 'pending'; }).length : 0) + checkItems().length; }
+function count(){ var a = actor(); if (GO.staffK(a.kind)) return 0; return officePending().length + (a.kind === 'admin' ? ownPending().length + legacyList().length + toConfirm().filter(function(l){ return l.intakeConfirm.state === 'pending'; }).length : 0) + checkItems().length; }
 
 /* ── 5. ✅ Approvals (admins; quiet) ── */
 /* the approvals set is rebuilt every second (chip, badge, panel): the cards are kept while the leads list (the same array) and the
@@ -337369,8 +337412,32 @@ function wrapAppr(){
 function assignTo(id, to, asEst){
   var a = actor(); if (a.kind !== 'admin' && a.kind !== 'office') { toast('Only the office or an admin assigns leads to anyone.'); return Promise.resolve(false); }
   if (!s(to)) { toast('Pick who gets it.'); return Promise.resolve(false); }
-  var H = W._gcLeadsHub, first = H && typeof H.assign === 'function' ? Promise.resolve(H.assign(id, to)) : save(id, function(x){ if (asEst) x.estimator = to; else x.pm = to; x.assignedAt = new Date().toISOString(); x.assignedBy = a.name; return x; });
-  return first.then(function(){ return save(id, replaceWith(function(x){ return GO.assignLine(x, a, to); })); }).then(function(){ drawAll(); return true; });
+  /* patch PMJAN ASGRACE: the first press wins — one compare-and-set on the server (bid-inbox leadqueue op "assign"); the second person is
+     told "Already sent to <PM>" and that attempt is written on the lead's trail (the trail is kept from both copies when they merge).
+     No answer from the server (offline) → the assignment is saved here as before. */
+  var l0 = byId(id), from = s(l0 && (asEst ? l0.estimator : (l0.pm || l0.estimator)));
+  return claimAsg(id, to, from).then(function(c){
+    if (c && c.taken) {
+      var at = new Date().toISOString(), win = s(c.taken);
+      toast('✋ Already sent to ' + win + (c.by ? ' (by ' + c.by + ')' : '') + ' — not changed.');
+      return save(id, function(x){ var f = asEst ? 'estimator' : 'pm'; if (low(x[f]) !== low(win) && !s(x[f])) x[f] = win;
+        x.trail = arr(x.trail).concat([{ k: 'assign_refused', at: at, by: a.name, text: '✋ Not saved — Assigned to ' + to + ' by ' + a.name + ' (' + a.kind + '): already sent to ' + win, ref: 'asgrace:' + at }]).slice(-200); return x; })
+        .then(function(){ drawAll(); return false; });
+    }
+    var H = W._gcLeadsHub, first = H && typeof H.assign === 'function' ? Promise.resolve(H.assign(id, to)) : save(id, function(x){ if (asEst) x.estimator = to; else x.pm = to; x.assignedAt = new Date().toISOString(); x.assignedBy = a.name; return x; });
+    return first.then(function(){ return save(id, replaceWith(function(x){ return GO.assignLine(x, a, to); })); }).then(function(){ drawAll(); return true; });
+  });
+}
+function claimAsg(id, to, from){
+  var F = typeof W.__GC_AUTH_FETCH__ === 'function' ? W.__GC_AUTH_FETCH__ : W.fetch, done = false;
+  return new Promise(function(res){
+    setTimeout(function(){ if (!done) { done = true; res(null); } }, 8000);
+    try {
+      Promise.resolve(F.call(W, '/.netlify/functions/bid-inbox?leadqueue=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'assign', id: s(id), to: s(to), from: s(from) }) }))
+        .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ j = j || {}; j.__s = r.status; return j; }); })
+        .then(function(j){ if (done) return; done = true; res(j && j.__s === 409 && s(j.taken) ? j : null); }, function(){ if (!done) { done = true; res(null); } });
+    } catch (e) { done = true; res(null); }
+  });
 }
 function decide(id, choice){
   var a = actor(); if (a.kind !== 'admin') { toast('Only an admin approves a PM’s own lead.'); return Promise.resolve(false); }
@@ -337382,7 +337449,7 @@ function confirmNew(id, ch){
   return save(id, replaceWith(function(x){ return GO.confirmIntake(x, a, { channel: ch }); })).then(function(){ drawAll(); return true; });
 }
 function setChannel(id, ch){
-  var a = actor(); if (a.kind === 'pm' || !GO.CHANNELS.some(function(c){ return c[0] === ch && ch !== 'pm_own'; })) return Promise.resolve(false);
+  var a = actor(); if (GO.staffK(a.kind) || !GO.CHANNELS.some(function(c){ return c[0] === ch && ch !== 'pm_own'; })) return Promise.resolve(false);
   return save(id, function(x){ var was = x.intakeChannel; x.intakeChannel = ch; x.intakeChannelBy = a.name; x.trail = arr(x.trail).concat([{ k: 'channel', at: new Date().toISOString(), by: a.name, text: 'Channel set to ' + GO.chanWords(ch) + ' by ' + a.name + (was ? ' (was ' + GO.chanWords(was) + ')' : ''), ref: 'ch:' + ch + ':' + Date.now() }]); return x; }).then(function(){ drawAll(); return true; });
 }
 /* a PM marks a lead as his own (after it was made): checked here and on the server */
@@ -337413,14 +337480,14 @@ function panelHtml(){
   var op = officePending(); if (op.length) h += '<h4 style="margin:10px 0 2px">📋 Office leads to assign</h4>' + op.map(function(l){ return row(l, esc(GO.chanWords(GO.channelOf(l))) + ' · ' + esc([l.phone, l.address].map(s).filter(Boolean).join(' · ')) + ' · taken in by ' + esc(l.officeIntake.by)) + '<div style="display:flex;gap:6px;flex-wrap:wrap">' + pickSel(l.id) + btn('assign', l.id, '✅ Assign', true) + '</div></div>'; }).join('');
   if (adm) { var ow = ownPending().concat(legacyList()); if (ow.length) h += '<h4 style="margin:10px 0 2px">👤 PM’s own — confirm PM-own or make GrayCo</h4>' + ow.map(function(l){ var p = l.pmOwn || {}, c = l.ownLeadClaim || {}; return row(l, esc(p.pm || GO.ownPm(l) || s(l.pm) || 'a PM') + ' — ' + esc(p.reason || c.why || l.leadSourceWhy || 'shows as his own lead (no admin OK yet)').slice(0, 160) + ' · shows as 🏢 GrayCo until approved') + '<div style="display:flex;gap:6px;flex-wrap:wrap">' + btn('approve', l.id, '✅ Approve PM’s own') + btn('grayco', l.id, '🏢 Make GrayCo', true) + '</div></div>'; }).join(''); }
   if (adm) { var tc = toConfirm(); if (tc.length) h += '<h4 style="margin:10px 0 2px">🧭 New leads to confirm</h4>' + tc.map(function(l){ var info = l.intakeConfirm.state === 'info', ib = l.intakeBy || {};
-    return row(l, 'Taken in by ' + esc(ib.name || l.createdBy || '?') + ' (' + esc(ib.kind === 'pm' ? 'PM' : ib.kind || '?') + ') · ' + esc(GO.chanWords(GO.channelOf(l))) + ' · ' + (s(l.pm || l.estimator) ? 'assigned to ' + esc(l.pm || l.estimator) : 'not assigned') + (info ? ' · ℹ️ sent straight by the office — nothing to do' : '')) + (info ? '<div>' + btn('seen', l.id, '✓ Seen') + '</div>' : '<div style="display:flex;gap:6px;flex-wrap:wrap">' + chSel(l.id, GO.channelOf(l)) + btn('confirm', l.id, '✅ Confirm', true) + '</div>') + '</div>'; }).join(''); }
+    return row(l, 'Taken in by ' + esc(ib.name || l.createdBy || '?') + ' (' + esc(GO.kindWord(ib.kind) === 'the CRM' ? (ib.kind || '?') : GO.kindWord(ib.kind)) + ') · ' + esc(GO.chanWords(GO.channelOf(l))) + ' · ' + (s(l.pm || l.estimator) ? 'assigned to ' + esc(l.pm || l.estimator) : 'not assigned') + (info ? ' · ℹ️ sent straight by the office — nothing to do' : '')) + (info ? '<div>' + btn('seen', l.id, '✓ Seen') + '</div>' : '<div style="display:flex;gap:6px;flex-wrap:wrap">' + chSel(l.id, GO.channelOf(l)) + btn('confirm', l.id, '✅ Confirm', true) + '</div>') + '</div>'; }).join(''); }
   var ci = checkItems(); if (ci.length) h += '<h4 style="margin:10px 0 2px">🔎 Lead check</h4>' + ci.map(function(x){ var l = byId(x.id); return row(l, esc(x.text)) + '<div style="display:flex;gap:6px;flex-wrap:wrap">' + (x.kind === 'channel' ? chSel(x.id, '') + btn('setch', x.id, 'Save') : '') + btn('open', x.id, 'Open') + '</div></div>'; }).join('');
   var m = SIDE.meta && arr(SIDE.meta.runs).slice(-1)[0];
   return (h || '<div style="color:#55626F;padding:8px 0">✓ Nothing to check — every lead has its channel and trail.</div>') + (m ? '<div style="color:#8a8fa0;font-size:11px;margin-top:8px">Nightly check ' + esc(s(m.at).slice(0, 16).replace('T', ' ')) + ' · filled ' + (+m.fixed || 0) + ' · listed ' + (+m.listed || 0) + ' · texts / e-mails sent: 0</div>' : '');
 }
 function drawBar(){
   var hub = D.getElementById('gc-leads-hub'), a = actor(); var bar = D.getElementById('gc-lo-bar');
-  if (!hub || a.kind === 'pm') { if (bar && a.kind === 'pm') bar.remove(); return; }
+  if (!hub || GO.staffK(a.kind)) { if (bar && GO.staffK(a.kind)) bar.remove(); return; }
   if (!bar) { bar = D.createElement('div'); bar.id = 'gc-lo-bar'; bar.setAttribute('data-gc-keep', '1'); bar.style.cssText = 'margin:0 0 8px;font:13px Arial,sans-serif;color:#1b1640'; hub.parentNode.insertBefore(bar, hub); bar.addEventListener('click', onBar); bar.addEventListener('change', function(ev){ var t = ev.target; if (t && t.hasAttribute('data-lo-to')) t.setAttribute('data-picked', t.value); }); }
   var n = count();
   bar.innerHTML = '<button type="button" data-lo-a="newlead" style="min-height:34px;padding:4px 14px;margin-right:8px;border-radius:999px;border:1px solid #16a34a;background:#16a34a;color:#fff;font:700 13px Arial;cursor:pointer" title="A call or a text came to you or the office — put it in the CRM now (admin approval or straight to a PM)">☎️ New lead</button>'   /* patch LEADQUEUE (owner 12/16) */
@@ -337450,7 +337517,7 @@ function drawDrawer(){
   var sec = d.querySelector('#gc-lo-sec');
   var a = actor(), st = GO.ownState(l), lk = GO.lockReason(l, ctx()), w = GO.withSide(l, SIDE.by), tr = GO.trailOf(w, recs());
   var who = st === 'approved' ? '👤 ' + esc(GO.ownPm(l)) + '’s own lead ✓' : st === 'pending' ? '🏢 GrayCo lead — 👤 ' + esc(GO.ownPm(l)) + ' marked it as his own, waiting for an admin’s OK' : '🏢 GrayCo lead' + (lk ? ' <span style="color:#55626F">— ' + esc(lk) + '</span>' : '');
-  var mine = a.kind === 'pm' && low(l.pm || l.estimator) === low(a.name);
+  var mine = GO.staffK(a.kind) && low(l.pm || l.estimator) === low(a.name);
   var h = '<h4>🧭 Whose lead · how it came in</h4><div>' + who + '</div><div style="margin-top:4px">' + esc(GO.chanWords(GO.channelOf(w))) + '</div>'
     + (mine && !st && !lk ? '<div style="margin-top:6px"><button type="button" data-lo-own="open" style="min-height:34px;border:1px solid #c9c4e6;border-radius:8px;background:#fff;padding:4px 10px;cursor:pointer">👤 This is my own lead…</button><span data-lo-ownbox style="display:none"> <input data-lo-ownwhy placeholder="How did you get it?" style="min-height:32px;border:1px solid #c9c4e6;border-radius:8px;padding:2px 8px"> <button type="button" data-lo-own="send" style="min-height:34px;border:0;border-radius:8px;background:#16a34a;color:#fff;padding:4px 10px;cursor:pointer">Send to admin</button></span><div data-lo-ownsay style="color:#b45309;font-size:12px"></div></div>' : '')
     + (mine && lk ? '<div style="color:#55626F;font-size:12px;margin-top:4px">🔒 GrayCo lead for sure — it cannot be marked as your own.</div>' : '')

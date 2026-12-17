@@ -74,8 +74,11 @@ var CLOSED = /^(won|lost|dead|deleted|converted|declined|not\s*bidding|no\s*bid|
 /* ── people: by ROLE ─────────────────────────────────────────────────────── */
 function isAdminU(u){ if (!u) return false; if (u.kind) return u.kind === 'admin'; var r = obj(u.roles); return low(u.payType) === 'owner' || !!(r.admin || r.owner) || /^(admin|owner)$/.test(low(u.role)) || u.isAdmin === true || u.admin === true; }
 function isOfficeU(u){ if (!u) return false; if (u.kind) return u.kind === 'office'; return !isAdminU(u) && (!!obj(u.roles).office || u.office === true || /^office/i.test(s(u.role)) || low(u.profile) === 'office'); }
-function kindOf(u){ return !u ? 'system' : isAdminU(u) ? 'admin' : isOfficeU(u) ? 'office' : 'pm'; }
-function kindWord(k){ return k === 'admin' ? 'admin' : k === 'office' ? 'office' : k === 'pm' ? 'PM' : 'the CRM'; }
+/* patch PMJAN ROLEKIND: an estimator is an estimator (was read as "pm"); both are staff who take leads in themselves (staffK) */
+function isEstU(u){ if (!u) return false; if (u.kind) return u.kind === 'estimator'; var t = [u.role, u.title].map(s).join(' '); return /estimat/i.test(t) && !/project manager|\bpm\b/i.test(t); }
+function kindOf(u){ return !u ? 'system' : isAdminU(u) ? 'admin' : isOfficeU(u) ? 'office' : isEstU(u) ? 'estimator' : 'pm'; }
+function staffK(k){ return k === 'pm' || k === 'estimator'; }
+function kindWord(k){ return k === 'admin' ? 'admin' : k === 'office' ? 'office' : k === 'pm' ? 'PM' : k === 'estimator' ? 'estimator' : 'the CRM'; }
 
 /* ── channels ────────────────────────────────────────────────────────────── */
 function srcText(l){ var x = obj(l), ex = obj(x.leadExtra);
@@ -202,7 +205,7 @@ function atCreate(lead, actor, opts, ctx){
   o.intakeBy = obj(o.intakeBy).name ? o.intakeBy : { name: name, kind: kind, at: at };
   addTrail(o, tline('created', at, name, 'Lead created by ' + (name || 'the CRM') + ' (' + kindWord(kind) + ') — ' + (o.intakeChannel ? 'came in: ' + CH[o.intakeChannel][2] : 'channel to confirm'), 'created'));
   var to = s(o.pm || o.estimator);
-  if (o.intakeChannel === 'admin_handoff' && kind === 'pm' && s(opts.handoffBy)) { o.handoffBy = { name: s(opts.handoffBy).slice(0, 80), at: at }; addTrail(o, tline('handoff', at, s(opts.handoffBy), '📱 ' + s(opts.handoffBy) + ' sent it to ' + (name || 'the PM') + ' (text or call) — a GrayCo lead', 'handoff')); }   /* patch LEADQUEUE */
+  if (o.intakeChannel === 'admin_handoff' && staffK(kind) && s(opts.handoffBy)) { o.handoffBy = { name: s(opts.handoffBy).slice(0, 80), at: at }; addTrail(o, tline('handoff', at, s(opts.handoffBy), '📱 ' + s(opts.handoffBy) + ' sent it to ' + (name || 'the PM') + ' (text or call) — a GrayCo lead', 'handoff')); }   /* patch LEADQUEUE */
   if (direct) {
     to = s(opts.to); if (opts.asEstimator) o.estimator = to; else o.pm = to;
     o.assignedBy = name; o.assignedAt = at; o.assignedByAdmin = true; o.officeIntake = { route: 'direct', by: name, at: at, to: to, state: 'done' };
@@ -216,7 +219,7 @@ function atCreate(lead, actor, opts, ctx){
     addTrail(o, tline('assigned', at, s(o.assignedBy) || name, 'Assigned to ' + to + ' by ' + (s(o.assignedBy) || name) + (low(to) === low(name) ? ' (himself)' : ''), 'asg:' + low(to), to));
     if (!s(o.assignedAt)) o.assignedAt = at; if (!s(o.assignedBy)) o.assignedBy = name;
   }
-  if (kind === 'pm') o.intakeConfirm = { state: 'pending', at: at };
+  if (staffK(kind)) o.intakeConfirm = { state: 'pending', at: at };
   if (opts.own || validCh(opts.channel) === 'pm_own') {
     var c = claimOwn(o, actor, opts.reason, ctx);
     if (c.ok) o = c.lead; else refused = c.error;
@@ -226,7 +229,7 @@ function atCreate(lead, actor, opts, ctx){
 /* a PM marks it as his own → pending (an admin approves) | refused */
 function claimOwn(lead, actor, reason, ctx){
   var kind = actor ? (actor.kind || kindOf(actor)) : 'system', name = s(actor && actor.name);
-  if (kind !== 'pm') return { ok: false, error: kind === 'office' ? 'The office takes in GrayCo leads — the office cannot mark a lead as someone’s own.' : 'Only the PM who brought the lead in marks it as his own.' };
+  if (!staffK(kind)) return { ok: false, error: kind === 'office' ? 'The office takes in GrayCo leads — the office cannot mark a lead as someone’s own.' : 'Only the PM who brought the lead in marks it as his own.' };
   var l = lead || {}, who = low(l.pm || l.estimator || obj(l.intakeBy).name || l.createdBy);
   if (who && who !== low(name)) return { ok: false, error: 'Only the PM on this lead can mark it as his own.' };
   var lk = lockReason(l, ctx); if (lk) return { ok: false, locked: true, error: '🏢 GrayCo lead — ' + lk + '.' };
@@ -338,7 +341,7 @@ function withSide(l, side){
 }
 
 var API = { VERSION: VERSION, SIDE_KEY: SIDE_KEY, CHANNELS: CHANNELS, LOCK_CH: LOCK_CH, knownChannel: knownChannel, channelOf: channelOf, chanWords: chanWords, chip: chip,
-  kindOf: kindOf, isAdmin: isAdminU, isOffice: isOfficeU, ownState: ownState, ownPm: ownPm, originOf: originOf, legacyOwn: legacyOwn, lockReason: lockReason,
+  kindOf: kindOf, staffK: staffK, kindWord: kindWord, isAdmin: isAdminU, isOffice: isOfficeU, ownState: ownState, ownPm: ownPm, originOf: originOf, legacyOwn: legacyOwn, lockReason: lockReason,
   atCreate: atCreate, claimOwn: claimOwn, decideOwn: decideOwn, confirmIntake: confirmIntake, assignLine: assignLine, toGrayCo: toGrayCo,
   trailOf: trailOf, check: check, applyNightly: applyNightly, nightly: nightly, withSide: withSide, keysOf: keysOf };
 if (typeof module === 'object' && module.exports) module.exports = API;
