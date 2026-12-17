@@ -279,6 +279,9 @@ reset role;
 select t_ok('merge: a stamped value older than the stored stamp never lands, even when the device says it started from the stored value',
   gc_rec_merge('{"id":"X","status":"hold","_fe":{"status":{"at":"2026-12-12T00:00:00Z"}}}', '{"id":"X","status":"active","_fe":{"status":{"at":"2026-12-11T00:00:00Z"}}}', array['status'], '{"status":"hold"}')->>'status' = 'hold');
 
+select t_ok('merge: a log only grows (a copy missing an entry does not drop it)',
+  jsonb_array_length(gc_rec_merge('{"id":"X","statusLog":[{"at":"1","to":"a"},{"at":"2","to":"b"}]}', '{"id":"X","statusLog":[{"at":"1","to":"a"}]}', array['statusLog'], '{"statusLog":[{"at":"1","to":"a"},{"at":"2","to":"b"}]}')->'statusLog') = 2);
+
 -- 7c. a customer a PM types in stays with him until a job names it ----------------------------------------
 select t_as('t.pm1@example.test'); set role authenticated;
 select t_ok('PM: new customer saved', (select (gc_rec_put('cust', 'C9', '{"id":"C9","name":"Gamma Walk-in"}', 0)->>'ok')::boolean));

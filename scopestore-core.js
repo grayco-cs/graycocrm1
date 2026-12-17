@@ -308,6 +308,7 @@ function mergeRec(cur, inc, fields, was){
       var own = feAt(inc, f), curOwn = feAt(cur, f);
       if (stableStr(cur[f]) === stableStr(was[f])) {   /* nobody changed it since this device's copy… */
         if (own && curOwn && ms(own) < ms(curOwn)) return;   /* …unless both are stamped and the device's stamp is older */
+        if (/log$/i.test(f) && Array.isArray(cur[f]) && Array.isArray(inc[f])) { out[f] = unionList(f, inc[f], cur[f]); return; }   /* a log only grows */
         put(f); return;
       }
       u = unionList(f, cur[f], inc[f]);

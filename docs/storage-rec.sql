@@ -632,6 +632,9 @@ begin
       if coalesce(cur->f, 'null'::jsonb) = coalesce(p_was->f, 'null'::jsonb) then          -- nobody changed it since this device's copy
         -- …unless both carry their own field stamp and the device's is older (a copy older than the one it says it started from)
         continue when ti <> '' and coalesce(cur->'_fe'->f->>'at', cur->'_fe'->f->>'t', '') <> '' and public.gc_rec_ms(ti) < public.gc_rec_ms(coalesce(cur->'_fe'->f->>'at', cur->'_fe'->f->>'t'));
+        if f ~* 'log$' and jsonb_typeof(cur->f) = 'array' and jsonb_typeof(inc->f) = 'array' then   -- a log only grows: never an entry dropped
+          out := jsonb_set(out, array[f], public.gc_rec_union(f, inc->f, cur->f)); continue;
+        end if;
         if inc ? f then out := jsonb_set(out, array[f], inc->f); else out := out - f; end if;
         continue;
       end if;

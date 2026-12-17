@@ -141,7 +141,9 @@ async function kvPatch(key, list, again){
 }
 
 /* ── stage 2: the record store ── */
-var R = { outbox: {}, db: null, recs: {}, cursor: 0, who: '', started: false, ready: false, busy: null, queue: [], chan: null, lastSync: 0, lastScope: 0, coldKinds: {}, full: false, diskP: null, shown: {}, hist: {} };
+var R = { outbox: {}, db: null, recs: {}, cursor: 0, who: '', started: false, ready: false, busy: null, queue: [], chan: null, lastSync: 0, lastScope: 0, coldKinds: {}, full: false, diskP: null, shown: {}, hist: {}, last: {} };
+/* R.last: each record as the page itself last saved it — the copy its next change is made on (the page may not take every copy the
+   store hands it; what it saved is what it holds) */
 /* R.hist: the last few copies of a record the page had before (given by the store, or sent by the page and then kept out). A part of
    the page that still holds one of them may save it again: a value from such an older copy is not a new change and is not sent.
    Cleared as soon as the page saves the record as it is now. */
@@ -267,7 +269,7 @@ async function scopeCheck(){
   }
   if (!ok) return 0;
   var gone = [], kinds = {};
-  for (var k in R.recs) { var x = R.recs[k]; if (!x.deleted && !have[k]) { gone.push(k); kinds[x.kind] = 1; delete R.recs[k]; delete R.shown[k]; delete R.hist[k]; } }
+  for (var k in R.recs) { var x = R.recs[k]; if (!x.deleted && !have[k]) { gone.push(k); kinds[x.kind] = 1; delete R.recs[k]; delete R.shown[k]; delete R.hist[k]; delete R.last[k]; } }
   if (gone.length) {
     await idbDelMany(gone); stats.scopeDropped += gone.length;
     /* these records left this device, not the company: the page's keep-everything guards would put them straight back on the
@@ -356,17 +358,19 @@ async function recPush(key, list, before){
   list.forEach(function(r){
     if (!r || typeof r !== 'object' || r.id == null || r.id === '') return;
     var k = recKey(kind, s(r.id)), x = R.recs[k];
-    if (x && !x.deleted && C.recSig(x.data) === C.recSig(r)) { delete R.hist[k]; return; }   /* the page holds it as it is now */
-    var b = (before && before[k]) || R.shown[k] || (x && !x.deleted ? x.data : null);
+    var last = R.last[k];
+    if (x && !x.deleted && C.recSig(x.data) === C.recSig(r)) { R.last[k] = r; delete R.hist[k]; return; }   /* the page holds it as it is now */
+    var b = (before && before[k]) || last || R.shown[k] || (x && !x.deleted ? x.data : null);
     if (!b) { if (!x || x.deleted) items.push({ kind: kind, id: s(r.id), data: r, base_rev: x ? x.rev : 0 }); return; }   /* new here (one that left this device: the database refuses it) */
+    if (R.shown[k] && !C.changedFields(R.shown[k], r).length) delete R.hist[k];   /* the page holds the copy it last got */
     var hs = R.hist[k] || [], st = C.stableStr;
     var all = C.changedFields(b, r);
-    if (!all.length) { delete R.hist[k]; return; }   /* the page holds the copy it last got */
+    if (!all.length) { R.last[k] = r; return; }
     var f = all.filter(function(fl){   /* a value from an older copy of the page's (no new field stamp) is not a change */
       var v = st(r[fl]), fe = st(r._fe && r._fe[fl]);
       return !hs.some(function(h){ return st(h[fl]) === v && st(h._fe && h._fe[fl]) === fe; });
     });
-    if (!f.length) return;
+    if (!f.length) { R.last[k] = r; return; }
     items.push({ kind: kind, id: s(r.id), data: r, base_rev: x ? x.rev : null, fields: f, was: C.wasOf(b, f) });
   });
   if (!items.length) { stats.sameSkipped++; known[key] = C.listSig(list); return true; }
@@ -376,7 +380,7 @@ async function recPush(key, list, before){
   var again = [], fresh = [], merged = false;
   res.body.forEach(function(o, i){
     var it = items[i]; if (!o || !it) return;
-    if (o.ok) { var x = recOf(kind, it.id, o.rec || it.data, o.rev); R.recs[x.k] = x; if (R.shown[x.k] && R.shown[x.k] !== it.data) remember(x.k, R.shown[x.k]); R.shown[x.k] = it.data; fresh.push(x); if (o.merged) { stats.recMerged = (stats.recMerged || 0) + 1; merged = true; } if (!it.base_rev && !it.fields) newCheck(kind, it.data); }
+    if (o.ok) { var x = recOf(kind, it.id, o.rec || it.data, o.rev); R.recs[x.k] = x; R.last[x.k] = it.data; if (R.shown[x.k] && R.shown[x.k] !== it.data) remember(x.k, R.shown[x.k]); R.shown[x.k] = it.data; fresh.push(x); if (o.merged) { stats.recMerged = (stats.recMerged || 0) + 1; merged = true; } if (!it.base_rev && !it.fields) newCheck(kind, it.data); }
     else if (o.conflict) { stats.recConflicts++; again.push({ kind: kind, id: it.id, data: o.rec ? unionRec(key, o.rec, it.data) : it.data, base_rev: +o.rev || 0 }); }
   });
   if (again.length) {

@@ -32,8 +32,9 @@ seconds of waiting and megabytes for every save.
   The device also sends the values those fields had in the copy it started from. That makes automatic saves safe too (the contract
   amount, the estimate pipeline, status and contract logs, which carry no field stamps): a value lands when the stored value is still
   the one the device started from, and never replaces a value another device saved since, unless it carries its own newer field
-  stamp. Logs and lists of entries keep both sides' entries. A value from an older copy that some part of the page still holds is
-  not sent again.
+  stamp. Logs only grow, and lists of entries keep both sides' entries. "The copy it started from" is the record as the page itself
+  last saved it (the page does not always take every copy the store hands it), and a value from an older copy that some part of the
+  page still holds is not sent again.
 - **Opening is quick on a device that has opened before.** The page's start-up reads of the record lists are answered from the
   device's own copy on disk at once (the first sync then brings what changed). Only a device's very first open waits for its first
   download, at most 20 s, before reading from the cloud as before.
@@ -93,7 +94,7 @@ before. Optional nightly jobs (if pg_cron is on): `select gc_rec_shadow_check();
 ## Tests
 
 - `tools/tests/sql/run_scopestore_sql.sh`: runs all the storage SQL twice on a throw-away local database, then the lockdown and
-  security-data again, then 121 checks (copying, who is on what, unclaimed cards, marketing view, cold jobs, mass-delete guard, a
+  security-data again, then 122 checks (copying, who is on what, unclaimed cards, marketing view, cold jobs, mass-delete guard, a
   broken copier or ping never blocks a save, patch conflicts, each role's read rule, the old-list lock, put / write-back / chunked
   lists, field-by-field merge of stale saves and stale whole lists, two devices' automatic saves with different timing, a typed-in customer staying with its creator, the shadow report). On Supabase, run it only in a scratch project, never on the live database.
 - `tools/tests/test_SCOPESTORE.mjs`: the CRM in a browser against the offline harness. It covers switches off (= today), idle
