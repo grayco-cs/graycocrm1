@@ -45,6 +45,11 @@
 # (1:15 am in winter). Copies the CRM's cloud tables into the private gc_backups
 # table and keeps the newest 30 nights. A scheduled function cannot be called by
 # its URL in production; the function also refuses anyone but a signed-in admin.
+# patch FIELDWATCH: the live build (version.txt) — the portal pages carry no build of their own, and the bid site's is a bundle name;
+# a report from them is counted under the build this deploy serves (one deploy serves the CRM, the portal and the bid site)
+[functions."fieldwatch"]
+  included_files = ["version.txt"]
+
 [functions."gc-backup"]
   schedule = "15 7 * * *"
 
@@ -667,6 +672,13 @@
   status = 200
   force = true
 
+# patch FIELDWATCH (owner 12/16): 📡 Field watch — what breaks for people, noticed silently (/fieldwatch.js → /.netlify/functions/fieldwatch)
+[[redirects]]
+  from = "https://portal.grayco-cs.com/fieldwatch.js"
+  to = "/fieldwatch.js"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "https://portal.grayco-cs.com/img/grayco-logo-white.png"
   to = "/img/grayco-logo-white.png"
@@ -797,6 +809,13 @@
 [[redirects]]
   from = "https://bids.grayco-cs.com/portalwatch.js"
   to = "/portalwatch.js"
+  status = 200
+  force = true
+
+# patch FIELDWATCH (owner 12/16): 📡 Field watch — what breaks for people, noticed silently (/fieldwatch.js → /.netlify/functions/fieldwatch)
+[[redirects]]
+  from = "https://bids.grayco-cs.com/fieldwatch.js"
+  to = "/fieldwatch.js"
   status = 200
   force = true
 

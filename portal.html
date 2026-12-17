@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script src="/fieldwatch.js" data-gc-fieldwatch></script><!-- patch FIELDWATCH (owner 12/16): what breaks for people is noticed silently (no names, no customer data) -->
 <script src="/portalwatch.js" data-gc-portalwatch></script><!-- patch PORTALWATCH (owner 12/15): a failure a sub hits is reported to the CRM (nothing is sent while all works; ends 2027-01-15) -->
 <script src="/gc-address.js"></script>
 <script>/* patch SUBJOBS: a staff preview of a sub's / customer's portal (#sp= / #cp=) — read only, this tab only, nothing stored */
@@ -1788,7 +1789,7 @@ function insPay(){
 }
 
 /* ── frame ── */
-function go(t){ if (V && V.show && V.show[t === 'pay' ? 'pay' : t] === false && /^(pay|photos|docs)$/.test(t)) t = 'home'; TAB = t; draw(); window.scrollTo(0, 0); }   /* patch PORTALSEE: a hidden tab opens Home */
+function go(t){ if (V && V.show && V.show[t === 'pay' ? 'pay' : t] === false && /^(pay|photos|docs)$/.test(t)) t = 'home'; TAB = t; draw(); window.scrollTo(0, 0); try { if (window._gcFieldWatch) window._gcFieldWatch.set({ view: t }); } catch (e) {} }   /* patch FIELDWATCH: + the tab name only */   /* patch PORTALSEE: a hidden tab opens Home */
 function draw(){
   var main = $('main'); main.innerHTML = '';
   var parts = TAB === 'photos' ? photos() : TAB === 'docs' ? docs() : TAB === 'pay' ? pay() : TAB === 'msgs' ? msgs() : home();

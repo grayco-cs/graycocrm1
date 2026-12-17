@@ -209,7 +209,8 @@ async function browserFor(kind){
     const fm = /^\/\.netlify\/functions\/([a-z-]+)$/.exec(u.pathname);
     if (fm) {
       const hd = r.request().headers(), body = r.request().postData() || '';
-      if (fm[1] === 'mkt-public') return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });   /* gc-address.js: the company address (not the sub portal's) */
+      if (fm[1] === 'mkt-public') return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
+      if (fm[1] === 'fieldwatch') { (S.fw = S.fw || []).push(body); if (process.env.DEBUG_FW) console.log('FW', body); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); }   /* patch FIELDWATCH: the silent problem beacon (a test of its own: test_FIELDWATCH) */   /* gc-address.js: the company address (not the sub portal's) */
       if (!handlers[fm[1]]) { S.bad.push('404 fn ' + fm[1]); return r.fulfill({ status: 404, contentType: 'application/json', body: '{"ok":false}' }); }
       let a = ''; try { a = JSON.parse(body).action; } catch (e) {}
       const resp = await handlers[fm[1]]({ httpMethod: r.request().method(), headers: Object.assign({ origin: 'https://portal.test', 'x-nf-client-connection-ip': '10.0.0.' + (kind === 'phone' ? 1 : 2) }, hd), body });
