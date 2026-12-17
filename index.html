@@ -96998,16 +96998,20 @@ if(window.__GC_IDBGET_FIX__) return; window.__GC_IDBGET_FIX__ = true;
 
 var prev = window.idbGet;
 
+var _oneDB = null;   /* patch IDBONE */
 function openDB(){
-  return new Promise(function(res, rej){
+  if(_oneDB) return _oneDB;
+  var p = _oneDB = new Promise(function(res, rej){
     try{
       var q = indexedDB.open('grayco_crm', 3);
       q.onupgradeneeded = function(){ try{ var db=q.result; if(!db.objectStoreNames.contains('kv')) db.createObjectStore('kv'); }catch(e){} };
-      q.onsuccess = function(){ res(q.result); };
-      q.onerror   = function(){ rej(q.error); };
-    }catch(e){ rej(e); }
+      q.onsuccess = function(){ var db = q.result; try{ db.onversionchange = function(){ try{ db.close(); }catch(_){} if(_oneDB === p) _oneDB = null; }; db.onclose = function(){ if(_oneDB === p) _oneDB = null; }; }catch(_){} res(db); };
+      q.onerror   = function(){ if(_oneDB === p) _oneDB = null; rej(q.error); };
+    }catch(e){ if(_oneDB === p) _oneDB = null; rej(e); }
   });
+  return p;
 }
+function _oneStale(e){ return !!(e && (e.name === 'InvalidStateError' || e.name === 'TransactionInactiveError')); }
 // Values have been written in three shapes over the life of this app.
 function unwrap(v){
   if(v===undefined) return null;
@@ -97017,7 +97021,7 @@ function unwrap(v){
   }
   return v;
 }
-function readKV(key){
+function readKV(key, _again){
   return openDB().then(function(db){
     return new Promise(function(res){
       try{
@@ -97025,7 +97029,7 @@ function readKV(key){
         var g = db.transaction('kv','readonly').objectStore('kv').get(key);
         g.onsuccess = function(){ res(unwrap(g.result)); };
         g.onerror   = function(){ res(null); };
-      }catch(e){ res(null); }
+      }catch(e){ if(!_again && _oneStale(e)){ _oneDB = null; res(readKV(key, true)); return; } res(null); }
     });
   }).catch(function(){ return null; });
 }
@@ -97063,6 +97067,9 @@ function writeKV(key, value){
     }
   }catch(e){}
   try{ if(CORE[key] && Array.isArray(value) && value.length > 2000 && typeof WeakSet === 'function'){ var ws = new WeakSet(); for(var _i=0; _i<value.length; _i++){ var _r = value[_i]; if(_r && typeof _r==='object') ws.add(_r); } _wkLast[key] = ws; } }catch(e){}
+  return _oneWrite(key, value, false);
+}
+function _oneWrite(key, value, _again){
   return openDB().then(function(db){
     return new Promise(function(res){
       try{
@@ -97071,7 +97078,7 @@ function writeKV(key, value){
         tx.objectStore('kv').put(value, key);
         tx.oncomplete = function(){ res(true); };
         tx.onerror    = function(){ res(false); };
-      }catch(e){ res(false); }
+      }catch(e){ if(!_again && _oneStale(e)){ _oneDB = null; res(_oneWrite(key, value, true)); return; } res(false); }
     });
   }).catch(function(){ return false; });
 }
