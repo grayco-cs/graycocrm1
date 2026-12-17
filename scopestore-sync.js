@@ -554,23 +554,23 @@ function listResponse(k1, kind, rows, U){
          - not open yet, but this device has its copy on disk from an earlier open: answered from the disk copy right away (the
            store's first sync then brings what changed onto the screen, as for every list);
          - this device's very first open: it waits for the store's first download (up to 20 s), then the cloud as before */
-      if (on('gc_rec_read') && on('gc_rec_write') && typeof W._gcApplySync === 'function' && /\/rest\/v1\/gc_kv\?/.test(url0) && /^(GET|HEAD)$/i.test(meth0)) {
+      if (on('gc_rec_read') && on('gc_rec_write') && /\/rest\/v1\/gc_kv\?/.test(url0) && /^(GET|HEAD)$/i.test(meth0)) {
         var U1 = new URL(url0, W.location.href), ks1 = U1.searchParams.getAll('key');
         var o1 = ks1.length === 1 ? (/^eq\.(.+)$/.exec(ks1[0]) || /^in\.\("?([^",()]+)"?\)$/.exec(ks1[0])) : null, k1 = o1 ? o1[1] : '';
         try { k1 = decodeURIComponent(k1); } catch (e) {}
         if (k1 && C.kindOfKey(baseKey(k1))) {
           var kd = C.kindOfKey(baseKey(k1)), empty = function(){ return Promise.resolve(new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } })); };
           if (R.ready && R.full) { fetchTrim.local++; return k1 !== baseKey(k1) ? empty() : listResponse(k1, kd, rowsOf(kd), U1); }   /* a chunk: not chunked any more, as far as this device is concerned */
-          if (haveStore()) {
-            if (!R.started) start();
+          if (haveStore()) {   /* (the page's early reads come before its sync code is there: the disk answers them all the same) */
+            if (!R.started && typeof W._gcApplySync === 'function') start();
             fetchTrim.disk = (fetchTrim.disk || 0) + 1;
             if (k1 !== baseKey(k1)) return empty();
             return (R.ready ? Promise.resolve(rowsOf(kd)) : diskRows().then(function(rows){ return rows.filter(function(x){ return x && x.kind === kd; }); }))
               .then(function(rows){ return listResponse(k1, kd, rows, U1); });
           }
-          if (me() && !R.fullFailed) {
+          if (me() && !R.fullFailed && (R.started || (creds().u && typeof W._gcApplySync === 'function'))) {   /* only when the store can open now */
             var self1 = this, args1 = arguments;
-            if (!R.started && creds().u) start();
+            if (!R.started) start();
             fetchTrim.waited = (fetchTrim.waited || 0) + 1;
             return fullOrLate(20000).then(function(ok){ return ok ? f.apply(self1, args1) : prev.apply(self1, args1); });
           }
