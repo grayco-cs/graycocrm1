@@ -1837,6 +1837,10 @@ async function lqCrm(){ try { const r = await kvReadGcKv('leads'); let v = r && 
    it is theirs). Internal only — never a customer send (allowed in data-entry mode). Netlify LEAD_AUTO48=0 turns it off. */
 async function auto48(crmLeads){
   if (env('LEAD_AUTO48') === '0') return { off: true };
+  if (!(await require('./_lib/automations.js').isOn('lead_auto48'))) {   /* PMJAN NOAUTOASSIGN (owner 12/17): OFF by default — the lead stays in the 🙋 queue */
+    try { const TR0 = require('./_lib/textrules.js'), now0 = typeof exports._now === 'function' ? exports._now() : Date.now(), due0 = TR0.autoDue(arr(await kvGet(KV)), crmLeads, now0, require('./_lib/lead-watch.js'), require('./_lib/lead-hold.js'));
+      return { assigned: 0, off: 'lead_auto48', held: due0.length ? await require('./_lib/automations.js').held('lead_auto48', due0.length, due0.map(x => s(x.title || x.id)).slice(0, 3)) : 0 }; } catch (e) { return { assigned: 0, off: 'lead_auto48' }; }
+  }
   const TR = require('./_lib/textrules.js'), LW = require('./_lib/lead-watch.js'), now = typeof exports._now === 'function' ? exports._now() : Date.now();
   const due = TR.autoDue(arr(await kvGet(KV)), crmLeads, now, LW, require('./_lib/lead-hold.js'));
   if (!due.length) return { assigned: 0 };
@@ -3022,6 +3026,13 @@ exports.handler = async function(event){
   if (qs.leadqueue && (event.httpMethod === 'GET' || event.httpMethod === 'POST')) {
     const who = await staffAuth(event); if (!who.ok) return J(who.code, { error: who.error }, C);
     if (!dbReady()) return J(500, { error: 'Supabase is not configured on Netlify.' }, C);
+    if (event.httpMethod === 'POST') {   /* patch PMJAN ASGRACE: { op: 'assign', id, to, from } — the office / an admin assigns a CRM lead; the first press wins */
+      let b0 = {}; try { b0 = JSON.parse(rawBody(event) || '{}'); } catch (e) { b0 = {}; }
+      if (s(b0.op) === 'assign') {
+        try { const r = await require('./_lib/leadqueue.js').assign({ kvCas: (k, f) => kvCas(k, f), now: () => (typeof exports._now === 'function' ? exports._now() : Date.now()) }, s(b0.id).slice(0, 120), { email: who.email, name: s(who.name), admin: !!who.admin, office: !!who.office }, s(b0.to), s(b0.from)); return J(r.ok ? 200 : (r.code || 400), r, C); }
+        catch (e) { return J(503, { error: 'Could not reach the lead list just now — try again.' }, C); }
+      }
+    }
     const LQ = require('./_lib/leadqueue.js'), D0 = lqDeps(await lqCrm());
     try {
       if (event.httpMethod === 'GET') { const v = await LQ.view(D0, who.email); if (!(v.canTake || v.admin || who.admin || who.office)) return J(403, { error: 'The 🙋 Unclaimed leads are for PMs, APMs, estimators, the office and admins.' }, C); return J(200, v, C); }

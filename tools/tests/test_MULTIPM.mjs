@@ -113,6 +113,19 @@ function cloudArr(k){
 H.onFn('bid-hub', () => ({ ok: true, jobs: [], subs: [], bids: [], me: { email: '', admin: false } }));
 H.onFn('texts', ({ query }) => query && query.status ? { ok: true, ready: true, paused: true, number: '(901) 555-0100' } : { ok: true });
 H.onFn('lead-mail', () => ({ ok: true, address: 'lead+x@in.example.test', entries: [] }));
+/* the lead assignment claim (bid-inbox ?leadqueue=1 op "assign"): the REAL rule (netlify/functions/_lib/leadqueue.js assign) on an in-memory
+   compare-and-set row — who is asking comes from the signed-in browser (its role) */
+const LQLIB = (await import(pathToFileURL(path.join(REPO, 'netlify/functions/_lib/leadqueue.js')).href)).default;
+const LQKV = {};
+H.onFn('bid-inbox', async x => {
+  const b = x.body || {};
+  if (x.query && x.query.leadqueue && x.method === 'POST' && b.op === 'assign' && typeof LQLIB.assign === 'function') {
+    const p = (x.A && x.A.who) || {};
+    const r = await LQLIB.assign({ kvCas: async (k, f) => { const n = f(LQKV[k] == null ? null : JSON.parse(JSON.stringify(LQKV[k]))); if (n !== undefined) LQKV[k] = n; return true; }, now: () => Date.now() }, b.id, { email: p.email, name: p.name, admin: p.role === 'Admin', office: p.role === 'Office Manager' }, b.to, b.from);
+    return r.ok ? r : { status: r.code || 400, body: r };
+  }
+  return { ok: true, jobs: [], items: [] };
+});
 
 /* ── the browsers ── */
 const NOLINK = `document.addEventListener('click', e => { const a = e.target && e.target.closest && e.target.closest('a[href^="tel:"],a[href^="sms:"],a[href^="mailto:"],a[href*="mail.google.com"]'); if (a) e.preventDefault(); }, true);`;
@@ -139,11 +152,14 @@ async function boot(p, o){
 /* STALEGATE (see test_PMDAYONE 0.S): a build whose BUILD_ID is older than version.txt holds every job-list upload; recorded once, then
    the copy is told it is current so the rest can be tested */
 let STALE = null;
+/* the build under test: index.html's BUILD_ID and version.txt, read from the repo (r266 hotfix keeps them equal). Recorded once:
+   PASS when they match, FAIL when they do not. The page is never forced "current" — a held job list is a real failure the rest shows. */
+const REPO_BUILD = (() => { try { return (/var BUILD_ID = "([^"]{1,60})"/.exec(fs.readFileSync(path.join(REPO, 'index.html'), 'utf8')) || [])[1] || ''; } catch (e) { return ''; } })();
+const REPO_VER = (() => { try { return fs.readFileSync(path.join(REPO, 'version.txt'), 'utf8').trim(); } catch (e) { return ''; } })();
 async function staleCheck(A){
+  if (STALE) return; STALE = true;
   const sg = await A.ev(async () => { const G = window._gcStaleGate; if (!G) return null; try { await G.check(); } catch (e) {} const i = G.info(); return { st: G.state(), mine: i.mine, live: i.live }; }).catch(() => null);
-  if (!sg || sg.st !== 'stale') return;
-  if (!STALE) { STALE = sg; rec('FAIL', '0.S', 'the build is not "out of date" by its own check (index.html BUILD_ID = version.txt)', 'this copy says ' + sg.mine + ', version.txt says ' + sg.live + ' → every job-list upload is held (CTRFIX2, index.html:12840 / sbWrite 58983)'); }
-  await A.ev(live => { try { window.__GC_BUILD_ID__ = live; } catch (e) {} try { window._gcStaleGate._set('current'); } catch (e) {} }, sg.live);
+  rec(REPO_BUILD && REPO_BUILD === REPO_VER ? 'PASS' : 'FAIL', '0.S', 'the build is not "out of date" by its own check (index.html BUILD_ID = version.txt)', 'index.html ' + REPO_BUILD + ', version.txt ' + REPO_VER + ' · the page says ' + JSON.stringify(sg));
 }
 const SETV = `window.__vis = e => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';`;
 const kit = A => A.ev(SETV).catch(() => {});
@@ -229,6 +245,9 @@ try {
     const idle = await idleWrites(60000);
     num('B2', '12 idle CRMs for 60 s: ' + idle.n + ' uploads, ' + idle.kb, idle.by.join(' · '));
     ok('B2ok', idle.n <= 12 * 6, 'idle CRMs do not keep re-sending whole lists (≤ 6 uploads per person per minute)', J(idle));
+    /* the same people a minute later, once the sign-in work has settled: an idle CRM should send (almost) nothing */
+    const idle2 = await idleWrites(60000);
+    num('B3', 'the same idle CRMs, the next 60 s (settled): ' + idle2.n + ' uploads, ' + idle2.kb, idle2.by.join(' · '));
   }
 
   } catch (e) { rec('FAIL', 'X', 'a phase stopped: ' + String(e && e.stack || e).split('\n').slice(0, 2).join(' | '), ''); }

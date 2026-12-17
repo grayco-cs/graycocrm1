@@ -235,6 +235,8 @@ function signedSources(p, docs, reads){
   return out.sort(function(a, b){ return s(b.at).localeCompare(s(a.at)); });
 }
 /* the estimate (never the contract): the newest unsigned estimate / bid on the job, or an unsigned proposal / estimate paper */
+/* patch ESTSTAMP: the job's applied-estimate stamp names this estimate (its id, or the paper's id) with this amount */
+function stampSame(ef, est){ ef = ef || {}; var k = s(est && (est.estId || est.docId)); return !!k && s(ef.estId || ef.docId) === k && Math.abs(num(ef.amount) - num(est.amount)) < 0.01; }
 function estimateOf(p, docs, reads){
   var b = null; try { b = typeof W._gcJobBid === 'function' ? W._gcJobBid(p) : null; } catch (e) {}
   if (b && num(b.amount) > 0) return { amount: r2(b.amount), file: b.num ? 'estimate #' + b.num : (s(b.name) || 'estimate'), estId: s(b.id), at: s(b.at), isNew: isNewEvent(b.at) };
@@ -273,7 +275,7 @@ function plan(p, docs){
   } else if (sig.length && isPipe(p) && !sig.some(function(x){ return x.unread; })) o.act = 'green';
   if (!sig.length) {
     var est = estimateOf(p, docs, reads);
-    if (est && est.isNew && Math.abs(num(p.estValue) - est.amount) >= 0.01 && !(p._fe && p._fe.estValue && !p.estimateFrom)) { o.act = 'estimate'; o.est = est; }
+    if (est && est.isNew && Math.abs(num(p.estValue) - est.amount) >= 0.01 && !(p._fe && p._fe.estValue && !p.estimateFrom) && !stampSame(p.estimateFrom, est)) { o.act = 'estimate'; o.est = est; }   /* patch ESTSTAMP: the job's stamp already names this estimate + amount → not again */
     else if (est) o.est = est;
   }
   if (counts(p) && !(cur > 0) && !ovr(p) && !withAmt.length && !sig.some(function(x){ return x.unsure; })) o.hint = 'add';   /* nothing signed read yet (a paper waiting to be read keeps the hint) */

@@ -862,7 +862,9 @@ function makeProposal(estId, pid){
 }
 function openEditor(id, pid){ try { if (W._gcJumpToEstimates) return W._gcJumpToEstimates(pid || '', id); if (W._gcEST3 && W._gcEST3.open) return W._gcEST3.open(id); } catch (e) { warn(e); } }
 function discardDraft(did, estId){
-  if (!confirm('Discard the unsaved changes? The saved estimate stays as it is.')) return;
+  return (W._gcSheet ? W._gcSheet({ title: 'Discard the changes?', text: 'Discard the unsaved changes? The saved estimate stays as it is.', choices: [{ label: 'Discard', danger: true }], cancel: 'Keep them' }) : Promise.resolve(null)).then(function(yes){ if (yes) discardDraft2(did, estId); });   /* patch PMJANNOPOP: was window.confirm() */
+}
+function discardDraft2(did, estId){
   setEst(did, { _supersededBy: s(estId), lines: [], mats: [], labor: [], discardedAt: nowIso(), discardedBy: meName() });
   try { if (W._gcTombstone) W._gcTombstone('estimates', did); } catch (e) {}
   toast('Unsaved changes discarded.');
