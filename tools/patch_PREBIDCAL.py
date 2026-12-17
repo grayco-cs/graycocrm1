@@ -9,7 +9,8 @@ SCHEDFREEZE, window._gcBidDates) only for the people on the lead, and the server
 Owner 2 seat — so a mandatory pre-bid on a lead nobody is on yet (no auto-assignment any more) was on nobody's schedule.
 
 After (DERIVED, never saved — the date moves → the row moves; the lead closes → gone; a real entry for the same lead + day → once):
-  · 👁 Everything (the company view): every open lead's pre-bid. MANDATORY ones red with "⚠ MANDATORY"; the others muted;
+  · 👁 Everything (the company view): every open lead's MANDATORY pre-bid, red with "⚠ MANDATORY" (below Priority 10 an optional
+    pre-bid stays off, the owner's 12/14 rule — PREBIDCAL2);
   · 👤 My Schedule of an admin / owner (by role, never a name): + the MANDATORY pre-bids of leads nobody is on (P10SCHED otherwise:
     a below-10 optional pre-bid stays off the owners' own schedule);
   · the personal "My schedule" lists (_gcBidDates: Field, the Desk card, Home): the same for an admin; an estimator sees only the
@@ -40,6 +41,7 @@ PS = [
    'function coRow(l, m, p, lid, name, out){\n'
    '  var d = split(m.at); if (!d) return;\n'
    '  var mand = m.mandatory === true, nob = nobodyOn(l);\n'
+   '  if (!mand) return;   /' + '*PREBIDCAL2: below 10, MANDATORY only (owner 12/14 rule for the rest)*' + '/\n'
    '  out.push(base({ id: \'PBS_\' + lid + \'_prebid\', key: \'lead:\' + lid, leadId: s(l.id), bidJobId: \'\', date: d.date, time: d.time,\n'
    '    title: \'Pre-bid: \' + name, address: clip(s(m.where) || addrOf(l), 240), mandatory: mand, _gcMand: mand, _gcRecMand: mand, _gcPrio: p,\n'
    '    _gcMandState: s(m.mandState) || (mand ? \'mandatory\' : \'unknown\'), _gcSays: s(m.says), _gcSaysFrom: s(m.saysFrom),\n'
@@ -72,6 +74,9 @@ PS = [
    "  if (r._gcCo) kids.push(pill(e, 'co', r._gcNobody ? '👤 Nobody on it yet' : '🏢 ' + clip(r._gcOn, 40), sty(PILL + ';background:#f8fafc;color:#475569;border:1px solid #e2e8f0'), r._gcNobody ? 'Nobody is on this lead yet — on the admins’ schedules' + (r._gcMand ? ' (mandatory)' : '') : 'On the lead: ' + r._gcOn));   " + M + "\n"
    "  else kids.push(pill(e, 'both', '👥 Both owners',",
    "if (r._gcCo) kids.push(pill(e, 'co',"),
+  ("  var mand = m.mandatory === true, nob = nobodyOn(l);\n  out.push(base({",
+   "  var mand = m.mandatory === true, nob = nobodyOn(l);\n  if (!mand) return;   /" + "*PREBIDCAL2: below 10, MANDATORY only (owner 12/14 rule for the rest)*" + "/\n  out.push(base({",
+   'PREBIDCAL2: below 10'),
 ]
 
 # ── SCHEDFREEZE (window._gcBidDates: the personal "My schedule" lists) ──

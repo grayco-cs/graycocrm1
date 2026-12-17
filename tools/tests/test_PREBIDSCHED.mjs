@@ -101,11 +101,8 @@ try {
   console.log('C. Everything');
   await clickBtn(/^👁 Everything/); await sleep(500); await goJan();
   R = await rows();
-  /* PREBIDCAL (owner 12/17): 👁 Everything is the company view — every open lead's pre-bid shows (a below-10 one muted, "Nobody yet") */
-  ok(find(R, /^Pre-bid: /).length === 5 && find(R, /^Bid due: /).length === 2 && !R.some(r => /^Pre-bid meeting — /.test(r.title)) && R.filter(r => r.id && !/Laurel/.test(r.title)).every(r => r.assignee === 'Wesley Johnson + Nick Gray'),
-    'Everything: 4 owner pre-bids + 2 bid-due lines once each, "Wesley Johnson + Nick Gray", the server rows folded in', R.map(r => [r.title.split('\n')[0], r.assignee]));
-  const lau = find(R, /^Pre-bid: Demo Laurel/)[0];
-  ok(!!lau && !lau.tags.includes('mand') && !lau.tags.includes('both') && /^Nobody yet/.test(lau.assignee), 'PREBIDCAL: the Priority 4 pre-bid nobody is on is on Everything too (no MANDATORY, no 👥 Both owners)', lau);
+  ok(find(R, /^Pre-bid: /).length === 4 && find(R, /^Bid due: /).length === 2 && !R.some(r => /^Pre-bid meeting — /.test(r.title)) && R.filter(r => r.id).every(r => r.assignee === 'Wesley Johnson + Nick Gray'),
+    'Everything: 4 pre-bids + 2 bid-due lines once each, "Wesley Johnson + Nick Gray", the server rows folded in', R.map(r => [r.title.split('\n')[0], r.assignee]));
   await c.page().screenshot({ path: SHOTS + 'prebid_everything.png', fullPage: false });
 
   console.log('D. derived, never saved; the lead changes → the row follows');

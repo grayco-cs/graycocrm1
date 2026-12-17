@@ -325923,6 +325923,7 @@ function fromLead(l, out){
 function coRow(l, m, p, lid, name, out){
   var d = split(m.at); if (!d) return;
   var mand = m.mandatory === true, nob = nobodyOn(l);
+  if (!mand) return;   /*PREBIDCAL2: below 10, MANDATORY only (owner 12/14 rule for the rest)*/
   out.push(base({ id: 'PBS_' + lid + '_prebid', key: 'lead:' + lid, leadId: s(l.id), bidJobId: '', date: d.date, time: d.time,
     title: 'Pre-bid: ' + name, address: clip(s(m.where) || addrOf(l), 240), mandatory: mand, _gcMand: mand, _gcRecMand: mand, _gcPrio: p,
     _gcMandState: s(m.mandState) || (mand ? 'mandatory' : 'unknown'), _gcSays: s(m.says), _gcSaysFrom: s(m.saysFrom),

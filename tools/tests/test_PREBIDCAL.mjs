@@ -2,12 +2,12 @@
 // schedule? It should.").
 //   · an open bid lead whose pre-bid / site walk comes only from the plan room (leadExtra.planRoom.fields.preBid), nobody on it, below
 //     Priority 10 → on the CRM Schedule's 👁 Everything (the company view) on its day and time, marked "⚠ MANDATORY pre-bid";
-//   · a non-mandatory pre-bid shows on 👁 Everything too, muted, no MANDATORY flag, and NOT on an owner's 👤 My Schedule (P10SCHED);
+//   · a non-mandatory pre-bid below Priority 10 stays off 👁 Everything, an owner's 👤 My Schedule and the feed (owner 12/14, P10SCHED);
 //   · nobody on the lead → an admin's 👤 My Schedule and the personal "My schedule" list (_gcBidDates) show it — by role, never by name;
 //   · an estimator's personal list: a commercial lead he is on, never a residential one;
 //   · a real schedule entry for the same lead + day → shown once; the date moved → the row moves; the lead closed → gone;
 //   · derived, never saved (no PBS_ / SCHpb rows in the local or cloud schedule);
-//   · the 📅 Schedule to Phone feed (calendar-feed.js) carries it: company feed + the admin's feed, not the estimator's; not doubled.
+//   · the 📅 Schedule to Phone feed (calendar-feed.js) carries it: company feed + the admin's feed; not doubled.
 // Made-up data only.  Usage: node tools/tests/test_PREBIDCAL.mjs <build-dir>   (GC_HARNESS = the offline harness)
 import path from 'path'; import fs from 'fs'; import { pathToFileURL } from 'url'; import { createRequire } from 'module';
 import * as P3 from './lib/slice3/paths.mjs';
@@ -34,8 +34,8 @@ const LEADS = [
   L('LOV', { name: 'Demo Overlook Park Sidewalk Improvements', priority: 5, bidDue: '2027-01-20T14:00', leadExtra: PR('2027-01-07', '14:00', true) }),
   L('LMA', { name: 'Demo Maple Shed', priority: 4, leadExtra: PR('2027-01-11', '09:00', false) }),
   L('LDU', { name: 'Demo Dup Walk', priority: 6, leadExtra: PR('2027-01-12', '10:00', true) }),
-  L('LRS', { name: 'Demo Residential Kitchen', leadKind: 'Residential', source: 'Website', estimator: nm(EST), preBid: '2027-01-14T10:00', preBidLocation: 'Demo house' }),
-  L('LCM', { name: 'Demo Commercial Depot', estimator: nm(EST), preBid: '2027-01-15T10:00', preBidLocation: 'Demo depot' })];
+  L('LRS', { name: 'Demo Residential Kitchen', leadKind: 'Residential', source: 'Website', estimator: nm(EST), preBid: '2027-01-14T10:00', preBidLocation: 'Demo house', description: 'A mandatory pre-bid meeting will be held on site. Attendance is required to bid.' }),
+  L('LCM', { name: 'Demo Commercial Depot', estimator: nm(EST), preBid: '2027-01-15T10:00', preBidLocation: 'Demo depot', description: 'A mandatory pre-bid meeting will be held on site. Attendance is required to bid.' })];
 const SCHED = [
   { id: 'S_REAL_DUP', title: 'Pre-bid walk — Demo Dup Walk', leadId: 'LDU', date: '2027-01-12', time: '10:00', type: 'meeting', scope: 'company', by: nm(O1), assignee: nm(O1) },
   { id: 'S_OWN', title: 'Owner own meeting', date: '2027-01-05', time: '08:00', type: 'meeting', scope: 'company', by: nm(O1), assignee: nm(O1) }];
@@ -66,8 +66,7 @@ try {
     'Overlook (plan room pre-bid, nobody on it, Priority 5): on Everything Jan 7 at 2:00 PM, "⚠ MANDATORY pre-bid"', ov.length ? ov : R.map(r => r.title.split('\n')[0]));
   ok(ov.length === 1 && /2080 Demo Park Ave/.test(ov[0].text + ' ' + ov[0].mapQ), 'the place is on the row (its 📍 Map link)', ov[0]);
   const ma = find(R, /Demo Maple Shed/);
-  ok(ma.length === 1 && jan(ma[0], 11) && !ma[0].tags.includes('mand') && !/MANDATORY/.test(ma[0].text), 'Maple (not mandatory): on Everything too, no MANDATORY flag', ma);
-  ok(ma.length === 1 && ov.length === 1 && ma[0].bg !== ov[0].bg, 'the non-mandatory row is styled quieter than the mandatory one', [ma[0] && ma[0].bg, ov[0] && ov[0].bg]);
+  ok(ma.length === 0, 'Maple (optional pre-bid, Priority 4): NOT on Everything (the owner\'s 12/14 rule — only MANDATORY ones below 10)', ma);
   const du = R.filter(r => /Demo Dup Walk/.test(r.text));
   ok(du.length === 1, 'Dup (a real schedule entry for the same lead + day): shown once', du.map(r => [r.id, r.title]));
   await c.page().screenshot({ path: SHOTS + 'prebidcal_everything.png', fullPage: false });
@@ -131,13 +130,13 @@ try {
   let all = await feed('');
   let E = ev(all), ovE = E.filter(b => /Demo Overlook Park/.test(b));
   ok(ovE.length === 1 && /DTSTART:20270107T140000/.test(ovE[0]) && /MANDATORY pre-bid/i.test(ovE[0]) && /2080 Demo Park Ave/.test(ovE[0]), 'company feed: the mandatory pre-bid, Jan 7 2:00 PM, at its place', ovE);
-  ok(E.filter(b => /Demo Maple Shed/.test(b)).length === 1 && !/MANDATORY/.test(E.find(b => /Demo Maple Shed/.test(b)) || 'MANDATORY'), 'company feed: the optional one too, not marked mandatory');
+  ok(!E.some(b => /Demo Maple Shed/.test(b)), 'company feed: the optional below-10 pre-bid is not added');
   ok(E.filter(b => /Demo Dup Walk/.test(b)).length === 1, 'company feed: the lead with a real entry the same day — once', E.filter(b => /Dup/.test(b)));
   const adm = ev(await feed(nm(O1)));
   ok(adm.filter(b => /Demo Overlook Park/.test(b)).length === 1 && !adm.some(b => /Demo Maple Shed/.test(b)), 'the admin\'s feed: the mandatory pre-bid nobody is on, not the optional one', adm.map(b => (/SUMMARY:(.*)/.exec(b) || [])[1]));
   ok(adm.filter(b => /Demo Dup Walk/.test(b)).length === 1, 'the admin\'s feed: not doubled next to the real entry');
   const est = ev(await feed(nm(EST)));
-  ok(est.some(b => /Demo Commercial Depot/.test(b)) && !est.some(b => /Demo Residential Kitchen|Demo Overlook Park/.test(b)), 'the estimator\'s feed: his commercial lead only', est.map(b => (/SUMMARY:(.*)/.exec(b) || [])[1]));
+  ok(est.some(b => /Demo Commercial Depot/.test(b)) && !est.some(b => /Demo Residential Kitchen|Demo Overlook Park/.test(b)), 'the estimator\'s feed: his commercial lead\'s mandatory pre-bid, never the residential one', est.map(b => (/SUMMARY:(.*)/.exec(b) || [])[1]));
   leads = leads.map(l => l.id === 'LOV' ? Object.assign({}, l, { stage: 'Lost' }) : l);
   ok(!ev(await feed('')).some(b => /Demo Overlook Park/.test(b)), 'the lead closed → off the feed');
   globalThis.fetch = realFetch;

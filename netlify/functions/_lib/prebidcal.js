@@ -5,7 +5,8 @@
 // (index.html, patch PREBIDCAL): DERIVED from the lead list each time the feed is read — nothing is written to the schedule, so the
 // date moved → the event moves, the lead closed → gone, and a re-read never doubles one. One event per lead + meeting day, UID
 // "SCHpb-<leadId>-<date>".
-//   · the company feed (no name): every open lead's pre-bid; MANDATORY ones titled "⚠ MANDATORY pre-bid — <job>";
+//   · MANDATORY pre-bids only (PREBIDCAL2 — an optional one is not on the auto schedule, owner 12/14);
+//   · the company feed (no name): every open lead's MANDATORY pre-bid, titled "⚠ MANDATORY pre-bid — <job>";
 //   · a person's feed: the leads that person is on (PM / estimator / assigned / sales rep / owner) — an estimator only on commercial
 //     leads; a lead nobody is on → the admins' feeds (by role in the staff list, never a name), MANDATORY ones only;
 //   · a real schedule entry for the same lead + pre-bid + day already in that feed (a person's own, or the server's pre-bid row,
@@ -45,6 +46,7 @@ function events(o){
       const date = s(m.at).slice(0, 10), time = /T(\d{2}:\d{2})/.test(m.at) ? s(m.at).slice(11, 16) : '';
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < today) continue;
       const mand = m.mandatory === true;
+      if (!mand) continue;   /* PREBIDCAL2: MANDATORY pre-bids only (the owner's 12/14 rule: optional ones are not on the auto schedule) */
       if (who) {
         const hit = onLead(l).some(n => n.indexOf(who) > -1);
         if (hit) { if (estOnly(users, who) && !commercial(l)) continue; }
