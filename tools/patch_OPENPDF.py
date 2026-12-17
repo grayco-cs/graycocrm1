@@ -15,6 +15,10 @@ In approving, if I'm approving something I should be able to see everything abou
     (tools/zipimport_tail.js, tools/docsuper_part.js): the paper's name opens;
   · 🏗 Bid portal: 📊 All bids "Files", a bid line's "From the bid portal · 📄 …", ⏳ Needs estimator OK; the portal requests'
     files and the automation ideas' files with no link: open.
+  · ✅ Approvals cards other modules add (bid portal, sub COI / W-9, crm@, "Where does this go?", ZIP import, trade reviews, PM picks,
+    lead assignments): each row hands its source record to 🔍 Details (apdtSrc);
+  · the main app (React): a file name drawn as <a download> (change orders, sub bids, a sub's files …) opens (the gc-patch-openpdf
+    click handler); the lead form's plain 📄 plan names and a lead's "📐 Plans & files" (lead drawer) open.
 A tools/*.js copy gets the same edits as its index.html block (and must then equal it). Every anchor must occur exactly once; a
 re-run changes nothing and prints "already patched".
 """
@@ -203,6 +207,59 @@ tools_file('portalreq_tail.js', [
     ("'<span class=\"pdf\">📄 ' + esc(f.name) + '</span>') + '</a>' : '<span>' + esc(f.name) + '</span>'; }).join('')",
      "'<span class=\"pdf\">📄 ' + esc(f.name) + '</span>') + '</a>' : (window.GCOpen ? window.GCOpen.link(f, '📄 ' + s(f.name)) : '<span>' + esc(f.name) + '</span>'); }).join('')   /* patch OPENPDF */"),
 ], 'gc-patch-portalreq')
+
+# ── 7. ✅ Approvals cards other modules add: each hands its source record to 🔍 Details (apdtSrc: a function, so nothing is copied
+#       or saved; Details shows the record's fields and every file in it) — one small edit per module ──
+def src_edit(prefix, var):
+    return (prefix, prefix.replace('{ key:', '{ apdtSrc: function(){ return ' + var + '; } /* patch OPENPDF: 🔍 Details */, key:', 1))
+
+
+REC = [   # (row literal start, the record's variable, the tools copy or None)
+    ("{ key: 'estgive:'", 'l', None),                              # 👤 lead assignment (gc-patch-leads)
+    ("{ key: 'crm:' + x.id, drop", 'x', 'crminbox_tail.js'),        # 📥 crm@ e-mail (gc-patch-crminbox)
+    ("{ key: 'updocs:' + s(d.id), id", 'd', 'updocs_tail.js'),      # 📄 Where does this go?
+    ("{ key: 'st:' + s(it.id)", 'it', None),                        # trade reviews (gc-patch-subtrades)
+    ("{ key: 'pmpick:'", 'it', 'portform_block.js'),                # 👷 PM pick
+    ("{ key: 'bp:su:' + s(b.id), id", 'b', None),                   # 🔨 bid portal sign-up (gc-patch-bpappr)
+    ("{ key: 'bp:same:' + it.key", 'it', None),                     # 🔗 Same sub?
+    ("{ key: 'bp:pr:' + s(j.id), id", 'j', None),                   # 📩 plan / info request
+    ("{ key: 'bp:mr:' + s(x.id), id", 'x', 'bidsite3_block.html'),  # 🧱 material request
+    ("{ key: 'bp:ra:' + s(x.id), id", 'x', None),                   # 🔁 new account request (gc-patch-subreacct)
+    ("{ key: 'coi:' + it.id, id", 'it', 'coiappr_block.html'),      # 🛡 sub COI / W-9
+    ("{ key: 'bp:ready:'", 'd', 'pplogin_block.html'),              # 📢 ready to post
+    ("{ key: 'zipimp:'", 'it', 'zipimport_tail.js'),                # 📦 ZIP files to place
+]
+for prefix, var, tf in REC:
+    old, new = src_edit(prefix, var)
+    src, c = edit(src, old, new, 'apdtSrc ' + prefix)
+    if c: changed.append('apdtSrc ' + prefix.split("'")[1])
+    if tf:   # the tools copy gets the very same edit (several of these copies were already behind their blocks before this patch)
+        fp = os.path.join(HERE, tf)
+        t0 = open(fp, encoding='utf-8').read()
+        t1, c = edit(t0, old, new, tf)
+        if c and is_repo:
+            open(fp, 'w', encoding='utf-8').write(t1); changed.append(tf)
+        assert new in t1, tf
+# crm@ cards are drawn by crmappr-ui.js (a file next to index.html) when it is loaded
+if is_repo:
+    fp = os.path.join(HERE, '..', 'crmappr-ui.js')
+    t0 = open(fp, encoding='utf-8').read()
+    t1, c = edit(t0, *src_edit("{ key: 'crm:' + x.id, drop", 'x'), what='crmappr-ui.js')
+    if c:
+        open(fp, 'w', encoding='utf-8').write(t1); changed.append('crmappr-ui.js')
+
+# ── 8. the main app: a lead's 📄 plan names (plain text in the lead form) open; the <a download> file names are handled by the
+#       gc-patch-openpdf script's click handler ──
+src, c = edit(src, 'e.jsxs("span",{children:["📄 ",M.name]})',
+              'e.jsxs("span",window.GCOpen&&window.GCOpen.has(M)?{"data-gcop":window.GCOpen.reg(M),role:"button",className:"gcop-a",title:"Open "+M.name,style:{cursor:"pointer",textDecoration:"underline"},children:["📄 ",M.name]}:{children:["📄 ",M.name]})/* patch OPENPDF */',
+              'lead plan name')
+if c: changed.append('lead plan names')
+
+# ── 9. 👤 a lead's "📐 Plans & files" (the lead drawer, gc-patch-leads): a tap opens the file (was a straight download) ──
+src, c = edit(src, "if (k === 'file') { var f = plansOf(l).files[+t.getAttribute('data-i')]; if (f && typeof W._gcDownloadRef === 'function') {",
+              "if (k === 'file') { var f = plansOf(l).files[+t.getAttribute('data-i')]; if (f && W.GCOpen && W.GCOpen.has(f)) { W.GCOpen.open(f); return; }   /* patch OPENPDF: the lead's plan opens */\n    if (f && typeof W._gcDownloadRef === 'function') {",
+              'lead drawer plans')
+if c: changed.append('lead drawer plans')
 
 assert src.count(MARK) == 3, src.count(MARK)
 if src == orig and not changed:

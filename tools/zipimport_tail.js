@@ -1937,7 +1937,7 @@ function wrapSet(){
 function rows(sc){
   if (sc && sc.kind && sc.kind !== 'admin' && sc.kind !== 'office') return [];
   return items().map(function(it){
-    return { key: 'zipimp:' + it.b.id, id: it.id, src: 'zipimp', group: 'zipimp', kind: 'zip_import', kindL: 'ZIP files to place', icon: '📦', title: cardTitle(it.b),
+    return { apdtSrc: function(){ return it; } /* patch OPENPDF: 🔍 Details */, key: 'zipimp:' + it.b.id, id: it.id, src: 'zipimp', group: 'zipimp', kind: 'zip_import', kindL: 'ZIP files to place', icon: '📦', title: cardTitle(it.b),
       pid: '', job: cardSub(it.b), pm: '', step: 'admin', waits: 'Admins or the office', since: Date.parse(it.b.at) || 0, clock: '', amount: 0, mine: true, escalated: false, chain: 'no PO / address / job name in the file',
       approve: { l: '📥 Pick the jobs', f: function(){ openPlace(it.b.id); } }, open: null, doc: null, edit: null, drop: 'td:' + it.id };
   });

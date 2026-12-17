@@ -8,6 +8,12 @@
 //      "🧾 Invoice PDF" is there too; no QuickBooks wording; no navy; no pop-ups.
 //   3. phone (390 px): the same Details; the PDF opens full screen with ✕ Close and ⬇️ Download; no sideways scroll.
 //   4. by role: a sub / customer role gets no Details; GCOpen.link on a record with no file is plain text.
+//   5. ✅ Approvals cards other modules add (bid portal sign-ups / same sub? / plan requests / material requests / new account requests /
+//      ready to post, sub COI / W-9, "Where does this go?", ZIP files to place, crm@ e-mails, trade reviews, PM picks, lead
+//      assignments): each row hands its record to 🔍 Details (apdtSrc); Details shows the record's fields and its files as links;
+//      a real "📄 Where does this go?" card end to end (Details → the file opens).
+//   6. the main app's screens: the Change Orders page and a job's "COs" tab — a CO's file name opens in the viewer instead of
+//      downloading (a file saved with its bytes and a stored one with none in the link); a lead's "📐 Plans & files" plan opens; phone: full screen.
 // Made-up data only; nothing leaves the machine. Screenshots → GC_SHOTS (default the temp dir's gc-shots/openpdf).
 import { pathToFileURL } from 'url';
 import path from 'path';
@@ -26,6 +32,7 @@ const H = await import(pathToFileURL(HARNESS).href);
   const b0 = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] }); const proto = Object.getPrototypeOf(b0); await b0.close();
   if (!proto.__dsf2) { const orig = proto.newContext; proto.newContext = function(o){ return orig.call(this, Object.assign({ deviceScaleFactor: 2 }, o || {})); }; proto.__dsf2 = true; }
 }
+const SRC_PLAN = () => fs.readFileSync(path.join(build, 'index.html'), 'utf8').includes('e.jsxs("span",window.GCOpen&&window.GCOpen.has(M)?{"data-gcop":window.GCOpen.reg(M)');
 const acct = name => Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].name === name);
 const NICK = acct('Nick Gray'), PM = acct('Demo PM');
 const ago = d => new Date(Date.now() - d * 864e5).toISOString();
@@ -38,7 +45,10 @@ H.cset('projects', [{ id: 'P1', name: 'Sample Center - Des Arc', client: 'Sample
 H.cset('projectDocs', [
   { id: 'u1', pid: 'P1', name: N.un, cat: 'Contracts', ref: REFX('1'), hash: '1'.repeat(64), size: 2100, type: 'application/pdf', uploadedAt: ago(10), uploaded: ago(10).slice(0, 10), docArchived: true, archivedAt: ago(1), signedReplacedBy: 'sg1', signedReplacedAt: ago(1), signedReplacedHow: 'upload', portalShare: false },
   { id: 'sg1', pid: 'P1', name: N.sg, cat: 'Contracts', ref: REFX('2'), hash: '2'.repeat(64), size: 2300, type: 'application/pdf', uploadedAt: ago(1), uploaded: ago(1).slice(0, 10), signedCopy: true, portalShare: true }]);
-H.cset('schedule', []); H.cset('leads', []); H.cset('gc_sign_requests', []);
+H.cset('schedule', []); H.cset('gc_sign_requests', []);
+const N2 = { co: 'CO_Exit_Door_Sample.pdf', coRef: 'CO_Stored_Drawing_Sample.pdf', plan: 'Lead_Plans_Sample.pdf', ud: 'Unsorted_Scan_Sample.pdf' };
+const DATAPDF = () => 'data:application/pdf;base64,' + PDF64;
+H.cset('leads', [{ id: 'L1', name: 'Sample Clinic Remodel', title: 'Sample Clinic Remodel', status: 'Bidding', stage: 'Bidding', client: 'Sample Clinic', createdAt: ago(3), updatedAt: ago(1), files: [{ name: N2.plan, ref: REFX('f'), type: 'application/pdf', size: 2048 }] }]);
 H.cset('invs', [{ id: 'INV9', pid: 'P1', type: 'client', drawType: 'Progress', invNum: 'T200-2', amt: 2500, status: 'sent', date: ago(1).slice(0, 10), createdAt: ago(1),
   lines: [{ desc: 'Drywall hang and finish', qty: 2, rate: 1000, amount: 2000 }, { desc: 'Paint touch-up', qty: 1, rate: 500, amount: 500 }] }]);
 H.cset('gc_approval_queue', JSON.stringify([{ id: 'OP1', kind: 'invoice', title: '🧾 Invoice T200-2 — Sample Center - Des Arc', jobId: 'P1', jobName: 'Sample Center - Des Arc', pm: 'Demo PM', channel: 'email',
@@ -50,6 +60,10 @@ function pdf(text){
   return Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n4 0 obj<</Length ' + st.length + '>>\nstream\n' + st + '\nendstream\nendobj\n5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n', 'latin1');
 }
 const PDF64 = pdf('Sample paper - made-up data').toString('base64');
+H.cset('cos', [{ id: 'CO1', pid: 'P1', desc: 'Add an exit door (sample)', amt: 1200, status: 'pending', date: ago(1).slice(0, 10), createdAt: ago(1),
+  files: [{ name: N2.co, data: 'data:application/pdf;base64,' + PDF64 }, { name: N2.coRef, ref: REFX('e'), type: 'application/pdf' }] }]);
+{ const pd = H.cget('projectDocs') || []; pd.push({ id: 'ud1', pid: '', name: N2.ud, cat: '', ref: REFX('d'), hash: 'd'.repeat(64), size: 1900, type: 'application/pdf', uploadedAt: ago(0.3), uploaded: ago(0.3).slice(0, 10),
+  upReview: { status: 'waiting', by: 'Demo PM', at: ago(0.3), kind: 'drawing', guess: { label: 'Roof - Sample', why: 'the file name', dest: 'P2' } } }); H.cset('projectDocs', pd); }
 const OPEN = [];
 async function computer(email, who, mobile){
   const c = await H.computer(who, { build, mobile: !!mobile }); OPEN.push(c);
@@ -162,6 +176,105 @@ try {
     return { staff: /Details/.test(r0), sub: r1, plain: window.GCOpen.link({ name: 'Nothing.pdf' }, 'Nothing.pdf') }; });
   ok(rl && rl.staff && rl.sub === '' && !/data-gcop=/.test(rl.plain), 'by role: staff get Details, a sub role does not; a record with no file stays plain text', rl);
 
+  /* ══ 5. ✅ Approvals cards from other modules ══ */
+  console.log('5. ✅ Approvals — the cards other modules add');
+  { const SRC = fs.readFileSync(path.join(build, 'index.html'), 'utf8'), CRMUI = fs.readFileSync(path.join(build, 'crmappr-ui.js'), 'utf8');
+    const KINDS = [['lead assignment', "{ key: 'estgive:'", 'l'], ['crm@ e-mail', "{ key: 'crm:' + x.id, drop", 'x'], ['Where does this go?', "{ key: 'updocs:' + s(d.id), id", 'd'],
+      ['trade review', "{ key: 'st:' + s(it.id)", 'it'], ['PM pick', "{ key: 'pmpick:'", 'it'], ['bid portal sign-up', "{ key: 'bp:su:' + s(b.id), id", 'b'], ['Same sub?', "{ key: 'bp:same:' + it.key", 'it'],
+      ['plan / info request', "{ key: 'bp:pr:' + s(j.id), id", 'j'], ['material request', "{ key: 'bp:mr:' + s(x.id), id", 'x'], ['new account request', "{ key: 'bp:ra:' + s(x.id), id", 'x'],
+      ['sub COI / W-9', "{ key: 'coi:' + it.id, id", 'it'], ['ready to post', "{ key: 'bp:ready:'", 'd'], ['ZIP files to place', "{ key: 'zipimp:'", 'it']];
+    for (const [nm, pre, v] of KINDS) {
+      const want = pre.replace('{ key:', '{ apdtSrc: function(){ return ' + v + '; } /* patch OPENPDF: 🔍 Details */, key:');
+      ok(SRC.split(want).length === 2 && SRC.split(pre).length === 1 && (nm !== 'crm@ e-mail' || CRMUI.includes(want)), 'the "' + nm + '" card hands its record to 🔍 Details', { n: SRC.split(want).length - 1, old: SRC.split(pre).length - 1 });
+    }
+    /* each kind's Details: the record's fields and its files (made-up records shaped like each module's) */
+    const per = await a.ev(pdf64 => {
+      const D = window._gcApprDetails; if (!D || !D.panel) return null;
+      const file = n => ({ name: n, data: 'data:application/pdf;base64,' + pdf64 });
+      const K = [['estgive:L1', 'Lead assignment', { name: 'Sample Clinic Remodel', estGive: { name: 'Demo PM', by: 'Office', at: '2026-12-10T15:00:00Z' }, plans: [file('Lead_Give_Plans.pdf')] }],
+        ['crm:M1', 'Sent to CRM (crm@)', { from: 'sender@example.test', subject: 'Sample drawings', at: '2026-12-11T15:00:00Z', attachments: [file('Crm_Mail_Drawing.pdf')] }],
+        ['updocs:D1', 'Where does this go?', { name: 'Updocs_Scan.pdf', ref: 'sb:crm-files/' + 'a'.repeat(64) + '.pdf', upReview: { by: 'Demo PM', kind: 'drawing' } }],
+        ['st:T1', 'Trade review', { company: 'Sample Electric', trade: 'Electrical', note: 'Wants to add Low voltage', files: [file('Trade_License.pdf')] }],
+        ['pmpick:P:P1', 'PM pick', { kind: 'P', id: 'P1', p: { pm: 'Demo PM', byRole: 'Estimator', why: 'knows the site' } }],
+        ['bp:su:B1', 'New sub sign-up', { company: 'Sample Framing LLC', email: 'framer@example.test', trades: ['Framing'], papers: { w9: file('Signup_W9.pdf') } }],
+        ['bp:same:S1', 'Same sub?', { x: { company: 'Sample Framing', email: 'framer@example.test' }, cands: [{ name: 'Sample Framing LLC', why: 'same e-mail' }] }],
+        ['bp:pr:J1', 'Plan / info request', { title: 'Sample Bid Job', openReq: 2, plans: [file('Bid_Plans.pdf')] }],
+        ['bp:mr:R1', 'Material request', { userCompany: 'Sample Supply', item: 'Metal studs', qty: 40, files: [file('Material_Quote.pdf')] }],
+        ['bp:ra:A1', 'New account request', { old: { email: 'old@example.test' }, request: { email: 'new@example.test', company: 'Sample Roofing' } }],
+        ['coi:C1', 'Sub COI / W-9 to confirm', { sub: 'Sample Plumbing', kind: 'coi', file: 'Sample_COI.pdf', ref: 'sb:crm-files/' + 'b'.repeat(64) + '.pdf', name: 'Sample_COI.pdf' }],
+        ['bp:ready:Y1', 'Ready to post', { title: 'Sample Bid Job', mode: 'post', files: [file('Ready_Bid_Set.pdf')] }],
+        ['zipimp:Z1', 'ZIP files to place', { id: 'zipimp_Z1', b: { id: 'Z1', by: 'Demo PM', at: '2026-12-12T15:00:00Z', files: [file('Zip_Contract.pdf')] } }]];
+      return K.map(([key, kindL, rec]) => { const h = D.panel({ key, id: key.split(':').pop(), kindL, title: kindL, apdtSrc: () => rec }, { recs: [], files: [] }); const box = document.createElement('div'); box.innerHTML = h;
+        return { key, sec: !!box.querySelector('[data-apdt-rec="' + kindL + '"]'), links: [...box.querySelectorAll('[data-apdt-files] a[data-gcop]')].map(x => x.textContent), t: box.innerText || box.textContent }; });
+    }, PDF64);
+    const EXP = { 'estgive:L1': [/Demo PM/, 'Lead_Give_Plans.pdf'], 'crm:M1': [/Sample drawings/, 'Crm_Mail_Drawing.pdf'], 'updocs:D1': [/drawing/, 'Updocs_Scan.pdf'], 'st:T1': [/Low voltage/, 'Trade_License.pdf'],
+      'pmpick:P:P1': [/knows the site/, null], 'bp:su:B1': [/Sample Framing LLC/, 'Signup_W9.pdf'], 'bp:same:S1': [/same e-mail/, null], 'bp:pr:J1': [/Sample Bid Job/, 'Bid_Plans.pdf'], 'bp:mr:R1': [/Metal studs/, 'Material_Quote.pdf'],
+      'bp:ra:A1': [/new@example\.test/, null], 'coi:C1': [/Sample Plumbing/, 'Sample_COI.pdf'], 'bp:ready:Y1': [/Sample Bid Job/, 'Ready_Bid_Set.pdf'], 'zipimp:Z1': [/Demo PM/, 'Zip_Contract.pdf'] };
+    for (const x of per || [{ key: '(no Details)' }]) { const e = EXP[x.key] || [/^$/, 'x'];
+      ok(x.sec && e[0].test(x.t) && (!e[1] || x.links.some(l => l.indexOf(e[1]) >= 0)) && !/quickbooks/i.test(x.t), 'Details for "' + x.key + '": the record and its files', x.sec === undefined ? x : { sec: x.sec, links: x.links, t: (x.t || '').slice(0, 300) }); }
+    /* end to end: the real "📄 Where does this go?" card */
+    let udk = null;
+    for (let i = 0; i < 3 && !udk; i++) { await toApprovals(a);
+      udk = await H.waitFor(a, () => { const r = [...document.querySelectorAll('.apx-list .apx-row')].find(r => /^updocs:ud1/.test(r.getAttribute('data-k') || '')); return r ? r.getAttribute('data-k') : null; }, null, 10000); }
+    ok(!!udk, 'the "📄 Where does this go?" card is on ✅ Approvals', await a.ev(() => [...document.querySelectorAll('.apx-row')].map(r => r.getAttribute('data-k'))));
+    if (udk) {
+      await a.ev(k => document.querySelector('.apx-list .apx-row[data-k="' + k + '"] [data-apdt-toggle]').click(), udk);
+      const UP = await H.waitFor(a, k => { const p = document.querySelector('.apx-list .apx-row[data-k="' + k + '"] [data-apdt-panel]'); return p ? { t: p.innerText, links: [...p.querySelectorAll('[data-apdt-files] a[data-gcop]')].map(x => x.textContent), rec: !!p.querySelector('[data-apdt-rec="Where does this go?"]') } : null; }, udk, 10000);
+      ok(UP && UP.rec && UP.links.some(x => x.indexOf(N2.ud) >= 0) && /Demo PM/.test(UP.t) && /Roof - Sample/.test(UP.t), '…its 🔍 Details: the document\'s record (who sent it, the CRM\'s guess) and the file as a link', UP && { rec: UP.rec, links: UP.links, t: UP.t.slice(0, 500) });
+      if (UP && UP.links.length) {
+        await a.ev(([k, n]) => [...document.querySelectorAll('.apx-list .apx-row[data-k="' + k + '"] [data-apdt-files] a[data-gcop]')].find(x => x.textContent.indexOf(n) >= 0).click(), [udk, N2.ud]);
+        const vu = await viewer(a); ok(vu && vu.name === N2.ud, '…a tap opens the document', vu); await closeViewer(a);
+      }
+    }
+  }
+
+  /* ══ 6. the main app's screens ══ */
+  console.log('6. the main app — change orders, a lead\'s plans');
+  const coLinks = c => H.waitFor(c, ns => { const L = [...document.querySelectorAll('#root a[download]')].filter(x => ns.includes(x.getAttribute('download'))); return L.length >= 2 ? L.map(x => x.getAttribute('download')) : null; }, [N2.co, N2.coRef], 12000);
+  const clickDl = (c, n) => c.ev(n => { const x = [...document.querySelectorAll('#root a[download]')].find(x => x.getAttribute('download') === n); x.scrollIntoView({ block: 'center' }); x.click(); }, n);
+  for (let i = 0; i < 3; i++) { await a.ev(() => window._setView('changeorders')); if (await coLinks(a)) break; }
+  ok(!!(await coLinks(a)), 'the Change Orders page lists the CO\'s files', await a.ev(() => [...document.querySelectorAll('#root a[download]')].map(x => x.getAttribute('download')).slice(0, 20)));
+  await a.ev(() => { window.__opDl = 0; window.__opDlH = e => { const x = e.target.closest && e.target.closest('a[download]'); if (x && !e.defaultPrevented) window.__opDl++; }; document.addEventListener('click', window.__opDlH); });
+  await clickDl(a, N2.co);
+  const vc = await viewer(a);
+  ok(vc && vc.name === N2.co && vc.mode === 'desk' && await a.ev(() => window.__opDl === 0), 'Change Orders page: a tap on the CO\'s PDF opens it in the viewer (no straight download)', vc);
+  await a.page().screenshot({ path: path.join(SHOTS, '7_desk_co_pdf_open.png') });
+  await closeViewer(a); await H.sleep(300);
+  await clickDl(a, N2.coRef);
+  const vc2 = await viewer(a);
+  ok(vc2 && vc2.name === N2.coRef, '…a stored file (no bytes in the link) opens too', vc2);
+  await closeViewer(a); await H.sleep(300);
+  /* the job's COs tab */
+  for (let i = 0; i < 4; i++) {
+    await a.ev(() => { window._setView('projects'); setTimeout(() => window._navToJob('P1'), 700); });
+    if (await H.waitFor(a, () => [...document.querySelectorAll('main button, #root button')].some(x => /^COs \(/.test(x.textContent.trim())) || null, null, 6000)) break;
+  }
+  await a.ev(() => { const b = [...document.querySelectorAll('main button, #root button')].find(x => /^COs \(/.test(x.textContent.trim())); if (b) b.click(); });
+  ok(!!(await coLinks(a)), 'the job\'s "COs" tab lists the CO\'s files');
+  await clickDl(a, N2.co);
+  const vc3 = await viewer(a);
+  ok(vc3 && vc3.name === N2.co && await a.ev(() => window.__opDl === 0), 'the job\'s "COs" tab: a tap on the CO\'s PDF opens it', vc3);
+  await closeViewer(a); await H.sleep(300);
+  /* a Ctrl-click / a "⬇️ Download" link stays a download (the handler steps aside) */
+  const step = await a.ev(() => { const x = document.createElement('a'); x.href = 'data:application/pdf;base64,JVBERi0xLjQK'; x.download = 'Skip.pdf'; x.textContent = '⬇️ Download'; const r = document.getElementById('root'); r.appendChild(x);
+    let prevented = null; const h = e => { prevented = e.defaultPrevented; e.preventDefault(); }; document.addEventListener('click', h); x.click(); document.removeEventListener('click', h); x.remove(); return prevented; });
+  ok(step === false && await a.ev(() => !document.getElementById('gc-viewer')), 'a "⬇️ Download" link still downloads (not opened)', step);
+  /* a lead's 📄 plan (the main app's lead list / lead form) */
+  /* a lead's "📐 Plans & files" (the lead drawer) */
+  for (let i = 0; i < 3; i++) { await a.ev(() => { window._setView('leads'); setTimeout(() => { try { window._gcLeadsHub.open('L1'); } catch (e) {} }, 900); });
+    if (await H.waitFor(a, n => [...document.querySelectorAll('#gcl-drawer [data-d="file"]')].some(x => x.textContent.indexOf(n) >= 0) || null, N2.plan, 8000)) break; }
+  const lp = await a.ev(n => [...document.querySelectorAll('#gcl-drawer [data-d="file"]')].map(x => x.textContent), N2.plan);
+  ok(lp.some(x => x.indexOf(N2.plan) >= 0), 'the lead drawer\'s "📐 Plans & files" lists the plan', lp);
+  if (lp.length) {
+    await a.ev(() => { window.__opDlRef = 0; const o = window._gcDownloadRef; window.__opDlRefOrig = o; window._gcDownloadRef = function(){ window.__opDlRef++; }; });
+    await a.ev(n => [...document.querySelectorAll('#gcl-drawer [data-d="file"]')].find(x => x.textContent.indexOf(n) >= 0).click(), N2.plan);
+    const vl = await viewer(a); ok(vl && vl.name === N2.plan && await a.ev(() => window.__opDlRef === 0), '…a tap on the lead\'s plan opens it (not a straight download)', vl);
+    await a.page().screenshot({ path: path.join(SHOTS, '9_desk_lead_plan_open.png') });
+    await closeViewer(a); await a.ev(() => { window._gcDownloadRef = window.__opDlRefOrig; });
+  }
+  ok(SRC_PLAN(), 'the old bid-opportunity form\'s plain 📄 plan names are drawn as open links too');
+  await a.ev(() => document.removeEventListener('click', window.__opDlH));
+
   /* ══ 3. phone ══ */
   console.log('3. phone (390 px)');
   const p = await computer(NICK, 'nickphone', true);
@@ -185,6 +298,14 @@ try {
     await closeViewer(p);
     ok(await p.ev(() => !document.getElementById('gc-viewer')), '✕ Close closes it');
   } else ok(false, 'phone: the card is on ✅ Approvals');
+  for (let i = 0; i < 3; i++) { await p.ev(() => window._setView('changeorders')); if (await coLinks(p)) break; }
+  if (await coLinks(p)) {
+    await clickDl(p, N2.co);
+    const vp = await viewer(p);
+    ok(vp && vp.name === N2.co && vp.mode === 'phone' && vp.close === '✕ Close' && vp.dl && vp.full, 'phone: Change Orders — the CO\'s PDF opens full screen with ✕ Close and ⬇️ Download', vp);
+    await p.page().screenshot({ path: path.join(SHOTS, '8_phone_co_pdf_open.png') });
+    await closeViewer(p);
+  } else ok(false, 'phone: the Change Orders page lists the CO\'s files', await p.ev(() => [...document.querySelectorAll('#root a[download]')].map(x => x.getAttribute('download'))));
   const E2 = p.errs.filter(e => !/ResizeObserver|Failed to fetch|NetworkError|net::ERR|Script error/.test(e));
   ok(!E2.length, 'no page errors (phone)', E2);
 } finally { for (const c of OPEN) { try { await c.close(); } catch (e) {} } }

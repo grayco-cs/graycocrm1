@@ -122,8 +122,38 @@ function onClick(e){
   open({ ref: t.getAttribute('data-gcop-ref'), name: t.getAttribute('data-gcop-name') || s(t.textContent).replace(/^[^\w]+/, '') });
 }
 D.addEventListener('click', onClick, true);
+/* the main app's screens (change orders — a job's ✎ Change orders tab and the Change Orders page —, a job's sub bids, a sub's files,
+   a lead's 📄 Plans & Documents …): a file name drawn as <a href=… download=…> opens here instead of downloading straight away
+   (Ctrl / ⌘ / Shift-click still downloads; a "⬇️ Download" link stays a download). A record saved without its bytes in the link
+   (a stored file) is found by its name in the CRM's lists. */
+var RS = { opened: 0 }, DL_TXT = /^\s*(⬇|💾|📥|download\b|save\b)/i;
+function namedFile(name){
+  name = s(name); if (!name) return null;
+  var hit = null, n = 0, c = crm();
+  function walk(v, d){
+    if (hit || !v || typeof v !== 'object' || d > 5 || ++n > 40000) return;
+    if (Array.isArray(v)) { for (var i = 0; i < v.length && !hit; i++) walk(v[i], d + 1); return; }
+    if (s(v.name || v.fileName || v.filename) === name && hasFile(v)) { hit = v; return; }
+    for (var k in v) { if (!hit && Object.prototype.hasOwnProperty.call(v, k) && !/^(users|qb|quickbooks|intuit|realm)/i.test(k)) { var x = v[k]; if (x && typeof x === 'object') walk(x, d + 1); } }
+  }
+  try { walk([c.projects, c.changeOrders, c.subs, c.invoices, c.expenses, arr(W._gcProjectDocs).length ? W._gcProjectDocs : c.projectDocs], 0); } catch (e) {}
+  return hit;
+}
+D.addEventListener('click', function(e){
+  if (e.defaultPrevented || e.button > 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  var a = e.target && e.target.closest ? e.target.closest('a[download]') : null; if (!a) return;
+  if (!a.closest('#root') || a.closest('#gc-viewer') || a.hasAttribute('data-gcop') || a.hasAttribute('data-gc-fdl-dl') || a.hasAttribute('data-gcop-skip')) return;
+  var txt = s(a.textContent); if (DL_TXT.test(txt) || !staff()) return;
+  var name = s(a.getAttribute('download')) || txt.replace(/^[^\w]+/, '') || 'Document', href = s(a.getAttribute('href')), rec = null;
+  if (/^data:/i.test(href)) rec = { name: name, data: href };
+  else if (/^(blob:|https?:)/i.test(href)) rec = { name: name, url: href };
+  else rec = namedFile(name) || (/^sb:/i.test(href) ? { name: name, ref: href } : null);
+  if (!rec || !hasFile(rec)) return;
+  e.preventDefault(); e.stopPropagation();
+  if (open(rec)) RS.opened++;
+}, true);
 W.GCOpen = { open: open, link: link, reg: reg, has: hasFile, norm: norm, doc: docById,
-  state: function(){ return { reg: REG.size, opened: STATS.opened, links: STATS.links, none: STATS.none, last: STATS.last, viewer: !!D.getElementById('gc-viewer') }; } };
+  state: function(){ return { reg: REG.size, opened: STATS.opened, links: STATS.links, none: STATS.none, last: STATS.last, app: RS.opened, viewer: !!D.getElementById('gc-viewer') }; } };
 
 /* ═══ 2. ✅ Approvals — 🔍 Details ═══ */
 var OPEN = {}, ACT = {}, DS = { drawn: 0, opened: 0 };
@@ -227,6 +257,9 @@ function findById(id){
 function panel(r, info){
   info = info || {};
   var recs = arr(info.recs).filter(function(x){ return x && x.rec; });
+  /* a card another module adds (bid portal, sub COI / W-9, crm@, "Where does this go?", ZIP import, trade reviews, PM picks, lead
+     assignments …) hands over its source record: apdtSrc() */
+  try { var sr = typeof r.apdtSrc === 'function' ? r.apdtSrc() : null; if (sr && typeof sr === 'object' && !recs.some(function(x){ return x.rec === sr; })) recs.unshift({ label: s(r.kindL) || 'The record', rec: sr }); } catch (e) { warn(e); }
   if (!recs.length) { var g = findById(r.id); if (g) recs.push(g); }
   var h = '<div class="apdt-p" data-apdt-panel="' + esc(r.key) + '">';
   /* what the card says */

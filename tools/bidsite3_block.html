@@ -59,7 +59,7 @@ function declineAsk(x){
 function rows(sc, now){
   load(false);
   return MR.list.map(function(x){
-    return { key: 'bp:mr:' + s(x.id), id: s(x.id), src: 'bp', group: 'bp', kind: 'bid_matreq', kindL: 'Material request', icon: '🧱',
+    return { apdtSrc: function(){ return x; } /* patch OPENPDF: 🔍 Details */, key: 'bp:mr:' + s(x.id), id: s(x.id), src: 'bp', group: 'bp', kind: 'bid_matreq', kindL: 'Material request', icon: '🧱',
       title: '🧱 ' + s(x.userCompany) + ' asks for ' + what(x) + ' — ' + s(x.jobTitle) + (x.awarded ? ' (awarded)' : ''),
       pid: s(x.crmProjectId), job: s(x.jobTitle), pm: '', step: 'pm', waits: 'the job\'s PM', since: Date.parse(x.at) || 0, clock: '', amount: 0, mine: true, escalated: false,
       chain: 'Why: ' + s(x.reason).slice(0, 160) + (x.crmProjectId ? '' : ' · ⚠ the bid job is not linked to a CRM job'),
