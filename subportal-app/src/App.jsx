@@ -1543,6 +1543,7 @@ function BidApp() {
   /* patch SUBAUTO: the expiry e-mail's link (?go=docs&paper=<type>) opens My Documents on that paper once they are signed in */
   const docsWanted = useRef((() => { try { const q = new URLSearchParams(window.location.search); return q.get('go') === 'docs' ? (q.get('paper') || 'insurance_general') : ''; } catch (e) { return ''; } })());
   useEffect(() => { const ty = docsWanted.current; if (!ty || !user || loading || user.role === 'admin') return; docsWanted.current = ''; setDocOpen(/^(w9|insurance_general|insurance_workers_comp|license)$/.test(ty) ? ty : 'insurance_general'); setActiveJob(null); setView('mySettings'); }, [user, loading]);
+  useEffect(() => { try { if (window._gcFieldWatch) window._gcFieldWatch.set({ app: 'bids', role: !user ? 'signed-out' : (user.role === 'sub' ? 'sub' : (window.__gcBidOwner === true ? 'owner' : 'staff')), view: activeJob ? 'job' : String(view || 'jobs') }); } catch (e) { /* ignore */ } }, [user, view, activeJob]);   /* patch FIELDWATCH: the screen name and the ROLE only (never the job, never the person) */
   useEffect(() => { const id = openWanted.current; if (!id) return; const j = jobs.find(x => x.id === id); if (j) { openWanted.current = ''; setActiveJob(j); }
     else if (!loading && user) { openWanted.current = ''; showToast(t.jobNotFound, 'error'); } }, [jobs, loading, user]);   /* patch LATEBID: a job they may not see (a past-due one they never had) → "not found" */
 

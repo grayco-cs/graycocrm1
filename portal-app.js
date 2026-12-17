@@ -1998,6 +1998,7 @@ function drawJob(){
   if (sec) setTimeout(function(){ var k = jobSecEl(sec) ? sec : sec2; if (k) jumpTo(k); }, 0);
 }
 function openJob(pid, tab, sec){
+  try { if (window._gcFieldWatch) window._gcFieldWatch.set({ view: 'job ' + String(tab || 'overview').replace(/[^a-z]/gi, '') }); } catch (e) {}   /* patch FIELDWATCH: never the job */
   JTAB = tab || 'scope'; JSEC = sec || null;
   return api('p-job', { projectId: pid }).then(function(r){ JOB = r; TAB = 'jobs'; window.scrollTo(0, 0); drawJob(); }, function(e){ toast(e.message, true); });
 }
@@ -2024,7 +2025,7 @@ function viewer(f){
 
 /* ── frame ── */
 function markTabs(){ var k = TAB === 'jobs' ? 'home' : TAB; Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function(b){ b.setAttribute('aria-selected', b.getAttribute('data-tab') === k ? 'true' : 'false'); }); }
-function goTab(k){ TAB = k; JOB = null; draw(); window.scrollTo(0, 0); }
+function goTab(k){ TAB = k; JOB = null; draw(); window.scrollTo(0, 0); try { if (window._gcFieldWatch) window._gcFieldWatch.set({ view: k }); } catch (e) {} }   /* patch FIELDWATCH: + the tab name only */
 function draw(){
   if (JOB) return drawJob();
   var main = document.getElementById('main'); main.innerHTML = '';
@@ -2813,6 +2814,7 @@ window.GCPartner = {
   a2hs: true,   /* patch A2HS: portal.html's GCP bar leaves subs to this file */
   start: function(opts){
     session = opts.session; H = opts.host;
+    try { window.__gcFwSub = true; if (window._gcFieldWatch) window._gcFieldWatch.set({ app: 'portal-sub', role: 'sub', view: 'home' }); } catch (e) {}   /* patch FIELDWATCH */
     var saved = ''; try { saved = localStorage.getItem('gc_lang') || ''; } catch (e) {}
     LANG = saved === 'es' || saved === 'en' ? saved : (opts.lang === 'es' ? 'es' : 'en');
     if (H.setLang) H.setLang(LANG);
