@@ -582,7 +582,7 @@ function tick(){
     readNext();
   } catch (e) { warn(e); }
 }
-W._gcApxExtra = arr(W._gcApxExtra); W._gcApxExtra.push(apxRows);
+W._gcApxExtra = Array.isArray(W._gcApxExtra) ? W._gcApxExtra : []; W._gcApxExtra.push(apxRows);   /* patch APXKEEP: the list of other modules' row FUNCTIONS is kept (this block's arr() keeps only objects) */
 W._gcSchedNewest = { tick: tick, post: post, viaAdd: viaAdd, owns: owns, approve: approve, decline: decline, undo: function(d, p){ return undoDoc(d, p, false); }, notSchedule: function(d, p){ return undoDoc(d, p, true); },
   missing: missingAct, tidyPlan: tidyPlan, tidy: tidyRun, tidyUndo: tidyUndo, tidyOpen: tidyOpen, apxRows: apxRows, paint: function(){ paint(true); }, readNext: readNext,
   state: function(){ return { reads: ST.reads, posts: ST.posts, busy: ST.busy, last: ST.last.slice(), log: ST.log.slice(), hist: ST.hist.length, canSee: canSee(), canRead: canRead(), since: SINCE }; } };

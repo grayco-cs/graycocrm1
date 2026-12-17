@@ -321,7 +321,7 @@ function wrapSet(){
   g.__gcln = true; for (var k in f) { try { g[k] = f[k]; } catch (e) {} } W._setView = g; return true;
 }
 [0, 1000, 3000, 8000].forEach(function(ms){ ST(function(){ wrapSet(); addSection(); if (ms === 1000) { fromHash(); try { if (localStorage.getItem('grayco_view') === 'invoices') rankSoon(); } catch (e) {} } }, ms); });
-W._gcApxExtra = arr(W._gcApxExtra); W._gcApxExtra.push(rows);
+W._gcApxExtra = Array.isArray(W._gcApxExtra) ? W._gcApxExtra : []; W._gcApxExtra.push(rows);   /* patch APXKEEP: the list of other modules' row FUNCTIONS is kept (this block's arr() keeps only objects) */
 
 var CSS_DONE = false;
 function css(){
