@@ -225,6 +225,12 @@
 [functions."mkt-trends-scheduled"]
   schedule = "23 14,15 * * 1"
 
+# patch MKTPLAN (netlify/functions/_lib/mktplan.js): every hour at :29 — the 1st → next month's post drafts for the Marketing Manager to pick and an
+# admin to approve; the 3rd → a nudge; marketing To-Dos → admins after 3 days; failed plan posts → the admins' bell; Mondays → ad budget by
+# weekday suggestions; each morning → an admin-approved day-by-day LSA budget. Nothing posts or spends without an admin's approval.
+[functions."mkt-plan-scheduled"]
+  schedule = "29 * * * *"
+
 # patch OFFICEFIX: the schedule is on crm-health-scheduled.js — crm-health.js answers the CRM (a scheduled function
 # cannot be called by its URL in production).
 [functions."crm-health-scheduled"]

@@ -122,7 +122,12 @@ const PHOTO_TOOL = { name: 'tag_photo', description: 'Tags for one construction 
   materials: { type: 'array', items: { type: 'string' }, description: 'visible materials (shingles, OSB decking, synthetic underlayment, ice & water, drywall, vinyl plank …), at most 5' },
   area: { type: 'string', description: 'room or area if obvious (front slope, kitchen, basement …), else empty' },
   moisture_meter: { type: 'boolean' }, equipment: { type: 'boolean', description: 'drying equipment (air movers, dehumidifiers) visible' },
-  confidence: { type: 'number', description: '0 to 1' }
+  confidence: { type: 'number', description: '0 to 1' },
+  /* patch MKTPLAN: marketing quality — only a great, finished, private-safe photo is used in posts */
+  view: { type: 'string', enum: ['exterior', 'interior', 'detail', 'other'], description: 'outside of the building, inside, or a close detail' },
+  sharp: { type: 'boolean', description: 'in focus, not blurry' }, well_lit: { type: 'boolean', description: 'bright enough, not dark or blown out' },
+  faces: { type: 'boolean', description: 'a person\'s face can be recognized' }, house_number_or_plate: { type: 'boolean', description: 'a house number, street sign, mailbox number or a car licence plate can be read' },
+  showcase: { type: 'number', description: '0 to 1: how good this looks as a marketing photo of finished work (clean site, straight, attractive)' }
 }, required: ['stage'] } };
 /* the words the soft photo checklist (patch AUTO7) already listens for */
 function tagWords(t){
@@ -138,7 +143,14 @@ function tagWords(t){
 function cleanTag(raw){
   raw = raw || {}; const st = STAGES.indexOf(low(raw.stage)) >= 0 ? low(raw.stage) : 'other';
   return { stage: st, damage: arr(raw.damage).map(low).filter(d => DAMAGE.indexOf(d) >= 0 && d !== 'none'), materials: arr(raw.materials).map(s).filter(Boolean).slice(0, 5), area: s(raw.area).slice(0, 40),
-    moisture: !!raw.moisture_meter, equipment: !!raw.equipment, conf: Math.max(0, Math.min(1, +raw.confidence || 0.7)) };
+    moisture: !!raw.moisture_meter, equipment: !!raw.equipment, conf: Math.max(0, Math.min(1, +raw.confidence || 0.7)), mk: mkOf(raw) };
+}
+/* patch MKTPLAN: the marketing-quality read (null when the model gave none — an older tag) */
+function mkOf(raw){
+  if (!raw || !['view', 'sharp', 'well_lit', 'faces', 'house_number_or_plate', 'showcase'].some(function(k){ return raw[k] != null; })) return null;
+  const sc = +raw.showcase;
+  return { view: ['exterior', 'interior', 'detail'].indexOf(low(raw.view)) >= 0 ? low(raw.view) : 'other', sharp: raw.sharp !== false, lit: raw.well_lit !== false, faces: raw.faces === true, plates: raw.house_number_or_plate === true,
+    showcase: isFinite(sc) ? Math.max(0, Math.min(1, sc)) : null };
 }
 /* the customer portal only ever sees the stage, and never a damage word */
 const PORTAL_STAGE = { before: 'Before', 'tear-off': 'Tear-off', decking: 'Decking', underlayment: 'Underlayment', 'dry-in': 'Dried in', install: 'In progress', progress: 'In progress', final: 'Finished', punch: 'Final touches' };
