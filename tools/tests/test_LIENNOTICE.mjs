@@ -3,8 +3,9 @@
 // the portal and texted." In the browser, made-up data only (nothing leaves this computer):
 //   A. a PM (whose tab list has no company Invoices page) opens ✅ Approvals → 💸 Past-due ranking on top (0–30 · 31–60 · 61–90 · 90+; job, PM, state, amount) — only his jobs;
 //   B. ✅ Approvals → "📜 Lien notice draft ready — <customer> · $X · N days" (state template, ⏳ deadline not set, blanks);
-//   C. the review sheet: approve is held while [[blanks]] remain; ✋ Not now (note + recheck +7 days); ✅ Approve and send → a two-step
-//      in-page confirm → ONE text, the PDF, the "Notice" document on the job (portalShare); nothing is sent before that tap;
+//   C. the review sheet: approve is held while [[blanks]] remain; ✋ Not now (note + recheck +7 days); ✅ Approve and send →
+//      ONE tap (no second step) → ONE text, the PDF, the "Notice" document on the job (portalShare); nothing is sent before that tap,
+//      and nothing waits on anyone after it (no card, To-Do or 🔔); 📜 by hand from the ranking: "📜 Send now", no card at all;
 //   D. the office sees the ranking (▥ Invoices) but no card; E. an admin: ⚙ Admin → 📜 Lien templates. No alert / confirm / prompt.
 // lien-notice is answered by the real netlify/functions/lien-notice.js + _lib/liennotice.js over in-memory stores.
 // Run with NODE_PATH=/opt/node22/lib/node_modules TZ=America/Chicago (GC_HARNESS=…/harness_N_dsf2.mjs for 2× screenshots).
@@ -40,7 +41,7 @@ H.resetCloud();
 H.cset('users', USERS); H.cset('projects', PROJECTS); H.cset('invs', INVS); H.cset('customers', []); H.cset('leads', []); H.cset('projectDocs', []);
 
 /* the server: in-memory stores */
-let LIST = [], TPL = [], TEXTS = [], PDFS = [], OFFICE_TODOS = [], TODOS = [], CALLS = [];
+let BELLS = [], LIST = [], TPL = [], TEXTS = [], PDFS = [], OFFICE_TODOS = [], TODOS = [], CALLS = [];
 const clone = v => JSON.parse(JSON.stringify(v));
 const deps = () => ({
   now: () => Date.now(), data: async () => ({ projects: PROJECTS, invs: INVS, invoices: [], customers: [], users: USERS }),
@@ -49,7 +50,7 @@ const deps = () => ({
   company: async () => ({ legalName: 'GrayCo Construction Services, LLC', address: '1 Sample Way, Bartlett, TN 38135', phone: '(901) 555-0100', licenses: 'TN #00000 (sample) · AR #00000 (sample) · MS #00000 (sample)' }),
   pmOf: (d, p) => { const u = USERS.find(x => x.name === p.pm); return u ? { name: u.name, email: u.email } : null; },
   isOn: async () => true, todo: async it => { TODOS.push(it); return true; }, officeTodo: async (id, label) => { OFFICE_TODOS.push({ id, label }); return true; },
-  tasksDone: async () => true, bell: async () => ({}), storePdf: async (buf, name) => { PDFS.push({ head: buf.slice(0, 5).toString('latin1'), size: buf.length, name }); return 'sb:crm-files/' + 'b'.repeat(64) + '.pdf'; },
+  tasksDone: async () => true, bell: async (to, o) => { BELLS.push({ to, o }); return {}; }, storePdf: async (buf, name) => { PDFS.push({ head: buf.slice(0, 5).toString('latin1'), size: buf.length, name }); return 'sb:crm-files/' + 'b'.repeat(64) + '.pdf'; },
   portalLink: async pid => 'https://portal.example.test/#t=tok_' + pid, contactOf: (d, p) => ({ phone: String(p.clientPhone || '').replace(/\D/g, '') }),
   bidPhones: async () => ({}), optouts: async () => ({}), consentNo: async () => false, contactOff: async () => false,
   sendText: async (ph, body) => { TEXTS.push({ ph, body }); return { ok: true }; }, jobLog: async () => {}
@@ -68,7 +69,8 @@ const sw = await LN.sweep(deps());
 ok('0a the server sweep drafted the 31+ day invoices only (45, 95, 70 days — not 12, not 30, not paid)', sw.made === 3 && LIST.map(x => x.invId).sort().join() === 'I-AR,I-MS,I-TN', { sw, l: LIST.map(x => x.invId) });
 
 const ready = async (A, n) => { for (let i = 0; i < 3; i++) { const v = await H.waitFor(A, n => !!(window._setView && window._gcLienNotice && window.GCLienCore && window._crm && ((window._crm.invoices || []).length + (window._crm.invs || []).length) >= n && (window._crm.projects || []).length >= 4), n, 45000).catch(() => false); if (v) return true; try { await A.page().reload(); } catch (e) {} await H.sleep(4000); } return false; };
-const openInvoices = (A, v) => A.ev(v => { window._setView(v || 'invoices'); }, v).then(() => H.waitFor(A, () => { const r = document.getElementById('gcln-rank'); return r && r.querySelector('.gcln-bk') ? { rows: [...r.querySelectorAll('[data-gcln-row]')].map(t => ({ id: t.getAttribute('data-gcln-row'), text: t.innerText.replace(/\s+/g, ' ') })), buckets: [...r.querySelectorAll('[data-gcln-f]')].map(b => b.innerText.replace(/\s+/g, ' ')) } : null; }, null, 25000));
+const goView = async (A, v) => { for (let i = 0; i < 3; i++) { try { await A.ev(v => { window._setView(v); }, v); return true; } catch (e) { await H.sleep(5000); await ready(A, 6); } } return false; };   /* the page may reload itself once right after sign-in */
+const openInvoices = (A, v) => goView(A, v || 'invoices').then(() => H.waitFor(A, () => { const r = document.getElementById('gcln-rank'); return r && r.querySelector('.gcln-bk') ? { rows: [...r.querySelectorAll('[data-gcln-row]')].map(t => ({ id: t.getAttribute('data-gcln-row'), text: t.innerText.replace(/\s+/g, ' ') })), buckets: [...r.querySelectorAll('[data-gcln-f]')].map(b => b.innerText.replace(/\s+/g, ' ')) } : null; }, null, 25000));
 const openApprovals = A => A.ev(() => { try { window._gcApprovalsRefresh && window._gcApprovalsRefresh(); } catch (e) {} window._setView('approvals'); });
 const lienRows = A => A.ev(() => [...document.querySelectorAll('#gc-apx-mount .apx-row')].filter(r => /^ln:/.test(r.getAttribute('data-k') || '')).map(r => ({ k: r.getAttribute('data-k'), text: r.innerText.replace(/\s+/g, ' ') })));
 const shot = (A, n) => A.page().screenshot({ path: path.join(SHOTS, n + '.png') }).catch(() => {});
@@ -82,7 +84,7 @@ ok('A1 a PM (no Invoices tab) → ✅ Approvals → 💸 Past-due ranking on top
 ok('A2 oldest first; each row: days, customer · job, PM, state (from the address), amount', rk && rk.rows[0].id === 'I-MS' && /^95 /.test(rowOf('I-MS').text) && /Sample Deck MS/.test(rowOf('I-MS').text) && /Demo PM/.test(rowOf('I-MS').text) && /\bMS\b/.test(rowOf('I-MS').text) && /\$2,200\.00/.test(rowOf('I-MS').text) && /\bTN\b/.test(rowOf('I-TN').text), rk && rk.rows);
 ok('A3 the PM sees only his jobs (the AR job is another PM\'s); not-past-due / paid are not on it; the 30-day one is in 0–30', rk && !rowOf('I-AR') && !rowOf('I-PAID') && rowOf('I-D30') && rowOf('I-NEW') && rk.rows.length === 4, rk && rk.rows.map(r => r.id));
 ok('A4 the draft chip on the 31+ rows', rk && /draft ready/.test(rowOf('I-TN').text) && /draft ready/.test(rowOf('I-MS').text) && !/draft/.test(rowOf('I-D30').text.replace(/draft tomorrow/, '')));
-await shot(P, 'liennotice-ranking-desktop');
+await shot(P, 'liennotice-ranking-desktop-before');
 await P.ev(() => { const b = document.querySelector('[data-gcln-f="b91"]'); b && b.click(); });
 const f91 = await P.ev(() => [...document.querySelectorAll('#gcln-rank [data-gcln-row]')].map(t => t.getAttribute('data-gcln-row')));
 ok('A5 the 90+ button filters the list', f91.join() === 'I-MS', f91);
@@ -117,11 +119,10 @@ await shot(P, 'liennotice-sheet-desktop');
 await P.ev(() => { const t = document.querySelector('#gcln-dlg [data-gcln-text]'); t.value = t.value.replace(/\[\[[^\]]*\]\]/g, '30'); t.dispatchEvent(new Event('input', { bubbles: true })); });
 ok('C4 the PM fills the blanks → ✅ Approve and send is free', await P.ev(() => !document.querySelector('#gcln-dlg [data-gcln-a="approve"]').disabled));
 await P.ev(() => document.querySelector('#gcln-dlg [data-gcln-a="approve"]').click());
-const cf = await H.waitFor(P, () => !!document.querySelector('#gcln-dlg [data-gcln-a="yes"]'), null, 8000);
-ok('C5 a second in-page step ("✅ Yes — approve and send") — still nothing sent', cf && TEXTS.length === 0 && PDFS.length === 0);
-await P.ev(() => document.querySelector('#gcln-dlg [data-gcln-a="yes"]').click());
+const k0 = { t: TODOS.length, b: BELLS.length };
 const sent = await H.waitFor(P, () => { const m = document.querySelector('#gcln-dlg [data-gcln-msg]'); return m && /Sent/.test(m.textContent) ? m.textContent : null; }, null, 30000);
-ok('C6 "✅ Sent — the notice is in the customer\'s portal"', sent && /portal/.test(sent) && /PDF ready/.test(sent), sent);
+ok('C5 one tap IS the send (owner 12/17: no second step, no second approval)', sent && !(await P.ev(() => !!document.querySelector('#gcln-dlg [data-gcln-a="yes"]'))));
+ok('C6 "✅ Sent by you — the notice is in the customer\'s portal"', sent && /portal/.test(sent) && /PDF ready/.test(sent), sent);
 ok('C7 exactly ONE text: "GrayCo: a notice about your past-due balance of $1,500.00 is in your portal: <link>"', TEXTS.length === 1 && TEXTS[0].ph === '9015550101' && TEXTS[0].body === 'GrayCo: a notice about your past-due balance of $1,500.00 is in your portal: https://portal.example.test/#t=tok_P-TN', TEXTS);
 ok('C8 the print-ready PDF was made', PDFS.length === 1 && PDFS[0].head === '%PDF-' && PDFS[0].size > 2000, PDFS);
 const doc = await H.waitFor(P, async () => { const a = typeof window.idbGet === 'function' ? await window.idbGet('projectDocs') : null; const l = Array.isArray(a) ? a : (window._crm.projectDocs || []); const d = l.find(x => /^pdoc_lien_I-TN/.test(x.id)); return d ? { pid: d.pid, cat: d.cat, share: d.portalShare, src: d.source, type: d.type } : null; }, null, 20000);
@@ -131,6 +132,27 @@ const tn = LIST.find(x => x.invId === 'I-TN');
 ok('C10 the server knows it was sent and filed', tn.status === 'sent' && !!tn.docPostedAt && CALLS.filter(c => c.op === 'approve').length === 1, { s: tn.status, p: tn.docPostedAt });
 await P.ev(() => { const c = document.querySelector('#gcln-dlg [data-gcln-close]'); if (c) c.click(); });
 ok('C11 no alert / confirm / prompt; no page errors from this part', !(P.dialogs || []).length && !(P.errs || []).some(e => /gcln|lien/i.test(String(e))), { d: P.dialogs, e: (P.errs || []).slice(0, 3) });
+ok('C12 after the PM\'s send nothing waits on anyone: no new To-Do, no 🔔, the card is gone from ✅ Approvals', TODOS.length === k0.t && BELLS.length === k0.b && !(await lienRows(P)).some(r => r.k === 'ln:ln_I-TN'));
+/* 📜 by hand from the ranking: the 30-day invoice (no system draft) */
+await openApprovals(P); await H.waitFor(P, () => !!document.querySelector('#gcln-rank [data-gcln-make="I-D30"]'), null, 20000);
+const kh = { t: TODOS.length, b: BELLS.length, x: TEXTS.length, p: PDFS.length };
+await P.ev(() => document.querySelector('#gcln-rank [data-gcln-make="I-D30"]').click());
+const hs = await H.waitFor(P, () => { const t = document.querySelector('#gcln-dlg [data-gcln-text]'), a = document.querySelector('#gcln-dlg [data-gcln-a="approve"]'); return t && a ? { btn: a.textContent, nn: !!document.querySelector('#gcln-dlg [data-gcln-a="nn"]'), dee: /Dee Sample/.test(t.value) } : null; }, null, 20000);
+ok('D-H1 the ranking\'s "📜 Lien notice" opens the sheet at once for a 30-day invoice: "📜 Send now", filled from the job', hs && /Send now/.test(hs.btn) && hs.dee && !hs.nn, hs);
+await H.sleep(1500);
+ok('D-H2 making it by hand made no ✅ Approvals card, no To-Do, no 🔔', !(await lienRows(P)).some(r => r.k === 'ln:ln_I-D30') && TODOS.length === kh.t && BELLS.length === kh.b);
+await P.ev(() => { const t = document.querySelector('#gcln-dlg [data-gcln-text]'); t.value = t.value.replace(/\[\[[^\]]*\]\]/g, '30'); t.dispatchEvent(new Event('input', { bubbles: true })); });
+await P.ev(() => document.querySelector('#gcln-dlg [data-gcln-a="approve"]').click());
+const hsent = await H.waitFor(P, () => { const m = document.querySelector('#gcln-dlg [data-gcln-msg]'); return m && /Sent/.test(m.textContent) ? m.textContent : null; }, null, 30000);
+const d30 = LIST.find(x => x.invId === 'I-D30');
+ok('D-H3 one tap sends it at once: ONE text, the PDF, logged as sent by the PM', hsent && TEXTS.length === kh.x + 1 && PDFS.length === kh.p + 1 && d30.status === 'sent' && d30.sentBy === 'Demo PM' && d30.manual === true, { hsent, s: d30 && d30.status });
+await H.sleep(1500);
+ok('D-H4 and nothing after it: no card, no To-Do, no 🔔', !(await lienRows(P)).some(r => /ln_I-D30/.test(r.k)) && TODOS.length === kh.t && BELLS.length === kh.b);
+await P.ev(() => { const c = document.querySelector('#gcln-dlg [data-gcln-close]'); if (c) c.click(); });
+await P.ev(() => window._gcLienNotice.load(true)); await H.sleep(1200);
+await P.ev(() => { const r = document.getElementById('gcln-rank'); r && r.scrollIntoView({ block: 'start' }); });
+ok('D-H5 a sent notice\'s row shows "✅ notice sent" and no second 📜 button', await P.ev(() => { const r = document.querySelector('#gcln-rank [data-gcln-row="I-D30"]'); return !!r && /notice sent/.test(r.innerText) && !r.querySelector('[data-gcln-make],[data-gcln-open]'); }));
+await shot(P, 'liennotice-ranking-desktop');
 await P.close();
 
 /* the PM on a phone */
@@ -180,7 +202,7 @@ for (const [nm, mobile] of [['admin', false], ['adminphone', true]]) {
   ok('E5 no alert / confirm / prompt', !(AD.dialogs || []).length, AD.dialogs);
   await AD.close();
 }
-ok('F1 in all of it: ONE text, ONE PDF — only from the approve tap', TEXTS.length === 1 && PDFS.length === 1);
+ok('F1 in all of it: two texts, two PDFs — only from the two people\'s send taps', TEXTS.length === 2 && PDFS.length === 2);
 
 const pass = R.filter(Boolean).length;
 console.log('\n' + pass + '/' + R.length + ' passed');

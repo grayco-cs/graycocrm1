@@ -123,7 +123,7 @@ ok('6d approve → the portal document "Notice" (portalShare, a CRM-made paper o
 ok('6e exactly ONE text: "GrayCo: a notice about your past-due balance of $X is in your portal: <link>"', TEXTS.length === 1 && TEXTS[0].ph === '9015550101' && TEXTS[0].body === 'GrayCo: a notice about your past-due balance of ' + LC.usd(amt) + ' is in your portal: https://portal.example.test/#t=tok_P-TN' && TEXTS[0].tag === 'customer', TEXTS);
 ok('6f the print-ready PDF was made and stored', PDFS.length === 1 && PDFS[0].head === '%PDF-' && PDFS[0].size > 2000);
 ok('6g the office gets a To-Do to mail it by certified mail (the template says so)', OFFICE.length === 1 && /certified mail/.test(OFFICE[0].label) && OFFICE[0].extra.go.pid === 'P-TN');
-ok('6h everything logged on the job; the draft is "sent"', rec('I-TN').status === 'sent' && rec('I-TN').sentBy === 'Pat Sample' && LOG.some(l => l.pid === 'P-TN' && /approved by Pat Sample/.test(l.text) && /texted/.test(l.text)));
+ok('6h everything logged on the job; the draft is "sent"', rec('I-TN').status === 'sent' && rec('I-TN').sentBy === 'Pat Sample' && LOG.some(l => l.pid === 'P-TN' && /approved and sent by Pat Sample/.test(l.text) && /texted/.test(l.text)));
 const again = await LN.approve(deps(), 'ln_I-TN', PAT, {});
 ok('6i a second approve sends nothing more', !again.ok && again.already && TEXTS.length === 1 && PDFS.length === 1);
 /* two taps at once: only one goes */
@@ -183,6 +183,42 @@ ok('11f switched off → no drafts', off.off === true);
 const src = fs.readFileSync(path.join(ROOT, 'netlify/functions/_lib/liennotice.js'), 'utf8') + fs.readFileSync(path.join(ROOT, 'liennotice-core.js'), 'utf8');
 ok('11g no QuickBooks wording shown, no model names, no names in the rules', !/quickbooks/i.test(src.replace(/\/quickbooks\|\^qb\/i/g, '')) && !/claude|gpt|sonnet|opus/i.test(src) && !/wesley|nick\b/i.test(src));
 
+
+
+/* ════ 13. owner 12/17: "a person sending a document never needs a second approval" ════ */
+NOW = Date.parse('2026-12-17T15:00:00Z'); freshInvs(); LIST = []; TPL = []; TODOS = []; BELLS = []; TEXTS = []; PDFS = []; OFFICE = []; DONE = []; LOG = [];
+const PP = require(path.join(ROOT, 'netlify/functions/_lib/portalpapers.js'));
+const snap = () => ({ t: TODOS.length, b: BELLS.length, o: OFFICE.length, x: TEXTS.length, p: PDFS.length });
+let k0 = snap();
+const mk = await LN.make(deps(), 'I-NOW', PAT);
+ok('13a 📜 by hand from the ranking: the PM makes a notice for a 5-day invoice (not only 31+) — no ✅ Approvals card, no To-Do, no 🔔', mk.ok && mk.item.manual === true && !mk.item.todoId && mk.item.status === 'draft' && snap().t === k0.t && snap().b === k0.b && /Made by hand/.test(mk.item.history[0].what), mk);
+ok('13b the page never draws a card for it (cards = the system\'s drafts only)', /x\.status === 'draft' && x\.canAct && !x\.manual/.test(fs.readFileSync(path.join(ROOT, 'tools/liennotice_ui.js'), 'utf8')));
+ok('13c only the job\'s PM or an admin makes one; not past due → refused', (await LN.make(deps(), 'I-NOW', QUINN)).code === 403 && (await LN.make(deps(), 'I-NOW', OFFICEW)).code === 403 && (await LN.make(deps(), 'I-SOON', PAT)).code === 400 && (await LN.make(deps(), 'I-PAID', ADMIN)).code === 404);
+ok('13d making it twice gives the same notice (one per invoice)', (await LN.make(deps(), 'I-NOW', ADMIN)).item.id === mk.item.id && LIST.filter(x => x.invId === 'I-NOW').length === 1);
+k0 = snap();
+const hs = await LN.approve(deps(), mk.item.id, PAT, { text: 'A plain notice for Alma Sample, no blanks.' });
+const k1 = snap();
+ok('13e its one tap sends at once: portal document + ONE text + the PDF', hs.ok && k1.x === k0.x + 1 && k1.p === k0.p + 1 && hs.doc.portalShare === true, hs.text);
+ok('13f …and nothing waits on anyone after it: no To-Do, no 🔔, no card (the only office item is the paper-copy To-Do the template asks for — not an approval)', k1.t === k0.t && k1.b === k0.b && k1.o - k0.o <= 1 && OFFICE.slice(k0.o).every(t => /^lienmail_/.test(t.id) && /Lien notice sent — mail it/.test(t.label) && !/approve/i.test(t.label)) && !(await LN.view(deps(), PAT)).items.some(x => x.status === 'draft'), OFFICE.slice(k0.o));
+ok('13g logged on the job with who sent it', LOG.some(l => l.pid === 'P-TN' && /sent by hand by Pat Sample/.test(l.text)) && rec('I-NOW').sentBy === 'Pat Sample' && /Sent by hand/.test(rec('I-NOW').history.slice(-1)[0].what));
+ok('13h the portal shows it at once (a CRM-made paper skips the portal gate) and never sends a "new in your portal" e-mail (noNotice)', PP.crmMade('d:' + hs.doc.id, hs.doc) === true && hs.doc.noNotice === true);
+/* the system's own card: its approve also leaves nothing behind */
+const sw13 = await LN.sweep(deps()); k0 = snap();
+const sysId = 'ln_I-MS', mustFill = rec('I-MS').text.replace(/\[\[[^\]]*\]\]/g, 'x');
+const ap13 = await LN.approve(deps(), sysId, QUINN, { text: mustFill });
+const k2 = snap();
+ok('13i the day-31 draft is ONE card for the PM; their ✅ Approve and send sends it and makes no further card / To-Do / 🔔 for anyone', sw13.made >= 1 && ap13.ok && k2.x === k0.x + 1 && k2.t === k0.t && k2.b === k0.b && k2.o - k0.o <= 1 && DONE.some(d => d.ids.includes('liennotice_I-MS')), { sw13, e: ap13.error });
+NOW += 40 * DAY; const tb13 = TODOS.length; await LN.sweep(deps());
+ok('13j weeks later the sweep never brings a card back for a notice a person sent (by hand or approved)', !TODOS.slice(tb13).some(t => /I-NOW|I-MS/.test(t.id)));
+/* a notice opened by hand but NOT sent: on day 31 it becomes the system's one card */
+NOW = Date.parse('2026-12-17T15:00:00Z') + 7 * DAY; LIST = LIST.filter(x => x.invId !== 'I-SOON'); TODOS = TODOS.filter(t => !/I-SOON/.test(t.id));
+const mk2 = await LN.make(deps(), 'I-SOON', ADMIN);
+ok('13k an admin opens one by hand (4 days past due) and closes it without sending — no card', mk2.ok && mk2.item.manual === true && !TODOS.some(t => /I-SOON/.test(t.id)));
+NOW += 27 * DAY; await LN.sweep(deps());
+ok('13l on day 31 it becomes the ONE card for the PM (To-Do + 🔔), not a second notice', rec('I-SOON').manual === false && LIST.filter(x => x.invId === 'I-SOON').length === 1 && TODOS.filter(t => /^liennotice_I-SOON/.test(t.id)).length === 1);
+FN._deps = deps(); FN._auth = async ev => JSON.parse(ev.headers.who);
+const em = await call({ email: 'pat@example.test', name: 'Pat Sample', role: 'Project Manager' }, { op: 'make', invId: 'I-TN' });
+ok('13m lien-notice op "make" through the function: on an invoice that already has the system\'s draft it opens THAT one (never a second notice)', em.code === 200 && em.b.item && em.b.item.id === 'ln_I-TN' && em.b.item.manual !== true && LIST.filter(x => x.invId === 'I-TN').length === 1, em.b.error);
 
 /* ════ 12. the page copy and the patch ════ */
 const HTML = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');

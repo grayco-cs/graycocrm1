@@ -65,6 +65,21 @@ function rank(){
   var c = crm();
   return L.rank({ projects: c.projects, invs: c.invs, invoices: c.invoices, customers: c.customers }, today(), w);
 }
+/* 📜 by hand from the ranking (the job's PM or an admin — the office only looks) */
+function handBtn(r){
+  var w = who(); if (!w || w.kind === 'office') return '';
+  var x = arr(S.v && S.v.items).filter(function(y){ return s(y.invId) === s(r.invId); })[0];
+  if (x && (x.status === 'draft' || x.status === 'notnow') && x.canAct) return ' <button type="button" class="gcln-x go" data-gcln-open="' + esc(x.id) + '">📜 Open notice</button>';
+  if (x && (x.status === 'sending' || x.status === 'sent')) return '';   /* already sent — the chip says so; never a second notice by a stray tap */
+  return ' <button type="button" class="gcln-x go" data-gcln-make="' + esc(r.invId) + '">📜 Lien notice</button>';
+}
+function makeByHand(invId, btn){
+  if (btn) { btn.disabled = true; btn.textContent = 'Making…'; }
+  return call({ op: 'make', invId: invId }).then(function(o){
+    if (!(o && o.ok && o.item)) { if (btn) { btn.disabled = false; btn.textContent = '📜 Lien notice'; } toast(s(o && o.error) || 'Could not make the notice.'); return o; }
+    return load(true).then(function(){ open(o.item.id); return o; });
+  });
+}
 function draftChip(r){
   var x = arr(S.v && S.v.items).filter(function(y){ return s(y.invId) === s(r.invId); })[0];
   if (x && x.status === 'draft') return '<span class="gcln-chip am">📜 draft ready</span>';
@@ -82,7 +97,7 @@ function rankHtml(){
   rows.slice(0, 200).forEach(function(r){
     h += '<div class="gcln-tr" role="row" data-gcln-row="' + esc(r.invId) + '"><div class="gcln-td"><b class="gcln-d ' + (r.days > 90 ? 'red' : r.days > 30 ? 'am' : '') + '">' + r.days + '</b></div><div class="gcln-td"><b>' + esc(r.customer || '—') + '</b><div class="gcln-m">' + esc(r.job) + '</div></div>'
       + '<div class="gcln-td">' + esc(r.pm || '—') + '</div><div class="gcln-td">' + esc(r.state || '—') + '</div><div class="gcln-td">#' + esc(r.number) + '<div class="gcln-m">due ' + esc(r.due) + '</div></div><div class="gcln-td r"><b>' + esc(LC().usd(r.amount)) + '</b></div>'
-      + '<div class="gcln-td">' + draftChip(r) + (r.pid ? ' <button type="button" class="gcln-x" data-gcln-job="' + esc(r.pid) + '">Open job</button>' : '') + '</div></div>';
+      + '<div class="gcln-td">' + draftChip(r) + handBtn(r) + (r.pid ? ' <button type="button" class="gcln-x" data-gcln-job="' + esc(r.pid) + '">Open job</button>' : '') + '</div></div>';
   });
   return h + '</div></div></div>';
 }
@@ -108,7 +123,7 @@ function rankSoon(){ [60, 400, 1500].forEach(function(ms){ ST(function(){ try { 
 function rows(sc){
   if (!who()) return [];
   if (!S.v && !S.busy) load(false);
-  return arr(S.v && S.v.items).filter(function(x){ return x.status === 'draft' && x.canAct; }).map(function(x){
+  return arr(S.v && S.v.items).filter(function(x){ return x.status === 'draft' && x.canAct && !x.manual; }).map(function(x){
     var mine = sc && sc.kind === 'admin' ? !s(x.pmEmail) : true;
     return { key: 'ln:' + x.id, id: x.id, src: 'lien', group: 'other', kind: 'lien_notice', kindL: 'Lien notice', icon: '📜',
       title: 'Lien notice draft ready — ' + (s(x.customer) || 'customer') + ' · ' + LC().usd(x.amount) + ' · ' + x.days + ' days', pid: s(x.pid), job: s(x.job), pm: s(x.pm), step: 'pm',
@@ -159,8 +174,9 @@ function paintDlg(){
       + '<div class="gcln-row"><button type="button" class="gcln-btn go" data-gcln-a="nnsave">✋ Save — bring it back then</button><button type="button" class="gcln-btn" data-gcln-a="nnx">Cancel</button></div></div>';
     else if (S.conf[id]) h += '<div class="gcln-conf"><b>Approve and send?</b><div>This puts the notice in ' + esc(x.customer || 'the customer') + '’s portal as a document (“Notice”), sends ONE text (“GrayCo: a notice about your past-due balance of ' + esc(LC().usd(x.amount)) + ' is in your portal: …” — never to a commercial job or bid number, quiet hours apply) and makes the print-ready PDF' + (x.tplMail || x.tplRecord ? ' with a To-Do for the office to ' + (x.tplMail ? 'mail it' : '') + (x.tplMail && x.tplRecord ? ' / ' : '') + (x.tplRecord ? 'record it' : '') : '') + '. The CRM never files or records anything.</div>'
       + '<div class="gcln-row"><button type="button" class="gcln-btn go" data-gcln-a="yes">✅ Yes — approve and send</button><button type="button" class="gcln-btn" data-gcln-a="no">Cancel</button></div></div>';
-    else h += '<div class="gcln-row"><button type="button" class="gcln-btn go" data-gcln-a="approve"' + (bl.length || !open_ ? ' disabled title="Fill the [[ ]] blanks first"' : '') + '>✅ Approve and send</button>'
-      + '<button type="button" class="gcln-btn" data-gcln-a="save">💾 Save my edits</button><button type="button" class="gcln-btn" data-gcln-a="nn">✋ Not now (customer says they’ll pay)</button></div>';
+    else h += '<div class="gcln-row"><button type="button" class="gcln-btn go" data-gcln-a="approve"' + (bl.length || !open_ ? ' disabled title="Fill the [[ ]] blanks first"' : '') + '>' + (x.manual ? '📜 Send now' : '✅ Approve and send') + '</button>'
+      + '<button type="button" class="gcln-btn" data-gcln-a="save">💾 Save my edits</button>' + (x.manual ? '' : '<button type="button" class="gcln-btn" data-gcln-a="nn">✋ Not now (customer says they’ll pay)</button>') + '</div>'
+      + '<div class="gcln-m">One tap sends it: the customer’s portal (Documents → Notice), ONE text, the print-ready PDF' + (x.tplMail || x.tplRecord ? ', and the office’s paper-copy To-Do' : '') + '. Nothing else waits on anyone.</div>';
   }
   if (m) h += '<div class="gcln-msg' + (m.bad ? ' bad' : '') + '" data-gcln-msg>' + esc(m.t) + '</div>';
   h += '</div></div>';
@@ -187,7 +203,7 @@ function approve(id){
     delete S.edit[id]; S.conf[id] = false;
     return fileDoc(o.doc).then(function(okd){
       if (okd) call({ op: 'posted', id: id, docId: o.doc.id });
-      return load(true).then(function(){ say(id, '✅ Sent — the notice is in the customer’s portal (Documents → Notice) · ' + s(o.text && o.text.say) + ' · PDF ready' + (o.mailTodo ? ' · the office has a To-Do to mail / record it' : '') + '.'); toast('✅ Lien notice sent'); return o; });
+      return load(true).then(function(){ say(id, '✅ Sent by you — the notice is in the customer’s portal (Documents → Notice) · ' + s(o.text && o.text.say) + ' · PDF ready' + (o.mailTodo ? ' · the office has a To-Do to mail / record it' : '') + '.'); toast('✅ Lien notice sent'); return o; });
     });
   });
 }
@@ -261,6 +277,8 @@ D.addEventListener('click', function(ev){
   var b;
   if ((b = t.closest('[data-gcln-f]'))) { ev.preventDefault(); var f = b.getAttribute('data-gcln-f'); RANK.f = RANK.f === f ? '' : f; mountRank(true); return; }
   if ((b = t.closest('[data-gcln-job]'))) { ev.preventDefault(); var pid = b.getAttribute('data-gcln-job'); try { if (typeof W._gcGoToTaskJob === 'function') { W._gcGoToTaskJob(pid, ''); return; } } catch (e) {} try { localStorage.setItem('grayco_openpid', pid); if (W._setView) W._setView('projects'); } catch (e) {} return; }
+  if ((b = t.closest('[data-gcln-make]'))) { ev.preventDefault(); if (!b.disabled) makeByHand(b.getAttribute('data-gcln-make'), b); return; }
+  if ((b = t.closest('[data-gcln-open]'))) { ev.preventDefault(); var oid = b.getAttribute('data-gcln-open'); load(true).then(function(){ open(oid); }); return; }
   if ((b = t.closest('[data-gcln-close]'))) { ev.preventDefault(); close(); return; }
   if ((b = t.closest('[data-gcln-pdf]'))) { ev.preventDefault(); var x0 = item(b.getAttribute('data-gcln-pdf')); if (x0 && x0.pdfRef) { try { W._gcOpenRef(x0.pdfRef, 'Notice — ' + x0.customer + '.pdf'); } catch (e) { warn(e); } } return; }
   if ((b = t.closest('[data-gcln-a]'))) {
@@ -269,7 +287,7 @@ D.addEventListener('click', function(ev){
     if (a === 'nn') { S.nn[id] = { note: '', recheck: '' }; S.conf[id] = false; paintDlg(); return; }
     if (a === 'nnx') { S.nn[id] = null; paintDlg(); return; }
     if (a === 'nnsave') { var n = D.querySelector('[data-gcln-nn-note]'), dt = D.querySelector('[data-gcln-nn-date]'); return void notNow(id, n ? n.value : '', dt ? dt.value : ''); }
-    if (a === 'approve') { S.conf[id] = true; S.nn[id] = null; paintDlg(); return; }
+    if (a === 'approve') { b.disabled = true; S.nn[id] = null; return void approve(id); }   /* owner 12/17: the person's tap IS the send — no second step, no card */
     if (a === 'no') { S.conf[id] = false; paintDlg(); return; }
     if (a === 'yes') { b.disabled = true; return void approve(id); }
     return;
@@ -313,9 +331,10 @@ function css(){
     + '.gcln-hd{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;margin-bottom:6px}.gcln-hd b{font-size:15px}.gcln-m{color:#55626F;font-size:12.5px;line-height:1.45}'
     + '.gcln-bk{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:4px 0 8px}.gcln-b{border:1px solid #E2DCCD;background:#FBFAF6;border-radius:10px;padding:8px;text-align:left;cursor:pointer;min-height:44px;font:13px Arial;color:#14202E}'
     + '.gcln-b b{display:block;font-size:12.5px}.gcln-b span{font-size:12px;color:#55626F}.gcln-b.am{border-color:#F59E0B;background:#FEF3C7}.gcln-b.red{border-color:#DC2626;background:#FEE2E2}.gcln-b.on{outline:2px solid #D4A017}'
-    + '.gcln-tw{overflow-x:auto}.gcln-t{width:100%;font-size:13px}.gcln-tr{display:grid;grid-template-columns:56px minmax(0,2fr) minmax(0,1fr) 52px minmax(0,1.2fr) minmax(90px,1fr) 230px;gap:0 8px;align-items:start;padding:6px 5px;border-top:1px solid #F1EEE6}.gcln-tr.hd{font-size:11px;color:#55626F;text-transform:uppercase;border-top:0;border-bottom:1px solid #E2DCCD;padding:5px}.gcln-td{min-width:0;line-height:1.35}.gcln-t .r{text-align:right}'
+    + '.gcln-tw{overflow-x:auto}.gcln-t{width:100%;font-size:13px}.gcln-tr{display:grid;grid-template-columns:56px minmax(0,2fr) minmax(0,1fr) 52px minmax(0,1.2fr) minmax(90px,1fr) 300px;gap:0 8px;align-items:start;padding:6px 5px;border-top:1px solid #F1EEE6}.gcln-tr.hd{font-size:11px;color:#55626F;text-transform:uppercase;border-top:0;border-bottom:1px solid #E2DCCD;padding:5px}.gcln-td{min-width:0;line-height:1.35}.gcln-t .r{text-align:right}'
     + '.gcln-d{display:inline-block;min-width:34px;text-align:center;border-radius:7px;padding:2px 6px;background:#F1EEE6}.gcln-d.am{background:#FEF3C7;color:#92400E}.gcln-d.red{background:#FEE2E2;color:#991B1B}'
     + '.gcln-chip{display:inline-block;border-radius:999px;padding:2px 8px;font-size:11.5px;background:#F1EEE6;color:#14202E;margin:1px 0}.gcln-chip.am{background:#FEF3C7;color:#92400E}.gcln-chip.ok{background:#DCFCE7;color:#166534}.gcln-chip.red{background:#FEE2E2;color:#991B1B}'
+    + '.gcln-x.go{background:#15803D;color:#fff;border-color:#15803D}.gcln-x:disabled{opacity:.6}.gcln-tr:not(.hd) .gcln-td:last-child{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-end}'
     + '.gcln-x{border:1px solid #CBD5E1;background:#fff;border-radius:8px;padding:5px 10px;font:600 12.5px Arial;cursor:pointer;min-height:34px;color:#14202E}'
     + '.gcln-card{margin:4px 0;font-size:13px}.gcln-dl{font-size:13px;font-weight:700;color:#14202E;margin:3px 0}.gcln-dl.red{color:#B91C1C}.gcln-dl.grey{color:#6B7280;font-weight:600}'
     + '.gcln-warn{background:#FEF3C7;border:1px solid #F59E0B;color:#7C2D12;border-radius:8px;padding:6px 9px;margin:4px 0;font-size:12.5px}.gcln-warn.soft{background:#FFFBEB;border-color:#FDE68A}'
@@ -334,7 +353,7 @@ function css(){
     + '.gcln-tp{display:flex;flex-direction:column;gap:10px;font:14px Arial,sans-serif;color:#14202E}.gcln-tc{border:1px solid #E2DCCD;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px;background:#fff}'
     + '.gcln-tc label{font-size:13px;display:inline-flex;gap:6px;align-items:center}.gcln-tc input[type=number]{width:80px!important}.gcln-tc input[type=checkbox]{-webkit-appearance:checkbox!important;appearance:auto!important;display:inline-block!important;position:static!important;opacity:1!important;width:18px!important;height:18px!important;min-height:0!important;margin:0!important;padding:0!important;flex:0 0 auto;accent-color:#15803D}.gcln-tc label{min-height:0!important;height:auto!important;margin:0!important;padding:2px 0!important;line-height:1.3}.gcln-tc textarea{font-size:13px!important;line-height:1.45!important;min-height:180px}.gcln-tc input[type=text],.gcln-tc input[type=number]{border:1px solid #CBD5E1;border-radius:7px;padding:6px;font:13px Arial;min-height:36px}'
     + '@media (max-width:760px){.gcln-bk{grid-template-columns:repeat(2,minmax(0,1fr))}.gcln-tr.hd{display:none}.gcln-tr{grid-template-columns:48px minmax(0,1fr) auto;padding:8px 0}.gcln-td:nth-child(1){grid-row:1/span 4}'
-    + '.gcln-td:nth-child(3),.gcln-td:nth-child(4){grid-column:2;font-size:12px;color:#55626F}.gcln-td:nth-child(5){grid-column:2}.gcln-td:nth-child(2){grid-column:2;grid-row:1}.gcln-td:nth-child(3){grid-row:2}.gcln-td:nth-child(4){grid-row:3}.gcln-td:nth-child(5){grid-row:4}.gcln-td:nth-child(6){grid-column:3;grid-row:1}.gcln-td:nth-child(7){grid-column:2/-1;grid-row:5;display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding-top:4px!important}.gcln-td:nth-child(7) .gcln-x{padding:4px 10px}#gcln-dlg{padding:0}.gcln-sh{border-radius:0;min-height:100%}}';
+    + '.gcln-td:nth-child(3),.gcln-td:nth-child(4){grid-column:2;font-size:12px;color:#55626F}.gcln-td:nth-child(5){grid-column:2}.gcln-td:nth-child(2){grid-column:2;grid-row:1}.gcln-td:nth-child(3){grid-row:2}.gcln-td:nth-child(4){grid-row:3}.gcln-td:nth-child(5){grid-row:4}.gcln-td:nth-child(6){grid-column:3;grid-row:1}.gcln-tr:not(.hd) .gcln-td:nth-child(7){grid-column:2/-1;grid-row:5;justify-content:flex-start;display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding-top:4px!important}.gcln-td:nth-child(7) .gcln-x{padding:4px 10px}#gcln-dlg{padding:0}.gcln-sh{border-radius:0;min-height:100%}}';
   (D.head || D.documentElement).appendChild(st);
 }
 

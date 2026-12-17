@@ -1,6 +1,8 @@
 // netlify/functions/lien-notice.js — patch LIENNOTICE (owner 12/17): the 📜 lien notice drafts at 31+ days past due (the work is in
 // _lib/liennotice.js and /liennotice-core.js). Signed in to the CRM (staff) only; gated by ROLE (admin, office, the job's PM), never a name.
 //   POST { op:'list' }                              → the drafts this person may see (+ the state templates, the deadline watch)
+//   POST { op:'make', invId }                       → (the job's PM or an admin) a notice BY HAND for any past-due invoice — no card;
+//                                                     its approve is the send
 //   POST { op:'save', id, text }                    → (the job's PM or an admin) edit the draft
 //   POST { op:'notnow', id, note, recheck }         → (the job's PM or an admin) ✋ Not now — back on the recheck date (default +7 days)
 //   POST { op:'approve', id, text }                 → (the job's PM or an admin) ✅ Approve and send: the PDF, the portal document, ONE text,
@@ -31,6 +33,7 @@ exports.handler = async function(event){
   try {
     switch (s(b.op)) {
       case 'list': return out(await LN.view(D, who));
+      case 'make': return out(await LN.make(D, s(b.invId), who));
       case 'save': return out(await LN.saveText(D, s(b.id), who, b.text));
       case 'notnow': return out(await LN.notNow(D, s(b.id), who, { note: b.note, recheck: b.recheck }));
       case 'approve': return out(await LN.approve(D, s(b.id), who, { text: b.text }));

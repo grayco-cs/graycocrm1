@@ -17,15 +17,22 @@
    - The draft is filled in from the state template, the job and the company settings.
 3. **Approval is required.** Nothing is sent automatically. The PM or an admin opens the card, can edit the text, and then chooses one of two options:
    - **✋ Not now (customer says they'll pay).** Enter a note and a recheck date (the default is 7 days later). On the recheck date the card comes back with a new To-Do.
-   - **✅ Approve and send.** This asks for a second, in-page confirmation. Then it:
+   - **✅ Approve and send.** One tap sends it, with no second step. It:
      - **(a)** posts the notice to the customer portal as a PDF document under **Notice**;
      - **(b)** sends **one** text: "GrayCo: a notice about your past-due balance of $X is in your portal: *link*". Quiet hours, STOP, "declined" and 🔕 all apply. A commercial or GC job, or a phone number that came in on a commercial bid, is **never** texted. Data-entry mode can hold the text too;
-     - **(c)** makes a print-ready PDF. If the state template has "Office mails it by certified mail" or "Office records it" ticked, the office also gets a To-Do to mail or record it.
+     - **(c)** makes a print-ready PDF. If the state template has "Office mails it by certified mail" or "Office records it" ticked, the office also gets a To-Do to mail or record the paper copy. That To-Do is a job to do, not an approval.
    - Approval is blocked while any `[[blank]]` remains in the text.
    - Everything is logged on the job.
    - **The CRM never files or records anything itself.**
-4. **When an invoice is paid**, its draft closes as "paid". The record is archived and kept, not deleted, and the invoice drops off the ranking.
-5. **⏳ Deadline watch.** If an admin enters a state deadline (N days after the last day of work), the card shows a countdown and rings a 🔔 7 days before the deadline, once. If no deadline is entered, the card says **"deadline not set — confirm with attorney"**. The separate per-job tracker in 🧰 Job tools → ⚖️ Liens & waivers (`docs/LIEN-DEADLINES.md`) is unchanged.
+   - **After a person sends, nothing waits on anyone** (owner rule, 12/17: "a person sending a document never needs a second approval"). There is no further ✅ Approvals card, To-Do or 🔔 for anyone. The only exception is the paper-copy To-Do in (c), and only when the template asks for it.
+4. **📜 By hand.** On the ranking, the job's PM or an admin can tap **📜 Lien notice** on any past-due row, at any number of days. The same sheet opens, with a **📜 Send now** button that sends at once (portal, one text, PDF).
+   - It never makes an Approvals card, a To-Do or a 🔔.
+   - The job log records who sent it.
+   - If the invoice already has the system's draft, the button opens that draft. It never makes a second notice.
+   - If a notice opened by hand is closed without sending, it becomes the system's single card once the invoice reaches day 31.
+   - Once a notice is sent, the row shows "✅ notice sent" and the button is gone.
+5. **When an invoice is paid**, its draft closes as "paid". The record is archived and kept, not deleted, and the invoice drops off the ranking.
+6. **⏳ Deadline watch.** If an admin enters a state deadline (N days after the last day of work), the card shows a countdown and rings a 🔔 7 days before the deadline, once. If no deadline is entered, the card says **"deadline not set — confirm with attorney"**. The separate per-job tracker in 🧰 Job tools → ⚖️ Liens & waivers (`docs/LIEN-DEADLINES.md`) is unchanged.
 
 ## The templates (⚙ Admin → 📜 Lien templates)
 

@@ -27,6 +27,9 @@
             applies (pause.js);
          c. the office gets a To-Do to mail it by certified mail and / or record it when the template says so.
        Everything is logged on the job. Nothing is filed or recorded by the CRM.
+     · 📜 BY HAND (make — owner 12/17: "a person sending a document never needs a second approval"): the PM or an admin opens a notice
+       for any past-due invoice from the ranking; its ✅ Approve and send sends at once. After ANY person's send nothing waits on anyone:
+       no ✅ Approvals card, no To-Do, no 🔔 — only the office's paper-copy To-Do (mail / record) when the template says so.
    NOT LEGAL ADVICE: the wording comes from the templates (docs/LIENNOTICE.md lists what to confirm with the attorney).
    ========================================================================== */
 'use strict';
@@ -63,10 +66,7 @@ async function sweep(deps){
     const p = LC.jobOf(data, r); if (!p || LC.historyJob(p) || lost(p)) return;
     live[s(r.id)] = 1;
     if (!LC.draftDue(days)) return;
-    const st = LC.stateOf(p), tpl = LC.templateFor(st, saved), f = LC.fieldsFor(data, p, r, company, today), pm = pmOf(deps, data, p);
-    want[idOf(r.id)] = { id: idOf(r.id), invId: s(r.id), pid: s(p.id), number: LC.numberOf(r), customer: LC.custName(p, r), job: s(p.name), address: s(p.address || p.jobAddress),
-      pm: pm ? pm.name : '', pmEmail: pm ? pm.email : '', state: st, amount: Math.round(bal * 100) / 100, days, due: LC.dueOf(r), tplSource: tpl.source, tplState: st,
-      text: LC.fill(tpl.body, f), dl: LC.deadline(tpl, p, today) };
+    want[idOf(r.id)] = draftOf(deps, data, p, r, saved, company, today);
   });
   const made = [], back = [], paid = [], bells = [];
   await deps.listCas(list => {
@@ -79,6 +79,11 @@ async function sweep(deps){
         const rec = Object.assign({}, w, { status: 'draft', round: 1, todoId: 'liennotice_' + w.invId, createdAt: at, updatedAt: at, history: [] });
         delete rec.dl; hist(rec, at, 'CRM', 'Draft made: ' + w.days + ' days past due (' + (LC.STATES[w.state] || w.state || 'state unknown') + ' template: ' + w.tplSource + ')');
         list.push(rec); made.push(rec); ch = true; return;
+      }
+      if (x.manual && x.status === 'draft') {   /* a person opened one by hand and did not send it: on day 31 it becomes the system's ONE card */
+        x.manual = false; x.todoId = 'liennotice_' + w.invId + (x.round > 1 ? '_' + today : ''); x.updatedAt = at;
+        hist(x, at, 'CRM', 'Draft (opened by hand, not sent) is now ' + w.days + ' days past due — card for the PM');
+        made.push(x); ch = true; return;
       }
       if (x.status === 'notnow' && s(x.recheck) && s(x.recheck) <= today) {
         x.status = 'draft'; x.round = (x.round || 1) + 1; x.todoId = 'liennotice_' + w.invId + '_' + today;
@@ -115,6 +120,14 @@ async function sweep(deps){
   return { made: made.length, back: back.length, paid: paid.length, deadlineBells: bells.length, open: Object.keys(want).length };
 }
 
+/* one invoice's draft as it should be: the state template filled from the job and the company settings */
+function draftOf(deps, data, p, r, saved, company, today){
+  const st = LC.stateOf(p), tpl = LC.templateFor(st, saved), f = LC.fieldsFor(data, p, r, company, today), pm = pmOf(deps, data, p);
+  return { id: idOf(r.id), invId: s(r.id), pid: s(p.id), number: LC.numberOf(r), customer: LC.custName(p, r), job: s(p.name), address: s(p.address || p.jobAddress),
+    pm: pm ? pm.name : '', pmEmail: pm ? pm.email : '', state: st, amount: Math.round(LC.balanceOf(r) * 100) / 100, days: LC.daysPast(r, today), due: LC.dueOf(r), tplSource: tpl.source, tplState: st,
+    text: LC.fill(tpl.body, f), dl: LC.deadline(tpl, p, today) };
+}
+
 /* ── who may act: the job's PM or an admin (by role) ── */
 function mayAct(who, rec, pm){ if (!who) return false; if (who.admin) return true; const e = low(who.email); return !!e && (e === low(rec.pmEmail) || (pm && e === low(pm.email)) || (pm && LC.samePerson(pm.name, who.name))); }
 async function load(deps, id){ const l = arr(await deps.listRead()); return l.find(x => s(x.id) === s(id)) || null; }
@@ -124,6 +137,35 @@ async function context(deps, rec){
   return { data, r, p, pm: p ? pmOf(deps, data, p) : null };
 }
 async function patch(deps, id, fn){ let out = null; const w = await deps.listCas(list => { const x = list.find(y => s(y.id) === s(id)); if (!x) return undefined; const r = fn(x); if (r === false) return undefined; out = JSON.parse(JSON.stringify(x)); return list; }); return w && w.ok === false ? null : out; }
+
+/* ── 📜 a lien notice made BY HAND (owner 12/17: "a person sending a document never needs a second approval"): from the ranking / the
+   invoice, the job's PM or an admin, any unpaid past-due customer invoice (not only 31+). It opens the same sheet; its ✅ Approve and
+   send IS the send — no ✅ Approvals card, no To-Do, no 🔔 for anyone (manual: true). ── */
+async function make(deps, invId, who){
+  const data = await deps.data(), today = central(deps.now()), at = iso(deps.now());
+  const r = LC.listOf(data, ['invs', 'invoices']).find(x => s(x.id) === s(invId));
+  if (!r || !LC.countable(r) || !(LC.balanceOf(r) > 0)) return { ok: false, code: 404, error: 'That invoice is not open (paid, or not a customer invoice).' };
+  const days = LC.daysPast(r, today); if (!(days >= 1)) return { ok: false, code: 400, error: 'That invoice is not past due yet.' };
+  const p = LC.jobOf(data, r); if (!p) return { ok: false, code: 404, error: 'That invoice has no job.' };
+  const pm = pmOf(deps, data, p), id = idOf(r.id);
+  if (!mayAct(who, { pmEmail: pm ? pm.email : '', pm: pm ? pm.name : '' }, pm)) return { ok: false, code: 403, error: 'Only the job\'s PM or an admin makes a lien notice.' };
+  const w = draftOf(deps, data, p, r, arr(await deps.tplRead()), await deps.company(), today); delete w.dl;
+  const by = s(who.name) || low(who.email);
+  let out = null;
+  await deps.listCas(list => {
+    const x = list.find(y => s(y.id) === id);
+    if (x && (OPEN[x.status] || x.status === 'sending')) { out = x; return undefined; }   /* already open (the system's draft or one made by hand) */
+    if (x) {   /* sent before / closed: a new round, by hand */
+      Object.assign(x, w, { status: 'draft', manual: true, round: (x.round || 1) + 1, todoId: '', edited: false, madeBy: by, updatedAt: at });
+      ['sentAt', 'sentBy', 'pdfRef', 'doc', 'docPostedAt', 'docId', 'textSay', 'textBody', 'mailTodo', 'archived', 'closedAt', 'recheck', 'note'].forEach(k => { delete x[k]; });
+      hist(x, at, by, 'Made by hand again (' + w.days + ' days past due)'); out = x; return list;
+    }
+    const rec = Object.assign({}, w, { status: 'draft', manual: true, round: 1, todoId: '', madeBy: by, createdAt: at, updatedAt: at, history: [] });
+    hist(rec, at, by, 'Made by hand: ' + w.days + ' days past due (' + (LC.STATES[w.state] || w.state || 'state unknown') + ' template: ' + w.tplSource + ')');
+    list.push(rec); out = rec; return list;
+  });
+  return out ? { ok: true, item: out } : { ok: false, code: 409, error: 'Could not make it — try again.' };
+}
 
 async function saveText(deps, id, who, text){
   const rec = await load(deps, id); if (!rec) return { ok: false, code: 404, error: 'That notice is not on the list any more.' };
@@ -187,7 +229,7 @@ async function approve(deps, id, who, o){
   if (!pdfRef) { await patch(deps, id, y => { y.status = prev; delete y.sendingAt; delete y.sendingBy; }); return { ok: false, code: 502, error: 'The PDF could not be saved — nothing was sent. Try again.' }; }
   const docName = 'Notice — past-due balance (invoice #' + rec.number + ').pdf';
   const doc = { id: 'pdoc_lien_' + s(rec.invId).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) + '_' + (rec.round || 1), pid: s(rec.pid), name: docName, cat: 'Notice', kind: 'notice', genKind: 'lien_notice', source: 'generated',
-    portalShare: true, ref: pdfRef, type: 'application/pdf', uploaded: today, uploadedAt: at, savedAt: at, updatedAt: at, by: by + ' (approved lien notice)', lienNoticeId: s(rec.id) };
+    portalShare: true, noNotice: true /* the ONE text is the message — no "new in your portal" e-mail */, ref: pdfRef, type: 'application/pdf', uploaded: today, uploadedAt: at, savedAt: at, updatedAt: at, by: by + (rec.manual ? ' (sent lien notice)' : ' (approved lien notice)'), lienNoticeId: s(rec.id) };
   /* the one text */
   let say = '', body = '', held = '';
   const tc = await textCheck(deps, c);
@@ -207,13 +249,13 @@ async function approve(deps, id, who, o){
   if (tpl.mail || tpl.record) {
     const what = [tpl.mail ? 'mail it by certified mail (return receipt)' : '', tpl.record ? 'record it' : ''].filter(Boolean).join(' and ');
     mailTodo = 'lienmail_' + s(rec.id) + '_' + (rec.round || 1);
-    try { await deps.officeTodo(mailTodo, '📬 Lien notice approved — ' + what + ': ' + (rec.customer || 'customer') + ' · ' + LC.usd(rec.amount), (rec.job ? rec.job + ' · ' : '') + 'Approved by ' + by + '. The print-ready PDF is on the job (Documents → ' + docName + '). The CRM never files or records anything — this is for the office to do.',
+    try { await deps.officeTodo(mailTodo, '📬 Lien notice sent — ' + what + ': ' + (rec.customer || 'customer') + ' · ' + LC.usd(rec.amount), (rec.job ? rec.job + ' · ' : '') + 'Sent by ' + by + ' (already approved — this is only the paper copy). The print-ready PDF is on the job (Documents → ' + docName + '). The CRM never files or records anything — this is for the office to do.',
       { kind: 'lien_mail', go: { pid: s(rec.pid) }, pdfRef, prio: 'high', office: true }); } catch (e) { mailTodo = ''; }
   }
   const fin = await patch(deps, id, y => { y.status = 'sent'; y.text = text; y.sentAt = at; y.sentBy = by; y.pdfRef = pdfRef; y.doc = doc; y.textSay = say; y.textBody = body; y.mailTodo = mailTodo; y.updatedAt = at; delete y.sendingAt; delete y.sendingBy;
-    hist(y, at, by, '✅ Approved and sent: portal document · ' + say + ' · PDF' + (mailTodo ? ' · office To-Do to ' + (tpl.mail ? 'mail' : '') + (tpl.mail && tpl.record ? ' / ' : '') + (tpl.record ? 'record' : '') : '')); });
-  try { await deps.tasksDone([s(rec.todoId)], 'approved and sent'); } catch (e) {}
-  try { await deps.jobLog(rec.pid, { id: 'LIEN_SENT_' + rec.id + '_' + (rec.round || 1), text: '📜 Lien notice approved by ' + by + ': in the customer\'s portal (Documents → Notice), ' + say + ', print-ready PDF made' + (mailTodo ? ' (office To-Do to mail / record it)' : '') + '. Invoice #' + rec.number + ' · ' + LC.usd(rec.amount) + ' · ' + rec.days + ' days past due.', by, body }); } catch (e) {}
+    hist(y, at, by, (rec.manual ? '📜 Sent by hand' : '✅ Approved and sent') + ': portal document · ' + say + ' · PDF' + (mailTodo ? ' · office To-Do to ' + (tpl.mail ? 'mail' : '') + (tpl.mail && tpl.record ? ' / ' : '') + (tpl.record ? 'record' : '') : '')); });
+  if (s(rec.todoId)) { try { await deps.tasksDone([s(rec.todoId)], 'approved and sent'); } catch (e) {} }
+  try { await deps.jobLog(rec.pid, { id: 'LIEN_SENT_' + rec.id + '_' + (rec.round || 1), text: '📜 Lien notice ' + (rec.manual ? 'sent by hand by ' : 'approved and sent by ') + by + ': in the customer\'s portal (Documents → Notice), ' + say + ', print-ready PDF made' + (mailTodo ? ' (office To-Do to mail / record it)' : '') + '. Invoice #' + rec.number + ' · ' + LC.usd(rec.amount) + ' · ' + rec.days + ' days past due.', by, body }); } catch (e) {}
   return { ok: true, item: fin, doc, pdfRef, text: { say, body, sent: /^texted/.test(say) }, mailTodo };
 }
 async function docPosted(deps, id, docId){ const at = iso(deps.now()); const x = await patch(deps, id, y => { if (y.status !== 'sent' || y.docPostedAt) return false; y.docPostedAt = at; y.docId = s(docId); }); return { ok: true, item: x }; }
@@ -270,4 +312,4 @@ function realDeps(){
 }
 /* auto-wins.js part */
 async function run(){ return sweep(realDeps()); }
-module.exports = { KEY, TPL_KEY, AUTO_KEY, idOf, title, sweep, saveText, notNow, approve, docPosted, view, templates, saveTemplate, textCheck, mayAct, realDeps, run };
+module.exports = { KEY, TPL_KEY, AUTO_KEY, idOf, title, sweep, make, saveText, notNow, approve, docPosted, view, templates, saveTemplate, textCheck, mayAct, realDeps, run };
