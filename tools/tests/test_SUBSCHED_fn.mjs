@@ -241,6 +241,26 @@ let REQ0, REQM, REQD;
   ok('8 the sub moves the dates → a NEW pending request (the approved range stays until the PM approves the move), the PM is belled again', mv.st === 200 && me.appr === 'approved' && me.start === MON && me.prop && me.prop.est === true && me.prop.start === addDays(MON, 7)
     && bells().filter(x => /\(est\.\)/.test(x.title)).length === 6, { me, n: bells().length });
 }
+/* 9. r267b (button crawler): a customer whose last name is inside the PM's e-mail — "Pat Sample" + pm.sample@… — the e-mail comes back
+   whole (p-home and p-job), while the customer's name is still taken out of the job title */
+{
+  resetPA();
+  const PMX = 'pm.sample@grayco-cs.com';
+  KV.users = USERS.map(u => u.name === 'Sam Biffle' ? Object.assign({}, u, { email: PMX }) : u);
+  KV.projects = KV.projects.map(p => p.id === JOB.id ? Object.assign({}, p, { client: 'Pat Sample', name: 'Sample Kitchen Remodel' }) : p);
+  const h = await sub('p-home', {}), j = await sub('p-job', { projectId: JOB.id });
+  const hj = (h.d.jobs || []).find(x => x.id === JOB.id) || {};
+  const emails = JSON.stringify([h.d, j.d]).match(/[A-Za-z0-9._%+-]+@grayco-cs\.com/g) || [];
+  const pmE = (j.d.pm && j.d.pm.email) || '', hHas = JSON.stringify(h.d).includes(PMX);
+  ok('9 the PM e-mail with the customer\'s last name inside ("pm.sample@grayco-cs.com") comes back whole on p-job and p-home (and nowhere is it turned into an address)',
+    pmE === PMX && hHas && !/pm\.\d/.test(JSON.stringify([h.d, j.d])) && emails.every(e => !/\s/.test(e)), { pm: j.d.pm, hHas, emails });
+  ok('9 …and the customer\'s name is still hidden: the job title is "123 Demo St · Kitchen Remodel", no "Pat Sample" anywhere', hj.name === '123 Demo St · Kitchen Remodel' && j.d.job.name === hj.name && leak([h.d, j.d], ['Pat Sample']).length === 0
+    && !/\bSample\b/.test(JSON.stringify([h.d, j.d]).replace(/pm\.sample@grayco-cs\.com/gi, '')), { title: hj.name, leak: leak([h.d, j.d], ['Pat Sample', 'Sample ']) });
+  const N = require(path.join(BUILD, 'netlify/functions/_lib/subnocust.js'));
+  const L9 = N.list([{ client: 'Pat Sample', address: '77 Sample Ave, Memphis, TN' }]);
+  const o9 = N.scrub({ pm: { name: 'Demo PM', email: PMX, phone: '901-555-0100' }, note: 'mail ' + PMX + ' about Sample', mailto: 'mailto:' + PMX, link: 'tel:9015550100', title: 'Sample roof' }, L9);
+  ok('9 scrub(): e-mail fields, e-mail addresses in text and mailto: / tel: values are never rewritten; the name in a title still is', o9.pm.email === PMX && o9.note === 'mail ' + PMX + ' about 77 Sample Ave' && o9.mailto === 'mailto:' + PMX && o9.link === 'tel:9015550100' && o9.title === '77 Sample Ave roof', o9);
+}
 const n = R.filter(Boolean).length;
 console.log('\nSUBSCHED_fn ' + n + '/' + R.length + ' passed');
 process.exit(n === R.length ? 0 : 1);

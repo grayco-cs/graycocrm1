@@ -3,7 +3,8 @@
      title(p, view, row, sub) → "<address> · <scope>" (the job name with the customer's name taken out, else the sub's trade)
      list(projects, keep)     → [{ re, addr }] for the jobs the sub can open (the customer's full name and last name, 4+ letters); keep = names
                                 never touched (GrayCo staff, the sub's own company / contact: "Sample PM" stays when the customer is "Pat Sample")
-     scrub(out, list)         → the same answer with every such name replaced by that job's address (links / file refs untouched) */
+     scrub(out, list)         → the same answer with every such name replaced by that job's address (links / file refs untouched; e-mail
+                                addresses, mailto: / tel: values and e-mail / phone fields never rewritten — r267b) */
 'use strict';
 function s(v){ return v == null ? '' : String(v).trim(); }
 function esc(v){ return v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
@@ -42,10 +43,12 @@ function list(projects, keep){
   return L;
 }
 const SKIP = { url: 1, ref: 1, href: 1, maps: 1, thumb: 1, thumbRef: 1, f: 1, data: 1, hash: 1, token: 1 };
+const CONTACT_KEY = /email|mail|phone|tel/i;   /* r267b: contact fields (a PM's e-mail, a phone) are never rewritten */
 function scrubStr(v, L){
-  if (!v || /^(https?:|data:|blob:)/i.test(v)) return v;
+  if (!v || /^(https?:|data:|blob:|mailto:|tel:|sms:)/i.test(v)) return v;
   let t = v; const held = [];
   const hold = function(k){ let i = held.indexOf(k); if (i < 0) { i = held.length; held.push(k); } return '\u0002' + i + '\u0003'; };
+  t = t.replace(/[^\s@<>()"',;:]+@[^\s@<>()"',;:]+\.[^\s@<>()"',;:]+/g, function(m){ return hold(m); });   /* r267b: an e-mail address stays whole ("pm.sample@…" when the customer is "Pat Sample") */
   (L.keep || []).forEach(function(k){ if (t.indexOf(k) > -1) t = t.split(k).join(hold(k)); });   /* staff / the sub's own names / every job address stay as they are */
   L.forEach(function(x){ t = t.replace(x.re, function(){ return hold(x.addr); }); x.re.lastIndex = 0; });   /* a name → that job's address (never touched again) */
   if (held.length) t = t.replace(/\u0002(\d+)\u0003/g, function(m, i){ return held[+i]; });
@@ -56,7 +59,7 @@ function scrub(out, L, depth){
   depth = depth || 0; if (depth > 12) return out;
   if (typeof out === 'string') return scrubStr(out, L);
   if (Array.isArray(out)) return out.map(function(x){ return scrub(x, L, depth + 1); });
-  if (out && typeof out === 'object') { const o = {}; Object.keys(out).forEach(function(k){ o[k] = SKIP[k] ? out[k] : scrub(out[k], L, depth + 1); }); return o; }
+  if (out && typeof out === 'object') { const o = {}; Object.keys(out).forEach(function(k){ o[k] = (SKIP[k] || CONTACT_KEY.test(k)) ? out[k] : scrub(out[k], L, depth + 1); }); return o; }
   return out;
 }
 module.exports = { title, list, scrub, names, strip };
