@@ -49,8 +49,9 @@ function sig(str){
 var SKIP_SIG = { _sv: 1 };
 function recJSON(r){
   if (!r || typeof r !== 'object') { try { return JSON.stringify(r); } catch (e) { return String(r); } }
-  if (!('_sv' in r)) { try { return JSON.stringify(r); } catch (e) { return 'x'; } }
-  var o = {}; for (var k in r) if (Object.prototype.hasOwnProperty.call(r, k) && !SKIP_SIG[k]) o[k] = r[k];
+  /* top-level field order does not count: a merged copy of the same record has the same fingerprint */
+  var ks = Object.keys(r).sort(), o = {};
+  for (var i = 0; i < ks.length; i++) if (!SKIP_SIG[ks[i]]) o[ks[i]] = r[ks[i]];
   try { return JSON.stringify(o); } catch (e) { return 'x'; }
 }
 function recSig(r){ return sig(recJSON(r)); }
