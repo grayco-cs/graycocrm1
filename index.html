@@ -69698,14 +69698,15 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
     var taskMap={}; tasks.forEach(function(t){ taskMap[t.id]=t; });
     // ADMIN: add a manual task to her list (from Owner 1/Owner 2)
     var addBtn=ov.querySelector('#_otdAdd');
-    if(addBtn){ addBtn.onclick=function(){
+    if(addBtn){ addBtn.onclick=async function(){   /* patch PMJANNOPOP: async — the task is asked on the page */
       // Owners get the destination picker (office/admin/PM alert). The office admin gets a simple
       // "type your own task" flow that goes straight to her own to-do list.
       var _meU=null; try{ _meU=(window.meUser&&window.meUser())||null; }catch(e){}
       var _amOwner = _meU && String(_meU.payType||'').toLowerCase()==='owner';
       if(_amOwner && window._gcOpenAddTaskDialog){ window._gcOpenAddTaskDialog(function(){ ov.remove(); window._gcOpenOfficeToDo(); }); return; }
-      var label=prompt('Add a task to your to-do list:'); if(!label||!label.trim()) return;
-      var note=prompt('Any detail? (optional)','')||'';
+      var _a2=window._gcAsk2?await window._gcAsk2('Add a task','Add a task to your to-do list:','Any detail? (optional)'):null; if(!_a2) return;   /* patch PMJANNOPOP: were 2 window.prompt() */
+      var label=_a2.a; if(!label||!label.trim()) return;
+      var note=_a2.b||'';
       var who=''; try{ who=(window.meUser&&window.meUser()&&(window.meUser().name||window.meUser().role))||''; }catch(e){}
       var list=[]; try{ list=JSON.parse(localStorage.getItem('gc_office_tasks')||'[]'); }catch(e){}
       var _selfAdd = _meU && !(String(_meU.payType||'').toLowerCase()==='owner');
@@ -69967,9 +69968,10 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
 /* ===== Owner "Add task" for the office To-Do (writes to gc_office_tasks, syncs) ===== */
 (function(){
   'use strict';
-  window._gcOfficeAddTask = function(){
-    var label=prompt('Task for the office to do:'); if(!label||!label.trim()) return;
-    var note=prompt('Any detail? (optional)','')||'';
+  window._gcOfficeAddTask = async function(){   /* patch PMJANNOPOP: were 2 window.prompt() */
+    var _a2=window._gcAsk2?await window._gcAsk2('Task for the office','Task for the office to do:','Any detail? (optional)'):null; if(!_a2) return;
+    var label=_a2.a; if(!label||!label.trim()) return;
+    var note=_a2.b||'';
     var who=''; try{ who=(window.meUser&&window.meUser()&&(window.meUser().name||window.meUser().role))||''; }catch(e){}
     var list=[]; try{ list=JSON.parse(localStorage.getItem('gc_office_tasks')||'[]'); }catch(e){}
     list.push({ id:'T'+Date.now(), label:label.trim(), note:note.trim(), addedBy:who, addedAt:new Date().toISOString(), done:false });
@@ -146542,7 +146544,7 @@ async function openDraw(r){
   }
   paint();
   function pt(ev){ var b = cv.getBoundingClientRect(); return { x: (ev.clientX - b.left) * W / b.width, y: (ev.clientY - b.top) * H / b.height }; }
-  cv.addEventListener('pointerdown', function(ev){ var p = pt(ev); if (tool === 'text') { var t = ''; try { t = prompt('Text on the photo:') || ''; } catch (e) {} if (s(t)) { shapes.push({ t: 'text', x1: p.x, y1: p.y, c: color, text: s(t).slice(0, 60) }); paint(); } return; } cur = { t: tool, x1: p.x, y1: p.y, x2: p.x, y2: p.y, c: color }; try { cv.setPointerCapture(ev.pointerId); } catch (e) {} });
+  cv.addEventListener('pointerdown', function(ev){ var p = pt(ev); if (tool === 'text') { (window._gcSheet ? window._gcSheet({ title: 'Text on the photo', input: { value: '' }, choices: [{ label: 'Add', primary: true }] }) : Promise.resolve(null)).then(function(t){ if (s(t)) { shapes.push({ t: 'text', x1: p.x, y1: p.y, c: color, text: s(t).slice(0, 60) }); paint(); } }); return; }   /* patch PMJANNOPOP: was window.prompt() */ cur = { t: tool, x1: p.x, y1: p.y, x2: p.x, y2: p.y, c: color }; try { cv.setPointerCapture(ev.pointerId); } catch (e) {} });
   cv.addEventListener('pointermove', function(ev){ if (!cur) return; var p = pt(ev); cur.x2 = p.x; cur.y2 = p.y; paint(); });
   cv.addEventListener('pointerup', function(){ if (!cur) return; if (Math.hypot(cur.x2 - cur.x1, cur.y2 - cur.y1) > 3) shapes.push(cur); cur = null; paint(); });
   L.addEventListener('click', function(ev){
@@ -190362,13 +190364,14 @@ function draw360(idOrName, opts){
     if (a === 'call') { logIt('call', '', { outcome: 'called' }); W.location.href = 'tel:' + s(c.phone); }
     else if (a === 'text') { logIt('text', ''); W.location.href = 'sms:' + s(c.phone); }
     else if (a === 'mail') { logIt('email', ''); if (W._gcCompose) W._gcCompose({ to: c.email, customer: name, about: 'customer' }); else W.open('https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(s(c.email)), '_blank');   /* patch REL: Gmail, not mailto */ }
-    else if (a === 'note') { var t = prompt('Note about ' + name + ':'); if (t) logIt('note', t); }
-    else if (a === 'logcall') { var o = prompt('Call with ' + name + ' — what happened? (e.g. "Left voicemail", "Booked estimate Tue")'); if (o) logIt('call', o, { outcome: o.slice(0, 60) }); }
+    else if (a === 'note') { (W._gcSheet ? W._gcSheet({ title: '📝 Note about ' + name, input: { value: '', lines: 3 }, choices: [{ label: 'Save', primary: true }] }) : Promise.resolve(null)).then(function(t){ if (t) logIt('note', t); }); }   /* patch PMJANNOPOP: was window.prompt() */
+    else if (a === 'logcall') { (W._gcSheet ? W._gcSheet({ title: '📞 Call with ' + name, text: 'What happened? (e.g. "Left voicemail", "Booked estimate Tue")', input: { value: '' }, choices: [{ label: 'Save', primary: true }] }) : Promise.resolve(null)).then(function(o){ if (o) logIt('call', o, { outcome: o.slice(0, 60) }); }); }   /* patch PMJANNOPOP: was window.prompt() */
     else if (a === 'newjob') { sh.ov.remove(); try { if (W._setView) W._setView('launchjob'); } catch (x2) {} setTimeout(function(){ try { if (W._gcLaunchPrefill) W._gcLaunchPrefill({ client: name, clientPhone: s(c.phone), clientEmail: s(c.email), address: '', billingAddress: s(c.address) /* patch JOBLOC: type the new job's site */ }); } catch (x3) {} }, 150); }
     else if (a === 'newlead') {
-      var ttl = prompt('New lead for ' + name + ' — what do they need?', ''); if (!ttl) return;
+      (W._gcSheet ? W._gcSheet({ title: '➕ New lead for ' + name, text: 'What do they need?', input: { value: '' }, choices: [{ label: 'Add the lead', primary: true }] }) : Promise.resolve(null)).then(function(ttl){ if (!ttl) return;   /* patch PMJANNOPOP: was window.prompt() */
       var L = { id: uid('LEAD'), name: ttl + ' — ' + name, contactName: name, phone: s(c.phone), email: s(c.email), address: '', billingAddress: s(c.address) /* patch JOBLOC */, source: 'Existing customer', stage: 'New Lead', status: 'new', createdAt: new Date().toISOString(), createdBy: myName(), customerId: s(c.id) };
       try { if (W._setLeads) W._setLeads(function(prev){ return arr(prev).concat([L]); }); toast('Lead added to the Leads tab'); } catch (x4) { toast('Could not add the lead'); }
+      });
     }
     else if (a === 'portal') {
       var open = x.jobs.filter(function(p){ return !isDone(p); })[0] || x.jobs[0];
@@ -193949,7 +193952,7 @@ function bind(hub){
 /* ── actions ──────────────────────────────────────────────────────────────── */
 function moveStage(id, st, reason, extra){   /* patch REOPENLEAD: + extra { portalJob } (the bid portal job a Lost deletes) */
   if (STAGES.indexOf(st) < 0) return Promise.resolve(false);
-  if ((st === 'Lost') && reason == null) { var r = W.prompt('Why was it lost? (price, timing, went with someone else, not bidding…)', ''); if (r == null) { redraw(); return Promise.resolve(false); } reason = r; }
+  if ((st === 'Lost') && reason == null) { return (W._gcSheet ? W._gcSheet({ title: 'Mark it lost', text: 'Why was it lost? (price, timing, went with someone else, not bidding…)', input: { value: '' }, choices: [{ label: 'Mark lost', primary: true }] }) : Promise.resolve(null)).then(function(r){ if (r == null) { redraw(); return false; } return moveStage(id, st, s(r), extra); }); }   /* patch PMJANNOPOP: was window.prompt() */
   var at = nowIso(), RO = W._gcLeadReopen, b0 = null;   /* patch REOPENLEAD: a person moving a lead with Lost marks to an open stage reopens it everywhere */
   try { b0 = rawLeads().filter(function(x){ return x && x.id === id; })[0] || null; b0 = b0 ? JSON.parse(JSON.stringify(b0)) : null; } catch (e) { b0 = null; }
   var reo = !!(RO && b0 && st !== 'Lost' && st !== 'Won' && RO.lostish(b0));
@@ -194464,7 +194467,7 @@ function drawerClick(ev){
   if (/^ll/.test(k) && llClick(l, k, t)) return;   /* the link still opens the phone / Gmail */
   if (k === 'cust') { if (typeof W._gcCustomer360 === 'function') { var who = s(l.customerId || l.clientId || l.client || l.contactName || l.contact || l.name); try { closeDrawer(); W._gcCustomer360(who, { rec: l }); } catch (e) { warn(e); } } return; }
   if (k === 'visit') { if (typeof W._gcVisitNotes === 'function') { try { W._gcVisitNotes('lead', l.id); } catch (e) { warn(e); } } return; }
-  if (k === 'lognote') { var txt = W.prompt('What happened? (a call, a message left, a note)', ''); if (!txt) return; patchLead(l.id, function(x){ logAct(x, 'note', txt); x.notes = (s(x.notes) ? s(x.notes) + '\n' : '') + txt; }).then(function(){ openDrawer(l.id); }); return; }
+  if (k === 'lognote') { (W._gcSheet ? W._gcSheet({ title: '📝 Log a call / note', text: 'What happened? (a call, a message left, a note)', input: { value: '', lines: 3 }, choices: [{ label: 'Save', primary: true }] }) : Promise.resolve(null)).then(function(txt){ txt = s(txt).trim(); if (!txt) return; patchLead(l.id, function(x){ logAct(x, 'note', txt); x.notes = (s(x.notes) ? s(x.notes) + '\n' : '') + txt; }).then(function(){ openDrawer(l.id); }); }); return; }   /* patch PMJANNOPOP: was window.prompt() */
   if (k === 'savedue') {
     var d = D.querySelector('#gcl-drawer [data-d="due"]'), to = D.querySelector('#gcl-drawer [data-d="dueto"]');
     var v = s(d && d.value), comp = s(to && to.value).trim();
@@ -201892,7 +201895,7 @@ function status(force){
 function send(to, text, pid, anyway){
   return j(FN + '?send=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: to, text: text, pid: pid || '', checkQuiet: !anyway }) }).then(function(o){
     /* patch SMSROUTE: after 7 PM the CRM asks before texting (patch CUSTQUIET: 7 PM; the server now queues the text for 7 AM) */
-    if (o && o.quiet && !anyway) { var yes = false; try { yes = W.confirm('It is after 7 PM (or before 7 AM). Texts to customers wait until 7:00 AM. Send it now anyway?'); } catch (e) {} if (yes) return send(to, text, pid, true); }
+    if (o && o.quiet && !anyway) { return (W._gcSheet ? W._gcSheet({ title: 'After 7 PM', text: 'It is after 7 PM (or before 7 AM). Texts to customers wait until 7:00 AM. Send it now anyway?', choices: [{ label: 'Send it now', primary: true }], cancel: 'Wait until 7 AM' }) : Promise.resolve(null)).then(function(yes){ return yes ? send(to, text, pid, true) : o; }); }   /* patch PMJANNOPOP: was window.confirm() */
     if (o && o.ok) { try { delete FROMC[d10(to)]; } catch (e) {} }   /* patch LOCALNUMS: the sticky number may have changed */
     if (o && o.ok && o.message) { try { var l = msgs(); if (!l.some(function(m){ return m && m.id === o.message.id; })) { l.push(o.message); localStorage.setItem('gc_job_messages', JSON.stringify(l)); } } catch (e) {} }
     return o;
@@ -202011,8 +202014,8 @@ function decorateUnsorted(){
     bt.style.cssText = 'padding:6px 10px;border:0;border-radius:6px;background:#0e7490;color:#fff;font-weight:700;cursor:pointer';
     bt.onclick = function(ev){
       ev.preventDefault(); ev.stopPropagation();
-      var tx = prompt('Text ' + tidy(m.smsFrom) + ' from the GrayCo number:', ''); if (!s(tx)) return;
-      send(m.smsFrom, tx, '').then(function(o){ if (o && o.ok) toast('📱 Text sent to ' + tidy(m.smsFrom)); else toast(s(o && o.error) || 'Not sent.', true); });
+      (W._gcSheet ? W._gcSheet({ title: 'Text ' + tidy(m.smsFrom), text: 'From the GrayCo number.', input: { value: '', lines: 3 }, choices: [{ label: '📱 Send', primary: true }] }) : Promise.resolve(null)).then(function(tx){ if (!s(tx)) return;   /* patch PMJANNOPOP: was window.prompt() */
+      send(m.smsFrom, tx, '').then(function(o){ if (o && o.ok) toast('📱 Text sent to ' + tidy(m.smsFrom)); else toast(s(o && o.error) || 'Not sent.', true); }); });
     };
     row.appendChild(bt);
   });
@@ -207309,8 +207312,8 @@ function textLead(l){
   if (paused()) { toast('Data-entry mode is on — nothing is sent to customers.', true); return; }
   var ph = s(owner(l).phone); if (!ph) { toast('No phone on file — find the owner in RoofScout first.', true); return; }
   if (!W._gcTexts || !W._gcTexts.send) { toast('Texting is not set up in the CRM yet.', true); return; }
-  var tx = prompt('Text ' + ph + ' from the GrayCo number:', ''); if (!s(tx)) return;
-  W._gcTexts.send(ph, tx, '').then(function(o){ if (o && o.ok) toast('📱 Text sent.'); else toast(s(o && o.error) || 'Not sent.', true); });
+  (W._gcSheet ? W._gcSheet({ title: 'Text ' + ph, text: 'From the GrayCo number.', input: { value: '', lines: 3 }, choices: [{ label: '📱 Send', primary: true }] }) : Promise.resolve(null)).then(function(tx){ if (!s(tx)) return;   /* patch PMJANNOPOP: was window.prompt() */
+  W._gcTexts.send(ph, tx, '').then(function(o){ if (o && o.ok) toast('📱 Text sent.'); else toast(s(o && o.error) || 'Not sent.', true); }); });
 }
 function emailLead(l){
   if (blocked(l)) { toast('Do-Not-Call / do-not-contact: no e-mail.', true); return; }
@@ -231440,7 +231443,9 @@ function makeProposal(estId, pid){
 }
 function openEditor(id, pid){ try { if (W._gcJumpToEstimates) return W._gcJumpToEstimates(pid || '', id); if (W._gcEST3 && W._gcEST3.open) return W._gcEST3.open(id); } catch (e) { warn(e); } }
 function discardDraft(did, estId){
-  if (!confirm('Discard the unsaved changes? The saved estimate stays as it is.')) return;
+  return (W._gcSheet ? W._gcSheet({ title: 'Discard the changes?', text: 'Discard the unsaved changes? The saved estimate stays as it is.', choices: [{ label: 'Discard', danger: true }], cancel: 'Keep them' }) : Promise.resolve(null)).then(function(yes){ if (yes) discardDraft2(did, estId); });   /* patch PMJANNOPOP: was window.confirm() */
+}
+function discardDraft2(did, estId){
   setEst(did, { _supersededBy: s(estId), lines: [], mats: [], labor: [], discardedAt: nowIso(), discardedBy: meName() });
   try { if (W._gcTombstone) W._gcTombstone('estimates', did); } catch (e) {}
   toast('Unsaved changes discarded.');
@@ -234395,8 +234400,8 @@ function cancelItem(o){
   var P = o.__pmf || {}, x = P.x; if (!x) return;
   if (!canEdit(x)) { err(o, 'Only the office can cancel this one.'); return; }
   var allg = P.grp && P.grp.length > 1 && val(o, 'allg'), ids = allg ? P.grp.map(function(y){ return y.id; }) : [x.id];
-  if (!W.confirm('Cancel ' + (allg ? 'all ' + ids.length + ' days of ' : '') + '“' + s(x.title) + '”? It comes off the schedule for everyone.')) return;
-  saveSched([], ids).then(function(ok){ if (ok) { toast('🗑 Cancelled — off the schedule.'); openSched({}); } });
+  (W._gcSheet ? W._gcSheet({ title: 'Cancel it?', text: 'Cancel ' + (allg ? 'all ' + ids.length + ' days of ' : '') + '“' + s(x.title) + '”? It comes off the schedule for everyone.', choices: [{ label: '🗑 Cancel it', danger: true }], cancel: 'Keep it' }) : Promise.resolve(null)).then(function(yes){ if (!yes) return;   /* patch PMJANNOPOP: was window.confirm() */
+  saveSched([], ids).then(function(ok){ if (ok) { toast('🗑 Cancelled — off the schedule.'); openSched({}); } }); });
 }
 function openItem(id){
   var x = sched().filter(function(y){ return s(y.id) === s(id); })[0]; if (!x) { toast('That item is not on the schedule any more.'); return openSched({}); }
@@ -253456,18 +253461,20 @@ function bigFile(file, job){
   });
 }
 /* 🔗 Add a link (Google Drive, Dropbox, a plan room) */
-function addLink(job){
-  if (!job) return;
-  var url = s(W.prompt('Paste the link (Google Drive, Dropbox, OneDrive, a plan room…).\n\nGoogle Drive: Share → General access → "Anyone with the link" → Viewer, so subs can open it.', ''));
-  if (!url) return;
+function addLink(job){   /* patch PMJANNOPOP: asked on the page (were window.prompt()) → Promise<rec | null> */
+  if (!job) return Promise.resolve(null);
+  return (W._gcSheet ? W._gcSheet({ title: '🔗 Add a link', text: 'Paste the link (Google Drive, Dropbox, OneDrive, a plan room…).\n\nGoogle Drive: Share → General access → "Anyone with the link" → Viewer, so subs can open it.', input: { value: '', placeholder: 'https://…' }, choices: [{ label: 'Next', primary: true }] }) : Promise.resolve(null)).then(function(u0){ return addLink2(job, s(u0)); });
+}
+function addLink2(job, url){
+  if (!url) return null;
   if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
   if (!/^https:\/\/[^\s/]+\.[^\s/]+/i.test(url)) { toast('That does not look like a link.', true); return; }
   var host = ''; try { host = new URL(url).hostname.replace(/^www\./, ''); } catch (e) {}
   var guess = /drive\.google|docs\.google/.test(host) ? 'Plans (Google Drive)' : /dropbox/.test(host) ? 'Plans (Dropbox)' : /sharepoint|onedrive|1drv/.test(host) ? 'Plans (OneDrive)' : 'Plans';
-  var lbl = s(W.prompt('What is this? (e.g. Plans, Specs, Plan room)', guess)); if (lbl === '' && lbl !== guess) lbl = guess;
+  return (W._gcSheet ? W._gcSheet({ title: '🔗 ' + host, text: 'What is this? (e.g. Plans, Specs, Plan room)', input: { value: guess }, choices: [{ label: 'Add the link', primary: true }] }) : Promise.resolve(null)).then(function(l0){ if (l0 == null) return null; var lbl = s(l0) || guess;
   var rec = { id: uid('FL'), name: lbl + ' — ' + host, label: lbl, type: 'link', size: 0, data: url, link: url, date: today(), by: me() };
   if (addToJob(job, [rec])) { toast('🔗 Link added to ' + s(job.name || 'the job')); return rec; }
-  return null;
+  return null; });
 }
 /* → the bid portal (bids.grayco-cs.com): the link shows on the bid job as a 🔗 plan button for every invited / bidding sub */
 function sp(body){
@@ -253477,22 +253484,23 @@ function sp(body){
 }
 function words(v){ return s(v).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(function(w){ return w.length > 2; }); }
 function toPortal(job, url, lbl){
-  if (!W.confirm('Show this link to subs on the bid portal too?\n\n' + lbl + '\n' + url)) return Promise.resolve(false);
+  return (W._gcSheet ? W._gcSheet({ title: 'Show it to subs too?', text: 'Show this link to subs on the bid portal too?\n\n' + lbl + '\n' + url, choices: [{ label: '📢 Yes — on the bid portal', primary: true }], cancel: 'No, just the job' }) : Promise.resolve(null)).then(function(yes){ if (!yes) return false;   /* patch PMJANNOPOP: was window.confirm() */
   return sp({ action: 'load', keys: ['jobs'] }).then(function(r){
     var jobs = arr(r && r.data && r.data.jobs).filter(function(x){ return x && x.id && !x.draft && s(x.status).toLowerCase() !== 'archived'; });
-    if (!jobs.length) { alert('No bid portal jobs found (or the portal did not answer). Post the job in the bid portal first, then add the link again.'); return false; }
+    if (!jobs.length) { toast('No bid portal jobs found (or the portal did not answer). Post the job in the bid portal first, then add the link again.', true); return false; }   /* patch PMJANNOPOP: was alert() */
     var mine = words([job.name, job.address, job.client].join(' '));
     jobs.forEach(function(x){ var w = words([x.title, x.address].join(' ')); x.__score = w.filter(function(z){ return mine.indexOf(z) > -1; }).length; });
     jobs.sort(function(a, b){ return b.__score - a.__score || s(b.createdAt).localeCompare(s(a.createdAt)); });
-    var list = jobs.slice(0, 12), pick = W.prompt('Which bid portal job? Type the number:\n\n' + list.map(function(x, i){ return (i + 1) + '. ' + s(x.title) + (x.address ? ' — ' + s(x.address) : ''); }).join('\n'), list[0].__score ? '1' : '');
+    var list = jobs.slice(0, 12);
+    return (W._gcSheet ? W._gcSheet({ title: 'Which bid portal job?', choices: list.map(function(x, i){ return { label: s(x.title) + (x.address ? ' — ' + s(x.address) : ''), value: String(i + 1), primary: i === 0 && !!list[0].__score }; }) }) : Promise.resolve(null)).then(function(pick){   /* patch PMJANNOPOP: was window.prompt() */
     var n = parseInt(pick, 10); if (!(n >= 1 && n <= list.length)) return false;
     var j0 = list[n - 1], j1 = Object.assign({}, j0); delete j1.__score;
     var links = arr(j1.plansLinks).filter(function(l){ return l && s(l.url) !== url; }); links.push({ url: url, label: lbl, board: '' }); j1.plansLinks = links; j1.updatedAt = new Date().toISOString();
     return sp({ action: 'save', key: 'jobs', upsert: [j1] }).then(function(x){ if (x && x.error) { toast('Bid portal: ' + x.error, true); return false; } toast('🔗 On the bid portal: ' + s(j0.title)); return true; });
-  });
+  }); }); });   /* patch PMJANNOPOP: the two sheets above */
 }
 W._gcBigFile = function(file, job){ return bigFile(file, job).then(function(rec){ if (rec && rec.link) setTimeout(function(){ toPortal(job, rec.link, rec.label || 'Plans (Google Drive)'); }, 300); return rec; }); };
-W._gcAddFileLink = function(job){ var rec = addLink(job); if (rec && rec.link) setTimeout(function(){ toPortal(job, rec.link, rec.label || 'Plans'); }, 300); return rec; };
+W._gcAddFileLink = function(job){ return Promise.resolve(addLink(job)).then(function(rec){ if (rec && rec.link) setTimeout(function(){ toPortal(job, rec.link, rec.label || 'Plans'); }, 300); return rec; }); };   /* patch PMJANNOPOP */
 W._gcToBidPortal = toPortal;
 W._gcDrive = { status: status, fn: fn, _reset: function(){ ST = { at: 0, v: null }; } };
 })(window);
