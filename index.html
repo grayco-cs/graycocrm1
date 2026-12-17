@@ -258117,7 +258117,7 @@ function when(iso){
 }
 function chip(x, jobId){
   var w = when(x && x.sendsAt); if (!w) return '';
-  return '<span data-invhold="' + esc(x.email) + '" title="Invites made after 6 PM go at 7:00 AM Central" style="display:inline-flex;align-items:center;gap:4px;margin-left:4px;padding:2px 8px;border-radius:999px;background:#fef3c7;color:#92400e;font-size:12px;font-weight:700;white-space:nowrap">⏰ Sends ' + esc(w)
+  return '<span data-invhold="' + esc(x.email) + '"' + (x && x.sendsWhy === 'grouped' ? ' data-invhold-grouped="1" title="Subs get at most 3 GrayCo e-mails a day — the rest go together in one grouped e-mail (Send now: admins; it counts toward the 3)"' : ' title="Invites made after 6 PM go at 7:00 AM Central"') + ' style="display:inline-flex;align-items:center;gap:4px;margin-left:4px;padding:2px 8px;border-radius:999px;background:#fef3c7;color:#92400e;font-size:12px;font-weight:700;white-space:nowrap">' + (x && x.sendsWhy === 'grouped' ? '📦 Grouped — sends ' + esc(w) + ' (3-a-day limit)' : '⏰ Sends ' + esc(w)) /* patch BIDPATH SUB3 v1 */
     + ' <button type="button" data-invhold-now="' + esc(x.email) + '" data-invhold-job="' + esc(jobId) + '" style="border:0;border-radius:999px;background:#15803d;color:#fff;font-weight:700;font-size:11.5px;padding:2px 8px;cursor:pointer">Send now</button></span>';
 }
 function sendNow(btn){

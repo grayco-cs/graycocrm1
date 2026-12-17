@@ -788,7 +788,7 @@ async function signinStart(body, ip){
     }
     if (texted && id.kind === 'phone') { /* typed their number: the text is the answer (as before) */ }
     else if (id.kind === 'phone' && m.kind !== 'partner' && textReady()) await require('./_lib/custquiet.js').run('reply', () => sendText(id.value, 'GrayCo Portal code: ' + code + ' (10 min)'));   /* patch CUSTQUIET: a sign-in code they just asked for goes at once */
-    else if (id.kind === 'email' || okEmail(m.email)) await require('./_lib/custquiet.js').run('reply', () => sendMail(id.kind === 'email' ? id.value : m.email, L.codeSubj, mailHtml(L.codeHead, L.codeBody, code), m.kind === 'partner' ? { kind: 'portal', subId: s(m.sub && m.sub.id) } : undefined));   /* patch SUBREPLY: a sub's code → portal mail (customers unchanged) */   /* patch RESETMAIL: goes in data-entry mode too */
+    else if (id.kind === 'email' || okEmail(m.email)) await require('./_lib/mailguard.js').codeSend(() => require('./_lib/custquiet.js').run('reply', () => sendMail(id.kind === 'email' ? id.value : m.email, L.codeSubj, mailHtml(L.codeHead, L.codeBody, code), m.kind === 'partner' ? { kind: 'portal', subId: s(m.sub && m.sub.id) } : undefined)));   /* + BIDPATH SUB3: a code is never counted / held */   /* patch SUBREPLY: a sub's code → portal mail (customers unchanged) */   /* patch RESETMAIL: goes in data-entry mode too */
     else {
       /* no texting yet and no e-mail on file: the code waits in the CRM for the PM to text it from their phone */
       await dbPatch('gc_portal_code', 'id=' + eq(rid), { relay: { phone: id.value, code: code, pids: m.pids || [], who: m.name || '' } });
@@ -887,7 +887,7 @@ async function addrCodeStart(body, ip){
     await dbPost('gc_portal_code', { id: rid, purpose: 'signin', ident: ident, code_hash: hmac(rid + ':' + code), link_token: null, sub_id: null, expires_at: new Date(Date.now() + CODE_MIN * 60e3).toISOString(), tries: 0, ip: clip(ip, 60) });
     const L = MAIL.en;   /* a code the customer asked for this moment (custquiet 'reply' — like every sign-in code) */
     if (c.phone && textReady()) { await require('./_lib/custquiet.js').run('reply', () => sendText(c.phone, 'GrayCo Portal code: ' + code + ' (10 min)')); sent = 'text'; }
-    else if (c.email) { await require('./_lib/custquiet.js').run('reply', () => sendMail(c.email, L.codeSubj, mailHtml(L.codeHead, L.codeBody, code))); sent = 'e-mail'; }
+    else if (c.email) { await require('./_lib/mailguard.js').codeSend(() => require('./_lib/custquiet.js').run('reply', () => sendMail(c.email, L.codeSubj, mailHtml(L.codeHead, L.codeBody, code)))); sent = 'e-mail'; }
   }
   await addrLog({ ok: !!sent, how: 'code-start', addr: A.masked(k), ip: hmac(ip).slice(0, 12), why: sent ? 'code sent by ' + sent : !jobs.length ? 'no job at that address' : 'no contact on file' });
   await padTo(t0);
