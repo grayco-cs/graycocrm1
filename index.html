@@ -127507,7 +127507,7 @@ setInterval(tick, 3000); setTimeout(tick, 1500);
 W._gcRevCheck = function(y){ return calc(y || new Date().getFullYear()); };
 })();
 </script>
-<style id="gc-widedesk">/* patch WIDEDESK */@media (min-width:1300px){.gc-main-in{max-width:min(1800px,100%)!important}}</style>
+<style id="gc-widedesk">/* patch WIDEDESK; MSGCLEAR: the whole screen */@media (min-width:1300px){.gc-main-in{max-width:100%!important}}@media (min-width:1024px){html.gc-tb-on.gc-fab-gutter:not(._fieldmode) main{padding-right:22px!important}}</style>
 <script>
 /* ============================================================================
    GrayCo — WHERE THE REVENUE NUMBER COMES FROM.  Build 33.131
@@ -176996,7 +176996,7 @@ function css(){
     '.gc-rp-acts{display:flex;gap:8px;flex-wrap:wrap}',
     '.gc-rp-empty{color:#64748b;padding:6px 0}',
     /* messages */
-    '#gc-rp-msg{font:14px/1.4 Inter,Segoe UI,sans-serif;color:#0f172a;max-width:900px}#gc-rp-msg h2{margin:0 0 4px;font-size:20px}#gc-rp-msg .q{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:16px;margin:10px 0}',
+    '#gc-rp-msg{font:14px/1.4 Inter,Segoe UI,sans-serif;color:#0f172a;max-width:none}#gc-rp-msg .gc-qa-unsorted>div>div{max-width:110ch}#gc-rp-msg h2{margin:0 0 4px;font-size:20px}#gc-rp-msg .q{width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:16px;margin:10px 0}',
     '#gc-rp-msg .row{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid #e2e8f0;border-radius:10px;margin-bottom:8px;background:#fff;cursor:pointer;width:100%;text-align:left;font:inherit;color:inherit;box-sizing:border-box}#gc-rp-msg .row .m{color:#64748b;font-size:12px}',
     '#gc-rp-msg .un{margin-left:auto;background:#e11d48;color:#fff;border-radius:10px;padding:1px 8px;font-size:12px;font-weight:700}',
     /* view as */
@@ -177174,11 +177174,14 @@ function drawMessages(){
   try { if (W._gcCo && W._gcCo.passJob) list = list.filter(function(p){ return W._gcCo.passJob(p); }); } catch (e) {}   /* patch LEADCO2 (owner 11/12, Mitigation picked: "shouldn't have messages"): only the picked company's jobs */
   list.sort(function(a, b){ return un(b) - un(a) || ((W._gcJobMsgLast ? W._gcJobMsgLast(b.id) : 0) - (W._gcJobMsgLast ? W._gcJobMsgLast(a.id) : 0)) || s(a.name).localeCompare(s(b.name)); });
   var html = list.slice(0, 80).map(function(p){ var n = un(p); return '<button type="button" class="row" data-pid="' + esc(p.id) + '"><span>' + (W._gcJobLabel ? W._gcJobLabel(p, { html: true }) : '<b>' + esc(p.name || p.address) + '</b>') + '<div class="m">' + esc([p.client ? 'Customer: ' + p.client : '', p.pm ? 'PM ' + p.pm : ''].filter(Boolean).join(' · ')) + '</div></span>' + (n ? '<span class="un">' + n + '</span>' : '') + '</button>'; }).join('') || '<div class="gc-rp-empty">No jobs match.</div>';
-  if (W._gcBidDate && W._gcBidDate.leadThreadsHtml && !q) { try { html = W._gcBidDate.leadThreadsHtml() + html; } catch (e) {} }   /* BIDDATE: 📋 Lead threads */
+  if (W._gcBidDate && W._gcBidDate.leadThreadsHtml && !q) { try { html = W._gcBidDate.leadThreadsHtml(!W._gcMsgOwn ? function(){ return false; } : W._gcMsgOwn.owner1() ? null : W._gcMsgOwn.leadKeep) + html; } catch (e) {} }   /* patch MSGCLEAR: a lead's thread — Owner 1, or its own people */   /* BIDDATE: 📋 Lead threads */
   if (W._gcMsgUnsortedHtml && !q && (!W._gcCo || /^(all|construction)$/.test(W._gcCo.filter()))) html = W._gcMsgUnsortedHtml() + html;   /* patch COLEAK2: texts not on a job yet are Construction's (the main line) */
   if (W._gcJobMsgForYouHtml && !q) html = W._gcJobMsgForYouHtml() + html;   /* patch JOBMENTION: 🔔 For you */
+  if (W._gcMsgClr && !q) { try { html += W._gcMsgClr.deletedHtml(); } catch (e) {} }   /* patch MSGCLEAR: 🗑 Deleted (n) */
   var l = box.querySelector('.list'); if (l.getAttribute('data-sig') !== html) { l.innerHTML = html; l.setAttribute('data-sig', html); }
 }
+
+W._gcRpMsgDraw = function(){ try { if (view() === 'messages') drawMessages(); } catch (e) { warn(e); } };   /* patch MSGCLEAR: redraw at once after a clear */
 
 /* ══ HOME DASHBOARDS ═══════════════════════════════════════════════════════════ */
 function weekRange(){ var d = new Date(); d.setHours(0, 0, 0, 0); var dow = (d.getDay() + 6) % 7; var a = new Date(d.getTime() - dow * 864e5); return [a.getTime(), a.getTime() + 7 * 864e5]; }
@@ -177925,8 +177928,10 @@ function list(){
 function merge(a, b){ var o = {}; a.concat(b).forEach(function(x){ var p = o[x.id]; if (!p || s(x.updatedAt) >= s(p.updatedAt)) o[x.id] = x; }); return o; }
 function prune(o){
   var cutJ = new Date(Date.now() - 90 * 864e5).toISOString(), cutD = new Date(Date.now() - 2 * 864e5).toISOString();
-  return Object.keys(o).map(function(k){ return o[k]; }).filter(function(x){ return s(x.updatedAt) >= (/^d:/.test(x.id) ? cutD : cutJ); })
-    .sort(function(a, b){ return s(a.updatedAt) < s(b.updatedAt) ? -1 : 1; }).slice(-3000);
+  var cutX = new Date(Date.now() - 365 * 864e5).toISOString();   /* patch MSGCLEAR: a cleared message stays cleared a year, its own 4000 */
+  var l = Object.keys(o).map(function(k){ return o[k]; }).filter(function(x){ return s(x.updatedAt) >= (/^jx:/.test(x.id) ? cutX : /^d:/.test(x.id) ? cutD : cutJ); })
+    .sort(function(a, b){ return s(a.updatedAt) < s(b.updatedAt) ? -1 : 1; });
+  return l.filter(function(x){ return !/^jx:/.test(x.id); }).slice(-3000).concat(l.filter(function(x){ return /^jx:/.test(x.id); }).slice(-4000));
 }
 function save(l){ try { localStorage.setItem(K, JSON.stringify(l)); } catch (e) {} readAt = 0; return list(); }
 function vals(o){ return Object.keys(o).map(function(k){ return o[k]; }); }
@@ -177988,7 +177993,11 @@ function seenIn(){
     try { if (W._gcApprovalSetFresh) W._gcApprovalSetFresh(); } catch (x) {}
   }, 0);
 }
-W._gcApprShared = { key: K, has: has, mark: mark, take: take, seen: seen, push: push, list: function(){ return vals(list()); } };
+/* patch MSGCLEAR: 💬 For you ✓ Clear / 🗑 Delete, per person per message: { id: 'jx:<me>:<message id>', mid, pid, at, st: 'clr' | 'del' | '' } */
+var CL = { raw: null, k: '', m: {} };
+function clrList(k){ var L = list(); if (CL.raw === raw && CL.k === k) return CL.m; var pre = 'jx:' + k + ':', m = {}; vals(L).forEach(function(x){ if (x.id.indexOf(pre) === 0) m[s(x.mid) || x.id.slice(pre.length)] = x; }); CL = { raw: raw, k: k, m: m }; return m; }
+function clr(recs){ put((recs || []).filter(function(x){ return x && /^jx:/.test(s(x.id)); })); }
+W._gcApprShared = { key: K, has: has, mark: mark, take: take, seen: seen, push: push, list: function(){ return vals(list()); }, clr: clr, clrList: clrList };
 })();
 </script>
 <script id="gc-fix-apprset">
@@ -200023,20 +200032,37 @@ D.addEventListener('click', function(ev){
   t.textContent = 'Making the lead…';
   makeLead(m).then(function(rec){ return patchMsg(id, { onLead: rec.id, onLeadAt: new Date().toISOString() }).then(function(){ if (row) row.remove(); try { W._gcOpenLead(rec.id); } catch (e) {} }); });
 }, true);
-W._gcMsgUnsortedHtml = function(){
-  var u = W._gcMsgUnsorted(); if (!u.length) return '';
-  var opts = '<optgroup label="Jobs">' + projects().slice().sort(function(a, b){ return W._gcJobTag(a).localeCompare(W._gcJobTag(b)); })
+/* patch MSGCLEAR: the picker's options are built once per job / lead list and put into a row's <select> only when it is opened */
+var UNS = { key: '', opts: '' };
+function unsOpts(){
+  var P = projects(), L = []; try { L = allLeads(); } catch (e) {}
+  var key = P.length + '|' + (P[0] && P[0].id) + '|' + (P.length && P[P.length - 1].id) + '|' + L.length + '|' + (L[0] && L[0].id);
+  if (UNS.key === key && UNS.opts) return UNS.opts;
+  UNS.key = key;
+  UNS.opts = '<optgroup label="Jobs">' + P.slice().sort(function(a, b){ return W._gcJobTag(a).localeCompare(W._gcJobTag(b)); })
     .map(function(p){ return '<option value="' + esc(p.id) + '">' + esc(W._gcJobTag(p) + (p.client ? ' — ' + p.client : '')) + '</option>'; }).join('') + '</optgroup>'
     + (W._gcBidDate && W._gcBidDate.leadOpts ? W._gcBidDate.leadOpts() : '');   /* BIDDATE: leads too */
+  return UNS.opts;
+}
+function unsFill(sel){ if (!sel || sel.__qaFilled || !sel.hasAttribute('data-qa-lazy')) return; sel.__qaFilled = true; sel.insertAdjacentHTML('beforeend', unsOpts()); sel.removeAttribute('data-qa-lazy'); }
+['pointerdown', 'mousedown', 'touchstart', 'focusin', 'keydown'].forEach(function(n){ W.addEventListener(n, function(ev){ var x = ev.target; if (x && x.nodeName === 'SELECT' && x.hasAttribute('data-qa-lazy')) { try { unsFill(x); } catch (e) {} } }, { capture: true, passive: true }); });
+W._gcMsgPickFill = unsFill;
+var UNS_N = 30;
+D.addEventListener('click', function(ev){ var b = ev.target && ev.target.closest && ev.target.closest('[data-qa-more]'); if (!b) return; ev.preventDefault(); ev.stopPropagation(); UNS_N += 30; try { if (W._gcRpMsgDraw) W._gcRpMsgDraw(); } catch (e) {} }, true);
+W._gcMsgUnsortedHtml = function(){
+  if (!W._gcMsgOwn || !W._gcMsgOwn.owner1()) return '';   /* patch MSGCLEAR: robot / unfiled items are Owner 1's — not drawn for anyone else */
+  var u = W._gcMsgUnsorted(); if (!u.length) return '';
   return '<div class="gc-qa-unsorted" style="background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:10px 12px;margin:0 0 10px">'
     + '<b style="color:#9a3412">📥 Unsorted — pick a job or lead (' + u.length + ')</b><div style="font-size:12px;color:#7c2d12;margin:2px 0 8px">These messages were saved without a job (or their job was deleted). Pick the right job (or lead) so they show on its thread.</div>'
-    + u.slice(0, 40).map(function(m){
+    + u.slice(0, UNS_N).map(function(m){
       return '<div class="gc-qa-urow" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 0;border-top:1px solid #fde7d0">'
         + '<div style="flex:1 1 220px;min-width:0;font-size:13px"><b>' + esc(W._gcMsgWho ? W._gcMsgWho(m) : (m.authorName || 'Message')) + '</b> <span style="color:#64748b;font-size:11px">' + esc(s(m.at).slice(0, 10)) + '</span><div style="overflow-wrap:anywhere">' + esc(s(m.text).slice(0, 240)) + '</div></div>'
-        + '<select data-qa-pick="' + esc(m.id) + '" style="max-width:100%;padding:6px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px"><option value="">Pick a job or lead…</option>' + opts + '</select>'
-        + '<button type="button" data-qa-move="' + esc(m.id) + '" style="padding:6px 10px;border:0;border-radius:6px;background:#c2410c;color:#fff;font-weight:700;cursor:pointer">Move</button>'
+        + '<select data-qa-pick="' + esc(m.id) + '" data-qa-lazy="1" style="max-width:100%;padding:6px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;min-height:36px"><option value="">Pick a job or lead…</option></select>'
+        + '<button type="button" data-qa-move="' + esc(m.id) + '" style="padding:6px 10px;border:0;border-radius:6px;background:#c2410c;color:#fff;font-weight:700;cursor:pointer;min-height:36px">Move</button>'
         + leadBtns(m) + '</div>';
-    }).join('') + '</div>';
+    }).join('')
+    + (u.length > UNS_N ? '<button type="button" data-qa-more="1" style="margin-top:8px;padding:8px 14px;border:1px solid #fed7aa;border-radius:8px;background:#fff;color:#9a3412;font-weight:700;cursor:pointer;min-height:36px">Show more (' + (u.length - UNS_N) + ' more)</button>' : '')
+    + '</div>';
 };
 function sbCreds(){ var u = '', k = ''; try { u = localStorage.getItem('grayco_sb_url') || ''; k = localStorage.getItem('grayco_sb_key') || ''; } catch (e) {} return { u: u || W._GC_SB_URL || 'https://ieeonhpfahmwwecizdut.supabase.co', k: k || W._GC_SB_KEY || W.SB_KEY || '' }; }
 /* move one message to a job: change it here, merge with the cloud copy and write the list back with the move applied */
@@ -224670,7 +224696,7 @@ var BTNS=[
   go:function(){ clickOrig('gc-hub-btn'); placeHubPanel(); }},
  {k:'msg', ic:'💬', t:'Messages',
   show:function(){ return !!$('_gcJobMsgFab') || !!window._gcPickJobForMessages; },
-  num:function(){ var n=0; try{ n=window._gcJobMsgForMeCount?window._gcJobMsgForMeCount():0; }catch(e){} return n||badgeOf('#_gcJobMsgFabBadge', $('_gcJobMsgFab')); },   /* patch JOBMENTION */
+  num:function(){ var n=0; try{ n=window._gcJobMsgForMeCount?window._gcJobMsgForMeCount():0; }catch(e){} if(window._gcJobMsgForMeCount) return n;   /* patch MSGCLEAR: 0 after a clear is 0 */ return n||badgeOf('#_gcJobMsgFabBadge', $('_gcJobMsgFab')); },   /* patch JOBMENTION */
   go:function(){ var pid=openPid(); if(pid && window._gcOpenJobMessages){ window._gcOpenJobMessages(pid); return; }
     if(window._gcPickJobForMessages){ window._gcPickJobForMessages(); return; } clickOrig('_gcJobMsgFab'); }},
  {k:'mic', ic:'🎤', t:'Voice note', ph:true,
@@ -245828,18 +245854,27 @@ function forMe(){
   var raw = '', sraw = '';
   try { raw = localStorage.getItem('gc_job_messages') || '[]'; sraw = localStorage.getItem('gc_job_msg_seen') || '{}'; } catch (e) { return FM.l; }
   var me = meP(); if (!me) return [];
-  var sig = raw.length + '|' + raw.slice(-60) + '|' + sraw.length + '|' + sraw.slice(-60) + '|' + me.id + me.e + me.n + '|' + users().length + '|' + projects().length + '|' + Math.floor(Date.now() / 30000);
+  var o1 = mcOwner1();   /* __GC_PATCH_MSGCLEAR__ */
+  var sig = raw.length + '|' + raw.slice(-60) + '|' + sraw.length + '|' + sraw.slice(-60) + '|' + me.id + me.e + me.n + '|' + users().length + '|' + projects().length + '|' + Math.floor(Date.now() / 30000) + '|' + mcSig() + '|' + o1;
   if (sig === FM.sig) return FM.l;
   var all = []; try { all = arr(JSON.parse(raw)); } catch (e) {}
   var seen = {}; try { seen = JSON.parse(sraw) || {}; } catch (e) {}
   var out = [];
   all.forEach(function(m){
-    if (!m || !m.pid || m.deleted === true) return;
-    if (s(m.at) <= s(seen[m.pid])) return;
+    if (!m || m.deleted === true) return;
+    if (mcHidden(m)) return;   /* patch MSGCLEAR: I cleared / deleted it (for me only) */
     if (same(senderOf(m), me) || m.authorId === me.id) return;
+    if (!m.pid) {   /* patch MSGCLEAR: an item with no job — the people it names (@Office = the office role), else Owner 1's when it is a robot / unfiled item */
+      var rn = null; try { rn = recipients(m); } catch (e) {}
+      var mn = rn ? rn.filter(function(x){ return x.why === 'mention' && same(x, me); }) : [];   /* named (@me / @Office) — not the "no PM → the owners" fallback */
+      if (mn.length) out.push({ m: m, mention: true, sys: true });
+      else if (o1 && mcSys(m)) out.push({ m: m, mention: false, sys: true });
+      return;
+    }
+    if (s(m.at) <= s(seen[m.pid])) return;
     var r = recipients(m), mention = false;
-    if (r === null) { if (s(m.authorId) === 'me') return; mention = arr(m.tags).indexOf(me.id) >= 0 || (me.e && arr(m.tags).indexOf(me.e) >= 0); }
-    else { var mine = r.filter(function(x){ return same(x, me); }); if (!mine.length) return; mention = mine.some(function(x){ return x.why === 'mention'; }); }
+    if (r === null) { if (s(m.authorId) === 'me') return; if (!mcSmsOk(m, me)) return; mention = arr(m.tags).indexOf(me.id) >= 0 || (me.e && arr(m.tags).indexOf(me.e) >= 0); }   /* patch MSGCLEAR: a customer's text → its job's people / Owner 1 / who is tagged */
+    else { var mine = r.filter(function(x){ return same(x, me); }); if (!mine.length) { if (o1 && mcSys(m)) out.push({ m: m, mention: false, sys: true }); return; } mention = mine.some(function(x){ return x.why === 'mention'; }); }
     out.push({ m: m, mention: mention });
   });
   out.sort(function(a, b){ return s(b.m.at).localeCompare(s(a.m.at)); });
@@ -245862,18 +245897,7 @@ W._gcJobMsgUnreadTotal = function(){ return forMeCo().length; };   /* patch COLE
 W._gcJobMsgTaggedUnread = function(){ return forMeCo().filter(function(x){ return x.mention; }).map(function(x){ return x.m; }); };
 
 function when(v){ var d = new Date(v); if (isNaN(d)) return ''; try { return d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } }
-W._gcJobMsgForYouHtml = function(){
-  var l = forMeCo(); if (!l.length) return '';   /* patch COLEAK2 */
-  return '<div class="gcjm-fy" data-gc-keep="1" style="background:#fff1f2;border:1px solid #fecdd3;border-radius:10px;padding:8px 10px;margin:0 0 10px;font-family:Arial,sans-serif">'
-    + '<div style="font-weight:800;color:#9f1239;font-size:13px;margin-bottom:4px">🔔 For you (' + l.length + ')</div>'
-    + l.slice(0, 30).map(function(x){
-      var m = x.m, who = s(m.authorName) || 'Someone';
-      return '<button type="button" class="gcjm-fyi" data-pid="' + esc(m.pid) + '" data-mid="' + esc(m.id) + '" data-mention="' + (x.mention ? '1' : '0') + '" style="display:flex;gap:8px;align-items:flex-start;width:100%;text-align:left;background:#fff;border:1px solid #fecdd3;border-radius:8px;padding:9px 10px;margin:5px 0 0;cursor:pointer;font:13px Arial,sans-serif;color:#0f2440;min-height:44px;touch-action:manipulation">'
-        + '<span style="flex:0 0 auto;width:22px;height:22px;border-radius:11px;background:' + (x.mention ? '#e11d48' : '#2563eb') + ';color:#fff;font-weight:800;display:inline-flex;align-items:center;justify-content:center;font-size:12px">' + (x.mention ? '@' : '💬') + '</span>'
-        + '<span style="min-width:0;overflow-wrap:anywhere"><b>' + esc(who) + '</b> ' + (x.mention ? '@mentioned you on' : 'wrote on your job') + ' <b>' + esc(jobLabel(m.pid)) + '</b>' + coTag(m.pid) + ': ' + esc(s(m.text).slice(0, 180))
-        + '<span style="display:block;color:#64748b;font-size:11px;margin-top:2px">' + esc(when(m.at)) + ' · tap to open the thread</span></span></button>';
-    }).join('') + '</div>';
-};
+/* patch MSGCLEAR: W._gcJobMsgForYouHtml (✓ Clear / 🗑 Delete on each card) is in the MSGCLEAR part below */
 
 /* ── the mention To-Do (the GrayCo Photos / APPRMENTION channel: gc_office_tasks kind "mention", 💬 Reply opens the thread) ── */
 function tasksSave(list){
@@ -245907,10 +245931,18 @@ function opened(pid){
   });
   if (ch) tasksSave(list);
 }
-function toast(msg){
-  try { var t = D.createElement('div'); t.setAttribute('data-gc-keep', '1'); t.className = 'gcjm-toast'; t.textContent = msg;
+function toast(msg, undo){   /* patch MSGCLEAR: undo → an Undo button, 6 s */
+  try { if (typeof undo === 'function') Array.prototype.forEach.call(D.querySelectorAll('.gcjm-toast'), function(x){ x.remove(); });
+    var t = D.createElement('div'); t.setAttribute('data-gc-keep', '1'); t.className = 'gcjm-toast'; t.setAttribute('role', 'status'); t.textContent = msg;
     t.style.cssText = 'position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:100400;background:#14532d;color:#fff;padding:10px 16px;border-radius:10px;font:600 13px Arial,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.3);max-width:90vw;text-align:center';
-    D.body.appendChild(t); later(function(){ try { t.remove(); } catch (e) {} }, 4500); } catch (e) {}
+    if (typeof undo === 'function') {
+      t.style.display = 'flex'; t.style.alignItems = 'center'; t.style.gap = '12px'; t.style.textAlign = 'left'; t.style.padding = '6px 6px 6px 16px';
+      var u = D.createElement('button'); u.type = 'button'; u.setAttribute('data-mc', 'undo'); u.textContent = 'Undo';
+      u.style.cssText = 'flex:0 0 auto;background:#fff;color:#14532d;border:0;border-radius:8px;padding:0 16px;min-height:36px;min-width:64px;font:800 13px Arial,sans-serif;cursor:pointer;touch-action:manipulation';
+      u.onclick = function(ev){ ev.preventDefault(); ev.stopPropagation(); try { t.remove(); } catch (e) {} try { undo(); } catch (e) { warn(e); } };
+      t.appendChild(u);
+    }
+    D.body.appendChild(t); later(function(){ try { t.remove(); } catch (e) {} }, typeof undo === 'function' ? 6000 : 4500); } catch (e) {}
 }
 
 /* ── the box: chips, "@" list, the draft kept through a redraw ── */
@@ -246035,6 +246067,182 @@ function sent(m, ov){
   paint();
   return added;
 }
+
+/* patch MSGCLEAR (owner 12/17, 💬 Messages → "For you (31)", the pointer at the card's right edge: "I need to be able to clear messages
+   by clicking a button where my pointer is" · "a delete button and a clear button, both small buttons top right"; on an Estimator's
+   screen: "why would he have these messages at all … those are messages for Owner 1"). Inside the JOBMENTION block (forMe / meP / toast).
+   ✓ Clear = read for ME only; 🗑 Delete = gone from MY Messages (listed under "🗑 Deleted (n)", ↺ Restore). Never a delete for anyone:
+   gc_job_messages is not touched, the message stays on the job's thread for everyone. One record per person per message
+   ({ id: 'jx:<me>:<message id>', mid, pid, at, st: 'clr' | 'del' | '', by, deletedBy, deletedAt }) in the per-person read list that
+   already syncs between devices (gc_apx_decided_approvals, newest updatedAt wins per record — patch APPRSYNC). Undo = a newer record.
+   Owner 1 (⚙ Team roles; not set → an Admin): the robot / unfiled items (no job, no lead) — 📥 Unsorted + its Move tools, and they count
+   in Owner 1's For you and 💬 badge. Everyone else: their own jobs' / leads' threads and what names them (@Office = office-role people).
+   API: window._gcMsgClr = { set(list), deletedHtml(), refresh(), recs() } · window._gcMsgOwn = { owner1(), bidGroups(g, router), leadKeep(lead, msgs) } */
+var MC = { open: false, o1: null, o1At: 0 };
+function mcKey(){ var me = meP(); return me ? (me.e || low(me.id) || low(me.n)) : ''; }
+function mcRecs(){ try { var A = W._gcApprShared, k = mcKey(); return A && A.clrList && k ? A.clrList(k) : {}; } catch (e) { return {}; } }
+function mcHidden(m){ var r = mcRecs()[s(m && m.id)]; return !!(r && (r.st === 'clr' || r.st === 'del')); }
+function mcSig(){ try { var r = localStorage.getItem('gc_apx_decided_approvals') || ''; return r.length + r.slice(-40); } catch (e) { return ''; } }
+function mcVas(){ try { return !!(W._gcVAS && W._gcVAS.active && W._gcVAS.active()); } catch (e) { return false; } }
+/* Owner 1 by ROLE: the saved Team role (or the "Owner 1" title); nobody holds it → an Admin */
+function mcOwner1(){
+  if (Date.now() - MC.o1At < 2000 && MC.o1 !== null) return MC.o1;
+  var me = meP(), R = W._gcRoleHolders, v = false;
+  if (me && R) {
+    var h = null; try { h = R.holder('owner1'); } catch (e) {}
+    if (h) v = (!!me.e && low(h.email) === me.e) || (!!me.id && s(h.id) === me.id);
+    else { try { v = !!(me.e && R.isOwnerPerson(me.e)); } catch (e) {} if (!v) { var u = userBy(me.e || me.n); v = !!u && /^admin$/i.test(s(u.role)); } }
+  }
+  MC.o1 = v; MC.o1At = Date.now(); return v;
+}
+var JB = { src: null, m: {} };
+function jobOf(pid){ var P = projects(); if (JB.src !== P) { JB = { src: P, m: {} }; P.forEach(function(p){ if (p && p.id) JB.m[s(p.id)] = p; }); } return JB.m[s(pid)] || null; }
+function personIs(v, me){ v = s(v); if (!v || !me) return false; return same(v.indexOf('@') > 0 ? { id: '', e: low(v), n: '' } : { id: '', e: '', n: clean(v) }, me); }
+function mineRec(p, me, keys){ if (!p || !me) return false; for (var i = 0; i < keys.length; i++) if (personIs(p[keys[i]], me)) return true; return false; }
+var JKEYS = ['pm', 'projectManager', 'estimator', 'super', 'superintendent', 'assignedTo', 'assignee', 'apm', 'salesRep'];
+function mineJob(p, me){ if (mineRec(p, me, JKEYS)) return true; try { if (p && W._gcMyScope && W._gcMyScope.on() && arr(W._gcMyScope.jobs([p])).length) return true; } catch (e) {} return false; }
+/* a robot / unfiled item: no CRM job, no lead, not a bid-site thread */
+function mcSys(m){ return !!m && !jobOf(m.pid) && !/^bidjob:/.test(s(m.pid)) && !s(m.onLead) && !(W._gcMsgLeadOf && W._gcMsgLeadOf(m)); }
+function mcTagged(m, me){ var t = arr(m && m.tags); return (!!me.id && t.indexOf(me.id) >= 0) || (!!me.e && t.indexOf(me.e) >= 0); }
+/* a customer's text (no "who is told" list): the person tagged, Owner 1, or the job's own people — never everyone */
+function mcSmsOk(m, me){ return mcTagged(m, me) || mcOwner1() || mineJob(jobOf(m.pid), me); }
+function mcNamesMe(m, me){
+  if (!m || !me) return false;
+  if (mcTagged(m, me)) return true;
+  var r = null; try { r = recipients(m); } catch (e) {}
+  if (r && r.some(function(x){ return same(x, me); })) return true;
+  return arr(m.routes).some(function(rt){ return rt && (personIs(rt.to, me) || personIs(rt.toName, me)); });
+}
+function mcMsgs(){ return lsJ('gc_job_messages', []); }
+function mcMsg(id){ var l = arr(mcMsgs()); for (var i = 0; i < l.length; i++) if (l[i] && l[i].id === id) return l[i]; return null; }
+/* the mention To-Do follows a clear (and its undo) */
+function mcTodos(mids, on){
+  var me = meP(); if (!me || !mids.length) return;
+  var list = lsJ('gc_office_tasks', []); if (!Array.isArray(list)) return;
+  var at = nowIso(), ch = false;
+  list.forEach(function(t){
+    if (!t || t.kind !== 'mention' || t.source !== 'Job Messages' || mids.indexOf(s(t.msgId)) < 0) return;
+    var who = s(t.forUser); if (!same({ id: '', e: who.indexOf('@') > 0 ? low(who) : '', n: who.indexOf('@') > 0 ? s(t.assignee) : who }, me)) return;
+    if (on && !t.done) { t.done = true; t.doneAt = at; t.doneBy = me.n; t.doneWhy = 'cleared in Messages'; t.updatedAt = at; ch = true; }
+    else if (!on && t.done && t.doneWhy === 'cleared in Messages') { t.done = false; t.doneAt = ''; t.doneWhy = ''; t.updatedAt = at; ch = true; }
+  });
+  if (ch) tasksSave(list);
+}
+function mcSet(list){
+  var A = W._gcApprShared, k = mcKey();
+  if (!A || !A.clr || !k || !list.length) { toast('Not saved — try again in a moment.'); return false; }
+  var now = nowIso(), R = mcRecs(), on = [], off = [];
+  A.clr(list.map(function(x){
+    var m = x.m, mid = s(m.id), prev = R[mid];
+    var r = { id: 'jx:' + k + ':' + mid, mid: mid, pid: s(m.pid), at: s(m.at), st: x.st, by: k };
+    if (x.st === 'del') { r.deletedBy = k; r.deletedAt = now; } else if (prev && prev.deletedAt) { r.deletedBy = prev.deletedBy; r.deletedAt = prev.deletedAt; }
+    if (x.st === 'clr') r.clearedAt = now;
+    if (!x.st) r.undoneAt = now;
+    (x.st ? on : off).push(mid);
+    return r;
+  }));
+  try { mcTodos(on, true); mcTodos(off, false); } catch (e) { warn(e); }
+  mcRefresh();
+  return true;
+}
+function mcRefresh(){
+  FM.sig = '';
+  try { paint(); } catch (e) {}
+  try { if (typeof W._gcTopbarSync === 'function') W._gcTopbarSync(); } catch (e) {}   /* the top bar's 💬 count at once (it syncs every 6 s) */
+  try { if (W._gcRefreshAlerts) W._gcRefreshAlerts(); } catch (e) {}
+  try { if (typeof W._gcRpMsgDraw === 'function') W._gcRpMsgDraw(); } catch (e) { warn(e); }
+  /* the phone's "Pick a job to message" list has its own copy of For you */
+  try {
+    var jp = D.getElementById('_jpForYou'); if (!jp) return;
+    jp.innerHTML = W._gcJobMsgForYouHtml();
+    Array.prototype.forEach.call(jp.querySelectorAll('.gcjm-fyi[data-pid]'), function(row){
+      row.onclick = function(){ var pid = row.getAttribute('data-pid'), ov = jp.parentElement && jp.parentElement.parentElement; if (ov && ov !== D.body) ov.remove(); if (W._gcOpenJobMessages) W._gcOpenJobMessages(pid); };
+    });
+  } catch (e) { warn(e); }
+}
+function mcCss(){
+  if (D.getElementById('gcmc-css')) return;
+  var st = D.createElement('style'); st.id = 'gcmc-css';
+  st.textContent = '.gcjm-mcb{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:32px;height:32px;padding:0 9px;border:1px solid #fecdd3;border-radius:8px;background:#fff;color:#9f1239;font:700 12px Arial,sans-serif;cursor:pointer;touch-action:manipulation;box-sizing:border-box;white-space:nowrap;-webkit-tap-highlight-color:rgba(225,29,72,.15)}'
+    + '.gcjm-mcb:hover{background:#fff1f2}.gcjm-mcb:focus-visible{outline:2px solid #e11d48;outline-offset:1px}'
+    + '.gcjm-fya{position:absolute;top:5px;right:5px;display:flex;gap:4px;z-index:1}'
+    + '.gcjm-fya [data-mc="clear"]{color:#166534;border-color:#bbf7d0}.gcjm-fya [data-mc="clear"]:hover{background:#f0fdf4}.gcjm-fya [data-mc="del"]{padding:0}'
+    + '.gcjm-fyt{max-width:110ch}'
+    + '@media (max-width:700px){.gcjm-toast{bottom:calc(84px + env(safe-area-inset-bottom,0px))!important;width:calc(100vw - 24px);max-width:none!important;box-sizing:border-box}.gcjm-mcb{min-width:36px;height:36px}.gcjm-fya .gcjm-lbl{display:none}.gcjm-fyw .gcjm-fyi{padding-right:88px!important}}'
+    /* the thread view uses the screen too (desk); the bubbles keep a readable line length */
+    + '@media (min-width:900px){#_gcJobMsgOv{padding:20px!important}#_gcJobMsgOv>div{max-width:none!important}#_jmThread>div>div:first-child{max-width:min(80%,900px)!important}}';
+  (D.head || D.documentElement).appendChild(st);
+}
+mcCss();
+function mcCard(x, can){
+  var m = x.m, who = s(m.authorName) || 'Someone', sys = !!x.sys;
+  var txt = sys ? '<b>' + esc(who) + '</b>' + (x.mention ? ' @mentioned you' : '') + ' — no job or lead yet: ' + esc(s(m.text).slice(0, 180))
+    : '<b>' + esc(who) + '</b> ' + (x.mention ? '@mentioned you on' : 'wrote on your job') + ' <b>' + esc(jobLabel(m.pid)) + '</b>' + coTag(m.pid) + ': ' + esc(s(m.text).slice(0, 180));
+  return '<div class="gcjm-fyw" data-mid="' + esc(m.id) + '" style="position:relative;margin:5px 0 0">'
+    + '<button type="button" class="gcjm-fyi" ' + (sys ? 'data-mc-sys="1"' : 'data-pid="' + esc(m.pid) + '"') + ' data-mid="' + esc(m.id) + '" data-mention="' + (x.mention ? '1' : '0') + '" style="display:flex;gap:8px;align-items:flex-start;width:100%;text-align:left;background:#fff;border:1px solid #fecdd3;border-radius:8px;padding:9px ' + (can ? '124px' : '10px') + ' 9px 10px;margin:0;cursor:pointer;font:13px Arial,sans-serif;color:#0f2440;min-height:44px;touch-action:manipulation;box-sizing:border-box">'
+    + '<span style="flex:0 0 auto;width:22px;height:22px;border-radius:11px;background:' + (sys ? '#c2410c' : x.mention ? '#e11d48' : '#2563eb') + ';color:#fff;font-weight:800;display:inline-flex;align-items:center;justify-content:center;font-size:12px">' + (sys ? '!' : x.mention ? '@' : '💬') + '</span>'
+    + '<span class="gcjm-fyt" style="min-width:0;overflow-wrap:anywhere">' + txt
+    + '<span style="display:block;color:#64748b;font-size:11px;margin-top:2px">' + esc(when(m.at)) + (sys ? (mcOwner1() ? ' · tap to file it in 📥 Unsorted' : ' · ✓ Clear it when done') : ' · tap to open the thread') + '</span></span></button>'
+    + (can ? '<span class="gcjm-fya"><button type="button" class="gcjm-mcb" data-mc="del" data-mid="' + esc(m.id) + '" title="Delete from my Messages (it stays on the job’s thread for everyone)" aria-label="Delete from my Messages">🗑</button>'
+      + '<button type="button" class="gcjm-mcb" data-mc="clear" data-mid="' + esc(m.id) + '" title="Clear — mark read (it stays on the job’s thread)" aria-label="Clear — mark read">✓<span class="gcjm-lbl"> Clear</span></button></span>' : '')
+    + '</div>';
+}
+W._gcJobMsgForYouHtml = function(){
+  var l = forMeCo(); if (!l.length) return '';   /* patch COLEAK2 */
+  var can = !mcVas();
+  return '<div class="gcjm-fy" data-gc-keep="1" style="background:#fff1f2;border:1px solid #fecdd3;border-radius:10px;padding:8px 10px;margin:0 0 10px;font-family:Arial,sans-serif">'
+    + '<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px"><div style="font-weight:800;color:#9f1239;font-size:13px;flex:1 1 auto">🔔 For you (' + l.length + ')</div>'
+    + (can ? '<button type="button" class="gcjm-mcb" data-mc="clearall" title="Clear every message in For you (each stays on its job’s thread)" style="height:36px">✓ Clear all</button>' : '') + '</div>'
+    + l.slice(0, 30).map(function(x){ return mcCard(x, can); }).join('') + '</div>';
+};
+function mcDeletedHtml(){
+  var R = mcRecs(), ids = Object.keys(R).filter(function(k){ return R[k] && R[k].st === 'del'; }); if (!ids.length) return '';
+  var by = {}; arr(mcMsgs()).forEach(function(m){ if (m && m.id) by[m.id] = m; });
+  var rows = ids.map(function(id){ return by[id]; }).filter(Boolean).sort(function(a, b){ return s(b.at).localeCompare(s(a.at)); });
+  if (!rows.length) return '';
+  return '<div class="gcmc-del" data-gc-keep="1" style="margin:14px 0 4px;font:13px Arial,sans-serif">'
+    + '<button type="button" data-mc="deleted" aria-expanded="' + MC.open + '" style="background:none;border:0;color:#64748b;font:600 13px Arial,sans-serif;cursor:pointer;padding:8px 4px;min-height:36px;text-decoration:underline">🗑 Deleted (' + rows.length + ')</button>'
+    + (MC.open ? '<div style="font-size:12px;color:#64748b;margin:0 4px 4px">Hidden from your Messages only — each is still on its job’s thread for everyone.</div>' + rows.slice(0, 60).map(function(m){
+      return '<div data-mc-del-row="' + esc(m.id) + '" style="display:flex;gap:8px;align-items:flex-start;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;margin:5px 0 0">'
+        + '<span style="flex:1 1 auto;min-width:0;overflow-wrap:anywhere;max-width:110ch;color:#334155"><b>' + esc(s(m.authorName) || 'Someone') + '</b>' + (jobOf(m.pid) ? ' on <b>' + esc(jobLabel(m.pid)) + '</b>' : '') + ': ' + esc(s(m.text).slice(0, 180))
+        + '<span style="display:block;color:#94a3b8;font-size:11px;margin-top:2px">' + esc(when(m.at)) + '</span></span>'
+        + '<button type="button" class="gcjm-mcb" data-mc="restore" data-mid="' + esc(m.id) + '" style="height:36px">↺ Restore</button></div>';
+    }).join('') : '') + '</div>';
+}
+function mcLabel(m){ var j = jobOf(m.pid); return j ? ' — ' + s(m.authorName || 'Someone') + ' on ' + jobLabel(m.pid) : ''; }
+D.addEventListener('click', function(ev){
+  var b = ev.target && ev.target.closest && ev.target.closest('[data-mc],[data-mc-sys]'); if (!b) return;
+  var act = b.getAttribute('data-mc');
+  if (act === 'undo') return;   /* the toast's own button */
+  ev.preventDefault(); ev.stopPropagation();   /* never opens the thread under it */
+  try {
+    if (b.hasAttribute('data-mc-sys')) {   /* a robot item for Owner 1: show it in 📥 Unsorted (Move) */
+      var id0 = b.getAttribute('data-mid'), go = function(){ var row = D.querySelector('.gc-qa-urow [data-qa-pick="' + (W.CSS && CSS.escape ? CSS.escape(id0) : id0) + '"]'); row = row && row.closest('.gc-qa-urow'); if (row) { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); row.style.boxShadow = '0 0 0 3px #fdba74'; later(function(){ row.style.boxShadow = ''; }, 2500); } };
+      if (!D.getElementById('gc-rp-msg') && typeof W._setView === 'function') { var o = D.getElementById('_jpForYou'); o = o && o.parentElement && o.parentElement.parentElement; if (o && o !== D.body) o.remove(); W._setView('messages'); later(go, 1500); } else go();
+      return;
+    }
+    var mid = b.getAttribute('data-mid'), x = null;
+    if (act === 'clear' || act === 'del' || act === 'restore') {
+      forMeCo().forEach(function(y){ if (y.m.id === mid) x = y.m; }); if (!x) x = mcMsg(mid); if (!x) return;
+    }
+    if (act === 'clear') { if (mcSet([{ m: x, st: 'clr' }])) toast('✓ Cleared' + mcLabel(x) + ' (still on the job’s thread)', function(){ mcSet([{ m: x, st: '' }]); }); }
+    else if (act === 'del') { if (mcSet([{ m: x, st: 'del' }])) toast('🗑 Deleted from your Messages' + mcLabel(x) + ' — still on the job’s thread for everyone', function(){ mcSet([{ m: x, st: '' }]); }); }
+    else if (act === 'restore') { if (mcSet([{ m: x, st: '' }])) toast('↺ Restored to your Messages.'); }
+    else if (act === 'clearall') {
+      var all = forMeCo().map(function(y){ return y.m; }); if (!all.length) return;
+      if (mcSet(all.map(function(m){ return { m: m, st: 'clr' }; }))) toast('✓ Cleared ' + all.length + ' message' + (all.length === 1 ? '' : 's') + ' (still on each job’s thread)', function(){ mcSet(all.map(function(m){ return { m: m, st: '' }; })); });
+    }
+    else if (act === 'deleted') { MC.open = !MC.open; mcRefresh(); }
+  } catch (e) { warn(e); }
+}, true);
+W._gcMsgClr = { set: mcSet, deletedHtml: mcDeletedHtml, refresh: mcRefresh, recs: mcRecs };
+W._gcMsgOwn = {
+  owner1: mcOwner1,
+  /* 🏗 Bid jobs: Owner 1 and the people who route them see all; anyone else only the items that name them */
+  bidGroups: function(g, router){ if (router || mcOwner1()) return g; var me = meP(); if (!me) return []; return arr(g).map(function(x){ return Object.assign({}, x, { items: arr(x.items).filter(function(m){ return mcNamesMe(m, me); }) }); }).filter(function(x){ return x.items.length; }); },
+  /* 📋 Lead threads: Owner 1 all; anyone else their own leads or a thread that names them */
+  leadKeep: function(lead, list){ if (mcOwner1()) return true; var me = meP(); if (!me) return false; return mineRec(lead, me, ['pm', 'estimator', 'assignedTo', 'assignee', 'salesRep', 'owner', 'claimedBy']) || arr(list).some(function(m){ return mcNamesMe(m, me); }); }
+};
 
 W._gcJM = { stamp: stamp, recipients: recipients, tagsFor: tagsFor, sent: sent, opened: opened, keep: keep, wire: wire, chipsHtml: chipsHtml, chipText: chipText, parse: parse, todos: todos };
 
@@ -293135,7 +293343,8 @@ function cardHtml(m){
     + '<div style="overflow-wrap:anywhere;white-space:pre-wrap">' + esc(s(m.text).slice(0, 600)) + '</div>' + barHtml(m, 'bid') + '</div>';
 }
 function groupsHtml(){
-  var g = groups(); if (!g.length) return '';
+  var g = groups(); try { g = W._gcMsgOwn ? W._gcMsgOwn.bidGroups(g, canRoute()) : []; } catch (e) { g = []; }   /* patch MSGCLEAR */
+  if (!g.length) return '';
   var co = true; try { co = !W._gcCo || /^(all|construction)$/.test(W._gcCo.filter()); } catch (e) {}
   if (!co) return '';
   return '<div class="gcmr-bids" data-gc-keep="1" style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:10px;padding:10px 12px;margin:0 0 10px;text-align:left">'

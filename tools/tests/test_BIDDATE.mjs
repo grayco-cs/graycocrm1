@@ -112,6 +112,7 @@ try {
   const ms = await c.ev(() => {
     const un = document.querySelector('.gc-qa-unsorted'), lt = document.querySelector('.gclt');
     const sel = un && un.querySelector('[data-qa-pick]'), mv = un && un.querySelector('[data-qa-move]');
+    if (sel) sel.focus();   /* MSGCLEAR: the picker is filled when it is opened (a tap / focus) */
     return { un: un ? [...un.querySelectorAll('.gc-qa-urow')].map(r => r.innerText.split('\nPick a job')[0]).join(' || ') : '', head: un ? (un.querySelector('b') || {}).textContent : '', lt: lt ? lt.innerText : '', ltHtml: lt ? lt.innerHTML : '', first: sel ? sel.options[0].textContent : '', leadOpts: sel ? [...sel.querySelectorAll('optgroup[label="Leads"] option')].map(o => o.value) : [],
       mvBg: mv ? getComputedStyle(mv).backgroundColor : '' };
   });
