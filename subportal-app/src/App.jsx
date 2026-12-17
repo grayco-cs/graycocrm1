@@ -38,6 +38,7 @@ import { SuggestInv, FavStar, useFavs, favGroupOf, favGroupName } from './Sugges
 import { PendingDocs, PendingSaid } from './SubApprDocs.jsx';
 import { InvTrades, TradeAmounts, tradeAmountsOut, splitApproved, NotApprovedGroup } from './InvOnce.jsx';   // patch INVONCE   // patch SUBAPPRDOCS
 import { PwTextReset } from './PwText.jsx';   // patch BIDPATH PWTEXT: 📱 Text me a code to reset (never a lockout)
+import { SubJobs, BidsSwitch, bidsTabs } from './SubJobs.jsx';   // patch SUBSIMPLE3: 📢 Bids · 🧰 My jobs · 👤 Profile
 import { SubSubmittals } from './Submittals.jsx';   // patch SUBMITTALS: 📑 My submittals (this sub's own only)   // patch SUGGESTINV: 📨 Suggested invites (the CRM's list, one click sends through invite-send)
 import '../../threadwho-core.js';   // patch NOUNKNOWN: window._gcThreadWho — who a thread is with (never "Unknown"), the same rules as the server and the CRM
 import '../../invite-fit.js';   // patch BIDINVITE2: window._gcInviteFit — the same invitee / trade rules as the server and the CRM
@@ -364,7 +365,7 @@ const T = {
     loginEmail: 'Email',
     mwIntro: 'Your work with GrayCo, straight from our books: jobs you are on, invoices we have received from you and where each one stands, and what we have on file for your insurance and taxes.',
     mwNotLinked: 'Your company is not connected to GrayCo\'s records yet. Once the office links your account, your jobs, payments and 1099 information will show here. Call 901-585-0944 if you have already worked with us.',
-    mwJobs: 'Jobs with GrayCo', mwNoJobs: 'No jobs on file with you yet.', mwSched: '📅 Enter my schedule for this job (GrayCo Portal)',
+    mwJobs: 'Jobs with GrayCo', mwNoJobs: 'No jobs on file with you yet.', mwSched: '📅 When I\'m working here (GrayCo Portal)',
     mwScopes: 'Scopes of work sent to you', mwAgreements: 'Subcontract agreements', mwAgrSigned: 'Signed', mwAgrNew: 'new',
     mwPay: 'Invoices & payments', mwNoPay: 'No invoices from you on file yet.',
     mwWaiting: 'Waiting for approval', mwApproved: 'Approved, not yet paid', mwPaidYear: 'Paid this year', mwPaidAll: 'Paid all time',
@@ -683,7 +684,7 @@ const T = {
     loginEmail: 'Correo electrónico',
     mwIntro: 'Su trabajo con GrayCo, tomado de nuestros registros: los trabajos en los que está, las facturas que hemos recibido de usted y su estado, y lo que tenemos archivado de su seguro e impuestos.',
     mwNotLinked: 'Su compañía todavía no está conectada a los registros de GrayCo. Cuando la oficina vincule su cuenta, aquí verá sus trabajos, pagos e información del 1099. Llame al 901-585-0944 si ya ha trabajado con nosotros.',
-    mwJobs: 'Trabajos con GrayCo', mwNoJobs: 'Todavía no hay trabajos registrados con usted.', mwSched: '📅 Poner mi horario para este trabajo (Portal GrayCo)',
+    mwJobs: 'Trabajos con GrayCo', mwNoJobs: 'Todavía no hay trabajos registrados con usted.', mwSched: '📅 Cuándo trabajo aquí (Portal GrayCo)',
     mwScopes: 'Alcances de trabajo enviados', mwAgreements: 'Contratos de subcontratista', mwAgrSigned: 'Firmado', mwAgrNew: 'nuevo',
     mwPay: 'Facturas y pagos', mwNoPay: 'Todavía no hay facturas suyas registradas.',
     mwWaiting: 'Esperando aprobación', mwApproved: 'Aprobado, sin pagar', mwPaidYear: 'Pagado este año', mwPaidAll: 'Pagado en total',
@@ -913,7 +914,7 @@ function signupDocs(p, t) {
   (p.lics || []).slice(0, 1).forEach(l => { if (l.file) docs.push(mk('license', l.file, { label: ['License', (l.state || '').toUpperCase(), l.type, l.number].filter(Boolean).join(' '), licState: (l.state || '').toUpperCase().slice(0, 2), licType: l.type, licNumber: l.number, expirationDate: null })); });
   return { docs, missingExp, claimed };
 }
-const SU_TRADES = ['Drywall', 'Paint', 'Framing', 'Flooring', 'Tile', 'Roofing', 'TPO Roofing', 'EPDM Roofing', 'Metal Roofing', 'Siding', 'Electrical', 'Plumbing', 'HVAC', 'Concrete', 'Masonry', 'Insulation', 'Cabinets', 'Windows & Doors', 'Demolition', 'Landscaping', 'Cleaning'];
+const SU_TRADES = ['Drywall', 'Paint', 'Framing', 'Flooring', 'Tile', 'Roofing', 'TPO Roofing', 'EPDM Roofing', 'Metal Roofing', 'Siding', 'Electrical', 'Plumbing', 'HVAC', 'Concrete', 'Masonry', 'Insulation', 'Cabinets', 'Windows & Doors', 'Demolition', 'Landscaping', 'Cleaning', 'Metal stairs'];
 /* patch TRADESPELL */
 const TRADE_TYPOS = [[/\bcocnrete\b/gi, 'concrete'], [/\bconcret\b/gi, 'concrete'], [/\bconrete\b/gi, 'concrete'], [/\bmasonary\b/gi, 'masonry'], [/\bmasonery\b/gi, 'masonry'], [/\bdrywal\b/gi, 'drywall'], [/\broffing\b/gi, 'roofing'], [/\bplumming\b/gi, 'plumbing'], [/\belectical\b/gi, 'electrical'], [/\bcarpentary\b/gi, 'carpentry'], [/\bpaintng\b/gi, 'painting'], [/\bflooing\b/gi, 'flooring']];
 function tradeSpell(x){ let v = String(x == null ? '' : x); TRADE_TYPOS.forEach(function(p){ v = v.replace(p[0], function(m){ return m[0] === m[0].toUpperCase() ? p[1][0].toUpperCase() + p[1].slice(1) : p[1]; }); }); return v; }
@@ -1865,12 +1866,7 @@ function BidApp() {
     { id: 'myQuotes', label: t.myQuotes, icon: FileText },
     { id: 'myWork', label: t.myWork, icon: DollarSign },
     { id: 'mySettings', label: t.mySettings, icon: Settings },
-  ] : [
-    { id: 'jobs', label: t.jobs, icon: Briefcase },
-    { id: 'myBids', label: t.myBids, icon: FileText },
-    { id: 'myWork', label: t.myWork, icon: DollarSign },
-    { id: 'mySettings', label: t.mySettings, icon: Settings },
-  ];
+  ] : bidsTabs(true).map((x, i) => ({ ...x, icon: [Briefcase, DollarSign, Settings][i] }));   /* patch SUBSIMPLE3: a sub sees three areas (My bids, My work, Settings were tabs) */
 
   return (
     <>
@@ -1977,7 +1973,7 @@ function BidApp() {
           <div style={{ maxWidth: 1280, margin: '0 auto', padding: '0 28px 14px' }}>
             <div className="nav-tabs" style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
               {navTabs.map(tab => {
-                const active = view === tab.id;
+                const active = view === tab.id || (tab.alias || []).includes(view);   /* patch SUBSIMPLE3 */
                 const Icon = tab.icon;
                 return (
                   <button key={tab.id} type="button" role="tab" aria-selected={active} data-nav={tab.id}
@@ -2087,8 +2083,10 @@ function BidApp() {
                 <SpBanner user={user} onGo={() => { setView('mySettings'); setTimeout(() => { try { const el = document.getElementById('sp-profile'); if (el) { el.scrollIntoView({ block: 'start' }); const b = el.querySelector('[data-sp-edit]'); if (b) b.click(); } } catch (e) { /* ignore */ } }, 400); }}
                   onDismiss={() => { const at = new Date().toISOString(); spBannerHide(); setUsers(users.map(u => u.id === user.id ? { ...u, spBannerOffAt: at } : u)); setUser({ ...user, spBannerOffAt: at }); }} />}   {/* patch SUBPRICE: one-time, dismissible */}
               {view === 'subgroups' && isAdmin && <SubGroupsPanel showToast={showToast} />}   {/* patch SUBGROUPS2: the server answers only an Admin / estimator / office */}
+              {user && user.role === 'sub' && !isAdmin && (view === 'jobs' || view === 'myBids') && <BidsSwitch view={view} setView={v => { setActiveJob(null); setView(v); }} />}   {/* patch SUBSIMPLE3 */}
               {(view === 'jobs' || (view === 'subgroups' && !isAdmin)) && <JobList t={t} jobs={jobs} user={user} users={users}
                 invites={invites} onOpen={setActiveJob} bids={bids} />}
+              {view === 'myJobs' && !isSupplier && <SubJobs setView={v => { setActiveJob(null); setView(v); }} />}   {/* patch SUBSIMPLE3 */}
               {view === 'myBids' && <MyBids t={t} bids={bids} jobs={jobs} user={user}
                 onOpen={setActiveJob} />}
               {view === 'myWork' && (isSupplier ? <SupplierWork t={t} user={user} /> : <MyWork t={t} user={user} asAdmin={!!impersonatedFrom} />)}

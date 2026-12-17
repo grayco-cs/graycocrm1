@@ -1901,6 +1901,7 @@ if (hand && !GCG) { try { history.replaceState(null, '', location.pathname + loc
 /* patch SUBREVIEW (owner 12/14): one sub sign-in for both sites — the bid site's "Open my GrayCo Portal" carries a one-time code (#sh=…, 5 minutes,
    used once) that the server trades for this sub's own session; a bad / used code just shows the normal sign-in */
 var shand = /(?:^#|&)sh=([A-Za-z0-9_-]{43})(?:&|$)/.exec(location.hash || '');
+try { var gcDeep = /(?:^#|&)((?:job=[A-Za-z0-9_.:-]{1,80}&do=(?:sched|photos|invoice))|selfjob)(?:&|$)/.exec(location.hash || ''); if (gcDeep && (shand || hand)) sessionStorage.setItem('gc_deep', gcDeep[1]); } catch (e) {}   /* patch SUBSIMPLE3: the bid site's 📅 / 📷 / 🧾 / ➕ link survives the sign-in hand-off */
 if (shand && !GCG) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} }
 if (shand && !GCG && !PREVIEW) {
   post(ACC, { action: 'sub-claim', h: shand[1] }).then(function(r){

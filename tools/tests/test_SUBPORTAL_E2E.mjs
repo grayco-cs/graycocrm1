@@ -233,6 +233,8 @@ async function browserFor(kind){
   return S;
 }
 const text = p => p.evaluate(() => document.body.innerText);
+const subName = j => String(j.address || '').split(',')[0] + ' · ' + String(j.name || '').replace(new RegExp('\\b(' + String(j.client || '').split(' ').filter(w => w.length >= 4).concat([String(j.client || '')]).join('|') + ')\\b', 'g'), '').replace(/\s+/g, ' ').trim();   /* patch SUBNOCUST: "123 Sample St · Kitchen Remodel" */
+async function myJobs(p, ms){ await p.waitForSelector('#tabs button[data-tab="home"]', { timeout: ms }).catch(() => null); await p.click('#tabs button[data-tab="home"]').catch(() => {}); await sleep(300); }
 async function clickTab(p, k){ await p.click('[data-jtab="' + k + '"]'); await sleep(400); }
 async function openJobPage(p, pid){ await p.click('#tabs button[data-tab="home"]'); await p.click('[data-myjob-open="' + pid + '"]'); await p.waitForSelector('#jobBack', { timeout: 15000 }); await sleep(500); }
 async function closeSheet(p){ const b = await p.$('.sheet .x'); if (b) await b.click(); const l = await p.$('.lb button[aria-label]'); if (l) await l.click(); await sleep(200); }
@@ -254,6 +256,7 @@ async function run(kind, job){
 
   const p = await S.page(DB.SESSION);
   await p.goto('https://portal.test/');
+  await myJobs(p, 30000);   /* patch SUBHOME: the portal opens on 🏠 Home (tiles); the jobs are under 🧰 My jobs */
   const home = await p.waitForSelector('[data-myjob-open="' + pid + '"]', { timeout: 30000 }).catch(() => null);
   ok(tag + 'signed in as the sub (link session) → Home lists the job', !!home, S.calls.join(' ') + ' | ' + S.errs.join(' | '));
   if (!home) { await S.b.close(); return S; }
@@ -263,14 +266,14 @@ async function run(kind, job){
   const hl = await p.evaluate(() => { const at = s => { const e = document.querySelector(s); return e ? [...document.querySelectorAll('#main > *')].indexOf(e.closest('#main > *')) : -1; };
     const row = document.querySelector('[data-myjob]');
     return { today: at('[data-today-card]'), myjobs: at('[data-myjobs]'), pm: at('#main > .card .pm'), tosign: at('[data-tosign]'), bids: !!document.querySelector('#bidsBtn, [data-bidbtncard], [data-bidlist]'),
-      rowPo: row ? row.querySelectorAll('[data-copy-po], .po').length : -1, rowBtns: row ? row.querySelectorAll('button').length : -1, rowText: row ? row.innerText : '', copyPo: document.querySelectorAll('#main [data-copy-po]').length,
+      rowPo: row ? row.querySelectorAll('[data-copy-po], .po').length : -1, rowBtns: row ? row.querySelectorAll('button:not([data-s3])').length : -1, rowS3: row ? [...row.querySelectorAll('[data-s3]')].map(x => x.getAttribute('data-s3')).join() : '', rowText: row ? row.innerText : '', copyPo: document.querySelectorAll('#main [data-copy-po]').length,
       oldCard: !!document.querySelector('.myjob, [data-myjob-docs], [data-myjob-scopes]'), needsInToday: !!document.querySelector('[data-today-card] [data-need]') || !document.querySelector('[data-need]'), oldNeeds: !!document.querySelector('section.needs'),
       a2: (() => { const l = document.getElementById('gcs-a2-line'); return !l || l === document.querySelector('#main').lastElementChild; })() }; });
   ok(tag + 'Home: To sign → Today → My jobs → PM, no bid list, no separate "Needs you" card, the 📲 line (if any) last', (hl.tosign < 0 || hl.tosign < hl.today) && hl.today >= 0 && hl.today < hl.myjobs && hl.myjobs < hl.pm && !hl.bids && !hl.oldNeeds && hl.needsInToday && hl.a2, hl);
-  ok(tag + 'Home: My jobs is one short row per job (name, address, badge, one Open ›) — no PO / Copy PO there, PO + Copy PO only once on Home', hl.rowPo === 0 && hl.rowBtns === 1 && hl.rowText.indexOf(job.name) >= 0 && !hl.oldCard && hl.copyPo <= 1, hl);
+  ok(tag + 'Home: My jobs is one short row per job (name, address, badge, one Open ›, + 📅 Schedule · 📷 Add photos · 🧾 Send invoice — patch SUBSIMPLE3) — no PO / Copy PO there, PO + Copy PO only once on Home', hl.rowPo === 0 && hl.rowBtns === 1 && hl.rowS3 === 'sched,photos,invoice' && hl.rowText.indexOf(subName(job)) >= 0 && !hl.oldCard && hl.copyPo <= 1, hl);
   p.__full = true; await shot(p, N() + '_home_full', 'Home (whole page)'); p.__full = false;
   let t0 = await text(p);
-  ok(tag + 'Home: only the sub\'s own job (never the other sub\'s job)', t0.indexOf(job.name) >= 0 && t0.indexOf(JOB2.name) < 0);
+  ok(tag + 'Home: only the sub\'s own job (never the other sub\'s job)', t0.indexOf(subName(job)) >= 0 && t0.indexOf(JOB2.name) < 0 && t0.indexOf(subName(JOB2)) < 0);
   const legal = await p.$eval('[data-gc-legal-links]', x => x.innerHTML).catch(() => '');
   ok(tag + 'the sub\'s footer links the Sub Portal terms and privacy notice (not the customer portal\'s)', /sub-terms\.html/.test(legal) && /sub-privacy\.html/.test(legal) && !/portal-terms\.html/.test(legal), legal);
   await p.click('#tabs button[data-tab="home"]'); await sleep(300);
@@ -284,9 +287,9 @@ async function run(kind, job){
   ok(tag + 'the job page holds what the Home card had: address, PO + Copy PO, dates, % done, the PM', head.indexOf(job.address.split(',')[0]) >= 0 && /PO/.test(head) && /% done/.test(head) && /Sample PM/.test(head) && (!(job.autoPO || job.po) || !!(await p.$('[data-jobhead] [data-copy-po]'))), head);
   const t1 = await text(p);
   const maps = await p.$eval('a[href*="google.com/maps"]', a => a.href).catch(() => '');
-  ok(tag + '1. name, full address, Maps / directions link', t1.indexOf(job.name) >= 0 && t1.indexOf(job.address.split(',')[0]) >= 0 && /maps\/search\/\?api=1&query=/.test(maps), maps);
+  ok(tag + '1. name (address · scope — patch SUBNOCUST), full address, Maps / directions link', t1.indexOf(subName(job)) >= 0 && t1.indexOf(job.address.split(',')[0]) >= 0 && /maps\/search\/\?api=1&query=/.test(maps), maps);
   const tels = await p.$$eval('a[href^="tel:"]', a => a.map(x => x.getAttribute('href')));
-  ok(tag + '1. the customer\'s name and tap-to-call phone', t1.indexOf(String(job.client || '').split(' ')[0]) >= 0 && (!job.clientPhone || tels.indexOf('tel:' + String(job.clientPhone).replace(/[^0-9+]/g, '')) >= 0), JSON.stringify(tels));
+  ok(tag + '1. the customer\'s tap-to-call phone — never the customer\'s name (patch SUBNOCUST, owner 12/17)', t1.indexOf(String(job.client || '')) < 0 && (!job.clientPhone || tels.indexOf('tel:' + String(job.clientPhone).replace(/[^0-9+]/g, '')) >= 0), JSON.stringify(tels));
   ok(tag + '1. gate code / access notes (site notes)', !job.siteNotes || t1.indexOf(job.siteNotes.gate) >= 0, t1.slice(0, 200));
   ok(tag + '5. the PM\'s name and phone', t1.indexOf('Sample PM') >= 0 && tels.indexOf('tel:9015550100') >= 0);
   ok(tag + '3. the sub\'s days on the schedule (this job)', /Hang drywall/.test(t1) && /Tape and mud/.test(t1) && !/Paint bath/.test(t1));
@@ -415,7 +418,7 @@ async function run(kind, job){
       return { ok: !!on && on.getAttribute('data-jtab') === tab && (!sec || (!!b && b.top < innerHeight - 40 && b.bottom > 0)), tab: on && on.getAttribute('data-jtab'), top: b && Math.round(b.top) }; }, [tab, sec])));
   }
   ok(tag + 'links: #job=…&tab=punch / progress → Photos at that section, &tab=cos / &co= → Scope (change orders), &tab=messages → Messages, overview / none → Scope', lres.every(x => x.ok), JSON.stringify(lres));
-  await p.evaluate(() => { location.hash = ''; }); await p.reload(); await p.waitForSelector('[data-myjob-open="' + pid + '"]', { timeout: 20000 }); await sleep(500);
+  await p.evaluate(() => { location.hash = ''; }); await p.reload(); await myJobs(p, 20000); await p.waitForSelector('[data-myjob-open="' + pid + '"]', { timeout: 20000 }); await sleep(500);
   /* Spanish */
   await p.evaluate(() => window.GCPartner.setLang('es', false)); await sleep(400);
   const esHome = await text(p);
@@ -429,7 +432,7 @@ async function run(kind, job){
   const lb = await p.$('.late-btn'); if (lb) { await lb.click(); await sleep(300); await lb.scrollIntoViewIfNeeded(); await shot(p, N() + '_late', 'Can\'t make it / running late → straight to the PM'); }
   const av = await p.$('text=Open my calendar'); if (av) { await av.click(); await sleep(800); await shot(p, N() + '_calendar', 'My schedule & days off'); await closeSheet(p); }
   /* pay + papers */
-  await p.click('#tabs button[data-tab="pay"]'); await sleep(400);
+  await p.click('#tabs button[data-tab="more"]'); await sleep(300); await p.click('#moreList [data-more="pay"]'); await sleep(400);   /* patch SUBHOME: Pay is under ☰ More */
   await shot(p, N() + '_pay', 'Pay: every invoice and where it stands (Submitted → Approved → Scheduled → Paid)');
   await p.click('#tabs button[data-tab="papers"]'); await sleep(400);
   await shot(p, N() + '_papers', 'Papers: W-9, COI (on file + expiry), agreement, lien waivers, language, scorecard');

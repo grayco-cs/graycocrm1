@@ -79,6 +79,7 @@ const ALIAS = {
   cleaning: 'cleaning', janitorial: 'cleaning', ceilings: 'ceilings', ceiling: 'ceilings', act: 'ceilings',
   excavation: 'sitework', grading: 'sitework', sitework: 'sitework', earthwork: 'sitework', dirt: 'sitework', utilities: 'sitework',
   paving: 'paving', asphalt: 'paving', steel: 'steel', welding: 'steel', iron: 'steel', fencing: 'fence', fence: 'fence',
+  stairs: 'stairs', stair: 'stairs', stringers: 'stairs', stringer: 'stairs', handrails: 'stairs', handrail: 'stairs',   /* patch METALSTAIRS (owner 12/17) */
   /* patch SITETRADES */ metals: 'steel', ironwork: 'steel', blacktop: 'paving', clearing: 'clearing', tree: 'clearing', trees: 'clearing', stump: 'clearing', civil: 'civil', sewer: 'civil'
 };
 function tradeKeys(t){

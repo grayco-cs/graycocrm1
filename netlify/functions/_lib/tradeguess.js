@@ -15,6 +15,7 @@
 const zlib = require('zlib');
 function s(v){ return v == null ? '' : String(v); }
 const TRADES = [
+  ['metal stair|steel stair|pan stair|egress stair|spiral stair|stair ?stringer|stair ?rail|\\bstairs?\\b', 'Metal stairs'],   /* patch METALSTAIRS (owner 12/17) */
   ['pre-?engineered|metal building|steel building|\\bpemb\\b', 'Metal buildings (pre-engineered)'], ['\\beifs\\b|stucco|dryvit|exterior insulation and finish', 'EIFS & stucco'],   /* patch ESTFIX5 */
   ['septic|on-?site (?:waste ?water|sewage)|drain ?field|leach (?:field|line)|field lines|aerobic treatment|perc(?:olation)? test', 'Septic'],   /* patch OWNERANS: Septic is its own trade (owner 12/15) */
   ['paving|asphalt|parking lot', 'Paving & asphalt'], ['site ?work|sitework|site prep|grading|earthwork|excavat|erosion|civil', 'Sitework'], ['concrete|flatwork|foundation|footing|slab', 'Concrete'], ['framing|carpentry|rough carp', 'Framing'],

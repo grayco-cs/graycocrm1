@@ -55,7 +55,7 @@ const GROUPS = [
     ['demolition', 'Demolition', 'Demolición'] ] },
   { id: 'structure', en: 'Structure', es: 'Estructura', trades: [
     ['concrete', 'Concrete', 'Concreto'], ['masonry', 'Masonry (CMU / brick)', 'Albañilería (block / ladrillo)'],
-    ['steel', 'Structural steel & misc. metals', 'Acero estructural y metales misceláneos'],
+    ['steel', 'Structural steel & misc. metals', 'Acero estructural y metales misceláneos'], ['metal-stairs', 'Metal stairs', 'Escaleras metálicas'],   /* patch METALSTAIRS (owner 12/17) */
     ['metal-building', 'Metal buildings (pre-engineered)', 'Edificios metálicos (preingeniería)'], ['framing', 'Framing (wood)', 'Armazón de madera'], ['metal-framing', 'Metal framing', 'Estructura metálica'], ['trusses', 'Wood trusses', 'Armaduras de madera'] ] },
   { id: 'exterior', en: 'Exterior', es: 'Exterior', trades: [
     ['shingle', 'Shingle roofing', 'Techos de teja asfáltica'], ['tpo', 'TPO roofing', 'Techos TPO'], ['epdm', 'EPDM roofing', 'Techos EPDM'],
@@ -131,7 +131,11 @@ const ALIASES = {
   'carpentry': ['framing', 'millwork'], 'carpenter': ['framing', 'millwork'], 'carpenters': ['framing', 'millwork'],
   'structural steel': 'steel', 'steel': 'steel', 'misc metals': 'steel', 'misc. metals': 'steel', 'miscellaneous metals': 'steel', 'misc steel': 'steel', 'structural steel and misc metals': 'steel',
   'steel erection': 'steel', 'steel fabrication': 'steel', 'metal fabrication': 'steel', 'welding': 'steel', 'welder': 'steel', 'ironwork': 'steel', 'iron work': 'steel', 'ironworkers': 'steel',
-  'ornamental iron': 'steel', 'railings': 'steel', 'handrails': 'steel', 'stairs and railings': 'steel', 'bollards': 'steel',
+  'ornamental iron': 'steel', 'railings': 'steel', 'handrails': ['steel', 'metal-stairs'], 'handrail': ['steel', 'metal-stairs'], 'stairs and railings': ['metal-stairs', 'steel'], 'bollards': 'steel',
+  /* patch METALSTAIRS: stairs are their own trade (stair bids reach the subs who do them) */
+  'metal stairs': 'metal-stairs', 'metal stair': 'metal-stairs', 'steel stairs': 'metal-stairs', 'steel stair': 'metal-stairs', 'stairs': 'metal-stairs', 'stair': 'metal-stairs',
+  'stair stringers': 'metal-stairs', 'stair stringer': 'metal-stairs', 'stringers': 'metal-stairs', 'metal stairs and railings': ['metal-stairs', 'steel'], 'stair rails': ['metal-stairs', 'steel'], 'stair railings': ['metal-stairs', 'steel'],
+  'egress stairs': 'metal-stairs', 'pan stairs': 'metal-stairs', 'metal pan stairs': 'metal-stairs', 'spiral stairs': 'metal-stairs', 'exterior stairs': 'metal-stairs',
   'metal framing': 'metal-framing', 'metal studs': 'metal-framing', 'metal stud framing': 'metal-framing', 'light gauge framing': 'metal-framing',
   'trusses': 'trusses', 'wood trusses': 'trusses', 'truss': 'trusses',
   /* roofing */
