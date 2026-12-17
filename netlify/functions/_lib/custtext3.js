@@ -39,7 +39,7 @@ function centralParts(ms){
   return { day: o.year + '-' + o.month + '-' + o.day, hour: Number(o.hour) % 24 };
 }
 /* 7:00 AM – 5:59 PM Central (owner: hold until 7 AM, nothing after 6 PM) */
-function inWindow(ms){ const h = centralParts(ms).hour; return h >= 7 && h < 18; }
+function inWindow(ms){ return !require('./custquiet.js').textQuiet(ms); }   /* patch TEXTWINDOW: the one 7 AM–6 PM rule for automatic customer texts */
 function ymd(v){ const t = s(v); if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10); const m = Date.parse(t); return isFinite(m) ? centralParts(m).day : ''; }
 function daysBetween(a, b){ return Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / DAY); }
 function fill(t, o){ return t.replace(/\{(\w+)\}/g, function(m, k){ return k === 'link' && o[k] == null ? m : o[k] == null ? '' : String(o[k]); }); }   /* {link} is filled at send time */

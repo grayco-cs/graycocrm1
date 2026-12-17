@@ -163,6 +163,11 @@ const ADMIN = { email: 'wes@grayco-cs.com', name: 'Wes Admin', role: 'admin', ad
   setCM(Object.assign(getKv('gc_custmsg'), { job: { 'P-2': { kinds: { appt_confirm: true }, at: iso(T), by: 'Pat Miller' } } }));
   addAppt('S-6', { leadId: 'L-2', pid: 'P-2', date: '2026-12-30', time: '14:00', address: '2 Elm St' }); T += 10 * 60e3; await run(); T += 10 * 60e3; await run();
   ok(textsTo('9015557302').length === 2 && /your appointment is set for .*2:00 PM/.test(textsTo('9015557302')[1]), 'job override ON → the confirmation goes although Pat\'s default is off', textsTo('9015557302'));
+  /* the env kill switch MAIN5_AUTO_OFF=1 still stops everything, a job's own ON included */
+  process.env.MAIN5_AUTO_OFF = '1'; P.reset();
+  addAppt('S-6k', { leadId: 'L-2', pid: 'P-2', date: '2026-12-29', time: '11:00', address: '2 Elm St' }); T += 10 * 60e3; await run(); T += 10 * 60e3; await run();
+  ok(textsTo('9015557302').length === 2, 'MAIN5_AUTO_OFF=1 → nothing goes by itself, even with the job\'s own switch ON', textsTo('9015557302').slice(2));
+  delete process.env.MAIN5_AUTO_OFF; P.reset();
   /* a main-five message turned off per job */
   setCM(Object.assign(getKv('gc_custmsg'), { job: Object.assign(getKv('gc_custmsg').job, { 'P-3': { kinds: { welcome: false }, at: iso(T), by: 'Wes Admin' } }) }));
   addLead('L-3', 'Quiet Quinn', '9015557303', 'qq@example.com'); addJob('P-3', 'Quinn Porch', 'L-3');

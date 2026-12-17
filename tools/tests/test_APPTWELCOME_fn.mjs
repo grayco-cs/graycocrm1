@@ -176,6 +176,14 @@ let SAMPLE_TEXT = '', SAMPLE_SUBJECT = '';
   ok(!smsTo('9015557502').length && (store().items || []).some(i => i.apptId === 'S-sat' && i.status === 'held' && i.releaseAt === iso(CT('2026-12-14 08:00'))), 'Saturday: held until Monday 8:00 AM', (store().items || []).find(i => i.apptId === 'S-sat'));
   T = CT('2026-12-14 08:05'); r = await run(); ok(smsTo('9015557502').length === 1, 'Monday 8:05: it goes', { n: smsTo('9015557502').length });
 
+  /* TEXTWINDOW (owner 12/17): the welcome follows the same 7 AM–6 PM window as every automatic customer text */
+  T = CT('2026-12-15 18:30');
+  addLead('L-six', 'Sid Sixthirty', '9015557503', ''); addJob('P-six', 'Six Deck', 'L-six');
+  addAppt('S-six', { leadId: 'L-six', pid: 'P-six', date: '2026-12-18', time: '10:00', address: '7 Six St' }); r = await run();
+  const h6 = (store().items || []).find(i => i.apptId === 'S-six');
+  ok(!smsTo('9015557503').length && h6 && h6.status === 'held' && h6.releaseAt === iso(CT('2026-12-16 07:00')), '6:30 PM: the welcome waits for 7:00 AM (texts go 7 AM–6 PM)', h6);
+  T = CT('2026-12-16 07:05'); r = await run(); ok(smsTo('9015557503').length === 1, '7:05 AM: it goes, once', { n: smsTo('9015557503').length });
+
   console.log('6. STOP → none');
   T = CT('2026-12-10 10:00'); setKv('gc_sms_state', { optout: { '9015557601': iso(T - 864e5) } });
   addLead('L-stop', 'Sam Stopper', '9015557601', ''); addJob('P-stop', 'Stopper Siding', 'L-stop');

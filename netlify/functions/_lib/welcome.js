@@ -33,7 +33,7 @@
      every 15 minutes finds appointments 45–75 minutes out; each once). Reply C / confirm / yes / ok / 👍 → ✓ Confirmed, no
      PM text; anything else → the person coming (else the PM) is texted on their work number at once, and ⚠ Customer replied
      shows on the job's messages and the appointment. Never an automatic reply to the customer (STOP stays with missed-call.js).
-   TIMING: quiet hours 7 PM–7 AM Central hold everything until 7 AM; Saturday / Sunday hold until Monday 8 AM unless the lead /
+   TIMING: quiet hours: automatic customer texts go 7 AM–6 PM Central only (custquiet.textQuiet), else they wait for 7 AM; Saturday / Sunday hold until Monday 8 AM unless the lead /
      job is marked an emergency. The 1-hour reminder and the PM's reply alert follow the appointment / the reply, not these rules.
      Held items wait in this store and go out on the existing scheduled runs (cust-release every 10 minutes) — no browser timers.
    WORDING BY KIND (patch CUSTWELCOME, owner 12/9): the welcome text + e-mail say what THIS customer's portal does for them —
@@ -176,7 +176,7 @@ function newId(st, p){ st.seq = (st.seq || 0) + 1; return (p || 'w') + now().toS
 
 /* ── Central time: quiet hours, weekends ── */
 function parts(ms){ return CQ().parts(ms); }
-function quiet(ms){ return CQ().quiet(ms); }
+function quiet(ms){ return CQ().textQuiet(ms); }   /* patch TEXTWINDOW: every automatic customer text 7 AM–6 PM (custquiet.textQuiet, the one rule) */
 function dow(ms){ const p = parts(ms); return new Date(Date.UTC(p.y, p.mo - 1, p.d)).getUTCDay(); }   /* 0 Sun … 6 Sat (Central date) */
 function ymdC(ms){ const p = parts(ms); return p.y + '-' + String(p.mo).padStart(2, '0') + '-' + String(p.d).padStart(2, '0'); }
 function weekend(ms){ const d = dow(ms); return d === 0 || d === 6; }
@@ -188,10 +188,9 @@ function sendAt(t, emergency){
   if (!emergency && weekend(r)) r = mondayAt8(r);
   return r;
 }
-/* patch CUSTMSG (owner 12/17: "keep quiet hours (7 AM–6 PM)"): an appointment notice (later appointment / moved / cancelled) goes
-   7:00 AM – 5:59 PM Central only; at 6 PM or later it waits for the next 7 AM (an emergency job keeps the welcome's own rule) */
-function apptSendAt(t, emergency){ let r = sendAt(t, emergency); if (emergency) return r; const p = parts(r); if (p.h >= 18) r = sendAt(r + ((19 - p.h) * 60 - p.mi) * MIN + MIN, emergency); return r; }
-function relAt(kind, t, emergency){ return APPT_PASS[kind] ? apptSendAt(t, emergency) : sendAt(t, emergency); }
+/* patch CUSTMSG / TEXTWINDOW: appointment notices follow the same 7 AM–6 PM window as every automatic customer text (sendAt) */
+function apptSendAt(t, emergency){ return sendAt(t, emergency); }
+function relAt(kind, t, emergency){ return sendAt(t, emergency); }
 function whyHeld(t, at){ return at > t ? (parts(at).h === 8 ? 'weekend — goes Monday 8:00 AM' : 'quiet hours — goes 7:00 AM') : ''; }
 /* "Tue 12/8 at 10:00 AM" */
 function whenLabel(date, time){
