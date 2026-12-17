@@ -34,7 +34,7 @@ const SRC = path.join(ROOT, 'index.html');
 const MIN = 150e3, MAX = 1e6;   /* a file is cut at a stable script boundary once it holds MIN chars; always by MAX */
 
 /* early guards that must stay in the page (they watch the start-up and must run even when a file cannot be loaded) */
-const KEEP_ID = /^gc-(patch-)?(phoneperf-early|lsguard|lsfull|bootwatch|bw-|bootsafe|boot-cover|devmode-early|fieldboot|fieldwatch|regfix-stalegate|gcb-loader)/;
+const KEEP_ID = /^gc-(patch-)?(phoneperf-early|lsguard|lsfull|bootwatch|bw-|bootsafe|boot-cover|devmode-early|fieldboot|fieldwatch|regfix-stalegate|gcb-loader|late-gate)/;
 
 const html0 = fs.readFileSync(SRC, 'utf8');
 if (/<script[^>]*\bsrc="\/gcb\//.test(html0)) { console.log('already split: ' + SRC); process.exit(0); }
@@ -62,10 +62,25 @@ while ((m = rx.exec(html))) {
   blocks.push({ start: m.index, end: m.index + m[0].length, a, text, move: !keep });
 }
 
+/* 1b · patch LATEBOOT ("run after first paint", OFF unless a device turns it on — tools/lateboot_*.js): the start-up boundary is
+   right after the CDN-React app block; everything after it can run after the first screen is drawn. Only when nothing that
+   must stay in the page (the early guards, the build id) comes after it. GC_LATE=0 builds without it. */
+const LATE_AT = (() => {
+  if (process.env.GC_LATE === '0') return -1;
+  const i = blocks.findIndex(b => b.move && /^\s*\(function\(\)\{\s*const React = window\.__GC_CDN_REACT__ \|\| window\.React;/.test(b.text));
+  if (i < 0 || i + 1 >= blocks.length) return -1;
+  if (blocks.slice(i + 1).some(b => !b.move && isJs(b.a) && b.text.trim())) return -1;
+  return i + 1;
+})();
+const GATE = LATE_AT < 0 ? '' : '<script id="gc-late-gate">\n' + fs.readFileSync(path.join(ROOT, 'tools/lateboot_gate.js'), 'utf8') + '</script>\n';
+const HOLD = LATE_AT < 0 ? '' : fs.readFileSync(path.join(ROOT, 'tools/lateboot_hold.js'), 'utf8').replace('__GC_LATE_DEFAULT__', process.env.GC_LATE_DEFAULT === '1' ? 'true' : 'false');
+
 /* 2 · runs of movable scripts with only white space between them, cut into files at stable boundaries */
 const pieces = []; let cur = null;
 const close = () => { if (cur && cur.list.length) pieces.push(cur); cur = null; };
-for (const b of blocks) {
+for (let bi = 0; bi < blocks.length; bi++) {
+  const b = blocks[bi];
+  if (bi === LATE_AT) close();   /* a file never spans the boundary */
   if (!b.move) { close(); continue; }
   if (cur && html.slice(cur.end, b.start).trim()) close();
   if (!cur) cur = { start: b.start, end: b.end, list: [], size: 0 };
@@ -76,19 +91,22 @@ close();
 
 /* 3 · the files and the page */
 const files = []; let out = '', at = 0;
+const gateAt = LATE_AT < 0 ? -1 : blocks[LATE_AT].start; let gated = false;
 for (const pc of pieces) {
+  if (!gated && gateAt >= at && gateAt <= pc.start) { out += html.slice(at, gateAt) + GATE; at = gateAt; gated = true; }
   const { name, body } = fileFor(html.slice(pc.start, pc.end));
   files.push({ name, body, n: pc.list.length });
   out += html.slice(at, pc.start) + '<script src="/' + name + '" onerror="__gcbFail(this)"></script>';
   at = pc.end;
 }
+if (!gated && gateAt >= at) { out += html.slice(at, gateAt) + GATE; at = gateAt; gated = true; }
 out += html.slice(at);
 for (const f of LEAN.extra) files.push({ name: f.name, body: f.body, n: 0 });   /* loaded only when needed; kept with the others */
 const LOADER = '<script id="gc-gcb-loader">\n/* patch LOADSPLIT (tools/build_split.mjs): the page\'s inline scripts come from /gcb/<hash>.js files, which hand the same\n' +
   '   markup back to the parser in place. A file that cannot be loaded: one reload from the network, then BOOTSAFE. */\n' +
   '(function(){var W=window;W.__gcbBuild=' + JSON.stringify(BUILD) + ';W.__gcbFiles=' + JSON.stringify(files.map(f => '/' + f.name)) + ';\n' +
   'W.__gcbFail=function(el){var u=(el&&el.src)||"";(W.__gcbFailed=W.__gcbFailed||[]).push(u);try{if(W.navigator.onLine!==false&&!W.sessionStorage.getItem("gc_gcb_retry")){W.sessionStorage.setItem("gc_gcb_retry",String(Date.now()));W.location.replace("/?nosw=1&gcb="+Date.now());}}catch(e){}};\n' +
-  'W.addEventListener("load",function(){try{setTimeout(function(){try{W.sessionStorage.removeItem("gc_gcb_retry");}catch(e){}},30000);}catch(e){}});})();\n</script>\n';
+  'W.addEventListener("load",function(){try{setTimeout(function(){try{W.sessionStorage.removeItem("gc_gcb_retry");}catch(e){}},30000);}catch(e){}});})();\n' + HOLD + '</script>\n';
 const first = out.indexOf('<script src="/gcb/');
 if (first >= 0) out = out.slice(0, first) + LOADER + out.slice(first);
 

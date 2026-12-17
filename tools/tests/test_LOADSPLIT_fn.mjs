@@ -25,7 +25,7 @@ try {
   ok(page === fs.readFileSync(path.join(o2, 'index.html'), 'utf8') && JSON.stringify(files) === JSON.stringify(fs.readdirSync(path.join(o2, 'gcb')).filter(f => /\.js$/.test(f)).sort()), 'deterministic: two runs give the same page and the same file names (' + files.length + ' files)');
   ok(files.every(f => fs.readFileSync(path.join(o1, 'gcb', f), 'utf8') === fs.readFileSync(path.join(o2, 'gcb', f), 'utf8')), 'the same bytes in every file');
   /* put the markup back */
-  let back = page.replace(/<script id="gc-gcb-loader">[\s\S]*?<\/script>\n/, '');
+  let back = page.replace(/<script id="gc-gcb-loader">[\s\S]*?<\/script>\n/, '').replace(/<script id="gc-late-gate">[\s\S]*?<\/script>\n/, '');
   let bad = 0;
   back = back.replace(/<script src="\/gcb\/([0-9a-f]{20})\.js" onerror="__gcbFail\(this\)"><\/script>/g, (m0, h) => {
     const body = fs.readFileSync(path.join(o1, 'gcb', h + '.js'), 'utf8'); const mm = /^document\.write\(([\s\S]*)\);\n$/.exec(body); if (!mm) { bad++; return ''; } return JSON.parse(mm[1]);
@@ -49,10 +49,41 @@ try {
   for (const id of ['gc-patch-bootwatch', 'gc-patch-lsguard', 'gc-patch-bootsafe', 'gc-patch-boot-cover', 'gc-patch-regfix-stalegate', 'gc-bw-late'])
     if (src.indexOf('id="' + id + '"') >= 0) ok(page.indexOf('id="' + id + '"') >= 0, 'the early guard ' + id + ' stays in the page itself');
   ok(page.indexOf('<script id="gc-gcb-loader">') < page.indexOf('<script src="/gcb/') && page.indexOf('id="gc-patch-phoneperf-early"') < page.indexOf('<script id="gc-gcb-loader">'), 'the loader comes after the first early guard and before the first file');
+  /* patch LATEBOOT ("run after first paint", OFF by default): the gate sits in the page at the start-up boundary, the hold in the loader */
+  const gi0 = page.indexOf('<script id="gc-late-gate">'), loaderTxt = (/<script id="gc-gcb-loader">[\s\S]*?<\/script>\n/.exec(page) || [''])[0];
+  ok(gi0 > 0 && page.indexOf('<script id="gc-late-gate">', gi0 + 1) < 0 && page.indexOf(fs.readFileSync(path.join(repo, 'tools/lateboot_gate.js'), 'utf8')) === gi0 + '<script id="gc-late-gate">\n'.length, 'LATEBOOT: the gate is in the page itself, once (tools/lateboot_gate.js as is)');
+  { const after = page.slice(gi0).replace(/^<script id="gc-late-gate">[\s\S]*?<\/script>\n/, ''); const before = page.slice(0, gi0); const lastSrc = (before.match(/<script src="\/gcb\/([0-9a-f]{20})\.js"[^>]*><\/script>/g) || []).pop() || '';
+    const prevMarkup = lastSrc ? JSON.parse(/^document\.write\(([\s\S]*)\);\n$/.exec(fs.readFileSync(path.join(o1, 'gcb', /([0-9a-f]{20})\.js/.exec(lastSrc)[1] + '.js'), 'utf8'))[1]) : '';
+    const lastScript = prevMarkup.slice(prevMarkup.lastIndexOf('<script'));
+    ok(/^<script src="\/gcb\//.test(after) && /^<script[^>]*>\s*\(function\(\)\{\s*const React = window\.__GC_CDN_REACT__ \|\| window\.React;/.test(lastScript) && before.trimEnd().endsWith(lastSrc), 'LATEBOOT: the boundary is right after the CDN-React app block, and no file spans it', { after: after.slice(0, 80), lastScript: lastScript.slice(0, 120) });
+    ok(['gc-patch-bootwatch', 'gc-patch-lsguard', 'gc-patch-bootsafe', 'gc-patch-boot-cover', 'gc-patch-regfix-stalegate', 'gc-gcb-loader'].every(id => page.indexOf('id="' + id + '"') < 0 || page.indexOf('id="' + id + '"') < gi0) && page.indexOf('var BUILD_ID = "') < gi0, 'LATEBOOT: every early guard and the build id run before the boundary'); }
+  ok(loaderTxt.indexOf('var W = window, on = false;') > 0 && loaderTxt.indexOf('__GC_LATE_DEFAULT__') < 0, 'LATEBOOT: OFF by default (the hold in the loader starts with on = false)');
+  { const o3 = path.join(tmp, 'o3'), o4 = path.join(tmp, 'o4');
+    const r3 = (() => { try { return execFileSync('node', [path.join(repo, 'tools/build_split.mjs'), '--out', o3], { cwd: repo, encoding: 'utf8', env: Object.assign({}, process.env, { GC_LATE_DEFAULT: '1' }), stdio: ['ignore', 'pipe', 'pipe'] }), 0; } catch (e) { return 1; } })();
+    const r4 = (() => { try { return execFileSync('node', [path.join(repo, 'tools/build_split.mjs'), '--out', o4], { cwd: repo, encoding: 'utf8', env: Object.assign({}, process.env, { GC_LATE: '0' }), stdio: ['ignore', 'pipe', 'pipe'] }), 0; } catch (e) { return 1; } })();
+    const p3 = r3 === 0 ? fs.readFileSync(path.join(o3, 'index.html'), 'utf8') : '', p4 = r4 === 0 ? fs.readFileSync(path.join(o4, 'index.html'), 'utf8') : '';
+    ok(p3.indexOf('var W = window, on = true;') > 0 && p3.replace('var W = window, on = true;', 'var W = window, on = false;') === page, 'LATEBOOT: GC_LATE_DEFAULT=1 turns it on by default and changes nothing else');
+    ok(p4 && p4.indexOf('gc-late-gate') < 0 && p4.indexOf('__gcLate') < 0, 'LATEBOOT: GC_LATE=0 builds without it'); }
+  { /* the hold (in a bare window): OFF passes everything; ON holds the cloud and the functions, in order, until release; the page's own files and sign-in pass */
+    const HOLDSRC = fs.readFileSync(path.join(repo, 'tools/lateboot_hold.js'), 'utf8');
+    const mk = (def, ls) => { const sent = []; const W = { location: { origin: 'https://crm.test', href: 'https://crm.test/', search: '' }, localStorage: { getItem: k => (ls || {})[k] || null }, setTimeout: (f) => 0,
+        fetch(u){ sent.push(String(typeof u === 'object' ? u.url : u)); return Promise.resolve({ ok: true, u }); } };
+      W.window = W; vm.runInContext(HOLDSRC.replace('__GC_LATE_DEFAULT__', def), vm.createContext({ window: W, URL, Promise })); return { W, sent }; };
+    const off = mk('false'); await off.W.fetch('https://x.supabase.co/rest/v1/gc_kv'); await off.W.fetch('/.netlify/functions/a');
+    ok(off.W.__gcLate.on === false && off.W.__gcLate.ready === true && off.sent.length === 2, 'LATEBOOT hold OFF: requests go straight out');
+    const on = mk('false', { gc_late: '1' }); const got = [];
+    const ps = ['https://x.supabase.co/rest/v1/gc_kv?k=1', '/gcb/0123456789abcdef0123.js', '/.netlify/functions/upload', 'https://x.supabase.co/auth/v1/token', 'https://x.supabase.co/storage/v1/object/a'].map(u => on.W.fetch(u).then(() => got.push(u)));
+    await new Promise(r => setImmediate(r));
+    const early = on.sent.slice();
+    on.W.__gcLate.release(); await Promise.all(ps);
+    ok(on.W.__gcLate.on === true && JSON.stringify(early) === JSON.stringify(['/gcb/0123456789abcdef0123.js', 'https://x.supabase.co/auth/v1/token']) && JSON.stringify(on.sent.slice(2)) === JSON.stringify(['https://x.supabase.co/rest/v1/gc_kv?k=1', '/.netlify/functions/upload', 'https://x.supabase.co/storage/v1/object/a']) && on.W.__gcLate.held === 3,
+      'LATEBOOT hold ON (gc_late = 1): own files and sign-in pass; the cloud, uploads and functions wait in memory and go once, in order, on release', { early, sent: on.sent });
+    await on.W.fetch('/.netlify/functions/b'); ok(on.sent[on.sent.length - 1] === '/.netlify/functions/b', 'LATEBOOT hold: after release nothing waits');
+    ok(!/setInterval|setTimeout\(/.test(HOLDSRC) && !/setInterval/.test(fs.readFileSync(path.join(repo, 'tools/lateboot_gate.js'), 'utf8')), 'LATEBOOT: no new timers (no setInterval; the only timeouts are the 250 ms paint fallback and the 30 s file wait)'); }
   const man = JSON.parse(fs.readFileSync(path.join(o1, 'gcb', 'build-' + ver + '.json'), 'utf8'));
   ok(man.build === ver && man.files.length === files.length && man.files.every(f => files.includes(path.basename(f))), 'gcb/build-<BUILD>.json lists this build\'s files');
   /* a split page is not split again; a wrong build id stops the build; no in-place write without --deploy */
-  const w = path.join(tmp, 'w'); fs.mkdirSync(path.join(w, 'tools'), { recursive: true }); fs.copyFileSync(path.join(repo, 'tools/build_split.mjs'), path.join(w, 'tools/build_split.mjs')); fs.copyFileSync(path.join(repo, 'tools/build_lean.mjs'), path.join(w, 'tools/build_lean.mjs'));
+  const w = path.join(tmp, 'w'); fs.mkdirSync(path.join(w, 'tools'), { recursive: true }); fs.copyFileSync(path.join(repo, 'tools/build_split.mjs'), path.join(w, 'tools/build_split.mjs')); for (const f of ['build_lean.mjs', 'lateboot_gate.js', 'lateboot_hold.js']) fs.copyFileSync(path.join(repo, 'tools', f), path.join(w, 'tools', f));
   fs.writeFileSync(path.join(w, 'index.html'), page); fs.writeFileSync(path.join(w, 'version.txt'), ver + '\n');
   ok(/already split/.test(run([path.join(w, 'tools/build_split.mjs'), '--deploy'], w).out) && fs.readFileSync(path.join(w, 'index.html'), 'utf8') === page, 'a split page: "already split", nothing changes');
   fs.writeFileSync(path.join(w, 'index.html'), src); fs.writeFileSync(path.join(w, 'version.txt'), 'x-other\n');
