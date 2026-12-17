@@ -11,6 +11,7 @@ exports.handler = async function(event){
   const D = exports._deps || L.realDeps();
   let out; try { out = op === 'tick' ? await L.tick(D) : await L.build(D, pids, { name: 'Admin approval' }); } catch (e) { out = { ok: false, error: String(e && e.message || e).slice(0, 200) }; }
   if (op === 'tick') { try { const Q = require('./_lib/qarchive.js'); const q = await Q.tick(exports._qdeps || Q.realDeps()); out = Object.assign({}, out, { qarchive: q }); } catch (e) { out = Object.assign({}, out, { qarchiveError: String(e && e.message || e).slice(0, 200) }); } }   /* patch QARCHIVE: the quarterly archive rides the same daily sweep */
+  if (op === 'tick') { try { const A = require('./_lib/arch90.js'); const r = await A.tick(exports._adeps || A.realDeps()); out = Object.assign({}, out, { arch90: r }); } catch (e) { out = Object.assign({}, out, { arch90Error: String(e && e.message || e).slice(0, 200) }); } }   /* patch ARCH90: the 90-day archive file rides the same daily sweep */
   try { console.log('[jobarchive] ' + op + ' ' + JSON.stringify(out).slice(0, 900)); } catch (e) {}
   return { statusCode: 200, body: '' };
 };
