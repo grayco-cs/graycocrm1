@@ -12042,7 +12042,7 @@ function norm(v){ return v == null ? '' : String(v).trim().toLowerCase(); }
 function isTerm(v){ return !!TERM[norm(v)]; }
 function ts(v){ if (!v) return 0; if (typeof v === 'number') return v; var d = Date.parse(v); return isFinite(d) ? d : 0; }
 function idOf(r){ return (r && typeof r === 'object' && r.id != null && r.id !== '') ? String(r.id) : null; }
-var VOL = { updatedAt:1, updated_at:1, savedAt:1, updatedBy:1, jobYear:1, jobYearFrom:1, _fe:1, _lastEdit:1 };
+var VOL = { updatedAt:1, updated_at:1, savedAt:1, updatedBy:1, jobYear:1, jobYearFrom:1, _fe:1, _lastEdit:1, _sv:1 /* patch SCOPESTORE */ };
 var HOP = Object.prototype.hasOwnProperty;
 function sig(r){ var o = {}, k; for (k in r) if (HOP.call(r, k) && !VOL[k]) o[k] = r[k]; try { return JSON.stringify(o); } catch (e) { return 'x' + Math.random(); } }
 var LAST = {}, stats = { writes:0, stamped:0, kept:0, held:0 };
@@ -58633,6 +58633,8 @@ setInterval(function(){
 
 </script>
 
+<script src="scopestore-core.js"></script>   <!-- __GC_PATCH_SCOPESTORE__: the storage rules (docs/STORAGE.md) -->
+<script src="scopestore-sync.js"></script>   <!-- patch SCOPESTORE: storage switches, all OFF by default -->
 <script>
 // ════════════════════════════════════════════════════════════════════════════
 // GrayCo CRM — Supabase Company-Wide Sync
@@ -59203,7 +59205,7 @@ window._gcsvSeeCloud = function(key, list){
   var m = {}; for(var i = 0; i < list.length; i++){ var r = list[i]; if(r && typeof r === 'object' && r.id != null){ try{ m[String(r.id)] = JSON.stringify(r); }catch(e){} } }
   _gcsvBase[key] = m;
 };
-var _GCSV_META = { updatedAt: 1, savedAt: 1, updatedBy: 1, modified: 1, updated_at: 1, _fe: 1 };
+var _GCSV_META = { updatedAt: 1, savedAt: 1, updatedBy: 1, modified: 1, updated_at: 1, _fe: 1, _sv: 1 /* patch SCOPESTORE */ };
 window._gcsv3way = function(key, x, y){
   if(!_gcsv3Keys[key] || !x || !y || x === y) return null;
   var bm = _gcsvBase[key], raw = bm && bm[String(x.id)]; if(!raw) return null;
@@ -59362,6 +59364,7 @@ window._gcPushAll = async function(force){
       /* CTRFIX2: an out-of-date copy keeps its job list ("Updating…"): not sent, not counted as unsent — the update is not held up by it */
       try{ if(window._gcStaleGate && typeof window._gcStaleGate.holdJobs === 'function' && window._gcStaleGate.holdJobs(_k)){ delete _gcsvBad[_k]; delete _gcsvFly[_k]; continue; } }catch(e){}
       var _s = _sig || JSON.stringify(_v);
+      try{ if(window._gcScope && await window._gcScope.push(_k, _v)){ _idbSnapshot[_k] = _s; delete _gcsvFly[_k]; _gcsvOk(_k); _n++; continue; } }catch(_ssp){}   /* patch SCOPESTORE: already in the cloud / sent record by record */
       if(_s.length > _MAX_SYNC_BYTES){
         if(Array.isArray(_v)){ try{ await sbWriteChunked(_k, _v); _n++; if(_sig) _idbSnapshot[_k] = _sig; }catch(e){ _gcsvFail(_k, 'chunked: '+(e && e.message || e)); } continue; }
         _skipped.push(_k + ' (' + (_s.length/1048576).toFixed(1) + 'MB, not a list)');
@@ -59785,6 +59788,7 @@ async function sbWrite(key, value){
       console.warn('[GC Sync] Upload rejected for "'+key+'" (HTTP '+r.status+'). Will retry.');
       return false;
     }
+    try{ if(window._gcScope) window._gcScope.sent(key, value); }catch(_ss){}   /* patch SCOPESTORE: the cloud has it */
     return true;
   }catch(e){
     sbWrite.lastStatus = 0;   /* SAVES: no answer */
@@ -60222,6 +60226,7 @@ async function pullAll(force){
       var _val = row.value, _cloudRaw = row.value;   /* SAVES: what the cloud has, before this computer's copy is merged in */
       try{ if(window._gcCloudSeen) window._gcCloudSeen(row.key, _val); }catch(_cs){}   /* patch CUSTSYNC */
       if(window._gcPullSkip && window._gcPullSkip(row.key)) continue;   /* patch D: per-computer key */
+      try{ if(window._gcScope) window._gcScope.seen(row.key, _cloudRaw); }catch(_sn){}   /* patch SCOPESTORE */
       // STRIP test entries + tombstoned records coming down from the cloud.
       // This breaks the loop where old __TEST__ rows kept syncing back after local cleanup.
       // MASTER TOMBSTONE MAP (shared across all computers): if an owner deletes something,
@@ -60448,6 +60453,7 @@ async function pullAll(force){
   _syncing = false;
   try{ _pmSaveSoon(); }catch(_ps){}   /* patch FASTOPEN */
   __gcPullDoneN++;   /* patch RESUME: pulls done (for _gcFastOpen.marks.info()) */
+  try{ if(window._gcScope && window._gcScope.appUp) window._gcScope.appUp(); }catch(_su){}   /* patch SCOPESTORE */
 }
 
 // ── Hook into every IDB write in the CRM ────────────────────────────────
@@ -92937,6 +92943,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
         /* on a phone under the field guard the main sync uploads the synced lists (one at a time, the guard's checks) — this second
            uploader read and sent the same big lists again over one bar */
         try{ if(window.__gcFG && typeof window.__gcFG.guarded==='function' && window.__gcFG.guarded() && (window._gcSyncKeys||[]).indexOf(key)>=0){ _lastPush[key]=sig; continue; } }catch(_g){}
+        try{ if(window._gcScope && await window._gcScope.push(key, val)){ _lastPush[key]=sig; continue; } }catch(_ssp){}   /* patch SCOPESTORE */
         var body;
         if(Array.isArray(val) && val.length && val[0] && typeof val[0]==='object' && window._gcUnionMerge){
           // union with cloud so we only ADD (never wipe another machine's records)
@@ -92944,13 +92951,16 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
             var r=await fetch(cr.u+'/rest/v1/gc_kv?key=eq.'+encodeURIComponent(key)+'&select=value',{headers:hdr(cr.k)});
             var rows=await r.json();
             var cloud=(Array.isArray(rows)&&rows.length&&Array.isArray(rows[0].value))?rows[0].value:[];
+            try{ if(window._gcScope && Array.isArray(rows) && rows.length) window._gcScope.seen(key, rows[0].value); }catch(_sn){}   /* patch SCOPESTORE */
             val=window._gcUnionMerge(key, cloud, val);
+            try{ if(window._gcScope && window._gcScope.same(key, val)){ await idbSet(key, val); _lastPush[key]=JSON.stringify(val).length+':'+(Array.isArray(val)?val.length:0); continue; } }catch(_sm){}   /* patch SCOPESTORE: the union is what the cloud has */
             await idbSet(key, val);
           }catch(e){}
         }
-        await fetch(cr.u+'/rest/v1/gc_kv?on_conflict=key',{method:'POST',
+        var _ssr = await fetch(cr.u+'/rest/v1/gc_kv?on_conflict=key',{method:'POST',
           headers:Object.assign({},hdr(cr.k),{'Prefer':'resolution=merge-duplicates,return=minimal'}),
           body:JSON.stringify({key:key,value:val,updated_at:new Date().toISOString()})});
+        try{ if(window._gcScope && _ssr && _ssr.ok) window._gcScope.sent(key, val); }catch(_ss){}   /* patch SCOPESTORE */
         _lastPush[key]=JSON.stringify(val).length+':'+(Array.isArray(val)?val.length:0);
       }catch(e){}
     }
@@ -93022,6 +93032,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
         for(var i=0;i<rows.length;i++){
           var key=String(rows[i].key||''); var val=rows[i].value;
           if(CORE.indexOf(key)<0) continue;
+          try{ if(window._gcScope){ if(window._gcScope.pullSkip(key)) continue; window._gcScope.seen(key, val); } }catch(_sn){}   /* patch SCOPESTORE */
           try{ if(window._gcCloudSeen) window._gcCloudSeen(key, val); }catch(_cs){}   /* patch CUSTSYNC */
           if(key==='gc_tombstones'){
             // merge tombstones (union) so deletes from any machine apply here
@@ -129183,7 +129194,7 @@ var LS_BACKED = { gc_job_source:1, gc_sub_approvals:1, gc_check_queue:1, gc_invo
   gc_contract_template_name:1, gc_deleted_invs:1, gc_deleted_gcAcctRegister:1, gc_master_leads:1, gc_active_no_deposit:1,
   gc_checkrun_settings:1, gc_sub_extra:1, gc_compliance_dates:1, gc_job_inspections:1, gc_contract_reviews:1, gc_sub_compliance:1, gc_owner_notifications:1 };
 window._gcSyncPolicy = { skip:PULL_SKIP, pass:PULL_PASS, localStorage:LS_BACKED };
-window._gcPullSkip = function(k){ return !!PULL_SKIP[k]; };
+window._gcPullSkip = function(k){ return !!PULL_SKIP[k] || !!(window._gcScope && window._gcScope.pullSkip(k)); };   /* patch SCOPESTORE: gc_rec lists with gc_rec_read */
 function isObj(v){ return v && typeof v==='object' && !Array.isArray(v); }
 function tsOf(r){ var t = isObj(r) && (r.updatedAt||r.updated_at||r.modifiedAt||r.modified||r.lastModified||r.savedAt); return t ? String(t) : ''; }
 function deadSetFor(key){
@@ -133883,6 +133894,7 @@ async function pushKey(k, cr){
   try{ var FG = window.__gcFG; if(FG && typeof FG.guarded === 'function' && FG.guarded()){ if(typeof FG.isHeld === 'function' && FG.isHeld(k)) return; if((window._gcSyncKeys || []).indexOf(k) >= 0 && !lsBacked(k)) return; } }catch(_g){}
   var local = await localValue(k);
   if(local === undefined || local === null) return;
+  try{ if(window._gcScope && await window._gcScope.push(k, local)){ stats.skipped++; return; } }catch(_ssp){}   /* patch SCOPESTORE */
   var ls = JSON.stringify(local);
   if(ls.length > 3400000) return;                          /* the company sync sends lists this big in chunks */
   if(cloudSig[k] && cloudSig[k] === sigOf(ls)){ stats.skipped++; return; }
@@ -133892,6 +133904,7 @@ async function pushKey(k, cr){
   var cloud = (Array.isArray(rows) && rows.length) ? rows[0].value : undefined;
   var asText = false;
   if(typeof cloud === 'string' && /^\s*[\[{]/.test(cloud)){ try{ cloud = JSON.parse(cloud); asText = true; }catch(e){} }   /* some lists are kept as text in the cloud: merged as lists, sent back as text */
+  try{ if(window._gcScope && cloud !== undefined) window._gcScope.seen(k, cloud); }catch(_sn){}   /* patch SCOPESTORE */
   learnDrain();   /* patch RTFAST */
   var before = seenRec[k] ? JSON.parse(JSON.stringify(seenRec[k])) : {};
   var prevSeen = function(id, g){ return !!(before[id] && before[id][g]); };
@@ -133910,6 +133923,7 @@ async function pushKey(k, cr){
     headers:{ apikey:cr.k, Authorization:'Bearer ' + cr.k, 'Content-Type':'application/json', Prefer:'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({ key:k, value:sendValue, updated_at:stamp }) });
   if(!w.ok) throw new Error('write ' + w.status);
+  try{ if(window._gcScope) window._gcScope.sent(k, merged); }catch(_ss){}   /* patch SCOPESTORE */
   sent[k] = { at:Date.now(), sig:sigOf(ms) }; cloudSig[k] = sigOf(ms); learn(k, merged);
   stats.pushes++; stats.byKey = stats.byKey || {}; stats.byKey[k] = (stats.byKey[k]||0) + 1; stats.lastPushAt = Date.now(); stats.pushMs.push(Math.round(performance.now() - t0)); if(stats.pushMs.length > 50) stats.pushMs.shift();
   expectEcho(k);
@@ -134107,6 +134121,7 @@ function onEvent(payload){
     var k = rec.key || (payload && payload.old && payload.old.key);
     if(k === 'schedule__manifest'){ schedOnNote(rec); return; }   /* patch RTFEED */
     if(!k || !isShared(k)) return;
+    try{ if(window._gcScope){ if(window._gcScope.pullSkip(k)) return; if(rec.value !== undefined){ if(window._gcScope.echo(k, rec.value)) return; window._gcScope.seen(k, rec.value); } else window._gcScope.unknown(k); } }catch(_sn){}   /* patch SCOPESTORE: our own record patch coming back (same records, new _sv) is not news */
     stats.events++; stats.lastEventAt = Date.now(); stats.evByKey = stats.evByKey || {}; stats.evByKey[k] = (stats.evByKey[k]||0) + 1;
     healthy = true;
     var v = rec.value;
@@ -134279,7 +134294,8 @@ function connect(){
     KEYS = keys();
     client = window.supabase.createClient(cr.u, cr.k, { realtime:{ params:{ eventsPerSecond:20 } }, auth:{ persistSession:false, autoRefreshToken:false, detectSessionInUrl:false, storageKey:'gc-live-n' } });
     channel = client.channel('gc-kv-live');
-    filters().forEach(function(f){ channel.on('postgres_changes', { event:'*', schema:'public', table:'gc_kv', filter:f }, onEvent); });
+    var _ssT = 'gc_kv'; try{ if(window._gcScope) _ssT = window._gcScope.realtimeTable(); }catch(_st){}   /* patch SCOPESTORE: gc_kv_ping with gc_ping_on */
+    filters().forEach(function(f){ channel.on('postgres_changes', { event:'*', schema:'public', table:_ssT, filter:f }, onEvent); });
     channel.subscribe(function(status){
       subscribed = (status === 'SUBSCRIBED');
       if(status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED'){ subscribed = false; }
