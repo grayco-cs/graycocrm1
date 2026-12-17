@@ -40,7 +40,7 @@ global.fetch = async function(url, init = {}){
   return J(404, {});
 };
 const AUTO = require(path.join(SRC, '_lib/automations.js'));
-const AUTO_ON = Object.assign(AUTO.defaults(), { staff_text_alerts: true });
+const AUTO_ON = Object.assign(AUTO.defaults(), { staff_text_alerts: true, lead_auto48: true });   /* PMJAN NOAUTOASSIGN (owner 12/17): the 48 h auto-assign is OFF by default — this test checks what it does when an admin turns it on (OFF: test_NOAUTOASSIGN) */
 AUTO._t.setStore({ get: async k => k === AUTO.KEY ? AUTO_ON : null, put: async () => true });
 const TR = require(path.join(SRC, '_lib/textrules.js'));
 const ST = require(path.join(SRC, '_lib/stafftext.js'));

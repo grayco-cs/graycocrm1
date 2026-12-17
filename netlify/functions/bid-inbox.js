@@ -1837,6 +1837,10 @@ async function lqCrm(){ try { const r = await kvReadGcKv('leads'); let v = r && 
    it is theirs). Internal only — never a customer send (allowed in data-entry mode). Netlify LEAD_AUTO48=0 turns it off. */
 async function auto48(crmLeads){
   if (env('LEAD_AUTO48') === '0') return { off: true };
+  if (!(await require('./_lib/automations.js').isOn('lead_auto48'))) {   /* PMJAN NOAUTOASSIGN (owner 12/17): OFF by default — the lead stays in the 🙋 queue */
+    try { const TR0 = require('./_lib/textrules.js'), now0 = typeof exports._now === 'function' ? exports._now() : Date.now(), due0 = TR0.autoDue(arr(await kvGet(KV)), crmLeads, now0, require('./_lib/lead-watch.js'), require('./_lib/lead-hold.js'));
+      return { assigned: 0, off: 'lead_auto48', held: due0.length ? await require('./_lib/automations.js').held('lead_auto48', due0.length, due0.map(x => s(x.title || x.id)).slice(0, 3)) : 0 }; } catch (e) { return { assigned: 0, off: 'lead_auto48' }; }
+  }
   const TR = require('./_lib/textrules.js'), LW = require('./_lib/lead-watch.js'), now = typeof exports._now === 'function' ? exports._now() : Date.now();
   const due = TR.autoDue(arr(await kvGet(KV)), crmLeads, now, LW, require('./_lib/lead-hold.js'));
   if (!due.length) return { assigned: 0 };
