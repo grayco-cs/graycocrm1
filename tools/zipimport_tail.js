@@ -924,6 +924,8 @@ function cloudJob(pid){
     .then(function(rows){ var v = rows && rows[0] && rows[0].value; if (typeof v === 'string') v = JSON.parse(v); return arr(v).filter(function(q){ return q && String(q.id) === String(pid); })[0] || {}; })
     .catch(function(e){ warn(e); return null; });
 }
+/* patch OPENPDF: the paper's name in a result line opens it (a job-document link that still works after a reload) */
+function zdl(d, nm){ return W.GCOpen && d && s(d.id) ? '<a href="#" role="button" class="gcop-a" data-gcop-doc="' + esc(d.id) + '">' + esc(nm) + '</a>' : esc(nm); }
 async function drContract(pid, docs, rec, by, out){
   var p = proj(pid); if (!p) return;
   var h = readsOf(rec), cands = workOf(pid, docs, rec).ct; if (!cands.length) return;
@@ -938,9 +940,9 @@ async function drContract(pid, docs, rec, by, out){
       var d = L[i].d, nm = docName(d), base = { id: 'ct|' + d.id, kind: 'contract', docId: d.id, pid: pid, job: s(p.name), file: nm, tier: t, at: nowIso(), by: by };
       var rd = null;
       try { rd = await readContract(function(){ return docBlob(d); }, nm, nm); }
-      catch (e) { warn(e); var rr = retryOrGiveUp(rec, h, base.id, base, e); out.push({ pid: pid, job: s(p.name), kind: 'contract', file: nm, state: rr.state, line: rr.state === 'retry' ? '⏳ ' + esc(p.name) + ': ' + esc(nm) + ' could not be fetched yet — tried again later' : '⚠ ' + esc(p.name) + ': ' + esc(nm) + ' could not be read (' + esc(rr.why) + ')' }); continue; }
+      catch (e) { warn(e); var rr = retryOrGiveUp(rec, h, base.id, base, e); out.push({ pid: pid, job: s(p.name), kind: 'contract', file: nm, state: rr.state, line: rr.state === 'retry' ? '⏳ ' + esc(p.name) + ': ' + zdl(d, nm) + ' could not be fetched yet — tried again later' : '⚠ ' + esc(p.name) + ': ' + zdl(d, nm) + ' could not be read (' + esc(rr.why) + ')' }); continue; }
       putRead(rec, h, Object.assign(base, rd ? { state: 'read', amount: rd.amount, label: rd.label, conf: rd.conf } : { state: 'no-amount', amount: 0 }));
-      if (!rd) { out.push({ pid: pid, job: s(p.name), kind: 'contract', file: nm, state: 'no-amount', line: '⚠ ' + esc(p.name) + ': no labelled contract amount in ' + esc(nm) + ' (a scanned PDF has no text to read) — type the contract on the job' }); continue; }
+      if (!rd) { out.push({ pid: pid, job: s(p.name), kind: 'contract', file: nm, state: 'no-amount', line: '⚠ ' + esc(p.name) + ': no labelled contract amount in ' + zdl(d, nm) + ' (a scanned PDF has no text to read) — type the contract on the job' }); continue; }
       if (!got || rd.conf > got.rd.conf || (rd.conf === got.rd.conf && rd.amount > got.rd.amount)) got = { rd: rd, d: d };
     }
     if (!got) continue;
@@ -950,15 +952,15 @@ async function drContract(pid, docs, rec, by, out){
     var cloudCur = 0;
     if (!curContract(proj(pid)) && !(t === 4 || multi)) {   /* before setting a price: the cloud's newest copy of the job must not have one either */
       var cj = await cloudJob(pid);
-      if (cj === null) { var dr0 = h['ct|' + gd.id]; putRead(rec, h, Object.assign({}, dr0, { state: 'retry', tries: (+dr0.tries || 0) + 1, why: 'the cloud copy of the job could not be checked' })); out.push({ pid: pid, job: s(p.name), kind: 'contract', file: gn, state: 'retry', line: '⏳ ' + esc(p.name) + ': ' + esc(gn) + ' says ' + money2(got.rd.amount) + ' — set once the cloud can be checked' }); return; }
+      if (cj === null) { var dr0 = h['ct|' + gd.id]; putRead(rec, h, Object.assign({}, dr0, { state: 'retry', tries: (+dr0.tries || 0) + 1, why: 'the cloud copy of the job could not be checked' })); out.push({ pid: pid, job: s(p.name), kind: 'contract', file: gn, state: 'retry', line: '⏳ ' + esc(p.name) + ': ' + zdl(gd, gn) + ' says ' + money2(got.rd.amount) + ' — set once the cloud can be checked' }); return; }
       cloudCur = curContract(cj);
     }
     var x = await applyContract(pid, Object.assign({}, got.rd, { noteOnly: t === 4 || multi, cloudCur: cloudCur }), gn, rec, by);
     if (x) {
       var dr = h['ct|' + gd.id]; if (dr) putRead(rec, h, Object.assign({}, dr, { state: 'applied', result: x.state, noteOnly: !!(t === 4 || multi), multiJob: multi || undefined }));
       var ln = ctLine(x);
-      if (x.state === 'after-decision') ln = '💲 ' + esc(p.name) + ': ' + esc(gn) + ' says ' + money2(x.amount) + ' — the contract was already decided on the job (' + esc(x.decided) + '), not asked again';
-      if (x.state === 'open' && x.noteOnly && !x.was) ln = '💲 ' + esc(p.name) + ': ' + esc(gn) + ' says ' + money2(x.amount) + (multi ? ' (the same file is on other jobs)' : ' (a proposal / estimate — not the contract)') + ' — ✅ Use / Keep on the job page';
+      if (x.state === 'after-decision') ln = '💲 ' + esc(p.name) + ': ' + zdl(gd, gn) + ' says ' + money2(x.amount) + ' — the contract was already decided on the job (' + esc(x.decided) + '), not asked again';
+      if (x.state === 'open' && x.noteOnly && !x.was) ln = '💲 ' + esc(p.name) + ': ' + zdl(gd, gn) + ' says ' + money2(x.amount) + (multi ? ' (the same file is on other jobs)' : ' (a proposal / estimate — not the contract)') + ' — ✅ Use / Keep on the job page';
       out.push({ pid: pid, job: s(p.name), kind: 'contract', file: gn, state: x.state, amount: x.amount, line: ln });
     }
   }
@@ -970,10 +972,10 @@ async function drSched(pid, docs, rec, by, out){
     var d = L[i], nm = docName(d), base = { id: 'sc|' + d.id, kind: 'schedule', docId: d.id, pid: pid, job: s(p.name), file: nm, at: nowIso(), by: by };
     var x = null;
     try { x = await readSched({ name: nm, path: nm, size: +d.size || 0, get: function(){ return docBlob(d); } }); }
-    catch (e) { warn(e); var rr = retryOrGiveUp(rec, h, base.id, base, e); out.push({ pid: pid, job: s(p.name), kind: 'schedule', file: nm, state: rr.state, line: (rr.state === 'retry' ? '⏳ ' : '⚠ ') + esc(p.name) + ': the schedule ' + esc(nm) + (rr.state === 'retry' ? ' could not be fetched yet — tried again later' : ' could not be read') }); continue; }
+    catch (e) { warn(e); var rr = retryOrGiveUp(rec, h, base.id, base, e); out.push({ pid: pid, job: s(p.name), kind: 'schedule', file: nm, state: rr.state, line: (rr.state === 'retry' ? '⏳ ' : '⚠ ') + esc(p.name) + ': the schedule ' + zdl(d, nm) + (rr.state === 'retry' ? ' could not be fetched yet — tried again later' : ' could not be read') }); continue; }
     if (!x || !arr(x.items).length) {
       putRead(rec, h, Object.assign(base, { state: 'none', n: 0, noText: !s(x && x.text) }));
-      out.push({ pid: pid, job: s(p.name), kind: 'schedule', file: nm, state: 'none', line: '📅 ' + esc(p.name) + ': no dated rows found in ' + esc(nm) + (!s(x && x.text) ? ' (no text in the file — a scan?)' : '') });
+      out.push({ pid: pid, job: s(p.name), kind: 'schedule', file: nm, state: 'none', line: '📅 ' + esc(p.name) + ': no dated rows found in ' + zdl(d, nm) + (!s(x && x.text) ? ' (no text in the file — a scan?)' : '') });
       continue;
     }
     var tent = TENT_RX.test(nm) || TENT_RX.test(s(x.text).slice(0, 3000));
@@ -984,7 +986,7 @@ async function drSched(pid, docs, rec, by, out){
     var ask = tent && GO_ST.test(s(p.status));
     putRead(rec, h, Object.assign(base, { state: tent ? (ask ? 'tent-ask' : 'tentative') : 'posted', n: x.items.length, added: added, tent: tent }));
     out.push({ pid: pid, job: s(p.name), kind: 'schedule', file: nm, state: tent ? 'tentative' : 'posted', n: x.items.length,
-      line: '📅 ' + esc(p.name) + ': ' + x.items.length + (tent ? ' tentative' : '') + ' schedule item' + (x.items.length === 1 ? '' : 's') + ' read from ' + esc(nm) + (added < x.items.length ? ' (' + (x.items.length - added) + ' already on the schedule)' : '') + (tent ? (ask ? ' — ✅ Post / ✏️ Edit first on the job page' : ' — on the 📋 Tentative tab until the job goes active') : ' — on the job\'s Schedule') });
+      line: '📅 ' + esc(p.name) + ': ' + x.items.length + (tent ? ' tentative' : '') + ' schedule item' + (x.items.length === 1 ? '' : 's') + ' read from ' + zdl(d, nm) + (added < x.items.length ? ' (' + (x.items.length - added) + ' already on the schedule)' : '') + (tent ? (ask ? ' — ✅ Post / ✏️ Edit first on the job page' : ' — on the 📋 Tentative tab until the job goes active') : ' — on the job\'s Schedule') });
   }
 }
 async function drRun(o){
@@ -1411,7 +1413,7 @@ function dsArchDraw(host, pid){
   var h = '<div class="pdh" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="dsab" data-dsa-toggle aria-expanded="' + (DSA.open ? 'true' : 'false') + '">' + (DSA.open ? '▾ Hide archived' : '▸ Show archived') + ' (' + L.length + ')</button><span class="mut">🗄 older versions — kept, off the customer’s portal</span></div>';
   if (DSA.open) {
     if (!L.length) h += '<div class="mut" style="padding:6px 0">No archived versions on this job.</div>';
-    L.forEach(function(d){ h += '<div class="dsar" data-dsa-id="' + esc(d.id) + '"><div class="dsat"><b>' + esc(d.name) + '</b><small>' + esc(C ? C.archLine(d) : '🗄 Archived') + (d.archivedBy ? ' · by ' + esc(d.archivedBy) : '') + '</small></div><button type="button" class="dsrs" data-dsa-restore="' + esc(d.id) + '">↩ Restore</button></div>'; });
+    L.forEach(function(d){ h += '<div class="dsar" data-dsa-id="' + esc(d.id) + '"><div class="dsat"><b>' + (W.GCOpen ? W.GCOpen.link(d, s(d.name)) : esc(d.name)) /* patch OPENPDF */ + '</b><small>' + esc(C ? C.archLine(d) : '🗄 Archived') + (d.archivedBy ? ' · by ' + esc(d.archivedBy) : '') + '</small></div><button type="button" class="dsrs" data-dsa-restore="' + esc(d.id) + '">↩ Restore</button></div>'; });
   }
   host.innerHTML = h;
 }

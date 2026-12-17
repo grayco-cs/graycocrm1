@@ -183153,6 +183153,295 @@ try { console.log('[GC] Approve expenses in place (patch APPRINPLACE): _gcApprIn
 })();
 </script>
 <style id="gc-apoffice2-css">.apx-chip.pmopt{margin-left:auto;border-style:dashed!important}.apx-pin-po{margin:4px 0 6px}</style>
+<script id="gc-patch-openpdf">
+/* __GC_PATCH_OPENPDF__ (owner 12/17): "be able to click open those signed copies and anytime it says pdf so I can read and check things.
+   In approving, if I'm approving something I should be able to see everything about it."
+
+   1. window.GCOpen — ONE way to open a file anywhere in the staff CRM:
+      · GCOpen.link(rec, text) → a tappable link (<a data-gcop>) for a file record of any shape (a job document, a bid file, an
+        attachment, an approval's file { name, src }, a file just picked { name, blob }); a record with no file stays plain text.
+      · GCOpen.open(rec) → the file through the existing paths: window._gcFileDl.open (every record shape; the company file store's
+        fresh signed link / bytes, never a new storage path) → the CRM's viewer (window._gcViewer). On a phone the viewer is full
+        screen with ✕ Close and ⬇️ Download; on a computer it is the same viewer (an http link opens in a new tab).
+      · <a data-gcop-doc="<job document id>"> opens that job document; <a data-gcop-ref="sb:…" data-gcop-name="…"> a stored file.
+   2. window._gcApprDetails — ✅ Approvals: every card gets "🔍 Details": everything about what is being approved before Approve —
+      the record's fields (amounts, line items, who / when / why), the job and the customer / sub, the history (approvals, edits,
+      the approval history) and every attached file as an open link, plus the card's own document buttons (invoice PDF, sub invoice,
+      the file). Staff only, by role (the Approvals tab is staff only; a sub / customer role never gets it); prices stay in the CRM.
+   No alert / confirm / prompt; no timer; nothing is sent; nothing is saved. Console: GCOpen.state(), _gcApprDetails.state() */
+(function(){
+'use strict';
+if (window.__GC_PATCH_OPENPDF__) return; window.__GC_PATCH_OPENPDF__ = true;
+var W = window, D = document;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function warn(e){ try { console.warn('[GC open file]', e && e.message || e); } catch (x) {} }
+function crm(){ return W._crm || {}; }
+function phone(){ try { return W.matchMedia ? W.matchMedia('(max-width: 760px)').matches : W.innerWidth <= 760; } catch (e) { return false; } }
+function toast(m){
+  try { if (typeof W._gcToast === 'function') return W._gcToast(m); } catch (e) {}
+  try { var t = D.createElement('div'); t.setAttribute('data-gc-keep', '1'); t.setAttribute('role', 'status'); t.textContent = m;
+    t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483600;background:#fff;color:#1f2937;border:1px solid #d6dbe3;box-shadow:0 8px 24px rgba(15,23,42,.16);padding:10px 16px;border-radius:10px;font:600 14px Inter,Arial,sans-serif;max-width:calc(100vw - 32px)';
+    D.body.appendChild(t); (W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout).call(W, function(){ t.remove(); }, 4200); } catch (e) {}
+}
+
+/* ── who: staff only (by role, never by name) ── */
+function myEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
+function meU(){ var e = myEmail(); return arr(crm().users).filter(function(u){ return u && e && low(u.email) === e; })[0] || null; }
+function role(){ var r = ''; try { if (W._gcRP && typeof W._gcRP.role === 'function') r = s(W._gcRP.role()); } catch (e) {} if (!r) { var u = meU(); r = s(u && u.role); } return r; }
+function staff(){ return !!myEmail() && !/\b(sub|subcontractor|customer|client|portal|vendor|supplier)\b/i.test(role()); }
+
+/* ═══ 1. GCOpen ═══ */
+var REG = new Map(), STATS = { opened: 0, links: 0, none: 0, last: null };
+function F(){ return W._gcFileDl || null; }
+function docById(id){ id = s(id); if (!id) return null; var L = arr(W._gcProjectDocs).length ? arr(W._gcProjectDocs) : arr(crm().projectDocs); return L.filter(function(d){ return d && s(d.id) === id; })[0] || arr(crm().projectDocs).filter(function(d){ return d && s(d.id) === id; })[0] || null; }
+/* any file shape → a record _gcFileDl understands */
+function norm(rec){
+  if (!rec || typeof rec !== 'object') return null;
+  var o = Object.assign({}, rec);
+  if (!o.name) o.name = s(rec.fileName || rec.filename || rec.docName || rec.title || rec.label) || 'Document';
+  var src = s(rec.src);
+  if (src) { if (/^sb:/i.test(src)) o.ref = o.ref || src; else if (/^data:/i.test(src)) o.data = o.data || src; else if (/^https?:/i.test(src)) o.url = o.url || src; else if (!o.ref) o.ref = src; }
+  if (!o.ref && rec.fileRef) o.ref = s(rec.fileRef);
+  if (!o.data && s(rec.content) && /^[A-Za-z0-9+\/=\s]{40,}$/.test(String(rec.content).slice(0, 200))) o.data = 'data:' + (s(rec.type || rec.contentType) || 'application/octet-stream') + ';base64,' + String(rec.content).replace(/\s+/g, '');
+  if (!o.type) o.type = s(rec.fileType || rec.mime || rec.contentType);
+  return o;
+}
+function kindOf(rec){
+  var o = norm(rec); if (!o) return 'none';
+  if (o.blob instanceof Blob) return 'blob';
+  var f = F(); if (f && f.resolve) { var r = f.resolve(o); if (r.kind !== 'none') return r.kind; }
+  else if (o.ref || o.data || o.url || o.html) return 'ref';
+  if (s(rec.docId || rec.projectDocId) && docById(rec.docId || rec.projectDocId)) return 'doc';
+  return 'none';
+}
+function hasFile(rec){ return kindOf(rec) !== 'none'; }
+function keyOf(rec){
+  var o = norm(rec) || {}, f = F(), r = f && f.resolve ? f.resolve(o) : null, v = r && r.kind !== 'none' ? s(r.value) : '';
+  if (v && v.length < 300) return 'v:' + v + '|' + s(o.name);
+  if (s(rec.id)) return 'id:' + s(rec.id) + '|' + s(o.name);
+  if (v) return 'h:' + v.length + ':' + v.slice(0, 60) + v.slice(-60) + '|' + s(o.name);
+  return 'n:' + s(o.name) + ':' + (o.blob ? o.blob.size : '');
+}
+function reg(rec){
+  var k = keyOf(rec), id = 'f' + hash(k);
+  if (REG.has(id)) REG.delete(id);
+  REG.set(id, rec);
+  if (REG.size > 1500) REG.delete(REG.keys().next().value);
+  return id;
+}
+function hash(t){ var h = 5381; for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+function link(rec, text, cls){
+  var label = text == null ? s(norm(rec) && norm(rec).name) : String(text);
+  if (!rec || !hasFile(rec)) { STATS.none++; return '<span class="gcop-nf" title="No file saved with this record">' + esc(label) + '</span>'; }
+  STATS.links++;
+  return '<a href="#" role="button" class="gcop-a' + (cls ? ' ' + cls : '') + '" data-gcop="' + reg(rec) + '" title="Open ' + esc(s(norm(rec).name)) + '">' + esc(label) + '</a>';
+}
+function css(){
+  if (D.getElementById('gcop-css')) return;
+  var st = D.createElement('style'); st.id = 'gcop-css';
+  st.textContent = 'a.gcop-a{color:#1d4ed8;text-decoration:underline;text-decoration-color:#93c5fd;text-underline-offset:2px;cursor:pointer;overflow-wrap:anywhere;font-weight:inherit}a.gcop-a:hover{color:#1e40af;text-decoration-color:#1e40af}a.gcop-a:focus-visible{outline:2px solid #2563eb;outline-offset:2px;border-radius:3px}' +
+    '#gc-viewer.gcop-v .gv-bar{background:#fff;color:#0f172a;border-bottom:1px solid #e2e8f0;box-shadow:0 2px 8px rgba(15,23,42,.08)}#gc-viewer.gcop-v .gv-b{background:#f1f5f9;color:#0f172a;border:1px solid #cbd5e1}#gc-viewer.gcop-v .gv-b[data-gv="back"]{background:#fff;color:#0f172a;border-color:#94a3b8}#gc-viewer.gcop-v .gv-b[data-gv="dl"]{background:#dcfce7;border-color:#86efac;color:#166534}';
+  (D.head || D.documentElement).appendChild(st);
+}
+/* the viewer as this helper opens it: light bar; on a phone "✕ Close" (the same close as ‹ Back) */
+function dress(){
+  var v = D.getElementById('gc-viewer'); if (!v) return;
+  css(); v.classList.add('gcop-v'); v.setAttribute('data-gcop-viewer', phone() ? 'phone' : 'desk');
+  if (phone()) v.setAttribute('data-gc-pu-own', '1');   /* the phone look leaves it alone: its own full-screen page (✕ Close at the top, over the tab bar) */
+  var b = v.querySelector('[data-gv="back"]'); if (b && phone()) { b.textContent = '✕ Close'; b.setAttribute('aria-label', 'Close'); b.classList.remove('gc-pu-hide'); }
+}
+function open(rec){
+  try {
+    css();
+    if (!rec) { toast('No file saved with this record.'); return false; }
+    var o = norm(rec), V = W._gcViewer, f = F();
+    STATS.last = { name: s(o.name), at: new Date().toISOString() };
+    if (o.blob instanceof Blob) { if (V && V.open) { V.open({ name: o.name, blob: o.blob, type: o.type || o.blob.type }); dress(); STATS.opened++; return true; } return false; }
+    if (kindOf(o) === 'doc') o = docById(rec.docId || rec.projectDocId);
+    var ok = false;
+    if (f && f.open) ok = f.open(o) !== false;
+    else if (s(o.ref) && typeof W._gcOpenRef === 'function') { W._gcOpenRef(o.ref, o.name); ok = true; }
+    else if (V && V.open && (o.data || o.html)) { V.open({ name: o.name, data: o.data, html: o.html, type: o.type }); ok = true; }
+    else if (s(o.url)) { W.open(o.url, '_blank', 'noopener'); ok = true; }
+    if (ok) { STATS.opened++; dress(); }
+    return ok;
+  } catch (e) { warn(e); toast('That file could not be opened right now.'); return false; }
+}
+function onClick(e){
+  var t = e.target && e.target.closest ? e.target.closest('[data-gcop],[data-gcop-doc],[data-gcop-ref]') : null; if (!t) return;
+  e.preventDefault(); e.stopPropagation();
+  if (t.hasAttribute('data-gcop')) { var rec = REG.get(t.getAttribute('data-gcop')); if (!rec) { toast('Open it again from the list — the page was redrawn.'); return; } open(rec); return; }
+  if (t.hasAttribute('data-gcop-doc')) { var d = docById(t.getAttribute('data-gcop-doc')); if (!d) { toast('That document is not on this computer yet — reload.'); return; } open(d); return; }
+  open({ ref: t.getAttribute('data-gcop-ref'), name: t.getAttribute('data-gcop-name') || s(t.textContent).replace(/^[^\w]+/, '') });
+}
+D.addEventListener('click', onClick, true);
+W.GCOpen = { open: open, link: link, reg: reg, has: hasFile, norm: norm, doc: docById,
+  state: function(){ return { reg: REG.size, opened: STATS.opened, links: STATS.links, none: STATS.none, last: STATS.last, viewer: !!D.getElementById('gc-viewer') }; } };
+
+/* ═══ 2. ✅ Approvals — 🔍 Details ═══ */
+var OPEN = {}, ACT = {}, DS = { drawn: 0, opened: 0 };
+var LABEL = { amt: 'Amount', amount: 'Amount', total: 'Total', desc: 'Description', description: 'Description', sub: 'Sub', subName: 'Sub', vendor: 'Vendor', payee: 'Payee',
+  invNum: 'Invoice #', po: 'PO', autoPO: 'PO', recvDate: 'Received', dueDate: 'Due date', due: 'Due', date: 'Date', status: 'Status', by: 'Entered by', createdAt: 'Created',
+  updatedAt: 'Last changed', enteredAt: 'Entered', submittedAt: 'Submitted', at: 'When', to: 'To', cc: 'Cc', subject: 'Subject', kind: 'Kind', channel: 'Sent by', step: 'Step now',
+  steps: 'Steps', pm: 'PM', pmName: 'PM', pmEmail: 'PM e-mail', jobName: 'Job', client: 'Customer', clientEmail: 'Customer e-mail', clientPhone: 'Customer phone', address: 'Address',
+  category: 'Category', cat: 'Category', drawType: 'Draw', title: 'Title', note: 'Note', notes: 'Notes', reason: 'Why', why: 'Why', madeBy: 'Made by', source: 'Came from', qty: 'Qty',
+  item: 'Item', unit: 'Unit', rate: 'Rate', price: 'Price', cost: 'Cost', trade: 'Trade', company: 'Company', email: 'E-mail', phone: 'Phone', name: 'Name', num: 'Number', coNum: 'CO #',
+  scope: 'Scope', fileName: 'File', approvals: 'Approvals so far', history: 'History', log: 'Log', edits: 'Edits', lines: 'Line items', items: 'Line items', lineItems: 'Line items' };
+var SKIP = /^(id|pid|jobId|projectId|companyId|uid|key|html|data|fileData|dataUrl|dataURL|content|base64|b64|blob|thumb|thumbnail|preview|imgData|imageUrl|photo|password|token|secret|apiKey|hash|sha|sha256|ref|fileRef|storageRef|sbRef|url|fileUrl|downloadUrl|signedUrl|publicUrl|pdfUrl|src|href|path|storage_path|storagePath|filePath|attachments|files|docs|documents|receipts|_files|act|act2|f|text|body|message)$/;
+var QBX = /^(qb|quickbooks|intuit|realm)/i;
+var MONEYK = /(^|[a-z])(amt|amount|total|subtotal|price|cost|balance|paid|retain(age)?|tax|fee|contract|budget|owed|gross|net)$/i;
+var HISTK = /^(history|log|logs|edits|editLog|audit|auditLog|changes|changeLog|events|trail|activity|approvals|comments|notes)$/i;
+function label(k){ return LABEL[k] || s(k).replace(/^_+/, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').replace(/^\w/, function(c){ return c.toUpperCase(); }); }
+function money(v){ var n = parseFloat(String(v).replace(/[$,\s]/g, '')); return isFinite(n) ? '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : s(v); }
+function isoish(v){ return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}|$)/.test(v); }
+function when(v){ if (/^\d{11,}$/.test(s(v))) v = +v; var d = new Date(v); if (typeof v === 'number') return isNaN(d) ? String(v) : d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }); if (isNaN(d)) return s(v); return /T|:/.test(String(v)) ? d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : new Date(String(v).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
+function scrub(t){ return String(t).replace(/QuickBooks(\s+Online)?/gi, 'accounting'); }
+function val(k, v){
+  if (v === true) return 'Yes'; if (v === false) return 'No';
+  if (typeof v === 'number') return MONEYK.test(k) ? money(v) : String(v);
+  if (typeof v === 'string') { if (MONEYK.test(k) && /^\$?-?[\d,]+(\.\d+)?$/.test(v.trim())) return money(v); if (isoish(v)) return when(v); return scrub(v.length > 600 ? v.slice(0, 600) + '…' : v); }
+  return '';
+}
+function scalar(v){ return v == null || typeof v !== 'object'; }
+function empty(v){ return v == null || v === '' || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length); }
+/* a file-like object (has a name and a file field) */
+function fileLike(o){ return o && typeof o === 'object' && !Array.isArray(o) && hasFile(o) && !!s(o.name || o.fileName || o.filename || o.title || o.label || o.src || o.ref || o.fileRef); }
+function walkFiles(rec, out, depth){
+  if (!rec || typeof rec !== 'object' || depth > 3) return;
+  if (Array.isArray(rec)) { rec.forEach(function(x){ walkFiles(x, out, depth + 1); }); return; }
+  if (fileLike(rec) && (rec.fileName || rec.filename || rec.fileData || rec.fileRef || rec.ref || rec.data || rec.url || rec.src)) out.push(rec);
+  Object.keys(rec).forEach(function(k){ var v = rec[k]; if (v && typeof v === 'object' && !QBX.test(k)) walkFiles(v, out, depth + 1); });
+}
+function histHtml(L){
+  return '<ul class="apdt-h">' + L.slice(0, 40).map(function(x){
+    if (scalar(x)) return '<li>' + esc(val('', x)) + '</li>';
+    var who = s(x.by || x.who || x.name || x.user || x.byName), at = s(x.at || x.when || x.date || x.ts || x.createdAt), what = s(x.what || x.action || x.decision || x.note || x.text || x.change || x.status || x.step || x.role);
+    var rest = Object.keys(x).filter(function(k){ return !/^(by|who|name|user|byName|at|when|date|ts|createdAt|what|action|decision|note|text|change|status|step|role|id|key|kind|title|job|pm|from|src|device)$/.test(k) && !SKIP.test(k) && !QBX.test(k) && scalar(x[k]) && !empty(x[k]); }).slice(0, 5).map(function(k){ return label(k) + ': ' + val(k, x[k]); });
+    return '<li>' + (at ? '<span class="apdt-mut">' + esc(when(at)) + '</span> · ' : '') + (who ? '<b>' + esc(who) + '</b> ' : '') + esc(scrub([what, x.role && what !== x.role ? '(' + s(x.role) + ')' : '', x.note && what !== s(x.note) ? '— ' + s(x.note) : ''].filter(Boolean).join(' '))) + (rest.length ? ' <span class="apdt-mut">' + esc(rest.join(' · ')) + '</span>' : '') + '</li>';
+  }).join('') + (L.length > 40 ? '<li class="apdt-mut">+' + (L.length - 40) + ' more</li>' : '') + '</ul>';
+}
+function tableHtml(L){
+  var cols = [], seen = {};
+  L.slice(0, 60).forEach(function(x){ if (x && typeof x === 'object') Object.keys(x).forEach(function(k){ if (!seen[k] && scalar(x[k]) && !SKIP.test(k) && !QBX.test(k) && !/^_/.test(k)) { seen[k] = 1; cols.push(k); } }); });
+  cols = cols.filter(function(k){ return L.some(function(x){ return x && !empty(x[k]); }); }).slice(0, 8);
+  if (!cols.length) return '';
+  return '<div class="apdt-tw"><table class="apdt-tb"><thead><tr>' + cols.map(function(k){ return '<th>' + esc(label(k)) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+    L.slice(0, 60).map(function(x){ return '<tr>' + cols.map(function(k){ return '<td>' + esc(x && !empty(x[k]) ? val(k, x[k]) : '') + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>' + (L.length > 60 ? '<div class="apdt-mut">+' + (L.length - 60) + ' more lines</div>' : '');
+}
+function msgOf(rec){
+  var t = s(rec.text || rec.body || rec.message);
+  if (!t && s(rec.html)) { try { var d = D.createElement('div'); d.innerHTML = String(rec.html).replace(/<(script|style)[\s\S]*?<\/\1>/gi, ''); t = s(d.textContent); } catch (e) {} }
+  return t;
+}
+function fieldsHtml(rec, depth){
+  if (!rec || typeof rec !== 'object') return '';
+  var rows = '', more = '';
+  Object.keys(rec).forEach(function(k){
+    var v = rec[k];
+    if (typeof v === 'function' || SKIP.test(k) || QBX.test(k) || /^_/.test(k) || empty(v)) return;
+    if (scalar(v)) { var t = val(k, v); if (t !== '') rows += '<tr><th>' + esc(label(k)) + '</th><td>' + esc(t) + '</td></tr>'; return; }
+    if (Array.isArray(v)) {
+      if (v.every(scalar)) { rows += '<tr><th>' + esc(label(k)) + '</th><td>' + esc(scrub(v.map(function(x){ return val(k, x); }).join(', '))) + '</td></tr>'; return; }
+      var objs = v.filter(function(x){ return x && typeof x === 'object' && !fileLike(x); }); if (!objs.length) return;
+      more += '<div class="apdt-sub"><div class="apdt-st">' + esc(label(k)) + ' (' + objs.length + ')</div>' + (HISTK.test(k) ? histHtml(objs) : tableHtml(objs) || histHtml(objs)) + '</div>';
+      return;
+    }
+    if (depth < 2 && !fileLike(v)) { var inner = fieldsHtml(v, depth + 1); if (inner) more += '<div class="apdt-sub"><div class="apdt-st">' + esc(label(k)) + '</div>' + inner + '</div>'; }
+  });
+  return (rows ? '<table class="apdt-f"><tbody>' + rows + '</tbody></table>' : '') + more;
+}
+function jobHtml(p){
+  if (!p) return '';
+  var o = { name: p.name, client: p.client || p.customer, clientEmail: p.clientEmail || p.customerEmail, clientPhone: p.clientPhone || p.phone, address: p.address || p.jobAddress, po: p.autoPO || p.po, pm: p.pm || p.projectManager, status: p.status };
+  return '<div class="apdt-sec"><div class="apdt-st">🏗 The job</div>' + fieldsHtml(o, 1) + '</div>';
+}
+function css2(){
+  if (D.getElementById('apdt-css')) return;
+  var st = D.createElement('style'); st.id = 'apdt-css';
+  st.textContent = '.apdt{margin:6px 0 0}.apdt-t{border:1px solid #cbd5e1;background:#fff;color:#0f172a;border-radius:8px;padding:6px 12px;min-height:36px;font:700 13px Inter,Arial,sans-serif;cursor:pointer}.apdt-t[aria-expanded="true"]{background:#eef2ff;border-color:#a5b4fc;color:#3730a3}' +
+    '.apdt-p{margin-top:6px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;padding:10px 12px;font:13px/1.45 Inter,Arial,sans-serif;color:#0f172a;text-align:left;overflow-wrap:anywhere}' +
+    '.apdt-sec{margin:0 0 10px}.apdt-sec:last-child{margin-bottom:0}.apdt-st{font-weight:800;margin:0 0 4px;color:#1f2937}.apdt-sub{margin:6px 0 4px 0;padding-left:8px;border-left:3px solid #e2e8f0}.apdt-mut{color:#64748b}' +
+    '.apdt-f{border-collapse:collapse;width:100%}.apdt-f th{text-align:left;font-weight:600;color:#475569;padding:2px 10px 2px 0;vertical-align:top;width:34%;min-width:90px}.apdt-f td{padding:2px 0;vertical-align:top}' +
+    '.apdt-tw{overflow-x:auto;max-width:100%}.apdt-tb{border-collapse:collapse;font-size:12.5px;min-width:100%}.apdt-tb th,.apdt-tb td{border:1px solid #e2e8f0;padding:3px 6px;text-align:left;vertical-align:top;background:#fff}.apdt-tb th{background:#f1f5f9}' +
+    '.apdt-h{margin:2px 0;padding-left:18px}.apdt-msg{white-space:pre-wrap;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:8px;max-height:260px;overflow:auto}' +
+    '.apdt-files{display:flex;flex-direction:column;gap:6px}.apdt-files a.gcop-a{display:inline-block;padding:6px 10px;border:1px solid #bfdbfe;background:#eff6ff;border-radius:8px;text-decoration:none;font-weight:700;min-height:20px}' +
+    '.apdt-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}.apdt-acts button{border:1px solid #cbd5e1;background:#fff;color:#0f172a;border-radius:8px;padding:6px 10px;min-height:36px;font:700 13px Inter,Arial,sans-serif;cursor:pointer}' +
+    '@media (max-width:760px){.apdt-f th{width:40%}.apdt-p{padding:10px}}';
+  (D.head || D.documentElement).appendChild(st);
+}
+function bare(k){ return s(k).replace(/#\d+$/, ''); }
+function findById(id){
+  id = s(id).replace(/^expId:/, ''); if (!id) return null;
+  var c = crm(), hit = null;
+  Object.keys(c).some(function(k){ var L = c[k]; if (!Array.isArray(L) || QBX.test(k) || k === 'users') return false; hit = L.filter(function(x){ return x && typeof x === 'object' && s(x.id) === id; })[0] || null; if (hit) hit = { label: label(k).replace(/s$/, ''), rec: hit }; return !!hit; });
+  if (!hit) { var d = docById(id); if (d) hit = { label: 'Document', rec: d }; }
+  return hit;
+}
+function panel(r, info){
+  info = info || {};
+  var recs = arr(info.recs).filter(function(x){ return x && x.rec; });
+  if (!recs.length) { var g = findById(r.id); if (g) recs.push(g); }
+  var h = '<div class="apdt-p" data-apdt-panel="' + esc(r.key) + '">';
+  /* what the card says */
+  h += '<div class="apdt-sec"><div class="apdt-st">' + esc(s(r.icon)) + ' ' + esc(s(r.kindL) || 'Approval') + '</div>' + fieldsHtml({ title: r.title, waits: r.waits, step: r.step, since: r.since ? new Date(r.since).toISOString() : '', amount: r.amount || '', chain: r.chain, pm: r.pm }, 1) + '</div>';
+  /* the files: every one opens */
+  var files = [], seen = {};
+  function addF(x){ if (!x || !hasFile(x)) return; var k = keyOf(x); if (seen[k]) return; seen[k] = 1; files.push(x); }
+  arr(info.files).forEach(addF);
+  recs.forEach(function(x){ var L = []; walkFiles(x.rec, L, 0); L.forEach(addF); });
+  var acts = [];
+  var ar = info.row || r;
+  ['view', 'doc', 'edit', 'open'].forEach(function(k){ var o = ar[k]; if (o && typeof o.f === 'function' && s(o.l) && !o.form) { var id = r.key + '|' + k; ACT[id] = o.f; acts.push('<button type="button" data-apdt-act="' + esc(id) + '">' + esc(o.l) + '</button>'); } });
+  h += '<div class="apdt-sec" data-apdt-files="' + files.length + '"><div class="apdt-st">📎 Files (' + files.length + ')</div>' +
+    (files.length ? '<div class="apdt-files">' + files.map(function(x){ var n = s(norm(x).name) || 'Document'; return link(x, (/\.(png|jpe?g|gif|webp|heic)$/i.test(n) ? '🖼 ' : '📄 ') + n); }).join('') + '</div>' : '<div class="apdt-mut">No file attached to this record.</div>') +
+    (acts.length ? '<div class="apdt-acts">' + acts.join('') + '</div>' : '') + '</div>';
+  /* the records */
+  recs.forEach(function(x){
+    var m = msgOf(x.rec);
+    h += '<div class="apdt-sec" data-apdt-rec="' + esc(x.label) + '"><div class="apdt-st">' + esc(x.label) + '</div>' + fieldsHtml(x.rec, 0) + (m ? '<div class="apdt-sub"><div class="apdt-st">The message</div><div class="apdt-msg">' + esc(scrub(m.slice(0, 8000))) + '</div></div>' : '') + '</div>';
+  });
+  if (!recs.length) h += '<div class="apdt-sec apdt-mut">The card above is everything saved for this approval on this computer.</div>';
+  h += jobHtml(info.job);
+  /* the approval history (who decided what, when) */
+  var hist = [];
+  try { if (W._gcApprHist && W._gcApprHist.all) hist = arr(W._gcApprHist.all()).filter(function(e){ return e && bare(e.key) === bare(r.key); }); } catch (e) {}
+  if (hist.length) h += '<div class="apdt-sec"><div class="apdt-st">🕘 Approval history</div>' + histHtml(hist) + '</div>';
+  return h + '</div>';
+}
+function rowHtml(r, where, recs){
+  try {
+    if (!r || !r.key || !staff()) return '';
+    css2(); DS.drawn++;
+    var on = !!OPEN[r.key], info = null;
+    if (on) { try { info = typeof recs === 'function' ? recs() : recs; } catch (e) { warn(e); } }
+    return '<div class="apdt" data-apdt="' + esc(r.key) + '"><button type="button" class="apdt-t" data-apdt-toggle="' + esc(r.key) + '" aria-expanded="' + on + '">' + (on ? '▾ Hide details' : '🔍 Details') + '</button>' + (on ? panel(r, info) : '') + '</div>';
+  } catch (e) { warn(e); return ''; }
+}
+/* the toggle redraws the card at once (the Approvals tab draws the open panel from OPEN on every later paint) */
+D.addEventListener('click', function(e){
+  var t = e.target && e.target.closest ? e.target.closest('[data-apdt-toggle],[data-apdt-act]') : null; if (!t) return;
+  e.preventDefault(); e.stopPropagation();
+  if (t.hasAttribute('data-apdt-act')) { var f = ACT[t.getAttribute('data-apdt-act')]; if (typeof f === 'function') { try { f(); } catch (x) { warn(x); } } return; }
+  var k = t.getAttribute('data-apdt-toggle');
+  if (OPEN[k]) delete OPEN[k]; else { OPEN[k] = 1; DS.opened++; }
+  var redrawn = false;
+  try { if (typeof W._gcApprDetailsPaint === 'function') { W._gcApprDetailsPaint(); redrawn = true; } } catch (x) { warn(x); }
+  var box = t.closest('.apdt');
+  if (box && box.isConnected && box.querySelector('[data-apdt-toggle]') === t && !!box.querySelector('.apdt-p') !== !!OPEN[k]) {   /* not redrawn: flip this card by hand */
+    var p = box.querySelector('.apdt-p'); if (p) p.remove();
+    t.setAttribute('aria-expanded', OPEN[k] ? 'true' : 'false'); t.textContent = OPEN[k] ? '▾ Hide details' : '🔍 Details';
+    if (OPEN[k]) { var g = W._gcApprDetailsInfo ? W._gcApprDetailsInfo(k) : null; if (g && g.row) box.insertAdjacentHTML('beforeend', panel(g.row, g.info)); }
+  }
+  void redrawn;
+}, true);
+W._gcApprDetails = { rowHtml: rowHtml, panel: panel, isOpen: function(k){ return !!OPEN[k]; }, open: function(k, on){ if (on === false) delete OPEN[k]; else OPEN[k] = 1; try { if (typeof W._gcApprDetailsPaint === 'function') W._gcApprDetailsPaint(); } catch (e) {} },
+  state: function(){ return { open: Object.keys(OPEN), drawn: DS.drawn, opened: DS.opened, staff: staff() }; } };
+try { console.log('[GC] 📄 every file name opens (GCOpen) · ✅ Approvals 🔍 Details (patch OPENPDF)'); } catch (e) {}
+})();
+</script>
 <script id="gc-patch-apx">
 /* __GC_INLINEAPPR__ (patch INLINEAPPR applied to this script) */
 /* __GC_PATCH_APX__ ════════════════════════════════════════════════════════════
@@ -184759,6 +185048,42 @@ try {
     + '@media (max-width:760px){#apxd-view{top:auto;left:0;width:auto;height:78vh;border-left:0;border-top:1px solid #cbd5e1;border-radius:14px 14px 0 0}html.apxd-open .apx{margin-right:0}}';
   (D.head || D.documentElement).appendChild(adcss);
 } catch (e) {}
+/* patch OPENPDF (owner 12/17: "if I'm approving something I should be able to see everything about it"): the records behind a card,
+   for its 🔍 Details (window._gcApprDetails, the gc-patch-openpdf script) — read on this computer only, nothing fetched */
+function apdtRecs(r){
+  var out = [];
+  function add(label, rec){ if (rec && typeof rec === 'object' && !out.some(function(x){ return x.rec === rec; })) out.push({ label: label, rec: rec }); }
+  try {
+    if (r.src === 'queue') {
+      var x = adQueueItem(r.id), m = (x && x.meta) || {};
+      add('The approval', x);
+      var iid = s(m.invoiceId) || s((arr(x && x.attachments).filter(function(a){ return a && a.invoiceId; })[0] || {}).invoiceId);
+      if (iid) add('Invoice', adInvoice(iid));
+      if (s(m.coId)) add('Change order', adCo(m.coId));
+      else if (x && W._gcOpenCoAppr && W._gcOpenCoAppr.queueIsCo && W._gcOpenCoAppr.queueIsCo(x)) { try { var cq = W._gcOpenCoAppr.findCo({ coId: '', pid: s(x.jobId || x.pid), desc: s(m.desc || m.description || x.title || x.subject), file: null }); add('Change order', cq); } catch (e) {} }
+      if (s(m.refId) && W.GCOpen) add('Document', W.GCOpen.doc(m.refId));
+    } else if (r.src === 'sub') {
+      add('Sub invoice', adInvoice(r.id));
+      add('Approval step', subs().filter(function(a){ return a && (s(a.invId) === s(r.id) || s(a.id) === s(r.id)); })[0]);
+    } else if (r.src === 'inv') add('Invoice', adInvoice(r.id));
+    else if (r.src === 'eq') add('E-mail', emailQ().filter(function(e){ return e && s(e.id) === s(r.id); })[0]);
+    else if (r.src === 'exp') {
+      var eid = s(r.eid || r.id).replace(/^expId:/, '');
+      add('Expense', adExpense(eid));
+      add('Approval step', expenses().concat(lsList('gc_expense_approvals')).filter(function(a){ return a && (s(a.expId) === eid || s(a.id) === s(r.eid || r.id)); })[0]);
+    } else if (r.src === 'other') {
+      var it = td2Items().filter(function(y){ return y && y.key === s(r.id); })[0];
+      add('To-Do item', it);
+      if (it && W._gcOpenCoAppr && W._gcOpenCoAppr.todoQ) { try { var q = W._gcOpenCoAppr.todoQ(null, it); if (q) add('Change order', W._gcOpenCoAppr.findCo(q)); } catch (e) {} }
+    } else if (r.src === 'pay') add('Payroll run', PAYRUNS.filter(function(y){ return y && s(y.id) === s(r.id); })[0]);
+    else if (r.src === 'mat') { var pm = proj(r.pid); add('Material request', arr(pm && pm.materialRequests).filter(function(y){ return y && s(y.id) === s(r.id); })[0]); }
+  } catch (e) { warn(e); }
+  var files = []; try { files = adDocs(r); } catch (e) {}
+  var row = r; try { row = adRow(r); } catch (e) {}
+  return { recs: out, files: files, job: r.pid ? proj(r.pid) : null, row: row };
+}
+W._gcApprDetailsInfo = function(k){ var r = rowByKey(s(k)); return r ? { row: r, info: apdtRecs(r) } : null; };
+W._gcApprDetailsPaint = function(){ paintBox(); };
 W._gcApprDoc = { docs: function(key){ return adDocs(adRowFor(key)); }, open: adOpen, attach: adAttach, settings: adSettings, save: adSave, lineDocs: function(k, id){ return adLineDocs(k, id); } };
 function rowHtml(r, now, where){
   return '<div class="apx-row' + (r.escalated ? ' esc' : '') + (r.mine ? ' mine' : '') + (PEND[r.key] || DONE[r.key] ? ' done' : '') + '" data-k="' + esc(r.key) + '"' + (MNHL.k === r.key && Date.now() < MNHL.until ? ' data-apx-hl="1" style="outline:3px solid #6366f1;outline-offset:2px"' : '') + '>'   /* patch APPRMENTION: the card a mention opened */
@@ -184783,6 +185108,7 @@ function rowHtml(r, now, where){
     + (r.chain ? '<span class="apx-ch">' + esc(r.chain) + '</span>' : '') + '</div>'
     + (W._gcCQRowHtml ? W._gcCQRowHtml(r) : '')   /* patch CUSTQUIET: "Scheduled 7:00 AM" + the admin's Send now */
     + (W._gcAutoApRowHtml ? W._gcAutoApRowHtml(r) : '')   /* patch AUTOAPPROVE: "Goes out automatically Mon 2:00 PM" + ⏸ Hold */
+    + (W._gcApprDetails ? W._gcApprDetails.rowHtml(r, where, function(){ return apdtRecs(r); }) : '')   /* patch OPENPDF: 🔍 Details — everything about it */
     + btns(r, where) + (EDIT.key === r.key && r.edit && r.edit.form && !PEND[r.key] && !DONE[r.key] ? editFormHtml(r) : '') + '</div>';
 }
 function openJob(pid){
@@ -188893,7 +189219,7 @@ function openNeeds(pid, host){
       return '<div class="gca11-it"><b>' + esc(x.label) + '</b><span class="gca11-chip ' + (x.status === 'done' ? 'done' : 'open') + '">' + (x.status === 'done' ? '✓ Received ' + esc(day(x.answeredAt)) : 'Waiting') + '</span>' +
         (x.note ? '<div class="gca11-mut">' + esc(x.note) + '</div>' : '') +
         (x.answer ? '<div style="margin-top:6px;white-space:pre-wrap">' + esc(x.kind === 'codes' ? '🔐 Saved to the job’s Access codes (never shown here).' : x.answer) + '</div>' : '') +
-        (arr(x.refs).length ? '<div class="gca11-row">' + x.refs.map(function(f){ return f.url ? '<a class="gca11-btn o" target="_blank" rel="noopener" href="' + esc(f.url) + '">📄 ' + esc(f.name || 'File') + '</a>' : '<span class="gca11-mut">📄 ' + esc(f.name || 'File') + '</span>'; }).join('') + '</div>' : '') +
+        (arr(x.refs).length ? '<div class="gca11-row">' + x.refs.map(function(f){ return f.url ? '<a class="gca11-btn o" target="_blank" rel="noopener" href="' + esc(f.url) + '">📄 ' + esc(f.name || 'File') + '</a>' : (window.GCOpen ? window.GCOpen.link(f, '📄 ' + (f.name || 'File'), 'gca11-btn o') : '<span class="gca11-mut">📄 ' + esc(f.name || 'File') + '</span>') /* patch OPENPDF */; }).join('') + '</div>' : '') +
         '<div class="gca11-row gca11-mut">Asked ' + esc(day(x.createdAt)) + (x.createdBy ? ' by ' + esc(x.createdBy) : '') + '</div>' +
         '<div class="gca11-row">' + (x.status === 'open' ? '<button type="button" class="gca11-btn o" data-done="' + esc(x.id) + '">Mark received</button><button type="button" class="gca11-btn r" data-cancel="' + esc(x.id) + '">Not needed</button>' : '<button type="button" class="gca11-btn o" data-reopen="' + esc(x.id) + '">Ask again</button>') + '</div></div>';
     }).join('');
@@ -197488,7 +197814,7 @@ function bidsTable(list, jobId, opts){
       var isLow = rows.length > 1 && b.amount != null && b.amount === lowAmt;
       return '<tr' + (isLow ? ' class="low"' : '') + ' data-sys-bid="' + esc(b.id) + '"><td><b>' + esc(b.company || b.sub || b.email) + '</b>' + (b.sub && b.company ? '<div class="mut">' + esc(b.sub) + '</div>' : '') + '</td>'
         + '<td class="num">' + money(b.amount) + (isLow ? ' <span class="mut">low</span>' : '') + '</td>'
-        + '<td>' + (b.files.length ? b.files.map(function(f){ return '📄 ' + esc(f.name); }).join('<br>') : '<span class="mut">—</span>') + '</td>'
+        + '<td>' + (b.files.length ? b.files.map(function(f){ return W.GCOpen ? W.GCOpen.link(f, '📄 ' + s(f.name)) : '📄 ' + esc(f.name); }).join('<br>') : '<span class="mut">—</span>') + '</td>'   /* patch OPENPDF: a bid's file opens */
         + '<td class="mut">' + esc(when(b.at)) + (b.late ? '<div data-sys-latebid="' + esc(b.id) + '" style="color:#b45309;font-weight:800" title="' + esc(b.lateChangedAt ? 'Changed after the due date ' + when(b.lateChangedAt) : 'Sent after the due date') + '">⏰ Late bid</div>' : '') + '</td><td>' + srcTag(b.source) + '</td>'   /* patch LATEBID */
         + '<td>' + (b.awarded ? '<b style="color:#166534">🏆 Awarded</b>' + (aw ? ' <button type="button" class="b" data-sys="unaward" data-src="' + esc(b.source) + '" data-id="' + esc(b.id) + '" data-job="' + esc(jobId) + '">Undo</button>' : '')
           : (b.notSelected ? '<span class="mut">Not selected</span> ' : '') /*AWARDFLOW*/ + (aw ? '<button type="button" class="b" data-sys="award" data-src="' + esc(b.source) + '" data-id="' + esc(b.id) + '" data-job="' + esc(jobId) + '">🏆 Mark awarded</button>' : '')) + '</td></tr>';
@@ -241804,7 +242130,7 @@ function blockHtml(id){
   arr(r.replies).forEach(function(x){ row('Reply', x.text + '  (' + x.by + ', ' + ({ shown: 'in their portal', scheduled: '7:00 AM', waiting: 'waiting on approval', rejected: 'not approved' }[x.state] || x.state) + ')'); });
   if (r.coId) row('Change order', s(r.coNum) || r.coId);
   h += '</dl>';
-  if (arr(r.files).length) h += '<div class="gcpr-files">' + r.files.map(function(f){ var img = /^image\//.test(s(f.type)); return f.url ? '<a href="' + esc(f.url) + '" target="_blank" rel="noopener" title="' + esc(f.name) + '">' + (img ? '<img src="' + esc(f.url) + '" alt="' + esc(f.name) + '" loading="lazy">' : '<span class="pdf">📄 ' + esc(f.name) + '</span>') + '</a>' : '<span>' + esc(f.name) + '</span>'; }).join('') + '</div>';
+  if (arr(r.files).length) h += '<div class="gcpr-files">' + r.files.map(function(f){ var img = /^image\//.test(s(f.type)); return f.url ? '<a href="' + esc(f.url) + '" target="_blank" rel="noopener" title="' + esc(f.name) + '">' + (img ? '<img src="' + esc(f.url) + '" alt="' + esc(f.name) + '" loading="lazy">' : '<span class="pdf">📄 ' + esc(f.name) + '</span>') + '</a>' : (window.GCOpen ? window.GCOpen.link(f, '📄 ' + s(f.name)) : '<span>' + esc(f.name) + '</span>'); }).join('')   /* patch OPENPDF */ + '</div>';
   h += '<div class="gcpr-bs">' + (r.kind === 'change' ? '<button type="button" class="co" data-gcpr="co">🔁 Make a change order</button>' : '') + '<button type="button" class="rp" data-gcpr="reply">💬 Reply</button><button type="button" class="dc" data-gcpr="decline">✖ Decline with note</button></div>';
   if (OPEN[id]) {
     var dec = OPEN[id] === 'decline';
@@ -258966,7 +259292,7 @@ function decorate(){
     row.appendChild(tag);
     var n = D.createElement('div'); n.className = 'gc-bidest-note';
     n.innerHTML = '🏗 From the bid portal · <b>' + esc(r.company) + '</b> · ' + (SRC[r.source] || SRC.portal)[0] + ' ' + esc((SRC[r.source] || SRC.portal)[1]) + ' · bid ' + money(r.amount)
-      + (r.scope ? ' · “' + esc(short(r.scope, 120)) + '”' : '') + (arr(r.files).length ? ' · 📄 ' + esc(arr(r.files).map(function(f){ return f.name; }).join(', ')) : '');
+      + (r.scope ? ' · “' + esc(short(r.scope, 120)) + '”' : '') + (arr(r.files).length ? ' · ' + arr(r.files).map(function(f){ return W.GCOpen ? W.GCOpen.link(f, '📄 ' + s(f.name)) : '📄 ' + esc(f.name); }).join(', ') : '')   /* patch OPENPDF */;
     var first = el.querySelector('.elm > div:first-child'); (first || el).appendChild(n);
     if (arr(r.exclusions).length) { var x = D.createElement('div'); x.className = 'gc-bidest-exc'; x.setAttribute('data-bidest-exc', r.key); x.textContent = '⛔ Sub excludes: ' + r.exclusions.join('; '); (first || el).appendChild(x); }   /* patch BIDSCOPE (staff only) */
   });
@@ -294128,6 +294454,8 @@ function cloudJob(pid){
     .then(function(rows){ var v = rows && rows[0] && rows[0].value; if (typeof v === 'string') v = JSON.parse(v); return arr(v).filter(function(q){ return q && String(q.id) === String(pid); })[0] || {}; })
     .catch(function(e){ warn(e); return null; });
 }
+/* patch OPENPDF: the paper's name in a result line opens it (a job-document link that still works after a reload) */
+function zdl(d, nm){ return W.GCOpen && d && s(d.id) ? '<a href="#" role="button" class="gcop-a" data-gcop-doc="' + esc(d.id) + '">' + esc(nm) + '</a>' : esc(nm); }
 async function drContract(pid, docs, rec, by, out){
   var p = proj(pid); if (!p) return;
   var h = readsOf(rec), cands = workOf(pid, docs, rec).ct; if (!cands.length) return;
@@ -294142,9 +294470,9 @@ async function drContract(pid, docs, rec, by, out){
       var d = L[i].d, nm = docName(d), base = { id: 'ct|' + d.id, kind: 'contract', docId: d.id, pid: pid, job: s(p.name), file: nm, tier: t, at: nowIso(), by: by };
       var rd = null;
       try { rd = await readContract(function(){ return docBlob(d); }, nm, nm); }
-      catch (e) { warn(e); var rr = retryOrGiveUp(rec, h, base.id, base, e); out.push({ pid: pid, job: s(p.name), kind: 'contract', file: nm, state: rr.state, line: rr.state === 'retry' ? '⏳ ' + esc(p.name) + ': ' + esc(nm) + ' could not be fetched yet — tried again later' : '⚠ ' + esc(p.name) + ': ' + esc(nm) + ' could not be read (' + esc(rr.why) + ')' }); continue; }
+      catch (e) { warn(e); var rr = retryOrGiveUp(rec, h, base.id, base, e); out.push({ pid: pid, job: s(p.name), kind: 'contract', file: nm, state: rr.state, line: rr.state === 'retry' ? '⏳ ' + esc(p.name) + ': ' + zdl(d, nm) + ' could not be fetched yet — tried again later' : '⚠ ' + esc(p.name) + ': ' + zdl(d, nm) + ' could not be read (' + esc(rr.why) + ')' }); continue; }
       putRead(rec, h, Object.assign(base, rd ? { state: 'read', amount: rd.amount, label: rd.label, conf: rd.conf } : { state: 'no-amount', amount: 0 }));
-      if (!rd) { out.push({ pid: pid, job: s(p.name), kind: 'contract', file: nm, state: 'no-amount', line: '⚠ ' + esc(p.name) + ': no labelled contract amount in ' + esc(nm) + ' (a scanned PDF has no text to read) — type the contract on the job' }); continue; }
+      if (!rd) { out.push({ pid: pid, job: s(p.name), kind: 'contract', file: nm, state: 'no-amount', line: '⚠ ' + esc(p.name) + ': no labelled contract amount in ' + zdl(d, nm) + ' (a scanned PDF has no text to read) — type the contract on the job' }); continue; }
       if (!got || rd.conf > got.rd.conf || (rd.conf === got.rd.conf && rd.amount > got.rd.amount)) got = { rd: rd, d: d };
     }
     if (!got) continue;
@@ -294154,15 +294482,15 @@ async function drContract(pid, docs, rec, by, out){
     var cloudCur = 0;
     if (!curContract(proj(pid)) && !(t === 4 || multi)) {   /* before setting a price: the cloud's newest copy of the job must not have one either */
       var cj = await cloudJob(pid);
-      if (cj === null) { var dr0 = h['ct|' + gd.id]; putRead(rec, h, Object.assign({}, dr0, { state: 'retry', tries: (+dr0.tries || 0) + 1, why: 'the cloud copy of the job could not be checked' })); out.push({ pid: pid, job: s(p.name), kind: 'contract', file: gn, state: 'retry', line: '⏳ ' + esc(p.name) + ': ' + esc(gn) + ' says ' + money2(got.rd.amount) + ' — set once the cloud can be checked' }); return; }
+      if (cj === null) { var dr0 = h['ct|' + gd.id]; putRead(rec, h, Object.assign({}, dr0, { state: 'retry', tries: (+dr0.tries || 0) + 1, why: 'the cloud copy of the job could not be checked' })); out.push({ pid: pid, job: s(p.name), kind: 'contract', file: gn, state: 'retry', line: '⏳ ' + esc(p.name) + ': ' + zdl(gd, gn) + ' says ' + money2(got.rd.amount) + ' — set once the cloud can be checked' }); return; }
       cloudCur = curContract(cj);
     }
     var x = await applyContract(pid, Object.assign({}, got.rd, { noteOnly: t === 4 || multi, cloudCur: cloudCur }), gn, rec, by);
     if (x) {
       var dr = h['ct|' + gd.id]; if (dr) putRead(rec, h, Object.assign({}, dr, { state: 'applied', result: x.state, noteOnly: !!(t === 4 || multi), multiJob: multi || undefined }));
       var ln = ctLine(x);
-      if (x.state === 'after-decision') ln = '💲 ' + esc(p.name) + ': ' + esc(gn) + ' says ' + money2(x.amount) + ' — the contract was already decided on the job (' + esc(x.decided) + '), not asked again';
-      if (x.state === 'open' && x.noteOnly && !x.was) ln = '💲 ' + esc(p.name) + ': ' + esc(gn) + ' says ' + money2(x.amount) + (multi ? ' (the same file is on other jobs)' : ' (a proposal / estimate — not the contract)') + ' — ✅ Use / Keep on the job page';
+      if (x.state === 'after-decision') ln = '💲 ' + esc(p.name) + ': ' + zdl(gd, gn) + ' says ' + money2(x.amount) + ' — the contract was already decided on the job (' + esc(x.decided) + '), not asked again';
+      if (x.state === 'open' && x.noteOnly && !x.was) ln = '💲 ' + esc(p.name) + ': ' + zdl(gd, gn) + ' says ' + money2(x.amount) + (multi ? ' (the same file is on other jobs)' : ' (a proposal / estimate — not the contract)') + ' — ✅ Use / Keep on the job page';
       out.push({ pid: pid, job: s(p.name), kind: 'contract', file: gn, state: x.state, amount: x.amount, line: ln });
     }
   }
@@ -294174,10 +294502,10 @@ async function drSched(pid, docs, rec, by, out){
     var d = L[i], nm = docName(d), base = { id: 'sc|' + d.id, kind: 'schedule', docId: d.id, pid: pid, job: s(p.name), file: nm, at: nowIso(), by: by };
     var x = null;
     try { x = await readSched({ name: nm, path: nm, size: +d.size || 0, get: function(){ return docBlob(d); } }); }
-    catch (e) { warn(e); var rr = retryOrGiveUp(rec, h, base.id, base, e); out.push({ pid: pid, job: s(p.name), kind: 'schedule', file: nm, state: rr.state, line: (rr.state === 'retry' ? '⏳ ' : '⚠ ') + esc(p.name) + ': the schedule ' + esc(nm) + (rr.state === 'retry' ? ' could not be fetched yet — tried again later' : ' could not be read') }); continue; }
+    catch (e) { warn(e); var rr = retryOrGiveUp(rec, h, base.id, base, e); out.push({ pid: pid, job: s(p.name), kind: 'schedule', file: nm, state: rr.state, line: (rr.state === 'retry' ? '⏳ ' : '⚠ ') + esc(p.name) + ': the schedule ' + zdl(d, nm) + (rr.state === 'retry' ? ' could not be fetched yet — tried again later' : ' could not be read') }); continue; }
     if (!x || !arr(x.items).length) {
       putRead(rec, h, Object.assign(base, { state: 'none', n: 0, noText: !s(x && x.text) }));
-      out.push({ pid: pid, job: s(p.name), kind: 'schedule', file: nm, state: 'none', line: '📅 ' + esc(p.name) + ': no dated rows found in ' + esc(nm) + (!s(x && x.text) ? ' (no text in the file — a scan?)' : '') });
+      out.push({ pid: pid, job: s(p.name), kind: 'schedule', file: nm, state: 'none', line: '📅 ' + esc(p.name) + ': no dated rows found in ' + zdl(d, nm) + (!s(x && x.text) ? ' (no text in the file — a scan?)' : '') });
       continue;
     }
     var tent = TENT_RX.test(nm) || TENT_RX.test(s(x.text).slice(0, 3000));
@@ -294188,7 +294516,7 @@ async function drSched(pid, docs, rec, by, out){
     var ask = tent && GO_ST.test(s(p.status));
     putRead(rec, h, Object.assign(base, { state: tent ? (ask ? 'tent-ask' : 'tentative') : 'posted', n: x.items.length, added: added, tent: tent }));
     out.push({ pid: pid, job: s(p.name), kind: 'schedule', file: nm, state: tent ? 'tentative' : 'posted', n: x.items.length,
-      line: '📅 ' + esc(p.name) + ': ' + x.items.length + (tent ? ' tentative' : '') + ' schedule item' + (x.items.length === 1 ? '' : 's') + ' read from ' + esc(nm) + (added < x.items.length ? ' (' + (x.items.length - added) + ' already on the schedule)' : '') + (tent ? (ask ? ' — ✅ Post / ✏️ Edit first on the job page' : ' — on the 📋 Tentative tab until the job goes active') : ' — on the job\'s Schedule') });
+      line: '📅 ' + esc(p.name) + ': ' + x.items.length + (tent ? ' tentative' : '') + ' schedule item' + (x.items.length === 1 ? '' : 's') + ' read from ' + zdl(d, nm) + (added < x.items.length ? ' (' + (x.items.length - added) + ' already on the schedule)' : '') + (tent ? (ask ? ' — ✅ Post / ✏️ Edit first on the job page' : ' — on the 📋 Tentative tab until the job goes active') : ' — on the job\'s Schedule') });
   }
 }
 async function drRun(o){
@@ -294615,7 +294943,7 @@ function dsArchDraw(host, pid){
   var h = '<div class="pdh" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="dsab" data-dsa-toggle aria-expanded="' + (DSA.open ? 'true' : 'false') + '">' + (DSA.open ? '▾ Hide archived' : '▸ Show archived') + ' (' + L.length + ')</button><span class="mut">🗄 older versions — kept, off the customer’s portal</span></div>';
   if (DSA.open) {
     if (!L.length) h += '<div class="mut" style="padding:6px 0">No archived versions on this job.</div>';
-    L.forEach(function(d){ h += '<div class="dsar" data-dsa-id="' + esc(d.id) + '"><div class="dsat"><b>' + esc(d.name) + '</b><small>' + esc(C ? C.archLine(d) : '🗄 Archived') + (d.archivedBy ? ' · by ' + esc(d.archivedBy) : '') + '</small></div><button type="button" class="dsrs" data-dsa-restore="' + esc(d.id) + '">↩ Restore</button></div>'; });
+    L.forEach(function(d){ h += '<div class="dsar" data-dsa-id="' + esc(d.id) + '"><div class="dsat"><b>' + (W.GCOpen ? W.GCOpen.link(d, s(d.name)) : esc(d.name)) /* patch OPENPDF */ + '</b><small>' + esc(C ? C.archLine(d) : '🗄 Archived') + (d.archivedBy ? ' · by ' + esc(d.archivedBy) : '') + '</small></div><button type="button" class="dsrs" data-dsa-restore="' + esc(d.id) + '">↩ Restore</button></div>'; });
   }
   host.innerHTML = h;
 }
@@ -295537,7 +295865,7 @@ function onPick(ev){
     if (inp.closest && (inp.closest('#gczi-ov') || inp.closest('#gcsr-up') || inp.hasAttribute('data-bp-pick'))) return;   /* the 📦 import has its own versions step; a plan set is not a signed paper */
     var pid = openPid(); if (!pid || !canUse() || !C()) return;
     var known = {}; docsLocal().forEach(function(d){ if (d && d.id) known[d.id] = 1; });
-    var files = [].slice.call(inp.files).filter(function(f){ return !/^image\//.test(s(f.type)); }).map(function(f){ return { name: s(f.name), size: +f.size || 0, tick: C().looksSigned(f.name), docId: '' }; });
+    var files = [].slice.call(inp.files).filter(function(f){ return !/^image\//.test(s(f.type)); }).map(function(f){ return { name: s(f.name), size: +f.size || 0, tick: C().looksSigned(f.name), docId: '', blob: f }; });   /* patch OPENPDF: the picked file opens before it is saved */
     if (!files.length) return;
     ST.pend.push({ pid: pid, at: Date.now(), known: known, files: files }); note('picked ' + files.length + ' on ' + pid);
     ST.pend = ST.pend.slice(-6);
@@ -295615,19 +295943,22 @@ function css(){
     '#gcsr-up .f,#gcsr-job .f{border-top:1px solid #e2e8f0;padding:8px 0}#gcsr-up .n,#gcsr-job .n{font-weight:700;overflow-wrap:anywhere}#gcsr-up label{display:flex;gap:8px;align-items:center;min-height:36px;cursor:pointer;font-weight:600}#gcsr-up input[type=checkbox]{width:20px;height:20px;min-width:20px;min-height:0;flex:0 0 20px;margin:0;padding:0;-webkit-appearance:checkbox;appearance:auto;accent-color:#15803d}' +
     '.gcsr-st{display:block;color:#64748b;font-size:12.5px;margin-top:2px;overflow-wrap:anywhere}.gcsr-st.ok{color:#166534}.gcsr-st.q{color:#92400e}' +
     '.gcsr-b{border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;border-radius:8px;padding:6px 10px;min-height:36px;font:700 13px Inter,Arial,sans-serif;cursor:pointer;margin:4px 6px 0 0;max-width:100%;text-align:left;overflow-wrap:anywhere}.gcsr-b.g{background:#dcfce7;border-color:#86efac;color:#166534}' +
+    '.gcsr-o{display:inline-block;margin:4px 8px 0 0;font:700 13px Inter,Arial,sans-serif;vertical-align:middle}' +
     '.gcsr-q{background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:8px 10px;margin-top:6px}.gcsr-q b{display:block;margin-bottom:2px}' +
     '#gcsr-job{margin:0 0 10px;font:13px Inter,Arial,sans-serif;color:#1f2937;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:8px 12px}#gcsr-job .t{font-weight:800}#gcsr-job .mut{color:#64748b}';
   D.head.appendChild(cs);
 }
+/* patch OPENPDF (owner 12/17: "be able to click open those signed copies"): every file name here opens (window.GCOpen — the job file path) */
+function nl(rec, name, cls){ var G = W.GCOpen; return G && rec ? G.link(rec, name, cls) : esc(name); }
 function byIdMap(){ var m = {}; docsView().forEach(function(d){ if (d && d.id) m[d.id] = d; }); return m; }
 function replacedOf(sgId){ return docsView().filter(function(d){ return d && d.docArchived === true && d.deleted !== true && s(d.signedReplacedBy) === s(sgId); }); }
 function askOf(sgId){ return ST.ask.filter(function(a){ return s(a.signed.id) === s(sgId); })[0] || null; }
 function choicesHtml(sg, a){
-  var h = '<div class="gcsr-q" data-sr-ask="' + esc(sg.id) + '"><b>Which unsigned copy does this replace?</b><span class="mut">“' + esc(sg.name) + '” — more than one unsigned copy looks the same.</span><div>';
-  a.choices.forEach(function(d){ var dt = C().fmt(C().postedAt(d)); h += '<button type="button" class="gcsr-b" data-sr-pick="' + esc(sg.id) + '" data-sr-to="' + esc(d.id) + '">' + esc(d.name) + (dt ? ' · ' + esc(dt) : '') + '</button>'; });
+  var h = '<div class="gcsr-q" data-sr-ask="' + esc(sg.id) + '"><b>Which unsigned copy does this replace?</b><span class="mut">“' + nl(sg, sg.name) + '” — more than one unsigned copy looks the same.</span><div>';
+  a.choices.forEach(function(d){ var dt = C().fmt(C().postedAt(d)); h += '<button type="button" class="gcsr-b" data-sr-pick="' + esc(sg.id) + '" data-sr-to="' + esc(d.id) + '">' + esc(d.name) + (dt ? ' · ' + esc(dt) : '') + '</button>' + nl(d, '📄 Open', 'gcsr-o'); });
   return h + '<button type="button" class="gcsr-b" data-sr-pick="' + esc(sg.id) + '" data-sr-to="none">None — keep them all</button></div></div>';
 }
-function repHtml(sg, L){ return L.map(function(d){ return '<span class="gcsr-st ok" data-sr-rep="' + esc(d.id) + '">✅ Replaced the unsigned “' + esc(d.name) + '” — archived (kept on the job, off the customer and sub portals) <button type="button" class="gcsr-b" data-sr-restore="' + esc(d.id) + '">↩ Restore</button></span>'; }).join(''); }
+function repHtml(sg, L){ return L.map(function(d){ return '<span class="gcsr-st ok" data-sr-rep="' + esc(d.id) + '">✅ Replaced the unsigned “' + nl(d, d.name) + '” — archived (kept on the job, off the customer and sub portals) <button type="button" class="gcsr-b" data-sr-restore="' + esc(d.id) + '">↩ Restore</button></span>'; }).join(''); }
 function paintCard(){
   try {
     var host = D.getElementById('gcsr-up');
@@ -295642,7 +295973,7 @@ function paintCard(){
           var L = replacedOf(f.docId), a = askOf(f.docId);
           st = L.length ? repHtml(d, L) : a && d ? choicesHtml(d, a) : '<span class="gcsr-st">No unsigned copy to replace — added as the signed copy.</span>';
         }
-        h += '<div class="f" data-sr-file="' + k + '"><div class="n">' + esc(f.name) + '</div><label><input type="checkbox" data-sr-tick="' + k + '"' + (f.tick ? ' checked' : '') + (f.lost ? ' disabled' : '') + '> ✍ This is the signed copy</label>' + st + '</div>';
+        h += '<div class="f" data-sr-file="' + k + '"><div class="n">' + nl(d || (f.blob ? { name: f.name, blob: f.blob } : null), f.name) + '</div><label><input type="checkbox" data-sr-tick="' + k + '"' + (f.tick ? ' checked' : '') + (f.lost ? ' disabled' : '') + '> ✍ This is the signed copy</label>' + st + '</div>';
       });
     });
     if (h === ST.cardSig && host && host.querySelector('[data-sr-n="' + ST.cardN + '"]')) return;   /* drawn and still as drawn */
@@ -295676,7 +296007,7 @@ function paintJob(){
     var h = '<div class="t">✍ Signed copies</div>';
     ask.forEach(function(a){ h += choicesHtml(a.signed, a); });
     if (rep.length) h += '<div class="mut">Replaced by signed copies (last 14 days) — the unsigned copies are archived: kept on the job (🗄 Show archived), off the customer and sub portals, never deleted.</div>';
-    rep.forEach(function(d){ var sg = by[s(d.signedReplacedBy)]; h += '<div class="f" data-sr-jrep="' + esc(d.id) + '"><div class="n">' + esc(d.name) + '</div><span class="gcsr-st ok">' + esc(C().line(d)) + (sg ? ' — “' + esc(sg.name) + '”' : '') + '</span><button type="button" class="gcsr-b" data-sr-restore="' + esc(d.id) + '">↩ Restore</button></div>'; });
+    rep.forEach(function(d){ var sg = by[s(d.signedReplacedBy)]; h += '<div class="f" data-sr-jrep="' + esc(d.id) + '"><div class="n">' + nl(d, d.name) + '</div><span class="gcsr-st ok">' + esc(C().line(d)) + (sg ? ' — “' + nl(sg, sg.name) + '”' : '') + '</span><button type="button" class="gcsr-b" data-sr-restore="' + esc(d.id) + '">↩ Restore</button></div>'; });
     if (host && h === ST.jobSig && host.parentElement && host.querySelector('[data-sr-n="j' + ST.jobN + '"]')) return;
     ST.jobSig = h; css();
     if (!host) { host = D.createElement('div'); host.id = 'gcsr-job'; host.setAttribute('data-gc-keep', '1'); host.setAttribute('data-gc-selfdraw', '1'); host.addEventListener('click', click); }
@@ -327679,7 +328010,7 @@ function css(){
     + '.gcbh details{margin-top:6px}.gcbh summary{cursor:pointer;font-weight:700;font-size:13px;color:#991b1b}';
   D.head.appendChild(st);
 }
-function files(b){ return arr(b.files).length ? arr(b.files).map(function(f){ return '📄 ' + esc(f.name); }).join(' · ') : 'No PDF'; }
+function files(b){ return arr(b.files).length ? arr(b.files).map(function(f){ return W.GCOpen ? W.GCOpen.link(f, '📄 ' + s(f.name)) : '📄 ' + esc(f.name); }).join(' · ') : 'No PDF'; }   /* patch OPENPDF */
 function rowHtml(b, can){
   var rv = b.review || {}, id = esc(b.id), busy = !!BUSY[b.id];
   return '<div class="r" data-bidheld-id="' + id + '"><div class="w"><b>' + esc(b.company || b.sub || b.email || 'Sub') + '</b> · ' + money(b.amount) + (b.trade ? ' · ' + esc(b.trade) : '')
@@ -330912,7 +331243,7 @@ async function readJob(pid, o){
     var all = (await docsNow()).filter(function(d){ return docPid(d) === pid && isSchedDoc(d) && hasFile(d); });
     if (o.notes !== false) all = all.concat(notesOf(p));
     var V = srCurrent(all), led = lsJ();
-    V.older.forEach(function(x){ res.files.push({ file: docName(x.d), label: label(docName(x.d)), state: 'older', why: x.why, by: x.by ? docName(x.by) : '' }); });
+    V.older.forEach(function(x){ res.files.push({ file: docName(x.d), label: label(docName(x.d)), docId: s(x.d && x.d.id), state: 'older', why: x.why, by: x.by ? docName(x.by) : '' }); });
     for (var i = 0; i < V.current.length; i++) {
       var c = V.current[i], d = c.d, file = docName(d), key = pid + '|' + (s(d.id) || hash(file));
       if (o.only && o.only.indexOf(s(d.id)) < 0 && !o.force) continue;
@@ -330931,7 +331262,7 @@ async function readJob(pid, o){
           var A = apply(pid, c, { items: SK.key, draft: R.draft }, c.fam, famDocs);
           f.state = 'read'; f.n = SK.key.length; f.total = all0.length; f.draft = A.draft; f.firm = jobFirm(p); f.ids = A.recs.map(function(r){ return r.id; });
           f.items = SK.key; f.other = SK.other; f.rep = A.rep;
-          if (SK.other.length) { var ob = otherAll(); ob[pid] = { file: file, at: res.at, items: SK.other.slice(0, 200) }; otherSave(ob); }
+          if (SK.other.length) { var ob = otherAll(); ob[pid] = { file: file, docId: s(d.id), at: res.at, items: SK.other.slice(0, 200) }; otherSave(ob); }
         }
         led[key] = { ver: s(d.updatedAt || d.uploadedAt), at: res.at, n: f.n, state: f.state }; lsS(led);
       } catch (e) { warn(e); f.state = 'unreadable'; f.why = 'could not be opened (' + s(e && e.message || e).slice(0, 80) + ')'; ST8.errs.push(f.why); }
@@ -330975,10 +331306,12 @@ function css(){
 }
 function rowsFor(pid){ return sched().filter(function(r){ return r && r.source === 'schedread' && pidOf(r) === String(pid); }); }
 function stateOf(r){ return !live(r) ? 'a' : (r.scope === 'tentative' || r.tentative === true ? 't' : 'c'); }
+/* patch OPENPDF (owner 12/17: "anytime it says pdf … I can read and check things"): the paper's name opens it (window.GCOpen) */
+function fl(f, text){ var G = W.GCOpen; if (!G || !f) return esc(text); var d = s(f.docId) ? G.doc(f.docId) : null; return d ? G.link(d, text) : s(f.docId) ? '<a href="#" role="button" class="gcop-a" data-gcop-doc="' + esc(f.docId) + '">' + esc(text) + '</a>' : esc(text); }
 function fileLine(f){
-  if (f.state === 'older') return '<div class="fl" data-sr-file="older"><span class="mut">🗂 ' + esc(f.file) + ' — ' + esc(f.why) + (f.by ? ', ' + esc(f.by) + ' is read instead' : '') + ' (not read)</span></div>';
+  if (f.state === 'older') return '<div class="fl" data-sr-file="older"><span class="mut">🗂 ' + fl(f, f.file) + ' — ' + esc(f.why) + (f.by ? ', ' + esc(f.by) + ' is read instead' : '') + ' (not read)</span></div>';
   if (f.state !== 'read') {
-    return '<div class="fl" data-sr-file="' + esc(f.state) + '"><div class="hd">📄 ' + esc(f.label) + '</div><div class="mut">' + (f.why ? esc(f.why) : 'No dated schedule lines found in ' + esc(f.file) + ' — nothing added.') + '</div>' + unsureHtml(f.unsure) + '</div>';
+    return '<div class="fl" data-sr-file="' + esc(f.state) + '"><div class="hd">📄 ' + fl(f, f.label) + '</div><div class="mut">' + (f.why ? esc(f.why) : 'No dated schedule lines found in ' + fl(f, f.file) + ' — nothing added.') + '</div>' + unsureHtml(f.unsure) + '</div>';
   }
   var tail = [];
   if (f.added != null && f.added < f.n) tail.push((f.n - f.added) + ' on the Schedule already');
@@ -330986,8 +331319,8 @@ function fileLine(f){
   if (f.replaced) tail.push(f.replaced + ' date' + (f.replaced === 1 ? '' : 's') + ' from ' + esc((f.replacedFiles || []).join(', ')) + ' taken off (archived)');
   if (f.gone) tail.push(f.gone + ' no longer on the paper (archived)');
   if (f.kept && f.kept.length) tail.push(f.kept.length + ' kept because someone changed them');
-  return '<div class="fl" data-sr-file="read" data-sr-doc="' + esc(f.docId) + '"><div class="hd" data-sr-head>Found ' + f.n + ' key date' + (f.n === 1 ? '' : 's') + ' in ' + esc(f.label) + (f.firm ? ' → on the schedule (the job is active — firm)' : ' → added to Tentative') + (f.draft ? ' <span class="st t">draft / tentative paper</span>' : '') + '</div>' +
-    '<div class="mut">📄 From ' + esc(f.file) + ' · start, finish and inspections only' + (tail.length ? ' · ' + tail.join(' · ') : '') + '</div>' + unsureHtml(f.unsure) + otherHtml(f.other) + '</div>';
+  return '<div class="fl" data-sr-file="read" data-sr-doc="' + esc(f.docId) + '"><div class="hd" data-sr-head>Found ' + f.n + ' key date' + (f.n === 1 ? '' : 's') + ' in ' + fl(f, f.label) + (f.firm ? ' → on the schedule (the job is active — firm)' : ' → added to Tentative') + (f.draft ? ' <span class="st t">draft / tentative paper</span>' : '') + '</div>' +
+    '<div class="mut">📄 From ' + fl(f, f.file) + ' · start, finish and inspections only' + (tail.length ? ' · ' + tail.join(' · ') : '') + '</div>' + unsureHtml(f.unsure) + otherHtml(f.other) + '</div>';
 }
 function otherHtml(o){
   if (!o || !o.length) return '';
@@ -331537,7 +331870,7 @@ function sbRender(){
     h += '<div class="sbf" data-sb-one><input data-sb1="t" placeholder="What (e.g. Dumpster delivery)" style="flex:2 1 200px"><input type="date" data-sb1="a" title="Date"><span class="mut">to</span><input type="date" data-sb1="b" title="End (optional)"><select data-sb1="w">' + whoOptions(p, '') + '</select><button type="button" class="go" data-sb-save1>Add to schedule</button></div>';
   } else if (SB.mode === 'bulk' && firm) {
     withPhases(SB.rows);
-    h += '<div class="mut" style="margin:6px 0">' + (SB.pre && oth ? 'The job’s entries + ' + SB.pre + ' other activit' + (SB.pre === 1 ? 'y' : 'ies') + ' from 📄 ' + esc(oth.file) + ' (new rows) — ' : 'The whole job schedule — ') + 'change any cell, ✕ to remove (archived, never purged), ＋ Row to add, then save. ⏱ moves a row (and, if you want, everything after it).</div>' +
+    h += '<div class="mut" style="margin:6px 0">' + (SB.pre && oth ? 'The job’s entries + ' + SB.pre + ' other activit' + (SB.pre === 1 ? 'y' : 'ies') + ' from 📄 ' + fl(oth, oth.file) + ' (new rows) — ' : 'The whole job schedule — ') + 'change any cell, ✕ to remove (archived, never purged), ＋ Row to add, then save. ⏱ moves a row (and, if you want, everything after it).</div>' +
       '<div class="sbw"><table class="sbt" data-sb-bulk><tr><th>Activity</th><th>Start</th><th>End</th><th>Who</th><th>Phase</th><th></th></tr>' + SB.rows.map(function(r, i){
         var hol = isInsp(r.t) && holidayNear(r.a);
         return '<tr data-sb-row="' + i + '"' + (r.id ? ' data-sb-id="' + esc(r.id) + '"' : ' data-sb-new') + '><td><input data-sbr="t" value="' + esc(r.t) + '" placeholder="Activity">' + (r.tent ? '<div class="mut">📋 tentative</div>' : '') + (hol ? '<div class="hol" data-sb-hol>' + esc(HOL_NOTE(hol)) + '</div>' : '') + '</td><td><input type="date" data-sbr="a" value="' + esc(r.a) + '"></td><td><input type="date" data-sbr="b" value="' + esc(r.b) + '"></td><td><select data-sbr="w">' + whoOptions(p, r.w) + '</select></td>' +
