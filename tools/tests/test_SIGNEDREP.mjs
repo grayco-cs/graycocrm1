@@ -135,8 +135,8 @@ try {
   const inp = await a.page().$$('main input[type=file]:not([data-bp-pick])');
   ok(inp.length >= 1, 'the job\'s 📎 Upload Files picker is there');
   await inp[0].setInputFiles([{ name: N.cPhS, mimeType: 'application/pdf', buffer: pdf('contract signed') }, { name: N.rrpDA, mimeType: 'application/pdf', buffer: pdf('rrp des arc signed') }, { name: N.sovS, mimeType: 'application/pdf', buffer: pdf('sov signed') }]);
-  /* 📎 Upload Files asks each file's question on the page's own sheet (patch PMJAN: no window.prompt) — answered with its defaults */
-  for (let i = 0; i < 3; i++) await H.waitFor(a, () => { const b = document.querySelector('#gc-sheet [data-gc-sheet="Upload"]'); if (b) { b.click(); return true; } return null; }, null, 8000);
+  /* 📎 Upload Files asks each file's question on the page's own sheet (patch PMJAN: no window.prompt) — answered with no label, as the old prompt was in this harness */
+  for (let i = 0; i < 3; i++) await H.waitFor(a, () => { const b = document.querySelector('#gc-sheet [data-gc-sheet="Upload"]'); if (b) { const i = document.querySelector('#gc-sheet [data-gc-sheet-input]'); if (i) i.value = ''; b.click(); return true; } return null; }, null, 8000);
   const card0 = await H.waitFor(a, () => { const h = document.getElementById('gcsr-up'); return h && h.querySelectorAll('[data-sr-tick]').length === 3 ? [...h.querySelectorAll('[data-sr-file]')].map(x => ({ n: x.querySelector('.n').textContent, on: x.querySelector('[data-sr-tick]').checked })) : null; }, null, 8000);
   ok(card0 && card0.find(x => x.n === N.cPhS).on === true && card0.find(x => x.n === N.rrpDA).on === false && card0.find(x => x.n === N.sovS).on === false, 'the card "✍ Signed copies?": "GrayCo_Signed_…" ticked by itself; the same-name RRP and the "(1)" not', card0);
   const landed = await H.waitFor(a, () => { const st = window._gcSignedRep.state(); return st.pend.length && st.pend[0].files.every(f => f.docId) ? st.pend[0].files : null; }, null, 30000);
