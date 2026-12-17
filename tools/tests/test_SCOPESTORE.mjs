@@ -248,12 +248,14 @@ try {
     const ia = await idle(30000);
     num('a2n', 'everything on: one idle scoped PM for 30 s: ' + ia.n + ' uploads, ' + ia.kb, J(ia.by));
     ok('a2', ia.n <= 2, 'everything on: idle uploads ≈ 0', J(ia));
-    /* an edit made while the store is still opening waits in the outbox and goes up when it is open (not at the next save) */
-    const ob = await b.A.ev(async id => { const S = window._gcScope, R = S._R; R.ready = false;
-      const L = (await window.idbGet('projects')).map(p => p.id === id ? Object.assign({}, p, { notes: 'outbox note' }) : p);
-      const held = await S.push('projects', L); const queued = 'projects' in R.outbox; R.ready = true; await S._flush();
-      return { held, queued, left: Object.keys(R.outbox).length, st: S.stats().outboxSent }; }, mineJ[2]);
-    let obUp = false; for (let i = 0; i < 40 && !obUp; i++) { obUp = cloudArr('projects').some(p => p.id === mineJ[2] && p.notes === 'outbox note'); if (!obUp) await sleep(500); }
+    /* an edit made while the store is still opening waits in the outbox and goes up when it is open (not at the next save).
+       Made the app's way (the job screen's save: state + field stamp), on the job the admin hands on below (f): both must stay */
+    const ob = await b.A.ev(async id => { const S = window._gcScope, R = S._R; R.ready = false; const n0 = S.stats().outboxed || 0;
+      window._gcxPatchJob(id, { notes: 'outbox note' }, 'test');
+      for (let i = 0; i < 60 && (S.stats().outboxed || 0) === n0; i++) await new Promise(r => setTimeout(r, 250));
+      const held = (S.stats().outboxed || 0) > n0, queued = 'projects' in R.outbox; R.ready = true; await S._flush();
+      return { held, queued, left: Object.keys(R.outbox).length, st: S.stats().outboxSent }; }, mineJ[1]);
+    let obUp = false; for (let i = 0; i < 40 && !obUp; i++) { obUp = cloudArr('projects').some(p => p.id === mineJ[1] && p.notes === 'outbox note'); if (!obUp) await sleep(500); }
     ok('c13', ob.held && ob.queued && ob.left === 0 && obUp, 'an edit while the store opens waits in the outbox, then goes up by itself when it is open', J(ob));
     /* the directories come as records too: the PM has every customer, sub and vendor */
     const dirs = await b.A.ev(() => { const R = window._gcScope._R; const n = { cust: 0, sub: 0, vend: 0 }; for (const k in R.recs) { const x = R.recs[k]; if (x.kind in n && !x.deleted) n[x.kind]++; } return n; });
@@ -265,6 +267,13 @@ try {
     const wantC = cl.filter(c => myNames.has(String(c.name || '').trim().toLowerCase())).map(c => c.id);
     const strayC = custIds.filter(id => !myNames.has(String((byC[id] || {}).name || '').trim().toLowerCase()));
     ok('c15', wantC.every(id => custIds.includes(id)) && !strayC.length && !custIds.some(id => /^MW/.test(id)), 'PM: only the customers of his own jobs and leads (' + custIds.length + ' of ' + cl.length + ')', J({ have: custIds.length, want: wantC.length, missing: wantC.filter(id => !custIds.includes(id)).slice(0, 5), stray: strayC.slice(0, 5) }));
+    /* a customer the PM types in (no job names it yet) stays on his device: the store gives it to whoever typed it in */
+    const tc = await b.A.ev(async () => { const S = window._gcScope, R = S._R;
+      const L = ((await window.idbGet('customers')) || []).concat([{ id: 'MTYPED1', name: 'Typed Walk-in', phone: '901-555-0177', createdAt: new Date().toISOString() }]);
+      await S.push('customers', L); await S.foreground();
+      return { inStore: !!(R.recs['cust|MTYPED1'] && !R.recs['cust|MTYPED1'].deleted), onScreen: ((await window.idbGet('customers')) || []).some(c => c && c.id === 'MTYPED1') }; });
+    const tcRow = H.SS.rec.get('cust|MTYPED1');
+    ok('c16', tc.inStore && tcRow && (tcRow.who || []).includes(pm.email) && cloudArr('customers').some(c => c.id === 'MTYPED1'), 'PM: a customer he types in stays on his device after the scope check (created by him; reaches the company list)', J({ tc, who: tcRow && tcRow.who }));
     ok('c12', errsOf(b.A).length === 0, 'scoped PM: no page errors', J(errsOf(b.A).slice(0, 3)));
 
     /* d. admin / office / marketing */
@@ -288,6 +297,8 @@ try {
     await b.A.ev(() => window._gcScope.foreground());
     const h1 = await held(b.A);
     const dbg1 = await b.A.ev(id => ({ inStore: !!window._gcScope._R.recs['job|' + id], onScreen: ((window._crm || {}).projects || []).some(p => p && p.id === id), st: window._gcScope.stats() }), pid).catch(e => String(e));
+    const jf = cloudArr('projects').find(p => p.id === pid) || {}, jr = (H.SS.rec.get('job|' + pid) || {}).data || {};
+    ok('f3', jf.pm === other.name && jf.notes === 'outbox note' && jr.pm === other.name && jr.notes === 'outbox note', 'the PM\'s edit and the hand-over are both kept (record and company list)', J({ list: { pm: jf.pm, notes: jf.notes }, rec: { pm: jr.pm, notes: jr.notes }, merged: H.SS.keptNewer || 0 }));
     ok('f2', !h1.jobs.includes(pid) && !kids.some(k => h1.store.includes('sched|' + k)), 'reassigned: off the old PM\'s device at the next foreground (job + schedule rows)', J({ job: h1.jobs.includes(pid), kids: kids.filter(k => h1.store.includes('sched|' + k)).slice(0, 5), dbg: dbg1 }));
     await close(b.A);
     /* marketing reads only the marketing rows (the harness stand-in of the 2d rule) */

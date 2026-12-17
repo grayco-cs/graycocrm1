@@ -44,11 +44,12 @@ function listOf(cloud, key){
   return as(g(key));
 }
 const parentOf = (kind, data) => { const K = C.KINDS[kind]; if (!K) return ['', '']; for (const [f, pk] of K.parent) if (s(data[f])) return [s(data[f]), pk]; return ['', '']; };
-function stampWho(kind, data){
+function stampWho(kind, data, createdBy){
   const own = C.ownWho(data, IDX); const [pid, pk] = parentOf(kind, data);
   const p = pid ? SS.rec.get(pk + '|' + pid) : null;
   let extra = p ? p.who : [];
-  if (kind === 'cust') { const ck = C.custKeys('cust', data); extra = []; for (const r of SS.rec.values()) if ((r.kind === 'job' || r.kind === 'lead') && !r.deleted && (r.ck || []).some(x => ck.includes(x))) extra = extra.concat(r.who); }
+  if (kind === 'cust') { const ck = C.custKeys('cust', data); extra = []; for (const r of SS.rec.values()) if ((r.kind === 'job' || r.kind === 'lead') && !r.deleted && (r.ck || []).some(x => ck.includes(x))) extra = extra.concat(r.who);
+    if (!extra.length && /@/.test(createdBy || '')) extra = [createdBy]; }   /* nobody's job / lead names it yet: whoever typed it in */
   const who = Array.from(new Set(own.concat(extra))).sort();
   return { who, pid, pk };
 }
@@ -69,12 +70,13 @@ function setDerived(kind, id, data){
 /* one row in (the BEFORE + AFTER triggers of storage-rec.sql) */
 function upsert(kind, id, data, deleted, by){
   const k = kind + '|' + id, cur = SS.rec.get(k);
-  const { who, pid } = stampWho(kind, data || (cur && cur.data) || {});
+  const createdBy = cur ? (cur.createdBy || '') : (SS.fromKv ? '' : String(by || '').toLowerCase());
+  const { who, pid } = stampWho(kind, data || (cur && cur.data) || {}, createdBy);
   const archived = C.isArchived(data || {}) || C.cold(data || {});
   if (cur && J(cur.data) === J(data) && cur.deleted === !!deleted && J(cur.who) === J(who) && cur.pid === pid && cur.archived === archived) return null;
   const ck = (kind === 'job' || kind === 'lead' || kind === 'cust') ? C.custKeys(kind, data || {}) : [];
   const oldCk = cur ? (cur.ck || []) : [], oldDel = cur ? cur.deleted : null;
-  const oldWho = cur ? cur.who : null, row = { kind, id, data: clone(data), rev: ++SS.rev, deleted: !!deleted, archived, pid, who, ck, cls: 'staff', by: by || '' };
+  const oldWho = cur ? cur.who : null, row = { kind, id, data: clone(data), rev: ++SS.rev, deleted: !!deleted, archived, pid, who, ck, cls: 'staff', by: by || '', createdBy };
   const changedData = !cur || J(cur.data) !== J(data) || cur.deleted !== row.deleted;
   SS.rec.set(k, row);
   if ((kind === 'job' || kind === 'lead') && J(oldWho) !== J(who)) {
@@ -103,8 +105,20 @@ function copyList(kind, key, list){
   const lim = Math.max(20, Math.ceil(live.length * 0.10));
   if (missing.length > lim) SS.alarms.push({ key, kind, why: 'mass delete refused', n_before: live.length, n_after: ids.size, n_missing: missing.length });
   else missing.forEach(r => upsert(kind, r.id, r.data, true, ''));
-  /* parents' rows in first when one list holds both (never here, kept for the order rule) */
-  for (const [id, r] of byId) upsert(kind, id, r, false, '');
+  /* each changed row is merged field by field onto what is stored; when a newer field was kept, the row goes back into the list */
+  SS.fromKv = true;
+  const fix = [];
+  try {
+    for (const [id, r] of byId) {
+      const cur = SS.rec.get(kind + '|' + id);
+      if (!cur) { upsert(kind, id, r, false, ''); continue; }
+      if (!cur.deleted && J(cur.data) === J(r)) continue;
+      const m = C.mergeRec(cur.data, r, null);
+      upsert(kind, id, m, false, '');
+      if (J(m) !== J(r)) { SS.keptNewer = (SS.keptNewer || 0) + 1; fix.push(SS.rec.get(kind + '|' + id)); }
+    }
+  } finally { SS.fromKv = false; }
+  return fix;
 }
 /* the AFTER trigger on gc_kv */
 export function afterKv(cloud, key, ACCOUNTS){
@@ -113,7 +127,7 @@ export function afterKv(cloud, key, ACCOUNTS){
   const base = key.replace(/__manifest$/, ''); const kind = C.kindOfKey(base);
   if (!kind || /__chunk\d+$/.test(key)) return;
   if (/__manifest$/.test(key)) { const m = cloud.get(key); if (!(m && m.value && m.value.chunked)) return; }
-  copyList(kind, key, listOf(cloud, base));
+  for (const row of copyList(kind, key, listOf(cloud, base))) writeback(cloud, row);
 }
 export function backfill(cloud, ACCOUNTS){ refreshPeople(cloud, ACCOUNTS); for (const kind of Object.keys(C.KINDS)) { const key = C.keyOfKind(kind); if (cloud.has(key) || cloud.has(key + '__manifest')) copyList(kind, key, listOf(cloud, key)); } }
 
@@ -182,8 +196,8 @@ export function rpc(name, body, email, cloud, ACCOUNTS){
     return { status: 200, body: { ok: true, sv: r.sv, updated_at: at } };
   }
   if (name === 'gc_kv_list') { const cur = cloud.get(s(b.p_key)); return { status: 200, body: (Array.isArray(cur && cur.value) ? cur.value : []).filter(x => x && x.id != null).map(x => ({ id: s(x.id), sv: +x._sv || 0, at: s(x.updatedAt) })) }; }
-  if (name === 'gc_rec_put') return { status: 200, body: put(b.p_kind, b.p_id, b.p_data, b.p_base_rev, email, cloud, ACCOUNTS) };
-  if (name === 'gc_rec_put_many') return { status: 200, body: (b.p_items || []).map(it => put(it.kind, it.id, it.data, it.base_rev == null ? null : +it.base_rev, email, cloud, ACCOUNTS)) };
+  if (name === 'gc_rec_put') return { status: 200, body: put(b.p_kind, b.p_id, b.p_data, b.p_base_rev, email, cloud, ACCOUNTS, b.p_fields) };
+  if (name === 'gc_rec_put_many') return { status: 200, body: (b.p_items || []).map(it => put(it.kind, it.id, it.data, it.base_rev == null ? null : +it.base_rev, email, cloud, ACCOUNTS, Array.isArray(it.fields) ? it.fields : null)) };
   if (name === 'gc_rec_find') {
     if (!staff) return { status: 200, body: [] };
     return { status: 200, body: C.findIn(Array.from(SS.rec.values()), { name: b.p_name, address: b.p_address, phone: b.p_phone }).map(h => Object.assign(h, { mine: (SS.rec.get(h.kind + '|' + h.id).who || []).includes(email) })) };
@@ -195,20 +209,22 @@ function canWrite(email, row, ACCOUNTS){
   if (!scoped(email, ACCOUNTS) || C.KINDS[row.kind].shared) return true;   // company directories: anyone on staff
   return (row.who || []).includes(email) || !(row.who || []).length;
 }
-function put(kind, id, data, baseRev, email, cloud, ACCOUNTS){
+function put(kind, id, data, baseRev, email, cloud, ACCOUNTS, fields){
   id = s(id);
   if (!C.KINDS[kind]) return { ok: false, error: 'unknown kind' };
   if (!id || !data || s(data.id) !== id) return { ok: false, error: 'id' };
   const cur = SS.rec.get(kind + '|' + id);
   if (cur) {
     if (!canRead(email, cur, ACCOUNTS) || !canWrite(email, cur, ACCOUNTS)) return { ok: false, error: 'not yours' };
-    if (baseRev != null && +baseRev !== cur.rev) return { ok: false, conflict: true, id, rev: cur.rev, rec: clone(cur.data), deleted: cur.deleted };
+    if (!fields && baseRev != null && +baseRev !== cur.rev) return { ok: false, conflict: true, id, rev: cur.rev, rec: clone(cur.data), deleted: cur.deleted };
   } else {
     if (baseRev != null && +baseRev !== 0) return { ok: false, conflict: true, id, rev: 0, rec: null, gone: true };
     if (!canWrite(email, { kind, who: [] }, ACCOUNTS)) return { ok: false, error: 'not allowed' };
   }
-  const res = upsert(kind, id, data, false, email);
+  const merged = cur ? C.mergeRec(cur.data, data, fields || null) : data;
+  const res = upsert(kind, id, merged, false, email);
   const row = SS.rec.get(kind + '|' + id);
   if (res && res.changedData) writeback(cloud, row);
+  if (cur && J(merged) !== J(data)) return { ok: true, id, rev: row.rev, merged: true, rec: clone(merged) };
   return { ok: true, id, rev: row.rev };
 }

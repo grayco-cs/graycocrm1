@@ -15,7 +15,8 @@
                                lists are no longer downloaded whole from gc_kv. When signing in and when the app comes back to the
                                screen (no timers), a person who only sees their own work drops what they no longer have.
                                Jobs closed 90+ days ago (closedAt) and archived records load only when asked (_gcScope.loadCold).
-     gc_rec_write    stage 2c  changed records are saved with gc_rec_put_many (base rev; a conflict is merged and sent again);
+     gc_rec_write    stage 2c  changed records are saved with gc_rec_put_many (the changed fields, merged in the database by field stamps;
+                               an older build's whole-record save: base rev, a conflict is merged and sent again);
                                the three uploaders no longer send those lists whole. docs/storage-rec-writeback.sql copies every saved
                                record back into gc_kv, so old builds and the server functions see it.
      gc_bigscreen_on admin     very long lists on a screen (thousands of rows) are drawn only where they are on the screen
@@ -307,43 +308,51 @@ async function start(){
     stats.openMs = Date.now() - t0;
     if (rows.length) { var kinds = {}; rows.forEach(function(x){ kinds[x.kind] = 1; }); await applyKinds(Object.keys(kinds)); stats.firstApplyMs = Date.now() - t0; }
     Object.keys(mm).forEach(function(k){ if (k.indexOf('outbox:') === 0 && !(k.slice(7) in R.outbox)) R.outbox[k.slice(7)] = mm[k]; });   /* left from the last time the page closed while opening */
+    var before = {}; rows.forEach(function(x){ if (!x.deleted) before[x.k] = x.data; });   /* what this device knew when lists went into the outbox */
     R.ready = true; try { stats.readyAt = Math.round(performance.now()); } catch (e) {} readyNow();
     await sync('start'); try { stats.syncedAt = Math.round(performance.now()); } catch (e) {}
-    await flushOutbox();
+    await flushOutbox(before);
     if (!rows.length) stats.firstApplyMs = Date.now() - t0;
     if (R.cursor > 0) { try { localStorage.setItem(LS_HAVE, who); } catch (e) {} }
     subscribe();
   } catch (e) { oops('start', e); R.started = false; R.ready = false; try { localStorage.removeItem(LS_HAVE); } catch (e2) {} }
 }
 
-async function flushOutbox(){
+async function flushOutbox(before){
   var ks = Object.keys(R.outbox);
   for (var i = 0; i < ks.length; i++) {
     var k = ks[i], v = R.outbox[k]; delete R.outbox[k];
-    try { if (on('gc_rec_write')) await recPush(k, v); stats.outboxSent = (stats.outboxSent || 0) + 1; } catch (e) { oops('outbox', e); }
+    try { if (on('gc_rec_write')) await recPush(k, v, before); stats.outboxSent = (stats.outboxSent || 0) + 1; } catch (e) { oops('outbox', e); }
     try { await metaDel('outbox:' + k); } catch (e) {}
   }
 }
 /* ── stage 2c: saving records ── */
 function recOf(kind, id, data, rev){ return { k: recKey(kind, id), kind: kind, id: id, data: data, rev: +rev || 0, deleted: false, cold: false, pid: '' }; }
-async function recPush(key, list){
+/* each changed record goes up with the fields this device changed against the copy it started from (before = that copy, for lists
+   that waited in the outbox while the store opened); the database merges them field by field by field stamps, so a save from an
+   older copy never puts back a newer value (someone else's edit, a reassignment). A record with no changed field is not sent. */
+async function recPush(key, list, before){
   var kind = C.kindOfKey(key);
   if (!Array.isArray(list)) return true;
   var items = [];
   list.forEach(function(r){
     if (!r || typeof r !== 'object' || r.id == null || r.id === '') return;
-    var x = R.recs[recKey(kind, s(r.id))];
+    var k = recKey(kind, s(r.id)), x = R.recs[k];
     if (x && !x.deleted && C.recSig(x.data) === C.recSig(r)) return;
-    items.push({ kind: kind, id: s(r.id), data: r, base_rev: x ? x.rev : 0 });
+    var b = (before && before[k]) || (x && !x.deleted ? x.data : null);
+    if (!b) { if (!x || x.deleted) items.push({ kind: kind, id: s(r.id), data: r, base_rev: x ? x.rev : 0 }); return; }   /* new here (one that left this device: the database refuses it) */
+    var f = C.changedFields(b, r);
+    if (!f.length) return;
+    items.push({ kind: kind, id: s(r.id), data: r, base_rev: x ? x.rev : null, fields: f });
   });
   if (!items.length) { stats.sameSkipped++; known[key] = C.listSig(list); return true; }
   var res; try { res = await rpc('gc_rec_put_many', { p_items: items }); } catch (e) { oops('put', e); return true; }   /* kept here: the next save tries again */
   if (!res || !res.ok || !Array.isArray(res.body)) { oops('put', 'HTTP ' + (res && res.status)); return true; }
   stats.recPuts += items.length; stats.recPutBytes += res.sent;
-  var again = [], fresh = [];
+  var again = [], fresh = [], merged = false;
   res.body.forEach(function(o, i){
     var it = items[i]; if (!o || !it) return;
-    if (o.ok) { var x = recOf(kind, it.id, it.data, o.rev); R.recs[x.k] = x; fresh.push(x); if (!it.base_rev) newCheck(kind, it.data); }
+    if (o.ok) { var x = recOf(kind, it.id, o.merged && o.rec ? o.rec : it.data, o.rev); R.recs[x.k] = x; fresh.push(x); if (o.merged) { stats.recMerged = (stats.recMerged || 0) + 1; merged = true; } if (!it.base_rev && !it.fields) newCheck(kind, it.data); }
     else if (o.conflict) { stats.recConflicts++; again.push({ kind: kind, id: it.id, data: o.rec ? unionRec(key, o.rec, it.data) : it.data, base_rev: +o.rev || 0 }); }
   });
   if (again.length) {
@@ -353,7 +362,7 @@ async function recPush(key, list){
     } catch (e) { oops('put2', e); }
   }
   await idbPutMany(fresh);
-  if (again.length) await applyKinds([kind]); else known[key] = C.listSig(list);   /* the merged copies go on the screen */
+  if (again.length || merged) await applyKinds([kind]); else known[key] = C.listSig(list);   /* the merged copies go on the screen */
   return true;
 }
 /* a new lead / job typed by someone who sees only their own work: is it already on file with someone else? (exists / whose only) */

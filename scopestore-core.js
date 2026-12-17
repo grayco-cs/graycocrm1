@@ -271,6 +271,61 @@ function patchList(list, recs, base){
   return { ok: true, list: L, sv: sv, conflicts: [] };
 }
 
+/* ── field-by-field merge by field stamps (mirror of gc_rec_merge in storage-rec.sql; the rule of localsafe-core.js guardList) ──
+   A field's time is its own stamp _fe[f].at (or .t), else the record's stamp (updatedAt / updated_at / savedAt / modified); an
+   incoming copy that stamps fields but not this one counts as older than a stored stamp for it. For each field considered (fields,
+   or every field) the incoming value lands unless the stored one is NEWER; then the stored value stays (lists of entries with ids
+   keep both sides' entries). updatedAt / savedAt = the newer, _fe = the newer stamp per field, _sv = the higher.
+   A save from an older copy never puts back an older value of any field. */
+var MERGE_META = { updatedAt: 1, updated_at: 1, savedAt: 1, updatedBy: 1, modified: 1, _fe: 1, _ls: 1, _sv: 1, id: 1 };
+function isObj(v){ return !!v && typeof v === 'object' && !Array.isArray(v); }
+function ms(v){ if (typeof v === 'number') return v; var t = s(v); if (!t) return 0; if (/^\d{10,}$/.test(t)) return +t; var n = Date.parse(t); return isFinite(n) ? n : 0; }
+function stampOf(r){ return isObj(r) ? s(r.updatedAt || r.updated_at || r.savedAt || r.modified || '') : ''; }
+function feAt(r, f){ var fe = isObj(r) && isObj(r._fe) && r._fe[f]; return fe ? s(fe.at || fe.t) : ''; }
+function fieldAt(r, f){ return feAt(r, f) || stampOf(r); }
+function isIdList(v){ return Array.isArray(v) && v.length > 0 && v.every(isRec); }
+function mergeRec(cur, inc, fields){
+  if (!isObj(cur)) return inc;
+  if (!isObj(inc)) return cur;
+  var out = Object.assign({}, cur), ks = fields || Object.keys(cur).concat(Object.keys(inc).filter(function(k){ return !(k in cur); }));
+  ks.forEach(function(f){
+    if (MERGE_META[f]) return;
+    var tc = fieldAt(cur, f);
+    var ti = feAt(inc, f) || (isObj(inc._fe) && isObj(cur._fe) && (f in cur._fe) ? '' : stampOf(inc));
+    if (ms(tc) > ms(ti)) {
+      if ((f in cur) && (f in inc) && isIdList(cur[f]) && isIdList(inc[f])) {
+        var have = {}; cur[f].forEach(function(e){ have[s(e.id)] = 1; });
+        var add = inc[f].filter(function(e){ return !have[s(e.id)]; });
+        if (add.length) out[f] = cur[f].concat(add);
+      }
+      return;
+    }
+    if (f in inc) out[f] = inc[f]; else delete out[f];
+  });
+  ['updatedAt', 'savedAt'].forEach(function(k){ if (ms(inc[k]) > ms(cur[k])) out[k] = inc[k]; });
+  if (/^\d+$/.test(s(inc._sv)) && (!/^\d+$/.test(s(cur._sv)) || +inc._sv > +cur._sv)) out._sv = inc._sv;
+  if (ms(stampOf(inc)) > ms(stampOf(cur)) && ('updatedBy' in inc)) out.updatedBy = inc.updatedBy;
+  if (isObj(cur._fe) || isObj(inc._fe)) {
+    var fe = Object.assign({}, isObj(cur._fe) ? cur._fe : {});
+    if (isObj(inc._fe)) Object.keys(inc._fe).forEach(function(k){
+      var a = inc._fe[k] || {}, b = fe[k];
+      if (!b || ms(a.at || a.t) > ms(b.at || b.t)) fe[k] = inc._fe[k];
+    });
+    out._fe = fe;
+  }
+  return out;
+}
+/* the fields a device changed against the copy it started from (what gc_rec_put's p_fields names) */
+function changedFields(base, rec){
+  if (!isObj(base) || !isObj(rec)) return null;
+  var out = [];
+  Object.keys(rec).concat(Object.keys(base).filter(function(k){ return !(k in rec); })).forEach(function(f){
+    if (MERGE_META[f]) return;
+    if (JSON.stringify(rec[f]) !== JSON.stringify(base[f])) out.push(f);
+  });
+  return out;
+}
+
 /* ── duplicate / caller check keys (mirror of gc_rec_find) ── */
 function digits(v){ var d = s(v).replace(/\D+/g, ''); return d.length > 10 ? d.slice(-10) : d; }
 function addrKey(v){ var m = /^\s*(\d+)\s+([A-Za-z0-9]+)/.exec(s(v)); return m ? (m[1] + ' ' + m[2]).toLowerCase() : ''; }
@@ -291,6 +346,6 @@ return { sig: sig, recSig: recSig, listSig: listSig, KINDS: KINDS, kindOfKey: ki
   patchable: patchable, PEOPLE_FIELDS: PEOPLE_FIELDS, peopleIndex: peopleIndex, ownWho: ownWho, explode: explode, stamp: stamp,
   isArchived: isArchived, cold: cold, derive: derive, isLSA: isLSA, jobActive: jobActive, isPhoto: isPhoto, MONEY_KEYS: MONEY_KEYS, CONTACT_KEYS: CONTACT_KEYS,
   queueCard: queueCard, isBid: isBid, scopeOf: scopeOf, canRead: canRead, clsOk: clsOk, rebuild: rebuild,
-  custKeys: custKeys, diff: diff, baseOf: baseOf, patchList: patchList, findIn: findIn, digits: digits, addrKey: addrKey,
+  custKeys: custKeys, mergeRec: mergeRec, changedFields: changedFields, diff: diff, baseOf: baseOf, patchList: patchList, findIn: findIn, digits: digits, addrKey: addrKey,
   SCOPED_PROFILES: SCOPED_PROFILES, TAKER_PROFILES: TAKER_PROFILES };
 });
