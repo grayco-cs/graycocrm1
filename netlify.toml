@@ -685,6 +685,20 @@
   status = 200
   force = true
 
+# patch HOMESEL (r267 integration): the customer portal loads /homesel-core.js + /homesel-portal.js — served as files on the portal
+# host (else the catch-all below answers with portal.html and the 🏠 Home record & selections card never starts)
+[[redirects]]
+  from = "https://portal.grayco-cs.com/homesel-core.js"
+  to = "/homesel-core.js"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "https://portal.grayco-cs.com/homesel-portal.js"
+  to = "/homesel-portal.js"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "https://portal.grayco-cs.com/img/grayco-logo-white.png"
   to = "/img/grayco-logo-white.png"
