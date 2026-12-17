@@ -14,6 +14,10 @@ CLOSE = '</script><!-- /PMJAN -->'
 
 # (old, new) — each old must be found exactly once unless new is already there
 EDITS = [
+  # WELCOME/MYAUTO: the old "New here?" nudge (6 s in) also notes WHEN it set its mark, so the new person's one-time welcome (with the
+  # ⚙ My automations first-day step) still shows when that old mark was set moments ago on this very first visit
+  ("      localStorage.setItem('gc_help_welcomed','1');\n      var t=document.createElement('div'); t.id='_gcHelpWelcome';\n",
+   "      localStorage.setItem('gc_help_welcomed','1'); try{ localStorage.setItem('gc_help_welcomed_at', String(Date.now())); }catch(e){}   /* patch PMJAN WELCOME */\n      var t=document.createElement('div'); t.id='_gcHelpWelcome';\n"),
   # NOTEMERGE: the job-sync block's sub-list union also keeps every added job note entry (job.noteAdds), by id
   ("var SUBL = ['envLog','equipment','measurements','visitNotes','fieldInspections','incidents','onsiteSignatures','planMarkups','materialRequests','portalPosts','updates','assignLog'];",
    "var SUBL = ['envLog','equipment','measurements','visitNotes','fieldInspections','incidents','onsiteSignatures','planMarkups','materialRequests','portalPosts','updates','assignLog','noteAdds'];   /* patch PMJAN NOTEMERGE: a note added to a job */"),

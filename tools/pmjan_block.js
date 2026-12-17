@@ -224,7 +224,7 @@ W._gcLaunchLink = function(job){
 /* ══ WELCOME + PM TOUR: a new person's first sign-in on this computer gets a one-time welcome (it does not need the ❓ Help button,
    which is hidden on many screens); a PM / APM / estimator / superintendent's 🎓 tour is about their own work (6–8 cards).
    By ROLE, never by name. Only local timers (no cloud calls). ══ */
-var WEL0 = ''; try { WEL0 = s(localStorage.getItem('gc_help_welcomed')); } catch (e) {}
+var WEL0 = ''; try { WEL0 = s(localStorage.getItem('gc_help_welcomed')); var wat = +localStorage.getItem('gc_help_welcomed_at') || 0; if (WEL0 === '1' && wat && Date.now() - wat < 30 * 60e3) WEL0 = ''; } catch (e) {}   /* the old nudge's mark from THIS first visit (the last 30 min) is not "seen before" */
 function meRec(){ var m = [], U = arr(W._crm && W._crm.users);   /* the sign-in's e-mail first, then the remembered user */
   try { var A = W.__GC_AUTH__, e = A && A.email && A.email(); if (e) m.push(low(e)); } catch (e) {}
   try { var g = low(localStorage.getItem('grayco_user')); if (g) m.push(g); } catch (e) {}
@@ -272,12 +272,197 @@ W._gcPmTour = pmTour; W._gcPmTourSteps = function(){ return PMSTEPS.map(function
   var w = function(){ if (tourKind() === 'pm') return pmTour(); if (typeof o === 'function') return o.apply(this, arguments); };
   w.__pmjan = true; W.gcGuidedTour = w;
 })();
+/* ══ MYAUTO (owner 12/17: "when new hires set up their profiles they click their own automation settings for everything first day of
+   hire"): ONE first-day step on the welcome — ⚙ My automations: the person's customer-message defaults for their jobs (the main five
+   + the optional ones; job > PM default > company), 🤝 Trust (the per-action panel when it is on the page) and whether the office /
+   admins may act for them, auto-invoicing (🔒 until Feb 1) and notifications / quiet hours. Every choice starts at the company default,
+   so "Looks good ✅" is one tap. Skippable; one reminder line on 📋 My day until it is done; always under 👤 My Profile → ⚙ My
+   automations (and 💎 → ⚙ My automations). By ROLE, never by name: PM / APM / estimator / superintendent get every part, a new office
+   hire the Trust + notification parts, an admin no first-day step. Saved as the person's own gc_kv row gc_myauto_<e-mail>; read when
+   the step or the panel opens (no timer reaches the cloud). No alert / confirm / prompt. Console: _gcMyAuto.state() ══ */
+var MA = { row: null, read: false, reading: null, saves: 0, opens: 0, rows: {} };
+var MA_MAIN = [['customer_welcome', 'Welcome text + e-mail', 'portal link, you as their PM'], ['appt_confirmations', 'Appointment confirmation + reminder', 'the day before'],
+  ['estimate_followups', 'Estimate follow-up', '3 and 7 days after it was sent'], ['final_invoice_reminders', 'Final invoice + reminders', 'every 15 days while unpaid'], ['thank_you_queue', 'Thank-you + Google review', 'when the job is paid']];
+var MA_OPT = [['weekly_update', 'Friday weekly update', 'in the portal'], ['portal_docs_notice', 'New papers in the portal', 'a short notice'], ['we_need_reminders', 'Insurance paperwork reminders', 'claim papers only'],
+  ['one_year_note', 'One-year note', 'a year after completion'], ['ar_reminders', 'Past-due reminders', 'unpaid invoices']];
+var MA_NOTIF = { push: true, text: true, email6am: false, quietFrom: '18:00', quietTo: '07:00' };
+var MA_CB = 'width:20px;height:20px;min-width:20px;margin:1px 0 0;accent-color:' + '#16a34a' + ';flex:none;-webkit-appearance:checkbox;appearance:auto;opacity:1;position:static;display:inline-block;visibility:visible';
+var MA_INV_OPEN = Date.parse('2027-02-01T06:00:00Z');   /* Feb 1, Central */
+function maEmail(){ var u = meRec(); var e = ''; try { e = low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (x) {} return e || low(u && u.email); }
+function maKey(e){ return 'gc_myauto_' + low(e || maEmail()).replace(/[^a-z0-9]/g, '_'); }
+function maKind(){ var k = kindNow(); return k || (meRec() ? 'pm' : ''); }
+function maJobs(){ var k = maKind(); return k === 'pm' || k === 'estimator'; }   /* people who run jobs: PM / APM / estimator / superintendent */
+function maComp(k){ try { if (typeof W._gcAutoOn === 'function') return !!W._gcAutoOn(k); } catch (e) {} try { var B = W._gcAutoReg && W._gcAutoReg.BY; if (B && B[k]) return !!B[k].defaultOn; } catch (e) {} return false; }
+function maHas(k){ try { var B = W._gcAutoReg && W._gcAutoReg.BY; return !B || !!B[k]; } catch (e) { return true; } }
+function maLs(k, v){ try { if (v === undefined) return s(localStorage.getItem(k)); localStorage.setItem(k, v); } catch (e) {} return ''; }
+function maDone(){ return !!(MA.row && MA.row.done) || !!maLs('gc_myauto_done:' + maEmail()); }
+function maSb(){ var u = '', k = ''; try { u = s(localStorage.getItem('grayco_sb_url')); k = s(localStorage.getItem('grayco_sb_key')); } catch (e) {} return { u: (u || 'https://ieeonhpfahmwwecizdut.supabase.co').replace(/\/$/, ''), k: k }; }
+function maGet(key){ var c = maSb(); if (!c.k) return Promise.resolve(null);
+  return W.fetch(c.u + '/rest/v1/gc_kv?key=eq.' + encodeURIComponent(key) + '&select=value', { headers: { apikey: c.k, Authorization: 'Bearer ' + c.k }, cache: 'no-store' })
+    .then(function(r){ return r && r.ok ? r.json() : null; }).then(function(rows){ return Array.isArray(rows) && rows[0] ? rows[0] : null; }, function(){ return null; }); }
+function maPut(key, value){ var c = maSb(); if (!c.k) return Promise.resolve(false);
+  return W.fetch(c.u + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: { apikey: c.k, Authorization: 'Bearer ' + c.k, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify({ key: key, value: value, updated_at: nowIso() }) }).then(function(r){ return !!(r && r.ok); }, function(){ return false; }); }
+function maParse(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v && typeof v === 'object' ? v : null; }
+function maLoad(){
+  if (MA.read) return Promise.resolve(MA.row); if (MA.reading) return MA.reading;
+  var k = maKey(); if (!maEmail()) return Promise.resolve(null);
+  MA.reading = maGet(k).then(function(r){ MA.read = true; MA.reading = null; var v = maParse(r && r.value); if (v) { MA.row = v; MA.rows[maEmail()] = v; if (v.done) maLs('gc_myauto_done:' + maEmail(), s(v.at) || nowIso()); } return MA.row; },
+    function(){ MA.reading = null; return null; });
+  return MA.reading;
+}
+/* job > PM default > company (undefined / null = not set at that level) */
+function maResolve(job, pm, comp){ return typeof job === 'boolean' ? job : typeof pm === 'boolean' ? pm : !!comp; }
+function maPmRow(job){
+  var u = meRec(), j = obj(job), who = low(j.pm || j.projectManager || j.assignedTo);
+  if (u && who && (who === low(u.name) || who === low(u.email))) return MA.row;
+  return MA.rows[who] || null;
+}
+function maCustOn(job, key){ var j = obj(job), r = maPmRow(j); return maResolve(obj(j.custMsgs)[key], r && obj(r.cust)[key], maComp(key)); }
+function maFirstDay(){ var k = maKind(); return !!meRec() && (k === 'pm' || k === 'estimator' || k === 'office'); }
+function maEsc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function maRowH(attr, k, label, sub, on, comp){
+  return '<label style="display:flex;gap:10px;align-items:flex-start;padding:8px 2px;border-bottom:1px solid #f1f5f9;cursor:pointer"><input type="checkbox" ' + attr + '="' + k + '"' + (on ? ' checked' : '') + ' style="' + MA_CB + '">'
+    + '<span style="flex:1;font-size:14px;line-height:1.35"><b>' + maEsc(label) + '</b>' + (sub ? ' <span style="color:' + SUB + '">— ' + maEsc(sub) + '</span>' : '')
+    + (comp === false ? '<br><span style="font-size:12px;color:#92400e">Company switch is off — nothing goes until an admin turns it on</span>' : '') + '</span></label>';
+}
+function maSecH(id, title, note, inner){ return '<section data-ma-sec="' + id + '" style="margin:0 0 14px"><h3 style="margin:0 0 2px;font:800 15px Inter,Arial,sans-serif;color:' + INK + '">' + title + '</h3>' + (note ? '<div style="font-size:12.5px;color:' + SUB + ';margin:0 0 6px;line-height:1.4">' + note + '</div>' : '') + inner + '</section>'; }
+function maPanel(){
+  MA.opens++;
+  var old = D.getElementById('gc-myauto'); if (old) old.remove();
+  var r = obj(MA.row), rc = obj(r.cust), rn = Object.assign({}, MA_NOTIF, obj(r.notif)), phone = (W.innerWidth || 1024) < 700, jobs = maJobs();
+  var ov = D.createElement('div'); ov.id = 'gc-myauto'; ov.setAttribute('data-gc-keep', '1'); ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'My automations'); ov.setAttribute('data-gc-pu-own', '1');   /* PHONEUI: our own sheet, not restyled as one of its pages */
+  ov.style.cssText = 'position:fixed;inset:0;z-index:2147483050;background:rgba(17,24,39,.5);display:flex;justify-content:center;font-family:Inter,-apple-system,Arial,sans-serif;' + (phone ? 'align-items:flex-end' : 'align-items:center;padding:16px;box-sizing:border-box');
+  var h = '<div data-ma-box style="background:#fff;color:' + INK + ';box-sizing:border-box;width:100%;overflow:auto;border-top:5px solid ' + GREEN + ';' + (phone ? 'max-height:92vh;border-radius:16px 16px 0 0;padding:16px 16px 0' : 'max-width:600px;max-height:88vh;border-radius:14px;padding:20px 22px 0') + '">'
+    + '<div style="font:800 18px Inter,Arial,sans-serif;margin:0 0 4px">⚙ My automations</div>'
+    + '<div style="font-size:13.5px;color:' + SUB + ';line-height:1.45;margin:0 0 14px">What the CRM does by itself for you. Everything starts at the company’s setting — if it looks right, one tap and you are done. You can change it any time under 👤 My Profile → ⚙ My automations.</div>';
+  if (jobs) {
+    var main = MA_MAIN.filter(function(a){ return maHas(a[0]); }), opt = MA_OPT.filter(function(a){ return maHas(a[0]); });
+    var cr = function(a){ var c = maComp(a[0]); return maRowH('data-ma-cust', a[0], a[1], a[2], typeof rc[a[0]] === 'boolean' ? rc[a[0]] : c, c); };
+    h += maSecH('cust', '💬 Customer messages on my jobs', 'Your default for your jobs. A job can still be set on its own (the job wins), and anything you leave alone follows the company.',
+      '<div style="font:700 12px Inter,Arial,sans-serif;color:#166534;text-transform:uppercase;letter-spacing:.3px;margin:4px 0 0">The main five</div>' + main.map(cr).join('')
+      + '<div style="font:700 12px Inter,Arial,sans-serif;color:#166534;text-transform:uppercase;letter-spacing:.3px;margin:10px 0 0">Optional</div>' + opt.map(cr).join(''));
+  }
+  var trustOn = !!(W._gcApprTrust && typeof W._gcApprTrust.openMine === 'function');
+  h += maSecH('trust', '🤝 Trust — Ask or Automatic', trustOn ? 'Pick, per action, whether it asks you each time or runs by itself.' : 'While we are in testing mode every customer action asks first (“Ask each time”). Your per-action 🤝 Trust choices show here once that panel is turned on.',
+    (trustOn ? '<button type="button" data-ma="trust" style="margin:2px 0 6px;padding:9px 12px;border-radius:10px;border:1px solid ' + GREEN + ';background:#f0fdf4;color:#166534;font:700 14px Inter,Arial,sans-serif;cursor:pointer">🤝 Open my approvals (Ask / Automatic)</button>' : '')
+    + maRowH('data-ma-key', 'actForMe', 'The office / admins may approve or send for me', 'when I am out or it waits too long', typeof r.actForMe === 'boolean' ? r.actForMe : true));
+  if (jobs) {
+    var invOpen = Date.now() >= MA_INV_OPEN;
+    h += maSecH('inv', '🧾 Auto-invoicing', invOpen ? 'Off: every invoice waits for your OK on ✅ Approvals. On: a client draft waiting 24 h goes by itself.' : '🔒 Locked until Feb 1 — until then every invoice waits for a person’s OK on ✅ Approvals.',
+      '<label style="display:flex;gap:10px;align-items:flex-start;padding:8px 2px;' + (invOpen ? 'cursor:pointer' : 'opacity:.6') + '"><input type="checkbox" data-ma-key="autoInvoice"' + (invOpen && r.autoInvoice === true ? ' checked' : '') + (invOpen ? '' : ' disabled') + ' style="' + MA_CB + '"><span style="font-size:14px"><b>Send my invoices by themselves</b>' + (invOpen ? '' : ' <span style="color:' + SUB + '">— 🔒 from Feb 1</span>') + '</span></label>');
+  }
+  var ti = 'padding:8px 10px;border:1px solid #d1d5db;border-radius:8px;font:15px Inter,Arial,sans-serif;min-height:40px';
+  h += maSecH('notif', '🔔 Notifications', 'How the CRM reaches you. Nothing reaches you in your quiet hours except emergencies.',
+    maRowH('data-ma-key', 'push', 'Push to my phone', 'approvals and leads waiting on me', rn.push !== false)
+    + maRowH('data-ma-key', 'text', 'Staff text alerts', 'new lead, emergency, missed call', rn.text !== false)
+    + maRowH('data-ma-key', 'email6am', '6 AM “Today’s plan” e-mail', '', rn.email6am === true)
+    + '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 2px;font-size:14px"><b>🌙 Quiet hours</b> from <input type="time" data-ma-key="quietFrom" value="' + maEsc(rn.quietFrom) + '" style="' + ti + '"> to <input type="time" data-ma-key="quietTo" value="' + maEsc(rn.quietTo) + '" style="' + ti + '"></div>');
+  h += '<div style="position:sticky;bottom:0;background:#fff;display:flex;gap:8px;padding:12px 0 calc(14px + env(safe-area-inset-bottom,0px));border-top:1px solid #e5e7eb">'
+    + '<button type="button" data-ma="ok" style="flex:1;padding:13px;border-radius:12px;border:0;background:' + GREEN + ';color:#fff;font:800 15px Inter,Arial,sans-serif;cursor:pointer">Looks good ✅</button>'
+    + '<button type="button" data-ma="skip" style="padding:13px 14px;border-radius:12px;border:1px solid #d1d5db;background:#fff;color:' + INK + ';font:700 14px Inter,Arial,sans-serif;cursor:pointer">' + (maDone() ? 'Close' : 'Skip for now') + '</button></div>'
+    + '<div data-ma-msg style="font-size:13px;color:#b91c1c;padding:0 0 10px"></div></div>';
+  ov.innerHTML = h;
+  var first = JSON.stringify(maRead(ov));
+  ov.addEventListener('change', function(){ var b = ov.querySelector('[data-ma="ok"]'); if (b) b.textContent = JSON.stringify(maRead(ov)) === first ? 'Looks good ✅' : 'Save ✅'; });
+  ov.addEventListener('click', function(e){
+    var t = e.target && e.target.closest && e.target.closest('[data-ma]'); if (!t) { if (e.target === ov) maSkip(ov); return; }
+    var a = t.getAttribute('data-ma');
+    if (a === 'trust') { try { W._gcApprTrust.openMine(); } catch (x) {} }
+    else if (a === 'skip') maSkip(ov);
+    else if (a === 'ok') maSave(ov, t);
+  });
+  (D.body || D.documentElement).appendChild(ov);
+  return ov;
+}
+function maRead(ov){
+  var o = { cust: {}, notif: {} };
+  ov.querySelectorAll('input[data-ma-cust]').forEach(function(i){ var k = i.getAttribute('data-ma-cust'); if (i.checked !== maComp(k)) o.cust[k] = i.checked; });   /* only what differs from the company: the rest follows it */
+  ov.querySelectorAll('[data-ma-key]').forEach(function(i){ var k = i.getAttribute('data-ma-key'), v = i.type === 'checkbox' ? i.checked : s(i.value);
+    if (k === 'actForMe') o.actForMe = v; else if (k === 'autoInvoice') o.autoInvoice = Date.now() >= MA_INV_OPEN ? v : false; else o.notif[k] = v; });
+  return o;
+}
+function maSkip(ov){ if (!maDone()) maLs('gc_myauto_skip:' + maEmail(), nowIso()); try { ov.remove(); } catch (e) {} maRemind(); }
+function maSave(ov, btn){
+  var e = maEmail(), u = meRec(); if (!e) { var m = ov.querySelector('[data-ma-msg]'); if (m) m.textContent = 'Not signed in — try again in a moment.'; return; }
+  var v = Object.assign({ v: 1, email: e, name: s(u && u.name), kind: maKind(), done: true, at: nowIso(), firstAt: s(obj(MA.row).firstAt) || nowIso() }, maRead(ov));
+  btn.disabled = true; btn.textContent = 'Saving…';
+  maPut(maKey(e), v).then(function(okW){
+    if (okW === false) throw new Error('not saved');
+    MA.row = v; MA.rows[e] = v; MA.read = true; MA.saves++; maLs('gc_myauto_done:' + e, v.at);
+    try { ov.remove(); } catch (x) {}
+    try { if (W.GC && W.GC.toast) W.GC.toast('⚙ Your automations are saved'); } catch (x) {}
+    var w = D.querySelector('#_gcHelpWelcome [data-ma="open"]'); if (w) { w.textContent = '✅ My automations are set'; w.style.background = '#f0fdf4'; w.style.color = '#166534'; }
+    maRemind();
+  }).catch(function(){ btn.disabled = false; btn.textContent = 'Save ✅'; var m = ov.querySelector('[data-ma-msg]'); if (m) m.textContent = 'Could not save — check the connection and tap again.'; });
+}
+function maOpen(){ return maLoad().then(function(){ return maPanel(); }, function(){ return maPanel(); }); }
+/* the welcome's first-day step */
+function maStepHtml(){ var d = maDone();
+  return '<button type="button" data-ma="open" style="display:block;width:100%;margin:0 0 8px;padding:12px;border-radius:10px;font:800 14px Inter,Arial,sans-serif;cursor:pointer;text-align:left;' + (d ? 'border:1px solid #bbf7d0;background:#f0fdf4;color:#166534">✅ My automations are set' : 'border:1px solid ' + GREEN + ';background:#fff;color:#166534">⚙ First step: My automations <span style="font-weight:600;color:' + SUB + '">— 2 min, one tap if the company’s settings suit you</span>') + '</button>'; }
+function maStepWire(t){
+  maLs('gc_myauto_offered:' + maEmail(), nowIso());
+  var b = t.querySelector('[data-ma="open"]'); if (!b) return;
+  b.addEventListener('click', function(){ maOpen(); });
+  maLoad().then(function(){ if (maDone() && b.isConnected) { b.textContent = '✅ My automations are set'; b.style.background = '#f0fdf4'; b.style.borderColor = '#bbf7d0'; } });
+}
+/* 📋 My day: ONE reminder line until it is done (only for a person who was offered the step or skipped it) */
+function maRemindDue(){ var e = maEmail(); return !!e && maFirstDay() && !maDone() && !!(maLs('gc_myauto_offered:' + e) || maLs('gc_myauto_skip:' + e)); }
+function maRemind(){
+  var box = D.getElementById('gc-ai-day'); if (!box) return;
+  var have = box.querySelectorAll('[data-ma-remind]');
+  if (!maRemindDue()) { Array.prototype.forEach.call(have, function(x){ x.remove(); }); return; }
+  if (have.length) return;
+  var hd = box.querySelector('.hd'), el = D.createElement('div'); el.setAttribute('data-ma-remind', '1');
+  el.style.cssText = 'margin:8px 0 2px;padding:9px 10px;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;display:flex;gap:8px;align-items:center;font-size:14px;color:#166534';
+  el.innerHTML = '<span style="flex:1">⚙ Finish your automations — 2 min, one tap</span><button type="button" style="border:0;background:' + GREEN + ';color:#fff;border-radius:8px;padding:8px 12px;font:800 13px Inter,Arial,sans-serif;cursor:pointer">Open</button>';
+  el.addEventListener('click', function(ev){ ev.stopPropagation(); maOpen(); });
+  if (hd && hd.nextSibling) box.insertBefore(el, hd.nextSibling); else box.appendChild(el);
+}
+(function watchMyDay(){   /* local only: a card drawn later (or redrawn) gets the line */
+  function hook(box){ if (!box || box.__gcma) return; box.__gcma = true; maRemind(); try { new MutationObserver(function(){ maRemind(); }).observe(box, { childList: true }); } catch (e) {} }
+  function start(){ if (!D.body) return setTimeout(start, 500);
+    hook(D.getElementById('gc-ai-day'));
+    try { new MutationObserver(function(ms){ for (var i = 0; i < ms.length; i++) for (var j = 0; j < ms[i].addedNodes.length; j++) { var n = ms[i].addedNodes[j]; if (n && n.id === 'gc-ai-day') hook(n); } }).observe(D.body, { childList: true }); } catch (e) {} }
+  start();
+})();
+/* 👤 My Profile → ⚙ My automations (and 💎 → ⚙ My automations) */
+function maProfileBtn(){
+  var root = D.querySelector('#root main') || D.getElementById('root'); if (!root || root.querySelector('[data-ma-profile]')) return !!(root && root.querySelector('[data-ma-profile]'));
+  var hs = root.querySelectorAll('h1,h2,h3,div'), hd = null;
+  for (var i = 0; i < hs.length && i < 4000; i++) { var x = hs[i]; if (!x.children.length && s(x.textContent).trim() === 'My Profile') { hd = x; break; } }
+  if (!hd) return false;
+  var b = D.createElement('button'); b.type = 'button'; b.setAttribute('data-ma-profile', '1'); b.textContent = '⚙ My automations';
+  b.style.cssText = 'margin:0 0 12px;padding:9px 14px;border-radius:10px;border:1px solid ' + GREEN + ';background:#f0fdf4;color:#166534;font:700 14px Inter,Arial,sans-serif;cursor:pointer';
+  b.addEventListener('click', function(){ maOpen(); });
+  hd.parentNode.insertBefore(b, hd.nextSibling); return true;
+}
+(function wrapView(){
+  function tryBtn(n){ if (maProfileBtn() || n > 25) return; setTimeout(function(){ tryBtn(n + 1); }, 300); }
+  function wrap(){ var o = W._setView; if (typeof o !== 'function') return false; if (o.__gcma) return true;
+    var w = function(v){ var r = o.apply(this, arguments); try { if (v === 'myprofile') setTimeout(function(){ tryBtn(0); }, 50); } catch (e) {} return r; };
+    w.__gcma = true; W._setView = w; return true; }
+  (function wv(n){ if (!wrap() && n < 120) setTimeout(function(){ wv(n + 1); }, 1000); })(0);
+  (function pv(){   /* local only: the page's own view memory says 👤 My Profile and the button is not there yet */
+    try { if (s(localStorage.getItem('grayco_view')) === 'myprofile' && !D.querySelector('[data-ma-profile]')) maProfileBtn(); } catch (e) {}
+    setTimeout(pv, 1500); })();
+})();
+D.addEventListener('gc-hub-open', function(e){ try {
+  var p = (e && e.detail && e.detail.panel) || D.querySelector('.gc-hub-panel'); if (!p || p.querySelector('#gc-ma-hub') || !meRec()) return;
+  var el = D.createElement('div'); el.id = 'gc-ma-hub'; el.className = 'gc-hub-item'; el.setAttribute('data-label', 'My automations');
+  el.innerHTML = '<span class="gc-hub-icon" style="font-size:18px">⚙</span><span>My automations</span>';
+  el.addEventListener('click', function(){ try { if (typeof W._gcCloseHub === 'function') W._gcCloseHub(); } catch (x) {} maOpen(); });
+  p.appendChild(el);
+} catch (x) {} });
+W._gcMyAuto = { open: maOpen, load: maLoad, resolve: maResolve, custOn: maCustOn, firstDay: maFirstDay, done: maDone, stepHtml: maStepHtml, stepWire: maStepWire, remind: maRemind,
+  main: function(){ return MA_MAIN.map(function(a){ return a[0]; }); }, optional: function(){ return MA_OPT.map(function(a){ return a[0]; }); },
+  state: function(){ return { row: MA.row, read: MA.read, saves: MA.saves, opens: MA.opens, kind: maKind(), firstDay: maFirstDay(), done: maDone(), remindDue: maRemindDue() }; } };
 function welcome(force){
   var tk = tourKind(), u = meRec(); if (!tk || !u) return false;
   var key = 'gc_pmj_welcomed:' + low(u.email || u.name);
   if (!force) { var seen = ''; try { seen = s(localStorage.getItem(key)); } catch (e) {} if (seen || WEL0 === '1') return false; }
   try { localStorage.setItem(key, nowIso()); localStorage.setItem('gc_help_welcomed', '1'); } catch (e) {}
-  var old = D.getElementById('_gcHelpWelcome'); if (old) old.remove();
+  var old = D.getElementById('_gcHelpWelcome'); if (old) { try { if (old.__close) old.__close(); } catch (e) {} old.remove(); }
   var first = s(u.name).trim().split(/\s+/)[0], phone = (W.innerWidth || 1024) < 700;
   var t = D.createElement('div'); t.id = '_gcHelpWelcome'; t.setAttribute('data-gc-keep', '1'); t.setAttribute('role', 'dialog'); t.setAttribute('aria-label', 'Welcome');
   t.style.cssText = 'position:fixed;z-index:2147482900;background:#fff;color:' + INK + ';font-family:Inter,-apple-system,Arial,sans-serif;box-shadow:0 16px 50px rgba(0,0,0,.3);box-sizing:border-box;border-top:5px solid ' + GREEN + ';'
@@ -288,6 +473,7 @@ function welcome(force){
   t.innerHTML = '<div style="font:800 17px Inter,Arial,sans-serif;margin:0 0 4px">👋 Welcome' + (first ? ', ' + first.replace(/[<>&"]/g, '') : '') + '!</div>'
     + '<div style="font-size:14px;color:' + SUB + ';line-height:1.45;margin:0 0 10px">Here is where your work lives. The tour takes about a minute.</div>'
     + '<div style="display:grid;gap:6px;margin:0 0 14px">' + rows.map(function(r){ return '<div style="display:flex;gap:8px;align-items:baseline;font-size:14px"><span aria-hidden="true" style="width:22px;text-align:center">' + r[0] + '</span><span><b>' + r[1] + '</b> <span style="color:' + SUB + '">— ' + r[2] + '</span></span></div>'; }).join('') + '</div>'
+    + (W._gcMyAuto && W._gcMyAuto.firstDay() ? W._gcMyAuto.stepHtml() : '')
     + '<div style="display:flex;gap:8px"><button type="button" id="_hwTour" style="flex:1;padding:12px;border-radius:10px;border:0;background:' + GREEN + ';color:#fff;font:800 14px Inter,Arial,sans-serif;cursor:pointer">▶ Take the tour</button>'
     + '<button type="button" id="_hwDismiss" style="padding:12px 16px;border-radius:10px;border:1px solid #d1d5db;background:#fff;color:' + INK + ';font:700 14px Inter,Arial,sans-serif;cursor:pointer">Later</button></div>';
   D.body.appendChild(t);
@@ -298,15 +484,20 @@ function welcome(force){
     t.style.bottom = Math.round((lift ? lift + 16 : 24)) + 'px';
   } catch (e) {} };
   lift0(); setTimeout(lift0, 2500);
-  t.querySelector('#_hwTour').onclick = function(){ t.remove(); W.gcGuidedTour(); };
-  t.querySelector('#_hwDismiss').onclick = function(){ t.remove(); };
+  var shut = false, back = 0, mo = null;   /* a screen that redraws the whole page (the phone app's first draw) can take the card away: put it back (twice at most) until the person closes it */
+  try { mo = new MutationObserver(function(){ if (shut) { mo.disconnect(); return; } if (!t.isConnected && back < 2 && D.body) { back++; D.body.appendChild(t); } else if (back >= 2 && !t.isConnected) mo.disconnect(); }); mo.observe(D.body, { childList: true }); setTimeout(function(){ try { mo.disconnect(); } catch (e) {} }, 120000); } catch (e) {}
+  var close = function(){ shut = true; try { mo && mo.disconnect(); } catch (e) {} t.remove(); };
+  t.__close = close;
+  t.querySelector('#_hwTour').onclick = function(){ close(); W.gcGuidedTour(); };
+  t.querySelector('#_hwDismiss').onclick = function(){ close(); };
+  if (W._gcMyAuto && W._gcMyAuto.firstDay()) W._gcMyAuto.stepWire(t);
   return true;
 }
 W._gcPmWelcome = function(){ return welcome(true); };
 (function waitWelcome(n){   /* local only: waits for the sign-in and the team list, then once */
   var ok = false; try { ok = !!(D.body && meRec() && (D.querySelector('#root main') || n >= 8)); } catch (e) {}   /* the phone app has no #root main: signed in + the team list, a few seconds in */
   if (ok) { try { welcome(false); } catch (e) {} return; }
-  if (n < 60) setTimeout(function(){ waitWelcome(n + 1); }, 1000);
+  if (n < 600) setTimeout(function(){ waitWelcome(n + 1); }, n < 60 ? 1000 : 3000);   /* a slow phone / first load: keep waiting (local only, up to ~30 min) */
 })(0);
 
 /* ══ 📅 Set appointment on the desktop lead window (the same code as the PM's lead page: _gcSendPm.appt → the schedule + the lead) ══ */
