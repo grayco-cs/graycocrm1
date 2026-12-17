@@ -51,7 +51,7 @@ const OPEN_H = 8, CLOSE_H = 18, REMIND_MS = 4 * 3600e3, REMIND_OPEN_H = 7;
 const EXCL_LABEL = { price: '💲 price change', ads: 'paid ads / spends money', payments: 'payment or refund', security: 'security', legal: 'legal',
   hold: '⏸ on hold', review: 'thank-you / review request — a person always approves it', late: 'a lead reply is never sent a day late', january: 'a January card — a person approves or dismisses it', adminOnly: 'owner money / permission decision', noSend: 'a PM asked not to send it', choice: 'someone must pick what to share', estimator: 'a bid with no PDF — the estimator decides', failed: 'the automatic send failed', leadsrc: 'lead-source decision — the Owner / Admin always answers it',
   estfollow: 'estimate follow-up text (day 3 / 7) — a person always approves it (owner 12/13)', kickoff: 'signed-estimate kickoff (deposit / welcome / schedule) — the PM approves it', record: 'a record change — always a person',
-  customer: 'goes to a customer / GC / adjuster / the public — a person always approves it (owner 12/13)', outside: 'goes to a sub or supplier — waits for a person', high: 'high risk — always a person, one at a time' };
+  customer: 'goes to a customer / GC / adjuster / the public — a person always approves it (owner 12/13)', outside: 'goes to a sub or supplier — waits for a person', high: 'high risk — always a person, one at a time', trust: 'a person’s own click / a trusted (Automatic) action — never waits' };
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -118,6 +118,7 @@ function flagsOf(x){ return arr(x && x.flags).map(function(f){ return low(f && t
 function excluded(x, cfg){
   const c = cfgOf(cfg), k = low(x && x.kind), m = (x && x.meta) || {}, fl = flagsOf(x), t = s(x && x.title);
   if (x && x.onHold) return 'hold';
+  if (x && (x.byClick || x.trustAuto || x.trustRun)) return 'trust';   /* patch APPRTRUST: a person's own click / a trusted (Automatic) kind never waits for the 24 h rule */
   try { const hd = require('../../../cardsrc-core.js').holdFor(null, x); if (hd && hd.active) return 'hold'; } catch (e) {}   /* patch CARDSRC: hold words in a file name / the invoice notes */
   if (/thank_?you|review_req/.test(k)) return 'review';   /* patch GOLIVE2 */
   if (k === 'lead_first_contact') return 'late';           /* patch GOLIVE2 */

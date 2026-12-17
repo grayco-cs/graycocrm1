@@ -109,6 +109,29 @@ console.log('— the Central clock (one helper for every function) —');
     'a portal post made at 9 PM is hidden until 7 AM; one made at 6 PM stays shown; at 7 AM the 9 PM post shows');
 }
 
+console.log('— TEXTWINDOW (owner 12/17): every automatic CUSTOMER text goes 7 AM–6 PM; e-mails / other texts keep 7 PM —');
+world();
+{
+  const tq = x => CQ.textQuiet(Date.parse(x));
+  ok(!tq('2026-10-29T22:59:00Z') && tq('2026-10-29T23:00:00Z') && tq('2026-10-30T11:59:00Z') && !tq('2026-10-30T12:00:00Z'), 'the one rule (custquiet.textQuiet): 5:59 PM sends, 6:00 PM – 6:59 AM waits, 7:00 AM sends');
+  at('2026-10-29T23:30:00Z');   /* 6:30 PM CDT */
+  let r = await CQ.run('customer', () => twilio('9015553333', 'six thirty customer'));
+  const j = await r.json();
+  ok(!SMS.length && r.headers.get('x-gc-held') === '1' && j.held && j.held.releaseAt === '2026-10-30T12:00:00.000Z' && j.held.say === CQ.TEXT_SAY, '6:30 PM: an automatic customer text is held for 7:00 AM (nothing reached Twilio)', j);
+  r = await twilio('9015554444', 'six thirty other');
+  ok(SMS.length === 1 && r.headers.get('x-gc-held') !== '1', '6:30 PM: a text not marked "customer" (subs …) keeps the 7 PM rule and goes', SMS.map(x => x.Body));
+  r = await CQ.run('manual', () => twilio('9015553333', 'by hand'));
+  ok(SMS.length === 2 && SMS[1].Body === 'by hand', '6:30 PM: a staff member\'s own text (manual) still goes', SMS.map(x => x.Body));
+  at('2026-10-29T22:59:00Z'); SMS.length = 0;
+  r = await CQ.run('customer', () => twilio('9015553333', 'five fifty-nine'));
+  ok(SMS.length === 1 && SMS[0].Body === 'five fifty-nine', '5:59 PM: the customer text goes at once');
+  at('2026-10-30T12:00:00Z'); const rel = await CQ.release({});
+  ok(SMS.some(x => x.Body === 'six thirty customer'), '7:00 AM: the held customer text goes', SMS.map(x => x.Body));
+  /* welcome.js and custtext3.js use the same rule */
+  const WEL = require(path.join(SRC, '_lib/welcome.js'));
+  ok(typeof CQ.quietFor === 'function' && !/h\s*<\s*18|>=\s*18/.test(require('fs').readFileSync(path.join(SRC, '_lib/custtext3.js'), 'utf8') + require('fs').readFileSync(path.join(SRC, '_lib/welcome.js'), 'utf8')) && !!WEL, 'welcome.js / custtext3.js carry no second 6 PM rule (they ask custquiet.textQuiet)');
+}
+
 console.log('— texts: 6:59 PM sends, 7:00 PM / 2 AM are queued, 7 AM releases each once —');
 world();
 {

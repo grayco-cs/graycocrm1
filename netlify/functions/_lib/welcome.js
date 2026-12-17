@@ -10,9 +10,12 @@
      1. an appointment set for the customer (any way it reaches the CRM schedule: the schedule, the lead window's 📅 Set
         appointment (texts.js ?sendpm&log nudges at once), lead-text codes, voice scheduling — every 10 minutes the sweep
         reads the schedule)                                                     → welcome + the appointment in ONE message
-     2. a project created in / moved into the ESTIMATING status                → welcome
-     3. safety net: the job turns green (approved / contract signed) and no welcome went yet → welcome
-   NEVER on a lead alone, a project in bidding, or a CompanyCam / photos import by itself.
+     2. (patch CUSTTEXT3, owner 12/17) the first photos ADDED to their job (gc_photos dated after the arm time) → welcome
+     3. (patch CUSTTEXT3) their estimate / contract SIGNED (a signed portal paper, or contractSignedAt / signedAt after the arm time) → welcome
+   NEVER on entering / importing a customer, lead or job, on a stage change (Estimating / Approved / Active …), a project in bidding,
+   or a CompanyCam / photos import by itself (owner 12/17: "I don't want to put a lead in … and a weird text come to them because we
+   added them"). These three go in data-entry mode too (custquiet meta mainFive — one of "the main 5"), never as an approval card;
+   the new-job portal-link e-mail is gone (portal.js sendLink): this welcome is the ONE message with the portal link.
    A job / appointment whose customer has no mobile number and no e-mail waits (CompanyCam jobs arrive with no client): it is
    looked at again on every sweep and goes once a contact is added — only within 7 days of it being created.
 
@@ -30,7 +33,7 @@
      every 15 minutes finds appointments 45–75 minutes out; each once). Reply C / confirm / yes / ok / 👍 → ✓ Confirmed, no
      PM text; anything else → the person coming (else the PM) is texted on their work number at once, and ⚠ Customer replied
      shows on the job's messages and the appointment. Never an automatic reply to the customer (STOP stays with missed-call.js).
-   TIMING: quiet hours 7 PM–7 AM Central hold everything until 7 AM; Saturday / Sunday hold until Monday 8 AM unless the lead /
+   TIMING: quiet hours: automatic customer texts go 7 AM–6 PM Central only (custquiet.textQuiet), else they wait for 7 AM; Saturday / Sunday hold until Monday 8 AM unless the lead /
      job is marked an emergency. The 1-hour reminder and the PM's reply alert follow the appointment / the reply, not these rules.
      Held items wait in this store and go out on the existing scheduled runs (cust-release every 10 minutes) — no browser timers.
    WORDING BY KIND (patch CUSTWELCOME, owner 12/9): the welcome text + e-mail say what THIS customer's portal does for them —
@@ -55,6 +58,7 @@
    ========================================================================== */
 'use strict';
 const KEY = 'gc_welcome', ARCH = 'gc_welcome_archive_';
+const APPT_PASS = { appt: 1, appt_update: 1, appt_cancel: 1 };   /* patch CUSTMSG (owner 12/17): appointment notices are released like the main five (the 1-hour reminder is not) */
 const PORTAL = 'https://portal.grayco-cs.com';
 const DAY = 86400000, HOUR = 3600000, MIN = 60000;
 const PEND_DAYS = 7, KEEP_DONE_DAYS = 30, MISSING_MS = 9 * MIN;
@@ -109,7 +113,7 @@ const _D = {
     for (let i = 0; i < 6; i++) { const cur = await kvRow(k); const v = cur.v; v.items = arr(v.items).concat(list); if (await kvPut(k, v, cur.at, _D.now())) return true; }
     return false;
   },
-  data: async () => core().kvRead(['projects', 'customers', 'leads', 'schedule', 'users', 'gc_deleted_projects', 'gc_team_settings']),
+  data: async () => core().kvRead(['projects', 'customers', 'leads', 'schedule', 'users', 'gc_deleted_projects', 'gc_team_settings', 'gc_photos', 'gc_sign_requests']),   /* CUSTTEXT3: + photos / signatures (welcome events) */
   pause: async () => {   /* real = the flag says on (an unreadable flag also blocks sends, but never disarms) */
     try { const P = require('./pause.js'); const p = await P.isPaused({ fresh: true }); return { paused: !!p, real: !!p && !/cannot be read|not a list|failing closed/i.test(s(P.why())) }; }
     catch (e) { return { paused: true, real: false }; }
@@ -136,9 +140,18 @@ const _D = {
   comms: async (pid, o) => { if (!pid) return; try { await require('./comms.js').addMessage(pid, o); } catch (e) {} },
   /* ⚡ Automations → "👋 Customer welcome + appointment notices" (default ON — owner-approved); OFF → held, nothing written */
   gate: async () => { try { return await require('./automations.js').gate('customer_welcome'); } catch (e) { return null; } },
+  custMsg: (kind, job, data) => require('./custmsg.js').decide(kind, job, data),   /* patch CUSTMSG */
+  commercial: async (ph, recs) => { try { return await require('./nocommtext.js').blocks(ph, recs); } catch (e) { return false; } },   /* patch NOCOMMTEXT */
+  /* patch APPTREPLY: the schedule row (archive / move — never delete), the move-request list, the staff 🔔 */
+  schedArchive: (id, patch) => schedPatch(id, patch),
+  schedMove: (id, patch) => schedPatch(id, patch),
+  asks: async fn => { const C = core(); if (!fn) { const l = await C.kvListRead('gc_appt_asks'); return l ? l.list : []; } const r = await C.kvListUpdate('gc_appt_asks', l => ({ list: fn(l) })); return r; },
+  bell: async (emails, o) => { try { return await require('./stafftext.js').bell(emails, o); } catch (e) { return { added: [] }; } },
   officePhone: () => { try { return s(core().OFFICE_PHONE) || '901-585-0944'; } catch (e) { return '901-585-0944'; } }
 };
 function now(){ return _D.now(); }
+async function schedPatch(id, patch){ try { return await core().kvListUpdate('schedule', l => { const i = l.findIndex(r => r && s(r.id) === s(id)); if (i < 0) return null; l[i] = Object.assign({}, l[i], patch, { updatedAt: patch.updatedAt || iso(now()) }); return { list: l, check: l2 => l2.some(r => r && s(r.id) === s(id) && Object.keys(patch).every(k => JSON.stringify(r[k]) === JSON.stringify(patch[k]))) }; }); } catch (e) { return { ok: false }; } }
+async function cmAnyOn(){ try { const CM = require('./custmsg.js'); for (const k of ['welcome', 'appt_confirm', 'appt_update', 'appt_cancel', 'appt_reminder', 'newproj']) if (await CM.anyOn(k)) return true; } catch (e) {} return false; }
 
 /* ── the store ── */
 function load(v){
@@ -163,7 +176,7 @@ function newId(st, p){ st.seq = (st.seq || 0) + 1; return (p || 'w') + now().toS
 
 /* ── Central time: quiet hours, weekends ── */
 function parts(ms){ return CQ().parts(ms); }
-function quiet(ms){ return CQ().quiet(ms); }
+function quiet(ms){ return CQ().textQuiet(ms); }   /* patch TEXTWINDOW: every automatic customer text 7 AM–6 PM (custquiet.textQuiet, the one rule) */
 function dow(ms){ const p = parts(ms); return new Date(Date.UTC(p.y, p.mo - 1, p.d)).getUTCDay(); }   /* 0 Sun … 6 Sat (Central date) */
 function ymdC(ms){ const p = parts(ms); return p.y + '-' + String(p.mo).padStart(2, '0') + '-' + String(p.d).padStart(2, '0'); }
 function weekend(ms){ const d = dow(ms); return d === 0 || d === 6; }
@@ -175,6 +188,9 @@ function sendAt(t, emergency){
   if (!emergency && weekend(r)) r = mondayAt8(r);
   return r;
 }
+/* patch CUSTMSG / TEXTWINDOW: appointment notices follow the same 7 AM–6 PM window as every automatic customer text (sendAt) */
+function apptSendAt(t, emergency){ return sendAt(t, emergency); }
+function relAt(kind, t, emergency){ return sendAt(t, emergency); }
 function whyHeld(t, at){ return at > t ? (parts(at).h === 8 ? 'weekend — goes Monday 8:00 AM' : 'quiet hours — goes 7:00 AM') : ''; }
 /* "Tue 12/8 at 10:00 AM" */
 function whenLabel(date, time){
@@ -203,6 +219,18 @@ function stageOf(p){ return low(p.status || p.stage).replace(/[\s-]+/g, '_'); }
 function isEstimating(p){ return stageOf(p) === 'estimating'; }
 function isGreen(p){ const st = stageOf(p); return /^(approved|approved_sold|sold|active|in_progress|contract_signed.*|signed|won)$/.test(st) || !!(s(p.contractSignedAt) || s(p.signedAt) || p.contractSigned === true); }
 function isBidding(p){ return /^(bidding|bid|bid_submitted|lead|new_lead|contacted)$/.test(stageOf(p)); }
+/* patch CUSTTEXT3 (owner 12/17: "only once we make an appointment or add photos … automatic only when something happens"): the job
+   events that may bring the ONE welcome — the first photos added to the job, or the customer's estimate / contract signed — on / after
+   sinceMs. Entering, importing or moving a job to a stage (Estimating, Approved, Active …) is NOT an event. → { kind, at } or null */
+function eventOf(data, p, sinceMs){
+  const pid = s(p && p.id); if (!pid) return null;
+  let best = null; const take = (kind, ms) => { if (isFinite(ms) && ms >= sinceMs && (!best || ms < best.at)) best = { kind, at: ms }; };
+  arr(data.gc_sign_requests).forEach(q => { if (s(q.pid) !== pid || low(q.status) !== 'signed' || !/estimate|contract|proposal/.test(low(q.kind))) return; take('signed', stamp(obj(q.signed).at || q.signedAt)); });
+  take('signed', stamp(p.contractSignedAt)); take('signed', stamp(p.signedAt));
+  arr(data.gc_photos).forEach(ph => { if (s(ph.jobId || ph.pid) !== pid || s(ph.source) === 'ccflag' || ph.shared === false || ph.deleted || ph.imported || ph.importedHistory) return; take('photos', stamp(ph.at || ph.createdAt || ph.uploadedAt)); });
+  return best;
+}
+const EV_SAY = { signed: 'estimate / contract signed', photos: 'first photos on the job' };
 function isDead(p){ return /lost|dead|cancel|declin|void|archiv/.test(stageOf(p)); }
 function emergencyOf(x){
   x = obj(x); const ex = obj(x.leadExtra);
@@ -318,6 +346,8 @@ function comingCard(data, row, fallback){
 }
 
 /* ── the words ── */
+function samePerson(a, b){ if (!a || !b) return false; if (a === b) return true; const ph = phone10(a.phone); return (!!s(a.name) && low(a.name) === low(b.name)) || (!!low(a.email) && low(a.email) === low(b.email)) || (!!ph && ph === phone10(b.phone)); }
+function nameNum(c){ if (!c) return 'GrayCo'; const d = phone10(c.phone), ph = d ? d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6) : s(c.phone); return s(c.name) + (ph ? ' (' + ph + ')' : ''); }   /* owner 12/17: "Steven (901-555-0100)" */
 function personLine(c, withEmail){ return c.name + (c.title ? ' (' + c.title + ')' : '') + (c.phone ? ', ' + c.phone : '') + (withEmail && c.email ? ', ' + c.email : ''); }
 function linkOf(token){ return token ? PORTAL + '/#t=' + token : ''; }
 function apptLine(a){ return whenLabel(a.date, a.time) + (a.address ? ' at ' + a.address : ''); }
@@ -378,12 +408,14 @@ function compose(kind, o){
   const pm = o.pm, link = o.link, a = o.appt, who = a ? (a.who || pm) : null, job = clip(o.jobName, 50);
   const stop = ' Reply STOP to opt out.';
   if (kind === 'welcome') {
+    /* owner 12/17: the person with their number right after the name; the PM named ONCE ("with Steven (901-555-0100), your project manager") */
+    const same = !!(a && samePerson(who, pm));
     let t = 'Welcome to GrayCo! ';
-    if (a) t += 'Your appointment: ' + apptLine(a) + ' with ' + personLine(who, false) + '. Reply C to confirm. ';
+    if (a) t += 'Your appointment: ' + apptLine(a) + ' with ' + nameNum(who) + (same ? ', your project manager' : '') + '. Reply C to confirm. ';
     const W = WORDS[o.kind] || WORDS[''];
     t += link ? W.sms(link, a ? 'your appointment, ' : '') + ' ' : 'Your GrayCo portal link comes as soon as your project is set up. ';
-    t += 'Your project manager is ' + personLine(pm, true) + '.' + stop;
-    return t;
+    if (!same) t += 'Your project manager is ' + nameNum(pm) + (pm && pm.email ? ', ' + pm.email : '') + '.';
+    return t.replace(/\s+$/, '') + stop;
   }
   if (kind === 'appt') return 'GrayCo: your appointment is set for ' + apptLine(a) + '. ' + personLine(who, false) + ' is coming.' + (link && o.newProj ? ' Your new project ' + job + ' is in your portal: ' + link : '') + ' Reply C to confirm.' + stop;
   if (kind === 'appt_update') return 'GrayCo: updated time — your appointment is now ' + apptLine(a) + ' with ' + personLine(who, false) + '. Reply C to confirm.' + stop;
@@ -416,7 +448,8 @@ function mailHtml(kind, o){
     if (W.box) body += '<div style="background:#FBF3DC;border-left:4px solid #D4A017;border-radius:8px;padding:12px 14px;margin:14px 0 4px"><b style="font-size:15px">' + esc(W.boxT) + '</b><p style="margin:4px 0 0;font-size:14px;line-height:1.5">' + esc(W.box) + '</p></div>';
     body += '<div style="background:#FBF3DC;border-left:4px solid #D4A017;border-radius:8px;padding:12px 14px;margin:14px 0 14px"><b style="font-size:15px">💬 How we reach you</b><p style="margin:4px 0 0;font-size:14px;line-height:1.5">Updates and papers to sign are posted in your portal, and your project manager is a call, text or e-mail away.</p></div>';
   }
-  if (kind === 'welcome') body += '<p style="font-size:14px;line-height:1.5;background:#F6F3EC;border-radius:8px;padding:10px 12px">Your project manager: <b>' + esc(pm.name) + '</b>' + (pm.title ? ' (' + esc(pm.title) + ')' : '') + (pm.phone ? ' · ' + esc(pm.phone) : '') + (pm.email ? ' · <a href="mailto:' + esc(pm.email) + '">' + esc(pm.email) + '</a>' : '') + '</p>';
+  if (kind === 'welcome' && a && samePerson(who, pm)) body += '<p style="font-size:14px;line-height:1.5;background:#F6F3EC;border-radius:8px;padding:10px 12px">The person coming is your project manager' + (pm.email ? ' · <a href="mailto:' + esc(pm.email) + '">' + esc(pm.email) + '</a>' : '') + '</p>';   /* owner 12/17: named once */
+  else if (kind === 'welcome') body += '<p style="font-size:14px;line-height:1.5;background:#F6F3EC;border-radius:8px;padding:10px 12px">Your project manager: <b>' + esc(pm.name) + '</b>' + (pm.title ? ' (' + esc(pm.title) + ')' : '') + (pm.phone ? ' · ' + esc(pm.phone) : '') + (pm.email ? ' · <a href="mailto:' + esc(pm.email) + '">' + esc(pm.email) + '</a>' : '') + '</p>';
   return '<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#14202E">' +
     '<div style="background:#0F1D2F;color:#fff;padding:18px 20px;border-radius:12px 12px 0 0;text-align:center">' +
     '<img src="' + esc(logoUrl()) + '" alt="GrayCo Construction Services" width="180" style="display:block;margin:0 auto 6px">' +
@@ -453,15 +486,16 @@ function queue(st, it){ st.items.push(Object.assign({ id: newId(st, 'wi'), statu
 async function tick(opts){
   opts = opts || {};
   const t = now(), out = { ok: true, queued: [], sent: [] };
-  { const h = await _D.gate(); if (h) return Object.assign({ ok: true }, h); }
+  { const h = await _D.gate(); if (h && !(await cmAnyOn())) return Object.assign({ ok: true }, h); }   /* CUSTMSG: a job / PM that turned a notice on keeps it going */
   const ps = await _D.pause();
   if (ps.paused) {
     if (ps.real) await change(st => { if (!st.armedAt && st.pausedAt) return undefined; st.armedAt = ''; st.pausedAt = iso(t); return true; }).catch(() => {});
     out.paused = true; out.why = ps.real ? 'data-entry mode — nothing is sent, nothing waits for later' : 'the data-entry flag cannot be read';
     const pass = ps.real && !apptWelcomeOff();   /* patch APPTWELCOME: the first-appointment welcome keeps going */
     if (ps.real) await skipHeld(apptWelcomeOff() ? 'data-entry mode (APPT_WELCOME_OFF)' : 'data-entry mode', pass).catch(() => {});
-    if (ps.real && waOn()) { try { out.jobWelcome = await jobWelcomePaused(t); } catch (e) { out.jobWelcome = { ok: false, error: s(e && e.message) }; } }   /* patch WELCOMEAPPR */
+    if (pass) { try { out.jobWelcome = await jobWelcomePaused(t); } catch (e) { out.jobWelcome = { ok: false, error: s(e && e.message) }; } }   /* patch CUSTTEXT3: first photos / signing → the ONE welcome, even in data-entry mode */
     if (pass) { try { out.apptWelcome = await apptWelcomePaused(t); } catch (e) { out.apptWelcome = { ok: false, error: s(e && e.message) }; } }
+    if (pass) { try { out.apptNotices = await apptNoticesPaused(t); } catch (e) { out.apptNotices = { ok: false, error: s(e && e.message) }; } }   /* patch CUSTMSG: later / moved / cancelled appointment notices */
     else if (ps.real) {   /* APPT_WELCOME_OFF: what is set meanwhile is "seen" — it never goes later when the switch is removed (no backlog) */
       try { const sch = arr(((await _D.data()) || {}).schedule); await change(st => { if (!st.apptArm.at) return undefined; let n = 0; sch.forEach(r => { if (r && s(r.id) && isApptRow(r) && !st.apptArm.seen[s(r.id)] && !st.appts[s(r.id)]) { st.apptArm.seen[s(r.id)] = 'set while APPT_WELCOME_OFF'; n++; } }); return n ? true : undefined; }); } catch (e) {}
       out.apptWelcome = { off: true, why: 'APPT_WELCOME_OFF' };
@@ -502,10 +536,11 @@ async function tick(opts){
     const made = stamp(r.addedAt || r.createdAt || r.created); if (isFinite(made) && made < armedMs) return;
     events.push({ kind: 'appt', key: 'a:' + id, row: r, job: jobsById[s(r.pid)] || null, lead: leadsById[s(r.leadId)] || null, made: isFinite(made) ? made : t });
   });
-  /* 2 + 3. a job in estimating, or turned green */
+  /* 2 + 3 (patch CUSTTEXT3): the first photos added to a job, or its estimate / contract signed — after the arm time. A stage alone
+     (Estimating, Approved, Active …) brings nothing. */
   projs.forEach(p => {
-    const id = s(p.id); if (st0.base.jobs[id] || isDead(p) || isBidding(p)) return;
-    const e = isEstimating(p) ? 'estimating' : isGreen(p) ? 'green' : ''; if (!e) return;
+    const id = s(p.id); if (st0.base.jobs[id] || isDead(p) || isBidding(p) || importRec(p)) return;
+    const ev = eventOf(data, p, armedMs); if (!ev) return; const e = ev.kind;
     const made = stamp(p.createdAt || p.created);
     events.push({ kind: e, key: 'j:' + id, job: p, lead: arr(data.leads).find(l => s(l.projectId || l.pid) === id || s(l.id) === s(p.leadId || p.fromLeadId)) || null, made: isFinite(made) ? made : t });
   });
@@ -577,16 +612,16 @@ async function tick(opts){
           const newJob = pid && x.jobNew && !e.jobs[pid] && !st.base.jobs[pid];
           const announce = newJob && (x.type === 'home' && st.settings.newProjText !== false || e.welcome && e.welcome.noLink);
           if (newJob) { e.jobs[pid] = { at: iso(t), how: announce ? 'appt+newproj' : x.type === 'biz' ? 'portal only (business client)' : x.type ? 'portal only (setting off)' : 'hint' }; if (!x.type && !(e.welcome && e.welcome.noLink)) st.hints[x.c.id] = { pid, job: ctx.jobName, at: iso(t), why: 'set customer type' }; }
-          queue(st, Object.assign({ kind: 'appt', apptId: aid, newProj: !!announce, releaseAt: iso(at), auto: true }, ctx));
+          queue(st, Object.assign({ kind: 'appt', apptId: aid, newProj: !!announce, releaseAt: iso(apptSendAt(t, x.emergency)), auto: true }, ctx));
           logC(e, '📅 Appointment notice queued (' + whenLabel(r.date, r.time) + ')' + (at > t ? ' — ' + whyHeld(t, at) : ''));
         }
         continue;
       }
-      /* estimating / green */
+      /* photos / signed (patch CUSTTEXT3) */
       st.base.jobs[pid] = ev.kind;
       if (isNew) {
         const it = queue(st, Object.assign({ kind: 'welcome', releaseAt: iso(at), auto: true, via: ev.kind }, ctx));
-        e.welcome = { status: 'held', itemId: it.id, at: iso(t), via: ev.kind === 'green' ? 'contract signed (safety net)' : 'estimating', pid, leadId: ctx.leadId };
+        e.welcome = { status: 'held', itemId: it.id, at: iso(t), via: EV_SAY[ev.kind] || ev.kind, pid, leadId: ctx.leadId };
         e.jobs[pid] = { at: iso(t), how: 'welcome' };
         logC(e, '👋 Welcome queued (' + e.welcome.via + ': ' + clip(ctx.jobName, 40) + ')' + (at > t ? ' — ' + whyHeld(t, at) : ''));
         continue;
@@ -594,7 +629,7 @@ async function tick(opts){
       if (e.jobs[pid]) continue;
       if (e.welcome && e.welcome.status === 'held') { e.jobs[pid] = { at: iso(t), how: 'welcome' }; continue; }   /* the waiting welcome carries this job's link */
       if (!x.jobNew) { e.jobs[pid] = { at: iso(t), how: 'existing job (no text)' }; continue; }
-      if (ev.kind === 'green' && !(e.welcome && e.welcome.noLink)) { e.jobs[pid] = { at: iso(t), how: 'green (no text)' }; continue; }
+      if (!(e.welcome && e.welcome.noLink)) { e.jobs[pid] = { at: iso(t), how: ev.kind + ' (no text — welcomed before)' }; continue; }   /* CUSTTEXT3: photos / signing on a later job send nothing (one welcome per customer) */
       if (e.welcome && e.welcome.noLink) {   /* welcomed before they had a project: this one carries the link, whatever the type */
         queue(st, Object.assign({ kind: 'newproj', releaseAt: iso(at), auto: true }, ctx)); e.jobs[pid] = { at: iso(t), how: 'newproj (first link)' }; e.welcome.noLink = false; logC(e, '🆕 New-project text queued: ' + clip(ctx.jobName, 40)); continue;
       }
@@ -605,34 +640,101 @@ async function tick(opts){
       else { e.jobs[pid] = { at: iso(t), how: 'hint' }; st.hints[x.c.id] = { pid, job: ctx.jobName, at: iso(t), why: 'set customer type' }; logC(e, '⚠ New-project text not sent — set customer type'); }
     }
     Object.keys(st.pend).forEach(k => { if (t - Date.parse(st.pend[k].at || 0) > (PEND_DAYS + 1) * DAY) delete st.pend[k]; });
-    for (const ch of changes) {
-      const a = st.appts[ch.id]; if (!a || a.status !== 'set') continue;
-      const held = st.items.find(i => i.apptId === ch.id && i.status === 'held' && /^(welcome|appt|appt_update)$/.test(i.kind));
-      const e = st.cust[a.custId] || { log: [] }; e.log = Array.isArray(e.log) ? e.log : [];
-      if (ch.kind === 'back') { delete a.missingSince; continue; }
-      if (ch.kind === 'missing') { if (!a.missingSince) { a.missingSince = iso(t); continue; } if (t - Date.parse(a.missingSince) < MISSING_MS) continue; }
-      if (ch.kind === 'cancel' || ch.kind === 'missing') {
-        a.status = 'cancelled'; a.cancelledAt = iso(t);
-        if (held && held.kind !== 'welcome') { held.status = 'skipped'; held.doneAt = iso(t); held.result = { why: 'the appointment was cancelled before the notice went' }; }
-        else if (!held || held.kind === 'welcome') {
-          if (held) held.apptGone = true;   /* the welcome still goes, without the appointment */
-          else if (a.notifiedAt) queue(st, { kind: 'appt_cancel', apptId: ch.id, custId: a.custId, name: a.name, phone: a.phone, email: a.email, pid: a.pid, leadId: a.leadId, releaseAt: iso(sendAt(t, a.emergency)), auto: true });
-        }
-        if (e.id) logC(e, '📅 Appointment cancelled (' + whenLabel(a.date, a.time) + ')');
-        continue;
-      }
-      if (ch.kind === 'move') {
-        const r = ch.row; a.date = s(r.date); a.time = s(r.time); a.address = s(r.address); a.key = apptKey(r); a.startMs = startOf(r.date, r.time); a.hasTime = !!hm(r.time); delete a.reminderAt; delete a.confirmedAt; a.assigneeEmail = low(r.assigneeEmail) || a.assigneeEmail; a.assignee = s(r.assignee) || a.assignee;
-        if (!held && a.notifiedAt) queue(st, { kind: 'appt_update', apptId: ch.id, custId: a.custId, name: a.name, phone: a.phone, email: a.email, pid: a.pid, leadId: a.leadId, releaseAt: iso(sendAt(t, a.emergency)), auto: true });
-        if (e.id) logC(e, '📅 Appointment moved to ' + whenLabel(a.date, a.time) + (held ? ' (the waiting notice carries the new time)' : ''));
-      }
-    }
+    applyChanges(st, changes, t, {});
     return true;
   });
   try { out.sent = await sendDue({ data }); } catch (e) { out.sendError = s(e && e.message); }
   return out;
 }
 
+/* tracked appointments moved / cancelled by staff → the updated-time / cancellation notice (patch CUSTMSG: shared by the data-entry
+   path, where extra = { pausePass: true } lets exactly these notices through — owner 12/17: they are released like the main five) */
+function applyChanges(st, changes, t, extra){
+  for (const ch of changes) {
+    const a = st.appts[ch.id]; if (!a || a.status !== 'set') continue;
+    const held = st.items.find(i => i.apptId === ch.id && i.status === 'held' && /^(welcome|appt|appt_update)$/.test(i.kind));
+    const e = st.cust[a.custId] || { log: [] }; e.log = Array.isArray(e.log) ? e.log : [];
+    if (ch.kind === 'back') { delete a.missingSince; continue; }
+    if (ch.kind === 'missing') { if (!a.missingSince) { a.missingSince = iso(t); continue; } if (t - Date.parse(a.missingSince) < MISSING_MS) continue; }
+    if (ch.kind === 'cancel' || ch.kind === 'missing') {
+      a.status = 'cancelled'; a.cancelledAt = iso(t);
+      if (held && held.kind !== 'welcome') { held.status = 'skipped'; held.doneAt = iso(t); held.result = { why: 'the appointment was cancelled before the notice went' }; }
+      else if (!held || held.kind === 'welcome') {
+        if (held) held.apptGone = true;   /* the welcome still goes, without the appointment */
+        else if (a.notifiedAt) queue(st, Object.assign({ kind: 'appt_cancel', apptId: ch.id, custId: a.custId, name: a.name, phone: a.phone, email: a.email, pid: a.pid, leadId: a.leadId, releaseAt: iso(apptSendAt(t, a.emergency)), auto: true }, extra || {}));
+      }
+      if (e.id) logC(e, '📅 Appointment cancelled (' + whenLabel(a.date, a.time) + ')');
+      continue;
+    }
+    if (ch.kind === 'move') {
+      const r = ch.row; a.date = s(r.date); a.time = s(r.time); a.address = s(r.address); a.key = apptKey(r); a.startMs = startOf(r.date, r.time); a.hasTime = !!hm(r.time); delete a.reminderAt; delete a.confirmedAt; a.assigneeEmail = low(r.assigneeEmail) || a.assigneeEmail; a.assignee = s(r.assignee) || a.assignee;
+      if (!held && a.notifiedAt) queue(st, Object.assign({ kind: 'appt_update', apptId: ch.id, custId: a.custId, name: a.name, phone: a.phone, email: a.email, pid: a.pid, leadId: a.leadId, releaseAt: iso(apptSendAt(t, a.emergency)), auto: true }, extra || {}));
+      if (e.id) logC(e, '📅 Appointment moved to ' + whenLabel(a.date, a.time) + (held ? ' (the waiting notice carries the new time)' : ''));
+    }
+  }
+}
+/* ── patch CUSTMSG (owner 12/17: "appointment confirmations ON … released from the data-entry hold the same way as the main five"):
+   in data-entry mode, besides the first-appointment welcome (apptWelcomePaused), these customer-requested, transactional notices go:
+     · a LATER appointment (the customer already has their welcome, or is a known customer) → 📅 the appointment confirmation;
+     · a tracked appointment moved by staff → 🔁 the updated time; cancelled by staff → ❌ the cancellation notice.
+   The same guards as the welcome exemption: only appointments added after the exemption stamp, still in the future, never an imported /
+   data-entry record, never a GC / commercial / bid contact, a mobile or e-mail on file. Quiet hours (7 AM–6 PM / 7 PM–7 AM hold), STOP,
+   🔕, once per appointment (st.appts) all apply; the 1-hour reminder stays OFF. The job's / PM's switches decide in deliver(). */
+const LATER_WHY = /already on the welcome list|not the first appointment|has another job with us|an earlier lead|a customer from before this lead/;
+async function apptNoticesPaused(t){
+  const out = { ok: true, queued: 0 };
+  const cur = await readState(), st0 = cur.st;
+  if (!st0.apptArm.at) return out;
+  const armMs = Date.parse(st0.apptArm.at); if (!isFinite(armMs)) return out;
+  let data; try { data = await _D.data(); } catch (e) { return { ok: false, error: 'the CRM could not be read' }; }
+  data = data || {};
+  const sched = arr(data.schedule), readable = arr(data.projects).length > 0 || arr(data.customers).length > 0;
+  const leadsById = {}; arr(data.leads).forEach(l => { if (l && s(l.id)) leadsById[s(l.id)] = l; });
+  const schedById = {}; sched.forEach(r => { if (r && s(r.id)) schedById[s(r.id)] = r; });
+  const plan = [];
+  for (const r of sched) {
+    if (!isApptRow(r) || rowCancelled(r)) continue;
+    const aid = s(r.id); if (st0.appts[aid] || st0.base.appts[aid]) continue;
+    if (!LATER_WHY.test(s(st0.apptArm.seen[aid]))) continue;
+    const made = stamp(r.addedAt || r.createdAt || r.created); if (!isFinite(made) || made < armMs) continue;
+    if (!(startOf(r.date, r.time) > t)) continue;
+    const lead = s(r.leadId) ? leadsById[s(r.leadId)] || null : null;
+    const job = projects(data).find(p => s(p.id) === s(r.pid) && !isDead(p)) || (lead ? leadJob(data, lead, r) : null);
+    if ([r, lead, job].some(importRec)) continue;
+    const c = (job ? customerOf(data, 'job', job) : null) || (lead ? customerOf(data, 'lead', lead) : null);
+    if (!c || !(c.phone || c.email) || (c.cust && importRec(c.cust))) continue;
+    if (custKind(c, job, lead, data) === 'gc') continue;
+    plan.push({ r, aid, lead, job, c, emergency: emergencyOf(job) || emergencyOf(lead) || emergencyOf(r) });
+  }
+  const changes = [];
+  Object.keys(st0.appts).forEach(id => {
+    const a = st0.appts[id]; if (a.status !== 'set' || a.startMs < t - HOUR) return;
+    const r = schedById[id];
+    if (!r) { if (sched.length && readable) changes.push({ id, kind: 'missing' }); return; }
+    if (rowCancelled(r)) { changes.push({ id, kind: 'cancel', row: r }); return; }
+    if (a.missingSince) changes.push({ id, kind: 'back' });
+    if (apptKey(r) !== a.key) changes.push({ id, kind: 'move', row: r });
+  });
+  if (!plan.length && !changes.length) return out;
+  await change(st => {
+    if (!st.apptArm.at) return undefined;
+    for (const x of plan) {
+      if (st.appts[x.aid] || st.base.appts[x.aid]) continue;
+      const c = x.c, r = x.r, aid = x.aid, pid = x.job ? s(x.job.id) : '';
+      const e = custEntry(st, c), at = apptSendAt(t, x.emergency);
+      st.appts[aid] = { id: aid, custId: c.id, name: c.name, phone: c.phone, email: c.email, pid, leadId: x.lead ? s(x.lead.id) : '', date: s(r.date), time: s(r.time), address: s(r.address), key: apptKey(r),
+        startMs: startOf(r.date, r.time), hasTime: !!hm(r.time), status: 'set', at: iso(t), emergency: !!x.emergency, assigneeEmail: low(r.assigneeEmail), assignee: s(r.assignee), pausePass: true };
+      queue(st, { kind: 'appt', apptId: aid, custId: c.id, name: c.name, first: c.first, phone: c.phone, email: c.email, pid, leadId: x.lead ? s(x.lead.id) : '', jobName: x.job ? s(x.job.name || x.job.address) : '',
+        emergency: !!x.emergency, by: low(r.assigneeEmail || r.byEmail || r.by), releaseAt: iso(at), auto: true, pausePass: true });
+      logC(e, '📅 Appointment confirmation queued (' + whenLabel(r.date, r.time) + ', data-entry mode — owner 12/17)' + (at > t ? ' — ' + whyHeld(t, at) : ''));
+      out.queued++;
+    }
+    applyChanges(st, changes, t, { pausePass: true });
+    return true;
+  });
+  try { out.sent = await sendDue({ data, passOnly: true }); } catch (e) { out.sendError = s(e && e.message); }
+  return out;
+}
 /* ── patch APPTWELCOME (owner 12/10): in data-entry mode, ONLY the welcome for a new customer's first appointment set from a lead ── */
 const JOB_WAIT_MS = 30 * MIN;   /* APPTWELCOME: how long a first appointment waits for its job (the portal link) */
 function apptWelcomeOff(){ return /^(1|true|yes|on)$/i.test(s(process.env.APPT_WELCOME_OFF)); }
@@ -700,13 +802,13 @@ async function apptWelcomePaused(t){
     if (rowCancelled(r)) { skip('cancelled'); continue; }
     const made = stamp(r.addedAt || r.createdAt || r.created);
     if (!isFinite(made) || made < armMs) { skip('set before the exemption started'); continue; }
-    if (!s(r.leadId)) { skip('not set from a lead'); continue; }
+    if (!s(r.leadId) && !s(r.pid)) { skip('not on a lead or a job'); continue; }   /* CUSTTEXT3: a first appointment on a job counts too */
     if (!(startOf(r.date, r.time) > t)) { skip('the appointment time has passed'); continue; }
-    const lead = leadsById[s(r.leadId)];
+    const lead = s(r.leadId) ? leadsById[s(r.leadId)] : { id: '' };
     if (!lead || lead.deleted || lead._deleted || lead.mergedInto) { skip('its lead is gone'); continue; }
-    const job = leadJob(data, lead, r);
+    const job = s(lead.id) ? leadJob(data, lead, r) : (projects(data).find(p => s(p.id) === s(r.pid) && !isDead(p)) || null);
     if ([r, lead, job].some(importRec)) { skip('an imported / data-entry record'); continue; }
-    const c = customerOf(data, 'lead', lead) || (job ? customerOf(data, 'job', job) : null);
+    const c = (s(lead.id) ? customerOf(data, 'lead', lead) : null) || (job ? customerOf(data, 'job', job) : null);
     if (c && c.cust && importRec(c.cust)) { skip('an imported / data-entry customer'); continue; }
     const nc = stamp(pend && pend.noContactSince), base = Math.min(made, isFinite(nc) ? nc : t);
     if (!(c && (c.phone || c.email))) {
@@ -791,9 +893,9 @@ async function jobWelcomePaused(t){
     const pid = s(p.id);
     if (st0.jobArm.seen[pid] || st0.base.jobs[pid]) continue;
     if (isDead(p) || isBidding(p)) continue;
-    const ev = isEstimating(p) ? 'estimating' : isGreen(p) ? 'green' : ''; if (!ev) continue;
+    const evo = eventOf(data, p, armMs); if (!evo) continue; const ev = evo.kind;   /* patch CUSTTEXT3: first photos / signing only — never a stage */
     const made = stamp(p.createdAt || p.created);
-    if (!isFinite(made) || made < armMs) { decided[pid] = 'made before the welcome cards started'; continue; }
+    if (!isFinite(made) || made < armMs) { decided[pid] = 'made before the welcome started'; continue; }
     if (jobOldRec(p)) { decided[pid] = 'an imported / data-entry / finished job'; continue; }
     const lead = arr(data.leads).find(l => s(l.projectId || l.pid || l.convertedTo) === pid || s(l.id) === s(p.leadId || p.fromLeadId)) || null;
     if (lead && importRec(lead)) { decided[pid] = 'an imported / data-entry lead'; continue; }
@@ -816,11 +918,11 @@ async function jobWelcomePaused(t){
         const ctx = { custId: x.c.id, name: x.c.name, first: x.c.first, phone: x.c.phone, email: x.c.email, pid: x.pid, leadId: x.lead ? s(x.lead.id) : '', jobName: s(x.p.name || x.p.address), emergency: !!x.emergency, by: '' };
         const at = sendAt(t, x.emergency);
         const it = queue(st, Object.assign({ kind: 'welcome', releaseAt: iso(at), auto: true, via: x.ev, pausePass: true, waJob: true }, ctx));
-        e.welcome = { status: 'held', itemId: it.id, at: iso(t), via: (x.ev === 'green' ? 'contract signed' : 'estimating') + ' (data-entry mode: an approval card, owner 12/15)', pid: x.pid, leadId: ctx.leadId };
+        e.welcome = { status: 'held', itemId: it.id, at: iso(t), via: (EV_SAY[x.ev] || x.ev) + ' (owner 12/17: goes in data-entry mode too)', pid: x.pid, leadId: ctx.leadId };
         e.jobs[x.pid] = { at: iso(t), how: 'welcome' };
-        st.jobArm.seen[x.pid] = 'welcome card queued';
+        st.jobArm.seen[x.pid] = 'welcome queued';
         out.queued++;
-        logC(e, '👋 Welcome queued as an approval card (' + x.ev + ': ' + clip(ctx.jobName, 40) + ')' + (at > t ? ' — ' + whyHeld(t, at) : ''));
+        logC(e, '👋 Welcome queued (' + (EV_SAY[x.ev] || x.ev) + ': ' + clip(ctx.jobName, 40) + ')' + (at > t ? ' — ' + whyHeld(t, at) : ''));
       }
       return true;
     });
@@ -832,7 +934,7 @@ async function jobWelcomePaused(t){
 /* data-entry mode: anything still waiting is dropped (never a backlog for later) */
 async function skipHeld(why, keepPass){
   const wa = waOn();
-  return change(st => { let n = 0; st.items.forEach(i => { if (i.status === 'held' && !(keepPass && i.pausePass) && !(wa && i.pausePass && i.waJob)) { i.status = 'skipped'; i.doneAt = iso(now()); i.result = { why }; n++; const e = st.cust[i.custId]; if (e && e.welcome && e.welcome.itemId === i.id) e.welcome.status = 'skipped'; } }); return n ? true : undefined; });
+  return change(st => { let n = 0; st.items.forEach(i => { if (i.status === 'held' && !(keepPass && i.pausePass)) { i.status = 'skipped'; i.doneAt = iso(now()); i.result = { why }; n++; const e = st.cust[i.custId]; if (e && e.welcome && e.welcome.itemId === i.id) e.welcome.status = 'skipped'; } }); return n ? true : undefined; });
 }
 
 /* ── sending what is due ── */
@@ -845,7 +947,7 @@ async function sendDue(o){
     st.items.forEach(i => {
       if (i.status === 'sending' && t - Date.parse(i.claimAt || 0) > 10 * MIN) { i.status = 'failed'; i.doneAt = iso(t); i.result = { why: 'stopped while sending — not sent again' }; ch = true; }
       if (i.status === 'held' && o.passOnly && !i.pausePass) return;   /* patch APPTWELCOME: data-entry mode — only the exempt welcome */
-      if (i.status === 'held' && i.pausePass && Date.parse(i.releaseAt || 0) <= t && sendAt(t, i.emergency) > t) { i.releaseAt = iso(sendAt(t, i.emergency)); ch = true; return; }   /* a late sweep in quiet hours / a weekend: wait again */
+      if (i.status === 'held' && (i.pausePass || APPT_PASS[i.kind]) && Date.parse(i.releaseAt || 0) <= t && relAt(i.kind, t, i.emergency) > t) { i.releaseAt = iso(relAt(i.kind, t, i.emergency)); ch = true; return; }   /* CUSTMSG: appointment notices 7 AM–6 PM */   /* a late sweep in quiet hours / a weekend: wait again */
       if (i.status === 'held' && Date.parse(i.releaseAt || 0) <= t) { i.status = 'sending'; i.claim = claim; i.claimAt = iso(t); ch = true; }
     });
     claimed = st.items.filter(i => i.claim === claim).map(i => JSON.parse(JSON.stringify(i)));
@@ -894,14 +996,21 @@ async function deliver(it, data){
   /* patch GOLIVESCOPE (owner 12/16): after go-live only the welcome itself goes to customers by itself (a trial) — the automatic
      appointment notices, new-time / cancelled texts, the 1-hour reminder and the "new project" text stay held (portal / by hand).
      A staff member's own send (auto: false) is never blocked. */
-  if (it.auto) { let tb = false; try { tb = require('./golive.js').trialBlocks(it.kind); } catch (e) {} if (tb) return { ok: false, skip: true, why: require('./golive.js').TRIAL_SAY }; }
+  /* patch CUSTMSG (owner 12/17): an automatic item asks its job's switch, else the job PM's default, else the company default */
+  let cmD = null;
+  if (it.auto) {
+    const cmKind = require('./custmsg.js').CORE.ITEM_KIND[it.kind];
+    if (cmKind) { try { const job0 = it.pid ? projects(data).find(p => s(p.id) === s(it.pid)) || null : null; cmD = await _D.custMsg(cmKind, job0, data); } catch (e) { cmD = { on: false, say: 'the message switches could not be read' }; }
+      if (cmD && !cmD.on) return { ok: false, skip: true, why: 'off for this job (' + s(cmD.say) + ')' }; }
+  }
+  if (it.auto && !(cmD && cmD.on && /^(job|pm)$/.test(cmD.level))) { let tb = false; try { tb = require('./golive.js').trialBlocks(it.kind); } catch (e) {} if (tb) return { ok: false, skip: true, why: require('./golive.js').TRIAL_SAY }; }   /* CUSTMSG: a PM / job that turned it on is not held by the trial */
   const pz = await _D.pause();
   /* patch APPTWELCOME: in data-entry mode only the exempt first-appointment welcome goes (flag really on, not unreadable; not killed) */
-  const pass = pz.paused && !!it.pausePass && it.kind === 'welcome' && !!pz.real && (it.waJob ? waOn() : !apptWelcomeOff());   /* WELCOMEAPPR: a job welcome (→ an approval card) */
+  const pass = pz.paused && !!it.pausePass && (it.kind === 'welcome' || APPT_PASS[it.kind]) && !!pz.real && !apptWelcomeOff();   /* + patch CUSTMSG: the appointment notices (owner 12/17) */   /* CUSTTEXT3: the job-event welcome too (no card) */   /* WELCOMEAPPR: a job welcome (→ an approval card) */
   if (pz.paused && !pass) return { ok: false, skip: true, why: it.waJob ? 'data-entry mode (the welcome card is off: WELCOME_APPR_OFF / Jan 1)' : apptWelcomeOff() && it.pausePass ? 'data-entry mode (APPT_WELCOME_OFF)' : 'data-entry mode' };
   const st = (await readState()).st;
   let a = it.apptId ? st.appts[it.apptId] : null;
-  if (it.pausePass && !it.waJob) {   /* the appointment as it is NOW on the schedule: gone / cancelled / past → nothing (no notice-less welcome) */
+  if (it.pausePass && !it.waJob && it.kind !== 'appt_cancel') {   /* (CUSTMSG: a cancellation notice is about a cancelled row) the appointment as it is NOW on the schedule: gone / cancelled / past → nothing (no notice-less welcome) */
     const live = a ? arr(data.schedule).find(r => s(r.id) === s(a.id)) || null : null;
     if (!a || !live || rowCancelled(live) || a.status !== 'set') return { ok: false, skip: true, why: 'the appointment was cancelled or removed before the welcome went' };
     if (!(startOf(live.date, live.time) > now())) return { ok: false, skip: true, why: 'the appointment time passed before the welcome went' };
@@ -927,8 +1036,8 @@ async function deliver(it, data){
   if (kindNow === 'gc') return { ok: false, skip: true, text: 'GC / commercial: never texted', email: 'held (the portal link goes only with our bid e-mail)', why: 'GC / commercial customer — never a text, and the portal link goes only to the company e-mail with our bid (owner 12/10): held, not sent', link: false };
   const link = linkJob ? await linkFor(linkJob.id, it.by || 'auto: welcome') : '';
   if (it.kind === 'newproj' && !link) return { ok: false, skip: false, why: 'the portal link could not be made' };
-  if (it.pausePass && !link) return { ok: false, skip: false, why: 'the portal link could not be made — not sent' };   /* APPTWELCOME: always with the link */
-  const passRun = fn => pass ? CQ().run('customer', fn, { apptWelcome: s(it.id) }) : fn();   /* APPTWELCOME: marks ONLY this text / e-mail for pause.js */
+  if (it.pausePass && it.kind === 'welcome' && !link) return { ok: false, skip: false, why: 'the portal link could not be made — not sent' };   /* APPTWELCOME: always with the link */
+  const passRun = fn => (it.kind === 'welcome' || APPT_PASS[it.kind]) && it.auto ? CQ().run('customer', fn, Object.assign({ mainFive: it.kind + ':' + s(it.id) }, pass && it.kind === 'welcome' ? { apptWelcome: s(it.id) } : {})) : pass ? CQ().run('customer', fn, { apptWelcome: s(it.id) }) : fn();   /* CUSTMSG: the appointment notices pass like the main five (no card, data-entry mode) */   /* CUSTTEXT3: the automatic welcome is one of the main 5 — never a card */   /* APPTWELCOME: marks ONLY this text / e-mail for pause.js */
   const o = { pm, link, appt, jobName: s((linkJob && (linkJob.name || linkJob.address)) || it.jobName), first: (c && c.first) || s(it.name).split(/\s+/)[0], newProj: !!it.newProj && !!link,
     kind: kindNow };   /* patch CUSTWELCOME: only the wording follows the customer's kind */
   const body = compose(it.kind, o);
@@ -937,6 +1046,7 @@ async function deliver(it, data){
   let text = '', email = '', why = [];
   const opt = ph ? await _D.optouts() : {}, off = await _D.contactOff(ph, em);
   if (!ph) text = 'no mobile';
+  else if (it.auto && await _D.commercial(ph, [job, lead, c && c.cust])) text = 'commercial / bid contact';   /* patch NOCOMMTEXT (owner 12/17) */
   else if (opt[ph]) text = 'STOP';
   else if (await _D.consentNo(ph)) text = 'declined texts';
   else if (off.text) text = '🔕 texts off';
@@ -970,12 +1080,18 @@ async function logJob(it, r){
 /* ── ⏰ the 1-hour reminder (sub-texts-scheduled every 15 minutes: 45–75 minutes out, each once) ── */
 async function reminders(){
   const t = now(), out = { ok: true, sent: 0 };
-  { const h = await _D.gate(); if (h) return Object.assign({ ok: true }, h); }
+  { const h = await _D.gate(); if (h && !(await cmAnyOn())) return Object.assign({ ok: true }, h); }   /* CUSTMSG: a job / PM that turned a notice on keeps it going */
   if ((await _D.pause()).paused) return { ok: true, paused: true };
   const claim = 'r' + t.toString(36);
   let due = [];
+  /* patch CUSTMSG (owner 12/17): the 1-hour reminder stays OFF by company default — only a job / PM that turned it on gets it */
+  const want = {};
+  { let data0 = {}; try { data0 = await _D.data(); } catch (e) {} const st0 = (await readState()).st;
+    for (const a of Object.keys(st0.appts).map(k => st0.appts[k])) { const job = a.pid ? projects(data0 || {}).find(p => s(p.id) === s(a.pid)) || null : null;
+      let d = null; try { d = await _D.custMsg('appt_reminder', job, data0 || {}); } catch (e) { d = null; } if (d && d.on) want[a.id] = 1; } }
+  if (!Object.keys(want).length) return Object.assign(out, { off: 'the 1-hour reminder is off (owner 12/17) — no job / PM turned it on' });
   await change(st => {
-    due = Object.keys(st.appts).map(k => st.appts[k]).filter(a => a.status === 'set' && a.hasTime && a.notifiedAt && !a.reminderAt && !a.reminderClaim && a.startMs - t >= 45 * MIN && a.startMs - t <= 75 * MIN);
+    due = Object.keys(st.appts).map(k => st.appts[k]).filter(a => want[a.id] && a.status === 'set' && a.hasTime && a.notifiedAt && !a.reminderAt && !a.reminderClaim && a.startMs - t >= 45 * MIN && a.startMs - t <= 75 * MIN);
     if (!due.length) return undefined;
     due.forEach(a => { a.reminderClaim = claim; queue(st, { kind: 'reminder', apptId: a.id, custId: a.custId, name: a.name, phone: a.phone, email: a.email, pid: a.pid, leadId: a.leadId, releaseAt: iso(t), auto: true }); });
     return true;
@@ -997,6 +1113,12 @@ async function handleReply(ph, body, at, hooks){
     if (a.pid) await _D.comms(s(a.pid), { id: 'welreply_' + a.id + '_' + t.toString(36), kind: 'text', dir: 'in', at: atIso, from: tidy(ph), fromName: a.name, text: s(body) });
     return { handled: true, confirmed: true, apptId: a.id };
   }
+  /* patch APPTREPLY (owner 12/17, item 10): "cancel" → archived (cancelled-by-customer) + the PM's 🔔; "can we do Thursday at 2" → the
+     schedule is NOT changed: the appointment's person (else the job PM, else the office) gets a 🔔 + 💬 entry with "✅ Move it to …"
+     (only when a clear time was read) and "📅 Pick a new time". Anything unclear falls through to the PM as before — never a guessed cancel. */
+  { const intent = replyIntent(body, a, t);
+    if (intent && intent.kind === 'cancel') return custCancel(a, ph, body, atIso, t);
+    if (intent && intent.kind === 'move') return custMoveAsk(a, ph, body, atIso, t, intent.to); }
   /* anything else: the person coming (else the PM, else the office) is texted on their work number, at once */
   let data = {}; try { data = await _D.data(); } catch (e) {}
   const job = a.pid ? projects(data).find(p => s(p.id) === s(a.pid)) : null, lead = a.leadId ? arr(data.leads).find(l => s(l.id) === s(a.leadId)) : null;
@@ -1013,6 +1135,107 @@ async function handleReply(ph, body, at, hooks){
   return { handled: true, replied: true, apptId: a.id, pmText };
 }
 
+/* ── patch APPTREPLY (owner 12/17, item 10): the customer cancels or asks to move an appointment by text ── */
+const CANCEL_W = /\bcancel(l?ed|l?ing|lation)?\b/i;
+const NOT_CANCEL = /\b(don'?t|do\s+not|not|no\s+need\s+to|never|won'?t)\s+(need\s+to\s+|want\s+to\s+|have\s+to\s+)?cancel/i;
+const MOVE_W = /\breschedul\w*|\bmove\s+(it|this|that|(the|my|our)\s+(appointment|appt|visit|time|meeting))\b|\bchange\s+(the\s+)?(time|day|date)\b|\bpush\s+(it\s+)?back\b|\b(another|different|other)\s+(day|time)\b|\binstead\b|\b(can|could)\s+(we|you)\s+(do|come|make\s+it)\b|\bhow\s+about\b|\bwould\s+.*\b(work|be\s+better)\b|\bworks?\s+better\b/i;
+/* → { kind: 'cancel' } | { kind: 'move', to: { date, time } | null } | null (unclear: the PM reads it, nothing changes) */
+function replyIntent(body, a, t){
+  const b = s(body); if (!b) return null;
+  const move = MOVE_W.test(b);
+  if (CANCEL_W.test(b) && !NOT_CANCEL.test(b) && !move) return { kind: 'cancel' };
+  if (!move) return null;
+  let to = null;
+  const tm = askTime(b), dt = askDate(b, t);
+  if (tm) to = { date: dt || s(a.date), time: tm };   /* a time with no day = the same day */
+  if (to && !(startOf(to.date, to.time) > t)) to = null;   /* a time already gone is not "clear" */
+  return { kind: 'move', to };
+}
+/* a clear time in a customer's words: "2pm", "2:30 pm", "at 2" (1–6 → afternoon), "noon" — else '' (never a default) */
+function askTime(b){
+  let m = /\b(\d{1,2})(?::([0-5]\d))?\s*(a\.?m\.?|p\.?m\.?|a|p)(?![a-z])/i.exec(b);
+  if (m && +m[1] >= 1 && +m[1] <= 12) { let h = +m[1] % 12; if (/^p/i.test(m[3])) h += 12; return String(h).padStart(2, '0') + ':' + (m[2] || '00'); }
+  if (/\bnoon\b/i.test(b)) return '12:00';
+  m = /\b(?:at|around|by)\s+(\d{1,2})(?::([0-5]\d))?\b(?!\s*(?:st|nd|rd|th)\b)(?!\/)/i.exec(b);
+  if (m && +m[1] >= 1 && +m[1] <= 12) { let h = +m[1]; if (h <= 6) h += 12; if (h === 12) h = 12; return String(h).padStart(2, '0') + ':' + (m[2] || '00'); }
+  return '';
+}
+/* a day: today / tomorrow / a weekday (the next one) / 12/24 — else '' */
+function askDate(b, t){
+  const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], p = parts(t), base = Date.UTC(p.y, p.mo - 1, p.d);
+  const ymd = ms => { const d = new Date(ms); return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0'); };
+  if (/\btoday\b/i.test(b)) return ymd(base);
+  if (/\b(tomorrow|tmrw|tmr)\b/i.test(b)) return ymd(base + DAY);
+  let m = /\b(sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(day|nesday|rsday|urday|sday)?\b/i.exec(b);
+  if (m) { const want = DAYS.indexOf(m[1].slice(0, 3).toLowerCase()), now = new Date(base).getUTCDay(); let n = (want - now + 7) % 7; if (n === 0) n = 7; return ymd(base + n * DAY); }
+  m = /\b(1[0-2]|0?[1-9])\/(3[01]|[12]\d|0?[1-9])(?:\/(\d{2,4}))?\b/.exec(b);
+  if (m) { let y = m[3] ? +m[3] : p.y; if (y < 100) y += 2000; let ms = Date.UTC(y, +m[1] - 1, +m[2]); if (!m[3] && ms < base) ms = Date.UTC(y + 1, +m[1] - 1, +m[2]); return ymd(ms); }
+  return '';
+}
+/* who hears about it: the appointment's person, else the job PM, else the office — { emails, names, pm } */
+function apptPeople(data, a){
+  const job = a.pid ? projects(data).find(p => s(p.id) === s(a.pid)) || null : null, lead = a.leadId ? arr(data.leads).find(l => s(l.id) === s(a.leadId)) || null : null;
+  const row = arr(data.schedule).find(r => s(r.id) === s(a.id)) || { assigneeEmail: a.assigneeEmail, assignee: a.assignee };
+  const pm = pmCard(data, { job, lead, row }), who = comingCard(data, row, null);
+  const pmE = low(pm && (pm.userEmail || pm.email)), whoE = low(who && (who.userEmail || who.email));
+  let emails = [whoE, pmE].filter(x => x && !/^office@/.test(x));
+  if (!emails.length) { emails = arr(data.users).filter(u => PEOPLE().isActive(u) && /^office/i.test(s(u.role || u.profile))).map(u => low(u.email)).filter(Boolean); if (!emails.length) emails = ['office@grayco-cs.com']; }
+  return { emails: emails.filter((x, i) => emails.indexOf(x) === i), first: whoE || pmE || emails[0], pmEmails: [pmE || whoE || emails[0]].filter(Boolean), job, lead, row };
+}
+function crmLink(hash){ return s(process.env.CRM_URL || 'https://crm.grayco-cs.com').replace(/\/$/, '') + '/#' + hash; }
+async function custCancel(a, ph, body, atIso, t){
+  let data = {}; try { data = await _D.data(); } catch (e) {}
+  const when = whenLabel(a.date, a.time), name = a.name || tidy(ph), pp = apptPeople(data, a);
+  /* 1. archived on the schedule (never deleted): leaves every calendar, the portal, the feeds and the reminders */
+  const ar = await _D.schedArchive(a.id, { status: 'cancelled-by-customer', cancelled: true, archived: true, archivedAt: atIso, archivedBy: 'customer (text reply)', cancelledBy: 'customer', cancelledAt: atIso, cancelNote: clip(body, 300) });
+  /* 2. this store: cancelled by the customer → no cancellation notice, no reminder, nothing held for it goes */
+  await change(s2 => { const x = s2.appts[a.id]; if (!x) return undefined; x.status = 'cancelled'; x.cancelledAt = atIso; x.cancelledBy = 'customer'; x.reply = { at: atIso, text: clip(body, 600), cancel: true };
+    s2.items.forEach(i => { if (i.apptId === a.id && i.status === 'held' && i.kind !== 'welcome') { i.status = 'skipped'; i.doneAt = atIso; i.result = { why: 'the customer cancelled the appointment' }; } });
+    const e = s2.cust[x.custId]; if (e) { e.log = Array.isArray(e.log) ? e.log : []; logC(e, '❌ Cancelled the ' + when + ' appointment by text ("' + clip(body, 40) + '")'); } return true; }).catch(() => {});
+  const title = '❌ ' + clip(name, 40) + ' cancelled ' + when;
+  const bell = await _D.bell(pp.emails, { kind: 'a_appt', key: 'apptcancel:' + a.id, title, body: '"' + clip(body, 200) + '" — archived (cancelled by the customer); it is off the schedule.', link: crmLink(a.pid ? 'jobmsg=' + encodeURIComponent(s(a.pid)) : 'schedule') });
+  await _D.jobMsg({ id: 'WELCANCEL_' + a.id, pid: s(a.pid), leadId: s(a.leadId) || undefined, authorId: 'sms:' + ph, authorName: '📱 ' + name + ' (text)', text: title + ' by text: "' + clip(body, 600) + '" — archived (cancelled by the customer).', at: atIso, source: 'sms', channel: 'sms', dir: 'in', tags: ['appt_cancel_customer'] });
+  if (a.pid) await _D.comms(s(a.pid), { id: 'welcancel_' + a.id, kind: 'text', dir: 'in', at: atIso, from: tidy(ph), fromName: a.name, text: s(body) });
+  return { handled: true, cancelled: true, apptId: a.id, archived: !!(ar && ar.ok), belled: (bell && bell.added) || [] };
+}
+async function custMoveAsk(a, ph, body, atIso, t, to){
+  let data = {}; try { data = await _D.data(); } catch (e) {}
+  const when = whenLabel(a.date, a.time), name = a.name || tidy(ph), pp = apptPeople(data, a);
+  const id = 'AA' + t.toString(36) + Math.random().toString(36).slice(2, 6);
+  const toLabel = to ? whenLabel(to.date, to.time) : '';
+  const ask = { id, apptId: a.id, pid: s(a.pid), leadId: s(a.leadId), name, phone: ph, from: { date: a.date, time: a.time }, to: to || null, text: clip(body, 600), at: atIso, status: 'open', notify: pp.emails };
+  await _D.asks(l => l.concat([ask]).slice(-500));
+  const title = '📅 ' + clip(name, 40) + ' asked to move ' + when + (toLabel ? ' → ' + toLabel : '');
+  const link = crmLink('apptask=' + id);
+  const bell = await _D.bell(pp.emails.slice(0, 1).concat(pp.pmEmails).filter((x, i, l) => l.indexOf(x) === i), { kind: 'a_appt', key: 'apptmove:' + id, title,
+    body: '"' + clip(body, 200) + '" — the schedule is unchanged. ' + (to ? '✅ Move it to ' + toLabel + ' · ' : '') + '📅 Pick a new time', link });
+  await _D.jobMsg({ id: 'WELMOVE_' + id, pid: s(a.pid), leadId: s(a.leadId) || undefined, authorId: 'sms:' + ph, authorName: '📱 ' + name + ' (text)', text: title + ': "' + clip(body, 600) + '" — the schedule is unchanged. ' + (to ? '✅ Move it to ' + toLabel + ' or ' : '') + '📅 Pick a new time: ' + link,
+    at: atIso, source: 'sms', channel: 'sms', dir: 'in', tags: ['appt_move_ask'], apptAsk: { id, to: to || null } });
+  if (a.pid) await _D.comms(s(a.pid), { id: 'welmove_' + id, kind: 'text', dir: 'in', at: atIso, from: tidy(ph), fromName: a.name, text: s(body) });
+  await change(s2 => { const x = s2.appts[a.id]; if (!x) return undefined; x.reply = { at: atIso, text: clip(body, 600), moveAsk: id, to: to || null }; const e = s2.cust[x.custId]; if (e) { e.log = Array.isArray(e.log) ? e.log : []; logC(e, '📅 Asked to move the ' + when + ' appointment' + (toLabel ? ' to ' + toLabel : '') + ' (by text)'); } return true; }).catch(() => {});
+  return { handled: true, moveAsk: true, askId: id, to: to || null, apptId: a.id, belled: (bell && bell.added) || [], schedule: 'unchanged' };
+}
+/* the PM's own tap: "✅ Move it to …" (op move with the asked time) or "📅 Pick a new time" (op move with date / time). who = staff. */
+async function askMove(b, who){
+  b = obj(b); who = obj(who);
+  const asks = await _D.asks(null), ask = arr(asks).find(x => s(x.id) === s(b.id));
+  if (!ask) return { ok: false, code: 404, error: 'That request was not found.' };
+  let data = {}; try { data = await _D.data(); } catch (e) { return { ok: false, code: 503, error: 'The CRM could not be read just now.' }; }
+  const st = (await readState()).st, a = st.appts[ask.apptId] || { id: ask.apptId, pid: ask.pid, leadId: ask.leadId };
+  const pp = apptPeople(data, a), me = low(who.email);
+  const apm = pp.job ? low(pp.job.apmEmail || pp.job.apm_email) : '';
+  if (!(who.admin || who.office || (me && (pp.emails.indexOf(me) >= 0 || pp.pmEmails.indexOf(me) >= 0 || me === apm)))) return { ok: false, code: 403, error: 'Only the appointment\u2019s person, the job\u2019s PM / APM, the office or an admin can move it.' };
+  if (b.op === 'view') return { ok: true, ask, appt: { date: a.date || ask.from.date, time: a.time || ask.from.time, when: whenLabel(a.date || ask.from.date, a.time || ask.from.time), status: a.status || '' }, toLabel: ask.to ? whenLabel(ask.to.date, ask.to.time) : '' };
+  const to = b.date && b.time ? { date: s(b.date).slice(0, 10), time: s(b.time).slice(0, 5) } : ask.to;
+  if (!to || !/^\d{4}-\d{2}-\d{2}$/.test(to.date) || !/^\d{2}:\d{2}$/.test(to.time)) return { ok: false, code: 400, error: 'Pick a day and a time.' };
+  if (!(startOf(to.date, to.time) > now())) return { ok: false, code: 400, error: 'That time has already passed.' };
+  const by = s(who.name) || me, atIso = iso(now());
+  const r = await _D.schedMove(ask.apptId, { date: to.date, time: to.time, movedBy: by, movedAt: atIso, movedVia: 'customer asked by text', updatedAt: atIso });
+  if (!r || !r.ok) return { ok: false, code: 503, error: 'Could not save the schedule — try again.' };
+  await _D.asks(l => l.map(x => s(x.id) === s(ask.id) ? Object.assign({}, x, { status: 'moved', movedTo: to, movedBy: by, movedAt: atIso }) : x));
+  await _D.jobMsg({ id: 'WELMOVED_' + ask.id, pid: s(ask.pid), leadId: s(ask.leadId) || undefined, authorId: 'gc:welcome', authorName: '📅 ' + by, text: '📅 Moved to ' + whenLabel(to.date, to.time) + ' (asked by ' + s(ask.name) + ' by text) — the customer gets the updated-time text.', at: atIso, source: 'welcome', channel: 'sms', dir: 'out', tags: [] });
+  return { ok: true, moved: true, to, when: whenLabel(to.date, to.time) };
+}
 /* ── staff: the customer's welcome state, a manual send, the admin setting ── */
 function canSend(who){ who = obj(who); if (who.admin || who.office) return true; const r = require('./roles.js').gateText(who.role); return /project\s*manager|(^|[^a-z])pm([^a-z]|$)/i.test(require('./apmrole.js').gateText(r)) || /^office/i.test(r); }   /* + patch ROLEADMIN */   /* APMROLE */
 async function status(q){
@@ -1070,6 +1293,8 @@ async function setting(b, who){
 /* portal.js sendLink: a job the welcome already carried (its link went by text / e-mail) — no second portal e-mail */
 async function covers(pid){ try { const st = (await readState()).st; return Object.keys(st.cust).some(k => { const e = st.cust[k]; const j = obj(e.jobs)[s(pid)]; return !!j && /welcome|newproj/.test(s(j.how)); }); } catch (e) { return false; } }
 
-module.exports = { KEY, PORTAL, tick, sendDue, reminders, handleReply, status, apptFlags, manual, setting, covers, canSend,
+/* patch CUSTMSG: the appointments this file notifies (srvjobs' separate confirmation card stands down for them — one confirmation, never two) */
+async function trackedAppts(){ try { const st = (await readState()).st; const o = {}; Object.keys(st.appts).forEach(k => { o[k] = 1; }); Object.keys(st.base.appts).forEach(k => { o[k] = 1; }); return o; } catch (e) { return null; } }
+module.exports = { trackedAppts, askMove, replyIntent, KEY, PORTAL, tick, sendDue, reminders, handleReply, status, apptFlags, manual, setting, covers, canSend,
   compose, mailHtml, subjectOf, custKind, WORDS, sendAt, whenLabel, timeLabel, startOf, custType, pmCard, officeCard, isApptRow, isEstimating, isGreen, CONFIRM, linkOf, _D,
   _t: { load, knownBefore, customerOf, weekend, mondayAt8, importRec, apptNotNew, apptWelcomeOff, jobNotNew, jobWelcomePaused, waOn } };

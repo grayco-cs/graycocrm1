@@ -89,22 +89,23 @@ reset();
 const c1 = await SN.send({ kind: 'award', to: 'cap@demo.test', subId: 'SC', subject: 'You got the job A', html: '<p>A</p>', send: mailFn });
 const c2 = await SN.send({ kind: 'paper_expired', ctx: { days: -1 }, to: 'cap@demo.test', subId: 'SC', subject: 'Your COI expired', html: '<p>B</p>', send: mailFn });
 const c3 = await SN.send({ kind: 'bid_invite', ctx: { picked: true }, to: 'cap@demo.test', subId: 'SC', subject: 'Invited: Job C', html: '<p>C</p>', send: mailFn });
-ok('C1 three urgent notices the same day: the first e-mailed, the next two wait (one e-mail per sub per day)', c1.mail === 'sent' && c2.mail === 'queued' && c3.mail === 'queued' && W.mail.length === 1, [c1.mail, c2.mail, c3.mail]);
+/* BIDPATH SUB3 (owner 12/16: "Emails to subs only go 3 a day — group notifications together, max 3 a day"): was one a day */
+ok('C1 three urgent notices the same day (10 AM): the first two e-mailed, the third waits for the grouped e-mail at 4 PM', c1.mail === 'sent' && c2.mail === 'sent' && c3.mail === 'queued' && c3.held === 'grouped' && Date.parse(c3.sendsAt) === AT(16) && W.mail.length === 2, [c1.mail, c2.mail, c3.mail, c3.sendsAt]);
 const f0 = await SN.flush();
-ok('C2 the hourly run the same afternoon: nothing more to that sub today', f0.mailed === 0 && f0.waiting === 2 && W.mail.length === 1, f0);
-W.now = AT(10) + 864e5 - 3 * 3600e3;   /* Thursday 7 AM Central */
+ok('C2 the hourly run before 4 PM: nothing more yet', f0.mailed === 0 && f0.waiting === 1 && W.mail.length === 2, f0);
+W.now = AT(16) + 2 * 60e3;
 const f1 = await SN.flush();
-const b = W.mail[1] || {};
-ok('C3 next morning 7 AM: ONE bundled e-mail with both ("GrayCo: 2 updates for you"), each with its title', f1.mailed === 1 && W.mail.length === 2 && b.to === 'cap@demo.test' && /2 updates/.test(b.subject) && /Your COI expired/.test(b.html) && /Invited: Job C/.test(b.html), { f1, b });
+const b = W.mail[2] || {};
+ok('C3 4 PM: the waiting one goes — the 3rd e-mail of the day', f1.mailed === 1 && W.mail.length === 3 && b.to === 'cap@demo.test' && /Invited: Job C/.test(b.subject + b.html), { f1, b });
 const f2 = await SN.flush();
-ok('C4 the queue is empty after it; a second run sends nothing', f2.mailed === 0 && W.mail.length === 2 && (W.st.q || []).length === 0);
+ok('C4 the queue is empty after it; a second run sends nothing', f2.mailed === 0 && W.mail.length === 3 && (W.st.q || []).length === 0);
 const c4 = await SN.send({ kind: 'award', to: 'cap@demo.test', subject: 'Another award', html: '<p>D</p>', send: mailFn });
-ok('C5 that morning bundle used Thursday\'s one e-mail — a new urgent one waits for Friday', c4.mail === 'queued', c4);
+ok('C5 3 gone today — a new urgent one waits for tomorrow\'s 7 AM group (never a 4th today)', c4.mail === 'queued' && c4.held === 'grouped' && Date.parse(c4.sendsAt) === AT(7) + 864e5 && W.mail.length === 3, c4);
 const c5 = await SN.send({ kind: 'award', to: 'other@demo.test', subject: 'Award', html: '<p>E</p>', send: mailFn });
 ok('C6 the cap is per sub: another sub gets theirs', c5.mail === 'sent');
 reset({ set: { cap: 2 } });
 const k1 = await SN.send({ kind: 'award', to: 'cap2@demo.test', subject: 'A', html: '<p>A</p>', send: mailFn }), k2 = await SN.send({ kind: 'award', to: 'cap2@demo.test', subject: 'B', html: '<p>B</p>', send: mailFn }), k3 = await SN.send({ kind: 'award', to: 'cap2@demo.test', subject: 'C', html: '<p>C</p>', send: mailFn });
-ok('C7 the Owner can set the cap (2 a day)', k1.mail === 'sent' && k2.mail === 'sent' && k3.mail === 'queued');
+ok('C7 e-mails: 2 now, the 3rd grouped (the Owner\'s cap setting is for texts now)', k1.mail === 'sent' && k2.mail === 'sent' && k3.mail === 'queued');
 
 /* ── D. quiet hours ── */
 reset({ now: AT(20) });

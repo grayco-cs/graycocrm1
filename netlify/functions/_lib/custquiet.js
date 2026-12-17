@@ -33,6 +33,11 @@
 'use strict';
 const TZ = 'America/Chicago';
 const START_H = 19, END_H = 7;
+/* patch TEXTWINDOW (owner 12/17): EVERY automatic customer text (welcome, the main five, appointment notices, review …) goes
+   7:00 AM – 5:59 PM Central only; from 6 PM it waits for the next 7 AM. The one rule: textQuiet(ms). A customer text is a send
+   marked run('customer', …) (custreach.sendText marks every customer text). E-mails and portal posts keep the 7 PM rule above. */
+const TEXT_START_H = 18;
+const TEXT_SAY = '⏰ Scheduled for 7:00 AM — automatic customer texts go 7 AM–6 PM';
 const KEY = 'gc_cust_quiet';
 const KEEP_MS = 4 * 86400000, STALE_MS = 10 * 60000, MAX_TRIES = 3, MAX_ITEMS = 2000;
 const SAY = '⏰ Scheduled for 7:00 AM — customers don\'t get posts or texts 7 PM–7 AM';
@@ -58,6 +63,9 @@ function parts(ms){
 }
 function hour(ms){ return parts(ms == null ? now() : ms).h; }
 function quiet(ms){ const h = hour(ms); return h >= START_H || h < END_H; }
+function textQuiet(ms){ const h = hour(ms); return h >= TEXT_START_H || h < END_H; }
+/* the window that applies to this send: a customer text → 7 AM–6 PM, everything else → 7 AM–7 PM */
+function quietFor(c, ms){ return c && c.kind === 'sms' && tag() === 'customer' ? textQuiet(ms) : quiet(ms); }
 /* the UTC time of y-mo-d h:00 Central (the offset is read from the time zone at that moment) */
 function atCentral(y, mo, d, h){
   let guess = Date.UTC(y, mo - 1, d, h, 0, 0);
@@ -134,7 +142,7 @@ function decide(url, opts, ms){
   if (off()) return null;
   const c = classify(url, opts); if (!c) return null;
   if (allowed()) return null;
-  if (!quiet(ms == null ? now() : ms)) return null;
+  if (!quietFor(c, ms == null ? now() : ms)) return null;
   return c;
 }
 
@@ -193,14 +201,14 @@ function newId(){ return 'cq_' + now().toString(36) + Math.random().toString(36)
 async function hold(c, extra){
   const t = now(), c0 = ctx(), meta = Object.assign({}, (c0 && c0.meta) || {}, (extra && extra.meta) || {});
   const item = { id: newId(), kind: c.kind, to: s(c.to).slice(0, 300), from: s(c.from).slice(0, 40), body: c.kind === 'sms' ? s(c.body).slice(0, 1600) : undefined,
-    payload: c.kind === 'sms' ? undefined : c.payload, heldAt: iso(t), releaseAt: iso(Math.max(quiet(t) ? nextRelease(t) : 0, Date.parse(s(meta.holdUntil)) || 0) || nextRelease(t)), status: 'held', tries: 0, meta: meta };   /* patch PHONETEXT: holdUntil (never before 7 AM Central) */
+    payload: c.kind === 'sms' ? undefined : c.payload, heldAt: iso(t), releaseAt: iso(Math.max(quietFor(c, t) ? nextRelease(t) : 0, Date.parse(s(meta.holdUntil)) || 0) || nextRelease(t)), status: 'held', tries: 0, meta: meta };   /* patch PHONETEXT: holdUntil (never before 7 AM Central) */
   await cas(st => { st.items.push(item); return true; });
   return { id: item.id, releaseAt: item.releaseAt };
 }
 /* the answer the caller gets for a held send (looks like the provider's "queued") */
 function heldResponse(c, h){
   const body = c.kind === 'sms' ? { sid: 'SMheld' + h.id.slice(3), status: 'queued' } : c.kind === 'email_batch' ? { data: (Array.isArray(c.payload) ? c.payload : [0]).map((_, i) => ({ id: 'held-' + h.id + '-' + i })) } : { id: 'held-' + h.id };
-  Object.assign(body, { held: { id: h.id, releaseAt: h.releaseAt, say: SAY } });
+  Object.assign(body, { held: { id: h.id, releaseAt: h.releaseAt, say: c.kind === 'sms' && tag() === 'customer' ? TEXT_SAY : SAY } });
   const headers = { 'Content-Type': 'application/json', 'x-gc-held': '1', 'x-gc-held-id': h.id, 'x-gc-release-at': h.releaseAt };
   const status = c.kind === 'sms' ? 201 : 200;
   if (typeof Response === 'function') return new Response(JSON.stringify(body), { status, headers });
@@ -244,6 +252,9 @@ function pausedOf(r){ try { return !!(r && r.headers && r.headers.get && (s(r.he
 let sender = sendItem;
 let afterSend = null;   /* hook (cust-release.js): a released text's Job Messages line loses its "Scheduled" label */
 
+/* patch INVITEAUTO: the new-job portal invite held overnight keeps its data-entry pass (meta.portalInvite) when it is released at 7 AM —
+   without it the release ran with no pass and data-entry mode skipped it. Only that key; nothing else of the stored meta is carried. */
+function passMeta(m){ return m && typeof m === 'object' && m.mainFive ? { mainFive: m.mainFive } : undefined; }   /* patch CUSTTEXT3: a main-5 send held overnight still passes data-entry mode at the 7 AM release */
 /* claim → send → mark. Only items this run claimed are sent; a claimed item is never sent by anyone else. */
 async function sendClaimed(claimed, how){
   const out = [];
@@ -251,7 +262,7 @@ async function sendClaimed(claimed, how){
     /* patch GOLIVE2: a send held before the go-live cutoff is never released after it (pause.js refuses it: "skipped: before go-live") */
     let GLs = null; try { GLs = require('./golive.js'); } catch (e) { GLs = null; }
     const how1 = how === 'release' && x.meta && x.meta.manual ? 'manual' : how;   /* patch PHONETEXT: a person's own scheduled text is still theirs at release (data-entry mode lets it go) */
-    let r; try { r = await run(how1, () => GLs ? GLs.withSource(x.heldAt, () => sender(x), 'held send') : sender(x)); } catch (e) { r = { ok: false, retry: false, error: s(e && e.message) }; }
+    let r; try { r = await run(how1, () => GLs ? GLs.withSource(x.heldAt, () => sender(x), 'held send') : sender(x), passMeta(x.meta)); } catch (e) { r = { ok: false, retry: false, error: s(e && e.message) }; }
     await cas(st => {
       const y = st.items.find(z => z.id === x.id); if (!y || y.claim !== x.claim) return false;
       y.tries = (y.tries || 0) + 1;
@@ -299,7 +310,7 @@ async function sendNow(id){
 async function noteNotices(){ try { await cas(st => { if (st.notices) return false; st.notices = true; return true; }); } catch (e) {} }
 async function list(){ const cur = await store.read(); return load(cur.v).items; }
 
-module.exports = { TZ, KEY, SAY, START_H, END_H, ALLOW, parts, hour, quiet, nextRelease, windowStart, heldNow, atCentral, off, run, ctx, tag, allowed,
+module.exports = { TZ, KEY, SAY, TEXT_SAY, START_H, TEXT_START_H, END_H, ALLOW, parts, hour, quiet, textQuiet, quietFor, nextRelease, windowStart, heldNow, atCentral, off, run, ctx, tag, allowed,
   classify, decide, guard, hold, heldResponse, heldOf, release, sendNow, noteNotices, list, staffMail,
   _t: { setNow: f => { nowFn = f; }, setStore: st => { store = st || dbStore; }, setSender: f => { sender = f || sendItem; }, setAfterSend: f => { afterSend = f || null; }, memStore: function(){
     let row = null, n = 0;

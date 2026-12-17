@@ -78,8 +78,10 @@ function resolve(d, depth){
 var CHK = new Map(), CHKQ = [], CHKN = 0, STATS = { checks: 0, missing: 0, downloads: 0, opens: 0, fails: 0 };
 function sbUrl(){ var u = s(W.__GC_FILEDL_SB__); if (!u) { try { u = s(localStorage.getItem('grayco_sb_url')); } catch (e) {} } return (u || 'https://ieeonhpfahmwwecizdut.supabase.co').replace(/\/$/, ''); }
 function keyOf(d){ var r = resolve(d); return r.kind === 'ref' ? r.value : (s(d && d.id) ? 'id:' + s(d.id) : ''); }
-function archOf(d){ return d && d.fileArchive && typeof d.fileArchive === 'object' && !d.fileArchive.kept ? d.fileArchive : null; }   /* patch JOBARCHIVE: in Google Drive (jobarchive-ui.js); a portal paper (kept) still opens */
-function archMsg(d){ var a = archOf(d); return (s(a && a.note) || 'Archived') + ' — ' + nameOf(d) + ' is in the job\u2019s Google Drive folder (♻ Restore on the job puts it back).'; }
+function qarDay(){ try { var o = {}; new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()).forEach(function(p){ o[p.type] = p.value; }); return o.year + '-' + o.month + '-' + o.day; } catch (e) { return new Date().toISOString().slice(0, 10); } }
+function qarOf(d){ try { var Q = W.GCQArchive; if (!Q || !d || !d.qArchive) return null; var t = qarDay(); return Q.stubState(d, t) === 'removed' ? { note: Q.stubLabel(d, t), qar: true } : null; } catch (e) { return null; } }   /* patch QARCHIVE: the file is in the quarter's ZIP on the company computer */
+function archOf(d){ return (d && d.fileArchive && typeof d.fileArchive === 'object' && !d.fileArchive.kept ? d.fileArchive : null) || qarOf(d); }   /* patch JOBARCHIVE: in Google Drive (jobarchive-ui.js); a portal paper (kept) still opens */
+function archMsg(d){ var a = archOf(d); if (a && a.qar) return a.note + ' — an Admin can put it back (Restore file on the job, or ⚙ Admin → 🗄 Quarterly archive).'; return (s(a && a.note) || 'Archived') + ' — ' + nameOf(d) + ' is in the job\u2019s Google Drive folder (♻ Restore on the job puts it back).'; }
 function stateOf(d){ if (archOf(d)) return 'archived'; var r = resolve(d); if (r.kind === 'none') return 'missing'; if (r.kind !== 'ref') return 'ok'; return CHK.get(r.value) || 'unknown'; }
 function isMissing(d){ return stateOf(d) === 'missing'; }
 function setState(ref, st){ var was = CHK.get(ref); CHK.set(ref, st); if (st === 'missing' && was !== 'missing') STATS.missing++; SIG = ''; }

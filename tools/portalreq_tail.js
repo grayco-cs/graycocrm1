@@ -68,7 +68,7 @@ function blockHtml(id){
   arr(r.replies).forEach(function(x){ row('Reply', x.text + '  (' + x.by + ', ' + ({ shown: 'in their portal', scheduled: '7:00 AM', waiting: 'waiting on approval', rejected: 'not approved' }[x.state] || x.state) + ')'); });
   if (r.coId) row('Change order', s(r.coNum) || r.coId);
   h += '</dl>';
-  if (arr(r.files).length) h += '<div class="gcpr-files">' + r.files.map(function(f){ var img = /^image\//.test(s(f.type)); return f.url ? '<a href="' + esc(f.url) + '" target="_blank" rel="noopener" title="' + esc(f.name) + '">' + (img ? '<img src="' + esc(f.url) + '" alt="' + esc(f.name) + '" loading="lazy">' : '<span class="pdf">📄 ' + esc(f.name) + '</span>') + '</a>' : '<span>' + esc(f.name) + '</span>'; }).join('') + '</div>';
+  if (arr(r.files).length) h += '<div class="gcpr-files">' + r.files.map(function(f){ var img = /^image\//.test(s(f.type)); return f.url ? '<a href="' + esc(f.url) + '" target="_blank" rel="noopener" title="' + esc(f.name) + '">' + (img ? '<img src="' + esc(f.url) + '" alt="' + esc(f.name) + '" loading="lazy">' : '<span class="pdf">📄 ' + esc(f.name) + '</span>') + '</a>' : (window.GCOpen ? window.GCOpen.link(f, '📄 ' + s(f.name)) : '<span>' + esc(f.name) + '</span>'); }).join('')   /* patch OPENPDF */ + '</div>';
   h += '<div class="gcpr-bs">' + (r.kind === 'change' ? '<button type="button" class="co" data-gcpr="co">🔁 Make a change order</button>' : '') + '<button type="button" class="rp" data-gcpr="reply">💬 Reply</button><button type="button" class="dc" data-gcpr="decline">✖ Decline with note</button></div>';
   if (OPEN[id]) {
     var dec = OPEN[id] === 'decline';

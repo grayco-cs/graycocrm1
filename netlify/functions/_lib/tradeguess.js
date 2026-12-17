@@ -15,14 +15,16 @@
 const zlib = require('zlib');
 function s(v){ return v == null ? '' : String(v); }
 const TRADES = [
+  ['metal stair|steel stair|pan stair|egress stair|spiral stair|stair ?stringer|stair ?rail|\\bstairs?\\b', 'Metal stairs'],   /* patch METALSTAIRS (owner 12/17) */
   ['pre-?engineered|metal building|steel building|\\bpemb\\b', 'Metal buildings (pre-engineered)'], ['\\beifs\\b|stucco|dryvit|exterior insulation and finish', 'EIFS & stucco'],   /* patch ESTFIX5 */
   ['septic|on-?site (?:waste ?water|sewage)|drain ?field|leach (?:field|line)|field lines|aerobic treatment|perc(?:olation)? test', 'Septic'],   /* patch OWNERANS: Septic is its own trade (owner 12/15) */
   ['paving|asphalt|parking lot', 'Paving & asphalt'], ['site ?work|sitework|site prep|grading|earthwork|excavat|erosion|civil', 'Sitework'], ['concrete|flatwork|foundation|footing|slab', 'Concrete'], ['framing|carpentry|rough carp', 'Framing'],
-  ['roof', 'Roofing'], ['drywall|sheetrock|gypsum', 'Drywall'], ['electric', 'Electrical'], ['plumb', 'Plumbing'], ['hvac|mechanical|heating|air condition|ductwork', 'HVAC'],
-  ['paint|coating', 'Paint'], ['tile', 'Tile'], ['flooring|floor finish|floor cover|carpet|\\blvp\\b|vinyl plank|\\bvct\\b', 'Flooring'], ['ceiling|\\bact\\b|acoustical', 'Ceilings'], ['demo(lition)?\\b|tear ?out', 'Demolition'],
+  ['roof', 'Roofing'], ['drywall|sheetrock|gypsum', 'Drywall'], ['electric|power (?:and lighting )?plan|power riser|lighting', 'Electrical'], ['plumb', 'Plumbing'], ['hvac|mechanical|heating|air condition|ductwork', 'HVAC'],
+  ['paint|coating', 'Paint'], ['\\btil(?:e|ing)\\b', 'Tile'], ['flooring|floor finish|floor cover|carpet|\\blvp\\b|vinyl plank|\\bvct\\b', 'Flooring'], ['ceiling|\\bact\\b|acoustical', 'Ceilings'], ['demo(lition)?\\b|tear ?out', 'Demolition'],
   ['insulat', 'Insulation'], ['masonry|brick|\\bcmu\\b|stone', 'Masonry'], ['door|hardware|window|glaz|storefront', 'Windows & Doors'], ['cabinet|millwork|countertop|casework', 'Cabinets'],
-  ['landscap|irrigation', 'Landscaping'], ['fire ?sprinkler|fire protection|fire suppression', 'Fire protection'], ['siding|soffit|fascia', 'Siding'], ['gutter', 'Gutters'],
+  ['landscap|irrigation', 'Landscaping'], ['fire ?sprinkler|sprinkler (?:system|head|piping)|wet-?pipe|fire protection|fire suppression', 'Fire protection'], ['siding|soffit|fascia', 'Siding'], ['gutter', 'Gutters'],
   ['mitigat|water damage|drying', 'Mitigation'], ['asbestos|abatement|\\blead\\b|mold remed', 'Abatement'], ['clean', 'Cleaning']];
+/* patch SCOPEACC: "lighting", "power plan", "sprinkler system", "tiling" name their trades (the spec book / title-only benchmark sets) */
 /* CSI MasterFormat divisions → bid trades */
 const CSI = { '02': ['Demolition'], '03': ['Concrete'], '04': ['Masonry'], '06': ['Framing', 'Cabinets'], '07': ['Roofing', 'Insulation', 'Siding'], '08': ['Windows & Doors'],
   '09': ['Drywall', 'Paint', 'Flooring', 'Tile', 'Ceilings'], '12': ['Cabinets'], '21': ['Fire protection'], '22': ['Plumbing'], '23': ['HVAC'], '26': ['Electrical'], '27': ['Electrical'],

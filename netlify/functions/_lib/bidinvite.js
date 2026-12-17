@@ -61,9 +61,9 @@ async function sendMail(to, m, o){
       send: function(t2, sj, h){ return trade(() => SP().sendMail(t2, sj, h)); } });
     ok = !!r && r.mail === 'sent';
   } catch (e) { ok = false; }
-  if (inv && r && r.mail === 'queued' && r.sendsAt) { inv.sendsAt = r.sendsAt; inv.mailQueuedAt = new Date().toISOString(); delete inv.mailCancelled; }
-  else if (inv && ok) delete inv.sendsAt;
-  if (o.result && typeof o.result === 'object') Object.assign(o.result, { mail: r ? r.mail : 'failed', sendsAt: r && r.mail === 'queued' ? s(r.sendsAt) : '' });
+  if (inv && r && r.mail === 'queued' && r.sendsAt) { inv.sendsAt = r.sendsAt; inv.mailQueuedAt = new Date().toISOString(); delete inv.mailCancelled; if (r.held === 'grouped') inv.sendsWhy = 'grouped'; else delete inv.sendsWhy; }   /* + BIDPATH SUB3 */
+  else if (inv && ok) { delete inv.sendsAt; delete inv.sendsWhy; }
+  if (o.result && typeof o.result === 'object') Object.assign(o.result, { mail: r ? r.mail : 'failed', sendsAt: r && r.mail === 'queued' ? s(r.sendsAt) : '', held: r && r.held || '' });
   return ok;
 }
 /* the words for a held invite ("⏰ Sends 7:00 AM") — Central time */

@@ -262,15 +262,19 @@ function gcHtml(gc){
 /* 📝 draft scopes */
 function linesOut(L){ return arr(L).map(function(x){ return s(x.text) + (s(x.ref) ? ' (' + s(x.ref) + ')' : ''); }).join('\n'); }
 function linesIn(t){ return s(t).split('\n').map(function(l){ l = s(l); if (!l) return null; var m = /^(.*?)\s*\(([^()]{1,80})\)\s*$/.exec(l); return m ? { text: m[1], ref: m[2] } : { text: l, ref: '' }; }).filter(Boolean); }
+/* patch SCOPEACC: the finder's % per trade (the evidence tier's hit rate on the labelled benchmark — scopeacc-core.js) + why */
+function saPill(d){ if (typeof d.conf !== 'number') return ''; return ' <span class="pill ' + (d.conf >= 90 ? 'grn' : d.conf >= 60 ? 'yel' : 'red') + '" title="' + esc(s(d.confRule) + (d.confBasis ? ' — ' + d.confBasis : '')) + '">' + d.conf + '% · ' + esc(d.confLabel) + '</span>'
+  + (d.review ? ' <span class="pill gry">' + (d.review.decision === 'keep' ? '✅ kept' : d.review.decision === 'no' ? '✖ not in scope' : '✏️ renamed') + '</span>' : d.question ? ' <span class="pill red">⚠ question</span>' : ''); }
+function saWhy(d){ return s(d.confWhy) ? '<div class="sm src" style="margin:-2px 0 6px">' + esc(d.confWhy) + '</div>' : ''; }
 function drawScopes(v){
   var ps = obj(v.ps), D2 = arr(ST.drafts), run = obj(ps.run);
   var top = '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><div><h2>📝 Draft scopes per trade</h2><div class="mut sm">Status: <b>' + esc(ps.status === 'published' ? 'published to the bid site' : ps.status === 'running' ? 'reading the plans…' : ps.status === 'error' ? 'error — ' + s(ps.why) : D2.length ? 'DRAFT — subs see nothing until you publish' : 'not built yet') + '</b>'
     + (run.pages ? ' · read ' + (Array.isArray(run.files) ? run.files.length : num(run.files)) + ' file(s), ' + run.pages + ' pages' + (run.capped ? ' (capped)' : '') : '') + '</div><div class="sm">🔵 stated on the plans · 🟡 measured / worked out — check · blank = not stated (no number)</div></div>'
-    + '<div><button type="button" class="btn p" data-psc="build">📐 Build scopes from plans</button>' + (D2.length ? '<button type="button" class="btn" data-psc="save">💾 Save draft</button><button type="button" class="btn p" data-psc="publish">📢 Publish to bid site</button>' : '') + '</div></div></div>';
+    + '<div>' + (D2.length ? '<button type="button" class="btn p" data-psc="sareview" title="Lowest % first — keep / not in scope / rename in one tap">✅ Review scopes</button>' : '') + '<button type="button" class="btn' + (D2.length ? '' : ' p') + '" data-psc="build">📐 Build scopes from plans</button>' + (D2.length ? '<button type="button" class="btn" data-psc="save">💾 Save draft</button><button type="button" class="btn p" data-psc="publish">📢 Publish to bid site</button>' : '') + '</div></div></div>';
   return top + D2.map(function(d, i){
     var counts = arr(d.counts).map(function(c){ return '<tr><td>' + esc(c.item) + '</td><td>' + (c.qty != null ? confBadge(c.conf) + ' ' + esc(c.qty) + ' ' + esc(c.unit) : '<span class="mut">not stated</span>') + '</td><td class="src">' + esc(c.source) + '</td></tr>'; }).join('');
-    return '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><h2>' + esc(d.trade) + (d.selfPerform ? ' <span class="pill gold" title="Staff only — subs never see this">🏠 We also self-perform</span>' : '') + (d.status === 'published' ? ' <span class="pill grn">published</span>' : ' <span class="pill gry">draft</span>') + '</h2>'
-      + '<label class="sm"><input type="checkbox" data-psc-skip="' + i + '"' + (d.skip ? '' : ' checked') + '> post this trade</label></div>'
+    return '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><h2>' + esc(d.trade) + saPill(d) + (d.selfPerform ? ' <span class="pill gold" title="Staff only — subs never see this">🏠 We also self-perform</span>' : '') + (d.status === 'published' ? ' <span class="pill grn">published</span>' : ' <span class="pill gry">draft</span>') + '</h2>'
+      + '<label class="sm"><input type="checkbox" data-psc-skip="' + i + '"' + (d.skip ? '' : ' checked') + '> post this trade</label></div>' + saWhy(d)
       + '<div class="grid"><div><b>Includes</b> <span class="sm mut">(one per line; “(A-601)” = sheet ref)</span><textarea data-psc-f="inclusions" data-i="' + i + '" aria-label="Includes">' + esc(linesOut(d.inclusions)) + '</textarea></div>'
       + '<div><b>Excluded / by others</b><textarea data-psc-f="exclusions" data-i="' + i + '" aria-label="Excludes">' + esc(linesOut(d.exclusions)) + '</textarea></div></div>'
       + '<div style="margin-top:8px"><b>Stated counts</b>' + (counts ? '<table class="sm"><tbody>' + counts + '</tbody></table>' : ' <span class="mut sm">none stated on the plans</span>') + '</div>'
@@ -343,6 +347,8 @@ function onClick(e){
   if (a === 'x') return close();
   if (a === 'tab') { if (ST.tab === 'scopes') grabDrafts(); ST.tab = b.getAttribute('data-t'); return draw(); }
   if (a === 'reload') return load();
+  if (a === 'sareview') { grabDrafts(); if (!W._gcScopeReview) return toast('The review is still loading — try again.', true);   /* patch SCOPEACC */
+    return W._gcScopeReview.open(ST.jobId, { drafts: ST.dirty ? ST.drafts : null, title: s(obj(obj(ST.v).job).title), onDone: function(){ ST.dirty = false; load(); } }); }
   if (a === 'edit') { ST.edit = !ST.edit; return draw(); }
   if (a === '3d') return open3d();
   if (a === 'compare') { try { if (W._gcSys && W._gcSys.bp && W._gcSys.bp.bids) { close(); return W._gcSys.bp.bids(ST.jobId || b.getAttribute('data-job')); } } catch (x) { warn(x); } return toast('Open 📊 Bids on the bid job to compare side by side.'); }

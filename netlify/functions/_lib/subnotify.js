@@ -102,6 +102,30 @@ function nextOpen(ms, set){
   return CQ.atCentral(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), to);
 }
 
+/* ── patch BIDPATH SUB3 (owner 12/16: "Emails to subs only go 3 a day — if I have to group notifications together then do that, but max 3
+   a day"). At most DAY_MAX (3) e-mails to one sub address per Central day, every kind together (invites, awards, updates / addenda,
+   messages, bid confirmations, reminders — through send() here, and every other sub e-mail through mailguard's gateMail below):
+     · the first NOW_MAX (2) go at once;
+     · after that every notice waits in the queue (never dropped, kept in order, identical ones once) and goes in ONE grouped e-mail
+       (a list of everything, with links) in slot 3 — at GROUP_HOUR (4 PM Central; the hourly run), or at once when a notice comes in
+       after 4 PM, before the 6 PM – 7 AM hold; whatever comes after the 3rd goes in tomorrow's 7 AM group (it then counts for that day);
+     · staff's "Send now" (admins) counts too: with 3 already gone it says it goes in tomorrow's group.
+   Sign-in / reset / verify CODES are not notices: never counted, never held (CODE_KINDS; mailguard's own code check). ── */
+const DAY_MAX = 3, NOW_MAX = 2, GROUP_HOUR = 16;
+const CODE_KINDS = { password_reset: 1, signup_confirm: 1, signin_code: 1, team_join: 1 };
+const slotAls = new (require('async_hooks').AsyncLocalStorage)();
+function withSlot(fn, group){ return slotAls.run({ slot: true, group: !!group }, fn); }   /* this send already took its slot — mailguard does not count it again */
+function inSlot(){ try { const b = slotAls.getStore(); return !!(b && b.slot); } catch (e) { return false; } }
+function inGroup(){ try { const b = slotAls.getStore(); return !!(b && b.group); } catch (e) { return false; } }   /* a grouped e-mail: its items were deduped in the queue — not the 10-min repeat check */
+function groupDue(ms, set){ return !quiet(ms, set) && hourC(ms) >= GROUP_HOUR; }
+/* when today's grouped e-mail goes: 4 PM Central; after 4 PM → now; in the 6 PM – 7 AM hold → the next 7 AM */
+function groupTime(ms, set){
+  if (quiet(ms, set)) return nextOpen(ms, set);
+  if (hourC(ms) >= GROUP_HOUR) return ms;
+  const CQ = require('./custquiet.js'), p = CQ.parts(ms); return CQ.atCentral(p.y, p.mo, p.d, GROUP_HOUR);
+}
+function codeSend(fn){ try { return require('./mailguard.js').codeSend(fn); } catch (e) { return fn(); } }
+
 /* ── the rule ── */
 function num(v){ const n = Number(v); return v === '' || v == null || !isFinite(n) ? null : n; }
 function hoursTo(ctx, ms){ const h = num(ctx.hoursLeft); if (h != null) return h; const t = Date.parse(s(ctx.dueAt || ctx.workAt)); return isFinite(t) ? (t - ms) / 3600e3 : null; }
@@ -153,8 +177,8 @@ const D = {
   markInvite: async function(id, patch){
     const H = HUB(), r = await H.getRow('invites', id); if (!r || !r.data) return false;
     const d = Object.assign({}, r.data);
-    if (patch.sendsAt) { d.sendsAt = patch.sendsAt; d.mailQueuedAt = patch.at; delete d.mailCancelled; }
-    if (patch.mailedAt) { d.mailedAt = patch.mailedAt; d.mailedHow = patch.how || 'morning'; delete d.sendsAt; }
+    if (patch.sendsAt) { d.sendsAt = patch.sendsAt; d.mailQueuedAt = patch.at; delete d.mailCancelled; if (patch.why) d.sendsWhy = patch.why; }   /* + BIDPATH SUB3: 'grouped' */
+    if (patch.mailedAt) { d.mailedAt = patch.mailedAt; d.mailedHow = patch.how || 'morning'; delete d.sendsAt; delete d.sendsWhy; }
     if (patch.textedAt) { d.textedAt = patch.textedAt; delete d.sendsAt; }
     if (patch.cancelled) { d.mailCancelled = { at: patch.at, why: patch.cancelled }; delete d.sendsAt; }
     await H.upsertRows([H.rowFor('invites', d)], 'sub notices'); return true;
@@ -218,7 +242,7 @@ async function send(n){
      a required kind (sign-in / reset, lien waiver, payment problem, paper expired) is locked on auto; the sub cap (2 a day) below */
   let pm = 'auto', ST = null, sset = null;
   if (!trans) { try { ST = require('./stafftext.js'); sset = await ST.settings(); pm = ST.subMode(sset, kind); } catch (e) { pm = 'auto'; ST = null; } }
-  const capOn = !!(ST && !ST.noCap(ST.subRow(kind)) && !n.now);   /* a person's own send (an invite, a message, Send now) is never capped */
+  const capOn = !!(ST && !ST.noCap(ST.subRow(kind)) && !n.now);   /* a person's own send (an invite, a message, Send now) is never capped — texts only now (BIDPATH SUB3: an e-mail over the limit is grouped, never dropped to the portal) */
   out.mode = pm;
   if (pm === 'off') { out.why = 'off in 📱 Texts & e-mails — no e-mail / text (their portal list still shows it)'; pm = 'bell'; out.mode = 'off'; }   /* a sub's portal is their own inbox, not outreach */
   /* patch INVITEHOLD: what a held item carries (the invite / bid job it is for — checked again before it goes) */
@@ -249,21 +273,28 @@ async function send(n){
   if (emails.length && subject && html) {
     if (!mailWant) out.mail = 'portal';
     else if (trans) {
-      let ok = false; try { ok = !!(await SR.within(mctx, function(){ return (n.send || D.sendMail)(emails.length === 1 ? emails[0] : emails, subject, html); })); } catch (e) { ok = false; }
+      const go = function(){ return SR.within(mctx, function(){ return (n.send || D.sendMail)(emails.length === 1 ? emails[0] : emails, subject, html); }); };
+      let ok = false; try { ok = !!(await (CODE_KINDS[kind] ? codeSend(go) : go())); } catch (e) { ok = false; }   /* patch BIDPATH SUB3: a code never counts */
       out.mail = ok ? 'sent' : 'failed';
     } else {
-      const res = [];
+      const res = [], groupNow = [];
       for (const e of emails) {
         const item = Object.assign({ id: 'q_' + hid(kind + '|' + e + '|' + subject + '|' + s(n.ref)), ch: 'mail', key: e, kind: kind, subject: subject, html: html.slice(0, 60000), title: title, body: body, link: s(n.link), at: new Date(t).toISOString(), lang: s(n.lang) }, held);
         /* quiet hours hold texts only — an urgent e-mail goes at once (the owner: "6 PM – 7 AM: no texts") */
         /* patch INVITEHOLD: … except a bid-site notice: its e-mail waits for 7:00 AM too (owner 12/10) */
         if (bidHold || (n.merge && s(n.ref))) { res.push(await enqueue(Object.assign({}, item, { sendsAt: out.sendsAt, why: 'quiet' }), !!n.merge) ? 'queued' : 'failed'); continue; }   /* patch INVONCE: n.merge = the invite is still waiting → the same message, re-written */
-        if (capOn && !(await ST.claimAud('sub', e, sset)).ok) { res.push('portal'); out.capped = true; continue; }   /* QUIETTEXT step B: over the sub's daily cap → portal only */
-        if (!(await claim('mail', e, set.cap, today))) { res.push(await enqueue(item) ? 'queued' : 'failed'); continue; }
-        let ok = false; try { ok = !!(await SR.within(mctx, function(){ return (n.send || D.sendMail)(e, subject, html); })); } catch (x) { ok = false; }
+        /* patch BIDPATH SUB3: slots 1–2 go now; then the notice waits for the grouped e-mail (slot 3) — an award click counts too */
+        if (!(await claim('mail', e, NOW_MAX, today))) {
+          const ga = new Date(groupTime(t, set)).toISOString();
+          res.push(await enqueue(Object.assign({}, item, { why: 'grouped', grouped: true, sendsAt: ga })) ? 'queued' : 'failed');
+          out.held = out.held || 'grouped'; out.groupAt = ga; if (groupDue(t, set)) groupNow.push(res.length - 1); continue;
+        }
+        let ok = false; try { ok = !!(await withSlot(function(){ return SR.within(mctx, function(){ return (n.send || D.sendMail)(e, subject, html); }); })); } catch (x) { ok = false; }
         if (!ok) await unclaim('mail', e, today);
         res.push(ok ? 'sent' : 'failed');
       }
+      for (const i of groupNow) { const r = await flushAddr(emails[i], 'group'); if (r.sent) { res[i] = 'sent'; out.grouped = true; } else if (r.full) out.groupAt = await resched([{ id: 'q_' + hid(kind + '|' + emails[i] + '|' + subject + '|' + s(n.ref)) }], t, set); }   /* 3 gone today → tomorrow's 7 AM group */   /* after 4 PM: the group goes at once */
+      if (res.indexOf('queued') < 0 && out.held === 'grouped') { delete out.held; delete out.groupAt; }
       out.mail = res.indexOf('sent') > -1 ? 'sent' : res.indexOf('queued') > -1 ? 'queued' : res.length && res.every(function(x){ return x === 'portal'; }) ? 'portal' : 'failed';
       out.each = res;
     }
@@ -284,7 +315,9 @@ async function send(n){
     }
   }
   if (out.mail !== 'queued' && out.text !== 'queued') delete out.sendsAt;   /* patch INVITEHOLD */
+  else if (out.held === 'grouped' && out.groupAt) out.sendsAt = out.groupAt;   /* patch BIDPATH SUB3 */
   else if (bidHold) out.held = 'quiet';
+  else if (!out.held && out.text === 'queued' && quiet(t, set)) out.held = 'quiet';
   return out;
 }
 /* the old sendMail answer: true when an e-mail went out now */
@@ -302,6 +335,7 @@ function bundle(items){
   const subject = (es ? 'GrayCo: ' + items.length + ' novedades para usted' : 'GrayCo: ' + items.length + ' updates for you');
   const lines = items.map(function(x){ return '<b>' + D.esc(x.title || x.subject) + '</b>' + (x.body ? '<br>' + D.esc(clip(x.body, 400)).replace(/\n/g, '<br>') : '') + (/^https:\/\//.test(s(x.link)) ? '<br><a href="' + D.esc(x.link) + '">' + (es ? 'Abrir' : 'Open') + '</a>' : ''); });
   lines.push(es ? 'Todo está también en su portal.' : 'Everything is in your portal too.');
+  if (items.some(function(x){ return x.grouped; })) lines.unshift(es ? 'Para no llenar su correo, GrayCo junta sus avisos: como máximo 3 correos al día. Aquí está todo lo demás, en orden:' : 'To keep your inbox light, GrayCo groups its notices — at most 3 e-mails a day. Here is everything else, in order:');   /* patch BIDPATH SUB3 */
   return { subject: subject, html: D.mailHtml(es ? 'Novedades de GrayCo' : 'Updates from GrayCo', lines, { href: D.bidsUrl() + '/', label: es ? 'Abrir mi portal' : 'Open my portal' }) };
 }
 /* ── patch INVITEHOLD: a held item is checked before it goes, marked "sending" while it goes (never twice), then taken off ── */
@@ -381,11 +415,13 @@ async function flush(opts){
   const tag = 'f' + t.toString(36) + Math.random().toString(36).slice(2, 6);
   for (const g of Object.keys(groups)) {
     const ch = groups[g][0].ch, key = groups[g][0].key, cch = ch === 'text' ? 'text' : 'mail';
-    if (!(await claim(cch, key, set.cap, today))) { out.waiting += groups[g].length; continue; }
+    /* patch BIDPATH SUB3: a grouped e-mail goes at 4 PM (or the next morning for yesterday's); quiet-hour holds go at 7 AM as before */
+    if (cch === 'mail' && !groups[g].some(function(x){ return !x.grouped || groupDue(t, set) || dayC(Date.parse(s(x.at)) || t) < today; })) { out.waiting += groups[g].length; continue; }
+    if (!(await claim(cch, key, cch === 'mail' ? DAY_MAX : set.cap, today))) { out.waiting += groups[g].length; if (cch === 'mail') await resched(groups[g], t, set); continue; }
     const ids = {}; groups[g].forEach(function(x){ ids[x.id] = 1; });
     const mine = await take(function(x){ return !!ids[x.id]; }, tag);
     if (!mine.length) { await unclaim(cch, key, today); continue; }   /* another run / "Send now" has them */
-    const r = await sendGroup(mine, 'morning');
+    const r = cch === 'mail' ? await withSlot(function(){ return sendGroup(mine, 'morning'); }, true) : await sendGroup(mine, 'morning');
     out.cancelled += r.cancelled.length;
     if (r.nothing || !r.ok) await unclaim(cch, key, today);
     if (!r.nothing && !r.ok) out.failed++;
@@ -396,6 +432,41 @@ async function flush(opts){
   }
   return out;
 }
+/* ── patch BIDPATH SUB3: the grouped e-mail for one sub address now (slot 3 — or tomorrow's first) ── */
+const FULL_SAY = 'This sub already had 3 GrayCo e-mails today (the 3-a-day limit) — it goes in tomorrow\'s grouped e-mail at 7:00 AM.';
+async function resched(items, t, set){
+  const at = new Date(nextOpen(t, set)).toISOString(), ids = {}; items.forEach(function(x){ ids[x.id] = 1; });
+  try { await D.cas(function(v){ const st = load(v); let ch = false; st.q.forEach(function(x){ if (ids[x.id] && x.sendsAt !== at) { x.sendsAt = at; ch = true; } }); return ch ? st : undefined; }); } catch (e) {}
+  await stampInvites(items.filter(function(x){ return s(x.inviteId); }), function(){ return { sendsAt: at, why: 'grouped' }; });
+  return at;
+}
+async function flushAddr(e, how){
+  e = low(e); const t = D.now(), today = dayC(t), set = await settings();
+  if (!(await claim('mail', e, DAY_MAX, today))) return { sent: false, full: true };
+  const mine = await take(function(x){ return x.ch === 'mail' && x.key === e; }, 'g' + t.toString(36) + Math.random().toString(36).slice(2, 6));
+  if (!mine.length) { await unclaim('mail', e, today); return { sent: false }; }
+  const r = await withSlot(function(){ return sendGroup(mine, how || 'group'); }, true);
+  if (r.nothing || !r.ok) await unclaim('mail', e, today);
+  await finish(r.sent.concat(r.cancelled), r.back || [], logLine(t, 'mail', r, how || 'group'));
+  if (r.sent.length) await stampInvites(r.sent, function(){ return { mailedAt: new Date(D.now()).toISOString(), how: 'group' }; });
+  if (r.cancelled.length) await stampInvites(r.cancelled, function(x){ return { cancelled: x.cancelled }; });
+  return { sent: !!(r.ok && !r.nothing), n: r.sent.length };
+}
+function linkOf(html){ const m = /href="(https:\/\/(?:[a-z0-9-]+\.)*grayco-cs\.com[^"]*)"/i.exec(s(html)) || /href="(https:\/\/[^"]+)"/i.exec(s(html)); return m ? m[1].replace(/&amp;/g, '&') : ''; }
+/* mailguard → every OTHER sub e-mail (not through send()): { go } | { queued, sendsAt } | { grouped (went in the group now) } */
+async function gateMail(e, msg){
+  e = low(e); msg = obj(msg);
+  if (inSlot() || !okEmail(e)) return { go: true };
+  const t = D.now(), today = dayC(t), set = await settings();
+  if (await claim('mail', e, NOW_MAX, today)) return { go: true };
+  const ga = new Date(groupTime(t, set)).toISOString(), html = s(msg.html || msg.text);
+  const item = { id: 'g_' + hid(e + '|' + s(msg.subject) + '|' + hid(html)), ch: 'mail', key: e, kind: 'other', subject: clip(msg.subject, 240), html: html.slice(0, 60000), title: clip(msg.subject, 200),
+    body: clip(plain(html), 600), link: linkOf(html), at: new Date(t).toISOString(), why: 'grouped', grouped: true, sendsAt: ga };
+  if (!(await enqueue(item))) return { go: true };   /* the queue cannot be written → it goes (never lost) */
+  if (groupDue(t, set)) { const r = await flushAddr(e, 'group'); if (r.sent) return { go: false, grouped: true }; if (r.full) { const at = await resched([item], t, set); return { go: false, queued: true, sendsAt: at }; } }
+  return { go: false, queued: true, sendsAt: ga };
+}
+
 /* patch INVITEHOLD: staff's "Send now" on a held invite (sel = { inviteId } | { ids: [...] }) — those items go now, once (no cap, no quiet:
    a person pressed it; a text still meets the 7 PM – 7 AM text hold of _lib/custquiet.js) */
 async function sendNow(sel){
@@ -407,6 +478,19 @@ async function sendNow(sel){
   const groups = {}; mine.forEach(function(x){ const k = s(x.ch) + '|' + s(x.key); (groups[k] = groups[k] || []).push(x); });
   const out = { ok: true, mailed: 0, texted: 0, cancelled: [], failed: 0 };
   for (const g of Object.keys(groups)) {
+    /* patch BIDPATH SUB3: Send now counts toward the 3 a day — with 3 already gone it waits for tomorrow's 7 AM group */
+    if (groups[g][0].ch !== 'text') {
+      const today = dayC(t);
+      if (!(await claim('mail', groups[g][0].key, DAY_MAX, today))) { await finish([], groups[g], null); await resched(groups[g], t, await settings()); out.full = true; out.ok = false; continue; }
+      const r0 = await withSlot(function(){ return sendGroup(groups[g], 'now'); }, true);
+      if (r0.nothing || !r0.ok) await unclaim('mail', groups[g][0].key, today);
+      if (!r0.nothing && !r0.ok) { out.failed++; out.ok = false; } else if (!r0.nothing && !r0.optedOut) out.mailed++;
+      r0.cancelled.forEach(function(x){ out.cancelled.push(x.cancelled); }); if (r0.held) out.held = (out.held || 0) + r0.held;
+      await finish(r0.sent.concat(r0.cancelled), r0.back || [], logLine(t, 'mail', r0, 'now'));
+      if (r0.sent.length) await stampInvites(r0.sent, function(){ return { mailedAt: new Date(D.now()).toISOString(), how: 'now' }; });
+      if (r0.cancelled.length) await stampInvites(r0.cancelled, function(x){ return { cancelled: x.cancelled }; });
+      continue;
+    }
     const r = await sendGroup(groups[g], 'now');
     if (!r.nothing && !r.ok) { out.failed++; out.ok = false; }
     else if (!r.nothing && !r.optedOut) { if (groups[g][0].ch === 'text') out.texted++; else out.mailed++; }
@@ -415,6 +499,7 @@ async function sendNow(sel){
     if (r.sent.length) await stampInvites(r.sent, function(x){ return x.ch === 'text' ? { textedAt: new Date(D.now()).toISOString() } : { mailedAt: new Date(D.now()).toISOString(), how: 'now' }; });
     if (r.cancelled.length) await stampInvites(r.cancelled, function(x){ return { cancelled: x.cancelled }; });
   }
+  if (out.full && !out.mailed && !out.texted) { out.error = FULL_SAY; return out; }   /* patch BIDPATH SUB3 */
   if (!out.mailed && !out.texted && out.held && !out.cancelled.length) { out.ok = false; out.error = 'Held: this sub is not approved in the portal yet — approve them first (or add them by hand as an approver).'; }
   else if (!out.mailed && !out.texted && out.cancelled.length) { out.ok = false; out.error = 'Not sent: ' + out.cancelled[0] + '.'; }
   else if (!out.ok) out.error = 'It did not go out — it waits for 7:00 AM.';
@@ -434,5 +519,6 @@ async function view(){
     waiting: st.q.length, lastSends: st.log.slice(-10).reverse() };
 }
 module.exports = { KEY, QKEY, KINDS, BY, TRANSACTIONAL, DEF, clean, quiet, dayC, hourC, urgent, why, settings, save, send, mail, handled, flush, bundle, view, _D: D,
+  DAY_MAX, NOW_MAX, GROUP_HOUR, CODE_KINDS, FULL_SAY, gateMail, flushAddr, withSlot, inSlot, inGroup, groupTime,   /* patch BIDPATH SUB3 */
   bidKind, nextOpen, addCheck, checkItem, sendNow, waiting,   /* patch INVITEHOLD */
   _reset: function(){ CACHE = null; ACC.clear(); } };

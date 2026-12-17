@@ -436,7 +436,7 @@ async function readJob(pid, o){
     var all = (await docsNow()).filter(function(d){ return docPid(d) === pid && isSchedDoc(d) && hasFile(d); });
     if (o.notes !== false) all = all.concat(notesOf(p));
     var V = srCurrent(all), led = lsJ();
-    V.older.forEach(function(x){ res.files.push({ file: docName(x.d), label: label(docName(x.d)), state: 'older', why: x.why, by: x.by ? docName(x.by) : '' }); });
+    V.older.forEach(function(x){ res.files.push({ file: docName(x.d), label: label(docName(x.d)), docId: s(x.d && x.d.id), state: 'older', why: x.why, by: x.by ? docName(x.by) : '' }); });
     for (var i = 0; i < V.current.length; i++) {
       var c = V.current[i], d = c.d, file = docName(d), key = pid + '|' + (s(d.id) || hash(file));
       if (o.only && o.only.indexOf(s(d.id)) < 0 && !o.force) continue;
@@ -455,7 +455,7 @@ async function readJob(pid, o){
           var A = apply(pid, c, { items: SK.key, draft: R.draft }, c.fam, famDocs);
           f.state = 'read'; f.n = SK.key.length; f.total = all0.length; f.draft = A.draft; f.firm = jobFirm(p); f.ids = A.recs.map(function(r){ return r.id; });
           f.items = SK.key; f.other = SK.other; f.rep = A.rep;
-          if (SK.other.length) { var ob = otherAll(); ob[pid] = { file: file, at: res.at, items: SK.other.slice(0, 200) }; otherSave(ob); }
+          if (SK.other.length) { var ob = otherAll(); ob[pid] = { file: file, docId: s(d.id), at: res.at, items: SK.other.slice(0, 200) }; otherSave(ob); }
         }
         led[key] = { ver: s(d.updatedAt || d.uploadedAt), at: res.at, n: f.n, state: f.state }; lsS(led);
       } catch (e) { warn(e); f.state = 'unreadable'; f.why = 'could not be opened (' + s(e && e.message || e).slice(0, 80) + ')'; ST8.errs.push(f.why); }
@@ -499,10 +499,12 @@ function css(){
 }
 function rowsFor(pid){ return sched().filter(function(r){ return r && r.source === 'schedread' && pidOf(r) === String(pid); }); }
 function stateOf(r){ return !live(r) ? 'a' : (r.scope === 'tentative' || r.tentative === true ? 't' : 'c'); }
+/* patch OPENPDF (owner 12/17: "anytime it says pdf … I can read and check things"): the paper's name opens it (window.GCOpen) */
+function fl(f, text){ var G = W.GCOpen; if (!G || !f) return esc(text); var d = s(f.docId) ? G.doc(f.docId) : null; return d ? G.link(d, text) : s(f.docId) ? '<a href="#" role="button" class="gcop-a" data-gcop-doc="' + esc(f.docId) + '">' + esc(text) + '</a>' : esc(text); }
 function fileLine(f){
-  if (f.state === 'older') return '<div class="fl" data-sr-file="older"><span class="mut">🗂 ' + esc(f.file) + ' — ' + esc(f.why) + (f.by ? ', ' + esc(f.by) + ' is read instead' : '') + ' (not read)</span></div>';
+  if (f.state === 'older') return '<div class="fl" data-sr-file="older"><span class="mut">🗂 ' + fl(f, f.file) + ' — ' + esc(f.why) + (f.by ? ', ' + esc(f.by) + ' is read instead' : '') + ' (not read)</span></div>';
   if (f.state !== 'read') {
-    return '<div class="fl" data-sr-file="' + esc(f.state) + '"><div class="hd">📄 ' + esc(f.label) + '</div><div class="mut">' + (f.why ? esc(f.why) : 'No dated schedule lines found in ' + esc(f.file) + ' — nothing added.') + '</div>' + unsureHtml(f.unsure) + '</div>';
+    return '<div class="fl" data-sr-file="' + esc(f.state) + '"><div class="hd">📄 ' + fl(f, f.label) + '</div><div class="mut">' + (f.why ? esc(f.why) : 'No dated schedule lines found in ' + fl(f, f.file) + ' — nothing added.') + '</div>' + unsureHtml(f.unsure) + '</div>';
   }
   var tail = [];
   if (f.added != null && f.added < f.n) tail.push((f.n - f.added) + ' on the Schedule already');
@@ -510,8 +512,8 @@ function fileLine(f){
   if (f.replaced) tail.push(f.replaced + ' date' + (f.replaced === 1 ? '' : 's') + ' from ' + esc((f.replacedFiles || []).join(', ')) + ' taken off (archived)');
   if (f.gone) tail.push(f.gone + ' no longer on the paper (archived)');
   if (f.kept && f.kept.length) tail.push(f.kept.length + ' kept because someone changed them');
-  return '<div class="fl" data-sr-file="read" data-sr-doc="' + esc(f.docId) + '"><div class="hd" data-sr-head>Found ' + f.n + ' key date' + (f.n === 1 ? '' : 's') + ' in ' + esc(f.label) + (f.firm ? ' → on the schedule (the job is active — firm)' : ' → added to Tentative') + (f.draft ? ' <span class="st t">draft / tentative paper</span>' : '') + '</div>' +
-    '<div class="mut">📄 From ' + esc(f.file) + ' · start, finish and inspections only' + (tail.length ? ' · ' + tail.join(' · ') : '') + '</div>' + unsureHtml(f.unsure) + otherHtml(f.other) + '</div>';
+  return '<div class="fl" data-sr-file="read" data-sr-doc="' + esc(f.docId) + '"><div class="hd" data-sr-head>Found ' + f.n + ' key date' + (f.n === 1 ? '' : 's') + ' in ' + fl(f, f.label) + (f.firm ? ' → on the schedule (the job is active — firm)' : ' → added to Tentative') + (f.draft ? ' <span class="st t">draft / tentative paper</span>' : '') + '</div>' +
+    '<div class="mut">📄 From ' + fl(f, f.file) + ' · start, finish and inspections only' + (tail.length ? ' · ' + tail.join(' · ') : '') + '</div>' + unsureHtml(f.unsure) + otherHtml(f.other) + '</div>';
 }
 function otherHtml(o){
   if (!o || !o.length) return '';
@@ -1061,7 +1063,7 @@ function sbRender(){
     h += '<div class="sbf" data-sb-one><input data-sb1="t" placeholder="What (e.g. Dumpster delivery)" style="flex:2 1 200px"><input type="date" data-sb1="a" title="Date"><span class="mut">to</span><input type="date" data-sb1="b" title="End (optional)"><select data-sb1="w">' + whoOptions(p, '') + '</select><button type="button" class="go" data-sb-save1>Add to schedule</button></div>';
   } else if (SB.mode === 'bulk' && firm) {
     withPhases(SB.rows);
-    h += '<div class="mut" style="margin:6px 0">' + (SB.pre && oth ? 'The job’s entries + ' + SB.pre + ' other activit' + (SB.pre === 1 ? 'y' : 'ies') + ' from 📄 ' + esc(oth.file) + ' (new rows) — ' : 'The whole job schedule — ') + 'change any cell, ✕ to remove (archived, never purged), ＋ Row to add, then save. ⏱ moves a row (and, if you want, everything after it).</div>' +
+    h += '<div class="mut" style="margin:6px 0">' + (SB.pre && oth ? 'The job’s entries + ' + SB.pre + ' other activit' + (SB.pre === 1 ? 'y' : 'ies') + ' from 📄 ' + fl(oth, oth.file) + ' (new rows) — ' : 'The whole job schedule — ') + 'change any cell, ✕ to remove (archived, never purged), ＋ Row to add, then save. ⏱ moves a row (and, if you want, everything after it).</div>' +
       '<div class="sbw"><table class="sbt" data-sb-bulk><tr><th>Activity</th><th>Start</th><th>End</th><th>Who</th><th>Phase</th><th></th></tr>' + SB.rows.map(function(r, i){
         var hol = isInsp(r.t) && holidayNear(r.a);
         return '<tr data-sb-row="' + i + '"' + (r.id ? ' data-sb-id="' + esc(r.id) + '"' : ' data-sb-new') + '><td><input data-sbr="t" value="' + esc(r.t) + '" placeholder="Activity">' + (r.tent ? '<div class="mut">📋 tentative</div>' : '') + (hol ? '<div class="hol" data-sb-hol>' + esc(HOL_NOTE(hol)) + '</div>' : '') + '</td><td><input type="date" data-sbr="a" value="' + esc(r.a) + '"></td><td><input type="date" data-sbr="b" value="' + esc(r.b) + '"></td><td><select data-sbr="w">' + whoOptions(p, r.w) + '</select></td>' +

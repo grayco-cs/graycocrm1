@@ -3,6 +3,7 @@
 //   GET                                → { settings:{key:bool}, row, held, log, admin, srv }   (any signed-in staff member; srv = patch SRVJOBS server runs)
 //   POST { set: { key: bool, … } }     → admins only: switch automations ON / OFF (gc_kv "gc_automations"; who / when kept
 //                                        in its _log, newest first, 200 kept)
+//   POST { op: 'paymatch_get' | 'paymatch_pick', id, invoiceId } → office / admin: the payment question's 3 choices; pick one or 'none' (patch CLOSEOUT2)
 //   POST { op: 'before' }              → admins only: "Turn on everything I had before" (every key ON)
 //   POST { op: 'defaults' }            → admins only: back to the defaults (safety / intake / sync / staff ON, the rest OFF)
 //   POST { op: 'held', key, n, sample } → any staff: the page records "held: would have done N" for a page automation
@@ -103,7 +104,7 @@ async function kvPut(key, value){
 }
 function view(row, held, who){
   const r = AUTO.parse(row);
-  return { ok: true, settings: AUTO.all(r), row: Object.keys(r).filter(function(k){ return k !== '_log'; }).reduce(function(o, k){ o[k] = r[k]; return o; }, {}),
+  return { ok: true, settings: AUTO.all(r), row: Object.keys(r).filter(function(k){ return k.charAt(0) !== '_'; }).reduce(function(o, k){ o[k] = r[k]; return o; }, {}),
     log: Array.isArray(r._log) ? r._log.slice(0, 50) : [], held: AUTO.parse(held), admin: require('./_lib/staff-role.js').isAdmin(who) };
 }
 
@@ -117,7 +118,8 @@ exports.handler = async function(event){
   if (!svcKey()) return J(500, { error: 'SUPABASE_SERVICE_KEY is not set on Netlify.' });
   if (event.httpMethod === 'GET') {
     try {
-      const v = view(await kvGet(AUTO.KEY), await kvGet(AUTO.HELD_KEY), who);
+      const row0 = AUTO.migrate(await kvGet(AUTO.KEY), new Date().toISOString()).row;   /* patch CLOSEOUT2b: shown as the one-time owner defaults will be (a read writes nothing; the sweep / the next save writes them once) */
+      const v = view(row0, await kvGet(AUTO.HELD_KEY), who);
       try { const L = await kvGet('gc_srvjobs'); v.srv = (L && L.ran && typeof L.ran === 'object') ? L.ran : {}; } catch (e) { v.srv = {}; }   /* patch SRVJOBS: when the server last ran each moved job */
       try { v.apply = await require('./_lib/srvapply.js').pending(); } catch (e) { v.apply = []; }   /* patch SRVJOBS: approved record changes for the page to apply */
       return J(200, v);
@@ -134,6 +136,13 @@ exports.handler = async function(event){
     catch (e) { return J(502, { ok: false, error: 'Could not reach the list just now.' }); }
   }
   /* the page's own held / ran records (any staff; counts only, never a switch) */
+  /* patch CLOSEOUT2: "💵 Which invoice is this payment for?" — the office / an admin sees the 3 choices and picks one (or None of these) */
+  if (body.op === 'paymatch_get' || body.op === 'paymatch_pick') {
+    if (!require('./_lib/staff-role.js').isOfficeOrAdmin(who)) return J(403, { ok: false, error: 'Only the office or an admin answers this.' });
+    const CO = require('./_lib/closeout2.js');
+    try { return J(200, body.op === 'paymatch_get' ? await CO.get(s(body.id)) : await CO.pick(s(body.id), s(body.invoiceId), who)); }
+    catch (e) { return J(502, { ok: false, error: 'Could not reach the list just now.' }); }
+  }
   if (body.op === 'held' || body.op === 'ran') {
     /* one { key, n, sample } or a batch: items [{ key, n, sample }] (held) / keys [key] (ran) */
     const items = body.op === 'held' ? (Array.isArray(body.items) ? body.items : [{ key: body.key, n: body.n, sample: body.sample }]) : (Array.isArray(body.keys) ? body.keys : [body.key]).map(function(k){ return { key: k }; });
@@ -199,7 +208,7 @@ exports.handler = async function(event){
     if (!Object.keys(changes).length) return J(400, { error: 'Send { set: { <automation>: true | false } }.' });
   } else return J(400, { error: 'Send { set: { … } }, { op: "before" } or { op: "defaults" }.' });
   try {
-    const row = AUTO.parse(await kvGet(AUTO.KEY)), held = AUTO.parse(await kvGet(AUTO.HELD_KEY));
+    const row = AUTO.migrate(await kvGet(AUTO.KEY), now).row, held = AUTO.parse(await kvGet(AUTO.HELD_KEY));   /* patch CLOSEOUT2b: the one-time pass first, so this person's change wins */
     const log = Array.isArray(row._log) ? row._log : [];
     let heldChanged = false;
     Object.keys(changes).forEach(function(k){

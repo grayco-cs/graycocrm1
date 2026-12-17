@@ -25,7 +25,7 @@ const SP = require('../../../storeprices-core.js');
 const CH = require('../../../choices-catalog.js');
 
 const DOC = 'gc_store_prices', CAT_KEY = CH.KEY;
-const KEYS = [DOC, 'priceEdits', 'customProducts', 'gc_price_hist'];
+const KEYS = [DOC, 'priceEdits', 'customProducts', 'gc_price_hist', 'gc_price_check'];   /* + PRICEUPD: the tracked list (read only) */
 const HIST_KEEP = 12, LOG_KEEP = 200;
 const GC_SB_DEFAULT_URL = 'https://ieeonhpfahmwwecizdut.supabase.co';
 
@@ -65,6 +65,9 @@ function blank(){ return { v: 1, items: {}, pending: null, history: [], accounts
 function docOf(v){ const d = Object.assign(blank(), obj(v)); d.items = obj(d.items); d.accounts = obj(d.accounts); d.log = arr(d.log); d.history = arr(d.history); return d; }
 function itemOf(doc, pid, name){ const it = doc.items[pid] = obj(doc.items[pid]); it.links = obj(it.links); it.prices = obj(it.prices); if (name && !it.name) it.name = s(name).slice(0, 160); return it; }
 function logIt(doc, e){ doc.log = [e].concat(arr(doc.log)).slice(0, LOG_KEEP); }
+
+/* patch PRICEUPD: the store-price keys of the 💲 Price check's tracked items (price-book id, else the item's own id) */
+function trackedKeys(v){ const out = {}; arr(obj(v).tracked).forEach(function(t){ if (t && t.removed !== true) { const k = s(t.pid) || s(t.id); if (k) out[k] = 1; } }); return out; }
 
 /* ── the Products side ── */
 function productsCtx(data, base){
@@ -134,6 +137,14 @@ async function checkOne(doc, ctx, pid, key, link, o, out){
   }
   if (!it.model && res.model) it.model = res.model;
   if (SP.isMsrp(key)) { e.prev = e.price || null; e.price = res.price; e.date = o.day; e.status = 'ok'; e.how = res.how; e.why = ''; out.msrp++; return; }
+  /* patch PRICEUPD: an item on the 💲 Price check's tracked list is only RECORDED here (source + date); its price-book price changes
+     only when a person accepts it on the Price check — never by itself, never through this month's approvals card */
+  if (o.tracked && o.tracked[pid]) {
+    if (!(Math.abs((e.price || 0) - res.price) < 0.005)) e.prev = e.price || null;
+    e.price = res.price; e.date = o.day; delete e.pendingPrice; delete e.pendingDate;
+    logIt(doc, { day: o.day, pid: pid, src: key, what: 'for 💲 Price check', nw: res.price, by: o.by });
+    out.check = (out.check || 0) + 1; return;
+  }
   const prod = productOf(ctx, pid);
   const old = e.price > 0 ? e.price : (prod ? prod.cost : 0);
   /* a newer receipt on the product: it stays the price; the store price is only kept as the fallback (nothing to approve) */
@@ -156,7 +167,7 @@ async function run(opts){
   const out = { ok: true, day: day, checked: 0, auto: 0, same: 0, review: 0, failed: 0, msrp: 0, card: null, skipped: '' };
   if (doc.paused && !opts.only && opts.scheduled) { out.skipped = 'paused by an admin'; return out; }
   const ctx = productsCtx(data, opts.base || require('./products-base.json'));
-  const o = { day: day, fetchPage: opts.fetchPage || fetchPageDefault, threshold: opts.threshold, review: [], by: s(opts.by) || 'monthly check' };
+  const o = { day: day, fetchPage: opts.fetchPage || fetchPageDefault, threshold: opts.threshold, review: [], by: s(opts.by) || 'monthly check', tracked: trackedKeys(data.gc_price_check) };
   const sleep = opts.sleep || sleepDefault;
   const jobs = [];
   Object.keys(doc.items).forEach(function(pid){

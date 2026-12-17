@@ -206,8 +206,14 @@ function payKey(k){ return PAY.filter(function(p){ return p[0] === s(k) && p[0] 
 var PREF = 'gc_pay_pref:', SP = { who: '', v: null, loaded: false };
 function meEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
 function meUser(){ var m = meEmail(); return m ? arr(C().users).filter(function(x){ return x && low(x.email) === m; })[0] || null : null; }
-function canPref(){ if (!meEmail()) return false; if (isAdmin()) return true; var r = ''; try { r = T() && T().roleOf ? T().roleOf(meUser() || {}) : ''; } catch (x) {} return ['owner', 'admin', 'estimator', 'office', 'pm'].indexOf(r) >= 0; }
-function prefOk(v){ if (!v || typeof v !== 'object') return null; var k = s(v.pay); if (!(payKey(k) || (k === 'custom' && num(v.days) >= 0))) return null; return { pay: k, days: k === 'custom' ? Math.max(0, Math.round(num(v.days))) : payKey(k)[2], final: v.final === 'completion' ? 'completion' : '', at: s(v.at) }; }
+function canOnComp(){ if (isAdmin()) return true; var r = ''; try { r = T() && T().roleOf ? T().roleOf(meUser() || {}) : ''; } catch (x) {} var r2 = ''; try { r2 = String((meUser() || {}).role || ''); } catch (x) {} return ['owner', 'admin', 'estimator', 'pm', 'apm'].indexOf(r) >= 0 || /project manager|\bapm\b|assistant p|estimat/i.test(r2); }   /* patch GCDOCS-PAYC: PMs / APMs / estimators / admins (by role) */
+function canPref(){ if (!meEmail()) return false; if (isAdmin()) return true; var r = ''; try { r = T() && T().roleOf ? T().roleOf(meUser() || {}) : ''; } catch (x) {} return ['owner', 'admin', 'estimator', 'office', 'pm', 'apm'].indexOf(r) >= 0 || /project manager|\bapm\b|assistant p|estimat/i.test(s((meUser() || {}).role)); }   /* patch PAYTERMS2: + APMs */
+/* patch PAYTERMS2 (owner 12/17): the record also keeps the person's terms (draw | oncomp = pay on completion) and due days (15 | 30, default 15) */
+function prefOk(v){ if (!v || typeof v !== 'object') return null; var k = s(v.pay), tm = v.terms === 'oncomp' ? 'oncomp' : (v.terms === 'draw' ? 'draw' : ''), du = num(v.due) === 30 ? 30 : 15; if (tm === 'oncomp') k = 'net' + du;
+  var okP = !!(payKey(k) || (k === 'custom' && num(v.days) >= 0)); if (!okP && !tm) return null;
+  return { pay: okP ? k : '', days: !okP ? 0 : k === 'custom' ? Math.max(0, Math.round(num(v.days))) : payKey(k)[2], final: tm === 'oncomp' || v.final === 'completion' ? 'completion' : '', terms: tm, due: du, at: s(v.at), by: s(v.by) }; }
+function prefFor(email){ email = low(email); if (!email) return Promise.resolve(null); return kvRead(PREF + email).then(function(v){ return prefOk(v); }, function(){ return null; }); }   /* patch PAYTERMS2 */
+function savePrefFor(email, v){ email = low(email); if (!email) return Promise.resolve(false); if (email === meEmail()) return savePref(v); var p = prefOk(v); if (!p || !isAdmin()) return Promise.resolve(false); p.at = nowIso(); p.by = meEmail(); return kvWrite(PREF + email, p); }   /* patch PAYTERMS2: an admin sets any staff member's default */
 function myPref(){ var m = meEmail(); if (!m) return null; if (SP.who !== m) { SP.who = m; SP.loaded = false; var c = lsGet('gc_pay_pref_me'); SP.v = c && c.who === m ? prefOk(c.v) : null; loadPref(); } return SP.v; }
 function loadPref(){ var m = meEmail(); if (!m) return Promise.resolve(null); return kvRead(PREF + m).then(function(v){ if (v !== undefined && meEmail() === m) { SP.v = prefOk(v); SP.loaded = true; lsSet('gc_pay_pref_me', { who: m, v: SP.v }); try { paint(); } catch (x) {} } return SP.v; }, function(){ return SP.v; }); }
 function savePref(v){
@@ -215,8 +221,8 @@ function savePref(v){
   p.at = nowIso(); p.by = m; SP.who = m; SP.v = p; lsSet('gc_pay_pref_me', { who: m, v: p });
   return kvWrite(PREF + m, p);
 }
-function prefLabel(p){ return p ? payLabel(p.pay, p.days) + (p.final === 'completion' ? ' · final payment on completion' : '') : ''; }
-function prefPay(p){ return p ? { key: p.pay, days: p.days, final: p.final, _fe: true, by: 'mine', at: nowIso() } : null; }
+function prefLabel(p){ if (!p) return ''; if (p.terms === 'oncomp') return '✅ Pay on completion — due in ' + (num(p.due) === 30 ? 30 : 15) + ' days'; return p.pay ? payLabel(p.pay, p.days) + (p.final === 'completion' ? ' · final payment on completion' : '') : '📅 Draw schedule (GrayCo terms)'; }   /* patch PAYTERMS2 */
+function prefPay(p){ return p && p.pay ? { key: p.pay, days: p.days, final: p.final, mode: p.terms === 'oncomp' ? 'oncomp' : '', _fe: true, by: 'mine', at: nowIso() } : null; }   /* patch PAYTERMS2: a terms-only record keeps GrayCo's payment terms */
 function isAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
 
 /* ── the job, the customer, the lines ── */
@@ -340,6 +346,7 @@ function apply(html, e, id){
   var P = st.pay, d = P.days;
   var sentence = d ? 'If Project is accepted our payment terms are a ' + P.label + ' Payment schedule.' : 'If Project is accepted our payment terms are: due on receipt.';
   if (P.final === 'completion') sentence += ' Final payment is due on completion.';   /* patch PROPFIX: a person's terms — the words only */
+  if (st.plan && st.plan.key === 'oncomp') sentence = 'Payment due in full upon completion' + (d ? ' — due within ' + d + ' days of the completion invoice (' + P.label + ').' : '.');   /* patch GCDOCS-PAYC */   /* patch PAYTERMS2: 15 / 30 days */
   var lateDiv = /<div class="small" style="margin-top:8px"><b>LATE PAYMENT:<\/b>[\s\S]*?<\/div>/;
   var lateHtml = late ? '<div class="small" style="margin-top:8px" data-pt-item="c_late"><b>LATE PAYMENT:</b> ' + esc(late.text.replace('within the specified 30-day period', d ? 'within the specified ' + d + '-day period' : 'by the due date')) + '</div>' : '';
   html = lateDiv.test(html) ? html.replace(lateDiv, lateHtml) : html;
@@ -350,7 +357,7 @@ function apply(html, e, id){
   else { var at = html.indexOf('<div class="sig">'); if (at < 0) at = html.search(/<\/body>/i); var add = (html.indexOf('payment terms are') < 0 ? payDiv : '') + cHtml + (lateDiv.test(html) ? '' : lateHtml); if (at >= 0) html = html.slice(0, at) + add + html.slice(at); }
   /* "don't say the project twice" (owner 12/4): the job's name is in the header block only — the page footer keeps the company */
   html = html.replace(/<div class="pfoot">([^<|]*?)\s*\|[^<]*<\/div>/, '<div class="pfoot">$1</div>');
-  html = licenseOnto(html, st.job);
+  html = licenseOnto(html, st.job || (W._gcStateLic ? W._gcStateLic.jobOfEst(e) : null));   /* patch STATELIC */
   /* the four signature lines stay together on one page (a print break split them) */
   if (html.indexOf('data-gc-pt-sigkeep') < 0) html = html.replace(/<\/head>/i, '<style data-gc-pt-sigkeep="1">.sig{page-break-inside:avoid;break-inside:avoid}</style></head>');   /* the license of the job's state (admin list), when entered */
   html = html.replace(/<body([^>]*)>/i, '<body$1 data-gc-pt="1" data-gc-pt-cust="' + esc(st.cust) + '" data-gc-pt-tpl="' + esc(st.key) + '">');
@@ -383,6 +390,9 @@ function jobHook(p, est, isNew){
       if (pl.rows) { p.drawPlan.rows = JSON.parse(JSON.stringify(pl.rows)); p.drawPlan.v = 2; }   /* patch PAYTERMS: the proposal's rows are the job's billing milestones */
       p.drawSchedule = pl.key === 'nc' ? 'inspections' : pl.key === 'c1040' ? '10/40/40/10' : pl.key === 'g25254010' ? '25/25/40/10' : pl.key === 'r203050' ? '20/30/50' : ''; }
     else if (p.drawPlan && s(p.drawPlan.from) === s(est.id) && !p.drawPlan._jobFe && !Object.keys(invoicedIds(p.id)).length) { var pl2 = state(Object.assign({}, est, { pid: p.id })).plan; if (pl2.key !== p.drawPlan.key || pl2.total !== p.drawPlan.total || JSON.stringify(pl2.rows || null) !== JSON.stringify(p.drawPlan.rows || null)) { p.drawPlan = Object.assign({}, p.drawPlan, { key: pl2.key, label: pl2.label, total: pl2.total, draws: pl2.draws, _fe: pl2.person, at: now, rows: pl2.rows ? JSON.parse(JSON.stringify(pl2.rows)) : undefined });   /* patch PAYTERMS: an invoiced plan is never re-drawn */ p.drawSchedule = pl2.key === 'c1040' ? '10/40/40/10' : pl2.key === 'r203050' ? '20/30/50' : ''; } }
+    if (p.drawPlan && p.drawPlan.key === 'oncomp' && W._gcBillCore && (!p.billing || !p.billing.setAt || (p.billing.source && p.billing.source.oncomp))) {   /* patch GCDOCS-PAYC: one final invoice at completion; a billing setup from the contract wins */
+      var bO = W._gcBillCore.clean({ method: 'lump', retainage: { work: 0 }, terms: { kind: P.days ? 'net' : 'receipt', days: P.days } }); bO.source = { oncomp: true, file: 'estimate ' + s(est.num || est.name || est.id), at: now, by: 'Pay on completion (estimate)' }; bO.setAt = now; bO.setBy = 'Pay on completion (estimate)';
+      p.billing = bO; p.retainagePct = 0; p.drawSchedule = ''; p.payOnCompletion = true; }
     if (isNew && kindOf(p, est) === 'insurance' && p.drawPlan && p.drawPlan.key === 'ins') { /* patch PAYTERMS: only when the proposal's plan is "as the carrier pays" */ p.drawMode = 'insurance'; p.drawSchedule = ''; p.drawNote = 'Draws follow the insurance claim: the carrier\'s payments as they are released (ACV, supplements, recoverable depreciation) plus the deductible — no fixed percentages.'; }
   } catch (x) { warn(x); }
   return p;
@@ -397,10 +407,11 @@ function ymd(d){ return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice
 function plus(day, n){ var m = /^(\d{4})-(\d\d)-(\d\d)/.exec(s(day)); var d = m ? new Date(+m[1], +m[2] - 1, +m[3], 12) : new Date(); d.setDate(d.getDate() + n); return ymd(d); }
 function stampInvoices(){
   if (typeof W._setInvoices !== 'function') return 0;
-  var ch = {};
+  var ch = {}, PX = null;   /*PORTLAG*/ /* the jobs indexed once per pass (the first job with the id, as proj()) */
   arr(C().invoices).forEach(function(iv){
     if (!iv || iv.termsStamp || iv.dueBy || low(iv.type) !== 'client' || /paid|void/i.test(s(iv.status))) return;
-    var p = proj(iv.pid); if (!p || p.payTermsDays == null || !s(p.payTermsAt)) return;
+    if (!PX) { PX = Object.create(null); arr(C().projects).forEach(function(q){ if (q) { var k = s(q.id); if (!(k in PX)) PX[k] = q; } }); }
+    var pk = s(iv.pid), p = pk && pk in PX ? PX[pk] : null; if (!p || p.payTermsDays == null || !s(p.payTermsAt)) return;
     var day = s(iv.date || iv.recvDate || iv.invDate || iv.createdAt).slice(0, 10); if (!day || day < s(p.payTermsAt).slice(0, 10)) return;
     var n = Math.max(0, Math.round(num(p.payTermsDays)));
     ch[iv.id] = { due: plus(day, n), dueDate: plus(day, n), payTerms: s(p.payTerms), payTermsLabel: s(p.payTermsLabel), termsStamp: 'job:' + s(p.payTerms) };
@@ -413,7 +424,7 @@ function stampInvoices(){
 
 /* ── the draw schedule (owner 12/4): picked from the job's kind and total; a person's pick stays; printed with $ and milestones ── */
 var MS = { mitstart: 'due at the start of work', mitdone: 'due when mitigation is complete', signing: 'due at signing / first day on site', pct50: 'at 50% complete', complete: 'at 100% / substantial completion', finished: 'when finished', punch: 'due Net 30 after final completion and the punch list are finished', carrier: 'as your insurance company releases each payment (initial / ACV, supplements, final / recoverable depreciation)' };
-var PLANS = { c1040: 'Commercial 10 / 40 / 40 / 10', g25254010: 'Commercial (GrayCo as GC) 25 / 25 / 40 / 10', r203050: '20 / 30 / 50', mit: 'Mitigation — $100 at the start, the balance when mitigation is complete', nc: 'New construction — 20% deposit, then a draw at each passed inspection', dep5050: '$100 deposit + 50 / 50', ins: 'Insurance — deductible, then as the carrier pays' };
+var PLANS = { oncomp: '💵 Pay on completion — 100% when the job is complete', /* patch GCDOCS-PAYC */ c1040: 'Commercial 10 / 40 / 40 / 10', g25254010: 'Commercial (GrayCo as GC) 25 / 25 / 40 / 10', r203050: '20 / 30 / 50', mit: 'Mitigation — $100 at the start, the balance when mitigation is complete', nc: 'New construction — 20% deposit, then a draw at each passed inspection', dep5050: '$100 deposit + 50 / 50', ins: 'Insurance — deductible, then as the carrier pays' };
 function drawCfg(){ var sv = S.saved || lsGet(LS) || {}, d = sv.draws && typeof sv.draws === 'object' ? sv.draws : {}; return { threshold: num(d.threshold) > 0 ? num(d.threshold) : 50000, deposit: num(d.deposit) > 0 ? num(d.deposit) : 100, mitDeposit: num(d.mitDeposit) > 0 ? num(d.mitDeposit) : 100 }; }
 /* unit prices (owner 12/4) — what GrayCo CHARGES; admin ⚙ Rules edits them. `cost` is staff-only (never printed on customer paper);
    only decking has a known cost. A null charge = no fixed rate (the PM enters it on the job). The wording reads them ({osb} …); sent proposals don't change. */
@@ -460,19 +471,19 @@ var STATES = { tennessee: 'TN', arkansas: 'AR', mississippi: 'MS', alabama: 'AL'
 /* patch ESTFIX (owner 12/4: "license numbers are already in here many times"): the company setup's license line (GC_BRAND.licenses,
    e.g. "TN License #… · AR License #… · MS License #…") fills every state it names; an admin entry here overrides it. */
 function coLic(){ var o = {}, t = ''; try { t = s((W.GC_BRAND || {}).licenses) || s(W.GC_LICENSE); } catch (e) {} var re = /\b(TN|AR|MS|AL|KY|MO|GA|LA|TX|FL|OK|SC|NC|VA|IL|IN|OH)\s+(?:License\s*)?(?:No\.?|#)\s*([^·|;\n]+)/g, m; while ((m = re.exec(t))) { var v = s(m[2]).replace(/[\s,]+$/, ''); if (v && !o[m[1]]) o[m[1]] = v; } return o; }
-function licList(){ var sv = S.saved || lsGet(LS) || {}, L = sv.licenses && typeof sv.licenses === 'object' ? sv.licenses : {}, o = coLic(); Object.keys(L).forEach(function(k){ if (/^[A-Z]{2}$/.test(k) && s(L[k])) o[k] = s(L[k]); }); return o; }
+function licList(){ var sv = S.saved || lsGet(LS) || {}, L = sv.licenses && typeof sv.licenses === 'object' ? sv.licenses : {}, o = W._gcStateLic ? W._gcStateLic.mapFor('construction') : coLic(); Object.keys(L).forEach(function(k){ if (/^[A-Z]{2}$/.test(k) && s(L[k]) && (!W._gcStateLic || !o[k])) o[k] = s(L[k]); }); return o; }   /* patch STATELIC */
 function stateOf(p){
   if (!p) return ''; var st = s(p.state || p.jobState).toUpperCase(); if (/^[A-Z]{2}$/.test(st)) return st;
   var a = s(p.address || p.jobAddress || p.siteAddress || p.location), m = /\b([A-Z]{2})\b[\s,.]*\d{5}(?:-\d{4})?\s*$/.exec(a) || /,\s*([A-Z]{2})\s*$/.exec(a) || /\b(TN|AR|MS|AL|KY|MO|GA|LA|TX)\b/.exec(a);
   if (m) return m[1]; var w = low(a); for (var k in STATES) if (w.indexOf(k) >= 0) return STATES[k]; return '';
 }
-function licenseFor(p){ var st = stateOf(p), L = licList(); return st && L[st] ? st + ' License #' + L[st] : ''; }
+function licenseFor(p){ if (W._gcStateLic && p) { var _L = W._gcStateLic.lineFor(p); return _L.hasLicense ? _L.text : ''; } var st = stateOf(p), L = licList(); return st && L[st] ? st + ' License #' + L[st] : ''; }
 /* new construction is cost plus (owner 12/4): homes 15%, commercial 10% + a general conditions line — admin-editable above */
 function ncMarkup(p){ var t = low([p && p.type, p && p.jobType, p && p.category, p && p.custType].join(' ')), com = /commercial|retail|office|warehouse|church|school/.test(t), P = prices(); return { commercial: com, pct: num(com ? P.g_nccom : P.g_ncres), generalConditions: com }; }
 function licReminder(){ return Object.keys(licList()).length ? '' : 'License numbers by state are not entered yet — add them in ⚙ Proposal rules; until then the paperwork prints the license line it prints today.'; }
 /* swap the CRM's license line on a proposal for the one license of the job's state (when the admin list has it) */
 var LIC_RE = /TN(?: License)? #85034 BCB · AR(?: License)? #0486990627 · MS(?: License)? #27769/g;
-function licenseOnto(html, p){ var l = licenseFor(p); return l ? String(html || '').replace(LIC_RE, esc(l)) : html; }
+function licenseOnto(html, p){ if (W._gcStateLic && p) return W._gcStateLic.rewrite(String(html || ''), p, { html: true }); var l = licenseFor(p); return l ? String(html || '').replace(LIC_RE, esc(l)) : html; }
 function dollars(n){ n = r2(n); return n === Math.round(n) ? '$' + n.toLocaleString('en-US') : money(n); }
 function fillText(x){ var P = prices(); return s(x).replace(/\{osb\}/g, dollars(P.osbSheet)).replace(/\{price:([A-Za-z0-9_]+)\}/g, function(m, k){ return P[k] != null ? dollars(P[k]) : m; }); }
 /* new construction (owner 12/4: "draws based off inspections, 20% initial deposit due before work commences"): the inspections the CRM tracks
@@ -514,6 +525,7 @@ function drawsOf(key, total, p, rowsIn){
   if (RW) out = W._gcPayTerms.draws(RW, total, rowsIn ? null : p);
   var pcts = function(L){ var run = 0; L.forEach(function(d, i){ var a = i === L.length - 1 ? r2(total - run) : r2(total * d[0] / 100); run = r2(run + a); out.push({ id: 'd' + (i + 1), pct: d[0], amount: a, ms: d[1], label: d[2] }); }); };
   if (RW) { /* patch PAYTERMS */ }
+  else if (key === 'oncomp') pcts([[100, 'finished', 'Payment in full on completion']]);   /* patch GCDOCS-PAYC: one final invoice, no draws */
   else if (key === 'c1040') pcts([[10, 'signing', '10% deposit'], [40, 'pct50', '40%'], [40, 'complete', '40%'], [10, 'punch', '10% retainage']]);
   else if (key === 'mit') { var md = Math.min(drawCfg().mitDeposit, total), ap = approvedOf(p), bal = r2((ap > 0 ? ap : total) - md);
     out.push({ id: 'd1', amount: r2(md), ms: 'mitstart', label: 'Deposit' }); out.push({ id: 'd2', amount: Math.max(0, bal), ms: 'mitdone', label: 'Balance', pending: !(ap > 0) }); }
@@ -599,11 +611,13 @@ function makeDrawInvoice(p, pct, why){
   var inv = { id: 'INV' + Date.now() + Math.random().toString(36).slice(2, 5), pid: p.id, type: 'client', drawType: 'Draw plan', drawIds: due.map(function(d){ return d.id; }), drawLines: due.map(function(d){ return { id: d.id, desc: drawLine(d), amt: d.amount }; }),
     client: p.client || '', customer: p.client || '', po: p.autoPO || p.po || '', autoPO: p.autoPO || p.po || '', project: p.name || '',
     desc: 'Draw ready — job at ' + Math.round(pct) + '%: ' + money(amt) + ' (' + parts.join(' + ') + ')', amt: amt, date: today,
-    due: (function(){ var ds = drawsOf(p.drawPlan.key, baseOf(p), p), last = ds[ds.length - 1], fin = p.payTermsFinal === 'completion' && last && due.some(function(d){ return d.id === last.id; });   /* patch PROPFIX: final payment due on completion */
+    due: (function(){ if (p.drawPlan.key === 'oncomp') return plus(s(p.completionDate || p.completedAt || p.completedDate || today).slice(0, 10), n);   /* patch PAYTERMS2: pay on completion — completion + the job's 15 / 30 days */
+      var ds = drawsOf(p.drawPlan.key, baseOf(p), p), last = ds[ds.length - 1], fin = p.payTermsFinal === 'completion' && last && due.some(function(d){ return d.id === last.id; });   /* patch PROPFIX: final payment due on completion */
       var ir = due.filter(function(d){ return d.row && d.inv > 0; })[0]; if (ir) return plus(today, ir.inv);   /* patch ESTPAYFIX: a home's payment #2 — Net 15 from its milestone invoice */
       var nr = due.filter(function(d){ return d.row && d.net > 0; })[0]; if (nr) return plus(s(p.completionDate || p.completedAt || p.completedDate || today).slice(0, 10), nr.net);   /* patch PAYTERMS: commercial's final 10% — Net 30 after completion */
       if (fin) return ret ? s(p._punchClearedAt || today).slice(0, 10) : today;
       return ret ? plus(s(p._punchClearedAt || today).slice(0, 10), 30) : plus(today, n); })(), payTerms: ret ? 'net30' : s(p.payTerms), termsStamp: 'draw-plan', status: 'draft', createdBy: 'draw-plan', why: why || 'pct' };
+  if (p.drawPlan.key === 'oncomp') { inv.drawType = 'Final (100%)'; inv.isFinal = true; inv.desc = 'Final invoice — payment in full on completion — ' + s(p.name); inv.terms = 'Net ' + n; }   /* patch PAYTERMS2: no "Draw" wording on a pay-on-completion invoice */
   var open = invsOf(p.id).filter(function(iv){ return iv && iv.createdBy === 'draw-plan' && arr(iv.drawIds).length && /^draft$/i.test(s(iv.status)) && !s(iv.sentAt) && !s(iv.emailedAt) && !s(iv.sent) && !s(iv.qboId) && iv.deleted !== true; })[0];   /* patch ESTPAYFIX: one invoice */
   if (open) {
     var ids0 = arr(open.drawIds), addL = inv.drawLines.filter(function(l){ return ids0.indexOf(l.id) < 0; }); if (!addL.length) return open;
@@ -646,7 +660,7 @@ function wrapPct(){
   var f = W._gcSetProjectPct; if (typeof f !== 'function' || f.__gcPT) return;
   var w = function(pid, v){
     var p = proj(pid); var r = f.apply(this, arguments);
-    try { if (p && (p.drawMode === 'plan' || p.drawMode === 'insurance') && p.drawPlan) { var pct = Math.max(0, Math.min(100, Math.round(num(v)))); makeDrawInvoice(Object.assign({}, p, { pct: pct }), pct, 'pct'); } } catch (x) { warn(x); }
+    try { if (p && (p.drawMode === 'plan' || p.drawMode === 'insurance') && p.drawPlan && !(W._gcPayTerms2 && W._gcPayTerms2.owns(p))) { var pct = Math.max(0, Math.min(100, Math.round(num(v))));   /* patch PAYTERMS2: a person's drag is billed once, by the drag rule */ makeDrawInvoice(Object.assign({}, p, { pct: pct }), pct, 'pct'); } } catch (x) { warn(x); }
     return r;
   };
   w.__gcPT = true; W._gcSetProjectPct = w;
@@ -738,8 +752,9 @@ function placeStop(){
       else { var a = D.querySelector('main .gc-jobhead') || D.querySelector('.gc-jobhead'); if (a && a.parentNode && a.nextSibling !== h) a.parentNode.insertBefore(h, a.nextSibling); }
     }
     /* the lists (Projects, Field): a tag on each STOPPED job's row (only once an admin pressed Stop work) */
-    arr(C().projects).forEach(function(q){ if (!q) return; var on = stopped(q);
-      Array.prototype.forEach.call(D.querySelectorAll('[data-pid="' + String(q.id).replace(/"/g, '') + '"]'), function(r){ var tg = r.querySelector('.gcsw-tag'); if (on && !tg) { tg = D.createElement('span'); tg.className = 'gcsw-tag'; tg.textContent = '⛔ Stop work'; tg.title = q.stopWork.draw + ' unpaid (due ' + q.stopWork.due + ')'; (r.querySelector('td,div,span') || r).appendChild(tg); } else if (!on && tg) tg.remove(); }); });
+    var RW = Object.create(null); Array.prototype.forEach.call(D.querySelectorAll('[data-pid]'), function(r){ var k = r.getAttribute('data-pid'); (RW[k] = RW[k] || []).push(r); });   /*PORTLAG*/ /* one scan of the page, grouped by job */
+    arr(C().projects).forEach(function(q){ if (!q) return; var on = stopped(q), qk = String(q.id).replace(/"/g, '');
+      (qk in RW ? RW[qk] : []).forEach(function(r){ var tg = r.querySelector('.gcsw-tag'); if (on && !tg) { tg = D.createElement('span'); tg.className = 'gcsw-tag'; tg.textContent = '⛔ Stop work'; tg.title = q.stopWork.draw + ' unpaid (due ' + q.stopWork.due + ')'; (r.querySelector('td,div,span') || r).appendChild(tg); } else if (!on && tg) tg.remove(); }); });
   } catch (x) { warn(x); }
 }
 function swAct(pid, act, why){
@@ -800,6 +815,7 @@ function paint(){
   var box = D.getElementById('ej-pt'); if (!box) return;
   var st = slotState(); if (!st) return;
   var mp = myPref(); if (st.fresh && !st.pay && !st.payPicked && mp) st.pay = prefPay(mp);   /* patch PROPFIX: their own default on a new proposal */
+  if (st.fresh && !st.payPicked && !st.draw && mp && mp.terms === 'oncomp' && canOnComp()) { var du0 = num(mp.due) === 30 ? 30 : 15; st.draw = { key: 'oncomp', _fe: true, by: 'mine', at: nowIso() }; st.pay = { key: 'net' + du0, days: du0, final: 'completion', mode: 'oncomp', _fe: true, by: 'mine', at: nowIso() }; }   /* patch PAYTERMS2: the PM's default is pay on completion */
   var e = builderEst(), S2 = state(e), P = S2.pay, k = st.pay ? st.pay.key : P.key;
   var coP = payOf(Object.assign({}, e, { payTerms: null }), S2.key), src = !st.pay ? 'co' : (st.pay.by === 'mine' ? 'mine' : 'custom'), fin = !!(st.pay && st.pay.final === 'completion');
   var rev = ''; try { rev = T() && T().reviewFor ? T().reviewFor(S2.job || { companyId: '' }) : 'x'; } catch (x) { rev = 'x'; }
@@ -810,6 +826,10 @@ function paint(){
   var h = '<h4>📋 Terms on this proposal</h4>' +
     (cr ? '<label class="l" for="ej-pt-crole">Commercial — GrayCo is</label><select id="ej-pt-crole"><option value="sub"' + (crk === 'sub' ? ' selected' : '') + '>the subcontractor (to another GC)</option><option value="gc"' + (crk === 'gc' ? ' selected' : '') + '>the GC (direct to the owner / client)</option></select>' + (!cr.sure && !val('ej-ptpl') ? '<div class="note" data-pt-crole-guess>Not sure from the job — picked "subcontractor". Switch it here if GrayCo is the GC.</div>' : '') : '') +
     '<label class="l" for="ej-pt-cust">Customer type</label><select id="ej-pt-cust">' + TYPES.map(function(t){ return '<option value="' + t[0] + '"' + (t[0] === S2.cust ? ' selected' : '') + '>' + esc(t[1]) + '</option>'; }).join('') + '</select>' +
+    (canOnComp() ? '<div class="add" data-pt-oncomp-row style="display:block">' + (function(){ var oc = S2.plan.key === 'oncomp', du = num(P.days) === 30 ? 30 : 15;   /* patch PAYTERMS2 (owner 12/17): Draw schedule | Pay on completion, due in 15 | 30 days */
+      return '<div class="gcpt2-terms" role="group" aria-label="Payment terms"><button type="button" data-pt-terms="draw" aria-pressed="' + !oc + '">📅 Draw schedule</button><button type="button" data-pt-terms="oncomp" aria-pressed="' + oc + '">✅ Pay on completion</button></div>' +
+        (oc ? '<div class="gcpt2-due" role="group" aria-label="Due in"><span>Due in:</span><button type="button" data-pt-due="15" aria-pressed="' + (du === 15) + '">15 days</button><button type="button" data-pt-due="30" aria-pressed="' + (du === 30) + '">30 days</button></div><div class="gcpt2-note" data-pt2-ocnote>Payment in full when the job is complete — one final invoice, due ' + du + ' days after completion. No draws, no retainage.</div>' : '') +
+        '<button type="button" class="gcpt2-my" data-pt2-open>⚙ My default payment terms</button>'; })() + '</div>' : '') +   /* patch GCDOCS-PAYC */
     '<label class="l" for="ej-pt-psrc">Payment terms</label><select id="ej-pt-psrc"><option value="co"' + (src === 'co' ? ' selected' : '') + '>GrayCo default (' + esc(coP.label) + ')</option>' +
       '<option value="mine"' + (src === 'mine' ? ' selected' : '') + (mp ? '' : ' disabled') + '>My default' + (mp ? ' (' + esc(prefLabel(mp)) + ')' : ' (not saved yet)') + '</option><option value="custom"' + (src === 'custom' ? ' selected' : '') + '>Custom (this document only)</option></select>' +
     '<label class="l" for="ej-pt-pay">Terms on this document</label><select id="ej-pt-pay">' + PAY.map(function(p){ return '<option value="' + p[0] + '"' + (p[0] === k ? ' selected' : '') + '>' + esc(p[1]) + (p[0] === P.key && !st.pay ? ' (default)' : '') + '</option>'; }).join('') + '</select>' +
@@ -856,10 +876,19 @@ D.addEventListener('change', function(ev){
 }, true);
 D.addEventListener('input', function(ev){ var t = ev.target; if (t && t.id === 'ej-cphone') { var st = slotState(); if (st) st.phone = s(t.value); } }, true);
 D.addEventListener('click', function(ev){
-  var b = ev.target && ev.target.closest ? ev.target.closest('[data-pt-add],[data-pt-rules],[data-pt-mydef]') : null; if (!b) return;
+  var b = ev.target && ev.target.closest ? ev.target.closest('[data-pt-add],[data-pt-rules],[data-pt-mydef],[data-pt-oncomp],[data-pt-terms],[data-pt-due]') : null; if (!b) return;
+  if (b.hasAttribute('data-pt-terms') || b.hasAttribute('data-pt-due')) { ev.preventDefault(); var s9 = slotState(); if (!s9 || !canOnComp()) return; var cur9 = state(builderEst()), oc9 = b.hasAttribute('data-pt-due') || b.getAttribute('data-pt-terms') === 'oncomp', mp9 = myPref();   /* patch PAYTERMS2 */
+    if (!oc9) { s9.draw = null; s9.pay = mp9 && mp9.pay && mp9.terms !== 'oncomp' ? prefPay(mp9) : null; s9.payPicked = true; }
+    else { var du9 = b.hasAttribute('data-pt-due') ? (+b.getAttribute('data-pt-due') === 30 ? 30 : 15) : (cur9.plan.key === 'oncomp' ? (num(cur9.pay.days) === 30 ? 30 : 15) : (mp9 && num(mp9.due) === 30 ? 30 : 15));
+      s9.draw = { key: 'oncomp', _fe: true, by: 'person', at: nowIso() }; s9.pay = { key: 'net' + du9, days: du9, final: 'completion', mode: 'oncomp', _fe: true, by: 'person', at: nowIso() }; s9.payPicked = true; }
+    box0(); return; }
+  if (b.hasAttribute('data-pt-oncomp')) { ev.preventDefault(); var so = slotState(); if (!so || !canOnComp()) return; var on0 = state(builderEst()).plan.key === 'oncomp', cpo = state(builderEst()).pay;   /* patch GCDOCS-PAYC: 💵 Pay on completion */
+    if (on0) { so.draw = null; so.pay = so.pay ? Object.assign({}, so.pay, { final: '', mode: '' }) : null; }
+    else { so.draw = { key: 'oncomp', _fe: true, by: 'person', at: nowIso() }; so.pay = { key: cpo.key, days: cpo.days, final: 'completion', mode: 'oncomp', _fe: true, by: 'person', at: nowIso() }; so.payPicked = true; }
+    box0(); return; }
   if (b.hasAttribute('data-pt-rules')) { ev.preventDefault(); editor(); return; }
   if (b.hasAttribute('data-pt-mydef')) { ev.preventDefault(); var sm = slotState(); if (!sm) return; var cp = state(builderEst()).pay;   /* patch PROPFIX: ⭐ Save as my default */
-    b.disabled = true; savePref({ pay: cp.key, days: cp.days, final: cp.final }).then(function(ok){ b.disabled = false; sm.prefMsg = ok ? '✓ Saved — your new proposals start with ' + prefLabel(myPref()) + '.' : 'Not saved — check the connection and tap again.'; if (ok && sm.pay) sm.pay.by = 'mine'; box0(); }); return; }
+    b.disabled = true; savePref({ pay: cp.key, days: cp.days, final: cp.final, terms: state(builderEst()).plan.key === 'oncomp' ? 'oncomp' : 'draw', due: num(cp.days) === 30 ? 30 : 15 /* patch PAYTERMS2 */ }).then(function(ok){ b.disabled = false; sm.prefMsg = ok ? '✓ Saved — your new proposals start with ' + prefLabel(myPref()) + '.' : 'Not saved — check the connection and tap again.'; if (ok && sm.pay) sm.pay.by = 'mine'; box0(); }); return; }
   var sc = b.getAttribute('data-pt-add'), inp = D.querySelector('[data-pt-addtext="' + sc + '"]'), st = slotState(); if (!inp || !st || !s(inp.value)) return;
   var id = 'a_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
   st.add.push({ id: id, sect: sc, text: s(inp.value).slice(0, 600), by: myName(), at: nowIso() }); st._fe[id] = true; inp.value = ''; paint();
@@ -914,7 +943,7 @@ function editor(){
         (u.charge == null && u.id !== 'g_after' && u.id !== 'g_permit' ? '' : (u.id === 'g_after' || u.id === 'g_permit' ? '<span style="font-size:12px;color:#57534e">' + (u.id === 'g_permit' ? 'at cost' : 'per job') + '</span>' : '<label style="font-size:12px">charge <input type="number" step="0.01" style="width:80px" data-pr-price="' + esc(u.id) + '" value="' + esc(u.charge) + '"' + dis + '></label>')) +
         (u.id === 'g_after' || u.id === 'g_permit' || u.unit === '%' ? '' : '<label style="font-size:12px">cost <input type="number" step="0.01" style="width:70px" data-pr-cost="' + esc(u.id) + '" value="' + esc(u.cost == null ? '' : u.cost) + '" placeholder="—"' + dis + '></label>') + '</div>'; }).join('') +
       '<div style="font-size:12px;color:#57534e;margin-top:4px">Mitigation is priced from the ' + esc(MIT_PRICING) + ' (no GrayCo list yet).</div></div>'; })() +
-    (function(){ var L = licList(), rm = licReminder(), sts = ['TN', 'AR', 'MS'].concat(Object.keys(L).filter(function(k){ return ['TN', 'AR', 'MS'].indexOf(k) < 0; })); return '<label>Licenses by state — the paperwork prints the license of the state the job is in</label>' + (rm && ad ? '<div data-pr-lic-remind style="font-size:12px;color:#b45309">⚠ ' + esc(rm) + '</div>' : '') + '<div data-pr-lics>' + sts.map(function(k){ return '<div style="display:flex;gap:6px;align-items:center;margin:2px 0"><span style="width:34px">' + k + '</span><input type="text" data-pr-lic="' + k + '" value="' + esc(L[k] || '') + '" placeholder="license number"' + dis + '></div>'; }).join('') + (ad ? '<div style="display:flex;gap:6px;align-items:center;margin:2px 0"><input type="text" maxlength="2" style="width:34px" data-pr-lic-newst placeholder="ST"><input type="text" data-pr-lic-newnum placeholder="license number"></div>' : '') + '</div>'; })() +
+    (function(){ if (W._gcStateLic) { var _m = W._gcStateLic.mapFor('construction'); return '<label>Licenses by state</label><div data-pr-lics-moved="1" style="font-size:12px">' + Object.keys(_m).map(function(k){ return esc(k) + ' #' + esc(_m[k]); }).join(' · ') + ' — edited in <a href="#" onclick="window._gcStateLic.openSettings();return false">🪪 Licenses by state</a> (⚙ Admin settings). Every job paper prints the job\u2019s state first.</div>'; }   /* patch STATELIC */ var L = licList(), rm = licReminder(), sts = ['TN', 'AR', 'MS'].concat(Object.keys(L).filter(function(k){ return ['TN', 'AR', 'MS'].indexOf(k) < 0; })); return '<label>Licenses by state — the paperwork prints the license of the state the job is in</label>' + (rm && ad ? '<div data-pr-lic-remind style="font-size:12px;color:#b45309">⚠ ' + esc(rm) + '</div>' : '') + '<div data-pr-lics>' + sts.map(function(k){ return '<div style="display:flex;gap:6px;align-items:center;margin:2px 0"><span style="width:34px">' + k + '</span><input type="text" data-pr-lic="' + k + '" value="' + esc(L[k] || '') + '" placeholder="license number"' + dis + '></div>'; }).join('') + (ad ? '<div style="display:flex;gap:6px;align-items:center;margin:2px 0"><input type="text" maxlength="2" style="width:34px" data-pr-lic-newst placeholder="ST"><input type="text" data-pr-lic-newnum placeholder="license number"></div>' : '') + '</div>'; })() +
     (function(){ var nd = ncDefault(), ck = ncSplitOk(nd.rows); return '<label>New construction — % of the contract at each passed inspection (20% deposit first; the rows must add to 80%)' + (nd.owner ? '' : ' <b style="color:#b45309" data-pr-nc-owner>needs owner\'s percentages (even split for now)</b>') + '</label><div data-pr-nc>' + nd.rows.map(function(x){ return '<div style="display:flex;gap:6px;align-items:center;margin:2px 0"><span style="flex:1">' + esc(x.label) + '</span><input type="number" step="0.01" style="width:90px" data-pr-nc-row="' + esc(x.type) + '" data-pr-nc-label="' + esc(x.label) + '" value="' + esc(x.pct) + '"' + dis + '>%</div>'; }).join('') + '<div data-pr-nc-msg style="font-size:12px;color:' + (ck.ok ? '#166534' : '#b42318') + '">' + (ck.ok ? 'Total with the deposit: 100%' : 'Total with the deposit: ' + ck.total + '% — must be 100%') + '</div></div>'; })() +
     '<label>Draws: mitigation — billed at the start of work ($)</label><input type="number" data-pr-draw="mitDeposit" value="' + esc(drawCfg().mitDeposit) + '"' + dis + '>' +
     R.all.map(row).join('') +
@@ -941,7 +970,7 @@ function saveRules(o){
   var ncr = Array.prototype.map.call(o.querySelectorAll('[data-pr-nc-row]'), function(x){ return { type: x.getAttribute('data-pr-nc-row'), label: x.getAttribute('data-pr-nc-label'), pct: num(x.value) }; });
   if (ncr.length && !ncSplitOk(ncr).ok) return Promise.resolve(false);
   var sv0 = S.saved || lsGet(LS) || {}, ncs = ncr.length ? { rows: ncr, owner: !!(sv0.ncSplit && sv0.ncSplit.owner) || JSON.stringify(ncr.map(function(x){ return x.pct; })) !== JSON.stringify(ncDefault().rows.map(function(x){ return x.pct; })) } : sv0.ncSplit;
-  var rec = { ncSplit: ncs, items: items, payDefault: pc ? s(pc.value) : 'net15', payTpl: payTpl, draws: dr, prices: pr, costs: cs, licenses: lic, v: 1, updatedAt: nowIso(), by: myName(), _fe: nowIso() };
+  var rec = { ncSplit: ncs, items: items, payDefault: pc ? s(pc.value) : 'net15', payTpl: payTpl, draws: dr, prices: pr, costs: cs, licenses: (Object.keys(lic).length ? lic : ((S.saved && S.saved.licenses) || {})), v: 1, updatedAt: nowIso(), by: myName(), _fe: nowIso() };
   S.saved = rec; lsSet(LS, rec);
   return kvWrite(KEY, rec);
 }
@@ -969,6 +998,6 @@ var SI = 0;
 (function(){ var prev = W.__gcCrmBox; W.__gcCrmBox = function(o){ var r = typeof prev === 'function' ? prev(o) : o; try { wrapDraws(); wrapPct(); wrapInsp(); if (!SI) SI = later(function(){ SI = 0; try { stampInvoices(); scanRetainage(); scanStopWork(); } catch (x) { warn(x); } try { placeStop(); } catch (x) {} }, 600); } catch (e) {} return r; }; })();
 later(function(){ ['renderSlotTabs', 'addNewSlot', 'switchSlot', 'loadEst', 'newEst'].forEach(wrapGlobal); wrapDraws(); wrapPct(); soon(); load().then(function(){ soon(); }, function(){}); }, 1300);
 W._gcPropTerms = { myPref: myPref, loadPref: loadPref, savePref: savePref, canPref: canPref, payOf: payOf, rules: rules, load: load, saveRules: saveRules, state: state,   /* patch PROPFIX: payment terms defaults */ apply: apply, frozen: frozen, onSave: onSave, mount: mount, paint: paint, editor: editor, jobHook: jobHook, jobType: jobType,
-  lineItems: lineItems, lineText: lineText, prices: prices, unitPrices: unitPrices, unitPrice: unitPrice, coMarkup: coMarkup, setCoMarkup: setCoMarkup, ncMarkup: ncMarkup, coLic: coLic, licenseFor: licenseFor, licList: licList, licReminder: licReminder, stateOf: stateOf, licenseOnto: licenseOnto, mitPricing: MIT_PRICING, mitPriceList: null, ncDefault: ncDefault, ncSplitOk: ncSplitOk, setNcSplit: setNcSplit, inspPassed: inspPassed, depositPaid: depositPaid, drawsOf: drawsOf, approvedOf: approvedOf, setDrawAmount: setDrawAmount, planAuto: planAuto, makeDrawInvoice: makeDrawInvoice, drawsDue: drawsDue, scanRetainage: scanRetainage, drawLine: drawLine, PLANS: PLANS, drawCfg: drawCfg, scanStopWork: scanStopWork, pastDue: pastDue, placeStop: placeStop, stopped: stopped, swAct: swAct, notes: function(){ return NOTE.slice(); }, stampInvoices: stampInvoices, payOf: payOf, custAuto: custAuto, builderEst: builderEst, slotState: slotState, CATALOG: CATALOG, PAY: PAY, TYPES: TYPES, KEY: KEY };
+  lineItems: lineItems, lineText: lineText, prices: prices, unitPrices: unitPrices, unitPrice: unitPrice, coMarkup: coMarkup, setCoMarkup: setCoMarkup, ncMarkup: ncMarkup, coLic: coLic, licenseFor: licenseFor, licList: licList, licReminder: licReminder, stateOf: stateOf, licenseOnto: licenseOnto, mitPricing: MIT_PRICING, mitPriceList: null, ncDefault: ncDefault, ncSplitOk: ncSplitOk, setNcSplit: setNcSplit, inspPassed: inspPassed, depositPaid: depositPaid, drawsOf: drawsOf, approvedOf: approvedOf, setDrawAmount: setDrawAmount, planAuto: planAuto, makeDrawInvoice: makeDrawInvoice, drawsDue: drawsDue, scanRetainage: scanRetainage, drawLine: drawLine, PLANS: PLANS, drawCfg: drawCfg, canOnComp: canOnComp, prefFor: prefFor, savePrefFor: savePrefFor, prefOk: prefOk, prefLabel: prefLabel, /* patch PAYTERMS2 */ scanStopWork: scanStopWork, pastDue: pastDue, placeStop: placeStop, stopped: stopped, swAct: swAct, notes: function(){ return NOTE.slice(); }, stampInvoices: stampInvoices, payOf: payOf, custAuto: custAuto, builderEst: builderEst, slotState: slotState, CATALOG: CATALOG, PAY: PAY, TYPES: TYPES, KEY: KEY };
 try { console.log('[GC] 📋 Proposal terms per job — notes / exclusions / clauses / payment terms (patch ESTFLOW) — _gcPropTerms'); } catch (e) {}
 })();

@@ -589,6 +589,7 @@ function rowsToItems(rows){
   var duC = fi([['duration', 'dur', 'days', 'length', 'span', 'orig dur', 'original duration']], [tC, sC, eC]);
   var aC = fi([['resource', 'resources', 'resource names', 'assigned', 'assignee', 'crew', 'responsible', 'superintendent', 'foreman', 'sub', 'subcontractor', 'contractor', 'who']], [tC, sC, eC, duC]);
   var tyC = fi([['trade', 'type', 'category']], [tC, sC, eC, duC, aC]);
+  var siC = fi([['center', 'site', 'location', 'campus', 'building', 'facility']], [tC, sC, eC, duC, aC, tyC]);   /* patch SCHEDNEWEST: the center / site of each row */
   if (sC < 0 && eC < 0) return [];
   var out = [];
   dt.forEach(function(row){
@@ -597,7 +598,7 @@ function rowsToItems(rows){
     if (!st && en && du > 0) st = addDays(en, -(du - 1));
     if (!st) return;
     if (en && en < st) en = '';
-    out.push({ t: t.slice(0, 120), s: st, e: en && en !== st ? en : '', du: du, who: aC >= 0 ? s(row[aC]).slice(0, 80) : '', trade: tyC >= 0 ? s(row[tyC]).slice(0, 60) : '' });
+    out.push({ t: t.slice(0, 120), s: st, e: en && en !== st ? en : '', du: du, who: aC >= 0 ? s(row[aC]).slice(0, 80) : '', trade: tyC >= 0 ? s(row[tyC]).slice(0, 60) : '', site: siC >= 0 ? s(row[siC]).slice(0, 60) : '' });
   });
   return out;
 }
@@ -615,7 +616,7 @@ function csvRows(txt){
 /* text (PDF / Word) → items: a line with an activity and one or two dates; or (cell-per-line layouts) an activity line followed by
    its date lines. Header, page and print lines are left out. */
 var DATE_SRC = '(?:(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)[a-z]*\\.?,?\\s+)?(?:\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}[\\/\\-.]\\d{1,2}[\\/\\-.](?:\\d{4}|\\d{2})(?![\\d\\/])|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+\\d{4}|\\d{1,2}[\\s\\-](?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?[\\s\\-,]+(?:\\d{4}|\\d{2}))';
-var NOT_ACT = /^(activity|task|task name|activity name|description|name|start|finish|end|duration|id|wbs|printed|print date|run date|data date|date|page|project|report|as of|prepared|layout|filter|total float|resource)\b|\bpage \d+ of \d+/i;
+var NOT_ACT = /^(revised|revision|rev|updated|update|as of|issued|dated|effective|activity|task|task name|activity name|description|name|start|finish|end|duration|id|wbs|printed|print date|run date|data date|date|page|project|report|as of|prepared|layout|filter|total float|resource)\b|\bpage \d+ of \d+/i;
 function cleanAct(t){
   return s(t).replace(/^[\s\-–•*]*(?:[A-Z]{0,4}[\-.]?\d+(?:[.\-]\d+)*[\s.)\-:]+)?/, '').replace(/\s+\d+(?:\.\d+)?\s*(?:d|day|days|wd|wk|wks|week|weeks|edays|h|hrs)\.?\s*$/i, '').replace(/\s+\d+\s*$/, '').replace(/[\s,;:|\-–]+$/, '').replace(/\s+/g, ' ');
 }
@@ -624,7 +625,8 @@ function schedFromText(text){
   var lines = String(text || '').split(/\n+/).map(function(l){ return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
   var one = [], seen = {};
   var push = function(L, t, a, b){ t = cleanAct(t); if (!/[a-z].*[a-z].*[a-z]/i.test(t) || t.length > 120 || NOT_ACT.test(t)) return; if (b && b < a) b = ''; var k = low(t) + '|' + a; if (seen[k]) return; seen[k] = 1; L.push({ t: t, s: a, e: b && b !== a ? b : '', du: 0, who: '', trade: '' }); };
-  lines.forEach(function(l){ var ds = datesIn(l); if (!ds.length || ds[0].i < 3) return; push(one, l.slice(0, ds[0].i), ds[0].d, ds[1] ? ds[1].d : ''); });
+  var sec = '';   /* patch SCHEDNEWEST: the section header above a row ("Center A") and a milestone / key / deadline mark */
+  lines.forEach(function(l){ var ds = datesIn(l); if (!ds.length) { if (l.length <= 80 && /[a-z]{3}/i.test(l)) sec = l; return; } if (ds[0].i < 3) return; var n0 = one.length; push(one, l.slice(0, ds[0].i), ds[0].d, ds[1] ? ds[1].d : ''); if (one.length > n0) { one[n0].sec = sec; if (/\b(milestone|key date|deadline)\b|\bkey\b/i.test(l)) one[n0].key = true; } });
   if (one.length >= 2) return one.slice(0, 400);
   /* cell per line: an activity, then its start / finish on the lines that follow */
   var seq = [], cur = null; seen = {};
@@ -652,6 +654,7 @@ async function readSched(r){
   }
   else if (ext === 'pdf' && typeof W._gcPdfText === 'function') { text = s(await W._gcPdfText(new Uint8Array(await b.arrayBuffer()))); items = schedFromText(text); }
   else if (ext === 'docx' && typeof W._gcDocxText === 'function') { text = s(await W._gcDocxText(new Uint8Array(await b.arrayBuffer()))); items = schedFromText(text); }
+  try { var dd = W.GCSchedNewest ? W.GCSchedNewest.docDate(text, r.name, '') : null; if (dd && dd.date) items.forEach(function(it){ it.dd = dd.date; it.ddWhy = dd.why; }); } catch (e) { warn(e); }   /* patch SCHEDNEWEST: the date printed on it */
   return { items: items, text: text.slice(0, 4000) };
 }
 async function detectScheds(){
@@ -673,12 +676,13 @@ function schedRecs(pid, items, tent, ctx){
     var notes = [it.e ? 'End: ' + it.e : '', it.du ? it.du + ' days' : '', it.trade ? 'Trade: ' + it.trade : '', 'From ' + ctx.file].filter(Boolean).join(' | ');
     return { id: 'SCH' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + '_' + i, pid: String(pid), title: it.t, date: it.s, endDateSch: it.e || '',
       time: '08:00', endTime: '17:00', assignee: it.who || '', vendor: '', type: 'work', address: s(p.address), notes: notes,
-      scope: tent ? 'tentative' : 'company', tentative: !!tent, by: ctx.by, createdBy: ctx.by, source: 'zip-import', zipBatch: ctx.batch, fromFile: ctx.file, createdAt: nowIso() };
+      scope: tent ? 'tentative' : 'company', tentative: !!tent, by: ctx.by, createdBy: ctx.by, source: 'zip-import', zipBatch: ctx.batch, fromFile: ctx.file, createdAt: nowIso(), site: s(it.site), sec: s(it.sec), keyHint: it.key === true, docDate: s(it.dd) };   /* patch SCHEDNEWEST */
   });
 }
 function schedKey(x){ return String(x.pid) + '|' + low(x.title) + '|' + s(x.date); }
 function addSched(recs){
   if (!recs.length) return Promise.resolve(0);
+  if (!recs.__plain && W._gcSchedNewest && typeof W._gcSchedNewest.viaAdd === 'function') return W._gcSchedNewest.viaAdd(recs, function(r2){ r2 = r2.slice(); r2.__plain = true; return addSched(r2); });   /* patch SCHEDNEWEST: newest wins, contract dates by approval */
   return Promise.resolve(typeof W.idbGet === 'function' ? W.idbGet('schedule') : null).catch(function(){ return null; }).then(function(cur){
     var live = (Array.isArray(cur) ? cur : []).concat(arr(crm().schedule)), have = {};
     live.forEach(function(e){ if (e && e.pid != null && e.deleted !== true) have[schedKey(e)] = 1; });
@@ -907,7 +911,7 @@ function workOf(pid, docs, rec){
   docs.forEach(function(d){
     if (docPid(d) !== pid) return;
     var t = W._gcCAmt ? 0 : ctTier(d); /* patch CONTRACTAMT decides the contract */ if (t && !zipHandled(d, 'contract') && needRead(h, 'ct|' + d.id)) ct.push({ d: d, t: t });
-    if (isSchedDoc(d) && !zipHandled(d, 'sched') && needRead(h, 'sc|' + d.id)) sc.push(d);
+    if (isSchedDoc(d) && !zipHandled(d, 'sched') && needRead(h, 'sc|' + d.id) && !(W._gcSchedNewest && W._gcSchedNewest.owns(d))) sc.push(d);   /* patch SCHEDNEWEST reads the newer ones */
   });
   return { ct: ct, sc: sc };
 }
@@ -924,6 +928,8 @@ function cloudJob(pid){
     .then(function(rows){ var v = rows && rows[0] && rows[0].value; if (typeof v === 'string') v = JSON.parse(v); return arr(v).filter(function(q){ return q && String(q.id) === String(pid); })[0] || {}; })
     .catch(function(e){ warn(e); return null; });
 }
+/* patch OPENPDF: the paper's name in a result line opens it (a job-document link that still works after a reload) */
+function zdl(d, nm){ return W.GCOpen && d && s(d.id) ? '<a href="#" role="button" class="gcop-a" data-gcop-doc="' + esc(d.id) + '">' + esc(nm) + '</a>' : esc(nm); }
 async function drContract(pid, docs, rec, by, out){
   var p = proj(pid); if (!p) return;
   var h = readsOf(rec), cands = workOf(pid, docs, rec).ct; if (!cands.length) return;
@@ -938,9 +944,9 @@ async function drContract(pid, docs, rec, by, out){
       var d = L[i].d, nm = docName(d), base = { id: 'ct|' + d.id, kind: 'contract', docId: d.id, pid: pid, job: s(p.name), file: nm, tier: t, at: nowIso(), by: by };
       var rd = null;
       try { rd = await readContract(function(){ return docBlob(d); }, nm, nm); }
-      catch (e) { warn(e); var rr = retryOrGiveUp(rec, h, base.id, base, e); out.push({ pid: pid, job: s(p.name), kind: 'contract', file: nm, state: rr.state, line: rr.state === 'retry' ? '⏳ ' + esc(p.name) + ': ' + esc(nm) + ' could not be fetched yet — tried again later' : '⚠ ' + esc(p.name) + ': ' + esc(nm) + ' could not be read (' + esc(rr.why) + ')' }); continue; }
+      catch (e) { warn(e); var rr = retryOrGiveUp(rec, h, base.id, base, e); out.push({ pid: pid, job: s(p.name), kind: 'contract', file: nm, state: rr.state, line: rr.state === 'retry' ? '⏳ ' + esc(p.name) + ': ' + zdl(d, nm) + ' could not be fetched yet — tried again later' : '⚠ ' + esc(p.name) + ': ' + zdl(d, nm) + ' could not be read (' + esc(rr.why) + ')' }); continue; }
       putRead(rec, h, Object.assign(base, rd ? { state: 'read', amount: rd.amount, label: rd.label, conf: rd.conf } : { state: 'no-amount', amount: 0 }));
-      if (!rd) { out.push({ pid: pid, job: s(p.name), kind: 'contract', file: nm, state: 'no-amount', line: '⚠ ' + esc(p.name) + ': no labelled contract amount in ' + esc(nm) + ' (a scanned PDF has no text to read) — type the contract on the job' }); continue; }
+      if (!rd) { out.push({ pid: pid, job: s(p.name), kind: 'contract', file: nm, state: 'no-amount', line: '⚠ ' + esc(p.name) + ': no labelled contract amount in ' + zdl(d, nm) + ' (a scanned PDF has no text to read) — type the contract on the job' }); continue; }
       if (!got || rd.conf > got.rd.conf || (rd.conf === got.rd.conf && rd.amount > got.rd.amount)) got = { rd: rd, d: d };
     }
     if (!got) continue;
@@ -950,15 +956,15 @@ async function drContract(pid, docs, rec, by, out){
     var cloudCur = 0;
     if (!curContract(proj(pid)) && !(t === 4 || multi)) {   /* before setting a price: the cloud's newest copy of the job must not have one either */
       var cj = await cloudJob(pid);
-      if (cj === null) { var dr0 = h['ct|' + gd.id]; putRead(rec, h, Object.assign({}, dr0, { state: 'retry', tries: (+dr0.tries || 0) + 1, why: 'the cloud copy of the job could not be checked' })); out.push({ pid: pid, job: s(p.name), kind: 'contract', file: gn, state: 'retry', line: '⏳ ' + esc(p.name) + ': ' + esc(gn) + ' says ' + money2(got.rd.amount) + ' — set once the cloud can be checked' }); return; }
+      if (cj === null) { var dr0 = h['ct|' + gd.id]; putRead(rec, h, Object.assign({}, dr0, { state: 'retry', tries: (+dr0.tries || 0) + 1, why: 'the cloud copy of the job could not be checked' })); out.push({ pid: pid, job: s(p.name), kind: 'contract', file: gn, state: 'retry', line: '⏳ ' + esc(p.name) + ': ' + zdl(gd, gn) + ' says ' + money2(got.rd.amount) + ' — set once the cloud can be checked' }); return; }
       cloudCur = curContract(cj);
     }
     var x = await applyContract(pid, Object.assign({}, got.rd, { noteOnly: t === 4 || multi, cloudCur: cloudCur }), gn, rec, by);
     if (x) {
       var dr = h['ct|' + gd.id]; if (dr) putRead(rec, h, Object.assign({}, dr, { state: 'applied', result: x.state, noteOnly: !!(t === 4 || multi), multiJob: multi || undefined }));
       var ln = ctLine(x);
-      if (x.state === 'after-decision') ln = '💲 ' + esc(p.name) + ': ' + esc(gn) + ' says ' + money2(x.amount) + ' — the contract was already decided on the job (' + esc(x.decided) + '), not asked again';
-      if (x.state === 'open' && x.noteOnly && !x.was) ln = '💲 ' + esc(p.name) + ': ' + esc(gn) + ' says ' + money2(x.amount) + (multi ? ' (the same file is on other jobs)' : ' (a proposal / estimate — not the contract)') + ' — ✅ Use / Keep on the job page';
+      if (x.state === 'after-decision') ln = '💲 ' + esc(p.name) + ': ' + zdl(gd, gn) + ' says ' + money2(x.amount) + ' — the contract was already decided on the job (' + esc(x.decided) + '), not asked again';
+      if (x.state === 'open' && x.noteOnly && !x.was) ln = '💲 ' + esc(p.name) + ': ' + zdl(gd, gn) + ' says ' + money2(x.amount) + (multi ? ' (the same file is on other jobs)' : ' (a proposal / estimate — not the contract)') + ' — ✅ Use / Keep on the job page';
       out.push({ pid: pid, job: s(p.name), kind: 'contract', file: gn, state: x.state, amount: x.amount, line: ln });
     }
   }
@@ -970,10 +976,10 @@ async function drSched(pid, docs, rec, by, out){
     var d = L[i], nm = docName(d), base = { id: 'sc|' + d.id, kind: 'schedule', docId: d.id, pid: pid, job: s(p.name), file: nm, at: nowIso(), by: by };
     var x = null;
     try { x = await readSched({ name: nm, path: nm, size: +d.size || 0, get: function(){ return docBlob(d); } }); }
-    catch (e) { warn(e); var rr = retryOrGiveUp(rec, h, base.id, base, e); out.push({ pid: pid, job: s(p.name), kind: 'schedule', file: nm, state: rr.state, line: (rr.state === 'retry' ? '⏳ ' : '⚠ ') + esc(p.name) + ': the schedule ' + esc(nm) + (rr.state === 'retry' ? ' could not be fetched yet — tried again later' : ' could not be read') }); continue; }
+    catch (e) { warn(e); var rr = retryOrGiveUp(rec, h, base.id, base, e); out.push({ pid: pid, job: s(p.name), kind: 'schedule', file: nm, state: rr.state, line: (rr.state === 'retry' ? '⏳ ' : '⚠ ') + esc(p.name) + ': the schedule ' + zdl(d, nm) + (rr.state === 'retry' ? ' could not be fetched yet — tried again later' : ' could not be read') }); continue; }
     if (!x || !arr(x.items).length) {
       putRead(rec, h, Object.assign(base, { state: 'none', n: 0, noText: !s(x && x.text) }));
-      out.push({ pid: pid, job: s(p.name), kind: 'schedule', file: nm, state: 'none', line: '📅 ' + esc(p.name) + ': no dated rows found in ' + esc(nm) + (!s(x && x.text) ? ' (no text in the file — a scan?)' : '') });
+      out.push({ pid: pid, job: s(p.name), kind: 'schedule', file: nm, state: 'none', line: '📅 ' + esc(p.name) + ': no dated rows found in ' + zdl(d, nm) + (!s(x && x.text) ? ' (no text in the file — a scan?)' : '') });
       continue;
     }
     var tent = TENT_RX.test(nm) || TENT_RX.test(s(x.text).slice(0, 3000));
@@ -984,7 +990,7 @@ async function drSched(pid, docs, rec, by, out){
     var ask = tent && GO_ST.test(s(p.status));
     putRead(rec, h, Object.assign(base, { state: tent ? (ask ? 'tent-ask' : 'tentative') : 'posted', n: x.items.length, added: added, tent: tent }));
     out.push({ pid: pid, job: s(p.name), kind: 'schedule', file: nm, state: tent ? 'tentative' : 'posted', n: x.items.length,
-      line: '📅 ' + esc(p.name) + ': ' + x.items.length + (tent ? ' tentative' : '') + ' schedule item' + (x.items.length === 1 ? '' : 's') + ' read from ' + esc(nm) + (added < x.items.length ? ' (' + (x.items.length - added) + ' already on the schedule)' : '') + (tent ? (ask ? ' — ✅ Post / ✏️ Edit first on the job page' : ' — on the 📋 Tentative tab until the job goes active') : ' — on the job\'s Schedule') });
+      line: '📅 ' + esc(p.name) + ': ' + x.items.length + (tent ? ' tentative' : '') + ' schedule item' + (x.items.length === 1 ? '' : 's') + ' read from ' + zdl(d, nm) + (added < x.items.length ? ' (' + (x.items.length - added) + ' already on the schedule)' : '') + (tent ? (ask ? ' — ✅ Post / ✏️ Edit first on the job page' : ' — on the 📋 Tentative tab until the job goes active') : ' — on the job\'s Schedule') });
   }
 }
 async function drRun(o){
@@ -1411,7 +1417,7 @@ function dsArchDraw(host, pid){
   var h = '<div class="pdh" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="dsab" data-dsa-toggle aria-expanded="' + (DSA.open ? 'true' : 'false') + '">' + (DSA.open ? '▾ Hide archived' : '▸ Show archived') + ' (' + L.length + ')</button><span class="mut">🗄 older versions — kept, off the customer’s portal</span></div>';
   if (DSA.open) {
     if (!L.length) h += '<div class="mut" style="padding:6px 0">No archived versions on this job.</div>';
-    L.forEach(function(d){ h += '<div class="dsar" data-dsa-id="' + esc(d.id) + '"><div class="dsat"><b>' + esc(d.name) + '</b><small>' + esc(C ? C.archLine(d) : '🗄 Archived') + (d.archivedBy ? ' · by ' + esc(d.archivedBy) : '') + '</small></div><button type="button" class="dsrs" data-dsa-restore="' + esc(d.id) + '">↩ Restore</button></div>'; });
+    L.forEach(function(d){ h += '<div class="dsar" data-dsa-id="' + esc(d.id) + '"><div class="dsat"><b>' + (W.GCOpen ? W.GCOpen.link(d, s(d.name)) : esc(d.name)) /* patch OPENPDF */ + '</b><small>' + esc(C ? C.archLine(d) : '🗄 Archived') + (d.archivedBy ? ' · by ' + esc(d.archivedBy) : '') + '</small></div><button type="button" class="dsrs" data-dsa-restore="' + esc(d.id) + '">↩ Restore</button></div>'; });
   }
   host.innerHTML = h;
 }
@@ -1861,7 +1867,7 @@ async function run(){
         perJob[r.pid] = (perJob[r.pid] || 0) + 1;
         if (r.sched) ent.schedItems = schedFor(r);
       } else { ent.pid = ''; ent.queued = true; waiting[key] = 1; queued++; bsItems.push({ pid: '', bs: r.bs });
-        if (r.sched) { sFound += r.sched.items.length; var pk = schedPicked(r); if (pk.length) ent.sched = { tent: !!r.sched.tent, items: pk.map(function(x){ return { t: x.t, s: x.s, e: x.e, du: x.du, who: x.who, trade: x.trade }; }) }; }   /* patch ZIPSCHED: goes with the file to 📥 Place */
+        if (r.sched) { sFound += r.sched.items.length; var pk = schedPicked(r); if (pk.length) ent.sched = { tent: !!r.sched.tent, items: pk.map(function(x){ return { t: x.t, s: x.s, e: x.e, du: x.du, who: x.who, trade: x.trade, site: x.site || '', sec: x.sec || '', key: x.key === true, dd: x.dd || '' }; }) }; }   /* patch ZIPSCHED: goes with the file to 📥 Place */
       }
       batch.files.push(ent);
       if (isContractFile(r)) ctCand.push({ r: r, ent: ent });
@@ -1935,7 +1941,7 @@ function wrapSet(){
 function rows(sc){
   if (sc && sc.kind && sc.kind !== 'admin' && sc.kind !== 'office') return [];
   return items().map(function(it){
-    return { key: 'zipimp:' + it.b.id, id: it.id, src: 'zipimp', group: 'zipimp', kind: 'zip_import', kindL: 'ZIP files to place', icon: '📦', title: cardTitle(it.b),
+    return { apdtSrc: function(){ return it; } /* patch OPENPDF: 🔍 Details */, key: 'zipimp:' + it.b.id, id: it.id, src: 'zipimp', group: 'zipimp', kind: 'zip_import', kindL: 'ZIP files to place', icon: '📦', title: cardTitle(it.b),
       pid: '', job: cardSub(it.b), pm: '', step: 'admin', waits: 'Admins or the office', since: Date.parse(it.b.at) || 0, clock: '', amount: 0, mine: true, escalated: false, chain: 'no PO / address / job name in the file',
       approve: { l: '📥 Pick the jobs', f: function(){ openPlace(it.b.id); } }, open: null, doc: null, edit: null, drop: 'td:' + it.id };
   });
@@ -2147,6 +2153,7 @@ function watch(){
   rcPaint();   /* patch PORTALFIX */
   try { if (W._gcDocShare) W._gcDocShare.paintDocs(); } catch (e) { warn(e); }   /* patch DOCSHARE: who sees each document */
   try { if (W._gcSignedRep) W._gcSignedRep.tick(); } catch (e) { warn(e); }   /* patch SIGNEDREP: a signed copy replaces its unsigned twin (local data) */
+  try { if (W._gcSchedNewest) W._gcSchedNewest.tick(); } catch (e) { warn(e); }   /* patch SCHEDNEWEST: schedule documents on the jobs (local data) */
   wrapSet();
   try { var n = items().map(function(x){ return x.id + ':' + waitingFiles(x.b).length; }).join('|'); if (n !== sig) { sig = n; fresh(); } } catch (e) { warn(e); }
 }
@@ -2232,7 +2239,7 @@ W._gcZipImport = { open: open, openFor: dshOpenFor, ds: function(){ return S ? S
   folderRule: folderRule, docRec: docRec, recheck: { plan: rcPlan, apply: rcApply, undo: rcUndo, open: rcOpen, paint: rcPaint, last: function(){ return RC.last; } },   /* patch PORTALFIX */
   portalDocs: { paint: pdPaint, fetch: pdFetch, state: function(){ return PD; }, setSection: pdSetSection, material: pdMat, addMaterial: pdMatAdd },   /* patch PORTALFIX3 */
   contractFromText: contractFromText, contractFromRows: contractFromRows, ctPaint: ctPaint,
-  schedFromText: schedFromText, rowsToItems: rowsToItems, ymd: ymd,
+  schedFromText: schedFromText, rowsToItems: rowsToItems, ymd: ymd, readSched: readSched,   /* patch SCHEDNEWEST */
   refresh: function(){ return refresh(true); }, list: cache, items: items, canImport: canImport,
   state: function(){ return S ? { rows: S.rows.map(function(r){ return { path: r.path, name: r.name, size: r.size, pid: r.pid, auto: r.auto, cat: r.cat, coCat: r.coCat || '', portal: r.portal, portalWhy: r.portalWhy, portalRule: r.portalRule || '', bs: r.bs || null, certPay: !!r.certPay, subMoney: !!r.subMoney, scopeSubs: !!r.scopeSubs, scopeSub: r.scopeSub || '', share: r.share || '', shareWhy: r.shareWhy || '', std: r.std ? r.std.key : '', stdRule: r.std ? r.std.rule : '', ds: S.dsIx && S.dsIx['row:' + r.id] ? S.dsIx['row:' + r.id].m.status : '', subs: !!r.subs, sched: r.sched ? { on: r.sched.on, tent: r.sched.tent, n: r.sched.items.length, items: r.sched.items } : null }; }), mode: S.mode, busy: S.busy, done: !!S.done } : null; } };
 try { console.log('[GC] 📦 Import ZIP of job files (💎 menu) — _gcZipImport'); } catch (e) {}

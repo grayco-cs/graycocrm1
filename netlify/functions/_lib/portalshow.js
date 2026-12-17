@@ -56,6 +56,10 @@ function resolve(p, o){
   CONTENT.forEach(function(k){ auto[k] = has[k] !== false; });   /* patch PORTALJOB: nothing added → hidden */
   const out = { commercial: com, gc: gc, plansOn: o.plansOn === true, mode: {} };
   KEYS.forEach(function(k){ out.mode[k] = ps[k] || 'auto'; out[k] = ps[k] === 'on' ? true : ps[k] === 'off' ? false : auto[k]; });
+  /* patch CUSTHOME: ⚙ Admin → 🏠 Customer portal home — a card the company marked "Hidden (not finished)" is off on every job, whatever the
+     job's own pick says (o.homeOff = custhome-core.js hiddenMap) */
+  const off = o.homeOff && typeof o.homeOff === 'object' ? o.homeOff : {};
+  out.homeOff = {}; KEYS.forEach(function(k){ if (off[k]) { out[k] = false; out.homeOff[k] = true; } });
   return out;
 }
 /* what the page gets (no reasons, no company switch): { key: true|false, commercial } */

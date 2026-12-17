@@ -398,6 +398,7 @@ async function run(opts){
   const AUTO = require('./_lib/automations.js');
   if (!opts.person) { const h = await AUTO.gate('companycam_read'); if (h) return Object.assign({ ok: true, skipped: 'CompanyCam read / link is switched off in ⚡ Automations' }, h); }
   const newJobsOn = !!opts.person || await AUTO.isOn('companycam_new_jobs'), heldNew = [];
+  const autoNew = await AUTO.isOn('companycam_new_jobs', { noRan: !!opts.person });   /* patch CLOSEOUT2: the switch itself (not a person's sync) */
   DIAG.whoami = await CCA.whoami(token);   /* is the token accepted at all (separate from the projects list)? */
   await CCA.saveWhoami(DIAG.whoami);
   const nowIso = new Date().toISOString();
@@ -521,7 +522,12 @@ async function run(opts){
     /* patch CCMATCH (owner 12/3): no match is never a CRM job by itself — the office / PM To-Do "New CompanyCam project — link to a job"
        (pick its job, or ＋ Create job = "make"). "Make new jobs" in ⚡ Automations no longer makes one without a person. */
     if (!makeIds[p.id] && !ccHasContact(p.contact) && !ccHasContact(obj(obj(req.contact)[p.id]))) { R.review.push(revOf(p, 'contact', 'New CompanyCam project — link to a job. It has no customer phone or e-mail: type one here to make it a job.')); R.needContact = (R.needContact || 0) + 1; continue; }   /* patch CCMATCH + CCCONTACT2 */
-    if (!makeIds[p.id]) { if (!newJobsOn) heldNew.push(p); R.review.push(revOf(p, 'new', 'New CompanyCam project — link to a job: ' + (d.why || 'no CRM job matches') + '. Pick its job, or ＋ Create job.')); continue; }
+    /* patch CLOSEOUT2 (owner 12/17): with "New photo projects → PM jobs" ON, a new project that matches no CRM job and has a customer
+       phone / e-mail BECOMES a Bidding job (the PM's own lead by the lead-origin rules, still "own lead — confirm") and goes to review:
+       the server sweep (srvjobs companycam_new_jobs) puts the ✅ Approvals card up for the admins, the office after 24 h. */
+    const unlinkedByPerson = Object.keys(st.unlinkDone).concat(Object.keys(obj(req.unlink))).some(k => k.split('|')[0] === String(p.id));   /* a person's Undo: it waits for a person */
+    if (!makeIds[p.id] && autoNew && !unlinkedByPerson) d = { kind: 'new', note: 'new CompanyCam project — waiting on review in ✅ Approvals' };
+    else if (!makeIds[p.id]) { if (!newJobsOn) heldNew.push(p); R.review.push(revOf(p, 'new', 'New CompanyCam project — link to a job: ' + (d.why || 'no CRM job matches') + '. Pick its job, or ＋ Create job.')); continue; }
     /* patch CCCONTACT2: no customer phone / e-mail → "📷 Needs contact info" (not a job) until one is typed on the list or added in CompanyCam */
     { const addC = obj(obj(req.contact)[p.id]);
       if (!ccHasContact(p.contact) && !ccHasContact(addC)) { R.review.push(revOf(p, 'contact', 'no customer phone or e-mail in CompanyCam. Type one here (or add it in CompanyCam) and it becomes a job on the next sync.')); R.needContact = (R.needContact || 0) + 1; continue; }
@@ -563,7 +569,12 @@ async function run(opts){
     /* read the list again right before writing (the CRM may have pushed meanwhile) and add to THAT */
     const P2 = await readProjects();
     const has2 = {}; P2.list.forEach(r => { if (r && r.id) has2[r.id] = 1; });
-    const add = jobs.filter(j => !has2[j.id]);
+    const add0 = jobs.filter(j => !has2[j.id]);
+    /* patch NODUPES: a job made from a photo project that is an exact copy of a live job (same customer + address, same job — dupes-core.js)
+       is not added: its photo-project ids and details go onto that job */
+    let nodup = { add: add0, fold: {}, merged: [] };
+    try { nodup = require('./_lib/dupes.js').guardAdd('job', P2.list.filter(r => r && !r.deleted && !r.archived && !r.mergedInto), add0, { at: nowIso, by: 'Photo-project sync (duplicate guard)' }); } catch (e) { nodup = { add: add0, fold: {}, merged: [] }; }
+    const add = nodup.add;
     /* patch PMTRACK: no PM from the photo-taker at write time either (the rule above already decided) */
     const fix00 = r => (r && fixes[r.id] && (!s(r.pm) || r.pmBy === 'senior-pm')) ? Object.assign({}, r, fixes[r.id], { pmBy: '' }) : r;
     const fix0 = r => fix00(unlinkRec(r));   /* patch CCMATCH: an Undo first */
@@ -580,14 +591,15 @@ async function run(opts){
         changed = true;
       });
       return changed ? Object.assign(out, { ccLinkedBy: 'companycam-sync', ccLinkedAt: nowIso, updatedAt: nowIso, savedAt: nowIso }) : out; };
+    const fixN = r => fix(r && nodup.fold[r.id] ? nodup.fold[r.id] : r);   /* patch NODUPES */
     if (P2.chunked) {
-      const chunks = P2.chunks.map(c => c.map(fix));
+      const chunks = P2.chunks.map(c => c.map(fixN));
       chunks[chunks.length - 1] = chunks[chunks.length - 1].concat(add);
       const rows = chunks.map((c, i) => ({ key: 'projects__chunk' + i, value: c }));
       rows.push({ key: 'projects__manifest', value: Object.assign({}, P2.manifest, { total: chunks.reduce((n, c) => n + c.length, 0), at: nowIso }) });
       if (!opts.dry) await kvWrite(rows, epoch);
-    } else if (!opts.dry) await kvWrite([{ key: 'projects', value: P2.list.map(fix).concat(add) }], epoch);
-    R.written = add.length;
+    } else if (!opts.dry) await kvWrite([{ key: 'projects', value: P2.list.map(fixN).concat(add) }], epoch);
+    R.written = add.length; if (nodup.merged.length) R.dupMerged = nodup.merged;
     if (!opts.dry) Object.keys(unl).forEach(jid => unl[jid].forEach(cc => { st.unlinkDone[cc + '|' + jid] = nowIso; }));   /* patch CCMATCH */
   }
   if (cc.complete) { st.cursor = Math.max(+st.cursor || 0, Math.floor(Date.now() / 1000) - 60); st.lastOkAt = nowIso; if (wantFull) st.fullDoneFor = s(req.at); if (full) st.lastFullAt = nowIso; st.linkV = LINK_V; }   /* patch CCSYNC */

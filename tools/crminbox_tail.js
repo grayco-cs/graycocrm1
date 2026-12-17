@@ -71,7 +71,7 @@ function apxRows(sc){
   if (!allowed() || (sc && sc.kind && !/^(admin|office)$/.test(s(sc.kind)))) return [];
   return openItems().map(function(x){
     var c = cat(x.sug && x.sug.cat), j = x.match && x.match.job;
-    return { key: 'crm:' + x.id, drop: 'td:crm_' + x.id, id: x.id, src: 'crm', group: 'other', kind: 'crm', kindL: 'Sent to CRM (crm@)', icon: '📥',
+    return { apdtSrc: function(){ return x; } /* patch OPENPDF: 🔍 Details */, key: 'crm:' + x.id, drop: 'td:crm_' + x.id, id: x.id, src: 'crm', group: 'other', kind: 'crm', kindL: 'Sent to CRM (crm@)', icon: '📥',
       title: s(x.subject || '(no subject)').slice(0, 90) + ' — looks like ' + c.l, pid: j ? s(j.pid) : '', job: j ? s(j.name) : '', pm: '', step: 'me', waits: 'an admin or the office',
       since: Date.parse(x.at) || 0, clock: '', amount: 0, mine: true, escalated: false, chain: 'from ' + who(x.from) + (x.by ? ' · forwarded by ' + who(x.by) : ''),
       approve: null, open: { l: '📥 Review — File / Attach / Archive', f: function(){ openCard(x.id); } }, edit: null, doc: null };

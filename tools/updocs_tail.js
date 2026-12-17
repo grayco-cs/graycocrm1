@@ -396,7 +396,7 @@ function setAdd(r){
 function rows(sc){
   if (sc && sc.kind && sc.kind !== 'admin' && sc.kind !== 'office') return [];
   return items().map(function(d){
-    return { key: 'updocs:' + s(d.id), id: s(d.id), src: 'updocs', group: 'updocs', kind: 'updocs', kindL: 'Where does this go?', icon: '📄', title: title(d), pid: '', job: '', pm: '', step: 'admin', waits: 'Admins or the office',
+    return { apdtSrc: function(){ return d; } /* patch OPENPDF: 🔍 Details */, key: 'updocs:' + s(d.id), id: s(d.id), src: 'updocs', group: 'updocs', kind: 'updocs', kindL: 'Where does this go?', icon: '📄', title: title(d), pid: '', job: '', pm: '', step: 'admin', waits: 'Admins or the office',
       since: Date.parse(d.upReview.at) || 0, clock: '', amount: 0, mine: true, escalated: false, chain: sub(d), approve: { l: '📍 Pick where it goes', f: function(){ review(d.id); } }, open: null,
       doc: d.ref ? { l: '📄 The file', f: function(){ try { Promise.resolve(W._gcFileUrl ? W._gcFileUrl(d.ref) : null).then(function(x){ if (x) W.open(x, '_blank', 'noopener'); }, function(){}); } catch (e) {} } } : null, edit: null, drop: 'updocs_' + s(d.id) };
   });

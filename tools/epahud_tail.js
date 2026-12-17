@@ -207,14 +207,14 @@ function sendVia(pid, k, ch){
   if (paused()) { log(pid, k, { act: 'held', via: ch === 'portal' ? 'customer portal' : ch === 'sms' ? 'text' : 'e-mail', note: 'data-entry mode' }); toast(pauseNote(), true); return Promise.resolve({ ok: false, held: true }); }
   if (ch === 'portal') {
     var A = W._gcDocAuto;
-    var viaQueue = function(){ return render(x.doc, pid).then(function(r){ if (!r) return { ok: false }; return queue(p, x, 'email', r, recipient).then(function(j){ if (j && j.ok) { log(pid, k, { act: 'sent', via: 'portal + e-mail — waiting in ✅ Approvals', to: recipient || 'customer', sentVia: 'portal + e-mail (approval)' }); toast('✓ Waiting in ✅ Approvals — it goes to the ' + (recipient || 'customer') + '\'s portal / e-mail when approved.'); } else toast('Not queued: ' + s(j && j.error || 'try again'), true); return j || { ok: false }; }); }); };
+    var viaQueue = function(){ return render(x.doc, pid).then(function(r){ if (!r) return { ok: false }; return queue(p, x, 'email', r, recipient).then(function(j){ if (j && j.ok) { log(pid, k, { act: 'sent', via: (window._gcSendSay ? window._gcSendSay.via(j, 'portal + e-mail') : 'portal + e-mail — waiting in ✅ Approvals'), to: recipient || 'customer', sentVia: 'portal + e-mail' }); toast((window._gcSendSay ? window._gcSendSay.say(j, 'It', recipient === 'occupant' ? 'the occupant' : '') : '✓ Waiting in ✅ Approvals — it goes to the ' + (recipient || 'customer') + '\'s portal / e-mail when approved.')); } else toast('Not queued: ' + s(j && j.error || 'try again'), true); return j || { ok: false }; }); }); };
     if (!recipient && T.sign && A && typeof A.run === 'function' && A.active && A.active(p)) return Promise.resolve(A.run(pid, { force: true, ids: [x.doc] })).then(function(r){ if (r && r.ok && r.made) { log(pid, k, { act: 'sent', via: 'customer portal — to e-sign', to: 'customer', sentVia: 'portal e-sign' }); toast('✍️ In the customer\'s portal to sign.'); return r; } return viaQueue(); }, viaQueue);
     return viaQueue();
   }
   return render(x.doc, pid).then(function(r){
     if (!r) { toast('Could not make that paper.', true); return { ok: false }; }
     return queue(p, x, ch, r, recipient).then(function(j){
-      if (j && j.ok) { var via = ch === 'sms' ? 'text with the portal link (approval)' : 'e-mail (approval)'; log(pid, k, { act: 'sent', via: via + ' — waiting in ✅ Approvals', to: recipient || 'customer', sentVia: via }); toast('✓ ' + (ch === 'sms' ? 'Text' : 'E-mail') + ' waiting in ✅ Approvals — it goes when approved.'); }
+      if (j && j.ok) { var via = ch === 'sms' ? 'text with the portal link' : 'e-mail'; log(pid, k, { act: 'sent', via: (window._gcSendSay ? window._gcSendSay.via(j, via) : via + ' — waiting in ✅ Approvals'), to: recipient || 'customer', sentVia: via }); toast((window._gcSendSay ? window._gcSendSay.say(j, ch === 'sms' ? 'The text' : 'The e-mail', recipient === 'occupant' ? 'the occupant' : '') : '✓ ' + (ch === 'sms' ? 'Text' : 'E-mail') + ' waiting in ✅ Approvals — it goes when approved.')); }
       else toast('Not queued: ' + s(j && j.error || 'try again'), true);
       return j || { ok: false };
     });
@@ -244,8 +244,8 @@ function menu(pid, k){
   if (paused()) h += '<div data-ep-paused="1" style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:10px;padding:8px 10px;font-size:13px">' + esc(pauseNote()) + '</div>';
   var opt = function(ch, ic, lab, sub){ return '<button type="button" data-ep-ch="' + ch + '" style="' + B + '"><span style="font-size:22px">' + ic + '</span><span>' + esc(lab) + '<br><span style="font-weight:500;font-size:12.5px;color:#64748b">' + esc(sub) + '</span></span></button>'; };
   if (chs.indexOf('portal') > -1) h += opt('portal', '👤', M.to === 'occupant' ? 'Occupant\'s copy — portal / e-mail' : 'Customer portal' + (T.sign ? ' (e-sign)' : ''), M.to === 'occupant' ? 'to ' + to + (s(occ.email) ? ' · ' + s(occ.email) : ' — add the occupant\'s e-mail in 🏛 facts') : 'to ' + to + (T.sign ? ' — they read and sign it in the portal' : ''));
-  if (chs.indexOf('email') > -1) h += opt('email', '✉️', 'E-mail', 'to ' + to + ' — waits in ✅ Approvals');
-  if (chs.indexOf('text') > -1) h += opt('sms', '📱', 'Text a link', 'a secure link to the GrayCo portal — waits in ✅ Approvals');
+  if (chs.indexOf('email') > -1) h += opt('email', '✉️', 'E-mail', 'to ' + to + ' — goes when you tap it');
+  if (chs.indexOf('text') > -1) h += opt('sms', '📱', 'Text a link', 'a secure link to the GrayCo portal — goes when you tap it');
   if (chs.indexOf('share') > -1) h += opt('share', '📤', 'Share from this phone', 'PDF to text, e-mail, AirDrop or print — works in data-entry mode');
   if (chs.indexOf('filed') > -1) h += opt('filed', '🏛', 'Filed with the agency', 'date + confirmation # — a filing, not a send (the abatement sub files the asbestos notice)');
   h += opt('open', '👁', 'Open (filled in)', 'check it before it goes');
