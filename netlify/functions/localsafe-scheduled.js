@@ -1,0 +1,59 @@
+// netlify/functions/localsafe-scheduled.js — patch LOCALSAFE: the nightly cross-check (a server schedule — no browser timer).
+// Each device reports, when it opens the CRM, how many records it holds per shared list (+ a hash of the ids) — localsafe.js op 'digest'.
+// Here, once a night: the cloud's own count of each list against the devices that reported in the last 3 days. When MOST devices (and at
+// least two) hold noticeably more records than the cloud (a mass deletion, a list overwritten by an old copy) the admins get
+//   "🧩 Jobs list: cloud has 360, 4 devices have 375 — check"   (🔔 For you + push, like localsafe.js; once per list per day).
+// Nothing is restored here — an admin compares and taps Restore in ⚙ Admin settings → 🧩 Restore from team devices.
+'use strict';
+require('./_lib/pause').install();
+const C = require('../../localsafe-core.js');
+const L = require('./localsafe.js');
+const GC_SB_DEFAULT_URL = 'https://ieeonhpfahmwwecizdut.supabase.co';
+function s(v){ return v == null ? '' : String(v); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function obj(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+function sbUrl(){ return s(process.env.SUPABASE_URL || GC_SB_DEFAULT_URL).replace(/\/$/, ''); }
+function svcKey(){ return s(process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY); }
+function H(){ const k = svcKey(); return { apikey: k, Authorization: 'Bearer ' + k }; }
+const D = L._test.D;
+
+/* the cloud's count of one shared list (gc_kv; a chunked list counts by its manifest) */
+async function cloudCount(key){
+  const r = await D.fetch(sbUrl() + '/rest/v1/gc_kv?select=key,value&key=in.(' + encodeURIComponent(key) + ',' + encodeURIComponent(key + '__manifest') + ')', { headers: H() });
+  if (!r || !r.ok) return null;
+  const rows = arr(await r.json());
+  const man = rows.find(x => x && x.key === key + '__manifest'), main = rows.find(x => x && x.key === key);
+  const mv = man && obj(man.value);
+  if (mv && mv.chunked && isFinite(+mv.total)) return +mv.total;
+  let v = main ? main.value : null; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
+  return Array.isArray(v) ? C.digestList(v).n : null;
+}
+
+async function run(){
+  const now = D.now(), today = new Date(now).toISOString().slice(0, 10);
+  const reps = (await L._test.kvList('gc_ls_dig_', new Date(now - 3 * 864e5).toISOString())).map(x => Object.assign({ dev: x.value.dk }, x.value));
+  const keys = {}; reps.forEach(r => Object.keys(obj(r.lists)).forEach(k => { if (/^[A-Za-z0-9_]{1,40}$/.test(k)) keys[k] = 1; }));
+  const cloud = {};
+  for (const k of Object.keys(keys)) { const n = await cloudCount(k); if (n != null) cloud[k] = { n }; }
+  const flags = C.crossCheck(cloud, reps, { now });
+  const send = [];
+  await L._test.kvCas('gc_ls_state', cur => {
+    const v = obj(cur); v.flagged = obj(v.flagged); send.length = 0;
+    flags.forEach(f => { if (v.flagged[f.key] !== today) { v.flagged[f.key] = today; send.push(f); } });
+    v.flags = arr(v.flags).concat(flags.map(f => Object.assign({ at: new Date(now).toISOString() }, f))).slice(-60);
+    v.checkedAt = new Date(now).toISOString();
+    return v;
+  });
+  const told = [];
+  for (const f of send) { try { const r = await L._test.notify(f.msg, { id: 'xc|' + f.key + '|' + today, title: '🧩 List check' }); told.push({ key: f.key, to: arr(r.to).length }); } catch (e) {} }
+  return { devices: reps.length, lists: Object.keys(cloud).length, flags, told };
+}
+
+exports.handler = async function(){
+  try {
+    if (!svcKey()) return { statusCode: 500, body: JSON.stringify({ error: 'SUPABASE_SERVICE_KEY is not set on Netlify.' }) };
+    const out = await run();
+    return { statusCode: 200, body: JSON.stringify(Object.assign({ ok: true }, out)) };
+  } catch (e) { return { statusCode: 500, body: JSON.stringify({ ok: false, error: s(e && e.message).slice(0, 120) }) }; }
+};
+exports._test = { run, cloudCount, D };

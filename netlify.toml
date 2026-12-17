@@ -1034,3 +1034,9 @@
 # changes a price — a person taps ✅ Use / ✖ Keep old in the CRM.
 [functions."price-check-scheduled"]
   schedule = "17 11 2 * *"
+
+# patch LOCALSAFE (owner 12/17): the nightly cross-check of the team's devices against the cloud (localsafe-scheduled.js) — 09:41 UTC
+# (3:41 AM CST / 4:41 AM CDT). Lists where most devices hold noticeably more records than the cloud → "🧩 Jobs list: cloud has 360,
+# 4 devices have 375 — check" to the admins (🔔 + push by quiet hours; once per list per day). Nothing is restored by itself.
+[functions."localsafe-scheduled"]
+  schedule = "41 9 * * *"

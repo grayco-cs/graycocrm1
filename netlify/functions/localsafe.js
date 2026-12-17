@@ -1,0 +1,302 @@
+// netlify/functions/localsafe.js — patch LOCALSAFE (owner 12/17): changes a device could not save to the cloud, and the team's devices as
+// a backup. The rules are in /localsafe-core.js (the page and the tests use the same file). Everything here is kept in gc_admin_kv (the
+// service key only — never readable from a browser).
+//   POST { op: 'status', dev, build, status }   (the CRM page; no sign-in needed — a device whose sign-in expired must still be heard)
+//        status = { n, oldest, reasons: { held|auth|refused|server|timeout|offline: { n, since } }, lists: { key: count }, role, kind }
+//        — counts, reasons, ages, role and device type only: no record, no name, no address. Kept in "gc_ls_dev_<dev>".
+//        A refusal (held / auth / refused) is told at once; the rest once its oldest change is 30 minutes old; at most ONE notice per
+//        device per reason per 6 hours (claimed in "gc_ls_state" first). n = 0 after a notice → "✅ caught up", once.
+//        The notice: 🔔 For you (gc_job_messages) to whom ⚙ 🔔 Who gets alerts → "Changes not saved to the cloud" names (Owners by
+//        default, by role slot) + a phone push by the quiet-hour rules.
+//   POST { op: 'digest', dev, lists: { key: { n, live, h } } }   (signed-in staff) → "gc_ls_dig_<dev>" — the nightly cross-check reads them.
+//   POST { op: 'ask', key, rid?, q? }        (Owner / admin) → a restore request devices see on their next open / return (never a timer)
+//   GET  ?op=ask                             (signed-in staff) → the open requests
+//   POST { op: 'offer', ask, dev, key, rid?, rec? | ids? }  (signed-in staff) → "gc_ls_offer_<ask>_<dev>" (one record, or a list's ids + hashes)
+//   GET  ?op=inbox                           (Owner / admin) → requests, offers, devices with unsent changes, cross-check flags
+//   POST { op: 'restored', ask, key, rid }   (Owner / admin) → the request is marked done (kept — archive, never purge)
+// Sub and customer portals never call this (only the CRM page loads localsafe.js; staff sign-in is checked for every record).
+'use strict';
+require('./_lib/pause').install();   /* patch PAUSE: data-entry mode (staff pushes only; tagged staff by staffpush) */
+const crypto = require('crypto');
+const C = require('../../localsafe-core.js');
+const GC_SB_DEFAULT_URL = 'https://ieeonhpfahmwwecizdut.supabase.co';
+const T = 'gc_admin_kv', STATE = 'gc_ls_state', PRE_DEV = 'gc_ls_dev_', PRE_DIG = 'gc_ls_dig_', PRE_OFF = 'gc_ls_offer_';
+const MAX_BYTES = 4096, MAX_OFFER = 300000, DAY = 864e5, DEV_DAY = 60, ASK_DAYS = 7, MAX_IDS = 20000;
+
+function s(v){ return v == null ? '' : String(v); }
+function low(v){ return s(v).trim().toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function obj(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+function clip(v, n){ v = s(v).replace(/\s+/g, ' ').trim(); return v.length > n ? v.slice(0, Math.max(0, n - 1)) + '…' : v; }
+function hash(t){ return crypto.createHash('sha256').update(s(t)).digest('hex'); }
+function hdr(event, name){ const h = (event && event.headers) || {}; const k = Object.keys(h).find(x => x.toLowerCase() === name); return k ? s(h[k]) : ''; }
+function sbUrl(){ return s(process.env.SUPABASE_URL || GC_SB_DEFAULT_URL).replace(/\/$/, ''); }
+function svcKey(){ return s(process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY); }
+function H(extra){ const k = svcKey(); return Object.assign({ apikey: k, Authorization: 'Bearer ' + k, 'Content-Type': 'application/json' }, extra || {}); }
+function site(){ return s(process.env.CRM_URL || 'https://crm.grayco-cs.com').replace(/\/$/, ''); }
+const okDev = v => /^[A-Za-z0-9_-]{4,40}$/.test(s(v));
+const okKey = v => /^[A-Za-z0-9_]{1,40}$/.test(s(v));
+const okRid = v => /^[A-Za-z0-9_.:@+-]{1,120}$/.test(s(v));
+const devKey = dev => hash('ls|' + dev).slice(0, 16);
+
+/* ── where a call may come from: the CRM only (the portals never load this) ── */
+const ORIGINS = ['https://graycocrm1.netlify.app', 'https://crm.grayco-cs.com'];
+function originOk(event){
+  const o = hdr(event, 'origin').replace(/\/$/, '');
+  if (!o || o === 'null') return true;
+  if (ORIGINS.indexOf(o) > -1) return true;
+  if (/^https:\/\/[a-z0-9-]+--graycocrm1\.netlify\.app$/i.test(o)) return true;
+  if (/^https:\/\/(portal|bids)\.grayco-cs\.com$/i.test(o)) return false;
+  if (/^https:\/\/([a-z0-9-]+\.)*grayco-cs\.com$/i.test(o)) return true;
+  for (const k of ['URL', 'DEPLOY_URL', 'DEPLOY_PRIME_URL']) { const u = s(process.env[k]).replace(/\/$/, ''); if (u && u === o) return true; }
+  return false;
+}
+function cors(event){
+  const o = hdr(event, 'origin').replace(/\/$/, '');
+  return { 'Access-Control-Allow-Origin': o && o !== 'null' && originOk(event) ? o : ORIGINS[1], Vary: 'Origin', 'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+}
+
+/* ── dependencies (tests swap these) ── */
+const D = {
+  now: () => Date.now(),
+  fetch: (u, o) => globalThis.fetch(u, o),
+  staffAuth: event => require('./bid-inbox.js')._test.staffAuth(event),
+  /* ⚙ Settings → 🔔 Who gets alerts → "Changes not saved to the cloud" (Owners by default — by role slot, never a name) → [{ e, id, n }] */
+  recipients: async () => {
+    const rt = await require('./_lib/route.js').routeNow('sync_problem', {});
+    const want = arr(rt && rt.to).map(low).filter(Boolean);
+    if (!want.length) return [];
+    let ix = null; try { ix = await require('./_lib/jobassign.js').index(); } catch (e) { ix = null; }
+    return want.map(e => ({ e, id: ix && ix.uid ? s(ix.uid[e]) : '', n: ix && ix.byEmail && ix.byEmail[e] ? s(ix.byEmail[e].name) : 'GrayCo' }));
+  },
+  post: async msg => { const core = require('./portal.js')._core; const has = l => l.some(m => m && s(m.id) === msg.id); const r = await core.kvListUpdate('gc_job_messages', l => has(l) ? null : { list: l.concat([msg]), check: has }); return !!(r && r.ok); },
+  quiet: () => require('./_lib/staffquiet.js'),
+  push: (to, payload) => require('./_lib/staffpush.js').send(to, payload, { noQuiet: true })
+};
+
+/* ── storage (service key, gc_admin_kv) ── */
+async function kvRead(key, table){
+  const r = await D.fetch(sbUrl() + '/rest/v1/' + (table || T) + '?select=value,updated_at&key=eq.' + encodeURIComponent(key), { headers: H() });
+  if (!r || !r.ok) throw new Error('read ' + (r && r.status));
+  const rows = await r.json(); const row = Array.isArray(rows) && rows[0];
+  return { value: row ? (table && table !== T ? row.value : obj(row.value)) : null, at: row ? s(row.updated_at) : '', exists: !!row };
+}
+async function kvPut(key, value){
+  const r = await D.fetch(sbUrl() + '/rest/v1/' + T + '?on_conflict=key', { method: 'POST', headers: H({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify({ key, value, updated_at: new Date(D.now()).toISOString() }) });
+  if (!r || !r.ok) throw new Error('write ' + (r && r.status));
+}
+/* read → change → write only if nobody wrote in between; change returns undefined = nothing to write */
+async function kvCas(key, change, table){
+  const TB = table || T;
+  for (let i = 0; i < 4; i++) {
+    const cur = await kvRead(key, TB);
+    const next = change(cur.value ? JSON.parse(JSON.stringify(cur.value)) : null);
+    if (next === undefined) return { ok: true, value: cur.value, same: true };
+    const at = new Date(D.now()).toISOString();
+    const w = cur.exists
+      ? await D.fetch(sbUrl() + '/rest/v1/' + TB + '?key=eq.' + encodeURIComponent(key) + '&updated_at=eq.' + encodeURIComponent(cur.at), { method: 'PATCH', headers: H({ Prefer: 'return=representation' }), body: JSON.stringify({ value: next, updated_at: at }) })
+      : await D.fetch(sbUrl() + '/rest/v1/' + TB, { method: 'POST', headers: H({ Prefer: 'return=representation' }), body: JSON.stringify({ key, value: next, updated_at: at }) });
+    if (w && w.ok) { let back = []; try { back = await w.json(); } catch (e) { back = []; } if (!cur.exists || (Array.isArray(back) && back.length)) return { ok: true, value: next }; }
+  }
+  return { ok: false };
+}
+async function kvList(prefix, sinceIso){
+  const r = await D.fetch(sbUrl() + '/rest/v1/' + T + '?select=key,value,updated_at&key=like.' + encodeURIComponent(prefix) + '*' + (sinceIso ? '&updated_at=gte.' + encodeURIComponent(sinceIso) : '') + '&order=updated_at.desc&limit=500', { headers: H() });
+  if (!r || !r.ok) throw new Error('list ' + (r && r.status));
+  const rows = await r.json(); return arr(rows).map(x => ({ key: s(x && x.key), value: obj(x && x.value), at: s(x && x.updated_at) }));
+}
+
+/* ── a restored record stays back: the cloud's delete list (gc_kv gc_tombstones) lets go of its older mark ── */
+const RESTORE_DAYS = 90;
+function restoresOf(st, now){ return arr(obj(st).restores).filter(r => r && r.key && r.rid && Date.parse(r.at) > now - RESTORE_DAYS * DAY); }
+async function liftCloud(restores){
+  if (!restores.length) return { ok: true, lifted: [] };
+  let lifted = [];
+  const w = await kvCas('gc_tombstones', cur => {
+    const text = typeof cur === 'string', m = text ? (() => { try { return JSON.parse(cur); } catch (e) { return null; } })() : cur;
+    const r = C.liftTombs(m, restores); lifted = r.lifted;
+    if (!r.lifted.length) return undefined;
+    return text ? JSON.stringify(r.map) : r.map;
+  }, 'gc_kv');
+  return { ok: !!w.ok, lifted };
+}
+
+/* ── the notice: 🔔 For you + a phone push by the quiet-hour rules (shared with localsafe-scheduled.js) ── */
+async function notify(text, opt){
+  opt = opt || {}; const now = D.now(), out = { to: [] };
+  let ppl = []; try { ppl = await D.recipients(); } catch (e) { ppl = []; }
+  ppl = ppl.filter(p => p && /^[a-z0-9._%+-]+@(in\.)?grayco-cs\.com$/.test(low(p.e)));
+  const link = site() + '/#gc-adm-localsafe';
+  const msg = { id: 'M_LS_' + hash(s(opt.id) + '|' + text).slice(0, 14), pid: 'localsafe', authorId: 'localsafe', authorName: 'Cloud saves',
+    text: text + (opt.tail ? ' ' + opt.tail : ' ⚙ Admin settings → 🧩 Restore from team devices.') + (ppl.length ? ' ' + ppl.map(p => '@' + p.n).join(' ') : ''),
+    tags: ppl.map(p => p.id || p.e), mentions: ppl.map(p => ({ id: p.id, e: p.e, n: p.n })), notify: ppl.map(p => ({ id: p.id, e: p.e, n: p.n, why: 'mention' })),
+    at: new Date(now).toISOString(), source: 'localsafe', link };
+  try { out.notice = await D.post(msg); } catch (e) { out.notice = false; }
+  out.to = ppl.map(p => p.e); out.text = text; out.id = msg.id;
+  if (!out.to.length) return out;
+  try {
+    const SQ = D.quiet(); const set = await SQ.settings(); const ow = await SQ.owners();
+    const go = [], held = [];
+    out.to.forEach(e => { (SQ.quiet(now, set, SQ.tierOf(e, ow)) ? held : go).push(e); });
+    const payload = { title: opt.title || '⚠ Changes not saved to the cloud', body: clip(text, 220), url: link, tag: 'gc-localsafe' };
+    if (held.length) { await SQ.hold(held, { kind: 'push', title: payload.title + ' — ' + clip(text, 100), body: payload.body, url: link }); out.held = held; }
+    if (go.length) { const r = await D.push(go, payload); out.pushed = go; out.push = r && { sent: r.sent }; }
+  } catch (e) { out.pushError = clip(e && e.message, 80); }
+  return out;
+}
+
+const MEM = new Map();
+function J(headers, code, body){ return { statusCode: code, headers, body: JSON.stringify(body) }; }
+async function admin(event){
+  const who = await D.staffAuth(event);
+  if (!who || !who.ok) return { code: (who && who.code) || 401, body: { ok: false, error: (who && who.error) || 'Sign in to the GrayCo CRM first.' } };
+  if (!who.admin && !/^owner$/i.test(s(who.role))) return { code: 403, body: { ok: false, error: 'Only an Owner or admin can restore from team devices.' } };
+  return { who };
+}
+async function staff(event){
+  const who = await D.staffAuth(event);
+  if (!who || !who.ok) return { code: (who && who.code) || 401, body: { ok: false, error: (who && who.error) || 'Sign in to the GrayCo CRM first.' } };
+  return { who };
+}
+
+/* ── a device's status ── */
+async function status(b, now){
+  const dev = s(b.dev); if (!okDev(dev)) return { code: 400, body: { error: 'Bad device id' } };
+  const st = C.cleanStatus(b.status); if (!st) return { code: 400, body: { error: 'Bad status' } };
+  const dk = devKey(dev), at = new Date(now).toISOString();
+  let refused = '';
+  const row = await kvCas(PRE_DEV + dk, cur => {
+    const v = obj(cur), day = at.slice(0, 10);
+    if (v.day !== day) { v.day = day; v.calls = 0; }
+    if ((+v.calls || 0) >= DEV_DAY) { refused = 'Daily limit for this device'; return undefined; }
+    v.calls = (+v.calls || 0) + 1;
+    v.dk = dk; v.status = st; v.at = at; v.build = s(b.build).replace(/[^\w.-]/g, '').slice(0, 40);
+    if (st.n > 0 && !v.since) v.since = st.oldest || at;
+    if (st.n === 0) delete v.since;
+    return v;
+  });
+  if (refused) return { code: 429, body: { error: refused } };
+  if (!row.ok) return { code: 502, body: { error: 'Could not save' } };
+  return { code: 200, body: Object.assign({ ok: true }, await decide(dk, st, now)) };
+}
+/* claim the notices in gc_ls_state first (one per device per reason per 6 h; "caught up" once after them), then send */
+async function decide(dk, st, now){
+  const send = [], at = new Date(now).toISOString();
+  let clear = false;
+  await kvCas(STATE, cur => {
+    const v = obj(cur); v.told = obj(v.told); v.open = obj(v.open);
+    Object.keys(v.told).forEach(k => { if (now - (Date.parse(s(v.told[k])) || 0) > 7 * DAY) delete v.told[k]; });
+    send.length = 0; clear = false;
+    if (st.n > 0) {
+      Object.keys(st.reasons).forEach(w => {
+        const x = st.reasons[w], due = C.HARD[w] || now - (Date.parse(s(x.since)) || now) >= C.ALERT_AGE_MS;
+        const k = dk + '|' + w, last = Date.parse(s(v.told[k])) || 0;
+        if (!due || (last && now - last < C.ALERT_GAP_MS)) return;
+        v.told[k] = at; send.push(w);
+      });
+      if (send.length) v.open[dk] = at;
+    } else if (v.open[dk]) { delete v.open[dk]; clear = true; }
+    return send.length || clear ? v : undefined;
+  }).catch(() => null);
+  const told = [];
+  for (const w of send) { try { const r = await notify(C.alertText(st, w, now), { id: dk + '|' + w + '|' + at }); told.push({ reason: w, to: arr(r.to).length }); } catch (e) {} }
+  if (clear) { try { await notify(C.caughtUpText(st), { id: dk + '|clear|' + at, title: '✅ Caught up', tail: ' ' }); told.push({ reason: 'caught-up' }); } catch (e) {} }
+  return { told };
+}
+
+/* ── the restore inbox ── */
+function cleanRec(r){ if (!r || typeof r !== 'object' || Array.isArray(r)) return null; const id = C.idOf(r); if (!okRid(id)) return null; return r; }
+async function asksOpen(now){
+  const v = obj((await kvRead(STATE)).value);
+  return arr(v.asks).filter(a => a && !a.done && now - (Date.parse(s(a.at)) || 0) <= ASK_DAYS * DAY);
+}
+
+exports.handler = async function(event){
+  event = event || {};
+  const headers = cors(event);
+  if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers, body: '' };
+  const now = D.now();
+  try {
+    if (!originOk(event)) return J(headers, 403, { error: 'Not from the CRM' });
+    if (!svcKey()) return J(headers, 500, { error: 'SUPABASE_SERVICE_KEY is not set on Netlify.' });
+    const q = event.queryStringParameters || {};
+    if (event.httpMethod === 'GET') {
+      if (q.op === 'ask') {
+        const a = await staff(event); if (!a.who) return J(headers, a.code, a.body);
+        const rs = restoresOf((await kvRead(STATE)).value, now);
+        try { await liftCloud(rs); } catch (e) {}   /* a device that had not heard of a restore may have sent the old mark back up */
+        return J(headers, 200, { ok: true, asks: (await asksOpen(now)).map(x => ({ id: x.id, key: x.key, rid: x.rid || '', at: x.at })), restores: rs.map(r => ({ key: r.key, rid: r.rid, at: r.at })) });
+      }
+      if (q.op === 'inbox') {
+        const a = await admin(event); if (!a.who) return J(headers, a.code, a.body);
+        const since = new Date(now - 14 * DAY).toISOString(), st = obj((await kvRead(STATE)).value);
+        const offers = (await kvList(PRE_OFF, since)).map(x => x.value).filter(x => x && x.ask);
+        const devices = (await kvList(PRE_DEV, since)).map(x => x.value).filter(x => x && x.status && x.status.n > 0)
+          .map(x => ({ dk: x.dk, at: x.at, since: x.since || '', status: x.status, text: Object.keys(obj(x.status.reasons)).map(w => C.alertText(x.status, w, now)) }));
+        return J(headers, 200, { ok: true, asks: arr(st.asks).slice(-30), offers, devices, flags: arr(st.flags).slice(-20), checkedAt: st.checkedAt || '' });
+      }
+      return J(headers, 400, { ok: false, error: 'Unknown request.' });
+    }
+    if (event.httpMethod !== 'POST') return J(headers, 405, { error: 'POST only' });
+    let raw = s(event.body);
+    if (event.isBase64Encoded) { try { raw = Buffer.from(raw, 'base64').toString('utf8'); } catch (e) { return J(headers, 400, { error: 'Bad body' }); } }
+    const size = Buffer.byteLength(raw, 'utf8');
+    if (size > MAX_OFFER) return J(headers, 413, { error: 'Too big' });
+    let b; try { b = JSON.parse(raw); } catch (e) { return J(headers, 400, { error: 'Invalid JSON' }); }
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return J(headers, 400, { error: 'Invalid body' });
+    if (b.op !== 'offer' && size > MAX_BYTES) return J(headers, 413, { error: 'Too big (4 KB at most)' });
+    const dev = s(b.dev);
+    if (b.op === 'status' || b.op === 'digest' || b.op === 'offer') {
+      if (!okDev(dev)) return J(headers, 400, { error: 'Bad device id' });
+      const m = arr(MEM.get(dev)).filter(t => now - t < 30e3); if (m.length >= 8) return J(headers, 429, { error: 'Too soon' });
+      m.push(now); MEM.set(dev, m); if (MEM.size > 5000) MEM.clear();
+    }
+    if (b.op === 'status') { const out = await status(b, now); return J(headers, out.code, out.body); }
+    if (b.op === 'digest') {
+      const a = await staff(event); if (!a.who) return J(headers, a.code, a.body);
+      const lists = {};
+      Object.keys(obj(b.lists)).slice(0, 60).forEach(k => { const x = obj(b.lists[k]); if (okKey(k) && isFinite(+x.n)) lists[k] = { n: Math.max(0, Math.floor(+x.n)), live: Math.max(0, Math.floor(+x.live || 0)), h: s(x.h).replace(/[^0-9a-z:]/gi, '').slice(0, 40) }; });
+      const st = C.cleanStatus({ role: b.role, kind: b.kind });
+      await kvPut(PRE_DIG + devKey(dev), { dk: devKey(dev), at: new Date(now).toISOString(), role: st.role, kind: st.kind, lists });
+      return J(headers, 200, { ok: true });
+    }
+    if (b.op === 'ask') {
+      const a = await admin(event); if (!a.who) return J(headers, a.code, a.body);
+      if (!okKey(b.key) || (b.rid && !okRid(b.rid))) return J(headers, 400, { ok: false, error: 'Pick a list (and a record id, if any).' });
+      const ask = { id: 'A' + hash(b.key + '|' + s(b.rid) + '|' + now).slice(0, 12), key: s(b.key), rid: s(b.rid || ''), at: new Date(now).toISOString(), by: low(a.who.email) };
+      const w = await kvCas(STATE, cur => { const v = obj(cur); v.asks = arr(v.asks).concat([ask]).slice(-200); return v; });
+      if (!w.ok) return J(headers, 502, { ok: false, error: 'Could not save' });
+      return J(headers, 200, { ok: true, ask });
+    }
+    if (b.op === 'offer') {
+      const a = await staff(event); if (!a.who) return J(headers, a.code, a.body);
+      const ask = (await asksOpen(now)).find(x => x.id === s(b.ask));
+      if (!ask) return J(headers, 404, { ok: false, error: 'That request is closed.' });
+      const st = C.cleanStatus({ role: b.role, kind: b.kind });
+      const off = { ask: ask.id, key: ask.key, rid: ask.rid, dk: devKey(dev), role: st.role, kind: st.kind, at: new Date(now).toISOString() };
+      if (ask.rid) {
+        const rec = cleanRec(b.rec);
+        if (!rec || C.idOf(rec) !== ask.rid) return J(headers, 400, { ok: false, error: 'Not the record asked for.' });
+        off.rec = rec;
+      } else {
+        off.ids = arr(b.ids).slice(0, MAX_IDS).filter(x => Array.isArray(x) && okRid(x[0])).map(x => [s(x[0]), s(x[1]).replace(/[^0-9a-z:]/gi, '').slice(0, 40), x[2] ? 1 : 0]);
+      }
+      await kvPut(PRE_OFF + ask.id + '_' + off.dk, off);
+      return J(headers, 200, { ok: true });
+    }
+    if (b.op === 'restored') {
+      const a = await admin(event); if (!a.who) return J(headers, a.code, a.body);
+      let rest = null;
+      const w = await kvCas(STATE, cur => { const v = obj(cur); let hit = false; v.asks = arr(v.asks).map(x => { if (x && x.id === s(b.ask)) { hit = true; return Object.assign({}, x, { done: new Date(now).toISOString(), doneBy: low(a.who.email), restored: okRid(b.rid) ? s(b.rid) : '' }); } return x; });
+        const ask = arr(v.asks).find(x => x && x.id === s(b.ask));
+        if (hit && ask && ask.key && okRid(b.rid) && (!ask.rid || ask.rid === s(b.rid))) { rest = { key: ask.key, rid: s(b.rid), at: new Date(now).toISOString(), by: low(a.who.email) }; v.restores = restoresOf(v, now).concat([rest]).slice(-500); }
+        return hit ? v : undefined; });
+      let lift = { ok: true, lifted: [] };
+      if (w.ok && rest) { try { lift = await liftCloud([rest]); } catch (e) { lift = { ok: false, lifted: [] }; } }
+      return J(headers, w.ok ? 200 : 502, { ok: !!w.ok, lifted: lift.lifted, restore: rest });
+    }
+    return J(headers, 400, { ok: false, error: 'Unknown request.' });
+  } catch (e) { return J(headers, 500, { ok: false, error: 'Something went wrong: ' + clip(e && e.message, 100) }); }
+};
+exports._test = { D, MEM, notify, decide, devKey, originOk, kvRead, kvCas, kvList, kvPut, liftCloud, restoresOf, LIMITS: { MAX_BYTES, MAX_OFFER, DEV_DAY } };
