@@ -1,11 +1,119 @@
-# Storage — where the CRM keeps files, and how much room there is (patch INS3)
+# Storage: everyone keeps their own work, admin gets all of it
+
+What you asked for (12/17): *"Make sure PMs and everyone doesn't have to download and carry all data for everyone else's stuff, so the
+PMs' computers won't overload and be slow with admin's data. Admin has to be able to have huge data storage and usage and speed
+still. It should have arms instead of one central storage. Everyone has their own and we all come together for admin to have all of
+it. Office needs good storage too, they see a lot."*
+
+## How it works today, and why it gets slow
+
+All jobs live in one big list. So do all leads, all schedule items and all documents. Every computer and phone downloads each whole list,
+and uploads the whole list again after any change. A PM who adds one note to one job sends every job in the company. Every other
+computer then downloads every job again. That cost grows with each job, each PM and each device, and at 5× today it is already
+seconds of waiting and megabytes for every save.
+
+## How it works after the change
+
+- **One row per record.** Each job, lead, schedule item, document, estimate, invoice, change order and expense becomes its own row
+  in a new table (`gc_rec`). Each row lists who is on it: the PM, APM, estimator, super, assignee, author and co-assignees. A job's
+  schedule, documents, estimates, invoices and change orders count as that job's people's too.
+- **Each device keeps its own copy ("its arm").** A device asks only "what changed since last time" and downloads just those rows.
+  A note on one job sends that one job, a few KB.
+- **Who gets what** (by role, never by name):
+  - **Admin:** everything. Re-opening the app downloads only what changed. Big lists are rebuilt in the background, and long
+    screens draw only the rows you can see.
+  - **Office:** everything except payroll and the admin-only items, the same as today.
+  - **PM, APM, estimator, super and field (Senior PMs too):** only the jobs and leads they are on, plus everything that belongs to
+    those jobs. PMs, APMs and estimators also get the **🙋 Unclaimed leads** cards (open homeowner leads nobody has), so anyone can
+    claim one. A card shows only name, area, job type, source and how long it has waited, and never a commercial bid.
+  - **Marketing Manager:** every Google LSA lead, every job (active, finished and closed) and every photo on them. Contract
+    amounts, invoices, payments and pay are removed, and so is the customer's phone and e-mail on jobs.
+  - **Customer and sub portals:** unchanged.
+- **Moving a job to another PM** moves it and everything on it to the new PM's device. It leaves the old PM's device the next time
+  he opens the app.
+- **Duplicate and caller checks** still search the whole company. The database answers "already on file, with *name*" and never
+  sends the record itself.
+- **Closed jobs** (90 days after ✅ Close out) and archived records are not downloaded until someone asks for them.
+- **Nothing is lost.** The old lists stay and keep getting every change, so old phones and all the server automations keep
+  working. If a list suddenly loses a lot of records, those deletes are refused and you get an alarm. Records are flagged, never
+  removed. Each night a comparison checks that the new rows and the old lists match.
+
+Everything ships **switched off** and is turned on one step at a time. Every step can be undone.
+
+## The order: SQL steps and switches
+
+Run each SQL file in Supabase → SQL Editor → New query → paste all → Run. Each one ends with a check list where every line should
+say OK. The switches live in one company setting, the `gc_kv` row `gc_storage_switches`, for example
+`{"gc_senthash_on": true}`. Every computer reads it when someone signs in and when the app comes back on screen. To try a switch on
+one device first, set `localStorage.gc_storage_sw` on that device, for example `{"gc_kvpatch_on": true}`. To turn a switch off,
+set it to `false` (or remove it). It takes effect the next time each device opens or comes back to the app.
+
+| # | Step | What it does | Undo |
+|---|------|--------------|------|
+| 0 | `docs/storage-probe.sql` | Read-only report: list sizes, recent changes, rules, staff counts. Changes nothing. | (nothing to undo) |
+| 1 | `docs/storage-stage1.sql` | Adds `gc_kv_list`, `gc_kv_patch` and `gc_kv_ping`. The CRM uses none of them until a switch is on. | The UNDO block at the end of the file |
+| 2 | switch `gc_senthash_on` | Stops a device from re-sending a list the cloud already has (idle uploads drop to about zero). | Set it to `false` |
+| 3 | switch `gc_kvpatch_on` | A changed list sends only its changed records. | Set it to `false` (whole lists again) |
+| 4 | switch `gc_ping_on` | The live feed sends "list X changed" instead of the whole list. | Set it to `false` |
+| 5 | `docs/storage-rec.sql` | Creates `gc_rec`, copies every list into it (backfill) and keeps copying on every save. Shadow only: nothing reads it yet. Check `select * from gc_rec_shadow_check();`, where every line should say ok = true, and `select * from gc_rec_alarm where not resolved;`. | The UNDO block (gc_rec is renamed, not deleted) |
+| 6 | switch `gc_rec_read` (one device, then everyone) | Devices read jobs and leads from `gc_rec`: open from their own copy, then download only what changed. Screens look the same. | Set it to `false`. The device goes back to the whole lists at its next open. |
+| 7 | `docs/storage-rec-writeback.sql` | Every record saved through `gc_rec` is copied straight back into the old lists. | The UNDO block (turn off step 8 first) |
+| 8 | switch `gc_rec_write` (needs `gc_rec_read`) | Devices save one record at a time through `gc_rec`. | Set it to `false` |
+| 9 | Release a build, then wait | The out-of-date check (version.txt) makes every open CRM reload to the new build. Wait at least a day with steps 6 to 8 on for everyone and a clean shadow report. | — |
+| 10 | `docs/storage-rec-scope.sql` (**only after step 9**) | Each person gets only their own work, the office keeps the whole company (`gc_staff.scope_all`), and scoped people can no longer read or overwrite the old company lists. | The UNDO block (everyone reads everything again) |
+| 11 | switch `gc_bigscreen_on` | Long admin screens draw only the rows on screen. | Set it to `false` |
+
+**Also:** `docs/security-lockdown.sql` now keeps these new rules when it is run again. Run `docs/security-data.sql` after it, as
+before. Optional nightly jobs (if pg_cron is on): `select gc_rec_shadow_check(); select gc_rec_cold_sweep();`.
+
+## Tests
+
+- `tools/tests/sql/run_scopestore_sql.sh`: runs all the storage SQL twice on a throw-away local database, then the lockdown and
+  security-data again, then 90 checks (copying, who is on what, unclaimed cards, marketing view, cold jobs, mass-delete guard, a
+  broken copier or ping never blocks a save, patch conflicts, each role's read rule, the old-list lock, put / write-back / chunked
+  lists, the shadow report). On Supabase, run it only in a scratch project, never on the live database.
+- `tools/tests/test_SCOPESTORE.mjs`: the CRM in a browser against the offline harness. It covers switches off (= today), idle
+  uploads, a job note under 5 KB, two people editing at once, what a PM, the office, an admin and marketing hold, reassignment, and
+  bytes and time at 1× and 5×.
+
+### What the tests measured (made-up company, offline harness; open times are noisy on a loaded test machine)
+
+| Company size | Who | Today: first open | Today: re-open | Record store: first open | Record store: re-open | Holds (store) |
+|---|---|---|---|---|---|---|
+| 1× (75 jobs, 110 leads) | Admin | 3.2 MB | 3.7 MB | 6.8 MB (one time: lists + records) | 1.1 MB | everything |
+| 1× | Office | 4.4 MB | 2.7 MB | 3.7 MB | 0.36 MB | everything but payroll |
+| 1× | PM (phone) | 5.7 MB, all 75 jobs | 2.4 MB | 0.52 MB, his 15 jobs / 16 leads + 10 cards | 0.17 MB | his own work |
+
+- Idle device for 30 s with switches off: an admin sends the job list again (1 upload, ~136 KB) every half minute; with stage 1 on: 0–1 uploads.
+- One job note with switches off: the whole job list (~57 KB at 1×, grows with every job). With `gc_kvpatch_on`: the note's job record, about 1.2 KB
+  (plus any records the app itself re-stamped in the same save).
+- Admin sync with nothing new: 0 KB of records (only "kind, id, rev" of rows that changed; rows this device saved itself are not downloaded again).
+- 5× (375 jobs, 510 leads): today, admin 29.5 MB first open / 21.5 MB re-open, office 18.3 MB / up to 100 MB on a re-open that
+  re-read the chunked job list, and a PM phone did not finish loading the job list within 3 minutes. Record store: PM 5.8 MB first
+  open / 0.58 MB re-open holding only his 75 jobs; admin 20.9 MB / 16.0 MB (the batched start-up pull still downloads the record
+  lists before skipping them — next fix); a sync with nothing new is 0 KB.
+
+**Still downloaded whole on re-open** (not part of the record store yet): the schedule's own live-feed path, `projectDocs` through
+the documents loader, customers / subs / vendors, and the per-document `doc:` rows. These are the next candidates.
+
+## Where this touches other work in progress
+
+- **fix-pmjan** (note merge, idle-upload stop): the same three uploaders (`_gcPushAll`, `pushChanged1`, `pushKey`) get one hook line
+  each; `_gcxPatchJob` is unchanged but its saves now go up as records.
+- **feat-localsafe** (per-record outbox, device backup): overlaps `push()` / record patches and the IndexedDB database `gc_scopestore`.
+- **perf-load** (index.html split): all 17 anchors in `tools/patch_SCOPESTORE.py` must be found again after a split.
+- **feat-nodupes**: duplicate checks should call `gc_rec_find` for people who only see their own work (scopestore-sync.js `find()`).
+
+---
+
+## Files: where the CRM keeps files, and how much room there is (patch INS3, unchanged)
 
 Owner (10/22): "this entire CRM will have lots of memory of files in it, how do we store so much data, will we save
 every year and delete the previous years?"
 
 **Short answer: keep everything. Nothing needs to be deleted each year.**
 
-## Where things live
+### Where things live
 
 | What | Where | Uses our space? |
 |---|---|---|
@@ -14,7 +122,7 @@ every year and delete the previous years?"
 | Photos someone uploads straight into the CRM or a portal | `crm-files` | Yes, but every upload is shrunk first: long side 1600 px, JPEG quality 0.72, camera data removed (usually 150–400 KB). The same file stored twice is kept once (its SHA-256 is its name). |
 | Jobs, customers, estimates, notes, claims (the data) | Supabase database (`gc_kv` and tables) | Yes, but small: text, not files |
 
-## The room on the Supabase Pro plan ($25/month)
+### The room on the Supabase Pro plan ($25/month)
 
 - **100 GB of file storage included.** Extra is about **$0.021 per GB per month** (100 GB more ≈ $2/month).
 - **8 GB database included.** Extra is about $0.125 per GB per month.
@@ -22,13 +130,13 @@ every year and delete the previous years?"
 What 100 GB holds: roughly **25,000–50,000 PDFs**, or about **250,000+ shrunk photos**. At a few hundred jobs a year
 with 10–30 PDFs each, that is many years before the included space is used, because photos stay in CompanyCam.
 
-## Watching it
+### Watching it
 
 **Admin → 💾 Storage** shows space used by year and kind (images / PDFs / other), the database size, the plan limits
 (editable) and a warning at 80 %. It needs `docs/storage-usage.sql` run once in Supabase (read-only; it only adds two
 functions that count). Until then the card shows the plan limits and how to turn the numbers on.
 
-## Old years
+### Old years
 
 - **Nothing is deleted.** The **Year-end archive** (Admin → 🗄) still makes one download per year of every closed job.
 - **"Archive old years" setting (OFF by default)** in Admin → 💾 Storage: when turned on, files of jobs closed more
@@ -36,6 +144,6 @@ functions that count). Until then the card shows the plan limits and how to turn
   build it only **counts** what would move (a dry run); the mover is not switched on. Nothing leaves Supabase until
   the owner says so.
 
-## Printed materials
+### Printed materials
 
 Print pamphlets and flyers after the address move date (see Admin → 🏢 Company address).
