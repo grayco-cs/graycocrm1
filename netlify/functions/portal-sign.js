@@ -326,11 +326,13 @@ async function request(body, who){
     '<p>Please look it over and sign it in your GrayCo Portal — it takes a minute, on your phone or computer.</p>' +
     '<p style="text-align:center;margin:22px 0"><a href="' + core().LINK_PH + papersHash(r.id) + '" style="background:#D4A017;color:#0F1D2F;font-weight:bold;text-decoration:none;padding:13px 22px;border-radius:10px;display:inline-block">Review and sign</a></p>' +
     '<p style="font-size:13px;color:#55626F">Questions? Call ' + esc(pm ? pm.name : 'us') + (pm && pm.phone ? ' at ' + esc(pm.phone) : '') + ' or the office at ' + OFFICE_PHONE + '. You get a copy of what you sign.</p>';
-  const q = await core().queueApproval({ id: apprId(r), kind: body.estin === true ? 'proposal_send' : (kind === 'estimate' || kind === 'contract' ? 'sign_contract' : 'sign_' + kind), priority: s(body.priority), pid: pid, jobName: T(p.name), pm: pm ? { name: pm.name, email: pm.email } : null, to: to,
+  const q = await core().queueApproval({ clickBy: body.estin !== true && who && !who.server && (who.email || who.name) ? { name: s(who.name), email: s(who.email) } : undefined,   /* patch APPRTRUST: a person's own send — no approval (CO limits still apply) */
+    id: apprId(r), kind: body.estin === true ? 'proposal_send' : (kind === 'estimate' || kind === 'contract' ? 'sign_contract' : 'sign_' + kind), priority: s(body.priority), pid: pid, jobName: T(p.name), pm: pm ? { name: pm.name, email: pm.email } : null, to: to,
     title: body.estin === true && s(body.apprTitle) ? T(clip(body.apprTitle, 120)) : '✍️ ' + label + ' to sign — ' + T(title),
     subject: 'Please review and sign: ' + T(title), html: html, attachments: [{ name: label + ' (in the customer portal)', kind: 'portal' }],
     meta: { signRequestId: r.id, kind: kind, amount: r.amount, refId: refId, fromPm: true, by: who.email } });
-  return { status: q ? 200 : 502, out: { ok: !!q, id: r.id, queued: !!q } };
+  let oc = {}; if (q && core().aqOutcome) { try { oc = await core().aqOutcome(apprId(r)); } catch (e) { oc = {}; } }   /* owner 12/17: the page says what really happened */
+  return { status: q ? 200 : 502, out: Object.assign({ ok: !!q, id: r.id, queued: !!q, to: T(p.client) }, oc) };
 }
 /* patch PORTALFIX2: the customer portal's "✍️ Papers to sign (N)" — how many papers wait for this customer's signature on each job
    (pending, visible to the customer, the current version only: a replaced one never counts). Customer sign requests only — a sub's

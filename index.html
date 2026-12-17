@@ -6177,7 +6177,7 @@ var ROWS = [
   ['welcome_profile', 'staff', 'B', 0, 1, 'server', '👋 New-hire profile link in the welcome text', 'Owner 12/10 (preview): the staff welcome text (📱 Send welcome text, admins and the office) carries “Finish your profile (2 min): <link>” — a signed link for that one person, 7 days, the newest only. Not done in 3 days → one Office To-Do (no text). Never SSN, bank, tax or W-4.', 0, 1],   /* patch WELCOMEPROFILE: owner 12/10 wants to send it now — ON by default */
   ['appt_confirmations', 'cust', 'A', 0, 0, 'server', 'Appointment confirmations', 'SCHEDREVIEW (owner 12/13, approved): a customer appointment made or moved (14 days out or less) gets a confirmation, and a reminder at 4 PM the day before. OFF until data-entry mode ends Jan 1 2027 (the go-live turns it on), then automatic — never in the customer quiet hours (waits for 7 AM), never a sub / crew name or a price, never a sub work day, commercial jobs only when turned on for the job. Owner 12/16 (GOLIVESCOPE): the go-live now leaves this OFF — customer updates go in the portal, or staff send them by hand.'],   /* patch SCHEDREVIEW */
   ['thank_you_queue', 'cust', 'A', 0, 1, 'server', '🙏 Text: thank-you + Google review (paid completion)', 'ONE text when a job becomes Completed (a job can only be Completed once every customer invoice is paid and the contract is fully billed): thank you + the Google review link (the review-link setting). Text: “Hi Sample, thank you for choosing GrayCo for Roof & Kitchen! It was a pleasure working with you. If you have a minute, a Google review helps us a lot: https://g.page/… — Dana. Reply STOP to opt out.” Once per job (never again on a re-open / re-complete); 7 AM–6 PM only; mobile number + STOP / caps apply; none for a commercial job, a customer with an open warranty claim, or when no review link is set. Before 12/17 it was an ✅ Approvals card when a job was paid off (OFF; go-live kept it off). Owner 12/17 (“the main 5”): ON by default now — no wait for the go-live, no January card.'],   /* patch CUSTTEXT3 (was: page, a card when paid off) */
-  ['proposal_maker', 'cust', 'C', 0, 0, 'page', 'Proposal maker', 'In the background (after load, every 5 minutes, after an estimate is saved) makes the GrayCo proposal PDF for each finished estimate, stores it on the job (a bidding job if it has none) and puts ONE "Put proposal in customer portal + send" item on ✅ Approvals. Sends nothing by itself. OFF: nothing runs in the background; "📨 Send for approval now", uploads and 📤 Send estimate still make it.'],
+  ['proposal_maker', 'cust', 'C', 0, 1, 'page', 'Proposal maker', 'In the background (after load, every 5 minutes, after an estimate is saved) makes the GrayCo proposal PDF for each finished estimate, stores it on the job (a bidding job if it has none) and puts ONE "Put proposal in customer portal + send" item on ✅ Approvals. Sends nothing by itself. OFF: nothing runs in the background; "📨 Send for approval now", uploads and 📤 Send estimate still make it.'],
   ['expense_job_autofill', 'rec', 'C', 0, 1, 'server', 'Put card charges on a job by PO in the memo', 'Owner 12/17 (CLOSEOUT2): ON — the server sweep (every 15 min, no browser timer) puts a card charge on no job whose memo carries exactly ONE job\'s PO on that job. Never twice, never a charge someone already put on a job by hand. Two POs or none → it waits in 🔗 Unmatched expenses.'],   /* patch CLOSEOUT2 */
   ['supplier_po_drafts', 'rec', 'C', 0, 1, 'server', 'Supplier order drafts', 'Owner 12/17 (CLOSEOUT2): ON, no approval. When an estimate is finished or its job is signed, the server drafts the supplier material list — one DRAFT purchase order per supplier — from the material lines wherever they are (estimate items, the job\'s takeoff, plan builder materials). The drafts sit on the job\'s 🚚 Supplier orders. Nothing is e-mailed to a supplier until a person taps 📨 Send on the draft; that tap e-mails the supplier right away with the PO PDF (no ✅ Approvals card; 7 PM–7 AM it goes at 7 AM) and the PO records who sent it.'],   /* patch CLOSEOUT2, CLOSEOUT2b */
   /* ── sub sends (A) ── */
@@ -6193,7 +6193,7 @@ var ROWS = [
   ['code_watch_monthly', 'rec', 'C', 0, 1, 'server', 'Monthly building-code check', 'On the 2nd, reads each county / city / state code page once; a clearly adopted new edition switches on its start date (one info card), anything unclear waits in Approvals (owner 12/15: always update new codes).'],
   ['store_prices_monthly', 'rec', 'C', 0, 1, 'server', 'Monthly supplier prices (Home Depot, Lowe\'s …)', 'On the 1st, reads each linked supplier product page once; changes over 10% wait in Approvals, smaller ones apply and are logged (owner 12/15: yes).'],
   ['companycam_new_jobs', 'rec', 'C', 0, 1, 'both', 'New photo projects → PM jobs (GrayCo Photos + CompanyCam)', 'Owner 12/17 (CLOSEOUT2): a new GrayCo Photos project or a new 2026+ CompanyCam project that is not in the CRM becomes a Bidding job counted as that PM\'s own job (lead origin rules: own lead only when it was never in the CRM before) and goes to review — a ✅ Approvals card for the admins; if no admin acts in 24 hours the office can approve it too. Approve = own lead confirmed; Not approved = a GrayCo lead. A project with no customer phone / e-mail still waits on the review list.'],   /* patch CLOSEOUT2 */
-  ['approval_escalation', 'rec', 'C', 0, 0, 'server', 'Approval escalation', 'An admin-step approval waiting 24 h becomes approvable by the office.'],
+  ['approval_escalation', 'rec', 'C', 0, 1, 'server', 'Approval escalation', 'Cards that wait move up the ladder: a super’s card at the end of the day → the APM / PM; an APM’s after 1 business day → the PM; a PM’s after 1 business day → 👀 the admins’ watch list (no text); an office card after 24 h → the admins; a Marketing Manager’s after 3 days → the admins too. An admin-step approval waiting 24 h becomes approvable by the office.'],
   /* CUSTTEXT2 (owner 11/19, later the same day — replaces NOCUSTTEXT's one OFF switch "lead_customer_autotext"): "if the lead is good, a PM will
      reach out shortly" from the GrayCo number, and the qualify texts ("they'll vet our calls better"). Both still wait for data-entry mode to
      end and for the customer quiet hours. */
@@ -141112,7 +141112,7 @@ function myEmail(){ try{ return low(window.__GC_AUTH__ && window.__GC_AUTH__.ema
 function isAdmin(){ try{ return !!(window.__GC_AUTH__ && window.__GC_AUTH__.isAdmin && window.__GC_AUTH__.isAdmin()); }catch(e){ return false; } }
 function myUser(){ var e = myEmail(); var us = ((window._crm||{}).users)||[]; return us.filter(function(u){ return u && low(u.email) === e; })[0] || null; }
 function myName(){ var u = myUser(); return s(u && u.name); }
-function pmIsMe(x){ var e = myEmail(), n = low(myName()); return !!((x.pmEmail && low(x.pmEmail) === e) || (x.pm && n && low(x.pm) === n)); }
+function pmIsMe(x){ var e = myEmail(), n = low(myName()); return !!((x.pmEmail && low(x.pmEmail) === e) || (x.pm && n && low(x.pm) === n)) || !!(window._gcApprTrust && window._gcApprTrust.inChain(x)); }   /* patch APPRTRUST: Super / APM / estimator in the card's chain */
 function officeMe(){ if(isAdmin()) return false; var u = myUser(); return myEmail() === 'office@grayco-cs.com' || !!(u && u.active !== false && /office/i.test(s(u.role))); }   /* patch APOFFICE: the office takes any PM step too */
 window._gcApOfficeMe = officeMe;
 /* patch APOFFICE4 (owner 10/30): every customer / outside-facing approval is the office's own at once, at any step, and her
@@ -141123,14 +141123,15 @@ var AP4K_ADMIN_RE = /payroll|pay_?run|pay_?stub|paycheck|pay_?week|pay_?change|p
 function ap4kKind(x){ return low(x && typeof x === 'object' ? x.kind : x); }
 function adminOnlyKind(x){ var k = ap4kKind(x), m = (x && typeof x === 'object' && x.meta) || {}; return AP4K_ADMIN.indexOf(k) >= 0 || AP4K_ADMIN_RE.test(k) || m.payroll === true || m.adminOnly === true || !!(x && typeof x === 'object' && x.adminOnly === true); }
 function officeKind(x){ if(adminOnlyKind(x)) return false; var k = ap4kKind(x); return AP4K_OFFICE.indexOf(k) >= 0 || AP4K_PREFIX.test(k); }
-function officeTakes(x){ return !!(x && officeMe() && officeKind(x)); }
+function pmOwns(x){ return !!(x && x.step === 'pm' && x.chain && x.chain.length && x.officeMay !== true); }   /* patch APPRTRUST (owner 12/16): the job's people decide; the office only when that PM lets it */
+function officeTakes(x){ return !!(x && officeMe() && officeKind(x) && !pmOwns(x)); }
 window._gcApOfficeKind = officeKind; window._gcApAdminOnlyKind = adminOnlyKind; window._gcApOfficeTakes = officeTakes;
 function waitingOnMe(x){
   if(x.status !== 'waiting') return false;
-  if(isAdmin()) return (x.step === 'admin' && !(window._gcOwnRulesCore && window._gcOwnRulesCore.isCoKind(x))) || pmIsMe(x);   /* patch OWNRULES (owner 12/9): a change order is the PM's / the office's — an Owner's only as that job's PM */
-  return (x.step === 'pm' && pmIsMe(x)) || officeTakes(x);   /* patch APOFFICE2: the office's PM-step items are optional — behind "👷 PM approvals", not in her list */   /* patch APOFFICE4: except her own kinds — hers at once, any step */
+  if(isAdmin()) return (x.step === 'admin' && !(x.holder && x.holder.role === 'marketing' && !x.mmEsc) && !(window._gcOwnRulesCore && window._gcOwnRulesCore.isCoKind(x))) || (x.step === 'pm' && x.adminMay === true) || (x.holder && window._gcApprTrust ? (x.step === 'pm' && window._gcApprTrust.waitsOnMe(x)) : pmIsMe(x));   /* patch APPRTRUST: an admin who is the job's PM — unless an APM / super holds it */   /* patch OWNRULES (owner 12/9): a change order is the PM's / the office's — an Owner's only as that job's PM */
+  return (x.step === 'pm' && (x.holder && window._gcApprTrust ? window._gcApprTrust.waitsOnMe(x) : pmIsMe(x))) || (x.step === 'office' && officeMe()) || officeTakes(x);   /* patch APPRTRUST: the holder (Super → APM → PM); step office */   /* patch APOFFICE2: the office's PM-step items are optional — behind "👷 PM approvals", not in her list */   /* patch APOFFICE4: except her own kinds — hers at once, any step */
 }
-function canAct(x){ return x.status === 'waiting' && (isAdmin() || officeTakes(x) || (x.step === 'pm' && (pmIsMe(x) || (officeMe() && !adminOnlyKind(x))))); }   /* patch APOFFICE4 */
+function canAct(x){ return x.status === 'waiting' && (isAdmin() || officeTakes(x) || (x.step === 'office' && officeMe()) || (x.step === 'pm' && (pmIsMe(x) || (officeMe() && !adminOnlyKind(x) && !pmOwns(x))))); }   /* patch APPRTRUST: + step office; the office at a PM step only when that PM lets it */   /* patch APOFFICE4 */
 function visible(x){ return isAdmin() || pmIsMe(x) || officeMe(); }
 function isPmPerson(){
   var u = myUser(); if(u && /project\s*manager|\bpm\b/i.test(s(u.role))) return true;
@@ -171808,7 +171809,7 @@ function apply(a, pid, st){
     if (a.dest === 'portal') {
       if (needJob(pid)) return Promise.resolve(needJob(pid));
       return fn('portal', { action: 'approval', op: 'queue', kind: 'portal_post', projectId: pid, text: t, by: st.by, source: 'voice' }).then(function(j){
-        if (j.ok) { try { W._gcApprovalsRefresh && W._gcApprovalsRefresh(); } catch (e) {} return { ok: true, where: 'Customer portal post — waiting for approval' }; }
+        if (j.ok) { try { W._gcApprovalsRefresh && W._gcApprovalsRefresh(); } catch (e) {} return { ok: true, where: (window._gcSendSay ? window._gcSendSay.say(j, 'The portal post') : 'Customer portal post — waiting for approval') }; }
         return { ok: false, error: j.error || 'Could not queue it' };
       });
     }
@@ -184527,7 +184528,7 @@ function build0(){
   Q.forEach(function(x){
     if (x && x.status === 'scheduled') { if (sc.kind === 'admin' || sc.kind === 'office' || (sc.kind === 'pm' && samePerson(x.pm, who))) add(rowQueue(x, false, now)); return; }   /* patch CUSTQUIET: approved at night, goes at 7 AM */
     if (!x || (x.status !== 'waiting' && x.status !== 'sending')) return;
-    var vis = sc.kind === 'admin' ? true : sc.kind === 'office' ? ((escalatedQ(x, now) && !ap4AdminOnly(x)) || x.status === 'sending' || x.step === 'pm' || ap4Kind(x)) :   /* patch APOFFICE */ sc.kind === 'pm' ? (samePerson(x.pm, who) || (!sc.preview && x.pmEmail && low(x.pmEmail) === myEmail()) || samePerson(jobPm(x.jobId), who)) : false;
+    var vis = sc.kind === 'admin' ? true : sc.kind === 'office' ? ((escalatedQ(x, now) && !ap4AdminOnly(x)) || x.status === 'sending' || x.step === 'pm' || ap4Kind(x)) :   /* patch APOFFICE */ sc.kind === 'pm' ? (samePerson(x.pm, who) || (!sc.preview && x.pmEmail && low(x.pmEmail) === myEmail()) || samePerson(jobPm(x.jobId), who) || (!sc.preview && !!(W._gcApprTrust && W._gcApprTrust.inChain(x)))) : false;   /* patch APPRTRUST */
     if (!vis) return;
     var mine = sc.preview ? (sc.kind === 'pm' ? x.step === 'pm' : ((escalatedQ(x, now) && !ap4AdminOnly(x)) || (x.status === 'waiting' && ap4Kind(x)))) : false;   /* patch APOFFICE4 */   /* patch APOFFICE2: PM steps are optional for the office */
     add(rowQueue(x, mine, now));
@@ -185928,6 +185929,7 @@ function rowHtml(r, now, where){
     + (W._gcCardSrc ? W._gcCardSrc.rowHtml(r) : '')   /* patch CARDSRC: On hold banner + Made by */
     + (r.src === 'queue' && W._gcApprSay && r.approve ? (function(){ var x = null; try { x = queue().filter(function(y){ return s(y.id) === s(r.id); })[0]; } catch (e) {} var t = x ? W._gcApprSay(x, /Approve & send|portal/.test(s(r.approve.l))) : ''; return t ? '<div class="apx-say" style="font-size:13px;color:#0f172a;background:#f1f5f9;border-radius:8px;padding:6px 8px;margin:4px 0">' + esc(t) + '</div>' : ''; })() : '')   /* patch APPTCONF */
     + apmLine(r)   /* patch APPRPM */
+    + (W._gcApprTrust ? W._gcApprTrust.rowLine(r) : '')   /* patch APPRTRUST: For: Super → APM → PM · now: … · ↩ Undo */
     + adStrip(r, where)   /* patch APPRDOC: the document on the card */
     + (r.src === 'lien' && W._gcLienNotice ? W._gcLienNotice.rowHtml(r) : '')   /*LIENNOTICE card: the lien notice draft — state template, deadline, blanks, preview */
     + (r.src === 'crm' && W._gcCrmApprRow ? W._gcCrmApprRow(r, where) : '')   /* patch CRMATAPPR: a crm@ e-mail — the guess, the files, Move to… */
@@ -185979,7 +185981,9 @@ function filtered(sc, rows){
     if (UI.pm && !samePerson(r.pm, UI.pm)) return false;
     return true;
   });
-  return sortRows(l);
+  l = sortRows(l);
+  if (sc.kind === 'pm' && !sc.preview) { var mj = function(r){ var x = r.src === 'queue' ? queue().filter(function(y){ return s(y.id) === s(r.id); })[0] : null; return !!(r.mine || (x && W._gcApprTrust && W._gcApprTrust.holderMe(x)) || samePerson(r.pm, myName())); }; l = l.filter(mj).concat(l.filter(function(r){ return !mj(r); })); }   /* patch APPRTRUST: his own job / lead cards first */
+  return l;
 }
 function opt(v, l, cur){ return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(l) + '</option>'; }
 function tabHtml(){
@@ -186010,6 +186014,7 @@ function tabHtml(){
   var lim = UI.lim || 25;   /* patch TODOPERF: the first 25, then "Show more" */
   h += list.length ? '<div class="apx-list">' + (ROWH = list.slice(0, lim).map(function(r){ return { k: r.key, h: rowHtml(r, now, 'tab') }; })).map(function(o){ return '<div class="apx-ri" data-ri="' + esc(o.k) + '" style="display:contents">' + o.h + '</div>'; }).join('')   /* APPRFAST2: one wrapper per card */ + '</div>' + (list.length > lim ? '<button type="button" class="apx-more" data-apx-more="1">Show more (' + (list.length - lim) + ')</button>' : '')
     : '<div class="apx-empty">' + (!UI.f ? '✓ Nothing is waiting on ' + (sc.preview ? 'them' : 'you') + ' right now.' : UI.f === 'office' ? '✓ Nothing is escalated to the office right now (an approval goes up after 24 hours with no answer).' : 'Nothing here.') + '</div>'   /* patch BTNFIX: Escalated says what it shows */;
+  if (sc.kind === 'admin' && !sc.preview && !UI.f) { var pmc = sortRows(rows.filter(function(r){ return r.step === 'pm' && !r.mine && !r.pmOpt && !PEND[r.key]; })); if (pmc.length) h += '<details class="apx-pmc" data-apx-pmc="1"><summary>👀 PM approvals (' + pmc.length + ') <span style="font-weight:400;font-size:12.5px">— waiting on the job’s PM / APM / super; you may act on any</span></summary>' + pmc.slice(0, 40).map(function(r){ return rowHtml(r, now, 'tab'); }).join('') + '</details>'; }   /* patch APPRTRUST: owners see PM cards only here, collapsed */
   if (B.coWait && B.coWait.length && W._gcCardSrc) h += W._gcCardSrc.coWaitGroup(B.coWait, function(r){ return rowHtml(r, now, 'cow'); });   /* patch CARDSRC2: ⏳ Waiting — CO work not done yet */
   h += sentBackHtml(sc);   /* APPRFAST2 + patch SENTBACK: ↩ Sent back — not sent yet */
   var rec = recent(sc, now), rh = ''; try { rh = W._gcApprHist ? W._gcApprHist.recentHtml(sc, now, rec) : ''; } catch (e) { warn(e); rh = ''; }   /* patch APPRHIST */
@@ -187825,9 +187830,9 @@ function send(){
     try { if (W._gcProposalToPdf) W._gcProposalToPdf(rec, pid); } catch (e) { warn(e); }
     var p = proj(pid) || {}, nm = s(rec.name) || s(p.name) || 'your project';
     var html = '<p>Hello' + (p.client ? ' ' + esc(window.gcGreetName.hi(p)) : '') + ',</p><p>Your estimate from GrayCo Construction Services for <b>' + esc(nm) + '</b> is ready' + (sellOf(rec) ? ' (' + money2(sellOf(rec)) + ')' : '') + '. You can review it and sign it in your GrayCo portal:</p><p><a href="{{PORTAL_LINK}}">Open my GrayCo portal</a></p><p>Questions? Just reply to this e-mail or call us at 901-585-0944.</p><p>Thank you,<br>GrayCo Construction Services</p>';
-    return W.fetch('/.netlify/functions/portal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'approval', op: 'queue', kind: 'contract', projectId: pid, ref: s(rec.id).replace(/[^A-Za-z0-9_.:-]/g, ''), subject: 'Your GrayCo estimate — ' + nm, html: html, title: '📤 Estimate for signature — ' + nm }) })
+    return W.fetch('/.netlify/functions/portal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'approval', op: 'queue', manual: true /* MANUALSEND: his Send IS the approval */, kind: 'contract', projectId: pid, ref: s(rec.id).replace(/[^A-Za-z0-9_.:-]/g, ''), subject: 'Your GrayCo estimate — ' + nm, html: html, title: '📤 Estimate for signature — ' + nm }) })
       .then(function(r){ return r.json().catch(function(){ return {}; }); }).then(function(j){
-        if (j && (j.ok || j.queued || j.id)) { setStatus('Submitted'); toast('📤 Sent for approval — it goes to the customer once approved (✅ Approvals).'); }
+        if (j && (j.ok || j.queued || j.id)) { setStatus('Submitted'); toast((window._gcSendSay ? window._gcSendSay.say(j, 'The estimate') : '📤 Sent for approval — it goes to the customer once approved (✅ Approvals).')); }
         else if (j && j.noEmail) toast('No customer e-mail on the job — add it on the job, then Send again.', true);
         else if (j && j.off) toast('Contract e-mails are turned off for this job (job automations).', true);
         else toast('Could not send: ' + s(j && j.error || 'try again'), true);
@@ -201294,8 +201299,9 @@ function render(box){
   });
   var log = (st.log || []).slice(0, 12);
   if (log.length) html += '<h4>Recent changes</h4>' + log.map(function(x){ var a = R.BY[x.key]; return '<div class="gcap-meta">' + esc(when(x.at)) + ' — ' + esc(x.byName || x.by) + ' turned <b>' + esc(a ? a.name : x.key) + '</b> ' + (x.on ? 'ON' : 'OFF') + (x.op && x.op !== 'set' ? ' (' + esc(x.op === 'before' ? 'everything I had before' : 'defaults') + ')' : '') + '</div>'; }).join('');
-  html += '</div>';
+  html += '<div data-gc-trust-host="1"></div></div>';   /* patch APPRTRUST: 🤝 Trust */
   box.innerHTML = html;
+  try { if (W._gcApprTrust) W._gcApprTrust.panel(box.querySelector('[data-gc-trust-host]')); } catch (eTr) {}
   goLive(box.querySelector('[data-gcap-golive]'), adm, box);   /* patch PORTALPOL */
   box.onchange = function(ev){
     var k = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-gcap-sw'); if (!k) return;
@@ -201970,7 +201976,7 @@ function send(id, pid){
     return W.fetch(PORTAL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then(function(x){ return x.json().catch(function(){ return {}; }); }, function(){ return { ok: false, error: 'Cannot reach the server.' }; })
       .then(function(j){
-        if (j && j.ok) { toast('✓ "' + r.t.name + '" is waiting in ✅ Approvals — it goes to the customer when approved.'); try { if (W._gcApprovalsRefresh) W._gcApprovalsRefresh(); } catch (e) {} }
+        if (j && j.ok) { toast((window._gcSendSay ? window._gcSendSay.say(j, '“' + r.t.name + '”') : '✓ "' + r.t.name + '" is waiting in ✅ Approvals — it goes to the customer when approved.')); try { if (W._gcApprovalsRefresh) W._gcApprovalsRefresh(); } catch (e) {} }
         else toast('Not queued: ' + ((j && j.error) || 'try again'), true);
         return j || { ok: false };
       });
@@ -211279,10 +211285,10 @@ function queueNudge(c, kind, o){
 var PORTAL_FN = '/.netlify/functions/portal';
 function queueHomeowner(c, o){
   if (paused()) return Promise.reject(new Error('⏸ Data-entry mode is on — nothing is sent. The update was not queued.'));
-  var body = { action: 'approval', op: 'queue', kind: 'progress_update', projectId: s(c.projectId), ref: 'ins4-' + today(), subject: s(o.subject), html: o.html, title: '🛡 Insurance update — ' + claimTitle(c) };
+  var body = { action: 'approval', op: 'queue', manual: true /* MANUALSEND */, kind: 'progress_update', projectId: s(c.projectId), ref: 'ins4-' + today(), subject: s(o.subject), html: o.html, title: '🛡 Insurance update — ' + claimTitle(c) };
   return W.fetch(PORTAL_FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     .then(function(r){ return r.json().catch(function(){ return {}; }); })
-    .then(function(j){ if (j && j.ok === false && j.error) throw new Error(j.error); return mutate(c.id, function(x){ logOn(x, '🏠', 'Homeowner update sent to ✅ Approvals'); }).then(function(){ return j; }); });
+    .then(function(j){ if (j && j.ok === false && j.error) throw new Error(j.error); return mutate(c.id, function(x){ logOn(x, '🏠', j && j.sent ? 'Homeowner update sent' + (j.to ? ' to ' + j.to : '') : j && j.card ? 'Homeowner update waiting in ✅ Approvals' : 'Homeowner update — ' + (window._gcSendSay ? window._gcSendSay.say(j, 'The update') : 'queued')); }).then(function(){ return j; }); });
 }
 
 /* ══ UI ═════════════════════════════════════════════════════════════════════════════════════════════ */
@@ -211494,12 +211500,12 @@ function openDraft(A, id, kind){
     return modal('<h3 style="margin:0 0 6px">🏠 Homeowner update — ' + esc(claimTitle(c)) + '</h3><div style="font-size:12.5px;color:#475569;margin-bottom:8px">To ' + esc(s(p.clientEmail) || 'the customer’s e-mail on the job') + '. It goes to ✅ Approvals (the PM, then an admin) — nothing is sent from here. The insurance company’s name is never in it.</div>' +
       (paused() ? '<div class="ins4-warnbar">⏸ Data-entry mode is on — it can’t be queued now.</div>' : '') +
       '<label style="font-size:12px;font-weight:700">Subject<input class="ins4-in" data-i4m="subject" value="' + esc(H.subject) + '"></label><label style="font-size:12px;font-weight:700">Message<textarea data-i4m="text">' + esc(H.text) + '</textarea></label>' +
-      '<div class="ins4-row" style="justify-content:flex-end"><button class="ins4-btn" data-i4close="1">Close</button><button class="ins4-btn pri" data-i4go="1">Send for approval</button></div>', function(ov){
+      '<div class="ins4-row" style="justify-content:flex-end"><button class="ins4-btn" data-i4close="1">Close</button><button class="ins4-btn pri" data-i4go="1">📤 Send</button></div>', function(ov){
       ov.querySelector('[data-i4go]').onclick = function(){
         var subj = ov.querySelector('[data-i4m="subject"]').value, txt = ov.querySelector('[data-i4m="text"]').value;
         var H2 = homeownerUpdate(c); /* re-scrub what the person typed */
         [s(c.carrier), s((c.adjuster || {}).company), s(c.policyNumber)].filter(function(w){ return w.length > 2; }).forEach(function(w){ txt = txt.split(w).join('your insurance company'); subj = subj.split(w).join('your insurance company'); });
-        queueHomeowner(c, { subject: subj, html: '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#0f172a">' + esc(txt).replace(/\n/g, '<br>') + '</div>' }).then(function(){ ov.remove(); toastA(A, '✓ In ✅ Approvals — the PM, then an admin'); }, function(e){ toastA(A, s(e && e.message)); });
+        queueHomeowner(c, { subject: subj, html: '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#0f172a">' + esc(txt).replace(/\n/g, '<br>') + '</div>' }).then(function(j){ ov.remove(); toastA(A, (window._gcSendSay ? window._gcSendSay.say(j, 'The homeowner update') : '✓ Sent')); }, function(e){ toastA(A, s(e && e.message)); });
       };
     });
   }
@@ -255616,6 +255622,7 @@ function postIt(card, it, m, read){
     source: 'post-job-files', docKind: m.kind, savedAt: now, updatedAt: now, portalShare: false, docRead: { at: now, by: me(), via: it.quiet ? 'intake' : 'post-job-files', kind: m.kind } } : null;   /* patch DOCUNIFY: read once */
   try { if (rec && W._gcDocShare) W._gcDocShare.gcpdPre(rec, m, it); } catch (e) {}   /* patch DOCSHARE: the batch choice (a blocked file stays CRM only) */
   if (rec && m.dest.customer) Object.assign(rec, { portalShare: true });   /* the customer portal: through the portal's own gate (⏳ ✅ Approvals) — never live by itself */
+  if (rec && m.dest.customer && !it.quiet) Object.assign(rec, { portalLive: true, portalLiveAt: now, portalLiveBy: me() });   /* patch DOCBATCH (owner 12/16): a person's own post on the job they picked — no approval; the intake still asks */
   if (rec && m.dest.sub && sb) Object.assign(rec, { shareSubs: true, subOnly: s(sb.id), hideFromCustomer: true });
   if (rec && m.dest.subs) Object.assign(rec, { shareSubs: true });
   if (rec && sb && !m.dest.sub) rec.subId = s(sb.id);
@@ -257080,6 +257087,7 @@ try { console.log('[GC] 🏷 Document names (patch DOCNAMES) — gcDocName({ job
 })(window);
 </script>
 <script src="signedrep-core.js"></script>
+<script src="apprtrust-core.js"></script>   <!-- patch APPRTRUST: the approval chain + 🤝 Trust rules (window._gcApprTrustCore, = netlify/functions/_lib/apprtrust.js) -->
 <script src="myday-core.js"></script>   <!-- patch APPRTRUST / MYDAY: My day, past days, Daily notes (window.GCMyDay) -->   <!-- patch SIGNEDREP: a signed copy replaces its unsigned twin -->
 <script src="schednewest-core.js"></script>   <!-- patch SCHEDNEWEST: schedule documents, newest wins -->
 <script src="docsuper-core.js"></script>
@@ -281151,14 +281159,14 @@ function sendVia(pid, k, ch){
   if (paused()) { log(pid, k, { act: 'held', via: ch === 'portal' ? 'customer portal' : ch === 'sms' ? 'text' : 'e-mail', note: 'data-entry mode' }); toast(pauseNote(), true); return Promise.resolve({ ok: false, held: true }); }
   if (ch === 'portal') {
     var A = W._gcDocAuto;
-    var viaQueue = function(){ return render(x.doc, pid).then(function(r){ if (!r) return { ok: false }; return queue(p, x, 'email', r, recipient).then(function(j){ if (j && j.ok) { log(pid, k, { act: 'sent', via: 'portal + e-mail — waiting in ✅ Approvals', to: recipient || 'customer', sentVia: 'portal + e-mail (approval)' }); toast('✓ Waiting in ✅ Approvals — it goes to the ' + (recipient || 'customer') + '\'s portal / e-mail when approved.'); } else toast('Not queued: ' + s(j && j.error || 'try again'), true); return j || { ok: false }; }); }); };
+    var viaQueue = function(){ return render(x.doc, pid).then(function(r){ if (!r) return { ok: false }; return queue(p, x, 'email', r, recipient).then(function(j){ if (j && j.ok) { log(pid, k, { act: 'sent', via: (window._gcSendSay ? window._gcSendSay.via(j, 'portal + e-mail') : 'portal + e-mail — waiting in ✅ Approvals'), to: recipient || 'customer', sentVia: 'portal + e-mail' }); toast((window._gcSendSay ? window._gcSendSay.say(j, 'It', recipient === 'occupant' ? 'the occupant' : '') : '✓ Waiting in ✅ Approvals — it goes to the ' + (recipient || 'customer') + '\'s portal / e-mail when approved.')); } else toast('Not queued: ' + s(j && j.error || 'try again'), true); return j || { ok: false }; }); }); };
     if (!recipient && T.sign && A && typeof A.run === 'function' && A.active && A.active(p)) return Promise.resolve(A.run(pid, { force: true, ids: [x.doc] })).then(function(r){ if (r && r.ok && r.made) { log(pid, k, { act: 'sent', via: 'customer portal — to e-sign', to: 'customer', sentVia: 'portal e-sign' }); toast('✍️ In the customer\'s portal to sign.'); return r; } return viaQueue(); }, viaQueue);
     return viaQueue();
   }
   return render(x.doc, pid).then(function(r){
     if (!r) { toast('Could not make that paper.', true); return { ok: false }; }
     return queue(p, x, ch, r, recipient).then(function(j){
-      if (j && j.ok) { var via = ch === 'sms' ? 'text with the portal link (approval)' : 'e-mail (approval)'; log(pid, k, { act: 'sent', via: via + ' — waiting in ✅ Approvals', to: recipient || 'customer', sentVia: via }); toast('✓ ' + (ch === 'sms' ? 'Text' : 'E-mail') + ' waiting in ✅ Approvals — it goes when approved.'); }
+      if (j && j.ok) { var via = ch === 'sms' ? 'text with the portal link' : 'e-mail'; log(pid, k, { act: 'sent', via: (window._gcSendSay ? window._gcSendSay.via(j, via) : via + ' — waiting in ✅ Approvals'), to: recipient || 'customer', sentVia: via }); toast((window._gcSendSay ? window._gcSendSay.say(j, ch === 'sms' ? 'The text' : 'The e-mail', recipient === 'occupant' ? 'the occupant' : '') : '✓ ' + (ch === 'sms' ? 'Text' : 'E-mail') + ' waiting in ✅ Approvals — it goes when approved.')); }
       else toast('Not queued: ' + s(j && j.error || 'try again'), true);
       return j || { ok: false };
     });
@@ -281188,8 +281196,8 @@ function menu(pid, k){
   if (paused()) h += '<div data-ep-paused="1" style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:10px;padding:8px 10px;font-size:13px">' + esc(pauseNote()) + '</div>';
   var opt = function(ch, ic, lab, sub){ return '<button type="button" data-ep-ch="' + ch + '" style="' + B + '"><span style="font-size:22px">' + ic + '</span><span>' + esc(lab) + '<br><span style="font-weight:500;font-size:12.5px;color:#64748b">' + esc(sub) + '</span></span></button>'; };
   if (chs.indexOf('portal') > -1) h += opt('portal', '👤', M.to === 'occupant' ? 'Occupant\'s copy — portal / e-mail' : 'Customer portal' + (T.sign ? ' (e-sign)' : ''), M.to === 'occupant' ? 'to ' + to + (s(occ.email) ? ' · ' + s(occ.email) : ' — add the occupant\'s e-mail in 🏛 facts') : 'to ' + to + (T.sign ? ' — they read and sign it in the portal' : ''));
-  if (chs.indexOf('email') > -1) h += opt('email', '✉️', 'E-mail', 'to ' + to + ' — waits in ✅ Approvals');
-  if (chs.indexOf('text') > -1) h += opt('sms', '📱', 'Text a link', 'a secure link to the GrayCo portal — waits in ✅ Approvals');
+  if (chs.indexOf('email') > -1) h += opt('email', '✉️', 'E-mail', 'to ' + to + ' — goes when you tap it');
+  if (chs.indexOf('text') > -1) h += opt('sms', '📱', 'Text a link', 'a secure link to the GrayCo portal — goes when you tap it');
   if (chs.indexOf('share') > -1) h += opt('share', '📤', 'Share from this phone', 'PDF to text, e-mail, AirDrop or print — works in data-entry mode');
   if (chs.indexOf('filed') > -1) h += opt('filed', '🏛', 'Filed with the agency', 'date + confirmation # — a filing, not a send (the abatement sub files the asbestos notice)');
   if (chs.indexOf('done') > -1) h += opt('done', '✓', 'Mark it done', T.internal ? 'filled out / signed by ' + T.label.replace(/ fills it out.*$/, '').toLowerCase() : 'signed / handed back');   /* JOBREQ */
@@ -310757,7 +310765,7 @@ function send(o){
     if (!r.ok) { done('Saved, but not in the portal yet — ' + esc(r.why || r.error || 'no answer') + '. It is on the job (📄 Paperwork → 📤 Put in portal).', 'warn'); return; }
     var cur = estById(e.id) || e; put(Object.assign({}, cur, { portalPostedAt: nowIso(), portalPostedBy: meName(), sentVia: 'portal', estinHold: false }));
     var p = proj(st.pid);
-    done('✓ Sent for approval (' + esc(money(tot)) + ') — it shows in ' + esc(s(p && p.client) || 'the customer') + '\'s portal once it is approved on ✅ Approvals.', 'ok', '✓ Sent for approval');
+    var say = (window._gcSendSay ? window._gcSendSay.say(r, 'The proposal (' + money(tot) + ')', s(p && p.client)) : '✓ Sent for approval'); done(esc(say), 'ok', r.card ? '✓ Sent for approval' : '✓ Sent');
   }, function(x){ done('Saved, but the portal did not answer — ' + esc(s(x && x.message) || 'try again') + '.', 'warn'); });
 }
 function onClick(ev){
@@ -340937,3 +340945,245 @@ W._gcSelfJobs = { state: function(){ return { list: (ST.list || []).slice(), at:
 try { console.log('[GC] patch SUBSCHED2: 🧰 self-added subs in 📅 Sub schedules — _gcSelfJobs.state()'); } catch (e) {}
 })(window, document);
 </script>
+<script id="gc-patch-apprtrust">
+/* __GC_PATCH_APPRTRUST__ — 🤝 Trust and the approval chain on the page (tools/patch_APPRTRUST.py part 2, owner 12/16: "I want PMs to do
+   their own approvals and if they click something it doesn't need an approval. Approvals are mainly for anything that is automatic … until
+   we … automatic it because we trust it … we're in testing mode all month.")
+   · ⚙ Admin → ⚡ Automations → 🤝 Trust: one row per automatic action — "Approved 23 of 25 without changes (92%) in the last 30 days",
+     [Ask each time | Automatic], when it was switched and by whom, who it goes to (Super → APM → PM, APM → PM, the estimator, the office,
+     the admins) and the $ limits (change orders, POs, field). Only the admin ROLE changes them (the server checks: portal.js trust_set).
+     Testing mode: until the go-live end date every customer action stays "Ask each time" (🔒). 💡 = it could be trusted (≥ 20 approvals,
+     ≥ 95 % without changes, over ≥ 14 days) — a hint only, never switched by itself.
+   · On each approval card: "For: Super → APM → PM · now: <name>", 👀 on the watch list, "Ran by itself" with ↩ Undo while it is held.
+   · ✅ Approvals: a PM / APM / super sees the cards of his jobs first; owners and admins see the PM cards only in "👀 PM approvals (N)".
+   The rules are apprtrust-core.js (window._gcApprTrustCore, the same file as netlify/functions/_lib/apprtrust.js). No timers that reach
+   the cloud: the panel reads the settings when it is opened. No dialogs. Console: _gcApprTrust.state() */
+(function(){
+'use strict';
+if (window.__GC_PATCH_APPRTRUST__) return; window.__GC_PATCH_APPRTRUST__ = true;
+var W = window, D = document, FN = '/.netlify/functions/portal';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function warn(e){ try { console.warn('[GC APPRTRUST]', e && e.message || e); } catch (x) {} }
+function T(){ return W._gcApprTrustCore || null; }
+var S = { cfg: null, rows: [], mine: [], my: null, me: '', mineOnly: false, testing: false, janEnd: '', admin: false, err: '', msg: '', busy: false, loads: 0, sets: 0, undos: 0, host: null, open: { customer: true, sub: true, internal: true, mine: false } };
+
+/* ── who ── */
+function myEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
+function realAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+function myName(){ var e = myEmail(); var u = arr((W._crm || {}).users).filter(function(x){ return low(x.email) === e; })[0]; return s(u && u.name); }
+function norm(v){ return low(v).replace(/[^a-z0-9]/g, ''); }
+function isMe(p){ if (!p) return false; var e = myEmail(), n = norm(myName()); return !!((e && low(p.email) === e) || (n && p.name && norm(p.name) === n)); }
+function inChain(x){ return !!x && arr(x.chain).some(isMe); }
+function holderMe(x){ return !!(x && x.holder && isMe(x.holder)); }
+function myRole(x){ var m = arr(x && x.chain).filter(isMe)[0]; return m ? s(m.role) : ''; }
+/* waiting on me: the holder; the APM also for a super's card ("APMs get super and PM approvals") */
+function waitsOnMe(x){ if (!x || x.status !== 'waiting' || x.step !== 'pm' || !x.holder) return false; return holderMe(x) || (x.holder.role === 'super' && myRole(x) === 'apm'); }
+function qItem(id){ try { var c = W._gcCustApprovals ? W._gcCustApprovals() : null; return arr(c && c.all).filter(function(y){ return s(y.id) === s(id); })[0] || null; } catch (e) { return null; } }
+
+/* ── the server ── */
+function post(body){
+  return W.fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ action: 'approval' }, body)) })
+    .then(function(r){ return r.text().then(function(t){ var j = {}; try { j = JSON.parse(t); } catch (e) { j = { error: t.slice(0, 160) }; } j.__status = r.status; return j; }); }, function(){ return { ok: false, error: 'No connection' }; });
+}
+function load(){
+  S.loads++; S.busy = true; paint();
+  return post({ op: 'trust_cfg' }).then(function(j){
+    S.busy = false;
+    if (j && j.ok) { S.cfg = j.cfg; S.rows = arr(j.rows); S.mine = arr(j.mine); S.my = j.my || { mode: {}, office: false, admin: false }; S.me = s(j.me); S.testing = !!j.testing; S.janEnd = s(j.janEnd); S.admin = !!j.admin && realAdmin(); S.err = ''; }
+    else S.err = s(j && j.error) || 'Could not read 🤝 Trust.';
+    paint(); return j;
+  });
+}
+function save(set){
+  if (!realAdmin() && !(set && set.pm)) { S.msg = 'Only an admin can change the company’s 🤝 Trust.'; paint(); return Promise.resolve(null); }
+  S.sets++; S.busy = true; S.msg = 'Saving…'; paint();
+  return post({ op: 'trust_set', set: set }).then(function(j){
+    S.busy = false;
+    S.msg = j && j.ok ? (j.errors && j.errors.length ? '⚠ ' + j.errors[0] : '✓ Saved') : '⚠ ' + (s(j && j.error) || 'Not saved — try again.');
+    return load();
+  });
+}
+
+/* ── the panel ── */
+function dayL(iso){ var t = Date.parse(iso); if (!isFinite(t)) return ''; try { return new Date(t).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric' }); } catch (e) { return ''; } }
+var AUD = [['customer', '👤 To customers'], ['sub', '🔧 To subs and suppliers'], ['internal', '🏢 Inside GrayCo']];
+function rowH(r){
+  var c = T(), adm = S.admin, auto = r.mode === 'auto';
+  var lv = c ? c.LEVELS : ['super', 'pm', 'estimator', 'setter', 'office', 'admin'], LL = (c && c.LEVEL_L) || {};
+  return '<div class="gtr-row" data-gtr-kind="' + esc(r.kind) + '">'
+    + '<div class="gtr-l"><b>' + esc(r.label) + '</b>' + (r.suggest ? ' <span class="gtr-chip sg" title="≥ 20 approvals, ≥ 95 % without changes, over ≥ 14 days">💡 Could be Automatic</span>' : '') + (r.locked ? ' <span class="gtr-chip lk">🔒 Testing mode</span>' : '')
+    + '<div class="gtr-m">' + esc(r.line) + '</div>'
+    + (r.set && r.set.at ? '<div class="gtr-m">' + (r.set.mode === 'auto' ? 'Switched to Automatic' : 'Set to Ask each time') + ' ' + esc(dayL(r.set.at)) + ' by ' + esc(r.set.by) + '</div>' : '')
+    + '<div class="gtr-m">For: ' + (adm ? '<select data-gtr-route="' + esc(r.kind) + '">' + lv.map(function(v){ return '<option value="' + v + '"' + (v === r.level ? ' selected' : '') + '>' + esc(LL[v] || v) + '</option>'; }).join('') + '</select>' : esc(LL[r.level] || r.level)) + '</div></div>'
+    + '<div class="gtr-sw" role="group" aria-label="Mode">'
+    + '<button type="button" class="gtr-b' + (!auto ? ' on' : '') + '" data-gtr-mode="ask" data-gtr-k="' + esc(r.kind) + '"' + (adm ? '' : ' disabled') + '>Ask each time</button>'
+    + '<button type="button" class="gtr-b' + (auto ? ' on' : '') + '" data-gtr-mode="auto" data-gtr-k="' + esc(r.kind) + '"' + (adm && !r.locked ? '' : ' disabled') + '>Automatic</button></div></div>';
+}
+/* 🤝 My approvals — a PM's own jobs: Ask / Automatic per action, and who may act on his cards without asking him */
+function mineH(){
+  var my = S.my || { mode: {}, office: false, admin: false };
+  var h = '<details class="gtr-g" data-gtr-aud="mine"' + (S.open.mine || !S.admin ? ' open' : '') + '><summary>🙋 My jobs <span class="gtr-m">(your own settings — they win over the company’s on your jobs)</span></summary>'
+    + '<div class="gtr-row"><label class="gtr-l"><input type="checkbox" data-gtr-let="office"' + (my.office ? ' checked' : '') + '> The office may approve my cards without asking me</label></div>'
+    + '<div class="gtr-row"><label class="gtr-l"><input type="checkbox" data-gtr-let="admin"' + (my.admin ? ' checked' : '') + '> The admins may approve my cards (they show on their list too)</label></div>';
+  h += S.mine.filter(function(r){ return !r.kept && r.aud !== 'internal' || r.level === 'pm' || r.level === 'super'; }).filter(function(r){ return r.level !== 'office' && r.level !== 'admin' && r.level !== 'marketing'; }).map(function(r){
+    var auto = r.mode === 'auto';
+    return '<div class="gtr-row" data-gtr-mine="' + esc(r.kind) + '"><div class="gtr-l"><b>' + esc(r.label) + '</b>' + (r.locked ? ' <span class="gtr-chip lk">🔒 Testing mode</span>' : '') + (r.suggest ? ' <span class="gtr-chip sg">💡 Could be Automatic</span>' : '')
+      + '<div class="gtr-m">' + esc(r.line) + (r.mine ? '' : ' · company setting') + '</div></div>'
+      + '<div class="gtr-sw"><button type="button" class="gtr-b' + (!auto ? ' on' : '') + '" data-gtr-mmode="ask" data-gtr-k="' + esc(r.kind) + '">Ask each time</button>'
+      + '<button type="button" class="gtr-b' + (auto ? ' on' : '') + '" data-gtr-mmode="auto" data-gtr-k="' + esc(r.kind) + '"' + (r.locked ? ' disabled' : '') + '>Automatic</button></div></div>';
+  }).join('');
+  return h + '</details>';
+}
+function html(){
+  var c = T(), L = (S.cfg && S.cfg.limits) || (c && c.LIMITS) || { co: 10000, po: 10000, field: 500 };
+  var h = '<div class="gtr" data-gtr="1"><h4>🤝 Trust <span class="gtr-m">— approvals are for what runs by itself; a person’s own click never needs one</span></h4>';
+  h += '<div class="gtr-note">' + (S.testing ? '🧪 <b>Testing mode until ' + esc(dayL(S.janEnd)) + ':</b> every automatic action that talks to a customer stays “Ask each time”. Sub and inside actions follow their switch. ' : '')
+    + '<b>Automatic</b> = no card: it runs, it is logged, and ↩ Undo works while it is held (quiet hours, data-entry mode). Still always a card: a PM’s own-lead claim, budgets, payroll and pay, money out, prices, legal papers, staff access.'
+    + (S.admin ? '' : ' Only an admin can change these.') + '</div>';
+  if (S.err) return h + '<div class="gtr-note warn">' + esc(S.err) + ' <button type="button" class="gtr-b" data-gtr-reload="1">Try again</button></div></div>';
+  if (!S.rows.length) return h + '<div class="gtr-m">' + (S.busy ? 'Loading…' : 'Nothing to show.') + '</div></div>';
+  if (!S.admin) S.mineOnly = true;
+  if (!S.mineOnly) h += '<div class="gtr-lim"><b>Limits</b> <label>Change orders up to $<input type="number" min="1" step="100" data-gtr-lim="co" value="' + esc(L.co) + '"' + (S.admin ? '' : ' disabled') + '></label>'
+    + '<label>POs up to $<input type="number" min="1" step="100" data-gtr-lim="po" value="' + esc(L.po) + '"' + (S.admin ? '' : ' disabled') + '></label>'
+    + '<label>Field (super) up to $<input type="number" min="1" step="50" data-gtr-lim="field" value="' + esc(L.field) + '"' + (S.admin ? '' : ' disabled') + '></label>'
+    + (S.admin ? '<button type="button" class="gtr-b pri" data-gtr-limsave="1">Save limits</button>' : '') + '<div class="gtr-m">Over the limit, or over the job’s budget → an admin approves it.</div></div>';
+  else h += '<div class="gtr-m">Limits: change orders up to $' + esc(L.co) + ', POs up to $' + esc(L.po) + ' — over that, or over the job’s budget, an admin approves it.</div>';
+  if (S.msg) h += '<div class="gtr-msg" role="status">' + esc(S.msg) + '</div>';
+  if (S.mine.length) h += mineH();
+  if (S.mineOnly) return h + '</div>';
+  AUD.forEach(function(a){
+    var list = S.rows.filter(function(r){ return r.aud === a[0]; }); if (!list.length) return;
+    var autoN = list.filter(function(r){ return r.mode === 'auto'; }).length, sg = list.filter(function(r){ return r.suggest; }).length;
+    h += '<details class="gtr-g"' + (S.open[a[0]] ? ' open' : '') + ' data-gtr-aud="' + a[0] + '"><summary>' + esc(a[1]) + ' <span class="gtr-m">(' + autoN + ' Automatic · ' + (list.length - autoN) + ' Ask' + (sg ? ' · 💡 ' + sg : '') + ')</span></summary>' + list.map(rowH).join('') + '</details>';
+  });
+  var log = arr(S.cfg && S.cfg.log).slice(0, 8);
+  if (log.length) h += '<div class="gtr-k">Recent changes</div>' + log.map(function(x){ var r = S.rows.filter(function(y){ return y.kind === x.kind; })[0]; return '<div class="gtr-m">' + esc(dayL(x.at)) + ' — ' + esc(x.by) + ': ' + esc(r ? r.label : x.kind) + ' ' + esc(x.what) + ' ' + esc(x.from) + ' → ' + esc(x.to) + '</div>'; }).join('');
+  return h + '</div>';
+}
+function paint(){ var b = S.host; if (!b || !b.isConnected) return; css(); b.innerHTML = html(); }
+function panel(host, opt){ if (!host) return; S.host = host; S.msg = ''; S.mineOnly = !!(opt && opt.mine) || !realAdmin(); paint(); load(); }
+/* 💎 → 🤝 My approvals (anyone on staff with jobs: PM / APM / super / estimator) */
+function openMine(){
+  var o = D.getElementById('gc-gtr-sheet'); if (o) o.remove();
+  o = D.createElement('div'); o.id = 'gc-gtr-sheet'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'My approvals');
+  o.innerHTML = '<div class="gtr-sp"><div class="gtr-sh"><b>🤝 My approvals</b><button type="button" class="gtr-b" data-gtr-close="1" aria-label="Close">✕</button></div><div data-gc-trust-host="mine"></div></div>';
+  D.body.appendChild(o); css(); panel(o.querySelector('[data-gc-trust-host]'), { mine: true });
+}
+D.addEventListener('gc-hub-open', function(e){
+  var p = (e && e.detail && e.detail.panel) || D.querySelector('.gc-hub-panel');
+  try { if (!p || p.querySelector('#gc-gtr-hub') || !myEmail()) return; var el = D.createElement('div'); el.id = 'gc-gtr-hub'; el.className = 'gc-hub-item'; el.setAttribute('data-label', 'My approvals');
+    el.style.cssText = 'display:flex;align-items:center;gap:10px;padding:10px;border-radius:6px;cursor:pointer;font-size:13px;font-weight:600;border-bottom:1px solid var(--gtr-bd)';
+    el.innerHTML = '<span class="gc-hub-icon" style="font-size:18px">🤝</span><span>My approvals</span>';
+    el.addEventListener('click', function(){ try { if (typeof W._gcCloseHub === 'function') W._gcCloseHub(); } catch (x) {} openMine(); });
+    var box = p.querySelector('#gc-dm-shortcuts'); if (box) box.appendChild(el); else p.insertBefore(el, p.firstChild); } catch (x) {}
+});
+
+/* ── on the approval cards ── */
+function rowLine(r){
+  if (!r || r.src !== 'queue') return '';
+  var x = qItem(r.id); if (!x) return '';
+  var h = '';
+  if (x.chainSay) h += '<div class="gtr-for" data-gtr-for="1">' + esc(x.chainSay) + (x.holder && x.status === 'waiting' ? ' · now: ' + esc(holderMe(x) ? 'you' : x.holder.name) : '') + (x.watch ? ' · 👀 on the watch list' : '') + '</div>';
+  if ((x.trustAuto || x.byClick || x.trustRun) && x.status === 'scheduled') h += '<div class="gtr-for">' + (x.byClick ? '✋ Sent by ' + esc(x.byClick.name || x.byClick.email) + ' (their own click)' : '🤝 Ran by itself (trusted)') + ' — held until it may go. <button type="button" class="gtr-b" data-gtr-undo="' + esc(x.id) + '">↩ Undo</button></div>';
+  /* patch DOCBATCH: a batch card lists its files — each with its own pick (✕ Leave out / ↩ Put back); ✅ Approve = "Use these for all" */
+  var bm = x.meta || {};
+  if (x.kind === 'portal_publish' && Array.isArray(bm.rows) && bm.rows.length > 1) {
+    var sk = Array.isArray(bm.gateSkip) ? bm.gateSkip : [], wt = x.status === 'waiting';
+    h += '<div class="gtr-rows" data-gtr-rows="' + esc(x.id) + '"><div class="gtr-m">' + bm.rows.length + ' files from one upload — ✅ Approve puts every file not left out in the portal (use these for all)</div>'
+      + bm.rows.slice(0, 60).map(function(rw){ var off = sk.indexOf(rw.key) >= 0;
+        return '<div class="gtr-rw' + (off ? ' off' : '') + '"><span>📄 ' + esc(rw.title) + (off ? ' — left out (CRM only)' : '') + '</span>'
+          + (wt ? '<button type="button" class="gtr-b" data-gtr-skip="' + esc(x.id) + '" data-gtr-key="' + esc(rw.key) + '" data-gtr-on="' + (off ? '0' : '1') + '">' + (off ? '↩ Put back' : '✕ Leave out') + '</button>' : '') + '</div>'; }).join('') + '</div>';
+  }
+  return h;
+}
+function skipRow(id, key, on){
+  return post({ op: 'gate_skip', id: id, key: key, skip: on }).then(function(j){
+    try { if (W._gcToast && !(j && j.ok)) W._gcToast('⚠ ' + s(j && j.error)); } catch (e) {}
+    try { if (j && j.ok && j.item && W._gcApprovalsApply) W._gcApprovalsApply(j.item); } catch (e) {}
+    try { if (W._gcCustApprovalsRefresh) W._gcCustApprovalsRefresh(); } catch (e) {}
+    return j;
+  });
+}
+function undo(id){
+  S.undos++;
+  return post({ op: 'trust_undo', id: id }).then(function(j){
+    try { if (W._gcToast) W._gcToast(j && j.ok ? '↩ Undone — it waits on ✅ Approvals' : '⚠ ' + s(j && j.error)); } catch (e) {}
+    try { if (W._gcCustApprovalsRefresh) W._gcCustApprovalsRefresh(); } catch (e) {}
+    return j;
+  });
+}
+
+/* ── events ── */
+D.addEventListener('click', function(ev){
+  var t = ev.target; if (!t || !t.closest) return;
+  var u = t.closest('[data-gtr-undo]'); if (u) { ev.preventDefault(); u.disabled = true; undo(u.getAttribute('data-gtr-undo')); return; }
+  var sb = t.closest('[data-gtr-skip]'); if (sb) { ev.preventDefault(); sb.disabled = true; skipRow(sb.getAttribute('data-gtr-skip'), sb.getAttribute('data-gtr-key'), sb.getAttribute('data-gtr-on') === '1'); return; }
+  if (t.closest('[data-gtr-close]')) { var sh = D.getElementById('gc-gtr-sheet'); if (sh) sh.remove(); return; }
+  if (!S.host || !S.host.contains(t)) return;
+  var mm = t.closest('[data-gtr-mmode]');
+  if (mm && !mm.disabled) { var ms = { pm: { email: S.me || myEmail(), mode: {} } }; ms.pm.mode[mm.getAttribute('data-gtr-k')] = mm.getAttribute('data-gtr-mmode'); save(ms); return; }
+  var m = t.closest('[data-gtr-mode]');
+  if (m && !m.disabled) { var set = { mode: {} }; set.mode[m.getAttribute('data-gtr-k')] = m.getAttribute('data-gtr-mode'); save(set); return; }
+  if (t.closest('[data-gtr-limsave]')) { var lim = {}; Array.prototype.forEach.call(S.host.querySelectorAll('[data-gtr-lim]'), function(i){ lim[i.getAttribute('data-gtr-lim')] = i.value; }); save({ limits: lim }); return; }
+  if (t.closest('[data-gtr-reload]')) { load(); return; }
+}, true);
+D.addEventListener('change', function(ev){
+  var t = ev.target; if (!t || !S.host || !S.host.contains(t)) return;
+  var lt = t.getAttribute && t.getAttribute('data-gtr-let'); if (lt) { var ls = { pm: { email: S.me || myEmail() } }; ls.pm[lt] = !!t.checked; save(ls); return; }
+  var k = t.getAttribute && t.getAttribute('data-gtr-route'); if (k) { var set = { route: {} }; set.route[k] = t.value; save(set); }
+}, true);
+D.addEventListener('toggle', function(ev){ var t = ev.target; if (t && t.getAttribute && t.getAttribute('data-gtr-aud')) S.open[t.getAttribute('data-gtr-aud')] = t.open; }, true);
+
+function css(){
+  if (D.getElementById('gc-gtr-css')) return;
+  var st = D.createElement('style'); st.id = 'gc-gtr-css';
+  st.textContent = ':root{--gtr-bg:#fff;--gtr-tx:#0f172a;--gtr-mu:#64748b;--gtr-bd:#e2e8f0;--gtr-ac:#0f766e;--gtr-acb:#ccfbf1;--gtr-wa:#b45309;--gtr-wab:#fef3c7;--gtr-soft:#f8fafc}'
+    + '@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--gtr-bg:#111827;--gtr-tx:#f1f5f9;--gtr-mu:#94a3b8;--gtr-bd:#334155;--gtr-ac:#2dd4bf;--gtr-acb:#134e4a;--gtr-wa:#fbbf24;--gtr-wab:#422006;--gtr-soft:#1f2937}}'
+    + ':root[data-theme="dark"]{--gtr-bg:#111827;--gtr-tx:#f1f5f9;--gtr-mu:#94a3b8;--gtr-bd:#334155;--gtr-ac:#2dd4bf;--gtr-acb:#134e4a;--gtr-wa:#fbbf24;--gtr-wab:#422006;--gtr-soft:#1f2937}'
+    + '.gtr{margin:18px 0 6px;color:var(--gtr-tx);font:14px Arial,sans-serif}.gtr h4{margin:0 0 6px}.gtr-m{color:var(--gtr-mu);font-size:12.5px;font-weight:400}.gtr-k{font-weight:700;margin:12px 0 4px}'
+    + '.gtr-note{background:var(--gtr-soft);border:1px solid var(--gtr-bd);border-radius:10px;padding:8px 10px;margin:6px 0 10px;font-size:13px}.gtr-note.warn{background:var(--gtr-wab);color:var(--gtr-wa)}'
+    + '.gtr-g{border:1px solid var(--gtr-bd);border-radius:10px;margin:8px 0;background:var(--gtr-bg)}.gtr-g summary{cursor:pointer;padding:10px 12px;font-weight:700}'
+    + '.gtr-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;border-top:1px solid var(--gtr-bd);padding:9px 12px}.gtr-l{flex:1 1 260px;min-width:0}'
+    + '.gtr-sw{display:flex;border:1px solid var(--gtr-bd);border-radius:999px;overflow:hidden;flex:0 0 auto}.gtr-sw .gtr-b{border:0;border-radius:0;min-height:36px}'
+    + '.gtr-b{border:1px solid var(--gtr-bd);background:var(--gtr-bg);color:var(--gtr-tx);border-radius:8px;padding:6px 11px;font:700 12.5px Arial,sans-serif;cursor:pointer;min-height:32px}.gtr-b.on{background:var(--gtr-ac);color:#fff}.gtr-b.pri{background:var(--gtr-ac);color:#fff;border-color:var(--gtr-ac)}.gtr-b[disabled]{opacity:.55;cursor:default}'
+    + '.gtr-chip{border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:700}.gtr-chip.sg{background:var(--gtr-acb);color:var(--gtr-ac)}.gtr-chip.lk{background:var(--gtr-soft);color:var(--gtr-mu);border:1px solid var(--gtr-bd)}'
+    + '.gtr select,.gtr input{padding:5px 7px;border:1px solid var(--gtr-bd);border-radius:7px;background:var(--gtr-bg);color:var(--gtr-tx);font:13px Arial,sans-serif;max-width:100%}.gtr-lim{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:6px 0}.gtr-lim input{width:96px}'
+    + '.gtr-rows{margin:6px 0;font-size:13px}.gtr-rw{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:3px 0;border-top:1px solid var(--gtr-bd)}.gtr-rw span{min-width:0;overflow-wrap:anywhere}.gtr-rw.off span{opacity:.6;text-decoration:line-through}'
+    + '.gtr-msg{margin:6px 0;font-weight:700}.gtr-for{font-size:12.5px;color:var(--gtr-mu);margin:3px 0}'
+    + '.apx-pmc{border:1px dashed var(--gtr-bd);border-radius:10px;margin:10px 0;padding:0 8px}.apx-pmc>summary{cursor:pointer;padding:10px 4px;font-weight:700}'
+    + '#gc-gtr-sheet{position:fixed;inset:0;z-index:2147482500;background:rgba(15,23,42,.45);display:flex;justify-content:center;align-items:flex-start;padding:24px 16px;overflow:auto}.gtr-sp{background:var(--gtr-bg);color:var(--gtr-tx);width:100%;max-width:760px;border-radius:14px;padding:12px 14px}.gtr-sh{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}'
+    + '@media (max-width:600px){#gc-gtr-sheet{padding:0}.gtr-sp{border-radius:0;min-height:100vh}.gtr-row{flex-direction:column;align-items:stretch}.gtr-sw{justify-content:stretch}.gtr-sw .gtr-b{flex:1}}';
+  (D.head || D.documentElement).appendChild(st);
+}
+
+/* owner 12/16: a marketing To-Do (forRole 'marketing') is the Marketing Manager ROLE's. The office / PMs never see it here; the admins
+   see it once it has been open 3 days (mmEsc, set by the 15-minute run — no texts). By role, never by name. */
+function mktTodoHidden(t){
+  if (!t || t.forRole !== 'marketing' || /^mkt_pay_/.test(s(t.id))) return false;
+  try { if (typeof W._gcIsMM === 'function' && W._gcIsMM()) return false; } catch (e) {}
+  return !(realAdmin() && t.mmEsc);
+}
+if (typeof W._gcTaskHidden === 'function' && !W._gcTaskHidden.__gcMk) { W._gcTaskHidden0 = W._gcTaskHidden;
+  W._gcTaskHidden = function(t){ if (mktTodoHidden(t)) return true; return W._gcTaskHidden0.apply(this, arguments); }; W._gcTaskHidden.__gcMk = true; }
+/* owner 12/17: after a person's Send the page says what really happened (the server answers sent / scheduled / held / failed / card) —
+   "✅ Sent to Pat Sample — in their portal", never "waiting for approval" when nothing waits. */
+function sendWhen(iso){ try { return new Date(iso).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', hour: 'numeric', minute: '2-digit' }); } catch (e) { return '7 AM'; } }
+function sendSay(j, what, to){
+  j = j || {}; what = s(what) || 'It'; to = s(to) || s(j.to) || 'the customer';
+  if (j.sent) return '✅ Sent to ' + to + (j.portal ? ' — in their portal' : '');
+  if (j.scheduled) return '🕖 ' + what + ' goes to ' + to + ' ' + (j.releaseAt ? sendWhen(j.releaseAt) : 'at 7 AM') + ' (quiet hours)';
+  if (j.held) return '⏸ Saved — data-entry mode is on, so nothing went to ' + to + ' yet';
+  if (j.failed) return '⚠ ' + what + ' did not go to ' + to + ': ' + s(j.error) + ' — it is on ✅ Approvals to try again';
+  if (j.card) return what + ' is waiting in ✅ Approvals — it goes to ' + to + ' once approved';
+  return '✅ Sent to ' + to;
+}
+function sendVia(j, base){ j = j || {}; return s(base) + (j.sent ? '' : j.scheduled ? ' — goes out after quiet hours' : j.held ? ' — held (data-entry mode)' : j.failed ? ' — did not go' : j.card ? ' — waiting in ✅ Approvals' : ''); }
+W._gcSendSay = { say: sendSay, via: sendVia };
+W._gcApprTrust = { mktTodoHidden: mktTodoHidden, panel: panel, openMine: openMine, load: load, save: save, rowLine: rowLine, inChain: inChain, holderMe: holderMe, waitsOnMe: waitsOnMe, myRole: myRole, undo: undo, css: css,
+  state: function(){ return { loads: S.loads, sets: S.sets, undos: S.undos, rows: S.rows.length, testing: S.testing, admin: S.admin, err: S.err, msg: S.msg }; } };
+try { console.log('[GC] 🤝 Trust + the approval chain (patch APPRTRUST): _gcApprTrust.state()'); } catch (e) {}
+})();
+</script><!-- /APPRTRUST -->

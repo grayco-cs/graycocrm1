@@ -115,6 +115,15 @@ function answer(g, id, pid, job){
 }
 function ready(to){ if (!to) return false; if (to.kind === 'cat') return !!typeOf(to.cat); if (to.kind === 'jobdoc') return !!to.pid; if (to.kind === 'subdoc') return !!to.subId; return false; }
 
+/* patch DOCBATCH (owner 12/16: "We only approve when we are unsure" — never one card per file): ONE card per e-mail, one row per file with
+   its own "Looks like" (each file read alone; the e-mail's own read when a file alone says nothing) */
+function rowsOf(rec, g){
+  const fs = arr(rec.files); if (!fs.length) return [];
+  return fs.slice(0, 60).map(f => {
+    let look = ''; try { const one = Object.assign({}, rec, { files: [f] }); look = fs.length > 1 ? s(guess(one, {}).look) : s(g.look); } catch (e) { look = ''; }
+    return { name: s(f.name).slice(0, 160), ref: s(f.ref), look: (look && !/^not sure/.test(look) ? look : s(g.look) || 'not sure — pick where it goes').slice(0, 160) };
+  });
+}
 /* ── the card (the normal path: apprinbox.addCard) ── */
 function cardFor(rec, g){
   const st = sender(rec), money = g.to && g.to.kind === 'cat' && (g.to.cat === 'invoice' || g.to.cat === 'receipt');
@@ -127,7 +136,7 @@ function cardFor(rec, g){
     onApprove: ready(g.to) ? ('Files it: ' + g.look).slice(0, 200) : 'Pick where it goes first (Move to… on the card)',
     where: '✅ Approvals', link: '#apx=' + encodeURIComponent(keyOf(rec.id)).replace(/%3A/g, ':'),
     risk: money ? 'high' : 'medium',
-    meta: { crmId: s(rec.id), to: g.to || null, look: g.look, files: arr(rec.files).length, audience: 'internal',
+    meta: { crmId: s(rec.id), to: g.to || null, look: g.look, files: arr(rec.files).length, rows: rowsOf(rec, g), audience: 'internal',   /* patch DOCBATCH: one row per file */
       by: s(st.name || st.email), madeBy: { kind: 'person', name: s(st.name || st.email), via: 'crm@' } },   /* patch CARDSRC "Made by" reads meta.by */
     handler: 'crmappr.js'
   };
@@ -156,4 +165,4 @@ async function onInboxDecision(c, dec, whoP, o){
   return CI.act({ op: 'move', id, to }, whoP, o || {});
 }
 
-module.exports = { KIND, FOLDERS, TYPES, keyOf, cardKey, sender, guess, answer, ready, cardFor, card, ensure, done, onInboxDecision };
+module.exports = { KIND, FOLDERS, TYPES, keyOf, cardKey, sender, guess, answer, ready, cardFor, rowsOf, card, ensure, done, onInboxDecision };

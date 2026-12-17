@@ -93,8 +93,8 @@ const MUST_ON = ['missed_call_textback', 'call_chain', 'emergency_line', 'oncall
      12/14 lien waivers (per job): sub_schedule_texts and lien_waiver_requests are ON */
   'sub_schedule_texts', 'lien_waiver_requests'];
 ok(MUST_ON.every(k => D[k] === true), 'ON by default: safety, lead intake, sync / backups, CompanyCam read / photos, mail index, staff alerts, the 7 AM release, approved posts', MUST_ON.filter(k => D[k] !== true));
-const MUST_OFF = ['price_index_monthly', /* CLOSEOUT2 (owner 12/17): companycam_new_jobs, closeout_autopilot (now the checklist notice), ms_tax_add are ON */ 'invoice_autopost', 'expense_autopost', 'legacy_progress_billing', 'legacy_autoflag_notes', 'job_stages', 'auto_100',
-  'commission_sweep', 'mailed_invoice_booking', 'dup_invoice_delete', 'x10_code_wipe', 'approval_escalation', 'weekly_update', 'maint_plans', 'referral_credits', 'monthly_statements',
+const MUST_OFF = ['price_index_monthly', /* CLOSEOUT2 (owner 12/17): companycam_new_jobs, closeout_autopilot (now the checklist notice), ms_tax_add are ON; APPRTRUST (owner 12/16): approval_escalation ON */ 'invoice_autopost', 'expense_autopost', 'legacy_progress_billing', 'legacy_autoflag_notes', 'job_stages', 'auto_100',
+  'commission_sweep', 'mailed_invoice_booking', 'dup_invoice_delete', 'x10_code_wipe', 'weekly_update', 'maint_plans', 'referral_credits', 'monthly_statements',
   'final_invoice_reminders', 'estimate_followups', 'appt_confirmations', 'we_need_reminders', 'one_year_note', 'adjuster_followups', 'bid_result_emails', 'sub_firstday_text', 'coi_requests'];   /* STALE: lien_waiver_requests / sub_schedule_texts ON (owner 12/13–12/14); coi_requests replaced → OFF */
 ok(MUST_OFF.every(k => D[k] === false), 'OFF by default: every automation the owner listed (price update, auto-posts, draws, stages, closeout, commission, booking, deletes, wipes, tax, assign, escalation, queueing, reminders, sub texts …)', MUST_OFF.filter(k => D[k] !== false));
 const ON_AC = ['cust_release', 'scheduled_posts', 'lead_auto_assign', 'bid_watch', 'bid_portal_drafts', 'lsa_hold_7am', 'lead_qualify_text', 'lead_good_text', 'customer_welcome', 'sub_doc_expiry', 'auto_clockout', 'store_prices_monthly',
@@ -104,6 +104,8 @@ const ON_AC = ['cust_release', 'scheduled_posts', 'lead_auto_assign', 'bid_watch
   /* CLOSEOUT2 (owner 12/17): new photo projects → PM jobs (review in ✅ Approvals), smart auto-mark-paid, supplier PO drafts (drafts only),
      card charges by PO, the MS tax only when missing */
   'companycam_new_jobs', 'auto_mark_paid', 'supplier_po_drafts', 'expense_job_autofill', 'ms_tax_add',
+  /* APPRTRUST (owner 12/16): the proposal maker and approval escalation are ON */
+  'proposal_maker', 'approval_escalation',
   'ctext_sign7', 'ctext_invoice', 'ctext_due', 'thank_you_queue', 'progress_autodraw'];   /* + PAYTERMS2 (owner 12/17: a person's progress drag bills the draw / the final invoice) */   /* CUSTTEXT3 (owner 12/17: "the main 5" — "we can turn those on") */   /* + STOREPRICES (owner 12/15: "Yes use Home Depot and Lowe's prices monthly") */   /* + STAYIN (owner 12/9): the auto clock-out after 5 PM */   /* LEADAUTO / BIDWATCHON / BPDRAFTSON (owner 11/9), LSA hold + CUSTTEXT2 (11/19), PAPERS1 (11/20), customer welcome (12/4) */
 ok(L.filter(a => (a.effect === 'A' || a.effect === 'C') && !a.critical && a.defaultOn).map(a => a.key).sort().join() === ON_AC.slice().sort().join(),
   'no other customer send or record change is ON by default (the 7 AM release, approved posts, and exactly the ones the owner switched on)', L.filter(a => (a.effect === 'A' || a.effect === 'C') && !a.critical && a.defaultOn).map(a => a.key));
@@ -364,7 +366,7 @@ setKv('gc_automations', B_ROW); reset();
 const projs0 = kv('projects') || [], jobB = (Array.isArray(projs0) ? projs0 : []).find(p => p && !/complete|closed|lost|cancel|archiv/i.test(String(p.status || '')) && parseFloat(String(p.contract || '').replace(/[$,]/g, '')) > 1000 && (+p.pct || 0) < 40 && !p.deleted) || null;
 const flagsBefore = JSON.stringify(kv('projects') || '').split('AUTO-FLAG').length;
 const owner = await person(OWNER);
-bok(!!(await ev(owner, () => !!(window._gcAutoReg && window._gcAutoGate && window._gcAutomations && window._gcAutoPanel))), 'the page has the list, the one check and the panel');
+bok(!!(await waitFor(owner, () => !!(window._gcAutoReg && window._gcAutoGate && window._gcAutomations && window._gcAutoPanel), null, 60000, 300)), 'the page has the list, the one check and the panel');   /* waits: the page may still be reading its end-of-page scripts */
 await waitFor(owner, () => window._gcAutomations.state().loaded, null, 30000, 300);
 bok(await ev(owner, () => window._gcAutomations.state().loaded && window._gcAutoOn('invoice_autopost') === false && window._gcAutoOn('backups') === false && window._gcAutoOn('cloud_sync') === true), 'the page read the switches (all OFF; cloud sync always on)');
 const invN0 = await ev(owner, () => ((window._crm && window._crm.invoices) || []).filter(i => i && /auto-draw/.test(String(i.createdBy || ''))).length);
@@ -442,7 +444,7 @@ await owner.b.close();
 /* the office */
 setKv('gc_automations', {}); reset();
 const office = await person(OFFICE);
-await waitFor(office, () => window._gcAutomations.state().loaded, null, 30000, 300);
+await waitFor(office, () => !!(window._gcAutoPanel && window._gcAutomations && window._gcAutomations.state().loaded), null, 60000, 300);   /* waits for the end-of-page scripts */
 await ev(office, () => window._gcAutoPanel.open()); await sleep(2500);
 const po = await ev(office, () => { const b = document.querySelector('#gcap-ov'); return b ? { rows: b.querySelectorAll('[data-gcap-key]').length, enabled: b.querySelectorAll('input[data-gcap-sw]:not([disabled])').length, before: !!b.querySelector('[data-gcap="before"]'), note: /only an admin/i.test(b.textContent) } : null; });
 bok(po && po.rows === AUTO.LIST.length && po.enabled === 0 && !po.before && po.note, 'office: sees every automation, read only ("only an admin can switch")', po);

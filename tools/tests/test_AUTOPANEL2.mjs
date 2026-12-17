@@ -163,7 +163,7 @@ console.log('5. CLOSEOUT2: CompanyCam % -> job % is gone; invoice auto-mark-paid
 console.log('6. AUTOPANEL4: the background proposal maker does nothing while OFF; on demand still works');
 {
   const pm = AUTO.BY.proposal_maker, po = AUTO.BY.supplier_po_drafts;
-  ok(pm && pm.defaultOn === false && /Sends nothing by itself/.test(pm.desc) && /Send for approval now/.test(pm.desc), 'registry: proposal_maker OFF by default, says it sends nothing and how to make one by hand', pm);
+  ok(pm && pm.defaultOn === true && /Sends nothing by itself/.test(pm.desc) && /Send for approval now/.test(pm.desc), 'registry: proposal_maker ON by default (owner 12/16), says it sends nothing and how to make one by hand', pm);
   ok(po && po.defaultOn === true && po.effect === 'C' && /DRAFT purchase order/.test(po.desc) && /Nothing is e-mailed/.test(po.desc), 'registry: supplier_po_drafts ON (CLOSEOUT2) — drafts only, nothing e-mailed', po);
   const mm = /\/\* AUTOREG-BEGIN \*\/\n([\s\S]*?)\/\* AUTOREG-END \*\//.exec(html);
   ok(!!mm && mm[1] === fs.readFileSync(path.join(BUILD, 'netlify', 'functions', '_lib', 'automations.js'), 'utf8'), 'the page still carries _lib/automations.js word for word');
@@ -192,7 +192,9 @@ console.log('6. AUTOPANEL4: the background proposal maker does nothing while OFF
     { id: 'E2', name: 'Upload that failed', createdAt: '2026-11-02', total: 500, estinNow: true, estin: { sig: 'sig-E2', state: 'error', reason: 'PDF failed' } },
     { id: 'E3', name: 'Signed job', createdAt: '2026-11-02', total: 700, signedAt: '2026-11-02', estin: { sig: 'sig-E3', state: 'waiting' } },
     { id: 'E4', name: 'Old', createdAt: '2026-10-01', total: 100 }];
-  const off = await estScan({ supplier_po_drafts: false }, L);
+  const off = await estScan({ proposal_maker: false, supplier_po_drafts: false }, L);   /* owner 12/16: proposal_maker is ON by default; CLOSEOUT2: supplier orders ON — OFF is an admin's choice */
+  const dflt = await estScan({}, L);
+  ok(dflt.proc.join() === 'E1,E2' && !dflt.lh.proposal_maker, 'by default (nothing saved) the proposal maker runs (ON, owner 12/16)', dflt);
   ok(off.lists === 0 && off.proc.length === 0 && off.pos.length === 0, 'both OFF: the background run reads no lists, makes no PDF / proposal / PO (not even the retry of a failed upload)', off);
   ok((off.lh.proposal_maker || {}).would === 2 && (off.lh.supplier_po_drafts || {}).would === 1, 'both OFF: "held: would have done 2" (proposals) and "1" (supplier orders)', off.lh);
   const on = await estScan({ proposal_maker: true, supplier_po_drafts: false }, L);
