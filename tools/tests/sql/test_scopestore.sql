@@ -131,15 +131,22 @@ exception when others then perform t_ok('patch: payroll refused for a PM', true,
 reset role;
 
 -- 5b. company directories (customers / subs / vendors) are records too, read whole by every staff member
-insert into gc_kv (key, value) values ('customers', '[{"id":"C1","name":"Demo Customer One"},{"id":"C2","name":"Demo Customer Two","pm":"t.pm2@example.test"}]'),
+insert into gc_kv (key, value) values ('customers', '[{"id":"C1","name":"Demo Customer One"},{"id":"C2","name":"Demo Customer Two","pm":"t.pm2@example.test"},{"id":"C3","name":"alpha client "}]'),
   ('subs', '[{"id":"SB1","name":"Demo Stairs Co","trade":"Metal stairs"}]'), ('vendors', '[{"id":"V1","name":"Demo Supply"}]')
 on conflict (key) do update set value = excluded.value;
-select t_ok('directories: copied as records', (select count(*) from gc_rec where kind in ('cust', 'sub', 'vend') and not deleted) = 4);
+select t_ok('directories: copied as records', (select count(*) from gc_rec where kind in ('cust', 'sub', 'vend') and not deleted) = 5);
+select t_ok('customer named by a job: its people', (select 't.pm1@example.test' = any (who) from gc_rec where kind = 'cust' and id = 'C3'), (select who::text from gc_rec where kind = 'cust' and id = 'C3'));
+update gc_kv set value = jsonb_set(value, '{0,pm}', '"T PM Two"') where key = 'projects';
+select t_ok('job handed on: its customer follows', (select who from gc_rec where kind = 'cust' and id = 'C3') = '{t.pm2@example.test}', (select who::text from gc_rec where kind = 'cust' and id = 'C3'));
+update gc_kv set value = jsonb_set(value, '{0,pm}', '"T PM One"') where key = 'projects';
+select t_ok('customer named by nobody: office / admin only', (select who from gc_rec where kind = 'cust' and id = 'C1') = '{}');
 
 -- 6. who reads what (stage 2d rules) -----------------------------------------------------------------
 select t_as('t.pm1@example.test'); set role authenticated;
-select t_ok('PM: every customer / sub / vendor (company directory)', (select count(*) from gc_rec where kind in ('cust', 'sub', 'vend')) = 4);
-select t_ok('PM: may save a customer record', (select (gc_rec_put('cust', 'C2', '{"id":"C2","name":"Demo Customer Two","pm":"t.pm2@example.test","note":"x"}', null)->>'ok')::boolean));
+select t_ok('PM: every sub and vendor (company directory)', (select count(*) from gc_rec where kind in ('sub', 'vend')) = 2);
+select t_ok('PM: only the customers of his own jobs', (select array_agg(id order by id) from gc_rec where kind = 'cust') = '{C3}', (select array_agg(id order by id)::text from gc_rec where kind = 'cust'));
+select t_ok('PM: may save his job''s customer', (select (gc_rec_put('cust', 'C3', '{"id":"C3","name":"alpha client ","note":"x"}', null)->>'ok')::boolean));
+select t_ok('PM: may not save another PM''s customer', not coalesce((select (gc_rec_put('cust', 'C2', '{"id":"C2","name":"Demo Customer Two","pm":"t.pm2@example.test","note":"x"}', null)->>'ok')::boolean), false));
 do $$ begin update gc_kv set value = '[]' where key = 'customers'; perform t_ok('PM: the old customers list is locked', not exists (select 1 from gc_kv where key = 'customers' and value = '[]'::jsonb));
 exception when others then perform t_ok('PM: the old customers list is locked', true, sqlerrm); end $$;
 select t_ok('PM: own job', exists (select 1 from gc_rec where kind = 'job' and id = 'J1'));

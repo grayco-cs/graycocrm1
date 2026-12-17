@@ -79,7 +79,7 @@ var KINDS = {
   co:    { key: 'cos',         parent: [['pid', 'job'], ['projectId', 'job']] },
   exp:   { key: 'expenses',    parent: [['pid', 'job'], ['projectId', 'job'], ['jobId', 'job']] },
   /* company directories: every staff member reads them whole, as today (shared) */
-  cust:  { key: 'customers',   parent: [], shared: true },
+  cust:  { key: 'customers',   parent: [] },   /* a customer belongs to the people of every job / lead that names it (custKeys) */
   sub:   { key: 'subs',        parent: [], shared: true },
   vend:  { key: 'vendors',     parent: [], shared: true }
 };
@@ -90,6 +90,19 @@ function explodedKeys(){ return Object.keys(KEY2KIND); }
 /* lists gc_kv_patch may change record by record (stage 1); chunked lists, the people list and the documents list go whole */
 var PATCH_KEYS = { projects: 1, leads: 1, schedule: 1, estimates: 1, invs: 1, cos: 1, expenses: 1, customers: 1, subs: 1, vendors: 1, punch: 1, logs: 1 };
 function patchable(key){ return !!PATCH_KEYS[s(key)]; }
+
+/* ── which customer a job / lead names, and a customer's own names (the same rule as gc_rec_cust_keys in storage-rec.sql) ──
+   'id:<customer id>' from customerId / custId / clientId, 'n:<lower-case name>' from the name fields */
+var CUST_ID_FIELDS = ['customerId', 'custId', 'clientId'];
+var CUST_NAME_FIELDS = { job: ['client', 'customer', 'clientName'], lead: ['name', 'client', 'customer', 'clientName'], cust: ['name', 'company'] };
+function custKeys(kind, r){
+  var out = [], add = function(x){ if (x && out.indexOf(x) < 0) out.push(x); };
+  if (!r || typeof r !== 'object' || !CUST_NAME_FIELDS[kind]) return out;
+  if (kind === 'cust') add(s(r.id).trim() ? 'id:' + s(r.id).trim() : '');
+  else CUST_ID_FIELDS.forEach(function(f){ var v = s(r[f]).trim(); if (v) add('id:' + v); });
+  CUST_NAME_FIELDS[kind].forEach(function(f){ var v = low(r[f]).trim(); if (v) add('n:' + v); });
+  return out.sort();
+}
 
 /* ── people ── */
 var PEOPLE_FIELDS = ['pm', 'apm', 'estimator', 'assignedTo', 'super', 'author', 'coAssignees'];
@@ -278,6 +291,6 @@ return { sig: sig, recSig: recSig, listSig: listSig, KINDS: KINDS, kindOfKey: ki
   patchable: patchable, PEOPLE_FIELDS: PEOPLE_FIELDS, peopleIndex: peopleIndex, ownWho: ownWho, explode: explode, stamp: stamp,
   isArchived: isArchived, cold: cold, derive: derive, isLSA: isLSA, jobActive: jobActive, isPhoto: isPhoto, MONEY_KEYS: MONEY_KEYS, CONTACT_KEYS: CONTACT_KEYS,
   queueCard: queueCard, isBid: isBid, scopeOf: scopeOf, canRead: canRead, clsOk: clsOk, rebuild: rebuild,
-  diff: diff, baseOf: baseOf, patchList: patchList, findIn: findIn, digits: digits, addrKey: addrKey,
+  custKeys: custKeys, diff: diff, baseOf: baseOf, patchList: patchList, findIn: findIn, digits: digits, addrKey: addrKey,
   SCOPED_PROFILES: SCOPED_PROFILES, TAKER_PROFILES: TAKER_PROFILES };
 });

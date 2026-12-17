@@ -52,6 +52,10 @@ create table if not exists public.gc_rec (
 create index if not exists gc_rec_rev_i on public.gc_rec (rev);
 create index if not exists gc_rec_pid_i on public.gc_rec (pid) where pid <> '';
 create index if not exists gc_rec_who_i on public.gc_rec using gin (who);
+-- ck: which customer a job / lead names ('id:<customer id>', 'n:<lower-case name>'), and a customer's own keys — a customer
+-- belongs to the people of every job / lead that names it (scopestore-core.js custKeys has the same rule)
+alter table public.gc_rec add column if not exists ck text[] not null default '{}';
+create index if not exists gc_rec_ck_i on public.gc_rec using gin (ck);
 
 create table if not exists public.gc_rec_kinds (
   kind        text primary key,
@@ -77,7 +81,7 @@ insert into public.gc_rec_kinds (kind, src_key, parents, ord) values
   ('mktdoc',  null,        '{}', 12)
 on conflict (kind) do update set src_key = excluded.src_key, parents = excluded.parents, ord = excluded.ord;
 insert into public.gc_rec_kinds (kind, src_key, parents, ord, shared) values
-  ('cust', 'customers', '{}', 13, true),
+  ('cust', 'customers', '{}', 13, false),
   ('sub',  'subs',      '{}', 14, true),
   ('vend', 'vendors',   '{}', 15, true)
 on conflict (kind) do update set src_key = excluded.src_key, parents = excluded.parents, ord = excluded.ord, shared = excluded.shared;
@@ -151,6 +155,19 @@ returns setof text language sql immutable set search_path = public, pg_temp as $
 $$;
 
 -- the e-mails named on one record (scopestore-core.js ownWho)
+create or replace function public.gc_rec_cust_keys(p_kind text, d jsonb)
+returns text[] language sql immutable set search_path = public, pg_temp as $$
+  select coalesce(array_agg(distinct x order by x), '{}') from (
+    select 'id:' || btrim(d->>'id') as x where p_kind = 'cust' and btrim(coalesce(d->>'id', '')) <> ''
+    union select 'id:' || btrim(d->>f) from unnest(array['customerId', 'custId', 'clientId']) f
+      where p_kind in ('job', 'lead') and jsonb_typeof(d->f) in ('string', 'number') and btrim(d->>f) <> ''
+    union select 'n:' || lower(btrim(d->>f)) from unnest(case p_kind when 'job' then array['client', 'customer', 'clientName']
+                                                                 when 'lead' then array['name', 'client', 'customer', 'clientName']
+                                                                 when 'cust' then array['name', 'company'] else array[]::text[] end) f
+      where jsonb_typeof(d->f) = 'string' and btrim(d->>f) <> ''
+  ) q;
+$$;
+
 create or replace function public.gc_rec_own_who(d jsonb)
 returns text[] language sql stable set search_path = public, pg_temp as $$
   select coalesce(array_agg(distinct e order by e), '{}') from (
@@ -279,10 +296,15 @@ begin
         end if;
       end loop;
     end if;
+    new.ck := case when new.kind in ('job', 'lead', 'cust') then public.gc_rec_cust_keys(new.kind, new.data) else '{}' end;
+    if new.kind = 'cust' then   -- the people of every job / lead that names this customer
+      select coalesce(array_agg(distinct e), '{}') into pwho from public.gc_rec g, unnest(g.who) e
+        where g.kind in ('job', 'lead') and not g.deleted and g.ck && new.ck;
+    end if;
     new.who := (select coalesce(array_agg(distinct e order by e), '{}') from unnest(public.gc_rec_own_who(new.data) || coalesce(pwho, '{}')) e);
     new.cls := public.gc_kv_class(src);
   end if;
-  if tg_op = 'UPDATE' and new.hash = old.hash and new.deleted = old.deleted and new.who = old.who and new.pid = old.pid and new.cls = old.cls and new.archived = old.archived then
+  if tg_op = 'UPDATE' and new.hash = old.hash and new.deleted = old.deleted and new.who = old.who and new.pid = old.pid and new.cls = old.cls and new.archived = old.archived and new.ck = old.ck then
     return null;                                     -- nothing changed: no new rev, no feed event
   end if;
   new.rev := nextval('public.gc_rec_rev');
@@ -316,6 +338,11 @@ begin
   if new.kind in ('job', 'lead') and (tg_op = 'INSERT' or new.who is distinct from old.who) then
     update public.gc_rec c set data = c.data
       where c.pid = new.id and c.kind in (select kind from public.gc_rec_kinds g where exists (select 1 from unnest(g.parents) p where split_part(p, ':', 2) = new.kind));
+  end if;
+  -- the customers a job / lead names follow its people (both the customers it names now and the ones it named before)
+  if new.kind in ('job', 'lead') and (tg_op = 'INSERT' or new.who is distinct from old.who or new.ck is distinct from old.ck or new.deleted is distinct from old.deleted) then
+    update public.gc_rec c set data = c.data
+      where c.kind = 'cust' and c.ck && (new.ck || case when tg_op = 'UPDATE' then old.ck else '{}'::text[] end);
   end if;
   if new.kind = 'lead' then
     perform public.gc_rec_derive('leadq', new.id, case when new.deleted then null else public.gc_rec_queue_card(new.data) end);
