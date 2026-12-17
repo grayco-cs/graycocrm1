@@ -18,7 +18,7 @@
 const KEY = 'gc_srv_apply';
 const OPS = ['create_invoice', 'mark_paid', 'set_expense_job', 'set_invoice_job', 'archive_invoice', 'post_expense', 'escalate_expense', 'sched_from_template', 'set_billing',   /* round 3: expense 5-day rules; patch ESTREVIEW: the signed job's draft schedule */   /* patch BILLMETHODS: set_billing { pid, setup } — a suggested billing setup a person approved (the page: _gcBillMethods.applyApproved) */
   'create_payroll_run',
-  'apply_payment', 'own_lead_decide'];   /* patch CLOSEOUT2: a payment recorded on its invoice (full or part, with how it matched); a photo job's own-lead review answered */   /* patch PAYREVIEW: the server's payroll draft, approved → a payroll computer saves it as the approved run (data holds only its id) */
+  'apply_payment', 'own_lead_decide', 'dup_merge'];   /* patch CLOSEOUT2: a payment recorded on its invoice (full or part, with how it matched); a photo job's own-lead review answered */   /* patch NODUPES: merge a duplicate (🔗 Merge on a possible-duplicate card, or an exact copy the nightly sweep found) — the older record kept, the other archived */   /* patch PAYREVIEW: the server's payroll draft, approved → a payroll computer saves it as the approved run (data holds only its id) */
 const CLAIM_MS = 5 * 60e3;
 function s(v){ return v == null ? '' : String(v).trim(); }
 

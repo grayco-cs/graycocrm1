@@ -377,6 +377,7 @@ async function photoRecAdd(rec){
     const rows = await r.json(); let list = rows.length ? rows[0].value : [];
     if (typeof list === 'string') { try { list = JSON.parse(list); } catch (e) { list = null; } }
     if (!Array.isArray(list)) throw new Error('gc_photos unreadable');   /* never write over a list we cannot read */
+    { let dp = null; try { dp = require('./_lib/dupes.js').photoDup(list, rec); } catch (e) { dp = null; } if (dp) { rec.dupOf = s(dp.id); return true; } }   /* patch NODUPES: the same photo (contents) on the same job is already there — not added twice */
     if (!list.some(function(x){ return x && x.id === rec.id; })) {
       list.push(rec);
       const w = await fetch(sbUrl() + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: H({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify({ key: 'gc_photos', value: list, updated_at: new Date().toISOString() }) });
@@ -2459,7 +2460,8 @@ async function aqSend0(item, now){
   if (item && /^(pay_draft|clockout_review)$/.test(s(item.kind))) return require('./_lib/payreview-srv.js').onApproved(item, now);   /* patch PAYREVIEW: the payroll draft / a clock-out check — nothing is sent */
   let poPaper = null;   /* patch POPAPER: an approved supplier PO goes with its PDF (blank qty / already sent → refused, nothing sent) */
   if (item && s(item.kind) === 'supplier_po') { poPaper = await require('./_lib/po-send.js').before(exports._core, item); if (!poPaper.ok) return poPaper; if (poPaper.skip) poPaper = null; else if (poPaper.html) { item.html = poPaper.html; item.subject = poPaper.subject; } }
-  if (item && /^(draw_draft|record_fix)$/.test(s(item.kind))) return require('./_lib/srvapply.js').onApproved(item, now);   /* patch SRVJOBS: an approved record change — the CRM page applies it, nothing is sent */
+  if (item && /^(draw_draft|record_fix|dup_review)$/.test(s(item.kind))) return require('./_lib/srvapply.js').onApproved(item, now);   /* patch NODUPES: 🔗 Merge on a possible-duplicate card — the CRM page merges it (op dup_merge) */
+   /* patch SRVJOBS: an approved record change — the CRM page applies it, nothing is sent */
   if (item && s(item.kind) === 'pchoice_submit') return require('./_lib/portalchoices.js').onApproved(item, now);   /* patch PORTALCHOICES: ✅ = lock the customer's submitted choices — nothing is sent */
   if (item && /^code_watch/.test(s(item.kind))) return { ok: true, sent: false, recorded: true, note: 'Reviewed — nothing is sent; confirm new values in 📘 ⚙ Code profiles (calculators change only then).' };   /* patch ELECCALC: the monthly code-page watch card */
   if (item && s(item.kind) === 'bid_review') return require('./_lib/bidreview.js').onApproved(item, now);   /* patch BIDPDF2: ✅ Include a bid with no PDF — nothing is sent to anyone */
@@ -2834,6 +2836,7 @@ async function approvalAction(body, who){
     /* the CRM's automatic thank-you e-mail (job complete + paid): it waits here for the PM, then an admin.
        The recipient is the job's own customer e-mail (never one the page sends). */
     if (mktLib().isMktKind(body.kind)) return mktLib().queueForApproval(body, who, { queueApproval: queueApproval, officeTodo: officeTodo });   /* patch MKT */
+    if (require('./_lib/dupes.js').handles(body.kind)) return require('./_lib/dupes.js').queue(body, who, { queueApproval: queueApproval });   /* patch NODUPES: the page's possible duplicates → one card per pair ("Not a duplicate" pairs skipped) */
     if (require('./_lib/leadsrcq.js').handles(body.kind)) return require('./_lib/leadsrcq.js').queue(body, who, { queueApproval: queueApproval });   /* patch LEADSRC: the lead-source cards (Owner / Admin, never sent, never automatic) */
     if (s(body.kind) === 'invoice') return queueInvoiceMail(s(body.invoiceId), who);   /* patch AP2 */
     if (s(body.kind) === 'supplier_po') return supplierPoQueue(body, who);   /* patch ESTIN */
@@ -3072,6 +3075,7 @@ async function approvalAction(body, who){
     if (s(it0.kind) === 'sub_contact') { try { await subcLib().onRejected(exports._core, it0, me); } catch (e) {} }
     if (s(it0.kind) === 'bid_review') { try { await require('./_lib/bidreview.js').onRejected(Object.assign({}, it0, { reason: clip(body.reason, 500) }), me); } catch (e) {} }   /* patch BIDPDF2: ✖ Don't include → archived as excluded (never deleted) */
     if (s(it0.kind) === 'portal_signup') { try { await require('./portal-access.js')._signup.onRejected(it0, me); } catch (e) {} }   /* patch PORTALSIGNUP: no access, nothing sent */
+    if (s(it0.kind) === 'dup_review') { try { await require('./_lib/dupes.js').onRejected(it0, me); } catch (e) {} }   /* patch NODUPES: ✋ Not a duplicate — remembered for the pair, never asked again */
     if (/^preq_/.test(s(it0.kind))) { try { await require('./_lib/portalreq.js').onRejected(it0, me); } catch (e) {} }
     await auditIt('denied');   /* AWAY */   /* patch PORTALREQ: a reply not approved never shows */   /* patch SUBCONTACT: nothing is shared */   /* patch PORTALGATE: not approved → never in the portal */
     try {

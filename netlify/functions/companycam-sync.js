@@ -569,7 +569,12 @@ async function run(opts){
     /* read the list again right before writing (the CRM may have pushed meanwhile) and add to THAT */
     const P2 = await readProjects();
     const has2 = {}; P2.list.forEach(r => { if (r && r.id) has2[r.id] = 1; });
-    const add = jobs.filter(j => !has2[j.id]);
+    const add0 = jobs.filter(j => !has2[j.id]);
+    /* patch NODUPES: a job made from a photo project that is an exact copy of a live job (same customer + address, same job — dupes-core.js)
+       is not added: its photo-project ids and details go onto that job */
+    let nodup = { add: add0, fold: {}, merged: [] };
+    try { nodup = require('./_lib/dupes.js').guardAdd('job', P2.list.filter(r => r && !r.deleted && !r.archived && !r.mergedInto), add0, { at: nowIso, by: 'Photo-project sync (duplicate guard)' }); } catch (e) { nodup = { add: add0, fold: {}, merged: [] }; }
+    const add = nodup.add;
     /* patch PMTRACK: no PM from the photo-taker at write time either (the rule above already decided) */
     const fix00 = r => (r && fixes[r.id] && (!s(r.pm) || r.pmBy === 'senior-pm')) ? Object.assign({}, r, fixes[r.id], { pmBy: '' }) : r;
     const fix0 = r => fix00(unlinkRec(r));   /* patch CCMATCH: an Undo first */
@@ -586,14 +591,15 @@ async function run(opts){
         changed = true;
       });
       return changed ? Object.assign(out, { ccLinkedBy: 'companycam-sync', ccLinkedAt: nowIso, updatedAt: nowIso, savedAt: nowIso }) : out; };
+    const fixN = r => fix(r && nodup.fold[r.id] ? nodup.fold[r.id] : r);   /* patch NODUPES */
     if (P2.chunked) {
-      const chunks = P2.chunks.map(c => c.map(fix));
+      const chunks = P2.chunks.map(c => c.map(fixN));
       chunks[chunks.length - 1] = chunks[chunks.length - 1].concat(add);
       const rows = chunks.map((c, i) => ({ key: 'projects__chunk' + i, value: c }));
       rows.push({ key: 'projects__manifest', value: Object.assign({}, P2.manifest, { total: chunks.reduce((n, c) => n + c.length, 0), at: nowIso }) });
       if (!opts.dry) await kvWrite(rows, epoch);
-    } else if (!opts.dry) await kvWrite([{ key: 'projects', value: P2.list.map(fix).concat(add) }], epoch);
-    R.written = add.length;
+    } else if (!opts.dry) await kvWrite([{ key: 'projects', value: P2.list.map(fixN).concat(add) }], epoch);
+    R.written = add.length; if (nodup.merged.length) R.dupMerged = nodup.merged;
     if (!opts.dry) Object.keys(unl).forEach(jid => unl[jid].forEach(cc => { st.unlinkDone[cc + '|' + jid] = nowIso; }));   /* patch CCMATCH */
   }
   if (cc.complete) { st.cursor = Math.max(+st.cursor || 0, Math.floor(Date.now() / 1000) - 60); st.lastOkAt = nowIso; if (wantFull) st.fullDoneFor = s(req.at); if (full) st.lastFullAt = nowIso; st.linkV = LINK_V; }   /* patch CCSYNC */

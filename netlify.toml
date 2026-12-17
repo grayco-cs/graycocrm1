@@ -985,6 +985,12 @@
 [functions."srvjobs-scheduled"]
   schedule = "4,19,34,49 * * * *"
 
+# patch NODUPES: the nightly duplicate sweep (_lib/dupes.js, rules in /dupes-core.js). 08:37 UTC = 2:37 AM Central (CST) / 3:37 AM (CDT).
+# Exact copies are merged by the next CRM page that has both (archived "merged into", never deleted); possible duplicates → at most
+# 20 "Possible duplicate" cards on ✅ Approvals a night, the most money first. Nothing is sent to anyone.
+[functions."dupes-scheduled"]
+  schedule = "37 8 * * *"
+
 # patch JOBARCHIVE: the quarterly archive of finished jobs' FILES into the company Google Drive (_lib/jobarchive.js). Once a day at
 # 14:23 UTC (8:23 AM CST / 9:23 AM CDT, office hours) the background run makes the quarter's batch on / after the 5th day after a
 # quarter end (Admin approval on 💎 → 📦 Archive) — only while Google Drive is connected. Job data is never removed.
