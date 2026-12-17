@@ -291804,7 +291804,7 @@ function datesOf(l){
   var bid = when(l.bidDue) || when(F.bidDue);
   var pbv = obj(F.preBid), pb = when(l.preBid) || (s(pbv.date) ? when(pbv) : null) || when(l.preBidDate);
   var mand = (function(){ try { var V = W._gcPreBidCore && W._gcPreBidCore.mandOf(l); if (V) return V.state === 'mandatory'; } catch (e) {} return false; })(), place = s(l.preBidLocation || pbv.place);   /* MANDFIX */
-  if (pb) out.push({ kind: 'prebid', w: pb, title: '🚶 ' + (mand ? 'MANDATORY ' : '') + 'Pre-bid / site walk — ' + name, where: place || s(l.address) });
+  if (pb) out.push({ kind: 'prebid', mand: mand, w: pb, title: '🚶 ' + (mand ? 'MANDATORY ' : '') + 'Pre-bid / site walk — ' + name, where: place || s(l.address) });
   var q = when(l.questionsDue) || when(F.questionsDue);
   if (q) out.push({ kind: 'questions', w: q, title: '❓ Questions / RFIs due — ' + name, where: '' });
   if (bid) {
@@ -291820,6 +291820,13 @@ function datesOf(l){
   }
   return out;
 }
+/* PREBIDCAL: nobody on the lead → an admin's personal list gets its MANDATORY pre-bid (by role, never a name);
+   an estimator sees only the commercial leads he is on (never a residential one) */
+function userByName(n){ n = low(n); return arr(C().users).filter(function(u){ return u && u.active !== false && low(u.name) === n; })[0] || null; }
+function adminName(n){ try { var P = W._gcPrebidSched; if (P && P.isOwner) return !!P.isOwner(n); } catch (e) {} var u = userByName(n); return !!u && (/^(admin|owner)$/i.test(s(u.role)) || low(u.payType) === 'owner'); }
+function estOnly(n){ var u = userByName(n); return !!u && /estimat/i.test(s(u.role)) && !/admin|owner|manager/i.test(s(u.role)); }
+function commercialLead(l){ var k = s(l.leadKind) + ' ' + s(l.type) + ' ' + s(l.projectType); return /commercial|industrial|government|municipal/i.test(k) || (!/residential/i.test(k) && /buildingconnected|planhub|plan ?room|bid portal/i.test(s(l.source))); }
+function nobodyOn(l){ return ![l.pm, l.estimator, l.assignedTo, l.salesRep, l.owner, l.pmEmail, l.estimatorEmail].some(function(v){ return !!s(v); }); }
 /* list({ name, all, from, to, sched }) → schedule-shaped events (virtual: never saved) */
 var LC = { k: '', L: null, S: null, at: 0, v: [] };
 function list(o){
@@ -291830,9 +291837,12 @@ function list(o){
   var S = arr(S0).filter(function(x){ return x && !x.deleted && x.deleted !== true; });
   LL.forEach(function(l){
     try {
-      if (!open(l) || !(o.all || mine(l, n)) || !(typeof W._gcAppLeadOk !== 'function' || W._gcAppLeadOk(l)) /* APPLEADS */) return;
+      var fb = !o.all && !mine(l, n) && !!n && open(l) && nobodyOn(l) && adminName(n);   /*PREBIDCAL*/
+      if (!o.all && !fb && estOnly(n) && !commercialLead(l)) return;   /*PREBIDCAL*/
+      if (!open(l) || !(o.all || mine(l, n) || fb) || !(typeof W._gcAppLeadOk !== 'function' || W._gcAppLeadOk(l)) /* APPLEADS */) return;
       var pid = s(l.jobId || l.projectId || l.convertedProjectId || l.pid);
       datesOf(l).forEach(function(x){
+        if (fb && !(x.kind === 'prebid' && x.mand)) return;   /*PREBIDCAL*/
         var d = x.w.d; if (d < from || d > to) return;
         var k = (pid || l.id) + '|' + x.kind + '|' + d; if (seen[k]) return;
         var dup = S.some(function(y){ return s(y.date).slice(0, 10) === d && kindOf(y) === x.kind && ((s(y.leadId) && s(y.leadId) === s(l.id)) || (pid && s(y.pid) === pid) || (s(y.bidLeadId) && s(y.bidLeadId) === s(l.id))); });
@@ -326329,6 +326339,9 @@ function lowSeat(r){ if (!isServerRow(r) || !seatOnly(r)) return false; var k = 
 function jobName(l){ return clip(l.name || l.title || l.projectName || l.client || 'bid', 90); }
 function addrOf(l){ return s(l.address || l.siteAddress || l.jobAddress || l.projectAddress || l.location); }
 
+/* PREBIDCAL: the people on a lead; nobody on it → the owners (by role) get its MANDATORY pre-bid */
+function onLead(l){ return [l.pm, l.estimator, l.assignedTo, l.salesRep, l.owner].map(s).filter(Boolean); }
+function nobodyOn(l){ return !onLead(l).length && ![l.pmEmail, l.estimatorEmail, l.assignedToEmail].some(function(v){ return !!s(v); }); }
 /* ── the derived rows ── */
 var MEMO = { leads: null, sched: null, users: null, at: 0, rows: [], sig: '', ver: 0, ok: {} };
 function base(o){
@@ -326349,6 +326362,7 @@ function fromLead(l, out){
         _gcKind: 'prebid', _gcColor: mand ? '#dc2626' : '#d97706', _gcBg: mand ? '#fef2f2' : '#fffbeb' }));
     }
   }
+  if (m && m.at && !(p === 10 || answeredLead(l, m))) coRow(l, m, p, lid, name, out);   /*PREBIDCAL*/
   if (p === 10) {
     var dd = split(l.bidDue || l.bidDueDate);
     if (dd) out.push(base({ id: 'PBS_' + lid + '_biddue', key: 'lead:' + lid, leadId: s(l.id), bidJobId: '', date: dd.date, time: dd.time || (s(l.bidDueTime).match(/^\d{2}:\d{2}$/) ? s(l.bidDueTime) : '') || 'All day',
@@ -326356,6 +326370,21 @@ function fromLead(l, out){
       _gcKind: 'biddue', _gcColor: '#94a3b8', _gcBg: '#f8fafc' }));
   }
 }
+/* PREBIDCAL: below Priority 10 — the company row (👁 Everything; an owner's My Schedule when MANDATORY and nobody is on the lead) */
+function coRow(l, m, p, lid, name, out){
+  var d = split(m.at); if (!d) return;
+  var mand = m.mandatory === true, nob = nobodyOn(l);
+  if (!mand) return;   /*PREBIDCAL2: below 10, MANDATORY only (owner 12/14 rule for the rest)*/
+  out.push(base({ id: 'PBS_' + lid + '_prebid', key: 'lead:' + lid, leadId: s(l.id), bidJobId: '', date: d.date, time: d.time,
+    title: 'Pre-bid: ' + name, address: clip(s(m.where) || addrOf(l), 240), mandatory: mand, _gcMand: mand, _gcRecMand: mand, _gcPrio: p,
+    _gcMandState: s(m.mandState) || (mand ? 'mandatory' : 'unknown'), _gcSays: s(m.says), _gcSaysFrom: s(m.saysFrom),
+    notes: (mand ? '⚠ MANDATORY pre-bid meeting' : 'Pre-bid meeting') + (s(m.where) ? ' — ' + clip(m.where, 160) : '') + (nob ? ' · nobody on the lead yet' : ''),
+    _gcKind: 'prebid', _gcCo: true, _gcNobody: nob, _gcOn: onLead(l).join(', '), _gcBoth: false,
+    _gcColor: mand ? '#dc2626' : '#cbd5e1', _gcBg: mand ? '#fef2f2' : '#ffffff' }));
+}
+/* the rows an owner's own schedule takes: everything but the optional / assigned company rows */
+function ownerSet(D){ return arr(D).filter(function(r){ return !r._gcCo || (r._gcMand && r._gcNobody); }); }
+function tabSet(U, who, sched){ var D = refresh(sched); return U === 'all' ? D : (U === 'mine' && isOwner(who)) ? ownerSet(D) : []; }
 function rowKey(r){ if (!r) return ''; var k = s(r.prebidKey); if (k) return k; if (s(r.leadId)) return 'lead:' + leadKey(r.leadId); if (s(r.bidJobId)) return 'bid:' + s(r.bidJobId); return ''; }
 function isServerRow(r){ return !!r && !r._gcDerived && s(r.source) === 'prebid' && !!rowKey(r); }
 /* a bid only the server knows (no open lead in this list): its pre-bid row, once */
@@ -326401,14 +326430,14 @@ function refresh(sched){
 function show(U, who){ return U === 'all' || (U === 'mine' && isOwner(who)); }
 function withWho(rows, U, who){
   var both = owners().join(' + ');
-  return rows.map(function(r){ return Object.assign({}, r, { assignee: U === 'mine' ? s(who) : both, _gcOwners: both }); });
+  return rows.map(function(r){ return Object.assign({}, r, { assignee: U === 'mine' ? s(who) : (r._gcCo ? (s(r._gcOn) || 'Nobody yet — ' + both) : both), _gcOwners: both }); });   /*PREBIDCAL*/
 }
 /* the Schedule's list for a tab: + the derived rows; the server's own pre-bid rows for the same bid are shown once (as the derived row) */
 function mix(list, U, who, sched){
   list = arr(list);
   try { refresh(sched); list = list.filter(function(r){ return !lowSeat(r); }); } catch (e) { warn(e); }   /* P10SCHED */
   if (!show(U, who)) return list;
-  var D = refresh(sched), keys = {};
+  var D = tabSet(U, who, sched), keys = {};   /*PREBIDCAL*/
   if (!D.length) return list;
   D.forEach(function(r){ keys[r.key] = 1; });
   return list.filter(function(r){ return !(isServerRow(r) && keys[rowKey(r)]); }).concat(withWho(D, U, who));
@@ -326419,7 +326448,7 @@ function extra(U, who, sched, pidF){
     if (pidF || W._gcSchedJobFilter || !show(U, who)) return 0;
     var pf = arr(W._gcSchedPersonFilter);
     if (pf.length && !(U === 'mine' && pf.indexOf(who) > -1)) return 0;
-    var D = refresh(sched), keys = {};
+    var D = tabSet(U, who, sched), keys = {};   /*PREBIDCAL*/
     D.forEach(function(r){ keys[r.key] = 1; });
     var hid = arr(sched).filter(function(r){ return isServerRow(r) && r.deleted !== true && (keys[rowKey(r)] || lowSeat(r)) && (U === 'all' || r.assignee === who || r.by === who); }).length;   /* P10SCHED */
     return D.length - hid;
@@ -326447,17 +326476,19 @@ function cell(e, r){
   if (r._gcKind === 'prebid') { var MF = W._gcMandFix; if (MF && MF.pill) { try { kids.push(MF.pill(e, r, PILL, sty)); } catch (x) { warn(x); } }
     else kids.push(pill(e, r._gcMand ? 'mand' : 'unk', r._gcMand ? '⚠ MANDATORY' : r._gcMandState === 'optional' ? 'Pre-bid (optional)' : 'Pre-bid (not stated)', sty(PILL + (r._gcMand ? ';background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5' : ';background:#f8fafc;color:#64748b;border:1px dashed #cbd5e1')), r._gcSays ? 'Says: “' + r._gcSays + '”' + (r._gcSaysFrom ? ' — ' + r._gcSaysFrom : '') : 'Not stated in the bid documents')); }
   if (r._gcFyi) kids.push(pill(e, 'fyi', 'FYI · not a meeting', sty(PILL + ';background:#f1f5f9;color:#64748b;border:1px dashed #cbd5e1')));
-  kids.push(pill(e, 'both', '👥 Both owners', sty(PILL + ';background:#f5f3ff;color:#6d28d9;border:1px solid #ddd6fe'), 'On both owners’ schedules' + (r._gcOwners ? ': ' + r._gcOwners : '') + ' — from the ' + (r.leadId ? 'lead' : 'bid job') + ', updates itself'));
+  if (r._gcCo) kids.push(pill(e, 'co', r._gcNobody ? '👤 Nobody on it yet' : '🏢 ' + clip(r._gcOn, 40), sty(PILL + ';background:#f8fafc;color:#475569;border:1px solid #e2e8f0'), r._gcNobody ? 'Nobody is on this lead yet — on the admins’ schedules' + (r._gcMand ? ' (mandatory)' : '') : 'On the lead: ' + r._gcOn));   /*PREBIDCAL*/
+  else kids.push(pill(e, 'both', '👥 Both owners', sty(PILL + ';background:#f5f3ff;color:#6d28d9;border:1px solid #ddd6fe'), 'On both owners’ schedules' + (r._gcOwners ? ': ' + r._gcOwners : '') + ' — from the ' + (r.leadId ? 'lead' : 'bid job') + ', updates itself'));
   return e.jsxs('span', { 'data-gc-pbs': r._gcKind, children: kids });
 }
 
 W._gcPrebidSched = {
   ver: function(sched){ refresh(sched); return MEMO.ver; },
-  rows: function(sched){ return refresh(sched === undefined ? MEMO.sched : sched).slice(); },
+  rows: function(sched){ return ownerSet(refresh(sched === undefined ? MEMO.sched : sched)); },   /*PREBIDCAL*/ // an owner's own set (Home)
+  allRows: function(sched){ return refresh(sched === undefined ? MEMO.sched : sched).slice(); },
   mix: mix, extra: extra, cell: cell, rowClick: rowClick, open: open, owners: owners, isOwner: isOwner,
   lowSeat: function(r, sched){ try { if (sched !== undefined) refresh(sched); return lowSeat(r); } catch (e) { return false; } },   /* P10SCHED */
   /* the year tabs: only real years (a mistyped date such as "0226-…" made a "226" tab) */
-  years: function(list){ var y = {}; arr(list).forEach(function(r){ var d = s(r && r.date), n = d ? parseInt(d.slice(0, 4), 10) : new Date().getFullYear(); if (n >= 2000 && n <= 2099) y[n] = 1; }); return Object.keys(y).map(Number); },
+  years: function(list){ var y = {}; arr(list).concat(MEMO.rows || []).forEach(function(r){ var d = s(r && r.date), n = d ? parseInt(d.slice(0, 4), 10) : new Date().getFullYear(); if (n >= 2000 && n <= 2099) y[n] = 1; }); return Object.keys(y).map(Number); },
   _reset: function(){ MEMO.at = 0; MEMO.sched = null; }
 };
 })(window);

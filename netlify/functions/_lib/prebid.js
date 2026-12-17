@@ -134,6 +134,8 @@ function answered(g){
 /* the owner seat gets the auto pre-bid row only for a Priority 10 bid — or one an owner already answered (that row stays) */
 function ownerSeatOk(g){ return !!g && (g.prio === 10 || answered(g)); }
 
+/* PREBIDCAL (owner 12/17): an estimator does commercial estimates only — a residential lead's pre-bid is not put on the estimator's schedule */
+function resi(l){ return /residential/i.test(s(l && l.leadKind) + ' ' + s(l && l.type) + ' ' + s(l && l.projectType)); }
 /* the groups: one per bid (a CRM lead, a Lead Inbox item not in the CRM yet, a bid job — a job linked to a lead joins its lead) */
 function groupsOf(src, ix){
   const W = JA().who, out = [], by = {}, haveLead = {}, haveInbox = {};
@@ -141,10 +143,10 @@ function groupsOf(src, ix){
   arr(src.leads).forEach(l => { if (l && l.id) { haveLead[s(l.id)] = 1; if (l.inboxId) haveInbox[s(l.inboxId)] = 1; } });
   arr(src.leads).forEach(l => { if (!l || !s(l.id) || closedRec(l)) return;
     add('lead:' + s(l.id), { gk: 'lead:' + s(l.id), leadId: s(l.id), title: s(l.name || l.title), m: PB.of(l, { ref: l.inboxAt || l.createdAt }), est: W(ix, l.estimatorEmail) || W(ix, l.estimator), pm: W(ix, l.pmEmail) || W(ix, l.pm), jobIds: [],
-      prio: prioOfRec(l, src.keep), going: obj(l.preBidGoing) }); });   /* P10SCHED */
+      prio: prioOfRec(l, src.keep), going: obj(l.preBidGoing), res: resi(l) }); });   /* P10SCHED; PREBIDCAL: res */
   arr(src.items).forEach(it => { if (!it || it.stub || !s(it.id) || haveInbox[s(it.id)] || closedRec(it) || /^(dismissed|merged)$/i.test(s(it.status))) return; const lid = leadKey(it.id); if (haveLead[lid]) return;
     add('lead:' + lid, { gk: 'lead:' + lid, leadId: lid, title: s(it.title), m: PB.of(it, { ref: it.receivedAt }), est: W(ix, it.estimatorEmail) || W(ix, it.estimator), pm: W(ix, it.pmEmail) || W(ix, it.pm), jobIds: [],
-      prio: prioOfRec(it, src.keep), going: obj(it.preBidGoing) }); });   /* P10SCHED */
+      prio: prioOfRec(it, src.keep), going: obj(it.preBidGoing), res: resi(it) }); });   /* P10SCHED; PREBIDCAL: res */
   arr(src.jobs).forEach(j => { if (!liveJob(j)) return;
     const lid = s(j.crmLeadId) ? leadKey(j.crmLeadId) : '', gk = lid && by['lead:' + lid] ? 'lead:' + lid : 'bid:' + s(j.id);
     let pm = '', est = ''; try { const c = obj(j.contacts); pm = W(ix, j.pmEmail) || W(ix, j.pmId) || W(ix, c.pmEmail) || W(ix, c.pmName); est = W(ix, j.estimatorId) || W(ix, c.estEmail) || W(ix, c.estName); } catch (e) {}
@@ -302,7 +304,8 @@ function schedWant(groups, ix, owner2, t, owner1){
     /* one row per person (deduped): the PM, the estimator — except the Owner 1 seat when only the estimator (Owner 1 assigns and
        estimates; Owner 2 covers the meetings) — and the Owner 2 seat. By seat / role, never by name. */
     const who = {}, add = (e, r) => { if (e && ix.byEmail[e]) who[e] = (who[e] || []).concat([r]); };
-    add(pm, 'pm'); if (!(o1 && est === o1 && pm !== o1)) add(est, 'est'); if (ownerSeatOk(g)) add(o2, 'owner2');   /* P10SCHED: the owner seat — Priority 10 only (the PM / estimator rows are unchanged) */
+    add(pm, 'pm'); if (!(o1 && est === o1 && pm !== o1) && !g.res) add(est, 'est');   /* PREBIDCAL: not on a residential lead */
+     if (ownerSeatOk(g)) add(o2, 'owner2');   /* P10SCHED: the owner seat — Priority 10 only (the PM / estimator rows are unchanged) */
     const at = s(g.m.at), date = at.slice(0, 10), time = /T(\d{2}:\d{2})/.test(at) ? at.slice(11, 16) : '', link = linkFor(g), mand = g.m.mandatory === true;
     for (const e of Object.keys(who)) {
       const name = s(ix.byEmail[e].name) || e, roles = who[e];
