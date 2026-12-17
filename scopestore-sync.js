@@ -139,7 +139,7 @@ async function kvPatch(key, list, again){
 }
 
 /* ── stage 2: the record store ── */
-var R = { db: null, recs: {}, cursor: 0, who: '', started: false, ready: false, busy: null, queue: [], chan: null, lastSync: 0, lastScope: 0, coldKinds: {} };
+var R = { outbox: {}, db: null, recs: {}, cursor: 0, who: '', started: false, ready: false, busy: null, queue: [], chan: null, lastSync: 0, lastScope: 0, coldKinds: {} };
 var DBN = 'gc_scopestore';
 function idb(){
   if (R.db) return R.db;
@@ -159,6 +159,7 @@ function idbAll(store){ return idb().then(function(db){ if (!db) return []; retu
 function idbPutMany(rows){ if (!rows.length) return Promise.resolve(true); return txDo('rec', 'readwrite', function(st){ rows.forEach(function(r){ st.put(r); }); }); }
 function idbDelMany(keys){ if (!keys.length) return Promise.resolve(true); return txDo('rec', 'readwrite', function(st){ keys.forEach(function(k){ st.delete(k); }); }); }
 function metaPut(k, v){ return txDo('meta', 'readwrite', function(st){ st.put({ k: k, v: v }); }); }
+function metaDel(k){ return txDo('meta', 'readwrite', function(st){ st.delete(k); }); }
 function metaClear(){ return Promise.all([txDo('meta', 'readwrite', function(st){ st.clear(); }), txDo('rec', 'readwrite', function(st){ st.clear(); })]); }
 
 /* a list again, in a worker when it is big (the screen keeps moving while 10,000 records are sorted) */
@@ -304,14 +305,24 @@ async function start(){
     if (+mm.cursor > R.cursor) R.cursor = +mm.cursor;
     stats.openMs = Date.now() - t0;
     if (rows.length) { var kinds = {}; rows.forEach(function(x){ kinds[x.kind] = 1; }); await applyKinds(Object.keys(kinds)); stats.firstApplyMs = Date.now() - t0; }
+    Object.keys(mm).forEach(function(k){ if (k.indexOf('outbox:') === 0 && !(k.slice(7) in R.outbox)) R.outbox[k.slice(7)] = mm[k]; });   /* left from the last time the page closed while opening */
     R.ready = true;
     await sync('start');
+    await flushOutbox();
     if (!rows.length) stats.firstApplyMs = Date.now() - t0;
     if (R.cursor > 0) { try { localStorage.setItem(LS_HAVE, who); } catch (e) {} }
     subscribe();
   } catch (e) { oops('start', e); R.started = false; R.ready = false; try { localStorage.removeItem(LS_HAVE); } catch (e2) {} }
 }
 
+async function flushOutbox(){
+  var ks = Object.keys(R.outbox);
+  for (var i = 0; i < ks.length; i++) {
+    var k = ks[i], v = R.outbox[k]; delete R.outbox[k];
+    try { if (on('gc_rec_write')) await recPush(k, v); stats.outboxSent = (stats.outboxSent || 0) + 1; } catch (e) { oops('outbox', e); }
+    try { await metaDel('outbox:' + k); } catch (e) {}
+  }
+}
 /* ── stage 2c: saving records ── */
 function recOf(kind, id, data, rev){ return { k: recKey(kind, id), kind: kind, id: id, data: data, rev: +rev || 0, deleted: false, cold: false, pid: '' }; }
 async function recPush(key, list){
@@ -386,7 +397,11 @@ async function push(key, value){
   stats.pushes++;
   try {
     if (on('gc_rec_write') && on('gc_rec_read') && (R.started || haveStore()) && C.kindOfKey(key)) {
-      if (!R.ready) return true;   /* the record store is opening: these lists are saved through it in a moment, never whole */
+      if (!R.ready) {   /* the record store is opening: the list waits in the outbox (also on disk) and goes up record by record when it is open */
+        R.outbox[key] = value; stats.outboxed = (stats.outboxed || 0) + 1;
+        try { await metaPut('outbox:' + key, value); } catch (e) {}
+        return true;
+      }
       return await recPush(key, value);
     }
     if ((on('gc_senthash_on') || on('gc_kvpatch_on')) && same(key, value)) { stats.sameSkipped++; return true; }
@@ -452,7 +467,67 @@ D.addEventListener('visibilitychange', function(){
   });
 });
 
-W._gcScope = { appUp: appUp, on: on, switches: switches, push: push, seen: seen, sent: sent, echo: echo, unknown: unknown, same: same, pullSkip: pullSkip, realtimeTable: realtimeTable,
+/* ── the batched list reads (start-up pull, sync status, realtime catch-up): with the record store open, the record lists and
+   their chunks are left out of every multi-key read of gc_kv, so they are not downloaded at all. Single-key reads (an uploader
+   checking the cloud copy before it merges) are never touched. ── */
+var fetchTrim = { trimmed: 0, answered: 0, local: 0 };
+function trimKeyFilter(v){
+  var m = /^(not\.)?in\.\((.*)\)$/.exec(v); if (!m) return null;
+  var ks = m[2].split(',').map(function(k){ try { return decodeURIComponent(k).replace(/^"|"$/g, ''); } catch (e) { return k.replace(/^"|"$/g, ''); } });
+  var ex = C.explodedKeys(), isEx = function(k){ return !!C.kindOfKey(baseKey(k)); };
+  if (m[1]) {   /* "everything except …": add the record lists (and their manifests) to the exceptions */
+    var add = []; ex.forEach(function(k){ [k, k + '__manifest'].forEach(function(x){ if (ks.indexOf(x) < 0) add.push(x); }); });
+    if (!add.length) return null;
+    return { v: 'not.in.(' + ks.concat(add).map(function(k){ return '"' + k + '"'; }).join(',') + ')', none: false, extra: ex.map(function(k){ return 'key=not.like.' + k + '__chunk*'; }) };
+  }
+  if (ks.length < 2) return null;
+  var keep = ks.filter(function(k){ return !isEx(k); });
+  if (keep.length === ks.length) return null;
+  return { v: keep.length ? 'in.(' + keep.map(function(k){ return '"' + k + '"'; }).join(',') + ')' : '', none: !keep.length };
+}
+(function wrapFetch(){
+  var prev = W.fetch; if (typeof prev !== 'function' || prev.__gcScopeTrim) return;
+  var f = function(input, init){
+    try {
+      if (on('gc_rec_read') && (R.ready || haveStore())) {
+        var url = typeof input === 'string' ? input : (input && input.url) || '';
+        var meth = (init && init.method) || (input && typeof input === 'object' && input.method) || 'GET';
+        if (/\/rest\/v1\/gc_kv\?/.test(url) && /^(GET|HEAD)$/i.test(meth)) {
+          var U = new URL(url, W.location.href), ks = U.searchParams.getAll('key'), changed = false, out = [], none = false, extra = [];
+          /* one record list asked for by name, with the store open and saving through it: answered from this device's own copy
+             (the uploaders never get here for these lists — they are sent record by record before any cloud read) */
+          if (ks.length === 1 && R.ready && on('gc_rec_write')) {
+            var one = /^eq\.(.+)$/.exec(ks[0]) || /^in\.\("?([^",()]+)"?\)$/.exec(ks[0]);
+            var k1 = one ? (function(x){ try { return decodeURIComponent(x); } catch (e) { return x; } })(one[1]) : '';
+            if (k1 && C.kindOfKey(baseKey(k1))) {
+              fetchTrim.local++;
+              if (k1 !== baseKey(k1)) return Promise.resolve(new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } }));   /* not chunked any more, as far as this device is concerned */
+              var kd = C.kindOfKey(k1), cols = (U.searchParams.get('select') || 'key,value,updated_at').split(',');
+              return rebuildIn(kd, rowsOf(kd)).then(function(list){
+                var row = { key: k1, value: list, updated_at: new Date(R.lastSync || Date.now()).toISOString() }, o = {};
+                cols.forEach(function(c){ c = c.trim(); if (c === '*') o = row; else if (c in row) o[c] = row[c]; });
+                return new Response(JSON.stringify([o]), { status: 200, headers: { 'content-type': 'application/json' } });
+              });
+            }
+          }
+          ks.forEach(function(v){ var r = trimKeyFilter(v); if (!r) { out.push(v); return; } changed = true; if (r.none) none = true; else out.push(r.v); if (r.extra) extra = extra.concat(r.extra); });
+          if (none) { fetchTrim.answered++; return Promise.resolve(new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } })); }
+          if (changed) {
+            fetchTrim.trimmed++;
+            U.searchParams.delete('key'); out.forEach(function(v){ U.searchParams.append('key', v); });
+            extra.forEach(function(e){ var i = e.indexOf('='); U.searchParams.append(e.slice(0, i), e.slice(i + 1)); });
+            return typeof input === 'string' ? prev.call(this, U.href, init) : prev.call(this, new Request(U.href, input), init);
+          }
+        }
+      }
+    } catch (e) { oops('fetch trim', e); }
+    return prev.apply(this, arguments);
+  };
+  f.__gcScopeTrim = true;
+  W.fetch = f;
+})();
+
+W._gcScope = { fetchTrim: fetchTrim, _flush: function(){ return flushOutbox(); }, appUp: appUp, on: on, switches: switches, push: push, seen: seen, sent: sent, echo: echo, unknown: unknown, same: same, pullSkip: pullSkip, realtimeTable: realtimeTable,
   start: start, sync: function(){ return sync('manual'); }, foreground: function(){ return sync('visible'); }, scopeCheck: scopeCheck, find: find, loadCold: loadCold,
   queue: function(){ return R.queue.slice(); }, loadSwitches: loadSwitches,
   stats: function(){ var o = Object.assign({}, stats); o.records = Object.keys(R.recs).length; o.cursor = R.cursor; o.ready = R.ready; o.switches = switches(); return o; },

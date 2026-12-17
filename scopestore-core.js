@@ -77,7 +77,11 @@ var KINDS = {
   est:   { key: 'estimates',   parent: [['pid', 'job'], ['projectId', 'job'], ['leadId', 'lead']] },
   inv:   { key: 'invs',        parent: [['pid', 'job'], ['projectId', 'job'], ['jobId', 'job']] },
   co:    { key: 'cos',         parent: [['pid', 'job'], ['projectId', 'job']] },
-  exp:   { key: 'expenses',    parent: [['pid', 'job'], ['projectId', 'job'], ['jobId', 'job']] }
+  exp:   { key: 'expenses',    parent: [['pid', 'job'], ['projectId', 'job'], ['jobId', 'job']] },
+  /* company directories: every staff member reads them whole, as today (shared) */
+  cust:  { key: 'customers',   parent: [], shared: true },
+  sub:   { key: 'subs',        parent: [], shared: true },
+  vend:  { key: 'vendors',     parent: [], shared: true }
 };
 var KEY2KIND = {}; Object.keys(KINDS).forEach(function(k){ KEY2KIND[KINDS[k].key] = k; });
 function kindOfKey(key){ return KEY2KIND[s(key).replace(/__(chunk\d+|manifest)$/, '')] || ''; }
@@ -202,6 +206,7 @@ function canRead(scope, a, row){
   if (scope === 'all' || scope === 'office') return true;
   if (scope !== 'scoped') return false;
   if (row.kind === 'leadq') return !!TAKER_PROFILES[low(a.profile)];
+  if (KINDS[row.kind] && KINDS[row.kind].shared) return true;
   return arr(row.who).indexOf(low(a.email)) >= 0;
 }
 
