@@ -66,7 +66,7 @@ ok(await A.ev(() => /not 6\.2%/.test(document.querySelector('#_gcPpOv tr[data-no
 await p.locator('#_gcPpOv tr[data-row="1"] [data-k="ss"]').fill('50.37'.replace('50.37', String((812.34 * 0.062).toFixed(2)))); await sleep(1200);
 const nd = A.dialogs.length;
 await p.locator('[data-pp="save"]').click(); await sleep(4000);
-ok(A.dialogs.slice(nd).some(d => /^confirm: Save 13 paid payroll runs \(26 checks/.test(d)), 'Save all asks once: 13 paid runs, 26 checks', A.dialogs.slice(nd));
+ok(A.dialogs.slice(nd).some(d => /^confirm: Save 13 paid payroll runs \(26 checks/.test(typeof d === 'string' ? d : d.type + ': ' + d.message)),   /* the shared harness records { type, message } */ 'Save all asks once: 13 paid runs, 26 checks', A.dialogs.slice(nd));
 const runs = await A.ev(async () => (await window.__GC_PAY.runs()).map(r => ({ id: r.id, st: r.status, src: r.source, nb: r.noBooks, pd: r.payDate, n: r.lines.length, paidOut: r.lines.every(L => L.paidOut && L.checkNo) })));
 ok(runs.length === 13 && runs.every(r => r.st === 'paid' && r.src === 'paystub-entry' && r.nb === true && r.n === 2 && r.paidOut), '13 PAID runs, 2 checks each, tagged paystub-entry, check # kept', runs.slice(0, 2));
 const fedSum = await A.ev(async () => Math.round((await window.__GC_PAY.runs()).reduce((s, r) => s + r.lines.reduce((t, L) => t + L.fed, 0), 0) * 100) / 100);

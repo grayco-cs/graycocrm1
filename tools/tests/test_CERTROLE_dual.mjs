@@ -2,7 +2,7 @@
 // "Restoration & Abatement Tech" gets BOTH the Mitigation and the Environmental tool tabs (no combined hub tabs), both sets of field
 // buttons on the phone (Mitigation first), is in both companies (read side) and switches Mitigation ↔ Environmental only.
 // Offline harness, made-up people only.
-import { computer, signIn, sleep, cset, cget, resetCloud } from './lib/wN/harness_N.mjs';
+import { computer, signIn, sleep, cset, cget, resetCloud, waitFor } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 500) : '')); };
 const BUILD = process.argv[2], SHOT = process.argv[3] || '';
 resetCloud();
@@ -21,7 +21,9 @@ const errs = [];
 /* ═══ computer: the menu, the company switch ═══ */
 const B = await computer('sbiffle@grayco-cs.com', { build: BUILD });
 B.page().on('pageerror', e => errs.push('B ' + String(e.message).slice(0, 200)));
-await signIn(B, 'sbiffle@grayco-cs.com', 15000); await sleep(9000);
+await signIn(B, 'sbiffle@grayco-cs.com', 15000);
+/* TIMING: the 26 MB page is still parsing after sign-in (the workspace code is late on the page); wait for it instead of a fixed 9 s */
+await waitFor(B, () => document.readyState !== 'loading' && window._gcMitWS && window._gcCo && window._gcMitWS.state().kind, null, 120000); await sleep(2000);
 const st = await B.ev(() => ({ ws: window._gcMitWS.state(), cos: window._gcCo.userCos(window._crm.users.find(u => u.email === 'sbiffle@grayco-cs.com')), can: window._gcCo.canSwitch(), my: window._gcCo.myCos(), f: window._gcCo.filter() }));
 ok('kind "dualtech"; in both companies (Mitigation + Environmental, read side); may switch, only between those two; starts on Mitigation', st.ws.kind === 'dualtech' && st.cos.join() === 'mitigation,environmental' && st.can === true && st.my.join() === 'mitigation,environmental' && st.f === 'mitigation', st);
 await fullCrm(B); await sleep(1000);
@@ -46,7 +48,7 @@ await B.b.close();
 /* ═══ phone: GrayCo Field — both sets of field buttons ═══ */
 const M = await computer('sbiffle@grayco-cs.com', { build: BUILD, mobile: true });
 M.page().on('pageerror', e => errs.push('M ' + String(e.message).slice(0, 200)));
-await signIn(M, 'sbiffle@grayco-cs.com', 15000); await sleep(11000);
+await signIn(M, 'sbiffle@grayco-cs.com', 15000); await waitFor(M, () => document.readyState !== 'loading' && window._gcMitWS && window._gcMitWS.state().kind, null, 120000); await sleep(2000);   /* TIMING: page still parsing after sign-in */
 const fh = await M.ev(() => ({ app: (window._gcRA && window._gcRA.state ? window._gcRA.state().app : ''), q: [...document.querySelectorAll('#_gcJobPick .gc-ra-q [data-ra-a]')].map(b => b.getAttribute('data-ra-a')) }));
 ok('📱 field view: the app is "dual"; Mitigation buttons first (reading, photos, equipment, daily log, work auth, notes, clock, emergency), then Environmental (air, containment, PPE, waste)', fh.app === 'dual' && fh.q.join() === 'mws_read,mws_photos,mws_equip,mws_log,mws_auth,mws_note,clock,mws_emerg,ews_air,ews_contain,ews_ppe,ews_waste', fh);
 if (SHOT) await M.page().screenshot({ path: SHOT + '/certrole_dual_field_phone.png' });
@@ -58,7 +60,7 @@ await M.b.close();
 cset('users', USERS('Dual Foreman'));
 const F = await computer('sbiffle@grayco-cs.com', { build: BUILD });
 F.page().on('pageerror', e => errs.push('F ' + String(e.message).slice(0, 200)));
-await signIn(F, 'sbiffle@grayco-cs.com', 15000); await sleep(9000);
+await signIn(F, 'sbiffle@grayco-cs.com', 15000); await waitFor(F, () => document.readyState !== 'loading' && !!window._gcMitWS, null, 120000); await sleep(4000);   /* TIMING: page still parsing after sign-in */
 await fullCrm(F); await sleep(1000);
 const fk = await F.ev(() => window._gcMitWS.state().kind); n = await navOf(F);
 ok('Dual Foreman: kind "dualfore", both sets of tool tabs incl. 🛡 Claims & adjusters and 📨 Notifications', fk === 'dualfore' && n.includes('🛡 Claims & adjusters') && n.includes('📨 Notifications') && n.includes('💧 Drying jobs') && n.includes('☣️ Hazard jobs'), { fk, n });
@@ -72,7 +74,7 @@ cset('projects', [
   { id: 'C2', name: 'Demo Smith final clean', client: 'Demo Smith', status: 'active', type: 'Residential Reno', cleanTech: 'Dex Demo', updatedAt: now }]);
 const K = await computer('sbiffle@grayco-cs.com', { build: BUILD, mobile: true });
 K.page().on('pageerror', e => errs.push('K ' + String(e.message).slice(0, 200)));
-await signIn(K, 'sbiffle@grayco-cs.com', 15000); await sleep(12000);
+await signIn(K, 'sbiffle@grayco-cs.com', 15000); await waitFor(K, () => document.readyState !== 'loading' && !!window._gcMitWS, null, 120000); await sleep(4000);   /* TIMING: page still parsing after sign-in */
 const kc = await K.ev(() => ({ app: window._gcRA && window._gcRA.state ? window._gcRA.state().app : '', q: [...document.querySelectorAll('#_gcJobPick .gc-ra-q [data-ra-a]')].map(b => b.getAttribute('data-ra-a')),
   cos: window._gcCo.userCos(window._crm.users.find(u => u.email === 'sbiffle@grayco-cs.com')), can: window._gcCo.canSwitch(), jobs: window._gcMitWS.fieldJobs('clean').map(p => p.id) }));
 ok('📱 Contents & Cleaning Tech: app "clean" — 🧽 Final clean first (no ☣️ Hazard clean), in Mitigation + Construction (may switch), their job = the final clean they are on', kc.app === 'clean' && kc.q[0] === 'fclean' && !kc.q.includes('hzclean') && kc.cos.join() === 'construction,mitigation' && kc.can && kc.jobs.join() === 'C2', kc);

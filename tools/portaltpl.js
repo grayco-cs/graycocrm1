@@ -180,6 +180,8 @@ function forEst(e, explicitId){
   if (!at) return null;
   var my = personalFor(e, at); if (my) return my.t;   /* ROOFTPL:mydef */
   if (at >= '2026-12-14' && W._gcEstShape) {   /* patch ESTREVIEW (owner decision 6): homeowner jobs → GrayCo Residential, commercial / new construction → GrayCo standard */
+    var _KL = list();   /* patch ESTKINDTERMS: decision 6 is the LAYOUT — the job kind's template (its own terms: bond, deductible / permit, license, dumpster) still wins */
+    for (var _k = 0; _k < _KL.length; _k++) { var _kt = _KL[_k]; if (_kt && _kt.kind && at >= s(_kt.since || _kt.createdAt) && isFor(_kt, e, p)) return _kt; }
     var lay = W._gcEstShape.layoutFor(W._gcEstShape.keyOf(e.jobType) || W._gcEstShape.typeOfRec(p) || 'Residential');
     return lay === 'std' ? null : (get(lay) || null);
   }   /* the creator's own default ('std' → the GrayCo standard) */
