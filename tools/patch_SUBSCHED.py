@@ -10,7 +10,7 @@ Idempotent: a second run prints "already patched". Usage: python3 tools/patch_SU
 import os, re, sys
 here = os.path.dirname(os.path.abspath(__file__))
 R = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(here)
-BUNDLE = 'index-BdGr56SD.js'   # r267b: one rebuild of the merged subportal-app (SUBSIMPLE3 / SUBSCHED2 / METALSTAIRS / SUBEST + FIELDWATCH) — before: index-CapKDQ72.js (feat-subsched alone)
+BUNDLE = 'index-Bdv6AsWo.js'   # r270 CRAWL: rebuilt on top of r269 (Drive plan links in the installed app) — before: index-BdGr56SD.js; r267b: one rebuild of the merged subportal-app (SUBSIMPLE3 / SUBSCHED2 / METALSTAIRS / SUBEST + FIELDWATCH) — before: index-CapKDQ72.js (feat-subsched alone)
 TAG = '<script id="gc-patch-subsched2">'
 changed = []
 
