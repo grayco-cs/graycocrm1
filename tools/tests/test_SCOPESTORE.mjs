@@ -60,7 +60,9 @@ function world(x){
   for (let i = 0; i < N.ests; i++) { const j = jobs[i % N.jobs]; ests.push({ id: 'ME' + i, name: j.name + ' estimate', pid: j.id, status: 'Sent', totalCharge: j.contract, totalCost: Math.round(j.contract * 0.7), author: j.pm, createdAt: ago(50), updatedAt: ago(50), lines: [{ id: 'l1', cat: 'General', desc: 'Seed line', qty: 1, cost: Math.round(j.contract * 0.7), charge: j.contract }] }); }
   cset('users', users); cset('projects', jobs); cset('leads', leads); cset('schedule', sched); cset('projectDocs', docs); cset('estimates', ests);
   cset('subs', Array.from({ length: 20 }, (_, i) => ({ id: 'S' + i, name: 'Demo Sub ' + i, trade: 'Carpentry', isSub: true })));
-  ['vendors', 'invs', 'cos', 'expenses', 'timesheets', 'punch', 'dailyLogs', 'gc_office_tasks'].forEach(k => cset(k, []));
+  cset('vendors', Array.from({ length: 10 * x }, (_, i) => ({ id: 'MV' + i, name: 'Demo Supply ' + i, cat: 'Lumber' })));
+  cset('customers', Array.from({ length: 40 * x }, (_, i) => ({ id: 'MC' + i, name: 'Demo Customer ' + i, phone: '555-01' + String(i % 100).padStart(2, '0'), createdAt: '2026-0' + (1 + i % 9) + '-01T00:00:00Z' })));
+  ['invs', 'cos', 'expenses', 'timesheets', 'punch', 'dailyLogs', 'gc_office_tasks'].forEach(k => cset(k, []));
   cset('payrollRuns', [{ id: 'PR1', net: PAYRATE, at: ago(3) }]);
   cset('gc_automation_pause', { on: false });
   Object.assign(W, { users, jobs, leads });
@@ -244,6 +246,16 @@ try {
     const ia = await idle(30000);
     num('a2n', 'everything on: one idle scoped PM for 30 s: ' + ia.n + ' uploads, ' + ia.kb, J(ia.by));
     ok('a2', ia.n <= 2, 'everything on: idle uploads ≈ 0', J(ia));
+    /* an edit made while the store is still opening waits in the outbox and goes up when it is open (not at the next save) */
+    const ob = await b.A.ev(async id => { const S = window._gcScope, R = S._R; R.ready = false;
+      const L = (await window.idbGet('projects')).map(p => p.id === id ? Object.assign({}, p, { notes: 'outbox note' }) : p);
+      const held = await S.push('projects', L); const queued = 'projects' in R.outbox; R.ready = true; await S._flush();
+      return { held, queued, left: Object.keys(R.outbox).length, st: S.stats().outboxSent }; }, mineJ[1]);
+    let obUp = false; for (let i = 0; i < 40 && !obUp; i++) { obUp = cloudArr('projects').some(p => p.id === mineJ[1] && p.notes === 'outbox note'); if (!obUp) await sleep(500); }
+    ok('c13', ob.held && ob.queued && ob.left === 0 && obUp, 'an edit while the store opens waits in the outbox, then goes up by itself when it is open', J(ob));
+    /* the directories come as records too: the PM has every customer, sub and vendor */
+    const dirs = await b.A.ev(() => { const R = window._gcScope._R; const n = { cust: 0, sub: 0, vend: 0 }; for (const k in R.recs) { const x = R.recs[k]; if (x.kind in n && !x.deleted) n[x.kind]++; } return n; });
+    ok('c14', dirs.sub === cloudArr('subs').length && dirs.vend === cloudArr('vendors').length && dirs.cust === cloudArr('customers').length, 'PM: customers / subs / vendors are records, all of them (company directory)', J({ dirs, cloud: { cust: cloudArr('customers').length, sub: cloudArr('subs').length, vend: cloudArr('vendors').length } }));
     ok('c12', errsOf(b.A).length === 0, 'scoped PM: no page errors', J(errsOf(b.A).slice(0, 3)));
 
     /* d. admin / office / marketing */

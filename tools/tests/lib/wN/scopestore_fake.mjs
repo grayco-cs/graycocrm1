@@ -184,7 +184,7 @@ export function rpc(name, body, email, cloud, ACCOUNTS){
 }
 function canWrite(email, row, ACCOUNTS){
   if (!ACCOUNTS[email] || (SS.staff[email] || {}).mkt || !C.KINDS[row.kind]) return false;
-  if (!scoped(email, ACCOUNTS)) return true;
+  if (!scoped(email, ACCOUNTS) || C.KINDS[row.kind].shared) return true;   // company directories: anyone on staff
   return (row.who || []).includes(email) || !(row.who || []).length;
 }
 function put(kind, id, data, baseRev, email, cloud, ACCOUNTS){

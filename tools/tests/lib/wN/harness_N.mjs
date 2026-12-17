@@ -89,6 +89,8 @@ function filterRows(rows, q){
     const v = String(v0);
     if (v.startsWith('eq.')) rows = rows.filter(r => String(r[k] == null ? '' : r[k]) === dec(v.slice(3)));
     else if (v.startsWith('neq.')) rows = rows.filter(r => String(r[k] == null ? '' : r[k]) !== dec(v.slice(4)));
+    else if (v.startsWith('not.in.')) { const l = dec(v.slice(7)).replace(/^\(|\)$/g, '').split(',').map(x => x.replace(/^"|"$/g, '')); rows = rows.filter(r => !l.includes(String(r[k]))); }   /* SCOPESTORE: PostgREST's not.in / not.like */
+    else if (v.startsWith('not.like.')) { const rx = likeRx(dec(v.slice(9))); rows = rows.filter(r => !rx.test(String(r[k] || ''))); }
     else if (v.startsWith('in.')) { const l = dec(v.slice(3)).replace(/^\(|\)$/g, '').split(',').map(x => x.replace(/^"|"$/g, '')); rows = rows.filter(r => l.includes(String(r[k]))); }
     else if (v.startsWith('like.')) { const rx = likeRx(dec(v.slice(5))); rows = rows.filter(r => rx.test(String(r[k] || ''))); }
     else if (v.startsWith('ilike.')) { const rx = new RegExp(likeRx(dec(v.slice(6))).source, 'i'); rows = rows.filter(r => rx.test(String(r[k] || ''))); }
