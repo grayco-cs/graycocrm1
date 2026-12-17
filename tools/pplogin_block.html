@@ -235,7 +235,7 @@ function rdyRows(){
   rdyLoad(false);
   return arr(RDY.v).map(function(d){
     var review = { l: '✏️ Review', f: function(){ rdyReview(d); } };
-    return { key: 'bp:ready:' + d.id, id: d.id, src: 'bp', group: 'bp', kind: 'bid_ready', kindL: d.mode === 'addendum' ? 'New for the bid portal' : 'Ready to post', icon: '📢', title: d.title,
+    return { apdtSrc: function(){ return d; } /* patch OPENPDF: 🔍 Details */, key: 'bp:ready:' + d.id, id: d.id, src: 'bp', group: 'bp', kind: 'bid_ready', kindL: d.mode === 'addendum' ? 'New for the bid portal' : 'Ready to post', icon: '📢', title: d.title,
       pid: '', job: s(d.jobTitle || d.leadTitle), pm: '', step: 'admin', waits: 'an Owner or the bid’s estimator', since: Date.parse(d.updatedAt || d.createdAt) || 0, clock: '', amount: 0, mine: true, escalated: false,
       chain: (d.mode === 'addendum' ? 'already on the bid portal — the new files go up as an addendum' : 'plans pulled from the plan room · bid forms stay staff only') + (d.bidDue ? ' · our bid due ' + s(d.bidDue).slice(0, 10) : ''),
       approve: d.canPost ? { l: d.mode === 'addendum' ? '📢 Post addendum' : '📢 Post', f: function(){ return rdyAct('ready.post', d); } } : review,

@@ -15883,7 +15883,7 @@ Drywall 4x8, 30, 9.98, sheet, Drywall`,id:"importPaste"}),e.jsx("button",{style:
     e.jsxs("div",{style:{...Ke,padding:"8px 10px",cursor:"pointer",borderLeft:T==="active"?"3px solid #22c55e":"3px solid transparent"},onClick:()=>L("active"),children:[e.jsx("div",{style:{fontSize:9,color:u.tx2,fontWeight:600,textTransform:"uppercase"},children:"Active To Bid"}),e.jsx("div",{style:{fontSize:20,fontWeight:800,color:"#22c55e"},children:_counts.active})]},"active"),
     e.jsxs("div",{style:{...Ke,padding:"8px 10px",cursor:"pointer",borderLeft:T==="all"?"3px solid "+u.acc:"3px solid transparent"},onClick:()=>L("all"),children:[e.jsx("div",{style:{fontSize:9,color:u.tx2,fontWeight:600,textTransform:"uppercase"},children:"All"}),e.jsx("div",{style:{fontSize:20,fontWeight:800},children:_counts.all})]},"all")
   ].concat(ku.map(M=>e.jsxs("div",{style:{...Ke,padding:"8px 10px",cursor:"pointer",borderLeft:T===M?"3px solid "+gl[M]:"3px solid transparent"},onClick:()=>L(T===M?"all":M),children:[e.jsx("div",{style:{fontSize:9,color:u.tx2,fontWeight:600,textTransform:"uppercase"},children:M}),e.jsx("div",{style:{fontSize:20,fontWeight:800,color:gl[M]},children:_counts[M]})]},M)))
-})()]}),H&&e.jsxs("div",{style:{...Ke,marginBottom:14,borderLeft:"3px solid #3b82f6",background:"#f0f7ff"},children:[e.jsxs("div",{style:{display:"flex",justifyContent:"space-between",marginBottom:10},children:[e.jsx("b",{style:{fontSize:14},children:Y?"Edit Bid Opportunity":"New Bid Opportunity"}),e.jsx("button",{style:{...ot,fontSize:10},onClick:()=>{_(!1),We(null),w({...U})},children:"✕ Cancel"})]}),e.jsxs("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8},children:[e.jsx(re,{l:"Job Title / Project Name *",children:e.jsx("input",{style:R,value:Z.title,onChange:M=>w({...Z,title:M.target.value}),placeholder:"e.g. Memphis Zoo Boardwalk Replacement"})}),e.jsx(re,{l:"Client / GC",children:Po(Z.client,M=>w({...Z,client:M}),M=>{w(N=>({...N,client:M.name}))},"General contractor or owner name")}),e.jsx(re,{l:"Job Address",children:e.jsx("input",{style:R,value:Z.address,onChange:M=>w({...Z,address:M.target.value}),placeholder:"123 Main St, Memphis, TN"})})]}),e.jsxs("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",gap:8,marginTop:8},children:[e.jsx(re,{l:"Project Type",children:e.jsx("select",{style:R,value:Z.type,onChange:M=>w({...Z,type:M.target.value}),children:nd.map(M=>e.jsx("option",{children:M},M))})}),e.jsx(re,{l:"Bid Due Date",children:e.jsx("input",{style:R,type:"date",value:Z.bidDue,onChange:M=>w({...Z,bidDue:M.target.value})})}),e.jsx(re,{l:"Estimated Value",children:e.jsx("input",{style:R,type:"number",value:Z.estValue,onChange:M=>w({...Z,estValue:M.target.value}),placeholder:"$"})}),e.jsx(re,{l:"Priority",children:e.jsx("select",{style:R,value:Z.priority,onChange:M=>w({...Z,priority:M.target.value}),children:eh.map(M=>e.jsx("option",{children:M},M))})})]}),e.jsxs("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",gap:8,marginTop:8},children:[e.jsx(re,{l:"GC / Owner Contact *",children:e.jsx("input",{style:R,value:Z.gcContact,onChange:M=>w({...Z,gcContact:M.target.value}),placeholder:"Contact name (required)"})}),e.jsx(re,{l:"Phone *",children:e.jsx("input",{style:R,value:Z.gcPhone,onChange:M=>w({...Z,gcPhone:M.target.value}),placeholder:"901-555-0000 (required)"})}),e.jsx(re,{l:"Email *",children:e.jsx("input",{style:R,value:Z.gcEmail,onChange:M=>w({...Z,gcEmail:M.target.value}),placeholder:"contact@gc.com (required)"})}),e.jsx(re,{l:"Source",children:e.jsx("input",{style:R,value:Z.source,onChange:M=>w({...Z,source:M.target.value}),placeholder:"e.g. iSqFt, BuildingConnected, referral"})})]}),e.jsxs("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",gap:8,marginTop:8},children:[e.jsx(re,{l:"Assigned To (Estimator/PM)",children:e.jsxs("select",{style:R,value:Z.assignedTo,onChange:M=>w({...Z,assignedTo:M.target.value}),children:[e.jsx("option",{value:"",children:"— Unassigned —"}),(window._gcPeopleOnce?window._gcPeopleOnce(An):An).filter(M=>M.active&&(!window._gcCanEstUser||window._gcCanEstUser(M)||M.name===Z.assignedTo))/* patch PICKROLES */.map(M=>e.jsx("option",{value:M.name,children:M.name},M.id))]})}),e.jsx(re,{l:"Status",children:e.jsx("select",{style:R,value:Z.status,onChange:M=>w({...Z,status:M.target.value}),children:ku.map(M=>e.jsx("option",{children:M},M))})}),e.jsx(re,{l:"Walkthrough Date",children:e.jsx("input",{style:R,type:"date",value:Z.walkthroughDate,onChange:M=>w({...Z,walkthroughDate:M.target.value})})}),e.jsx(re,{l:"Walkthrough Location",children:e.jsx("input",{style:R,value:Z.walkthrough,onChange:M=>w({...Z,walkthrough:M.target.value}),placeholder:"Meet at..."})})]}),e.jsxs("div",{style:{display:"flex",gap:16,marginTop:10,fontSize:12},children:[e.jsxs("label",{style:{display:"flex",alignItems:"center",gap:4,cursor:"pointer"},children:[e.jsx("input",{type:"checkbox",checked:Z.bondRequired,onChange:M=>w({...Z,bondRequired:M.target.checked})})," Bond Required"]}),e.jsxs("label",{style:{display:"flex",alignItems:"center",gap:4,cursor:"pointer"},children:[e.jsx("input",{type:"checkbox",checked:Z.prevailingWage,onChange:M=>w({...Z,prevailingWage:M.target.checked})})," Prevailing Wage"]}),e.jsxs("label",{style:{display:"flex",alignItems:"center",gap:4,cursor:"pointer"},children:[e.jsx("input",{type:"checkbox",checked:Z.preQual,onChange:M=>w({...Z,preQual:M.target.checked})})," Pre-Qualification Required"]})]}),e.jsxs("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginTop:8},children:[e.jsx(re,{l:"Job Description",children:e.jsx("textarea",{style:{...R,minHeight:80},value:Z.description,onChange:M=>w({...Z,description:M.target.value}),placeholder:"Overview of the project, what work is involved, size, etc."})}),e.jsx(re,{l:"Scope of Work / Bid Requirements",children:e.jsx("textarea",{style:{...R,minHeight:80},value:Z.requirements,onChange:M=>w({...Z,requirements:M.target.value}),placeholder:"What divisions we're bidding on, specific requirements, insurance limits, submission format, etc."})})]}),e.jsx(re,{l:"Takeoff Notes for Estimator",children:e.jsx("textarea",{style:{...R,minHeight:60,marginTop:8},value:Z.scopeOfWork,onChange:M=>w({...Z,scopeOfWork:M.target.value}),placeholder:"Detailed notes for whoever is doing the takeoff — what to measure, special conditions, alternates to price, etc."})}),e.jsxs("div",{style:{marginTop:10},children:[e.jsxs("b",{style:{fontSize:12},children:["📐 Plans & Documents (",(Z.plans||[]).length,")"]}),e.jsxs("div",{style:{display:"flex",gap:4,marginTop:4,flexWrap:"wrap"},children:[(Z.plans||[]).map((M,N)=>e.jsxs("div",{style:{display:"flex",alignItems:"center",gap:4,padding:"3px 8px",background:u.bg2,borderRadius:4,border:"1px solid "+u.bdr,fontSize:11},children:[e.jsxs("span",{children:["📄 ",M.name]}),e.jsxs("span",{style:{color:u.tx3,fontSize:9},children:[M.size>0?"("+(M.size/1024).toFixed(0)+"KB)":""]}),e.jsx("button",{style:{background:"none",border:"none",color:u.red,cursor:"pointer",fontSize:10},onClick:()=>w({...Z,plans:(Z.plans||[]).filter((Ee,Je)=>Je!==N)}),children:"✕"})]},N)),e.jsx("button",{style:{...ot,padding:"3px 10px",fontSize:11},onClick:()=>{const M=document.createElement("input");M.type="file",M.accept=".pdf,.dwg,.dxf,.jpg,.jpeg,.png,.doc,.docx,.xlsx,.xls",M.multiple=!0,M.onchange=N=>{Array.from(N.target.files).forEach(Ee=>{const Je=new FileReader;Je.onload=W=>{w(F=>({...F,plans:[...F.plans||[],{name:Ee.name,size:Ee.size,type:Ee.type,data:W.target.result,uploaded:Lt()}]}))},Je.readAsDataURL(Ee)})},M.click()},children:"+ Upload Plans/Specs"})]})]}),e.jsxs("div",{style:{display:"flex",gap:6,marginTop:12},children:[e.jsx("button",{style:ht,onClick:E,children:Y?"💾 Update Bid":"+ Add to Bid Board"}),e.jsx("button",{style:ot,onClick:()=>{_(!1),We(null),w({...U})},children:"Cancel"})]})]}),Ve.length===0?e.jsx(Zn,{t:"No bid opportunities",d:B?"Click ‘+ New Bid Opportunity’ to post a job for the team":"No bids posted yet"}):Ve.sort((M,N)=>{const Ee={Urgent:0,High:1,Medium:2,Low:3},Je=Ee[M.priority]??2,W=Ee[N.priority]??2;return Je!==W?Je-W:M.bidDue&&N.bidDue?M.bidDue.localeCompare(N.bidDue):M.bidDue?-1:N.bidDue?1:0}).map(M=>{const N=M.bidDue?Math.ceil((new Date(M.bidDue)-new Date)/864e5):null,Ee=N!==null&&N<0,Je=N!==null&&N<=3&&N>=0,W=M.pid?Wt.find(xe=>xe.id===M.pid):null,F=fa.filter(xe=>(M.pid&&xe.pid&&xe.pid===M.pid)||(M.estId&&xe.id&&xe.id===M.estId));return e.jsxs("div",{style:{...Ke,marginBottom:10,borderLeft:"4px solid "+(gl[M.status]||u.bdr)},children:[e.jsxs("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"flex-start"},children:[e.jsxs("div",{style:{flex:1},children:[e.jsxs("div",{style:{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"},children:[e.jsx("b",{style:{fontSize:15},children:M.title}),M.source&&e.jsx("span",{style:{fontSize:10,fontWeight:800,padding:"3px 8px",borderRadius:10,background:"#1e3a5f",color:"#fff",marginLeft:6,letterSpacing:.3,whiteSpace:"nowrap"},children:M.source}),(M.planLink||(/^https?:/i.test(M.comments||"")?M.comments:""))&&e.jsx("a",{href:M.planLink||M.comments,target:"_blank",rel:"noopener",style:{fontSize:11,fontWeight:700,color:"#2563eb",marginLeft:8,textDecoration:"underline",whiteSpace:"nowrap"},children:"🔗 Plans / Link"}),M.bidDue&&e.jsxs("span",{style:{fontSize:13,fontWeight:800,padding:"4px 12px",borderRadius:6,background:new Date(M.bidDue+"T23:59:59")<new Date()?"#ef4444":"#f59e0b",color:"#fff",marginLeft:6,display:"inline-flex",alignItems:"center",gap:4,boxShadow:"0 2px 8px rgba(0,0,0,0.2)"},children:["DUE: "+Ut(M.bidDue),(function(){var _d=Math.ceil((new Date(M.bidDue+"T23:59:59")-new Date())/86400000);return _d<0?" ("+Math.abs(_d)+"d OVERDUE)":_d===0?" (TODAY!)":_d<=3?" ("+_d+"d left)":""})()]}),e.jsx("select",{value:M.status,onClick:function(ev){ev.stopPropagation()},onChange:function(ev){ev.stopPropagation();var _ns=ev.target.value;if(_ns===M.status)return;tt(function(prev){return prev.map(function(x){return x.id===M.id?{...x,status:_ns,updated:Lt()}:x})});se(M.title+" -> "+_ns)},style:{background:(gl[M.status]||"#888")+"22",color:gl[M.status]||"#888",border:"1px solid "+(gl[M.status]||"#888")+"55",borderRadius:3,padding:"2px 6px",fontSize:9,fontWeight:700,cursor:"pointer",fontFamily:"inherit",outline:"none"},children:["Open","Bidding","Submitted","Won","Lost","Canceled"].map(function(s){return e.jsx("option",{value:s,style:{background:"#1a2e45",color:"#e8eef5"},children:s},s)})}),M.priority==="Urgent"&&e.jsx("span",{style:{padding:"2px 6px",borderRadius:3,fontSize:9,fontWeight:700,color:"#fff",background:"#dc2626"},children:"URGENT"}),M.priority==="High"&&e.jsx("span",{style:{padding:"2px 6px",borderRadius:3,fontSize:9,fontWeight:700,color:u.red,background:"#fee2e2"},children:"HIGH"}),M.bondRequired&&e.jsx("span",{style:{padding:"1px 5px",borderRadius:3,fontSize:9,fontWeight:600,color:"#7c3aed",background:"#ede9fe"},children:"Bond"}),M.prevailingWage&&e.jsx("span",{style:{padding:"1px 5px",borderRadius:3,fontSize:9,fontWeight:600,color:"#0369a1",background:"#e0f2fe"},children:"Prev. Wage"}),M.preQual&&e.jsx("span",{style:{padding:"1px 5px",borderRadius:3,fontSize:9,fontWeight:600,color:"#b45309",background:"#fef3c7"},children:"Pre-Qual"})]}),e.jsxs("div",{style:{fontSize:11,color:u.tx2,marginTop:2},children:[M.client&&e.jsxs("span",{style:{marginRight:10},children:[M.client]}),M.address&&e.jsxs("a",{href:"https://maps.google.com/?q="+encodeURIComponent(M.address),target:"_blank",rel:"noreferrer",style:{color:u.acc2,textDecoration:"none",marginRight:10},children:[M.address]}),M.type&&e.jsx("span",{style:{marginRight:10},children:" · "+M.type}),M.estValue&&e.jsxs("span",{style:{fontWeight:600,color:u.grn},children:["Est: $",parseFloat(M.estValue).toLocaleString()]})]})]}),e.jsxs("div",{style:{display:"flex",gap:6,flexShrink:0},children:[M.status==="Won"&&!M.pid&&B&&e.jsx("button",{style:{padding:"6px 14px",background:"#22c55e",color:"#fff",border:"none",borderRadius:4,fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"},onClick:()=>De(M),children:"CREATE PROJECT"}),B&&e.jsx("button",{style:{padding:"6px 14px",background:"#2563eb",color:"#fff",border:"none",borderRadius:4,fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"},onClick:function(){q(M);setTimeout(function(){window.scrollTo({top:0,behavior:"smooth"})},100)},children:"EDIT"}),B&&e.jsx("button",{style:{padding:"6px 14px",background:"#dc2626",color:"#fff",border:"none",borderRadius:4,fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"},onClick:()=>{if(window._gcBidDel){window._gcBidDel(M,tt);return}ke(M.id)},children:"DELETE"})]})]}),e.jsxs("div",{style:{display:"flex",gap:12,marginTop:8,flexWrap:"wrap",fontSize:12},children:[M.bidDue&&e.jsxs("div",{style:{padding:"4px 10px",borderRadius:4,background:Ee?"#fee2e2":Je?"#fef3c7":"#f0fdf4",fontWeight:600,color:Ee?u.red:Je?"#b45309":u.grn},children:["Due: ",Ut(M.bidDue)," ",N!==null&&e.jsxs("span",{children:["(",Ee?Math.abs(N)+"d OVERDUE":N===0?"TODAY":N+"d left",")"]})]}),M.assignedTo&&e.jsxs("div",{style:{padding:"4px 10px",borderRadius:4,background:"#ede9fe",color:"#7c3aed",fontWeight:600},children:["",M.assignedTo]}),M.walkthroughDate&&e.jsxs("div",{style:{padding:"4px 10px",borderRadius:4,background:"#e0f2fe",color:"#0369a1",fontWeight:600},children:["Walkthrough: ",Ut(M.walkthroughDate),M.walkthrough?" — "+M.walkthrough:""]}),M.source&&e.jsxs("div",{style:{padding:"4px 10px",borderRadius:4,background:u.bg2,color:u.tx2},children:["Source: ",M.source]}),W&&e.jsxs("div",{style:{padding:"4px 10px",borderRadius:4,background:"#d1fae5",color:"#065f46",fontWeight:600,cursor:"pointer"},onClick:()=>{Pe(W),D("projects")},children:["Project: ",W.name]})]}),(M.gcContact||M.gcPhone||M.gcEmail)&&e.jsxs("div",{style:{marginTop:6,fontSize:11,color:u.tx2},children:["Contact: ",e.jsx("b",{children:M.gcContact||"—"}),M.gcPhone&&" · "+M.gcPhone,M.gcEmail&&e.jsxs("span",{children:[" · ",e.jsx("a",{href:"mailto:"+M.gcEmail,style:{color:u.acc2},children:M.gcEmail})]})]}),M.description&&e.jsx("div",{style:{marginTop:8,padding:8,background:u.bg2,borderRadius:4,border:"1px solid "+u.bdr,fontSize:12,lineHeight:1.5,whiteSpace:"pre-wrap"},children:M.description}),M.requirements&&e.jsxs("div",{style:{marginTop:4,padding:8,background:"#fef3c7",borderRadius:4,border:"1px solid #fcd34d",fontSize:11,lineHeight:1.4,whiteSpace:"pre-wrap"},children:[e.jsx("b",{style:{fontSize:10,color:"#92400e"},children:"BID REQUIREMENTS:"}),e.jsx("br",{}),M.requirements]}),e.jsxs("div",{style:{marginTop:8,display:"flex",gap:6,flexWrap:"wrap",alignItems:"center",borderTop:"1px solid "+(u.bdr||"#1e3a5f"),paddingTop:8},children:[e.jsxs("div",{style:{display:"flex",alignItems:"center",gap:4,fontSize:11},children:[e.jsx("span",{style:{color:u.tx2},children:"📅 Due:"}),e.jsx("input",{type:"date",defaultValue:M.bidDue||"",style:{background:u.card||"#1a2e45",border:"1px solid "+(u.bdr||"#1e3a5f"),borderRadius:4,color:u.tx||"#e8eef5",padding:"3px 6px",fontSize:11,fontFamily:"inherit"},onClick:function(ev){ev.stopPropagation()},onKeyDown:function(ev){ev.stopPropagation();try{window.__GC_IS_TYPING__=!0;}catch(e){}},onFocus:function(){try{window.__GC_IS_TYPING__=!0;}catch(e){}},onChange:function(ev){ev.stopPropagation();ev.currentTarget._val=ev.target.value;},onBlur:function(ev){ev.stopPropagation();var _v=ev.target.value;try{window.__GC_IS_TYPING__=!1;}catch(e){}tt(function(prev){return prev.map(function(x){return x.id===M.id?Object.assign({},x,{bidDue:_v}):x})})}})]}),e.jsxs("div",{style:{display:"flex",alignItems:"center",gap:4,fontSize:11,flex:1},children:[e.jsx("span",{style:{color:u.tx2},children:"📝"}),e.jsx("input",{value:M.notes||"",placeholder:"Add notes...",style:{background:u.card||"#1a2e45",border:"1px solid "+(u.bdr||"#1e3a5f"),borderRadius:4,color:u.tx||"#e8eef5",padding:"3px 8px",fontSize:11,fontFamily:"inherit",flex:1,minWidth:100},onClick:function(ev){ev.stopPropagation()},onChange:function(ev){ev.stopPropagation();tt(function(prev){return prev.map(function(x){return x.id===M.id?Object.assign({},x,{notes:ev.target.value}):x})})}})]}),e.jsxs("label",{style:{display:"inline-flex",alignItems:"center",gap:4,padding:"3px 10px",background:"#2563eb22",border:"1px solid #2563eb44",borderRadius:4,fontSize:11,fontWeight:600,color:"#2563eb",cursor:"pointer"},onClick:function(ev){ev.stopPropagation()},children:["📎 Add Files",e.jsx("input",{type:"file",multiple:true,accept:".pdf,.doc,.docx,.xls,.xlsx,.jpg,.png,.zip,.dwg",style:{display:"none"},onChange:async function(ev){ev.stopPropagation();var _files=Array.from(ev.target.files);var _newPlans=[];for(var _i=0;_i<_files.length;_i++){var _f=_files[_i];if(_f.name.toLowerCase().endsWith(".zip")){try{if(!window.JSZip){var _s=document.createElement("script");_s.src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";await new Promise(function(r,j){_s.onload=r;_s.onerror=j;document.head.appendChild(_s)})}var _ab=await _f.arrayBuffer();var _zip=await JSZip.loadAsync(_ab);var _names=Object.keys(_zip.files).filter(function(n2){return!_zip.files[n2].dir&&!n2.startsWith("__MACOSX")&&!n2.startsWith(".")});for(var _ni=0;_ni<_names.length;_ni++){var _fn=_names[_ni];var _bn=_fn.split("/").pop();if(!_bn)continue;var _blob=await _zip.files[_fn].async("blob");var _du=await new Promise(function(r){var fr=new FileReader();fr.onload=function(){r(fr.result)};fr.readAsDataURL(_blob)});_newPlans.push({name:_bn,data:_du,type:_blob.type||"application/octet-stream",size:_blob.size})}}catch(err){se("Zip error: "+err.message)}}else{var _du2=await new Promise(function(r){var fr=new FileReader();fr.onload=function(){r(fr.result)};fr.readAsDataURL(_f)});_newPlans.push({name:_f.name,data:_du2,type:_f.type,size:_f.size})}}if(_newPlans.length){tt(function(prev){return prev.map(function(x){return x.id===M.id?Object.assign({},x,{plans:(x.plans||[]).concat(_newPlans)}):x})});se(_newPlans.length+" file(s) added to "+M.title)}ev.target.value=""}})]}),(M.plans||[]).length>0&&e.jsx("span",{style:{fontSize:10,color:"#22c55e",fontWeight:700},children:"✓ "+(M.plans||[]).length+" files"})]}),M.scopeOfWork&&e.jsxs("div",{style:{marginTop:4,padding:8,background:"#ede9fe",borderRadius:4,border:"1px solid #c4b5fd",fontSize:11,lineHeight:1.4,whiteSpace:"pre-wrap"},children:[e.jsx("b",{style:{fontSize:10,color:"#5b21b6"},children:"TAKEOFF NOTES:"}),e.jsx("br",{}),M.scopeOfWork]}),(M.plans||[]).length>0&&e.jsxs("div",{style:{marginTop:8},children:[e.jsxs("b",{style:{fontSize:11,color:u.tx2},children:["Plans & Documents (",M.plans.length,")"]}),e.jsx("div",{style:{display:"flex",gap:4,flexWrap:"wrap",marginTop:4},children:M.plans.map((xe,X)=>e.jsxs("a",{href:xe.data,download:xe.name,style:{display:"inline-flex",alignItems:"center",gap:4,padding:"4px 10px",background:"#fff",border:"1px solid "+u.bdr,borderRadius:4,fontSize:11,fontWeight:600,color:u.acc2,textDecoration:"none",cursor:"pointer"},title:"Click to download",children:[xe.name.endsWith(".pdf")?"📄":xe.name.match(/\.(jpg|jpeg|png)$/i)?"🖼":"📎"," ",xe.name," ",e.jsxs("span",{style:{color:u.tx3,fontSize:9},children:[xe.size>0?"("+(xe.size/1024).toFixed(0)+"KB)":""]})]},X))})]}),F.length>0&&e.jsxs("div",{style:{marginTop:6},children:[e.jsx("b",{style:{fontSize:11,color:u.tx2},children:"Linked Estimates"}),e.jsx("div",{style:{display:"flex",gap:4,flexWrap:"wrap",marginTop:2},children:F.map(xe=>{var X;return e.jsxs("span",{style:{padding:"2px 8px",borderRadius:3,fontSize:10,background:"#f0fdf4",border:"1px solid #bbf7d0",cursor:"pointer",fontWeight:600},onClick:()=>{Pe(xe),Ae("edit"),D("estimates")},children:[xe.name," ",ue(((X=xe.mats)==null?void 0:X.reduce((de,Oe)=>de+Oe.qty*Oe.uc*(1+(qa[Oe.cat]||0)/100),0))||0)," mat"]},xe.id)})})]}),e.jsxs("div",{style:{marginTop:8,borderTop:"1px solid "+u.bdr,paddingTop:6},children:[e.jsx("b",{style:{fontSize:10,color:u.tx2,textTransform:"uppercase"},children:"Activity & Notes"}),(M.comments||[]).length>0&&e.jsx("div",{style:{marginTop:4,maxHeight:120,overflow:"auto"},children:(M.comments||[]).map(xe=>e.jsxs("div",{style:{padding:"3px 0",fontSize:11,borderBottom:"1px solid "+u.bdr+"22"},children:[e.jsx("b",{style:{color:u.acc2},children:xe.by})," ",e.jsx("span",{style:{color:u.tx3,fontSize:9},children:Ut(xe.date)}),": ",xe.text]},xe.id))}),e.jsxs("div",{style:{display:"flex",gap:4,marginTop:4},children:[e.jsx("input",{id:"bc-"+M.id,style:{...R,flex:1,fontSize:11},placeholder:"Add a note or update...",onKeyDown:xe=>{xe.key==="Enter"&&(z(M.id,xe.target.value),xe.target.value="")}}),e.jsx("button",{style:{...ot,fontSize:10,padding:"3px 8px"},onClick:()=>{const xe=document.getElementById("bc-"+M.id);xe&&(z(M.id,xe.value),xe.value="")},children:"Post"})]})]}),e.jsxs("div",{style:{display:"flex",gap:4,marginTop:8,flexWrap:"wrap"},children:[M.status==="Open"&&e.jsx("button",{style:{...ot,fontSize:10,padding:"3px 10px"},onClick:()=>tt(xe=>xe.map(X=>X.id===M.id?{...X,status:"Bidding",updated:Lt()}:X)),children:"Start Bidding"}),M.status==="Bidding"&&e.jsx("button",{style:{...ot,fontSize:10,padding:"3px 10px"},onClick:()=>tt(xe=>xe.map(X=>X.id===M.id?{...X,status:"Submitted",updated:Lt()}:X)),children:"Mark Submitted"}),M.status==="Submitted"&&B&&e.jsxs(e.Fragment,{children:[e.jsx("button",{style:{...ht,fontSize:10,padding:"3px 10px",background:u.grn,color:"#fff"},onClick:()=>tt(xe=>xe.map(X=>X.id===M.id?{...X,status:"Won",updated:Lt()}:X)),children:"Won"}),e.jsx("button",{style:{...ot,fontSize:10,padding:"3px 10px",color:u.red},onClick:()=>tt(xe=>xe.map(X=>X.id===M.id?{...X,status:"Lost",updated:Lt()}:X)),children:"Lost"})]}),e.jsx("button",{style:{...ot,fontSize:10,padding:"3px 10px"},onClick:()=>{const xe={id:$t("EST"),name:M.title+" — Bid Estimate",client:M.client,pid:M.pid||"",address:M.address,description:M.description,scopeNotes:M.scopeOfWork||M.requirements||"",priceType:"margin",priceVal:30,status:"draft",date:Lt(),mats:[],labor:[],by:n.name,source:"bid"};ga(X=>[...X,xe]),tt(X=>X.map(de=>de.id===M.id?{...de,estId:xe.id,updated:Lt()}:de)),Pe(xe),Ae("edit"),D("estimates"),se("Estimate created — start your takeoff")},children:"Create Estimate"}),M.assignedTo&&e.jsx("button",{style:{...ot,fontSize:10,padding:"3px 10px"},onClick:()=>{const xe=M.title+" — Bid Due",X=(M.bidDue||"").replace(/-/g,"");if(!X){se("No bid due date set");return}const de="Bid: "+M.title+`
+})()]}),H&&e.jsxs("div",{style:{...Ke,marginBottom:14,borderLeft:"3px solid #3b82f6",background:"#f0f7ff"},children:[e.jsxs("div",{style:{display:"flex",justifyContent:"space-between",marginBottom:10},children:[e.jsx("b",{style:{fontSize:14},children:Y?"Edit Bid Opportunity":"New Bid Opportunity"}),e.jsx("button",{style:{...ot,fontSize:10},onClick:()=>{_(!1),We(null),w({...U})},children:"✕ Cancel"})]}),e.jsxs("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8},children:[e.jsx(re,{l:"Job Title / Project Name *",children:e.jsx("input",{style:R,value:Z.title,onChange:M=>w({...Z,title:M.target.value}),placeholder:"e.g. Memphis Zoo Boardwalk Replacement"})}),e.jsx(re,{l:"Client / GC",children:Po(Z.client,M=>w({...Z,client:M}),M=>{w(N=>({...N,client:M.name}))},"General contractor or owner name")}),e.jsx(re,{l:"Job Address",children:e.jsx("input",{style:R,value:Z.address,onChange:M=>w({...Z,address:M.target.value}),placeholder:"123 Main St, Memphis, TN"})})]}),e.jsxs("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",gap:8,marginTop:8},children:[e.jsx(re,{l:"Project Type",children:e.jsx("select",{style:R,value:Z.type,onChange:M=>w({...Z,type:M.target.value}),children:nd.map(M=>e.jsx("option",{children:M},M))})}),e.jsx(re,{l:"Bid Due Date",children:e.jsx("input",{style:R,type:"date",value:Z.bidDue,onChange:M=>w({...Z,bidDue:M.target.value})})}),e.jsx(re,{l:"Estimated Value",children:e.jsx("input",{style:R,type:"number",value:Z.estValue,onChange:M=>w({...Z,estValue:M.target.value}),placeholder:"$"})}),e.jsx(re,{l:"Priority",children:e.jsx("select",{style:R,value:Z.priority,onChange:M=>w({...Z,priority:M.target.value}),children:eh.map(M=>e.jsx("option",{children:M},M))})})]}),e.jsxs("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",gap:8,marginTop:8},children:[e.jsx(re,{l:"GC / Owner Contact *",children:e.jsx("input",{style:R,value:Z.gcContact,onChange:M=>w({...Z,gcContact:M.target.value}),placeholder:"Contact name (required)"})}),e.jsx(re,{l:"Phone *",children:e.jsx("input",{style:R,value:Z.gcPhone,onChange:M=>w({...Z,gcPhone:M.target.value}),placeholder:"901-555-0000 (required)"})}),e.jsx(re,{l:"Email *",children:e.jsx("input",{style:R,value:Z.gcEmail,onChange:M=>w({...Z,gcEmail:M.target.value}),placeholder:"contact@gc.com (required)"})}),e.jsx(re,{l:"Source",children:e.jsx("input",{style:R,value:Z.source,onChange:M=>w({...Z,source:M.target.value}),placeholder:"e.g. iSqFt, BuildingConnected, referral"})})]}),e.jsxs("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",gap:8,marginTop:8},children:[e.jsx(re,{l:"Assigned To (Estimator/PM)",children:e.jsxs("select",{style:R,value:Z.assignedTo,onChange:M=>w({...Z,assignedTo:M.target.value}),children:[e.jsx("option",{value:"",children:"— Unassigned —"}),(window._gcPeopleOnce?window._gcPeopleOnce(An):An).filter(M=>M.active&&(!window._gcCanEstUser||window._gcCanEstUser(M)||M.name===Z.assignedTo))/* patch PICKROLES */.map(M=>e.jsx("option",{value:M.name,children:M.name},M.id))]})}),e.jsx(re,{l:"Status",children:e.jsx("select",{style:R,value:Z.status,onChange:M=>w({...Z,status:M.target.value}),children:ku.map(M=>e.jsx("option",{children:M},M))})}),e.jsx(re,{l:"Walkthrough Date",children:e.jsx("input",{style:R,type:"date",value:Z.walkthroughDate,onChange:M=>w({...Z,walkthroughDate:M.target.value})})}),e.jsx(re,{l:"Walkthrough Location",children:e.jsx("input",{style:R,value:Z.walkthrough,onChange:M=>w({...Z,walkthrough:M.target.value}),placeholder:"Meet at..."})})]}),e.jsxs("div",{style:{display:"flex",gap:16,marginTop:10,fontSize:12},children:[e.jsxs("label",{style:{display:"flex",alignItems:"center",gap:4,cursor:"pointer"},children:[e.jsx("input",{type:"checkbox",checked:Z.bondRequired,onChange:M=>w({...Z,bondRequired:M.target.checked})})," Bond Required"]}),e.jsxs("label",{style:{display:"flex",alignItems:"center",gap:4,cursor:"pointer"},children:[e.jsx("input",{type:"checkbox",checked:Z.prevailingWage,onChange:M=>w({...Z,prevailingWage:M.target.checked})})," Prevailing Wage"]}),e.jsxs("label",{style:{display:"flex",alignItems:"center",gap:4,cursor:"pointer"},children:[e.jsx("input",{type:"checkbox",checked:Z.preQual,onChange:M=>w({...Z,preQual:M.target.checked})})," Pre-Qualification Required"]})]}),e.jsxs("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginTop:8},children:[e.jsx(re,{l:"Job Description",children:e.jsx("textarea",{style:{...R,minHeight:80},value:Z.description,onChange:M=>w({...Z,description:M.target.value}),placeholder:"Overview of the project, what work is involved, size, etc."})}),e.jsx(re,{l:"Scope of Work / Bid Requirements",children:e.jsx("textarea",{style:{...R,minHeight:80},value:Z.requirements,onChange:M=>w({...Z,requirements:M.target.value}),placeholder:"What divisions we're bidding on, specific requirements, insurance limits, submission format, etc."})})]}),e.jsx(re,{l:"Takeoff Notes for Estimator",children:e.jsx("textarea",{style:{...R,minHeight:60,marginTop:8},value:Z.scopeOfWork,onChange:M=>w({...Z,scopeOfWork:M.target.value}),placeholder:"Detailed notes for whoever is doing the takeoff — what to measure, special conditions, alternates to price, etc."})}),e.jsxs("div",{style:{marginTop:10},children:[e.jsxs("b",{style:{fontSize:12},children:["📐 Plans & Documents (",(Z.plans||[]).length,")"]}),e.jsxs("div",{style:{display:"flex",gap:4,marginTop:4,flexWrap:"wrap"},children:[(Z.plans||[]).map((M,N)=>e.jsxs("div",{style:{display:"flex",alignItems:"center",gap:4,padding:"3px 8px",background:u.bg2,borderRadius:4,border:"1px solid "+u.bdr,fontSize:11},children:[e.jsxs("span",window.GCOpen&&window.GCOpen.has(M)?{"data-gcop":window.GCOpen.reg(M),role:"button",className:"gcop-a",title:"Open "+M.name,style:{cursor:"pointer",textDecoration:"underline"},children:["📄 ",M.name]}:{children:["📄 ",M.name]})/* patch OPENPDF */,e.jsxs("span",{style:{color:u.tx3,fontSize:9},children:[M.size>0?"("+(M.size/1024).toFixed(0)+"KB)":""]}),e.jsx("button",{style:{background:"none",border:"none",color:u.red,cursor:"pointer",fontSize:10},onClick:()=>w({...Z,plans:(Z.plans||[]).filter((Ee,Je)=>Je!==N)}),children:"✕"})]},N)),e.jsx("button",{style:{...ot,padding:"3px 10px",fontSize:11},onClick:()=>{const M=document.createElement("input");M.type="file",M.accept=".pdf,.dwg,.dxf,.jpg,.jpeg,.png,.doc,.docx,.xlsx,.xls",M.multiple=!0,M.onchange=N=>{Array.from(N.target.files).forEach(Ee=>{const Je=new FileReader;Je.onload=W=>{w(F=>({...F,plans:[...F.plans||[],{name:Ee.name,size:Ee.size,type:Ee.type,data:W.target.result,uploaded:Lt()}]}))},Je.readAsDataURL(Ee)})},M.click()},children:"+ Upload Plans/Specs"})]})]}),e.jsxs("div",{style:{display:"flex",gap:6,marginTop:12},children:[e.jsx("button",{style:ht,onClick:E,children:Y?"💾 Update Bid":"+ Add to Bid Board"}),e.jsx("button",{style:ot,onClick:()=>{_(!1),We(null),w({...U})},children:"Cancel"})]})]}),Ve.length===0?e.jsx(Zn,{t:"No bid opportunities",d:B?"Click ‘+ New Bid Opportunity’ to post a job for the team":"No bids posted yet"}):Ve.sort((M,N)=>{const Ee={Urgent:0,High:1,Medium:2,Low:3},Je=Ee[M.priority]??2,W=Ee[N.priority]??2;return Je!==W?Je-W:M.bidDue&&N.bidDue?M.bidDue.localeCompare(N.bidDue):M.bidDue?-1:N.bidDue?1:0}).map(M=>{const N=M.bidDue?Math.ceil((new Date(M.bidDue)-new Date)/864e5):null,Ee=N!==null&&N<0,Je=N!==null&&N<=3&&N>=0,W=M.pid?Wt.find(xe=>xe.id===M.pid):null,F=fa.filter(xe=>(M.pid&&xe.pid&&xe.pid===M.pid)||(M.estId&&xe.id&&xe.id===M.estId));return e.jsxs("div",{style:{...Ke,marginBottom:10,borderLeft:"4px solid "+(gl[M.status]||u.bdr)},children:[e.jsxs("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"flex-start"},children:[e.jsxs("div",{style:{flex:1},children:[e.jsxs("div",{style:{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"},children:[e.jsx("b",{style:{fontSize:15},children:M.title}),M.source&&e.jsx("span",{style:{fontSize:10,fontWeight:800,padding:"3px 8px",borderRadius:10,background:"#1e3a5f",color:"#fff",marginLeft:6,letterSpacing:.3,whiteSpace:"nowrap"},children:M.source}),(M.planLink||(/^https?:/i.test(M.comments||"")?M.comments:""))&&e.jsx("a",{href:M.planLink||M.comments,target:"_blank",rel:"noopener",style:{fontSize:11,fontWeight:700,color:"#2563eb",marginLeft:8,textDecoration:"underline",whiteSpace:"nowrap"},children:"🔗 Plans / Link"}),M.bidDue&&e.jsxs("span",{style:{fontSize:13,fontWeight:800,padding:"4px 12px",borderRadius:6,background:new Date(M.bidDue+"T23:59:59")<new Date()?"#ef4444":"#f59e0b",color:"#fff",marginLeft:6,display:"inline-flex",alignItems:"center",gap:4,boxShadow:"0 2px 8px rgba(0,0,0,0.2)"},children:["DUE: "+Ut(M.bidDue),(function(){var _d=Math.ceil((new Date(M.bidDue+"T23:59:59")-new Date())/86400000);return _d<0?" ("+Math.abs(_d)+"d OVERDUE)":_d===0?" (TODAY!)":_d<=3?" ("+_d+"d left)":""})()]}),e.jsx("select",{value:M.status,onClick:function(ev){ev.stopPropagation()},onChange:function(ev){ev.stopPropagation();var _ns=ev.target.value;if(_ns===M.status)return;tt(function(prev){return prev.map(function(x){return x.id===M.id?{...x,status:_ns,updated:Lt()}:x})});se(M.title+" -> "+_ns)},style:{background:(gl[M.status]||"#888")+"22",color:gl[M.status]||"#888",border:"1px solid "+(gl[M.status]||"#888")+"55",borderRadius:3,padding:"2px 6px",fontSize:9,fontWeight:700,cursor:"pointer",fontFamily:"inherit",outline:"none"},children:["Open","Bidding","Submitted","Won","Lost","Canceled"].map(function(s){return e.jsx("option",{value:s,style:{background:"#1a2e45",color:"#e8eef5"},children:s},s)})}),M.priority==="Urgent"&&e.jsx("span",{style:{padding:"2px 6px",borderRadius:3,fontSize:9,fontWeight:700,color:"#fff",background:"#dc2626"},children:"URGENT"}),M.priority==="High"&&e.jsx("span",{style:{padding:"2px 6px",borderRadius:3,fontSize:9,fontWeight:700,color:u.red,background:"#fee2e2"},children:"HIGH"}),M.bondRequired&&e.jsx("span",{style:{padding:"1px 5px",borderRadius:3,fontSize:9,fontWeight:600,color:"#7c3aed",background:"#ede9fe"},children:"Bond"}),M.prevailingWage&&e.jsx("span",{style:{padding:"1px 5px",borderRadius:3,fontSize:9,fontWeight:600,color:"#0369a1",background:"#e0f2fe"},children:"Prev. Wage"}),M.preQual&&e.jsx("span",{style:{padding:"1px 5px",borderRadius:3,fontSize:9,fontWeight:600,color:"#b45309",background:"#fef3c7"},children:"Pre-Qual"})]}),e.jsxs("div",{style:{fontSize:11,color:u.tx2,marginTop:2},children:[M.client&&e.jsxs("span",{style:{marginRight:10},children:[M.client]}),M.address&&e.jsxs("a",{href:"https://maps.google.com/?q="+encodeURIComponent(M.address),target:"_blank",rel:"noreferrer",style:{color:u.acc2,textDecoration:"none",marginRight:10},children:[M.address]}),M.type&&e.jsx("span",{style:{marginRight:10},children:" · "+M.type}),M.estValue&&e.jsxs("span",{style:{fontWeight:600,color:u.grn},children:["Est: $",parseFloat(M.estValue).toLocaleString()]})]})]}),e.jsxs("div",{style:{display:"flex",gap:6,flexShrink:0},children:[M.status==="Won"&&!M.pid&&B&&e.jsx("button",{style:{padding:"6px 14px",background:"#22c55e",color:"#fff",border:"none",borderRadius:4,fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"},onClick:()=>De(M),children:"CREATE PROJECT"}),B&&e.jsx("button",{style:{padding:"6px 14px",background:"#2563eb",color:"#fff",border:"none",borderRadius:4,fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"},onClick:function(){q(M);setTimeout(function(){window.scrollTo({top:0,behavior:"smooth"})},100)},children:"EDIT"}),B&&e.jsx("button",{style:{padding:"6px 14px",background:"#dc2626",color:"#fff",border:"none",borderRadius:4,fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"},onClick:()=>{if(window._gcBidDel){window._gcBidDel(M,tt);return}ke(M.id)},children:"DELETE"})]})]}),e.jsxs("div",{style:{display:"flex",gap:12,marginTop:8,flexWrap:"wrap",fontSize:12},children:[M.bidDue&&e.jsxs("div",{style:{padding:"4px 10px",borderRadius:4,background:Ee?"#fee2e2":Je?"#fef3c7":"#f0fdf4",fontWeight:600,color:Ee?u.red:Je?"#b45309":u.grn},children:["Due: ",Ut(M.bidDue)," ",N!==null&&e.jsxs("span",{children:["(",Ee?Math.abs(N)+"d OVERDUE":N===0?"TODAY":N+"d left",")"]})]}),M.assignedTo&&e.jsxs("div",{style:{padding:"4px 10px",borderRadius:4,background:"#ede9fe",color:"#7c3aed",fontWeight:600},children:["",M.assignedTo]}),M.walkthroughDate&&e.jsxs("div",{style:{padding:"4px 10px",borderRadius:4,background:"#e0f2fe",color:"#0369a1",fontWeight:600},children:["Walkthrough: ",Ut(M.walkthroughDate),M.walkthrough?" — "+M.walkthrough:""]}),M.source&&e.jsxs("div",{style:{padding:"4px 10px",borderRadius:4,background:u.bg2,color:u.tx2},children:["Source: ",M.source]}),W&&e.jsxs("div",{style:{padding:"4px 10px",borderRadius:4,background:"#d1fae5",color:"#065f46",fontWeight:600,cursor:"pointer"},onClick:()=>{Pe(W),D("projects")},children:["Project: ",W.name]})]}),(M.gcContact||M.gcPhone||M.gcEmail)&&e.jsxs("div",{style:{marginTop:6,fontSize:11,color:u.tx2},children:["Contact: ",e.jsx("b",{children:M.gcContact||"—"}),M.gcPhone&&" · "+M.gcPhone,M.gcEmail&&e.jsxs("span",{children:[" · ",e.jsx("a",{href:"mailto:"+M.gcEmail,style:{color:u.acc2},children:M.gcEmail})]})]}),M.description&&e.jsx("div",{style:{marginTop:8,padding:8,background:u.bg2,borderRadius:4,border:"1px solid "+u.bdr,fontSize:12,lineHeight:1.5,whiteSpace:"pre-wrap"},children:M.description}),M.requirements&&e.jsxs("div",{style:{marginTop:4,padding:8,background:"#fef3c7",borderRadius:4,border:"1px solid #fcd34d",fontSize:11,lineHeight:1.4,whiteSpace:"pre-wrap"},children:[e.jsx("b",{style:{fontSize:10,color:"#92400e"},children:"BID REQUIREMENTS:"}),e.jsx("br",{}),M.requirements]}),e.jsxs("div",{style:{marginTop:8,display:"flex",gap:6,flexWrap:"wrap",alignItems:"center",borderTop:"1px solid "+(u.bdr||"#1e3a5f"),paddingTop:8},children:[e.jsxs("div",{style:{display:"flex",alignItems:"center",gap:4,fontSize:11},children:[e.jsx("span",{style:{color:u.tx2},children:"📅 Due:"}),e.jsx("input",{type:"date",defaultValue:M.bidDue||"",style:{background:u.card||"#1a2e45",border:"1px solid "+(u.bdr||"#1e3a5f"),borderRadius:4,color:u.tx||"#e8eef5",padding:"3px 6px",fontSize:11,fontFamily:"inherit"},onClick:function(ev){ev.stopPropagation()},onKeyDown:function(ev){ev.stopPropagation();try{window.__GC_IS_TYPING__=!0;}catch(e){}},onFocus:function(){try{window.__GC_IS_TYPING__=!0;}catch(e){}},onChange:function(ev){ev.stopPropagation();ev.currentTarget._val=ev.target.value;},onBlur:function(ev){ev.stopPropagation();var _v=ev.target.value;try{window.__GC_IS_TYPING__=!1;}catch(e){}tt(function(prev){return prev.map(function(x){return x.id===M.id?Object.assign({},x,{bidDue:_v}):x})})}})]}),e.jsxs("div",{style:{display:"flex",alignItems:"center",gap:4,fontSize:11,flex:1},children:[e.jsx("span",{style:{color:u.tx2},children:"📝"}),e.jsx("input",{value:M.notes||"",placeholder:"Add notes...",style:{background:u.card||"#1a2e45",border:"1px solid "+(u.bdr||"#1e3a5f"),borderRadius:4,color:u.tx||"#e8eef5",padding:"3px 8px",fontSize:11,fontFamily:"inherit",flex:1,minWidth:100},onClick:function(ev){ev.stopPropagation()},onChange:function(ev){ev.stopPropagation();tt(function(prev){return prev.map(function(x){return x.id===M.id?Object.assign({},x,{notes:ev.target.value}):x})})}})]}),e.jsxs("label",{style:{display:"inline-flex",alignItems:"center",gap:4,padding:"3px 10px",background:"#2563eb22",border:"1px solid #2563eb44",borderRadius:4,fontSize:11,fontWeight:600,color:"#2563eb",cursor:"pointer"},onClick:function(ev){ev.stopPropagation()},children:["📎 Add Files",e.jsx("input",{type:"file",multiple:true,accept:".pdf,.doc,.docx,.xls,.xlsx,.jpg,.png,.zip,.dwg",style:{display:"none"},onChange:async function(ev){ev.stopPropagation();var _files=Array.from(ev.target.files);var _newPlans=[];for(var _i=0;_i<_files.length;_i++){var _f=_files[_i];if(_f.name.toLowerCase().endsWith(".zip")){try{if(!window.JSZip){var _s=document.createElement("script");_s.src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";await new Promise(function(r,j){_s.onload=r;_s.onerror=j;document.head.appendChild(_s)})}var _ab=await _f.arrayBuffer();var _zip=await JSZip.loadAsync(_ab);var _names=Object.keys(_zip.files).filter(function(n2){return!_zip.files[n2].dir&&!n2.startsWith("__MACOSX")&&!n2.startsWith(".")});for(var _ni=0;_ni<_names.length;_ni++){var _fn=_names[_ni];var _bn=_fn.split("/").pop();if(!_bn)continue;var _blob=await _zip.files[_fn].async("blob");var _du=await new Promise(function(r){var fr=new FileReader();fr.onload=function(){r(fr.result)};fr.readAsDataURL(_blob)});_newPlans.push({name:_bn,data:_du,type:_blob.type||"application/octet-stream",size:_blob.size})}}catch(err){se("Zip error: "+err.message)}}else{var _du2=await new Promise(function(r){var fr=new FileReader();fr.onload=function(){r(fr.result)};fr.readAsDataURL(_f)});_newPlans.push({name:_f.name,data:_du2,type:_f.type,size:_f.size})}}if(_newPlans.length){tt(function(prev){return prev.map(function(x){return x.id===M.id?Object.assign({},x,{plans:(x.plans||[]).concat(_newPlans)}):x})});se(_newPlans.length+" file(s) added to "+M.title)}ev.target.value=""}})]}),(M.plans||[]).length>0&&e.jsx("span",{style:{fontSize:10,color:"#22c55e",fontWeight:700},children:"✓ "+(M.plans||[]).length+" files"})]}),M.scopeOfWork&&e.jsxs("div",{style:{marginTop:4,padding:8,background:"#ede9fe",borderRadius:4,border:"1px solid #c4b5fd",fontSize:11,lineHeight:1.4,whiteSpace:"pre-wrap"},children:[e.jsx("b",{style:{fontSize:10,color:"#5b21b6"},children:"TAKEOFF NOTES:"}),e.jsx("br",{}),M.scopeOfWork]}),(M.plans||[]).length>0&&e.jsxs("div",{style:{marginTop:8},children:[e.jsxs("b",{style:{fontSize:11,color:u.tx2},children:["Plans & Documents (",M.plans.length,")"]}),e.jsx("div",{style:{display:"flex",gap:4,flexWrap:"wrap",marginTop:4},children:M.plans.map((xe,X)=>e.jsxs("a",{href:xe.data,download:xe.name,style:{display:"inline-flex",alignItems:"center",gap:4,padding:"4px 10px",background:"#fff",border:"1px solid "+u.bdr,borderRadius:4,fontSize:11,fontWeight:600,color:u.acc2,textDecoration:"none",cursor:"pointer"},title:"Click to download",children:[xe.name.endsWith(".pdf")?"📄":xe.name.match(/\.(jpg|jpeg|png)$/i)?"🖼":"📎"," ",xe.name," ",e.jsxs("span",{style:{color:u.tx3,fontSize:9},children:[xe.size>0?"("+(xe.size/1024).toFixed(0)+"KB)":""]})]},X))})]}),F.length>0&&e.jsxs("div",{style:{marginTop:6},children:[e.jsx("b",{style:{fontSize:11,color:u.tx2},children:"Linked Estimates"}),e.jsx("div",{style:{display:"flex",gap:4,flexWrap:"wrap",marginTop:2},children:F.map(xe=>{var X;return e.jsxs("span",{style:{padding:"2px 8px",borderRadius:3,fontSize:10,background:"#f0fdf4",border:"1px solid #bbf7d0",cursor:"pointer",fontWeight:600},onClick:()=>{Pe(xe),Ae("edit"),D("estimates")},children:[xe.name," ",ue(((X=xe.mats)==null?void 0:X.reduce((de,Oe)=>de+Oe.qty*Oe.uc*(1+(qa[Oe.cat]||0)/100),0))||0)," mat"]},xe.id)})})]}),e.jsxs("div",{style:{marginTop:8,borderTop:"1px solid "+u.bdr,paddingTop:6},children:[e.jsx("b",{style:{fontSize:10,color:u.tx2,textTransform:"uppercase"},children:"Activity & Notes"}),(M.comments||[]).length>0&&e.jsx("div",{style:{marginTop:4,maxHeight:120,overflow:"auto"},children:(M.comments||[]).map(xe=>e.jsxs("div",{style:{padding:"3px 0",fontSize:11,borderBottom:"1px solid "+u.bdr+"22"},children:[e.jsx("b",{style:{color:u.acc2},children:xe.by})," ",e.jsx("span",{style:{color:u.tx3,fontSize:9},children:Ut(xe.date)}),": ",xe.text]},xe.id))}),e.jsxs("div",{style:{display:"flex",gap:4,marginTop:4},children:[e.jsx("input",{id:"bc-"+M.id,style:{...R,flex:1,fontSize:11},placeholder:"Add a note or update...",onKeyDown:xe=>{xe.key==="Enter"&&(z(M.id,xe.target.value),xe.target.value="")}}),e.jsx("button",{style:{...ot,fontSize:10,padding:"3px 8px"},onClick:()=>{const xe=document.getElementById("bc-"+M.id);xe&&(z(M.id,xe.value),xe.value="")},children:"Post"})]})]}),e.jsxs("div",{style:{display:"flex",gap:4,marginTop:8,flexWrap:"wrap"},children:[M.status==="Open"&&e.jsx("button",{style:{...ot,fontSize:10,padding:"3px 10px"},onClick:()=>tt(xe=>xe.map(X=>X.id===M.id?{...X,status:"Bidding",updated:Lt()}:X)),children:"Start Bidding"}),M.status==="Bidding"&&e.jsx("button",{style:{...ot,fontSize:10,padding:"3px 10px"},onClick:()=>tt(xe=>xe.map(X=>X.id===M.id?{...X,status:"Submitted",updated:Lt()}:X)),children:"Mark Submitted"}),M.status==="Submitted"&&B&&e.jsxs(e.Fragment,{children:[e.jsx("button",{style:{...ht,fontSize:10,padding:"3px 10px",background:u.grn,color:"#fff"},onClick:()=>tt(xe=>xe.map(X=>X.id===M.id?{...X,status:"Won",updated:Lt()}:X)),children:"Won"}),e.jsx("button",{style:{...ot,fontSize:10,padding:"3px 10px",color:u.red},onClick:()=>tt(xe=>xe.map(X=>X.id===M.id?{...X,status:"Lost",updated:Lt()}:X)),children:"Lost"})]}),e.jsx("button",{style:{...ot,fontSize:10,padding:"3px 10px"},onClick:()=>{const xe={id:$t("EST"),name:M.title+" — Bid Estimate",client:M.client,pid:M.pid||"",address:M.address,description:M.description,scopeNotes:M.scopeOfWork||M.requirements||"",priceType:"margin",priceVal:30,status:"draft",date:Lt(),mats:[],labor:[],by:n.name,source:"bid"};ga(X=>[...X,xe]),tt(X=>X.map(de=>de.id===M.id?{...de,estId:xe.id,updated:Lt()}:de)),Pe(xe),Ae("edit"),D("estimates"),se("Estimate created — start your takeoff")},children:"Create Estimate"}),M.assignedTo&&e.jsx("button",{style:{...ot,fontSize:10,padding:"3px 10px"},onClick:()=>{const xe=M.title+" — Bid Due",X=(M.bidDue||"").replace(/-/g,"");if(!X){se("No bid due date set");return}const de="Bid: "+M.title+`
 Client: `+(M.client||"—")+`
 Address: `+(M.address||"—")+`
 Assigned: `+M.assignedTo+`
@@ -183953,6 +183953,328 @@ try { console.log('[GC] Approve expenses in place (patch APPRINPLACE): _gcApprIn
 })();
 </script>
 <style id="gc-apoffice2-css">.apx-chip.pmopt{margin-left:auto;border-style:dashed!important}.apx-pin-po{margin:4px 0 6px}</style>
+<script id="gc-patch-openpdf">
+/* __GC_PATCH_OPENPDF__ (owner 12/17): "be able to click open those signed copies and anytime it says pdf so I can read and check things.
+   In approving, if I'm approving something I should be able to see everything about it."
+
+   1. window.GCOpen — ONE way to open a file anywhere in the staff CRM:
+      · GCOpen.link(rec, text) → a tappable link (<a data-gcop>) for a file record of any shape (a job document, a bid file, an
+        attachment, an approval's file { name, src }, a file just picked { name, blob }); a record with no file stays plain text.
+      · GCOpen.open(rec) → the file through the existing paths: window._gcFileDl.open (every record shape; the company file store's
+        fresh signed link / bytes, never a new storage path) → the CRM's viewer (window._gcViewer). On a phone the viewer is full
+        screen with ✕ Close and ⬇️ Download; on a computer it is the same viewer (an http link opens in a new tab).
+      · <a data-gcop-doc="<job document id>"> opens that job document; <a data-gcop-ref="sb:…" data-gcop-name="…"> a stored file.
+   2. window._gcApprDetails — ✅ Approvals: every card gets "🔍 Details": everything about what is being approved before Approve —
+      the record's fields (amounts, line items, who / when / why), the job and the customer / sub, the history (approvals, edits,
+      the approval history) and every attached file as an open link, plus the card's own document buttons (invoice PDF, sub invoice,
+      the file). Staff only, by role (the Approvals tab is staff only; a sub / customer role never gets it); prices stay in the CRM.
+   No alert / confirm / prompt; no timer; nothing is sent; nothing is saved. Console: GCOpen.state(), _gcApprDetails.state() */
+(function(){
+'use strict';
+if (window.__GC_PATCH_OPENPDF__) return; window.__GC_PATCH_OPENPDF__ = true;
+var W = window, D = document;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function warn(e){ try { console.warn('[GC open file]', e && e.message || e); } catch (x) {} }
+function crm(){ return W._crm || {}; }
+function phone(){ try { return W.matchMedia ? W.matchMedia('(max-width: 760px)').matches : W.innerWidth <= 760; } catch (e) { return false; } }
+function toast(m){
+  try { if (typeof W._gcToast === 'function') return W._gcToast(m); } catch (e) {}
+  try { var t = D.createElement('div'); t.setAttribute('data-gc-keep', '1'); t.setAttribute('role', 'status'); t.textContent = m;
+    t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483600;background:#fff;color:#1f2937;border:1px solid #d6dbe3;box-shadow:0 8px 24px rgba(15,23,42,.16);padding:10px 16px;border-radius:10px;font:600 14px Inter,Arial,sans-serif;max-width:calc(100vw - 32px)';
+    D.body.appendChild(t); (W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout).call(W, function(){ t.remove(); }, 4200); } catch (e) {}
+}
+
+/* ── who: staff only (by role, never by name) ── */
+function myEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
+function meU(){ var e = myEmail(); return arr(crm().users).filter(function(u){ return u && e && low(u.email) === e; })[0] || null; }
+function role(){ var r = ''; try { if (W._gcRP && typeof W._gcRP.role === 'function') r = s(W._gcRP.role()); } catch (e) {} if (!r) { var u = meU(); r = s(u && u.role); } return r; }
+function staff(){ return !!myEmail() && !/\b(sub|subcontractor|customer|client|portal|vendor|supplier)\b/i.test(role()); }
+
+/* ═══ 1. GCOpen ═══ */
+var REG = new Map(), STATS = { opened: 0, links: 0, none: 0, last: null };
+function F(){ return W._gcFileDl || null; }
+function docById(id){ id = s(id); if (!id) return null; var L = arr(W._gcProjectDocs).length ? arr(W._gcProjectDocs) : arr(crm().projectDocs); return L.filter(function(d){ return d && s(d.id) === id; })[0] || arr(crm().projectDocs).filter(function(d){ return d && s(d.id) === id; })[0] || null; }
+/* any file shape → a record _gcFileDl understands */
+function norm(rec){
+  if (!rec || typeof rec !== 'object') return null;
+  var o = Object.assign({}, rec);
+  if (!o.name) o.name = s(rec.fileName || rec.filename || rec.docName || rec.title || rec.label) || 'Document';
+  var src = s(rec.src);
+  if (src) { if (/^sb:/i.test(src)) o.ref = o.ref || src; else if (/^data:/i.test(src)) o.data = o.data || src; else if (/^https?:/i.test(src)) o.url = o.url || src; else if (!o.ref) o.ref = src; }
+  if (!o.ref && rec.fileRef) o.ref = s(rec.fileRef);
+  if (!o.data && s(rec.content) && /^[A-Za-z0-9+\/=\s]{40,}$/.test(String(rec.content).slice(0, 200))) o.data = 'data:' + (s(rec.type || rec.contentType) || 'application/octet-stream') + ';base64,' + String(rec.content).replace(/\s+/g, '');
+  if (!o.type) o.type = s(rec.fileType || rec.mime || rec.contentType);
+  return o;
+}
+function kindOf(rec){
+  var o = norm(rec); if (!o) return 'none';
+  if (o.blob instanceof Blob) return 'blob';
+  var f = F(); if (f && f.resolve) { var r = f.resolve(o); if (r.kind !== 'none') return r.kind; }
+  else if (o.ref || o.data || o.url || o.html) return 'ref';
+  if (s(rec.docId || rec.projectDocId) && docById(rec.docId || rec.projectDocId)) return 'doc';
+  return 'none';
+}
+function hasFile(rec){ return kindOf(rec) !== 'none'; }
+function keyOf(rec){
+  var o = norm(rec) || {}, f = F(), r = f && f.resolve ? f.resolve(o) : null, v = r && r.kind !== 'none' ? s(r.value) : '';
+  if (v && v.length < 300) return 'v:' + v + '|' + s(o.name);
+  if (s(rec.id)) return 'id:' + s(rec.id) + '|' + s(o.name);
+  if (v) return 'h:' + v.length + ':' + v.slice(0, 60) + v.slice(-60) + '|' + s(o.name);
+  return 'n:' + s(o.name) + ':' + (o.blob ? o.blob.size : '');
+}
+function reg(rec){
+  var k = keyOf(rec), id = 'f' + hash(k);
+  if (REG.has(id)) REG.delete(id);
+  REG.set(id, rec);
+  if (REG.size > 1500) REG.delete(REG.keys().next().value);
+  return id;
+}
+function hash(t){ var h = 5381; for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+function link(rec, text, cls){
+  var label = text == null ? s(norm(rec) && norm(rec).name) : String(text);
+  if (!rec || !hasFile(rec)) { STATS.none++; return '<span class="gcop-nf" title="No file saved with this record">' + esc(label) + '</span>'; }
+  STATS.links++;
+  return '<a href="#" role="button" class="gcop-a' + (cls ? ' ' + cls : '') + '" data-gcop="' + reg(rec) + '" title="Open ' + esc(s(norm(rec).name)) + '">' + esc(label) + '</a>';
+}
+function css(){
+  if (D.getElementById('gcop-css')) return;
+  var st = D.createElement('style'); st.id = 'gcop-css';
+  st.textContent = 'a.gcop-a{color:#1d4ed8;text-decoration:underline;text-decoration-color:#93c5fd;text-underline-offset:2px;cursor:pointer;overflow-wrap:anywhere;font-weight:inherit}a.gcop-a:hover{color:#1e40af;text-decoration-color:#1e40af}a.gcop-a:focus-visible{outline:2px solid #2563eb;outline-offset:2px;border-radius:3px}' +
+    '#gc-viewer.gcop-v .gv-bar{background:#fff;color:#0f172a;border-bottom:1px solid #e2e8f0;box-shadow:0 2px 8px rgba(15,23,42,.08)}#gc-viewer.gcop-v .gv-b{background:#f1f5f9;color:#0f172a;border:1px solid #cbd5e1}#gc-viewer.gcop-v .gv-b[data-gv="back"]{background:#fff;color:#0f172a;border-color:#94a3b8}#gc-viewer.gcop-v .gv-b[data-gv="dl"]{background:#dcfce7;border-color:#86efac;color:#166534}';
+  (D.head || D.documentElement).appendChild(st);
+}
+/* the viewer as this helper opens it: light bar; on a phone "✕ Close" (the same close as ‹ Back) */
+function dress(){
+  var v = D.getElementById('gc-viewer'); if (!v) return;
+  css(); v.classList.add('gcop-v'); v.setAttribute('data-gcop-viewer', phone() ? 'phone' : 'desk');
+  if (phone()) v.setAttribute('data-gc-pu-own', '1');   /* the phone look leaves it alone: its own full-screen page (✕ Close at the top, over the tab bar) */
+  var b = v.querySelector('[data-gv="back"]'); if (b && phone()) { b.textContent = '✕ Close'; b.setAttribute('aria-label', 'Close'); b.classList.remove('gc-pu-hide'); }
+}
+function open(rec){
+  try {
+    css();
+    if (!rec) { toast('No file saved with this record.'); return false; }
+    var o = norm(rec), V = W._gcViewer, f = F();
+    STATS.last = { name: s(o.name), at: new Date().toISOString() };
+    if (o.blob instanceof Blob) { if (V && V.open) { V.open({ name: o.name, blob: o.blob, type: o.type || o.blob.type }); dress(); STATS.opened++; return true; } return false; }
+    if (kindOf(o) === 'doc') o = docById(rec.docId || rec.projectDocId);
+    var ok = false;
+    if (f && f.open) ok = f.open(o) !== false;
+    else if (s(o.ref) && typeof W._gcOpenRef === 'function') { W._gcOpenRef(o.ref, o.name); ok = true; }
+    else if (V && V.open && (o.data || o.html)) { V.open({ name: o.name, data: o.data, html: o.html, type: o.type }); ok = true; }
+    else if (s(o.url)) { W.open(o.url, '_blank', 'noopener'); ok = true; }
+    if (ok) { STATS.opened++; dress(); }
+    return ok;
+  } catch (e) { warn(e); toast('That file could not be opened right now.'); return false; }
+}
+function onClick(e){
+  var t = e.target && e.target.closest ? e.target.closest('[data-gcop],[data-gcop-doc],[data-gcop-ref]') : null; if (!t) return;
+  e.preventDefault(); e.stopPropagation();
+  if (t.hasAttribute('data-gcop')) { var rec = REG.get(t.getAttribute('data-gcop')); if (!rec) { toast('Open it again from the list — the page was redrawn.'); return; } open(rec); return; }
+  if (t.hasAttribute('data-gcop-doc')) { var d = docById(t.getAttribute('data-gcop-doc')); if (!d) { toast('That document is not on this computer yet — reload.'); return; } open(d); return; }
+  open({ ref: t.getAttribute('data-gcop-ref'), name: t.getAttribute('data-gcop-name') || s(t.textContent).replace(/^[^\w]+/, '') });
+}
+D.addEventListener('click', onClick, true);
+/* the main app's screens (change orders — a job's ✎ Change orders tab and the Change Orders page —, a job's sub bids, a sub's files,
+   a lead's 📄 Plans & Documents …): a file name drawn as <a href=… download=…> opens here instead of downloading straight away
+   (Ctrl / ⌘ / Shift-click still downloads; a "⬇️ Download" link stays a download). A record saved without its bytes in the link
+   (a stored file) is found by its name in the CRM's lists. */
+var RS = { opened: 0 }, DL_TXT = /^\s*(⬇|💾|📥|download\b|save\b)/i;
+function namedFile(name){
+  name = s(name); if (!name) return null;
+  var hit = null, n = 0, c = crm();
+  function walk(v, d){
+    if (hit || !v || typeof v !== 'object' || d > 5 || ++n > 40000) return;
+    if (Array.isArray(v)) { for (var i = 0; i < v.length && !hit; i++) walk(v[i], d + 1); return; }
+    if (s(v.name || v.fileName || v.filename) === name && hasFile(v)) { hit = v; return; }
+    for (var k in v) { if (!hit && Object.prototype.hasOwnProperty.call(v, k) && !/^(users|qb|quickbooks|intuit|realm)/i.test(k)) { var x = v[k]; if (x && typeof x === 'object') walk(x, d + 1); } }
+  }
+  try { walk([c.projects, c.changeOrders, c.subs, c.invoices, c.expenses, arr(W._gcProjectDocs).length ? W._gcProjectDocs : c.projectDocs], 0); } catch (e) {}
+  return hit;
+}
+D.addEventListener('click', function(e){
+  if (e.defaultPrevented || e.button > 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  var a = e.target && e.target.closest ? e.target.closest('a[download]') : null; if (!a) return;
+  if (!a.closest('#root') || a.closest('#gc-viewer') || a.hasAttribute('data-gcop') || a.hasAttribute('data-gc-fdl-dl') || a.hasAttribute('data-gcop-skip')) return;
+  var txt = s(a.textContent); if (DL_TXT.test(txt) || !staff()) return;
+  var name = s(a.getAttribute('download')) || txt.replace(/^[^\w]+/, '') || 'Document', href = s(a.getAttribute('href')), rec = null;
+  if (/^data:/i.test(href)) rec = { name: name, data: href };
+  else if (/^(blob:|https?:)/i.test(href)) rec = { name: name, url: href };
+  else rec = namedFile(name) || (/^sb:/i.test(href) ? { name: name, ref: href } : null);
+  if (!rec || !hasFile(rec)) return;
+  e.preventDefault(); e.stopPropagation();
+  if (open(rec)) RS.opened++;
+}, true);
+W.GCOpen = { open: open, link: link, reg: reg, has: hasFile, norm: norm, doc: docById,
+  state: function(){ return { reg: REG.size, opened: STATS.opened, links: STATS.links, none: STATS.none, last: STATS.last, app: RS.opened, viewer: !!D.getElementById('gc-viewer') }; } };
+
+/* ═══ 2. ✅ Approvals — 🔍 Details ═══ */
+var OPEN = {}, ACT = {}, DS = { drawn: 0, opened: 0 };
+var LABEL = { amt: 'Amount', amount: 'Amount', total: 'Total', desc: 'Description', description: 'Description', sub: 'Sub', subName: 'Sub', vendor: 'Vendor', payee: 'Payee',
+  invNum: 'Invoice #', po: 'PO', autoPO: 'PO', recvDate: 'Received', dueDate: 'Due date', due: 'Due', date: 'Date', status: 'Status', by: 'Entered by', createdAt: 'Created',
+  updatedAt: 'Last changed', enteredAt: 'Entered', submittedAt: 'Submitted', at: 'When', to: 'To', cc: 'Cc', subject: 'Subject', kind: 'Kind', channel: 'Sent by', step: 'Step now',
+  steps: 'Steps', pm: 'PM', pmName: 'PM', pmEmail: 'PM e-mail', jobName: 'Job', client: 'Customer', clientEmail: 'Customer e-mail', clientPhone: 'Customer phone', address: 'Address',
+  category: 'Category', cat: 'Category', drawType: 'Draw', title: 'Title', note: 'Note', notes: 'Notes', reason: 'Why', why: 'Why', madeBy: 'Made by', source: 'Came from', qty: 'Qty',
+  item: 'Item', unit: 'Unit', rate: 'Rate', price: 'Price', cost: 'Cost', trade: 'Trade', company: 'Company', email: 'E-mail', phone: 'Phone', name: 'Name', num: 'Number', coNum: 'CO #',
+  scope: 'Scope', fileName: 'File', approvals: 'Approvals so far', history: 'History', log: 'Log', edits: 'Edits', lines: 'Line items', items: 'Line items', lineItems: 'Line items' };
+var SKIP = /^(id|pid|jobId|projectId|companyId|uid|key|html|data|fileData|dataUrl|dataURL|content|base64|b64|blob|thumb|thumbnail|preview|imgData|imageUrl|photo|password|token|secret|apiKey|hash|sha|sha256|ref|fileRef|storageRef|sbRef|url|fileUrl|downloadUrl|signedUrl|publicUrl|pdfUrl|src|href|path|storage_path|storagePath|filePath|attachments|files|docs|documents|receipts|_files|act|act2|f|text|body|message)$/;
+var QBX = /^(qb|quickbooks|intuit|realm)/i;
+var MONEYK = /(^|[a-z])(amt|amount|total|subtotal|price|cost|balance|paid|retain(age)?|tax|fee|contract|budget|owed|gross|net)$/i;
+var HISTK = /^(history|log|logs|edits|editLog|audit|auditLog|changes|changeLog|events|trail|activity|approvals|comments|notes)$/i;
+function label(k){ return LABEL[k] || s(k).replace(/^_+/, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').replace(/^\w/, function(c){ return c.toUpperCase(); }); }
+function money(v){ var n = parseFloat(String(v).replace(/[$,\s]/g, '')); return isFinite(n) ? '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : s(v); }
+function isoish(v){ return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}|$)/.test(v); }
+function when(v){ if (/^\d{11,}$/.test(s(v))) v = +v; var d = new Date(v); if (typeof v === 'number') return isNaN(d) ? String(v) : d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }); if (isNaN(d)) return s(v); return /T|:/.test(String(v)) ? d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : new Date(String(v).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
+function scrub(t){ return String(t).replace(/QuickBooks(\s+Online)?/gi, 'accounting'); }
+function val(k, v){
+  if (v === true) return 'Yes'; if (v === false) return 'No';
+  if (typeof v === 'number') return MONEYK.test(k) ? money(v) : String(v);
+  if (typeof v === 'string') { if (MONEYK.test(k) && /^\$?-?[\d,]+(\.\d+)?$/.test(v.trim())) return money(v); if (isoish(v)) return when(v); return scrub(v.length > 600 ? v.slice(0, 600) + '…' : v); }
+  return '';
+}
+function scalar(v){ return v == null || typeof v !== 'object'; }
+function empty(v){ return v == null || v === '' || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length); }
+/* a file-like object (has a name and a file field) */
+function fileLike(o){ return o && typeof o === 'object' && !Array.isArray(o) && hasFile(o) && !!s(o.name || o.fileName || o.filename || o.title || o.label || o.src || o.ref || o.fileRef); }
+function walkFiles(rec, out, depth){
+  if (!rec || typeof rec !== 'object' || depth > 3) return;
+  if (Array.isArray(rec)) { rec.forEach(function(x){ walkFiles(x, out, depth + 1); }); return; }
+  if (fileLike(rec) && (rec.fileName || rec.filename || rec.fileData || rec.fileRef || rec.ref || rec.data || rec.url || rec.src)) out.push(rec);
+  Object.keys(rec).forEach(function(k){ var v = rec[k]; if (v && typeof v === 'object' && !QBX.test(k)) walkFiles(v, out, depth + 1); });
+}
+function histHtml(L){
+  return '<ul class="apdt-h">' + L.slice(0, 40).map(function(x){
+    if (scalar(x)) return '<li>' + esc(val('', x)) + '</li>';
+    var who = s(x.by || x.who || x.name || x.user || x.byName), at = s(x.at || x.when || x.date || x.ts || x.createdAt), what = s(x.what || x.action || x.decision || x.note || x.text || x.change || x.status || x.step || x.role);
+    var rest = Object.keys(x).filter(function(k){ return !/^(by|who|name|user|byName|at|when|date|ts|createdAt|what|action|decision|note|text|change|status|step|role|id|key|kind|title|job|pm|from|src|device)$/.test(k) && !SKIP.test(k) && !QBX.test(k) && scalar(x[k]) && !empty(x[k]); }).slice(0, 5).map(function(k){ return label(k) + ': ' + val(k, x[k]); });
+    return '<li>' + (at ? '<span class="apdt-mut">' + esc(when(at)) + '</span> · ' : '') + (who ? '<b>' + esc(who) + '</b> ' : '') + esc(scrub([what, x.role && what !== x.role ? '(' + s(x.role) + ')' : '', x.note && what !== s(x.note) ? '— ' + s(x.note) : ''].filter(Boolean).join(' '))) + (rest.length ? ' <span class="apdt-mut">' + esc(rest.join(' · ')) + '</span>' : '') + '</li>';
+  }).join('') + (L.length > 40 ? '<li class="apdt-mut">+' + (L.length - 40) + ' more</li>' : '') + '</ul>';
+}
+function tableHtml(L){
+  var cols = [], seen = {};
+  L.slice(0, 60).forEach(function(x){ if (x && typeof x === 'object') Object.keys(x).forEach(function(k){ if (!seen[k] && scalar(x[k]) && !SKIP.test(k) && !QBX.test(k) && !/^_/.test(k)) { seen[k] = 1; cols.push(k); } }); });
+  cols = cols.filter(function(k){ return L.some(function(x){ return x && !empty(x[k]); }); }).slice(0, 8);
+  if (!cols.length) return '';
+  return '<div class="apdt-tw"><table class="apdt-tb"><thead><tr>' + cols.map(function(k){ return '<th>' + esc(label(k)) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+    L.slice(0, 60).map(function(x){ return '<tr>' + cols.map(function(k){ return '<td>' + esc(x && !empty(x[k]) ? val(k, x[k]) : '') + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>' + (L.length > 60 ? '<div class="apdt-mut">+' + (L.length - 60) + ' more lines</div>' : '');
+}
+function msgOf(rec){
+  var t = s(rec.text || rec.body || rec.message);
+  if (!t && s(rec.html)) { try { var d = D.createElement('div'); d.innerHTML = String(rec.html).replace(/<(script|style)[\s\S]*?<\/\1>/gi, ''); t = s(d.textContent); } catch (e) {} }
+  return t;
+}
+function fieldsHtml(rec, depth){
+  if (!rec || typeof rec !== 'object') return '';
+  var rows = '', more = '';
+  Object.keys(rec).forEach(function(k){
+    var v = rec[k];
+    if (typeof v === 'function' || SKIP.test(k) || QBX.test(k) || /^_/.test(k) || empty(v)) return;
+    if (scalar(v)) { var t = val(k, v); if (t !== '') rows += '<tr><th>' + esc(label(k)) + '</th><td>' + esc(t) + '</td></tr>'; return; }
+    if (Array.isArray(v)) {
+      if (v.every(scalar)) { rows += '<tr><th>' + esc(label(k)) + '</th><td>' + esc(scrub(v.map(function(x){ return val(k, x); }).join(', '))) + '</td></tr>'; return; }
+      var objs = v.filter(function(x){ return x && typeof x === 'object' && !fileLike(x); }); if (!objs.length) return;
+      more += '<div class="apdt-sub"><div class="apdt-st">' + esc(label(k)) + ' (' + objs.length + ')</div>' + (HISTK.test(k) ? histHtml(objs) : tableHtml(objs) || histHtml(objs)) + '</div>';
+      return;
+    }
+    if (depth < 2 && !fileLike(v)) { var inner = fieldsHtml(v, depth + 1); if (inner) more += '<div class="apdt-sub"><div class="apdt-st">' + esc(label(k)) + '</div>' + inner + '</div>'; }
+  });
+  return (rows ? '<table class="apdt-f"><tbody>' + rows + '</tbody></table>' : '') + more;
+}
+function jobHtml(p){
+  if (!p) return '';
+  var o = { name: p.name, client: p.client || p.customer, clientEmail: p.clientEmail || p.customerEmail, clientPhone: p.clientPhone || p.phone, address: p.address || p.jobAddress, po: p.autoPO || p.po, pm: p.pm || p.projectManager, status: p.status };
+  return '<div class="apdt-sec"><div class="apdt-st">🏗 The job</div>' + fieldsHtml(o, 1) + '</div>';
+}
+function css2(){
+  if (D.getElementById('apdt-css')) return;
+  var st = D.createElement('style'); st.id = 'apdt-css';
+  st.textContent = '.apdt{margin:6px 0 0}.apdt-t{border:1px solid #cbd5e1;background:#fff;color:#0f172a;border-radius:8px;padding:6px 12px;min-height:36px;font:700 13px Inter,Arial,sans-serif;cursor:pointer}.apdt-t[aria-expanded="true"]{background:#eef2ff;border-color:#a5b4fc;color:#3730a3}' +
+    '.apdt-p{margin-top:6px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;padding:10px 12px;font:13px/1.45 Inter,Arial,sans-serif;color:#0f172a;text-align:left;overflow-wrap:anywhere}' +
+    '.apdt-sec{margin:0 0 10px}.apdt-sec:last-child{margin-bottom:0}.apdt-st{font-weight:800;margin:0 0 4px;color:#1f2937}.apdt-sub{margin:6px 0 4px 0;padding-left:8px;border-left:3px solid #e2e8f0}.apdt-mut{color:#64748b}' +
+    '.apdt-f{border-collapse:collapse;width:100%}.apdt-f th{text-align:left;font-weight:600;color:#475569;padding:2px 10px 2px 0;vertical-align:top;width:34%;min-width:90px}.apdt-f td{padding:2px 0;vertical-align:top}' +
+    '.apdt-tw{overflow-x:auto;max-width:100%}.apdt-tb{border-collapse:collapse;font-size:12.5px;min-width:100%}.apdt-tb th,.apdt-tb td{border:1px solid #e2e8f0;padding:3px 6px;text-align:left;vertical-align:top;background:#fff}.apdt-tb th{background:#f1f5f9}' +
+    '.apdt-h{margin:2px 0;padding-left:18px}.apdt-msg{white-space:pre-wrap;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:8px;max-height:260px;overflow:auto}' +
+    '.apdt-files{display:flex;flex-direction:column;gap:6px}.apdt-files a.gcop-a{display:inline-block;padding:6px 10px;border:1px solid #bfdbfe;background:#eff6ff;border-radius:8px;text-decoration:none;font-weight:700;min-height:20px}' +
+    '.apdt-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}.apdt-acts button{border:1px solid #cbd5e1;background:#fff;color:#0f172a;border-radius:8px;padding:6px 10px;min-height:36px;font:700 13px Inter,Arial,sans-serif;cursor:pointer}' +
+    '@media (max-width:760px){.apdt-f th{width:40%}.apdt-p{padding:10px}}';
+  (D.head || D.documentElement).appendChild(st);
+}
+function bare(k){ return s(k).replace(/#\d+$/, ''); }
+function findById(id){
+  id = s(id).replace(/^expId:/, ''); if (!id) return null;
+  var c = crm(), hit = null;
+  Object.keys(c).some(function(k){ var L = c[k]; if (!Array.isArray(L) || QBX.test(k) || k === 'users') return false; hit = L.filter(function(x){ return x && typeof x === 'object' && s(x.id) === id; })[0] || null; if (hit) hit = { label: label(k).replace(/s$/, ''), rec: hit }; return !!hit; });
+  if (!hit) { var d = docById(id); if (d) hit = { label: 'Document', rec: d }; }
+  return hit;
+}
+function panel(r, info){
+  info = info || {};
+  var recs = arr(info.recs).filter(function(x){ return x && x.rec; });
+  /* a card another module adds (bid portal, sub COI / W-9, crm@, "Where does this go?", ZIP import, trade reviews, PM picks, lead
+     assignments …) hands over its source record: apdtSrc() */
+  try { var sr = typeof r.apdtSrc === 'function' ? r.apdtSrc() : null; if (sr && typeof sr === 'object' && !recs.some(function(x){ return x.rec === sr; })) recs.unshift({ label: s(r.kindL) || 'The record', rec: sr }); } catch (e) { warn(e); }
+  if (!recs.length) { var g = findById(r.id); if (g) recs.push(g); }
+  var h = '<div class="apdt-p" data-apdt-panel="' + esc(r.key) + '">';
+  /* what the card says */
+  h += '<div class="apdt-sec"><div class="apdt-st">' + esc(s(r.icon)) + ' ' + esc(s(r.kindL) || 'Approval') + '</div>' + fieldsHtml({ title: r.title, waits: r.waits, step: r.step, since: r.since ? new Date(r.since).toISOString() : '', amount: r.amount || '', chain: r.chain, pm: r.pm }, 1) + '</div>';
+  /* the files: every one opens */
+  var files = [], seen = {};
+  function addF(x){ if (!x || !hasFile(x)) return; var k = keyOf(x); if (seen[k]) return; seen[k] = 1; files.push(x); }
+  arr(info.files).forEach(addF);
+  recs.forEach(function(x){ var L = []; walkFiles(x.rec, L, 0); L.forEach(addF); });
+  var acts = [];
+  var ar = info.row || r;
+  ['view', 'doc', 'edit', 'open'].forEach(function(k){ var o = ar[k]; if (o && typeof o.f === 'function' && s(o.l) && !o.form) { var id = r.key + '|' + k; ACT[id] = o.f; acts.push('<button type="button" data-apdt-act="' + esc(id) + '">' + esc(o.l) + '</button>'); } });
+  h += '<div class="apdt-sec" data-apdt-files="' + files.length + '"><div class="apdt-st">📎 Files (' + files.length + ')</div>' +
+    (files.length ? '<div class="apdt-files">' + files.map(function(x){ var n = s(norm(x).name) || 'Document'; return link(x, (/\.(png|jpe?g|gif|webp|heic)$/i.test(n) ? '🖼 ' : '📄 ') + n); }).join('') + '</div>' : '<div class="apdt-mut">No file attached to this record.</div>') +
+    (acts.length ? '<div class="apdt-acts">' + acts.join('') + '</div>' : '') + '</div>';
+  /* the records */
+  recs.forEach(function(x){
+    var m = msgOf(x.rec);
+    h += '<div class="apdt-sec" data-apdt-rec="' + esc(x.label) + '"><div class="apdt-st">' + esc(x.label) + '</div>' + fieldsHtml(x.rec, 0) + (m ? '<div class="apdt-sub"><div class="apdt-st">The message</div><div class="apdt-msg">' + esc(scrub(m.slice(0, 8000))) + '</div></div>' : '') + '</div>';
+  });
+  if (!recs.length) h += '<div class="apdt-sec apdt-mut">The card above is everything saved for this approval on this computer.</div>';
+  h += jobHtml(info.job);
+  /* the approval history (who decided what, when) */
+  var hist = [];
+  try { if (W._gcApprHist && W._gcApprHist.all) hist = arr(W._gcApprHist.all()).filter(function(e){ return e && bare(e.key) === bare(r.key); }); } catch (e) {}
+  if (hist.length) h += '<div class="apdt-sec"><div class="apdt-st">🕘 Approval history</div>' + histHtml(hist) + '</div>';
+  return h + '</div>';
+}
+function rowHtml(r, where, recs){
+  try {
+    if (!r || !r.key || !staff()) return '';
+    css2(); DS.drawn++;
+    var on = !!OPEN[r.key], info = null;
+    if (on) { try { info = typeof recs === 'function' ? recs() : recs; } catch (e) { warn(e); } }
+    return '<div class="apdt" data-apdt="' + esc(r.key) + '"><button type="button" class="apdt-t" data-apdt-toggle="' + esc(r.key) + '" aria-expanded="' + on + '">' + (on ? '▾ Hide details' : '🔍 Details') + '</button>' + (on ? panel(r, info) : '') + '</div>';
+  } catch (e) { warn(e); return ''; }
+}
+/* the toggle redraws the card at once (the Approvals tab draws the open panel from OPEN on every later paint) */
+D.addEventListener('click', function(e){
+  var t = e.target && e.target.closest ? e.target.closest('[data-apdt-toggle],[data-apdt-act]') : null; if (!t) return;
+  e.preventDefault(); e.stopPropagation();
+  if (t.hasAttribute('data-apdt-act')) { var f = ACT[t.getAttribute('data-apdt-act')]; if (typeof f === 'function') { try { f(); } catch (x) { warn(x); } } return; }
+  var k = t.getAttribute('data-apdt-toggle');
+  if (OPEN[k]) delete OPEN[k]; else { OPEN[k] = 1; DS.opened++; }
+  var redrawn = false;
+  try { if (typeof W._gcApprDetailsPaint === 'function') { W._gcApprDetailsPaint(); redrawn = true; } } catch (x) { warn(x); }
+  var box = t.closest('.apdt');
+  if (box && box.isConnected && box.querySelector('[data-apdt-toggle]') === t && !!box.querySelector('.apdt-p') !== !!OPEN[k]) {   /* not redrawn: flip this card by hand */
+    var p = box.querySelector('.apdt-p'); if (p) p.remove();
+    t.setAttribute('aria-expanded', OPEN[k] ? 'true' : 'false'); t.textContent = OPEN[k] ? '▾ Hide details' : '🔍 Details';
+    if (OPEN[k]) { var g = W._gcApprDetailsInfo ? W._gcApprDetailsInfo(k) : null; if (g && g.row) box.insertAdjacentHTML('beforeend', panel(g.row, g.info)); }
+  }
+  void redrawn;
+}, true);
+W._gcApprDetails = { rowHtml: rowHtml, panel: panel, isOpen: function(k){ return !!OPEN[k]; }, open: function(k, on){ if (on === false) delete OPEN[k]; else OPEN[k] = 1; try { if (typeof W._gcApprDetailsPaint === 'function') W._gcApprDetailsPaint(); } catch (e) {} },
+  state: function(){ return { open: Object.keys(OPEN), drawn: DS.drawn, opened: DS.opened, staff: staff() }; } };
+try { console.log('[GC] 📄 every file name opens (GCOpen) · ✅ Approvals 🔍 Details (patch OPENPDF)'); } catch (e) {}
+})();
+</script>
 <script id="gc-patch-apx">
 /* __GC_INLINEAPPR__ (patch INLINEAPPR applied to this script) */
 /* __GC_PATCH_APX__ ════════════════════════════════════════════════════════════
@@ -185559,6 +185881,42 @@ try {
     + '@media (max-width:760px){#apxd-view{top:auto;left:0;width:auto;height:78vh;border-left:0;border-top:1px solid #cbd5e1;border-radius:14px 14px 0 0}html.apxd-open .apx{margin-right:0}}';
   (D.head || D.documentElement).appendChild(adcss);
 } catch (e) {}
+/* patch OPENPDF (owner 12/17: "if I'm approving something I should be able to see everything about it"): the records behind a card,
+   for its 🔍 Details (window._gcApprDetails, the gc-patch-openpdf script) — read on this computer only, nothing fetched */
+function apdtRecs(r){
+  var out = [];
+  function add(label, rec){ if (rec && typeof rec === 'object' && !out.some(function(x){ return x.rec === rec; })) out.push({ label: label, rec: rec }); }
+  try {
+    if (r.src === 'queue') {
+      var x = adQueueItem(r.id), m = (x && x.meta) || {};
+      add('The approval', x);
+      var iid = s(m.invoiceId) || s((arr(x && x.attachments).filter(function(a){ return a && a.invoiceId; })[0] || {}).invoiceId);
+      if (iid) add('Invoice', adInvoice(iid));
+      if (s(m.coId)) add('Change order', adCo(m.coId));
+      else if (x && W._gcOpenCoAppr && W._gcOpenCoAppr.queueIsCo && W._gcOpenCoAppr.queueIsCo(x)) { try { var cq = W._gcOpenCoAppr.findCo({ coId: '', pid: s(x.jobId || x.pid), desc: s(m.desc || m.description || x.title || x.subject), file: null }); add('Change order', cq); } catch (e) {} }
+      if (s(m.refId) && W.GCOpen) add('Document', W.GCOpen.doc(m.refId));
+    } else if (r.src === 'sub') {
+      add('Sub invoice', adInvoice(r.id));
+      add('Approval step', subs().filter(function(a){ return a && (s(a.invId) === s(r.id) || s(a.id) === s(r.id)); })[0]);
+    } else if (r.src === 'inv') add('Invoice', adInvoice(r.id));
+    else if (r.src === 'eq') add('E-mail', emailQ().filter(function(e){ return e && s(e.id) === s(r.id); })[0]);
+    else if (r.src === 'exp') {
+      var eid = s(r.eid || r.id).replace(/^expId:/, '');
+      add('Expense', adExpense(eid));
+      add('Approval step', expenses().concat(lsList('gc_expense_approvals')).filter(function(a){ return a && (s(a.expId) === eid || s(a.id) === s(r.eid || r.id)); })[0]);
+    } else if (r.src === 'other') {
+      var it = td2Items().filter(function(y){ return y && y.key === s(r.id); })[0];
+      add('To-Do item', it);
+      if (it && W._gcOpenCoAppr && W._gcOpenCoAppr.todoQ) { try { var q = W._gcOpenCoAppr.todoQ(null, it); if (q) add('Change order', W._gcOpenCoAppr.findCo(q)); } catch (e) {} }
+    } else if (r.src === 'pay') add('Payroll run', PAYRUNS.filter(function(y){ return y && s(y.id) === s(r.id); })[0]);
+    else if (r.src === 'mat') { var pm = proj(r.pid); add('Material request', arr(pm && pm.materialRequests).filter(function(y){ return y && s(y.id) === s(r.id); })[0]); }
+  } catch (e) { warn(e); }
+  var files = []; try { files = adDocs(r); } catch (e) {}
+  var row = r; try { row = adRow(r); } catch (e) {}
+  return { recs: out, files: files, job: r.pid ? proj(r.pid) : null, row: row };
+}
+W._gcApprDetailsInfo = function(k){ var r = rowByKey(s(k)); return r ? { row: r, info: apdtRecs(r) } : null; };
+W._gcApprDetailsPaint = function(){ paintBox(); };
 W._gcApprDoc = { docs: function(key){ return adDocs(adRowFor(key)); }, open: adOpen, attach: adAttach, settings: adSettings, save: adSave, lineDocs: function(k, id){ return adLineDocs(k, id); } };
 function rowHtml(r, now, where){
   return '<div class="apx-row' + (r.escalated ? ' esc' : '') + (r.mine ? ' mine' : '') + (PEND[r.key] || DONE[r.key] ? ' done' : '') + '" data-k="' + esc(r.key) + '"' + (MNHL.k === r.key && Date.now() < MNHL.until ? ' data-apx-hl="1" style="outline:3px solid #6366f1;outline-offset:2px"' : '') + '>'   /* patch APPRMENTION: the card a mention opened */
@@ -185584,6 +185942,7 @@ function rowHtml(r, now, where){
     + (r.chain ? '<span class="apx-ch">' + esc(r.chain) + '</span>' : '') + '</div>'
     + (W._gcCQRowHtml ? W._gcCQRowHtml(r) : '')   /* patch CUSTQUIET: "Scheduled 7:00 AM" + the admin's Send now */
     + (W._gcAutoApRowHtml ? W._gcAutoApRowHtml(r) : '')   /* patch AUTOAPPROVE: "Goes out automatically Mon 2:00 PM" + ⏸ Hold */
+    + (W._gcApprDetails ? W._gcApprDetails.rowHtml(r, where, function(){ return apdtRecs(r); }) : '')   /* patch OPENPDF: 🔍 Details — everything about it */
     + btns(r, where) + (EDIT.key === r.key && r.edit && r.edit.form && !PEND[r.key] && !DONE[r.key] ? editFormHtml(r) : '') + '</div>';
 }
 function openJob(pid){
@@ -189694,7 +190053,7 @@ function openNeeds(pid, host){
       return '<div class="gca11-it"><b>' + esc(x.label) + '</b><span class="gca11-chip ' + (x.status === 'done' ? 'done' : 'open') + '">' + (x.status === 'done' ? '✓ Received ' + esc(day(x.answeredAt)) : 'Waiting') + '</span>' +
         (x.note ? '<div class="gca11-mut">' + esc(x.note) + '</div>' : '') +
         (x.answer ? '<div style="margin-top:6px;white-space:pre-wrap">' + esc(x.kind === 'codes' ? '🔐 Saved to the job’s Access codes (never shown here).' : x.answer) + '</div>' : '') +
-        (arr(x.refs).length ? '<div class="gca11-row">' + x.refs.map(function(f){ return f.url ? '<a class="gca11-btn o" target="_blank" rel="noopener" href="' + esc(f.url) + '">📄 ' + esc(f.name || 'File') + '</a>' : '<span class="gca11-mut">📄 ' + esc(f.name || 'File') + '</span>'; }).join('') + '</div>' : '') +
+        (arr(x.refs).length ? '<div class="gca11-row">' + x.refs.map(function(f){ return f.url ? '<a class="gca11-btn o" target="_blank" rel="noopener" href="' + esc(f.url) + '">📄 ' + esc(f.name || 'File') + '</a>' : (window.GCOpen ? window.GCOpen.link(f, '📄 ' + (f.name || 'File'), 'gca11-btn o') : '<span class="gca11-mut">📄 ' + esc(f.name || 'File') + '</span>') /* patch OPENPDF */; }).join('') + '</div>' : '') +
         '<div class="gca11-row gca11-mut">Asked ' + esc(day(x.createdAt)) + (x.createdBy ? ' by ' + esc(x.createdBy) : '') + '</div>' +
         '<div class="gca11-row">' + (x.status === 'open' ? '<button type="button" class="gca11-btn o" data-done="' + esc(x.id) + '">Mark received</button><button type="button" class="gca11-btn r" data-cancel="' + esc(x.id) + '">Not needed</button>' : '<button type="button" class="gca11-btn o" data-reopen="' + esc(x.id) + '">Ask again</button>') + '</div></div>';
     }).join('');
@@ -194353,7 +194712,7 @@ function seGives(){ return rawLeads0().filter(function(l){ return l && l.estGive
 function seRows(sc){
   if (!isAdmin() || (sc && sc.kind && sc.kind !== 'admin')) return [];
   return seGives().map(function(l){ var g = l.estGive, nm = s(l.name || l.title) || 'a lead', id = s(l.id);
-    return { key: 'estgive:' + id, id: id, src: 'bp', group: 'other', kind: 'lead_give', kindL: 'Lead assignment', icon: '👤',
+    return { apdtSrc: function(){ return l; } /* patch OPENPDF: 🔍 Details */, key: 'estgive:' + id, id: id, src: 'bp', group: 'other', kind: 'lead_give', kindL: 'Lead assignment', icon: '👤',
       title: 'Office wants to give ' + nm + ' to ' + s(g.name), by: s(g.by), pid: '', job: nm, pm: '', step: 'admin', waits: 'an admin', since: Date.parse(g.at) || 0, clock: '', amount: 0, mine: true, escalated: false,
       chain: 'Asked by ' + s(g.by) + ' · ' + s(g.name) + ' becomes the estimator and gets the 🔔 notice and a work-hours text when you approve',
       approve: { l: '✅ Approve', f: function(){ return seDecide(id, true); } }, coiDeny: { l: '✕ Deny', f: function(){ return seDecide(id, false); } },
@@ -195268,7 +195627,8 @@ function drawerClick(ev){
       x.bidDue = v ? v.slice(0, 16) : ''; x.dueToCompany = comp; if (v && comp) x.dueUnknown = false; }).then(function(ok){ toast(ok ? 'Bid due saved — the reminders follow it' : 'Could not save'); if (ok && l.inboxId) fn('bid-inbox?act=1', { body: { op: 'due', id: l.inboxId, bidDue: v ? v.slice(0, 16) : '', dueToCompany: comp } }).catch(function(){}); openDrawer(l.id); redraw(); });
     return;
   }
-  if (k === 'file') { var f = plansOf(l).files[+t.getAttribute('data-i')]; if (f && typeof W._gcDownloadRef === 'function') { try { W._gcDownloadRef(f.ref, f.name); } catch (e) { toast('Could not open the file'); } } else toast('The file viewer is still loading — try again in a moment'); return; }
+  if (k === 'file') { var f = plansOf(l).files[+t.getAttribute('data-i')]; if (f && W.GCOpen && W.GCOpen.has(f)) { W.GCOpen.open(f); return; }   /* patch OPENPDF: the lead's plan opens */
+    if (f && typeof W._gcDownloadRef === 'function') { try { W._gcDownloadRef(f.ref, f.name); } catch (e) { toast('Could not open the file'); } } else toast('The file viewer is still loading — try again in a moment'); return; }
   if (k === 'addplan') {
     var u = s((D.querySelector('#gcl-drawer [data-d="planurl"]') || {}).value).trim();
     if (!/^https?:\/\/\S+$/i.test(u)) return toast('Paste a full link (https://…)');
@@ -198289,7 +198649,7 @@ function bidsTable(list, jobId, opts){
       var isLow = rows.length > 1 && b.amount != null && b.amount === lowAmt;
       return '<tr' + (isLow ? ' class="low"' : '') + ' data-sys-bid="' + esc(b.id) + '"><td><b>' + esc(b.company || b.sub || b.email) + '</b>' + (b.sub && b.company ? '<div class="mut">' + esc(b.sub) + '</div>' : '') + '</td>'
         + '<td class="num">' + money(b.amount) + (isLow ? ' <span class="mut">low</span>' : '') + '</td>'
-        + '<td>' + (b.files.length ? b.files.map(function(f){ return '📄 ' + esc(f.name); }).join('<br>') : '<span class="mut">—</span>') + '</td>'
+        + '<td>' + (b.files.length ? b.files.map(function(f){ return W.GCOpen ? W.GCOpen.link(f, '📄 ' + s(f.name)) : '📄 ' + esc(f.name); }).join('<br>') : '<span class="mut">—</span>') + '</td>'   /* patch OPENPDF: a bid's file opens */
         + '<td class="mut">' + esc(when(b.at)) + (b.late ? '<div data-sys-latebid="' + esc(b.id) + '" style="color:#b45309;font-weight:800" title="' + esc(b.lateChangedAt ? 'Changed after the due date ' + when(b.lateChangedAt) : 'Sent after the due date') + '">⏰ Late bid</div>' : '') + '</td><td>' + srcTag(b.source) + '</td>'   /* patch LATEBID */
         + '<td>' + (b.awarded ? '<b style="color:#166534">🏆 Awarded</b>' + (aw ? ' <button type="button" class="b" data-sys="unaward" data-src="' + esc(b.source) + '" data-id="' + esc(b.id) + '" data-job="' + esc(jobId) + '">Undo</button>' : '')
           : (b.notSelected ? '<span class="mut">Not selected</span> ' : '') /*AWARDFLOW*/ + (aw ? '<button type="button" class="b" data-sys="award" data-src="' + esc(b.source) + '" data-id="' + esc(b.id) + '" data-job="' + esc(jobId) + '">🏆 Mark awarded</button>' : '')) + '</td></tr>';
@@ -213900,7 +214260,7 @@ function apxRows(sc){
   if (!allowed() || (sc && sc.kind && !/^(admin|office)$/.test(s(sc.kind)))) return [];
   return openItems().map(function(x){
     var c = cat(x.sug && x.sug.cat), j = x.match && x.match.job;
-    return { key: 'crm:' + x.id, drop: 'td:crm_' + x.id, id: x.id, src: 'crm', group: 'other', kind: 'crm', kindL: 'Sent to CRM (crm@)', icon: '📥',
+    return { apdtSrc: function(){ return x; } /* patch OPENPDF: 🔍 Details */, key: 'crm:' + x.id, drop: 'td:crm_' + x.id, id: x.id, src: 'crm', group: 'other', kind: 'crm', kindL: 'Sent to CRM (crm@)', icon: '📥',
       title: s(x.subject || '(no subject)').slice(0, 90) + ' — looks like ' + c.l, pid: j ? s(j.pid) : '', job: j ? s(j.name) : '', pm: '', step: 'me', waits: 'an admin or the office',
       since: Date.parse(x.at) || 0, clock: '', amount: 0, mine: true, escalated: false, chain: 'from ' + who(x.from) + (x.by ? ' · forwarded by ' + who(x.by) : ''),
       approve: null, open: { l: '📥 Review — File / Attach / Archive', f: function(){ openCard(x.id); } }, edit: null, doc: null };
@@ -234249,7 +234609,7 @@ function setAdd(r){
 function rows(sc){
   if (sc && sc.kind && sc.kind !== 'admin' && sc.kind !== 'office') return [];
   return items().map(function(d){
-    return { key: 'updocs:' + s(d.id), id: s(d.id), src: 'updocs', group: 'updocs', kind: 'updocs', kindL: 'Where does this go?', icon: '📄', title: title(d), pid: '', job: '', pm: '', step: 'admin', waits: 'Admins or the office',
+    return { apdtSrc: function(){ return d; } /* patch OPENPDF: 🔍 Details */, key: 'updocs:' + s(d.id), id: s(d.id), src: 'updocs', group: 'updocs', kind: 'updocs', kindL: 'Where does this go?', icon: '📄', title: title(d), pid: '', job: '', pm: '', step: 'admin', waits: 'Admins or the office',
       since: Date.parse(d.upReview.at) || 0, clock: '', amount: 0, mine: true, escalated: false, chain: sub(d), approve: { l: '📍 Pick where it goes', f: function(){ review(d.id); } }, open: null,
       doc: d.ref ? { l: '📄 The file', f: function(){ try { Promise.resolve(W._gcFileUrl ? W._gcFileUrl(d.ref) : null).then(function(x){ if (x) W.open(x, '_blank', 'noopener'); }, function(){}); } catch (e) {} } } : null, edit: null, drop: 'updocs_' + s(d.id) };
   });
@@ -242625,7 +242985,7 @@ function blockHtml(id){
   arr(r.replies).forEach(function(x){ row('Reply', x.text + '  (' + x.by + ', ' + ({ shown: 'in their portal', scheduled: '7:00 AM', waiting: 'waiting on approval', rejected: 'not approved' }[x.state] || x.state) + ')'); });
   if (r.coId) row('Change order', s(r.coNum) || r.coId);
   h += '</dl>';
-  if (arr(r.files).length) h += '<div class="gcpr-files">' + r.files.map(function(f){ var img = /^image\//.test(s(f.type)); return f.url ? '<a href="' + esc(f.url) + '" target="_blank" rel="noopener" title="' + esc(f.name) + '">' + (img ? '<img src="' + esc(f.url) + '" alt="' + esc(f.name) + '" loading="lazy">' : '<span class="pdf">📄 ' + esc(f.name) + '</span>') + '</a>' : '<span>' + esc(f.name) + '</span>'; }).join('') + '</div>';
+  if (arr(r.files).length) h += '<div class="gcpr-files">' + r.files.map(function(f){ var img = /^image\//.test(s(f.type)); return f.url ? '<a href="' + esc(f.url) + '" target="_blank" rel="noopener" title="' + esc(f.name) + '">' + (img ? '<img src="' + esc(f.url) + '" alt="' + esc(f.name) + '" loading="lazy">' : '<span class="pdf">📄 ' + esc(f.name) + '</span>') + '</a>' : (window.GCOpen ? window.GCOpen.link(f, '📄 ' + s(f.name)) : '<span>' + esc(f.name) + '</span>'); }).join('')   /* patch OPENPDF */ + '</div>';
   h += '<div class="gcpr-bs">' + (r.kind === 'change' ? '<button type="button" class="co" data-gcpr="co">🔁 Make a change order</button>' : '') + '<button type="button" class="rp" data-gcpr="reply">💬 Reply</button><button type="button" class="dc" data-gcpr="decline">✖ Decline with note</button></div>';
   if (OPEN[id]) {
     var dec = OPEN[id] === 'decline';
@@ -258755,7 +259115,7 @@ function rows(sc){
   refresh(false);
   if (!ST.mine) return [];
   return ST.items.map(function(it){ var k = KIND[it.kind] || KIND.trade;
-    return { key: 'st:' + s(it.id), id: s(it.id), src: 'st', group: 'bp', kind: 'trade_review', kindL: k[1], icon: k[0], title: k[0] + ' ' + title(it),
+    return { apdtSrc: function(){ return it; } /* patch OPENPDF: 🔍 Details */, key: 'st:' + s(it.id), id: s(it.id), src: 'st', group: 'bp', kind: 'trade_review', kindL: k[1], icon: k[0], title: k[0] + ' ' + title(it),
       pid: '', job: arr(it.subs).slice(0, 3).map(function(x){ return s(x.company); }).join(', '), pm: '', step: ST.route === 'owners' ? 'admin' : 'office',
       waits: ST.route === 'owners' ? 'the Owners (no office person active today)' : 'the office (Owners / executives may decide too)', since: Date.parse(it.createdAt || 0) || 0, clock: '', amount: 0, mine: true, escalated: false,
       chain: 'Map to existing / Add as new / Ignore', approve: { l: '🧰 Decide', f: function(){ sheet(it); } }, open: null, doc: null, edit: null };
@@ -260100,7 +260460,7 @@ function decorate(){
     row.appendChild(tag);
     var n = D.createElement('div'); n.className = 'gc-bidest-note';
     n.innerHTML = '🏗 From the bid portal · <b>' + esc(r.company) + '</b> · ' + (SRC[r.source] || SRC.portal)[0] + ' ' + esc((SRC[r.source] || SRC.portal)[1]) + ' · bid ' + money(r.amount)
-      + (r.scope ? ' · “' + esc(short(r.scope, 120)) + '”' : '') + (arr(r.files).length ? ' · 📄 ' + esc(arr(r.files).map(function(f){ return f.name; }).join(', ')) : '');
+      + (r.scope ? ' · “' + esc(short(r.scope, 120)) + '”' : '') + (arr(r.files).length ? ' · ' + arr(r.files).map(function(f){ return W.GCOpen ? W.GCOpen.link(f, '📄 ' + s(f.name)) : '📄 ' + esc(f.name); }).join(', ') : '')   /* patch OPENPDF */;
     var first = el.querySelector('.elm > div:first-child'); (first || el).appendChild(n);
     if (arr(r.exclusions).length) { var x = D.createElement('div'); x.className = 'gc-bidest-exc'; x.setAttribute('data-bidest-exc', r.key); x.textContent = '⛔ Sub excludes: ' + r.exclusions.join('; '); (first || el).appendChild(x); }   /* patch BIDSCOPE (staff only) */
   });
@@ -261804,7 +262164,7 @@ function pickAnother(kind, id){ try { if (W._gcBidPost && W._gcBidPost.open) { v
 function apxRows(sc, now){
   if (!isAdmin() || (sc && sc.kind && sc.kind !== 'admin')) return [];
   return pendingList().map(function(it){ var pd = it.p, who = s(pd.byRole) && /estimat/i.test(pd.byRole) ? 'Estimator' : s(pd.byRole) || 'Staff';
-    return { key: 'pmpick:' + it.kind + ':' + it.id, id: it.id, src: 'pmpick', group: 'other', kind: 'pm_pick', kindL: 'PM pick', icon: '👷',
+    return { apdtSrc: function(){ return it; } /* patch OPENPDF: 🔍 Details */, key: 'pmpick:' + it.kind + ':' + it.id, id: it.id, src: 'pmpick', group: 'other', kind: 'pm_pick', kindL: 'PM pick', icon: '👷',
       title: who + ' wants ' + s(pd.name) + ' as PM on ' + it.name, by: s(pd.by), pickedBy: s(pd.by), pid: it.kind === 'P' ? it.id : '', job: it.name, pm: s(pd.name), step: 'admin', waits: 'an Owner', since: Date.parse(pd.at) || 0, clock: '', amount: 0, mine: true, escalated: false,
       chain: 'The PM is not told until an Owner approves',
       approve: { l: '✅ Approve', f: function(){ return approvePm(it.kind, it.id); } },
@@ -266826,20 +267186,20 @@ function rows(sc, now){
   var out = [];
   arr(W._gcSubsBids && W._gcSubsBids.list()).forEach(function(b){
     var ready = !!(b.papers && b.papers.ready), mt = matchOf(b);
-    out.push({ key: 'bp:su:' + s(b.id), id: s(b.id), src: 'bp', group: 'bp', kind: 'bid_signup', kindL: 'New sub sign-up', icon: '🔨', title: signupTitle(b) + (ready ? ' · ⚡ ready for quick approval' : '') + (mt && mt.kind === 'strong' ? ' · 🔗 already in CRM: ' + s(mt.rec.name || mt.rec.company) + ' (' + mt.why + ')' : mt && mt.kind === 'weak' ? ' · 🔗 same sub as ' + arr(mt.cands).map(function(c){ return s(c.rec.name || c.rec.company); }).join(' / ') + '?' : ''),
+    out.push({ apdtSrc: function(){ return b; } /* patch OPENPDF: 🔍 Details */, key: 'bp:su:' + s(b.id), id: s(b.id), src: 'bp', group: 'bp', kind: 'bid_signup', kindL: 'New sub sign-up', icon: '🔨', title: signupTitle(b) + (ready ? ' · ⚡ ready for quick approval' : '') + (mt && mt.kind === 'strong' ? ' · 🔗 already in CRM: ' + s(mt.rec.name || mt.rec.company) + ' (' + mt.why + ')' : mt && mt.kind === 'weak' ? ' · 🔗 same sub as ' + arr(mt.cands).map(function(c){ return s(c.rec.name || c.rec.company); }).join(' / ') + '?' : ''),
       pid: '', job: [arr(b.trades).join(', '), [b.city, b.state].filter(Boolean).join(', ')].filter(Boolean).join(' · '), pm: '', step: 'admin', waits: 'Owner 1, Owner 2 or the office', since: Date.parse(b.at || b.createdAt || 0) || 0, clock: '', amount: 0, mine: true, escalated: false, chain: b.vet ? '📨 joined from a job invite — not checked yet' : '',
       approve: { l: '✅ Approve', f: function(){ return decide(b, true); } }, open: null, doc: { l: '✕ Deny sign-up', f: function(){ denyPanel(b); } },   /* DENYREASON */ edit: { l: '📋 Open / Review', f: function(){ sheet(b); } } });
   });
   if (!admin()) return out;   /* SUBSIGNUP: "Same sub?" and old plan requests stay the admins' */
   arr(W._gcBidSubs && W._gcBidSubs.same && W._gcBidSubs.same()).forEach(function(it){   /* patch SUBSYNC: 🔗 Same sub? */
     var x = it.x || {};
-    out.push({ key: 'bp:same:' + it.key, id: it.key, src: 'bp', group: 'bp', kind: 'bid_samesub', kindL: 'Same sub?', icon: '🔗', title: '🔗 Same sub? ' + s(x.company || x.name || x.email) + ' (bid portal) ↔ ' + it.cands.map(function(c){ return c.name; }).join(' / ') + ' (CRM)',
+    out.push({ apdtSrc: function(){ return it; } /* patch OPENPDF: 🔍 Details */, key: 'bp:same:' + it.key, id: it.key, src: 'bp', group: 'bp', kind: 'bid_samesub', kindL: 'Same sub?', icon: '🔗', title: '🔗 Same sub? ' + s(x.company || x.name || x.email) + ' (bid portal) ↔ ' + it.cands.map(function(c){ return c.name; }).join(' / ') + ' (CRM)',
       pid: '', job: it.cands.map(function(c){ return c.why; }).join(' · '), pm: '', step: 'admin', waits: 'Owner 1 or Owner 2', since: it.at || 0, clock: '', amount: 0, mine: true, escalated: false, chain: 'Merge / Different subs',
       approve: { l: '🔗 Review', f: function(){ sameSheet(it); } }, open: null, doc: null, edit: null });
   });
   arr(JOBS).forEach(function(j){
     if (!j || j.deleted || !(j.openReq > 0) || !j.reqSince || bizDaysSince(j.reqSince) < 1) return;
-    out.push({ key: 'bp:pr:' + s(j.id), id: s(j.id), src: 'bp', group: 'bp', kind: 'bid_planreq', kindL: 'Plan / info request', icon: '📩', title: '📩 ' + j.openReq + ' plan / info request' + (j.openReq === 1 ? '' : 's') + ' waiting — ' + s(j.title),
+    out.push({ apdtSrc: function(){ return j; } /* patch OPENPDF: 🔍 Details */, key: 'bp:pr:' + s(j.id), id: s(j.id), src: 'bp', group: 'bp', kind: 'bid_planreq', kindL: 'Plan / info request', icon: '📩', title: '📩 ' + j.openReq + ' plan / info request' + (j.openReq === 1 ? '' : 's') + ' waiting — ' + s(j.title),
       pid: s(j.crmProjectId), job: s(j.title), pm: s(j.pmName), step: 'admin', waits: s(j.pmName) || 'the PM / estimator', since: Date.parse(j.reqSince) || 0, clock: '', amount: 0, mine: true, escalated: false, chain: 'open more than 1 business day',
       approve: { l: '📩 Answer', f: function(){ try { if (W._gcSys2 && W._gcSys2.open) W._gcSys2.open(j.id, 'qa'); } catch (e) { warn(e); } } }, open: null, doc: null, edit: null });
   });
@@ -267117,7 +267477,7 @@ function declineAsk(x){
 function rows(sc, now){
   load(false);
   return MR.list.map(function(x){
-    return { key: 'bp:mr:' + s(x.id), id: s(x.id), src: 'bp', group: 'bp', kind: 'bid_matreq', kindL: 'Material request', icon: '🧱',
+    return { apdtSrc: function(){ return x; } /* patch OPENPDF: 🔍 Details */, key: 'bp:mr:' + s(x.id), id: s(x.id), src: 'bp', group: 'bp', kind: 'bid_matreq', kindL: 'Material request', icon: '🧱',
       title: '🧱 ' + s(x.userCompany) + ' asks for ' + what(x) + ' — ' + s(x.jobTitle) + (x.awarded ? ' (awarded)' : ''),
       pid: s(x.crmProjectId), job: s(x.jobTitle), pm: '', step: 'pm', waits: 'the job\'s PM', since: Date.parse(x.at) || 0, clock: '', amount: 0, mine: true, escalated: false,
       chain: 'Why: ' + s(x.reason).slice(0, 160) + (x.crmProjectId ? '' : ' · ⚠ the bid job is not linked to a CRM job'),
@@ -267211,7 +267571,7 @@ function rows(sc, now){
   load(false);
   return RA.list.map(function(x){
     var o = x.old || {}, n = x.request || {};
-    return { key: 'bp:ra:' + s(x.id), id: s(x.id), src: 'bp', group: 'bp', kind: 'bid_reacct', kindL: 'New account request', icon: '🔁',
+    return { apdtSrc: function(){ return x; } /* patch OPENPDF: 🔍 Details */, key: 'bp:ra:' + s(x.id), id: s(x.id), src: 'bp', group: 'bp', kind: 'bid_reacct', kindL: 'New account request', icon: '🔁',
       title: '🔁 ' + (s(o.company) || s(n.company)) + ' asks for a new bid-site account (same e-mail)' + (s(n.company) && s(o.company) && s(n.company).toLowerCase() !== s(o.company).toLowerCase() ? ' — the request says "' + s(n.company) + '"' : ''),
       pid: '', job: '', pm: '', step: 'admin', waits: 'an owner', since: Date.parse(x.at) || 0, clock: '', amount: 0, mine: true, escalated: false,
       chain: cmp(x),
@@ -267536,7 +267896,7 @@ function wrapSet(){
 function rows(sc){
   if (sc && sc.kind && sc.kind !== 'admin' && sc.kind !== 'office') return [];
   return items().map(function(it){
-    return { key: 'coi:' + it.id, id: it.id, src: 'coi', group: 'coi', kind: 'sub_coi', kindL: 'Sub COI / W-9 to confirm', icon: it.kind === 'w9' ? '🧾' : '🛡', title: title(it),
+    return { apdtSrc: function(){ return it; } /* patch OPENPDF: 🔍 Details */, key: 'coi:' + it.id, id: it.id, src: 'coi', group: 'coi', kind: 'sub_coi', kindL: 'Sub COI / W-9 to confirm', icon: it.kind === 'w9' ? '🧾' : '🛡', title: title(it),
       pid: '', job: '🔧 ' + it.sub + ' · ' + it.file, pm: '', step: 'admin', waits: 'Admins or the office', since: it.at, clock: '', amount: 0, mine: true, escalated: false, chain: note(it),
       approve: { l: '📄 Read & confirm', f: function(){ open(it.ref); } }, open: null, doc: it.typed ? null : { l: '📄 The file', f: function(){ viewFile(it.ref); } }, edit: null, drop: 'td:' + it.id,
       coiDeny: { l: '✕ Deny', f: function(){ denySheet(it); } } };   /* patch SUBDOCDENY */
@@ -289667,7 +290027,7 @@ function rdyRows(){
   rdyLoad(false);
   return arr(RDY.v).map(function(d){
     var review = { l: '✏️ Review', f: function(){ rdyReview(d); } };
-    return { key: 'bp:ready:' + d.id, id: d.id, src: 'bp', group: 'bp', kind: 'bid_ready', kindL: d.mode === 'addendum' ? 'New for the bid portal' : 'Ready to post', icon: '📢', title: d.title,
+    return { apdtSrc: function(){ return d; } /* patch OPENPDF: 🔍 Details */, key: 'bp:ready:' + d.id, id: d.id, src: 'bp', group: 'bp', kind: 'bid_ready', kindL: d.mode === 'addendum' ? 'New for the bid portal' : 'Ready to post', icon: '📢', title: d.title,
       pid: '', job: s(d.jobTitle || d.leadTitle), pm: '', step: 'admin', waits: 'an Owner, the office or the bid’s estimator', since: Date.parse(d.updatedAt || d.createdAt) || 0, clock: '', amount: 0, mine: true, escalated: false,
       chain: (d.mode !== 'addendum' && W._gcPrio10 && W._gcPrio10.blocked({ leadId: d.leadId }) ? '⭐ ' + W._gcPrio10.MSG + ' · ' : '') + (d.mode === 'addendum' ? 'already on the bid portal — the new files go up as an addendum' : 'plans pulled from the plan room · bid forms stay staff only') + (d.bidDue ? ' · our bid due ' + s(d.bidDue).slice(0, 10) : ''),
       approve: d.canPost ? { l: d.mode === 'addendum' ? '📢 Post addendum' : '📢 Post', f: function(){ return rdyAct('ready.post', d); } } : review,
@@ -295270,6 +295630,8 @@ function cloudJob(pid){
     .then(function(rows){ var v = rows && rows[0] && rows[0].value; if (typeof v === 'string') v = JSON.parse(v); return arr(v).filter(function(q){ return q && String(q.id) === String(pid); })[0] || {}; })
     .catch(function(e){ warn(e); return null; });
 }
+/* patch OPENPDF: the paper's name in a result line opens it (a job-document link that still works after a reload) */
+function zdl(d, nm){ return W.GCOpen && d && s(d.id) ? '<a href="#" role="button" class="gcop-a" data-gcop-doc="' + esc(d.id) + '">' + esc(nm) + '</a>' : esc(nm); }
 async function drContract(pid, docs, rec, by, out){
   var p = proj(pid); if (!p) return;
   var h = readsOf(rec), cands = workOf(pid, docs, rec).ct; if (!cands.length) return;
@@ -295284,9 +295646,9 @@ async function drContract(pid, docs, rec, by, out){
       var d = L[i].d, nm = docName(d), base = { id: 'ct|' + d.id, kind: 'contract', docId: d.id, pid: pid, job: s(p.name), file: nm, tier: t, at: nowIso(), by: by };
       var rd = null;
       try { rd = await readContract(function(){ return docBlob(d); }, nm, nm); }
-      catch (e) { warn(e); var rr = retryOrGiveUp(rec, h, base.id, base, e); out.push({ pid: pid, job: s(p.name), kind: 'contract', file: nm, state: rr.state, line: rr.state === 'retry' ? '⏳ ' + esc(p.name) + ': ' + esc(nm) + ' could not be fetched yet — tried again later' : '⚠ ' + esc(p.name) + ': ' + esc(nm) + ' could not be read (' + esc(rr.why) + ')' }); continue; }
+      catch (e) { warn(e); var rr = retryOrGiveUp(rec, h, base.id, base, e); out.push({ pid: pid, job: s(p.name), kind: 'contract', file: nm, state: rr.state, line: rr.state === 'retry' ? '⏳ ' + esc(p.name) + ': ' + zdl(d, nm) + ' could not be fetched yet — tried again later' : '⚠ ' + esc(p.name) + ': ' + zdl(d, nm) + ' could not be read (' + esc(rr.why) + ')' }); continue; }
       putRead(rec, h, Object.assign(base, rd ? { state: 'read', amount: rd.amount, label: rd.label, conf: rd.conf } : { state: 'no-amount', amount: 0 }));
-      if (!rd) { out.push({ pid: pid, job: s(p.name), kind: 'contract', file: nm, state: 'no-amount', line: '⚠ ' + esc(p.name) + ': no labelled contract amount in ' + esc(nm) + ' (a scanned PDF has no text to read) — type the contract on the job' }); continue; }
+      if (!rd) { out.push({ pid: pid, job: s(p.name), kind: 'contract', file: nm, state: 'no-amount', line: '⚠ ' + esc(p.name) + ': no labelled contract amount in ' + zdl(d, nm) + ' (a scanned PDF has no text to read) — type the contract on the job' }); continue; }
       if (!got || rd.conf > got.rd.conf || (rd.conf === got.rd.conf && rd.amount > got.rd.amount)) got = { rd: rd, d: d };
     }
     if (!got) continue;
@@ -295296,15 +295658,15 @@ async function drContract(pid, docs, rec, by, out){
     var cloudCur = 0;
     if (!curContract(proj(pid)) && !(t === 4 || multi)) {   /* before setting a price: the cloud's newest copy of the job must not have one either */
       var cj = await cloudJob(pid);
-      if (cj === null) { var dr0 = h['ct|' + gd.id]; putRead(rec, h, Object.assign({}, dr0, { state: 'retry', tries: (+dr0.tries || 0) + 1, why: 'the cloud copy of the job could not be checked' })); out.push({ pid: pid, job: s(p.name), kind: 'contract', file: gn, state: 'retry', line: '⏳ ' + esc(p.name) + ': ' + esc(gn) + ' says ' + money2(got.rd.amount) + ' — set once the cloud can be checked' }); return; }
+      if (cj === null) { var dr0 = h['ct|' + gd.id]; putRead(rec, h, Object.assign({}, dr0, { state: 'retry', tries: (+dr0.tries || 0) + 1, why: 'the cloud copy of the job could not be checked' })); out.push({ pid: pid, job: s(p.name), kind: 'contract', file: gn, state: 'retry', line: '⏳ ' + esc(p.name) + ': ' + zdl(gd, gn) + ' says ' + money2(got.rd.amount) + ' — set once the cloud can be checked' }); return; }
       cloudCur = curContract(cj);
     }
     var x = await applyContract(pid, Object.assign({}, got.rd, { noteOnly: t === 4 || multi, cloudCur: cloudCur }), gn, rec, by);
     if (x) {
       var dr = h['ct|' + gd.id]; if (dr) putRead(rec, h, Object.assign({}, dr, { state: 'applied', result: x.state, noteOnly: !!(t === 4 || multi), multiJob: multi || undefined }));
       var ln = ctLine(x);
-      if (x.state === 'after-decision') ln = '💲 ' + esc(p.name) + ': ' + esc(gn) + ' says ' + money2(x.amount) + ' — the contract was already decided on the job (' + esc(x.decided) + '), not asked again';
-      if (x.state === 'open' && x.noteOnly && !x.was) ln = '💲 ' + esc(p.name) + ': ' + esc(gn) + ' says ' + money2(x.amount) + (multi ? ' (the same file is on other jobs)' : ' (a proposal / estimate — not the contract)') + ' — ✅ Use / Keep on the job page';
+      if (x.state === 'after-decision') ln = '💲 ' + esc(p.name) + ': ' + zdl(gd, gn) + ' says ' + money2(x.amount) + ' — the contract was already decided on the job (' + esc(x.decided) + '), not asked again';
+      if (x.state === 'open' && x.noteOnly && !x.was) ln = '💲 ' + esc(p.name) + ': ' + zdl(gd, gn) + ' says ' + money2(x.amount) + (multi ? ' (the same file is on other jobs)' : ' (a proposal / estimate — not the contract)') + ' — ✅ Use / Keep on the job page';
       out.push({ pid: pid, job: s(p.name), kind: 'contract', file: gn, state: x.state, amount: x.amount, line: ln });
     }
   }
@@ -295316,10 +295678,10 @@ async function drSched(pid, docs, rec, by, out){
     var d = L[i], nm = docName(d), base = { id: 'sc|' + d.id, kind: 'schedule', docId: d.id, pid: pid, job: s(p.name), file: nm, at: nowIso(), by: by };
     var x = null;
     try { x = await readSched({ name: nm, path: nm, size: +d.size || 0, get: function(){ return docBlob(d); } }); }
-    catch (e) { warn(e); var rr = retryOrGiveUp(rec, h, base.id, base, e); out.push({ pid: pid, job: s(p.name), kind: 'schedule', file: nm, state: rr.state, line: (rr.state === 'retry' ? '⏳ ' : '⚠ ') + esc(p.name) + ': the schedule ' + esc(nm) + (rr.state === 'retry' ? ' could not be fetched yet — tried again later' : ' could not be read') }); continue; }
+    catch (e) { warn(e); var rr = retryOrGiveUp(rec, h, base.id, base, e); out.push({ pid: pid, job: s(p.name), kind: 'schedule', file: nm, state: rr.state, line: (rr.state === 'retry' ? '⏳ ' : '⚠ ') + esc(p.name) + ': the schedule ' + zdl(d, nm) + (rr.state === 'retry' ? ' could not be fetched yet — tried again later' : ' could not be read') }); continue; }
     if (!x || !arr(x.items).length) {
       putRead(rec, h, Object.assign(base, { state: 'none', n: 0, noText: !s(x && x.text) }));
-      out.push({ pid: pid, job: s(p.name), kind: 'schedule', file: nm, state: 'none', line: '📅 ' + esc(p.name) + ': no dated rows found in ' + esc(nm) + (!s(x && x.text) ? ' (no text in the file — a scan?)' : '') });
+      out.push({ pid: pid, job: s(p.name), kind: 'schedule', file: nm, state: 'none', line: '📅 ' + esc(p.name) + ': no dated rows found in ' + zdl(d, nm) + (!s(x && x.text) ? ' (no text in the file — a scan?)' : '') });
       continue;
     }
     var tent = TENT_RX.test(nm) || TENT_RX.test(s(x.text).slice(0, 3000));
@@ -295330,7 +295692,7 @@ async function drSched(pid, docs, rec, by, out){
     var ask = tent && GO_ST.test(s(p.status));
     putRead(rec, h, Object.assign(base, { state: tent ? (ask ? 'tent-ask' : 'tentative') : 'posted', n: x.items.length, added: added, tent: tent }));
     out.push({ pid: pid, job: s(p.name), kind: 'schedule', file: nm, state: tent ? 'tentative' : 'posted', n: x.items.length,
-      line: '📅 ' + esc(p.name) + ': ' + x.items.length + (tent ? ' tentative' : '') + ' schedule item' + (x.items.length === 1 ? '' : 's') + ' read from ' + esc(nm) + (added < x.items.length ? ' (' + (x.items.length - added) + ' already on the schedule)' : '') + (tent ? (ask ? ' — ✅ Post / ✏️ Edit first on the job page' : ' — on the 📋 Tentative tab until the job goes active') : ' — on the job\'s Schedule') });
+      line: '📅 ' + esc(p.name) + ': ' + x.items.length + (tent ? ' tentative' : '') + ' schedule item' + (x.items.length === 1 ? '' : 's') + ' read from ' + zdl(d, nm) + (added < x.items.length ? ' (' + (x.items.length - added) + ' already on the schedule)' : '') + (tent ? (ask ? ' — ✅ Post / ✏️ Edit first on the job page' : ' — on the 📋 Tentative tab until the job goes active') : ' — on the job\'s Schedule') });
   }
 }
 async function drRun(o){
@@ -295757,7 +296119,7 @@ function dsArchDraw(host, pid){
   var h = '<div class="pdh" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="dsab" data-dsa-toggle aria-expanded="' + (DSA.open ? 'true' : 'false') + '">' + (DSA.open ? '▾ Hide archived' : '▸ Show archived') + ' (' + L.length + ')</button><span class="mut">🗄 older versions — kept, off the customer’s portal</span></div>';
   if (DSA.open) {
     if (!L.length) h += '<div class="mut" style="padding:6px 0">No archived versions on this job.</div>';
-    L.forEach(function(d){ h += '<div class="dsar" data-dsa-id="' + esc(d.id) + '"><div class="dsat"><b>' + esc(d.name) + '</b><small>' + esc(C ? C.archLine(d) : '🗄 Archived') + (d.archivedBy ? ' · by ' + esc(d.archivedBy) : '') + '</small></div><button type="button" class="dsrs" data-dsa-restore="' + esc(d.id) + '">↩ Restore</button></div>'; });
+    L.forEach(function(d){ h += '<div class="dsar" data-dsa-id="' + esc(d.id) + '"><div class="dsat"><b>' + (W.GCOpen ? W.GCOpen.link(d, s(d.name)) : esc(d.name)) /* patch OPENPDF */ + '</b><small>' + esc(C ? C.archLine(d) : '🗄 Archived') + (d.archivedBy ? ' · by ' + esc(d.archivedBy) : '') + '</small></div><button type="button" class="dsrs" data-dsa-restore="' + esc(d.id) + '">↩ Restore</button></div>'; });
   }
   host.innerHTML = h;
 }
@@ -296281,7 +296643,7 @@ function wrapSet(){
 function rows(sc){
   if (sc && sc.kind && sc.kind !== 'admin' && sc.kind !== 'office') return [];
   return items().map(function(it){
-    return { key: 'zipimp:' + it.b.id, id: it.id, src: 'zipimp', group: 'zipimp', kind: 'zip_import', kindL: 'ZIP files to place', icon: '📦', title: cardTitle(it.b),
+    return { apdtSrc: function(){ return it; } /* patch OPENPDF: 🔍 Details */, key: 'zipimp:' + it.b.id, id: it.id, src: 'zipimp', group: 'zipimp', kind: 'zip_import', kindL: 'ZIP files to place', icon: '📦', title: cardTitle(it.b),
       pid: '', job: cardSub(it.b), pm: '', step: 'admin', waits: 'Admins or the office', since: Date.parse(it.b.at) || 0, clock: '', amount: 0, mine: true, escalated: false, chain: 'no PO / address / job name in the file',
       approve: { l: '📥 Pick the jobs', f: function(){ openPlace(it.b.id); } }, open: null, doc: null, edit: null, drop: 'td:' + it.id };
   });
@@ -296680,7 +297042,7 @@ function onPick(ev){
     if (inp.closest && (inp.closest('#gczi-ov') || inp.closest('#gcsr-up') || inp.hasAttribute('data-bp-pick'))) return;   /* the 📦 import has its own versions step; a plan set is not a signed paper */
     var pid = openPid(); if (!pid || !canUse() || !C()) return;
     var known = {}; docsLocal().forEach(function(d){ if (d && d.id) known[d.id] = 1; });
-    var files = [].slice.call(inp.files).filter(function(f){ return !/^image\//.test(s(f.type)); }).map(function(f){ return { name: s(f.name), size: +f.size || 0, tick: C().looksSigned(f.name), docId: '' }; });
+    var files = [].slice.call(inp.files).filter(function(f){ return !/^image\//.test(s(f.type)); }).map(function(f){ return { name: s(f.name), size: +f.size || 0, tick: C().looksSigned(f.name), docId: '', blob: f }; });   /* patch OPENPDF: the picked file opens before it is saved */
     if (!files.length) return;
     ST.pend.push({ pid: pid, at: Date.now(), known: known, files: files }); note('picked ' + files.length + ' on ' + pid);
     ST.pend = ST.pend.slice(-6);
@@ -296758,19 +297120,22 @@ function css(){
     '#gcsr-up .f,#gcsr-job .f{border-top:1px solid #e2e8f0;padding:8px 0}#gcsr-up .n,#gcsr-job .n{font-weight:700;overflow-wrap:anywhere}#gcsr-up label{display:flex;gap:8px;align-items:center;min-height:36px;cursor:pointer;font-weight:600}#gcsr-up input[type=checkbox]{width:20px;height:20px;min-width:20px;min-height:0;flex:0 0 20px;margin:0;padding:0;-webkit-appearance:checkbox;appearance:auto;accent-color:#15803d}' +
     '.gcsr-st{display:block;color:#64748b;font-size:12.5px;margin-top:2px;overflow-wrap:anywhere}.gcsr-st.ok{color:#166534}.gcsr-st.q{color:#92400e}' +
     '.gcsr-b{border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;border-radius:8px;padding:6px 10px;min-height:36px;font:700 13px Inter,Arial,sans-serif;cursor:pointer;margin:4px 6px 0 0;max-width:100%;text-align:left;overflow-wrap:anywhere}.gcsr-b.g{background:#dcfce7;border-color:#86efac;color:#166534}' +
+    '.gcsr-o{display:inline-block;margin:4px 8px 0 0;font:700 13px Inter,Arial,sans-serif;vertical-align:middle}' +
     '.gcsr-q{background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:8px 10px;margin-top:6px}.gcsr-q b{display:block;margin-bottom:2px}' +
     '#gcsr-job{margin:0 0 10px;font:13px Inter,Arial,sans-serif;color:#1f2937;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:8px 12px}#gcsr-job .t{font-weight:800}#gcsr-job .mut{color:#64748b}';
   D.head.appendChild(cs);
 }
+/* patch OPENPDF (owner 12/17: "be able to click open those signed copies"): every file name here opens (window.GCOpen — the job file path) */
+function nl(rec, name, cls){ var G = W.GCOpen; return G && rec ? G.link(rec, name, cls) : esc(name); }
 function byIdMap(){ var m = {}; docsView().forEach(function(d){ if (d && d.id) m[d.id] = d; }); return m; }
 function replacedOf(sgId){ return docsView().filter(function(d){ return d && d.docArchived === true && d.deleted !== true && s(d.signedReplacedBy) === s(sgId); }); }
 function askOf(sgId){ return ST.ask.filter(function(a){ return s(a.signed.id) === s(sgId); })[0] || null; }
 function choicesHtml(sg, a){
-  var h = '<div class="gcsr-q" data-sr-ask="' + esc(sg.id) + '"><b>Which unsigned copy does this replace?</b><span class="mut">“' + esc(sg.name) + '” — more than one unsigned copy looks the same.</span><div>';
-  a.choices.forEach(function(d){ var dt = C().fmt(C().postedAt(d)); h += '<button type="button" class="gcsr-b" data-sr-pick="' + esc(sg.id) + '" data-sr-to="' + esc(d.id) + '">' + esc(d.name) + (dt ? ' · ' + esc(dt) : '') + '</button>'; });
+  var h = '<div class="gcsr-q" data-sr-ask="' + esc(sg.id) + '"><b>Which unsigned copy does this replace?</b><span class="mut">“' + nl(sg, sg.name) + '” — more than one unsigned copy looks the same.</span><div>';
+  a.choices.forEach(function(d){ var dt = C().fmt(C().postedAt(d)); h += '<button type="button" class="gcsr-b" data-sr-pick="' + esc(sg.id) + '" data-sr-to="' + esc(d.id) + '">' + esc(d.name) + (dt ? ' · ' + esc(dt) : '') + '</button>' + nl(d, '📄 Open', 'gcsr-o'); });
   return h + '<button type="button" class="gcsr-b" data-sr-pick="' + esc(sg.id) + '" data-sr-to="none">None — keep them all</button></div></div>';
 }
-function repHtml(sg, L){ return L.map(function(d){ return '<span class="gcsr-st ok" data-sr-rep="' + esc(d.id) + '">✅ Replaced the unsigned “' + esc(d.name) + '” — archived (kept on the job, off the customer and sub portals) <button type="button" class="gcsr-b" data-sr-restore="' + esc(d.id) + '">↩ Restore</button></span>'; }).join(''); }
+function repHtml(sg, L){ return L.map(function(d){ return '<span class="gcsr-st ok" data-sr-rep="' + esc(d.id) + '">✅ Replaced the unsigned “' + nl(d, d.name) + '” — archived (kept on the job, off the customer and sub portals) <button type="button" class="gcsr-b" data-sr-restore="' + esc(d.id) + '">↩ Restore</button></span>'; }).join(''); }
 function paintCard(){
   try {
     var host = D.getElementById('gcsr-up');
@@ -296785,7 +297150,7 @@ function paintCard(){
           var L = replacedOf(f.docId), a = askOf(f.docId);
           st = L.length ? repHtml(d, L) : a && d ? choicesHtml(d, a) : '<span class="gcsr-st">No unsigned copy to replace — added as the signed copy.</span>';
         }
-        h += '<div class="f" data-sr-file="' + k + '"><div class="n">' + esc(f.name) + '</div><label><input type="checkbox" data-sr-tick="' + k + '"' + (f.tick ? ' checked' : '') + (f.lost ? ' disabled' : '') + '> ✍ This is the signed copy</label>' + st + '</div>';
+        h += '<div class="f" data-sr-file="' + k + '"><div class="n">' + nl(d || (f.blob ? { name: f.name, blob: f.blob } : null), f.name) + '</div><label><input type="checkbox" data-sr-tick="' + k + '"' + (f.tick ? ' checked' : '') + (f.lost ? ' disabled' : '') + '> ✍ This is the signed copy</label>' + st + '</div>';
       });
     });
     if (h === ST.cardSig && host && host.querySelector('[data-sr-n="' + ST.cardN + '"]')) return;   /* drawn and still as drawn */
@@ -296819,7 +297184,7 @@ function paintJob(){
     var h = '<div class="t">✍ Signed copies</div>';
     ask.forEach(function(a){ h += choicesHtml(a.signed, a); });
     if (rep.length) h += '<div class="mut">Replaced by signed copies (last 14 days) — the unsigned copies are archived: kept on the job (🗄 Show archived), off the customer and sub portals, never deleted.</div>';
-    rep.forEach(function(d){ var sg = by[s(d.signedReplacedBy)]; h += '<div class="f" data-sr-jrep="' + esc(d.id) + '"><div class="n">' + esc(d.name) + '</div><span class="gcsr-st ok">' + esc(C().line(d)) + (sg ? ' — “' + esc(sg.name) + '”' : '') + '</span><button type="button" class="gcsr-b" data-sr-restore="' + esc(d.id) + '">↩ Restore</button></div>'; });
+    rep.forEach(function(d){ var sg = by[s(d.signedReplacedBy)]; h += '<div class="f" data-sr-jrep="' + esc(d.id) + '"><div class="n">' + nl(d, d.name) + '</div><span class="gcsr-st ok">' + esc(C().line(d)) + (sg ? ' — “' + nl(sg, sg.name) + '”' : '') + '</span><button type="button" class="gcsr-b" data-sr-restore="' + esc(d.id) + '">↩ Restore</button></div>'; });
     if (host && h === ST.jobSig && host.parentElement && host.querySelector('[data-sr-n="j' + ST.jobN + '"]')) return;
     ST.jobSig = h; css();
     if (!host) { host = D.createElement('div'); host.id = 'gcsr-job'; host.setAttribute('data-gc-keep', '1'); host.setAttribute('data-gc-selfdraw', '1'); host.addEventListener('click', click); }
@@ -329642,7 +330007,7 @@ function css(){
     + '.gcbh details{margin-top:6px}.gcbh summary{cursor:pointer;font-weight:700;font-size:13px;color:#991b1b}';
   D.head.appendChild(st);
 }
-function files(b){ return arr(b.files).length ? arr(b.files).map(function(f){ return '📄 ' + esc(f.name); }).join(' · ') : 'No PDF'; }
+function files(b){ return arr(b.files).length ? arr(b.files).map(function(f){ return W.GCOpen ? W.GCOpen.link(f, '📄 ' + s(f.name)) : '📄 ' + esc(f.name); }).join(' · ') : 'No PDF'; }   /* patch OPENPDF */
 function rowHtml(b, can){
   var rv = b.review || {}, id = esc(b.id), busy = !!BUSY[b.id];
   return '<div class="r" data-bidheld-id="' + id + '"><div class="w"><b>' + esc(b.company || b.sub || b.email || 'Sub') + '</b> · ' + money(b.amount) + (b.trade ? ' · ' + esc(b.trade) : '')
@@ -332875,7 +333240,7 @@ async function readJob(pid, o){
     var all = (await docsNow()).filter(function(d){ return docPid(d) === pid && isSchedDoc(d) && hasFile(d); });
     if (o.notes !== false) all = all.concat(notesOf(p));
     var V = srCurrent(all), led = lsJ();
-    V.older.forEach(function(x){ res.files.push({ file: docName(x.d), label: label(docName(x.d)), state: 'older', why: x.why, by: x.by ? docName(x.by) : '' }); });
+    V.older.forEach(function(x){ res.files.push({ file: docName(x.d), label: label(docName(x.d)), docId: s(x.d && x.d.id), state: 'older', why: x.why, by: x.by ? docName(x.by) : '' }); });
     for (var i = 0; i < V.current.length; i++) {
       var c = V.current[i], d = c.d, file = docName(d), key = pid + '|' + (s(d.id) || hash(file));
       if (o.only && o.only.indexOf(s(d.id)) < 0 && !o.force) continue;
@@ -332894,7 +333259,7 @@ async function readJob(pid, o){
           var A = apply(pid, c, { items: SK.key, draft: R.draft }, c.fam, famDocs);
           f.state = 'read'; f.n = SK.key.length; f.total = all0.length; f.draft = A.draft; f.firm = jobFirm(p); f.ids = A.recs.map(function(r){ return r.id; });
           f.items = SK.key; f.other = SK.other; f.rep = A.rep;
-          if (SK.other.length) { var ob = otherAll(); ob[pid] = { file: file, at: res.at, items: SK.other.slice(0, 200) }; otherSave(ob); }
+          if (SK.other.length) { var ob = otherAll(); ob[pid] = { file: file, docId: s(d.id), at: res.at, items: SK.other.slice(0, 200) }; otherSave(ob); }
         }
         led[key] = { ver: s(d.updatedAt || d.uploadedAt), at: res.at, n: f.n, state: f.state }; lsS(led);
       } catch (e) { warn(e); f.state = 'unreadable'; f.why = 'could not be opened (' + s(e && e.message || e).slice(0, 80) + ')'; ST8.errs.push(f.why); }
@@ -332938,10 +333303,12 @@ function css(){
 }
 function rowsFor(pid){ return sched().filter(function(r){ return r && r.source === 'schedread' && pidOf(r) === String(pid); }); }
 function stateOf(r){ return !live(r) ? 'a' : (r.scope === 'tentative' || r.tentative === true ? 't' : 'c'); }
+/* patch OPENPDF (owner 12/17: "anytime it says pdf … I can read and check things"): the paper's name opens it (window.GCOpen) */
+function fl(f, text){ var G = W.GCOpen; if (!G || !f) return esc(text); var d = s(f.docId) ? G.doc(f.docId) : null; return d ? G.link(d, text) : s(f.docId) ? '<a href="#" role="button" class="gcop-a" data-gcop-doc="' + esc(f.docId) + '">' + esc(text) + '</a>' : esc(text); }
 function fileLine(f){
-  if (f.state === 'older') return '<div class="fl" data-sr-file="older"><span class="mut">🗂 ' + esc(f.file) + ' — ' + esc(f.why) + (f.by ? ', ' + esc(f.by) + ' is read instead' : '') + ' (not read)</span></div>';
+  if (f.state === 'older') return '<div class="fl" data-sr-file="older"><span class="mut">🗂 ' + fl(f, f.file) + ' — ' + esc(f.why) + (f.by ? ', ' + esc(f.by) + ' is read instead' : '') + ' (not read)</span></div>';
   if (f.state !== 'read') {
-    return '<div class="fl" data-sr-file="' + esc(f.state) + '"><div class="hd">📄 ' + esc(f.label) + '</div><div class="mut">' + (f.why ? esc(f.why) : 'No dated schedule lines found in ' + esc(f.file) + ' — nothing added.') + '</div>' + unsureHtml(f.unsure) + '</div>';
+    return '<div class="fl" data-sr-file="' + esc(f.state) + '"><div class="hd">📄 ' + fl(f, f.label) + '</div><div class="mut">' + (f.why ? esc(f.why) : 'No dated schedule lines found in ' + fl(f, f.file) + ' — nothing added.') + '</div>' + unsureHtml(f.unsure) + '</div>';
   }
   var tail = [];
   if (f.added != null && f.added < f.n) tail.push((f.n - f.added) + ' on the Schedule already');
@@ -332949,8 +333316,8 @@ function fileLine(f){
   if (f.replaced) tail.push(f.replaced + ' date' + (f.replaced === 1 ? '' : 's') + ' from ' + esc((f.replacedFiles || []).join(', ')) + ' taken off (archived)');
   if (f.gone) tail.push(f.gone + ' no longer on the paper (archived)');
   if (f.kept && f.kept.length) tail.push(f.kept.length + ' kept because someone changed them');
-  return '<div class="fl" data-sr-file="read" data-sr-doc="' + esc(f.docId) + '"><div class="hd" data-sr-head>Found ' + f.n + ' key date' + (f.n === 1 ? '' : 's') + ' in ' + esc(f.label) + (f.firm ? ' → on the schedule (the job is active — firm)' : ' → added to Tentative') + (f.draft ? ' <span class="st t">draft / tentative paper</span>' : '') + '</div>' +
-    '<div class="mut">📄 From ' + esc(f.file) + ' · start, finish and inspections only' + (tail.length ? ' · ' + tail.join(' · ') : '') + '</div>' + unsureHtml(f.unsure) + otherHtml(f.other) + '</div>';
+  return '<div class="fl" data-sr-file="read" data-sr-doc="' + esc(f.docId) + '"><div class="hd" data-sr-head>Found ' + f.n + ' key date' + (f.n === 1 ? '' : 's') + ' in ' + fl(f, f.label) + (f.firm ? ' → on the schedule (the job is active — firm)' : ' → added to Tentative') + (f.draft ? ' <span class="st t">draft / tentative paper</span>' : '') + '</div>' +
+    '<div class="mut">📄 From ' + fl(f, f.file) + ' · start, finish and inspections only' + (tail.length ? ' · ' + tail.join(' · ') : '') + '</div>' + unsureHtml(f.unsure) + otherHtml(f.other) + '</div>';
 }
 function otherHtml(o){
   if (!o || !o.length) return '';
@@ -333500,7 +333867,7 @@ function sbRender(){
     h += '<div class="sbf" data-sb-one><input data-sb1="t" placeholder="What (e.g. Dumpster delivery)" style="flex:2 1 200px"><input type="date" data-sb1="a" title="Date"><span class="mut">to</span><input type="date" data-sb1="b" title="End (optional)"><select data-sb1="w">' + whoOptions(p, '') + '</select><button type="button" class="go" data-sb-save1>Add to schedule</button></div>';
   } else if (SB.mode === 'bulk' && firm) {
     withPhases(SB.rows);
-    h += '<div class="mut" style="margin:6px 0">' + (SB.pre && oth ? 'The job’s entries + ' + SB.pre + ' other activit' + (SB.pre === 1 ? 'y' : 'ies') + ' from 📄 ' + esc(oth.file) + ' (new rows) — ' : 'The whole job schedule — ') + 'change any cell, ✕ to remove (archived, never purged), ＋ Row to add, then save. ⏱ moves a row (and, if you want, everything after it).</div>' +
+    h += '<div class="mut" style="margin:6px 0">' + (SB.pre && oth ? 'The job’s entries + ' + SB.pre + ' other activit' + (SB.pre === 1 ? 'y' : 'ies') + ' from 📄 ' + fl(oth, oth.file) + ' (new rows) — ' : 'The whole job schedule — ') + 'change any cell, ✕ to remove (archived, never purged), ＋ Row to add, then save. ⏱ moves a row (and, if you want, everything after it).</div>' +
       '<div class="sbw"><table class="sbt" data-sb-bulk><tr><th>Activity</th><th>Start</th><th>End</th><th>Who</th><th>Phase</th><th></th></tr>' + SB.rows.map(function(r, i){
         var hol = isInsp(r.t) && holidayNear(r.a);
         return '<tr data-sb-row="' + i + '"' + (r.id ? ' data-sb-id="' + esc(r.id) + '"' : ' data-sb-new') + '><td><input data-sbr="t" value="' + esc(r.t) + '" placeholder="Activity">' + (r.tent ? '<div class="mut">📋 tentative</div>' : '') + (hol ? '<div class="hol" data-sb-hol>' + esc(HOL_NOTE(hol)) + '</div>' : '') + '</td><td><input type="date" data-sbr="a" value="' + esc(r.a) + '"></td><td><input type="date" data-sbr="b" value="' + esc(r.b) + '"></td><td><select data-sbr="w">' + whoOptions(p, r.w) + '</select></td>' +
