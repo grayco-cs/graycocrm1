@@ -137,6 +137,23 @@ if PJN not in src:
 else:
     print('DOCBATCH: already patched')
 
+# ─── PART 5: MANUALSEND (owner 12/17) — "if I manually send any document it doesn't have to be approved by me after I send it" ───
+# A person's Send IS the approval: the estimate / contract Send and the insurance "🏠 Homeowner update" Send say manual: true (the server
+# records it as their click — auto-queue.js); the 📤 Send… / 📚 library papers were already clicks (kind 'document').
+P5 = 0
+CS = "body: JSON.stringify({ action: 'approval', op: 'queue', kind: 'contract', projectId: pid, "
+src, c = once(src, CS, "body: JSON.stringify({ action: 'approval', op: 'queue', manual: true /* MANUALSEND: his Send IS the approval */, kind: 'contract', projectId: pid, ", 'contract send manual', "op: 'queue', manual: true /* MANUALSEND: his Send IS the approval */, kind: 'contract'"); P5 += c
+HU = "var body = { action: 'approval', op: 'queue', kind: 'progress_update', projectId: s(c.projectId), ref: 'ins4-' + today(),"
+src, c = once(src, HU, "var body = { action: 'approval', op: 'queue', manual: true /* MANUALSEND */, kind: 'progress_update', projectId: s(c.projectId), ref: 'ins4-' + today(),", 'homeowner update manual', "op: 'queue', manual: true /* MANUALSEND */, kind: 'progress_update'"); P5 += c
+I4 = 'data-i4go="1">Send for approval</button>'
+i4 = src.find(I4)
+while i4 >= 0:   # only the 🏠 Homeowner update modal (its Send calls queueHomeowner); the adjuster follow-up keeps its own wording
+    if 'queueHomeowner(' in src[i4:i4 + 900]:
+        src = src[:i4] + 'data-i4go="1">📤 Send</button>' + src[i4 + len(I4):]; P5 += 1
+        break
+    i4 = src.find(I4, i4 + 1)
+print('MANUALSEND: patched' if P5 else 'MANUALSEND: already patched')
+
 # tools/autopanel_ui.js — the same 🤝 Trust host (kept in step with the page)
 apath = os.path.join(HERE, 'autopanel_ui.js')
 au = open(apath, encoding='utf-8').read()

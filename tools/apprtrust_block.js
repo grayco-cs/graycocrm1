@@ -211,7 +211,16 @@ function css(){
   (D.head || D.documentElement).appendChild(st);
 }
 
-W._gcApprTrust = { panel: panel, openMine: openMine, load: load, save: save, rowLine: rowLine, inChain: inChain, holderMe: holderMe, waitsOnMe: waitsOnMe, myRole: myRole, undo: undo, css: css,
+/* owner 12/16: a marketing To-Do (forRole 'marketing') is the Marketing Manager ROLE's. The office / PMs never see it here; the admins
+   see it once it has been open 3 days (mmEsc, set by the 15-minute run — no texts). By role, never by name. */
+function mktTodoHidden(t){
+  if (!t || t.forRole !== 'marketing' || /^mkt_pay_/.test(s(t.id))) return false;
+  try { if (typeof W._gcIsMM === 'function' && W._gcIsMM()) return false; } catch (e) {}
+  return !(realAdmin() && t.mmEsc);
+}
+if (typeof W._gcTaskHidden === 'function' && !W._gcTaskHidden.__gcMk) { W._gcTaskHidden0 = W._gcTaskHidden;
+  W._gcTaskHidden = function(t){ if (mktTodoHidden(t)) return true; return W._gcTaskHidden0.apply(this, arguments); }; W._gcTaskHidden.__gcMk = true; }
+W._gcApprTrust = { mktTodoHidden: mktTodoHidden, panel: panel, openMine: openMine, load: load, save: save, rowLine: rowLine, inChain: inChain, holderMe: holderMe, waitsOnMe: waitsOnMe, myRole: myRole, undo: undo, css: css,
   state: function(){ return { loads: S.loads, sets: S.sets, undos: S.undos, rows: S.rows.length, testing: S.testing, admin: S.admin, err: S.err, msg: S.msg }; } };
 try { console.log('[GC] 🤝 Trust + the approval chain (patch APPRTRUST): _gcApprTrust.state()'); } catch (e) {}
 })();

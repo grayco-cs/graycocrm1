@@ -186669,7 +186669,7 @@ function send(){
     try { if (W._gcProposalToPdf) W._gcProposalToPdf(rec, pid); } catch (e) { warn(e); }
     var p = proj(pid) || {}, nm = s(rec.name) || s(p.name) || 'your project';
     var html = '<p>Hello' + (p.client ? ' ' + esc(window.gcGreetName.hi(p)) : '') + ',</p><p>Your estimate from GrayCo Construction Services for <b>' + esc(nm) + '</b> is ready' + (sellOf(rec) ? ' (' + money2(sellOf(rec)) + ')' : '') + '. You can review it and sign it in your GrayCo portal:</p><p><a href="{{PORTAL_LINK}}">Open my GrayCo portal</a></p><p>Questions? Just reply to this e-mail or call us at 901-585-0944.</p><p>Thank you,<br>GrayCo Construction Services</p>';
-    return W.fetch('/.netlify/functions/portal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'approval', op: 'queue', kind: 'contract', projectId: pid, ref: s(rec.id).replace(/[^A-Za-z0-9_.:-]/g, ''), subject: 'Your GrayCo estimate — ' + nm, html: html, title: '📤 Estimate for signature — ' + nm }) })
+    return W.fetch('/.netlify/functions/portal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'approval', op: 'queue', manual: true /* MANUALSEND: his Send IS the approval */, kind: 'contract', projectId: pid, ref: s(rec.id).replace(/[^A-Za-z0-9_.:-]/g, ''), subject: 'Your GrayCo estimate — ' + nm, html: html, title: '📤 Estimate for signature — ' + nm }) })
       .then(function(r){ return r.json().catch(function(){ return {}; }); }).then(function(j){
         if (j && (j.ok || j.queued || j.id)) { setStatus('Submitted'); toast('📤 Sent for approval — it goes to the customer once approved (✅ Approvals).'); }
         else if (j && j.noEmail) toast('No customer e-mail on the job — add it on the job, then Send again.', true);
@@ -210123,7 +210123,7 @@ function queueNudge(c, kind, o){
 var PORTAL_FN = '/.netlify/functions/portal';
 function queueHomeowner(c, o){
   if (paused()) return Promise.reject(new Error('⏸ Data-entry mode is on — nothing is sent. The update was not queued.'));
-  var body = { action: 'approval', op: 'queue', kind: 'progress_update', projectId: s(c.projectId), ref: 'ins4-' + today(), subject: s(o.subject), html: o.html, title: '🛡 Insurance update — ' + claimTitle(c) };
+  var body = { action: 'approval', op: 'queue', manual: true /* MANUALSEND */, kind: 'progress_update', projectId: s(c.projectId), ref: 'ins4-' + today(), subject: s(o.subject), html: o.html, title: '🛡 Insurance update — ' + claimTitle(c) };
   return W.fetch(PORTAL_FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     .then(function(r){ return r.json().catch(function(){ return {}; }); })
     .then(function(j){ if (j && j.ok === false && j.error) throw new Error(j.error); return mutate(c.id, function(x){ logOn(x, '🏠', 'Homeowner update sent to ✅ Approvals'); }).then(function(){ return j; }); });
@@ -210338,7 +210338,7 @@ function openDraft(A, id, kind){
     return modal('<h3 style="margin:0 0 6px">🏠 Homeowner update — ' + esc(claimTitle(c)) + '</h3><div style="font-size:12.5px;color:#475569;margin-bottom:8px">To ' + esc(s(p.clientEmail) || 'the customer’s e-mail on the job') + '. It goes to ✅ Approvals (the PM, then an admin) — nothing is sent from here. The insurance company’s name is never in it.</div>' +
       (paused() ? '<div class="ins4-warnbar">⏸ Data-entry mode is on — it can’t be queued now.</div>' : '') +
       '<label style="font-size:12px;font-weight:700">Subject<input class="ins4-in" data-i4m="subject" value="' + esc(H.subject) + '"></label><label style="font-size:12px;font-weight:700">Message<textarea data-i4m="text">' + esc(H.text) + '</textarea></label>' +
-      '<div class="ins4-row" style="justify-content:flex-end"><button class="ins4-btn" data-i4close="1">Close</button><button class="ins4-btn pri" data-i4go="1">Send for approval</button></div>', function(ov){
+      '<div class="ins4-row" style="justify-content:flex-end"><button class="ins4-btn" data-i4close="1">Close</button><button class="ins4-btn pri" data-i4go="1">📤 Send</button></div>', function(ov){
       ov.querySelector('[data-i4go]').onclick = function(){
         var subj = ov.querySelector('[data-i4m="subject"]').value, txt = ov.querySelector('[data-i4m="text"]').value;
         var H2 = homeownerUpdate(c); /* re-scrub what the person typed */
@@ -338230,7 +338230,16 @@ function css(){
   (D.head || D.documentElement).appendChild(st);
 }
 
-W._gcApprTrust = { panel: panel, openMine: openMine, load: load, save: save, rowLine: rowLine, inChain: inChain, holderMe: holderMe, waitsOnMe: waitsOnMe, myRole: myRole, undo: undo, css: css,
+/* owner 12/16: a marketing To-Do (forRole 'marketing') is the Marketing Manager ROLE's. The office / PMs never see it here; the admins
+   see it once it has been open 3 days (mmEsc, set by the 15-minute run — no texts). By role, never by name. */
+function mktTodoHidden(t){
+  if (!t || t.forRole !== 'marketing' || /^mkt_pay_/.test(s(t.id))) return false;
+  try { if (typeof W._gcIsMM === 'function' && W._gcIsMM()) return false; } catch (e) {}
+  return !(realAdmin() && t.mmEsc);
+}
+if (typeof W._gcTaskHidden === 'function' && !W._gcTaskHidden.__gcMk) { W._gcTaskHidden0 = W._gcTaskHidden;
+  W._gcTaskHidden = function(t){ if (mktTodoHidden(t)) return true; return W._gcTaskHidden0.apply(this, arguments); }; W._gcTaskHidden.__gcMk = true; }
+W._gcApprTrust = { mktTodoHidden: mktTodoHidden, panel: panel, openMine: openMine, load: load, save: save, rowLine: rowLine, inChain: inChain, holderMe: holderMe, waitsOnMe: waitsOnMe, myRole: myRole, undo: undo, css: css,
   state: function(){ return { loads: S.loads, sets: S.sets, undos: S.undos, rows: S.rows.length, testing: S.testing, admin: S.admin, err: S.err, msg: S.msg }; } };
 try { console.log('[GC] 🤝 Trust + the approval chain (patch APPRTRUST): _gcApprTrust.state()'); } catch (e) {}
 })();

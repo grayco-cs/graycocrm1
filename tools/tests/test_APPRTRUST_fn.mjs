@@ -220,7 +220,7 @@ const roles = p => p.chain.map(c => c.role).join('>');
   p = T.plan({ kind: 'social_post' }, ctx(null));
   ok('I14 a marketing card → the Marketing Manager (admin step, mmOk), "For: Marketing Manager → admins (after 3 days)"', p.level === 'marketing' && p.mmOk && p.holder && p.holder.email === 'mm.demo' + DOM && p.steps[0] === 'admin' && /after 3 days/.test(p.say), p);
   p = T.plan({ kind: 'mkt_spend', meta: { amount: 300 } }, ctx(null));
-  ok('I15 an ad spend suggestion is the Marketing Manager\'s (not kept for the admins)', !p.keep && p.level === 'marketing', p);
+  ok('I15 an ad spend suggestion is an admin ✅ (owner 12/16 correction: spending money is never the Marketing Manager\'s, never automatic)', p.keep === 'ads' && !p.mmOk && !p.direct, p);
   p = T.plan({ kind: 'social_post' }, ctx(null, { users: USERS.filter(u => !/marketing/i.test(u.role)) }));
   ok('I16 no Marketing Manager on staff → the admins', p.steps[0] === 'admin' && !p.mmOk && p.say === 'For: Admins', p);
   const mi = { id: 'm1', kind: 'social_post', status: 'waiting', createdAt: '2026-12-14T15:00:00Z' }; T.apply(mi, T.plan({ kind: 'social_post' }, ctx(null)), '2026-12-14T15:00:00Z');
@@ -234,6 +234,20 @@ const roles = p => p.chain.map(c => c.role).join('>');
   ok('I19 the proposal maker and approval escalation are ON by default', row('proposal_maker') && row('approval_escalation') && onOf(row('proposal_maker')) && onOf(row('approval_escalation')), { pm: row('proposal_maker'), ae: row('approval_escalation'), keys: Object.keys(AU) });
 }
 
+/* ── K. owner 12/16 correction: ad money is an admin ✅; the Marketing Manager keeps what spends nothing ── */
+{
+  for (const k of ['mkt_ad', 'mkt_addraft', 'mkt_spend', 'mkt_experiment', 'ad_budget', 'lsa_budget']) { const q = T.plan({ kind: k, meta: { amount: 50 } }, ctx(null)); if (!(q.keep === 'ads' && !q.mmOk && !q.direct && !q.holder)) ok('K1 ' + k, false, q); }
+  ok('K1 an ad change, a paid-ad draft, a spend suggestion, an experiment, an ad / LSA budget → kept for an admin ✅ (no Marketing Manager holder)', true);
+  ok('K2 a spend is never Automatic (company or PM switch)', T.modeOf('mkt_spend', T.cfgOf({ mode: { mkt_spend: { mode: 'auto' } }, pm: { ['pm.demo' + DOM]: { mode: { mkt_spend: { mode: 'auto' } } } } }), FEB, JAN, 'pm.demo' + DOM) === 'ask' && T.modeOf('mkt_ad', T.cfgOf({ mode: { mkt_ad: { mode: 'auto' } } }), FEB, JAN) === 'ask');
+  const c = T.cleanSet({ pm: { email: 'pm.demo' + DOM, mode: { mkt_spend: 'auto' } } }, null, { name: 'Demo PM', email: 'pm.demo' + DOM }, FEB, JAN, { admin: false });
+  ok('K3 switching a spend to Automatic is refused (said why)', !(c.cfg.pm['pm.demo' + DOM] || { mode: {} }).mode.mkt_spend && /always needs an approval/.test(c.errors[0] || ''), c);
+  const sp = T.plan({ kind: 'social_post' }, ctx(null)), wk = T.plan({ kind: 'soc_week' }, ctx(null));
+  ok('K4 posts and the week\'s plan (no money) stay with the Marketing Manager', sp.level === 'marketing' && sp.mmOk && wk.level === 'marketing' && wk.mmOk, [sp, wk]);
+  const it = { id: 'k1', kind: 'mkt_ad', status: 'waiting', mmOk: true, steps: ['admin'], step: 'admin' }; T.apply(it, T.plan({ kind: 'mkt_ad' }, ctx(null)), NOW_ISO());
+  ok('K5 a card for ad money loses any Marketing Manager pass (mmOk) and waits on the admins', !it.mmOk && it.step === 'admin' && it.trust.keep === 'ads', it);
+}
+function NOW_ISO(){ return new Date(NOW).toISOString(); }
+
 /* ── G. portal.js ── */
 const esc8 = require(FN + '/approval-escalate.js');   /* installs the data-entry guard first, like production */
 const portal = require(FN + '/portal.js'), C = portal._core;
@@ -241,7 +255,7 @@ const AA = require(FN + '/_lib/autoappr.js');
 const PZ = require(FN + '/_lib/pause.js');
 const P = (o) => ({ email: o + DOM });
 const WHO = { admin: { email: 'owner.demo' + DOM, role: 'admin', name: 'Demo Owner' }, office: { email: 'office.demo' + DOM, role: 'office', name: 'Office Demo' }, pm: { email: 'pm.demo' + DOM, role: 'staff', name: 'Demo PM' },
-  apm: { email: 'apm.demo' + DOM, role: 'staff', name: 'Demo Apm' }, sup: { email: 'super.demo' + DOM, role: 'staff', name: 'Demo Super' }, pm2: { email: 'pm2.demo' + DOM, role: 'staff', name: 'Other Pm' } };
+  apm: { email: 'apm.demo' + DOM, role: 'staff', name: 'Demo Apm' }, mm: { email: 'mm.demo' + DOM, role: 'marketing', name: 'Demo Marketer', marketing: true }, sup: { email: 'super.demo' + DOM, role: 'staff', name: 'Demo Super' }, pm2: { email: 'pm2.demo' + DOM, role: 'staff', name: 'Other Pm' } };
 function seed(){
   for (const k of Object.keys(KV)) delete KV[k]; SENT.length = 0;
   set('users', USERS); set('projects', [J1, J2, J3, J4]);
@@ -252,6 +266,7 @@ const Q = () => get('gc_approval_queue') || [];
 const qi = id => Q().find(x => x.id === id);
 const act = (who, body) => C.approvalAction(body, who);
 const pmJ1 = { name: 'Demo PM', email: 'pm.demo' + DOM };
+const WHO_PM = { email: 'pm.demo' + DOM };
 const mail = (id, kind, pid, extra) => Object.assign({ id, kind, pid, jobName: 'Sample', pm: pid === 'J2' ? { name: 'Demo Owner', email: 'owner.demo' + DOM } : pid === 'J3' ? null : pmJ1, to: 'pat@sample-customer.test', subject: 'Sample', html: '<p>Sample</p>', meta: {} }, extra || {});
 {
   seed();
@@ -352,8 +367,139 @@ const mail = (id, kind, pid, extra) => Object.assign({ id, kind, pid, jobName: '
   await C.queueApproval(mail('mk1', 'social_post', '', { pm: null, channel: 'crm', to: '' }));
   x = qi('mk1');
   ok('J11 a marketing card → the Marketing Manager holds it (admin step, mmOk)', x && x.holder && x.holder.role === 'marketing' && x.mmOk === true && x.step === 'admin', x);
+  /* owner 12/16 correction: ad money → an admin ✅; the Marketing Manager may not approve it */
+  await C.queueApproval({ id: 'ad1', kind: 'mkt_ad', pid: '', jobName: '', pm: null, to: '', channel: 'crm', title: 'Ad change: budget up', subject: 'Ad change', html: '<p>Budget up $10/day</p>', mmOk: true, meta: { amount: 300 } });
+  x = qi('ad1');
+  ok('J13 an ad budget change queued with a Marketing Manager pass → the pass is dropped, it waits on the admins', x && x.status === 'waiting' && !x.mmOk && x.step === 'admin', x);
+  r = await act(WHO.mm, { op: 'approve', id: 'ad1' });
+  ok('J14 the Marketing Manager cannot approve ad money', r.status === 403 && qi('ad1').status === 'waiting', r.out);
+  r = await act(WHO.mm, { op: 'approve', id: 'mk1' });
+  ok('J15 … but he still approves a post (no money)', r.status === 200, r.out);
+  r = await act(WHO.admin, { op: 'approve', id: 'ad1' });
+  ok('J16 an admin approves the ad change', r.status === 200 && qi('ad1').status !== 'waiting', r.out);
   const src2 = fs.readFileSync(FN + '/portal-sign.js', 'utf8');
   ok('J12 portal-sign: a person\'s own send to sign is a click (the estimate maker\'s draft is not)', /clickBy:\s*body\.estin !== true/.test(src2));
+}
+/* ── M. owner 12/17: anything a person puts into the system never needs approval by that same person ── */
+{
+  const PMB = { enteredBy: 'pm.demo' + DOM };
+  const KINDS = ['co', 'change_order', 'supplier_po', 'invoice', 'estimate_send', 'proposal_send', 'sched_revision', 'sub_sched_change', 'portal_docs', 'portal_publish', 'lead_first_contact', 'expense', 'daily_log', 'field_photo', 'material_request'];
+  const bad = [];
+  for (const k of KINDS) { const q = T.plan({ kind: k, pid: 'J1', meta: Object.assign({ amount: 400 }, PMB) }, ctx(J1)); if (T.inChain(q, WHO_PM) || (q.holder && q.holder.email === 'pm.demo' + DOM) || (q.direct !== 'click' && !q.keep && !(q.steps && q.steps[0] !== 'pm'))) bad.push([k, q]); }
+  ok('M1 a PM enters a CO / PO / invoice / estimate / proposal / schedule change / files / lead / expense / daily log … → never his own card (his click)', bad.length === 0, bad);
+  let q = T.plan({ kind: 'daily_log', pid: 'J1', meta: { enteredBy: 'super.demo' + DOM } }, ctx(J1));
+  ok('M2 the super enters a daily log → the APM → PM (never himself)', !q.direct && q.holder && q.holder.role === 'apm' && !T.inChain(q, { email: 'super.demo' + DOM }), q);
+  q = T.plan({ kind: 'co', pid: 'J1', meta: { enteredBy: 'apm.demo' + DOM, amount: 900 } }, ctx(J1));
+  ok('M3 the APM enters a CO → the PM (not himself)', !q.direct && q.holder && q.holder.role === 'pm' && q.chain.length === 1, q);
+  q = T.plan({ kind: 'co', pid: 'J1', meta: { enteredBy: 'pm.demo' + DOM, amount: 12000 } }, ctx(J1));
+  ok('M4 over the $10k limit, entered by the PM → still an admin ✅', q.limit === 'over_limit' && q.steps[0] === 'admin' && !q.direct, q);
+  q = T.plan({ kind: 'co', pid: 'J2', meta: { enteredBy: 'owner.demo' + DOM, amount: 12000 } }, ctx(J2));
+  ok('M5 … unless an admin entered it (his own click)', q.direct === 'click' && q.clickBy && q.clickBy.email === 'owner.demo' + DOM, q);
+  q = T.plan({ kind: 'appt_confirm', pid: 'J1', meta: { by: 'pm.demo' + DOM, autoEmail: 'r1' } }, ctx(J1));
+  q = T.plan({ kind: 'appt_confirm', pid: 'J1', meta: { by: 'pm.demo' + DOM } }, ctx(J1));
+  ok('M6b a page automation flushed from the PM\'s browser (meta.by = him) is not entered by him → still his card', !q.direct && T.inChain(q, WHO_PM), q);
+  q = T.plan({ kind: 'appt_confirm', pid: 'J1', meta: { by: 'pm.demo' + DOM, autoEmail: 'r1' } }, ctx(J1));
+  ok('M6 an automatic e-mail from a rule the PM made is not "entered" by him → still his card', !q.direct && T.inChain(q, WHO_PM), q);
+  /* through queueApproval: the loop the owner asked for — creator = the job's PM → 0 cards for that PM */
+  seed();
+  const QK = KINDS.filter(k => k !== 'portal_publish');   /* a portal paper needs a real gate row — M1 covers its plan */
+  for (const k of QK) await C.queueApproval(mail('se_' + k, k, 'J1', { meta: Object.assign({ amount: 400 }, PMB) }));
+  const his = Q().filter(x => x && x.status === 'waiting' && (T.inChain(x, WHO_PM) || (x.holder && x.holder.email === 'pm.demo' + DOM) || x.step === 'pm'));
+  ok('M7 creator = the job\'s PM → 0 cards waiting on that PM (all ' + QK.length + ' kinds)', his.length === 0, his.map(x => [x.kind, x.step, x.holder]));
+  const se = qi('se_expense');
+  ok('M7b his own expense (money out) skips his step → the admins', se && se.step === 'admin' && se.steps.indexOf('pm') < 0, se);
+  const sc = qi('se_co');
+  ok('M8 recorded as his click (who, when) — the job history shows it', sc && sc.byClick && sc.byClick.email === 'pm.demo' + DOM && sc.status !== 'waiting', sc);
+  await C.queueApproval(mail('se_exp2', 'co', 'J1', { meta: { enteredBy: 'apm.demo' + DOM, amount: 600 } }));
+  let r = await act(WHO.apm, { op: 'approve', id: 'se_exp2', noSend: true });
+  ok('M9 the person who entered a card can never approve it (the APM\'s own CO)', r.status === 403 && qi('se_exp2').status === 'waiting', r.out);
+  r = await act(WHO.pm, { op: 'approve', id: 'se_exp2', noSend: true });
+  ok('M10 … the PM approves it', r.status === 200, r.out);
+}
+/* ── N. owner 12/17: anything a person sends by hand never makes a card (tapping Send IS the approval); approvals are for automatic
+       things, and each waiting card is also one To-Do for its approver, closed when the card is decided ── */
+{
+  seed();
+  const clk = (w) => ({ name: w.name, email: w.email });
+  const TD = () => { const v = get('gc_office_tasks'); return Array.isArray(v) ? v : []; };
+  /* the manual-send paths: the page's 📤 Send… / 📚 library Send (lien notice, closeout papers, warranty, completion certificate,
+     waivers), the estimate / contract Send, a voice portal post, and the server's click paths (CO, invoice, papers to the portal …) */
+  const manual = [
+    () => act(WHO.pm, { op: 'queue', kind: 'document', projectId: 'J1', ref: 'lien_notice_tn', subject: 'Lien Notice — Sample', html: '<p>Lien notice</p>', title: '📄 Lien Notice' }),
+    () => act(WHO.office, { op: 'queue', kind: 'document', projectId: 'J1', ref: 'closeout_cert', subject: 'Certificate of completion', html: '<p>Closeout</p>', title: '📄 Certificate of completion' }),
+    () => act(WHO.pm, { op: 'queue', kind: 'document', projectId: 'J1', ref: 'warranty', subject: 'Warranty', html: '<p>Warranty</p>' }),
+    () => act(WHO.pm, { op: 'queue', kind: 'contract', projectId: 'J1', ref: 'E1', subject: 'Your GrayCo estimate', html: '<p>Estimate</p>', title: '📤 Estimate', manual: true }),
+    () => act(WHO.pm, { op: 'queue', kind: 'progress_update', projectId: 'J1', ref: 'ins4-x', subject: 'Insurance update', html: '<p>Update</p>', manual: true }),
+    () => act(WHO.pm, { op: 'queue', kind: 'portal_post', projectId: 'J1', text: 'Roof is done', by: 'Demo PM', source: 'voice' }),
+    () => C.queueApproval(mail('mn_lien', 'lien_notice', 'J1', { clickBy: clk(WHO.pm) })),
+    () => C.queueApproval(mail('mn_waiver', 'lien_waiver', 'J1', { clickBy: clk(WHO.office) })),
+    () => C.queueApproval(mail('mn_co', 'change_order', 'J1', { clickBy: clk(WHO.pm), meta: { amount: 2500 } })),
+    () => C.queueApproval(mail('mn_inv', 'invoice', 'J1', { clickBy: clk(WHO.office) })),
+    () => C.queueApproval(mail('mn_sub', 'sub_lien_request', 'J1', { clickBy: clk(WHO.pm) })),
+    () => C.queueApproval(mail('mn_docs', 'portal_docs', 'J1', { clickBy: clk(WHO.pm) }))];
+  const res = []; for (const f of manual) { const r = await f(); res.push(r && r.out ? r.out : r); }
+  const waiting = Q().filter(x => x && x.status === 'waiting' && !x.byClick);
+  ok('N1 every manual send (' + manual.length + ' paths: lien notice, closeout, warranty text, contract, insurance update, voice post, lien papers, CO, invoice, sub waiver, portal papers) → 0 approval cards', waiting.length === 0 && Q().length >= manual.length, { waiting: waiting.map(x => [x.kind, x.trust]), res });
+  ok('N2 each one is logged as the person\'s send (who, when)', Q().every(x => x.byClick && x.byClick.email && x.byClick.at), Q().map(x => [x.kind, x.byClick]));
+  ok('N3 … and none of them made an approval To-Do', !TD().some(t => /^appr_todo_/.test(t.id)), TD().map(t => t.id));
+  await C.queueApproval(mail('mn_big', 'change_order', 'J1', { clickBy: clk(WHO.pm), meta: { amount: 12500 } }));
+  ok('N4 the one exception: a CO over the $10k limit sent by a non-admin still waits for an admin', qi('mn_big').status === 'waiting' && qi('mn_big').step === 'admin' && !qi('mn_big').byClick, qi('mn_big'));
+  await C.queueApproval(mail('mn_big2', 'change_order', 'J2', { clickBy: clk(WHO.admin), meta: { amount: 12500 } }));
+  ok('N5 … unless an admin sent it', !!qi('mn_big2').byClick && qi('mn_big2').status !== 'waiting' || (qi('mn_big2').byClick && qi('mn_big2').step !== 'admin'), qi('mn_big2'));
+  /* an automatic draft: 1 card + 1 To-Do for its approvers */
+  seed();
+  const before = SENT.length;
+  await C.queueApproval(mail('au1', 'appt_confirm', 'J1'));
+  const a = qi('au1'), td = TD().filter(t => t.id === 'appr_todo_au1');
+  ok('N6 an automatic draft → 1 card + 1 To-Do for its approvers (the APM → PM), linking to the card', a && a.status === 'waiting' && td.length === 1 && td[0].apprId === 'au1' && td[0].kind === 'appr' && td[0].assignees.includes('apm.demo' + DOM) && td[0].assignees.includes('pm.demo' + DOM) && !td[0].done, td);
+  ok('N7 no text, no e-mail for it', SENT.length === before);
+  await C.queueApproval(mail('au1', 'appt_confirm', 'J1'));
+  ok('N8 queued again → still one To-Do (no duplicate)', TD().filter(t => /au1/.test(t.id)).length === 1);
+  await C.queueApproval({ id: 'au2', kind: 'change_order', pid: 'J1', jobName: 'Sample', pm: pmJ1, to: '', channel: 'crm', subject: 'CO', html: '<p>CO</p>', meta: { amount: 15000 } });
+  const t2 = TD().find(t => t.id === 'appr_todo_au2');
+  ok('N9 an admin-step card → the To-Do is the admins\'', t2 && t2.assignees.includes('owner.demo' + DOM) && !t2.assignees.includes('pm.demo' + DOM), t2);
+  const actH = async (w, b) => { const a = await act(w, b); await C.apprAfter(b, a); return a; };   /* the handler: the decision, then apprAfter */
+  let r = await actH(WHO.pm, { op: 'approve', id: 'au1', noSend: true });
+  const t1 = TD().find(t => t.id === 'appr_todo_au1');
+  ok('N10 deciding the card closes its To-Do', r.status === 200 && t1 && t1.done === true, [r.out, t1]);
+  r = await actH(WHO.admin, { op: 'reject', id: 'au2', reason: 'demo' });
+  ok('N11 … "Don\'t approve" closes it too', TD().find(t => t.id === 'appr_todo_au2').done === true, r.out);
+}
+/* ── L. owner 12/16: marketing To-Dos → the Marketing Manager role; the admins too after 3 days (once, no texts) ── */
+{
+  seed();
+  const MMJ = require(FN + '/_lib/mm.js');
+  await C.officeTodo('mkt_nb_n1', 'Print & deliver door hangers on Sample St', 'demo');
+  await C.officeTodo('soc_ready_p1', '📲 Ready to post: Sample roof', 'demo');
+  await C.officeTodo('mkt_pay_r1', 'Pay referral partner Demo $50', 'demo');
+  await C.officeTodo('portal_x1', 'Customer portal thing', 'demo');
+  const T0 = () => { const v = get('gc_office_tasks'); return Array.isArray(v) ? v : []; };
+  const td = id => T0().find(t => t.id === id);
+  ok('L1 a marketing To-Do (door hangers, ready-to-post) is for the Marketing Manager role (forRole marketing, when)', td('mkt_nb_n1').forRole === 'marketing' && !!td('mkt_nb_n1').mmSince && td('soc_ready_p1').forRole === 'marketing', [td('mkt_nb_n1'), td('soc_ready_p1')]);
+  ok('L2 paying a referral partner (money out) and other To-Dos are not', !td('mkt_pay_r1').forRole && !td('portal_x1').forRole);
+  const mine = MMJ.myTasks(T0(), 'mm.demo' + DOM, 'marketing').map(t => t.id);
+  ok('L3 the Marketing Manager (by role) sees them in ✅ My To-Do, not the others', mine.includes('mkt_nb_n1') && mine.includes('soc_ready_p1') && !mine.includes('mkt_pay_r1') && !mine.includes('portal_x1'), mine);
+  ok('L4 by role, never by name: someone without the role does not get them', !MMJ.myTasks(T0(), 'office.demo' + DOM).some(t => t.id === 'mkt_nb_n1'));
+  ok('L5 he may tick his role\'s To-Do done', MMJ.mine(td('mkt_nb_n1'), 'mm.demo' + DOM, 'marketing') === true && MMJ.mine(td('mkt_pay_r1'), 'mm.demo' + DOM, 'marketing') === false);
+  const since = Date.parse(td('mkt_nb_n1').mmSince), before = SENT.length;
+  let sw = await C.mktTodoSweep({ now: new Date(since + 2 * 864e5).toISOString() });
+  ok('L6 open 2 days → still only his', sw.ok && sw.moved === 0 && !td('mkt_nb_n1').mmEsc, sw);
+  sw = await C.mktTodoSweep({ now: new Date(since + 3 * 864e5 + 60e3).toISOString() });
+  const e = td('mkt_nb_n1');
+  ok('L7 open 3 days → the admins see it too (mmEsc), a calm note — they can do it or give it back', sw.moved === 2 && !!e.mmEsc && /admins can do it now too/.test(e.note) && !/urgent|overdue|alert|!/i.test(e.note.split('\n').pop()), e);
+  ok('L8 no text, no e-mail', SENT.length === before);
+  const n1 = e.note;
+  sw = await C.mktTodoSweep({ now: new Date(since + 9 * 864e5).toISOString() });
+  ok('L9 once per To-Do: a later sweep adds nothing', sw.moved === 0 && td('mkt_nb_n1').note === n1, sw);
+  const lst = T0(); lst.find(t => t.id === 'soc_ready_p1').done = true; set('gc_office_tasks', JSON.stringify(lst));
+  await C.officeTodo('mkt_nb_n2', 'Hangers on Demo Ave', 'demo');
+  const l2 = T0(); l2.find(t => t.id === 'mkt_nb_n2').mmSince = new Date(since).toISOString(); set('gc_office_tasks', JSON.stringify(l2));
+  sw = await C.mktTodoSweep({ now: new Date(since + 4 * 864e5).toISOString() });
+  ok('L10 a done To-Do is left alone; a new open one moves once', sw.moved === 1 && !!td('mkt_nb_n2').mmEsc, sw);
+  const esc = fs.readFileSync(FN + '/approval-escalate.js', 'utf8');
+  ok('L11 the 15-minute run does it, behind the approval_escalation switch', /AUTO\.gate\('approval_escalation'\)\) \|\| await portal\._core\.mktTodoSweep\(/.test(esc));
+  const html = fs.readFileSync(ROOT + '/index.html', 'utf8');
+  ok('L12 the page: a marketing To-Do is hidden from the office / PMs, and from admins until the 3 days pass', /W\._gcTaskHidden = function\(t\)\{ if \(mktTodoHidden\(t\)\) return true;/.test(html) && /function mktTodoHidden\(t\)/.test(html));
 }
 /* the page copy is word for word the server copy */
 ok('H1 apprtrust-core.js (the page) is a word-for-word copy of _lib/apprtrust.js', fs.existsSync(ROOT + '/apprtrust-core.js') && fs.readFileSync(ROOT + '/apprtrust-core.js', 'utf8') === fs.readFileSync(FN + '/_lib/apprtrust.js', 'utf8'));

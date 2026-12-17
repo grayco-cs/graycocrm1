@@ -182,7 +182,7 @@ async function mmOps(op, body, who, headers){
     const posts = M._recs(doc, 'posts').filter(function(p){ return p.scheduleAt && Date.parse(p.scheduleAt) >= nowMs - 864e5 && Date.parse(p.scheduleAt) <= nowMs + 7 * 864e5; }).sort(function(a, b){ return a.scheduleAt < b.scheduleAt ? -1 : 1; });
     const drafts = M._recs(doc, 'posts').filter(function(p){ return p.status === 'draft' || p.status === 'rejected'; }).length;
     const q = ((await core().kvListRead('gc_approval_queue')) || {}).list || [];
-    return R(200, { ok: true, tasks: MM.myTasks(cur && cur.list, who.email), plan: { posts: posts.map(function(p){ return { id: p.id, title: p.title, when: p.scheduleAt, status: p.status }; }), drafts: drafts,
+    return R(200, { ok: true, tasks: MM.myTasks(cur && cur.list, who.email, who.marketing === true), plan: { posts: posts.map(function(p){ return { id: p.id, title: p.title, when: p.scheduleAt, status: p.status }; }), drafts: drafts,
       approvals: q.filter(function(x){ return x && x.status === 'waiting' && x.mmOk === true; }).length, week: M._recs(doc, 'socweeks').filter(function(w){ return w.status === 'draft' || w.status === 'rejected'; }).map(function(w){ return w.id; }) } });
   }
   if (op === 'mm_task') {
@@ -190,7 +190,7 @@ async function mmOps(op, body, who, headers){
     const r = await core().kvListUpdate('gc_office_tasks', function(l){
       if (body.add) { const label = String(body.add.label || '').trim().slice(0, 200); if (!label) return null; const t = { id: 'TM' + Date.now() + Math.floor(Math.random() * 1000), label: label, due: /^\d{4}-\d{2}-\d{2}$/.test(String(body.add.due || '')) ? body.add.due : '', done: false, addedAt: at, updatedAt: at, assignees: [email], assignee: who.name || email, personal: true, self: true, kind: 'assigned', assignedBy: email, addedBy: who.name || email };
         return { list: l.concat([t]), check: function(x){ return x.some(function(y){ return y.id === t.id; }); }, result: t.id }; }
-      const t = l.find(function(x){ return String(x.id) === id; }); if (!t || !MM.mine(t, email)) return null;
+      const t = l.find(function(x){ return String(x.id) === id; }); if (!t || !MM.mine(t, email, who.marketing === true)) return null;
       if (body.itemId) { const it = (t.items || []).find(function(i){ return String(i.id) === String(body.itemId); }); if (!it) return null; it.done = body.done === true; }
       else { t.done = body.done === true; t.doneAt = t.done ? at : ''; t.doneBy = t.done ? (who.name || email) : ''; }
       t.updatedAt = at; return { list: l, check: function(){ return true; }, result: t.id };

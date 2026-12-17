@@ -2026,10 +2026,34 @@ async function officeTodo(id, label, note, extra){
     id = s(id);
     const now = new Date().toISOString();
     const item = Object.assign({}, extra && typeof extra === 'object' ? extra : {}, { id: id, label: label, note: note, addedBy: 'Customer portal', addedAt: now, updatedAt: now, done: false });   /* patch PORTALJOBS: + kind / signupId (the To-Do's one action) */
+    if (isMktTodo(item)) { item.forRole = 'marketing'; item.mmSince = now; }   /* owner 12/16: marketing To-Dos → the Marketing Manager role (admins too after 3 days) */
     const has = function(l){ return l.some(function(t){ return s(t.id) === id; }); };
     const r = await kvListUpdate('gc_office_tasks', function(l){ return has(l) ? null : { list: l.concat([item]), check: has }; });
     return r.ok;
   } catch (e) { return false; }
+}
+
+/* owner 12/16: a marketing To-Do is the Marketing Manager role's (by role, never by name); paying a partner (mkt_pay_) is money → not his */
+function isMktTodo(t){ const id = s(t && t.id); return !!t && !/^mkt_pay_/.test(id) && (t.forRole === 'marketing' || /^(mkt_|soc_)/.test(id)); }
+const MKT_TODO_MS = 3 * 864e5;
+/* every 15 min (behind approval_escalation): an open marketing To-Do 3 days old → the admins see it too. Once per To-Do; no texts. */
+async function mktTodoSweep(opts){
+  const nowMs = opts && opts.now ? +new Date(opts.now) : Date.now(), at = new Date(nowMs).toISOString();
+  let ids = [];
+  const r = await kvListUpdate('gc_office_tasks', function(l){
+    ids = [];
+    l.forEach(function(t){
+      if (!t || t.forRole !== 'marketing' || t.done || t.completed || t.deleted || t.archived || t.mmEsc) return;
+      const since = Date.parse(s(t.mmSince || t.addedAt)); if (!isFinite(since) || nowMs < since + MKT_TODO_MS) return;
+      t.mmEsc = { at: at };
+      t.note = (s(t.note) ? s(t.note) + '\n' : '') + 'Open 3 days with the Marketing Manager. The admins can do it now too.';
+      t.updatedAt = at; ids.push(s(t.id));
+    });
+    if (!ids.length) return null;
+    const want = ids.slice();
+    return { list: l, check: function(l2){ return want.every(function(id){ return l2.some(function(z){ return z && s(z.id) === id && z.mmEsc; }); }); } };
+  });
+  return { ok: !!(r && (r.ok || !ids.length)), moved: ids.length, ids: ids };
 }
 
 /* ── patch AP2: the invoice PDF (portal + e-mail attachment), the invoice e-mail approval, GrayCo News ── */
@@ -2414,12 +2438,13 @@ async function queueApproval(o){
   if (!(Array.isArray(o.steps) && o.steps.length && o.steps.every(function(x){ return x === 'admin'; }))) { try { tp = await trustPlan(o, item); } catch (e) { try { console.log('[portal] trust plan: ' + clip(e && e.message || e, 160)); } catch (x) {} try { kvCache = null; tp = await trustPlan(o, item); } catch (e2) { tp = null; } } }
   if (tp) {
     AT().apply(item, tp, now);
-    if (tp.direct === 'click') item.byClick = { name: clip(s(o.clickBy.name), 80), email: low(o.clickBy.email), at: now };
+    if (tp.direct === 'click') { const cb = tp.clickBy || o.clickBy || {}; item.byClick = { name: clip(s(cb.name), 80), email: low(cb.email), at: now }; if (tp.clickBy) item.byClick.entered = true; }   /* owner 12/17: + the person who entered it */
     else if (tp.direct === 'auto') item.trustAuto = { at: now };
   }
   let mine = false;
   const has = function(l){ return l.some(function(x){ return s(x.id) === item.id; }); };
   const r = await kvListUpdate(AQ_KEY, function(l){ if (has(l)) return null; mine = true; return { list: l.concat([item]), check: has }; });
+  if (r.ok && mine && !(tp && tp.direct) && item.status === 'waiting') { try { await apprTodo(item); } catch (e) {} }   /* owner 12/17: one To-Do per waiting card */
   if (r.ok && mine && tp && tp.direct) {
     const by = tp.direct === 'click' ? (item.byClick.name || item.byClick.email) : 'Automatic (🤝 Trust)';
     const note = tp.direct === 'click' ? 'Sent by ' + by + ' (their own click — no approval needed)' : 'Automatic — trusted (Admin → ⚡ Automations → 🤝 Trust)';
@@ -2785,6 +2810,20 @@ function apprAlreadySay(d){
   return 'Already handled' + (d.by ? ' by ' + d.by + (d.role && d.role !== 'auto' ? ' (' + d.role + ')' : '') : '') + (d.at ? ' at ' + nsWhen(d.at) : '') + ' — ' + what + '.';
 }
 /* the escalation's copies of decided items: the office To-Do done, the notices marked closed (one write each, only when something is open) */
+/* owner 12/17: "approvals are mainly for automatic things … out into my To-Dos" — a waiting card is also ONE To-Do for whoever may
+   approve it (the job's chain, the office, the admins, or the Marketing Manager role), linking to it (kind 'appr', apprId, #appr=);
+   closed by itself when the card is decided (apprCloseCopies; apprSweep catches the rest). Never a text. */
+async function apprTodo(item){
+  if (!item || item.status !== 'waiting' || !item.id) return false;
+  const id = s(item.id), title = s(item.title) || ((s(item.kind) || '').replace(/_/g, ' ') + (item.jobName ? ' — ' + s(item.jobName) : ''));
+  const extra = { kind: 'appr', apprId: id, link: '#appr=' + encodeURIComponent(id), assignees: [] };
+  if (item.holder && item.holder.role === 'marketing') extra.forRole = 'marketing';
+  else if (item.step === 'pm') { extra.assignees = (Array.isArray(item.chain) ? item.chain : []).map(function(p){ return low(p && p.email); }).filter(Boolean); if (!extra.assignees.length && item.pmEmail) extra.assignees = [low(item.pmEmail)]; }
+  else { let d = {}; try { d = await crmData(false); } catch (e) {} extra.assignees = item.step === 'office' ? officeEmails(d) : adminEmails(d); }
+  if (!extra.forRole && !extra.assignees.length) delete extra.assignees;
+  try { const cur = await kvListRead('gc_office_tasks'); if (cur && cur.list.some(function(t){ return t && !t.done && !t.completed && (s(t.id) === 'appr_esc_' + id || s(t.apprId) === id); })) return false; } catch (e) {}
+  return officeTodo('appr_todo_' + id, '✅ Approve: ' + clip(title, 120), 'Waiting for your approval — open it in ✅ Approvals. This To-Do closes by itself when the card is decided.', extra);
+}
 async function apprCloseCopies(items){
   const done = {}; (items || []).forEach(function(x){ const d = apprDecidedInfo(x); if (d) done[s(x.id)] = d; });
   const ids = Object.keys(done); if (!ids.length) return { tasks: 0, notices: 0 };
@@ -2792,9 +2831,9 @@ async function apprCloseCopies(items){
   try {
     const r = await kvListUpdate('gc_office_tasks', function(l){
       let ch = 0;
-      l.forEach(function(t){ const m = /^appr_esc_(.+)$/.exec(s(t && t.id)); if (!m || !done[m[1]] || t.done || t.completed) return;
+      l.forEach(function(t){ const m = /^appr_(?:esc|todo)_(.+)$/.exec(s(t && t.id)); if (!m || !done[m[1]] || t.done || t.completed) return;
         const d = done[m[1]]; t.done = true; t.doneAt = now; t.doneBy = d.by || 'Approvals'; t.updatedAt = now; t.closedBy = 'approval decided'; t.note = s(t.note) + (s(t.note) ? ' ' : '') + '(' + apprAlreadySay(d) + ')'; ch++; });
-      nt = ch; return ch ? { list: l, check: function(l2){ return l2.every(function(t){ const m = /^appr_esc_(.+)$/.exec(s(t && t.id)); return !m || !done[m[1]] || t.done || t.completed; }); } } : null;
+      nt = ch; return ch ? { list: l, check: function(l2){ return l2.every(function(t){ const m = /^appr_(?:esc|todo)_(.+)$/.exec(s(t && t.id)); return !m || !done[m[1]] || t.done || t.completed; }); } } : null;
     });
     if (!r.ok) nt = 0;
   } catch (e) { nt = 0; }
@@ -3181,7 +3220,9 @@ async function approvalAction(body, who){
   }
   if (it0.status !== 'waiting' && !stale) return { status: 409, out: { ok: false, error: 'Already ' + it0.status + '.', item: it0 } };
   /* patch AP4: an item the admins left at their step for 24 hours is the office's too (whoever acts first wins) */
-  const mmOk = !admin && !!who && who.marketing === true && it0.mmOk === true && it0.step === 'admin' && (op === 'approve' || op === 'reject');   /* patch MM */
+  /* owner 12/17: the person who entered a card never approves it (someone else in the chain, the office or an admin does) */
+  if (op === 'approve' && it0.enteredBy && who && low(who.email) === low(it0.enteredBy) && s((it0.trust || {}).level) !== 'marketing') return { status: 403, out: { ok: false, selfEntry: true, error: 'You entered this one — someone else approves it.' } };
+  const mmOk = !admin && !!who && who.marketing === true && it0.mmOk === true && it0.step === 'admin' && (op === 'approve' || op === 'reject') && AT().keepReason(it0) !== 'ads';   /* patch MM; owner 12/16: ad money is never his */
   if (who && who.marketing === true && !mmOk) return { status: 403, out: { ok: false, error: 'This one needs an admin.' } };
   const office0 = mmOk || (!admin && it0.step === 'admin' && (it0.officeOk === true || escalatedOrDue(it0, Date.now())) && await isOffice(who));   /* patch SOC: officeOk (approval stage 2 / 3) */
   /* patch APOFFICE (owner 10/28): "anything a PM can approve, the office can approve too" — an item waiting at the PM step is
@@ -3481,7 +3522,7 @@ async function apprSweep(opts){
   const byId = {}; cur.list.forEach(function(x){ if (x && x.id != null) byId[s(x.id)] = x; });
   const at = new Date(nowMs).toISOString(), close = [];
   ot.list.forEach(function(t){
-    const m = /^appr_esc_(.+)$/.exec(s(t && t.id)); if (!m || t.done || t.completed) return;
+    const m = /^appr_(?:esc|todo)_(.+)$/.exec(s(t && t.id)); if (!m || t.done || t.completed) return;
     const x = byId[m[1]];
     if (!x) close.push({ id: m[1], status: 'removed', approvals: [], updatedAt: at });
     else if (x.status !== 'waiting') close.push(x);
@@ -4202,7 +4243,8 @@ async function autaiQueue(body, who){
   const pid = s(body.projectId);
   const data = await crmData(true); const p = pid && findProject(data, pid);
   if (!p) return { status: 404, out: { ok: false, retry: true, error: 'The job is not in the cloud yet.' } };
-  const q = await queueApproval({ id: qid, kind: 'portal_post', pid: pid, jobName: p.name, pm: pmOf(data, p), to: 'Customer portal — ' + (s(p.client) || 'customer'), channel: 'portal',
+  const q = await queueApproval({ clickBy: (who && !who.server && (who.email || who.name)) ? { name: s(who.name), email: s(who.email) } : undefined,   /* owner 12/17: his own (spoken) post IS the approval */
+    id: qid, kind: 'portal_post', pid: pid, jobName: p.name, pm: pmOf(data, p), to: 'Customer portal — ' + (s(p.client) || 'customer'), channel: 'portal',
     title: '📣 Portal post — ' + s(p.name), subject: 'Update on ' + s(p.name), html: textHtml(text),
     meta: { postText: text, photos: autaiRefs(body.photos), by: s(body.by) || who.name || who.email, source: s(body.source) || 'voice' } });
   return { status: q ? 200 : 502, out: { ok: !!q, id: qid, queued: !!q } };
@@ -4687,7 +4729,7 @@ async function payAppsView(data, p){
 exports._a2hs = { linkMailHtml: linkMailHtml };   /* patch A2HS: tests (the home-screen tip in the portal link e-mail) */
 exports._core = { verDocs: verDocs, docVerOf: docVerOf,   /* patch PORTALDOCS */
   starterFirst: starterFirst, pwSentence: pwSentence, withPwLine: withPwLine, firstForPid: firstForPid, seniorPm: async function(){ let d = {}; try { d = await crmData(true); } catch (e) {} return PEOPLE().seniorPm(d.users, d.gc_senior_pm); }, people: PEOPLE, JA: JA, jaAllows: jaAllows, pmByName: async function(name){ const n = s(name); if (!n) return null; let d = {}; try { d = await crmData(true); } catch (e) {} return pmOf(d, { pm: n }); }, officeTodo: officeTodo, taskListOf: taskListOf, kvListUpdate: kvListUpdate, queueApproval: queueApproval, gateScan: gateScan, gateState: gateState, gateGet: gateGet, gateAllows: gateAllows, staffLiveDoc: staffLiveDoc, gateKeyOf: gateKeyOf, gateSet: gateSet, GATE_KEY: GATE_KEY, _gateReset: function(){ GATE_LAST = null; GATE_AT = 0; }, approvalAction: approvalAction, aqMerge: aqMerge, AQ_KEY: AQ_KEY, LINK_PH: LINK_PH, notifyDocs: notifyDocs, notifyAll: notifyAll, noticeItems: noticeItems, sendLink: sendLink, settingsGet: settingsGet, warrantyOf: warrantyOf, buildView: buildView, runReminders: runReminders, stageOf: stageOf, gdocInfo: gdocInfo, ccIdOf: ccIdOf,
-  newToken: newToken, grayCoPhotos: grayCoPhotos, escalateDue: escalateDue, apprSweep: apprSweep, trustSweep: trustSweep, apprCloseCopies: apprCloseCopies, apprDecidedInfo: apprDecidedInfo, apprAlreadySay: apprAlreadySay, apprAfter: apprAfter, escalatedOrDue: escalatedOrDue, ESC_MS: ESC_MS, PORTAL_ESC_MS: PORTAL_ESC_MS, portalSide: portalSide, approvedReminder: approvedReminder, aqSend: aqSend, replyToFor: replyToFor, invoiceDoc: invoiceDoc, invoicePdf: invoicePdf, invNumber: invNumber, invCustStatus: invCustStatus,
+  newToken: newToken, grayCoPhotos: grayCoPhotos, escalateDue: escalateDue, apprSweep: apprSweep, trustSweep: trustSweep, apprTodo: apprTodo, mktTodoSweep: mktTodoSweep, isMktTodo: isMktTodo, apprCloseCopies: apprCloseCopies, apprDecidedInfo: apprDecidedInfo, apprAlreadySay: apprAlreadySay, apprAfter: apprAfter, escalatedOrDue: escalatedOrDue, ESC_MS: ESC_MS, PORTAL_ESC_MS: PORTAL_ESC_MS, portalSide: portalSide, approvedReminder: approvedReminder, aqSend: aqSend, replyToFor: replyToFor, invoiceDoc: invoiceDoc, invoicePdf: invoicePdf, invNumber: invNumber, invCustStatus: invCustStatus,
   queueInvoiceMail: queueInvoiceMail, queueNewInvoices: queueNewInvoices, invMailWanted: invMailWanted, news: function(){ return newsLib(); }, STAGES: STAGES, NOT_ACTIVE: NOT_ACTIVE, _reset: function(){ kvCache = null; photoCache.clear(); hits.clear(); GATE_LAST = null; GATE_AT = 0; } };
 Object.assign(exports._core, { docShown: docShown, staffLiveDoc: staffLiveDoc, insDocShown: insDocShown, sizeOnlyReview: sizeOnlyReview, reviewHides: reviewHides });   /* patch PORTALFIX */
 /* patch AUTAI */

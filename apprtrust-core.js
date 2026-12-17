@@ -183,11 +183,13 @@ function keepReason(x){
   if (isCo(k) || isPo(k)) return '';   /* change orders / POs: the $ limit and the job budget decide (limitCheck) */
   if (/(^|_)budgets?($|_)/.test(k) && !/ads?_?budget|lsa/.test(k) && !isMkt(k)) return 'budget';
   if (/lien|waiver/.test(k)) return 'legal';
+  /* owner 12/16 correction: any ad change that spends money (budget up, a new paid campaign, a spend) is an admin ✅, never the
+     Marketing Manager's and never automatic. He still proposes and picks; posts / plan picks (no money) stay his. */
+  if ((isMkt(k) || /ads?_?|lsa|campaign/.test(k)) && (m.spend === true || m.paid === true || m.budgetUp === true || m.newCampaign === true || Number(m.budgetDelta) > 0)) return 'ads';
   var D = deps(), r = null; try { r = D.R ? D.R.riskOf(x) : null; } catch (e) { r = null; }
   if (r && r.level === 'high') {
     var w = r.why;
     if (/payroll|pay/.test(w)) return 'payroll'; if (/money/.test(w)) return 'money_out';
-    if (isMkt(k)) return '';   /* marketing: the Marketing Manager decides ad changes / spend too (owner 12/16); money out / pay stay with the admins */
     if (/ad spend/.test(w)) return 'ads';
     if (/contract/.test(w) || /legal/.test(w)) return 'legal'; if (/price/.test(w)) return 'price'; if (/security|access/.test(w)) return 'security';
     return 'admin_only';
@@ -261,13 +263,38 @@ function modeOf(kind, cfg, nowMs, janEndMs, pmEmail){
   var m = c.mode[low(kind)]; return m && m.mode === 'auto' ? 'auto' : 'ask';
 }
 
+/* owner 12/17: "things a PM puts into the system don't need approval by the same person that entered the info". Who entered a card:
+   the click (clickBy), or the person the caller recorded as entering it (enteredBy, meta.enteredBy / enteredByEmail / createdByEmail).
+   Never meta.by: a page automation flushed from someone's browser carries his e-mail there without his having entered anything. An
+   automatic card (a rule, a schedule) is entered by no one. → { email, name, admin } | null */
+function creatorOf(o, ctx){
+  if (!o) return null;
+  var m = obj(o.meta), cb = obj(o.clickBy);
+  var em = low(cb.email) || low(obj(o.enteredBy).email || (typeof o.enteredBy === 'string' ? o.enteredBy : '')) || low(obj(m.enteredBy).email || (typeof m.enteredBy === 'string' ? m.enteredBy : ''))
+    || low(m.enteredByEmail) || low(m.createdByEmail);
+  if (!/^[^@\s]+@[^@\s]+$/.test(em)) return null;
+  var u = findUser((ctx && ctx.users) || [], em);
+  return { email: em, name: s(cb.name) || s(u && u.name) || em, admin: !!(u && activeU(u) && /^(admin|owner)\b/i.test(s(u.role))) };
+}
 /* ── the plan for one new card ── o: the queueApproval input (+ clickBy); ctx: { job, lead, users, cfg, nowMs, janEndMs } */
 function plan(o, ctx){
   ctx = ctx || {}; var cfg = cfgOf(ctx.cfg), job = ctx.job || null, k = low(o && o.kind);
   var out = { kind: k, keep: keepReason(o), limit: '', direct: '', level: '', steps: null, chain: [], holder: null, say: '', why: '' };
-  if (out.keep) { out.why = KEEP_L[out.keep] || out.keep; return out; }
+  var cr = creatorOf(o, ctx); if (cr) out.creator = cr.email;
+  /* owner 12/17: "if I manually send any document it doesn't have to be approved" — tapping Send IS the approval, legal papers too
+     (lien notice, waivers, contracts). Still a card after a click: own-lead claims, budgets, pay, money out, access, price, ad money, go-live. */
+  if (out.keep === 'legal' && o && o.clickBy && (s(o.clickBy.email) || s(o.clickBy.name))) out.keep = '';
+  if (out.keep) {
+    out.why = KEEP_L[out.keep] || out.keep;
+    if (cr) { var pk = chainFor('pm', o, ctx).filter(function(x){ return x.role === 'pm'; })[0]; if (pk && pk.email === cr.email) out.skipPm = true; }   /* owner 12/17: the PM entered it → not at his step */
+    return out;
+  }
   out.limit = limitCheck(o, job, cfg);
-  if (out.limit === 'over_limit' || out.limit === 'over_budget') { out.level = 'admin'; out.steps = ['admin']; out.why = LIMIT_L[out.limit]; return out; }
+  if (out.limit === 'over_limit' || out.limit === 'over_budget') {
+    out.level = 'admin'; out.steps = ['admin']; out.why = LIMIT_L[out.limit];
+    if (cr && cr.admin) { out.direct = 'click'; out.clickBy = { name: cr.name, email: cr.email }; out.why = 'entered by an admin — no approval needed'; }   /* owner 12/17 */
+    return out;
+  }
   var level = levelOf(o, cfg); if (out.limit === 'field_over') level = 'pm';
   /* an estimate / proposal / contract: the estimator while bidding, the PM once the job is sold */
   if (level === 'estimator' && job && /^(proposal_send|estimate_send|contract|sign_contract)$/.test(k) && /active|progress|scheduled|signed|sold|production|complete/i.test(s(job.status)) && !/bid|lead|estimat|pipeline/i.test(s(job.status))) level = 'pm';
@@ -280,9 +307,20 @@ function plan(o, ctx){
   out.officeMay = !!(pmSet && pmSet.office); out.adminMay = !!(pmSet && pmSet.admin);
   if (level === 'admin') { out.steps = ['admin']; return out; }
   if (level === 'marketing') { out.chain = chainFor('marketing', o, ctx); out.steps = ['admin']; out.mmOk = out.chain.length > 0; out.holder = out.chain[0] || null; out.say = out.chain.length ? 'For: Marketing Manager → admins (after 3 days)' : 'For: Admins'; return out; }
-  if (level === 'office') { out.steps = ['office']; out.say = 'For: Office → admins'; return out; }
+  /* a marketing-stage card the caller marked (officeOk / mmOk: the office or the Marketing Manager may approve it at the admin step) */
+  var stageOk = o && (o.officeOk === true || o.mmOk === true);
+  if (level === 'office') { if (stageOk) { out.steps = ['admin']; if (o.mmOk === true) out.mmOk = true; out.say = 'For: Office → admins'; return out; } out.steps = ['office']; out.say = 'For: Office → admins'; return out; }
   out.chain = chainFor(level, o, ctx);
-  if (!out.chain.length) { out.steps = ['office']; out.say = 'For: Office → admins (no one on the job)'; return out; }
+  /* owner 12/17: the person who entered it is never its approver — he and anyone below him in the chain drop out; if no one is left,
+     it is his own click (no card) */
+  if (cr && !out.direct) {
+    var ci = -1; out.chain.forEach(function(p, i){ if (p.email && p.email === cr.email) ci = i; });
+    if (ci >= 0) {
+      out.chain = out.chain.slice(ci + 1);
+      if (!out.chain.length) { out.direct = 'click'; out.clickBy = { name: cr.name, email: cr.email }; out.why = 'entered by ' + cr.name + ' — no approval by the same person'; out.steps = ['pm']; out.say = ''; return out; }
+    }
+  }
+  if (!out.chain.length) { if (stageOk) { out.steps = ['admin']; if (o.mmOk === true) out.mmOk = true; out.say = 'For: Office / Marketing Manager → admins'; return out; } out.steps = ['office']; out.say = 'For: Office → admins (no one on the job)'; return out; }
   out.steps = ['pm']; out.holder = out.chain[0]; out.say = chainSay(out.chain);
   return out;
 }
@@ -290,6 +328,9 @@ function plan(o, ctx){
 function apply(item, p, nowIso){
   if (!item || !p) return item;
   item.trust = { level: p.level, keep: p.keep, limit: p.limit, direct: p.direct, why: p.why };
+  if (p.creator) item.enteredBy = p.creator;   /* owner 12/17: never this person's approval */
+  if (p.keep === 'ads') { delete item.mmOk; item.steps = ['admin']; item.step = 'admin'; if (!item.adminSince) item.adminSince = nowIso; }   /* ad money: admins only */
+  if (p.keep && p.skipPm && Array.isArray(item.steps) && item.steps.indexOf('pm') >= 0) { var rest = item.steps.filter(function(x){ return x !== 'pm'; }); item.steps = rest.length ? rest : ['admin']; item.step = item.steps[0]; if (item.step === 'admin' && !item.adminSince) item.adminSince = nowIso; }
   if (p.keep || !p.steps) return item;
   item.steps = p.steps.slice(); item.step = item.steps[0];
   if (p.officeMay) item.officeMay = true; else delete item.officeMay;
@@ -369,7 +410,7 @@ function rows(list, cfg, nowMs, janEndMs, pmEmail){
 }
 
 return { KEY: KEY, LIMITS: LIMITS, LEVELS: LEVELS, LEVEL_L: LEVEL_L, ROLE_L: ROLE_L, CATALOG: CATALOG, KEEP_L: KEEP_L, LIMIT_L: LIMIT_L, def: def, audOf: audOf, cfgOf: cfgOf, cleanSet: cleanSet,
-  keepReason: keepReason, isCo: isCo, isPo: isPo, amountOf: amountOf, overBudget: overBudget, limitCheck: limitCheck, levelOf: levelOf, chainFor: chainFor, chainSay: chainSay, inChain: inChain, holderIs: holderIs,
+  keepReason: keepReason, creatorOf: creatorOf, isCo: isCo, isPo: isPo, amountOf: amountOf, overBudget: overBudget, limitCheck: limitCheck, levelOf: levelOf, chainFor: chainFor, chainSay: chainSay, inChain: inChain, holderIs: holderIs,
   testingLocked: testingLocked, modeOf: modeOf, plan: plan, apply: apply, endOfDay: endOfDay, businessDayAfter: businessDayAfter, dueOf: dueOf, escalate: escalate, sweep: sweep,
   isMkt: isMkt, outcome: outcome, stats: stats, suggest: suggest, statLine: statLine, rows: rows, atCentral: atCentral };
 });
