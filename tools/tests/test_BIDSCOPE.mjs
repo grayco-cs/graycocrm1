@@ -20,6 +20,9 @@ Object.assign(process.env, { RESEND_API_KEY: 're-test', SUPABASE_URL: 'https://s
 const PAX = req(FN + '/portal-access.js');   /* loaded before the fake fetch below (each function file wraps fetch when it loads) */
 const H = req(FN + '/bid-hub.js')._test, SP = req(FN + '/subportal.js')._hub, L = req(FN + '/bid-inbox.js')._lib, T = req(FN + '/bid-inbox.js')._test, PA = req(FN + '/_lib/pause.js');
 const ROWS = new Map(), KV = {}, MAILS = []; let PAUSED = false;
+/* BIDPATH: part A is about the award e-mail itself — pin the sub-mail clock to 10:00 AM Central so the 6 PM – 7 AM hold (INVITEHOLD,
+   tested on its own in A2b) does not make this test depend on the hour it runs */
+{ const SN = req(FN + '/_lib/subnotify.js'), d0 = new Date(), ymd = d0.toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); const T10 = Date.parse(ymd + 'T16:00:00Z'); const t0 = Date.now(); SN._D.now = () => T10 + (Date.now() - t0); }
 const row = (c, d) => ({ collection: c, id: d.id, job_id: c === 'jobs' ? d.id : d.jobId, user_id: d.userId || (c === 'users' ? d.id : ''), email: d.email || '', data: d });
 const put = (c, d) => ROWS.set(c + '/' + d.id, row(c, d));
 put('jobs', { id: 'J1', title: 'Maple Street Clinic', address: '100 Maple St', status: 'open', visibility: 'private', log: [] });
