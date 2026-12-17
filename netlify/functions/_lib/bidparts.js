@@ -184,7 +184,7 @@ function subView(rec, kind){
 
 /* ── MANUAL (off-portal) bids and quotes ── */
 const VIA = ['email', 'paper', 'phone', 'text', 'in person'];
-const TRADES = ['Plumbing', 'HVAC', 'Electrical', 'Roofing', 'Framing', 'Drywall', 'Painting', 'Flooring', 'Concrete', 'Masonry', 'Siding', 'Windows & doors', 'Insulation', 'Cabinets & countertops', 'Tile', 'Landscaping', 'Site work', 'Demolition', 'Fire protection', 'Low voltage', 'Other'];
+const TRADES = ['Plumbing', 'HVAC', 'Electrical', 'Roofing', 'Framing', 'Drywall', 'Painting', 'Flooring', 'Concrete', 'Masonry', 'Siding', 'Windows & doors', 'Insulation', 'Cabinets & countertops', 'Tile', 'Landscaping', 'Site work', 'Demolition', 'Fire protection', 'Low voltage', 'Metal stairs', 'Other'];   /* patch METALSTAIRS */
 function day10(v){ const m = /^(\d{4}-\d{2}-\d{2})/.exec(s(v)); return m ? m[1] : ''; }
 function manualLines(v){
   return arr(v).slice(0, 100).map(function(l, i){
