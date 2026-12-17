@@ -24,7 +24,7 @@ function when(iso){ var t = Date.parse(iso || ''); if (!t) return ''; try { retu
    switch-on asks first and says how many items are waiting: the page counts the draws itself; otherwise the last
    "would have done N" the automation recorded while it was OFF */
 var STATE = { job_stages: 'draw invoices / stage steps', legacy_progress_billing: 'progress draws', progress_autodraw: 'draw invoices', appt_confirmations: 'appointment messages', bid_result_emails: 'bid-result e-mails to GCs',
-  auto_100: 'jobs set to 100 %', closeout_autopilot: 'job closeouts', mailed_invoice_booking: 'e-mailed invoices / receipts', ms_tax_add: 'Mississippi estimates', lead_auto_assign: 'held leads', companycam_new_jobs: 'new CompanyCam projects' };
+  auto_100: 'jobs set to 100 %', closeout_autopilot: 'job closeouts', mailed_invoice_booking: 'e-mailed invoices / receipts', ms_tax_add: 'Mississippi estimates', lead_auto_assign: 'held leads', lead_auto48: 'unclaimed leads (48 h)', companycam_new_jobs: 'new CompanyCam projects' };
 function drawsWaiting(){
   try {
     if (typeof W._gcDrawMilestones !== 'function' || typeof W._gcClientInvoiced !== 'function') return null;

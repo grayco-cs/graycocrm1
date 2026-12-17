@@ -600,6 +600,13 @@
   status = 200
   force = true
 
+# patch PORTALLANG: portal.html loads portal-i18n.js (the portal's languages: the picker, the dictionary) — before the catch-all below
+[[redirects]]
+  from = "https://portal.grayco-cs.com/portal-i18n.js"
+  to = "/portal-i18n.js"
+  status = 200
+  force = true
+
 # patch PORTALWELCOME: portal.html loads portal-welcome.js ("👋 Welcome to your GrayCo portal") — before the catch-all below
 [[redirects]]
   from = "https://portal.grayco-cs.com/portal-welcome.js"
