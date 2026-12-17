@@ -194,7 +194,7 @@ function take(rows){
   rows.forEach(function(r){
     if (!r || !r.kind || r.id == null) return;
     var x = { k: recKey(r.kind, s(r.id)), kind: r.kind, id: s(r.id), data: r.data, rev: +r.rev || 0, deleted: !!r.deleted, cold: !!r.archived && !R.coldKinds[r.kind], pid: s(r.pid) };
-    var old = R.recs[x.k]; if (old && old.rev > x.rev) return;
+    var old = R.recs[x.k]; if (old && old.rev >= x.rev) { if (x.rev > R.cursor) R.cursor = x.rev; return; }   /* our own save coming back, or older */
     R.recs[x.k] = x; put.push(x); changed[x.kind] = 1;
     if (x.rev > R.cursor) R.cursor = x.rev;
   });
@@ -204,13 +204,33 @@ var SEL = 'select=kind,id,data,rev,deleted,archived,pid';
 async function fetchChanges(){
   var t0 = Date.now(), kinds = {}, n = 0, first = !R.cursor;
   for (var page = 0; page < 500; page++) {
-    var q = 'gc_rec?' + SEL + '&rev=gt.' + R.cursor + '&order=rev.asc&limit=1000' + (first ? '&archived=eq.false&deleted=eq.false' : '');
-    var r = await rget(q); stats.recFetches++;
-    if (!r || !r.ok || !Array.isArray(r.body)) { if (r && r.status) oops('fetch', 'HTTP ' + r.status); break; }
-    stats.recBytesIn += r.got; stats.recRows += r.body.length; n += r.body.length;
+    var r, full = 0;
+    if (first) {
+      r = await rget('gc_rec?' + SEL + '&rev=gt.' + R.cursor + '&order=rev.asc&limit=1000&archived=eq.false&deleted=eq.false'); stats.recFetches++;
+      if (!r || !r.ok || !Array.isArray(r.body)) { if (r && r.status) oops('fetch', 'HTTP ' + r.status); break; }
+      stats.recBytesIn += r.got; full = r.body.length;
+    } else {
+      /* later syncs: first only (kind, id, rev) — the rows this device saved itself are already here at that rev — then the
+         bodies of the others (a row changed again in between has a newer rev and comes next time) */
+      r = await rget('gc_rec?select=kind,id,rev&rev=gt.' + R.cursor + '&order=rev.asc&limit=1000'); stats.recFetches++;
+      if (!r || !r.ok || !Array.isArray(r.body)) { if (r && r.status) oops('fetch', 'HTTP ' + r.status); break; }
+      stats.recBytesIn += r.got; full = r.body.length;
+      var need = [], top = R.cursor;
+      r.body.forEach(function(x){ var rv = +x.rev || 0; if (rv > top) top = rv; var o = R.recs[recKey(x.kind, s(x.id))]; if (!o || o.rev < rv) need.push(rv); });
+      var bodies = [];
+      for (var i = 0; i < need.length; i += 150) {
+        var b = await rget('gc_rec?' + SEL + '&rev=in.(' + need.slice(i, i + 150).join(',') + ')'); stats.recFetches++;
+        if (!b || !b.ok || !Array.isArray(b.body)) { bodies = null; break; }
+        stats.recBytesIn += b.got; bodies = bodies.concat(b.body);
+      }
+      if (!bodies) break;   /* try again next time from the same cursor */
+      r = { body: bodies }; stats.ownSkipped = (stats.ownSkipped || 0) + (full - need.length);
+      if (top > R.cursor) R.cursor = top;
+    }
+    stats.recRows += r.body.length; n += r.body.length;
     var t = take(r.body); t.kinds.forEach(function(k){ kinds[k] = 1; });
     await idbPutMany(t.put);
-    if (r.body.length < 1000) break;
+    if (full < 1000) break;
   }
   await metaPut('cursor', R.cursor);
   stats.syncMs = Date.now() - t0;
@@ -277,7 +297,7 @@ async function start(){
   var t0 = Date.now();
   try {
     var meta = await idbAll('meta'), mm = {}; meta.forEach(function(x){ mm[x.k] = x.v; });
-    if (mm.who && mm.who !== who) { await metaClear(); mm = {}; }   /* another person signed in on this device: start clean */
+    if (mm.who && mm.who !== who) { await metaClear(); mm = {}; try { localStorage.removeItem(LS_HAVE); } catch (e) {} }   /* another person signed in on this device: start clean */
     await metaPut('who', who); R.who = who;
     var rows = await idbAll('rec');
     rows.forEach(function(x){ R.recs[x.k] = x; if (x.rev > R.cursor) R.cursor = x.rev; });
@@ -287,8 +307,9 @@ async function start(){
     R.ready = true;
     await sync('start');
     if (!rows.length) stats.firstApplyMs = Date.now() - t0;
+    if (R.cursor > 0) { try { localStorage.setItem(LS_HAVE, who); } catch (e) {} }
     subscribe();
-  } catch (e) { oops('start', e); R.started = false; }
+  } catch (e) { oops('start', e); R.started = false; R.ready = false; try { localStorage.removeItem(LS_HAVE); } catch (e2) {} }
 }
 
 /* ── stage 2c: saving records ── */
@@ -364,7 +385,7 @@ async function push(key, value){
   if (!anyOn()) return false;
   stats.pushes++;
   try {
-    if (on('gc_rec_write') && on('gc_rec_read') && R.started && C.kindOfKey(key)) {
+    if (on('gc_rec_write') && on('gc_rec_read') && (R.started || haveStore()) && C.kindOfKey(key)) {
       if (!R.ready) return true;   /* the record store is opening: these lists are saved through it in a moment, never whole */
       return await recPush(key, value);
     }
@@ -387,7 +408,12 @@ function echo(key, value){
   if (!Array.isArray(value) || !same(key, value)) return false;
   seen(key, value); stats.echoes = (stats.echoes || 0) + 1; return true;
 }
-function pullSkip(key){ return on('gc_rec_read') && R.ready && !!C.kindOfKey(key); }
+/* the record lists come from gc_rec, not whole from gc_kv: once the store is open, or (on a re-open) as soon as this
+   device has filled the store for this person before — its lists are on the disk already and the store tops them up */
+var LS_HAVE = 'gc_rec_have';
+function haveStore(){ try { var w = me(); return !!w && localStorage.getItem(LS_HAVE) === w; } catch (e) { return false; } }
+function baseKey(key){ return s(key).replace(/__(chunk\d+|manifest)$/, ''); }   /* a chunked list's pieces count as the list */
+function pullSkip(key){ return on('gc_rec_read') && !!C.kindOfKey(baseKey(key)) && (R.ready || haveStore()); }
 function realtimeTable(){ return on('gc_ping_on') ? 'gc_kv_ping' : 'gc_kv'; }
 
 /* ── admin: very long lists draw only what is on the screen ── */
