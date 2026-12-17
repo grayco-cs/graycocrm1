@@ -100,7 +100,7 @@ function openLead(it, c){
   if (!it || !it.id || it.stub || it.mergedInto) return false;
   const l = merged(it), W = LW();
   if (W.assignee(it) || W.closed(l)) return false;
-  if (LH().isAutoHold(it.hold)) return false;   /* the lead estimator's own 5 PM clock has it */
+  /* patch NOAUTO2: no lead is the lead estimator's by the clock any more — an old stored autoEst hold waits in the queue like the rest */
   const k = W.kindOf(l); if (!(k === 'bid' || W.isCustomer(l))) return false;
   if (c && (W.assignee(c) || W.closed(Object.assign({}, obj(c.leadExtra), c)) || c.deleted || c._deleted)) return false;
   return true;
@@ -161,6 +161,7 @@ function claimIn(list, id, who, kind, now, crm){
   if (have) return { ok: false, taken: s(have), error: 'Already taken — ' + s(have) + ' has it.' };
   if (!obj(x.lq).queuedAt) return { ok: false, error: 'That lead is not in 🙋 Unclaimed leads.' };
   if (!openLead(x, c)) return { ok: false, error: 'That lead is closed.' };
+  if (kind === 'estimator' && !LW().isBid(merged(x))) return { ok: false, error: 'Estimator only does commercial — a PM or an admin takes this residential lead.' };   /* patch NOAUTO2: the Estimator role is commercial only (an admin may still give it: giveIn) */
   Object.assign(x, asgFields(x, who, fieldFor(x, kind), TAKE_HOW, now)); x.rev = (x.rev || 1) + 1; x.updatedAt = iso(now);
   return { ok: true, item: JSON.parse(JSON.stringify(x)) };
 }

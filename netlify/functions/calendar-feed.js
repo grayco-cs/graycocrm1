@@ -71,17 +71,21 @@ async function gcStaffAuth(event){
 // Subscribe URL: https://graycocrm1.netlify.app/.netlify/functions/calendar-feed?who=NAME
 // Pulls live schedule from Supabase, filters by person, returns iCalendar format.
 
-async function getSchedule(){
+async function getKv(){
+  /* patch PREBIDCAL: the schedule + the lead list + the staff list in one read (the pre-bids of open leads are worked out from the leads) */
   try {
     const url = process.env.SUPABASE_URL;
     const key = process.env.SUPABASE_SERVICE_KEY;
-    if(!url || !key) return [];
-    const q = url.replace(/\/$/,'') + '/rest/v1/gc_kv?key=eq.schedule&select=value';
+    if(!url || !key) return { schedule: [], leads: [], users: [] };
+    const q = url.replace(/\/$/,'') + '/rest/v1/gc_kv?key=in.(schedule,leads,users)&select=key,value';
     const resp = await fetch(q, { headers: { apikey: key, Authorization: 'Bearer '+key } });
-    if(!resp.ok) return [];
-    const rows = await resp.json();
-    return require('./_lib/schedvis.js').visible((rows[0] && rows[0].value) || []);   /* patch SCHEDPICK: no template suggestions / hidden duplicate bookends in the phone calendar */
-  } catch(e){ return []; }
+    if(!resp.ok) return { schedule: [], leads: [], users: [] };
+    const rows = await resp.json(), o = {};
+    (Array.isArray(rows) ? rows : []).forEach(function(r){ if (r && r.key) o[r.key] = r.value; });
+    const list = function(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } } if (v && !Array.isArray(v) && Array.isArray(v.v)) v = v.v; return Array.isArray(v) ? v : []; };
+    return { schedule: require('./_lib/schedvis.js').visible(list(o.schedule)),   /* patch SCHEDPICK: no template suggestions / hidden duplicate bookends in the phone calendar */
+      leads: list(o.leads), users: list(o.users) };
+  } catch(e){ return { schedule: [], leads: [], users: [] }; }
 }
 
 function pad(n){ return String(n).padStart(2,'0'); }
@@ -139,7 +143,7 @@ exports.handler = async function(event){
     return { statusCode: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
       body: 'This calendar link is not valid any more. Open the GrayCo CRM, sign in, and copy your new link from the \uD83D\uDCC5 Schedule to Phone button.' };
   }
-  const sched = await getSchedule();
+  const kv = await getKv(), sched = kv.schedule;
 
   let items = Array.isArray(sched) ? sched : [];
   items = items.filter(function(it){ return it && it.deleted !== true && it.archived !== true; });   /* P10SCHED: an archived row (e.g. an owner pre-bid below Priority 10) is not on the phone calendar */
@@ -153,6 +157,9 @@ exports.handler = async function(event){
       return a.indexOf(who)>-1 || b.indexOf(who)>-1 || sf.indexOf(who)>-1 || v.indexOf(who)>-1;
     });
   }
+
+  /* patch PREBIDCAL: the pre-bid / site walk of every open bid lead (derived, never saved; not twice next to a real entry) */
+  try { items = items.concat(require('./_lib/prebidcal.js').events({ leads: kv.leads, users: kv.users, have: items, who: who })); } catch(e){}
 
   let ics = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//GrayCo//CRM Schedule//EN\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\nX-WR-CALNAME:GrayCo Schedule'+(who?(' - '+who):'')+'\r\n';
 

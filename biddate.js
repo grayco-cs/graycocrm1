@@ -112,10 +112,10 @@ function leadMsgsHtml(l){
   return '<section class="px-sec gclm" data-gclm="' + esc(l.id) + '"><h4>💬 Messages on this lead (' + list.length + ')</h4>' + list.slice(-12).map(rowHtml).join('') + '</section>';
 }
 function leadName(l){ return s(l.name || l.title || l.contactName) || 'Lead'; }
-function leadThreadsHtml(){
+function leadThreadsHtml(keep){   /* patch MSGCLEAR: keep(lead, msgs) → only the leads this person may see (Owner 1: all) */
   var by = {}, order = [];
   msgs().forEach(function(m){ if (!m || !m.id || m.deleted) return; var id = leadOf(m); if (!id) return; if (!by[id]) { by[id] = []; order.push(id); } by[id].push(m); });
-  var L = leadIndex(); order = order.filter(function(id){ return !!L[id]; });
+  var L = leadIndex(); order = order.filter(function(id){ if (!L[id]) return false; if (typeof keep !== 'function') return true; try { return !!keep(L[id], by[id]); } catch (e) { return false; } });
   if (!order.length) return '';
   css();
   order.sort(function(a, b){ var la = by[a].map(function(m){ return s(m.at); }).sort().pop() || '', lb = by[b].map(function(m){ return s(m.at); }).sort().pop() || ''; return lb.localeCompare(la); });
