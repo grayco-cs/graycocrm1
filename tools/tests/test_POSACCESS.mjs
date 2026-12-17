@@ -165,7 +165,7 @@ const outside = HTML.replace(/<script id="gc-patch-posaccess">[\s\S]*?<\/script>
 ok(!/\bGC\.(can|caps|position|scope|isOwnerTier)\s*\(/.test(outside) && !/_gcPos\b|__GC_POSCORE__/.test(outside), 'no other code calls GC.can / _gcPos (only the known readers: MYSCOPE, SUBPRICE, BIDFORM, SUBTRADES)');
 const users = fs.readdirSync(WT + '/netlify/functions').filter(n => /\.js$/.test(n)).filter(n => /_lib\/access\.js|positions-core/.test(fs.readFileSync(WT + '/netlify/functions/' + n, 'utf8')));
 /* later phases moved these functions onto access.js staff() (the position-aware sign-in check): owner-weekly, site-edit, store-prices */
-const KNOWN_ACCESS = ['positions.js', 'owner-weekly.js', 'site-edit.js', 'store-prices.js'];
+const KNOWN_ACCESS = ['positions.js', 'owner-weekly.js', 'site-edit.js', 'store-prices.js', 'photo-share.js'];   /* + photo-share (patch PHOTOSHARE: staff() gates making / turning off share links) */
 ok(users.filter(n => !KNOWN_ACCESS.includes(n)).length === 0, 'no other Netlify function requires access.js — only positions.js (POSTEAM, Phase 4) and the known later users (owner-weekly, site-edit, store-prices)', users);
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

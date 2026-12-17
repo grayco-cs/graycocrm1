@@ -3687,8 +3687,29 @@ async function myWork(profile){
         address: s(p.address || p.jobAddress), po: s(p.autoPO || p.po),
         trade: s(x.trade), status: s(x.status) || 'Bidding', scope: s(x.scope).slice(0, 4000), amount: money(x.bidAmt),
         start: ymd(x.startDate), end: ymd(x.endDate), pm: pmOf(p), jobStatus: s(p.status || p.stage) });
+      if (x.photoShare && typeof x.photoShare === 'object' && !s(x.photoShare.revokedAt)) jobs[jobs.length - 1]._ps = x.photoShare;   /* patch PHOTOSHARE */
     });
   });
+  /* patch PHOTOSHARE (owner 12/17): a job awarded from 📷 Photos ("🏗 Award to a sub") carries the photos + notes GrayCo picked — the photos
+     through the sub view's own rule + signer (sub-photos.js: not "Hidden from subs", signed links that run out in 1 hour), the notes cleaned
+     again here (_lib/photoshare.js: never a price, an e-mail, the customer's name or the carrier). ↩ Take back archives the row → gone. */
+  if (jobs.some(function(j){ return j._ps; })) {
+    try {
+      const PS = require('./_lib/photoshare.js'), SPH = require('./sub-photos.js')._core;
+      const pk = await kvRead(['gc_photos']), recs = arr(pk.gc_photos), byId = {}; recs.forEach(function(r){ if (r && r.id) byId[s(r.id)] = r; });
+      for (const j of jobs) {
+        const ps = j._ps; delete j._ps; if (!ps) continue;
+        const p = projById[j.pid]; if (!p) continue;
+        const want = {}; (Array.isArray(ps.photoIds) ? ps.photoIds : []).forEach(function(id, i){ want[s(id)] = i + 1; });
+        let list = []; try { list = await SPH.jobPhotos(Object.assign({}, data, { gc_photos: recs }), p, 'sub', null); } catch (e) { list = []; }
+        const photos = list.filter(function(x){ return want[s(x.id)] && (/^cc_/.test(s(x.id)) || PS.photoOk(byId[s(x.id)], p.id)); })
+          .sort(function(a, b){ return want[s(a.id)] - want[s(b.id)]; }).map(function(x){ return { t: x.t, f: x.f, at: s(x.at), tag: s(x.tag) }; });
+        const notes = arr(ps.notes).map(function(n){ const t = PS.safeNote(n && n.text, p); return t ? { label: s(n.label).slice(0, 40), text: t } : null; }).filter(Boolean);
+        j.shared = { via: 'photos', at: ymd(ps.at), place: PS.place(p), photos: photos, notes: notes };
+        j.job = PS.title(p);   /* patch SUBNOCUST rule: the job by its address + scope, never the customer's name */
+      }
+    } catch (e) { jobs.forEach(function(j){ delete j._ps; }); }
+  }
   try {   /* patch INSPECT2: each job's inspections that touch this sub's trade (all when no trade) — date, time, type, status only */
     const IN2 = require('./_lib/inspect2.js'), ist = (await kvRead([IN2.KEY]))[IN2.KEY], tday = new Date(Date.now()).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
     jobs.forEach(function(j){ const p = projById[j.pid]; j.inspections = p ? IN2.subView(ist, p, j.trade || s(crm.trade || crm.cat), tday) : []; });
@@ -5183,6 +5204,7 @@ exports.handler = async function (event) {
 exports._errlog = { serverError, clientError, ceLog };   /* patch ERRDIGEST: bid-hub.js logs its own 5xx through the same path */
 exports._plandl = { fileUrl: fileUrl, plansZip: plansZip, zipBuild: zipBuild, probeFile: probeFile };   /* patch PLANDL: tests */
 exports._docver = { myWork: function(pr){ return myWork(pr); } };   /* patch PORTALDOCS: tests */
+exports._photoshare = { fresh: function(){ kvCache = null; } };   /* patch PHOTOSHARE: tests (the CRM records are re-read on the next call) */
 exports._pwtext = pwTextLib;   /* patch BIDPATH PWTEXT (tests) */
 exports._msgwho = { planReqContacts: function(j){ return planReqContacts(j); }, nrJob: function(c){ return nrJob(c); }, route: function(k, c){ return nrRoute(k, c, { noPrefs: true }); } };   /* patch BIDPATH MSGWHO (tests) */
 exports._sv = { svUnconfirmed, svConfirm, svResend, SV_MSG, svConfirmCode, svUrl };   /* patch SUBREACCT: + svUrl */   /* + patch LATECODE */   /* SIGNUPVERIFY: portal-access / sub-accounts / tests */

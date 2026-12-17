@@ -131,6 +131,7 @@ function putOnJob(pid, sb, o){
     r.status = 'Awarded'; if (!s(r.subId)) r.subId = s(sb.id); if (s(o.trade)) r.trade = s(o.trade);
     if (o.amount != null && o.amount !== '' && isFinite(+o.amount) && +o.amount > 0) r.bidAmt = String(+o.amount);
     r.award = { key: s(o.key), jobId: s(o.jobId), from: o.from || 'bid', auto: !!o.auto, at: nowIso(), by: me() };
+    if (o.extra && typeof o.extra === 'object') Object.assign(r, o.extra);   /* patch PHOTOSHARE: awarded from 📷 Photos (awardVia, photoShare) */
     q.subs[i] = r; rowId = s(r.id);
   }).then(function(ok){
     if (!ok) return null;

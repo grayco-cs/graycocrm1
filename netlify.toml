@@ -305,6 +305,14 @@
   status = 200
   force = true
 
+# patch PHOTOSHARE (owner 12/17): a job's 📷 Photos → "📱 Share link" — crm.grayco-cs.com/ps/<code> is the view-only page
+# (netlify/functions/photo-share.js: the picked photos + notes, no prices, no customer name / e-mail; runs out, can be turned off).
+[[redirects]]
+  from = "/ps/:code"
+  to = "/.netlify/functions/photo-share?t=:code"
+  status = 200
+  force = true
+
 # ── audit C: internal files are not public ───────────────────────────────────
 # publish = "." serves every file in the repository. The setup notes and SQL in docs/ (staff e-mails, the
 # Supabase project, how the security works) and the company W-9 (the EIN) were open to anyone at

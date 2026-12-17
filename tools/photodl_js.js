@@ -111,6 +111,7 @@ function dlActionBar(){
   return '<div class="dl-act" role="region" aria-label="Download selected"><span class="dl-n"><b>' + n + '</b> selected</span>' +
     '<button class="dl-b pri" data-a="dlsegdl"' + (n ? '' : ' disabled') + '>⬇ Download selected (' + n + ')</button>' +
     (n && n <= DL_SHARE_MAX && dlPhone() ? '<button class="dl-b dl-sv" data-a="dlsegshare">Save to Photos</button>' : '') +
+    (n && window._gcPhotoShare ? window._gcPhotoShare.barHtml(n) : '') +   /* patch PHOTOSHARE */
     '<button class="dl-b dl-x" data-a="dlexit" aria-label="Cancel selection">✕</button></div>';
 }
 function dlPaint(){

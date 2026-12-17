@@ -52,6 +52,26 @@ export function SubJobs({ setView }) {
         <div key={j.id} data-subjob={j.pid} style={{ border: `1px solid ${K.line}`, borderRadius: 14, padding: 14, marginBottom: 12, background: '#fff' }}>
           <div style={{ fontWeight: 700, fontSize: 16, color: K.text }}>{j.job}{j.trade ? <span style={{ fontWeight: 400, color: K.text2 }}> · {j.trade}</span> : null}</div>
           {j.address && <div style={{ fontSize: 13, color: K.text2, marginTop: 2 }}>📍 {j.address}</div>}
+          {j.shared && ((j.shared.photos || []).length || (j.shared.notes || []).length) ? (
+            /* patch PHOTOSHARE: the photos + notes GrayCo picked when it awarded this job from 📷 Photos (signed links, no prices) */
+            <div data-sj-shared="1" style={{ marginTop: 10, padding: 10, borderRadius: 12, background: K.goldSoft, border: `1px solid ${K.line}` }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: K.text, marginBottom: 6 }}>{L('📷 From GrayCo — photos & notes for this job', '📷 De GrayCo — fotos y notas de este trabajo')}</div>
+              {(j.shared.notes || []).map((n, i) => (
+                <div key={i} data-sj-note="1" style={{ fontSize: 14, color: K.text, background: '#fff', border: `1px solid ${K.line}`, borderRadius: 10, padding: '8px 10px', marginBottom: 6, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                  {n.label ? <div style={{ fontSize: 12, color: K.text2, fontWeight: 700 }}>{n.label}</div> : null}{n.text}
+                </div>
+              ))}
+              {(j.shared.photos || []).length ? (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(84px, 1fr))', gap: 6 }}>
+                  {j.shared.photos.map((x, i) => (
+                    <a key={i} data-sj-photo="1" href={x.f} target="_blank" rel="noopener noreferrer" style={{ display: 'block', aspectRatio: '1 / 1', borderRadius: 8, overflow: 'hidden', background: K.line }}>
+                      <img src={x.t} alt={x.tag || L('Job photo', 'Foto del trabajo')} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                    </a>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, marginTop: 10 }}>
             <button type="button" data-sj-do="sched" style={big} disabled={!!busy} onClick={() => go(j.pid + 's', 'job=' + encodeURIComponent(j.pid) + '&do=sched')}>{L('📅 Schedule', '📅 Horario')}</button>
             <button type="button" data-sj-do="photos" style={big} disabled={!!busy} onClick={() => go(j.pid + 'p', 'job=' + encodeURIComponent(j.pid) + '&do=photos')}>{L('📷 Add photos', '📷 Subir fotos')}</button>
