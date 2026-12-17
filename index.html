@@ -261965,10 +261965,21 @@ function userBy(n){ n = low(n); return n ? staff().filter(function(u){ return lo
 function nameOf(n){ var u = userBy(n); return u ? s(u.name) : s(n); }
 function isEstU(u){ return /estimat/i.test(roleOf(u)); }
 function isPmU(u){ return /project manager|\bpm\b|superintend|operations/i.test(roleOf(u)); }
+/* __GC_PATCH_PMADMIN__ */ /* owner 12/17: an Admin (Owner 1 / Owner 2 too) can be the PM — by ROLE, never a name */
+function isAdmU(u){ if (!u) return false; try { if (W._gcPickRoles && W._gcPickRoles.kinds) { var k = W._gcPickRoles.kinds(u); if (k.office) return false; if (k.owner) return true; } } catch (e) {} return /^(admin|owner)$/i.test(s(u.role)) || low(u.payType) === 'owner'; }
+function pmOk(u){ return isPmU(u) || isAdmU(u); }
+/* an Owner / admin already assigned or approved this lead / job for bidding (then the estimator's PM pick needs no second approval) */
+function adminOkd(x){
+  if (!x) return false;
+  if (x.assignedByAdmin === true || x.bidApproved === true || s(x.bidApprovedBy) || (x.adminHandoff && s(x.adminHandoff.by)) || (x.hold && x.hold.state === 'approved') || (x.officeIntake && x.officeIntake.state === 'done' && x.assignedByAdmin)) return true;
+  var by = userBy(x.assignedBy); if (by && isAdmU(by)) return true;
+  return arr(x.trail).some(function(e){ var u = e && e.k === 'assigned' ? userBy(e.by) : null; return !!(u && isAdmU(u)); });
+}
 function people(kind, keep){   /* an Owner picks anyone; everyone else the people of that role */
-  var all = staff(), adm = isAdmin(), l = all.filter(function(u){ return adm || (kind === 'est' ? isEstU(u) : isPmU(u)); });
-  l.sort(function(a, b){ var ra = kind === 'est' ? isEstU(a) : isPmU(a), rb = kind === 'est' ? isEstU(b) : isPmU(b); return (rb - ra) || s(a.name).localeCompare(s(b.name)); });
-  var out = l.map(function(u){ return { name: s(u.name), tag: kind === 'est' ? (isEstU(u) ? 'Estimator' : s(u.role)) : (isPmU(u) ? 'PM' : s(u.role)) }; });
+  var all = staff(), adm = isAdmin(), l = all.filter(function(u){ return adm || (kind === 'est' ? isEstU(u) : pmOk(u)); });   /* patch PMADMIN: + the Admins */
+  var rk = function(u){ return kind === 'est' ? (isEstU(u) ? 2 : 0) : (isPmU(u) ? 2 : isAdmU(u) ? 1 : 0); };
+  l.sort(function(a, b){ return (rk(b) - rk(a)) || s(a.name).localeCompare(s(b.name)); });
+  var out = l.map(function(u){ return { name: s(u.name), tag: kind === 'est' ? (isEstU(u) ? 'Estimator' : s(u.role)) : (isPmU(u) ? 'PM' : isAdmU(u) ? 'Admin' : s(u.role)) }; });
   if (s(keep) && !out.some(function(x){ return low(x.name) === low(keep); })) out.unshift({ name: s(keep), tag: '' });
   return out;
 }
@@ -262211,6 +262222,8 @@ function pendPm(rec, pm){
 }
 function saveWho(rec, est, pm){
   var out = [], own = isAdmin() || (function(){ try { return typeof W._gcIsOfficeFull === 'function' && !!W._gcIsOfficeFull(); } catch (e) { return false; } })();   /* LEADSADM: the office sets a PM directly */
+  if (!own) { try { var rx = rec.kind === 'P' ? projNow(rec.id) : leadNow(rec.id), mm = me(), mine = rx && low(rec.kind === 'P' ? s(rx.estimator) : estOfL(rx)) === low(mm.name) && !!s(mm.name);
+    if (mine && adminOkd(rx)) own = true; } catch (e) { warn(e); } }   /* patch PMADMIN (owner 12/17): the Owners already approved it for him to bid — no second approval */
   var p1 = rec.kind === 'P' ? Promise.resolve(assignJob(rec.id, est, own ? pm : '')) : assignLead(rec.id, est, own ? pm : '');
   return p1.then(function(x){ if (x) out.push(rec.kind === 'P' ? 'job' : 'lead'); return own ? false : pendPm(rec, pm); }).then(function(x){ if (x) out.push('pm-pending'); return out; });
 }
