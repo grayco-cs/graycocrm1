@@ -417,6 +417,13 @@ async function push(key, value){
   return false;
 }
 function sent(key, value){ if (anyOn()) seen(key, value); }
+/* a record that left this device's list because it is not this person's work (the store does not hold it at all): not a loss —
+   the device backup (LOCALSAFE) does not keep a copy of it. A record the store holds as deleted is a real delete and is kept. */
+function away(key, id){
+  if (!on('gc_rec_read') || !R.ready) return false;
+  var kind = C.kindOfKey(key); if (!kind) return false;
+  return !R.recs[recKey(kind, s(id))];
+}
 /* a realtime copy whose records are exactly what we already know (only _sv moved): our own patch coming back */
 function echo(key, value){
   if (!on('gc_kvpatch_on')) return false;
@@ -548,7 +555,7 @@ function readyNow(){ var l = readyWait; readyWait = []; l.forEach(function(fn){ 
   W.fetch = f;
 })();
 
-W._gcScope = { fetchTrim: fetchTrim, _flush: function(){ return flushOutbox(); }, appUp: appUp, on: on, switches: switches, push: push, seen: seen, sent: sent, echo: echo, unknown: unknown, same: same, pullSkip: pullSkip, realtimeTable: realtimeTable,
+W._gcScope = { fetchTrim: fetchTrim, _flush: function(){ return flushOutbox(); }, appUp: appUp, on: on, switches: switches, push: push, seen: seen, sent: sent, away: away, echo: echo, unknown: unknown, same: same, pullSkip: pullSkip, realtimeTable: realtimeTable,
   start: start, sync: function(){ return sync('manual'); }, foreground: function(){ return sync('visible'); }, scopeCheck: scopeCheck, find: find, loadCold: loadCold,
   queue: function(){ return R.queue.slice(); }, loadSwitches: loadSwitches,
   stats: function(){ var o = Object.assign({}, stats); o.records = Object.keys(R.recs).length; o.cursor = R.cursor; o.ready = R.ready; o.switches = switches(); return o; },

@@ -104,7 +104,8 @@ function seenList(k, v, how){
     try {
       var have = {}; cur.forEach(function(r){ var id = C.idOf(r); if (id) have[id] = 1; });
       var T = tombs(), dead = function(id){ return !!(T[k + ':' + id] || (k === 'invs' && T['invoices:' + id])); };
-      var lost = old.filter(function(r){ var id = C.idOf(r); return id && !have[id]; })
+      var away = function(id){ try { return !!(W._gcScope && W._gcScope.away && W._gcScope.away(k, id)); } catch (e) { return false; } };   /* SCOPESTORE: left this device because it is someone else's work, not lost */
+      var lost = old.filter(function(r){ var id = C.idOf(r); return id && !have[id] && !away(id); })
         .concat(cur.filter(function(r){ var id = C.idOf(r); return id && dead(id) && !(GONE && GONE[k + '|' + id]); }));   /* marked deleted: the CRM's save drops it on the way to the disk */
       if (lost.length) { log({ k: k, lost: lost.map(C.idOf).slice(0, 5) }); keepGone(k, lost, 'taken off this device\u2019s list'); }
     } catch (e) {}
