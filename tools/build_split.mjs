@@ -17,11 +17,13 @@
        release check read it from the page; index.html BUILD_ID must equal version.txt or this stops the deploy);
      • /gcb/build-<BUILD>.json lists the files of this build (FASTOPEN keeps them with a newly saved page: patch_LOADSPLIT.py).
    A file that cannot be loaded: window.__gcbFail reloads once from the network (?nosw=1); otherwise BOOTSAFE says so.
+   First the build's start-up changes are made (patch LOADLEAN, tools/build_lean.mjs; GC_LEAN=0 skips them): the builder screen and
+   SheetJS are set up on first use, the in-page React copy becomes a /gcb/ file loaded only when the CDN copy is missing.
    Deterministic: the same index.html gives the same page and files. A page that is already split: "already split".
    Usage:  node tools/build_split.mjs --deploy        rewrite ./index.html in place, write ./gcb/   (the Netlify build only)
            node tools/build_split.mjs --out <dir>     write <dir>/index.html + <dir>/gcb/ and link every other repo file into
                                                       <dir> (to test the published copy with the offline harness)  */
-import fs from 'fs'; import path from 'path'; import crypto from 'crypto'; import { fileURLToPath } from 'url';
+import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url'; import { lean, fileFor } from './build_lean.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -34,12 +36,15 @@ const MIN = 150e3, MAX = 1e6;   /* a file is cut at a stable script boundary onc
 /* early guards that must stay in the page (they watch the start-up and must run even when a file cannot be loaded) */
 const KEEP_ID = /^gc-(patch-)?(phoneperf-early|lsguard|lsfull|bootwatch|bw-|bootsafe|boot-cover|devmode-early|fieldboot|fieldwatch|regfix-stalegate|gcb-loader)/;
 
-const html = fs.readFileSync(SRC, 'utf8');
-if (/<script[^>]*\bsrc="\/gcb\//.test(html)) { console.log('already split: ' + SRC); process.exit(0); }
+const html0 = fs.readFileSync(SRC, 'utf8');
+if (/<script[^>]*\bsrc="\/gcb\//.test(html0)) { console.log('already split: ' + SRC); process.exit(0); }
 const VER = fs.readFileSync(path.join(ROOT, 'version.txt'), 'utf8').trim();
-const BUILD = (/var BUILD_ID = "([^"]{1,60})"/.exec(html) || [])[1] || '';
+const BUILD = (/var BUILD_ID = "([^"]{1,60})"/.exec(html0) || [])[1] || '';
 if (!BUILD) { console.error('build_split: no var BUILD_ID in index.html'); process.exit(1); }
 if (BUILD !== VER) { console.error('build_split: index.html BUILD_ID ' + BUILD + ' is not version.txt ' + VER); process.exit(1); }
+/* 0 · patch LOADLEAN (tools/build_lean.mjs): start-up work the published page no longer does on every open */
+const LEAN = process.env.GC_LEAN === '0' ? { html: html0, extra: [], done: [], skipped: ['all (GC_LEAN=0)'] } : lean(html0, fileFor);
+const html = LEAN.html;
 
 function attrs(s){
   const o = {}; const rx = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g; let m;
@@ -72,13 +77,13 @@ close();
 /* 3 · the files and the page */
 const files = []; let out = '', at = 0;
 for (const pc of pieces) {
-  const body = 'document.write(' + JSON.stringify(html.slice(pc.start, pc.end)) + ');\n';
-  const name = 'gcb/' + crypto.createHash('sha256').update(body).digest('hex').slice(0, 20) + '.js';
+  const { name, body } = fileFor(html.slice(pc.start, pc.end));
   files.push({ name, body, n: pc.list.length });
   out += html.slice(at, pc.start) + '<script src="/' + name + '" onerror="__gcbFail(this)"></script>';
   at = pc.end;
 }
 out += html.slice(at);
+for (const f of LEAN.extra) files.push({ name: f.name, body: f.body, n: 0 });   /* loaded only when needed; kept with the others */
 const LOADER = '<script id="gc-gcb-loader">\n/* patch LOADSPLIT (tools/build_split.mjs): the page\'s inline scripts come from /gcb/<hash>.js files, which hand the same\n' +
   '   markup back to the parser in place. A file that cannot be loaded: one reload from the network, then BOOTSAFE. */\n' +
   '(function(){var W=window;W.__gcbBuild=' + JSON.stringify(BUILD) + ';W.__gcbFiles=' + JSON.stringify(files.map(f => '/' + f.name)) + ';\n' +
@@ -101,4 +106,5 @@ fs.writeFileSync(path.join(OUT, 'gcb', 'build-' + BUILD + '.json'), JSON.stringi
 for (const e of fs.readdirSync(path.join(OUT, 'gcb'))) if (/^[0-9a-f]{20}\.js$/.test(e) && !keepNames.has(e)) fs.unlinkSync(path.join(OUT, 'gcb', e));
 fs.writeFileSync(path.join(OUT, 'index.html'), out);
 const moved = pieces.reduce((a, p) => a + p.list.length, 0);
-console.log('build_split: ' + BUILD + ': ' + moved + ' of ' + blocks.length + ' scripts moved into ' + files.length + ' files; page ' + (html.length / 1e6).toFixed(1) + ' → ' + (out.length / 1e6).toFixed(2) + ' MB');
+console.log('build_split: lean ' + (LEAN.done.join(', ') || '-') + (LEAN.skipped.length ? '; skipped ' + LEAN.skipped.join(', ') : ''));
+console.log('build_split: ' + BUILD + ': ' + moved + ' of ' + blocks.length + ' scripts moved into ' + files.length + ' files; page ' + (html0.length / 1e6).toFixed(1) + ' → ' + (out.length / 1e6).toFixed(2) + ' MB');

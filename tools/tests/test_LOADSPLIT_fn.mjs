@@ -8,7 +8,7 @@
 //   C. crm-push-sw.js in a sandbox: /gcb/<hash>.js comes from the network once, then from the worker's cache; the page still
 //      answers navigations only as before; gcbPrefetch fetches a list, gcbKeep drops what is not listed; other files untouched.
 // Usage: node tools/tests/test_LOADSPLIT_fn.mjs [repo]
-import fs from 'fs'; import os from 'os'; import path from 'path'; import vm from 'vm'; import { execFileSync } from 'child_process';
+import fs from 'fs'; import os from 'os'; import path from 'path'; import vm from 'vm'; import { execFileSync } from 'child_process'; import { pathToFileURL } from 'url';
 const repo = path.resolve(process.argv[2] || '.');
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 600) : '')); } };
 const run = (args, cwd) => { try { return { out: execFileSync('node', args, { cwd: cwd || repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }), code: 0 }; } catch (e) { return { out: String(e.stdout || '') + String(e.stderr || ''), code: e.status }; } };
@@ -30,7 +30,20 @@ try {
   back = back.replace(/<script src="\/gcb\/([0-9a-f]{20})\.js" onerror="__gcbFail\(this\)"><\/script>/g, (m0, h) => {
     const body = fs.readFileSync(path.join(o1, 'gcb', h + '.js'), 'utf8'); const mm = /^document\.write\(([\s\S]*)\);\n$/.exec(body); if (!mm) { bad++; return ''; } return JSON.parse(mm[1]);
   });
-  ok(!bad && back === src, 'each file\'s markup put back in place of its <script src> gives exactly the source index.html', bad ? { bad } : (back === src ? undefined : { at: [...back].findIndex((c, i) => c !== src[i]) }));
+  /* patch LOADLEAN: the build first makes its start-up changes (tools/build_lean.mjs); put back, the page is the source with exactly those */
+  const LN = (await import(pathToFileURL(path.join(repo, 'tools/build_lean.mjs')).href)).lean(src);
+  ok(!bad && back === LN.html, 'each file\'s markup put back in place of its <script src> gives exactly the source index.html (with the LOADLEAN changes: ' + LN.done.join(', ') + ')', bad ? { bad } : (back === LN.html ? undefined : { at: [...back].findIndex((c, i) => c !== LN.html[i]) }));
+  ok(LN.done.length === 3 && !LN.skipped.length, 'LOADLEAN: all three changes found exactly once (estHTML, sheetjs, reactfb)', LN);
+  ok(LN.html.indexOf("var _estHTML=decodeURIComponent(escape(atob('") < 0 && LN.html.indexOf('_estHTML=decodeURIComponent(escape(atob(_estB64))') > 0, 'LOADLEAN: the builder screen is decoded on first use');
+  ok(/var _p=\/\\\(###\\\) ###\\\\\?-####\/,__gcXL=null;function __gcXLload\(\)\{/.test(LN.html) && LN.html.indexOf('const Zc=()=>Promise.resolve().then(__gcXLload)') > 0, 'LOADLEAN: SheetJS is set up on its first ask; _p stays outside');
+  { /* the moved SheetJS set-up runs on its own (an empty sandbox: it reads nothing else of the app) and reads back what it writes */
+    const xa = LN.html.indexOf('var _p=/\\(###\\) ###'), xz = LN.html.indexOf(';return __gcXL=R5}') + ';return __gcXL=R5}'.length; let X = null, rows = null;
+    try { const load = vm.runInContext('"use strict";' + LN.html.slice(xa, xz) + ';__gcXLload', vm.createContext({ Uint8Array, ArrayBuffer, Int32Array, Uint16Array, DataView, TextEncoder, TextDecoder, console, Date, Math, JSON, String, Number, Array, Object, RegExp, Error, Symbol, Map, parseInt, parseFloat, isNaN, isFinite }));
+      X = load(); const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, X.utils.json_to_sheet([{ Date: '2026-12-01', Title: 'Demo row' }]), 'Schedule');
+      rows = X.utils.sheet_to_json(X.read(new Uint8Array(X.write(wb, { type: 'array', bookType: 'xlsx' })), { type: 'array' }).Sheets.Schedule, { header: 1 }); if (load() !== X) rows = 'second ask gave another copy'; } catch (e) { rows = String(e); }
+    ok(JSON.stringify(rows) === '[["Date","Title"],["2026-12-01","Demo row"]]', 'LOADLEAN: SheetJS set up on first ask writes and reads an .xlsx (same copy on the next ask)', rows);
+  }
+  ok(LN.extra.length === 1 && files.includes(path.basename(LN.extra[0].name)) && LN.html.indexOf('if(!window.React||!window.ReactDOM)document.write(\'<script src="/' + LN.extra[0].name + '">') > 0 && LN.extra[0].body.indexOf('if(!window.React){ try{') > 0, 'LOADLEAN: the in-page React copy is a /gcb/ file, written only when the CDN copy is missing');
   ok(page.length < 500e3, 'the published page is small: ' + (page.length / 1e3).toFixed(0) + ' K chars (source ' + (src.length / 1e6).toFixed(1) + ' M)');
   ok(page.indexOf('var BUILD_ID = "' + ver + '"') >= 0 && (page.match(new RegExp(ver.replace(/\./g, '\\.'), 'g')) || []).length >= 3, 'the page itself names the build (= version.txt) in its 3 places');
   for (const id of ['gc-patch-bootwatch', 'gc-patch-lsguard', 'gc-patch-bootsafe', 'gc-patch-boot-cover', 'gc-patch-regfix-stalegate', 'gc-bw-late'])
@@ -39,7 +52,7 @@ try {
   const man = JSON.parse(fs.readFileSync(path.join(o1, 'gcb', 'build-' + ver + '.json'), 'utf8'));
   ok(man.build === ver && man.files.length === files.length && man.files.every(f => files.includes(path.basename(f))), 'gcb/build-<BUILD>.json lists this build\'s files');
   /* a split page is not split again; a wrong build id stops the build; no in-place write without --deploy */
-  const w = path.join(tmp, 'w'); fs.mkdirSync(path.join(w, 'tools'), { recursive: true }); fs.copyFileSync(path.join(repo, 'tools/build_split.mjs'), path.join(w, 'tools/build_split.mjs'));
+  const w = path.join(tmp, 'w'); fs.mkdirSync(path.join(w, 'tools'), { recursive: true }); fs.copyFileSync(path.join(repo, 'tools/build_split.mjs'), path.join(w, 'tools/build_split.mjs')); fs.copyFileSync(path.join(repo, 'tools/build_lean.mjs'), path.join(w, 'tools/build_lean.mjs'));
   fs.writeFileSync(path.join(w, 'index.html'), page); fs.writeFileSync(path.join(w, 'version.txt'), ver + '\n');
   ok(/already split/.test(run([path.join(w, 'tools/build_split.mjs'), '--deploy'], w).out) && fs.readFileSync(path.join(w, 'index.html'), 'utf8') === page, 'a split page: "already split", nothing changes');
   fs.writeFileSync(path.join(w, 'index.html'), src); fs.writeFileSync(path.join(w, 'version.txt'), 'x-other\n');

@@ -33,7 +33,9 @@ let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.lo
 const page0 = fs.readFileSync(path.join(build, 'index.html'), 'utf8');
 const BUILD = (/var BUILD_ID = "([^"]{1,60})"/.exec(page0) || [])[1] || '';
 const split = /<script[^>]+src="\/gcb\//.test(page0);
-const SOURCE = split ? fs.readFileSync(path.join(fs.realpathSync(path.join(build, 'tools')), '..', 'index.html'), 'utf8') : '';
+let SOURCE = split ? fs.readFileSync(path.join(fs.realpathSync(path.join(build, 'tools')), '..', 'index.html'), 'utf8') : '';
+/* patch LOADLEAN: the published page carries the source's scripts with the build's start-up changes (tools/build_lean.mjs) */
+if (split && process.env.GC_LEAN !== '0') { const LP = path.join(fs.realpathSync(path.join(build, 'tools')), 'build_lean.mjs'); if (fs.existsSync(LP)) SOURCE = (await import(pathToFileURL(LP).href)).lean(SOURCE).html; }
 console.log('  build ' + (BUILD || '?') + (split ? ' (split)' : ' (one page)') + ', index.html ' + (page0.length / 1e6).toFixed(1) + ' MB chars; load average ' + os.loadavg().map(x => x.toFixed(1)).join(' '));
 ok(!!BUILD, 'the page itself carries var BUILD_ID (FASTOPEN / BOOTWATCH read it from the page)');
 
