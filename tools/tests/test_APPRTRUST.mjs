@@ -98,6 +98,19 @@ const allErrs = [];
   ok('A4 his own click (a paper from the library) makes no card: not waiting, recorded who + when', !!it && it.status !== 'waiting' && it.byClick && it.byClick.name === 'Demo PM', { r, st: it && it.status, trust: it && it.trust, byClick: it && it.byClick, fail: it && it.autoFailed, log: it && it.log, holder: it && it.holder });
   const t2 = await apText(A);
   ok('A5 … and nothing new waits on him', !/Your paper/.test(t2) || !/Waits on: you/.test((t2.split('Your paper')[1] || '').slice(0, 200)));
+  /* owner 12/16 (later): 🤝 My approvals — his own Ask / Automatic per action and "the office may approve my cards" */
+  await A.ev(() => window._gcApprTrust.openMine());
+  const mj = await waitFor(A, () => { const el = document.querySelector('#gc-gtr-sheet [data-gtr-aud="mine"]'); return el && el.querySelector('[data-gtr-mine]') ? el.textContent : ''; }, null, 20000);
+  ok('A6a 🤝 My approvals opens with "My jobs": one row per action, Ask / Automatic, the office / admins boxes', /My jobs/.test(mj || '') && /office may approve my cards/.test(mj || '') && /Ask each time/.test(mj || ''), (mj || '').slice(0, 300));
+  ok('A6b … no company settings for a PM (no limits to save, no routes)', await A.ev(() => !document.querySelector('#gc-gtr-sheet [data-gtr-limsave], #gc-gtr-sheet [data-gtr-route]')));
+  await shot(A, 'desk_my_approvals');
+  await A.page().click('#gc-gtr-sheet [data-gtr-let="office"]');
+  const tc = await (async () => { for (let i = 0; i < 30; i++) { await sleep(300); const v = cget('gc_appr_trust'); const o = typeof v === 'string' ? JSON.parse(v) : v; if (o && o.pm && o.pm['pma' + DOM] && o.pm['pma' + DOM].office === true) return o; } return null; })();
+  ok('A6c ticking "The office may approve my cards" saves HIS setting (his name, logged)', !!tc && tc.pm['pma' + DOM].by === 'Demo PM' && tc.log.some(l => l.what === 'pm lets office'), tc && tc.pm);
+  await A.page().click('#gc-gtr-sheet [data-gtr-let="office"]');
+  await (async () => { for (let i = 0; i < 30; i++) { await sleep(300); const v = cget('gc_appr_trust'); const o = typeof v === 'string' ? JSON.parse(v) : v; if (o && o.pm && o.pm['pma' + DOM] && o.pm['pma' + DOM].office === false) return; } })();
+  ok('A6d … and unticking it takes it back', (() => { const v = cget('gc_appr_trust'); const o = typeof v === 'string' ? JSON.parse(v) : v; return o.pm['pma' + DOM].office === false; })());
+  await A.ev(() => { const b = document.querySelector('#gc-gtr-sheet [data-gtr-close]'); if (b) b.click(); });
   allErrs.push(...A.errs); ok('A6 no dialogs on PM A\'s computer', A.dialogs.length === 0, A.dialogs);
   await A.close().catch(() => {});
   const Ap = await computer('phone:pma', { build: BUILD, mobile: true });
@@ -124,6 +137,8 @@ const allErrs = [];
   await ready(O);
   const t = await waitFor(O, () => { window._setView && window._setView('approvals'); const el = document.querySelector('.apx'); return el && /Demo Gamma Porch/.test(el.textContent) ? el.textContent : ''; }, null, 40000);
   ok('C1 the job with no one on it waits on the office ("For: Office → admins")', /Demo Gamma Porch/.test(t || '') && /Office → admins/.test(t || ''), (t || '').slice(0, 300));
+  const oc = await O.ev(() => { const r = Array.from(document.querySelectorAll('.apx .apx-row')).find(x => /Demo Alpha Kitchen/.test(x.textContent)); return r ? { act: /Approve/.test(r.textContent) } : null; });
+  ok('C2 a card of a job with a PM (who has not let the office act) has no ✅ Approve for the office', !oc || oc.act === false, oc);
   allErrs.push(...O.errs); await O.close().catch(() => {});
 }
 /* D. the admin */

@@ -2901,11 +2901,14 @@ async function approvalAction(body, who){
   /* patch APPRTRUST: 🤝 Trust — anyone on staff may read it; only the admin ROLE switches a kind, changes a route or a limit (logged) */
   if (op === 'trust_cfg') {
     const tc = await trustCfgRead(), je = await trustJanEnd(), nw = Date.now();
-    return { status: 200, out: { ok: true, cfg: tc, rows: AT().rows(cur.list, tc, nw, je), janEnd: new Date(je).toISOString(), testing: nw < je, levels: AT().LEVEL_L, admin: admin } };
+    const myE = low(who.email);
+    return { status: 200, out: { ok: true, cfg: admin ? tc : Object.assign({}, tc, { pm: tc.pm[myE] ? { [myE]: tc.pm[myE] } : {} }), rows: AT().rows(cur.list, tc, nw, je), mine: AT().rows(cur.list, tc, nw, je, myE), my: tc.pm[myE] || { mode: {}, office: false, admin: false }, me: myE, janEnd: new Date(je).toISOString(), testing: nw < je, levels: AT().LEVEL_L, admin: admin } };
   }
   if (op === 'trust_set') {
-    if (!admin) return { status: 403, out: { ok: false, adminOnly: true, error: 'Only an admin can change 🤝 Trust.' } };
-    const was = await trustCfgRead(), cl = AT().cleanSet(body.set || {}, was, { name: myName, email: who.email }, Date.now(), await trustJanEnd());
+    const own = !!(body.set && body.set.pm && typeof body.set.pm === 'object');   /* a PM's own settings for his jobs */
+    if (!admin && !own) return { status: 403, out: { ok: false, adminOnly: true, error: 'Only an admin can change the company’s 🤝 Trust (your own jobs: 🤝 My approvals).' } };
+    if (!admin && own && low(body.set.pm.email || who.email) !== low(who.email)) return { status: 403, out: { ok: false, error: 'You can change only your own settings.' } };
+    const was = await trustCfgRead(), cl = AT().cleanSet(body.set || {}, was, { name: myName, email: who.email }, Date.now(), await trustJanEnd(), { admin: admin });
     if (cl.errors.length && !cl.changes.length) return { status: 400, out: { ok: false, error: cl.errors[0] } };
     const at2 = new Date().toISOString();
     const w = await fetch(sbUrl() + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: H({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify({ key: AT().KEY, value: JSON.stringify(cl.cfg), updated_at: at2 }) });
@@ -3089,10 +3092,11 @@ async function approvalAction(body, who){
      admin after her); an admin still may, whoever acts first wins (the claim below). Owner money / permission kinds
      (payroll, pay, offer letters, credits, ad spend, overrides, lead assignments …) are never the office's. */
   if (adminOnly && !admin && !isPm && !mmOk && await isOffice(who)) return { status: 403, out: { ok: false, adminOnly: true, error: 'This one is for Owner 1 or Owner 2 only (money / permission decision).' } };
-  const officeAll = !admin && !mmOk && !adminOnly && OK4.isOfficeKind(it0) && await isOffice(who);
+  const pmOwns = it0.step === 'pm' && Array.isArray(it0.chain) && it0.chain.length > 0 && it0.officeMay !== true;   /* patch APPRTRUST (owner 12/16): the job's people decide; the office only when that PM lets it */
+  const officeAll = !admin && !mmOk && !adminOnly && !pmOwns && OK4.isOfficeKind(it0) && await isOffice(who);
   const officeStep = !admin && !mmOk && !adminOnly && it0.step === 'office' && await isOffice(who);   /* patch APPRTRUST: step 'office' (no one on the job / an office kind) */
   const office = officeAll || mmOk || officeStep || (!adminOnly && office0);
-  const officePm = !admin && !office && !isPm && it0.step === 'pm' && await isOffice(who);
+  const officePm = !admin && !office && !isPm && it0.step === 'pm' && !pmOwns && await isOffice(who);
   /* patch WELCOMEAPPR (owner 12/15: "as approvals to admin until January 1"; owner answer 12/15: the office may approve them too): the
      until-Jan-1 welcome / portal-invite card is decided by an admin or the office (by role) — never a PM, an APM or a superintendent */
   if (it0.meta && it0.meta.welcomeAppr === true && !admin && !office && /^(approve|reject|record|edit)$/.test(op)) return { status: 403, out: { ok: false, adminOnly: true, error: 'Until Jan 1 an admin or the office approves the welcome / portal invite.' } };
@@ -3290,7 +3294,7 @@ function adminSinceMs(x){
   const ap = (x.approvals || []).filter(function(a){ return a && a.step === 'pm'; }).slice(-1)[0];   /* older items: when the PM approved */
   return Date.parse((ap && ap.at) || x.createdAt || 0);
 }
-function escalatedOrDue(x, nowMs){ return !!(x && x.status === 'waiting' && x.step === 'admin' && (x.escalated || nowMs - adminSinceMs(x) >= escMsOf(x))); }   /* PORTAL48: 48 h for portal-side items */
+function escalatedOrDue(x, nowMs){ return !!(x && x.status === 'waiting' && x.step === 'admin' && !(x.holder && x.holder.role === 'marketing') && (x.escalated || nowMs - adminSinceMs(x) >= escMsOf(x))); }   /* PORTAL48: 48 h for portal-side items */
 async function isOffice(who){
   if (/office/.test(low(who.role))) return true;
   try { const d = await crmData(false); const u = arr(d.users).find(function(x){ return low(x.email) === low(who.email); }); return !!(u && u.active !== false && /office/i.test(s(u.role))); } catch (e) { return false; }

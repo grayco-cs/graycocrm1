@@ -104,6 +104,28 @@ else:
     src = src.rstrip('\n') + '\n<script id="gc-patch-apprtrust">\n' + part + '\n</script><!-- /APPRTRUST -->\n'
     print('APPRTRUST: patched')
 
+# ─── PART 3: owner 12/16 (later) — each PM's own Trust, the office only when that PM lets it, marketing → the Marketing Manager,
+# the proposal maker + approval escalation ON (the page copy of the automations registry follows netlify/functions/_lib/automations.js) ───
+def once(text, old, new, what, done):
+    if done in text:
+        return text, False
+    return rep(text, old, new, what), True
+P3 = 0
+OT = "function officeTakes(x){ return !!(x && officeMe() && officeKind(x)); }"
+src, c = once(src, OT, "function pmOwns(x){ return !!(x && x.step === 'pm' && x.chain && x.chain.length && x.officeMay !== true); }   /* patch APPRTRUST (owner 12/16): the job's people decide; the office only when that PM lets it */\nfunction officeTakes(x){ return !!(x && officeMe() && officeKind(x) && !pmOwns(x)); }", 'ap2 officeTakes', 'function pmOwns(x)'); P3 += c
+CA2 = "(x.step === 'pm' && (pmIsMe(x) || (officeMe() && !adminOnlyKind(x))))); }   /* patch APPRTRUST: + step office */"
+src, c = once(src, CA2, "(x.step === 'pm' && (pmIsMe(x) || (officeMe() && !adminOnlyKind(x) && !pmOwns(x))))); }   /* patch APPRTRUST: + step office; the office at a PM step only when that PM lets it */", 'ap2 canAct office', '&& !pmOwns(x))))); }'); P3 += c
+WA2 = "  if(isAdmin()) return (x.step === 'admin' && !(window._gcOwnRulesCore && window._gcOwnRulesCore.isCoKind(x))) || (x.holder && "
+src, c = once(src, WA2, "  if(isAdmin()) return (x.step === 'admin' && !(x.holder && x.holder.role === 'marketing' && !x.mmEsc) && !(window._gcOwnRulesCore && window._gcOwnRulesCore.isCoKind(x))) || (x.step === 'pm' && x.adminMay === true) || (x.holder && ", 'ap2 waiting admin mm', "x.holder.role === 'marketing' && !x.mmEsc"); P3 += c
+AUTOS = [
+  ("  ['proposal_maker', 'cust', 'C', 0, 0, 'page',", "  ['proposal_maker', 'cust', 'C', 0, 1, 'page',"),
+  ("  ['approval_escalation', 'rec', 'C', 0, 0, 'server', 'Approval escalation', 'An admin-step approval waiting 24 h becomes approvable by the office.'],",
+   "  ['approval_escalation', 'rec', 'C', 0, 1, 'server', 'Approval escalation', 'Cards that wait move up the ladder: a super\u2019s card at the end of the day \u2192 the APM / PM; an APM\u2019s after 1 business day \u2192 the PM; a PM\u2019s after 1 business day \u2192 \U0001F440 the admins\u2019 watch list (no text); an office card after 24 h \u2192 the admins; a Marketing Manager\u2019s after 3 days \u2192 the admins too. An admin-step approval waiting 24 h becomes approvable by the office.'],")]
+for old, new in AUTOS:
+    if new not in src:
+        src = rep(src, old, new, 'automations page copy'); P3 += 1
+print('APPRTRUST part 3: ' + ('patched (%d)' % P3 if P3 else 'already patched'))
+
 # tools/autopanel_ui.js — the same 🤝 Trust host (kept in step with the page)
 apath = os.path.join(HERE, 'autopanel_ui.js')
 au = open(apath, encoding='utf-8').read()

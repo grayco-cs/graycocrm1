@@ -20,7 +20,7 @@ function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typ
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function warn(e){ try { console.warn('[GC APPRTRUST]', e && e.message || e); } catch (x) {} }
 function T(){ return W._gcApprTrustCore || null; }
-var S = { cfg: null, rows: [], testing: false, janEnd: '', admin: false, err: '', msg: '', busy: false, loads: 0, sets: 0, undos: 0, host: null, open: { customer: true, sub: true, internal: true } };
+var S = { cfg: null, rows: [], mine: [], my: null, me: '', mineOnly: false, testing: false, janEnd: '', admin: false, err: '', msg: '', busy: false, loads: 0, sets: 0, undos: 0, host: null, open: { customer: true, sub: true, internal: true, mine: false } };
 
 /* ── who ── */
 function myEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
@@ -44,13 +44,13 @@ function load(){
   S.loads++; S.busy = true; paint();
   return post({ op: 'trust_cfg' }).then(function(j){
     S.busy = false;
-    if (j && j.ok) { S.cfg = j.cfg; S.rows = arr(j.rows); S.testing = !!j.testing; S.janEnd = s(j.janEnd); S.admin = !!j.admin && realAdmin(); S.err = ''; }
+    if (j && j.ok) { S.cfg = j.cfg; S.rows = arr(j.rows); S.mine = arr(j.mine); S.my = j.my || { mode: {}, office: false, admin: false }; S.me = s(j.me); S.testing = !!j.testing; S.janEnd = s(j.janEnd); S.admin = !!j.admin && realAdmin(); S.err = ''; }
     else S.err = s(j && j.error) || 'Could not read 🤝 Trust.';
     paint(); return j;
   });
 }
 function save(set){
-  if (!realAdmin()) { S.msg = 'Only an admin can change 🤝 Trust.'; paint(); return Promise.resolve(null); }
+  if (!realAdmin() && !(set && set.pm)) { S.msg = 'Only an admin can change the company’s 🤝 Trust.'; paint(); return Promise.resolve(null); }
   S.sets++; S.busy = true; S.msg = 'Saving…'; paint();
   return post({ op: 'trust_set', set: set }).then(function(j){
     S.busy = false;
@@ -74,6 +74,21 @@ function rowH(r){
     + '<button type="button" class="gtr-b' + (!auto ? ' on' : '') + '" data-gtr-mode="ask" data-gtr-k="' + esc(r.kind) + '"' + (adm ? '' : ' disabled') + '>Ask each time</button>'
     + '<button type="button" class="gtr-b' + (auto ? ' on' : '') + '" data-gtr-mode="auto" data-gtr-k="' + esc(r.kind) + '"' + (adm && !r.locked ? '' : ' disabled') + '>Automatic</button></div></div>';
 }
+/* 🤝 My approvals — a PM's own jobs: Ask / Automatic per action, and who may act on his cards without asking him */
+function mineH(){
+  var my = S.my || { mode: {}, office: false, admin: false };
+  var h = '<details class="gtr-g" data-gtr-aud="mine"' + (S.open.mine || !S.admin ? ' open' : '') + '><summary>🙋 My jobs <span class="gtr-m">(your own settings — they win over the company’s on your jobs)</span></summary>'
+    + '<div class="gtr-row"><label class="gtr-l"><input type="checkbox" data-gtr-let="office"' + (my.office ? ' checked' : '') + '> The office may approve my cards without asking me</label></div>'
+    + '<div class="gtr-row"><label class="gtr-l"><input type="checkbox" data-gtr-let="admin"' + (my.admin ? ' checked' : '') + '> The admins may approve my cards (they show on their list too)</label></div>';
+  h += S.mine.filter(function(r){ return !r.kept && r.aud !== 'internal' || r.level === 'pm' || r.level === 'super'; }).filter(function(r){ return r.level !== 'office' && r.level !== 'admin' && r.level !== 'marketing'; }).map(function(r){
+    var auto = r.mode === 'auto';
+    return '<div class="gtr-row" data-gtr-mine="' + esc(r.kind) + '"><div class="gtr-l"><b>' + esc(r.label) + '</b>' + (r.locked ? ' <span class="gtr-chip lk">🔒 Testing mode</span>' : '') + (r.suggest ? ' <span class="gtr-chip sg">💡 Could be Automatic</span>' : '')
+      + '<div class="gtr-m">' + esc(r.line) + (r.mine ? '' : ' · company setting') + '</div></div>'
+      + '<div class="gtr-sw"><button type="button" class="gtr-b' + (!auto ? ' on' : '') + '" data-gtr-mmode="ask" data-gtr-k="' + esc(r.kind) + '">Ask each time</button>'
+      + '<button type="button" class="gtr-b' + (auto ? ' on' : '') + '" data-gtr-mmode="auto" data-gtr-k="' + esc(r.kind) + '"' + (r.locked ? ' disabled' : '') + '>Automatic</button></div></div>';
+  }).join('');
+  return h + '</details>';
+}
 function html(){
   var c = T(), L = (S.cfg && S.cfg.limits) || (c && c.LIMITS) || { co: 10000, po: 10000, field: 500 };
   var h = '<div class="gtr" data-gtr="1"><h4>🤝 Trust <span class="gtr-m">— approvals are for what runs by itself; a person’s own click never needs one</span></h4>';
@@ -82,11 +97,15 @@ function html(){
     + (S.admin ? '' : ' Only an admin can change these.') + '</div>';
   if (S.err) return h + '<div class="gtr-note warn">' + esc(S.err) + ' <button type="button" class="gtr-b" data-gtr-reload="1">Try again</button></div></div>';
   if (!S.rows.length) return h + '<div class="gtr-m">' + (S.busy ? 'Loading…' : 'Nothing to show.') + '</div></div>';
-  h += '<div class="gtr-lim"><b>Limits</b> <label>Change orders up to $<input type="number" min="1" step="100" data-gtr-lim="co" value="' + esc(L.co) + '"' + (S.admin ? '' : ' disabled') + '></label>'
+  if (!S.admin) S.mineOnly = true;
+  if (!S.mineOnly) h += '<div class="gtr-lim"><b>Limits</b> <label>Change orders up to $<input type="number" min="1" step="100" data-gtr-lim="co" value="' + esc(L.co) + '"' + (S.admin ? '' : ' disabled') + '></label>'
     + '<label>POs up to $<input type="number" min="1" step="100" data-gtr-lim="po" value="' + esc(L.po) + '"' + (S.admin ? '' : ' disabled') + '></label>'
     + '<label>Field (super) up to $<input type="number" min="1" step="50" data-gtr-lim="field" value="' + esc(L.field) + '"' + (S.admin ? '' : ' disabled') + '></label>'
     + (S.admin ? '<button type="button" class="gtr-b pri" data-gtr-limsave="1">Save limits</button>' : '') + '<div class="gtr-m">Over the limit, or over the job’s budget → an admin approves it.</div></div>';
+  else h += '<div class="gtr-m">Limits: change orders up to $' + esc(L.co) + ', POs up to $' + esc(L.po) + ' — over that, or over the job’s budget, an admin approves it.</div>';
   if (S.msg) h += '<div class="gtr-msg" role="status">' + esc(S.msg) + '</div>';
+  if (S.mine.length) h += mineH();
+  if (S.mineOnly) return h + '</div>';
   AUD.forEach(function(a){
     var list = S.rows.filter(function(r){ return r.aud === a[0]; }); if (!list.length) return;
     var autoN = list.filter(function(r){ return r.mode === 'auto'; }).length, sg = list.filter(function(r){ return r.suggest; }).length;
@@ -97,7 +116,22 @@ function html(){
   return h + '</div>';
 }
 function paint(){ var b = S.host; if (!b || !b.isConnected) return; css(); b.innerHTML = html(); }
-function panel(host){ if (!host) return; S.host = host; S.msg = ''; paint(); load(); }
+function panel(host, opt){ if (!host) return; S.host = host; S.msg = ''; S.mineOnly = !!(opt && opt.mine) || !realAdmin(); paint(); load(); }
+/* 💎 → 🤝 My approvals (anyone on staff with jobs: PM / APM / super / estimator) */
+function openMine(){
+  var o = D.getElementById('gc-gtr-sheet'); if (o) o.remove();
+  o = D.createElement('div'); o.id = 'gc-gtr-sheet'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'My approvals');
+  o.innerHTML = '<div class="gtr-sp"><div class="gtr-sh"><b>🤝 My approvals</b><button type="button" class="gtr-b" data-gtr-close="1" aria-label="Close">✕</button></div><div data-gc-trust-host="mine"></div></div>';
+  D.body.appendChild(o); css(); panel(o.querySelector('[data-gc-trust-host]'), { mine: true });
+}
+D.addEventListener('gc-hub-open', function(e){
+  var p = (e && e.detail && e.detail.panel) || D.querySelector('.gc-hub-panel');
+  try { if (!p || p.querySelector('#gc-gtr-hub') || !myEmail()) return; var el = D.createElement('div'); el.id = 'gc-gtr-hub'; el.className = 'gc-hub-item'; el.setAttribute('data-label', 'My approvals');
+    el.style.cssText = 'display:flex;align-items:center;gap:10px;padding:10px;border-radius:6px;cursor:pointer;font-size:13px;font-weight:600;border-bottom:1px solid var(--gtr-bd)';
+    el.innerHTML = '<span class="gc-hub-icon" style="font-size:18px">🤝</span><span>My approvals</span>';
+    el.addEventListener('click', function(){ try { if (typeof W._gcCloseHub === 'function') W._gcCloseHub(); } catch (x) {} openMine(); });
+    var box = p.querySelector('#gc-dm-shortcuts'); if (box) box.appendChild(el); else p.insertBefore(el, p.firstChild); } catch (x) {}
+});
 
 /* ── on the approval cards ── */
 function rowLine(r){
@@ -121,7 +155,10 @@ function undo(id){
 D.addEventListener('click', function(ev){
   var t = ev.target; if (!t || !t.closest) return;
   var u = t.closest('[data-gtr-undo]'); if (u) { ev.preventDefault(); u.disabled = true; undo(u.getAttribute('data-gtr-undo')); return; }
+  if (t.closest('[data-gtr-close]')) { var sh = D.getElementById('gc-gtr-sheet'); if (sh) sh.remove(); return; }
   if (!S.host || !S.host.contains(t)) return;
+  var mm = t.closest('[data-gtr-mmode]');
+  if (mm && !mm.disabled) { var ms = { pm: { email: S.me || myEmail(), mode: {} } }; ms.pm.mode[mm.getAttribute('data-gtr-k')] = mm.getAttribute('data-gtr-mmode'); save(ms); return; }
   var m = t.closest('[data-gtr-mode]');
   if (m && !m.disabled) { var set = { mode: {} }; set.mode[m.getAttribute('data-gtr-k')] = m.getAttribute('data-gtr-mode'); save(set); return; }
   if (t.closest('[data-gtr-limsave]')) { var lim = {}; Array.prototype.forEach.call(S.host.querySelectorAll('[data-gtr-lim]'), function(i){ lim[i.getAttribute('data-gtr-lim')] = i.value; }); save({ limits: lim }); return; }
@@ -129,6 +166,7 @@ D.addEventListener('click', function(ev){
 }, true);
 D.addEventListener('change', function(ev){
   var t = ev.target; if (!t || !S.host || !S.host.contains(t)) return;
+  var lt = t.getAttribute && t.getAttribute('data-gtr-let'); if (lt) { var ls = { pm: { email: S.me || myEmail() } }; ls.pm[lt] = !!t.checked; save(ls); return; }
   var k = t.getAttribute && t.getAttribute('data-gtr-route'); if (k) { var set = { route: {} }; set.route[k] = t.value; save(set); }
 }, true);
 D.addEventListener('toggle', function(ev){ var t = ev.target; if (t && t.getAttribute && t.getAttribute('data-gtr-aud')) S.open[t.getAttribute('data-gtr-aud')] = t.open; }, true);
@@ -149,11 +187,12 @@ function css(){
     + '.gtr select,.gtr input{padding:5px 7px;border:1px solid var(--gtr-bd);border-radius:7px;background:var(--gtr-bg);color:var(--gtr-tx);font:13px Arial,sans-serif;max-width:100%}.gtr-lim{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:6px 0}.gtr-lim input{width:96px}'
     + '.gtr-msg{margin:6px 0;font-weight:700}.gtr-for{font-size:12.5px;color:var(--gtr-mu);margin:3px 0}'
     + '.apx-pmc{border:1px dashed var(--gtr-bd);border-radius:10px;margin:10px 0;padding:0 8px}.apx-pmc>summary{cursor:pointer;padding:10px 4px;font-weight:700}'
-    + '@media (max-width:600px){.gtr-row{flex-direction:column;align-items:stretch}.gtr-sw{justify-content:stretch}.gtr-sw .gtr-b{flex:1}}';
+    + '#gc-gtr-sheet{position:fixed;inset:0;z-index:2147482500;background:rgba(15,23,42,.45);display:flex;justify-content:center;align-items:flex-start;padding:24px 16px;overflow:auto}.gtr-sp{background:var(--gtr-bg);color:var(--gtr-tx);width:100%;max-width:760px;border-radius:14px;padding:12px 14px}.gtr-sh{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}'
+    + '@media (max-width:600px){#gc-gtr-sheet{padding:0}.gtr-sp{border-radius:0;min-height:100vh}.gtr-row{flex-direction:column;align-items:stretch}.gtr-sw{justify-content:stretch}.gtr-sw .gtr-b{flex:1}}';
   (D.head || D.documentElement).appendChild(st);
 }
 
-W._gcApprTrust = { panel: panel, load: load, save: save, rowLine: rowLine, inChain: inChain, holderMe: holderMe, waitsOnMe: waitsOnMe, myRole: myRole, undo: undo, css: css,
+W._gcApprTrust = { panel: panel, openMine: openMine, load: load, save: save, rowLine: rowLine, inChain: inChain, holderMe: holderMe, waitsOnMe: waitsOnMe, myRole: myRole, undo: undo, css: css,
   state: function(){ return { loads: S.loads, sets: S.sets, undos: S.undos, rows: S.rows.length, testing: S.testing, admin: S.admin, err: S.err, msg: S.msg }; } };
 try { console.log('[GC] 🤝 Trust + the approval chain (patch APPRTRUST): _gcApprTrust.state()'); } catch (e) {}
 })();

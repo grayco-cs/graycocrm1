@@ -316,6 +316,7 @@ ok('7e. typing a note: every key drawn, p95 under 200 ms (4x CPU), no page error
 
 /* ═════ 8-11. the office (desk) ═════ */
 MODE = 'real'; await seed();
+cset('gc_appr_trust', { pm: { 'pm@grayco-cs.com': { mode: {}, office: true, admin: false } } });   /* APPRTRUST (owner 12/16): the office acts on a PM's job cards only when that PM lets it — this PM does */
 const fo1 = await WI.fileLead({ type: 'commercial', name: 'Vend Sample', email: 'rep@pitchvendor-sample.test', phone: '9015550166', company: 'Sample Vendor', message: 'Commercial bid inquiry for 7 Sample Plaza.' }, { customer: null, screened: true });
 await qLead('LV', 'LEADIN-v1', 'rep@pitchvendor-sample.test', 'Vend Sample', 'Commercial bid inquiry for 7 Sample Plaza.', { meta: { leadId: fo1.id, name: 'Vend Sample', email: 'rep@pitchvendor-sample.test', phone: '9015550166', message: 'Commercial bid inquiry for 7 Sample Plaza.' } });
 await qLead('LG', 'LEADIN-g1', 'gsample.test@gmail.com', 'Gmail Sample', 'Need a fence fixed at 5 Sample Rd.', { meta: { leadId: 'LEADIN-g1', name: 'Gmail Sample', email: 'gsample.test@gmail.com', phone: '9015550155', message: 'Need a fence fixed at 5 Sample Rd.' } });

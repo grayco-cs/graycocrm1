@@ -10,7 +10,11 @@
    E. testing mode: customer kinds stay "Ask each time" until the go-live end date; internal / sub kinds follow the switch
    F. escalation: super → end of day → APM; APM → 1 business day → PM; PM → 1 business day → 👀 watch (no text); office → 24 h → admins
    G. portal.js: a click runs at once (no card); an Automatic kind runs (no card) with ↩ Undo while held; the chain approves; a PM who is not
-      on the job is refused; the office takes step 'office'; 🤝 Trust switches are the admin ROLE's only; AUTOAPPROVE never touches them */
+      on the job is refused; the office takes step 'office'; 🤝 Trust switches are the admin ROLE's only; AUTOAPPROVE never touches them
+   I. owner 12/16 (later): proposals → the estimator while bidding / the PM once sold, a person's own finish = no card; an automatic invoice →
+      the job's PM (never the office) until that PM turns on Automatic in HIS Trust; each PM's own Ask / Automatic per action, may let the
+      office / admins act on his cards; only admins change everyone's; marketing → the Marketing Manager, the admins too after 3 days;
+      proposal maker + approval escalation are ON */
 import { createRequire } from 'module';
 import path from 'path';
 import fs from 'fs';
@@ -52,7 +56,8 @@ const USERS = [
   { id: 'u4', name: 'Demo Estimator', email: 'est.demo' + DOM, role: 'Estimator', active: true },
   { id: 'u5', name: 'Demo Apm', email: 'apm.demo' + DOM, role: 'Assistant Project Manager', active: true },
   { id: 'u6', name: 'Demo Super', email: 'super.demo' + DOM, role: 'Superintendent', active: true },
-  { id: 'u7', name: 'Other Pm', email: 'pm2.demo' + DOM, role: 'Project Manager', active: true }];
+  { id: 'u7', name: 'Other Pm', email: 'pm2.demo' + DOM, role: 'Project Manager', active: true },
+  { id: 'u8', name: 'Demo Marketer', email: 'mm.demo' + DOM, role: 'Marketing Manager', active: true }];
 const J1 = { id: 'J1', name: 'Sample Chapel', client: 'Pat Sample', clientEmail: 'pat@sample-customer.test', address: '1 Sample Ln', pm: 'Demo PM', apm: 'Demo Apm', superintendent: 'Demo Super', estimator: 'Demo Estimator', status: 'Active', budget: 50000 };
 const J2 = { id: 'J2', name: 'Sample Kitchen', client: 'Lee Sample', clientEmail: 'lee@sample-customer.test', address: '2 Sample Ln', pm: 'Demo Owner', status: 'Active' };   /* an admin is the PM, no APM / super */
 const J3 = { id: 'J3', name: 'Sample Porch', client: 'Kim Sample', clientEmail: 'kim@sample-customer.test', address: '3 Sample Ln', pm: '', status: 'Active' };                /* no one on it */
@@ -121,9 +126,10 @@ const roles = p => p.chain.map(c => c.role).join('>');
   ok('C1 a person\'s own send (new-papers notice) → runs at once, no card', p.direct === 'click', p);
   for (const k of ['document', 'walkthrough_sign', 'msg_reply', 'preq_reply', 'supplier_po']) { const q = T.plan({ kind: k, pid: 'J1', clickBy: click, meta: { amount: 100 } }, ctx(J1)); if (q.direct !== 'click') ok('C2 ' + k, false, q); }
   ok('C2 clicks: library paper, walkthrough to sign, Messages reply, portal-request reply, supplier PO → no card', true);
-  const keepers = { own_lead_claim: 'own_lead', job_budget: 'budget', payroll_run: 'payroll', refund: 'money_out', staff_access: 'security', contract: 'legal', price_change: 'price', ad_budget: 'ads' };
+  const keepers = { own_lead_claim: 'own_lead', job_budget: 'budget', payroll_run: 'payroll', refund: 'money_out', staff_access: 'security', price_change: 'price', ad_budget: 'ads' };
   const bad = Object.keys(keepers).map(k => [k, T.plan({ kind: k, pid: 'J1', clickBy: click }, ctx(J1))]).filter(([k, q]) => q.direct || q.keep !== keepers[k]);
-  ok('C3 still a card even after a click: own-lead claim, budgets, payroll, money out, security, legal papers, prices, ad spend', !bad.length, bad);
+  ok('C3 still a card even after a click: own-lead claim, budgets, payroll, money out, security, prices, ad spend', !bad.length, bad);
+  ok('C3b a contract the PM / estimator finished and sent himself → no card (owner 12/16: a finished contract goes into the portal)', T.plan({ kind: 'contract', pid: 'J1', clickBy: click }, ctx(J1)).direct === 'click');
   p = T.plan({ kind: 'portal_link', pid: 'J1', clickBy: click, meta: { welcomeAppr: true } }, ctx(J1));
   ok('C4 the until-Jan-1 welcome / portal invite stays an admin / office card (data-entry rule)', p.keep === 'golive' && !p.direct, p);
   p = T.plan({ kind: 'supplier_po', pid: 'J1', clickBy: click, meta: { amount: 25000 } }, ctx(J1));
@@ -181,6 +187,51 @@ const roles = p => p.chain.map(c => c.role).join('>');
   const of = { id: 'o1', kind: 'drive_public', status: 'waiting', step: 'office', steps: ['office'], officeSince: '2026-12-16T15:00:00Z', createdAt: '2026-12-16T15:00:00Z' };
   const c4 = T.escalate(of, CT('2026-12-17T15:30:00Z'));
   ok('F8 an office card after 24 h → the admins', c4 && of.step === 'admin', of);
+}
+
+/* ── I. owner 12/16 (later) ── */
+{
+  const BID = Object.assign({}, J1, { id: 'J5', status: 'Bidding' });
+  let p = T.plan({ kind: 'proposal_send', pid: 'J5' }, ctx(BID));
+  ok('I1 a proposal on a job still bidding → the estimator, then the PM (never office / admin)', roles(p) === 'estimator>pm' && p.holder.name === 'Demo Estimator' && p.steps[0] === 'pm', p);
+  p = T.plan({ kind: 'proposal_send', pid: 'J1' }, ctx(J1));
+  ok('I2 the same on a sold (active) job → the PM side (APM → PM)', roles(p) === 'apm>pm' && p.steps[0] === 'pm', p);
+  p = T.plan({ kind: 'proposal_send', pid: 'J5', clickBy: { name: 'Demo Estimator', email: 'est.demo' + DOM } }, ctx(BID));
+  ok('I3 an estimator finishing the estimate himself → no card (a click)', p.direct === 'click' && !p.keep, p);
+  p = T.plan({ kind: 'invoice', pid: 'J1', meta: { amount: 8000 } }, ctx(J1));
+  ok('I4 an automatic invoice → the job\'s PM side (APM → PM), not the office, not an admin', p.steps[0] === 'pm' && roles(p) === 'apm>pm' && !p.keep && !p.direct, p);
+  const c1 = T.cleanSet({ pm: { email: 'pm.demo' + DOM, mode: { invoice: 'auto' } } }, null, { name: 'Demo PM', email: 'pm.demo' + DOM }, NOW, JAN, { admin: false });
+  ok('I5 a PM\'s own Automatic for invoices is refused in testing mode (customer kind, said why)', !(c1.cfg.pm['pm.demo' + DOM] || { mode: {} }).mode.invoice && /testing mode/.test(c1.errors[0] || ''), c1);
+  const c2 = T.cleanSet({ pm: { email: 'pm.demo' + DOM, mode: { invoice: 'auto' } } }, null, { name: 'Demo PM', email: 'pm.demo' + DOM }, FEB, JAN, { admin: false });
+  ok('I6 after testing mode the PM turns on Automatic for his invoices (logged, his name)', c2.cfg.pm['pm.demo' + DOM].mode.invoice.mode === 'auto' && c2.changes[0].by === 'Demo PM', c2);
+  p = T.plan({ kind: 'invoice', pid: 'J1' }, ctx(J1, { cfg: c2.cfg, nowMs: FEB }));
+  ok('I7 … then his own job\'s automatic invoice runs with no card', p.direct === 'auto', p);
+  p = T.plan({ kind: 'invoice', pid: 'J2' }, ctx(J2, { cfg: c2.cfg, nowMs: FEB }));
+  ok('I8 … another PM\'s job still asks (each PM decides for his own jobs)', !p.direct, p);
+  const co = T.cfgOf({ mode: { sub_coi_expired: { mode: 'auto' } }, pm: { ['pm.demo' + DOM]: { mode: { sub_coi_expired: { mode: 'ask' } } } } });
+  ok('I9 a PM\'s own "Ask each time" wins over the company\'s Automatic on his jobs', T.plan({ kind: 'sub_coi_expired', pid: 'J1' }, ctx(J1, { cfg: co })).direct === '' && T.plan({ kind: 'sub_coi_expired', pid: 'J2' }, ctx(J2, { cfg: co })).direct === 'auto');
+  const c3 = T.cleanSet({ pm: { email: 'pm.demo' + DOM, office: true } }, null, { name: 'Other Pm', email: 'pm2.demo' + DOM }, NOW, JAN, { admin: false });
+  ok('I10 a PM cannot change another PM\'s settings', !c3.changes.length && /only your own/.test(c3.errors[0]), c3);
+  const c4 = T.cleanSet({ pm: { email: 'pm.demo' + DOM, office: true } }, null, { name: 'Demo Owner', email: 'owner.demo' + DOM }, NOW, JAN, { admin: true });
+  ok('I11 an admin may change anyone\'s', c4.cfg.pm['pm.demo' + DOM].office === true, c4);
+  ok('I12 a non-admin cannot change the company settings', /Only an admin/.test(T.cleanSet({ mode: { sub_coi_expired: 'auto' } }, null, { name: 'Demo PM' }, NOW, JAN, { admin: false }).errors[0]));
+  p = T.plan({ kind: 'appt_confirm', pid: 'J1' }, ctx(J1, { cfg: c4.cfg }));
+  ok('I13 the PM let the office act on his cards → the card says so (officeMay)', p.officeMay === true && p.steps[0] === 'pm', p);
+  p = T.plan({ kind: 'social_post' }, ctx(null));
+  ok('I14 a marketing card → the Marketing Manager (admin step, mmOk), "For: Marketing Manager → admins (after 3 days)"', p.level === 'marketing' && p.mmOk && p.holder && p.holder.email === 'mm.demo' + DOM && p.steps[0] === 'admin' && /after 3 days/.test(p.say), p);
+  p = T.plan({ kind: 'mkt_spend', meta: { amount: 300 } }, ctx(null));
+  ok('I15 an ad spend suggestion is the Marketing Manager\'s (not kept for the admins)', !p.keep && p.level === 'marketing', p);
+  p = T.plan({ kind: 'social_post' }, ctx(null, { users: USERS.filter(u => !/marketing/i.test(u.role)) }));
+  ok('I16 no Marketing Manager on staff → the admins', p.steps[0] === 'admin' && !p.mmOk && p.say === 'For: Admins', p);
+  const mi = { id: 'm1', kind: 'social_post', status: 'waiting', createdAt: '2026-12-14T15:00:00Z' }; T.apply(mi, T.plan({ kind: 'social_post' }, ctx(null)), '2026-12-14T15:00:00Z');
+  ok('I17 2 days on the Marketing Manager → stays with him', T.escalate(mi, Date.parse('2026-12-16T15:00:00Z')) === null && !mi.mmEsc);
+  const e = T.escalate(mi, Date.parse('2026-12-17T15:30:00Z'));
+  ok('I18 3 days → the admins too (send back or do it), a calm log line', e && e.to === 'admin' && mi.mmEsc && /admins can do it now too/.test(mi.log.slice(-1)[0].what) && !/urgent|overdue|alert|!/i.test(mi.log.slice(-1)[0].what), mi);
+  const AU = require(FN + '/_lib/automations.js');
+  const reg = (AU.REGISTRY || AU.registry || AU.LIST || []);
+  const row = k => (Array.isArray(reg) ? reg : []).find(r => (Array.isArray(r) ? r[0] : r.key) === k);
+  const onOf = r => Array.isArray(r) ? !!r[4] : !!(r && (r.defaultOn || r.on));
+  ok('I19 the proposal maker and approval escalation are ON by default', row('proposal_maker') && row('approval_escalation') && onOf(row('proposal_maker')) && onOf(row('approval_escalation')), { pm: row('proposal_maker'), ae: row('approval_escalation'), keys: Object.keys(AU) });
 }
 
 /* ── G. portal.js ── */
@@ -273,6 +324,36 @@ const mail = (id, kind, pid, extra) => Object.assign({ id, kind, pid, jobName: '
   ok('G23 the 15-min sweep moves an APM card left 1 business day → the PM', sw.ok && sw.moved.some(m => m.id === 'aq9' && m.to === 'pm') && qi('aq9').holder.role === 'pm', sw);
   const src = fs.readFileSync(FN + '/approval-escalate.js', 'utf8');
   ok('G24 approval-escalate.js runs the sweep', /trustSweep\(/.test(src));
+}
+/* ── J. portal.js — per-PM settings, invoices, proposals, marketing ── */
+{
+  seed();
+  await C.queueApproval(mail('in1', 'invoice', 'J1', { meta: { invoiceId: 'INV1', amount: 8000 } }));
+  let x = qi('in1');
+  ok('J1 an automatic invoice card → waits on the job\'s people (APM → PM), not the office', x && x.status === 'waiting' && x.step === 'pm' && x.holder && x.holder.role === 'apm' && !x.officeMay, x);
+  let r = await act(WHO.office, { op: 'approve', id: 'in1', noSend: true });
+  ok('J2 the office cannot approve it (the PM has not let the office act)', r.status === 403 && qi('in1').status === 'waiting', r.out);
+  r = await act(WHO.pm2, { op: 'trust_set', set: { pm: { email: 'pm.demo' + DOM, office: true } } });
+  ok('J3 another PM cannot change this PM\'s settings', r.status === 403);
+  r = await act(WHO.pm, { op: 'trust_set', set: { pm: { email: 'pm.demo' + DOM, office: true } } });
+  ok('J4 the PM lets the office act on his jobs (his own setting)', r.status === 200 && get('gc_appr_trust').pm['pm.demo' + DOM].office === true, r.out);
+  r = await act(WHO.pm, { op: 'trust_set', set: { mode: { sub_coi_expired: 'auto' } } });
+  ok('J5 … but he still cannot change the company setting', r.status === 403);
+  await C.queueApproval(mail('in2', 'invoice', 'J1', { meta: { invoiceId: 'INV2', amount: 9000 } }));
+  ok('J6 the next card on his job carries "the office may act"', qi('in2').officeMay === true, qi('in2'));
+  r = await act(WHO.office, { op: 'approve', id: 'in2', noSend: true });
+  ok('J7 … and the office may approve it now', r.status === 200, r.out);
+  r = await act(WHO.pm, { op: 'trust_cfg' });
+  ok('J8 the PM reads his own rows (mine) and settings (my); never another PM\'s', r.status === 200 && Array.isArray(r.out.mine) && r.out.my.office === true && Object.keys(r.out.cfg.pm).every(k => k === 'pm.demo' + DOM), r.out.cfg.pm);
+  r = await act(WHO.admin, { op: 'trust_set', set: { pm: { email: 'pm2.demo' + DOM, admin: true } } });
+  ok('J9 an admin sets another PM\'s settings', r.status === 200 && get('gc_appr_trust').pm['pm2.demo' + DOM].admin === true, r.out);
+  await C.queueApproval(mail('pr1', 'proposal_send', 'J1', { clickBy: { name: 'Demo Estimator', email: 'est.demo' + DOM } }));
+  ok('J10 a person\'s own finished proposal → no card (sent, or held by data-entry mode)', qi('pr1') && qi('pr1').status !== 'waiting' && qi('pr1').byClick, qi('pr1'));
+  await C.queueApproval(mail('mk1', 'social_post', '', { pm: null, channel: 'crm', to: '' }));
+  x = qi('mk1');
+  ok('J11 a marketing card → the Marketing Manager holds it (admin step, mmOk)', x && x.holder && x.holder.role === 'marketing' && x.mmOk === true && x.step === 'admin', x);
+  const src2 = fs.readFileSync(FN + '/portal-sign.js', 'utf8');
+  ok('J12 portal-sign: a person\'s own send to sign is a click (the estimate maker\'s draft is not)', /clickBy:\s*body\.estin !== true/.test(src2));
 }
 /* the page copy is word for word the server copy */
 ok('H1 apprtrust-core.js (the page) is a word-for-word copy of _lib/apprtrust.js', fs.existsSync(ROOT + '/apprtrust-core.js') && fs.readFileSync(ROOT + '/apprtrust-core.js', 'utf8') === fs.readFileSync(FN + '/_lib/apprtrust.js', 'utf8'));

@@ -36,7 +36,13 @@
       the switch says; internal and sub kinds follow their switch. The AUTOAPPROVE 24 h rule (autoappr.js) applies only to what is left on
       Ask each time (a click or an Automatic kind never waits) and keeps its own start date and exclusions. What may be sent at all (pause.js,
       golive.js, quiet hours) is untouched: a direct run goes through the same send path as an approval.
-   Settings: gc_kv "gc_appr_trust" = { route: { kind: level }, mode: { kind: { mode, at, by } }, limits: { co, po, field }, log: [] }. */
+   5. OWNER 12/16 (later): proposals / finished estimates / contracts → the estimator while bidding, else the PM (a person's own finish is a
+      click — no card); an automatic invoice → the job's PM (never the office) until that PM turns on Automatic for it in HIS Trust; each PM
+      sets Ask / Automatic per action for his own jobs and may let the office and / or the admins act on his cards without asking him (only
+      admins change everyone's and the company defaults); marketing cards (posts, campaigns, review replies, ad changes / spend) → the
+      Marketing Manager role, and after 3 days the admins too (send it back or do it) — no alarm wording.
+   Settings: gc_kv "gc_appr_trust" = { route: { kind: level }, mode: { kind: { mode, at, by } }, limits: { co, po, field },
+     pm: { email: { mode: { kind: { mode, at, by } }, office: bool, admin: bool, at, by } }, log: [] }. */
 (function(root, factory){ var m = factory(root); if (typeof module === 'object' && module.exports) module.exports = m; else root._gcApprTrustCore = m; })(typeof self !== 'undefined' ? self : this, function(root){
 'use strict';
 function s(v){ return v == null ? '' : String(v).trim(); }
@@ -48,9 +54,9 @@ function norm(v){ return low(v).replace(/[^a-z0-9]/g, ''); }
 var KEY = 'gc_appr_trust';
 var TZ = 'America/Chicago';
 var LIMITS = { co: 10000, po: 10000, field: 500 };   /* owner 12/16: change orders over $10,000 → admin; POs the same default (own setting); field $500 */
-var LEVELS = ['super', 'pm', 'estimator', 'setter', 'office', 'admin'];
-var LEVEL_L = { super: 'Super → APM → PM', pm: 'APM → PM', estimator: 'Estimator → PM', setter: 'Who set it → PM', office: 'Office → admins', admin: 'Admins' };
-var ROLE_L = { super: 'Super', apm: 'APM', pm: 'PM', estimator: 'Estimator', setter: 'Set by', office: 'Office', admin: 'Admins' };
+var LEVELS = ['super', 'pm', 'estimator', 'setter', 'marketing', 'office', 'admin'];
+var LEVEL_L = { super: 'Super → APM → PM', pm: 'APM → PM', estimator: 'Estimator → PM', setter: 'Who set it → PM', marketing: 'Marketing Manager → admins (3 days)', office: 'Office → admins', admin: 'Admins' };
+var ROLE_L = { super: 'Super', apm: 'APM', pm: 'PM', estimator: 'Estimator', setter: 'Set by', marketing: 'Marketing Manager', office: 'Office', admin: 'Admins' };
 
 /* kind → [label, audience (customer | sub | internal), default level, automatic? (a Trust row)] */
 var CATALOG = {
@@ -88,9 +94,20 @@ var CATALOG = {
   drive_public: ['Drive link to make public', 'internal', 'office', 1], lead_unassigned: ['Unassigned lead (after the ladder)', 'internal', 'office', 1],
   sub_doc_request: ['COI / W-9 request', 'sub', 'office', 1], gcp_coi: ['GC COI request', 'sub', 'office', 1], w9_reply: ['W-9 reply', 'sub', 'office', 1],
   contact_update: ['Contact update', 'internal', 'office', 1], dup_merge: ['Duplicate merge', 'internal', 'office', 1], record_fix: ['Record fix', 'internal', 'office', 1],
-  lead_assign: ['Assign a lead', 'internal', 'office', 0], portal_signup: ['Portal sign-up', 'customer', 'office', 0]
+  lead_assign: ['Assign a lead', 'internal', 'office', 0], portal_signup: ['Portal sign-up', 'customer', 'office', 0],
+  /* proposals / estimates / contracts (owner 12/16: the estimator while bidding, else the PM; a person's own finish = a click) */
+  proposal_send: ['Proposal to the customer (portal + send)', 'customer', 'estimator', 1], estimate_send: ['Finished estimate to the portal', 'customer', 'estimator', 1],
+  contract: ['Contract for signature', 'customer', 'estimator', 1], sign_contract: ['Contract to sign', 'customer', 'estimator', 1],
+  /* marketing (owner 12/16: the Marketing Manager; the admins after 3 days) */
+  social_post: ['Social post', 'customer', 'marketing', 1], soc_week: ['The week of posts', 'customer', 'marketing', 1], mkt_campaign: ['Marketing campaign', 'customer', 'marketing', 1],
+  mkt_neighbor: ['Neighbor mailer', 'customer', 'marketing', 1], mkt_outreach: ['HOA / PM outreach', 'customer', 'marketing', 1], mkt_page: ['Website page text', 'customer', 'marketing', 1],
+  mkt_event: ['Roof event notice', 'customer', 'marketing', 1], mkt_giveaway: ['Giveaway winner e-mail', 'customer', 'marketing', 1], review_reply: ['Review reply', 'customer', 'marketing', 1],
+  mkt_ad: ['Ad change', 'internal', 'marketing', 0], mkt_addraft: ['Paid-ad draft', 'internal', 'marketing', 0], mkt_spend: ['Ad spend suggestion', 'internal', 'marketing', 0],
+  mkt_experiment: ['Marketing experiment', 'internal', 'marketing', 0], mkt_postretry: ['Post retry', 'internal', 'marketing', 0]
 };
-var NOKEEP = { sub_invoice: 1, sub_bill: 1, dup_merge: 1, contact_update: 1, record_fix: 1, supplier_po: 1, material_request: 1, supplier_order: 1, sub_lien_request: 1, sub_coi_expired: 1, sub_doc_request: 1 };   /* the owner's split: these are the PM's / office's even though the risk map calls them money / merge */
+var MKT_RE = /^(mkt_(?!payout|feature)|social_post|soc_|review_reply|gbp_reply)/;
+function isMkt(k){ return MKT_RE.test(low(k)); }
+var NOKEEP = { sub_invoice: 1, sub_bill: 1, dup_merge: 1, contact_update: 1, record_fix: 1, supplier_po: 1, material_request: 1, supplier_order: 1, sub_lien_request: 1, sub_coi_expired: 1, sub_doc_request: 1, proposal_send: 1, estimate_send: 1, contract: 1, sign_contract: 1 };   /* the owner's split: these are the PM's / office's even though the risk map calls them money / merge */
 function def(kind){ var d = CATALOG[low(kind)]; return d ? { kind: low(kind), label: d[0], aud: d[1], level: d[2], auto: !!d[3] } : null; }
 function deps(){
   var R = null, OR = null;
@@ -107,11 +124,34 @@ function cfgOf(raw){
   Object.keys(obj(c.route)).forEach(function(k){ var v = low(c.route[k]); if (LEVELS.indexOf(v) >= 0 && /^[a-z0-9_]{1,60}$/.test(k)) out.route[k] = v; });
   Object.keys(obj(c.mode)).forEach(function(k){ var m = obj(c.mode[k]); if (/^[a-z0-9_]{1,60}$/.test(k) && (m.mode === 'auto' || m.mode === 'ask')) out.mode[k] = { mode: m.mode, at: s(m.at), by: s(m.by) }; });
   var L = obj(c.limits); ['co', 'po', 'field'].forEach(function(k){ var n = num(L[k]); if (n > 0 && n < 1e7) out.limits[k] = Math.round(n); });
+  out.pm = {};
+  Object.keys(obj(c.pm)).forEach(function(e){ var r = obj(c.pm[e]), em = low(e); if (!/^[^@\s]+@[^@\s]+$/.test(em)) return; var o = { mode: {}, office: r.office === true, admin: r.admin === true, at: s(r.at), by: s(r.by) };
+    Object.keys(obj(r.mode)).forEach(function(k){ var m = obj(r.mode[k]); if (/^[a-z0-9_]{1,60}$/.test(k) && (m.mode === 'auto' || m.mode === 'ask')) o.mode[k] = { mode: m.mode, at: s(m.at), by: s(m.by) }; });
+    out.pm[em] = o; });
   return out;
 }
 /* an admin's change → the new settings, each change logged (who / when / what); never a customer kind to Automatic in testing mode */
-function cleanSet(body, was, who, nowMs, janEndMs){
+function cleanSet(body, was, who, nowMs, janEndMs, opt){
   var c = cfgOf(was), b = obj(body), at = new Date(nowMs).toISOString(), by = s(who && (who.name || who.email)) || 'admin', changes = [];
+  opt = opt || { admin: true };
+  /* a PM's own settings (his jobs): Ask / Automatic per action, and may the office / the admins act on his cards without asking him */
+  if (b.pm && typeof b.pm === 'object') {
+    var em = low(b.pm.email) || low(who && who.email), errs0 = [];
+    if (!opt.admin && em !== low(who && who.email)) return { cfg: c, changes: [], errors: ['You can change only your own settings (an admin changes everyone’s).'] };
+    if (!/^[^@\s]+@[^@\s]+$/.test(em)) return { cfg: c, changes: [], errors: ['Whose settings?'] };
+    var me = c.pm[em] || { mode: {}, office: false, admin: false };
+    Object.keys(obj(b.pm.mode)).forEach(function(k){
+      var m = low(b.pm.mode[k]); if ((m !== 'auto' && m !== 'ask') || !def(k)) return;
+      if (m === 'auto' && testingLocked(k, nowMs, janEndMs)) { errs0.push(def(k).label + ' talks to customers — it stays "Ask each time" in testing mode (until ' + dayOf(janEndMs) + ').'); return; }
+      if (m === 'auto' && keepReason({ kind: k })) { errs0.push(def(k).label + ' always needs an approval.'); return; }
+      var cur = me.mode[k] ? me.mode[k].mode : ''; if (cur === m) return;
+      me.mode[k] = { mode: m, at: at, by: by }; changes.push({ at: at, by: by, what: 'pm mode', pm: em, kind: k, from: cur || 'company', to: m });
+    });
+    ['office', 'admin'].forEach(function(f){ if (typeof b.pm[f] === 'boolean' && b.pm[f] !== me[f]) { changes.push({ at: at, by: by, what: 'pm lets ' + f, pm: em, from: me[f], to: b.pm[f] }); me[f] = b.pm[f]; } });
+    me.at = at; me.by = by; c.pm[em] = me; c.log = changes.concat(c.log).slice(0, 200);
+    return { cfg: c, changes: changes, errors: errs0 };
+  }
+  if (!opt.admin) return { cfg: c, changes: [], errors: ['Only an admin can change the company’s 🤝 Trust.'] };
   Object.keys(obj(b.mode)).forEach(function(k){
     var m = low(b.mode[k]); if ((m !== 'auto' && m !== 'ask') || !def(k)) return;
     if (m === 'auto' && testingLocked(k, nowMs, janEndMs)) { changes.push({ error: def(k).label + ' talks to customers — it stays "Ask each time" in testing mode (until ' + dayOf(janEndMs) + ').' }); return; }
@@ -141,12 +181,14 @@ function keepReason(x){
   if (/own_?lead|lead_?claim|my_?own/.test(k) || m.ownLead === true || m.ownLeadClaim === true) return 'own_lead';
   if (NOKEEP[k]) return '';
   if (isCo(k) || isPo(k)) return '';   /* change orders / POs: the $ limit and the job budget decide (limitCheck) */
-  if (/(^|_)budgets?($|_)/.test(k) && !/ads?_?budget|lsa/.test(k)) return 'budget';
+  if (/(^|_)budgets?($|_)/.test(k) && !/ads?_?budget|lsa/.test(k) && !isMkt(k)) return 'budget';
   if (/lien|waiver/.test(k)) return 'legal';
   var D = deps(), r = null; try { r = D.R ? D.R.riskOf(x) : null; } catch (e) { r = null; }
   if (r && r.level === 'high') {
     var w = r.why;
-    if (/payroll|pay/.test(w)) return 'payroll'; if (/ad spend/.test(w)) return 'ads'; if (/money/.test(w)) return 'money_out';
+    if (/payroll|pay/.test(w)) return 'payroll'; if (/money/.test(w)) return 'money_out';
+    if (isMkt(k)) return '';   /* marketing: the Marketing Manager decides ad changes / spend too (owner 12/16); money out / pay stay with the admins */
+    if (/ad spend/.test(w)) return 'ads';
     if (/contract/.test(w) || /legal/.test(w)) return 'legal'; if (/price/.test(w)) return 'price'; if (/security|access/.test(w)) return 'security';
     return 'admin_only';
   }
@@ -195,6 +237,7 @@ function chainFor(level, x, ctx){
   var sup = person(users, namesOf(job.superintendent || job.superName || job.super)[0], 'super');
   var est = person(users, s(job.estimatorEmail || job.estimator || lead.estimatorEmail || lead.estimator), 'estimator');
   var setter = person(users, m.setBy && typeof m.setBy === 'object' ? m.setBy : s(m.setBy || m.setByEmail), 'setter');
+  if (level === 'marketing') return arr(users).filter(function(u){ return activeU(u) && /marketing/i.test(s(u.role)); }).slice(0, 3).map(function(u){ return { role: 'marketing', name: s(u.name), email: low(u.email) }; });
   var l = level === 'super' ? [sup, apm, pm] : level === 'pm' ? [apm, pm] : level === 'estimator' ? [est, pm] : level === 'setter' ? [setter, pm] : [];
   var seen = {}, out = [];
   l.forEach(function(p){ if (!p) return; var key = p.email || norm(p.name); if (!key || seen[key]) return; seen[key] = 1; out.push(p); });
@@ -209,11 +252,13 @@ function holderIs(x, who){ var h = x && x.holder; if (!h || !who) return false; 
 
 /* ── the mode of an automatic kind ── */
 function testingLocked(kind, nowMs, janEndMs){ var d = def(kind); return !!d && d.aud === 'customer' && isFinite(janEndMs) && nowMs < janEndMs; }
-function modeOf(kind, cfg, nowMs, janEndMs){
+function modeOf(kind, cfg, nowMs, janEndMs, pmEmail){
   var d = def(kind); if (!d || !d.auto) return 'ask';
   if (keepReason({ kind: kind })) return 'ask';
   if (testingLocked(kind, nowMs, janEndMs)) return 'ask';
-  var m = cfgOf(cfg).mode[low(kind)]; return m && m.mode === 'auto' ? 'auto' : 'ask';
+  var c = cfgOf(cfg), p = pmEmail ? c.pm[low(pmEmail)] : null, pm = p && p.mode[low(kind)];
+  if (pm) return pm.mode === 'auto' ? 'auto' : 'ask';   /* the job's PM decides for his own jobs */
+  var m = c.mode[low(kind)]; return m && m.mode === 'auto' ? 'auto' : 'ask';
 }
 
 /* ── the plan for one new card ── o: the queueApproval input (+ clickBy); ctx: { job, lead, users, cfg, nowMs, janEndMs } */
@@ -224,10 +269,17 @@ function plan(o, ctx){
   out.limit = limitCheck(o, job, cfg);
   if (out.limit === 'over_limit' || out.limit === 'over_budget') { out.level = 'admin'; out.steps = ['admin']; out.why = LIMIT_L[out.limit]; return out; }
   var level = levelOf(o, cfg); if (out.limit === 'field_over') level = 'pm';
+  /* an estimate / proposal / contract: the estimator while bidding, the PM once the job is sold */
+  if (level === 'estimator' && job && /^(proposal_send|estimate_send|contract|sign_contract)$/.test(k) && /active|progress|scheduled|signed|sold|production|complete/i.test(s(job.status)) && !/bid|lead|estimat|pipeline/i.test(s(job.status))) level = 'pm';
   out.level = level;
+  var pmP = chainFor('pm', o, ctx).filter(function(x){ return x.role === 'pm'; })[0] || null, pmEm = pmP ? pmP.email : '';
+  out.pmEmail = pmEm;
   if (o && o.clickBy && (s(o.clickBy.email) || s(o.clickBy.name))) { out.direct = 'click'; out.why = 'their own click — no approval needed'; }
-  else if (modeOf(k, cfg, ctx.nowMs || Date.now(), ctx.janEndMs) === 'auto') { out.direct = 'auto'; out.why = 'Automatic (trusted)'; }
+  else if (modeOf(k, cfg, ctx.nowMs || Date.now(), ctx.janEndMs, level === 'marketing' || level === 'office' || level === 'admin' ? '' : pmEm) === 'auto') { out.direct = 'auto'; out.why = 'Automatic (trusted)'; }
+  var pmSet = pmEm ? cfg.pm[pmEm] : null;
+  out.officeMay = !!(pmSet && pmSet.office); out.adminMay = !!(pmSet && pmSet.admin);
   if (level === 'admin') { out.steps = ['admin']; return out; }
+  if (level === 'marketing') { out.chain = chainFor('marketing', o, ctx); out.steps = ['admin']; out.mmOk = out.chain.length > 0; out.holder = out.chain[0] || null; out.say = out.chain.length ? 'For: Marketing Manager → admins (after 3 days)' : 'For: Admins'; return out; }
   if (level === 'office') { out.steps = ['office']; out.say = 'For: Office → admins'; return out; }
   out.chain = chainFor(level, o, ctx);
   if (!out.chain.length) { out.steps = ['office']; out.say = 'For: Office → admins (no one on the job)'; return out; }
@@ -240,6 +292,9 @@ function apply(item, p, nowIso){
   item.trust = { level: p.level, keep: p.keep, limit: p.limit, direct: p.direct, why: p.why };
   if (p.keep || !p.steps) return item;
   item.steps = p.steps.slice(); item.step = item.steps[0];
+  if (p.officeMay) item.officeMay = true; else delete item.officeMay;
+  if (p.adminMay) item.adminMay = true; else delete item.adminMay;
+  if (p.mmOk) item.mmOk = true;
   if (item.step === 'admin') item.adminSince = nowIso; else delete item.adminSince;
   if (item.step === 'office') item.officeSince = nowIso;
   if (p.chain.length) { item.chain = p.chain.map(function(x){ return { role: x.role, name: x.name, email: x.email }; }); item.holder = Object.assign({}, item.chain[0]); item.holderSince = nowIso; }
@@ -255,6 +310,7 @@ function businessDayAfter(ms){ var t = ms + 864e5; for (var i = 0; i < 4; i++) {
 function dueOf(x){
   if (!x || x.status !== 'waiting') return 0;
   if (x.step === 'office') { var o = Date.parse(s(x.officeSince || x.createdAt)); return isFinite(o) ? o + 24 * 3600e3 : 0; }
+  if (x.holder && x.holder.role === 'marketing' && x.step === 'admin' && !x.mmEsc) { var ms = Date.parse(s(x.holderSince || x.createdAt)); return isFinite(ms) ? ms + 3 * 864e5 : 0; }
   if (x.step !== 'pm' || !x.holder || x.watch) return 0;
   var since = Date.parse(s(x.holderSince || x.createdAt)); if (!isFinite(since)) return 0;
   return x.holder.role === 'super' ? endOfDay(since) : businessDayAfter(since);
@@ -264,6 +320,7 @@ function escalate(x, nowMs){
   var d = dueOf(x); if (!d || nowMs < d) return null;
   var at = new Date(nowMs).toISOString();
   if (x.step === 'office') { x.step = 'admin'; x.steps = ['admin']; x.adminSince = at; x.log = arr(x.log).concat([{ at: at, by: 'GrayCo', what: '⏫ The office did not handle it in 24 h — now for the admins' }]).slice(-30); return { what: 'office_admin', from: 'office', to: 'admin' }; }
+  if (x.holder && x.holder.role === 'marketing') { x.mmEsc = { at: at }; x.log = arr(x.log).concat([{ at: at, by: 'GrayCo', what: 'Waiting 3 days on the Marketing Manager — the admins can do it now too, or send it back to him' }]).slice(-30); return { what: 'marketing_admin', from: 'marketing', to: 'admin' }; }
   var ch = arr(x.chain), i = ch.findIndex(function(p){ return (p.email && low(p.email) === low(x.holder.email)) || norm(p.name) === norm(x.holder.name); });
   var from = x.holder.role;
   if (i >= 0 && i < ch.length - 1) {
@@ -303,16 +360,16 @@ function stats(list, nowMs, days){
 function suggest(st){ if (!st || !st.total) return false; return st.approved >= 20 && st.approved / st.total >= 0.95 && st.spanDays >= 14; }
 function statLine(st, days){ if (!st || !st.total) return 'No decisions in the last ' + (days || 30) + ' days'; return 'Approved ' + st.approved + ' of ' + st.total + ' without changes (' + Math.round(st.approved / st.total * 100) + '%) in the last ' + (days || 30) + ' days' + (st.edited ? ' · ' + st.edited + ' edited' : '') + (st.declined ? ' · ' + st.declined + ' declined' : ''); }
 /* the Trust rows: every automatic kind with its stats, mode, lock and suggestion */
-function rows(list, cfg, nowMs, janEndMs){
-  var c = cfgOf(cfg), st = stats(list, nowMs, 30);
+function rows(list, cfg, nowMs, janEndMs, pmEmail){
+  var c = cfgOf(cfg), st = stats(pmEmail ? arr(list).filter(function(x){ return low(x.pmEmail) === low(pmEmail) || arr(x.chain).some(function(p){ return low(p.email) === low(pmEmail); }); }) : list, nowMs, 30), mine = pmEmail ? c.pm[low(pmEmail)] : null;
   return Object.keys(CATALOG).filter(function(k){ return CATALOG[k][3]; }).map(function(k){
-    var d = def(k), m = c.mode[k] || null, lock = testingLocked(k, nowMs, janEndMs), mode = modeOf(k, c, nowMs, janEndMs), x = st[k] || null;
-    return { kind: k, label: d.label, aud: d.aud, level: c.route[k] || d.level, levelDefault: d.level, mode: mode, set: m, locked: lock, stats: x, line: statLine(x, 30), suggest: mode === 'ask' && !lock && suggest(x) };
+    var d = def(k), m = (mine && mine.mode[k]) || c.mode[k] || null, lock = testingLocked(k, nowMs, janEndMs), mode = modeOf(k, c, nowMs, janEndMs, pmEmail), x = st[k] || null;
+    return { kind: k, label: d.label, aud: d.aud, level: c.route[k] || d.level, levelDefault: d.level, mode: mode, set: m, mine: !!(mine && mine.mode[k]), locked: lock, kept: !!keepReason({ kind: k }), stats: x, line: statLine(x, 30), suggest: mode === 'ask' && !lock && suggest(x) };
   });
 }
 
 return { KEY: KEY, LIMITS: LIMITS, LEVELS: LEVELS, LEVEL_L: LEVEL_L, ROLE_L: ROLE_L, CATALOG: CATALOG, KEEP_L: KEEP_L, LIMIT_L: LIMIT_L, def: def, audOf: audOf, cfgOf: cfgOf, cleanSet: cleanSet,
   keepReason: keepReason, isCo: isCo, isPo: isPo, amountOf: amountOf, overBudget: overBudget, limitCheck: limitCheck, levelOf: levelOf, chainFor: chainFor, chainSay: chainSay, inChain: inChain, holderIs: holderIs,
   testingLocked: testingLocked, modeOf: modeOf, plan: plan, apply: apply, endOfDay: endOfDay, businessDayAfter: businessDayAfter, dueOf: dueOf, escalate: escalate, sweep: sweep,
-  outcome: outcome, stats: stats, suggest: suggest, statLine: statLine, rows: rows, atCentral: atCentral };
+  isMkt: isMkt, outcome: outcome, stats: stats, suggest: suggest, statLine: statLine, rows: rows, atCentral: atCentral };
 });
