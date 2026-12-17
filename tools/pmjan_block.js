@@ -437,12 +437,7 @@ function maProfileBtn(){
   b.addEventListener('click', function(){ maOpen(); });
   hd.parentNode.insertBefore(b, hd.nextSibling); return true;
 }
-(function wrapView(){
-  function tryBtn(n){ if (maProfileBtn() || n > 25) return; setTimeout(function(){ tryBtn(n + 1); }, 300); }
-  function wrap(){ var o = W._setView; if (typeof o !== 'function') return false; if (o.__gcma) return true;
-    var w = function(v){ var r = o.apply(this, arguments); try { if (v === 'myprofile') setTimeout(function(){ tryBtn(0); }, 50); } catch (e) {} return r; };
-    w.__gcma = true; W._setView = w; return true; }
-  (function wv(n){ if (!wrap() && n < 120) setTimeout(function(){ wv(n + 1); }, 1000); })(0);
+(function profileBtn(){   /* the page's own view memory (localStorage grayco_view) says 👤 My Profile: the button goes in (no wrapper around _setView) */
   (function pv(){   /* local only: the page's own view memory says 👤 My Profile and the button is not there yet */
     try { if (s(localStorage.getItem('grayco_view')) === 'myprofile' && !D.querySelector('[data-ma-profile]')) maProfileBtn(); } catch (e) {}
     setTimeout(pv, 1500); })();
@@ -484,9 +479,9 @@ function welcome(force){
     t.style.bottom = Math.round((lift ? lift + 16 : 24)) + 'px';
   } catch (e) {} };
   lift0(); setTimeout(lift0, 2500);
-  var shut = false, back = 0, mo = null;   /* a screen that redraws the whole page (the phone app's first draw) can take the card away: put it back (twice at most) until the person closes it */
-  try { mo = new MutationObserver(function(){ if (shut) { mo.disconnect(); return; } if (!t.isConnected && back < 2 && D.body) { back++; D.body.appendChild(t); } else if (back >= 2 && !t.isConnected) mo.disconnect(); }); mo.observe(D.body, { childList: true }); setTimeout(function(){ try { mo.disconnect(); } catch (e) {} }, 120000); } catch (e) {}
-  var close = function(){ shut = true; try { mo && mo.disconnect(); } catch (e) {} t.remove(); };
+  var shut = false;   /* the phone app's first draw can take the card away: on a phone it is put back (checked twice, 3 s and 8 s in — no observer) until the person closes it */
+  if (phone) [3000, 8000].forEach(function(ms){ setTimeout(function(){ try { if (!shut && !t.isConnected && D.body && !D.getElementById('_gcHelpWelcome')) D.body.appendChild(t); } catch (e) {} }, ms); });
+  var close = function(){ shut = true; t.remove(); };
   t.__close = close;
   t.querySelector('#_hwTour').onclick = function(){ close(); W.gcGuidedTour(); };
   t.querySelector('#_hwDismiss').onclick = function(){ close(); };
