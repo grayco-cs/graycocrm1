@@ -135,6 +135,7 @@ export function getRec(q, email, ACCOUNTS){
   for (const [k, v0] of q.entries()) {
     const v = String(v0);
     if (k === 'rev' && v.startsWith('gt.')) { const n = +v.slice(3); rows = rows.filter(r => r.rev > n); }
+    else if (k === 'rev' && v.startsWith('in.(')) { const set = new Set(v.slice(4, -1).split(',').map(Number)); rows = rows.filter(r => set.has(r.rev)); }
     else if (['kind', 'id', 'pid'].includes(k) && v.startsWith('eq.')) rows = rows.filter(r => r[k] === decodeURIComponent(v.slice(3)));
     else if (['deleted', 'archived'].includes(k) && v.startsWith('eq.')) rows = rows.filter(r => String(r[k]) === v.slice(3));
   }

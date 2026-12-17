@@ -96,7 +96,7 @@ async function boot(p, sw, o){
   const ms = Date.now() - t0;
   const rd = H.reads.slice(r0).filter(r => !r.who || r.who === p.email);
   const kb = Math.round(rd.reduce((a, r) => a + (r.len || 0), 0) / 1024);
-  return { A, ms, okIn: !!okIn, kb };
+  return { A, ms, okIn: !!okIn, kb, t0 };
 }
 async function close(A){ try { await A.close(); } catch (e) {} const i = OPEN.indexOf(A); if (i >= 0) OPEN.splice(i, 1); }
 const errsOf = A => A.errs.filter(e => !NOISE.test(e));
@@ -280,16 +280,33 @@ try {
   /* ═══ m. bytes / time at 1× and 5× ═══ */
   if (!SKIP.has('m')) {
     console.log('\nm · bytes and time to open, per role');
-    for (const x of [1, BIG]) {
-      for (const mode of ['today', 'store']) {
+    const XS = process.env.SS_XS ? process.env.SS_XS.split(',').map(Number) : [1, BIG], MODES = process.env.SS_MODES ? process.env.SS_MODES.split(',') : ['today', 'store'];   /* e.g. SS_XS=5 SS_MODES=store */
+    for (const x of XS) {
+      for (const mode of MODES) {
         world(x); if (mode === 'store') storeOn({ writeback: true, scope2d: true });
         for (const p of [ADM, OFF, PMS[0]]) {
           const b = await boot(p, mode === 'store' ? ALL2 : null, p === PMS[0] ? { phone: true } : {});
-          const h = await held(b.A);
+          let h = await held(b.A);
+          if (mode === 'today') { const t9 = Date.now(); while (h.jobs.length < W.jobs.length && Date.now() - t9 < 180000) { await sleep(3000); h = await held(b.A); } b.ms += Date.now() - t9; b.kb = Math.round(H.reads.filter(r => r.at >= b.t0 && (!r.who || r.who === p.email)).reduce((a, r) => a + (r.len || 0), 0) / 1024); }   /* today: open = every list on the device */
           const st = await b.A.ev(() => window._gcScope && window._gcScope.stats()).catch(() => ({}));
           MEAS.push({ x, mode, role: p.role, ms: b.ms, kb: b.kb, jobs: h.jobs.length, leads: h.leads.length, sched: h.sched, docs: h.docs, recKB: Math.round((st.recBytesIn || 0) / 1024), rebuildMs: st.rebuildMs || 0, worker: st.workerRebuilds || 0 });
           num('m' + x + mode.slice(0, 1) + p.key.slice(0, 2), x + '× ' + mode.padEnd(5) + ' ' + p.role.padEnd(16) + ' open ' + (b.ms / 1000).toFixed(1) + ' s, downloaded ' + b.kb + ' KB, holds ' + h.jobs.length + ' jobs / ' + h.leads.length + ' leads / ' + h.sched + ' schedule / ' + h.docs + ' docs' + (mode === 'store' ? ' (gc_rec ' + Math.round((st.recBytesIn || 0) / 1024) + ' KB, rebuild ' + (st.rebuildMs || 0) + ' ms' + (st.workerRebuilds ? ', worker' : '') + ')' : ''));
-          if (mode === 'store' && p === ADM) {   /* admin re-open: only the changes come down */
+          {   /* the same device opens again (today: every list again; store: the record lists are on its disk, only changes come down) */
+            await sleep(3000);
+            const r1 = H.reads.length, t1 = Date.now();
+            await b.A.page().reload({ waitUntil: 'domcontentloaded', timeout: 120000 }).catch(() => {});
+            if (mode === 'store') await waitFor(b.A, () => !!(window._setView && window._crm && window._gcScope && window._gcScope.stats().ready && !window._gcScope._R.busy), null, 240000);
+            else { await waitFor(b.A, () => !!(window._setView && window._crm && (window._crm.users || []).length >= 3), null, 240000); await waitFor(b.A, () => (typeof window._gcPullsDone === 'function' ? window._gcPullsDone() : 1) >= 1, null, 180000); }
+            const rr = H.reads.slice(r1).filter(r => !r.who || r.who === p.email);
+            const byK = {}; rr.forEach(r => { const k = r.table === 'gc_kv' ? (String(r.q).match(/key=(?:eq\.|in\.)?([^&]*)/) || [, 'list'])[1].slice(0, 40) : r.table; byK[k] = (byK[k] || 0) + (r.len || 0); });
+            const top = Object.entries(byK).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => k + ' ' + Math.round(v / 1024) + ' KB');
+            const kbR = Math.round(rr.reduce((a, r) => a + (r.len || 0), 0) / 1024), msR = Date.now() - t1;
+            const h2 = await held(b.A);
+            MEAS.push({ x, mode: mode + ' re-open', role: p.role, ms: msR, kb: kbR, jobs: h2.jobs.length, leads: h2.leads.length, sched: h2.sched, docs: h2.docs });
+            num('m' + x + mode.slice(0, 1) + 'o' + p.key.slice(0, 2), x + '× ' + mode.padEnd(5) + ' re-open ' + p.role.padEnd(16) + ' open ' + (msR / 1000).toFixed(1) + ' s, downloaded ' + kbR + ' KB, holds ' + h2.jobs.length + ' jobs / ' + h2.leads.length + ' leads', top.join(', '));
+          }
+          if (mode === 'store' && p === ADM) {   /* admin: a second sync with nothing new brings only changes */
+            await b.A.ev(() => window._gcScope.sync());
             const t = H.reads.length; await b.A.ev(() => window._gcScope.sync());
             const kb2 = Math.round(H.reads.slice(t).filter(r => r.table === 'gc_rec').reduce((a, r) => a + (r.len || 0), 0) / 1024);
             num('m' + x + 'r', x + '× admin: a sync with nothing new downloads ' + kb2 + ' KB of records');

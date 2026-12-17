@@ -107,7 +107,7 @@ export const tables = { gc_lead_inbox_kv: new Map(), other: {} };
 export const calls = [];
 export const writes = [];   // every gc_kv / lead-inbox write { table, key, at, len }
 export const reads = [];    // every gc_kv read { q, at }
-function staffRows(email){ const a = ACCOUNTS[email]; const st = SS.staff[email] || {}; return a ? [{ email, name: a.name, role: a.role, active: !st.mkt, profile: st.profile || '', scope_all: !!st.scope_all }] : []; }
+function staffRows(email){ const a = ACCOUNTS[email]; const st = SS.staff[email]; if (!a) return []; const row = { email, name: a.name, role: a.role }; if (st) Object.assign(row, { active: !st.mkt, profile: st.profile || '', scope_all: !!st.scope_all }); return [row]; }   /* SCOPESTORE: profile / scope_all only for the people a test names */
 function rest(table, method, q, body, email){
   if (table.startsWith('rpc/')) { let b = {}; try { b = JSON.parse(body || '{}'); } catch (e) {} const r = SSF.rpc(table.slice(4), b, email, cloud, ACCOUNTS);
     if (r) { writes.push({ table: 'rpc:' + table.slice(4), key: String(b.p_key || b.p_kind || ''), at: Date.now(), len: String(body || '').length, who: email }); return r; } }
