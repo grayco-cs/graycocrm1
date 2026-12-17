@@ -11,11 +11,11 @@ ok((SRC.match(/\/\* patch IDBONE \*\//g) || []).length === 1, 'the IDBONE marker
 { const t = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'idbone-')), 'p.html'); fs.writeFileSync(t, SRC);
   const o = execFileSync('python3', ['-B', path.join(build, 'tools/patch_IDBONE.py'), t], { encoding: 'utf8' }).trim();
   ok(/already patched/.test(o) && fs.readFileSync(t, 'utf8') === SRC, 'a second run of tools/patch_IDBONE.py says "already patched" and changes nothing', o); }
-ACCOUNTS['owner@grayco-cs.com'] = { id: 'u-owner', name: 'Owner Demo', role: 'admin' };
+const OWNER = Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].role === 'admin');   /* a made-up admin of the harness */
 const A = await computer('owner', { build });
 try {
   await A.page().addInitScript(() => { const no = indexedDB.open.bind(indexedDB); window.__idbOpens = 0; indexedDB.open = function(n, v){ if (n === 'grayco_crm') window.__idbOpens++; return no(n, v); }; });
-  await signIn(A, 'owner@grayco-cs.com', 15000);
+  await signIn(A, OWNER, 15000);
   await A.page().reload({ waitUntil: 'domcontentloaded' });
   await sleep(8000);
   const r = await A.ev(async () => {
