@@ -151,7 +151,7 @@ function esignBox(opts){
     var a = D.createElement('a'); a.href = base + '/esign-consent.html'; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Open this disclosure on its own page'; meta.appendChild(a);
     meta.appendChild(D.createTextNode(' · Paper copies are free: call ' + DATA.phone + '. '));
     if (c) { var w = D.createElement('a'); w.href = '#'; w.textContent = 'Withdraw my consent'; w.setAttribute('data-gc-esign-withdraw', '1');
-      w.addEventListener('click', function(e){ e.preventDefault(); setConsent(false); cb.checked = false; refresh(); try { cb.dispatchEvent(new W.Event('change', { bubbles: true })); } catch (x) {} alert('Your consent is withdrawn on this device. To withdraw it for GrayCo’s records, call ' + DATA.phone + ' or e-mail ' + DATA.email + '. We will send paper documents.'); });
+      w.addEventListener('click', function(e){ e.preventDefault(); setConsent(false); cb.checked = false; refresh(); try { cb.dispatchEvent(new W.Event('change', { bubbles: true })); } catch (x) {} var n = mk('div', 'margin-top:6px;padding:6px 8px;border-radius:8px;background:#fff7e0;color:#111;font-weight:700', 'Your consent is withdrawn on this device. To withdraw it for GrayCo’s records, call ' + DATA.phone + ' or e-mail ' + DATA.email + '. We will send paper documents.'); n.setAttribute('role', 'status'); n.setAttribute('data-gc-esign-withdrawn', '1'); meta.appendChild(n); });
       meta.appendChild(w); } }
   cb.addEventListener('change', function(){ setConsent(cb.checked); refresh(); if (opts.onChange) opts.onChange(cb.checked); });
   refresh(); box.appendChild(meta);

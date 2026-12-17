@@ -1256,7 +1256,7 @@ function ssCss(){
     '.myjob{border:1px solid var(--edge,#E2DCCD);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;background:#fff}.myjob h3{margin:0;font-size:17px}' +
     '.myjob .kv{display:grid;grid-template-columns:96px 1fr;gap:4px 8px;font-size:14px;margin:0}.myjob .kv dt{color:var(--mute,#55626F)}.myjob .kv dd{margin:0;min-width:0;overflow-wrap:anywhere}' +
     '.myjob .acts{display:grid;grid-template-columns:1fr 1fr;gap:8px}.myjob .acts .btn{font-size:14px;padding:0 6px}.ss-scope{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:14px}' +
-    '.tosign{border:2px solid var(--gold,#D4A017)}.tosign .need{font-weight:700}.tosign .chev{font-size:14px;white-space:nowrap;color:var(--goldDk,#8A5A00)}.ss-bidbtn{min-height:60px;font-size:18px;width:100%}.ss-doc{display:flex;gap:6px;align-items:center;font-size:14px}.ss-doc a{overflow-wrap:anywhere}' +
+    '.tosign{border:2px solid var(--gold,#D4A017)}.tosign .need{font-weight:700}.tosign div.need{cursor:default}.tosign .chev{font-size:14px;white-space:nowrap;color:var(--goldDk,#8A5A00)}.ss-bidbtn{min-height:60px;font-size:18px;width:100%}.ss-doc{display:flex;gap:6px;align-items:center;font-size:14px}.ss-doc a{overflow-wrap:anywhere}' +
     '#tabs .in button{font-size:13px;padding:0 2px}' +
     /* patch SUBHOME2: the short My jobs rows, the lines folded into Today, the job page's head and sections */
     '.ssrow{display:flex;align-items:center;gap:10px;border-top:1px solid var(--rule,#ECE6D8);padding:10px 0;min-height:56px}.myjobs h2+.ssrow{border-top:0}' +
@@ -1947,7 +1947,7 @@ function messagesPane(){
     if (!ms.length) { list.appendChild(h('div', { class: 'empty', text: t('noMsgs') })); return; }
     ms.forEach(function(m){
       list.appendChild(h('div', { class: 'msg ' + (m.mine ? 'me' : 'them') }, [h('div', { class: 'who', text: (m.mine ? t('you') : m.by) + ' · ' + tm(m.at) }), m.text ? h('p', { text: m.text }) : null,
-        m.files.length ? h('div', { class: 'mfiles' }, m.files.map(function(f){ return /^image\//.test(f.type) ? h('button', { type: 'button', class: 'mimg', on: { click: function(){ lightbox([{ f: f.url }], 0); } } }, [h('img', { src: f.url, alt: f.name })]) : h('button', { type: 'button', class: 'btn', text: '📄 ' + f.name, on: { click: function(){ viewer(f); } } }); })) : null,
+        m.files.length ? h('div', { class: 'mfiles' }, m.files.map(function(f){ return /^image\//.test(f.type) ? h('button', { type: 'button', class: 'mimg', 'aria-label': (LANG === 'es' ? 'Abrir foto' : 'Open photo') + (f.name ? ': ' + f.name : ''), on: { click: function(){ lightbox([{ f: f.url }], 0); } } }, [h('img', { src: f.url, alt: f.name })]) : h('button', { type: 'button', class: 'btn', text: '📄 ' + f.name, on: { click: function(){ viewer(f); } } }); })) : null,
         m.mine ? h('div', { class: 'rr', text: m.read ? '✓✓ ' + t('read') : '✓ ' + t('sentM') }) : null]));
     });
     list.scrollTop = list.scrollHeight;
@@ -2786,6 +2786,7 @@ function a2Line(){
 function a2Card(){
   var A = a2();
   if (!A || !A.phone() || a2Dismissed() || document.getElementById('gcs-a2-card') || document.getElementById('gca-two') || /(?:^#|&)p=1(?:&|$)/.test(location.hash || '')) return;
+  if (Array.prototype.some.call(document.querySelectorAll('.sheet,[role=dialog][aria-modal=true]'), function(e){ return e.getClientRects().length > 0; })) { setTimeout(a2Card, 5000); return; }   /* patch CRAWL: never on top of an open sheet (it hid the sheet's buttons: Choose photos, Send) — wait until it is closed */
   A.css();
   var old = document.getElementById('gcp-install'); if (old) old.remove();
   document.body.appendChild(h('div', { class: 'gca-card', id: 'gcs-a2-card', role: 'dialog', 'aria-label': t('a2Title') }, [
