@@ -316,6 +316,8 @@ try {
     console.log('\nr · robot saves on two devices');
     world(1); storeOn({ writeback: true, scope2d: true });
     const A1 = await boot(ADM, ALL2), B1 = await boot(OFF, ALL2);
+    for (const d of [A1, B1]) await d.A.ev(async () => { for (let i = 0; i < 240; i++) { const R = window._gcScope._R; if (R.ready && R.full && !R.busy) return true; await new Promise(r => setTimeout(r, 250)); } return false; });   /* both stores open */
+    await sleep(3000);
     const jid = W.jobs[70].id;   /* a job with no estimate: the page's own contract / estimate robots leave it alone, so only the two test robots write these fields */
     /* the automatic save the page's robots make: a few fields of a job in the whole list, no field stamps, no new updatedAt */
     const robot = (b, vals, entry) => b.A.ev(async ([id, v, e]) => { const S = window._gcScope;
@@ -330,7 +332,7 @@ try {
       await new Promise(r => setTimeout(r, 3000)); const x = S._R.recs['job|' + id];
       return x ? { contract: x.data.contract, leadSource: x.data.leadSource, estValue: x.data.estValue, log: (x.data.statusLog || []).length } : null; }, [jid, vals, entry]);
     const recOf = () => (H.SS.rec.get('job|' + jid) || {}).data || {}, listOf = () => cloudArr('projects').find(p => p.id === jid) || {};
-    const log0 = (recOf().statusLog || []).length;
+    const log0 = (recOf().statusLog || []).length, orig = { contract: recOf().contract, leadSource: recOf().leadSource, estValue: recOf().estValue };
     /* device B does not hear of A's save: its record downloads fail for a while (a phone with a bad signal); its saves still go up.
        (With the store on, the page's own list reads are answered by the store, so they bring nothing newer either.) */
     await B1.A.ev(() => { const f0 = window.fetch; window.__gcTestFetch = f0;
@@ -350,9 +352,11 @@ try {
     await sleep(2000);
     if (process.env.SS_DEBUG) console.log('   B stats after its robot', J(await B1.A.ev(() => { const s = window._gcScope.stats(); return { pushes: s.pushes, recPuts: s.recPuts, merged: s.recMerged, outboxed: s.outboxed, same: s.sameSkipped, errs: s.errors || s.oops || s.lastError }; })));
     const r1 = recOf(), l1 = listOf();
-    const same = o => o.contract === afterA.contract && o.leadSource === afterA.leadSource && o.estValue === afterA.estValue;
+    /* a field A's save changed must keep A's value; a field A's page put back as it was (its own rules) is B's to change */
+    const BV = { contract: 39000, leadSource: 'Web', estValue: 38000 };
+    const same = o => ['contract', 'leadSource', 'estValue'].every(f => o[f] === (afterA[f] !== orig[f] ? afterA[f] : BV[f]));
     ok('r1', afterA.estValue === 42000 && same(r1) && same(l1),
-      'robot on an older copy, later: contract, lead source and estimate value keep the newer values (record and company list)', J({ afterA, rec: { c: r1.contract, ls: r1.leadSource, ev: r1.estValue }, list: { c: l1.contract, ls: l1.leadSource, ev: l1.estValue } }));
+      'robot on an older copy, later: contract, lead source and estimate value keep the newer values (record and company list)', J({ orig, afterA, rec: { c: r1.contract, ls: r1.leadSource, ev: r1.estValue }, list: { c: l1.contract, ls: l1.leadSource, ev: l1.estValue } }));
     ok('r2', (r1.statusLog || []).length === log0 + 2 && (l1.statusLog || []).length === log0 + 2, 'both robots\' status log entries are kept', J({ before: log0, rec: (r1.statusLog || []).length, list: (l1.statusLog || []).length }));
     ok('r3', bSees && same(bSees), 'the older device took the merged copy (its robot now starts from the newer values)', J(bSees));
     await B1.A.ev(() => { if (window.__gcTestFetch) window.fetch = window.__gcTestFetch; });

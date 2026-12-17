@@ -29,6 +29,14 @@ seconds of waiting and megabytes for every save.
   `gc_rec_put`, `gc_rec_put_many` and the copy of a whole list saved by an older build, which then puts the newer values back into
   that list) and on the device (`scopestore-core.js` `mergeRec`, same rule). When something newer was kept, the device takes the
   merged copy and shows it. So a PM's note and an admin's hand-over of the same job both stay, whichever arrives first.
+  The device also sends the values those fields had in the copy it started from. That makes automatic saves safe too (the contract
+  amount, the estimate pipeline, status and contract logs, which carry no field stamps): a value lands when the stored value is still
+  the one the device started from, and never replaces a value another device saved since, unless it carries its own newer field
+  stamp. Logs and lists of entries keep both sides' entries. A value from an older copy that some part of the page still holds is
+  not sent again.
+- **Opening is quick on a device that has opened before.** The page's start-up reads of the record lists are answered from the
+  device's own copy on disk at once (the first sync then brings what changed). Only a device's very first open waits for its first
+  download, at most 20 s, before reading from the cloud as before.
 - **Nothing waits for the next save.** An edit made in the few seconds while a device opens its copy goes into an outbox (kept on
   the device's disk) and is sent by itself as soon as the copy is open.
 - **Reads of the old lists are answered at home.** With the store open, the app's start-up reads leave the record lists out, and any
@@ -85,12 +93,12 @@ before. Optional nightly jobs (if pg_cron is on): `select gc_rec_shadow_check();
 ## Tests
 
 - `tools/tests/sql/run_scopestore_sql.sh`: runs all the storage SQL twice on a throw-away local database, then the lockdown and
-  security-data again, then 111 checks (copying, who is on what, unclaimed cards, marketing view, cold jobs, mass-delete guard, a
+  security-data again, then 121 checks (copying, who is on what, unclaimed cards, marketing view, cold jobs, mass-delete guard, a
   broken copier or ping never blocks a save, patch conflicts, each role's read rule, the old-list lock, put / write-back / chunked
-  lists, field-by-field merge of stale saves and stale whole lists, a typed-in customer staying with its creator, the shadow report). On Supabase, run it only in a scratch project, never on the live database.
+  lists, field-by-field merge of stale saves and stale whole lists, two devices' automatic saves with different timing, a typed-in customer staying with its creator, the shadow report). On Supabase, run it only in a scratch project, never on the live database.
 - `tools/tests/test_SCOPESTORE.mjs`: the CRM in a browser against the offline harness. It covers switches off (= today), idle
   uploads, a job note under 5 KB, two people editing at once, what a PM, the office, an admin and marketing hold, an edit made while the store opens on the job
-  that is then handed on (both kept), a customer a PM types in, reassignment, and
+  that is then handed on (both kept), a customer a PM types in, two devices running the same automatic save at different times (phase r), reassignment, and
   bytes and time at 1× and 5×.
 
 ### What the tests measured (made-up company, offline harness; open times are noisy on a loaded test machine)
