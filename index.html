@@ -102921,8 +102921,37 @@ window._gcPayApprove = function(day){
   function money(v){ return '$'+n(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
   function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
-  // Default structure — what applies unless a PM is set up differently.
+  /* patch CLOSEOUT2d: the company default is a settings record (gc_commission_structures._companyDefault, admin-only); the code
+     numbers below are only the fallback when nothing is saved */
+  function companyRec(){ var c=loadAll()._companyDefault; return c && typeof c==='object' ? c : null; }
   function defaults(){
+    var d=codeDefaults(), c=companyRec(), ok=function(v){ return v!=null && v!=='' && isFinite(+v) && +v>=0 && +v<=100; };
+    if(c){ ['self','gray'].forEach(function(k){ var x=c[k]||{}; if(ok(x.overhead)) d[k].overhead=+x.overhead; if(ok(x.pmShare)) d[k].pmShare=+x.pmShare; }); }
+    return d;
+  }
+  window._gcCompanyCommissionDefault = function(){ return { rates: defaults(), saved: companyRec() }; };
+  function isAdminNow(){   /* by role, never by name */
+    try{ if(window.__GC_AUTH__ && window.__GC_AUTH__.isAdmin && window.__GC_AUTH__.isAdmin()) return true; }catch(e){}
+    var em=''; try{ em=String(localStorage.getItem('grayco_user')||'').toLowerCase(); }catch(e){}
+    var u=((window._crm&&window._crm.users)||[]).filter(function(x){ return x && em && String(x.email||'').toLowerCase()===em; })[0]||{};
+    return u.admin===true || /^(admin|administrator|owner)/i.test(String(u.role||''));
+  }
+  function myLabel(){ var em=''; try{ em=String(localStorage.getItem('grayco_user')||'').toLowerCase(); }catch(e){} var u=((window._crm&&window._crm.users)||[]).filter(function(x){ return x && em && String(x.email||'').toLowerCase()===em; })[0]||{}; return { name: String(u.name||em||'admin'), email: em }; }
+  /* → { ok, msg }; admins only; logs who / when / from / to */
+  window._gcSaveCompanyCommissionDefault = async function(v){
+    if(!isAdminNow()) return { ok:false, msg:'Only an admin can change the company default.' };
+    var r=function(x){ var y=parseFloat(x); return isFinite(y) && y>=0 && y<=100 ? Math.round(y*100)/100 : null; };
+    var to={ self:{ overhead:r(v&&v.self&&v.self.overhead), pmShare:r(v&&v.self&&v.self.pmShare) }, gray:{ overhead:r(v&&v.gray&&v.gray.overhead), pmShare:r(v&&v.gray&&v.gray.pmShare) } };
+    if([to.self.overhead,to.self.pmShare,to.gray.overhead,to.gray.pmShare].some(function(x){ return x==null; })) return { ok:false, msg:'Type each rate as a number from 0 to 100.' };
+    var all=loadAll(), was=defaults(), me=myLabel(), at=new Date().toISOString();
+    var prev=all._companyDefault||{}, log=(Array.isArray(prev.log)?prev.log:[]).slice(0,49);
+    log.unshift({ at:at, by:me.name, byEmail:me.email, from:{ self:was.self, gray:was.gray }, to:to });
+    all._companyDefault={ self:to.self, gray:to.gray, updatedAt:at, updatedBy:me.name, updatedByEmail:me.email, log:log };
+    await saveAll(all);
+    return { ok:true, msg:'Company default saved — PMs on the company default use it now.' };
+  };
+  // Default structure (code) — the fallback when no company default is saved.
+  function codeDefaults(){
     return {
       self:  { overhead:15,   pmShare:50 },              // PM brought the lead (patch COMMDEF15: the company default is 15 / 50) __GC_PATCH_COMMDEF15__
       gray:  { overhead:15,   pmShare:40 },              // GrayCo lead
@@ -102945,7 +102974,7 @@ window._gcPayApprove = function(day){
   window._gcStructureFor = function(pmName){
     var all=loadAll();
     var s=all[pmName];
-    if(!s || s.useDefault) return defaults();   /* patch COMMDEF15: "Use company default" */
+    if(!s || s.useDefault) return defaults();   /* patch COMMDEF15: "Use company default" (CLOSEOUT2d: the saved company default) */
     var d=defaults();
     return {
       self:  { overhead: s.self&&s.self.overhead!=null ? n(s.self.overhead) : d.self.overhead,
@@ -103084,8 +103113,22 @@ window._gcPayApprove = function(day){
     var all=loadAll(), d=defaults(), seen={}, names=[];
     users.forEach(function(u){ if(u && u.name && (/\b(pm|apm)\b|project manager|manager|admin|owner/i.test(String(u.role||'')+' '+String(u.title||'')) || all[u.name]) && !seen[u.name]){ seen[u.name]=1; names.push(u.name); } });
     Object.keys(all).forEach(function(k){ if(!seen[k] && k.charAt(0)!=='_'){ seen[k]=1; names.push(k); } });
+    /* patch CLOSEOUT2d: the company default — editable by admins (by role), read-only for everyone else; last change shown */
+    var cr=companyRec(), last=cr && Array.isArray(cr.log) && cr.log[0], inp=function(id,v,st){ return '<input id="'+id+'" type="number" step="'+st+'" value="'+v+'" style="width:100%;padding:7px;border:1px solid #ccd;border-radius:6px">'; };
+    var cd='<div data-cs-company="1" style="border:1px solid #dde;border-radius:9px;padding:10px 12px;margin-bottom:12px">'
+      +'<div style="font-weight:800;font-size:13px">Company default'+(cr?'':' <span style="font-weight:600;color:#667;font-size:11px">(built-in — nothing saved yet)</span>')+'</div>'
+      +(isAdminNow()
+        ? '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-top:6px">'
+          +'<div><label style="font-size:11px">Own leads — overhead %</label>'+inp('_cs_cd_so',d.self.overhead,'0.1')+'</div>'
+          +'<div><label style="font-size:11px">Own leads — PM share %</label>'+inp('_cs_cd_ss',d.self.pmShare,'1')+'</div>'
+          +'<div><label style="font-size:11px">GrayCo leads — overhead %</label>'+inp('_cs_cd_go',d.gray.overhead,'0.1')+'</div>'
+          +'<div><label style="font-size:11px">GrayCo leads — PM share %</label>'+inp('_cs_cd_gs',d.gray.pmShare,'1')+'</div></div>'
+          +'<button id="_cs_cd_save" style="margin-top:8px;background:#166534;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-weight:800;cursor:pointer">Save company default</button>'
+        : '<div style="font-size:12px;margin-top:4px">Own leads '+d.self.overhead+'% / '+d.self.pmShare+'% · GrayCo leads '+d.gray.overhead+'% / '+d.gray.pmShare+'% <span style="color:#667">(admins change this)</span></div>')
+      +(last?'<div data-cs-company-last="1" style="font-size:11px;color:#667;margin-top:6px">Last changed by '+esc(last.by)+' on '+esc(String(last.at).slice(0,10))+'</div>':'')
+      +'<div id="_cs_cd_msg" style="font-size:12px;margin-top:4px"></div></div>';
     var td='padding:5px 6px;border-bottom:1px solid #eee;';
-    return '<div style="border:1px solid #dde;border-radius:9px;padding:10px 12px;margin-bottom:12px">'
+    return cd+'<div style="border:1px solid #dde;border-radius:9px;padding:10px 12px;margin-bottom:12px">'
       +'<div style="font-weight:800;font-size:13px">Every PM’s rates</div>'
       +'<div style="font-size:11px;color:#667;margin:2px 0 6px">Company default: own leads '+d.self.overhead+'% overhead / '+d.self.pmShare+'% to the PM · GrayCo leads '+d.gray.overhead+'% / '+d.gray.pmShare+'%.</div>'
       +'<div style="overflow-x:auto"><table data-cs-rates="1" style="width:100%;border-collapse:collapse;font-size:12px"><tr style="text-align:left;color:#556"><th style="'+td+'">PM</th><th style="'+td+'">Own leads</th><th style="'+td+'">GrayCo leads</th><th style="'+td+'"></th></tr>'
@@ -103150,6 +103193,14 @@ window._gcPayApprove = function(day){
     };
     document.getElementById('_cs_cancel').onclick=function(){ ov.remove(); };
     /* patch COMMDEF15: back to the company default — the old structure stays on the record (archived, never deleted) */
+    /* patch CLOSEOUT2d: save the company default (admins; the core checks again) */
+    var _csCd=document.getElementById('_cs_cd_save');
+    if(_csCd) _csCd.onclick=async function(){
+      var g=function(id){ return (document.getElementById(id)||{}).value; };
+      var r=await window._gcSaveCompanyCommissionDefault({ self:{ overhead:g('_cs_cd_so'), pmShare:g('_cs_cd_ss') }, gray:{ overhead:g('_cs_cd_go'), pmShare:g('_cs_cd_gs') } });
+      var m=document.getElementById('_cs_cd_msg'); if(m){ m.style.color=r.ok?'#166534':'#b45309'; m.textContent=r.msg; }
+      if(r.ok){ var nm=(document.getElementById('_cs_pm')||{}).value; setTimeout(function(){ try{ ov.remove(); }catch(e){} window._gcEditCommissionStructure(nm); }, 700); }
+    };
     var _csDef=document.getElementById('_cs_def');
     if(_csDef) _csDef.onclick=async function(){
       var name=document.getElementById('_cs_pm').value, all=loadAll(), was=all[name];
@@ -219363,11 +219414,11 @@ function phonePO(pid, o){
   if (!v) return Promise.resolve({ ok: false, error: 'Pick the supplier.' });
   var email = low(v.orderEmail || v.email || v.contactEmail), n = S.pos.filter(function(x){ return x && s(x.pid) === s(p.id); }).length + 1;
   var po = { id: 'PO_PH_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pid: p.id, estimateId: s(r.est.id), poNo: s(p.autoPO || 'PO') + '-' + n, supplier: s(v.name || v.company), supplierEmail: email, vendorId: s(v.id), items: items,
-    cost: r2(items.reduce(function(a, i){ return a + i.qty * i.cost; }, 0)), status: email ? 'waiting' : 'needs-supplier', createdAt: nowIso(), updatedAt: nowIso(), by: (s(o.by) || 'PM') + ' (phone order)', source: 'phone' };
-  return savePos([po]).then(function(){ return email ? queuePo(po, p) : null; }).then(function(){
+    cost: r2(items.reduce(function(a, i){ return a + i.qty * i.cost; }, 0)), status: email ? 'draft' : 'needs-supplier', createdAt: nowIso(), updatedAt: nowIso(), by: (s(o.by) || 'PM') + ' (phone order)', source: 'phone' };
+  return savePos([po]).then(function(){ return null; /* patch CLOSEOUT2d: a draft — the phone's 📨 Send step sends it (no ✅ Approvals card) */ }).then(function(){
     if (!email) officeTodo('estin_po_' + po.id, '🚚 Pick the supplier e-mail for PO ' + po.poNo + ' — ' + s(p.name), 'A phone order for ' + po.supplier + ' has no order e-mail (Vendors). Open 📨 Proposals → POs.', p.id);
     note('phone PO ' + po.poNo + ' for ' + po.supplier);
-    return { ok: true, po: { id: po.id, poNo: po.poNo, supplier: po.supplier, status: po.status, pid: po.pid, items: items.map(function(i){ return { desc: i.desc, qty: i.qty, unit: i.unit }; }) } };
+    return { ok: true, po: { id: po.id, poNo: po.poNo, supplier: po.supplier, status: po.status, pid: po.pid, canSend: !!email, items: items.map(function(i){ return { desc: i.desc, qty: i.qty, unit: i.unit }; }) } };
   });
 }
 function makePOs(e, opts){
@@ -220368,7 +220419,7 @@ function intakeNewDoc(o){
 W._gcEstimateIntake = { upload: intakeUpload, draft: intakeDraft, newGoogleDoc: intakeNewDoc, tasks: function(){ return Object.keys(TASKS).map(function(k){ return { key: k, label: TASKS[k].label, inputs: TASKS[k].inputs.map(function(x){ return { key: x[0], label: x[1] }; }) }; }); },
   prefill: function(task, o){ o = o || {}; return prefill(task, lead(o.leadId), proj(o.jobId || o.pid)); }, openBuilder: function(estId){ var e = estById(estId); try { if (e && W._gcOpenEstimateInBuilder) W._gcOpenEstimateInBuilder(e); } catch (x) {} return !!e; } };
 
-W._gcEstin = { orderLines: orderLines, suppliers: suppliers, phonePO: phonePO /* patch PMFIELD2 */, measure: measureFor, saveMeasure: saveMeasure, open: open, scan: scan, process: process, upload: uploadUi, draft: draftUi, draftLines: draftLines, draftSave: draftSave, proposalHtml: proposalHtml, template: tpl, saveTemplate: saveTpl, pos: function(pid){ return S.pos.filter(function(x){ return !pid || x.pid === pid; }); },
+W._gcEstin = { orderLines: orderLines, suppliers: suppliers, phonePO: phonePO /* patch PMFIELD2 */, sendPo: sendDraftPo /* patch CLOSEOUT2d */, measure: measureFor, saveMeasure: saveMeasure, open: open, scan: scan, process: process, upload: uploadUi, draft: draftUi, draftLines: draftLines, draftSave: draftSave, proposalHtml: proposalHtml, template: tpl, saveTemplate: saveTpl, pos: function(pid){ return S.pos.filter(function(x){ return !pid || x.pid === pid; }); },
   signed: function(est, g){ return markSignedEst(est, g || { signed: true, why: 'marked signed' }, false); }, signBackfill: signBackfill, srcDoc: srcDoc,   /* patch FIELDPASTE */
   makePOs: makePOs, pullInbox: pullInbox, state: function(){ return { runs: S.runs, made: S.made, errors: S.errors, last: S.last, log: S.log.slice(0, 20), pos: S.pos.length, inbox: S.inbox.length }; },
   _t: { readEstimate: readEstimate, fromText: fromText, fromRows: fromRows, csvRows: csvRows, docxText: docxText, xlsxRows: xlsxRows, simplePdfText: simplePdfText, fileText: fileText, ingest: ingest, estimateFrom: estimateFrom, eligible: eligible, sigOf: sigOf, sellLines: sellLines, applyTpl: applyTpl, matchTarget: matchTarget, mailOne: mailOne, stateOf: stateOf, loadLists: loadLists, BOOT: BOOT } };
@@ -334228,7 +334279,7 @@ SHEETS.order = function(p){
     ol.lines.map(function(l){ return '<div class="gc-pj-card" data-ol="' + l.i + '" style="display:flex;align-items:center;gap:10px"><input type="checkbox" data-ol-on aria-label="Order ' + esc(l.desc) + '" style="width:26px;height:26px;flex:none;-webkit-appearance:checkbox;appearance:auto;accent-color:#2563eb;padding:0;margin:0"><div style="flex:1;min-width:0"><b>' + esc(l.desc) + '</b><div class="m">' + esc([l.cat, l.sup].filter(Boolean).join(' · ')) + '</div></div>' +
       '<input data-ol-q inputmode="decimal" placeholder="enter qty" oninput="var c=this.parentNode.querySelector(\'[data-ol-on]\');if(c&&this.value.trim())c.checked=true" value="' + esc(l.qty) + '" style="width:92px;flex:none"><span class="m" style="width:36px;flex:none">' + esc(l.unit) + '</span></div>'; }).join('') +
     '<label for="gc-pj-sup">Supplier</label><select id="gc-pj-sup" data-ol-sup><option value="">— pick the supplier —</option>' + SUP.map(function(v){ return '<option value="' + esc(v.id || v.name) + '"' + (low(v.name) === low(pre) ? ' selected' : '') + '>' + esc(v.name) + (v.email ? '' : ' (no order e-mail yet)') + '</option>'; }).join('') + '</select>' +
-    '<div class="note">This makes a PO DRAFT. It waits in ✅ Approvals — nothing goes to the supplier until it is approved, and the supplier sees items and quantities only.</div><div class="gc-pj-st" role="status"></div></div>';
+    '<div class="note">This makes a PO DRAFT. Next you see what goes out and tap 📨 Send — nothing goes to the supplier before that tap (no approval), and the supplier sees items and quantities only.</div><div class="gc-pj-st" role="status"></div></div>';
   var o = frame('🚚 Order materials', p.name, h, btn('sheet:subs', '‹ Back', pid) + '<button type="button" class="gc-pj-b pri" data-pj-po>🚚 Make the PO draft</button>');
   o.querySelector('[data-pj-po]').addEventListener('click', function(){
     var picks = [], noQty = 0;
@@ -334239,7 +334290,19 @@ SHEETS.order = function(p){
     var b = this; b.disabled = true; b.textContent = 'Saving…';
     Promise.resolve(E.phonePO(pid, { estimateId: ol.est.id, picks: picks, supplier: sv, by: myName() })).then(function(r){
       if (!r || !r.ok) { b.disabled = false; b.textContent = '🚚 Make the PO draft'; stat(o, (r && r.error) || 'Not saved — try again.', true); return; }
-      ST.saves.push('po'); toast('🚚 PO ' + r.po.poNo + ' draft made — it waits in ✅ Approvals.'); SHEETS.subs(proj(pid) || p, [r.po]); repaintSoon();
+      ST.saves.push('po'); repaintSoon();
+      if (!r.po.canSend || !E.sendPo) { toast('🚚 PO ' + r.po.poNo + ' draft made — the supplier has no order e-mail yet (Vendors).'); SHEETS.subs(proj(pid) || p, [r.po]); return; }
+      /* patch CLOSEOUT2d __GC_PATCH_CLOSEOUT2d__: the send step — what goes out, then the person's tap sends it */
+      var po1 = r.po, sh = frame('🚚 Send the order', p.name, '<div class="gc-pj-card" data-pj-sendpo="' + esc(po1.id) + '"><b>PO ' + esc(po1.poNo) + ' · ' + esc(po1.supplier) + '</b><div class="m" style="margin-top:6px;line-height:1.6">' +
+        arr(po1.items).map(function(i){ return '• ' + esc(i.desc) + ' — ' + esc(i.qty) + ' ' + esc(i.unit); }).join('<br>') + '</div></div><div class="note">Tap 📨 Send and ' + esc(po1.supplier) + ' gets it now as a PDF (items and quantities only — no prices, no approval). Later keeps it a draft on Supplier orders.</div><div class="gc-pj-st" role="status"></div>',
+        btn('sheet:subs', 'Later', pid) + '<button type="button" class="gc-pj-b pri" data-pj-send>📨 Send to ' + esc(po1.supplier) + '</button>');
+      sh.querySelector('[data-pj-send]').addEventListener('click', function(){
+        var b2 = this; b2.disabled = true; b2.textContent = 'Sending…';
+        Promise.resolve(E.sendPo(po1.id)).then(function(r2){
+          if (!r2 || !r2.ok) { b2.disabled = false; b2.textContent = '📨 Send to ' + po1.supplier; stat(sh, (r2 && r2.error) || 'Not sent — try again.', true); return; }
+          toast(s(r2.msg) || ('✅ Sent to ' + po1.supplier)); SHEETS.subs(proj(pid) || p, [Object.assign({}, po1, { status: 'sent' })]); repaintSoon();
+        }, function(e){ warn(e); b2.disabled = false; b2.textContent = '📨 Send to ' + po1.supplier; stat(sh, 'Not sent — try again.', true); });
+      });
     }, function(e){ warn(e); b.disabled = false; b.textContent = '🚚 Make the PO draft'; stat(o, 'Not saved — try again.', true); });
   });
   return o;

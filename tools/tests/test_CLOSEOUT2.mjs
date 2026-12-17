@@ -9,6 +9,7 @@
 //      sends "job closed out"; the paid-in-full heartbeat no longer queues commission; the payment sheet; no page timers added
 //   G. (CLOSEOUT2b) 📨 Send on a draft PO e-mails the supplier directly — 1 e-mail, 0 approval cards; a draft alone → 0 e-mails
 //   H. (CLOSEOUT2b) the one-time owner-default pass on the stored switches — applied once, a person's later change kept
+//   J. (CLOSEOUT2d) the phone's 🚚 Order: a draft, then 📨 Send → 1 e-mail, 0 cards  ·  K. (CLOSEOUT2d) the company default commission record
 //   I. (COMMDEF15) own leads default 15 % / 50 %; a saved per-PM rate (12.5) is kept; admin ⚙ labels "Uses company default" / "Own rate"
 import { createRequire } from 'module';
 import fs from 'fs';
@@ -265,6 +266,29 @@ console.log('G. supplier PO send (no approval)');
   ok(/s\(item\.kind\) === 'supplier_po'\) \{ poPaper = await require\('\.\/_lib\/po-send\.js'\)\.before/.test(pp), 'G11 supplier_po cards already waiting in ✅ Approvals still send when approved (unchanged)');
   ok(/__GC_PATCH_CLOSEOUT2c__/.test(HTML) && /data-po="send">📨 Send to /.test(HTML) && /if \(a === 'send'\) \{ t\.disabled = true; return call\(\{ action: 'send'/.test(HTML) && /let card = false;/.test(pg) && /if \(false && email\)/.test(pg),
     'G12 the 🚚 PO paper screen: a draft has 📨 Send to <supplier> (the same server send); ＋ New PO makes a draft only (no ✅ Approvals card)');
+  /* J. (CLOSEOUT2d) the phone's 🚚 Order from the estimate: a draft, then the person's 📨 Send → the same server send */
+  {
+    const grab = name => { const i = HTML.indexOf('function ' + name + '('); const j = HTML.indexOf('\n}\n', i); return HTML.slice(i, j + 2); };
+    const code = grab('phonePO') + '\n' + grab('sendDraftPo');
+    kv.gc_supplier_pos = kv.gc_supplier_pos.filter(x => x.id !== 'PO_PH');
+    const nMail0 = mails.length, nCard0 = cards.length; let queued = 0; mode = 'send';
+    const est = { id: 'EJ', name: 'Demo signed estimate' };
+    const ctx = { W: {}, S: { pos: JSON.parse(JSON.stringify(kv.gc_supplier_pos)) }, PO_KEY: 'gc_supplier_pos', POPAPER_FN: '/.netlify/functions/popaper',
+      s: v => v == null ? '' : String(v).trim(), low: v => (v == null ? '' : String(v)).trim().toLowerCase(), arr: v => Array.isArray(v) ? v : [], num: v => +v || 0, r2: v => Math.round(v * 100) / 100, nowIso: () => new Date().toISOString(),
+      soldFor: () => ({ p: job, est, signed: true }), rawMatLines: () => [{ i: 0, desc: 'Shingles', qty: '', unit: 'BDL', cat: '', cost: 40 }], vendors: () => [vendor], proj: id => id === 'JP' ? job : null,
+      jset: () => {}, note: () => {}, officeTodo: () => {}, queuePo: () => { queued++; return Promise.resolve(); },
+      savePos: list => { list.forEach(po => { const i = kv.gc_supplier_pos.findIndex(x => x.id === po.id); if (i >= 0) kv.gc_supplier_pos[i] = Object.assign({}, kv.gc_supplier_pos[i], po); else kv.gc_supplier_pos.push(JSON.parse(JSON.stringify(po))); ctx.S.pos = ctx.S.pos.filter(x => x.id !== po.id).concat([po]); }); return Promise.resolve(); },
+      call: (fn, body) => FN._t.act(body, who('pm@example.test')) };
+    vm.runInNewContext(code + '\nthis.phonePO = phonePO; this.sendDraftPo = sendDraftPo;', ctx);
+    let r = await ctx.phonePO('JP', { estimateId: 'EJ', picks: [{ i: 0, qty: 25 }], supplier: 'VS', by: 'Demo PM' });
+    const ph = kv.gc_supplier_pos.find(x => x.id === r.po.id);
+    ok(r.ok && r.po.canSend && ph && ph.status === 'draft' && queued === 0 && mails.length === nMail0 && cards.length === nCard0, 'J1 phone 🚚 Make the PO draft → a draft: 0 e-mails, 0 approval cards', { r, ph, queued });
+    r = await ctx.sendDraftPo(r.po.id);
+    const ph2 = kv.gc_supplier_pos.find(x => x.id === ph.id);
+    ok(r.ok && mails.length === nMail0 + 1 && cards.length === nCard0 && queued === 0 && ph2.status === 'sent' && ph2.sentBy === 'Demo PM' && /^✅ Sent to Demo Supply/.test(r.msg), 'J2 phone 📨 Send → exactly 1 supplier e-mail, 0 approval cards, sent by the person who tapped', { r, n: mails.length - nMail0, ph2 });
+    ok(/data-pj-send>📨 Send to /.test(HTML) && /sendPo: sendDraftPo \/\* patch CLOSEOUT2d \*\//.test(HTML) && /E\.sendPo\(po1\.id\)/.test(HTML) && !/it waits in ✅ Approvals — nothing goes to the supplier until it is approved/.test(HTML), 'J3 the phone screen: the items, then "📨 Send to <supplier>" (one more tap), "Later" keeps the draft');
+  }
+
 }
 
 /* ── H. the one-time owner-default pass on the stored switches — CLOSEOUT2b ── */
@@ -324,6 +348,39 @@ console.log('I. commission defaults (COMMDEF15)');
   const so = PR.jobStructure(sjs.find(x => x.id === 'JO')), sg = PR.jobStructure(sjs.find(x => x.id === 'JG'));
   ok(so.split === 50 && so.overhead === 15 && sg.split === 40, 'I8 the server pay draft: a PM with nothing saved → own-lead job 15 / 50, GrayCo-lead job 15 / 40', { so, sg });
   ok(!/ownOverhead!=null\?\w+\.ownOverhead:12\.5/.test(HTML) && /overhead: 15, pmShare: 50 \}, gray: \{ overhead: 15, pmShare: 40 \}/.test(HTML), 'I7 every "nothing saved" own-lead fallback on the page and the new-hire seed say 15');
+}
+
+/* ── K. the company default commission — one settings record, admins only, logged (CLOSEOUT2d) ── */
+console.log('K. company default commission (CLOSEOUT2d)');
+{
+  const i0 = HTML.indexOf('COMMISSION ENGINE — per-PM structures'), a = HTML.lastIndexOf('<script>', i0), b = HTML.indexOf('</script>', i0);
+  const code = HTML.slice(a + 8, b);
+  const store = {}, shown = [];
+  const fakeEl = () => ({ style: {}, value: '', remove(){}, set innerHTML(v){ shown.push(v); }, get innerHTML(){ return shown[shown.length - 1] || ''; } });
+  const W = { localStorage: { getItem: k => store[k] == null ? null : store[k], setItem: (k, v) => { store[k] = String(v); } }, console: { log(){} },
+    document: { createElement: fakeEl, body: { appendChild(){} }, getElementById: () => fakeEl() }, setTimeout: () => 0, idbGet: async () => [], idbSet: async () => {} };
+  W.window = W; W.__GC_LIVE = (k, v) => v; W.__GC_NE = v => v;
+  W._crm = { users: [{ name: 'Demo Owner', email: 'owner@example.test', role: 'Admin' }, { name: 'Demo New PM', email: 'newpm@example.test', role: 'PM' }, { name: 'Demo Own-Rate PM', email: 'ownpm@example.test', role: 'Project Manager' }] };
+  store.gc_commission_structures = JSON.stringify({ 'Demo Own-Rate PM': { self: { overhead: 12.5, pmShare: 50 }, gray: { overhead: 15, pmShare: 40 } } });
+  vm.runInNewContext(code, W);
+  ok(W._gcStructureFor('Demo New PM').self.overhead === 15 && !W._gcCompanyCommissionDefault().saved, 'K1 nothing saved → the code fallback (own 15 / 50, GrayCo 15 / 40)');
+  store.grayco_user = 'newpm@example.test';
+  let r = await W._gcSaveCompanyCommissionDefault({ self: { overhead: 10, pmShare: 60 }, gray: { overhead: 15, pmShare: 40 } });
+  ok(!r.ok && !JSON.parse(store.gc_commission_structures)._companyDefault, 'K2 by role: a PM cannot change the company default (nothing saved)', r);
+  await W._gcEditCommissionStructure('Demo New PM');
+  ok(!/id="_cs_cd_save"/.test(shown[shown.length - 1]) && /admins change this/.test(shown[shown.length - 1]), 'K3 a PM sees the company default read-only (no inputs)');
+  store.grayco_user = 'owner@example.test';
+  r = await W._gcSaveCompanyCommissionDefault({ self: { overhead: 'x', pmShare: 50 }, gray: { overhead: 15, pmShare: 40 } });
+  ok(!r.ok, 'K4 a bad number is refused', r);
+  r = await W._gcSaveCompanyCommissionDefault({ self: { overhead: 16, pmShare: 55 }, gray: { overhead: 14, pmShare: 42 } });
+  const rec = JSON.parse(store.gc_commission_structures)._companyDefault;
+  ok(r.ok && rec && rec.self.overhead === 16 && rec.updatedBy === 'Demo Owner' && rec.log.length === 1 && rec.log[0].by === 'Demo Owner' && rec.log[0].from.self.overhead === 15 && rec.log[0].to.self.pmShare === 55 && /^\d{4}-/.test(rec.log[0].at), 'K5 an admin saves it in one settings record, logged with who / when / from / to', rec);
+  const sNew = W._gcStructureFor('Demo New PM'), sOwn = W._gcStructureFor('Demo Own-Rate PM');
+  ok(sNew.self.overhead === 16 && sNew.self.pmShare === 55 && sNew.gray.overhead === 14 && sNew.gray.pmShare === 42 && sOwn.self.overhead === 12.5, 'K6 PMs on "Uses company default" follow it; a PM with an own rate keeps 12.5', { sNew, sOwn });
+  ok(W._gcCalcCommission({ pm: 'Demo New PM', source: 'self', revenue: 10000, expenses: 4000 }).pmShare === 2420, 'K7 the calculation uses it: 55 % × (10,000 − 16 % − 4,000) = 2,420');
+  await W._gcEditCommissionStructure('Demo New PM');
+  const h = shown.filter(x => /data-cs-company/.test(x)).pop() || '';
+  ok(/id="_cs_cd_save"/.test(h) && /id="_cs_cd_so"[^>]*value="16"/.test(h) && /Last changed by Demo Owner/.test(h) && !/data-cs-row="_companyDefault"/.test(h), 'K8 admin ⚙: the company default fields (saved values), last change shown; the record is not listed as a PM', h.slice(0, 200));
 }
 
 console.log('F. the page');
