@@ -88463,8 +88463,19 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
         }catch(e){}
       }, 400);
     }
+    var depth = 0;   /* __GC_PATCH_SETTERCYCLE__: a guard that wrapped us and was handed back as `orig` (patch ONLYYOU)
+                        calls us again — go to React's own setter then, never round again (stack overflow on a voice note post) */
     var wrapper = function(arg){
-      var res = orig(arg);
+      var f = orig;
+      if (depth > 0) {
+        var raw = null;
+        try { raw = window.__GC_RAW_SETTERS__ && window.__GC_RAW_SETTERS__._setProjects; } catch (e) {}
+        if (typeof raw !== 'function' || raw === wrapper) return undefined;
+        f = raw;
+      }
+      depth++;
+      var res;
+      try { res = f(arg); } finally { depth--; }
       schedulePersist();     // after React updates state, persist the new projects list
       return res;
     };
