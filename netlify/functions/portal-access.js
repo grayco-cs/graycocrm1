@@ -2567,6 +2567,7 @@ async function customerAction(action, body, pids, event){
   const pid = s(body.projectId) || (projects.length === 1 ? s(projects[0].id) : '');
   const p = projects.find(function(x){ return s(x.id) === pid; });
   if (!p) throw Fail(404, NOT_ACTIVE);
+  if (action === 'c-lang') return cLang(data, p, body, event);   /* patch PORTALLANG: 🌐 the portal language kept in the customer's profile */
   if (action === 'c-msgs' || action === 'c-send' || action === 'c-sched-req') {   /* patch PORTALDEF: messages / schedule this person may not see */
     let pa = null; try { pa = (await pdAllows(data, p, event, body)).a; } catch (e) { pa = null; }
     if (pa && action === 'c-msgs' && !pa.messages) return { ok: true, off: true, messages: [], pm: null };
@@ -2589,6 +2590,28 @@ async function customerAction(action, body, pids, event){
   throw Fail(400, 'Bad request');
 }
 
+/* patch PORTALLANG (owner 12/17): the language a customer picked with 🌐 (English, Español, العربية, 中文, 日本語, Tiếng Việt, 한국어), kept per
+   person — the team member who signed in (their ident), else the job's customer (e-mail / mobile key), else the job — in gc_kv
+   gc_portal_lang:<hash> (only the code and when; nothing else about the person). A staff preview never saves. Texts and e-mails stay English. */
+const PORTAL_LANGS = ['en', 'es', 'ar', 'zh', 'ja', 'vi', 'ko'];
+async function cLang(data, p, body, event){
+  let ident = null;
+  if (event && !TOKEN_RE.test(s(gcHeader(event, 'x-portal-token')))) { try { const ss = await sessionOf(gcHeader(event, 'x-portal-session')); ident = ss && ss.ident || null; } catch (e) { ident = null; } }
+  let ck = ''; try { const TM = TEAM(); ck = s(TM.custKeys(p, TM.custOf(p, arr(data.customers)))[0]); } catch (e) { ck = ''; }
+  const key = 'gc_portal_lang:' + sha(ident ? 'i:' + s(ident) : ck ? 'c:' + ck : 'p:' + s(p.id)).slice(0, 32);
+  if (s(body.op) === 'set') {
+    if (body.preview === true) return { ok: true, preview: true };
+    const lang = low(body.lang);
+    if (PORTAL_LANGS.indexOf(lang) < 0) throw Fail(400, 'Pick one of the portal languages.');
+    const at = new Date().toISOString();
+    const r = await fetch(sbUrl() + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: H({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
+      body: JSON.stringify({ key: key, value: { lang: lang, at: at }, updated_at: at }) });
+    if (!r.ok) throw Fail(502, 'Could not save the language.');
+    return { ok: true, lang: lang };
+  }
+  let v = null; try { v = (await kvRead([key]))[key]; } catch (e) { v = null; }
+  return { ok: true, lang: v && PORTAL_LANGS.indexOf(s(v.lang)) > -1 ? s(v.lang) : null };
+}
 /* ═══ STAFF (the CRM) ═══════════════════════════════════════════════════════ */
 function staffName(data, who){ const u = arr(data.users).find(function(x){ return low(x.email) === who.email; }); return s(u && u.name) || who.name || who.email; }
 function SVF(){ return require('./subportal.js')._sv; }   /* SIGNUPVERIFY */
