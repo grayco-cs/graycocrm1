@@ -269,7 +269,7 @@ function linkPatch(p, g){
   /* the Est. $: the newest priced version — unless a person typed the estimate (CONTRACTAMT's rule) or a newer paper set it */
   var typed = p._fe && p._fe.estValue && !p.estimateFrom;
   var ef = p.estimateFrom || {}, efAt = ts(ef.estAt || ef.at);
-  if (g.total > 0 && !typed && Math.abs(num(p.estValue) - g.total) >= 0.01 && (ef.via === 'estpipe' || !efAt || g.at >= efAt || s(ef.estId) === s(g.priced && g.priced.id))) { patch.estValue = g.total; patch.estimateFrom = estFrom(g); ch = true; }
+  if (g.total > 0 && !typed && Math.abs(num(p.estValue) - g.total) >= 0.01 && (ef.via === 'estpipe' || !efAt || g.at >= efAt || s(ef.estId) === s(g.priced && g.priced.id)) && !(g.priced && s(ef.estId) === s(g.priced.id) && Math.abs(num(ef.amount) - g.total) < 0.01)) { patch.estValue = g.total; patch.estimateFrom = estFrom(g); ch = true; }   /* patch ESTSTAMP: the stamp already matches → not again */
   var sig = function(o){ return JSON.stringify([o.latestId, o.total, !!o.sent, arr(o.versions).map(function(v){ return v.id + ':' + v.total; })]); };
   var nextEp = Object.assign({}, ep, { ids: g.ids.slice(0, 60), latestId: s(g.priced ? g.priced.id : g.latest.id), total: g.total, sent: g.sent, versions: vs, at: ep.at || nowIso() });
   if (sig(ep) !== sig(nextEp)) { nextEp.updatedAt = nowIso(); patch.estPipe = nextEp; ch = true; }
