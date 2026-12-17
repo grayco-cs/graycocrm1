@@ -87,9 +87,9 @@ console.log('SRVJOBS — server jobs');
 /* 1. defaults: everything OFF → nothing made, held recorded */
 let W1 = world();
 let r = await SJ.run();
-ok(SJ.KEYS.every(k => r.jobs[k] && r.jobs[k].off), 'all four switches OFF by default → every job is off');
+ok(SJ.KEYS.filter(k => k !== 'progress_autodraw').every(k => r.jobs[k] && r.jobs[k].off), 'all four switches OFF by default → every job is off');
 ok(W1.kv.gc_approval_queue.length === 0 && W1.kv.gc_supplier_pos.length === 0, 'OFF: no card, no PO');
-ok(SJ.KEYS.every(k => W1.kv.gc_auto_held[k] && W1.kv.gc_auto_held[k].n >= 1), 'OFF: "held" recorded for each key');
+ok(SJ.KEYS.filter(k => k !== 'progress_autodraw').every(k => W1.kv.gc_auto_held[k] && W1.kv.gc_auto_held[k].n >= 1), 'OFF: "held" recorded for each key');
 ok(!W1.kv.gc_srvjobs.ran.supplier_po_drafts, 'OFF: no server-run marker (the page is not told to stand down)');
 
 /* 2. switches ON, first run stamps "since" (no burst) */
@@ -150,18 +150,20 @@ ok(W4.kv.gc_supplier_pos.length === 0 && W4.kv.gc_srvjobs.since.supplier_po_draf
 
 /* 7. round 2: record changes → draft cards (switches OFF by default → nothing) */
 console.log('SRVJOBS — round 2 (record changes as draft cards)');
-const R2 = ['progress_autodraw', 'auto_mark_paid', 'expense_job_autofill', 'legacy_po_route', 'dup_invoice_delete'];
+/* PAYTERMS2 (owner 12/17): progress_autodraw is ON by default now and bills from a person's drag on the CRM page — the server never sweeps jobs into draw cards */
+const R2 = ['auto_mark_paid', 'expense_job_autofill', 'legacy_po_route', 'dup_invoice_delete'];
 let W5 = world();
-r = await SJ.run({ only: R2 });
+r = await SJ.run({ only: R2.concat(['progress_autodraw']) });
 ok(R2.every(k => r.jobs[k].off) && W5.kv.gc_approval_queue.length === 0, 'round 2: all OFF by default → no cards');
+ok(!r.jobs.progress_autodraw.off && r.jobs.progress_autodraw.drag === true && !r.jobs.progress_autodraw.cards, 'progress_autodraw ON by default, but the server sweep makes no draw cards (a person\'s drag bills on the page)');
 W5.kv.gc_automations = Object.fromEntries(R2.map(k => [k, true])); AUTO._t.reset();
 world.paused = true;   /* internal cards are still built in data-entry mode */
 r = await SJ.run({ only: R2 });
 world.paused = false;
 const card = id => W5.kv.gc_approval_queue.find(x => x.id === id);
-const dd = card('appr_draw_draft_P1_50');
-ok(dd && dd.kind === 'draw_draft' && dd.meta.apply.op === 'create_invoice' && dd.meta.apply.data.invoice.amt === 5000, 'draw: 60% on 25/25/25/25 → draft to 50%: $20,000 × 50% − $5,000 billed = $5,000');
-ok(dd && dd.meta.apply.data.invoice.id === 'INV_AUTO_P1_50' && dd.meta.apply.data.invoice.status === 'draft' && dd.channel === 'crm', 'draw: the page\'s own invoice id, status draft, staff-only card');
+ok(!card('appr_draw_draft_P1_50') && !W5.kv.gc_approval_queue.some(x => x.kind === 'draw_draft'), 'draw: the server makes no draw_draft card (PAYTERMS2)');
+/* an older draw_draft card (made before PAYTERMS2) still approves the same way */
+const dd = { id: 'appr_draw_draft_P1_50', kind: 'draw_draft', channel: 'crm', meta: { apply: { op: 'create_invoice', data: { pid: 'P1', invoice: { id: 'INV_AUTO_P1_50', pid: 'P1', amt: 5000, status: 'draft', drawType: 'Progress to 50%' } } } } };
 const mp = card('appr_record_fix_paid_I2');
 ok(mp && mp.meta.apply.op === 'mark_paid' && mp.meta.apply.data.paymentId === 'PAY1' && !card('appr_record_fix_paid_I1'), 'mark paid: amount match → card; no match → none');
 const ex = card('appr_record_fix_exp_X1');

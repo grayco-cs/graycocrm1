@@ -49,27 +49,27 @@ console.log('1. ⚡ core: "held" survives a page reload');
 {
   const store = new Map();
   const p1 = page(store);
-  ok(p1._gcAutoOn('progress_autodraw') === false, 'progress auto-draw is OFF by default (switches not read yet)');
-  ok(p1._gcAutoGate('progress_autodraw', 2, ['Smith roof']) === false, 'the gate says no while it is OFF');
-  ok((p1._gcAutomations.state().localHeld.progress_autodraw || {}).n === 1, 'and records "held" on this computer');
+  ok(p1._gcAutoOn('auto_100') === false, 'Auto-100 % is OFF by default (PAYTERMS2: progress auto-draw is ON by default since owner 12/17) (switches not read yet)');
+  ok(p1._gcAutoGate('auto_100', 2, ['Smith roof']) === false, 'the gate says no while it is OFF');
+  ok((p1._gcAutomations.state().localHeld.auto_100 || {}).n === 1, 'and records "held" on this computer');
   /* FIELDPERF da13865: the localStorage copy is written once per burst (5 s debounce), and at once when the page is hidden / goes away */
   ok(!store.has('gc_auto_held_local'), 'not written on every held tick (FIELDPERF: one write per burst)');
   p1.__hide();
   const saved = JSON.parse(store.get('gc_auto_held_local') || '{}');
-  ok(saved.held && saved.held.progress_autodraw && saved.pend && saved.pend.progress_autodraw && saved.pend.progress_autodraw.n === 2, 'kept in localStorage (the record and the batch not sent yet)', saved);
+  ok(saved.held && saved.held.auto_100 && saved.pend && saved.pend.auto_100 && saved.pend.auto_100.n === 2, 'kept in localStorage (the record and the batch not sent yet)', saved);
   /* the page reloads before the 4-second send (pagehide above flushed the copy) */
   const p2 = page(store);
-  const lh = p2._gcAutomations.state().localHeld.progress_autodraw || {};
+  const lh = p2._gcAutomations.state().localHeld.auto_100 || {};
   ok(lh.n === 1 && lh.would === 2 && lh.sample[0] === 'Smith roof', 'after a reload the page still shows it held ("held on this computer")', lh);
   await p2.__run();
   const sent = p2.__posts.filter(x => x.b && x.b.op === 'held');
-  ok(sent.length === 1 && sent[0].b.items.some(i => i.key === 'progress_autodraw' && i.n === 2), 'and the batch that was not sent before the reload is sent now (gc_auto_held)', p2.__posts);
-  ok(!(JSON.parse(store.get('gc_auto_held_local')).pend || {}).progress_autodraw, 'once sent it is not sent again');
+  ok(sent.length === 1 && sent[0].b.items.some(i => i.key === 'auto_100' && i.n === 2), 'and the batch that was not sent before the reload is sent now (gc_auto_held)', p2.__posts);
+  ok(!(JSON.parse(store.get('gc_auto_held_local')).pend || {}).auto_100, 'once sent it is not sent again');
   const p3 = page(store); await p3.__run();
   ok(!p3.__posts.some(x => x.b && x.b.op === 'held'), 'a second reload sends nothing twice');
-  ok(p3._gcAutoGate('progress_autodraw', 1) === false && (p3._gcAutomations.state().localHeld.progress_autodraw || {}).n === 2, 'held again → the count goes on (2)');
+  ok(p3._gcAutoGate('auto_100', 1) === false && (p3._gcAutomations.state().localHeld.auto_100 || {}).n === 2, 'held again → the count goes on (2)');
   store.set('gc_auto_held_local', '{not json'); let p4; try { p4 = page(store); } catch (e) {}
-  ok(!!p4 && p4._gcAutoOn('progress_autodraw') === false, 'a broken saved copy is ignored');
+  ok(!!p4 && p4._gcAutoOn('auto_100') === false, 'a broken saved copy is ignored');
 }
 
 /* ══ 2. the slider ══ */
@@ -91,11 +91,11 @@ async function slider(row){
   return { w, inv, saves, alerts };
 }
 {
-  const t = await slider(null);
+  const t = await slider({ progress_autodraw: false })   /* PAYTERMS2: ON by default now — the owner's OFF */;
   t.w._setProjects = () => { throw new Error('the save failed'); };
   let err = null; try { t.w._gcSetProjectPct('P1', 60); } catch (e) { err = e.message; }
   ok(err === 'the save failed' && (t.w._gcAutomations.state().localHeld.progress_autodraw || {}).n === 1, 'OFF: "held" is recorded before the % is saved — even a failing save cannot skip it', [err, t.w._gcAutomations.state().localHeld]);
-  const t2 = await slider(null);
+  const t2 = await slider({ progress_autodraw: false })   /* PAYTERMS2: ON by default now — the owner's OFF */;
   t2.w._gcSetProjectPct('P1', 60);
   ok(t2.saves.length === 1 && t2.saves[0][0].pct === 60, 'OFF: the % is still saved (60)');
   ok(t2.inv.length === 0 && !t2.alerts.length, 'OFF: no draw invoice, no message', [t2.inv, t2.alerts]);
@@ -103,7 +103,7 @@ async function slider(row){
   const t3 = await slider({ progress_autodraw: true });
   t3.w._gcSetProjectPct('P1', 60);
   ok(t3.inv.length === 1 && t3.inv[0][0].createdBy === 'auto-draw' && !t3.w._gcAutomations.state().localHeld.progress_autodraw, 'ON: the draw invoice is made (and nothing held)', t3.inv);
-  const t4 = await slider(null);
+  const t4 = await slider({ progress_autodraw: false })   /* PAYTERMS2: ON by default now — the owner's OFF */;
   t4.w.__proj.pct = 60; t4.w._gcDrawInvoiced = (pid, n) => n === 1 ? { id: 'INV-d1' } : null; t4.w._gcSetProjectPct('P1', 70);
   ok(!t4.w._gcAutomations.state().localHeld.progress_autodraw, 'no draw due → nothing held');
 }
