@@ -199,6 +199,9 @@ async function jobProposals(ctx){
 /* ════ thank_you_queue ══════════════════════════════════════════════════════════════════════════════ */
 const COMMERCIAL = ['Commercial Reno', 'Commercial TI'];
 async function jobThanks(ctx){
+  /* patch CUSTTEXT3 (owner 12/17): the thank-you + review is ONE automatic text on paid completion (_lib/custtext3.js, run by
+     portal-reminders) — no "paid off" card from here any more */
+  return { queued: 0, stop: 0, skipped: [], moved: 'custtext3 (the text on paid completion)' };
   const C = ctx.C, L = ctx.L, key = 'thank_you_queue', out = { queued: 0, stop: 0, skipped: [] };
   const since = Date.parse(L.since[key]) || 0, data = ctx.data;
   const aq = await C.kvListRead(C.AQ_KEY || 'gc_approval_queue');
@@ -265,6 +268,9 @@ async function jobAppts(ctx){
   const sk = await C.kvRead(['schedule']), rows = arr(sk.schedule), data = ctx.data;
   const c = central(ctx.now), today = c.ymd, tomorrow = addDays(today, 1), horizon = addDays(today, 14);
   const firstLook = !L.seen.appt; const seen = obj(L.seen.appt), next = {};
+  /* patch CUSTMSG (owner 12/17): the appointment confirmations are welcome.js's texts (the first one rides in the welcome) — no second
+     confirmation card from here for an appointment welcome.js tracks */
+  let wTracked = {}; try { wTracked = (await require('./welcome.js').trackedAppts()) || {}; } catch (e) { wTracked = {}; }
   let n = 0;
   for (const r of rows) {
     if (!r || !r.id) continue;
@@ -275,6 +281,7 @@ async function jobAppts(ctx){
     if (firstLook) { out.learned++; continue; }
     if (n >= CAP) { next[r.id] = seen[r.id]; continue; }   /* the rest next run */
     const pm = C.pmOf(data, p), day = s(r.date).slice(0, 10).replace(/-/g, '');
+    if (wTracked[s(r.id)]) continue;   /* CUSTMSG: welcome.js confirms it */
     if (seen[r.id] !== sig && s(r.date).slice(0, 10) <= horizon) {   /* made or moved (or now within 14 days) */
       n++;
       const q = await C.approvalAction({ op: 'queue', kind: 'appt_confirm', autoAppt: true, projectId: p.id, sourceAt: s(r.updatedAt || r.createdAt), apptAt: sig, ref: r.id + '_' + day + s(r.time).replace(/\D/g, ''),

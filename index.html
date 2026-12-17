@@ -6138,37 +6138,42 @@ var ROWS = [
   /* ── customer sends (A) ── */
   ['cust_release', 'cust', 'A', 0, 1, 'server', 'CUSTQUIET 7 AM release', 'At 7 AM sends what was held overnight — only items a person already approved or sent.'],
   ['scheduled_posts', 'cust', 'A', 0, 1, 'server', 'Approved scheduled posts', 'Posts approved social posts and approved news@ campaigns at their scheduled time.'],
-  ['invoice_email_queue', 'cust', 'C', 0, 0, 'server', 'Invoice e-mail queueing', 'Every new client invoice gets an "Invoice … to customer" item on ✅ Approvals.'],
-  ['final_invoice_reminders', 'cust', 'A', 0, 0, 'server', 'Final-invoice e-mail + 15-day reminders', 'Final invoice e-mail, then a reminder every 15 days while unpaid (later ones go by themselves).'],
-  ['portal_docs_notice', 'cust', 'A', 0, 0, 'server', '"Something new in your portal" e-mails', 'Tells the customer new papers are in the portal. Owner 12/13 (PORTALREVIEW): OFF — the PM tells the customer; go-live keeps it off.'],
-  ['estimate_followups', 'cust', 'A', 0, 0, 'server', 'Estimate follow-up texts', 'Owner 12/4 (GOLIVE2): a short TEXT from the GrayCo / local number 3 and 7 days after an estimate or contract was sent while it is still unsigned, with the portal link and the PM’s work phone. Owner 12/13: EVERY one is a ✅ Approvals card (never sent by itself, never by the Feb 1 24-hour rule). Only estimates sent on / after the go-live cutoff; STOP, 🔕, consent, quiet hours (7 AM) and weekends (Monday 8 AM) apply. The old e-mail nudges are gone.'],
+  ['invoice_email_queue', 'cust', 'C', 0, 0, 'server', 'Invoice e-mail queueing', 'Every new client invoice gets an "Invoice … to customer" item on ✅ Approvals. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
+  ['final_invoice_reminders', 'cust', 'A', 0, 0, 'server', 'Final-invoice e-mail + 15-day reminders', 'Final invoice e-mail, then a reminder every 15 days while unpaid (later ones go by themselves). Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
+  ['portal_docs_notice', 'cust', 'A', 0, 0, 'server', '"Something new in your portal" e-mails', 'Tells the customer new papers are in the portal. Owner 12/13 (PORTALREVIEW): OFF — the PM tells the customer; go-live keeps it off. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
+  ['estimate_followups', 'cust', 'A', 0, 0, 'server', 'Estimate follow-up texts', 'Owner 12/4 (GOLIVE2): a short TEXT from the GrayCo / local number 3 and 7 days after an estimate or contract was sent while it is still unsigned, with the portal link and the PM’s work phone. Owner 12/13: EVERY one is a ✅ Approvals card (never sent by itself, never by the Feb 1 24-hour rule). Only estimates sent on / after the go-live cutoff; STOP, 🔕, consent, quiet hours (7 AM) and weekends (Monday 8 AM) apply. The old e-mail nudges are gone. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
   ['sign_kickoff_cards', 'cust', 'A', 0, 1, 'server', 'Signed estimate → kickoff cards', 'Owner 12/13: when a customer signs an estimate / contract in the portal, three ✅ Approvals cards for the PM — deposit invoice draft (then the normal invoice approval), welcome note, draft schedule from the job type’s template. Nothing is sent or scheduled until approved; made in data-entry mode too (nothing leaves).'],
   ['customer_app_push', 'cust', 'A', 0, 0, 'server', 'Customer app pushes (held overnight)', 'Portal-app push notifications held overnight go out.'],
   ['weekly_update', 'cust', 'C', 0, 0, 'server', 'Weekly customer update queueing', 'Friday: a drafted weekly update per active portal job goes on ✅ Approvals; approved, it is posted in the customer portal only (GOLIVE2: never e-mailed). Owner 12/13 (PORTALREVIEW): OFF — the go-live no longer turns it on.'],
   ['bid_result_emails', 'cust', 'A', 0, 0, 'server', 'Bid-result e-mails to GCs', '7 days after a bid is due, e-mails the GC asking for the result.'],
-  ['winback', 'cust', 'C', 0, 0, 'server', 'Lost-lead win-back', 'Leads lost 6 / 12 months ago get an approval item; 30–90 days get a draft.'],
-  ['inspection_offer', 'cust', 'C', 0, 0, 'server', 'Free roof inspection offer', 'From 15 Mar and 15 Sep: one approval item listing past customers.'],
+  ['winback', 'cust', 'C', 0, 0, 'server', 'Lost-lead win-back', 'Leads lost 6 / 12 months ago get an approval item; 30–90 days get a draft. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
+  ['inspection_offer', 'cust', 'C', 0, 0, 'server', 'Free roof inspection offer', 'From 15 Mar and 15 Sep: one approval item listing past customers. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
   ['social_drafts', 'cust', 'C', 0, 0, 'server', 'Before / after social drafts', 'Daily before/after social post drafts for ✅ Approvals.'],
-  ['mkt_autopilot', 'cust', 'C', 0, 0, 'server', 'Marketing autopilot', 'Weekly posts, monthly e-mail, door-hanger lists, review replies, Sunday plan.'],
+  ['mkt_autopilot', 'cust', 'C', 0, 0, 'server', 'Marketing autopilot', 'Weekly posts, monthly e-mail, door-hanger lists, review replies, Sunday plan. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
   ['mkt_trends', 'staff', 'B', 0, 1, 'server', 'Marketing trends + spend suggestions', 'Monday morning: the 📈 Trends snapshot, the best posting times for the Week plan / Autopilot, and ad spend suggestions on ✅ Approvals (Owner / Admin). Nothing changes and nothing posts until a person approves.'],   /* patch MKTTRENDS */
   ['adjuster_followups', 'cust', 'A', 0, 0, 'server', 'Adjuster closeout follow-ups', 'Follow-up to the adjuster every 7 days after the packet / supplement went out: the FIRST one per claim is an Approvals card for the PM; after a person approves it, the next ones go by themselves while the adjuster has not answered (they stop when the adjuster replies or the claim moves). Keep OFF until data-entry mode ends (Jan 1).'],
-  ['one_year_note', 'cust', 'A', 0, 0, 'server', 'One-year notes', 'A note one year after completion (approved once, then by itself).'],
+  ['one_year_note', 'cust', 'A', 0, 0, 'server', 'One-year notes', 'A note one year after completion (approved once, then by itself). Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
   ['maint_plans', 'cust', 'C', 0, 0, 'server', 'Maintenance plan queueing', 'Visit To-Dos, the yearly plan invoice on ✅ Approvals, "Offer a plan" To-Dos.'],
   ['newsletter_drafts', 'cust', 'C', 0, 0, 'server', 'Newsletter drafts + thank-you To-Dos', 'Monthly newsletter draft; December and milestone thank-you To-Dos.'],
-  ['event_reminders', 'cust', 'A', 0, 0, 'server', 'Free roof check event reminders', 'Reminder the day before an event.'],
-  ['monthly_statements', 'cust', 'C', 0, 0, 'server', 'Monthly statement queueing', 'On the 1st every customer with a balance gets a statement on ✅ Approvals.'],
-  ['warranty_checkup_offer', 'cust', 'C', 0, 0, 'server', 'Warranty check-up offer', 'One approval item per day offering a check-up.'],
-  ['we_need_reminders', 'cust', 'A', 0, 0, 'server', '"We need from you" reminders', 'Insurance / adjuster paperwork only (claim papers, adjuster info, insurance papers, codes) — day 3 reminder on Approvals; day 7 sent by itself. Colors / photos / selections stay in the portal only. Only requests opened on / after the go-live cutoff.'],
+  ['event_reminders', 'cust', 'A', 0, 0, 'server', 'Free roof check event reminders', 'Reminder the day before an event. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
+  ['monthly_statements', 'cust', 'C', 0, 0, 'server', 'Monthly statement queueing', 'On the 1st every customer with a balance gets a statement on ✅ Approvals. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
+  ['warranty_checkup_offer', 'cust', 'C', 0, 0, 'server', 'Warranty check-up offer', 'One approval item per day offering a check-up. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
+  ['we_need_reminders', 'cust', 'A', 0, 0, 'server', '"We need from you" reminders', 'Insurance / adjuster paperwork only (claim papers, adjuster info, insurance papers, codes) — day 3 reminder on Approvals; day 7 sent by itself. Colors / photos / selections stay in the portal only. Only requests opened on / after the go-live cutoff. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
   ['mkt_report_external', 'cust', 'A', 0, 0, 'server', 'Marketing report to the agency', 'Monthly marketing report to the outside agency and the report list.'],
   ['referral_credits', 'cust', 'C', 0, 0, 'server', 'Referral credit queueing', 'A referred job’s first payment puts a credit proposal on ✅ Approvals.'],
-  ['ar_reminders', 'cust', 'C', 0, 0, 'server', 'Past-due reminders (AUTO-AR)', 'Past-due reminders. Owner 12/14 (MONEYREVIEW): OFF until data-entry mode ends Jan 1 (the go-live turns it on). Then the office approves the FIRST reminder of each invoice on ✅ Approvals; the later ones for that invoice go by themselves (customer quiet hours apply) while it stays unpaid. Owner 12/16 (GOLIVESCOPE): the go-live now leaves this OFF — customer updates go in the portal, or staff send them by hand.'],
+  ['ar_reminders', 'cust', 'C', 0, 0, 'server', 'Past-due reminders (AUTO-AR)', 'Past-due reminders. Owner 12/14 (MONEYREVIEW): OFF until data-entry mode ends Jan 1 (the go-live turns it on). Then the office approves the FIRST reminder of each invoice on ✅ Approvals; the later ones for that invoice go by themselves (customer quiet hours apply) while it stays unpaid. Owner 12/16 (GOLIVESCOPE): the go-live now leaves this OFF — customer updates go in the portal, or staff send them by hand. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
   ['text_auto_answers', 'cust', 'A', 0, 0, 'server', 'Text auto-answers', 'Automatic replies to customers’ texts (rules, hours). STOP / HELP always answer.'],
+  /* patch CUSTTEXT3 (owner 12/17): THE complete list of automatic customer TEXTS — _lib/custtext3.js, run hourly by portal-reminders.js.
+     OFF until automation is turned on (the go-live switches them on; in January each is an ✅ Approvals card first). */
+  ['ctext_sign7', 'cust', 'A', 0, 1, 'server', '✍️ Text: paper unsigned 7 days', 'ONE text when a paper waiting for the customer’s signature in their portal is still unsigned 7 days after it was sent (once per paper; never once signed or archived). Text: “GrayCo: a reminder — "Estimate #1042 — Kitchen remodel" is still waiting for your signature in your GrayCo Portal: portal.grayco-cs.com/#t=… Questions? Call Dana at 901-555-0142. Reply STOP to opt out.” 7 AM–6 PM only; mobile number + STOP / caps apply. Owner 12/17 (“the main 5”): ON by default now — no wait for the go-live, no January card.'],
+  ['ctext_invoice', 'cust', 'A', 0, 1, 'server', '🧾 Text: invoice sent', 'ONE text when an invoice is sent to the customer (staff sent it, or it was approved). Text: “GrayCo: your invoice #1002 for $19,300.00 is ready, due Mon, Dec 14. See it and pay in your GrayCo Portal: portal.grayco-cs.com/#t=… Reply STOP to opt out.” 7 AM–6 PM only; mobile number + STOP / caps apply. Owner 12/17 (“the main 5”): ON by default now — no wait for the go-live, no January card.'],
+  ['ctext_due', 'cust', 'A', 0, 1, 'server', '📅 Text: invoice due in 3 days / 1 day', 'A text 3 days and 1 day before the invoice’s own due date (net 15 / net 30 / pay on completion), only while it still has a balance — checked right before sending; never a paid, void or archived invoice. Text: “GrayCo: a friendly reminder — invoice #1002 ($19,300.00 left) is due in 3 days (Mon, Dec 14). Your GrayCo Portal: portal.grayco-cs.com/#t=… Already paid? Thank you! Reply STOP to opt out.” 7 AM–6 PM only. Owner 12/17 (“the main 5”): ON by default now — no wait for the go-live, no January card.'],
   ['portal_gate_queue', 'cust', 'C', 0, 1, 'server', 'New portal items → Approvals', 'Owner 12/13 (PORTALREVIEW): papers the CRM MAKES (a proposal once its send is approved, invoices, signed papers, the schedule, change orders to sign, generated papers) show by themselves; files people UPLOAD for the customer wait for the PM on ✅ Approvals (a card per file — nothing is sent to the customer). OFF: uploads stay hidden, no card.'],
-  ['portal_invite_email', 'cust', 'A', 0, 0, 'both', 'New-job portal link e-mail', 'Owner 12/13 (PORTALREVIEW): automatic — each new job’s portal link e-mail goes by itself (no approval), only from the go-live (Jan 1, when data-entry mode ends; the go-live turns this on). Quiet hours hold it for 7 AM; STOP / consent / the job’s switches and the customer welcome (one portal e-mail, never two) apply. Owner 12/16 (GOLIVESCOPE): the go-live now leaves this OFF — customer updates go in the portal, or staff send them by hand. (The welcome text already carries the portal link.)'],
+  ['portal_invite_email', 'cust', 'A', 0, 0, 'both', 'New-job portal link e-mail', 'Owner 12/13 (PORTALREVIEW): automatic — each new job’s portal link e-mail goes by itself (no approval), only from the go-live (Jan 1, when data-entry mode ends; the go-live turns this on). Quiet hours hold it for 7 AM; STOP / consent / the job’s switches and the customer welcome (one portal e-mail, never two) apply. Owner 12/16 (GOLIVESCOPE): the go-live now leaves this OFF — customer updates go in the portal, or staff send them by hand. (The welcome text already carries the portal link.) Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on. The new-job portal link is never sent by itself — the ONE welcome (first appointment / first photos / signing) carries it.'],
   ['customer_welcome', 'cust', 'A', 0, 1, 'server', '👋 Customer welcome + appointment notices', 'Owner 12/4 (approved): ONE welcome text + e-mail to a NEW customer (first appointment, a job in Estimating, or a signed job with no welcome) with the portal link and their PM; appointment notices, updated time / cancelled, the 1-hour reminder; the short "new project" text for repeat homeowner / insurance customers. Quiet hours, weekends, STOP and data-entry mode apply. Owner 12/10: while data-entry mode is on, ONLY the welcome for a new customer\'s FIRST appointment set from a lead (welcome + the appointment + the portal link, one message) is on — appointments set from now on only, never imported / data-entry records; everything else here stays held until Jan 1 (APPT_WELCOME_OFF=1 turns that one off). GC / commercial customers (owner 12/10): never a text and no separate welcome e-mail — their portal link goes only with our bid e-mail to the company e-mail on file. OFF: nothing goes (staff can still send it by hand on the customer).'],   /* patch WELCOME, APPTWELCOME */
   ['welcome_profile', 'staff', 'B', 0, 1, 'server', '👋 New-hire profile link in the welcome text', 'Owner 12/10 (preview): the staff welcome text (📱 Send welcome text, admins and the office) carries “Finish your profile (2 min): <link>” — a signed link for that one person, 7 days, the newest only. Not done in 3 days → one Office To-Do (no text). Never SSN, bank, tax or W-4.', 0, 1],   /* patch WELCOMEPROFILE: owner 12/10 wants to send it now — ON by default */
   ['appt_confirmations', 'cust', 'A', 0, 0, 'server', 'Appointment confirmations', 'SCHEDREVIEW (owner 12/13, approved): a customer appointment made or moved (14 days out or less) gets a confirmation, and a reminder at 4 PM the day before. OFF until data-entry mode ends Jan 1 2027 (the go-live turns it on), then automatic — never in the customer quiet hours (waits for 7 AM), never a sub / crew name or a price, never a sub work day, commercial jobs only when turned on for the job. Owner 12/16 (GOLIVESCOPE): the go-live now leaves this OFF — customer updates go in the portal, or staff send them by hand.'],   /* patch SCHEDREVIEW */
-  ['thank_you_queue', 'cust', 'C', 0, 0, 'page', 'Job-complete thank-you', 'Fully paid → thank-you + Google review link on ✅ Approvals (a TEXT; e-mail only when there is no cell); a person always approves it — never sent automatically. Only jobs paid off on / after the go-live cutoff. Commission unlocked flag.'],
+  ['thank_you_queue', 'cust', 'A', 0, 1, 'server', '🙏 Text: thank-you + Google review (paid completion)', 'ONE text when a job becomes Completed (a job can only be Completed once every customer invoice is paid and the contract is fully billed): thank you + the Google review link (the review-link setting). Text: “Hi Sample, thank you for choosing GrayCo for Roof & Kitchen! It was a pleasure working with you. If you have a minute, a Google review helps us a lot: https://g.page/… — Dana. Reply STOP to opt out.” Once per job (never again on a re-open / re-complete); 7 AM–6 PM only; mobile number + STOP / caps apply; none for a commercial job, a customer with an open warranty claim, or when no review link is set. Before 12/17 it was an ✅ Approvals card when a job was paid off (OFF; go-live kept it off). Owner 12/17 (“the main 5”): ON by default now — no wait for the go-live, no January card.'],   /* patch CUSTTEXT3 (was: page, a card when paid off) */
   ['proposal_maker', 'cust', 'C', 0, 0, 'page', 'Proposal maker', 'In the background (after load, every 5 minutes, after an estimate is saved) makes the GrayCo proposal PDF for each finished estimate, stores it on the job (a bidding job if it has none) and puts ONE "Put proposal in customer portal + send" item on ✅ Approvals. Sends nothing by itself. OFF: nothing runs in the background; "📨 Send for approval now", uploads and 📤 Send estimate still make it.'],
   ['expense_job_autofill', 'rec', 'C', 0, 0, 'page', 'Put card charges on a job by PO in the memo', 'Every minute (every 5 s while the CRM loads) an expense on no job whose memo carries exactly one job\'s PO is put on that job. OFF: nothing moves; the job\'s Expenses tab lists it under "🔗 Unmatched expenses" to link with one tap.'],
   ['supplier_po_drafts', 'rec', 'C', 0, 0, 'page', 'Supplier order drafts', 'After an estimate or its job is signed, drafts one purchase order per supplier from its material lines and puts each PO e-mail on ✅ Approvals. OFF: nothing in the background; "🚚 Draft supplier orders" still makes them.'],
@@ -6546,13 +6551,15 @@ function personIndex(list){
   return ix;
 }
 function hiddenBookend(r, ix){ var k = r && r._autoBookend; return (k === 'start' || k === 'finish') && !!ix[pidOf(r) + '|' + k + '|' + d10(r.date)]; }
+/* patch APPTREPLY (owner 12/17): an appointment the customer cancelled by text is ARCHIVED (never deleted) with status cancelled-by-customer — it leaves every calendar (same rule as netlify/functions/_lib/schedvis.js) */
+function custGone(r){ return !!(r && typeof r === 'object' && r.archived === true && /cancelled-by-customer/i.test(s(r.status))); }
 var WM = typeof WeakMap === 'function' ? new WeakMap() : null;
 function visible(list){
   if (!Array.isArray(list)) return list;
   if (WM) { var c = WM.get(list); if (c) return c; }
   var ix = null, out = null;
   for (var i = 0; i < list.length; i++) {
-    var r = list[i], hide = isDraft(r);
+    var r = list[i], hide = isDraft(r) || custGone(r);
     if (!hide && r && r._autoBookend) { if (!ix) ix = personIndex(list); hide = hiddenBookend(r, ix); }
     if (hide) { if (!out) out = list.slice(0, i); } else if (out) out.push(r);
   }
@@ -254515,6 +254522,315 @@ if (!addSection()) { var tr = 0, iv0 = RI.call(W, function(){ if (addSection() |
 <script src="subsign-core.js"></script>   <!-- patch SUBSIGN: shared with netlify/functions/portal.js (whose paper is it: a sub's → the sub's portal) -->   <!-- patch PORTALDOCS: shared with netlify/functions (portal.js, portal-sign.js, portal-access.js, subportal.js, _lib/lien.js) -->
 <script src="portalsec-core.js"></script>   <!-- patch PORTALFIX3: the portal's document sections / titles / numbering — shared with netlify/functions/portal.js -->
 <script src="portaldef-core.js"></script>   <!-- patch PORTALDEF: who sees what on the portal (⚙ Admin → 🌐 Portal defaults) — shared with netlify/functions/_lib/portaldef.js -->
+<script src="custhome-core.js" id="gc-patch-custhome-core"></script>   <!-- patch CUSTHOME: the portal Home switches (shared with netlify/functions/portal.js) -->
+<script id="gc-patch-custhome">
+/* ============================================================================
+   GrayCo — 🏠 CUSTOMER PORTAL HOME (patch CUSTHOME, owner 12/17)   ⚙ Admin → 🏠 Customer portal home
+   One switch per portal Home feature: "On for customers" / "Hidden (not finished)". Unfinished ones (maintenance plans, the referral
+   program until its rewards are set) start Hidden; finished ones start On. The always-on parts of the portal are listed too, with what each
+   does by itself. The rules: /custhome-core.js (window.GCCustHome — the server requires the same file). Saved in gc_kv gc_portal_settings
+   .home through the portal function (action settings, set.home) — the server lets only an owner / admin change it (by role).
+   Owners / admins switch; everyone else sees it read-only. No pop-ups, no timers that reach the cloud (one read when the section opens).
+   ============================================================================ */
+(function(){
+'use strict';
+var W = window, D = document;
+if (W.__GC_CUSTHOME__) return; W.__GC_CUSTHOME__ = true;
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout;
+function s(v){ return v == null ? '' : String(v); }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function CH(){ return W.GCCustHome || null; }
+function isAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+var S = { st: null, err: '', msg: '', busy: '' };
+function api(body){
+  return fetch('/.netlify/functions/portal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(d){ return { ok: r.ok && d && d.ok !== false, status: r.status, data: d || {} }; }); }, function(){ return { ok: false, status: 0, data: { error: 'No connection — try again.' } }; });
+}
+function load(box){ S.err = ''; return api({ action: 'settings' }).then(function(r){ if (r.ok) S.st = r.data; else S.err = r.data.error || 'Could not read the portal settings.'; paint(box); }); }
+function pill(on){ return on ? '<span data-ch-state="on" style="display:inline-block;padding:2px 8px;border-radius:999px;background:#dcfce7;color:#166534;font-weight:700;font-size:11px;">On for customers</span>'
+  : '<span data-ch-state="hidden" style="display:inline-block;padding:2px 8px;border-radius:999px;background:#f3f4f6;color:#4b5563;font-weight:700;font-size:11px;">Hidden (not finished)</span>'; }
+function paint(box){
+  var C = CH(); if (!box) return;
+  if (!C) { box.innerHTML = '<div style="padding:10px;color:#92400e;">The portal-home rules did not load — reload the CRM.</div>'; return; }
+  var adm = isAdmin(), st = S.st || {};
+  var h = '<div data-custhome="1" style="max-width:860px;font:14px/1.45 system-ui,sans-serif;color:#1f2937;">'
+    + '<p style="margin:0 0 8px;color:#4b5563;">What customers see on their portal <b>Home</b>. Features that are not finished stay <b>Hidden</b> until you turn them on. '
+    + (adm ? 'Owners and admins can switch them.' : 'Only an owner or an admin can change these.') + '</p>';
+  if (S.err) h += '<div data-ch-err="1" style="padding:8px 10px;border-radius:8px;background:#fffbeb;color:#92400e;border:1px solid #fcd34d;margin-bottom:8px;">' + esc(S.err) + '</div>';
+  if (S.msg) h += '<div data-ch-msg="1" style="padding:8px 10px;border-radius:8px;background:#ecfdf5;color:#065f46;border:1px solid #6ee7b7;margin-bottom:8px;">' + esc(S.msg) + '</div>';
+  if (!S.st && !S.err) h += '<div style="color:#6b7280;">Loading…</div>';
+  if (S.st) {
+    h += '<div style="font-weight:800;margin:6px 0;">Home features</div>';
+    C.rows(st).forEach(function(f){
+      var on = f.state === 'on';
+      h += '<div data-ch-row="' + esc(f.k) + '" style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;justify-content:space-between;border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;margin:6px 0;background:#fff;">'
+        + '<div style="flex:1 1 320px;min-width:0;"><div style="font-weight:700;">' + esc(f.icon) + ' ' + esc(f.t) + ' ' + pill(on) + (f.done ? '' : ' <span style="font-size:11px;color:#b45309;font-weight:700;">not finished</span>') + '</div>'
+        + '<div style="font-size:12px;color:#4b5563;margin-top:2px;">' + esc(f.d) + '</div>'
+        + '<div style="font-size:12px;color:#374151;margin-top:2px;"><b>By itself:</b> ' + esc(f.auto || '') + '</div>'
+        + (f.why ? '<div style="font-size:12px;color:#92400e;margin-top:2px;">' + esc(f.why) + '</div>' : '') + '</div>'
+        + '<div style="display:flex;gap:6px;flex:0 0 auto;">'
+        + btn(f.k, 'on', 'On for customers', on, adm) + btn(f.k, 'hidden', 'Hidden (not finished)', !on, adm) + '</div></div>';
+    });
+    h += '<div style="font-weight:800;margin:14px 0 6px;">Always on (the portal itself)</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:6px;">';
+    C.CORE.forEach(function(c){ h += '<div style="border:1px solid #e5e7eb;border-radius:10px;padding:8px 10px;background:#f9fafb;"><div style="font-weight:700;">' + esc(c.icon) + ' ' + esc(c.t) + '</div><div style="font-size:12px;color:#4b5563;">' + esc(c.d) + '</div></div>'; });
+    h += '</div><p style="font-size:12px;color:#6b7280;margin:10px 0 0;">Each job can still hide a part for that job (✏️ Edit portal). Nothing here e-mails or texts a customer.</p>';
+  }
+  h += '</div>';
+  box.innerHTML = h;
+  Array.prototype.forEach.call(box.querySelectorAll('[data-ch-set]'), function(b){ b.addEventListener('click', function(){ set(box, b.getAttribute('data-ch-k'), b.getAttribute('data-ch-set')); }); });
+}
+function btn(k, v, label, active, adm){
+  var bg = active ? (v === 'on' ? '#16a34a' : '#4b5563') : '#fff', fg = active ? '#fff' : '#1f2937';
+  return '<button type="button" data-ch-k="' + esc(k) + '" data-ch-set="' + v + '"' + (adm && !active && !S.busy ? '' : ' disabled') + ' aria-pressed="' + (active ? 'true' : 'false') + '" style="padding:6px 10px;border-radius:8px;border:1px solid ' + (active ? bg : '#d1d5db') + ';background:' + bg + ';color:' + fg + ';font-weight:700;font-size:12px;cursor:' + (adm && !active ? 'pointer' : 'default') + ';">' + esc(label) + '</button>';
+}
+function set(box, k, v){
+  if (!isAdmin() || S.busy) return;
+  var o = {}; o[k] = v; S.busy = k; S.msg = ''; S.err = ''; paint(box);
+  api({ action: 'settings', set: { home: o } }).then(function(r){
+    S.busy = '';
+    if (r.ok) { S.st = Object.assign({}, S.st || {}, r.data); var f = CH() && CH().feature(k); S.msg = (f ? f.t : k) + ': ' + (v === 'on' ? 'On for customers' : 'Hidden') + ' — saved.'; }
+    else S.err = r.data.error || 'Not saved — try again.';
+    paint(box);
+  });
+}
+function addSection(){
+  if (typeof W._gcAdmAddSection !== 'function') return false;
+  W._gcAdmAddSection({ id: 'custhome', after: 'portaldef', ic: '🏠', t: 'Customer portal home', d: 'Which Home features customers see — unfinished ones stay Hidden',
+    render: function(box){ S.msg = ''; paint(box); load(box); },
+    count: function(){ var C = CH(); if (!C || !S.st) return 'On / Hidden'; return C.rows(S.st).filter(function(f){ return f.state === 'hidden'; }).length + ' hidden'; } });
+  return true;
+}
+var tries = 0;
+(function again(){ if (addSection() || ++tries > 40) return; ST.call(W, again, 500); })();   /* waits for the Admin page script (no cloud calls) */
+})();
+</script><!-- /gc-patch-custhome -->
+<script src="custmsg-core.js" id="gc-patch-custmsg-core"></script>   <!-- patch CUSTMSG: who decides each automatic customer message (shared with netlify/functions/_lib/custmsg.js) -->
+<script id="gc-patch-custmsg">
+/* __GC_PATCH_CUSTMSG__ — patch CUSTMSG (owner 12/17, items 7 + 10).
+   7. "💬 Customer messages — who decides" on the job's ⚙ Automations (the sheet and the job page's inline panel): every automatic
+      customer message (the main five, the appointment notices, the optional ones) with a Default / On / Off switch for THIS job and
+      the level that decides it now ("Off — company default", "On — Dana’s default", "On — this job"). Order: job > PM default > company.
+      My Profile → "💬 My jobs' customer messages": the staff member's own default for the jobs they run (an admin picks anyone).
+      Who may change (the server checks, by role, never by name): a job → its PM / APM or an admin; a default → the person, or an admin.
+   10. #apptask=<id> (the 🔔 / 💬 link when a customer asked by text to move an appointment): "✅ Move it to <time>" (only when a
+      clear time was read) and "📅 Pick a new time". The schedule changes only on that tap; the normal "updated time" text follows.
+   One fetch when a panel / card opens; no timer ever calls the cloud (the My Profile check is DOM-only). No pop-up dialogs.
+   Server: netlify/functions/cust-msg.js, netlify/functions/appt-ask.js; rules: /custmsg-core.js (window.GCCustMsg). */
+(function(W){
+'use strict';
+if (W.__GC_PATCH_CUSTMSG__) return; W.__GC_PATCH_CUSTMSG__ = true;
+var D = W.document, ST = W.setTimeout, SI = W.__GC_NATIVE_SETINTERVAL__ || W.__GC_RAW_SETINTERVAL__ || W.setInterval;
+var FN = '/.netlify/functions/cust-msg', ASK = '/.netlify/functions/appt-ask';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function myEmail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
+function isAdmin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
+function api(url, body){
+  var o = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' } : { cache: 'no-store' };
+  return W.fetch(url, o).then(function(r){ return r.json().catch(function(){ return { ok: false, error: 'No answer from the server.' }; }).then(function(j){ if (!r.ok && j && j.ok !== false) j.ok = false; return j || {}; }); },
+    function(){ return { ok: false, error: 'Could not reach the server — check the connection.' }; });
+}
+var CSS = 0;
+function css(){
+  if (CSS || D.getElementById('gc-custmsg-css')) return; CSS = 1;
+  var st = D.createElement('style'); st.id = 'gc-custmsg-css';
+  st.textContent =
+    '.gccm-box{margin:12px 0;padding:12px;border:1px solid rgba(148,163,184,.4);border-radius:12px;color:inherit;font-size:14px}' +
+    '.gccm-box h3{margin:0 0 4px;font-size:15px}.gccm-mut{opacity:.75;font-size:12.5px;line-height:1.4}' +
+    '.gccm-g{margin:10px 0 4px;font-weight:700;font-size:12.5px;text-transform:uppercase;letter-spacing:.03em;opacity:.8}' +
+    '.gccm-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:7px 0;border-top:1px solid rgba(148,163,184,.22)}' +
+    '.gccm-row:first-of-type{border-top:0}.gccm-l{min-width:0;overflow-wrap:anywhere}' +
+    '.gccm-say{grid-column:1 / -1;font-size:12.5px;font-weight:600}.gccm-say.on{color:#16a34a}.gccm-say.off{color:#b45309}' +
+    '.gccm-sel{font:inherit;font-size:13px;padding:5px 6px;border-radius:8px;border:1px solid rgba(148,163,184,.6);background:transparent;color:inherit;max-width:190px}' +
+    '.gccm-sel option{color:#111;background:#fff}.gccm-err{color:#dc2626;font-size:12.5px;margin-top:6px}' +
+    '.gccm-pick{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}' +
+    '#gc-custmsg-prof{background:var(--card,#fff);border-radius:12px;padding:14px;margin:14px 0;box-shadow:0 1px 3px rgba(0,0,0,.08)}' +
+    '.gccm-ov{position:fixed;inset:0;z-index:100000;background:rgba(15,23,42,.45);display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;box-sizing:border-box;overflow:auto}' +
+    '.gccm-card{background:var(--card,#fff);color:var(--text,#111827);border-radius:14px;max-width:460px;width:100%;padding:16px;box-sizing:border-box;box-shadow:0 10px 30px rgba(0,0,0,.25)}' +
+    '.gccm-card h3{margin:0 0 8px;font-size:17px}.gccm-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}' +
+    '.gccm-btn{font:inherit;font-size:14px;padding:9px 12px;border-radius:10px;border:1px solid rgba(148,163,184,.7);background:transparent;color:inherit;cursor:pointer}' +
+    '.gccm-btn.pri{background:#16a34a;border-color:#16a34a;color:#fff}.gccm-btn:disabled{opacity:.6;cursor:default}' +
+    '.gccm-in{font:inherit;padding:7px;border-radius:8px;border:1px solid rgba(148,163,184,.7);margin-right:6px}' +
+    '@media (max-width:560px){.gccm-row{grid-template-columns:1fr}.gccm-sel{max-width:none;width:100%}}';
+  (D.head || D.documentElement).appendChild(st);
+}
+var GROUPS = [['main', 'The main five'], ['appt', 'Appointment notices'], ['optional', 'Optional — off unless turned on']];
+try { if (W.GCCustMsg && W.GCCustMsg.GROUPS) GROUPS = W.GCCustMsg.GROUPS; } catch (e) {}
+/* the rows: scope 'job' → Default (PM / company) / On for this job / Off for this job; scope 'pm' → Company default / On / Off for my jobs */
+function rows(kinds, scope, canEdit){
+  var cur = scope === 'job' ? 'jobSet' : 'pmDefault';
+  var opts = scope === 'job' ? [['', 'Default (PM / company)'], ['on', 'On for this job'], ['off', 'Off for this job']]
+    : [['', 'Company default'], ['on', 'On for these jobs'], ['off', 'Off for these jobs']];
+  var h = '';
+  GROUPS.forEach(function(g){
+    var list = (kinds || []).filter(function(k){ return k && k.group === g[0]; }); if (!list.length) return;
+    h += '<div class="gccm-g">' + esc(g[1]) + '</div>';
+    list.forEach(function(k){
+      var v = k[cur] === true ? 'on' : k[cur] === false ? 'off' : '';
+      h += '<div class="gccm-row" data-gccm-k="' + esc(k.k) + '"><div class="gccm-l">' + esc(k.label) + '</div>' +
+        '<select class="gccm-sel" data-gccm-sel="' + esc(k.k) + '" aria-label="' + esc(k.label) + '"' + (canEdit ? '' : ' disabled') + '>' +
+        opts.map(function(o){ return '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>' +
+        '<div class="gccm-say ' + (k.on ? 'on' : 'off') + '" data-gccm-say>' + esc(k.say) + '</div></div>';
+    });
+  });
+  return h;
+}
+function wire(el, post){
+  el.addEventListener('change', function(e){
+    var sel = e.target && e.target.getAttribute && e.target.getAttribute('data-gccm-sel') ? e.target : null; if (!sel) return;
+    var k = sel.getAttribute('data-gccm-sel'), v = sel.value === 'on' ? true : sel.value === 'off' ? false : null;
+    sel.disabled = true; var err = el.querySelector('.gccm-err'); if (err) err.textContent = '';
+    post(k, v).then(function(r){ sel.disabled = false; if (!r || !r.ok) { if (err) err.textContent = (r && r.error) || 'Not saved — try again.'; } });
+  });
+}
+/* ── 7a. the job panel ─────────────────────────────────────────────────────────────────────────────── */
+function jobBox(pid){
+  css();
+  var el = D.createElement('div'); el.className = 'gccm-box'; el.setAttribute('data-gccm-pid', s(pid)); el.setAttribute('data-gc-keep', '1');
+  el.innerHTML = '<h3>💬 Customer messages — who decides</h3><div class="gccm-mut">Each automatic text / e-mail to this customer. The job’s own switch wins, then the PM’s default (My Profile), then the company default (⚡ Automations). Quiet hours, STOP and “once only” always apply; commercial / GC / bid contacts never get these.</div><div data-gccm-host><div class="gccm-mut" style="margin-top:8px">Loading…</div></div><div class="gccm-err" role="status"></div>';
+  function paint(r){
+    var host = el.querySelector('[data-gccm-host]');
+    if (!r || !r.ok) { host.innerHTML = ''; el.querySelector('.gccm-err').textContent = (r && r.error) || 'Could not load the customer messages.'; return; }
+    host.innerHTML = rows(r.kinds, 'job', !!r.canEdit) + (r.canEdit ? '' : '<div class="gccm-mut" style="margin-top:6px">Only this job’s PM / APM or an admin can change these.</div>') +
+      (r.pm && r.pm.name ? '<div class="gccm-mut" style="margin-top:6px">PM on this job: ' + esc(r.pm.name) + '</div>' : '');
+    el.__gccmCan = !!r.canEdit;
+  }
+  wire(el, function(k, v){ return api(FN, { scope: 'job', pid: pid, kind: k, value: v }).then(function(r){ if (r && r.ok) paint(Object.assign({ canEdit: el.__gccmCan }, r)); return r; }); });
+  api(FN + '?pid=' + encodeURIComponent(s(pid))).then(paint);
+  return el;
+}
+function addToSheet(ov, pid){
+  if (!ov || !pid) return;
+  var sh = ov.querySelector('.gcja-sheet'); if (!sh || sh.querySelector('[data-gccm-pid]')) return;
+  var host = sh.querySelector('.gcja-host'), box = jobBox(pid);
+  if (host && host.parentNode === sh) sh.insertBefore(box, host.nextSibling); else sh.appendChild(box);
+}
+var LASTPID = null;
+function wrapJA(){
+  var J = W._gcJA; if (!J || typeof J.open !== 'function' || J.open.__gcCM) return !!(J && J.open && J.open.__gcCM);
+  var o = J.open;
+  var w = function(pid){ LASTPID = pid; var ov = o.apply(this, arguments); try { addToSheet(ov, pid); } catch (e) {} return ov; };
+  w.__gcCM = true; Object.keys(o).forEach(function(k){ try { w[k] = o[k]; } catch (e) {} }); J.open = w; return true;
+}
+function wrapJp2(){
+  var f = W._gcJp2Auto; if (typeof f !== 'function' || f.__gcCM) return;
+  var w = function(pid, bar){
+    var r = f.apply(this, arguments);
+    try { var el = bar && bar.nextElementSibling; if (el && el.id === 'gc-jp2-auto' && !el.querySelector('[data-gccm-pid]')) { var h = el.querySelector('[data-jp2-host]'), box = jobBox(pid); if (h && h.parentNode) h.parentNode.insertBefore(box, h.nextSibling); else el.appendChild(box); } } catch (e) {}
+    return r;
+  };
+  w.__gcCM = true; W._gcJp2Auto = w;
+}
+D.addEventListener('click', function(e){
+  var b = e.target && e.target.closest && e.target.closest('[data-ja-open]'); if (!b) return;
+  var bar = b.closest('.gcja-bar'); if (bar && bar.getAttribute('data-pid')) LASTPID = bar.getAttribute('data-pid');
+}, true);
+try {
+  new MutationObserver(function(ms){
+    for (var i = 0; i < ms.length; i++) for (var j = 0; j < ms[i].addedNodes.length; j++) {
+      var n = ms[i].addedNodes[j];
+      if (n && n.id === 'gcja-job' && LASTPID) { (function(ov, pid){ ST(function(){ try { addToSheet(ov, pid); } catch (e) {} }, 0); })(n, LASTPID); }
+    }
+  }).observe(D.body || D.documentElement, { childList: true });
+} catch (e) {}
+/* ── 7b. My Profile → "My jobs' customer messages" ─────────────────────────────────────────────────── */
+function staffList(){
+  var out = [], seen = {};
+  try { (W._crm && Array.isArray(W._crm.users) ? W._crm.users : []).forEach(function(u){
+    var em = low(u && u.email); if (!em || seen[em] || u.deleted || u.archived) return;
+    if (/^(sub|subcontractor|vendor|supplier|customer|client|portal|guest)$/i.test(s(u.role))) return;
+    seen[em] = 1; out.push({ email: em, name: s(u.name) || em });
+  }); } catch (e) {}
+  return out.sort(function(a, b){ return a.name.localeCompare(b.name); });
+}
+function profCard(h1){
+  css();
+  var c = D.createElement('div'); c.id = 'gc-custmsg-prof'; c.setAttribute('data-gc-keep', '1');
+  var me = myEmail(), admin = isAdmin(), who = me;
+  c.innerHTML = '<h3 style="margin:0 0 4px">💬 My jobs’ customer messages</h3><div class="gccm-mut">Your default for every job where you are the PM. A job’s own switch (⚙ Automations on the job) still wins; “Company default” follows ⚡ Automations.</div>' +
+    (admin ? '<div class="gccm-pick"><label class="gccm-mut" for="gccm-who">Whose defaults:</label><select id="gccm-who" class="gccm-sel" data-gccm-who></select></div>' : '') +
+    '<div data-gccm-host><div class="gccm-mut" style="margin-top:8px">Loading…</div></div><div class="gccm-err" role="status"></div>';
+  var par = h1.parentNode; par.appendChild(c);
+  if (admin) {
+    var sel = c.querySelector('[data-gccm-who]'), L = staffList();
+    if (me && !L.some(function(x){ return x.email === me; })) L.unshift({ email: me, name: 'Me' });
+    sel.innerHTML = L.map(function(x){ return '<option value="' + esc(x.email) + '"' + (x.email === me ? ' selected' : '') + '>' + esc(x.email === me ? x.name + ' (me)' : x.name) + '</option>'; }).join('');
+    sel.addEventListener('change', function(){ who = sel.value; load(); });
+  }
+  function paint(r){
+    var host = c.querySelector('[data-gccm-host]'), err = c.querySelector('.gccm-err');
+    if (!r || !r.ok) { host.innerHTML = ''; err.textContent = (r && r.error) || 'Could not load your defaults.'; return; }
+    err.textContent = ''; c.__gccmCan = r.canEdit !== false;
+    host.innerHTML = rows(r.kinds, 'pm', c.__gccmCan);
+  }
+  function load(){ c.querySelector('[data-gccm-host]').innerHTML = '<div class="gccm-mut" style="margin-top:8px">Loading…</div>'; api(FN + (who && who !== me ? '?pm=' + encodeURIComponent(who) : '')).then(paint); }
+  wire(c, function(k, v){ return api(FN, { scope: 'pm', email: who || me, kind: k, value: v }).then(function(r){ if (r && r.ok) paint(Object.assign({ canEdit: c.__gccmCan }, r)); return r; }); });
+  load();
+  return c;
+}
+function profTick(){
+  var h1 = null, hs = D.querySelectorAll('main h1'); for (var i = 0; i < hs.length; i++) if (s(hs[i].textContent) === 'My Profile') { h1 = hs[i]; break; }
+  var have = D.getElementById('gc-custmsg-prof');
+  if (!h1) { if (have) have.remove(); return; }
+  if (have && have.isConnected && have.parentNode === h1.parentNode) return;
+  if (have) have.remove();
+  profCard(h1);
+}
+/* ── 10. #apptask=<id>: the customer asked by text to move an appointment ──────────────────────────── */
+function askCard(id){
+  css();
+  var old = D.getElementById('gc-apptask'); if (old) old.remove();
+  var ov = D.createElement('div'); ov.id = 'gc-apptask'; ov.className = 'gccm-ov'; ov.setAttribute('data-gc-keep', '1');
+  ov.innerHTML = '<div class="gccm-card" role="dialog" aria-modal="true" aria-label="Appointment move request"><h3>📅 Move request</h3><div data-gccm-body class="gccm-mut">Loading…</div><div class="gccm-err" role="status"></div><div class="gccm-btns" data-gccm-btns></div></div>';
+  function close(){ ov.remove(); try { if (/^#apptask=/.test(W.location.hash)) W.history.replaceState(null, '', W.location.pathname + W.location.search); } catch (e) {} }
+  ov.addEventListener('click', function(e){ if (e.target === ov) close(); });
+  D.body.appendChild(ov);
+  var body = ov.querySelector('[data-gccm-body]'), btns = ov.querySelector('[data-gccm-btns]'), err = ov.querySelector('.gccm-err');
+  function done(r){ body.innerHTML = '✅ Moved to <b>' + esc(r.when) + '</b>. The customer gets the normal “updated time” text.'; btns.innerHTML = '<button type="button" class="gccm-btn" data-gccm-x>Close</button>'; }
+  function move(b, extra){
+    err.textContent = ''; [].forEach.call(btns.querySelectorAll('button'), function(x){ x.disabled = true; });
+    api(ASK, Object.assign({ id: id, op: 'move' }, extra || {})).then(function(r){
+      if (r && r.ok) return done(r);
+      err.textContent = (r && r.error) || 'Not moved — try again.'; [].forEach.call(btns.querySelectorAll('button'), function(x){ x.disabled = false; });
+    });
+  }
+  btns.addEventListener('click', function(e){
+    var b = e.target && e.target.closest ? e.target.closest('button') : null; if (!b) return;
+    if (b.hasAttribute('data-gccm-x')) return close();
+    if (b.hasAttribute('data-gccm-move')) return move(b);
+    if (b.hasAttribute('data-gccm-pick')) {
+      var f = ov.querySelector('[data-gccm-form]'); if (f) { f.style.display = ''; return; }
+    }
+    if (b.hasAttribute('data-gccm-save')) {
+      var d = ov.querySelector('[data-gccm-d]').value, t = ov.querySelector('[data-gccm-t]').value;
+      if (!d || !t) { err.textContent = 'Pick a day and a time.'; return; }
+      return move(b, { date: d, time: t });
+    }
+  });
+  api(ASK + '?id=' + encodeURIComponent(id)).then(function(r){
+    if (!r || !r.ok) { body.textContent = ''; err.textContent = (r && r.error) || 'That request could not be opened.'; btns.innerHTML = '<button type="button" class="gccm-btn" data-gccm-x>Close</button>'; return; }
+    var a = r.ask || {}, ap = r.appt || {};
+    body.innerHTML = '<div><b>' + esc(a.name || 'The customer') + '</b> asked to move <b>' + esc(ap.when) + '</b>' + (r.toLabel ? ' → <b>' + esc(r.toLabel) + '</b>' : '') + '.</div>' +
+      (a.text ? '<div style="margin-top:6px">“' + esc(a.text) + '”</div>' : '') +
+      (a.status === 'moved' ? '<div style="margin-top:6px">Already moved' + (a.movedBy ? ' by ' + esc(a.movedBy) : '') + '.</div>' : '<div style="margin-top:6px">Nothing changes until you tap below.</div>') +
+      '<div data-gccm-form style="display:none;margin-top:10px"><input type="date" class="gccm-in" data-gccm-d aria-label="New day" value="' + esc(ap.date) + '"><input type="time" class="gccm-in" data-gccm-t aria-label="New time" value="' + esc(ap.time) + '"><button type="button" class="gccm-btn pri" data-gccm-save>Save the new time</button></div>';
+    btns.innerHTML = (a.status === 'moved' ? '' : (r.toLabel ? '<button type="button" class="gccm-btn pri" data-gccm-move>✅ Move it to ' + esc(r.toLabel) + '</button>' : '') + '<button type="button" class="gccm-btn" data-gccm-pick>📅 Pick a new time</button>') + '<button type="button" class="gccm-btn" data-gccm-x>Close</button>';
+  });
+  return ov;
+}
+function hashCheck(){ var m = /^#apptask=([A-Za-z0-9_.:-]{3,80})$/.exec(s(W.location && W.location.hash)); if (m && !D.getElementById('gc-apptask')) askCard(m[1]); }
+W.addEventListener('hashchange', hashCheck);
+/* ── start ──────────────────────────────────────────────────────────────────────────────────────── */
+function start(){ wrapJA(); wrapJp2(); hashCheck(); }
+start();
+if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', start); else ST(start, 0);
+W.addEventListener('load', start);
+SI.call(W, function(){ try { profTick(); } catch (e) {} }, 1500);   /* DOM-only: never calls the cloud; the card fetches once when it is made */
+W._gcCustMsg = { jobBox: jobBox, profTick: profTick, askCard: askCard, addToSheet: addToSheet };
+try { console.log('[GC] 💬 Customer messages — job / PM switches (patch CUSTMSG)'); } catch (e) {}
+})(window);
+</script><!-- /gc-patch-custmsg -->
 <script id="gc-patch-portaldocs">
 /* patch PORTALDOCS (owner 12/2): "when i post new documents into jobs the portals update with new ones correct, if the documents are already
    signed then leave them in portal and this will be a new one, if they arent signed then replace them with the new ones".

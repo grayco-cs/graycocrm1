@@ -13,6 +13,9 @@ H.resetCloud();
 H.cset('users', [{ id: 'U2', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', active: true, payType: 'owner' }]);
 const J = (id, po, name, status, pct) => ({ id, autoPO: po, name, client: 'Sample Client', address: '1 Demo Ln, Lakeland, TN', type: 'Residential', status, contract: 10000, startDate: '2026-03-05', ...(pct != null ? { pct } : {}) });
 H.cset('projects', [J('P0', 'J901', 'Done Deck', 'completed'), J('P1', 'J902', 'Bid Roof', 'bidding', 40), J('P2', 'J903', 'Active Porch', 'active', 30)]);
+/* COMPLETE GATE (owner 12/17): a job can't be Completed/closed while money is open — P1 is billed and paid in full so its close is allowed */
+const PAID1 = [{ id: 'I1', pid: 'P1', type: 'client', num: 'I1', amt: 10000, status: 'paid', date: '2026-03-10', paidDate: '2026-03-10' }];
+H.cset('invs', PAID1); H.cset('invoices', PAID1);
 let c;
 try {
   c = await H.computer('DESK', { build });

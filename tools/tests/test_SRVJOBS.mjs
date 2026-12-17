@@ -110,8 +110,7 @@ ok(W1.calls.todo.includes('estin_po_E1'), 'supplier without an e-mail → one of
 ok(W1.calls.sign.length === 1 && W1.calls.sign[0].refId === 'E2' && W1.calls.sign[0].docRef.endsWith('.pdf'), 'proposal: own-PDF estimate requested once; template estimate left for the page');
 ok(W1.calls.sign[0].amount === null, 'proposal: no amount invented on the request');
 const ty = W1.calls.queue.filter(c => c.body.kind === 'thank_you').map(c => c.body.projectId);
-ok(ty.length === 1 && ty[0] === 'P3', 'thank-you: paid residential job queued; STOP-list cell and commercial job skipped');
-ok(r.jobs.thank_you_queue.stop === 1, 'thank-you: STOP counted');
+ok(ty.length === 0 && /custtext3/.test(String(r.jobs.thank_you_queue.moved)), 'CUSTTEXT3 (owner 12/17): no thank-you card from here — the thank-you + review is ONE automatic text on paid completion (_lib/custtext3.js)', r.jobs.thank_you_queue);
 const appt = W1.calls.queue.filter(c => /^appt_/.test(c.body.kind));
 ok(appt.some(c => c.body.kind === 'appt_confirm' && c.body.ref === 'S1_202612150900'), 'appointment: confirmation card with the page\'s ref');
 ok(appt.some(c => c.body.kind === 'appt_reminder' && c.body.ref === 'S1_20261215'), 'appointment: day-before reminder after 4 PM Central');

@@ -45,7 +45,10 @@ const BATCH = 100;
    customer app pushes, record-changing automations (⚡ "Record changes"), the proposal maker, call recording / voicemail. */
 const SWITCH_CUST = [
   'customer_welcome',         /* 👋 the welcome text (+ e-mail) with the portal link — the trial; its other notices stay held (trialBlocks) */
-  'portal_gate_queue'         /* customer portal publishing: papers the CRM makes show by themselves; uploads wait for the PM */
+  'portal_gate_queue',        /* customer portal publishing: papers the CRM makes show by themselves; uploads wait for the PM */
+  /* patch CUSTTEXT3 (owner 12/17: "the main 5"): the automatic customer texts — unsigned paper at 7 days, invoice sent, due in 3 / 1 days,
+     the thank-you + Google review on paid completion. Default ON already (no wait for the go-live, no January card); go-live keeps them on. */
+  'ctext_sign7', 'ctext_invoice', 'ctext_due', 'thank_you_queue'
 ];
 const SWITCH_SUB = [
   'sub_schedule_texts',       /* about 1 h before a start, only to a sub who asked for it */
@@ -67,27 +70,24 @@ const SWITCH_OFF = [
   'monthly_statements',       /* the balance is on the portal's Payments tab */
   'one_year_note',            /* marketing */
   'warranty_checkup_offer',   /* an offer — portal only */
-  'lead_qualify_text',        /* GOLIVESCOPE: the new lead's first text */
-  'lead_good_text',           /* GOLIVESCOPE: "a PM will reach out shortly" */
   'lead_good_text_pm',
-  'text_auto_answers',        /* automatic replies (STOP / HELP still always answer) */
   'appt_confirmations',       /* appointment confirmations + day-before reminders */
   'estimate_followups',       /* estimate follow-up texts */
   'invoice_email_queue',      /* invoices: in the portal; staff e-mail one by hand when needed */
   'final_invoice_reminders',
   'ar_reminders',
-  'portal_invite_email',      /* the welcome already carries the portal link */
   'we_need_reminders',
-  'thank_you_queue'
+  'portal_invite_email'       /* patch CUSTTEXT3 (owner 12/17): no separate portal-link message — the ONE welcome carries the link */
+  /* owner 12/16 (CUSTTEXT3 note): the lead intake texts (lead_qualify_text, lead_good_text, text_auto_answers) stay as they are — go-live no longer turns them off */
 ];
 /* GOLIVESCOPE: after go-live only the welcome itself goes by itself inside customer_welcome (welcome.js item kinds: welcome / appt /
    appt_update / appt_cancel / reminder / newproj). Automatic items only — a staff member's own send is never blocked. GOLIVE_TRIAL_OFF=1 lifts it. */
-const TRIAL_KINDS = ['welcome'];
+const TRIAL_KINDS = ['welcome', 'appt', 'appt_update', 'appt_cancel'];   /* patch CUSTMSG (owner 12/17): appointment confirmations ON — a later appointment, moved, cancelled by staff; the 1-hour reminder and the new-project text stay held */
 function trialBlocks(kind, now){
   if (/^(1|true|yes|on)$/i.test(s(process.env.GOLIVE_TRIAL_OFF).trim())) return false;
   return live(now) && TRIAL_KINDS.indexOf(s(kind).replace(/^welcome_/, '')) < 0;
 }
-const TRIAL_SAY = 'go-live trial (owner 12/16): only the welcome text goes to customers by itself — this one shows in the portal, or staff send it by hand';
+const TRIAL_SAY = 'go-live trial (owner 12/16, 12/17): only the welcome and the appointment notices go to customers by themselves — this one shows in the portal, or staff send it by hand';
 function groupOf(k){ return SWITCH_CUST.indexOf(k) >= 0 ? 'customer' : SWITCH_SUB.indexOf(k) >= 0 ? 'sub' : SWITCH_STAFF.indexOf(k) >= 0 ? 'staff' : ''; }
 const GROUP_SAY = { customer: '🏠 Customer', sub: '👷 Subs', staff: '🏢 Staff / internal' };
 

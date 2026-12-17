@@ -1110,7 +1110,7 @@ function captureAttribution(){
     }
     if (!Object.keys(a).length) return;
     const old = JSON.parse(localStorage.getItem('gc_attrib') || 'null');
-    const paidOrTagged = a.gclid || a.fbclid || a.gc || q.get('utm_source');
+    const paidOrTagged = a.gclid || a.fbclid || a.gc || a.ref || q.get('utm_source');   /* patch CUSTHOME: a referral link (?ref=R-…) wins over an older visit, so the member gets the credit */
     if (old && !paidOrTagged && Date.now() - old.t < 90 * 864e5) return;   /* keep the ad / link that first brought them */
     localStorage.setItem('gc_attrib', JSON.stringify({t: Date.now(), a, landing: location.pathname}));
   } catch(e){}
