@@ -56,7 +56,7 @@ var SNAP = null, seenAt = 0, lastInput = 0, LOCAL = {}, LATER = [], H = { list: 
 ['pointerdown', 'keydown', 'touchstart', 'input', 'change'].forEach(function(ev){ D.addEventListener(ev, function(){ lastInput = Date.now(); }, true); });
 function keep(x){ return x && x.id && s(x.pid) && x.scope !== 'personal' && x.private !== true; }
 function sig(x){ return F.map(function(f){ return s(x[f]); }).join('\u0001'); }
-var KEEPF = F.concat(['id', 'pid', 'groupId', 'source', 'moveNote', 'movedBy', 'updatedBy', 'by', 'tpl', 'tplTask', 'scope', 'private']);
+var KEEPF = F.concat(['id', 'pid', 'groupId', 'source', 'moveNote', 'movedBy', 'updatedBy', 'by', 'tpl', 'tplTask', 'scope', 'private', 'schedSrc']);   /* patch SCHEDNEWEST: + schedSrc */
 function snap(list){ var m = {}; list.forEach(function(x){ if (!x || !x.id) return; var c = {}; KEEPF.forEach(function(f){ if (x[f] !== undefined) c[f] = x[f]; }); m[x.id] = c; }); return m; }   /* copies: a row changed in place is still seen */
 function mark(ids){ var t = Date.now(); ids.forEach(function(id){ LOCAL[id] = t; }); }
 function markDiff(prev, next){ var was = {}; arr(prev).forEach(function(x){ if (x.id) was[x.id] = sig(x); }); var ids = []; arr(next).forEach(function(x){ if (x.id && was[x.id] !== sig(x)) ids.push(x.id); delete was[x.id]; }); mark(ids.concat(Object.keys(was))); }
@@ -74,7 +74,8 @@ function range(rows, f){ var d = rows.map(function(x){ return s(x[f]); }).filter
 /* what changed between the last copy and now → entries */
 function diff(A, B){
   var out = [], groups = {};
-  function put(kind, x, old, ch){ var g = (x.groupId || x.id) + '|' + kind + '|' + ch.map(function(c){ return c.f; }).join(','); (groups[g] = groups[g] || { kind: kind, pid: s(x.pid), rows: [], olds: [], fields: ch.map(function(c){ return c.f; }) }); groups[g].rows.push(x); groups[g].olds.push(old || x); }
+  function put(kind, x, old, ch){ if (x && x.schedSrc && s(x.schedSrc.appliedAt) && s(x.schedSrc.appliedAt) !== s(old && old.schedSrc && old.schedSrc.appliedAt)) return;   /* patch SCHEDNEWEST: the schedule-document step wrote its own entry */
+    var g = (x.groupId || x.id) + '|' + kind + '|' + ch.map(function(c){ return c.f; }).join(','); (groups[g] = groups[g] || { kind: kind, pid: s(x.pid), rows: [], olds: [], fields: ch.map(function(c){ return c.f; }) }); groups[g].rows.push(x); groups[g].olds.push(old || x); }
   Object.keys(B).forEach(function(id){
     var x = B[id], o = A[id];
     if (!o) { if (keep(x) && x.deleted !== true) put('added', x, null, []); return; }
@@ -187,7 +188,7 @@ function paint(force){
 }
 SI(function(){ if (!D.hidden) tick(); }, 1500);
 W._gcSchedHist = { state: function(){ return { armed: !!SNAP, rows: SNAP ? Object.keys(SNAP).length : 0, list: H.list.length, wrote: H.wrote, recorded: H.recorded, later: LATER.length }; },
-  list: function(pid){ return H.list.filter(function(e){ return !pid || String(e.pid) === String(pid); }); }, pull: pull, tick: tick, diff: diff };
+  list: function(pid){ return H.list.filter(function(e){ return !pid || String(e.pid) === String(pid); }); }, pull: pull, tick: tick, diff: diff, write: function(items){ return write(items); } };   /* patch SCHEDNEWEST: + write */
 try { console.log('[GC] 🕘 Schedule change history on every job + portals follow (patch VOICESCHED) — _gcSchedHist.state()'); } catch (e) {}
 })();
 </script>
