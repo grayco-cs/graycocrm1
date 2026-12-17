@@ -3144,10 +3144,11 @@ function cPaint(){
     var r = d.registry, rc = card('🛡️ Your warranty registry', [h('div', { text: r.title || 'Workmanship warranty' }),
       h('div', { class: 'muted', text: (r.start ? 'From ' + dt(r.start) : 'Starts on completion') + (r.end ? ' to ' + dt(r.end) : '') }),
       r.mfr ? h('div', { class: 'muted', text: 'Manufacturer: ' + r.mfr.name + (r.mfr.product ? ' — ' + r.mfr.product : '') + ' · ' + (r.mfr.status === 'registered' ? 'registered' + (r.mfr.number ? ' #' + r.mfr.number : '') : 'GrayCo is registering it for you') }) : null,
-      h('button', { type: 'button', class: 'btn', text: '📄 Download (PDF)', on: { click: function(){ var b = this; b.disabled = true; cApi({ action: 'cust-registry' }).then(function(x){ b.disabled = false; if (!x.data.ok) return alert(x.data.error || 'Not available yet.');
+      h('button', { type: 'button', class: 'btn', text: '📄 Download (PDF)', on: { click: function(){ var b = this; b.disabled = true; var say = function(m){ var n = b.parentNode && b.parentNode.querySelector('[data-registry-msg]'); if (!n) { n = h('div', { class: 'muted', role: 'status', 'data-registry-msg': '1' }); b.parentNode.insertBefore(n, b.nextSibling); } n.textContent = m; };   /* patch CRAWL: no alert() — the reason shows under the button */
+        cApi({ action: 'cust-registry' }).then(function(x){ b.disabled = false; if (!x.data || !x.data.ok) return say((x.data && x.data.error) || 'Not available yet.');
         var bin = atob(x.data.pdf), u8 = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
         if (window.GCAppOpen && window.GCAppOpen.app()) return window.GCAppOpen.pdf(new Blob([u8], { type: 'application/pdf' }), x.data.filename || 'GrayCo warranty registry.pdf');   /* patch PORTALTAPS */
-        var url = URL.createObjectURL(new Blob([u8], { type: 'application/pdf' })), a = document.createElement('a'); a.href = url; a.download = x.data.filename || 'GrayCo warranty registry.pdf'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){ URL.revokeObjectURL(url); }, 60000); }); } } })], 'gcp-registry');
+        var url = URL.createObjectURL(new Blob([u8], { type: 'application/pdf' })), a = document.createElement('a'); a.href = url; a.download = x.data.filename || 'GrayCo warranty registry.pdf'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){ URL.revokeObjectURL(url); }, 60000); }).catch(function(){ b.disabled = false; say('Could not download it — check your connection and try again.'); }); } } })], 'gcp-registry');
     rc.setAttribute('data-gcp-end', '1'); CU.cards.push(rc);
   }
   cPlace();

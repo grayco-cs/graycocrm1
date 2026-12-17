@@ -117,7 +117,7 @@ console.log('2 · the bid site');
   await page.waitForFunction(() => document.getElementById('root') && document.getElementById('root').children.length > 0, null, { timeout: 15000 }).catch(() => {});
   const st = await page.evaluate(() => window._gcFieldWatch && window._gcFieldWatch.state());
   ok(st && st.app === 'bids' && st.role === 'signed-out' && /^index-/.test(st.build), 'active as bids; the rebuilt bundle tells its role (signed-out) and the build', st);
-  ok(await page.evaluate(() => /index-BdGr56SD\.js/.test(document.querySelector('script[type=module]').src)), 'the page loads the new bundle index-BdGr56SD.js');
+  ok(await page.evaluate(() => /index-Bdv6AsWo\.js/.test(document.querySelector('script[type=module]').src)), 'the page loads the new bundle index-Bdv6AsWo.js');
   await page.evaluate(() => { setTimeout(() => { throw new Error('Bid boom for Tamika Washington, bid $12,450.00 on job 48213'); }, 0); });
   await sleep(1200);
   ok(BEACONS.length === n0 + 1, 'the first problem → one beacon at once', BEACONS.slice(n0).map(b => b.raw));
