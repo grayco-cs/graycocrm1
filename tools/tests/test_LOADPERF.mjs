@@ -124,6 +124,12 @@ async function profile(kind){
     const r = { kind, mode, usable: st.usable || 0, ready: st.ready || st.usable || 0, late: !!st.late, dcl: st.dcl || 0, wall, scriptMs: Math.round((m1.ScriptDuration < m0.ScriptDuration ? m1.ScriptDuration : m1.ScriptDuration - m0.ScriptDuration) * 1000), taskMs: Math.round((m1.TaskDuration < m0.TaskDuration ? m1.TaskDuration : m1.TaskDuration - m0.TaskDuration) * 1000), threadMs: Math.round(((m1.ThreadTime || 0) < (m0.ThreadTime || 0) ? (m1.ThreadTime || 0) : (m1.ThreadTime || 0) - (m0.ThreadTime || 0)) * 1000), longN: st.ltN, longMs: st.ltMs, scripts: st.scripts, gcb: st.gcb, files: net.log.length, bytesUsable: bUsable, bytesAll: bAll, who: !!st.who };
     console.log('  [' + kind + ' ' + mode + '] usable ' + r.usable + ' ms' + (r.late ? ' · ready ' + r.ready + ' ms (late on: ' + st.lateN + ' scripts in ' + st.batches + ' batches, ' + st.held + ' requests held)' : '') + ' · DCL ' + r.dcl + ' ms · link ' + (bUsable / 1e6).toFixed(2) + ' MB before usable / ' + (bAll / 1e6).toFixed(2) + ' MB all (' + r.files + ' files) · scripts ' + r.scripts + ' (' + r.gcb + ' split) · script time ' + r.scriptMs + ' ms (task ' + r.taskMs + ', main-thread CPU ' + r.threadMs + ') · long tasks ' + r.longN + ' / ' + r.longMs + ' ms');
     res.push(r);
+    if (mode === 'cold' && split) {
+      /* the worker keeps a copy of each build file (gcbPrefetch); a real browser serves that copy from its HTTP cache, but a routed
+         test page has no HTTP cache, so only a second fetch BEFORE the page is ready (both racing over the link) counts */
+      const rdy = r.ready || r.usable, g = net.log.filter(x => /^\/gcb\/[0-9a-f]{20}\.js$/.test(x.p) && x.bytes);
+      const twice = g.filter((x, i) => g.findIndex(y => y.p === x.p) !== i), early = twice.filter(x => x.at <= rdy);
+      ok(!early.length, kind + ' cold: no build file comes over the link twice before ready (' + g.length + ' fetches; ' + twice.length + ' repeats, all after ready — the worker\'s copy)', early.slice(0, 3).map(x => [x.p, Math.round(x.at), rdy])); }
     ok(!!u && r.who, kind + ' ' + mode + ': the CRM opens usable as the signed-in person', st);
   }
   if (split) {
